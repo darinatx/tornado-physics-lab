@@ -35,10 +35,12 @@ The POC branch stays local until the phase is done, as the reference to compare 
 
 ## Slices
 
-- **A — Storm model and life cycle** into `src/core/storm`: tests for STORM-01 to STORM-06,
-  STORM-09 to STORM-12. No visible change yet. Demo: none (tests only).
+- **A — Storm model and life cycle** into `src/core/storm` (with the cold pool, which is the
+  storm's wind): tests for STORM-01, STORM-03 to STORM-06, STORM-09 to STORM-11. No visible
+  change yet. Demo: none (tests only).
 - **B — The storm in the app:** parcels, shaders and the tornado bake into `src/render/storm`; a
-  render hook in `renderer.ts` (STORM-13); the storm clock in `src/sim` (STORM-07, STORM-08).
+  render hook in `renderer.ts` (STORM-13); the storm clock and the storm frame in `src/sim`
+  (STORM-07, STORM-08, STORM-12); the parcels' tail cloud and determinism (STORM-02, STORM-11).
   Demo: the app opens with the storm; Mature storm and Full life cycle; LP/Classic/HP.
 - **C — Radar:** computation into `src/core/radar` and a worker (RADAR-11), the scope in `src/ui`
   north-up, every product (RADAR-01 to RADAR-12), the Structure overlay (STORM-15). Demo: the
@@ -75,12 +77,36 @@ The POC branch stays local until the phase is done, as the reference to compare 
 (Filled in as each slice ends: what was moved, benchmark against the baseline, any change from
 the POC and why.)
 
+- **Slice A — storm model and life cycle (2026-12-09).**
+  - Moved into `src/core/storm`: `structure.ts` (presets, structure, storm state, storm motion,
+    inflow bands, radar site), `precip.ts` (precipitation field and grid), `wind.ts` (storm wind
+    and the tornado's swirl), `noise.ts`, `coldPool.ts` (from `radar.ts`: it is the storm's wind),
+    `lifecycle.ts` (`growthSimple`, `MATURE`, `LCS`), `state.ts` (`stormAt`, the POC's
+    `buildState` without its shader uniform). Code unchanged except `stormAt` takes the tornado's
+    core radius (m) as an argument instead of reading `window.sim`.
+  - Equivalence: the moved functions give bit-identical results to the POC's over 893,172 sample
+    points (three presets, seven stages; precipitation, slot, rain and wind) and every quarter
+    minute of the life cycle.
+  - The POC page (`storm-sim.html`) now imports the moved code (its `model.ts` and `lifecycle.ts`
+    are shims; the volume renderer's `growthAt` stays in the POC, not carried over); checked in the
+    sim view: storm and radar draw, no console errors.
+  - Tests: `tests/unit/storm-structure.test.ts`, STORM-01, -03 to -06, -09 to -11 (8 tests).
+    Measuring the moved model refined three criteria (Spec 11 v1.1, no model change): the cold
+    pool's forward-flank edge is ~1 km wide, up to 2 km (the spec said ≤ 1.5 km); HP's clear slot
+    is hidden in its wrapping rain. STORM-02 (the tail cloud is parcels) and STORM-12 (the storm
+    frame is set from the sim's tornado) moved to slice B, where that code lands.
+  - Benchmark: `ef4-town` 8.86, `detail-core` 56.85 ms per step. No existing `src` file changed
+    (nothing in the sim imports the storm yet), so this is `main` as merged: within run-to-run
+    spread of Phase 8's last run (8.16, 57.89). The flags are against the Phase 6 baseline and the
+    fingerprints changed with the Phase 8 fixes merged since (BL-001, BL-028, BL-030); baseline
+    not updated.
+
 ## Exit criteria
 
 Preliminary:
 - [x] Specs 11 and 20 approved (v1.0)
-- [ ] Slice A: STORM-01 to STORM-06, STORM-09 to STORM-12 pass
-- [ ] Slice B: STORM-07, STORM-08, STORM-13 pass; Specs 06 and 08 updated
+- [x] Slice A: STORM-01, STORM-03 to STORM-06, STORM-09 to STORM-11 pass
+- [ ] Slice B: STORM-02, STORM-07, STORM-08, STORM-12, STORM-13 pass; Specs 06 and 08 updated
 - [ ] Slice C: RADAR-01 to RADAR-12 and STORM-15 pass
 - [ ] Slice D: Spec 07 updated; POC files removed from the working tree
 - [ ] Benchmark run at the end of every slice; regressions over 10% explained

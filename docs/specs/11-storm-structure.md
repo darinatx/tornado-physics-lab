@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v1.0) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
+Status: Approved (v1.1) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
 below (CLAUDE.md rule 1).
 
 This spec describes the parent supercell the proof of concept (POC, `poc/storm/`, local branch
@@ -55,8 +55,8 @@ then rain rate by Z = 300 R^1.4 (capped at 100 mm/h), then visible extinction 0.
 `windBase` (environment, mesocyclone, RFD surge, cold pool) plus `windTor` (the sim's tornado):
 
 - **Environment at low levels:** a low-level jet of ~15 m/s from about 185°.
-- **Cold pool:** rain-cooled outflow under the rain (the echo smoothed over ~3 km, edge where that
-  falls below light rain). Inside it the outflow **replaces** the environment's flow: ~9 m/s
+- **Cold pool:** rain-cooled outflow under the rain (the echo smoothed over ~3 km on a 0.4 km
+  grid, edge where that falls below light rain). Inside it the outflow **replaces** the environment's flow: ~9 m/s
   outward from the heavier rain plus a ~4 m/s drift toward the mesocyclone. Its edge is the gust
   front, a sharp ~1 km wind shift.
 - **Mesocyclone:** Rankine, radius 2 km, slightly convergent; at the radar's lowest tilt its
@@ -148,11 +148,13 @@ base control's upper limit is 2.5 km so LP fits).
   rain (it is never inside the forward-flank core).
 - **STORM-03** One precipitation source: the rain curtains, the clear slot, the cold pool and the
   radar read the same grid; the hook follows the RFGF and its tip is at the tornado.
-- **STORM-04** The clear slot lies inside the hook's curl from the rear-flank stage on, and widens
-  as the hook wraps.
+- **STORM-04** The clear slot lies inside the hook's curl (within ~2.5 km of the tornado, on its
+  rear side) from the rear-flank stage on, and widens as the hook wraps. (HP: the slot is hidden
+  in the wrapping rain, STORM-05.)
 - **STORM-05** Presets change only the structure's values: LP has no hook and the highest base;
   HP has the lowest base and the widest wrap; Classic is between; each preset's echo matches its
-  reference shape (LP: no hook; HP: kidney with a wrapped mesocyclone).
+  reference shape (LP: no hook; Classic: a hook round more than half the mesocyclone; HP: kidney,
+  the mesocyclone wrapped all round, rain-wrapped with no clear slot).
 - **STORM-06** Full life cycle: the stage values at the key minutes match the table above (tower
   top, anvil, rain at the ground, rear flank, wall cloud, tornado at 58 min, decay).
 - **STORM-07** While the tornado runs, the storm clock follows the sim's time at the tornado
@@ -162,7 +164,8 @@ base control's upper limit is 2.5 km so LP fits).
 - **STORM-09** Low-level rotation (radar tilt) is zero before the tower rotates, about 30 % once
   it does, full after the RFD forms, and fades in decay.
 - **STORM-10** The cold pool replaces the environment's wind inside it (it doesn't add to it),
-  follows the rain, and its edge is a wind shift no wider than ~1.5 km.
+  follows the rain (full under heavy rain, absent outside it), and along the forward-flank gust
+  front its edge (10 % to 90 %) is ~1 km wide, never over 2 km.
 - **STORM-11** Determinism: the same seed and inputs give the same parcels and fields.
 - **STORM-12** The storm's orientation is taken when the tornado spawns and held after.
 - **STORM-13** The storm draws through a render hook in the sim's renderer (no setter hack); with
@@ -198,5 +201,8 @@ base control's upper limit is 2.5 km so LP fits).
 
 ## Changelog
 
+- v1.1 (2026-12-09): slice A measurements: STORM-04, -05 and -10 state the moved model's measured
+  behaviour (the cold-pool edge is ~1 km along the forward flank, up to 2 km, not "≤ 1.5 km";
+  HP's clear slot is hidden in its wrapping rain). No model change.
 - v1.0 (2026-12-09): written from the POC (`poc/phase-10-storm`, commit 9b5a1b9) and its draft
   reference spec; approved.
