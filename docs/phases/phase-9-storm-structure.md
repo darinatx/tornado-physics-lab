@@ -100,13 +100,39 @@ the POC and why.)
     spread of Phase 8's last run (8.16, 57.89). The flags are against the Phase 6 baseline and the
     fingerprints changed with the Phase 8 fixes merged since (BL-001, BL-028, BL-030); baseline
     not updated.
+- **Slice B — the storm in the app (2026-12-09).**
+  - Moved into `src/render/storm`: `simpleClouds.ts` (parcels), `shaders.ts`, `noise3d.ts`,
+    `torBake.ts`, `skeletonUniforms.ts`, and `simStorm.ts` as `stormLayer.ts`; `radar.ts` sits
+    there too until slice C moves it. Code unchanged except:
+    - the renderer setter hack is gone: `renderer.ts` has a render hook (`setRenderHook`, Spec 06
+      v1.20) and `installStorm` takes a host (the view, the sim's params and debris) instead of
+      `window.sim` / `window.view`;
+    - the storm clock (`lcStep`, `lcSeek`) is `src/sim/stormClock.ts` and the storm frame's heading
+      `src/sim/stormFrame.ts` (Spec 08 v1.10), with real time passed in;
+    - not carried over: the "detailed" analytic-volume and "puffs" cloud modes, the first life
+      cycle (`growthAt`), the sky dome; the shaders' analytic-volume branches stay (dead, behind
+      `uParcels = 1`) for removal in slice D, with the puff drawing in `simpleClouds.ts`.
+  - The app (`index.html`) opens with the Mature storm, Classic, base 1.2 km; the camera reaches
+    120 km and the cloud base control 2.5 km (config, from the POC page's overrides).
+  - Checked against a clean copy of the POC (slice A's commit with the POC files, on its own port):
+    the same picture at the Start view, the same parcel counts by kind (8,959) and storm frame.
+    In the app: Mature storm, Off, Full life cycle (Jump to tornado, Play: the sim's tornado
+    spawns at 58 min and the clock follows the sim), HP, Classic; no console errors. The POC page
+    in the main checkout (`storm-sim.html`) now installs the storm twice (its own and the app's),
+    so it is no longer a reference; it goes in slice D.
+  - Tests: STORM-02, -07, -08, -11 (parcels), -12, -13 (6 tests). STORM-02 corrected (Spec 11
+    v1.2): the tail cloud runs from the wall cloud toward the rain core and so reaches over it, in
+    the code and in real storms; the "never inside the core" clause came from the POC's draft.
+  - Benchmark: `ef4-town` 8.99, `detail-core` 56.97 ms per step, same fingerprints as slice A
+    (`5c3b9655`, `f42cb23d`): the sim's physics is unchanged. Flags as in slice A (against the
+    Phase 6 baseline); baseline not updated. The storm's frame cost is measured in slice E.
 
 ## Exit criteria
 
 Preliminary:
 - [x] Specs 11 and 20 approved (v1.0)
 - [x] Slice A: STORM-01, STORM-03 to STORM-06, STORM-09 to STORM-11 pass
-- [ ] Slice B: STORM-02, STORM-07, STORM-08, STORM-12, STORM-13 pass; Specs 06 and 08 updated
+- [x] Slice B: STORM-02, STORM-07, STORM-08, STORM-12, STORM-13 pass; Specs 06 and 08 updated
 - [ ] Slice C: RADAR-01 to RADAR-12 and STORM-15 pass
 - [ ] Slice D: Spec 07 updated; POC files removed from the working tree
 - [ ] Benchmark run at the end of every slice; regressions over 10% explained

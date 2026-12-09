@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v1.1) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
+Status: Approved (v1.2) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
 below (CLAUDE.md rule 1).
 
 This spec describes the parent supercell the proof of concept (POC, `poc/storm/`, local branch
@@ -86,8 +86,9 @@ Spec 06; debris cloud) is baked into a small grid around it and drawn inside the
 
 Two modes, plus Off:
 
-- **Mature storm:** the fully developed storm, steady, ready for a tornado (the POC's `MATURE`
-  growth).
+- **Mature storm:** the fully developed storm, steady, ready for a tornado: the life cycle held
+  at its tornado stage, which follows the sim's own tornado (spawned by the user) through
+  formation, maturity and rope-out.
 - **Full life cycle:** a storm clock from 0 to 135 min (the POC's `growthSimple`):
 
 | Storm min | Stage | What changes |
@@ -128,7 +129,9 @@ LP, Classic and HP change only the structure's values (the POC's `PRESETS`):
 Choosing a type rebuilds the storm and sets the sim's cloud base to the type's base (the cloud
 base control's upper limit is 2.5 km so LP fits).
 
-### Controls (UI; Spec 07 is updated in slice C)
+### Controls (UI; Spec 07 is updated in slice D)
+
+The app opens with the Mature storm over the town, the Classic type, at the Start view.
 
 - **Storm:** Off / Mature storm / Full life cycle (a segmented control). Leaving the life cycle
   rebuilds the mature storm.
@@ -144,8 +147,8 @@ base control's upper limit is 2.5 km so LP fits).
 
 - **STORM-01** Every feature's position is a function of the structure: moving the mesocyclone,
   updraft axis or a gust front moves the features derived from it and nothing else.
-- **STORM-02** The tail cloud lies on the cool side of the FFGF; the rain under it is below light
-  rain (it is never inside the forward-flank core).
+- **STORM-02** The tail cloud lies on the cool side of the FFGF, in a band from the wall cloud
+  toward the forward-flank rain core, and drifts into the wall cloud.
 - **STORM-03** One precipitation source: the rain curtains, the clear slot, the cold pool and the
   radar read the same grid; the hook follows the RFGF and its tip is at the tornado.
 - **STORM-04** The clear slot lies inside the hook's curl (within ~2.5 km of the tornado, on its
@@ -159,8 +162,8 @@ base control's upper limit is 2.5 km so LP fits).
   top, anvil, rain at the ground, rear flank, wall cloud, tornado at 58 min, decay).
 - **STORM-07** While the tornado runs, the storm clock follows the sim's time at the tornado
   speed; outside it, at the storm speed; the sim's fixed timestep is never changed.
-- **STORM-08** Mature storm shows the developed storm; switching from Full life cycle back to
-  Mature storm rebuilds it.
+- **STORM-08** Mature storm shows the developed storm at its tornado stage, following the sim's
+  tornado; switching from Full life cycle back to Mature storm rebuilds it.
 - **STORM-09** Low-level rotation (radar tilt) is zero before the tower rotates, about 30 % once
   it does, full after the RFD forms, and fades in decay.
 - **STORM-10** The cold pool replaces the environment's wind inside it (it doesn't add to it),
@@ -200,6 +203,13 @@ base control's upper limit is 2.5 km so LP fits).
   the frame budget.
 
 ## Changelog
+
+- v1.2 (2026-12-09, slice B): STORM-02 corrected to what the moved code and real storms do: the
+  tail cloud runs from the wall cloud toward the rain core (fed by rain-cooled air from the
+  forward flank), so it does reach over the core; the earlier "never inside the core" came from
+  the POC's draft and was never true of it. The Mature storm is the life cycle held at its
+  tornado stage (the POC's parcel renderer; its `MATURE` growth served only the analytic volume).
+  The app opens with the storm on; the cloud base control reaches 2.5 km.
 
 - v1.1 (2026-12-09): slice A measurements: STORM-04, -05 and -10 state the moved model's measured
   behaviour (the cold-pool edge is ~1 km along the forward flank, up to 2 km, not "≤ 1.5 km";

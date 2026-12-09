@@ -4,6 +4,7 @@ import type { Building } from "./core/damage/types";
 import { recordDebrisAt, townWind } from "./sim/debrisRecorder";
 import type { DebrisRecorder } from "./sim/debrisRecorder";
 import { createRenderer } from "./render/renderer";
+import { installStorm } from "./render/storm/stormLayer";
 import { createSim } from "./sim/loop";
 import { createWorkerBackend } from "./sim/detailBackend";
 import { createWorkerHeavy } from "./sim/heavyBackend";
@@ -36,6 +37,8 @@ const view = createRenderer(
     return { view: sim.detail, spot: f ? { ...f, r: sim.detailSpotRadius } : null };
   },
 );
+// The parent supercell over the town (Spec 11), drawn through the renderer's render hook.
+installStorm({ view, params: () => sim.params, debris: () => sim.debris.pieces });
 // Layout columns (Spec 07 v1.10): panels in a column stack, so they can never cover each other.
 const leftCol = document.createElement("div");
 leftCol.className = "left-col";

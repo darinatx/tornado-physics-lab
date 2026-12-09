@@ -41,8 +41,9 @@ export const CAMERA = {
   minHeight: 1.7,
   /** Closest zoom to the orbit point (m). */
   minDistance: 2,
-  /** Farthest zoom (m): the whole map. */
-  maxDistance: 15000,
+  /** Farthest zoom (m): far enough to watch the whole parent storm (~50 km across) grow (Spec 11;
+   *  was 15 km, the town alone). */
+  maxDistance: 120_000,
   /** Flying speed per metre of camera height (1/s), and its limits (m/s). */
   flySpeedPerMetre: 1.2,
   flyMinSpeed: 10,

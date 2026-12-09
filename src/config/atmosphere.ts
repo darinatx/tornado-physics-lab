@@ -20,7 +20,7 @@ export const PA_PER_PSF = 47.880259;
 /** Environment parameters with UI controls. */
 export const ATMOSPHERE_PARAMS = {
   cloudBase: {
-    label: "Cloud base height", unit: "m", default: 500, min: 250, max: 1500, step: 10,
-    source: "Lifting condensation level; tornadic storms typically have low bases (< 1000 m)",
+    label: "Cloud base height", unit: "m", default: 500, min: 250, max: 2500, step: 10,
+    source: "Lifting condensation level; tornadic storms typically have low bases (< 1000 m); up to 2.5 km for an LP supercell's dry environment (Spec 11)",
   },
 } as const;

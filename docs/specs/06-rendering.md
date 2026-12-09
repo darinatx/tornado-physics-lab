@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.19) — Phases 1–4
+Status: Approved (v1.20) — Phases 1–4, 9
 
 ## Purpose
 
@@ -102,6 +102,7 @@ Phase 1 scope:
 function createRenderer(canvasHost: HTMLElement): SimRenderer;
 interface SimRenderer {
   draw(prev: SimSnapshot, curr: SimSnapshot, alpha: number): void;
+  setRenderHook(hook: RenderHook | null): void;  // v1.20: the storm layer (Spec 11, STORM-13)
   resize(width: number, height: number): void;
   setFollow(follow: boolean): void;
   setLayers(l: { arrows: boolean; funnel: boolean; tracers: boolean }): void;
@@ -109,6 +110,11 @@ interface SimRenderer {
   setProbes(hover: Vec3 | null, pins: { point: Vec3; color: number }[]): void;
   dispose(): void;
 }
+
+// A hook draws the frame in place of the plain render: it may render the scene into its own
+// targets through `render` and composite over it. null: the plain render.
+type RenderHook = (ctx: { renderer: WebGLRenderer; scene: Scene; camera: PerspectiveCamera;
+                          snapshot: SimSnapshot; render: (scene, camera) => void }) => void;
 
 // src/core/wind/condensation.ts
 function condensationDeficit(z: number, cloudBase: number): number;      // Pa
@@ -131,6 +137,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 | maxArrowLength | m | 34 | arrow length at or above the EF5 threshold |
 | maxArrowWidth | m | 7 | |
 | arrowRange | m | 1000 | arrows drawn within this half-width of the tornado |
+| camera maxDistance | m | 120000 | v1.20: far enough to watch the whole parent storm grow (was 15000, the town) |
 
 ## Acceptance criteria
 
@@ -233,6 +240,11 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    (REND-17) is placed only on the first load.
 
 ## Changelog
+
+- v1.20 (Phase 9 slice B): a render hook (`setRenderHook`) through which the storm layer
+  (Spec 11) draws each frame: it renders the sim's scene into its own targets and composites the
+  storm over it, replacing the POC's wrap of `WebGLRenderer.render`. With the storm off the frame
+  is the plain render. The camera may pull back to 120 km (was 15 km) to watch the whole storm.
 
 - v1.19 (from main, was its v1.17): with Spec 01 v1.10's faster outer decay, less ground lifts dust, so the default
   tornado's tracer count falls from ~12,000 to ~8,600. The tracers per unit emission are
