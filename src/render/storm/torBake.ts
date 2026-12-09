@@ -1,5 +1,5 @@
 /**
- * POC: bakes the tornado (funnel, debris cloud, suction vortices) and its self-shadowing into a
+ * Bakes the tornado (funnel, debris cloud, suction vortices) and its self-shadowing into a
  * small 3D grid around it, every frame. The raymarch then reads two textures near the tornado
  * instead of evaluating the density function and four extra shadow samples at every step,
  * which is what made close-up views expensive.

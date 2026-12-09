@@ -400,6 +400,7 @@ describe("Spec 11 — storm structure", () => {
       view: { setRenderHook: (h) => (hook = h), setView: () => {} },
       params: () => ({ rMax: 300, heading: 60, cloudBase: 1200 }),
       debris: () => [],
+      spawnTornado: () => {},
     });
     expect(hook).not.toBeNull();
     const scene = new THREE.Scene();

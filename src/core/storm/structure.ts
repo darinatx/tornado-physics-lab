@@ -55,7 +55,7 @@ export interface StormState {
   mesoV: number; // m/s
   torV: number; // m/s
   torPos: [number, number]; // km, storm-relative
-  /** The sim's tornado as the radar sees it (simStorm.ts sets it each frame): its live core radius,
+  /** The sim's tornado as the radar sees it (the storm layer sets it each frame): its live core radius,
    *  outer decay and reach, and spin sense. Absent: the storm model's own (torV, 0.2 km Rankine). */
   tor?: { rMax: number; alpha: number; reach: number; rotation: number };
   stage: string;
@@ -185,5 +185,5 @@ export function bandPoint(up: [number, number], b: [number, number, number, numb
 export const STORM_MOTION: [number, number] = [12, 6];
 
 /** Where the radar is put down, km storm-relative (south-west of the storm, ~50 km away). It is then
- *  fixed on the ground (simStorm.ts): as the storm moves, its range and bearing from the site change. */
+ *  fixed on the ground (src/sim/radarSite.ts): as the storm moves, its range and bearing from the site change. */
 export const RADAR_SITE: [number, number] = [-30, -40];

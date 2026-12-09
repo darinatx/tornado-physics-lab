@@ -18,7 +18,7 @@ const CC_TABLE: [number, [number, number, number]][] = [
   [0.97, [165, 12, 40]], [0.985, [125, 12, 75]], [0.995, [160, 35, 135]], [1.0, [235, 160, 215]], [1.05, [255, 235, 250]],
 ];
 
-/** Lofted tornado debris as the radar sees it (simStorm.ts fills it from the sim's flying pieces):
+/** Lofted tornado debris as the radar sees it (src/core/radar/debris.ts bins the sim's flying pieces):
  *  per 2D cell (storm-relative km), the summed effective backscatter cross-section (m²) of the
  *  pieces, each already weighted by where it sits in the beam's vertical pattern (debrisBeamWeight). */
 export interface DebrisEcho { grid: Float32Array; x0: number; y0: number; size: number; n: number }

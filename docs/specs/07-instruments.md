@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.18) — Phases 1–4
+Status: Approved (v1.19) — Phases 1–4, 9
 
 ## Purpose
 
@@ -88,6 +88,34 @@ Phase 1 scope:
 Later phases add the probe tool, radial-profile graph, failure-count graph, damage-swath map
 and explain panel.
 
+### Storm panels (v1.19, Phase 9)
+
+The parent supercell (Spec 11) and its radar (Spec 20) add these. The controls panel is titled
+"Storm controls"; the tornado's own controls follow under a "Tornado" heading, and its preset is
+"Tornado strength" (its EF rating).
+
+- **Storm section** (top of the controls): Off / Mature storm / Full life cycle; Speed; the stage
+  as a headline with the storm time and what comes next; in Full life cycle a timeline with
+  Anvil, Tornado and Decay marks, restart (minute 0, paused), one Play/Pause and Jump to tornado;
+  the storm type as LP / Classic / HP cards with a line each. Choosing a type rebuilds its clouds
+  and sets its cloud base (Spec 11 presets); a new tornado preset keeps the storm's cloud base
+  while the storm is on.
+- **Speeds:** outside the life cycle one Speed, the sim's (the Run panel's Sim speed control is
+  hidden, its setting shown here). In Full life cycle two, the active one highlighted: the storm
+  speed (its build-up and decay as a time-lapse, storm minutes per second) and the tornado speed
+  (the sim's clock while the tornado is on the ground, Spec 08). One Play/Pause drives both:
+  paused, the sim's speed is 0; playing, the tornado speed (INST-18). Spawn and Restart tornado
+  are hidden in Full life cycle: the storm spawns its tornado when its clock reaches the
+  tornado stage, restarting it if one ran.
+- **Radar** (bottom left): the scope (Spec 20), click to enlarge, with its product (Reflectivity,
+  Velocity, SR velocity, CC) and the Structure overlay switch (STORM-15).
+- **Views** (above the radar): Start view (town), the view the sim opens with (REND-17); Chaser
+  (wall cloud); Reference (12 km SE); 35 km at the eight compass bearings; 60 km E and SE; an
+  aerial view; from above. All but Start view are relative to the storm, which moves (INST-19).
+- **Hide instruments (H):** one toggle, at the top beside the controls (in the corner once
+  hidden), that hides every panel: the controls, the readout and pins, the hint and status, the
+  radar.
+
 ## Interface
 
 ```ts
@@ -95,7 +123,14 @@ and explain panel.
 function buildControlDefs(): ControlDef[];
 
 // src/ui/params.ts: lil-gui panel; changes go through sim.setParams
-function createPanel(sim: Sim, onFollowChange: (follow: boolean) => void): Panel;
+function createPanel(sim: Sim, onChange: (state: PanelState) => void, actions?, options?: { title?: string; keepCloudBase?: () => boolean }): Panel;
+// Panel: spawn(), restart(), speed (get/set), showTornadoButtons(on), showSpeedControl(on),
+// setParam("cloudBase", m), mountTop(...els), domElement
+
+// src/ui/stormPanel.ts (v1.19)
+function mountStormPanel(storm: StormControl, panel: Panel, view: Pick<SimRenderer, "setView">): void;
+function lifeCycleSimSpeed(lifeOn: boolean, playing: boolean, tornadoSpeed: number): number | null; // pure
+function stormViewAt(bearingDeg: number, distKm: number, hKm: number, targetHKm: number): StormPose;   // pure, storm frame km
 
 // src/core/wind/probe.ts
 function probeAt(p: Vec3, s: TornadoState, terrain: Terrain): ProbeReading;   // pure; Terrain: Spec 17
@@ -167,6 +202,12 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
   the sim doesn't advance (time stays 0, no wind); Spawn starts it at the chosen speed, and a
   speed chosen while waiting applies on spawn.
 
+- **INST-18**: In Full life cycle one Play/Pause drives the storm and the sim: paused, the sim's
+  speed is 0; playing, the tornado speed; outside the life cycle the panel's own speed stands.
+- **INST-19**: A storm view at bearing θ and distance d stands d km from the storm's middle
+  (3 km E, 1.5 km N of the mesocyclone) at compass bearing θ, at its height, looking at the
+  middle at the target height.
+
 ## Simplifications / out of scope
 
 - No mobile layout in Phase 1.
@@ -191,7 +232,19 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
    real time; a 1 s window steadies it without hiding changes. It's relative to real time, so a
    2× speed setting that only reaches 0.8× shows 0.8×.
 
+4. **The storm panel drives the sim through the panel's own controls (v1.19):** the POC found
+   the controls panel's rows by their on-screen text and clicked or edited them, which broke on
+   any rename (and marked the tornado preset Custom whenever the storm set the cloud base). The
+   panel now exposes spawn, restart, speed and the cloud base, and the storm panel uses those.
+   A new tornado preset keeps the storm's cloud base: the base belongs to the storm (Spec 11),
+   and a preset's own value would put a 400 m base under a 1.2 km storm.
+
 ## Changelog
+
+- v1.19 (Phase 9 slice D): the storm panels (Storm section, two speeds, radar, Views, Hide
+  instruments), moved from the storm POC into `src/ui/stormPanel.ts`; the controls panel gets
+  the hooks they use (spawn, restart, speed, cloud base, mount at the top) in place of the POC's
+  lookups of its rows by their text; "Preset" is "Tornado strength". INST-18, INST-19.
 
 - v1.18 (Phase 8 slice C): Open saved report in the Run panel.
 - v1.17 (Phase 8): Stop & Report, Preview report and Open report in the Run panel (Spec 16).

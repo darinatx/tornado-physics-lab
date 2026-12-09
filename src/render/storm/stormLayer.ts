@@ -1,7 +1,6 @@
 /**
- * POC (Phase 10): the parent supercell drawn over the MAIN simulator, tracking its tornado.
- * Nothing in src/ is changed. This module catches the sim's WebGLRenderer when it is created
- * (via the outputColorSpace setter, which createRenderer calls) and wraps its render():
+ * The parent supercell (Spec 11) drawn over the sim, tracking its tornado. Moved from the storm
+ * POC (simStorm.ts). It draws through the sim renderer's render hook (Spec 06, STORM-13):
  *   1. the sim's own scene (town, debris, ground) renders into a texture with depth;
  *   2. the storm volume is baked and raymarched in a storm frame centred on the sim's tornado,
  *      turned so the storm's motion lines up with the tornado's track;
@@ -21,9 +20,8 @@ import { bakeDensityFrag, bakeLightFrag, bakeSkyFrag, COMMON, depthKmFrag, FINE,
 import { makeNoiseTexture } from "./noise3d";
 import { createTornadoBaker } from "./torBake";
 import { applySkeleton, skeletonUniforms } from "./skeletonUniforms";
-import { debrisEcho as binDebris, type DebrisEcho, type RadarMode } from "../../core/radar";
+import { debrisEcho as binDebris, type DebrisEcho, type RadarMode, type RadarScan } from "../../core/radar";
 import { createRadarClient } from "../../sim/radarClient";
-import { drawScope } from "./radarScope";
 import { growthSimple, LCS, type Growth, type SimpleGrowth } from "../../core/storm";
 import { stormAt } from "../../core/storm/state";
 import { StormClock } from "../../sim/stormClock";
@@ -168,12 +166,68 @@ export interface StormHost {
   params(): { rMax: number; heading: number; cloudBase: number };
   /** The sim's debris pieces (the radar's debris signature). */
   debris(): Iterable<Piece>;
+  /** Spawn the sim's tornado (the life cycle reaching its tornado stage), from the start. */
+  spawnTornado(): void;
 }
 let host: StormHost;
 
+/** A camera pose, world metres. */
+export interface Pose {
+  position: { x: number; y: number; z: number };
+  target: { x: number; y: number; z: number };
+}
+/** A finished radar scan, for the scope (Spec 20). */
+export interface RadarFrame {
+  px: Uint8ClampedArray;
+  scan: RadarScan;
+  /** The camera, storm frame (km) and its view direction (rad from the storm frame's north). */
+  cam: { x: number; y: number; yaw: number };
+  /** The storm's stage and a one-line summary of the scan (the scope's tooltip). */
+  stage: string;
+  detail: string;
+}
+/** The storm panel's way in (src/ui/stormPanel.ts): the storm's settings and clock, and what the
+ *  storm reports each frame. */
+export interface StormControl {
+  readonly params: typeof stormParams;
+  /** Jump the storm clock (minutes) and rebuild the clouds at that time. */
+  seek(min: number): void;
+  /** Rebuild the clouds at the storm's current time (a new storm type, back to the mature storm). */
+  rebuild(): void;
+  /** Called each frame the storm draws, with its growth. */
+  onFrame: ((g: Growth) => void) | null;
+  /** Called when a radar scan is ready. */
+  onRadar: ((f: RadarFrame) => void) | null;
+  /** The sim's opening view (REND-17), once the storm has drawn a frame. */
+  startPose(): Pose | null;
+}
+/** The scope's size (px). */
+export const RADAR_PX = 300;
+
+let rebuildRequested = false;
+let startSpawn: { x: number; z: number; dx: number; dz: number } | null = null;
+let curBase = 1200;
+const control: StormControl = {
+  params: stormParams,
+  seek(min) {
+    stormParams.lifecycle.seek(min, () => host.spawnTornado());
+    rebuildRequested = true;
+  },
+  rebuild() {
+    rebuildRequested = true;
+  },
+  onFrame: null,
+  onRadar: null,
+  startPose() {
+    if (!startSpawn) return null;
+    const v = startView({ x: 0, z: 0 }, { x: startSpawn.x, z: startSpawn.z }, { x: startSpawn.dx, z: startSpawn.dz }, curBase);
+    return { position: v.camera, target: v.target };
+  },
+};
+
 /** Draw the storm through the sim renderer's render hook (STORM-13). With the storm off the frame
  *  is the plain render, with the sim's own clouds shown. */
-export function installStorm(h: StormHost): void {
+export function installStorm(h: StormHost): StormControl {
   host = h;
   let layer: ReturnType<typeof createLayer> | null = null;
   h.view.setRenderHook(({ renderer, scene, camera, snapshot, render }) => {
@@ -185,6 +239,7 @@ export function installStorm(h: StormHost): void {
     layer ??= createLayer(renderer, render);
     layer.render(scene, camera, snapshot);
   });
+  return control;
 }
 
 /** The sim's own flat cloud deck, wall-cloud disk, funnel mesh and dust-tracer sprites: replaced by
@@ -294,17 +349,13 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     uTime: { value: 0 },
     uSun: { value: sunS },
     uBaseH: { value: 1.3 },
-    uRainK: { value: 1 },
     uRainAnvil: { value: 0 },
     uStriation: { value: 0.2 },
     uTowerScale: { value: 1 },
-    uWallGrow: { value: 1 },
     uMesoAng: { value: 0 },
     uMesoV: { value: 28 },
     uTorVm: { value: 0 },
     uTorRk: { value: 0.3 },
-    uFlank: { value: 1 },
-    uParcels: { value: 0 },
     uRfd: { value: 0 },
     tParcel: { value: parcelRT.texture },
     tParcelF: { value: parcelFineRT.texture },
@@ -515,460 +566,6 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
   const compScene = new THREE.Scene();
   compScene.add(new THREE.Mesh(quad, compMat));
 
-  // Radar inset.
-  let lcUI: (g: Growth) => void = () => {};
-  const box = document.createElement("div");
-  box.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:1000;background:rgba(10,12,16,.85);padding:6px;border-radius:6px;font:11px system-ui;color:#cfd6de";
-  const title = document.createElement("div");
-  title.style.cssText = "margin-bottom:4px;max-width:230px;font-size:10px;opacity:.8";
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 300;
-  // small by default; click it to enlarge (and click again to shrink)
-  canvas.style.cssText = "display:block;width:140px;height:140px;cursor:zoom-in";
-  canvas.title = "Click to enlarge";
-  canvas.onclick = () => {
-    const big = canvas.style.width === "140px";
-    canvas.style.width = canvas.style.height = big ? "300px" : "140px";
-    canvas.style.cursor = big ? "zoom-out" : "zoom-in";
-    canvas.title = big ? "Click to shrink" : "Click to enlarge";
-  };
-  const ctl = document.createElement("div");
-  ctl.style.cssText = "display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:4px;max-width:230px";
-  ctl.innerHTML = `<label><input type="checkbox" checked> Storm</label><label><input type="checkbox"> Structure</label>
-    <select><option>LP</option><option selected>Classic</option><option>HP</option></select>
-    <select><option value="Reflectivity">Reflectivity</option><option value="Velocity">Velocity</option><option value="Storm-relative velocity">SR velocity</option><option value="Correlation coefficient">CC</option></select>
-    <select title="Cloud resolution (fraction of screen pixels the clouds are raymarched at)"><option value="0.35" selected>35%</option><option value="0.5">50%</option><option value="0.75">75%</option></select>
-    <select title="Funnel physics"><option value="inflow" selected title="near-ground swirl, wall-cloud base">Funnel: inflow</option><option value="sim" title="swirl aloft, ambient base">Funnel: sim</option></select>`;
-  const [chk, chkS] = ctl.getElementsByTagName("input");
-  chkS!.onchange = () => (stormParams.structure = chkS!.checked);
-  const [selP, selR, selQ, selF] = ctl.getElementsByTagName("select");
-  selQ!.onchange = () => (stormParams.volumeScale = Number(selQ!.value));
-  selF!.onchange = () => (stormParams.funnel = selF!.value as "sim" | "inflow");
-  chk!.onchange = () => (stormParams.enabled = chk!.checked);
-  selP!.onchange = () => {
-    stormParams.preset = selP!.value as PresetName;
-    // a different storm: rebuild its clouds now (they stayed the last type's), and its own cloud
-    // base (LP storms' bases are high, HP storms' low; the base stayed at 1200 m whatever the type)
-    needWarm = true;
-    radarAt = -1e9;
-    setStormBase(PRESETS[stormParams.preset].baseH * 1000);
-  };
-  selR!.onchange = () => (stormParams.radar = selR!.value as RadarMode);
-  const chase = document.createElement("button");
-  chase.textContent = "📷 Chaser";
-  chase.title = "Chaser view: wall cloud and tail cloud";
-  chase.style.cssText = "font:11px system-ui;cursor:pointer";
-  chase.onclick = () => {
-    const v = stormParams.chaserView?.();
-    const view = host.view;
-    if (v && view) view.setView(v.position, v.target);
-  };
-  const ref = document.createElement("button");
-  ref.textContent = "📷 Reference";
-  ref.title = "Reference view: 12 km SE of the updraft, looking NW";
-  ref.style.cssText = chase.style.cssText;
-  ref.onclick = () => {
-    const v = stormParams.referenceView?.();
-    const view = host.view;
-    if (v && view) view.setView(v.position, v.target);
-  };
-  // Instruments off: hide every panel (the sim's and this one) to look at the storm. H toggles;
-  // a small faint button stays in the corner to bring them back.
-  // One toggle for all the instruments, in the screen's corner rather than inside one of them (in
-  // the radar box it read as hiding only the radar): "Hide instruments" / "Show instruments".
-  const showBtn = document.createElement("button");
-  showBtn.textContent = "Hide instruments (H)";
-  showBtn.title = "Hide or show every panel: the radar, the controls and the readouts (H)";
-  showBtn.style.cssText = "position:fixed;right:10px;top:8px;z-index:1001;display:block;font:11px system-ui;cursor:pointer;opacity:.35;background:rgba(10,12,16,.6);color:#cfd6de;border:1px solid #445;border-radius:4px;padding:3px 7px";
-  showBtn.onmouseenter = () => (showBtn.style.opacity = "1");
-  showBtn.onmouseleave = () => (showBtn.style.opacity = ".35");
-  let instrumentsHidden = false;
-  const setInstruments = (hidden: boolean): void => {
-    instrumentsHidden = hidden;
-    const v = hidden ? "hidden" : "";
-    for (const el of document.querySelectorAll<HTMLElement>(".lil-gui.root, .left-col, .bottom-col, .probe-hint")) el.style.visibility = v;
-    box.style.visibility = v;
-    showBtn.textContent = hidden ? "Show instruments (H)" : "Hide instruments (H)";
-    placeShowBtn();
-  };
-  // (at the top, beside the controls panel while it shows, clear of the panel and of the sim's hint
-  // bar along the bottom; in the corner once everything is hidden)
-  function placeShowBtn(): void {
-    const panel = document.querySelector<HTMLElement>(".lil-gui.root");
-    showBtn.style.right = !instrumentsHidden && panel ? `${Math.round(window.innerWidth - panel.getBoundingClientRect().left) + 8}px` : "10px";
-  }
-  window.addEventListener("resize", placeShowBtn);
-  setTimeout(placeShowBtn, 1500); // (after the sim has built its panel)
-  showBtn.onclick = () => setInstruments(!instrumentsHidden);
-  window.addEventListener("keydown", (e) => {
-    if (e.code !== "KeyH" || e.metaKey || e.ctrlKey || e.altKey) return;
-    const t = e.target as HTMLElement | null;
-    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
-    setInstruments(!instrumentsHidden);
-  });
-  // Views: one-click camera presets, the chaser and reference views and the review gallery's angles
-  // (critique/round8-distance), all relative to the storm, which moves: 35 km at the eight compass
-  // bearings at ground level, 60 km E and SE, an aerial view and a view from above.
-  const viewSel = document.createElement("select");
-  viewSel.title = "Camera views (relative to the storm)";
-  const VIEWS: [string, () => void][] = [
-    ["Start view (town)", () => goStartView()],
-    ["Chaser (wall cloud)", () => chase.click()],
-    ["Reference (12 km SE)", () => ref.click()],
-    ...(["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const).map((d, i) => [`35 km ${d}`, () => stormView(i * 45, 35, 0.3, 4)] as [string, () => void]),
-    ["60 km E", () => stormView(90, 60, 0.3, 4)],
-    ["60 km SE", () => stormView(135, 60, 0.3, 5)],
-    ["Aerial: 45 km SSE, 7 km up", () => stormView(150, 45, 7, 3)],
-    ["From above: 30 km up", () => setStormView([3, 30, -14], [3, 0, 1.5])],
-  ];
-  viewSel.innerHTML = `<option value="">📷 Views…</option>` + VIEWS.map(([n], i) => `<option value="${i}">${n}</option>`).join("");
-  viewSel.onchange = () => {
-    const v = VIEWS[Number(viewSel.value)];
-    viewSel.value = "";
-    v?.[1]();
-  };
-  // The sim's opening view: over the town centre, looking toward where the tornado spawns, tilted up
-  // toward the cloud base (the sim's own startView, REND-17), from the spawn point it had at start.
-  let startSpawn: { x: number; z: number; dx: number; dz: number } | null = null;
-  let curBase = 1200;
-  function goStartView(): void {
-    const view = host.view;
-    if (!view || !startSpawn) return;
-    const v = startView({ x: 0, z: 0 }, { x: startSpawn.x, z: startSpawn.z }, { x: startSpawn.dx, z: startSpawn.dz }, curBase);
-    view.setView(v.camera, v.target);
-  }
-  // (storm frame: km east, km up, km north; aimed at the storm's middle, 3 km E and 1.5 km N of the
-  // mesocyclone)
-  function setStormView(p: [number, number, number], t: [number, number, number]): void {
-    const view = host.view;
-    const tw = stormParams.toWorld;
-    if (view && tw) view.setView(tw(...p), tw(...t));
-  }
-  function stormView(bearing: number, dist: number, h: number, th: number): void {
-    const r = (bearing * Math.PI) / 180;
-    setStormView([3 + dist * Math.sin(r), h, 1.5 + dist * Math.cos(r)], [3, th, 1.5]);
-  }
-  const btns = document.createElement("div");
-  btns.style.cssText = "display:flex;gap:4px;margin-bottom:4px";
-  btns.append(viewSel);
-  // Life-cycle controls: on/off, play/pause, speed, a timeline to scrub, and the stage.
-  const lcRow = document.createElement("div");
-  lcRow.style.cssText = "display:flex;gap:4px;align-items:center;margin-bottom:3px";
-  lcRow.innerHTML = `<label title="Whole-storm life cycle: from a young cumulonimbus to the anvil drifting off"><input type="checkbox"> Life cycle</label>
-    <button title="Play / pause" style="font:11px system-ui;cursor:pointer;width:24px">⏸</button>
-    <select title="Storm speed: how fast the build-up and decay run, in storm minutes per second"><option value="30">½ storm min per second</option><option value="60" selected>1 storm min per second</option><option value="120">2 storm min per second</option><option value="300">5 storm min per second</option></select>`;
-  const lcChk = lcRow.querySelector("input")!;
-  const lcPlay = lcRow.querySelector("button")!;
-  const lcSpeed = lcRow.querySelector("select")!;
-  const lcSlider = document.createElement("input");
-  lcSlider.type = "range";
-  const TL = () => LCS;
-  lcSlider.min = String(TL().start);
-  lcSlider.max = String(TL().end);
-  lcSlider.step = "0.5";
-  lcSlider.style.cssText = "width:226px;display:none;margin:0 0 2px";
-  const lcLabel = document.createElement("div");
-  lcLabel.style.cssText = "font-size:10px;opacity:.85;margin-bottom:4px;max-width:230px;display:none";
-  let scrubbing = false;
-  lcChk.onchange = () => {
-    const lc = stormParams.lifecycle;
-    lc.on = lcChk.checked;
-    lcSlider.style.display = lcLabel.style.display = lc.on ? "" : "none";
-    if (!lc.on && clock.phase === "running") {
-      // turned off mid-tornado: the life cycle's tornado goes with it (the sim's Restart puts it
-      // back to waiting, no tornado)
-      [...document.querySelectorAll("button")].find((x) => /Restart tornado/.test(x.textContent ?? ""))?.click();
-      clock.phase = "none";
-    }
-    if (lc.on) {
-      // from the beginning, paused: Play runs it, and the tornado spawns when the clock reaches it
-      lcSeek(TL().start);
-      lc.playing = false;
-      setSimSpeed("Paused");
-    } else {
-      setSimSpeed("1×");
-      // back to the mature storm: rebuild the clouds at its stage (left alone, the parcels stayed
-      // wherever the life cycle had them, a young cumulus at minute 0, and grew on from there)
-      needWarm = true;
-      radarAt = -1e9;
-    }
-    syncPanel();
-  };
-  // One clock: play/pause and the speed drive the storm's time-lapse AND the sim's own speed (the
-  // tornado stage runs on the sim's clock), so there is one pause and one speed, not two of each.
-  const simRow = (name: string): HTMLElement | undefined =>
-    [...document.querySelectorAll<HTMLElement>(".lil-gui .controller")].find((c) => (c.querySelector(".name")?.textContent ?? "").trim().startsWith(name));
-  const setSimSpeed = (label: string): void => {
-    const sel = simRow("Sim speed")?.querySelector("select");
-    const o = sel ? [...sel.options].find((x) => x.text === label) : undefined;
-    if (sel && o && sel.value !== o.value) {
-      sel.value = o.value;
-      sel.dispatchEvent(new Event("change"));
-    }
-  };
-  // (two speeds: the storm's build-up and decay run as a time-lapse, the tornado on the sim's own
-  // clock in real time; one speed for both tied the tornado to the time-lapse's setting)
-  const torSel = document.createElement("select");
-  torSel.title = "Tornado speed: how fast the sim runs while the tornado is on the ground";
-  for (const [v, t] of [["0.25×", "¼× real time"], ["0.5×", "½× real time"], ["1×", "Real time"], ["2×", "2× real time"], ["4×", "4× real time"]]) torSel.append(new Option(t, v));
-  torSel.value = "1×";
-  const tornadoSpeed = (): string => torSel.value;
-  lcPlay.onclick = () => {
-    const lc = stormParams.lifecycle;
-    lc.playing = !lc.playing;
-    if (lc.on) setSimSpeed(lc.playing ? tornadoSpeed() : "Paused");
-  };
-  lcSpeed.onchange = () => {
-    const lc = stormParams.lifecycle;
-    lc.speed = Number(lcSpeed.value);
-  };
-  torSel.onchange = () => {
-    const lc = stormParams.lifecycle;
-    if (lc.on && lc.playing) setSimSpeed(tornadoSpeed());
-  };
-  lcSlider.oninput = () => {
-    scrubbing = true;
-    lcSeek(Number(lcSlider.value));
-  };
-  lcSlider.onchange = () => (scrubbing = false);
-  lcUI = (g: Growth): void => {
-    const lc = stormParams.lifecycle;
-    lcPlay.textContent = lc.playing ? "⏸ Pause" : "▶ Play";
-    if (!lc.on) { syncSimSpeedTop(); return; } // (the sim's speed can change elsewhere: keep the top row in step)
-    if (!scrubbing) lcSlider.value = String(lc.min);
-    const h = Math.floor(lc.min / 60);
-    const m = Math.floor(lc.min % 60);
-    const st = `${h}:${String(m).padStart(2, "0")}`;
-    headlineSet(g.stage, lc.min < TL().torStart
-      ? `Storm time ${st} · tornado in about ${Math.max(1, Math.round(TL().torStart - lc.min))} min`
-      : clock.phase === "running" ? `Storm time ${st} · tornado on the ground` : `Storm time ${st}`);
-    // the speed in use stands out: the tornado's while it is on the ground, the storm's otherwise
-    const rt = clock.phase === "running";
-    stormSpLbl.style.color = rt ? DIM : "#eef1f4";
-    torSpLbl.style.color = rt ? "#eef1f4" : DIM;
-  };
-
-  // ---- Layout ----
-  // Storm controls (in the sim's right panel, at the top, which is renamed "Storm controls"): the
-  // storm on/off and type, the life cycle with its one play/pause and speed, the timeline and stage,
-  // and Restart storm. The radar keeps its own corner panel with its product and the camera buttons;
-  // the renderer's testing switches go in a collapsed "Rendering (advanced)" section.
-  const stormSec = document.createElement("div");
-  stormSec.style.cssText = "padding:8px 10px 10px;display:flex;flex-direction:column;gap:7px;font:12px system-ui;color:#cfd6de;border-bottom:1px solid rgba(255,255,255,.12)";
-  const ACC = "#5aa9ff", DANGER = "#ff7a7a", DIM = "#8e97a3";
-  const btnCss = "font:12px system-ui;cursor:pointer;background:#2b2f37;color:#e6e9ee;border:1px solid #4a5060;border-radius:4px;padding:4px 10px;width:auto;flex:0 0 auto";
-  const mk = (tag: string, css: string, text = ""): HTMLElement => {
-    const e = document.createElement(tag);
-    e.style.cssText = css;
-    e.textContent = text;
-    return e;
-  };
-  // 1. what the storm does: one three-way switch (it was two checkboxes, Storm and Life cycle)
-  type Mode = "off" | "mature" | "life";
-  const seg = mk("div", "display:grid;grid-template-columns:repeat(3,1fr);gap:3px;background:#1b1e24;padding:3px;border-radius:5px");
-  const segBtns = new Map<Mode, HTMLElement>();
-  for (const [m, label] of [["off", "Off"], ["mature", "Mature storm"], ["life", "Full life cycle"]] as [Mode, string][]) {
-    const b = mk("div", "text-align:center;padding:5px 0;border-radius:4px;cursor:pointer;user-select:none", label);
-    b.title = m === "off" ? "No storm: the sim's own sky" : m === "mature" ? "A fully grown storm; spawn its tornado yourself" : "The storm grows from a cumulus; its tornado comes on its own";
-    b.onclick = () => setMode(m);
-    segBtns.set(m, b);
-    seg.append(b);
-  }
-  const mode = (): Mode => (!stormParams.enabled ? "off" : stormParams.lifecycle.on ? "life" : "mature");
-  function setMode(m: Mode): void {
-    if (m === mode()) return;
-    stormParams.enabled = m !== "off";
-    chk!.checked = stormParams.enabled;
-    const wantLife = m === "life";
-    if (wantLife !== stormParams.lifecycle.on) {
-      lcChk.checked = wantLife;
-      lcChk.onchange?.(new Event("change"));
-    }
-    syncPanel();
-  }
-  // 2. where the storm is: the stage as a headline, the time and what's next under it
-  const headline = mk("div", "font-size:16px;font-weight:500;color:#eef1f4;line-height:1.2");
-  const subline = mk("div", `color:${DIM}`);
-  // 3. the timeline, its stages marked where they fall
-  lcSlider.style.cssText = "width:100%;margin:0";
-  const marks = mk("div", "position:relative;height:13px;font-size:10px");
-  const markAt = (min: number, label: string, color: string): void => {
-    const x = (100 * (min - LCS.start)) / (LCS.end - LCS.start);
-    const t = mk("span", `position:absolute;left:${x}%;transform:translateX(-50%);white-space:nowrap;color:${color}`, label);
-    const tick = mk("span", `position:absolute;left:${x}%;top:-14px;height:6px;border-left:${color === DANGER ? 2 : 1}px solid ${color}`);
-    marks.append(tick, t);
-  };
-  markAt(21, "Anvil", DIM);
-  markAt(LCS.wallStart, "", DIM); // (a tick only: its label ran into "Tornado")
-  markAt(LCS.torStart, "Tornado", DANGER);
-  markAt(LCS.decayStart, "Decay", DIM);
-  const timeline = mk("div", "display:flex;flex-direction:column;gap:2px");
-  timeline.append(lcSlider, marks);
-  // 4. playback: restart, play/pause (labelled), jump to just before the tornado
-  const restartBtn = mk("button", btnCss, "⏮");
-  restartBtn.title = "Restart the storm: minute 0, paused";
-  restartBtn.onclick = () => {
-    if (clock.phase === "running") [...document.querySelectorAll("button")].find((x) => /Restart tornado/.test(x.textContent ?? ""))?.click();
-    lcSeek(TL().start);
-    stormParams.lifecycle.playing = false;
-    setSimSpeed("Paused");
-  };
-  lcPlay.style.cssText = btnCss + ";min-width:78px";
-  const jumpBtn = mk("button", btnCss, "Jump to tornado");
-  jumpBtn.title = "Skip to a minute before the tornado forms";
-  jumpBtn.onclick = () => lcSeek(LCS.torStart - 1);
-  const transport = mk("div", "display:flex;gap:6px;align-items:center");
-  transport.append(restartBtn, lcPlay, jumpBtn);
-  // 5. speed in storm time (real time during the tornado, when the clock follows the sim)
-  const speedRow = mk("div", "display:flex;align-items:center;justify-content:space-between;gap:8px");
-  lcSpeed.style.cssText = "font:12px system-ui;background:#2b2f37;color:#e6e9ee;border:1px solid #4a5060;border-radius:4px;padding:2px 4px";
-  // (one Speed row at the top in every mode: the storm's time-lapse speed in the life cycle, the
-  // sim's own speed otherwise; the sim's "Sim speed" row further down is hidden, its select kept)
-  const simSpeedTop = mk("select", "font:12px system-ui;background:#2b2f37;color:#e6e9ee;border:1px solid #4a5060;border-radius:4px;padding:2px 4px") as HTMLSelectElement;
-  simSpeedTop.title = "Speed up, slow down or pause the simulation.";
-  simSpeedTop.onchange = () => setSimSpeed(simSpeedTop.selectedOptions[0]?.text ?? "1×");
-  const syncSimSpeedTop = (): void => {
-    const sel = simRow("Sim speed")?.querySelector("select");
-    if (!sel) return;
-    if (simSpeedTop.options.length !== sel.options.length)
-      simSpeedTop.replaceChildren(...[...sel.options].map((o) => new Option(o.text, o.text)));
-    const cur = sel.selectedOptions[0]?.text;
-    if (cur && simSpeedTop.value !== cur) simSpeedTop.value = cur;
-  };
-  const spLbl = mk("span", `color:${DIM}`, "Speed");
-  const stormSpLbl = mk("span", `color:${DIM}`, "Storm speed");
-  stormSpLbl.title = "The build-up and decay, as a time-lapse";
-  speedRow.append(spLbl, stormSpLbl, lcSpeed, simSpeedTop);
-  const torSpRow = mk("div", "display:flex;align-items:center;justify-content:space-between;gap:8px");
-  const torSpLbl = mk("span", `color:${DIM}`, "Tornado speed");
-  torSpLbl.title = "While the tornado is on the ground: the sim's own clock";
-  torSel.style.cssText = lcSpeed.style.cssText;
-  torSpRow.append(torSpLbl, torSel);
-  // 6. storm type in plain words
-  const typeHead = mk("div", `color:${DIM};margin-top:2px`, "Storm type");
-  const types = mk("div", "display:grid;grid-template-columns:repeat(3,1fr);gap:5px");
-  const typeCards = new Map<string, HTMLElement>();
-  for (const [v, name, desc] of [["LP", "LP", "Low-precipitation: little rain, clear view"], ["Classic", "Classic", "Hook echo, clear slot"], ["HP", "HP", "High-precipitation: rain-wrapped tornado"]]) {
-    const c = mk("div", "border-radius:5px;padding:5px 6px;cursor:pointer;user-select:none");
-    c.append(mk("div", "font-weight:500;color:#eef1f4", name!), mk("div", `font-size:10px;color:${DIM};line-height:1.25`, desc!));
-    c.title = v === "LP" ? "Low-precipitation (LP) supercell" : v === "HP" ? "High-precipitation (HP) supercell" : "Classic supercell";
-    c.onclick = () => {
-      selP!.value = v!;
-      selP!.onchange?.(new Event("change"));
-      syncPanel();
-    };
-    typeCards.set(v!, c);
-    types.append(c);
-  }
-  const lifeOnly = [headline, subline, timeline, transport];
-  (chk!.parentElement as HTMLElement).style.display = "none"; // (the Off / Mature / Full switch replaces it)
-  (selP as HTMLElement).style.display = "none"; // (the storm type cards replace it)
-  stormSec.append(mk("div", "font-size:13px;font-weight:500;color:#eef1f4", "Storm"), seg, speedRow, torSpRow, headline, subline, timeline, transport, typeHead, types);
-  // the tornado's own settings follow under their own heading
-  const torHead = mk("div", "padding:8px 10px 2px;font:500 13px system-ui;color:#eef1f4", "Tornado");
-  // radar corner: cameras, the stage line, and the radar under its own header (Radar + product).
-  // (the product menu sat on the scope itself and covered the echo; the "Rendering (advanced)"
-  // section, the renderer's testing switches, is gone: its defaults stay as they were)
-  const radarWrap = document.createElement("div");
-  radarWrap.style.cssText = "display:inline-flex;flex-direction:column;gap:3px";
-  const radarHead = document.createElement("div");
-  radarHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:#cfd6de";
-  const radarName = document.createElement("span");
-  radarName.textContent = "Radar";
-  radarName.style.cssText = "font-weight:500";
-  selR!.title = "Radar product";
-  selR!.style.cssText = "font:11px system-ui;background:#2b2f37;color:#e6e9ee;border:1px solid #4a5060;border-radius:4px;padding:1px 3px";
-  radarHead.append(radarName, selR!);
-  radarWrap.append(radarHead, canvas);
-  box.append(btns, title, radarWrap);
-  document.body.appendChild(box);
-  // the tornado's preset is "Tornado strength" (its EF rating); with the life cycle on, Spawn and Restart tornado give
-  // way to the storm's own clock and Restart storm, and the sim's Sim speed to the storm's speed
-  let stormBase = 1200; // m: the storm owns the cloud base (a tornado preset no longer resets it)
-  function setStormBase(m: number): void {
-    stormBase = m;
-    const baseIn = simRow("Cloud base height")?.querySelector("input");
-    if (!baseIn) return;
-    baseIn.value = String(Math.round(m));
-    for (const e of ["input", "change", "blur"]) baseIn.dispatchEvent(new Event(e, { bubbles: true }));
-  }
-  function headlineSet(a: string, b: string): void {
-    if (headline.textContent !== a) headline.textContent = a;
-    if (subline.textContent !== b) subline.textContent = b;
-  }
-  // (showing an element again puts back its own display: "" turned the grids and flex rows to blocks)
-  const showEl = (e: HTMLElement, on: boolean): void => {
-    if (e.dataset.d === undefined) e.dataset.d = e.style.display === "none" ? "" : e.style.display;
-    e.style.display = on ? e.dataset.d : "none";
-  };
-  function syncPanel(): void {
-    const on = stormParams.lifecycle.on;
-    const m = mode();
-    for (const n of ["🌪", "↻ Restart tornado"]) {
-      const r = simRow(n);
-      if (r) r.style.display = on ? "none" : "";
-    }
-    const simSp = simRow("Sim speed");
-    if (simSp) simSp.style.display = "none"; // (shown at the top instead)
-    showEl(lcSpeed, on);
-    showEl(stormSpLbl, on);
-    showEl(spLbl, !on);
-    showEl(torSpRow, on);
-    showEl(simSpeedTop, !on);
-    syncSimSpeedTop();
-    for (const [k, b] of segBtns) {
-      const sel = k === m;
-      b.style.background = sel ? "#2f3540" : "transparent";
-      b.style.color = sel ? "#eef1f4" : "#8e97a3";
-      b.style.fontWeight = sel ? "500" : "400";
-      b.style.boxShadow = sel ? "inset 0 0 0 1px #4a5060" : "none";
-    }
-    for (const e of lifeOnly) showEl(e, on);
-    if (m === "mature") {
-      showEl(headline, true);
-      showEl(subline, true);
-      headlineSet("Mature storm", "Fully grown and steady · spawn its tornado below");
-    }
-    showEl(typeHead, m !== "off");
-    showEl(types, m !== "off");
-    for (const [v, c] of typeCards) {
-      const sel = v === selP!.value;
-      c.style.border = sel ? "2px solid #5aa9ff" : "1px solid #3a404c";
-      c.style.padding = sel ? "4px 5px" : "5px 6px";
-    }
-  }
-  const mountPanel = (): void => {
-    const root = document.querySelector<HTMLElement>(".lil-gui.root");
-    const kids = root?.querySelector<HTMLElement>(":scope > .children");
-    const t = root?.querySelector<HTMLElement>(":scope > .title");
-    if (!root || !kids || !t || !simRow("Preset")) {
-      setTimeout(mountPanel, 200);
-      return;
-    }
-    t.textContent = "Storm controls";
-    kids.insertBefore(stormSec, kids.firstChild);
-    kids.insertBefore(torHead, stormSec.nextSibling);
-    const pName = simRow("Preset")!.querySelector(".name");
-    if (pName) pName.textContent = "Tornado strength";
-    const baseRow = simRow("Cloud base height");
-    const baseIn = baseRow?.querySelector("input");
-    baseIn?.addEventListener("change", () => (stormBase = Number(baseIn.value) || stormBase));
-    const presetSel = simRow("Tornado strength")?.querySelector("select");
-    presetSel?.addEventListener("change", () => {
-      if (!stormParams.enabled || !baseIn) return;
-      // the tornado presets carry their own (low) cloud base: put the storm's back
-      setTimeout(() => {
-        baseIn.value = String(stormBase);
-        for (const e of ["input", "change", "blur"]) baseIn.dispatchEvent(new Event(e, { bubbles: true }));
-      }, 0);
-    });
-    // the storm owns the cloud base: the type's rain-free base (Classic 1.2 km) from the start
-    if (stormParams.enabled) setStormBase(PRESETS[stormParams.preset].baseH * 1000);
-    syncPanel();
-  };
-  mountPanel();
-  document.body.appendChild(showBtn);
-  const rctx = canvas.getContext("2d")!;
 
   // Storm frame: origin O (world m) and heading φ, from the sim's tornado.
   const stormHeading = new StormHeading();
@@ -1028,23 +625,13 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
   const clock = stormParams.lifecycle;
   let lcLastReal = performance.now();
   let needWarm = true; // the parcel clouds must be (re)built up to the storm's time
-  const spawnTornado = (): void => {
-    // (an enabled one: while a tornado runs the Spawn button is disabled, so it restarts instead)
-    const bs = [...document.querySelectorAll("button")].filter((x) => /Spawn tornado|Restart tornado/.test(x.textContent ?? "") && !x.disabled);
-    (bs.find((x) => /Spawn/.test(x.textContent ?? "")) ?? bs[0])?.click();
-  };
+  const spawnTornado = (): void => host.spawnTornado();
   /** The storm clock's frame (src/sim/stormClock.ts). */
   const lcStep = (snap: SimSnapshot): Growth => {
     const now = performance.now();
     const dtR = (now - lcLastReal) / 1000;
     lcLastReal = now;
     return clock.step(snap.time, snap.lifetime, dtR, spawnTornado);
-  };
-  /** Scrub: jump the storm clock (the tornado is spawned again only when play crosses its time). */
-  const lcSeek = (min: number): void => {
-    clock.seek(min, spawnTornado);
-    needWarm = true;
-    radarAt = -1e9; // the echo at the new time, before the clouds are rebuilt
   };
 
   /** The storm's structure at growth g: the preset scaled by how far the storm has grown (or decayed). */
@@ -1055,7 +642,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       U.uRfd.value = ((g as Partial<SimpleGrowth>).rfd ?? 0) * (1 - g.decay);
       return r;
   };
-  /** How far (km) the wall cloud hangs below the base (see uWallGrow below). */
+  /** How far (km) the wall cloud hangs below the base (see wallGrow below). */
   const wallLowerOf = (st: StormState, g: Growth): number => 0.5 * st.wallGrow * Math.min(1, 0.9 * st.preset.baseH) * (1 - Math.min(1, g.decay * 2));
 
   // The simple renderer: cloud parcels (simpleClouds.ts) drawn straight into the sim's scene.
@@ -1116,8 +703,15 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       }
       const preset = PRESETS[stormParams.preset];
       // Lifecycle: the storm clock (the sim's tornado time drives the mature storm)
+      // a jump in the storm's time or a new storm (the panel): rebuild the clouds, and the echo at
+      // the new time before they are
+      if (rebuildRequested) {
+        rebuildRequested = false;
+        needWarm = true;
+        radarAt = -1e9;
+      }
       const g = lcStep(snap);
-      lcUI(g);
+      control.onFrame?.(g);
       const life = stormParams.lifeOverride ?? g.life; // debug: force a life stage
       // the base from the sim's setting: its snapshot keeps the old value until the sim steps (before
       // the life cycle spawns the tornado it doesn't), and the storm was built on a 400 m base
@@ -1143,28 +737,20 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       U.uTime.value = clock.animT;
       U.uUseFine.value = stormParams.fine ? 1 : 0;
       U.uBaseH.value = st.preset.baseH;
-      U.uRainK.value = preset.rainK;
       U.uRainAnvil.value = preset.ffcTall;
       U.uStriation.value = pm.striation;
       U.uTowerScale.value = pm.towerScale;
       // The wall cloud hangs at the inflow's condensation level: rain-cooled, moister air whose
       // LCL is ~125 m lower per °C less dew-point depression, typically 2-3 °C → ~45 % of the base
-      // height, at most 500 m (500 m under the 1.2 km base). The shaders lower it by 0.5·uWallGrow km.
-      U.uWallGrow.value = st.wallGrow * Math.min(1, 0.9 * st.preset.baseH) * (1 - Math.min(1, g.decay * 2)); // gone in decay
+      // height, at most 500 m (500 m under the 1.2 km base): 0.5·wallGrow km below it.
+      const wallGrow = st.wallGrow * Math.min(1, 0.9 * st.preset.baseH) * (1 - Math.min(1, g.decay * 2)); // gone in decay
       U.uMesoAng.value = (clock.animT * st.mesoV * g.mesoK) / 1500;
       U.uMesoV.value = st.mesoV * g.mesoK;
       U.uTorVm.value = tor.vMax;
       U.uTorRk.value = Math.max(tor.rMax, 1) / 1000;
-      U.uFlank.value = pm.flank;
       U.uTop.value = g.towerTop;
-      U.uOvershoot.value = g.overshoot;
-      (U.uAnvil.value as THREE.Vector3).set(...g.anvil);
       U.uRainGround.value = g.rainGround;
-      U.uInflowK.value = g.inflowK;
       U.uDecay.value = g.decay;
-      U.uShelf.value = g.shelf;
-      U.uTowerFade.value = g.towerFade;
-      U.uAnvilFade.value = g.anvilFade;
       applySkeleton(U, st.sk);
 
       // Tornado: the sim's condensation-funnel physics sets the radius at each height.
@@ -1176,7 +762,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       // the tornado is moist, rain-cooled air that condenses lower, which is why wall clouds hang low.
       const inflow = stormParams.funnel === "inflow";
       const fs = inflow ? { ...tor, vMax: tor.vMax * tor.overshoot } : tor;
-      const lowering = 500 * U.uWallGrow.value; // m, as the shaders lower the wall cloud
+      const lowering = 500 * wallGrow; // m, as the wall cloud hangs
       const H = inflow ? cb - lowering : cb;
       const bottom = funnelBottom(fs, H);
       // in the life cycle the funnel shows only while the tornado stage runs
@@ -1231,23 +817,17 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
         });
         radarCam = { x: cp.x, y: -cp.z, yaw: Math.atan2(fwd.x, -fwd.z) };
         radar.request(
-          { echo: pRadar, slot: pSlot, st, mode: stormParams.radar, site: site2, debris: debrisEcho(site2, st), rot: heading, W: canvas.width, H: canvas.height },
-          (px, scan) => drawScope(rctx, px, scan, radarCam, stormParams.structure),
+          { echo: pRadar, slot: pSlot, st, mode: stormParams.radar, site: site2, debris: debrisEcho(site2, st), rot: heading, W: RADAR_PX, H: RADAR_PX },
+          (px, scan) => control.onRadar?.({ px, scan, cam: radarCam, stage: scan.st.stage, detail: `0.5° ${scan.mode} · ${stormParams.preset} · ${scan.st.stage} · ${funnelInfo}` }),
         );
         (stormParams as unknown as { radarSite: number[] }).radarSite = [+site2[0].toFixed(2), +site2[1].toFixed(2)]; // (console checks)
-        title.textContent = st.stage;
-        // (with the life cycle on, its own stage shows in Storm controls; this one, the tornado's
-        // staging, said "wall cloud lowering" at minute 0)
-        title.style.display = stormParams.lifecycle.on ? "none" : "";
-        title.title = `0.5° ${stormParams.radar} · ${stormParams.preset} · ${st.stage} · ${funnelInfo}`;
       }
 
-      U.uParcels.value = 1;
       {
         // the parcel storm, splatted into the volume's grids; the volume renderer does the rest
         const E = stepParcels(snap, g, st, pm.flank);
         const d0 = performance.now();
-        clouds.draw(sunS, E, camera.position.clone().applyMatrix4(w2s), "parcels");
+        clouds.draw();
         clouds.splat(renderer, renderOrig, parcelRT, [GRID.e0, GRID.n0, GRID.e1 - GRID.e0, GRID.n1 - GRID.n0], (l) => GRID.htop * ((l + 0.5) / GRID.nh) ** 2);
         if (stormParams.fine) clouds.splat(renderer, renderOrig, parcelFineRT, [FINE.e0, FINE.n0, FINE.size, FINE.size], (l) => (FINE.htop * (l + 0.5)) / FINE.nh);
         cpuMs += performance.now() - d0;

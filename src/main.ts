@@ -10,6 +10,7 @@ import { createWorkerBackend } from "./sim/detailBackend";
 import { createWorkerHeavy } from "./sim/heavyBackend";
 import { initRapier } from "./sim/structureWorld";
 import { createPanel } from "./ui/params";
+import { mountStormPanel } from "./ui/stormPanel";
 import { createProbeUI } from "./ui/probe";
 import { computeReadout, mountReadout } from "./ui/readout";
 import "./style.css";
@@ -37,8 +38,17 @@ const view = createRenderer(
     return { view: sim.detail, spot: f ? { ...f, r: sim.detailSpotRadius } : null };
   },
 );
-// The parent supercell over the town (Spec 11), drawn through the renderer's render hook.
-installStorm({ view, params: () => sim.params, debris: () => sim.debris.pieces });
+// The parent supercell over the town (Spec 11), drawn through the renderer's render hook. The life
+// cycle spawns the sim's tornado when it reaches its tornado stage (from the start, if one runs).
+const storm = installStorm({
+  view,
+  params: () => sim.params,
+  debris: () => sim.debris.pieces,
+  spawnTornado: () => {
+    if (!panel.waiting) panel.restart();
+    panel.spawn();
+  },
+});
 // Layout columns (Spec 07 v1.10): panels in a column stack, so they can never cover each other.
 const leftCol = document.createElement("div");
 leftCol.className = "left-col";
@@ -111,7 +121,9 @@ const panel = createPanel(sim, (state) => {
     reportView = null;
     reports?.reset();
   },
-});
+}, { title: "Storm controls", keepCloudBase: () => storm.params.enabled });
+// The storm's panels (Spec 07 v1.19): the Storm section, the radar, Views, Hide instruments.
+mountStormPanel(storm, panel, view);
 reports = createReportControl(sim, {
   autoRepeat: () => panel.state.autoRepeat,
   specs: SPEC_DOCS,

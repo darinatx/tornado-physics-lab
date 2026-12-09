@@ -1,21 +1,19 @@
 /**
- * POC: a simple, cheap storm made of cloud parcels (the alternative to the volume renderer).
+ * The storm's clouds as parcels (Spec 11, "Clouds: parcels").
  *
- * Each cloud element is a parcel carried by a kinematic storm wind field and drawn as an opaque,
- * lumpy, shaded "puff". The storm grows because the parcels do: they condense at the cloud base,
+ * Each cloud element is a parcel carried by a kinematic storm wind field, splatted into the
+ * volume renderer's density grids as a smooth ellipsoid. The storm grows because the parcels do: they condense at the cloud base,
  * ride the updraft up (turning with the mesocyclone), stop at the tower's current top and either
  * evaporate (a growing cumulus) or spread out downshear as the anvil once the top reaches the
  * tropopause. Low-level inflow parcels stream in along the forward flank and the inflow bands and
  * join the updraft at its base. The wall cloud is rain-cooled air condensing below the base and
  * rising into it; the RFD's clear slot evaporates whatever drifts into it; the flanking line is a
- * row of smaller updrafts on the rear-flank gust front. Rain is drawn as soft shafts below the
- * base, from the same echo as the radar.
+ * row of smaller updrafts on the rear-flank gust front.
  *
  * Storm frame, km: x east, y north, h up, origin at the mesocyclone. Rendered through the storm
  * frame → world matrix, so the attribute order is (x, h, -y).
  */
 import * as THREE from "three";
-import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { bandPoint, PGRID, sampleGrid, type StormState } from "../../core/storm";
 import type { SimpleGrowth } from "../../core/storm";
 
@@ -51,14 +49,6 @@ function mulberry32(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-/** Visible extinction of rain (1/km) from the echo: the same relation as the volume renderer. */
-function rainSigma(P: number): number {
-  if (P <= 0) return 0;
-  const dbz = 8 + 62 * (1 - Math.exp(-1.5 * P));
-  const R = Math.min(Math.pow(Math.pow(10, dbz / 10) / 300, 1 / 1.4), 100);
-  return 0.4 * Math.pow(R, 0.75);
 }
 
 // ---------------- the parcels ----------------
@@ -669,300 +659,31 @@ export function createSimpleClouds() {
     return [x + (dx / d) * sp, y + (dy / d) * sp];
   }
 
-  // ---------------- drawing ----------------
-  const group = new THREE.Group();
-  group.matrixAutoUpdate = false;
-
-  function puffGeometry(detail: number, lumps: number, seed: number): THREE.BufferGeometry {
-    let geo: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, detail);
-    geo.deleteAttribute("normal");
-    geo.deleteAttribute("uv");
-    geo = mergeVertices(geo);
-    const r = mulberry32(seed);
-    const bumps = Array.from({ length: 9 }, () => {
-      const v = new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize();
-      return [v, 0.35 + 0.4 * r(), (r() - 0.3) * lumps] as const;
-    });
-    const pos = geo.attributes.position!;
-    const v = new THREE.Vector3();
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i).normalize();
-      let d = 1;
-      for (const [c, w, a] of bumps) d += a * Math.exp(-(v.distanceToSquared(c)) / (w * w));
-      // a flatter underside: cloud bases are flat where they condense
-      if (v.y < 0) d *= 1 - 0.25 * -v.y;
-      pos.setXYZ(i, v.x * d, v.y * d, v.z * d);
-    }
-    geo.computeVertexNormals();
-    return geo;
-  }
-
-  const puffVert = /* glsl */ `
-    attribute vec4 aPos;   // x, h, -y (km), radius (km)
-    attribute vec4 aShape; // squash, yaw, sun transmittance, sky visibility
-    attribute vec3 aTint;  // precipitation-laden 0..1 (darker); smooth 0..1 (laminar / lumpy shape); opacity
-    attribute vec3 aMassN; // the whole cloud's outward normal here
-    attribute vec3 pos2, nrm2; // the smooth shape (same mesh, other displacement)
-    varying vec3 vN, vM, vVN, vVP;
-    varying vec4 vShape;
-    varying float vTint, vSmooth, vOp;
-    #include <common>
-    #include <fog_pars_vertex>
-    #include <logdepthbuf_pars_vertex>
-    void main() {
-      float c = cos(aShape.y), s = sin(aShape.y);
-      vec3 p = mix(position, pos2, aTint.y), n = normalize(mix(normal, nrm2, aTint.y));
-      p.xz = mat2(c, -s, s, c) * p.xz;
-      n.xz = mat2(c, -s, s, c) * n.xz;
-      vec3 sc = vec3(aPos.w, aPos.w * aShape.x, aPos.w);
-      // lit mostly as part of the whole cloud, with the puff's own roundness on top: puffs read
-      // as the lumps of one cloud, not as separate balls
-      vN = normalize(n / sc);
-      vM = aMassN;
-      vShape = aShape;
-      vTint = aTint.x;
-      vSmooth = aTint.y;
-      vOp = aTint.z;
-      vec4 mvPosition = modelViewMatrix * vec4(aPos.xyz + p * sc, 1.0);
-      vVN = normalMatrix * vN;
-      vVP = mvPosition.xyz;
-      gl_Position = projectionMatrix * mvPosition;
-      #include <logdepthbuf_vertex>
-      #include <fog_vertex>
-    }
-  `;
-  const puffFrag = /* glsl */ `
-    uniform vec3 uSun, uSunCol, uSkyCol, uGndCol;
-    varying vec3 vN, vM, vVN, vVP;
-    varying vec4 vShape;
-    varying float vTint, vSmooth, vOp;
-    #include <common>
-    #include <fog_pars_fragment>
-    #include <logdepthbuf_pars_fragment>
-    void main() {
-      #include <logdepthbuf_fragment>
-      vec3 n = normalize(vN);
-      // sunlight goes by the whole cloud's shape, so its sunlit and shaded sides read as one mass;
-      // the puff's own roundness shows mostly in the skylight (its lumps)
-      vec3 ns = normalize(mix(vM, n, 0.25));
-      // thin laminar cloud (bands, base) is lit by its own faces: its underside stays grey
-      vec3 na = normalize(mix(vM, n, mix(0.6, 0.9, vSmooth)));
-      // wrapped diffuse: cloud scatters light round its edges, so the terminator is soft
-      // (and by the puff's own side: a flat puff's underside never sees a sun 20 degrees up)
-      float sunL = clamp((dot(ns, uSun) + 0.4) / 1.4, 0.0, 1.0) * (0.3 + 0.7 * clamp((dot(n, uSun) + 0.5) / 1.5, 0.0, 1.0));
-      vec3 amb = mix(uGndCol, uSkyCol, 0.5 + 0.5 * na.y) * vShape.w;
-      vec3 col = amb + uSunCol * sunL * vShape.z;
-      col *= mix(vec3(1.0), vec3(0.5, 0.53, 0.58), vTint);
-      // soft edges: a cloud thins out toward its silhouette instead of ending in a hard outline
-      float edge = smoothstep(0.03, 0.5, abs(dot(normalize(vVN), normalize(-vVP))));
-      gl_FragColor = vec4(col, edge * vOp);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-      #include <fog_fragment>
-    }
-  `;
-  const lin = (hex: number, k: number) => new THREE.Color(hex).multiplyScalar(k);
-  const puffUniforms = THREE.UniformsUtils.merge([
-    THREE.UniformsLib.fog,
-    {
-      uSun: { value: new THREE.Vector3(0, 1, 0) },
-      // the sim's own lights (environment.ts: hemisphere 0xc4ced9/0x4a5240 x2, sun 0xfff1dc x1.4),
-      // as a Lambert surface sees them (/pi); a cloud is a bright, nearly white scatterer
-      uSunCol: { value: lin(0xfff1dc, (1.4 / Math.PI) * 1.6) },
-      uSkyCol: { value: lin(0xc4ced9, (2.0 / Math.PI) * 1.0) },
-      uGndCol: { value: lin(0x4a5240, (2.0 / Math.PI) * 1.0) },
-    },
-  ]);
-  // blended and drawn back to front (sorted each frame), for the soft edges
-  const puffMat = new THREE.ShaderMaterial({ vertexShader: puffVert, fragmentShader: puffFrag, uniforms: puffUniforms, fog: true, transparent: true, depthWrite: false });
-
-  // One mesh holds both shapes (lumpy for convective cloud, smooth for laminar), so every puff
-  // can be sorted against every other.
-  const lumpyG = puffGeometry(2, 0.42, 7);
-  const smoothG = puffGeometry(2, 0.1, 11);
-  const geo = new THREE.InstancedBufferGeometry();
-  geo.index = lumpyG.index;
-  geo.setAttribute("position", lumpyG.attributes.position!);
-  geo.setAttribute("normal", lumpyG.attributes.normal!);
-  geo.setAttribute("pos2", smoothG.attributes.position!);
-  geo.setAttribute("nrm2", smoothG.attributes.normal!);
+  // ---------------- the parcels' buffers ----------------
   const dyn = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(CAP * n), n).setUsage(THREE.DynamicDrawUsage);
-  const aPos = dyn(4), aShape = dyn(4), aTint = dyn(3), aMassN = dyn(3);
-  geo.setAttribute("aPos", aPos);
-  geo.setAttribute("aShape", aShape);
-  geo.setAttribute("aTint", aTint);
-  geo.setAttribute("aMassN", aMassN);
-  geo.instanceCount = 0;
-  const puffs = new THREE.Mesh(geo, puffMat);
-  puffs.frustumCulled = false;
-  group.add(puffs);
-  const order: number[] = [];
-  const dist = new Float32Array(CAP);
+  const aPos = dyn(4), aShape = dyn(3), aTint = dyn(3);
+  let drawn = 0;
 
-  // Rain shafts: soft vertical columns from the ground into the base, slanting with the outflow.
-  const shaftBase = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true).translate(0, 0.5, 0);
-  const shaftGeo = new THREE.InstancedBufferGeometry();
-  shaftGeo.index = shaftBase.index;
-  shaftGeo.setAttribute("position", shaftBase.attributes.position!);
-  shaftGeo.setAttribute("normal", shaftBase.attributes.normal!);
-  const SHAFTS = 2500;
-  const shPos = new THREE.InstancedBufferAttribute(new Float32Array(SHAFTS * 4), 4).setUsage(THREE.DynamicDrawUsage);
-  const shA = new THREE.InstancedBufferAttribute(new Float32Array(SHAFTS), 1).setUsage(THREE.DynamicDrawUsage);
-  shaftGeo.setAttribute("aPos", shPos);
-  shaftGeo.setAttribute("aAlpha", shA);
-  shaftGeo.instanceCount = 0;
-  const shaftMat = new THREE.ShaderMaterial({
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uCol: { value: new THREE.Color(0.11, 0.12, 0.135) }, uSlant: { value: new THREE.Vector2(-0.5, 0.3) } }]),
-    fog: true,
-    transparent: true,
-    depthWrite: false,
-    vertexShader: /* glsl */ `
-      attribute vec4 aPos; // x, -y, radius, top (km)
-      attribute float aAlpha;
-      uniform vec2 uSlant;
-      varying float vA, vY, vFace;
-      #include <common>
-      #include <fog_pars_vertex>
-      #include <logdepthbuf_pars_vertex>
-      void main() {
-        vec3 p = vec3(aPos.x + position.x * aPos.z, position.y * aPos.w, aPos.y + position.z * aPos.z);
-        // rain slants with the low-level wind: the foot is carried out ahead of where it fell from
-        p.xz += uSlant * (1.0 - position.y);
-        vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
-        vec3 nv = normalize(normalMatrix * vec3(normal.x, 0.0, normal.z));
-        vFace = abs(dot(nv, normalize(-mvPosition.xyz)));
-        vA = aAlpha;
-        vY = position.y;
-        gl_Position = projectionMatrix * mvPosition;
-        #include <logdepthbuf_vertex>
-        #include <fog_vertex>
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uCol;
-      varying float vA, vY, vFace;
-      #include <common>
-      #include <fog_pars_fragment>
-      #include <logdepthbuf_pars_fragment>
-      void main() {
-        #include <logdepthbuf_fragment>
-        // thickest through the middle of the column, soft at its sides and where it enters the base
-        float a = vA * pow(vFace, 1.6) * (1.0 - smoothstep(0.7, 1.0, vY));
-        gl_FragColor = vec4(uCol, a);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-        #include <fog_fragment>
-      }
-    `,
-  });
-  const shafts = new THREE.Mesh(shaftGeo, shaftMat);
-  shafts.frustumCulled = false;
-  shafts.renderOrder = 10;
-  group.add(shafts);
-  // a fixed jittered lattice in the storm frame (1.4 km), so shafts don't flicker as the echo moves
-  const LAT = 1.4;
-  const latN = Math.ceil(PGRID.size / LAT);
-  const jit = new Float32Array(latN * latN * 2);
-  {
-    const r = mulberry32(99);
-    for (let i = 0; i < jit.length; i++) jit[i] = (r() - 0.5) * LAT * 0.8;
-  }
-  const shaftOrder: { d: number; x: number; y: number; a: number }[] = [];
-
-  // ---- lighting: a coarse occupancy grid, marched toward the sun and the sky per parcel ----
-  const OG = { x0: -45, y0: -45, nx: 100, ny: 80, nh: 11, c: 1.5 };
-  const occ = new Float32Array(OG.nx * OG.ny * OG.nh);
-  const cell = (i: number, j: number, l: number): number =>
-    i < 0 || j < 0 || l < 0 || i >= OG.nx || j >= OG.ny || l >= OG.nh ? 0 : occ[(l * OG.ny + j) * OG.nx + i]!;
-  /** Trilinear: the cloud's shadow and shape vary smoothly from puff to puff. */
-  const occAt = (x: number, y: number, h: number): number => {
-    const fx = (x - OG.x0) / OG.c - 0.5, fy = (y - OG.y0) / OG.c - 0.5, fl = h / OG.c - 0.5;
-    const i = Math.floor(fx), j = Math.floor(fy), l = Math.floor(fl);
-    const tx = fx - i, ty = fy - j, tl = fl - l;
-    const a = cell(i, j, l) * (1 - tx) + cell(i + 1, j, l) * tx;
-    const b = cell(i, j + 1, l) * (1 - tx) + cell(i + 1, j + 1, l) * tx;
-    const c = cell(i, j, l + 1) * (1 - tx) + cell(i + 1, j, l + 1) * tx;
-    const d = cell(i, j + 1, l + 1) * (1 - tx) + cell(i + 1, j + 1, l + 1) * tx;
-    return (a * (1 - ty) + b * ty) * (1 - tl) + (c * (1 - ty) + d * ty) * tl;
-  };
-  function light(sun: THREE.Vector3): void {
-    occ.fill(0);
-    const cv = OG.c ** 3;
-    for (let i = 0; i < P.n; i++) {
-      const r = P.r[i]!;
-      if (r <= 0) continue;
-      const ci = Math.floor((P.x[i]! - OG.x0) / OG.c), cj = Math.floor((P.y[i]! - OG.y0) / OG.c), cl = Math.floor(P.h[i]! / OG.c);
-      if (ci < 0 || cj < 0 || cl < 0 || ci >= OG.nx || cj >= OG.ny || cl >= OG.nh) continue;
-      occ[(cl * OG.ny + cj) * OG.nx + ci]! += (4.19 * r * r * r * P.squash[i]!) / cv;
-    }
-    // sun: storm frame (x, h, -y) → (x, y, h)
-    const sx = sun.x, sy = -sun.z, sh = sun.y;
-    for (let i = 0; i < P.n; i++) {
-      const r = P.r[i]!;
-      let tau = 0;
-      for (let s = 0; s < 7; s++) {
-        const d = r + 1.0 + s * 1.3;
-        tau += Math.min(occAt(P.x[i]! + sx * d, P.y[i]! + sy * d, P.h[i]! + sh * d), 1) * 1.3;
-      }
-      let up = 0;
-      for (let s = 0; s < 5; s++) up += Math.min(occAt(P.x[i]!, P.y[i]!, P.h[i]! + r * P.squash[i]! + 0.8 + s * 1.5), 1) * 1.5;
-      // a thick cloud passes ~10% of the sun through a few km, and multiple scattering keeps its
-      // shaded side from going black
-      sunT[i] = 0.08 + 0.92 * Math.exp(-0.55 * tau);
-      skyT[i] = 0.3 + 0.7 * Math.exp(-0.45 * up);
-      // the cloud mass's outward normal here (down its density gradient), storm (x, h, -y) order
-      const x = P.x[i]!, y = P.y[i]!, h = P.h[i]!, e = 1.5;
-      const gx = occAt(x + e, y, h) - occAt(x - e, y, h);
-      const gy = occAt(x, y + e, h) - occAt(x, y - e, h);
-      const gh = occAt(x, y, h + e) - occAt(x, y, h - e);
-      const gl = Math.hypot(gx, gy, gh);
-      if (gl > 1e-4) {
-        massN[3 * i] = -gx / gl;
-        massN[3 * i + 1] = -gh / gl;
-        massN[3 * i + 2] = gy / gl;
-      } else {
-        massN[3 * i] = 0;
-        massN[3 * i + 1] = 1;
-        massN[3 * i + 2] = 0;
-      }
-    }
-  }
-  const sunT = new Float32Array(CAP);
-  const skyT = new Float32Array(CAP);
-  const massN = new Float32Array(CAP * 3);
-
-  /** Fill the per-parcel buffers. "puffs": lit, sorted and drawn as puffs with rain shafts;
-   *  "parcels": the buffers only, for splatting into the volume's grids. */
-  function draw(sun: THREE.Vector3, E: CloudEnv, camS: THREE.Vector3, mode: "puffs" | "parcels" = "puffs"): void {
-    const puffMode = mode === "puffs";
-    if (puffMode) light(sun);
-    puffUniforms.uSun!.value.copy(sun);
-    order.length = 0;
+  /** Fill the per-parcel buffers, for splatting into the volume's grids. */
+  function draw(): void {
+    const pa = aPos.array as Float32Array, sa = aShape.array as Float32Array, ta = aTint.array as Float32Array;
+    let n = 0;
     for (let i = 0; i < P.n; i++) {
       if (P.r[i]! < 0.02 || !((debugKinds.mask >> P.kind[i]!) & 1)) continue;
-      dist[i] = (P.x[i]! - camS.x) ** 2 + (P.h[i]! - camS.y) ** 2 + (-P.y[i]! - camS.z) ** 2;
-      order.push(i);
-    }
-    if (puffMode) order.sort((a, b) => dist[b]! - dist[a]!);
-    const pa = aPos.array as Float32Array, sa = aShape.array as Float32Array, ta = aTint.array as Float32Array, ma = aMassN.array as Float32Array;
-    for (let n = 0; n < order.length; n++) {
-      const i = order[n]!;
       pa[4 * n] = P.x[i]!;
       pa[4 * n + 1] = P.h[i]!;
       pa[4 * n + 2] = -P.y[i]!;
-      // splatted (parcel mode), a parcel fades by its opacity at full size: shrinking it left
-      // bright specks of cloud
-      pa[4 * n + 3] = puffMode ? P.r[i]! : P.rm[i]!;
-      sa[4 * n] = P.squash[i]!;
-      // parcel mode: the anvil's parcels are drawn out 3:1 along the wind (round ones showed their
-      // spacing as round dark pockets under it); z is the stretch along the yaw axis
+      // splatted, a parcel fades by its opacity at full size: shrinking it left bright specks of cloud
+      pa[4 * n + 3] = P.rm[i]!;
+      sa[3 * n] = P.squash[i]!;
+      // the anvil's parcels are drawn out 3:1 along the wind (round ones showed their spacing as
+      // round dark pockets under it); z is the stretch along the yaw axis
       // (eased in over ~10 min after a parcel becomes anvil, and its texture with it: switched in one
       // frame, every detraining lobe popped into a smooth smear, dozens a second)
-      const anv = !puffMode && P.kind[i] === ANVIL;
+      const anv = P.kind[i] === ANVIL;
       const ease = anv ? smooth(0, 600, P.age[i]!) : 0;
-      sa[4 * n + 1] = anv ? shearYaw : P.yaw[i]!;
-      sa[4 * n + 2] = puffMode ? sunT[i]! : 1 + 2 * ease;
-      sa[4 * n + 3] = skyT[i]!;
+      sa[3 * n + 1] = anv ? shearYaw : P.yaw[i]!;
+      sa[3 * n + 2] = 1 + 2 * ease;
       ta[3 * n] = P.tint[i]!;
       // laminar: the smooth kinds, except the inflow bands from the S/SE (ragged low cloud lines;
       // smooth, they read as bright flat lenses). The beaver tail stays smooth.
@@ -976,53 +697,18 @@ export function createSimpleClouds() {
       // read as a stack of separate flat discs once the mesocyclone strengthened; the striation is
       // left to the shading, shaders.ts)
       ta[3 * n + 1] = lamK;
-      ta[3 * n + 2] = puffMode ? P.op[i]! : P.op[i]! * P.env[i]!;
-      ma[3 * n] = massN[3 * i]!;
-      ma[3 * n + 1] = massN[3 * i + 1]!;
-      ma[3 * n + 2] = massN[3 * i + 2]!;
+      ta[3 * n + 2] = P.op[i]! * P.env[i]!;
+      n++;
     }
-    const n = order.length;
-    geo.instanceCount = n;
-    for (const [a, w] of [[aPos, 4], [aShape, 4], [aTint, 3], [aMassN, 3]] as const) {
+    drawn = n;
+    for (const [a, w] of [[aPos, 4], [aShape, 3], [aTint, 3]] as const) {
       a.needsUpdate = true;
       a.clearUpdateRanges();
       a.addUpdateRange(0, n * w);
     }
-
-    if (!puffMode) return;
-    // rain shafts from the echo, back to front
-    shaftOrder.length = 0;
-    const rg = E.g.rainGround;
-    if (rg > 0.01) {
-      for (let j = 0; j < latN; j++) {
-        for (let i = 0; i < latN; i++) {
-          const x = PGRID.x0 + (i + 0.5) * LAT + jit[2 * (j * latN + i)]!;
-          const y = PGRID.y0 + (j + 0.5) * LAT + jit[2 * (j * latN + i) + 1]!;
-          const p = sampleGrid(E.precip, x, y);
-          if (p < 0.05) continue;
-          // opacity of a 1.4 km column of rain at this echo (as the radar reads it)
-          const a = 0.9 * (1 - Math.exp(-rainSigma(p) * LAT * 1.2)) * rg;
-          if (a < 0.03) continue;
-          shaftOrder.push({ d: (x - camS.x) ** 2 + (y + camS.z) ** 2, x, y, a });
-        }
-      }
-      shaftOrder.sort((a, b) => b.d - a.d);
-    }
-    const ns2 = Math.min(shaftOrder.length, SHAFTS);
-    const shp = shPos.array as Float32Array, sha = shA.array as Float32Array;
-    for (let n = 0; n < ns2; n++) {
-      const o = shaftOrder[n]!;
-      shp[4 * n] = o.x;
-      shp[4 * n + 1] = -o.y;
-      shp[4 * n + 2] = LAT * 0.75;
-      shp[4 * n + 3] = E.baseH + 0.4;
-      sha[n] = o.a;
-    }
-    shaftGeo.instanceCount = ns2;
-    shPos.needsUpdate = shA.needsUpdate = true;
   }
 
-  // ---- parcel mode: splat the parcels into 3D density grids for the volume renderer ----
+  // ---- splat the parcels into 3D density grids for the volume renderer ----
   // Each parcel adds a smooth ellipsoid, (1 - Q^2)^2 x its opacity, to every layer it crosses:
   // one instanced quad per parcel per layer, additively blended.
   const quad = new THREE.PlaneGeometry(2, 2);
@@ -1042,7 +728,7 @@ export function createSimpleClouds() {
     depthWrite: false,
     vertexShader: /* glsl */ `
       attribute vec4 aPos;   // x, h, -y (km), radius (km)
-      attribute vec4 aShape; // squash, ...
+      attribute vec3 aShape; // squash, yaw (rad), stretch along the yaw axis
       attribute vec3 aTint;  // ..., opacity
       uniform float uLayerH, uTexel;
       uniform vec4 uEN;      // grid: east, north origin, east, north size (km)
@@ -1085,7 +771,7 @@ export function createSimpleClouds() {
   splatScene.add(splatMesh);
   const splatCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const clearSave = new THREE.Color();
-  /** Splat the parcels (after draw(..., "parcels")) into rt: grid origin/size en (km), layer heights. */
+  /** Splat the parcels (after draw()) into rt: grid origin/size en (km), layer heights. */
   function splat(
     renderer: THREE.WebGLRenderer,
     render: (s: THREE.Object3D, c: THREE.Camera) => void,
@@ -1093,7 +779,7 @@ export function createSimpleClouds() {
     en: [number, number, number, number],
     layerH: (l: number) => number,
   ): void {
-    splatGeo.instanceCount = geo.instanceCount;
+    splatGeo.instanceCount = drawn;
     (splatMat.uniforms.uEN!.value as THREE.Vector4).set(...en);
     splatMat.uniforms.uTexel!.value = (0.5 * en[2]) / rt.width;
     renderer.getClearColor(clearSave);
@@ -1109,7 +795,6 @@ export function createSimpleClouds() {
   }
 
   return {
-    group,
     splat,
     /** Advance the storm by dt storm-seconds (sub-stepped). */
     step(dt: number, E: CloudEnv): void {
@@ -1129,19 +814,11 @@ export function createSimpleClouds() {
     count: () => P.n,
     /** The parcels (read-only views): kind (TOWER 0 … GLAC 9) and position (storm frame, km). */
     parcels: () => ({ n: P.n, kind: P.kind.subarray(0, P.n), x: P.x.subarray(0, P.n), y: P.y.subarray(0, P.n), h: P.h.subarray(0, P.n) }),
-    debug: { shaftMat, shafts, puffMat },
     info: () => {
       const byKind = new Array(10).fill(0);
       for (let i = 0; i < P.n; i++) byKind[P.kind[i]!]++;
       const [tower, anvil, inflow, ffc, wall, flank, base, cu, tail, glac] = byKind;
-      return { parcels: P.n, tower, anvil, inflow, ffc, wall, flank, base, cu, tail, glac, drawn: geo.instanceCount, shafts: shaftGeo.instanceCount, shaftSample: shaftOrder.slice(-3).map((o) => [o.x.toFixed(1), o.y.toFixed(1), o.a.toFixed(2)]) };
-    },
-    setFogUniforms(fog: THREE.Fog): void {
-      for (const u of [puffUniforms, shaftMat.uniforms]) {
-        u.fogColor!.value.copy(fog.color);
-        u.fogNear!.value = fog.near;
-        u.fogFar!.value = fog.far;
-      }
+      return { parcels: P.n, tower, anvil, inflow, ffc, wall, flank, base, cu, tail, glac, drawn };
     },
   };
 }

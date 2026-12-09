@@ -147,6 +147,31 @@ the POC and why.)
   - Benchmark: `ef4-town` 8.95, `detail-core` 57.40 ms per step, same fingerprints; the sim's
     physics is unchanged (flags against the Phase 6 baseline, as before). `verify:fast`: one
     run failed TERR-13 (a timing ratio) with the app running alongside; it passes alone.
+- **Slice D — controls and clean-up (2026-12-09).**
+  - The storm's panels (Storm section, the two speeds, radar box, Views, Hide instruments) move
+    from the storm layer to `src/ui/stormPanel.ts`. They drive the sim through the controls
+    panel's own hooks (`spawn`, `restart`, `speed`, `setParam("cloudBase")`, `showTornadoButtons`,
+    `showSpeedControl`, `mountTop`) instead of finding its rows and buttons by their text and
+    clicking them; the storm layer reports to the panel through `StormControl` (`seek`,
+    `rebuild`, `onFrame`, `onRadar`, `startPose`). Spec 07 v1.19 ("Storm panels", INST-18,
+    INST-19, Decision 4).
+  - Two visible fixes from that: the tornado preset no longer flips to "Custom" when the storm
+    sets the cloud base (the POC set it by faking the slider's input), and when the life cycle
+    reaches its tornado with one already running, it restarts and spawns it (the POC's button
+    lookup restarted it and left it waiting).
+  - Dead code removed: the shaders' analytic-volume branches (everything behind `uParcels < 0.5`,
+    the analytic cloud shapes, `lowCloud`, `inflowCloud` and their helpers, the light bake's own
+    skylight march, 13 unused uniforms) and the puff and rain-shaft meshes in `simpleClouds.ts`
+    (its CPU lighting and sorting). `shaders.ts` 1421 → 971 lines, `simpleClouds.ts` 1147 → 824. Checked against frames captured before the change (time frozen, four views):
+    mean difference 0.04–0.22 of 255, the same as two captures of the unchanged code
+    (0.03–0.19), so the picture is unchanged.
+  - The POC files (`poc/`, `storm-sim.html`) are removed from the working tree; they stay on the
+    local `poc/phase-10-storm` branch. The clean reference worktree is removed.
+  - In the app: Mature storm, HP (900 m base, kept through an EF2 tornado preset), Full life
+    cycle (Jump to tornado, Play: the tornado spawns at minute 58; restart), Off, Hide
+    instruments (H), Views → Start view, the Structure overlay, the enlarged scope; no errors.
+  - Benchmark: `ef4-town` 8.56, `detail-core` 55.41 ms per step, same fingerprints (physics
+    unchanged; flags against the Phase 6 baseline as before). `verify:fast` passes (292 tests).
 
 ## Exit criteria
 
@@ -155,7 +180,7 @@ Preliminary:
 - [x] Slice A: STORM-01, STORM-03 to STORM-06, STORM-09 to STORM-11 pass
 - [x] Slice B: STORM-02, STORM-07, STORM-08, STORM-12, STORM-13 pass; Specs 06 and 08 updated
 - [x] Slice C: RADAR-01 to RADAR-12 and STORM-15 pass
-- [ ] Slice D: Spec 07 updated; POC files removed from the working tree
+- [x] Slice D: Spec 07 updated; POC files removed from the working tree
 - [ ] Benchmark run at the end of every slice; regressions over 10% explained
 - [ ] Slice E, profiling: STORM-14 measured; hotspots with estimated and confirmed gains
 - [ ] `npm run verify:fast` passes

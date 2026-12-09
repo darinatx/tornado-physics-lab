@@ -129,7 +129,7 @@ LP, Classic and HP change only the structure's values (the POC's `PRESETS`):
 Choosing a type rebuilds the storm and sets the sim's cloud base to the type's base (the cloud
 base control's upper limit is 2.5 km so LP fits).
 
-### Controls (UI; Spec 07 is updated in slice D)
+### Controls (UI; Spec 07 v1.19, "Storm panels")
 
 The app opens with the Mature storm over the town, the Classic type, at the Start view.
 
