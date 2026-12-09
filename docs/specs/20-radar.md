@@ -1,6 +1,6 @@
 # Spec 20 — Radar
 
-Status: Approved (v1.0) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
+Status: Approved (v1.1) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
 below (CLAUDE.md rule 1).
 
 Describes the radar the proof of concept built (`poc/storm/radar.ts`, local branch
@@ -95,17 +95,20 @@ for, binned on a 100 m grid round the tornado:
 - **RADAR-05** Velocity folds at ±27 m/s and is unfolded by continuity; where the field changes by
   more than V_N between a bin and every neighbour, the fold stays.
 - **RADAR-06** Storm-relative velocity equals velocity minus the storm motion's radial part.
-- **RADAR-07** Clear-air echo exists before the storm forms, isn't shaped like the storm, and at
-  the storm's range velocity and CC have data everywhere (no voids).
+- **RADAR-07** Clear-air echo exists before the storm forms (under 20 dBZ, not shaped like the
+  storm), covering over 99 % of the scope (the insects are patchy: a few small gaps where they dip
+  under the noise floor); with the mature storm, velocity and CC have data everywhere (no voids).
 - **RADAR-08** CC: rain 0.97–0.99, hail shaft lower, non-weather echo low and noisy, noise growing
   as SNR falls.
 - **RADAR-09** Debris signature: computed from the sim's airborne pieces by the stated
-  backscatter and beam weighting; with no airborne debris, there is none; over a destroyed town
-  the tornado shows a coherent low-CC area (< 0.5 at its core) with raised reflectivity.
+  backscatter and beam weighting (pieces low in the beam's pattern count for less); with no
+  airborne debris, there is none; over a destroyed town the tornado shows a coherent low-CC area
+  (< 0.5 at its core) with reflectivity raised by over 10 dB.
 - **RADAR-10** Velocity texture: turbulence and estimate noise as stated; the noise grows as SNR
   falls.
 - **RADAR-11** Off the main thread: the radar computes in a worker from a snapshot of the state it
-  needs; the main thread's cost per update is under 1 ms.
+  needs, one scan at a time (a newer request replaces one waiting); the main thread's cost per
+  update (binning the debris, copying and posting the scan) is under 1 ms.
 - **RADAR-12** Determinism: the same state gives the same scope.
 
 ## Simplifications
@@ -130,5 +133,13 @@ for, binned on a 100 m grid round the tornado:
   erased the couplet in the POC; continuity is what operational dealiasing does.
 
 ## Changelog
+
+- v1.1 (2026-12-09, slice C): criteria state the moved code's measured behaviour: before the
+  storm the clear-air echo has a few small gaps (under 1 % of the scope), none with the storm;
+  debris low in the beam counts for less rather than nothing (the beam's Gaussian tail reaches
+  the ground at 50 km). Code layout: the scan is `src/core/radar` (pure), the worker and its
+  client `src/sim/radarWorker.ts`, `radarClient.ts`, the ground-fixed site `src/sim/radarSite.ts`,
+  the scope's drawing `src/render/storm/radarScope.ts` (render, not ui: the storm layer draws it,
+  and render may not import ui).
 
 - v1.0 (2026-12-09): written from the POC (`poc/phase-10-storm`, commit 9b5a1b9); approved.

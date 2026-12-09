@@ -21,12 +21,14 @@ import { bakeDensityFrag, bakeLightFrag, bakeSkyFrag, COMMON, depthKmFrag, FINE,
 import { makeNoiseTexture } from "./noise3d";
 import { createTornadoBaker } from "./torBake";
 import { applySkeleton, skeletonUniforms } from "./skeletonUniforms";
-import { debrisBeamWeight, drawRadar, type DebrisEcho, type RadarMode } from "./radar";
-import { DEBRIS_KINDS } from "../../config/debris";
+import { debrisEcho as binDebris, type DebrisEcho, type RadarMode } from "../../core/radar";
+import { createRadarClient } from "../../sim/radarClient";
+import { drawScope } from "./radarScope";
 import { growthSimple, LCS, type Growth, type SimpleGrowth } from "../../core/storm";
 import { stormAt } from "../../core/storm/state";
 import { StormClock } from "../../sim/stormClock";
 import { StormHeading } from "../../sim/stormFrame";
+import { RadarSite } from "../../sim/radarSite";
 import { createSimpleClouds, debugKinds, type CloudEnv } from "./simpleClouds";
 
 export const stormParams = {
@@ -973,44 +975,18 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
   // The radar stands on the ground: put down once, ~50 km SW of the storm (model.ts RADAR_SITE), it
   // stays there (world metres) while the storm moves past and turns with its track; it was carried
   // along at a fixed offset in the storm's frame.
-  let radarWorld: THREE.Vector3 | null = null;
-  // The sim's lofted debris for the radar (its debris signature): every airborne piece, as the
-  // real objects it stands for, binned on a 100 m grid round the tornado (storm-relative km). Each
-  // adds its mean backscatter cross-section, tumbling: a quarter of its surface (2 faces, so half
-  // a face) times its power reflectivity |R|² at 10.7 cm. |R| is the bulk dielectric value
-  // (√ε-1)/(√ε+1), or less for a sheet much thinner than the wavelength, π t (ε-1)/λ; steel
-  // reflects all of it. Weighted by where the piece sits in the beam's vertical pattern.
-  const EPS: Record<string, number> = { siding: 3.0, shingle: 3.0, glass: 6.0, chunk: 4.0, garagePanel: Infinity, garageDoor: Infinity };
-  const reflect = (kind: string, t: number): number => {
-    const e = EPS[kind] ?? 2.5; // wood, OSB, framed panels (damp wood ~2-3)
-    if (!isFinite(e)) return 1;
-    const r = Math.min((Math.sqrt(e) - 1) / (Math.sqrt(e) + 1), (Math.PI * t * (e - 1)) / 0.107);
-    return r * r;
-  };
+  const radarSite = new RadarSite();
+  // The sim's lofted debris for the radar (its debris signature): src/core/radar/debris.ts
   const DEB: DebrisEcho = { grid: new Float32Array(120 * 120), x0: 0, y0: 0, size: 12, n: 120 };
   const debP = new THREE.Vector3();
-  const debrisEcho = (site: [number, number], st: StormState): DebrisEcho | undefined => {
-    const pieces = host.debris();
-    DEB.grid.fill(0);
-    DEB.x0 = st.torPos[0] - DEB.size / 2;
-    DEB.y0 = st.torPos[1] - DEB.size / 2;
-    const cell = DEB.size / DEB.n;
-    let any = false;
-    for (const pc of pieces) {
-      if (pc.resting || pc.grounded || pc.hidden || pc.pos.y < 2) continue;
-      debP.set(pc.pos.x, pc.pos.y, pc.pos.z).applyMatrix4(w2s); // km, storm frame (e, h, -n)
-      const ex = debP.x, ny = -debP.z;
-      const ci = Math.floor((ex - DEB.x0) / cell), cj = Math.floor((ny - DEB.y0) / cell);
-      if (ci < 0 || cj < 0 || ci >= DEB.n || cj >= DEB.n) continue;
-      const dims = pc.def?.dims ?? (DEBRIS_KINDS as Record<string, { dims: readonly number[] }>)[pc.kind]?.dims ?? [0.3, 0.3, 0.01];
-      const sigma = 0.5 * dims[0]! * dims[1]! * reflect(pc.kind, dims[2]!) * pc.represents;
-      const w = debrisBeamWeight(pc.pos.y / 1000, Math.hypot(ex - site[0], ny - site[1]));
-      if (w < 1e-4) continue;
-      DEB.grid[cj * DEB.n + ci]! += sigma * w;
-      any = true;
-    }
-    return any ? DEB : undefined;
+  const toStormKm = (x: number, y: number, z: number): [number, number] => {
+    debP.set(x, y, z).applyMatrix4(w2s); // km, storm frame (e, h, -n)
+    return [debP.x, -debP.z];
   };
+  const debrisEcho = (site: [number, number], st: StormState): DebrisEcho | undefined => binDebris(host.debris(), toStormKm, site, st.torPos, DEB);
+  // the scan runs in a worker (Spec 20, RADAR-11); the scope is drawn when it comes back
+  const radar = createRadarClient();
+  let radarCam = { x: 0, y: 0, yaw: 0 };
   const rot = new THREE.Matrix4();
   const w2s = new THREE.Matrix4();
   const s2w = new THREE.Matrix4();
@@ -1156,7 +1132,11 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       const O = new THREE.Vector3(tor.center.x - tS.x, 0, tor.center.z - tS.z);
       w2s.makeScale(0.001, 0.001, 0.001).multiply(rot).multiply(tmp.makeTranslation(-O.x, 0, -O.z));
       s2w.copy(w2s).invert();
-      if (!radarWorld && stormHeading.set) radarWorld = new THREE.Vector3(RADAR_SITE[0], 0, -RADAR_SITE[1]).applyMatrix4(s2w);
+      if (stormHeading.set)
+        radarSite.place((e, n) => {
+          const v = new THREE.Vector3(e, 0, -n).applyMatrix4(s2w);
+          return { x: v.x, z: v.z };
+        });
       sunS.copy(sunW).applyMatrix4(rot).normalize();
 
       // Storm uniforms.
@@ -1245,10 +1225,16 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
         st.torV = snap.time > 0 ? tor.vMax : 0;
         st.tor = { rMax: tor.rMax, alpha: tor.alpha, reach: outerReach(tor), rotation: tor.rotation };
         (stormParams as unknown as { radarState: unknown }).radarState = st; // (console checks)
-        const siteS = radarWorld ? radarWorld.clone().applyMatrix4(w2s) : null;
-        const site2: [number, number] = siteS ? [siteS.x, -siteS.z] : RADAR_SITE;
-        drawRadar(rctx, pRadar, st, stormParams.radar, { x: cp.x, y: -cp.z, yaw: Math.atan2(fwd.x, -fwd.z) }, stormParams.structure, pSlot, site2, debrisEcho(site2, st));
-        (stormParams as unknown as { radarSite: number[] }).radarSite = siteS ? [+siteS.x.toFixed(2), +(-siteS.z).toFixed(2)] : [...RADAR_SITE]; // (console checks)
+        const site2 = radarSite.inStorm((x, z) => {
+          const v = new THREE.Vector3(x, 0, z).applyMatrix4(w2s);
+          return [v.x, -v.z];
+        });
+        radarCam = { x: cp.x, y: -cp.z, yaw: Math.atan2(fwd.x, -fwd.z) };
+        radar.request(
+          { echo: pRadar, slot: pSlot, st, mode: stormParams.radar, site: site2, debris: debrisEcho(site2, st), rot: heading, W: canvas.width, H: canvas.height },
+          (px, scan) => drawScope(rctx, px, scan, radarCam, stormParams.structure),
+        );
+        (stormParams as unknown as { radarSite: number[] }).radarSite = [+site2[0].toFixed(2), +site2[1].toFixed(2)]; // (console checks)
         title.textContent = st.stage;
         // (with the life cycle on, its own stage shows in Storm controls; this one, the tornado's
         // staging, said "wall cloud lowering" at minute 0)

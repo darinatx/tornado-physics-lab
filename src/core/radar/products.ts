@@ -1,10 +1,11 @@
 /**
- * POC radar inset: a 0.5° sweep from a site fixed on the ground (put down ~50 km south-west of the
- * storm, which then moves past it), drawn in polar gates
- * (0.5° × 250 m super-resolution, like a WSR-88D) from the shared precip grid.
+ * Spec 20: the radar's lowest tilt, product by product, from the sim's state (the storm's
+ * precipitation grid and wind, the sim's tornado, its lofted debris). Pure: no canvas, no DOM; it
+ * runs in a worker (src/sim/radarWorker.ts). Moved from the storm POC (radar.ts) with its
+ * algorithms and constants unchanged; the scope is drawn north-up (Spec 20 Decisions).
  */
-import { coldPool } from "../../core/storm/coldPool";
-import { bandPoint, fbm2, PGRID, RADAR_SITE, sampleGrid, STORM_MOTION, windBase, windTor, type StormState } from "../../core/storm";
+import { coldPool } from "../storm/coldPool";
+import { fbm2, PGRID, sampleGrid, STORM_MOTION, windBase, windTor, type StormState } from "../storm";
 
 export type RadarMode = "Reflectivity" | "Velocity" | "Storm-relative velocity" | "Correlation coefficient";
 
@@ -80,8 +81,8 @@ function lookup(table: [number, [number, number, number]][], v: number): [number
 }
 
 export const RADAR_SPAN_KM = 32;
-const GATE = 0.25; // km
-const BEAM = (0.5 * Math.PI) / 180; // azimuth sampling (super-resolution: 0.5°)
+export const GATE = 0.25; // km
+export const BEAM = (0.5 * Math.PI) / 180; // azimuth sampling (super-resolution: 0.5°)
 // The beam a bin measures is wider than the bin: a WSR-88D's half-power width is 0.95° (~1.0°
 // effective while the antenna turns), Gaussian across, and a pulse averages its 250 m in range.
 // Velocity is the reflectivity-weighted mean over that volume (each bin used to read the wind at
@@ -96,30 +97,62 @@ const RG_OFF = [-GATE / 3, 0, GATE / 3];
 // neighbouring bins (continuity); where a tornado's winds jump by more than V_N from every
 // neighbour, the unfolding fails and the fold shows (a bright inbound next to bright outbound
 // turned the wrong colour), as in real violent-tornado couplets.
-const V_NYQ = 27; // m/s
+export const V_NYQ = 27; // m/s
 function binHash(a: number, b: number): number {
   let h = (a * 374761393 + b * 668265263) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
+/** The scope's centre, storm frame (km). */
 export const RADAR_CENTER: [number, number] = [3, 4];
 
 
-export function drawRadar(
-  ctx: CanvasRenderingContext2D,
-  grid: Float32Array,
-  s: StormState,
-  mode: RadarMode,
-  cam: { x: number; y: number; yaw: number },
-  overlay = false,
-  slot?: Float32Array,
-  site: [number, number] = RADAR_SITE, // km, storm-relative: where the (ground-fixed) radar is now
-  debris?: DebrisEcho,
-): void {
-  const W = ctx.canvas.width;
-  const H = ctx.canvas.height;
-  const img = ctx.createImageData(W, H);
+
+/** One scan: everything the radar reads (structured-cloneable, for the worker). */
+export interface RadarScan {
+  /** The storm's radar echo (precipitation grid, PGRID layout) and clear slot. */
+  echo: Float32Array;
+  slot?: Float32Array;
+  st: StormState;
+  mode: RadarMode;
+  /** The site, storm frame (km). */
+  site: [number, number];
+  debris?: DebrisEcho;
+  /** The storm frame's turn from north-up (rad): storm = R(rot)·(east, north). */
+  rot: number;
+  W: number;
+  H: number;
+}
+
+/** The scope's pixels (RGBA, W × H, north-up), centred on RADAR_CENTER, RADAR_SPAN_KM across. */
+/** Fold a radial velocity into ±V_NYQ (m/s). */
+export function foldVelocity(v: number): number {
+  return v - 2 * V_NYQ * Math.round(v / (2 * V_NYQ));
+}
+/** Unfold a measured (folded) velocity by continuity: the unfolding closest to any neighbour. */
+export function unfoldVelocity(folded: number, neighbours: readonly number[]): number {
+  let best = folded, bestD = Infinity;
+  for (let n = -3; n <= 3; n++) {
+    const cand = folded + 2 * V_NYQ * n;
+    let d = Infinity;
+    for (const q of neighbours) d = Math.min(d, Math.abs(cand - q));
+    if (d < bestD - 1e-6) { bestD = d; best = cand; }
+  }
+  return best;
+}
+
+/**
+ * The scope's pixels. `values` (optional, W × H): each pixel's product value (dBZ, m/s or ρhv),
+ * NaN where the product shows no data.
+ */
+export function radarPixels(scan: RadarScan, out?: Uint8ClampedArray, values?: Float32Array): Uint8ClampedArray {
+  const { echo: grid, slot, st: s, mode, site, debris, W, H } = scan;
+  const img = out ?? new Uint8ClampedArray(W * H * 4);
   const km = RADAR_SPAN_KM / W;
+  // north-up: the scope's pixels are east/north; the storm frame is turned by `rot` from them
+  // (storm = R(rot)·world), and the bins are cut in true azimuth
+  const cr = Math.cos(scan.rot), sr = Math.sin(scan.rot);
+  const azq = (ia: number): number => (ia + 0.5) * BEAM + scan.rot;
   const vCache = new Map<number, number>(); // per bin: its pixels share one displayed velocity
   const tCache = new Map<number, number>();
   /** The true ground-relative radial velocity a bin's beam volume averages (m/s): the beam pattern
@@ -128,7 +161,7 @@ export function drawRadar(
     const key = ia * 4096 + ib;
     const c0 = tCache.get(key);
     if (c0 !== undefined) return c0;
-    const rq = (ib + 0.5) * GATE, aq = (ia + 0.5) * BEAM;
+    const rq = (ib + 0.5) * GATE, aq = azq(ia);
     let sv = 0, sw = 0;
     for (let a = 0; a < AZ_OFF.length; a++) {
       const ab = aq + AZ_OFF[a]!;
@@ -171,7 +204,7 @@ export function drawRadar(
     const key = ia * 4096 + ib;
     const c0 = dCache.get(key);
     if (c0 !== undefined) return c0;
-    const rq = (ib + 0.5) * GATE, aq = (ia + 0.5) * BEAM;
+    const rq = (ib + 0.5) * GATE, aq = azq(ia);
     const cell = debris.size / debris.n; // km
     let sd = 0, sw = 0;
     for (let a = 0; a < AZ_OFF.length; a++) {
@@ -191,16 +224,17 @@ export function drawRadar(
   };
   for (let j = 0; j < H; j++) {
     for (let i = 0; i < W; i++) {
-      const x = RADAR_CENTER[0] + (i - W / 2) * km;
-      const y = RADAR_CENTER[1] - (j - H / 2) * km;
+      const de = (i - W / 2) * km, dn = -(j - H / 2) * km;
+      const x = RADAR_CENTER[0] + cr * de - sr * dn;
+      const y = RADAR_CENTER[1] + sr * de + cr * dn;
       // Polar geometry: the field as the radar samples it, in 0.5° x 250 m range-azimuth bins
       // (edges step in small arcs along the beam, not a Cartesian staircase)
       const rx = x - site[0];
       const ry = y - site[1];
       const rr = Math.hypot(rx, ry);
       const az = Math.atan2(ry, rx);
-      const ib = Math.floor(rr / GATE), ia = Math.floor(az / BEAM);
-      const rq = (ib + 0.5) * GATE, aq = (ia + 0.5) * BEAM;
+      const ib = Math.floor(rr / GATE), ia = Math.floor((az - scan.rot) / BEAM);
+      const rq = (ib + 0.5) * GATE, aq = azq(ia);
       const ca = Math.cos(aq), sa = Math.sin(aq);
       const gx = site[0] + rq * ca;
       const gy = site[1] + rq * sa;
@@ -246,8 +280,9 @@ export function drawRadar(
         if (zc >= floor && zc > dbz) { dbz = zc; other = 3; }
       }
       let c: [number, number, number] | null = null;
+      let val = NaN;
       if (mode === "Reflectivity") {
-        if (dbz >= 5) c = lookup(Z_TABLE, dbz);
+        if (dbz >= 5) { c = lookup(Z_TABLE, dbz); val = dbz; }
       } else if (mode === "Correlation coefficient") {
         if (dbz >= floor) {
           // ρhv (NWS dual-pol guidance; Ryzhkov et al. 2005 for debris): rain 0.97-0.99, smooth;
@@ -268,6 +303,7 @@ export function drawRadar(
           const sd = 0.0025 + 0.5 / (1 + 10 ** (snr / 10));
           rho += (binHash(ia + 7, ib + 29) + binHash(ia + 41, ib + 3) - 1) * 2.45 * sd;
           c = lookup(CC_TABLE, rho);
+          val = rho;
         }
       } else if (dbz >= floor) {
         const key = ia * 4096 + ib;
@@ -282,143 +318,22 @@ export function drawRadar(
           const snrV = dbz - mdsDbz(rr);
           const sdV = 1 + 8 / (1 + 10 ** ((snrV - 3) / 10));
           const vT = trueV(ia, ib) + (binHash(ia + 13, ib + 71) + binHash(ia + 59, ib + 23) - 1) * 2.45 * sdV;
-          const folded = vT - 2 * V_NYQ * Math.round(vT / (2 * V_NYQ));
-          const nb = [trueV(ia - 1, ib), trueV(ia + 1, ib), trueV(ia, ib - 1), trueV(ia, ib + 1)];
-          let best = folded, bestD = Infinity;
-          for (let n = -3; n <= 3; n++) {
-            const cand = folded + 2 * V_NYQ * n;
-            let d = Infinity;
-            for (const q of nb) d = Math.min(d, Math.abs(cand - q));
-            if (d < bestD - 1e-6) { bestD = d; best = cand; }
-          }
-          vr = best;
+          const folded = foldVelocity(vT);
+          vr = unfoldVelocity(folded, [trueV(ia - 1, ib), trueV(ia + 1, ib), trueV(ia, ib - 1), trueV(ia, ib + 1)]);
           if (mode === "Storm-relative velocity") vr -= STORM_MOTION[0] * Math.cos(aq) + STORM_MOTION[1] * Math.sin(aq);
           vCache.set(key, vr);
         }
         c = lerpTable(V_TABLE, vr);
+        val = vr;
       }
+      if (values) values[j * W + i] = val;
       const k = (j * W + i) * 4;
       const [r, g, b] = c ?? [12, 14, 18];
-      img.data[k] = r;
-      img.data[k + 1] = g;
-      img.data[k + 2] = b;
-      img.data[k + 3] = 255;
+      img[k] = r;
+      img[k + 1] = g;
+      img[k + 2] = b;
+      img[k + 3] = 255;
     }
   }
-  ctx.putImageData(img, 0, 0);
-  const toPx = (x: number, y: number): [number, number] => [W / 2 + (x - RADAR_CENTER[0]) / km, H / 2 - (y - RADAR_CENTER[1]) / km];
-  // 10 km grid
-  ctx.strokeStyle = "rgba(255,255,255,0.08)";
-  ctx.lineWidth = 1;
-  for (let g = -40; g <= 40; g += 10) {
-    const [a] = toPx(g, 0);
-    const [, b] = toPx(0, g);
-    ctx.beginPath(); ctx.moveTo(a, 0); ctx.lineTo(a, H); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, b); ctx.lineTo(W, b); ctx.stroke();
-  }
-  // camera position and look direction
-  const [cx, cy] = toPx(cam.x, cam.y);
-  const px = Math.min(W - 6, Math.max(6, cx));
-  const py = Math.min(H - 6, Math.max(6, cy));
-  // (a hollow ring, so the data under it stays readable)
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = "#ffd84a";
-  ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(px + Math.sin(cam.yaw) * 5, py - Math.cos(cam.yaw) * 5); ctx.lineTo(px + Math.sin(cam.yaw) * 16, py - Math.cos(cam.yaw) * 16); ctx.stroke();
-  ctx.lineWidth = 1;
-  ctx.fillStyle = "rgba(255,255,255,0.6)";
-  ctx.font = "10px system-ui";
-  // where the radar is from the storm's updraft (it changes as the storm moves past)
-  const sdx = site[0], sdy = site[1];
-  const arrows = ["→", "↗", "↑", "↖", "←", "↙", "↓", "↘"];
-  const oct = ((Math.round(Math.atan2(sdy, sdx) / (Math.PI / 4)) % 8) + 8) % 8;
-  ctx.fillText(`radar ${arrows[oct]} ${Math.round(Math.hypot(sdx, sdy))} km · 10 km grid`, 6, H - 6);
-  if (overlay) drawStructure(ctx, s, toPx, 1 / km, slot);
-}
-
-/**
- * Top-down check of the storm's structure (reference spec, STORM-13): gust fronts, updraft,
- * wall cloud, tail cloud and inflow-band lines, clear slot, flanking towers, mesocyclone and
- * tornado, over the radar, so placement can be checked against the conceptual model.
- */
-function drawStructure(ctx: CanvasRenderingContext2D, s: StormState, toPx: (x: number, y: number) => [number, number], pxPerKm: number, slot?: Float32Array): void {
-  const sk = s.sk;
-  const line = (pts: [number, number][], color: string, width: number, dash: number[] = []) => {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.setLineDash(dash);
-    ctx.beginPath();
-    pts.forEach((p, i) => { const [x, y] = toPx(p[0], p[1]); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
-    ctx.stroke();
-    ctx.setLineDash([]);
-  };
-  const circle = (c: [number, number], r: number, color: string, dash: number[] = []) => {
-    const [x, y] = toPx(c[0], c[1]);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash(dash);
-    ctx.beginPath(); ctx.arc(x, y, r * pxPerKm, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
-  };
-  // gust fronts: forward flank (blue), rear flank (red)
-  line(sk.ffgf, "#4aa3ff", 2);
-  line(sk.rfgf, "#ff5a5a", 2);
-  // tail cloud (cool side of the FFGF) and inflow band (warm side), offset copies of the FFGF
-  const offset = (pts: [number, number][], d: number, from: number, to: number) => {
-    const out: [number, number][] = [];
-    for (let s2 = from; s2 <= to; s2 += 0.5) {
-      // walk the polyline to distance s2
-      let acc = 0;
-      for (let i = 0; i < pts.length - 1; i++) {
-        const a = pts[i]!, b = pts[i + 1]!;
-        const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        if (acc + L >= s2 || i === pts.length - 2) {
-          const t = Math.min(1, (s2 - acc) / L);
-          const nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L; // left normal = north side
-          out.push([a[0] + (b[0] - a[0]) * t + nx * d, a[1] + (b[1] - a[1]) * t + ny * d]);
-          break;
-        }
-        acc += L;
-      }
-    }
-    return out;
-  };
-  {
-    const [wx, wy, wr] = sk.wall;
-    const dx = sk.core[0] - wx, dy = sk.core[1] - wy, L = Math.hypot(dx, dy);
-    const ux = dx / L, uy = dy / L;
-    const a: [number, number] = [wx + ux * wr * 0.8, wy + uy * wr * 0.8];
-    line([a, [a[0] + ux * 3, a[1] + uy * 3]], "#e0e0e0", 3, [2, 3]); // tail cloud
-  }
-  line(sk.inflow, "#ffd27a", 1.5, [6, 4]); // beaver tail
-  for (const b of sk.bands) line(Array.from({ length: 13 }, (_, k) => bandPoint(sk.updraft, b, (k / 12) * b[1])), "#ffd27a", 1, [2, 4]); // inflow bands
-  // updraft base (dashed), wall cloud (white), flanking towers (orange)
-  circle(sk.updraft, 3.0, "rgba(255,255,255,0.6)", [4, 4]);
-  circle([sk.wall[0], sk.wall[1]], sk.wall[2], "#ffffff");
-  for (const t of sk.towers) circle([t[0], t[1]], t[2], "#ffa94d");
-  // clear slot (yellow), from the same field the cloud is carved with (model.ts precipFields)
-  const [cx, cy] = toPx(0, 0);
-  if (slot) {
-    const { x0, y0, size, n } = PGRID;
-    const d = size / n;
-    const cell = Math.max(1, d * pxPerKm);
-    for (let j = 0; j < n; j++) {
-      for (let i = 0; i < n; i++) {
-        const v = slot[j * n + i]!;
-        if (v < 0.3) continue;
-        const [px, py] = toPx(x0 + i * d, y0 + (j + 1) * d);
-        ctx.fillStyle = `rgba(255,235,80,${(0.45 * Math.min(1, v)).toFixed(2)})`;
-        ctx.fillRect(px, py, cell, cell);
-      }
-    }
-  }
-  // mesocyclone (+) and tornado (x)
-  ctx.strokeStyle = "#fff";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(cx - 5, cy); ctx.lineTo(cx + 5, cy); ctx.moveTo(cx, cy - 5); ctx.lineTo(cx, cy + 5); ctx.stroke();
-  if (s.torStrength > 0.05) {
-    const [tx, ty] = toPx(s.torPos[0], s.torPos[1]);
-    ctx.strokeStyle = "#ff3df0";
-    ctx.beginPath(); ctx.moveTo(tx - 4, ty - 4); ctx.lineTo(tx + 4, ty + 4); ctx.moveTo(tx + 4, ty - 4); ctx.lineTo(tx - 4, ty + 4); ctx.stroke();
-  }
+  return img;
 }

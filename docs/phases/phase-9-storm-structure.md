@@ -24,7 +24,7 @@ spec asks for something the POC doesn't do yet, it is called out below.
 |---|---|---|
 | `model.ts` (485): structure, presets, precipitation field, storm wind | `src/core/storm/structure.ts`, `precip.ts`, `wind.ts` | pure; km inside, SI at the boundary |
 | `lifecycle.ts` (188): `growthSimple`, `MATURE` | `src/core/storm/lifecycle.ts` | `growthAt` (the volume renderer's first life cycle) not carried over |
-| `radar.ts` (470): products, beam, folding, CC, debris | `src/core/radar/` (computation), `src/sim/radarWorker.ts`, `src/ui/radarScope.ts` (drawing) | computation unchanged, moved to a worker; scope drawn north-up |
+| `radar.ts` (470): products, beam, folding, CC, debris | `src/core/radar/` (computation), `src/sim/radarWorker.ts`, `src/render/storm/radarScope.ts` (drawing) | computation unchanged, moved to a worker; scope drawn north-up |
 | `simpleClouds.ts` (1,195): parcels | `src/render/storm/parcels.ts` | "puffs" mode not carried over |
 | `shaders.ts` (1,421), `noise3d.ts`, `torBake.ts`, `skeletonUniforms.ts` | `src/render/storm/` | analytic-volume shapes not carried over (parcels feed the grids) |
 | `simStorm.ts` (1,538): glue, render wrap, panels, views | `src/render/storm/stormLayer.ts` (render hook, composite), `src/sim/stormClock.ts` (storm clock, two speeds), `src/ui/stormPanel.ts`, `src/ui/radarPanel.ts`, `src/ui/views.ts` | the setter hack becomes a render hook in `renderer.ts`; `window.sim` reads become the sim handle |
@@ -126,6 +126,27 @@ the POC and why.)
   - Benchmark: `ef4-town` 8.99, `detail-core` 56.97 ms per step, same fingerprints as slice A
     (`5c3b9655`, `f42cb23d`): the sim's physics is unchanged. Flags as in slice A (against the
     Phase 6 baseline); baseline not updated. The storm's frame cost is measured in slice E.
+- **Slice C — the radar (2026-12-09).**
+  - The scan is `src/core/radar` (pure): `products.ts` (`radarPixels`, the POC's `drawRadar` pixel
+    loop and its tables, beam, folding, CC, three-body spike) and `debris.ts` (the debris binning,
+    from `simStorm.ts`, with the world → storm transform passed in). The scan runs in a worker
+    (`src/sim/radarWorker.ts`) through a client that keeps one scan in flight and replaces a
+    waiting one (`radarClient.ts`); the ground-fixed site is `src/sim/radarSite.ts`. The scope's
+    drawing (grid, camera ring, label, Structure overlay) is `src/render/storm/radarScope.ts`:
+    the storm layer draws it, and render may not import ui.
+  - North-up: pixels map from (east, north) into the storm frame and bins are cut in true azimuth,
+    so the scope turns with nothing but the frame. With the storm frame unturned it is the POC's
+    scope exactly: 24 scans (4 products × Classic/HP × minutes 12, 50, 62, with debris) match
+    `drawRadar` to the last channel value.
+  - In the app: reflectivity (hook), velocity (couplet), CC (debris signature over the town);
+    no console errors.
+  - Tests: RADAR-01 to RADAR-12, STORM-15 (13 tests). Spec 20 v1.1: RADAR-07 states the clear
+    air's few small gaps before the storm (under 1 % of the scope), RADAR-09 that low debris
+    counts for less (the beam's tail reaches the ground at 50 km), RADAR-11 the one-in-flight
+    client.
+  - Benchmark: `ef4-town` 8.95, `detail-core` 57.40 ms per step, same fingerprints; the sim's
+    physics is unchanged (flags against the Phase 6 baseline, as before). `verify:fast`: one
+    run failed TERR-13 (a timing ratio) with the app running alongside; it passes alone.
 
 ## Exit criteria
 
@@ -133,7 +154,7 @@ Preliminary:
 - [x] Specs 11 and 20 approved (v1.0)
 - [x] Slice A: STORM-01, STORM-03 to STORM-06, STORM-09 to STORM-11 pass
 - [x] Slice B: STORM-02, STORM-07, STORM-08, STORM-12, STORM-13 pass; Specs 06 and 08 updated
-- [ ] Slice C: RADAR-01 to RADAR-12 and STORM-15 pass
+- [x] Slice C: RADAR-01 to RADAR-12 and STORM-15 pass
 - [ ] Slice D: Spec 07 updated; POC files removed from the working tree
 - [ ] Benchmark run at the end of every slice; regressions over 10% explained
 - [ ] Slice E, profiling: STORM-14 measured; hotspots with estimated and confirmed gains
