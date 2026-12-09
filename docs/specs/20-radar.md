@@ -1,0 +1,134 @@
+# Spec 20 — Radar
+
+Status: Approved (v1.0) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
+below (CLAUDE.md rule 1).
+
+Describes the radar the proof of concept built (`poc/storm/radar.ts`, local branch
+`poc/phase-10-storm`), which Phase 9 moves into the sim. The storm it scans is
+[Spec 11](11-storm-structure.md).
+
+## Purpose
+
+A radar scope the way a forecaster sees the storm: reflectivity with the hook echo, velocity and
+storm-relative velocity with the tornado's couplet, and correlation coefficient with a debris
+signature made from the sim's own flying debris. Every product comes from the sim's state
+(the storm's precipitation and wind, the sim's tornado and debris), measured the way a WSR-88D
+measures it.
+
+## Model
+
+### Site and scan
+
+- **Site:** put down ~50 km south-west of the storm when the storm starts (storm frame
+  (−30, −40) km), then **fixed on the ground**: as the storm moves, its range and bearing change.
+  The scope's label gives the radar's direction and range from the storm.
+- **Lowest tilt:** 0.5° elevation; beam height over a 4/3-earth (standard refraction).
+- **Bins:** 0.5° × 250 m (super-resolution), drawn in polar geometry.
+- **Beam:** 0.95° half-power width (~1.0° effective while turning), Gaussian across; the pulse
+  averages its 250 m along. Each bin's value is the echo-weighted mean over that volume (5
+  azimuth × 3 range samples).
+- **Scope:** 32 km square, north-up, 10 km grid; updated every 0.4 s.
+- **Sensitivity:** the weakest detectable echo is ~−7.5 dBZ at 50 km, falling off as r².
+
+### Reflectivity
+
+- From the storm's precipitation grid: dBZ = 8 + 62 (1 − e^(−1.5 P)), with a few dB of bin-to-bin
+  speckle.
+- Three-body scatter spike: a 60+ dBZ hail core throws a faint 5–20 dBZ spike radially beyond it.
+- Lofted debris adds its own echo (the debris ball), below.
+- Displayed from 5 dBZ on the standard scale.
+
+### Clear-air echo
+
+Insects in the warm boundary layer (~1.5 km deep), everywhere and before the storm forms:
+about −3 to +7 dBZ, a patchy texture fixed to the ground, weighted by how much of the beam is
+still inside the layer, with a mild dip in the RFD's clear slot. Velocity and CC show echo above
+the noise floor (+3 dB), so at the storm's range the scope has data everywhere.
+
+### Velocity
+
+- **True radial velocity:** the storm wind (Spec 11: environment, cold pool, mesocyclone, RFD,
+  the sim's tornado) averaged over the beam volume, plus turbulence the pulse volume resolves
+  (1–5 km eddies, ~2 m/s in the inflow, more in the outflow and near the mesocyclone).
+- **Measurement noise:** ~1 m/s in strong echo, rising to several m/s as the echo nears the noise
+  floor.
+- **Folding:** Nyquist 27 m/s; a measured value folds into ±27 m/s.
+- **Unfolding:** by continuity with the neighbouring bins (along and across the beam): the
+  unfolding closest to a neighbour wins, so a couplet that changes by less than V_N between bins
+  is recovered, and one that jumps more than that from every neighbour keeps its fold.
+- **Storm-relative velocity:** the storm's motion's radial part removed.
+- **Display:** the standard green-to-red scale, read continuously (no banding).
+
+### Correlation coefficient (ρhv)
+
+- **Rain:** 0.985, smooth; the hail shaft (≥ 57 dBZ) dips to ~0.93 in patches.
+- **Non-weather** (insects, the TBSS spike, speckle): low and noisy, 0.15–0.9.
+- **Debris:** 0.3–0.4 on its own; a mixed volume weights rain and debris by their echo.
+- **Estimate noise:** grows as the signal nears the noise floor, so weak echo and echo edges
+  speckle, some above 1.
+- **Display:** the standard dual-pol scale (blues low, green 0.75–0.8, yellow 0.85–0.9, orange to
+  red 0.93–0.95, dark red to magenta for rain, pink at 1).
+
+### Debris signature
+
+From the sim's own airborne debris pieces (Spec 04), each counted as the real objects it stands
+for, binned on a 100 m grid round the tornado:
+
+- **Backscatter per piece:** its tumbling mean, a quarter of its surface times its power
+  reflectivity |R|² at 10.7 cm: the bulk dielectric value (√ε − 1)/(√ε + 1), or less for a sheet
+  much thinner than the wavelength (π t (ε − 1)/λ); steel reflects fully. Permittivity: vinyl
+  siding and shingles 3, glass 6, wall chunks 4, wood and panels 2.5, garage doors steel.
+- **Beam weighting:** each piece weighted by where it sits in the beam's vertical pattern at its
+  range, so only debris lofted to the beam's height shows.
+- **Reflectivity:** Ze from the backscatter per volume (S band, |K|² 0.93), added to the rain's.
+
+## Acceptance criteria
+
+- **RADAR-01** The site is fixed on the ground: the storm's range and bearing from it change as
+  the storm moves, and the scope's label reports them.
+- **RADAR-02** Bins are 0.5° × 250 m in polar geometry; a bin's value is the echo-weighted mean
+  over the 0.95° beam and the 250 m pulse.
+- **RADAR-03** Reflectivity follows the precipitation grid by the stated mapping; a 60+ dBZ core
+  throws a TBSS spike beyond it.
+- **RADAR-04** The tornado on velocity is the sim's own (peak speed, core radius, decay, spin),
+  changes with it, and is absent before the tornado is spawned.
+- **RADAR-05** Velocity folds at ±27 m/s and is unfolded by continuity; where the field changes by
+  more than V_N between a bin and every neighbour, the fold stays.
+- **RADAR-06** Storm-relative velocity equals velocity minus the storm motion's radial part.
+- **RADAR-07** Clear-air echo exists before the storm forms, isn't shaped like the storm, and at
+  the storm's range velocity and CC have data everywhere (no voids).
+- **RADAR-08** CC: rain 0.97–0.99, hail shaft lower, non-weather echo low and noisy, noise growing
+  as SNR falls.
+- **RADAR-09** Debris signature: computed from the sim's airborne pieces by the stated
+  backscatter and beam weighting; with no airborne debris, there is none; over a destroyed town
+  the tornado shows a coherent low-CC area (< 0.5 at its core) with raised reflectivity.
+- **RADAR-10** Velocity texture: turbulence and estimate noise as stated; the noise grows as SNR
+  falls.
+- **RADAR-11** Off the main thread: the radar computes in a worker from a snapshot of the state it
+  needs; the main thread's cost per update is under 1 ms.
+- **RADAR-12** Determinism: the same state gives the same scope.
+
+## Simplifications
+
+- One tilt (0.5°); no volume scans or higher tilts.
+- The beam reads the storm's low-level wind and rain at every range (one wind level).
+- Fixed scan settings: Nyquist 27 m/s, one beam width, no range folding (second-trip echoes).
+- Debris permittivities are representative values, not measured per material; the debris
+  signature's size follows how high the sim lofts its debris.
+- No ZDR or other dual-pol products beyond CC.
+
+## Decisions
+
+- **Measured like a WSR-88D, from the sim's state:** every feature on the scope (couplet, folding,
+  debris signature, clear air) comes from physics the sim already has, not from drawn shapes.
+- **In a worker:** the POC computed it on the main thread at 15–27 ms per update (every 0.4 s), a
+  visible frame hitch against the 16.7 ms frame. The computation moves to a worker unchanged.
+- **North-up scope:** the POC drew the scope in the storm frame, which is turned to the storm's
+  heading; real scopes are north-up, so the moved code rotates the drawing (one change from the
+  POC).
+- **Continuity unfolding over reference-wind unfolding:** unfolding toward the storm-scale wind
+  erased the couplet in the POC; continuity is what operational dealiasing does.
+
+## Changelog
+
+- v1.0 (2026-12-09): written from the POC (`poc/phase-10-storm`, commit 9b5a1b9); approved.

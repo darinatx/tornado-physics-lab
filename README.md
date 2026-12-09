@@ -172,10 +172,13 @@ Development runs in phases, each ending with a demo and a sign-off. Phases 1–8
 - the storm report: an EF-method damage survey beside the sim's true wind.
 
 Up next:
+- **The parent supercell (in progress):** the storm's whole life cycle, wall cloud, rain and
+  hail curtains, LP/classic/HP storms, and a radar with reflectivity, velocity and correlation
+  coefficient (the debris signature from the sim's own debris).
 - **Richer houses and trees:** trusses, porches, chimneys, room contents, and trees that
   snap and uproot.
-- **The parent supercell:** wall cloud, rain and hail curtains, a radar view with the hook
-  echo, and multi-vortex tornadoes.
+- **The storm steering the tornado:** its track and life cycle, damaging rear-flank winds, and
+  multi-vortex tornadoes.
 - **More building types:** from mobile homes to skyscrapers.
 - **Performance work, city generation, replay.**
 

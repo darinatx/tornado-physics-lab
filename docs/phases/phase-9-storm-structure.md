@@ -1,0 +1,104 @@
+# Phase 9 — Storm Structure
+
+Status: Ready to build (specs approved 2026-12-09). Moved ahead of richer houses and trees at the
+user's request, 2026-12-09.
+
+## Goal
+
+The parent supercell in the real sim: its clouds, rain and life cycle, LP/Classic/HP storms, and
+a radar with reflectivity, velocity, storm-relative velocity and correlation coefficient (the
+debris signature from the sim's own debris). All of it already works in the proof of concept
+(`poc/storm/`, `storm-sim.html`, local branch `poc/phase-10-storm`, commit 9b5a1b9), reviewed by
+the user over many rounds.
+
+**This phase moves that code into the sim; it does not rewrite it.** Algorithms, constants and
+tuning stay as they are. What changes is only what the project's rules require: each piece goes
+to its layer (`core` → `sim` → `render` → `ui`), the hacks become proper hooks (`window.sim`, the
+renderer's `outputColorSpace` setter), values crossing into the sim are SI, randomness stays
+seeded, and each acceptance criterion gets a test written against the moved code. Where the
+spec asks for something the POC doesn't do yet, it is called out below.
+
+## Where the POC's code goes
+
+| POC file (lines) | Goes to | Notes |
+|---|---|---|
+| `model.ts` (485): structure, presets, precipitation field, storm wind | `src/core/storm/structure.ts`, `precip.ts`, `wind.ts` | pure; km inside, SI at the boundary |
+| `lifecycle.ts` (188): `growthSimple`, `MATURE` | `src/core/storm/lifecycle.ts` | `growthAt` (the volume renderer's first life cycle) not carried over |
+| `radar.ts` (470): products, beam, folding, CC, debris | `src/core/radar/` (computation), `src/sim/radarWorker.ts`, `src/ui/radarScope.ts` (drawing) | computation unchanged, moved to a worker; scope drawn north-up |
+| `simpleClouds.ts` (1,195): parcels | `src/render/storm/parcels.ts` | "puffs" mode not carried over |
+| `shaders.ts` (1,421), `noise3d.ts`, `torBake.ts`, `skeletonUniforms.ts` | `src/render/storm/` | analytic-volume shapes not carried over (parcels feed the grids) |
+| `simStorm.ts` (1,538): glue, render wrap, panels, views | `src/render/storm/stormLayer.ts` (render hook, composite), `src/sim/stormClock.ts` (storm clock, two speeds), `src/ui/stormPanel.ts`, `src/ui/radarPanel.ts`, `src/ui/views.ts` | the setter hack becomes a render hook in `renderer.ts`; `window.sim` reads become the sim handle |
+| `simEntry.ts`: camera range 120 km, cloud base up to 2.5 km | `src/config` | |
+| `storm-sim.html` | the app (`index.html`) | `storm-poc.html` and `main.ts` (standalone page) dropped |
+
+The POC branch stays local until the phase is done, as the reference to compare against.
+
+## Slices
+
+- **A — Storm model and life cycle** into `src/core/storm`: tests for STORM-01 to STORM-06,
+  STORM-09 to STORM-12. No visible change yet. Demo: none (tests only).
+- **B — The storm in the app:** parcels, shaders and the tornado bake into `src/render/storm`; a
+  render hook in `renderer.ts` (STORM-13); the storm clock in `src/sim` (STORM-07, STORM-08).
+  Demo: the app opens with the storm; Mature storm and Full life cycle; LP/Classic/HP.
+- **C — Radar:** computation into `src/core/radar` and a worker (RADAR-11), the scope in `src/ui`
+  north-up, every product (RADAR-01 to RADAR-12), the Structure overlay (STORM-15). Demo: the
+  scope through a life cycle and a tornado through town (couplet, folding, debris signature).
+- **D — Controls and instruments:** the storm panel, the two speeds, Hide instruments, Views with
+  Start view; Spec 07 and Spec 08 updated. The POC files are then removed from the working tree.
+  Demo: the full walkthrough below.
+- **E — Profiling:** the frame budget (STORM-14) at the Start and chaser views; benchmark; the top
+  hotspots with estimated and confirmed gains; before/after numbers.
+
+## Specs touched
+
+- [11 — Storm structure](../specs/11-storm-structure.md): new, approved v1.0 (STORM-01 to STORM-15)
+- [20 — Radar](../specs/20-radar.md): new, approved v1.0 (RADAR-01 to RADAR-12)
+- [06 — Rendering](../specs/06-rendering.md): the render hook and the storm layer (slice B)
+- [07 — Instruments & UI](../specs/07-instruments.md): the storm panel, radar panel, Hide
+  instruments, Views (slice D)
+- [08 — Sim loop](../specs/08-sim-loop.md): the storm clock and its two speeds (slice B)
+
+## Demo checklist
+
+- [ ] The app opens with the Mature storm over the town; Start view
+- [ ] Full life cycle from towering cumulus to dissipation, time-lapse; Jump to tornado
+- [ ] The tornado runs at the tornado speed; the storm resumes its speed after
+- [ ] LP, Classic and HP: structure and radar echo differ as in Spec 11
+- [ ] Radar: reflectivity hook, velocity couplet that scales with the tornado, folding for a
+      violent tornado, SR velocity, CC with the debris signature over a destroyed town
+- [ ] No rotation on the radar before the storm organises
+- [ ] Hide instruments hides every instrument; Views → Start view
+- [ ] Frame rate at the Start view and the chaser view, mature stage
+
+## Slice notes
+
+(Filled in as each slice ends: what was moved, benchmark against the baseline, any change from
+the POC and why.)
+
+## Exit criteria
+
+Preliminary:
+- [x] Specs 11 and 20 approved (v1.0)
+- [ ] Slice A: STORM-01 to STORM-06, STORM-09 to STORM-12 pass
+- [ ] Slice B: STORM-07, STORM-08, STORM-13 pass; Specs 06 and 08 updated
+- [ ] Slice C: RADAR-01 to RADAR-12 and STORM-15 pass
+- [ ] Slice D: Spec 07 updated; POC files removed from the working tree
+- [ ] Benchmark run at the end of every slice; regressions over 10% explained
+- [ ] Slice E, profiling: STORM-14 measured; hotspots with estimated and confirmed gains
+- [ ] `npm run verify:fast` passes
+- [ ] Specs updated to match, simplifications note and retro written; README updated
+- [ ] User's preliminary sign-off; tag `phase-9-prelim`; pull request into `main`, merged when
+      the user says so
+
+Final:
+- [ ] Validation (`validate-phase-9`) merged; every Phase 9 backlog item decided; "fix" items
+      merged
+- [ ] User's final sign-off; tag `phase-9-done` on `main`
+
+## Simplifications note
+
+(Written at the preliminary gate.)
+
+## Retro
+
+(Written at the preliminary gate.)

@@ -1,0 +1,202 @@
+# Spec 11 — Storm Structure
+
+Status: Approved (v1.0) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
+below (CLAUDE.md rule 1).
+
+This spec describes the parent supercell the proof of concept (POC, `poc/storm/`, local branch
+`poc/phase-10-storm`) built and the user reviewed over many rounds. Phase 9 moves that working
+code into the sim; it is not rewritten. Where the POC's behaviour is the requirement, this spec
+says what it does and the acceptance criteria pin it down. The radar is its own spec
+([Spec 20](20-radar.md)).
+
+## Purpose
+
+Show the storm the tornado comes from: its clouds, rain and life, at a cost the sim can afford,
+with every feature placed by one kinematic structure so the clouds, the rain and the radar always
+agree. It is kinematic (prescribed), not a cloud-resolving simulation.
+
+## Model
+
+### Frames and units
+
+- **Storm frame:** origin at the low-level mesocyclone, x east, y north, z up, in **km**; the
+  frame moves with the storm. It is turned once, when the tornado spawns, so the storm's motion
+  follows the tornado's initial heading, and then held (a tornado's track can curve while its
+  parent storm keeps going).
+- **Storm clock:** in **minutes** since the first tower.
+- Everything crossing into the rest of the sim (positions, winds, heights) is converted to SI at
+  that boundary (m, s, m/s). See Decisions.
+
+### The structure (`skeleton`)
+
+A small set of elements, set by the preset and the storm's stage; every feature is derived from
+them (the POC's `model.ts` `skeleton()` and `stormState()`):
+
+| Element | What it is | Drives |
+|---|---|---|
+| Storm motion | (12, 6) m/s in the storm frame (~13 m/s toward the ENE) | storm-relative winds, orientation |
+| Updraft axis | east/south-east of the mesocyclone, tilted downshear with height | tower, overshoot, anvil origin, rain-free base |
+| Low-level mesocyclone | origin; radius 2 km; rotation up to 28 m/s | rotation of the base and wall cloud; radar couplet |
+| Forward-flank gust front (FFGF) | curve from the mesocyclone running east along the forward-flank rain's south edge | tail cloud (cool side), inflow bands and beaver tail (warm side) |
+| Rear-flank gust front (RFGF) | curve from the mesocyclone running S/SSW, its inner end wrapping cyclonically as the storm occludes; its outer part trails straight behind the storm | flanking line, hook, clear slot |
+| Wall cloud | on the updraft's rear flank next to the forward-flank rain; widened to keep the sim tornado's funnel inside it | wall cloud, tornado position |
+| Rain core and hook | the forward-flank core downshear of the updraft, its hail maximum against its south edge; the hook rooted on the core's rear flank, wrapping round the mesocyclone with its tip at the tornado | rain curtains, radar echo, clear slot |
+
+### Precipitation field (one source)
+
+One low-level field (`precipFields`) is evaluated on a grid (80 km square, 400 × 400, 0.2 km)
+and gives three channels: the radar echo, the clear slot, and the visible rain. The rain curtains,
+the clear slot carved out of the low cloud, the radar and the cold pool (below) all read this
+grid, so they can't disagree. Rain opacity comes from the echo: dBZ by the radar's own mapping,
+then rain rate by Z = 300 R^1.4 (capped at 100 mm/h), then visible extinction 0.4 R^0.75 per km.
+
+### Storm wind (for the radar and the clouds)
+
+`windBase` (environment, mesocyclone, RFD surge, cold pool) plus `windTor` (the sim's tornado):
+
+- **Environment at low levels:** a low-level jet of ~15 m/s from about 185°.
+- **Cold pool:** rain-cooled outflow under the rain (the echo smoothed over ~3 km, edge where that
+  falls below light rain). Inside it the outflow **replaces** the environment's flow: ~9 m/s
+  outward from the heavier rain plus a ~4 m/s drift toward the mesocyclone. Its edge is the gust
+  front, a sharp ~1 km wind shift.
+- **Mesocyclone:** Rankine, radius 2 km, slightly convergent; at the radar's lowest tilt its
+  strength follows the low-level mesocyclone's development (below).
+- **RFD surge:** a westerly surge behind the hook, as the RFD develops.
+- **Tornado:** the sim's own tornado (Spec 01 `tangentialProfile`, live peak speed, core radius,
+  decay and spin), none before it is spawned.
+
+### Clouds: parcels
+
+Cloud is made of parcels carried by the storm wind (the POC's `simpleClouds.ts`, its default
+"parcels" mode): updraft thermals condense at the base and rise turning with the mesocyclone,
+stop at the current top and evaporate (a growing cumulus) or spread downshear as anvil once the
+top reaches the tropopause; inflow parcels stream in along the beaver tail and inflow bands; the
+wall cloud condenses below the base and rises into it; the RFD's clear slot evaporates low cloud;
+the flanking line is a row of smaller updrafts along the RFGF; the tail cloud runs along the cool
+side of the FFGF. Parcel kinds: tower, anvil, inflow, forward-flank precipitation cloud, wall,
+flank, base, cumulus, tail, glaciated. About 4,500 parcels.
+
+The parcels are splatted on the GPU into a coarse grid (the whole storm) and a fine grid (around
+the mesocyclone), and a volume raymarch draws them with the rain, the funnel and the debris cloud:
+baked sun and sky transmittance, one lighting rule for every cloud sample, the host scene's fog,
+temporal blending in the storm frame. The tornado (funnel from the sim's condensation physics,
+Spec 06; debris cloud) is baked into a small grid around it and drawn inside the same volume.
+
+### Life cycle
+
+Two modes, plus Off:
+
+- **Mature storm:** the fully developed storm, steady, ready for a tornado (the POC's `MATURE`
+  growth).
+- **Full life cycle:** a storm clock from 0 to 135 min (the POC's `growthSimple`):
+
+| Storm min | Stage | What changes |
+|---|---|---|
+| 0–6 | Towering cumulus | tower top 2.7 → 5 km, updraft building, a cumulus field around it |
+| 6–13 | Inflow | inflow along the forward flank (0 → 1 by 18 min) |
+| 13–21 | Cumulonimbus | tower spins up (rotation 0 at 9 min → full at 30), top to 11.6 km by 21 |
+| 21–28 | Anvil | anvil at the tropopause (~12 km), overshooting top |
+| 22–32 | Forward-flank rain | first light rain by 22, heavy core by 32; rain reaches the ground 17–21 |
+| 36–50 | Rear flank | RFD, clear slot, flanking line |
+| 42–58 | Wall cloud | wall cloud lowering |
+| 58 | Tornado | the sim's tornado spawns; the clock follows sim time while it runs |
+| after | Occlusion | the RFGF wraps, the tornado drifts rearward and ropes out |
+| 98–120 | Decay | updraft weakens; outflow surges ahead; rain falls out |
+| 106–135 | Dissipating | the tower fades as a whole; the anvil drifts off |
+
+- **Two speeds:** the storm clock runs time-lapse (½, 1, 2 or 5 storm minutes per second) except
+  while the tornado runs, when it follows the sim's time at the tornado speed (¼× to 4× real
+  time). Damage physics is unchanged: the tornado always runs on the sim's fixed timestep.
+- **Low-level rotation at the radar's lowest tilt:** the mesocyclone forms aloft first; at low
+  levels only weak, broad rotation (30 %) once the tower rotates, full once the RFD and wall cloud
+  develop, fading in decay. The RFD surge follows the RFD.
+
+### Presets (storm type)
+
+LP, Classic and HP change only the structure's values (the POC's `PRESETS`):
+
+| | LP | Classic | HP |
+|---|---|---|---|
+| Rain-free base | 1.9 km | 1.2 km | 0.9 km |
+| Rain core | small (0.55), 9 km downshear | 1.5, 3.5 km | 1.7, 2.5 km |
+| Hook | none | wraps 1.2π | broad, wraps 1.45π (kidney echo, rain-wrapped tornado) |
+| Updraft | narrow (0.7), strongly striated | 1.0 | broad (1.15) |
+| Inflow cloud / beaver tail | almost none (0.15) | 1 | 1.2 |
+| Rain falls from | the anvil (no low precipitation cloud) | the forward-flank cloud | the forward-flank cloud |
+| Flanking line | short (0.35) | 1 | 0.7 |
+
+Choosing a type rebuilds the storm and sets the sim's cloud base to the type's base (the cloud
+base control's upper limit is 2.5 km so LP fits).
+
+### Controls (UI; Spec 07 is updated in slice C)
+
+- **Storm:** Off / Mature storm / Full life cycle (a segmented control). Leaving the life cycle
+  rebuilds the mature storm.
+- **Speed:** at the top in every mode; in Full life cycle, a storm speed and a tornado speed, the
+  active one highlighted.
+- **Life cycle:** play/pause, a timeline with Tornado and Decay marks, "Jump to tornado".
+- **Storm type:** LP / Classic / HP cards with a one-line description.
+- **Tornado strength:** the sim's presets (renamed from "Tornado type").
+- **Hide instruments (H):** one toggle that hides every instrument, not just the radar.
+- **Views:** includes "Start view (town)", the view the sim opens with.
+
+## Acceptance criteria
+
+- **STORM-01** Every feature's position is a function of the structure: moving the mesocyclone,
+  updraft axis or a gust front moves the features derived from it and nothing else.
+- **STORM-02** The tail cloud lies on the cool side of the FFGF; the rain under it is below light
+  rain (it is never inside the forward-flank core).
+- **STORM-03** One precipitation source: the rain curtains, the clear slot, the cold pool and the
+  radar read the same grid; the hook follows the RFGF and its tip is at the tornado.
+- **STORM-04** The clear slot lies inside the hook's curl from the rear-flank stage on, and widens
+  as the hook wraps.
+- **STORM-05** Presets change only the structure's values: LP has no hook and the highest base;
+  HP has the lowest base and the widest wrap; Classic is between; each preset's echo matches its
+  reference shape (LP: no hook; HP: kidney with a wrapped mesocyclone).
+- **STORM-06** Full life cycle: the stage values at the key minutes match the table above (tower
+  top, anvil, rain at the ground, rear flank, wall cloud, tornado at 58 min, decay).
+- **STORM-07** While the tornado runs, the storm clock follows the sim's time at the tornado
+  speed; outside it, at the storm speed; the sim's fixed timestep is never changed.
+- **STORM-08** Mature storm shows the developed storm; switching from Full life cycle back to
+  Mature storm rebuilds it.
+- **STORM-09** Low-level rotation (radar tilt) is zero before the tower rotates, about 30 % once
+  it does, full after the RFD forms, and fades in decay.
+- **STORM-10** The cold pool replaces the environment's wind inside it (it doesn't add to it),
+  follows the rain, and its edge is a wind shift no wider than ~1.5 km.
+- **STORM-11** Determinism: the same seed and inputs give the same parcels and fields.
+- **STORM-12** The storm's orientation is taken when the tornado spawns and held after.
+- **STORM-13** The storm draws through a render hook in the sim's renderer (no setter hack); with
+  the storm Off, the sim's render is unchanged.
+- **STORM-14** Frame budget: the storm layer's cost is measured at the Start view and the chaser
+  view, mature stage, and recorded; budget 6 ms CPU and 8 ms GPU per frame at the reference size.
+- **STORM-15** A Structure overlay on the radar draws the structure, low cloud features and the
+  clear slot together (the tool for checking placement).
+
+## Simplifications
+
+- Kinematic: no cloud microphysics or dynamics; the structure is prescribed, not simulated.
+- One storm; no mergers, no cyclic mesocyclones.
+- No lightning.
+- The rain field is two-dimensional (low level); the precipitation aloft follows it.
+- The storm doesn't steer the tornado yet, and RFD winds don't reach the ground's damage model;
+  both are Phase 11.
+
+## Decisions
+
+- **Move the POC's code, don't rewrite it.** It was built and reviewed over many rounds; a
+  rewrite would lose tuning the user signed off on. It is moved into `src/` by layer and its
+  interfaces cleaned up (no `window.sim`, no renderer setter hack).
+- **Km and storm-minutes inside the storm module.** Storm scales are kilometres and minutes, and
+  the shaders and the tuned constants use them. Every value crossing into the rest of the sim
+  is converted to SI at the boundary, and names carry the unit (`…Km`, `…Min`) where it isn't
+  SI. A narrow exception to rule 5, recorded here.
+- **Parcels, not the analytic volume.** The POC's parcel clouds are its default and what the user
+  reviewed last; the analytic volume shapes, the "puffs" mode and the first life cycle
+  (`growthAt`) are not carried over.
+- **Kinematic and cheap over cloud-resolving.** Real-time cloud-resolving models are far beyond
+  the frame budget.
+
+## Changelog
+
+- v1.0 (2026-12-09): written from the POC (`poc/phase-10-storm`, commit 9b5a1b9) and its draft
+  reference spec; approved.

@@ -137,8 +137,8 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
 ## Simplifications / out of scope
 
 - Contents don't change internal volume or APC, and nothing inside the house channels flow.
-- No basements, second stories or attached decks (Phase 11 building types).
-- Cars in driveways and garages wait for Phase 11 (vehicles).
+- No basements, second stories or attached decks (Phase 12 building types).
+- Cars in driveways and garages wait for Phase 12 (vehicles).
 - Water, rain and debris inside the house (soaking, ceiling collapse from water) aren't modeled.
 
 ## Changelog
