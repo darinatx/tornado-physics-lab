@@ -142,7 +142,6 @@ export const bakeDensityFrag = /* glsl */ `
     flowFrames(en, h, e0, e1, w0);
     vec3 q0 = vec3(e0.x, h - uTime * 0.004, e0.y), q1 = vec3(e1.x, h - uTime * 0.004, e1.y);
     float big = fblend(texture(tNoise, q0 / 16.0).g, texture(tNoise, q1 / 16.0).g, w0);
-    float bil = fblend(texture(tNoise, q0 / 5.5).r, texture(tNoise, q1 / 5.5).r, w0);
     // the fine grid can hold smaller billows
     float cloud = 0.0;
 
@@ -153,6 +152,11 @@ export const bakeDensityFrag = /* glsl */ `
       // flow-carried billows as the analytic clouds, so the edges are cloud, not spheres.
       vec2 cg = fine ? texture(tParcelF, vec3(vUv, uLayerV)).rg : texture(tParcel, vec3(vUv, uLayerV)).rg;
       float c = cg.r;
+      // Clear air: under 0.05 of parcel cover the roughening below can add at most 0.037 (four
+      // variance-preserved noises, each within ±0.71, times edge(0.05) = 0.028), so f stays under
+      // the 0.12 where cloud starts: the cloud is exactly 0 and the noise reads are skipped (STORM-14).
+      if (c >= 0.05) {
+      float bil = fblend(texture(tNoise, q0 / 5.5).r, texture(tNoise, q1 / 5.5).r, w0);
       lam = clamp(cg.g / max(c, 1e-3), 0.0, 1.0);
       float edge = smoothstep(0.0, 0.5, c) * (1.0 - smoothstep(0.8, 1.6, c));
       // convective cloud: rounded lobes ~1-2 km across (the grid resolves them, so the baked light
@@ -211,6 +215,7 @@ export const bakeDensityFrag = /* glsl */ `
         float band = smoothstep(rIn, rIn + 0.2, rr) * (1.0 - smoothstep(rIn + w, rIn + w + 0.6, rr));
         float depth = 1.0 - smoothstep(uBaseH + 1.0, uBaseH + 2.4, h + (big - 0.5) * 0.6);
         cloud *= 1.0 - uRfd * sector * band * depth;
+      }
       }
     }
 

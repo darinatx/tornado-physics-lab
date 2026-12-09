@@ -17,7 +17,7 @@ import {
   type RadarScan,
 } from "../../src/core/radar";
 import { growthSimple, PGRID, precipGrid, PRESETS, RADAR_SITE, sampleGrid, STORM_MOTION, stormAt } from "../../src/core/storm";
-import { createRadarClient, type RadarJob, type RadarResult, type RadarWorkerLike } from "../../src/sim/radarClient";
+import { createRadarClient, runRadarJob, type RadarJob, type RadarResult, type RadarWorkerLike, type RainGrids } from "../../src/sim/radarClient";
 import { RadarSite } from "../../src/sim/radarSite";
 import { compassArrow, drawScope } from "../../src/render/storm/radarScope";
 
@@ -322,6 +322,37 @@ describe("Spec 20 — radar", () => {
     }
     times.sort((a, b) => a - b);
     expect(times[15]!).toBeLessThan(1);
+  });
+
+  test("RADAR-11: the worker also computes the rain grid the storm and radar share, and returns it", () => {
+    const posted: RadarJob[] = [];
+    const fake: RadarWorkerLike = { postMessage: (m) => posted.push(m), onmessage: null, terminate: () => {} };
+    const client = createRadarClient(() => fake);
+    const scan = scanOf(S60, "Reflectivity");
+    const got: RainGrids[] = [];
+    // asking for the grid at t: the job carries t and no grids to copy (the worker makes them)
+    const t0 = performance.now();
+    client.request(scan, (_px, _scan, g) => got.push(g!), 12);
+    expect(performance.now() - t0).toBeLessThan(1);
+    expect(posted[0]!.gridT).toBe(12);
+    expect(posted[0]!.scan.echo.length).toBe(0);
+    // the worker's job, run here: the grids match precipGrid's, and the scan reads that echo
+    const r = runRadarJob(posted[0]!);
+    const rain = new Float32Array(N), slot = new Float32Array(N), echo = new Float32Array(N);
+    precipGrid(S60.st, 12, rain, slot, echo);
+    expect(r.grids!.rain).toEqual(rain);
+    expect(r.grids!.slot).toEqual(slot);
+    expect(r.grids!.echo).toEqual(echo);
+    expect(r.px).toEqual(radarPixels({ ...scan, echo, slot }));
+    fake.onmessage!({ data: r } as MessageEvent<RadarResult>);
+    expect(got[0]!.rain).toEqual(rain);
+    // no worker: the same, computed here
+    const local: RainGrids[] = [];
+    createRadarClient(() => null).request(scan, (_px, sc, g) => {
+      local.push(g!);
+      expect(sc.echo).toEqual(echo);
+    }, 12);
+    expect(local[0]!.slot).toEqual(slot);
   });
 
   test("RADAR-12: determinism: the same state gives the same scope", () => {

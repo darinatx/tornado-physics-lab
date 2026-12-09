@@ -4,7 +4,7 @@ import type { Building } from "./core/damage/types";
 import { recordDebrisAt, townWind } from "./sim/debrisRecorder";
 import type { DebrisRecorder } from "./sim/debrisRecorder";
 import { createRenderer } from "./render/renderer";
-import { installStorm } from "./render/storm/stormLayer";
+import { installStorm, stormParams } from "./render/storm/stormLayer";
 import { createSim } from "./sim/loop";
 import { createWorkerBackend } from "./sim/detailBackend";
 import { createWorkerHeavy } from "./sim/heavyBackend";
@@ -215,5 +215,5 @@ requestAnimationFrame(frame);
 window.addEventListener("resize", () => view.resize(app.clientWidth, app.clientHeight));
 
 if (import.meta.env.DEV) {
-  Object.assign(window, { sim, view, reports });
+  Object.assign(window, { sim, view, reports, stormParams }); // (console: stormParams.profile, STORM-14)
 }

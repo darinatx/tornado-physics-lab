@@ -65,3 +65,15 @@ export const CAMERA = {
    *  enough to feel immediate, slow enough not to snap. */
   followTurnTime: 0.6,
 } as const;
+
+/** The storm layer's frame budget (Spec 11 STORM-14): its share of the 16.7 ms frame at 60 fps
+ *  (Spec 00), measured at the reference drawing-buffer size. */
+export const STORM_FRAME = {
+  /** CPU per frame (ms): parcel step, splat submission, rain grid and radar request, pass setup. */
+  cpuMs: 6,
+  /** GPU per frame (ms): splat, bakes, the sim scene's extra cost, volume march and composite. */
+  gpuMs: 8,
+  /** Reference drawing buffer (px): a 1080p mid-range laptop display at pixel ratio 1. */
+  refWidth: 1920,
+  refHeight: 1080,
+} as const;

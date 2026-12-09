@@ -1,6 +1,6 @@
 # Spec 20 — Radar
 
-Status: Approved (v1.1) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
+Status: Approved (v1.2) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
 below (CLAUDE.md rule 1).
 
 Describes the radar the proof of concept built (`poc/storm/radar.ts`, local branch
@@ -108,7 +108,9 @@ for, binned on a 100 m grid round the tornado:
   falls.
 - **RADAR-11** Off the main thread: the radar computes in a worker from a snapshot of the state it
   needs, one scan at a time (a newer request replaces one waiting); the main thread's cost per
-  update (binning the debris, copying and posting the scan) is under 1 ms.
+  update (binning the debris, copying and posting the scan) is under 1 ms. Asked for it, the worker
+  also fills the storm's rain grid (Spec 11, ~60 ms) at the scan's time, scans that echo, and
+  returns the grids with the pixels, identical to the grid computed on the main thread.
 - **RADAR-12** Determinism: the same state gives the same scope.
 
 ## Simplifications
@@ -126,6 +128,11 @@ for, binned on a 100 m grid round the tornado:
   debris signature, clear air) comes from physics the sim already has, not from drawn shapes.
 - **In a worker:** the POC computed it on the main thread at 15–27 ms per update (every 0.4 s), a
   visible frame hitch against the 16.7 ms frame. The computation moves to a worker unchanged.
+- **The rain grid in the same worker** (v1.2): the radar reads the grid's echo channel, so the
+  worker that scans it fills it too, at the scan's time, and sends the grids back (transferred)
+  for the storm's clouds. Computed on the main thread it was a ~60 ms stall every 0.4 s
+  (Spec 11, STORM-14). After a jump in time the storm still fills it at once (its clouds' rebuild
+  needs it), and a grid asked for before the jump is dropped.
 - **North-up scope:** the POC drew the scope in the storm frame, which is turned to the storm's
   heading; real scopes are north-up, so the moved code rotates the drawing (one change from the
   POC).
@@ -133,6 +140,9 @@ for, binned on a 100 m grid round the tornado:
   erased the couplet in the POC; continuity is what operational dealiasing does.
 
 ## Changelog
+
+- v1.2 (2026-12-09, Phase 9 slice E): RADAR-11 adds the rain grid: the worker fills it when asked
+  and returns it with the scan.
 
 - v1.1 (2026-12-09, slice C): criteria state the moved code's measured behaviour: before the
   storm the clear-air echo has a few small gaps (under 1 % of the scope), none with the storm;

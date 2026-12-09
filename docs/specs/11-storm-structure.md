@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v1.2) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
+Status: Approved (v1.3) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
 below (CLAUDE.md rule 1).
 
 This spec describes the parent supercell the proof of concept (POC, `poc/storm/`, local branch
@@ -49,6 +49,9 @@ and gives three channels: the radar echo, the clear slot, and the visible rain. 
 the clear slot carved out of the low cloud, the radar and the cold pool (below) all read this
 grid, so they can't disagree. Rain opacity comes from the echo: dBZ by the radar's own mapping,
 then rain rate by Z = 300 R^1.4 (capped at 100 mm/h), then visible extinction 0.4 R^0.75 per km.
+The grid takes ~60 ms to fill, so after the storm's first frame (and a jump in time, where the
+clouds' rebuild needs it at once) it is computed in the radar's worker and returned with the scan
+(Spec 20 v1.2, RADAR-11), every 0.4 s as before.
 
 ### Storm wind (for the radar and the clouds)
 
@@ -174,7 +177,10 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 - **STORM-13** The storm draws through a render hook in the sim's renderer (no setter hack); with
   the storm Off, the sim's render is unchanged.
 - **STORM-14** Frame budget: the storm layer's cost is measured at the Start view and the chaser
-  view, mature stage, and recorded; budget 6 ms CPU and 8 ms GPU per frame at the reference size.
+  view, mature stage, and recorded; budget 6 ms CPU and 8 ms GPU per frame at the reference size
+  (a 1920 × 1080 drawing buffer, `STORM_FRAME` in `src/config/render.ts`). The frame profile
+  (`stormParams.profile`) times each stage on the CPU and the GPU and checks the budget.
+  Measured (slice E, below): CPU within budget; GPU over it (backlog BL-033).
 - **STORM-15** A Structure overlay on the radar draws the structure, low cloud features and the
   clear slot together (the tool for checking placement).
 
@@ -201,8 +207,45 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   (`growthAt`) are not carried over.
 - **Kinematic and cheap over cloud-resolving.** Real-time cloud-resolving models are far beyond
   the frame budget.
+- **Frame budget at a 1920 × 1080 drawing buffer** (STORM-14): a 1080p mid-range laptop screen at
+  pixel ratio 1. The storm's volume grids cost the same at any size; its screen passes scale with it.
+- **How the GPU is timed.** Chrome's WebGL timer queries read 2–3× the frame time on its Metal
+  backend (40 ms of passes in a 60 fps frame), and `gl.finish` doesn't block there. So the total
+  is timed by draining the queue (a one-pixel read of the screen) around the storm's passes, and
+  each pass's share by switching it off (`stormParams.skip`) and taking the difference. The
+  timer queries stay in the profile for GPUs where they work.
+- **Slice E measurements (2026-12-09)**, Apple M5 (a high-end laptop GPU; a mid-range one is
+  likely 2–4× slower), 1920 × 1080, Classic, mature, EF4 tornado running:
+
+  | | Before | After |
+  |---|---|---|
+  | CPU, storm's own work per frame | 6.4–7.1 ms mean, 63 ms every 0.4 s | 1.3–2.3 ms, no spike |
+  | GPU, whole frame, Start view | ~35 ms | 27.5 ms |
+  | GPU, whole frame, chaser view | ~35 ms | 25.0 ms |
+  | GPU, the sim's own render (storm off) | 4–5 ms | 4–5 ms |
+
+  GPU after, by pass (chaser): density bake ~5 ms, skylight bake ~6 ms, sun-light bakes ~1 ms,
+  volume march ~6 ms, tornado bake ~1 ms, splat, scene extras and composite ~2–3 ms. The storm's
+  share (~20 ms) is over the 8 ms budget: BL-033.
+- **Optimizations in slice E** (each keeps the picture: frames compared with the same frozen
+  clock differ by no more than two runs of the same code):
+  - The rain grid moves to the radar's worker (above): it stalled the main thread ~60 ms every
+    0.4 s (a visible hitch).
+  - The density bake skips its noise where the parcels' cover is under 0.05. There the
+    roughening can add at most 0.037 (four variance-preserved noises within ±0.71 times
+    edge(0.05) = 0.028), so the cloud stays under the 0.12 where it starts: exactly 0, as before.
+    ~10 → ~5 ms.
+  - The skylight grid bakes half its layers a frame (even, then odd) and swaps once both are
+    in, so the grid shown is always one whole update. Each layer averages the same ~12 updates
+    over twice the frames (~0.4 s at 60 fps); skylight under a storm changes over minutes.
+    ~10 → ~6 ms.
 
 ## Changelog
+
+- v1.3 (2026-12-09, slice E): STORM-14 names the reference size and the frame profile, and the
+  measurements are recorded under Decisions (CPU within budget, GPU over it: BL-033). The rain
+  grid is computed in the radar's worker after the first frame; the density and skylight bakes
+  are cheaper with the same picture.
 
 - v1.2 (2026-12-09, slice B): STORM-02 corrected to what the moved code and real storms do: the
   tail cloud runs from the wall cloud toward the rain core (fed by rain-cooled air from the

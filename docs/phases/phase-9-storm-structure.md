@@ -173,6 +173,51 @@ the POC and why.)
   - Benchmark: `ef4-town` 8.56, `detail-core` 55.41 ms per step, same fingerprints (physics
     unchanged; flags against the Phase 6 baseline as before). `verify:fast` passes (292 tests).
 
+- **Slice E — profiling (2026-12-09).**
+  - The frame profile (`src/render/storm/frameProfile.ts`, `stormParams.profile` in the console)
+    times each stage of the storm's frame on the CPU and each pass on the GPU, and checks
+    STORM-14's budget (`STORM_FRAME` in `src/config/render.ts`: 6 ms CPU, 8 ms GPU at a
+    1920 × 1080 drawing buffer). STORM-14's test covers its timing and budget check.
+  - GPU timing: Chrome's timer queries read 2–3× the frame time on its Metal backend, and
+    `gl.finish` doesn't block there. The total is timed by draining the GPU queue around the
+    storm's passes (`profile.sync`); each pass's share by switching it off (`stormParams.skip`,
+    now with `dens`, `light`, `sky`) and taking the difference. The CPU's "scene" stage includes
+    the main thread waiting on a busy GPU (5–12 ms, following the GPU load; the plain render is
+    0.8 ms), so the storm's own CPU work is the other stages.
+  - Measured at 1920 × 1080 on Apple M5 (high-end; a mid-range laptop GPU is likely 2–4× slower),
+    Classic, mature, EF4 running. Hotspots, with the estimate made before each change and the
+    measured result:
+
+    | Hotspot | Before | Estimate | After |
+    |---|---|---|---|
+    | Rain grid (`precipGrid`, 400 × 400) on the main thread every 0.4 s | 61 ms stall, CPU 6.4–7.1 ms mean | 5–6 ms mean, the stall gone | 0 ms on the main thread (in the radar worker); CPU 1.3–2.3 ms |
+    | Density bake, noise read in clear air | ~10 ms GPU | 3–6 ms saved | ~5 ms (5 saved) |
+    | Skylight bake, whole grid every frame | ~10 ms GPU | 4–5.5 ms saved | ~6 ms (4 saved) |
+    | Whole frame, chaser view | ~35 ms GPU | | 25.0 ms |
+    | Whole frame, Start view | ~35 ms GPU | | 27.5 ms |
+
+    The sim's own render is 4–5 ms of that, so the storm's share is ~20 ms against the 8 ms
+    budget: over (BL-033, medium). CPU is within budget. What's left, by pass (chaser): volume
+    march ~6 ms, skylight ~6, density ~5, sun-light bakes ~1, tornado bake ~1, the rest ~2–3.
+    The bigger wins are logged for the user: BL-033 (the structural list, for the performance
+    phase), BL-034 (skylight at a quarter rate, a visible lag to judge), BL-035 (bakes scissored
+    to the parcels).
+  - Same picture: frames captured with the clock frozen at the chaser and two reference views
+    differ from slice D's by a mean of 0.06–0.23 of 255 (the noise floor). The Start view differed
+    from the stored capture by the same amount for the committed slice D code (its band
+    brightness matches this slice's to 0.1), so that capture predated a later slice D change to
+    the view; the captures are re-taken from this slice.
+  - Rain grid in the worker: Spec 20 v1.2 (RADAR-11 test: the worker's grid equals
+    `precipGrid`'s, and the job carries no grids to copy). The first frame and jumps in time
+    still fill it at once for the clouds' rebuild; a grid asked for before a jump is dropped.
+  - Specs: Spec 11 v1.3 (STORM-14, the measurements and the optimizations in Decisions), Spec 20
+    v1.2.
+  - Benchmark (run with the app idle; a first run beside the app's storm captures read 30–38 %
+    slower, from machine load): `ef4-town` 8.18, `detail-core` 55.11 ms per step, the same
+    fingerprints (`5c3b9655`, `f42cb23d`): the sim's physics is unchanged (slice E touches only
+    the storm layer and the radar worker). Flags against the Phase 6 baseline as in slice A.
+    `verify:fast` passes (294 tests; trace: 0 missing in approved specs, STORM-14 now covered).
+
 ## Exit criteria
 
 Preliminary:
@@ -181,9 +226,9 @@ Preliminary:
 - [x] Slice B: STORM-02, STORM-07, STORM-08, STORM-12, STORM-13 pass; Specs 06 and 08 updated
 - [x] Slice C: RADAR-01 to RADAR-12 and STORM-15 pass
 - [x] Slice D: Spec 07 updated; POC files removed from the working tree
-- [ ] Benchmark run at the end of every slice; regressions over 10% explained
-- [ ] Slice E, profiling: STORM-14 measured; hotspots with estimated and confirmed gains
-- [ ] `npm run verify:fast` passes
+- [x] Benchmark run at the end of every slice; regressions over 10% explained
+- [x] Slice E, profiling: STORM-14 measured; hotspots with estimated and confirmed gains
+- [x] `npm run verify:fast` passes
 - [ ] Specs updated to match, simplifications note and retro written; README updated
 - [ ] User's preliminary sign-off; tag `phase-9-prelim`; pull request into `main`, merged when
       the user says so

@@ -6,6 +6,8 @@ import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { createSimpleClouds } from "../../src/render/storm/simpleClouds";
 import { installStorm, stormParams } from "../../src/render/storm/stormLayer";
+import { FrameProfile, stats, summarize } from "../../src/render/storm/frameProfile";
+import { STORM_FRAME } from "../../src/config/render";
 import type { RenderHook } from "../../src/render/renderer";
 import { StormClock } from "../../src/sim/stormClock";
 import { StormHeading } from "../../src/sim/stormFrame";
@@ -419,5 +421,55 @@ describe("Spec 11 — storm structure", () => {
     }
     expect(calls).toEqual([[scene, camera]]);
     expect(deck.visible).toBe(true); // the sim's own sky back
+  });
+
+  test("STORM-14: the frame profile times each stage and checks the 6 ms CPU / 8 ms GPU budget", () => {
+    expect(STORM_FRAME.cpuMs).toBe(6);
+    expect(STORM_FRAME.gpuMs).toBe(8);
+    // mean and 95th percentile
+    const xs = Array.from({ length: 100 }, (_, i) => i + 1);
+    expect(stats(xs)).toEqual({ mean: 50.5, p95: 95 });
+    expect(stats([])).toEqual({ mean: 0, p95: 0 });
+    // CPU stages from a clock: each mark closes the stage before it; the frame's end closes the last
+    let t = 0;
+    const p = new FrameProfile(null, () => t);
+    p.on = true;
+    for (let f = 0; f < 10; f++) {
+      p.beginFrame();
+      p.mark("parcels");
+      t += 2;
+      p.mark("splat");
+      t += 1;
+      if (f % 2 === 0) {
+        p.mark("rain+radar"); // only some frames: counts as 0 in the others
+        t += 2;
+      }
+      p.mark("parcels"); // a stage marked twice adds up
+      t += 0.5;
+      p.endFrame();
+    }
+    const r = p.report();
+    expect(r.frames).toBe(10);
+    expect(r.cpu["parcels"]!.mean).toBeCloseTo(2.5, 12);
+    expect(r.cpu["splat"]!.mean).toBeCloseTo(1, 12);
+    expect(r.cpu["rain+radar"]!.mean).toBeCloseTo(1, 12);
+    expect(r.cpuTotal.mean).toBeCloseTo(4.5, 12);
+    expect(r.cpuTotal.p95).toBeCloseTo(5.5, 12);
+    expect(r.cpuOk).toBe(true);
+    expect(r.gpuTotal).toBeNull(); // no GL: no GPU timing, and the GPU work still runs
+    expect(r.gpuOk).toBeNull();
+    let ran = 0;
+    expect(p.gpu("volume", () => ++ran)).toBe(1);
+    // the budget: by the mean, per side
+    const over = summarize([{ a: 7 }], [{ v: 5 }]);
+    expect(over.cpuOk).toBe(false);
+    expect(over.gpuOk).toBe(true);
+    expect(summarize([{ a: 1 }], [{ v: 9 }]).gpuOk).toBe(false);
+    // off: records nothing
+    const q = new FrameProfile(null, () => t);
+    q.beginFrame();
+    q.mark("x");
+    q.endFrame();
+    expect(q.report().frames).toBe(0);
   });
 });
