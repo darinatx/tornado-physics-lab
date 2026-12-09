@@ -25,6 +25,18 @@ export function lifeCycleSimSpeed(lifeOn: boolean, playing: boolean, tornadoSpee
   return playing ? tornadoSpeed : 0;
 }
 
+/**
+ * After a seek in the life cycle (Spec 07, INST-20): the sim's tornado runs only during the
+ * storm's tornado stage, so a seek that lands outside it (the life cycle switched on, Restart,
+ * the timeline, Jump to tornado) puts a tornado that is on the ground back to waiting (one whose
+ * run has ended stays, with the town's damage, for the decay stage). Left
+ * running, a tornado spawned in Mature storm kept damaging the town, unseen (its funnel shows
+ * only in the stage), and drew its couplet on the radar from minute 0.
+ */
+export function seekNeedsRestart(phase: "none" | "running" | "done", onGround: boolean): boolean {
+  return phase !== "running" && onGround;
+}
+
 /** A camera view in the storm frame (km east, km up, km north). */
 export interface StormPose {
   position: [number, number, number];
@@ -45,6 +57,12 @@ export function stormViewAt(bearingDeg: number, distKm: number, hKm: number, tar
 export function mountStormPanel(storm: StormControl, panel: Panel, view: Pick<SimRenderer, "setView">): void {
   const stormParams = storm.params;
   const clock = stormParams.lifecycle;
+  /** Seek the storm's clock; outside its tornado stage, a tornado on the ground goes back to
+   *  waiting (INST-20). */
+  const seekTo = (min: number): void => {
+    storm.seek(min);
+    if (seekNeedsRestart(clock.phase, storm.tornadoOnGround())) panel.restart();
+  };
   // Radar inset.
   const box = document.createElement("div");
   box.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:1000;background:rgba(10,12,16,.85);padding:6px;border-radius:6px;font:11px system-ui;color:#cfd6de";
@@ -177,7 +195,7 @@ export function mountStormPanel(storm: StormControl, panel: Panel, view: Pick<Si
     }
     if (lc.on) {
       // from the beginning, paused: Play runs it, and the tornado spawns when the clock reaches it
-      storm.seek(TL().start);
+      seekTo(TL().start);
       lc.playing = false;
       panel.speed = lifeCycleSimSpeed(true, false, tornadoSpeed())!;
     } else {
@@ -214,7 +232,7 @@ export function mountStormPanel(storm: StormControl, panel: Panel, view: Pick<Si
   };
   lcSlider.oninput = () => {
     scrubbing = true;
-    storm.seek(Number(lcSlider.value));
+    seekTo(Number(lcSlider.value));
   };
   lcSlider.onchange = () => (scrubbing = false);
   const lcUI = (g: Growth): void => {
@@ -293,15 +311,14 @@ export function mountStormPanel(storm: StormControl, panel: Panel, view: Pick<Si
   const restartBtn = mk("button", btnCss, "⏮");
   restartBtn.title = "Restart the storm: minute 0, paused";
   restartBtn.onclick = () => {
-    if (clock.phase === "running") panel.restart();
-    storm.seek(TL().start);
+    seekTo(TL().start);
     stormParams.lifecycle.playing = false;
     panel.speed = 0;
   };
   lcPlay.style.cssText = btnCss + ";min-width:78px";
   const jumpBtn = mk("button", btnCss, "Jump to tornado");
   jumpBtn.title = "Skip to a minute before the tornado forms";
-  jumpBtn.onclick = () => storm.seek(LCS.torStart - 1);
+  jumpBtn.onclick = () => seekTo(LCS.torStart - 1);
   const transport = mk("div", "display:flex;gap:6px;align-items:center");
   transport.append(restartBtn, lcPlay, jumpBtn);
   // 5. speed in storm time (real time during the tornado, when the clock follows the sim)

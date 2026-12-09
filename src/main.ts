@@ -201,7 +201,8 @@ function frame(now: number): void {
     const slow = simRate.isSlow(sim.timeScale);
     const parts: string[] = [];
     if (n > 0) parts.push(`${n} house${n === 1 ? "" : "s"} in full structural detail`);
-    if (panel.waiting) parts.push("Press 🌪 Spawn tornado to start");
+    // (in the storm's life cycle the Spawn button is hidden: the storm spawns its own tornado)
+    if (panel.waiting) parts.push(storm.params.lifecycle.on ? "The tornado forms at the storm's tornado stage · ▶ Play" : "Press 🌪 Spawn tornado to start");
     else if (sim.stopped) parts.push("Run ended · 📄 Open report in the Run panel, or ↻ Restart");
     else if (slow) parts.push(`slow motion${n > 0 ? " while they come apart" : ""} · ${rateText(simRate.rate!)}`);
     detailStatus.hidden = parts.length === 0;

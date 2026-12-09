@@ -204,6 +204,8 @@ export interface StormControl {
   onRadar: ((f: RadarFrame) => void) | null;
   /** The sim's opening view (REND-17), once the storm has drawn a frame. */
   startPose(): Pose | null;
+  /** The sim's tornado is on the ground: spawned and its lifetime not over (INST-20). */
+  tornadoOnGround(): boolean;
 }
 /** The scope's size (px). */
 export const RADAR_PX = 300;
@@ -211,6 +213,7 @@ export const RADAR_PX = 300;
 let rebuildRequested = false;
 let startSpawn: { x: number; z: number; dx: number; dz: number } | null = null;
 let curBase = 1200;
+let onGround = false; // from the last snapshot the storm drew
 const control: StormControl = {
   params: stormParams,
   seek(min) {
@@ -222,6 +225,7 @@ const control: StormControl = {
   },
   onFrame: null,
   onRadar: null,
+  tornadoOnGround: () => onGround,
   startPose() {
     if (!startSpawn) return null;
     const v = startView({ x: 0, z: 0 }, { x: startSpawn.x, z: startSpawn.z }, { x: startSpawn.dx, z: startSpawn.dz }, curBase);
@@ -718,6 +722,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       ensureTargets();
       const tor = snap.tornado;
       curBase = snap.cloudBase;
+      onGround = snap.time > 0 && (snap.lifetime <= 0 || snap.time < snap.lifetime);
       if (!startSpawn) {
         // (as the sim's first frame placed its camera: the spawn point and the track's direction)
         const sp0 = Math.hypot(tor.velocity.x, tor.velocity.z);

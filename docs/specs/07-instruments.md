@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.19) — Phases 1–4, 9
+Status: Approved (v1.20) — Phases 1–4, 9
 
 ## Purpose
 
@@ -106,7 +106,10 @@ The parent supercell (Spec 11) and its radar (Spec 20) add these. The controls p
   (the sim's clock while the tornado is on the ground, Spec 08). One Play/Pause drives both:
   paused, the sim's speed is 0; playing, the tornado speed (INST-18). Spawn and Restart tornado
   are hidden in Full life cycle: the storm spawns its tornado when its clock reaches the
-  tornado stage, restarting it if one ran.
+  tornado stage, restarting it if one ran. The sim's tornado runs only during that stage: a seek
+  that lands outside it (switching to the life cycle, Restart, the timeline, Jump to tornado)
+  puts a tornado on the ground back to waiting; one whose run has ended stays, with the town's
+  damage, for the decay (INST-20).
 - **Radar** (bottom left): the scope (Spec 20), click to enlarge, with its product (Reflectivity,
   Velocity, SR velocity, CC) and the Structure overlay switch (STORM-15).
 - **Views** (above the radar): Start view (town), the view the sim opens with (REND-17); Chaser
@@ -207,6 +210,9 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 - **INST-19**: A storm view at bearing θ and distance d stands d km from the storm's middle
   (3 km E, 1.5 km N of the mesocyclone) at compass bearing θ, at its height, looking at the
   middle at the target height.
+- **INST-20**: In Full life cycle the sim's tornado is on the ground only during the storm's
+  tornado stage: after a seek that lands outside it, a tornado on the ground (spawned, its run not
+  over) is back to waiting; one whose run has ended stays, with the town's damage.
 
 ## Simplifications / out of scope
 
@@ -241,6 +247,11 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 
 ## Changelog
 
+- v1.20 (Phase 9 gate prep): INST-20. Found walking the demo: a tornado spawned in Mature storm
+  kept running after switching to Full life cycle (its funnel hidden, its damage and radar
+  couplet not), until the life cycle's own spawned at minute 58.
+  In the life cycle the waiting hint says the tornado forms at the storm's tornado stage (the
+  Spawn button it named is hidden there).
 - v1.19 (Phase 9 slice D): the storm panels (Storm section, two speeds, radar, Views, Hide
   instruments), moved from the storm POC into `src/ui/stormPanel.ts`; the controls panel gets
   the hooks they use (spawn, restart, speed, cloud base, mount at the top) in place of the POC's

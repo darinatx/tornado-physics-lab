@@ -66,6 +66,17 @@ energy compared with test values for each kind of surface. Debris can:
 
 Debris never passes through a standing house, and the tests check this.
 
+**The parent storm.** The tornado hangs from a supercell drawn as a volume of cloud and rain:
+the rotating updraft tower and its anvil, the rain-free base, the wall cloud, the tail cloud,
+rain curtains, the forward-flank core and the hook wrapping round the tornado, with the clear
+slot cut by the rear-flank downdraft. The storm's structure is prescribed by a kinematic model,
+not computed from cloud physics, and the clouds are parcels drifting through it. Three storm
+types: low-precipitation (a narrow tower, little rain, a high base), classic, and
+high-precipitation (a rain-wrapped tornado under a low base). Watch it as a **Mature storm**
+(spawn its tornado yourself) or a **Full life cycle**: a time-lapse from a growing cumulus
+through the anvil, the wall cloud and the tornado (in real time, the sim's own tornado) to
+dissipation.
+
 ## Instruments
 
 - **Inspect probe:** hover anywhere to read the wind:
@@ -98,6 +109,17 @@ Debris never passes through a standing house, and the tests check this.
   - **Preview and export:** **📋 Preview report** gives a preliminary one mid-storm. Print the
     one-page summary or the whole report (Save as PDF), or download it as JSON (which reopens
     in the app) and the survey table as CSV.
+- **Radar:** a Doppler weather radar 50 km away scans the storm at 0.5°, measured the way a
+  WSR-88D measures, from the sim's own state:
+  - **Reflectivity:** the rain core and the hook echo;
+  - **Velocity** and **storm-relative velocity:** the mesocyclone and the tornado's couplet, which
+    grows with the sim's tornado and folds past ±27 m/s where it changes too fast to unfold;
+  - **Correlation coefficient:** high in rain, low in clear air, and the debris signature from the
+    debris the sim actually lofts.
+  A Structure overlay draws the storm's features on the scope. The scan runs in a background
+  worker.
+- **Views:** jump to the Start view over the town, a storm chaser's view of the wall cloud, or
+  views around and above the storm. **Hide instruments (H)** clears the screen.
 - **Structure lab:** a close-up bench for a few houses, using the same physics and renderer
   as the town. Watch them come apart, inspect any member, set the ground roughness, and fire
   debris at them with a launcher. Open it from the panel, or with `?lab` in the URL.
@@ -118,7 +140,8 @@ npm install
 npm run dev           # the app, at http://localhost:5173
 ```
 
-The town opens in calm air. Pick a preset and press **🌪 Spawn tornado**. Press **⏹ Stop &
+The town opens in calm air under a mature supercell. Pick a preset and press **🌪 Spawn
+tornado**, or choose **Full life cycle** and **▶ Play** to watch the storm grow and make its own. Press **⏹ Stop &
 Report** in the Run folder at any point for the storm report. To watch houses come apart member by member, press **📍 Pick detail spot** and click the ground to
 put the structural detail zone there.
 
@@ -161,7 +184,7 @@ if one is missing. Validation tests check results against published references, 
 
 ## Status and roadmap
 
-Development runs in phases, each ending with a demo and a sign-off. Phases 1–8 are done:
+Development runs in phases, each ending with a demo and a sign-off. Phases 1–9 are done:
 - the wind field and instruments;
 - houses with loads and damage;
 - flying debris;
@@ -169,18 +192,17 @@ Development runs in phases, each ending with a demo and a sign-off. Phases 1–8
 - the structural detail zone;
 - debris impacts, with the wind tunnel and structure lab;
 - terrain worked out from the town, with ground damage tracks;
-- the storm report: an EF-method damage survey beside the sim's true wind.
+- the storm report: an EF-method damage survey beside the sim's true wind;
+- the parent supercell: its life cycle, LP, classic and HP storms, and a Doppler radar
+  (reflectivity, velocity, correlation coefficient with the debris signature).
 
 Up next:
-- **The parent supercell (in progress):** the storm's whole life cycle, wall cloud, rain and
-  hail curtains, LP/classic/HP storms, and a radar with reflectivity, velocity and correlation
-  coefficient (the debris signature from the sim's own debris).
 - **Richer houses and trees:** trusses, porches, chimneys, room contents, and trees that
   snap and uproot.
 - **The storm steering the tornado:** its track and life cycle, damaging rear-flank winds, and
   multi-vortex tornadoes.
 - **More building types:** from mobile homes to skyscrapers.
-- **Performance work, city generation, replay.**
+- **Performance work** (the storm's GPU cost first), **city generation, replay.**
 
 The full plan is in [docs/phases/ROADMAP.md](docs/phases/ROADMAP.md). The non-obvious design
 choices are recorded in [docs/decisions](docs/decisions).

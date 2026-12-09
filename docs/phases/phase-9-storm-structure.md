@@ -62,15 +62,33 @@ The POC branch stays local until the phase is done, as the reference to compare 
 
 ## Demo checklist
 
-- [ ] The app opens with the Mature storm over the town; Start view
-- [ ] Full life cycle from towering cumulus to dissipation, time-lapse; Jump to tornado
-- [ ] The tornado runs at the tornado speed; the storm resumes its speed after
-- [ ] LP, Classic and HP: structure and radar echo differ as in Spec 11
-- [ ] Radar: reflectivity hook, velocity couplet that scales with the tornado, folding for a
-      violent tornado, SR velocity, CC with the debris signature over a destroyed town
-- [ ] No rotation on the radar before the storm organises
-- [ ] Hide instruments hides every instrument; Views → Start view
-- [ ] Frame rate at the Start view and the chaser view, mature stage
+Walked by Claude in the app before the gate (2026-12-09, at the slice E code plus the INST-20 fix):
+
+- [x] The app opens with the Mature storm over the town; Start view
+- [x] Full life cycle from towering cumulus to dissipation, time-lapse; Jump to tornado
+      (minute 8 cumulus, 24 anvil, 100 mature decay, 133 breaking up; Jump lands at 57)
+- [x] The tornado runs at the tornado speed; the storm resumes its speed after (spawned at
+      minute 58, the clock then follows the sim's time; at the tornado's end, 370 s, the
+      time-lapse resumes at 1 storm minute per second)
+- [x] LP, Classic and HP: structure and radar echo differ as in Spec 11 (LP narrow tower, rain
+      from the anvil, weak small echo, 1.9 km base; Classic hook; HP huge, low, rain-wrapped,
+      0.9 km base)
+- [x] Radar: reflectivity hook, velocity couplet that scales with the tornado, folding for a
+      violent tornado, SR velocity, CC with the debris signature over a destroyed town (the
+      couplet within 2 km: 70, 77, 84 m/s across for 0, 16, 33 m/s of tornado; an EF5 at 50 km
+      keeps 6 folded bins where neighbours jump > 40 m/s, small at scope size; CC lowered next
+      to the tornado with 150+ houses destroyed; a high-dBZ debris spot on reflectivity)
+- [x] No rotation on the radar before the storm organises (minutes 12 and 30: no couplet).
+      **Found and fixed here:** a tornado spawned in Mature storm kept running after switching
+      to Full life cycle (funnel hidden, damage and couplet not) until minute 58. A seek outside
+      the tornado stage now puts a tornado on the ground back to waiting (Spec 07 v1.20,
+      INST-20); the waiting hint in the life cycle now says the storm spawns it.
+- [x] Hide instruments hides every instrument; Views → Start view
+- [x] Frame rate at the Start view and the chaser view, mature stage (slice E: 1920 × 1080,
+      Apple M5, 25–27.5 ms GPU per frame, ~28–37 fps; over the GPU budget, BL-033)
+
+Noticed for the user's review (no change made): bright white rounded scud fragments under the
+dark base at the Start and chaser views (lit by the low sun; unchanged since slice D).
 
 ## Slice notes
 
@@ -229,7 +247,7 @@ Preliminary:
 - [x] Benchmark run at the end of every slice; regressions over 10% explained
 - [x] Slice E, profiling: STORM-14 measured; hotspots with estimated and confirmed gains
 - [x] `npm run verify:fast` passes
-- [ ] Specs updated to match, simplifications note and retro written; README updated
+- [x] Specs updated to match, simplifications note and retro written; README updated
 - [ ] User's preliminary sign-off; tag `phase-9-prelim`; pull request into `main`, merged when
       the user says so
 
@@ -240,8 +258,55 @@ Final:
 
 ## Simplifications note
 
-(Written at the preliminary gate.)
+The storm (Spec 11) and the radar (Spec 20) are moved from the proof of concept the user reviewed;
+their simplifications are listed in the specs. In short:
+- **Prescribed, not simulated:** a kinematic storm. Its structure (updraft, mesocyclone, gust
+  fronts, rain core, hook) is set by the life cycle, and parcels drift through it; there is no
+  cloud microphysics or dynamics. One storm, no mergers or cyclic mesocyclones, no lightning.
+- **One rain field, at low level:** the rain aloft follows it.
+- **One-way for now:** the storm doesn't steer the tornado, and its RFD and outflow winds don't
+  reach the damage model (Phase 11). The tornado on the radar is the sim's own.
+- **Radar:** one 0.5° tilt reading the low-level wind and rain at every range; fixed Nyquist
+  27 m/s and beam width; no range folding, no ZDR; debris permittivities representative, not per
+  material.
+- **Km and storm minutes inside the storm module** (an exception to SI, converted at the
+  boundary; Spec 11 Decisions).
+- **Over its GPU budget:** the storm layer costs ~20 ms of GPU per frame at 1080p on a high-end
+  laptop GPU against 8 ms (BL-033); the cheap wins are done, the structural ones are listed.
+- **Visual smoothing, not physics:** the skylight is averaged over ~0.4 s and the volume over a
+  few frames (temporal accumulation); a fast time-lapse blurs slightly.
 
 ## Retro
 
-(Written at the preliminary gate.)
+**Moving code instead of rewriting it worked, and equivalence checks made it safe.** Each slice
+moved the POC's code into its layer with as few changes as the project's rules needed, then
+compared against the POC: bit-identical results over 893,172 sample points (slice A), the same
+picture and parcel counts against a clean POC copy on its own port (slice B), zero pixel
+difference over 24 radar scans (slice C), and frames captured with the clock frozen before and
+after each clean-up (slices D, E). The tuning the user signed off on survived the move. Lesson:
+when the requirement is "what this code does", measure sameness, don't argue it.
+
+**Writing tests against the moved code turned up the draft spec's errors, not the code's.**
+STORM-02 said the tail cloud never reaches the rain core; it does, in the code and in real
+storms. Several thresholds (the cold-pool edge, the radar's bins, the debris weighting low in
+the beam) were set to measured behaviour and the specs corrected. A spec drafted from a POC is a
+description to check, not a contract that the POC already meets.
+
+**Replacing the POC's UI shortcuts fixed bugs nobody had reported.** The POC drove the sim's
+panel by finding buttons by their text and faking input events; with real hooks, the tornado
+preset stopped flipping to Custom and the life cycle stopped leaving its tornado waiting. The
+demo walk then found one more in the same seam: a tornado spawned in Mature storm kept running,
+unseen, after switching to the life cycle (INST-20). The joins between the storm's clock and the
+sim's are where this phase's bugs lived.
+
+**Profiling needed its own tools.** Chrome's WebGL timer queries read longer than the frame on
+Metal, and `gl.finish` doesn't wait there, so the first per-pass numbers were wrong. Draining
+the queue for the total and switching passes off for their shares gave numbers that agree with
+the frame rate. The largest single win wasn't on the GPU at all: a 60 ms rain grid on the main
+thread every 0.4 s, which had been read as GPU stutter. Still, the storm is ~2.5× over its GPU
+budget on a fast laptop: realism at this scale costs more than the budget the spec guessed, and
+the performance phase has to decide between quality settings and structural work (BL-033).
+
+**Run the benchmark on a quiet machine.** A run beside the app's frame captures read 30–38 %
+slower with identical fingerprints; rerun with the app idle, it matched the previous slice.
+
