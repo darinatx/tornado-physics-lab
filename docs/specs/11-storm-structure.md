@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v1.3) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
+Status: Approved (v1.4) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
 below (CLAUDE.md rule 1).
 
 This spec describes the parent supercell the proof of concept (POC, `poc/storm/`, local branch
@@ -63,7 +63,10 @@ clouds' rebuild needs it at once) it is computed in the radar's worker and retur
   outward from the heavier rain plus a ~4 m/s drift toward the mesocyclone. Its edge is the gust
   front, a sharp ~1 km wind shift.
 - **Mesocyclone:** Rankine, radius 2 km, slightly convergent; at the radar's lowest tilt its
-  strength follows the low-level mesocyclone's development (below).
+  strength follows the low-level mesocyclone's development (below). Fully developed, the
+  low-level mesocyclone turns at half the mesocyclone's rotation aloft (~14 of 28 m/s at 2 km;
+  `STORM_LOW_MESO` in `src/config/storm.ts`), so the radar's couplet without a tornado reads like
+  a non-tornadic circulation and the tornado's own winds set how strong it looks (STORM-16).
 - **RFD surge:** a westerly surge behind the hook, as the RFD develops.
 - **Tornado:** the sim's own tornado (Spec 01 `tangentialProfile`, live peak speed, core radius,
   decay and spin), none before it is spawned.
@@ -113,7 +116,7 @@ Two modes, plus Off:
   time). Damage physics is unchanged: the tornado always runs on the sim's fixed timestep.
 - **Low-level rotation at the radar's lowest tilt:** the mesocyclone forms aloft first; at low
   levels only weak, broad rotation (30 %) once the tower rotates, full once the RFD and wall cloud
-  develop, fading in decay. The RFD surge follows the RFD.
+  develop (half the rotation aloft, above), fading in decay. The RFD surge follows the RFD.
 
 ### Presets (storm type)
 
@@ -183,6 +186,10 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   Measured (slice E, below): CPU within budget; GPU over it (backlog BL-033).
 - **STORM-15** A Structure overlay on the radar draws the structure, low cloud features and the
   clear slot together (the tool for checking placement).
+- **STORM-16** The couplet's scale on the radar (0.5°, 50 km, Vrot = half the peak outbound minus
+  peak inbound within 1 km of the tornado) follows WSR-88D observations (Thompson et al. 2017):
+  with no tornado under 20 m/s, the range of non-tornadic circulations; growing with the tornado
+  presets in EF order; an EF4 over 30 m/s, where almost all EF3+ tornadoes are.
 
 ## Simplifications
 
@@ -227,6 +234,17 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   GPU after, by pass (chaser): density bake ~5 ms, skylight bake ~6 ms, sun-light bakes ~1 ms,
   volume march ~6 ms, tornado bake ~1 ms, splat, scene extras and composite ~2–3 ms. The storm's
   share (~20 ms) is over the 8 ms budget: BL-033.
+- **Low-level mesocyclone at half the rotation aloft** (v1.4, BL-036). The POC gave the radar's
+  lowest tilt the mesocyclone's full 28 m/s at 2 km, so with no tornado the couplet read Vrot
+  24 m/s at 50 km (r ≤ 1 km), above the 20 m/s (40 kt) that Thompson et al. 2017 found best
+  separates EF2+ tornadoes, and an EF0–2 tornado barely changed it (25–27 m/s). Measured at
+  50 km against the scale of the low-level rotation (Vrot for no tornado / EF0 / EF2 / EF3 / EF4 /
+  EF5): full 24 / 25 / 27 / 31 / 38 / 55; 0.6: 17 / 18 / 21 / 24 / 33 / 54; 0.5: 16 / 17 / 19 /
+  23 / 32 / 53; 0.4: 14 / 15 / 18 / 21 / 31 / 53. Half is the largest scale that keeps a
+  tornado-free couplet in T17's non-tornadic range (< 20 m/s) with margin for the speckle the
+  peak-picking adds, and keeps an EF4 above 30 m/s; low-level mesocyclones near 0.5 km are
+  observed weaker than the mesocyclone aloft. Only the radar reads this wind: the clouds turn
+  with their own rotation (`simpleClouds.ts`), so the storm looks the same.
 - **Optimizations in slice E** (each keeps the picture: frames compared with the same frozen
   clock differ by no more than two runs of the same code):
   - The rain grid moves to the radar's worker (above): it stalled the main thread ~60 ms every
@@ -241,6 +259,10 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
     ~10 → ~6 ms.
 
 ## Changelog
+
+- v1.4 (2026-12-09, BL-036): the low-level mesocyclone at the radar's tilt turns at half the
+  rotation aloft (Decisions); STORM-16 states the couplet's scale against Thompson et al. 2017.
+  Phase 9 validation found the couplet reading like a strong tornado with no tornado at all.
 
 - v1.3 (2026-12-09, slice E): STORM-14 names the reference size and the frame profile, and the
   measurements are recorded under Decisions (CPU within budget, GPU over it: BL-033). The rain
