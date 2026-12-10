@@ -273,7 +273,7 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 ## Simplifications / out of scope
 
 - No people: no deaths, injuries, warnings or shelter outcomes.
-- No real places: positions are relative to the town center until Phase 14 adds town and street names.
+- No real places: positions are relative to the town center until Phase 15 adds town and street names.
 - No radar section until Phase 9 (storm structure) adds radar.
 - One damage indicator (DI 2) until Phases 9 and 11 add trees and building types; each adds
   its indicators to the survey.
@@ -298,7 +298,7 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
   7) survey ÷ true width is −4 to +8% (EF2), +13 to +24% (EF3), +12 to +17% (EF4), 0 to +5%
   (EF5). Requiring a second damaged house within 100 m barely changes it (EF4 seed 1: 1,846 →
   1,786 m, true 1,578 m).
-- No saved-run library or replay from the report (Phase 16).
+- No saved-run library or replay from the report (Phase 17).
 - The track is sampled once a second; the timeline charts show those samples.
 - The true wind is sampled, not integrated: a peak can be missed by up to 0.5% between samples
   (the sampling bound), and houses are sampled at their center only.
@@ -370,7 +370,7 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 - **Browser print for PDF:** no PDF library to bundle, and vector maps and charts print sharply.
 
 - **Positions as distance and direction from the town center (user's choice, 2026-11-26):**
-  the town has no named streets yet. Phase 14 (city generation) adds a seeded town name and
+  the town has no named streets yet. Phase 15 (city generation) adds a seeded town name and
   street names with the road network, and the report then uses them ("near Oak St and 3rd
   Ave"), as real reports do.
 
