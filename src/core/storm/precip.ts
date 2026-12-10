@@ -77,7 +77,7 @@ export function precipFields(x: number, y: number, s: StormState, t: number): [n
 
   // Hook: grows out of the core's rear (south-west) flank, wide and joined to the core at its root,
   // and spirals cyclonically (round the north, west and south) into the tornado, narrowing as it
-  // goes, its tip ending in the tornado itself (a blob, with the debris ball, not a ring).
+  // goes, its tip ending in the tornado itself (a blob, not a ring).
   // Centred on the tornado; the ragged warp fades out close to it so the tip lands there.
   const wk = 0.45 + 0.4 * smooth(0.6, 2.8, Math.hypot(x - s.torPos[0], y - s.torPos[1])); // (ragged to the tip)
   const hx = x + (wx - x) * wk - s.torPos[0];
@@ -143,10 +143,8 @@ export function precipFields(x: number, y: number, s: StormState, t: number): [n
   // onion rings, and the core as one flat plateau
   const tex2 = 0.62 + 0.55 * fbm2(x * 1.1 - 13 + drift * 3, y * 1.1 + 5, 3) + 0.25 * (fbm2(x * 2.6 + 41, y * 2.6 - 7 + drift * 4, 2) - 0.5);
 
-  // Debris ball at a mature tornado.
-  const dx = x - s.torPos[0];
-  const dy = y - s.torPos[1];
-  const ball = s.torStrength < 0.05 ? 0 : 0.6 * s.torStrength * (1 - s.rope) * Math.exp(-(dx * dx + dy * dy) / 0.08);
+  // No debris term here (Spec 20 v1.4, BL-037): the debris ball comes only from the sim's airborne
+  // pieces (src/core/radar/debris.ts), so a tornado with nothing lofted adds no echo.
 
   // The wall cloud hangs under the rain-free base: the forward flank's rain stops short of it
   // (only the hook wraps round its rear). Without this, the forward flank turned along the shear
@@ -159,12 +157,12 @@ export function precipFields(x: number, y: number, s: StormState, t: number): [n
   // the hook's curl wraps a weaker eye over the updraft and wall cloud (the rain-free base there)
   const hookEye = 1 - 0.55 * s.wallGrow * Math.exp(-((dwn / 1.4) ** 2));
   const P = (((ffd + cells + fringe) * notch + hail) * bite * wallNotch * tex + hook * hookEye * (0.8 + 0.4 * tex) + flankCells * tex) * tex2;
-  const out = Math.max(P - 0.06, 0) + ball;
+  const out = Math.max(P - 0.06, 0);
   fields[0] = out > 0.01 ? out : 0;
   // Visible rain: reflectivity grows with drop diameter^6 but a curtain's opacity only with ~D^2, so
   // the hook and the hail core, a few large drops and stones, are strong on radar but thinner to the
   // eye than their echo (from the radar echo alone, the strong hook hid the clear slot behind the
-  // wall cloud). The debris ball is debris, drawn by the tornado itself.
+  // wall cloud).
   const Pv = (((ffd + cells + fringe) * notch + 0.45 * hail) * bite * wallNotch * tex + 0.5 * p.rainK * (1 - Math.min(0.8, 0.8 / p.rainK) * smooth(0.45, 0.9, kc)) * hook * hookEye * (0.8 + 0.4 * tex) + flankCells * tex) * tex2;
   const outV = Math.max(Pv - 0.06, 0);
   fields[2] = outV > 0.01 ? outV : 0;
