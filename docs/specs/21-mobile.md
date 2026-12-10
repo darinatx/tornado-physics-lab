@@ -1,6 +1,6 @@
 # Spec 21 — Mobile and touch
 
-Status: Approved (v1.0) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
+Status: Approved (v1.1) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
 feature reachable, scaled down on weaker devices). Technical choices are made below
 (CLAUDE.md rule 1).
 
@@ -28,17 +28,20 @@ the user-agent string, and is recomputed on resize and orientation change.
 
 | Mode | When | Layout |
 |---|---|---|
-| **Wide** | width ≥ 1024 px | Today's layout, unchanged: left column (readout, pins), control panel on the right, bottom column (hint, status), radar bottom-left. |
-| **Medium** | 600 ≤ width < 1024 px, height ≥ 500 px | The same arrangement, narrower: left column 240 px, control panel 280 px; the radar card shrinks to fit the space left between them. |
-| **Compact** | width < 600 px (phones in portrait) | Full-screen 3D view. A compact readout strip at the top (EF rating, wind, stage). The control panel lives in a **bottom sheet** with three heights (peek, half, full). The radar is a floating card, toggled from the sheet's peek bar. |
-| **Landscape compact** | height < 500 px (phones sideways) | Full-screen 3D view; the compact readout top-left; the control panel in a **side drawer** on the right (min(340 px, 45% of the width)), opened from an edge tab; the radar card top-right when the drawer is closed. |
+| **Wide** | width ≥ 1024 px | Today's layout: left column (readout, pins), control panel on the right, bottom column (hint, status), radar bottom-left. One change: the left column ends 12 px above the radar card (it ran behind it, so a long pin list went under the radar). |
+| **Medium** | 600 ≤ width < 1024 px, height ≥ 500 px | The same arrangement, narrower: left column 240 px, control panel 280 px. The bottom column runs along the bottom from the left edge to the panel (beside the left column there is too little room), the radar card sits above it, and the show-instruments button sits above the panel. |
+| **Compact** | width < 600 px, height ≥ 500 px (phones in portrait) | Full-screen 3D view. A compact readout strip at the top (EF rating, wind, stage). The control panel lives in a **bottom sheet** with three heights (peek, half, full). Between strip and sheet, stacked up from the sheet: the status line, then the radar card (toggled from the peek bar); each is shown only where it fits. |
+| **Landscape compact** | height < 500 px and width < 1024 px (phones sideways) | Full-screen 3D view; the compact readout top-left; the control panel in a **side drawer** on the right (min(340 px, 45% of the width)), opened from an edge tab, with the run controls in its head; the radar card top-right of the free area where it fits beside the readout (closed drawer: yes on phones; open: usually no); the show-instruments button bottom-left and the status line along the bottom. |
 
 Rules in every mode:
 - **No overlap.** Panels never cover each other (Spec 07 v1.10's columns). In the compact modes
   the sheet or drawer covers the 3D view only; the readout, radar card and hints move or hide to
   stay clear of it.
 - **The peek bar** (compact) keeps the run controls always in reach: ▶/⏸, 🌪 Spawn or ↻ Restart,
-  the speed, and buttons to open the radar card and the report.
+  the speed, the camera Views menu, and buttons to open the radar card and the report. On
+  phones the radar card is the scope alone (its Views menu moves to the peek bar), so it fits
+  between the strip and the sheet. The peek bar fits a 375 px phone; narrower ones scroll it.
+  The sheet's handle steps through its heights on a tap and snaps to the nearest on a drag.
 - **Safe areas.** Content stays inside `env(safe-area-inset-*)` (notch, rounded corners, home
   bar), with `viewport-fit=cover`.
 - **Touch sizing.** With a coarse primary pointer, every control's hit area is at least 44 ×
@@ -48,7 +51,11 @@ Rules in every mode:
   reachable by tap (below). Panel help text that is a `title` tooltip on desktop gets an ⓘ tap
   target on touch.
 - **The keyboard hint** (WASD, arrows) is replaced on touch by a short gesture hint, shown until
-  the first gesture, and a ? button that shows it again.
+  the first touch on the view, and a ? button that shows it again for 6 s. The hint names only
+  the gestures that work so far (slice A: drag, pinch, tap); slice B adds twist and tilt.
+- **Dev checks.** `?touch` in the URL turns on touch sizing with a mouse (tablets can't be
+  emulated with touch at ≥ 768 px). In dev builds `auditLayout()` and `auditAllStates()` check
+  the page as laid out (overlaps, safe area, small controls, small text) in every panel state.
 - **Orientation change** keeps the sim running, the camera pose and the panel state (open
   sections, sheet height); the view resizes within one frame.
 
@@ -184,8 +191,10 @@ windows, 10 s between changes), target frame rates (60, 30 fps), the tier table.
   rectangles).
 - **MOB-03**: With a coarse pointer, every interactive control in the main panel, storm panel,
   lab panel and peek bar has a hit area at least 44 × 44 px, and no text is below 12 px.
-- **MOB-04**: Wide mode with a fine pointer produces today's layout: the same rectangles as
-  before this spec at 1920 × 1080 and 1280 × 800.
+- **MOB-04**: Wide mode with a fine pointer produces today's layout at 1920 × 1080 and
+  1280 × 800: the same rectangles as before this spec, except that the left column ends 12 px
+  above the radar card (without a radar, as before); hidden instruments leave only the button,
+  in the corner.
 - **MOB-05**: The gesture classifier gives pan for one moving finger, and pinch, twist or tilt
   for two from their first 10 px of movement, then keeps that class until the fingers lift;
   recorded synthetic gestures of each kind classify correctly, and a pinch with a few degrees of
@@ -259,8 +268,22 @@ Made by Claude (CLAUDE.md rule 1).
    what this device does now.
 8. **Context loss rebuilds, doesn't reload.** The sim lives outside the GL context, so the run
    continues and only the GPU resources are rebuilt.
+9. **The layout is computed, then applied.** One pure function gives every panel's rectangle
+   from the measured sizes and the user's panel state; the page places its panels on exactly
+   those. The overlap and safe-area checks then test what the page does, in node, for every
+   size and state, and media-query CSS only styles each mode.
+10. **The left column stops above the radar** in Wide (v1.1): the only change to the desktop
+    layout. A long pin list used to run under the radar card; no other rectangle moved.
+11. **Panels between the strip and the sheet give way.** On a phone the 3D view comes first:
+    the status line and radar card show only where they fit, and come back when the sheet is
+    lowered, instead of shrinking the scope below legibility.
 
 ## Changelog
 
+- v1.1 (2026-12-10, slice A): Wide's left column ends above the radar card (MOB-04); Medium's
+  bottom column runs under the radar; Landscape compact needs width < 1024 px too, and places
+  the show-instruments button bottom-left; on phones the radar card's Views menu moves to the
+  peek bar; panels between the strip and the sheet show only where they fit; the hint names
+  only the gestures that work so far; `?touch` and the layout audit for checks.
 - v1.0 (2026-12-09): written for Phase 10 from the user's scope (phones and tablets, everything
   reachable, scaled down); approved.

@@ -11,6 +11,8 @@ import { createWorkerHeavy } from "./sim/heavyBackend";
 import { initRapier } from "./sim/structureWorld";
 import { createPanel } from "./ui/params";
 import { mountStormPanel } from "./ui/stormPanel";
+import { installLayout } from "./ui/layoutDom";
+import { auditAllStates, auditLayout } from "./ui/layoutAudit";
 import { createProbeUI } from "./ui/probe";
 import { computeReadout, mountReadout } from "./ui/readout";
 import "./style.css";
@@ -123,7 +125,7 @@ const panel = createPanel(sim, (state) => {
   },
 }, { title: "Storm controls", keepCloudBase: () => storm.params.enabled });
 // The storm's panels (Spec 07 v1.19): the Storm section, the radar, Views, Hide instruments.
-mountStormPanel(storm, panel, view);
+const stormParts = mountStormPanel(storm, panel, view);
 reports = createReportControl(sim, {
   autoRepeat: () => panel.state.autoRepeat,
   specs: SPEC_DOCS,
@@ -136,6 +138,82 @@ view.onCameraMoved(() => {
   panel.state.follow = false;
 });
 const readout = mountReadout(leftCol);
+// Layout modes for phones, tablets and desktops (Spec 21); the peek bar keeps the run controls
+// in reach on a phone.
+let lastSpeed = 1;
+installLayout({
+  panel: panel.domElement,
+  left: leftCol,
+  bottom: bottomCol,
+  radar: stormParts.radar,
+  showBtn: stormParts.showBtn,
+  readout: leftCol.querySelector<HTMLElement>(".readout"),
+  peek: [
+    {
+      kind: "button",
+      title: "Play or pause",
+      label: () => (stormParts.lifeOn() ? (stormParts.playButton.textContent?.startsWith("⏸") ? "⏸" : "▶") : panel.speed === 0 ? "▶" : "⏸"),
+      onClick: () => {
+        if (stormParts.lifeOn()) stormParts.playButton.click();
+        else if (panel.speed === 0) panel.speed = lastSpeed || 1;
+        else {
+          lastSpeed = panel.speed;
+          panel.speed = 0;
+        }
+      },
+      enabled: () => !sim.stopped,
+    },
+    {
+      kind: "button",
+      title: "Spawn the tornado, or restart it",
+      label: () => (panel.waiting ? "🌪 Spawn" : "↻ Restart"),
+      onClick: () => (panel.waiting ? panel.spawn() : panel.restart()),
+      visible: () => !stormParts.lifeOn(),
+    },
+    {
+      kind: "select",
+      title: "Speed",
+      options: () => [...stormParts.speedSelect().options].map((o) => [o.text, o.value] as [string, string]),
+      value: () => stormParts.speedSelect().value,
+      onChange: (v) => {
+        const s = stormParts.speedSelect();
+        s.value = v;
+        s.dispatchEvent(new Event("change"));
+      },
+      enabled: () => !sim.stopped,
+    },
+    {
+      kind: "select",
+      title: "Camera views",
+      options: () => [...stormParts.viewSelect.options].map((o) => [o.text, o.value] as [string, string]),
+      value: () => stormParts.viewSelect.value,
+      onChange: (v) => {
+        const s = stormParts.viewSelect;
+        s.value = v;
+        s.dispatchEvent(new Event("change"));
+      },
+      visible: (l) => l.mode === "compact" || l.mode === "landscape",
+    },
+    {
+      kind: "button",
+      title: "Show or hide the radar",
+      label: () => "📡",
+      onClick: (l) => l.setRadarOpen(!l.state.radarOpen),
+      active: (l) => l.state.radarOpen,
+      visible: (l) => l.mode === "compact" || l.mode === "landscape",
+    },
+    {
+      kind: "button",
+      title: "Storm report: the run's so far, or the finished one",
+      label: () => "📄",
+      onClick: () => {
+        if (!reports || panel.waiting) return;
+        openReport(sim.stopped ? reports.current() : reports.preview());
+      },
+      enabled: () => !panel.waiting,
+    },
+  ],
+});
 roughLegend = mountRoughnessLegend(leftCol);
 roughLegend.setVisible(panel.state.roughness);
 const recorders = new Map<Building, DebrisRecorder>();
@@ -216,5 +294,5 @@ requestAnimationFrame(frame);
 window.addEventListener("resize", () => view.resize(app.clientWidth, app.clientHeight));
 
 if (import.meta.env.DEV) {
-  Object.assign(window, { sim, view, reports, stormParams }); // (console: stormParams.profile, STORM-14)
+  Object.assign(window, { sim, view, reports, stormParams, auditLayout, auditAllStates }); // (console: stormParams.profile, STORM-14; auditLayout(), Spec 21)
 }

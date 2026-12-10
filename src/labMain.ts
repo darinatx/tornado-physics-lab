@@ -2,6 +2,8 @@
  * Structure lab (Spec 13): the real sim on a small layout, drawn by the main renderer, with the
  * town's inspector, a member inspector, the debris launcher, recording and replay.
  */
+import { installLayout } from "./ui/layoutDom";
+import { auditAllStates, auditLayout } from "./ui/layoutAudit";
 import GUI from "lil-gui";
 import type { Controller } from "lil-gui";
 import { DEBRIS_KINDS } from "./config/debris";
@@ -360,6 +362,7 @@ fileInput.onchange = async () => {
 
 // --- Panel -----------------------------------------------------------------
 const gui = new GUI({ title: "Structure lab", width: 300 });
+let lastLabSpeed = 1;
 const tip = (c: Controller, t: string) => ((c.domElement.title = t), c);
 
 const fSetup = gui.addFolder("Houses");
@@ -517,6 +520,35 @@ tip(fTime.add(ui, "arrows").name("Wind arrows").onChange(applyLayers), "Ground-l
 tip(fTime.add(ui, "roughness").name("Ground roughness").onChange(applyLayers), "Tints the ground by how rough it is to the wind (z₀ weighted over the ground upwind), as in the main simulator. With a Terrain override it is one even colour.");
 fTime.add(ui, "follow").name("Follow tornado").onChange((v: boolean) => view.setFollow(v));
 gui.add({ back: () => (location.search = "") }, "back").name("← Back to simulator");
+// Layout modes for phones, tablets and desktops (Spec 21); the peek bar keeps the lab's run
+// controls in reach on a phone.
+installLayout({
+  panel: gui.domElement,
+  left: leftCol,
+  bottom: bottomCol,
+  readout: info,
+  peek: [
+    {
+      kind: "button",
+      title: "Play or pause",
+      label: () => (ui.speed === 0 ? "▶" : "⏸"),
+      onClick: () => {
+        if (ui.speed === 0) ui.speed = lastLabSpeed || 1;
+        else (lastLabSpeed = ui.speed), (ui.speed = 0);
+        gui.controllersRecursive().forEach((c) => c.updateDisplay());
+      },
+    },
+    { kind: "button", title: "Rebuild the houses and send the tornado", label: () => "🌪 Send", onClick: () => void build(undefined, true), visible: () => ui.mode === "pass" },
+    { kind: "button", title: "Rebuild the houses", label: () => "↻ Rebuild", onClick: () => void build() },
+    {
+      kind: "button",
+      title: "Fire the debris launcher: tap a wall, window or roof",
+      label: () => "🎯",
+      onClick: () => ((ui.aiming = true), (aimHint.hidden = false)),
+      active: () => ui.aiming,
+    },
+  ],
+});
 
 function applyStyle(): void {
   view.setMemberStyle(lab ? stressStyle(lab.sim.detail, lab.block, stressed, ui.cutaway, ROOF_KINDS) : null);
@@ -610,3 +642,5 @@ window.addEventListener("resize", () => view.resize(app.clientWidth, app.clientH
 void build().then(() => requestAnimationFrame(frame));
 if (import.meta.env.DEV) Object.assign(window, { lab: () => lab, labUi: ui, labView: view, labStyle: applyStyle });
 void DEG;
+
+if (import.meta.env.DEV) Object.assign(window, { auditLayout, auditAllStates }); // (console: auditLayout(), Spec 21)

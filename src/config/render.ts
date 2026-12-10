@@ -77,3 +77,41 @@ export const STORM_FRAME = {
   refWidth: 1920,
   refHeight: 1080,
 } as const;
+
+/** Phones and tablets (Spec 21): layout modes and touch sizing. */
+export const MOBILE = {
+  /** Width at and above which the layout is Wide, today's desktop layout (CSS px; Spec 21). */
+  wideMinWidth: 1024,
+  /** Width below which the layout is Compact (phones in portrait) (CSS px). */
+  compactMaxWidth: 600,
+  /** Height below which the layout is Landscape compact (phones sideways) (CSS px). */
+  landscapeMaxHeight: 500,
+  /** Smallest hit area of a control with a coarse pointer (CSS px): Apple HIG 44 pt, WCAG 2.5.5. */
+  touchTarget: 44,
+  /** Smallest text size with a coarse pointer (CSS px). */
+  minFontPx: 12,
+  /** Gap between panels and from the screen's edge in the compact modes (CSS px). */
+  gap: 8,
+  /** Wide and Medium: the left column's and control panel's widths (CSS px). Wide is Spec 07's. */
+  wideLeftWidth: 290,
+  widePanelWidth: 300,
+  mediumLeftWidth: 240,
+  mediumPanelWidth: 280,
+  /** Wide and Medium: today's offsets (CSS px; Spec 07 v1.10): the columns 16 from the edges, the
+   *  panel 15 from the right (lil-gui's own), the bottom column 14 up and 12 clear of its sides,
+   *  the radar 12 from the corner. */
+  edge: 16,
+  panelRight: 15,
+  bottomColBottom: 14,
+  colGap: 12,
+  radarInset: 12,
+  /** Compact: the sheet's half height (share of the viewport height). */
+  sheetHalf: 0.5,
+  /** Compact: the sheet's drag handle height (CSS px). */
+  sheetHandle: 20,
+  /** Compact: the readout strip's tallest (share of the viewport height). */
+  stripMax: 0.4,
+  /** Landscape compact: the drawer's width, min(px, share of the width). */
+  drawerMaxWidth: 340,
+  drawerMaxShare: 0.45,
+} as const;

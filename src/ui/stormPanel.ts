@@ -54,7 +54,23 @@ export function stormViewAt(bearingDeg: number, distKm: number, hKm: number, tar
   return { position: [cx + distKm * Math.sin(r), hKm, cy + distKm * Math.cos(r)], target: [cx, targetHKm, cy] };
 }
 
-export function mountStormPanel(storm: StormControl, panel: Panel, view: Pick<SimRenderer, "setView">): void {
+/** What the page's layout (Spec 21) places and the peek bar mirrors. */
+export interface StormPanelParts {
+  /** The radar card. */
+  radar: HTMLElement;
+  /** The show/hide-instruments button. */
+  showBtn: HTMLElement;
+  /** The camera Views menu. */
+  viewSelect: HTMLSelectElement;
+  /** The life cycle's play/pause. */
+  playButton: HTMLButtonElement;
+  /** The speed control in use: the storm's in the life cycle, the sim's otherwise. */
+  speedSelect(): HTMLSelectElement;
+  /** The storm's life cycle is on (the storm spawns its own tornado). */
+  lifeOn(): boolean;
+}
+
+export function mountStormPanel(storm: StormControl, panel: Panel, view: Pick<SimRenderer, "setView">): StormPanelParts {
   const stormParams = storm.params;
   const clock = stormParams.lifecycle;
   /** Seek the storm's clock; outside its tornado stage, a tornado on the ground goes back to
@@ -65,7 +81,7 @@ export function mountStormPanel(storm: StormControl, panel: Panel, view: Pick<Si
   };
   // Radar inset.
   const box = document.createElement("div");
-  box.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:1000;background:rgba(10,12,16,.85);padding:6px;border-radius:6px;font:11px system-ui;color:#cfd6de";
+  box.style.cssText = "position:fixed;z-index:1000;box-sizing:border-box;background:rgba(10,12,16,.85);padding:6px;border-radius:6px;font:11px system-ui;color:#cfd6de";
   const title = document.createElement("div");
   title.style.cssText = "margin-bottom:4px;max-width:230px;font-size:10px;opacity:.8";
   const canvas = document.createElement("canvas");
@@ -107,27 +123,20 @@ export function mountStormPanel(storm: StormControl, panel: Panel, view: Pick<Si
   // One toggle for all the instruments, in the screen's corner rather than inside one of them (in
   // the radar box it read as hiding only the radar): "Hide instruments" / "Show instruments".
   const showBtn = document.createElement("button");
-  showBtn.textContent = "Hide instruments (H)";
+  showBtn.innerHTML = '<span class="sb-long">Hide instruments (H)</span><span class="sb-short">👁</span>';
+  const showLong = showBtn.querySelector<HTMLElement>(".sb-long")!;
   showBtn.title = "Hide or show every panel: the radar, the controls and the readouts (H)";
-  showBtn.style.cssText = "position:fixed;right:10px;top:8px;z-index:1001;display:block;font:11px system-ui;cursor:pointer;opacity:.35;background:rgba(10,12,16,.6);color:#cfd6de;border:1px solid #445;border-radius:4px;padding:3px 7px";
+  showBtn.style.cssText = "position:fixed;z-index:1001;display:block;font:11px system-ui;cursor:pointer;opacity:.35;background:rgba(10,12,16,.6);color:#cfd6de;border:1px solid #445;border-radius:4px;padding:3px 7px";
   showBtn.onmouseenter = () => (showBtn.style.opacity = "1");
   showBtn.onmouseleave = () => (showBtn.style.opacity = ".35");
   let instrumentsHidden = false;
   const setInstruments = (hidden: boolean): void => {
     instrumentsHidden = hidden;
-    const v = hidden ? "hidden" : "";
-    for (const el of [panel.domElement, ...document.querySelectorAll<HTMLElement>(".left-col, .bottom-col, .probe-hint")]) el.style.visibility = v;
-    box.style.visibility = v;
-    showBtn.textContent = hidden ? "Show instruments (H)" : "Hide instruments (H)";
-    placeShowBtn();
+    // (the page's layout hides every panel but this button, and puts it in the corner: Spec 21)
+    document.body.classList.toggle("instruments-hidden", hidden);
+    showLong.textContent = hidden ? "Show instruments (H)" : "Hide instruments (H)";
+    showBtn.title = hidden ? "Show every panel again (H)" : "Hide or show every panel: the radar, the controls and the readouts (H)";
   };
-  // (at the top, beside the controls panel while it shows, clear of the panel and of the sim's hint
-  // bar along the bottom; in the corner once everything is hidden)
-  function placeShowBtn(): void {
-    showBtn.style.right = !instrumentsHidden ? `${Math.round(window.innerWidth - panel.domElement.getBoundingClientRect().left) + 8}px` : "10px";
-  }
-  window.addEventListener("resize", placeShowBtn);
-  requestAnimationFrame(placeShowBtn); // (once the panel is laid out)
   showBtn.onclick = () => setInstruments(!instrumentsHidden);
   window.addEventListener("keydown", (e) => {
     if (e.code !== "KeyH" || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -162,6 +171,7 @@ export function mountStormPanel(storm: StormControl, panel: Panel, view: Pick<Si
     if (tw) view.setView(tw(...v.position), tw(...v.target));
   }
   const btns = document.createElement("div");
+  btns.className = "radar-views"; // (on phones the Views menu is in the run controls instead: Spec 21)
   btns.style.cssText = "display:flex;gap:4px;margin-bottom:4px";
   btns.append(viewSel);
   // Life-cycle controls: on/off, play/pause, speed, a timeline to scrub, and the stage.
@@ -273,6 +283,7 @@ export function mountStormPanel(storm: StormControl, panel: Panel, view: Pick<Si
   const segBtns = new Map<Mode, HTMLElement>();
   for (const [m, label] of [["off", "Off"], ["mature", "Mature storm"], ["life", "Full life cycle"]] as [Mode, string][]) {
     const b = mk("div", "text-align:center;padding:5px 0;border-radius:4px;cursor:pointer;user-select:none", label);
+    b.className = "tap-target"; // (44 px on touch, Spec 21)
     b.title = m === "off" ? "No storm: the sim's own sky" : m === "mature" ? "A fully grown storm; spawn its tornado yourself" : "The storm grows from a cumulus; its tornado comes on its own";
     b.onclick = () => setMode(m);
     segBtns.set(m, b);
@@ -435,5 +446,13 @@ export function mountStormPanel(storm: StormControl, panel: Panel, view: Pick<Si
     // staging, said "wall cloud lowering" at minute 0)
     title.style.display = stormParams.lifecycle.on ? "none" : "";
     title.title = f.detail;
+  };
+  return {
+    radar: box,
+    showBtn,
+    viewSelect: viewSel,
+    playButton: lcPlay as HTMLButtonElement,
+    speedSelect: () => (stormParams.lifecycle.on ? lcSpeed : simSpeedTop) as HTMLSelectElement,
+    lifeOn: () => stormParams.lifecycle.on,
   };
 }

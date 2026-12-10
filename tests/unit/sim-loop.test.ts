@@ -87,7 +87,9 @@ describe("Spec 08 — simulation loop", () => {
     expect(sim.snapshot.damageHistogram[0]).toBe(n);
     let lastVersion = sim.snapshot.damageVersion;
     let sawChange = false;
-    while (sim.time < 200) {
+    // Damage starts near t = 37 s and ~100 houses are hit by 60 s; running on adds nothing
+    // the assertions check, at ~10 s of wall time per further 10 s of storm.
+    while (sim.time < 65) {
       sim.advance(0.25);
       const snap = sim.snapshot;
       expect(snap.damageHistogram.reduce((a, b) => a + b, 0)).toBe(n);
@@ -111,7 +113,7 @@ describe("Spec 08 — simulation loop", () => {
     const ef4 = PRESETS.find((p) => p.id === "ef4-wedge")!;
     const sim = createSim({}, 4, ef4.params);
     let lastFailures = 0;
-    while (sim.time < 100) {
+    while (sim.time < 65) { // failures start near t = 37 s (see SIM-08)
       sim.advance(1 / 30);
       const failures = sim.world.buildings.reduce(
         (a, b) => a + allFailures(b).length,

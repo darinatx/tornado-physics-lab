@@ -407,6 +407,64 @@ span.rp-out {
   margin: 8px 0;
 }
 
+/* Phones (Spec 21): one column; wide tables scroll sideways in their own box; the map and
+   charts fit the width. */
+@media screen and (max-width: 599px) {
+  .rp-scroll {
+    padding: 10px 6px 60px;
+  }
+  .rp-page {
+    padding: 12px 14px 20px;
+  }
+  .rp-mark {
+    flex-wrap: wrap;
+  }
+  .rp-head h1 {
+    font-size: 22px;
+  }
+  .rp-nums {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rp-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rp-block {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .rp-block dd {
+    margin: 0 0 6px;
+    overflow-wrap: anywhere;
+  }
+  .rp-two > * {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .rp-small {
+    min-width: 0;
+  }
+  .rp-table.rp-small {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .rp-page svg,
+  .rp-page canvas,
+  .rp-page img {
+    max-width: 100%;
+    height: auto;
+  }
+  .rp-page > *,
+  .rp-doc {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+.pointer-coarse .rp-bar button,
+.pointer-coarse .rp-bar select {
+  min-height: 44px;
+}
+
 @media print {
   @page {
     size: letter;

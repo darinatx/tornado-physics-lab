@@ -268,8 +268,28 @@ export function createProbeUI(
 
   const hint = document.createElement("div");
   hint.className = "probe-hint";
-  hint.textContent = "Hover to inspect · click to pin · drag to move · scroll to zoom · WASD move · ↑/↓ height · ←/→ turn · Q/E tilt · Shift faster";
+  // the key hint with a mouse, the gesture hint on touch (Spec 21): shown until the first touch on
+  // the view, then a ? brings it back for a while
+  hint.innerHTML =
+    '<span class="hint-mouse">Hover to inspect · click to pin · drag to move · scroll to zoom · WASD move · ↑/↓ height · ←/→ turn · Q/E tilt · Shift faster</span>' +
+    '<span class="hint-touch">Drag to move · pinch to zoom · tap to inspect and pin</span>';
   hosts.hint.appendChild(hint);
+  const hintHelp = document.createElement("button");
+  hintHelp.type = "button";
+  hintHelp.className = "hint-help";
+  hintHelp.textContent = "?";
+  hintHelp.title = "How to move and inspect";
+  hintHelp.setAttribute("aria-label", "How to move and inspect");
+  hosts.hint.appendChild(hintHelp);
+  let hintTimer = 0;
+  hintHelp.onclick = () => {
+    hint.classList.remove("dismissed");
+    clearTimeout(hintTimer);
+    hintTimer = window.setTimeout(() => hint.classList.add("dismissed"), 6000);
+  };
+  canvasHost.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") hint.classList.add("dismissed");
+  });
 
   let hover: Vec3 | null = null;
   let mouse = { x: 0, y: 0 };

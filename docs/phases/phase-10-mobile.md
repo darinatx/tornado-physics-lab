@@ -1,7 +1,7 @@
 # Phase 10 — Mobile Friendly
 
-Status: Ready to build (added 2026-12-09 at the user's request, ahead of richer houses and
-trees; Spec 21 approved 2026-12-09)
+Status: In progress, slice A built (added 2026-12-09 at the user's request, ahead of richer
+houses and trees; Spec 21 approved 2026-12-09)
 
 ## Goal
 
@@ -74,4 +74,43 @@ Final (`phase-10-done`): validation run in its own session, every backlog item f
 
 ## Slice notes
 
-(none yet)
+- **A — Layout (2026-12-10).** Spec 21 v1.1.
+  - `src/ui/layout.ts` (pure): `layoutMode` and `layoutFrame`, every panel's rectangle from the
+    measured sizes and the panel state. `src/ui/layoutDom.ts` measures, calls it and places the
+    panels on exactly those rectangles: the control panel in a host that is the right column,
+    the bottom sheet (peek bar, handle) or the side drawer (edge tab, run controls in its head).
+    `MOBILE` in `src/config/render.ts`. Tests: `tests/unit/mobile.test.ts` (MOB-01 to MOB-04,
+    MOB-15; MOB-02 over 6 sizes × 2 pointers × 3 sheet heights × drawer × radar open × radar
+    present, 288 layouts).
+  - Touch sizing: lil-gui's own variables at 44 px (needs `!important`: lil-gui's touch rule for
+    nested folders is more specific), the storm panel's buttons, menus and mode switch; text at
+    least 12 px. ⓘ beside every control with help text. The gesture hint on touch, gone after the
+    first touch, back for 6 s from a ? button.
+  - The storm panel: `mountStormPanel` returns its parts (radar card, show button, Views menu,
+    life-cycle play, the speed menu in use) for the layout and the peek bar; Hide instruments is
+    a body class the layout reads. The report reflows to one column below 600 px; wide tables
+    scroll in their own box.
+  - Checked in the browser's device emulation with `auditAllStates()` (every panel state,
+    every folder open, the panel scrolled through): 360 × 740, 375 × 812 (touch), 740 × 360
+    (touch), 768 × 1024 and 1024 × 768 (`?touch`), 1920 × 1080 (mouse): no overlaps, nothing
+    outside the safe area, no control under 44 px, no text under 12 px; the lab at 375 × 812 and
+    740 × 360 the same; the report at 375 × 812 with nothing past the right edge. Wide at
+    1920 × 1080 matches the old rectangles (panel x 1605, left column x 16 / w 290, bottom
+    column x 318 / w 1275, radar 12 px from the corner, button 8 px left of the panel). Rotation
+    375 × 812 → 812 × 375 → back kept the sheet height, the expanded readout, the camera pose
+    exactly, and the sim running (14.2 → 20.2 s); the canvas matched each size.
+  - Found and fixed on the way: the hidden-column measurement (a column the layout hid measured
+    0 and stayed hidden); the radar card too tall for a phone held sideways (its Views menu moved
+    to the run controls); the peek bar 12 px too wide at 375 px.
+  - Left: at 360 px the peek bar scrolls by 11 px. In a background tab the browser runs ~1 frame
+    a second, so a reflow can lag a second there (the audit reflows first); on a device it is
+    one frame. Safe-area insets are 0 in emulation; real notches are checked in slice D.
+  - Benchmark: two runs, `ef4-town` 8.30 and 9.87, `detail-core` 60.18 and 55.09 ms per step,
+    fingerprints `5c3b9655` and `f42cb23d` as in Phase 9: the physics is unchanged (slice A
+    changes only `src/ui`, `index.html`, CSS and a render config block nothing in `src/core`,
+    `src/sim` or the bench imports). The flags (`ef4-town` +11% in the second run, `detail-core`
+    +19% in the first) come and go between runs of the same code: ±10% machine noise (the first
+    run shared the machine with the app running in the preview), not this slice; Phase 9's runs
+    read 8.56–8.99 and 55.4–57.4. Baseline not updated.
+  - `npm run verify:fast`: typecheck and trace pass; one unit test failed in the full run,
+    TERR-13 (a timing ratio, as after the merge from `main`), and passes alone.

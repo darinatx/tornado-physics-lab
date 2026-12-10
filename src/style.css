@@ -425,3 +425,338 @@ body {
 .rough-legend .rl-ticks { height: 26px; opacity: 0.75; font-size: 10px; }
 .rough-legend .rl-classes span { position: absolute; text-align: center; }
 .rough-legend .rl-ticks span { position: absolute; transform: translateX(-50%); text-align: center; white-space: nowrap; line-height: 1.15; }
+
+/* ---------- Layout modes (Spec 21) ----------
+   layoutDom.ts places .left-col, .bottom-col, .panel-host, .radar-card, .show-btn and
+   .drawer-tab on layoutFrame's rectangles; this sheet only styles them per mode. */
+.panel-host {
+  position: fixed;
+  z-index: 1001;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+.panel-host > * {
+  pointer-events: auto;
+}
+.panel-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.panel-host .lil-gui.root {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 100%;
+}
+.sheet-handle,
+.peek-bar,
+.drawer-head {
+  display: none;
+}
+.radar-card,
+.show-btn {
+  position: fixed;
+}
+.drawer-tab {
+  position: fixed;
+  z-index: 1002;
+  display: none;
+  font: 22px system-ui;
+  color: #cfd6de;
+  background: rgba(14, 18, 24, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px 0 0 10px;
+  cursor: pointer;
+}
+.show-btn .sb-short {
+  display: none;
+}
+
+/* Medium: the same columns, narrower. */
+.mode-medium .pin-dock,
+.mode-medium .rough-legend {
+  width: 100%;
+}
+
+/* Compact (phones in portrait): the readout strip, the sheet and its peek bar. */
+.mode-compact .panel-host,
+.mode-landscape .panel-host {
+  pointer-events: auto;
+  background: rgba(14, 18, 24, 0.94);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  backdrop-filter: blur(8px);
+}
+.mode-compact .panel-host {
+  border-radius: 14px 14px 0 0;
+}
+/* (the sheet's background runs on under the home bar) */
+.mode-compact .panel-host::after {
+  content: "";
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: env(safe-area-inset-bottom);
+  background: rgba(14, 18, 24, 0.94);
+}
+.mode-compact .sheet-handle {
+  display: flex;
+  flex: 0 0 auto;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+}
+.sheet-handle i {
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.3);
+}
+.mode-compact .peek-bar,
+.mode-landscape .drawer-head {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  align-items: center;
+  padding: 0 6px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mode-landscape .drawer-head {
+  padding-top: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.peek-bar button,
+.peek-bar select,
+.drawer-head button,
+.drawer-head select {
+  flex: 0 0 auto;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 8px;
+  font: 14px system-ui;
+  color: #e6e9ee;
+  background: #2b2f37;
+  border: 1px solid #4a5060;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.peek-bar select,
+.drawer-head select {
+  max-width: 64px;
+  padding: 0 4px;
+}
+.peek-bar button.on,
+.drawer-head button.on {
+  background: #3a4a62;
+  border-color: #5aa9ff;
+}
+.peek-bar button:disabled,
+.drawer-head button:disabled {
+  opacity: 0.45;
+}
+.drawer-head .drawer-close {
+  margin-left: auto;
+}
+.mode-compact .panel-scroll,
+.mode-landscape .panel-scroll {
+  flex: 1 1 auto;
+}
+.mode-compact .panel-host .lil-gui.root,
+.mode-landscape .panel-host .lil-gui.root {
+  width: 100%;
+  --width: 100%;
+  background: transparent;
+}
+.mode-compact .panel-host .lil-gui.root > .title {
+  display: none; /* the sheet is the panel; its handle opens and closes it */
+}
+.sheet-peek .panel-scroll {
+  visibility: hidden;
+}
+.mode-landscape .drawer-tab:not([style*="display: none"]) {
+  display: block;
+}
+.mode-landscape .panel-host {
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 0;
+}
+
+/* The compact readout: the rating, the wind and the stage; a tap shows the rest. */
+.mode-compact .left-col,
+.mode-landscape .left-col {
+  gap: 6px;
+}
+.mode-compact .left-col {
+  overflow-y: auto;
+}
+.mode-compact .readout,
+.mode-landscape .readout {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.mode-compact .readout .ef,
+.mode-landscape .readout .ef {
+  font-size: 26px;
+}
+.mode-compact .readout .speed,
+.mode-landscape .readout .speed {
+  font-size: 14px;
+  margin-top: 2px;
+}
+body:not(.readout-expanded).mode-compact .readout > :not(.ef):not(.speed):not(.phase):not(.hypo),
+body:not(.readout-expanded).mode-landscape .readout > :not(.ef):not(.speed):not(.phase):not(.hypo) {
+  display: none;
+}
+.mode-compact .pin-dock,
+.mode-landscape .pin-dock,
+.mode-compact .rough-legend,
+.mode-landscape .rough-legend {
+  width: 100%;
+}
+
+/* On phones the radar card is the scope alone (its Views menu is in the run controls). */
+.mode-compact .radar-card .radar-views,
+.mode-landscape .radar-card .radar-views {
+  display: none !important;
+}
+
+/* The show/hide-instruments button: an icon on phones. */
+.mode-compact .show-btn,
+.mode-landscape .show-btn {
+  width: 44px;
+  height: 44px;
+  padding: 0 !important;
+  font-size: 20px !important;
+  opacity: 0.8 !important;
+  border-radius: 10px !important;
+}
+.mode-compact .show-btn .sb-long,
+.mode-landscape .show-btn .sb-long {
+  display: none;
+}
+.mode-compact .show-btn .sb-short,
+.mode-landscape .show-btn .sb-short {
+  display: inline;
+}
+
+.pointer-coarse .show-btn {
+  min-height: 44px;
+  padding: 0 12px !important;
+  font-size: 14px !important;
+}
+
+/* Hide instruments (H): everything but the button. */
+.instruments-hidden .panel-host,
+.instruments-hidden .left-col,
+.instruments-hidden .bottom-col,
+.instruments-hidden .radar-card,
+.instruments-hidden .drawer-tab,
+.instruments-hidden .probe-hint {
+  visibility: hidden;
+}
+
+/* Touch sizing (MOB-03): 44 px controls, 12 px text at least. */
+.pointer-coarse .panel-host button,
+.pointer-coarse .panel-host select,
+.pointer-coarse .radar-card select,
+.pointer-coarse .radar-card label,
+.pointer-coarse .pin-dock button,
+.pointer-coarse .tap-target {
+  min-height: var(--touch-min) !important;
+  min-width: var(--touch-min);
+  font-size: 14px !important;
+}
+.pointer-coarse .panel-host [style*="font-size: 9px"],
+.pointer-coarse .panel-host [style*="font-size: 10px"],
+.pointer-coarse .panel-host [style*="font-size: 11px"],
+.pointer-coarse .panel-host [style*="font: 9px"],
+.pointer-coarse .panel-host [style*="font: 10px"],
+.pointer-coarse .panel-host [style*="font: 11px"],
+.pointer-coarse .radar-card [style*="font-size: 9px"],
+.pointer-coarse .radar-card [style*="font-size: 10px"],
+.pointer-coarse .radar-card [style*="font-size: 11px"],
+.pointer-coarse .radar-card [style*="font: 9px"],
+.pointer-coarse .radar-card [style*="font: 10px"],
+.pointer-coarse .radar-card [style*="font: 11px"],
+.pointer-coarse .radar-card,
+.pointer-coarse .preset-desc,
+.pointer-coarse .pin-legend,
+.pointer-coarse .rough-legend,
+.pointer-coarse .rough-legend .rl-ticks,
+.pointer-coarse .readout .legend,
+.pointer-coarse .readout .note,
+.pointer-coarse .probe-hint {
+  font-size: var(--touch-font) !important;
+}
+.pointer-coarse .radar-card input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+}
+.pointer-coarse .tap-target {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.help-tap {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  margin-left: 4px;
+  padding: 0;
+  font: 16px system-ui;
+  color: #8fd3ff;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.pointer-coarse .help-tap {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+}
+.help-text {
+  padding: 2px 12px 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #aab4c0;
+}
+
+/* The key hint on a mouse; the gesture hint on touch. */
+.probe-hint .hint-touch {
+  display: none;
+}
+.pointer-coarse .probe-hint .hint-touch {
+  display: inline;
+}
+.pointer-coarse .probe-hint .hint-mouse {
+  display: none;
+}
+.pointer-coarse .probe-hint.dismissed {
+  display: none;
+}
+.hint-help {
+  display: none;
+  pointer-events: auto;
+  width: 44px;
+  height: 44px;
+  font: 600 18px system-ui;
+  color: #c3ccd6;
+  background: rgba(14, 18, 24, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 22px;
+  cursor: pointer;
+}
+.pointer-coarse .probe-hint.dismissed ~ .hint-help {
+  display: block;
+}
