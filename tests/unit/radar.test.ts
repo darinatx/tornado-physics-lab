@@ -246,6 +246,13 @@ describe("Spec 20 — radar", () => {
   test("RADAR-09: the debris signature comes from the sim's airborne pieces", () => {
     const s = storm(60, 60);
     const [tx, ty] = s.st.torPos;
+    // with nothing lofted the tornado adds no echo of its own (Spec 20 v1.4, BL-037): the rain grid
+    // is the same whatever the storm's tornado stage, so reflectivity there is the rain's alone
+    expect(s.st.torStrength).toBeGreaterThan(0.5);
+    const calm = { ...s.st, torStrength: 0 };
+    const echo0 = new Float32Array(N);
+    precipGrid(calm, 0, new Float32Array(N), new Float32Array(N), echo0);
+    expect(echo0).toEqual(s.echo);
     // pieces at the tornado, lofted into the beam (~0.6 km at 50 km), as km in the storm frame
     const piece = (i: number, y: number, extra: object = {}) => ({ pos: { x: tx + 0.12 * Math.cos(i), y, z: ty + 0.12 * Math.sin(i) }, resting: false, represents: 20, kind: "shingle", ...extra });
     const toStorm = (x: number, _y: number, z: number): [number, number] => [x, z];
