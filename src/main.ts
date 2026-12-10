@@ -12,6 +12,8 @@ import { initRapier } from "./sim/structureWorld";
 import { createPanel } from "./ui/params";
 import { mountStormPanel } from "./ui/stormPanel";
 import { installLayout } from "./ui/layoutDom";
+import { exportFile } from "./ui/share";
+import { bindTouch } from "./ui/touch";
 import { auditAllStates, auditLayout } from "./ui/layoutAudit";
 import { createProbeUI } from "./ui/probe";
 import { computeReadout, mountReadout } from "./ui/readout";
@@ -40,6 +42,8 @@ const view = createRenderer(
     return { view: sim.detail, spot: f ? { ...f, r: sim.detailSpotRadius } : null };
   },
 );
+// Touch gestures on the view (Spec 21): pinch, twist, tilt, height, taps.
+bindTouch(app, view);
 // The parent supercell over the town (Spec 11), drawn through the renderer's render hook. The life
 // cycle spawns the sim's tornado when it reaches its tornado stage (from the start, if one runs).
 const storm = installStorm({
@@ -185,7 +189,7 @@ installLayout({
     {
       kind: "select",
       title: "Camera views",
-      options: () => [...stormParts.viewSelect.options].map((o) => [o.text, o.value] as [string, string]),
+      options: () => [...stormParts.viewSelect.options].map((o) => [o.value === "" ? "📷" : o.text, o.value] as [string, string]),
       value: () => stormParts.viewSelect.value,
       onChange: (v) => {
         const s = stormParts.viewSelect;
@@ -234,11 +238,7 @@ const probe = createProbeUI(app, view, (x, z) => sim.world.buildingAt(x, z), (p)
     if (r) {
       recorders.delete(b);
       const rec = r.stop();
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(rec)], { type: "application/json" }));
-      a.download = `debris-recording-house-${b.id}.json`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      void exportFile(`debris-recording-house-${b.id}.json`, JSON.stringify(rec), "application/json");
       return;
     }
     // The track's start (sim time 0), back along the straight track from where it is now.

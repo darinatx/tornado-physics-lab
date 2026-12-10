@@ -3,9 +3,9 @@
  */
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { flyStep, followDelta, isTyping, keyEvent, lookStep, NO_KEYS, aimAtCore, keepsFollow, turnToward, releaseAll, startView } from "./cameraFly";
-import type { FlyKeys, TurnKeys } from "./cameraFly";
-import { CAMERA, RENDER } from "../config/render";
+import { flyStep, followDelta, isTyping, keyEvent, lookStep, NO_KEYS, aimAtCore, keepsFollow, turnToward, releaseAll, startView, touchCameraStep } from "./cameraFly";
+import type { FlyKeys, TouchCameraStep, TurnKeys } from "./cameraFly";
+import { CAMERA, RENDER, TOUCH } from "../config/render";
 import type { Building } from "../core/damage/types";
 import type { Piece } from "../core/debris/piece";
 import { DEBRIS } from "../config/debris";
@@ -57,6 +57,11 @@ export interface SimRenderer {
   lookAt(x: number, z: number, distance: number): void;
   /** Put the camera at a point looking at another (stops following the tornado). */
   setView(position: Vec3, target: Vec3): void;
+  /** Touch (Spec 21): a pinch, twist, tilt or height step; a double tap's flight; and the
+   *  one-finger pan held off while a multi-finger gesture is on. */
+  touchCamera(o: TouchCameraStep): void;
+  flyTo(p: Vec3): void;
+  setTouchPanLocked(locked: boolean): void;
   setLayers(l: Layers): void;
   /** Center the wind-arrow grid on a fixed point (the lab's block), or on the tornado (null). */
   setArrowCenter(c: { x: number; z: number } | null): void;
@@ -213,7 +218,9 @@ export function createRenderer(
   // left-drag) turns the camera in place (handled below, not OrbitControls' orbit, which swings
   // the camera around a possibly far-off point).
   controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
-  controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
+  // One finger pans; two and three are the gestures in ui/touch.ts (Spec 21), each locked to one
+  // class, which OrbitControls' combined dolly-and-pan isn't.
+  controls.touches = { ONE: THREE.TOUCH.PAN, TWO: null };
   controls.enableRotate = false;
   const turnKeys: TurnKeys = { left: false, right: false, up: false, down: false };
   let turnFrom: { x: number; y: number } | null = null;
@@ -293,6 +300,8 @@ export function createRenderer(
   renderer.domElement.addEventListener("pointermove", onPointerMove);
   renderer.domElement.addEventListener("pointerup", onPointerUp);
   let lastFrame = performance.now();
+  /** A double tap's flight (Spec 21): from and to, and when it started (ms). */
+  let flight: { c0: THREE.Vector3; t0: THREE.Vector3; c1: THREE.Vector3; t1: THREE.Vector3; start: number } | null = null;
 
   const raycaster = new THREE.Raycaster();
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -428,6 +437,14 @@ export function createRenderer(
       }
       followFrom = { x: s.center.x, z: s.center.z };
       followTime = curr.time;
+      // A double tap's flight, eased (Spec 21).
+      if (flight) {
+        const u = Math.min(1, (performance.now() - flight.start) / (TOUCH.flyTime * 1000));
+        const e = u * u * (3 - 2 * u);
+        camera.position.lerpVectors(flight.c0, flight.c1, e);
+        controls.target.lerpVectors(flight.t0, flight.t1, e);
+        if (u >= 1) flight = null;
+      }
       // Keyboard flying (real time, not sim time: the camera moves while paused too).
       const now = performance.now();
       const fdt = Math.min((now - lastFrame) / 1000, 0.1);
@@ -471,6 +488,48 @@ export function createRenderer(
       // From the south-west, about 35° above the horizon.
       camera.position.set(x - distance * 0.55, distance * 0.6, z + distance * 0.58);
       controls.update();
+    },
+    touchCamera(o) {
+      if (o.kind === "pinch") {
+        flight = null;
+        // Toward the ground under the fingers, as the wheel zooms to the cursor; straight at
+        // the core while following (REND-19).
+        let p: THREE.Vector3;
+        if (follow) p = controls.target.clone();
+        else {
+          const r = renderer.domElement.getBoundingClientRect();
+          raycaster.setFromCamera(new THREE.Vector2(((o.mid.x - r.left) / r.width) * 2 - 1, -((o.mid.y - r.top) / r.height) * 2 + 1), camera);
+          p = raycaster.ray.intersectPlane(groundPlane, hit)?.clone() ?? raycaster.ray.at(camera.position.distanceTo(controls.target), new THREE.Vector3());
+        }
+        const d = camera.position.distanceTo(controls.target);
+        const k = Math.min(Math.max(1 / o.factor, CAMERA.minDistance / Math.max(d, 1e-6)), CAMERA.maxDistance / Math.max(d, 1e-6));
+        camera.position.sub(p).multiplyScalar(k).add(p);
+        controls.target.sub(p).multiplyScalar(k).add(p);
+        return;
+      }
+      if (o.kind === "twist" || o.kind === "tilt") {
+        if (!keepsFollow("turn")) leaveFollow();
+      } else if (o.kind === "height") {
+        if (!keepsFollow("height")) leaveFollow();
+      } else return;
+      flight = null;
+      const s = touchCameraStep(o, camera.position, controls.target);
+      camera.position.set(s.camera.x, s.camera.y, s.camera.z);
+      controls.target.set(s.target.x, s.target.y, s.target.z);
+      camera.lookAt(controls.target);
+    },
+    flyTo(p) {
+      leaveFollow();
+      follow = false;
+      const to = new THREE.Vector3(p.x, p.y, p.z);
+      const c1 = camera.position.clone().sub(to).multiplyScalar(TOUCH.flyKeep).add(to);
+      // not closer than the zoom limit, not below eye height
+      if (c1.distanceTo(to) < CAMERA.minDistance) c1.sub(to).setLength(CAMERA.minDistance).add(to);
+      c1.y = Math.max(c1.y, CAMERA.minHeight);
+      flight = { c0: camera.position.clone(), t0: controls.target.clone(), c1, t1: to, start: performance.now() };
+    },
+    setTouchPanLocked(locked) {
+      controls.enablePan = !locked;
     },
     setView(position, target) {
       follow = false;

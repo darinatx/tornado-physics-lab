@@ -3,6 +3,8 @@
  * town's inspector, a member inspector, the debris launcher, recording and replay.
  */
 import { installLayout } from "./ui/layoutDom";
+import { exportFile } from "./ui/share";
+import { bindTouch, TAP_EVENT, type TapDetail } from "./ui/touch";
 import { auditAllStates, auditLayout } from "./ui/layoutAudit";
 import GUI from "lil-gui";
 import type { Controller } from "lil-gui";
@@ -111,6 +113,8 @@ const view = createRenderer(
   () => (lab ? { pieces: lab.sim.debris.settled, dropped: lab.sim.debris.settledDropped, version: lab.sim.debris.settledVersion } : { pieces: [], dropped: 0, version: 0 }),
   () => (lab ? { view: lab.sim.detail, spot: null } : null),
 );
+// Touch gestures on the view (Spec 21): pinch, twist, tilt, height, taps.
+bindTouch(app, view);
 let roughLegend: ReturnType<typeof mountRoughnessLegend> | null = null;
 function applyLayers(): void {
   view.setLayers({ arrows: ui.arrows, funnel: true, tracers: true, debris: true, roughness: ui.roughness });
@@ -152,14 +156,23 @@ document.body.appendChild(aimHint);
 let inspected: { house: number; member: number } | null = null;
 let consumed = false;
 let down: { x: number; y: number } | null = null;
-const ndc = (e: PointerEvent) => {
+const ndc = (e: { clientX: number; clientY: number }) => {
   const r = app.getBoundingClientRect();
   return { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 };
 };
-app.addEventListener("pointerdown", (e) => (down = { x: e.clientX, y: e.clientY }));
+app.addEventListener("pointerdown", (e) => (down = e.pointerType === "touch" ? null : { x: e.clientX, y: e.clientY }));
 app.addEventListener("pointerup", (e) => {
   consumed = false;
-  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || !lab) return;
+  if (e.pointerType === "touch" || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;
+  labClick(e);
+});
+// A finger's tap (Spec 21): the same, before the probe sees it.
+app.addEventListener(TAP_EVENT, (e) => {
+  consumed = false;
+  labClick((e as CustomEvent<TapDetail>).detail);
+});
+function labClick(e: { clientX: number; clientY: number }): void {
+  if (!lab) return;
   const n = ndc(e);
   const hit = view.pickMember(n.x, n.y);
   if (ui.aiming) {
@@ -182,7 +195,7 @@ app.addEventListener("pointerup", (e) => {
     inspected = hit;
     consumed = true;
   }
-});
+}
 /** Lab houses showing the component stress view (Spec 13 v0.7). */
 const stressed = new Set<number>();
 const probe = createProbeUI(app, view, (x, z) => lab?.sim.world.buildingAt(x, z) ?? null, () => consumed, { dock: leftCol, hint: bottomCol }, {
@@ -327,11 +340,7 @@ function frameCamera(): void {
 
 // --- Recording and files ---------------------------------------------------
 function download(name: string, data: unknown): void {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  void exportFile(name, JSON.stringify(data), "application/json");
 }
 function stopRecording(save: boolean): void {
   if (!recorder) return;

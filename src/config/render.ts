@@ -115,3 +115,24 @@ export const MOBILE = {
   drawerMaxWidth: 340,
   drawerMaxShare: 0.45,
 } as const;
+
+/** Touch gestures (Spec 21 v1.2). Tap slop and timeouts follow Android's ViewConfiguration
+ *  (touch slop 8 dp, tap and double-tap timeouts 300 ms), which iOS's recognisers match closely. */
+export const TOUCH = {
+  /** A tap moves less than this (CSS px)… */
+  tapSlop: 8,
+  /** …and lifts within this (ms). */
+  tapTime: 300,
+  /** A second tap within this (ms) of the first, and this close (CSS px), is a double tap. */
+  doubleTapTime: 300,
+  doubleTapSlop: 30,
+  /** Two-finger movement (CSS px) that classifies the gesture as pinch, twist or tilt (MOB-05). */
+  lock: 10,
+  /** Three-finger height drag: this many CSS px equal one second of ↑/↓ (MOB-07; a design
+   *  choice: a thumb-length drag of ~200 px is a short key press). */
+  heightPxPerSecond: 200,
+  /** Double tap: the flight's length (s, eased) and the share of the distance to the point
+   *  that remains at its end (map-app double-tap zoom). */
+  flyTime: 0.6,
+  flyKeep: 0.5,
+} as const;

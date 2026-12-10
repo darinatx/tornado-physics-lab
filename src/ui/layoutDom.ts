@@ -316,11 +316,34 @@ export function installLayout(h: LayoutHosts): Layout {
       leftH: natural(h.left),
       bottomH: natural(h.bottom),
       radar: measureRadar(),
-      peekH: peek.offsetHeight || MOBILE.touchTarget + 8,
+      peekH: (peek.offsetHeight || MOBILE.touchTarget + 8) + dockHeight(),
       showBtn: measureShow(),
       state: s,
       instrumentsHidden: body.classList.contains("instruments-hidden"),
     });
+  }
+
+  // The pin dock (ui/probe.ts): in Compact its one card sits in the sheet just above the peek
+  // bar (Spec 21 v1.2), elsewhere in the left column where the probe put it.
+  let dock: HTMLElement | null = null;
+  let dockNext: Node | null = null;
+  function placeDock(): void {
+    if (!dock) {
+      dock = h.left.querySelector<HTMLElement>("[data-probe-dock]");
+      if (!dock) return;
+      dockNext = dock.nextSibling;
+      new ResizeObserver(schedule).observe(dock);
+    }
+    if (mode === "compact") {
+      if (dock.parentElement !== host) host.insertBefore(dock, peek);
+    } else if (dock.parentElement !== h.left) h.left.insertBefore(dock, dockNext && dockNext.parentNode === h.left ? dockNext : null);
+  }
+
+  /** The pin card's height in the sheet, margins included (0 outside it). */
+  function dockHeight(): number {
+    if (!dock || dock.parentElement !== host || dock.hidden) return 0;
+    const cs = getComputedStyle(dock);
+    return Math.ceil(dock.getBoundingClientRect().height + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom));
   }
 
   let pending = false;
@@ -341,6 +364,7 @@ export function installLayout(h: LayoutHosts): Layout {
     body.classList.toggle("sheet-peek", mode === "compact" && state.sheet === "peek");
     body.classList.toggle("drawer-open", mode === "landscape" && state.drawerOpen);
     safe = readSafe(safeProbe);
+    placeDock();
     refreshPeek();
     const f = frameFor(state);
     const hidden = body.classList.contains("instruments-hidden");

@@ -1,6 +1,6 @@
 # Phase 10 — Mobile Friendly
 
-Status: In progress, slice A built (added 2026-12-09 at the user's request, ahead of richer
+Status: In progress, slices A and B built (added 2026-12-09 at the user's request, ahead of richer
 houses and trees; Spec 21 approved 2026-12-09)
 
 ## Goal
@@ -60,7 +60,8 @@ per 1080p frame on an Apple M5 (BL-033).
 Preliminary (before `phase-10-prelim`):
 
 - [x] Spec 21 approved (scope agreed by the user 2026-12-09)
-- [ ] Slice A: MOB-01 to MOB-04, MOB-15 pass; layout demo reviewed by the user
+- [x] Slice A: MOB-01 to MOB-04, MOB-15 pass; layout demo reviewed by the user (2026-12-10, in
+  device emulation)
 - [ ] Slice B: MOB-05 to MOB-07, MOB-16 pass; touch demo reviewed
 - [ ] Slice C: MOB-08 to MOB-14, MOB-17 pass; existing tests pass unchanged (physics unchanged);
       30 fps held at the chosen tier on the reference phone and tablet
@@ -114,3 +115,38 @@ Final (`phase-10-done`): validation run in its own session, every backlog item f
     read 8.56–8.99 and 55.4–57.4. Baseline not updated.
   - `npm run verify:fast`: typecheck and trace pass; one unit test failed in the full run,
     TERR-13 (a timing ratio, as after the merge from `main`), and passes alone.
+- **B — Touch (2026-12-10).** Spec 21 v1.2.
+  - `src/ui/touch.ts`: `GestureTracker` (pure: finger positions over time → pan, pinch, twist,
+    tilt, three-finger height, tap, double tap; a two-finger gesture is classed by its first
+    10 px and keeps the class until every finger lifts) and `bindTouch`, which feeds the view's
+    touch pointers to it. `touchCameraStep` (in `src/render/cameraFly.ts`, as render may not
+    import ui) applies twist, tilt and height with the same `lookStep` and `flyStep` the keys
+    use. The renderer: `touchCamera` (pinch zooms toward the ground under the fingers, as the
+    wheel does, or straight at the core while following), `flyTo` (double tap, 0.6 s eased,
+    halfway to the point), and one-finger pan held off while a multi-finger gesture is on
+    (OrbitControls' own two-finger dolly-and-pan is off). `TOUCH` in `src/config/render.ts`.
+  - Taps go out as a `sim-tap` event on the view; the probe (pins, detail spot) and the lab
+    (aim, member inspector) take them as they take a click; a finger shows no hover tooltip. In
+    Compact a tap moves the one pin, and its card sits in the sheet above the peek bar (the
+    sheet's peek height includes it). Exports (report JSON and CSV, debris recordings, the lab's
+    files) go through `src/ui/share.ts`: the share sheet with a file on touch, else a download.
+  - Tests: `tests/unit/touch.test.ts` (MOB-05 to MOB-07, MOB-16), recorded synthetic gestures.
+  - Checked in the browser at 375 × 812 with synthetic touch pointers: a twist of 0.6 rad turned
+    0.600 rad; a two-finger drag of 100 px tilted 0.400 rad (as a 100 px right-drag); a
+    three-finger drag of 200 px rose 228 m (1 s of ↑ at that height); a pinch doubling the
+    finger spacing halved the distance and didn't turn despite 4.6° of rotation; a tap pinned
+    only after the double-tap window, a second tap moved the pin, a drag didn't pin, a double
+    tap flew from 710 to 355 m without pinning. Layout audit clean at each sheet height with a
+    pin showing; the lab's tap pins and its card moves into the sheet; with a mouse, clicks
+    still add pins in the left column.
+  - Found and fixed on the way: the sheet's peek height left out the pin card's margin (the peek
+    bar ran 5 px off the screen); the lab's member card shares the dock's class, so the probe's
+    dock now has its own marker. The phone's Views menu shows 📷 alone (it read "📷 Vie").
+  - Left for slice D (real devices): how the three-finger drag sits with system gestures, and
+    the feel of the thresholds.
+  - Benchmark: `ef4-town` 8.60, `detail-core` 55.00 ms per step, the same fingerprints
+    (`5c3b9655`, `f42cb23d`): physics unchanged. The flags (`detail-core` detail 48.2 ms, +11%;
+    the small "other" columns) match slice A's quiet run (48.3 ms) and come from the old
+    baseline, not this slice. Baseline not updated.
+  - `npm run verify:fast`: typecheck and all 309 unit tests pass; the trace lists MOB-08 to
+    MOB-14 and MOB-17 (slice C) as not yet tested, as expected mid-phase.

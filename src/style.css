@@ -625,6 +625,17 @@ body:not(.readout-expanded).mode-landscape .readout > :not(.ef):not(.speed):not(
   width: 100%;
 }
 
+/* On phones the one pin card sits in the sheet above the peek bar (Spec 21 v1.2). */
+.panel-host > .pin-dock {
+  flex: 0 0 auto;
+  max-height: 34vh;
+  margin: 0 8px 4px;
+  width: auto;
+}
+.panel-host > .pin-dock .pin-head {
+  display: none;
+}
+
 /* On phones the radar card is the scope alone (its Views menu is in the run controls). */
 .mode-compact .radar-card .radar-views,
 .mode-landscape .radar-card .radar-views {

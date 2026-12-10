@@ -1,6 +1,6 @@
 # Spec 21 — Mobile and touch
 
-Status: Approved (v1.1) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
+Status: Approved (v1.2) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
 feature reachable, scaled down on weaker devices). Technical choices are made below
 (CLAUDE.md rule 1).
 
@@ -72,26 +72,39 @@ sheet, drawer and report, the browser scrolls as usual.
 |---|---|---|
 | One-finger drag | slide over the ground (pan) | left-drag |
 | Pinch | move toward / away from the point between the fingers | wheel (zoom to cursor) |
-| Two-finger twist | turn the camera in place (yaw) | right-drag sideways, ←/→ |
-| Two-finger drag up/down (fingers moving together) | tilt the view (pitch) | right-drag up/down, Q/E |
+| Two-finger twist | turn the camera in place (yaw): the scene turns with the fingers | right-drag sideways, ←/→ |
+| Two-finger drag up/down (fingers moving together) | tilt the view (pitch): up looks up | right-drag up/down, Q/E |
+| Three-finger drag up/down | camera height: up rises | ↑/↓ |
 | Tap | inspect and pin (probe, house inspector) | hover + click |
 | Tap after 📍 Pick detail spot | place the detail spot | click |
 | Tap in the lab after 🎯 fire | fire the launcher at that surface | click |
-| Double-tap | fly the camera to the tapped point (ground or house) | — |
+| Double-tap | fly the camera halfway to the tapped point (ground or house), looking at it | — |
 
 - **One gesture at a time.** A two-finger gesture is classified by its first ~10 px of
   movement into pinch, twist or tilt from the change in finger spacing, angle and midpoint, then
   locked until the fingers lift (so a pinch doesn't also turn). Thresholds in `src/config`.
+  A third finger before the two-finger gesture is classified makes it a height drag; after, it
+  is ignored. Lifting some fingers ends nothing: the gesture holds its class, doing nothing more,
+  until all have lifted (one remaining finger doesn't start a pan).
+- **Same input, same change (MOB-07).** A twist of θ turns by θ, as ←/→ held for θ / turn rate;
+  a two-finger drag of d px tilts by the right-drag's turn per pixel × d, as Q/E held for the
+  matching time; a three-finger drag of d px changes height as ↑/↓ held for d / 200 s.
 - **Tap vs drag.** A touch that moves less than 8 px and lifts within 300 ms is a tap; anything
-  else is a drag and never probes or pins.
+  else is a drag and never probes or pins. A tap acts once the double-tap window (300 ms) has
+  passed without a second tap, so a double tap doesn't also pin. A finger on the view shows no
+  hover tooltip; the tap's pin card has the readings.
+- **Double tap** flies over 0.6 s (eased) to halfway between the camera and the tapped point,
+  looking at it, and stops follow.
 - **Camera height:** pinch changes distance along the view ray, as the wheel does; the floors
   that keep the camera above ground apply as on desktop (Spec 06).
 - **Moving the camera stops follow,** as on desktop.
-- **Pins on touch.** A tap pins; the pinned card has a ✕; tapping the ground elsewhere moves the
-  pin. In the compact modes the pinned card shows in the sheet's peek area instead of over the
-  view.
+- **Pins on touch.** A tap pins; the pinned card has a ✕. In Compact, a tap elsewhere moves the
+  pin (one pin at a time) and the card shows just above the sheet's peek bar, inside the sheet,
+  instead of over the view; in the other modes pins add up as with a mouse.
 - **Exports** (report PDF, JSON, CSV; debris recordings): through the Web Share API with a file
-  where the browser offers it (iOS, Android), else a normal download. PDF is the browser's print
+  where the browser offers it (iOS, Android) and the pointer is coarse, else a normal download
+  (a mouse keeps the download: desktop browsers that can share would otherwise open a share
+  sheet where users expect a file). PDF is the browser's print
   sheet, as on desktop.
 
 ### Quality tiers
@@ -177,7 +190,8 @@ silent change.
 
 In `src/config/render.ts` (`MOBILE`, `QUALITY_TIERS`), each with unit and source:
 breakpoints (600, 1024 px width; 500 px height), touch target 44 px (Apple HIG, WCAG 2.5.5),
-tap slop 8 px and 300 ms, gesture lock 10 px, governor thresholds (+15% / 60%, 3 s and 10 s
+tap slop 8 px and 300 ms, double tap 300 ms and 30 px apart, gesture lock 10 px, three-finger
+height drag 200 px per second of ↑/↓, double-tap fly 0.6 s to half the distance, governor thresholds (+15% / 60%, 3 s and 10 s
 windows, 10 s between changes), target frame rates (60, 30 fps), the tier table.
 
 ## Acceptance criteria
@@ -278,7 +292,22 @@ Made by Claude (CLAUDE.md rule 1).
     the status line and radar card show only where they fit, and come back when the sheet is
     lowered, instead of shrinking the scope below legibility.
 
+12. **Three fingers for height** (v1.2). Pinch moves along the view ray, which changes height
+    only partly; ↑/↓ needs its own gesture, and two-finger drags are taken by tilt. A
+    three-finger vertical drag is the free one; how well it works with system gestures is a
+    real-device check (slice D).
+13. **Double tap flies halfway** (v1.2): the map-app double-tap zoom, so repeated double taps
+    close in on a point without overshooting it.
+14. **One pin at a time in Compact** (v1.2): a phone has room for one card above the peek bar;
+    with more room (tablets) pins add up as on desktop.
+
 ## Changelog
+
+- v1.2 (2026-12-10, slice B): three-finger drag for camera height (MOB-07 needs a gesture for
+  ↑/↓); twist, tilt and height mappings stated; a locked gesture holds its class until all
+  fingers lift; a tap waits out the double-tap window; double tap flies halfway to the point; in
+  Compact a tap moves the one pin, shown above the peek bar; the share sheet only with a coarse
+  pointer; no hover tooltip under a finger.
 
 - v1.1 (2026-12-10, slice A): Wide's left column ends above the radar card (MOB-04); Medium's
   bottom column runs under the radar; Landscape compact needs width < 1024 px too, and places

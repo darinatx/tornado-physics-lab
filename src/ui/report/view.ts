@@ -6,6 +6,7 @@ import type { Report } from "../../sim/report/report";
 import { reportJson, surveyCsv } from "../../sim/report/export";
 import { renderReport } from "./html";
 import "./report.css";
+import { exportFile } from "../share";
 
 export interface ReportView {
   readonly open: boolean;
@@ -153,11 +154,7 @@ export function showReport(report: Report, o: { onClose?: () => void; extraButto
   };
 }
 
-/** Save text as a file through the browser. */
+/** Save text as a file: the share sheet on touch, else a download (Spec 21, MOB-16). */
 function download(name: string, text: string, type: string): void {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  void exportFile(name, text, type);
 }
