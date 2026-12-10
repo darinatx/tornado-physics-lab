@@ -45,7 +45,7 @@ for (let t = 5; t <= S; t += 5) {
   const toStorm = (x: number, _y: number, z: number): [number, number] => [tx + (x - c.x) / 1000, ty - (z - c.z) / 1000];
   const D = debrisEcho(pieces, toStorm, site, [tx, ty]);
   st.torV = snap.tornado.vMax;
-  st.tor = { rMax: snap.tornado.rMax, alpha: 0.6, reach: 3000, rotation: 1 };
+  st.tor = { rMax: snap.tornado.rMax, alpha: 0.6, reach: 1.5, rotation: 1 }; // outer reach in core radii, as the app's
   const scan = (mode: RadarMode, withD: boolean) => {
     const v = new Float32Array(W * W);
     radarPixels({ echo, slot, st, mode, site, rot: 0, W, H: W, ...(withD && D ? { debris: D } : {}) }, undefined, v);

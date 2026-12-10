@@ -4,6 +4,7 @@
  */
 import { tangentialProfile } from "../wind/windField";
 import type { StormState } from "./structure";
+import { STORM_LOW_MESO } from "../../config/storm";
 
 export function wind(x: number, y: number, s: StormState): [number, number] {
   const [u, v] = windBase(x, y, s);
@@ -43,10 +44,11 @@ export function windBase(x: number, y: number, s: StormState, cold?: (x: number,
     u = (1 - cp) * envU + cp * ou;
     v = (1 - cp) * envV + cp * ov;
   }
-  // Mesocyclone: Rankine vortex, R = 2 km, cyclonic, slightly convergent.
+  // Mesocyclone: Rankine vortex, R = 2 km, cyclonic, slightly convergent. At this height (the radar's
+  // lowest tilt) it turns at STORM_LOW_MESO of the rotation aloft when fully developed (Spec 11 v1.4).
   const r = Math.hypot(x, y) + 1e-6;
   const R = 2.0;
-  const vt = s.mesoV * (s.lowMesoK ?? 1) * (r < R ? r / R : R / r);
+  const vt = s.mesoV * STORM_LOW_MESO * (s.lowMesoK ?? 1) * (r < R ? r / R : R / r);
   const vr = -4 * (r < R ? r / R : R / r);
   u += (-y / r) * vt + (x / r) * vr;
   v += (x / r) * vt + (y / r) * vr;

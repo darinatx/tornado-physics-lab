@@ -15,7 +15,7 @@ function storm(preset: PresetName, min: number, torV: number, rMax = 200, noBall
   const { st } = stormAt(g, g.life, PRESETS[preset], PRESETS[preset].baseH, rMax);
   if (noBall) st.torStrength = 0;
   st.torV = torV;
-  st.tor = { rMax, alpha: 0.6, reach: 3000, rotation: 1 };
+  st.tor = { rMax, alpha: 0.6, reach: 1.5, rotation: 1 };
   const vis = new Float32Array(N), slot = new Float32Array(N), echo = new Float32Array(N);
   precipGrid(st, 0, vis, slot, echo);
   return { st, echo, slot, g };

@@ -8,7 +8,10 @@ import { createSimpleClouds } from "../../src/render/storm/simpleClouds";
 import { installStorm, stormParams } from "../../src/render/storm/stormLayer";
 import { FrameProfile, stats, summarize } from "../../src/render/storm/frameProfile";
 import { STORM_FRAME } from "../../src/config/render";
+import { STORM_LOW_MESO } from "../../src/config/storm";
 import type { RenderHook } from "../../src/render/renderer";
+import { radarPixels, RADAR_CENTER, RADAR_SPAN_KM } from "../../src/core/radar";
+import { PRESETS as TORNADO_PRESETS } from "../../src/config/presets";
 import { StormClock } from "../../src/sim/stormClock";
 import { StormHeading } from "../../src/sim/stormFrame";
 import {
@@ -179,8 +182,9 @@ describe("Spec 11 — storm structure", () => {
     // tangential wind east and west of the centre is the same; only the updraft's inflow differs)
     const tangential = (s: StormState): number => windBase(1, 0, s)[1] - windBase(-1, 0, s)[1];
     expect(Math.abs(tangential(low(3)))).toBeLessThan(1e-9);
-    // 1 km out in the 2 km Rankine core, east minus west is mesoV × the low-level fraction
-    expect(tangential(low(30))).toBeCloseTo(0.3 * low(30).mesoV, 6);
+    // 1 km out in the 2 km Rankine core, east minus west is mesoV × the low-level fraction, the
+    // fully developed low-level mesocyclone turning at STORM_LOW_MESO of the rotation aloft (v1.4)
+    expect(tangential(low(30))).toBeCloseTo(0.3 * STORM_LOW_MESO * low(30).mesoV, 6);
   });
 
   test("STORM-10: the cold pool replaces the environment's wind, follows the rain, and has a sharp edge", () => {
@@ -471,5 +475,48 @@ describe("Spec 11 — storm structure", () => {
     q.mark("x");
     q.endFrame();
     expect(q.report().frames).toBe(0);
+  });
+
+  test("STORM-16: the couplet's scale at 50 km follows WSR-88D Vrot (Thompson et al. 2017): no tornado under 20 m/s, growing in EF order, an EF4 over 30 m/s", () => {
+    const W = 320;
+    const km = RADAR_SPAN_KM / W;
+    const N = PGRID.n * PGRID.n;
+    const g = growthSimple(60, 6, 0.22 + 0.68 * (2 / 6));
+    const base = stormAt(g, g.life, PRESETS.Classic, 1.2, 200).st;
+    const echo = new Float32Array(N);
+    const slot = new Float32Array(N);
+    precipGrid(base, 0, new Float32Array(N), slot, echo);
+    const px = (x: number, y: number): number => Math.floor((RADAR_CENTER[1] - y) / km + W / 2) * W + Math.floor((x - RADAR_CENTER[0]) / km + W / 2);
+    /** Vrot (m/s) within 1 km of the tornado, the radar 50 km to the SW (the default bearing). */
+    const vrot = (torV: number, rMax: number): number => {
+      const st: StormState = { ...base, torV, tor: { rMax, alpha: 0.6, reach: 1.5, rotation: 1 } };
+      const b = Math.atan2(-40, -30);
+      const site: [number, number] = [st.torPos[0] + 50 * Math.cos(b), st.torPos[1] + 50 * Math.sin(b)];
+      const v = new Float32Array(W * W);
+      radarPixels({ echo, slot, st, mode: "Velocity", site, rot: 0, W, H: W }, undefined, v);
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let y = -1; y <= 1; y += km)
+        for (let x = -1; x <= 1; x += km) {
+          if (Math.hypot(x, y) > 1) continue;
+          const q = v[px(st.torPos[0] + x, st.torPos[1] + y)]!;
+          if (isNaN(q)) continue;
+          lo = Math.min(lo, q);
+          hi = Math.max(hi, q);
+        }
+      return (hi - lo) / 2;
+    };
+    const ef = (id: string): number => {
+      const p = TORNADO_PRESETS.find((q) => q.id === id)!.params;
+      return vrot(p.vPeak!, p.rMax!);
+    };
+    const none = vrot(0, 200);
+    const [e1, e2, e3, e4] = [ef("ef1-small"), ef("ef2-cone"), ef("ef3-strong"), ef("ef4-wedge")];
+    expect(none).toBeLessThan(20);
+    expect(e1).toBeGreaterThan(none);
+    expect(e2).toBeGreaterThan(e1);
+    expect(e3).toBeGreaterThan(e2);
+    expect(e4).toBeGreaterThan(e3);
+    expect(e4).toBeGreaterThan(30);
   });
 });
