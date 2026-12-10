@@ -126,7 +126,7 @@ strength, because the wind's radial reach scales with R_max.
 - **EF3:** crops snapped and shredded, grass thinned, patchy stripping in the core; many gouges.
 - **EF4–5:** crops gone near the centre and lodged only at the edges; grass and topsoil
   stripped to bare soil, most where the storm moves slowly; dense marks. Suction-vortex loops
-  appear on their own once Phase 10 adds multiple vortices (no special case here).
+  appear on their own once Phase 11 adds multiple vortices (no special case here).
 
 ## Interface
 
@@ -206,7 +206,7 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
   bodies run in their own engine and don't report landings yet).
 - Cells are drawn as 2 m squares (nearest sampling), softened by the lodging streaks.
 - No ground marks under slabs or inside the town's lots beyond the lawn's own state.
-- Trees (Phase 9) will add their own marks (fallen trunks, root balls).
+- Trees (Phase 10) will add their own marks (fallen trunks, root balls).
 
 ## Decisions
 

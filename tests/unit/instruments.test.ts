@@ -353,3 +353,56 @@ describe("Spec 07 — spawning", () => {
     expect(gate.waiting).toBe(true);
   });
 });
+
+describe("Spec 07 — storm panels", () => {
+  test("INST-18: in the life cycle one Play/Pause drives the sim: paused 0, playing the tornado speed; outside it, the panel's own", async () => {
+    const { lifeCycleSimSpeed } = await import("../../src/ui/stormPanel");
+    expect(lifeCycleSimSpeed(true, false, 2)).toBe(0);
+    expect(lifeCycleSimSpeed(true, true, 2)).toBe(2);
+    expect(lifeCycleSimSpeed(true, true, 0.25)).toBe(0.25);
+    expect(lifeCycleSimSpeed(false, true, 2)).toBeNull();
+    expect(lifeCycleSimSpeed(false, false, 2)).toBeNull();
+  });
+
+  test("INST-20: in the life cycle the sim's tornado runs only during the storm's tornado stage: a seek outside it puts a tornado on the ground back to waiting", async () => {
+    const { seekNeedsRestart } = await import("../../src/ui/stormPanel");
+    const { StormClock } = await import("../../src/sim/stormClock");
+    const { LCS } = await import("../../src/core/storm");
+    const c = new StormClock();
+    c.on = true;
+    let spawned = 0;
+    // a tornado spawned in Mature storm (on the ground), then the life cycle from minute 0: back to waiting
+    c.seek(LCS.start, () => spawned++);
+    expect(c.phase).toBe("none");
+    expect(seekNeedsRestart(c.phase, true)).toBe(true);
+    expect(seekNeedsRestart(c.phase, false)).toBe(false); // waiting, or its run over: nothing to do
+    // Jump to tornado (a minute before it) with one on the ground: back to waiting too
+    c.seek(LCS.torStart - 1, () => spawned++);
+    expect(seekNeedsRestart(c.phase, true)).toBe(true);
+    // into the tornado stage: the clock spawns it (restarting it if one ran), nothing else
+    c.seek(LCS.torStart + 1, () => spawned++);
+    expect(c.phase).toBe("running");
+    expect(spawned).toBe(1);
+    expect(seekNeedsRestart(c.phase, true)).toBe(false);
+    // past it, into the decay: a tornado still on the ground goes; one whose run ended stays, with
+    // the town's damage
+    c.seek(LCS.decayStart + 5, () => spawned++);
+    expect(seekNeedsRestart(c.phase, true)).toBe(true);
+    expect(seekNeedsRestart(c.phase, false)).toBe(false);
+  });
+
+  test("INST-19: a storm view stands at its bearing and distance from the storm's middle, looking at it", async () => {
+    const { stormViewAt, STORM_MIDDLE } = await import("../../src/ui/stormPanel");
+    expect(STORM_MIDDLE).toEqual([3, 1.5]);
+    for (const [bearing, dist, h, th] of [[0, 35, 0.3, 4], [90, 60, 0.3, 4], [135, 60, 0.3, 5], [150, 45, 7, 3], [270, 35, 0.3, 4]] as const) {
+      const v = stormViewAt(bearing, dist, h, th);
+      const de = v.position[0] - STORM_MIDDLE[0];
+      const dn = v.position[2] - STORM_MIDDLE[1];
+      expect(Math.hypot(de, dn)).toBeCloseTo(dist, 9);
+      // compass bearing: clockwise from north
+      expect((((Math.atan2(de, dn) * 180) / Math.PI + 360) % 360)).toBeCloseTo(bearing % 360, 6);
+      expect(v.position[1]).toBe(h);
+      expect(v.target).toEqual([STORM_MIDDLE[0], th, STORM_MIDDLE[1]]);
+    }
+  });
+});

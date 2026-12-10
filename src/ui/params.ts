@@ -20,6 +20,22 @@ export interface Panel {
   setStopped(stopped: boolean): void;
   /** The chosen preset's id, or null for custom settings. */
   readonly preset: string | null;
+  /** Spawn the tornado (INST-17); Restart puts it back to waiting. */
+  spawn(): void;
+  restart(): void;
+  /** The sim speed setting (TIME_SCALES; 0 = paused), as the Sim speed control sets it. */
+  speed: number;
+  /** Show or hide the Spawn and Restart tornado buttons, and the Sim speed control (Spec 07 v1.19:
+   *  the storm panel has its own while the storm's life cycle runs). */
+  showTornadoButtons(on: boolean): void;
+  showSpeedControl(on: boolean): void;
+  /** Set a parameter as its control would, without marking the preset Custom (the storm sets the
+   *  cloud base: it belongs to the storm, not the tornado preset). */
+  setParam(key: "cloudBase", value: number): void;
+  /** Put panels at the top of the controls (above the tornado's). */
+  mountTop(...els: HTMLElement[]): void;
+  /** The panel's root element. */
+  readonly domElement: HTMLElement;
   dispose(): void;
 }
 
@@ -44,8 +60,14 @@ export function createPanel(
     /** After a restart or a new preset. */
     onRestart?: () => void;
   } = {},
+  options: {
+    /** The panel's title. */
+    title?: string;
+    /** A new preset keeps the current cloud base (the storm's, Spec 11) when this says so. */
+    keepCloudBase?: () => boolean;
+  } = {},
 ): Panel {
-  const gui = new GUI({ title: "Tornado controls", width: 300 });
+  const gui = new GUI({ title: options.title ?? "Tornado controls", width: 300 });
   const values = { ...sim.params } as Record<string, unknown>;
   const state: PanelState = { ...DEFAULT_PANEL_STATE };
   const controllers: Controller[] = [];
@@ -66,7 +88,7 @@ export function createPanel(
     spawnCtl.name(waiting ? "🌪 Spawn tornado" : "🌪 Tornado running");
   };
   const presetCtl = tip(
-    gui.add(presetChoice, "preset", presetOptions).name("Preset"),
+    gui.add(presetChoice, "preset", presetOptions).name("Tornado strength"),
     "Pick a ready-made tornado. Each is a realistic example of its EF rating.",
   );
   const descEl = document.createElement("div");
@@ -78,6 +100,7 @@ export function createPanel(
     if (!p) return;
     applyingPreset = true;
     const next = { ...defaultParams(), heading: sim.params.heading, ...p.params };
+    if (options.keepCloudBase?.()) next.cloudBase = sim.params.cloudBase;
     Object.assign(values, next);
     sim.setParams(next);
     sim.reset();
@@ -97,8 +120,13 @@ export function createPanel(
     presetCtl.updateDisplay();
     descEl.textContent = "Your own settings.";
   };
-  tip(
-    gui.add({ restart: () => (sim.reset(), gate.wait(), actions.onRestart?.()) }, "restart").name("↻ Restart tornado"),
+  const restart = (): void => {
+    sim.reset();
+    gate.wait();
+    actions.onRestart?.();
+  };
+  const restartCtl = tip(
+    gui.add({ restart }, "restart").name("↻ Restart tornado"),
     "Start this tornado over from the beginning. It waits until you spawn it.",
   );
   if (actions.pickDetailSpot)
@@ -237,6 +265,31 @@ export function createPanel(
     get preset() {
       return presetChoice.preset === CUSTOM ? null : presetChoice.preset;
     },
+    spawn: () => gate.spawn(),
+    restart,
+    get speed() {
+      return run.speed;
+    },
+    set speed(k: number) {
+      if (run.speed === k) return;
+      run.speed = k;
+      speedCtl.updateDisplay();
+      gateSpeed(k);
+    },
+    showTornadoButtons(on) {
+      spawnCtl.show(on);
+      restartCtl.show(on);
+    },
+    showSpeedControl: (on) => void speedCtl.show(on),
+    setParam(key, value) {
+      values[key] = value;
+      sim.setParams({ [key]: value });
+      for (const c of controllers) c.updateDisplay();
+    },
+    mountTop(...els) {
+      gui.$children.prepend(...els);
+    },
+    domElement: gui.domElement,
     dispose: () => gui.destroy(),
   };
 }

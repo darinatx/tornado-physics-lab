@@ -1,6 +1,6 @@
-# Phase 9 — Richer Houses and Trees
+# Phase 10 — Richer Houses and Trees
 
-Status: Spec review (drafted 2026-11-25; renumbered from Phase 7, then Phase 8, on 2026-11-26)
+Status: Spec review (drafted 2026-11-25; renumbered from Phase 7, then Phase 8, on 2026-11-26, then Phase 9; Phase 10 since 2026-12-09, when storm structure moved ahead of it)
 
 ## Goal
 
@@ -40,4 +40,4 @@ when the budget allows, and as matching debris in the component model everywhere
 - [ ] Slice D: HSE-09, HSE-10, HSE-12, HSE-13 pass; town detail-zone level decided by measurement
 - [ ] All tests pass; `npm run verify` passes
 - [ ] Specs updated, simplifications note and retro written
-- [ ] User sign-off; commit tagged `phase-9-done`
+- [ ] User sign-off; commit tagged `phase-10-done`

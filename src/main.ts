@@ -4,11 +4,13 @@ import type { Building } from "./core/damage/types";
 import { recordDebrisAt, townWind } from "./sim/debrisRecorder";
 import type { DebrisRecorder } from "./sim/debrisRecorder";
 import { createRenderer } from "./render/renderer";
+import { installStorm, stormParams } from "./render/storm/stormLayer";
 import { createSim } from "./sim/loop";
 import { createWorkerBackend } from "./sim/detailBackend";
 import { createWorkerHeavy } from "./sim/heavyBackend";
 import { initRapier } from "./sim/structureWorld";
 import { createPanel } from "./ui/params";
+import { mountStormPanel } from "./ui/stormPanel";
 import { createProbeUI } from "./ui/probe";
 import { computeReadout, mountReadout } from "./ui/readout";
 import "./style.css";
@@ -36,6 +38,17 @@ const view = createRenderer(
     return { view: sim.detail, spot: f ? { ...f, r: sim.detailSpotRadius } : null };
   },
 );
+// The parent supercell over the town (Spec 11), drawn through the renderer's render hook. The life
+// cycle spawns the sim's tornado when it reaches its tornado stage (from the start, if one runs).
+const storm = installStorm({
+  view,
+  params: () => sim.params,
+  debris: () => sim.debris.pieces,
+  spawnTornado: () => {
+    if (!panel.waiting) panel.restart();
+    panel.spawn();
+  },
+});
 // Layout columns (Spec 07 v1.10): panels in a column stack, so they can never cover each other.
 const leftCol = document.createElement("div");
 leftCol.className = "left-col";
@@ -108,7 +121,9 @@ const panel = createPanel(sim, (state) => {
     reportView = null;
     reports?.reset();
   },
-});
+}, { title: "Storm controls", keepCloudBase: () => storm.params.enabled });
+// The storm's panels (Spec 07 v1.19): the Storm section, the radar, Views, Hide instruments.
+mountStormPanel(storm, panel, view);
 reports = createReportControl(sim, {
   autoRepeat: () => panel.state.autoRepeat,
   specs: SPEC_DOCS,
@@ -186,7 +201,8 @@ function frame(now: number): void {
     const slow = simRate.isSlow(sim.timeScale);
     const parts: string[] = [];
     if (n > 0) parts.push(`${n} house${n === 1 ? "" : "s"} in full structural detail`);
-    if (panel.waiting) parts.push("Press 🌪 Spawn tornado to start");
+    // (in the storm's life cycle the Spawn button is hidden: the storm spawns its own tornado)
+    if (panel.waiting) parts.push(storm.params.lifecycle.on ? "The tornado forms at the storm's tornado stage · ▶ Play" : "Press 🌪 Spawn tornado to start");
     else if (sim.stopped) parts.push("Run ended · 📄 Open report in the Run panel, or ↻ Restart");
     else if (slow) parts.push(`slow motion${n > 0 ? " while they come apart" : ""} · ${rateText(simRate.rate!)}`);
     detailStatus.hidden = parts.length === 0;
@@ -200,5 +216,5 @@ requestAnimationFrame(frame);
 window.addEventListener("resize", () => view.resize(app.clientWidth, app.clientHeight));
 
 if (import.meta.env.DEV) {
-  Object.assign(window, { sim, view, reports });
+  Object.assign(window, { sim, view, reports, stormParams }); // (console: stormParams.profile, STORM-14)
 }

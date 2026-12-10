@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.9)
+Status: Approved (v1.10)
 
 ## Purpose
 
@@ -43,6 +43,14 @@ and provide deterministic, replayable runs.
   (`area`), and the tornado can start at a given point (`start`) instead of halfway back along
   its path. With `tUp = 0` it is mature from the first step. Validation runs use this to pass a
   mature tornado over a small patch of houses without building or simulating the whole town.
+
+- **Storm clock (v1.10, Spec 11):** the parent storm has its own clock (`src/sim/stormClock.ts`,
+  storm minutes) beside the sim's. In the full life cycle it runs time-lapse until the tornado
+  stage, starts the sim's tornado there, and then follows the sim's time 1:1 while the tornado
+  runs; the sim's fixed timestep and its time scale are never changed by it (the storm clock
+  reads the sim's time; it doesn't drive it). As the mature storm it follows the sim's tornado.
+  The storm frame's heading (`src/sim/stormFrame.ts`) is taken from the tornado's track when it
+  starts and held after (STORM-07, STORM-08, STORM-12).
 
 ## Interface
 
@@ -103,6 +111,9 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 - Path is a simple straight line or arc. Steering by the parent storm is out of scope.
 
 ## Changelog
+
+- v1.10 (Phase 9 slice B): the storm clock and the storm frame's heading (Spec 11), beside the
+  sim's loop; neither changes the sim's stepping.
 
 - v1.9 (Phase 8): a stopped state (`stop()`, `stopped`) for Stop & Report; the app stops the
   run at the end of the lifecycle unless repeat is on (Spec 16, REP-01); a `step` observer tap.

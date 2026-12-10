@@ -35,7 +35,21 @@ export interface Layers {
   roughness?: boolean;
 }
 
+/** One render of the sim's scene to the screen (Spec 06: the storm layer's render hook). */
+export type RenderPass = (scene: THREE.Object3D, camera: THREE.Camera) => void;
+/** Draws the frame in place of the plain render: it may render the scene into its own targets
+ *  through `render` and composite over it (the storm layer, Spec 11). */
+export type RenderHook = (ctx: {
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  snapshot: SimSnapshot;
+  render: RenderPass;
+}) => void;
+
 export interface SimRenderer {
+  /** Draw each frame through `hook` (null: the plain render). STORM-13. */
+  setRenderHook(hook: RenderHook | null): void;
   draw(prev: SimSnapshot, curr: SimSnapshot, alpha: number): void;
   resize(width: number, height: number): void;
   setFollow(follow: boolean): void;
@@ -93,6 +107,8 @@ export function createRenderer(
   // Logarithmic depth: debris lies millimetres above the ground hundreds of metres away, which a
   // linear 1 m–30 km depth buffer can't separate (pieces flickered in and out as the camera moved).
   const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+  let renderHook: RenderHook | null = null;
+  const plainRender: RenderPass = (s, c) => renderer.render(s, c);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(host.clientWidth, host.clientHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -432,7 +448,11 @@ export function createRenderer(
       // Floors: zooming toward the cursor can carry either below them.
       if (controls.target.y < 0) controls.target.y = 0;
       if (camera.position.y < CAMERA.minHeight) camera.position.y = CAMERA.minHeight;
-      renderer.render(scene, camera);
+      if (renderHook) renderHook({ renderer, scene, camera, snapshot: curr, render: plainRender });
+      else renderer.render(scene, camera);
+    },
+    setRenderHook(hook) {
+      renderHook = hook;
     },
     resize(width, height) {
       camera.aspect = width / height;

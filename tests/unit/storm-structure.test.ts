@@ -1,0 +1,475 @@
+/**
+ * Spec 11 — storm structure: the storm model (src/core/storm, Phase 9 slice A); the parcels, the
+ * storm clock, the storm frame and the render hook (slice B).
+ */
+import * as THREE from "three";
+import { describe, expect, test } from "vitest";
+import { createSimpleClouds } from "../../src/render/storm/simpleClouds";
+import { installStorm, stormParams } from "../../src/render/storm/stormLayer";
+import { FrameProfile, stats, summarize } from "../../src/render/storm/frameProfile";
+import { STORM_FRAME } from "../../src/config/render";
+import type { RenderHook } from "../../src/render/renderer";
+import { StormClock } from "../../src/sim/stormClock";
+import { StormHeading } from "../../src/sim/stormFrame";
+import {
+  coldPool,
+  growthSimple,
+  LCS,
+  MATURE,
+  PGRID,
+  precipFields,
+  precipGrid,
+  PRESETS,
+  skeleton,
+  STORM_MOTION,
+  stormAt,
+  windBase,
+  type PresetName,
+  type StormState,
+} from "../../src/core/storm";
+
+/** The radar's reflectivity mapping (Spec 20), to read the echo in dBZ. */
+const dbz = (p: number): number => 8 + 62 * (1 - Math.exp(-1.5 * p));
+const mature = (life: number, name: PresetName): StormState =>
+  stormAt({ ...MATURE, min: 0, stage: "", life }, life, PRESETS[name], PRESETS[name].baseH, 300).st;
+const N = PGRID.n * PGRID.n;
+
+describe("Spec 11 — storm structure", () => {
+  test("STORM-01: features follow the structure: moving the rain core moves only the core", () => {
+    const p = PRESETS.Classic;
+    const a = skeleton(0.4, p);
+    const b = skeleton(0.4, { ...p, coreDist: p.coreDist + 2 });
+    expect(b.core).not.toEqual(a.core);
+    expect(b.updraft).toEqual(a.updraft);
+    expect(b.ffgf).toEqual(a.ffgf);
+    expect(b.rfgf).toEqual(a.rfgf);
+    expect(b.wall).toEqual(a.wall);
+    // the flanking-line towers stand on the rear-flank gust front
+    a.towers.forEach((t, i) => expect([t[0], t[1]]).toEqual(a.rfgf[i + 1]));
+    // the wall cloud moves with the tornado as it drifts rearward in occlusion
+    const s0 = mature(0.4, "Classic");
+    const s1 = mature(0.9, "Classic");
+    expect(s1.sk.wall[0] - s0.sk.wall[0]).toBeCloseTo(s1.torPos[0] - s0.torPos[0], 9);
+    expect(s1.sk.wall[1] - s0.sk.wall[1]).toBeCloseTo(s1.torPos[1] - s0.torPos[1], 9);
+  });
+
+  test("STORM-03: one precipitation source; the hook ends at the tornado", () => {
+    const s = mature(0.4, "Classic");
+    const rain = new Float32Array(N);
+    const slot = new Float32Array(N);
+    const echo = new Float32Array(N);
+    precipGrid(s, 12, rain, slot, echo);
+    for (const k of [0, 1234, 80_200, 120_399, N - 1]) {
+      const i = k % PGRID.n;
+      const j = Math.floor(k / PGRID.n);
+      const d = PGRID.size / PGRID.n;
+      const f = precipFields(PGRID.x0 + (i + 0.5) * d, PGRID.y0 + (j + 0.5) * d, s, 12);
+      expect([echo[k], slot[k], rain[k]]).toEqual([Math.fround(f[0]), Math.fround(f[1]), Math.fround(f[2])]);
+    }
+    // the hook's tip: heavy rain within 0.6 km of the tornado
+    let at = 0;
+    for (let r = 0; r <= 0.6; r += 0.1)
+      for (let a = 0; a < 2 * Math.PI; a += 0.5)
+        at = Math.max(at, precipFields(s.torPos[0] + r * Math.cos(a), s.torPos[1] + r * Math.sin(a), s, 0)[0]);
+    expect(dbz(at)).toBeGreaterThan(40);
+  });
+
+  /** Clear-slot area (km², slot > 0.3) and its centroid relative to the tornado (km). */
+  const slotOf = (s: StormState): { area: number; cx: number; cy: number } => {
+    let n = 0;
+    let sx = 0;
+    let sy = 0;
+    for (let x = -10; x < 10; x += 0.1)
+      for (let y = -10; y < 10; y += 0.1)
+        if (precipFields(x, y, s, 0)[1] > 0.3) {
+          n++;
+          sx += x;
+          sy += y;
+        }
+    return { area: n * 0.01, cx: n ? sx / n - s.torPos[0] : NaN, cy: n ? sy / n - s.torPos[1] : NaN };
+  };
+
+  test("STORM-04: the clear slot lies inside the hook's curl and widens as the hook wraps", () => {
+    expect(slotOf(mature(0.1, "Classic")).area).toBe(0); // before the RFD
+    const a = slotOf(mature(0.3, "Classic"));
+    const b = slotOf(mature(0.8, "Classic"));
+    expect(a.area).toBeGreaterThan(1);
+    expect(b.area).toBeGreaterThan(1.5 * a.area);
+    // inside the curl: within ~2.5 km of the tornado, on its rear (west) side
+    for (const c of [a, b]) {
+      expect(Math.hypot(c.cx, c.cy)).toBeLessThan(2.5);
+      expect(c.cx).toBeLessThan(0);
+    }
+  });
+
+  test("STORM-05: presets change only values; LP has no hook, HP the widest wrap", () => {
+    expect(Object.keys(PRESETS.LP).sort()).toEqual(Object.keys(PRESETS.Classic).sort());
+    expect(Object.keys(PRESETS.HP).sort()).toEqual(Object.keys(PRESETS.Classic).sort());
+    expect(PRESETS.LP.hookAmp).toBe(0);
+    expect(PRESETS.LP.baseH).toBeGreaterThan(PRESETS.Classic.baseH);
+    expect(PRESETS.Classic.baseH).toBeGreaterThan(PRESETS.HP.baseH);
+    expect(PRESETS.HP.hookWrap).toBeGreaterThan(PRESETS.Classic.hookWrap);
+    // the echo round the tornado (1-3 km): bearings with > 30 dBZ, of 72
+    const cover = (name: PresetName): number => {
+      const s = mature(0.4, name);
+      let n = 0;
+      for (let k = 0; k < 72; k++) {
+        const a = (k * Math.PI) / 36;
+        let m = 0;
+        for (let r = 1; r <= 3; r += 0.25) m = Math.max(m, precipFields(s.torPos[0] + r * Math.cos(a), s.torPos[1] + r * Math.sin(a), s, 0)[0]);
+        if (dbz(m) > 30) n++;
+      }
+      return n;
+    };
+    const [lp, cl, hp] = [cover("LP"), cover("Classic"), cover("HP")];
+    expect(lp).toBe(0); // no hook
+    expect(cl).toBeGreaterThan(36); // a hook round more than half the mesocyclone
+    expect(hp).toBe(72); // the kidney echo: the mesocyclone wrapped all round
+    // HP: rain-wrapped, no clear slot to see
+    expect(slotOf(mature(0.4, "HP")).area).toBe(0);
+  });
+
+  test("STORM-06: the full life cycle's stages at their key minutes", () => {
+    const g = (m: number) => growthSimple(m, 6, null);
+    expect(g(0).towerTop).toBeCloseTo(2.7, 6);
+    expect(g(6).towerTop).toBeCloseTo(5, 6);
+    expect(g(21).towerTop).toBeCloseTo(11.6, 6);
+    expect(g(30).towerTop).toBeCloseTo(12, 6);
+    expect(g(5).inflowK).toBe(0);
+    expect(g(18).inflowK).toBe(1);
+    expect(g(9).spin).toBe(0);
+    expect(g(30).spin).toBe(1);
+    expect(g(21).overshoot).toBe(0);
+    expect(g(27).overshoot).toBe(1);
+    expect(g(17).rainGround).toBe(0);
+    expect(g(21).rainGround).toBe(1);
+    expect(g(22).precipK).toBeCloseTo(0.25, 6);
+    expect(g(32).precipK).toBe(1);
+    expect(g(36).rfd).toBe(0);
+    expect(g(50).rfd).toBe(1);
+    expect(g(LCS.wallStart).life).toBe(0);
+    expect(g(LCS.torStart).life).toBeCloseTo(0.22, 9);
+    expect(LCS.torStart).toBe(58);
+    expect(g(LCS.decayStart).decay).toBe(0);
+    expect(g(120).decay).toBe(1);
+    expect(g(LCS.end + 10).min).toBe(LCS.end);
+    expect(g(3).stage).toMatch(/Towering cumulus/);
+    expect(g(60).stage).toBe("Tornado");
+    expect(g(70).stage).toMatch(/occluded/);
+    expect(g(100).stage).toMatch(/Decay/);
+    expect(g(115).stage).toMatch(/Dissipating/);
+    // the tornado stage follows the sim's own tornado clock while it runs
+    expect(growthSimple(60, 6, 0.5).life).toBe(0.5);
+  });
+
+  test("STORM-09: low-level rotation: none before the tower rotates, ~30 % once it does, full after the RFD, fading in decay", () => {
+    const low = (m: number): StormState => {
+      const g = growthSimple(m, 6, null);
+      return stormAt(g, g.life, PRESETS.Classic, 1.2, 300).st;
+    };
+    expect(low(3).lowMesoK).toBe(0);
+    expect(low(30).lowMesoK).toBeCloseTo(0.3, 6);
+    expect(low(55).lowMesoK).toBe(1);
+    expect(low(55).rfdWindK).toBe(1);
+    expect(low(30).rfdWindK).toBe(0);
+    expect(low(110).lowMesoK!).toBeLessThan(0.05);
+    expect(low(125).lowMesoK).toBe(0);
+    expect(low(125).rfdWindK).toBe(0);
+    // and the mesocyclone's wind follows it: no rotation at the base before the tower spins (the
+    // tangential wind east and west of the centre is the same; only the updraft's inflow differs)
+    const tangential = (s: StormState): number => windBase(1, 0, s)[1] - windBase(-1, 0, s)[1];
+    expect(Math.abs(tangential(low(3)))).toBeLessThan(1e-9);
+    // 1 km out in the 2 km Rankine core, east minus west is mesoV × the low-level fraction
+    expect(tangential(low(30))).toBeCloseTo(0.3 * low(30).mesoV, 6);
+  });
+
+  test("STORM-10: the cold pool replaces the environment's wind, follows the rain, and has a sharp edge", () => {
+    const s = mature(0.4, "Classic");
+    // inside it (cp = 1) the wind is the outflow's, not the environment's plus the outflow's
+    const out: [number, number, number] = [1, -7, 3];
+    const env: [number, number, number] = [0, 0, 0];
+    const [ui, vi] = windBase(5, 5, s, () => out);
+    const [ue, ve] = windBase(5, 5, s, () => env);
+    expect(ui - ue).toBeCloseTo(-7 - 1.5, 9);
+    expect(vi - ve).toBeCloseTo(3 - 15, 9);
+    // from the rain: under heavy rain (> 45 dBZ) it is fully there, outside the rain it isn't
+    const g = new Float32Array(N);
+    precipGrid(s, 0, new Float32Array(N), undefined, g);
+    const c = coldPool(g);
+    let inS = 0;
+    let inN = 0;
+    let outS = 0;
+    let outN = 0;
+    for (let j = 0; j < c.n; j++)
+      for (let i = 0; i < c.n; i++) {
+        const p = g[2 * j * PGRID.n + 2 * i]!;
+        if (dbz(p) > 45) {
+          inS += c.cp[j * c.n + i]!;
+          inN++;
+        } else if (p === 0) {
+          outS += c.cp[j * c.n + i]!;
+          outN++;
+        }
+      }
+    expect(inS / inN).toBeGreaterThan(0.95);
+    expect(outS / outN).toBeLessThan(0.01);
+    // its forward-flank edge (the gust front, south side): 10 %→90 % within ~1 km, never over 2 km
+    const widths: number[] = [];
+    for (let x = 0; x <= 15; x += 1) {
+      const i = Math.floor((x - PGRID.x0) / c.d);
+      let j0 = -1;
+      for (let j = 0; j < c.n; j++) {
+        const v = c.cp[j * c.n + i]!;
+        if (j0 < 0 && v >= 0.1) j0 = j;
+        if (j0 >= 0 && v >= 0.9) {
+          widths.push((j - j0) * c.d);
+          break;
+        }
+      }
+    }
+    widths.sort((a, b) => a - b);
+    expect(widths.length).toBe(16);
+    expect(widths[Math.floor(widths.length / 2)]!).toBeLessThanOrEqual(1.0);
+    expect(widths[widths.length - 1]!).toBeLessThanOrEqual(2.0);
+  });
+
+  test("STORM-11: determinism: the same inputs give the same storm and fields", () => {
+    const g = growthSimple(47.3, 6, null);
+    const a = stormAt(g, g.life, PRESETS.HP, 0.9, 420);
+    const b = stormAt(g, g.life, PRESETS.HP, 0.9, 420);
+    expect(a).toEqual(b);
+    const fa = new Float32Array(N);
+    const fb = new Float32Array(N);
+    precipGrid(a.st, 300, fa);
+    precipGrid(b.st, 300, fb);
+    expect(fa).toEqual(fb);
+  });
+
+  /** The parcel storm warmed up to minute `min` as the storm layer does (its last 40 storm minutes
+   *  at 6 s steps), and the storm at that minute. */
+  const parcelStorm = (name: PresetName, min: number) => {
+    const c = createSimpleClouds();
+    c.reset(1);
+    const base = PRESETS[name].baseH;
+    const wallLower = (st: StormState, decay: number): number =>
+      1.4 * 0.5 * st.wallGrow * Math.min(1, 0.9 * st.preset.baseH) * (1 - Math.min(1, decay * 2));
+    const vis = new Float32Array(N);
+    const slot = new Float32Array(N);
+    const g0 = growthSimple(min, 6, null);
+    precipGrid(stormAt(g0, g0.life, PRESETS[name], base, 300).st, 0, vis, slot);
+    for (let t = min - 40; t < min; t += 0.1) {
+      const g = growthSimple(t, 6, null);
+      const { pm, st } = stormAt(g, g.life, PRESETS[name], base, 300);
+      c.step(6, { g, st, baseH: base, wallLower: wallLower(st, g.decay), flank: pm.flank, precip: vis, slot });
+    }
+    return { c, st: stormAt(g0, g0.life, PRESETS[name], base, 300).st };
+  };
+
+  test("STORM-02: the tail cloud lies on the cool side of the FFGF, between the wall cloud and the rain core", () => {
+    const { c, st } = parcelStorm("Classic", LCS.torStart + 2);
+    const P = c.parcels();
+    const ff = st.sk.ffgf;
+    const [wx, wy, wr] = st.sk.wall;
+    const [cx, cy] = st.sk.core;
+    const len = Math.hypot(cx - wx, cy - wy);
+    let n = 0;
+    for (let i = 0; i < P.n; i++) {
+      if (P.kind[i] !== 8) continue; // TAIL
+      n++;
+      const x = P.x[i]!;
+      const y = P.y[i]!;
+      let yf = ff[ff.length - 1]![1];
+      for (let k = 1; k < ff.length; k++)
+        if (x <= ff[k]![0]) {
+          const a = ff[k - 1]!;
+          const b = ff[k]!;
+          yf = a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
+          break;
+        }
+      expect(y).toBeGreaterThan(yf); // north of the gust front: the rain-cooled side
+      // along the line from the wall cloud toward the core, within ~0.5 km of it
+      const along = ((x - wx) * (cx - wx) + (y - wy) * (cy - wy)) / len;
+      const across = Math.abs((x - wx) * (cy - wy) - (y - wy) * (cx - wx)) / len;
+      expect(across).toBeLessThan(0.5);
+      expect(along).toBeGreaterThan(0.8 * wr - 0.3);
+      expect(along).toBeLessThan(wr + 7);
+    }
+    expect(n).toBeGreaterThan(100);
+  });
+
+  test("STORM-11: determinism: the parcel storm is the same for the same seed and inputs", () => {
+    const a = parcelStorm("HP", 50).c.parcels();
+    const b = parcelStorm("HP", 50).c.parcels();
+    expect(a.n).toBeGreaterThan(1000);
+    expect(b.n).toBe(a.n);
+    expect(b.kind).toEqual(a.kind);
+    expect(b.x).toEqual(a.x);
+    expect(b.y).toEqual(a.y);
+    expect(b.h).toEqual(a.h);
+  });
+
+  test("STORM-07: the storm clock runs time-lapse, then follows the sim's time while the tornado runs", () => {
+    const c = new StormClock();
+    c.on = true;
+    c.playing = true;
+    c.speed = 60; // storm seconds per real second
+    let spawned = 0;
+    const spawn = () => spawned++;
+    c.seek(LCS.torStart - 1, spawn);
+    expect(spawned).toBe(0);
+    // time-lapse: 0.5 real s at 60× is half a storm minute; a stalled frame counts as at most 0.1 s
+    for (let i = 0; i < 10; i++) c.step(0, 370, 0.05, spawn);
+    expect(c.min).toBeCloseTo(LCS.torStart - 0.5, 9);
+    c.step(0, 370, 5, spawn);
+    expect(c.min).toBeCloseTo(LCS.torStart - 0.4, 9);
+    // reaching the tornado stage spawns the sim's tornado once
+    while (c.phase === "none") c.step(0, 370, 0.1, spawn);
+    expect(spawned).toBe(1);
+    expect(c.min).toBe(LCS.torStart);
+    // while it runs, the clock follows the sim's time 1:1, whatever the real time or storm speed
+    c.speed = 300;
+    const g = c.step(120, 370, 0.1, spawn);
+    expect(c.min).toBeCloseTo(LCS.torStart + 2, 9);
+    expect(g.life).toBeCloseTo(0.22 + 0.68 * (120 / 370), 9);
+    expect(c.stormDt).toBeCloseTo(120, 9);
+    c.step(200, 370, 50, spawn);
+    expect(c.min).toBeCloseTo(LCS.torStart + 200 / 60, 9);
+    // the tornado ends: the time-lapse resumes from there
+    c.step(370, 370, 0.1, spawn);
+    expect(c.phase).toBe("done");
+    expect(c.min).toBeCloseTo(LCS.torStart + 370 / 60, 9);
+    const m0 = c.min;
+    c.step(371, 370, 0.1, spawn);
+    expect(c.min).toBeCloseTo(m0 + (0.1 * 300) / 60, 9);
+    expect(spawned).toBe(1);
+    // it stops at the end of the life cycle
+    c.seek(LCS.end - 0.01, spawn);
+    c.step(400, 370, 0.1, spawn);
+    expect(c.min).toBe(LCS.end);
+    expect(c.playing).toBe(false);
+    // scrubbing into the tornado stage starts the sim's tornado there
+    c.seek(LCS.torStart + 1, spawn);
+    expect(spawned).toBe(2);
+    expect(c.phase).toBe("running");
+    expect(c.min).toBe(LCS.torStart);
+  });
+
+  test("STORM-08: the mature storm is the developed storm at the tornado stage, following the sim's tornado", () => {
+    const c = new StormClock();
+    expect(c.on).toBe(false);
+    const g0 = c.step(0, 370, 0.1, () => {
+      throw new Error("the mature storm never spawns the tornado itself");
+    });
+    expect(g0.towerTop).toBe(12);
+    expect(g0.mesoK).toBe(1);
+    expect(g0.rfd).toBe(1);
+    expect(g0.precipK).toBe(1);
+    expect(g0.life).toBeCloseTo(0.22, 9);
+    const g1 = c.step(185, 370, 0.1, () => {});
+    expect(g1.life).toBeCloseTo(0.22 + 0.68 * 0.5, 9);
+    expect(c.animT).toBe(185);
+    // leaving the life cycle mid-way gives the mature storm again, whatever its clock said
+    c.on = true;
+    c.seek(10, () => {});
+    c.on = false;
+    expect(c.step(0, 370, 0.1, () => {}).towerTop).toBe(12);
+  });
+
+  test("STORM-12: the storm frame's heading is taken when the tornado starts and held after", () => {
+    const h = new StormHeading();
+    /** The storm's motion in world (x east, z south) under heading a (world → storm, about +Y). */
+    const motionDir = (a: number): number => {
+      const v = new THREE.Vector3(STORM_MOTION[0], 0, -STORM_MOTION[1]).applyAxisAngle(new THREE.Vector3(0, 1, 0), -a);
+      return Math.atan2(v.z, v.x);
+    };
+    // before it moves, the direction-of-travel setting (60°: toward the north-east)
+    const a0 = h.update({ x: 0, z: 0 }, 60, 0);
+    expect(motionDir(a0)).toBeCloseTo(Math.atan2(-Math.sin(Math.PI / 3), Math.cos(Math.PI / 3)), 9);
+    // the track curves later: the storm keeps its heading
+    expect(h.update({ x: 0, z: -15 }, 60, 30)).toBe(a0);
+    expect(h.update({ x: -10, z: -5 }, 60, 200)).toBe(a0);
+    // a restart (the sim's clock goes back) takes it again, from the new track
+    const a1 = h.update({ x: 15, z: 0 }, 60, 0.1);
+    expect(motionDir(a1)).toBeCloseTo(0, 9);
+    // and so does a new direction of travel
+    const a2 = h.update({ x: 15, z: 0 }, 90, 1);
+    expect(motionDir(a2)).toBeCloseTo(0, 9); // moving: the tornado's own track
+  });
+
+  test("STORM-13: the storm draws through the renderer's hook; with it off the frame is the plain render", () => {
+    let hook: RenderHook | null = null;
+    installStorm({
+      view: { setRenderHook: (h) => (hook = h), setView: () => {} },
+      params: () => ({ rMax: 300, heading: 60, cloudBase: 1200 }),
+      debris: () => [],
+      spawnTornado: () => {},
+    });
+    expect(hook).not.toBeNull();
+    const scene = new THREE.Scene();
+    // the sim's cloud deck (a textured plane), as the storm layer leaves it hidden
+    const deck = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: new THREE.Texture() }));
+    deck.visible = false;
+    scene.add(deck);
+    const camera = new THREE.PerspectiveCamera();
+    const calls: [THREE.Object3D, THREE.Camera][] = [];
+    const was = stormParams.enabled;
+    stormParams.enabled = false;
+    try {
+      hook!({ renderer: {} as THREE.WebGLRenderer, scene, camera, snapshot: {} as never, render: (s, c) => calls.push([s, c]) });
+    } finally {
+      stormParams.enabled = was;
+    }
+    expect(calls).toEqual([[scene, camera]]);
+    expect(deck.visible).toBe(true); // the sim's own sky back
+  });
+
+  test("STORM-14: the frame profile times each stage and checks the 6 ms CPU / 8 ms GPU budget", () => {
+    expect(STORM_FRAME.cpuMs).toBe(6);
+    expect(STORM_FRAME.gpuMs).toBe(8);
+    // mean and 95th percentile
+    const xs = Array.from({ length: 100 }, (_, i) => i + 1);
+    expect(stats(xs)).toEqual({ mean: 50.5, p95: 95 });
+    expect(stats([])).toEqual({ mean: 0, p95: 0 });
+    // CPU stages from a clock: each mark closes the stage before it; the frame's end closes the last
+    let t = 0;
+    const p = new FrameProfile(null, () => t);
+    p.on = true;
+    for (let f = 0; f < 10; f++) {
+      p.beginFrame();
+      p.mark("parcels");
+      t += 2;
+      p.mark("splat");
+      t += 1;
+      if (f % 2 === 0) {
+        p.mark("rain+radar"); // only some frames: counts as 0 in the others
+        t += 2;
+      }
+      p.mark("parcels"); // a stage marked twice adds up
+      t += 0.5;
+      p.endFrame();
+    }
+    const r = p.report();
+    expect(r.frames).toBe(10);
+    expect(r.cpu["parcels"]!.mean).toBeCloseTo(2.5, 12);
+    expect(r.cpu["splat"]!.mean).toBeCloseTo(1, 12);
+    expect(r.cpu["rain+radar"]!.mean).toBeCloseTo(1, 12);
+    expect(r.cpuTotal.mean).toBeCloseTo(4.5, 12);
+    expect(r.cpuTotal.p95).toBeCloseTo(5.5, 12);
+    expect(r.cpuOk).toBe(true);
+    expect(r.gpuTotal).toBeNull(); // no GL: no GPU timing, and the GPU work still runs
+    expect(r.gpuOk).toBeNull();
+    let ran = 0;
+    expect(p.gpu("volume", () => ++ran)).toBe(1);
+    // the budget: by the mean, per side
+    const over = summarize([{ a: 7 }], [{ v: 5 }]);
+    expect(over.cpuOk).toBe(false);
+    expect(over.gpuOk).toBe(true);
+    expect(summarize([{ a: 1 }], [{ v: 9 }]).gpuOk).toBe(false);
+    // off: records nothing
+    const q = new FrameProfile(null, () => t);
+    q.beginFrame();
+    q.mark("x");
+    q.endFrame();
+    expect(q.report().frames).toBe(0);
+  });
+});

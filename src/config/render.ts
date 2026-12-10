@@ -41,8 +41,9 @@ export const CAMERA = {
   minHeight: 1.7,
   /** Closest zoom to the orbit point (m). */
   minDistance: 2,
-  /** Farthest zoom (m): the whole map. */
-  maxDistance: 15000,
+  /** Farthest zoom (m): far enough to watch the whole parent storm (~50 km across) grow (Spec 11;
+   *  was 15 km, the town alone). */
+  maxDistance: 120_000,
   /** Flying speed per metre of camera height (1/s), and its limits (m/s). */
   flySpeedPerMetre: 1.2,
   flyMinSpeed: 10,
@@ -63,4 +64,16 @@ export const CAMERA = {
   /** Turning follow on turns the camera to the core over this long (s, eased; REND-19): quick
    *  enough to feel immediate, slow enough not to snap. */
   followTurnTime: 0.6,
+} as const;
+
+/** The storm layer's frame budget (Spec 11 STORM-14): its share of the 16.7 ms frame at 60 fps
+ *  (Spec 00), measured at the reference drawing-buffer size. */
+export const STORM_FRAME = {
+  /** CPU per frame (ms): parcel step, splat submission, rain grid and radar request, pass setup. */
+  cpuMs: 6,
+  /** GPU per frame (ms): splat, bakes, the sim scene's extra cost, volume march and composite. */
+  gpuMs: 8,
+  /** Reference drawing buffer (px): a 1080p mid-range laptop display at pixel ratio 1. */
+  refWidth: 1920,
+  refHeight: 1080,
 } as const;

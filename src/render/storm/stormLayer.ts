@@ -1,0 +1,1003 @@
+/**
+ * The parent supercell (Spec 11) drawn over the sim, tracking its tornado. Moved from the storm
+ * POC (simStorm.ts). It draws through the sim renderer's render hook (Spec 06, STORM-13):
+ *   1. the sim's own scene (town, debris, ground) renders into a texture with depth;
+ *   2. the storm volume is baked and raymarched in a storm frame centred on the sim's tornado,
+ *      turned so the storm's motion lines up with the tornado's track;
+ *   3. a composite lays the storm over the town and shades the town with the storm's shadow.
+ * The storm takes the sim's cloud base, its lifecycle, and its condensation-funnel physics.
+ */
+import * as THREE from "three";
+import { funnelBottom, funnelRadius } from "../../core/wind/condensation";
+import { centralDeficit } from "../../core/wind/pressure";
+import { startView } from "../cameraFly";
+import { outerReach } from "../../core/wind/windField";
+import type { SimSnapshot } from "../../sim/types";
+import type { Piece } from "../../core/debris/piece";
+import type { RenderPass, SimRenderer } from "../renderer";
+import { PGRID, precipGrid, PRESETS, RADAR_SITE, STORM_MOTION, stormState, type PresetName, type StormState } from "../../core/storm";
+import { bakeDensityFrag, bakeLightFrag, bakeSkyFrag, COMMON, depthKmFrag, FINE, fullscreenVert, GRID, volumeFrag } from "./shaders";
+import { makeNoiseTexture } from "./noise3d";
+import { createTornadoBaker } from "./torBake";
+import { applySkeleton, skeletonUniforms } from "./skeletonUniforms";
+import { debrisEcho as binDebris, type DebrisEcho, type RadarMode, type RadarScan } from "../../core/radar";
+import { createRadarClient } from "../../sim/radarClient";
+import { growthSimple, LCS, type Growth, type SimpleGrowth } from "../../core/storm";
+import { stormAt } from "../../core/storm/state";
+import { StormClock } from "../../sim/stormClock";
+import { StormHeading } from "../../sim/stormFrame";
+import { RadarSite } from "../../sim/radarSite";
+import { createSimpleClouds, debugKinds, type CloudEnv } from "./simpleClouds";
+import { FrameProfile } from "./frameProfile";
+
+export const stormParams = {
+  enabled: true,
+  preset: "Classic" as PresetName,
+  radar: "Reflectivity" as RadarMode,
+  structure: false,
+  /** Console switch: draw with the fine grid around the mesocyclone (compare with it off). */
+  fine: true,
+  volumeScale: 0.35, // clouds are soft and frame-blended: 35% looks like 50% at ~70% of the cost
+  /** "sim": the main sim's funnel (swirl aloft, ambient cloud base). "inflow": near-ground swirl
+   *  (corner-flow overshoot) and the wall cloud's base, the LCL of the air feeding the tornado. */
+  funnel: "inflow" as "sim" | "inflow",
+  /** Profiling switches (console only): skip one stage of the storm layer to time it. */
+  skip: { precip: false, grids: false, tornado: false, volume: false, hide: false, dens: false, light: false, sky: false },
+  /** Set by the storm layer: a world camera pose south-east of the storm, at the wall cloud. */
+  chaserView: null as null | (() => { position: { x: number; y: number; z: number }; target: { x: number; y: number; z: number } }),
+  /** Set by the storm layer: storm frame (km east, km up, km north) → world metres (console use). */
+  referenceView: null as null | (() => { position: { x: number; y: number; z: number }; target: { x: number; y: number; z: number } }),
+  debug: 0, // 1: composite shows the ground without the storm volume; 2: and without its shadow
+  /** Whole-storm life cycle (lifecycle.ts): off = the mature storm, driven by the tornado. */
+  lifecycle: new StormClock(),
+  lifeOverride: null as number | null, // debug: storm life stage 0..1 instead of the tornado's
+  debugV: [1, 1, 0, 0], // volume debug: step scale, rain scale, no erosion
+  afterRender: null as null | ((r: THREE.WebGLRenderer) => void),
+  toWorld: null as null | ((e: number, h: number, n: number) => { x: number; y: number; z: number }),
+  /** Simple renderer: parcel and shaft counts, ms of CPU per frame (console). */
+  info: null as null | (() => object),
+  /** Parcel mode: eighths of the coarse light grid baked per frame (8 = all, every frame). */
+  lightEighths: 2,
+  /** Parcel mode: rebuild the whole density grid every frame (false: an eighth per frame, as before). */
+  densFull: false, // the coarse density: all of it every frame (true), or interleaved halves
+  /** The frame profile (STORM-14, console): `profile.on = true`, then `profile.report()`. With the
+   *  storm off it times the plain render ("plain"), the baseline the storm's scene pass adds to. */
+  profile: null as FrameProfile | null,
+};
+
+const compositeFrag = /* glsl */ `
+  ${COMMON}
+  uniform sampler3D tLight, tLightF;
+  uniform sampler2D tScene, tDepth, tVol;
+  uniform mat4 uInvProj, uCamWorld, uW2S; // uW2S: world metres → storm frame km
+  uniform vec3 uSunW;
+  uniform float uLogFar, uExposure, uDbg;
+  uniform vec2 uVolSize; // the cloud layer's (low) resolution, pixels
+  uniform vec3 uFogCol;      // the sim's fog / sky colour (linear)
+  uniform vec2 uFogRange;    // the sim's fog near, far (m)
+  varying vec2 vUv;
+  vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+  void main() {
+    vec2 ndc = vUv * 2.0 - 1.0;
+    vec4 vp = uInvProj * vec4(ndc, 1.0, 1.0);
+    vec3 vd = normalize(vp.xyz / vp.w);
+    vec3 rd = normalize(mat3(uCamWorld) * vd);
+    float d = texture(tDepth, vUv).x;
+    vec3 bg;
+    vec3 fog = uFogCol * uExposure;
+    if (d >= 1.0 && rd.y >= 0.0) {
+      // sky: the sim's own sky colour at the horizon (so its fogged ground meets it), darker aloft
+      float up = max(rd.y, 0.0);
+      bg = mix(fog, vec3(0.14, 0.2, 0.32), pow(up, 0.6)); // exactly the fog at the horizon
+      float sd = max(dot(rd, uSunW), 0.0);
+      bg += vec3(1.0, 0.85, 0.6) * (pow(sd, 600.0) * 40.0 + pow(sd, 8.0) * 0.3);
+      // the low sun lighting the country beyond the storm: a warm band under the base toward the sun
+      vec2 rh = normalize(rd.xz + 1e-5), sh = normalize(uSunW.xz + 1e-5);
+      bg += vec3(1.0, 0.72, 0.45) * 0.15 * pow(max(dot(rh, sh), 0.0), 3.0) * exp(-up * 14.0);
+    } else if (d >= 1.0) {
+      // past the edge of the sim's ground: carry the ground on, fogged the way the sim fogs it
+      float dist = uCamWorld[3].y / max(-rd.y, 1e-4);
+      vec3 pw = uCamWorld[3].xyz + rd * dist;
+      vec3 ps = (uW2S * vec4(pw, 1.0)).xyz;
+      ps.y = 0.01;
+      vec3 uvw = toUVW(ps);
+      vec2 lt = vec2(1.0);
+      if (all(greaterThan(uvw.xy, vec2(0.0))) && all(lessThan(uvw.xy, vec2(1.0)))) lt = texture(tLight, uvw).rg;
+      if (uDbg > 1.5) lt = vec2(1.0);
+      // the sim's own ground colour (its average, measured through the same tone curve), shaded
+      // the way the composite shades the sim's ground, so the two meet without a seam
+      vec3 ground = vec3(0.0276, 0.0322, 0.0116) * uExposure * (0.55 + 0.45 * lt.r) * (0.85 + 0.15 * lt.g);
+      float ff = clamp((dist * max(-vd.z, 1e-4) - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0); // by view depth, like the sim
+      bg = mix(ground, fog, ff);
+    } else {
+      // the town as the sim drew it, in the storm's shadow
+      float w = exp2(d * uLogFar) - 1.0;
+      vec3 pw = uCamWorld[3].xyz + rd * (w / max(-vd.z, 1e-4));
+      vec3 ps = (uW2S * vec4(pw, 1.0)).xyz;
+      ps.y = max(ps.y, 0.01);
+      vec3 fu = toUVWFine(ps);
+      vec2 lt = vec2(1.0);
+      vec3 uvw = toUVW(ps);
+      if (uUseFine > 0.5 && inFine(fu)) lt = texture(tLightF, fu).rg;
+      else if (all(greaterThan(uvw.xy, vec2(0.0))) && all(lessThan(uvw.xy, vec2(1.0)))) lt = texture(tLight, uvw).rg;
+      // the sim already lights the town for an overcast day; the storm only adds its shadow
+      // shadow only the part the sim didn't fog (three.js fogs by view depth, linearly), so the
+      // sim's ground matches the ground carried on past its edge
+      float ffS = clamp((w - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0);
+      float shade = (0.55 + 0.45 * lt.r) * (0.85 + 0.15 * lt.g);
+      if (uDbg > 1.5) shade = 1.0;
+      bg = texture(tScene, vUv).rgb * uExposure * mix(shade, 1.0, ffS);
+    }
+    // Edge-aware upscaling: the cloud layer is traced at low resolution, each low-res pixel up to
+    // whatever its centre's ray hit. Take it only from the neighbouring low-res pixels that saw
+    // what this pixel sees (by depth): stretched plainly, a debris piece smaller than a low-res
+    // pixel cut a blocky hole in the cloud round itself (stair-stepped halos).
+    vec4 vol;
+    {
+      vec2 f = vUv * uVolSize - 0.5, b = floor(f), fr = f - b;
+      float z = d >= 1.0 ? 1e7 : exp2(d * uLogFar) - 1.0;
+      vec4 acc = vec4(0.0), best = vec4(0.0);
+      float ws = 0.0, bestE = 1e9;
+      for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
+        vec2 o = vec2(float(i), float(j));
+        vec2 u = (b + o + 0.5) / uVolSize;
+        float di = texture(tDepth, u).x;
+        float zi = di >= 1.0 ? 1e7 : exp2(di * uLogFar) - 1.0;
+        float e = abs(zi - z) / max(min(zi, z), 1.0);
+        vec2 wb2 = mix(1.0 - fr, fr, o);
+        float wgt = wb2.x * wb2.y * exp(-e * 30.0);
+        vec4 v = texture(tVol, u);
+        acc += v * wgt;
+        ws += wgt;
+        if (e < bestE) { bestE = e; best = v; }
+      }
+      vol = ws > 1e-4 ? acc / ws : best;
+    }
+    if (uDbg > 0.5) vol = vec4(0.0, 0.0, 0.0, 1.0); // debug: ground only
+    vec3 col = bg * vol.a + vol.rgb;
+    col = aces(col * 0.85);
+    gl_FragColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
+  }
+`;
+
+type Render = RenderPass;
+
+/** What the storm layer reads from the sim and drives in the view (in place of the POC's
+ *  `window.sim` and `window.view`). */
+export interface StormHost {
+  view: Pick<SimRenderer, "setRenderHook" | "setView">;
+  /** The sim's current settings: core radius (m), direction of travel (deg), cloud base (m). */
+  params(): { rMax: number; heading: number; cloudBase: number };
+  /** The sim's debris pieces (the radar's debris signature). */
+  debris(): Iterable<Piece>;
+  /** Spawn the sim's tornado (the life cycle reaching its tornado stage), from the start. */
+  spawnTornado(): void;
+}
+let host: StormHost;
+
+/** A camera pose, world metres. */
+export interface Pose {
+  position: { x: number; y: number; z: number };
+  target: { x: number; y: number; z: number };
+}
+/** A finished radar scan, for the scope (Spec 20). */
+export interface RadarFrame {
+  px: Uint8ClampedArray;
+  scan: RadarScan;
+  /** The camera, storm frame (km) and its view direction (rad from the storm frame's north). */
+  cam: { x: number; y: number; yaw: number };
+  /** The storm's stage and a one-line summary of the scan (the scope's tooltip). */
+  stage: string;
+  detail: string;
+}
+/** The storm panel's way in (src/ui/stormPanel.ts): the storm's settings and clock, and what the
+ *  storm reports each frame. */
+export interface StormControl {
+  readonly params: typeof stormParams;
+  /** Jump the storm clock (minutes) and rebuild the clouds at that time. */
+  seek(min: number): void;
+  /** Rebuild the clouds at the storm's current time (a new storm type, back to the mature storm). */
+  rebuild(): void;
+  /** Called each frame the storm draws, with its growth. */
+  onFrame: ((g: Growth) => void) | null;
+  /** Called when a radar scan is ready. */
+  onRadar: ((f: RadarFrame) => void) | null;
+  /** The sim's opening view (REND-17), once the storm has drawn a frame. */
+  startPose(): Pose | null;
+  /** The sim's tornado is on the ground: spawned and its lifetime not over (INST-20). */
+  tornadoOnGround(): boolean;
+}
+/** The scope's size (px). */
+export const RADAR_PX = 300;
+
+let rebuildRequested = false;
+let startSpawn: { x: number; z: number; dx: number; dz: number } | null = null;
+let curBase = 1200;
+let onGround = false; // from the last snapshot the storm drew
+const control: StormControl = {
+  params: stormParams,
+  seek(min) {
+    stormParams.lifecycle.seek(min, () => host.spawnTornado());
+    rebuildRequested = true;
+  },
+  rebuild() {
+    rebuildRequested = true;
+  },
+  onFrame: null,
+  onRadar: null,
+  tornadoOnGround: () => onGround,
+  startPose() {
+    if (!startSpawn) return null;
+    const v = startView({ x: 0, z: 0 }, { x: startSpawn.x, z: startSpawn.z }, { x: startSpawn.dx, z: startSpawn.dz }, curBase);
+    return { position: v.camera, target: v.target };
+  },
+};
+
+/** Draw the storm through the sim renderer's render hook (STORM-13). With the storm off the frame
+ *  is the plain render, with the sim's own clouds shown. */
+export function installStorm(h: StormHost): StormControl {
+  host = h;
+  let layer: ReturnType<typeof createLayer> | null = null;
+  h.view.setRenderHook(({ renderer, scene, camera, snapshot, render }) => {
+    const prof = (stormParams.profile ??= new FrameProfile((renderer.getContext?.() as WebGL2RenderingContext | undefined) ?? null));
+    if (!stormParams.enabled) {
+      hideSimClouds(scene, false);
+      prof.beginFrame();
+      prof.mark("plain");
+      prof.gpu("plain", () => render(scene, camera));
+      prof.endFrame();
+      return;
+    }
+    layer ??= createLayer(renderer, render);
+    layer.render(scene, camera, snapshot);
+  });
+  return control;
+}
+
+/** The sim's own flat cloud deck, wall-cloud disk, funnel mesh and dust-tracer sprites: replaced by
+ *  the volume (its debris cloud draws the lofted dust). The sim resets the funnel's and the
+ *  tracers' visibility every frame, so they only need hiding. */
+/**
+ * Ground apron: the sim's ground is a 12 km square. Past it, the same material (same farm
+ * texture, colour and lighting, fogged by three.js the same way) carries on as a ring out to
+ * APRON_HALF, drawn only in the storm pass, so there is no seam where the sim's ground ends.
+ */
+const APRON_HALF = 120_000; // m
+const APRON_FAR = 150_000; // m: camera far plane during the storm pass, to reach the apron's edge
+let apron: THREE.Mesh | null | undefined;
+function groundApron(scene: THREE.Scene): THREE.Mesh | null {
+  if (apron !== undefined) return apron;
+  let ground: THREE.Mesh | null = null;
+  scene.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (ground || !m.isMesh || !(m.material instanceof THREE.MeshLambertMaterial) || !m.material.map) return;
+    const b = new THREE.Box3().setFromObject(m);
+    if (b.max.x - b.min.x > 5000 && b.max.y - b.min.y < 1) ground = m;
+  });
+  if (!ground) return (apron = null);
+  const g = ground as THREE.Mesh;
+  const box = new THREE.Box3().setFromObject(g);
+  const half = (box.max.x - box.min.x) / 2;
+  const cx = (box.max.x + box.min.x) / 2, cz = (box.max.z + box.min.z) / 2;
+  const shape = new THREE.Shape([new THREE.Vector2(-APRON_HALF, -APRON_HALF), new THREE.Vector2(APRON_HALF, -APRON_HALF), new THREE.Vector2(APRON_HALF, APRON_HALF), new THREE.Vector2(-APRON_HALF, APRON_HALF)]);
+  shape.holes.push(new THREE.Path([new THREE.Vector2(-half, -half), new THREE.Vector2(-half, half), new THREE.Vector2(half, half), new THREE.Vector2(half, -half)]));
+  const geo = new THREE.ShapeGeometry(shape);
+  geo.rotateX(-Math.PI / 2); // shape y → world -z
+  // UVs as the sim's plane has them (0..1 over its square; the texture repeats via map.repeat),
+  // so the farm tiles continue in phase across the edge
+  const pos = geo.attributes.position!;
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    uv[2 * i] = (pos.getX(i) + half) / (2 * half);
+    uv[2 * i + 1] = (-pos.getZ(i) + half) / (2 * half);
+  }
+  geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  const src = g.material as THREE.MeshLambertMaterial;
+  const mat = new THREE.MeshLambertMaterial({ map: src.map, color: src.color });
+  apron = new THREE.Mesh(geo, mat);
+  apron.position.set(cx, box.max.y, cz);
+  apron.receiveShadow = g.receiveShadow;
+  apron.matrixAutoUpdate = false;
+  apron.updateMatrix();
+  return apron;
+}
+
+function hideSimClouds(scene: THREE.Scene, hide: boolean, deckOnly = false): void {
+  scene.traverse((o) => {
+    if ((o as THREE.Points).isPoints && hide && !deckOnly && ((o as THREE.Points).material as THREE.PointsMaterial).isPointsMaterial) {
+      o.visible = false;
+      return;
+    }
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const mat = m.material as THREE.Material & { uniforms?: Record<string, unknown>; map?: unknown; alphaMap?: unknown };
+    const deck = m.geometry.type === "PlaneGeometry" && (mat as THREE.MeshBasicMaterial).isMeshBasicMaterial && !!mat.map;
+    const wall = m.geometry.type === "CircleGeometry" && !!mat.alphaMap;
+    const funnel = !!mat.uniforms && "uSpin" in mat.uniforms && "uDust" in mat.uniforms;
+    if (deck || wall) m.visible = !hide;
+    if (funnel && hide && !deckOnly) m.visible = false;
+  });
+}
+
+function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
+  const quad = new THREE.PlaneGeometry(2, 2);
+  const fsCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  // Precip grid → texture (rain), and the radar.
+  const pGrid = new Float32Array(PGRID.n * PGRID.n);
+  const pRadar = new Float32Array(PGRID.n * PGRID.n); // the echo the radar sees (pGrid: the visible rain)
+  const pSlot = new Float32Array(PGRID.n * PGRID.n); // clear slot (model.ts precipFields)
+  const pHalf = new Uint16Array(PGRID.n * PGRID.n * 2); // rain, clear slot
+  const precipTex = new THREE.DataTexture(pHalf, PGRID.n, PGRID.n, THREE.RGFormat, THREE.HalfFloatType);
+  precipTex.minFilter = precipTex.magFilter = THREE.LinearFilter;
+
+  const make3D = (nx: number, ny: number, nh: number, rgba = false): THREE.WebGL3DRenderTarget => {
+    const rt = new THREE.WebGL3DRenderTarget(nx, ny, nh, { depthBuffer: false });
+    rt.texture.format = rgba ? THREE.RGBAFormat : THREE.RGFormat;
+    rt.texture.type = THREE.HalfFloatType;
+    rt.texture.minFilter = rt.texture.magFilter = THREE.LinearFilter;
+    rt.texture.wrapS = rt.texture.wrapT = rt.texture.wrapR = THREE.ClampToEdgeWrapping;
+    return rt;
+  };
+  // cloud, rain, and (parcel mode) how laminar the cloud is (smooth, not billowed)
+  const densRT = make3D(GRID.nx, GRID.ny, GRID.nh, true);
+  const lightRT = make3D(GRID.nx, GRID.ny, GRID.nh);
+  const densFineRT = make3D(FINE.n, FINE.n, FINE.nh, true);
+  // parcel mode: the parcels splatted into the coarse and the fine grid's layouts
+  const parcelRT = make3D(GRID.nx, GRID.ny, GRID.nh);
+  const parcelFineRT = make3D(FINE.n, FINE.n, FINE.nh);
+  const lightFineRT = make3D(FINE.n, FINE.n, FINE.nh);
+  // parcel mode: skylight at half horizontal resolution, ping-ponged and blended over frames
+  // (bakeSkyFrag). Full vertical resolution: at half, the anvil's dark interior bled onto its thin
+  // top surface as stains.
+  let skyA = make3D(GRID.nx / 2, GRID.ny / 2, GRID.nh);
+  let skyB = make3D(GRID.nx / 2, GRID.ny / 2, GRID.nh);
+  let skyReset = true;
+  let skyStill = 0;
+  let skyHalf = 0; // the sky layers baked this frame: even (0) or odd (1)
+
+  const sunS = new THREE.Vector3();
+  const U = {
+    uUseFine: { value: 1 },
+    uTime: { value: 0 },
+    uSun: { value: sunS },
+    uBaseH: { value: 1.3 },
+    uRainAnvil: { value: 0 },
+    uStriation: { value: 0.2 },
+    uTowerScale: { value: 1 },
+    uMesoAng: { value: 0 },
+    uMesoV: { value: 28 },
+    uTorVm: { value: 0 },
+    uTorRk: { value: 0.3 },
+    uRfd: { value: 0 },
+    tParcel: { value: parcelRT.texture },
+    tParcelF: { value: parcelFineRT.texture },
+    tSky: { value: skyA.texture },
+    ...skeletonUniforms(),
+    tNoise: { value: makeNoiseTexture() },
+    tPrecip: { value: precipTex },
+    tDens: { value: densRT.texture },
+    tLight: { value: lightRT.texture },
+    tDensF: { value: densFineRT.texture },
+    tLightF: { value: lightFineRT.texture },
+  };
+  const TOR = {
+    uTorA: { value: new THREE.Vector4() },
+    uTorB: { value: new THREE.Vector4() },
+    uTorC: { value: new THREE.Vector4() },
+    uSpin: { value: 0.5 },
+    uFunMode: { value: 1 },
+    uFunR: { value: new Array<number>(24).fill(0) },
+    uTorGrid: { value: new THREE.Vector4(0, 0, 1, 1) },
+  };
+  const torBaker = createTornadoBaker(renderer, renderOrig, U, TOR);
+
+  const bakeDensMat = new THREE.ShaderMaterial({ vertexShader: fullscreenVert, fragmentShader: bakeDensityFrag, depthTest: false, depthWrite: false, uniforms: { ...U, uLayerV: { value: 0 }, uFine: { value: 0 } } });
+  const bakeLightMat = new THREE.ShaderMaterial({ vertexShader: fullscreenVert, fragmentShader: bakeLightFrag, depthTest: false, depthWrite: false, uniforms: { ...U, uLayerV: { value: 0 }, uFine: { value: 0 } } });
+  const bakeSkyMat = new THREE.ShaderMaterial({ vertexShader: fullscreenVert, fragmentShader: bakeSkyFrag, depthTest: false, depthWrite: false, uniforms: { ...U, tSkyPrev: { value: null }, uLayerV: { value: 0 }, uSkySeed: { value: 0 }, uSkyBlend: { value: 1 } } });
+  const bakeMesh = new THREE.Mesh(quad, bakeDensMat);
+  const bakeScene = new THREE.Scene();
+  bakeScene.add(bakeMesh);
+  let bakeCursor = 0;
+  let densHalf = 0; // which interleaved half of the coarse density layers this frame rebuilds
+  let bakeStill = 0; // frames the storm has been unchanged (the bakes then stop)
+  let bakeKey = "";
+  let fineHalf = 0;
+  const bake = (eighths: number): void => {
+    const passes = [
+      [bakeDensMat, densRT, 0, GRID.nh],
+      [bakeDensMat, densFineRT, 1, FINE.nh],
+      [bakeLightMat, lightRT, 0, GRID.nh],
+      [bakeLightMat, lightFineRT, 1, FINE.nh],
+    ] as const;
+    // A still storm (paused, nothing changed) gives the same grids every frame: once they have all
+    // been rebuilt since the last change (16 frames covers every layer of every pass), stop
+    // rebuilding them. Paused, the bakes cost most of the frame for nothing (~26 fps vs ~78).
+    const key = `${stormParams.preset}|${stormParams.fine}|${stormParams.debugV.join(",")}|${debugKinds.mask}|${stormParams.densFull}|${stormParams.lightEighths}`;
+    bakeStill = clock.stormDt > 0 || skyReset || needWarm || key !== bakeKey || eighths > 1 ? 0 : bakeStill + 1;
+    bakeKey = key;
+    for (const [mat, rt, fine, nh] of bakeStill > 16 ? [] : passes) {
+      if (mat === bakeDensMat ? stormParams.skip.dens : stormParams.skip.light) continue;
+      bakeMesh.material = mat;
+      mat.uniforms.uFine!.value = fine;
+      // The fine grid (wall cloud, scud, funnel surroundings) is small and moves fast: all of it
+      // every frame, so its fragments move smoothly. The coarse grid: an eighth per frame.
+      const per = nh / 8;
+      // fine grid: half its layers each frame (all of it every 2 frames); coarse: an eighth
+      // coarse: interleaved (layers cursor, cursor+8, ...), so a storm changing faster than the
+      // grid refreshes (the life cycle's time-lapse) blurs slightly instead of showing in bands
+      // Parcel mode: the parcels move every frame (~0.1 km at x60), so a grid refreshed an eighth
+      // at a time held a lump's layers up to 8 frames apart, and its sunlit patches blinked as each
+      // layer caught up. The density bake is cheap here (a texture read and noise): all of it every
+      // frame, both grids; the light a quarter (coarse) and half (fine) per frame.
+      const parcels = true;
+      const isDens = mat === bakeDensMat;
+      let count = fine ? nh / 2 : eighths * per;
+      let start = fine ? ((fineHalf % 2) * nh) / 2 : bakeCursor;
+      if (parcels && isDens && !fine) {
+        // the whole grid every frame (densFull), or interleaved halves (even layers, then odd): a
+        // lump's layers at most one frame apart, at about two thirds of the frame cost (measured
+        // 23 -> ~30 fps at minute 48; the full rebuild was ~12 ms of a 43 ms frame)
+        count = stormParams.densFull ? nh : nh / 2;
+        start = 0;
+      } else if (parcels && isDens && stormParams.densFull) {
+        count = nh;
+        start = 0;
+      } else if (parcels && !fine) {
+        count = Math.min(nh, stormParams.lightEighths * eighths * per);
+      } else if (parcels && fine && stormParams.lightEighths >= 8) {
+        count = nh;
+        start = 0;
+      }
+      for (let k = 0; k < count; k++) {
+        const layer = parcels && isDens && !fine && !stormParams.densFull
+          ? 2 * k + densHalf
+          : fine ? (start + k) % nh : (start + (k % per) * 8 + Math.floor(k / per)) % nh;
+        mat.uniforms.uLayerV!.value = (layer + 0.5) / nh;
+        renderer.setRenderTarget(rt, layer);
+        renderOrig(bakeScene, fsCam);
+      }
+    }
+    bakeCursor = (bakeCursor + eighths) % 8;
+    fineHalf = 1 - fineHalf;
+    densHalf = 1 - densHalf;
+    // When the storm isn't moving (paused), stop re-randomising once settled: each new pattern
+    // blended in made the sky lighting shimmer, layer by layer, on a still storm.
+    skyStill = clock.stormDt > 0 || skyReset ? 0 : skyStill + 1;
+    // (paused: a true running mean over 64 updates, each weighted 1/n, so the per-voxel noise
+    // averages out; stopped after 24 frames of a 25 % blend it was left as a lattice of dots, one per
+    // ~1 km cell, across the sunlit tower and anvil from afar)
+    if (skyStill < 128 && !stormParams.skip.sky) {
+      // skylight: the half-resolution grid, a new random pattern each time, averaged into the last
+      // ones (15% new): no blotches, and smooth as the storm moves. Half its layers a frame (even,
+      // then odd) into the back buffer, swapped every second frame once both halves are in, so the
+      // grid shown is always one whole update: ~10 → ~5 ms of GPU at the reference size (STORM-14).
+      // Each layer still averages the same ~12 updates, over twice the frames (~0.4 s at 60 fps):
+      // the skylight under a storm changes over minutes.
+      const full = skyReset || eighths > 1;
+      bakeMesh.material = bakeSkyMat;
+      const su = bakeSkyMat.uniforms;
+      su.tSkyPrev!.value = skyA.texture;
+      su.uSkySeed!.value = (frame % 97) * 1.37; // a new pattern each frame (deterministic)
+      su.uSkyBlend!.value = skyReset ? 1 : skyStill > 0 ? 1 / (Math.floor(skyStill / 2) + 3) : 0.15;
+      skyReset = false;
+      for (let l = full ? 0 : skyHalf; l < skyB.depth; l += full ? 1 : 2) {
+        su.uLayerV!.value = (l + 0.5) / skyB.depth;
+        renderer.setRenderTarget(skyB, l);
+        renderOrig(bakeScene, fsCam);
+      }
+      if (full || skyHalf === 1) {
+        [skyA, skyB] = [skyB, skyA];
+        U.tSky.value = skyA.texture;
+        skyHalf = 0;
+      } else skyHalf = 1;
+    }
+  };
+
+  // Screen targets.
+  let sceneRT: THREE.WebGLRenderTarget;
+  let volRT: THREE.WebGLRenderTarget;
+  let volPrev: THREE.WebGLRenderTarget;
+  let depRT: THREE.WebGLRenderTarget; // the scene's distance per low-res pixel, this frame and last
+  let depPrev: THREE.WebGLRenderTarget;
+  let size = new THREE.Vector2(-1, -1);
+  let scale = -1;
+  const ensureTargets = (): void => {
+    const s = renderer.getDrawingBufferSize(new THREE.Vector2());
+    if (s.equals(size) && scale === stormParams.volumeScale) return;
+    size = s;
+    scale = stormParams.volumeScale;
+    sceneRT?.dispose();
+    volRT?.dispose();
+    volPrev?.dispose();
+    sceneRT = new THREE.WebGLRenderTarget(s.x, s.y, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(s.x, s.y) });
+    const o = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
+    const w = Math.ceil(s.x * scale);
+    const h = Math.ceil(s.y * scale);
+    volRT = new THREE.WebGLRenderTarget(w, h, o);
+    volPrev = new THREE.WebGLRenderTarget(w, h, o);
+    const od = { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false };
+    depRT?.dispose();
+    depPrev?.dispose();
+    depRT = new THREE.WebGLRenderTarget(w, h, od);
+    depPrev = new THREE.WebGLRenderTarget(w, h, od);
+    resetHistory = true;
+  };
+  let resetHistory = true;
+
+  const volMat = new THREE.ShaderMaterial({
+    vertexShader: fullscreenVert,
+    fragmentShader: volumeFrag,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      ...U,
+      ...TOR,
+      tTor: { value: torBaker.density },
+      tTorL: { value: torBaker.light },
+      tDepth: { value: null },
+      uInvProj: { value: new THREE.Matrix4() },
+      uCamWorld: { value: new THREE.Matrix4() },
+      uCamPos: { value: new THREE.Vector3() },
+      uFrame: { value: 0 },
+      tHist: { value: null },
+      uLogFar: { value: 0 },
+      uFogVol: { value: new THREE.Color() },
+      uFogVolKm: { value: new THREE.Vector2() },
+      uPrevViewProj: { value: new THREE.Matrix4() },
+      uHistW: { value: 0 },
+      tDepPrev: { value: null },
+      uDepPrevOn: { value: 0 },
+      uDbgV: { value: new THREE.Vector4(1, 1, 0, 0) },
+    },
+  });
+  // (shares the volume pass's camera and depth uniforms)
+  const depMat = new THREE.ShaderMaterial({
+    vertexShader: fullscreenVert,
+    fragmentShader: depthKmFrag,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: { tDepth: volMat.uniforms.tDepth!, uInvProj: volMat.uniforms.uInvProj!, uCamWorld: volMat.uniforms.uCamWorld!, uCamPos: volMat.uniforms.uCamPos!, uLogFar: volMat.uniforms.uLogFar! },
+  });
+  const depScene = new THREE.Scene();
+  depScene.add(new THREE.Mesh(quad, depMat));
+  const compMat = new THREE.ShaderMaterial({
+    vertexShader: fullscreenVert,
+    fragmentShader: compositeFrag,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      ...U,
+      tScene: { value: null },
+      tDepth: { value: null },
+      tVol: { value: null },
+      uInvProj: { value: new THREE.Matrix4() },
+      uCamWorld: { value: new THREE.Matrix4() },
+      uW2S: { value: new THREE.Matrix4() },
+      uSunW: { value: new THREE.Vector3() },
+      uLogFar: { value: 0 },
+      uExposure: { value: 1 },
+      uFogCol: { value: new THREE.Color() },
+      uFogRange: { value: new THREE.Vector2(2500, 12000) },
+      uDbg: { value: 0 },
+      uVolSize: { value: new THREE.Vector2(1, 1) },
+    },
+  });
+  const volScene = new THREE.Scene();
+  volScene.add(new THREE.Mesh(quad, volMat));
+  const compScene = new THREE.Scene();
+  compScene.add(new THREE.Mesh(quad, compMat));
+
+
+  // Storm frame: origin O (world m) and heading φ, from the sim's tornado.
+  const stormHeading = new StormHeading();
+  // The radar stands on the ground: put down once, ~50 km SW of the storm (model.ts RADAR_SITE), it
+  // stays there (world metres) while the storm moves past and turns with its track; it was carried
+  // along at a fixed offset in the storm's frame.
+  const radarSite = new RadarSite();
+  // The sim's lofted debris for the radar (its debris signature): src/core/radar/debris.ts
+  const DEB: DebrisEcho = { grid: new Float32Array(120 * 120), x0: 0, y0: 0, size: 12, n: 120 };
+  const debP = new THREE.Vector3();
+  const toStormKm = (x: number, y: number, z: number): [number, number] => {
+    debP.set(x, y, z).applyMatrix4(w2s); // km, storm frame (e, h, -n)
+    return [debP.x, -debP.z];
+  };
+  const debrisEcho = (site: [number, number], st: StormState): DebrisEcho | undefined => binDebris(host.debris(), toStormKm, site, st.torPos, DEB);
+  // the scan runs in a worker (Spec 20, RADAR-11); the scope is drawn when it comes back
+  const radar = createRadarClient();
+  let radarCam = { x: 0, y: 0, yaw: 0 };
+  const rot = new THREE.Matrix4();
+  const w2s = new THREE.Matrix4();
+  const s2w = new THREE.Matrix4();
+  const tmp = new THREE.Matrix4();
+  const sunW = new THREE.Vector3(-3000, 1500, 2000).normalize(); // the sim's sun (environment.ts)
+  const prevVP = new THREE.Matrix4();
+  const prevS2W = new THREE.Matrix4();
+  let havePrev = false;
+  let frame = 0;
+  let lastKey = "";
+  let lastTime = -1;
+  let radarAt = 0;
+  let precipPending = false;
+  let gridEpoch = 0; // bumped by a rebuild: grids the worker computed before it are dropped
+  let funnelInfo = "";
+
+  // Storm frame (km: east, up, -north) → world metres.
+  const toWorld = (e: number, h: number, n: number) => new THREE.Vector3(e, h, -n).applyMatrix4(s2w);
+  stormParams.toWorld = (e, h, n) => { const v = toWorld(e, h, n); return { x: v.x, y: v.y, z: v.z }; };
+  stormParams.chaserView = () => {
+    // ~6 km south-east of the mesocyclone at ground level, looking at the wall cloud: the tail
+    // cloud runs off to the right along the edge of the rain.
+    const p = toWorld(4.2, 0.02, -4.8);
+    const t = toWorld(0.9, 0.45, 0.6); // the wall cloud (structure: model.ts skeleton().wall)
+    return { position: { x: p.x, y: 20, z: p.z }, target: { x: t.x, y: t.y, z: t.z } };
+  };
+
+  stormParams.referenceView = () => {
+    // The classic view: 12 km south-east of the updraft, looking north-west. Updraft and wall
+    // cloud on the left, rain core on the right, the anvil overhead running off to the right.
+    const p = toWorld(1.6 + 8.5, 0.002, -0.5 - 8.5);
+    const t = toWorld(1.6, 2.2, 1.0);
+    return { position: { x: p.x, y: 2, z: p.z }, target: { x: t.x, y: t.y, z: t.z } };
+  };
+
+  // Whole-storm life cycle. The storm clock (minutes) runs time-lapse; when it reaches the tornado
+  // stage the sim's tornado is spawned and the clock follows the sim's own time 1:1 while it runs
+  // (so the damage physics is unchanged), then the time-lapse resumes. clock.animT drives the clouds'
+  // motion: a 6x time-lapse outside the tornado, the sim's time during it.
+  const clock = stormParams.lifecycle;
+  let lcLastReal = performance.now();
+  let needWarm = true; // the parcel clouds must be (re)built up to the storm's time
+  const spawnTornado = (): void => host.spawnTornado();
+  /** The storm clock's frame (src/sim/stormClock.ts). */
+  const lcStep = (snap: SimSnapshot): Growth => {
+    const now = performance.now();
+    const dtR = (now - lcLastReal) / 1000;
+    lcLastReal = now;
+    return clock.step(snap.time, snap.lifetime, dtR, spawnTornado);
+  };
+
+  /** The storm's structure at growth g: the preset scaled by how far the storm has grown (or decayed). */
+  const buildState = (g: Growth, life: number, preset: (typeof PRESETS)[PresetName], baseH: number) => {
+      // Phase 9: the storm at this point of its life, from src/core/storm (Spec 11)
+      const rMaxM = host.params().rMax;
+      const r = stormAt(g, life, preset, baseH, rMaxM);
+      U.uRfd.value = ((g as Partial<SimpleGrowth>).rfd ?? 0) * (1 - g.decay);
+      return r;
+  };
+  /** How far (km) the wall cloud hangs below the base (see wallGrow below). */
+  const wallLowerOf = (st: StormState, g: Growth): number => 0.5 * st.wallGrow * Math.min(1, 0.9 * st.preset.baseH) * (1 - Math.min(1, g.decay * 2));
+
+  // The simple renderer: cloud parcels (simpleClouds.ts) drawn straight into the sim's scene.
+  const clouds = createSimpleClouds();
+  let cpuMs = 0;
+  stormParams.info = () => {
+    let pmax = 0, smax = 0, sx = 0, sy = 0, sw = 0;
+    for (let i = 0; i < pGrid.length; i++) pmax = Math.max(pmax, pGrid[i]!);
+    for (let j = 0; j < PGRID.n; j++) for (let i = 0; i < PGRID.n; i++) {
+      const v = pSlot[j * PGRID.n + i]!;
+      smax = Math.max(smax, v);
+      if (v > 0.3) { const x = PGRID.x0 + (i + 0.5) * PGRID.size / PGRID.n, y = PGRID.y0 + (j + 0.5) * PGRID.size / PGRID.n; sx += x * v; sy += y * v; sw += v; }
+    }
+    // the clear slot: its peak strength, its centre and area (km, km^2) where it exceeds 0.3
+    const cell = (PGRID.size / PGRID.n) ** 2;
+    let area = 0; for (let i = 0; i < pSlot.length; i++) if (pSlot[i]! > 0.3) area += cell;
+    return { ...clouds.info(), cpuMs: +cpuMs.toFixed(2), pmax: +pmax.toFixed(2), slot: { max: +smax.toFixed(2), x: sw ? +(sx / sw).toFixed(1) : null, y: sw ? +(sy / sw).toFixed(1) : null, area: +area.toFixed(1) } };
+  };
+  /** Rebuild the parcel storm up to minute `min`: its last 40 storm minutes at 6 s steps. */
+  const warm = (min: number, torMin: number, baseH: number, torLife: number | null): void => {
+    clouds.reset(1);
+    // from 40 storm minutes before (before the start, the start's state: the cumulus already there)
+    for (let t = min - 40; t < min; t += 0.1) {
+      const gt = growthSimple(t, torMin, torLife);
+      const { pm, st } = buildState(gt, gt.life, PRESETS[stormParams.preset], baseH);
+      clouds.step(6, { g: gt, st, baseH, wallLower: 1.4 * wallLowerOf(st, gt), flank: pm.flank, precip: pGrid, slot: pSlot });
+    }
+  };
+
+  /** The simple renderer's frame: step the parcels, then draw them in the sim's own pass. */
+  /** Advance the parcel storm this frame (or rebuild it after a jump in time). */
+  const stepParcels = (snap: SimSnapshot, g: Growth, st: StormState, flank: number): CloudEnv => {
+    const baseH = st.preset.baseH;
+    // (the parcel wall cloud hangs deeper than the volume renderer's: up to ~0.7 km, a block)
+    const E: CloudEnv = { g: g as SimpleGrowth, st, baseH, wallLower: 1.4 * wallLowerOf(st, g), flank, precip: pGrid, slot: pSlot };
+    if (needWarm) {
+      const torMin = (snap.lifetime > 0 ? snap.lifetime : 370) / 60;
+      const lc = stormParams.lifecycle;
+      warm(lc.on ? lc.min : g.min, torMin, baseH, lc.on ? null : g.life);
+      needWarm = false;
+      skyReset = true;
+    } else {
+      const c0 = performance.now();
+      clouds.step(Math.min(clock.stormDt, 30), E);
+      cpuMs = performance.now() - c0;
+    }
+    return E;
+  };
+  return {
+    render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, snap: SimSnapshot): void {
+      const prof = stormParams.profile!;
+      prof.beginFrame();
+      prof.mark("state");
+      ensureTargets();
+      const tor = snap.tornado;
+      curBase = snap.cloudBase;
+      onGround = snap.time > 0 && (snap.lifetime <= 0 || snap.time < snap.lifetime);
+      if (!startSpawn) {
+        // (as the sim's first frame placed its camera: the spawn point and the track's direction)
+        const sp0 = Math.hypot(tor.velocity.x, tor.velocity.z);
+        startSpawn = { x: tor.center.x, z: tor.center.z, dx: sp0 > 1e-9 ? tor.velocity.x / sp0 : 1, dz: sp0 > 1e-9 ? tor.velocity.z / sp0 : 0 };
+      }
+      const preset = PRESETS[stormParams.preset];
+      // Lifecycle: the storm clock (the sim's tornado time drives the mature storm)
+      // a jump in the storm's time or a new storm (the panel): rebuild the clouds, and the echo at
+      // the new time before they are
+      if (rebuildRequested) {
+        rebuildRequested = false;
+        needWarm = true;
+        radarAt = -1e9;
+        gridEpoch++;
+      }
+      const g = lcStep(snap);
+      control.onFrame?.(g);
+      const life = stormParams.lifeOverride ?? g.life; // debug: force a life stage
+      // the base from the sim's setting: its snapshot keeps the old value until the sim steps (before
+      // the life cycle spawns the tornado it doesn't), and the storm was built on a 400 m base
+      const cbSet = host.params().cloudBase;
+      const { pm, st } = buildState(g, life, preset, cbSet / 1000);
+
+      // Heading: taken from the tornado's track as it starts, then held (src/sim/stormFrame.ts)
+      const heading = stormHeading.update(tor.velocity, host.params().heading, snap.time);
+      rot.makeRotationY(heading);
+      // Origin: the tornado sits at the storm-frame tornado position (torPos).
+      const tS = new THREE.Vector3(st.torPos[0] * 1000, 0, -st.torPos[1] * 1000).applyMatrix4(tmp.copy(rot).invert());
+      const O = new THREE.Vector3(tor.center.x - tS.x, 0, tor.center.z - tS.z);
+      w2s.makeScale(0.001, 0.001, 0.001).multiply(rot).multiply(tmp.makeTranslation(-O.x, 0, -O.z));
+      s2w.copy(w2s).invert();
+      if (stormHeading.set)
+        radarSite.place((e, n) => {
+          const v = new THREE.Vector3(e, 0, -n).applyMatrix4(s2w);
+          return { x: v.x, z: v.z };
+        });
+      sunS.copy(sunW).applyMatrix4(rot).normalize();
+
+      // Storm uniforms.
+      U.uTime.value = clock.animT;
+      U.uUseFine.value = stormParams.fine ? 1 : 0;
+      U.uBaseH.value = st.preset.baseH;
+      U.uRainAnvil.value = preset.ffcTall;
+      U.uStriation.value = pm.striation;
+      U.uTowerScale.value = pm.towerScale;
+      // The wall cloud hangs at the inflow's condensation level: rain-cooled, moister air whose
+      // LCL is ~125 m lower per °C less dew-point depression, typically 2-3 °C → ~45 % of the base
+      // height, at most 500 m (500 m under the 1.2 km base): 0.5·wallGrow km below it.
+      const wallGrow = st.wallGrow * Math.min(1, 0.9 * st.preset.baseH) * (1 - Math.min(1, g.decay * 2)); // gone in decay
+      U.uMesoAng.value = (clock.animT * st.mesoV * g.mesoK) / 1500;
+      U.uMesoV.value = st.mesoV * g.mesoK;
+      U.uTorVm.value = tor.vMax;
+      U.uTorRk.value = Math.max(tor.rMax, 1) / 1000;
+      U.uTop.value = g.towerTop;
+      U.uRainGround.value = g.rainGround;
+      U.uDecay.value = g.decay;
+      applySkeleton(U, st.sk);
+
+      // Tornado: the sim's condensation-funnel physics sets the radius at each height.
+      const cb = snap.cloudBase;
+      const R = Math.max(tor.rMax, 1);
+      // Condensation: Δp(r) ≥ ρ·g·(H − z). The sim takes Δp from the swirl aloft and H as the
+      // ambient cloud base. "inflow" takes the swirl near the ground (the wind model's overshoot,
+      // which is what makes the ground winds) and H as the wall cloud's base: the inflow feeding
+      // the tornado is moist, rain-cooled air that condenses lower, which is why wall clouds hang low.
+      const inflow = stormParams.funnel === "inflow";
+      const fs = inflow ? { ...tor, vMax: tor.vMax * tor.overshoot } : tor;
+      const lowering = 500 * wallGrow; // m, as the wall cloud hangs
+      const H = inflow ? cb - lowering : cb;
+      const bottom = funnelBottom(fs, H);
+      // in the life cycle the funnel shows only while the tornado stage runs
+      const on = tor.vMax > 1 && bottom < H - 10 && (!stormParams.lifecycle.on || clock.phase === "running");
+      let rMin = 1e9;
+      let rMaxF = 0;
+      for (let i = 0; i < 24; i++) {
+        const z = (i / 23) * cb;
+        // cap the flare at 2.2 R where it merges into the wall cloud (1.6 R made straight-sided cups)
+        // Parcels: above the condensation level (the wall cloud's bottom) the wall cloud is the
+        // cloud; the funnel runs only ~300 m up into it so the two join. Its flare is modest and
+        // never reaches past the wall cloud's edge (at its full 2.2 R up to the base, a wide
+        // tornado's funnel stuck out of the side of the wall cloud as a bright ragged mass).
+        const parcelWall = inflow;
+        const [wcx, wcy, wcr] = st.sk.wall;
+        const room = wcr - Math.hypot(st.torPos[0] - wcx, st.torPos[1] - wcy) - 0.15; // km
+        const cap = parcelWall ? Math.max(0.05, Math.min(1.3 * R / 1000, room)) * 1000 : 2.2 * R;
+        const r = on && z >= bottom && !(parcelWall && z > H + 300) ? funnelRadius(z, fs, H, cap) : 0;
+        TOR.uFunR.value[i] = r / 1000;
+        if (r > 0) rMin = Math.min(rMin, r);
+        rMaxF = Math.max(rMaxF, r);
+      }
+      TOR.uTorA.value.set(st.torPos[0], st.torPos[1], cb / 1000, 0);
+      (stormParams as unknown as { torPos: number[] }).torPos = [st.torPos[0], st.torPos[1]]; // (console debugging)
+      TOR.uTorB.value.set(Math.max(rMin, 15) / 1000, rMaxF / 1000, 1, on ? 1 : 0);
+      // Debris cloud: grows with the wind. For a strong tornado the lofted debris column rises
+      // to meet the condensation funnel's tip; a weak one only raises a low dust whirl.
+      const dustOn = Math.min(1, Math.max(0, (tor.vMax - 25) / 35));
+      const meet = Math.min(bottom + 80, cb * 0.9);
+      const dustTop = (0.12 * R + (meet - 0.12 * R) * Math.pow(dustOn, 0.7)) / 1000;
+      TOR.uTorC.value.set(R / 1000, dustTop, dustOn, 0);
+      TOR.uSpin.value = (tor.rotation * tor.vMax) / R;
+      funnelInfo = `funnel tip ${Math.round(bottom)} m · Δp ${(centralDeficit(fs) / 1000).toFixed(1)} kPa · base ${Math.round(H)} m`;
+
+      // Precip grid + radar, a few times a second.
+      prof.mark("rain+radar");
+      const now = performance.now();
+      if (!stormParams.skip.precip && (now - radarAt > 400 || frame === 0)) {
+        // The rain grid (~60 ms to compute): in the radar worker, which returns it with the scan a few
+        // frames later (Spec 20 v1.2); here only when the storm starts or jumps in time, where the
+        // parcels' rebuild needs it at once.
+        const now0 = frame === 0 || radarAt < 0;
+        radarAt = now;
+        if (now0) {
+          precipGrid(st, snap.time, pGrid, pSlot, pRadar);
+          precipPending = true; // uploaded when a bake pass starts (see below)
+        }
+        const cp = camera.position.clone().applyMatrix4(w2s);
+        const fwd = new THREE.Vector3();
+        camera.getWorldDirection(fwd).applyMatrix4(rot);
+        // the radar sees the sim's own tornado: its live peak speed aloft and core radius (with the
+        // spin-up and rope-out), outer decay and spin sense; none before it is spawned (time held at 0)
+        st.torV = snap.time > 0 ? tor.vMax : 0;
+        st.tor = { rMax: tor.rMax, alpha: tor.alpha, reach: outerReach(tor), rotation: tor.rotation };
+        (stormParams as unknown as { radarState: unknown }).radarState = st; // (console checks)
+        const site2 = radarSite.inStorm((x, z) => {
+          const v = new THREE.Vector3(x, 0, z).applyMatrix4(w2s);
+          return [v.x, -v.z];
+        });
+        radarCam = { x: cp.x, y: -cp.z, yaw: Math.atan2(fwd.x, -fwd.z) };
+        const epoch = gridEpoch;
+        radar.request(
+          { echo: pRadar, slot: pSlot, st, mode: stormParams.radar, site: site2, debris: debrisEcho(site2, st), rot: heading, W: RADAR_PX, H: RADAR_PX },
+          (px, scan, grids) => {
+            // (a grid asked for before a jump in time is stale: the rebuild made its own)
+            if (grids && epoch === gridEpoch) {
+              pGrid.set(grids.rain);
+              pSlot.set(grids.slot);
+              pRadar.set(grids.echo);
+              precipPending = true;
+            }
+            control.onRadar?.({ px, scan, cam: radarCam, stage: scan.st.stage, detail: `0.5° ${scan.mode} · ${stormParams.preset} · ${scan.st.stage} · ${funnelInfo}` });
+          },
+          now0 ? undefined : snap.time,
+        );
+        (stormParams as unknown as { radarSite: number[] }).radarSite = [+site2[0].toFixed(2), +site2[1].toFixed(2)]; // (console checks)
+      }
+
+      {
+        // the parcel storm, splatted into the volume's grids; the volume renderer does the rest
+        prof.mark("parcels");
+        const E = stepParcels(snap, g, st, pm.flank);
+        prof.mark("splat");
+        const d0 = performance.now();
+        prof.gpu("splat", () => {
+          clouds.draw();
+          clouds.splat(renderer, renderOrig, parcelRT, [GRID.e0, GRID.n0, GRID.e1 - GRID.e0, GRID.n1 - GRID.n0], (l) => GRID.htop * ((l + 0.5) / GRID.nh) ** 2);
+          if (stormParams.fine) clouds.splat(renderer, renderOrig, parcelFineRT, [FINE.e0, FINE.n0, FINE.size, FINE.size], (l) => (FINE.htop * (l + 0.5)) / FINE.nh);
+        });
+        cpuMs += performance.now() - d0;
+      }
+
+      // Bake the volume: everything at first, then 1/8 of the layers each frame.
+      // A new rain field goes to the GPU only as a bake pass starts: changed part-way through, the
+      // grid's slices baked before and after it disagreed and showed as horizontal stripes.
+      prof.mark("bake");
+      if (precipPending && (bakeCursor === 0 || frame === 0)) {
+        for (let i = 0; i < pGrid.length; i++) {
+          pHalf[2 * i] = THREE.DataUtils.toHalfFloat(pGrid[i]!);
+          pHalf[2 * i + 1] = THREE.DataUtils.toHalfFloat(pSlot[i]!);
+        }
+        precipTex.needsUpdate = true;
+        precipPending = false;
+      }
+      prof.gpu("bake", () => {
+        if (frame === 0) { bake(8); bake(8); } else if (!stormParams.skip.grids) bake(1);
+      });
+
+      // Haze: the sim's fog (2.5 → 12 km) suits its small town, but it washes a 12 km-tall storm
+      // 8–15 km away to flat grey. Visibility in a storm's inflow is often 20+ km, so on this page
+      // the haze starts at 4 km and only completes by 60 km (the volume and the ground use the same).
+      const hazeFog = scene.fog as THREE.Fog | null;
+      if (hazeFog) {
+        // parcel mode: the inflow air's long visibility (as the puffs had); at 60 km the whole
+        // storm seen from 30-40 km was washed to a flat pale grey and its rain core to a haze
+        hazeFog.near = 6000;
+        hazeFog.far = 150000;
+      }
+      // 1. the sim's scene, with its own clouds and funnel replaced by the volume
+      prof.mark("scene");
+      if (!stormParams.skip.hide) hideSimClouds(scene, true);
+      const bgSave = scene.background;
+      scene.background = null;
+      renderer.setRenderTarget(sceneRT);
+      // clear to the fog colour, not black: edge pixels the ground only partly covers are smoothed
+      // with the clear colour, and black drew a dark line along the edge of the sim's ground
+      const fogC = (scene.fog as THREE.Fog | null)?.color;
+      renderer.setClearColor(fogC ?? new THREE.Color(0x8793a0), 1);
+      renderer.clear();
+      const ap = groundApron(scene);
+      if (ap) scene.add(ap);
+      const farSave = camera.far;
+      camera.far = Math.max(farSave, APRON_FAR);
+      camera.updateProjectionMatrix();
+      prof.gpu("scene", () => renderOrig(scene, camera));
+      if (ap) scene.remove(ap);
+      scene.background = bgSave;
+      if (!stormParams.skip.hide) hideSimClouds(scene, false);
+
+      // 2. the storm volume (storm frame), with temporal accumulation
+      prof.mark("volume");
+      camera.updateMatrixWorld();
+      const logFar = Math.log2(camera.far + 1);
+      const vu = volMat.uniforms;
+      vu.tDepth!.value = sceneRT.depthTexture;
+      (vu.uInvProj!.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
+      (vu.uCamWorld!.value as THREE.Matrix4).multiplyMatrices(rot, camera.matrixWorld);
+      (vu.uCamPos!.value as THREE.Vector3).copy(camera.position).applyMatrix4(w2s);
+      vu.uLogFar!.value = logFar;
+      const sf = scene.fog as THREE.Fog | null;
+      if (sf) {
+        (vu.uFogVol!.value as THREE.Color).copy(sf.color).multiplyScalar(renderer.toneMappingExposure);
+        (vu.uFogVolKm!.value as THREE.Vector2).set(sf.near / 1000, sf.far / 1000);
+      }
+      (vu.uDbgV!.value as THREE.Vector4).fromArray(stormParams.debugV);
+      vu.uFrame!.value = frame++ % 64;
+      [volRT, volPrev] = [volPrev, volRT];
+      const key = `${stormParams.preset}|${stormParams.volumeScale}`;
+      if (key !== lastKey || snap.time < lastTime) resetHistory = true;
+      lastKey = key;
+      lastTime = snap.time;
+      vu.tHist!.value = volPrev.texture;
+      vu.uDepPrevOn!.value = resetHistory ? 0 : 1;
+      vu.uHistW!.value = resetHistory ? 0 : 0.85;
+      resetHistory = false;
+      // history reprojection: storm-frame metres → world → last frame's clip space
+      // The storm moves with the tornado, so a cloud point is fixed in the storm frame: map it
+      // through LAST frame's storm frame to find where it was on screen.
+      (vu.uPrevViewProj!.value as THREE.Matrix4).copy(prevVP).multiply(havePrev ? prevS2W : s2w).multiply(tmp.makeScale(0.001, 0.001, 0.001));
+      if (!stormParams.skip.tornado) prof.gpu("tornado", () => torBaker.bake());
+      vu.tDepPrev!.value = depPrev.texture;
+      renderer.setRenderTarget(volRT);
+      if (!stormParams.skip.volume) prof.gpu("volume", () => renderOrig(volScene, fsCam));
+      // this frame's scene distances, for next frame's history test
+      renderer.setRenderTarget(depRT);
+      prof.gpu("depth", () => renderOrig(depScene, fsCam));
+      [depRT, depPrev] = [depPrev, depRT];
+
+      // 3. composite to the screen
+      prof.mark("composite");
+      const cu = compMat.uniforms;
+      cu.tScene!.value = sceneRT.texture;
+      cu.tDepth!.value = sceneRT.depthTexture;
+      cu.tVol!.value = volRT.texture;
+      (cu.uVolSize!.value as THREE.Vector2).set(volRT.width, volRT.height);
+      (cu.uInvProj!.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
+      (cu.uCamWorld!.value as THREE.Matrix4).copy(camera.matrixWorld);
+      (cu.uW2S!.value as THREE.Matrix4).copy(w2s);
+      (cu.uSunW!.value as THREE.Vector3).copy(sunW);
+      cu.uLogFar!.value = logFar;
+      cu.uExposure!.value = renderer.toneMappingExposure;
+      const fogObj = scene.fog as THREE.Fog | null;
+      if (fogObj) {
+        (cu.uFogCol!.value as THREE.Color).copy(fogObj.color);
+        (cu.uFogRange!.value as THREE.Vector2).set(fogObj.near, fogObj.far);
+        cu.uDbg!.value = stormParams.debug;
+      }
+      renderer.setRenderTarget(null);
+      prof.gpu("composite", () => renderOrig(compScene, fsCam));
+      stormParams.afterRender?.(renderer);
+
+      prevVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      prevS2W.copy(s2w);
+      camera.far = farSave;
+      camera.updateProjectionMatrix();
+      havePrev = true;
+      prof.endFrame();
+    },
+  };
+}
