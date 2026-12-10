@@ -265,7 +265,7 @@ their simplifications are listed in the specs. In short:
   cloud microphysics or dynamics. One storm, no mergers or cyclic mesocyclones, no lightning.
 - **One rain field, at low level:** the rain aloft follows it.
 - **One-way for now:** the storm doesn't steer the tornado, and its RFD and outflow winds don't
-  reach the damage model (Phase 11). The tornado on the radar is the sim's own.
+  reach the damage model (Phase 12). The tornado on the radar is the sim's own.
 - **Radar:** one 0.5° tilt reading the low-level wind and rain at every range; fixed Nyquist
   27 m/s and beam width; no range folding, no ZDR; debris permittivities representative, not per
   material.

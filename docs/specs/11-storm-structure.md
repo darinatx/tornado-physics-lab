@@ -191,7 +191,7 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 - No lightning.
 - The rain field is two-dimensional (low level); the precipitation aloft follows it.
 - The storm doesn't steer the tornado yet, and RFD winds don't reach the ground's damage model;
-  both are Phase 11.
+  both are Phase 12.
 
 ## Decisions
 
