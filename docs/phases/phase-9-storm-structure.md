@@ -252,8 +252,9 @@ Preliminary:
       `phase-9-prelim`; pull request into `main`, merged when the user says so
 
 Final:
-- [ ] Validation (`validate-phase-9`) merged; every Phase 9 backlog item decided; "fix" items
-      merged
+- [x] Validation (`validate-phase-9`) merged; every Phase 9 backlog item decided; "fix" items
+      merged (2026-12-09: validation PR #30; BL-036 fixed in PR #33, BL-037 in PR #32; BL-038
+      deferred to Phase 12; BL-033 to BL-035 deferred to Phase 14)
 - [ ] User's final sign-off; tag `phase-9-done` on `main`
 
 ## Simplifications note
