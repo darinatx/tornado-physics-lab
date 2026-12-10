@@ -1,7 +1,7 @@
 # Phase 9 — Storm Structure
 
-Status: Ready to build (specs approved 2026-12-09). Moved ahead of richer houses and trees at the
-user's request, 2026-12-09.
+Status: Gate review. Preliminary sign-off 2026-12-09 (tag `phase-9-prelim`); validation and
+final sign-off to come. Moved ahead of richer houses and trees at the user's request, 2026-12-09.
 
 ## Goal
 
@@ -248,8 +248,8 @@ Preliminary:
 - [x] Slice E, profiling: STORM-14 measured; hotspots with estimated and confirmed gains
 - [x] `npm run verify:fast` passes
 - [x] Specs updated to match, simplifications note and retro written; README updated
-- [ ] User's preliminary sign-off; tag `phase-9-prelim`; pull request into `main`, merged when
-      the user says so
+- [x] User's preliminary sign-off (2026-12-09, after a guided walk of the demo); tag
+      `phase-9-prelim`; pull request into `main`, merged when the user says so
 
 Final:
 - [ ] Validation (`validate-phase-9`) merged; every Phase 9 backlog item decided; "fix" items
