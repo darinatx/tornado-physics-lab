@@ -54,7 +54,7 @@ do with 100–500 m cells):
 
 For the default town (lots ~23 × 47 m, one-story houses, 10% empty lots), λp ≈ 0.10,
 λf ≈ 0.04 and h ≈ 4 m, giving z₀ = 0.18–0.22 m (β ≈ 0.20; measured, seed 1): suburban without
-trees (published suburban values with trees run 0.3–0.5 m; Phase 10 adds the trees).
+trees (published suburban values with trees run 0.3–0.5 m; Phase 11 adds the trees).
 
 ### From z₀ to the wind profile
 
@@ -142,7 +142,7 @@ detail zone) receive a field once and then only its version.
 ### Ground cover (Spec 06)
 
 The ground is drawn by cover, with no roads, road edges or section lines in any texture
-(roads come with city generation, Phase 14):
+(roads come with city generation, Phase 15):
 
 - **Farmland** (open country): today's field patchwork and crop rows, without its section-line
   roads.
@@ -298,14 +298,14 @@ All values go in `src/config/terrain.ts`.
 - One fetch length for every height in the friction layer (real adjustment is faster near the
   ground and slower higher up).
 - No displacement height: the profile starts at the ground, not at d. For one-story houses d is
-  about 1 m; it will matter for urban buildings (Phase 12).
+  about 1 m; it will matter for urban buildings (Phase 13).
 - Frontal density is averaged over wind directions rather than taken for each one.
 - No local speed-up or sheltering between individual buildings (Spec 01): roughness changes the
   mean profile over an area, not the flow around each house.
-- No trees until Phase 10; they will add to z₀ through the same model (trees are the main reason
+- No trees until Phase 11; they will add to z₀ through the same model (trees are the main reason
   real suburbs reach 0.3–0.5 m).
 - No roads, water, woods or terrain height (hills, valleys); roads and zoning come with city
-  generation (Phase 14).
+  generation (Phase 15).
 
 ## Validation note
 

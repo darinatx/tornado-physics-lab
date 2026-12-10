@@ -197,6 +197,8 @@ Development runs in phases, each ending with a demo and a sign-off. Phases 1–9
   (reflectivity, velocity, correlation coefficient with the debris signature).
 
 Up next:
+- **Mobile friendly:** the whole app on phones and tablets, by touch, with quality scaled to
+  the device.
 - **Richer houses and trees:** trusses, porches, chimneys, room contents, and trees that
   snap and uproot.
 - **The storm steering the tornado:** its track and life cycle, damaging rear-flank winds, and
