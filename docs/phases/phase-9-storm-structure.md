@@ -1,7 +1,7 @@
 # Phase 9 — Storm Structure
 
-Status: Gate review. Preliminary sign-off 2026-12-09 (tag `phase-9-prelim`); validation and
-final sign-off to come. Moved ahead of richer houses and trees at the user's request, 2026-12-09.
+Status: Done. Preliminary sign-off 2026-12-09 (tag `phase-9-prelim`); final sign-off 2026-12-09
+(tag `phase-9-done`). Moved ahead of richer houses and trees at the user's request, 2026-12-09.
 
 ## Goal
 
@@ -252,9 +252,10 @@ Preliminary:
       `phase-9-prelim`; pull request into `main`, merged when the user says so
 
 Final:
-- [ ] Validation (`validate-phase-9`) merged; every Phase 9 backlog item decided; "fix" items
-      merged
-- [ ] User's final sign-off; tag `phase-9-done` on `main`
+- [x] Validation (`validate-phase-9`) merged; every Phase 9 backlog item decided; "fix" items
+      merged (2026-12-09: validation PR #30; BL-036 fixed in PR #33, BL-037 in PR #32; BL-038
+      deferred to Phase 12; BL-033 to BL-035 deferred to Phase 14)
+- [x] User's final sign-off; tag `phase-9-done` on `main` (2026-12-09)
 
 ## Simplifications note
 

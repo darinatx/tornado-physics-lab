@@ -29,7 +29,7 @@ function storm(preset: PresetName, min: number, torV: number, opts: { rMax?: num
   const { st } = stormAt(g, g.life, PRESETS[preset], PRESETS[preset].baseH, rMax);
   if (opts.noBall) st.torStrength = 0; // the storm model's own tornado strength (it draws the precip field's ball)
   st.torV = torV;
-  st.tor = { rMax, alpha: 0.6, reach: 3000, rotation: 1 };
+  st.tor = { rMax, alpha: 0.6, reach: 1.5, rotation: 1 };
   const vis = new Float32Array(N), slot = new Float32Array(N), echo = new Float32Array(N);
   precipGrid(st, 0, vis, slot, echo);
   return { st, echo, slot };
