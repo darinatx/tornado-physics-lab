@@ -201,8 +201,8 @@ Up next:
   the device.
 - **Richer houses and trees:** trusses, porches, chimneys, room contents, and trees that
   snap and uproot.
-- **The storm steering the tornado:** its track and life cycle, damaging rear-flank winds, and
-  multi-vortex tornadoes.
+- **The storm steering the tornado:** its track and life cycle, damaging rear-flank winds,
+  multi-vortex tornadoes, and debris lofted high into the storm, as real tornadoes do.
 - **More building types:** from mobile homes to skyscrapers.
 - **Performance work** (the storm's GPU cost first), **city generation, replay.**
 
