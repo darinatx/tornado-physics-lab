@@ -1,6 +1,6 @@
 # Spec 20 — Radar
 
-Status: Approved (v1.3) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
+Status: Approved (v1.4) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
 below (CLAUDE.md rule 1).
 
 Describes the radar the proof of concept built (`poc/storm/radar.ts`, local branch
@@ -35,7 +35,8 @@ measures it.
 - From the storm's precipitation grid: dBZ = 8 + 62 (1 − e^(−1.5 P)), with a few dB of bin-to-bin
   speckle.
 - Three-body scatter spike: a 60+ dBZ hail core throws a faint 5–20 dBZ spike radially beyond it.
-- Lofted debris adds its own echo (the debris ball), below.
+- Lofted debris adds its own echo (the debris ball), below. It is the only debris echo: the
+  precipitation grid has no debris term, so a tornado with nothing lofted adds no echo.
 - Displayed from 5 dBZ on the standard scale.
 
 ### Clear-air echo
@@ -102,7 +103,8 @@ for, binned on a 100 m grid round the tornado:
   as SNR falls.
 - **RADAR-09** Debris signature: computed from the sim's airborne pieces by the stated
   backscatter and beam weighting (pieces low in the beam's pattern count for less); with no
-  airborne debris, there is none; over a destroyed town the tornado shows a coherent low-CC area
+  airborne debris, there is none (reflectivity at the tornado is the rain's alone, whatever the
+  tornado's strength); over a destroyed town the tornado shows a coherent low-CC area
   (< 0.5 at its core) with reflectivity raised by over 10 dB.
 - **RADAR-10** Velocity texture: turbulence and estimate noise as stated; the noise grows as SNR
   falls.
@@ -136,10 +138,18 @@ for, binned on a 100 m grid round the tornado:
 - **North-up scope:** the POC drew the scope in the storm frame, which is turned to the storm's
   heading; real scopes are north-up, so the moved code rotates the drawing (one change from the
   POC).
+- **No drawn debris ball** (v1.4, BL-037): the storm POC's precipitation field added a ~40 dBZ
+  ball at the tornado from the storm's own tornado stage, with or without debris, and with rain's
+  CC. Removed: the sim's airborne pieces make the debris ball and its low CC (Debris signature),
+  so an open-country tornado shows no ball, as real ones over open country show little.
 - **Continuity unfolding over reference-wind unfolding:** unfolding toward the storm-scale wind
   erased the couplet in the POC; continuity is what operational dealiasing does.
 
 ## Changelog
+
+- v1.4 (2026-12-09, BL-037): the precipitation grid's drawn debris ball removed; the debris echo
+  comes only from the sim's airborne pieces (RADAR-09 states it). Phase 9 validation found a
+  ~40 dBZ ball at the tornado with no debris, rain-like CC (`tests/validation/storm-radar.test.ts`).
 
 - v1.3 (2026-12-10, Phase 9 pull request): RADAR-11's 1 ms main-thread budget is checked alone
   in `tests/validation/radar-cost.test.ts` (as TERR-13's budgets are); the unit test checks that
