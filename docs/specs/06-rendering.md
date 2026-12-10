@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.20) — Phases 1–4, 9
+Status: Approved (v1.21) — Phases 1–4, 9, 10
 
 ## Purpose
 
@@ -206,6 +206,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 - Tracers are massless dust. Inertial debris is Spec 04.
 - No buildings in Phase 1.
 - Visual checks (does it look right, frame rate) are demo checklist items, not unit tests.
+- Quality tiers (pixel ratio, cloud resolution and steps, bake rates, particle caps, shadows)
+  and touch gestures for the camera are [Spec 21](21-mobile.md); High is this spec's picture.
 
 ## Decisions
 
@@ -241,6 +243,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.21 (2026-12-09): quality tiers and the touch camera moved to Spec 21 (Phase 10); this
+  spec's picture is the High tier.
 - v1.20 (Phase 9 slice B): a render hook (`setRenderHook`) through which the storm layer
   (Spec 11) draws each frame: it renders the sim's scene into its own targets and composites the
   storm over it, replacing the POC's wrap of `WebGLRenderer.render`. With the storm off the frame

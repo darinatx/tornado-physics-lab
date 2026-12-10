@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.20) — Phases 1–4, 9
+Status: Approved (v1.21) — Phases 1–4, 9, 10
 
 ## Purpose
 
@@ -216,7 +216,8 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 
 ## Simplifications / out of scope
 
-- No mobile layout in Phase 1.
+- Small screens and touch (layout modes, bottom sheet and drawer, tap to inspect, gestures)
+  are [Spec 21](21-mobile.md) (Phase 10); this spec's layout is its Wide mode.
 
 ## Decisions
 
@@ -247,6 +248,8 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 
 ## Changelog
 
+- v1.21 (2026-12-09): the mobile layout and touch interaction moved to Spec 21 (Phase 10);
+  this spec's layout is Spec 21's Wide mode.
 - v1.20 (Phase 9 gate prep): INST-20. Found walking the demo: a tornado spawned in Mature storm
   kept running after switching to Full life cycle (its funnel hidden, its damage and radar
   couplet not), until the life cycle's own spawned at minute 58.

@@ -1,0 +1,266 @@
+# Spec 21 — Mobile and touch
+
+Status: Approved (v1.0) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
+feature reachable, scaled down on weaker devices). Technical choices are made below
+(CLAUDE.md rule 1).
+
+## Purpose
+
+The app works on phones and tablets, in portrait and landscape: the town sim with the storm and
+radar, the inspectors, the storm report and the structure lab. Panels fit the screen, every
+control works by touch, and the picture scales to what the device's GPU can hold. The
+simulation does not change: a run on a phone gives the same results as the same run on a
+laptop. A slower device shows it the way a slow laptop does, in slow motion with the sim-rate
+readout, never with different physics.
+
+Today (measured 2026-12-09): no layout rules for small screens (the lil-gui control panel covers
+most of a 375 px phone and overlaps the readout, radar and hints); touch is one-finger pan and
+two-finger pinch only, and the keyboard's turn, tilt and height keys have no touch equivalent;
+inspection is by mouse hover; the storm layer takes 25–27.5 ms of GPU per 1080p frame on an
+Apple M5 (BL-033), far beyond a phone.
+
+## Model
+
+### Layout modes
+
+The mode comes from the viewport's CSS size and the primary pointer (`matchMedia`), never from
+the user-agent string, and is recomputed on resize and orientation change.
+
+| Mode | When | Layout |
+|---|---|---|
+| **Wide** | width ≥ 1024 px | Today's layout, unchanged: left column (readout, pins), control panel on the right, bottom column (hint, status), radar bottom-left. |
+| **Medium** | 600 ≤ width < 1024 px, height ≥ 500 px | The same arrangement, narrower: left column 240 px, control panel 280 px; the radar card shrinks to fit the space left between them. |
+| **Compact** | width < 600 px (phones in portrait) | Full-screen 3D view. A compact readout strip at the top (EF rating, wind, stage). The control panel lives in a **bottom sheet** with three heights (peek, half, full). The radar is a floating card, toggled from the sheet's peek bar. |
+| **Landscape compact** | height < 500 px (phones sideways) | Full-screen 3D view; the compact readout top-left; the control panel in a **side drawer** on the right (min(340 px, 45% of the width)), opened from an edge tab; the radar card top-right when the drawer is closed. |
+
+Rules in every mode:
+- **No overlap.** Panels never cover each other (Spec 07 v1.10's columns). In the compact modes
+  the sheet or drawer covers the 3D view only; the readout, radar card and hints move or hide to
+  stay clear of it.
+- **The peek bar** (compact) keeps the run controls always in reach: ▶/⏸, 🌪 Spawn or ↻ Restart,
+  the speed, and buttons to open the radar card and the report.
+- **Safe areas.** Content stays inside `env(safe-area-inset-*)` (notch, rounded corners, home
+  bar), with `viewport-fit=cover`.
+- **Touch sizing.** With a coarse primary pointer, every control's hit area is at least 44 ×
+  44 CSS px (Apple HIG; WCAG 2.5.5), and text is at least 12 px. lil-gui is kept and resized
+  through its CSS variables (row height, font size), not replaced.
+- **No hover-only information.** Everything shown on hover (tooltips, the probe) is also
+  reachable by tap (below). Panel help text that is a `title` tooltip on desktop gets an ⓘ tap
+  target on touch.
+- **The keyboard hint** (WASD, arrows) is replaced on touch by a short gesture hint, shown until
+  the first gesture, and a ? button that shows it again.
+- **Orientation change** keeps the sim running, the camera pose and the panel state (open
+  sections, sheet height); the view resizes within one frame.
+
+The **storm report** is a scrolling page: one column below 600 px; wide tables scroll sideways
+in their own box; the track map fits the width and can be pinch-zoomed inside the report.
+The **structure lab** uses the same modes and the same sheet or drawer for its panel.
+
+### Touch
+
+On the 3D canvas, `touch-action: none` (the browser neither scrolls nor zooms the page); in the
+sheet, drawer and report, the browser scrolls as usual.
+
+| Gesture | Action | Desktop equivalent |
+|---|---|---|
+| One-finger drag | slide over the ground (pan) | left-drag |
+| Pinch | move toward / away from the point between the fingers | wheel (zoom to cursor) |
+| Two-finger twist | turn the camera in place (yaw) | right-drag sideways, ←/→ |
+| Two-finger drag up/down (fingers moving together) | tilt the view (pitch) | right-drag up/down, Q/E |
+| Tap | inspect and pin (probe, house inspector) | hover + click |
+| Tap after 📍 Pick detail spot | place the detail spot | click |
+| Tap in the lab after 🎯 fire | fire the launcher at that surface | click |
+| Double-tap | fly the camera to the tapped point (ground or house) | — |
+
+- **One gesture at a time.** A two-finger gesture is classified by its first ~10 px of
+  movement into pinch, twist or tilt from the change in finger spacing, angle and midpoint, then
+  locked until the fingers lift (so a pinch doesn't also turn). Thresholds in `src/config`.
+- **Tap vs drag.** A touch that moves less than 8 px and lifts within 300 ms is a tap; anything
+  else is a drag and never probes or pins.
+- **Camera height:** pinch changes distance along the view ray, as the wheel does; the floors
+  that keep the camera above ground apply as on desktop (Spec 06).
+- **Moving the camera stops follow,** as on desktop.
+- **Pins on touch.** A tap pins; the pinned card has a ✕; tapping the ground elsewhere moves the
+  pin. In the compact modes the pinned card shows in the sheet's peek area instead of over the
+  view.
+- **Exports** (report PDF, JSON, CSV; debris recordings): through the Web Share API with a file
+  where the browser offers it (iOS, Android), else a normal download. PDF is the browser's print
+  sheet, as on desktop.
+
+### Quality tiers
+
+Render-only. A tier sets how the picture is drawn; it never changes the simulation, its
+timestep, its random draws or what the report records about the storm. All tiers draw every
+feature (no feature is switched off): they draw it at lower resolution or with fewer samples.
+
+| Setting | High | Medium | Low |
+|---|---|---|---|
+| Pixel ratio (cap) | min(device, 2) | min(device, 1.5) | 1 |
+| Cloud volume march resolution (× drawing buffer) | 0.35 | 0.25 | 0.18 |
+| Cloud march steps (× High) | 1 | 0.75 | 0.5 |
+| Density and skylight bake rate | every frame (skylight: half the layers) | every 2nd frame | every 3rd frame |
+| Rain and hail particles drawn | all | 50% | 25% |
+| Dust tracers drawn (cap) | 40,000 | 20,000 | 10,000 |
+| Shadows | on | on, half map size | off |
+| Radar scope image | full | full | half size, same bins |
+
+- **High is today's picture,** unchanged, and the default in Wide mode with a fine pointer. On
+  touch devices the starting tier comes from a measured frame test.
+- **Frame test:** the first ~2 s after the scene loads, the storm drawn at High; the median GPU
+  frame (or, where GPU timing isn't available, the median frame interval) picks the tier whose
+  estimated frame fits the target.
+- **Governor:** keeps the target frame rate. If the frame's median over 3 s is more than 15%
+  over the target, it steps down one tier; if it is under 60% of the target's frame time for
+  10 s, it steps up one. At most one change per 10 s, so it doesn't oscillate.
+- **Target frame rate:** 60 fps in Wide and Medium with a fine pointer (Spec 00); **30 fps** on
+  touch devices, with the redraw capped at 30 fps there. Mobile GPUs throttle under sustained
+  load and the battery and heat matter on a phone; 30 fps is the usual target for heavy 3D on
+  phones. The fixed physics timestep is untouched: the sim advances by real time whatever the
+  frame rate (Spec 08).
+- **The user can override:** Quality (Auto, High, Medium, Low) in the Display section. A manual
+  pick turns the governor off.
+- **Reduced drawing is honest:** fewer particles drawn means drawn ones stand for more (rain
+  and dust opacity are scaled so the curtain reads the same density), never a different storm.
+  Debris pieces are never culled by tier: every flying piece the sim has is drawn (Spec 06).
+
+### Simulation cost on slower devices
+
+The physics runs as it does on desktop (main thread, workers for heavy debris, the detail zone
+and the radar). When a device can't keep real time, the sim slows down as it does today, and the
+existing sim-rate readout says so. The detail zone only runs where the user places it, as now.
+If the reference phone can't hold real time in the default EF4 town pass without a detail spot,
+that finding goes to the user in slice C as a scope question (what they would trade), not a
+silent change.
+
+### Device robustness
+
+- **WebGL context loss** (common on mobile under memory pressure or after backgrounding): the
+  page shows "Restoring the view…", and on `webglcontextrestored` rebuilds its GPU resources
+  (textures, render targets, the storm's bakes) from the sim's state. The sim keeps running
+  throughout; no reload, no lost run.
+- **Backgrounding:** while the page is hidden the sim pauses (the sim clock doesn't jump when
+  it returns), the radar worker stops requesting scans, and the camera and panels come back as
+  they were.
+- **Memory:** GPU textures and render targets are counted (an in-app tally of bytes allocated
+  per tier). Low must fit a measured budget on the reference phone (set in slice C; working
+  figure ≤ 300 MB GPU). The pass condition is the sustained run below without the browser
+  reloading or killing the tab.
+
+### Reference devices
+
+- **Phone:** a mid-range phone from 2022–2024 (Apple A15/A16 class, e.g. iPhone 13–15; or a
+  Pixel 7a-class Android). Safari on iOS and Chrome on Android.
+- **Tablet:** a base iPad (A14, 10th generation) or an M1 iPad Air.
+- Checked on real devices through the dev server on the local network (`vite --host`); layout
+  and touch logic also checked in the browser's device emulation.
+
+## Interface
+
+- `src/ui/layout.ts`: `layoutMode({ width, height, coarse }) → "wide" | "medium" | "compact" |
+  "landscape"`; applies the mode as a class on `<body>`; the sheet and drawer.
+- `src/ui/touch.ts`: the gesture classifier (pure: touch points over time → pan, pinch, twist,
+  tilt, tap, double-tap) and its binding to the renderer's camera.
+- `src/render/quality.ts`: `QUALITY_TIERS` (the table above, in `src/config/render.ts`), the frame
+  test and the governor (pure: frame times → tier), and `applyTier(view, tier)`.
+- The renderer exposes the per-tier knobs (pixel ratio, storm volume scale and steps, bake rate,
+  particle and tracer caps, shadow size, radar image size) and a GPU-bytes tally.
+- Panel: Display → Quality (Auto, High, Medium, Low); the current tier shown beside Auto.
+
+## Parameters
+
+In `src/config/render.ts` (`MOBILE`, `QUALITY_TIERS`), each with unit and source:
+breakpoints (600, 1024 px width; 500 px height), touch target 44 px (Apple HIG, WCAG 2.5.5),
+tap slop 8 px and 300 ms, gesture lock 10 px, governor thresholds (+15% / 60%, 3 s and 10 s
+windows, 10 s between changes), target frame rates (60, 30 fps), the tier table.
+
+## Acceptance criteria
+
+- **MOB-01**: `layoutMode` gives Wide at ≥ 1024 px width, Medium from 600 to 1023 px with height
+  ≥ 500 px, Compact below 600 px, and Landscape compact below 500 px height, for both pointer
+  types; the boundaries are exact.
+- **MOB-02**: In each mode, at 360 × 740, 375 × 812, 740 × 360, 768 × 1024, 1024 × 768 and
+  1920 × 1080, the laid-out panels (readout, control panel or sheet, radar card, hints, status)
+  don't overlap each other and lie inside the safe area (checked on the layout's computed
+  rectangles).
+- **MOB-03**: With a coarse pointer, every interactive control in the main panel, storm panel,
+  lab panel and peek bar has a hit area at least 44 × 44 px, and no text is below 12 px.
+- **MOB-04**: Wide mode with a fine pointer produces today's layout: the same rectangles as
+  before this spec at 1920 × 1080 and 1280 × 800.
+- **MOB-05**: The gesture classifier gives pan for one moving finger, and pinch, twist or tilt
+  for two from their first 10 px of movement, then keeps that class until the fingers lift;
+  recorded synthetic gestures of each kind classify correctly, and a pinch with a few degrees of
+  incidental rotation does not turn the camera.
+- **MOB-06**: A touch under 8 px of movement and 300 ms is a tap and pins; any longer or larger
+  touch is a drag and never pins or places the detail spot; a double tap flies to the point.
+- **MOB-07**: Every keyboard-only camera action (turn, tilt, height) has a touch gesture that
+  produces the same camera change as the key for the same amount of input (a twist of θ turns
+  by the same yaw as the turn keys over the matching time).
+- **MOB-08**: Quality tiers are render-only: the benchmark scenes' fingerprints are the same
+  under High, Medium and Low, and a seeded run's storm record (Spec 16) is identical across tiers.
+- **MOB-09**: The governor steps down after 3 s of median frames more than 15% over the target,
+  steps up after 10 s under 60% of it, changes at most once per 10 s, and doesn't oscillate on
+  a frame-time trace that sits at the boundary.
+- **MOB-10**: The frame test picks the highest tier whose estimated frame time fits the target,
+  from a recorded set of frame-time samples; a manual Quality pick turns the governor off.
+- **MOB-11**: High's settings equal today's (pixel ratio cap 2, volume scale 0.35, today's step
+  count, bake rates and caps); each lower tier lowers each setting or keeps it, never raises one.
+- **MOB-12**: Fewer particles drawn keeps the curtain's look: the rain and dust opacity at each
+  tier scale so drawn count × per-particle opacity stays within 10% of High's.
+- **MOB-13**: After a WebGL context loss and restore, the view redraws the current sim state
+  (the same houses, debris, storm stage) and the sim's time and state are as if no loss had
+  happened.
+- **MOB-14**: While the page is hidden the sim doesn't advance; on return the sim clock resumes
+  from where it stopped (no jump up to `maxFrameDt`, no catch-up burst).
+- **MOB-15**: Orientation change or resize keeps the sim running, the camera pose, the open
+  panel sections and the sheet height, and the canvas matches the new size by the next frame.
+- **MOB-16**: Exports use the Web Share API with a file where it is available, and fall back to
+  a download; the file's bytes are the same either way.
+- **MOB-17**: The GPU-bytes tally is within 5% of the sum of the sizes of the textures and render
+  targets the renderer creates, per tier, and drops when the tier goes down.
+
+Checked on real devices (phase exit criteria and demo checklist, not unit tests): the 30 fps
+target held at the chosen tier on the reference phone and tablet in the default EF4 town pass
+with the storm; a sustained 10-minute run without the tab being reloaded or killed; the full
+app driven by touch alone; the report readable and exportable on a phone.
+
+## Simplifications / out of scope
+
+- No native app or app-store build, no offline install (PWA) in this phase.
+- No haptics, no device-motion camera.
+- No separate mobile physics. A device too slow for real time runs in slow motion.
+- No phone-specific redesign of the report's content; it reflows, it isn't shortened.
+- The tiers don't fix the storm's GPU cost on desktop (BL-033, Phase 9's backlog): High stays
+  the default in Wide mode with a fine pointer. Whether Auto should also apply on desktop is
+  the user's decision on BL-033.
+- The command-line wind tunnel (Spec 12) has no UI, so nothing to adapt.
+
+## Decisions
+
+Made by Claude (CLAUDE.md rule 1).
+
+1. **Render-only tiers.** The user asked for the app scaled down, and the project's rule is that
+   the physics is the physics. Lowering particle counts or resolution changes only the picture;
+   changing the detail zone or the sim's step would give a phone different results from a
+   laptop. A slow device shows slow motion, as a slow laptop already does.
+2. **30 fps target on touch devices.** Mobile GPUs throttle within minutes at full load, and
+   heat and battery matter on a phone. 30 fps is the common target for heavy 3D on phones and
+   leaves room for the cloud march; 60 stays the target on laptops (Spec 00).
+3. **Mode from size and pointer, not the user agent.** User-agent sniffing misreads iPads (they
+   report as Macs) and foldables; the viewport and the pointer are what the layout depends on.
+4. **Keep lil-gui, resize it.** Replacing the control panel would be a large rewrite of every
+   panel; lil-gui's CSS variables give touch-sized rows, and the sheet or drawer gives it room.
+5. **Bottom sheet in portrait, side drawer in landscape.** A sheet keeps the run controls under
+   the thumb in portrait; in landscape a sheet would leave almost no view, so a drawer at the
+   side keeps the view's full height.
+6. **A gesture is locked to one class.** Pinch, twist and tilt combined in one gesture make the
+   camera drift; locking after the first movement is the standard map-app behaviour.
+7. **Tiers measured, not guessed from the device.** GPU names are hidden or vague in mobile
+   browsers, and devices of one name throttle differently; the frame test and governor measure
+   what this device does now.
+8. **Context loss rebuilds, doesn't reload.** The sim lives outside the GL context, so the run
+   continues and only the GPU resources are rebuilt.
+
+## Changelog
+
+- v1.0 (2026-12-09): written for Phase 10 from the user's scope (phones and tablets, everything
+  reachable, scaled down); approved.
