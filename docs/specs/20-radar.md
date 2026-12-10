@@ -1,6 +1,6 @@
 # Spec 20 — Radar
 
-Status: Approved (v1.2) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
+Status: Approved (v1.3) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
 below (CLAUDE.md rule 1).
 
 Describes the radar the proof of concept built (`poc/storm/radar.ts`, local branch
@@ -140,6 +140,11 @@ for, binned on a 100 m grid round the tornado:
   erased the couplet in the POC; continuity is what operational dealiasing does.
 
 ## Changelog
+
+- v1.3 (2026-12-10, Phase 9 pull request): RADAR-11's 1 ms main-thread budget is checked alone
+  in `tests/validation/radar-cost.test.ts` (as TERR-13's budgets are); the unit test checks that
+  the main thread's cost is under 5% of the scan the worker does (~1% measured). On the shared
+  CI runner the wall-clock check read 1.6 ms. No change to the criterion or the code.
 
 - v1.2 (2026-12-09, Phase 9 slice E): RADAR-11 adds the rain grid: the worker fills it when asked
   and returns it with the scan.
