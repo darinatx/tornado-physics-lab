@@ -8,6 +8,7 @@
  * The storm takes the sim's cloud base, its lifecycle, and its condensation-funnel physics.
  */
 import * as THREE from "three";
+import { QUALITY_TIERS } from "../../config/render";
 import { funnelBottom, funnelRadius } from "../../core/wind/condensation";
 import { centralDeficit } from "../../core/wind/pressure";
 import { startView } from "../cameraFly";
@@ -37,7 +38,13 @@ export const stormParams = {
   structure: false,
   /** Console switch: draw with the fine grid around the mesocyclone (compare with it off). */
   fine: true,
-  volumeScale: 0.35, // clouds are soft and frame-blended: 35% looks like 50% at ~70% of the cost
+  volumeScale: QUALITY_TIERS.high.volumeScale as number, // clouds are soft and frame-blended: 35% looks like 50% at ~70% of the cost
+  /** Quality tier (Spec 21): march steps as a share of High's, and the bakes every nth frame. */
+  marchSteps: QUALITY_TIERS.high.marchSteps as number,
+  bakeEvery: QUALITY_TIERS.high.bakeEvery as number,
+  /** Set by the storm layer: rebuild everything that lives only in render targets (the bakes,
+   *  the clouds) after a lost WebGL context comes back (MOB-13). */
+  restore: null as null | (() => void),
   /** "sim": the main sim's funnel (swirl aloft, ambient cloud base). "inflow": near-ground swirl
    *  (corner-flow overshoot) and the wall cloud's base, the LCL of the air feeding the tornado. */
   funnel: "inflow" as "sim" | "inflow",
@@ -413,7 +420,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     // A still storm (paused, nothing changed) gives the same grids every frame: once they have all
     // been rebuilt since the last change (16 frames covers every layer of every pass), stop
     // rebuilding them. Paused, the bakes cost most of the frame for nothing (~26 fps vs ~78).
-    const key = `${stormParams.preset}|${stormParams.fine}|${stormParams.debugV.join(",")}|${debugKinds.mask}|${stormParams.densFull}|${stormParams.lightEighths}`;
+    const key = `${stormParams.preset}|${stormParams.fine}|${stormParams.debugV.join(",")}|${debugKinds.mask}|${stormParams.densFull}|${stormParams.lightEighths}|${stormParams.marchSteps}`;
     bakeStill = clock.stormDt > 0 || skyReset || needWarm || key !== bakeKey || eighths > 1 ? 0 : bakeStill + 1;
     bakeKey = key;
     for (const [mat, rt, fine, nh] of bakeStill > 16 ? [] : passes) {
@@ -647,7 +654,14 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
   // motion: a 6x time-lapse outside the tornado, the sim's time during it.
   const clock = stormParams.lifecycle;
   let lcLastReal = performance.now();
+  /** Whether this frame bakes the storm's grids (every frame at High; Spec 21 tiers skip some). */
+  const bakeNow = (): boolean => frame === 0 || (!stormParams.skip.grids && frame % stormParams.bakeEvery === 0);
   let needWarm = true; // the parcel clouds must be (re)built up to the storm's time
+  stormParams.restore = () => {
+    frame = 0; // full bakes on the next frame
+    needWarm = true;
+    skyReset = true;
+  };
   const spawnTornado = (): void => host.spawnTornado();
   /** The storm clock's frame (src/sim/stormClock.ts). */
   const lcStep = (snap: SimSnapshot): Growth => {
@@ -875,7 +889,9 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
         const E = stepParcels(snap, g, st, pm.flank);
         prof.mark("splat");
         const d0 = performance.now();
-        prof.gpu("splat", () => {
+        // Only the density bake reads the splatted grids: on frames a lower tier skips the bakes
+        // (Spec 21, bakeEvery), splatting would be thrown away. (High bakes every frame.)
+        if (bakeNow()) prof.gpu("splat", () => {
           clouds.draw();
           clouds.splat(renderer, renderOrig, parcelRT, [GRID.e0, GRID.n0, GRID.e1 - GRID.e0, GRID.n1 - GRID.n0], (l) => GRID.htop * ((l + 0.5) / GRID.nh) ** 2);
           if (stormParams.fine) clouds.splat(renderer, renderOrig, parcelFineRT, [FINE.e0, FINE.n0, FINE.size, FINE.size], (l) => (FINE.htop * (l + 0.5)) / FINE.nh);
@@ -896,7 +912,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
         precipPending = false;
       }
       prof.gpu("bake", () => {
-        if (frame === 0) { bake(8); bake(8); } else if (!stormParams.skip.grids) bake(1);
+        if (frame === 0) { bake(8); bake(8); } else if (bakeNow()) bake(1);
       });
 
       // Haze: the sim's fog (2.5 → 12 km) suits its small town, but it washes a 12 km-tall storm
@@ -946,6 +962,8 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
         (vu.uFogVolKm!.value as THREE.Vector2).set(sf.near / 1000, sf.far / 1000);
       }
       (vu.uDbgV!.value as THREE.Vector4).fromArray(stormParams.debugV);
+      // fewer march steps at a lower tier: longer steps (Spec 21)
+      (vu.uDbgV!.value as THREE.Vector4).x /= stormParams.marchSteps;
       vu.uFrame!.value = frame++ % 64;
       [volRT, volPrev] = [volPrev, volRT];
       const key = `${stormParams.preset}|${stormParams.volumeScale}`;

@@ -12,6 +12,7 @@ import { DOD_COLORS } from "../render/houses";
 import type { SimRenderer } from "../render/renderer";
 import type { SimSnapshot } from "../sim/types";
 import { History } from "./history";
+import { TAP_EVENT, type TapDetail } from "./touch";
 
 const MAX_PINS = 4;
 /** Pinned history covers the whole run, start to dissipation (Spec 07 v1.10): room for runs
@@ -256,6 +257,7 @@ export function createProbeUI(
 
   const dock = document.createElement("div");
   dock.className = "pin-dock";
+  dock.dataset.probeDock = "";
   dock.innerHTML = `<div class="pin-head"><span>Pinned probes</span><button type="button" class="pin-clear">Clear all</button></div><div class="pin-list"></div>`;
   dock.hidden = true;
   hosts.dock.appendChild(dock);
@@ -268,8 +270,28 @@ export function createProbeUI(
 
   const hint = document.createElement("div");
   hint.className = "probe-hint";
-  hint.textContent = "Hover to inspect · click to pin · drag to move · scroll to zoom · WASD move · ↑/↓ height · ←/→ turn · Q/E tilt · Shift faster";
+  // the key hint with a mouse, the gesture hint on touch (Spec 21): shown until the first touch on
+  // the view, then a ? brings it back for a while
+  hint.innerHTML =
+    '<span class="hint-mouse">Hover to inspect · click to pin · drag to move · scroll to zoom · WASD move · ↑/↓ height · ←/→ turn · Q/E tilt · Shift faster</span>' +
+    '<span class="hint-touch">Drag to move · pinch to zoom · twist to turn · two fingers up/down to tilt · three for height · tap to pin · double-tap to fly in</span>';
   hosts.hint.appendChild(hint);
+  const hintHelp = document.createElement("button");
+  hintHelp.type = "button";
+  hintHelp.className = "hint-help";
+  hintHelp.textContent = "?";
+  hintHelp.title = "How to move and inspect";
+  hintHelp.setAttribute("aria-label", "How to move and inspect");
+  hosts.hint.appendChild(hintHelp);
+  let hintTimer = 0;
+  hintHelp.onclick = () => {
+    hint.classList.remove("dismissed");
+    clearTimeout(hintTimer);
+    hintTimer = window.setTimeout(() => hint.classList.add("dismissed"), 6000);
+  };
+  canvasHost.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") hint.classList.add("dismissed");
+  });
 
   let hover: Vec3 | null = null;
   let mouse = { x: 0, y: 0 };
@@ -282,7 +304,9 @@ export function createProbeUI(
     return { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 };
   };
 
+  // A finger shows no hover tooltip; its taps come as TAP_EVENT (ui/touch.ts, Spec 21).
   canvasHost.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch") return;
     mouse = { x: e.clientX, y: e.clientY };
     const n = toNdc(e);
     hover = view.pick(n.x, n.y);
@@ -291,10 +315,19 @@ export function createProbeUI(
     hover = null;
   });
   canvasHost.addEventListener("pointerdown", (e) => {
-    down = { x: e.clientX, y: e.clientY };
+    down = e.pointerType === "touch" ? null : { x: e.clientX, y: e.clientY };
+  });
+  canvasHost.addEventListener(TAP_EVENT, (e) => {
+    const d = (e as CustomEvent<TapDetail>).detail;
+    const r = canvasHost.getBoundingClientRect();
+    const p = view.pick(((d.clientX - r.left) / r.width) * 2 - 1, -((d.clientY - r.top) / r.height) * 2 + 1);
+    if (!p || interceptClick(p)) return;
+    // On a phone a tap moves the one pin (Spec 21 v1.2): the card sits above the peek bar.
+    if (document.body.classList.contains("mode-compact")) for (const old of pins.splice(0)) old.card.remove();
+    addPin(p);
   });
   canvasHost.addEventListener("pointerup", (e) => {
-    if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return; // a drag, not a click
+    if (e.pointerType === "touch" || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return; // a drag, not a click
     down = null;
     const n = toNdc(e);
     const p = view.pick(n.x, n.y);

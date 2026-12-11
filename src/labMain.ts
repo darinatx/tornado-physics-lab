@@ -2,6 +2,12 @@
  * Structure lab (Spec 13): the real sim on a small layout, drawn by the main renderer, with the
  * town's inspector, a member inspector, the debris launcher, recording and replay.
  */
+import { installLayout, isCoarse } from "./ui/layoutDom";
+import { FrameClock } from "./ui/frameClock";
+import { QUALITY } from "./config/render";
+import { exportFile } from "./ui/share";
+import { bindTouch, TAP_EVENT, type TapDetail } from "./ui/touch";
+import { auditAllStates, auditLayout } from "./ui/layoutAudit";
 import GUI from "lil-gui";
 import type { Controller } from "lil-gui";
 import { DEBRIS_KINDS } from "./config/debris";
@@ -109,6 +115,8 @@ const view = createRenderer(
   () => (lab ? { pieces: lab.sim.debris.settled, dropped: lab.sim.debris.settledDropped, version: lab.sim.debris.settledVersion } : { pieces: [], dropped: 0, version: 0 }),
   () => (lab ? { view: lab.sim.detail, spot: null } : null),
 );
+// Touch gestures on the view (Spec 21): pinch, twist, tilt, height, taps.
+bindTouch(app, view);
 let roughLegend: ReturnType<typeof mountRoughnessLegend> | null = null;
 function applyLayers(): void {
   view.setLayers({ arrows: ui.arrows, funnel: true, tracers: true, debris: true, roughness: ui.roughness });
@@ -150,14 +158,23 @@ document.body.appendChild(aimHint);
 let inspected: { house: number; member: number } | null = null;
 let consumed = false;
 let down: { x: number; y: number } | null = null;
-const ndc = (e: PointerEvent) => {
+const ndc = (e: { clientX: number; clientY: number }) => {
   const r = app.getBoundingClientRect();
   return { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1 };
 };
-app.addEventListener("pointerdown", (e) => (down = { x: e.clientX, y: e.clientY }));
+app.addEventListener("pointerdown", (e) => (down = e.pointerType === "touch" ? null : { x: e.clientX, y: e.clientY }));
 app.addEventListener("pointerup", (e) => {
   consumed = false;
-  if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 || !lab) return;
+  if (e.pointerType === "touch" || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;
+  labClick(e);
+});
+// A finger's tap (Spec 21): the same, before the probe sees it.
+app.addEventListener(TAP_EVENT, (e) => {
+  consumed = false;
+  labClick((e as CustomEvent<TapDetail>).detail);
+});
+function labClick(e: { clientX: number; clientY: number }): void {
+  if (!lab) return;
   const n = ndc(e);
   const hit = view.pickMember(n.x, n.y);
   if (ui.aiming) {
@@ -180,7 +197,7 @@ app.addEventListener("pointerup", (e) => {
     inspected = hit;
     consumed = true;
   }
-});
+}
 /** Lab houses showing the component stress view (Spec 13 v0.7). */
 const stressed = new Set<number>();
 const probe = createProbeUI(app, view, (x, z) => lab?.sim.world.buildingAt(x, z) ?? null, () => consumed, { dock: leftCol, hint: bottomCol }, {
@@ -325,11 +342,7 @@ function frameCamera(): void {
 
 // --- Recording and files ---------------------------------------------------
 function download(name: string, data: unknown): void {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  void exportFile(name, JSON.stringify(data), "application/json");
 }
 function stopRecording(save: boolean): void {
   if (!recorder) return;
@@ -360,6 +373,7 @@ fileInput.onchange = async () => {
 
 // --- Panel -----------------------------------------------------------------
 const gui = new GUI({ title: "Structure lab", width: 300 });
+let lastLabSpeed = 1;
 const tip = (c: Controller, t: string) => ((c.domElement.title = t), c);
 
 const fSetup = gui.addFolder("Houses");
@@ -517,6 +531,35 @@ tip(fTime.add(ui, "arrows").name("Wind arrows").onChange(applyLayers), "Ground-l
 tip(fTime.add(ui, "roughness").name("Ground roughness").onChange(applyLayers), "Tints the ground by how rough it is to the wind (z₀ weighted over the ground upwind), as in the main simulator. With a Terrain override it is one even colour.");
 fTime.add(ui, "follow").name("Follow tornado").onChange((v: boolean) => view.setFollow(v));
 gui.add({ back: () => (location.search = "") }, "back").name("← Back to simulator");
+// Layout modes for phones, tablets and desktops (Spec 21); the peek bar keeps the lab's run
+// controls in reach on a phone.
+installLayout({
+  panel: gui.domElement,
+  left: leftCol,
+  bottom: bottomCol,
+  readout: info,
+  peek: [
+    {
+      kind: "button",
+      title: "Play or pause",
+      label: () => (ui.speed === 0 ? "▶" : "⏸"),
+      onClick: () => {
+        if (ui.speed === 0) ui.speed = lastLabSpeed || 1;
+        else (lastLabSpeed = ui.speed), (ui.speed = 0);
+        gui.controllersRecursive().forEach((c) => c.updateDisplay());
+      },
+    },
+    { kind: "button", title: "Rebuild the houses and send the tornado", label: () => "🌪 Send", onClick: () => void build(undefined, true), visible: () => ui.mode === "pass" },
+    { kind: "button", title: "Rebuild the houses", label: () => "↻ Rebuild", onClick: () => void build() },
+    {
+      kind: "button",
+      title: "Fire the debris launcher: tap a wall, window or roof",
+      label: () => "🎯",
+      onClick: () => ((ui.aiming = true), (aimHint.hidden = false)),
+      active: () => ui.aiming,
+    },
+  ],
+});
 
 function applyStyle(): void {
   view.setMemberStyle(lab ? stressStyle(lab.sim.detail, lab.block, stressed, ui.cutaway, ROOF_KINDS) : null);
@@ -524,11 +567,18 @@ function applyStyle(): void {
 
 // --- Frame loop ------------------------------------------------------------
 const simRate = new SimRateMeter();
-let last = performance.now();
 let slowTimer = 0;
+// A hidden page doesn't advance the lab, and coming back doesn't jump it; touch redraws at
+// 30 fps (Spec 21, MOB-14).
+const clock = new FrameClock(isCoarse() ? 1000 / QUALITY.targetFpsTouch : 0);
+document.addEventListener("visibilitychange", () => clock.setHidden(document.visibilityState === "hidden"));
 function frame(now: number): void {
-  const realDt = (now - last) / 1000;
-  last = now;
+  const dt = clock.tick(now);
+  if (dt === null) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  const realDt = dt;
   if (lab && !building) {
     lab.sim.setTimeScale(ui.speed);
     houseCtl.max(lab.block.length);
@@ -610,3 +660,5 @@ window.addEventListener("resize", () => view.resize(app.clientWidth, app.clientH
 void build().then(() => requestAnimationFrame(frame));
 if (import.meta.env.DEV) Object.assign(window, { lab: () => lab, labUi: ui, labView: view, labStyle: applyStyle });
 void DEG;
+
+if (import.meta.env.DEV) Object.assign(window, { auditLayout, auditAllStates }); // (console: auditLayout(), Spec 21)

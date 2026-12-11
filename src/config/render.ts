@@ -77,3 +77,103 @@ export const STORM_FRAME = {
   refWidth: 1920,
   refHeight: 1080,
 } as const;
+
+/** Phones and tablets (Spec 21): layout modes and touch sizing. */
+export const MOBILE = {
+  /** Width at and above which the layout is Wide, today's desktop layout (CSS px; Spec 21). */
+  wideMinWidth: 1024,
+  /** Width below which the layout is Compact (phones in portrait) (CSS px). */
+  compactMaxWidth: 600,
+  /** Height below which the layout is Landscape compact (phones sideways) (CSS px). */
+  landscapeMaxHeight: 500,
+  /** Smallest hit area of a control with a coarse pointer (CSS px): Apple HIG 44 pt, WCAG 2.5.5. */
+  touchTarget: 44,
+  /** Smallest text size with a coarse pointer (CSS px). */
+  minFontPx: 12,
+  /** Gap between panels and from the screen's edge in the compact modes (CSS px). */
+  gap: 8,
+  /** Wide and Medium: the left column's and control panel's widths (CSS px). Wide is Spec 07's. */
+  wideLeftWidth: 290,
+  widePanelWidth: 300,
+  mediumLeftWidth: 240,
+  mediumPanelWidth: 280,
+  /** Wide and Medium: today's offsets (CSS px; Spec 07 v1.10): the columns 16 from the edges, the
+   *  panel 15 from the right (lil-gui's own), the bottom column 14 up and 12 clear of its sides,
+   *  the radar 12 from the corner. */
+  edge: 16,
+  panelRight: 15,
+  bottomColBottom: 14,
+  colGap: 12,
+  radarInset: 12,
+  /** Compact: the sheet's half height (share of the viewport height). */
+  sheetHalf: 0.5,
+  /** Compact: the sheet's drag handle height (CSS px). */
+  sheetHandle: 20,
+  /** Compact: the readout strip's tallest (share of the viewport height). */
+  stripMax: 0.4,
+  /** Landscape compact: the drawer's width, min(px, share of the width). */
+  drawerMaxWidth: 340,
+  drawerMaxShare: 0.45,
+} as const;
+
+/** Touch gestures (Spec 21 v1.2). Tap slop and timeouts follow Android's ViewConfiguration
+ *  (touch slop 8 dp, tap and double-tap timeouts 300 ms), which iOS's recognisers match closely. */
+export const TOUCH = {
+  /** A tap moves less than this (CSS px)… */
+  tapSlop: 8,
+  /** …and lifts within this (ms). */
+  tapTime: 300,
+  /** A second tap within this (ms) of the first, and this close (CSS px), is a double tap. */
+  doubleTapTime: 300,
+  doubleTapSlop: 30,
+  /** Two-finger movement (CSS px) that classifies the gesture as pinch, twist or tilt (MOB-05). */
+  lock: 10,
+  /** Three-finger height drag: this many CSS px equal one second of ↑/↓ (MOB-07; a design
+   *  choice: a thumb-length drag of ~200 px is a short key press). */
+  heightPxPerSecond: 200,
+  /** Double tap: the flight's length (s, eased) and the share of the distance to the point
+   *  that remains at its end (map-app double-tap zoom). */
+  flyTime: 0.6,
+  flyKeep: 0.5,
+} as const;
+
+/** Render quality tiers (Spec 21 v1.3). Render-only: nothing in src/core or src/sim reads them.
+ *  High is today's picture (MOB-11); each lower tier lowers each setting or keeps it. */
+export const QUALITY_TIERS = {
+  high: {
+    /** Device pixel ratio cap. */
+    pixelRatioCap: 2,
+    /** Cloud volume march resolution, share of the drawing buffer (stormParams.volumeScale). */
+    volumeScale: 0.35,
+    /** Cloud march steps, share of High's (the step length scales by its inverse). */
+    marchSteps: 1,
+    /** Storm bakes (density, light, skylight) every nth frame. */
+    bakeEvery: 1,
+    /** Dust tracers drawn at most (RENDER.tracerCap at High). */
+    dustCap: 40_000,
+    /** Frame cost as a share of High's, for the frame test: the storm's GPU time per frame
+     *  measured at a phone's size (750 × 1624 drawn at High) on a laptop GPU, Phase 10's
+     *  profiling slice (High 19.9 ms, Medium 12.7, Low 9.9). Not measured on a phone. */
+    costShare: 1,
+  },
+  medium: { pixelRatioCap: 1.5, volumeScale: 0.25, marchSteps: 0.75, bakeEvery: 2, dustCap: 20_000, costShare: 0.64 },
+  low: { pixelRatioCap: 1, volumeScale: 0.18, marchSteps: 0.5, bakeEvery: 3, dustCap: 10_000, costShare: 0.5 },
+} as const;
+
+/** The governor and frame test (Spec 21). */
+export const QUALITY = {
+  /** Target frame rate (fps): a fine pointer (Spec 00), and touch devices (Spec 21 decision 2). */
+  targetFpsFine: 60,
+  targetFpsTouch: 30,
+  /** Step down when the median frame over `downWindow` s is above target × downOver. */
+  downOver: 1.15,
+  downWindow: 3,
+  /** Step up when the median frame over `upWindow` s is below target × upUnder. */
+  upUnder: 0.6,
+  upWindow: 10,
+  /** At most one change in this long (s). */
+  minBetween: 10,
+  /** Frame test: settle this long, then sample this long (s). */
+  testSettle: 0.5,
+  testLength: 2,
+} as const;

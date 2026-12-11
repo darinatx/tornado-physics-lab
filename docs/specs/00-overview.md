@@ -1,6 +1,6 @@
 # Spec 00 — Overview
 
-Status: Draft (v0.1)
+Status: Draft (v0.2)
 
 ## Vision
 
@@ -18,7 +18,8 @@ explainable**, not CFD-accurate: every damage outcome can be traced to a physica
 - Failure cascades (for example, window breach → internal pressurization → roof uplift).
 - Debris driven by drag and lift that can cause secondary impact damage.
 - Instruments: probe any point or building, see a damage-swath map, and read the equations used.
-- 60 fps on a mid-range laptop.
+- 60 fps on a mid-range laptop; on phones and tablets, the whole app by touch at 30 fps, the
+  picture scaled to the device and the physics unchanged ([Spec 21](21-mobile.md)).
 
 ## Non-goals
 
@@ -41,6 +42,7 @@ explainable**, not CFD-accurate: every damage outcome can be traced to a physica
 | 09 | Structural physics (detail zone) | core + sim |
 | 10 | Debris impacts | core |
 | 16 | Storm report | sim + ui |
+| 21 | Mobile and touch | render + ui |
 
 ## Conventions
 
@@ -68,4 +70,5 @@ criteria, Simplifications / out of scope, Open questions, Changelog.
 
 ## Changelog
 
+- v0.2 (2026-12-09): mobile goal added (Spec 21, Phase 10).
 - v0.1: initial draft.

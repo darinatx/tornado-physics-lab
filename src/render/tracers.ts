@@ -82,6 +82,10 @@ export function dustTracerCount(total: number, cap: number = RENDER.tracerCap): 
 export class TracerField {
   /** Tracers in use now (the rest stay hidden); follows the emission in "emission" mode. */
   target: number;
+  /** At most this many in use (a quality tier's dust cap, Spec 21; render-only). */
+  limit = Infinity;
+  /** What the emission asks for, before the limit (the dust's draw scaling uses it). */
+  want = 0;
   /** Latest dust survey ("emission" mode). */
   survey: DustSurvey = { radius: 0, peak: 0, total: 0 };
   private sinceSurvey = Infinity;
@@ -161,7 +165,8 @@ export class TracerField {
       if (this.sinceSurvey >= RENDER.dustSurveyEvery) {
         this.sinceSurvey = 0;
         this.survey = surveyDust(s, terrain, this.opts.liftSpeed);
-        this.target = Math.min(this.count, dustTracerCount(this.survey.total));
+        this.want = Math.min(this.count, dustTracerCount(this.survey.total));
+        this.target = Math.min(this.want, this.limit);
       }
     }
     const maxR = emission ? Math.max(4 * s.rMax, 1.5 * this.survey.radius) : 4 * s.rMax;

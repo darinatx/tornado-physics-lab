@@ -3,6 +3,7 @@
  * at the base of the tornado. Shared by the simulator and the structure lab.
  */
 import * as THREE from "three";
+import { dustDraw } from "./quality";
 import type { TornadoState } from "../core/wind/types";
 import { DEFAULT_TRACER_OPTIONS, TracerField } from "./tracers";
 import type { TracerOptions } from "./tracers";
@@ -27,6 +28,8 @@ export interface DustLayer {
   /** Advance to sim time t (s); time going backwards (a restart) clears the dust. */
   update(t: number, s: TornadoState, terrain: Terrain, cloudBase: number): void;
   clear(): void;
+  /** A quality tier's cap on tracers in use (Spec 21 MOB-12): fewer drawn, each standing for more. */
+  setCap(cap: number): void;
 }
 
 /** Up to `count` tracers drawn `size` metres across; "emission" spreads them over the whole
@@ -60,8 +63,13 @@ export function createDustLayer(count: number, size: number, seed = 99, area: Tr
   );
   points.frustumCulled = false;
   let lastTime = 0;
+  const mat = points.material as THREE.PointsMaterial;
+  const base = { opacity: mat.opacity, size: mat.size };
   return {
     points,
+    setCap(cap) {
+      tracers.limit = cap;
+    },
     update(t, s, terrain, cloudBase) {
       const dt = t - lastTime;
       if (dt < 0) tracers.clear();
@@ -69,6 +77,10 @@ export function createDustLayer(count: number, size: number, seed = 99, area: Tr
       lastTime = t;
       // Only the tracers in use are uploaded and drawn.
       geo.setDrawRange(0, tracers.inUse);
+      // Under a tier's cap, the drawn tracers stand for the ones not drawn (MOB-12).
+      const d = dustDraw(tracers.want, tracers.limit, base);
+      mat.opacity = d.opacity;
+      mat.size = d.size;
       const attr = geo.attributes.position as THREE.BufferAttribute;
       attr.clearUpdateRanges();
       attr.addUpdateRange(0, tracers.inUse * 3);

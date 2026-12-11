@@ -241,3 +241,32 @@ export type CameraInput = "move" | "slide" | "turn" | "height" | "zoom";
 export function keepsFollow(input: CameraInput): boolean {
   return input === "height" || input === "zoom";
 }
+
+/** A touch camera step (Spec 21 v1.2): the gestures of ui/touch.ts that move the camera. */
+export type TouchCameraStep =
+  /** Zoom by `factor` (> 1 closer) toward the point between the fingers (client px). */
+  | { kind: "pinch"; factor: number; mid: { x: number; y: number } }
+  /** Turn in place by `yaw` (rad, positive = left, as ←). */
+  | { kind: "twist"; yaw: number }
+  /** Tilt by `pitch` (rad, positive = up, as E). */
+  | { kind: "tilt"; pitch: number }
+  /** Height as ↑ (positive) or ↓ (negative) held this long (s). */
+  | { kind: "height"; seconds: number };
+
+/**
+ * The camera after a twist, tilt or height step (MOB-07): the same functions the turn, tilt and
+ * height keys use, so the same amount of input gives the same change. Other steps leave it.
+ */
+export function touchCameraStep(o: TouchCameraStep, camera: Vec3, target: Vec3): { camera: Vec3; target: Vec3 } {
+  switch (o.kind) {
+    case "twist":
+      return { camera: { ...camera }, target: lookStep(camera, target, o.yaw, 0) };
+    case "tilt":
+      return { camera: { ...camera }, target: lookStep(camera, target, 0, o.pitch) };
+    case "height":
+      return flyStep({ ...NO_KEYS, up: o.seconds > 0, down: o.seconds < 0 }, Math.abs(o.seconds), camera, target);
+    default:
+      return { camera: { ...camera }, target: { ...target } };
+  }
+}
+

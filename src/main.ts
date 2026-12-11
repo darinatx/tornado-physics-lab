@@ -11,6 +11,14 @@ import { createWorkerHeavy } from "./sim/heavyBackend";
 import { initRapier } from "./sim/structureWorld";
 import { createPanel } from "./ui/params";
 import { mountStormPanel } from "./ui/stormPanel";
+import { addTouchHelp, installLayout, isCoarse } from "./ui/layoutDom";
+import { FrameClock } from "./ui/frameClock";
+import { installQuality } from "./ui/qualityUi";
+import { deviceFromUA, installDiagnostics } from "./ui/diagnostics";
+import { QUALITY } from "./config/render";
+import { exportFile } from "./ui/share";
+import { bindTouch } from "./ui/touch";
+import { auditAllStates, auditLayout } from "./ui/layoutAudit";
 import { createProbeUI } from "./ui/probe";
 import { computeReadout, mountReadout } from "./ui/readout";
 import "./style.css";
@@ -38,6 +46,8 @@ const view = createRenderer(
     return { view: sim.detail, spot: f ? { ...f, r: sim.detailSpotRadius } : null };
   },
 );
+// Touch gestures on the view (Spec 21): pinch, twist, tilt, height, taps.
+bindTouch(app, view);
 // The parent supercell over the town (Spec 11), drawn through the renderer's render hook. The life
 // cycle spawns the sim's tornado when it reaches its tornado stage (from the start, if one runs).
 const storm = installStorm({
@@ -123,7 +133,7 @@ const panel = createPanel(sim, (state) => {
   },
 }, { title: "Storm controls", keepCloudBase: () => storm.params.enabled });
 // The storm's panels (Spec 07 v1.19): the Storm section, the radar, Views, Hide instruments.
-mountStormPanel(storm, panel, view);
+const stormParts = mountStormPanel(storm, panel, view);
 reports = createReportControl(sim, {
   autoRepeat: () => panel.state.autoRepeat,
   specs: SPEC_DOCS,
@@ -136,6 +146,82 @@ view.onCameraMoved(() => {
   panel.state.follow = false;
 });
 const readout = mountReadout(leftCol);
+// Layout modes for phones, tablets and desktops (Spec 21); the peek bar keeps the run controls
+// in reach on a phone.
+let lastSpeed = 1;
+installLayout({
+  panel: panel.domElement,
+  left: leftCol,
+  bottom: bottomCol,
+  radar: stormParts.radar,
+  showBtn: stormParts.showBtn,
+  readout: leftCol.querySelector<HTMLElement>(".readout"),
+  peek: [
+    {
+      kind: "button",
+      title: "Play or pause",
+      label: () => (stormParts.lifeOn() ? (stormParts.playButton.textContent?.startsWith("⏸") ? "⏸" : "▶") : panel.speed === 0 ? "▶" : "⏸"),
+      onClick: () => {
+        if (stormParts.lifeOn()) stormParts.playButton.click();
+        else if (panel.speed === 0) panel.speed = lastSpeed || 1;
+        else {
+          lastSpeed = panel.speed;
+          panel.speed = 0;
+        }
+      },
+      enabled: () => !sim.stopped,
+    },
+    {
+      kind: "button",
+      title: "Spawn the tornado, or restart it",
+      label: () => (panel.waiting ? "🌪 Spawn" : "↻ Restart"),
+      onClick: () => (panel.waiting ? panel.spawn() : panel.restart()),
+      visible: () => !stormParts.lifeOn(),
+    },
+    {
+      kind: "select",
+      title: "Speed",
+      options: () => [...stormParts.speedSelect().options].map((o) => [o.text, o.value] as [string, string]),
+      value: () => stormParts.speedSelect().value,
+      onChange: (v) => {
+        const s = stormParts.speedSelect();
+        s.value = v;
+        s.dispatchEvent(new Event("change"));
+      },
+      enabled: () => !sim.stopped,
+    },
+    {
+      kind: "select",
+      title: "Camera views",
+      options: () => [...stormParts.viewSelect.options].map((o) => [o.value === "" ? "📷" : o.text, o.value] as [string, string]),
+      value: () => stormParts.viewSelect.value,
+      onChange: (v) => {
+        const s = stormParts.viewSelect;
+        s.value = v;
+        s.dispatchEvent(new Event("change"));
+      },
+      visible: (l) => l.mode === "compact" || l.mode === "landscape",
+    },
+    {
+      kind: "button",
+      title: "Show or hide the radar",
+      label: () => "📡",
+      onClick: (l) => l.setRadarOpen(!l.state.radarOpen),
+      active: (l) => l.state.radarOpen,
+      visible: (l) => l.mode === "compact" || l.mode === "landscape",
+    },
+    {
+      kind: "button",
+      title: "Storm report: the run's so far, or the finished one",
+      label: () => "📄",
+      onClick: () => {
+        if (!reports || panel.waiting) return;
+        openReport(sim.stopped ? reports.current() : reports.preview());
+      },
+      enabled: () => !panel.waiting,
+    },
+  ],
+});
 roughLegend = mountRoughnessLegend(leftCol);
 roughLegend.setVisible(panel.state.roughness);
 const recorders = new Map<Building, DebrisRecorder>();
@@ -156,11 +242,7 @@ const probe = createProbeUI(app, view, (x, z) => sim.world.buildingAt(x, z), (p)
     if (r) {
       recorders.delete(b);
       const rec = r.stop();
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(rec)], { type: "application/json" }));
-      a.download = `debris-recording-house-${b.id}.json`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      void exportFile(`debris-recording-house-${b.id}.json`, JSON.stringify(rec), "application/json");
       return;
     }
     // The track's start (sim time 0), back along the straight track from where it is now.
@@ -173,13 +255,49 @@ const probe = createProbeUI(app, view, (x, z) => sim.world.buildingAt(x, z), (p)
 
 /** Seconds to wait after dissipation before repeating. */
 const REPEAT_DELAY = 3;
-let last = performance.now();
 let readoutTimer = 0;
 const simRate = new SimRateMeter();
+// Quality tiers and the frame clock (Spec 21): touch devices redraw at most 30 fps; a hidden
+// page doesn't advance the sim, and coming back doesn't jump it (MOB-14).
+const coarse = isCoarse();
+const clock = new FrameClock(coarse ? 1000 / QUALITY.targetFpsTouch : 0);
+document.addEventListener("visibilitychange", () => clock.setHidden(document.visibilityState === "hidden"));
+const quality = installQuality(view, panel.display, coarse);
+// Display → Diagnostics: the device's measurements, for the real-device checks (Spec 21 v1.4)
+installDiagnostics(panel.display, () => {
+  const st = quality.stats();
+  const l = document.body.className.match(/mode-(\w+)/);
+  return {
+    device: deviceFromUA(navigator.userAgent),
+    viewport: { w: window.innerWidth, h: window.innerHeight },
+    dpr: window.devicePixelRatio,
+    buffer: view.bufferSize(),
+    mode: l ? l[1]! : "unknown",
+    coarse,
+    gpu: view.gpuName(),
+    fps: st.fps,
+    frameMs: st.frameMs,
+    tier: quality.controller.tier,
+    auto: quality.controller.mode === "auto",
+    gpuBytes: view.gpuBytes(),
+    simRate: simRate.rate,
+    speed: panel.speed,
+  };
+});
+// (the layout added ⓘ help before Quality existed)
+if (coarse) addTouchHelp(panel.display.domElement);
+// a lost WebGL context, back: the storm rebuilds its bakes and clouds (MOB-13)
+view.onContextRestored(() => stormParams.restore?.());
 
 function frame(now: number): void {
-  const realDt = (now - last) / 1000;
-  last = now;
+  const realDt = clock.tick(now);
+  // the last drawn frame's cost, for the frame test and governor (Spec 21)
+  const cost = clock.takeCost();
+  if (cost !== null && !reportView?.open) quality.frame(now / 1000, cost);
+  if (realDt === null) {
+    requestAnimationFrame(frame);
+    return;
+  }
   const f = sim.advance(realDt);
   simRate.push(realDt, f.curr.time);
   if (panel.state.autoRepeat && f.curr.phase === "dissipated" && f.curr.time > f.curr.lifetime + REPEAT_DELAY) {
@@ -216,5 +334,5 @@ requestAnimationFrame(frame);
 window.addEventListener("resize", () => view.resize(app.clientWidth, app.clientHeight));
 
 if (import.meta.env.DEV) {
-  Object.assign(window, { sim, view, reports, stormParams }); // (console: stormParams.profile, STORM-14)
+  Object.assign(window, { sim, view, reports, stormParams, auditLayout, auditAllStates, quality }); // (console: stormParams.profile, STORM-14; auditLayout(), Spec 21)
 }

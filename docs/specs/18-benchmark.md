@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.0) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
+Status: Approved (v1.1) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
 only, an EF4 town pass and the 30-house detail-zone core passage; adding one needs the user's OK.
 
 ## Purpose
@@ -105,7 +105,8 @@ function compareReports(base: BenchReport, now: BenchReport): Comparison;
 
 ## Simplifications / out of scope
 
-- Physics only: rendering is profiled in the browser (Phase loop step 4), not here.
+- Physics only: rendering is profiled in the browser (Phase loop step 4), not here. The mobile
+  frame (Spec 21) is measured on the device in the browser, not as a bench scene.
 - In-process engines: worker messaging cost isn't measured.
 - Timings compare only on the same machine.
 
@@ -122,4 +123,5 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.1 (2026-12-09): the mobile frame (Spec 21) is measured in the browser, not here.
 - v1.0 (2026-11-26): initial version, approved (Phase 6 slice D).

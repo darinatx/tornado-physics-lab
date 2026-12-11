@@ -21,6 +21,15 @@ describe("Spec 07 — instruments", () => {
   test("INST-01: every ranged wind parameter has a matching control that changes the wind", () => {
     const defs = buildControlDefs();
     const defaults = defaultParams();
+    const probe = (snap: ReturnType<typeof createSim>["snapshot"]) => {
+      const c0 = snap.tornado.center;
+      // Outside the core (so α matters) and below z_p (so the profile parameters matter).
+      return windAt({ x: c0.x + 300, y: 8, z: c0.z }, snap.tornado, snap.terrain);
+    };
+    const control = createSim({ buildings: false });
+    for (let i = 0; i < 400; i++) control.advance(0.25);
+    control.advance(1 / 120);
+    const controlWind = probe(control.snapshot);
     for (const [key, p] of Object.entries(WIND_PARAMS)) {
       const c = defs.find((d) => d.key === key);
       expect(c, `control for ${key}`).toBeDefined();
@@ -28,24 +37,13 @@ describe("Spec 07 — instruments", () => {
       expect(defaults[key as keyof typeof defaults]).toBe(p.default);
 
       // Run into the mature phase, then change the parameter and compare the wind at the
-      // same tornado-relative point one step later against an unchanged twin sim.
+      // same tornado-relative point one step later against the unchanged twin (shared: it is
+      // the same deterministic run for every parameter).
       const changed = createSim({ buildings: false });
-      const control = createSim({ buildings: false });
-      for (let i = 0; i < 400; i++) {
-        changed.advance(0.25);
-        control.advance(0.25);
-      }
+      for (let i = 0; i < 400; i++) changed.advance(0.25);
       changed.setParams({ [key]: p.default === p.max ? p.min : p.max });
       changed.advance(1 / 120);
-      control.advance(1 / 120);
-      const probe = (snap: typeof changed.snapshot) => {
-        const c0 = snap.tornado.center;
-        // Outside the core (so α matters) and below z_p (so the profile parameters matter).
-        return windAt({ x: c0.x + 300, y: 8, z: c0.z }, snap.tornado, snap.terrain);
-      };
-      expect(probe(changed.snapshot), `windAt changes after setting ${key}`).not.toEqual(
-        probe(control.snapshot),
-      );
+      expect(probe(changed.snapshot), `windAt changes after setting ${key}`).not.toEqual(controlWind);
     }
   });
 
@@ -267,7 +265,7 @@ describe("Spec 07 — instruments", () => {
   test("INST-10: debris stats match the pool", () => {
     const ef4 = PRESETS.find((p) => p.id === "ef4-wedge")!;
     const sim = createSim({}, 2, ef4.params);
-    while (sim.time < 120) sim.advance(0.25);
+    while (sim.time < 65) sim.advance(0.25); // ~900 airborne by 60 s; later only costs time
     const r = computeReadout(sim.snapshot);
     const live = sim.debris.pieces;
     const air = live.filter((p) => !p.resting);
