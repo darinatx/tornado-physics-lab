@@ -167,3 +167,32 @@ list (fixed: fines join at the step's end).
   (dfd7cff 8.84, v1.3 11.36; damage +0.4, debris +0.9 against v1.3: the spilled fines are many
   more light pieces in flight), `detail-core` 57.87 (dfd7cff 57.94, v1.3 67.87). To be rerun
   on a quiet machine before the profiling pass.
+
+Slice B closed (2026-12-11): demo reviewed. Benchmark rerun on a quiet machine: `ef4-town` 8.96 ms
+(dfd7cff 8.84), `detail-core` 58.40 (dfd7cff 57.94): the earlier +54% was the loaded machine.
+IMP-01 (BL-032) still fails, awaiting its own branch; TERR-13 passes on the quiet machine.
+
+### Slice P — performance (2026-12-11)
+
+Rules (CLAUDE.md rule 9, Spec 18 v1.2): a slowdown is fixed in its slice unless the user
+accepts it; budgets per thread; `npm run bench:ab` for a slice's cost.
+
+Found first: the bench ran under `tsx`, whose `keepNames` wraps every closure created in a hot
+loop in a `__name` call, which the app's Vite build doesn't do. Bundled like the app, `ef4-town`
+is 7.06 ms per step, not 9.35 (same fingerprint). The bench now runs bundles.
+
+Where the time goes (bundled, Apple M5, ms per 1/120 s step):
+
+| scene | main (damage + debris + other) | heavy | detail |
+|---|---|---|---|
+| `ef4-town` | 3.53 (budget 1.5: 2.4× over) | 3.36 (budget 4) | – |
+| `detail-core` | 3.62 | 1.83 | 45.4 (budget 4: 11× over) |
+
+Profile, `ef4-town` main thread: damage 1.6 ms (debris spawning ~30% of it, the house load
+checks the rest), debris 1.7 ms (hit tests against houses ~35%, wind ~10%, floors ~10%).
+`detail-core` detail section: light pieces' shape casts ~35%, the Rapier step ~30%, wind on
+members ~10%, loads ~7%.
+
+Done:
+- Spec 04 v2.11 (DEB-33): a damage pass lists the pool's resting pieces once instead of
+  scanning the pool twice per new piece. Same fingerprint; damage 1.59 → 1.46 ms.
