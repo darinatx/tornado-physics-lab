@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.2) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
+Status: Approved (v1.3) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
 only, an EF4 town pass and the 30-house detail-zone core passage; adding one needs the user's OK.
 
 ## Purpose
@@ -90,9 +90,14 @@ laptop is taken as half as fast, so each budget is half what that laptop may spe
 
 | Group | Sections | Budget | Why |
 |---|---|---|---|
-| main | damage + debris + other | 1.5 | the main thread: 6 ms of each 16.7 ms frame (two steps) on the mid-range laptop, the rest for rendering |
-| heavy | heavy | 4 | the heavy-debris worker at real time with half its frame spare |
+| sim | damage + debris + other | 4 | the sim worker (Spec 08 v1.11) at real time with half of each step spare |
+| heavy | heavy | 4 | the heavy-debris worker at real time with half of each step spare |
 | detail | detail | 4 | the detail zone at real time on the laptop's workers (the bench runs one engine) |
+
+The main thread only draws and applies the sim's frames (Spec 08 v1.11); that cost is measured
+in the browser, against 3 ms of each 16.7 ms frame here (6 ms on the mid-range laptop), the
+rest for rendering. (v1.2's 1.5 ms main-thread group held the town's damage and debris while
+they ran on the main thread.)
 
 The report shows each group's spend against its budget. Budgets are the performance work's
 targets: a section over budget can't get more expensive (CLAUDE.md rule 9), and the
@@ -129,7 +134,8 @@ function budgetUse(r: BenchReport): BudgetUse[];                 // per scene an
 | flag threshold | % / ms per step | 10 / 0.05 | CLAUDE.md rule 9; noise floor |
 | A/B runs | – | 3 | interleaved, alternating order |
 | busy-machine warning | load average | > cores / 4 | |
-| budgets (main / heavy / detail) | ms per step | 1.5 / 4 / 4 | reference machine; see Budgets |
+| budgets (sim / heavy / detail) | ms per step | 4 / 4 / 4 | reference machine; see Budgets |
+| main thread (browser) | ms per frame | 3 | applying frames and drawing's share; see Budgets |
 
 ## Acceptance criteria
 
@@ -146,7 +152,7 @@ function budgetUse(r: BenchReport): BudgetUse[];                 // per scene an
 - **BENCH-05**: `--save` writes a baseline with the report, commit, date, machine and Node
   version, and reading it back gives the same report.
 
-- **BENCH-06**: Each scene's spend is reported per budget group (main = damage + debris + other,
+- **BENCH-06**: Each scene's spend is reported per budget group (sim = damage + debris + other,
   heavy, and detail where the scene has a detail zone), with its budget and whether it is over;
   every section is in exactly one group.
 - **BENCH-07**: A/B runs of a scene combine as the minimum per section and are refused if their
@@ -186,6 +192,9 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.3 (2026-12-11): the sim runs in a worker (Spec 08 v1.11): the main-thread group becomes
+  the sim worker's (4 ms per step); the main thread's frame-applying cost is measured in the
+  browser against 3 ms a frame.
 - v1.2 (2026-12-11): performance as a top priority (the user): per-thread budgets (BENCH-06) and
   the A/B run (BENCH-07, `npm run bench:ab`); scenes run as app-style bundles, one process
   per run (Decision 7). The baseline is re-saved on the bundle (timings 20–30% lower).

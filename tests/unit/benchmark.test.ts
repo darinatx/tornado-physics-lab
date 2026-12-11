@@ -77,15 +77,15 @@ describe("Spec 18 — benchmark", () => {
     expect(cli).toMatch(/writeFileSync\(baselinePath, JSON\.stringify\(report/);
   });
 
-  test("BENCH-06: budgets per thread group: main = damage + debris + other, heavy, detail (only where there's a detail zone); over when above", () => {
-    const r = report([result("ef4-town", { damage: 0.5, debris: 0.6, other: 0.3, heavy: 4.5, detail: 0 }), result("detail-core", { damage: 1, debris: 1, other: 0.1, detail: 3 })]);
+  test("BENCH-06: budgets per thread group: sim = damage + debris + other, heavy, detail (only where there's a detail zone); over when above", () => {
+    const r = report([result("ef4-town", { damage: 1.5, debris: 1.6, other: 0.3, heavy: 4.5, detail: 0 }), result("detail-core", { damage: 2, debris: 2, other: 0.1, detail: 3 })]);
     const use = budgetUse(r);
     const at = (s: string, g: string) => use.find((u) => u.scene === s && u.group === g);
-    expect(at("ef4-town", "main")!.ms).toBeCloseTo(1.4, 9);
-    expect(at("ef4-town", "main")!.over).toBe(false);
+    expect(at("ef4-town", "sim")!.ms).toBeCloseTo(3.4, 9);
+    expect(at("ef4-town", "sim")!.over).toBe(false);
     expect(at("ef4-town", "heavy")!.over).toBe(true);
     expect(at("ef4-town", "detail")).toBeUndefined();
-    expect(at("detail-core", "main")!.over).toBe(true);
+    expect(at("detail-core", "sim")!.over).toBe(true);
     expect(at("detail-core", "detail")!.budget).toBe(BENCH_BUDGET.detail.ms);
     // Every section but the total is in exactly one group.
     const grouped = Object.values(BENCH_BUDGET).flatMap((g) => [...g.sections]).sort();

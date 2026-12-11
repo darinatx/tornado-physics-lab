@@ -196,3 +196,20 @@ members ~10%, loads ~7%.
 Done:
 - Spec 04 v2.11 (DEB-33): a damage pass lists the pool's resting pieces once instead of
   scanning the pool twice per new piece. Same fingerprint; damage 1.59 → 1.46 ms.
+- Spec 08 v1.11 (SIM-11 to SIM-14): the whole sim runs in a worker; the main thread draws from
+  a mirror (the same town built from the seed, updated by what changed each frame). The heavy
+  and detail workers are started by the sim worker. Reports and debris recordings are built
+  there. Physics unchanged: the mirror equals the sim after an EF4 core pass (SIM-11), and the
+  host fed the same advances as one thread ends in the same state (SIM-12).
+  Measured in the browser (dev build, Apple M5, EF4 preset through the town's 4,310 houses):
+
+  | | before (one thread) | after |
+  |---|---|---|
+  | main thread, physics per 60 fps frame | ~7 ms (3.5 ms per step × 2) | 0 |
+  | main thread, applying the sim's frame | – | 0.5 ms median, 1.0 ms 95th pct. (+ ~0.35/1.2 ms decoding the message) |
+  | sim speed at the core, fed as fast as it goes | – | 2.4× real time; 1.2× with a 30-house detail zone |
+  | storm report | built on the main thread (blocked a frame) | built in the worker, 240 ms, asynchronous |
+
+  Spec 18 v1.3: the main-thread budget group becomes the sim worker's (4 ms per step);
+  `ef4-town`'s sim group, 3.5 ms, is now within budget. The main thread's frame-applying cost
+  is checked in the browser against 3 ms a frame.

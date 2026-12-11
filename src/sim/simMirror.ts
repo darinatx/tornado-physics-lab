@@ -1,0 +1,740 @@
+/**
+ * The sim in a worker (Spec 08 v1.11): a host that owns the `Sim` and posts what changed each
+ * frame, and a main-thread mirror that rebuilds the same town from the seed and applies those
+ * changes. The mirror is what the app reads; it never runs physics. Neither side touches a
+ * Worker here (simWorker.ts and the app wire them up), so tests connect them directly.
+ */
+import { SIM_DEFAULTS } from "../config/sim";
+import type { Building } from "../core/damage/types";
+import type { Piece } from "../core/debris/piece";
+import type { Framing } from "../core/structure/framing";
+import type { GroundCover, TerrainMsg } from "../core/terrain/roughness";
+import { TerrainCache, TerrainSender } from "../core/terrain/roughness";
+import { DetailView } from "./detailBackend";
+import { GroundTrack } from "./groundTrack";
+import type { TrackTile } from "./groundTrack";
+import type { Sim } from "./loop";
+import { createWorld } from "./world";
+import type { World } from "./world";
+import type { SimFrame, SimSnapshot, TornadoParams } from "./types";
+
+// ---------------------------------------------------------------------------------------------
+// Messages
+
+/** Main thread → host. `seq` orders commands; the host echoes the last one it applied. */
+export type ToHost =
+  | { type: "advance"; dt: number }
+  | { type: "setParams"; seq: number; p: Partial<TornadoParams> }
+  | { type: "timeScale"; seq: number; k: number }
+  | { type: "reset"; seq: number; seed?: number }
+  | { type: "stop"; seq: number }
+  | { type: "focus"; seq: number; p: { x: number; z: number } | null }
+  | { type: "autoRepeat"; on: boolean }
+  | { type: "report"; id: number; kind: "stop" | "preview" | "current"; preset: string | null }
+  | { type: "record"; id: number; index: number; presetId: string; seed: number }
+  | { type: "recordStop"; id: number; record: number };
+
+/** A snapshot without the objects the mirror keeps itself (the ground track) or receives once. */
+interface SnapMsg extends Omit<SimSnapshot, "terrain" | "groundCover" | "groundTrack"> {
+  terrain: TerrainMsg;
+}
+
+/** A piece's fixed fields, sent when it first appears (or its shape changes: spilled goods). */
+export interface PieceStatic {
+  id: number;
+  kind: Piece["kind"];
+  def: Piece["def"];
+  color: number;
+  represents: number;
+  sourceId: number;
+  bornAt: number;
+  goods?: number;
+}
+
+/** A settled piece, whole: it doesn't move again. */
+export type SettledMsg = PieceStatic & { pos: Piece["pos"]; q: Piece["q"]; flags: number };
+
+export interface FrameMsg {
+  type: "frame";
+  /** Run number: increases at every reset (the mirror rebuilds its town). */
+  epoch: number;
+  seed: number;
+  /** Last command applied. */
+  seq: number;
+  prev: SnapMsg;
+  curr: SnapMsg;
+  alpha: number;
+  /** Ground cover when it changed (else absent). */
+  cover?: GroundCover | null;
+  state: {
+    stopped: boolean;
+    timeScale: number;
+    params: TornadoParams;
+    detailFocus: { x: number; z: number } | null;
+    detailSpotRadius: number;
+    detailStepMs: number;
+    detailLagging: boolean;
+    mass: { spawned: number; lofted: number; skipped: number; swept: number; leftMap: number };
+    cap: number;
+  };
+  buildings: { changed: [number, Building][]; peak: Float64Array; edge: Float64Array; deficit: Float64Array };
+  pieces: { ids: Int32Array; dyn: Float64Array; flags: Uint8Array; added: PieceStatic[] };
+  settled: { dropped: number; added: SettledMsg[]; version: number; hidden?: Uint8Array };
+  detail: {
+    version: number;
+    added: [number, Framing][];
+    removed: number[];
+    poses: [number, Float32Array, Uint32Array, number][];
+    inspection: [number, { loads: Float32Array; attached: Uint8Array; n: number }][];
+    failedAt: [number, [number, { time: number; mph: number; load: number }][]][];
+  };
+  track: { version: number; tiles: TrackTile[] } | null;
+  /** Debris recordings running: id → pieces recorded. */
+  recordings: [number, number][];
+  /** The run ended and a report is offered (Spec 16), when that changed. */
+  offered?: boolean;
+}
+
+export type FromHost =
+  | FrameMsg
+  | { type: "report"; id: number; report: unknown }
+  | { type: "recording"; id: number; recording: unknown };
+
+const F_RESTING = 1;
+const F_HIDDEN = 2;
+const F_RIGID = 4;
+const F_GROUNDED = 8;
+const flagsOf = (p: Piece) => (p.resting ? F_RESTING : 0) | (p.hidden ? F_HIDDEN : 0) | (p.rigid ? F_RIGID : 0) | (p.grounded ? F_GROUNDED : 0);
+const staticOf = (p: Piece): PieceStatic => {
+  const s: PieceStatic = { id: p.id, kind: p.kind, def: p.def, color: p.color, represents: p.represents, sourceId: p.sourceId, bornAt: p.bornAt };
+  if (p.goods !== undefined) s.goods = p.goods;
+  return s;
+};
+
+/** What makes a house's state worth sending again (its drawing and inspector read these). */
+function buildingSig(b: Building): number {
+  let s = b.rev * 1e6 + b.dod * 1e4 + (b.detail ? 7 : 0) + (b.standIn ? 13 * (b.standIn.rev + 1) : 0) + (b.shift ? 1 : 0);
+  for (const v of b.sidingLost) s += v * 3.1;
+  for (const v of b.coverLost) s += v * 5.3;
+  for (const v of b.holes) s += v * 7.7;
+  return s;
+}
+
+/** A house's whole state, without its transient impact queue. */
+function buildingMsg(b: Building): Building {
+  return { ...b, impacts: [] };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Host (worker side)
+
+/** The report and recording makers the host runs (Spec 16, Spec 13), injected by the worker. */
+export interface HostServices {
+  report?: (kind: "stop" | "preview" | "current", preset: string | null) => unknown;
+  /** Each frame: the run may end by itself (the lifecycle); returns whether a report is offered. */
+  tick?: (autoRepeat: boolean) => boolean;
+  /** Reset: nothing offered. */
+  reset?: () => void;
+  record?: (index: number, presetId: string, seed: number) => { readonly count: number; stop(): unknown };
+}
+
+export class SimHost {
+  private epoch = 0;
+  private seq = 0;
+  private autoRepeat = false;
+  private offered = false;
+  private terrain = new TerrainSender();
+  private lastCover: GroundCover | null | undefined = undefined;
+  private sigs: number[] = [];
+  private known = new Map<number, Piece["def"]>();
+  private settledSent = 0;
+  private settledVersion = -1;
+  private detailSent = new Map<number, number>();
+  private inspSent = new Map<number, unknown>();
+  private failSent = new Map<number, number>();
+  private tileSent = new Map<TrackTile, number>();
+  private trackVersion = -1;
+  private track: GroundTrack | null = null;
+  private last: SimFrame;
+  private readonly recordings = new Map<number, { readonly count: number; stop(): unknown }>();
+
+  constructor(
+    readonly sim: Sim,
+    private readonly services: HostServices = {},
+  ) {
+    this.last = sim.advance(0);
+    this.newRun();
+  }
+
+  private newRun(): void {
+    this.epoch++;
+    this.terrain.reset();
+    this.lastCover = undefined;
+    this.sigs = this.sim.world.buildings.map(buildingSig);
+    this.known.clear();
+    this.settledSent = 0;
+    this.settledVersion = -1;
+    this.detailSent.clear();
+    this.inspSent.clear();
+    this.failSent.clear();
+    this.tileSent.clear();
+    this.trackVersion = -1;
+    this.track = null;
+  }
+
+  /** Apply one message; returns a reply for reports and recordings, a frame after an advance. */
+  handle(m: ToHost): FromHost | null {
+    const sim = this.sim;
+    if ("seq" in m) this.seq = m.seq;
+    switch (m.type) {
+      case "advance":
+        this.last = sim.advance(m.dt);
+        if (this.services.tick) {
+          const on = this.services.tick(this.autoRepeat);
+          if (on !== this.offered) {
+            this.offered = on;
+            this.offerChanged = true;
+          }
+        }
+        return this.frame();
+      case "setParams":
+        sim.setParams(m.p);
+        return null;
+      case "timeScale":
+        sim.setTimeScale(m.k);
+        return null;
+      case "reset":
+        sim.reset(m.seed);
+        this.services.reset?.();
+        if (this.offered) {
+          this.offered = false;
+          this.offerChanged = true;
+        }
+        this.last = sim.advance(0);
+        this.newRun();
+        return null;
+      case "stop":
+        sim.stop();
+        return null;
+      case "focus":
+        sim.setDetailFocus(m.p);
+        return null;
+      case "autoRepeat":
+        this.autoRepeat = m.on;
+        return null;
+      case "report": {
+        const report = this.services.report?.(m.kind, m.preset) ?? null;
+        if (m.kind === "stop" && !this.offered) {
+          this.offered = true;
+          this.offerChanged = true;
+        }
+        return { type: "report", id: m.id, report };
+      }
+      case "record":
+        if (this.services.record) this.recordings.set(m.id, this.services.record(m.index, m.presetId, m.seed));
+        return null;
+      case "recordStop": {
+        const r = this.recordings.get(m.record);
+        this.recordings.delete(m.record);
+        return { type: "recording", id: m.id, recording: r ? r.stop() : null };
+      }
+    }
+  }
+  private offerChanged = false;
+
+  private snap(s: SimSnapshot): SnapMsg {
+    const { groundTrack: _t, groundCover: _c, terrain, ...rest } = s;
+    return { ...rest, terrain: this.terrain.pack(terrain) };
+  }
+
+  /** What changed since the last frame, for the mirror. Typed arrays are fresh (transferable). */
+  frame(): FrameMsg {
+    const sim = this.sim;
+    const { prev, curr, alpha } = this.last;
+    const B = sim.world.buildings;
+    const n = B.length;
+    // Houses.
+    const changed: [number, Building][] = [];
+    const peak = new Float64Array(n);
+    const edge = new Float64Array(n);
+    const deficit = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const b = B[i]!;
+      peak[i] = b.peakMph;
+      edge[i] = b.closestEdge;
+      deficit[i] = b.deficitIn;
+      const g = buildingSig(b);
+      if (g !== this.sigs[i]) {
+        this.sigs[i] = g;
+        changed.push([i, buildingMsg(b)]);
+      }
+    }
+    // Pieces in the pool.
+    const P = sim.debris.pieces;
+    const ids = new Int32Array(P.length);
+    const dyn = new Float64Array(P.length * 7);
+    const flags = new Uint8Array(P.length);
+    const added: PieceStatic[] = [];
+    const seen = new Map<number, Piece["def"]>();
+    for (let k = 0; k < P.length; k++) {
+      const p = P[k]!;
+      ids[k] = p.id;
+      const o = k * 7;
+      dyn[o] = p.pos.x;
+      dyn[o + 1] = p.pos.y;
+      dyn[o + 2] = p.pos.z;
+      dyn[o + 3] = p.q[0];
+      dyn[o + 4] = p.q[1];
+      dyn[o + 5] = p.q[2];
+      dyn[o + 6] = p.q[3];
+      flags[k] = flagsOf(p);
+      if (this.known.get(p.id) !== p.def) added.push(staticOf(p));
+      seen.set(p.id, p.def);
+    }
+    this.known = seen;
+    // Settled pieces: append-only, dropped from the front when full.
+    const D = sim.debris;
+    const total = D.settledDropped + D.settled.length;
+    const from = Math.max(0, this.settledSent - D.settledDropped);
+    const sAdded: SettledMsg[] = [];
+    for (let k = from; k < D.settled.length; k++) {
+      const p = D.settled[k]!;
+      sAdded.push({ ...staticOf(p), pos: { ...p.pos }, q: [...p.q] as Piece["q"], flags: flagsOf(p) });
+    }
+    this.settledSent = total;
+    let hidden: Uint8Array | undefined;
+    if (D.settledVersion !== this.settledVersion) {
+      this.settledVersion = D.settledVersion;
+      hidden = new Uint8Array(D.settled.length);
+      D.settled.forEach((p, k) => (hidden![k] = p.hidden ? 1 : 0));
+    }
+    // Detailed houses.
+    const V = sim.detail;
+    const dAdded: [number, Framing][] = [];
+    const removed: number[] = [];
+    const poses: [number, Float32Array, Uint32Array, number][] = [];
+    for (const i of [...this.detailSent.keys()]) {
+      if (!V.houses.has(i)) {
+        removed.push(i);
+        this.detailSent.delete(i);
+        this.inspSent.delete(i);
+        this.failSent.delete(i);
+      }
+    }
+    for (const [i, h] of V.houses) {
+      const v = V.houseVersion.get(i) ?? 0;
+      if (!this.detailSent.has(i)) dAdded.push([i, h.framing]);
+      if (this.detailSent.get(i) !== v) {
+        poses.push([i, h.poses.slice(), V.stamps.get(i)!.slice(), v]);
+        this.detailSent.set(i, v);
+      }
+    }
+    const inspection: FrameMsg["detail"]["inspection"] = [];
+    for (const [i, x] of V.inspection)
+      if (this.inspSent.get(i) !== x) {
+        this.inspSent.set(i, x);
+        inspection.push([i, { loads: x.loads.slice(), attached: x.attached.slice(), n: x.n }]);
+      }
+    const failedAt: FrameMsg["detail"]["failedAt"] = [];
+    for (const [i, m] of V.failedAt)
+      if (this.failSent.get(i) !== m.size) {
+        this.failSent.set(i, m.size);
+        failedAt.push([i, [...m]]);
+      }
+    // Ground track tiles that changed.
+    const T = curr.groundTrack;
+    let track: FrameMsg["track"] = null;
+    if (T !== this.track || T.version !== this.trackVersion) {
+      this.track = T;
+      this.trackVersion = T.version;
+      const tiles: TrackTile[] = [];
+      for (const t of T.list)
+        if (this.tileSent.get(t) !== t.version) {
+          this.tileSent.set(t, t.version);
+          tiles.push({ ...t, peak: t.peak.slice(), dir: t.dir.slice(), dose: t.dose.slice(), state: t.state.slice(), mark: t.mark.slice(), cover: t.cover.slice(), blockMin: t.blockMin.slice(), kv: t.kv.slice(), ks: t.ks.slice() });
+        }
+      track = { version: T.version, tiles };
+    }
+    const msg: FrameMsg = {
+      type: "frame",
+      epoch: this.epoch,
+      seed: sim.seed,
+      seq: this.seq,
+      prev: this.snap(prev),
+      curr: this.snap(curr),
+      alpha,
+      state: {
+        stopped: sim.stopped,
+        timeScale: sim.timeScale,
+        params: { ...sim.params },
+        detailFocus: sim.detailFocus,
+        detailSpotRadius: sim.detailSpotRadius,
+        detailStepMs: sim.detailStepMs,
+        detailLagging: sim.detailLagging,
+        mass: { spawned: D.massSpawned, lofted: D.massLofted, skipped: D.massSkipped, swept: D.massSwept, leftMap: D.massLeftMap },
+        cap: D.cap,
+      },
+      buildings: { changed, peak, edge, deficit },
+      pieces: { ids, dyn, flags, added },
+      settled: { dropped: D.settledDropped, added: sAdded, version: D.settledVersion, ...(hidden ? { hidden } : {}) },
+      detail: { version: V.version, added: dAdded, removed, poses, inspection, failedAt },
+      track,
+      recordings: [...this.recordings].map(([id, r]) => [id, r.count]),
+    };
+    if (curr.groundCover !== this.lastCover) {
+      this.lastCover = curr.groundCover;
+      msg.cover = curr.groundCover;
+    }
+    if (this.offerChanged) {
+      this.offerChanged = false;
+      msg.offered = this.offered;
+    }
+    return msg;
+  }
+}
+
+/** The buffers a frame message can hand over instead of copying. */
+export function transferables(m: FromHost): Transferable[] {
+  if (m.type !== "frame") return [];
+  const out: ArrayBuffer[] = [m.buildings.peak.buffer, m.buildings.edge.buffer, m.buildings.deficit.buffer, m.pieces.ids.buffer, m.pieces.dyn.buffer, m.pieces.flags.buffer] as ArrayBuffer[];
+  if (m.settled.hidden) out.push(m.settled.hidden.buffer as ArrayBuffer);
+  for (const [, p, s] of m.detail.poses) out.push(p.buffer as ArrayBuffer, s.buffer as ArrayBuffer);
+  for (const t of m.track?.tiles ?? []) for (const a of [t.peak, t.dir, t.dose, t.state, t.mark, t.cover, t.blockMin, t.kv, t.ks]) out.push(a.buffer as ArrayBuffer);
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Mirror (main thread)
+
+/** What the app reads of the sim (Spec 08 v1.11): `Sim`'s reading side, and its commands. */
+export type AppSim = Pick<
+  Sim,
+  "advance" | "setParams" | "setTimeScale" | "reset" | "stop" | "stopped" | "time" | "params" | "snapshot" | "timeScale" | "world" | "detail" | "detailFocus" | "setDetailFocus" | "detailSpotRadius" | "detailStepMs" | "detailLagging" | "debris" | "dt" | "seed"
+>;
+
+type Command = Extract<ToHost, { seq: number }>;
+type Unsequenced<T> = T extends unknown ? Omit<T, "seq"> : never;
+
+export class SimMirror implements AppSim {
+  readonly dt = SIM_DEFAULTS.dt;
+  private readonly maxFrameDt = SIM_DEFAULTS.maxFrameDt;
+  private epoch = 0;
+  private hostSeq = 0;
+  private nextSeq = 1;
+  private sent: Command[] = [];
+  private busy = false;
+  private pending = 0;
+  private terrain = new TerrainCache();
+  private cover: GroundCover | null = null;
+  private track!: GroundTrack;
+  private frameNow: SimFrame | null = null;
+  private host!: FrameMsg["state"];
+  private hostSeed: number;
+  private townWorld!: World;
+  private readonly byId = new Map<number, Piece>();
+  private readonly pool: Piece[] = [];
+  private readonly settledList: Piece[] = [];
+  private settledDroppedN = 0;
+  private settledVer = 0;
+  private readonly view = new DetailView();
+  private nextId = 1;
+  private readonly waiting = new Map<number, (v: unknown) => void>();
+  private readonly recs = new Map<number, { count: number }>();
+  /** The first frame has arrived. */
+  readonly ready: Promise<void>;
+  private resolveReady!: () => void;
+  /** Called when the host offers a report (the run ended), or withdraws it. */
+  onOffer: ((on: boolean) => void) | null = null;
+
+  constructor(
+    private readonly post: (m: ToHost) => void,
+    seed: number = SIM_DEFAULTS.seed,
+  ) {
+    this.hostSeed = seed;
+    this.ready = new Promise((r) => (this.resolveReady = r));
+  }
+
+  // --- receiving
+
+  receive(m: FromHost | { type: "error"; message: string }): void {
+    if (m.type === "error") {
+      console.error(`sim worker: ${m.message}`);
+      return;
+    }
+    if (m.type === "report" || m.type === "recording") {
+      const r = this.waiting.get(m.id);
+      this.waiting.delete(m.id);
+      r?.(m.type === "report" ? m.report : m.recording);
+      return;
+    }
+    this.apply(m);
+    this.busy = false;
+    if (this.pending > 0) this.flush();
+  }
+
+  private apply(m: FrameMsg): void {
+    if (m.epoch !== this.epoch) {
+      // A new run: the same town, rebuilt from its seed.
+      this.epoch = m.epoch;
+      this.hostSeed = m.seed;
+      this.townWorld = createWorld(m.seed, true);
+      this.byId.clear();
+      this.pool.length = 0;
+      this.settledList.length = 0;
+      this.settledDroppedN = 0;
+      this.view.clear();
+      this.terrain = new TerrainCache();
+      this.track = new GroundTrack(m.cover ?? { base: "farmland", rects: [] });
+    }
+    this.hostSeq = m.seq;
+    this.sent = this.sent.filter((c) => c.seq > m.seq);
+    this.host = m.state;
+    if (m.cover !== undefined) this.cover = m.cover;
+    const B = this.townWorld.buildings;
+    // Houses.
+    for (const [i, b] of m.buildings.changed) Object.assign(B[i]!, b);
+    for (let i = 0; i < B.length; i++) {
+      const b = B[i]!;
+      b.peakMph = m.buildings.peak[i]!;
+      b.closestEdge = m.buildings.edge[i]!;
+      b.deficitIn = m.buildings.deficit[i]!;
+    }
+    // Pieces, in the pool's order.
+    for (const s of m.pieces.added) {
+      const had = this.byId.get(s.id);
+      if (had) Object.assign(had, s);
+      else this.byId.set(s.id, mirrorPiece(s));
+    }
+    const { ids, dyn, flags } = m.pieces;
+    this.pool.length = ids.length;
+    const live = new Set<number>();
+    for (let k = 0; k < ids.length; k++) {
+      const p = this.byId.get(ids[k]!)!;
+      live.add(p.id);
+      const o = k * 7;
+      p.pos.x = dyn[o]!;
+      p.pos.y = dyn[o + 1]!;
+      p.pos.z = dyn[o + 2]!;
+      p.q[0] = dyn[o + 3]!;
+      p.q[1] = dyn[o + 4]!;
+      p.q[2] = dyn[o + 5]!;
+      p.q[3] = dyn[o + 6]!;
+      setFlags(p, flags[k]!);
+      this.pool[k] = p;
+    }
+    if (this.byId.size !== live.size) for (const id of [...this.byId.keys()]) if (!live.has(id)) this.byId.delete(id);
+    // Settled pieces.
+    const S = m.settled;
+    for (const s of S.added) {
+      const p = mirrorPiece(s);
+      p.pos = { ...s.pos };
+      p.q = [...s.q] as Piece["q"];
+      setFlags(p, s.flags);
+      this.settledList.push(p);
+    }
+    const drop = S.dropped - this.settledDroppedN;
+    if (drop > 0) this.settledList.splice(0, drop);
+    this.settledDroppedN = S.dropped;
+    if (S.hidden) S.hidden.forEach((h, k) => this.settledList[k] && (this.settledList[k]!.hidden = h === 1));
+    this.settledVer = S.version;
+    // Detailed houses.
+    const V = this.view;
+    const d = m.detail;
+    for (const i of d.removed) V.remove(i);
+    for (const [i, framing] of d.added) V.add(i, B[i]!, framing);
+    for (const [i, poses, stamps, v] of d.poses) {
+      const h = V.houses.get(i);
+      if (!h) continue;
+      h.poses.set(poses);
+      V.stamps.get(i)!.set(stamps);
+      V.houseVersion.set(i, v);
+    }
+    for (const [i, x] of d.inspection) V.inspection.set(i, x);
+    for (const [i, list] of d.failedAt) V.failedAt.set(i, new Map(list));
+    V.version = d.version;
+    // Ground track.
+    if (m.track) this.track.receive(m.track.tiles, m.track.version);
+    for (const [id, count] of m.recordings) {
+      const r = this.recs.get(id);
+      if (r) r.count = count;
+    }
+    if (m.offered !== undefined) this.onOffer?.(m.offered);
+    // Snapshots.
+    const snap = (s: SnapMsg): SimSnapshot =>
+      Object.freeze({ ...s, terrain: this.terrain.resolve(s.terrain), groundCover: this.cover, groundTrack: this.track });
+    const prev = snap(m.prev);
+    const curr = snap(m.curr);
+    this.frameNow = { prev, curr, alpha: m.alpha };
+    if (this.epoch === m.epoch) this.resolveReady();
+  }
+
+  // --- pacing
+
+  private flush(): void {
+    const dt = Math.min(this.pending, this.maxFrameDt);
+    this.pending = 0;
+    this.busy = true;
+    this.post({ type: "advance", dt });
+  }
+
+  /** Hand the real time since the last frame to the host (Spec 08 v1.11) and return the newest
+   *  frame it has posted. Never waits. */
+  advance(realDtSeconds: number): SimFrame {
+    this.pending += Math.min(Math.max(realDtSeconds, 0), this.maxFrameDt);
+    if (!this.busy) this.flush();
+    if (!this.frameNow) throw new Error("no frame from the sim yet: await ready first");
+    return this.frameNow;
+  }
+
+  // --- commands
+
+  private command(c: Unsequenced<Command>): void {
+    const m = { ...c, seq: this.nextSeq++ } as Command;
+    this.sent.push(m);
+    this.post(m);
+  }
+  setParams(p: Partial<TornadoParams>): void {
+    this.command({ type: "setParams", p: { ...p } });
+  }
+  setTimeScale(k: number): void {
+    this.command({ type: "timeScale", k });
+  }
+  reset(seed?: number): void {
+    this.command(seed === undefined ? { type: "reset" } : { type: "reset", seed });
+  }
+  stop(): void {
+    this.command({ type: "stop" });
+  }
+  setDetailFocus(p: { x: number; z: number } | null): void {
+    this.command({ type: "focus", p: p ? { x: p.x, z: p.z } : null });
+  }
+  setAutoRepeat(on: boolean): void {
+    this.post({ type: "autoRepeat", on });
+  }
+
+  /** A storm report built in the worker (Spec 16). `stop` ends the run first. */
+  report(kind: "stop" | "preview" | "current", preset: string | null): Promise<unknown> {
+    const id = this.nextId++;
+    if (kind === "stop") this.stop();
+    this.post({ type: "report", id, kind, preset });
+    return new Promise((r) => this.waiting.set(id, r));
+  }
+
+  /** Record the debris reaching house `index` (Spec 13), in the worker. */
+  record(index: number, presetId: string, seed: number): { readonly count: number; stop(): Promise<unknown> } {
+    const record = this.nextId++;
+    const h = { count: 0 };
+    this.recs.set(record, h);
+    this.post({ type: "record", id: record, index, presetId, seed });
+    return {
+      get count() {
+        return h.count;
+      },
+      stop: () => {
+        this.recs.delete(record);
+        const id = this.nextId++;
+        this.post({ type: "recordStop", id, record });
+        return new Promise((r) => this.waiting.set(id, r));
+      },
+    };
+  }
+
+  // --- reading: the host's values, with commands it hasn't applied yet laid over them
+
+  private overlay(): { stopped: boolean; timeScale: number; params: TornadoParams; detailFocus: { x: number; z: number } | null } {
+    let { stopped, timeScale, params, detailFocus } = this.host;
+    for (const c of this.sent) {
+      if (c.type === "setParams") params = { ...params, ...c.p };
+      else if (c.type === "timeScale") timeScale = Math.max(0, c.k);
+      else if (c.type === "stop") stopped = true;
+      else if (c.type === "reset") stopped = false;
+      else if (c.type === "focus") detailFocus = c.p;
+    }
+    return { stopped, timeScale, params, detailFocus };
+  }
+  get stopped(): boolean {
+    return this.overlay().stopped;
+  }
+  /** A reset is on its way to the host (the frames still show the old run). */
+  get resetting(): boolean {
+    return this.sent.some((c) => c.type === "reset");
+  }
+  get timeScale(): number {
+    return this.overlay().timeScale;
+  }
+  get params(): Readonly<TornadoParams> {
+    return this.overlay().params;
+  }
+  get detailFocus(): { x: number; z: number } | null {
+    return this.overlay().detailFocus;
+  }
+  get detailSpotRadius(): number {
+    return this.host.detailSpotRadius;
+  }
+  get detailStepMs(): number {
+    return this.host.detailStepMs;
+  }
+  get detailLagging(): boolean {
+    return this.host.detailLagging;
+  }
+  get seed(): number {
+    return this.hostSeed;
+  }
+  get snapshot(): SimSnapshot {
+    return this.frameNow!.curr;
+  }
+  get time(): number {
+    return this.frameNow!.curr.time;
+  }
+  get world(): Pick<World, "buildings" | "buildingAt" | "near"> {
+    return this.townWorld;
+  }
+  get detail(): DetailView {
+    return this.view;
+  }
+  get debris(): AppSim["debris"] {
+    const self = this;
+    const mass = this.host.mass;
+    return {
+      pieces: this.pool,
+      get stats() {
+        return self.frameNow!.curr.debris as AppSim["debris"]["stats"];
+      },
+      cap: this.host.cap,
+      settled: this.settledList,
+      settledDropped: this.settledDroppedN,
+      settledVersion: this.settledVer,
+      massSpawned: mass.spawned,
+      massLofted: mass.lofted,
+      massSkipped: mass.skipped,
+      massSwept: mass.swept,
+      massLeftMap: mass.leftMap,
+      massBySource: new Map(),
+    };
+  }
+}
+
+function mirrorPiece(s: PieceStatic): Piece {
+  return {
+    ...s,
+    pos: { x: 0, y: 0, z: 0 },
+    vel: { x: 0, y: 0, z: 0 },
+    q: [0, 0, 0, 1],
+    spin: 1,
+    resting: false,
+    snagged: false,
+    snagDir: null,
+    restedAt: Infinity,
+    maxWindMet: 0,
+    liftOn: true,
+    liftRoll: 0,
+    gust: { x: 0, y: 0, z: 0 },
+  };
+}
+
+function setFlags(p: Piece, f: number): void {
+  p.resting = (f & F_RESTING) !== 0;
+  p.hidden = (f & F_HIDDEN) !== 0 || undefined;
+  p.rigid = (f & F_RIGID) !== 0 || undefined;
+  p.grounded = (f & F_GROUNDED) !== 0 || undefined;
+}

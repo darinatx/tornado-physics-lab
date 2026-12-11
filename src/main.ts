@@ -1,14 +1,10 @@
 import { rateText, SimRateMeter } from "./ui/simRate";
 import { SIM_DEFAULTS } from "./config/sim";
 import type { Building } from "./core/damage/types";
-import { recordDebrisAt, townWind } from "./sim/debrisRecorder";
-import type { DebrisRecorder } from "./sim/debrisRecorder";
 import { createRenderer } from "./render/renderer";
 import { installStorm, stormParams } from "./render/storm/stormLayer";
-import { createSim } from "./sim/loop";
-import { createWorkerBackend } from "./sim/detailBackend";
-import { createWorkerHeavy } from "./sim/heavyBackend";
-import { initRapier } from "./sim/structureWorld";
+import { SimMirror } from "./sim/simMirror";
+import type { SimWorkerInit } from "./sim/simWorker";
 import { createPanel } from "./ui/params";
 import { mountStormPanel } from "./ui/stormPanel";
 import { addTouchHelp, installLayout, isCoarse } from "./ui/layoutDom";
@@ -23,19 +19,23 @@ import { createProbeUI } from "./ui/probe";
 import { computeReadout, mountReadout } from "./ui/readout";
 import "./style.css";
 import { mountRoughnessLegend } from "./ui/roughnessLegend";
-import { createReportControl } from "./ui/report/runControl";
-import type { ReportControl } from "./ui/report/runControl";
+import { createWorkerReportControl } from "./ui/report/runControl";
+import type { WorkerReportControl } from "./ui/report/runControl";
+import type { Report } from "./sim/report/report";
 import { APP_VERSION, SPEC_DOCS } from "./ui/report/specFiles";
 import { showReport } from "./ui/report/view";
 import { specVersions } from "./sim/report/specDocs";
 import { reportFromJson } from "./sim/report/export";
 
 const app = document.getElementById("app")!;
-// Member-level detail zone in a worker (Spec 09 slice B).
-// Rapier for anything on this thread (the structure lab); heavy debris and the detail zone run
-// in workers (Spec 04 v2.1, Spec 09).
-await initRapier();
-const sim = createSim({ heavy: (seed, _buildings, dt) => createWorkerHeavy(seed, dt) }, undefined, {}, (seed, buildings) => createWorkerBackend(seed, buildings));
+// The whole sim runs in a worker (Spec 08 v1.11); this thread draws from its mirror. The worker
+// starts the heavy-debris and detail-zone workers (Spec 04 v2.1, Spec 09).
+const simWorker = new Worker(new URL("./sim/simWorker.ts", import.meta.url), { type: "module" });
+const sim = new SimMirror((m) => simWorker.postMessage(m));
+simWorker.onmessage = (e) => sim.receive(e.data);
+simWorker.onerror = (e) => console.error("sim worker:", e.message);
+simWorker.postMessage({ type: "init", specs: SPEC_DOCS, recorder: { appVersion: APP_VERSION, specs: specVersions(SPEC_DOCS) } } satisfies SimWorkerInit);
+await sim.ready;
 const view = createRenderer(
   app,
   () => sim.world.buildings,
@@ -79,10 +79,13 @@ detailStatus.hidden = true;
 bottomCol.appendChild(detailStatus);
 let roughLegend: ReturnType<typeof mountRoughnessLegend> | null = null;
 // Storm report (Spec 16): made once the panel exists (it reads the repeat setting).
-let reports: ReportControl | null = null;
+let reports: WorkerReportControl | null = null;
 let reportView: ReturnType<typeof showReport> | null = null;
-const openReport = (report = reports!.current()) => {
-  reportView = showReport(report);
+/** Reports are built in the sim's worker (Spec 08 v1.11): shown when they arrive. */
+const openReport = (report: Report | Promise<Report> = reports!.current()) => {
+  void Promise.resolve(report).then((r) => {
+    reportView = showReport(r);
+  });
 };
 const panel = createPanel(sim, (state) => {
   view.setFollow(state.follow);
@@ -134,12 +137,7 @@ const panel = createPanel(sim, (state) => {
 }, { title: "Storm controls", keepCloudBase: () => storm.params.enabled });
 // The storm's panels (Spec 07 v1.19): the Storm section, the radar, Views, Hide instruments.
 const stormParts = mountStormPanel(storm, panel, view);
-reports = createReportControl(sim, {
-  autoRepeat: () => panel.state.autoRepeat,
-  specs: SPEC_DOCS,
-  recorder: { appVersion: APP_VERSION, specs: specVersions(SPEC_DOCS) },
-  preset: () => panel.preset,
-});
+reports = createWorkerReportControl(sim, { preset: () => panel.preset });
 reports.onOffer = (on) => panel.setStopped(on);
 // Panning or flying the camera stops it following the tornado (the panel checkbox shows it).
 view.onCameraMoved(() => {
@@ -224,7 +222,7 @@ installLayout({
 });
 roughLegend = mountRoughnessLegend(leftCol);
 roughLegend.setVisible(panel.state.roughness);
-const recorders = new Map<Building, DebrisRecorder>();
+const recorders = new Map<Building, ReturnType<SimMirror["record"]>>();
 const probe = createProbeUI(app, view, (x, z) => sim.world.buildingAt(x, z), (p) => {
   if (!pickingSpot) return false;
   pickingSpot = false;
@@ -241,21 +239,18 @@ const probe = createProbeUI(app, view, (x, z) => sim.world.buildingAt(x, z), (p)
     const r = recorders.get(b);
     if (r) {
       recorders.delete(b);
-      const rec = r.stop();
-      void exportFile(`debris-recording-house-${b.id}.json`, JSON.stringify(rec), "application/json");
+      void r.stop().then((rec) => exportFile(`debris-recording-house-${b.id}.json`, JSON.stringify(rec), "application/json"));
       return;
     }
-    // The track's start (sim time 0), back along the straight track from where it is now.
-    const s = sim.snapshot.tornado;
-    const start = { x: s.center.x - s.velocity.x * sim.time, z: s.center.z - s.velocity.z * sim.time };
-    const index = sim.world.buildings.indexOf(b);
-    recorders.set(b, recordDebrisAt(sim, index, townWind(sim.params, start, b, "custom"), { seed: SIM_DEFAULTS.seed }));
+    // Recorded in the sim's worker (Spec 08 v1.11), from the track's start as before.
+    recorders.set(b, sim.record(sim.world.buildings.indexOf(b), "custom", SIM_DEFAULTS.seed));
   },
 });
 
 /** Seconds to wait after dissipation before repeating. */
 const REPEAT_DELAY = 3;
 let readoutTimer = 0;
+let autoRepeatSent = false;
 const simRate = new SimRateMeter();
 // Quality tiers and the frame clock (Spec 21): touch devices redraw at most 30 fps; a hidden
 // page doesn't advance the sim, and coming back doesn't jump it (MOB-14).
@@ -300,11 +295,15 @@ function frame(now: number): void {
   }
   const f = sim.advance(realDt);
   simRate.push(realDt, f.curr.time);
-  if (panel.state.autoRepeat && f.curr.phase === "dissipated" && f.curr.time > f.curr.lifetime + REPEAT_DELAY) {
+  if (panel.state.autoRepeat && !sim.resetting && f.curr.phase === "dissipated" && f.curr.time > f.curr.lifetime + REPEAT_DELAY) {
     sim.reset();
   }
-  // The end of the lifecycle stops the run and offers the report (Spec 16), unless repeat is on.
-  reports?.tick();
+  // The end of the lifecycle stops the run and offers the report (Spec 16), unless repeat is on:
+  // the worker checks it after each advance.
+  if (panel.state.autoRepeat !== autoRepeatSent) {
+    autoRepeatSent = panel.state.autoRepeat;
+    sim.setAutoRepeat(autoRepeatSent);
+  }
   // While a report covers the screen, the scene under it isn't redrawn (the physics runs on, and
   // the scene catches up when the report closes): ~6 ms a frame back for the sim (Phase 8 slice D).
   if (!reportView?.open) {

@@ -158,17 +158,17 @@ export function runBench(o: { runs?: number; scenes?: readonly string[]; commit?
 }
 
 /**
- * Per-step budgets (ms per 1/120 s physics step, Spec 18 v1.2), on the reference machine (the
+ * Per-step budgets (ms per 1/120 s physics step, Spec 18 v1.3), on the reference machine (the
  * baseline's, an Apple M5). Spec 00's mid-range laptop is taken as half its speed, so these are
  * half of what that laptop may spend. Budgets are grouped by the thread the work runs on in the
- * app: the main thread (town damage and debris, shared with rendering), the heavy-debris worker
- * and the detail-zone workers.
+ * app (Spec 08 v1.11): the sim worker (town damage and debris, the loop), the heavy-debris worker
+ * and the detail-zone workers. The main thread only draws and applies the sim's frames
+ * (measured in the browser, not here).
  */
 export const BENCH_BUDGET = {
-  /** Main thread: 6 ms of each 16.7 ms frame on the mid-range laptop (two steps), the rest for
-   *  rendering → 1.5 ms per step here. */
-  main: { sections: ["damage", "debris", "other"] as const, ms: 1.5 },
-  /** Heavy-debris worker: real time with half its frame spare → 4 ms per step here. */
+  /** Sim worker: real time on the mid-range laptop with half of each step spare → 4 ms here. */
+  sim: { sections: ["damage", "debris", "other"] as const, ms: 4 },
+  /** Heavy-debris worker: the same → 4 ms per step here. */
   heavy: { sections: ["heavy"] as const, ms: 4 },
   /** Detail zone (all its houses, one engine in the bench): real time on the mid-range laptop's
    *  workers → 4 ms per step here (the app spreads it over its workers). */

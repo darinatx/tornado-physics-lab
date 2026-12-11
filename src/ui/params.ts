@@ -3,7 +3,7 @@ import GUI from "lil-gui";
 import type { Controller } from "lil-gui";
 import { DEFAULT_PRESET_ID, PRESETS } from "../config/presets";
 import { TIME_SCALES } from "../config/sim";
-import type { Sim } from "../sim/loop";
+import type { AppSim } from "../sim/simMirror";
 import { defaultParams } from "../sim/types";
 import { buildControlDefs } from "./controls";
 import { DEFAULT_PANEL_STATE } from "./panelDefaults";
@@ -49,7 +49,7 @@ function tip(c: Controller, text: string): Controller {
 }
 
 export function createPanel(
-  sim: Sim,
+  sim: AppSim,
   onChange: (state: PanelState) => void,
   actions: {
     pickDetailSpot?: () => void;

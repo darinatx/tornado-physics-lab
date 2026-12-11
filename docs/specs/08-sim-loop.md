@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.10)
+Status: Approved (v1.11)
 
 ## Purpose
 
@@ -52,6 +52,43 @@ and provide deterministic, replayable runs.
   The storm frame's heading (`src/sim/stormFrame.ts`) is taken from the tornado's track when it
   starts and held after (STORM-07, STORM-08, STORM-12).
 
+### The sim in a worker (v1.11, Phase 11 slice P)
+
+In the app the whole sim runs in a worker, so the main thread only draws (Spec 18's main-thread
+budget). The heavy-debris and detail-zone engines are workers it starts, as before.
+
+- **Host (worker):** owns the `Sim`, the storm recorder (Spec 16) and debris recorders
+  (Spec 13). It runs the sim's `advance` for the real time the main thread sends, then posts a
+  frame: the previous and current snapshots and alpha, and what changed for drawing.
+- **Mirror (main thread):** the same town built from the same seed (`createWorld` is
+  deterministic), updated from each frame message, and the `Sim` interface the app reads. It
+  never runs physics. On a new run (a reset) it rebuilds the town.
+- **Pacing:** the main thread never waits. Each frame adds its real elapsed time to a pending
+  total; when the host has posted its last frame, the pending time goes to it, clamped to
+  `maxFrameDt` (SIM-02). A sim slower than real time runs in slow motion (as on one thread)
+  and never builds a backlog. The app draws the newest frame it has, one frame behind the
+  sim at most.
+- **Commands** (`setParams`, `setTimeScale`, `reset`, `stop`, the detail spot, recordings)
+  go to the host in order. The values the app reads back (`params`, `timeScale`, `stopped`,
+  `detailFocus`) change in the mirror at once.
+- **What a frame carries:**
+  - every piece's position, orientation and resting/hidden flags (typed arrays), with a new
+    piece's fixed fields (kind, shape, color, multiplicity) once;
+  - settled pieces once each, and which are hidden when that changes;
+  - each house whose damage changed (its whole state), and every house's peak wind, closest
+    approach and internal deficit;
+  - detailed houses' framing once and their poses when they moved;
+  - ground-track tiles that changed;
+  - the roughness field when it changed (`TerrainSender`).
+- **Reports and recordings** are built in the worker from its recorders and posted back
+  (asynchronously).
+- **Determinism:** the host is the same `Sim`; given the same real-time steps it gives the same
+  run as one thread. Only how the real time is split into `advance` calls depends on timing,
+  which SIM-01 already allows.
+
+**Cost:** packing a frame (worker) and applying it (main thread), ~0.1–0.5 ms each at the
+EF4 core (3,000 pieces, ~50 changed houses a frame); measured in the browser in slice P.
+
 ## Interface
 
 ```ts
@@ -72,6 +109,14 @@ interface Sim {
   readonly stopped: boolean;
   readonly time: number;
 }
+
+// src/sim/simMirror.ts (v1.11)
+class SimHost  { constructor(sim: Sim, o); handle(msg: ToHost): FromHost | null; frame(): FrameMsg; }
+class SimMirror { constructor(post: (m: ToHost) => void, seed: number); receive(m: FromHost): void; }
+// SimMirror implements the app's view of Sim: advance, setParams, setTimeScale, reset, stop,
+// stopped, time, params, snapshot, timeScale, world, detail, detailFocus, setDetailFocus,
+// detailSpotRadius, debris; reports and recordings resolve as promises.
+// src/sim/simWorker.ts: the worker that runs a SimHost.
 
 // src/sim/rng.ts
 function createRng(seed: number): () => number;   // uniform in [0, 1)
@@ -105,12 +150,39 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
   it (same houses, same ids and properties as in the full town); with a `start`, the tornado
   starts there; with tUp = 0 it is at full strength from the first step.
 - **SIM-07**: Time scale 0 pauses (state unchanged); time scale 2 advances twice as far as 1.
+- **SIM-11**: After a run through the EF4 core, the mirror shows what the host's sim holds: the
+  snapshot (time, tornado, phase, damage histogram and version, debris stats), every house's
+  damage state, every piece (id, kind, position, orientation, resting, hidden) in the pool's
+  order, the settled pieces, the detailed houses' poses and the ground-track tiles.
+- **SIM-12**: The mirror never runs physics and never waits: real time that passes while the host
+  works goes with the next advance, clamped to `maxFrameDt`; a host fed the same advances as a
+  `Sim` on one thread ends in the same state.
+- **SIM-13**: Commands reach the host in order; `params`, `timeScale`, `stopped` and `detailFocus`
+  read back the new values at once; a reset rebuilds the mirror's town and empties its pieces.
+- **SIM-14**: A report (Spec 16) and a debris recording (Spec 13) built in the host equal those
+  built on one thread from the same run.
 
 ## Simplifications / out of scope
 
 - Path is a simple straight line or arc. Steering by the parent storm is out of scope.
 
+## Decisions
+
+1. **The whole sim in a worker, not parts of it** (v1.11). Damage, light debris and the
+   detail zone's town side all read and write the houses and the pool in the same step;
+   splitting them across threads would need locks or a step of lag between them (a change in
+   the physics). Moving the whole loop changes nothing in it.
+2. **A mirror built from the seed, updated by changes** (v1.11). The town (~1,700 houses) is
+   generated identically on both sides, so only what changes crosses: a few dozen houses a frame
+   at the core, not the town.
+3. **Pace by the host, not by the frame** (v1.11). Sending every frame's time as its own
+   message would queue work when the sim is slower than real time; handing over the pending time
+   when the host is free keeps one advance in flight, as one thread does.
+
 ## Changelog
+
+- v1.11 (2026-12-11, Phase 11 slice P): the sim in a worker, with a main-thread mirror
+  (SIM-11 to SIM-14). The main thread only draws (Spec 18's budgets).
 
 - v1.10 (Phase 9 slice B): the storm clock and the storm frame's heading (Spec 11), beside the
   sim's loop; neither changes the sim's stepping.

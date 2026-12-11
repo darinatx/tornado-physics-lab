@@ -5,6 +5,7 @@
  */
 import { REPORT } from "../../config/report";
 import type { Sim } from "../../sim/loop";
+import type { SimMirror } from "../../sim/simMirror";
 import { buildReport } from "../../sim/report/report";
 import type { Report } from "../../sim/report/report";
 import type { SpecDoc } from "../../sim/report/specDocs";
@@ -73,5 +74,31 @@ export function createReportControl(
       offer(false);
     },
   };
+  return ctl;
+}
+
+/** Report control for the sim in a worker (Spec 08 v1.11): the recorder and the report run in
+ *  the worker beside the sim; reports arrive asynchronously. */
+export interface WorkerReportControl {
+  stopAndReport(): Promise<Report>;
+  preview(): Promise<Report>;
+  /** The report for the stopped run (final), or a preview while running. */
+  current(): Promise<Report>;
+  /** After a restart: nothing offered. */
+  reset(): void;
+  onOffer?: (offered: boolean) => void;
+}
+
+export function createWorkerReportControl(mirror: SimMirror, o: { preset?: () => string | null }): WorkerReportControl {
+  const preset = () => (o.preset ? o.preset() : null);
+  const ctl: WorkerReportControl = {
+    stopAndReport: () => mirror.report("stop", preset()) as Promise<Report>,
+    preview: () => mirror.report("preview", preset()) as Promise<Report>,
+    current: () => mirror.report("current", preset()) as Promise<Report>,
+    reset() {
+      ctl.onOffer?.(false);
+    },
+  };
+  mirror.onOffer = (on) => ctl.onOffer?.(on);
   return ctl;
 }
