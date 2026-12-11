@@ -123,13 +123,13 @@ describe("Spec 21 — frame test and governor", () => {
     // a recorded set with outliers (a hitch, a fast frame); the median is what counts
     const rec = (m: number) => [m, m, m * 0.97, m * 1.03, m, 4 * m, m, m * 0.5, m, m * 1.01, m];
     expect(pickTier(rec(30), target)).toBe("high");
-    expect(pickTier(rec(50), target)).toBe("medium"); // 50 × 0.6 = 30 ≤ 33.3
-    expect(pickTier(rec(80), target)).toBe("low"); // 80 × 0.6 = 48; × 0.35 = 28
+    expect(pickTier(rec(45), target)).toBe("medium"); // 45 × 0.64 = 28.8 ≤ 33.3
+    expect(pickTier(rec(60), target)).toBe("low"); // 60 × 0.64 = 38.4; × 0.5 = 30
     expect(pickTier(rec(300), target)).toBe("low"); // nothing fits: the lowest
 
     const q = new QualityController({ coarse: true });
     expect(q.testing).toBe(true);
-    const changes = run(q, QUALITY.testSettle + QUALITY.testLength + 0.2, () => 50);
+    const changes = run(q, QUALITY.testSettle + QUALITY.testLength + 0.2, () => 45);
     expect(q.testing).toBe(false);
     expect(changes.at(-1)![1]).toBe("medium");
     q.set("high");

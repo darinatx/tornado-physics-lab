@@ -1,6 +1,6 @@
 # Spec 21 — Mobile and touch
 
-Status: Approved (v1.4) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
+Status: Approved (v1.5) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
 feature reachable, scaled down on weaker devices). Technical choices are made below
 (CLAUDE.md rule 1).
 
@@ -131,9 +131,9 @@ canvas of at most 300 px, not GPU memory, so it is the same at every tier.
   On touch devices the starting tier comes from a measured frame test.
 - **Frame test:** the first ~2 s after the scene loads (after 0.5 s to settle), the storm drawn
   at High; the median frame interval picks the highest tier whose estimated frame fits the
-  target. The estimate is High's median × the tier's cost share (working figures: Medium 0.6,
-  Low 0.35 of High's frame, from the pixel counts and steps above; measured on devices in slice
-  D). GPU timer queries aren't used: mobile browsers mostly don't offer them. A drawn frame's
+  target. The estimate is High's median × the tier's cost share (Medium 0.64, Low 0.5 of High's
+  frame: the storm's GPU time per frame at a phone's size, 750 × 1624 drawn at High, measured
+  in Phase 10's profiling slice on a laptop GPU: High 19.9 ms, Medium 12.7, Low 9.9; v1.5). GPU timer queries aren't used: mobile browsers mostly don't offer them. A drawn frame's
   cost is the time from it to the next animation-frame callback, drawn or skipped: the browser
   holds callbacks back while the GPU is behind, so it reads the frame's real cost down to the
   display's refresh interval, even under the 30 fps cap (where drawn frames are always ~33 ms
@@ -158,9 +158,9 @@ canvas of at most 300 px, not GPU memory, so it is the same at every tier.
 The physics runs as it does on desktop (main thread, workers for heavy debris, the detail zone
 and the radar). When a device can't keep real time, the sim slows down as it does today, and the
 existing sim-rate readout says so. The detail zone only runs where the user places it, as now.
-If the reference phone can't hold real time in the default EF4 town pass without a detail spot,
-that finding goes to the user in slice C as a scope question (what they would trade), not a
-silent change.
+Whether a real phone holds real time in the default EF4 town pass is not measured (v1.5, see
+Simplifications); on a phone that can't, the sim runs in slow motion and the sim-rate readout
+shows it.
 
 ### Device robustness
 
@@ -172,24 +172,23 @@ silent change.
   it returns), the radar worker stops requesting scans, and the camera and panels come back as
   they were.
 - **Memory:** GPU textures and render targets are counted (an in-app tally of bytes allocated
-  per tier). Low must fit a measured budget on the reference phone (set in slice C; working
-  figure ≤ 300 MB GPU). The pass condition is the sustained run below without the browser
-  reloading or killing the tab.
+  per tier). Working budget ≤ 300 MB GPU at Low (measured 134 MB in emulation; v1.5: not
+  checked on a real phone, see Simplifications).
 
 ### Reference devices
 
 - **Phone:** a mid-range phone from 2022–2024 (Apple A15/A16 class, e.g. iPhone 13–15; or a
   Pixel 7a-class Android). Safari on iOS and Chrome on Android.
 - **Tablet:** a base iPad (A14, 10th generation) or an M1 iPad Air.
-- Checked on real devices through the dev server on the local network (`vite --host`); layout
-  and touch logic also checked in the browser's device emulation.
+- The devices the tiers aim at. v1.5: not tested on them (the user's decision at the
+  preliminary gate); layout and touch are checked in the browser's device emulation.
 - **Whatever devices the user has** (v1.4): the user doesn't know their models, so the app
   reports what matters itself. **Display → Diagnostics** shows one block of text: viewport
   (CSS px) and pixel ratio, drawing-buffer size, layout mode and pointer, the GPU's name (where
   the browser tells it), drawn frames per second and the median frame cost, the quality tier
   and whether Auto chose it, GPU memory (the tally), and the sim rate (sim seconds per real
   second against the speed setting). A Copy button copies it. A screenshot or the copied text
-  from the device is the slice D measurement.
+  from a device is how its numbers get reported.
 
 ## Interface
 
@@ -261,10 +260,9 @@ windows, 10 s between changes), target frame rates (60, 30 fps), the tier table.
 - **MOB-18**: The diagnostics text gives every field above with its unit, rounds to readable
   precision, and says "unknown" for a GPU name or measurement the browser doesn't give.
 
-Checked on real devices (phase exit criteria and demo checklist, not unit tests): the 30 fps
-target held at the chosen tier on the reference phone and tablet in the default EF4 town pass
-with the storm; a sustained 10-minute run without the tab being reloaded or killed; the full
-app driven by touch alone; the report readable and exportable on a phone.
+Not checked on real devices (v1.5, the user's decision at the preliminary gate): the layout,
+touch and tiers are checked in the browser's device emulation and on this laptop's GPU only.
+See Simplifications.
 
 ## Simplifications / out of scope
 
@@ -276,6 +274,14 @@ app driven by touch alone; the report readable and exportable on a phone.
   the default in Wide mode with a fine pointer. Whether Auto should also apply on desktop is
   the user's decision on BL-033.
 - The command-line wind tunnel (Spec 12) has no UI, so nothing to adapt.
+- **No real-device checks** (v1.5, the user's decision at the preliminary gate). Everything is
+  checked in the browser's device emulation and timed on a laptop GPU at a phone's drawn size.
+  Not measured: whether a real phone or tablet holds 30 fps at the tier Auto picks, a sustained
+  10-minute run (heat throttling, the browser killing the tab), real multi-touch feel (the
+  gestures were checked with synthetic touches), and the cost shares on a phone's GPU, whose
+  balance of fill rate to compute may differ. The frame test and governor measure on the device
+  itself, so a slow phone still steps down; only the first guess may be off. Display →
+  Diagnostics (MOB-18) stays, so anyone can report a device's numbers later.
 
 ## Decisions
 
@@ -315,7 +321,7 @@ Made by Claude (CLAUDE.md rule 1).
 12. **Three fingers for height** (v1.2). Pinch moves along the view ray, which changes height
     only partly; ↑/↓ needs its own gesture, and two-finger drags are taken by tilt. A
     three-finger vertical drag is the free one; how well it works with system gestures is a
-    real-device check (slice D).
+    real-device question, not checked (v1.5, see Simplifications).
 13. **Double tap flies halfway** (v1.2): the map-app double-tap zoom, so repeated double taps
     close in on a point without overshooting it.
 14. **One pin at a time in Compact** (v1.2): a phone has room for one card above the peek bar;
@@ -335,7 +341,19 @@ Made by Claude (CLAUDE.md rule 1).
     and tablet's models, and a model name wouldn't give the frame cost, tier or memory anyway;
     the device reports them itself.
 
+19. **Measured cost shares from a laptop at a phone's size** (v1.5): with no real device, the
+    storm's GPU time per tier at 750 × 1624 on this laptop's GPU is the best measurement
+    available, and closer than the v1.0 pixel-count guesses (Low was 0.35 by pixels; measured
+    0.5, since the fixed-size passes don't shrink with the screen).
+20. **No splat on frames without a bake** (v1.5): only the density bake reads the splatted
+    parcel grids, so on frames a lower tier skips the bake the splat is skipped too (Low's storm
+    frame 11.6 → 9.9 ms). High bakes every frame, so High is unchanged.
+
 ## Changelog
+
+- v1.5 (2026-12-10, preliminary gate): real-device checks dropped by the user's decision,
+  recorded in Simplifications; cost shares measured in the profiling slice (Medium 0.64, Low
+  0.5); the splat skipped on frames without a bake. Decisions 19 and 20.
 
 - v1.4 (2026-12-10, slice D prep): Display → Diagnostics, a readout of the device's measurements
   for the real-device checks (MOB-18), since the user's device models aren't known.

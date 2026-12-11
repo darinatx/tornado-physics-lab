@@ -654,6 +654,8 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
   // motion: a 6x time-lapse outside the tornado, the sim's time during it.
   const clock = stormParams.lifecycle;
   let lcLastReal = performance.now();
+  /** Whether this frame bakes the storm's grids (every frame at High; Spec 21 tiers skip some). */
+  const bakeNow = (): boolean => frame === 0 || (!stormParams.skip.grids && frame % stormParams.bakeEvery === 0);
   let needWarm = true; // the parcel clouds must be (re)built up to the storm's time
   stormParams.restore = () => {
     frame = 0; // full bakes on the next frame
@@ -887,7 +889,9 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
         const E = stepParcels(snap, g, st, pm.flank);
         prof.mark("splat");
         const d0 = performance.now();
-        prof.gpu("splat", () => {
+        // Only the density bake reads the splatted grids: on frames a lower tier skips the bakes
+        // (Spec 21, bakeEvery), splatting would be thrown away. (High bakes every frame.)
+        if (bakeNow()) prof.gpu("splat", () => {
           clouds.draw();
           clouds.splat(renderer, renderOrig, parcelRT, [GRID.e0, GRID.n0, GRID.e1 - GRID.e0, GRID.n1 - GRID.n0], (l) => GRID.htop * ((l + 0.5) / GRID.nh) ** 2);
           if (stormParams.fine) clouds.splat(renderer, renderOrig, parcelFineRT, [FINE.e0, FINE.n0, FINE.size, FINE.size], (l) => (FINE.htop * (l + 0.5)) / FINE.nh);
@@ -908,7 +912,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
         precipPending = false;
       }
       prof.gpu("bake", () => {
-        if (frame === 0) { bake(8); bake(8); } else if (!stormParams.skip.grids && frame % stormParams.bakeEvery === 0) bake(1);
+        if (frame === 0) { bake(8); bake(8); } else if (bakeNow()) bake(1);
       });
 
       // Haze: the sim's fog (2.5 → 12 km) suits its small town, but it washes a 12 km-tall storm

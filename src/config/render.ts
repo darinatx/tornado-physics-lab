@@ -151,12 +151,13 @@ export const QUALITY_TIERS = {
     bakeEvery: 1,
     /** Dust tracers drawn at most (RENDER.tracerCap at High). */
     dustCap: 40_000,
-    /** Frame cost as a share of High's, for the frame test (working figures from the pixel
-     *  counts and steps; measured on devices in slice D). */
+    /** Frame cost as a share of High's, for the frame test: the storm's GPU time per frame
+     *  measured at a phone's size (750 × 1624 drawn at High) on a laptop GPU, Phase 10's
+     *  profiling slice (High 19.9 ms, Medium 12.7, Low 9.9). Not measured on a phone. */
     costShare: 1,
   },
-  medium: { pixelRatioCap: 1.5, volumeScale: 0.25, marchSteps: 0.75, bakeEvery: 2, dustCap: 20_000, costShare: 0.6 },
-  low: { pixelRatioCap: 1, volumeScale: 0.18, marchSteps: 0.5, bakeEvery: 3, dustCap: 10_000, costShare: 0.35 },
+  medium: { pixelRatioCap: 1.5, volumeScale: 0.25, marchSteps: 0.75, bakeEvery: 2, dustCap: 20_000, costShare: 0.64 },
+  low: { pixelRatioCap: 1, volumeScale: 0.18, marchSteps: 0.5, bakeEvery: 3, dustCap: 10_000, costShare: 0.5 },
 } as const;
 
 /** The governor and frame test (Spec 21). */

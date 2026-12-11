@@ -1,6 +1,7 @@
 # Phase 10 — Mobile Friendly
 
-Status: In progress, slices A to C built (added 2026-12-09 at the user's request, ahead of richer
+Status: Preliminary gate (2026-12-10): slices A to C built, profiled; real-device checks
+dropped by the user's decision (added 2026-12-09 at the user's request, ahead of richer
 houses and trees; Spec 21 approved 2026-12-09)
 
 ## Goal
@@ -64,12 +65,14 @@ Preliminary (before `phase-10-prelim`):
   device emulation)
 - [x] Slice B: MOB-05 to MOB-07, MOB-16 pass; touch demo reviewed (2026-12-10: the user went on
   to slice C)
-- [ ] Slice C: MOB-08 to MOB-14, MOB-17 pass; existing tests pass unchanged (physics unchanged);
-      30 fps held at the chosen tier on the reference phone and tablet
-- [ ] Slice D: demo checklist walked on real devices; a 10-minute run without the tab being
-      reloaded or killed; profile recorded; `npm run bench` shows no regression
-- [ ] `npm run verify:fast` passes
-- [ ] Specs updated, simplifications note and retro written; README describes mobile use
+- [x] Slice C: MOB-08 to MOB-14, MOB-17 pass; existing tests pass unchanged (physics unchanged).
+      ~~30 fps held at the chosen tier on the reference phone and tablet~~: dropped (below)
+- [x] Slice D: ~~demo checklist walked on real devices; a 10-minute run without the tab being
+      reloaded or killed~~: dropped by the user at the preliminary gate (2026-12-10), recorded
+      as a limitation in Spec 21 v1.5's Simplifications; profile recorded (in emulation, at a
+      phone's drawn size); `npm run bench` shows no physics change
+- [x] `npm run verify:fast` passes
+- [x] Specs updated, simplifications note and retro written; README describes mobile use
 - [ ] User preliminary sign-off; tag `phase-10-prelim`; pull request into `main`
 
 Final (`phase-10-done`): validation run in its own session, every backlog item from it decided.
@@ -212,3 +215,76 @@ Final (`phase-10-done`): validation run in its own session, every backlog item f
     counted as failed, with every test passing; the third run was clean. That's the test
     runner's worker missing a progress message during the long physics tests, not a failing
     test. If it keeps happening it's worth a backlog item (the runner's RPC timeout).
+- **Profiling slice (2026-12-10, preliminary gate).** Spec 21 v1.5.
+  - The user dropped the real-device checks (asked at the gate: move to the final gate, test
+    now, or drop; they chose drop). Recorded in Spec 21's Simplifications; Diagnostics stays.
+  - Method: phone emulation (375 × 812, drawn 750 × 1624 at High), the Chaser view on a running
+    EF4 with the storm, the storm layer's frame profile (`stormParams.profile`, STORM-14) with
+    queue-drained GPU timing (the timer queries read high on this Mac's Metal backend), 6 s per
+    tier. CPU per frame 1.6 ms at every tier, so the frame is GPU-bound.
+  - Storm GPU per frame, before: High 19.9 ms, Medium 13.6, Low 11.6. The timer-query split at
+    Low: bake 35%, tornado bake 24%, splat 19%, volume 7%, composite 6%, scene 6%.
+  - Hotspots and what was done:
+    1. **The parcel splat runs every frame though only the bake reads it.** Lower tiers bake
+       every 2nd or 3rd frame, so most splats were thrown away. Estimated 0.5–1 ms at Low.
+       Done: the splat now runs only on bake frames. Measured: Low 11.6 → 9.9 ms (−1.7), Medium
+       13.6 → 12.7 (−0.9), High unchanged (it bakes every frame). Same picture: the bake reads
+       the same splat it would have.
+    2. **The tornado bake runs every frame at every tier** (~24% at Low). Estimated 1–2.5 ms at
+       Low. Not done: it changes how the funnel moves (a stale bake may stutter), so it needs a
+       look. Logged as **BL-039** (perf, low).
+    3. **High's composite** (16 ms of 19.9 by queue-drained timing, 8% by timer queries: the two
+       methods disagree on this pass, so its real share is uncertain). It scales with the drawn
+       pixels, which the tiers already cut. Nothing further this phase; the storm's desktop
+       cost is BL-033.
+  - Cost shares now measured (Medium 0.64, Low 0.5 of High; were guesses 0.6 and 0.35): the
+    frame test's estimate for a lower tier was optimistic before, so Auto could have picked a
+    tier that missed 30 fps and had the governor step down after.
+  - Benchmark: `ef4-town` 9.22, `detail-core` 57.54 ms per step, the same fingerprints
+    (`5c3b9655`, `f42cb23d`): physics unchanged (the change is in the storm's rendering). Within
+    this phase's spread; the flags are against the old baseline, as in every slice. Baseline not
+    updated.
+  - `npm run verify:fast` passes: typecheck, 320 unit tests, trace (Spec 21: 18 of 18).
+
+## Simplifications note
+
+The physics doesn't change on a phone; what's simplified is how the app was checked and how the
+picture scales (Spec 21's Simplifications):
+- **No real-device checks** (the user's decision at the preliminary gate). Layout and touch were
+  checked in the browser's device emulation with synthetic touches; tiers were timed on a laptop
+  GPU at a phone's drawn size. Not measured: 30 fps on a real phone or tablet, a 10-minute run
+  (heat, the browser killing the tab), real multi-touch feel, the cost shares on a phone's GPU.
+  Auto still measures on the device itself, so a slow phone steps down; only its first guess
+  could be off. Display → Diagnostics reports a device's numbers if anyone checks one later.
+- **The tiers scale the picture only:** pixel ratio, the storm's volume resolution, march steps
+  and bake rate, the dust tracers. A phone too slow for real time runs in slow motion, as a slow
+  laptop does; no separate mobile physics.
+- **Auto is High with a mouse.** Desktop is untouched; whether desktop should step down too is
+  BL-033.
+- **No native app, offline install, haptics or device-motion camera.** The report reflows to one
+  column but isn't shortened.
+
+## Retro
+
+**Emulation got the layout right, but it couldn't settle the questions the phase was built to
+answer.** Device emulation with a layout audit (targets, overlaps, off-screen elements, tiny text)
+found every layout problem quickly and reliably: the misplaced pin card, the clipped Views menu,
+the help button on the wrong element. But the phase's real questions (does a phone hold 30 fps,
+does it survive ten minutes, do three-finger drags fight the system) only a device answers. The
+user chose to go without; the honest outcome is a spec that says what wasn't measured, rather
+than criteria quietly marked done. Lesson: when a phase depends on hardware the user may not
+have, ask at the spec step, not at the gate.
+
+**Measuring the timing basis mattered more than the timing.** The first frame test timed the
+gaps between drawn frames; under the 30 fps cap those are always ~33 ms, so every device would
+have looked borderline and the governor could never step up. Timing a frame to the next frame
+callback fixed it. The same lesson from the profile: the two GPU timing methods disagree by 2×
+on the composite pass, so only changes measured both ways are trusted.
+
+**The cheapest win was work thrown away.** Lower tiers baked less often but still splatted every
+frame for bakes that never came. Skipping it saved 15% of Low's storm frame with no change to the
+picture. Checking what reads a pass's output before tuning the pass found it.
+
+**Keeping tiers render-only kept the physics safe.** A test that nothing in `src/core`, `src/sim`
+or the benchmark can reach the tiers, plus unchanged bench fingerprints every slice, made "a
+phone run gives the same results" a checked fact, not a promise.

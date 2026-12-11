@@ -127,6 +127,24 @@ dissipation.
   town's code. Runs in seconds from the command line (`npm run tunnel`), so problems can
   be traced to one piece, one surface and one model.
 
+### On a phone or tablet
+
+The same app, laid out for the screen: on a phone the controls live in a bottom sheet (drag its
+handle up), with play, spawn, speed and views always in reach; a tablet gets a side drawer.
+- **Touch:** drag to move, pinch to zoom, twist to turn, two fingers up or down to tilt, three
+  fingers up or down for height. Tap to pin a spot (its readout shows in the sheet);
+  double-tap to fly halfway there. The ⓘ beside each control shows its help.
+- **Quality:** Display → Quality is Auto by default: on a touch device it measures the first
+  seconds and picks High, Medium or Low, then steps down or up to hold 30 fps. Only the picture
+  changes; the physics is the same as on a laptop, and a device too slow for real time runs in
+  slow motion. With a mouse, Auto stays High.
+- **Diagnostics:** Display → Diagnostics shows the device, screen, GPU, frame rate and cost,
+  tier, GPU memory and sim rate, with a Copy button.
+- Exports (report PDF, JSON, CSV) go through the device's share sheet. The app survives losing
+  its graphics context and pauses while hidden.
+
+Checked in the browser's device emulation; it hasn't been tested on real phones or tablets yet.
+
 ## Run it
 
 The latest `main` is always live at
@@ -138,6 +156,7 @@ git clone https://github.com/darinatx/tornado-physics-lab.git
 cd tornado-physics-lab
 npm install
 npm run dev           # the app, at http://localhost:5173
+npm run dev -- --host # the same, also on your local network (open it on a phone)
 ```
 
 The town opens in calm air under a mature supercell. Pick a preset and press **🌪 Spawn
@@ -184,7 +203,7 @@ if one is missing. Validation tests check results against published references, 
 
 ## Status and roadmap
 
-Development runs in phases, each ending with a demo and a sign-off. Phases 1–9 are done:
+Development runs in phases, each ending with a demo and a sign-off. Phases 1–10 are done:
 - the wind field and instruments;
 - houses with loads and damage;
 - flying debris;
@@ -194,11 +213,10 @@ Development runs in phases, each ending with a demo and a sign-off. Phases 1–9
 - terrain worked out from the town, with ground damage tracks;
 - the storm report: an EF-method damage survey beside the sim's true wind;
 - the parent supercell: its life cycle, LP, classic and HP storms, and a Doppler radar
-  (reflectivity, velocity, correlation coefficient with the debris signature).
+  (reflectivity, velocity, correlation coefficient with the debris signature);
+- mobile friendly: phones and tablets by touch, with quality scaled to the device.
 
 Up next:
-- **Mobile friendly:** the whole app on phones and tablets, by touch, with quality scaled to
-  the device.
 - **Richer houses and trees:** trusses, porches, chimneys, room contents, and trees that
   snap and uproot.
 - **The storm steering the tornado:** its track and life cycle, damaging rear-flank winds,
