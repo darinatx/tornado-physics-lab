@@ -771,3 +771,18 @@ body:not(.readout-expanded).mode-landscape .readout > :not(.ef):not(.speed):not(
 .pointer-coarse .probe-hint.dismissed ~ .hint-help {
   display: block;
 }
+
+/* A lost WebGL context, being restored (Spec 21, MOB-13). */
+.view-restoring {
+  position: fixed;
+  left: 50%;
+  top: 40%;
+  transform: translate(-50%, -50%);
+  z-index: 2000;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: rgba(14, 18, 24, 0.9);
+  color: #e6edf3;
+  font: 600 14px system-ui, sans-serif;
+  pointer-events: none;
+}

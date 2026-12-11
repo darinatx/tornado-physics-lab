@@ -1,6 +1,6 @@
 # Phase 10 — Mobile Friendly
 
-Status: In progress, slices A and B built (added 2026-12-09 at the user's request, ahead of richer
+Status: In progress, slices A to C built (added 2026-12-09 at the user's request, ahead of richer
 houses and trees; Spec 21 approved 2026-12-09)
 
 ## Goal
@@ -62,7 +62,8 @@ Preliminary (before `phase-10-prelim`):
 - [x] Spec 21 approved (scope agreed by the user 2026-12-09)
 - [x] Slice A: MOB-01 to MOB-04, MOB-15 pass; layout demo reviewed by the user (2026-12-10, in
   device emulation)
-- [ ] Slice B: MOB-05 to MOB-07, MOB-16 pass; touch demo reviewed
+- [x] Slice B: MOB-05 to MOB-07, MOB-16 pass; touch demo reviewed (2026-12-10: the user went on
+  to slice C)
 - [ ] Slice C: MOB-08 to MOB-14, MOB-17 pass; existing tests pass unchanged (physics unchanged);
       30 fps held at the chosen tier on the reference phone and tablet
 - [ ] Slice D: demo checklist walked on real devices; a 10-minute run without the tab being
@@ -150,3 +151,44 @@ Final (`phase-10-done`): validation run in its own session, every backlog item f
     baseline, not this slice. Baseline not updated.
   - `npm run verify:fast`: typecheck and all 309 unit tests pass; the trace lists MOB-08 to
     MOB-14 and MOB-17 (slice C) as not yet tested, as expected mid-phase.
+- **C — Quality tiers and robustness (2026-12-10).** Spec 21 v1.3.
+  - The spec's tier table named rain particles, shadow maps and a GPU radar image, none of which
+    this renderer has (rain is drawn inside the cloud march; the storm's shadow is part of the
+    composite; the scope is a small 2D canvas). v1.3 scales what exists: pixel ratio cap,
+    cloud volume resolution, march steps, the storm's bakes, the dust tracer cap.
+  - `QUALITY_TIERS` and `QUALITY` in `src/config/render.ts`. `src/render/quality.ts` (pure):
+    `pickTier` (frame test), `Governor`, `QualityController` (Auto or a fixed tier; with a mouse
+    Auto is High and nothing changes it, decision 15), `dustDraw` (fewer tracers drawn, each
+    more opaque, then larger: count × opacity × area stays High's). `src/ui/qualityUi.ts`: the
+    Display → Quality menu (Auto shows the tier in use) and `applyTier`. The storm layer reads
+    `stormParams.marchSteps` and `bakeEvery`; the dust layer and tracers take a cap.
+  - `src/ui/frameClock.ts`: a hidden page gives no sim time and coming back doesn't jump; touch
+    redraws at most 30 fps; a drawn frame's cost is measured to the next frame callback (under
+    the 30 fps cap the drawn frames' spacing is always ~33 ms, which would have pinned the frame
+    test at the High/Medium edge and stopped the governor ever stepping up: found in the
+    browser check, fixed, spec updated). Main and the lab use it.
+  - `src/render/contextGuard.ts`: on a lost WebGL context the view shows "Restoring the view…"
+    and stops drawing while the sim runs on; on restore the storm rebuilds its bakes and clouds
+    (`stormParams.restore`) and drawing resumes. `src/render/gpuTally.ts` counts textures and
+    renderbuffers at the WebGL calls that allocate them; `view.gpuBytes()`.
+  - Tests: `tests/unit/quality.test.ts` (MOB-08 to MOB-14, MOB-17).
+  - Checked in the browser: the Quality menu switches tiers (storm settings 0.25 / 0.75 / every
+    2nd frame at Medium, 0.18 / 0.5 / every 3rd at Low); GPU tally at this window 232.5 MB High,
+    173.7 Medium, 134.0 Low, back to 232.5; the storm at Low looks nearly the same, slightly
+    softer at the cloud edges. Context lost and restored three times with `WEBGL_lose_context`:
+    the sim ran on through it (1.8 → 6.3 → 12.1 s), the overlay came and went, the view redrew
+    the running storm, and the tally came back to 241–243 MB (it first double-counted the lost
+    context's memory: now it resets on loss). Hidden page: the sim held at 3.0 s for 5 s, then
+    advanced 2 s in 2 s. At 375 × 812 with touch: 30 fps cap held (180 frames in 6 s), frames
+    measured 8.3 ms, the frame test kept High. Layout audit clean in every panel state.
+  - Left for slice D (real devices): the cost shares (Medium 0.6, Low 0.35) and the GPU budget
+    measured on the reference phone; whether the phone holds real time in the EF4 town pass
+    (a scope question for the user if not, as the spec says); whether a lower tier is needed on
+    the tablet.
+  - Benchmark: `ef4-town` 8.44, `detail-core` 57.82 ms per step, the same fingerprints
+    (`5c3b9655`, `f42cb23d`): physics unchanged (MOB-08's test checks that nothing in
+    `src/core`, `src/sim` or the bench can reach the tiers). `detail-core` sits within this
+    phase's spread of runs of unchanged physics (55.0 to 60.2); the flags are against the old
+    baseline, as in slices A and B. Baseline not updated.
+  - `npm run verify:fast` passes: typecheck, 319 unit tests, and the trace (Spec 21: 17 of 17
+    criteria tested).

@@ -136,3 +136,43 @@ export const TOUCH = {
   flyTime: 0.6,
   flyKeep: 0.5,
 } as const;
+
+/** Render quality tiers (Spec 21 v1.3). Render-only: nothing in src/core or src/sim reads them.
+ *  High is today's picture (MOB-11); each lower tier lowers each setting or keeps it. */
+export const QUALITY_TIERS = {
+  high: {
+    /** Device pixel ratio cap. */
+    pixelRatioCap: 2,
+    /** Cloud volume march resolution, share of the drawing buffer (stormParams.volumeScale). */
+    volumeScale: 0.35,
+    /** Cloud march steps, share of High's (the step length scales by its inverse). */
+    marchSteps: 1,
+    /** Storm bakes (density, light, skylight) every nth frame. */
+    bakeEvery: 1,
+    /** Dust tracers drawn at most (RENDER.tracerCap at High). */
+    dustCap: 40_000,
+    /** Frame cost as a share of High's, for the frame test (working figures from the pixel
+     *  counts and steps; measured on devices in slice D). */
+    costShare: 1,
+  },
+  medium: { pixelRatioCap: 1.5, volumeScale: 0.25, marchSteps: 0.75, bakeEvery: 2, dustCap: 20_000, costShare: 0.6 },
+  low: { pixelRatioCap: 1, volumeScale: 0.18, marchSteps: 0.5, bakeEvery: 3, dustCap: 10_000, costShare: 0.35 },
+} as const;
+
+/** The governor and frame test (Spec 21). */
+export const QUALITY = {
+  /** Target frame rate (fps): a fine pointer (Spec 00), and touch devices (Spec 21 decision 2). */
+  targetFpsFine: 60,
+  targetFpsTouch: 30,
+  /** Step down when the median frame over `downWindow` s is above target × downOver. */
+  downOver: 1.15,
+  downWindow: 3,
+  /** Step up when the median frame over `upWindow` s is below target × upUnder. */
+  upUnder: 0.6,
+  upWindow: 10,
+  /** At most one change in this long (s). */
+  minBetween: 10,
+  /** Frame test: settle this long, then sample this long (s). */
+  testSettle: 0.5,
+  testLength: 2,
+} as const;

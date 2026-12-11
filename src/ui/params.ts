@@ -25,6 +25,8 @@ export interface Panel {
   restart(): void;
   /** The sim speed setting (TIME_SCALES; 0 = paused), as the Sim speed control sets it. */
   speed: number;
+  /** The Display folder (the Quality menu is added to it, Spec 21). */
+  readonly display: GUI;
   /** Show or hide the Spawn and Restart tornado buttons, and the Sim speed control (Spec 07 v1.19:
    *  the storm panel has its own while the storm's life cycle runs). */
   showTornadoButtons(on: boolean): void;
@@ -257,6 +259,7 @@ export function createPanel(
 
   return {
     state,
+    display,
     /** Whether the tornado is waiting to be spawned (INST-17). */
     get waiting() {
       return gate.waiting;

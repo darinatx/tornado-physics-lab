@@ -11,7 +11,10 @@ import { createWorkerHeavy } from "./sim/heavyBackend";
 import { initRapier } from "./sim/structureWorld";
 import { createPanel } from "./ui/params";
 import { mountStormPanel } from "./ui/stormPanel";
-import { installLayout } from "./ui/layoutDom";
+import { installLayout, isCoarse } from "./ui/layoutDom";
+import { FrameClock } from "./ui/frameClock";
+import { installQuality } from "./ui/qualityUi";
+import { QUALITY } from "./config/render";
 import { exportFile } from "./ui/share";
 import { bindTouch } from "./ui/touch";
 import { auditAllStates, auditLayout } from "./ui/layoutAudit";
@@ -251,13 +254,26 @@ const probe = createProbeUI(app, view, (x, z) => sim.world.buildingAt(x, z), (p)
 
 /** Seconds to wait after dissipation before repeating. */
 const REPEAT_DELAY = 3;
-let last = performance.now();
 let readoutTimer = 0;
 const simRate = new SimRateMeter();
+// Quality tiers and the frame clock (Spec 21): touch devices redraw at most 30 fps; a hidden
+// page doesn't advance the sim, and coming back doesn't jump it (MOB-14).
+const coarse = isCoarse();
+const clock = new FrameClock(coarse ? 1000 / QUALITY.targetFpsTouch : 0);
+document.addEventListener("visibilitychange", () => clock.setHidden(document.visibilityState === "hidden"));
+const quality = installQuality(view, panel.display, coarse);
+// a lost WebGL context, back: the storm rebuilds its bakes and clouds (MOB-13)
+view.onContextRestored(() => stormParams.restore?.());
 
 function frame(now: number): void {
-  const realDt = (now - last) / 1000;
-  last = now;
+  const realDt = clock.tick(now);
+  // the last drawn frame's cost, for the frame test and governor (Spec 21)
+  const cost = clock.takeCost();
+  if (cost !== null && !reportView?.open) quality.frame(now / 1000, cost);
+  if (realDt === null) {
+    requestAnimationFrame(frame);
+    return;
+  }
   const f = sim.advance(realDt);
   simRate.push(realDt, f.curr.time);
   if (panel.state.autoRepeat && f.curr.phase === "dissipated" && f.curr.time > f.curr.lifetime + REPEAT_DELAY) {
@@ -294,5 +310,5 @@ requestAnimationFrame(frame);
 window.addEventListener("resize", () => view.resize(app.clientWidth, app.clientHeight));
 
 if (import.meta.env.DEV) {
-  Object.assign(window, { sim, view, reports, stormParams, auditLayout, auditAllStates }); // (console: stormParams.profile, STORM-14; auditLayout(), Spec 21)
+  Object.assign(window, { sim, view, reports, stormParams, auditLayout, auditAllStates, quality }); // (console: stormParams.profile, STORM-14; auditLayout(), Spec 21)
 }

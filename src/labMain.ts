@@ -2,7 +2,9 @@
  * Structure lab (Spec 13): the real sim on a small layout, drawn by the main renderer, with the
  * town's inspector, a member inspector, the debris launcher, recording and replay.
  */
-import { installLayout } from "./ui/layoutDom";
+import { installLayout, isCoarse } from "./ui/layoutDom";
+import { FrameClock } from "./ui/frameClock";
+import { QUALITY } from "./config/render";
 import { exportFile } from "./ui/share";
 import { bindTouch, TAP_EVENT, type TapDetail } from "./ui/touch";
 import { auditAllStates, auditLayout } from "./ui/layoutAudit";
@@ -565,11 +567,18 @@ function applyStyle(): void {
 
 // --- Frame loop ------------------------------------------------------------
 const simRate = new SimRateMeter();
-let last = performance.now();
 let slowTimer = 0;
+// A hidden page doesn't advance the lab, and coming back doesn't jump it; touch redraws at
+// 30 fps (Spec 21, MOB-14).
+const clock = new FrameClock(isCoarse() ? 1000 / QUALITY.targetFpsTouch : 0);
+document.addEventListener("visibilitychange", () => clock.setHidden(document.visibilityState === "hidden"));
 function frame(now: number): void {
-  const realDt = (now - last) / 1000;
-  last = now;
+  const dt = clock.tick(now);
+  if (dt === null) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  const realDt = dt;
   if (lab && !building) {
     lab.sim.setTimeScale(ui.speed);
     houseCtl.max(lab.block.length);

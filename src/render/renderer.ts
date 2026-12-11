@@ -5,7 +5,10 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { flyStep, followDelta, isTyping, keyEvent, lookStep, NO_KEYS, aimAtCore, keepsFollow, turnToward, releaseAll, startView, touchCameraStep } from "./cameraFly";
 import type { FlyKeys, TouchCameraStep, TurnKeys } from "./cameraFly";
-import { CAMERA, RENDER, TOUCH } from "../config/render";
+import { CAMERA, QUALITY_TIERS, RENDER, TOUCH } from "../config/render";
+import { ContextGuard } from "./contextGuard";
+import { installGpuTally } from "./gpuTally";
+import type { QualitySettings } from "./quality";
 import type { Building } from "../core/damage/types";
 import type { Piece } from "../core/debris/piece";
 import { DEBRIS } from "../config/debris";
@@ -62,6 +65,13 @@ export interface SimRenderer {
   touchCamera(o: TouchCameraStep): void;
   flyTo(p: Vec3): void;
   setTouchPanLocked(locked: boolean): void;
+  /** A quality tier's drawing settings (Spec 21): pixel ratio cap, dust cap. (The storm layer's
+   *  own settings are in stormParams.) */
+  setQuality(q: QualitySettings): void;
+  /** Bytes of textures and render targets on the GPU now (MOB-17). */
+  gpuBytes(): number;
+  /** Called once after a lost WebGL context is restored, before the next draw (MOB-13). */
+  onContextRestored(cb: () => void): void;
   setLayers(l: Layers): void;
   /** Center the wind-arrow grid on a fixed point (the lab's block), or on the tornado (null). */
   setArrowCenter(c: { x: number; z: number } | null): void;
@@ -112,9 +122,31 @@ export function createRenderer(
   // Logarithmic depth: debris lies millimetres above the ground hundreds of metres away, which a
   // linear 1 m–30 km depth buffer can't separate (pieces flickered in and out as the camera moved).
   const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+  // (counts every texture and render target from here on, three.js's own included)
+  const gpuTally = installGpuTally(renderer.getContext() as WebGL2RenderingContext);
   let renderHook: RenderHook | null = null;
   const plainRender: RenderPass = (s, c) => renderer.render(s, c);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  let pixelRatioCap: number = QUALITY_TIERS.high.pixelRatioCap;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_TIERS.high.pixelRatioCap));
+  // A lost WebGL context (Spec 21, MOB-13): the sim runs on, the view waits, then rebuilds.
+  const restoring = document.createElement("div");
+  restoring.className = "view-restoring";
+  restoring.textContent = "Restoring the view…";
+  restoring.hidden = true;
+  host.appendChild(restoring);
+  const restoredCbs: (() => void)[] = [];
+  const guard = new ContextGuard(renderer.domElement, {
+    onLost: () => {
+      restoring.hidden = false;
+      gpuTally.reset();
+    },
+    onRestored: () => (restoring.hidden = true),
+    rebuild: () => {
+      // three.js re-uploads its textures and buffers; what lives in render targets is rebuilt
+      dust.points.geometry.attributes.position!.needsUpdate = true;
+      for (const cb of restoredCbs) cb();
+    },
+  });
   renderer.setSize(host.clientWidth, host.clientHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   // Linear tone mapping so the Brightness control can scale exposure.
@@ -326,6 +358,7 @@ export function createRenderer(
 
   return {
     draw(prev, curr, alpha) {
+      if (!guard.beforeDraw()) return;
       const s = interpolateTornado(prev.tornado, curr.tornado, alpha);
       const t = prev.time + (curr.time - prev.time) * alpha;
       // Steady wind (the lab, Spec 13): no vortex to draw.
@@ -530,6 +563,20 @@ export function createRenderer(
     },
     setTouchPanLocked(locked) {
       controls.enablePan = !locked;
+    },
+    setQuality(q) {
+      if (q.pixelRatioCap !== pixelRatioCap) {
+        pixelRatioCap = q.pixelRatioCap;
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelRatioCap));
+        renderer.setSize(host.clientWidth, host.clientHeight);
+      }
+      dust.setCap(q.dustCap);
+    },
+    gpuBytes() {
+      return gpuTally.bytes();
+    },
+    onContextRestored(cb) {
+      restoredCbs.push(cb);
     },
     setView(position, target) {
       follow = false;

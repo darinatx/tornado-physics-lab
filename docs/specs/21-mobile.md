@@ -1,6 +1,6 @@
 # Spec 21 — Mobile and touch
 
-Status: Approved (v1.2) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
+Status: Approved (v1.3) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
 feature reachable, scaled down on weaker devices). Technical choices are made below
 (CLAUDE.md rule 1).
 
@@ -118,17 +118,26 @@ feature (no feature is switched off): they draw it at lower resolution or with f
 | Pixel ratio (cap) | min(device, 2) | min(device, 1.5) | 1 |
 | Cloud volume march resolution (× drawing buffer) | 0.35 | 0.25 | 0.18 |
 | Cloud march steps (× High) | 1 | 0.75 | 0.5 |
-| Density and skylight bake rate | every frame (skylight: half the layers) | every 2nd frame | every 3rd frame |
-| Rain and hail particles drawn | all | 50% | 25% |
+| Density, light and skylight bakes | every frame | every 2nd frame | every 3rd frame |
 | Dust tracers drawn (cap) | 40,000 | 20,000 | 10,000 |
-| Shadows | on | on, half map size | off |
-| Radar scope image | full | full | half size, same bins |
 
-- **High is today's picture,** unchanged, and the default in Wide mode with a fine pointer. On
-  touch devices the starting tier comes from a measured frame test.
-- **Frame test:** the first ~2 s after the scene loads, the storm drawn at High; the median GPU
-  frame (or, where GPU timing isn't available, the median frame interval) picks the tier whose
-  estimated frame fits the target.
+Rain and hail are drawn inside the cloud march (there are no rain particles), so the march's
+resolution and steps scale them with the cloud. The storm's shadow on the town is part of the
+composite pass, at the volume's resolution (there are no shadow maps). The radar scope is a 2D
+canvas of at most 300 px, not GPU memory, so it is the same at every tier.
+
+- **High is today's picture,** unchanged. With a fine pointer, Auto is High and the governor is
+  off: a laptop keeps today's picture (the desktop storm's GPU cost is BL-033, the user's call).
+  On touch devices the starting tier comes from a measured frame test.
+- **Frame test:** the first ~2 s after the scene loads (after 0.5 s to settle), the storm drawn
+  at High; the median frame interval picks the highest tier whose estimated frame fits the
+  target. The estimate is High's median × the tier's cost share (working figures: Medium 0.6,
+  Low 0.35 of High's frame, from the pixel counts and steps above; measured on devices in slice
+  D). GPU timer queries aren't used: mobile browsers mostly don't offer them. A drawn frame's
+  cost is the time from it to the next animation-frame callback, drawn or skipped: the browser
+  holds callbacks back while the GPU is behind, so it reads the frame's real cost down to the
+  display's refresh interval, even under the 30 fps cap (where drawn frames are always ~33 ms
+  apart and their spacing says nothing about headroom).
 - **Governor:** keeps the target frame rate. If the frame's median over 3 s is more than 15%
   over the target, it steps down one tier; if it is under 60% of the target's frame time for
   10 s, it steps up one. At most one change per 10 s, so it doesn't oscillate.
@@ -139,8 +148,9 @@ feature (no feature is switched off): they draw it at lower resolution or with f
   frame rate (Spec 08).
 - **The user can override:** Quality (Auto, High, Medium, Low) in the Display section. A manual
   pick turns the governor off.
-- **Reduced drawing is honest:** fewer particles drawn means drawn ones stand for more (rain
-  and dust opacity are scaled so the curtain reads the same density), never a different storm.
+- **Reduced drawing is honest:** fewer dust tracers drawn means each drawn one stands for more:
+  its opacity, then (once opacity reaches 1) its size, scale so drawn count × opacity × area
+  stays High's, and the curtain reads the same density. Never a different storm.
   Debris pieces are never culled by tier: every flying piece the sim has is drawn (Spec 06).
 
 ### Simulation cost on slower devices
@@ -222,13 +232,13 @@ windows, 10 s between changes), target frame rates (60, 30 fps), the tier table.
   under High, Medium and Low, and a seeded run's storm record (Spec 16) is identical across tiers.
 - **MOB-09**: The governor steps down after 3 s of median frames more than 15% over the target,
   steps up after 10 s under 60% of it, changes at most once per 10 s, and doesn't oscillate on
-  a frame-time trace that sits at the boundary.
+  a frame-time trace that sits at the boundary; with a fine pointer Auto stays High.
 - **MOB-10**: The frame test picks the highest tier whose estimated frame time fits the target,
   from a recorded set of frame-time samples; a manual Quality pick turns the governor off.
 - **MOB-11**: High's settings equal today's (pixel ratio cap 2, volume scale 0.35, today's step
   count, bake rates and caps); each lower tier lowers each setting or keeps it, never raises one.
-- **MOB-12**: Fewer particles drawn keeps the curtain's look: the rain and dust opacity at each
-  tier scale so drawn count × per-particle opacity stays within 10% of High's.
+- **MOB-12**: Fewer dust tracers drawn keeps the curtain's look: at each tier, drawn count ×
+  per-tracer opacity × per-tracer area stays within 10% of High's.
 - **MOB-13**: After a WebGL context loss and restore, the view redraws the current sim state
   (the same houses, debris, storm stage) and the sim's time and state are as if no loss had
   happened.
@@ -239,7 +249,8 @@ windows, 10 s between changes), target frame rates (60, 30 fps), the tier table.
 - **MOB-16**: Exports use the Web Share API with a file where it is available, and fall back to
   a download; the file's bytes are the same either way.
 - **MOB-17**: The GPU-bytes tally is within 5% of the sum of the sizes of the textures and render
-  targets the renderer creates, per tier, and drops when the tier goes down.
+  targets the renderer creates, per tier, and drops when the tier goes down. (It counts at the
+  WebGL calls that allocate them, so nothing the renderer creates is missed.)
 
 Checked on real devices (phase exit criteria and demo checklist, not unit tests): the 30 fps
 target held at the chosen tier on the reference phone and tablet in the default EF4 town pass
@@ -301,7 +312,25 @@ Made by Claude (CLAUDE.md rule 1).
 14. **One pin at a time in Compact** (v1.2): a phone has room for one card above the peek bar;
     with more room (tablets) pins add up as on desktop.
 
+15. **Auto is High with a mouse** (v1.3): the governor only runs on touch devices. On a laptop
+    it would lower today's picture whenever the storm is heavy, which is BL-033's question for
+    the user, not this phase's.
+16. **Tiers scale what the renderer has** (v1.3): the v1.0 table named rain particles, shadow
+    maps and a radar image size, none of which this renderer has; the tiers scale the knobs that
+    exist and carry the cost (resolution, march steps, bakes, dust).
+17. **The GPU tally counts at the WebGL calls** (v1.3): wrapping the texture and renderbuffer
+    allocation calls counts everything three.js makes, including its own targets, without a
+    list to keep in step.
+
 ## Changelog
+
+- v1.3 (2026-12-10, slice C): the tier table lists the renderer's real knobs (no rain particles,
+  shadow maps or GPU radar image exist); MOB-12 is about dust only, with size taking over once
+  opacity reaches 1; with a mouse Auto is High and the governor off; the frame test uses frame
+  intervals and working cost shares; a frame's cost is measured to the next frame callback, so
+  the 30 fps cap doesn't hide headroom; the GPU tally counts at the WebGL allocation calls and
+  starts again from zero when the context is lost; `applyTier` is in `src/ui/qualityUi.ts` (it
+  sets the storm layer's settings, which render code below ui shouldn't reach into).
 
 - v1.2 (2026-12-10, slice B): three-finger drag for camera height (MOB-07 needs a gesture for
   ↑/↓); twist, tilt and height mappings stated; a locked gesture holds its class until all

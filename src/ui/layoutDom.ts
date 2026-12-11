@@ -51,7 +51,7 @@ export interface Layout {
 const coarseQuery = matchMedia("(pointer: coarse)");
 /** `?touch` in the URL: touch sizing with a mouse, to check tablets on a desktop (dev). */
 const forceTouch = new URLSearchParams(location.search).has("touch");
-const isCoarse = (): boolean => forceTouch || coarseQuery.matches;
+export const isCoarse = (): boolean => forceTouch || coarseQuery.matches;
 
 /** The safe-area insets, read through a hidden element padded by env(). */
 function readSafe(probe: HTMLElement): Safe {
