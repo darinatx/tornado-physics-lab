@@ -1,6 +1,6 @@
 # Spec 14 — House Detail Level 2 (More Components and Contents)
 
-Status: Approved (v1.0) — Phase 11 slices A (components) and B (contents). Scope agreed with the
+Status: Approved (v1.1) — Phase 11 slices A (components) and B (contents). Scope agreed with the
 user 2026-12-10 (the drafted list, no extra yard items; low quality tiers draw simpler shapes
 with the same physics). Technical values sourced below (CLAUDE.md rule 1).
 
@@ -122,9 +122,24 @@ Sources: Issen 1980, *Single-Family Residential Fire and Live Loads Survey*, NBS
 (refrigerators, ranges, dishwashers, washers, dryers, tubs, water heaters); #10 screw: NDS 12.3
 (Z 73 lbf SPF × 3.2).
 
+### How the parts sit and come apart (v1.1, from slice A's tests)
+
+- **Veneer** runs from the footing's ledge at grade (past the slab's edge) to just under the
+  soffit on the eave walls (10 mm), and to the wall top on the end walls; the gable triangles
+  above it keep vinyl siding (the usual detail). Its weight bears on the footing, not the
+  frame, while it stands.
+- **Downspouts** are strapped to what's behind them: the brick on a veneer house (they go with
+  it), else through the siding into the wall frame.
+- **Porch roof as a cantilever.** Once its beam has no standing post, or its rafters let go
+  of the beam, the roof (and the beam, if still nailed to it) hangs off the ledger. The ledger
+  resists that moment only by its fasteners' withdrawal (nails 0.85 kN, lags 13 kN) over a
+  0.15 m lever (about the ledger's depth); past it, the ledger pries off.
+- **Truss heel.** HSE-02's "by the capacity ratio" is the net uplift at failure (the load
+  beyond the roof's dead weight), which is what the clips and toe-nails resist.
+
 ### Component (town) model
 
-Each component house carries level 2's parts as calibrated components and debris:
+Each component house carries level 2's parts as components and debris (Spec 03 v2.7):
 - **Debris kinds** (Spec 04): mattress, cushion/chair, appliance (heavy), cabinet, box (small
   contents), brick chunk, chimney course, gutter length, fence panel, porch post. Plus
   **fines**: representative small missiles (papers, roofing nails, small objects, the opened
@@ -132,8 +147,20 @@ Each component house carries level 2's parts as calibrated components and debris
   missing.
 - **When:** contents leave as Spec 03 already describes ("carries the house's last contents
   off"), now with the inventory above; porch, chimney, veneer, gutters, condenser and fence are
-  new Spec 03 parts with fragilities calibrated against the detailed level 2 house (the Phase 4
-  way). Truss and rafter roofs are separate Spec 03 roof-structure capacities.
+  new Spec 03 parts with engineering capacities from the values above (slice A), calibrated
+  against the detailed level 2 house in slice D (HSE-10, the Phase 4 way). Truss and rafter
+  roofs become separate Spec 03 roof-structure capacities in that calibration.
+- **Capacities (slice A, engineering):** veneer ties per area (2.4 kPa of suction, outside
+  pressure only); porch by its beam side (rafter nails or posts, whichever is weaker) plus its
+  dead weight over its area, against the front wall's pressure underneath and roof suction on
+  top; chimney by its cracking moment above the roof line, and for the whole stack once its
+  roof bay is gone; gutters by hanger pull-off against drag, and with their roof bay;
+  condenser by friction (and straps in the strong class) against drag; fence runs by their
+  post footings against the free-standing wall load. Parts lower than the roof feel the wind
+  scaled down the open-terrain profile. The house quality and part scatter are Spec 03's,
+  drawn from the house's own seed apart from the calibrated parts' draws, so those don't move.
+- **Survey:** veneer loss counts as siding (DOD 1), gutters as covering (DOD 2), chimney
+  collapse and porch failure DOD 4 (DI 2's wording); the fence and condenser don't count.
 
 ### Rendering
 
@@ -206,9 +233,21 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
 7. **Only parts with a clear wind failure or debris role.** Screens, shutters, roof vents,
    insulation as loose fill and window frames are left out: small mass, no structural role.
 8. **No extra yard items** (sheds, trampolines, mailboxes): the user's scope choice.
+9. **Veneer to grade and under the soffit (v1.1):** as built; a panel freed of its ties stands
+   on its ledge and can rotate out from under the eave (stopped at the wall top, the soffit
+   held it upright, which no real veneer does).
+10. **Porch cantilever by ledger prying (v1.1):** the load-path solver splits load equally
+   among supports and has no moments; without the prying check a porch that lost its posts
+   would hang forever off nails loaded in shear.
+11. **Component capacities engineering-first (v1.1):** slice A uses the detailed model's
+   values so both models start from the same physics; slice D calibrates (HSE-10).
 
 ## Changelog
 
+- v1.1 (2026-12-10, slice A): veneer to grade and under the soffit; gable siding above brick;
+  downspouts strapped to the brick; porch cantilever (ledger prying); HSE-02 read as net
+  uplift; component model's parts, capacities and survey (Spec 03 v2.7); resting pieces tip
+  over (Spec 09 v0.20).
 - v1.0 (2026-12-10): approved for Phase 11. Values sourced (truss, porch, chimney, veneer,
   gutter, condenser, fence, screws, contents); porch share 50 → 65%, chimney 25 → 15% and
   hollow; small contents added (Issen 1980) and HSE-06 set to 30–50 kg/m²; fiberglass tubs;

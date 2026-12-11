@@ -309,7 +309,8 @@ describe("Spec 13 lab: launcher and inspector", () => {
 
   test("LAB-09: the member inspector shows the engine's load, capacity and utilization; a failed connection shows its time and wind", async () => {
     const backends: ReturnType<typeof createLocalBackend>[] = [];
-    const lab = await createLab(setup(), { kind: "steady", keys: [{ t: 0, mph: 120, dirDeg: 0 }] }, { detail: (_s, b) => (backends.push(createLocalBackend(b, 1)), backends.at(-1)!), passThrough: false });
+    // (A wind that fails some connections and leaves most of the house loaded.)
+    const lab = await createLab(setup(), { kind: "steady", keys: [{ t: 0, mph: 100, dirDeg: 0 }] }, { detail: (_s, b) => (backends.push(createLocalBackend(b, 1)), backends.at(-1)!), passThrough: false });
     lab.advance(1);
     const h = backends[0]!.engines[0]!.houses.get(0)!;
     let checked = 0;

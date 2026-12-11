@@ -589,7 +589,8 @@ describe("Spec 10 v0.17 — roof and siding hits show", () => {
     const { createLocalBackend } = await import("../../src/sim/detailBackend");
     for (const target of ["roof", "wall"] as const) {
       const engines: ReturnType<typeof createLocalBackend>[] = [];
-      const lab = await createLab({ houses: 1, cls: "standard", surroundings: "open", seed: 3, donors: false, dispersion: false }, { kind: "steady", keys: [{ t: 0, mph: 0, dirDeg: 0 }] }, { passThrough: false, detail: (_s, b) => (engines.push(createLocalBackend(b, 1)), engines[0]!) });
+      // (A vinyl-sided house: level 1, Spec 14's veneer has no siding courses.)
+      const lab = await createLab({ houses: 1, cls: "standard", surroundings: "open", seed: 3, donors: false, dispersion: false, specs: [{ detailLevel: 1 }] }, { kind: "steady", keys: [{ t: 0, mph: 0, dirDeg: 0 }] }, { passThrough: false, detail: (_s, b) => (engines.push(createLocalBackend(b, 1)), engines[0]!) });
       const b = lab.sim.world.buildings[0]!;
       lab.advance(0.5);
       const hits: QueuedImpact[] = [];

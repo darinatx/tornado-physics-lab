@@ -41,8 +41,11 @@ const LABELS: Record<string, string> = {
   wallFrame: "wall frame", wallSheet: "wall sheathing", pane: "window", garageDoor: "garage door", rafterPair: "rafters",
   roofSheet: "roof sheathing", roofShingle: "shingles", gableFrame: "gable end", partition: "interior wall", door: "door",
   drywall: "wall drywall", trim: "window/door trim", siding: "vinyl siding", sillPlate: "sill plate", ceiling: "ceiling drywall", fascia: "fascia",
+  // Spec 14 (level 2).
+  veneer: "brick veneer", chimney: "chimney", porchRoof: "porch roof", porchBeam: "porch beam", porchPost: "porch post", groundSlab: "pad / stoop",
+  gutter: "gutter", downspout: "downspout", condenser: "AC condenser", fencePost: "fence post", fencePanel: "fence panel",
 };
-const ROOF_KINDS = new Set(["rafterPair", "roofSheet", "roofShingle", "ceiling", "fascia"]);
+const ROOF_KINDS = new Set(["rafterPair", "roofSheet", "roofShingle", "ceiling", "fascia", "chimney"]);
 const DEG = Math.PI / 180;
 
 const app = document.getElementById("app")!;

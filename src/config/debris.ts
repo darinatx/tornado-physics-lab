@@ -45,12 +45,24 @@ export const DEBRIS_KINDS = {
   roofPanel: sheet("Roof section", 4, 3.5, 0.25, 250),
   deckSheet: sheet("Roof deck section", 4, 1.8, 0.05, 70),
   garageDoor: sheet("Garage door", 4.9, 2.2, 0.05, 130),
+  // Spec 14's level 2 parts (Phase 11).
+  /** A few bricks still mortared together (6 × 2.3 kg; Spec 14 veneer and chimney). */
+  brick: compact("Brick chunk", 0.4, 0.2, 0.09, 14),
+  /** A 0.5 m course of the hollow chimney stack (530 kg/m). */
+  chimneyCourse: compact("Chimney course", 0.6, 0.45, 0.5, 265),
+  /** A 3 m length of 5" K-gutter (0.6 kg/m). */
+  gutter: rod("Gutter length", 3, 0.127, 0.127, 1.8),
+  fencePanel: sheet("Fence panel", 2.4, 1.75, 0.05, 40),
+  porchPost: rod("Porch post (4×4)", 2.6, 0.089, 0.089, 10),
+  condenser: compact("AC condenser", 0.8, 0.74, 0.74, 75),
+  /** Component-shaped: size and mass from the porch. */
+  porchRoof: sheet("Porch roof", 3, 2, 0.2, 180),
 } as const satisfies Record<string, DebrisKindDef>;
 
 export type DebrisKind = keyof typeof DEBRIS_KINDS;
 
 /** Full-size component pieces: never drawn enlarged (they're already big and visible). */
-export const COMPONENT_KINDS: ReadonlySet<DebrisKind> = new Set(["wallPanel", "roofPanel", "deckSheet", "garageDoor"]);
+export const COMPONENT_KINDS: ReadonlySet<DebrisKind> = new Set(["wallPanel", "roofPanel", "deckSheet", "garageDoor", "porchRoof"]);
 
 /**
  * Representative pieces released per failure (Spec 04 v1.4). Component-shaped pieces (wall
@@ -68,6 +80,13 @@ export const SPAWN_TABLE: Record<Part, [DebrisKind, number][]> = {
   partition: [["stud", 2], ["chunk", 2]],
   coreRoom: [["stud", 2], ["chunk", 3]],
   sweep: [["stud", 4], ["chunk", 6]],
+  veneer: [["brick", 6]],
+  // The porch roof itself is added by the debris field, sized from the porch.
+  porch: [["porchPost", 2]],
+  chimney: [["chimneyCourse", 2]],
+  gutter: [["gutter", 1]],
+  condenser: [["condenser", 1]],
+  fence: [["fencePanel", 3]],
 };
 
 export const DEBRIS = {
@@ -163,6 +182,12 @@ export const DEBRIS_COLORS: Partial<Record<DebrisKind, number>> = {
   stud: 0xc9a36b,
   glass: 0x9fc4d8,
   chunk: 0x8f8a82,
+  brick: 0x9b4f3c,
+  chimneyCourse: 0x8e4a3a,
+  gutter: 0xf0eee8,
+  fencePanel: 0xa88a64,
+  porchPost: 0xd9d4c7,
+  condenser: 0xb9bcb8,
 };
 
 /**

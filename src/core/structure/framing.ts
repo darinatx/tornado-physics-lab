@@ -3,7 +3,13 @@
  * masses, connected by a load-path DAG down to the slab.
  */
 import { LAYOUT } from "../../config/buildings";
-import { CEILING_AREAL, CEILING_DRYWALL_AREAL, CONNECTION, DOOR, DETAIL_FRAGILITY, DRYWALL_COLOR, DRYWALL_THICKNESS, SIDING, TRIM, FLOOR_PLAN, GARAGE_DOOR_AREAL, GLASS, LUMBER, OSB_COLOR, PARTITION_AREAL, SHEET, SLAB_TOP, STRUCT_CLASS } from "../../config/structure";
+import { CEILING_AREAL, CEILING_DRYWALL_AREAL, CHIMNEY, CONNECTION, DETAIL, DOOR, DETAIL_FRAGILITY, DRYWALL_COLOR, DRYWALL_THICKNESS, SIDING, TRIM, TRUSS, FLOOR_PLAN, GARAGE_DOOR_AREAL, GLASS, LUMBER, OSB_COLOR, PARTITION_AREAL, SHEET, SLAB_TOP, STRUCT_CLASS, VENEER } from "../../config/structure";
+
+/** The soffit's underside below the roof surface at the fascia line (the fascia board's depth less
+ *  a little) (m). */
+const SOFFIT_DROP = 0.18;
+import { houseFeatures, type HouseFeatures } from "./features";
+import { addLevel2Extras, chimneyPlace, claddingDepth } from "./level2";
 import { faceTangent, LOCAL_NORMALS, panelCenter } from "../damage/layout";
 import type { Building } from "../damage/types";
 import type { Vec3 } from "../math/vec";
@@ -25,7 +31,19 @@ export type MemberKind =
   | "drywall"
   | "trim"
   | "siding"
-  | "sillPlate";
+  | "sillPlate"
+  // Detail level 2 (Spec 14).
+  | "veneer"
+  | "chimney"
+  | "porchRoof"
+  | "porchBeam"
+  | "porchPost"
+  | "groundSlab"
+  | "gutter"
+  | "downspout"
+  | "condenser"
+  | "fencePost"
+  | "fencePanel";
 
 /**
  * A box within a member, in the member's local frame. Size is full extents (x, y, z).
@@ -88,6 +106,13 @@ export interface Member {
   wall?: number;
   /** Glass shards: which window pane they belong to (a pane breaks as a whole). */
   pane?: number;
+  /** Outside the envelope (Spec 14: porch parts, gutters, chimney above the roof, condenser,
+   *  fence): loaded by the wind at its own position, by drag or as a free-standing wall,
+   *  not by the envelope pressures. `drag` = C_D (m² of `dragArea` per axis, member axes). */
+  exposed?: { drag?: number; dragArea?: [number, number, number]; freeWall?: boolean; whenOpen?: boolean };
+  /** Its weight bears straight on the foundation (brick veneer on its ledge), not through its
+   *  connections. */
+  bears?: boolean;
 }
 
 export interface Connection {
@@ -114,6 +139,9 @@ export interface Framing {
   carriesOf: number[][];
   /** Smallest capacity factor any connection got from the variability (1 = none weaker). */
   weakest: number;
+  /** Detail level it was built at, and the level 2 parts (Spec 14). */
+  level: 1 | 2;
+  features: HouseFeatures;
 }
 
 /** Small deterministic PRNG (mulberry32) for per-house variability. */
@@ -205,9 +233,14 @@ export function qrot(q: Q, v: Vec3): Vec3 {
 
 const boxMass = (s: [number, number, number], density: number) => s[0] * s[1] * s[2] * density;
 
-export function buildFraming(b: Building, opts: { scatter?: boolean } = {}): Framing {
+export function buildFraming(b: Building, opts: { scatter?: boolean; level?: 1 | 2; features?: Partial<HouseFeatures> } = {}): Framing {
   const members: Member[] = [];
   const connections: Connection[] = [];
+  // Detail level 2 (Spec 14): the house's own parts, the same in every model (HSE-14).
+  const level = opts.level ?? b.detailLevel ?? DETAIL.level;
+  const drawn = houseFeatures(b);
+  const features: HouseFeatures = level === 2 ? { ...drawn, ...opts.features } : { truss: false, porch: null, chimney: false, veneer: false, gutters: false, condenser: false, fence: false };
+  const clad = claddingDepth(features);
   const cls = STRUCT_CLASS[b.cls];
   const H = b.wallHeight;
   const up: Vec3 = { x: 0, y: 1, z: 0 };
@@ -220,6 +253,8 @@ export function buildFraming(b: Building, opts: { scatter?: boolean } = {}): Fra
   const isCladding = (m: Member) => CLADDING.has(m.kind) || (m.kind === "door" && m.face >= 0);
   const connect = (from: number, to: number, capacity: number, axis: Vec3, label: string) =>
     connections.push({ id: connections.length, from, to, capacity, axis, label, cladding: isCladding(members[from]!) });
+  // Connections the variability leaves alone: friction and masonry with its own dispersion.
+  const ownScatter = new Map<number, number>();
   let paneCount = 0;
 
   // --- Walls: one frame member per Phase 4 panel, with rough openings (windows, doors, the
@@ -346,16 +381,16 @@ export function buildFraming(b: Building, opts: { scatter?: boolean } = {}): Fra
     // opening's edge. Each connected cut piece is one member; isolated strips under 3 cm
     // aren't hung (the casing covers them).
     const zOut = td / 2 + SHEET.thickness / 2;
-    const sheets = (x0: number, x1: number, thick: number, hang: (shapes: Shape[], center: { x: number; y: number }, area: number) => void) => {
-      const cols = Math.ceil((x1 - x0) / SHEET.maxShort - 1e-9);
-      const rows = Math.ceil(H / SHEET.maxLong - 1e-9);
+    const sheets = (x0: number, x1: number, thick: number, hang: (shapes: Shape[], center: { x: number; y: number }, area: number) => void, cellW: number = SHEET.maxShort, cellH: number = SHEET.maxLong, extra: Rect[] = []) => {
+      const cols = Math.ceil((x1 - x0) / cellW - 1e-9);
+      const rows = Math.ceil(H / cellH - 1e-9);
       const sw = (x1 - x0) / cols;
       for (let ci = 0; ci < cols; ci++) {
         let y0 = -H / 2;
         for (let ri = 0; ri < rows; ri++) {
-          const sh = Math.min(SHEET.maxLong, H / 2 - y0);
+          const sh = Math.min(cellH, H / 2 - y0);
           const cell = { x0: x0 + ci * sw, x1: x0 + (ci + 1) * sw, y0, y1: y0 + sh };
-          for (const piece of connectedPieces(subtractRects(cell, openings))) {
+          for (const piece of connectedPieces(subtractRects(cell, [...openings, ...extra]))) {
             const area = piece.reduce((a, r) => a + (r.x1 - r.x0) * (r.y1 - r.y0), 0);
             const bx0 = Math.min(...piece.map((r) => r.x0));
             const bx1 = Math.max(...piece.map((r) => r.x1));
@@ -380,6 +415,7 @@ export function buildFraming(b: Building, opts: { scatter?: boolean } = {}): Fra
         mass: SHEET.density * SHEET.thickness * area, area, normal: nn, face: p.face, edge: false, level: 2, color: OSB_COLOR,
       });
       connect(sheet, frame, CONNECTION.wallSheetPa * cls.sheet * area, nn, "Wall sheathing nails");
+      if (features.veneer) return;
       const vinyl = addP({
         kind: "siding", pos: at(ctr.x, ctr.y, zOut + SHEET.thickness / 2 + SIDING.thickness / 2), q,
         shapes: shapes.map((s) => ({ ...s, size: [s.size[0], s.size[1], SIDING.thickness] as [number, number, number] })),
@@ -387,6 +423,32 @@ export function buildFraming(b: Building, opts: { scatter?: boolean } = {}): Fra
       });
       connect(vinyl, sheet, SIDING.pa * area, nn, "Siding nails");
     });
+    // Brick veneer (Spec 14) instead of siding: wythe panels a sheet wide and the wall's full
+    // height, standing on the foundation ledge on a 25 mm air space, tied to the studs through
+    // the sheathing (one tie per 0.25 m²). Long walls' veneer runs past the corner over the end
+    // walls' veneer edge.
+    if (features.veneer) {
+      // Eave walls' brick stops just under the soffit (the soffit sits over it, Spec 14), so a
+      // panel whose ties let go can rotate out from under the eave. (Panel-local height.)
+      const veneerTop = H / 2 + LUMBER.rafter[1] - LAYOUT.overhang * (b.roofRise / (b.depth / 2)) - SOFFIT_DROP - VENEER.soffitGap;
+      const vExt = long ? SHEET.thickness + VENEER.gap + VENEER.thickness : td + SHEET.thickness + VENEER.gap;
+      const zV = zOut + SHEET.thickness / 2 + VENEER.gap + VENEER.thickness / 2;
+      sheets(fx0 - (atStart ? vExt : 0), fx1 + (atEnd ? vExt : 0), VENEER.thickness, (cell, ctr, cellArea) => {
+        // The brick runs on down past the slab's edge to the footing's ledge at grade.
+        let area = cellArea;
+        const shapes = cell.map((sh) => {
+          if (Math.abs(ctr.y + sh.pos.y - sh.size[1] / 2 + H / 2) > 1e-6) return sh;
+          area += sh.size[0] * SLAB_TOP;
+          return { ...sh, size: [sh.size[0], sh.size[1] + SLAB_TOP, sh.size[2]] as [number, number, number], pos: { ...sh.pos, y: sh.pos.y - SLAB_TOP / 2 } };
+        });
+        const v = addP({
+          kind: "veneer", pos: at(ctr.x, ctr.y, zV), q, shapes,
+          mass: VENEER.density * VENEER.thickness * area, area, normal: nn, face: p.face, edge: false, level: 3, color: VENEER.color, bears: true,
+        });
+        // Ties into the studs behind (through the sheathing): one per 0.25 m².
+        connect(v, frame, Math.max(1, Math.round(area / VENEER.tieArea)) * VENEER.tieN, nn, "Veneer ties");
+      }, SHEET.maxShort, H, long ? [{ x0: -Infinity, x1: Infinity, y0: veneerTop, y1: Infinity }] : []);
+    }
     // Inside: drywall. Sheltered while the wall stands; pushed outward it bears on the studs,
     // pulled inward only the screws hold. End walls' drywall butts against the long walls'.
     sheets(-p.len / 2 - (atStart ? dryExt : 0), p.len / 2 + (atEnd ? dryExt : 0), DRYWALL_THICKNESS, (shapes, ctr, area) => {
@@ -400,7 +462,7 @@ export function buildFraming(b: Building, opts: { scatter?: boolean } = {}): Fra
     // Casing: 1×4 trim boards around each opening on top of the sheathing (sill at windows).
     for (const o of openings) {
       const tw2 = TRIM.width;
-      const tz = zOut + SHEET.thickness / 2 + SIDING.thickness + TRIM.thickness / 2;
+      const tz = zOut + SHEET.thickness / 2 + clad + TRIM.thickness / 2;
       const tshapes: Shape[] = [];
       const board = (x0: number, x1: number, y0: number, y1: number) =>
         tshapes.push({ size: [x1 - x0, y1 - y0, TRIM.thickness], pos: { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: 0 }, q: ident });
@@ -490,7 +552,12 @@ export function buildFraming(b: Building, opts: { scatter?: boolean } = {}): Fra
   const rafterXs: number[] = [];
   for (let x = -b.width / 2 + rw / 2; x <= b.width / 2 - rw / 2 + 1e-9; x += LUMBER.spacing) rafterXs.push(x);
   const rafterOf: number[] = [];
+  const chim = features.chimney ? chimneyPlace(b, rafterXs) : null;
   for (const x of rafterXs) {
+    if (features.truss) {
+      rafterOf.push(addTruss(x));
+      continue;
+    }
     // Rafters stop just behind the fascia (real tails are plumb-cut; a square-cut box would
     // poke its lower corner out past the fascia).
     const tailTrim = 0.15;
@@ -516,27 +583,90 @@ export function buildFraming(b: Building, opts: { scatter?: boolean } = {}): Fra
     connect(r, frameAt(3, x), CONNECTION.joistToWallN * cls.rafter * CONNECTION.roofSystemFactor, up, "Ceiling joist toe-nails");
     connect(r, frameAt(1, x), CONNECTION.joistToWallN * cls.rafter * CONNECTION.roofSystemFactor, up, "Ceiling joist toe-nails");
   }
+  /** A Fink truss of 2×4s (Spec 14): top chords in the roof plane, a bottom chord on the plates,
+   *  four webs from the bottom chord's third points to the peak and the top chords' midpoints,
+   *  and a heel block at each bearing; one rigid group, held by its heel connections. */
+  function addTruss(x: number): number {
+    const [cw, cd] = TRUSS.chord;
+    const len = slopeLen - 0.15;
+    const shapes: Shape[] = [-1, 1].map((s) => {
+      const along = len / 2;
+      return { size: [cw, cd, len] as [number, number, number], pos: { x: 0, y: -along * Math.sin(pitch) - cd / 2, z: s * along * Math.cos(pitch) }, q: pitchQ(s * pitch) };
+    });
+    const yb = SLAB_TOP + H + cd / 2 - ridgeY; // bottom chord centre, relative to the ridge
+    shapes.push({ size: [cw, cd, b.depth], pos: { x: 0, y: yb, z: 0 }, q: ident });
+    // Underside of the top chord at plan distance z from the ridge.
+    const topUnder = (z: number) => -Math.abs(z) * Math.tan(pitch) - cd / Math.cos(pitch);
+    const web = (z0: number, z1: number) => {
+      const a = { y: yb + cd / 2, z: z0 };
+      const c = { y: topUnder(z1), z: z1 };
+      const dy = c.y - a.y;
+      const dz = c.z - a.z;
+      const l = Math.hypot(dy, dz);
+      shapes.push({ size: [cw, cd, l], pos: { x: 0, y: (a.y + c.y) / 2, z: (a.z + c.z) / 2 }, q: pitchQ(Math.atan2(-dy, dz)) });
+    };
+    for (const s of [-1, 1]) {
+      web((s * b.depth) / 6, (s * b.depth) / 4);
+      web((s * b.depth) / 6, s * 0.05);
+      // Heel block between the bottom chord and the top chord over the wall.
+      const zh = s * (b.depth / 2 - LUMBER.stud[1] / 2);
+      const hb = topUnder(zh) - (yb + cd / 2);
+      if (hb > 0.01) shapes.push({ size: [cw, hb, LUMBER.stud[1]], pos: { x: 0, y: yb + cd / 2 + hb / 2, z: zh }, q: ident });
+    }
+    const mass = shapes.reduce((a, sh) => a + boxMass(sh.size, LUMBER.density), 0) + CEILING_AREAL * LUMBER.spacing * b.depth;
+    const r = add({ kind: "rafterPair", pos: { x, y: ridgeY, z: 0 }, q: ident, shapes, mass, area: 0, normal: up, face: -1, edge: false, level: 2, color: 0xc9a36b });
+    // Heel: toe-nails (NAHB 2008 truss system tests: 671 lbf against 710 for rafters, so today's
+    // calibrated rafter value × 0.945), or a clip in the strong class. No separate joist nails:
+    // the bottom chord is part of the truss.
+    const strong = b.cls === "strong";
+    const cap = strong ? CONNECTION.strapN : CONNECTION.rafterToWallN * TRUSS.heelRatio * cls.rafter * CONNECTION.roofSystemFactor;
+    const label = strong ? "Hurricane clips" : "Truss toe-nails";
+    connect(r, frameAt(3, x), cap, up, label);
+    connect(r, frameAt(1, x), cap, up, label);
+    return r;
+  }
+
   const totalW = b.width + 2 * oh;
   const cols = Math.ceil(totalW / SHEET.maxLong - 1e-9);
   const rows = Math.ceil(slopeLen / SHEET.maxShort - 1e-9);
   const sl = totalW / cols;
   const sh = slopeLen / rows;
+  /** The chimney's hole in a roof sheet on slope s whose centre is `along` from the ridge, in the
+   *  sheet's (x, local z) plane, with 2 in. clearance (IRC R1003.18). */
+  const roofHole = (s: number, along: number): Rect | null => {
+    if (!chim) return null;
+    const g = 0.05;
+    const half = CHIMNEY.size[1] / 2 + g; // across the ridge (plan)
+    const a1 = half / Math.cos(pitch); // along the slope from the ridge
+    // Local z = s·(along from the ridge − the sheet's along) on the back slope; the front
+    // slope's local z points up the slope.
+    const z0 = s > 0 ? -along : along - a1;
+    const z1 = s > 0 ? a1 - along : along;
+    return { x0: chim.x - CHIMNEY.size[0] / 2 - g - xCol, x1: chim.x + CHIMNEY.size[0] / 2 + g - xCol, y0: z0, y1: z1 };
+  };
+  let xCol = 0;
   for (const s of [-1, 1] as const) {
     const q = pitchQ(s * pitch);
     const n = qrot(q, up);
     for (let ci = 0; ci < cols; ci++) {
       const x = -totalW / 2 + (ci + 0.5) * sl;
+      xCol = x;
       for (let ri = 0; ri < rows; ri++) {
         const along = (ri + 0.5) * sh; // from the ridge down
         const z = s * along * Math.cos(pitch);
         const y = ridgeY - along * Math.sin(pitch) + SHEET.thickness / 2 + rd / 2 * 0;
-        const size: [number, number, number] = [sl, SHEET.thickness, sh];
-        const area = sl * sh;
+        // In the sheet's own plane: x along the ridge, w along local z (down the slope on the
+        // back, up it on the front). The chimney's hole, if it passes through this sheet.
+        const hole = chim ? roofHole(s, along) : null;
+        const rects = (r: Rect) => (hole ? subtractRects(r, [hole]) : [r]);
+        const pieces = rects({ x0: -sl / 2, x1: sl / 2, y0: -sh / 2, y1: sh / 2 });
+        const toShapes = (rs: Rect[], t: number): Shape[] => rs.map((r) => ({ size: [r.x1 - r.x0, t, r.y1 - r.y0], pos: { x: (r.x0 + r.x1) / 2, y: 0, z: (r.y0 + r.y1) / 2 }, q: ident }));
+        const area = pieces.reduce((a, r) => a + (r.x1 - r.x0) * (r.y1 - r.y0), 0);
         const corner = (ci === 0 || ci === cols - 1) && ri === rows - 1;
         const sheetPos = { x, y: y + 0.01, z };
         const sheet = add({
-          kind: "roofSheet", pos: sheetPos, q, shapes: [{ size, pos: { x: 0, y: 0, z: 0 }, q: ident }],
-          mass: boxMass(size, SHEET.density), area, normal: n, face: -1,
+          kind: "roofSheet", pos: sheetPos, q, shapes: toShapes(pieces, SHEET.thickness),
+          mass: area * SHEET.thickness * SHEET.density, area, normal: n, face: -1,
           edge: corner, level: 3, color: OSB_COLOR,
         });
         const under = rafterOf.filter((_, k) => Math.abs(rafterXs[k]! - x) <= sl / 2 + 1e-9);
@@ -545,21 +675,26 @@ export function buildFraming(b: Building, opts: { scatter?: boolean } = {}): Fra
         // Shingles: 2 × 2 patches per sheet, each held by its own nails and sealant strip.
         for (const dx of [-1, 1])
           for (const dz of [-1, 1]) {
-            const ss: [number, number, number] = [sl / 2, 0.008, sh / 2];
-            const off = qrot(q, { x: (dx * sl) / 4, y: SHEET.thickness / 2 + 0.004, z: (dz * sh) / 4 });
+            const cx = (dx * sl) / 4;
+            const cz = (dz * sh) / 4;
+            const patch = rects({ x0: cx - sl / 4, x1: cx + sl / 4, y0: cz - sh / 4, y1: cz + sh / 4 }).map((r) => ({ x0: r.x0 - cx, x1: r.x1 - cx, y0: r.y0 - cz, y1: r.y1 - cz }));
+            const pa = patch.reduce((a, r) => a + (r.x1 - r.x0) * (r.y1 - r.y0), 0);
+            if (pa <= 1e-6) continue;
+            const off = qrot(q, { x: cx, y: SHEET.thickness / 2 + 0.004, z: cz });
             const shingle = add({
               kind: "roofShingle", pos: { x: sheetPos.x + off.x, y: sheetPos.y + off.y, z: sheetPos.z + off.z }, q,
-              shapes: [{ size: ss, pos: { x: 0, y: 0, z: 0 }, q: ident }],
-              mass: SHEET.shingleAreal * ss[0] * ss[2], area: ss[0] * ss[2], normal: n, face: -1,
+              shapes: toShapes(patch, 0.008),
+              mass: SHEET.shingleAreal * pa, area: pa, normal: n, face: -1,
               edge: corner, level: 4, color: b.roofColor,
             });
-            connect(shingle, sheet, CONNECTION.shinglePa * cls.sheet * ss[0] * ss[2], n, "Shingle nails & sealant");
+            connect(shingle, sheet, CONNECTION.shinglePa * cls.sheet * pa, n, "Shingle nails & sealant");
           }
       }
     }
   }
 
   // --- Fascia: one continuous trim board along each eave, nailed to every rafter tail.
+  const fasciaOf: number[] = [];
   for (const s of [-1, 1]) {
     const len = b.width + 2 * oh;
     const size: [number, number, number] = [len, 0.2, 0.025];
@@ -568,13 +703,15 @@ export function buildFraming(b: Building, opts: { scatter?: boolean } = {}): Fra
       shapes: [{ size, pos: { x: 0, y: 0, z: 0 }, q: ident }],
       mass: boxMass(size, LUMBER.density), area: 0, normal: { x: 0, y: 0, z: s }, face: -1, edge: false, level: 3, color: 0xf2f1ec,
     });
+    fasciaOf.push(fid);
     for (const r of rafterOf) connect(fid, r, 1500, { x: 0, y: 0, z: s }, "Fascia nails");
     // Soffit: closes the underside of the overhang from the wall face to the fascia.
-    const wallFace = b.depth / 2 + LUMBER.stud[1] / 2 + SHEET.thickness;
+    // (Brick veneer stands out past the sheathing: the soffit dies into it, Spec 14.)
+    const wallFace = b.depth / 2 + LUMBER.stud[1] / 2 + SHEET.thickness + (features.veneer ? clad : 0);
     const depth = halfRun - wallFace;
     const ssize: [number, number, number] = [len, 0.012, depth];
     const sid = add({
-      kind: "fascia", pos: { x: 0, y: eaveY - 0.18 + 0.006, z: s * (wallFace + depth / 2) }, q: ident,
+      kind: "fascia", pos: { x: 0, y: eaveY - SOFFIT_DROP + 0.006, z: s * (wallFace + depth / 2) }, q: ident,
       shapes: [{ size: ssize, pos: { x: 0, y: 0, z: 0 }, q: ident }],
       mass: boxMass(ssize, SHEET.density), area: 0, normal: { x: 0, y: -1, z: 0 }, face: -1, edge: false, level: 3, color: 0xf2f1ec,
     });
@@ -591,14 +728,18 @@ export function buildFraming(b: Building, opts: { scatter?: boolean } = {}): Fra
     for (let ci = 0; ci < cols; ci++)
       for (let ri = 0; ri < rows; ri++) {
         const x = -b.width / 2 + (ci + 0.5) * cw;
-        const size: [number, number, number] = [cw, th, cd];
+        const zc = -b.depth / 2 + (ri + 0.5) * cd;
+        const g = 0.05;
+        const holes: Rect[] = chim ? [{ x0: chim.x - CHIMNEY.size[0] / 2 - g - x, x1: chim.x + CHIMNEY.size[0] / 2 + g - x, y0: -CHIMNEY.size[1] / 2 - g - zc, y1: CHIMNEY.size[1] / 2 + g - zc }] : [];
+        const pieces = subtractRects({ x0: -cw / 2, x1: cw / 2, y0: -cd / 2, y1: cd / 2 }, holes);
+        const ca = pieces.reduce((a, r) => a + (r.x1 - r.x0) * (r.y1 - r.y0), 0);
         const ceil = add({
-          kind: "ceiling", pos: { x, y: SLAB_TOP + H - th / 2, z: -b.depth / 2 + (ri + 0.5) * cd }, q: ident,
-          shapes: [{ size, pos: { x: 0, y: 0, z: 0 }, q: ident }],
-          mass: CEILING_DRYWALL_AREAL * cw * cd, area: 0, plate: cw * cd, normal: { x: 0, y: -1, z: 0 }, face: -1, edge: false, level: 3, color: 0xeceae4,
+          kind: "ceiling", pos: { x, y: SLAB_TOP + H - th / 2, z: zc }, q: ident,
+          shapes: pieces.map((r) => ({ size: [r.x1 - r.x0, th, r.y1 - r.y0] as [number, number, number], pos: { x: (r.x0 + r.x1) / 2, y: 0, z: (r.y0 + r.y1) / 2 }, q: ident })),
+          mass: CEILING_DRYWALL_AREAL * ca, area: 0, plate: ca, normal: { x: 0, y: -1, z: 0 }, face: -1, edge: false, level: 3, color: 0xeceae4,
         });
         const joists = rafterOf.filter((_, k) => Math.abs(rafterXs[k]! - x) <= cw / 2 + 1e-9);
-        for (const r of joists) connect(ceil, r, (CONNECTION.ceilingScrewPa * cw * cd) / Math.max(joists.length, 1), { x: 0, y: -1, z: 0 }, "Ceiling screws");
+        for (const r of joists) connect(ceil, r, (CONNECTION.ceilingScrewPa * ca) / Math.max(joists.length, 1), { x: 0, y: -1, z: 0 }, "Ceiling screws");
       }
   }
 
@@ -696,6 +837,9 @@ export function buildFraming(b: Building, opts: { scatter?: boolean } = {}): Fra
     }
   }
 
+  if (level === 2)
+    addLevel2Extras({ b, features, cls, add, connect, ownScatter, members, conCount: () => connections.length, frameOf, rafterOf, fasciaOf, chim, geo: { H, oh, halfRun, pitch, eaveY, ridgeY, heel, clad } });
+
   const supportsOf = members.map(() => [] as number[]);
   const carriesOf = members.map(() => [] as number[]);
   for (const c of connections) {
@@ -717,12 +861,19 @@ export function buildFraming(b: Building, opts: { scatter?: boolean } = {}): Fra
     const covering = Math.exp(F.coveringCondition * clamp(normal()));
     for (const c of connections) {
       const shingle = members[c.from]!.kind === "roofShingle";
-      const k = quality * (shingle ? covering : 1) * Math.exp((shingle ? F.shingle : F.connection) * clamp(normal()));
+      const z = clamp(normal());
+      // Friction isn't workmanship; masonry has its own dispersion (Spec 14).
+      const own = ownScatter.get(c.id);
+      if (own !== undefined) {
+        if (own > 0) c.capacity *= Math.exp(own * z);
+        continue;
+      }
+      const k = quality * (shingle ? covering : 1) * Math.exp((shingle ? F.shingle : F.connection) * z);
       c.capacity *= k;
       weakest = Math.min(weakest, k);
     }
   }
-  return { members, connections, supportsOf, carriesOf, weakest };
+  return { members, connections, supportsOf, carriesOf, weakest, level, features };
 }
 
 /** An interior wall: along x at z = c (or along z at x = c), from a0 to a1, with doorways. */

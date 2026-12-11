@@ -8,8 +8,64 @@ import type { MemberKind } from "../core/structure/framing";
 import type { DetailView } from "../sim/detailBackend";
 import { DOD_COLORS } from "./houses";
 
-type SlotKey = MemberKind | "tri" | "triM" | "triGlass";
-const BOX_KINDS: MemberKind[] = ["wallFrame", "sillPlate", "gableFrame", "partition", "door", "drywall", "wallSheet", "siding", "trim", "pane", "garageDoor", "rafterPair", "roofSheet", "roofShingle", "ceiling", "fascia"];
+type SlotKey = MemberKind | "tri" | "triM" | "triGlass" | "brick";
+/** Masonry (Spec 14): veneer and chimney courses, drawn with a brick pattern. */
+const BRICK_KINDS = new Set<MemberKind>(["veneer", "chimney"]);
+
+/**
+ * Brick and mortar in world space (Spec 14 rendering): running bond, modular brick (203 mm by
+ * 57 mm with 10 mm joints), so the pattern stays brick-sized on any panel and follows a piece
+ * as it falls. The instance color is the brick's.
+ */
+function brickMaterial(): THREE.MeshLambertMaterial {
+  const mat = new THREE.MeshLambertMaterial();
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vBrickP;\nvarying vec3 vBrickN;")
+      .replace(
+        "#include <project_vertex>",
+        `#include <project_vertex>
+#ifdef USE_INSTANCING
+  vBrickP = (instanceMatrix * vec4(transformed, 1.0)).xyz;
+  vBrickN = normalize(mat3(instanceMatrix) * objectNormal);
+#else
+  vBrickP = transformed;
+  vBrickN = objectNormal;
+#endif`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vBrickP;\nvarying vec3 vBrickN;")
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+  {
+    vec3 n = abs(normalize(vBrickN));
+    // Along the face: the horizontal axis it runs on (tops of courses show the bed).
+    float u = n.x > n.z ? vBrickP.z : vBrickP.x;
+    float v = n.y > 0.7 ? (n.x > n.z ? vBrickP.x : vBrickP.z) : vBrickP.y;
+    float course = floor(v / 0.067);
+    float bed = fract(v / 0.067);
+    float head = fract((u + mod(course, 2.0) * 0.1065) / 0.213);
+    // 10 mm joints: 15% of a course, 4.7% of a brick's length (half on each side).
+    // Far off, joints finer than a pixel fade to the wall's average (no shimmer).
+    float fb = 1.0 - smoothstep(0.15, 0.4, fwidth(v / 0.067));
+    float fh = 1.0 - smoothstep(0.15, 0.4, fwidth(u / 0.213));
+    float mortar = max((1.0 - smoothstep(0.06, 0.09, min(bed, 1.0 - bed))) * fb, (1.0 - smoothstep(0.018, 0.03, min(head, 1.0 - head))) * fh);
+    mortar = mix(mortar, 0.18, 1.0 - fb * fh);
+    // A little variation brick to brick.
+    float k = fract(sin(dot(vec2(course, floor((u + mod(course, 2.0) * 0.1065) / 0.213)), vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 brick = diffuseColor.rgb * (0.85 + 0.3 * mix(0.5, k, fb * fh));
+    diffuseColor.rgb = mix(brick, vec3(0.72, 0.70, 0.66), mortar);
+  }`,
+      );
+  };
+  return mat;
+}
+const BOX_KINDS: MemberKind[] = [
+  "wallFrame", "sillPlate", "gableFrame", "partition", "door", "drywall", "wallSheet", "siding", "trim", "pane", "garageDoor", "rafterPair", "roofSheet", "roofShingle", "ceiling", "fascia",
+  // Spec 14 (level 2).
+  "porchRoof", "porchBeam", "porchPost", "groundSlab", "gutter", "downspout", "condenser", "fencePost", "fencePanel",
+];
 
 /** Unit right-triangle prism (as the lab's): right angle at the origin, legs +x (−x mirrored) and +y. */
 function triGeometry(mirror: boolean): THREE.BufferGeometry {
@@ -84,7 +140,7 @@ export function createDetailLayer(): DetailLayer {
     // Grow (double) and copy what's there.
     const cap = Math.max(need, (mesh?.instanceMatrix.count ?? 512) * 2);
     const geo = key === "tri" || key === "triGlass" ? tri : key === "triM" ? triM : box;
-    const mat = key === "pane" || key === "triGlass" ? glass() : new THREE.MeshLambertMaterial();
+    const mat = key === "pane" || key === "triGlass" ? glass() : key === "brick" ? brickMaterial() : new THREE.MeshLambertMaterial();
     const next = new THREE.InstancedMesh(geo, mat, cap);
     next.frustumCulled = false;
     next.setColorAt(0, color.setHex(0xffffff));
@@ -214,7 +270,7 @@ export function createDetailLayer(): DetailLayer {
           const slots: Slot[] = [];
           h.framing.members.forEach((m, mi) =>
             m.shapes.forEach((sh, si) => {
-              const key: SlotKey = sh.tri ? (m.kind === "pane" ? "triGlass" : sh.tri.mirror ? "triM" : "tri") : BOX_KINDS.includes(m.kind) ? m.kind : "wallSheet";
+              const key: SlotKey = sh.tri ? (m.kind === "pane" ? "triGlass" : sh.tri.mirror ? "triM" : "tri") : BRICK_KINDS.has(m.kind) ? "brick" : BOX_KINDS.includes(m.kind) ? m.kind : "wallSheet";
               const index = alloc(key);
               meshes.get(key)!.setColorAt(index, color.setHex(m.color));
               (owners.get(key) ?? owners.set(key, []).get(key)!)[index] = { house: i, member: mi };

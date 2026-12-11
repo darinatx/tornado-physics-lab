@@ -1,6 +1,6 @@
 # Spec 09 — Structural Physics (Detail Zone)
 
-Status: Approved (v0.19) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
+Status: Approved (v0.20) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
 
 ## Purpose
 
@@ -420,8 +420,10 @@ pieces becomes fixed in place, exactly where it lies (a light piece at rest move
 debris model instead, as one Rapier put to sleep does): real debris at rest doesn't tremble,
 and Rapier no longer solves it. A piece leaning on a standing house stays a body, so its
 weight keeps loading the structure (Rapier has no contact between two fixed bodies). It comes back to life, with zero velocity, when
-- the wind on it could move it (lift above its weight, or sideways force above friction),
-  checked 4 times a second, as for resting light pieces;
+- the wind on it could move it (lift above its weight, sideways force above friction, or a
+  moment that tips it over its downwind edge: a tall, thin piece such as a brick panel goes
+  over long before it slides, v0.20), checked 4 times a second, as for resting light pieces
+  (a sleeping body is woken by the same test);
 - a moving piece hits it (a contact force event above the impact threshold); or
 - a piece it touches comes back to life (a pile wakes together: a piece resting or leaning
   on another may lose its support).
@@ -577,8 +579,31 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
 - Light pieces fly without turbulence; they land on their own house's slab or the ground (not
   on other pieces or other slabs).
 
+## Level 2 (Spec 14, v0.20)
+
+A house of detail level 2 (`HouseSpec.detailLevel`, the lab's houses; the town's detail zone
+uses `DETAIL.level`, 1 until Spec 14 slice D measures level 2's cost) adds Spec 14's parts as
+members and connections, drawn from the house's own seed (HSE-14). Level 1 is the house above,
+unchanged.
+- **New member kinds:** veneer, chimney (courses), porchRoof, porchBeam, porchPost,
+  groundSlab (stoop and condenser pad, fixed to grade), gutter, downspout, condenser,
+  fencePost, fencePanel. Truss roofs reuse rafterPair (Fink geometry, one rigid truss each).
+- **Exposed members** feel the wind at their own position: drag (posts, beam, gutters,
+  downspouts, condenser, fence posts, the chimney once the house is open), the free-standing
+  wall coefficient (fence panels), or the porch roof's canopy rule (Spec 14).
+- **Bearing members** (veneer) put their weight on the foundation while attached, not on the
+  frame; veneer feels outside pressure only, and the sheathing behind it only where it's gone.
+- **Resting connections** (an unanchored condenser, a weak-class porch post) hold by friction,
+  μ·m·g, without scatter; masonry joints carry their own scatter (β 0.39).
+- **Porch cantilever:** see Spec 14 (ledger prying).
+- The survey applies Spec 03 v2.7's rules to the new parts (veneer as siding, gutters DOD 2,
+  chimney and porch DOD 4) and leaves the yard (fence, condenser, pads, stoop) out of "swept
+  clean".
+
 ## Changelog
 
+- v0.20 (Phase 11 slice A): level 2 (Spec 14); resting pieces also wake when the wind would
+  tip them over.
 - v0.18: stud bending (STR-36) and walls framed at 16 in. on center; roof sheathing 4.9 kPa (test
   mean for its nailing) and wall sheathing 6.0 kPa (its fastener count on 16 in. studs). STR-24
   passes with them. Still open: in a neighborhood with the track square to the ridge, debris

@@ -74,8 +74,19 @@ export const PARTS = [
   "partition",
   "coreRoom",
   "sweep",
+  // Spec 14's level 2 parts (Spec 03 v2.9): engineering capacities of their own
+  // (src/core/damage/extras.ts), not drawn from BASE_CAPACITY.
+  "veneer",
+  "porch",
+  "chimney",
+  "gutter",
+  "condenser",
+  "fence",
 ] as const;
 export type Part = (typeof PARTS)[number];
+/** The parts whose capacities are calibrated against DI 2 (Spec 03 v2.5): all but Spec 14's. */
+export const CALIBRATED_PARTS = PARTS.slice(0, 11) as readonly CalibratedPart[];
+export type CalibratedPart = Exclude<Part, "veneer" | "porch" | "chimney" | "gutter" | "condenser" | "fence">;
 
 export const PART_LABEL: Record<Part, string> = {
   siding: "Siding",
@@ -89,6 +100,12 @@ export const PART_LABEL: Record<Part, string> = {
   partition: "Interior walls",
   coreRoom: "Interior core room (closet/bath)",
   sweep: "Slab swept clean",
+  veneer: "Brick veneer",
+  porch: "Front porch",
+  chimney: "Chimney",
+  gutter: "Gutters",
+  condenser: "AC condenser",
+  fence: "Fence",
 };
 
 /** Units for "N of M ..." in the inspector. */
@@ -104,6 +121,12 @@ export const PART_UNIT: Record<Part, string> = {
   partition: "walls",
   coreRoom: "",
   sweep: "",
+  veneer: "panels",
+  porch: "",
+  chimney: "",
+  gutter: "lengths",
+  condenser: "",
+  fence: "runs",
 };
 
 /**
@@ -111,7 +134,7 @@ export const PART_UNIT: Record<Part, string> = {
  * scripts/calibrate-houses.ts against simulated tornado passes over town house sites, on the
  * EF scale's basis: the 10 m open-terrain peak at first reaching each DOD (Spec 03 v2.5, DMG-04).
  */
-export const BASE_CAPACITY: Record<Part, number> = {
+export const BASE_CAPACITY: Record<CalibratedPart, number> = {
   siding: 425,
   roofCover: 1695,
   window: 3156,
@@ -132,7 +155,7 @@ export const BASE_CAPACITY: Record<Part, number> = {
  * value; garage doors and roof deck would otherwise drift, since DOD 4 is usually reached
  * through covering loss first).
  */
-export const PART_CALIBRATION_DOD: Record<Part, number> = {
+export const PART_CALIBRATION_DOD: Record<CalibratedPart, number> = {
   siding: 1,
   roofCover: 2,
   window: 3,

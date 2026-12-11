@@ -7,7 +7,14 @@
 import RAPIER from "@dimforge/rapier3d-simd-compat";
 import { AIR_DENSITY, GRAVITY } from "../config/atmosphere";
 import { APC_TAU, CP, CPI, CP_FREESTANDING } from "../config/buildings";
-import { DETAIL, FRAMING_DRAG_CD, LUMBER, ROOF_MWFRS, SLAB_TOP } from "../config/structure";
+import { DETAIL, FRAMING_DRAG_CD, LUMBER, PORCH, ROOF_MWFRS, SLAB_TOP } from "../config/structure";
+
+/** Half the porch roof's run out from the wall: its sheathing's along-slope half length (the
+ *  roof member's origin is on the wall face). */
+const PORCH_HALF_RUN = (m: { shapes: { size: [number, number, number] }[] }) => {
+  const deck = m.shapes[m.shapes.length - 1]!;
+  return (deck.size[2] / 2) * Math.cos(PORCH.pitch);
+};
 import { faceCp, faceNormal } from "../core/damage/loads";
 import { studCapacity, studMoment } from "../core/structure/studs";
 import type { Building } from "../core/damage/types";
@@ -65,6 +72,90 @@ export function initRapier(): Promise<void> {
 export const STRUCT_DT = 1 / 60;
 /** Cap on body spin (rad/s): real tumbling debris spins a few to ~30 rad/s. */
 const MAX_SPIN = 40;
+/**
+ * Would the wind tip a resting body over (a brick panel on its edge, a fence panel)? Overturning
+ * moment of the horizontal force at the center of mass about the lowest corner furthest
+ * downwind, against the weight's (less lift's) restoring moment about that corner. (The wind's
+ * resultant acts near the center of area, about the center of mass for these slabs.)
+ */
+function overturns(body: RAPIER.RigidBody, com: Vec3, F: Vec3, W: number): boolean {
+  const Fh = Math.hypot(F.x, F.z);
+  if (Fh < 1e-9) return false;
+  // Squat pieces (most rubble: boards and panels lying flat) slide before they could tip, and
+  // they're already checked for sliding: skip them without the corners (cached per pose).
+  if (!tippable(body, com)) return false;
+  const dx = F.x / Fh;
+  const dz = F.z / Fh;
+  let yMin = Infinity;
+  const corners: Vec3[] = [];
+  for (let i = 0; i < body.numColliders(); i++) {
+    const c = body.collider(i);
+    if (c.shape.type !== RAPIER.ShapeType.Cuboid) continue;
+    const he = (c.shape as RAPIER.Cuboid).halfExtents;
+    const t = c.translation();
+    const r = c.rotation();
+    const q: Q = [r.x, r.y, r.z, r.w];
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1])
+        for (const sz of [-1, 1]) {
+          const o = qrot(q, { x: sx * he.x, y: sy * he.y, z: sz * he.z });
+          const p = { x: t.x + o.x, y: t.y + o.y, z: t.z + o.z };
+          corners.push(p);
+          if (p.y < yMin) yMin = p.y;
+        }
+  }
+  if (!corners.length) return false;
+  // The pivot: the furthest downwind of the corners it rests on (within 2 cm of the lowest).
+  let reach = -Infinity;
+  for (const p of corners) if (p.y < yMin + 0.02) reach = Math.max(reach, (p.x - com.x) * dx + (p.z - com.z) * dz);
+  return Fh * (com.y - yMin) > Math.max(W - F.y, 0) * Math.max(reach, 0);
+}
+
+/** Bodies' tippability by pose: the body's position when judged, and the verdict. */
+const tipCache = new WeakMap<RAPIER.RigidBody, { x: number; y: number; z: number; tall: boolean }>();
+
+/**
+ * Could the body tip before it slides? Tipping needs F_h·h > (W − F_y)·reach while sliding
+ * hasn't (F_h < μ·(W − F_y)), so only if its smallest reach to a base corner, over the
+ * directions the wind could come from, is under μ times its center of mass's height above
+ * the base. Judged once per pose (resting bodies don't move): 16 directions.
+ */
+function tippable(body: RAPIER.RigidBody, com: Vec3): boolean {
+  const c = tipCache.get(body);
+  if (c && Math.abs(c.x - com.x) + Math.abs(c.y - com.y) + Math.abs(c.z - com.z) < 1e-3) return c.tall;
+  const pts: Vec3[] = [];
+  let y0 = Infinity;
+  for (let i = 0; i < body.numColliders(); i++) {
+    const col = body.collider(i);
+    if (col.shape.type !== RAPIER.ShapeType.Cuboid) continue;
+    const he = (col.shape as RAPIER.Cuboid).halfExtents;
+    const t = col.translation();
+    const r = col.rotation();
+    const q: Q = [r.x, r.y, r.z, r.w];
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1])
+        for (const sz of [-1, 1]) {
+          const o = qrot(q, { x: sx * he.x, y: sy * he.y, z: sz * he.z });
+          const p = { x: t.x + o.x, y: t.y + o.y, z: t.z + o.z };
+          pts.push(p);
+          if (p.y < y0) y0 = p.y;
+        }
+  }
+  let reach = Infinity;
+  for (let k = 0; k < 16; k++) {
+    const a = (k * Math.PI) / 8;
+    const dx = Math.cos(a);
+    const dz = Math.sin(a);
+    let r = -Infinity;
+    for (const p of pts) if (p.y < y0 + 0.02) r = Math.max(r, (p.x - com.x) * dx + (p.z - com.z) * dz);
+    reach = Math.min(reach, r);
+  }
+  // (A sixteenth of a turn off the worst direction: reach within cos(π/16) ≈ 2% of it.)
+  const tall = pts.length > 0 && reach * 0.98 < REST_FRICTION * (com.y - y0);
+  tipCache.set(body, { x: com.x, y: com.y, z: com.z, tall });
+  return tall;
+}
+
 /** Friction coefficient for loose pieces (wood on wood / ground), also set on every collider. */
 const REST_FRICTION = 0.6;
 /**
@@ -900,8 +991,9 @@ export class DetailHouse {
 
   private isEnvelope(id: number): boolean {
     const m = this.framing.members[id]!;
-    // Lost shingles leave the deck in place, and interior walls and doors aren't envelope.
-    return m.area > 0 && m.kind !== "roofShingle" && m.kind !== "siding" && !(m.face < 0 && (m.kind === "partition" || m.kind === "door"));
+    // Lost shingles leave the deck in place, interior walls and doors aren't envelope, and
+    // neither are cladding (siding, veneer) or the parts outside the house (Spec 14).
+    return m.area > 0 && m.kind !== "roofShingle" && m.kind !== "siding" && m.kind !== "veneer" && !m.exposed && !(m.face < 0 && (m.kind === "partition" || m.kind === "door"));
   }
 
   /** Internal pressure coefficient from openings left by detached wall/roof members. */
@@ -935,7 +1027,7 @@ export class DetailHouse {
    * small elements; otherwise area-averaged (main-structure) pressures for the framing.
    * `apc` = outward push of the atmospheric pressure change (Pa) on every envelope member.
    */
-  attachedForces(local: boolean, w10: Vec3, apc = 0): Vec3[] {
+  attachedForces(local: boolean, w10: Vec3, apc = 0, windAt?: (id: number) => Vec3): Vec3[] {
     const b = this.building;
     const q = 0.5 * AIR_DENSITY * (w10.x * w10.x + w10.z * w10.z);
     const u = { x: w10.x, z: w10.z };
@@ -969,6 +1061,13 @@ export class DetailHouse {
     const edgeGap = 1.5 * LUMBER.spacing;
     const roofCp = (m: { pos: Vec3 }) => roofMwfrsCp(m.pos, ul, b.width, b.roofHeight, windwardEdgeDistance(m.pos.x, rafterXs, ul.x, b.width, edgeGap));
     const uh = wh > 1e-9 ? { x: ul.x / wh, y: 0, z: ul.z / wh } : null;
+    // Veneer still on each wall panel (m²): the sheathing behind it feels no wind (Spec 14).
+    const veneerOn = new Map<number, number>();
+    for (const m of f.members)
+      if (m.kind === "veneer" && this.attached[m.id] && m.panel !== undefined) veneerOn.set(m.panel, (veneerOn.get(m.panel) ?? 0) + m.area);
+    // (Against all the veneer the panel had: a share of it gone exposes that share.)
+    const sheathOn = new Map<number, number>();
+    if (f.features.veneer) for (const m of f.members) if (m.kind === "veneer" && m.panel !== undefined) sheathOn.set(m.panel, (sheathOn.get(m.panel) ?? 0) + m.area);
     // Interior walls still standing, by group (box action needs at least two).
     let coreStanding = 0;
     let otherStanding = 0;
@@ -978,8 +1077,44 @@ export class DetailHouse {
         else otherStanding++;
       }
     return f.members.map((m) => {
-      const g: Vec3 = { x: 0, y: -m.mass * GRAVITY, z: 0 };
+      // Veneer's weight bears on the foundation ledge, not on its ties (Spec 14).
+      const g: Vec3 = { x: 0, y: m.bears && this.attached[m.id] ? 0 : -m.mass * GRAVITY, z: 0 };
       if (!this.attached[m.id]) return g;
+      if (m.exposed) {
+        // Outside the envelope (Spec 14): the wind at its own position.
+        const wl = windAt ? windAt(m.id) : w10;
+        const wlh = Math.hypot(wl.x, wl.z);
+        if (wlh < 1e-9) return g;
+        const ql = 0.5 * AIR_DENSITY * wlh * wlh;
+        const e = m.exposed;
+        if (m.kind === "porchRoof") {
+          // An attached canopy: roof suction on top, the front wall's pressure underneath
+          // (the overhang rule, Spec 02), on the house's reference wind.
+          const top = (local ? CP.deckField : CP.roofAverage) * this.sw.roofFactor;
+          const pf = pressureForce(q * (top - cpFace[3]!), m.normal, m.area);
+          return { x: g.x + pf.x, y: g.y + pf.y, z: g.z + pf.z };
+        }
+        if (e.freeWall) {
+          const nw = qrot(this.houseQ, m.normal);
+          const c = (wl.x * nw.x + wl.z * nw.z) / wlh;
+          const pf = pressureForce(-ql * CP_FREESTANDING * c, m.normal, m.area);
+          return { x: g.x + pf.x, y: g.y + pf.y, z: g.z + pf.z };
+        }
+        if (e.drag && e.dragArea && (!e.whenOpen || open)) {
+          const ul2 = qrot(qconj(this.houseQ), { x: wl.x / wlh, y: 0, z: wl.z / wlh });
+          const u2 = qrot(qconj(m.q), ul2);
+          const A = e.dragArea;
+          const k = ql * e.drag;
+          const fl = qrot(m.q, { x: k * A[0] * u2.x * Math.abs(u2.x), y: k * A[1] * u2.y * Math.abs(u2.y), z: k * A[2] * u2.z * Math.abs(u2.z) });
+          return { x: g.x + fl.x, y: g.y + fl.y, z: g.z + fl.z };
+        }
+        return g;
+      }
+      if (m.kind === "veneer") {
+        // Drained, vented air space behind it: outside pressure only, as siding.
+        const pf = pressureForce(q * cpFace[m.face]!, m.normal, m.area);
+        return { x: g.x + pf.x, y: g.y + pf.y, z: g.z + pf.z };
+      }
       if (m.area <= 0) {
         // Exposed framing in an opened-up house: drag on its lumber.
         if (!open || !uh || (m.kind !== "wallFrame" && m.kind !== "rafterPair" && m.kind !== "gableFrame")) return g;
@@ -1034,6 +1169,8 @@ export class DetailHouse {
             return a + (this.attached[s] && f.members[s]!.kind === "siding" ? f.members[s]!.area : 0);
           }, 0);
           area = Math.max(m.area - covered, 0);
+          // …and only where the veneer over its panel is gone.
+          if (m.panel !== undefined && sheathOn.size) area *= Math.max(0, 1 - (veneerOn.get(m.panel) ?? 0) / (sheathOn.get(m.panel) ?? Infinity));
           if (area <= 0) return g;
         }
         net = q * (cpFace[m.face]! - cpi) - apc; // + pushes in; APC pushes out
@@ -1329,8 +1466,10 @@ export class DetailHouse {
     // 30 Hz like the component model (wind loads change over tenths of a second), houses on
     // alternate steps; at once when something hits it (an impact lasts one step).
     if (!impact && (this.sw.stepCount + this.building.id) % DETAIL.solveEvery !== 0) return;
-    const local = this.attachedForces(true, w10, this.apc);
-    const avg = this.attachedForces(false, w10, this.apc);
+    // Parts outside the envelope feel the wind where they stand (Spec 14).
+    const windAt = this.exposedWind(wind);
+    const local = this.attachedForces(true, w10, this.apc, windAt);
+    const avg = this.attachedForces(false, w10, this.apc, windAt);
     if (impact) {
       const inv = qconj(this.houseQ);
       for (const m of this.framing.members) {
@@ -1367,10 +1506,68 @@ export class DetailHouse {
         if (this.intact[c] && (from.kind === "rafterPair" || from.kind === "gableFrame")) this.fail(c, s.M, as);
       }
     }
-    if (failed.length || broken.length) {
+    // A porch roof that lost its outer support hangs off its ledger (Spec 14).
+    const pried = this.porchCantilever(avg, failed.map(([c]) => c));
+    if (failed.length || broken.length || pried.length) {
       for (const [c, load] of failed) this.fail(c, load);
+      for (const [c, load, cap] of pried) this.fail(c, load, { label: "Porch ledger (prying)", capacity: cap });
       this.detach();
     }
+  }
+
+  /**
+   * Porch roof as a cantilever (Spec 14): once its beam has no standing post (or its rafters
+   * have let go of the beam), the roof and beam hang off the ledger, which resists the moment
+   * of their weight and uplift only by its fasteners' withdrawal over the ledger's depth.
+   * Returns the ledger connections that pry off, with the moment and its capacity.
+   */
+  private porchCantilever(forces: Vec3[], failing: readonly number[]): [number, number, number][] {
+    const f = this.framing;
+    if (!f.features.porch) return [];
+    const gone = new Set(failing);
+    const holds = (c: number) => this.intact[c] && !gone.has(c);
+    const out: [number, number, number][] = [];
+    for (const roof of f.members) {
+      if (roof.kind !== "porchRoof" || !this.attached[roof.id]) continue;
+      const sup = f.supportsOf[roof.id]!;
+      const toBeam = sup.find((c) => f.members[f.connections[c]!.to]?.kind === "porchBeam");
+      const ledger = sup.filter((c) => c !== toBeam && holds(c));
+      if (!ledger.length) continue;
+      const beam = toBeam !== undefined ? f.connections[toBeam]!.to : -1;
+      const beamHolds = beam >= 0 && this.attached[beam] && f.supportsOf[beam]!.some(holds);
+      if (toBeam !== undefined && holds(toBeam) && beamHolds) continue;
+      // Hanging: the roof's vertical load (and the beam's, if still nailed to it) about the
+      // ledger, at their horizontal distance from the wall (local −Z is out from the front).
+      const wallZ = roof.pos.z;
+      let M = 0;
+      const arm = (id: number) => Math.abs(f.members[id]!.pos.z - wallZ) + (id === roof.id ? PORCH_HALF_RUN(f.members[id]!) : 0);
+      M += forces[roof.id]!.y * arm(roof.id);
+      if (toBeam !== undefined && holds(toBeam) && beam >= 0 && this.attached[beam]) M += forces[beam]!.y * arm(beam);
+      const withdraw = ledger.reduce((a, c) => {
+        const con = f.connections[c]!;
+        const lags = con.label === "Porch ledger lags";
+        return a + con.capacity * (lags ? PORCH.lagWithdrawN / PORCH.lagShearN : PORCH.ledgerNailWithdrawN / PORCH.ledgerNailShearN);
+      }, 0);
+      const cap = withdraw * PORCH.ledgerLever;
+      if (Math.abs(M) > cap) for (const c of ledger) out.push([c, Math.abs(M), cap]);
+    }
+    return out;
+  }
+
+  /** The wind at each attached exposed member's centre (world → house axes as `at` gives). */
+  private exposedWind(wind: WindSource): ((id: number) => Vec3) | undefined {
+    const f = this.framing;
+    let any = false;
+    const w: (Vec3 | undefined)[] = [];
+    const b = this.building;
+    const c = Math.cos(b.yaw);
+    const s = Math.sin(b.yaw);
+    for (const m of f.members) {
+      if (!m.exposed || !this.attached[m.id]) continue;
+      any = true;
+      w[m.id] = wind.at({ x: b.x + m.pos.x * c + m.pos.z * s, y: m.pos.y, z: b.z - m.pos.x * s + m.pos.z * c });
+    }
+    return any ? (id) => w[id] ?? { x: 0, y: 0, z: 0 } : undefined;
   }
 
   /**
@@ -1674,7 +1871,8 @@ export class DetailHouse {
           this.plateForces,
         );
         const W = M * GRAVITY;
-        if (F.y >= W || Math.hypot(F.x, F.z) >= REST_FRICTION * (W - F.y)) wake.push(handle);
+        const Fh = Math.hypot(F.x, F.z);
+        if (F.y >= W || Fh >= REST_FRICTION * (W - F.y) || overturns(body, tr, F, W)) wake.push(handle);
       }
       for (const h of wake) this.wakeRubble(h);
     }
@@ -1759,7 +1957,7 @@ export class DetailHouse {
       // for less only makes the solver re-settle it every step (visible trembling).
       if (asleep) {
         const W = M * GRAVITY;
-        if (F.y < W && Math.hypot(F.x, F.z) < REST_FRICTION * (W - F.y)) continue;
+        if (F.y < W && Math.hypot(F.x, F.z) < REST_FRICTION * (W - F.y) && !overturns(body, tr, F, W)) continue;
       }
       for (let i = 0; i < plates.length; i++) this.aeroForce[plates[i]!.id] = forces[i]!;
       // Wake only a sleeping piece the wind can move: waking resets Rapier's sleep timer, so

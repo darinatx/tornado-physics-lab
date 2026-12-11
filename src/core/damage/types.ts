@@ -1,3 +1,4 @@
+import type { Extras } from "./extras";
 import type { ConstructionClass, Part } from "../../config/buildings";
 import type { Vec2, Vec3 } from "../math/vec";
 
@@ -25,6 +26,21 @@ export interface HouseSpec {
    *  with this seed, not the layout's shared one, so it is the same house whatever else is in
    *  the layout. */
   drawSeed?: number;
+  /** The house's lot in its own local frame (Spec 14: fences stay inside it); the town's
+   *  default when absent. */
+  lot?: Lot;
+  /** Detail level of its member-level model (Spec 14): 2 adds the level 2 components and
+   *  contents; when absent, the town detail zone's level (DETAIL.level). */
+  detailLevel?: 1 | 2;
+}
+
+/** A lot in the house's local frame (m): x across the frontage, z from the street (−) to the
+ *  back (+). */
+export interface Lot {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
 }
 
 /** Connection failures of one type in a detailed house (Spec 09; loads in newtons). */
@@ -199,6 +215,8 @@ export interface Building extends HouseSpec {
   standIn?: Building;
   /** Set on a stand-in: the detailed house it stands for (its id). */
   standInFor?: number;
+  /** Spec 14's level 2 parts in the component model (Spec 03 v2.9). */
+  extras?: Extras;
   /** In the structural detail zone (Spec 09): the component model leaves it alone. */
   detail?: boolean;
   /** Connection failures in the detail zone, grouped by connection type (Spec 09), in order. */

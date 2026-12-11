@@ -54,3 +54,39 @@ when the budget allows, and as matching debris in the component model everywhere
 - [ ] Specs updated, simplifications note and retro written
 - [ ] Benchmark at the end of every slice (rule 9); profiling slice before the preliminary gate
 - [ ] Preliminary sign-off (`phase-11-prelim`); validation in its own session; final sign-off (`phase-11-done`)
+
+## Slice notes
+
+### Slice A — components (2026-12-10)
+
+Built: Spec 14's trusses, porch, chimney, brick veneer, gutters and downspouts, condenser and
+fence as members in the detailed model (level 2: the lab's houses); the same parts as Spec 03
+components with engineering capacities and Spec 04 debris kinds in the component model. HSE-01
+to HSE-05 and HSE-14 pass (`tests/unit/house-detail.test.ts`); DMG-09 and DMG-16 pass
+unchanged. Specs: 14 v1.1, 03 v2.7, 04 v2.9, 09 v0.20.
+
+What the tests found (fixed in the slice, recorded in Spec 14 v1.1):
+- A freed veneer panel stood on nothing (it hung 0.3 m above grade) and then couldn't fall:
+  its top was wedged against the soffit. Veneer now runs to grade on the footing ledge and
+  stops under the soffit, and downspouts are strapped to the brick.
+- Resting pieces woke only to lift or slide; a tall, thin piece tips over long before either.
+  Spec 09 v0.20 adds the overturning check (pre-filtered to pieces tall enough to tip).
+- A porch that lost its posts hung off its ledger nails in shear indefinitely; the ledger
+  now pries off as a cantilever.
+- Chimney: 0.9 m above the ridge it holds about 21 kN laterally, so it practically never
+  cracks while the roof stands (~220 m/s); once the house is open the whole stack cracks at
+  its base at ~38 m/s. This matches survey photos of chimneys standing in roofless houses.
+- Two older lab tests assumed vinyl siding (IMP-23 now pins level 1; LAB-09 runs at 100 mph,
+  where a level 2 house still carries load after a second).
+
+Benchmark (physics changed, as expected: town houses now carry the new parts):
+`ef4-town` 8.95 ms per step (8.44 at the end of Phase 10, +6%: damage +0.26 ms from the new
+parts' checks and fences failing at lower winds, debris +0.38 ms from their pieces; heavy
+−0.9 ms); `detail-core` 57.49 ms, inside Phase 10's spread for unchanged physics (55.0 to
+60.2). The first run had `detail-core` at 58.8 with the overturning check on every resting
+piece; pre-filtering to pieces that can tip brought it to 57.5. The flags are against the
+November baseline, as in Phase 10. Baseline not updated.
+
+Not yet: the town detail zone stays level 1 (`DETAIL.level`) until slice D measures level 2's
+cost; component capacities are calibrated against the detailed level 2 house in slice D
+(HSE-10).

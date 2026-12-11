@@ -18,15 +18,17 @@ import {
   PART_UNIT,
   ROOF_BRACING_FACTOR,
 } from "../../config/buildings";
-import type { ConstructionClass, Part } from "../../config/buildings";
+import type { CalibratedPart, ConstructionClass, Part } from "../../config/buildings";
 import { MS_PER_MPH } from "../../config/units";
 import type { Vec3 } from "../math/vec";
 import { efRating, mphToMs } from "../wind/efScale";
 import type { EFRating } from "../wind/efScale";
-import { layoutPanels } from "./layout";
+import { layoutPanels, panelCenter } from "./layout";
 import { bayLoad, computeHouseLoads, coverLoad, deckLoad, faceNormal, sidingLoad, updateApc, velocityPressure, wallSigned } from "./loads";
 import type { Building, FailureRecord, HouseSpec, MissileInfo, Simple } from "./types";
 import { applyImpacts } from "../impact/impact";
+import { createExtras, fenceLoad, porchLoad, qAt, veneerLoad } from "./extras";
+import { CHIMNEY, CONDENSER } from "../../config/structure";
 
 /** Standard normal via Box–Muller from a seeded uniform RNG. */
 function normal(rng: () => number): number {
@@ -39,13 +41,13 @@ export function lognormal(rng: () => number, beta: number): number {
   return Math.exp(beta * normal(rng));
 }
 
-export function createHouse(spec: HouseSpec, rng: () => number, base: Record<Part, number> = BASE_CAPACITY): Building {
+export function createHouse(spec: HouseSpec, rng: () => number, base: Record<CalibratedPart, number> = BASE_CAPACITY): Building {
   const { panels, sections, nx, ne } = layoutPanels(spec, rng);
   const quality = lognormal(rng, FRAGILITY.houseQuality);
   const factors = CLASS_FACTORS[spec.cls];
-  const cap = (p: Part) =>
+  const cap = (p: CalibratedPart) =>
     base[p] * (factors[p] ?? 1) * quality * lognormal(rng, p === "roofCover" ? FRAGILITY.coverScatter : FRAGILITY.partScatter);
-  const simple = (p: Part): Simple => ({ cap: cap(p), failed: null });
+  const simple = (p: CalibratedPart): Simple => ({ cap: cap(p), failed: null });
 
   for (const p of panels) p.cap = cap("wallPanel");
   const panes = panels.flatMap((p, i) => (p.hasWindow ? [{ panel: i, cap: cap("window"), failed: null }] : []));
@@ -80,7 +82,7 @@ export function createHouse(spec: HouseSpec, rng: () => number, base: Record<Par
     cornerPartner[b2] = a;
   }
 
-  return {
+  const house: Building = {
     ...spec,
     roofHeight: spec.wallHeight + spec.roofRise / 2,
     nx,
@@ -114,6 +116,11 @@ export function createHouse(spec: HouseSpec, rng: () => number, base: Record<Par
     garageImpactPa: 0,
     impactBy: panels.map(() => null),
   };
+  // Spec 14's level 2 parts, from the house's own seed (HSE-14).
+  house.extras = createExtras(house);
+  // A veneer house has no vinyl siding: its cladding is the veneer.
+  if (house.extras.veneer) for (const sd of house.siding) sd.cap = Infinity;
+  return house;
 }
 
 /** Smallest capacity among intact components, allowing for the worst cascade weakening. */
@@ -136,6 +143,15 @@ export function minIntactCap(b: Building): number {
   if (!b.coreRoom.failed) take(b.coreRoom.cap);
   if (!b.anchorage.failed) take(b.anchorage.cap);
   if (!b.sweep.failed) take(b.sweep.cap);
+  const x = b.extras;
+  if (x) {
+    x.veneer?.forEach((s, i) => !s.failed && !b.panels[i]!.failed && take(s.cap));
+    if (x.porch && !x.porch.failed) take(x.porch.cap);
+    if (x.chimney && !x.chimney.failed) take(Math.min(x.chimney.cap, x.chimney.capOpen));
+    x.gutters?.forEach((s) => !s.failed && take(s.cap));
+    if (x.condenser && !x.condenser.failed) take(x.condenser.cap);
+    x.fence?.forEach((s) => !s.failed && take(s.cap));
+  }
   return m;
 }
 
@@ -175,9 +191,12 @@ export function degreeOfDamage(b: Building): number {
   const partsDown = countFailed(b.partitions);
   let dod = 0;
   if (b.siding.some((s) => s.failed) || b.sidingLost.some((a) => a > 0)) dod = 1;
-  if (coverDamaged) dod = 2;
+  // Spec 14's parts by the DI 2 table: veneer as siding (1), gutters (2), chimney and porch (4).
+  const x = b.extras;
+  if (x?.veneer?.some((s) => s.failed)) dod = Math.max(dod, 1);
+  if (coverDamaged || x?.gutters?.some((s) => s.failed)) dod = 2;
   if (b.panes.some((p) => p.failed)) dod = 3;
-  if (coverLost / nS >= 0.2 || deckLost || b.garage?.failed) dod = 4;
+  if (coverLost / nS >= 0.2 || deckLost || b.garage?.failed || x?.porch?.failed || x?.chimney?.failed) dod = 4;
   if (b.anchorage.failed) dod = 5;
   if (bayFrac >= 1 / 3 - 1e-9) dod = 6;
   if (panelFrac >= 0.5) dod = 7;
@@ -328,6 +347,8 @@ export function updateBuilding(
       }
     });
 
+    if (b.extras && updateExtras(b, L, wind, record)) any = true;
+
     const panelsDown = countFailed(b.panels);
     const standingFrac = 1 - panelsDown / b.panels.length;
     if (panelsDown >= b.panels.length / 2) {
@@ -396,6 +417,75 @@ export function efFromDamage(dod: number, cls: ConstructionClass = "standard"): 
 }
 
 /** Every failure record in a house. */
+/**
+ * Spec 14's parts for one pass of the evaluation (Spec 03 v2.9). Veneer by its face's suction
+ * (and with its wall panel); the porch by net uplift (and with the front wall behind it); the
+ * chimney above the roof, then the whole stack once its roof bay is gone; gutters by drag (and
+ * with their roof bay); the condenser sliding off its pad; fence runs as free-standing walls.
+ */
+function updateExtras(b: Building, L: ReturnType<typeof computeHouseLoads>, wind: Vec3, record: (part: Part, index: number, load: number, capacity: number, sign?: number) => FailureRecord): boolean {
+  const x = b.extras!;
+  let any = false;
+  x.veneer?.forEach((v, k) => {
+    if (v.failed) return;
+    const panel = b.panels[k]!;
+    const load = veneerLoad(L, panel.face);
+    if (panel.failed || load > v.cap) {
+      // (Gone with its wall: load 1 against capacity 0, as a bay that loses its walls.)
+      v.failed = panel.failed ? record("veneer", k, 1, 0, -1) : record("veneer", k, load, v.cap, -1);
+      any = true;
+    }
+  });
+  const p = x.porch;
+  if (p && !p.failed) {
+    const load = porchLoad(L);
+    const behind = b.panels.some((q) => q.face === 3 && q.failed && Math.abs(panelCenterX(b, q) - p.x) < (q.len + p.w) / 2);
+    if (behind || load > p.cap) {
+      p.failed = behind ? record("porch", 0, 1, 0) : record("porch", 0, load, p.cap);
+      any = true;
+    }
+  }
+  const c = x.chimney;
+  if (c && !c.failed) {
+    const open = !!b.bays[c.col]?.failed;
+    const load = L.q * CHIMNEY.cd;
+    const cap = open ? c.capOpen : c.cap;
+    if (load > cap) {
+      c.failed = record("chimney", open ? 1 : 0, load, cap);
+      any = true;
+    }
+  }
+  x.gutters?.forEach((g, k) => {
+    if (g.failed) return;
+    const col = k >> 1;
+    const load = qAt(b, L, b.wallHeight) * 1.2;
+    if (b.bays[col]!.failed || load > g.cap) {
+      g.failed = b.bays[col]!.failed ? record("gutter", k, 1, 0) : record("gutter", k, load, g.cap);
+      any = true;
+    }
+  });
+  const u = x.condenser;
+  if (u && !u.failed) {
+    const load = qAt(b, L, CONDENSER.size[1] / 2) * CONDENSER.cd;
+    if (load > u.cap) {
+      u.failed = record("condenser", 0, load, u.cap);
+      any = true;
+    }
+  }
+  x.fence?.forEach((r, k) => {
+    if (r.failed) return;
+    const load = fenceLoad(b, L, r, wind);
+    if (load > r.cap) {
+      r.failed = record("fence", k, load, r.cap);
+      any = true;
+    }
+  });
+  return any;
+}
+
+/** House-local x of a wall panel's centre (face 3 runs along +x). */
+const panelCenterX = (b: Building, p: Building["panels"][number]) => panelCenter(b, p, 0).x;
+
 export function allFailures(b: Building): FailureRecord[] {
   const out: FailureRecord[] = [];
   const push = (r: FailureRecord | null | undefined) => r && out.push(r);
@@ -412,6 +502,15 @@ export function allFailures(b: Building): FailureRecord[] {
   push(b.coreRoom.failed);
   push(b.anchorage.failed);
   push(b.sweep.failed);
+  const x = b.extras;
+  if (x) {
+    x.veneer?.forEach((s) => push(s.failed));
+    push(x.porch?.failed);
+    push(x.chimney?.failed);
+    x.gutters?.forEach((s) => push(s.failed));
+    push(x.condenser?.failed);
+    x.fence?.forEach((s) => push(s.failed));
+  }
   return out;
 }
 
@@ -460,6 +559,12 @@ export function partTotal(b: Building, part: Part): number {
     case "window": return b.panes.length;
     case "wallPanel": return b.panels.length;
     case "partition": return b.partitions.length;
+    case "veneer": return b.extras?.veneer?.length ?? 0;
+    case "porch": return b.extras?.porch ? 1 : 0;
+    case "chimney": return b.extras?.chimney ? 1 : 0;
+    case "gutter": return b.extras?.gutters?.length ?? 0;
+    case "condenser": return b.extras?.condenser ? 1 : 0;
+    case "fence": return b.extras?.fence?.length ?? 0;
     default: return 1;
   }
 }

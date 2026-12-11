@@ -13,7 +13,7 @@ import type { TornadoState } from "../wind/types";
 import { windAt } from "../wind/windField";
 import { bumpKick, isSliding, restingForces, snag, stepPiece, supportHeight, wakeIfForced } from "./piece";
 import { IMPACT } from "../../config/impacts";
-import { DRYWALL_COLOR, PARTITION_AREAL } from "../../config/structure";
+import { CHIMNEY, CONDENSER, DRYWALL_COLOR, FENCE, GUTTER, PARTITION_AREAL, VENEER } from "../../config/structure";
 import { clipEnvelope, clipSlab, hasEnvelope, insideLocal, lyingOnSlab, overSlab, planesOf, slabHalf, surfaceAt } from "../impact/envelope";
 import type { EnvelopeHit, Extent, ImpactTargets, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
@@ -94,6 +94,15 @@ function realCount(b: Building, rec: FailureRecord, kind: DebrisKind): number {
     // Shards; the wall itself is released as panels (Spec 04 v2.4).
     case "partition": return kind === "stud" ? 10 : 5;
     case "sweep": return kind === "stud" ? 10 : 60;
+    // Spec 14's parts: the bricks of a veneer panel, the stack's courses, a fence run's panels.
+    case "veneer": return (b.panels[rec.index]!.len * (b.wallHeight + SLAB) * VENEER.thickness * VENEER.density) / DEBRIS_KINDS.brick.mass;
+    case "porch": return b.extras?.porch?.posts ?? 2;
+    case "chimney": return (rec.index === 1 ? b.extras?.chimney?.coursesAll : b.extras?.chimney?.courses) ?? 2;
+    case "gutter": return b.width / Math.max(2, Math.round(b.width / LAYOUT.panelTarget)) / GUTTER.length;
+    case "fence": {
+      const r = b.extras?.fence?.[rec.index];
+      return r ? Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z) / FENCE.bay : 4;
+    }
     default: return 1;
   }
 }
@@ -270,6 +279,8 @@ export class DebrisField {
           const xw = dirWorld(b, 1, 0, 0);
           const nw = dirWorld(b, nl.x, nl.y, nl.z);
           q = quatFromBasis(xw, nw, cross(xw, nw));
+        } else if (EXTRA_PARTS.has(rec.part)) {
+          l = extraSpot(b, rec, rng, H);
         } else {
           l = { x: (rng() - 0.5) * b.width, y: SLAB + 0.3 + rng() * (H - 0.3) * (rec.part === "sweep" ? 0.2 : 1), z: (rng() - 0.5) * b.depth };
         }
@@ -280,7 +291,16 @@ export class DebrisField {
     }
 
     // Component-shaped pieces.
-    if (rec.part === "wallPanel") {
+    if (rec.part === "porch" && b.extras?.porch) {
+      // The porch roof lifts off as one sheet (Spec 14), tilted at its 2:12 pitch.
+      const p = b.extras.porch;
+      const def = sheet("Porch roof", p.w, p.d + 0.3, 0.2, p.mass);
+      const xw = dirWorld(b, 1, 0, 0);
+      const pitch = Math.atan(2 / 12);
+      const nw = dirWorld(b, 0, Math.cos(pitch), -Math.sin(pitch));
+      const pos = toWorld(b, p.x, SLAB + H - 0.35, p.z);
+      out.push({ p: this.makePiece(b, "porchRoof", def, pos, quatFromBasis(xw, nw, cross(xw, nw)), b.roofColor, 1, time) });
+    } else if (rec.part === "wallPanel") {
       const panel = b.panels[rec.index]!;
       const n = LOCAL_NORMALS[panel.face]!;
       const t = faceTangent(panel.face);
@@ -923,3 +943,46 @@ export class DebrisField {
   }
 }
 
+
+/** Spec 14's parts in the component model (Spec 03 v2.9). */
+const EXTRA_PARTS: ReadonlySet<string> = new Set(["veneer", "porch", "chimney", "gutter", "condenser", "fence"]);
+
+/** Where a Spec 14 part's pieces start, house-local (heights above the ground). */
+function extraSpot(b: Building, rec: FailureRecord, rng: () => number, H: number): Vec3 {
+  const x = b.extras!;
+  switch (rec.part) {
+    case "veneer": {
+      const panel = b.panels[rec.index]!;
+      const n = LOCAL_NORMALS[panel.face]!;
+      const c = panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * panel.len * 0.8 }, 0.3 + rng() * (H - 0.3));
+      const off = SPAWN_OFFSET + VENEER.thickness + DEBRIS_KINDS.brick.dims[2];
+      return { x: c.x + n.x * off, y: c.y, z: c.z + n.z * off };
+    }
+    case "porch": {
+      const p = x.porch!;
+      return { x: p.x + (rng() - 0.5) * p.w, y: 0.15 + 1.3, z: p.z - p.d / 2 + 0.1 };
+    }
+    case "chimney": {
+      const c = x.chimney!;
+      // Above the roof line; the whole stack's courses from the slab up.
+      const top = SLAB + H + b.roofRise + CHIMNEY.aboveRidge;
+      const lo = rec.index === 1 ? SLAB + 0.3 : top - CHIMNEY.aboveRidge;
+      return { x: c.x, y: lo + rng() * (top - lo), z: 0 };
+    }
+    case "gutter": {
+      const nx = Math.max(2, Math.round(b.width / LAYOUT.panelTarget));
+      const col = rec.index >> 1;
+      const s = rec.index % 2 === 0 ? -1 : 1;
+      return { x: -b.width / 2 + (col + 0.5) * (b.width / nx), y: SLAB + H, z: s * (b.depth / 2 + LAYOUT.overhang + 0.1) };
+    }
+    case "condenser": {
+      const u = x.condenser!;
+      return { x: u.x, y: CONDENSER.size[1] / 2 + 0.1, z: u.z };
+    }
+    default: {
+      const r = x.fence![rec.index]!;
+      const t = rng();
+      return { x: r.a.x + (r.b.x - r.a.x) * t, y: FENCE.height / 2, z: r.a.z + (r.b.z - r.a.z) * t };
+    }
+  }
+}

@@ -4,7 +4,7 @@
  * does. Built once per process (~0.1 s).
  */
 import { CALIBRATION } from "../config/buildings";
-import type { ConstructionClass, Part } from "../config/buildings";
+import type { CalibratedPart, ConstructionClass, Part } from "../config/buildings";
 import { createHouse } from "../core/damage/building";
 import { tornadoPass } from "../core/damage/steadyRamp";
 import type { TornadoState } from "../core/wind/types";
@@ -81,7 +81,7 @@ export function townPassSamples(
   n: number,
   seed: number,
   cls: ConstructionClass = "standard",
-  base?: Record<Part, number>,
+  base?: Record<CalibratedPart, number>,
   vMax?: number,
 ): { samples: ReachSample[][]; houses: { b: Building; peak10Mph: number }[]; ratio: number[] } {
   const town = calibrationTown();

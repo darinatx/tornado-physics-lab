@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.6) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.7) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -99,10 +99,10 @@ A house's DOD is the highest of these that holds, judged the way a surveyor woul
 
 | DOD | Condition |
 |---|---|
-| 1 | any panel's siding lost, or any siding stripped by debris |
-| 2 | any roof covering section lost, or any shingles torn off by debris |
+| 1 | any panel's siding (or brick veneer) lost, or any siding stripped by debris |
+| 2 | any roof covering section lost, any shingles torn off by debris, or any gutter lost |
 | 3 | any window pane broken |
-| 4 | ≥ 20% of covering lost (sections, plus debris-torn area), any deck section lost, or the garage door failed |
+| 4 | ≥ 20% of covering lost (sections, plus debris-torn area), any deck section lost, the garage door failed, the chimney collapsed or the porch failed |
 | 5 | the house has shifted off its foundation |
 | 6 | ≥ 1/3 of roof bays removed |
 | 7 | ≥ 50% of exterior wall panels down |
@@ -152,6 +152,19 @@ flattening alone lowers the DOD 7–10 medians by 6–13%; debris (after BL-031'
 impacts, Spec 10 v0.18) moves only DOD 2–3, by a few percent. Both are in the real towns DI 2 was judged from. (A steady-wind calibration was tried
 in v1.0 and found biased; a roof-height calibration over open terrain was used until v2.4; see
 the changelog.)
+
+### Level 2 parts (v2.7, Spec 14)
+
+A house also carries Spec 14's parts where it has them (drawn from its own seed, the same as
+the detailed model's, HSE-14): brick veneer per wall panel (instead of the panel's vinyl
+siding), a front porch, a chimney, gutters per roof column and eave, an AC condenser and
+fence runs (the two sides and the back of the yard). Their capacities are engineering values
+(Spec 14, "Component (town) model"), with the house quality and part scatter drawn apart from
+the calibrated parts' (whose draws don't change). They fail by their own loads, go with what
+holds them (veneer with its wall panel, gutters with their roof bay, the porch with the front
+wall behind it), and release Spec 04's brick chunks, chimney courses, gutter lengths, porch
+roof and posts, condenser and fence panels at the part. They aren't calibrated yet (Spec 14
+slice D, HSE-10); the calibrated parts are, as before.
 
 ### Construction classes
 
@@ -269,6 +282,9 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
 
 ## Changelog
 
+- v2.7 (Phase 11 slice A): Spec 14's parts (veneer, porch, chimney, gutters, condenser, fence)
+  with engineering capacities; survey DOD for veneer, gutters, chimney and porch (DI 2's
+  wording). DMG-09 and DMG-16 still pass unchanged.
 - v2.6: class factors calibrated in the town (BL-028's main cause). The survey gives weak houses
   DI 2's lower bound and strong houses its upper bound (DMG-08), but only strong DOD 10 was
   ever checked (v2.3): after v2.5 strong houses read 6–18 mph high in the survey and weak ones

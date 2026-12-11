@@ -8,8 +8,8 @@
  * `scripts/calibrate-town.ts driver --caps`, which sets the scale in full town runs.
  *   npx tsx scripts/calibrate-houses.ts
  */
-import { BASE_CAPACITY, DI2_DODS, PARTS, PART_CALIBRATION_DOD as PART_DOD } from "../src/config/buildings";
-import type { ConstructionClass, Part } from "../src/config/buildings";
+import { BASE_CAPACITY, CALIBRATED_PARTS, DI2_DODS, PART_CALIBRATION_DOD as PART_DOD } from "../src/config/buildings";
+import type { ConstructionClass, CalibratedPart, Part } from "../src/config/buildings";
 import { createHouse } from "../src/core/damage/building";
 import { kmMedian, steadyRamp } from "../src/core/damage/steadyRamp";
 import { townPassSamples } from "../src/sim/calibrationTown";
@@ -17,11 +17,11 @@ import { randomHouseSpec } from "../src/sim/city";
 import { createRng } from "../src/sim/rng";
 
 
-function passMedians(base: Record<Part, number>, n: number, seed: number, cls: ConstructionClass = "standard"): number[] {
+function passMedians(base: Record<CalibratedPart, number>, n: number, seed: number, cls: ConstructionClass = "standard"): number[] {
   return townPassSamples(n, seed, cls, base).samples.map((a) => (a.length ? kmMedian(a) : 0));
 }
 
-function steadyMedians(base: Record<Part, number>, n: number, seed: number): number[] {
+function steadyMedians(base: Record<CalibratedPart, number>, n: number, seed: number): number[] {
   const rng = createRng(seed);
   const samples: { t: number; observed: boolean }[][] = Array.from({ length: 11 }, () => []);
   for (let i = 0; i < n; i++) {
@@ -38,7 +38,7 @@ for (let round = 0; round < 20; round++) {
   const m = passMedians(base, 700, 100);
   const worst = Math.max(...DI2_DODS.map((r) => Math.abs(m[r.dod]! / r.expected - 1)));
   console.log(`round ${round}: worst error ${(worst * 100).toFixed(1)}%`);
-  for (const p of PARTS) {
+  for (const p of CALIBRATED_PARTS) {
     if (!PART_DOD[p]) continue;
     const target = DI2_DODS[PART_DOD[p] - 1]!.expected;
     const got = m[PART_DOD[p]]!;

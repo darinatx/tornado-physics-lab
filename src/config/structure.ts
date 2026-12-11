@@ -284,6 +284,9 @@ export const DETAIL = {
   flatTiltRad: 0.09,
   /** Most houses entering per detail step (spreads the build cost). */
   maxEnterPerStep: 3,
+  /** Detail level of town houses (Spec 14): 1 until level 2's cost is measured against STR-30
+   *  (HSE-13, Phase 11 slice D). The lab always builds level 2. */
+  level: 1 as 1 | 2,
 } as const;
 
 /**
@@ -302,3 +305,160 @@ export const ROOF_MWFRS = {
     [Infinity, -0.3],
   ] as const,
 } as const;
+
+/**
+ * Detail level 2 (Spec 14): the extra components a furnished house has, each house's share and
+ * the members' sizes, masses and mean ultimate connection capacities. Design values converted
+ * to ultimate as Spec 14 names (NDS withdrawal and toe-nails ×5, NDS lateral ×3.2, tested
+ * metal connectors ×~2.5–3; NAHB Research Center 2008, p. 10).
+ */
+export const LEVEL2 = {
+  /** Share of houses with each part (–). Porch: Census SOC via NAHB 2022–24 (63–68%); masonry
+   *  chimney: fireplaces in ~45% of new homes, >75% of them factory-built (Census CNH 2017,
+   *  HPBA); brick: 22% nationally, 34% South, 58% WSC (Census CNH 2017), 30% for a Plains town;
+   *  central AC 88–93% (EIA RECS 2020). Trusses (industry ~75% of new homes), gutters and
+   *  fences: estimates, no survey found (Spec 14 simplifications). */
+  share: { truss: 0.7, porch: 0.65, chimney: 0.15, veneer: 0.3, gutters: 0.8, condenser: 0.9, fence: 0.6 },
+} as const;
+
+/** Fink roof trusses (Spec 14): 2×4 chords and webs at the rafter spacing; each truss is one
+ *  rigid group (tests fail them at the heel toe-nails with the plates intact: NAHB 2008; Wolfe
+ *  1991, FPL-RP-499). Heel: 3 toe-nails at today's rafter value (2.5 kN; NAHB 2008 truss system
+ *  3.0 kN, Shanmugam et al. 2009 in-situ 1.52 kN), or a clip in the strong class. */
+export const TRUSS = {
+  chord: [0.04, 0.09] as const,
+  /** Heel toe-nails against today's calibrated rafter value: NAHB 2008 system tests, trusses
+   *  671 lbf against rafters 710 lbf per connection. */
+  heelRatio: 671 / 710,
+  /** Truss plates per joint, mean ultimate (N): engineering estimate (MT20 tooth holding ×3);
+   *  they don't govern. */
+  plateN: 15000,
+} as const;
+
+/** Front porch (Spec 14): shed roof over the front door on a ledger, a doubled beam on 4×4
+ *  posts standing on a concrete stoop. */
+export const PORCH = {
+  /** Width along the front wall and depth out from it (m). */
+  width: [2.4, 3.6] as const,
+  depth: [1.5, 1.8] as const,
+  /** 2:12, the least slope for shingles (IRC R905.2.2). */
+  pitch: Math.atan(2 / 12),
+  /** Porch rafters (2×6) at 0.6 m; beam (2 × 2×8); posts 4×4 (3.5 in). */
+  rafter: [0.04, 0.14] as const,
+  beam: [0.08, 0.184] as const,
+  post: 0.089,
+  /** Top of the porch roof below the main roof's soffit (m): the ledger then clears the
+   *  window casings (2.29 m) on the lowest eaves. */
+  soffitGap: 0.03,
+  /** Stoop slab under the porch (m). */
+  stoopTop: 0.15,
+  /** Ledger to wall: 16d common face nails, 2 per stud, each 1.6 kN in vertical shear (NDS
+   *  Table 12N, Z ≈ 120 lbf × 3.2) and 0.85 kN in withdrawal (NDS 12.2-3 × 5); or ½" lag screws
+   *  at 0.4 m, 3.5 kN shear each (strong class). */
+  ledgerNailShearN: 1600,
+  ledgerNailWithdrawN: 850,
+  lagShearN: 3500,
+  lagSpacing: 0.4,
+  /** Lag withdrawal, ½" × 2 in. of thread (NDS 12.2-1, 291 lbf/in × 5) (N). */
+  lagWithdrawN: 13000,
+  /** A porch roof that has lost its beam or posts hangs off its ledger as a cantilever: the
+   *  ledger resists that moment only by its fasteners' withdrawal over this lever arm (about
+   *  the ledger's depth less its edge distances) (m). */
+  ledgerLever: 0.15,
+  /** Beam on post: toe-nails 2.0 kN uplift (as roof toe-nail tests); strong: post cap (Simpson
+   *  BC4, 2.7 kN allowable × 2.5) 7 kN. */
+  postTopN: 2000,
+  postCapN: 7000,
+  /** Post base: weak class unanchored (friction only, see REST); others a pin or drift bolt
+   *  ~2 kN (strong: ABU44 base, capped by the anchor, ~10 kN). */
+  postBaseN: 2000,
+  postBaseStrongN: 10000,
+} as const;
+
+/** Masonry chimney (Spec 14): single-flue stack, hollow (100 mm brick round a clay liner),
+ *  through the roof at the ridge between two trusses (2 in. clearance to framing, IRC R1003.18),
+ *  0.9 m above the ridge (IRC R1003.9). */
+export const CHIMNEY = {
+  /** Outside size along the ridge, across it (m). */
+  size: [0.45, 0.6] as const,
+  wall: 0.1,
+  /** Mass per metre of height: brick shell + clay liner (kg/m), ~530 (Spec 14). */
+  perM: 530,
+  aboveRidge: 0.9,
+  course: 0.5,
+  /** Flexural tensile strength normal to bed joints, in service (Pa): TMS 402 MOR 0.69–0.92 MPa,
+   *  test means 0.89–1.13 MPa (ASTM C1357), discounted for workmanship and weathering. */
+  flexPa: 0.5e6,
+  /** Its own dispersion (COV 0.4 → lognormal β ≈ 0.39), replacing the connection scatter. */
+  flexBeta: 0.39,
+  /** Drag on a square-ish stack (ASCE 7 Fig. 29.4-1, square chimney h/D ~ 1–7). */
+  cd: 1.3,
+  color: 0x8e4a3a,
+} as const;
+
+/** Brick veneer (Spec 14): 90 mm wythe, ~2,000 kg/m³ (BIA TN 28: 180–195 kg/m²) on a 25 mm air
+ *  space, corrugated ties one per 0.25 m² (TMS 402), each 0.6 kN in tension (8d nail pull-out;
+ *  Reneckis & LaFave 2008/2012, Choi & LaFave 2004). It stands on the foundation ledge. */
+export const VENEER = {
+  thickness: 0.09,
+  gap: 0.025,
+  density: 2000,
+  tieArea: 0.25,
+  tieN: 600,
+  /** Eave walls' veneer stops this far under the soffit (a frieze molding closes the joint) (m). */
+  soffitGap: 0.01,
+  color: 0x9b4f3c,
+} as const;
+
+/** Aluminum 5 in. K-gutter (Spec 14): 0.6 kg/m (coil × gauge × 2,700 kg/m³), in 3 m lengths on
+ *  hidden hangers at 0.6 m, each 1.0 kN pull-off (#10 screw withdrawal, NDS 12.2-2 × 5).
+ *  Downspouts: 2×3 in., ~0.5 kg/m, two straps to the wall (estimate 0.5 kN each). */
+export const GUTTER = {
+  size: [0.127, 0.127] as const,
+  perM: 0.6,
+  length: 3,
+  hangerSpacing: 0.6,
+  hangerN: 1000,
+  downspout: [0.076, 0.051] as const,
+  downspoutPerM: 0.5,
+  strapN: 500,
+  color: 0xf0eee8,
+} as const;
+
+/** 3-ton split AC condenser (Spec 14): 0.74 × 0.74 × 0.8 m, ~75 kg (manufacturer data), on a
+ *  0.9 m pad 0.3 m off the back wall; unanchored by default (strapping is a coastal practice,
+ *  FEMA 549); strong class: two straps, 2 × #14 screws each end (~1 kN each, estimate). */
+export const CONDENSER = {
+  size: [0.74, 0.8, 0.74] as const,
+  mass: 75,
+  pad: [0.9, 0.08, 0.9] as const,
+  clearance: 0.3,
+  friction: 0.45,
+  strapsN: 4000,
+  cd: 1.2,
+  color: 0xb9bcb8,
+} as const;
+
+/** Wood privacy fence (Spec 14): 1.8 m, 2.4 m panels (~40 kg), 4×4 posts in concrete plugs.
+ *  Post base moment 1.5 kN·m (footing rotation, IBC 1807.3.2.1 with Table 1806.2, to ultimate),
+ *  under the post's own 3.0 kN·m (4×4 SP No. 2): posts go over with their plugs. Rails to posts
+ *  2 × 16d per rail end, 3 rails (~1 kN each). */
+export const FENCE = {
+  height: 1.8,
+  bay: 2.4,
+  panelMass: 40,
+  post: 0.089,
+  postBaseNm: 1500,
+  railEndN: 1000,
+  rails: 3,
+  /** Inside its own lot line (m), so neighbors' fences never overlap. */
+  lotInset: 0.15,
+  /** A gate gap where the fence returns to the house (m), and how far ahead of the back wall
+   *  the returns meet the house (m). */
+  returnAhead: 1.0,
+  color: 0xa88a64,
+} as const;
+
+/** Unanchored items resting on the slab or ground: friction holds them until the wind beats it
+ *  (Spec 14 contents, condensers, unanchored porch posts). */
+export const REST = { woodOnConcrete: 0.5 } as const;

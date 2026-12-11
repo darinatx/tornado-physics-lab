@@ -187,6 +187,9 @@ export function blockClasses(setup: Pick<LabSetup, "houses" | "cls" | "mixCounts
   return list.slice(0, LAB.maxHouses);
 }
 
+/** A lab lot around its house (m): the block's lot spacing. */
+const LAB_LOT = { x0: -LAB.lotSpacing / 2, x1: LAB.lotSpacing / 2, z0: -LAB.lotSpacing / 2, z1: LAB.lotSpacing / 2 };
+
 export function labBlockSpecs(setup: Pick<LabSetup, "houses" | "cls" | "seed" | "specs" | "mixCounts">): HouseSpec[] {
   const classes = blockClasses(setup);
   const n = classes.length;
@@ -197,7 +200,7 @@ export function labBlockSpecs(setup: Pick<LabSetup, "houses" | "cls" | "seed" | 
     const x = ((i % cols) - (cols - 1) / 2) * LAB.lotSpacing;
     const z = (Math.floor(i / cols) - (rows - 1) / 2) * LAB.lotSpacing;
     const rng = createRng(mix(setup.seed, i, 1));
-    out.push({ ...randomHouseSpec(i, rng, x, z, 0, classes[i]), ...LAB_LAYOUT.house, drawSeed: mix(setup.seed, i, 2), ...setup.specs?.[i], id: i });
+    out.push({ ...randomHouseSpec(i, rng, x, z, 0, classes[i], LAB_LOT), ...LAB_LAYOUT.house, drawSeed: mix(setup.seed, i, 2), detailLevel: 2, ...setup.specs?.[i], id: i });
   }
   return out;
 }

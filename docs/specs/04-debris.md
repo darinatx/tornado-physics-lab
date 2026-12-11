@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v2.8) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
+Status: Approved (v2.9) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
 
 ## Purpose
 
@@ -439,6 +439,9 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v2.9 (Phase 11 slice A, Spec 14): kinds brick chunk (14 kg), chimney course (265 kg, heavy),
+  gutter length, fence panel, porch post, AC condenser (75 kg, heavy) and the porch roof
+  (component-shaped, sized from the porch); spawned at their part (Spec 03 v2.7).
 - v2.8 (BL-001): a heavy piece's own-house grace is taken where it was made, before its first
   step (it was taken after it, with every own surface passed meanwhile), and a surface it moves
   back toward (its center 2 cm closer than it has been) stops it from then on (DEB-23 reworded,

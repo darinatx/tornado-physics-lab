@@ -8,7 +8,10 @@ import { SLAB_TOP } from "../../config/structure";
 import type { Building, RoofSection } from "../damage/types";
 import type { Vec3 } from "../math/vec";
 import { floorPlan } from "./framing";
-import type { Framing, Member } from "./framing";
+import type { Framing, Member, MemberKind } from "./framing";
+
+/** Level 2 parts that stand in the yard, not on the house (Spec 14). */
+const YARD = new Set<MemberKind>(["groundSlab", "fencePost", "fencePanel", "condenser"]);
 
 /** Roof section (component model) a roof member sits in, by its house-local position. */
 export function roofSectionOf(b: Pick<Building, "width" | "depth" | "nx">, m: Member): { col: number; slope: -1 | 1; row: 0 | 1 } {
@@ -91,10 +94,11 @@ export function surveyDetail(
   const ordinaryWalls = count((m) => m.kind === "partition" && !plan[m.wall!]?.core);
   // Swept clean: nothing left standing or resting on the slab but sill plates still bolted
   // down (the classic picture of EF4–5 damage).
-  const everything = count((m) => m.kind !== "sillPlate");
+  // (The house itself: not the yard's fence, condenser, pads and stoop, Spec 14.)
+  const everything = count((m) => m.kind !== "sillPlate" && !YARD.has(m.kind));
   if (everything.lost === everything.all) {
     const onSlab = f.members.some((m) => {
-      if (m.kind === "sillPlate" && attached[m.id]) return false;
+      if ((m.kind === "sillPlate" && attached[m.id]) || YARD.has(m.kind)) return false;
       const p = localPos(m.id);
       return p && Math.abs(p.x) < b.width / 2 && Math.abs(p.z) < b.depth / 2 && p.y < SLAB_TOP + 1.5;
     });
@@ -108,9 +112,10 @@ export function surveyDetail(
   // tied into one box that could slide; it is reached together with DOD 6.
   void intact;
   const shingles = count((m) => m.kind === "roofShingle");
-  if (shingles.frac >= 0.2 || count((m) => m.kind === "roofSheet").lost > 0 || count((m) => m.kind === "garageDoor").lost > 0) return 4;
+  // (DI 2's DOD 4 also names a collapsed chimney and a failed porch; DOD 2 lost gutters. Spec 14.)
+  if (shingles.frac >= 0.2 || count((m) => m.kind === "roofSheet" || m.kind === "garageDoor" || m.kind === "chimney" || m.kind === "porchRoof").lost > 0) return 4;
   if (count((m) => m.kind === "pane").lost > 0) return 3;
-  if (shingles.lost > 0) return 2;
-  if (count((m) => m.kind === "siding" || m.kind === "wallSheet").lost > 0) return 1;
+  if (shingles.lost > 0 || count((m) => m.kind === "gutter").lost > 0) return 2;
+  if (count((m) => m.kind === "siding" || m.kind === "veneer" || m.kind === "wallSheet").lost > 0) return 1;
   return 0;
 }
