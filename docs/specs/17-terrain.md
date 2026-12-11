@@ -1,6 +1,6 @@
 # Spec 17 — Terrain Roughness and Ground Cover
 
-Status: Approved (v1.1) — Phase 7. Scope from the user, 2026-11-26. Technical choices are made
+Status: Approved (v1.2) — Phase 7; trees added in Phase 11 (Spec 15). Scope from the user, 2026-11-26. Technical choices are made
 and recorded below (CLAUDE.md rule 1).
 
 ## Purpose
@@ -55,6 +55,13 @@ do with 100–500 m cells):
 For the default town (lots ~23 × 47 m, one-story houses, 10% empty lots), λp ≈ 0.10,
 λf ≈ 0.04 and h ≈ 4 m, giving z₀ = 0.18–0.22 m (β ≈ 0.20; measured, seed 1): suburban without
 trees (published suburban values with trees run 0.3–0.5 m; Phase 11 adds the trees).
+
+- **Trees** (v1.2, Spec 15): standing trees are porous roughness elements in the same window.
+  Each adds frontal area C_D,tree(10 m/s)·A_crown / 1.2 plus its stem's projected area to λf,
+  and nothing to λp (crowns don't displace the flow as a solid block does; Raupach 1994 treats
+  porous elements by their drag). Their height enters h weighted by frontal area. A fallen tree
+  counts as rubble. With trees the default town reads z₀ ≈ 0.3–0.5 m (TREE-11), and the
+  shelterbelts and groves roughen the farmland around them.
 
 ### From z₀ to the wind profile
 
@@ -356,6 +363,9 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.2 (2026-12-10, Phase 11): trees as porous roughness elements (Spec 15, TREE-11).
+  The town's near-ground wind changes, so the Phase 4 calibration and the alignment check are
+  rerun in Phase 11 slice D.
 - v1.1 (2026-11-26, BL-021, the user's "fix"): the EF readout reports the open-terrain 10 m
   wind, as the EF scale defines its speeds; with the local β it read low over town and high over
   the storm's own scoured track (TERR-25).

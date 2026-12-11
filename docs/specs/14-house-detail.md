@@ -1,15 +1,17 @@
 # Spec 14 — House Detail Level 2 (More Components and Contents)
 
-Status: Draft (v0.1) — scope for user review. Values marked *to source* are technical and are
-settled (with a cited source) before approval; they don't need the user.
+Status: Approved (v1.0) — Phase 11 slices A (components) and B (contents). Scope agreed with the
+user 2026-12-10 (the drafted list, no extra yard items; low quality tiers draw simpler shapes
+with the same physics). Technical values sourced below (CLAUDE.md rule 1).
 
 ## Purpose
 
 Today's detailed house (Spec 09) is a bare frame: walls, roof, windows, doors, drywall and
 interior walls. Real houses add parts that fail early and loudly (porches, chimneys, brick
 veneer, fences), a roof that's usually a truss, and several tonnes of contents that become a
-large share of the debris field (furniture, appliances, mattresses, cabinets). This spec adds
-them as **detail level 2**. Level 1 is today's house.
+large share of the debris field (furniture, appliances, mattresses, cabinets, and the boxes,
+clothes, books and dishes that fill them). This spec adds them as **detail level 2**. Level 1
+is today's house.
 
 Level 2 is part of the shared house model, not a lab feature. The lab always builds level 2;
 the town's detail zone uses it when its time budget allows; the component model gets the
@@ -26,79 +28,119 @@ matching mass and debris, so detailed and town houses still agree.
 
 The component model (Spec 03/04) has no levels: it gets level 2's extra parts as
 calibrated components and debris (below), so a town house and a detailed house of the same
-spec stay aligned (the alignment check).
+spec stay aligned (the alignment check). Which parts a house has is drawn from the house's
+seed once, so the same house has the same porch, chimney, cladding and contents in the
+component model, the detail zone and the lab.
 
 ### New structural components
 
 Each is members and connections in the Spec 09 sense (rigid boxes with real size and density,
-connections with ultimate capacities), loaded by Spec 02 pressures and failing through the
-same load-path solver.
+connections with mean ultimate capacities and the Spec 03 scatter), loaded by Spec 02
+pressures and failing through the same load-path solver. Capacities are mean ultimate; where
+the source gives a design value it is converted as named (NDS withdrawal and toe-nails ×5,
+NDS lateral ×3.2, tested metal connectors ×~2.5–3; NAHB 2008 p. 10, the repo's existing
+convention).
 
-| Component | Share of houses | Members | Key connections (ultimate) |
+| Component | Share of houses | Members | Key connections (mean ultimate) |
 |---|---|---|---|
-| **Roof trusses** (instead of rafters + ceiling joists) | 70% (most one-story houses since ~1970) | Fink trusses of 2×4 chords and webs at 0.6 m, each one rigid member group; gable-end truss; lateral bracing | truss-to-plate toe-nails as today's rafter toe-nails, or hurricane clips by construction class; truss plates at heel and peak *to source* (Wolfe & LaBissoniere 1991; Shanmugam et al. 2009) |
-| **Front porch** | 50% | shed roof over the front door (rafters, sheathing, shingles), beam, 2–3 posts (4×4) | ledger to wall (nails or lag screws), post to beam (toe-nails), post base to stoop (unanchored or post base) *to source* |
-| **Masonry chimney** | 25% (fireplace) | brick stack, 0.6 × 1.0 m, rising 1 m above the ridge, in 0.5 m courses as members; flashing | unreinforced masonry in flexure at the roof line, flexural tensile strength *to source* (TMS 402, ~0.3–0.7 MPa); courses break apart as heavy debris |
-| **Brick veneer** (cladding option, instead of vinyl siding) | 30% (by region; *to source* from census of construction) | brick wythe panels per wall panel, 90 mm, ~1,900 kg/m³ | corrugated ties, one per 0.25 m² (TMS 402), pull-out/buckling *to source*; veneer falls as panels and brick chunks |
-| **Gutters and downspouts** | 80% | aluminum K-gutter along each eave, 0.6 kg/m, in 3 m lengths; downspouts at corners | hangers at 0.6 m *to source* |
-| **HVAC condenser** | 90% | 0.75 m cube, 80 kg, on a pad beside the house | none (resting, μ = 0.4 on concrete) or two straps (by construction class) |
-| **Backyard fence** | 60% | wood privacy fence, 1.8 m, 2.4 m panels, posts set in concrete | post base moment capacity *to source* (wood post in footing); pickets to rails (nails), panels fly as sheets |
+| **Roof trusses** (instead of rafters + ceiling joists) | 70% | Fink trusses of 2×4 chords and webs at 0.6 m, each truss one rigid member group; gable-end truss; lateral bracing per construction class | truss-to-plate: 3 toe-nails 2.5 kN (COV 0.3), or hurricane clip + toe-nails 5.5 kN, by construction class (as today's rafter values); truss plates 15 kN per joint (don't govern) |
+| **Front porch** | 65% | shed roof over the front door (rafters, sheathing, shingles), beam, 2–3 posts (4×4) on the stoop | ledger to wall: 16d nails, 1.6 kN shear / 0.85 kN withdrawal each, 2 per stud; or ½" lags at 0.4 m, 3.5 kN shear; beam on post: toe-nails 2.0 kN uplift (post cap 7 kN in the strong class); post base: unanchored (no tension, μ 0.5) or pinned 2 kN |
+| **Masonry chimney** | 15% | single-flue stack 0.45 × 0.6 m outside, hollow (100 mm brick walls round a clay liner, ~530 kg per metre of height), rising 0.9 m above the roof where it passes through, in 0.5 m courses as members; flashing | unreinforced masonry in flexure at the roof line: flexural tensile strength 0.5 MPa mean, COV 0.4; courses break apart as heavy debris |
+| **Brick veneer** (cladding option, instead of vinyl siding) | 30% | brick wythe panels per wall panel, 90 mm, 2,000 kg/m³ (180 kg/m²), standing on the slab edge | corrugated ties, one per 0.25 m², 0.6 kN each in tension (nail pull-out), ~0.3 kN in compression (buckling; inward pressure bears on the frame); veneer falls as panels that break into brick chunks |
+| **Gutters and downspouts** | 80% | aluminum 5" K-gutter along each eave, 0.6 kg/m, in 3 m lengths; downspouts at corners | hangers at 0.6 m, 1.0 kN pull-off each |
+| **HVAC condenser** | 90% | 0.74 × 0.74 × 0.8 m, 75 kg, on a pad beside the house | none (resting, μ 0.45 on the pad) by default; two straps (2 × #14 screws each end) in the strong class |
+| **Backyard fence** | 60% | wood privacy fence, 1.8 m high, 2.4 m panels (40 kg), 4×4 posts in concrete plugs | post base moment 1.5 kN·m (footing rotation in soil; governs over the post's 3.0 kN·m bending), so posts go over with their plugs; pickets to rails (2 nails each); panels fly as sheets |
 
-Decisions:
-- **Trusses as the default roof.** A typical ranch built after ~1970 has a truss roof, not
-  stick framing. The truss is stiffer and fails at the heel connection and through the
-  gable-end bracing, which differs from rafters. Rafters stay for the other 30%.
-- **Porches and chimneys** are among the earliest failures EF surveys note (DI 2, DOD 2–3 area).
-  Brick veneer and fences are major heavy and sheet debris sources in survey photos.
-- **Only parts with a clear wind failure or debris role.** Screens, shutters, roof vents,
-  insulation as loose fill and window frames are left out: small mass, no structural role.
+Sources:
+- Truss and toe-nail capacities: NAHB Research Center 2008, *Evaluation of Nailed Roof-to-Wall
+  Connections for Resistance to Uplift* (truss system tests: 3.0 kN, toe-nail withdrawal with
+  plates intact); Reed, Rosowsky & Schiff 1997, *J. Archit. Eng.* 3(4); Shanmugam, Nielson &
+  Prevatt 2009 (in-situ 1.52 kN, COV 0.35); Riley & Sadek 2003, NISTIR 6938. Truss roofs fail at
+  the roof-to-wall connection with the plates intact (NAHB 2008; Wolfe 1991, FPL-RP-499), so
+  each truss is one rigid group. Gable-end failure from missing lateral bracing: FEMA P-804
+  (2023); BASC/PNNL *Lateral bracing of gable end walls*.
+- Shares: porch 63–68% of new single-family homes (Census Survey of Construction via NAHB,
+  2022–2024); fireplaces 45% of new homes, over 75% of them factory-built with metal flues
+  (Census CNH 2017; HPBA), so a masonry chimney on 15%; brick primary cladding 22% nationally,
+  34% in the South, 58% in the West South Central (Census CNH 2017; Census 2024), 30% for a
+  Plains town; central AC 88–93% (EIA RECS 2020; Census CNH 2017).
+- Porch: NDS 2018 Tables 12N/12K and Eq. 12.2-3 (computed, converted as above); BASC/PNNL
+  *Porches, carports and deck attachments*; Simpson BC4 and ABU44 data (ESR-2604, ESR-1622).
+- Chimney: TMS 402 modulus of rupture 0.69 MPa (Type N) to 0.92 MPa (M/S), reproduced in BIA
+  TN 3A (2024); test means 0.89–1.13 MPa (ASTM C1357 prisms, Canada Masonry Design Centre);
+  discounted to 0.5 MPa for workmanship, weathering and older mortars. Size and termination:
+  IRC R1003.9–R1003.10.
+- Veneer: BIA TN 28 (2012) (tie spacing, 180–195 kg/m²); Reneckis & LaFave 2008/2012 (WCEE) and
+  Choi & LaFave 2004 (tie tension 0.42–0.9 kN, nail pull-out); FEMA 549 RA (2005), FEMA P-908
+  (2012, Tuscaloosa and Joplin): veneer falls in sheets, then breaks up.
+- Gutters: coil width × gauge × 2,700 kg/m³ (computed); hanger pull-off from NDS Eq. 12.2-2
+  (#10 screw, ×5).
+- Condenser: manufacturer data for 3-ton units (Goodman GSX140361; Comfort-Aire); straps per
+  FEMA 549 App. E (a coastal practice; inland units are usually loose).
+- Fence: NDS Supplement (4×4 SP No. 2) and Wood Handbook MOR (post bending, computed); IBC
+  1807.3.2.1 with Table 1806.2 (footing rotation, computed and taken to ultimate ×2.5–5).
 
 ### Contents
 
 A furnished house's contents, room by room (Spec 09 floor plan), each a rigid box or a few
-boxes with real size and mass.
+boxes with real size and mass. Masses include what the item holds.
 
 | Room | Items (mass, kg; anchorage) |
 |---|---|
-| Kitchen | base cabinets with countertop (60/m; screwed to studs), upper cabinets (25/m; screwed to studs), refrigerator (110; free), range (60; free), dishwasher (35; in cabinet), table (30) and 4 chairs (6 each) |
-| Living room | sofa (55), armchair (30), coffee table (15), TV on stand (25), bookcase with books (70) |
-| Bedrooms (each) | bed frame and mattress (queen 30 mattress + 25 frame; full 25 + 20 in smaller rooms), dresser (60), nightstand (12) |
-| Bathroom | bathtub (steel 50 or cast iron 140; set on a mortar bed with drain: anchored), toilet (40; bolted), vanity (35; screwed) |
-| Closet | clothes and boxes (40) |
-| Garage | water heater (full: 50 gal tank 55 kg + 190 kg water; strapped to studs), washer (75), dryer (55), shelving with bins (60; free), car (Phase 13) |
+| Kitchen | base cabinets with laminate top and contents (85/m; screwed to studs), upper cabinets with dishes (35/m; screwed to studs), refrigerator (110; free), range (65; free), dishwasher (35; in cabinet), table (30) and 4 chairs (6 each) |
+| Living room | sofa (55), armchair (30), coffee table (15), TV on stand (25), bookcase with books (100) |
+| Bedrooms (each) | bed frame and mattress (queen 35 mattress + 25 frame in the primary; full 30 + 20 in the others), dresser with clothes (80), nightstand (12) |
+| Bathroom | bathtub (fiberglass 30, 60% of houses; enameled steel 40, 25%; cast iron 150, 15%; on a mortar bed with drain: anchored), toilet (40; bolted), vanity (40; screwed) |
+| Closets | clothes, linens and boxes (60 per bedroom closet; 150 in the walk-in) |
+| Garage | water heater (full: 50 gal, 60 kg tank + 190 kg water; strapped to studs), washer (75), dryer (55), shelving with bins (60; free), stored boxes and tools (200, as boxes; free), car (Phase 13) |
+| Every room | **small contents**: boxes of what fills a room (books, media, kitchenware, toys, décor, papers), as 0.3–0.5 m boxes of 5–20 kg (cardboard on the floor and shelves), to a room's surveyed mass per floor area (below) |
 
-Total: about 2.5–3.5 t, close to the ~30 kg/m² mean sustained residential live load from load
-surveys (ASCE 7 commentary; *to source* the exact survey value) over a 150 m² house.
+Room masses follow Issen (1980), the survey of 200 US single-family houses: kitchens and
+dining above ~60 kg/m², living rooms and bedrooms ~30–40 kg/m², whole house 48 kg/m² mean
+(movable contents, cabinets and built-ins; no people, no garage). The listed items are about
+1.7 t; small contents bring a house to about 40 kg/m² (6 t for 150 m²), plus ~650 kg in the
+garage.
 
 Physics:
 - **At rest:** asleep on the slab until the wind can slide them (μ by material: wood on
-  concrete 0.5, appliance feet 0.4) or lift them; free items aren't connected to anything.
+  concrete 0.5, appliance feet 0.4, cardboard 0.5) or lift them; free items aren't connected
+  to anything.
 - **Wind on contents:** drag on their exposed area (C_D 1.2, boxes), scaled the way Spec 09
   scales interior-wall loads: by the share of exterior wall gone, and sheltered while two walls
   of their room stand.
 - **Anchored items** (cabinets, tub, toilet, vanity, water heater) are members with
-  connections: screws to studs (*to source*, ~1 kN per #10 screw in shear), straps, bolts. A
+  connections: #10 screws to studs 1.0 kN each in shear (2 per stud), straps, bolts. A
   cabinet leaves with its wall when the wall goes.
 - **Once loose:** Rapier rigid bodies, then light-piece hand-off under 40 kg (Spec 09), as
-  members are. They hit houses and members through Spec 10.
+  members are. They hit houses and members through Spec 10. A cardboard box of small contents
+  opens on its first hard landing (impact speed > 5 m/s) and scatters its mass as fines.
 - **Inside pressure:** contents don't change the house's internal volume or APC (simplification).
+
+Sources: Issen 1980, *Single-Family Residential Fire and Live Loads Survey*, NBSIR 80-2155
+(48 kg/m² mean; room means); ASCE 7-16 commentary (mean sustained residential live load
+~0.29 kPa, Chalk & Corotis 1980) as the lower cross-check; item masses from manufacturer data
+(refrigerators, ranges, dishwashers, washers, dryers, tubs, water heaters); #10 screw: NDS 12.3
+(Z 73 lbf SPF × 3.2).
 
 ### Component (town) model
 
 Each component house carries level 2's parts as calibrated components and debris:
-- **Debris kinds** (Spec 04): mattress, cushion/chair, appliance (heavy), cabinet, brick
-  chunk, chimney course, gutter length, fence panel, porch post. Plus **fines**: representative
-  small missiles (papers, roofing nails, small objects) at a calibrated count, the ambient
-  small-missile environment Phase 6 found missing.
+- **Debris kinds** (Spec 04): mattress, cushion/chair, appliance (heavy), cabinet, box (small
+  contents), brick chunk, chimney course, gutter length, fence panel, porch post. Plus
+  **fines**: representative small missiles (papers, roofing nails, small objects, the opened
+  boxes' contents) at a calibrated count, the ambient small-missile environment Phase 6 found
+  missing.
 - **When:** contents leave as Spec 03 already describes ("carries the house's last contents
-  off"), now with the inventory above; porch, chimney, veneer and fence are new Spec 03 parts
-  with fragilities calibrated against the detailed level 2 house (the Phase 4 way).
+  off"), now with the inventory above; porch, chimney, veneer, gutters, condenser and fence are
+  new Spec 03 parts with fragilities calibrated against the detailed level 2 house (the Phase 4
+  way). Truss and rafter roofs are separate Spec 03 roof-structure capacities.
 
 ### Rendering
 
-Simple shapes in plausible colors (cabinet wood, white appliances, fabric). They can be seen
-through broken windows, open walls and the lab's cutaway. Brick veneer and chimneys are
-textured as brick.
+Simple shapes in plausible colors (cabinet wood, white appliances, fabric, cardboard). They can
+be seen through broken windows, open walls and the lab's cutaway. Brick veneer and chimneys are
+textured as brick. Low quality tiers (Spec 21) draw contents and small parts with simpler
+shapes and coarser textures; every part is still simulated and drawn (render-only, MOB-08).
 
 ## Parameters
 
@@ -118,7 +160,8 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
   (±10%), and its courses fall as heavy debris.
 - **HSE-05**: Brick veneer: ties fail by their capacity; veneer panels fall away from the wall;
   the sheathing behind is then exposed to wind.
-- **HSE-06**: Contents mass per house falls within 25–40 kg/m² of floor area across seeds.
+- **HSE-06**: Contents mass per house falls within 30–50 kg/m² of floor area across seeds
+  (garage excluded; Issen 1980 mean 48, ASCE 7 sustained 29).
 - **HSE-07**: Free contents stay at rest until the wind beats friction or weight; anchored
   contents leave only when their connections fail or their wall goes.
 - **HSE-08**: Contents in the bathroom stay in place in houses that reach DOD ≤ 7 (the small
@@ -133,6 +176,8 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
   (IMP-17, IMP-19, LAB-10).
 - **HSE-13**: Cost: level 2's cost per detailed house is measured; the town detail zone uses
   level 2 only if STR-30 passes with it, otherwise level 1.
+- **HSE-14**: The same seed gives the same parts and contents for a house in the component
+  model, the detail zone and the lab.
 
 ## Simplifications / out of scope
 
@@ -140,8 +185,33 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
 - No basements, second stories or attached decks (Phase 13 building types).
 - Cars in driveways and garages wait for Phase 13 (vehicles).
 - Water, rain and debris inside the house (soaking, ceiling collapse from water) aren't modeled.
+- Shares with no survey behind them are estimates: truss roofs (70%; industry estimate ~75% of
+  new homes), gutters (80%) and fences (60%).
+- Truss plate capacity (15 kN) is an engineering estimate; tests show it doesn't govern.
+- Small contents are boxes, not individual objects; once a box opens its contents become fines.
+
+## Decisions
+
+1. **Trusses as the default roof** (70%). A ranch built after ~1970 usually has trusses; they
+   fail at the heel connection and through gable-end bracing, unlike rafters.
+2. **Porches 65%, masonry chimneys 15%** (sourced shares; the draft's 50% and 25% were off).
+3. **Hollow chimney** (brick round a flue liner): the real section, half the mass of a solid
+   prism, which changes both its flexural capacity and its debris.
+4. **Small contents as boxes to the surveyed mass.** The draft's item list was only ~11 kg/m²
+   against 48 kg/m² measured; the missing mass (clothes, books, dishes, stored goods) is most of
+   the fines and small debris in survey photos, so it is modeled, as boxes that open into fines.
+5. **Inland condensers unanchored by default** (strapping is a coastal practice).
+6. **Fence footings govern** (posts go over with their concrete plug), from the computed
+   capacities.
+7. **Only parts with a clear wind failure or debris role.** Screens, shutters, roof vents,
+   insulation as loose fill and window frames are left out: small mass, no structural role.
+8. **No extra yard items** (sheds, trampolines, mailboxes): the user's scope choice.
 
 ## Changelog
 
+- v1.0 (2026-12-10): approved for Phase 11. Values sourced (truss, porch, chimney, veneer,
+  gutter, condenser, fence, screws, contents); porch share 50 → 65%, chimney 25 → 15% and
+  hollow; small contents added (Issen 1980) and HSE-06 set to 30–50 kg/m²; fiberglass tubs;
+  HSE-14 (same parts in every model); low-tier drawing (Spec 21).
 - v0.1: draft at the user's request (2026-11-25): more components and house contents for the
   structure lab and the detail zone, and the matching debris for the town.
