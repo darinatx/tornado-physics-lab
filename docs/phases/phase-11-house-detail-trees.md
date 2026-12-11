@@ -87,6 +87,20 @@ parts' checks and fences failing at lower winds, debris +0.38 ms from their piec
 piece; pre-filtering to pieces that can tip brought it to 57.5. The flags are against the
 November baseline, as in Phase 10. Baseline not updated.
 
+DI 2 check of level 2 (demo follow-up, 2026-12-10): `DETAIL_LEVEL=2 npx tsx
+scripts/validate-detail.ts 128 400 8` against the same sample at level 1 (Kaplan–Meier median
+peak wind at first reaching each DOD, % off DI 2's expected value):
+
+| DOD | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| level 1 | −4 | −5 | −1 | +2 | −4 | −4 | +1 | +3 | −1 | −6 |
+| level 2 | −2 | −4 | **−11** | −9 | −4 | −5 | −8 | +3 | −2 | **+12** |
+
+DOD 8 and 9 sit on DI 2 at both levels. Level 2 reaches DOD 3–4 and 7 early: its truss heels go
+at 93 mph against 103 for level 1's rafters, and all wall frames are down at 136 mph against
+144. DOD 10 comes late because brick and chimney rubble stays on the slab. STR-24 (±10%) would
+fail at level 2 on DOD 3 and 10.
+
 Not yet: the town detail zone stays level 1 (`DETAIL.level`) until slice D measures level 2's
 cost; component capacities are calibrated against the detailed level 2 house in slice D
 (HSE-10).

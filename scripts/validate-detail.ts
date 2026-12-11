@@ -3,6 +3,7 @@
  * through simulated strong tornadoes (the same cases as the component model's calibration);
  * Kaplan–Meier median peak wind at first reaching each DOD vs the DI 2 expected speed.
  *   npx tsx scripts/validate-detail.ts [houses=40] [seed=100] [workers=8]
+ *   DETAIL_LEVEL=2 npx tsx scripts/validate-detail.ts …   level 2 houses (Spec 14)
  * Runs houses in parallel child processes.
  */
 import { fork } from "node:child_process";
@@ -19,7 +20,8 @@ const [n = 40, seed = 100, workers = 8] = process.argv.slice(2).map(Number);
 /** Case i of the sample (same houses and tornadoes for every run with this seed). */
 function runCase(i: number) {
   const rng = createRng(seed + i * 7919);
-  const b = createHouse(randomHouseSpec(i, rng, 0, 0, rng() * Math.PI * 2, "standard"), rng);
+  const spec = randomHouseSpec(i, rng, 0, 0, rng() * Math.PI * 2, "standard");
+  const b = createHouse(process.env.DETAIL_LEVEL === "2" ? { ...spec, detailLevel: 2 } : spec, rng);
   const c = samplePassCase(rng);
   return detailPass(b, c.state, "open", c.offset);
 }
