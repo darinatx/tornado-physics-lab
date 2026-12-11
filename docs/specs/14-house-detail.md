@@ -1,6 +1,6 @@
 # Spec 14 — House Detail Level 2 (More Components and Contents)
 
-Status: Approved (v1.1) — Phase 11 slices A (components) and B (contents). Scope agreed with the
+Status: Approved (v1.2) — Phase 11 slices A (components) and B (contents). Scope agreed with the
 user 2026-12-10 (the drafted list, no extra yard items; low quality tiers draw simpler shapes
 with the same physics). Technical values sourced below (CLAUDE.md rule 1).
 
@@ -49,7 +49,7 @@ convention).
 | **Brick veneer** (cladding option, instead of vinyl siding) | 30% | brick wythe panels per wall panel, 90 mm, 2,000 kg/m³ (180 kg/m²), standing on the slab edge | corrugated ties, one per 0.25 m², 0.6 kN each in tension (nail pull-out), ~0.3 kN in compression (buckling; inward pressure bears on the frame); veneer falls as panels that break into brick chunks |
 | **Gutters and downspouts** | 80% | aluminum 5" K-gutter along each eave, 0.6 kg/m, in 3 m lengths; downspouts at corners | hangers at 0.6 m, 1.0 kN pull-off each |
 | **HVAC condenser** | 90% | 0.74 × 0.74 × 0.8 m, 75 kg, on a pad beside the house | none (resting, μ 0.45 on the pad) by default; two straps (2 × #14 screws each end) in the strong class |
-| **Backyard fence** | 60% | wood privacy fence, 1.8 m high, 2.4 m panels (40 kg), 4×4 posts in concrete plugs | post base moment 1.5 kN·m (footing rotation in soil; governs over the post's 3.0 kN·m bending), so posts go over with their plugs; pickets to rails (2 nails each); panels fly as sheets |
+| **Backyard fence** | 60% | wood privacy fence, 1.8 m high, 2.4 m panels (40 kg), 4×4 posts in concrete plugs; it closes the backyard: each side returns to the house wall, with a 1 m gate on one side | post base moment 1.5 kN·m (footing rotation in soil; governs over the post's 3.0 kN·m bending), so posts go over with their plugs; pickets to rails (2 nails each); panels fly as sheets |
 
 Sources:
 - Truss and toe-nail capacities: NAHB Research Center 2008, *Evaluation of Nailed Roof-to-Wall
@@ -244,6 +244,8 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
 
 ## Changelog
 
+- v1.2 (2026-12-10, slice A demo): the fence closes on both sides; the gate side had a 1 m gap
+  to the wall (the user saw it), now a gate panel between a wall post and the gate post.
 - v1.1 (2026-12-10, slice A): veneer to grade and under the soffit; gable siding above brick;
   downspouts strapped to the brick; porch cantilever (ledger prying); HSE-02 read as net
   uplift; component model's parts, capacities and survey (Spec 03 v2.7); resting pieces tip

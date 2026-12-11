@@ -377,13 +377,17 @@ function addFence(ctx: Level2Context): void {
   const xL = lot.x0 + i;
   const xR = lot.x1 - i;
   const zB = lot.z1 - i;
+  // From a post on the house wall, a 1 m gate (a narrow panel on the same rails rule) to the
+  // gate post, then out to the side lot line, the back, the other side and back to the house.
+  const wallPost = face + 0.05 + F.post / 2;
   const path: { x: number; z: number }[] = [
-    { x: -(face + 1.0), z: zr },
+    { x: -wallPost, z: zr },
+    { x: -(face + F.gate), z: zr },
     { x: xL, z: zr },
     { x: xL, z: zB },
     { x: xR, z: zB },
     { x: xR, z: zr },
-    { x: face + 0.05 + F.post / 2, z: zr },
+    { x: wallPost, z: zr },
   ];
   const H = F.height;
   // The wind's resultant on a panel sits at its mid-height; the footing's moment over that arm.

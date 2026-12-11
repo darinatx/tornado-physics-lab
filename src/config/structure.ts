@@ -453,8 +453,10 @@ export const FENCE = {
   rails: 3,
   /** Inside its own lot line (m), so neighbors' fences never overlap. */
   lotInset: 0.15,
-  /** A gate gap where the fence returns to the house (m), and how far ahead of the back wall
-   *  the returns meet the house (m). */
+  /** The gate's width beside the house (m): a narrow panel between a post on the wall and the
+   *  gate post, hung on the same rails rule. */
+  gate: 1.0,
+  /** How far ahead of the back wall the fence's returns meet the house (m). */
   returnAhead: 1.0,
   color: 0xa88a64,
 } as const;
