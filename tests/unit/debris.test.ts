@@ -188,6 +188,35 @@ describe("Spec 04 — debris", () => {
     expect(field.stats.skipped).toBe(1);
   });
 
+  test("DEB-33: a damage pass's spawns with the resting pieces listed once pick the same pieces, in the same order, as scanning the pool", () => {
+    const run = (listResting: boolean) => {
+      const b = exactHouse();
+      const f = new DebrisField(4, 40);
+      f.listResting = listResting;
+      for (let i = 0; i < 40; i++) f.spawnFrom(b, rec("siding", i % b.panels.length));
+      // Resting pieces with ties and an unset rest time; resting rigid ones are never frozen.
+      const at = [[3, 10], [7, 5], [11, 5], [12, 7], [20, 2], [25, Infinity], [30, 7]] as const;
+      for (const [i, t] of at) Object.assign(f.pieces[i]!, { resting: true, restedAt: t });
+      Object.assign(f.pieces[33]!, { resting: true, restedAt: 1, rigid: true });
+      f.beginSpawns();
+      for (let k = 0; k < 6; k++) f.spawnFrom(b, rec(k % 2 ? "window" : "siding", k % b.panels.length));
+      f.endSpawns();
+      // A second pass after the first: the list is rebuilt.
+      f.pieces[0]!.resting = true;
+      f.pieces[0]!.restedAt = 0;
+      f.beginSpawns();
+      for (let k = 0; k < 3; k++) f.spawnFrom(b, rec("window", k));
+      f.endSpawns();
+      return { ids: f.pieces.map((p) => p.id), settled: f.settled.map((p) => p.id), skipped: f.stats.skipped, mass: f.massSkipped };
+    };
+    const scan = run(false);
+    const listed = run(true);
+    expect(listed).toEqual(scan);
+    // The rigid resting piece kept the pool from counting as full of flyers, and some spawns were skipped once every non-rigid resting piece was frozen.
+    expect(scan.settled.length).toBeGreaterThanOrEqual(7);
+    expect(scan.skipped).toBeGreaterThan(0);
+  });
+
   test("DEB-14: each component releases a piece shaped and placed like itself", () => {
     const b = exactHouse();
     const f = new DebrisField(3);

@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v2.10) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
+Status: Approved (v2.11) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
 
 ## Purpose
 
@@ -395,6 +395,10 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   of a wall and thrown at it (one step's travel into it is no overlap when made), and one
   sliding along its roof into the next bay's standing roof section; none ends with its center
   through a standing surface.
+- **DEB-33**: Within one damage pass, the pool's resting pieces are listed once, oldest first
+  (ties: lowest place in the pool), instead of the pool being scanned for every new piece (v2.11,
+  cost); the pass freezes the same pieces, skips the same ones, and leaves the same pool as the
+  scan.
 - **DEB-24**: Rubble stays: in the alignment patch on the town model (EF4, track 330 m from
   the patch, houses out to 130 m), the compared houses keep at least 15% of their failed mass
   within 5 m of their footprints (detailed houses there: 20–48%; before v2.0: 1%), and at least
@@ -439,6 +443,11 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v2.11 (2026-12-11, Phase 11 slice P, cost): a full pool was scanned twice for every piece a
+  damage pass spawned (is anything resting; which is the oldest), ~6,000 checks a piece at the
+  core of the EF4 town pass. The pass now lists the resting pieces once, oldest first (DEB-33);
+  same results. Nothing but freezing changes which pooled pieces rest during a pass: new pieces
+  start out flying, and rubble goes straight to the debris field.
 - v2.10 (Phase 11 slice B, Spec 14 v1.3): contents kinds cabinet, appliance, furniture,
   mattress, fixture (component-shaped from the house's inventory), box of small contents, and
   fines (0.2 × 0.15 m plate, 0.15 kg, with multiplicity). A box that lands faster than 5 m/s

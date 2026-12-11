@@ -8,11 +8,10 @@
 import { execSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { compareReports, disposeErrors, formatReport, runBench } from "../src/bench/bench";
-import type { BenchReport } from "../src/bench/bench";
-import { initRapier } from "../src/sim/structureWorld";
+import { BENCH_SCENES, compareReports, formatReport, machine, minOfRuns } from "../src/bench/bench";
+import type { BenchReport, SceneResult } from "../src/bench/bench";
+import { bundleFor, runIn } from "./bench-lib";
 
-await initRapier();
 const args = process.argv.slice(2);
 const opt = (name: string) => {
   const i = args.indexOf(name);
@@ -27,12 +26,23 @@ try {
   /* not a git checkout */
 }
 const t0 = performance.now();
-const report = runBench({ runs: Number(opt("--runs") ?? 2), ...(opt("--scene") ? { scenes: [opt("--scene")!] } : {}), commit, log: (s) => console.error(s) });
+// Built like the app and run one process per run (Spec 18 v1.2, scripts/bench-lib.ts).
+const runs = Math.max(1, Number(opt("--runs") ?? 2));
+const bundle = bundleFor(join(import.meta.dirname, ".."));
+const scenes: SceneResult[] = [];
+for (const scene of BENCH_SCENES.filter((s) => !opt("--scene") || s.id === opt("--scene"))) {
+  const all: SceneResult[] = [];
+  for (let r = 0; r < runs; r++) {
+    console.error(`${scene.id}: run ${r + 1} of ${runs}…`);
+    all.push(runIn(bundle, scene.id));
+  }
+  scenes.push(minOfRuns(all));
+}
+const report: BenchReport = { version: 1, commit, date: new Date().toISOString(), machine: machine(), runs, scenes };
 const base: BenchReport | null = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, "utf8")) : null;
 console.log(`\nBenchmark at ${commit}, ${report.machine.cpu} (${report.machine.cores} cores), Node ${report.machine.node}, ${report.runs} runs per scene, ${((performance.now() - t0) / 1000).toFixed(0)} s`);
 if (base) console.log(`Baseline: ${base.commit}, ${base.date.slice(0, 10)}\n`);
 console.log(formatReport(report, base ? compareReports(base, report) : undefined));
-if (disposeErrors.length) console.log(`\nShutdown errors (BL-013, measurement unaffected): ${disposeErrors.length}× ${disposeErrors[0]}`);
 if (save) {
   writeFileSync(baselinePath, JSON.stringify(report, null, 2) + "\n");
   console.log(`\nSaved as the baseline: ${baselinePath}`);

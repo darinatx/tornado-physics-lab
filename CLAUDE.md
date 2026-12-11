@@ -52,12 +52,22 @@ This project uses **spec-driven, phase-gated development**. Read this file befor
    sign-off** closes phase N: its validation has run and every backlog item from it has a
    decision from the user (fix, defer, or accept as a documented limitation), with the "fix"
    items fixed (each on its own short branch); tag `phase-N-done` on `main`. See Phase loop.
-9. **Performance is measured, not guessed.** Performance matters a lot to the user. The target
-   is 60 fps on a mid-range laptop (Spec 00): a 16.7 ms frame shared by physics, the detail
-   zone and rendering. Every slice runs the benchmark and reports any regression. Every phase
-   profiles before its preliminary gate. Optimizations keep determinism and change no
-   physics results (the existing tests must pass unchanged). Among equally realistic models,
-   prefer the cheaper one. Realism still comes first (rule 1). See Phase loop steps 3–4.
+9. **Performance is measured, not guessed, and it is a top priority** (the user, 2026-12-11).
+   The target is 60 fps on a mid-range laptop (Spec 00): a 16.7 ms frame shared by physics, the
+   detail zone and rendering. The per-subsystem budgets are in Spec 18.
+   - **Cost is a blocker, not a note.** A slice that makes a benchmark scene more than 10%
+     slower (or a section more than its budget) doesn't land until it buys the cost back in the
+     same slice. Accepting a slowdown is the user's call, asked with its cause and its size.
+   - **Every spec states its cost.** A new model's spec gets a "Cost" section before it's built:
+     what it adds per step and the cheapest representation that keeps its physics.
+   - **Cheapest representation first.** Among models within the spec's tolerances, use the
+     cheapest. A cheaper model that changes results slightly is allowed only when the change is
+     measured and inside the tolerances the tests set, and the spec records it.
+   - **Optimizations keep determinism** and change no physics results unless the spec says so.
+   - **Measure fairly:** `npm run bench:ab` (same machine, interleaved, minimum of runs) for a
+     slice's cost; a plain `npm run bench` on a loaded machine doesn't count.
+   Realism still comes first (rule 1), but at the lowest cost that keeps it. See Phase loop
+   steps 3–4.
 
 ## Phase loop
 
@@ -65,10 +75,10 @@ This project uses **spec-driven, phase-gated development**. Read this file befor
    realism, and approve them (see rule 1).
 2. **Plan**: fill in the phase doc (deliverables, exit criteria).
 3. **Build**: tests from acceptance criteria, then implementation. At the end of each slice,
-   run `npm run bench` and compare against the saved baseline. Note the result in the phase
-   doc's slice notes. Flag any scene that got more than 10% slower, with its cause, and either
-   fix it in the slice or log it for the profiling pass. Update the baseline only for a
-   slowdown that is accepted and explained.
+   run `npm run bench:ab` against the slice's start commit and `npm run bench` against the saved
+   baseline. Note both in the phase doc's slice notes. A scene more than 10% slower, or a
+   section over its Spec 18 budget, is fixed in the slice (rule 9); only the user can accept
+   it, and then the baseline is updated with the cause noted.
 4. **Verify and profile**: `npm run verify:fast` (typecheck + unit tests + trace), then run the
    app and walk the demo checklist. Then the **profiling slice**: profile the benchmark scenes
    (and the browser frame for render work) and list the top hotspots. Give each
@@ -183,3 +193,5 @@ branches are squash-merged.
   passage, each a short window around the core), ms per physics step by subsystem, compared
   with the saved baseline (end of every slice). Don't add scenes without the user's OK. Spec 18; `-- --save` makes a new
   baseline (only for an accepted, explained slowdown).
+- `npm run bench:ab -- <ref>`: the same scenes at `<ref>` (default: the parent commit) and at the
+  working tree, interleaved on this machine, minimum of runs; the fair measure of one change's cost.

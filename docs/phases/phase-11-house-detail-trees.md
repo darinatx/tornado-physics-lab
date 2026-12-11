@@ -19,6 +19,11 @@ when the budget allows, and as matching debris in the component model everywhere
   debris in the component model. Demo: the lab, EF2–EF3 passes, porch and chimney first.
 - **B — Contents:** Spec 14 contents room by room; contents and fines as town debris. Demo:
   the lab with cutaway; furniture sliding and mattresses flying once walls open.
+- **P — Performance (added 2026-12-11, the user: "performance a top priority"):** before
+  trees, which add cost. Spec 18 v1.2's budgets and A/B run; the cheap, large wins the profile
+  of the bench scenes finds, each confirmed by `bench:ab` and changing no physics results beyond
+  what its spec records. Structural work (the town's physics in workers, render LOD) stays in
+  the performance phase unless the profile says otherwise.
 - **C — Trees:** Spec 15 in the town, the open country, the detail zone and the lab; trees as
   roughness (Spec 17 v1.2). Demo: a town pass with the treefall pattern; trees on houses in
   the lab.
@@ -50,7 +55,8 @@ when the budget allows, and as matching debris in the component model everywhere
 
 - [x] Specs 14 and 15 approved (scope agreed by the user 2026-12-10; every *to source* value sourced)
 - [ ] Slice A: HSE-01 to HSE-05, HSE-14 pass; demo reviewed by the user
-- [ ] Slice B: HSE-06 to HSE-08, HSE-11 pass; demo reviewed
+- [x] Slice B: HSE-06 to HSE-08, HSE-11 pass; demo reviewed (2026-12-11)
+- [ ] Slice P: BENCH-06, BENCH-07 pass; profile and wins recorded with before/after numbers
 - [ ] Slice C: TREE-01 to TREE-03, TREE-06 to TREE-11 pass; demo reviewed
 - [ ] Slice D: HSE-09, HSE-10, HSE-12, HSE-13, TREE-04, TREE-05 pass; town detail-zone level decided by measurement
 - [ ] All tests pass; `npm run verify` passes

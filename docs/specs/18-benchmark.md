@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.1) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
+Status: Approved (v1.2) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
 only, an EF4 town pass and the 30-house detail-zone core passage; adding one needs the user's OK.
 
 ## Purpose
@@ -45,6 +45,14 @@ measured, and context counts at the end: flying and resting debris, heavy bodies
 houses, detailed houses. A **fingerprint** of the final state (damage histogram, debris stats,
 every house's DOD, detail poses) shows whether the physics is the same as another run's.
 
+### Built like the app
+
+The scenes run as the app's code runs (v1.2): `npm run bench` and `bench:ab` bundle the engine
+with esbuild the way Vite builds the app (ES2022, no `keepNames`) and run each scene's run in its
+own Node process. Run through `tsx`, every closure created in a hot loop went through a
+`__name` call (`keepNames`), which cost about a quarter of `ef4-town`'s step and isn't in the app.
+The unit tests still run the scenes in-process (BENCH-01 to BENCH-03).
+
 ### Runs and noise
 
 Each scene runs `--runs` times (default 2) and each figure is the minimum over the runs. The
@@ -60,8 +68,35 @@ When the fingerprint differs from the baseline's, the report says the physics ch
 after a model change; the timing still compares the same scene). A different machine is
 reported too, since timings only compare on one machine.
 
-CLAUDE.md rule 9: run at the end of each slice; flag slowdowns with their cause; update the
-baseline only for a slowdown that is accepted and explained.
+CLAUDE.md rule 9: run at the end of each slice; a slowdown is fixed in the slice unless the
+user accepts it; update the baseline only for an accepted, explained slowdown.
+
+### A/B runs
+
+`npm run bench:ab -- [ref]` measures one change fairly: the scenes at a base commit (default:
+`HEAD` when `src` has uncommitted changes, else `HEAD~1`) and at the working tree, on the same
+machine in the same session. The base runs in a detached worktree outside the repo with its own
+code. Runs are interleaved and alternate which goes first (A B, B A, …) so drift in the
+machine's load hits both; each figure is the minimum over the runs (default 3). The report is
+the comparison above with the base in place of the baseline, plus the load average at each
+run's start; when it passed a quarter of the cores the report warns that small changes are
+noise. This is the measure of a slice's cost (CLAUDE.md Phase loop step 3).
+
+### Budgets
+
+Each scene's spend is checked against a budget per thread it runs on in the app, in ms per
+1/120 s step **on the reference machine** (the baseline's, an Apple M5). Spec 00's mid-range
+laptop is taken as half as fast, so each budget is half what that laptop may spend:
+
+| Group | Sections | Budget | Why |
+|---|---|---|---|
+| main | damage + debris + other | 1.5 | the main thread: 6 ms of each 16.7 ms frame (two steps) on the mid-range laptop, the rest for rendering |
+| heavy | heavy | 4 | the heavy-debris worker at real time with half its frame spare |
+| detail | detail | 4 | the detail zone at real time on the laptop's workers (the bench runs one engine) |
+
+The report shows each group's spend against its budget. Budgets are the performance work's
+targets: a section over budget can't get more expensive (CLAUDE.md rule 9), and the
+performance slices bring it under.
 
 ## Interface
 
@@ -76,7 +111,12 @@ function runScene(scene: BenchScene, o?: { warmupS?: number; measureS?: number; 
 function runBench(o?: { runs?: number; scenes?: string[] }): BenchReport;
 function compareReports(base: BenchReport, now: BenchReport): Comparison;
 
-// scripts/bench.ts  →  npm run bench [-- --save] [--runs N] [--scene id]
+function minOfRuns(runs: SceneResult[]): SceneResult;          // min per section; same fingerprint
+const BENCH_BUDGET: Record<"main" | "heavy" | "detail", { sections; ms }>;
+function budgetUse(r: BenchReport): BudgetUse[];                 // per scene and group: ms, budget, over
+
+// scripts/bench.ts     →  npm run bench [-- --save] [--runs N] [--scene id]
+// scripts/bench-ab.ts  →  npm run bench:ab [-- ref] [--runs N] [--scene id]
 ```
 
 ## Parameters
@@ -87,6 +127,9 @@ function compareReports(base: BenchReport, now: BenchReport): Comparison;
 | warm-up / window | s | 15 / 20 | window centred on the passage |
 | runs | – | 2 | minimum over runs |
 | flag threshold | % / ms per step | 10 / 0.05 | CLAUDE.md rule 9; noise floor |
+| A/B runs | – | 3 | interleaved, alternating order |
+| busy-machine warning | load average | > cores / 4 | |
+| budgets (main / heavy / detail) | ms per step | 1.5 / 4 / 4 | reference machine; see Budgets |
 
 ## Acceptance criteria
 
@@ -102,6 +145,13 @@ function compareReports(base: BenchReport, now: BenchReport): Comparison;
   changed fingerprint or machine.
 - **BENCH-05**: `--save` writes a baseline with the report, commit, date, machine and Node
   version, and reading it back gives the same report.
+
+- **BENCH-06**: Each scene's spend is reported per budget group (main = damage + debris + other,
+  heavy, and detail where the scene has a detail zone), with its budget and whether it is over;
+  every section is in exactly one group.
+- **BENCH-07**: A/B runs of a scene combine as the minimum per section and are refused if their
+  fingerprints differ; the A/B run interleaves the two checkouts, alternating which goes first,
+  and compares them like a baseline.
 
 ## Simplifications / out of scope
 
@@ -121,7 +171,24 @@ Made by Claude (CLAUDE.md rule 1).
 3. **In-process, one detail engine.** Comparable across machines with different core counts and
    matches STR-30's measurement.
 
+4. **Budgets by thread, not by scene total.** What drops frames in the app is the busiest
+   thread, so the budget follows the app's threads (main, heavy worker, detail workers).
+5. **Reference machine at twice a mid-range laptop.** The bench runs on the maintainer's M5;
+   measuring on a real mid-range laptop each slice isn't practical. The factor of two is a
+   conservative estimate (single-thread scores), to be checked in the performance phase's
+   60 fps test on a real one.
+6. **Interleaved A/B over a saved baseline for a slice's cost.** A saved baseline goes stale as
+   the machine's load and thermals change (Phase 11 slice B saw a 34-minute run against an
+   11-minute one); two checkouts measured side by side see the same machine.
+7. **Measure the bundle, not tsx.** Measured on `ef4-town` at 0cb8f1e: 9.35 ms per step under
+   tsx, 7.06 bundled, same fingerprint. A bench that times the dev runner's overhead points the
+   performance work at the wrong code.
+
 ## Changelog
+
+- v1.2 (2026-12-11): performance as a top priority (the user): per-thread budgets (BENCH-06) and
+  the A/B run (BENCH-07, `npm run bench:ab`); scenes run as app-style bundles, one process
+  per run (Decision 7). The baseline is re-saved on the bundle (timings 20–30% lower).
 
 - v1.1 (2026-12-09): the mobile frame (Spec 21) is measured in the browser, not here.
 - v1.0 (2026-11-26): initial version, approved (Phase 6 slice D).

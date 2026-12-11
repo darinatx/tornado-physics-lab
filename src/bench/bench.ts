@@ -128,25 +128,73 @@ export interface BenchReport {
   scenes: SceneResult[];
 }
 
+/** Runs of one scene combined: each figure is the minimum over the runs (noise only adds). The
+ *  runs must have the same physics (fingerprint). */
+export function minOfRuns(runs: readonly SceneResult[]): SceneResult {
+  if (!runs.length) throw new Error("no runs");
+  const best: SceneResult = { ...runs[0]!, ms: { ...runs[0]!.ms } };
+  for (const res of runs.slice(1)) {
+    if (res.id !== best.id) throw new Error(`runs of different scenes: ${best.id}, ${res.id}`);
+    if (res.fingerprint !== best.fingerprint) throw new Error(`${best.id}: runs differ (not deterministic)`);
+    for (const k of ["total", ...SECTIONS] as const) best.ms[k] = Math.min(best.ms[k], res.ms[k]);
+  }
+  return best;
+}
+
 /** Run the scenes `runs` times; each figure is the minimum over the runs (noise only adds). */
 export function runBench(o: { runs?: number; scenes?: readonly string[]; commit?: string; log?: (s: string) => void } = {}): BenchReport {
   const runs = Math.max(1, o.runs ?? 2);
   const scenes = BENCH_SCENES.filter((s) => !o.scenes || o.scenes.includes(s.id));
   const out: SceneResult[] = [];
   for (const scene of scenes) {
-    let best: SceneResult | null = null;
+    const all: SceneResult[] = [];
     for (let r = 0; r < runs; r++) {
       o.log?.(`${scene.id}: run ${r + 1} of ${runs}…`);
-      const res = runScene(scene);
-      if (!best) best = res;
-      else {
-        if (res.fingerprint !== best.fingerprint) throw new Error(`${scene.id}: runs differ (not deterministic)`);
-        for (const k of ["total", ...SECTIONS] as const) best.ms[k] = Math.min(best.ms[k], res.ms[k]);
-      }
+      all.push(runScene(scene));
     }
-    out.push(best!);
+    out.push(minOfRuns(all));
   }
   return { version: 1, commit: o.commit ?? "unknown", date: new Date().toISOString(), machine: machine(), runs, scenes: out };
+}
+
+/**
+ * Per-step budgets (ms per 1/120 s physics step, Spec 18 v1.2), on the reference machine (the
+ * baseline's, an Apple M5). Spec 00's mid-range laptop is taken as half its speed, so these are
+ * half of what that laptop may spend. Budgets are grouped by the thread the work runs on in the
+ * app: the main thread (town damage and debris, shared with rendering), the heavy-debris worker
+ * and the detail-zone workers.
+ */
+export const BENCH_BUDGET = {
+  /** Main thread: 6 ms of each 16.7 ms frame on the mid-range laptop (two steps), the rest for
+   *  rendering → 1.5 ms per step here. */
+  main: { sections: ["damage", "debris", "other"] as const, ms: 1.5 },
+  /** Heavy-debris worker: real time with half its frame spare → 4 ms per step here. */
+  heavy: { sections: ["heavy"] as const, ms: 4 },
+  /** Detail zone (all its houses, one engine in the bench): real time on the mid-range laptop's
+   *  workers → 4 ms per step here (the app spreads it over its workers). */
+  detail: { sections: ["detail"] as const, ms: 4 },
+} as const;
+export type BudgetGroup = keyof typeof BENCH_BUDGET;
+
+export interface BudgetUse {
+  scene: string;
+  group: BudgetGroup;
+  ms: number;
+  budget: number;
+  over: boolean;
+}
+
+/** Each scene's spend per budget group, and whether it's over. */
+export function budgetUse(r: BenchReport): BudgetUse[] {
+  const out: BudgetUse[] = [];
+  for (const s of r.scenes)
+    for (const g of Object.keys(BENCH_BUDGET) as BudgetGroup[]) {
+      const b = BENCH_BUDGET[g];
+      const ms = b.sections.reduce((a, k) => a + s.ms[k], 0);
+      if (g === "detail" && ms === 0) continue;
+      out.push({ scene: s.id, group: g, ms, budget: b.ms, over: ms > b.ms });
+    }
+  return out;
 }
 
 export function machine(): BenchReport["machine"] {
@@ -209,6 +257,8 @@ export function formatReport(r: BenchReport, cmp?: Comparison): string {
       lines.push(`  baseline   ${(["total", ...SECTIONS] as const).map((k) => { const c = ch(k); return c ? f(c.base) : "      –"; }).join(" ")}`);
       lines.push(`  change     ${(["total", ...SECTIONS] as const).map((k) => { const c = ch(k); return c ? `${c.change >= 0 ? "+" : ""}${Number.isFinite(c.change) ? (c.change * 100).toFixed(0) : "∞"}%${c.flagged ? "!" : ""}`.padStart(7) : "      –"; }).join(" ")}`);
     }
+    const use = budgetUse({ ...r, scenes: [s] });
+    lines.push(`  budget     ${use.map((u) => `${u.group} ${u.ms.toFixed(2)}/${u.budget} ms${u.over ? ` (${(u.ms / u.budget).toFixed(1)}× over)` : ""}`).join(", ")}`);
     const c = s.counts;
     lines.push(`  end state: ${c.flying} flying, ${c.resting} resting, ${c.heavy} heavy bodies, ${c.damaged} houses damaged, ${c.detailed} detailed`);
   }

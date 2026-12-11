@@ -494,7 +494,9 @@ export function createSim(
       t0 = t1;
     }
     if (damageStep) {
+      debris.beginSpawns();
       world.update(dt * DAMAGE_STEP_INTERVAL, pre.tornado, pre.terrain, pre.time, (b, rec) => debris.spawnFrom(b, rec));
+      debris.endSpawns();
     }
     if (T) {
       const t1 = performance.now();

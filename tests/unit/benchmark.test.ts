@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { SIM_DEFAULTS } from "../../src/config/sim";
-import { BENCH_FLAG, BENCH_SCENES, compareReports, machine, runScene, SECTIONS } from "../../src/bench/bench";
+import { BENCH_BUDGET, BENCH_FLAG, BENCH_SCENES, budgetUse, compareReports, machine, minOfRuns, runScene, SECTIONS } from "../../src/bench/bench";
 import type { BenchReport, SceneResult } from "../../src/bench/bench";
 
 const SHORT = { warmupS: 0.5, measureS: 0.5 };
@@ -75,5 +75,35 @@ describe("Spec 18 — benchmark", () => {
     // The CLI writes exactly this shape (scripts/bench.ts).
     const cli = readFileSync(join(import.meta.dirname, "../../scripts/bench.ts"), "utf8");
     expect(cli).toMatch(/writeFileSync\(baselinePath, JSON\.stringify\(report/);
+  });
+
+  test("BENCH-06: budgets per thread group: main = damage + debris + other, heavy, detail (only where there's a detail zone); over when above", () => {
+    const r = report([result("ef4-town", { damage: 0.5, debris: 0.6, other: 0.3, heavy: 4.5, detail: 0 }), result("detail-core", { damage: 1, debris: 1, other: 0.1, detail: 3 })]);
+    const use = budgetUse(r);
+    const at = (s: string, g: string) => use.find((u) => u.scene === s && u.group === g);
+    expect(at("ef4-town", "main")!.ms).toBeCloseTo(1.4, 9);
+    expect(at("ef4-town", "main")!.over).toBe(false);
+    expect(at("ef4-town", "heavy")!.over).toBe(true);
+    expect(at("ef4-town", "detail")).toBeUndefined();
+    expect(at("detail-core", "main")!.over).toBe(true);
+    expect(at("detail-core", "detail")!.budget).toBe(BENCH_BUDGET.detail.ms);
+    // Every section but the total is in exactly one group.
+    const grouped = Object.values(BENCH_BUDGET).flatMap((g) => [...g.sections]).sort();
+    expect(grouped).toEqual([...SECTIONS].sort());
+  });
+
+  test("BENCH-07: A/B runs combine as the minimum per section, refuse runs whose physics differ, and compare like a baseline", () => {
+    const a = minOfRuns([result("ef4-town", { total: 12, damage: 3 }), result("ef4-town", { total: 11, damage: 3.5 })]);
+    expect(a.ms.total).toBe(11);
+    expect(a.ms.damage).toBe(3);
+    expect(() => minOfRuns([result("ef4-town", {}), result("ef4-town", {}, "bbbb")])).toThrow(/not deterministic/);
+    const b = minOfRuns([result("ef4-town", { total: 9, damage: 2 })]);
+    const c = compareReports(report([a]), report([b]));
+    expect(c.changes.find((x) => x.section === "total")!.deltaMs).toBeCloseTo(-2, 9);
+    expect(c.flagged).toEqual([]);
+    // The CLI interleaves the two checkouts and alternates which runs first (scripts/bench-ab.ts).
+    const cli = readFileSync(join(import.meta.dirname, "../../scripts/bench-ab.ts"), "utf8");
+    expect(cli).toMatch(/\["b", "a"\]/);
+    expect(cli).toMatch(/minOfRuns/);
   });
 });

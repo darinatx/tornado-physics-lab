@@ -502,7 +502,7 @@ export class DebrisField {
       this.massBySource.set(b.id, (this.massBySource.get(b.id) ?? 0) + m);
       // Roof pieces that failed in uplift always leave; others drop as rubble if the wind
       // can't move them, or if the active pool is completely full of flying pieces.
-      const poolFull = this.pieces.length >= this.cap && !this.pieces.some((q) => q.resting);
+      const poolFull = this.poolFull();
       // Heavy pieces are rigid bodies (Spec 04 v2.0): from where they fell, or moving.
       // They fall from where the component stood, never placed where they'd land (v2.4): a wall
       // or garage door tips about its base edge (top edge at HEAVY.toppleSpeed: ω = (s/h)·(up × d),
@@ -600,20 +600,79 @@ export class DebrisField {
     return f.up > f.weight || f.drag > DEBRIS.holdFriction * Math.max(f.weight - f.up, 0);
   }
 
+  /**
+   * A damage pass's spawns (Spec 04 v2.11): between `beginSpawns` and `endSpawns` the only change
+   * to which pooled pieces rest is `add` handing the oldest resting one to the debris field (new
+   * pieces start out flying, rubble goes straight to the field), so the resting pieces are
+   * listed once, oldest first, instead of the whole pool being scanned for every new piece.
+   * Same choices as the scan, in the same order.
+   */
+  beginSpawns(): void {
+    this.spawning = this.listResting;
+    this.restQ = null;
+  }
+  endSpawns(): void {
+    this.spawning = false;
+    this.restQ = null;
+  }
+  /** Off: scan the pool for every new piece, as before v2.11 (DEB-33 compares the two). */
+  listResting = true;
+  private spawning = false;
+  private restQ: { list: { i: number; p: Piece }[]; head: number; rigidResting: number } | null = null;
+
+  /** The pass's resting pieces, oldest first (ties: lowest index, as the scan picks). */
+  private restingQueue(): { list: { i: number; p: Piece }[]; head: number; rigidResting: number } {
+    if (this.restQ) return this.restQ;
+    const list: { i: number; p: Piece }[] = [];
+    let rigidResting = 0;
+    this.pieces.forEach((q, i) => {
+      if (!q.resting) return;
+      if (q.rigid) rigidResting++;
+      else if (q.restedAt < Infinity) list.push({ i, p: q });
+    });
+    list.sort((a, b) => a.p.restedAt - b.p.restedAt || a.i - b.i);
+    return (this.restQ = { list, head: 0, rigidResting });
+  }
+
+  /** The oldest pooled piece resting outside the heavy world, still in place, or −1. */
+  private oldestResting(take: boolean): number {
+    if (!this.spawning) {
+      let oldest = -1;
+      let t = Infinity;
+      this.pieces.forEach((q, i) => {
+        if (q.resting && !q.rigid && q.restedAt < t) {
+          t = q.restedAt;
+          oldest = i;
+        }
+      });
+      return oldest;
+    }
+    const Q = this.restingQueue();
+    while (Q.head < Q.list.length) {
+      const { i, p } = Q.list[Q.head]!;
+      if (this.pieces[i] === p && p.resting && !p.rigid) {
+        if (take) Q.head++;
+        return i;
+      }
+      Q.head++;
+    }
+    return -1;
+  }
+
+  /** The pool is at its cap and every piece in it is flying. */
+  private poolFull(): boolean {
+    if (this.pieces.length < this.cap) return false;
+    if (!this.spawning) return !this.pieces.some((q) => q.resting);
+    return this.restingQueue().rigidResting === 0 && this.oldestResting(false) < 0;
+  }
+
   private add(p: Piece): void {
     if (this.pieces.length < this.cap) {
       this.pieces.push(p);
       return;
     }
     // Freeze the oldest resting piece into the debris field (never erase it).
-    let oldest = -1;
-    let t = Infinity;
-    this.pieces.forEach((q, i) => {
-      if (q.resting && !q.rigid && q.restedAt < t) {
-        t = q.restedAt;
-        oldest = i;
-      }
-    });
+    const oldest = this.oldestResting(true);
     if (oldest < 0) {
       this.stats.skipped++;
       this.massSkipped += p.def.mass * p.represents;
