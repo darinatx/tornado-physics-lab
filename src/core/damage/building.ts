@@ -201,7 +201,8 @@ export function degreeOfDamage(b: Building): number {
   if (bayFrac >= 1 / 3 - 1e-9) dod = 6;
   if (panelFrac >= 0.5) dod = 7;
   if (panelFrac >= 0.75 && partsDown === b.partitions.length) dod = 8;
-  if (panelFrac === 1 && partsDown === b.partitions.length && b.coreRoom.failed) dod = 9;
+  // (Once the small interior room is down too, the stubs left are DI 2's "all walls collapsed".)
+  if (panelFrac >= 0.75 && partsDown === b.partitions.length && b.coreRoom.failed) dod = 9;
   return dod;
 }
 

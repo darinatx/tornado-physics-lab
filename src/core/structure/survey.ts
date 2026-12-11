@@ -104,7 +104,9 @@ export function surveyDetail(
     });
     if (!onSlab) return 10;
   }
-  if (frames.lost === frames.all && walls.lost === walls.all) return 9;
+  // DOD 8 is "most walls collapsed except small interior rooms": once the core room is down
+  // as well, what still stands is exterior stubs, DI 2's "all walls collapsed" (Spec 03 v2.8).
+  if (frames.frac >= 0.75 && walls.lost === walls.all) return 9;
   if (frames.frac >= 0.75 && ordinaryWalls.lost === ordinaryWalls.all) return 8;
   if (frames.frac >= 0.5) return 7;
   if (count((m) => m.kind === "rafterPair").frac >= 1 / 3) return 6;

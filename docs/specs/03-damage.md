@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.7) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.8) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -106,8 +106,8 @@ A house's DOD is the highest of these that holds, judged the way a surveyor woul
 | 5 | the house has shifted off its foundation |
 | 6 | ≥ 1/3 of roof bays removed |
 | 7 | ≥ 50% of exterior wall panels down |
-| 8 | ≥ 75% of exterior panels and both partitions down (the core room may stand) |
-| 9 | all exterior panels, both partitions and the core room down |
+| 8 | ≥ 75% of exterior panels and both partitions down, the core room standing ("except small interior rooms") |
+| 9 | ≥ 75% of exterior panels, both partitions and the core room down (the exterior stubs left are "all walls collapsed") |
 | 10 | slab swept clean |
 
 ### Calibration
@@ -282,6 +282,9 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
 
 ## Changelog
 
+- v2.8 (2026-12-10, slice A demo): DOD 9 once the core room is down with ≥ 75% of the exterior
+  panels; a house with no interior rooms left but a wall stub standing read DOD 8, whose DI 2
+  text is "except small interior rooms" (the user saw it in the lab).
 - v2.7 (Phase 11 slice A): Spec 14's parts (veneer, porch, chimney, gutters, condenser, fence)
   with engineering capacities; survey DOD for veneer, gutters, chimney and porch (DI 2's
   wording). DMG-09 and DMG-16 still pass unchanged.

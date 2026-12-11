@@ -197,6 +197,12 @@ describe("Spec 09 slice B — detail zone", () => {
     expect(dod(lose(att(), (m) => m.kind === "wallFrame", 0.5))).toBe(7);
     const eight = lose(lose(att(), (m) => m.kind === "wallFrame", 0.75), (m) => m.kind === "partition" && !plan[m.wall!]!.core);
     expect(dod(eight)).toBe(8);
+    // DOD 8 is "except small interior rooms": with the core room down too, the few exterior
+    // stubs left standing make it DOD 9 (all walls collapsed), not 8.
+    const stubs = lose(lose(att(), (m) => m.kind === "wallFrame", 0.9), (m) => m.kind === "partition");
+    expect(dod(stubs)).toBe(9);
+    // Under 75% of the frames down it stays DOD 7, core room or not.
+    expect(dod(lose(lose(att(), (m) => m.kind === "wallFrame", 0.5), (m) => m.kind === "partition"))).toBe(7);
     expect(dod(lose(lose(att(), (m) => m.kind === "wallFrame"), (m) => m.kind === "partition"))).toBe(9);
     const none = f.members.map(() => false);
     expect(dod(none, intact, () => ({ x: 0, y: 0.5, z: 0 }))).toBe(9); // debris still on the slab

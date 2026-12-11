@@ -1,6 +1,6 @@
 # Spec 09 — Structural Physics (Detail Zone)
 
-Status: Approved (v0.20) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
+Status: Approved (v0.21) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
 
 ## Purpose
 
@@ -353,8 +353,8 @@ members:
 | 5 | not represented (the wall frames aren't tied into one box that could slide off the slab); reached with DOD 6 |
 | 6 | ≥ 1/3 of rafter pairs gone |
 | 7 | ≥ 50% of wall frames down |
-| 8 | ≥ 75% of wall frames down and every interior wall except the bathroom's |
-| 9 | every wall frame and interior wall down |
+| 8 | ≥ 75% of wall frames down and every interior wall but the bathroom's, which stands |
+| 9 | ≥ 75% of wall frames down and every interior wall, the bathroom's included |
 | 10 | slab swept clean: every member gone and nothing resting on the slab |
 
 **Worker and timing.** The shared world runs in a Web Worker at 60 Hz (every second step of
@@ -602,6 +602,8 @@ unchanged.
 
 ## Changelog
 
+- v0.21 (2026-12-10): survey DOD 9 once the bathroom is down with ≥ 75% of the frames
+  (Spec 03 v2.8).
 - v0.20 (Phase 11 slice A): level 2 (Spec 14); resting pieces also wake when the wind would
   tip them over.
 - v0.18: stud bending (STR-36) and walls framed at 16 in. on center; roof sheathing 4.9 kPa (test
