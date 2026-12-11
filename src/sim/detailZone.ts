@@ -201,7 +201,8 @@ export class DetailEngine {
   /** The engine's copies of the houses around the zone (never the sim's objects), a grid of
    *  them for light pieces, and a version per house that increases with each new state. */
   private readonly town = new Map<number, Building>();
-  private readonly townGrid = new Map<string, Building[]>();
+  /** Grid cell (numeric key: no string per lookup, Spec 18 slice P) → houses near it. */
+  private readonly townGrid = new Map<number, Building[]>();
   private readonly townIndex = new Map<Building, number>();
   private readonly townVersion = new Map<number, number>();
   /** Per physics group: the version of each house its stand-ins were built from. */
@@ -210,7 +211,7 @@ export class DetailEngine {
   constructor(private readonly buildings: readonly Building[]) {}
 
   private townNear = (x: number, z: number): readonly Building[] =>
-    this.townGrid.get(`${Math.floor(x / CITY.cell)},${Math.floor(z / CITY.cell)}`) ?? NONE;
+    this.townGrid.get(cellKey(Math.floor(x / CITY.cell), Math.floor(z / CITY.cell))) ?? NONE;
 
   /** Apply house states from the sim (Spec 10 v0.6). */
   private applyTown(states: readonly TownState[]): void {
@@ -223,7 +224,7 @@ export class DetailEngine {
         const r = Math.hypot(c.width, c.depth) / 2 + 3;
         for (let i = Math.floor((c.x - r) / CITY.cell); i <= Math.floor((c.x + r) / CITY.cell); i++)
           for (let j = Math.floor((c.z - r) / CITY.cell); j <= Math.floor((c.z + r) / CITY.cell); j++) {
-            const k = `${i},${j}`;
+            const k = cellKey(i, j);
             const list = this.townGrid.get(k);
             if (list) list.push(c);
             else this.townGrid.set(k, [c]);
@@ -250,8 +251,9 @@ export class DetailEngine {
     sw.ensureTown = (x, z) => {
       for (const c of this.townNear(x, z)) {
         const i = this.townIndex.get(c)!;
-        if (sw.townColliders.has(i) || sw.houses.some((h) => h.building.id === c.id)) continue;
-        if (Math.hypot(x - c.x, z - c.z) > Math.hypot(c.width, c.depth) / 2 + 30) continue;
+        // (Cheapest test first: the same houses pass.)
+        if (sw.townColliders.has(i) || Math.hypot(x - c.x, z - c.z) > Math.hypot(c.width, c.depth) / 2 + 30) continue;
+        if (sw.houses.some((h) => h.building.id === c.id)) continue;
         build(i, c);
       }
     };
@@ -496,6 +498,8 @@ export class DetailEngine {
   }
 }
 
+/** A grid cell's key (cells within ±32,768 of the origin). */
+const cellKey = (i: number, j: number) => (i + 32768) * 65536 + (j + 32768);
 const NONE: readonly Building[] = [];
 
 function removedFlags(ids: number[], into: boolean[]): boolean[] | undefined {

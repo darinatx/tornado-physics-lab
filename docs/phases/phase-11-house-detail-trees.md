@@ -213,3 +213,14 @@ Done:
   Spec 18 v1.3: the main-thread budget group becomes the sim worker's (4 ms per step);
   `ef4-town`'s sim group, 3.5 ms, is now within budget. The main thread's frame-applying cost
   is checked in the browser against 3 ms a frame.
+
+Detail zone (`detail-core`, 54.5 ms per step against a 4 ms budget: 13.6× over). Counted per
+1/120 s step: each detailed house carries ~320 light pieces and ~7,100 of the zone's are moving
+at any step. Light pieces cost 36 of the zone's 57 ms (swept-box casts 10 ms, overlap checks
+8 ms, flight 14 ms); the Rapier step ~15 ms; wind on members 8 ms; loads 5 ms. 86% of the moving
+light pieces are in the air far from their own house (median 116 m), still stepped and swept
+by the detail engine against stand-ins of the town's houses.
+- Exact fixes (no string keys per query, cheapest test first in `ensureTown`): same
+  fingerprint, −1% (noise on a busy machine). Kept; they cost nothing.
+- Open: hand far-flung light pieces to the town debris field (estimated −35 to −55% of the
+  zone), fewer detailed houses (user's call), or both.

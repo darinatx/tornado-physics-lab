@@ -514,7 +514,18 @@ export class StructureWorld {
     return hit;
   }
 
+  /** Query boxes by the piece's dims array and shrink (no key string per query, slice P). */
+  private readonly boxByDims = new WeakMap<object, Map<number, RAPIER.Cuboid>>();
   private boxOf(p: Piece, shrink: number): RAPIER.Cuboid {
+    let byShrink = this.boxByDims.get(p.def.dims);
+    const hit = byShrink?.get(shrink);
+    if (hit) return hit;
+    const shape = this.boxFor(p, shrink);
+    if (!byShrink) this.boxByDims.set(p.def.dims, (byShrink = new Map()));
+    byShrink.set(shrink, shape);
+    return shape;
+  }
+  private boxFor(p: Piece, shrink: number): RAPIER.Cuboid {
     const [L, W, T] = p.def.dims;
     const h = [L / 2, T / 2, W / 2].map((v) => Math.max(v - shrink, Math.min(v, 0.001)));
     const key = h.join(",");
