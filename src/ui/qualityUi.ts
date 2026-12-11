@@ -5,7 +5,7 @@
  */
 import type GUI from "lil-gui";
 import { QUALITY_TIERS } from "../config/render";
-import { QualityController, type TierName } from "../render/quality";
+import { median, QualityController, type TierName } from "../render/quality";
 import type { SimRenderer } from "../render/renderer";
 import { stormParams } from "../render/storm/stormLayer";
 
@@ -24,6 +24,8 @@ export interface QualityUi {
   readonly controller: QualityController;
   /** A drawn frame of `ms`, ending at `t` (s): feeds the frame test and the governor. */
   frame(t: number, ms: number): void;
+  /** Over the last 2 s: drawn frames per second and the median frame cost (Diagnostics). */
+  stats(): { fps: number | null; frameMs: number | null };
 }
 
 export function installQuality(view: SimRenderer, display: GUI, coarse: boolean): QualityUi {
@@ -36,16 +38,25 @@ export function installQuality(view: SimRenderer, display: GUI, coarse: boolean)
       applyTier(view, controller.tier);
       label();
     });
-  ctl.domElement.parentElement?.setAttribute(
+  ctl.domElement.setAttribute(
     "title",
     "How finely the scene is drawn: resolution, cloud detail and dust. Never changes the simulation. Auto keeps the frame rate on phones and tablets; with a mouse it stays High.",
   );
   const label = () => ctl.name(pick.quality === "auto" ? `Quality (now ${LABEL[controller.tier]})` : "Quality");
   label();
   applyTier(view, controller.tier);
+  const recent: { t: number; ms: number }[] = [];
   return {
     controller,
+    stats() {
+      const now = performance.now() / 1000;
+      while (recent.length && recent[0]!.t < now - 2) recent.shift();
+      if (recent.length < 2) return { fps: null, frameMs: null };
+      return { fps: recent.length / 2, frameMs: median(recent.map((r) => r.ms)) };
+    },
     frame(t, ms) {
+      recent.push({ t, ms });
+      if (recent.length > 600) recent.shift();
       const c = controller.sample(t, ms);
       if (c) {
         applyTier(view, c);

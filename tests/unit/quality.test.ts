@@ -297,3 +297,50 @@ describe("Spec 21 — device robustness", () => {
     expect(tally.bytes()).toBe(0);
   });
 });
+
+describe("Spec 21 — diagnostics", () => {
+  test("MOB-18: the diagnostics give every field with units, rounded, and 'unknown' where the browser is silent", async () => {
+    const { diagnosticsText, deviceFromUA } = await import("../../src/ui/diagnostics");
+    const full = diagnosticsText({
+      device: "iPhone; CPU iPhone OS 17_5 like Mac OS X",
+      viewport: { w: 390, h: 844 },
+      dpr: 3,
+      buffer: { w: 780, h: 1688 },
+      mode: "compact",
+      coarse: true,
+      gpu: "Apple GPU",
+      fps: 29.7,
+      frameMs: 21.349,
+      tier: "medium",
+      auto: true,
+      gpuBytes: 140.4 * 2 ** 20,
+      simRate: 0.9849,
+      speed: 1,
+    });
+    expect(full).toBe(
+      [
+        "Device: iPhone; CPU iPhone OS 17_5 like Mac OS X",
+        "Screen: 390 × 844 CSS px at 3×; drawn 780 × 1688 px",
+        "Layout: compact, touch",
+        "GPU: Apple GPU",
+        "Frames: 30 fps; frame cost 21.3 ms (median)",
+        "Quality: Medium (Auto)",
+        "GPU memory: 140 MB",
+        "Sim rate: 0.98× real time (speed 1×)",
+      ].join("\n"),
+    );
+    const bare = diagnosticsText({
+      device: null, viewport: { w: 1280, h: 800 }, dpr: 1.5, buffer: null, mode: "wide", coarse: false, gpu: null,
+      fps: null, frameMs: null, tier: "high", auto: false, gpuBytes: null, simRate: null, speed: 2,
+    });
+    expect(bare).toContain("Device: unknown");
+    expect(bare).toContain("at 1.5×; drawn unknown");
+    expect(bare).toContain("GPU: unknown");
+    expect(bare).toContain("Frames: unknown; frame cost unknown");
+    expect(bare).toContain("Quality: High (chosen)");
+    expect(bare).toContain("GPU memory: unknown");
+    expect(bare).toContain("Sim rate: unknown");
+    expect(deviceFromUA("Mozilla/5.0 (Linux; Android 14; Pixel 7a) AppleWebKit/537.36")).toBe("Linux; Android 14; Pixel 7a");
+    expect(deviceFromUA("curl")).toBeNull();
+  });
+});

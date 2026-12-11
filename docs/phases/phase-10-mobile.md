@@ -192,3 +192,23 @@ Final (`phase-10-done`): validation run in its own session, every backlog item f
     baseline, as in slices A and B. Baseline not updated.
   - `npm run verify:fast` passes: typecheck, 319 unit tests, and the trace (Spec 21: 17 of 17
     criteria tested).
+- **D — Devices and profile, prep (2026-12-10).** Spec 21 v1.4.
+  - The user doesn't know their phone and tablet models, so the app reports what slice D
+    needs itself: **Display → Diagnostics** (`src/ui/diagnostics.ts`, MOB-18): device and OS
+    from the user agent, viewport and pixel ratio, drawing buffer, layout mode and pointer, GPU
+    name, drawn fps and median frame cost, quality tier (Auto or chosen), GPU memory, sim rate.
+    A Copy button copies it. A screenshot or the copied text from each device is the
+    measurement.
+  - Fixed on the way: the Quality menu's help text sat on the whole Display folder, and on touch
+    its ⓘ was missing (the help buttons were added before the menu existed).
+  - Checked at 375 × 812 in emulation: the readout fills in and fits the sheet; layout audit
+    clean.
+  - Benchmark: `ef4-town` 9.55, `detail-core` 60.21 ms per step, the same fingerprints
+    (`5c3b9655`, `f42cb23d`): physics unchanged (this change is UI only). Within this phase's
+    spread for unchanged physics (`ef4-town` 8.30 to 9.87, `detail-core` 55.0 to 60.2); the
+    flags are against the old baseline. Baseline not updated.
+  - Checks: typecheck, trace (Spec 21: 18 of 18) and all 320 unit tests pass. Two of three
+    `verify:fast` runs ended with a Vitest "Timeout calling onTaskUpdate" error and one file
+    counted as failed, with every test passing; the third run was clean. That's the test
+    runner's worker missing a progress message during the long physics tests, not a failing
+    test. If it keeps happening it's worth a backlog item (the runner's RPC timeout).

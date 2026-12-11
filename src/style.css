@@ -786,3 +786,32 @@ body:not(.readout-expanded).mode-landscape .readout > :not(.ef):not(.speed):not(
   font: 600 14px system-ui, sans-serif;
   pointer-events: none;
 }
+
+/* Display → Diagnostics (Spec 21 v1.4). */
+.diag {
+  padding: 6px 8px 8px;
+}
+.diag-text {
+  margin: 0 0 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: 11px/1.45 ui-monospace, Menlo, monospace;
+  color: #c3ccd6;
+  user-select: text;
+}
+.pointer-coarse .diag-text {
+  font-size: 12px;
+}
+.diag-copy {
+  font: inherit;
+  color: #c3ccd6;
+  background: #2a323d;
+  border: 0;
+  border-radius: 4px;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+.pointer-coarse .diag-copy {
+  min-height: 44px;
+  min-width: 88px;
+}

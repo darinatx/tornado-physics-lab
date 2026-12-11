@@ -11,9 +11,10 @@ import { createWorkerHeavy } from "./sim/heavyBackend";
 import { initRapier } from "./sim/structureWorld";
 import { createPanel } from "./ui/params";
 import { mountStormPanel } from "./ui/stormPanel";
-import { installLayout, isCoarse } from "./ui/layoutDom";
+import { addTouchHelp, installLayout, isCoarse } from "./ui/layoutDom";
 import { FrameClock } from "./ui/frameClock";
 import { installQuality } from "./ui/qualityUi";
+import { deviceFromUA, installDiagnostics } from "./ui/diagnostics";
 import { QUALITY } from "./config/render";
 import { exportFile } from "./ui/share";
 import { bindTouch } from "./ui/touch";
@@ -262,6 +263,29 @@ const coarse = isCoarse();
 const clock = new FrameClock(coarse ? 1000 / QUALITY.targetFpsTouch : 0);
 document.addEventListener("visibilitychange", () => clock.setHidden(document.visibilityState === "hidden"));
 const quality = installQuality(view, panel.display, coarse);
+// Display → Diagnostics: the device's measurements, for the real-device checks (Spec 21 v1.4)
+installDiagnostics(panel.display, () => {
+  const st = quality.stats();
+  const l = document.body.className.match(/mode-(\w+)/);
+  return {
+    device: deviceFromUA(navigator.userAgent),
+    viewport: { w: window.innerWidth, h: window.innerHeight },
+    dpr: window.devicePixelRatio,
+    buffer: view.bufferSize(),
+    mode: l ? l[1]! : "unknown",
+    coarse,
+    gpu: view.gpuName(),
+    fps: st.fps,
+    frameMs: st.frameMs,
+    tier: quality.controller.tier,
+    auto: quality.controller.mode === "auto",
+    gpuBytes: view.gpuBytes(),
+    simRate: simRate.rate,
+    speed: panel.speed,
+  };
+});
+// (the layout added ⓘ help before Quality existed)
+if (coarse) addTouchHelp(panel.display.domElement);
 // a lost WebGL context, back: the storm rebuilds its bakes and clouds (MOB-13)
 view.onContextRestored(() => stormParams.restore?.());
 

@@ -70,6 +70,9 @@ export interface SimRenderer {
   setQuality(q: QualitySettings): void;
   /** Bytes of textures and render targets on the GPU now (MOB-17). */
   gpuBytes(): number;
+  /** The GPU's name where the browser tells it, and the drawing buffer's size (Diagnostics). */
+  gpuName(): string | null;
+  bufferSize(): { w: number; h: number };
   /** Called once after a lost WebGL context is restored, before the next draw (MOB-13). */
   onContextRestored(cb: () => void): void;
   setLayers(l: Layers): void;
@@ -574,6 +577,16 @@ export function createRenderer(
     },
     gpuBytes() {
       return gpuTally.bytes();
+    },
+    gpuName() {
+      const gl = renderer.getContext();
+      const ext = gl.getExtension("WEBGL_debug_renderer_info");
+      const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+      return typeof name === "string" && name ? name : null;
+    },
+    bufferSize() {
+      const v = renderer.getDrawingBufferSize(new THREE.Vector2());
+      return { w: v.x, h: v.y };
     },
     onContextRestored(cb) {
       restoredCbs.push(cb);

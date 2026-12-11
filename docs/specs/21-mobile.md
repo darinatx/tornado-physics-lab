@@ -1,6 +1,6 @@
 # Spec 21 — Mobile and touch
 
-Status: Approved (v1.3) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
+Status: Approved (v1.4) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
 feature reachable, scaled down on weaker devices). Technical choices are made below
 (CLAUDE.md rule 1).
 
@@ -183,6 +183,13 @@ silent change.
 - **Tablet:** a base iPad (A14, 10th generation) or an M1 iPad Air.
 - Checked on real devices through the dev server on the local network (`vite --host`); layout
   and touch logic also checked in the browser's device emulation.
+- **Whatever devices the user has** (v1.4): the user doesn't know their models, so the app
+  reports what matters itself. **Display → Diagnostics** shows one block of text: viewport
+  (CSS px) and pixel ratio, drawing-buffer size, layout mode and pointer, the GPU's name (where
+  the browser tells it), drawn frames per second and the median frame cost, the quality tier
+  and whether Auto chose it, GPU memory (the tally), and the sim rate (sim seconds per real
+  second against the speed setting). A Copy button copies it. A screenshot or the copied text
+  from the device is the slice D measurement.
 
 ## Interface
 
@@ -251,6 +258,8 @@ windows, 10 s between changes), target frame rates (60, 30 fps), the tier table.
 - **MOB-17**: The GPU-bytes tally is within 5% of the sum of the sizes of the textures and render
   targets the renderer creates, per tier, and drops when the tier goes down. (It counts at the
   WebGL calls that allocate them, so nothing the renderer creates is missed.)
+- **MOB-18**: The diagnostics text gives every field above with its unit, rounds to readable
+  precision, and says "unknown" for a GPU name or measurement the browser doesn't give.
 
 Checked on real devices (phase exit criteria and demo checklist, not unit tests): the 30 fps
 target held at the chosen tier on the reference phone and tablet in the default EF4 town pass
@@ -322,7 +331,14 @@ Made by Claude (CLAUDE.md rule 1).
     allocation calls counts everything three.js makes, including its own targets, without a
     list to keep in step.
 
+18. **A diagnostics readout instead of device names** (v1.4): the user doesn't know their phone's
+    and tablet's models, and a model name wouldn't give the frame cost, tier or memory anyway;
+    the device reports them itself.
+
 ## Changelog
+
+- v1.4 (2026-12-10, slice D prep): Display → Diagnostics, a readout of the device's measurements
+  for the real-device checks (MOB-18), since the user's device models aren't known.
 
 - v1.3 (2026-12-10, slice C): the tier table lists the renderer's real knobs (no rain particles,
   shadow maps or GPU radar image exist); MOB-12 is about dust only, with size taking over once
