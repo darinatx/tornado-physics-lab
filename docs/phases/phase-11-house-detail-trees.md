@@ -24,7 +24,10 @@ when the budget allows, and as matching debris in the component model everywhere
   the lab.
 - **D — Validation and cost:** DI 2 at level 2 (HSE-09), DI 27/28 (TREE-04), Virot (TREE-05),
   alignment (HSE-10) and the Phase 4 calibration rerun with the treed roughness, zero
-  pass-through, cost (HSE-13, TREE-10); decide the town detail zone's level.
+  pass-through, cost (HSE-13, TREE-10); decide the town detail zone's level. Starts from the
+  slice A check below (user's call, 2026-12-10): level 2 reaches DOD 3–4 and 7 8–11% early
+  (truss heels at 93 mph vs 103 for rafters; wall frames down 8 mph sooner) and DOD 10 12% late
+  (brick rubble on the slab).
 
 ## Scope decisions (user, 2026-12-10)
 
