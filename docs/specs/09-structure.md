@@ -1,6 +1,6 @@
 # Spec 09 — Structural Physics (Detail Zone)
 
-Status: Approved (v0.21) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
+Status: Approved (v0.22) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
 
 ## Purpose
 
@@ -269,8 +269,8 @@ house hits the next house and those impacts load its connections like any other 
 Rows are separate worlds (see Detail zone performance).
 
 **Which houses.** The user picks a spot in town; until they do, there is no detail zone (the
-whole town runs on the component model at full speed). The N_max = 30 houses nearest that spot are the detail houses
-(about as many as can be torn apart at once near real time, ~1–2 ms each per step). Each
+whole town runs on the component model at full speed). The N_max = 12 houses nearest that spot are the detail houses
+(v0.22: the user's choice, for cost; 30 before, see Far pieces and a 12-house zone). Each
 enters the zone once the tornado's center is within R_enter = 4·R_max + 20 s × translation
 speed (well before it feels damaging wind, so the hand-off is normally invisible), nearest
 the tornado first and at most 3 per step (spreading the build cost). A house leaves the zone
@@ -448,6 +448,58 @@ workers there are. Pieces from one house still hit its side neighbours (10 m apa
 don't hit houses in other rows (41 m across the street, 69 m back to back) until Phase 6
 (debris impacts). The sim waits for the slowest worker under the same 0.25 s lead rule.
 
+### Far pieces and a 12-house zone (v0.22, Phase 11 slice P)
+
+Measured (one engine, the 30-house core passage, per 1/120 s sim step on the reference
+machine): the zone cost 54.5 ms against its 4 ms budget (Spec 18). Each house carried ~320
+light pieces; ~7,100 were moving at once, and light pieces cost 36 of the zone's 57 ms. 86% of
+the moving ones were far from their own house (median 116 m), still stepped at 60 Hz and swept
+by Rapier shape casts against stand-ins of the town's houses: what the town's debris field
+(Spec 04, Spec 10) already does for every other house's debris, at a fifth of the cost.
+
+**Far pieces go to the town's debris field.** In the town (the structure lab and the wind tunnel
+have no town field and keep every piece), a light piece whose center is farther than
+15 m (horizontally) outside every detailed house of its physics group (its distance from the
+house's center, less half the house's diagonal) leaves the detail zone. Out there the detail
+engine knows nothing the town's model doesn't: the only thing it models better is its own
+group's detailed members, and those are behind it. Each house counts the pieces it hands off by
+member kind (siding, shingle, stud, ...): the first of every 8 goes on in the town's field
+standing for 8 (Spec 04 representative pieces, `represents` = 8), the other 7 end there. This
+is the town's own resolution (a component house sheds tens of representative pieces; a detailed
+one ~320 loose members). The piece keeps its shape, mass (and the small goods it holds,
+Spec 14), position, velocity, orientation, spin sense, gust and lift roll; it is drawn as the
+town's debris (a box of its size, in its member's color). Its members are lost to the house
+(counted as "to the town field"). It goes on hitting houses through the town's model, the
+detailed ones included (Spec 10 slice B).
+
+**No lost time.** The sim reads detail results only once they are certain to be in (0.25 s
+behind, the lead rule), so a piece handed off at detail step n joins the town's field later.
+The field steps it forward by itself through the detail steps it missed, with the tornado as
+it was at each (the loop keeps the states it sent), before it joins the regular step: it is
+where it would have been, as if it had been in the town's field all along.
+
+**Cost.** Removes ~85% of the zone's light-piece work (shape casts, overlap checks, flight);
+adds to the sim worker's debris step about one town piece for every 8 handed off (~0.9 µs per
+piece-step) plus the catch-up (~15 piece-steps once per kept piece). The pool's 3,000 cap still
+bounds the sim worker's debris cost.
+
+**Fewer houses.** The zone takes the 12 houses nearest the spot (the user's choice). The cost
+of everything else in the zone (Rapier, wind on members, load checks) scales with the houses
+being torn apart at once.
+
+Decisions:
+1. *Hand off by distance from the group's own detailed houses, 15 m clear.* Out there the town's
+   model is as realistic as the detail engine's (same flight model; houses as the town models
+   them); 15 m is more than a piece travels in the 0.25 s lead at 50 m/s, so one still near the
+   house is never handed off.
+2. *One in 8 kept, standing for 8, counted per house and member kind.* The town's own
+   representative resolution; counting per kind keeps each kind's mass right to within 7 pieces
+   a house. Keeping every piece would put ~6,000 more pieces on the sim worker (+5 ms a step,
+   past its budget and the pool's cap).
+3. *Catch up with the tornado as it was.* Extrapolating without wind would misplace a piece by
+   up to ~10 m; stepping with today's tornado would shift its wind by the tornado's 0.25 s move.
+4. *12 houses.* The user's choice, 2026-12-11, for cost.
+
 ## Interface
 
 ```ts
@@ -522,7 +574,7 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
   members and colliders as one built at once.
 - **STR-29**: Each street row is its own physics group; the same run with the groups spread
   over 1 or 3 workers gives identical results.
-- **STR-30** *(validation)*: Over a 30-house core passage, the costliest physics group's
+- **STR-30** *(validation)*: Over a full-zone core passage (12 houses since v0.22), the costliest physics group's
   detail step averages under 16 ms (real time when groups run in parallel).
 - **STR-31**: Roof follow-through: the along-ridge roof pressure is measured from the windward
   edge of the roof still standing (the last rafter pair before a gap of more than 1.5 bays, or
@@ -557,6 +609,16 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
 - **STR-37**: Tornado roof pressures: in a tornado the external part of every roof member's net
   pressure (decks and shingles, area-averaged and local) is 1.15× its straight-line value; in the
   wind tunnel's flow it is 1×.
+- **STR-38**: A light piece more than 15 m outside every detailed house of its group leaves the
+  zone: the first of every 8 of a house's handed-off pieces of one member kind joins the town's
+  debris field standing for 8, with its shape, mass, goods, position, velocity, orientation,
+  spin sense, gust and lift roll; the other 7 end; their members are lost to the house. A piece
+  within 15 m is never handed off, and outside the town (the lab) none is.
+- **STR-39**: A handed-off piece joins the town's field where it would be had it been there from
+  the step it was handed off: stepped through the missed detail steps with the tornado of each
+  (same result as a piece launched at that step and stepped with the field), and the run is the
+  same with 1 or 3 detail workers.
+- **STR-40**: The detail zone takes the 12 houses nearest the spot.
 - **STR-08**: The structure world is deterministic: same houses and wind history → same
   failures.
 
@@ -602,6 +664,9 @@ unchanged.
 
 ## Changelog
 
+- v0.22 (2026-12-11, Phase 11 slice P, cost): far light pieces go to the town's debris field, one
+  in 8 standing for 8, caught up through the lead (STR-38, STR-39); the zone takes 12 houses
+  (STR-40, the user's choice). The 30-house zone cost 54.5 ms a step against a 4 ms budget.
 - v0.21 (2026-12-10): survey DOD 9 once the bathroom is down with ≥ 75% of the frames
   (Spec 03 v2.8).
 - v0.20 (Phase 11 slice A): level 2 (Spec 14); resting pieces also wake when the wind would

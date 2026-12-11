@@ -35,6 +35,7 @@ import { glassThreshold } from "../core/impact/impact";
 import { FIXED_GROUPS, SLAB_DEPTH } from "./townColliders";
 import { IMPACT } from "../config/impacts";
 import type { Piece } from "../core/debris/piece";
+import type { HandIn } from "../core/debris/field";
 import { tableAt } from "../core/terrain/roughness";
 import type { Terrain } from "../core/terrain/roughness";
 
@@ -221,6 +222,12 @@ export interface OpenedBox {
   mass: number;
 }
 
+/** A far light piece going on in the town's debris field (Spec 09 v0.22): `member` is its
+ *  first member (a fixed tiebreak for ordering). */
+export interface HandOff extends HandIn {
+  member: number;
+}
+
 export interface TownHit {
   house: number;
   plane: number;
@@ -266,6 +273,11 @@ export class StructureWorld {
   /** Boxes of small contents that opened this step (Spec 14 v1.3), for the sim to scatter as
    *  fines in the town's debris field: world position and velocity, and mass (kg). */
   readonly opened: OpenedBox[] = [];
+  /** Hand far light pieces to the town's debris field (Spec 09 v0.22): on in the town's detail
+   *  zone only (the lab and the wind tunnel have no town field to take them). */
+  handOff = false;
+  /** Light pieces handed to the town's debris field this step (Spec 09 v0.22), in order. */
+  readonly handed: HandOff[] = [];
 
   /** Rigid bodies' contact episodes with stand-ins, by body handle (Spec 10 v0.18). */
   private readonly bodyContacts = new Map<number, { contact?: Piece["contact"] }>();
@@ -2226,8 +2238,62 @@ export class DetailHouse {
         }
         this.lostMembers += lp.members.length;
         this.lostWhy["left the area"] = (this.lostWhy["left the area"] ?? 0) + lp.members.length;
-      }
+      } else if (this.sw.handOff && !p.resting && this.farFromGroup(p)) this.handOff(key, lp);
     }
+  }
+
+  /** Is a light piece more than DETAIL.handOffClearM outside every detailed house of its group
+   *  (Spec 09 v0.22)? */
+  private farFromGroup(p: Piece): boolean {
+    for (const h of this.sw.houses) {
+      const b = h.building;
+      const r = Math.hypot(b.width, b.depth) / 2 + DETAIL.handOffClearM;
+      const dx = p.pos.x - b.x;
+      const dz = p.pos.z - b.z;
+      if (dx * dx + dz * dz <= r * r) return false;
+    }
+    return true;
+  }
+
+  /** Pieces handed off so far, by member kind (one in DETAIL.handOffKeep goes on). */
+  private readonly handOffCount = new Map<string, number>();
+
+  /**
+   * A far light piece leaves the zone (Spec 09 v0.22): the first of every DETAIL.handOffKeep of
+   * this house's handed-off pieces of its member kind goes on in the town's debris field standing
+   * for that many; the rest end here. Its members are lost to the house either way.
+   */
+  private handOff(key: number, lp: LightPiece): void {
+    const p = lp.piece;
+    const first = lp.members[0]!;
+    const m0 = this.framing.members[first]!;
+    const n = this.handOffCount.get(m0.kind) ?? 0;
+    this.handOffCount.set(m0.kind, n + 1);
+    if (n % DETAIL.handOffKeep === 0) {
+      const goods = lp.members.length === 1 ? m0.content?.goods : undefined;
+      this.sw.handed.push({
+        member: first,
+        def: p.def,
+        pos: { ...p.pos },
+        vel: { ...p.vel },
+        q: [p.q[0], p.q[1], p.q[2], p.q[3]],
+        spin: p.spin,
+        liftRoll: p.liftRoll,
+        gust: { ...p.gust },
+        represents: DETAIL.handOffKeep,
+        ...(goods ? { goods } : {}),
+        ...(p.grounded ? { grounded: true } : {}),
+        color: p.color,
+        source: this.building.id,
+      });
+    }
+    this.light.delete(key);
+    for (const id of lp.members) {
+      this.lightOf.delete(id);
+      this.lost[id] = true;
+    }
+    this.lostMembers += lp.members.length;
+    this.lostWhy["to the town field"] = (this.lostWhy["to the town field"] ?? 0) + lp.members.length;
   }
 
   /**

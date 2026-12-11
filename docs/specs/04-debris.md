@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v2.11) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
+Status: Approved (v2.12) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
 
 ## Purpose
 
@@ -296,6 +296,17 @@ this to compute hit rates).
 
 Pieces start at rest; the local wind picks them up.
 
+### Pieces handed in from the detail zone (v2.12)
+
+The detail zone hands far light pieces to this field (Spec 09 v0.22) with their full state as of
+an earlier detail step (its results are read 0.25 s behind). The field steps such a piece by
+itself, every 1/60 s, from that step up to now, with the tornado as it was at each step (the
+same flight, ground, snag, bump and house-hit rules as a piece in the regular step; far pieces'
+every-other-step rule doesn't apply while catching up), then it joins the pool like a new spawn
+(the cap's rules apply; a skipped one is counted). A piece that is lofted, leaves the map or
+lodges while catching up is handled as in a regular step. Pieces are handed in in a fixed
+order (step, house, then position), so the draws don't depend on worker timing.
+
 ### Budget
 
 At most 3,000 pieces are simulated at once. When the pool is full, the oldest resting piece is
@@ -431,6 +442,9 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   10% over many draws), stops dead against its obstacle, stays pinned while pushed into it, and
   is free again once moving away from it or lifted 0.5 m clear.
 - **DEB-08**: Same seed and same failures → identical debris trajectories.
+- **DEB-34**: A piece handed in with its state at an earlier step and the tornado of each
+  missed step ends where the same piece launched at that step and stepped by the field reaches
+  (identical, with the field otherwise empty); it is caught up before it joins the pool.
 
 ## Simplifications / out of scope
 
@@ -443,6 +457,8 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v2.12 (2026-12-11, Phase 11 slice P): pieces handed in from the detail zone, caught up
+  through the missed steps with the tornado of each (DEB-34; Spec 09 v0.22).
 - v2.11 (2026-12-11, Phase 11 slice P, cost): a full pool was scanned twice for every piece a
   damage pass spawned (is anything resting; which is the oldest), ~6,000 checks a piece at the
   core of the EF4 town pass. The pass now lists the resting pieces once, oldest first (DEB-33);

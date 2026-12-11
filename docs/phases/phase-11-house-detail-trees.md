@@ -224,3 +224,11 @@ by the detail engine against stand-ins of the town's houses.
   fingerprint, −1% (noise on a busy machine). Kept; they cost nothing.
 - Open: hand far-flung light pieces to the town debris field (estimated −35 to −55% of the
   zone), fewer detailed houses (user's call), or both.
+- Done (user's choice, both): far light pieces go to the town's debris field, one in 8 standing
+  for 8, caught up through the 0.25 s lead with the tornado of each missed step (Spec 09 v0.22,
+  STR-38/39; Spec 04 v2.12, DEB-34), and the zone takes 12 houses (STR-40). bench:ab against
+  0d5879e (busy machine, load 2.6–5.6): `detail-core` 60.2 → 15.4 ms per step, its detail
+  section 53.8 → 10.2 (−81%; 2.6× its 4 ms budget, spread over the detail workers in the app);
+  sim worker 3.4 of 4 ms; `ef4-town` same fingerprint (68ded180), no section slower. In the app
+  (dev build): 12 houses torn apart, pieces handed off, no console errors. Baseline re-saved:
+  `detail-core` now runs 12 houses (Spec 18 v1.4).

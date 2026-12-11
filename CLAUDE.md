@@ -189,7 +189,7 @@ branches are squash-merged.
 - `npm run trace`: check that every acceptance criterion has a test
 - `npm run verify`: everything, validation tests included (the validation session runs it)
 - `npm run verify:fast`: typecheck + unit tests + trace (must pass at every gate)
-- `npm run bench`: two seeded scenes only (an EF4 town pass and the 30-house detail-zone core
+- `npm run bench`: two seeded scenes only (an EF4 town pass and the 12-house detail-zone core
   passage, each a short window around the core), ms per physics step by subsystem, compared
   with the saved baseline (end of every slice). Don't add scenes without the user's OK. Spec 18; `-- --save` makes a new
   baseline (only for an accepted, explained slowdown).

@@ -206,9 +206,16 @@ export const DETAIL = {
   enterLeadS: 20,
   /** …and leave once behind the tornado beyond exitRmax·R_max. */
   exitRmax: 6,
-  /** Houses detailed around the chosen spot (the most destroyed at once that still runs near
-   *  real time: ~1–2 ms per house per step while it's being torn apart). */
-  maxHouses: 30,
+  /** Houses detailed around the chosen spot (Spec 09 v0.22: the user's choice, for cost; the
+   *  zone's work scales with the houses being torn apart at once). */
+  maxHouses: 12,
+  /** A moving light piece farther than this (m, horizontally) outside every detailed house of
+   *  its group goes to the town's debris field (Spec 09 v0.22): more than it travels in the
+   *  0.25 s lead at 50 m/s. */
+  handOffClearM: 15,
+  /** One in this many handed-off pieces (per house and member kind) goes on, standing for this
+   *  many: the town's own representative resolution (Spec 09 v0.22). */
+  handOffKeep: 8,
   /** A house that left the zone freezes once its pieces rest, or after this long (s) once
    *  every piece has been down and only creeping for creepForS (s): under creepSpeed (m/s) and
    *  creepSpin (rad/s), with something under it (Spec 09 v0.15). A piece falling, toppling or

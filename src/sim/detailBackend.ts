@@ -81,6 +81,7 @@ export function mergeResults(rs: readonly DetailResult[]): DetailResult {
     ...(rs.some((r) => r.inspect) ? { inspect: rs.flatMap((r) => r.inspect ?? []) } : {}),
     townHits: rs.flatMap((r) => r.townHits),
     opened: rs.flatMap((r) => r.opened),
+    handed: rs.flatMap((r) => r.handed),
     ms: Math.max(...rs.map((r) => r.ms)),
     groupMs: Math.max(...rs.map((r) => r.groupMs)),
   };

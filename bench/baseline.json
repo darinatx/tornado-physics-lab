@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "commit": "1238a17 + Spec 18 harness (physics identical to main: BENCH-02)",
-  "date": "2026-11-26T21:03:13.599Z",
+  "commit": "0d5879e (with uncommitted src changes)",
+  "date": "2026-12-11T23:20:58.671Z",
   "machine": {
     "cpu": "Apple M5",
     "cores": 10,
@@ -13,41 +13,41 @@
       "id": "ef4-town",
       "steps": 2400,
       "ms": {
-        "total": 8.92682009375007,
-        "damage": 1.9285198174999716,
-        "debris": 2.489677592499931,
-        "heavy": 4.506893614166599,
-        "detail": 8.568916667172743e-05,
-        "other": 0.001643380416897493
+        "total": 9.429115336666628,
+        "damage": 1.8146251833332645,
+        "debris": 2.6005521537499785,
+        "heavy": 4.72714316916666,
+        "detail": 0.000242230416623291,
+        "other": 0.28653397041665996
       },
       "counts": {
-        "flying": 3143,
-        "resting": 1,
-        "heavy": 991,
-        "damaged": 1986,
+        "flying": 3134,
+        "resting": 2,
+        "heavy": 779,
+        "damaged": 1696,
         "detailed": 0
       },
-      "fingerprint": "32eb3aa0"
+      "fingerprint": "68ded180"
     },
     {
       "id": "detail-core",
       "steps": 2400,
       "ms": {
-        "total": 50.69498366291744,
-        "damage": 1.6869276204159056,
-        "debris": 3.0335143425002147,
-        "heavy": 2.2069332941659376,
-        "detail": 43.605525860001286,
-        "other": 0.08390343416763812
+        "total": 14.98799582791675,
+        "damage": 1.0617995491665897,
+        "debris": 2.102344700833213,
+        "heavy": 1.7770770799999416,
+        "detail": 9.92838778583356,
+        "other": 0.11838218416691504
       },
       "counts": {
-        "flying": 3019,
-        "resting": 3,
-        "heavy": 429,
-        "damaged": 844,
-        "detailed": 30
+        "flying": 2983,
+        "resting": 18,
+        "heavy": 403,
+        "damaged": 625,
+        "detailed": 12
       },
-      "fingerprint": "3d53bcf8"
+      "fingerprint": "14e329ac"
     }
   ]
 }

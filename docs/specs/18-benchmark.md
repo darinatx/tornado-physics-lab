@@ -1,7 +1,7 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.3) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
-only, an EF4 town pass and the 30-house detail-zone core passage; adding one needs the user's OK.
+Status: Approved (v1.4) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
+only, an EF4 town pass and the 12-house detail-zone core passage; adding one needs the user's OK.
 
 ## Purpose
 
@@ -22,7 +22,7 @@ centres the core passage (t = 15 to 35 s).
 | ID | What | Seed | Tornado | Engines |
 |---|---|---|---|---|
 | `ef4-town` | EF4 town pass | 1 | EF4 preset (`ef4-wedge`), mature from t = 0 | component model, heavy debris in-process |
-| `detail-core` | 30-house detail-zone core passage | 1 | default tornado, mature from t = 0 | as `ef4-town`, plus the detail zone at (0, 0) in-process with one engine (the STR-30 case) |
+| `detail-core` | 12-house detail-zone core passage | 1 | default tornado, mature from t = 0 | as `ef4-town`, plus the detail zone at (0, 0) in-process with one engine (the STR-30 case) |
 
 All engines run in-process on one thread, so every millisecond is counted once, in the section
 that spends it, and runs don't depend on worker scheduling. (The app runs the detail zone and
@@ -192,6 +192,8 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.4 (2026-12-11): `detail-core` runs the zone's 12 houses (Spec 09 v0.22, the user's choice);
+  its numbers before this are for 30.
 - v1.3 (2026-12-11): the sim runs in a worker (Spec 08 v1.11): the main-thread group becomes
   the sim worker's (4 ms per step); the main thread's frame-applying cost is measured in the
   browser against 3 ms a frame.

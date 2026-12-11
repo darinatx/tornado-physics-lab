@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { AIR_DENSITY, GRAVITY } from "../../src/config/atmosphere";
-import { DEBRIS, DEBRIS_KINDS, SPAWN_TABLE } from "../../src/config/debris";
+import { DEBRIS, DEBRIS_KINDS, SPAWN_TABLE, sheet } from "../../src/config/debris";
 import type { DebrisKind } from "../../src/config/debris";
 import { DebrisField } from "../../src/core/debris/field";
 import { liftForce, restingForces, snag, stepPiece, terminalSpeed, wakeIfForced } from "../../src/core/debris/piece";
@@ -186,6 +186,30 @@ describe("Spec 04 — debris", () => {
     expect(field.pieces.some((p) => p.id === oldId)).toBe(false);
     expect(field.settled.some((p) => p.id === oldId)).toBe(true);
     expect(field.stats.skipped).toBe(1);
+  });
+
+  test("DEB-34: a piece handed in with an earlier state is caught up through the missed steps exactly as if it had been launched then", () => {
+    const def = sheet("siding", 3.6, 0.2, 0.012, 2.2);
+    const at = (k: number) => baseState({ center: { x: -60 + k * 0.33, z: 10 } });
+    const dt = 1 / 60;
+    const t0 = 12;
+    const missed = Array.from({ length: 15 }, (_, k) => ({ tornado: at(k), time: t0 + k * dt, cloudBase: 2000 }));
+    const hand = { def, pos: { x: 20, y: 6, z: -30 }, vel: { x: 18, y: 4, z: -9 }, q: [0.1, 0.7, 0.1, 0.7] as const, spin: -1 as const, liftRoll: 0.2, gust: { x: 1, y: 0, z: -0.5 }, represents: 8, goods: 0.4, color: 0x123456, source: 7 };
+    // Launched at t0 and stepped by the field…
+    const a = new DebrisField(9);
+    const pa = a.launch("osb", hand.pos, hand.vel, [...hand.q], t0, 8, 7, { def, spin: -1, liftRoll: 0.2, gust: hand.gust });
+    pa.goods = 0.4;
+    for (const m of missed) a.step(dt, m.tornado, "suburban", false, m.time, m.cloudBase);
+    // …or handed in now with the same missed steps.
+    const b = new DebrisField(9);
+    const pb = b.adopt(hand, missed, dt, "suburban")!;
+    expect(b.pieces).toEqual([pb]);
+    expect(pb.represents).toBe(8);
+    expect(pb.sourceId).toBe(7);
+    expect(pb.color).toBe(0x123456);
+    for (const k of ["pos", "vel", "q", "gust", "grounded", "resting", "liftRoll", "spin", "goods"] as const) expect(pb[k]).toEqual(pa[k]);
+    expect(Math.hypot(pb.pos.x - hand.pos.x, pb.pos.z - hand.pos.z)).toBeGreaterThan(2); // it did move
+    expect(b.massSpawned).toBeCloseTo(a.massSpawned, 9);
   });
 
   test("DEB-33: a damage pass's spawns with the resting pieces listed once pick the same pieces, in the same order, as scanning the pool", () => {

@@ -8,6 +8,7 @@ import type { Vec2 } from "../core/math/vec";
 import { createRng } from "./rng";
 import { createWorld } from "./world";
 import { DebrisField } from "../core/debris/field";
+import type { PastStep } from "../core/debris/field";
 import { DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY } from "../config/debris";
 import type { World } from "./world";
 import { defaultParams } from "./types";
@@ -25,7 +26,7 @@ import type { HeavyBackend } from "./heavyBackend";
 import { HEAVY_STATE, HEAVY_STRIDE } from "./heavyEngine";
 import type { HeavyResult, HeavyTake } from "./heavyEngine";
 import type { Piece } from "../core/debris/piece";
-import type { OpenedBox, TownHit } from "./structureWorld";
+import type { HandOff, OpenedBox, TownHit } from "./structureWorld";
 import { surfaceAt, toLocal } from "../core/impact/envelope";
 import type { PlaneId } from "../core/impact/envelope";
 import { resolveImpact } from "../core/impact/impact";
@@ -299,6 +300,12 @@ export function createSim(
   const townHits: { n: number; h: TownHit }[] = [];
   /** Detail boxes opened (Spec 14 v1.3), scattered as fines at the same cutoff as townHits. */
   const opened: { n: number; o: OpenedBox }[] = [];
+  /** Far detail pieces handed to the town's debris field (Spec 09 v0.22), at the same cutoff. */
+  const handed: { n: number; h: HandOff }[] = [];
+  /** The sim step each detail step was posted at, and the last debris steps (the tornado as it
+   *  was): a handed-off piece catches up through the debris steps since its detail step. */
+  const postedAt = new Map<number, number>();
+  const pastSteps: { step: number; s: PastStep }[] = [];
   /** Draws for those hits' fragility (perforation), deterministic in hit order. */
   let hitRng = createRng(seed ^ 0x2c1b3c6d);
   function applyTownHit(h: TownHit, path: "detail" | "heavy" = "detail"): void {
@@ -358,6 +365,8 @@ export function createSim(
     // The town's debris hits on detailed houses since the last step (Spec 10 slice B).
     const debrisHits = standIns.forward.splice(0).map(({ index, impact: q }) => ({ index, surface: q.surface, component: q.index, face: q.face, broke: q.broke, perforated: q.perforated, force: q.force, ...(q.coverTorn ? { coverTorn: true } : {}), ...(q.sidingTorn ? { sidingTorn: true } : {}), ...(q.at ? { at: q.at } : {}) }));
     const launches = config.inject?.detail?.(pre.time);
+    postedAt.set(detailN, stepCount);
+    postedAt.delete(detailN - 4 * maxLead - 8);
     detail.post({ n: detailN++, tornado: pre.tornado, terrain: detailTerrain.pack(pre.terrain), enter, exit: ops.exit, town, debrisHits, ...(launches?.length ? { launches } : {}), ...(config.inspect?.length ? { inspect: config.inspect } : {}) });
   }
 
@@ -387,6 +396,7 @@ export function createSim(
       standIns.record(r.n, r.poses);
       for (const h of r.townHits) townHits.push({ n: r.n, h });
       for (const o of r.opened) opened.push({ n: r.n, o });
+      for (const h of r.handed) handed.push({ n: r.n, h });
       for (let k = 0; k < r.dods.length; k += 2) world.setDod(world.buildings[r.dods[k]!]!, r.dods[k + 1]!);
       // The inspector's failure list: connection failures by type, in order.
       for (const f of r.failLog) {
@@ -528,6 +538,19 @@ export function createSim(
           p.color = DEBRIS_COLORS.fines ?? p.color;
         }
       }
+      // Far detail pieces, caught up from their detail step to now (Spec 09 v0.22, Spec 04
+      // v2.12), in a fixed order.
+      let q = 0;
+      while (q < handed.length && handed[q]!.n <= cutoff) q++;
+      if (q) {
+        const due = handed.splice(0, q).sort((a, b) => a.n - b.n || a.h.source - b.h.source || a.h.member - b.h.member);
+        for (const { n, h } of due) {
+          const at = postedAt.get(n) ?? stepCount;
+          const missed: PastStep[] = [];
+          for (const e of pastSteps) if (e.step > at) missed.push(e.s);
+          debris.adopt(h, missed, dt * DEBRIS.stepInterval, pre.terrain, world);
+        }
+      }
       config.inject?.debris?.(pre.time, debris);
       // Heavy pieces first, so the debris field's counts see where they are now.
       if (heavy) {
@@ -538,6 +561,10 @@ export function createSim(
       }
       const td = T ? performance.now() : 0;
       debris.step(dt * DEBRIS.stepInterval, pre.tornado, pre.terrain, damageStep, pre.time, pre.cloudBase, world);
+      if (detail) {
+        pastSteps.push({ step: stepCount, s: { tornado: pre.tornado, time: pre.time, cloudBase: pre.cloudBase } });
+        if (pastSteps.length > 2 * maxLead + 8) pastSteps.shift();
+      }
       if (T) T.debris += performance.now() - td;
       if (observers.size) taps.debrisStep?.(pre.time);
     }
@@ -580,6 +607,9 @@ export function createSim(
     standIns.clear();
     townHits.length = 0;
     opened.length = 0;
+    handed.length = 0;
+    postedAt.clear();
+    pastSteps.length = 0;
     hitRng = createRng(currentSeed ^ 0x2c1b3c6d);
     detailN = 0;
     sentRev.clear();

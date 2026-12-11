@@ -34,7 +34,7 @@ const mature = { tUp: 0, tMature: 600, tRope: 0 };
 
 export const BENCH_SCENES: readonly BenchScene[] = [
   { id: "ef4-town", label: "EF4 town pass", seed: 1, params: { ...PRESETS.find((p) => p.id === "ef4-wedge")!.params, ...mature }, detail: false },
-  { id: "detail-core", label: "30-house detail-zone core passage", seed: 1, params: { ...mature }, detail: true },
+  { id: "detail-core", label: "12-house detail-zone core passage", seed: 1, params: { ...mature }, detail: true },
 ];
 
 export const SECTIONS = ["damage", "debris", "heavy", "detail", "other"] as const;

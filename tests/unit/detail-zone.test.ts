@@ -465,6 +465,99 @@ describe("Spec 09 slice B — detail zone", () => {
     expect(hits).toBe(1);
     sw.dispose();
   }, 60000);
+  test("STR-38: a light piece more than 15 m outside its group's houses goes to the town's debris field, one in 8 standing for 8; one within 15 m stays", () => {
+    const sw = new StructureWorld();
+    sw.handOff = true; // (as the town's detail zone sets it)
+    const h = sw.addHouse(exactHouse());
+    sw.step(steady(0));
+    const b = h.building;
+    const R = Math.hypot(b.width, b.depth) / 2;
+    // 16 light members of one kind, dropped from 30 m well clear of the house (they become
+    // light pieces after 0.5 s and are handed off at once), and one dropped 5 m outside it.
+    const byKind = new Map<string, number[]>();
+    for (const m of h.framing.members) if (m.mass < DETAIL.lightKg && m.mass > 0.5) byKind.set(m.kind, [...(byKind.get(m.kind) ?? []), m.id]);
+    const [kind, ids] = [...byKind].find(([, v]) => v.length >= 17)!;
+    const far = ids.slice(0, 16);
+    far.forEach((id, i) => h.launch([id], { x: b.x + R + 30 + (i % 4) * 3, y: 30, z: b.z + Math.floor(i / 4) * 3 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }));
+    const near = ids[16]!;
+    h.launch([near], { x: b.x + R + 5, y: 30, z: b.z }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+    for (let k = 0; k < 60 * 4; k++) sw.step(steady(0));
+    expect(sw.handed.length).toBe(2);
+    for (const o of sw.handed) {
+      expect(o.represents).toBe(DETAIL.handOffKeep);
+      expect(o.source).toBe(b.id);
+      expect(far).toContain(o.member);
+      const m = h.framing.members[o.member]!;
+      expect(o.def.mass).toBeCloseTo(m.mass, 9);
+      expect(o.color).toBe(m.color);
+      expect(Math.hypot(o.pos.x - b.x, o.pos.z - b.z)).toBeGreaterThan(R + DETAIL.handOffClearM);
+      expect(o.vel.y).toBeLessThan(0); // falling, as it was
+      expect(Math.hypot(...o.q)).toBeCloseTo(1, 9);
+    }
+    expect(kind).toBeTruthy();
+    for (const id of far) expect(h.lost[id]).toBe(true);
+    expect(h.lostWhy["to the town field"]).toBe(16);
+    // The one 5 m outside lands and stays a light piece of the house.
+    expect([...h.light.values()].some((l) => l.members.includes(near))).toBe(true);
+    expect(h.lost[near]).toBe(false);
+    sw.dispose();
+    // Outside the town (the structure lab, the wind tunnel) nothing is handed off.
+    const lab = new StructureWorld();
+    const hl = lab.addHouse(exactHouse());
+    lab.step(steady(0));
+    hl.launch([far[0]!], { x: b.x + R + 30, y: 30, z: b.z }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+    for (let k = 0; k < 60 * 2; k++) lab.step(steady(0));
+    expect(lab.handed.length).toBe(0);
+    expect(hl.lost[far[0]!]).toBe(false);
+    lab.dispose();
+  }, 60000);
+
+  test("STR-39: handed-off pieces join the town's field caught up through the lead, and the run is the same with 1 or 3 detail workers", async () => {
+    const { createSim } = await import("../../src/sim/loop");
+    const { createLocalBackend } = await import("../../src/sim/detailBackend");
+    const { PRESETS } = await import("../../src/config/presets");
+    const { defaultParams } = await import("../../src/sim/types");
+    // EF4, mature, passing the town centre at 6 s; a 6-house zone 300 m to its right, under
+    // its strongest winds from the start.
+    const ef4 = { ...PRESETS.find((p) => p.id === "ef4-wedge")!.params, tUp: 0, tMature: 600, tRope: 0 };
+    const p = { ...defaultParams(), ...ef4 };
+    const a = (p.heading * Math.PI) / 180;
+    const start = { x: -Math.cos(a) * p.translationSpeed * 6, z: Math.sin(a) * p.translationSpeed * 6 };
+    const run = (k: number) => {
+      const sim = createSim({ start, detailHouses: 6 }, 1, ef4, (_s, be) => createLocalBackend(be, k));
+      sim.setDetailFocus({ x: Math.sin(a) * 300, z: Math.cos(a) * 300 });
+      const firstSeen = new Map<number, number>();
+      for (let n = 0; n < 60 * 3; n++) {
+        sim.advance(1 / 60);
+        for (const q of sim.debris.pieces) if (q.represents === DETAIL.handOffKeep && q.kind === "osb" && !firstSeen.has(q.id)) firstSeen.set(q.id, sim.time);
+      }
+      return { sim, firstSeen };
+    };
+    const one = run(1);
+    const three = run(3);
+    const detailed = new Set([...one.sim.detail.houses.keys()].map((i) => one.sim.world.buildings[i]!.id));
+    const handed = one.sim.debris.pieces.filter((q) => one.firstSeen.has(q.id));
+    expect(handed.length).toBeGreaterThan(30);
+    expect(three.sim.detail.houses.size).toBe(6);
+    for (const q of handed) {
+      expect(detailed.has(q.sourceId)).toBe(true);
+      // Born back at its detail step: it joined at least the lead later, already caught up.
+      expect(one.firstSeen.get(q.id)! - q.bornAt).toBeGreaterThan(DETAIL.maxLeadS - 0.02);
+    }
+    const view = (s: typeof one.sim) => s.debris.pieces.map((q) => ({ id: q.id, pos: q.pos, vel: q.vel, represents: q.represents, src: q.sourceId }));
+    expect(view(three.sim)).toEqual(view(one.sim));
+  }, 600000);
+
+  test("STR-40: the detail zone takes the 12 houses nearest the spot", () => {
+    expect(DETAIL.maxHouses).toBe(12);
+    const houses = row(400);
+    const sel = new ZoneSelector();
+    const all = new Set<number>();
+    for (let x = -1500; x < 1200; x += 10) for (const i of sel.update(tornado(x), houses, { x: 0, z: 0 }).enter) all.add(i);
+    expect(all.size).toBe(12);
+    for (const i of all) expect(Math.abs(houses[i]!.x)).toBeLessThanOrEqual(60);
+  });
+
   test("STR-35: a light piece held still by rubble or a wall comes to rest where it lies; it wakes when the wind turns away or its support goes", async () => {
     const RAPIER = (await import("@dimforge/rapier3d-simd-compat")).default;
     const { buildTownColliders } = await import("../../src/sim/townColliders");
