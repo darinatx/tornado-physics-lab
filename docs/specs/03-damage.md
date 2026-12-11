@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.8) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.9) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -282,6 +282,9 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
 
 ## Changelog
 
+- v2.9 (Phase 11 slice B, Spec 14 v1.3): a new part, contents (groups of the house's
+  inventory): free groups by friction against the wind through the exterior that's gone,
+  anchored ones with their walls, the rest with the sweep. Not in the survey (Spec 14).
 - v2.8 (2026-12-10, slice A demo): DOD 9 once the core room is down with ≥ 75% of the exterior
   panels; a house with no interior rooms left but a wall stub standing read DOD 8, whose DI 2
   text is "except small interior rooms" (the user saw it in the lab).

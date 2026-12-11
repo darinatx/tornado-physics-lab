@@ -27,7 +27,7 @@ import { layoutPanels, panelCenter } from "./layout";
 import { bayLoad, computeHouseLoads, coverLoad, deckLoad, faceNormal, sidingLoad, updateApc, velocityPressure, wallSigned } from "./loads";
 import type { Building, FailureRecord, HouseSpec, MissileInfo, Simple } from "./types";
 import { applyImpacts } from "../impact/impact";
-import { createExtras, fenceLoad, porchLoad, qAt, veneerLoad } from "./extras";
+import { contentsReach, createExtras, fenceLoad, porchLoad, qAt, veneerLoad } from "./extras";
 import { CHIMNEY, CONDENSER } from "../../config/structure";
 
 /** Standard normal via Box–Muller from a seeded uniform RNG. */
@@ -151,6 +151,13 @@ export function minIntactCap(b: Building): number {
     x.gutters?.forEach((s) => !s.failed && take(s.cap));
     if (x.condenser && !x.condenser.failed) take(x.condenser.cap);
     x.fence?.forEach((s) => !s.failed && take(s.cap));
+    // Contents feel the wind only through the exterior that's gone (Spec 14 v1.3).
+    const down = countFailed(b.panels) / b.panels.length;
+    if (down > 0)
+      for (const g of x.contents) {
+        const reach = contentsReach(b, g, down);
+        if (!g.failed && !g.anchored) take(g.cap / reach);
+      }
   }
   return m;
 }
@@ -372,6 +379,10 @@ export function updateBuilding(
     }
     if (panelsDown === b.panels.length && countFailed(b.partitions) === b.partitions.length && b.coreRoom.failed && L.lateral > b.sweep.cap) {
       b.sweep.failed = record("sweep", 0, L.lateral, b.sweep.cap);
+      // The swept slab carries off the last of the contents (Spec 03).
+      b.extras?.contents.forEach((g, k) => {
+        if (!g.failed) g.failed = record("contents", k, 1, 0);
+      });
       any = true;
     }
 
@@ -481,6 +492,28 @@ function updateExtras(b: Building, L: ReturnType<typeof computeHouseLoads>, wind
       any = true;
     }
   });
+  // Contents (Spec 14 v1.3): free ones slide when the wind through the gone exterior beats their
+  // friction; anchored ones leave with their walls (the small interior room's with it).
+  // (Nothing reaches them, and no wall has gone, until a wall panel is down.)
+  const down = countFailed(b.panels);
+  if (down === 0) return any;
+  const wallsGone = down >= b.panels.length * 0.75 && countFailed(b.partitions) === b.partitions.length;
+  const share = down / b.panels.length;
+  x.contents.forEach((g, k) => {
+    if (g.failed) return;
+    if (g.anchored) {
+      if (g.core ? !!b.coreRoom.failed : wallsGone) {
+        g.failed = record("contents", k, 1, 0);
+        any = true;
+      }
+      return;
+    }
+    const load = L.q * contentsReach(b, g, share);
+    if (load > g.cap) {
+      g.failed = record("contents", k, load, g.cap);
+      any = true;
+    }
+  });
   return any;
 }
 
@@ -511,6 +544,7 @@ export function allFailures(b: Building): FailureRecord[] {
     x.gutters?.forEach((s) => push(s.failed));
     push(x.condenser?.failed);
     x.fence?.forEach((s) => push(s.failed));
+    x.contents.forEach((s) => push(s.failed));
   }
   return out;
 }
@@ -566,6 +600,7 @@ export function partTotal(b: Building, part: Part): number {
     case "gutter": return b.extras?.gutters?.length ?? 0;
     case "condenser": return b.extras?.condenser ? 1 : 0;
     case "fence": return b.extras?.fence?.length ?? 0;
+    case "contents": return b.extras?.contents.length ?? 0;
     default: return 1;
   }
 }

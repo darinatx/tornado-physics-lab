@@ -27,7 +27,7 @@ import type { TownState } from "./townColliders";
  *  to measure how much a street row's shared debris adds to the damage. */
 export const detailOptions = { worldPerHouse: false };
 import { DetailHouse, StructureWorld } from "./structureWorld";
-import type { TownHit } from "./structureWorld";
+import type { OpenedBox, TownHit } from "./structureWorld";
 import type { WindSource } from "./structureWorld";
 
 /** Houses entering and leaving the zone this detail step (indices into the building list). */
@@ -167,6 +167,8 @@ export interface DetailResult {
   inspect?: { house: number; loads: Float32Array; attached: Uint8Array }[];
   /** Hits on houses around the zone this step (Spec 10 slice B), in order. */
   townHits: TownHit[];
+  /** Boxes of contents that opened this step (Spec 14 v1.3), in order. */
+  opened: OpenedBox[];
   /** Wall-clock time the step took (ms), for the status line (not part of the results). */
   ms: number;
   /** Wall-clock time of the costliest physics group's step (ms; not part of the results). */
@@ -390,6 +392,7 @@ export class DetailEngine {
     for (const l of msg.launches ?? []) this.houses.get(l.index)?.launch(l.members, l.center, l.vel, l.spin, l.axis);
     let groupMs = 0;
     const townHits: TownHit[] = [];
+    const opened: OpenedBox[] = [];
     for (const sw of this.worlds.values()) {
       const t = performance.now();
       try {
@@ -400,6 +403,8 @@ export class DetailEngine {
       groupMs = Math.max(groupMs, performance.now() - t);
       townHits.push(...sw.townHits);
       sw.townHits.length = 0;
+      opened.push(...sw.opened);
+      sw.opened.length = 0;
     }
 
     const dods: number[] = [];
@@ -477,7 +482,7 @@ export class DetailEngine {
       if (!h) continue;
       inspect.push({ house: i, loads: h.conLoad.slice(), attached: Uint8Array.from(h.framing.members, (m) => (h.isAttached(m.id) ? 1 : 0)) });
     }
-    return { n: msg.n, poses: new Float32Array(poses), dods: new Int32Array(dods), frozen, failures: new Int32Array(failures), failLog, townHits, ms: performance.now() - t0, groupMs, ...(inspect.length ? { inspect } : {}) };
+    return { n: msg.n, poses: new Float32Array(poses), dods: new Int32Array(dods), frozen, failures: new Int32Array(failures), failLog, townHits, opened, ms: performance.now() - t0, groupMs, ...(inspect.length ? { inspect } : {}) };
   }
 
   /** The physics world a house is in (tests and the wind tunnel). */

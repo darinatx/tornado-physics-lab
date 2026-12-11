@@ -44,6 +44,8 @@ const LABELS: Record<string, string> = {
   // Spec 14 (level 2).
   veneer: "brick veneer", chimney: "chimney", porchRoof: "porch roof", porchBeam: "porch beam", porchPost: "porch post", groundSlab: "pad / stoop",
   gutter: "gutter", downspout: "downspout", condenser: "AC condenser", fencePost: "fence post", fencePanel: "fence panel",
+  // Contents (Spec 14 v1.3).
+  cabinet: "cabinet", appliance: "appliance", furniture: "furniture", mattress: "mattress", fixture: "fixture", contentBox: "box of small contents",
 };
 const ROOF_KINDS = new Set(["rafterPair", "roofSheet", "roofShingle", "ceiling", "fascia", "chimney"]);
 const DEG = Math.PI / 180;
@@ -660,7 +662,7 @@ function updateMemberCard(): void {
       return `<div class="p-row"><b>${c.label}</b> → ${c.to < 0 ? "slab" : LABELS[c.toKind] ?? c.toKind}<br>${state}</div>`;
     })
     .join("");
-  const title = `${lab.block.length > 1 ? `House ${m.house + 1} · ` : ""}${LABELS[m.kind] ?? m.kind} #${m.member}`;
+  const title = `${lab.block.length > 1 ? `House ${m.house + 1} · ` : ""}${m.item ?? LABELS[m.kind] ?? m.kind} #${m.member}`;
   if (mcTitle.textContent !== title) mcTitle.textContent = title;
   const body = `<div class="p-row">${m.mass.toFixed(1)} kg · ${m.attached ? `attached · highest utilization ${Math.round(m.utilization * 100)}%` : "loose"}</div>${rows || '<div class="p-row">No connections of its own (carried by others)</div>'}`;
   if (mcBody.innerHTML !== body) mcBody.innerHTML = body;

@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v2.9) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
+Status: Approved (v2.10) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
 
 ## Purpose
 
@@ -439,6 +439,10 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v2.10 (Phase 11 slice B, Spec 14 v1.3): contents kinds cabinet, appliance, furniture,
+  mattress, fixture (component-shaped from the house's inventory), box of small contents, and
+  fines (0.2 × 0.15 m plate, 0.15 kg, with multiplicity). A box that lands faster than 5 m/s
+  becomes fines in place, its mass unchanged (the ledger, DEB-16, counts mass, not pieces).
 - v2.9 (Phase 11 slice A, Spec 14): kinds brick chunk (14 kg), chimney course (265 kg, heavy),
   gutter length, fence panel, porch post, AC condenser (75 kg, heavy) and the porch roof
   (component-shaped, sized from the porch); spawned at their part (Spec 03 v2.7).

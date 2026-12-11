@@ -18,6 +18,12 @@ import { updateBuilding } from "../../src/core/damage/building";
 import type { Piece } from "../../src/core/debris/piece";
 import { SPAWN_TABLE } from "../../src/config/debris";
 import { memberOverlaps, solidOf } from "../geometry";
+import { CONTENTS } from "../../src/config/structure";
+import { houseContents, livingContentsMass, rooms } from "../../src/core/structure/contents";
+import { CONTENT_KINDS } from "../../src/core/structure/level2";
+import { floorPlan, qmul, qrot } from "../../src/core/structure/framing";
+import { surveyDetail } from "../../src/core/structure/survey";
+import { baseState } from "../helpers";
 
 /** A level 2 house whose drawn parts pass `want` (searching draw seeds from `from`). */
 export function level2House(want: (f: HouseFeatures) => boolean, opts: { cls?: Building["cls"]; from?: number; hasGarage?: boolean } = {}): Building {
@@ -348,5 +354,191 @@ describe("Spec 14 — house detail level 2: components (slice A)", () => {
     expect(out > 0.3 || after.y < before.y - 0.5).toBe(true);
     expect(sheathLoad(v.panel!)).toBeGreaterThan(0);
     lab.dispose();
+  }, 120_000);
+});
+
+describe("Spec 14 — house detail level 2: contents (slice B)", () => {
+  beforeAll(async () => {
+    await initRapier();
+  });
+
+  /** Floor area of the living space: the footprint less the garage (m²). */
+  const livingArea = (b: Pick<Building, "width" | "depth" | "hasGarage">) => {
+    const garage = rooms(b).find((r) => r.name === "garage");
+    const g = garage ? (garage.rects[0]!.x1 - garage.rects[0]!.x0 + 0.2) * (garage.rects[0]!.z1 - garage.rects[0]!.z0 + 0.2) : 0;
+    return b.width * b.depth - g;
+  };
+  const isContent = (m: Member) => CONTENT_KINDS.has(m.kind);
+
+  test("HSE-06: contents per house fall within 30–50 kg/m² of floor area (garage left out) across seeds", () => {
+    const rng = createRng(21);
+    const pas: number[] = [];
+    for (let i = 0; i < 400; i++) {
+      const spec = randomHouseSpec(i, rng, 0, 0, 0);
+      const pa = livingContentsMass(houseContents(spec)) / livingArea(spec);
+      pas.push(pa);
+      expect(pa, `house ${i}`).toBeGreaterThanOrEqual(30);
+      expect(pa, `house ${i}`).toBeLessThanOrEqual(50);
+    }
+    // Near Issen's mean (48) and ASCE 7's sustained value (29): in the middle of the band.
+    const mean = pas.reduce((a, x) => a + x, 0) / pas.length;
+    expect(mean).toBeGreaterThan(35);
+    expect(mean).toBeLessThan(45);
+  });
+
+  test("HSE-14: a detailed house holds its whole inventory (every item placed), the same in every build", () => {
+    const houses = [
+      level2House(ALL),
+      level2House(ALL, { hasGarage: false }),
+      ...labBlockSpecs({ houses: 4, cls: "standard", seed: 5 }).map((s) => createHouse(s, createRng(s.drawSeed!))),
+      ...generateNeighborhood(2).buildings.slice(0, 30).map((b) => ({ ...b, detailLevel: 2 as const })),
+    ];
+    for (const b of houses) {
+      const inv = houseContents(b);
+      const f = buildFraming(b, { scatter: false });
+      const placed = f.members.filter(isContent);
+      expect(placed.length, `house ${b.id}`).toBe(inv.length);
+      const byKind = (xs: { kind: string; mass: number }[]) => {
+        const out: Record<string, number> = {};
+        for (const x of xs) out[x.kind] = (out[x.kind] ?? 0) + x.mass;
+        return out;
+      };
+      const a = byKind(inv);
+      const c = byKind(placed);
+      for (const k of Object.keys(a)) expect(c[k], `${k} in house ${b.id}`).toBeCloseTo(a[k]!, 6);
+      // A rebuild gives the same contents in the same places.
+      const again = buildFraming(b, { scatter: false }).members.filter(isContent);
+      expect(again.map((m) => [m.pos.x, m.pos.y, m.pos.z, m.mass])).toEqual(placed.map((m) => [m.pos.x, m.pos.y, m.pos.z, m.mass]));
+      // Inside the house, on the floor or on what holds them, overlapping nothing.
+      for (const m of placed) {
+        expect(Math.abs(m.pos.x), m.content!.item).toBeLessThan(b.width / 2);
+        expect(Math.abs(m.pos.z), m.content!.item).toBeLessThan(b.depth / 2);
+      }
+      const bad = memberOverlaps(f.members, isContent, 0.002);
+      expect(bad.map((o) => `${o.a.content?.item ?? o.a.kind}#${o.a.id} × ${o.b.content?.item ?? o.b.kind}#${o.b.id} ${o.depth.toFixed(3)} m`), `house ${b.id}`).toEqual([]);
+    }
+  });
+
+  test("HSE-07: a free item's friction holds against its drag, which grows with the exterior wall gone; anchored items hang on their wall", () => {
+    const b = level2House((f) => !f.porch, { from: 30 });
+    const lab = new BenchHouse(b);
+    const f = lab.framing;
+    const sofa = f.members.find((m) => m.content?.item === "Sofa")!;
+    const rest = f.connections.find((c) => c.from === sofa.id)!;
+    expect(rest.to).toBe(-1);
+    expect(rest.capacity).toBeCloseTo(CONTENTS.mu.fabric * sofa.mass * GRAVITY, 3);
+    // House intact: no wind reaches the contents. (The wind blows square onto the sofa's back,
+    // in world axes: the house is turned a little.)
+    const U = 50;
+    const w = qrot(qmul([0, Math.sin(b.yaw / 2), 0, Math.cos(b.yaw / 2)], sofa.q), { x: 0, y: 0, z: U });
+    expect(Math.hypot(lab.house.attachedForces(false, w, 0)[sofa.id]!.x, lab.house.attachedForces(false, w, 0)[sofa.id]!.z)).toBe(0);
+    // Every exterior wall's sheathing gone: drag C_D·q·A on the face the wind meets.
+    for (const m of f.members) if (m.kind === "wallSheet") lab.house.tearOff(m.id);
+    const F = lab.house.attachedForces(false, w, 0)[sofa.id]!;
+    const A = sofa.content!.dragArea[2];
+    expect(Math.hypot(F.x, F.z)).toBeCloseTo(0.5 * AIR_DENSITY * U * U * CONTENTS.cd * A, 3);
+    expect(F.y).toBeCloseTo(-sofa.mass * GRAVITY, 6);
+    // The resting connection takes the drag: it slides when the drag beats μ·m·g.
+    const res = solveLoadPath(f, lab.house.attachedForces(false, w, 0), lab.intact, undefined, true);
+    expect(res.loads[rest.id]! / rest.capacity).toBeCloseTo(Math.hypot(F.x, F.z) / (CONTENTS.mu.fabric * sofa.mass * GRAVITY), 6);
+    // Anchored items hang on the wall behind them (they leave with it) by their screws.
+    for (const name of ["Base cabinet", "Upper cabinet", "Vanity", "Bathtub"]) {
+      const m = f.members.find((k) => k.content?.item === name)!;
+      const cons = f.connections.filter((c) => c.from === m.id);
+      expect(cons.length, name).toBe(1);
+      expect(["wallFrame", "partition"], name).toContain(f.members[cons[0]!.to]!.kind);
+    }
+    lab.dispose();
+  }, 120_000);
+
+  test("HSE-07: in a rising wind, contents leave only when their own hold fails or what holds them goes", () => {
+    const b = level2House((f) => !f.porch && !f.chimney, { from: 40 });
+    const lab = new BenchHouse(b);
+    const f = lab.framing;
+    const items = f.members.filter(isContent);
+    const left = new Map<number, number>();
+    for (let mph = 60; mph <= 190; mph += 2) {
+      lab.setWind(mph, 30);
+      for (let k = 0; k < 20; k++) lab.step();
+      for (const m of items) if (!left.has(m.id) && !lab.isAttached(m.id)) left.set(m.id, lab.time);
+    }
+    expect(left.size).toBeGreaterThan(items.length / 2);
+    const failed = new Set(lab.failures.map((x) => x.con));
+    for (const [id] of left) {
+      const cons = f.supportsOf[id]!.map((c) => f.connections[c]!);
+      // Its own connection broke (at its capacity), or the member it hung on left first.
+      const own = cons.some((c) => failed.has(c.id));
+      const carried = cons.some((c) => c.to >= 0 && !lab.isAttached(c.to));
+      expect(own || carried, f.members[id]!.content!.item).toBe(true);
+    }
+    for (const x of lab.failures) if (items.some((m) => f.connections[x.con]?.from === m.id) && Number.isFinite(x.load)) expect(x.load).toBeGreaterThanOrEqual(x.capacity * (1 - 1e-6));
+    lab.dispose();
+  }, 300_000);
+
+  test("HSE-08: the small interior room shelters its contents while it stands; a slab with contents on it isn't swept clean", () => {
+    const b = level2House((f) => !f.porch, { from: 30 });
+    const lab = new BenchHouse(b);
+    const f = lab.framing;
+    const plan = floorPlan(b);
+    // Three quarters of the exterior gone (DOD 7 at most) at DOD 7's upper wind, 153 mph.
+    const sheets = f.members.filter((m) => m.kind === "wallSheet");
+    for (const m of sheets.slice(0, Math.ceil(sheets.length * 0.75))) lab.house.tearOff(m.id);
+    const U = 153 * 0.44704;
+    const core = f.members.filter((m) => isContent(m) && m.content!.core);
+    expect(core.length).toBeGreaterThan(3);
+    for (const dir of [0, 90, 180, 270]) {
+      const a = (dir * Math.PI) / 180;
+      const res = solveLoadPath(f, lab.house.attachedForces(false, { x: U * Math.cos(a), y: 0, z: U * Math.sin(a) }, 0), lab.intact, undefined, true);
+      for (const m of core)
+        for (const c of f.supportsOf[m.id]!) expect(res.loads[c]! / f.connections[c]!.capacity, `${m.content!.item} at ${dir}°`).toBeLessThan(1);
+    }
+    // With the bathroom's walls down too, the wind reaches them.
+    for (const m of f.members) if (m.kind === "partition" && plan[m.wall!]?.core) lab.house.tearOff(m.id);
+    const after = lab.house.attachedForces(false, { x: U, y: 0, z: 0 }, 0);
+    expect(core.some((m) => Math.hypot(after[m.id]!.x, after[m.id]!.z) > 0)).toBe(true);
+    lab.dispose();
+    // DOD 10 needs the slab bare: one item left on it keeps the survey at 9.
+    const g = buildFraming(b, { scatter: false });
+    const att = g.members.map(() => false);
+    const keep = g.members.find((m) => m.content?.item === "Bathtub")!;
+    att[keep.id] = true;
+    expect(surveyDetail(b, g, att, g.connections.map(() => true), (id) => (att[id] ? g.members[id]!.pos : null))).toBe(9);
+  }, 120_000);
+
+  test("HSE-11: a town house releases its inventory as contents debris, boxes open into fines on landing, and the mass ledger balances", () => {
+    const b = level2House(() => true, { from: 50 });
+    const inv = houseContents(b);
+    const field = new DebrisField(3, 20000);
+    const heavy: Piece[] = [];
+    field.heavy = { take: (p) => heavy.push(p) };
+    // Ramp the component house to a swept slab (as HSE-14's component check does).
+    let t = 0;
+    for (let mph = 40; mph <= 260 && b.dod < 10; mph += 1) updateBuilding(b, { x: mph * 0.44704, y: 0, z: 0 }, 0, 0.1, (t += 0.1), (rec) => field.spawnFrom(b, rec, t));
+    expect(b.dod).toBe(10);
+    // (Swept pieces stay in the list, hidden: the field isn't stepped, so nothing has left.)
+    // (Heavy pieces stay in the field's list too, as rigid ones.)
+    const all = () => [...field.pieces, ...field.settled];
+    const massOf = (k: string, ps = all()) => ps.filter((p) => p.kind === k).reduce((a, p) => a + p.def.mass * p.represents, 0);
+    for (const k of ["cabinet", "appliance", "furniture", "mattress", "fixture", "contentBox"]) {
+      const want = inv.filter((x) => x.kind === k).reduce((a, x) => a + x.mass, 0);
+      if (want === 0) continue;
+      const got = massOf(k) + (k === "contentBox" ? massOf("fines") : 0);
+      expect(got, k).toBeGreaterThanOrEqual(want * 0.8);
+      expect(got, k).toBeLessThanOrEqual(want * 1.2);
+    }
+    // Boxes launched high come down hard and open into fines; the mass carries over.
+    const before = field.massSpawned;
+    const box = field.launch("contentBox", { x: 0, y: 12, z: 0 }, { x: 8, y: 0, z: 0 }, [0, 0, 0, 1], t, 4);
+    const boxMass = box.def.mass * box.represents;
+    const calm = baseState({ vMax: 0, updraftMax: 0, velocity: { x: 0, z: 0 }, center: { x: 5000, z: 0 } });
+    for (let i = 0; i < 60 * 5; i++) field.step(1 / 60, calm, "open", i % 2 === 0, t + i / 60);
+    expect(field.massSpawned - before).toBeCloseTo(boxMass, 6);
+    expect(all().some((p) => p === box)).toBe(true);
+    expect(box.kind).toBe("fines");
+    expect(box.def.mass * box.represents).toBeCloseTo(boxMass, 6);
+    // The ledger: everything spawned is on the map, swept, skipped, lofted or off the map.
+    const onMap = [...field.settled.filter((p) => !p.hidden), ...field.pieces].reduce((a, p) => a + p.def.mass * p.represents, 0);
+    const ledger = onMap + field.massLofted + field.massSkipped + field.massSwept + field.massLeftMap;
+    expect(Math.abs(ledger / field.massSpawned - 1)).toBeLessThan(0.01);
   }, 120_000);
 });

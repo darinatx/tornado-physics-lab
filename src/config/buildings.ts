@@ -82,11 +82,12 @@ export const PARTS = [
   "gutter",
   "condenser",
   "fence",
+  "contents",
 ] as const;
 export type Part = (typeof PARTS)[number];
 /** The parts whose capacities are calibrated against DI 2 (Spec 03 v2.5): all but Spec 14's. */
 export const CALIBRATED_PARTS = PARTS.slice(0, 11) as readonly CalibratedPart[];
-export type CalibratedPart = Exclude<Part, "veneer" | "porch" | "chimney" | "gutter" | "condenser" | "fence">;
+export type CalibratedPart = Exclude<Part, "veneer" | "porch" | "chimney" | "gutter" | "condenser" | "fence" | "contents">;
 
 export const PART_LABEL: Record<Part, string> = {
   siding: "Siding",
@@ -106,6 +107,7 @@ export const PART_LABEL: Record<Part, string> = {
   gutter: "Gutters",
   condenser: "AC condenser",
   fence: "Fence",
+  contents: "Contents",
 };
 
 /** Units for "N of M ..." in the inspector. */
@@ -127,6 +129,7 @@ export const PART_UNIT: Record<Part, string> = {
   gutter: "lengths",
   condenser: "",
   fence: "runs",
+  contents: "groups",
 };
 
 /**

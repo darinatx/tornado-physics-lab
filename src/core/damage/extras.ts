@@ -6,7 +6,8 @@
  * houses (HSE-10).
  */
 import { CP, CP_FREESTANDING, LAYOUT } from "../../config/buildings";
-import { CHIMNEY, CONDENSER, CONNECTION, FENCE, GUTTER, LUMBER, PORCH, REST, SHEET, STRUCT_CLASS, VENEER } from "../../config/structure";
+import { CHIMNEY, CONDENSER, CONNECTION, CONTENTS, FENCE, GUTTER, LUMBER, PORCH, REST, SHEET, STRUCT_CLASS, VENEER } from "../../config/structure";
+import { houseContents, rooms, type ContentKind, type Item } from "../structure/contents";
 import { FRAGILITY } from "../../config/buildings";
 import { envFactor } from "../wind/windField";
 import { houseFeatures, lotOf, rngFor, type HouseFeatures } from "../structure/features";
@@ -42,6 +43,28 @@ export interface FenceRun extends Simple {
   b: { x: number; z: number };
 }
 
+/**
+ * Contents (Spec 14 v1.3) in groups of one kind, by room type and anchoring: each group leaves
+ * at once, as a few representative pieces. Free groups hold by friction (capacity: μ·m·g over
+ * C_D·A, as a net pressure, Pa) against the house's velocity pressure times the share of the
+ * exterior that's gone; anchored ones leave with their walls.
+ */
+export interface ContentGroup extends Simple {
+  kind: ContentKind;
+  /** In the small interior room (bathroom and closet). */
+  core: boolean;
+  anchored: boolean;
+  count: number;
+  /** Total mass (kg), and one item's mean size [long, mid, thin] (m) and mass. */
+  mass: number;
+  dims: [number, number, number];
+  /** House-local floor centre of where they stand, and the half-size of the area (m). */
+  x: number;
+  z: number;
+  hx: number;
+  hz: number;
+}
+
 /** The level 2 parts a component house carries (null where it has none). */
 export interface Extras {
   features: HouseFeatures;
@@ -53,6 +76,8 @@ export interface Extras {
   gutters: Simple[] | null;
   condenser: (Simple & { x: number; z: number }) | null;
   fence: FenceRun[] | null;
+  /** The house's contents (Spec 14 v1.3), the same inventory as the detailed house's. */
+  contents: ContentGroup[];
 }
 
 const lognormal = (rng: () => number, beta: number) => {
@@ -81,7 +106,7 @@ export function createExtras(b: Building): Extras {
   const scatter = () => quality * lognormal(rng, FRAGILITY.partScatter);
   const cls = STRUCT_CLASS[b.cls];
   const H = b.wallHeight;
-  const out: Extras = { features: f, veneer: null, porch: null, chimney: null, gutters: null, condenser: null, fence: null };
+  const out: Extras = { features: f, veneer: null, porch: null, chimney: null, gutters: null, condenser: null, fence: null, contents: contentGroups(b) };
 
   // Veneer: ties per area, outside pressure only (vented cavity).
   if (f.veneer) out.veneer = b.panels.map(() => ({ cap: (VENEER.tieN / VENEER.tieArea) * scatter(), failed: null }));
@@ -180,4 +205,42 @@ export function fenceLoad(b: Building, L: HouseLoads, run: FenceRun, wind: { x: 
   const wh = Math.hypot(wind.x, wind.z);
   if (wh < 1e-9) return 0;
   return qAt(b, L, FENCE.height / 2) * CP_FREESTANDING * Math.abs((wind.x * nw.x + wind.z * nw.z) / wh);
+}
+
+/** Group the house's inventory (Spec 14 v1.3): by kind, small interior room or not, anchored
+ *  or not. Friction isn't scattered (as the detailed house's resting connections). */
+export function contentGroups(b: Pick<Building, "id" | "drawSeed" | "width" | "depth" | "hasGarage">): ContentGroup[] {
+  const items = houseContents(b);
+  const all = rooms(b);
+  const groups = new Map<string, Item[]>();
+  for (const it of items) {
+    const room = all.find((r) => r.name === it.room)!;
+    const key = `${it.kind}|${room.core}|${it.anchor.type !== "free"}`;
+    const list = groups.get(key);
+    if (list) list.push(it);
+    else groups.set(key, [it]);
+  }
+  return [...groups.values()].map((list) => {
+    const core = all.find((r) => r.name === list[0]!.room)!.core;
+    const anchored = list[0]!.anchor.type !== "free";
+    const mass = list.reduce((a, x) => a + x.mass, 0);
+    // Friction over drag for the group as a whole (the wind meets each item's larger side face).
+    const hold = list.reduce((a, x) => a + (x.anchor.type === "free" ? x.anchor.mu : 0) * x.mass * GRAVITY, 0);
+    const drag = list.reduce((a, x) => a + CONTENTS.cd * x.size[1] * Math.max(x.size[0], x.size[2]), 0);
+    const n = list.length;
+    const dims = [0, 1, 2].map((k) => list.reduce((a, x) => a + [...x.size].sort((p, q) => q - p)[k]!, 0) / n) as [number, number, number];
+    // Where they stand: the rooms they're in, as one area.
+    const rects = [...new Set(list.map((x) => x.room))].flatMap((r) => all.find((q) => q.name === r)!.rects);
+    const x0 = Math.min(...rects.map((r) => r.x0));
+    const x1 = Math.max(...rects.map((r) => r.x1));
+    const z0 = Math.min(...rects.map((r) => r.z0));
+    const z1 = Math.max(...rects.map((r) => r.z1));
+    return { kind: list[0]!.kind, core, anchored, count: n, mass, dims, cap: anchored ? Infinity : hold / drag, failed: null, x: (x0 + x1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2 };
+  });
+}
+
+/** How much of the outside wind reaches a group (–): the exterior gone, and the doorway's flow
+ *  only while the small interior room stands (Spec 14 v1.3). */
+export function contentsReach(b: Pick<Building, "coreRoom">, g: Pick<ContentGroup, "core">, downShare: number): number {
+  return downShare * (g.core && !b.coreRoom.failed ? CONTENTS.enclosed : 1);
 }

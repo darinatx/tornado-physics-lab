@@ -7,7 +7,7 @@
 import RAPIER from "@dimforge/rapier3d-simd-compat";
 import { AIR_DENSITY, GRAVITY } from "../config/atmosphere";
 import { APC_TAU, CP, CPI, CP_FREESTANDING } from "../config/buildings";
-import { DETAIL, FRAMING_DRAG_CD, LUMBER, PORCH, ROOF_MWFRS, SLAB_TOP } from "../config/structure";
+import { CONTENTS, DETAIL, FRAMING_DRAG_CD, LUMBER, PORCH, ROOF_MWFRS, SLAB_TOP } from "../config/structure";
 
 /** Half the porch roof's run out from the wall: its sheathing's along-slope half length (the
  *  roof member's origin is on the wall face). */
@@ -214,6 +214,13 @@ function colliderBox(c: RAPIER.Collider, margin: number): { center: Vec3; half: 
 const NO_HOUSES: readonly Building[] = [];
 
 /** A piece's hit on a house around the zone, for the sim (Spec 10 slice B). */
+export interface OpenedBox {
+  house: number;
+  pos: Vec3;
+  vel: Vec3;
+  mass: number;
+}
+
 export interface TownHit {
   house: number;
   plane: number;
@@ -256,6 +263,9 @@ export class StructureWorld {
   roofFactor = 1;
   /** Hits on stand-ins this step, for the sim to turn into impacts (Spec 10 slice B). */
   readonly townHits: TownHit[] = [];
+  /** Boxes of small contents that opened this step (Spec 14 v1.3), for the sim to scatter as
+   *  fines in the town's debris field: world position and velocity, and mass (kg). */
+  readonly opened: OpenedBox[] = [];
 
   /** Rigid bodies' contact episodes with stand-ins, by body handle (Spec 10 v0.18). */
   private readonly bodyContacts = new Map<number, { contact?: Piece["contact"] }>();
@@ -1080,6 +1090,18 @@ export class DetailHouse {
       // Veneer's weight bears on the foundation ledge, not on its ties (Spec 14).
       const g: Vec3 = { x: 0, y: m.bears && this.attached[m.id] ? 0 : -m.mass * GRAVITY, z: 0 };
       if (!this.attached[m.id]) return g;
+      if (m.content) {
+        // Contents (Spec 14 v1.3): drag on the face the wind meets, reaching them in proportion
+        // to the exterior wall gone; the small interior room's contents feel only its doorway's
+        // flow while two of its walls stand.
+        if (wh < 1e-9 || wallLost <= 0) return g;
+        const reach = (wallLost / wallArea) * (m.content.core && coreStanding >= 2 ? CONTENTS.enclosed : 1);
+        const u2 = qrot(qconj(m.q), ul);
+        const A = m.content.dragArea;
+        const k = (q / (wh * wh)) * CONTENTS.cd * reach;
+        const fl = qrot(m.q, { x: k * A[0] * u2.x * Math.abs(u2.x), y: 0, z: k * A[2] * u2.z * Math.abs(u2.z) });
+        return { x: g.x + fl.x, y: g.y, z: g.z + fl.z };
+      }
       if (m.exposed) {
         // Outside the envelope (Spec 14): the wind at its own position.
         const wl = windAt ? windAt(m.id) : w10;
@@ -2112,9 +2134,27 @@ export class DetailHouse {
       const floor = this.onSlab(p.pos) && p.pos.y - supportHeightOf(p) >= SLAB_TOP - 0.05 ? SLAB_TOP : near.length ? floorUnder(p, targets) : this.onSlab(p.pos) ? SLAB_TOP : 0;
       const from = { x: p.pos.x, y: p.pos.y, z: p.pos.z };
       const qFrom: Q = [p.q[0], p.q[1], p.q[2], p.q[3]];
+      const box = lp.members.length === 1 && this.framing.members[lp.members[0]!]!.kind === "contentBox";
+      const v0 = box ? Math.hypot(p.vel.x, p.vel.y, p.vel.z) : 0;
+      const wasGrounded = p.grounded;
       p.pos.y -= floor;
       // On the ground it feels the wind just above it (Spec 04 v1.6).
       stepPiece(p, wind.at({ x: p.pos.x, y: (p.grounded ? Math.max(p.pos.y, DEBRIS_REST_SAMPLE) : p.pos.y) + floor, z: p.pos.z }), STRUCT_DT);
+      // A box of small contents that lands hard opens: its contents go on as fines in the
+      // town's debris field (Spec 14 v1.3), and the box is gone from this house.
+      if (box && !wasGrounded && p.grounded && v0 > CONTENTS.box.openSpeed) {
+        p.pos.y += floor;
+        this.sw.opened.push({ house: this.building.id, pos: { ...p.pos }, vel: { x: p.vel.x, y: Math.max(p.vel.y, 0), z: p.vel.z }, mass: p.def.mass });
+        this.light.delete(key);
+        for (const id of lp.members) {
+          this.lightOf.delete(id);
+          this.lost[id] = true;
+          this.lightChanged.push(id);
+        }
+        this.lostMembers += lp.members.length;
+        this.lostWhy["opened (fines)"] = (this.lostWhy["opened (fines)"] ?? 0) + lp.members.length;
+        continue;
+      }
       // Rough ground (Spec 04 v1.7): bumps hop sliding pieces into the wind.
       if (isSliding(p)) bumpKick(p, Math.hypot(p.vel.x, p.vel.z) * STRUCT_DT, tableAt(DEBRIS.bumpSpacing, this.sw.terrain, p.pos.x, p.pos.z), this.rng);
       p.pos.y += floor;

@@ -431,3 +431,6 @@ function addFence(ctx: Level2Context): void {
 }
 
 export const LEVEL2_KINDS: readonly MemberKind[] = ["veneer", "chimney", "porchRoof", "porchBeam", "porchPost", "groundSlab", "gutter", "downspout", "condenser", "fencePost", "fencePanel"];
+
+/** Contents kinds (Spec 14 v1.3). */
+export const CONTENT_KINDS: ReadonlySet<MemberKind> = new Set<MemberKind>(["cabinet", "appliance", "furniture", "mattress", "fixture", "contentBox"]);

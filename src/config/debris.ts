@@ -57,12 +57,26 @@ export const DEBRIS_KINDS = {
   condenser: compact("AC condenser", 0.8, 0.74, 0.74, 75),
   /** Component-shaped: size and mass from the porch. */
   porchRoof: sheet("Porch roof", 3, 2, 0.2, 180),
+  // Contents (Spec 14 v1.3): sizes and masses from the house's own inventory where it releases
+  // them; these are typical items.
+  cabinet: compact("Cabinet", 1.0, 0.61, 0.6, 85),
+  appliance: compact("Appliance", 0.9, 0.75, 0.7, 75),
+  furniture: compact("Furniture", 1.2, 0.8, 0.6, 35),
+  mattress: sheet("Mattress", 2.0, 1.45, 0.25, 33),
+  fixture: compact("Bathroom fixture", 1.5, 0.76, 0.5, 45),
+  contentBox: compact("Box of small contents", 0.4, 0.38, 0.37, 13),
+  /**
+   * Fines (Spec 14 v1.3): the small missiles a house's contents become (papers, books, clothes,
+   * kitchenware, toys), here the opened boxes' contents. A representative piece: a 0.2 × 0.15 m
+   * plate of 0.15 kg (a paperback, a plate, a folded garment), each standing for many.
+   */
+  fines: sheet("Small contents (fines)", 0.2, 0.15, 0.01, 0.15),
 } as const satisfies Record<string, DebrisKindDef>;
 
 export type DebrisKind = keyof typeof DEBRIS_KINDS;
 
 /** Full-size component pieces: never drawn enlarged (they're already big and visible). */
-export const COMPONENT_KINDS: ReadonlySet<DebrisKind> = new Set(["wallPanel", "roofPanel", "deckSheet", "garageDoor", "porchRoof"]);
+export const COMPONENT_KINDS: ReadonlySet<DebrisKind> = new Set(["wallPanel", "roofPanel", "deckSheet", "garageDoor", "porchRoof", "cabinet", "appliance", "furniture", "mattress", "fixture"]);
 
 /**
  * Representative pieces released per failure (Spec 04 v1.4). Component-shaped pieces (wall
@@ -87,6 +101,8 @@ export const SPAWN_TABLE: Record<Part, [DebrisKind, number][]> = {
   gutter: [["gutter", 1]],
   condenser: [["condenser", 1]],
   fence: [["fencePanel", 3]],
+  // Each group's pieces are sized from the house's inventory by the debris field (Spec 14 v1.3).
+  contents: [],
 };
 
 export const DEBRIS = {
@@ -188,6 +204,13 @@ export const DEBRIS_COLORS: Partial<Record<DebrisKind, number>> = {
   fencePanel: 0xa88a64,
   porchPost: 0xd9d4c7,
   condenser: 0xb9bcb8,
+  cabinet: 0x8a6a48,
+  appliance: 0xeeeeea,
+  furniture: 0x6b7f99,
+  mattress: 0xece6da,
+  fixture: 0xf4f4f2,
+  contentBox: 0xb08f62,
+  fines: 0xd8d2c4,
 };
 
 /**

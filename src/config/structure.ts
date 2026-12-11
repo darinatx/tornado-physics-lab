@@ -464,3 +464,103 @@ export const FENCE = {
 /** Unanchored items resting on the slab or ground: friction holds them until the wind beats it
  *  (Spec 14 contents, condensers, unanchored porch posts). */
 export const REST = { woodOnConcrete: 0.5 } as const;
+
+/**
+ * House contents (Spec 14 v1.3, slice B): room by room, each item a rigid box with its real size
+ * (w along the wall it backs onto, d out from it, h; m) and mass (kg, with what it holds).
+ * Sizes and masses: manufacturer data (refrigerators, ranges, dishwashers, washers, dryers,
+ * tubs, water heaters) and catalogue furniture; cabinets per metre of run. Room masses: Issen
+ * 1980, NBSIR 80-2155 (200 US houses: kitchens ~60 kg/m², living rooms and bedrooms 30–40,
+ * whole house 48 mean; movable contents plus cabinets and built-ins, no garage).
+ */
+export const CONTENTS = {
+  /** Friction on the slab (–): wood or fabric on concrete or vinyl, appliance feet, cardboard
+   *  (Spec 14). */
+  mu: { wood: 0.5, feet: 0.4, cardboard: 0.5, fabric: 0.5 },
+  /** Drag coefficient of a content box (–; Spec 14). */
+  cd: 1.2,
+  /** Contents of the small interior room (bathroom and its closet) while two of its walls
+   *  stand: only the flow through the doorway reaches them, ~20% of the outside speed, so ~5%
+   *  of its dynamic pressure (engineering estimate, Spec 14 v1.3). */
+  enclosed: 0.05,
+  /** #10 screw into a stud (N, mean ultimate in shear: NDS 12.3, Z 73 lbf SPF × 3.2), two per
+   *  stud at 16 in. */
+  screwN: 1000,
+  screwsPerStud: 2,
+  studSpacing: 0.406,
+  /** Toilet: two closet bolts into the flange; the china around them governs (N, engineering
+   *  estimate, ~2 × 1.5 kN). */
+  toiletN: 3000,
+  /** Tub: nailing flange screwed to each stud along its back (one screw per stud, as above); the
+   *  mortar bed and drain add little in uplift (engineering estimate). */
+  tubScrewsPerStud: 1,
+  /** Water heater: two seismic straps, each two screws into the studs (N, as above). */
+  heaterStrapN: 4000,
+  /** Kitchen: base cabinets with counter and contents (kg per m of run; 0.61 deep, 0.91 high),
+   *  upper cabinets with dishes (kg/m; 0.33 deep, 0.76 high, bottom 1.37 above the floor).
+   *  Modules of at most this length (m). */
+  base: { perM: 85, d: 0.61, h: 0.91 },
+  upper: { perM: 35, d: 0.33, h: 0.76, bottom: 1.37 },
+  module: 1.2,
+  /** Items: [w, d, h] (m), mass (kg). */
+  item: {
+    refrigerator: { size: [0.9, 0.75, 1.75], mass: 110 },
+    range: { size: [0.76, 0.66, 0.91], mass: 65 },
+    dishwasher: { size: [0.6, 0.6, 0.86], mass: 35 },
+    table: { size: [1.5, 0.9, 0.75], mass: 30 },
+    chair: { size: [0.45, 0.45, 0.9], mass: 6 },
+    sofa: { size: [2.1, 0.9, 0.85], mass: 55 },
+    armchair: { size: [0.9, 0.9, 0.95], mass: 30 },
+    coffeeTable: { size: [1.2, 0.6, 0.45], mass: 15 },
+    tvStand: { size: [1.5, 0.45, 1.2], mass: 25 },
+    bookcase: { size: [0.9, 0.35, 1.8], mass: 100 },
+    queenFrame: { size: [1.6, 2.1, 0.35], mass: 25 },
+    queenMattress: { size: [1.52, 2.03, 0.25], mass: 35 },
+    fullFrame: { size: [1.42, 1.97, 0.35], mass: 20 },
+    fullMattress: { size: [1.37, 1.9, 0.25], mass: 30 },
+    dresser: { size: [1.5, 0.5, 0.8], mass: 80 },
+    nightstand: { size: [0.5, 0.4, 0.6], mass: 12 },
+    tub: { size: [1.52, 0.76, 0.5], mass: 30 },
+    toilet: { size: [0.5, 0.7, 0.75], mass: 40 },
+    vanity: { size: [0.9, 0.55, 0.85], mass: 40 },
+    waterHeater: { size: [0.56, 0.56, 1.5], mass: 250 },
+    washer: { size: [0.69, 0.71, 0.97], mass: 75 },
+    dryer: { size: [0.69, 0.71, 0.97], mass: 55 },
+    shelving: { size: [1.2, 0.45, 1.8], mass: 60 },
+  },
+  /** Tub material shares and masses (kg): fiberglass 60%, enameled steel 25%, cast iron 15%. */
+  tubs: [
+    { share: 0.6, mass: 30 },
+    { share: 0.25, mass: 40 },
+    { share: 0.15, mass: 150 },
+  ],
+  /** Closet contents (kg, as boxes): each secondary bedroom's closet, the primary's walk-in;
+   *  the garage's stored boxes and tools. */
+  closet: 60,
+  walkIn: 150,
+  garageBoxes: 200,
+  /** Each room's surveyed contents per floor area (kg/m², Issen 1980): the listed items plus
+   *  small contents (boxes) up to it. The hallway holds none. */
+  roomPa: { kitchen: 60, living: 35, bedroom: 38, bath: 25 },
+  /** Per-house scatter of the small contents (uniform ±, –). */
+  scatter: 0.15,
+  /** Small-contents boxes (Spec 14): cardboard 0.3–0.5 m, 5–20 kg (books, media, kitchenware,
+   *  toys, décor, papers; packed household goods ~200–300 kg/m³, 250 here); laid out on a 0.5 m grid along the walls first, stacked up to `stack`
+   *  high (closets and the garage `stackStored`). Opens on a landing harder than `openSpeed`
+   *  (m/s) and scatters its mass as fines. */
+  box: { side: [0.3, 0.46] as const, height: [0.3, 0.45] as const, mass: [5, 20] as const, density: 250, cell: 0.5, stack: 2, stackStored: 3, openSpeed: 5 },
+  /** Clearance kept in front of every doorway, both sides (m), and from the walls (m). */
+  doorClear: 0.9,
+  gap: 0.02,
+  colors: {
+    cabinet: 0x8a6a48,
+    counter: 0xcfc8bb,
+    appliance: 0xeeeeea,
+    wood: 0x7a5a3c,
+    fabric: 0x6b7f99,
+    mattress: 0xece6da,
+    porcelain: 0xf4f4f2,
+    box: 0xb08f62,
+    metal: 0x9aa1a6,
+  },
+} as const;

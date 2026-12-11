@@ -107,3 +107,40 @@ fail at level 2 on DOD 3 and 10.
 Not yet: the town detail zone stays level 1 (`DETAIL.level`) until slice D measures level 2's
 cost; component capacities are calibrated against the detailed level 2 house in slice D
 (HSE-10).
+
+### Slice B — contents (2026-12-11)
+
+Built: Spec 14's contents room by room. In the detailed model each item is a member
+(`src/core/structure/contents.ts` draws the inventory, `furnish.ts` places it): cabinets,
+vanity, tub and water heater screwed or strapped to the studs behind them, the toilet bolted
+to the slab, everything else resting by friction, boxes of small contents filling each room to
+its surveyed mass. In the component model the same inventory is a new Spec 03 part in groups;
+in the debris field, contents kinds and fines, with boxes opening into fines on a hard landing
+(both models; detail-zone boxes reach the town field at the result cutoff, like town hits).
+HSE-06, HSE-07, HSE-08 and HSE-11 pass; 334 unit tests pass. Specs: 14 v1.3, 03 v2.9, 04 v2.10.
+
+What the tests found (fixed in the slice, recorded in Spec 14 v1.3):
+- With Spec 09's interior-wall shelter (30% reach) the bathroom's small boxes left at DOD 7
+  winds. The small interior room now passes 5% of the wind while two of its walls stand.
+- At 160 kg/m³ a house had ~400 boxes; packed goods run 200–300, so 250 (~250 boxes).
+- A house turned 2° off the wind loads a square item on two faces, as it should (the drag is
+  per item axis); the test now aims its wind at the item.
+
+Benchmark (**flagged**, physics changed: town houses now carry and release their contents).
+Measured against the slice's start commit (dfd7cff) on the same machine the same day, to
+separate this slice from machine drift:
+
+| scene | dfd7cff | slice B | change |
+|---|---|---|---|
+| `ef4-town` total | 8.84 | 11.36 | **+28%** (damage +0.40, debris +0.93, heavy +1.09) |
+| `detail-core` total | 57.94 | 67.87 | **+17%** (detail +8.72, debris +0.60) |
+
+Causes: in `ef4-town`, the contents' heavy items (refrigerators, washers, dressers, bookcases,
+the cast-iron tubs) are new rigid bodies in the heavy-debris world, and every house releases
+about ten more pieces; in `detail-core`, the detail section itself is slower while the zone's
+houses are still level 1 (no contents), so the cost comes from the town's contents debris
+hitting the detailed houses and breaking more of them (not yet confirmed by a profile).
+Fixed in the slice: contents aren't checked until a wall panel is down, and each group spawns
+one piece instead of two (−0.2 and −0.8 ms). The rest goes to the profiling pass before the
+preliminary gate (candidates: contents' heavy pieces as point pieces once at rest, fewer
+content groups per house). Baseline not updated.

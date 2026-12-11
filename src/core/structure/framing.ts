@@ -10,6 +10,7 @@ import { CEILING_AREAL, CEILING_DRYWALL_AREAL, CHIMNEY, CONNECTION, DETAIL, DOOR
 const SOFFIT_DROP = 0.18;
 import { houseFeatures, type HouseFeatures } from "./features";
 import { addLevel2Extras, chimneyPlace, claddingDepth } from "./level2";
+import { addContents } from "./furnish";
 import { faceTangent, LOCAL_NORMALS, panelCenter } from "../damage/layout";
 import type { Building } from "../damage/types";
 import type { Vec3 } from "../math/vec";
@@ -43,7 +44,14 @@ export type MemberKind =
   | "downspout"
   | "condenser"
   | "fencePost"
-  | "fencePanel";
+  | "fencePanel"
+  // Contents (Spec 14 v1.3).
+  | "cabinet"
+  | "appliance"
+  | "furniture"
+  | "mattress"
+  | "fixture"
+  | "contentBox";
 
 /**
  * A box within a member, in the member's local frame. Size is full extents (x, y, z).
@@ -113,6 +121,10 @@ export interface Member {
   /** Its weight bears straight on the foundation (brick veneer on its ledge), not through its
    *  connections. */
   bears?: boolean;
+  /** Contents (Spec 14 v1.3): what it is, its room (the bathroom and closet are the small
+   *  interior room, `core`), and its drag areas per member axis (m²: wind along x meets h × d,
+   *  along z meets w × h). */
+  content?: { item: string; room: string; core: boolean; dragArea: [number, number, number] };
 }
 
 export interface Connection {
@@ -837,8 +849,12 @@ export function buildFraming(b: Building, opts: { scatter?: boolean; level?: 1 |
     }
   }
 
-  if (level === 2)
-    addLevel2Extras({ b, features, cls, add, connect, ownScatter, members, conCount: () => connections.length, frameOf, rafterOf, fasciaOf, chim, geo: { H, oh, halfRun, pitch, eaveY, ridgeY, heel, clad } });
+  if (level === 2) {
+    const ctx = { b, features, cls, add, connect, ownScatter, members, conCount: () => connections.length, frameOf, rafterOf, fasciaOf, chim, geo: { H, oh, halfRun, pitch, eaveY, ridgeY, heel, clad } };
+    addLevel2Extras(ctx);
+    // Contents last, clear of everything built (Spec 14 v1.3).
+    addContents(ctx);
+  }
 
   const supportsOf = members.map(() => [] as number[]);
   const carriesOf = members.map(() => [] as number[]);

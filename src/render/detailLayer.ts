@@ -65,6 +65,8 @@ const BOX_KINDS: MemberKind[] = [
   "wallFrame", "sillPlate", "gableFrame", "partition", "door", "drywall", "wallSheet", "siding", "trim", "pane", "garageDoor", "rafterPair", "roofSheet", "roofShingle", "ceiling", "fascia",
   // Spec 14 (level 2).
   "porchRoof", "porchBeam", "porchPost", "groundSlab", "gutter", "downspout", "condenser", "fencePost", "fencePanel",
+  // Contents (Spec 14 v1.3).
+  "cabinet", "appliance", "furniture", "mattress", "fixture", "contentBox",
 ];
 
 /** Unit right-triangle prism (as the lab's): right angle at the origin, legs +x (−x mirrored) and +y. */

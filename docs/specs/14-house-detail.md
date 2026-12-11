@@ -1,6 +1,6 @@
 # Spec 14 — House Detail Level 2 (More Components and Contents)
 
-Status: Approved (v1.2) — Phase 11 slices A (components) and B (contents). Scope agreed with the
+Status: Approved (v1.3) — Phase 11 slices A (components) and B (contents). Scope agreed with the
 user 2026-12-10 (the drafted list, no extra yard items; low quality tiers draw simpler shapes
 with the same physics). Technical values sourced below (CLAUDE.md rule 1).
 
@@ -105,9 +105,17 @@ Physics:
 - **At rest:** asleep on the slab until the wind can slide them (μ by material: wood on
   concrete 0.5, appliance feet 0.4, cardboard 0.5) or lift them; free items aren't connected
   to anything.
-- **Wind on contents:** drag on their exposed area (C_D 1.2, boxes), scaled the way Spec 09
-  scales interior-wall loads: by the share of exterior wall gone, and sheltered while two walls
-  of their room stand.
+- **Wind on contents:** drag on the face the wind meets (C_D 1.2, boxes), per item axis
+  (C_D·q·Σ A_i·u_i|u_i|), at the house's reference wind times the share of exterior wall gone.
+  Contents of the small interior room (bathroom, walk-in closet) feel only 5% of that while two
+  of its walls stand (the flow through its doorway); other rooms' interior walls don't shelter
+  their contents (v1.3).
+- **Placement (v1.3):** items back onto the walls of their room (beds and sofas on the long
+  walls, the kitchen run on the back wall), clear of doorways (0.9 m each side) and of every
+  member built; the table stands in the open with its chairs round it, the coffee table in
+  front of the sofa, mattresses on their frames; boxes on a 0.5 m grid, wall cells first,
+  stacked 2 high (3 in closets and the garage), and in the next room when a room is full. A
+  free item's friction carries what is stacked on it (μ·g times the stack's mass).
 - **Anchored items** (cabinets, tub, toilet, vanity, water heater) are members with
   connections: #10 screws to studs 1.0 kN each in shear (2 per stud), straps, bolts. A
   cabinet leaves with its wall when the wall goes.
@@ -159,6 +167,14 @@ Each component house carries level 2's parts as components and debris (Spec 03 v
   post footings against the free-standing wall load. Parts lower than the roof feel the wind
   scaled down the open-terrain profile. The house quality and part scatter are Spec 03's,
   drawn from the house's own seed apart from the calibrated parts' draws, so those don't move.
+- **Contents (v1.3):** the same inventory, in groups by kind, room (the small interior room or
+  not) and anchoring. A free group slides when q × (exterior panels gone share) × (0.05 inside
+  the standing small room) beats its friction over its drag (Σ μmg / Σ C_D·A); anchored groups
+  leave with their walls (≥ 75% of panels and every partition down; the small room's with the
+  core room); the sweep takes what's left. Each group spawns one piece of its mean item,
+  standing for the group's mass (one piece per group, not two: the benchmark's cost, Spec 18).
+  Until a wall panel is down nothing reaches the contents, so they aren't checked. A box that lands faster than 5 m/s becomes
+  fines in place (same mass).
 - **Survey:** veneer loss counts as siding (DOD 1), gutters as covering (DOD 2), chimney
   collapse and porch failure DOD 4 (DI 2's wording); the fence and condenser don't count.
 
@@ -242,8 +258,24 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
 11. **Component capacities engineering-first (v1.1):** slice A uses the detailed model's
    values so both models start from the same physics; slice D calibrates (HSE-10).
 
+12. **Contents as members of the detailed house (v1.3):** each item a rigid box with its own
+   connection: a resting one (μ·m·g, unscattered: friction isn't workmanship) or its anchor
+   (screws per stud behind it: #10 at 1.0 kN, 2 per stud for cabinets, 1 for a tub's flange;
+   toilet bolts 3 kN to the slab; water-heater straps 4 kN), so HSE-07 follows from the
+   load-path solver like every other member.
+13. **Small room shelter 5% (v1.3):** with Spec 09's interior-wall share (30% reach) a bathroom
+   box would leave at DOD 7 winds, against HSE-08 and the survey photos (the bathroom is what
+   stands). A closed room with one doorway sees roughly the doorway's share of its walls (~5%).
+14. **Box density 250 kg/m³ (v1.3):** packed household goods run 200–300 kg/m³ (moving-industry
+   weight tables); 160 gave ~400 boxes per house.
+15. **Fines: 0.15 kg plates (v1.3):** a paperback, a plate, a folded garment; one
+   representative piece per opened box, standing for its whole mass.
+
 ## Changelog
 
+- v1.3 (2026-12-11, slice B): contents placed room by room as members; wind on contents per
+  item axis; small interior room shelter 5%; component contents groups; boxes open into fines
+  in both models (detail-zone boxes carried to the town field at the result cutoff).
 - v1.2 (2026-12-10, slice A demo): the fence closes on both sides; the gate side had a 1 m gap
   to the wall (the user saw it), now a gate panel between a wall post and the gate post.
 - v1.1 (2026-12-10, slice A): veneer to grade and under the soffit; gable siding above brick;

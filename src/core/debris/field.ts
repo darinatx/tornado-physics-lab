@@ -3,7 +3,7 @@
  * overflow, permanent debris field, mass bookkeeping.
  */
 import { AREAL_MASS, LAYOUT } from "../../config/buildings";
-import { DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY, SPAWN_TABLE, TURBULENCE, sheet } from "../../config/debris";
+import { DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY, SPAWN_TABLE, TURBULENCE, compact, sheet } from "../../config/debris";
 import type { DebrisKind, DebrisKindDef } from "../../config/debris";
 import { createRng } from "../math/rng";
 import type { Vec3 } from "../math/vec";
@@ -13,7 +13,7 @@ import type { TornadoState } from "../wind/types";
 import { windAt } from "../wind/windField";
 import { bumpKick, isSliding, restingForces, snag, stepPiece, supportHeight, wakeIfForced } from "./piece";
 import { IMPACT } from "../../config/impacts";
-import { CHIMNEY, CONDENSER, DRYWALL_COLOR, FENCE, GUTTER, PARTITION_AREAL, VENEER } from "../../config/structure";
+import { CHIMNEY, CONDENSER, CONTENTS, DRYWALL_COLOR, FENCE, GUTTER, PARTITION_AREAL, VENEER } from "../../config/structure";
 import { clipEnvelope, clipSlab, hasEnvelope, insideLocal, lyingOnSlab, overSlab, planesOf, slabHalf, surfaceAt } from "../impact/envelope";
 import type { EnvelopeHit, Extent, ImpactTargets, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
@@ -291,6 +291,20 @@ export class DebrisField {
     }
 
     // Component-shaped pieces.
+    if (rec.part === "contents" && b.extras?.contents[rec.index]) {
+      // A group of contents (Spec 14 v1.3): one piece of its mean item, standing for all of
+      // them, on the floor where they stood.
+      const g = b.extras.contents[rec.index]!;
+      const n = 1;
+      const each = g.mass / g.count;
+      const [L, W, T] = g.dims;
+      const def = g.kind === "mattress" ? sheet(DEBRIS_KINDS.mattress.label, L, W, T, each) : compact(DEBRIS_KINDS[g.kind].label, L, W, T, each);
+      for (let k = 0; k < n; k++) {
+        const l = { x: g.x + (rng() * 2 - 1) * g.hx * 0.8, y: SLAB + T / 2, z: g.z + (rng() * 2 - 1) * g.hz * 0.8 };
+        const p = this.makePiece(b, g.kind, def, toWorld(b, l.x, l.y, l.z), quatFromBasis(dirWorld(b, 1, 0, 0), dirWorld(b, 0, 1, 0), dirWorld(b, 0, 0, 1)), DEBRIS_COLORS[g.kind] ?? 0x999999, g.count / n, time);
+        out.push({ p, rubble: () => true });
+      }
+    }
     if (rec.part === "porch" && b.extras?.porch) {
       // The porch roof lifts off as one sheet (Spec 14), tilted at its 2:12 pitch.
       const p = b.extras.porch;
@@ -658,10 +672,13 @@ export class DebrisField {
       w.z += p.gust.z;
       const fx = p.pos.x, fy = p.pos.y, fz = p.pos.z;
       const wasGrounded = p.grounded;
-      const v0 = this.marks ? Math.hypot(p.vel.x, p.vel.y, p.vel.z) : 0;
+      const v0 = this.marks || p.kind === "contentBox" ? Math.hypot(p.vel.x, p.vel.y, p.vel.z) : 0;
       p.pos.y -= floor;
       stepPiece(p, w, pdt);
       p.pos.y += floor;
+      // A box of small contents that lands hard opens and scatters as fines (Spec 14 v1.3): the
+      // same piece, its mass carried over.
+      if (p.kind === "contentBox" && !wasGrounded && p.grounded && v0 > CONTENTS.box.openSpeed) openBox(p);
       // Ground marks (Spec 19): a landing on open ground gouges it, a slide streaks it.
       if (this.marks && floor === 0 && p.grounded) {
         if (!wasGrounded) this.marks.landing(p, v0);
@@ -945,6 +962,16 @@ export class DebrisField {
 
 
 /** Spec 14's parts in the component model (Spec 03 v2.9). */
+/** Turn a landed box of small contents into fines (Spec 14 v1.3), keeping its mass. */
+export function openBox(p: Piece): void {
+  const m = p.def.mass * p.represents;
+  const f = DEBRIS_KINDS.fines;
+  p.kind = "fines";
+  p.def = f;
+  p.represents = m / f.mass;
+  p.color = DEBRIS_COLORS.fines ?? p.color;
+}
+
 const EXTRA_PARTS: ReadonlySet<string> = new Set(["veneer", "porch", "chimney", "gutter", "condenser", "fence"]);
 
 /** Where a Spec 14 part's pieces start, house-local (heights above the ground). */

@@ -8,7 +8,7 @@ import type { Vec2 } from "../core/math/vec";
 import { createRng } from "./rng";
 import { createWorld } from "./world";
 import { DebrisField } from "../core/debris/field";
-import { DEBRIS, HEAVY } from "../config/debris";
+import { DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY } from "../config/debris";
 import type { World } from "./world";
 import { defaultParams } from "./types";
 import type { SimConfig, SimFrame, SimSnapshot, TornadoParams } from "./types";
@@ -25,7 +25,7 @@ import type { HeavyBackend } from "./heavyBackend";
 import { HEAVY_STATE, HEAVY_STRIDE } from "./heavyEngine";
 import type { HeavyResult, HeavyTake } from "./heavyEngine";
 import type { Piece } from "../core/debris/piece";
-import type { TownHit } from "./structureWorld";
+import type { OpenedBox, TownHit } from "./structureWorld";
 import { surfaceAt, toLocal } from "../core/impact/envelope";
 import type { PlaneId } from "../core/impact/envelope";
 import { resolveImpact } from "../core/impact/impact";
@@ -293,6 +293,8 @@ export function createSim(
   const standIns = new DetailStandIns();
   /** Detail pieces' hits on houses around the zone, waiting for their cutoff (in step order). */
   const townHits: { n: number; h: TownHit }[] = [];
+  /** Detail boxes opened (Spec 14 v1.3), scattered as fines at the same cutoff as townHits. */
+  const opened: { n: number; o: OpenedBox }[] = [];
   /** Draws for those hits' fragility (perforation), deterministic in hit order. */
   let hitRng = createRng(seed ^ 0x2c1b3c6d);
   function applyTownHit(h: TownHit, path: "detail" | "heavy" = "detail"): void {
@@ -380,6 +382,7 @@ export function createSim(
       if (r.inspect) for (const x of r.inspect) detailView.inspected(x.house, x.loads, x.attached, r.n);
       standIns.record(r.n, r.poses);
       for (const h of r.townHits) townHits.push({ n: r.n, h });
+      for (const o of r.opened) opened.push({ n: r.n, o });
       for (let k = 0; k < r.dods.length; k += 2) world.setDod(world.buildings[r.dods[k]!]!, r.dods[k + 1]!);
       // The inspector's failure list: connection failures by type, in order.
       for (const f of r.failLog) {
@@ -508,6 +511,17 @@ export function createSim(
         const due = townHits.splice(0, k).sort((a, b) => a.n - b.n || a.h.house - b.h.house || a.h.point.x - b.h.point.x || a.h.point.z - b.h.point.z || a.h.point.y - b.h.point.y || a.h.vn - b.h.vn);
         for (const t of due) applyTownHit(t.h);
       }
+      // Opened boxes' contents, as fines in the debris field (Spec 14 v1.3), in a fixed order.
+      let j = 0;
+      while (j < opened.length && opened[j]!.n <= cutoff) j++;
+      if (j) {
+        const due = opened.splice(0, j).sort((a, b) => a.n - b.n || a.o.house - b.o.house || a.o.pos.x - b.o.pos.x || a.o.pos.z - b.o.pos.z || a.o.pos.y - b.o.pos.y);
+        for (const { o } of due) {
+          const fines = DEBRIS_KINDS.fines;
+          const p = debris.launch("fines", o.pos, o.vel, [0, 0, 0, 1], pre.time, o.mass / fines.mass, o.house);
+          p.color = DEBRIS_COLORS.fines ?? p.color;
+        }
+      }
       config.inject?.debris?.(pre.time, debris);
       // Heavy pieces first, so the debris field's counts see where they are now.
       if (heavy) {
@@ -559,6 +573,7 @@ export function createSim(
     detailView.clear();
     standIns.clear();
     townHits.length = 0;
+    opened.length = 0;
     hitRng = createRng(currentSeed ^ 0x2c1b3c6d);
     detailN = 0;
     sentRev.clear();

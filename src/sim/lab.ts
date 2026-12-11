@@ -113,6 +113,8 @@ export interface MemberInfo {
   house: number;
   member: number;
   kind: MemberKind;
+  /** A content's item name (Spec 14 v1.3). */
+  item?: string;
   mass: number;
   attached: boolean;
   /** Detail step the loads are from. */
@@ -588,6 +590,7 @@ export async function createLab(setupIn: LabSetup, windIn: LabWind, opts: LabOpt
         house,
         member,
         kind: m.kind,
+        ...(m.content ? { item: m.content.item } : {}),
         mass: m.mass,
         attached: attached(member),
         step: ins?.n ?? -1,

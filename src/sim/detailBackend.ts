@@ -80,6 +80,7 @@ export function mergeResults(rs: readonly DetailResult[]): DetailResult {
     failLog: rs.flatMap((r) => r.failLog),
     ...(rs.some((r) => r.inspect) ? { inspect: rs.flatMap((r) => r.inspect ?? []) } : {}),
     townHits: rs.flatMap((r) => r.townHits),
+    opened: rs.flatMap((r) => r.opened),
     ms: Math.max(...rs.map((r) => r.ms)),
     groupMs: Math.max(...rs.map((r) => r.groupMs)),
   };
