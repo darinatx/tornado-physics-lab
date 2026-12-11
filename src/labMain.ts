@@ -144,6 +144,13 @@ leftCol.appendChild(info);
 const memberCard = document.createElement("div");
 memberCard.className = "pin-dock member-card";
 memberCard.hidden = true;
+// Built once: its title and rows change every frame, but its buttons must stay the same
+// elements or a click (press and release on one element) never lands.
+memberCard.innerHTML = `<div class="pin-head"><span class="mc-title"></span><button type="button" class="pin-clear">×</button></div>
+  <button type="button" class="pin-act mc-hide">Hide component details</button>
+  <div class="mc-body"></div>`;
+const mcTitle = memberCard.querySelector<HTMLSpanElement>(".mc-title")!;
+const mcBody = memberCard.querySelector<HTMLDivElement>(".mc-body")!;
 leftCol.appendChild(memberCard);
 roughLegend = mountRoughnessLegend(leftCol);
 /** Each lab house's connection failures, newest first (shown in its component details). */
@@ -653,10 +660,20 @@ function updateMemberCard(): void {
       return `<div class="p-row"><b>${c.label}</b> → ${c.to < 0 ? "slab" : LABELS[c.toKind] ?? c.toKind}<br>${state}</div>`;
     })
     .join("");
-  memberCard.innerHTML = `<div class="pin-head"><span>${lab.block.length > 1 ? `House ${m.house + 1} · ` : ""}${LABELS[m.kind] ?? m.kind} #${m.member}</span><button type="button" class="pin-clear">×</button></div>
-    <div class="p-row">${m.mass.toFixed(1)} kg · ${m.attached ? `attached · highest utilization ${Math.round(m.utilization * 100)}%` : "loose"}</div>${rows || '<div class="p-row">No connections of its own (carried by others)</div>'}`;
-  memberCard.querySelector<HTMLButtonElement>(".pin-clear")!.onclick = () => (inspected = null);
+  const title = `${lab.block.length > 1 ? `House ${m.house + 1} · ` : ""}${LABELS[m.kind] ?? m.kind} #${m.member}`;
+  if (mcTitle.textContent !== title) mcTitle.textContent = title;
+  const body = `<div class="p-row">${m.mass.toFixed(1)} kg · ${m.attached ? `attached · highest utilization ${Math.round(m.utilization * 100)}%` : "loose"}</div>${rows || '<div class="p-row">No connections of its own (carried by others)</div>'}`;
+  if (mcBody.innerHTML !== body) mcBody.innerHTML = body;
 }
+memberCard.querySelector<HTMLButtonElement>(".pin-clear")!.onclick = () => (inspected = null);
+// While a house shows its component details a click picks a member, so its own card (with the
+// toggle) can't be reached: turn the view off from here (Spec 13).
+memberCard.querySelector<HTMLButtonElement>(".mc-hide")!.onclick = () => {
+  if (!inspected) return;
+  stressed.delete(inspected.house);
+  inspected = null;
+  applyStyle();
+};
 
 applyLayers();
 window.addEventListener("resize", () => view.resize(app.clientWidth, app.clientHeight));

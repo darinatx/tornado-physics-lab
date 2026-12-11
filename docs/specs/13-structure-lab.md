@@ -219,7 +219,8 @@ Decisions:
   which colors that house's attached members by their highest connection utilization (green 0 →
   yellow → red 1), makes clicks on its members open the member inspector, and lists its
   connection failures in the card, newest first (house, wind, label, member, load > capacity);
-  "Hide" ends all three. Several houses can show it at once. There is no separate failure log
+  "Hide" ends all three; since clicks on the house then open the member inspector, the
+  inspector's card has the same "Hide component details" button. Several houses can show it at once. There is no separate failure log
   (neighbors' cards list what failed on them, as in town). In a pass the readout is the only
   box; in steady wind a wind box (10 m and roof wind, the lab's counts) takes its place.
 - **Member inspector** (lab houses in the stress view): click a member to see its kind, mass, and every

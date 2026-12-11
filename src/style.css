@@ -388,6 +388,13 @@ body {
   font-size: 12px;
 }
 
+.member-card .mc-hide {
+  display: block;
+  width: 100%;
+  margin: 4px 0 6px;
+  font-size: 12px;
+}
+
 .member-card .pin-head .pin-clear {
   padding: 0 6px;
 }
