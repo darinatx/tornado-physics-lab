@@ -1,6 +1,6 @@
 # Phase 10 — Mobile Friendly
 
-Status: Preliminary gate (2026-12-10): slices A to C built, profiled; real-device checks
+Status: Preliminary sign-off (2026-12-10): slices A to C built, profiled; real-device checks
 dropped by the user's decision (added 2026-12-09 at the user's request, ahead of richer
 houses and trees; Spec 21 approved 2026-12-09)
 
@@ -73,7 +73,7 @@ Preliminary (before `phase-10-prelim`):
       phone's drawn size); `npm run bench` shows no physics change
 - [x] `npm run verify:fast` passes
 - [x] Specs updated, simplifications note and retro written; README describes mobile use
-- [ ] User preliminary sign-off; tag `phase-10-prelim`; pull request into `main`
+- [x] User preliminary sign-off (2026-12-10); tag `phase-10-prelim`; pull request into `main`
 
 Final (`phase-10-done`): validation run in its own session, every backlog item from it decided.
 
