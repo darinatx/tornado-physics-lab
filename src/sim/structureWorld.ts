@@ -787,6 +787,8 @@ export class DetailHouse {
   /** Loose bodies' plates (body frame) and masses, by body handle. */
   private readonly platesOf = new Map<number, BodyPlate[]>();
   private readonly massOf = new Map<number, number>();
+  /** Loose storage pieces' velocity last step (Spec 14 v1.4: a jump is an impact). */
+  private readonly prevVel = new Map<number, Vec3>();
   private readonly plateForces: Vec3[] = [];
   /** Light members flying on the Spec 04 debris model: the piece, the rotation from member to
    *  piece axes, and the member-local center of the piece's box. */
@@ -1850,6 +1852,7 @@ export class DetailHouse {
   private removeBody(body: RAPIER.RigidBody): void {
     this.platesOf.delete(body.handle);
     this.massOf.delete(body.handle);
+    this.prevVel.delete(body.handle);
     for (let i = 0; i < body.numColliders(); i++) this.sw.owner.delete(body.collider(i).handle);
     this.sw.bornAt.delete(body.handle);
     this.sw.forgetBody(body.handle);
@@ -1918,6 +1921,26 @@ export class DetailHouse {
           this.bodyOf[id] = null;
         }
         continue;
+      }
+      // A storage piece hit hard (its velocity jumped by more than openSpeed in one step) spills
+      // its goods (Spec 14 v1.4); a box is all goods and goes.
+      if (group.length === 1 && this.framing.members[group[0]!]!.content?.goods) {
+        const prev = this.prevVel.get(handle);
+        this.prevVel.set(handle, { x: lv.x, y: lv.y, z: lv.z });
+        if (prev && Math.hypot(lv.x - prev.x, lv.y - prev.y, lv.z - prev.z) > CONTENTS.box.openSpeed) {
+          const id = group[0]!;
+          if (this.spill(id, tr, lv)) {
+            this.groupBodies.delete(handle);
+            this.removeBody(body);
+            this.bodyOf[id] = null;
+            continue;
+          }
+          // Lighter now: its colliders carry the frame's mass only.
+          const m = this.framing.members[id]!;
+          const n = body.numColliders();
+          for (let k = 0; k < n; k++) body.collider(k).setMass(m.mass / n);
+          this.massOf.delete(handle);
+        }
       }
       // A light piece (a member or small chunk), clear of the house: hand it to the Spec 04
       // debris model.
@@ -2104,6 +2127,25 @@ export class DetailHouse {
   }
 
   /** Step the house's light pieces on the Spec 04 model (no turbulence, ground contact only). */
+  /**
+   * Spill member `id`'s goods as fines (Spec 14 v1.4), at its place and speed: the sim launches
+   * them in the town's debris field. True when nothing is left of it (a box): it's lost here.
+   */
+  private spill(id: number, pos: Vec3, vel: Vec3): boolean {
+    const m = this.framing.members[id]!;
+    const goods = m.content!.goods!;
+    this.sw.opened.push({ house: this.building.id, pos: { x: pos.x, y: pos.y, z: pos.z }, vel: { x: vel.x, y: Math.max(vel.y, 0), z: vel.z }, mass: goods });
+    m.content!.goods = 0;
+    if (m.mass - goods > 0.5) {
+      m.mass -= goods;
+      return false;
+    }
+    this.lost[id] = true;
+    this.lostMembers++;
+    this.lostWhy["opened (fines)"] = (this.lostWhy["opened (fines)"] ?? 0) + 1;
+    return true;
+  }
+
   stepLight(wind: WindSource): void {
     this.lightChanged.length = 0;
     this.lightMoved.length = 0;
@@ -2134,26 +2176,25 @@ export class DetailHouse {
       const floor = this.onSlab(p.pos) && p.pos.y - supportHeightOf(p) >= SLAB_TOP - 0.05 ? SLAB_TOP : near.length ? floorUnder(p, targets) : this.onSlab(p.pos) ? SLAB_TOP : 0;
       const from = { x: p.pos.x, y: p.pos.y, z: p.pos.z };
       const qFrom: Q = [p.q[0], p.q[1], p.q[2], p.q[3]];
-      const box = lp.members.length === 1 && this.framing.members[lp.members[0]!]!.kind === "contentBox";
-      const v0 = box ? Math.hypot(p.vel.x, p.vel.y, p.vel.z) : 0;
+      const holds = lp.members.length === 1 && !!this.framing.members[lp.members[0]!]!.content?.goods;
+      const v0 = holds ? Math.hypot(p.vel.x, p.vel.y, p.vel.z) : 0;
       const wasGrounded = p.grounded;
       p.pos.y -= floor;
       // On the ground it feels the wind just above it (Spec 04 v1.6).
       stepPiece(p, wind.at({ x: p.pos.x, y: (p.grounded ? Math.max(p.pos.y, DEBRIS_REST_SAMPLE) : p.pos.y) + floor, z: p.pos.z }), STRUCT_DT);
       // A box of small contents that lands hard opens: its contents go on as fines in the
       // town's debris field (Spec 14 v1.3), and the box is gone from this house.
-      if (box && !wasGrounded && p.grounded && v0 > CONTENTS.box.openSpeed) {
+      if (holds && !wasGrounded && p.grounded && v0 > CONTENTS.box.openSpeed) {
         p.pos.y += floor;
-        this.sw.opened.push({ house: this.building.id, pos: { ...p.pos }, vel: { x: p.vel.x, y: Math.max(p.vel.y, 0), z: p.vel.z }, mass: p.def.mass });
-        this.light.delete(key);
-        for (const id of lp.members) {
+        const id = lp.members[0]!;
+        if (this.spill(id, p.pos, p.vel)) {
+          this.light.delete(key);
           this.lightOf.delete(id);
-          this.lost[id] = true;
           this.lightChanged.push(id);
+          continue;
         }
-        this.lostMembers += lp.members.length;
-        this.lostWhy["opened (fines)"] = (this.lostWhy["opened (fines)"] ?? 0) + lp.members.length;
-        continue;
+        p.def = { ...p.def, mass: this.framing.members[id]!.mass };
+        p.pos.y -= floor;
       }
       // Rough ground (Spec 04 v1.7): bumps hop sliding pieces into the wind.
       if (isSliding(p)) bumpKick(p, Math.hypot(p.vel.x, p.vel.z) * STRUCT_DT, tableAt(DEBRIS.bumpSpacing, this.sw.terrain, p.pos.x, p.pos.z), this.rng);

@@ -124,7 +124,7 @@ export interface Member {
   /** Contents (Spec 14 v1.3): what it is, its room (the bathroom and closet are the small
    *  interior room, `core`), and its drag areas per member axis (m²: wind along x meets h × d,
    *  along z meets w × h). */
-  content?: { item: string; room: string; core: boolean; dragArea: [number, number, number] };
+  content?: { item: string; room: string; core: boolean; dragArea: [number, number, number]; goods?: number };
 }
 
 export interface Connection {

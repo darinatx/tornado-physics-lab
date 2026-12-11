@@ -55,8 +55,10 @@ export interface ContentGroup extends Simple {
   core: boolean;
   anchored: boolean;
   count: number;
-  /** Total mass (kg), and one item's mean size [long, mid, thin] (m) and mass. */
+  /** Total mass (kg), of it the small goods the items hold (kg, Spec 14 v1.4), and one item's
+   *  mean size [long, mid, thin] (m). */
   mass: number;
+  goods: number;
   dims: [number, number, number];
   /** House-local floor centre of where they stand, and the half-size of the area (m). */
   x: number;
@@ -224,6 +226,7 @@ export function contentGroups(b: Pick<Building, "id" | "drawSeed" | "width" | "d
     const core = all.find((r) => r.name === list[0]!.room)!.core;
     const anchored = list[0]!.anchor.type !== "free";
     const mass = list.reduce((a, x) => a + x.mass, 0);
+    const goods = list.reduce((a, x) => a + (x.goods ?? 0), 0);
     // Friction over drag for the group as a whole (the wind meets each item's larger side face).
     const hold = list.reduce((a, x) => a + (x.anchor.type === "free" ? x.anchor.mu : 0) * x.mass * GRAVITY, 0);
     const drag = list.reduce((a, x) => a + CONTENTS.cd * x.size[1] * Math.max(x.size[0], x.size[2]), 0);
@@ -235,7 +238,7 @@ export function contentGroups(b: Pick<Building, "id" | "drawSeed" | "width" | "d
     const x1 = Math.max(...rects.map((r) => r.x1));
     const z0 = Math.min(...rects.map((r) => r.z0));
     const z1 = Math.max(...rects.map((r) => r.z1));
-    return { kind: list[0]!.kind, core, anchored, count: n, mass, dims, cap: anchored ? Infinity : hold / drag, failed: null, x: (x0 + x1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2 };
+    return { kind: list[0]!.kind, core, anchored, count: n, mass, goods, dims, cap: anchored ? Infinity : hold / drag, failed: null, x: (x0 + x1) / 2, z: (z0 + z1) / 2, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2 };
   });
 }
 

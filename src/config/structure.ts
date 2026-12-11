@@ -496,6 +496,9 @@ export const CONTENTS = {
   tubScrewsPerStud: 1,
   /** Water heater: two seismic straps, each two screws into the studs (N, as above). */
   heaterStrapN: 4000,
+  /** Closet rod and shelf: brackets at each end and the middle, screwed to the studs (screws in
+   *  all, at `screwN` each; Spec 14 v1.4). */
+  rodBrackets: 6,
   /** Kitchen: base cabinets with counter and contents (kg per m of run; 0.61 deep, 0.91 high),
    *  upper cabinets with dishes (kg/m; 0.33 deep, 0.76 high, bottom 1.37 above the floor).
    *  Modules of at most this length (m). */
@@ -534,20 +537,60 @@ export const CONTENTS = {
     { share: 0.25, mass: 40 },
     { share: 0.15, mass: 150 },
   ],
-  /** Closet contents (kg, as boxes): each secondary bedroom's closet, the primary's walk-in;
+  /** Closet contents (kg): each secondary bedroom's closet (clothes and shelf, as its own piece
+   *  against a wall), the primary's walk-in (hanging clothes, then stored boxes on its shelves);
    *  the garage's stored boxes and tools. */
   closet: 60,
   walkIn: 150,
   garageBoxes: 200,
+  /**
+   * Goods held in the listed items (kg; part of their mass, Spec 14 v1.4): dishes and food in
+   * the kitchen cabinets (per m of run) and the refrigerator, books on the bookcase, clothes in
+   * the dresser and nightstand, towels in the vanity. Spilled as fines on a hard impact.
+   */
+  goods: { basePerM: 40, upperPerM: 20, refrigerator: 25, bookcase: 70, dresser: 40, nightstand: 5, vanity: 10, tvStand: 10, shelving: 40 },
+  /**
+   * Storage furniture (Spec 14 v1.4): what holds a room's small goods in a real house, in the
+   * order a room gets them, cycling. Size [w, d, h] (m), frame mass and the most goods it holds
+   * (kg). Shelf loads: books ~25 kg per m of shelf (5 shelves of 0.9 m ≈ 110 kg); drawers
+   * ~0.1 m³ of clothes at ~200 kg/m³; pantry shelves of cans and boxed food (engineering
+   * estimates from household inventories, Issen 1980's room totals set how many).
+   */
+  storage: {
+    pantry: { item: "Pantry cabinet", size: [0.75, 0.6, 2.1], frame: 50, goods: 150 },
+    bookcase: { item: "Bookcase", size: [0.9, 0.35, 1.8], frame: 30, goods: 110 },
+    media: { item: "Media cabinet", size: [1.6, 0.5, 0.8], frame: 45, goods: 50 },
+    sideboard: { item: "Sideboard", size: [1.5, 0.45, 0.85], frame: 40, goods: 60 },
+    display: { item: "Display cabinet", size: [1.0, 0.45, 1.9], frame: 45, goods: 70 },
+    chest: { item: "Chest of drawers", size: [0.9, 0.5, 1.3], frame: 40, goods: 60 },
+    desk: { item: "Desk", size: [1.2, 0.6, 0.76], frame: 30, goods: 25 },
+    shelf: { item: "Bookshelf", size: [0.8, 0.3, 1.1], frame: 15, goods: 45 },
+    closet: { item: "Closet clothes and shelf", size: [1.5, 0.6, 2.0], frame: 10, goods: 80 },
+    rack: { item: "Hanging clothes", size: [1.2, 0.6, 1.9], frame: 10, goods: 70 },
+    linen: { item: "Linen cabinet", size: [0.5, 0.35, 1.7], frame: 20, goods: 30 },
+    // The rest of a living, dining and family area's furniture (frames are most of their mass).
+    hutch: { item: "China hutch", size: [1.4, 0.45, 1.95], frame: 70, goods: 60 },
+    loveseat: { item: "Loveseat", size: [1.5, 0.9, 0.85], frame: 40, goods: 0 },
+    recliner: { item: "Recliner", size: [0.9, 1.0, 1.05], frame: 45, goods: 0 },
+    endTable: { item: "End table", size: [0.55, 0.55, 0.6], frame: 10, goods: 5 },
+    toyChest: { item: "Toy chest", size: [0.9, 0.45, 0.5], frame: 15, goods: 30 },
+  },
+  /** Storage per room type, in order (cycled while the room's goods last). */
+  storageOf: {
+    kitchen: ["pantry", "hutch"],
+    living: ["bookcase", "media", "loveseat", "endTable", "endTable", "hutch", "recliner", "display", "desk", "toyChest", "sideboard", "shelf"],
+    bedroom: ["chest", "shelf", "desk", "bookcase"],
+    bath: ["linen"],
+  },
   /** Each room's surveyed contents per floor area (kg/m², Issen 1980): the listed items plus
    *  small contents (boxes) up to it. The hallway holds none. */
   roomPa: { kitchen: 60, living: 35, bedroom: 38, bath: 25 },
   /** Per-house scatter of the small contents (uniform ±, –). */
   scatter: 0.15,
-  /** Small-contents boxes (Spec 14): cardboard 0.3–0.5 m, 5–20 kg (books, media, kitchenware,
-   *  toys, décor, papers; packed household goods ~200–300 kg/m³, 250 here); laid out on a 0.5 m grid along the walls first, stacked up to `stack`
-   *  high (closets and the garage `stackStored`). Opens on a landing harder than `openSpeed`
-   *  (m/s) and scatters its mass as fines. */
+  /** Stored boxes (Spec 14 v1.4: the walk-in's shelves and the garage only): cardboard
+   *  0.3–0.5 m, 5–20 kg (packed household goods ~200–300 kg/m³, 250 here), on a 0.5 m grid
+   *  along the walls first, stacked up to `stackStored`. A box opens, and any storage piece
+   *  spills its goods, on an impact harder than `openSpeed` (m/s): the goods go on as fines. */
   box: { side: [0.3, 0.46] as const, height: [0.3, 0.45] as const, mass: [5, 20] as const, density: 250, cell: 0.5, stack: 2, stackStored: 3, openSpeed: 5 },
   /** Clearance kept in front of every doorway, both sides (m), and from the walls (m). */
   doorClear: 0.9,

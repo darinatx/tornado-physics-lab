@@ -56,6 +56,9 @@ export interface Item {
   color: number;
   /** Boxes: the most it may be stacked (1 = on the floor only). */
   stack?: number;
+  /** Small goods it holds (kg, part of `mass`): spilled as fines on a hard impact (Spec 14
+   *  v1.4). A box is all goods. */
+  goods?: number;
 }
 
 const C = CONTENTS;
@@ -105,7 +108,7 @@ export function rooms(b: Pick<HouseSpec, "width" | "depth" | "hasGarage">): Room
   return out.map((room) => ({ ...room, area: room.rects.reduce((a, q) => a + Math.max(0, q.x1 - q.x0) * Math.max(0, q.z1 - q.z0), 0) }));
 }
 
-const item = (room: RoomName, kind: ContentKind, name: string, def: { size: readonly [number, number, number]; mass: number }, anchor: Anchor, place: Place, color: number): Item => ({
+const item = (room: RoomName, kind: ContentKind, name: string, def: { size: readonly [number, number, number]; mass: number }, anchor: Anchor, place: Place, color: number, goods = 0): Item => ({
   room,
   kind,
   item: name,
@@ -115,6 +118,7 @@ const item = (room: RoomName, kind: ContentKind, name: string, def: { size: read
   anchor,
   place,
   color,
+  ...(goods > 0 ? { goods } : {}),
 });
 
 /** Screws along a wall-hung run of length `len` (m): two per stud (Spec 14). */
@@ -145,7 +149,7 @@ export function houseContents(spec: Pick<HouseSpec, "id" | "drawSeed" | "width" 
   for (let k = 0; k < modules; k++) {
     const len = slots / modules;
     if (len < 0.3) break;
-    out.push(item("kitchen", "cabinet", "Base cabinet", { size: [len, C.base.d, C.base.h], mass: C.base.perM * len }, { type: "wall", capacity: wallScrews(len), bears: true, label: "Cabinet screws" }, "kitchenBase", K.cabinet));
+    out.push(item("kitchen", "cabinet", "Base cabinet", { size: [len, C.base.d, C.base.h], mass: C.base.perM * len }, { type: "wall", capacity: wallScrews(len), bears: true, label: "Cabinet screws" }, "kitchenBase", K.cabinet, C.goods.basePerM * len));
   }
   out.push(item("kitchen", "appliance", "Range", I.range, free(C.mu.feet), "kitchenBase", K.appliance));
   out.push(item("kitchen", "appliance", "Dishwasher", I.dishwasher, { type: "wall", capacity: 2 * C.screwN, bears: true, label: "Dishwasher screws" }, "kitchenBase", K.appliance));
@@ -154,24 +158,24 @@ export function houseContents(spec: Pick<HouseSpec, "id" | "drawSeed" | "width" 
   for (let k = 0; k < upMods; k++) {
     const len = upLen / upMods;
     if (len < 0.3) break;
-    out.push(item("kitchen", "cabinet", "Upper cabinet", { size: [len, C.upper.d, C.upper.h], mass: C.upper.perM * len }, { type: "wall", capacity: wallScrews(len), bears: false, label: "Cabinet screws" }, "kitchenUpper", K.cabinet));
+    out.push(item("kitchen", "cabinet", "Upper cabinet", { size: [len, C.upper.d, C.upper.h], mass: C.upper.perM * len }, { type: "wall", capacity: wallScrews(len), bears: false, label: "Cabinet screws" }, "kitchenUpper", K.cabinet, C.goods.upperPerM * len));
   }
-  out.push(item("kitchen", "appliance", "Refrigerator", I.refrigerator, free(C.mu.feet), "kitchenBase", K.appliance));
+  out.push(item("kitchen", "appliance", "Refrigerator", I.refrigerator, free(C.mu.feet), "kitchenBase", K.appliance, C.goods.refrigerator));
   out.push(item("kitchen", "furniture", "Table", I.table, free(C.mu.wood), "center", K.wood));
   for (let k = 0; k < 4; k++) out.push(item("kitchen", "furniture", "Chair", I.chair, free(C.mu.wood), "aroundTable", K.wood));
   // Living room.
   out.push(item("living", "furniture", "Sofa", I.sofa, free(C.mu.fabric), "wall", K.fabric));
   out.push(item("living", "furniture", "Armchair", I.armchair, free(C.mu.fabric), "wall", K.fabric));
-  out.push(item("living", "furniture", "TV on stand", I.tvStand, free(C.mu.wood), "wall", K.wood));
-  out.push(item("living", "furniture", "Bookcase", I.bookcase, free(C.mu.wood), "wall", K.wood));
+  out.push(item("living", "furniture", "TV on stand", I.tvStand, free(C.mu.wood), "wall", K.wood, C.goods.tvStand));
+  out.push(item("living", "furniture", "Bookcase", I.bookcase, free(C.mu.wood), "wall", K.wood, C.goods.bookcase));
   out.push(item("living", "furniture", "Coffee table", I.coffeeTable, free(C.mu.wood), "nearSofa", K.wood));
   // Bedrooms: the primary (behind the bathroom) has the queen bed and two nightstands.
   for (const [room, queen] of [["bedroom1", true], ["bedroom2", false], ["bedroom3", false]] as const) {
     if (!roomOf(room)) continue;
     out.push(item(room, "furniture", queen ? "Queen bed frame" : "Full bed frame", queen ? I.queenFrame : I.fullFrame, free(C.mu.wood), "wall", K.wood));
     out.push(item(room, "mattress", queen ? "Queen mattress" : "Full mattress", queen ? I.queenMattress : I.fullMattress, free(C.mu.fabric), "onFrame", K.mattress));
-    out.push(item(room, "furniture", "Dresser", I.dresser, free(C.mu.wood), "wall", K.wood));
-    for (let k = 0; k < (queen ? 2 : 1); k++) out.push(item(room, "furniture", "Nightstand", I.nightstand, free(C.mu.wood), "wall", K.wood));
+    out.push(item(room, "furniture", "Dresser", I.dresser, free(C.mu.wood), "wall", K.wood, C.goods.dresser));
+    for (let k = 0; k < (queen ? 2 : 1); k++) out.push(item(room, "furniture", "Nightstand", I.nightstand, free(C.mu.wood), "wall", K.wood, C.goods.nightstand));
   }
   // Bathroom: the tub by its material share, toilet, vanity.
   const tr = rng();
@@ -180,40 +184,64 @@ export function houseContents(spec: Pick<HouseSpec, "id" | "drawSeed" | "width" 
   const tubAnchor: Anchor = { type: "wall", capacity: wallScrews(I.tub.size[0], C.tubScrewsPerStud), bears: true, label: "Tub flange screws" };
   out.push(item("bath", "fixture", "Bathtub", { size: I.tub.size, mass: tub.mass }, tubAnchor, "wall", K.porcelain));
   out.push(item("bath", "fixture", "Toilet", I.toilet, { type: "slab", capacity: C.toiletN, label: "Closet bolts" }, "wall", K.porcelain));
-  out.push(item("bath", "cabinet", "Vanity", I.vanity, { type: "wall", capacity: wallScrews(I.vanity.size[0]), bears: true, label: "Vanity screws" }, "wall", K.cabinet));
+  out.push(item("bath", "cabinet", "Vanity", I.vanity, { type: "wall", capacity: wallScrews(I.vanity.size[0]), bears: true, label: "Vanity screws" }, "wall", K.cabinet, C.goods.vanity));
   // Garage: water heater strapped to the studs, washer and dryer, shelving.
   if (roomOf("garage")) {
     out.push(item("garage", "appliance", "Water heater", I.waterHeater, { type: "wall", capacity: C.heaterStrapN, bears: true, label: "Water heater straps" }, "wall", K.metal));
     out.push(item("garage", "appliance", "Washer", I.washer, free(C.mu.feet), "wall", K.appliance));
     out.push(item("garage", "appliance", "Dryer", I.dryer, free(C.mu.feet), "wall", K.appliance));
-    out.push(item("garage", "furniture", "Shelving with bins", I.shelving, free(C.mu.wood), "wall", K.metal));
+    out.push(item("garage", "furniture", "Shelving with bins", I.shelving, free(C.mu.wood), "wall", K.metal, C.goods.shelving));
   }
-  // Small contents: boxes up to each room's surveyed mass (one scatter for the house), plus the
-  // closets' clothes and the garage's stored boxes.
+  // Small goods up to each room's surveyed mass (one scatter for the house), held where a real
+  // house holds them (Spec 14 v1.4): storage furniture room by room, the secondary bedrooms'
+  // closets, the walk-in's hanging clothes and shelf boxes, the garage's stored boxes.
   const scale = 1 + (rng() * 2 - 1) * C.scatter;
-  const target: Partial<Record<RoomName, number>> = {};
+  const S = C.storage;
+  const storageOf = (n: RoomName): readonly (keyof typeof S)[] =>
+    n === "kitchen" ? C.storageOf.kitchen : n === "living" ? C.storageOf.living : n.startsWith("bedroom") ? C.storageOf.bedroom : n === "bath" ? C.storageOf.bath : [];
+  const piece = (room: RoomName, key: keyof typeof S, goods: number) => {
+    const d = S[key];
+    // Closet clothes hang from a rod and shelf screwed to the walls; the rest stand free.
+    const hung = key === "closet" || key === "rack";
+    const anchor: Anchor = hung ? { type: "wall", capacity: C.rodBrackets * C.screwN, bears: false, label: "Closet rod and shelf brackets" } : free(C.mu.wood);
+    out.push(item(room, "furniture", d.item, { size: d.size, mass: d.frame + goods }, anchor, "wall", hung || key === "loveseat" || key === "recliner" ? K.fabric : K.wood, goods));
+  };
+  /** Fill with `list`'s pieces (cycled) until they weigh `left` kg, frames and goods; the last
+   *  one part full. Returns what's left (less than one more piece's frame). */
+  const fill = (room: RoomName, list: readonly (keyof typeof S)[], left: number) => {
+    for (let k = 0; list.length; k++) {
+      const key = list[k % list.length]!;
+      const room0 = left - S[key].frame;
+      if (room0 < 1) break;
+      const g = Math.min(room0, S[key].goods);
+      piece(room, key, g);
+      left -= S[key].frame + g;
+    }
+    return left;
+  };
   for (const room of all) {
     const pa = room.name === "kitchen" ? C.roomPa.kitchen : room.name === "living" ? C.roomPa.living : room.name.startsWith("bedroom") ? C.roomPa.bedroom : room.name === "bath" ? C.roomPa.bath : 0;
+    if (!pa) continue;
     const listed = out.filter((x) => x.room === room.name).reduce((a, x) => a + x.mass, 0);
-    target[room.name] = Math.max(0, pa * room.area * scale - listed);
+    let left = Math.max(0, pa * room.area * scale - listed);
+    // A secondary bedroom's closet holds its share first.
+    if (room.name === "bedroom2" || room.name === "bedroom3") left = fill(room.name, ["closet"], Math.min(left, S.closet.frame + S.closet.goods)) + Math.max(0, left - S.closet.frame - S.closet.goods);
+    fill(room.name, storageOf(room.name), left);
   }
-  target.bedroom2 = (target.bedroom2 ?? 0) + C.closet;
-  target.bedroom3 = (target.bedroom3 ?? 0) + C.closet;
-  target.closet = (target.closet ?? 0) + C.walkIn;
-  if (roomOf("garage")) target.garage = (target.garage ?? 0) + C.garageBoxes;
+  if (roomOf("closet")) fill("closet", ["rack", "rack"], C.walkIn);
   const B = C.box;
-  for (const room of all) {
-    let left = target[room.name] ?? 0;
-    const stored = room.name === "closet" || room.name === "garage";
+  const boxes = (room: RoomName, kg: number) => {
+    let left = kg;
     while (left > B.mass[0] / 2) {
       const w = B.side[0] + rng() * (B.side[1] - B.side[0]);
       const d = B.side[0] + rng() * (B.side[1] - B.side[0]);
       const h = B.height[0] + rng() * (B.height[1] - B.height[0]);
       const mass = Math.min(left, Math.min(B.mass[1], Math.max(B.mass[0], B.density * w * d * h)));
-      out.push({ room: room.name, kind: "contentBox", item: "Box of small contents", size: [w, h, d], mass, anchor: free(C.mu.cardboard), place: "box", color: K.box, stack: stored ? B.stackStored : B.stack });
+      out.push({ room, kind: "contentBox", item: "Stored box", size: [w, h, d], mass, anchor: free(C.mu.cardboard), place: "box", color: K.box, stack: B.stackStored, goods: mass });
       left -= mass;
     }
-  }
+  };
+  if (roomOf("garage")) boxes("garage", C.garageBoxes);
   return out;
 }
 

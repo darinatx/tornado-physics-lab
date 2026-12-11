@@ -28,6 +28,9 @@ export interface Piece {
   restedAt: number;
   /** Real objects this simulated piece stands for. */
   represents: number;
+  /** Small goods each object holds (kg, part of its mass; Spec 14 v1.4): spilled as fines on a
+   *  hard impact. */
+  goods?: number;
   color: number;
   /** House that shed it. */
   sourceId: number;

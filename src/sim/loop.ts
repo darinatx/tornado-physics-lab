@@ -165,7 +165,7 @@ export function createSim(
         }
         const key = heavyKey++;
         heavyPieces.set(key, p);
-        heavyTakes.push({ key, label: p.def.label, dims: [p.def.dims[0], p.def.dims[1], p.def.dims[2]], mass: p.def.mass, pos: { ...p.pos }, q: [p.q[0], p.q[1], p.q[2], p.q[3]], vel: { ...p.vel }, ...(p.angVel ? { angVel: { ...p.angVel } } : {}), source: indexById.get(b.id) ?? -1, time });
+        heavyTakes.push({ key, label: p.def.label, dims: [p.def.dims[0], p.def.dims[1], p.def.dims[2]], mass: p.def.mass, pos: { ...p.pos }, q: [p.q[0], p.q[1], p.q[2], p.q[3]], vel: { ...p.vel }, ...(p.angVel ? { angVel: { ...p.angVel } } : {}), source: indexById.get(b.id) ?? -1, time, ...(p.goods ? { goods: p.goods } : {}) });
         p.resting = false;
         p.grounded = false;
       },
@@ -201,6 +201,8 @@ export function createSim(
     while (k < heavyResults.length && heavyResults[k]!.n <= cutoff) k++;
     if (!k) return;
     for (const r of heavyResults.splice(0, k)) {
+      // (Looked up first: a piece that spilled may also retire in this step.)
+      const spilled = r.spills.map((key) => heavyPieces.get(key));
       const P = r.poses;
       for (let o = 0; o < P.length; o += HEAVY_STRIDE) {
         const p = heavyPieces.get(P[o]!);
@@ -244,6 +246,8 @@ export function createSim(
           if (on) debris.retake(p, on, curr.time);
         }
       }
+      // Storage pieces that spilled their goods (Spec 14 v1.4): the fines, here.
+      for (const p of spilled) if (p?.goods) debris.spill(p, curr.time);
       // Its hits on houses, in a fixed order.
       const hits = r.hits.sort((a, b) => a.house - b.house || a.point.x - b.point.x || a.point.z - b.point.z || a.point.y - b.point.y || a.vn - b.vn);
       for (const h of hits) applyTownHit(h, "heavy");

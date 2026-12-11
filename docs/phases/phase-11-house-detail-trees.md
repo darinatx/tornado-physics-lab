@@ -144,3 +144,20 @@ Fixed in the slice: contents aren't checked until a wall panel is down, and each
 one piece instead of two (−0.2 and −0.8 ms). The rest goes to the profiling pass before the
 preliminary gate (candidates: contents' heavy pieces as point pieces once at rest, fewer
 content groups per house). Baseline not updated.
+
+Demo follow-up (2026-12-11, Spec 14 v1.4): the user saw houses full of boxes. Small goods now
+ride in storage furniture (pantries, bookcases, hutches, chests, desks, closet rods) and spill
+as fines on a hard impact, in the detailed model, the town field and the heavy-debris world;
+boxes only in the garage. Found on the way: a spill launched mid-step left a hole in the debris
+list (fixed: fines join at the step's end).
+
+- IMP-01 now fails: a roof section of house #1900 "out through" its own roof at 4.13 s, after
+  the house's anchorage failed at 4.0 s and it jumped 2 m onto its fallen sections. That is
+  BL-032's first mechanism (open, decided "fix"); the changed debris made the 6 s check reach
+  it. Not fixed here (its own branch).
+- TERR-13 (`windAt` field/class cost ratio, limit 1.6) sits at the limit on this machine today:
+  1.60–1.62 here, passing at dfd7cff; this change doesn't touch `windAt`.
+- Benchmark, on a heavily loaded machine (the run took 34 min against 11): `ef4-town` 13.65 ms
+  (dfd7cff 8.84, v1.3 11.36; damage +0.4, debris +0.9 against v1.3: the spilled fines are many
+  more light pieces in flight), `detail-core` 57.87 (dfd7cff 57.94, v1.3 67.87). To be rerun
+  on a quiet machine before the profiling pass.

@@ -181,7 +181,9 @@ export function addContents(ctx: Level2Context): void {
   const roomNamed = (n: Item["room"]) => all.find((r) => r.name === n);
   const others = (room: Room) => [room, ...all.filter((r) => r !== room && r.name !== "hall")];
   // Boxes per room are placed last, after every larger item.
-  const big = items.filter((x) => x.place !== "box");
+  // Closet rods first: a closet is built in, the furniture goes round it.
+  const hung = (x: Item) => x.anchor.type === "wall" && x.anchor.label.startsWith("Closet rod");
+  const big = [...items.filter((x) => x.place !== "box" && hung(x)), ...items.filter((x) => x.place !== "box" && !hung(x))];
   const boxes = items.filter((x) => x.place === "box");
   for (const it of big) {
     const room = roomNamed(it.room);
@@ -250,6 +252,8 @@ export function addContents(ctx: Level2Context): void {
     // Fallbacks: anywhere along a wall of its room, then of another room.
     if (!ok && it.place !== "onFrame" && it.place !== "kitchenUpper") ok = tryWall(it, others(room), SLAB_TOP);
     if (!ok && it.place === "kitchenUpper") ok = tryWall(it, others(room), SLAB_TOP + C.upper.bottom);
+    // No wall left for it: free-standing in the open (a free item only).
+    if (!ok && it.anchor.type === "free" && it.place !== "onFrame") for (const r of others(room)) if ((ok = tryOpen(it, r))) break;
   }
 
   // Boxes: a 0.5 m grid over each room, cells along the walls first, stacked.
@@ -310,7 +314,7 @@ export function addContents(ctx: Level2Context): void {
         mass: it.mass, area: 0, normal: up, face: -1, edge: false, level, color: it.color,
         ...(it.kind === "mattress" ? { plate: w * d } : {}),
         ...(it.anchor.type === "wall" && it.anchor.bears ? { bears: true } : {}),
-        content: { item: it.item, room: it.room, core: room.core, dragArea: [h * d, w * d, w * h] },
+        content: { item: it.item, room: it.room, core: room.core, dragArea: [h * d, w * d, w * h], ...(it.goods ? { goods: it.goods } : {}) },
       }),
     );
   }

@@ -505,7 +505,7 @@ describe("Spec 14 — house detail level 2: contents (slice B)", () => {
     expect(surveyDetail(b, g, att, g.connections.map(() => true), (id) => (att[id] ? g.members[id]!.pos : null))).toBe(9);
   }, 120_000);
 
-  test("HSE-11: a town house releases its inventory as contents debris, boxes open into fines on landing, and the mass ledger balances", () => {
+  test("HSE-11: a town house releases its inventory as contents debris, boxes open and storage spills into fines on landing, and the mass ledger balances", () => {
     const b = level2House(() => true, { from: 50 });
     const inv = houseContents(b);
     const field = new DebrisField(3, 20000);
@@ -536,6 +536,19 @@ describe("Spec 14 — house detail level 2: contents (slice B)", () => {
     expect(all().some((p) => p === box)).toBe(true);
     expect(box.kind).toBe("fines");
     expect(box.def.mass * box.represents).toBeCloseTo(boxMass, 6);
+    // A storage piece that lands hard keeps its frame and spills its goods as fines beside it
+    // (Spec 14 v1.4); no new mass.
+    const chest = field.launch("furniture", { x: 0, y: 12, z: 0 }, { x: 8, y: 0, z: 0 }, [0, 0, 0, 1], t, 2);
+    chest.goods = 20;
+    const chestMass = chest.def.mass * chest.represents;
+    const spawned = field.massSpawned;
+    const n0 = all().filter((p) => p.kind === "fines").length;
+    for (let i = 0; i < 60 * 5; i++) field.step(1 / 60, calm, "open", i % 2 === 0, t + 5 + i / 60);
+    expect(chest.goods).toBe(0);
+    expect(chest.def.mass * chest.represents).toBeCloseTo(chestMass - 40, 6);
+    const spilt = all().filter((p) => p.kind === "fines").slice(n0);
+    expect(spilt.reduce((a, p) => a + p.def.mass * p.represents, 0)).toBeCloseTo(40, 6);
+    expect(field.massSpawned).toBeCloseTo(spawned, 6);
     // The ledger: everything spawned is on the map, swept, skipped, lofted or off the map.
     const onMap = [...field.settled.filter((p) => !p.hidden), ...field.pieces].reduce((a, p) => a + p.def.mass * p.represents, 0);
     const ledger = onMap + field.massLofted + field.massSkipped + field.massSwept + field.massLeftMap;

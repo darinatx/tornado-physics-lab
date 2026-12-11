@@ -17,6 +17,7 @@ import type { Vec3 } from "../core/math/vec";
 import { rigidAero } from "../core/structure/aero";
 import { lyingOnSlab, overSlab } from "../core/impact/envelope";
 import { IMPACT } from "../config/impacts";
+import { CONTENTS } from "../config/structure";
 import { arrives } from "../core/impact/contact";
 import type { BodyPlate } from "../core/structure/aero";
 import type { TornadoState } from "../core/wind/types";
@@ -106,6 +107,8 @@ export class HeavyDebris implements HeavySink {
   private time = 0;
   /** Hits on houses since the last step's call (drained by `step`'s caller). */
   readonly hits: TownHit[] = [];
+  /** Pieces that spilled their goods this step (Spec 14 v1.4): the sim makes the fines. */
+  readonly spills: Piece[] = [];
   /** Wall time (ms) by phase, for profiling. */
   readonly ms = { houses: 0, aero: 0, physics: 0, poses: 0 };
 
@@ -288,6 +291,15 @@ export class HeavyDebris implements HeavySink {
       // below and in the CCD pass; nothing changes them before world.step (Spec 18 profiling).
       const v = asleep ? STILL : body.linvel();
       const av = asleep ? STILL : body.angvel();
+      // A storage piece hit hard (its velocity jumped by more than openSpeed since last step)
+      // spills its goods: lighter from now on (Spec 14 v1.4).
+      if (h.p.goods && !asleep && h.v && h.v !== STILL && Math.hypot(v.x - h.v.x, v.y - h.v.y, v.z - h.v.z) > CONTENTS.box.openSpeed) {
+        h.mass = Math.max(h.mass - h.p.goods, 0.5);
+        h.p.def = { ...h.p.def, mass: h.mass };
+        h.p.goods = 0;
+        h.collider.setMass(h.mass);
+        this.spills.push(h.p);
+      }
       h.v = v;
       h.av = av;
       // The wind at a piece changes over tenths of a second: sampled every other step (and at

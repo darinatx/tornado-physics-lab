@@ -1,6 +1,6 @@
 # Spec 14 — House Detail Level 2 (More Components and Contents)
 
-Status: Approved (v1.3) — Phase 11 slices A (components) and B (contents). Scope agreed with the
+Status: Approved (v1.4) — Phase 11 slices A (components) and B (contents). Scope agreed with the
 user 2026-12-10 (the drafted list, no extra yard items; low quality tiers draw simpler shapes
 with the same physics). Technical values sourced below (CLAUDE.md rule 1).
 
@@ -93,7 +93,7 @@ boxes with real size and mass. Masses include what the item holds.
 | Bathroom | bathtub (fiberglass 30, 60% of houses; enameled steel 40, 25%; cast iron 150, 15%; on a mortar bed with drain: anchored), toilet (40; bolted), vanity (40; screwed) |
 | Closets | clothes, linens and boxes (60 per bedroom closet; 150 in the walk-in) |
 | Garage | water heater (full: 50 gal, 60 kg tank + 190 kg water; strapped to studs), washer (75), dryer (55), shelving with bins (60; free), stored boxes and tools (200, as boxes; free), car (Phase 13) |
-| Every room | **small contents**: boxes of what fills a room (books, media, kitchenware, toys, décor, papers), as 0.3–0.5 m boxes of 5–20 kg (cardboard on the floor and shelves), to a room's surveyed mass per floor area (below) |
+| Every room | **small goods** (books, media, kitchenware, food, clothes, toys, décor, papers) to a room's surveyed mass per floor area (below), held where a real house holds them (v1.4): in the listed items (dishes and food in the kitchen cabinets and refrigerator, books on the bookcase, clothes in the dresser) and in storage furniture added room by room: pantry cabinets and a china hutch in the kitchen; bookcases, media cabinet, loveseat, recliner, end tables, china hutch, display cabinet, desk, toy chest, sideboard and bookshelf in the living area; chest of drawers, bookshelf, desk and bookcase in the bedrooms, after each secondary bedroom's closet (clothes on a rod and shelf); a linen cabinet in the bathroom; hanging clothes on the walk-in's rods. Cardboard boxes only in the garage (stored, 0.3–0.5 m, 5–20 kg, stacked 3 high) |
 
 Room masses follow Issen (1980), the survey of 200 US single-family houses: kitchens and
 dining above ~60 kg/m², living rooms and bedrooms ~30–40 kg/m², whole house 48 kg/m² mean
@@ -120,8 +120,10 @@ Physics:
   connections: #10 screws to studs 1.0 kN each in shear (2 per stud), straps, bolts. A
   cabinet leaves with its wall when the wall goes.
 - **Once loose:** Rapier rigid bodies, then light-piece hand-off under 40 kg (Spec 09), as
-  members are. They hit houses and members through Spec 10. A cardboard box of small contents
-  opens on its first hard landing (impact speed > 5 m/s) and scatters its mass as fines.
+  members are. They hit houses and members through Spec 10. A piece holding goods spills them
+  as fines on a hard impact (v1.4): a landing faster than 5 m/s, or for a rigid body a velocity
+  jump of more than 5 m/s in one step (a hit). Furniture keeps its frame and goes on lighter; a
+  box is all goods and becomes fines.
 - **Inside pressure:** contents don't change the house's internal volume or APC (simplification).
 
 Sources: Issen 1980, *Single-Family Residential Fire and Live Loads Survey*, NBSIR 80-2155
@@ -231,7 +233,7 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
 - Shares with no survey behind them are estimates: truss roofs (70%; industry estimate ~75% of
   new homes), gutters (80%) and fences (60%).
 - Truss plate capacity (15 kN) is an engineering estimate; tests show it doesn't govern.
-- Small contents are boxes, not individual objects; once a box opens its contents become fines.
+- Small goods ride inside their furniture (part of its mass), not as individual objects; once spilled they become fines (representative pieces).
 
 ## Decisions
 
@@ -271,8 +273,20 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
 15. **Fines: 0.15 kg plates (v1.3):** a paperback, a plate, a folded garment; one
    representative piece per opened box, standing for its whole mass.
 
+16. **Small goods in storage furniture, not floor boxes (v1.4):** the user saw houses full of
+   boxes. Real households keep their goods in furniture and closets; the surveyed mass per room
+   is reached with the storage a room of that kind holds (frames count toward it), so a living
+   area of 50–70 m² gets two of most pieces. Goods spill when the piece is hit hard, the way
+   drawers and shelves empty when furniture tumbles.
+17. **Closet clothes hang from the walls (v1.4):** rod and shelf brackets, 6 screws; free-standing
+   they slid under the small room's 5% wind, which a closet's contents don't do. Closets are
+   placed first (built in; the furniture goes round them).
+
 ## Changelog
 
+- v1.4 (2026-12-11, slice B demo): small goods held in storage furniture and closets instead of
+  floor boxes (boxes in the garage only); goods spill as fines on a hard impact in the detailed
+  model, the town debris field and the heavy-debris world.
 - v1.3 (2026-12-11, slice B): contents placed room by room as members; wind on contents per
   item axis; small interior room shelter 5%; component contents groups; boxes open into fines
   in both models (detail-zone boxes carried to the town field at the result cutoff).

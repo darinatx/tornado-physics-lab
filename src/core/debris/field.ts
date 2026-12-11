@@ -230,6 +230,8 @@ export class DebrisField {
       if (state.steppedTo !== undefined) p.steppedTo = state.steppedTo;
       if (state.grounded) p.grounded = true;
     }
+    // A box of small contents is all goods (Spec 14 v1.4).
+    if (kind === "contentBox" && p.goods === undefined) p.goods = def.mass;
     const m = def.mass * represents;
     this.massSpawned += m;
     this.massBySource.set(source, (this.massBySource.get(source) ?? 0) + m);
@@ -302,6 +304,7 @@ export class DebrisField {
       for (let k = 0; k < n; k++) {
         const l = { x: g.x + (rng() * 2 - 1) * g.hx * 0.8, y: SLAB + T / 2, z: g.z + (rng() * 2 - 1) * g.hz * 0.8 };
         const p = this.makePiece(b, g.kind, def, toWorld(b, l.x, l.y, l.z), quatFromBasis(dirWorld(b, 1, 0, 0), dirWorld(b, 0, 1, 0), dirWorld(b, 0, 0, 1)), DEBRIS_COLORS[g.kind] ?? 0x999999, g.count / n, time);
+        if (g.goods > 0) p.goods = g.goods / g.count;
         out.push({ p, rubble: () => true });
       }
     }
@@ -559,6 +562,38 @@ export class DebrisField {
     return p;
   }
 
+  /**
+   * A box or storage piece hit hard spills its goods (Spec 14 v1.4): a box becomes fines in place;
+   * furniture keeps its frame and its goods go on as a fines piece, at its place and speed. Mass
+   * moves between pieces, so the ledger (DEB-16) doesn't change.
+   */
+  spill(p: Piece, time: number): void {
+    const g = p.goods ?? 0;
+    p.goods = 0;
+    if (g <= 0) return;
+    if (p.kind === "contentBox" || p.def.mass - g < 0.5) {
+      openBox(p);
+      return;
+    }
+    p.def = { ...p.def, mass: p.def.mass - g };
+    const fines = DEBRIS_KINDS.fines;
+    const m = g * p.represents;
+    const pos = { ...p.pos };
+    const vel = { x: p.vel.x, y: Math.max(p.vel.y, 0), z: p.vel.z };
+    const make = () => {
+      const f = this.launch("fines", pos, vel, [0, 0, 0, 1], time, m / fines.mass, p.sourceId);
+      f.color = DEBRIS_COLORS.fines ?? f.color;
+      // Not new mass: it was the piece's.
+      this.massSpawned -= m;
+      this.massBySource.set(p.sourceId, (this.massBySource.get(p.sourceId) ?? 0) - m);
+    };
+    // Mid-step the piece list has holes: the fines join at the step's end.
+    if (this.stepping) this.spilled.push(make);
+    else make();
+  }
+  private stepping = false;
+  private readonly spilled: (() => void)[] = [];
+
   /** Whether wind w can lift a piece or push it past its holding friction. */
   canMove(p: Piece, w: Vec3): boolean {
     const f = restingForces(p, w);
@@ -596,6 +631,7 @@ export class DebrisField {
   step(dt: number, s: TornadoState, terrain: Terrain, checkResting: boolean, time = 0, cloudBase = Infinity, targets?: ImpactTargets): void {
     this.lastTime = time;
     this.stepNo++;
+    this.stepping = true;
     if (targets) this.targets = targets;
     const range = DEBRIS.settleRangeRmax * s.rMax;
     const probe = { x: 0, y: DEBRIS.restSampleHeight as number, z: 0 };
@@ -672,13 +708,12 @@ export class DebrisField {
       w.z += p.gust.z;
       const fx = p.pos.x, fy = p.pos.y, fz = p.pos.z;
       const wasGrounded = p.grounded;
-      const v0 = this.marks || p.kind === "contentBox" ? Math.hypot(p.vel.x, p.vel.y, p.vel.z) : 0;
+      const v0 = this.marks || p.goods ? Math.hypot(p.vel.x, p.vel.y, p.vel.z) : 0;
       p.pos.y -= floor;
       stepPiece(p, w, pdt);
       p.pos.y += floor;
-      // A box of small contents that lands hard opens and scatters as fines (Spec 14 v1.3): the
-      // same piece, its mass carried over.
-      if (p.kind === "contentBox" && !wasGrounded && p.grounded && v0 > CONTENTS.box.openSpeed) openBox(p);
+      // A box or storage piece that lands hard spills its goods as fines (Spec 14 v1.4).
+      if (p.goods && !wasGrounded && p.grounded && v0 > CONTENTS.box.openSpeed) this.spill(p, time);
       // Ground marks (Spec 19): a landing on open ground gouges it, a slide streaks it.
       if (this.marks && floor === 0 && p.grounded) {
         if (!wasGrounded) this.marks.landing(p, v0);
@@ -737,6 +772,9 @@ export class DebrisField {
       for (const p of this.pieces) if (p) this.pieces[j++] = p;
       this.pieces.length = j;
     }
+    this.stepping = false;
+    // Fines spilled this step join once the list is whole again (Spec 14 v1.4).
+    for (const f of this.spilled.splice(0)) f();
     Object.assign(this.stats, { airborne, resting, maxSpeed, maxHeight, settled: this.settled.length });
   }
 
@@ -963,7 +1001,7 @@ export class DebrisField {
 
 /** Spec 14's parts in the component model (Spec 03 v2.9). */
 /** Turn a landed box of small contents into fines (Spec 14 v1.3), keeping its mass. */
-export function openBox(p: Piece): void {
+function openBox(p: Piece): void {
   const m = p.def.mass * p.represents;
   const f = DEBRIS_KINDS.fines;
   p.kind = "fines";
