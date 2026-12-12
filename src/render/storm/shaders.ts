@@ -308,6 +308,7 @@ export const bakeSkyFrag = /* glsl */ `
   ${DENS_SAMPLE}
   uniform sampler3D tSkyPrev;
   uniform float uLayerV, uSkySeed, uSkyBlend;
+  uniform vec4 uPrevRect; // (STORM-17) the cells this layer blended last time; the rest start afresh
   varying vec2 vUv;
   float hash3(vec3 v) { return fract(sin(dot(v, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
   void main() {
@@ -337,7 +338,9 @@ export const bakeSkyFrag = /* glsl */ `
       amb += 0.25 * exp(-tauUp * 0.18);
     }
     float prev = texture(tSkyPrev, vec3(vUv, uLayerV)).r;
-    gl_FragColor = vec4(mix(prev, amb, uSkyBlend), 0.0, 0.0, 1.0);
+    vec2 tc = floor(gl_FragCoord.xy);
+    bool fresh = any(lessThan(tc, uPrevRect.xy)) || any(greaterThan(tc, uPrevRect.zw));
+    gl_FragColor = vec4(mix(prev, amb, fresh ? 1.0 : uSkyBlend), 0.0, 0.0, 1.0);
   }
 `;
 

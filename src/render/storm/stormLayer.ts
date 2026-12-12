@@ -28,6 +28,8 @@ import { stormAt } from "../../core/storm/state";
 import { StormClock } from "../../sim/stormClock";
 import { StormHeading } from "../../sim/stormFrame";
 import { RadarSite } from "../../sim/radarSite";
+import { addBox, clearRects, coverage, dilate, emptyRects, fillLayer, isEmpty, unionRects } from "./footprint";
+import type { GridLayout } from "./footprint";
 import { createSimpleClouds, debugKinds, type CloudEnv } from "./simpleClouds";
 import { FrameProfile } from "./frameProfile";
 
@@ -67,6 +69,11 @@ export const stormParams = {
   lightEighths: 2,
   /** Parcel mode: rebuild the whole density grid every frame (false: an eighth per frame, as before). */
   densFull: false, // the coarse density: all of it every frame (true), or interleaved halves
+  /** Bake the coarse grids only where the cloud is (Spec 11 v1.5, STORM-17): same picture,
+   *  less GPU. Off: every cell, every bake (for comparison). */
+  footprint: true,
+  /** The share of each coarse grid's cells the last bake rebuilt (console). */
+  footprintShare: null as null | { dens: number; light: number; sky: number },
   /** The frame profile (STORM-14, console): `profile.on = true`, then `profile.report()`. With the
    *  storm off it times the plain render ("plain"), the baseline the storm's scene pass adds to. */
   profile: null as FrameProfile | null,
@@ -401,7 +408,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
 
   const bakeDensMat = new THREE.ShaderMaterial({ vertexShader: fullscreenVert, fragmentShader: bakeDensityFrag, depthTest: false, depthWrite: false, uniforms: { ...U, uLayerV: { value: 0 }, uFine: { value: 0 } } });
   const bakeLightMat = new THREE.ShaderMaterial({ vertexShader: fullscreenVert, fragmentShader: bakeLightFrag, depthTest: false, depthWrite: false, uniforms: { ...U, uLayerV: { value: 0 }, uFine: { value: 0 } } });
-  const bakeSkyMat = new THREE.ShaderMaterial({ vertexShader: fullscreenVert, fragmentShader: bakeSkyFrag, depthTest: false, depthWrite: false, uniforms: { ...U, tSkyPrev: { value: null }, uLayerV: { value: 0 }, uSkySeed: { value: 0 }, uSkyBlend: { value: 1 } } });
+  const bakeSkyMat = new THREE.ShaderMaterial({ vertexShader: fullscreenVert, fragmentShader: bakeSkyFrag, depthTest: false, depthWrite: false, uniforms: { ...U, tSkyPrev: { value: null }, uLayerV: { value: 0 }, uSkySeed: { value: 0 }, uSkyBlend: { value: 1 }, uPrevRect: { value: new THREE.Vector4(-1, -1, 1e9, 1e9) } } });
   const bakeMesh = new THREE.Mesh(quad, bakeDensMat);
   const bakeScene = new THREE.Scene();
   bakeScene.add(bakeMesh);
@@ -410,6 +417,91 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
   let bakeStill = 0; // frames the storm has been unchanged (the bakes then stop)
   let bakeKey = "";
   let fineHalf = 0;
+  // Where the coarse grids hold anything (Spec 11 v1.5, STORM-17): per layer, the cells each
+  // bake rebuilds this frame (footprint.ts).
+  const GL: GridLayout = { e0: GRID.e0, n0: GRID.n0, we: GRID.e1 - GRID.e0, wn: GRID.n1 - GRID.n0, nx: GRID.nx, ny: GRID.ny };
+  const GLS: GridLayout = { ...GL, nx: GRID.nx / 2, ny: GRID.ny / 2 };
+  const LAYER_H = Float64Array.from({ length: GRID.nh }, (_, l) => GRID.htop * ((l + 0.5) / GRID.nh) ** 2);
+  const layerH = (l: number): number => LAYER_H[l]!;
+  const densCur = emptyRects(GRID.nh); // cloud and rain now
+  const densLast = emptyRects(GRID.nh); // what each density layer holds (its last rebuild's rectangle)
+  const densDo = emptyRects(GRID.nh);
+  const lightCur = emptyRects(GRID.nh);
+  const skyCur = emptyRects(GRID.nh);
+  const skyLast = emptyRects(GRID.nh); // the cells each skylight layer last blended (the others are stale)
+  for (let l = 0; l < GRID.nh; l++) {
+    fillLayer(densLast, l, GL);
+    fillLayer(skyLast, l, GLS);
+  }
+  let rectsOn = false;
+  /** The rain field's extent (storm-frame km: e0, n0, e1, n1) as last uploaded; null: no rain. */
+  let precipBox: [number, number, number, number] | null = null;
+  const precipExtent = (): [number, number, number, number] | null => {
+    let i0 = PGRID.n, i1 = -1, j0 = PGRID.n, j1 = -1;
+    for (let j = 0; j < PGRID.n; j++)
+      for (let i = 0; i < PGRID.n; i++)
+        if (pGrid[j * PGRID.n + i]! > 0) {
+          if (i < i0) i0 = i;
+          if (i > i1) i1 = i;
+          if (j < j0) j0 = j;
+          if (j > j1) j1 = j;
+        }
+    if (i1 < 0) return null;
+    const c = PGRID.size / PGRID.n;
+    // (one cell more each way: the texture is read with linear filtering)
+    return [PGRID.x0 + (i0 - 1) * c, PGRID.y0 + (j0 - 1) * c, PGRID.x0 + (i1 + 2) * c, PGRID.y0 + (j1 + 2) * c];
+  };
+  /** This frame's rectangles: the parcels as drawn, the rain as uploaded, the tornado. */
+  const computeRects = (torE: number, torN: number, torRKm: number, cbKm: number): void => {
+    clearRects(densCur);
+    clouds.footprint(densCur, GL, GRID.nh, layerH, (0.5 * GL.we) / GL.nx); // the coarse splat's uTexel
+    if (precipBox) {
+      const [a, b, c, d] = precipBox;
+      const base = U.uBaseH.value as number, ra = U.uRainAnvil.value as number;
+      const tilt = U.uTiltV.value as THREE.Vector2;
+      for (let l = 0; l < GRID.nh; l++) {
+        const h = layerH(l);
+        // curtains below the base: slanted (0.5, 0.25)·h and warped by up to ±2.1 km (bakeDensityFrag)
+        if (h < base + 1.0) addBox(densCur, l, GL, a + 0.5 * h - 2.3, b + 0.25 * h - 2.3, c + 0.5 * h + 2.3, d + 0.25 * h + 2.3);
+        // an LP's shafts aloft fall through clear air, leaning with the updraft (elsewhere aloft,
+        // rain is only where there is cloud: inside the parcels' rectangles already)
+        if (ra > 0 && h > base - 0.1 && h < 8 + 3 * ra) {
+          const sx = tilt.x * Math.max(h - base, 0) * 0.5, sy = tilt.y * Math.max(h - base, 0) * 0.5;
+          addBox(densCur, l, GL, a + sx - 0.1, b + sy - 0.1, c + sx + 0.1, d + sy + 0.1);
+        }
+      }
+    }
+    // The light grids: read near cloud and rain (one cell of interpolation, 0.45 km toward the sun,
+    // ~0.4 km of cloud motion before a layer's next refresh), the skylight 0.6 km above the point.
+    dilate(densCur, GL, GRID.nh, layerH, lightCur, GL, GRID.nh, layerH, 1.5, 1.3, 1.3);
+    dilate(densCur, GL, GRID.nh, layerH, skyCur, GLS, GRID.nh, layerH, 2.0, 0.6, 1.4);
+    // ...and wherever the fine grid's cloud, the tornado's funnel and dust, or lofted debris are,
+    // and the sunlight on the ground and the town everywhere (the composite's cloud shadows).
+    const fe = FINE.e0, fn = FINE.n0, fs = FINE.size;
+    const tr = 4 * torRKm + 1.5;
+    for (let l = 0; l < GRID.nh; l++) {
+      const h = layerH(l);
+      if (h <= FINE.htop + 1.5) {
+        addBox(lightCur, l, GL, fe - 1.5, fn - 1.5, fe + fs + 1.5, fn + fs + 1.5);
+        addBox(skyCur, l, GLS, fe - 2, fn - 2, fe + fs + 2, fn + fs + 2);
+      }
+      if (h <= cbKm + 1.0) {
+        addBox(lightCur, l, GL, torE - tr, torN - tr, torE + tr, torN + tr);
+        addBox(skyCur, l, GLS, torE - tr, torN - tr, torE + tr, torN + tr);
+      }
+      if (h <= 0.3) fillLayer(lightCur, l, GL);
+    }
+    rectsOn = true;
+  };
+  /** Clip the next renders into rt to a layer's rectangle (false: nothing to do there). */
+  const clipTo = (rt: THREE.WebGL3DRenderTarget, r: Int32Array, l: number): boolean => {
+    if (isEmpty(r, l)) return false;
+    const k = 4 * l;
+    rt.scissor.set(r[k]!, r[k + 1]!, r[k + 2]! - r[k]! + 1, r[k + 3]! - r[k + 1]! + 1);
+    rt.scissorTest = true;
+    return true;
+  };
+
   const bake = (eighths: number): void => {
     const passes = [
       [bakeDensMat, densRT, 0, GRID.nh],
@@ -420,7 +512,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     // A still storm (paused, nothing changed) gives the same grids every frame: once they have all
     // been rebuilt since the last change (16 frames covers every layer of every pass), stop
     // rebuilding them. Paused, the bakes cost most of the frame for nothing (~26 fps vs ~78).
-    const key = `${stormParams.preset}|${stormParams.fine}|${stormParams.debugV.join(",")}|${debugKinds.mask}|${stormParams.densFull}|${stormParams.lightEighths}|${stormParams.marchSteps}`;
+    const key = `${stormParams.preset}|${stormParams.fine}|${stormParams.debugV.join(",")}|${debugKinds.mask}|${stormParams.densFull}|${stormParams.lightEighths}|${stormParams.marchSteps}|${stormParams.footprint}`;
     bakeStill = clock.stormDt > 0 || skyReset || needWarm || key !== bakeKey || eighths > 1 ? 0 : bakeStill + 1;
     bakeKey = key;
     for (const [mat, rt, fine, nh] of bakeStill > 16 ? [] : passes) {
@@ -456,14 +548,30 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
         count = nh;
         start = 0;
       }
+      // (STORM-17) the coarse grids: only the layer's rectangle; density: with the last one too,
+      // so cloud that has moved off is cleared, exactly as a whole rebuild leaves it
+      const clip = !fine && rectsOn && stormParams.footprint && eighths === 1;
       for (let k = 0; k < count; k++) {
         const layer = parcels && isDens && !fine && !stormParams.densFull
           ? 2 * k + densHalf
           : fine ? (start + k) % nh : (start + (k % per) * 8 + Math.floor(k / per)) % nh;
+        if (clip) {
+          let r = lightCur;
+          if (isDens) {
+            unionRects(densCur.subarray(4 * layer, 4 * layer + 4), densLast.subarray(4 * layer, 4 * layer + 4), densDo.subarray(4 * layer, 4 * layer + 4));
+            densLast.set(densCur.subarray(4 * layer, 4 * layer + 4), 4 * layer);
+            r = densDo;
+          }
+          if (!clipTo(rt, r, layer)) continue;
+        } else {
+          rt.scissorTest = false;
+          if (isDens && !fine) fillLayer(densLast, layer, GL);
+        }
         mat.uniforms.uLayerV!.value = (layer + 0.5) / nh;
         renderer.setRenderTarget(rt, layer);
         renderOrig(bakeScene, fsCam);
       }
+      rt.scissorTest = false;
     }
     bakeCursor = (bakeCursor + eighths) % 8;
     fineHalf = 1 - fineHalf;
@@ -488,11 +596,24 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       su.uSkySeed!.value = (frame % 97) * 1.37; // a new pattern each frame (deterministic)
       su.uSkyBlend!.value = skyReset ? 1 : skyStill > 0 ? 1 / (Math.floor(skyStill / 2) + 3) : 0.15;
       skyReset = false;
+      const clip = !full && rectsOn && stormParams.footprint;
+      const prev = su.uPrevRect!.value as THREE.Vector4;
       for (let l = full ? 0 : skyHalf; l < skyB.depth; l += full ? 1 : 2) {
+        if (clip) {
+          // cells new to the rectangle have no recent value to blend with: they start afresh
+          prev.set(skyLast[4 * l]!, skyLast[4 * l + 1]!, skyLast[4 * l + 2]!, skyLast[4 * l + 3]!);
+          skyLast.set(skyCur.subarray(4 * l, 4 * l + 4), 4 * l);
+          if (!clipTo(skyB, skyCur, l)) continue;
+        } else {
+          skyB.scissorTest = false;
+          prev.set(-1, -1, 1e9, 1e9);
+          fillLayer(skyLast, l, GLS);
+        }
         su.uLayerV!.value = (l + 0.5) / skyB.depth;
         renderer.setRenderTarget(skyB, l);
         renderOrig(bakeScene, fsCam);
       }
+      skyB.scissorTest = false;
       if (full || skyHalf === 1) {
         [skyA, skyB] = [skyB, skyA];
         U.tSky.value = skyA.texture;
@@ -910,6 +1031,12 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
         }
         precipTex.needsUpdate = true;
         precipPending = false;
+        precipBox = precipExtent();
+      }
+      rectsOn = false;
+      if (frame !== 0 && bakeNow() && stormParams.footprint) {
+        computeRects(st.torPos[0], st.torPos[1], Math.max(tor.rMax, 1) / 1000, snap.cloudBase / 1000);
+        stormParams.footprintShare = { dens: coverage(densCur, GL, GRID.nh), light: coverage(lightCur, GL, GRID.nh), sky: coverage(skyCur, GLS, GRID.nh) };
       }
       prof.gpu("bake", () => {
         if (frame === 0) { bake(8); bake(8); } else if (bakeNow()) bake(1);

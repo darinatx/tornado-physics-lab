@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v1.4) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
+Status: Approved (v1.5) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
 below (CLAUDE.md rule 1).
 
 This spec describes the parent supercell the proof of concept (POC, `poc/storm/`, local branch
@@ -184,6 +184,13 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   (a 1920 × 1080 drawing buffer, `STORM_FRAME` in `src/config/render.ts`). The frame profile
   (`stormParams.profile`) times each stage on the CPU and the GPU and checks the budget.
   Measured (slice E, below): CPU within budget; GPU over it (backlog BL-033).
+- **STORM-17** *(v1.5, BL-033)* The storm's grid bakes rebuild only where the cloud is: in
+  each layer, a rectangle covering every parcel splat and all the rain there, merged with the
+  last one rebuilt (density); the same, widened by the margins every read of the light grids
+  needs (sunlight, skylight), with the sunlight grid's lowest layers (under 300 m, the ground's
+  cloud shadows and the town) and the tornado's column always whole. The rectangles cover every
+  cell a splat writes or rain reaches (tested against the splat's own formula), and the frame is
+  the same as with whole-grid bakes (within two runs of the same code).
 - **STORM-15** A Structure overlay on the radar draws the structure, low cloud features and the
   clear slot together (the tool for checking placement).
 - **STORM-16** The couplet's scale on the radar (0.5°, 50 km, Vrot = half the peak outbound minus
@@ -234,6 +241,36 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   GPU after, by pass (chaser): density bake ~5 ms, skylight bake ~6 ms, sun-light bakes ~1 ms,
   volume march ~6 ms, tornado bake ~1 ms, splat, scene extras and composite ~2–3 ms. The storm's
   share (~20 ms) is over the 8 ms budget: BL-033.
+- **Bakes only where the cloud is** (v1.5, BL-033, STORM-17). Measured 2026-12-11 (Apple M5,
+  1588 × 1336 drawing buffer, Classic, mature, EF4 running, chaser view; mean frame time with one
+  pass switched off at a time): whole frame 28.2 ms; skylight bake ~6.4, density bake ~5.2,
+  sunlight bake ~2.6, tornado bake ~1.5, volume march ~7.6. The three coarse grid bakes visited
+  every cell of a 120 × 90 km grid, but the cloud fills a part of it, and the light grids are only
+  read near cloud. Each layer's rectangle comes from the parcels on the CPU (the splat's own
+  extents: each parcel reaches r·squash vertically and its stretched, turned disc horizontally)
+  and from the rain field's extent (shifted and widened as the bake shifts and warps it: the
+  curtains' slant and ±2.1 km warp below the base, an LP's shafts leaning aloft). Exactness: a
+  density cell outside the rectangle is 0, so rebuilding the union with the last rectangle leaves
+  the grid as a whole rebuild would. Light cells outside their rectangle are stale but never read:
+  the margins cover the reads (one cell of interpolation, 0.45 km toward the sun, 0.6 km up for the
+  skylight) plus the cloud's motion before a layer's next refresh (~0.1 km a frame in the
+  time-lapse, 4 frames for sunlight); the ground and the town read the sunlight grid everywhere
+  under 300 m, and the tornado's column and the fine grid's box are always included. A skylight
+  cell entering its rectangle starts from its new value instead of blending with a stale one.
+  Result: the bakes rebuild ~26 % of the density cells, ~49 % of the sunlight's and ~43 % of the
+  skylight's; the frame is 2.6–3.3 ms faster (22.7–24.4 → 20.1–21.1 ms, four interleaved A/B runs)
+  for ~0.4 ms of CPU (4,500 parcels). Frames compared paused, rectangles on vs off: mean
+  difference 0.003–0.016 of 255, no larger than between two frames of the same code.
+  Tried and dropped (measured the same way): **6 km tiles** instead of one rectangle per layer
+  covered about as many cells (the cloud fills most of its bounding box in each layer) and their
+  drawing cost more (−1.4 ms instead of −3.3); **empty-space skipping** in the volume march (a
+  coarse occupancy grid, the march jumping empty blocks) saved < 0.3 ms, since the march already
+  takes 2–2.5× steps through clear air, and its bake cost ~2 ms; **cutting the light marches** above
+  the highest cloud and once opaque saved 0.2–0.4 ms (GPU lanes wait for the slowest ray).
+  What remains over the 8 ms GPU budget (volume march, skylight, density) is resolution and
+  update rate, which change the picture: the quality tiers (Spec 21) are the lever, and Auto on
+  desktop is the user's decision.
+
 - **Low-level mesocyclone at half the rotation aloft** (v1.4, BL-036). The POC gave the radar's
   lowest tilt the mesocyclone's full 28 m/s at 2 km, so with no tornado the couplet read Vrot
   24 m/s at 50 km (r ≤ 1 km), above the 20 m/s (40 kt) that Thompson et al. 2017 found best
@@ -259,6 +296,9 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
     ~10 → ~6 ms.
 
 ## Changelog
+
+- v1.5 (2026-12-11, BL-033): the grid bakes rebuild only where the cloud is (STORM-17,
+  Decisions), same picture. The user brought BL-033 forward from Phase 14.
 
 - v1.4 (2026-12-09, BL-036): the low-level mesocyclone at the radar's tilt turns at half the
   rotation aloft (Decisions); STORM-16 states the couplet's scale against Thompson et al. 2017.
