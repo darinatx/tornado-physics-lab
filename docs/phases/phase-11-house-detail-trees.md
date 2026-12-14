@@ -307,8 +307,56 @@ inside rule 9's 10%. Two sections are still more than 10% slower: `detail-core`'
 (+1.3 ms: the extra light pieces, a physics consequence) and `ef4-town`'s damage (+0.25 ms: the
 tree model's own step; the scene as a whole is 11% faster). Not done: letting far trees skip
 more than 8 steps would cut the tree step, but their drawn lean would then jump every few
-seconds. Flagged for the user. Baseline not updated.
+seconds. Flagged for the user, who accepted both (2026-12-14: "Accept, go to part 2"). Baseline
+not updated.
 
 Not yet (part 2): tree debris (twigs, branches, tops and uprooted trees in the debris field and
 the heavy-debris world; TREE-07), zero pass-through (TREE-08), trees in the detail zone and the
 lab as Rapier bodies, and the low tiers' impostors.
+
+### Slice C — trees, part 2a: tree debris in the town (2026-12-14)
+
+Spec 15 v1.2 (§Debris, decisions 11–14) and Spec 04 v2.13. A failing tree sheds its wood into
+the debris field. Each tree's twigs (DOD 1) and branches (DOD 2) become one representative
+piece of each kind, weighted to carry the shed mass. A snapped top is a rigid body in the heavy
+world: a stem cuboid plus a convex-hull crown (diamond for hardwoods, cone for pines), driven by
+two stem plates and three crown plates. An uprooted tree whose fall reaches a house is the same
+body, hinged at the root plate's lee edge by a revolute joint. Otherwise it is laid straight
+into the settled field. The tree view draws a body's pose.
+
+- Tests: TREE-07 (the wood is conserved; a tree falls onto a roof, hits it and stays hinged; a
+  top is thrown downwind) and TREE-08 (zero pass-through, monitored on 9 probes along the stem).
+  `verify:fast`: 356/356; trace misses only slice D's HSE-09/10/12/13 and TREE-04/05.
+  `check-passthrough --full`: none in 4.64 M piece-steps.
+- Bugs found and fixed in the slice:
+  - Tree bodies pressed on a roof logged false impacts as the contact flipped between the two
+    slopes. They now keep one contact episode per surface, opened only by real contact, not by
+    a soft-CCD prediction.
+  - A hinged tree's house list held only houses near its foot, so its crown could fall through
+    a roof whose colliders weren't built. It now gathers houses along the stem.
+  - The impulse revolute joint to a fixed anchor blew up under crown contact: one tree reached
+    108 m/s and passed through house #2241. The hinge is now a multibody joint, which is exact.
+    Rapier 0.19 panics removing a multibody's root, so the anchor, a fixed body with no
+    colliders, stays in the world once its tree is removed. That is a few hundred inert bodies
+    per run.
+- Buy-back: the heavy world's pose step reads each body's pose and velocity once, and again
+  only after keepAbove or snag set them. Results are unchanged (same fingerprint).
+
+`bench:ab` against 47c9cec (load 1.2–3.0; physics differs, as expected):
+
+| | before | after | change |
+|---|---|---|---|
+| `ef4-town` total | 5.94 | 6.50 | +10% |
+| `ef4-town` heavy | 2.45 | 2.94 | **+20%** |
+| `detail-core` total | 16.22 | 15.00 | −7% |
+| `detail-core` detail | 11.24 | 9.96 | −11% |
+
+New fingerprints: `ef4-town` 4810c72d, `detail-core` ae79ed98. The `ef4-town` heavy flag is the
+thrown tops: about 130 extra large rigid bodies awake in the EF4 core. Without them, the heavy
+step's physics, aero and poses each drop about 19%. Flagged for the user. Baseline not updated.
+
+Checked in the app (EF4, classic storm): it runs with no console errors, and tree bodies are
+drawn at their poses (131 at t ≈ 90 s). A close-up of one fallen tree wasn't captured.
+
+Not yet: part 2b (detail-zone and lab trees as Rapier bodies; TREE-07's detailed-house contact
+clause) and 2c (low-tier impostors).

@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.1) — Phase 11 slice C. Scope agreed with the user 2026-12-10: trees in
+Status: Approved (v1.2) — Phase 11 slice C. Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
 (CLAUDE.md rule 1).
@@ -102,13 +102,41 @@ Checked every damage step, by whichever comes first:
 
 ### Debris
 
-- **Town:** new Spec 04 kinds: twig (small missile), branch (rod, 2–4 m), trunk top and
-  uprooted tree (heavy debris, Spec 04 v2 rigid bodies). Twigs and branches are much of the
-  ambient small-missile environment in a real storm. Masses come from the tree's wood (above),
-  so the DEB-16 ledger balances.
-- **Detail zone and lab:** fallen trees and tops are Rapier compound bodies (trunk cylinder
-  segments + a crown box at the crown's real, low bulk density), so a tree falling on a house
-  loads its roof members through contact. Branches hand off as light pieces (< 40 kg).
+Everything a tree sheds or drops is debris with the tree's own wood (v1.2), so the DEB-16 ledger
+balances: the tree's wood (`treeMass`) is its stem (`stemMass`) and its branch wood (the rest).
+Each piece's source is the tree (an id below the houses', −2 − its index).
+
+- **Small limbs (DOD 1)** shed `limbLoss` (15%) of the branch wood, as **twigs**: leafy twig
+  sprays, 0.8 × 0.3 × 0.02 m, 0.3 kg (a rod in Spec 04's families, C_D·A 0.17 m², falling at
+  about 5 m/s). One representative piece per tree, standing for as many twigs as its mass
+  makes (fines' rule), from a seeded point in the crown, at rest.
+- **Large branches (DOD 2)** shed another `branchLoss − limbLoss` (15%) as **branches**: bare
+  rods of seeded diameter 25–75 mm and length 2–4 m, of green wood. One representative piece
+  per tree, standing for as many as its mass makes, from a seeded point in the crown, at rest.
+- **Snapped tops (DOD 4)** are thrown: the stem above the break (the stem's taper is a cone,
+  so the part above z holds (1 − z/H)³ of its mass) and the crown's remaining wood above it.
+  A rigid body in the heavy-debris world (Spec 04 v2.0), from the tree's pose at failure, at
+  rest. The stub and the crown below the break stay standing.
+- **Uprooted trees (DOD 3)** stay on their root plate's hinge. A windthrown tree's lee-side
+  roots hold in bending as the windward ones pull out (the hinge of tree-pulling tests, Coutts
+  1986), so the tree falls about the plate's lee edge and lies in its pit. Its whole remaining
+  wood is the piece. Where its fall would reach a house or a slab (its lying stem and crown,
+  as two boxes, overlap the house's slab footprint), it is a rigid body in the heavy-debris
+  world from its failure, hinged there (a revolute joint at the lee edge, across the fall
+  direction), so it falls onto the house through contact: an impact (Spec 10) with its mass
+  and its contact speed, and it comes to rest on what it hit. Elsewhere its fall reaches
+  nothing: it is laid where it falls (the view's topple, decision 10) into the permanent debris
+  field at once.
+- **As a rigid body**, a top or tree is two boxes: the stem (its length, the diameter at its
+  base, the stem's mass) and the crown (its length, width and depth the crown's width, the
+  branch wood's mass, so its real low bulk density). The wind acts on plates (Spec 09's
+  `rigidAero`): the stem's two long faces at its C_D 1.0, and the crown as three orthogonal
+  plates each of the crown's ForestGALES drag area (C_D at U_max × its frontal area), so the
+  crown drags the same whichever way the wind meets it. Its contact friction, rest, sleep and
+  retirement are the heavy world's.
+- **Detail zone and lab** (slice C part 2b): trees there are bodies in the detail engine, so
+  a tree falling onto a detailed house loads its members by contact. Branches hand off as light
+  pieces (< 40 kg).
 - Impacts on houses by Spec 10 (component) and Rapier contact (detailed).
 
 ### Roughness (Spec 17)
@@ -151,6 +179,11 @@ roughness field re-reads a tree only when its DOD changes. The view gets the tre
 or lean (beyond 1 cm or 2°) changed, as typed arrays. Measured cost: Spec 18 bench, slice C notes
 in the phase doc.
 
+Debris (v1.2): one twig and one branch piece per tree at most (the field's 3,000-piece pool
+and its skip rule hold), a heavy body only for each snapped top and each uprooted tree whose
+fall reaches a house or slab; the rest are laid into the permanent field (no step cost).
+Measured: phase doc, slice C part 2.
+
 ## Parameters
 
 In `src/config/trees.ts`, each with unit and source.
@@ -177,8 +210,10 @@ In `src/config/trees.ts`, each with unit and source.
   in a preset pass the pattern converges toward the track and matches the pattern the same
   Spec 01 field gives analytically (the forward treefall method of Holland et al. 2006).
 - **TREE-07**: Debris: limbs, tops and uprooted trees enter the debris field with the tree's
-  mass (DEB-16 ledger balances); a tree falling onto a detailed house loads its roof members
-  by contact.
+  mass (DEB-16 ledger balances: twigs, branches and the fallen piece sum to the tree's wood, less
+  a snapped stub's); a top is thrown and an uprooted tree whose fall reaches a house falls onto
+  it as a hinged body and hits it (Spec 10); a tree falling onto a detailed house loads its
+  roof members by contact (part 2b).
 - **TREE-08**: Zero pass-through for trees and tree debris against houses and slabs.
 - **TREE-09**: Determinism: same seed and inputs → same trees, failures and falls.
 - **TREE-10**: Cost: town tree checks fit the damage step budget (measured; town at the same
@@ -202,6 +237,11 @@ In `src/config/trees.ts`, each with unit and source.
 - Debarking is not simulated (DOD 5 is recorded by wind, not by debris).
 - No soil moisture (uprooting capacity is for average mineral soil); no decay beyond the
   knot factor and MOR scatter.
+- **Uprooted trees stay hinged** (v1.2): none is carried off its root plate (violent tornadoes
+  do carry and debark trees; their own carried trunks are left out). The root plate's soil
+  isn't debris, and the plate itself isn't a collider.
+- Shed wood is split by crown area: DOD 1 and 2 shed the branch wood in the share of crown
+  area they remove (no sourced split of a crown's wood by twig size).
 - Trees under 0.2 m DBH (two thirds of urban stems) are left out; their twigs are a small
   share of the debris.
 
@@ -231,12 +271,32 @@ In `src/config/trees.ts`, each with unit and source.
 9. **Shelterbelts on a tenth of the field edges** (v1.1): one every ~600 m, as on Plains
    farms; a quarter of the texture's 125 m edges put a belt in nearly every 200 m window
    (z₀ ~0.5 m over the fields).
-10. **Toppling in the view** (v1.1): until fallen trees are rigid bodies (TREE-07), the view
-    topples a failed tree as a rigid rod about its root plate's lee edge (a snapped top about
-    the break) under gravity, θ'' = (3g/2L)·sin θ, from its failure time; the fall direction is
-    the sim's.
+10. **Toppling in the view** (v1.1; v1.2): an uprooted tree laid where it falls (decision 13)
+    is toppled by the view as a rigid rod about its root plate's lee edge under gravity,
+    θ'' = (3g/2L)·sin θ, from its failure time, in the sim's fall direction. A tree or top that
+    is a rigid body is drawn at the body's pose.
+11. **Debris with the tree's wood** (v1.2): twigs, branches, top and fallen tree carry the
+    tree's mass (TREE-07, DEB-16), one representative piece each for twigs and branches (the
+    pool is shared with the houses' debris; v1.0's 3–5 branch pieces per tree would fill it from
+    trees alone, ~130 events/s in the EF4 town pass).
+12. **Uprooted trees hinge at the root plate** (v1.2): tree-pulling tests and windthrow show
+    the plate rotating about its lee edge with the lee roots holding (Coutts 1986); a free
+    uprooted tree would slide at ~30 m/s (its crown's drag beats friction), which windthrow
+    fields don't show.
+13. **A rigid body only where the fall meets something** (v1.2, cheapest representation): a
+    hinged tree whose fall reaches no house or slab ends where the analytic topple puts it, so
+    simulating it buys nothing; ~2,500 uprooted trees in the EF4 town pass would otherwise
+    triple the heavy world's bodies. Snapped tops are always bodies (thrown: a big crown's drag
+    at failure is twice the top's weight).
+14. **The crown as three orthogonal plates** of its ForestGALES drag area (v1.2): a porous crown
+    drags about the same whichever way it faces; a solid box face would give it 5× too much.
 
 ## Changelog
+
+- v1.2 (2026-12-14, slice C part 2): debris with the tree's wood (twigs and branches as one
+  representative piece each, snapped tops thrown, uprooted trees hinged at the root plate and
+  bodies only where their fall reaches a house or slab; decisions 11–14); TREE-07 restated;
+  detail zone and lab trees moved to part 2b.
 
 - v1.1 (2026-12-14, slice C build): roughness by Kent et al. (2017), with a porous plan area
   and plan-weighted height, and TREE-11's band from Grimmond & Oke (1999) (decision 8);

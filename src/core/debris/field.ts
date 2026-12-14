@@ -20,6 +20,7 @@ import { resolveImpact } from "../impact/impact";
 import { arrives, bounce, floorUnder, halfExtentAlong, unbury } from "../impact/contact";
 import type { Missile } from "../impact/impact";
 import type { Piece } from "./piece";
+import type { TreeBody } from "../trees/debris";
 import { tableAt } from "../terrain/roughness";
 import type { Terrain } from "../terrain/roughness";
 
@@ -266,6 +267,36 @@ export class DebrisField {
     const m = def.mass * represents;
     this.massSpawned += m;
     this.massBySource.set(source, (this.massBySource.get(source) ?? 0) + m);
+    this.add(p);
+    return p;
+  }
+
+  /**
+   * A piece a tree sheds or drops (Spec 15 v1.2), sized from the tree, with the tree as its source
+   * (`treeSource`). A body (`tree`) is a rigid body in the heavy-debris world when there is one;
+   * `lay` puts it straight into the permanent debris field where it lies (an uprooted tree whose
+   * fall reaches nothing). The rest join the pool like any spawn (the cap's rules apply).
+   */
+  shedTree(kind: DebrisKind, def: DebrisKindDef, pos: Vec3, q: Q, time: number, represents: number, source: number, o: { body?: TreeBody; lay?: boolean; angVel?: Vec3 } = {}): Piece {
+    const { body, lay } = o;
+    const p = this.makePiece({ id: source, x: pos.x, z: pos.z } as Building, kind, def, { ...pos }, q, DEBRIS_COLORS[kind] ?? 0x5b4636, represents, time);
+    if (body) p.tree = body;
+    if (o.angVel) p.angVel = { ...o.angVel };
+    const m = def.mass * represents;
+    this.massSpawned += m;
+    this.massBySource.set(source, (this.massBySource.get(source) ?? 0) + m);
+    if (lay) {
+      p.grounded = true;
+      p.restedAt = time;
+      this.settle(p);
+      return p;
+    }
+    if (body && this.isHeavy(p)) {
+      p.rigid = true;
+      this.pieces.push(p);
+      this.heavy!.take(p, { id: source, x: pos.x, z: pos.z } as Building, time);
+      return p;
+    }
     this.add(p);
     return p;
   }

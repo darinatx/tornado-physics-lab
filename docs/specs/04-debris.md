@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v2.12) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
+Status: Approved (v2.13) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
 
 ## Purpose
 
@@ -296,6 +296,16 @@ this to compute hit rates).
 
 Pieces start at rest; the local wind picks them up.
 
+### Tree debris (v2.13)
+
+Trees (Spec 15 v1.2) shed and drop pieces of their own wood, with the tree as their source (an
+id below every house's, −2 − its index): a **twig** (leafy spray, rod, 0.8 × 0.3 × 0.02 m,
+0.3 kg) and a **branch** (rod, 25–75 mm × 2–4 m, green wood), one representative piece each
+per tree; a **tree top** and a **fallen tree**, heavy bodies of two boxes (stem and crown) with
+plate drag on the stem's faces and three orthogonal crown plates of its porous drag area; a
+fallen tree hinged at its root plate. A fallen tree whose fall reaches no house or slab is laid
+straight into the permanent debris field. All count in the mass ledger (DEB-16).
+
 ### Pieces handed in from the detail zone (v2.12)
 
 The detail zone hands far light pieces to this field (Spec 09 v0.22) with their full state as of
@@ -457,6 +467,8 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v2.13 (2026-12-14, Phase 11 slice C part 2): tree debris (Spec 15 v1.2): twigs, branches, tops
+  and fallen trees; heavy bodies of more than one box; a hinged body.
 - v2.12 (2026-12-11, Phase 11 slice P): pieces handed in from the detail zone, caught up
   through the missed steps with the tornado of each (DEB-34; Spec 09 v0.22).
 - v2.11 (2026-12-11, Phase 11 slice P, cost): a full pool was scanned twice for every piece a

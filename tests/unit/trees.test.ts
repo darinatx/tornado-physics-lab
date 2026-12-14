@@ -24,9 +24,24 @@ import { z0At } from "../../src/core/terrain/roughness";
 import { CITY, containsPoint, generateNeighborhood } from "../../src/sim/city";
 import { createRng } from "../../src/sim/rng";
 import { TownRoughness, townCover } from "../../src/sim/terrain";
-import { townTrees } from "../../src/sim/trees";
 import type { Building } from "../../src/core/damage/types";
 import { solidOf } from "../geometry";
+import { MS_PER_MPH } from "../../src/config/units";
+import { IMPACT } from "../../src/config/impacts";
+import { DebrisField } from "../../src/core/debris/field";
+import type { Piece } from "../../src/core/debris/piece";
+import type { Vec3 } from "../../src/core/math/vec";
+import type { TornadoState } from "../../src/core/wind/types";
+import { bodyMass, fallenBody, shedWood, stubMass, topBody, treeSource } from "../../src/core/trees/debris";
+import { treeMass } from "../../src/core/trees/tree";
+import { HeavyDebris } from "../../src/sim/heavyDebris";
+import { PassThroughMonitor } from "../../src/sim/passThrough";
+import { fallReaches, shedTreeDebris } from "../../src/sim/treeDebris";
+import { TreeStand, townTrees } from "../../src/sim/trees";
+import type { TreeHit } from "../../src/sim/trees";
+import { exactHouse } from "../houseHelpers";
+
+const DT = 1 / 60;
 
 const HALF = CITY.extent / 2;
 let cache: { buildings: Building[]; trees: TreeSpec[] } | null = null;
@@ -400,4 +415,137 @@ describe("Spec 15 — cost", () => {
     // Fewer than half of the trees in range are checked per step.
     expect(fast.checks / fast.inRange).toBeLessThan(0.5);
   }, 120_000);
+});
+
+describe("Spec 15 v1.2 — tree debris", () => {
+  /** A uniform wind (the tunnel's flow) toward +X, the "tornado" a huge radius here. */
+  const air = (mph: number, dirDeg = 0): TornadoState => ({
+    center: { x: 0, z: 0 },
+    velocity: { x: 0, z: 0 },
+    vMax: 1,
+    rMax: 1e6,
+    alpha: 0.6,
+    inflowRatio: 0,
+    inflowDepth: 50,
+    updraftMax: 0,
+    overshoot: 1,
+    zPeak: 20,
+    rotation: 1,
+    tunnel: { u10: mph * MS_PER_MPH, dirDeg, w: 0, deficit: 0 },
+  });
+  const oak = (x: number, z: number, dbh = 0.45): TreeSpec => {
+    const t = makeTree(0, x, z, "hardwood", "lot", createRng(7));
+    const al = { height: 15, crownWidth: 10 };
+    return { ...t, x, z, dbh, ...al };
+  };
+  /** World points along a body's stem and crown axis (pass-through probes). */
+  const probes = (p: Piece): Vec3[] => {
+    const b = p.tree!;
+    const out: Vec3[] = [];
+    const [x, y, z, w] = p.q;
+    for (let k = 0; k <= 8; k++) {
+      const s = (b.stemLen * k) / 8;
+      // Body x axis in world: rotate (s, 0, 0).
+      out.push({ x: p.pos.x + s * (1 - 2 * (y * y + z * z)), y: p.pos.y + s * 2 * (x * y + w * z), z: p.pos.z + s * 2 * (x * z - w * y) });
+    }
+    return out;
+  };
+
+  test("TREE-07: twigs, branches and the fallen tree or top carry the tree's wood (less a snapped stub's)", () => {
+    const t = oak(0, 0);
+    const lost = shedWood(t, "limbs") + shedWood(t, "branches");
+    // Uprooted after losing its branches: everything is debris.
+    const fallen = fallenBody(0, t, { crownLeft: 1 - TREES.branchLoss });
+    expect(lost + bodyMass(fallen)).toBeCloseTo(treeMass(t), 6);
+    // Snapped at 5 m with only its limbs gone: the top and the stub make up the rest.
+    const s = { crownLeft: 1 - TREES.limbLoss, snapZ: 5 };
+    const top = topBody(0, t, s);
+    expect(shedWood(t, "limbs") + bodyMass(top) + stubMass(t, s)).toBeCloseTo(treeMass(t), 6);
+    // The stem above the break is the cone's (1 − z/H)³; the top is lighter than the tree.
+    expect(top.stemMass).toBeCloseTo(stemMass(t) * Math.pow(1 - 5 / t.height, 3), 6);
+    expect(bodyMass(top)).toBeLessThan(bodyMass(fallen));
+
+    // Into a debris field (no heavy world): each event's pieces count under the tree's source,
+    // and a tree whose fall reaches nothing is laid in the permanent field.
+    const stand = new TreeStand([t]);
+    const field = new DebrisField(1);
+    const st = stand.states[0]!;
+    const hit = (event: TreeEvent): TreeHit => ({ index: 0, event, time: 1, wx: 40, wz: 0 });
+    st.dod = 2;
+    st.crownLeft = 1 - TREES.branchLoss;
+    shedTreeDebris(field, stand, hit("limbs"), () => []);
+    shedTreeDebris(field, stand, hit("branches"), () => []);
+    st.mode = "uprooted";
+    st.dod = 3;
+    st.fallDir = 0;
+    shedTreeDebris(field, stand, hit("uprooted"), () => []);
+    expect(field.massBySource.get(treeSource(0))).toBeCloseTo(treeMass(t), 6);
+    expect(field.pieces.map((p) => p.kind).sort()).toEqual(["branch", "twig"]);
+    expect(field.settled.map((p) => p.kind)).toEqual(["fallenTree"]);
+    expect(field.pieces.every((p) => p.sourceId === treeSource(0) && p.represents > 1)).toBe(true);
+    // Laid along its fall (+X): its foot lifted on the root plate, which has turned up about its
+    // lee edge.
+    const laid = field.settled[0]!;
+    expect(laid.pos.x).toBeGreaterThan(0);
+    expect(laid.pos.y).toBeCloseTo(rootPlate(t) * Math.sin((82 * Math.PI) / 180), 6);
+  });
+
+  test("TREE-07 / TREE-08: an uprooted tree whose fall reaches a house falls onto it as a hinged body, hits its roof, and nothing passes through", () => {
+    const house = exactHouse();
+    const hx = house.width / 2;
+    // 6 m from the end wall: its crown clears the roof until it falls.
+    const t = oak(hx + 6, 0);
+    const stand = new TreeStand([t]);
+    const st = stand.states[0]!;
+    Object.assign(st, { mode: "uprooted", dod: 3, fallDir: Math.PI, failTime: 0 });
+    const heavy = new HeavyDebris([house], () => [house], DT);
+    const field = new DebrisField(1);
+    field.heavy = heavy;
+    // Its fall reaches the house; one falling the other way doesn't.
+    expect(fallReaches(t, st, { x: t.x - rootPlate(t), y: 0, z: 0 }, () => [house])).toBe(true);
+    expect(fallReaches(t, { fallDir: 0 }, { x: t.x + rootPlate(t), y: 0, z: 0 }, () => [house])).toBe(false);
+    shedTreeDebris(field, stand, { index: 0, event: "uprooted", time: 0, wx: -40, wz: 0 }, () => [house]);
+    const p = field.pieces.find((q) => q.kind === "fallenTree")!;
+    expect(p?.rigid).toBe(true);
+    const mon = new PassThroughMonitor([house]);
+    let time = 0;
+    // The wind that failed it (toward the house, −X) pushes its weight past the hinge.
+    for (let k = 0; k < Math.round(8 / DT); k++) {
+      heavy.step(air(110, 180), "open", (time += DT));
+      mon.observe(time, probes(p).map((pos, j) => ({ key: `t${j}`, source: "debris", label: "Fallen tree", pos })));
+    }
+    expect(mon.violations).toEqual([]);
+    // It arrives hard (an impact on the roof), then lies there: its contact goes on as a press,
+    // not as new impacts (episodes per surface; it lies across the ridge).
+    const hits = heavy.hits.filter((x) => x.house === 0);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.length).toBeLessThan(8);
+    expect(Math.max(...hits.map((x) => x.vn))).toBeGreaterThan(3);
+    expect(hits.every((x) => x.plane === 5 || x.plane === 6)).toBe(true);
+    // The house holds it up (it lies against the roof, well short of where it lies on open
+    // ground, about 74° over on its crown), its stem's far end over the house's side of the hinge.
+    const end = probes(p)[8]!;
+    expect(end.x).toBeLessThan(t.x - rootPlate(t));
+    expect(end.y).toBeGreaterThan(IMPACT.slabTop + house.wallHeight + house.roofRise);
+    // Still on its hinge: its foot hasn't left the root plate.
+    expect(Math.hypot(p.pos.x - t.x, p.pos.z - t.z)).toBeLessThan(2 * rootPlate(t) + 0.5);
+    heavy.dispose();
+  });
+
+  test("TREE-07: a snapped top is thrown downwind as a rigid body", () => {
+    const t = oak(0, 0);
+    const stand = new TreeStand([t]);
+    const st = stand.states[0]!;
+    Object.assign(st, { mode: "snapped", dod: 4, fallDir: 0, failTime: 0, snapZ: 4, crownLeft: 1 - TREES.branchLoss });
+    const heavy = new HeavyDebris([], () => [], DT);
+    const field = new DebrisField(1);
+    field.heavy = heavy;
+    shedTreeDebris(field, stand, { index: 0, event: "snapped", time: 0, wx: 60, wz: 0 }, () => []);
+    const p = field.pieces.find((q) => q.kind === "treeTop")!;
+    expect(p.rigid).toBe(true);
+    let time = 0;
+    for (let k = 0; k < Math.round(3 / DT); k++) heavy.step(air(130), "open", (time += DT));
+    expect(p.pos.x).toBeGreaterThan(5);
+    heavy.dispose();
+  });
 });

@@ -15,6 +15,7 @@ import type { Launched } from "./launcher";
 import type { Sim } from "./loop";
 import { PassThroughMonitor } from "./passThrough";
 import type { Tracked, Violation } from "./passThrough";
+import { stemProbes } from "../core/trees/debris";
 
 export interface TunnelSample {
   t: number;
@@ -159,7 +160,11 @@ export class RunRecorder {
     if (this.monitor) {
       // Pass-through: every debris piece and detailed member, every step; rubble once a second.
       const tracked: Tracked[] = [];
-      for (const p of sim.debris.pieces) if (!p.hidden) tracked.push({ key: this.keyOf(p), source: "debris", label: p.def.label, from: p.sourceId, pos: p.pos });
+      for (const p of sim.debris.pieces) if (!p.hidden) {
+        // A tree or top: points along its stem (TREE-08), its position being only its foot.
+        if (p.tree) stemProbes(p.pos, p.q, p.tree.stemLen).forEach((pos, k) => tracked.push({ key: `${this.keyOf(p)}:${k}`, source: "debris", label: p.def.label, from: p.sourceId, pos }));
+        else tracked.push({ key: this.keyOf(p), source: "debris", label: p.def.label, from: p.sourceId, pos: p.pos });
+      }
       for (const [i, h] of sim.detail.houses) {
         const stamps = sim.detail.stamps.get(i)!;
         for (let m = 0; m < stamps.length; m++) {
@@ -174,7 +179,11 @@ export class RunRecorder {
       if (n % TUNNEL.rubbleEvery === TUNNEL.rubbleEvery - 1) {
         this.checks.rubbleChecks++;
         const rubble: Tracked[] = [];
-        for (const p of sim.debris.settled) if (!p.hidden && !p.lodgedIn) rubble.push({ key: this.keyOf(p), source: "rubble", label: p.def.label, pos: p.pos });
+        for (const p of sim.debris.settled) {
+          if (p.hidden || p.lodgedIn) continue;
+          if (p.tree) stemProbes(p.pos, p.q, p.tree.stemLen).forEach((pos, k) => rubble.push({ key: `${this.keyOf(p)}:${k}`, source: "rubble", label: p.def.label, pos }));
+          else rubble.push({ key: this.keyOf(p), source: "rubble", label: p.def.label, pos: p.pos });
+        }
         this.monitor.observe(sim.time, rubble, { moveChecks: false });
       }
     }

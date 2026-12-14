@@ -24,6 +24,7 @@ import type { HeavyDebris } from "./heavyDebris";
 import { createLocalHeavy, LagSweeps } from "./heavyBackend";
 import type { HeavyBackend } from "./heavyBackend";
 import { HEAVY_STATE, HEAVY_STRIDE } from "./heavyEngine";
+import { shedTreeDebris } from "./treeDebris";
 import type { HeavyResult, HeavyTake } from "./heavyEngine";
 import type { Piece } from "../core/debris/piece";
 import type { HandOff, OpenedBox, TownHit } from "./structureWorld";
@@ -166,7 +167,7 @@ export function createSim(
         }
         const key = heavyKey++;
         heavyPieces.set(key, p);
-        heavyTakes.push({ key, label: p.def.label, dims: [p.def.dims[0], p.def.dims[1], p.def.dims[2]], mass: p.def.mass, pos: { ...p.pos }, q: [p.q[0], p.q[1], p.q[2], p.q[3]], vel: { ...p.vel }, ...(p.angVel ? { angVel: { ...p.angVel } } : {}), source: indexById.get(b.id) ?? -1, time, ...(p.goods ? { goods: p.goods } : {}) });
+        heavyTakes.push({ key, label: p.def.label, dims: [p.def.dims[0], p.def.dims[1], p.def.dims[2]], mass: p.def.mass, pos: { ...p.pos }, q: [p.q[0], p.q[1], p.q[2], p.q[3]], vel: { ...p.vel }, ...(p.angVel ? { angVel: { ...p.angVel } } : {}), source: indexById.get(b.id) ?? -1, time, ...(p.goods ? { goods: p.goods } : {}), ...(p.tree ? { tree: p.tree } : {}) });
         p.resting = false;
         p.grounded = false;
       },
@@ -219,6 +220,8 @@ export function createSim(
         p.vel.y = P[o + 9]!;
         p.vel.z = P[o + 10]!;
         const st = P[o + 11]!;
+        // A tree or top (Spec 15 v1.2): its pose for the view.
+        if (p.tree) world.trees?.moveBody(p.tree.tree, p.pos, p.q);
         if (st === HEAVY_STATE.moving) {
           p.resting = false;
           p.restedAt = Infinity;
@@ -506,8 +509,10 @@ export function createSim(
     if (damageStep) {
       debris.beginSpawns();
       world.update(dt * DAMAGE_STEP_INTERVAL, pre.tornado, pre.terrain, pre.time, (b, rec) => debris.spawnFrom(b, rec));
-      // Trees after the houses (Spec 15), the same step and wind.
-      world.trees?.update(pre.tornado, pre.terrain, pre.time);
+      // Trees after the houses (Spec 15), the same step and wind; what they shed and drop goes
+      // to the debris field (v1.2).
+      const stand = world.trees;
+      if (stand) stand.update(pre.tornado, pre.terrain, pre.time, (h) => shedTreeDebris(debris, stand, h, world.near));
       debris.endSpawns();
     }
     if (T) {

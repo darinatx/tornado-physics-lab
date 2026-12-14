@@ -8,6 +8,7 @@ import * as THREE from "three";
 import { crownBase, crownLength, rootPlate } from "../core/trees/tree";
 import type { TreeSpec } from "../core/trees/tree";
 import { pressureZ } from "../core/trees/load";
+import { upright } from "../core/trees/debris";
 import type { TreeStand } from "../sim/trees";
 
 /** DI 27/28 DOD colors (Spec 06 damage colors, the houses' palette by severity). */
@@ -108,6 +109,14 @@ export function createTreeLayer(): TreeLayer {
     return out.setFromAxisAngle(axis, angle);
   }
 
+  /** The view's rotation for a body pose: the body's rotation less its upright one at failure
+   *  (body x up, y along the fall), so the upright tree's +Y follows the stem. */
+  function bodyRot(out: THREE.Quaternion, b: readonly number[], fallDir: number): THREE.Quaternion {
+    const u = upright(fallDir);
+    q2.set(u[0], u[1], u[2], u[3]).invert();
+    return out.set(b[3]!, b[4]!, b[5]!, b[6]!).multiply(q2);
+  }
+
   /** Place a unit part: local transform (scale, then offset from the pivot), then the tree's
    *  rotation about the pivot. */
   function place(mesh: THREE.InstancedMesh, i: number, pivot: THREE.Vector3, rot: THREE.Quaternion, off: THREE.Vector3, size: THREE.Vector3): void {
@@ -139,6 +148,15 @@ export function createTreeLayer(): TreeLayer {
       tip(rot, Math.atan2(s.lean, pressureZ(t)), s.leanDir);
       place(M.trunk, i, pivot, rot, off.set(0, 0, 0), size.set(t.dbh, 0.8 * H, t.dbh));
       place(crown, i, pivot, rot, off.set(0, cb + cl / 2, 0), size.set(cw, cl, cw));
+    } else if (s.mode === "uprooted" && s.body) {
+      // A rigid body in the heavy-debris world (Spec 15 v1.2): drawn at its pose.
+      bodyRot(rot, s.body, s.fallDir);
+      pivot.set(s.body[0], s.body[1], s.body[2]);
+      const rp = rootPlate(t);
+      place(M.trunk, i, pivot, rot, off.set(0, 0, 0), size.set(t.dbh, 0.8 * H, t.dbh));
+      place(crown, i, pivot, rot, off.set(0, cb + cl / 2, 0), size.set(cw, cl, cw));
+      place(M.plate, i, pivot, rot, off.set(0, -0.3, 0), size.set(2 * rp, 0.6, 2 * rp));
+      falling.delete(i);
     } else if (s.mode === "uprooted") {
       // About the root plate's lee edge, until the crown props it (about 82°).
       const rp = rootPlate(t);
@@ -160,12 +178,19 @@ export function createTreeLayer(): TreeLayer {
       place(M.trunk, i, pivot, rot.identity(), off.set(0, 0, 0), size.set(t.dbh, z, t.dbh));
       const rest = Math.PI / 2 + Math.asin(Math.min(1, z / Math.max(L, 1e-3)));
       const th = toppleAngle(time - s.failTime, L, rest);
-      pivot.set(t.x, z, t.z);
-      tip(rot, th, s.fallDir);
+      if (s.body) {
+        // Thrown: a rigid body in the heavy-debris world (Spec 15 v1.2), drawn at its pose.
+        pivot.set(s.body[0], s.body[1], s.body[2]);
+        bodyRot(rot, s.body, s.fallDir);
+        falling.delete(i);
+      } else {
+        pivot.set(t.x, z, t.z);
+        tip(rot, th, s.fallDir);
+      }
       const d = t.dbh * (1 - z / H);
       place(M.top, i, pivot, rot, off.set(0, 0, 0), size.set(d, 0.8 * L, d));
       place(crown, i, pivot, rot, off.set(0, Math.max(0, cb - z) + Math.min(cl, L) / 2, 0), size.set(cw, Math.min(cl, L), cw));
-      if (th < rest - 1e-6) falling.add(i);
+      if (!s.body && th < rest - 1e-6) falling.add(i);
       else falling.delete(i);
     }
     const dc = damageColors && s.dod > 0 ? TREE_DOD_COLORS[s.dod]! : 0;

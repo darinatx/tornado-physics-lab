@@ -71,11 +71,23 @@ export const DEBRIS_KINDS = {
    * plate of 0.15 kg (a paperback, a plate, a folded garment), each standing for many.
    */
   fines: sheet("Small contents (fines)", 0.2, 0.15, 0.01, 0.15),
+  // Tree debris (Spec 15 v1.2): typical pieces; each is sized from its own tree.
+  /** A leafy twig spray (Spec 15 v1.2). */
+  twig: rod("Twigs", 0.8, 0.3, 0.02, 0.3),
+  /** A branch, 25–75 mm × 2–4 m, green wood. */
+  branch: rod("Branch", 3, 0.05, 0.05, 5.6),
+  /** A snapped top and an uprooted tree: rigid bodies of a stem box and a crown box (sized from
+   *  the tree; drawn by the tree layer). Length, crown width, stem diameter. */
+  treeTop: compact("Tree top", 8, 8, 0.3, 600),
+  fallenTree: compact("Fallen tree", 14, 10, 0.45, 1500),
 } as const satisfies Record<string, DebrisKindDef>;
 
 export type DebrisKind = keyof typeof DEBRIS_KINDS;
 
 /** Full-size component pieces: never drawn enlarged (they're already big and visible). */
+/** Tree bodies: drawn by the tree layer (Spec 15), not as boxes. */
+export const TREE_BODY_KINDS: ReadonlySet<DebrisKind> = new Set(["treeTop", "fallenTree"]);
+
 export const COMPONENT_KINDS: ReadonlySet<DebrisKind> = new Set(["wallPanel", "roofPanel", "deckSheet", "garageDoor", "porchRoof", "cabinet", "appliance", "furniture", "mattress", "fixture"]);
 
 /**
@@ -211,6 +223,10 @@ export const DEBRIS_COLORS: Partial<Record<DebrisKind, number>> = {
   fixture: 0xf4f4f2,
   contentBox: 0xb08f62,
   fines: 0xd8d2c4,
+  twig: 0x5f7a3a,
+  branch: 0x6b543f,
+  treeTop: 0x5b4636,
+  fallenTree: 0x5b4636,
 };
 
 /**
@@ -252,6 +268,12 @@ export const HEAVY = {
   keepHouseSteps: 60,
   /** Hits below this many times the body's weight are resting contact, not impacts. */
   hitWeights: 3,
+  /** A tree body touches a surface when a contact is within this (m; Spec 15 v1.2): its
+   *  episodes are per surface. */
+  touchGap: 0.01,
+  /** A hinged tree at rest wakes when the wind's moment about its hinge, beyond its weight's,
+   *  grows by this fraction over what it was when it came to rest (Spec 15 v1.2). */
+  hingeWake: 0.1,
   /** A sleeping body is checked against the wind every this many debris steps (and the houses
    *  around the bodies are updated every step). */
   wakeEvery: 6,

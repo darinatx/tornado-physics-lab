@@ -7,6 +7,7 @@ import type { DebrisKindDef } from "../config/debris";
 import type { Building } from "../core/damage/types";
 import type { Piece } from "../core/debris/piece";
 import type { Vec3 } from "../core/math/vec";
+import type { TreeBody } from "../core/trees/debris";
 import type { TornadoState } from "../core/wind/types";
 import { TerrainCache } from "../core/terrain/roughness";
 import type { TerrainMsg } from "../core/terrain/roughness";
@@ -34,6 +35,8 @@ export interface HeavyTake {
   time: number;
   /** Small goods each object holds (kg, Spec 14 v1.4): spilled on a hard impact. */
   goods?: number;
+  /** A tree or snapped top (Spec 15 v1.2): its boxes, plates and hinge. */
+  tree?: TreeBody;
 }
 
 /** One debris step, from the sim to the engine. */
@@ -146,6 +149,7 @@ function stub(t: HeavyTake): Piece {
     ...(t.angVel ? { angVel: { ...t.angVel } } : {}),
     q: [...t.q] as [number, number, number, number],
     ...(t.goods ? { goods: t.goods } : {}),
+    ...(t.tree ? { tree: t.tree } : {}),
     spin: 1,
     resting: false,
     snagged: false,

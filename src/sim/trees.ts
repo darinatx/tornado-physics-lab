@@ -584,6 +584,19 @@ export class TreeStand {
     return changed;
   }
 
+  /** A tree's body moved (the heavy-debris world, Spec 15 v1.2): its pose for the view, when it
+   *  moved more than 1 cm or turned more than about 0.6°. */
+  moveBody(i: number, pos: { x: number; y: number; z: number }, q: readonly number[]): void {
+    const st = this.states[i];
+    if (!st) return;
+    const b = st.body;
+    if (b && Math.hypot(pos.x - b[0], pos.y - b[1], pos.z - b[2]) < 0.01 && Math.abs(q[0]! * b[3] + q[1]! * b[4] + q[2]! * b[5] + q[3]! * b[6]) > 0.99998) return;
+    st.body = [pos.x, pos.y, pos.z, q[0]!, q[1]!, q[2]!, q[3]!];
+    this.touched.add(i);
+    this.view.add(i);
+    this.version++;
+  }
+
   /** The trees changed since the last drain: indices and TREE_STRIDE floats each (the view's
    *  mirror; arrays are fresh, transferable). */
   drain(): { idx: Int32Array; data: Float32Array } {
@@ -604,6 +617,8 @@ export class TreeStand {
       data[o + 7] = st.failTime;
       data[o + 8] = st.failWind;
       data[o + 9] = st.peakWind;
+      data[o + 10] = st.body ? 1 : 0;
+      if (st.body) for (let k = 0; k < 7; k++) data[o + 11 + k] = st.body[k]!;
       this.leanSent[i] = st.lean;
       this.dirSent[i] = st.leanDir;
       k++;
@@ -651,10 +666,12 @@ export class TreeStand {
       st.failTime = data[o + 7]!;
       st.failWind = data[o + 8]!;
       st.peakWind = data[o + 9]!;
+      st.body = data[o + 10] ? [data[o + 11]!, data[o + 12]!, data[o + 13]!, data[o + 14]!, data[o + 15]!, data[o + 16]!, data[o + 17]!] : null;
     }
     this.version++;
   }
 }
 
-/** Floats per tree in a drain. */
-export const TREE_STRIDE = 10;
+/** Floats per tree in a drain: DOD, mode, crown left, lean, lean direction, fall direction, snap
+ *  height, failure time and wind, peak wind, body flag and pose (7). */
+export const TREE_STRIDE = 18;

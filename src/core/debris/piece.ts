@@ -5,6 +5,7 @@ import { AIR_DENSITY, GRAVITY } from "../../config/atmosphere";
 import { DEBRIS, DEBRIS_KINDS, GROUND_DRAG } from "../../config/debris";
 import type { DebrisKind, DebrisKindDef } from "../../config/debris";
 import type { Vec3 } from "../math/vec";
+import type { TreeBody } from "../trees/debris";
 
 export interface Piece {
   id: number;
@@ -70,6 +71,8 @@ export interface Piece {
    *  time of the latest contact. A contact on the same plane within IMPACT.episodeGap of it is
    *  a press, not an impact. */
   contact?: { house: number; plane: number; t: number };
+  /** A tree or snapped top as a rigid body (Spec 15 v1.2): its two boxes, plates and hinge. */
+  tree?: TreeBody;
 }
 
 export function terminalSpeed(kindOrPiece: DebrisKind | Piece): number {

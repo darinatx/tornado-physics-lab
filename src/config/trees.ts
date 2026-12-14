@@ -123,3 +123,18 @@ export const TREES = {
   limbLoss: 0.15,
   branchLoss: 0.3,
 } as const;
+
+/**
+ * Tree debris (Spec 15 v1.2 §Debris). Twigs: a leafy spray (estimate: a 0.8 m twig of 20 mm
+ * with its leaves, 0.3 kg; Spec 04's rod family gives C_D·A 0.17 m² and a fall at ~5 m/s).
+ * Branches: Spec 15's DOD 2 sizes, bare green wood.
+ */
+export const TREE_DEBRIS = {
+  twig: { dims: [0.8, 0.3, 0.02] as const, mass: 0.3 },
+  /** Branch diameter and length ranges (m), drawn uniform. */
+  branchDia: [0.025, 0.075] as const,
+  branchLen: [2, 4] as const,
+  /** An uprooted tree's fall reaches a house when its lying stem or crown comes within this of
+   *  the house's slab footprint (m): the view's topple stops at 82° and the plate's soil heaves. */
+  reachMargin: 0.5,
+} as const;

@@ -213,10 +213,13 @@ export interface TreeState {
   /** Lean at the crown centre in the last load (m; view). */
   lean: number;
   leanDir: number;
+  /** A fallen tree or snapped top moving as a rigid body (Spec 15 v1.2): its pose (body origin
+   *  at the stem's foot: x, y, z, then the quaternion), or null. */
+  body: [number, number, number, number, number, number, number] | null;
 }
 
 export function newTreeState(): TreeState {
-  return { dod: 0, mode: "standing", crownLeft: 1, failWind: 0, fallDir: 0, failTime: -1, snapZ: 0, peakWind: 0, lean: 0, leanDir: 0 };
+  return { dod: 0, mode: "standing", crownLeft: 1, failWind: 0, fallDir: 0, failTime: -1, snapZ: 0, peakWind: 0, lean: 0, leanDir: 0, body: null };
 }
 
 /**
