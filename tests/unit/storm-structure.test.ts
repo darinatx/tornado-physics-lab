@@ -520,3 +520,87 @@ describe("Spec 11 — storm structure", () => {
     expect(e4).toBeGreaterThan(30);
   });
 });
+
+describe("Spec 11 v1.5 — bakes only where the cloud is (BL-033)", () => {
+  test("STORM-17: the bake rectangles cover every cell a parcel splat writes; dilated and merged rectangles cover theirs", async () => {
+    const F = await import("../../src/render/storm/footprint");
+    const g = { e0: -10, n0: -8, we: 30, wn: 24, nx: 60, ny: 48 };
+    const nl = 24;
+    const htop = 15;
+    const layerH = (l: number) => htop * ((l + 0.5) / nl) ** 2;
+    const texel = (0.5 * g.we) / g.nx;
+    // Random parcels: tall towers, flat stretched anvil sheets, small ones under a texel.
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const n = 300;
+    const pos = new Float32Array(4 * n);
+    const shape = new Float32Array(3 * n);
+    for (let i = 0; i < n; i++) {
+      pos.set([-2 + rnd() * 10, rnd() * 14, -(-2 + rnd() * 8), i % 7 === 0 ? 0.03 + rnd() * 0.2 : 0.3 + rnd() * 3], 4 * i);
+      shape.set([0.2 + rnd() * 1.2, rnd() * 6.283, i % 3 === 0 ? 1 + rnd() * 4 : 0.5 + rnd()], 3 * i);
+    }
+    const rects = F.emptyRects(nl);
+    F.addParcels(rects, g, nl, layerH, texel, pos, shape, n);
+    // The splat shader, per texel centre: is it written (Q² < 1 with weight > 0)?
+    const inRect = (l: number, x: number, y: number) => !F.isEmpty(rects, l) && x >= rects[4 * l]! && x <= rects[4 * l + 2]! && y >= rects[4 * l + 1]! && y <= rects[4 * l + 3]!;
+    let written = 0;
+    for (let i = 0; i < n; i++) {
+      const r = pos[4 * i + 3]!;
+      if (r < 0.02) continue;
+      const rv = Math.max(r * shape[3 * i]!, 1e-3);
+      const yaw = shape[3 * i + 1]!, st = Math.max(shape[3 * i + 2]!, 1);
+      const ce = pos[4 * i]!, cn = -pos[4 * i + 2]!;
+      for (let l = 0; l < nl; l++) {
+        const dh = (layerH(l) - pos[4 * i + 1]!) / rv;
+        if (Math.abs(dh) >= 1) continue;
+        const rc = r * Math.sqrt(1 - dh * dh);
+        const rd = Math.max(rc, texel);
+        for (let y = 0; y < g.ny; y++)
+          for (let x = 0; x < g.nx; x++) {
+            const pe = g.e0 + ((x + 0.5) / g.nx) * g.we - ce, pn = g.n0 + ((y + 0.5) / g.ny) * g.wn - cn;
+            // back into the quad's frame (turned by -yaw, unstretched)
+            const ox = (Math.cos(yaw) * pe + Math.sin(yaw) * pn) / (rd * st);
+            const oy = (-Math.sin(yaw) * pe + Math.cos(yaw) * pn) / rd;
+            if (Math.abs(ox) > 1 || Math.abs(oy) > 1) continue;
+            const q2 = Math.min((ox * ox + oy * oy) * (rd / rc) ** 2, 1);
+            if (dh * dh + q2 * (1 - dh * dh) >= 1) continue;
+            written++;
+            expect(inRect(l, x, y), `parcel ${i} layer ${l} cell ${x},${y}`).toBe(true);
+          }
+      }
+    }
+    expect(written).toBeGreaterThan(1000);
+    // Not the whole grid: the rectangles follow the cloud.
+    expect(F.coverage(rects, g, nl)).toBeLessThan(0.9);
+    // Dilated into a half-resolution grid by 1.5 km and ±0.8 km of height: every source cell,
+    // grown by 1.5 km, is inside the layer it reaches.
+    const gh = { ...g, nx: g.nx / 2, ny: g.ny / 2 };
+    const dil = F.emptyRects(nl);
+    F.dilate(rects, g, nl, layerH, dil, gh, nl, layerH, 1.5, 0.8, 0.8);
+    for (let l = 0; l < nl; l++)
+      for (let m = 0; m < nl; m++) {
+        if (Math.abs(layerH(m) - layerH(l)) > 0.8 || F.isEmpty(rects, m)) continue;
+        const k = 4 * m, sx = g.we / g.nx, sy = g.wn / g.ny;
+        const e0 = g.e0 + rects[k]! * sx - 1.5, e1 = g.e0 + (rects[k + 2]! + 1) * sx + 1.5;
+        const n0 = g.n0 + rects[k + 1]! * sy - 1.5, n1 = g.n0 + (rects[k + 3]! + 1) * sy + 1.5;
+        const cell = (v: number, o: number, w: number, nc: number) => Math.min(nc - 1, Math.max(0, Math.floor(((v - o) / w) * nc)));
+        expect(dil[4 * l]!).toBeLessThanOrEqual(cell(e0, gh.e0, gh.we, gh.nx));
+        expect(dil[4 * l + 2]!).toBeGreaterThanOrEqual(cell(e1, gh.e0, gh.we, gh.nx));
+        expect(dil[4 * l + 1]!).toBeLessThanOrEqual(cell(n0, gh.n0, gh.wn, gh.ny));
+        expect(dil[4 * l + 3]!).toBeGreaterThanOrEqual(cell(n1, gh.n0, gh.wn, gh.ny));
+      }
+    // A union holds both.
+    const other = F.emptyRects(nl);
+    F.addBox(other, 3, g, 15, 10, 18, 14);
+    const u = F.emptyRects(nl);
+    F.unionRects(rects, other, u);
+    for (let l = 0; l < nl; l++)
+      for (const src of [rects, other])
+        if (!F.isEmpty(src, l)) {
+          expect(u[4 * l]!).toBeLessThanOrEqual(src[4 * l]!);
+          expect(u[4 * l + 1]!).toBeLessThanOrEqual(src[4 * l + 1]!);
+          expect(u[4 * l + 2]!).toBeGreaterThanOrEqual(src[4 * l + 2]!);
+          expect(u[4 * l + 3]!).toBeGreaterThanOrEqual(src[4 * l + 3]!);
+        }
+  });
+});
