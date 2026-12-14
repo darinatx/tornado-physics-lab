@@ -1,6 +1,6 @@
 # Spec 17 — Terrain Roughness and Ground Cover
 
-Status: Approved (v1.3) — Phase 7; trees added in Phase 11 (Spec 15). Scope from the user, 2026-11-26. Technical choices are made
+Status: Approved (v1.4) — Phase 7; trees added in Phase 11 (Spec 15). Scope from the user, 2026-11-26. Technical choices are made
 and recorded below (CLAUDE.md rule 1).
 
 ## Purpose
@@ -56,12 +56,16 @@ For the default town (lots ~23 × 47 m, one-story houses, 10% empty lots), λp �
 λf ≈ 0.04 and h ≈ 4 m, giving z₀ = 0.18–0.22 m (β ≈ 0.20; measured, seed 1): suburban without
 trees (published suburban values with trees run 0.3–0.5 m; Phase 11 adds the trees).
 
-- **Trees** (v1.2, Spec 15): standing trees are porous roughness elements in the same window.
-  Each adds frontal area C_D,tree(10 m/s)·A_crown / 1.2 plus its stem's projected area to λf,
-  and nothing to λp (crowns don't displace the flow as a solid block does; Raupach 1994 treats
-  porous elements by their drag). Their height enters h weighted by frontal area. A fallen tree
-  counts as rubble. With trees the default town reads z₀ ≈ 0.3–0.5 m (TREE-11), and the
-  shelterbelts and groves roughen the farmland around them.
+- **Trees** (v1.4, Spec 15): standing trees are porous roughness elements in the same window,
+  brought into the Macdonald model as Kent, Grimmond & Gatey (2017, *J. Wind Eng. Ind.
+  Aerodyn.* 169) bring vegetation in: each adds a plan area of (1 − P3D) × its crown circle to
+  λp (P3D = 0.54, a leaf-on crown's aerodynamic porosity) and a frontal area of
+  C_D,tree(10 m/s)·A_crown / 1.2 plus its stem's projected area to λf; its height enters h
+  weighted by that plan area, as a building's does. A fallen tree counts as rubble (its crown's
+  circle). With trees the default town reads z₀ ≈ 0.7 m (0.67–0.78 over the town, seed 1;
+  TREE-11 asks 0.3–0.8, Grimmond & Oke 1999's low-height, low-density residential with trees),
+  and the shelterbelts and groves roughen the farmland around them (median 0.07 m, 0.6 m in
+  windows holding a belt).
 
 ### From z₀ to the wind profile
 
@@ -364,6 +368,11 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.4 (2026-12-14, Phase 11 slice C): trees get a porous plan area, (1 − P3D) × the crown
+  circle, and their height is plan-weighted like a building's (Kent et al. 2017). v1.2's
+  frontal-only trees had no displacement height, and the model read the treed town at
+  z₀ 1.0–1.4 m and farmland with shelterbelts at 0.5–0.7 m, both well above the published
+  values.
 - v1.3 (2026-12-14, BL-025): TERR-13's ratio had crept to 1.56–1.60 against its 1.6 limit (alone,
   Apple M5) and failed CI under load (1.66). `windAt` over the field is cheaper with the same
   values: the two direction sectors are read at one grid position, and exp(−z_p / depth) is kept

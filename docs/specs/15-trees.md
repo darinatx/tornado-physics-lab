@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.0) — Phase 11 slice C. Scope agreed with the user 2026-12-10: trees in
+Status: Approved (v1.1) — Phase 11 slice C. Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
 (CLAUDE.md rule 1).
@@ -19,7 +19,10 @@ them part of the ground roughness the wind feels (Spec 17).
 ### Placement
 
 Seeded, kept clear of footprints, slabs, porches, fences, condensers and streets (crown may
-overhang a roof; the trunk and root plate may not be within 1.5 m of a wall).
+overhang a roof; the trunk and root plate may not be within 1.5 m of a wall). The root plate's
+radius is the structural root zone of AS 4970-2009, 0.64·(50·DBH)^0.42 m (2.0 m at DBH 0.3 m).
+Each lot draws its trees from its own stream (the world's seed and the house's id), so a lot's
+trees are the same whichever houses a run keeps.
 
 - **Lots:** 0–2 front-yard trees and 1–3 backyard trees of DBH ≥ 0.2 m, about 2.7 per lot.
   Kansas residential land holds 81 trees/ha, two thirds of them under 0.15 m DBH, so ~27/ha
@@ -27,9 +30,11 @@ overhang a roof; the trunk and root plate may not be within 1.5 m of a wall).
 - **Streets:** street trees every 15 m on half the streets (Plains city codes set 12–18 m for
   large trees; the share of streets is a look choice).
 - **Open country** (within Spec 17's 1.5 km margin): field **shelterbelts**, a single row of
-  trees at 6 m spacing along a quarter of the field edges, and **farmstead groves** (a block of
-  20–60 trees at 6–8 m spacing) at about one per km². Placement density is a look choice;
-  canopy stays within the grassland-region range below.
+  trees at 6 m spacing along a tenth of the ground's 125 m field edges (v1.1; a quarter in
+  v1.0), about one belt every 600 m, the spacing of Plains quarter-section fields, and
+  **farmstead groves** (a block of 20–60 trees at 6–8 m spacing) at about one per km². The
+  belts' share sets the open country's roughness: farmland with windbreaks reads z₀ 0.1–0.25 m
+  (Wieringa 1993), and a quarter of the edges read 0.5 m.
 - **Canopy check:** town canopy cover 12–25% (Kansas urban 14%, grassland-region cities 17.8%;
   Nowak & Greenfield 2012; Nowak et al. 2012).
 - **Lab:** the same lot and street rule on the lab's lots.
@@ -66,6 +71,12 @@ everything else is loaded (Spec 01 §Gusts).
 - **Moment at the base:** M = F_crown·z_c + ∫ stem drag·z dz, plus the P-Δ moment of the
   crown and stem weight on the lean the bending gives (quasi-static cantilever deflection from
   F, E and the stem's tapered section; the ForestGALES 1.136 factor form is the check).
+  v1.1: the stem's wind is the crown wind on Spec 01's power-law profile below z_p,
+  U(z) = U(z_c)·(z/z_c)^β with the local β (Spec 17), so its moment is in closed form; the
+  deflection integrates M/EI twice at 1 m steps up to z_c (two passes, the second with P-Δ),
+  the stem's weight as a cone of its form-factor mass and the branches' (whole-tree wood less
+  the stem) at z_c. Measured at failure, P-Δ adds 1–6% (a stiffer stem than ForestGALES's
+  generic 1.136; TREE-02 checks 1–1.3).
 - **Bending stress up the stem:** σ(z) = M(z)·y/I(z) with the stem tapering linearly from DBH
   to zero at H, checked at 1 m steps; the peak sets where a trunk snaps.
 
@@ -76,7 +87,7 @@ Checked every damage step, by whichever comes first:
 | Mode | When | Result |
 |---|---|---|
 | **Small limbs** (DI 27/28 DOD 1) | per-tree fragility on the wind at z_c: lognormal, median 26.8 m/s, 5–95% at 21.5–32.2 m/s (the DOD 1 expected value and bounds) | twigs as debris; crown area −15% |
-| **Large branches** (DOD 2) | same, at DOD 2's values (hardwood 33.1, 27.3–39.3 m/s; pine 33.5, 27.7–39.3) | 3–5 branches (25–75 mm, 2–4 m) as debris; crown area −30% |
+| **Large branches** (DOD 2) | same, at DOD 2's values (hardwood 33.1, 27.3–39.3 m/s; pine 33.5, 27.7–39.3) | 3–5 branches (25–75 mm, 2–4 m) as debris; crown area −30% in all (of the still-air area) |
 | **Uprooting** (DOD 3) | M > C_reg × stem mass; C_reg hardwood 190 N·m/kg, pine 135 N·m/kg, seeded scatter COV 0.25 | the tree rotates about the root plate's lee edge and falls along the wind at failure, as a rigid body with its root plate |
 | **Trunk snap** (DOD 4) | peak σ(z) > MOR × knot factor (hardwood 1.0, pine 0.85) | the top falls or flies as a rigid body; the stub stays |
 | **Debarked, stubs only** (DOD 5) | not simulated (sandblasting by small debris); shown on stubs past the DOD 5 expected wind (63.9 m/s hardwood, 58.6 pine) | view only, recorded as DOD 5 |
@@ -116,6 +127,30 @@ physics value, no added sway). Damage colors (Spec 06) cover trees by their DOD.
 tiers (Spec 21) draw trees with fewer polygons and impostors far away; every tree is still
 simulated and drawn.
 
+## Cost
+
+Per damage step, a tree within the damage range (6 R_max, as houses) that is checked costs
+one `windAt` at its crown's centre and a compare. A tree is checked only when its wind could
+have reached its next threshold (limbs, branches, its failure bound, or DOD 5 once down): the
+wind at a fixed point rises at most at the field's steepest rate, the core edge's gradient
+√(S² + ir²)·V_max/R_max times the core's speed, doubled for the direction-dependent β, plus the
+life cycle's changes in V_max and R_max and 1 m/s² spare. So a tree m below its threshold waits
+⌊m / (rate · Δt)⌋ steps (at most 8, 1.3 s), and a new roughness field rechecks every tree.
+The result is the same as checking every tree every step (TREE-10). An EF4 at R_max 300 m has
+~16,700 trees in range; the skip cut the step from 4.9 to 1.8 ms (one damage step, Apple M5). A tree's DOD 1–2 checks are two compares. The full load
+(closed-form stem moments, the deflection and P-Δ at 1 m steps, σ(z)) runs only when the crown
+wind passes the tree's lower bound on its mechanical failure wind: the load at 30 m/s with the
+whole crown and the stem in uniform wind, with a 1.3 margin for P-Δ, scaled as U² above U_max
+and as U^(2−N) below it (the load can't grow faster there), computed on the tree's first visit.
+So it is exact: no tree fails a step later than the full check would have it. A failed tree
+costs nothing more (DOD 5 by a compare). Standing trees' lean for the view scales from a
+per-tree compliance (deflection per newton of crown drag at 30 m/s).
+
+The town's ~22,000 trees (about 14,800 on lots and streets) are found through a 50 m grid. The
+roughness field re-reads a tree only when its DOD changes. The view gets the trees whose state
+or lean (beyond 1 cm or 2°) changed, as typed arrays. Measured cost: Spec 18 bench, slice C notes
+in the phase doc.
+
 ## Parameters
 
 In `src/config/trees.ts`, each with unit and source.
@@ -148,8 +183,9 @@ In `src/config/trees.ts`, each with unit and source.
 - **TREE-09**: Determinism: same seed and inputs → same trees, failures and falls.
 - **TREE-10**: Cost: town tree checks fit the damage step budget (measured; town at the same
   speed within 10%).
-- **TREE-11**: Roughness: with trees, the default town's z₀ is 0.3–0.5 m (published treed
-  suburban values; Spec 17 measured 0.18–0.22 m without them), and falls as trees go down.
+- **TREE-11**: Roughness: with trees, the default town's z₀ is 0.3–0.8 m (Grimmond & Oke
+  1999, low-height, low-density residential with trees; Spec 17 measured 0.18–0.22 m without
+  them), and falls as trees go down.
 
 ## Simplifications / out of scope
 
@@ -185,8 +221,28 @@ In `src/config/trees.ts`, each with unit and source.
 6. **Trees are roughness** (Spec 17 anticipated it): realism, at the cost of re-checking the
    Phase 4 calibration and alignment in slice D, since the town's near-ground wind changes.
 7. **Open-country trees** (shelterbelts, groves): the user's scope choice.
+8. **Trees in Macdonald by Kent et al. (2017)** (v1.1): a porous plan area (1 − P3D) × the
+   crown circle, P3D = 0.54 (P2D^0.38 for a leaf-on crown's optical porosity 0.15–0.25; the
+   optical-to-aerodynamic relation Kent et al. use), and a plan-weighted height. v1.0's
+   frontal-only trees gave no displacement height and read the town at 1.0–1.4 m. The model
+   reads the treed town at ~0.7 m, inside Grimmond & Oke's 0.3–0.8 m for this kind of
+   neighborhood and above v1.0's guessed 0.3–0.5 m, so TREE-11's band is the published one.
+   Tornado season is leaf-on.
+9. **Shelterbelts on a tenth of the field edges** (v1.1): one every ~600 m, as on Plains
+   farms; a quarter of the texture's 125 m edges put a belt in nearly every 200 m window
+   (z₀ ~0.5 m over the fields).
+10. **Toppling in the view** (v1.1): until fallen trees are rigid bodies (TREE-07), the view
+    topples a failed tree as a rigid rod about its root plate's lee edge (a snapped top about
+    the break) under gravity, θ'' = (3g/2L)·sin θ, from its failure time; the fall direction is
+    the sim's.
 
 ## Changelog
+
+- v1.1 (2026-12-14, slice C build): roughness by Kent et al. (2017), with a porous plan area
+  and plan-weighted height, and TREE-11's band from Grimmond & Oke (1999) (decision 8);
+  shelterbelts on a tenth of the field edges (decision 9); root plate from AS 4970; per-lot
+  streams; DOD 2 leaves 70% of the crown in all; the stem on the power-law profile in closed
+  form; P-Δ measured; Cost section (exact failure bound); toppling in the view (decision 10).
 
 - v1.0 (2026-12-10): approved for Phase 11. Values sourced (placement, allometry, wood,
   ForestGALES drag, C_reg, DI 27/28, Virot, sway); 85/15 types; open-country trees; trees as

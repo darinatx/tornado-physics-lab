@@ -232,3 +232,47 @@ by the detail engine against stand-ins of the town's houses.
   sim worker 3.4 of 4 ms; `ef4-town` same fingerprint (68ded180), no section slower. In the app
   (dev build): 12 houses torn apart, pieces handed off, no console errors. Baseline re-saved:
   `detail-core` now runs 12 houses (Spec 18 v1.4).
+
+### Slice C — trees, part 1: placement, loads, failure, roughness, view (2026-12-14)
+
+Built (Spec 15 v1.1, Spec 17 v1.4): the town's trees on its lots and streets and in the open
+country (`src/sim/trees.ts`; ~22,000 on seed 1: 12,200 yard, 2,600 street, 6,600 shelterbelt,
+800 grove), each lot from its own stream; the tree model (`src/core/trees`: allometry, wood,
+ForestGALES crown drag, closed-form stem drag on the Spec 01 profile, deflection and P-Δ, σ(z)
+up the stem, the four damage modes); the trees in the sim's damage step (`TreeStand`, after the
+houses), in the roughness field, in the worker-to-view mirror, and drawn (`src/render/trees.ts`:
+low-poly, leaning by the computed deflection, failed trees toppling about the root plate or the
+break). TREE-01, 02, 03, 06, 09, 10 and 11 pass (`tests/unit/trees.test.ts`).
+
+What the build found (recorded in Spec 15 v1.1 and Spec 17 v1.4):
+- Spec 17 v1.2's frontal-only trees read the treed town at z₀ 1.0–1.4 m and the farmland at
+  0.5–0.7 m. With Kent et al.'s (2017) porous plan area the town reads ~0.7 m, inside the
+  published 0.3–0.8 m for low-density residential with trees (TREE-11's band, from v1.0's
+  guessed 0.3–0.5). A quarter of the field edges with shelterbelts put a belt in nearly every
+  200 m window; a tenth (one every ~600 m, as on Plains farms) reads farmland with windbreaks.
+- Failure winds at the crown centre: hardwoods 40–66 m/s, pines 30–39 m/s; mostly uprooting.
+  P-Δ adds 1–6% at failure. TREE-04/05 (validation) will place these against DI 27/28 and Virot.
+- An EF4 with R_max 300 m has ~16,700 trees within its damage range: checking each every step
+  cost 4.9 ms per damage step. A tree is now checked only when the wind could have reached its
+  next threshold (a bound on how fast the wind at a point can rise), with the same results as
+  checking all (TREE-10): 1.8 ms.
+- Two tests assumed a treeless town: INST-12 (now `trees: false`, as it checks the report
+  against the engine) and TERR-08 (a flattened neighborhood now has its trees down too).
+
+Benchmark, `bench:ab` against the slice's start (9f53d82), same machine (load 1.1–2.7), physics
+changed (the trees' roughness slows the town's near-ground wind):
+
+| scene | 9f53d82 | slice C | change |
+|---|---|---|---|
+| `ef4-town` total | 6.79 | 6.21 | −8% (damage +0.31 from the trees; heavy −0.89, fewer houses fail) |
+| `detail-core` total | 14.94 | 17.44 | **+17%** (detail +2.45) |
+
+`detail-core`'s detail section is slower because of the physics, not tree code (the detail
+engine has no trees yet): with the trees' roughness its 12 houses end less destroyed (DOD 7–9
+where they reached 9–10) and keep more loaded joints and contacts live. Same scene, this tree,
+trees off against on: detail 10.3 → 13.1 ms. Flagged for the user (rule 9). Baseline not
+updated.
+
+Not yet (part 2): tree debris (twigs, branches, tops and uprooted trees in the debris field and
+the heavy-debris world; TREE-07), zero pass-through (TREE-08), trees in the detail zone and the
+lab as Rapier bodies, and the low tiers' impostors.

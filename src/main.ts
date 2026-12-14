@@ -45,6 +45,7 @@ const view = createRenderer(
     const f = sim.detailFocus;
     return { view: sim.detail, spot: f ? { ...f, r: sim.detailSpotRadius } : null };
   },
+  () => sim.world.trees,
 );
 // Touch gestures on the view (Spec 21): pinch, twist, tilt, height, taps.
 bindTouch(app, view);

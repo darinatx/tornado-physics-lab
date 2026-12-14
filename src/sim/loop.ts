@@ -66,7 +66,7 @@ export interface Sim {
   /** The sim's seeded RNG. Nothing else may use Math.random. */
   readonly rng: () => number;
   /** The neighborhood and its damage state (read-only for callers). */
-  readonly world: Pick<World, "buildings" | "buildingAt" | "near">;
+  readonly world: Pick<World, "buildings" | "buildingAt" | "near" | "trees">;
   /** Detailed houses' member poses (Spec 09 slice B; read-only for callers). */
   readonly detail: DetailView;
   /** Detail physics is holding the sim back (it may not run more than 0.25 s ahead). */
@@ -107,7 +107,7 @@ export function createSim(
   const dt = config.dt ?? SIM_DEFAULTS.dt;
   const maxFrameDt = config.maxFrameDt ?? SIM_DEFAULTS.maxFrameDt;
   const withBuildings = config.buildings ?? true;
-  let world: World = createWorld(seed, withBuildings, config.area, config.houses);
+  let world: World = createWorld(seed, withBuildings, config.area, config.houses, config.trees ?? true);
   let debris = new DebrisField(seed);
   /** The roughness field (Spec 17), built on first use when the terrain is "auto". */
   let roughness: TownRoughness | null = null;
@@ -121,7 +121,7 @@ export function createSim(
     if (config.terrainAt) return config.terrainAt(stepCount * dt);
     if (params.terrain !== "auto") return params.terrain;
     if (!withBuildings) return "open";
-    roughness ??= new TownRoughness(config.cover ?? (config.houses ? { base: "farmland", rects: [] } : townCover(CITY.extent)), world.buildings);
+    roughness ??= new TownRoughness(config.cover ?? (config.houses ? { base: "farmland", rects: [] } : townCover(CITY.extent)), world.buildings, world.trees?.specs);
     return roughness.field;
   }
   /** The ground cover to draw (Spec 17): the setting's, memoized so it changes only with it. */
@@ -489,7 +489,7 @@ export function createSim(
     headingDeg += params.turnRate * dt;
     stepCount++;
     // Roughness follows the buildings as they fail, at fixed sim times (Spec 17).
-    if (roughness && params.terrain === "auto" && stepCount % roughnessEvery === 0) roughness.update(world.buildings, track);
+    if (roughness && params.terrain === "auto" && stepCount % roughnessEvery === 0) roughness.update(world.buildings, track, world.trees?.specs, world.trees?.states);
     prev = curr;
     const pre = makeSnapshot();
     const damageStep = stepCount % DAMAGE_STEP_INTERVAL === 0;
@@ -506,6 +506,8 @@ export function createSim(
     if (damageStep) {
       debris.beginSpawns();
       world.update(dt * DAMAGE_STEP_INTERVAL, pre.tornado, pre.terrain, pre.time, (b, rec) => debris.spawnFrom(b, rec));
+      // Trees after the houses (Spec 15), the same step and wind.
+      world.trees?.update(pre.tornado, pre.terrain, pre.time);
       debris.endSpawns();
     }
     if (T) {
@@ -576,7 +578,7 @@ export function createSim(
     applyPending();
     if (newSeed !== undefined) currentSeed = newSeed;
     rng = createRng(currentSeed);
-    world = createWorld(currentSeed, withBuildings, config.area, config.houses);
+    world = createWorld(currentSeed, withBuildings, config.area, config.houses, config.trees ?? true);
     debris = new DebrisField(currentSeed);
     roughness = null;
     track = new GroundTrack(coverNow());

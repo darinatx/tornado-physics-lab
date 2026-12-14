@@ -1,0 +1,403 @@
+/**
+ * Spec 15 — trees: placement, wind load, failure, roughness, determinism, treefall, debris,
+ * pass-through and cost.
+ */
+import { describe, expect, test } from "vitest";
+import { AIR_DENSITY } from "../../src/config/atmosphere";
+import { TREES } from "../../src/config/trees";
+import { buildFraming } from "../../src/core/structure/framing";
+import { crownArea, crownCd, makeTree, rootPlate, stemMass } from "../../src/core/trees/tree";
+import type { TreeSpec } from "../../src/core/trees/tree";
+import {
+  crownForce,
+  failBound,
+  newTreeState,
+  pressureZ,
+  snapCapacity,
+  stemMoment,
+  stepTree,
+  treeLoad,
+  uprootCapacity,
+} from "../../src/core/trees/load";
+import type { TreeEvent } from "../../src/core/trees/load";
+import { z0At } from "../../src/core/terrain/roughness";
+import { CITY, containsPoint, generateNeighborhood } from "../../src/sim/city";
+import { createRng } from "../../src/sim/rng";
+import { TownRoughness, townCover } from "../../src/sim/terrain";
+import { townTrees } from "../../src/sim/trees";
+import type { Building } from "../../src/core/damage/types";
+import { solidOf } from "../geometry";
+
+const HALF = CITY.extent / 2;
+let cache: { buildings: Building[]; trees: TreeSpec[] } | null = null;
+function town() {
+  if (!cache) {
+    const buildings = generateNeighborhood(1).buildings;
+    cache = { buildings, trees: townTrees(1, buildings) };
+  }
+  return cache;
+}
+
+/** The world point of a house-local point. */
+const toWorld = (b: Building, lx: number, lz: number) => ({
+  x: b.x + lx * Math.cos(b.yaw) + lz * Math.sin(b.yaw),
+  z: b.z - lx * Math.sin(b.yaw) + lz * Math.cos(b.yaw),
+});
+
+describe("Spec 15 — trees: placement", () => {
+  test("TREE-01: seeded; clear of footprints, parts, streets; lot counts in range; canopy 12–25%", () => {
+    const { buildings, trees } = town();
+    // Seeded: same seed, same trees; another seed, other trees.
+    const again = townTrees(1, buildings);
+    expect(again.length).toBe(trees.length);
+    expect(again.every((t, i) => t.x === trees[i]!.x && t.z === trees[i]!.z && t.dbh === trees[i]!.dbh && t.mor === trees[i]!.mor)).toBe(true);
+    const other = townTrees(2, generateNeighborhood(2).buildings);
+    expect(other.slice(0, 50).some((t, i) => t.x !== trees[i]!.x)).toBe(true);
+
+    const lot = trees.filter((t) => t.setting === "lot" || t.setting === "street");
+    const country = trees.filter((t) => t.setting === "belt" || t.setting === "grove");
+    expect(lot.length).toBeGreaterThan(0);
+    expect(country.length).toBeGreaterThan(0);
+    // Sizes in range.
+    for (const t of trees) {
+      expect(t.dbh).toBeGreaterThanOrEqual(TREES.dbh[0]);
+      expect(t.dbh).toBeLessThanOrEqual(TREES.dbh[1]);
+    }
+    // Never in a footprint: trunk and root plate at least 1.5 m from every wall (the footprint
+    // grown by root plate + 1.5 m, then the trunk point tested against it).
+    const byCell = new Map<string, Building[]>();
+    for (const b of buildings) {
+      const k = `${Math.floor(b.x / 50)},${Math.floor(b.z / 50)}`;
+      (byCell.get(k) ?? byCell.set(k, []).get(k)!).push(b);
+    }
+    const nearHouses = (x: number, z: number) => {
+      const out: Building[] = [];
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) out.push(...(byCell.get(`${Math.floor(x / 50) + i},${Math.floor(z / 50) + j}`) ?? []));
+      return out;
+    };
+    for (const t of lot) {
+      const grow = rootPlate(t) + TREES.wallClear - 1e-6;
+      for (const b of nearHouses(t.x, t.z)) {
+        const big = { ...b, width: b.width + 2 * grow, depth: b.depth + 2 * grow };
+        // Inside the grown rectangle but outside the rounded corners is still clear: check the
+        // corner distance for points in the corner squares.
+        if (!containsPoint(big as Building, t.x, t.z)) continue;
+        const c = Math.cos(b.yaw);
+        const s = Math.sin(b.yaw);
+        const lx = (t.x - b.x) * c - (t.z - b.z) * s;
+        const lz = (t.x - b.x) * s + (t.z - b.z) * c;
+        const dx = Math.max(Math.abs(lx) - b.width / 2, 0);
+        const dz = Math.max(Math.abs(lz) - b.depth / 2, 0);
+        expect(Math.hypot(dx, dz), `tree ${t.id} by house ${b.id}`).toBeGreaterThanOrEqual(grow);
+      }
+      // Never in a street: streets run along the block edges, 15 m wide.
+      const ox = (((t.x + HALF) % CITY.blockX) + CITY.blockX) % CITY.blockX;
+      const oz = (((t.z + HALF) % CITY.blockZ) + CITY.blockZ) % CITY.blockZ;
+      const half = CITY.street / 2;
+      expect(Math.min(ox, CITY.blockX - ox), `tree ${t.id} in a street`).toBeGreaterThan(half);
+      expect(Math.min(oz, CITY.blockZ - oz), `tree ${t.id} in a street`).toBeGreaterThan(half);
+    }
+    // Clear of the level 2 parts (porch, condenser pad, fence): the trunk stays out of their
+    // boxes, checked on the houses' real members.
+    const partKinds = new Set(["porchPost", "porchBeam", "groundSlab", "condenser", "fencePost", "fencePanel"]);
+    for (const b of buildings.slice(0, 300)) {
+      const members = buildFraming(b, { level: 2 }).members.filter((m) => partKinds.has(m.kind));
+      const mine = lot.filter((t) => Math.hypot(t.x - b.x, t.z - b.z) < 40);
+      for (const m of members) {
+        for (const sh of m.shapes) {
+          const so = solidOf(m, sh);
+          for (const t of mine) {
+            const c = Math.cos(b.yaw);
+            const s = Math.sin(b.yaw);
+            const lx = (t.x - b.x) * c - (t.z - b.z) * s;
+            const lz = (t.x - b.x) * s + (t.z - b.z) * c;
+            // Trunk circle (dbh/2) against the part's footprint: min distance to its points'
+            // hull, approximated by the box's centre distance less its half-diagonal in plan.
+            const xs = so.pts.map((p) => p.x);
+            const zs = so.pts.map((p) => p.z);
+            const d = Math.hypot(Math.max(Math.min(...xs) - lx, 0, lx - Math.max(...xs)), Math.max(Math.min(...zs) - lz, 0, lz - Math.max(...zs)));
+            expect(d, `tree ${t.id} on ${m.kind} of house ${b.id}`).toBeGreaterThan(t.dbh / 2);
+          }
+        }
+      }
+    }
+    // Lot counts: yard trees per house within 0–2 front + 1–3 back (≤ 5), mean near 2.7.
+    const perHouse = new Map<number, number>();
+    for (const t of trees.filter((t) => t.setting === "lot")) {
+      let best: Building | null = null;
+      let bd = Infinity;
+      for (const b of nearHouses(t.x, t.z)) {
+        const d = Math.hypot(t.x - b.x, t.z - b.z);
+        if (d < bd) {
+          bd = d;
+          best = b;
+        }
+      }
+      perHouse.set(best!.id, (perHouse.get(best!.id) ?? 0) + 1);
+    }
+    let sum = 0;
+    for (const b of buildings) {
+      const n = perHouse.get(b.id) ?? 0;
+      expect(n).toBeLessThanOrEqual(TREES.frontPerLot[1] + TREES.backPerLot[1]);
+      sum += n;
+    }
+    const mean = sum / buildings.length;
+    expect(mean).toBeGreaterThan(2.3);
+    expect(mean).toBeLessThan(3.2);
+    // Canopy cover over the town (crown circles, overlaps counted once): 12–25%.
+    const cell = 2;
+    const n = Math.ceil(CITY.extent / cell);
+    const hit = new Uint8Array(n * n);
+    for (const t of lot) {
+      const r = t.crownWidth / 2;
+      for (let i = Math.floor((t.x - r + HALF) / cell); i <= Math.floor((t.x + r + HALF) / cell); i++)
+        for (let j = Math.floor((t.z - r + HALF) / cell); j <= Math.floor((t.z + r + HALF) / cell); j++) {
+          if (i < 0 || j < 0 || i >= n || j >= n) continue;
+          if (Math.hypot(-HALF + (i + 0.5) * cell - t.x, -HALF + (j + 0.5) * cell - t.z) <= r) hit[i + j * n] = 1;
+        }
+    }
+    const cover = hit.reduce((a, v) => a + v, 0) / hit.length;
+    expect(cover).toBeGreaterThanOrEqual(0.12);
+    expect(cover).toBeLessThanOrEqual(0.25);
+  });
+});
+
+describe("Spec 15 — trees: wind load and failure", () => {
+  const rng = createRng(5);
+  const sample = [...Array(6)].map((_, i) => makeTree(i, 0, 0, i % 2 ? "pine" : "hardwood", "lot", rng));
+
+  test("TREE-02: crown drag ½ρC_D A U² with ForestGALES C_D(U); base moment = crown + stem + P-Δ", () => {
+    for (const kind of ["hardwood", "pine"] as const) {
+      const d = TREES.drag[kind];
+      // Held below 10 m/s and above U_max; C·U^−N between.
+      expect(crownCd(kind, 5)).toBeCloseTo(d.c * Math.pow(10, -d.n), 12);
+      expect(crownCd(kind, 60)).toBeCloseTo(d.c * Math.pow(d.uMax, -d.n), 12);
+      expect(crownCd(kind, 15)).toBeCloseTo(d.c * Math.pow(15, -d.n), 12);
+    }
+    expect(crownCd("hardwood", 10)).toBeCloseTo(0.375, 2);
+    expect(crownCd("hardwood", 20)).toBeCloseTo(0.21, 2);
+    expect(crownCd("pine", 10)).toBeCloseTo(0.58, 2);
+    expect(crownCd("pine", 25)).toBeCloseTo(0.33, 2);
+    for (const t of sample) {
+      for (const [u, beta] of [[15, 0.2], [45, 0.25], [70, 0.1]] as const) {
+        const L = treeLoad(t, u, beta);
+        const F = 0.5 * AIR_DENSITY * crownCd(t.kind, u) * crownArea(t) * u * u;
+        expect(L.crownForce).toBeCloseTo(F, 6);
+        expect(crownForce(t, u)).toBeCloseTo(F, 6);
+        expect(L.crownMoment).toBeCloseTo(F * pressureZ(t), 6);
+        // Stem: ∫0^H ½ρ·1.0·D(1 − z/H)·(Uc (z/zc)^β)²·z dz, by fine quadrature.
+        const H = t.height;
+        const zc = pressureZ(t);
+        let stem = 0;
+        const N = 20000;
+        for (let k = 0; k < N; k++) {
+          const z = ((k + 0.5) * H) / N;
+          stem += 0.5 * AIR_DENSITY * TREES.stemCd * t.dbh * (1 - z / H) * (u * Math.pow(z / zc, beta)) ** 2 * z * (H / N);
+        }
+        expect(Math.abs(L.stemMoment - stem) / stem).toBeLessThan(1e-4);
+        expect(Math.abs(stemMoment(t, u, beta, 0) - L.stemMoment) / L.stemMoment).toBeLessThan(1e-9);
+        // The sum, and the P-Δ part is the tree's weight on its bent shape: positive, small.
+        expect(L.baseMoment).toBeCloseTo(L.crownMoment + L.stemMoment + L.pDelta, 6);
+        expect(L.pDelta).toBeGreaterThan(0);
+        expect(L.pDelta).toBeLessThan(0.3 * (L.crownMoment + L.stemMoment));
+      }
+    }
+    // P-Δ against the ForestGALES 1.136 factor form: within 1–1.3 at failure.
+    for (const t of sample) {
+      let lo = 5;
+      let hi = 200;
+      for (let i = 0; i < 40; i++) {
+        const m = (lo + hi) / 2;
+        const L = treeLoad(t, m, 0.2);
+        if (L.baseMoment > uprootCapacity(t) || L.peakStress > snapCapacity(t)) hi = m;
+        else lo = m;
+      }
+      const L = treeLoad(t, hi, 0.2);
+      const f = L.baseMoment / (L.baseMoment - L.pDelta);
+      expect(f).toBeGreaterThan(1);
+      expect(f).toBeLessThan(1.3);
+    }
+  });
+
+  test("TREE-03: each mode fails exactly when its load passes its capacity", () => {
+    expect(uprootCapacity(sample[0]!)).toBeCloseTo(sample[0]!.creg * stemMass(sample[0]!), 6);
+    expect(snapCapacity(sample[1]!)).toBeCloseTo(sample[1]!.mor * TREES.knot.pine, 6);
+    for (const base of sample) {
+      for (const mode of ["uprooted", "snapped"] as const) {
+        // Make this mode the weaker one, find its wind, step just below and just above.
+        const t: TreeSpec = mode === "uprooted" ? { ...base, mor: base.mor * 100 } : { ...base, creg: base.creg * 100 };
+        const ratio = (u: number) => {
+          const L = treeLoad(t, u, 0.2, 1 - TREES.branchLoss);
+          return mode === "uprooted" ? L.baseMoment / uprootCapacity(t) : L.peakStress / snapCapacity(t);
+        };
+        let lo = 5;
+        let hi = 400;
+        for (let i = 0; i < 60; i++) {
+          const m = (lo + hi) / 2;
+          if (ratio(m) > 1) hi = m;
+          else lo = m;
+        }
+        const bound = failBound(t);
+        expect(bound, "the bound never passes the failure wind").toBeLessThanOrEqual(hi);
+        const below = newTreeState();
+        const ev: TreeEvent[] = [];
+        // A tree that has lost its branches (as it would have at these winds).
+        below.dod = 2;
+        below.crownLeft = 1 - TREES.branchLoss;
+        stepTree(t, below, lo * 0.9999, 0, 0.2, bound, 1, ev);
+        expect(below.mode).toBe("standing");
+        const above = { ...below };
+        stepTree(t, above, hi * 1.0001, 0, 0.2, bound, 1, ev);
+        expect(above.mode).toBe(mode);
+        expect(above.dod).toBe(mode === "uprooted" ? 3 : 4);
+      }
+    }
+    // DOD 1–2 at the tree's own fragility draws, crown area −15% and −30%.
+    const t = sample[0]!;
+    const s = newTreeState();
+    const ev: TreeEvent[] = [];
+    stepTree(t, s, t.uLimbs * 0.999, 0, 0.2, failBound(t), 0, ev);
+    expect(s.dod).toBe(0);
+    stepTree(t, s, t.uLimbs, 0, 0.2, failBound(t), 0, ev);
+    expect(s.dod).toBe(1);
+    expect(s.crownLeft).toBeCloseTo(0.85, 12);
+    stepTree(t, s, t.uBranches, 0, 0.2, failBound(t), 0, ev);
+    expect(s.dod).toBeGreaterThanOrEqual(2);
+    expect(s.crownLeft).toBeCloseTo(0.7, 12);
+    // The fragility draws follow the EF values: medians near 26.8 and 33.1 m/s.
+    const r = createRng(9);
+    const trees = [...Array(4000)].map((_, i) => makeTree(i, 0, 0, "hardwood", "lot", r));
+    const med = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1]!;
+    expect(Math.abs(med(trees.map((x) => x.uLimbs)) - 26.8)).toBeLessThan(0.5);
+    expect(Math.abs(med(trees.map((x) => x.uBranches)) - 33.1)).toBeLessThan(0.6);
+  });
+});
+
+describe("Spec 15 — trees: roughness and determinism", () => {
+  test("TREE-11: with trees the town's z₀ is 0.3–0.8 m, and it falls as trees go down", () => {
+    const { buildings, trees } = town();
+    const gm = (f: TownRoughness) => {
+      let s = 0;
+      let n = 0;
+      for (let x = -1000; x <= 1000; x += 50)
+        for (let z = -1000; z <= 1000; z += 50) {
+          s += Math.log(z0At(f.field, x, z));
+          n++;
+        }
+      return Math.exp(s / n);
+    };
+    const bare = gm(new TownRoughness(townCover(CITY.extent), buildings));
+    const tr = new TownRoughness(townCover(CITY.extent), buildings, trees);
+    const treed = gm(tr);
+    expect(bare).toBeLessThan(0.25);
+    expect(treed).toBeGreaterThanOrEqual(0.3);
+    expect(treed).toBeLessThanOrEqual(0.8);
+    // Fell every tree within 500 m of the centre: z₀ there falls.
+    const states = trees.map(() => newTreeState());
+    trees.forEach((t, i) => {
+      if (Math.hypot(t.x, t.z) < 500) {
+        states[i]!.mode = "uprooted";
+        states[i]!.dod = 3;
+      }
+    });
+    const before = z0At(tr.field, 0, 0);
+    expect(tr.update(buildings, undefined, trees, states)).toBe(true);
+    expect(z0At(tr.field, 0, 0)).toBeLessThan(before * 0.8);
+  });
+
+  test("TREE-09: same seed and inputs → same trees, failures and falls", () => {
+    const run = () => {
+      const r = createRng(77);
+      const ts = [...Array(200)].map((_, i) => makeTree(i, i, 0, i % 7 ? "hardwood" : "pine", "lot", r));
+      const out: string[] = [];
+      for (const t of ts) {
+        const s = newTreeState();
+        const ev: TreeEvent[] = [];
+        const b = failBound(t);
+        for (let u = 10; u < 90 && s.mode === "standing"; u += 0.5) stepTree(t, s, u * Math.cos(u), u * Math.sin(u), 0.22, b, u, ev);
+        out.push(`${s.mode}:${s.dod}:${s.failWind}:${s.fallDir}:${s.snapZ}`);
+      }
+      return out.join("|");
+    };
+    expect(run()).toBe(run());
+  });
+});
+
+describe("Spec 15 — treefall", () => {
+  test("TREE-06: falls follow the wind at failure; the pass's pattern converges on the track and matches the analytic forward model", async () => {
+    const { TreeStand } = await import("../../src/sim/trees");
+    const { windAt, windBeta } = await import("../../src/core/wind/windField");
+    const { baseState } = await import("../helpers");
+    // A row of trees across a west-to-east track (z from −300 to 300 m), seeded sizes.
+    const rng = createRng(31);
+    const specs: TreeSpec[] = [];
+    for (let z = -300; z <= 300; z += 6) specs.push(makeTree(specs.length, 0, z, z % 4 === 0 ? "pine" : "hardwood", "lot", rng));
+    const stand = new TreeStand(specs);
+    const V = 15;
+    const at = (t: number) => baseState({ center: { x: -600 + V * t, z: 0 }, velocity: { x: V, z: 0 }, vMax: 75, rMax: 120 });
+    const dt = 0.16;
+    const hits: { i: number; wx: number; wz: number }[] = [];
+    for (let t = 0; t <= 1200 / V; t += dt) stand.update(at(t), "suburban", t, (h) => (h.event === "uprooted" || h.event === "snapped") && hits.push({ i: h.index, wx: h.wx, wz: h.wz }));
+    const fallen = specs.map((_, i) => i).filter((i) => stand.states[i]!.mode !== "standing");
+    expect(fallen.length).toBeGreaterThan(specs.length * 0.3);
+    // Direction equals the wind's at failure.
+    for (const h of hits) expect(Math.abs(Math.sin(stand.states[h.i]!.fallDir - Math.atan2(h.wz, h.wx)))).toBeLessThan(1e-9);
+    // Convergent: on each side of the track most trees fall with a component toward it.
+    const toward = fallen.filter((i) => specs[i]!.z * Math.sin(stand.states[i]!.fallDir) < 0).length;
+    expect(toward / fallen.length).toBeGreaterThan(0.6);
+    // The analytic forward model on the same field: the first time the crown wind passes the
+    // tree's failure wind (full crown loss of DOD 2 applies past its own fragility draw), found
+    // by bisection on time; its direction then. Agreement within the step's motion.
+    const p = { x: 0, y: 0, z: 0 };
+    let agree = 0;
+    for (const i of fallen) {
+      const t = specs[i]!;
+      p.x = t.x;
+      p.y = pressureZ(t);
+      p.z = t.z;
+      const fails = (time: number) => {
+        const s = at(time);
+        const w = windAt(p, s, "suburban");
+        const u = Math.hypot(w.x, w.z);
+        const left = u >= t.uBranches ? 1 - TREES.branchLoss : u >= t.uLimbs ? 1 - TREES.limbLoss : 1;
+        const L = treeLoad(t, u, windBeta(p, s, "suburban"), left);
+        return L.baseMoment > uprootCapacity(t) || L.peakStress > snapCapacity(t);
+      };
+      // The sim's failure step bounds the search.
+      const tf = stand.states[i]!.failTime;
+      let lo = tf - 2 * dt;
+      let hi = tf;
+      if (fails(lo)) continue;
+      for (let k = 0; k < 40; k++) {
+        const m = (lo + hi) / 2;
+        if (fails(m)) hi = m;
+        else lo = m;
+      }
+      const w = windAt(p, at(hi), "suburban");
+      if (Math.abs(Math.sin(stand.states[i]!.fallDir - Math.atan2(w.z, w.x))) < Math.sin((10 * Math.PI) / 180)) agree++;
+    }
+    expect(agree / fallen.length).toBeGreaterThan(0.9);
+  });
+});
+
+describe("Spec 15 — cost", () => {
+  test("TREE-10: the town's tree checks skip trees that can't reach a threshold, with the same result as checking every tree every step", async () => {
+    const { TreeStand } = await import("../../src/sim/trees");
+    const { baseState } = await import("../helpers");
+    const { buildings, trees } = town();
+    const field = new TownRoughness(townCover(CITY.extent), buildings, trees).field;
+    const run = (every: boolean) => {
+      const stand = new TreeStand(trees);
+      stand.everyStep = every;
+      // An EF4-strength core crossing the town's middle, damage steps of 0.16 s.
+      for (let t = 0; t <= 40; t += 0.16) stand.update(baseState({ center: { x: -300 + 15 * t, z: 40 }, velocity: { x: 15, z: 0 }, vMax: 80, rMax: 200 }), field, t);
+      return stand;
+    };
+    const full = run(true);
+    const fast = run(false);
+    expect(fast.states.map((s) => `${s.dod}:${s.mode}:${s.failTime}:${s.fallDir}`)).toEqual(full.states.map((s) => `${s.dod}:${s.mode}:${s.failTime}:${s.fallDir}`));
+    expect(full.histogram[3]! + full.histogram[4]!).toBeGreaterThan(50);
+    // Fewer than half of the trees in range are checked per step.
+    expect(fast.checks / fast.inRange).toBeLessThan(0.5);
+  }, 120_000);
+});

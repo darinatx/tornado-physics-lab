@@ -2,6 +2,8 @@
  * Three.js renderer (Spec 06 v1.2). Reads snapshots; never writes sim state.
  */
 import * as THREE from "three";
+import { createTreeLayer } from "./trees";
+import type { TreeStand } from "../sim/trees";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { flyStep, followDelta, isTyping, keyEvent, lookStep, NO_KEYS, aimAtCore, keepsFollow, turnToward, releaseAll, startView, touchCameraStep } from "./cameraFly";
 import type { FlyKeys, TouchCameraStep, TurnKeys } from "./cameraFly";
@@ -119,6 +121,8 @@ export function createRenderer(
   getSettled: () => { pieces: readonly Piece[]; dropped: number; version: number } = () => ({ pieces: [], dropped: 0, version: 0 }),
   /** Detailed houses (Spec 09 slice B) and the detail spot, if any. */
   getDetail: () => { view: DetailView; spot: { x: number; z: number; r: number } | null } | null = () => null,
+  /** The town's trees (Spec 15), if any. */
+  getTrees: () => TreeStand | null = () => null,
   /** The tornado's mature core radius (m), for framing the start view (REND-17): while it spins
    *  up the core is wider than it will be. Defaults to the current radius. */
 ): SimRenderer {
@@ -178,6 +182,8 @@ export function createRenderer(
   // Houses.
   const houses = createHouseLayer();
   scene.add(houses.group);
+  const trees = createTreeLayer();
+  scene.add(trees.group);
   let damageColors = false;
 
   // Flying debris.
@@ -395,6 +401,7 @@ export function createRenderer(
       env.ground.setRoughness(!!layers.roughness, curr.terrain, curr.tornado, curr.time);
       env.ground.setTrack(curr.groundTrack);
       houses.sync(getBuildings(), damageColors);
+      trees.sync(getTrees(), curr.time, damageColors);
       const det = getDetail();
       if (det) {
         detail.sync(det.view, damageColors);

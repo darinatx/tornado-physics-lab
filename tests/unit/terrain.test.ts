@@ -170,6 +170,14 @@ describe("Spec 17 — terrain roughness", () => {
     const z0Before = z0At(before, 0, 0);
     expect(z0Before).toBeGreaterThan(0.1);
     for (const b of sim.world.buildings) if (Math.abs(b.x) < 300 && Math.abs(b.z) < 300) flatten(b);
+    // Its trees go down too (Spec 15: a fallen tree counts as rubble).
+    const T = sim.world.trees!;
+    T.specs.forEach((t, i) => {
+      if (Math.abs(t.x) < 300 && Math.abs(t.z) < 300) {
+        T.states[i]!.mode = "uprooted";
+        T.states[i]!.dod = 3;
+      }
+    });
     sim.advance(0.05);
     for (let i = 0; i < 20; i++) sim.advance(0.1);
     const after = sim.snapshot.terrain as RoughnessField;
