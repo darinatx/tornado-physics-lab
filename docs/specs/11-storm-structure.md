@@ -268,8 +268,9 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   takes 2–2.5× steps through clear air, and its bake cost ~2 ms; **cutting the light marches** above
   the highest cloud and once opaque saved 0.2–0.4 ms (GPU lanes wait for the slowest ray).
   What remains over the 8 ms GPU budget (volume march, skylight, density) is resolution and
-  update rate, which change the picture: the quality tiers (Spec 21) are the lever, and Auto on
-  desktop is the user's decision.
+  update rate, which change the picture: the quality tiers (Spec 21) are the lever. The user kept
+  High as desktop's default (2026-12-14): 20.1 ms at High, 11.1 at Medium, 8.3 at Low (the same
+  scene), so STORM-14's GPU budget is met at Medium, not at High, on this machine.
 
 - **Low-level mesocyclone at half the rotation aloft** (v1.4, BL-036). The POC gave the radar's
   lowest tilt the mesocyclone's full 28 m/s at 2 km, so with no tornado the couplet read Vrot
