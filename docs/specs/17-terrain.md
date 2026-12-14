@@ -1,6 +1,6 @@
 # Spec 17 — Terrain Roughness and Ground Cover
 
-Status: Approved (v1.1) — Phase 7. Scope from the user, 2026-11-26. Technical choices are made
+Status: Approved (v1.2) — Phase 7. Scope from the user, 2026-11-26. Technical choices are made
 and recorded below (CLAUDE.md rule 1).
 
 ## Purpose
@@ -284,7 +284,8 @@ All values go in `src/config/terrain.ts`.
 - **TERR-13**: Cost: building the field for the default town takes ≤ 200 ms at startup (measured
   ~60 ms); an update after houses fail takes ≤ 15 ms on the main thread (median; measured
   ~11 ms); `windAt` over the field costs ≤ 1.6× `windAt` over a class near the ground (1 M calls;
-  measured ~1.5×: the direction, two sector reads and the shared factors); a roughness-layer
+  measured ~1.4× (v1.2): the direction, the two sector reads sharing one grid position, and the
+  shared factors); a roughness-layer
   refresh takes ≤ 15 ms (measured 6–10 ms).
 - **TERR-25**: The EF readout is on the EF scale's basis: its peak speed equals the open-terrain
   value (the same tornado state with the open class) whether the core is over farmland, the
@@ -355,6 +356,11 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
   recording keeps its β field.
 
 ## Changelog
+
+- v1.2 (2026-12-14, BL-025): TERR-13's ratio had crept to 1.56–1.60 against its 1.6 limit (alone,
+  Apple M5) and failed CI under load (1.66). `windAt` over the field is cheaper with the same
+  values: the two direction sectors are read at one grid position, and exp(−z_p / depth) is kept
+  while the state's numbers are unchanged. Now 1.41–1.43; the limit is unchanged.
 
 - v1.1 (2026-11-26, BL-021, the user's "fix"): the EF readout reports the open-terrain 10 m
   wind, as the EF scale defines its speeds; with the local β it read low over town and high over

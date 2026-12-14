@@ -192,6 +192,12 @@ export function windAt(p: Vec3, s: TornadoState, terrain: Terrain): Vec3 {
  * for the direction of the wind at z_p over p (above the friction layer, where roughness doesn't
  * turn it), each shared factor computed once.
  */
+// exp(−z_p / inflow depth) depends only on the state: kept while both numbers stay the same
+// (the same value, computed once; windAt over a field runs millions of times a second, BL-025)
+let peakZ = NaN;
+let peakDepth = NaN;
+let peakDecay = 0;
+
 function windOverField(p: Vec3, s: TornadoState, f: RoughnessField): Vec3 {
   const dx = p.x - s.center.x;
   const dz = p.z - s.center.z;
@@ -209,7 +215,12 @@ function windOverField(p: Vec3, s: TornadoState, f: RoughnessField): Vec3 {
   let beta = 0;
   if (zz < s.zPeak || zz < ENV_REFERENCE_HEIGHT) {
     const vtp = vt * S;
-    const vrp = -s.inflowRatio * vt * Math.exp(-s.zPeak / s.inflowDepth);
+    if (s.zPeak !== peakZ || s.inflowDepth !== peakDepth) {
+      peakZ = s.zPeak;
+      peakDepth = s.inflowDepth;
+      peakDecay = Math.exp(-s.zPeak / s.inflowDepth);
+    }
+    const vrp = -s.inflowRatio * vt * peakDecay;
     const hx = vtp * tx + vrp * ux + k * s.velocity.x;
     const hz = vtp * tz + vrp * uz + k * s.velocity.z;
     beta = betaAt(f, p.x, p.z, Math.atan2(hz, hx));
