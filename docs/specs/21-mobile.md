@@ -1,6 +1,6 @@
 # Spec 21 — Mobile and touch
 
-Status: Approved (v1.5) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
+Status: Approved (v1.6) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
 feature reachable, scaled down on weaker devices). Technical choices are made below
 (CLAUDE.md rule 1).
 
@@ -127,7 +127,7 @@ composite pass, at the volume's resolution (there are no shadow maps). The radar
 canvas of at most 300 px, not GPU memory, so it is the same at every tier.
 
 - **High is today's picture,** unchanged. With a fine pointer, Auto is High and the governor is
-  off: a laptop keeps today's picture (the desktop storm's GPU cost is BL-033, the user's call).
+  off: a laptop keeps today's picture (decided by the user on BL-033, 2026-12-14).
   On touch devices the starting tier comes from a measured frame test.
 - **Frame test:** the first ~2 s after the scene loads (after 0.5 s to settle), the storm drawn
   at High; the median frame interval picks the highest tier whose estimated frame fits the
@@ -270,9 +270,10 @@ See Simplifications.
 - No haptics, no device-motion camera.
 - No separate mobile physics. A device too slow for real time runs in slow motion.
 - No phone-specific redesign of the report's content; it reflows, it isn't shortened.
-- The tiers don't fix the storm's GPU cost on desktop (BL-033, Phase 9's backlog): High stays
-  the default in Wide mode with a fine pointer. Whether Auto should also apply on desktop is
-  the user's decision on BL-033.
+- The tiers don't fix the storm's GPU cost on desktop: High stays the default in Wide mode with
+  a fine pointer, and Auto stays High there (the user, 2026-12-14, on BL-033: keep the full
+  picture on a laptop, ~50 fps on an Apple M5 at High after Spec 11 v1.5; Medium and Low remain
+  one choice away in Display).
 - The command-line wind tunnel (Spec 12) has no UI, so nothing to adapt.
 - **No real-device checks** (v1.5, the user's decision at the preliminary gate). Everything is
   checked in the browser's device emulation and timed on a laptop GPU at a phone's drawn size.
@@ -328,8 +329,8 @@ Made by Claude (CLAUDE.md rule 1).
     with more room (tablets) pins add up as on desktop.
 
 15. **Auto is High with a mouse** (v1.3): the governor only runs on touch devices. On a laptop
-    it would lower today's picture whenever the storm is heavy, which is BL-033's question for
-    the user, not this phase's.
+    it would lower today's picture whenever the storm is heavy. The user kept it so on BL-033
+    (2026-12-14).
 16. **Tiers scale what the renderer has** (v1.3): the v1.0 table named rain particles, shadow
     maps and a radar image size, none of which this renderer has; the tiers scale the knobs that
     exist and carry the cost (resolution, march steps, bakes, dust).
@@ -350,6 +351,9 @@ Made by Claude (CLAUDE.md rule 1).
     frame 11.6 → 9.9 ms). High bakes every frame, so High is unchanged.
 
 ## Changelog
+
+- v1.6 (2026-12-14, BL-033): Auto stays High with a mouse, by the user's decision (the storm's
+  GPU cost on desktop); wording only, no behaviour change.
 
 - v1.5 (2026-12-10, preliminary gate): real-device checks dropped by the user's decision,
   recorded in Simplifications; cost shares measured in the profiling slice (Medium 0.64, Low

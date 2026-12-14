@@ -246,6 +246,36 @@ Final (`phase-10-done`): validation run in its own session, every backlog item f
     updated.
   - `npm run verify:fast` passes: typecheck, 320 unit tests, trace (Spec 21: 18 of 18).
 
+## Validation
+
+Run 2026-12-10 on `validate-phase-10`, from `phase-10-prelim` (`8e92431`); it records, it changes
+no code. Full record: `docs/backlog.md`, "Phase 10 validation run".
+
+- **Run:** `npm run verify` (typecheck; 360 of 366 tests pass; the 6 failures are the known
+  BL-002, BL-003, BL-007, BL-012 and BL-025 ×2, nothing new since Phase 9); `npm run trace`
+  (Spec 21: 18 of 18); `npm run bench` (fingerprints `5c3b9655`, `f42cb23d`, the same as
+  Phase 9: physics unchanged); a grep that nothing in `src/core` or `src/sim` reads tiers or
+  layout; each MOB criterion read against its test; in the browser's device emulation at
+  375 × 812, 812 × 375, 740 × 360, 768 × 1024, 1024 × 768 and 1440 × 900: the layout audit in
+  every sheet and drawer state, the radar enlarged, the report and the lab; synthetic twist,
+  tilt, pinch, three-finger, tap and double-tap gestures; rotation; the GPU tally per tier;
+  context loss and restore; the hidden-page pause; Display → Diagnostics; Wide at 1440 × 900
+  with a mouse (Auto High, governor off).
+- **Passed:** layout audits clean; gestures match the keys (45° twist → 45°, a pinch with 5° of
+  rotation doesn't turn); rotation keeps the run, pose, open sections and sheet height; tiers
+  177 / 144 / 121 MB (High / Medium / Low) and back without a leak; the context restores with
+  the sim running throughout; hidden, the sim doesn't move and doesn't jump on return; the
+  desktop layout matches Spec 07 / MOB-04.
+- **Found:** BL-040 (medium: the radar can't be reached in Landscape compact at 740 × 360, or
+  after enlarging it at 812 × 375); BL-041 (low: the enlarged radar overflows its card in every
+  mode, desktop included); BL-042 (low: the report isn't touch-sized); BL-043 (low: six MOB
+  tests prove less than their criteria); BL-044 (low: Diagnostics reads 0.00× before the
+  tornado spawns).
+- **Not measured:** frame times, the frame test and governor in the app (the browser pane was
+  hidden, so the page ran as a background page; MOB-09 and MOB-10 pass as unit tests), real
+  safe-area insets, pinch-zoom of the report map, and the real-device checks already dropped
+  (Simplifications).
+
 ## Simplifications note
 
 The physics doesn't change on a phone; what's simplified is how the app was checked and how the

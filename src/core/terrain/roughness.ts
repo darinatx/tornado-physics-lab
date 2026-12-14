@@ -160,8 +160,59 @@ export function effLnZ0(f: RoughnessField, x: number, z: number, dir: number): n
   s -= Math.floor(s / n) * n;
   const k0 = Math.floor(s) % n;
   const t = s - Math.floor(s);
-  const a = sample(f, f.eff[k0]!, x, z);
-  return t === 0 ? a : a + t * (sample(f, f.eff[(k0 + 1) % n]!, x, z) - a);
+  if (t === 0) return sample(f, f.eff[k0]!, x, z);
+  return sample2(f, f.eff[k0]!, f.eff[(k0 + 1) % n]!, x, z, t);
+}
+
+/**
+ * sample(f, a) + t · (sample(f, b) − sample(f, a)), the position worked out once for both arrays
+ * (the two direction sectors share the grid). Each array's read is the same arithmetic as
+ * sample(), so the result is bit-identical (BL-025: windAt over a field runs millions of times a
+ * second).
+ */
+function sample2(f: RoughnessField, a: Float32Array, b: Float32Array, x: number, z: number, t: number): number {
+  if (f.nx === 1 && f.nz === 1) {
+    const va = a[0]!;
+    return va + t * (b[0]! - va);
+  }
+  const gx = (x - f.originX) / f.cell;
+  const gz = (z - f.originZ) / f.cell;
+  if (!(gx >= 0 && gz >= 0 && gx <= f.nx - 1 && gz <= f.nz - 1)) {
+    if (gx < -1 || gz < -1 || gx > f.nx || gz > f.nz || !Number.isFinite(gx + gz)) return f.outsideLn + t * (f.outsideLn - f.outsideLn);
+  }
+  const i0 = Math.floor(gx);
+  const j0 = Math.floor(gz);
+  const tx = gx - i0;
+  const tz = gz - j0;
+  let a00: number, a10: number, a01: number, a11: number;
+  let b00: number, b10: number, b01: number, b11: number;
+  if (i0 >= 0 && j0 >= 0 && i0 + 1 < f.nx && j0 + 1 < f.nz) {
+    const q = i0 + j0 * f.nx;
+    a00 = a[q]!;
+    a10 = a[q + 1]!;
+    a01 = a[q + f.nx]!;
+    a11 = a[q + f.nx + 1]!;
+    b00 = b[q]!;
+    b10 = b[q + 1]!;
+    b01 = b[q + f.nx]!;
+    b11 = b[q + f.nx + 1]!;
+  } else {
+    a00 = nodeAt(f, a, i0, j0);
+    a10 = nodeAt(f, a, i0 + 1, j0);
+    a01 = nodeAt(f, a, i0, j0 + 1);
+    a11 = nodeAt(f, a, i0 + 1, j0 + 1);
+    b00 = nodeAt(f, b, i0, j0);
+    b10 = nodeAt(f, b, i0 + 1, j0);
+    b01 = nodeAt(f, b, i0, j0 + 1);
+    b11 = nodeAt(f, b, i0 + 1, j0 + 1);
+  }
+  const pa0 = a00 + tx * (a10 - a00);
+  const pa1 = a01 + tx * (a11 - a01);
+  const va = pa0 + tz * (pa1 - pa0);
+  const pb0 = b00 + tx * (b10 - b00);
+  const pb1 = b01 + tx * (b11 - b01);
+  const vb = pb0 + tz * (pb1 - pb0);
+  return va + t * (vb - va);
 }
 
 /** β the wind feels at (x, z) blowing toward dir (rad). */

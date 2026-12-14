@@ -13,6 +13,8 @@
  * Storm frame, km: x east, y north, h up, origin at the mesocyclone. Rendered through the storm
  * frame → world matrix, so the attribute order is (x, h, -y).
  */
+import { addParcels } from "./footprint";
+import type { GridLayout } from "./footprint";
 import * as THREE from "three";
 import { bandPoint, PGRID, sampleGrid, type StormState } from "../../core/storm";
 import type { SimpleGrowth } from "../../core/storm";
@@ -796,6 +798,11 @@ export function createSimpleClouds() {
 
   return {
     splat,
+    /** Add the drawn parcels' splat extents to per-layer rectangles (Spec 11 v1.5, STORM-17):
+     *  call after draw(), with the splat's grid, layer heights and texel (km). */
+    footprint(r: Int32Array, g: GridLayout, nl: number, layerH: (l: number) => number, texel: number): void {
+      addParcels(r, g, nl, layerH, texel, aPos.array as Float32Array, aShape.array as Float32Array, drawn);
+    },
     /** Advance the storm by dt storm-seconds (sub-stepped). */
     step(dt: number, E: CloudEnv): void {
       const n = Math.max(1, Math.ceil(dt / 3));
