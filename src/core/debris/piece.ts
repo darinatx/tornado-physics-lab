@@ -115,14 +115,21 @@ export function liftForce(p: Piece, rel: Vec3): Vec3 {
  * edge. Box axes: X length, Y thickness, Z width.
  */
 export function groundCda(p: Piece, d: Vec3): number {
-  const [x, y, z, w] = p.q;
-  const [L, W, T] = p.def.dims;
-  const ax = { x: 1 - 2 * (y * y + z * z), y: 2 * (x * y + w * z), z: 2 * (x * z - w * y) };
-  const ay = { x: 2 * (x * y - w * z), y: 1 - 2 * (x * x + z * z), z: 2 * (y * z + w * x) };
-  const az = { x: 2 * (x * z + w * y), y: 2 * (y * z - w * x), z: 1 - 2 * (x * x + y * y) };
-  const dot = (a: Vec3) => Math.abs(a.x * d.x + a.y * d.y + a.z * d.z);
+  const q = p.q;
+  const x = q[0];
+  const y = q[1];
+  const z = q[2];
+  const w = q[3];
+  const dims = p.def.dims;
+  const L = dims[0];
+  const W = dims[1];
+  const T = dims[2];
+  // The box's axes in the world dotted with d (scalars: no closure or objects per call).
+  const dotX = Math.abs((1 - 2 * (y * y + z * z)) * d.x + 2 * (x * y + w * z) * d.y + 2 * (x * z - w * y) * d.z);
+  const dotY = Math.abs(2 * (x * y - w * z) * d.x + (1 - 2 * (x * x + z * z)) * d.y + 2 * (y * z + w * x) * d.z);
+  const dotZ = Math.abs(2 * (x * z + w * y) * d.x + 2 * (y * z - w * x) * d.y + (1 - 2 * (x * x + y * y)) * d.z);
   // Projected area: each face pair's area times how squarely it faces the flow.
-  const projected = dot(ax) * W * T + dot(ay) * L * W + dot(az) * L * T;
+  const projected = dotX * W * T + dotY * L * W + dotZ * L * T;
   return Math.min(GROUND_DRAG.cd * projected + GROUND_DRAG.skin * L * W, p.def.cda);
 }
 

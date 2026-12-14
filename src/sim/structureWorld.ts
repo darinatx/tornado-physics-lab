@@ -243,6 +243,18 @@ export interface TownHit {
 const ZERO: Vec3 = Object.freeze({ x: 0, y: 0, z: 0 });
 
 const rot = (q: Q) => ({ x: q[0], y: q[1], z: q[2], w: q[3] });
+/** A light piece's sweep hit (the parts of Rapier's ColliderShapeCastHit it uses). */
+export interface LightHit {
+  collider: RAPIER.Collider;
+  time_of_impact: number;
+  normal1: Vec3;
+  witness1: Vec3;
+}
+
+/** Is a light piece near enough to a house that its step can meet something fixed there? */
+function closeToHouse(p: Piece, b: Building): boolean {
+  return Math.hypot(p.pos.x - b.x, p.pos.z - b.z) < Math.hypot(b.width, b.depth) / 2 + p.def.dims[0] + 3 && p.pos.y - supportHeightOf(p) < b.wallHeight + b.roofRise + 2;
+}
 
 /** The shared physics world. */
 export class StructureWorld {
@@ -312,27 +324,67 @@ export class StructureWorld {
    * Sweep a light piece's box from `from` to where it is now against everything that doesn't
    * move: standing detailed houses, rubble, and the houses around the zone (Spec 10 v0.6).
    */
-  castLight(p: Piece, from: Vec3, q: Q = p.q): RAPIER.ColliderShapeCastHit | null {
+  castLight(p: Piece, from: Vec3, q: Q = p.q): LightHit | null {
     const d = { x: p.pos.x - from.x, y: p.pos.y - from.y, z: p.pos.z - from.z };
     if (d.x === 0 && d.y === 0 && d.z === 0) return null;
-    return this.world.castShape(from, rot(q), d, this.boxOf(p, 0), 0, 1, false, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground);
+    const rp = this.rawPos;
+    const rv = this.rawVel;
+    rp.x = from.x;
+    rp.y = from.y;
+    rp.z = from.z;
+    rv.x = d.x;
+    rv.y = d.y;
+    rv.z = d.z;
+    const rr = RAPIER.RotationOps.intoRaw(rot(q));
+    const w = this.world;
+    const h = w.broadPhase.raw.castShape(w.narrowPhase.raw, w.bodies.raw, w.colliders.raw, rp, rr, rv, this.rawOf(this.boxOf(p, 0)), 0, 1, false, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground.handle, undefined, undefined as unknown as Function);
+    rr.free();
+    if (!h) return null;
+    const n = h.normal1();
+    const wit = h.witness1();
+    const hit: LightHit = { collider: w.getCollider(h.colliderHandle()), time_of_impact: h.time_of_impact(), normal1: { x: n.x, y: n.y, z: n.z }, witness1: { x: wit.x, y: wit.y, z: wit.z } };
+    n.free();
+    wit.free();
+    h.free();
+    return hit;
+  }
+
+  /**
+   * Fixed colliders a box at a pose overlaps, by handle: the same query as World's
+   * intersectionsWithShape, made on Rapier's raw interface with reused arguments and no filter
+   * callback (slice C: the light pieces' sweeps and overlap tests were mostly wrapper cost).
+   * `each` returns false to stop.
+   */
+  private fixedAt(pos: Vec3, q: Q, box: RAPIER.Cuboid, each: (handle: number) => boolean): void {
+    const rp = this.rawPos;
+    rp.x = pos.x;
+    rp.y = pos.y;
+    rp.z = pos.z;
+    const rr = RAPIER.RotationOps.intoRaw(rot(q));
+    const w = this.world;
+    w.broadPhase.raw.intersectionsWithShape(w.narrowPhase.raw, w.bodies.raw, w.colliders.raw, rp, rr, this.rawOf(box), each, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground.handle, undefined, undefined as unknown as Function);
+    rr.free();
+  }
+  private readonly rawPos = RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 });
+  private readonly rawVel = RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 });
+  private readonly rawShapes = new Map<RAPIER.Cuboid, ReturnType<RAPIER.Cuboid["intoRaw"]>>();
+  private rawOf(box: RAPIER.Cuboid): ReturnType<RAPIER.Cuboid["intoRaw"]> {
+    let r = this.rawShapes.get(box);
+    if (!r) this.rawShapes.set(box, (r = box.intoRaw()));
+    return r;
   }
 
   /** The fixed collider a light piece's box (shrunk by 1 cm, so touching doesn't count)
    *  overlaps, if any (not its own house's while it is still tangled there). */
   overlappingFixed(p: Piece, pos: Vec3 = p.pos, q: Q = p.q): RAPIER.Collider | null {
-    let found: RAPIER.Collider | null = null;
+    let found = -1;
     const own = p.clearOfHouse ? null : this.ownerOfLight.get(p) ?? null;
-    this.world.intersectionsWithShape(
-      pos, rot(q), this.boxOf(p, 0.01),
-      (c) => {
-        if (own && this.owner.get(c.handle)?.house === own) return true;
-        found = c;
-        return false;
-      },
-      RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground,
-    );
-    return found;
+    this.fixedAt(pos, q, this.boxOf(p, 0.01), (c) => {
+      if (own && this.owner.get(c)?.house === own) return true;
+      found = c;
+      return false;
+    });
+    return found < 0 ? null : this.world.getCollider(found);
   }
 
   /** Is anything under this body: do its colliders, lowered 5 cm, touch anything else (the
@@ -356,14 +408,10 @@ export class StructureWorld {
   lightSupported(p: Piece): boolean {
     if (p.pos.y - supportHeightOf(p) < 0.03) return true;
     let hit = false;
-    this.world.intersectionsWithShape(
-      { x: p.pos.x, y: p.pos.y - 0.03, z: p.pos.z }, rot(p.q), this.boxOf(p, -0.02),
-      () => {
-        hit = true;
-        return false;
-      },
-      RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground,
-    );
+    this.fixedAt({ x: p.pos.x, y: p.pos.y - 0.03, z: p.pos.z }, p.q, this.boxOf(p, -0.02), () => {
+      hit = true;
+      return false;
+    });
     return hit;
   }
 
@@ -411,31 +459,45 @@ export class StructureWorld {
       }
       let clear = false;
       for (let k = 0; k < 40; k++) {
-        let hit: { col: RAPIER.Collider; c: RAPIER.ShapeContact; mine: RAPIER.Collider } | null = null;
+        let hit: { col: RAPIER.Collider; c: { normal1: Vec3 }; mine: RAPIER.Collider } | null = null;
         for (let i = 0; i < body.numColliders() && !hit; i++) {
           const mine = body.collider(i);
-          this.world.intersectionsWithShape(
-            mine.translation(), mine.rotation(), mine.shape,
-            (o) => {
-              if (o.handle === mine.handle || o.parent()?.handle === handle || o === this.ground) return true;
-              // Its own house (tangled where it tore off) and its own slab (Rapier keeps those
-              // contacts; the trouble is with other houses' fixed shapes).
-              if (this.owner.get(o.handle)?.house === house || o === house.slabCollider) return true;
-              const c = o.contactShape(mine.shape, mine.translation(), mine.rotation(), 0);
-              if (c && c.distance < -0.005) {
-                hit = { col: o, c, mine };
-                return false;
-              }
-              return true;
-            },
-            RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC,
-          );
+          // (Rapier's raw interface, one raw shape and pose per collider: slice C cost.)
+          const t = mine.translation();
+          const r = mine.rotation();
+          const rawShape = mine.shape.intoRaw();
+          const rp = this.rawPos;
+          rp.x = t.x;
+          rp.y = t.y;
+          rp.z = t.z;
+          const rr = RAPIER.RotationOps.intoRaw(r);
+          const w = this.world;
+          const slab = house.slabCollider;
+          w.broadPhase.raw.intersectionsWithShape(w.narrowPhase.raw, w.bodies.raw, w.colliders.raw, rp, rr, rawShape, (oh: number) => {
+            const o = w.getCollider(oh);
+            if (oh === mine.handle || o.parent()?.handle === handle) return true;
+            // Its own house (tangled where it tore off) and its own slab (Rapier keeps those
+            // contacts; the trouble is with other houses' fixed shapes).
+            if (this.owner.get(oh)?.house === house || (slab && oh === slab.handle)) return true;
+            const c = w.colliders.raw.coContactShape(oh, rawShape, rp, rr, 0);
+            if (!c) return true;
+            const deep = c.distance() < -0.005;
+            if (deep) {
+              const n = c.normal1();
+              hit = { col: o, c: { normal1: { x: n.x, y: n.y, z: n.z } }, mine };
+              n.free();
+            }
+            c.free();
+            return !deep;
+          }, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground.handle, undefined, undefined as unknown as Function);
+          rr.free();
+          rawShape.free();
         }
         if (!hit) {
           clear = true;
           break;
         }
-        const h = hit as { col: RAPIER.Collider; c: RAPIER.ShapeContact; mine: RAPIER.Collider };
+        const h = hit as { col: RAPIER.Collider; c: { normal1: Vec3 }; mine: RAPIER.Collider };
         const t = body.translation();
         // Back out the side it came from: the surface's normal toward where this collider was
         // before the step, if it was clear of the surface then; else toward where it last ended
@@ -505,24 +567,33 @@ export class StructureWorld {
   /** The house each light piece tore off (for its own-house exemption). */
   readonly ownerOfLight = new WeakMap<Piece, DetailHouse>();
 
-  /** A light piece's full box. */
-  lightBox(p: Piece): RAPIER.Cuboid {
-    return this.boxOf(p, 0);
+  /** The contact normal (on `col`, toward the piece) between a fixed collider and a light
+   *  piece's full box where it is now, or null: Collider.contactShape on the raw interface. */
+  lightContactNormal(col: RAPIER.Collider, p: Piece): Vec3 | null {
+    const rp = this.rawPos;
+    rp.x = p.pos.x;
+    rp.y = p.pos.y;
+    rp.z = p.pos.z;
+    const rr = RAPIER.RotationOps.intoRaw(rot(p.q));
+    const c = this.world.colliders.raw.coContactShape(col.handle, this.rawOf(this.boxOf(p, 0)), rp, rr, 0);
+    rr.free();
+    if (!c) return null;
+    const n = c.normal1();
+    const out = { x: n.x, y: n.y, z: n.z };
+    n.free();
+    c.free();
+    return out;
   }
 
   /** Does a light piece's box (shrunk by 1 cm, so touching doesn't count) overlap anything
    *  fixed, where it is now or at the given pose? */
   overlapsFixed(p: Piece, pos: Vec3 = p.pos, q: Q = p.q, only?: DetailHouse): boolean {
     let hit = false;
-    this.world.intersectionsWithShape(
-      pos, rot(q), this.boxOf(p, 0.01),
-      (c) => {
-        if (only && this.owner.get(c.handle)?.house !== only) return true; // keep looking
-        hit = true;
-        return false;
-      },
-      RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground,
-    );
+    this.fixedAt(pos, q, this.boxOf(p, 0.01), (c) => {
+      if (only && this.owner.get(c)?.house !== only) return true; // keep looking
+      hit = true;
+      return false;
+    });
     return hit;
   }
 
@@ -1429,6 +1500,8 @@ export class DetailHouse {
     for (let i = 0; i < body.numColliders(); i++) {
       let ok = true;
       world.contactPairsWith(body.collider(i), (other) => {
+        // (Rapier lists every pair; once one says no, the rest can't change the answer.)
+        if (!ok) return;
         const p = other.parent();
         if (!p || p.handle === body.handle) return;
         // Leaning on a standing house: stays a body, so its weight keeps loading the structure
@@ -2169,6 +2242,10 @@ export class DetailHouse {
     return true;
   }
 
+  /** The houses around the light piece being stepped (no closure per piece: slice C). */
+  private nearNow: readonly Building[] = NO_HOUSES;
+  private readonly nearTargets = { near: (): readonly Building[] => this.nearNow };
+
   stepLight(wind: WindSource): void {
     this.lightChanged.length = 0;
     this.lightMoved.length = 0;
@@ -2195,7 +2272,8 @@ export class DetailHouse {
       // or another's) or the ground.
       this.sw.ensureTown?.(p.pos.x, p.pos.z);
       const near = this.sw.townNear?.(p.pos.x, p.pos.z) ?? NO_HOUSES;
-      const targets = { near: () => near };
+      this.nearNow = near;
+      const targets = this.nearTargets;
       const floor = this.onSlab(p.pos) && p.pos.y - supportHeightOf(p) >= SLAB_TOP - 0.05 ? SLAB_TOP : near.length ? floorUnder(p, targets) : this.onSlab(p.pos) ? SLAB_TOP : 0;
       const from = { x: p.pos.x, y: p.pos.y, z: p.pos.z };
       const qFrom: Q = [p.q[0], p.q[1], p.q[2], p.q[3]];
@@ -2224,8 +2302,9 @@ export class DetailHouse {
       p.pos.y += floor;
       // Anything standing in the way (houses, rubble, other slabs): stop at it and bounce.
       // (Only near a house: in open air there is nothing to hit, and the sweep costs a query.)
-      const close = (b: Building) => Math.hypot(p.pos.x - b.x, p.pos.z - b.z) < Math.hypot(b.width, b.depth) / 2 + p.def.dims[0] + 3 && p.pos.y - supportHeightOf(p) < b.wallHeight + b.roofRise + 2;
-      if (close(this.building) || near.some(close)) this.blockLight(p, from, qFrom);
+      let close = closeToHouse(p, this.building);
+      for (let i = 0; !close && i < near.length; i++) close = closeToHouse(p, near[i]!);
+      if (close) this.blockLight(p, from, qFrom);
       if (near.length) unbury(p, targets);
       this.holdStill(lp, wind);
       for (const id of lp.members) this.lightChanged.push(id);
@@ -2393,8 +2472,8 @@ export class DetailHouse {
     if (!sw.overlappingFixed(p, from, qFrom)) {
       p.pos = { ...from };
       p.q = qFrom;
-      const c = over.contactShape(sw.lightBox(p), p.pos, rot(p.q), 0);
-      if (c) this.bounceLight(p, c.normal1);
+      const n = sw.lightContactNormal(over, p);
+      if (n) this.bounceLight(p, n);
       return;
     }
     for (let k = 0; k < 40; k++) {
@@ -2402,8 +2481,8 @@ export class DetailHouse {
       if (!col) break;
       // (Pushed out, never below the ground.)
       p.pos.y = Math.max(p.pos.y, supportHeightOf(p));
-      const c = col.contactShape(sw.lightBox(p), p.pos, rot(p.q), 0);
-      const n = sw.outward(col, c ? c.normal1 : { x: 0, y: 1, z: 0 }, p.pos);
+      const cn = sw.lightContactNormal(col, p);
+      const n = sw.outward(col, cn ?? { x: 0, y: 1, z: 0 }, p.pos);
       p.pos = { x: p.pos.x + n.x * 0.01, y: p.pos.y + n.y * 0.01, z: p.pos.z + n.z * 0.01 };
       const vn = p.vel.x * n.x + p.vel.y * n.y + p.vel.z * n.z;
       if (vn < 0) p.vel = { x: p.vel.x - vn * n.x, y: p.vel.y - vn * n.y, z: p.vel.z - vn * n.z };

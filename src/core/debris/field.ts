@@ -958,10 +958,14 @@ export class DebrisField {
    * Test a piece's step against the houses near it (Spec 10). Returns true if it lodged (it
    * has moved to the debris field).
    */
+  /** The piece collide() is testing, and its extent function (one closure, not one per call). */
+  private extPiece: Piece | null = null;
+  private readonly ext: Extent = (n) => halfExtentAlong(this.extPiece!, n);
   private collide(p: Piece, from: Vec3, targets: ImpactTargets): boolean {
     const seg = Math.hypot(p.pos.x - from.x, p.pos.z - from.z);
     const reach = p.def.dims[0] / 2 + seg + 0.5;
-    const ext: Extent = (n) => halfExtentAlong(p, n);
+    this.extPiece = p;
+    const ext = this.ext;
     let best: EnvelopeHit | null = null;
     let house: Building | null = null;
     for (const site of targets.near(p.pos.x, p.pos.z)) {

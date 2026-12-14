@@ -273,6 +273,42 @@ where they reached 9–10) and keep more loaded joints and contacts live. Same s
 trees off against on: detail 10.3 → 13.1 ms. Flagged for the user (rule 9). Baseline not
 updated.
 
+**Buying it back (the user: "Buy it back first").** Profiled `detail-core` with trees off and
+on. With the trees about 40% more light pieces stay in the zone (2.1 M piece-steps against
+1.55 M), and each one's step paid more for Rapier's JS wrappers than for the geometry. Changes,
+none of which changes a result (fingerprints `a90d7a95` and `6ff20b26` unchanged in every run):
+- Light-piece sweeps and overlap tests (`castLight`, `overlappingFixed`, `overlapsFixed`,
+  `lightSupported`, the push-out's contact normal, `keepLightBodiesClear`) call Rapier's raw
+  query interface with reused position vectors, one cached raw box per piece size, and no
+  per-candidate filter callback. The same wasm queries, without allocating and freeing four
+  wasm objects and wrapping the results on every call (micro-test: 3.7 → 2.9 µs per sweep,
+  0.67 → 0.37 µs per overlap, identical hits).
+- `onlyFixedContacts` stops reading contact pairs once one says no (8 M pair callbacks a run).
+- `solveLoadPath` on a loose group walks only the group's members, in the same level order (so
+  every sum is the same, term for term), and connections that carried nothing share one frozen
+  zero vector instead of a new object each per solve.
+- No closures made per call in hot paths: `halfExtentAlong`, `groundCda`, `bayUnsupported`, the
+  light-piece step, the debris field's collide, the tree load (deflection, P-Δ), and the house
+  evaluation's failure recorder (now made only when something can fail). Under `tsx` each
+  closure also pays the `__name` helper, which was 4% of the profile.
+
+`bench:ab` against the slice's start (9f53d82), load 1.1–1.7:
+
+| scene | 9f53d82 | part 1 (a41f932) | now | change |
+|---|---|---|---|---|
+| `ef4-town` total | 6.60 | 6.21 | 5.90 | −11% |
+| `ef4-town` damage | 1.36 | 1.72 | 1.61 | +18% (the tree step itself) |
+| `detail-core` total | 14.84 | 17.44 | 16.06 | +8% |
+| `detail-core` detail | 9.81 | 12.33 | 11.09 | +13% |
+
+Against a41f932 (its numbers in the same day's A/B runs): `detail-core` about −7% (detail about
+−9%), `ef4-town` about −1%. Both scenes are now
+inside rule 9's 10%. Two sections are still more than 10% slower: `detail-core`'s detail
+(+1.3 ms: the extra light pieces, a physics consequence) and `ef4-town`'s damage (+0.25 ms: the
+tree model's own step; the scene as a whole is 11% faster). Not done: letting far trees skip
+more than 8 steps would cut the tree step, but their drawn lean would then jump every few
+seconds. Flagged for the user. Baseline not updated.
+
 Not yet (part 2): tree debris (twigs, branches, tops and uprooted trees in the debris field and
 the heavy-debris world; TREE-07), zero pass-through (TREE-08), trees in the detail zone and the
 lab as Rapier bodies, and the low tiers' impostors.

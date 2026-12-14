@@ -27,6 +27,7 @@ import { layoutPanels, panelCenter } from "./layout";
 import { bayLoad, computeHouseLoads, coverLoad, deckLoad, faceNormal, sidingLoad, updateApc, velocityPressure, wallSigned } from "./loads";
 import type { Building, FailureRecord, HouseSpec, MissileInfo, Simple } from "./types";
 import { applyImpacts } from "../impact/impact";
+import type { Recorder } from "../impact/impact";
 import { contentsReach, createExtras, fenceLoad, porchLoad, qAt, veneerLoad } from "./extras";
 import { CHIMNEY, CONDENSER } from "../../config/structure";
 
@@ -168,9 +169,17 @@ const MAX_LOAD_COEFF = 2.6;
 /** The top plate can't bridge two missing panels in a row, and a gable can't stand on half a wall. */
 export function bayUnsupported(b: Building, col: number): boolean {
   const w = b.bayWalls[col]!;
-  const down = (i: number) => !!b.panels[i]!.failed;
-  for (const e of w.eave) if (down(e.under) && e.neighbors.some(down)) return true;
-  if (w.gable.length && w.gable.filter(down).length >= w.gable.length / 2) return true;
+  const panels = b.panels;
+  // (Plain loops: this runs for every bay of every breached house each evaluation.)
+  for (const e of w.eave) {
+    if (!panels[e.under]!.failed) continue;
+    for (const i of e.neighbors) if (panels[i]!.failed) return true;
+  }
+  if (w.gable.length) {
+    let n = 0;
+    for (const i of w.gable) if (panels[i]!.failed) n++;
+    if (n >= w.gable.length / 2) return true;
+  }
   return false;
 }
 
@@ -213,6 +222,26 @@ export function degreeOfDamage(b: Building): number {
   return dod;
 }
 
+/** Records a failure in house `b` during one evaluation (every record of the evaluation shares
+ *  one copy of its wind). */
+function recorder(b: Building, wind: Vec3, time: number, mph: number, onFail?: (rec: FailureRecord) => void): Recorder {
+  const w = { x: wind.x, y: wind.y, z: wind.z };
+  return (part, index, load, capacity, sign = 0, debris) => {
+    const rec: FailureRecord = { part, index, time, load, capacity, mph, sign, wind: w };
+    if (debris) {
+      rec.cause = "debris";
+      rec.missile = debris;
+    }
+    if (part === "window" || part === "garage" || part === "wallPanel" || part === "roofDeck" || part === "roofBay") b.breached = true;
+    onFail?.(rec);
+    return rec;
+  };
+}
+/** For an evaluation with no impacts queued: applyImpacts records nothing then. */
+const NO_RECORD: Recorder = () => {
+  throw new Error("no failure can be recorded here");
+};
+
 /**
  * Advance one damage evaluation. `wind` is the ground-relative wind at roof height (m/s),
  * `deficitOut` the tornado's pressure deficit at the house (Pa). Returns true if anything failed.
@@ -231,23 +260,15 @@ export function updateBuilding(
   const pApc = updateApc(b, deficitOut, dt);
   // Calm for this house: nothing intact can fail at this wind and pressure change.
   if (b.minCap === 0) b.minCap = minIntactCap(b);
-  const w = { x: wind.x, y: wind.y, z: wind.z };
-  const record = (part: Part, index: number, load: number, capacity: number, sign = 0, debris?: MissileInfo): FailureRecord => {
-    const rec: FailureRecord = { part, index, time, load, capacity, mph, sign, wind: w };
-    if (debris) {
-      rec.cause = "debris";
-      rec.missile = debris;
-    }
-    if (part === "window" || part === "garage" || part === "wallPanel" || part === "roofDeck" || part === "roofBay") b.breached = true;
-    onFail?.(rec);
-    return rec;
-  };
-  // Debris impacts queued since the last evaluation go first (Spec 10), calm or not.
+  // Debris impacts queued since the last evaluation go first (Spec 10), calm or not. (The
+  // recorder is made only when something can fail: most evaluations are calm and have none.)
   const hadImpacts = b.impacts.length > 0;
-  const impactFailed = applyImpacts(b, record);
+  let record = hadImpacts ? recorder(b, wind, time, mph, onFail) : null;
+  const impactFailed = applyImpacts(b, record ?? NO_RECORD);
   // Gravity doesn't wait for wind: an unsupported roof bay still has to come down.
   const calm = velocityPressure(wind) * MAX_LOAD_COEFF + Math.abs(pApc) < b.minCap;
   if (calm && !hadImpacts && !(b.breached && b.bays.some((bay, i) => !bay.failed && bayUnsupported(b, i)))) return false;
+  record ??= recorder(b, wind, time, mph, onFail);
 
   // Structural support (bracing, neighbors, open house) is judged from the state at the start
   // of this evaluation: load redistribution and toppling take time. Pressure effects (new

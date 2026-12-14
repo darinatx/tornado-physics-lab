@@ -71,6 +71,44 @@ function ensure(n: number): void {
   ms = new Float64Array(n);
 }
 
+/** Mass of a cone stem (mass mStem, height H) below height z: m(1 − (1 − z/H)³). */
+function coneBelow(mStem: number, H: number, z: number): number {
+  return mStem * (1 - Math.pow(1 - Math.min(z, H) / H, 3));
+}
+
+/** Deflection ys of nodes zs under moments mw + mp: θ' = κ = M / EI, y' = θ (trapezoid),
+ *  clamped base. (Module functions, not closures per tree: slice C cost.) */
+function deflect(n: number, D: number, H: number, E: number, dz: number): void {
+  let th = 0;
+  let y = 0;
+  let kPrev = 0;
+  ys[0] = 0;
+  for (let i = 0; i < n; i++) {
+    const d = D * (1 - zs[i]! / H);
+    const I = (Math.PI * d ** 4) / 64;
+    const k = (mw[i]! + mp[i]!) / (E * I);
+    if (i > 0) {
+      const thNew = th + 0.5 * (k + kPrev) * dz;
+      y += 0.5 * (th + thNew) * dz;
+      th = thNew;
+      ys[i] = y;
+    }
+    kPrev = k;
+  }
+}
+
+/** P-Δ at node i: the weight above on its offset from node i, Σ_{j>i} m_j (y_j − y_i), from
+ *  suffix sums of m and m·y. */
+function pDelta(n: number): void {
+  let s0 = 0;
+  let s1 = 0;
+  for (let i = n - 1; i >= 0; i--) {
+    mp[i] = G * (s1 - ys[i]! * s0);
+    s0 += ms[i]!;
+    s1 += ms[i]! * ys[i]!;
+  }
+}
+
 /**
  * The full load at crown wind Uc (m/s) and stem profile exponent β: moments at 1 m steps up the
  * stem, deflection by integrating the curvature M/EI twice (two passes, the second with P-Δ),
@@ -93,13 +131,12 @@ export function treeLoad(t: Pick<TreeSpec, "kind" | "dbh" | "height" | "crownWid
   const mStem = stemMass(t);
   const mBranch = Math.max(0, treeMass(t) - mStem);
   // Mass of the cone stem below height z: m(1 − (1 − z/H)³).
-  const below = (z: number) => mStem * (1 - Math.pow(1 - Math.min(z, H) / H, 3));
   for (let i = 0; i < n; i++) {
     const za = i === 0 ? 0 : (zs[i]! + zs[i - 1]!) / 2;
     const zb = i === n - 1 ? zs[i]! : (zs[i]! + zs[i + 1]!) / 2;
-    ms[i] = below(zb) - below(za);
+    ms[i] = coneBelow(mStem, H, zb) - coneBelow(mStem, H, za);
   }
-  ms[n - 1] = ms[n - 1]! + (mStem - below(zc)) + mBranch;
+  ms[n - 1] = ms[n - 1]! + (mStem - coneBelow(mStem, H, zc)) + mBranch;
   // Wind moment at each node: the crown's, and the stem's in closed form (stemMoment, with
   // H's powers once and one pow per node).
   const p = 2 * beta;
@@ -123,40 +160,10 @@ export function treeLoad(t: Pick<TreeSpec, "kind" | "dbh" | "height" | "crownWid
     mw[i] = F * (zc - z) + a * (I2 - z * I1 - I3 / H + (z * I2) / H);
     mp[i] = 0;
   }
-  const deflect = () => {
-    // θ' = κ = M / EI, y' = θ (trapezoid), clamped base.
-    let th = 0;
-    let y = 0;
-    let kPrev = 0;
-    ys[0] = 0;
-    for (let i = 0; i < n; i++) {
-      const d = D * (1 - zs[i]! / H);
-      const I = (Math.PI * d ** 4) / 64;
-      const k = (mw[i]! + mp[i]!) / (E * I);
-      if (i > 0) {
-        const thNew = th + 0.5 * (k + kPrev) * dz;
-        y += 0.5 * (th + thNew) * dz;
-        th = thNew;
-        ys[i] = y;
-      }
-      kPrev = k;
-    }
-  };
-  const pd = () => {
-    // P-Δ at node i: the weight above on its offset from node i, Σ_{j>i} m_j (y_j − y_i), from
-    // suffix sums of m and m·y.
-    let s0 = 0;
-    let s1 = 0;
-    for (let i = n - 1; i >= 0; i--) {
-      mp[i] = G * (s1 - ys[i]! * s0);
-      s0 += ms[i]!;
-      s1 += ms[i]! * ys[i]!;
-    }
-  };
-  deflect();
-  pd();
-  deflect();
-  pd();
+  deflect(n, D, H, E, dz);
+  pDelta(n);
+  deflect(n, D, H, E, dz);
+  pDelta(n);
   let peak = 0;
   let peakZ = 0;
   for (let i = 0; i < n; i++) {
