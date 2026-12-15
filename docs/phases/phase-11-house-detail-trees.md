@@ -358,5 +358,20 @@ step's physics, aero and poses each drop about 19%. Flagged for the user. Baseli
 Checked in the app (EF4, classic storm): it runs with no console errors, and tree bodies are
 drawn at their poses (131 at t ≈ 90 s). A close-up of one fallen tree wasn't captured.
 
+**Buy-back, round 2 (the user asked to buy the heavy cost back).** The pose and velocity each
+body's pose pass reads are kept (`Heavy.pose`). Only that pass and Rapier's step move a body, so
+next step's house pass and aero pass reuse them instead of reading Rapier again. A caller that
+moves a body itself calls `moved()` (DEB-30's test does). Results are unchanged (fingerprints
+4810c72d and ae79ed98). `bench:ab` against 68f4ae8 (load 2.1–3.1): heavy −4% (`ef4-town`) and
+−6% (`detail-core`); totals −2% each. That leaves `ef4-town` heavy about 15% over 47c9cec.
+
+Tried and not kept:
+- Tops and fallen trees without full CCD (soft CCD only): −8% heavy, with no tree pass-through.
+  But the changed run let a roof section of house #1900 sink out through its own back roof
+  slope at 4.27 s (`check-passthrough --full`). That piece isn't in the heavy world, so it's a
+  latent bug elsewhere that this change exposes, not a tree bug. Not shipped until that is found.
+- `inSweep` reusing the cached pose: it runs after Rapier's step, where the cache is a step old
+  (the fingerprint changed).
+
 Not yet: part 2b (detail-zone and lab trees as Rapier bodies; TREE-07's detailed-house contact
 clause) and 2c (low-tier impostors).

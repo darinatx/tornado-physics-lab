@@ -93,6 +93,10 @@ interface Heavy {
   /** Linear and angular velocity read this step, before world.step (null: not read). */
   v?: Vec3 | null;
   av?: Vec3 | null;
+  /** Its pose and velocity as the last pose pass read them (after anything it set). Only that
+   *  pass and Rapier's step move a body, so until the next step they are its pose now; read
+   *  again only for a body taken since (Spec 18: each read allocates through Rapier's glue). */
+  pose?: { t: Vec3; r: { x: number; y: number; z: number; w: number }; v: Vec3 };
   /** Moving slower than the rubble speeds since (s), or null. */
   stillSince: number | null;
   /** Asleep since (s), or null while awake. */
@@ -310,7 +314,7 @@ export class HeavyDebris implements HeavySink {
         for (const i of h.houses) want.add(i);
         continue;
       }
-      const t = h.body.translation();
+      const t = h.pose?.t ?? h.body.translation();
       // High up there's nothing to hit: houses are built as it comes down.
       if (t.y > HEAVY.highY) {
         h.houses = null;
@@ -412,12 +416,13 @@ export class HeavyDebris implements HeavySink {
       body.resetForces(false);
       body.resetTorques(false);
       const com = body.worldCom();
-      const tr = body.translation();
-      const r = body.rotation();
+      const pose = h.pose;
+      const tr = pose?.t ?? body.translation();
+      const r = pose?.r ?? body.rotation();
       const q: [number, number, number, number] = [r.x, r.y, r.z, r.w];
       // Velocities read once per step (each read allocates through Rapier's JS glue) and reused
       // below and in the CCD pass; nothing changes them before world.step (Spec 18 profiling).
-      const v = asleep ? STILL : body.linvel();
+      const v = asleep ? STILL : (pose?.v ?? body.linvel());
       const av = asleep ? STILL : body.angvel();
       // A storage piece hit hard (its velocity jumped by more than openSpeed since last step)
       // spills its goods: lighter from now on (Spec 14 v1.4).
@@ -558,6 +563,7 @@ export class HeavyDebris implements HeavySink {
         p.vel.x = v.x;
         p.vel.y = v.y;
         p.vel.z = v.z;
+        h.pose = { t, r, v };
       }
       p.resting = asleep;
       if (asleep) {
@@ -819,6 +825,12 @@ export class HeavyDebris implements HeavySink {
           if (touching) h.touch!.set(house * 64 + plane, this.time);
         });
     }
+  }
+
+  /** A caller that sets a body's pose or velocity itself (a test) calls this before the next
+   *  step: the poses the last step read are no longer current. */
+  moved(): void {
+    for (const h of this.bodies) h.pose = undefined;
   }
 
   dispose(): void {

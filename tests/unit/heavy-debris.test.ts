@@ -559,17 +559,20 @@ describe("Spec 04 v2.4 — heavy pieces snag on the ground", () => {
     // Pushed into the obstacle: it doesn't go.
     for (let i = 0; i < 30; i++) {
       b.applyImpulse({ x: 290 * 0.5, y: 0, z: 0 }, true);
+      h.moved();
       h.step(air(0), "open", (t += DT));
     }
     expect(p.pos.x).toBeLessThan(stopped! + 0.05);
     // Away from it: free.
     b.applyImpulse({ x: -290 * 5, y: 0, z: 0 }, true);
+    h.moved();
     t = run(h, air(0), 0.3, t);
     expect(p.pos.x).toBeLessThan(stopped! - 0.5);
     // Lifted clear, then pushed the first way: it goes (over the obstacle).
     const from = p.pos.x;
     b.setTranslation({ x: p.pos.x, y: 0.9, z: p.pos.z }, true);
     b.applyImpulse({ x: 290 * 8, y: 0, z: 0 }, true);
+    h.moved();
     run(h, air(0), 0.3, t);
     expect(p.pos.x).toBeGreaterThan(from + 1);
     h.dispose();
