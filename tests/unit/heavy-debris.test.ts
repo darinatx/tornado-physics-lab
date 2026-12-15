@@ -618,3 +618,38 @@ describe("Spec 04 v2.4 — interior walls fall as walls", () => {
     }
   });
 });
+
+describe("Spec 04 v2.14 — a house that shifts carries what lies on it", () => {
+  test("DEB-35: a house shifting off its foundation carries a body on its roof, pushes one its walls would overlap, leaves one clear, and none ends inside it", () => {
+    const house = exactHouse();
+    const hx = house.width / 2;
+    const h = new HeavyDebris([house], () => [house], DT);
+    // On the roof: dropped onto the ridge, lying along it (box X along world X).
+    const onRoof = panel(0, 7, 0);
+    // Standing on its 2.4 m edge 0.5 m off the +X end wall, face to it (a flat one on the ground
+    // stays below the moved walls, which stand at the slab's height); and one lying 10 m off.
+    const beside = panel(hx + 0.5, 1.25, 0);
+    beside.q = UPRIGHT_X;
+    const clear = panel(hx + 12, 0.1, 0);
+    for (const p of [onRoof, beside, clear]) h.take(p, NOBODY, 0);
+    let t = run(h, air(0), 3);
+    for (const p of [onRoof, beside, clear]) expect(p.resting).toBe(true);
+    expect(onRoof.pos.y).toBeGreaterThan(3); // on the roof
+    const before = [onRoof, beside, clear].map((p) => ({ ...p.pos }));
+    // The anchorage fails: the house moves 2 m in +x (Spec 03, DOD 5).
+    house.shift = { x: 2, z: 0 };
+    house.rev++;
+    const mon = new PassThroughMonitor([house]);
+    for (let i = 0; i < Math.round(1 / DT); i++) {
+      h.step(air(0), "open", (t += DT));
+      mon.observe(t, [onRoof, beside, clear].map((p, k) => ({ key: `p${k}`, source: "debris" as const, label: p.def.label, pos: p.pos })));
+    }
+    expect(mon.violations).toEqual([]);
+    expect(onRoof.pos.x - before[0]!.x).toBeCloseTo(2, 0);
+    expect(onRoof.pos.y).toBeGreaterThan(3); // still on the roof
+    expect(beside.pos.x - before[1]!.x).toBeGreaterThan(1.4); // pushed ahead
+    expect(beside.pos.x).toBeGreaterThan(hx + 2); // outside the moved wall
+    expect(Math.hypot(clear.pos.x - before[2]!.x, clear.pos.z - before[2]!.z)).toBeLessThan(0.01);
+    h.dispose();
+  });
+});

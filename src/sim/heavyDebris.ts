@@ -15,7 +15,7 @@ import type { HeavySink } from "../core/debris/field";
 import type { Piece } from "../core/debris/piece";
 import type { Vec3 } from "../core/math/vec";
 import { rigidAero } from "../core/structure/aero";
-import { lyingOnSlab, overSlab } from "../core/impact/envelope";
+import { insideLocal, lyingOnSlab, overSlab, toLocal } from "../core/impact/envelope";
 import { IMPACT } from "../config/impacts";
 import { CONTENTS } from "../config/structure";
 import { arrives } from "../core/impact/contact";
@@ -129,6 +129,8 @@ interface BuiltHouse {
   /** The building the colliders were built from (a detailed house's stand-in changes object). */
   from: Building;
   colliders: RAPIER.Collider[];
+  /** Its shift off the foundation when built (the building's own changes in place). */
+  shift: { x: number; z: number } | null;
 }
 
 export class HeavyDebris implements HeavySink {
@@ -366,6 +368,12 @@ export class HeavyDebris implements HeavySink {
     for (const i of order) {
       const b = this.standing(this.buildings[i]!);
       const had = this.built.get(i);
+      // Shifted off its foundation since it was built (Spec 03, DOD 5): what lies on or against
+      // it goes with it (Spec 04 v2.14).
+      const dx = had ? (b.shift?.x ?? 0) - (had.shift?.x ?? 0) : 0;
+      const dz = had ? (b.shift?.z ?? 0) - (had.shift?.z ?? 0) : 0;
+      const shifted = dx !== 0 || dz !== 0;
+      const carried = shifted ? this.against(had!.colliders) : null;
       if (had) this.removeHouse(had);
       const planes = new Map<number, number>();
       const colliders = buildTownColliders(this.world, b, planes);
@@ -374,8 +382,48 @@ export class HeavyDebris implements HeavySink {
         c.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
       }
       for (const [k, v] of planes) this.planeOf.set(k, v);
-      this.built.set(i, { rev: b.rev, from: b, colliders });
+      this.built.set(i, { rev: b.rev, from: b, colliders, shift: b.shift ? { x: b.shift.x, z: b.shift.z } : null });
+      if (carried) {
+        // And what its walls and roof swept over in moving (inside it now and not before, or
+        // the other way) or now run into: pushed ahead of them.
+        const before = { ...b, shift: had!.shift };
+        const r = Math.hypot(b.width, b.depth) / 2 + Math.hypot(dx, dz) + 1;
+        for (const h of this.bodies) {
+          const t = h.body.translation();
+          if (Math.hypot(t.x - b.x, t.z - b.z) > r + Math.hypot(...h.dims) / 2) continue;
+          if (insideLocal(b, toLocal(b, t)) !== insideLocal(before, toLocal(before, t))) carried.add(h);
+        }
+        for (const c of colliders)
+          this.world.intersectionsWithShape(c.translation(), c.rotation(), c.shape, (o) => {
+            const h = this.byCollider.get(o.handle);
+            if (h) carried.add(h);
+            return true;
+          });
+        for (const h of carried) {
+          if (h.hinge) continue; // its root plate stays; the house's contacts push its crown
+          const t = h.body.translation();
+          h.body.setTranslation({ x: t.x + dx, y: t.y, z: t.z + dz }, true);
+          h.pose = undefined;
+          // (A sleeping one stays asleep on what moved with it; the pose pass doesn't reread it.)
+          h.p.pos.x = t.x + dx;
+          h.p.pos.z = t.z + dz;
+        }
+      }
     }
+  }
+
+  /** The bodies in contact with these colliders (resting on or leaning against them). */
+  private against(colliders: readonly RAPIER.Collider[]): Set<Heavy> {
+    const out = new Set<Heavy>();
+    for (const c of colliders)
+      this.world.contactPairsWith(c, (o) => {
+        const h = this.byCollider.get(o.handle);
+        if (!h || out.has(h)) return;
+        this.world.contactPair(c, o, (m) => {
+          for (let k = 0; k < m.numContacts(); k++) if (m.contactDist(k) <= HEAVY.touchGap) out.add(h);
+        });
+      });
+    return out;
   }
   private readonly capped = new Set<Heavy>();
   private readonly want = new Set<number>();
@@ -490,7 +538,9 @@ export class HeavyDebris implements HeavySink {
       // (Not while it still overlaps a surface of its own house it is tearing away from: Rapier's
       // CCD doesn't consult the contact filter, so it would stop the piece there.)
       const clear = this.time - h.bornAt >= HEAVY.separationS || h.ignore!.size === 0;
-      const fast = clear && Math.hypot(v.x, v.y, v.z) * dt > h.dims[2] / 2;
+      // (Not a tree: its stem and crown span metres, more than any step's travel, and soft CCD
+      // stops it; full CCD's sweeps of its large hull cost 8% of the heavy step. Spec 15 v1.3.)
+      const fast = !h.p.tree && clear && Math.hypot(v.x, v.y, v.z) * dt > h.dims[2] / 2;
       if (fast !== h.ccd) {
         h.body.enableCcd(fast);
         h.ccd = fast;

@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.2) — Phase 11 slice C. Scope agreed with the user 2026-12-10: trees in
+Status: Approved (v1.3) — Phase 11 slice C. Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
 (CLAUDE.md rule 1).
@@ -291,8 +291,15 @@ In `src/config/trees.ts`, each with unit and source.
 14. **The crown as three orthogonal plates** of its ForestGALES drag area (v1.2): a porous crown
     drags about the same whichever way it faces; a solid box face would give it 5× too much.
 
+15. **Soft CCD only for tree bodies** (v1.3, cost): full CCD's test (moving more than half the
+    thinnest dimension a step) put about half the thrown tops on it, since a stem is thin. But a
+    tree body spans metres, more than any step's travel, so soft CCD's predicted contacts stop
+    it. Full CCD's sweeps of its large hull cost 8% of the heavy step. Checked with zero
+    pass-through.
+
 ## Changelog
 
+- v1.3 (2026-12-14, slice C part 2, cost): soft CCD only for tree bodies (decision 15).
 - v1.2 (2026-12-14, slice C part 2): debris with the tree's wood (twigs and branches as one
   representative piece each, snapped tops thrown, uprooted trees hinged at the root plate and
   bodies only where their fall reaches a house or slab; decisions 11–14); TREE-07 restated;

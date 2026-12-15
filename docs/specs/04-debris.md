@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v2.13) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
+Status: Approved (v2.14) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
 
 ## Purpose
 
@@ -306,6 +306,20 @@ plate drag on the stem's faces and three orthogonal crown plates of its porous d
 fallen tree hinged at its root plate. A fallen tree whose fall reaches no house or slab is laid
 straight into the permanent debris field. All count in the mass ledger (DEB-16).
 
+### A house that shifts carries what lies on it (v2.14)
+
+When a house's anchorage fails it shifts 2 m downwind off its foundation (Spec 03, DOD 5) in one
+damage step. The heavy world moves the heavy bodies with it in that same step:
+- **Carried:** bodies resting on it or against it (in contact with its walls or roof).
+- **Pushed:** bodies its moved walls and roof would now overlap.
+
+Each moves by the shift, keeping its velocity, before the house is rebuilt at its new place. A
+torn roof section left on its roof therefore rides along. Before v2.14 the house's colliders
+were rebuilt around such a section, and contact resolution pushed it out through the roof.
+
+A hinged tree isn't moved: its root plate stays. The house's moved colliders push its crown out
+like any contact.
+
 ### Pieces handed in from the detail zone (v2.12)
 
 The detail zone hands far light pieces to this field (Spec 09 v0.22) with their full state as of
@@ -455,6 +469,9 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 - **DEB-34**: A piece handed in with its state at an earlier step and the tornado of each
   missed step ends where the same piece launched at that step and stepped by the field reaches
   (identical, with the field otherwise empty); it is caught up before it joins the pool.
+- **DEB-35**: When a house shifts off its foundation, a heavy body resting on its roof moves
+  with it by the shift. A body the moved walls would overlap is pushed ahead by the shift. One
+  clear of the house stays put. None ends inside the moved house.
 
 ## Simplifications / out of scope
 
@@ -467,6 +484,9 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v2.14 (2026-12-14, Phase 11 slice C part 2): a house that shifts carries or pushes the heavy
+  bodies on and against it (DEB-35). Found when a torn roof section left on a shifted house's
+  roof was pushed out through it (`check-passthrough --full`).
 - v2.13 (2026-12-14, Phase 11 slice C part 2): tree debris (Spec 15 v1.2): twigs, branches, tops
   and fallen trees; heavy bodies of more than one box; a hinged body.
 - v2.12 (2026-12-11, Phase 11 slice P): pieces handed in from the detail zone, caught up

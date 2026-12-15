@@ -373,5 +373,30 @@ Tried and not kept:
 - `inSweep` reusing the cached pose: it runs after Rapier's step, where the cache is a step old
   (the fingerprint changed).
 
+**Buy-back, round 3: the shifted-house bug fixed, then soft CCD only for trees.**
+- **The bug.** When a house's anchorage fails, the damage model shifts it 2 m downwind in one
+  step (DOD 5). The heavy world rebuilt its colliders at the new place, around bodies lying on
+  it. A roof section left on house #1900's roof ended up 0.26 m inside it and was pushed out
+  through the roof.
+- **The fix** (Spec 04 v2.14, DEB-35): the house's shift now carries the heavy bodies touching
+  it, and pushes ahead by the same shift the ones its walls and roof swept over or now overlap.
+  A hinged tree isn't moved.
+- **Then** tree bodies use soft CCD only (Spec 15 v1.3, decision 15).
+- **Checks:** `check-passthrough --full` none in 4.60 M piece-steps; `--detail` none.
+  `verify:fast` 357/357 (TERR-13, a timing ratio, failed once at load 4.6 and passed alone).
+
+`bench:ab` against 47c9cec (before tree debris):
+
+| | before | after | change |
+|---|---|---|---|
+| `ef4-town` total | 6.12 | 6.60 | +8% |
+| `ef4-town` heavy | 2.53 | 2.93 | **+16%** |
+| `detail-core` total | 16.63 | 16.24 | −2% |
+| `detail-core` heavy | 1.75 | 1.84 | +5% |
+
+New fingerprints: `ef4-town` 8e3aa703, `detail-core` 511596aa. Both scene totals are inside rule
+9's 10%, but `ef4-town`'s heavy section is still flagged (+0.4 ms/step: about 130 thrown tops
+awake in the EF4 core). Flagged for the user.
+
 Not yet: part 2b (detail-zone and lab trees as Rapier bodies; TREE-07's detailed-house contact
 clause) and 2c (low-tier impostors).
