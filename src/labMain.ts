@@ -20,6 +20,8 @@ import { allFailures } from "./core/damage/building";
 import type { FailureRecord } from "./core/damage/types";
 import { msToMph } from "./core/wind/efScale";
 import { createRenderer } from "./render/renderer";
+import { clearView } from "./render/viewClear";
+import type { Vec3 } from "./core/math/vec";
 import type { MemberStyle } from "./render/detailLayer";
 import type { DebrisRecorder, DebrisRecording } from "./sim/debrisRecorder";
 import { createLab, roofWind, standoffFrom } from "./sim/lab";
@@ -344,8 +346,14 @@ async function build(r?: ReplaySpec, send = false): Promise<void> {
 
 function frameCamera(): void {
   const span = Math.ceil(Math.sqrt(ui.houses)) * LAB.lotSpacing;
+  // Past the lots' trees (Spec 13 v1.2, LAB-21): the block center, at eave height.
+  const stand = lab.sim.world.trees;
+  const setView = (eye: Vec3, target: Vec3) => {
+    const v = stand ? clearView(eye, target, { x: 0, y: 3, z: 0 }, stand.specs, (i) => stand.states[i]!.mode === "standing") : { eye, target };
+    view.setView(v.eye, v.target);
+  };
   if (lab.wind.kind === "steady") {
-    view.setView({ x: -22 - 0.6 * span, y: 12 + 0.45 * span, z: 26 + 0.8 * span }, { x: 0, y: 2.5, z: 0 });
+    setView({ x: -22 - 0.6 * span, y: 12 + 0.45 * span, z: 26 + 0.8 * span }, { x: 0, y: 2.5, z: 0 });
     return;
   }
   // Look back up the track from beyond the block, so the tornado approaches in view.
@@ -353,7 +361,7 @@ function frameCamera(): void {
   const v = Math.hypot(s.velocity.x, s.velocity.z) || 1;
   const dir = { x: s.velocity.x / v, z: s.velocity.z / v };
   const back = 70 + (ui.houses > 1 ? span : 0);
-  view.setView({ x: dir.x * back - dir.z * 20, y: 5, z: dir.z * back + dir.x * 20 }, { x: -dir.x * 10, y: 24, z: -dir.z * 10 });
+  setView({ x: dir.x * back - dir.z * 20, y: 5, z: dir.z * back + dir.x * 20 }, { x: -dir.x * 10, y: 24, z: -dir.z * 10 });
 }
 
 // --- Recording and files ---------------------------------------------------

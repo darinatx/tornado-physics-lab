@@ -581,3 +581,34 @@ describe("Spec 13 v0.9: construction mix", () => {
     lab.dispose();
   });
 });
+
+describe("Spec 13 v1.2: start view and trees", () => {
+  test("LAB-21: the start view's line to the block clears every standing tree; with none in the way it is the plain framing", async () => {
+    const { clearView, treeBlocks } = await import("../../src/render/viewClear");
+    const { makeTree } = await import("../../src/core/trees/tree");
+    const { createRng } = await import("../../src/sim/rng");
+    const subject = { x: 0, y: 3, z: 0 };
+    const eye = { x: 70, y: 5, z: 20 };
+    const target = { x: -10, y: 24, z: 0 };
+    // No trees: unchanged.
+    expect(clearView(eye, target, subject, [])).toEqual({ eye, target });
+    // A tree on the line: the view turns the least it must, and its line then clears it.
+    const oak = { ...makeTree(0, 35, 10, "hardwood", "lot", createRng(7)), x: 35, z: 10, height: 15, crownWidth: 10 };
+    expect(treeBlocks(oak, eye, subject)).toBe(true);
+    const v = clearView(eye, target, subject, [oak]);
+    expect(treeBlocks(oak, v.eye, subject)).toBe(false);
+    expect(Math.hypot(v.eye.x - subject.x, v.eye.z - subject.z)).toBeCloseTo(Math.hypot(eye.x, eye.z), 6);
+    // A fallen tree doesn't count.
+    expect(clearView(eye, target, subject, [oak], () => false)).toEqual({ eye, target });
+    // The lab's own lots (seed 3, neighborhood): from any side, a clear line.
+    const lab = await createLab(setup({ houses: 4, surroundings: "neighborhood" }), calm);
+    const specs = lab.sim.world.trees!.specs;
+    for (let k = 0; k < 12; k++) {
+      const a = (k * Math.PI) / 6;
+      const e = { x: 70 * Math.cos(a), y: 5, z: 70 * Math.sin(a) };
+      const c = clearView(e, target, subject, specs);
+      expect(specs.some((t) => treeBlocks(t, c.eye, subject))).toBe(false);
+    }
+    lab.dispose();
+  }, 60000);
+});
