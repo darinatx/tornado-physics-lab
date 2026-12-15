@@ -24,7 +24,7 @@ describe("Spec 21 — quality tiers", () => {
       expect(src, f).not.toMatch(/QUALITY_TIERS|render\/quality|from "\.\.\/render|from "\.\.\/\.\.\/render/);
     }
     // The tier settings are all drawing knobs.
-    for (const t of TIER_ORDER) expect(Object.keys(QUALITY_TIERS[t]).sort()).toEqual(["bakeEvery", "costShare", "dustCap", "marchSteps", "pixelRatioCap", "volumeScale"]);
+    for (const t of TIER_ORDER) expect(Object.keys(QUALITY_TIERS[t]).sort()).toEqual(["bakeEvery", "costShare", "dustCap", "marchSteps", "pixelRatioCap", "treeDetail", "volumeScale"]);
   });
 
   test("MOB-11: High is today's picture; each lower tier lowers or keeps every setting", () => {
@@ -34,6 +34,7 @@ describe("Spec 21 — quality tiers", () => {
     expect(h.marchSteps).toBe(1);
     expect(h.bakeEvery).toBe(1);
     expect(h.dustCap).toBe(RENDER.tracerCap);
+    expect(h.treeDetail).toBe(2); // the tree shapes before Spec 15 v1.6
     const renderer = readFileSync("src/render/renderer.ts", "utf8");
     expect(renderer).toMatch(/QUALITY_TIERS\.high\.pixelRatioCap/);
     const storm = readFileSync("src/render/storm/stormLayer.ts", "utf8");
@@ -46,6 +47,7 @@ describe("Spec 21 — quality tiers", () => {
       expect(b.marchSteps).toBeLessThanOrEqual(a.marchSteps);
       expect(b.bakeEvery).toBeGreaterThanOrEqual(a.bakeEvery); // bakes less often
       expect(b.dustCap).toBeLessThanOrEqual(a.dustCap);
+      expect(b.treeDetail).toBeLessThanOrEqual(a.treeDetail);
       expect(b.costShare).toBeLessThan(a.costShare);
     }
   });

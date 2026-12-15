@@ -151,14 +151,27 @@ export const QUALITY_TIERS = {
     bakeEvery: 1,
     /** Dust tracers drawn at most (RENDER.tracerCap at High). */
     dustCap: 40_000,
+    /** Tree shapes: index into TREE_SHAPES (Spec 15 v1.6). */
+    treeDetail: 2,
     /** Frame cost as a share of High's, for the frame test: the storm's GPU time per frame
      *  measured at a phone's size (750 × 1624 drawn at High) on a laptop GPU, Phase 10's
      *  profiling slice (High 19.9 ms, Medium 12.7, Low 9.9). Not measured on a phone. */
     costShare: 1,
   },
-  medium: { pixelRatioCap: 1.5, volumeScale: 0.25, marchSteps: 0.75, bakeEvery: 2, dustCap: 20_000, costShare: 0.64 },
-  low: { pixelRatioCap: 1, volumeScale: 0.18, marchSteps: 0.5, bakeEvery: 3, dustCap: 10_000, costShare: 0.5 },
+  medium: { pixelRatioCap: 1.5, volumeScale: 0.25, marchSteps: 0.75, bakeEvery: 2, dustCap: 20_000, treeDetail: 1, costShare: 0.64 },
+  low: { pixelRatioCap: 1, volumeScale: 0.18, marchSteps: 0.5, bakeEvery: 3, dustCap: 10_000, treeDetail: 0, costShare: 0.5 },
 } as const;
+
+/**
+ * Tree shapes by detail level (Spec 15 v1.6, decision 20): sides of the trunk, pine crown and
+ * root plate, and the hardwood crown's octahedron subdivisions. Level 2 is High (the shapes
+ * before v1.6); lower levels draw the same trees with fewer vertices (drawing choices, no source).
+ */
+export const TREE_SHAPES = [
+  { trunkSides: 4, crownDetail: 0, pineSides: 5, plateSides: 6 },
+  { trunkSides: 5, crownDetail: 1, pineSides: 6, plateSides: 7 },
+  { trunkSides: 6, crownDetail: 1, pineSides: 7, plateSides: 8 },
+] as const;
 
 /** The governor and frame test (Spec 21). */
 export const QUALITY = {

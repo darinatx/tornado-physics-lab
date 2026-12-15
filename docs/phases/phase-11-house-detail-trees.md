@@ -482,4 +482,31 @@ No section is more than 10% slower. `detail-core`'s detail section remains over 
 budget (10.64 of 4 ms), as it was before this slice. New fingerprint: `detail-core` 64d2b99d
 (`ef4-town` unchanged, 28b8cc53).
 
-Not yet: part 2c (low-tier impostors).
+The lab's start view clears the lots' trees (Spec 13 v1.2, LAB-21): it turns about the block,
+and rises if it must, to the nearest view whose line to the block misses every standing tree.
+
+### Slice C — trees, part 2c: trees per quality tier (2026-12-14)
+
+Spec 15 v1.6 (decision 20, TREE-14), Spec 21 v1.7.
+
+**Measured first.** Phone emulation, Low, the storm layer's frame profile (queue-drained): the
+scene pass took about 0.4 ms with the town's 22,263 trees and the same without them, so on this
+laptop's GPU the trees are within noise. Their cost on a phone is their vertex count. Every tree
+was drawn in all five part meshes, its unused parts at zero size: 5.77 M vertices a frame, about
+3–6 ms of a 33 ms frame on a phone GPU at 1–2 G vertices/s (estimate; no phone to time on).
+
+Done:
+- **Each part mesh draws only the trees with that part.** Crowns by kind; a broken top or root
+  plate only once a tree fails that way. 5.77 M → 2.66 M vertices at High, the same picture.
+- **Simpler shapes at Medium and Low** (fewer sides on trunks, pine crowns and root plates; a
+  plain octahedron for hardwood crowns at Low, the shape of the physics hull): 2.50 M at
+  Medium, 1.15 M at Low (20% of before). Same trees, poses, sizes and colors; a tier swaps only
+  the shapes.
+- **No far impostors** (decision 20): at Low a tree is about 50 vertices, and an impostor would
+  add a crown texture, a shader and a per-frame near/far split of 22,000 trees on the CPU.
+
+Checked in the app (phone emulation): High looks as before; Low draws every tree, plainer.
+`verify:fast` 364/364. No sim, core or sim config change, so the benchmark scenes are untouched
+(MOB-08: fingerprints the same under every tier).
+
+Not yet: slice D.

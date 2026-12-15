@@ -1,6 +1,6 @@
 # Spec 21 — Mobile and touch
 
-Status: Approved (v1.6) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
+Status: Approved (v1.7) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
 feature reachable, scaled down on weaker devices). Technical choices are made below
 (CLAUDE.md rule 1).
 
@@ -120,6 +120,7 @@ feature (no feature is switched off): they draw it at lower resolution or with f
 | Cloud march steps (× High) | 1 | 0.75 | 0.5 |
 | Density, light and skylight bakes | every frame | every 2nd frame | every 3rd frame |
 | Dust tracers drawn (cap) | 40,000 | 20,000 | 10,000 |
+| Tree shapes (Spec 15 v1.6) | today's | fewer sides | fewer sides, plain crowns |
 
 Rain and hail are drawn inside the cloud march (there are no rain particles), so the march's
 resolution and steps scale them with the cloud. The storm's shadow on the town is part of the
@@ -351,6 +352,8 @@ Made by Claude (CLAUDE.md rule 1).
     frame 11.6 → 9.9 ms). High bakes every frame, so High is unchanged.
 
 ## Changelog
+
+- v1.7 (2026-12-14, Phase 11 slice C part 2c): tree shapes per tier (Spec 15 v1.6, TREE-14).
 
 - v1.6 (2026-12-14, BL-033): Auto stays High with a mouse, by the user's decision (the storm's
   GPU cost on desktop); wording only, no behaviour change.

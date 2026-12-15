@@ -754,3 +754,43 @@ describe("Spec 15 v1.2 — tree debris", () => {
     heavy.dispose();
   });
 });
+
+describe("Spec 15 v1.6 — drawing per tier", () => {
+  test("TREE-14: each part mesh draws only the trees with that part; every tier draws every tree with the same poses and colors, lower tiers with fewer vertices", async () => {
+    const { createTreeLayer } = await import("../../src/render/trees");
+    const { QUALITY_TIERS } = await import("../../src/config/render");
+    const { trees } = town();
+    const stand = new TreeStand(trees);
+    const n = trees.length;
+    const pines = trees.filter((t) => t.kind === "pine").length;
+    const layer = createTreeLayer();
+    layer.sync(stand, 0, false);
+    const M = layer.meshes!;
+    // Standing: a trunk and one crown each, no tops or root plates.
+    expect([M.trunk.count, M.hardwood.count, M.pine.count, M.top.count, M.plate.count]).toEqual([n, n - pines, pines, 0, 0]);
+    const high = layer.vertices();
+    expect(high).toBeLessThanOrEqual(2.7e6);
+    const snap = (k: "trunk" | "hardwood" | "pine") => Array.from(M[k].instanceMatrix.array as Float32Array);
+    const colors = (k: "trunk" | "hardwood" | "pine") => Array.from(M[k].instanceColor!.array as Float32Array);
+    const before = { trunk: snap("trunk"), hardwood: snap("hardwood"), pine: snap("pine"), colors: colors("hardwood") };
+    // Every tier: the same instances, the shapes only; fewer vertices down the tiers.
+    let prev = Infinity;
+    for (const tier of ["high", "medium", "low"] as const) {
+      layer.setDetail(QUALITY_TIERS[tier].treeDetail);
+      const v = layer.vertices();
+      expect(v).toBeLessThanOrEqual(prev);
+      prev = v;
+      for (const k of ["trunk", "hardwood", "pine"] as const) {
+        expect(M[k].geometry.attributes.position!.count).toBeGreaterThan(0);
+        expect(snap(k)).toEqual(before[k]);
+      }
+      expect(colors("hardwood")).toEqual(before.colors);
+    }
+    expect(prev).toBeLessThanOrEqual(0.45 * high);
+    // A snapped tree gets a top, an uprooted one a root plate; the others still draw nothing there.
+    Object.assign(stand.states[0]!, { mode: "snapped", dod: 4, snapZ: 3, failTime: 0, fallDir: 0 });
+    Object.assign(stand.states[1]!, { mode: "uprooted", dod: 3, failTime: 0, fallDir: 1 });
+    layer.sync(stand, 10, true);
+    expect([M.top.count, M.plate.count, M.trunk.count]).toEqual([1, 1, n]);
+  });
+});

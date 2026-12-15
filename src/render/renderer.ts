@@ -581,6 +581,7 @@ export function createRenderer(
         renderer.setSize(host.clientWidth, host.clientHeight);
       }
       dust.setCap(q.dustCap);
+      trees.setDetail(q.treeDetail);
     },
     gpuBytes() {
       return gpuTally.bytes();

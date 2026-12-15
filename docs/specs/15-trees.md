@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.5) — Phase 11 slice C. Scope agreed with the user 2026-12-10: trees in
+Status: Approved (v1.6) — Phase 11 slice C. Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
 (CLAUDE.md rule 1).
@@ -174,9 +174,21 @@ shelterbelts and groves roughen the open country around them.
 
 Trunk and crown in low-poly. The crown thins as branches go, broken trunks show stubs, and
 uprooted trees show the root plate. Standing trees lean by their computed deflection (the
-physics value, no added sway). Damage colors (Spec 06) cover trees by their DOD. Low quality
-tiers (Spec 21) draw trees with fewer polygons and impostors far away; every tree is still
-simulated and drawn.
+physics value, no added sway). Damage colors (Spec 06) cover trees by their DOD.
+
+Each part is drawn only for the trees that have it: a hardwood's crown in the hardwood crowns,
+a pine's in the pine crowns, a broken top and a root plate only once a tree has failed that
+way. Lower quality tiers (Spec 21) draw the same trees with simpler shapes (v1.6, decision 20):
+
+| Shape | High | Medium | Low |
+|---|---|---|---|
+| Trunk (sides) | 6 | 5 | 4 |
+| Hardwood crown | octahedron, subdivided once | the same | octahedron |
+| Pine crown (sides) | 7 | 6 | 5 |
+| Root plate (sides) | 8 | 7 | 6 |
+
+Every tree is still simulated and drawn at every tier, with the same pose, size and color; a
+tier changes only the shapes.
 
 ## Cost
 
@@ -201,6 +213,13 @@ The town's ~22,000 trees (about 14,800 on lots and streets) are found through a 
 roughness field re-reads a tree only when its DOD changes. The view gets the trees whose state
 or lean (beyond 1 cm or 2°) changed, as typed arrays. Measured cost: Spec 18 bench, slice C notes
 in the phase doc.
+
+Drawing (v1.6): vertices per frame for the default town's 22,263 trees (5,722 pines), all
+standing: 5.77 M before v1.6 (every part drawn for every tree, unused ones at zero size), now
+2.66 M at High (the same picture), 2.50 M at Medium and 1.15 M at Low. On this laptop's GPU the
+trees' scene-pass time is within noise (about 0.4 ms with or without them, phone emulation at
+Low); on a phone GPU at 1–2 G vertices/s, 5.8 M vertices is 3–6 ms of a 33 ms frame, so the
+vertex count is the measure here (no phone to time on, Spec 21 v1.5).
 
 Debris (v1.2): one twig and one branch piece per tree at most (the field's 3,000-piece pool
 and its skip rule hold), a heavy body only for each snapped top and each uprooted tree whose
@@ -253,6 +272,11 @@ In `src/config/trees.ts`, each with unit and source.
   pose and velocity.
 - **TREE-13**: The lab has trees on its lots by the lot rule, seeded like the town's (the same
   seed and layout give the same trees); a setup can turn them off.
+- **TREE-14**: Drawing per tier: each part mesh draws only the trees that have that part (a
+  standing tree draws its trunk and one crown); every tier draws every tree with the same
+  instance poses and colors, only the shapes differ, each lower tier's shapes having no more
+  vertices than the tier above; the default town's trees draw at most 2.7 M vertices at High and
+  at most 45% of High's at Low.
 
 ## Simplifications / out of scope
 
@@ -351,9 +375,18 @@ In `src/config/trees.ts`, each with unit and source.
     against a roof section freed under the crown, pressed between it and the rafters (33 kN·s in
     one step threw a 3.6 t tree back upright). Each holds in its world at 0–120 mph (TREE-07,
     TREE-12); both are the same revolute hinge.
+20. **Simpler shapes on the low tiers, no impostors** (v1.6, cost): measured, the town's trees
+    are within noise of the scene pass on this laptop's GPU, and their cost on a phone is their
+    vertex count. Drawing only the parts a tree has halves it at every tier with the same
+    picture; fewer sides and an unsubdivided crown take Low to 20% of before. A far impostor
+    (a camera-facing card) would save Low's last ~50 vertices a tree, at the cost of a crown
+    texture, a shader and a per-frame near/far split of 22,000 trees on the CPU. Not worth it at
+    that count.
 
 ## Changelog
 
+- v1.6 (2026-12-14, slice C part 2c): each part drawn only for the trees that have it; simpler
+  shapes at Medium and Low (decision 20, TREE-14); no far impostors.
 - v1.5 (2026-12-14, slice C part 2b): trees near detailed houses are bodies in the structure
   world, and their held contacts load members at full force (decision 17, TREE-12); lab trees
   by the lot rule (decision 18, TREE-13); each world's hinge formulation (decision 19); a top
