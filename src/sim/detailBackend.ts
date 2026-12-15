@@ -55,6 +55,13 @@ export class DetailSplit {
       const k = this.engineOfHouse.get(i);
       if (k !== undefined) parts[k]!.exit.push(i);
     }
+    // A tree goes to its house's engine (one no engine has: the first, which sends it back).
+    if (step.trees?.length)
+      for (let k = 0; k < this.k; k++) {
+        const mine = step.trees.filter((t) => (this.engineOfHouse.get(t.index) ?? 0) === k);
+        if (mine.length) parts[k]!.trees = mine;
+        else delete parts[k]!.trees;
+      }
     return parts;
   }
 }
@@ -77,6 +84,9 @@ export function mergeResults(rs: readonly DetailResult[]): DetailResult {
     dods: cat(Int32Array, (r) => r.dods),
     failures: cat(Int32Array, (r) => r.failures),
     frozen: rs.flatMap((r) => r.frozen),
+    trees: cat(Float32Array, (r) => r.trees),
+    laid: cat(Float32Array, (r) => r.laid),
+    back: rs.flatMap((r) => r.back),
     failLog: rs.flatMap((r) => r.failLog),
     ...(rs.some((r) => r.inspect) ? { inspect: rs.flatMap((r) => r.inspect ?? []) } : {}),
     townHits: rs.flatMap((r) => r.townHits),

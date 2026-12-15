@@ -27,10 +27,11 @@ import { attachedToSlab, groupsOf, solveLoadPath } from "../core/structure/loadp
 import type { Vec3 } from "../core/math/vec";
 import { msToMph } from "../core/wind/efScale";
 import { createRng } from "../core/math/rng";
-import { DEBRIS, sheet } from "../config/debris";
+import { DEBRIS, HEAVY, sheet } from "../config/debris";
 const DEBRIS_REST_SAMPLE = DEBRIS.restSampleHeight;
 import { bumpKick, flatten as flattenPiece, isSliding, stepPiece, supportHeight as supportHeightOf, wakeIfForced } from "../core/debris/piece";
 import { arrives, floorUnder, unbury } from "../core/impact/contact";
+import { slabHalf } from "../core/impact/envelope";
 import { glassThreshold } from "../core/impact/impact";
 import { FIXED_GROUPS, SLAB_DEPTH } from "./townColliders";
 import { IMPACT } from "../config/impacts";
@@ -38,6 +39,10 @@ import type { Piece } from "../core/debris/piece";
 import type { HandIn } from "../core/debris/field";
 import { tableAt } from "../core/terrain/roughness";
 import type { Terrain } from "../core/terrain/roughness";
+import { bodyPlates as treePlates } from "../core/trees/debris";
+import type { TreeBody } from "../core/trees/debris";
+import { buildTreeBody } from "./treeBody";
+import type { BuiltTree } from "./treeBody";
 
 export interface StructureFailure {
   time: number;
@@ -257,10 +262,34 @@ function closeToHouse(p: Piece, b: Building): boolean {
 }
 
 /** The shared physics world. */
+/** A tree going back to the heavy world (Spec 15 v1.5): its piece, pose and velocity. */
+export interface TreeBack {
+  id: number;
+  pos: Vec3;
+  q: [number, number, number, number];
+  vel: Vec3;
+  angVel: Vec3;
+}
+
+/** A tree body in a structure world (Spec 15 v1.5): its debris piece and the house it fell on. */
+export interface TreeRec {
+  id: number;
+  house: DetailHouse;
+  tree: TreeBody;
+  built: BuiltTree;
+  plates: BodyPlate[];
+  /** Its pose has been sent once (a sleeping tree's isn't sent again). */
+  reported: boolean;
+}
+
 export class StructureWorld {
   readonly world: RAPIER.World;
   readonly events: RAPIER.EventQueue;
   readonly houses: DetailHouse[] = [];
+  /** Tree bodies by body handle (Spec 15 v1.5). */
+  readonly trees = new Map<number, TreeRec>();
+  /** A tree's contact with a member, held since (s) and last seen (step), by "body:collider". */
+  private readonly held = new Map<string, { since: number; step: number }>();
   /** Collider handle → owning house and member. */
   readonly owner = new Map<number, { house: DetailHouse; id: number }>();
   /** Body handle → creation time (impacts are ignored while a piece separates). */
@@ -662,6 +691,7 @@ export class StructureWorld {
     for (const h of live) h.checkGroups();
     this.phase = "aero";
     for (const h of live) h.aero(wind);
+    for (const h of live) h.treeAero(wind);
     for (const h of live) h.stepLight(wind);
 
     // Houses around moving pieces: build any this world doesn't have yet (Spec 10 v0.6).
@@ -717,27 +747,40 @@ export class StructureWorld {
         const town = this.townHouseOf.get(h);
         if (town && !arrives(this.bodyContact(ob.handle), town.index, this.townPlaneOf.get(h)!, this.time)) continue;
         const m = ob.mass();
+        // A tree hits as its stem or crown (Spec 15 v1.5).
+        const part = this.trees.get(ob.handle)?.built.parts.get(oc.handle);
         const he = (oc.shape as RAPIER.Cuboid).halfExtents;
-        const d = he ? [he.x * 2, he.y * 2, he.z * 2].sort((a, b) => b - a) : [1, 0.1, 0.05];
+        const d = part ? [...part.dims].sort((a, b) => b - a) : he ? [he.x * 2, he.y * 2, he.z * 2].sort((a, b) => b - a) : [1, 0.1, 0.05];
         const thin = d[2]! < 0.02;
         const o = this.owner.get(other);
-        this.recordTownHit(this.world.getCollider(h), oc.translation(), m, (e.totalForceMagnitude() * STRUCT_DT) / Math.max(m, 1e-6), d as [number, number, number], thin ? "sheet" : d[0]! > 4 * d[1]! ? "rod" : "compact", o ? o.house.framing.members[o.id]!.kind : "debris");
+        this.recordTownHit(this.world.getCollider(h), oc.translation(), m, (e.totalForceMagnitude() * STRUCT_DT) / Math.max(m, 1e-6), d as [number, number, number], part ? part.family : thin ? "sheet" : d[0]! > 4 * d[1]! ? "rod" : "compact", o ? o.house.framing.members[o.id]!.kind : part ? "tree" : "debris");
       }
+      // A tree's contact held past the impact loads at its full force (Spec 09 v0.23): its
+      // resting weight is a sustained load, not an impulse.
+      const tree = bodies.find((b) => b && this.trees.has(b.handle));
       for (const [h, sign] of pairs) {
         const o = this.owner.get(h);
         if (!o) continue;
         const m = o.house.framing.members[o.id]!;
+        let k = 1;
+        if (tree) {
+          const key = `${tree.handle}:${h}`;
+          const was = this.held.get(key);
+          const since = was && was.step >= this.stepCount - 1 ? was.since : this.time;
+          this.held.set(key, { since, step: this.stepCount });
+          if (this.time - since >= IMPACT_DURATION - 1e-9) k = 1 / soften;
+        }
         // Glass breaks by the hit's momentum (Spec 10 IMP-21): J = F·dt, p = J / (1 + e).
         if (m.kind === "pane" && o.house.isAttached(o.id)) {
           const other = this.world.getCollider(h === e.collider1() ? e.collider2() : e.collider1());
           const ob = other?.parent();
           if (ob && ob.isDynamic()) glassHits.push([o.house, o.id, (e.totalForceMagnitude() * STRUCT_DT) / 1.1, other!]);
         }
-        if (mag < 5 * m.mass * GRAVITY) continue;
-        // A hit on resting rubble brings it back to life.
+        if (mag * k < 5 * m.mass * GRAVITY) continue;
+        // A hit on resting rubble brings it back to life (a tree's held weight isn't a hit).
         const r = o.house.rubbleHandleOf(o.id);
-        if (r !== null) hitRubble.push([o.house, r]);
-        o.house.addContact(o.id, sign * dir.x, sign * dir.y, sign * dir.z);
+        if (r !== null && k === 1) hitRubble.push([o.house, r]);
+        o.house.addContact(o.id, sign * k * dir.x, sign * k * dir.y, sign * k * dir.z);
       }
     });
     for (const [h, r] of hitRubble) h.wakeRubble(r);
@@ -749,6 +792,7 @@ export class StructureWorld {
       const thin = om ? Math.min(...om.shapes.map((sh) => Math.min(...sh.size))) < 0.02 && (other.parent()?.numColliders() ?? 1) <= 3 : false;
       h.hitGlass(id, p, thin ? "sheet" : "compact");
     }
+    if (this.held.size && this.stepCount % 60 === 0) for (const [key, v] of this.held) if (v.step < this.stepCount - 1) this.held.delete(key);
     this.time += STRUCT_DT;
     this.stepCount++;
   }
@@ -2502,10 +2546,99 @@ export class DetailHouse {
     return Math.abs(l.x) < (b.width + td) / 2 && Math.abs(l.z) < (b.depth + td) / 2;
   }
 
-  /** Loose bodies and light pieces still moving. */
+  /** Tree bodies that fell or were thrown onto this house (Spec 15 v1.5), by body handle. */
+  readonly trees = new Map<number, TreeRec>();
+  /** Trees laid as it froze: [piece id, px, py, pz, qx, qy, qz, qw] × k, until collected. */
+  readonly laid: number[] = [];
+  private treeTick = 0;
+
+  /** A tree body in this house's world: debris piece `id`, at its pose. */
+  addTree(id: number, tree: TreeBody, pose: { pos: Vec3; q: readonly [number, number, number, number]; vel: Vec3; angVel: Vec3 }): void {
+    const built = buildTreeBody(this.sw.world, tree, pose, { friction: REST_FRICTION, restitution: 0.1, softCcd: SOFT_CCD_M, threshold: 500, hooks: false, joint: "impulse" });
+    const rec: TreeRec = { id, house: this, tree, built, plates: treePlates(tree), reported: false };
+    this.trees.set(built.body.handle, rec);
+    this.sw.trees.set(built.body.handle, rec);
+  }
+
+  /** The wind on its trees' plates (Spec 15 v1.2's plates). A sleeping one wakes when what held
+   *  it up is gone (Rapier doesn't wake a body for a removed collider). */
+  treeAero(wind: WindSource): void {
+    if (!this.trees.size) return;
+    const check = this.treeTick++ % DETAIL.rubbleWindEvery === 0;
+    for (const rec of this.trees.values()) {
+      const body = rec.built.body;
+      if (body.isSleeping()) {
+        if (check && !this.sw.hasSupport(body)) body.wakeUp();
+        continue;
+      }
+      body.resetForces(false);
+      body.resetTorques(false);
+      const r = body.rotation();
+      const com = body.worldCom();
+      const { force: F, torque: T } = rigidAero({ t: body.translation(), q: [r.x, r.y, r.z, r.w], com, v: body.linvel(), w: body.angvel() }, rec.plates, (p) => wind.at(p), null, this.plateForces);
+      body.addForce(F, false);
+      body.addTorque(T, false);
+    }
+  }
+
+  /** Poses of its trees that moved (or are new): [id, px, py, pz, qx, qy, qz, qw] × k. */
+  treePoses(out: number[]): void {
+    for (const rec of this.trees.values()) {
+      const body = rec.built.body;
+      if (rec.reported && body.isSleeping()) continue;
+      rec.reported = true;
+      const t = body.translation();
+      const r = body.rotation();
+      out.push(rec.id, t.x, t.y, t.z, r.x, r.y, r.z, r.w);
+    }
+  }
+
+  /** Lay its trees where they lie (into `laid`) and take them out of the world. */
+  private layTrees(): void {
+    for (const rec of [...this.trees.values()]) {
+      const body = rec.built.body;
+      const t = body.translation();
+      const r = body.rotation();
+      this.laid.push(rec.id, t.x, t.y, t.z, r.x, r.y, r.z, r.w);
+      this.removeTree(rec);
+    }
+  }
+
+  /** Free trees (thrown tops) gone beyond the house's reach (top length + HEAVY.houseReach from
+   *  its slab, as they were sent): out of the world, into `out` for the heavy world. */
+  treesAway(out: TreeBack[]): void {
+    const b = this.building;
+    const hs = slabHalf(b);
+    for (const rec of [...this.trees.values()]) {
+      if (rec.tree.hinge) continue;
+      const body = rec.built.body;
+      const c = body.worldCom();
+      const l = qrot(qconj(this.houseQ), { x: c.x - b.x, y: 0, z: c.z - b.z });
+      const d = Math.hypot(Math.max(Math.abs(l.x) - hs.x, 0), Math.max(Math.abs(l.z) - hs.z, 0));
+      if (d <= rec.tree.stemLen + HEAVY.houseReach) continue;
+      const t = body.translation();
+      const r = body.rotation();
+      const v = body.linvel();
+      const w = body.angvel();
+      out.push({ id: rec.id, pos: { x: t.x, y: t.y, z: t.z }, q: [r.x, r.y, r.z, r.w], vel: { x: v.x, y: v.y, z: v.z }, angVel: { x: w.x, y: w.y, z: w.z } });
+      this.removeTree(rec);
+    }
+  }
+
+  private removeTree(rec: TreeRec): void {
+    const handle = rec.built.body.handle;
+    this.trees.delete(handle);
+    this.sw.trees.delete(handle);
+    this.sw.forgetBody(handle);
+    this.sw.world.removeRigidBody(rec.built.body);
+    if (rec.built.anchor) this.sw.world.removeRigidBody(rec.built.anchor);
+  }
+
+  /** Loose bodies, light pieces and trees still moving. */
   get movingGroups(): number {
     let n = 0;
     for (const [h] of this.groupBodies) if (!this.sw.world.getRigidBody(h).isSleeping()) n++;
+    for (const rec of this.trees.values()) if (!rec.built.body.isSleeping()) n++;
     for (const { piece } of this.light.values()) if (!piece.resting) n++;
     return n;
   }
@@ -2521,7 +2654,7 @@ export class DetailHouse {
       const v = Math.hypot(piece.vel.x, piece.vel.y, piece.vel.z);
       if (v >= DETAIL.creepSpeed || (!piece.grounded && !this.sw.lightSupported(piece))) return true;
     }
-    for (const [handle] of this.groupBodies) {
+    for (const handle of [...this.groupBodies.keys(), ...this.trees.keys()]) {
       const body = world.getRigidBody(handle);
       if (body.isSleeping()) continue;
       const v = body.linvel();
@@ -2536,6 +2669,7 @@ export class DetailHouse {
     if (this.frozen) return;
     if (!this.complete) this.build(Infinity);
     this.frozenPose = this.framing.members.map((m) => this.memberPose(m.id));
+    this.layTrees();
     for (const [h] of this.groupBodies) this.removeBody(this.sw.world.getRigidBody(h));
     for (const [h] of this.rubble) this.removeBody(this.sw.world.getRigidBody(h));
     this.groupBodies.clear();

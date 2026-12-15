@@ -277,7 +277,7 @@ export class DebrisField {
    * `lay` puts it straight into the permanent debris field where it lies (an uprooted tree whose
    * fall reaches nothing). The rest join the pool like any spawn (the cap's rules apply).
    */
-  shedTree(kind: DebrisKind, def: DebrisKindDef, pos: Vec3, q: Q, time: number, represents: number, source: number, o: { body?: TreeBody; lay?: boolean; angVel?: Vec3 } = {}): Piece {
+  shedTree(kind: DebrisKind, def: DebrisKindDef, pos: Vec3, q: Q, time: number, represents: number, source: number, o: { body?: TreeBody; lay?: boolean; angVel?: Vec3; detail?: boolean } = {}): Piece {
     const { body, lay } = o;
     const p = this.makePiece({ id: source, x: pos.x, z: pos.z } as Building, kind, def, { ...pos }, q, DEBRIS_COLORS[kind] ?? 0x5b4636, represents, time);
     if (body) p.tree = body;
@@ -294,7 +294,8 @@ export class DebrisField {
     if (body && this.isHeavy(p)) {
       p.rigid = true;
       this.pieces.push(p);
-      this.heavy!.take(p, { id: source, x: pos.x, z: pos.z } as Building, time);
+      // A body in a detail zone's structure world (Spec 15 v1.5): the sim keeps its pose.
+      if (!o.detail) this.heavy!.take(p, { id: source, x: pos.x, z: pos.z } as Building, time);
       return p;
     }
     this.add(p);

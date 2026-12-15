@@ -17,14 +17,24 @@ import type { TreeState } from "../core/trees/load";
 import { compact, HEAVY } from "../config/debris";
 import { createRng } from "./rng";
 import type { TreeHit, TreeStand } from "./trees";
+import type { DetailTree } from "./detailZone";
+import type { Piece } from "../core/debris/piece";
 
 type Q = [number, number, number, number];
 
 /** The tree view's resting angle for a laid tree (rad; Spec 15 decision 10). */
 const LAID = (82 * Math.PI) / 180;
 
-/** One tree event's debris. `near` gives the houses near a point (the town's grid). */
-export function shedTreeDebris(field: DebrisField, stand: TreeStand, h: TreeHit, near: (x: number, z: number) => readonly Building[]): void {
+/** Where trees near detailed houses go (Spec 15 v1.5): a detailed house's index (undefined for
+ *  a house the detail zone doesn't have), and the engine's queue. */
+export interface TreeRoute {
+  index(b: Building): number | undefined;
+  send(t: DetailTree, p: Piece): void;
+}
+
+/** One tree event's debris. `near` gives the houses near a point (the town's grid); `detail`
+ *  sends a body that reaches a detailed house to its structure world. */
+export function shedTreeDebris(field: DebrisField, stand: TreeStand, h: TreeHit, near: (x: number, z: number) => readonly Building[], detail?: TreeRoute): void {
   const i = h.index;
   const t = stand.specs[i]!;
   const st = stand.states[i]!;
@@ -43,7 +53,11 @@ export function shedTreeDebris(field: DebrisField, stand: TreeStand, h: TreeHit,
   const q = upright(dir);
   if (h.event === "snapped") {
     const body = topBody(i, t, st);
-    field.shedTree("treeTop", bodyDef("Tree top", body), { x: t.x, y: st.snapZ, z: t.z }, q, h.time, 1, src, { body });
+    const pos = { x: t.x, y: st.snapZ, z: t.z };
+    // Near a detailed house it could reach: a body in that house's world.
+    const to = detail ? nearestWithin(t, body.stemLen + HEAVY.houseReach, near, (b) => detail.index(b) !== undefined) : null;
+    const p = field.shedTree("treeTop", bodyDef("Tree top", body), pos, q, h.time, 1, src, { body, detail: to !== null });
+    if (to && p.rigid) detail!.send({ index: detail!.index(to)!, id: p.id, body, pos: { ...pos }, q: [...q], vel: { x: 0, y: 0, z: 0 }, angVel: { x: 0, y: 0, z: 0 } }, p);
     return;
   }
   const body = fallenBody(i, t, st);
@@ -52,11 +66,17 @@ export function shedTreeDebris(field: DebrisField, stand: TreeStand, h: TreeHit,
   const at = { x: t.x + rp * d.x, y: 0, z: t.z + rp * d.z };
   // The hinge axis: up × fall, the body's z.
   const axis = { x: d.z, y: 0, z: -d.x };
-  if (fallReaches(t, st, at, near)) {
+  const reached = fallReach(t, st, at, near);
+  if (reached.length) {
     body.hinge = { at, axis };
     // Tipping over as a wall panel does (Spec 04 v2.4): its top moving at HEAVY.toppleSpeed.
     const w = HEAVY.toppleSpeed / t.height;
-    field.shedTree("fallenTree", bodyDef("Fallen tree", body), { x: t.x, y: 0, z: t.z }, q, h.time, 1, src, { body, angVel: { x: axis.x * w, y: 0, z: axis.z * w } });
+    const angVel = { x: axis.x * w, y: 0, z: axis.z * w };
+    // Onto a detailed house: a body in its world.
+    const to = detail ? reached.find((b) => detail.index(b) !== undefined) : undefined;
+    const pos = { x: t.x, y: 0, z: t.z };
+    const p = field.shedTree("fallenTree", bodyDef("Fallen tree", body), pos, q, h.time, 1, src, { body, angVel, detail: to !== undefined });
+    if (to && p.rigid) detail!.send({ index: detail!.index(to)!, id: p.id, body, pos: { ...pos }, q: [...q], vel: { x: 0, y: 0, z: 0 }, angVel }, p);
     return;
   }
   // Laid where the topple puts it: turned about the hinge by the view's resting angle.
@@ -70,6 +90,13 @@ export function shedTreeDebris(field: DebrisField, stand: TreeStand, h: TreeHit,
  * fall from the hinge, flat, TREE_DEBRIS.reachMargin wider) overlap a house's slab footprint.
  */
 export function fallReaches(t: TreeSpec, st: Pick<TreeState, "fallDir">, at: Vec3, near: (x: number, z: number) => readonly Building[]): boolean {
+  return fallReach(t, st, at, near, true).length > 0;
+}
+
+/** The houses an uprooted tree's fall reaches (as `fallReaches`), in the order found; only the
+ *  first with `first`. */
+export function fallReach(t: TreeSpec, st: Pick<TreeState, "fallDir">, at: Vec3, near: (x: number, z: number) => readonly Building[], first = false): Building[] {
+  const out: Building[] = [];
   const d = { x: Math.cos(st.fallDir), z: Math.sin(st.fallDir) };
   const m = TREE_DEBRIS.reachMargin;
   const H = t.height;
@@ -92,10 +119,37 @@ export function fallReaches(t: TreeSpec, st: Pick<TreeState, "fallDir">, at: Vec
       const hs = slabHalf(b);
       // The slab's axes in world: local x = (cos yaw, −sin yaw), local z = (sin yaw, cos yaw).
       const u = { x: Math.cos(b.yaw), z: -Math.sin(b.yaw) };
-      for (const bx of boxes) if (rectsOverlap(bx.c, d, bx.a, bx.b, { x: b.x, z: b.z }, u, hs.x, hs.z)) return true;
+      if (boxes.some((bx) => rectsOverlap(bx.c, d, bx.a, bx.b, { x: b.x, z: b.z }, u, hs.x, hs.z))) {
+        out.push(b);
+        if (first) return out;
+      }
     }
   }
-  return false;
+  return out;
+}
+
+/** The nearest house (by its slab) within `reach` of a point, among those `ok` accepts. */
+function nearestWithin(p: { x: number; z: number }, reach: number, near: (x: number, z: number) => readonly Building[], ok: (b: Building) => boolean): Building | null {
+  let best: Building | null = null;
+  let bd = reach;
+  const seen = new Set<Building>();
+  // The grid's cells hold the houses within 3 m of them: look in the cells around, 25 m apart.
+  for (let i = -2; i <= 2; i++)
+    for (let j = -2; j <= 2; j++)
+      for (const b of near(p.x + i * 25, p.z + j * 25)) {
+        if (seen.has(b) || !ok(b)) continue;
+        seen.add(b);
+        const hs = slabHalf(b);
+        const dx = p.x - b.x;
+        const dz = p.z - b.z;
+        const c = Math.cos(b.yaw);
+        const sn = Math.sin(b.yaw);
+        const lx = dx * c - dz * sn;
+        const lz = dx * sn + dz * c;
+        const d = Math.hypot(Math.max(Math.abs(lx) - hs.x, 0), Math.max(Math.abs(lz) - hs.z, 0));
+        if (d < bd) (bd = d), (best = b);
+      }
+  return best;
 }
 
 /** Two rectangles in the plane (center, unit axis, half lengths along it and across) overlap. */

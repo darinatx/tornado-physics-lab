@@ -422,5 +422,64 @@ mass kept, still thrown downwind. Checks: `check-passthrough --full` none in 4.6
 No section is more than 10% slower: part 2a's cost is bought back. New fingerprints: `ef4-town`
 28b8cc53, `detail-core` 78d95de5.
 
-Not yet: part 2b (detail-zone and lab trees as Rapier bodies; TREE-07's detailed-house contact
-clause) and 2c (low-tier impostors).
+### Slice C — trees, part 2b: trees in the detail zone and the lab (2026-12-14)
+
+Spec 15 v1.5 (decisions 17–19, TREE-12, TREE-13), Spec 09 v0.23 (a tree's held contact loads at
+full force).
+
+- **One builder for a tree body** (`src/sim/treeBody.ts`): stem and crown hull, the one-hull
+  rule and the hinge, shared by the heavy world and the structure worlds. The heavy world's
+  results are unchanged (`ef4-town` keeps fingerprint 28b8cc53).
+- **Routing.** An uprooted tree whose fall reaches a detailed house, or a top snapped within its
+  length + 10 m of one, is a body in that house's structure world. Its piece stays in the
+  field with the pose the engine returns each detail step, so the view, the mass ledger and the
+  pass-through probes see it. It is laid where it lies when the house freezes. A top thrown
+  beyond the house's reach goes back to the heavy world with its pose and velocity, as does a
+  tree sent to a house that has frozen.
+- **Held weight.** A tree's contact held past 0.1 s loads the members under it at full force.
+  It doesn't count as a hit on rubble, so it doesn't keep waking the rubble under it.
+- **The hinge per world (decision 19).** In a structure world the multibody hinge blew up: a
+  roof section freed under the crown, pressed between it and the rafters, threw a 3.6 t tree
+  back upright with 33 kN·s in one step. A plain tree on a loose slab didn't reproduce it, in
+  either joint. The impulse hinge holds there at 0, 30, 80 and 120 mph. The heavy world keeps
+  the multibody joint, because its impulse joint blew up against house planes.
+- **Lab trees.** The lab's lots get trees by the town's lot rule. They aren't placed on the
+  donors' lots, and each lot draws its own, so the block's trees don't depend on the donors. A
+  Trees checkbox in the lab's setup turns them off, and the lab view draws them.
+
+Tests: TREE-12 (in 30 mph wind, an oak that goes over onto a detailed house fails 67
+connections the same house holds with no tree; it comes to rest on the house about 39° from
+vertical, held by its crown hull as in part 2a; no pass-through; laid at freeze), TREE-12
+routing of tops and hand-back, TREE-13 (lab trees by the lot rule, deterministic, off by
+setup).
+
+Checks: `verify:fast` 362/362 (the trace misses only slice D's HSE-09/10/12/13 and
+TREE-04/05). `check-passthrough --detail` found none in 0.55 M piece-steps; `--full` none in
+4.60 M. A headless EF4 lab pass brought down 116 of the block's 139 lot trees; one went to the
+lab house's world, with no pass-through. In the bench's `detail-core` scene, 15 trees go into
+the zone.
+
+**Cost.** The first `bench:ab` flagged `detail-core`'s detail section at +13%, the scene at +10%. Two causes:
+- Thrown tops stayed in the structure world, flying at 30–65 m/s, until their house froze. The
+  hand-back above fixed that.
+- A resting tree's held weight counted as a hit on rubble every step. That kept whole piles of
+  rubble, and the trees on them, awake.
+
+The rest is the trees' damage itself: the 12 houses end with 34% more connection failures and
+about 47% more loose groups. Turning the trees' wind off changes nothing, so it isn't sleep.
+Turning their loads off costs more (the intact houses keep many member contacts under them).
+
+`bench:ab` against 375a3af (machine busy, load 2.2–4.1):
+
+| | before | after | change |
+|---|---|---|---|
+| `ef4-town` total | 6.28 | 6.28 | +0% |
+| `detail-core` total | 14.72 | 15.71 | +7% |
+| `detail-core` detail | 9.75 | 10.64 | +9% |
+| `detail-core` heavy | 1.73 | 1.73 | −0% |
+
+No section is more than 10% slower. `detail-core`'s detail section remains over its Spec 18
+budget (10.64 of 4 ms), as it was before this slice. New fingerprint: `detail-core` 64d2b99d
+(`ef4-town` unchanged, 28b8cc53).
+
+Not yet: part 2c (low-tier impostors).

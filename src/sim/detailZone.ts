@@ -22,12 +22,13 @@ import { CITY, streetRowOf } from "./city";
 import { LOCAL_NORMALS } from "../core/damage/layout";
 import { buildTownColliders, townCopy } from "./townColliders";
 import type { TownState } from "./townColliders";
+import type { TreeBody } from "../core/trees/debris";
 
 /** Validation scripts only: give each detailed house its own physics world (no neighbor hits),
  *  to measure how much a street row's shared debris adds to the damage. */
 export const detailOptions = { worldPerHouse: false };
 import { DetailHouse, StructureWorld } from "./structureWorld";
-import type { HandOff, OpenedBox, TownHit } from "./structureWorld";
+import type { HandOff, OpenedBox, TownHit, TreeBack } from "./structureWorld";
 import type { WindSource } from "./structureWorld";
 
 /** Houses entering and leaving the zone this detail step (indices into the building list). */
@@ -132,6 +133,8 @@ export interface DetailStep {
   town?: TownState[];
   /** Houses whose connection loads to send back (Spec 13 member inspector). */
   inspect?: readonly number[];
+  /** Trees falling or thrown onto detailed houses (Spec 15 v1.5): bodies in their worlds. */
+  trees?: DetailTree[];
   /** The town's debris hitting detailed houses (Spec 10 slice B): pane breaks and wall pushes. */
   debrisHits?: { index: number; surface: string; component: number; face: number; broke: boolean; perforated?: boolean; force: number; coverTorn?: boolean; sidingTorn?: boolean; at?: Vec3 }[];
 }
@@ -147,6 +150,20 @@ export interface DetailLaunch {
   spin: Vec3;
   axis?: Vec3;
 }
+
+/** A tree body for detailed house `index`'s world (Spec 15 v1.5): its debris piece `id`. */
+export interface DetailTree {
+  index: number;
+  id: number;
+  body: TreeBody;
+  pos: Vec3;
+  q: [number, number, number, number];
+  vel: Vec3;
+  angVel: Vec3;
+}
+
+/** Tree poses per detail step: [piece id, px, py, pz, qx, qy, qz, qw] × k. */
+export const TREE_POSE_STRIDE = 8;
 
 /** What changed in one detail step. */
 export interface DetailResult {
@@ -171,6 +188,12 @@ export interface DetailResult {
   opened: OpenedBox[];
   /** Far light pieces handed to the town's debris field this step (Spec 09 v0.22), in order. */
   handed: HandOff[];
+  /** Tree bodies that moved or arrived (Spec 15 v1.5), and those laid as their house froze. */
+  trees: Float32Array;
+  laid: Float32Array;
+  /** Trees for the heavy world: thrown beyond their house's reach, or sent to a house the
+   *  engine no longer simulates. */
+  back: TreeBack[];
   /** Wall-clock time the step took (ms), for the status line (not part of the results). */
   ms: number;
   /** Wall-clock time of the costliest physics group's step (ms; not part of the results). */
@@ -395,6 +418,13 @@ export class DetailEngine {
     }
     // Launches (Spec 12), for the houses this engine has.
     for (const l of msg.launches ?? []) this.houses.get(l.index)?.launch(l.members, l.center, l.vel, l.spin, l.axis);
+    // Trees onto detailed houses (Spec 15 v1.5); one whose house has frozen goes back.
+    const back: TreeBack[] = [];
+    for (const t of msg.trees ?? []) {
+      const h = this.houses.get(t.index);
+      if (!h || h.frozen) back.push({ id: t.id, pos: t.pos, q: t.q, vel: t.vel, angVel: t.angVel });
+      else h.addTree(t.id, t.body, t);
+    }
     let groupMs = 0;
     const townHits: TownHit[] = [];
     const opened: OpenedBox[] = [];
@@ -417,6 +447,8 @@ export class DetailEngine {
 
     const dods: number[] = [];
     const failures: number[] = [];
+    const trees: number[] = [];
+    const laid: number[] = [];
     const frozen: { index: number; undamaged: boolean }[] = [];
     const failLog: DetailResult["failLog"] = [];
     for (const [i, h] of this.houses) {
@@ -436,6 +468,8 @@ export class DetailEngine {
         for (const m of h.framing.members) if (h.lost[m.id]) push(i, h, m.id);
       }
       h.lightPoses(i, poses);
+      h.treesAway(back);
+      h.treePoses(trees);
       this.seen.set(i, now);
       // Survey when anything changed.
       const nf = h.failures.length;
@@ -476,6 +510,7 @@ export class DetailEngine {
       if (h.releasedAt !== null && (!moved || creeping)) {
         h.freeze();
         frozen.push({ index: i, undamaged: h.failures.length === 0 && !h.lost.some(Boolean) });
+        laid.push(...h.laid.splice(0));
       }
     }
     // A group whose houses have all frozen has nothing left to simulate.
@@ -490,7 +525,7 @@ export class DetailEngine {
       if (!h) continue;
       inspect.push({ house: i, loads: h.conLoad.slice(), attached: Uint8Array.from(h.framing.members, (m) => (h.isAttached(m.id) ? 1 : 0)) });
     }
-    return { n: msg.n, poses: new Float32Array(poses), dods: new Int32Array(dods), frozen, failures: new Int32Array(failures), failLog, townHits, opened, handed, ms: performance.now() - t0, groupMs, ...(inspect.length ? { inspect } : {}) };
+    return { n: msg.n, poses: new Float32Array(poses), dods: new Int32Array(dods), frozen, failures: new Int32Array(failures), failLog, townHits, opened, handed, trees: new Float32Array(trees), laid: new Float32Array(laid), back, ms: performance.now() - t0, groupMs, ...(inspect.length ? { inspect } : {}) };
   }
 
   /** The physics world a house is in (tests and the wind tunnel). */

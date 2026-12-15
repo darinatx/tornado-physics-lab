@@ -64,6 +64,8 @@ const ui = {
   // Terrain (Spec 17): Auto follows the surroundings; a class overrides it.
   terrain: "auto" as NonNullable<LabSetup["terrain"]>,
   model: "detail" as NonNullable<LabSetup["model"]>,
+  // Trees on the lots (Spec 15 v1.5).
+  trees: true,
   seed: 3,
   // Donors are always built: the launcher's real members come from them (Spec 13 v0.4).
   donors: true,
@@ -119,6 +121,8 @@ const view = createRenderer(
   () => lab?.sim.debris.pieces ?? [],
   () => (lab ? { pieces: lab.sim.debris.settled, dropped: lab.sim.debris.settledDropped, version: lab.sim.debris.settledVersion } : { pieces: [], dropped: 0, version: 0 }),
   () => (lab ? { view: lab.sim.detail, spot: null } : null),
+  // Trees on the lots (Spec 15 v1.5).
+  () => lab?.sim.world.trees ?? null,
 );
 // Touch gestures on the view (Spec 21): pinch, twist, tilt, height, taps.
 bindTouch(app, view);
@@ -273,7 +277,7 @@ const MEMBER_MISSILES: [MemberKind, string][] = [
 
 // --- Build -----------------------------------------------------------------
 function setupNow(): LabSetup {
-  return { houses: ui.houses, cls: ui.cls, mixCounts: { weak: ui.nWeak, standard: ui.nStandard, strong: ui.nStrong }, surroundings: ui.surroundings, model: ui.model, seed: ui.seed, donors: ui.donors, density: ui.density, terrain: ui.terrain };
+  return { houses: ui.houses, cls: ui.cls, mixCounts: { weak: ui.nWeak, standard: ui.nStandard, strong: ui.nStrong }, surroundings: ui.surroundings, model: ui.model, seed: ui.seed, donors: ui.donors, density: ui.density, terrain: ui.terrain, trees: ui.trees };
 }
 /** In pass mode, has the user sent the tornado for this build? Until then the air is calm. */
 let sent = false;
@@ -426,6 +430,7 @@ const terrainCtl = tip(
   "How rough the ground is, which slows the wind near the ground. Auto works it out from the houses around the block, as in the town; the others set it everywhere, to test a house as if it stood in that terrain. A replay in its recorded wind keeps the recording's terrain.",
 );
 tip(fSetup.add(ui, "model", { "Detailed (members)": "detail", "Component (town model)": "component" }).name("Lab house model").onChange(() => void build()), "Compare the two house models in the same wind.");
+tip(fSetup.add(ui, "trees").name("Trees").onChange(() => void build()), "Trees on the lots, placed as the town places them. A tree that falls onto a lab house is part of its physics: its weight loads the members it lies on.");
 fSetup.add(ui, "seed", 1, 9999, 1).name("Seed").onFinishChange(() => void build());
 fSetup.add({ go: () => void build() }, "go").name("↻ Rebuild");
 

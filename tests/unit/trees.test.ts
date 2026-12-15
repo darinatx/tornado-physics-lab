@@ -37,11 +37,29 @@ import { crownBase, treeMass } from "../../src/core/trees/tree";
 import { HeavyDebris } from "../../src/sim/heavyDebris";
 import { PassThroughMonitor } from "../../src/sim/passThrough";
 import { fallReaches, shedTreeDebris } from "../../src/sim/treeDebris";
-import { TreeStand, townTrees } from "../../src/sim/trees";
+import { lotTrees, TreeStand, townTrees } from "../../src/sim/trees";
 import type { TreeHit } from "../../src/sim/trees";
+import { TREE_POSE_STRIDE } from "../../src/sim/detailZone";
+import type { DetailTree } from "../../src/sim/detailZone";
 import { exactHouse } from "../houseHelpers";
 
 const DT = 1 / 60;
+
+type Q4 = [number, number, number, number];
+/** Rotate v by unit quaternion q (x, y, z, w). */
+function rotQ(q: readonly number[], v: Vec3): Vec3 {
+  const [x, y, z, w] = q as Q4;
+  const tx = 2 * (y * v.z - z * v.y);
+  const ty = 2 * (z * v.x - x * v.z);
+  const tz = 2 * (x * v.y - y * v.x);
+  return { x: v.x + w * tx + (y * tz - z * ty), y: v.y + w * ty + (z * tx - x * tz), z: v.z + w * tz + (x * ty - y * tx) };
+}
+/** Quaternion product a·b. */
+function mulQ(a: readonly number[], b: readonly number[]): Q4 {
+  const [ax, ay, az, aw] = a as Q4;
+  const [bx, by, bz, bw] = b as Q4;
+  return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
+}
 
 const HALF = CITY.extent / 2;
 let cache: { buildings: Building[]; trees: TreeSpec[] } | null = null;
@@ -175,6 +193,33 @@ describe("Spec 15 — trees: placement", () => {
     expect(cover).toBeGreaterThanOrEqual(0.12);
     expect(cover).toBeLessThanOrEqual(0.25);
   });
+});
+
+describe("Spec 15 v1.5 — lab trees", () => {
+  test("TREE-13: the lab has trees on its lots by the lot rule, the same for the same seed and layout, and a setup can turn them off", async () => {
+    const { createLab } = await import("../../src/sim/lab");
+    const { initRapier } = await import("../../src/sim/structureWorld");
+    await initRapier();
+    const calm = { kind: "steady" as const, keys: [{ t: 0, mph: 0, dirDeg: 0 }] };
+    const setup = { houses: 4, cls: "standard" as const, surroundings: "open" as const, seed: 3, donors: false };
+    const a = await createLab(setup, calm);
+    const b = await createLab(setup, calm);
+    const off = await createLab({ ...setup, trees: false }, calm);
+    const ta = a.sim.world.trees!.specs;
+    const tb = b.sim.world.trees!.specs;
+    expect(ta.length).toBeGreaterThan(0);
+    // The lot rule's trees for this layout, as the town's lots would have them.
+    const rule = lotTrees(setup.seed, a.sim.world.buildings);
+    expect(ta.map((t) => [t.x, t.z, t.dbh, t.height])).toEqual(rule.map((t) => [t.x, t.z, t.dbh, t.height]));
+    expect(tb.map((t) => [t.x, t.z, t.dbh, t.height])).toEqual(ta.map((t) => [t.x, t.z, t.dbh, t.height]));
+    // Clear of the houses: no trunk inside a footprint.
+    for (const t of ta) for (const h of a.sim.world.buildings) expect(containsPoint(h, t.x, t.z)).toBe(false);
+    expect(off.sim.world.trees).toBeNull();
+    // None on the donors' lots (far out of the scene), and the block's are the same with them.
+    const withDonors = await createLab({ ...setup, donors: true }, calm);
+    expect(withDonors.sim.world.trees!.specs.map((t) => [t.x, t.z, t.dbh])).toEqual(ta.map((t) => [t.x, t.z, t.dbh]));
+    for (const l of [a, b, off, withDonors]) l.dispose();
+  }, 60000);
 });
 
 describe("Spec 15 — trees: wind load and failure", () => {
@@ -530,6 +575,133 @@ describe("Spec 15 v1.2 — tree debris", () => {
     // Still on its hinge: its foot hasn't left the root plate.
     expect(Math.hypot(p.pos.x - t.x, p.pos.z - t.z)).toBeLessThan(2 * rootPlate(t) + 0.5);
     heavy.dispose();
+  });
+
+  test("TREE-12 / TREE-08: a tree falling onto a detailed house is a body in its world: its weight on the roof fails connections the roof holds without it, nothing passes through, and it is laid where it lies when the house freezes", async () => {
+    const { DetailEngine } = await import("../../src/sim/detailZone");
+    const { SLAB_TOP } = await import("../../src/config/structure");
+    const run = (withTree: boolean) => {
+      const house = exactHouse();
+      house.detail = true;
+      const hx = house.width / 2;
+      // 9 m from the end wall: its crown clears the house until it falls.
+      const t = oak(hx + 9, 0, 0.6);
+      const stand = new TreeStand([t]);
+      const st = stand.states[0]!;
+      Object.assign(st, { mode: "uprooted", dod: 3, fallDir: Math.PI, failTime: 0 });
+      const e = new DetailEngine([house]);
+      let n = 0;
+      // A moderate wind the house stands alone (toward it, −X).
+      const wind = air(30, 180);
+      const step = (extra: Partial<Parameters<typeof e.step>[0]> = {}) => e.step({ n: n++, tornado: wind, terrain: "open", enter: n === 1 ? [{ index: 0, removed: [] }] : [], exit: [], ...extra });
+      step();
+      const h = e.houses.get(0)!;
+      while (!h.complete) step();
+      const field = new DebrisField(1);
+      field.heavy = { take: () => expect.unreachable("a tree that reaches a detailed house goes to its world") };
+      const sent: DetailTree[] = [];
+      let p: Piece | null = null;
+      if (withTree) {
+        shedTreeDebris(field, stand, { index: 0, event: "uprooted", time: 0, wx: -13, wz: 0 }, () => [house], { index: (b) => (b === house ? 0 : undefined), send: (x, q) => (sent.push(x), (p = q)) });
+        expect(sent).toHaveLength(1);
+        expect(p!.rigid).toBe(true);
+        // Already going over: turned 25° about its hinge toward the house, its weight past the
+        // root plate's edge (a 30 mph wind alone doesn't uproot it).
+        const m = sent[0]!;
+        const { at, axis } = m.body.hinge!;
+        const th = (25 * Math.PI) / 180;
+        const turn: Q4 = [axis.x * Math.sin(th / 2), 0, axis.z * Math.sin(th / 2), Math.cos(th / 2)];
+        const foot = rotQ(turn, { x: m.pos.x - at.x, y: m.pos.y - at.y, z: m.pos.z - at.z });
+        m.pos = { x: at.x + foot.x, y: at.y + foot.y, z: at.z + foot.z };
+        m.q = mulQ(turn, m.q);
+        m.angVel = { x: 0, y: 0, z: 0 };
+        p!.pos = { ...m.pos };
+        p!.q = [...m.q];
+      }
+      const mon = new PassThroughMonitor([house]);
+      let time = 0;
+      let poses = 0;
+      for (let k = 0; k < Math.round(8 / DT); k++) {
+        const r = step(k === 0 && sent.length ? { trees: sent } : {});
+        time += DT;
+        for (let o = 0; o < r.trees.length; o += TREE_POSE_STRIDE) {
+          expect(r.trees[o]).toBe(p!.id);
+          poses++;
+          p!.pos = { x: r.trees[o + 1]!, y: r.trees[o + 2]!, z: r.trees[o + 3]! };
+          p!.q = [r.trees[o + 4]!, r.trees[o + 5]!, r.trees[o + 6]!, r.trees[o + 7]!];
+        }
+        if (p) mon.observe(time, probes(p).map((pos, j) => ({ key: `t${j}`, source: "debris", label: "Fallen tree", pos })));
+      }
+      const failures = h.failures.length;
+      const end = p ? probes(p) : null;
+      // The house leaves the zone and freezes: the tree is laid where it lies.
+      step({ exit: [0] });
+      let laid: Float32Array | null = null;
+      for (let k = 0; k < 3000 && !h.frozen; k++) {
+        const r = step();
+        if (r.laid.length) laid = r.laid;
+      }
+      e.dispose();
+      return { failures, poses, violations: mon.violations, end, laid, id: p ? (p as Piece).id : -1, frozen: h.frozen, hx };
+    };
+    const without = run(false);
+    const withT = run(true);
+    expect(without.failures).toBe(0);
+    expect(withT.failures).toBeGreaterThan(0);
+    expect(withT.poses).toBeGreaterThan(0);
+    expect(withT.violations).toEqual([]);
+    // It lies on the house: its top over the house, nothing of it below the slab.
+    const tip = withT.end![8]!;
+    expect(tip.x).toBeLessThan(withT.hx);
+    expect(tip.y).toBeGreaterThan(SLAB_TOP);
+    expect(Math.min(...withT.end!.map((v) => v.y))).toBeGreaterThan(-0.05);
+    expect(withT.frozen).toBe(true);
+    expect(withT.laid?.[0]).toBe(withT.id);
+  }, 120000);
+
+  test("TREE-12: a top snapped within its length (+10 m) of a detailed house goes to that house's world; one farther, or near a house the zone doesn't have, to the heavy world", () => {
+    const house = exactHouse();
+    const top = (x: number, detailed: boolean) => {
+      const t = oak(x, 0);
+      const stand = new TreeStand([t]);
+      Object.assign(stand.states[0]!, { mode: "snapped", dod: 4, fallDir: 0, failTime: 0, snapZ: 4, crownLeft: 1 - TREES.branchLoss });
+      const field = new DebrisField(1);
+      let heavy = 0;
+      field.heavy = { take: () => void heavy++ };
+      const sent: DetailTree[] = [];
+      shedTreeDebris(field, stand, { index: 0, event: "snapped", time: 0, wx: 60, wz: 0 }, (x2, z2) => (Math.hypot(x2 - house.x, z2 - house.z) < 80 ? [house] : []), { index: (b) => (detailed && b === house ? 7 : undefined), send: (m) => void sent.push(m) });
+      return { heavy, sent };
+    };
+    const hx = house.width / 2;
+    const near = top(hx + 12, true);
+    expect(near.sent.map((m) => m.index)).toEqual([7]);
+    expect(near.heavy).toBe(0);
+    expect(top(hx + 40, true)).toEqual({ heavy: 1, sent: [] });
+    expect(top(hx + 12, false)).toEqual({ heavy: 1, sent: [] });
+  });
+
+  test("TREE-12: a top thrown beyond its detailed house's reach goes back to the heavy world with its pose and velocity", async () => {
+    const { DetailEngine } = await import("../../src/sim/detailZone");
+    const house = exactHouse();
+    house.detail = true;
+    const e = new DetailEngine([house]);
+    let n = 0;
+    const step = (extra: Partial<Parameters<typeof e.step>[0]> = {}) => e.step({ n: n++, tornado: air(0), terrain: "open", enter: n === 1 ? [{ index: 0, removed: [] }] : [], exit: [], ...extra });
+    step();
+    while (!e.houses.get(0)!.complete) step();
+    const t = oak(house.width / 2 + 8, 0);
+    const body = topBody(0, t, { snapZ: 4, crownLeft: 1 - TREES.branchLoss, fallDir: 0 } as never);
+    // Lying on its side 3 m up, going away from the house at 30 m/s.
+    const q: Q4 = [0, 0, 0, 1];
+    let back: { id: number; pos: Vec3; vel: Vec3 } | undefined;
+    for (let k = 0; k < 240 && !back; k++) back = step(k === 0 ? { trees: [{ index: 0, id: 42, body, pos: { x: t.x, y: 3, z: 0 }, q, vel: { x: 30, y: 0, z: 0 }, angVel: { x: 0, y: 0, z: 0 } }] } : {}).back[0];
+    expect(back?.id).toBe(42);
+    // Past its reach (its center of mass, along its length from its foot here, more than its
+    // length + 10 m from the slab), still moving away.
+    expect(back!.pos.x + body.stemLen - house.width / 2).toBeGreaterThan(body.stemLen + 10);
+    expect(back!.vel.x).toBeGreaterThan(10);
+    expect(e.houses.get(0)!.trees.size).toBe(0);
+    e.dispose();
   });
 
   test("TREE-07: a snapped top is thrown downwind as a rigid body", () => {

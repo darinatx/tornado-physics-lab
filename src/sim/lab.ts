@@ -64,6 +64,8 @@ export interface LabSetup {
   /** Terrain (Spec 17): "auto" (default) = the roughness of the surroundings; a class = that
    *  class everywhere. */
   terrain?: TerrainClass | "auto";
+  /** Trees on the lots, by the town's lot rule (Spec 15 v1.5; default on). */
+  trees?: boolean;
 }
 
 export type LabWind =
@@ -449,6 +451,9 @@ export async function createLab(setupIn: LabSetup, windIn: LabWind, opts: LabOpt
       ...(opts.workers ? { heavy: (seed: number, _b: readonly Building[], dt: number) => createWorkerHeavy(seed, dt, houses) } : opts.heavy ? { heavy: opts.heavy } : {}),
       ...(model === "detail" ? { inspect: block } : {}),
       dispersion: setup.dispersion ?? true,
+      trees: setup.trees ?? true,
+      // Not on the donors' lots (far out of the scene, not drawn).
+      treeLots: [...block, ...ringIdx],
       inject: launcher.inject,
     },
     setup.seed,

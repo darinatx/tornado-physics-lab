@@ -18,13 +18,15 @@ import { buildFraming } from "../core/structure/framing";
 import { removedOnEntry } from "../core/structure/survey";
 import { DetailView } from "./detailBackend";
 import type { DetailBackend } from "./detailBackend";
-import { ZoneSelector } from "./detailZone";
+import { TREE_POSE_STRIDE, ZoneSelector } from "./detailZone";
+import type { DetailResult, DetailTree } from "./detailZone";
 import { DetailStandIns } from "./detailStandIns";
 import type { HeavyDebris } from "./heavyDebris";
 import { createLocalHeavy, LagSweeps } from "./heavyBackend";
 import type { HeavyBackend } from "./heavyBackend";
 import { HEAVY_STATE, HEAVY_STRIDE } from "./heavyEngine";
 import { shedTreeDebris } from "./treeDebris";
+import type { TreeRoute } from "./treeDebris";
 import type { HeavyResult, HeavyTake } from "./heavyEngine";
 import type { Piece } from "../core/debris/piece";
 import type { HandOff, OpenedBox, TownHit } from "./structureWorld";
@@ -108,7 +110,7 @@ export function createSim(
   const dt = config.dt ?? SIM_DEFAULTS.dt;
   const maxFrameDt = config.maxFrameDt ?? SIM_DEFAULTS.maxFrameDt;
   const withBuildings = config.buildings ?? true;
-  let world: World = createWorld(seed, withBuildings, config.area, config.houses, config.trees ?? true);
+  let world: World = createWorld(seed, withBuildings, config.area, config.houses, config.trees, config.treeLots);
   let debris = new DebrisField(seed);
   /** The roughness field (Spec 17), built on first use when the terrain is "auto". */
   let roughness: TownRoughness | null = null;
@@ -327,6 +329,17 @@ export function createSim(
     }
   }
   let detailN = 0;
+  /** Trees onto detailed houses (Spec 15 v1.5): queued for the next detail step, and their
+   *  debris pieces by id while the engine has them. */
+  let detailTrees: DetailTree[] = [];
+  const detailTreePieces = new Map<number, Piece>();
+  const treeRoute: TreeRoute | undefined = {
+    index: (b) => (detail && b.detail ? indexById.get(b.id) : undefined),
+    send: (t, p) => {
+      detailTrees.push(t);
+      detailTreePieces.set(t.id, p);
+    },
+  };
   /** Houses that left the zone and haven't frozen yet: their pieces still need steps. */
   const settling = new Set<number>();
   let lagging = false;
@@ -370,7 +383,9 @@ export function createSim(
     const launches = config.inject?.detail?.(pre.time);
     postedAt.set(detailN, stepCount);
     postedAt.delete(detailN - 4 * maxLead - 8);
-    detail.post({ n: detailN++, tornado: pre.tornado, terrain: detailTerrain.pack(pre.terrain), enter, exit: ops.exit, town, debrisHits, ...(launches?.length ? { launches } : {}), ...(config.inspect?.length ? { inspect: config.inspect } : {}) });
+    const trees = detailTrees;
+    detailTrees = [];
+    detail.post({ n: detailN++, tornado: pre.tornado, terrain: detailTerrain.pack(pre.terrain), enter, exit: ops.exit, town, debrisHits, ...(launches?.length ? { launches } : {}), ...(trees.length ? { trees } : {}), ...(config.inspect?.length ? { inspect: config.inspect } : {}) });
   }
 
   /**
@@ -390,6 +405,51 @@ export function createSim(
     return out;
   }
 
+  /** Tree bodies in the detail engine (Spec 15 v1.5): their poses for the field and the view;
+   *  laid where they lie once their house froze; sent to the heavy world if it had frozen. */
+  function applyDetailTrees(r: DetailResult): void {
+    const pose = (P: Float32Array, o: number): Piece | undefined => {
+      const p = detailTreePieces.get(P[o]!);
+      if (!p) return undefined;
+      p.pos.x = P[o + 1]!;
+      p.pos.y = P[o + 2]!;
+      p.pos.z = P[o + 3]!;
+      p.q[0] = P[o + 4]!;
+      p.q[1] = P[o + 5]!;
+      p.q[2] = P[o + 6]!;
+      p.q[3] = P[o + 7]!;
+      if (p.tree) world.trees?.moveBody(p.tree.tree, p.pos, p.q);
+      return p;
+    };
+    for (let o = 0; o < r.trees.length; o += TREE_POSE_STRIDE) {
+      const p = pose(r.trees, o);
+      if (p) p.resting = false;
+    }
+    for (let o = 0; o < r.laid.length; o += TREE_POSE_STRIDE) {
+      const p = pose(r.laid, o);
+      if (!p) continue;
+      detailTreePieces.delete(r.laid[o]!);
+      p.rigid = false;
+      p.resting = true;
+      p.grounded = true;
+      p.vel.x = p.vel.y = p.vel.z = 0;
+      p.restedAt = curr.time;
+      p.settleNow = true;
+    }
+    // Thrown beyond their house's reach (or to a frozen house): the heavy world takes them on.
+    for (const t of r.back) {
+      const p = detailTreePieces.get(t.id);
+      if (!p) continue;
+      detailTreePieces.delete(t.id);
+      p.pos = { ...t.pos };
+      p.q = [t.q[0], t.q[1], t.q[2], t.q[3]];
+      p.vel = { ...t.vel };
+      p.angVel = { ...t.angVel };
+      if (p.tree) world.trees?.moveBody(p.tree.tree, p.pos, p.q);
+      debris.heavy?.take(p, { id: p.sourceId, x: p.pos.x, z: p.pos.z } as import("../core/damage/types").Building, curr.time);
+    }
+  }
+
   function applyDetail(): void {
     if (!detail) return;
     for (const r of detail.drain()) {
@@ -400,6 +460,7 @@ export function createSim(
       for (const h of r.townHits) townHits.push({ n: r.n, h });
       for (const o of r.opened) opened.push({ n: r.n, o });
       for (const h of r.handed) handed.push({ n: r.n, h });
+      applyDetailTrees(r);
       for (let k = 0; k < r.dods.length; k += 2) world.setDod(world.buildings[r.dods[k]!]!, r.dods[k + 1]!);
       // The inspector's failure list: connection failures by type, in order.
       for (const f of r.failLog) {
@@ -512,7 +573,7 @@ export function createSim(
       // Trees after the houses (Spec 15), the same step and wind; what they shed and drop goes
       // to the debris field (v1.2).
       const stand = world.trees;
-      if (stand) stand.update(pre.tornado, pre.terrain, pre.time, (h) => shedTreeDebris(debris, stand, h, world.near));
+      if (stand) stand.update(pre.tornado, pre.terrain, pre.time, (h) => shedTreeDebris(debris, stand, h, world.near, treeRoute));
       debris.endSpawns();
     }
     if (T) {
@@ -583,7 +644,7 @@ export function createSim(
     applyPending();
     if (newSeed !== undefined) currentSeed = newSeed;
     rng = createRng(currentSeed);
-    world = createWorld(currentSeed, withBuildings, config.area, config.houses, config.trees ?? true);
+    world = createWorld(currentSeed, withBuildings, config.area, config.houses, config.trees, config.treeLots);
     debris = new DebrisField(currentSeed);
     roughness = null;
     track = new GroundTrack(coverNow());
@@ -619,6 +680,8 @@ export function createSim(
     pastSteps.length = 0;
     hitRng = createRng(currentSeed ^ 0x2c1b3c6d);
     detailN = 0;
+    detailTrees = [];
+    detailTreePieces.clear();
     sentRev.clear();
     if (makeDetail && withBuildings) {
       if (detail) detail.reset(currentSeed, world.buildings);

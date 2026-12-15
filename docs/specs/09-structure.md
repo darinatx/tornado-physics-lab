@@ -1,6 +1,6 @@
 # Spec 09 — Structural Physics (Detail Zone)
 
-Status: Approved (v0.22) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
+Status: Approved (v0.23) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
 
 ## Purpose
 
@@ -170,6 +170,8 @@ the ground, the slab and other bodies are Rapier's. Impact forces come from cont
 events, converted from Rapier's one-step impulse to a realistic 0.1 s wood-on-wood contact
 duration (framing crushes and flexes; a one-step spike overstates the peak several-fold), and
 are added to the hit member's load when well above its own weight (resting contact).
+A tree body's contact held past that duration loads at its full force (v0.23, Spec 15 v1.5): a
+lying tree's weight is a sustained load.
 
 ### Stud bending (v0.18)
 
@@ -664,6 +666,8 @@ unchanged.
 
 ## Changelog
 
+- v0.23 (2026-12-14, Phase 11 slice C part 2b): tree bodies in the structure world (Spec 15
+  v1.5); their held contacts load members at full force after the 0.1 s impact.
 - v0.22 (2026-12-11, Phase 11 slice P, cost): far light pieces go to the town's debris field, one
   in 8 standing for 8, caught up through the lead (STR-38, STR-39); the zone takes 12 houses
   (STR-40, the user's choice). The 30-house zone cost 54.5 ms a step against a 4 ms budget.

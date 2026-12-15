@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.4) — Phase 11 slice C. Scope agreed with the user 2026-12-10: trees in
+Status: Approved (v1.5) — Phase 11 slice C. Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
 (CLAUDE.md rule 1).
@@ -134,9 +134,32 @@ Each piece's source is the tree (an id below the houses', −2 − its index).
   plates each of the crown's ForestGALES drag area (C_D at U_max × its frontal area), so the
   crown drags the same whichever way the wind meets it. Its contact friction, rest, sleep and
   retirement are the heavy world's.
-- **Detail zone and lab** (slice C part 2b): trees there are bodies in the detail engine, so
-  a tree falling onto a detailed house loads its members by contact. Branches hand off as light
-  pieces (< 40 kg).
+- **Detail zone and lab** (v1.5): a top or fallen tree that reaches a detailed house is a body
+  in that house's structure world (Spec 09), not the heavy world. Twigs and branches stay
+  ordinary debris. The house it goes to:
+  - **Uprooted tree:** the detailed house its fall reaches (the same test as above).
+  - **Snapped top:** the nearest detailed house whose slab lies within the top's length plus
+    the heavy world's house reach (10 m) of its foot.
+
+  How it behaves there:
+  - **Same body as in the heavy world:** shape, mass properties, plates and hinge. The wind acts
+    on its plates every structure step.
+  - **Contacts load members** through the house's load path, as any body's do (Spec 09). The
+    first 0.1 s of a contact is an impact, spread as Spec 09 spreads one. A contact held longer
+    loads at its full force: a tree lying on a roof puts its weight on the members under it.
+    That held weight is not a hit: it doesn't wake rubble under it (only its arrival does).
+  - **Same hinge, other formulation** (decision 19): an impulse joint here, a multibody joint in
+    the heavy world.
+  - **Its pose** goes back to the sim each detail step. The debris field keeps its piece for the
+    mass ledger and the pass-through probes, and the view draws it.
+  - **A free one thrown beyond the house's reach** (its center of mass farther from the slab
+    than its length plus 10 m, the same reach that sent it) goes back to the heavy world with
+    its pose and velocity, as the zone hands far light pieces back to the town. So does one sent
+    to a house that has frozen.
+  - **Its house doesn't freeze** while the tree still moves. When the house freezes, the tree is
+    laid into the settled debris field where it lies.
+- **Lab:** its lots get trees by the lot rule (no street or country trees). A lab setup can turn
+  them off.
 - Impacts on houses by Spec 10 (component) and Rapier contact (detailed).
 
 ### Roughness (Spec 17)
@@ -222,6 +245,15 @@ In `src/config/trees.ts`, each with unit and source.
   1999, low-height, low-density residential with trees; Spec 17 measured 0.18–0.22 m without
   them), and falls as trees go down.
 
+- **TREE-12**: In the detail zone, a tree whose fall reaches a detailed house is a body in that
+  house's structure world. It hits the roof and comes to rest on it. Its held weight loads the
+  members under it: a heavy tree fails connections there that the same roof holds with no tree
+  on it. It passes through no member, wall or slab, and is laid into the settled field when the
+  house freezes. A top thrown beyond the house's reach goes back to the heavy world with its
+  pose and velocity.
+- **TREE-13**: The lab has trees on its lots by the lot rule, seeded like the town's (the same
+  seed and layout give the same trees); a setup can turn them off.
+
 ## Simplifications / out of scope
 
 - **Quasi-static.** A tornado's load at a tree rises over ~3–15 s, comparable to a tree's
@@ -305,8 +337,27 @@ In `src/config/trees.ts`, each with unit and source.
     whose crown starts partway up, keeps its two shapes (its bare stem props it on a roof).
     A tree's houses are counted within reach of its stem's nearest point, not its foot.
 
+17. **Trees near detailed houses in the structure world** (v1.5): a stand-in can only pass a hit
+    on as a push on one member. In the structure world the tree's contacts load the members it
+    touches through the house's load path. A held contact loads at full force after the 0.1 s
+    impact: a resting weight is a sustained load, not an impulse (the wood-crush spread is for
+    the arrival). Twigs and branches stay ordinary debris: they're under 40 kg and the town's
+    light model already hits members.
+18. **Lab trees by the lot rule** (v1.5): the lab is the town's lots at full detail, so it gets
+    the lot rule. No street or country trees: the lab has neither.
+19. **The hinge's formulation per world** (v1.5): a reduced-coordinate (multibody) joint in the
+    heavy world, where an impulse joint blew up under the crown's contacts with a house's planes
+    (a tree at 108 m/s). An impulse joint in a structure world, where the multibody joint blew up
+    against a roof section freed under the crown, pressed between it and the rafters (33 kN·s in
+    one step threw a 3.6 t tree back upright). Each holds in its world at 0–120 mph (TREE-07,
+    TREE-12); both are the same revolute hinge.
+
 ## Changelog
 
+- v1.5 (2026-12-14, slice C part 2b): trees near detailed houses are bodies in the structure
+  world, and their held contacts load members at full force (decision 17, TREE-12); lab trees
+  by the lot rule (decision 18, TREE-13); each world's hinge formulation (decision 19); a top
+  thrown beyond its house's reach goes back to the heavy world.
 - v1.4 (2026-12-14, slice C part 2, cost): one hull for a top snapped in its crown (decision 16);
   a tree's house reach measured from its stem.
 - v1.3 (2026-12-14, slice C part 2, cost): soft CCD only for tree bodies (decision 15).

@@ -13,7 +13,7 @@ import type { HouseSpec } from "../core/damage/types";
 import { createHouse } from "../core/damage/building";
 import { createRng } from "./rng";
 import type { Terrain } from "../core/terrain/roughness";
-import { townTrees, TreeStand } from "./trees";
+import { lotTrees, townTrees, TreeStand } from "./trees";
 
 export interface World {
   readonly buildings: readonly Building[];
@@ -44,7 +44,7 @@ export function layoutHouses(seed: number, houses: readonly HouseSpec[]): Buildi
   return houses.map((s) => createHouse(s, s.drawSeed !== undefined ? createRng(s.drawSeed) : rng));
 }
 
-export function createWorld(seed: number, withBuildings = true, area?: { x: number; z: number; radius: number }, houses?: readonly HouseSpec[], withTrees = true): World {
+export function createWorld(seed: number, withBuildings = true, area?: { x: number; z: number; radius: number }, houses?: readonly HouseSpec[], withTrees?: boolean, treeLots?: readonly number[]): World {
   const keep = area ? (b: Building) => Math.hypot(b.x - area.x, b.z - area.z) <= area.radius : undefined;
   // An explicit layout (the wind tunnel, Spec 08 v1.5): these houses, their draws from the seed.
   const hood = !withBuildings
@@ -52,11 +52,17 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
     : houses
       ? neighborhoodOf(layoutHouses(seed, houses))
       : generateNeighborhood(seed, keep);
-  // The town's trees (Spec 15): on its lots and streets and in the open country around it.
-  const trees =
-    withBuildings && !houses && withTrees
-      ? new TreeStand(townTrees(seed, hood.buildings, area ? (t) => Math.hypot(t.x - area.x, t.z - area.z) <= area.radius : undefined))
-      : null;
+  // The town's trees (Spec 15): on its lots and streets and in the open country around it. An
+  // explicit layout's: on its lots by the lot rule, when asked (the lab, Spec 15 v1.5).
+  const trees = !withBuildings
+    ? null
+    : houses
+      ? withTrees === true
+        ? new TreeStand(lotTrees(seed, treeLots ? treeLots.map((i) => hood.buildings[i]!) : hood.buildings))
+        : null
+      : withTrees !== false
+        ? new TreeStand(townTrees(seed, hood.buildings, area ? (t) => Math.hypot(t.x - area.x, t.z - area.z) <= area.radius : undefined))
+        : null;
   const histogram = new Array<number>(11).fill(0);
   histogram[0] = hood.buildings.length;
   let version = 0;

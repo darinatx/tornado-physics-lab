@@ -27,6 +27,7 @@ import type { TownHit } from "./structureWorld";
 import { tableAt } from "../core/terrain/roughness";
 import { bodyMass as treeBodyMass, bodyPlates as treePlates, crownHull, crownVolume, stemBox, stemProbes } from "../core/trees/debris";
 import type { TreeBody } from "../core/trees/debris";
+import { buildTreeBody, qrotV } from "./treeBody";
 
 /** The wind's moment about a hinge beyond its weight's (N·m; ≤ 0: its weight alone holds it). */
 function hingeExcess(hinge: { at: Vec3; axis: Vec3 }, com: Vec3, F: Vec3, Tq: Vec3, Wt: number): number {
@@ -39,13 +40,6 @@ function hingeExcess(hinge: { at: Vec3; axis: Vec3 }, com: Vec3, F: Vec3, Tq: Ve
   return Math.abs(tw) - Math.abs(tg);
 }
 
-/** Rotate v by unit quaternion q. */
-function qrotV(q: { x: number; y: number; z: number; w: number }, v: Vec3): Vec3 {
-  const tx = 2 * (q.y * v.z - q.z * v.y);
-  const ty = 2 * (q.z * v.x - q.x * v.z);
-  const tz = 2 * (q.x * v.y - q.y * v.x);
-  return { x: v.x + q.w * tx + (q.y * tz - q.z * ty), y: v.y + q.w * ty + (q.z * tx - q.x * tz), z: v.z + q.w * tz + (q.x * ty - q.y * tx) };
-}
 import type { Terrain } from "../core/terrain/roughness";
 
 /** Zero velocity (never mutated). */
@@ -218,80 +212,7 @@ export class HeavyDebris implements HeavySink {
    * the axis is the same in both frames).
    */
   private takeTree(p: Piece, t: TreeBody, time: number): void {
-    const desc = RAPIER.RigidBodyDesc.dynamic()
-      .setTranslation(p.pos.x, p.pos.y, p.pos.z)
-      .setRotation({ x: p.q[0], y: p.q[1], z: p.q[2], w: p.q[3] })
-      .setLinvel(p.vel.x, p.vel.y, p.vel.z)
-      .setAngvel(p.angVel ?? STILL)
-      .setSoftCcdPrediction(HEAVY.softCcd);
-    const body = this.world.createRigidBody(desc);
-    const stem = stemBox(t);
-    const hull = crownHull(t);
-    const colliders: RAPIER.Collider[] = [];
-    const parts = new Map<number, { dims: [number, number, number]; family: "rod" | "compact" }>();
-    const mass = treeBodyMass(t);
-    const shapes: { desc: RAPIER.ColliderDesc; density: number; dims: [number, number, number]; family: "rod" | "compact" }[] = [
-      { desc: RAPIER.ColliderDesc.cuboid(stem.h.x, stem.h.y, stem.h.z).setTranslation(stem.c.x, stem.c.y, stem.c.z), density: t.stemMass / Math.max(8 * stem.h.x * stem.h.y * stem.h.z, 1e-6), dims: [t.stemLen, t.stemDia, t.stemDia], family: "rod" },
-    ];
-    const hullDesc = hull.length ? RAPIER.ColliderDesc.convexHull(new Float32Array(hull.flatMap((v) => [v.x, v.y, v.z]))) : null;
-    if (hullDesc) shapes.push({ desc: hullDesc, density: t.crownMass / Math.max(crownVolume(t), 1e-6), dims: [t.crownLen, t.crownWidth, t.crownWidth], family: "compact" });
-    // Corners and hull points, for the lowest point (keepAbove, snagging).
-    const verts: Vec3[] = [...hull];
-    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) verts.push({ x: stem.c.x + sx * stem.h.x, y: sy * stem.h.y, z: sz * stem.h.z });
-    shapes.forEach((sh) => {
-      const c = this.world.createCollider(
-        sh.desc
-          .setDensity(sh.density)
-          .setFriction(HEAVY.friction)
-          .setRestitution(HEAVY.restitution)
-          .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
-          .setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS)
-          .setContactForceEventThreshold(HEAVY.hitWeights * mass * GRAVITY),
-        body,
-      );
-      colliders.push(c);
-      parts.set(c.handle, { dims: sh.dims, family: sh.family });
-    });
-    // A top snapped in its crown: the crown runs the stem's length, so the stem lies inside the
-    // crown's hull but for its thin tips. One hull of both (stem corners and crown points) is
-    // then the same contact shape, with the two parts' mass, center of mass and inertia (Spec 15
-    // v1.4, decision 16: one collider instead of two costs Rapier about half the pairs).
-    if (hullDesc && t.crownFrom <= 0 && t.crownLen >= t.stemLen - 1e-6) {
-      body.recomputeMassPropertiesFromColliders();
-      const m = body.mass();
-      const com = body.localCom();
-      const inertia = body.principalInertia();
-      const frame = body.principalInertiaLocalFrame();
-      for (const c of colliders) this.world.removeCollider(c, false);
-      colliders.length = 0;
-      parts.clear();
-      const one = this.world.createCollider(
-        RAPIER.ColliderDesc.convexHull(new Float32Array(verts.flatMap((v) => [v.x, v.y, v.z])))!
-          .setDensity(0)
-          .setFriction(HEAVY.friction)
-          .setRestitution(HEAVY.restitution)
-          .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
-          .setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS)
-          .setContactForceEventThreshold(HEAVY.hitWeights * mass * GRAVITY),
-        body,
-      );
-      body.setAdditionalMassProperties(m, com, inertia, frame, true);
-      body.recomputeMassPropertiesFromColliders();
-      colliders.push(one);
-      // It hits as the crown does (the stem's protruding tips are a stem diameter long).
-      parts.set(one.handle, { dims: [t.crownLen, t.crownWidth, t.crownWidth], family: "compact" });
-    }
-    let anchor: RAPIER.RigidBody | null = null;
-    if (t.hinge) {
-      anchor = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(t.hinge.at.x, t.hinge.at.y, t.hinge.at.z).setRotation({ x: p.q[0], y: p.q[1], z: p.q[2], w: p.q[3] }));
-      // The hinge in the tree's frame, and the axis (the same in both frames at the start).
-      const inv = { x: -p.q[0], y: -p.q[1], z: -p.q[2], w: p.q[3] };
-      const local = qrotV(inv, { x: t.hinge.at.x - p.pos.x, y: t.hinge.at.y - p.pos.y, z: t.hinge.at.z - p.pos.z });
-      const axis = qrotV(inv, t.hinge.axis);
-      // A multibody (reduced-coordinate) joint: exact, where an impulse joint against a fixed body
-      // blew up under the crown's contacts with a house.
-      this.world.createMultibodyJoint(RAPIER.JointData.revolute({ x: 0, y: 0, z: 0 }, local, axis), anchor, body, true);
-    }
+    const { body, colliders, parts, verts, anchor, mass } = buildTreeBody(this.world, t, { pos: p.pos, q: p.q, vel: p.vel, angVel: p.angVel ?? STILL }, { friction: HEAVY.friction, restitution: HEAVY.restitution, softCcd: HEAVY.softCcd, threshold: HEAVY.hitWeights * treeBodyMass(t) * GRAVITY, hooks: true, joint: "multibody" });
     const len = t.stemLen;
     const h: Heavy = { p, body, collider: colliders[0]!, colliders, boxes: [], verts, touch: new Map(), parts, anchor, ...(t.hinge ? { hinge: t.hinge } : {}), source: -1, bornAt: time, mass, plates: treePlates(t), dims: [len, t.crownWidth, t.stemDia], asleepSince: null, houses: null, stillSince: null, ignore: null, wind: null, ccd: false, k: this.taken++, slid: 0, snags: 0, snagU: snagDraw(p.id, 0), pin: null };
     for (const c of colliders) this.byCollider.set(c.handle, h);
