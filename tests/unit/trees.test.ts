@@ -33,7 +33,7 @@ import type { Piece } from "../../src/core/debris/piece";
 import type { Vec3 } from "../../src/core/math/vec";
 import type { TornadoState } from "../../src/core/wind/types";
 import { bodyMass, fallenBody, shedWood, stubMass, topBody, treeSource } from "../../src/core/trees/debris";
-import { treeMass } from "../../src/core/trees/tree";
+import { crownBase, treeMass } from "../../src/core/trees/tree";
 import { HeavyDebris } from "../../src/sim/heavyDebris";
 import { PassThroughMonitor } from "../../src/sim/passThrough";
 import { fallReaches, shedTreeDebris } from "../../src/sim/treeDebris";
@@ -543,6 +543,39 @@ describe("Spec 15 v1.2 — tree debris", () => {
     shedTreeDebris(field, stand, { index: 0, event: "snapped", time: 0, wx: 60, wz: 0 }, () => []);
     const p = field.pieces.find((q) => q.kind === "treeTop")!;
     expect(p.rigid).toBe(true);
+    let time = 0;
+    for (let k = 0; k < Math.round(3 / DT); k++) heavy.step(air(130), "open", (time += DT));
+    expect(p.pos.x).toBeGreaterThan(5);
+    heavy.dispose();
+  });
+
+  test("TREE-07: a top snapped in its crown is one hull with its stem's and crown's mass and center of mass, and is thrown downwind", () => {
+    const t = oak(0, 0);
+    const stand = new TreeStand([t]);
+    const st = stand.states[0]!;
+    const snapZ = crownBase(t) + 1; // in the crown
+    Object.assign(st, { mode: "snapped", dod: 4, fallDir: 0, failTime: 0, snapZ, crownLeft: 1 - TREES.branchLoss });
+    const heavy = new HeavyDebris([], () => [], DT);
+    const field = new DebrisField(1);
+    field.heavy = heavy;
+    shedTreeDebris(field, stand, { index: 0, event: "snapped", time: 0, wx: 60, wz: 0 }, () => []);
+    const p = field.pieces.find((q) => q.kind === "treeTop")!;
+    const top = p.tree!;
+    expect(top.crownFrom).toBe(0);
+    let n = 0;
+    heavy.world.forEachCollider((c) => {
+      if (c.parent()?.isDynamic()) n++;
+    });
+    expect(n).toBe(1);
+    let body: import("@dimforge/rapier3d-simd-compat").RigidBody | null = null;
+    heavy.world.forEachRigidBody((b) => {
+      if (b.isDynamic()) body = b;
+    });
+    const b = body!;
+    expect(b.mass()).toBeCloseTo(bodyMass(top), 0);
+    // Stem and diamond crown both centered half way along: the center of mass is there, on the axis.
+    expect(b.localCom().x).toBeCloseTo(top.stemLen / 2, 2);
+    expect(Math.hypot(b.localCom().y, b.localCom().z)).toBeLessThan(1e-3);
     let time = 0;
     for (let k = 0; k < Math.round(3 / DT); k++) heavy.step(air(130), "open", (time += DT));
     expect(p.pos.x).toBeGreaterThan(5);

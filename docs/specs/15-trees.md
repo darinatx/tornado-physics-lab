@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.3) — Phase 11 slice C. Scope agreed with the user 2026-12-10: trees in
+Status: Approved (v1.4) — Phase 11 slice C. Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
 (CLAUDE.md rule 1).
@@ -297,8 +297,18 @@ In `src/config/trees.ts`, each with unit and source.
     it. Full CCD's sweeps of its large hull cost 8% of the heavy step. Checked with zero
     pass-through.
 
+16. **One hull for a top snapped in its crown** (v1.4, cost): every thrown top in the EF4 town
+    pass breaks inside its crown. The crown then runs the stem's length, and the stem lies inside
+    the crown's hull except for its thin tips. One convex hull of both (stem corners and crown
+    points) is the same contact shape. It keeps the two parts' mass, center of mass and inertia,
+    and hits as the crown does. Rapier's step costs about half as much per top. An uprooted tree,
+    whose crown starts partway up, keeps its two shapes (its bare stem props it on a roof).
+    A tree's houses are counted within reach of its stem's nearest point, not its foot.
+
 ## Changelog
 
+- v1.4 (2026-12-14, slice C part 2, cost): one hull for a top snapped in its crown (decision 16);
+  a tree's house reach measured from its stem.
 - v1.3 (2026-12-14, slice C part 2, cost): soft CCD only for tree bodies (decision 15).
 - v1.2 (2026-12-14, slice C part 2): debris with the tree's wood (twigs and branches as one
   representative piece each, snapped tops thrown, uprooted trees hinged at the root plate and

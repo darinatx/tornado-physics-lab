@@ -252,6 +252,35 @@ export class HeavyDebris implements HeavySink {
       colliders.push(c);
       parts.set(c.handle, { dims: sh.dims, family: sh.family });
     });
+    // A top snapped in its crown: the crown runs the stem's length, so the stem lies inside the
+    // crown's hull but for its thin tips. One hull of both (stem corners and crown points) is
+    // then the same contact shape, with the two parts' mass, center of mass and inertia (Spec 15
+    // v1.4, decision 16: one collider instead of two costs Rapier about half the pairs).
+    if (hullDesc && t.crownFrom <= 0 && t.crownLen >= t.stemLen - 1e-6) {
+      body.recomputeMassPropertiesFromColliders();
+      const m = body.mass();
+      const com = body.localCom();
+      const inertia = body.principalInertia();
+      const frame = body.principalInertiaLocalFrame();
+      for (const c of colliders) this.world.removeCollider(c, false);
+      colliders.length = 0;
+      parts.clear();
+      const one = this.world.createCollider(
+        RAPIER.ColliderDesc.convexHull(new Float32Array(verts.flatMap((v) => [v.x, v.y, v.z])))!
+          .setDensity(0)
+          .setFriction(HEAVY.friction)
+          .setRestitution(HEAVY.restitution)
+          .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+          .setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS)
+          .setContactForceEventThreshold(HEAVY.hitWeights * mass * GRAVITY),
+        body,
+      );
+      body.setAdditionalMassProperties(m, com, inertia, frame, true);
+      body.recomputeMassPropertiesFromColliders();
+      colliders.push(one);
+      // It hits as the crown does (the stem's protruding tips are a stem diameter long).
+      parts.set(one.handle, { dims: [t.crownLen, t.crownWidth, t.crownWidth], family: "compact" });
+    }
     let anchor: RAPIER.RigidBody | null = null;
     if (t.hinge) {
       anchor = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(t.hinge.at.x, t.hinge.at.y, t.hinge.at.z).setRotation({ x: p.q[0], y: p.q[1], z: p.q[2], w: p.q[3] }));
@@ -324,15 +353,20 @@ export class HeavyDebris implements HeavySink {
       }
       let reach = asleep ? HEAVY.restReach : HEAVY.houseReach;
       let mine: number[] | null = asleep ? [] : null;
-      // A tree reaches its stem's length and its crown's half width from its foot (its position),
-      // across grid cells: the houses near its foot, middle and tip (Spec 15 v1.2).
+      // A tree reaches its crown's half width from its stem, across grid cells: the houses near
+      // its foot, middle and tip, measured from the nearest point of its stem (Spec 15 v1.2).
       const tree = h.p.tree;
-      if (tree) reach += tree.stemLen + tree.crownWidth / 2;
+      if (tree) reach += tree.crownWidth / 2;
       const at = tree ? stemProbes(t, [h.p.q[0], h.p.q[1], h.p.q[2], h.p.q[3]], tree.stemLen).filter((_, k) => k % 4 === 0) : null;
+      const tip = at ? at[at.length - 1]! : t;
+      const sx = tip.x - t.x;
+      const sz = tip.z - t.z;
+      const ss = sx * sx + sz * sz;
       for (let k = 0; k < (at ? at.length : 1); k++) {
         const c = at ? at[k]! : t;
         for (const b of this.near(c.x, c.z)) {
-          if (Math.hypot(b.x - t.x, b.z - t.z) > Math.hypot(b.width, b.depth) / 2 + reach) continue;
+          const u = ss > 0 ? Math.min(1, Math.max(0, ((b.x - t.x) * sx + (b.z - t.z) * sz) / ss)) : 0;
+          if (Math.hypot(b.x - t.x - u * sx, b.z - t.z - u * sz) > Math.hypot(b.width, b.depth) / 2 + reach) continue;
           const i = this.indexById.get(b.id);
           if (i === undefined || (at && mine?.includes(i)) || (at && !mine && want.has(i))) continue;
           want.add(i);

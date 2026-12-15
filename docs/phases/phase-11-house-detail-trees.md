@@ -398,5 +398,29 @@ New fingerprints: `ef4-town` 8e3aa703, `detail-core` 511596aa. Both scene totals
 9's 10%, but `ef4-town`'s heavy section is still flagged (+0.4 ms/step: about 130 thrown tops
 awake in the EF4 core). Flagged for the user.
 
+**Buy-back, round 4 (the user: "keep cutting").** With no tops at all, the window's heavy time
+fell 27%, so the tops were the whole flag. Two changes (Spec 15 v1.4, decision 16):
+- **One hull per top.** Every thrown top breaks inside its crown, so its stem lies inside the
+  crown's hull. Each top is now one convex hull with the two parts' exact mass, center of mass
+  and inertia, instead of two colliders. That saves about half of Rapier's pairs per top.
+- **House reach from the stem.** A tree's houses are counted from its stem's nearest point, not
+  its foot.
+
+Window measure: heavy −12% (7,700 → 6,780 ms). New TREE-07 test: one hull, mass and center of
+mass kept, still thrown downwind. Checks: `check-passthrough --full` none in 4.60 M piece-steps;
+`--detail` none; `verify:fast` 358/358.
+
+`bench:ab` against 47c9cec (before tree debris):
+
+| | before | after | change |
+|---|---|---|---|
+| `ef4-town` total | 6.52 | 6.61 | +1% |
+| `ef4-town` heavy | 2.67 | 2.80 | +5% |
+| `detail-core` total | 17.12 | 15.74 | −8% |
+| `detail-core` heavy | 1.78 | 1.83 | +3% |
+
+No section is more than 10% slower: part 2a's cost is bought back. New fingerprints: `ef4-town`
+28b8cc53, `detail-core` 78d95de5.
+
 Not yet: part 2b (detail-zone and lab trees as Rapier bodies; TREE-07's detailed-house contact
 clause) and 2c (low-tier impostors).
