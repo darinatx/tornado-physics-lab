@@ -61,7 +61,7 @@ when the budget allows, and as matching debris in the component model everywhere
 - [ ] Slice D: HSE-09, HSE-10, HSE-12, HSE-13, TREE-04, TREE-05 pass; town detail-zone level decided by measurement
 - [ ] All tests pass; `npm run verify` passes
 - [ ] Specs updated, simplifications note and retro written
-- [ ] Benchmark at the end of every slice (rule 9); profiling slice before the preliminary gate
+- [x] Benchmark at the end of every slice (rule 9); profiling slice before the preliminary gate
 - [ ] Preliminary sign-off (`phase-11-prelim`); validation in its own session; final sign-off (`phase-11-done`)
 
 ## Slice notes
@@ -628,3 +628,36 @@ refit, broke DMG-16 and DMG-06. With the trees, stage 1's 10 m ÷ roof ratio is 
   STR-30. `bench:ab -- 5e0af42` with the zone at level 2: detail-core +39% (detail section
   +60%, 10.3 → 16.4 ms). The user kept level 1 (Spec 14 v1.7, decision 15).
 - The trace is complete (355 criteria).
+
+### Profiling slice (2026-12-16, before the preliminary gate)
+
+CPU profiles of both bench scenes (`node --cpu-prof --import tsx scripts/profile-bench.ts
+<scene>`), inclusive time by function:
+
+| Scene | Hotspot | Share of the run |
+|---|---|---|
+| ef4-town | Rapier's step in the heavy world | 32% (of heavy's 43%) |
+| ef4-town | `LagShifts.carry` → `shiftCarries` (sim copies of heavy pieces following house shifts) | 7–8% |
+| ef4-town | the debris field's `advance` (collisions 6%: `clipEnvelope` 4%) | 15% |
+| ef4-town | component houses' `updateBuilding` (extras 2%, impacts 1%) | 10% |
+| detail-core | Rapier's step in the structure worlds | 27% (of the zone's 59%) |
+| detail-core | light pieces against the houses (`stepLight`: `castLight` 5%, `keepClear` 4%) | 15% |
+| detail-core | wind loads (`aero`) | 7% |
+
+| Change | Estimate | Measured (`bench:ab -- 823964c`, same fingerprints) | Kept |
+|---|---|---|---|
+| `LagShifts.carry`: one exact circle test round the house before and after its shift ahead of `shiftCarries`, and the piece's half-extents built once, not per pending shift | −5 to −8% `ef4-town` (the profile's share) | `ef4-town` 6.94 → 6.79 ms/step (−2%, heavy −3%); `detail-core` 0%. The profile overstated a call-heavy JS path | yes: exact, and `ef4-town`'s sim section is back inside its 4 ms (3.88) |
+
+An early reject inside `shiftCarries` alone was tried first: no change (the cost was the call
+count, not the work per call). The rest is structural and goes to the backlog for the
+performance phase: BL-051 (Rapier's step in the heavy world) and BL-052 (detail-zone light
+pieces). The debris field's collisions already reject far houses; what's left is the clipping
+itself.
+
+Browser frame: not profiled in this slice. The Browser pane was hidden (this session wasn't
+open in a window) and the app draws nothing while hidden. Phase 11's only render work in the
+town is the trees, measured per quality tier in slice C part 2c (TREE-14); level 2's parts
+render only in the lab.
+
+One benchmark run went 6.8 hours of wall time (the machine slept): its numbers were
+discarded and the run repeated.

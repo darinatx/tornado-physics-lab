@@ -59,9 +59,20 @@ export class LagShifts {
   }
   /** Move a body (as the engine posed it in step `n`) with every shift the engine hadn't seen. */
   carry(p: LagBody, n: number): void {
+    if (!this.list.length) return;
+    const half = [p.def.dims[0]! / 2, p.def.dims[1]! / 2, p.def.dims[2]! / 2];
+    // (cost, Phase 11 profiling) `shiftCarries` needs the piece within its reach (sum of
+    // half-extents) of the walls' footprint before or after: outside a circle round both, it
+    // can't carry. Exact, so the same pieces move.
+    const reach = half[0]! + half[1]! + half[2]!;
     for (const s of this.list) {
       if (s.n <= n) continue;
-      const half = [p.def.dims[0]! / 2, p.def.dims[1]! / 2, p.def.dims[2]! / 2];
+      const R = Math.hypot(s.before.width / 2 + reach, s.before.depth / 2 + reach);
+      const bx = s.before.x + (s.before.shift?.x ?? 0);
+      const bz = s.before.z + (s.before.shift?.z ?? 0);
+      const ax = s.after.x + (s.after.shift?.x ?? 0);
+      const az = s.after.z + (s.after.shift?.z ?? 0);
+      if ((p.pos.x - bx) ** 2 + (p.pos.z - bz) ** 2 > R * R && (p.pos.x - ax) ** 2 + (p.pos.z - az) ** 2 > R * R) continue;
       if (shiftCarries(s.before, s.after, p.pos, p.q, half)) {
         const at = shiftTo(s.after, p.pos, s.dx, s.dz, Math.max(...p.def.dims), Math.min(...half));
         p.pos.x = at.x;

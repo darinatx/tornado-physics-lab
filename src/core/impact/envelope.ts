@@ -430,10 +430,17 @@ export function boxOverlaps(b: Building, pos: Vec3, q: readonly number[], half: 
  */
 export function shiftCarries(before: Building, after: Building, pos: Vec3, q: readonly number[], half: readonly number[]): boolean {
   const l0 = toLocal(before, pos);
+  // Exact early out (cost, Phase 11 profiling): every test below needs the piece within its own
+  // reach (sum of half-extents, ≥ its support along any direction) of the walls' footprint,
+  // before or after the shift.
+  const r = half[0]! + half[1]! + half[2]!;
+  const la = toLocal(after, pos);
+  const far = (l: Vec3) => Math.abs(l.x) > before.width / 2 + r || Math.abs(l.z) > before.depth / 2 + r;
+  if (far(l0) && far(la)) return false;
   const eave = eaveY(before);
   if (Math.abs(l0.x) <= before.width / 2 && Math.abs(l0.z) <= before.depth / 2 && pos.y >= eave && pos.y <= eave + before.roofRise + 1.5) return true;
   const cb = insideLocal(before, l0);
-  const ca = insideLocal(after, toLocal(after, pos));
+  const ca = insideLocal(after, la);
   if (cb !== ca) return true;
   return !cb && boxOverlaps(after, pos, q, half) && !boxOverlaps(before, pos, q, half);
 }
