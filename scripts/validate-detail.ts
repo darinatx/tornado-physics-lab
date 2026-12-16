@@ -1,7 +1,10 @@
 /**
- * Validation of detailed houses against DI 2 (Spec 09 slice C, STR-21): standard houses passed
- * through simulated strong tornadoes (the same cases as the component model's calibration);
- * Kaplan–Meier median peak wind at first reaching each DOD vs the DI 2 expected speed.
+ * Validation of detailed houses against DI 2 (Spec 09 v0.24, STR-24): standard houses at random
+ * sites of the default town, in its roughness field, each passed by a random preset tornado
+ * (the component model's calibration stage 1 cases, Spec 03); Kaplan–Meier median 10 m
+ * open-terrain peak (the EF scale's basis) at first reaching each DOD vs the DI 2 expected speed.
+ *   VALIDATE_PRESETS=ef5-extreme …   only these presets (DOD 10 needs passes that sweep slabs)
+ *   OPEN_SITES=1 …   the old measure (v0.22): strong passes over open ground, roof-height peak
  *   npx tsx scripts/validate-detail.ts [houses=40] [seed=100] [workers=8]
  *   DETAIL_LEVEL=2 npx tsx scripts/validate-detail.ts …   level 2 houses (Spec 14)
  * Runs houses in parallel child processes.
@@ -10,6 +13,7 @@ import { fork } from "node:child_process";
 import { DI2_DODS } from "../src/config/buildings";
 import { createHouse } from "../src/core/damage/building";
 import { kmMedian, samplePassCase } from "../src/core/damage/steadyRamp";
+import { calibrationTown, sampleTownPassCase } from "../src/sim/calibrationTown";
 import { randomHouseSpec } from "../src/sim/city";
 import { detailPass } from "../src/sim/detailPass";
 import { createRng } from "../src/sim/rng";
@@ -20,10 +24,20 @@ const [n = 40, seed = 100, workers = 8] = process.argv.slice(2).map(Number);
 /** Case i of the sample (same houses and tornadoes for every run with this seed). */
 function runCase(i: number) {
   const rng = createRng(seed + i * 7919);
-  const spec = randomHouseSpec(i, rng, 0, 0, rng() * Math.PI * 2, "standard");
-  const b = createHouse(process.env.DETAIL_LEVEL === "2" ? { ...spec, detailLevel: 2 } : spec, rng);
-  const c = samplePassCase(rng);
-  return detailPass(b, c.state, "open", c.offset);
+  const level = (s: ReturnType<typeof randomHouseSpec>) => (process.env.DETAIL_LEVEL === "2" ? { ...s, detailLevel: 2 as const } : s);
+  if (process.env.OPEN_SITES) {
+    const spec = randomHouseSpec(i, rng, 0, 0, rng() * Math.PI * 2, "standard");
+    const b = createHouse(level(spec), rng);
+    const c = samplePassCase(rng);
+    const r = detailPass(b, c.state, "open", c.offset);
+    return { first: r.first, peak: r.peak, dod: r.dod, firstFail: r.firstFail };
+  }
+  const town = calibrationTown();
+  const site = town.sites[Math.floor(rng() * town.sites.length)]!;
+  const b = createHouse(level(randomHouseSpec(i, rng, site.x, site.z, site.yaw, "standard")), rng);
+  const c = sampleTownPassCase(rng, process.env.VALIDATE_PRESETS ? process.env.VALIDATE_PRESETS.split(",") : undefined);
+  const r = detailPass(b, c.state, town.terrain, c.offset, site);
+  return { first: r.first10, peak: r.peak10, dod: r.dod, firstFail: r.firstFail };
 }
 
 if (process.env.VALIDATE_CHILD) {

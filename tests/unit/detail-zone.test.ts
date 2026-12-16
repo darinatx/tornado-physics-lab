@@ -288,10 +288,12 @@ describe("Spec 09 slice B — detail zone", () => {
         // Allow one step of drag and gravity acceleration (semi-implicit: a·dt²).
         const vrel = mphToMs(150) + Math.hypot(b.v.x, b.v.y, b.v.z);
         const acc = (0.5 * 1.2 * piece.def.cda * vrel * vrel) / piece.def.mass + 9.81;
-        expect(jump, `member ${id}`).toBeLessThan(0.02 + acc * dt * dt + b.w * dt * piece.def.dims[0]);
+        // Its tumble rate on the debris model (a piece lifting off pitches about its ground edge,
+        // which raises its center by up to half its length times the angle).
+        const tumble = (0.6 * (mphToMs(150) + Math.hypot(b.v.x, b.v.y, b.v.z))) / piece.def.dims[0];
+        expect(jump, `member ${id}`).toBeLessThan(0.02 + acc * dt * dt + b.w * dt * piece.def.dims[0] + (tumble * dt * piece.def.dims[0]) / 2);
         // Turned by no more than its own spin (as a body, or tumbling on the debris model).
         const dot = Math.min(1, Math.abs(a.q.reduce((s2, v, k) => s2 + v * b.p.q[k]!, 0)));
-        const tumble = (0.6 * (mphToMs(150) + Math.hypot(b.v.x, b.v.y, b.v.z))) / piece.def.dims[0];
         expect(2 * Math.acos(dot)).toBeLessThan((b.w + tumble) * dt + 0.02);
         // Its new velocity is the body's, up to one step of acceleration (or zero at rest).
         if (!piece.resting) expect(Math.hypot(piece.vel.x - b.v.x, piece.vel.z - b.v.z)).toBeLessThan(acc * dt + b.w * piece.def.dims[0] + 0.5);

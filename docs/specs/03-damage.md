@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.9) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.10) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -129,7 +129,7 @@ Two stages:
 
 1. **Relative strengths, isolated passes** (`scripts/calibrate-houses.ts`, seconds per round):
    standard houses at random sites of the default town (seed `CALIBRATION.townSeed`) on its
-   intact roughness field, each passed by one of the EF1–EF5 presets at its mature strength,
+   intact roughness field with its trees (v2.10), each passed by one of the EF1–EF5 presets at its mature strength,
    size, speed and profile, random heading, house within ±4·R_max of the track. No debris, no
    neighbors failing. This sets how strong each part is against the others.
 2. **Scale, full town runs** (`scripts/calibrate-town.ts driver`, minutes per round): the
@@ -168,11 +168,11 @@ slice D, HSE-10); the calibrated parts are, as before.
 
 ### Construction classes
 
-| Class | Share | Factors (v2.6, calibrated in the town to DI 2's lower / upper bounds) |
+| Class | Share | Factors (v2.10, calibrated in the treed town to DI 2's lower / upper bounds) |
 |---|---|---|
-| Weak (older, toe-nailed roof, few anchors, aged siding and three-tab shingles) | 25% | siding ×0.67, covering ×0.60, windows ×0.78, anchorage ×0.57, roof bays ×0.53, walls ×0.66, partitions and core room ×0.64, slab sweep ×0.62 |
+| Weak (older, toe-nailed roof, few anchors, aged siding and three-tab shingles) | 25% | siding ×0.63, covering ×0.58, windows ×1.02, anchorage ×0.55, roof bays ×0.42, walls ×0.61, partitions ×0.62, core room ×0.61, slab sweep ×0.62 |
 | Standard | 55% | ×1 |
-| Strong (hurricane straps, anchor bolts, impact windows, high-wind siding and shingles) | 20% | siding ×1.54, covering ×1.65, windows ×2.17, anchorage ×1.75, roof bays ×1.82, walls ×1.47, partitions ×1.43, core room ×1.42, slab sweep ×1.22; garage ×1.5 and deck ×1.3 (fixed) |
+| Strong (hurricane straps, anchor bolts, impact windows, high-wind siding and shingles) | 20% | siding ×1.52, covering ×1.66, windows ×1.84, anchorage ×1.55, roof bays ×1.66, walls ×1.38, partitions ×1.51, core room ×1.42, slab sweep ×1.18; garage ×1.5 and deck ×1.3 (fixed) |
 
 ### Survey rating
 
@@ -282,6 +282,17 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
 
 ## Changelog
 
+- v2.10 (2026-12-15, Phase 11 slice D, BL-048): recalibrated for the town's trees (Spec 17
+  v1.2). On v2.9's values standard houses reached each DOD 1–11% late in full town runs (seed 3:
+  DOD 1 at 73 mph against 65). Stage 2, three rounds on seeds 1–2 from v2.9's values: base
+  capacities siding 326, covering 1422, windows 2845, anchorage 1642, roof bays 793, wall panels
+  740, partitions 2057, core room 3304, slab sweep 4822 Pa (garage door and deck unchanged), and
+  the class factors above. Held-out seed 3: standard within ±2.5% at every DOD, strong within
+  ±3% (DOD 4 +4.5%), weak within ±3% except DOD 3 −6.7% and DOD 4 −7.2% (BL-049). Stage 1's
+  setting (`calibrationTown`) had no trees, so its passes felt more wind than the town's; with
+  them its 10 m open ÷ roof-height ratio at first reach is 1.31–1.36 (ASCE 7: suburban against
+  open exposure at house height, ≈ 1.32), and DMG-16, DMG-05 and DMG-06 pass. Stage 1's
+  relative strengths weren't refitted (stage 2 sets each part's scale).
 - v2.9 (Phase 11 slice B, Spec 14 v1.3): a new part, contents (groups of the house's
   inventory): free groups by friction against the wind through the exterior that's gone,
   anchored ones with their walls, the rest with the sweep. Not in the survey (Spec 14).

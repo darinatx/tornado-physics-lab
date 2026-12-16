@@ -1,6 +1,6 @@
 # Spec 09 — Structural Physics (Detail Zone)
 
-Status: Approved (v0.23) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
+Status: Approved (v0.24) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
 
 ## Purpose
 
@@ -93,6 +93,16 @@ glazing ×1.4, sheathing ×1.3).
 A wall panel's frame (top plate + studs) is one member; its sill (bottom) plate is a separate
 member bolted to the slab, so a wall that falls leaves its sill plate behind, as in real
 damage. Exterior walls carry vinyl siding over OSB sheathing (OSB shows where siding is gone).
+
+**As built** (v0.24, BL-048): every fastened connection's median capacity is the table's ×0.65
+(`DETAIL_FRAGILITY.asBuilt`). The table gives laboratory mean ultimates; on the EF scale's
+basis (the 10 m open-terrain wind, at town sites in the town's roughness with its trees) houses
+reach DI 2's degrees of damage at about 0.65 of them, as the component model's calibration
+found for its parts (Spec 03 v2.5, BL-029: roof bays 0.62, siding 0.67 of their open-terrain
+values). Field damage surveys find what it stands for: missing and missed nails, shallow
+toe-nails, aged fasteners. One factor, fitted so isolated detailed passes match the component
+model's calibration stage 1 on the same cases (STR-24). Masonry and friction holds (Spec 14)
+and stud bending keep their own values.
 
 **Variability** (as Spec 03): every connection's capacity is scaled by a house-wide quality
 factor (lognormal β 0.12) and its own scatter (β 0.10; shingles 0.15), and every shingle also
@@ -593,10 +603,13 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
 - **STR-35**: A light piece held still by something other than the ground (lying on rubble,
   pressed against a wall by the wind) comes to rest within 0.5 s of stopping and stays where it
   lies; it wakes when the wind turns away from the wall, and when its support is removed.
-- **STR-24** *(validation)*: Standard detailed houses passed through simulated strong
-  tornadoes (the Spec 03 calibration cases) reach each DOD at a Kaplan–Meier median peak wind
-  within ±10% of the DI 2 expected value (DOD 5, not represented, is reached with DOD 6), on a
-  sample of 128 houses.
+- **STR-24** *(validation)*: Standard detailed houses on the EF scale's basis, in Spec 03's
+  calibration stage 1 cases (random sites of the default town in its roughness with its
+  trees, a random EF1–EF5 preset at its mature strength, the house within ±4·R_max of the
+  track), reach each DOD at a Kaplan–Meier median 10 m open-terrain peak in DMG-16's band:
+  inside the DI 2 lower–upper bounds for DOD 1–6, between the expected speed and 1.15 × the
+  upper bound for DOD 7–10 (DOD 5, not represented, is reached with DOD 6). 512 houses for
+  DOD 1–9; DOD 10 from 128 houses in EF5-preset passes (in the mixed sample too few reach it).
 - **STR-25**: Load-path mechanics: a braced wall sends half its out-of-plane load to the
   diaphragm and an unbraced one fails by overturning at the base-moment capacity (more with a
   standing neighbor); rafter hold-downs fail by their neighborhood's mean demand; the roof
@@ -666,6 +679,13 @@ unchanged.
 
 ## Changelog
 
+- v0.24 (2026-12-15, Phase 11 slice D, BL-048): the detailed houses on the EF scale's basis, as
+  the component model since Spec 03 v2.5 (BL-029). STR-24 measured the roof-height peak in
+  strong passes over open terrain; the town model reads the 10 m open-terrain peak at town
+  sites, so in the same town the detailed houses were the stronger by ~20% in speed and the
+  alignment (HSE-10) couldn't pass. STR-24 now uses Spec 03's stage 1 cases and band; fastened
+  connections are ×0.65 as built (above). Before (level 1, 512 houses): DOD 1–10 15–35% above
+  DI 2's expected; after: every DOD in the band.
 - v0.23 (2026-12-14, Phase 11 slice C part 2b): tree bodies in the structure world (Spec 15
   v1.5); their held contacts load members at full force after the 0.1 s impact.
 - v0.22 (2026-12-11, Phase 11 slice P, cost): far light pieces go to the town's debris field, one

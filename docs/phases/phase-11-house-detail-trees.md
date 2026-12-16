@@ -596,4 +596,25 @@ and widens the alignment gap. Both come from one cause: the town model is fitted
 model on open sites with engineering strengths. Not applied; BL-048 for the user's decision
 on one basis for both.
 
-Not yet: HSE-12, HSE-13; HSE-10 and the calibration wait on BL-048.
+### Slice D, part 4: one basis for both models (BL-048, 2026-12-16)
+
+The user chose to extend BL-029's basis (the EF scale's 10 m open-terrain wind, at town sites)
+to the detailed houses. Found on the way: stage 1's setting (`calibrationTown`) had the town's
+houses but not its trees, so its passes felt more wind than the full town runs; that, not the
+refit, broke DMG-16 and DMG-06. With the trees, stage 1's 10 m ÷ roof ratio is 1.31–1.36
+(ASCE 7's suburban against open exposure at house height: ≈ 1.32).
+- Spec 03 v2.10: stage 2 refit in the treed town (three rounds, seeds 1–2). Held-out seed 3:
+  standard ±2.5%, strong ±3% (DOD 4 +4.5%), weak ±3% but DOD 3 −6.7% (BL-049).
+- Spec 09 v0.24: `validate-detail.ts` uses stage 1's cases and the 10 m peak; STR-24 and HSE-09
+  take DMG-16's band. On that basis detailed houses were 15–35% high; fastened connections now
+  ×0.65 as built (`DETAIL_FRAGILITY.asBuilt`, one factor fitted to stage 1). Level 1 and level
+  2, 512 houses: DOD 1–9 in the band; DOD 10 in EF5 passes 258 / 260 mph against 253 (BL-050).
+- HSE-10 (level 2, seven patches, 49 houses): < 110 mph DOD 3|4, 110–150 DOD 9|8,
+  ≥ 150 DOD 9|9; walls and roof 100|100, 0|0, 0|0. Passes.
+- Tests: STR-31's ramp starts at 60 mph (below the first rafter failure as built); STR-20
+  allows a lifting piece's pitch about its ground edge (a 3.5 m sill plate now tears loose).
+- Cost: `bench:ab -- b1a75b3`: ef4-town +11% (heavy +15%; 1,836 houses damaged against 1,493,
+  more heavy pieces: the weaker town houses break more), detail-core +1%. Accepted by the
+  user (2026-12-16); baseline saved.
+
+Not yet: HSE-12, HSE-13.

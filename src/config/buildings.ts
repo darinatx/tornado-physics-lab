@@ -136,21 +136,22 @@ export const PART_UNIT: Record<Part, string> = {
  * Base capacities (Pa) for a standard house's components. Calibrated by
  * scripts/calibrate-houses.ts against simulated tornado passes over town house sites, on the
  * EF scale's basis: the 10 m open-terrain peak at first reaching each DOD (Spec 03 v2.5, DMG-04).
+ * Refitted in the treed town (Spec 03 v2.10, Phase 11 slice D).
  */
 export const BASE_CAPACITY: Record<CalibratedPart, number> = {
-  siding: 425,
-  roofCover: 1695,
-  window: 3156,
+  siding: 326,
+  roofCover: 1422,
+  window: 2845,
   /** Fixed, not calibrated: standard non-reinforced garage door, ~27 psf. */
   garage: 1300,
   /** Fixed, not calibrated: 8d nails at typical spacing, ~56 psf. */
   roofDeck: 2700,
-  anchorage: 2097,
-  roofBay: 1014,
-  wallPanel: 950,
-  partition: 2383,
-  coreRoom: 3553,
-  sweep: 5580,
+  anchorage: 1642,
+  roofBay: 793,
+  wallPanel: 740,
+  partition: 2057,
+  coreRoom: 3304,
+  sweep: 4822,
 };
 
 /**
@@ -206,12 +207,12 @@ export const CLASS_LABEL: Record<ConstructionClass, string> = {
 };
 
 export const CLASS_FACTORS: Record<ConstructionClass, Partial<Record<Part, number>>> = {
-  // Calibrated in full town runs (Spec 03 v2.6, scripts/calibrate-town.ts): weak houses reach
+  // Calibrated in full town runs (Spec 03 v2.6; refitted in the treed town, v2.10; scripts/calibrate-town.ts): weak houses reach
   // each DOD at DI 2's lower bound, strong houses at its upper bound, as the survey assumes
   // (DMG-08, DMG-15). Garage door and deck factors are fixed engineering ratios (not calibrated).
-  weak: { siding: 0.67, roofCover: 0.6, window: 0.78, anchorage: 0.57, roofBay: 0.53, wallPanel: 0.66, partition: 0.64, coreRoom: 0.64, sweep: 0.62 },
+  weak: { siding: 0.631, roofCover: 0.582, window: 1.017, anchorage: 0.546, roofBay: 0.424, wallPanel: 0.609, partition: 0.621, coreRoom: 0.605, sweep: 0.622 },
   standard: {},
-  strong: { siding: 1.54, roofCover: 1.65, window: 2.17, garage: 1.5, roofDeck: 1.3, anchorage: 1.75, roofBay: 1.82, wallPanel: 1.47, partition: 1.43, coreRoom: 1.42, sweep: 1.22 },
+  strong: { siding: 1.523, roofCover: 1.658, window: 1.843, garage: 1.5, roofDeck: 1.3, anchorage: 1.551, roofBay: 1.656, wallPanel: 1.378, partition: 1.506, coreRoom: 1.416, sweep: 1.182 },
 };
 
 /** Layout geometry (m). */

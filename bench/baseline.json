@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "commit": "0d5879e (with uncommitted src changes)",
-  "date": "2026-12-11T23:20:58.671Z",
+  "commit": "b1a75b3 (with uncommitted src changes)",
+  "date": "2026-12-16T06:04:08.118Z",
   "machine": {
     "cpu": "Apple M5",
     "cores": 10,
@@ -13,41 +13,41 @@
       "id": "ef4-town",
       "steps": 2400,
       "ms": {
-        "total": 9.429115336666628,
-        "damage": 1.8146251833332645,
-        "debris": 2.6005521537499785,
-        "heavy": 4.72714316916666,
-        "detail": 0.000242230416623291,
-        "other": 0.28653397041665996
+        "total": 7.40291555458333,
+        "damage": 1.9662291691666207,
+        "debris": 1.9576209745833164,
+        "heavy": 3.238990504166612,
+        "detail": 0.00013033416669562333,
+        "other": 0.23994457250008505
       },
       "counts": {
-        "flying": 3134,
+        "flying": 3038,
         "resting": 2,
-        "heavy": 779,
-        "damaged": 1696,
+        "heavy": 733,
+        "damaged": 1836,
         "detailed": 0
       },
-      "fingerprint": "68ded180"
+      "fingerprint": "4e2ad52c"
     },
     {
       "id": "detail-core",
       "steps": 2400,
       "ms": {
-        "total": 14.98799582791675,
-        "damage": 1.0617995491665897,
-        "debris": 2.102344700833213,
-        "heavy": 1.7770770799999416,
-        "detail": 9.92838778583356,
-        "other": 0.11838218416691504
+        "total": 14.74534965874998,
+        "damage": 1.2695232354166455,
+        "debris": 2.077416623333429,
+        "heavy": 1.693482341250043,
+        "detail": 9.569509055833315,
+        "other": 0.13541840291654772
       },
       "counts": {
-        "flying": 2983,
-        "resting": 18,
-        "heavy": 403,
-        "damaged": 625,
+        "flying": 2994,
+        "resting": 7,
+        "heavy": 418,
+        "damaged": 679,
         "detailed": 12
       },
-      "fingerprint": "14e329ac"
+      "fingerprint": "34a45b69"
     }
   ]
 }

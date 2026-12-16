@@ -146,45 +146,44 @@ describe("Spec 09 — detail zone cost", () => {
   }, 900000);
 });
 
+/** `scripts/validate-detail.ts` on the EF scale's basis (Spec 09 v0.24): KM medians per DOD. */
+async function detailMedians(n: number, env: Record<string, string>): Promise<(number | null)[]> {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  // Async, so the test worker stays responsive to Vitest while it runs.
+  const { stdout: out } = await promisify(execFile)("npx", ["tsx", "scripts/validate-detail.ts", String(n), "400", "8"], {
+    env: { ...process.env, VALIDATE_JSON: "1", ...env },
+    encoding: "utf8",
+    maxBuffer: 1 << 24,
+  });
+  const line = out.split("\n").find((l) => l.startsWith("JSON "))!;
+  return (JSON.parse(line.slice(5)) as { medians: (number | null)[] }).medians;
+}
+
+/** STR-24's check (DMG-16's band): DOD 1–9 from 512 houses in the stage 1 cases, DOD 10 from
+ *  128 in EF5-preset passes. */
+async function expectDetailBand(tag: string, env: Record<string, string>): Promise<void> {
+  const { DI2_DODS } = await import("../../src/config/buildings");
+  const mixed = await detailMedians(512, env);
+  const ef5 = await detailMedians(128, { ...env, VALIDATE_PRESETS: "ef5-extreme" });
+  const m = DI2_DODS.map((r) => (r.dod === 10 ? ef5[9] : mixed[r.dod - 1]) ?? NaN);
+  console.log(`${tag}:`, DI2_DODS.map((r, i) => `DOD ${r.dod} ${Math.round(m[i]!)}`).join(", "));
+  for (const [i, r] of DI2_DODS.entries()) {
+    expect(m[i]!, `DOD ${r.dod}`).toBeGreaterThanOrEqual(r.dod <= 6 ? r.lower : r.expected);
+    expect(m[i]!, `DOD ${r.dod}`).toBeLessThanOrEqual(r.dod <= 6 ? r.upper : 1.15 * r.upper);
+  }
+}
+
 describe("Spec 09 slice C — detailed houses vs DI 2", () => {
-  test("STR-24: detailed standard houses in tornado passes reach each DOD within ±10% of DI 2", async () => {
-    const { execFile } = await import("node:child_process");
-    const { promisify } = await import("node:util");
-    const { DI2_DODS } = await import("../../src/config/buildings");
-    // 128 houses (seed 400, an independent sample; with 64 the KM median of a DOD moves by
-    // ~±5% when the chaotic tumbling re-rolls), run in 8 parallel processes. Async, so the test
-    // worker stays responsive to Vitest while it runs.
-    const { stdout: out } = await promisify(execFile)("npx", ["tsx", "scripts/validate-detail.ts", "128", "400", "8"], {
-      env: { ...process.env, VALIDATE_JSON: "1" },
-      encoding: "utf8",
-      maxBuffer: 1 << 24,
-    });
-    const line = out.split("\n").find((l) => l.startsWith("JSON "))!;
-    const { medians } = JSON.parse(line.slice(5)) as { medians: number[] };
-    for (const r of DI2_DODS) {
-      const m = medians[r.dod - 1]!;
-      expect(Math.abs(m / r.expected - 1), `DOD ${r.dod}: ${m.toFixed(0)} vs ${r.expected} mph`).toBeLessThanOrEqual(0.1);
-    }
-  }, 900000);
+  test("STR-24: detailed standard houses at town sites reach each DOD in DMG-16's band on the EF basis", async () => {
+    await expectDetailBand("STR-24", {});
+  }, 1800000);
 });
 
 describe("Spec 14 slice D — level 2 houses vs DI 2", () => {
-  test("HSE-09: detailed level 2 houses in tornado passes reach each DOD within ±5% of DI 2", async () => {
-    const { execFile } = await import("node:child_process");
-    const { promisify } = await import("node:util");
-    const { DI2_DODS } = await import("../../src/config/buildings");
-    // STR-24's method and sample (128 houses, seed 400), with level 2's parts and contents.
-    const { stdout: out } = await promisify(execFile)("npx", ["tsx", "scripts/validate-detail.ts", "128", "400", "8"], {
-      env: { ...process.env, VALIDATE_JSON: "1", DETAIL_LEVEL: "2" },
-      encoding: "utf8",
-      maxBuffer: 1 << 24,
-    });
-    const line = out.split("\n").find((l) => l.startsWith("JSON "))!;
-    const { medians } = JSON.parse(line.slice(5)) as { medians: (number | null)[] };
-    const off = DI2_DODS.map((r) => ({ dod: r.dod, m: medians[r.dod - 1] ?? NaN, e: r.expected }));
-    console.log("HSE-09:", off.map((o) => `DOD ${o.dod} ${Math.round(o.m)}/${o.e} (${((o.m / o.e - 1) * 100).toFixed(0)}%)`).join(", "));
-    for (const o of off) expect(Math.abs(o.m / o.e - 1), `DOD ${o.dod}: ${o.m.toFixed(0)} vs ${o.e} mph`).toBeLessThanOrEqual(0.05);
-  }, 900000);
+  test("HSE-09: detailed level 2 houses meet STR-24 (EF basis, DMG-16's band)", async () => {
+    await expectDetailBand("HSE-09", { DETAIL_LEVEL: "2" });
+  }, 1800000);
 });
 
 describe("Spec 09 v0.18 — stud bending in an EF5 pass", () => {

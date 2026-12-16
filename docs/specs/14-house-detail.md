@@ -1,6 +1,6 @@
 # Spec 14 — House Detail Level 2 (More Components and Contents)
 
-Status: Approved (v1.5) — Phase 11 slices A (components) and B (contents). Scope agreed with the
+Status: Approved (v1.6) — Phase 11 slices A (components) and B (contents). Scope agreed with the
 user 2026-12-10 (the drafted list, no extra yard items; low quality tiers draw simpler shapes
 with the same physics). Technical values sourced below (CLAUDE.md rule 1).
 
@@ -212,8 +212,8 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
   contents leave only when their connections fail or their wall goes.
 - **HSE-08**: Contents in the bathroom stay in place in houses that reach DOD ≤ 7 (the small
   interior room stands), and none remains on a DOD 10 slab.
-- **HSE-09**: DI 2 validation at level 2: detailed level 2 houses reproduce the DI 2 table
-  within ±5% per DOD (as STR-24).
+- **HSE-09**: DI 2 validation at level 2: detailed level 2 houses meet STR-24 (the EF scale's
+  basis, Spec 03's stage 1 cases and DMG-16's band per DOD).
 - **HSE-10**: Alignment: town (component) houses and detailed level 2 houses of the same specs
   in the same pass agree within the alignment check's tolerances: in each wind band of the
   check (< 110, 110–150, ≥ 150 mph), their median DODs within 1 and their median shares of
@@ -302,6 +302,9 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
 
 ## Changelog
 
+- v1.6 (2026-12-15, BL-048): HSE-09 follows STR-24 onto the EF scale's basis (Spec 09 v0.24).
+  BL-047 (DOD 8–9 6–9% early against ±5% of the expected value) is measured on the old basis;
+  on the new one DOD 8 and 9 sit inside the band.
 - v1.5 (2026-12-15, slice D, HSE-09): truss heels carry both of a rafter position's calibrated
   connections (decision 12); loose contents take their drag per item axis (decision 13). Level
   2 houses against DI 2 before: DOD 3–6 and 9 9–11% early, DOD 10 never reached. HSE-10's

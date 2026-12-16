@@ -885,7 +885,7 @@ export function buildFraming(b: Building, opts: { scatter?: boolean; level?: 1 |
         if (own > 0) c.capacity *= Math.exp(own * z);
         continue;
       }
-      const k = quality * (shingle ? covering : 1) * Math.exp((shingle ? F.shingle : F.connection) * z);
+      const k = F.asBuilt * quality * (shingle ? covering : 1) * Math.exp((shingle ? F.shingle : F.connection) * z);
       c.capacity *= k;
       weakest = Math.min(weakest, k);
     }

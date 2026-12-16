@@ -182,6 +182,14 @@ export const DETAIL_FRAGILITY = {
   shingle: 0.15,
   /** Each other connection on its own. */
   connection: 0.1,
+  /** As built against the lab (–): every fastened connection's median capacity, on top of the
+   *  scatter (Spec 09 v0.24, BL-048). The table's capacities are laboratory mean ultimates; on
+   *  the EF scale's basis (10 m open-terrain wind, at town sites with the town's trees) houses
+   *  reach DI 2's degrees of damage at ~0.65 of them, as the component model's calibration found
+   *  (Spec 03 v2.5). Field surveys find what it stands for: missing and missed nails, shallow
+   *  toe-nails, aged fasteners. Fitted so isolated detailed passes match the component model's
+   *  stage 1 on the same cases. Masonry and friction holds keep their own values. */
+  asBuilt: 0.65,
 } as const;
 
 /** Detail zone in town (Spec 09 slice B). */
