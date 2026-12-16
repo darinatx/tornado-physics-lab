@@ -509,4 +509,58 @@ Checked in the app (phone emulation): High looks as before; Low draws every tree
 `verify:fast` 364/364. No sim, core or sim config change, so the benchmark scenes are untouched
 (MOB-08: fingerprints the same under every tier).
 
-Not yet: slice D.
+### Slice D — validation and cost, part 1: trees against published data (2026-12-14)
+
+Spec 15 v1.7 (decision 21), Spec 17 v1.5, Spec 04 v2.15, Spec 10 v0.20.
+
+**TREE-04 (DI 27/28).** Values from the WSEC 2006 report itself (Appendix A, pp. A-66, A-69):
+hardwood uprooted 94 mph (76–118), snapped 107 (93–134); softwood uprooted 87 (73–113), snapped
+104 (88–128). Every lot and street tree of seeds 1–5 under a rising crown wind: hardwoods
+uprooted at a median 138 mph, outside. The crown's frontal area was a diamond (½ × width ×
+length) for both kinds; an open-grown hardwood's crown is rounded, an ellipse (π/4), 57% more.
+With it every mode is inside: hardwood 113 / 101, softwood 95 / 90 mph.
+
+**TREE-05 (Virot, 42 m/s ±15%).** 48.8 m/s, +16%: one point out. The branch-loss estimates
+would bring it in, but take the snap winds below DI 27/28's lower bounds, so they stay;
+BL-045 for the user's decision.
+
+**TREE-11.** The town's z₀ goes 0.72 → 0.88 m. Grimmond & Oke's 0.3–0.8 m class treats trees
+as minor; Wieringa et al. (2001) put low buildings with no high trees at 0.5 m and full cover at
+1.0 m, so the band now runs to 1.0 m. Kent et al.'s own vegetation drag (their Eq. 14, read
+from the paper) would give 1.2 m; the ForestGALES drag stays.
+
+**Pass-through found on the way (BL-032 mechanism 1, fixed).** With the town's wind changed,
+the pass-through test caught a condenser drawn inside a house that had slid off its
+foundation. Three causes: the heavy world's poses reach the sim 8 steps after a shift (the
+sim's copies now follow it); light debris wasn't carried by a shift at all (now by the heavy
+world's rule); and the checker judged a move against the house where it stood afterwards
+(now each end against the house as it stood then: it had missed houses sliding over debris).
+Then a porch roof carried onto the slab from the ground (it now keeps to the slab), tree tops
+spinning a stem tip 20 cm into slabs (each hull point held above the floor under it), a 14 m
+top whose centre was above `HEAVY.highY` with its crown on a roof (houses are built from the
+crown's lowest point), and a snag pin that pushed a top back into the wall pushing it out,
+step after step, until it popped through (a snag now lets go of a body a contact pushes past
+it).
+
+**A hang (seed 7).** Two uprooted trees: one uprooted where the other's falling crown lay, so
+its crown hull was made deep inside the other's, and the solver pushed the jointed pair apart
+at 10⁸ m/s within two steps; Rapier's CCD then never returned. Tree bodies no longer collide
+with each other (Spec 15 decision 23: crowns intermesh, and falling trees already pass
+standing ones), and snags don't hold hinged trees. Every long run now has a time limit that
+kills its whole process group.
+
+20 s passes, seeds 1–10, at the end of the slice: seeds 1 and 3–10 clean but for one gutter
+(seed 8, BL-032 mechanism 2); seed 2 has four (twigs, a tree top, a roof section twice). At
+`20b8ca3`, seeds 4/8/9 had 4/5/1. Logged in the backlog (BL-032, BL-046). The 6 s check and
+`--detail` (IMP-17, IMP-19) are clean.
+
+**Cost.** The elliptical crowns are a physics change: more trees fail, they break more houses,
+and the town benchmark's heavy world carried 867 bodies against 788 (`bench:ab` heavy +25%).
+Bought back: a body at rest against a house or snag sleeps in the wind it came to rest in
+(Spec 04 v2.15, Spec 15 decision 22; 113 bodies stood still and awake), and the pose pass and
+house search skip bodies wholly above where they could matter (each body's extent from its
+origin). Full CCD for fast tree tops was tried and dropped (not needed, and it cost).
+`bench:ab -- 20b8ca3` (4 runs, load 2.4–6.7): ef4-town +5% (heavy +5%), detail-core −8%; no
+section over 10%. Town sim 3.96 of 4 ms; detail-core's detail 9.29 of 4 ms (over before, Phase 9).
+
+Not yet: HSE-09, HSE-10, HSE-12, HSE-13, the calibration rerun with the treed roughness.

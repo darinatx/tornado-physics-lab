@@ -7,7 +7,7 @@ import type { Building, HouseSpec } from "../core/damage/types";
 import { HeavyEngine } from "./heavyEngine";
 import type { HeavyResult, HeavyStep } from "./heavyEngine";
 import type { Vec3 } from "../core/math/vec";
-import { lyingOnSlab } from "../core/impact/envelope";
+import { lyingOnSlab, shiftCarries, shiftTo } from "../core/impact/envelope";
 
 /**
  * Sweeps the engine hasn't caught up with (Spec 04 v2.3, DEB-28): the engine carries off what
@@ -26,6 +26,51 @@ export class LagSweeps {
     return null;
   }
   /** Results through step `n` are applied: sweeps the engine saw by then can't catch more. */
+  applied(n: number): void {
+    if (this.list.length) this.list = this.list.filter((s) => s.n > n);
+  }
+  clear(): void {
+    this.list = [];
+  }
+}
+
+/** A heavy piece as the lag rule reads it. */
+export interface LagBody {
+  pos: Vec3;
+  q: readonly number[];
+  def: { dims: readonly number[] };
+}
+
+/**
+ * Shifts the engine hasn't caught up with (Spec 04 v2.15, DEB-35): a house that shifts off its
+ * foundation carries the bodies on and against it the step the engine learns of it, but the
+ * sim sees the shift at once and the engine's poses arrive HEAVY.lagSteps steps late. Until
+ * then the sim's own copies follow the engine's rule by geometry (`shiftCarries`), in the sim
+ * now and in each pose computed before the engine saw the shift.
+ */
+export class LagShifts {
+  private list: { before: Building; after: Building; dx: number; dz: number; n: number }[] = [];
+  /** `house` shifted from `prev` (null: on its foundation): the engine learns of it in step `n`. */
+  sent(house: Building, prev: { x: number; z: number } | null, n: number): void {
+    const dx = (house.shift?.x ?? 0) - (prev?.x ?? 0);
+    const dz = (house.shift?.z ?? 0) - (prev?.z ?? 0);
+    if (dx === 0 && dz === 0) return;
+    this.list.push({ before: { ...house, shift: prev }, after: { ...house, shift: house.shift ? { ...house.shift } : null }, dx, dz, n });
+  }
+  /** Move a body (as the engine posed it in step `n`) with every shift the engine hadn't seen. */
+  carry(p: LagBody, n: number): void {
+    for (const s of this.list) {
+      if (s.n <= n) continue;
+      const half = [p.def.dims[0]! / 2, p.def.dims[1]! / 2, p.def.dims[2]! / 2];
+      if (shiftCarries(s.before, s.after, p.pos, p.q, half)) {
+        const at = shiftTo(s.after, p.pos, s.dx, s.dz, Math.max(...p.def.dims), Math.min(...half));
+        p.pos.x = at.x;
+        p.pos.y = at.y;
+        p.pos.z = at.z;
+      }
+    }
+  }
+  /** Results through step `n` are applied: the engine moved what it carries by then. */
   applied(n: number): void {
     if (this.list.length) this.list = this.list.filter((s) => s.n > n);
   }

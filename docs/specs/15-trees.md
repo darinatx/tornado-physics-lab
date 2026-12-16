@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.6) — Phase 11 slice C. Scope agreed with the user 2026-12-10: trees in
+Status: Approved (v1.7) — Phase 11 slice C. Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
 (CLAUDE.md rule 1).
@@ -260,9 +260,10 @@ In `src/config/trees.ts`, each with unit and source.
 - **TREE-09**: Determinism: same seed and inputs → same trees, failures and falls.
 - **TREE-10**: Cost: town tree checks fit the damage step budget (measured; town at the same
   speed within 10%).
-- **TREE-11**: Roughness: with trees, the default town's z₀ is 0.3–0.8 m (Grimmond & Oke
-  1999, low-height, low-density residential with trees; Spec 17 measured 0.18–0.22 m without
-  them), and falls as trees go down.
+- **TREE-11**: Roughness: with trees, the default town's z₀ is 0.3–1.0 m (from Grimmond & Oke
+  1999's low-height residential with trees, 0.3–0.8 m, to Wieringa et al. 2001's 1.0 m
+  "skimming" class; Spec 17 measured 0.18–0.22 m without them), and falls as trees go down
+  (v1.7, decision 21).
 
 - **TREE-12**: In the detail zone, a tree whose fall reaches a detailed house is a body in that
   house's structure world. It hits the roof and comes to rest on it. Its held weight loads the
@@ -382,8 +383,48 @@ In `src/config/trees.ts`, each with unit and source.
     (a camera-facing card) would save Low's last ~50 vertices a tree, at the cost of a crown
     texture, a shader and a per-frame near/far split of 22,000 trees on the CPU. Not worth it at
     that count.
+21. **Hardwood crowns are elliptical** (v1.7, slice D validation): the diamond (½ × width ×
+    length) fits a pine's cone, but an open-grown hardwood's crown is rounded (i-Tree's crown
+    shapes: broadleaves as ellipsoids, conifers as cones; Nowak 1996), 57% more frontal area.
+    With the diamond, hardwoods uprooted at a median 138 mph against DI 27's 76–118 (WSEC 2006,
+    Appendix A) and half the trees had failed by 56.5 m/s (Virot 42); with the ellipse every
+    DI 27/28 mode is inside its bounds (TREE-04). It raises the town's z₀ from 0.72 to 0.88 m:
+    above Grimmond & Oke's 0.3–0.8 m class, which describes trees as a minor feature, but below
+    Wieringa et al.'s (2001) 1.0 m "skimming" class; the town's 11–20 m trees over one-storey
+    houses stand between their 0.5 m class ("no high trees") and that one, so TREE-11's band
+    runs to 1.0 m. The branch-loss shares (DOD 1–2, estimates) aren't moved: lowering them
+    brings TREE-05 in but takes the snap winds below DI 27/28's lower bounds, so the two
+    datasets disagree there; TREE-05's +16% goes to the backlog (the model's snap wind rises
+    with DBH, 34 → 53 m/s, where Virot found little dependence).
+22. **A free tree at rest sleeps in the wind it came to rest in** (v1.7, the cost of
+    decision 21; Spec 04 v2.15 applies it to every heavy body): a top or thrown tree still for DETAIL.rubbleAfterS is in equilibrium with
+    what holds it, a house it leans on, a snag, another body, not only ground friction. It
+    sleeps holding that horizontal wind force and wakes when the force changes by
+    HEAVY.hingeWake of itself, in size or direction (the rule a hinged tree at rest already
+    follows, with a force for its moment). Before, only friction counted, so a tree leaning on a house stood
+    still and awake: 44 of the town scene's 176 tree bodies. The 57% larger crowns had put
+    57 more trees in that scene's heavy world (+25% heavy time); a sleeping body is retired to
+    the field, as any settled one.
+23. **Tree bodies don't collide with each other** (v1.7): crowns are porous and intermesh
+    rather than meet as solids, and a falling tree already passes through standing ones (they
+    aren't colliders). As two rigid hulls, a tree uprooted where a falling one's crown lay was
+    created deep inside it, and the jointed pair was pushed apart at 10⁸ m/s within two steps,
+    which hung Rapier (20 s pass, seed 7). Trees still hit houses, the ground and all other
+    debris. Nor is a hinged tree held by a snag: its joint holds its foot at the root plate,
+    and the pin's sliding it back along the ground would fight the joint.
 
 ## Changelog
+
+- v1.7 (2026-12-14, Phase 11 slice D): a hardwood's crown has an elliptical silhouette,
+  π/4 × width × length (decision 21), for its load and the roughness; TREE-11's band runs to
+  1.0 m. TREE-04 passes; TREE-05 reads 48.8 m/s, +16% (BL-045). A free top is held above the
+  floor under each of its hull points, not only under its foot: a top spinning at 10 rad/s put
+  its tip 20 cm into a slab its foot wasn't over (TREE-08, 20 s pass). Full CCD for fast tops
+  was tried and isn't needed with it (and cost heavy time). Decision 22 (a free tree at
+  rest sleeps in the wind it came to rest in) buys back the larger crowns' cost; decision 23
+  (tree bodies pass through each other) fixes a solver blow-up that hung a run. A tree's
+  houses are built from its crown's lowest point, not its centre (a 14 m top's crown on a roof
+  had none), and a snag lets go of a body a contact pushes past it.
 
 - v1.6 (2026-12-14, slice C part 2c): each part drawn only for the trees that have it; simpler
   shapes at Medium and Low (decision 20, TREE-14); no far impostors.

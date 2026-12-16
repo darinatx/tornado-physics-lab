@@ -334,7 +334,7 @@ describe("Spec 15 — trees: wind load and failure", () => {
 });
 
 describe("Spec 15 — trees: roughness and determinism", () => {
-  test("TREE-11: with trees the town's z₀ is 0.3–0.8 m, and it falls as trees go down", () => {
+  test("TREE-11: with trees the town's z₀ is 0.3–1.0 m, and it falls as trees go down", () => {
     const { buildings, trees } = town();
     const gm = (f: TownRoughness) => {
       let s = 0;
@@ -351,7 +351,7 @@ describe("Spec 15 — trees: roughness and determinism", () => {
     const treed = gm(tr);
     expect(bare).toBeLessThan(0.25);
     expect(treed).toBeGreaterThanOrEqual(0.3);
-    expect(treed).toBeLessThanOrEqual(0.8);
+    expect(treed).toBeLessThanOrEqual(1.0);
     // Fell every tree within 500 m of the centre: z₀ there falls.
     const states = trees.map(() => newTreeState());
     trees.forEach((t, i) => {

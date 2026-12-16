@@ -1,6 +1,6 @@
 # Spec 10 — Debris Impacts
 
-Status: Approved (v0.19) — Phase 6 slice A (impact physics and component houses) and the first
+Status: Approved (v0.20) — Phase 6 slice A (impact physics and component houses) and the first
 part of slice B (detail-zone pieces hit the houses around them). The rest of slice B is outlined
 at the end.
 
@@ -507,6 +507,10 @@ n + lead, which they are certain to have reached):
   frame or two (Rapier contact softness; doubling the solver iterations didn't remove it).
 
 ## Changelog
+
+- v0.20 (2026-12-14, Phase 11 slice D): the pass-through checker judges a move relative to the
+  house as it stood at each end: a house that shifted off its foundation between two looks
+  carries what moved with it, which isn't a crossing (one it moved over still is).
 
 - v0.19 (BL-001): a sliding piece that runs off a slab's edge in a step doesn't snag or hit a
   bump in that step; it falls from the edge (IMP-27). A snag there laid it flat on the ground

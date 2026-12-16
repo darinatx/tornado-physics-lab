@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v2.14) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
+Status: Approved (v2.15) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
 
 ## Purpose
 
@@ -196,7 +196,11 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   again only away from it (the wind swung round), or once it is lifted 0.5 m clear (over it).
 - **Rest:** a body still (below 0.1 m/s and 0.1 rad/s) for 0.5 s that the wind can't move is
   put to sleep (the detail zone's rubble rule: the wind would keep nudging it awake). It stays
-  put until the wind on it could lift it or push it past friction (μ 0.6), then wakes. It is
+  put until the wind on it could lift it or push it past friction (μ 0.6), then wakes. A body
+  still for 0.5 s where friction alone wouldn't hold it (against a house, on a snag, on a pile)
+  is in equilibrium with what holds it: it sleeps too, holding the horizontal wind force it
+  came to rest in, and wakes when that force changes by 10% of itself in size or direction, or
+  when a house it rests on changes (v2.15; Spec 15 decision 22). It is
   retired into the permanent debris field where it lies once it has slept 2 s and the tornado
   has passed it (behind the center, beyond 1.5·R_max), or the tornado is beyond
   `settleRangeRmax`·R_max; at most 400 bodies at once (past that the longest-resting sleepers
@@ -471,7 +475,12 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   (identical, with the field otherwise empty); it is caught up before it joins the pool.
 - **DEB-35**: When a house shifts off its foundation, a heavy body resting on its roof moves
   with it by the shift. A body the moved walls would overlap is pushed ahead by the shift. One
-  clear of the house stays put. None ends inside the moved house.
+  clear of the house stays put. None ends inside the moved house, in the engine or in the sim:
+  until the engine's poses that saw the shift arrive (HEAVY.lagSteps later), the sim's copies
+  of its bodies follow the shift by the same rule in geometry (v2.15). The debris field's light
+  pieces, flying, resting and settled, follow it by that rule too. The slab doesn't move: a
+  carried piece moved onto it from the ground rises by its height, and one moved off its edge
+  drops to the ground.
 
 ## Simplifications / out of scope
 
@@ -483,6 +492,18 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 - Only a representative sample of real pieces is simulated (see `represents`).
 
 ## Changelog
+
+- v2.15 (2026-12-14, Phase 11 slice D, BL-032 mechanism 1): a house's shift carries the sim's
+  copies of heavy bodies during the engine's 8-step lag, and the debris field's light pieces,
+  by one rule (`shiftCarries`: the house moved across its centre, a moved wall runs into it,
+  or it lies on the roof); a carried piece keeps to the slab, which stays (`shiftTo`; a porch
+  roof carried from the ground ended 4 cm inside the slab). Found by the pass-through test once
+  Spec 15 v1.7's crowns changed the town's wind: a condenser drawn inside a moved house. A
+  body at rest against a house or snag sleeps in the wind it came to rest in (before, only
+  friction counted, and 113 bodies of the town benchmark stood still and awake); with the
+  larger crowns' extra debris this keeps the town scene within its cost (Spec 18). A snag lets
+  go of a body a contact pushes more than HEAVY.snagPush past it (setting it back pushed a tree
+  top through a wall), and doesn't hold a hinged tree.
 
 - v2.14 (2026-12-14, Phase 11 slice C part 2): a house that shifts carries or pushes the heavy
   bodies on and against it (DEB-35). Found when a torn roof section left on a shifted house's

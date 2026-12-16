@@ -308,4 +308,8 @@ export const HEAVY = {
   snagGap: 0.05,
   snagClear: 0.5,
   snagRelease: 0.05,
+  /** m: a pinned body pushed this far past its snag in one step is free (Spec 04 v2.15). With
+   *  its velocity into the snag removed, the wind moves it ~a·dt² (millimetres) a step; more is
+   *  a contact pushing it (a wall it leans on), which a ground snag doesn't hold against. */
+  snagPush: 0.02,
 } as const;

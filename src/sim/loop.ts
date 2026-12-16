@@ -22,7 +22,7 @@ import { TREE_POSE_STRIDE, ZoneSelector } from "./detailZone";
 import type { DetailResult, DetailTree } from "./detailZone";
 import { DetailStandIns } from "./detailStandIns";
 import type { HeavyDebris } from "./heavyDebris";
-import { createLocalHeavy, LagSweeps } from "./heavyBackend";
+import { createLocalHeavy, LagShifts, LagSweeps } from "./heavyBackend";
 import type { HeavyBackend } from "./heavyBackend";
 import { HEAVY_STATE, HEAVY_STRIDE } from "./heavyEngine";
 import { shedTreeDebris } from "./treeDebris";
@@ -154,6 +154,10 @@ export function createSim(
   let heavySent: number[] = [];
   /** Swept slabs the engine hasn't caught up with (Spec 04 v2.3), and houses sent as swept. */
   const lagSweeps = new LagSweeps();
+  /** Shifts off the foundation the engine hasn't caught up with (Spec 04 v2.15), and each
+   *  house's shift as last seen. */
+  const lagShifts = new LagShifts();
+  let shiftSeen: ({ x: number; z: number } | null)[] = [];
   let heavySwept: boolean[] = [];
   const attachHeavy = () => {
     debris.heavy = {
@@ -221,6 +225,7 @@ export function createSim(
         p.vel.x = P[o + 8]!;
         p.vel.y = P[o + 9]!;
         p.vel.z = P[o + 10]!;
+        lagShifts.carry(p, r.n);
         const st = P[o + 11]!;
         // A tree or top (Spec 15 v1.2): its pose for the view.
         if (p.tree) world.trees?.moveBody(p.tree.tree, p.pos, p.q);
@@ -258,6 +263,7 @@ export function createSim(
       const hits = r.hits.sort((a, b) => a.house - b.house || a.point.x - b.point.x || a.point.z - b.point.z || a.point.y - b.point.y || a.vn - b.vn);
       for (const h of hits) applyTownHit(h, "heavy");
       lagSweeps.applied(r.n);
+      lagShifts.applied(r.n);
     }
   }
   /** Building id → index (impacts on stand-ins name the house by id). */
@@ -570,6 +576,19 @@ export function createSim(
     if (damageStep) {
       debris.beginSpawns();
       world.update(dt * DAMAGE_STEP_INTERVAL, pre.tornado, pre.terrain, pre.time, (b, rec) => debris.spawnFrom(b, rec));
+      // Houses that shifted off their foundation carry what lies on and against them (Spec 04
+      // v2.15, DEB-35): the debris field's pieces now, the heavy world's when it learns of it
+      // (and the sim's copies of its bodies until then).
+      world.buildings.forEach((b, i) => {
+        const was = shiftSeen[i] ?? null;
+        if (b.detail || ((b.shift?.x ?? 0) === (was?.x ?? 0) && (b.shift?.z ?? 0) === (was?.z ?? 0))) return;
+        shiftSeen[i] = b.shift ? { ...b.shift } : null;
+        debris.carryShift(b, was);
+        if (heavy) {
+          lagShifts.sent(b, was, heavyN);
+          for (const p of heavyPieces.values()) lagShifts.carry(p, heavyN - 1);
+        }
+      });
       // Trees after the houses (Spec 15), the same step and wind; what they shed and drop goes
       // to the debris field (v1.2).
       const stand = world.trees;
@@ -661,6 +680,8 @@ export function createSim(
     heavyResults = [];
     heavySwept = [];
     lagSweeps.clear();
+    lagShifts.clear();
+    shiftSeen = world.buildings.map((b) => (b.shift ? { ...b.shift } : null));
     attachHeavy();
     indexById = new Map(world.buildings.map((b, i) => [b.id, i]));
     debris.onImpact = (b, q, p) => {

@@ -400,3 +400,55 @@ export function surfaceAt(b: Building, plane: PlaneId, l: Vec3): Surface {
   if (b.bays[col]!.failed || s.deck) return open(4);
   return { kind: "roof", index: si, face: 4 };
 }
+
+/** A box (centre, quaternion [x, y, z, w], half extents) overlaps the house's solid: no plane
+ *  of the envelope separates them (the house's planes only: exact but for corners, where it
+ *  errs toward overlap). */
+export function boxOverlaps(b: Building, pos: Vec3, q: readonly number[], half: readonly number[]): boolean {
+  const qx = q[0]!, qy = q[1]!, qz = q[2]!, qw = q[3]!;
+  // The box's axes in the world (columns of the rotation matrix).
+  const ax = [
+    [1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy + qw * qz), 2 * (qx * qz - qw * qy)],
+    [2 * (qx * qy - qw * qz), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz + qw * qx)],
+    [2 * (qx * qz + qw * qy), 2 * (qy * qz - qw * qx), 1 - 2 * (qx * qx + qy * qy)],
+  ];
+  const l = toLocal(b, pos);
+  for (const pl of planesOf(b)) {
+    const n = dirToWorld(b, pl.n);
+    let sup = 0;
+    for (let i = 0; i < 3; i++) sup += half[i]! * Math.abs(n.x * ax[i]![0]! + n.y * ax[i]![1]! + n.z * ax[i]![2]!);
+    if (pl.n.x * l.x + pl.n.y * l.y + pl.n.z * l.z - pl.d > sup) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether a house shifting off its foundation from `before` to `after` carries a piece with it
+ * (Spec 04 v2.15, DEB-35, the heavy world's rule by geometry): the house moved across its
+ * centre (a wall over it, or past it inside), a moved wall now runs into a piece that sat clear
+ * of the house, or it lies on the roof.
+ */
+export function shiftCarries(before: Building, after: Building, pos: Vec3, q: readonly number[], half: readonly number[]): boolean {
+  const l0 = toLocal(before, pos);
+  const eave = eaveY(before);
+  if (Math.abs(l0.x) <= before.width / 2 && Math.abs(l0.z) <= before.depth / 2 && pos.y >= eave && pos.y <= eave + before.roofRise + 1.5) return true;
+  const cb = insideLocal(before, l0);
+  const ca = insideLocal(after, toLocal(after, pos));
+  if (cb !== ca) return true;
+  return !cb && boxOverlaps(after, pos, q, half) && !boxOverlaps(before, pos, q, half);
+}
+
+/**
+ * Where a house's shift takes a piece it carries (Spec 04 v2.15): moved by the shift, and since
+ * the slab stays where it was, raised onto it from the ground or dropped off its edge to the
+ * ground, if it lies low enough to be on one or the other (`reach`: its largest extent).
+ */
+export function shiftTo(b: Building, pos: Vec3, dx: number, dz: number, reach: number, minY = 0): Vec3 {
+  const at = { x: pos.x + dx, y: pos.y, z: pos.z + dz };
+  if (at.y >= IMPACT.slabTop + reach) return at;
+  const on0 = overSlab(b, pos);
+  const on1 = overSlab(b, at);
+  if (on0 && !on1) at.y = Math.max(at.y - IMPACT.slabTop, minY);
+  else if (!on0 && on1) at.y += IMPACT.slabTop;
+  return at;
+}

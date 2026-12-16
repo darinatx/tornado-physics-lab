@@ -188,7 +188,10 @@ export class PassThroughMonitor {
   readonly violations: Violation[] = [];
   /** Observations made (piece-steps). */
   checked = 0;
-  private readonly last = new Map<string, Vec3>();
+  private readonly last = new Map<string, Vec3 & { t: number }>();
+  /** Where each shifted house's frame stood since when (a shift moves the house and what it
+   *  carries: a move is judged relative to the house as it stood at each end). */
+  private readonly moves = new Map<Building, { from: number; ox: number; oz: number }[]>();
   private readonly grid = new Map<string, Building[]>();
   private readonly cell = 50;
 
@@ -210,11 +213,19 @@ export class PassThroughMonitor {
   /** Judge each piece's move since its last observation. */
   observe(time: number, pieces: readonly Tracked[], opts: { moveChecks?: boolean } = {}): void {
     const moveChecks = opts.moveChecks ?? true;
+    for (const b of this.buildings) {
+      if (!b.shift && !this.moves.has(b)) continue;
+      const ox = b.x + (b.shift?.x ?? 0);
+      const oz = b.z + (b.shift?.z ?? 0);
+      const m = this.moves.get(b) ?? this.moves.set(b, [{ from: -Infinity, ox: b.x, oz: b.z }]).get(b)!;
+      const cur = m[m.length - 1]!;
+      if (cur.ox !== ox || cur.oz !== oz) m.push({ from: time, ox, oz });
+    }
     for (const t of pieces) {
       this.checked++;
       const p = t.pos;
       const prev = this.last.get(t.key);
-      this.last.set(t.key, { x: p.x, y: p.y, z: p.z });
+      this.last.set(t.key, { x: p.x, y: p.y, z: p.z, t: time });
       if (p.y < -TOL) this.add("below ground", t, -1, time, p, `${(-p.y).toFixed(2)} m down`);
       const cands = new Set(this.near(p));
       if (prev && moveChecks) for (const b of this.near(prev)) cands.add(b);
@@ -232,7 +243,11 @@ export class PassThroughMonitor {
         if (!prev || !moveChecks) continue;
         // Walls and roof of a house that has them.
         if (b.sweep.failed || (b.detail && b.dod > 2)) continue;
-        const a = local(f, prev);
+        // The house as it stood at the last observation (it may have shifted since).
+        const m = this.moves.get(b);
+        let o = m ? m[m.length - 1]! : null;
+        if (m) for (let k = m.length - 1; k >= 0 && m[k]!.from > prev.t; k--) o = m[k - 1] ?? o;
+        const a = o ? local(f, prev, o.ox, o.oz) : local(f, prev);
         const c = local(f, p);
         const hit = clip(f, a, c);
         if (!hit) continue;

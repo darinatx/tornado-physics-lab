@@ -6,6 +6,7 @@ import RAPIER from "@dimforge/rapier3d-simd-compat";
 import type { Vec3 } from "../core/math/vec";
 import { bodyMass, crownHull, crownVolume, stemBox } from "../core/trees/debris";
 import type { TreeBody } from "../core/trees/debris";
+import { TREE_GROUPS } from "./townColliders";
 
 /** Rotate v by unit quaternion q. */
 export function qrotV(q: { x: number; y: number; z: number; w: number }, v: Vec3): Vec3 {
@@ -77,6 +78,7 @@ export function buildTreeBody(
   const finish = (d: RAPIER.ColliderDesc) => {
     d.setFriction(o.friction)
       .setRestitution(o.restitution)
+      .setCollisionGroups(TREE_GROUPS)
       .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
       .setContactForceEventThreshold(o.threshold);
     if (o.hooks) d.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);

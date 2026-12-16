@@ -14,7 +14,7 @@ import { windAt } from "../wind/windField";
 import { bumpKick, isSliding, restingForces, snag, stepPiece, supportHeight, wakeIfForced } from "./piece";
 import { IMPACT } from "../../config/impacts";
 import { CHIMNEY, CONDENSER, CONTENTS, DRYWALL_COLOR, FENCE, GUTTER, PARTITION_AREAL, VENEER } from "../../config/structure";
-import { clipEnvelope, clipSlab, hasEnvelope, insideLocal, lyingOnSlab, overSlab, planesOf, slabHalf, surfaceAt } from "../impact/envelope";
+import { clipEnvelope, clipSlab, hasEnvelope, insideLocal, lyingOnSlab, overSlab, planesOf, shiftCarries, shiftTo, slabHalf, surfaceAt } from "../impact/envelope";
 import type { EnvelopeHit, Extent, ImpactTargets, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
 import { arrives, bounce, floorUnder, halfExtentAlong, unbury } from "../impact/contact";
@@ -597,6 +597,58 @@ export class DebrisField {
         continue;
       }
       this.add(p);
+    }
+  }
+
+  /**
+   * House `b` shifted off its foundation from `prev` (Spec 03 DOD 5): the light pieces it carries
+   * move with it, flying, resting and settled (Spec 04 v2.15, DEB-35, the heavy world's rule:
+   * `shiftCarries`). One taken off the slab's edge drops to the ground beside it. Heavy bodies
+   * are the heavy world's.
+   */
+  carryShift(b: Building, prev: { x: number; z: number } | null): void {
+    const dx = (b.shift?.x ?? 0) - (prev?.x ?? 0);
+    const dz = (b.shift?.z ?? 0) - (prev?.z ?? 0);
+    if (dx === 0 && dz === 0) return;
+    const before = { ...b, shift: prev };
+    const reach = (Math.hypot(b.width, b.depth) / 2 + Math.hypot(dx, dz) + 3) ** 2;
+    const half = [0, 0, 0];
+    /** Where the shift takes piece p, or null if it stays. */
+    const to = (p: Piece): Vec3 | null => {
+      if (p.hidden || p.rigid) return null;
+      const ox = p.pos.x - (b.x + (prev?.x ?? 0));
+      const oz = p.pos.z - (b.z + (prev?.z ?? 0));
+      if (ox * ox + oz * oz > reach) return null;
+      half[0] = p.def.dims[0] / 2;
+      half[1] = p.def.dims[1] / 2;
+      half[2] = p.def.dims[2] / 2;
+      if (!shiftCarries(before, b, p.pos, p.q, half)) return null;
+      const at = shiftTo(b, p.pos, dx, dz, p.def.dims[0], half[2]);
+      return at;
+    };
+    for (const p of this.pieces) {
+      const at = to(p);
+      if (!at) continue;
+      p.pos = at;
+      if (p.resting) {
+        p.resting = false;
+        p.grounded = false;
+        p.restedAt = Infinity;
+      }
+    }
+    // The permanent field is append-only (its mirrors add and hide): a moved piece is hidden
+    // and a copy settles where the house took it.
+    const moved: Piece[] = [];
+    for (let i = 0, n = this.settled.length; i < n; i++) {
+      const r = this.settled[i]!;
+      const at = to(r);
+      if (!at) continue;
+      r.hidden = true;
+      moved.push({ ...r, id: this.nextId++, pos: at, vel: { x: 0, y: 0, z: 0 }, q: [...r.q] as Q, gust: { x: 0, y: 0, z: 0 } });
+    }
+    if (moved.length) {
+      this.settledVersion++;
+      for (const p of moved) this.settle(p);
     }
   }
 

@@ -84,8 +84,11 @@ export function makeTree(id: number, x: number, z: number, kind: TreeKind, setti
 export const crownLength = (t: Pick<TreeSpec, "height">): number => TREES.crownLength * t.height;
 export const crownBase = (t: Pick<TreeSpec, "height">): number => (1 - TREES.crownLength) * t.height;
 
-/** Still-air frontal area of the diamond crown (m²): ½ × width × length. */
-export const crownArea = (t: Pick<TreeSpec, "height" | "crownWidth">): number => 0.5 * t.crownWidth * crownLength(t);
+/** Still-air frontal area of the crown (m², Spec 15 v1.7): a hardwood's rounded crown is an
+ *  ellipse, π/4 × width × length; a pine's cone a triangle, ½ × width × length (i-Tree's crown
+ *  shapes: broadleaves as ellipsoids, conifers as cones; Nowak 1996). */
+export const crownArea = (t: Pick<TreeSpec, "kind" | "height" | "crownWidth">): number =>
+  (t.kind === "pine" ? 0.5 : Math.PI / 4) * t.crownWidth * crownLength(t);
 
 /** Plan area of the crown (m²): its circle. */
 export const crownPlan = (t: Pick<TreeSpec, "crownWidth">): number => (Math.PI / 4) * t.crownWidth * t.crownWidth;
