@@ -617,4 +617,14 @@ refit, broke DMG-16 and DMG-06. With the trees, stage 1's 10 m ÷ roof ratio is 
   more heavy pieces: the weaker town houses break more), detail-core +1%. Accepted by the
   user (2026-12-16); baseline saved.
 
-Not yet: HSE-12, HSE-13.
+### Slice D, part 5: HSE-12 and HSE-13 (2026-12-16)
+
+- HSE-12: IMP-17 run with level 2 detailed houses (12 s, seed 3): no detail member crosses
+  another house or enters its slab. LAB-10 is level 2 already (the lab always is); IMP-19's
+  town debris includes level 2's component parts. The same 12 s run shows one town debris
+  crossing, new since part 4 (weaker houses shift more): a tree top carried by a shifting
+  neighbor into the next house, added to BL-032 as its third mechanism.
+- HSE-13: costliest group 11.4 ms (level 1), 13.9 ms (level 2) per detail step: level 2 meets
+  STR-30. `bench:ab -- 5e0af42` with the zone at level 2: detail-core +39% (detail section
+  +60%, 10.3 → 16.4 ms). The user kept level 1 (Spec 14 v1.7, decision 15).
+- The trace is complete (355 criteria).

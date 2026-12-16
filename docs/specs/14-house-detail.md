@@ -1,6 +1,6 @@
 # Spec 14 — House Detail Level 2 (More Components and Contents)
 
-Status: Approved (v1.6) — Phase 11 slices A (components) and B (contents). Scope agreed with the
+Status: Approved (v1.7) — Phase 11 slices A (components) and B (contents). Scope agreed with the
 user 2026-12-10 (the drafted list, no extra yard items; low quality tiers draw simpler shapes
 with the same physics). Technical values sourced below (CLAUDE.md rule 1).
 
@@ -222,8 +222,8 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
   fines in the share the inventory gives (±20%), and the mass ledger (DEB-16) balances.
 - **HSE-12**: Zero pass-through for every new part and content, in the lab and town checks
   (IMP-17, IMP-19, LAB-10).
-- **HSE-13**: Cost: level 2's cost per detailed house is measured; the town detail zone uses
-  level 2 only if STR-30 passes with it, otherwise level 1.
+- **HSE-13**: Cost: level 2's cost in the town detail zone is measured and meets STR-30; the
+  zone runs at level 1 until the user accepts level 2's benchmark cost (rule 9; decision 15).
 - **HSE-14**: The same seed gives the same parts and contents for a house in the component
   model, the detail zone and the lab.
 
@@ -277,6 +277,10 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
    ±1 DOD at a given wind, and a band's median over ~10 houses moves by about one DOD from one
    sample to another. Wall and roof shares within 25 points: one wall or roof section of a
    house's four to eight.
+15. **The town stays at level 1 (v1.7, HSE-13, the user, 2026-12-16):** level 2 meets STR-30
+   (costliest group 13.9 ms per detail step against 11.4 at level 1 and the 16 ms limit), but
+   `bench:ab` on the detail-zone core passage is +39% (the detail section +60%, 10.3 → 16.4 ms,
+   already 2.5× its 4 ms budget at level 1). The user kept level 1; level 2 stays in the lab.
 
 12. **Contents as members of the detailed house (v1.3):** each item a rigid box with its own
    connection: a resting one (μ·m·g, unscattered: friction isn't workmanship) or its anchor
@@ -302,6 +306,8 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
 
 ## Changelog
 
+- v1.7 (2026-12-16, HSE-13): level 2's cost measured; the town detail zone stays at level 1
+  (decision 15, the user's choice).
 - v1.6 (2026-12-15, BL-048): HSE-09 follows STR-24 onto the EF scale's basis (Spec 09 v0.24).
   BL-047 (DOD 8–9 6–9% early against ±5% of the expected value) is measured on the old basis;
   on the new one DOD 8 and 9 sit inside the band.

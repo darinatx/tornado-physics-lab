@@ -299,8 +299,8 @@ export const DETAIL = {
   flatTiltRad: 0.09,
   /** Most houses entering per detail step (spreads the build cost). */
   maxEnterPerStep: 3,
-  /** Detail level of town houses (Spec 14): 1 until level 2's cost is measured against STR-30
-   *  (HSE-13, Phase 11 slice D). The lab always builds level 2. */
+  /** Detail level of town houses (Spec 14): 1 (decision 15, the user, 2026-12-16: level 2 meets
+   *  STR-30 but costs the detail-zone benchmark +39%). The lab always builds level 2. */
   level: 1 as 1 | 2,
 } as const;
 
