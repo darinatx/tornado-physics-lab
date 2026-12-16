@@ -627,11 +627,12 @@ export function buildFraming(b: Building, opts: { scatter?: boolean; level?: 1 |
     }
     const mass = shapes.reduce((a, sh) => a + boxMass(sh.size, LUMBER.density), 0) + CEILING_AREAL * LUMBER.spacing * b.depth;
     const r = add({ kind: "rafterPair", pos: { x, y: ridgeY, z: 0 }, q: ident, shapes, mass, area: 0, normal: up, face: -1, edge: false, level: 2, color: 0xc9a36b });
-    // Heel: toe-nails (NAHB 2008 truss system tests: 671 lbf against 710 for rafters, so today's
-    // calibrated rafter value × 0.945), or a clip in the strong class. No separate joist nails:
-    // the bottom chord is part of the truss.
+    // Heel: toe-nails (NAHB 2008 truss system tests: 671 lbf against 710 for rafters), or a clip
+    // in the strong class. The bottom chord is the ceiling joist, so the heel stands for both of
+    // a rafter position's calibrated connections, rafter and joist toe-nails, × 0.945 (Spec 14
+    // v1.5: against the rafter's alone, level 2 houses lost their roofs at 90 mph, not 103).
     const strong = b.cls === "strong";
-    const cap = strong ? CONNECTION.strapN : CONNECTION.rafterToWallN * TRUSS.heelRatio * cls.rafter * CONNECTION.roofSystemFactor;
+    const cap = strong ? CONNECTION.strapN : (CONNECTION.rafterToWallN + CONNECTION.joistToWallN) * TRUSS.heelRatio * cls.rafter * CONNECTION.roofSystemFactor;
     const label = strong ? "Hurricane clips" : "Truss toe-nails";
     connect(r, frameAt(3, x), cap, up, label);
     connect(r, frameAt(1, x), cap, up, label);

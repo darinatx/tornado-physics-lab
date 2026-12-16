@@ -168,6 +168,25 @@ describe("Spec 09 slice C — detailed houses vs DI 2", () => {
   }, 900000);
 });
 
+describe("Spec 14 slice D — level 2 houses vs DI 2", () => {
+  test("HSE-09: detailed level 2 houses in tornado passes reach each DOD within ±5% of DI 2", async () => {
+    const { execFile } = await import("node:child_process");
+    const { promisify } = await import("node:util");
+    const { DI2_DODS } = await import("../../src/config/buildings");
+    // STR-24's method and sample (128 houses, seed 400), with level 2's parts and contents.
+    const { stdout: out } = await promisify(execFile)("npx", ["tsx", "scripts/validate-detail.ts", "128", "400", "8"], {
+      env: { ...process.env, VALIDATE_JSON: "1", DETAIL_LEVEL: "2" },
+      encoding: "utf8",
+      maxBuffer: 1 << 24,
+    });
+    const line = out.split("\n").find((l) => l.startsWith("JSON "))!;
+    const { medians } = JSON.parse(line.slice(5)) as { medians: (number | null)[] };
+    const off = DI2_DODS.map((r) => ({ dod: r.dod, m: medians[r.dod - 1] ?? NaN, e: r.expected }));
+    console.log("HSE-09:", off.map((o) => `DOD ${o.dod} ${Math.round(o.m)}/${o.e} (${((o.m / o.e - 1) * 100).toFixed(0)}%)`).join(", "));
+    for (const o of off) expect(Math.abs(o.m / o.e - 1), `DOD ${o.dod}: ${o.m.toFixed(0)} vs ${o.e} mph`).toBeLessThanOrEqual(0.05);
+  }, 900000);
+});
+
 describe("Spec 09 v0.18 — stud bending in an EF5 pass", () => {
   test("STR-36 (validation): an EF5 pass destroys a detailed house past DOD 7 by the eye, whichever way the track runs", async () => {
     const { execFile } = await import("node:child_process");

@@ -4,7 +4,7 @@
  * normal force on their actual orientation plus a little skin friction.
  */
 import { AIR_DENSITY } from "../../config/atmosphere";
-import { PLATE } from "../../config/structure";
+import { CONTENTS, PLATE } from "../../config/structure";
 import type { Vec3 } from "../math/vec";
 import { qrot, shapePoints } from "./framing";
 import type { Member, Q, Shape } from "./framing";
@@ -75,12 +75,31 @@ export function plateNormal(m: Pick<Member, "kind">): Vec3 {
 }
 
 /** The plates of a group's members in body frame (members without a plate are left out). */
+const AXES: readonly Vec3[] = [{ x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 }];
+
 export function bodyPlates(members: readonly Member[], group: readonly number[], extents: readonly ({ a: Vec3; b: Vec3; la: number; lb: number } | null)[]): BodyPlate[] {
   const out: BodyPlate[] = [];
   for (const id of group) {
     const m = members[id]!;
     const area = m.area > 0 ? m.area : (m.plate ?? 0);
-    if (area <= 0) continue;
+    if (area <= 0) {
+      // A content box (Spec 14 v1.5): its drag per item axis, C_D·q·A_i, as in place. Without
+      // it a loose item felt no wind and stayed on a slab a 200 mph wind had swept. One plate
+      // per axis; along axis i the plates give C_N·a_i + C_f·(a_j + a_k) (normal force on one,
+      // skin friction on the other two), so the areas solve that to C_D·A_i on every axis:
+      // a = C_D/α·(A − β·ΣA/(α + 3β)), α = C_N − C_f, β = C_f.
+      if (m.content) {
+        const A = m.content.dragArea;
+        const al = PLATE.normalCoeff - PLATE.frictionCoeff;
+        const be = PLATE.frictionCoeff;
+        const sum = A[0]! + A[1]! + A[2]!;
+        for (let i = 0; i < 3; i++) {
+          const a = (CONTENTS.cd / al) * (A[i]! - (be * sum) / (al + 3 * be));
+          if (a > 0) out.push({ id, pos: m.pos, n: qrot(m.q, AXES[i]!), area: a, ext: null });
+        }
+      }
+      continue;
+    }
     const e = extents[id] ?? null;
     out.push({ id, pos: m.pos, n: qrot(m.q, plateNormal(m)), area, ext: e && { a: qrot(m.q, e.a), b: qrot(m.q, e.b), la: e.la, lb: e.lb } });
   }

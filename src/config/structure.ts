@@ -334,8 +334,9 @@ export const LEVEL2 = {
  *  3.0 kN, Shanmugam et al. 2009 in-situ 1.52 kN), or a clip in the strong class. */
 export const TRUSS = {
   chord: [0.04, 0.09] as const,
-  /** Heel toe-nails against today's calibrated rafter value: NAHB 2008 system tests, trusses
-   *  671 lbf against rafters 710 lbf per connection. */
+  /** Heel toe-nails against a rafter position's calibrated connections (rafter and ceiling
+   *  joist toe-nails, which the heel replaces): NAHB 2008 system tests, trusses 671 lbf against
+   *  rafters 710 lbf per connection. */
   heelRatio: 671 / 710,
   /** Truss plates per joint, mean ultimate (N): engineering estimate (MT20 tooth holding ×3);
    *  they don't govern. */

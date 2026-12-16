@@ -563,4 +563,21 @@ origin). Full CCD for fast tree tops was tried and dropped (not needed, and it c
 `bench:ab -- 20b8ca3` (4 runs, load 2.4–6.7): ef4-town +5% (heavy +5%), detail-core −8%; no
 section over 10%. Town sim 3.96 of 4 ms; detail-core's detail 9.29 of 4 ms (over before, Phase 9).
 
-Not yet: HSE-09, HSE-10, HSE-12, HSE-13, the calibration rerun with the treed roughness.
+### Slice D, part 2: level 2 houses against DI 2 (HSE-09, 2026-12-15)
+
+Spec 14 v1.5. STR-24's method at level 2 (128 houses, seed 400). First run: DOD 3–6 and 9
+came 9–11% early and no house reached DOD 10. Two causes, both fixed:
+- **Truss heel** (decision 12): it had the rafter toe-nails' 2.5 kN alone, but a truss's bottom
+  chord is the ceiling joist, so the heel replaces both of a rafter position's calibrated
+  connections (2.5 + 1.2 kN) × NAHB's 0.945. Roofs went at 90 mph against level 1's 103; now 106.
+- **Loose contents felt no wind** (decision 13): a content item had no plate once off its
+  place, so furniture and appliances never left a swept slab. Now one plate per item axis,
+  areas solved so normal force and skin friction give C_D·q·A_i exactly (unit test, HSE-07).
+
+After: DOD 1–7 and 10 within ±5% on two samples (seeds 400 and 500); DOD 8 −3% / −6% and
+DOD 9 −7% / −9%. The same houses without contents give DOD 8 +1%, DOD 9 −5%: contents
+screwed to interior walls pull on them once the exterior walls are gone. The partition's hold
+is an engineering value shared with level 1, so it isn't tuned for level 2: BL-047 for the
+user's decision. `bench:ab -- 064f580`: −1% / +0% (the benchmark houses are level 1).
+
+Not yet: HSE-10, HSE-12, HSE-13, the calibration rerun with the treed roughness.

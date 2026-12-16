@@ -10,6 +10,7 @@ import { labBlockSpecs } from "../../src/sim/lab";
 import { createRng } from "../../src/sim/rng";
 import { initRapier, StructureWorld, type WindSource } from "../../src/sim/structureWorld";
 import { CHIMNEY, VENEER } from "../../src/config/structure";
+import { bodyPlates, rigidAero } from "../../src/core/structure/aero";
 import { AIR_DENSITY, GRAVITY } from "../../src/config/atmosphere";
 import { solveLoadPath } from "../../src/core/structure/loadpath";
 import { BenchHouse } from "../harness/benchHouse";
@@ -416,6 +417,26 @@ describe("Spec 14 — house detail level 2: contents (slice B)", () => {
       }
       const bad = memberOverlaps(f.members, isContent, 0.002);
       expect(bad.map((o) => `${o.a.content?.item ?? o.a.kind}#${o.a.id} × ${o.b.content?.item ?? o.b.kind}#${o.b.id} ${o.depth.toFixed(3)} m`), `house ${b.id}`).toEqual([]);
+    }
+  });
+
+  test("HSE-07: a loose item feels the same drag as in place, C_D·q·A_i along each of its axes (it can be blown off the slab)", () => {
+    const b = level2House((f) => !f.porch, { from: 30 });
+    const f = buildFraming(b);
+    const v = 60;
+    for (const m of f.members.filter((x) => x.content && !(x.plate ?? 0) && !(x.area > 0)).slice(0, 12)) {
+      const plates = bodyPlates(f.members, [m.id], f.members.map(() => null));
+      expect(plates.length, m.content!.item).toBe(3);
+      for (let i = 0; i < 3; i++) {
+        // Wind along the item's own axis i.
+        const axis = [{ x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 }][i]!;
+        const w = qrot(m.q, axis);
+        const st = { t: { x: 0, y: 0, z: 0 }, q: [0, 0, 0, 1] as [number, number, number, number], com: m.pos, v: { x: 0, y: 0, z: 0 }, w: { x: 0, y: 0, z: 0 } };
+        const { force } = rigidAero(st, plates, () => ({ x: w.x * v, y: w.y * v, z: w.z * v }), null, plates.map(() => ({ x: 0, y: 0, z: 0 })));
+        const along = force.x * w.x + force.y * w.y + force.z * w.z;
+        const want = 0.5 * AIR_DENSITY * CONTENTS.cd * m.content!.dragArea[i]! * v * v;
+        expect(along / want, `${m.content!.item} axis ${i}`).toBeCloseTo(1, 2);
+      }
     }
   });
 

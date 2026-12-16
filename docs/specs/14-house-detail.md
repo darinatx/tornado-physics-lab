@@ -1,6 +1,6 @@
 # Spec 14 — House Detail Level 2 (More Components and Contents)
 
-Status: Approved (v1.4) — Phase 11 slices A (components) and B (contents). Scope agreed with the
+Status: Approved (v1.5) — Phase 11 slices A (components) and B (contents). Scope agreed with the
 user 2026-12-10 (the drafted list, no extra yard items; low quality tiers draw simpler shapes
 with the same physics). Technical values sourced below (CLAUDE.md rule 1).
 
@@ -109,7 +109,8 @@ Physics:
   (C_D·q·Σ A_i·u_i|u_i|), at the house's reference wind times the share of exterior wall gone.
   Contents of the small interior room (bathroom, walk-in closet) feel only 5% of that while two
   of its walls stand (the flow through its doorway); other rooms' interior walls don't shelter
-  their contents (v1.3).
+  their contents (v1.3). Loose (off its place), an item takes the same drag per item axis at
+  the wind where it is, as a loose piece (v1.5, decision 13).
 - **Placement (v1.3):** items back onto the walls of their room (beds and sofas on the long
   walls, the kitchen run on the back wall), clear of doorways (0.9 m each side) and of every
   member built; the table stands in the open with its chairs round it, the coffee table in
@@ -259,6 +260,16 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
    would hang forever off nails loaded in shear.
 11. **Component capacities engineering-first (v1.1):** slice A uses the detailed model's
    values so both models start from the same physics; slice D calibrates (HSE-10).
+12. **A truss heel stands for a rafter position's two connections (v1.5, HSE-09):** a truss's
+   bottom chord is the ceiling joist, so its heel replaces both the rafter's and the joist's
+   toe-nails (2.5 + 1.2 kN, calibrated together against DI 2), × NAHB's truss/rafter ratio
+   0.945: 3.5 kN. Against the rafter's 2.5 kN alone, level 2 houses lost their roofs at 90 mph
+   where level 1 houses lose them at 103, and DOD 3–6 came 9–11% early.
+13. **Loose contents feel the wind (v1.5, HSE-09):** an item off its place takes the same drag
+   as in place, C_D·q·A_i per item axis, as one plate per axis whose areas are solved so the
+   normal force on one plate and skin friction on the other two give C_D·A_i exactly. Before,
+   a loose item had no plate and felt no wind: no level 2 house reached DOD 10 (furniture and
+   appliances stayed on slabs a 200 mph wind had swept).
 
 12. **Contents as members of the detailed house (v1.3):** each item a rigid box with its own
    connection: a resting one (μ·m·g, unscattered: friction isn't workmanship) or its anchor
@@ -284,6 +295,9 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
 
 ## Changelog
 
+- v1.5 (2026-12-15, slice D, HSE-09): truss heels carry both of a rafter position's calibrated
+  connections (decision 12); loose contents take their drag per item axis (decision 13). Level
+  2 houses against DI 2 before: DOD 3–6 and 9 9–11% early, DOD 10 never reached.
 - v1.4 (2026-12-11, slice B demo): small goods held in storage furniture and closets instead of
   floor boxes (boxes in the garage only); goods spill as fines on a hard impact in the detailed
   model, the town debris field and the heavy-debris world.
