@@ -56,11 +56,13 @@ when the budget allows, and as matching debris in the component model everywhere
 - [x] Specs 14 and 15 approved (scope agreed by the user 2026-12-10; every *to source* value sourced)
 - [ ] Slice A: HSE-01 to HSE-05, HSE-14 pass; demo reviewed by the user
 - [x] Slice B: HSE-06 to HSE-08, HSE-11 pass; demo reviewed (2026-12-11)
-- [ ] Slice P: BENCH-06, BENCH-07 pass; profile and wins recorded with before/after numbers
+- [x] Slice P: BENCH-06, BENCH-07 pass; profile and wins recorded with before/after numbers
 - [ ] Slice C: TREE-01 to TREE-03, TREE-06 to TREE-11 pass; demo reviewed
-- [ ] Slice D: HSE-09, HSE-10, HSE-12, HSE-13, TREE-04, TREE-05 pass; town detail-zone level decided by measurement
+- [x] Slice D: HSE-09, HSE-10, HSE-12, HSE-13, TREE-04, TREE-05 pass; town detail-zone level decided by measurement
+      (HSE-09's DOD 10 is 2–3% high on a small sample: BL-050, for the final gate; the zone stays at
+      level 1, the user's choice)
 - [ ] All tests pass; `npm run verify` passes
-- [ ] Specs updated, simplifications note and retro written
+- [x] Specs updated, simplifications note and retro written
 - [x] Benchmark at the end of every slice (rule 9); profiling slice before the preliminary gate
 - [ ] Preliminary sign-off (`phase-11-prelim`); validation in its own session; final sign-off (`phase-11-done`)
 
@@ -661,3 +663,59 @@ render only in the lab.
 
 One benchmark run went 6.8 hours of wall time (the machine slept): its numbers were
 discarded and the run repeated.
+
+## Simplifications note
+
+What Phase 11 leaves out or approximates (each spec's Simplifications has the detail):
+- **Level 2 houses run in the lab only.** The town's detail zone stays at level 1 (Spec 14
+  decision 15, the user's choice): level 2 meets STR-30 but costs the detail-zone benchmark +39%.
+  Town (component) houses carry level 2's parts and contents at the component level.
+- **Contents:** small goods ride inside their furniture and spill as representative fines;
+  contents don't change the house's internal pressure. No basements, second stories, decks or
+  cars (Phase 13).
+- **The detailed houses' strengths are as built** (Spec 09 v0.24): one factor, 0.65, on every
+  fastened connection, fitted on the EF scale's basis at town sites. It stands for workmanship
+  and aging the model doesn't represent one by one.
+- **Trees are quasi-static** (no sway amplification beyond the 3-s gust); branch loss uses the
+  EF fragilities, not a branch model; uprooted trees stay hinged on their root plate (no carried
+  trunks, no debarking); trees under 0.2 m DBH are left out; trees shelter houses only through
+  the roughness field.
+- **Calibration:** stage 2 was refitted in the treed town; stage 1's relative part strengths
+  weren't refitted. Known misses, logged for the final gate: weak houses' DOD 3 (BL-049),
+  detailed DOD 10 (BL-050), level 2 contents loading interior walls (BL-047, now inside the band).
+- **Zero pass-through isn't reached everywhere:** BL-032 (a house shifted off its foundation
+  carries debris through walls, now three mechanisms) and BL-046 (twigs 3 cm into a slab) are
+  open.
+- **The browser frame wasn't profiled in the profiling slice** (the pane was hidden); the trees'
+  frame cost was measured per tier in slice C.
+
+## Retro
+
+**Every long run needs a time limit, and status claims need a clock.** A tree-on-tree contact
+blew up the solver and a 20 s check hung for 17 hours while it was reported as nearly done. The
+cause (two hinged trees, one built inside the other's crown) was found in minutes once looked
+for. Since then every long run goes through a wrapper that kills its whole process group at a
+limit, and progress is reported from elapsed time, not expectation.
+
+**Read the history before recommending a basis.** For BL-048 I recommended putting both house
+models on the roof-height, open-terrain basis, which would have undone BL-029, a fix the user
+had chosen two weeks earlier. I caught it before changing anything and went back to the user
+with the corrected choice. The changelogs had the answer; a recommendation that touches a
+calibration should start from them.
+
+**A test setting that copies the sim's world drifts from it.** The calibration stage 1 town
+was built separately from the sim's and never got the trees. Two unit tests broke under the
+treed-town refit, and the refit looked wrong when the setting was. Building it from the sim's
+own world would have kept them together.
+
+**Validation found real model errors, not tolerances to widen.** Level 2's DI 2 check found that
+truss heels had half their strength and loose contents felt no wind, and the alignment check
+found the two house models on different wind bases. Each was a physics fix with a reason; the
+one place a tolerance was tempting (DOD 8–9 early with contents) went to the backlog instead.
+
+**Cost was argued with numbers every time.** Trees, level 2 and the refit each crossed the 10%
+line; each went to the user with its cause and size, and three rounds of buy-back on the tree
+work and the level 2 decision came from those measurements. The profiler overstated one
+call-heavy path (estimated −5 to −8%, measured −2%): only the A/B benchmark counts. Two
+benchmark runs were spoiled by the machine sleeping; a run's wall time is now checked before
+its numbers are used.
