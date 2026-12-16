@@ -580,4 +580,20 @@ screwed to interior walls pull on them once the exterior walls are gone. The par
 is an engineering value shared with level 1, so it isn't tuned for level 2: BL-047 for the
 user's decision. `bench:ab -- 064f580`: −1% / +0% (the benchmark houses are level 1).
 
-Not yet: HSE-10, HSE-12, HSE-13, the calibration rerun with the treed roughness.
+### Slice D, part 3: alignment and the treed-town calibration (HSE-10, 2026-12-15)
+
+HSE-10's tolerances written into Spec 14 (decision 14): per wind band, median DOD within 1,
+wall and roof shares within 25 points. `check:alignment` takes `--level=2`; the test
+(`tests/validation/alignment.test.ts`) runs seven patches (offsets 0–820 m) so all three bands
+have houses. Result, level 2: DOD agrees in every band, but at 110–150 mph the town houses
+have lost every wall and roof (0%) where detailed ones keep about half. Level 1 shows the
+same gap, so it predates level 2.
+
+The calibration rerun with the treed roughness: DMG-04 fails on today's capacities (houses
+1–11% late). A three-round refit passes on held-out seed 3 but breaks DMG-16 and DMG-06
+and widens the alignment gap. Both come from one cause: the town model is fitted on the
+10 m open-terrain wind in a treed town (shelter folded into its strengths), the detailed
+model on open sites with engineering strengths. Not applied; BL-048 for the user's decision
+on one basis for both.
+
+Not yet: HSE-12, HSE-13; HSE-10 and the calibration wait on BL-048.

@@ -215,7 +215,9 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
 - **HSE-09**: DI 2 validation at level 2: detailed level 2 houses reproduce the DI 2 table
   within ±5% per DOD (as STR-24).
 - **HSE-10**: Alignment: town (component) houses and detailed level 2 houses of the same specs
-  in the same pass agree within the alignment check's tolerances.
+  in the same pass agree within the alignment check's tolerances: in each wind band of the
+  check (< 110, 110–150, ≥ 150 mph), their median DODs within 1 and their median shares of
+  exterior wall standing and of roof on within 25 points (decision 14).
 - **HSE-11**: Debris: the town debris field after an EF4 pass contains contents kinds and
   fines in the share the inventory gives (±20%), and the mass ledger (DEB-16) balances.
 - **HSE-12**: Zero pass-through for every new part and content, in the lab and town checks
@@ -270,6 +272,11 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
    normal force on one plate and skin friction on the other two give C_D·A_i exactly. Before,
    a loose item had no plate and felt no wind: no level 2 house reached DOD 10 (furniture and
    appliances stayed on slabs a 200 mph wind had swept).
+14. **Alignment tolerances (v1.5, HSE-10):** none were written before (Phase 6 judged the
+   check's table by eye). Per wind band, median DOD within 1: DI 2's own bounds span about
+   ±1 DOD at a given wind, and a band's median over ~10 houses moves by about one DOD from one
+   sample to another. Wall and roof shares within 25 points: one wall or roof section of a
+   house's four to eight.
 
 12. **Contents as members of the detailed house (v1.3):** each item a rigid box with its own
    connection: a resting one (μ·m·g, unscattered: friction isn't workmanship) or its anchor
@@ -297,7 +304,8 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
 
 - v1.5 (2026-12-15, slice D, HSE-09): truss heels carry both of a rafter position's calibrated
   connections (decision 12); loose contents take their drag per item axis (decision 13). Level
-  2 houses against DI 2 before: DOD 3–6 and 9 9–11% early, DOD 10 never reached.
+  2 houses against DI 2 before: DOD 3–6 and 9 9–11% early, DOD 10 never reached. HSE-10's
+  tolerances written down (decision 14).
 - v1.4 (2026-12-11, slice B demo): small goods held in storage furniture and closets instead of
   floor boxes (boxes in the garage only); goods spill as fines on a hard impact in the detailed
   model, the town debris field and the heavy-debris world.
