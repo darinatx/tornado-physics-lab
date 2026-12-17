@@ -974,19 +974,20 @@ describe("Spec 15 v1.8 — drawing damage", () => {
     const loss = { x: 100, y: 12, z: 50, rw: 4, rh: 3, area: 30, pine: false };
     const f = new LeafField(100, 7);
     f.emit(loss);
-    // 0.15 per m²: 4 tracers (and a half owed), then 12 (and the halves make one more).
-    const big = { ...loss, area: 80 };
-    f.emit(big);
-    expect(f.flying).toBe(16);
+    // 0.4 per m²: 12 tracers, then 4 more for 10 m², in the crown's ellipsoid.
+    expect(f.flying).toBe(Math.floor(30 * LEAVES.tracersPerM2));
+    f.emit({ ...loss, area: 10 });
+    expect(f.flying).toBe(Math.floor(40 * LEAVES.tracersPerM2));
     for (let i = 0; i < 16; i++) {
       const [x, y, z] = [f.positions[i * 3]! - 100, f.positions[i * 3 + 1]! - 12, f.positions[i * 3 + 2]! - 50];
       expect((x / 4) ** 2 + (y / 3) ** 2 + (z / 4) ** 2).toBeLessThanOrEqual(1 + 1e-9);
     }
-    // Small losses add up: 1.5 m² four times is 0.9 tracers, five times 1.1.
+    // Small losses add up: 0.22 of a tracer four times is 0.88, five times 1.1.
     const g = new LeafField(10, 7);
-    for (let k = 0; k < 4; k++) g.emit({ ...loss, area: 1.5 });
+    const small = { ...loss, area: 0.22 / LEAVES.tracersPerM2 };
+    for (let k = 0; k < 4; k++) g.emit(small);
     expect(g.flying).toBe(0);
-    g.emit({ ...loss, area: 1.5 });
+    g.emit(small);
     expect(g.flying).toBe(1);
     // Still air far from the core: straight down at the settling speed, then rest on the ground.
     const calm = baseState({ center: { x: 7000, z: 50 }, vMax: 0.01 });
@@ -1001,7 +1002,7 @@ describe("Spec 15 v1.8 — drawing damage", () => {
     // In the vortex: one step moves a leaf by the wind plus the settling speed.
     const s = baseState({ center: { x: 120, z: 50 } });
     const h = new LeafField(10, 3);
-    h.emit({ ...loss, area: 7 });
+    h.emit({ ...loss, area: 2 / LEAVES.tracersPerM2 });
     const p = { x: h.positions[0]!, y: h.positions[1]!, z: h.positions[2]! };
     const w = windAt(p, s, "suburban");
     h.update(0.02, s, "suburban", 5000);

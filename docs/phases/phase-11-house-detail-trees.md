@@ -738,8 +738,15 @@ broken off, fallen trees looking wrecked and debarked trunks, before the prelimi
     laptop's GPU (Spec 15 v1.6).
   - Leaf tracers: 0.67 ms a frame on the main thread at High's cap with all 6,000 flying (worst
     case, measured headless).
-  - Not yet measured: the browser frame in the running pass. The page ran as a background page
-    (the app wasn't in view), so its frame timings don't count. To do with the app in view.
+  - The browser frame in the running pass (sim 60–133 s, app in view, the damage drawing — limbs
+    and leaf tracers — switched on and off every 2 s): 16.9 ms on, 16.8 ms off (mean), 90th
+    percentile 33.3 ms both, 6% of frames over 40 ms both, with ~5,700 leaves flying (the cap
+    full). The sim kept real time (73 s in 73 s). This morning's same pass: 17.1 ms.
+- **Leaves in view** (checked in the lab): at first dark green 0.6 m dots, invisible against the
+  lawns; now 1.5 m sprites of six leaves in the light greens of tumbling leaves, at 0.4 tracers
+  per m² stripped (the cap keeps the newest, so a town pass's newest ~10 s show). They stream off
+  the crowns as the winds reach ~25–35 m/s, before the dust curtain arrives; in the core they are
+  blown out of view within seconds, leaving the trees bare.
 
 ## Simplifications note
 

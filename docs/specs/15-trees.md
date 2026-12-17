@@ -204,14 +204,15 @@ Standing, fallen and thrown trees alike show their damage (v1.8):
   have lost something.
 - **Debarked** (DOD 5): every limb a stub, no leaves, the wood pale (bare sapwood).
 - **Stripped leaves fly**: when a tree loses an eighth of its leaves, leaf tracers leave its
-  crown, 0.15 per m² of crown area stripped (a 60 m² crown: 9 in all), each standing for its
+  crown, 0.4 per m² of crown area stripped (a 60 m² crown: 24 in all), each standing for its
   share of the leaves (fines' rule). They ride the Spec 01 field with a
   settling speed of 1 m/s (a leaf falling flat: √(2·LMA·g/(ρ·C_D)) with LMA 70 g/m², C_D 1.2,
   ≈ 1 m/s; Poorter et al. 2009 give 50–100 g/m² for deciduous leaves) and lie where they land
   until reused. At a tier's cap (High 6,000, Medium 3,000, Low 1,500) the oldest tracer is
   reused, flying or landed, so the newest (near the tornado) always show: a town pass strips
-  ~10⁵ m² of crown in its first minute, its newest few seconds fit the cap; the lab's ~120 trees
-  keep all theirs. Drawn as points 0.6 m across (a cluster of leaves), seeded by the view
+  ~10⁵ m² of crown in its first minute, so its newest ~10 s fit the cap; the lab's ~120 trees
+  keep all theirs. Drawn as points 1.5 m across, each a sprite of six leaves (a cluster),
+  tinted the light greens of tumbling leaves (pale undersides up, lit through), seeded by the view
   (not the sim). Like the dust (Spec 06), they are tracers: they don't collide with houses. Standing trees lean by their computed deflection (the
 physics value, no added sway). Damage colors (Spec 06) cover trees by their DOD.
 

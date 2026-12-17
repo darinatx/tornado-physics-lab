@@ -96,11 +96,12 @@ export class LeafField {
       this.positions[o] = l.x + x * l.rw;
       this.positions[o + 1] = Math.max(REST_Y, l.y + y * l.rh);
       this.positions[o + 2] = l.z + z * l.rw;
-      // Leaf colors: a hardwood's mid greens, some yellowed or showing pale undersides; a pine's
-      // dark needles (linear RGB).
+      // Leaf colors as seen in the air: a hardwood's leaves tumble showing their pale undersides
+      // as often as their tops, and lit through from behind; a pine's needles darker (linear RGB).
       const v = this.rng();
-      if (l.pine) this.colors.set([0.03 + 0.02 * v, 0.07 + 0.03 * v, 0.03], o);
-      else this.colors.set([0.07 + 0.12 * v * v, 0.16 + 0.1 * v, 0.03 + 0.02 * v], o);
+      if (l.pine) this.colors.set([0.06 + 0.04 * v, 0.13 + 0.06 * v, 0.05], o);
+      else if (this.rng() < 0.4) this.colors.set([0.3 + 0.12 * v, 0.4 + 0.1 * v, 0.17 + 0.06 * v], o);
+      else this.colors.set([0.14 + 0.16 * v * v, 0.3 + 0.12 * v, 0.05 + 0.03 * v], o);
       this.state[i] = FLYING;
       if (i + 1 > this.inUse) this.inUse = i + 1;
     }
@@ -152,6 +153,31 @@ export interface LeafLayer {
   setCap(cap: number): void;
 }
 
+/** A tracer's sprite: a loose cluster of six leaves (white; the tracer's color tints it), cut out
+ *  so a near tracer reads as leaves, not a block. Fixed layout (not random): the view's own. */
+function leafSprite(): THREE.Texture | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  g.fillStyle = "#fff";
+  const leaves: [number, number, number][] = [
+    [18, 16, 0.4],
+    [44, 12, 2.1],
+    [32, 32, 1.2],
+    [12, 44, 2.6],
+    [48, 40, 0.9],
+    [30, 54, 1.8],
+  ];
+  for (const [x, y, a] of leaves) {
+    g.beginPath();
+    g.ellipse(x, y, 9, 4.5, a, 0, 2 * Math.PI);
+    g.fill();
+  }
+  return new THREE.CanvasTexture(c);
+}
+
 export function createLeafLayer(count: number): LeafLayer {
   const field = new LeafField(count);
   const geo = new THREE.BufferGeometry();
@@ -161,7 +187,8 @@ export function createLeafLayer(count: number): LeafLayer {
   col.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute("position", pos);
   geo.setAttribute("color", col);
-  const points = new THREE.Points(geo, new THREE.PointsMaterial({ size: LEAVES.size, sizeAttenuation: true, vertexColors: true }));
+  const sprite = leafSprite();
+  const points = new THREE.Points(geo, new THREE.PointsMaterial({ size: LEAVES.size, sizeAttenuation: true, vertexColors: true, map: sprite, alphaTest: sprite ? 0.5 : 0 }));
   points.frustumCulled = false;
   let last = -Infinity;
   return {
