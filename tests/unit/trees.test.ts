@@ -42,6 +42,8 @@ import type { TreeHit } from "../../src/sim/trees";
 import { TREE_POSE_STRIDE } from "../../src/sim/detailZone";
 import type { DetailTree } from "../../src/sim/detailZone";
 import { exactHouse } from "../houseHelpers";
+import { LEAVES } from "../../src/config/trees";
+import { leafMedian, leavesLeftAt } from "../../src/core/trees/leaves";
 
 const DT = 1 / 60;
 
@@ -457,8 +459,9 @@ describe("Spec 15 — cost", () => {
     const fast = run(false);
     expect(fast.states.map((s) => `${s.dod}:${s.mode}:${s.failTime}:${s.fallDir}`)).toEqual(full.states.map((s) => `${s.dod}:${s.mode}:${s.failTime}:${s.fallDir}`));
     expect(full.histogram[3]! + full.histogram[4]!).toBeGreaterThan(50);
-    // Fewer than half of the trees in range are checked per step.
-    expect(fast.checks / fast.inRange).toBeLessThan(0.5);
+    // Under two thirds of the trees in range are checked per step (v1.8: the leaves' eighths are
+    // thresholds too, 0.61 here; under half before).
+    expect(fast.checks / fast.inRange).toBeLessThan(0.65);
   }, 120_000);
 });
 
@@ -792,5 +795,234 @@ describe("Spec 15 v1.6 — drawing per tier", () => {
     Object.assign(stand.states[1]!, { mode: "uprooted", dod: 3, failTime: 0, fallDir: 1 });
     layer.sync(stand, 10, true);
     expect([M.top.count, M.plate.count, M.trunk.count]).toEqual([1, 1, n]);
+  });
+});
+
+/** Standard normal CDF (Abramowitz & Stegun 7.1.26 erf, |error| < 1.5e-7). */
+function phi(x: number): number {
+  const z = Math.abs(x) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * z);
+  const e = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-z * z);
+  return x >= 0 ? 0.5 * (1 + e) : 0.5 * (1 - e);
+}
+
+describe("Spec 15 v1.8 — leaves", () => {
+  test("TREE-15: leaves left follow the peak crown wind in eighths, for standing and downed trees, none once debarked; medians lognormal from each tree's own seed; the skip stays exact", () => {
+    // The medians: lognormal about 35 (hardwood) and 42 m/s (pine), COV 0.12.
+    for (const kind of ["hardwood", "pine"] as const) {
+      const m = Array.from({ length: 4000 }, (_, i) => leafMedian(kind, i * 7919 + 13));
+      const ln = m.map(Math.log);
+      const mu = ln.reduce((a, b) => a + b, 0) / ln.length;
+      const sd = Math.sqrt(ln.reduce((a, b) => a + (b - mu) ** 2, 0) / ln.length);
+      expect(Math.exp(mu) / LEAVES.median[kind]).toBeGreaterThan(0.99);
+      expect(Math.exp(mu) / LEAVES.median[kind]).toBeLessThan(1.01);
+      expect(sd).toBeCloseTo(Math.sqrt(Math.log(1 + LEAVES.medianCov ** 2)), 2);
+    }
+    // makeTree still makes the same eleven draws (nothing else moved), and its median is its seed's.
+    let calls = 0;
+    const base = createRng(5);
+    const counting = () => (calls++, base());
+    const t = makeTree(0, 0, 0, "hardwood", "lot", counting);
+    expect(calls).toBe(11);
+    expect(t.uLeaves).toBe(leafMedian("hardwood", t.seed));
+    // The rule, on a rising then falling wind (peak governs), standing and downed.
+    const failures: string[] = [];
+    for (const mode of ["standing", "uprooted"] as const) {
+      const s = newTreeState();
+      s.mode = mode;
+      const spec = { ...t, uLimbs: Infinity, uBranches: Infinity };
+      let peak = 0;
+      const ev: TreeEvent[] = [];
+      for (let k = 0; k <= 160; k++) {
+        const u = k <= 120 ? 10 + k * 0.4 : 58 - (k - 120);
+        peak = Math.max(peak, u);
+        stepTree(spec, s, u, 0, 0, Infinity, 0, ev, 0);
+        const rule = 1 - Math.round(8 * phi(Math.log(peak / t.uLeaves) / LEAVES.spread)) / 8;
+        const want = mode === "uprooted" && peak >= TREES.dod5.hardwood ? 0 : rule;
+        if (Math.abs(s.leafLeft - want) > 1e-9 || Math.abs(leavesLeftAt(t, peak) - rule) > 1e-9) failures.push(`${mode} u ${u} peak ${peak}: ${s.leafLeft} vs ${want}`);
+      }
+    }
+    expect(failures).toEqual([]);
+    // Debarked: none left.
+    const d = newTreeState();
+    d.mode = "snapped";
+    stepTree(t, d, 70, 0, 0, Infinity, 0, [], 0);
+    expect([d.dod, d.leafLeft]).toEqual([5, 0]);
+  });
+
+  test("TREE-15: with the skip, every tree's leaves are the same as checking every tree every step", async () => {
+    const { baseState } = await import("../helpers");
+    const { buildings, trees } = town();
+    const field = new TownRoughness(townCover(CITY.extent), buildings, trees).field;
+    const run = (every: boolean) => {
+      const stand = new TreeStand(trees);
+      stand.everyStep = every;
+      for (let t = 0; t <= 40; t += 0.16) stand.update(baseState({ center: { x: -300 + 15 * t, z: 40 }, velocity: { x: 15, z: 0 }, vMax: 80, rMax: 200 }), field, t);
+      return stand;
+    };
+    const full = run(true);
+    const fast = run(false);
+    expect(fast.states.map((s) => s.leafLeft)).toEqual(full.states.map((s) => s.leafLeft));
+    // The pass strips trees at every level.
+    const levels = new Set(full.states.map((s) => s.leafLeft));
+    expect(levels.size).toBe(9);
+    // The view gets them: a drain carries leaves left.
+    const drained = new TreeStand(trees);
+    drained.update(baseState({ center: { x: 0, z: 40 }, velocity: { x: 15, z: 0 }, vMax: 80, rMax: 200 }), field, 0);
+    const { idx, data } = drained.drain();
+    const mirror = new TreeStand(trees);
+    mirror.receive(idx, data);
+    expect(mirror.states.map((s) => s.leafLeft)).toEqual(drained.states.map((s) => s.leafLeft));
+  }, 120_000);
+});
+
+describe("Spec 15 v1.8 — drawing damage", () => {
+  test("TREE-16: crowns draw as clumps that thin with crown and leaves left and lose one at DOD 2; damaged trees draw bare limbs (stubs where a clump went, all stubs and pale once debarked); undamaged ones none", async () => {
+    const THREE = await import("three");
+    const { createTreeLayer } = await import("../../src/render/trees");
+    const { QUALITY_TIERS } = await import("../../src/config/render");
+    const { trees } = town();
+    const stand = new TreeStand(trees);
+    const layer = createTreeLayer();
+    layer.setDetail(QUALITY_TIERS.high.treeDetail);
+    layer.sync(stand, 0, false);
+    const M = layer.meshes!;
+    // The shapes: a hardwood crown is 4 parts, a pine's 3 at High and Medium; one blob at Low.
+    const parts = (g: InstanceType<typeof THREE.BufferGeometry>) => new Set(Array.from({ length: g.attributes.aPart!.count }, (_, i) => (g.attributes.aPart as InstanceType<typeof THREE.BufferAttribute>).getW(i)));
+    expect([...parts(M.hardwood.geometry)].sort()).toEqual([0, 1, 2, 3]);
+    expect([...parts(M.pine.geometry)].sort()).toEqual([0, 1, 2]);
+    // No tree damaged: no limbs drawn.
+    expect([M.hlimbs.count, M.plimbs.count]).toEqual([0, 0]);
+    const h = trees.findIndex((t) => t.kind === "hardwood");
+    const p2 = trees.findIndex((t) => t.kind === "pine");
+    const h2 = trees.findIndex((t, i) => t.kind === "hardwood" && i > h);
+    // A hardwood stripped to half its leaves, past DOD 2; a pine with an eighth gone; a snapped hardwood debarked.
+    // (as the sim sends them: a drain's rows, TREE_STRIDE floats each)
+    const { TREE_STRIDE } = await import("../../src/sim/trees");
+    const rows: [number, number[]][] = [
+      [h, [2, 0, 0.7]],
+      [p2, [0, 0, 1]],
+      [h2, [5, 2, 0.7, 0, 0, 0, 3, 0]],
+    ];
+    const leaf = [0.5, 0.875, 0];
+    const data = new Float32Array(rows.length * TREE_STRIDE);
+    rows.forEach(([, r], k) => {
+      data.set(r, k * TREE_STRIDE);
+      data[k * TREE_STRIDE + 18] = leaf[k]!;
+    });
+    stand.receive(Int32Array.from(rows.map(([i]) => i)), data);
+    layer.sync(stand, 10, false);
+    const dmgOf = (k: "hardwood" | "pine" | "hlimbs" | "plimbs", slot: number) => {
+      const a = M[k].geometry.attributes.aDmg as InstanceType<typeof THREE.BufferAttribute>;
+      return [a.getX(slot), a.getY(slot), a.getZ(slot)];
+    };
+    const crownSlot = (i: number) => {
+      // The slot is the crown mesh's order of that kind.
+      const kind = trees[i]!.kind;
+      return trees.slice(0, i).filter((t) => t.kind === kind).length;
+    };
+    const [area, mask, share] = dmgOf("hardwood", crownSlot(h));
+    expect(area).toBeCloseTo(0.35, 6);
+    expect([2, 4, 8]).toContain(mask); // one side clump off
+    expect(share).toBeCloseTo(0.75, 6);
+    expect(dmgOf("pine", crownSlot(p2))).toEqual([0.875, 0, 1]);
+    const [a5, m5, s5] = dmgOf("hardwood", crownSlot(h2));
+    expect([a5, m5, s5]).toEqual([0, 15, 0]);
+    // Limbs: drawn for the three damaged trees only, with the crown's transform.
+    expect([M.hlimbs.count, M.plimbs.count]).toEqual([2, 1]);
+    const mat = new THREE.Matrix4();
+    const crownM = new THREE.Matrix4();
+    M.hlimbs.getMatrixAt(0, mat);
+    M.hardwood.getMatrixAt(crownSlot(h), crownM);
+    expect(mat.elements).toEqual(crownM.elements);
+    expect(dmgOf("hlimbs", 0)).toEqual(dmgOf("hardwood", crownSlot(h)));
+    // Debarked: pale wood on trunk and limbs; a stripped crown's color between leaf and torn.
+    const c = new THREE.Color();
+    M.trunk.getColorAt(h2, c);
+    expect(c.getHex()).toBe(0xd6c8a6);
+    M.hlimbs.getColorAt(1, c);
+    expect(c.getHex()).toBe(0xd6c8a6);
+    M.hardwood.getColorAt(crownSlot(h), c);
+    expect(c.getHex()).toBe(new THREE.Color(0x4d6a30).lerp(new THREE.Color(0x7d7a52), 0.25).getHex());
+    // The vertex shader reads the damage: a gone clump to nothing, a gone limb to a stub.
+    for (const [k, needle] of [["hardwood", "sc = gone > 0.5 ? 0.0"], ["hlimbs", "sc = gone > 0.5 ? 0.2"]] as const) {
+      const sh = { vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader, uniforms: {} } as unknown as Parameters<InstanceType<typeof THREE.Material>["onBeforeCompile"]>[0];
+      (M[k].material as InstanceType<typeof THREE.Material>).onBeforeCompile(sh, undefined as never);
+      expect(sh.vertexShader).toContain("attribute vec3 aDmg");
+      expect(sh.vertexShader).toContain(needle);
+    }
+    // The leaves lost went to the leaf layer: half a hardwood's crown and an eighth of the pine's
+    // (the debarked tree's were lost when it was first drawn stripped: all of it).
+    const losses = layer.takeLeafLoss();
+    expect(losses.map((l) => l.pine).sort()).toEqual([false, false, true]);
+    expect(losses.find((l) => l.pine)!.area).toBeCloseTo(0.125 * crownArea(trees[p2]!), 6);
+    expect(layer.takeLeafLoss()).toEqual([]);
+    // TREE-14 holds: the town's standing trees within High's vertex budget, Low under 45% of it.
+    const fresh = createTreeLayer();
+    fresh.sync(new TreeStand(trees), 0, false);
+    const high = fresh.vertices();
+    fresh.setDetail(QUALITY_TIERS.low.treeDetail);
+    expect(high).toBeLessThanOrEqual(2.7e6);
+    expect(fresh.vertices()).toBeLessThanOrEqual(0.45 * high);
+    console.log(`trees: ${(high / 1e6).toFixed(2)} M vertices at High, ${(fresh.vertices() / 1e6).toFixed(2)} M at Low`);
+  });
+
+  test("TREE-17: stripped leaves leave the crown in proportion to the area stripped, ride the wind settling at 1 m/s, lie where they land, reuse the oldest landed at the cap, and repeat for the same seed", async () => {
+    const { LeafField } = await import("../../src/render/leaves");
+    const { baseState } = await import("../helpers");
+    const { windAt } = await import("../../src/core/wind/windField");
+    const loss = { x: 100, y: 12, z: 50, rw: 4, rh: 3, area: 30, pine: false };
+    const f = new LeafField(100, 7);
+    f.emit(loss);
+    // 0.15 per m²: 4 tracers (and a half owed), then 12 (and the halves make one more).
+    const big = { ...loss, area: 80 };
+    f.emit(big);
+    expect(f.flying).toBe(16);
+    for (let i = 0; i < 16; i++) {
+      const [x, y, z] = [f.positions[i * 3]! - 100, f.positions[i * 3 + 1]! - 12, f.positions[i * 3 + 2]! - 50];
+      expect((x / 4) ** 2 + (y / 3) ** 2 + (z / 4) ** 2).toBeLessThanOrEqual(1 + 1e-9);
+    }
+    // Small losses add up: 1.5 m² four times is 0.9 tracers, five times 1.1.
+    const g = new LeafField(10, 7);
+    for (let k = 0; k < 4; k++) g.emit({ ...loss, area: 1.5 });
+    expect(g.flying).toBe(0);
+    g.emit({ ...loss, area: 1.5 });
+    expect(g.flying).toBe(1);
+    // Still air far from the core: straight down at the settling speed, then rest on the ground.
+    const calm = baseState({ center: { x: 7000, z: 50 }, vMax: 0.01 });
+    const y0 = f.positions[1]!;
+    f.update(1, calm, "suburban", 5000);
+    expect(f.positions[1]!).toBeCloseTo(y0 - 1, 1);
+    for (let k = 0; k < 30; k++) f.update(1, calm, "suburban", 5000);
+    expect([f.flying, f.landedCount]).toEqual([0, 16]);
+    const rest = Array.from(f.positions.slice(0, 48));
+    f.update(1, calm, "suburban", 5000);
+    expect(Array.from(f.positions.slice(0, 48))).toEqual(rest);
+    // In the vortex: one step moves a leaf by the wind plus the settling speed.
+    const s = baseState({ center: { x: 120, z: 50 } });
+    const h = new LeafField(10, 3);
+    h.emit({ ...loss, area: 7 });
+    const p = { x: h.positions[0]!, y: h.positions[1]!, z: h.positions[2]! };
+    const w = windAt(p, s, "suburban");
+    h.update(0.02, s, "suburban", 5000);
+    expect(h.positions[0]!).toBeCloseTo(p.x + 0.02 * w.x, 5);
+    expect(h.positions[1]!).toBeCloseTo(p.y + 0.02 * (w.y - 1), 5);
+    // The cap: the oldest tracer is reused, landed or flying. 16 landed, then 84 more fill it;
+    // 5 more replace the 5 oldest (landed); 50 more the other 11 landed and 39 flying.
+    const fill = (n: number) => f.emit({ ...loss, area: n / LEAVES.tracersPerM2 });
+    fill(84);
+    expect([f.flying, f.landedCount]).toEqual([84, 16]);
+    fill(5);
+    expect([f.flying, f.landedCount]).toEqual([89, 11]);
+    fill(50);
+    expect([f.flying, f.landedCount]).toEqual([100, 0]);
+    // The same seed and run, the same leaves.
+    const run = () => {
+      const a = new LeafField(50, 11);
+      a.emit(loss);
+      for (let k = 0; k < 20; k++) a.update(0.1, s, "suburban", 5000);
+      return Array.from(a.positions);
+    };
+    expect(run()).toEqual(run());
   });
 });

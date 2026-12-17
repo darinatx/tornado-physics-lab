@@ -1,6 +1,7 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.7) — Phase 11 slice C. Scope agreed with the user 2026-12-10: trees in
+Status: Approved (v1.8) — Phase 11 slice C; v1.8 from the Phase 11 demo (2026-12-16: the user
+asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
 (CLAUDE.md rule 1).
@@ -90,12 +91,25 @@ Checked every damage step, by whichever comes first:
 | **Large branches** (DOD 2) | same, at DOD 2's values (hardwood 33.1, 27.3–39.3 m/s; pine 33.5, 27.7–39.3) | 3–5 branches (25–75 mm, 2–4 m) as debris; crown area −30% in all (of the still-air area) |
 | **Uprooting** (DOD 3) | M > C_reg × stem mass; C_reg hardwood 190 N·m/kg, pine 135 N·m/kg, seeded scatter COV 0.25 | the tree rotates about the root plate's lee edge and falls along the wind at failure, as a rigid body with its root plate |
 | **Trunk snap** (DOD 4) | peak σ(z) > MOR × knot factor (hardwood 1.0, pine 0.85) | the top falls or flies as a rigid body; the stub stays |
+| **Leaves stripped** (v1.8; not an EF DOD) | per tree, in eighths, on its peak crown wind: the share lost is a lognormal in the wind, Φ(ln(U/U_L)/0.25), with U_L the tree's own median, drawn about 35 m/s (hardwood) or 42 m/s (pine) with COV 0.12; so a hardwood population loses 5% at ~22 m/s, half at 35 and 90% at ~50 | the crown is drawn with the leaves left; stripped leaves fly (Rendering); no change to the load (decision 24) |
 | **Debarked, stubs only** (DOD 5) | not simulated (sandblasting by small debris); shown on stubs past the DOD 5 expected wind (63.9 m/s hardwood, 58.6 pine) | view only, recorded as DOD 5 |
 
 - DI 27/28 values are the original WSEC 2006 report's (Texas Tech, *A Recommendation for an
   Enhanced Fujita Scale*, Appendix A), not the widely copied variant (91/110 mph for DI 27).
 - C_reg from tree-pulling tests (Nicoll et al. 2006, *Can. J. For. Res.* 36; Peltola et al. 1999;
   the ForestGALES species table: oak/beech 176–231, pines 98–165 N·m/kg on mineral soil).
+- **Leaf stripping** (v1.8). No study gives a curve of leaf loss against wind for temperate
+  trees; the anchors: in Hurricane Hugo (1,226 open-grown trees), damage began at ~17 m/s gusts
+  and rose fastest up to ~36 m/s, with defoliation the worst damage for 5–40% of trees above
+  28 m/s (Francis & Gillespie 1993, *J. Arboric.* 19); branches in a wind tunnel tear their
+  leaves off past ~30 m/s (Li et al. 2021, arXiv:2101.04202); large hardwoods by EF2 houses
+  (50–60 m/s) in the 2013 Moore tornado were "severely defoliated" but standing with most
+  branches (Peterson & Godfrey, AMS SLS preprint). A hurricane's hours of wind strip at lower
+  speeds than a tornado's seconds, so the median sits at the high end of the 30 ± 8 m/s those
+  suggest: 35 m/s, 90% by 50 m/s (Moore). No data for pines; the EF scale gives conifers the
+  same first damage, and needles are held more firmly than leaves: +20% (an estimate).
+  The tree's median is drawn from its own seed (a separate stream, so no other draw moves).
+  A downed tree's crown is stripped on the same rule; a debarked tree (DOD 5) has none left.
 - Mode follows from the numbers: a big shallow-rooted tree uproots and a slender one snaps.
 - **Fall direction** is the wind direction at the tree at the moment it fails, so the pattern
   of fallen trees records the vortex flow (convergence and the swirl's asymmetry).
@@ -158,6 +172,9 @@ Each piece's source is the tree (an id below the houses', −2 − its index).
     to a house that has frozen.
   - **Its house doesn't freeze** while the tree still moves. When the house freezes, the tree is
     laid into the settled debris field where it lies.
+- **Leaves** (v1.8) are not debris: foliage isn't in the tree's wood (`treeMass`, the DEB-16
+  ledger), and is only 2–2.5% of a hardwood's above-ground mass and 6–7% of a pine's (Jenkins
+  et al. 2003, *For. Sci.* 49). Stripped leaves are drawn as tracers (Rendering).
 - **Lab:** its lots get trees by the lot rule (no street or country trees). A lab setup can turn
   them off.
 - Impacts on houses by Spec 10 (component) and Rapier contact (detailed).
@@ -172,8 +189,30 @@ shelterbelts and groves roughen the open country around them.
 
 ### Rendering
 
-Trunk and crown in low-poly. The crown thins as branches go, broken trunks show stubs, and
-uprooted trees show the root plate. Standing trees lean by their computed deflection (the
+Trunk and crown in low-poly. Broken trunks show stubs, and uprooted trees show the root plate.
+Standing, fallen and thrown trees alike show their damage (v1.8):
+
+- **Crowns as clumps** (High and Medium): a hardwood's crown is four leafy clumps (one on top,
+  three around), a pine's three tiers. A clump's size follows the foliage on it: its area is
+  the crown area left (`crownLeft`) times the leaves left, shared among the clumps still on.
+  DOD 2 (large branches, 30% of the crown) takes one clump off; DOD 1 thins all of them.
+  As leaves go, the leaves left turn toward the torn foliage's duller color (pale undersides,
+  bark showing), up to halfway at none left. Low draws the crown as one blob sized the same way.
+- **Bare limbs**: a tree that has lost leaves or branches draws its main limbs, one to each
+  clump with a fork (a pine's spokes in its tiers), so a stripped crown shows as bare branches.
+  A clump broken off leaves its limb as a stub (a fifth of its length). Drawn only for trees that
+  have lost something.
+- **Debarked** (DOD 5): every limb a stub, no leaves, the wood pale (bare sapwood).
+- **Stripped leaves fly**: when a tree loses an eighth of its leaves, leaf tracers leave its
+  crown, 0.15 per m² of crown area stripped (a 60 m² crown: 9 in all), each standing for its
+  share of the leaves (fines' rule). They ride the Spec 01 field with a
+  settling speed of 1 m/s (a leaf falling flat: √(2·LMA·g/(ρ·C_D)) with LMA 70 g/m², C_D 1.2,
+  ≈ 1 m/s; Poorter et al. 2009 give 50–100 g/m² for deciduous leaves) and lie where they land
+  until reused. At a tier's cap (High 6,000, Medium 3,000, Low 1,500) the oldest tracer is
+  reused, flying or landed, so the newest (near the tornado) always show: a town pass strips
+  ~10⁵ m² of crown in its first minute, its newest few seconds fit the cap; the lab's ~120 trees
+  keep all theirs. Drawn as points 0.6 m across (a cluster of leaves), seeded by the view
+  (not the sim). Like the dust (Spec 06), they are tracers: they don't collide with houses. Standing trees lean by their computed deflection (the
 physics value, no added sway). Damage colors (Spec 06) cover trees by their DOD.
 
 Each part is drawn only for the trees that have it: a hardwood's crown in the hardwood crowns,
@@ -188,7 +227,8 @@ way. Lower quality tiers (Spec 21) draw the same trees with simpler shapes (v1.6
 | Root plate (sides) | 8 | 7 | 6 |
 
 Every tree is still simulated and drawn at every tier, with the same pose, size and color; a
-tier changes only the shapes.
+tier changes only the shapes. (v1.8) A trunk is drawn with its top cap and no bottom (the bottom
+is in the ground; a thrown top keeps both).
 
 ## Cost
 
@@ -220,6 +260,11 @@ standing: 5.77 M before v1.6 (every part drawn for every tree, unused ones at ze
 trees' scene-pass time is within noise (about 0.4 ms with or without them, phone emulation at
 Low); on a phone GPU at 1–2 G vertices/s, 5.8 M vertices is 3–6 ms of a 33 ms frame, so the
 vertex count is the measure here (no phone to time on, Spec 21 v1.5).
+
+Leaves (v1.8): a tree's next leaf eighth is one more threshold in the skip (so the leaves are
+exact as the failures are), and a lost eighth sends the tree to the view. No sim cost otherwise;
+the drawing adds the limbs only on damaged trees and the leaf tracers (a `windAt` each per frame,
+on the main thread, at most the tier's cap). Measured: phase doc, demo follow-up.
 
 Debris (v1.2): one twig and one branch piece per tree at most (the field's 3,000-piece pool
 and its skip rule hold), a heavy body only for each snapped top and each uprooted tree whose
@@ -278,6 +323,19 @@ In `src/config/trees.ts`, each with unit and source.
   instance poses and colors, only the shapes differ, each lower tier's shapes having no more
   vertices than the tier above; the default town's trees draw at most 2.7 M vertices at High and
   at most 45% of High's at Low.
+- **TREE-15** *(v1.8)*: Leaves: a tree's leaves left are 1 − round(8·Φ(ln(U_peak/U_L)/0.25))/8
+  of its peak crown wind, for standing and downed trees, and none once debarked; the medians'
+  population is lognormal about 35 m/s (hardwood) and 42 m/s (pine) with COV 0.12, drawn from
+  each tree's seed without moving any other draw; with the skip, every tree's leaves are the
+  same as checking every tree every step.
+- **TREE-16** *(v1.8)*: Drawing damage: at High and Medium a crown draws as clumps (hardwood 4,
+  pine 3), DOD 2 takes one off, and the clumps' area follows crown left × leaves left; a tree
+  that has lost leaves or branches draws bare limbs, a lost clump's as a stub, all stubs and pale
+  wood once debarked; trees that have lost nothing draw no limbs. TREE-14 still holds.
+- **TREE-17** *(v1.8)*: Stripped leaves: a tree losing leaves releases leaf tracers from its
+  crown in proportion to the crown area stripped, carried by the wind field and settling at
+  1 m/s, lying where they land; at the tier's cap the oldest are reused; the same seed and run
+  give the same leaves.
 
 ## Simplifications / out of scope
 
@@ -291,7 +349,14 @@ In `src/config/trees.ts`, each with unit and source.
 - **Branch damage** (DOD 1–2) uses the EF fragilities, not a mechanical branch model: no
   sourced model of branch failure at these winds.
 - Trees don't shelter houses locally (they act through roughness only).
-- Debarking is not simulated (DOD 5 is recorded by wind, not by debris).
+- Debarking is not simulated (DOD 5 is recorded by wind, not by debris). It is debris that
+  debarks a tree, with bending (Frelich & Ostuno 2012), and in Moore standing trees by EF5
+  houses were debarked and stubbed without falling (Peterson & Godfrey); here only downed and
+  snapped trees reach DOD 5.
+- **Leaf stripping** (v1.8) is by the peak 3-s gust, as all damage is, not by exposure time;
+  a downed crown is stripped by the wind at its standing crown's height. Stripped leaves don't
+  change the tree's drag (decision 24) or the roughness, and as tracers they pass through
+  houses (they are drawn, not debris).
 - No soil moisture (uprooting capacity is for average mineral soil); no decay beyond the
   knot factor and MOR scatter.
 - **Uprooted trees stay hinged** (v1.2): none is carried off its root plate (violent tornadoes
@@ -412,8 +477,33 @@ In `src/config/trees.ts`, each with unit and source.
     which hung Rapier (20 s pass, seed 7). Trees still hit houses, the ground and all other
     debris. Nor is a hinged tree held by a snag: its joint holds its foot at the root plate,
     and the pin's sliding it back along the ground would fight the joint.
+24. **Leaf loss changes the picture, not the load** (v1.8). A leafless crown has 0.55–0.77 of an
+    in-leaf crown's drag at 10 m/s, the ratio rising with speed (Koizumi et al. 2010, three
+    poplars), so stripping eases a tree's load, and Francis & Gillespie argue it saves trees from
+    snapping. But the high-speed drag here (ForestGALES's C_D at U_max, held above it) comes from
+    crowns streamlined and shedding in the tunnel, and the failure winds are checked against
+    DI 27/28 (TREE-04), set from trees that were being stripped as the tornado loaded them. Taking
+    the leaves off the drag again would count it twice, with no data at tornado speeds to say by
+    how much. So the leaves are recorded and drawn, and the load is unchanged.
+25. **Leaves in eighths, as one more skip threshold** (v1.8). A continuous leaf share would need
+    the true peak wind, which the skip doesn't see between checks; eighths have thresholds, so the
+    skip stays exact (TREE-15) at the cost of more checks of trees in the stripping band. Trees
+    differ in their medians, so a stand strips smoothly though each crown goes an eighth at a time.
+26. **Clumps, limbs and stubs at no cost to undamaged trees** (v1.8). The four clumps (octahedra)
+    have the vertices of the one subdivided octahedron before; the limbs are their own mesh, drawn
+    only for damaged trees; the clump sizes and stubs are per-tree values read in the vertex
+    shader, so nothing is rebuilt as a tree is stripped. The trunk's hidden bottom cap goes,
+    which pays for the pines' tiers.
+27. **Leaf tracers on the view's side** (v1.8): like the dust, the flying leaves are for the eye,
+    carry no load and hit nothing; the view seeds them, so the sim pays nothing and its results
+    don't depend on them.
 
 ## Changelog
+
+- v1.8 (2026-12-16, Phase 11 demo): leaves are stripped in eighths by each tree's peak crown wind
+  (TREE-15; medians 35 m/s hardwood, 42 m/s pine) and fly as tracers (TREE-17); crowns draw as
+  clumps that thin and break off, over bare limbs and stubs, pale once debarked (TREE-16);
+  decisions 24–27. Load and failures unchanged.
 
 - v1.7 (2026-12-14, Phase 11 slice D): a hardwood's crown has an elliptical silhouette,
   π/4 × width × length (decision 21), for its load and the roughness; TREE-11's band runs to

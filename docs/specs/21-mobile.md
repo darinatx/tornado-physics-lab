@@ -1,6 +1,6 @@
 # Spec 21 — Mobile and touch
 
-Status: Approved (v1.8) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
+Status: Approved (v1.9) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
 feature reachable, scaled down on weaker devices). Technical choices are made below
 (CLAUDE.md rule 1).
 
@@ -121,6 +121,7 @@ feature (no feature is switched off): they draw it at lower resolution or with f
 | Density, light and skylight bakes | every frame | every 2nd frame | every 3rd frame |
 | Dust tracers drawn (cap) | 40,000 | 20,000 | 10,000 |
 | Tree shapes (Spec 15 v1.6) | today's | fewer sides | fewer sides, plain crowns |
+| Stripped-leaf tracers (cap, Spec 15 v1.8) | 6,000 | 3,000 | 1,500 |
 
 Rain and hail are drawn inside the cloud march (there are no rain particles), so the march's
 resolution and steps scale them with the cloud. The storm's shadow on the town is part of the
@@ -359,6 +360,7 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.9 (2026-12-16, Phase 11 demo): a cap on stripped-leaf tracers per tier (Spec 15 v1.8).
 - v1.8 (2026-12-16, Phase 11 demo): Medium keeps one status line's room under the radar card
   (decision 21, MOB-19); the user saw the card jump up each time the slow-motion line appeared.
 - v1.7 (2026-12-14, Phase 11 slice C part 2c): tree shapes per tier (Spec 15 v1.6, TREE-14).

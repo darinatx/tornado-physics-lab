@@ -24,7 +24,7 @@ describe("Spec 21 — quality tiers", () => {
       expect(src, f).not.toMatch(/QUALITY_TIERS|render\/quality|from "\.\.\/render|from "\.\.\/\.\.\/render/);
     }
     // The tier settings are all drawing knobs.
-    for (const t of TIER_ORDER) expect(Object.keys(QUALITY_TIERS[t]).sort()).toEqual(["bakeEvery", "costShare", "dustCap", "marchSteps", "pixelRatioCap", "treeDetail", "volumeScale"]);
+    for (const t of TIER_ORDER) expect(Object.keys(QUALITY_TIERS[t]).sort()).toEqual(["bakeEvery", "costShare", "dustCap", "leafCap", "marchSteps", "pixelRatioCap", "treeDetail", "volumeScale"]);
   });
 
   test("MOB-11: High is today's picture; each lower tier lowers or keeps every setting", () => {

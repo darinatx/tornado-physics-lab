@@ -5,7 +5,8 @@
  * Quasi-static. Pure.
  */
 import { AIR_DENSITY } from "../../config/atmosphere";
-import { TREES } from "../../config/trees";
+import { LEAVES, TREES } from "../../config/trees";
+import { leavesLeftAt, nextLeafWind } from "./leaves";
 import { crownArea, crownCd, stemMass, treeMass } from "./tree";
 import type { TreeSpec } from "./tree";
 
@@ -202,6 +203,8 @@ export interface TreeState {
   mode: TreeMode;
   /** Share of the still-air crown area still on it. */
   crownLeft: number;
+  /** Share of its leaves still on it, in eighths (Spec 15 v1.8; view only, decision 24). */
+  leafLeft: number;
   /** Wind at failure (m/s, crown centre), direction the tree fell (rad, from +X toward +Z), time
    *  (s); snap height (m). */
   failWind: number;
@@ -219,7 +222,7 @@ export interface TreeState {
 }
 
 export function newTreeState(): TreeState {
-  return { dod: 0, mode: "standing", crownLeft: 1, failWind: 0, fallDir: 0, failTime: -1, snapZ: 0, peakWind: 0, lean: 0, leanDir: 0, body: null };
+  return { dod: 0, mode: "standing", crownLeft: 1, leafLeft: 1, failWind: 0, fallDir: 0, failTime: -1, snapZ: 0, peakWind: 0, lean: 0, leanDir: 0, body: null };
 }
 
 /**
@@ -260,9 +263,12 @@ export type TreeEvent = "limbs" | "branches" | "uprooted" | "snapped" | "debarke
 export function stepTree(t: TreeSpec, s: TreeState, wx: number, wz: number, beta: number, bound: number, time: number, out: TreeEvent[], compliance = 0): void {
   const u = Math.hypot(wx, wz);
   if (u > s.peakWind) s.peakWind = u;
+  // Leaves (v1.8): by the peak, an eighth at a time.
+  if (s.leafLeft > 0 && u >= nextLeafWind(t, Math.round((1 - s.leafLeft) * LEAVES.levels))) s.leafLeft = leavesLeftAt(t, s.peakWind);
   if (s.mode !== "standing") {
     if (s.dod < 5 && u >= TREES.dod5[t.kind]) {
       s.dod = 5;
+      s.leafLeft = 0;
       out.push("debarked");
     }
     return;

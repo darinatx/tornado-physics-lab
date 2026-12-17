@@ -2,7 +2,8 @@
  * A tree (Spec 15): size from its DBH by urban allometry, wood, crown, and what it adds to the
  * ground's roughness (Spec 17 v1.2). Pure: no Three.js, no shared random stream.
  */
-import { TREES } from "../../config/trees";
+import { LEAVES, TREES } from "../../config/trees";
+import { createRng } from "../math/rng";
 import type { TreeKind, TreeSetting } from "../../config/trees";
 
 export interface TreeSpec {
@@ -27,6 +28,8 @@ export interface TreeSpec {
   uBranches: number;
   /** Seed for the tree's own later draws (fall, debris). */
   seed: number;
+  /** Leaf-stripping median (m/s, crown wind; Spec 15 v1.8), from the seed. */
+  uLeaves: number;
 }
 
 /** Standard normal from two uniforms (Box–Muller, one value). */
@@ -63,6 +66,11 @@ export function makeTree(id: number, x: number, z: number, kind: TreeKind, setti
   const al = allometry(kind, dbh);
   const height = al.height * (1 + TREES.heightScatter * (rng() * 2 - 1));
   const w = TREES.wood[kind];
+  const mor = lognormal(rng, w.mor, TREES.morCov);
+  const creg = lognormal(rng, TREES.creg[kind], TREES.cregCov);
+  const uLimbs = fragility(rng, TREES.dod1[kind]);
+  const uBranches = fragility(rng, TREES.dod2[kind]);
+  const seed = Math.floor(rng() * 2 ** 31);
   return {
     id,
     x,
@@ -72,12 +80,19 @@ export function makeTree(id: number, x: number, z: number, kind: TreeKind, setti
     dbh,
     height,
     crownWidth: al.crownWidth,
-    mor: lognormal(rng, w.mor, TREES.morCov),
-    creg: lognormal(rng, TREES.creg[kind], TREES.cregCov),
-    uLimbs: fragility(rng, TREES.dod1[kind]),
-    uBranches: fragility(rng, TREES.dod2[kind]),
-    seed: Math.floor(rng() * 2 ** 31),
+    mor,
+    creg,
+    uLimbs,
+    uBranches,
+    seed,
+    uLeaves: leafMedian(kind, seed),
   };
+}
+
+/** A tree's leaf-stripping median (m/s, Spec 15 v1.8), from its seed on a stream no other draw
+ *  uses (so adding it moved no other draw). */
+export function leafMedian(kind: TreeKind, seed: number): number {
+  return lognormal(createRng((seed ^ 0x1eaf5eed) >>> 0), LEAVES.median[kind], LEAVES.medianCov);
 }
 
 /** Crown length and the crown base's height (m). */

@@ -1,8 +1,10 @@
 /**
  * Trees (Spec 15 §Rendering, Spec 06): low-poly trunks and crowns, instanced. Standing trees lean
  * by their computed deflection; failed ones topple as a rigid body under gravity (an uprooted tree
- * about its root plate's lee edge, a snapped top about the break) and lie where they fell. Reads
- * the sim's tree state only.
+ * about its root plate's lee edge, a snapped top about the break) and lie where they fell. Their
+ * damage shows (v1.8): crowns of clumps that thin with the leaves left and break off with large
+ * branches, bare limbs and stubs, pale debarked wood; stripped leaves are handed to the leaf layer.
+ * Reads the sim's tree state only.
  */
 import * as THREE from "three";
 import { crownBase, crownLength, rootPlate } from "../core/trees/tree";
@@ -11,11 +13,19 @@ import { pressureZ } from "../core/trees/load";
 import { upright } from "../core/trees/debris";
 import type { TreeStand } from "../sim/trees";
 import { TREE_SHAPES } from "../config/render";
+import { TREES } from "../config/trees";
+import { crownArea } from "../core/trees/tree";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 /** DI 27/28 DOD colors (Spec 06 damage colors, the houses' palette by severity). */
 const TREE_DOD_COLORS = [0, 0xe9cf5b, 0xf08c3a, 0xe05a2e, 0xc42b3a, 0x7d2a8c] as const;
 const BARK = 0x5b4636;
 const LEAF = { hardwood: 0x4d6a30, pine: 0x2f4a2c } as const;
+/** Wind-torn foliage: pale undersides turned up, bark and twigs showing (the leaves left go
+ *  halfway to it at none left). */
+const TORN = 0x7d7a52;
+/** Bare sapwood of a debarked tree (DOD 5). */
+const DEBARKED = 0xd6c8a6;
 const G = 9.81;
 
 /**
@@ -57,24 +67,128 @@ export interface TreeLayer {
   /** Redraw the trees whose state changed (all after a new stand or a color change); `time` is
    *  the sim time, for the ones still falling. */
   sync(stand: TreeStand | null, time: number, damageColors: boolean): void;
+  /** Leaves stripped since the last call (TREE-17): where and how much, for the leaf layer. */
+  takeLeafLoss(): LeafLoss[];
 }
 
-export type MeshKey = "trunk" | "top" | "hardwood" | "pine" | "plate";
-const KEYS: readonly MeshKey[] = ["trunk", "top", "hardwood", "pine", "plate"];
+/** A tree's leaves lost in one redraw: its crown's centre (world, m), half-sizes (m), the crown
+ *  area stripped (m²) and its kind. */
+export interface LeafLoss {
+  x: number;
+  y: number;
+  z: number;
+  rw: number;
+  rh: number;
+  area: number;
+  pine: boolean;
+}
+
+export type MeshKey = "trunk" | "top" | "hardwood" | "pine" | "plate" | "hlimbs" | "plimbs";
+const KEYS: readonly MeshKey[] = ["trunk", "top", "hardwood", "pine", "plate", "hlimbs", "plimbs"];
+/** The meshes whose shapes read a tree's damage (aDmg) per part (aPart). */
+const DAMAGED: readonly MeshKey[] = ["hardwood", "pine", "hlimbs", "plimbs"];
+
+/** Clumps of a unit crown (one unit wide and tall, centred): centre and size. A hardwood's four
+ *  (one on top, three around), a pine's three tiers (radius, height). */
+const HARD_CLUMPS = [
+  { c: [0, 0.2, 0], s: [0.62, 0.6, 0.62] },
+  ...[0, 1, 2].map((k) => {
+    const a = (k * 2 * Math.PI) / 3 + 0.4;
+    return { c: [0.2 * Math.cos(a), -0.1, 0.2 * Math.sin(a)], s: [0.6, 0.62, 0.6] };
+  }),
+] as const;
+const PINE_TIERS = [
+  { y: -0.225, r: 0.5, h: 0.55 },
+  { y: 0.05, r: 0.37, h: 0.5 },
+  { y: 0.275, r: 0.24, h: 0.45 },
+] as const;
+
+/** Tag every vertex of g as part `id` of its shape, scaling about `c` (the vertex shader's pivot). */
+function tagged(g: THREE.BufferGeometry, c: readonly number[], id: number): THREE.BufferGeometry {
+  const n = g.attributes.position!.count;
+  const a = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) a.set([c[0]!, c[1]!, c[2]!, id], i * 4);
+  g.setAttribute("aPart", new THREE.BufferAttribute(a, 4));
+  return g;
+}
+
+/** A limb from b to e (unit crown space), tapering r0 → r1, as an open 3-sided prism; scaled
+ *  about `pivot` (its main limb's base) as part `id`. */
+function limb(b: readonly number[], e: readonly number[], r0: number, r1: number, pivot: readonly number[], id: number): THREE.BufferGeometry {
+  const B = new THREE.Vector3(...(b as [number, number, number]));
+  const E = new THREE.Vector3(...(e as [number, number, number]));
+  const len = B.distanceTo(E);
+  const g = new THREE.CylinderGeometry(r1, r0, len, 3, 1, true);
+  g.translate(0, len / 2, 0);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), E.clone().sub(B).normalize()));
+  g.translate(B.x, B.y, B.z);
+  return tagged(g, pivot, id);
+}
+
+/** The bare limbs of a hardwood: one to each clump with a fork; of a pine: spokes in each tier
+ *  and the leader. */
+function limbShapes(): { hard: THREE.BufferGeometry; pine: THREE.BufferGeometry } {
+  const base = [0, -0.45, 0];
+  const hard: THREE.BufferGeometry[] = [limb(base, [0, 0.45, 0], 0.03, 0.008, base, 0), limb([0, 0.1, 0], [0.12, 0.38, 0.05], 0.015, 0.005, base, 0)];
+  for (let k = 0; k < 3; k++) {
+    const a = (k * 2 * Math.PI) / 3 + 0.4;
+    const tip = [0.38 * Math.cos(a), 0.08, 0.38 * Math.sin(a)];
+    const mid = [0.16 * Math.cos(a), -0.2, 0.16 * Math.sin(a)];
+    hard.push(limb(base, tip, 0.028, 0.008, base, k + 1));
+    hard.push(limb(mid, [0.3 * Math.cos(a + 0.6), 0.3, 0.3 * Math.sin(a + 0.6)], 0.014, 0.005, base, k + 1));
+  }
+  const pine: THREE.BufferGeometry[] = [limb([0, 0.1, 0], [0, 0.5, 0], 0.02, 0.006, [0, 0.1, 0], 2)];
+  PINE_TIERS.forEach((t, k) => {
+    const y = t.y - t.h / 2 + 0.08;
+    for (let j = 0; j < 3; j++) {
+      const a = (j * 2 * Math.PI) / 3 + k;
+      pine.push(limb([0, y, 0], [0.9 * t.r * Math.cos(a), y - 0.06, 0.9 * t.r * Math.sin(a)], 0.016, 0.005, [0, y, 0], k));
+    }
+  });
+  return { hard: mergeGeometries(hard)!, pine: mergeGeometries(pine)! };
+}
 
 /** Unit shapes at a detail level: the trunk tapers from DBH at the ground toward the top (drawn
- *  to 0.8 H, inside the crown); crowns are a diamond (hardwood) and a cone (pine) one unit tall,
- *  centred. */
+ *  to 0.8 H, inside the crown), with its top cap and no bottom (in the ground; a thrown top keeps
+ *  both); crowns are clumps (hardwood) and tiers (pine) one unit tall, centred, or at the lowest
+ *  level one blob each (v1.8). */
 function shapes(level: number): Record<MeshKey, THREE.BufferGeometry> {
-  const d = TREE_SHAPES[Math.max(0, Math.min(TREE_SHAPES.length - 1, level))]!;
-  const trunk = new THREE.CylinderGeometry(0.1, 0.5, 1, d.trunkSides, 1).translate(0, 0.5, 0);
-  return {
-    trunk,
-    top: trunk,
-    hardwood: new THREE.OctahedronGeometry(0.5, d.crownDetail),
-    pine: new THREE.ConeGeometry(0.5, 1, d.pineSides),
-    plate: new THREE.CylinderGeometry(0.5, 0.42, 1, d.plateSides),
+  const lv = Math.max(0, Math.min(TREE_SHAPES.length - 1, level));
+  const d = TREE_SHAPES[lv]!;
+  const top = new THREE.CylinderGeometry(0.1, 0.5, 1, d.trunkSides, 1).translate(0, 0.5, 0);
+  const cap = new THREE.CircleGeometry(0.1, d.trunkSides).rotateX(-Math.PI / 2).translate(0, 0.5, 0);
+  // (the circle starts at +x, the cylinder at +z: turn the cap to share its corners)
+  cap.rotateY(-Math.PI / 2);
+  const trunk = mergeGeometries([new THREE.CylinderGeometry(0.1, 0.5, 1, d.trunkSides, 1, true), cap])!.translate(0, 0.5, 0);
+  const clumped = lv > 0;
+  const hardwood = clumped
+    ? mergeGeometries(HARD_CLUMPS.map((k, i) => tagged(new THREE.OctahedronGeometry(0.5, 0).scale(k.s[0], k.s[1], k.s[2]).translate(k.c[0], k.c[1], k.c[2]), k.c, i)))!
+    : tagged(new THREE.OctahedronGeometry(0.5, 0), [0, 0, 0], -1);
+  const pine = clumped
+    ? mergeGeometries(PINE_TIERS.map((t, i) => tagged(new THREE.ConeGeometry(t.r, t.h, d.pineSides, 1, i > 0).translate(0, t.y, 0), [0, t.y, 0], i)).map((g) => g.toNonIndexed()))!
+    : tagged(new THREE.ConeGeometry(0.5, 1, d.pineSides), [0, 0, 0], -1);
+  const limbs = limbShapes();
+  return { trunk, top, hardwood, pine, plate: new THREE.CylinderGeometry(0.5, 0.42, 1, d.plateSides), hlimbs: limbs.hard, plimbs: limbs.pine };
+}
+
+/** A part's scale from the tree's damage, in the vertex shader (decision 26). aDmg: x the crown
+ *  area left × leaves left, y the broken-off parts (bits), z the share of clumps still on. A crown
+ *  part scales its area to x / z (one blob: x); a gone clump to nothing; a gone limb to a stub. */
+function damageMaterial(limbs: boolean): THREE.MeshLambertMaterial {
+  const m = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec4 aPart;\nattribute vec3 aDmg;")
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        float gone = aPart.w < 0.0 ? 0.0 : mod(floor(aDmg.y / exp2(aPart.w)), 2.0);
+        ${limbs ? "float sc = gone > 0.5 ? 0.2 : 1.0;" : "float sc = gone > 0.5 ? 0.0 : sqrt(clamp(aPart.w < 0.0 ? aDmg.x : aDmg.x / max(aDmg.z, 1e-3), 0.0, 1.0));"}
+        transformed = aPart.xyz + (transformed - aPart.xyz) * sc;`,
+      );
   };
+  m.customProgramCacheKey = () => (limbs ? "tree-limbs" : "tree-crown");
+  return m;
 }
 
 export function createTreeLayer(): TreeLayer {
@@ -86,10 +200,16 @@ export function createTreeLayer(): TreeLayer {
   let meshes: Record<MeshKey, THREE.InstancedMesh> | null = null;
   // Each mesh draws only the trees with that part (v1.6): a tree's slot in each mesh (−1: none).
   // Crowns by kind, fixed; a broken top and a root plate on demand, once a tree fails that way.
-  const slot: Record<MeshKey, Int32Array> = { trunk: new Int32Array(0), top: new Int32Array(0), hardwood: new Int32Array(0), pine: new Int32Array(0), plate: new Int32Array(0) };
-  const used: Record<MeshKey, number> = { trunk: 0, top: 0, hardwood: 0, pine: 0, plate: 0 };
+  const per = <T,>(f: () => T) => Object.fromEntries(KEYS.map((k) => [k, f()])) as Record<MeshKey, T>;
+  const slot: Record<MeshKey, Int32Array> = per(() => new Int32Array(0));
+  const used: Record<MeshKey, number> = per(() => 0);
   // The slots changed since the last upload, per mesh.
-  const dirty: Record<MeshKey, { lo: number; hi: number }> = { trunk: { lo: Infinity, hi: -1 }, top: { lo: Infinity, hi: -1 }, hardwood: { lo: Infinity, hi: -1 }, pine: { lo: Infinity, hi: -1 }, plate: { lo: Infinity, hi: -1 } };
+  const dirty: Record<MeshKey, { lo: number; hi: number }> = per(() => ({ lo: Infinity, hi: -1 }));
+  // Each tree's damage for its crown and limbs (aDmg), per damaged mesh's slots.
+  const dmg: Partial<Record<MeshKey, THREE.InstancedBufferAttribute>> = {};
+  // Leaves left as last drawn, and the losses since the leaf layer last took them.
+  let leafDrawn = new Float32Array(0);
+  let losses: LeafLoss[] = [];
   let last: TreeStand | null = null;
   let lastVersion = -1;
   let lastColors: boolean | null = null;
@@ -104,11 +224,15 @@ export function createTreeLayer(): TreeLayer {
   const axis = new THREE.Vector3();
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   const color = new THREE.Color();
+  const leafColor = new THREE.Color();
+  const torn = new THREE.Color(TORN);
   const up = new THREE.Vector3(0, 1, 0);
 
   function build(stand: TreeStand): void {
     if (meshes) for (const k of KEYS) group.remove(meshes[k]);
     const n = stand.specs.length;
+    leafDrawn = new Float32Array(n).fill(1);
+    losses = [];
     for (const k of KEYS) {
       slot[k] = new Int32Array(n).fill(-1);
       used[k] = 0;
@@ -119,7 +243,16 @@ export function createTreeLayer(): TreeLayer {
       slot[kind][i] = used[kind]++;
     }
     const mk = (k: MeshKey, c: number, cap: number) => {
-      const mesh = new THREE.InstancedMesh(geoms[k], new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), Math.max(cap, 1));
+      const damaged = DAMAGED.includes(k);
+      const mat = damaged ? damageMaterial(k === "hlimbs" || k === "plimbs") : new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
+      if (damaged) {
+        const a = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(cap, 1) * 3), 3);
+        a.setUsage(THREE.DynamicDrawUsage);
+        for (let i = 0; i < Math.max(cap, 1); i++) a.setXYZ(i, 1, 0, 1);
+        dmg[k] = a;
+        geoms[k].setAttribute("aDmg", a);
+      }
+      const mesh = new THREE.InstancedMesh(geoms[k], mat, Math.max(cap, 1));
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
       for (let i = 0; i < cap; i++) {
@@ -131,7 +264,8 @@ export function createTreeLayer(): TreeLayer {
       group.add(mesh);
       return mesh;
     };
-    meshes = { trunk: mk("trunk", BARK, n), top: mk("top", BARK, n), hardwood: mk("hardwood", LEAF.hardwood, used.hardwood), pine: mk("pine", LEAF.pine, used.pine), plate: mk("plate", 0x6b5640, n) };
+    const pines = used.pine;
+    meshes = { trunk: mk("trunk", BARK, n), top: mk("top", BARK, n), hardwood: mk("hardwood", LEAF.hardwood, used.hardwood), pine: mk("pine", LEAF.pine, pines), plate: mk("plate", 0x6b5640, n), hlimbs: mk("hlimbs", BARK, n - pines), plimbs: mk("plimbs", BARK, pines) };
     falling.clear();
   }
 
@@ -180,33 +314,65 @@ export function createTreeLayer(): TreeLayer {
     if (slot[k][i]! >= 0) meshes![k].setColorAt(slotOf(k, i), color.setHex(c));
   }
 
-  function pose(stand: TreeStand, i: number, time: number, damageColors: boolean): void {
+  /** A tree's damage as its crown and limbs draw it (TREE-16). */
+  const D = { area: 1, mask: 0, share: 1, damaged: false };
+  function damageOf(t: TreeSpec, s: TreeStand["states"][number]): typeof D {
+    const n = t.kind === "pine" ? PINE_TIERS.length : HARD_CLUMPS.length;
+    const debarked = s.dod >= 5;
+    // Large branches (DOD 2) take one clump: a side clump of a hardwood, a lower tier of a pine.
+    const branches = s.crownLeft <= 1 - TREES.branchLoss + 1e-6;
+    const gone = branches ? (t.kind === "pine" ? (t.seed >>> 3) % 2 : 1 + ((t.seed >>> 3) % 3)) : -1;
+    D.mask = debarked ? (1 << n) - 1 : gone >= 0 ? 1 << gone : 0;
+    D.share = debarked ? 0 : (n - (gone >= 0 ? 1 : 0)) / n;
+    D.area = debarked ? 0 : s.crownLeft * s.leafLeft;
+    D.damaged = debarked || s.leafLeft < 1 || s.crownLeft < 1;
+    return D;
+  }
+
+  function setDmg(k: MeshKey, i: number, d: typeof D): void {
+    dmg[k]!.setXYZ(slotOf(k, i), d.area, d.mask, d.share);
+  }
+
+  /** Place the crown, and the bare limbs if the tree is damaged, with the same transform. */
+  function placeCrown(crown: MeshKey, limbs: MeshKey, i: number, pivot: THREE.Vector3, rot: THREE.Quaternion, off: THREE.Vector3, size: THREE.Vector3, d: typeof D): void {
+    place(crown, i, pivot, rot, off, size);
+    setDmg(crown, i, d);
+    if (d.damaged) {
+      place(limbs, i, pivot, rot, off, size);
+      setDmg(limbs, i, d);
+    }
+  }
+
+  function pose(stand: TreeStand, i: number, time: number, damageColors: boolean, emit: boolean): void {
     const t = stand.specs[i]!;
     const s = stand.states[i]!;
     const crown: MeshKey = t.kind === "pine" ? "pine" : "hardwood";
+    const limbs: MeshKey = t.kind === "pine" ? "plimbs" : "hlimbs";
     const H = t.height;
     const cl = crownLength(t);
     const cb = crownBase(t);
-    // Crown thins as limbs and branches go: its width with the area left.
-    const cw = t.crownWidth * Math.sqrt(s.crownLeft);
+    // The crown's clumps thin and break off in the vertex shader (v1.8): its full size here.
+    const cw = t.crownWidth;
+    const d = damageOf(t, s);
     const off = new THREE.Vector3();
     const size = new THREE.Vector3();
     const pivot = new THREE.Vector3();
     const rot = new THREE.Quaternion();
     hide("top", i);
     hide("plate", i);
+    hide(limbs, i);
     if (s.mode === "standing") {
       pivot.set(t.x, 0, t.z);
       tip(rot, Math.atan2(s.lean, pressureZ(t)), s.leanDir);
       place("trunk", i, pivot, rot, off.set(0, 0, 0), size.set(t.dbh, 0.8 * H, t.dbh));
-      place(crown, i, pivot, rot, off.set(0, cb + cl / 2, 0), size.set(cw, cl, cw));
+      placeCrown(crown, limbs, i, pivot, rot, off.set(0, cb + cl / 2, 0), size.set(cw, cl, cw), d);
     } else if (s.mode === "uprooted" && s.body) {
       // A rigid body in the heavy-debris world (Spec 15 v1.2): drawn at its pose.
       bodyRot(rot, s.body, s.fallDir);
       pivot.set(s.body[0], s.body[1], s.body[2]);
       const rp = rootPlate(t);
       place("trunk", i, pivot, rot, off.set(0, 0, 0), size.set(t.dbh, 0.8 * H, t.dbh));
-      place(crown, i, pivot, rot, off.set(0, cb + cl / 2, 0), size.set(cw, cl, cw));
+      placeCrown(crown, limbs, i, pivot, rot, off.set(0, cb + cl / 2, 0), size.set(cw, cl, cw), d);
       place("plate", i, pivot, rot, off.set(0, -0.3, 0), size.set(2 * rp, 0.6, 2 * rp));
       falling.delete(i);
     } else if (s.mode === "uprooted") {
@@ -218,7 +384,7 @@ export function createTreeLayer(): TreeLayer {
       // The trunk's foot relative to the pivot, in the upright tree's frame.
       const base = new THREE.Vector3(-Math.cos(s.fallDir) * rp, 0, -Math.sin(s.fallDir) * rp);
       place("trunk", i, pivot, rot, off.copy(base), size.set(t.dbh, 0.8 * H, t.dbh));
-      place(crown, i, pivot, rot, off.copy(base).add(scl.set(0, cb + cl / 2, 0)), size.set(cw, cl, cw));
+      placeCrown(crown, limbs, i, pivot, rot, off.copy(base).add(scl.set(0, cb + cl / 2, 0)), size.set(cw, cl, cw), d);
       place("plate", i, pivot, rot, off.copy(base).add(scl.set(0, -0.3, 0)), size.set(2 * rp, 0.6, 2 * rp));
       if (th < (82 * Math.PI) / 180 - 1e-6) falling.add(i);
       else falling.delete(i);
@@ -239,16 +405,25 @@ export function createTreeLayer(): TreeLayer {
         pivot.set(t.x, z, t.z);
         tip(rot, th, s.fallDir);
       }
-      const d = t.dbh * (1 - z / H);
-      place("top", i, pivot, rot, off.set(0, 0, 0), size.set(d, 0.8 * L, d));
-      place(crown, i, pivot, rot, off.set(0, Math.max(0, cb - z) + Math.min(cl, L) / 2, 0), size.set(cw, Math.min(cl, L), cw));
+      const dt = t.dbh * (1 - z / H);
+      place("top", i, pivot, rot, off.set(0, 0, 0), size.set(dt, 0.8 * L, dt));
+      placeCrown(crown, limbs, i, pivot, rot, off.set(0, Math.max(0, cb - z) + Math.min(cl, L) / 2, 0), size.set(cw, Math.min(cl, L), cw), d);
       if (!s.body && th < rest - 1e-6) falling.add(i);
       else falling.delete(i);
     }
     const dc = damageColors && s.dod > 0 ? TREE_DOD_COLORS[s.dod]! : 0;
-    paint(crown, i, dc || LEAF[t.kind]);
-    paint("trunk", i, dc || BARK);
-    paint("top", i, dc || BARK);
+    const wood = s.dod >= 5 ? DEBARKED : BARK;
+    paint(crown, i, dc || leafColor.setHex(LEAF[t.kind]).lerp(torn, 0.5 * (1 - s.leafLeft)).getHex());
+    paint("trunk", i, dc || wood);
+    paint("top", i, dc || wood);
+    paint(limbs, i, dc || wood);
+    // Leaves stripped since last drawn go to the leaf layer (TREE-17), from the crown's centre.
+    if (emit && s.leafLeft < leafDrawn[i]! - 1e-6) {
+      meshes![crown].getMatrixAt(slot[crown][i]!, m);
+      const e = m.elements;
+      losses.push({ x: e[12]!, y: e[13]!, z: e[14]!, rw: cw / 2, rh: cl / 2, area: (leafDrawn[i]! - s.leafLeft) * crownArea(t), pine: t.kind === "pine" });
+    }
+    leafDrawn[i] = s.leafLeft;
   }
 
   return {
@@ -260,7 +435,13 @@ export function createTreeLayer(): TreeLayer {
       if (l === level) return;
       level = l;
       geoms = shapesAt(l);
+      for (const k of DAMAGED) if (dmg[k]) geoms[k].setAttribute("aDmg", dmg[k]!);
       if (meshes) for (const k of KEYS) meshes[k].geometry = geoms[k];
+    },
+    takeLeafLoss() {
+      const out = losses;
+      losses = [];
+      return out;
     },
     vertices() {
       if (!meshes) return 0;
@@ -280,7 +461,7 @@ export function createTreeLayer(): TreeLayer {
       if (!all && stand.version === lastVersion && falling.size === 0 && !stand.leanChanged) return;
       const M = meshes!;
       // Only the changed slots' range goes to the GPU, per mesh (all of it after a rebuild).
-      const posed = (i: number) => pose(stand, i, time, damageColors);
+      const posed = (i: number) => pose(stand, i, time, damageColors, !all);
       if (all) for (let i = 0; i < stand.specs.length; i++) posed(i);
       else {
         for (const i of stand.takeViewChanges()) posed(i);
@@ -297,6 +478,12 @@ export function createTreeLayer(): TreeLayer {
         im.clearUpdateRanges();
         im.addUpdateRange(lo * 16, (hi - lo + 1) * 16);
         im.needsUpdate = true;
+        const da = dmg[k];
+        if (da) {
+          da.clearUpdateRanges();
+          da.addUpdateRange(lo * 3, (hi - lo + 1) * 3);
+          da.needsUpdate = true;
+        }
         const ic = M[k].instanceColor;
         if (ic) {
           ic.clearUpdateRanges();

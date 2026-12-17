@@ -27,6 +27,7 @@ import type { DetailView } from "../sim/detailBackend";
 import { createDebrisLayer, createSettledLayer } from "./debris";
 import { interpolateTornado } from "./interpolate";
 import { createDustLayer } from "./dust";
+import { createLeafLayer } from "./leaves";
 
 /** The town is laid out over ±CITY.extent/2 about the origin (src/sim/city.ts). */
 const TOWN_CENTER = { x: 0, z: 0 } as const;
@@ -151,6 +152,8 @@ export function createRenderer(
     rebuild: () => {
       // three.js re-uploads its textures and buffers; what lives in render targets is rebuilt
       dust.points.geometry.attributes.position!.needsUpdate = true;
+      leaves.points.geometry.attributes.position!.needsUpdate = true;
+      leaves.points.geometry.attributes.color!.needsUpdate = true;
       for (const cb of restoredCbs) cb();
     },
   });
@@ -222,6 +225,9 @@ export function createRenderer(
   // Dust tracers.
   const dust = createDustLayer(RENDER.tracerCap, RENDER.tracerSize);
   scene.add(dust.points);
+  // Stripped leaves (Spec 15 v1.8, TREE-17).
+  const leaves = createLeafLayer(QUALITY_TIERS.high.leafCap);
+  scene.add(leaves.points);
 
   // Probe markers.
   const hoverRing = new THREE.Mesh(
@@ -434,6 +440,8 @@ export function createRenderer(
       // Tracers advance with sim time; a restart (time going backwards) clears them.
       if (!steady) dust.update(t, s, curr.terrain, curr.cloudBase);
       dust.points.visible = layers.tracers && !steady;
+      leaves.update(curr.time, trees.takeLeafLoss(), s, curr.terrain, curr.cloudBase);
+      leaves.points.visible = layers.debris;
 
       // Camera.
       if (!placed) {
@@ -581,6 +589,7 @@ export function createRenderer(
         renderer.setSize(host.clientWidth, host.clientHeight);
       }
       dust.setCap(q.dustCap);
+      leaves.setCap(q.leafCap);
       trees.setDetail(q.treeDetail);
     },
     gpuBytes() {

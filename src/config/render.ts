@@ -167,13 +167,15 @@ export const QUALITY_TIERS = {
     dustCap: 40_000,
     /** Tree shapes: index into TREE_SHAPES (Spec 15 v1.6). */
     treeDetail: 2,
+    /** Stripped-leaf tracers at most (Spec 15 v1.8, TREE-17). */
+    leafCap: 6000,
     /** Frame cost as a share of High's, for the frame test: the storm's GPU time per frame
      *  measured at a phone's size (750 × 1624 drawn at High) on a laptop GPU, Phase 10's
      *  profiling slice (High 19.9 ms, Medium 12.7, Low 9.9). Not measured on a phone. */
     costShare: 1,
   },
-  medium: { pixelRatioCap: 1.5, volumeScale: 0.25, marchSteps: 0.75, bakeEvery: 2, dustCap: 20_000, treeDetail: 1, costShare: 0.64 },
-  low: { pixelRatioCap: 1, volumeScale: 0.18, marchSteps: 0.5, bakeEvery: 3, dustCap: 10_000, treeDetail: 0, costShare: 0.5 },
+  medium: { pixelRatioCap: 1.5, volumeScale: 0.25, marchSteps: 0.75, bakeEvery: 2, dustCap: 20_000, treeDetail: 1, leafCap: 3000, costShare: 0.64 },
+  low: { pixelRatioCap: 1, volumeScale: 0.18, marchSteps: 0.5, bakeEvery: 3, dustCap: 10_000, treeDetail: 0, leafCap: 1500, costShare: 0.5 },
 } as const;
 
 /**

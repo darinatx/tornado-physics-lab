@@ -125,6 +125,35 @@ export const TREES = {
 } as const;
 
 /**
+ * Leaf stripping (Spec 15 v1.8, TREE-15). The share of a tree's leaves lost is a lognormal in its
+ * peak crown wind, Φ(ln(U/U_L)/spread), in eighths. U_L is the tree's own median, drawn about
+ * `median` with COV `medianCov`. Anchors (no curve is published for temperate trees): Hurricane
+ * Hugo, damage from ~17 m/s gusts rising fastest to ~36 m/s (Francis & Gillespie 1993); leaves
+ * torn off branches past ~30 m/s in a tunnel (Li et al. 2021); hardwoods by EF2 houses (50–60 m/s)
+ * severely defoliated in Moore 2013 (Peterson & Godfrey). Population: 5% lost at ~22 m/s, half at
+ * 35, 90% at ~50 (hardwood). Pines +20% (estimate: no data; needles hold more firmly).
+ */
+export const LEAVES = {
+  /** Median of the tree medians (m/s, crown wind, 3-s gust). */
+  median: { hardwood: 35, pine: 42 } as const,
+  /** Tree-to-tree scatter of the median (lognormal COV). */
+  medianCov: 0.12,
+  /** Within one tree, the lognormal spread of its leaf loss in wind (σ of ln U). */
+  spread: 0.25,
+  /** Leaves are lost in steps of 1/levels (decision 25). */
+  levels: 8,
+  /** Leaf tracers per m² of crown area stripped (a 60 m² crown: 9 in all). Each stands for its
+   *  share of the leaves; set so a town pass's newest few seconds of leaves fit High's cap
+   *  (6,000) and the lab's trees release ~1,000. */
+  tracersPerM2: 0.15,
+  /** Settling speed of a falling leaf (m/s): √(2·LMA·g/(ρ·C_D)), LMA 70 g/m² (deciduous leaves
+   *  50–100, Poorter et al. 2009), C_D 1.2 (a flat plate broadside): ≈ 1 m/s. */
+  fallSpeed: 1,
+  /** Drawn size of a tracer (m): a cluster of leaves. */
+  size: 0.6,
+} as const;
+
+/**
  * Tree debris (Spec 15 v1.2 §Debris). Twigs: a leafy spray (estimate: a 0.8 m twig of 20 mm
  * with its leaves, 0.3 kg; Spec 04's rod family gives C_D·A 0.17 m² and a fall at ~5 m/s).
  * Branches: Spec 15's DOD 2 sizes, bare green wood.

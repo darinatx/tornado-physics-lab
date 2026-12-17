@@ -710,6 +710,37 @@ M5, EF4 pass, 3,000+ pieces flying):
 
   The sim moved 68 s in 72 s of real time over the same window (0.94×).
 
+### Demo follow-up: tree damage you can see (2026-12-16, Spec 15 v1.8, Spec 21 v1.9)
+
+The user, watching the town pass: trees knocked down or past the core still looked whole from a
+distance, the crown one green blob. They asked for leaves stripped (with leaves flying), branches
+broken off, fallen trees looking wrecked and debarked trunks, before the preliminary sign-off.
+
+- **Model:** a tree loses its leaves in eighths as its peak crown wind passes each eighth's wind:
+  a lognormal about its own median (hardwood population 35 m/s, pine 42), so 5% go by ~22 m/s,
+  half by 35 and 90% by ~50 (anchors: Hurricane Hugo's open-grown trees, a wind-tunnel tearing
+  speed, Moore 2013's defoliated hardwoods by EF2 houses; there is no published curve). Standing
+  and downed crowns alike; none left once debarked. The load is unchanged (decision 24: the
+  EF fragilities the failures are checked against already come from stripping trees), so every
+  failure, fall and debris piece is the same: the benchmark fingerprints match.
+- **Drawing:** crowns are four clumps (pines three tiers) sized by the foliage left, one taken
+  off at DOD 2; damaged trees show bare limbs, stubs where a clump went; debarked wood is pale;
+  stripped leaves fly as tracers (0.15 per m² of crown stripped, settling at 1 m/s, lying where
+  they land, the newest kept at the tier's cap).
+- **Cost:**
+  - Sim: an eighth is one more threshold for the check skip, so 61% of trees in range are
+    checked per step (under half before). Two A/B runs against 0721994 on a busy machine
+    (load 3–9) gave the damage section +5% and −10%, every other section drifting by as
+    much, so no cost shows above the noise.
+  - Vertices: the default town's trees draw 2.56 M at High standing (2.66 M before: the trunk's
+    hidden bottom cap went, paying for the pine tiers). After an EF4 pass, 7,505 of 22,263 trees
+    are damaged and draw limbs, 3.18 M in all. The trees' drawing was within noise on this
+    laptop's GPU (Spec 15 v1.6).
+  - Leaf tracers: 0.67 ms a frame on the main thread at High's cap with all 6,000 flying (worst
+    case, measured headless).
+  - Not yet measured: the browser frame in the running pass. The page ran as a background page
+    (the app wasn't in view), so its frame timings don't count. To do with the app in view.
+
 ## Simplifications note
 
 What Phase 11 leaves out or approximates (each spec's Simplifications has the detail):

@@ -4,7 +4,8 @@
  * houses' draws don't change.
  */
 import { TERRAIN } from "../config/terrain";
-import { TREES } from "../config/trees";
+import { LEAVES, TREES } from "../config/trees";
+import { nextLeafWind } from "../core/trees/leaves";
 import type { TreeKind } from "../config/trees";
 import type { Building } from "../core/damage/types";
 import { houseFeatures, lotOf, rngFor } from "../core/structure/features";
@@ -546,18 +547,23 @@ export class TreeStand {
           const beta =
             u >= bound && st.mode === "standing" ? windBeta(p, s, terrain) : 0;
           const before = st.dod;
+          const leafBefore = st.leafLeft;
           ev.length = 0;
           stepTree(t, st, w.x, w.z, beta, bound, time, ev, this.comply[i]!);
           if (skip) {
-            // Its next threshold: limbs, branches, its failure bound, or DOD 5 once down.
-            const next =
+            // Its next threshold: limbs, branches, its failure bound, or DOD 5 once down; and its
+            // next eighth of leaves (v1.8).
+            const leafNext = nextLeafWind(t, Math.round((1 - st.leafLeft) * LEAVES.levels));
+            const next = Math.min(
+              leafNext,
               st.mode !== "standing"
                 ? TREES.dod5[t.kind]
                 : Math.min(
                     st.dod < 1 ? t.uLimbs : Infinity,
                     st.dod < 2 ? t.uBranches : Infinity,
                     bound,
-                  );
+                  ),
+            );
             const k = Math.floor((next - u) / Math.max(rate, 1e-9));
             this.due[i] = n + Math.max(1, Math.min(k, TREES.maxSkip));
           }
@@ -568,6 +574,7 @@ export class TreeStand {
             this.touched.add(i);
             this.view.add(i);
           } else if (
+            st.leafLeft !== leafBefore ||
             Math.abs(st.lean - this.leanSent[i]!) > 0.01 ||
             (st.lean > 0.01 &&
               Math.abs(Math.sin(st.leanDir - this.dirSent[i]!)) > 0.035)
@@ -619,6 +626,7 @@ export class TreeStand {
       data[o + 9] = st.peakWind;
       data[o + 10] = st.body ? 1 : 0;
       if (st.body) for (let k = 0; k < 7; k++) data[o + 11 + k] = st.body[k]!;
+      data[o + 18] = st.leafLeft;
       this.leanSent[i] = st.lean;
       this.dirSent[i] = st.leanDir;
       k++;
@@ -666,6 +674,7 @@ export class TreeStand {
       st.failTime = data[o + 7]!;
       st.failWind = data[o + 8]!;
       st.peakWind = data[o + 9]!;
+      st.leafLeft = data[o + 18]!;
       st.body = data[o + 10] ? [data[o + 11]!, data[o + 12]!, data[o + 13]!, data[o + 14]!, data[o + 15]!, data[o + 16]!, data[o + 17]!] : null;
     }
     this.version++;
@@ -673,5 +682,5 @@ export class TreeStand {
 }
 
 /** Floats per tree in a drain: DOD, mode, crown left, lean, lean direction, fall direction, snap
- *  height, failure time and wind, peak wind, body flag and pose (7). */
-export const TREE_STRIDE = 18;
+ *  height, failure time and wind, peak wind, body flag and pose (7), leaves left (v1.8). */
+export const TREE_STRIDE = 19;
