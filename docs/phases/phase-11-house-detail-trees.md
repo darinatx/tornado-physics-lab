@@ -752,6 +752,21 @@ broken off, fallen trees looking wrecked and debarked trunks, before the prelimi
   the crowns as the winds reach ~25–35 m/s, before the dust curtain arrives; in the core they are
   blown out of view within seconds, leaving the trees bare.
 
+## Validation (2026-12-16 to 17, `validate-phase-11`)
+
+Run at `phase-11-prelim` in its own session; the full record is in `docs/backlog.md` ("Phase 11
+validation run"). `npm run verify`: typecheck passes, 410 of 426 tests pass (16 fail), trace 361
+criteria with none missing. Passing: TREE-04 as written, HSE-10, HSE-12, IMP-17, STR-36, DEB-24,
+REP-15, IMP-20, LAB-13/14; HSE-09 DOD 1–9 and STR-30 when run alone. New items BL-053 to BL-061:
+LAB-10's zero pass-through fails in the lab (743 steps, a fallen tree's event the largest share;
+high), the wind tunnel's detail-path window shots and STR-14 broken by slice P, the DEB-12/16
+test crashing on tree debris (the criteria pass when measured), the trees' DI 27/28 check not on
+the EF basis (hardwood uprooting ~127 mph against 118), pass-through checks that don't probe
+crowns, leaf tracers through houses, a two-line status moving the radar, and HSE-13's level 2
+cost at 18–20 ms. Evidence added to BL-032 (every town crossing at a shifted house, three of five
+tree tops), BL-045 (+30% on the EF basis), BL-046 (not reproduced), BL-049 and BL-050
+(reproduced). Not measured: frame times (the Browser pane couldn't be shown).
+
 ## Simplifications note
 
 What Phase 11 leaves out or approximates (each spec's Simplifications has the detail):
