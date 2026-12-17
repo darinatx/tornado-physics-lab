@@ -217,8 +217,7 @@ if one is missing. Validation tests check results against published references, 
 
 ## Status and roadmap
 
-Development runs in phases, each ending with a demo and a sign-off. Phases 1–10 are done, and
-Phase 11 has its preliminary sign-off:
+Development runs in phases, each ending with a demo and a sign-off. Phases 1–11 are done:
 - the wind field and instruments;
 - houses with loads and damage;
 - flying debris;
@@ -231,7 +230,7 @@ Phase 11 has its preliminary sign-off:
   (reflectivity, velocity, correlation coefficient with the debris signature);
 - mobile friendly: phones and tablets by touch, with quality scaled to the device;
 - richer houses and trees: trusses, porches, chimneys, veneer, fences, room contents, and
-  trees that shed, snap and uproot (Phase 11; its validation runs alongside Phase 12).
+  trees that shed, snap and uproot.
 
 Up next:
 - **The storm steering the tornado:** its track and life cycle, damaging rear-flank winds,

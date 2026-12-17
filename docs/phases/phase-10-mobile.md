@@ -1,7 +1,8 @@
 # Phase 10 — Mobile Friendly
 
-Status: Preliminary sign-off (2026-12-10): slices A to C built, profiled; real-device checks
-dropped by the user's decision (added 2026-12-09 at the user's request, ahead of richer
+Status: Done. Preliminary sign-off 2026-12-10 (tag `phase-10-prelim`); final sign-off 2026-12-17
+(tag `phase-10-done`), with its backlog items (BL-039 to BL-044) deferred. Slices A to C built,
+profiled; real-device checks dropped by the user's decision (added 2026-12-09 at the user's request, ahead of richer
 houses and trees; Spec 21 approved 2026-12-09)
 
 ## Goal
@@ -75,7 +76,10 @@ Preliminary (before `phase-10-prelim`):
 - [x] Specs updated, simplifications note and retro written; README describes mobile use
 - [x] User preliminary sign-off (2026-12-10); tag `phase-10-prelim`; pull request into `main`
 
-Final (`phase-10-done`): validation run in its own session, every backlog item from it decided.
+Final:
+- [x] Validation run in its own session; every Phase 10 backlog item decided (2026-12-17: BL-039
+      to BL-044 deferred, parked in `docs/backlog.md`)
+- [x] User's final sign-off; tag `phase-10-done` on `main` (2026-12-17)
 
 ## Slice notes
 

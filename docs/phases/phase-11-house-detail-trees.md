@@ -1,7 +1,8 @@
 # Phase 11 — Richer Houses and Trees
 
-Status: Preliminary sign-off (2026-12-16): slices A to D built, profiled and demoed, with the demo
-follow-ups (the storm at High, tree damage); validation and the final gate to come. (Specs approved 2026-12-10; drafted 2026-11-25; renumbered from Phase 7, then Phase 8, on 2026-11-26, then Phase 9; Phase 10 on 2026-12-09, when storm structure moved ahead of it; Phase 11 later that day, when the mobile phase was added)
+Status: Done. Preliminary sign-off 2026-12-16 (tag `phase-11-prelim`); final sign-off 2026-12-17
+(tag `phase-11-done`), with its backlog items (BL-045 to BL-061, BL-048 fixed) deferred. Slices A
+to D built, profiled and demoed, with the demo follow-ups (the storm at High, tree damage). (Specs approved 2026-12-10; drafted 2026-11-25; renumbered from Phase 7, then Phase 8, on 2026-11-26, then Phase 9; Phase 10 on 2026-12-09, when storm structure moved ahead of it; Phase 11 later that day, when the mobile phase was added)
 
 ## Goal
 
@@ -68,7 +69,10 @@ when the budget allows, and as matching debris in the component model everywhere
 - [x] Specs updated, simplifications note and retro written
 - [x] Benchmark at the end of every slice (rule 9); profiling slice before the preliminary gate
 - [x] User preliminary sign-off (2026-12-16); tag `phase-11-prelim`; pull request into `main`
-- [ ] Validation in its own session (`validate-phase-11`); final sign-off (`phase-11-done`)
+- [x] Validation in its own session (`validate-phase-11`, PR #41); every Phase 11 backlog item
+      decided (2026-12-17: BL-048 fixed in slice D; BL-045 to BL-061 otherwise deferred, parked in
+      `docs/backlog.md`)
+- [x] User's final sign-off; tag `phase-11-done` on `main` (2026-12-17)
 
 ## Slice notes
 
