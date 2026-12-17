@@ -18,6 +18,7 @@ import type { Piece } from "../../core/debris/piece";
 import type { RenderPass, SimRenderer } from "../renderer";
 import { PGRID, precipGrid, PRESETS, RADAR_SITE, STORM_MOTION, stormState, type PresetName, type StormState } from "../../core/storm";
 import { halfWidth } from "./checker";
+import { BakePacer } from "./bakePacing";
 import { bakeDensityFrag, bakeLightFrag, bakeSkyFrag, COMMON, depthKmFrag, FINE, fullscreenVert, GRID, resolveFrag, volumeFrag } from "./shaders";
 import { makeNoiseTexture } from "./noise3d";
 import { createTornadoBaker } from "./torBake";
@@ -81,6 +82,9 @@ export const stormParams = {
   /** Trace half the cloud layer's pixels a frame, in an alternating checkerboard, and rebuild the
    *  rest from history (Spec 11 v1.6, STORM-18). Off: the full march (for comparison). */
   checker: true,
+  /** Rebuild the grids as the cloud moves rather than every frame (Spec 11 v1.6, STORM-19). Off:
+   *  every frame (every tier step). */
+  bakePacing: true,
 };
 
 const compositeFrag = /* glsl */ `
@@ -805,7 +809,9 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
   const clock = stormParams.lifecycle;
   let lcLastReal = performance.now();
   /** Whether this frame bakes the storm's grids (every frame at High; Spec 21 tiers skip some). */
-  const bakeNow = (): boolean => frame === 0 || (!stormParams.skip.grids && frame % stormParams.bakeEvery === 0);
+  const pacer = new BakePacer();
+  let bakeThis = true; // set once a frame, after the parcels step (STORM-19)
+  const bakeNow = (): boolean => frame === 0 || (!stormParams.skip.grids && bakeThis);
   let needWarm = true; // the parcel clouds must be (re)built up to the storm's time
   stormParams.restore = () => {
     frame = 0; // full bakes on the next frame
@@ -1037,10 +1043,13 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
         // the parcel storm, splatted into the volume's grids; the volume renderer does the rest
         prof.mark("parcels");
         const E = stepParcels(snap, g, st, pm.flank);
+        // rebuild the grids once the cloud could have moved far enough to show (STORM-19); after a
+        // jump in time (the parcels rebuilt) at once
+        bakeThis = pacer.due(frame, clock.stormDt, stormParams.bakeEvery, stormParams.bakePacing) || skyReset;
         prof.mark("splat");
         const d0 = performance.now();
-        // Only the density bake reads the splatted grids: on frames a lower tier skips the bakes
-        // (Spec 21, bakeEvery), splatting would be thrown away. (High bakes every frame.)
+        // Only the density bake reads the splatted grids: on frames without a rebuild (STORM-19, and
+        // the tier's step, Spec 21), splatting would be thrown away.
         if (bakeNow()) prof.gpu("splat", () => {
           clouds.draw();
           clouds.splat(renderer, renderOrig, parcelRT, [GRID.e0, GRID.n0, GRID.e1 - GRID.e0, GRID.n1 - GRID.n0], (l) => GRID.htop * ((l + 0.5) / GRID.nh) ** 2);

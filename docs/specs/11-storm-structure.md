@@ -193,6 +193,12 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   as the march left it (blended with its history as before); an untraced one from last frame's
   layer, reprojected, and held within the range of its traced neighbours (or their mean, with no
   history). Off (`stormParams.checker = false`) is the full march, for comparison.
+- **STORM-19** *(v1.6)* The storm's grids (the parcel splat and the density, sunlight and skylight
+  bakes) are rebuilt when the fastest cloud in the model (40 m/s) could have moved 2 m since the
+  last rebuild, rather than on every frame, and never less often than every 8 frames while the
+  storm moves, nor more often than the quality tier allows. In the mature storm at real time that
+  is every 3rd frame at 60 fps; the life cycle's time-lapse moves the cloud farther than that each
+  frame, so it rebuilds every frame as before. Off (`stormParams.bakePacing = false`): every frame.
 - **STORM-17** *(v1.5, BL-033)* The storm's grid bakes rebuild only where the cloud is: in
   each layer, a rectangle covering every parcel splat and all the rain there, merged with the
   last one rebuilt (density); the same, widened by the margins every read of the light grids
@@ -316,11 +322,22 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   fifth of a pixel. The clamp keeps a moving edge (the funnel, debris, the camera's own motion)
   from smearing. Lowering the layer's resolution instead would cut the same cost but blur every
   frame.
+- **Grids rebuilt as the cloud moves** (v1.6, STORM-19). With the checkerboard in, the frame was
+  still GPU-bound: Chrome let the CPU run a few frames ahead, then held a frame ~60 ms while the
+  GPU caught up, every 6–7 frames (an uneven 8/65 ms rhythm). The grid bakes and splat were the
+  next largest cost (~6–8 ms a frame at High), and at real time they rebuilt grids the cloud had
+  moved less than a metre across (cells 125–500 m). A grid is a sample of the parcels, so it is
+  rebuilt when they could have moved far enough to show: 2 m is under half a cloud-layer pixel at
+  the nearest cloud of the chaser view (~1.5 mrad a pixel at 2–5 km, 3–7 m); 40 m/s bounds the
+  model's motions (anvil-level wind 28 m/s, mesocyclone ~28 m/s, updraft 22 m/s; combined ~36).
+  A rebuild refreshes part of each grid (as before), so a full refresh of the coarse light takes
+  ~12 frames at 60 fps instead of 4: lighting under a storm changes over minutes. The tornado's
+  own grid is baked every frame, as before.
 
 ## Changelog
 
 - v1.6 (2026-12-16, Phase 11 demo): the volume march traces half its pixels a frame (STORM-18,
-  Decisions); `frameBench()` measures the frame at fixed views. The user found High choppy
+  Decisions); the grids are rebuilt as the cloud moves, not every frame (STORM-19); `frameBench()` measures the frame at fixed views. The user found High choppy
   during the demo and chose to make High cheaper rather than lower it.
 
 - v1.5 (2026-12-11, BL-033): the grid bakes rebuild only where the cloud is (STORM-17,

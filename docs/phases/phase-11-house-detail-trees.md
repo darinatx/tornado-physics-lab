@@ -690,8 +690,25 @@ M5, EF4 pass, 3,000+ pieces flying):
 - `frameBench()` (dev console) measures paused at the Start and chaser views. Paused, the frame
   was cheap either way (15–19 ms), and the machine's speed drifted over minutes, so the running
   A/B above is the measure that counts.
-- What's left: the mean stays well above the median even with no volume (19.5 vs 8.4 ms), so
-  long frames from elsewhere (not the storm) cause the remaining choppiness. Not yet traced.
+- The long frames, traced (every frame recorded through the pass: each draw stage, worker
+  messages, radar results, the JS heap). Frames were either ~8 ms or 45–83 ms. A long gap followed
+  a frame whose render call blocked ~60 ms (3.7 ms normally), every 6–7 frames; no extra main-thread
+  work, no garbage collection, no GPU read-back. So the GPU was still saturated (~23 ms of work a
+  frame) and Chrome paced it unevenly, letting the CPU run ahead and then holding it.
+- The next largest GPU cost was the grid bakes and splat (~6–8 ms a frame), rebuilt every frame
+  though at real time the cloud moves under a metre a frame across 125–500 m cells. Done: the grids
+  are rebuilt once the fastest cloud (40 m/s) could have moved 2 m, under half a cloud-layer pixel
+  at the nearest cloud (STORM-19): every 3rd frame at 60 fps, every frame in the time-lapse.
+  Estimated −5 to −7 ms (the tier's every-2nd-frame bakes had measured −5).
+- Measured over the running pass (sim 60–128 s), the three settings alternating every 2 s:
+
+  | | Mean frame | Median | 90th percentile | Frames over 40 ms |
+  |---|---|---|---|---|
+  | Before (full march, bakes every frame) | 30.2 ms | 25 ms | 66.9 ms | 17% |
+  | Checkerboard | 24.3 ms | 16.7 ms | 66.6 ms | 16% |
+  | Checkerboard + paced bakes | 17.1 ms | 16.6 ms | 33.3 ms | 5% |
+
+  The sim moved 68 s in 72 s of real time over the same window (0.94×).
 
 ## Simplifications note
 

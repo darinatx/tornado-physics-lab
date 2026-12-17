@@ -78,6 +78,20 @@ export const STORM_FRAME = {
   refHeight: 1080,
 } as const;
 
+/** When the storm's grids are rebuilt (Spec 11 v1.6, STORM-19): once the fastest cloud could have
+ *  moved `lag` since the last rebuild. */
+export const STORM_BAKE = {
+  /** Fastest cloud motion in the storm model (m/s): anvil-level wind 28 m/s, mesocyclone ~28 m/s
+   *  and updraft 22 m/s (render/storm/simpleClouds.ts), ~36 m/s combined, rounded up. */
+  fastestCloud: 40,
+  /** Largest shift a grid may lag its parcels by (m): under half a cloud-layer pixel at the nearest
+   *  cloud of the chaser view (~1.5 mrad a pixel at 2–5 km: 3–7 m). */
+  lag: 2,
+  /** Most frames between rebuilds while the storm moves: a rebuild refreshes part of each grid, so
+   *  this bounds how stale its lighting gets (~0.13 s at 60 fps). */
+  maxEvery: 8,
+} as const;
+
 /** Phones and tablets (Spec 21): layout modes and touch sizing. */
 export const MOBILE = {
   /** Width at and above which the layout is Wide, today's desktop layout (CSS px; Spec 21). */

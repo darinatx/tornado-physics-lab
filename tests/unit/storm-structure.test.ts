@@ -8,6 +8,8 @@ import { createSimpleClouds } from "../../src/render/storm/simpleClouds";
 import { installStorm, stormParams } from "../../src/render/storm/stormLayer";
 import { FrameProfile, stats, summarize } from "../../src/render/storm/frameProfile";
 import { CHECK_GLSL, halfWidth, isTraced, tracedX } from "../../src/render/storm/checker";
+import { BakePacer } from "../../src/render/storm/bakePacing";
+import { STORM_BAKE } from "../../src/config/render";
 import { resolveFrag, volumeFrag } from "../../src/render/storm/shaders";
 import { STORM_FRAME } from "../../src/config/render";
 import { STORM_LOW_MESO } from "../../src/config/storm";
@@ -642,5 +644,36 @@ describe("Spec 11 v1.6 — half the volume's rays a frame", () => {
     expect(volumeFrag).toContain(CHECK_GLSL);
     expect(resolveFrag).toContain(CHECK_GLSL);
     expect(stormParams.checker).toBe(true);
+  });
+});
+
+describe("Spec 11 v1.6 — grids rebuilt as the cloud moves", () => {
+  const run = (frames: number, stormDt: number, tierEvery = 1, on = true) => {
+    const p = new BakePacer();
+    const bakes: number[] = [];
+    for (let f = 0; f < frames; f++) if (p.due(f, stormDt, tierEvery, on)) bakes.push(f);
+    return bakes;
+  };
+  test("STORM-19: a rebuild once the fastest cloud could have moved 2 m, at most 8 frames apart, never more often than the tier", () => {
+    expect(STORM_BAKE.fastestCloud).toBe(40);
+    expect(STORM_BAKE.lag).toBe(2);
+    // the first frame always bakes
+    expect(run(1, 1 / 60)[0]).toBe(0);
+    // real time at 60 fps: 40 m/s × 1/60 s = 0.67 m a frame, so every 3rd frame
+    const rt = run(60, 1 / 60);
+    for (let i = 1; i < rt.length; i++) expect(rt[i]! - rt[i - 1]!).toBe(3);
+    // at 120 fps every 6th
+    const r120 = run(120, 1 / 120);
+    for (let i = 1; i < r120.length; i++) expect(r120[i]! - r120[i - 1]!).toBe(6);
+    // the time-lapse (storm seconds per frame ≫ 0.05): every frame, or every tier step
+    expect(run(30, 0.5)).toHaveLength(30);
+    const med = run(30, 0.5, 2);
+    for (let i = 1; i < med.length; i++) expect(med[i]! - med[i - 1]!).toBe(2);
+    // slow storm time: at most 8 frames apart
+    const slow = run(80, 1e-4);
+    for (let i = 1; i < slow.length; i++) expect(slow[i]! - slow[i - 1]!).toBe(8);
+    // pacing off: every frame (or every tier step), as before
+    expect(run(30, 1 / 60, 1, false)).toHaveLength(30);
+    expect(stormParams.bakePacing).toBe(true);
   });
 });
