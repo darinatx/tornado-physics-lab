@@ -1,6 +1,7 @@
 # Phase 11 — Richer Houses and Trees
 
-Status: Ready to build (specs approved 2026-12-10; drafted 2026-11-25; renumbered from Phase 7, then Phase 8, on 2026-11-26, then Phase 9; Phase 10 on 2026-12-09, when storm structure moved ahead of it; Phase 11 later that day, when the mobile phase was added)
+Status: Preliminary sign-off (2026-12-16): slices A to D built, profiled and demoed, with the demo
+follow-ups (the storm at High, tree damage); validation and the final gate to come. (Specs approved 2026-12-10; drafted 2026-11-25; renumbered from Phase 7, then Phase 8, on 2026-11-26, then Phase 9; Phase 10 on 2026-12-09, when storm structure moved ahead of it; Phase 11 later that day, when the mobile phase was added)
 
 ## Goal
 
@@ -54,17 +55,20 @@ when the budget allows, and as matching debris in the component model everywhere
 ## Exit criteria (whole phase)
 
 - [x] Specs 14 and 15 approved (scope agreed by the user 2026-12-10; every *to source* value sourced)
-- [ ] Slice A: HSE-01 to HSE-05, HSE-14 pass; demo reviewed by the user
+- [x] Slice A: HSE-01 to HSE-05, HSE-14 pass; demo reviewed by the user (2026-12-16)
 - [x] Slice B: HSE-06 to HSE-08, HSE-11 pass; demo reviewed (2026-12-11)
 - [x] Slice P: BENCH-06, BENCH-07 pass; profile and wins recorded with before/after numbers
-- [ ] Slice C: TREE-01 to TREE-03, TREE-06 to TREE-11 pass; demo reviewed
+- [x] Slice C: TREE-01 to TREE-03, TREE-06 to TREE-11 pass; demo reviewed (2026-12-16; tree
+      damage drawn from it, Spec 15 v1.8)
 - [x] Slice D: HSE-09, HSE-10, HSE-12, HSE-13, TREE-04, TREE-05 pass; town detail-zone level decided by measurement
       (HSE-09's DOD 10 is 2–3% high on a small sample: BL-050, for the final gate; the zone stays at
       level 1, the user's choice)
-- [ ] All tests pass; `npm run verify` passes
+- [x] `npm run verify:fast` passes (374 unit tests, trace 361 criteria); `npm run verify` (the
+      validation tests, which don't block this gate) runs in the validation session
 - [x] Specs updated, simplifications note and retro written
 - [x] Benchmark at the end of every slice (rule 9); profiling slice before the preliminary gate
-- [ ] Preliminary sign-off (`phase-11-prelim`); validation in its own session; final sign-off (`phase-11-done`)
+- [x] User preliminary sign-off (2026-12-16); tag `phase-11-prelim`; pull request into `main`
+- [ ] Validation in its own session (`validate-phase-11`); final sign-off (`phase-11-done`)
 
 ## Slice notes
 
