@@ -7,6 +7,8 @@ import { describe, expect, test } from "vitest";
 import { createSimpleClouds } from "../../src/render/storm/simpleClouds";
 import { installStorm, stormParams } from "../../src/render/storm/stormLayer";
 import { FrameProfile, stats, summarize } from "../../src/render/storm/frameProfile";
+import { CHECK_GLSL, halfWidth, isTraced, tracedX } from "../../src/render/storm/checker";
+import { resolveFrag, volumeFrag } from "../../src/render/storm/shaders";
 import { STORM_FRAME } from "../../src/config/render";
 import { STORM_LOW_MESO } from "../../src/config/storm";
 import type { RenderHook } from "../../src/render/renderer";
@@ -602,5 +604,43 @@ describe("Spec 11 v1.5 — bakes only where the cloud is (BL-033)", () => {
           expect(u[4 * l + 2]!).toBeGreaterThanOrEqual(src[4 * l + 2]!);
           expect(u[4 * l + 3]!).toBeGreaterThanOrEqual(src[4 * l + 3]!);
         }
+  });
+});
+
+describe("Spec 11 v1.6 — half the volume's rays a frame", () => {
+  test("STORM-18: the checkerboard traces each layer pixel once in two frames; the march and the resolve agree", () => {
+    for (const [w, h] of [[591, 468], [590, 467], [1, 1], [7, 3]] as const) {
+      const hw = halfWidth(w);
+      const count = new Int32Array(w * h);
+      let bad = 0;
+      for (const parity of [0, 1]) {
+        const traced = new Uint8Array(w * h);
+        for (let hy = 0; hy < h; hy++)
+          for (let hx = 0; hx < hw; hx++) {
+            const x = tracedX(hx, hy, parity);
+            if (x >= w) continue; // past the edge of an odd-width layer
+            if (!isTraced(x, hy, parity)) bad++; // the resolve takes it as traced
+            if (x >> 1 !== hx) bad++; // and finds it in the march's target
+            traced[hy * w + x] = 1;
+            count[hy * w + x]!++;
+          }
+        // every pixel the resolve calls traced was traced, and every untraced one has a traced
+        // neighbour to be held to
+        for (let y = 0; y < h; y++)
+          for (let x = 0; x < w; x++) {
+            if ((traced[y * w + x] === 1) !== isTraced(x, y, parity)) bad++;
+            if (!isTraced(x, y, parity) && w * h > 1) {
+              const n = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].filter(([a, b]) => a! >= 0 && a! < w && b! >= 0 && b! < h);
+              if (!n.some(([a, b]) => traced[b! * w + a!] === 1)) bad++;
+            }
+          }
+      }
+      expect(bad).toBe(0);
+      expect(count.every((c) => c === 1)).toBe(true);
+    }
+    // the shaders use the same rules
+    expect(volumeFrag).toContain(CHECK_GLSL);
+    expect(resolveFrag).toContain(CHECK_GLSL);
+    expect(stormParams.checker).toBe(true);
   });
 });

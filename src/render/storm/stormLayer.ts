@@ -17,7 +17,8 @@ import type { SimSnapshot } from "../../sim/types";
 import type { Piece } from "../../core/debris/piece";
 import type { RenderPass, SimRenderer } from "../renderer";
 import { PGRID, precipGrid, PRESETS, RADAR_SITE, STORM_MOTION, stormState, type PresetName, type StormState } from "../../core/storm";
-import { bakeDensityFrag, bakeLightFrag, bakeSkyFrag, COMMON, depthKmFrag, FINE, fullscreenVert, GRID, volumeFrag } from "./shaders";
+import { halfWidth } from "./checker";
+import { bakeDensityFrag, bakeLightFrag, bakeSkyFrag, COMMON, depthKmFrag, FINE, fullscreenVert, GRID, resolveFrag, volumeFrag } from "./shaders";
 import { makeNoiseTexture } from "./noise3d";
 import { createTornadoBaker } from "./torBake";
 import { applySkeleton, skeletonUniforms } from "./skeletonUniforms";
@@ -77,6 +78,9 @@ export const stormParams = {
   /** The frame profile (STORM-14, console): `profile.on = true`, then `profile.report()`. With the
    *  storm off it times the plain render ("plain"), the baseline the storm's scene pass adds to. */
   profile: null as FrameProfile | null,
+  /** Trace half the cloud layer's pixels a frame, in an alternating checkerboard, and rebuild the
+   *  rest from history (Spec 11 v1.6, STORM-18). Off: the full march (for comparison). */
+  checker: true,
 };
 
 const compositeFrag = /* glsl */ `
@@ -626,6 +630,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
   let sceneRT: THREE.WebGLRenderTarget;
   let volRT: THREE.WebGLRenderTarget;
   let volPrev: THREE.WebGLRenderTarget;
+  let volHalf: THREE.WebGLRenderTarget; // the checkerboard march's half-width target (STORM-18)
   let depRT: THREE.WebGLRenderTarget; // the scene's distance per low-res pixel, this frame and last
   let depPrev: THREE.WebGLRenderTarget;
   let size = new THREE.Vector2(-1, -1);
@@ -644,6 +649,8 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     const h = Math.ceil(s.y * scale);
     volRT = new THREE.WebGLRenderTarget(w, h, o);
     volPrev = new THREE.WebGLRenderTarget(w, h, o);
+    volHalf?.dispose();
+    volHalf = new THREE.WebGLRenderTarget(halfWidth(w), h, { ...o, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     const od = { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false };
     depRT?.dispose();
     depPrev?.dispose();
@@ -677,8 +684,30 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       tDepPrev: { value: null },
       uDepPrevOn: { value: 0 },
       uDbgV: { value: new THREE.Vector4(1, 1, 0, 0) },
+      uCheck: { value: new THREE.Vector4(0, 0, 1, 1) },
     },
   });
+  // The checkerboard's resolve (STORM-18): shares the march's camera, depth and reprojection.
+  const resMat = new THREE.ShaderMaterial({
+    vertexShader: fullscreenVert,
+    fragmentShader: resolveFrag,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      tHalf: { value: null },
+      tHist: volMat.uniforms.tHist!,
+      tDepth: volMat.uniforms.tDepth!,
+      uCheck: volMat.uniforms.uCheck!,
+      uInvProj: volMat.uniforms.uInvProj!,
+      uCamWorld: volMat.uniforms.uCamWorld!,
+      uCamPos: volMat.uniforms.uCamPos!,
+      uLogFar: volMat.uniforms.uLogFar!,
+      uPrevViewProj: volMat.uniforms.uPrevViewProj!,
+      uHistOn: { value: 0 },
+    },
+  });
+  const resScene = new THREE.Scene();
+  resScene.add(new THREE.Mesh(quad, resMat));
   // (shares the volume pass's camera and depth uniforms)
   const depMat = new THREE.ShaderMaterial({
     vertexShader: fullscreenVert,
@@ -1092,6 +1121,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       // fewer march steps at a lower tier: longer steps (Spec 21)
       (vu.uDbgV!.value as THREE.Vector4).x /= stormParams.marchSteps;
       vu.uFrame!.value = frame++ % 64;
+      const check = stormParams.checker;
       [volRT, volPrev] = [volPrev, volRT];
       const key = `${stormParams.preset}|${stormParams.volumeScale}`;
       if (key !== lastKey || snap.time < lastTime) resetHistory = true;
@@ -1100,15 +1130,29 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       vu.tHist!.value = volPrev.texture;
       vu.uDepPrevOn!.value = resetHistory ? 0 : 1;
       vu.uHistW!.value = resetHistory ? 0 : 0.85;
+      resMat.uniforms.uHistOn!.value = resetHistory ? 0 : 1;
       resetHistory = false;
+      (vu.uCheck!.value as THREE.Vector4).set(check ? 1 : 0, (vu.uFrame!.value as number) & 1, volRT.width, volRT.height);
       // history reprojection: storm-frame metres → world → last frame's clip space
       // The storm moves with the tornado, so a cloud point is fixed in the storm frame: map it
       // through LAST frame's storm frame to find where it was on screen.
       (vu.uPrevViewProj!.value as THREE.Matrix4).copy(prevVP).multiply(havePrev ? prevS2W : s2w).multiply(tmp.makeScale(0.001, 0.001, 0.001));
       if (!stormParams.skip.tornado) prof.gpu("tornado", () => torBaker.bake());
       vu.tDepPrev!.value = depPrev.texture;
-      renderer.setRenderTarget(volRT);
-      if (!stormParams.skip.volume) prof.gpu("volume", () => renderOrig(volScene, fsCam));
+      if (!stormParams.skip.volume)
+        prof.gpu("volume", () => {
+          if (check) {
+            // half the rays, then the whole layer rebuilt from them and its history (STORM-18)
+            renderer.setRenderTarget(volHalf);
+            renderOrig(volScene, fsCam);
+            resMat.uniforms.tHalf!.value = volHalf.texture;
+            renderer.setRenderTarget(volRT);
+            renderOrig(resScene, fsCam);
+          } else {
+            renderer.setRenderTarget(volRT);
+            renderOrig(volScene, fsCam);
+          }
+        });
       // this frame's scene distances, for next frame's history test
       renderer.setRenderTarget(depRT);
       prof.gpu("depth", () => renderOrig(depScene, fsCam));

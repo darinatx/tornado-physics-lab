@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v1.5) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
+Status: Approved (v1.6) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
 below (CLAUDE.md rule 1).
 
 This spec describes the parent supercell the proof of concept (POC, `poc/storm/`, local branch
@@ -184,6 +184,15 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   (a 1920 × 1080 drawing buffer, `STORM_FRAME` in `src/config/render.ts`). The frame profile
   (`stormParams.profile`) times each stage on the CPU and the GPU and checks the budget.
   Measured (slice E, below): CPU within budget; GPU over it (backlog BL-033).
+  *(v1.6)* `frameBench()` (console, dev build) measures it repeatably: the sim paused mid-pass,
+  each of those views in turn, the GPU total by draining the queue, and the volume march's share
+  by switching it off; the camera and speed are put back after.
+- **STORM-18** *(v1.6)* The volume march traces half the cloud layer's pixels each frame, in a
+  checkerboard that alternates every frame, so each pixel is traced every second frame and both
+  halves together cover every pixel once. A resolve pass rebuilds the whole layer: a traced pixel
+  as the march left it (blended with its history as before); an untraced one from last frame's
+  layer, reprojected, and held within the range of its traced neighbours (or their mean, with no
+  history). Off (`stormParams.checker = false`) is the full march, for comparison.
 - **STORM-17** *(v1.5, BL-033)* The storm's grid bakes rebuild only where the cloud is: in
   each layer, a rectangle covering every parcel splat and all the rain there, merged with the
   last one rebuilt (density); the same, widened by the margins every read of the light grids
@@ -295,8 +304,24 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
     in, so the grid shown is always one whole update. Each layer averages the same ~12 updates
     over twice the frames (~0.4 s at 60 fps); skylight under a storm changes over minutes.
     ~10 → ~6 ms.
+- **Half the volume's rays a frame** (v1.6, STORM-18). On Chrome's Metal backend the volume march
+  was the frame's largest cost at High (switching it off took the Start view from 27–29 to
+  16.7 ms a frame), and the frame sat just past the display's 16.7 ms step, so it was shown at
+  30 fps. The march already blends each pixel with ~7 frames of history (weight 0.85), so a pixel
+  traced every second frame converges to the same picture; checkerboard rendering with a
+  neighbourhood clamp is the standard way games halve a costly screen pass. Untraced pixels are
+  reprojected with the scene's own depth where the ray hits the town, and from 50 km where it
+  doesn't: a turn of the camera reprojects exactly at any distance, and at this layer's
+  resolution (~1.5 mrad a pixel) a camera moving 0.3 m a frame shifts a cloud 3 km away by a
+  fifth of a pixel. The clamp keeps a moving edge (the funnel, debris, the camera's own motion)
+  from smearing. Lowering the layer's resolution instead would cut the same cost but blur every
+  frame.
 
 ## Changelog
+
+- v1.6 (2026-12-16, Phase 11 demo): the volume march traces half its pixels a frame (STORM-18,
+  Decisions); `frameBench()` measures the frame at fixed views. The user found High choppy
+  during the demo and chose to make High cheaper rather than lower it.
 
 - v1.5 (2026-12-11, BL-033): the grid bakes rebuild only where the cloud is (STORM-17,
   Decisions), same picture. The user brought BL-033 forward from Phase 14.

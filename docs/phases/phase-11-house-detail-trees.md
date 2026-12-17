@@ -664,6 +664,35 @@ render only in the lab.
 One benchmark run went 6.8 hours of wall time (the machine slept): its numbers were
 discarded and the run repeated.
 
+### Demo follow-up: the storm at High (2026-12-16, Spec 11 v1.6, Spec 21 v1.8)
+
+The user found the demo choppy and slow. In the Browser pane (1688 × 1336 drawing buffer, Apple
+M5, EF4 pass, 3,000+ pieces flying):
+- The sim held real time in most runs (0.99–1.03×), with dips to 0.75–0.89× and a 0.6–1 s freeze
+  early in a run. Phase 10 (`main`) dipped the same way (0.87–0.89×) in the same pane, so this
+  isn't new in Phase 11.
+- The picture was GPU-bound: the page's own CPU work was 5–10 ms a frame while frames took
+  27–33 ms. Mean frame by quality tier: High 33, Medium 17, Low 11 ms; High with the storm off,
+  8 ms. The town (houses, trees, debris) is ~8 ms.
+- Switching storm passes off one at a time (STORM-14's method): the volume march was the cost
+  (27–29 → 16.7 ms). The frame profile's queue-drained split had charged it to the composite:
+  Chrome's Metal backend runs a pass into an off-screen target only when something reads it, so
+  the composite (the first draw to the screen) took the wait. A constant-colour composite still
+  read 18 ms.
+- The user chose to make High cheaper rather than lower it. Done: the volume march traces half
+  its pixels a frame in an alternating checkerboard, and a resolve pass rebuilds the rest from
+  history, clamped to the traced neighbours (STORM-18). Estimated −40 to −50% of the march.
+  Measured over the running pass (sim 60–112 s), alternating every 2 s: full march mean 30.7 ms,
+  median 24 ms, 49% of frames at 60 fps; checkerboard mean 27.4, median 16.7, 58%; no volume at
+  all mean 19.5, median 8.4, 78%. Paused, frames compared at the chaser view: mean difference
+  0.03–0.06 of 255, the same as two full-march frames; 37 of 2.25 million pixels differ by more
+  than 10 (one short row along a silhouette).
+- `frameBench()` (dev console) measures paused at the Start and chaser views. Paused, the frame
+  was cheap either way (15–19 ms), and the machine's speed drifted over minutes, so the running
+  A/B above is the measure that counts.
+- What's left: the mean stays well above the median even with no volume (19.5 vs 8.4 ms), so
+  long frames from elsewhere (not the storm) cause the remaining choppiness. Not yet traced.
+
 ## Simplifications note
 
 What Phase 11 leaves out or approximates (each spec's Simplifications has the detail):

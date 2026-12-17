@@ -7,6 +7,7 @@ import { SimMirror } from "./sim/simMirror";
 import type { SimWorkerInit } from "./sim/simWorker";
 import { createPanel } from "./ui/params";
 import { mountStormPanel } from "./ui/stormPanel";
+import { frameBench } from "./ui/frameBench";
 import { addTouchHelp, installLayout, isCoarse } from "./ui/layoutDom";
 import { FrameClock } from "./ui/frameClock";
 import { installQuality } from "./ui/qualityUi";
@@ -335,4 +336,21 @@ window.addEventListener("resize", () => view.resize(app.clientWidth, app.clientH
 
 if (import.meta.env.DEV) {
   Object.assign(window, { sim, view, reports, stormParams, auditLayout, auditAllStates, quality }); // (console: stormParams.profile, STORM-14; auditLayout(), Spec 21)
+  // Frame benchmark (Spec 11 v1.6): `await frameBench()`, with a run going. It drives the panel's
+  // own Speed and Views menus, so the panel shows what it did.
+  const menu = (has: string) => [...document.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.text === has));
+  const choose = (sel: HTMLSelectElement | undefined, v: string) => {
+    if (!sel) return;
+    sel.value = v;
+    sel.dispatchEvent(new Event("change"));
+  };
+  Object.assign(window, {
+    frameBench: () =>
+      frameBench({
+        view,
+        selectView: (i) => choose(menu("Start view (town)"), String(i)),
+        speed: () => Number(menu("Paused")?.value ?? 1),
+        setSpeed: (k) => choose(menu("Paused"), String(k)),
+      }),
+  });
 }
