@@ -1,6 +1,6 @@
 # Spec 21 — Mobile and touch
 
-Status: Approved (v1.7) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
+Status: Approved (v1.8) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
 feature reachable, scaled down on weaker devices). Technical choices are made below
 (CLAUDE.md rule 1).
 
@@ -29,7 +29,7 @@ the user-agent string, and is recomputed on resize and orientation change.
 | Mode | When | Layout |
 |---|---|---|
 | **Wide** | width ≥ 1024 px | Today's layout: left column (readout, pins), control panel on the right, bottom column (hint, status), radar bottom-left. One change: the left column ends 12 px above the radar card (it ran behind it, so a long pin list went under the radar). |
-| **Medium** | 600 ≤ width < 1024 px, height ≥ 500 px | The same arrangement, narrower: left column 240 px, control panel 280 px. The bottom column runs along the bottom from the left edge to the panel (beside the left column there is too little room), the radar card sits above it, and the show-instruments button sits above the panel. |
+| **Medium** | 600 ≤ width < 1024 px, height ≥ 500 px | The same arrangement, narrower: left column 240 px, control panel 280 px. The bottom column runs along the bottom from the left edge to the panel (beside the left column there is too little room), the radar card sits above it, over room kept for one status line whether or not it is showing (v1.8: the card doesn't jump when the status appears), and the show-instruments button sits above the panel. |
 | **Compact** | width < 600 px, height ≥ 500 px (phones in portrait) | Full-screen 3D view. A compact readout strip at the top (EF rating, wind, stage). The control panel lives in a **bottom sheet** with three heights (peek, half, full). Between strip and sheet, stacked up from the sheet: the status line, then the radar card (toggled from the peek bar); each is shown only where it fits. |
 | **Landscape compact** | height < 500 px and width < 1024 px (phones sideways) | Full-screen 3D view; the compact readout top-left; the control panel in a **side drawer** on the right (min(340 px, 45% of the width)), opened from an edge tab, with the run controls in its head; the radar card top-right of the free area where it fits beside the readout (closed drawer: yes on phones; open: usually no); the show-instruments button bottom-left and the status line along the bottom. |
 
@@ -260,6 +260,8 @@ windows, 10 s between changes), target frame rates (60, 30 fps), the tier table.
   WebGL calls that allocate them, so nothing the renderer creates is missed.)
 - **MOB-18**: The diagnostics text gives every field above with its unit, rounds to readable
   precision, and says "unknown" for a GPU name or measurement the browser doesn't give.
+- **MOB-19** (v1.8): In Medium, the radar card's rectangle is the same with the status line
+  hidden and with it showing one line; the bottom column still doesn't overlap the radar.
 
 Not checked on real devices (v1.5, the user's decision at the preliminary gate): the layout,
 touch and tiers are checked in the browser's device emulation and on this laptop's GPU only.
@@ -350,9 +352,15 @@ Made by Claude (CLAUDE.md rule 1).
 20. **No splat on frames without a bake** (v1.5): only the density bake reads the splatted
     parcel grids, so on frames a lower tier skips the bake the splat is skipped too (Low's storm
     frame 11.6 → 9.9 ms). High bakes every frame, so High is unchanged.
+21. **Medium keeps room for the status line under the radar** (v1.8): the status line comes and
+    goes (slow motion, the detail zone, the end of a run), and a card that rides on it moves with
+    every change; a fixed slot of one line keeps it still. A status that wraps to more lines
+    still pushes it up, rather than covering it.
 
 ## Changelog
 
+- v1.8 (2026-12-16, Phase 11 demo): Medium keeps one status line's room under the radar card
+  (decision 21, MOB-19); the user saw the card jump up each time the slow-motion line appeared.
 - v1.7 (2026-12-14, Phase 11 slice C part 2c): tree shapes per tier (Spec 15 v1.6, TREE-14).
 
 - v1.6 (2026-12-14, BL-033): Auto stays High with a mouse, by the user's decision (the storm's
