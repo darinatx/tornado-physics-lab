@@ -284,7 +284,7 @@ export function recordDebrisAt(sim: Sim, index: number, wind: DebrisRecording["w
       const order = pieces.map((_, i) => i).sort((a, c) => pieces[a]!.t - pieces[c]!.t || a - c);
       sources = order.map((i) => from[i]!);
       const spec: Record<string, unknown> = {};
-      for (const k of ["width", "depth", "wallHeight", "roofRise", "cls", "hasGarage", "yaw", "drawSeed"] as const) spec[k] = (b as unknown as Record<string, unknown>)[k];
+      for (const k of ["width", "depth", "wallHeight", "roofRise", "cls", "hasGarage", "yaw", "drawSeed", "lot", "detailLevel"] as const) spec[k] = (b as unknown as Record<string, unknown>)[k];
       return {
         version: RECORDING_VERSION,
         code: opts.code ?? "dev",

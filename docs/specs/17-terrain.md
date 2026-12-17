@@ -1,6 +1,6 @@
 # Spec 17 — Terrain Roughness and Ground Cover
 
-Status: Approved (v1.2) — Phase 7. Scope from the user, 2026-11-26. Technical choices are made
+Status: Approved (v1.5) — Phase 7; trees added in Phase 11 (Spec 15). Scope from the user, 2026-11-26. Technical choices are made
 and recorded below (CLAUDE.md rule 1).
 
 ## Purpose
@@ -55,6 +55,17 @@ do with 100–500 m cells):
 For the default town (lots ~23 × 47 m, one-story houses, 10% empty lots), λp ≈ 0.10,
 λf ≈ 0.04 and h ≈ 4 m, giving z₀ = 0.18–0.22 m (β ≈ 0.20; measured, seed 1): suburban without
 trees (published suburban values with trees run 0.3–0.5 m; Phase 11 adds the trees).
+
+- **Trees** (v1.4, Spec 15): standing trees are porous roughness elements in the same window,
+  brought into the Macdonald model as Kent, Grimmond & Gatey (2017, *J. Wind Eng. Ind.
+  Aerodyn.* 169) bring vegetation in: each adds a plan area of (1 − P3D) × its crown circle to
+  λp (P3D = 0.54, a leaf-on crown's aerodynamic porosity) and a frontal area of
+  C_D,tree(10 m/s)·A_crown / 1.2 plus its stem's projected area to λf; its height enters h
+  weighted by that plan area, as a building's does. A fallen tree counts as rubble (its crown's
+  circle). With trees the default town reads z₀ ≈ 0.88 m (geometric mean over the town, seed 1;
+  0.72 m before Spec 15 v1.7's elliptical hardwood crowns; TREE-11 asks 0.3–1.0 m),
+  and the shelterbelts and groves roughen the farmland around them (median 0.07 m, 0.6 m in
+  windows holding a belt).
 
 ### From z₀ to the wind profile
 
@@ -284,7 +295,7 @@ All values go in `src/config/terrain.ts`.
 - **TERR-13**: Cost: building the field for the default town takes ≤ 200 ms at startup (measured
   ~60 ms); an update after houses fail takes ≤ 15 ms on the main thread (median; measured
   ~11 ms); `windAt` over the field costs ≤ 1.6× `windAt` over a class near the ground (1 M calls;
-  measured ~1.4× (v1.2): the direction, the two sector reads sharing one grid position, and the
+  measured ~1.4× (v1.3): the direction, the two sector reads sharing one grid position, and the
   shared factors); a roughness-layer
   refresh takes ≤ 15 ms (measured 6–10 ms).
 - **TERR-25**: The EF readout is on the EF scale's basis: its peak speed equals the open-terrain
@@ -357,11 +368,25 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
-- v1.2 (2026-12-14, BL-025): TERR-13's ratio had crept to 1.56–1.60 against its 1.6 limit (alone,
+- v1.5 (2026-12-14, Phase 11 slice D): the town reads z₀ ≈ 0.88 m with Spec 15 v1.7's
+  elliptical hardwood crowns (TREE-11's band widened to 0.3–1.0 m there). The frontal drag
+  stays ForestGALES C_D(10 m/s)/1.2: Kent et al.'s own Pv (their Eq. 14, (−1.251 P3D² +
+  0.489 P3D + 0.803)/C_Db, 0.59 at P3D 0.54) reads the town at 1.2 m, past every published
+  class for it.
+
+- v1.4 (2026-12-14, Phase 11 slice C): trees get a porous plan area, (1 − P3D) × the crown
+  circle, and their height is plan-weighted like a building's (Kent et al. 2017). v1.2's
+  frontal-only trees had no displacement height, and the model read the treed town at
+  z₀ 1.0–1.4 m and farmland with shelterbelts at 0.5–0.7 m, both well above the published
+  values.
+- v1.3 (2026-12-14, BL-025): TERR-13's ratio had crept to 1.56–1.60 against its 1.6 limit (alone,
   Apple M5) and failed CI under load (1.66). `windAt` over the field is cheaper with the same
   values: the two direction sectors are read at one grid position, and exp(−z_p / depth) is kept
   while the state's numbers are unchanged. Now 1.41–1.43; the limit is unchanged.
 
+- v1.2 (2026-12-10, Phase 11): trees as porous roughness elements (Spec 15, TREE-11).
+  The town's near-ground wind changes, so the Phase 4 calibration and the alignment check are
+  rerun in Phase 11 slice D.
 - v1.1 (2026-11-26, BL-021, the user's "fix"): the EF readout reports the open-terrain 10 m
   wind, as the EF scale defines its speeds; with the local β it read low over town and high over
   the storm's own scoured track (TERR-25).

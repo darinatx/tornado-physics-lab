@@ -37,7 +37,15 @@ export function solveLoadPath(
   else inSet.fill(1);
   // Running totals per member (x, y, z), seeded with its own external force.
   const T = new Float64Array(3 * n);
-  for (let id = 0; id < n; id++) {
+  const order = levelOrder(f);
+  // A subset (a loose group of a few members) is walked alone, in the same level order the
+  // whole house would be (so its sums are the same, term for term): no pass over every member.
+  let ids: readonly number[] = order.desc;
+  if (subset && subset.length * 8 < n) {
+    const sorted = [...subset].sort((a, b) => order.rank[a]! - order.rank[b]!);
+    ids = sorted.filter((id, i) => i === 0 || id !== sorted[i - 1]);
+  }
+  for (const id of ids) {
     if (!inSet[id]) continue;
     const F = forces[id]!;
     T[3 * id] = F.x;
@@ -50,7 +58,7 @@ export function solveLoadPath(
   const toRoots: Vec3 = { x: 0, y: 0, z: 0 };
   const sup: number[] = [];
   // Highest level first: supports always sit at a lower level.
-  for (const id of levelOrder(f).desc) {
+  for (const id of ids) {
     if (!inSet[id]) continue;
     sup.length = 0;
     for (const c of f.supportsOf[id]!) {
@@ -100,17 +108,24 @@ export function solveLoadPath(
       }
     }
   }
-  for (let c = 0; c < vectors.length; c++) vectors[c] ??= { x: 0, y: 0, z: 0 };
+  // Connections that carried nothing share one frozen zero (no object per connection per solve).
+  for (let c = 0; c < vectors.length; c++) vectors[c] ??= NO_LOAD;
   return { loads, vectors, failed, toRoots };
 }
 
-const orders = new WeakMap<Framing, { asc: number[]; desc: number[] }>();
-/** Member ids by load-path level (cached per framing: the graph never changes). */
-function levelOrder(f: Framing): { asc: number[]; desc: number[] } {
+const NO_LOAD: Vec3 = Object.freeze({ x: 0, y: 0, z: 0 });
+
+const orders = new WeakMap<Framing, { asc: number[]; desc: number[]; rank: Int32Array }>();
+/** Member ids by load-path level (cached per framing: the graph never changes), and each
+ *  member's place in the descending order. */
+function levelOrder(f: Framing): { asc: number[]; desc: number[]; rank: Int32Array } {
   let o = orders.get(f);
   if (!o) {
     const asc = f.members.map((m) => m.id).sort((a, b) => f.members[a]!.level - f.members[b]!.level || a - b);
-    o = { asc, desc: [...asc].reverse() };
+    const desc = [...asc].reverse();
+    const rank = new Int32Array(f.members.length);
+    desc.forEach((id, i) => (rank[id] = i));
+    o = { asc, desc, rank };
     orders.set(f, o);
   }
   return o;

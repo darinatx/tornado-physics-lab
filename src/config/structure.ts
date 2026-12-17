@@ -182,6 +182,14 @@ export const DETAIL_FRAGILITY = {
   shingle: 0.15,
   /** Each other connection on its own. */
   connection: 0.1,
+  /** As built against the lab (–): every fastened connection's median capacity, on top of the
+   *  scatter (Spec 09 v0.24, BL-048). The table's capacities are laboratory mean ultimates; on
+   *  the EF scale's basis (10 m open-terrain wind, at town sites with the town's trees) houses
+   *  reach DI 2's degrees of damage at ~0.65 of them, as the component model's calibration found
+   *  (Spec 03 v2.5). Field surveys find what it stands for: missing and missed nails, shallow
+   *  toe-nails, aged fasteners. Fitted so isolated detailed passes match the component model's
+   *  stage 1 on the same cases. Masonry and friction holds keep their own values. */
+  asBuilt: 0.65,
 } as const;
 
 /** Detail zone in town (Spec 09 slice B). */
@@ -206,9 +214,16 @@ export const DETAIL = {
   enterLeadS: 20,
   /** …and leave once behind the tornado beyond exitRmax·R_max. */
   exitRmax: 6,
-  /** Houses detailed around the chosen spot (the most destroyed at once that still runs near
-   *  real time: ~1–2 ms per house per step while it's being torn apart). */
-  maxHouses: 30,
+  /** Houses detailed around the chosen spot (Spec 09 v0.22: the user's choice, for cost; the
+   *  zone's work scales with the houses being torn apart at once). */
+  maxHouses: 12,
+  /** A moving light piece farther than this (m, horizontally) outside every detailed house of
+   *  its group goes to the town's debris field (Spec 09 v0.22): more than it travels in the
+   *  0.25 s lead at 50 m/s. */
+  handOffClearM: 15,
+  /** One in this many handed-off pieces (per house and member kind) goes on, standing for this
+   *  many: the town's own representative resolution (Spec 09 v0.22). */
+  handOffKeep: 8,
   /** A house that left the zone freezes once its pieces rest, or after this long (s) once
    *  every piece has been down and only creeping for creepForS (s): under creepSpeed (m/s) and
    *  creepSpin (rad/s), with something under it (Spec 09 v0.15). A piece falling, toppling or
@@ -284,6 +299,9 @@ export const DETAIL = {
   flatTiltRad: 0.09,
   /** Most houses entering per detail step (spreads the build cost). */
   maxEnterPerStep: 3,
+  /** Detail level of town houses (Spec 14): 1 (decision 15, the user, 2026-12-16: level 2 meets
+   *  STR-30 but costs the detail-zone benchmark +39%). The lab always builds level 2. */
+  level: 1 as 1 | 2,
 } as const;
 
 /**
@@ -301,4 +319,307 @@ export const ROOF_MWFRS = {
     [2, -0.5],
     [Infinity, -0.3],
   ] as const,
+} as const;
+
+/**
+ * Detail level 2 (Spec 14): the extra components a furnished house has, each house's share and
+ * the members' sizes, masses and mean ultimate connection capacities. Design values converted
+ * to ultimate as Spec 14 names (NDS withdrawal and toe-nails ×5, NDS lateral ×3.2, tested
+ * metal connectors ×~2.5–3; NAHB Research Center 2008, p. 10).
+ */
+export const LEVEL2 = {
+  /** Share of houses with each part (–). Porch: Census SOC via NAHB 2022–24 (63–68%); masonry
+   *  chimney: fireplaces in ~45% of new homes, >75% of them factory-built (Census CNH 2017,
+   *  HPBA); brick: 22% nationally, 34% South, 58% WSC (Census CNH 2017), 30% for a Plains town;
+   *  central AC 88–93% (EIA RECS 2020). Trusses (industry ~75% of new homes), gutters and
+   *  fences: estimates, no survey found (Spec 14 simplifications). */
+  share: { truss: 0.7, porch: 0.65, chimney: 0.15, veneer: 0.3, gutters: 0.8, condenser: 0.9, fence: 0.6 },
+} as const;
+
+/** Fink roof trusses (Spec 14): 2×4 chords and webs at the rafter spacing; each truss is one
+ *  rigid group (tests fail them at the heel toe-nails with the plates intact: NAHB 2008; Wolfe
+ *  1991, FPL-RP-499). Heel: 3 toe-nails at today's rafter value (2.5 kN; NAHB 2008 truss system
+ *  3.0 kN, Shanmugam et al. 2009 in-situ 1.52 kN), or a clip in the strong class. */
+export const TRUSS = {
+  chord: [0.04, 0.09] as const,
+  /** Heel toe-nails against a rafter position's calibrated connections (rafter and ceiling
+   *  joist toe-nails, which the heel replaces): NAHB 2008 system tests, trusses 671 lbf against
+   *  rafters 710 lbf per connection. */
+  heelRatio: 671 / 710,
+  /** Truss plates per joint, mean ultimate (N): engineering estimate (MT20 tooth holding ×3);
+   *  they don't govern. */
+  plateN: 15000,
+} as const;
+
+/** Front porch (Spec 14): shed roof over the front door on a ledger, a doubled beam on 4×4
+ *  posts standing on a concrete stoop. */
+export const PORCH = {
+  /** Width along the front wall and depth out from it (m). */
+  width: [2.4, 3.6] as const,
+  depth: [1.5, 1.8] as const,
+  /** 2:12, the least slope for shingles (IRC R905.2.2). */
+  pitch: Math.atan(2 / 12),
+  /** Porch rafters (2×6) at 0.6 m; beam (2 × 2×8); posts 4×4 (3.5 in). */
+  rafter: [0.04, 0.14] as const,
+  beam: [0.08, 0.184] as const,
+  post: 0.089,
+  /** Top of the porch roof below the main roof's soffit (m): the ledger then clears the
+   *  window casings (2.29 m) on the lowest eaves. */
+  soffitGap: 0.03,
+  /** Stoop slab under the porch (m). */
+  stoopTop: 0.15,
+  /** Ledger to wall: 16d common face nails, 2 per stud, each 1.6 kN in vertical shear (NDS
+   *  Table 12N, Z ≈ 120 lbf × 3.2) and 0.85 kN in withdrawal (NDS 12.2-3 × 5); or ½" lag screws
+   *  at 0.4 m, 3.5 kN shear each (strong class). */
+  ledgerNailShearN: 1600,
+  ledgerNailWithdrawN: 850,
+  lagShearN: 3500,
+  lagSpacing: 0.4,
+  /** Lag withdrawal, ½" × 2 in. of thread (NDS 12.2-1, 291 lbf/in × 5) (N). */
+  lagWithdrawN: 13000,
+  /** A porch roof that has lost its beam or posts hangs off its ledger as a cantilever: the
+   *  ledger resists that moment only by its fasteners' withdrawal over this lever arm (about
+   *  the ledger's depth less its edge distances) (m). */
+  ledgerLever: 0.15,
+  /** Beam on post: toe-nails 2.0 kN uplift (as roof toe-nail tests); strong: post cap (Simpson
+   *  BC4, 2.7 kN allowable × 2.5) 7 kN. */
+  postTopN: 2000,
+  postCapN: 7000,
+  /** Post base: weak class unanchored (friction only, see REST); others a pin or drift bolt
+   *  ~2 kN (strong: ABU44 base, capped by the anchor, ~10 kN). */
+  postBaseN: 2000,
+  postBaseStrongN: 10000,
+} as const;
+
+/** Masonry chimney (Spec 14): single-flue stack, hollow (100 mm brick round a clay liner),
+ *  through the roof at the ridge between two trusses (2 in. clearance to framing, IRC R1003.18),
+ *  0.9 m above the ridge (IRC R1003.9). */
+export const CHIMNEY = {
+  /** Outside size along the ridge, across it (m). */
+  size: [0.45, 0.6] as const,
+  wall: 0.1,
+  /** Mass per metre of height: brick shell + clay liner (kg/m), ~530 (Spec 14). */
+  perM: 530,
+  aboveRidge: 0.9,
+  course: 0.5,
+  /** Flexural tensile strength normal to bed joints, in service (Pa): TMS 402 MOR 0.69–0.92 MPa,
+   *  test means 0.89–1.13 MPa (ASTM C1357), discounted for workmanship and weathering. */
+  flexPa: 0.5e6,
+  /** Its own dispersion (COV 0.4 → lognormal β ≈ 0.39), replacing the connection scatter. */
+  flexBeta: 0.39,
+  /** Drag on a square-ish stack (ASCE 7 Fig. 29.4-1, square chimney h/D ~ 1–7). */
+  cd: 1.3,
+  color: 0x8e4a3a,
+} as const;
+
+/** Brick veneer (Spec 14): 90 mm wythe, ~2,000 kg/m³ (BIA TN 28: 180–195 kg/m²) on a 25 mm air
+ *  space, corrugated ties one per 0.25 m² (TMS 402), each 0.6 kN in tension (8d nail pull-out;
+ *  Reneckis & LaFave 2008/2012, Choi & LaFave 2004). It stands on the foundation ledge. */
+export const VENEER = {
+  thickness: 0.09,
+  gap: 0.025,
+  density: 2000,
+  tieArea: 0.25,
+  tieN: 600,
+  /** Eave walls' veneer stops this far under the soffit (a frieze molding closes the joint) (m). */
+  soffitGap: 0.01,
+  color: 0x9b4f3c,
+} as const;
+
+/** Aluminum 5 in. K-gutter (Spec 14): 0.6 kg/m (coil × gauge × 2,700 kg/m³), in 3 m lengths on
+ *  hidden hangers at 0.6 m, each 1.0 kN pull-off (#10 screw withdrawal, NDS 12.2-2 × 5).
+ *  Downspouts: 2×3 in., ~0.5 kg/m, two straps to the wall (estimate 0.5 kN each). */
+export const GUTTER = {
+  size: [0.127, 0.127] as const,
+  perM: 0.6,
+  length: 3,
+  hangerSpacing: 0.6,
+  hangerN: 1000,
+  downspout: [0.076, 0.051] as const,
+  downspoutPerM: 0.5,
+  strapN: 500,
+  color: 0xf0eee8,
+} as const;
+
+/** 3-ton split AC condenser (Spec 14): 0.74 × 0.74 × 0.8 m, ~75 kg (manufacturer data), on a
+ *  0.9 m pad 0.3 m off the back wall; unanchored by default (strapping is a coastal practice,
+ *  FEMA 549); strong class: two straps, 2 × #14 screws each end (~1 kN each, estimate). */
+export const CONDENSER = {
+  size: [0.74, 0.8, 0.74] as const,
+  mass: 75,
+  pad: [0.9, 0.08, 0.9] as const,
+  clearance: 0.3,
+  friction: 0.45,
+  strapsN: 4000,
+  cd: 1.2,
+  color: 0xb9bcb8,
+} as const;
+
+/** Wood privacy fence (Spec 14): 1.8 m, 2.4 m panels (~40 kg), 4×4 posts in concrete plugs.
+ *  Post base moment 1.5 kN·m (footing rotation, IBC 1807.3.2.1 with Table 1806.2, to ultimate),
+ *  under the post's own 3.0 kN·m (4×4 SP No. 2): posts go over with their plugs. Rails to posts
+ *  2 × 16d per rail end, 3 rails (~1 kN each). */
+export const FENCE = {
+  height: 1.8,
+  bay: 2.4,
+  panelMass: 40,
+  post: 0.089,
+  postBaseNm: 1500,
+  railEndN: 1000,
+  rails: 3,
+  /** Inside its own lot line (m), so neighbors' fences never overlap. */
+  lotInset: 0.15,
+  /** The gate's width beside the house (m): a narrow panel between a post on the wall and the
+   *  gate post, hung on the same rails rule. */
+  gate: 1.0,
+  /** How far ahead of the back wall the fence's returns meet the house (m). */
+  returnAhead: 1.0,
+  color: 0xa88a64,
+} as const;
+
+/** Unanchored items resting on the slab or ground: friction holds them until the wind beats it
+ *  (Spec 14 contents, condensers, unanchored porch posts). */
+export const REST = { woodOnConcrete: 0.5 } as const;
+
+/**
+ * House contents (Spec 14 v1.3, slice B): room by room, each item a rigid box with its real size
+ * (w along the wall it backs onto, d out from it, h; m) and mass (kg, with what it holds).
+ * Sizes and masses: manufacturer data (refrigerators, ranges, dishwashers, washers, dryers,
+ * tubs, water heaters) and catalogue furniture; cabinets per metre of run. Room masses: Issen
+ * 1980, NBSIR 80-2155 (200 US houses: kitchens ~60 kg/m², living rooms and bedrooms 30–40,
+ * whole house 48 mean; movable contents plus cabinets and built-ins, no garage).
+ */
+export const CONTENTS = {
+  /** Friction on the slab (–): wood or fabric on concrete or vinyl, appliance feet, cardboard
+   *  (Spec 14). */
+  mu: { wood: 0.5, feet: 0.4, cardboard: 0.5, fabric: 0.5 },
+  /** Drag coefficient of a content box (–; Spec 14). */
+  cd: 1.2,
+  /** Contents of the small interior room (bathroom and its closet) while two of its walls
+   *  stand: only the flow through the doorway reaches them, ~20% of the outside speed, so ~5%
+   *  of its dynamic pressure (engineering estimate, Spec 14 v1.3). */
+  enclosed: 0.05,
+  /** #10 screw into a stud (N, mean ultimate in shear: NDS 12.3, Z 73 lbf SPF × 3.2), two per
+   *  stud at 16 in. */
+  screwN: 1000,
+  screwsPerStud: 2,
+  studSpacing: 0.406,
+  /** Toilet: two closet bolts into the flange; the china around them governs (N, engineering
+   *  estimate, ~2 × 1.5 kN). */
+  toiletN: 3000,
+  /** Tub: nailing flange screwed to each stud along its back (one screw per stud, as above); the
+   *  mortar bed and drain add little in uplift (engineering estimate). */
+  tubScrewsPerStud: 1,
+  /** Water heater: two seismic straps, each two screws into the studs (N, as above). */
+  heaterStrapN: 4000,
+  /** Closet rod and shelf: brackets at each end and the middle, screwed to the studs (screws in
+   *  all, at `screwN` each; Spec 14 v1.4). */
+  rodBrackets: 6,
+  /** Kitchen: base cabinets with counter and contents (kg per m of run; 0.61 deep, 0.91 high),
+   *  upper cabinets with dishes (kg/m; 0.33 deep, 0.76 high, bottom 1.37 above the floor).
+   *  Modules of at most this length (m). */
+  base: { perM: 85, d: 0.61, h: 0.91 },
+  upper: { perM: 35, d: 0.33, h: 0.76, bottom: 1.37 },
+  module: 1.2,
+  /** Items: [w, d, h] (m), mass (kg). */
+  item: {
+    refrigerator: { size: [0.9, 0.75, 1.75], mass: 110 },
+    range: { size: [0.76, 0.66, 0.91], mass: 65 },
+    dishwasher: { size: [0.6, 0.6, 0.86], mass: 35 },
+    table: { size: [1.5, 0.9, 0.75], mass: 30 },
+    chair: { size: [0.45, 0.45, 0.9], mass: 6 },
+    sofa: { size: [2.1, 0.9, 0.85], mass: 55 },
+    armchair: { size: [0.9, 0.9, 0.95], mass: 30 },
+    coffeeTable: { size: [1.2, 0.6, 0.45], mass: 15 },
+    tvStand: { size: [1.5, 0.45, 1.2], mass: 25 },
+    bookcase: { size: [0.9, 0.35, 1.8], mass: 100 },
+    queenFrame: { size: [1.6, 2.1, 0.35], mass: 25 },
+    queenMattress: { size: [1.52, 2.03, 0.25], mass: 35 },
+    fullFrame: { size: [1.42, 1.97, 0.35], mass: 20 },
+    fullMattress: { size: [1.37, 1.9, 0.25], mass: 30 },
+    dresser: { size: [1.5, 0.5, 0.8], mass: 80 },
+    nightstand: { size: [0.5, 0.4, 0.6], mass: 12 },
+    tub: { size: [1.52, 0.76, 0.5], mass: 30 },
+    toilet: { size: [0.5, 0.7, 0.75], mass: 40 },
+    vanity: { size: [0.9, 0.55, 0.85], mass: 40 },
+    waterHeater: { size: [0.56, 0.56, 1.5], mass: 250 },
+    washer: { size: [0.69, 0.71, 0.97], mass: 75 },
+    dryer: { size: [0.69, 0.71, 0.97], mass: 55 },
+    shelving: { size: [1.2, 0.45, 1.8], mass: 60 },
+  },
+  /** Tub material shares and masses (kg): fiberglass 60%, enameled steel 25%, cast iron 15%. */
+  tubs: [
+    { share: 0.6, mass: 30 },
+    { share: 0.25, mass: 40 },
+    { share: 0.15, mass: 150 },
+  ],
+  /** Closet contents (kg): each secondary bedroom's closet (clothes and shelf, as its own piece
+   *  against a wall), the primary's walk-in (hanging clothes, then stored boxes on its shelves);
+   *  the garage's stored boxes and tools. */
+  closet: 60,
+  walkIn: 150,
+  garageBoxes: 200,
+  /**
+   * Goods held in the listed items (kg; part of their mass, Spec 14 v1.4): dishes and food in
+   * the kitchen cabinets (per m of run) and the refrigerator, books on the bookcase, clothes in
+   * the dresser and nightstand, towels in the vanity. Spilled as fines on a hard impact.
+   */
+  goods: { basePerM: 40, upperPerM: 20, refrigerator: 25, bookcase: 70, dresser: 40, nightstand: 5, vanity: 10, tvStand: 10, shelving: 40 },
+  /**
+   * Storage furniture (Spec 14 v1.4): what holds a room's small goods in a real house, in the
+   * order a room gets them, cycling. Size [w, d, h] (m), frame mass and the most goods it holds
+   * (kg). Shelf loads: books ~25 kg per m of shelf (5 shelves of 0.9 m ≈ 110 kg); drawers
+   * ~0.1 m³ of clothes at ~200 kg/m³; pantry shelves of cans and boxed food (engineering
+   * estimates from household inventories, Issen 1980's room totals set how many).
+   */
+  storage: {
+    pantry: { item: "Pantry cabinet", size: [0.75, 0.6, 2.1], frame: 50, goods: 150 },
+    bookcase: { item: "Bookcase", size: [0.9, 0.35, 1.8], frame: 30, goods: 110 },
+    media: { item: "Media cabinet", size: [1.6, 0.5, 0.8], frame: 45, goods: 50 },
+    sideboard: { item: "Sideboard", size: [1.5, 0.45, 0.85], frame: 40, goods: 60 },
+    display: { item: "Display cabinet", size: [1.0, 0.45, 1.9], frame: 45, goods: 70 },
+    chest: { item: "Chest of drawers", size: [0.9, 0.5, 1.3], frame: 40, goods: 60 },
+    desk: { item: "Desk", size: [1.2, 0.6, 0.76], frame: 30, goods: 25 },
+    shelf: { item: "Bookshelf", size: [0.8, 0.3, 1.1], frame: 15, goods: 45 },
+    closet: { item: "Closet clothes and shelf", size: [1.5, 0.6, 2.0], frame: 10, goods: 80 },
+    rack: { item: "Hanging clothes", size: [1.2, 0.6, 1.9], frame: 10, goods: 70 },
+    linen: { item: "Linen cabinet", size: [0.5, 0.35, 1.7], frame: 20, goods: 30 },
+    // The rest of a living, dining and family area's furniture (frames are most of their mass).
+    hutch: { item: "China hutch", size: [1.4, 0.45, 1.95], frame: 70, goods: 60 },
+    loveseat: { item: "Loveseat", size: [1.5, 0.9, 0.85], frame: 40, goods: 0 },
+    recliner: { item: "Recliner", size: [0.9, 1.0, 1.05], frame: 45, goods: 0 },
+    endTable: { item: "End table", size: [0.55, 0.55, 0.6], frame: 10, goods: 5 },
+    toyChest: { item: "Toy chest", size: [0.9, 0.45, 0.5], frame: 15, goods: 30 },
+  },
+  /** Storage per room type, in order (cycled while the room's goods last). */
+  storageOf: {
+    kitchen: ["pantry", "hutch"],
+    living: ["bookcase", "media", "loveseat", "endTable", "endTable", "hutch", "recliner", "display", "desk", "toyChest", "sideboard", "shelf"],
+    bedroom: ["chest", "shelf", "desk", "bookcase"],
+    bath: ["linen"],
+  },
+  /** Each room's surveyed contents per floor area (kg/m², Issen 1980): the listed items plus
+   *  small contents (boxes) up to it. The hallway holds none. */
+  roomPa: { kitchen: 60, living: 35, bedroom: 38, bath: 25 },
+  /** Per-house scatter of the small contents (uniform ±, –). */
+  scatter: 0.15,
+  /** Stored boxes (Spec 14 v1.4: the walk-in's shelves and the garage only): cardboard
+   *  0.3–0.5 m, 5–20 kg (packed household goods ~200–300 kg/m³, 250 here), on a 0.5 m grid
+   *  along the walls first, stacked up to `stackStored`. A box opens, and any storage piece
+   *  spills its goods, on an impact harder than `openSpeed` (m/s): the goods go on as fines. */
+  box: { side: [0.3, 0.46] as const, height: [0.3, 0.45] as const, mass: [5, 20] as const, density: 250, cell: 0.5, stack: 2, stackStored: 3, openSpeed: 5 },
+  /** Clearance kept in front of every doorway, both sides (m), and from the walls (m). */
+  doorClear: 0.9,
+  gap: 0.02,
+  colors: {
+    cabinet: 0x8a6a48,
+    counter: 0xcfc8bb,
+    appliance: 0xeeeeea,
+    wood: 0x7a5a3c,
+    fabric: 0x6b7f99,
+    mattress: 0xece6da,
+    porcelain: 0xf4f4f2,
+    box: 0xb08f62,
+    metal: 0x9aa1a6,
+  },
 } as const;

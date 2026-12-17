@@ -4,7 +4,8 @@
 import { CLASS_SHARES } from "../config/buildings";
 import type { ConstructionClass } from "../config/buildings";
 import { createHouse } from "../core/damage/building";
-import type { Building, HouseSpec } from "../core/damage/types";
+import type { Building, HouseSpec, Lot } from "../core/damage/types";
+import { DEFAULT_LOT } from "../core/structure/features";
 import { createRng } from "./rng";
 
 export const CITY = {
@@ -29,7 +30,19 @@ export function pickClass(rng: () => number): ConstructionClass {
   return "strong";
 }
 
-/** A random house at (x, z) facing the street on its local −Z side when yaw = 0. */
+/**
+ * The part of a lot (given in the street's frame, relative to the house centre) that lies inside
+ * it in the house's own slightly turned frame (Spec 14: fences stay on their own lot).
+ */
+export function lotInHouseFrame(lot: Lot, turn: number): Lot {
+  const s = Math.abs(Math.sin(turn));
+  const dx = s * Math.max(Math.abs(lot.z0), Math.abs(lot.z1));
+  const dz = s * Math.max(Math.abs(lot.x0), Math.abs(lot.x1));
+  return { x0: lot.x0 + dx, x1: lot.x1 - dx, z0: lot.z0 + dz, z1: lot.z1 - dz };
+}
+
+/** A random house at (x, z) facing the street on its local −Z side when yaw = 0, on `lot`
+ *  (street frame, relative to the house; the town's by default). */
 export function randomHouseSpec(
   id: number,
   rng: () => number,
@@ -37,13 +50,16 @@ export function randomHouseSpec(
   z = 0,
   baseYaw = 0,
   cls?: ConstructionClass,
+  lot: Lot = DEFAULT_LOT,
 ): HouseSpec {
   const pick = <T,>(a: readonly T[]) => a[Math.floor(rng() * a.length)]!;
+  const turn = ((rng() - 0.5) * 6 * Math.PI) / 180;
   return {
     id,
     x,
     z,
-    yaw: baseYaw + ((rng() - 0.5) * 6 * Math.PI) / 180,
+    yaw: baseYaw + turn,
+    lot: lotInHouseFrame(lot, turn),
     width: 11 + rng() * 5,
     depth: 9 + rng() * 4,
     wallHeight: 2.8 + rng() * 0.4,

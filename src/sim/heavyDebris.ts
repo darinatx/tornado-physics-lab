@@ -15,8 +15,9 @@ import type { HeavySink } from "../core/debris/field";
 import type { Piece } from "../core/debris/piece";
 import type { Vec3 } from "../core/math/vec";
 import { rigidAero } from "../core/structure/aero";
-import { lyingOnSlab, overSlab } from "../core/impact/envelope";
+import { insideLocal, lyingOnSlab, overSlab, shiftTo, toLocal } from "../core/impact/envelope";
 import { IMPACT } from "../config/impacts";
+import { CONTENTS } from "../config/structure";
 import { arrives } from "../core/impact/contact";
 import type { BodyPlate } from "../core/structure/aero";
 import type { TornadoState } from "../core/wind/types";
@@ -24,6 +25,21 @@ import { windAt } from "../core/wind/windField";
 import { buildTownColliders, FIXED_GROUPS } from "./townColliders";
 import type { TownHit } from "./structureWorld";
 import { tableAt } from "../core/terrain/roughness";
+import { bodyMass as treeBodyMass, bodyPlates as treePlates, crownHull, crownVolume, stemBox, stemProbes } from "../core/trees/debris";
+import type { TreeBody } from "../core/trees/debris";
+import { buildTreeBody, qrotV } from "./treeBody";
+
+/** The wind's moment about a hinge beyond its weight's (N·m; ≤ 0: its weight alone holds it). */
+function hingeExcess(hinge: { at: Vec3; axis: Vec3 }, com: Vec3, F: Vec3, Tq: Vec3, Wt: number): number {
+  const r = { x: com.x - hinge.at.x, y: com.y - hinge.at.y, z: com.z - hinge.at.z };
+  const a = hinge.axis;
+  // Wind: its torque about the center of mass plus its force's moment about the hinge.
+  const tw = (Tq.x + r.y * F.z - r.z * F.y) * a.x + (Tq.y + r.z * F.x - r.x * F.z) * a.y + (Tq.z + r.x * F.y - r.y * F.x) * a.z;
+  // Weight (0, −W, 0) at the center of mass: r × (0, −W, 0) = (r.z·W, 0, −r.x·W).
+  const tg = r.z * Wt * a.x - r.x * Wt * a.z;
+  return Math.abs(tw) - Math.abs(tg);
+}
+
 import type { Terrain } from "../core/terrain/roughness";
 
 /** Zero velocity (never mutated). */
@@ -35,6 +51,28 @@ interface Heavy {
   p: Piece;
   body: RAPIER.RigidBody;
   collider: RAPIER.Collider;
+  /** All its colliders (a tree body has two: stem and crown, Spec 15 v1.2). */
+  colliders: RAPIER.Collider[];
+  /** Its box in its own frame: center and half extents (a plain piece). */
+  boxes: { c: Vec3; h: Vec3 }[];
+  /** A tree body's corners and hull points, its own frame (for its lowest point). */
+  verts?: Vec3[];
+  /** A tree body's contact episodes (Spec 10 v0.18), per house surface: when it last touched
+   *  each (house × 64 + plane → s). A tree lies across several surfaces at once (a ridge), so
+   *  one slot would count each switch as a new impact. */
+  touch?: Map<number, number>;
+  /** A hinged tree asleep: the wind's moment beyond its weight's when it came to rest (N·m). */
+  restExcess?: number;
+  /** A body asleep where friction alone wouldn't hold it (leaning on a house, snagged): the
+   *  horizontal wind force it came to rest in (N). */
+  restF?: { x: number; z: number };
+  /** The farthest any point of it lies from its origin (m), found once. */
+  extent?: number;
+  /** A hit's missile by collider, where it differs from the body's box (a tree's stem, crown). */
+  parts: Map<number, { dims: [number, number, number]; family: "rod" | "compact" }> | null;
+  /** An uprooted tree's hinge: the fixed body it is jointed to, and the hinge (world). */
+  anchor: RAPIER.RigidBody | null;
+  hinge?: { at: Vec3; axis: Vec3 };
   /** Index of the house it came from (−1: none). */
   source: number;
   bornAt: number;
@@ -54,6 +92,10 @@ interface Heavy {
   /** Linear and angular velocity read this step, before world.step (null: not read). */
   v?: Vec3 | null;
   av?: Vec3 | null;
+  /** Its pose and velocity as the last pose pass read them (after anything it set). Only that
+   *  pass and Rapier's step move a body, so until the next step they are its pose now; read
+   *  again only for a body taken since (Spec 18: each read allocates through Rapier's glue). */
+  pose?: { t: Vec3; r: { x: number; y: number; z: number; w: number }; v: Vec3 };
   /** Moving slower than the rubble speeds since (s), or null. */
   stillSince: number | null;
   /** Asleep since (s), or null while awake. */
@@ -86,6 +128,8 @@ interface BuiltHouse {
   /** The building the colliders were built from (a detailed house's stand-in changes object). */
   from: Building;
   colliders: RAPIER.Collider[];
+  /** Its shift off the foundation when built (the building's own changes in place). */
+  shift: { x: number; z: number } | null;
 }
 
 export class HeavyDebris implements HeavySink {
@@ -106,6 +150,8 @@ export class HeavyDebris implements HeavySink {
   private time = 0;
   /** Hits on houses since the last step's call (drained by `step`'s caller). */
   readonly hits: TownHit[] = [];
+  /** Pieces that spilled their goods this step (Spec 14 v1.4): the sim makes the fines. */
+  readonly spills: Piece[] = [];
   /** Wall time (ms) by phase, for profiling. */
   readonly ms = { houses: 0, aero: 0, physics: 0, poses: 0 };
 
@@ -128,6 +174,10 @@ export class HeavyDebris implements HeavySink {
   }
 
   take(p: Piece, b: Building, time: number): void {
+    if (p.tree) {
+      this.takeTree(p, p.tree, time);
+      return;
+    }
     const [L, W, T] = p.def.dims;
     const volume = Math.max(L * W * T, 1e-6);
     const desc = RAPIER.RigidBodyDesc.dynamic()
@@ -151,13 +201,39 @@ export class HeavyDebris implements HeavySink {
     // One plate: the box's broad face (normal along its thickness), with rotational drag about
     // its in-plane axes.
     const plates: BodyPlate[] = [{ id: 0, pos: { x: 0, y: 0, z: 0 }, n: { x: 0, y: 1, z: 0 }, area: L * W, ext: { a: { x: 1, y: 0, z: 0 }, b: { x: 0, y: 0, z: 1 }, la: L, lb: W } }];
-    const h: Heavy = { p, body, collider, source: this.indexById.get(b.id) ?? -1, bornAt: time, mass: p.def.mass, plates, dims: [L, W, T], asleepSince: null, houses: null, stillSince: null, ignore: null, wind: null, ccd: false, k: this.taken++, slid: 0, snags: 0, snagU: snagDraw(p.id, 0), pin: null };
+    const h: Heavy = { p, body, collider, colliders: [collider], boxes: [{ c: STILL, h: { x: L / 2, y: T / 2, z: W / 2 } }], parts: null, anchor: null, source: this.indexById.get(b.id) ?? -1, bornAt: time, mass: p.def.mass, plates, dims: [L, W, T], asleepSince: null, houses: null, stillSince: null, ignore: null, wind: null, ccd: false, k: this.taken++, slid: 0, snags: 0, snagU: snagDraw(p.id, 0), pin: null };
     this.bodies.push(h);
     this.byCollider.set(collider.handle, h);
     p.q = [p.q[0], p.q[1], p.q[2], p.q[3]];
     p.vel = { x: p.vel.x, y: p.vel.y, z: p.vel.z };
     p.resting = false;
     p.grounded = false;
+  }
+
+  /**
+   * A tree or snapped top (Spec 15 v1.2): a stem box and a crown box at their own densities, the
+   * stem's faces and the crown's three plates for the wind, and an uprooted tree's hinge (a
+   * revolute joint at the root plate's lee edge, to a fixed body posed as the tree is now, so
+   * the axis is the same in both frames).
+   */
+  private takeTree(p: Piece, t: TreeBody, time: number): void {
+    const { body, colliders, parts, verts, anchor, mass } = buildTreeBody(this.world, t, { pos: p.pos, q: p.q, vel: p.vel, angVel: p.angVel ?? STILL }, { friction: HEAVY.friction, restitution: HEAVY.restitution, softCcd: HEAVY.softCcd, threshold: HEAVY.hitWeights * treeBodyMass(t) * GRAVITY, hooks: true, joint: "multibody" });
+    const len = t.stemLen;
+    const h: Heavy = { p, body, collider: colliders[0]!, colliders, boxes: [], verts, touch: new Map(), parts, anchor, ...(t.hinge ? { hinge: t.hinge } : {}), source: -1, bornAt: time, mass, plates: treePlates(t), dims: [len, t.crownWidth, t.stemDia], asleepSince: null, houses: null, stillSince: null, ignore: null, wind: null, ccd: false, k: this.taken++, slid: 0, snags: 0, snagU: snagDraw(p.id, 0), pin: null };
+    for (const c of colliders) this.byCollider.set(c.handle, h);
+    this.bodies.push(h);
+    p.q = [p.q[0], p.q[1], p.q[2], p.q[3]];
+    p.vel = { x: p.vel.x, y: p.vel.y, z: p.vel.z };
+    p.resting = false;
+    p.grounded = false;
+  }
+
+  /** Take a body out of the world (its colliders and hinge joint with it). A hinged tree's
+   *  anchor, a fixed body without colliders, stays: Rapier 0.19 panics removing a multibody's
+   *  root (or the joint itself) after its link. */
+  private remove(h: Heavy): void {
+    for (const c of h.colliders) this.byCollider.delete(c.handle);
+    this.world.removeRigidBody(h.body);
   }
 
   /** Its own house's walls and roof that it overlaps when made don't stop it for its first
@@ -195,20 +271,47 @@ export class HeavyDebris implements HeavySink {
         for (const i of h.houses) want.add(i);
         continue;
       }
-      const t = h.body.translation();
-      // High up there's nothing to hit: houses are built as it comes down.
-      if (t.y > HEAVY.highY) {
+      const t = h.pose?.t ?? h.body.translation();
+      // High up there's nothing to hit: houses are built as it comes down. (Every point of it
+      // above HEAVY.highY: a tree by its crown's lowest point, not its center; a top 14 m long
+      // with its center at 11.6 m had its crown on a roof; Spec 15 v1.7.)
+      h.extent ??= this.extentOf(h);
+      if (t.y - h.extent > HEAVY.highY) {
         h.houses = null;
         continue;
       }
-      const reach = asleep ? HEAVY.restReach : HEAVY.houseReach;
+      const tree = h.p.tree;
+      const at = tree ? stemProbes(t, [h.p.q[0], h.p.q[1], h.p.q[2], h.p.q[3]], tree.stemLen).filter((_, k) => k % 4 === 0) : null;
+      if (at) {
+        let low = Infinity;
+        for (const c of at) low = Math.min(low, c.y - tree!.crownWidth / 2);
+        if (low > HEAVY.highY) {
+          h.houses = null;
+          continue;
+        }
+      } else if (t.y > HEAVY.highY) {
+        h.houses = null;
+        continue;
+      }
+      let reach = asleep ? HEAVY.restReach : HEAVY.houseReach;
       let mine: number[] | null = asleep ? [] : null;
-      for (const b of this.near(t.x, t.z)) {
-        if (Math.hypot(b.x - t.x, b.z - t.z) > Math.hypot(b.width, b.depth) / 2 + reach) continue;
-        const i = this.indexById.get(b.id);
-        if (i === undefined) continue;
-        want.add(i);
-        mine?.push(i);
+      // A tree reaches its crown's half width from its stem, across grid cells: the houses near
+      // its foot, middle and tip, measured from the nearest point of its stem (Spec 15 v1.2).
+      if (tree) reach += tree.crownWidth / 2;
+      const tip = at ? at[at.length - 1]! : t;
+      const sx = tip.x - t.x;
+      const sz = tip.z - t.z;
+      const ss = sx * sx + sz * sz;
+      for (let k = 0; k < (at ? at.length : 1); k++) {
+        const c = at ? at[k]! : t;
+        for (const b of this.near(c.x, c.z)) {
+          const u = ss > 0 ? Math.min(1, Math.max(0, ((b.x - t.x) * sx + (b.z - t.z) * sz) / ss)) : 0;
+          if (Math.hypot(b.x - t.x - u * sx, b.z - t.z - u * sz) > Math.hypot(b.width, b.depth) / 2 + reach) continue;
+          const i = this.indexById.get(b.id);
+          if (i === undefined || (at && mine?.includes(i)) || (at && !mine && want.has(i))) continue;
+          want.add(i);
+          mine?.push(i);
+        }
       }
       h.houses = mine;
     }
@@ -228,9 +331,24 @@ export class HeavyDebris implements HeavySink {
       if (!had || had.from !== b || had.rev !== b.rev) order.push(i);
     }
     order.sort((a, b) => a - b);
+    // A sleeping tree leaning on a house that changed (a roof under it failed) wakes: its support
+    // may be gone (Spec 15 v1.2; a free one too, v1.7).
+    if (order.length)
+      for (const h of this.bodies)
+        if ((h.p.tree || h.restF) && h.houses && h.body.isSleeping() && h.houses.some((i) => order.includes(i))) {
+          h.body.wakeUp();
+          h.restExcess = undefined;
+          h.restF = undefined;
+        }
     for (const i of order) {
       const b = this.standing(this.buildings[i]!);
       const had = this.built.get(i);
+      // Shifted off its foundation since it was built (Spec 03, DOD 5): what lies on or against
+      // it goes with it (Spec 04 v2.14).
+      const dx = had ? (b.shift?.x ?? 0) - (had.shift?.x ?? 0) : 0;
+      const dz = had ? (b.shift?.z ?? 0) - (had.shift?.z ?? 0) : 0;
+      const shifted = dx !== 0 || dz !== 0;
+      const carried = shifted ? this.against(had!.colliders) : null;
       if (had) this.removeHouse(had);
       const planes = new Map<number, number>();
       const colliders = buildTownColliders(this.world, b, planes);
@@ -239,8 +357,51 @@ export class HeavyDebris implements HeavySink {
         c.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
       }
       for (const [k, v] of planes) this.planeOf.set(k, v);
-      this.built.set(i, { rev: b.rev, from: b, colliders });
+      this.built.set(i, { rev: b.rev, from: b, colliders, shift: b.shift ? { x: b.shift.x, z: b.shift.z } : null });
+      if (carried) {
+        // And what its walls and roof swept over in moving (inside it now and not before, or
+        // the other way) or now run into: pushed ahead of them.
+        const before = { ...b, shift: had!.shift };
+        const r = Math.hypot(b.width, b.depth) / 2 + Math.hypot(dx, dz) + 1;
+        for (const h of this.bodies) {
+          const t = h.body.translation();
+          if (Math.hypot(t.x - b.x, t.z - b.z) > r + Math.hypot(...h.dims) / 2) continue;
+          if (insideLocal(b, toLocal(b, t)) !== insideLocal(before, toLocal(before, t))) carried.add(h);
+        }
+        for (const c of colliders)
+          this.world.intersectionsWithShape(c.translation(), c.rotation(), c.shape, (o) => {
+            const h = this.byCollider.get(o.handle);
+            if (h) carried.add(h);
+            return true;
+          });
+        for (const h of carried) {
+          if (h.hinge) continue; // its root plate stays; the house's contacts push its crown
+          const t = h.body.translation();
+          // The slab stays: onto it from the ground, up by its height; off its edge, down.
+          const at = shiftTo(b, t, dx, dz, Math.max(...h.dims), Math.min(...h.dims) / 2);
+          h.body.setTranslation(at, true);
+          h.pose = undefined;
+          // (A sleeping one stays asleep on what moved with it; the pose pass doesn't reread it.)
+          h.p.pos.x = at.x;
+          h.p.pos.y = at.y;
+          h.p.pos.z = at.z;
+        }
+      }
     }
+  }
+
+  /** The bodies in contact with these colliders (resting on or leaning against them). */
+  private against(colliders: readonly RAPIER.Collider[]): Set<Heavy> {
+    const out = new Set<Heavy>();
+    for (const c of colliders)
+      this.world.contactPairsWith(c, (o) => {
+        const h = this.byCollider.get(o.handle);
+        if (!h || out.has(h)) return;
+        this.world.contactPair(c, o, (m) => {
+          for (let k = 0; k < m.numContacts(); k++) if (m.contactDist(k) <= HEAVY.touchGap) out.add(h);
+        });
+      });
+    return out;
   }
   private readonly capped = new Set<Heavy>();
   private readonly want = new Set<number>();
@@ -281,13 +442,23 @@ export class HeavyDebris implements HeavySink {
       body.resetForces(false);
       body.resetTorques(false);
       const com = body.worldCom();
-      const tr = body.translation();
-      const r = body.rotation();
+      const pose = h.pose;
+      const tr = pose?.t ?? body.translation();
+      const r = pose?.r ?? body.rotation();
       const q: [number, number, number, number] = [r.x, r.y, r.z, r.w];
       // Velocities read once per step (each read allocates through Rapier's JS glue) and reused
       // below and in the CCD pass; nothing changes them before world.step (Spec 18 profiling).
-      const v = asleep ? STILL : body.linvel();
+      const v = asleep ? STILL : (pose?.v ?? body.linvel());
       const av = asleep ? STILL : body.angvel();
+      // A storage piece hit hard (its velocity jumped by more than openSpeed since last step)
+      // spills its goods: lighter from now on (Spec 14 v1.4).
+      if (h.p.goods && !asleep && h.v && h.v !== STILL && Math.hypot(v.x - h.v.x, v.y - h.v.y, v.z - h.v.z) > CONTENTS.box.openSpeed) {
+        h.mass = Math.max(h.mass - h.p.goods, 0.5);
+        h.p.def = { ...h.p.def, mass: h.mass };
+        h.p.goods = 0;
+        h.collider.setMass(h.mass);
+        this.spills.push(h.p);
+      }
       h.v = v;
       h.av = av;
       // The wind at a piece changes over tenths of a second: sampled every other step (and at
@@ -296,9 +467,22 @@ export class HeavyDebris implements HeavySink {
       const w = h.wind;
       if (asleep && Math.hypot(w.x, w.y, w.z) < 0.5) continue;
       const { force: F, torque: Tq } = rigidAero({ t: tr, q, com, v, w: av }, h.plates, () => w, w, this.forces);
-      // Could the wind lift it or push it past friction?
+      // Could the wind lift it or push it past friction? (A hinged tree: could the wind's moment
+      // about the hinge beat its weight's?)
       const Wt = h.mass * GRAVITY;
-      const holds = F.y < Wt && Math.hypot(F.x, F.z) < HEAVY.friction * (Wt - F.y);
+      // A hinged tree at rest leans on what holds it (a house, the ground under its crown): those
+      // supports hold it in the wind it came to rest in. It wakes when the wind's moment beyond
+      // its weight's grows by HEAVY.hingeWake over that (or a house it touches is rebuilt).
+      const excess = h.hinge ? hingeExcess(h.hinge, com, F, Tq, Wt) : 0;
+      const slides = !(F.y < Wt && Math.hypot(F.x, F.z) < HEAVY.friction * (Wt - F.y));
+      // A body at rest where friction alone wouldn't hold it leans on what does (a house, a
+      // snag, another body): as a hinged tree, those hold it in the wind it came to rest in. It
+      // wakes when that force changes by HEAVY.hingeWake of itself, in size or direction (Spec 04
+      // v2.15, Spec 15 v1.7: 44 of the town scene's 176 tree bodies and 69 other bodies stood
+      // still and awake).
+      const holds = h.hinge
+        ? excess <= 0 || (h.restExcess !== undefined && excess <= h.restExcess * (1 + HEAVY.hingeWake))
+        : !slides || (h.restF !== undefined && F.y < Wt && Math.hypot(F.x - h.restF.x, F.z - h.restF.z) <= HEAVY.hingeWake * Math.hypot(h.restF.x, h.restF.z));
       if (asleep) {
         if (holds) continue;
       } else {
@@ -306,7 +490,9 @@ export class HeavyDebris implements HeavySink {
         // nudging it awake otherwise; the detail zone's rubble rule).
         if (Math.hypot(v.x, v.y, v.z) < DETAIL.rubbleSpeed && Math.hypot(av.x, av.y, av.z) < DETAIL.rubbleSpin) {
           h.stillSince ??= this.time;
-          if (holds && this.time - h.stillSince >= DETAIL.rubbleAfterS) {
+          if (this.time - h.stillSince >= DETAIL.rubbleAfterS) {
+            if (h.hinge) h.restExcess = Math.max(excess, 0);
+            else h.restF = slides ? { x: F.x, z: F.z } : undefined;
             body.sleep();
             continue;
           }
@@ -337,7 +523,11 @@ export class HeavyDebris implements HeavySink {
       // (Not while it still overlaps a surface of its own house it is tearing away from: Rapier's
       // CCD doesn't consult the contact filter, so it would stop the piece there.)
       const clear = this.time - h.bornAt >= HEAVY.separationS || h.ignore!.size === 0;
-      const fast = clear && Math.hypot(v.x, v.y, v.z) * dt > h.dims[2] / 2;
+      // (Not a tree: its stem and crown span metres, more than any step's travel, and soft CCD
+      // stops it; full CCD's sweeps of its large hull cost 8% of the heavy step. Spec 15 v1.3.
+      // A spinning top's tip reaching into a slab is held above it point by point instead,
+      // `keepAbove`; Spec 15 v1.7.)
+      const fast = !h.p.tree && clear && Math.hypot(v.x, v.y, v.z) * dt > h.dims[2] / 2;
       if (fast !== h.ccd) {
         h.body.enableCcd(fast);
         h.ccd = fast;
@@ -355,6 +545,7 @@ export class HeavyDebris implements HeavySink {
       h.ignore = this.overlapsOwn(h, h.ignore);
     }
     this.drainHits();
+    this.touching();
     this.ms.physics += performance.now() - t0;
     t0 = performance.now();
     const range = DEBRIS.settleRangeRmax * s.rMax;
@@ -384,10 +575,30 @@ export class HeavyDebris implements HeavySink {
       const asleep = h.body.isSleeping();
       // A sleeping body hasn't moved: its pose is as last written.
       if (!asleep || h.asleepSince === null) {
-        this.keepAbove(h);
-        this.snag(h, terrain);
-        const t = h.body.translation();
-        const r = h.body.rotation();
+        // Its pose read once (each read allocates through Rapier's JS glue), and again only
+        // after something set it (Spec 18).
+        const body = h.body;
+        let t = body.translation();
+        const r = body.rotation();
+        let v = body.linvel();
+        // High enough that no part of it can be below a slab top or snagged (its reach from its
+        // origin, whatever its turn): no floor to keep it above, and a pin lets go (Spec 18:
+        // most bodies fly, and these checks were a fifth of the pose pass).
+        h.extent ??= this.extentOf(h);
+        if (t.y - h.extent > IMPACT.slabTop + HEAVY.snagClear) h.pin = null;
+        else {
+          let floor = this.floorAt(t);
+          if (this.keepAbove(h, t, r, floor)) {
+            t = body.translation();
+            floor = this.floorAt(t);
+          }
+          // (Not a hinged tree: its joint holds its foot at the root plate, and a pin sliding it
+          // back along the ground would fight the joint; Spec 15 v1.7.)
+          if (!h.hinge && this.snag(h, terrain, t, r, floor, v)) {
+            t = body.translation();
+            v = body.linvel();
+          }
+        }
         p.pos.x = t.x;
         p.pos.y = t.y;
         p.pos.z = t.z;
@@ -395,10 +606,10 @@ export class HeavyDebris implements HeavySink {
         p.q[1] = r.y;
         p.q[2] = r.z;
         p.q[3] = r.w;
-        const v = h.body.linvel();
         p.vel.x = v.x;
         p.vel.y = v.y;
         p.vel.z = v.z;
+        h.pose = { t, r, v };
       }
       p.resting = asleep;
       if (asleep) {
@@ -417,8 +628,7 @@ export class HeavyDebris implements HeavySink {
       const left = s.vMax <= 0 || Math.hypot(dx, dz) > range || (settled && behind);
       if (gone || (asleep && left) || capped.has(h)) {
         // Retired: the debris field keeps it where it lies (or drops a lost one).
-        this.byCollider.delete(h.collider.handle);
-        this.world.removeRigidBody(h.body);
+        this.remove(h);
         p.rigid = false;
         p.resting = true;
         p.grounded = true;
@@ -466,8 +676,7 @@ export class HeavyDebris implements HeavySink {
       const lying = Math.hypot(v.x, v.y, v.z) < HEAVY.creepSpeed && lyingOnSlab(b, at);
       const ownFalling = h.source === index && at.y < roofTop && overSlab(b, at);
       if (lying || ownFalling) {
-        this.byCollider.delete(h.collider.handle);
-        this.world.removeRigidBody(h.body);
+        this.remove(h);
         const p = h.p;
         p.pos = at;
         p.rigid = false;
@@ -490,21 +699,15 @@ export class HeavyDebris implements HeavySink {
    * hard sinks a few cm into Rapier's soft contact even with CCD. Its lowest corner is set back
    * on the surface under its center and its downward speed dropped (a stiffer contact).
    */
-  private keepAbove(h: Heavy): void {
-    const t = h.body.translation();
-    const r = h.body.rotation();
-    const [L, W, T] = h.dims;
-    // Half the box's vertical extent: box X = L, Y = T, Z = W (as the debris model's).
-    const rxY = 2 * (r.x * r.y + r.w * r.z);
-    const ryY = 1 - 2 * (r.x * r.x + r.z * r.z);
-    const rzY = 2 * (r.y * r.z - r.w * r.x);
-    const sup = 0.5 * (Math.abs(rxY) * L + Math.abs(ryY) * T + Math.abs(rzY) * W);
-    const floor = this.floorAt(t);
-    const sink = floor - (t.y - sup);
-    if (sink <= HEAVY.sinkTolerance) return;
+  private keepAbove(h: Heavy, t: Vec3, r: { x: number; y: number; z: number; w: number }, floor: number): boolean {
+    // A tree or top spans metres: each hull point against the floor under it (a spinning top's
+    // stem tip reached into a slab its foot wasn't over; Spec 15 v1.7, TREE-08).
+    const sink = h.verts && !h.hinge ? this.sinkOf(h, t, r) : floor - this.lowest(h, t, r);
+    if (sink <= HEAVY.sinkTolerance) return false;
     h.body.setTranslation({ x: t.x, y: t.y + sink, z: t.z }, true);
     const v = h.body.linvel();
     if (v.y < 0) h.body.setLinvel({ x: v.x, y: 0, z: v.z }, true);
+    return true;
   }
 
   /**
@@ -512,32 +715,44 @@ export class HeavyDebris implements HeavySink {
    * after −λ·ln u of sliding; it is then pinned (no motion into the obstacle) until it moves
    * away from it or is lifted HEAVY.snagClear above the ground.
    */
-  private snag(h: Heavy, terrain: Terrain): void {
+  /** Returns whether it set the body's position or velocity. `t`, `r`, `floor` and `v` are its
+   *  pose, the surface under it and its velocity now. */
+  private snag(h: Heavy, terrain: Terrain, t: Vec3, r: { x: number; y: number; z: number; w: number }, floor: number, v: Vec3): boolean {
     const b = h.body;
-    const t = b.translation();
-    const floor = this.floorAt(t);
-    const low = this.lowest(h, t, b.rotation()) - floor;
-    const v = b.linvel();
+    const low = this.lowest(h, t, r) - floor;
     if (h.pin) {
       const along = v.x * h.pin.x + v.z * h.pin.z;
       if (low > HEAVY.snagClear || along < -HEAVY.snagRelease) {
         h.pin = null;
-        return;
+        return false;
       }
       const s = t.x * h.pin.x + t.z * h.pin.z;
-      if (s > h.pin.s) b.setTranslation({ x: t.x - (s - h.pin.s) * h.pin.x, y: t.y, z: t.z - (s - h.pin.s) * h.pin.z }, true);
-      if (along > 0) b.setLinvel({ x: v.x - along * h.pin.x, y: v.y, z: v.z - along * h.pin.z }, true);
-      return;
+      // Pushed past it by a contact: setting it back would push it into what pushed it, step by
+      // step, until the solver popped it through (a tree top through a wall, 20 s pass).
+      if (s - h.pin.s > HEAVY.snagPush) {
+        h.pin = null;
+        return false;
+      }
+      let set = false;
+      if (s > h.pin.s) {
+        b.setTranslation({ x: t.x - (s - h.pin.s) * h.pin.x, y: t.y, z: t.z - (s - h.pin.s) * h.pin.z }, true);
+        set = true;
+      }
+      if (along > 0) {
+        b.setLinvel({ x: v.x - along * h.pin.x, y: v.y, z: v.z - along * h.pin.z }, true);
+        set = true;
+      }
+      return set;
     }
     // Sliding on the ground (slabs are smooth concrete): the distance since its last pose.
-    if (floor > 0 || low > HEAVY.snagGap) return;
+    if (floor > 0 || low > HEAVY.snagGap) return false;
     const dx = t.x - h.p.pos.x;
     const dz = t.z - h.p.pos.z;
     const d = Math.hypot(dx, dz);
-    if (d < 1e-6) return;
+    if (d < 1e-6) return false;
     h.slid += d;
     const lambda = tableAt(DEBRIS.snagDistance, terrain, t.x, t.z);
-    if (h.slid < -lambda * Math.log(h.snagU)) return;
+    if (h.slid < -lambda * Math.log(h.snagU)) return false;
     // Caught: stopped dead against it, where it reached it.
     const over = h.slid + lambda * Math.log(h.snagU);
     const dir = { x: dx / d, z: dz / d };
@@ -548,6 +763,7 @@ export class HeavyDebris implements HeavySink {
     h.pin = { x: dir.x, z: dir.z, s: at.x * dir.x + at.z * dir.z };
     h.slid = 0;
     h.snagU = snagDraw(h.p.id, ++h.snags);
+    return true;
   }
 
   /** On a swept slab whose wind still has it (as `carryOff` would take it then). */
@@ -566,13 +782,46 @@ export class HeavyDebris implements HeavySink {
     return 0;
   }
 
+  /** The farthest any point of a body lies from its origin (m): its boxes' corners and hull points. */
+  private extentOf(h: Heavy): number {
+    let e = 0;
+    for (const { c, h: b } of h.boxes) e = Math.max(e, Math.hypot(c.x, c.y, c.z) + Math.hypot(b.x, b.y, b.z));
+    if (h.verts) for (const v of h.verts) e = Math.max(e, Math.hypot(v.x, v.y, v.z));
+    return e;
+  }
+
+  /** How far a tree body's deepest hull point is below the floor under it (m). */
+  private sinkOf(h: Heavy, t: Vec3, r: { x: number; y: number; z: number; w: number }): number {
+    const { x, y, z, w } = r;
+    // Rotation matrix rows.
+    const m00 = 1 - 2 * (y * y + z * z), m01 = 2 * (x * y - w * z), m02 = 2 * (x * z + w * y);
+    const m10 = 2 * (x * y + w * z), m11 = 1 - 2 * (x * x + z * z), m12 = 2 * (y * z - w * x);
+    const m20 = 2 * (x * z - w * y), m21 = 2 * (y * z + w * x), m22 = 1 - 2 * (x * x + y * y);
+    let sink = -Infinity;
+    const p = { x: 0, y: 0, z: 0 };
+    for (const v of h.verts!) {
+      p.x = t.x + m00 * v.x + m01 * v.y + m02 * v.z;
+      p.y = t.y + m10 * v.x + m11 * v.y + m12 * v.z;
+      p.z = t.z + m20 * v.x + m21 * v.y + m22 * v.z;
+      const s = (p.y < IMPACT.slabTop ? this.floorAt(p) : 0) - p.y;
+      if (s > sink) sink = s;
+    }
+    return sink;
+  }
+
   /** Height of a body's lowest corner. */
   private lowest(h: Heavy, t: Vec3, r: { x: number; y: number; z: number; w: number }): number {
-    const [L, W, T] = h.dims;
+    // The rotation's Y row: how far each body axis reaches up (box X = L, Y = T, Z = W).
     const rxY = 2 * (r.x * r.y + r.w * r.z);
     const ryY = 1 - 2 * (r.x * r.x + r.z * r.z);
     const rzY = 2 * (r.y * r.z - r.w * r.x);
-    return t.y - 0.5 * (Math.abs(rxY) * L + Math.abs(ryY) * T + Math.abs(rzY) * W);
+    let low = Infinity;
+    if (h.verts) for (const v of h.verts) low = Math.min(low, t.y + rxY * v.x + ryY * v.y + rzY * v.z);
+    for (const { c, h: e } of h.boxes) {
+      const y = t.y + rxY * c.x + ryY * c.y + rzY * c.z - (Math.abs(rxY) * e.x + Math.abs(ryY) * e.y + Math.abs(rzY) * e.z);
+      if (y < low) low = y;
+    }
+    return low;
   }
 
   /**
@@ -618,9 +867,14 @@ export class HeavyDebris implements HeavySink {
         const col = this.world.getCollider(other);
         if (!col) continue;
         // Held against it (Spec 10 v0.18): only the arrival is an impact.
-        if (!arrives(h.p, house, plane, this.time)) continue;
+        if (h.touch) {
+          const last = h.touch.get(house * 64 + plane);
+          if (last !== undefined && this.time - last <= IMPACT.episodeGap + 1e-9) continue;
+          h.touch.set(house * 64 + plane, this.time);
+        } else if (!arrives(h.p, house, plane, this.time)) continue;
         const t = h.body.translation();
-        const d = [...h.dims].sort((a, b) => b - a) as [number, number, number];
+        const part = h.parts?.get(mine);
+        const d = [...(part?.dims ?? h.dims)].sort((a, b) => b - a) as [number, number, number];
         this.hits.push({
           house,
           plane,
@@ -628,11 +882,36 @@ export class HeavyDebris implements HeavySink {
           mass: h.mass,
           vn: (e.totalForceMagnitude() * dt) / Math.max(h.mass, 1e-6),
           dims: d,
-          family: d[2] < 0.3 ? "sheet" : "compact",
+          family: part?.family ?? (d[2] < 0.3 ? "sheet" : "compact"),
           label: h.p.def.label,
         });
       }
     });
+  }
+
+  /** Tree bodies: every house surface each is in contact with now continues its episode. */
+  private touching(): void {
+    for (const h of this.bodies) {
+      if (!h.touch || h.body.isSleeping()) continue;
+      for (const c of h.colliders)
+        this.world.contactPairsWith(c, (o) => {
+          const plane = this.planeOf.get(o.handle);
+          const house = this.houseOf.get(o.handle);
+          if (plane === undefined || house === undefined) return;
+          let touching = false;
+          // Real contact, not Rapier's predicted contacts ahead of it (soft CCD reaches out).
+          this.world.contactPair(c, o, (m) => {
+            for (let i = 0; i < m.numContacts(); i++) if (m.contactDist(i) <= HEAVY.touchGap) touching = true;
+          });
+          if (touching) h.touch!.set(house * 64 + plane, this.time);
+        });
+    }
+  }
+
+  /** A caller that sets a body's pose or velocity itself (a test) calls this before the next
+   *  step: the poses the last step read are no longer current. */
+  moved(): void {
+    for (const h of this.bodies) h.pose = undefined;
   }
 
   dispose(): void {

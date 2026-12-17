@@ -4,7 +4,7 @@
  * does. Built once per process (~0.1 s).
  */
 import { CALIBRATION } from "../config/buildings";
-import type { ConstructionClass, Part } from "../config/buildings";
+import type { CalibratedPart, ConstructionClass, Part } from "../config/buildings";
 import { createHouse } from "../core/damage/building";
 import { tornadoPass } from "../core/damage/steadyRamp";
 import type { TornadoState } from "../core/wind/types";
@@ -28,7 +28,8 @@ let cached: CalibrationTown | null = null;
 export function calibrationTown(): CalibrationTown {
   if (cached) return cached;
   const world = createWorld(CALIBRATION.townSeed, true);
-  const terrain = new TownRoughness(townCover(CITY.extent), world.buildings).field;
+  // With the town's trees (Spec 17 v1.2): the roughness the full town runs have (Spec 03 v2.10).
+  const terrain = new TownRoughness(townCover(CITY.extent), world.buildings, world.trees?.specs).field;
   cached = { terrain, sites: world.buildings.map((b) => ({ x: b.x, z: b.z, yaw: b.yaw })) };
   return cached;
 }
@@ -39,8 +40,7 @@ export function calibrationTown(): CalibrationTown {
  * random heading, and the house anywhere within ±CALIBRATION.offsetRmax·R_max of the track, so
  * light damage comes from the outer flow as it does in town, not only from near the core.
  */
-export function sampleTownPassCase(rng: () => number): { state: TornadoState; offset: number } {
-  const ids = CALIBRATION.presets;
+export function sampleTownPassCase(rng: () => number, ids: readonly string[] = CALIBRATION.presets): { state: TornadoState; offset: number } {
   const id = ids[Math.floor(rng() * ids.length)];
   const pr = PRESETS.find((x) => x.id === id)!;
   const p = { ...defaultParams(), ...pr.params };
@@ -81,7 +81,7 @@ export function townPassSamples(
   n: number,
   seed: number,
   cls: ConstructionClass = "standard",
-  base?: Record<Part, number>,
+  base?: Record<CalibratedPart, number>,
   vMax?: number,
 ): { samples: ReachSample[][]; houses: { b: Building; peak10Mph: number }[]; ratio: number[] } {
   const town = calibrationTown();

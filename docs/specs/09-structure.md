@@ -1,6 +1,6 @@
 # Spec 09 — Structural Physics (Detail Zone)
 
-Status: Approved (v0.19) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
+Status: Approved (v0.24) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
 
 ## Purpose
 
@@ -94,6 +94,16 @@ A wall panel's frame (top plate + studs) is one member; its sill (bottom) plate 
 member bolted to the slab, so a wall that falls leaves its sill plate behind, as in real
 damage. Exterior walls carry vinyl siding over OSB sheathing (OSB shows where siding is gone).
 
+**As built** (v0.24, BL-048): every fastened connection's median capacity is the table's ×0.65
+(`DETAIL_FRAGILITY.asBuilt`). The table gives laboratory mean ultimates; on the EF scale's
+basis (the 10 m open-terrain wind, at town sites in the town's roughness with its trees) houses
+reach DI 2's degrees of damage at about 0.65 of them, as the component model's calibration
+found for its parts (Spec 03 v2.5, BL-029: roof bays 0.62, siding 0.67 of their open-terrain
+values). Field damage surveys find what it stands for: missing and missed nails, shallow
+toe-nails, aged fasteners. One factor, fitted so isolated detailed passes match the component
+model's calibration stage 1 on the same cases (STR-24). Masonry and friction holds (Spec 14)
+and stud bending keep their own values.
+
 **Variability** (as Spec 03): every connection's capacity is scaled by a house-wide quality
 factor (lognormal β 0.12) and its own scatter (β 0.10; shingles 0.15), and every shingle also
 by a house-wide covering-condition factor (β 0.30: age and sealing), deterministic per house.
@@ -170,6 +180,8 @@ the ground, the slab and other bodies are Rapier's. Impact forces come from cont
 events, converted from Rapier's one-step impulse to a realistic 0.1 s wood-on-wood contact
 duration (framing crushes and flexes; a one-step spike overstates the peak several-fold), and
 are added to the hit member's load when well above its own weight (resting contact).
+A tree body's contact held past that duration loads at its full force (v0.23, Spec 15 v1.5): a
+lying tree's weight is a sustained load.
 
 ### Stud bending (v0.18)
 
@@ -269,8 +281,8 @@ house hits the next house and those impacts load its connections like any other 
 Rows are separate worlds (see Detail zone performance).
 
 **Which houses.** The user picks a spot in town; until they do, there is no detail zone (the
-whole town runs on the component model at full speed). The N_max = 30 houses nearest that spot are the detail houses
-(about as many as can be torn apart at once near real time, ~1–2 ms each per step). Each
+whole town runs on the component model at full speed). The N_max = 12 houses nearest that spot are the detail houses
+(v0.22: the user's choice, for cost; 30 before, see Far pieces and a 12-house zone). Each
 enters the zone once the tornado's center is within R_enter = 4·R_max + 20 s × translation
 speed (well before it feels damaging wind, so the hand-off is normally invisible), nearest
 the tornado first and at most 3 per step (spreading the build cost). A house leaves the zone
@@ -353,8 +365,8 @@ members:
 | 5 | not represented (the wall frames aren't tied into one box that could slide off the slab); reached with DOD 6 |
 | 6 | ≥ 1/3 of rafter pairs gone |
 | 7 | ≥ 50% of wall frames down |
-| 8 | ≥ 75% of wall frames down and every interior wall except the bathroom's |
-| 9 | every wall frame and interior wall down |
+| 8 | ≥ 75% of wall frames down and every interior wall but the bathroom's, which stands |
+| 9 | ≥ 75% of wall frames down and every interior wall, the bathroom's included |
 | 10 | slab swept clean: every member gone and nothing resting on the slab |
 
 **Worker and timing.** The shared world runs in a Web Worker at 60 Hz (every second step of
@@ -420,8 +432,10 @@ pieces becomes fixed in place, exactly where it lies (a light piece at rest move
 debris model instead, as one Rapier put to sleep does): real debris at rest doesn't tremble,
 and Rapier no longer solves it. A piece leaning on a standing house stays a body, so its
 weight keeps loading the structure (Rapier has no contact between two fixed bodies). It comes back to life, with zero velocity, when
-- the wind on it could move it (lift above its weight, or sideways force above friction),
-  checked 4 times a second, as for resting light pieces;
+- the wind on it could move it (lift above its weight, sideways force above friction, or a
+  moment that tips it over its downwind edge: a tall, thin piece such as a brick panel goes
+  over long before it slides, v0.20), checked 4 times a second, as for resting light pieces
+  (a sleeping body is woken by the same test);
 - a moving piece hits it (a contact force event above the impact threshold); or
 - a piece it touches comes back to life (a pile wakes together: a piece resting or leaning
   on another may lose its support).
@@ -445,6 +459,58 @@ independently with the same tornado state, so they run in parallel on several wo
 workers there are. Pieces from one house still hit its side neighbours (10 m apart); they
 don't hit houses in other rows (41 m across the street, 69 m back to back) until Phase 6
 (debris impacts). The sim waits for the slowest worker under the same 0.25 s lead rule.
+
+### Far pieces and a 12-house zone (v0.22, Phase 11 slice P)
+
+Measured (one engine, the 30-house core passage, per 1/120 s sim step on the reference
+machine): the zone cost 54.5 ms against its 4 ms budget (Spec 18). Each house carried ~320
+light pieces; ~7,100 were moving at once, and light pieces cost 36 of the zone's 57 ms. 86% of
+the moving ones were far from their own house (median 116 m), still stepped at 60 Hz and swept
+by Rapier shape casts against stand-ins of the town's houses: what the town's debris field
+(Spec 04, Spec 10) already does for every other house's debris, at a fifth of the cost.
+
+**Far pieces go to the town's debris field.** In the town (the structure lab and the wind tunnel
+have no town field and keep every piece), a light piece whose center is farther than
+15 m (horizontally) outside every detailed house of its physics group (its distance from the
+house's center, less half the house's diagonal) leaves the detail zone. Out there the detail
+engine knows nothing the town's model doesn't: the only thing it models better is its own
+group's detailed members, and those are behind it. Each house counts the pieces it hands off by
+member kind (siding, shingle, stud, ...): the first of every 8 goes on in the town's field
+standing for 8 (Spec 04 representative pieces, `represents` = 8), the other 7 end there. This
+is the town's own resolution (a component house sheds tens of representative pieces; a detailed
+one ~320 loose members). The piece keeps its shape, mass (and the small goods it holds,
+Spec 14), position, velocity, orientation, spin sense, gust and lift roll; it is drawn as the
+town's debris (a box of its size, in its member's color). Its members are lost to the house
+(counted as "to the town field"). It goes on hitting houses through the town's model, the
+detailed ones included (Spec 10 slice B).
+
+**No lost time.** The sim reads detail results only once they are certain to be in (0.25 s
+behind, the lead rule), so a piece handed off at detail step n joins the town's field later.
+The field steps it forward by itself through the detail steps it missed, with the tornado as
+it was at each (the loop keeps the states it sent), before it joins the regular step: it is
+where it would have been, as if it had been in the town's field all along.
+
+**Cost.** Removes ~85% of the zone's light-piece work (shape casts, overlap checks, flight);
+adds to the sim worker's debris step about one town piece for every 8 handed off (~0.9 µs per
+piece-step) plus the catch-up (~15 piece-steps once per kept piece). The pool's 3,000 cap still
+bounds the sim worker's debris cost.
+
+**Fewer houses.** The zone takes the 12 houses nearest the spot (the user's choice). The cost
+of everything else in the zone (Rapier, wind on members, load checks) scales with the houses
+being torn apart at once.
+
+Decisions:
+1. *Hand off by distance from the group's own detailed houses, 15 m clear.* Out there the town's
+   model is as realistic as the detail engine's (same flight model; houses as the town models
+   them); 15 m is more than a piece travels in the 0.25 s lead at 50 m/s, so one still near the
+   house is never handed off.
+2. *One in 8 kept, standing for 8, counted per house and member kind.* The town's own
+   representative resolution; counting per kind keeps each kind's mass right to within 7 pieces
+   a house. Keeping every piece would put ~6,000 more pieces on the sim worker (+5 ms a step,
+   past its budget and the pool's cap).
+3. *Catch up with the tornado as it was.* Extrapolating without wind would misplace a piece by
+   up to ~10 m; stepping with today's tornado would shift its wind by the tornado's 0.25 s move.
+4. *12 houses.* The user's choice, 2026-12-11, for cost.
 
 ## Interface
 
@@ -520,7 +586,7 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
   members and colliders as one built at once.
 - **STR-29**: Each street row is its own physics group; the same run with the groups spread
   over 1 or 3 workers gives identical results.
-- **STR-30** *(validation)*: Over a 30-house core passage, the costliest physics group's
+- **STR-30** *(validation)*: Over a full-zone core passage (12 houses since v0.22), the costliest physics group's
   detail step averages under 16 ms (real time when groups run in parallel).
 - **STR-31**: Roof follow-through: the along-ridge roof pressure is measured from the windward
   edge of the roof still standing (the last rafter pair before a gap of more than 1.5 bays, or
@@ -537,10 +603,13 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
 - **STR-35**: A light piece held still by something other than the ground (lying on rubble,
   pressed against a wall by the wind) comes to rest within 0.5 s of stopping and stays where it
   lies; it wakes when the wind turns away from the wall, and when its support is removed.
-- **STR-24** *(validation)*: Standard detailed houses passed through simulated strong
-  tornadoes (the Spec 03 calibration cases) reach each DOD at a Kaplan–Meier median peak wind
-  within ±10% of the DI 2 expected value (DOD 5, not represented, is reached with DOD 6), on a
-  sample of 128 houses.
+- **STR-24** *(validation)*: Standard detailed houses on the EF scale's basis, in Spec 03's
+  calibration stage 1 cases (random sites of the default town in its roughness with its
+  trees, a random EF1–EF5 preset at its mature strength, the house within ±4·R_max of the
+  track), reach each DOD at a Kaplan–Meier median 10 m open-terrain peak in DMG-16's band:
+  inside the DI 2 lower–upper bounds for DOD 1–6, between the expected speed and 1.15 × the
+  upper bound for DOD 7–10 (DOD 5, not represented, is reached with DOD 6). 512 houses for
+  DOD 1–9; DOD 10 from 128 houses in EF5-preset passes (in the mixed sample too few reach it).
 - **STR-25**: Load-path mechanics: a braced wall sends half its out-of-plane load to the
   diaphragm and an unbraced one fails by overturning at the base-moment capacity (more with a
   standing neighbor); rafter hold-downs fail by their neighborhood's mean demand; the roof
@@ -555,6 +624,16 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
 - **STR-37**: Tornado roof pressures: in a tornado the external part of every roof member's net
   pressure (decks and shingles, area-averaged and local) is 1.15× its straight-line value; in the
   wind tunnel's flow it is 1×.
+- **STR-38**: A light piece more than 15 m outside every detailed house of its group leaves the
+  zone: the first of every 8 of a house's handed-off pieces of one member kind joins the town's
+  debris field standing for 8, with its shape, mass, goods, position, velocity, orientation,
+  spin sense, gust and lift roll; the other 7 end; their members are lost to the house. A piece
+  within 15 m is never handed off, and outside the town (the lab) none is.
+- **STR-39**: A handed-off piece joins the town's field where it would be had it been there from
+  the step it was handed off: stepped through the missed detail steps with the tornado of each
+  (same result as a piece launched at that step and stepped with the field), and the run is the
+  same with 1 or 3 detail workers.
+- **STR-40**: The detail zone takes the 12 houses nearest the spot.
 - **STR-08**: The structure world is deterministic: same houses and wind history → same
   failures.
 
@@ -577,8 +656,45 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
 - Light pieces fly without turbulence; they land on their own house's slab or the ground (not
   on other pieces or other slabs).
 
+## Level 2 (Spec 14, v0.20)
+
+A house of detail level 2 (`HouseSpec.detailLevel`, the lab's houses; the town's detail zone
+uses `DETAIL.level`, 1 until Spec 14 slice D measures level 2's cost) adds Spec 14's parts as
+members and connections, drawn from the house's own seed (HSE-14). Level 1 is the house above,
+unchanged.
+- **New member kinds:** veneer, chimney (courses), porchRoof, porchBeam, porchPost,
+  groundSlab (stoop and condenser pad, fixed to grade), gutter, downspout, condenser,
+  fencePost, fencePanel. Truss roofs reuse rafterPair (Fink geometry, one rigid truss each).
+- **Exposed members** feel the wind at their own position: drag (posts, beam, gutters,
+  downspouts, condenser, fence posts, the chimney once the house is open), the free-standing
+  wall coefficient (fence panels), or the porch roof's canopy rule (Spec 14).
+- **Bearing members** (veneer) put their weight on the foundation while attached, not on the
+  frame; veneer feels outside pressure only, and the sheathing behind it only where it's gone.
+- **Resting connections** (an unanchored condenser, a weak-class porch post) hold by friction,
+  μ·m·g, without scatter; masonry joints carry their own scatter (β 0.39).
+- **Porch cantilever:** see Spec 14 (ledger prying).
+- The survey applies Spec 03 v2.7's rules to the new parts (veneer as siding, gutters DOD 2,
+  chimney and porch DOD 4) and leaves the yard (fence, condenser, pads, stoop) out of "swept
+  clean".
+
 ## Changelog
 
+- v0.24 (2026-12-15, Phase 11 slice D, BL-048): the detailed houses on the EF scale's basis, as
+  the component model since Spec 03 v2.5 (BL-029). STR-24 measured the roof-height peak in
+  strong passes over open terrain; the town model reads the 10 m open-terrain peak at town
+  sites, so in the same town the detailed houses were the stronger by ~20% in speed and the
+  alignment (HSE-10) couldn't pass. STR-24 now uses Spec 03's stage 1 cases and band; fastened
+  connections are ×0.65 as built (above). Before (level 1, 512 houses): DOD 1–10 15–35% above
+  DI 2's expected; after: every DOD in the band.
+- v0.23 (2026-12-14, Phase 11 slice C part 2b): tree bodies in the structure world (Spec 15
+  v1.5); their held contacts load members at full force after the 0.1 s impact.
+- v0.22 (2026-12-11, Phase 11 slice P, cost): far light pieces go to the town's debris field, one
+  in 8 standing for 8, caught up through the lead (STR-38, STR-39); the zone takes 12 houses
+  (STR-40, the user's choice). The 30-house zone cost 54.5 ms a step against a 4 ms budget.
+- v0.21 (2026-12-10): survey DOD 9 once the bathroom is down with ≥ 75% of the frames
+  (Spec 03 v2.8).
+- v0.20 (Phase 11 slice A): level 2 (Spec 14); resting pieces also wake when the wind would
+  tip them over.
 - v0.18: stud bending (STR-36) and walls framed at 16 in. on center; roof sheathing 4.9 kPa (test
   mean for its nailing) and wall sheathing 6.0 kPa (its fastener count on 16 in. studs). STR-24
   passes with them. Still open: in a neighborhood with the track square to the ridge, debris

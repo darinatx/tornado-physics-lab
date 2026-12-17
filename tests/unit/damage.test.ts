@@ -198,6 +198,8 @@ describe("Spec 03 — damage (component houses)", () => {
     expect(degreeOfDamage(b8)).toBe(7); // one interior wall still up
     b8.partitions[1]!.failed = rec("partition", 1);
     expect(degreeOfDamage(b8)).toBe(8); // core room may still stand
+    b8.coreRoom.failed = rec("coreRoom");
+    expect(degreeOfDamage(b8)).toBe(9); // no interior rooms left: the exterior stubs are DOD 9
     const b9 = fresh();
     b9.panels.forEach((p, i) => (p.failed = rec("wallPanel", i)));
     b9.partitions.forEach((p, i) => (p.failed = rec("partition", i)));

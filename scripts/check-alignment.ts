@@ -4,6 +4,7 @@
  *   npm run check:alignment [-- --solo] [--offsets=0,260,420] [--seed=1] [--radius=45]
  *   --radius=130 --compare=60 (defaults): houses out to 130 m (debris sources), those within 60 m compared
  *   --solo: each detailed house in its own physics world (no hits from neighbors)
+ *   --level=2: detailed houses at level 2 (Spec 14; default the zone's DETAIL.level)
  */
 import { ALIGNMENT_PATCHES, runPaired, summarize } from "../tests/harness/alignment";
 import type { Paired, PatchSpec } from "../tests/harness/alignment";
@@ -11,6 +12,7 @@ import type { Paired, PatchSpec } from "../tests/harness/alignment";
 const args = process.argv.slice(2);
 const opt = (k: string) => args.find((a) => a.startsWith(`--${k}=`))?.split("=")[1];
 const solo = args.includes("--solo");
+const level = opt("level") === "2" ? 2 : opt("level") === "1" ? 1 : undefined;
 const seed = Number(opt("seed") ?? 1);
 const radius = Number(opt("radius") ?? ALIGNMENT_PATCHES[0]!.radius);
 const compare = Number(opt("compare") ?? ALIGNMENT_PATCHES[0]!.compare);
@@ -20,7 +22,7 @@ const patches: PatchSpec[] = (offsets ?? ALIGNMENT_PATCHES.map((p) => p.offset))
 const t0 = performance.now();
 const rows: Paired[] = [];
 for (const p of patches) {
-  const r = await runPaired(p, { soloWorlds: solo });
+  const r = await runPaired(p, { soloWorlds: solo, ...(level ? { level } : {}) });
   console.log(`offset ${p.offset} m: ${r.length} houses (${((performance.now() - t0) / 1000).toFixed(0)} s so far)`);
   rows.push(...r);
 }

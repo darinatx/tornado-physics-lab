@@ -440,6 +440,75 @@ describe("Spec 04 v2.3–2.4 — a swept slab is clean", () => {
     expect(lag.catches(onSlab, 15)).toBeNull();
   });
 
+  test("DEB-35: during the engine's lag a house's shift carries the sim's own copies of the bodies it would enclose or that lie on its roof, and no others", async () => {
+    const { LagShifts } = await import("../../src/sim/heavyBackend");
+    const house = { ...exactHouse(), shift: null as { x: number; z: number } | null };
+    const hx = house.width / 2;
+    const roofY = IMPACT.slabTop + house.wallHeight + house.roofRise / 2;
+    const lag = new LagShifts();
+    // A 0.8 m box 0.5 m off the +X end wall; one whose centre the moved wall stops 0.2 m short
+    // of (its box overlaps it); one on the roof; one 10 m off.
+    const box = (x: number, y: number) => ({ pos: { x, y, z: 0 }, q: [0, 0, 0, 1], def: { dims: [0.8, 0.8, 0.8] } });
+    const beside = box(hx + 0.5, 1.2);
+    const straddled = box(hx + 2.2, 1.2);
+    const onRoof = box(0, roofY + 0.2);
+    const clear = box(hx + 10, 0.1);
+    // The house moves 2 m +X; the engine learns of it in step 20.
+    house.shift = { x: 2, z: 0 };
+    lag.sent(house, null, 20);
+    const moved = (p: ReturnType<typeof box>, n: number) => {
+      const q = { ...p, pos: { ...p.pos } };
+      lag.carry(q, n);
+      return q.pos.x - p.pos.x;
+    };
+    // A result from before step 20: the pieces it would enclose or that ride on it move with it.
+    expect(moved(beside, 15)).toBeCloseTo(2);
+    expect(moved(straddled, 15)).toBeCloseTo(2);
+    expect(moved(onRoof, 15)).toBeCloseTo(2);
+    expect(moved(clear, 15)).toBe(0);
+    // From step 20 on, the engine moved them itself.
+    expect(moved(beside, 20)).toBe(0);
+    lag.applied(20);
+    expect(moved(beside, 15)).toBe(0);
+  });
+
+  test("DEB-35: a house's shift carries the debris field's light pieces by the same rule: pushed ahead, on the roof, swept past inside; the rest stay", () => {
+    const house = { ...exactHouse(), shift: null as { x: number; z: number } | null };
+    const hx = house.width / 2;
+    const roofY = IMPACT.slabTop + house.wallHeight + house.roofRise / 2;
+    const field = new DebrisField(1);
+    const light = (x: number, y: number, settled = false) => {
+      const p = panel(x, y, 0);
+      p.def = sheet("Shingle", 0.4, 0.3, 0.02, 1.5);
+      p.resting = true;
+      p.rigid = false;
+      if (settled) field.settled.push(p);
+      else field.pieces.push(p);
+      return p;
+    };
+    // Lying 0.5 m off the +X end wall; on the roof; inside by the −X wall (the trailing wall
+    // passes it); settled 10 m off; settled on the slab mid-house (inside before and after).
+    const beside = light(hx + 0.5, 0.05);
+    const onRoof = light(0, roofY);
+    const trailing = light(-hx + 0.5, IMPACT.slabTop + 0.01);
+    const far = light(hx + 10, 0.01, true);
+    const mid = light(0, IMPACT.slabTop + 0.01, true);
+    const before = [beside, onRoof, trailing, far, mid].map((p) => p.pos.x);
+    house.shift = { x: 2, z: 0 };
+    field.carryShift(house as Building, null);
+    const moved = [beside, onRoof, trailing, far, mid].map((p, k) => p.pos.x - before[k]!);
+    expect(moved).toEqual([2, 2, 2, 0, 0]);
+    // None ends across the moved house's walls.
+    const mon = new PassThroughMonitor([house as Building]);
+    house.shift = null;
+    const was = [beside, onRoof, trailing].map((p, k) => ({ key: `p${k}`, source: "debris" as const, label: "t", pos: { x: before[k]!, y: p.pos.y, z: 0 } }));
+    mon.observe(0, was);
+    house.shift = { x: 2, z: 0 };
+    mon.observe(1 / 60, [beside, onRoof, trailing].map((p, k) => ({ key: `p${k}`, source: "debris" as const, label: "t", pos: p.pos })));
+    expect(mon.violations).toEqual([]);
+    expect(beside.resting).toBe(false); // free to settle again where it was pushed
+  });
+
   test("DEB-28: the debris field's sweep hands retired heavy pieces back to the wind and carries off any house's light rubble on the slab", () => {
     const house = exactHouse();
     const field = new DebrisField(1);
@@ -559,17 +628,20 @@ describe("Spec 04 v2.4 — heavy pieces snag on the ground", () => {
     // Pushed into the obstacle: it doesn't go.
     for (let i = 0; i < 30; i++) {
       b.applyImpulse({ x: 290 * 0.5, y: 0, z: 0 }, true);
+      h.moved();
       h.step(air(0), "open", (t += DT));
     }
     expect(p.pos.x).toBeLessThan(stopped! + 0.05);
     // Away from it: free.
     b.applyImpulse({ x: -290 * 5, y: 0, z: 0 }, true);
+    h.moved();
     t = run(h, air(0), 0.3, t);
     expect(p.pos.x).toBeLessThan(stopped! - 0.5);
     // Lifted clear, then pushed the first way: it goes (over the obstacle).
     const from = p.pos.x;
     b.setTranslation({ x: p.pos.x, y: 0.9, z: p.pos.z }, true);
     b.applyImpulse({ x: 290 * 8, y: 0, z: 0 }, true);
+    h.moved();
     run(h, air(0), 0.3, t);
     expect(p.pos.x).toBeGreaterThan(from + 1);
     h.dispose();
@@ -613,5 +685,40 @@ describe("Spec 04 v2.4 — interior walls fall as walls", () => {
         expect(vTop.x * wind.x + vTop.z * wind.z).toBeGreaterThan(0);
       }
     }
+  });
+});
+
+describe("Spec 04 v2.14 — a house that shifts carries what lies on it", () => {
+  test("DEB-35: a house shifting off its foundation carries a body on its roof, pushes one its walls would overlap, leaves one clear, and none ends inside it", () => {
+    const house = exactHouse();
+    const hx = house.width / 2;
+    const h = new HeavyDebris([house], () => [house], DT);
+    // On the roof: dropped onto the ridge, lying along it (box X along world X).
+    const onRoof = panel(0, 7, 0);
+    // Standing on its 2.4 m edge 0.5 m off the +X end wall, face to it (a flat one on the ground
+    // stays below the moved walls, which stand at the slab's height); and one lying 10 m off.
+    const beside = panel(hx + 0.5, 1.25, 0);
+    beside.q = UPRIGHT_X;
+    const clear = panel(hx + 12, 0.1, 0);
+    for (const p of [onRoof, beside, clear]) h.take(p, NOBODY, 0);
+    let t = run(h, air(0), 3);
+    for (const p of [onRoof, beside, clear]) expect(p.resting).toBe(true);
+    expect(onRoof.pos.y).toBeGreaterThan(3); // on the roof
+    const before = [onRoof, beside, clear].map((p) => ({ ...p.pos }));
+    // The anchorage fails: the house moves 2 m in +x (Spec 03, DOD 5).
+    house.shift = { x: 2, z: 0 };
+    house.rev++;
+    const mon = new PassThroughMonitor([house]);
+    for (let i = 0; i < Math.round(1 / DT); i++) {
+      h.step(air(0), "open", (t += DT));
+      mon.observe(t, [onRoof, beside, clear].map((p, k) => ({ key: `p${k}`, source: "debris" as const, label: p.def.label, pos: p.pos })));
+    }
+    expect(mon.violations).toEqual([]);
+    expect(onRoof.pos.x - before[0]!.x).toBeCloseTo(2, 0);
+    expect(onRoof.pos.y).toBeGreaterThan(3); // still on the roof
+    expect(beside.pos.x - before[1]!.x).toBeGreaterThan(1.4); // pushed ahead
+    expect(beside.pos.x).toBeGreaterThan(hx + 2); // outside the moved wall
+    expect(Math.hypot(clear.pos.x - before[2]!.x, clear.pos.z - before[2]!.z)).toBeLessThan(0.01);
+    h.dispose();
   });
 });

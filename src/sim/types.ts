@@ -90,6 +90,13 @@ export interface SimConfig {
   maxFrameDt: number;
   /** Generate the neighborhood (default true). Tests of the wind alone can turn it off. */
   buildings: boolean;
+  /** Trees (Spec 15): the town's (default on; off reproduces a treeless town, Phase 4–10 runs),
+   *  or, for explicit houses, trees on their lots by the lot rule (default off; the lab turns
+   *  them on, Spec 15 v1.5). */
+  trees?: boolean;
+  /** Explicit houses: the ones whose lots get trees (default all). Each lot draws its own, so
+   *  leaving one out changes no other. */
+  treeLots?: readonly number[];
   /** Validation runs: only the houses within this circle (SIM-10). */
   area?: { x: number; z: number; radius: number };
   /** Validation runs: where the tornado starts (default: its path centered on the origin). */

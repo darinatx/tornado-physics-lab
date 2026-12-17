@@ -15,25 +15,25 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BASE_CAPACITY, CLASS_FACTORS, DI2_DODS, PARTS, PART_CALIBRATION_DOD } from "../src/config/buildings";
-import type { Part } from "../src/config/buildings";
+import { BASE_CAPACITY, CLASS_FACTORS, CALIBRATED_PARTS, DI2_DODS, PART_CALIBRATION_DOD } from "../src/config/buildings";
+import type { CalibratedPart, Part } from "../src/config/buildings";
 
 /** What a round calibrates: the standard house's capacities (Pa) and the weak and strong class
  *  factors (–). A caps file holding only capacities (v2.5's format) leaves the factors as they are. */
 interface Calib {
-  base: Record<Part, number>;
-  weak: Partial<Record<Part, number>>;
-  strong: Partial<Record<Part, number>>;
+  base: Record<CalibratedPart, number>;
+  weak: Partial<Record<CalibratedPart, number>>;
+  strong: Partial<Record<CalibratedPart, number>>;
 }
 const readCalib = (file: string): Calib => {
-  const j = JSON.parse(readFileSync(file, "utf8")) as Calib | Record<Part, number>;
-  return "base" in j ? (j as Calib) : { base: j as Record<Part, number>, weak: { ...CLASS_FACTORS.weak }, strong: { ...CLASS_FACTORS.strong } };
+  const j = JSON.parse(readFileSync(file, "utf8")) as Calib | Record<CalibratedPart, number>;
+  return "base" in j ? (j as Calib) : { base: j as Record<CalibratedPart, number>, weak: { ...CLASS_FACTORS.weak }, strong: { ...CLASS_FACTORS.strong } };
 };
 const applyCalib = (c: Calib) => {
   Object.assign(BASE_CAPACITY, c.base);
   for (const cls of ["weak", "strong"] as const) {
-    const f = CLASS_FACTORS[cls] as Partial<Record<Part, number>>;
-    for (const k of Object.keys(f) as Part[]) delete f[k];
+    const f = CLASS_FACTORS[cls] as Partial<Record<CalibratedPart, number>>;
+    for (const k of Object.keys(f) as CalibratedPart[]) delete f[k];
     Object.assign(f, c[cls]);
   }
 };
@@ -169,7 +169,7 @@ if (mode === "run") {
     // Pressure ∝ speed²; damped (0.8) and clamped per round, since debris also reaches some DODs.
     const step = (target: number, got: number) => (Number.isFinite(got) ? Math.min(1.35, Math.max(0.75, Math.pow(target / got, 2 * 0.8))) : 0.8);
     const next: Calib = { base: { ...calib.base }, weak: { ...calib.weak }, strong: { ...calib.strong } };
-    for (const p of PARTS) {
+    for (const p of CALIBRATED_PARTS) {
       const d = PART_CALIBRATION_DOD[p];
       if (!d) continue;
       const r = DI2_DODS[d - 1]!;

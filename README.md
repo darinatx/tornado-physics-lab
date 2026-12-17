@@ -41,10 +41,23 @@ Fujita scale's damage indicator for one- and two-family homes. Failures cascade:
 3. The roof lifts off.
 4. Bearing walls lose their support and fall.
 
+Houses also carry what real ones have: truss or rafter roofs, porches, chimneys, brick
+veneer, gutters, an AC condenser, backyard fences, and their contents room by room (furniture,
+appliances, cabinets, and boxes of small goods that spill as fine debris). Each has its own
+engineering strength, fails by its own load, and adds to the debris.
+
 Each house gets a survey-style Degree of Damage and EF rating, the way a National Weather
 Service damage survey would rate it.
 
-**Structural detail zone.** Around a spot you pick, 30 houses are simulated member by member
+**Trees.** About 22,000 trees stand on the lots, along the streets and in the country around
+the town: mostly hardwoods with elliptical crowns, sized from Plains urban inventories. Wind
+strips their twigs and branches, then snaps trunks or uproots them on their root plates, by
+crown drag against trunk and root strength (ForestGALES), and the treefall pattern shows the
+tornado's swirl. Uprooted trees fall onto houses on their root plates, snapped tops fly, twigs
+and branches join the debris field, and the stands slow the wind near the ground as real
+neighborhoods do.
+
+**Structural detail zone.** Around a spot you pick, 12 houses are simulated member by member
 (studs, plates, rafters, sheathing, siding, windows) in a rigid-body engine
 ([Rapier](https://rapier.rs), running in web workers). They're held together by breakable
 connections such as nails, toe-nails, hurricane straps and anchor bolts. Nothing is
@@ -121,8 +134,9 @@ dissipation.
 - **Views:** jump to the Start view over the town, a storm chaser's view of the wall cloud, or
   views around and above the storm. **Hide instruments (H)** clears the screen.
 - **Structure lab:** a close-up bench for a few houses, using the same physics and renderer
-  as the town. Watch them come apart, inspect any member, set the ground roughness, and fire
-  debris at them with a launcher. Open it from the panel, or with `?lab` in the URL.
+  as the town, with every part and the contents built member by member (the town's detail
+  zone keeps the simpler frame-and-envelope houses, for speed). Watch them come apart, inspect
+  any member, set the ground roughness, and fire debris at them with a launcher. Open it from the panel, or with `?lab` in the URL.
 - **Wind tunnel:** one house in a scripted wind, hit by known debris, using exactly the
   town's code. Runs in seconds from the command line (`npm run tunnel`), so problems can
   be traced to one piece, one surface and one model.
@@ -203,7 +217,8 @@ if one is missing. Validation tests check results against published references, 
 
 ## Status and roadmap
 
-Development runs in phases, each ending with a demo and a sign-off. Phases 1–10 are done:
+Development runs in phases, each ending with a demo and a sign-off. Phases 1–10 are done, and
+Phase 11 has its preliminary sign-off:
 - the wind field and instruments;
 - houses with loads and damage;
 - flying debris;
@@ -214,11 +229,11 @@ Development runs in phases, each ending with a demo and a sign-off. Phases 1–1
 - the storm report: an EF-method damage survey beside the sim's true wind;
 - the parent supercell: its life cycle, LP, classic and HP storms, and a Doppler radar
   (reflectivity, velocity, correlation coefficient with the debris signature);
-- mobile friendly: phones and tablets by touch, with quality scaled to the device.
+- mobile friendly: phones and tablets by touch, with quality scaled to the device;
+- richer houses and trees: trusses, porches, chimneys, veneer, fences, room contents, and
+  trees that shed, snap and uproot (Phase 11; its validation runs alongside Phase 12).
 
 Up next:
-- **Richer houses and trees:** trusses, porches, chimneys, room contents, and trees that
-  snap and uproot.
 - **The storm steering the tornado:** its track and life cycle, damaging rear-flank winds,
   multi-vortex tornadoes, and debris lofted high into the storm, as real tornadoes do.
 - **More building types:** from mobile homes to skyscrapers.

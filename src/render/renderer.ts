@@ -2,6 +2,8 @@
  * Three.js renderer (Spec 06 v1.2). Reads snapshots; never writes sim state.
  */
 import * as THREE from "three";
+import { createTreeLayer } from "./trees";
+import type { TreeStand } from "../sim/trees";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { flyStep, followDelta, isTyping, keyEvent, lookStep, NO_KEYS, aimAtCore, keepsFollow, turnToward, releaseAll, startView, touchCameraStep } from "./cameraFly";
 import type { FlyKeys, TouchCameraStep, TurnKeys } from "./cameraFly";
@@ -25,6 +27,7 @@ import type { DetailView } from "../sim/detailBackend";
 import { createDebrisLayer, createSettledLayer } from "./debris";
 import { interpolateTornado } from "./interpolate";
 import { createDustLayer } from "./dust";
+import { createLeafLayer } from "./leaves";
 
 /** The town is laid out over ±CITY.extent/2 about the origin (src/sim/city.ts). */
 const TOWN_CENTER = { x: 0, z: 0 } as const;
@@ -119,6 +122,8 @@ export function createRenderer(
   getSettled: () => { pieces: readonly Piece[]; dropped: number; version: number } = () => ({ pieces: [], dropped: 0, version: 0 }),
   /** Detailed houses (Spec 09 slice B) and the detail spot, if any. */
   getDetail: () => { view: DetailView; spot: { x: number; z: number; r: number } | null } | null = () => null,
+  /** The town's trees (Spec 15), if any. */
+  getTrees: () => TreeStand | null = () => null,
   /** The tornado's mature core radius (m), for framing the start view (REND-17): while it spins
    *  up the core is wider than it will be. Defaults to the current radius. */
 ): SimRenderer {
@@ -147,6 +152,8 @@ export function createRenderer(
     rebuild: () => {
       // three.js re-uploads its textures and buffers; what lives in render targets is rebuilt
       dust.points.geometry.attributes.position!.needsUpdate = true;
+      leaves.points.geometry.attributes.position!.needsUpdate = true;
+      leaves.points.geometry.attributes.color!.needsUpdate = true;
       for (const cb of restoredCbs) cb();
     },
   });
@@ -178,6 +185,8 @@ export function createRenderer(
   // Houses.
   const houses = createHouseLayer();
   scene.add(houses.group);
+  const trees = createTreeLayer();
+  scene.add(trees.group);
   let damageColors = false;
 
   // Flying debris.
@@ -216,6 +225,9 @@ export function createRenderer(
   // Dust tracers.
   const dust = createDustLayer(RENDER.tracerCap, RENDER.tracerSize);
   scene.add(dust.points);
+  // Stripped leaves (Spec 15 v1.8, TREE-17).
+  const leaves = createLeafLayer(QUALITY_TIERS.high.leafCap);
+  scene.add(leaves.points);
 
   // Probe markers.
   const hoverRing = new THREE.Mesh(
@@ -395,6 +407,7 @@ export function createRenderer(
       env.ground.setRoughness(!!layers.roughness, curr.terrain, curr.tornado, curr.time);
       env.ground.setTrack(curr.groundTrack);
       houses.sync(getBuildings(), damageColors);
+      trees.sync(getTrees(), curr.time, damageColors);
       const det = getDetail();
       if (det) {
         detail.sync(det.view, damageColors);
@@ -427,6 +440,8 @@ export function createRenderer(
       // Tracers advance with sim time; a restart (time going backwards) clears them.
       if (!steady) dust.update(t, s, curr.terrain, curr.cloudBase);
       dust.points.visible = layers.tracers && !steady;
+      leaves.update(curr.time, trees.takeLeafLoss(), s, curr.terrain, curr.cloudBase);
+      leaves.points.visible = layers.debris;
 
       // Camera.
       if (!placed) {
@@ -574,6 +589,8 @@ export function createRenderer(
         renderer.setSize(host.clientWidth, host.clientHeight);
       }
       dust.setCap(q.dustCap);
+      leaves.setCap(q.leafCap);
+      trees.setDetail(q.treeDetail);
     },
     gpuBytes() {
       return gpuTally.bytes();

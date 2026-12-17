@@ -667,7 +667,8 @@ describe("Spec 09 — detail zone performance", () => {
     // Wind the other way: measured from the +x end.
     expect(windwardEdgeDistance(0, xs, -1, 12, 0.9)).toBeCloseTo(6, 9);
 
-    // A lab house in a rising wind: from a third of the rafters gone to two thirds, and half the
+    // A lab house in a rising wind (from 60 mph, below the first rafter failure as built,
+    // Spec 09 v0.24): from a third of the rafters gone to two thirds, and half the
     // walls down, within ~15 mph (DI 2: roof structure 122 → exterior walls 132 mph), from any
     // direction. (A ramp, stopped as soon as both happen: about a second.)
     for (const dir of [0, 30, 90]) {
@@ -678,7 +679,7 @@ describe("Spec 09 — detail zone performance", () => {
       let third = 0;
       let twoThirds = 0;
       let walls = 0;
-      for (let mph = 90; mph <= 220 && !(twoThirds && walls); mph += 2) {
+      for (let mph = 60; mph <= 220 && !(twoThirds && walls); mph += 2) {
         lab.setWind(mph, dir);
         for (let i = 0; i < 15; i++) lab.step();
         const gone = raf.filter((m) => !h.isAttached(m.id)).length / raf.length;

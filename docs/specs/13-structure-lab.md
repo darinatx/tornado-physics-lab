@@ -1,6 +1,6 @@
 # Spec 13 — Structure Lab (v2)
 
-Status: Approved (v1.1) — scope approved by the user 2026-11-25. Supersedes Spec 09's
+Status: Approved (v1.2) — scope approved by the user 2026-11-25. Supersedes Spec 09's
 "Structure lab (slice A)" section.
 
 ## Purpose
@@ -205,7 +205,9 @@ Decisions:
 - **Renderer:** the main renderer (Spec 06): the same camera keys and mouse (REND-14 to 17),
   layers, funnel, dust, debris, and the detailed houses' member view. "Follow tornado" is off
   by default. The start view frames the block; on a pass, it looks up the track from beyond
-  the block, as now.
+  the block, as now. With trees on the lots (Spec 15 v1.5), the start view turns about the
+  block (and rises, if it must) to the nearest view whose line to the block clears every
+  standing tree's crown and stem (LAB-21).
 - **Cutaway:** hides roof members that are still attached (view only), as now.
 - **Wind arrows** (option, off by default): the main simulator's ground-level wind arrows, the
   grid centered on the block (in town it follows the tornado).
@@ -219,7 +221,8 @@ Decisions:
   which colors that house's attached members by their highest connection utilization (green 0 →
   yellow → red 1), makes clicks on its members open the member inspector, and lists its
   connection failures in the card, newest first (house, wind, label, member, load > capacity);
-  "Hide" ends all three. Several houses can show it at once. There is no separate failure log
+  "Hide" ends all three; since clicks on the house then open the member inspector, the
+  inspector's card has the same "Hide component details" button. Several houses can show it at once. There is no separate failure log
   (neighbors' cards list what failed on them, as in town). In a pass the readout is the only
   box; in steady wind a wind box (10 m and roof wind, the lab's counts) takes its place.
 - **Member inspector** (lab houses in the stress view): click a member to see its kind, mass, and every
@@ -340,6 +343,9 @@ worker backends, as `src/main.ts` uses them.
 - **LAB-20**: Construction mix: a block of w weak, s standard and t strong houses has w + s + t
   houses (capped at 12), the first w weak, the next s standard and the last t strong; a house's
   spec and draws depend only on its seed, position in the grid and class.
+- **LAB-21**: Start view and trees: the start view's line from the camera to the block center
+  passes through no standing tree's crown or stem; with no tree in the way it is the plain
+  framing.
 - **LAB-08**: Launcher: a reference missile aimed at a pane hits that pane, in still air and in
   steady wind (its impact is in the record with the missile's mass, and its normal speed within
   5% of the standard's: the 10 m path arcs a few degrees). Missile presets match their standards' mass
@@ -378,6 +384,7 @@ worker backends, as `src/main.ts` uses them.
 
 ## Changelog
 
+- v1.2 (2026-12-14, Phase 11 slice C part 2b): the start view clears the lots' trees (LAB-21).
 - v1.1 (2026-11-26, BL-029): the mature pass's calm threshold 50 → 40 mph roof wind. Spec 03
   v2.5 calibrates houses on the EF scale's 10 m open basis, so component siding is weaker in
   local wind (428 Pa, was 633) and 8% of houses lost siding at 50 mph; 40 mph keeps the old

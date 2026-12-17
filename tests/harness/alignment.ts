@@ -10,6 +10,7 @@
  */
 import { AREAL_MASS } from "../../src/config/buildings";
 import { PRESETS } from "../../src/config/presets";
+import { DETAIL } from "../../src/config/structure";
 import type { Building } from "../../src/core/damage/types";
 import { windAt } from "../../src/core/wind/windField";
 import type { TornadoState } from "../../src/core/wind/types";
@@ -146,11 +147,14 @@ function countInner(spec: PatchSpec): number {
 }
 
 /** Run one patch on one model. */
-export async function runPatch(spec: PatchSpec, detail: boolean, opts: { soloWorlds?: boolean; engines?: number } = {}): Promise<PatchRun> {
+export async function runPatch(spec: PatchSpec, detail: boolean, opts: { soloWorlds?: boolean; engines?: number; level?: 1 | 2 } = {}): Promise<PatchRun> {
   const t0 = performance.now();
   const { p, start, end } = patchTornado(spec);
   await initRapier();
   detailOptions.worldPerHouse = !!opts.soloWorlds;
+  // The detail zone's house level (Spec 14), for this run only.
+  const level = DETAIL.level;
+  (DETAIL as { level: 1 | 2 }).level = opts.level ?? level;
   const inner = (b: { x: number; z: number }) => Math.hypot(b.x - spec.x, b.z - spec.z) <= (spec.compare ?? Infinity);
   const sim = createSim(
     { area: { x: spec.x, z: spec.z, radius: spec.radius }, start, ...(spec.compare ? { detailHouses: countInner(spec) } : {}) },
@@ -168,6 +172,7 @@ export async function runPatch(spec: PatchSpec, detail: boolean, opts: { soloWor
     }
   }
   detailOptions.worldPerHouse = false;
+  (DETAIL as { level: 1 | 2 }).level = level;
   const houses = sim.world.buildings.flatMap((b, i) => {
     if (!inner(b)) return [];
     const look = detail ? detailLook(sim, i) ?? componentLook(sim, i) : componentLook(sim, i);
@@ -185,7 +190,7 @@ export interface Paired {
 }
 
 /** The same patch on both models, matched house by house (peak wind from the component run). */
-export async function runPaired(spec: PatchSpec, opts: { soloWorlds?: boolean; engines?: number } = {}): Promise<Paired[]> {
+export async function runPaired(spec: PatchSpec, opts: { soloWorlds?: boolean; engines?: number; level?: 1 | 2 } = {}): Promise<Paired[]> {
   const c = await runPatch(spec, false);
   const d = await runPatch(spec, true, opts);
   return c.houses.map((h, k) => ({ id: h.id, cls: h.cls, peak: h.peak, component: h, detail: d.houses[k]! }));

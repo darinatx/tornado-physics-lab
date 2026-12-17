@@ -11,13 +11,18 @@ import type { ImpactTargets } from "./envelope";
 
 /** Half a piece's box extent along unit direction n (m). Box axes: X length, Y thickness, Z width. */
 export function halfExtentAlong(p: Piece, n: Vec3): number {
-  const [x, y, z, w] = p.q;
-  const ax = { x: 1 - 2 * (y * y + z * z), y: 2 * (x * y + w * z), z: 2 * (x * z - w * y) };
-  const ay = { x: 2 * (x * y - w * z), y: 1 - 2 * (x * x + z * z), z: 2 * (y * z + w * x) };
-  const az = { x: 2 * (x * z + w * y), y: 2 * (y * z - w * x), z: 1 - 2 * (x * x + y * y) };
-  const [L, W, T] = p.def.dims;
-  const d = (a: Vec3) => Math.abs(a.x * n.x + a.y * n.y + a.z * n.z);
-  return 0.5 * (d(ax) * L + d(ay) * T + d(az) * W);
+  const q = p.q;
+  const x = q[0];
+  const y = q[1];
+  const z = q[2];
+  const w = q[3];
+  const dims = p.def.dims;
+  // The piece's axes in the world (rows of its rotation), each dotted with n. (Scalars, no
+  // closure or objects per call: this runs for every piece near a slab every step.)
+  const dx = Math.abs((1 - 2 * (y * y + z * z)) * n.x + 2 * (x * y + w * z) * n.y + 2 * (x * z - w * y) * n.z);
+  const dy = Math.abs(2 * (x * y - w * z) * n.x + (1 - 2 * (x * x + z * z)) * n.y + 2 * (y * z + w * x) * n.z);
+  const dz = Math.abs(2 * (x * z + w * y) * n.x + 2 * (y * z - w * x) * n.y + (1 - 2 * (x * x + y * y)) * n.z);
+  return 0.5 * (dx * dims[0] + dy * dims[2] + dz * dims[1]);
 }
 
 /** Height of the ground under a piece (m): a slab top if its center is over one (nothing can

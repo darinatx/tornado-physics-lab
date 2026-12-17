@@ -92,7 +92,14 @@ function mul(a: Q, b: Q): Q {
  * Rapier doesn't keep pairs between them (slabs reaching into the ground cost ~6 ms per step
  * with nothing moving before). Moving pieces keep the default (everything).
  */
-export const FIXED_GROUPS = (0x0002 << 16) | 0x0001;
+export const FIXED_GROUPS = (0x0002 << 16) | 0x0005;
+/**
+ * A tree or top: everything but other trees (Spec 15 v1.7, decision 23). Crowns are porous and
+ * intermesh, and a falling tree already passes standing ones; two rigid hulls instead met as
+ * solids, and a tree uprooted inside a falling one's crown was pushed out at 10⁸ m/s (it hung
+ * Rapier). Fixed things include its bit in their filter.
+ */
+export const TREE_GROUPS = (0x0004 << 16) | 0xfffb;
 /**
  * How far a slab's collider reaches below the ground (m): a sheet sliding flat along the ground
  * would otherwise meet the slab's bottom edge right at the ground and slip under it.

@@ -78,6 +78,20 @@ export const STORM_FRAME = {
   refHeight: 1080,
 } as const;
 
+/** When the storm's grids are rebuilt (Spec 11 v1.6, STORM-19): once the fastest cloud could have
+ *  moved `lag` since the last rebuild. */
+export const STORM_BAKE = {
+  /** Fastest cloud motion in the storm model (m/s): anvil-level wind 28 m/s, mesocyclone ~28 m/s
+   *  and updraft 22 m/s (render/storm/simpleClouds.ts), ~36 m/s combined, rounded up. */
+  fastestCloud: 40,
+  /** Largest shift a grid may lag its parcels by (m): under half a cloud-layer pixel at the nearest
+   *  cloud of the chaser view (~1.5 mrad a pixel at 2–5 km: 3–7 m). */
+  lag: 2,
+  /** Most frames between rebuilds while the storm moves: a rebuild refreshes part of each grid, so
+   *  this bounds how stale its lighting gets (~0.13 s at 60 fps). */
+  maxEvery: 8,
+} as const;
+
 /** Phones and tablets (Spec 21): layout modes and touch sizing. */
 export const MOBILE = {
   /** Width at and above which the layout is Wide, today's desktop layout (CSS px; Spec 21). */
@@ -151,14 +165,29 @@ export const QUALITY_TIERS = {
     bakeEvery: 1,
     /** Dust tracers drawn at most (RENDER.tracerCap at High). */
     dustCap: 40_000,
+    /** Tree shapes: index into TREE_SHAPES (Spec 15 v1.6). */
+    treeDetail: 2,
+    /** Stripped-leaf tracers at most (Spec 15 v1.8, TREE-17). */
+    leafCap: 6000,
     /** Frame cost as a share of High's, for the frame test: the storm's GPU time per frame
      *  measured at a phone's size (750 × 1624 drawn at High) on a laptop GPU, Phase 10's
      *  profiling slice (High 19.9 ms, Medium 12.7, Low 9.9). Not measured on a phone. */
     costShare: 1,
   },
-  medium: { pixelRatioCap: 1.5, volumeScale: 0.25, marchSteps: 0.75, bakeEvery: 2, dustCap: 20_000, costShare: 0.64 },
-  low: { pixelRatioCap: 1, volumeScale: 0.18, marchSteps: 0.5, bakeEvery: 3, dustCap: 10_000, costShare: 0.5 },
+  medium: { pixelRatioCap: 1.5, volumeScale: 0.25, marchSteps: 0.75, bakeEvery: 2, dustCap: 20_000, treeDetail: 1, leafCap: 3000, costShare: 0.64 },
+  low: { pixelRatioCap: 1, volumeScale: 0.18, marchSteps: 0.5, bakeEvery: 3, dustCap: 10_000, treeDetail: 0, leafCap: 1500, costShare: 0.5 },
 } as const;
+
+/**
+ * Tree shapes by detail level (Spec 15 v1.6, decision 20): sides of the trunk, pine crown and
+ * root plate, and the hardwood crown's octahedron subdivisions. Level 2 is High (the shapes
+ * before v1.6); lower levels draw the same trees with fewer vertices (drawing choices, no source).
+ */
+export const TREE_SHAPES = [
+  { trunkSides: 4, crownDetail: 0, pineSides: 5, plateSides: 6 },
+  { trunkSides: 5, crownDetail: 1, pineSides: 6, plateSides: 7 },
+  { trunkSides: 6, crownDetail: 1, pineSides: 7, plateSides: 8 },
+] as const;
 
 /** The governor and frame test (Spec 21). */
 export const QUALITY = {

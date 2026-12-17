@@ -64,6 +64,8 @@ export interface LabSetup {
   /** Terrain (Spec 17): "auto" (default) = the roughness of the surroundings; a class = that
    *  class everywhere. */
   terrain?: TerrainClass | "auto";
+  /** Trees on the lots, by the town's lot rule (Spec 15 v1.5; default on). */
+  trees?: boolean;
 }
 
 export type LabWind =
@@ -113,6 +115,8 @@ export interface MemberInfo {
   house: number;
   member: number;
   kind: MemberKind;
+  /** A content's item name (Spec 14 v1.3). */
+  item?: string;
   mass: number;
   attached: boolean;
   /** Detail step the loads are from. */
@@ -187,6 +191,9 @@ export function blockClasses(setup: Pick<LabSetup, "houses" | "cls" | "mixCounts
   return list.slice(0, LAB.maxHouses);
 }
 
+/** A lab lot around its house (m): the block's lot spacing. */
+const LAB_LOT = { x0: -LAB.lotSpacing / 2, x1: LAB.lotSpacing / 2, z0: -LAB.lotSpacing / 2, z1: LAB.lotSpacing / 2 };
+
 export function labBlockSpecs(setup: Pick<LabSetup, "houses" | "cls" | "seed" | "specs" | "mixCounts">): HouseSpec[] {
   const classes = blockClasses(setup);
   const n = classes.length;
@@ -197,7 +204,7 @@ export function labBlockSpecs(setup: Pick<LabSetup, "houses" | "cls" | "seed" | 
     const x = ((i % cols) - (cols - 1) / 2) * LAB.lotSpacing;
     const z = (Math.floor(i / cols) - (rows - 1) / 2) * LAB.lotSpacing;
     const rng = createRng(mix(setup.seed, i, 1));
-    out.push({ ...randomHouseSpec(i, rng, x, z, 0, classes[i]), ...LAB_LAYOUT.house, drawSeed: mix(setup.seed, i, 2), ...setup.specs?.[i], id: i });
+    out.push({ ...randomHouseSpec(i, rng, x, z, 0, classes[i], LAB_LOT), ...LAB_LAYOUT.house, drawSeed: mix(setup.seed, i, 2), detailLevel: 2, ...setup.specs?.[i], id: i });
   }
   return out;
 }
@@ -444,6 +451,9 @@ export async function createLab(setupIn: LabSetup, windIn: LabWind, opts: LabOpt
       ...(opts.workers ? { heavy: (seed: number, _b: readonly Building[], dt: number) => createWorkerHeavy(seed, dt, houses) } : opts.heavy ? { heavy: opts.heavy } : {}),
       ...(model === "detail" ? { inspect: block } : {}),
       dispersion: setup.dispersion ?? true,
+      trees: setup.trees ?? true,
+      // Not on the donors' lots (far out of the scene, not drawn).
+      treeLots: [...block, ...ringIdx],
       inject: launcher.inject,
     },
     setup.seed,
@@ -585,6 +595,7 @@ export async function createLab(setupIn: LabSetup, windIn: LabWind, opts: LabOpt
         house,
         member,
         kind: m.kind,
+        ...(m.content ? { item: m.content.item } : {}),
         mass: m.mass,
         attached: attached(member),
         step: ins?.n ?? -1,

@@ -20,6 +20,8 @@ import { allFailures } from "./core/damage/building";
 import type { FailureRecord } from "./core/damage/types";
 import { msToMph } from "./core/wind/efScale";
 import { createRenderer } from "./render/renderer";
+import { clearView } from "./render/viewClear";
+import type { Vec3 } from "./core/math/vec";
 import type { MemberStyle } from "./render/detailLayer";
 import type { DebrisRecorder, DebrisRecording } from "./sim/debrisRecorder";
 import { createLab, roofWind, standoffFrom } from "./sim/lab";
@@ -41,8 +43,13 @@ const LABELS: Record<string, string> = {
   wallFrame: "wall frame", wallSheet: "wall sheathing", pane: "window", garageDoor: "garage door", rafterPair: "rafters",
   roofSheet: "roof sheathing", roofShingle: "shingles", gableFrame: "gable end", partition: "interior wall", door: "door",
   drywall: "wall drywall", trim: "window/door trim", siding: "vinyl siding", sillPlate: "sill plate", ceiling: "ceiling drywall", fascia: "fascia",
+  // Spec 14 (level 2).
+  veneer: "brick veneer", chimney: "chimney", porchRoof: "porch roof", porchBeam: "porch beam", porchPost: "porch post", groundSlab: "pad / stoop",
+  gutter: "gutter", downspout: "downspout", condenser: "AC condenser", fencePost: "fence post", fencePanel: "fence panel",
+  // Contents (Spec 14 v1.3).
+  cabinet: "cabinet", appliance: "appliance", furniture: "furniture", mattress: "mattress", fixture: "fixture", contentBox: "box of small contents",
 };
-const ROOF_KINDS = new Set(["rafterPair", "roofSheet", "roofShingle", "ceiling", "fascia"]);
+const ROOF_KINDS = new Set(["rafterPair", "roofSheet", "roofShingle", "ceiling", "fascia", "chimney"]);
 const DEG = Math.PI / 180;
 
 const app = document.getElementById("app")!;
@@ -59,6 +66,8 @@ const ui = {
   // Terrain (Spec 17): Auto follows the surroundings; a class overrides it.
   terrain: "auto" as NonNullable<LabSetup["terrain"]>,
   model: "detail" as NonNullable<LabSetup["model"]>,
+  // Trees on the lots (Spec 15 v1.5).
+  trees: true,
   seed: 3,
   // Donors are always built: the launcher's real members come from them (Spec 13 v0.4).
   donors: true,
@@ -114,6 +123,8 @@ const view = createRenderer(
   () => lab?.sim.debris.pieces ?? [],
   () => (lab ? { pieces: lab.sim.debris.settled, dropped: lab.sim.debris.settledDropped, version: lab.sim.debris.settledVersion } : { pieces: [], dropped: 0, version: 0 }),
   () => (lab ? { view: lab.sim.detail, spot: null } : null),
+  // Trees on the lots (Spec 15 v1.5).
+  () => lab?.sim.world.trees ?? null,
 );
 // Touch gestures on the view (Spec 21): pinch, twist, tilt, height, taps.
 bindTouch(app, view);
@@ -141,6 +152,13 @@ leftCol.appendChild(info);
 const memberCard = document.createElement("div");
 memberCard.className = "pin-dock member-card";
 memberCard.hidden = true;
+// Built once: its title and rows change every frame, but its buttons must stay the same
+// elements or a click (press and release on one element) never lands.
+memberCard.innerHTML = `<div class="pin-head"><span class="mc-title"></span><button type="button" class="pin-clear">×</button></div>
+  <button type="button" class="pin-act mc-hide">Hide component details</button>
+  <div class="mc-body"></div>`;
+const mcTitle = memberCard.querySelector<HTMLSpanElement>(".mc-title")!;
+const mcBody = memberCard.querySelector<HTMLDivElement>(".mc-body")!;
 leftCol.appendChild(memberCard);
 roughLegend = mountRoughnessLegend(leftCol);
 /** Each lab house's connection failures, newest first (shown in its component details). */
@@ -261,7 +279,7 @@ const MEMBER_MISSILES: [MemberKind, string][] = [
 
 // --- Build -----------------------------------------------------------------
 function setupNow(): LabSetup {
-  return { houses: ui.houses, cls: ui.cls, mixCounts: { weak: ui.nWeak, standard: ui.nStandard, strong: ui.nStrong }, surroundings: ui.surroundings, model: ui.model, seed: ui.seed, donors: ui.donors, density: ui.density, terrain: ui.terrain };
+  return { houses: ui.houses, cls: ui.cls, mixCounts: { weak: ui.nWeak, standard: ui.nStandard, strong: ui.nStrong }, surroundings: ui.surroundings, model: ui.model, seed: ui.seed, donors: ui.donors, density: ui.density, terrain: ui.terrain, trees: ui.trees };
 }
 /** In pass mode, has the user sent the tornado for this build? Until then the air is calm. */
 let sent = false;
@@ -328,8 +346,14 @@ async function build(r?: ReplaySpec, send = false): Promise<void> {
 
 function frameCamera(): void {
   const span = Math.ceil(Math.sqrt(ui.houses)) * LAB.lotSpacing;
+  // Past the lots' trees (Spec 13 v1.2, LAB-21): the block center, at eave height.
+  const stand = lab.sim.world.trees;
+  const setView = (eye: Vec3, target: Vec3) => {
+    const v = stand ? clearView(eye, target, { x: 0, y: 3, z: 0 }, stand.specs, (i) => stand.states[i]!.mode === "standing") : { eye, target };
+    view.setView(v.eye, v.target);
+  };
   if (lab.wind.kind === "steady") {
-    view.setView({ x: -22 - 0.6 * span, y: 12 + 0.45 * span, z: 26 + 0.8 * span }, { x: 0, y: 2.5, z: 0 });
+    setView({ x: -22 - 0.6 * span, y: 12 + 0.45 * span, z: 26 + 0.8 * span }, { x: 0, y: 2.5, z: 0 });
     return;
   }
   // Look back up the track from beyond the block, so the tornado approaches in view.
@@ -337,7 +361,7 @@ function frameCamera(): void {
   const v = Math.hypot(s.velocity.x, s.velocity.z) || 1;
   const dir = { x: s.velocity.x / v, z: s.velocity.z / v };
   const back = 70 + (ui.houses > 1 ? span : 0);
-  view.setView({ x: dir.x * back - dir.z * 20, y: 5, z: dir.z * back + dir.x * 20 }, { x: -dir.x * 10, y: 24, z: -dir.z * 10 });
+  setView({ x: dir.x * back - dir.z * 20, y: 5, z: dir.z * back + dir.x * 20 }, { x: -dir.x * 10, y: 24, z: -dir.z * 10 });
 }
 
 // --- Recording and files ---------------------------------------------------
@@ -414,6 +438,7 @@ const terrainCtl = tip(
   "How rough the ground is, which slows the wind near the ground. Auto works it out from the houses around the block, as in the town; the others set it everywhere, to test a house as if it stood in that terrain. A replay in its recorded wind keeps the recording's terrain.",
 );
 tip(fSetup.add(ui, "model", { "Detailed (members)": "detail", "Component (town model)": "component" }).name("Lab house model").onChange(() => void build()), "Compare the two house models in the same wind.");
+tip(fSetup.add(ui, "trees").name("Trees").onChange(() => void build()), "Trees on the lots, placed as the town places them. A tree that falls onto a lab house is part of its physics: its weight loads the members it lies on.");
 fSetup.add(ui, "seed", 1, 9999, 1).name("Seed").onFinishChange(() => void build());
 fSetup.add({ go: () => void build() }, "go").name("↻ Rebuild");
 
@@ -650,10 +675,20 @@ function updateMemberCard(): void {
       return `<div class="p-row"><b>${c.label}</b> → ${c.to < 0 ? "slab" : LABELS[c.toKind] ?? c.toKind}<br>${state}</div>`;
     })
     .join("");
-  memberCard.innerHTML = `<div class="pin-head"><span>${lab.block.length > 1 ? `House ${m.house + 1} · ` : ""}${LABELS[m.kind] ?? m.kind} #${m.member}</span><button type="button" class="pin-clear">×</button></div>
-    <div class="p-row">${m.mass.toFixed(1)} kg · ${m.attached ? `attached · highest utilization ${Math.round(m.utilization * 100)}%` : "loose"}</div>${rows || '<div class="p-row">No connections of its own (carried by others)</div>'}`;
-  memberCard.querySelector<HTMLButtonElement>(".pin-clear")!.onclick = () => (inspected = null);
+  const title = `${lab.block.length > 1 ? `House ${m.house + 1} · ` : ""}${m.item ?? LABELS[m.kind] ?? m.kind} #${m.member}`;
+  if (mcTitle.textContent !== title) mcTitle.textContent = title;
+  const body = `<div class="p-row">${m.mass.toFixed(1)} kg · ${m.attached ? `attached · highest utilization ${Math.round(m.utilization * 100)}%` : "loose"}</div>${rows || '<div class="p-row">No connections of its own (carried by others)</div>'}`;
+  if (mcBody.innerHTML !== body) mcBody.innerHTML = body;
 }
+memberCard.querySelector<HTMLButtonElement>(".pin-clear")!.onclick = () => (inspected = null);
+// While a house shows its component details a click picks a member, so its own card (with the
+// toggle) can't be reached: turn the view off from here (Spec 13).
+memberCard.querySelector<HTMLButtonElement>(".mc-hide")!.onclick = () => {
+  if (!inspected) return;
+  stressed.delete(inspected.house);
+  inspected = null;
+  applyStyle();
+};
 
 applyLayers();
 window.addEventListener("resize", () => view.resize(app.clientWidth, app.clientHeight));

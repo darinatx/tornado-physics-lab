@@ -7,7 +7,14 @@
 import RAPIER from "@dimforge/rapier3d-simd-compat";
 import { AIR_DENSITY, GRAVITY } from "../config/atmosphere";
 import { APC_TAU, CP, CPI, CP_FREESTANDING } from "../config/buildings";
-import { DETAIL, FRAMING_DRAG_CD, LUMBER, ROOF_MWFRS, SLAB_TOP } from "../config/structure";
+import { CONTENTS, DETAIL, FRAMING_DRAG_CD, LUMBER, PORCH, ROOF_MWFRS, SLAB_TOP } from "../config/structure";
+
+/** Half the porch roof's run out from the wall: its sheathing's along-slope half length (the
+ *  roof member's origin is on the wall face). */
+const PORCH_HALF_RUN = (m: { shapes: { size: [number, number, number] }[] }) => {
+  const deck = m.shapes[m.shapes.length - 1]!;
+  return (deck.size[2] / 2) * Math.cos(PORCH.pitch);
+};
 import { faceCp, faceNormal } from "../core/damage/loads";
 import { studCapacity, studMoment } from "../core/structure/studs";
 import type { Building } from "../core/damage/types";
@@ -20,16 +27,22 @@ import { attachedToSlab, groupsOf, solveLoadPath } from "../core/structure/loadp
 import type { Vec3 } from "../core/math/vec";
 import { msToMph } from "../core/wind/efScale";
 import { createRng } from "../core/math/rng";
-import { DEBRIS, sheet } from "../config/debris";
+import { DEBRIS, HEAVY, sheet } from "../config/debris";
 const DEBRIS_REST_SAMPLE = DEBRIS.restSampleHeight;
 import { bumpKick, flatten as flattenPiece, isSliding, stepPiece, supportHeight as supportHeightOf, wakeIfForced } from "../core/debris/piece";
 import { arrives, floorUnder, unbury } from "../core/impact/contact";
+import { slabHalf } from "../core/impact/envelope";
 import { glassThreshold } from "../core/impact/impact";
 import { FIXED_GROUPS, SLAB_DEPTH } from "./townColliders";
 import { IMPACT } from "../config/impacts";
 import type { Piece } from "../core/debris/piece";
+import type { HandIn } from "../core/debris/field";
 import { tableAt } from "../core/terrain/roughness";
 import type { Terrain } from "../core/terrain/roughness";
+import { bodyPlates as treePlates } from "../core/trees/debris";
+import type { TreeBody } from "../core/trees/debris";
+import { buildTreeBody } from "./treeBody";
+import type { BuiltTree } from "./treeBody";
 
 export interface StructureFailure {
   time: number;
@@ -65,6 +78,90 @@ export function initRapier(): Promise<void> {
 export const STRUCT_DT = 1 / 60;
 /** Cap on body spin (rad/s): real tumbling debris spins a few to ~30 rad/s. */
 const MAX_SPIN = 40;
+/**
+ * Would the wind tip a resting body over (a brick panel on its edge, a fence panel)? Overturning
+ * moment of the horizontal force at the center of mass about the lowest corner furthest
+ * downwind, against the weight's (less lift's) restoring moment about that corner. (The wind's
+ * resultant acts near the center of area, about the center of mass for these slabs.)
+ */
+function overturns(body: RAPIER.RigidBody, com: Vec3, F: Vec3, W: number): boolean {
+  const Fh = Math.hypot(F.x, F.z);
+  if (Fh < 1e-9) return false;
+  // Squat pieces (most rubble: boards and panels lying flat) slide before they could tip, and
+  // they're already checked for sliding: skip them without the corners (cached per pose).
+  if (!tippable(body, com)) return false;
+  const dx = F.x / Fh;
+  const dz = F.z / Fh;
+  let yMin = Infinity;
+  const corners: Vec3[] = [];
+  for (let i = 0; i < body.numColliders(); i++) {
+    const c = body.collider(i);
+    if (c.shape.type !== RAPIER.ShapeType.Cuboid) continue;
+    const he = (c.shape as RAPIER.Cuboid).halfExtents;
+    const t = c.translation();
+    const r = c.rotation();
+    const q: Q = [r.x, r.y, r.z, r.w];
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1])
+        for (const sz of [-1, 1]) {
+          const o = qrot(q, { x: sx * he.x, y: sy * he.y, z: sz * he.z });
+          const p = { x: t.x + o.x, y: t.y + o.y, z: t.z + o.z };
+          corners.push(p);
+          if (p.y < yMin) yMin = p.y;
+        }
+  }
+  if (!corners.length) return false;
+  // The pivot: the furthest downwind of the corners it rests on (within 2 cm of the lowest).
+  let reach = -Infinity;
+  for (const p of corners) if (p.y < yMin + 0.02) reach = Math.max(reach, (p.x - com.x) * dx + (p.z - com.z) * dz);
+  return Fh * (com.y - yMin) > Math.max(W - F.y, 0) * Math.max(reach, 0);
+}
+
+/** Bodies' tippability by pose: the body's position when judged, and the verdict. */
+const tipCache = new WeakMap<RAPIER.RigidBody, { x: number; y: number; z: number; tall: boolean }>();
+
+/**
+ * Could the body tip before it slides? Tipping needs F_h·h > (W − F_y)·reach while sliding
+ * hasn't (F_h < μ·(W − F_y)), so only if its smallest reach to a base corner, over the
+ * directions the wind could come from, is under μ times its center of mass's height above
+ * the base. Judged once per pose (resting bodies don't move): 16 directions.
+ */
+function tippable(body: RAPIER.RigidBody, com: Vec3): boolean {
+  const c = tipCache.get(body);
+  if (c && Math.abs(c.x - com.x) + Math.abs(c.y - com.y) + Math.abs(c.z - com.z) < 1e-3) return c.tall;
+  const pts: Vec3[] = [];
+  let y0 = Infinity;
+  for (let i = 0; i < body.numColliders(); i++) {
+    const col = body.collider(i);
+    if (col.shape.type !== RAPIER.ShapeType.Cuboid) continue;
+    const he = (col.shape as RAPIER.Cuboid).halfExtents;
+    const t = col.translation();
+    const r = col.rotation();
+    const q: Q = [r.x, r.y, r.z, r.w];
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1])
+        for (const sz of [-1, 1]) {
+          const o = qrot(q, { x: sx * he.x, y: sy * he.y, z: sz * he.z });
+          const p = { x: t.x + o.x, y: t.y + o.y, z: t.z + o.z };
+          pts.push(p);
+          if (p.y < y0) y0 = p.y;
+        }
+  }
+  let reach = Infinity;
+  for (let k = 0; k < 16; k++) {
+    const a = (k * Math.PI) / 8;
+    const dx = Math.cos(a);
+    const dz = Math.sin(a);
+    let r = -Infinity;
+    for (const p of pts) if (p.y < y0 + 0.02) r = Math.max(r, (p.x - com.x) * dx + (p.z - com.z) * dz);
+    reach = Math.min(reach, r);
+  }
+  // (A sixteenth of a turn off the worst direction: reach within cos(π/16) ≈ 2% of it.)
+  const tall = pts.length > 0 && reach * 0.98 < REST_FRICTION * (com.y - y0);
+  tipCache.set(body, { x: com.x, y: com.y, z: com.z, tall });
+  return tall;
+}
+
 /** Friction coefficient for loose pieces (wood on wood / ground), also set on every collider. */
 const REST_FRICTION = 0.6;
 /**
@@ -123,6 +220,19 @@ function colliderBox(c: RAPIER.Collider, margin: number): { center: Vec3; half: 
 const NO_HOUSES: readonly Building[] = [];
 
 /** A piece's hit on a house around the zone, for the sim (Spec 10 slice B). */
+export interface OpenedBox {
+  house: number;
+  pos: Vec3;
+  vel: Vec3;
+  mass: number;
+}
+
+/** A far light piece going on in the town's debris field (Spec 09 v0.22): `member` is its
+ *  first member (a fixed tiebreak for ordering). */
+export interface HandOff extends HandIn {
+  member: number;
+}
+
 export interface TownHit {
   house: number;
   plane: number;
@@ -138,12 +248,48 @@ export interface TownHit {
 const ZERO: Vec3 = Object.freeze({ x: 0, y: 0, z: 0 });
 
 const rot = (q: Q) => ({ x: q[0], y: q[1], z: q[2], w: q[3] });
+/** A light piece's sweep hit (the parts of Rapier's ColliderShapeCastHit it uses). */
+export interface LightHit {
+  collider: RAPIER.Collider;
+  time_of_impact: number;
+  normal1: Vec3;
+  witness1: Vec3;
+}
+
+/** Is a light piece near enough to a house that its step can meet something fixed there? */
+function closeToHouse(p: Piece, b: Building): boolean {
+  return Math.hypot(p.pos.x - b.x, p.pos.z - b.z) < Math.hypot(b.width, b.depth) / 2 + p.def.dims[0] + 3 && p.pos.y - supportHeightOf(p) < b.wallHeight + b.roofRise + 2;
+}
 
 /** The shared physics world. */
+/** A tree going back to the heavy world (Spec 15 v1.5): its piece, pose and velocity. */
+export interface TreeBack {
+  id: number;
+  pos: Vec3;
+  q: [number, number, number, number];
+  vel: Vec3;
+  angVel: Vec3;
+}
+
+/** A tree body in a structure world (Spec 15 v1.5): its debris piece and the house it fell on. */
+export interface TreeRec {
+  id: number;
+  house: DetailHouse;
+  tree: TreeBody;
+  built: BuiltTree;
+  plates: BodyPlate[];
+  /** Its pose has been sent once (a sleeping tree's isn't sent again). */
+  reported: boolean;
+}
+
 export class StructureWorld {
   readonly world: RAPIER.World;
   readonly events: RAPIER.EventQueue;
   readonly houses: DetailHouse[] = [];
+  /** Tree bodies by body handle (Spec 15 v1.5). */
+  readonly trees = new Map<number, TreeRec>();
+  /** A tree's contact with a member, held since (s) and last seen (step), by "body:collider". */
+  private readonly held = new Map<string, { since: number; step: number }>();
   /** Collider handle → owning house and member. */
   readonly owner = new Map<number, { house: DetailHouse; id: number }>();
   /** Body handle → creation time (impacts are ignored while a piece separates). */
@@ -165,6 +311,14 @@ export class StructureWorld {
   roofFactor = 1;
   /** Hits on stand-ins this step, for the sim to turn into impacts (Spec 10 slice B). */
   readonly townHits: TownHit[] = [];
+  /** Boxes of small contents that opened this step (Spec 14 v1.3), for the sim to scatter as
+   *  fines in the town's debris field: world position and velocity, and mass (kg). */
+  readonly opened: OpenedBox[] = [];
+  /** Hand far light pieces to the town's debris field (Spec 09 v0.22): on in the town's detail
+   *  zone only (the lab and the wind tunnel have no town field to take them). */
+  handOff = false;
+  /** Light pieces handed to the town's debris field this step (Spec 09 v0.22), in order. */
+  readonly handed: HandOff[] = [];
 
   /** Rigid bodies' contact episodes with stand-ins, by body handle (Spec 10 v0.18). */
   private readonly bodyContacts = new Map<number, { contact?: Piece["contact"] }>();
@@ -199,27 +353,67 @@ export class StructureWorld {
    * Sweep a light piece's box from `from` to where it is now against everything that doesn't
    * move: standing detailed houses, rubble, and the houses around the zone (Spec 10 v0.6).
    */
-  castLight(p: Piece, from: Vec3, q: Q = p.q): RAPIER.ColliderShapeCastHit | null {
+  castLight(p: Piece, from: Vec3, q: Q = p.q): LightHit | null {
     const d = { x: p.pos.x - from.x, y: p.pos.y - from.y, z: p.pos.z - from.z };
     if (d.x === 0 && d.y === 0 && d.z === 0) return null;
-    return this.world.castShape(from, rot(q), d, this.boxOf(p, 0), 0, 1, false, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground);
+    const rp = this.rawPos;
+    const rv = this.rawVel;
+    rp.x = from.x;
+    rp.y = from.y;
+    rp.z = from.z;
+    rv.x = d.x;
+    rv.y = d.y;
+    rv.z = d.z;
+    const rr = RAPIER.RotationOps.intoRaw(rot(q));
+    const w = this.world;
+    const h = w.broadPhase.raw.castShape(w.narrowPhase.raw, w.bodies.raw, w.colliders.raw, rp, rr, rv, this.rawOf(this.boxOf(p, 0)), 0, 1, false, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground.handle, undefined, undefined as unknown as Function);
+    rr.free();
+    if (!h) return null;
+    const n = h.normal1();
+    const wit = h.witness1();
+    const hit: LightHit = { collider: w.getCollider(h.colliderHandle()), time_of_impact: h.time_of_impact(), normal1: { x: n.x, y: n.y, z: n.z }, witness1: { x: wit.x, y: wit.y, z: wit.z } };
+    n.free();
+    wit.free();
+    h.free();
+    return hit;
+  }
+
+  /**
+   * Fixed colliders a box at a pose overlaps, by handle: the same query as World's
+   * intersectionsWithShape, made on Rapier's raw interface with reused arguments and no filter
+   * callback (slice C: the light pieces' sweeps and overlap tests were mostly wrapper cost).
+   * `each` returns false to stop.
+   */
+  private fixedAt(pos: Vec3, q: Q, box: RAPIER.Cuboid, each: (handle: number) => boolean): void {
+    const rp = this.rawPos;
+    rp.x = pos.x;
+    rp.y = pos.y;
+    rp.z = pos.z;
+    const rr = RAPIER.RotationOps.intoRaw(rot(q));
+    const w = this.world;
+    w.broadPhase.raw.intersectionsWithShape(w.narrowPhase.raw, w.bodies.raw, w.colliders.raw, rp, rr, this.rawOf(box), each, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground.handle, undefined, undefined as unknown as Function);
+    rr.free();
+  }
+  private readonly rawPos = RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 });
+  private readonly rawVel = RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 });
+  private readonly rawShapes = new Map<RAPIER.Cuboid, ReturnType<RAPIER.Cuboid["intoRaw"]>>();
+  private rawOf(box: RAPIER.Cuboid): ReturnType<RAPIER.Cuboid["intoRaw"]> {
+    let r = this.rawShapes.get(box);
+    if (!r) this.rawShapes.set(box, (r = box.intoRaw()));
+    return r;
   }
 
   /** The fixed collider a light piece's box (shrunk by 1 cm, so touching doesn't count)
    *  overlaps, if any (not its own house's while it is still tangled there). */
   overlappingFixed(p: Piece, pos: Vec3 = p.pos, q: Q = p.q): RAPIER.Collider | null {
-    let found: RAPIER.Collider | null = null;
+    let found = -1;
     const own = p.clearOfHouse ? null : this.ownerOfLight.get(p) ?? null;
-    this.world.intersectionsWithShape(
-      pos, rot(q), this.boxOf(p, 0.01),
-      (c) => {
-        if (own && this.owner.get(c.handle)?.house === own) return true;
-        found = c;
-        return false;
-      },
-      RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground,
-    );
-    return found;
+    this.fixedAt(pos, q, this.boxOf(p, 0.01), (c) => {
+      if (own && this.owner.get(c)?.house === own) return true;
+      found = c;
+      return false;
+    });
+    return found < 0 ? null : this.world.getCollider(found);
   }
 
   /** Is anything under this body: do its colliders, lowered 5 cm, touch anything else (the
@@ -243,14 +437,10 @@ export class StructureWorld {
   lightSupported(p: Piece): boolean {
     if (p.pos.y - supportHeightOf(p) < 0.03) return true;
     let hit = false;
-    this.world.intersectionsWithShape(
-      { x: p.pos.x, y: p.pos.y - 0.03, z: p.pos.z }, rot(p.q), this.boxOf(p, -0.02),
-      () => {
-        hit = true;
-        return false;
-      },
-      RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground,
-    );
+    this.fixedAt({ x: p.pos.x, y: p.pos.y - 0.03, z: p.pos.z }, p.q, this.boxOf(p, -0.02), () => {
+      hit = true;
+      return false;
+    });
     return hit;
   }
 
@@ -298,31 +488,45 @@ export class StructureWorld {
       }
       let clear = false;
       for (let k = 0; k < 40; k++) {
-        let hit: { col: RAPIER.Collider; c: RAPIER.ShapeContact; mine: RAPIER.Collider } | null = null;
+        let hit: { col: RAPIER.Collider; c: { normal1: Vec3 }; mine: RAPIER.Collider } | null = null;
         for (let i = 0; i < body.numColliders() && !hit; i++) {
           const mine = body.collider(i);
-          this.world.intersectionsWithShape(
-            mine.translation(), mine.rotation(), mine.shape,
-            (o) => {
-              if (o.handle === mine.handle || o.parent()?.handle === handle || o === this.ground) return true;
-              // Its own house (tangled where it tore off) and its own slab (Rapier keeps those
-              // contacts; the trouble is with other houses' fixed shapes).
-              if (this.owner.get(o.handle)?.house === house || o === house.slabCollider) return true;
-              const c = o.contactShape(mine.shape, mine.translation(), mine.rotation(), 0);
-              if (c && c.distance < -0.005) {
-                hit = { col: o, c, mine };
-                return false;
-              }
-              return true;
-            },
-            RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC,
-          );
+          // (Rapier's raw interface, one raw shape and pose per collider: slice C cost.)
+          const t = mine.translation();
+          const r = mine.rotation();
+          const rawShape = mine.shape.intoRaw();
+          const rp = this.rawPos;
+          rp.x = t.x;
+          rp.y = t.y;
+          rp.z = t.z;
+          const rr = RAPIER.RotationOps.intoRaw(r);
+          const w = this.world;
+          const slab = house.slabCollider;
+          w.broadPhase.raw.intersectionsWithShape(w.narrowPhase.raw, w.bodies.raw, w.colliders.raw, rp, rr, rawShape, (oh: number) => {
+            const o = w.getCollider(oh);
+            if (oh === mine.handle || o.parent()?.handle === handle) return true;
+            // Its own house (tangled where it tore off) and its own slab (Rapier keeps those
+            // contacts; the trouble is with other houses' fixed shapes).
+            if (this.owner.get(oh)?.house === house || (slab && oh === slab.handle)) return true;
+            const c = w.colliders.raw.coContactShape(oh, rawShape, rp, rr, 0);
+            if (!c) return true;
+            const deep = c.distance() < -0.005;
+            if (deep) {
+              const n = c.normal1();
+              hit = { col: o, c: { normal1: { x: n.x, y: n.y, z: n.z } }, mine };
+              n.free();
+            }
+            c.free();
+            return !deep;
+          }, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground.handle, undefined, undefined as unknown as Function);
+          rr.free();
+          rawShape.free();
         }
         if (!hit) {
           clear = true;
           break;
         }
-        const h = hit as { col: RAPIER.Collider; c: RAPIER.ShapeContact; mine: RAPIER.Collider };
+        const h = hit as { col: RAPIER.Collider; c: { normal1: Vec3 }; mine: RAPIER.Collider };
         const t = body.translation();
         // Back out the side it came from: the surface's normal toward where this collider was
         // before the step, if it was clear of the surface then; else toward where it last ended
@@ -392,28 +596,48 @@ export class StructureWorld {
   /** The house each light piece tore off (for its own-house exemption). */
   readonly ownerOfLight = new WeakMap<Piece, DetailHouse>();
 
-  /** A light piece's full box. */
-  lightBox(p: Piece): RAPIER.Cuboid {
-    return this.boxOf(p, 0);
+  /** The contact normal (on `col`, toward the piece) between a fixed collider and a light
+   *  piece's full box where it is now, or null: Collider.contactShape on the raw interface. */
+  lightContactNormal(col: RAPIER.Collider, p: Piece): Vec3 | null {
+    const rp = this.rawPos;
+    rp.x = p.pos.x;
+    rp.y = p.pos.y;
+    rp.z = p.pos.z;
+    const rr = RAPIER.RotationOps.intoRaw(rot(p.q));
+    const c = this.world.colliders.raw.coContactShape(col.handle, this.rawOf(this.boxOf(p, 0)), rp, rr, 0);
+    rr.free();
+    if (!c) return null;
+    const n = c.normal1();
+    const out = { x: n.x, y: n.y, z: n.z };
+    n.free();
+    c.free();
+    return out;
   }
 
   /** Does a light piece's box (shrunk by 1 cm, so touching doesn't count) overlap anything
    *  fixed, where it is now or at the given pose? */
   overlapsFixed(p: Piece, pos: Vec3 = p.pos, q: Q = p.q, only?: DetailHouse): boolean {
     let hit = false;
-    this.world.intersectionsWithShape(
-      pos, rot(q), this.boxOf(p, 0.01),
-      (c) => {
-        if (only && this.owner.get(c.handle)?.house !== only) return true; // keep looking
-        hit = true;
-        return false;
-      },
-      RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground,
-    );
+    this.fixedAt(pos, q, this.boxOf(p, 0.01), (c) => {
+      if (only && this.owner.get(c)?.house !== only) return true; // keep looking
+      hit = true;
+      return false;
+    });
     return hit;
   }
 
+  /** Query boxes by the piece's dims array and shrink (no key string per query, slice P). */
+  private readonly boxByDims = new WeakMap<object, Map<number, RAPIER.Cuboid>>();
   private boxOf(p: Piece, shrink: number): RAPIER.Cuboid {
+    let byShrink = this.boxByDims.get(p.def.dims);
+    const hit = byShrink?.get(shrink);
+    if (hit) return hit;
+    const shape = this.boxFor(p, shrink);
+    if (!byShrink) this.boxByDims.set(p.def.dims, (byShrink = new Map()));
+    byShrink.set(shrink, shape);
+    return shape;
+  }
+  private boxFor(p: Piece, shrink: number): RAPIER.Cuboid {
     const [L, W, T] = p.def.dims;
     const h = [L / 2, T / 2, W / 2].map((v) => Math.max(v - shrink, Math.min(v, 0.001)));
     const key = h.join(",");
@@ -467,6 +691,7 @@ export class StructureWorld {
     for (const h of live) h.checkGroups();
     this.phase = "aero";
     for (const h of live) h.aero(wind);
+    for (const h of live) h.treeAero(wind);
     for (const h of live) h.stepLight(wind);
 
     // Houses around moving pieces: build any this world doesn't have yet (Spec 10 v0.6).
@@ -522,27 +747,40 @@ export class StructureWorld {
         const town = this.townHouseOf.get(h);
         if (town && !arrives(this.bodyContact(ob.handle), town.index, this.townPlaneOf.get(h)!, this.time)) continue;
         const m = ob.mass();
+        // A tree hits as its stem or crown (Spec 15 v1.5).
+        const part = this.trees.get(ob.handle)?.built.parts.get(oc.handle);
         const he = (oc.shape as RAPIER.Cuboid).halfExtents;
-        const d = he ? [he.x * 2, he.y * 2, he.z * 2].sort((a, b) => b - a) : [1, 0.1, 0.05];
+        const d = part ? [...part.dims].sort((a, b) => b - a) : he ? [he.x * 2, he.y * 2, he.z * 2].sort((a, b) => b - a) : [1, 0.1, 0.05];
         const thin = d[2]! < 0.02;
         const o = this.owner.get(other);
-        this.recordTownHit(this.world.getCollider(h), oc.translation(), m, (e.totalForceMagnitude() * STRUCT_DT) / Math.max(m, 1e-6), d as [number, number, number], thin ? "sheet" : d[0]! > 4 * d[1]! ? "rod" : "compact", o ? o.house.framing.members[o.id]!.kind : "debris");
+        this.recordTownHit(this.world.getCollider(h), oc.translation(), m, (e.totalForceMagnitude() * STRUCT_DT) / Math.max(m, 1e-6), d as [number, number, number], part ? part.family : thin ? "sheet" : d[0]! > 4 * d[1]! ? "rod" : "compact", o ? o.house.framing.members[o.id]!.kind : part ? "tree" : "debris");
       }
+      // A tree's contact held past the impact loads at its full force (Spec 09 v0.23): its
+      // resting weight is a sustained load, not an impulse.
+      const tree = bodies.find((b) => b && this.trees.has(b.handle));
       for (const [h, sign] of pairs) {
         const o = this.owner.get(h);
         if (!o) continue;
         const m = o.house.framing.members[o.id]!;
+        let k = 1;
+        if (tree) {
+          const key = `${tree.handle}:${h}`;
+          const was = this.held.get(key);
+          const since = was && was.step >= this.stepCount - 1 ? was.since : this.time;
+          this.held.set(key, { since, step: this.stepCount });
+          if (this.time - since >= IMPACT_DURATION - 1e-9) k = 1 / soften;
+        }
         // Glass breaks by the hit's momentum (Spec 10 IMP-21): J = F·dt, p = J / (1 + e).
         if (m.kind === "pane" && o.house.isAttached(o.id)) {
           const other = this.world.getCollider(h === e.collider1() ? e.collider2() : e.collider1());
           const ob = other?.parent();
           if (ob && ob.isDynamic()) glassHits.push([o.house, o.id, (e.totalForceMagnitude() * STRUCT_DT) / 1.1, other!]);
         }
-        if (mag < 5 * m.mass * GRAVITY) continue;
-        // A hit on resting rubble brings it back to life.
+        if (mag * k < 5 * m.mass * GRAVITY) continue;
+        // A hit on resting rubble brings it back to life (a tree's held weight isn't a hit).
         const r = o.house.rubbleHandleOf(o.id);
-        if (r !== null) hitRubble.push([o.house, r]);
-        o.house.addContact(o.id, sign * dir.x, sign * dir.y, sign * dir.z);
+        if (r !== null && k === 1) hitRubble.push([o.house, r]);
+        o.house.addContact(o.id, sign * k * dir.x, sign * k * dir.y, sign * k * dir.z);
       }
     });
     for (const [h, r] of hitRubble) h.wakeRubble(r);
@@ -554,6 +792,7 @@ export class StructureWorld {
       const thin = om ? Math.min(...om.shapes.map((sh) => Math.min(...sh.size))) < 0.02 && (other.parent()?.numColliders() ?? 1) <= 3 : false;
       h.hitGlass(id, p, thin ? "sheet" : "compact");
     }
+    if (this.held.size && this.stepCount % 60 === 0) for (const [key, v] of this.held) if (v.step < this.stepCount - 1) this.held.delete(key);
     this.time += STRUCT_DT;
     this.stepCount++;
   }
@@ -686,6 +925,8 @@ export class DetailHouse {
   /** Loose bodies' plates (body frame) and masses, by body handle. */
   private readonly platesOf = new Map<number, BodyPlate[]>();
   private readonly massOf = new Map<number, number>();
+  /** Loose storage pieces' velocity last step (Spec 14 v1.4: a jump is an impact). */
+  private readonly prevVel = new Map<number, Vec3>();
   private readonly plateForces: Vec3[] = [];
   /** Light members flying on the Spec 04 debris model: the piece, the rotation from member to
    *  piece axes, and the member-local center of the piece's box. */
@@ -900,8 +1141,9 @@ export class DetailHouse {
 
   private isEnvelope(id: number): boolean {
     const m = this.framing.members[id]!;
-    // Lost shingles leave the deck in place, and interior walls and doors aren't envelope.
-    return m.area > 0 && m.kind !== "roofShingle" && m.kind !== "siding" && !(m.face < 0 && (m.kind === "partition" || m.kind === "door"));
+    // Lost shingles leave the deck in place, interior walls and doors aren't envelope, and
+    // neither are cladding (siding, veneer) or the parts outside the house (Spec 14).
+    return m.area > 0 && m.kind !== "roofShingle" && m.kind !== "siding" && m.kind !== "veneer" && !m.exposed && !(m.face < 0 && (m.kind === "partition" || m.kind === "door"));
   }
 
   /** Internal pressure coefficient from openings left by detached wall/roof members. */
@@ -935,7 +1177,7 @@ export class DetailHouse {
    * small elements; otherwise area-averaged (main-structure) pressures for the framing.
    * `apc` = outward push of the atmospheric pressure change (Pa) on every envelope member.
    */
-  attachedForces(local: boolean, w10: Vec3, apc = 0): Vec3[] {
+  attachedForces(local: boolean, w10: Vec3, apc = 0, windAt?: (id: number) => Vec3): Vec3[] {
     const b = this.building;
     const q = 0.5 * AIR_DENSITY * (w10.x * w10.x + w10.z * w10.z);
     const u = { x: w10.x, z: w10.z };
@@ -969,6 +1211,13 @@ export class DetailHouse {
     const edgeGap = 1.5 * LUMBER.spacing;
     const roofCp = (m: { pos: Vec3 }) => roofMwfrsCp(m.pos, ul, b.width, b.roofHeight, windwardEdgeDistance(m.pos.x, rafterXs, ul.x, b.width, edgeGap));
     const uh = wh > 1e-9 ? { x: ul.x / wh, y: 0, z: ul.z / wh } : null;
+    // Veneer still on each wall panel (m²): the sheathing behind it feels no wind (Spec 14).
+    const veneerOn = new Map<number, number>();
+    for (const m of f.members)
+      if (m.kind === "veneer" && this.attached[m.id] && m.panel !== undefined) veneerOn.set(m.panel, (veneerOn.get(m.panel) ?? 0) + m.area);
+    // (Against all the veneer the panel had: a share of it gone exposes that share.)
+    const sheathOn = new Map<number, number>();
+    if (f.features.veneer) for (const m of f.members) if (m.kind === "veneer" && m.panel !== undefined) sheathOn.set(m.panel, (sheathOn.get(m.panel) ?? 0) + m.area);
     // Interior walls still standing, by group (box action needs at least two).
     let coreStanding = 0;
     let otherStanding = 0;
@@ -978,8 +1227,56 @@ export class DetailHouse {
         else otherStanding++;
       }
     return f.members.map((m) => {
-      const g: Vec3 = { x: 0, y: -m.mass * GRAVITY, z: 0 };
+      // Veneer's weight bears on the foundation ledge, not on its ties (Spec 14).
+      const g: Vec3 = { x: 0, y: m.bears && this.attached[m.id] ? 0 : -m.mass * GRAVITY, z: 0 };
       if (!this.attached[m.id]) return g;
+      if (m.content) {
+        // Contents (Spec 14 v1.3): drag on the face the wind meets, reaching them in proportion
+        // to the exterior wall gone; the small interior room's contents feel only its doorway's
+        // flow while two of its walls stand.
+        if (wh < 1e-9 || wallLost <= 0) return g;
+        const reach = (wallLost / wallArea) * (m.content.core && coreStanding >= 2 ? CONTENTS.enclosed : 1);
+        const u2 = qrot(qconj(m.q), ul);
+        const A = m.content.dragArea;
+        const k = (q / (wh * wh)) * CONTENTS.cd * reach;
+        const fl = qrot(m.q, { x: k * A[0] * u2.x * Math.abs(u2.x), y: 0, z: k * A[2] * u2.z * Math.abs(u2.z) });
+        return { x: g.x + fl.x, y: g.y, z: g.z + fl.z };
+      }
+      if (m.exposed) {
+        // Outside the envelope (Spec 14): the wind at its own position.
+        const wl = windAt ? windAt(m.id) : w10;
+        const wlh = Math.hypot(wl.x, wl.z);
+        if (wlh < 1e-9) return g;
+        const ql = 0.5 * AIR_DENSITY * wlh * wlh;
+        const e = m.exposed;
+        if (m.kind === "porchRoof") {
+          // An attached canopy: roof suction on top, the front wall's pressure underneath
+          // (the overhang rule, Spec 02), on the house's reference wind.
+          const top = (local ? CP.deckField : CP.roofAverage) * this.sw.roofFactor;
+          const pf = pressureForce(q * (top - cpFace[3]!), m.normal, m.area);
+          return { x: g.x + pf.x, y: g.y + pf.y, z: g.z + pf.z };
+        }
+        if (e.freeWall) {
+          const nw = qrot(this.houseQ, m.normal);
+          const c = (wl.x * nw.x + wl.z * nw.z) / wlh;
+          const pf = pressureForce(-ql * CP_FREESTANDING * c, m.normal, m.area);
+          return { x: g.x + pf.x, y: g.y + pf.y, z: g.z + pf.z };
+        }
+        if (e.drag && e.dragArea && (!e.whenOpen || open)) {
+          const ul2 = qrot(qconj(this.houseQ), { x: wl.x / wlh, y: 0, z: wl.z / wlh });
+          const u2 = qrot(qconj(m.q), ul2);
+          const A = e.dragArea;
+          const k = ql * e.drag;
+          const fl = qrot(m.q, { x: k * A[0] * u2.x * Math.abs(u2.x), y: k * A[1] * u2.y * Math.abs(u2.y), z: k * A[2] * u2.z * Math.abs(u2.z) });
+          return { x: g.x + fl.x, y: g.y + fl.y, z: g.z + fl.z };
+        }
+        return g;
+      }
+      if (m.kind === "veneer") {
+        // Drained, vented air space behind it: outside pressure only, as siding.
+        const pf = pressureForce(q * cpFace[m.face]!, m.normal, m.area);
+        return { x: g.x + pf.x, y: g.y + pf.y, z: g.z + pf.z };
+      }
       if (m.area <= 0) {
         // Exposed framing in an opened-up house: drag on its lumber.
         if (!open || !uh || (m.kind !== "wallFrame" && m.kind !== "rafterPair" && m.kind !== "gableFrame")) return g;
@@ -1034,6 +1331,8 @@ export class DetailHouse {
             return a + (this.attached[s] && f.members[s]!.kind === "siding" ? f.members[s]!.area : 0);
           }, 0);
           area = Math.max(m.area - covered, 0);
+          // …and only where the veneer over its panel is gone.
+          if (m.panel !== undefined && sheathOn.size) area *= Math.max(0, 1 - (veneerOn.get(m.panel) ?? 0) / (sheathOn.get(m.panel) ?? Infinity));
           if (area <= 0) return g;
         }
         net = q * (cpFace[m.face]! - cpi) - apc; // + pushes in; APC pushes out
@@ -1245,6 +1544,8 @@ export class DetailHouse {
     for (let i = 0; i < body.numColliders(); i++) {
       let ok = true;
       world.contactPairsWith(body.collider(i), (other) => {
+        // (Rapier lists every pair; once one says no, the rest can't change the answer.)
+        if (!ok) return;
         const p = other.parent();
         if (!p || p.handle === body.handle) return;
         // Leaning on a standing house: stays a body, so its weight keeps loading the structure
@@ -1329,8 +1630,10 @@ export class DetailHouse {
     // 30 Hz like the component model (wind loads change over tenths of a second), houses on
     // alternate steps; at once when something hits it (an impact lasts one step).
     if (!impact && (this.sw.stepCount + this.building.id) % DETAIL.solveEvery !== 0) return;
-    const local = this.attachedForces(true, w10, this.apc);
-    const avg = this.attachedForces(false, w10, this.apc);
+    // Parts outside the envelope feel the wind where they stand (Spec 14).
+    const windAt = this.exposedWind(wind);
+    const local = this.attachedForces(true, w10, this.apc, windAt);
+    const avg = this.attachedForces(false, w10, this.apc, windAt);
     if (impact) {
       const inv = qconj(this.houseQ);
       for (const m of this.framing.members) {
@@ -1367,10 +1670,68 @@ export class DetailHouse {
         if (this.intact[c] && (from.kind === "rafterPair" || from.kind === "gableFrame")) this.fail(c, s.M, as);
       }
     }
-    if (failed.length || broken.length) {
+    // A porch roof that lost its outer support hangs off its ledger (Spec 14).
+    const pried = this.porchCantilever(avg, failed.map(([c]) => c));
+    if (failed.length || broken.length || pried.length) {
       for (const [c, load] of failed) this.fail(c, load);
+      for (const [c, load, cap] of pried) this.fail(c, load, { label: "Porch ledger (prying)", capacity: cap });
       this.detach();
     }
+  }
+
+  /**
+   * Porch roof as a cantilever (Spec 14): once its beam has no standing post (or its rafters
+   * have let go of the beam), the roof and beam hang off the ledger, which resists the moment
+   * of their weight and uplift only by its fasteners' withdrawal over the ledger's depth.
+   * Returns the ledger connections that pry off, with the moment and its capacity.
+   */
+  private porchCantilever(forces: Vec3[], failing: readonly number[]): [number, number, number][] {
+    const f = this.framing;
+    if (!f.features.porch) return [];
+    const gone = new Set(failing);
+    const holds = (c: number) => this.intact[c] && !gone.has(c);
+    const out: [number, number, number][] = [];
+    for (const roof of f.members) {
+      if (roof.kind !== "porchRoof" || !this.attached[roof.id]) continue;
+      const sup = f.supportsOf[roof.id]!;
+      const toBeam = sup.find((c) => f.members[f.connections[c]!.to]?.kind === "porchBeam");
+      const ledger = sup.filter((c) => c !== toBeam && holds(c));
+      if (!ledger.length) continue;
+      const beam = toBeam !== undefined ? f.connections[toBeam]!.to : -1;
+      const beamHolds = beam >= 0 && this.attached[beam] && f.supportsOf[beam]!.some(holds);
+      if (toBeam !== undefined && holds(toBeam) && beamHolds) continue;
+      // Hanging: the roof's vertical load (and the beam's, if still nailed to it) about the
+      // ledger, at their horizontal distance from the wall (local −Z is out from the front).
+      const wallZ = roof.pos.z;
+      let M = 0;
+      const arm = (id: number) => Math.abs(f.members[id]!.pos.z - wallZ) + (id === roof.id ? PORCH_HALF_RUN(f.members[id]!) : 0);
+      M += forces[roof.id]!.y * arm(roof.id);
+      if (toBeam !== undefined && holds(toBeam) && beam >= 0 && this.attached[beam]) M += forces[beam]!.y * arm(beam);
+      const withdraw = ledger.reduce((a, c) => {
+        const con = f.connections[c]!;
+        const lags = con.label === "Porch ledger lags";
+        return a + con.capacity * (lags ? PORCH.lagWithdrawN / PORCH.lagShearN : PORCH.ledgerNailWithdrawN / PORCH.ledgerNailShearN);
+      }, 0);
+      const cap = withdraw * PORCH.ledgerLever;
+      if (Math.abs(M) > cap) for (const c of ledger) out.push([c, Math.abs(M), cap]);
+    }
+    return out;
+  }
+
+  /** The wind at each attached exposed member's centre (world → house axes as `at` gives). */
+  private exposedWind(wind: WindSource): ((id: number) => Vec3) | undefined {
+    const f = this.framing;
+    let any = false;
+    const w: (Vec3 | undefined)[] = [];
+    const b = this.building;
+    const c = Math.cos(b.yaw);
+    const s = Math.sin(b.yaw);
+    for (const m of f.members) {
+      if (!m.exposed || !this.attached[m.id]) continue;
+      any = true;
+      w[m.id] = wind.at({ x: b.x + m.pos.x * c + m.pos.z * s, y: m.pos.y, z: b.z - m.pos.x * s + m.pos.z * c });
+    }
+    return any ? (id) => w[id] ?? { x: 0, y: 0, z: 0 } : undefined;
   }
 
   /**
@@ -1631,6 +1992,7 @@ export class DetailHouse {
   private removeBody(body: RAPIER.RigidBody): void {
     this.platesOf.delete(body.handle);
     this.massOf.delete(body.handle);
+    this.prevVel.delete(body.handle);
     for (let i = 0; i < body.numColliders(); i++) this.sw.owner.delete(body.collider(i).handle);
     this.sw.bornAt.delete(body.handle);
     this.sw.forgetBody(body.handle);
@@ -1674,7 +2036,8 @@ export class DetailHouse {
           this.plateForces,
         );
         const W = M * GRAVITY;
-        if (F.y >= W || Math.hypot(F.x, F.z) >= REST_FRICTION * (W - F.y)) wake.push(handle);
+        const Fh = Math.hypot(F.x, F.z);
+        if (F.y >= W || Fh >= REST_FRICTION * (W - F.y) || overturns(body, tr, F, W)) wake.push(handle);
       }
       for (const h of wake) this.wakeRubble(h);
     }
@@ -1698,6 +2061,26 @@ export class DetailHouse {
           this.bodyOf[id] = null;
         }
         continue;
+      }
+      // A storage piece hit hard (its velocity jumped by more than openSpeed in one step) spills
+      // its goods (Spec 14 v1.4); a box is all goods and goes.
+      if (group.length === 1 && this.framing.members[group[0]!]!.content?.goods) {
+        const prev = this.prevVel.get(handle);
+        this.prevVel.set(handle, { x: lv.x, y: lv.y, z: lv.z });
+        if (prev && Math.hypot(lv.x - prev.x, lv.y - prev.y, lv.z - prev.z) > CONTENTS.box.openSpeed) {
+          const id = group[0]!;
+          if (this.spill(id, tr, lv)) {
+            this.groupBodies.delete(handle);
+            this.removeBody(body);
+            this.bodyOf[id] = null;
+            continue;
+          }
+          // Lighter now: its colliders carry the frame's mass only.
+          const m = this.framing.members[id]!;
+          const n = body.numColliders();
+          for (let k = 0; k < n; k++) body.collider(k).setMass(m.mass / n);
+          this.massOf.delete(handle);
+        }
       }
       // A light piece (a member or small chunk), clear of the house: hand it to the Spec 04
       // debris model.
@@ -1759,7 +2142,7 @@ export class DetailHouse {
       // for less only makes the solver re-settle it every step (visible trembling).
       if (asleep) {
         const W = M * GRAVITY;
-        if (F.y < W && Math.hypot(F.x, F.z) < REST_FRICTION * (W - F.y)) continue;
+        if (F.y < W && Math.hypot(F.x, F.z) < REST_FRICTION * (W - F.y) && !overturns(body, tr, F, W)) continue;
       }
       for (let i = 0; i < plates.length; i++) this.aeroForce[plates[i]!.id] = forces[i]!;
       // Wake only a sleeping piece the wind can move: waking resets Rapier's sleep timer, so
@@ -1884,6 +2267,29 @@ export class DetailHouse {
   }
 
   /** Step the house's light pieces on the Spec 04 model (no turbulence, ground contact only). */
+  /**
+   * Spill member `id`'s goods as fines (Spec 14 v1.4), at its place and speed: the sim launches
+   * them in the town's debris field. True when nothing is left of it (a box): it's lost here.
+   */
+  private spill(id: number, pos: Vec3, vel: Vec3): boolean {
+    const m = this.framing.members[id]!;
+    const goods = m.content!.goods!;
+    this.sw.opened.push({ house: this.building.id, pos: { x: pos.x, y: pos.y, z: pos.z }, vel: { x: vel.x, y: Math.max(vel.y, 0), z: vel.z }, mass: goods });
+    m.content!.goods = 0;
+    if (m.mass - goods > 0.5) {
+      m.mass -= goods;
+      return false;
+    }
+    this.lost[id] = true;
+    this.lostMembers++;
+    this.lostWhy["opened (fines)"] = (this.lostWhy["opened (fines)"] ?? 0) + 1;
+    return true;
+  }
+
+  /** The houses around the light piece being stepped (no closure per piece: slice C). */
+  private nearNow: readonly Building[] = NO_HOUSES;
+  private readonly nearTargets = { near: (): readonly Building[] => this.nearNow };
+
   stepLight(wind: WindSource): void {
     this.lightChanged.length = 0;
     this.lightMoved.length = 0;
@@ -1910,20 +2316,39 @@ export class DetailHouse {
       // or another's) or the ground.
       this.sw.ensureTown?.(p.pos.x, p.pos.z);
       const near = this.sw.townNear?.(p.pos.x, p.pos.z) ?? NO_HOUSES;
-      const targets = { near: () => near };
+      this.nearNow = near;
+      const targets = this.nearTargets;
       const floor = this.onSlab(p.pos) && p.pos.y - supportHeightOf(p) >= SLAB_TOP - 0.05 ? SLAB_TOP : near.length ? floorUnder(p, targets) : this.onSlab(p.pos) ? SLAB_TOP : 0;
       const from = { x: p.pos.x, y: p.pos.y, z: p.pos.z };
       const qFrom: Q = [p.q[0], p.q[1], p.q[2], p.q[3]];
+      const holds = lp.members.length === 1 && !!this.framing.members[lp.members[0]!]!.content?.goods;
+      const v0 = holds ? Math.hypot(p.vel.x, p.vel.y, p.vel.z) : 0;
+      const wasGrounded = p.grounded;
       p.pos.y -= floor;
       // On the ground it feels the wind just above it (Spec 04 v1.6).
       stepPiece(p, wind.at({ x: p.pos.x, y: (p.grounded ? Math.max(p.pos.y, DEBRIS_REST_SAMPLE) : p.pos.y) + floor, z: p.pos.z }), STRUCT_DT);
+      // A box of small contents that lands hard opens: its contents go on as fines in the
+      // town's debris field (Spec 14 v1.3), and the box is gone from this house.
+      if (holds && !wasGrounded && p.grounded && v0 > CONTENTS.box.openSpeed) {
+        p.pos.y += floor;
+        const id = lp.members[0]!;
+        if (this.spill(id, p.pos, p.vel)) {
+          this.light.delete(key);
+          this.lightOf.delete(id);
+          this.lightChanged.push(id);
+          continue;
+        }
+        p.def = { ...p.def, mass: this.framing.members[id]!.mass };
+        p.pos.y -= floor;
+      }
       // Rough ground (Spec 04 v1.7): bumps hop sliding pieces into the wind.
       if (isSliding(p)) bumpKick(p, Math.hypot(p.vel.x, p.vel.z) * STRUCT_DT, tableAt(DEBRIS.bumpSpacing, this.sw.terrain, p.pos.x, p.pos.z), this.rng);
       p.pos.y += floor;
       // Anything standing in the way (houses, rubble, other slabs): stop at it and bounce.
       // (Only near a house: in open air there is nothing to hit, and the sweep costs a query.)
-      const close = (b: Building) => Math.hypot(p.pos.x - b.x, p.pos.z - b.z) < Math.hypot(b.width, b.depth) / 2 + p.def.dims[0] + 3 && p.pos.y - supportHeightOf(p) < b.wallHeight + b.roofRise + 2;
-      if (close(this.building) || near.some(close)) this.blockLight(p, from, qFrom);
+      let close = closeToHouse(p, this.building);
+      for (let i = 0; !close && i < near.length; i++) close = closeToHouse(p, near[i]!);
+      if (close) this.blockLight(p, from, qFrom);
       if (near.length) unbury(p, targets);
       this.holdStill(lp, wind);
       for (const id of lp.members) this.lightChanged.push(id);
@@ -1936,8 +2361,62 @@ export class DetailHouse {
         }
         this.lostMembers += lp.members.length;
         this.lostWhy["left the area"] = (this.lostWhy["left the area"] ?? 0) + lp.members.length;
-      }
+      } else if (this.sw.handOff && !p.resting && this.farFromGroup(p)) this.handOff(key, lp);
     }
+  }
+
+  /** Is a light piece more than DETAIL.handOffClearM outside every detailed house of its group
+   *  (Spec 09 v0.22)? */
+  private farFromGroup(p: Piece): boolean {
+    for (const h of this.sw.houses) {
+      const b = h.building;
+      const r = Math.hypot(b.width, b.depth) / 2 + DETAIL.handOffClearM;
+      const dx = p.pos.x - b.x;
+      const dz = p.pos.z - b.z;
+      if (dx * dx + dz * dz <= r * r) return false;
+    }
+    return true;
+  }
+
+  /** Pieces handed off so far, by member kind (one in DETAIL.handOffKeep goes on). */
+  private readonly handOffCount = new Map<string, number>();
+
+  /**
+   * A far light piece leaves the zone (Spec 09 v0.22): the first of every DETAIL.handOffKeep of
+   * this house's handed-off pieces of its member kind goes on in the town's debris field standing
+   * for that many; the rest end here. Its members are lost to the house either way.
+   */
+  private handOff(key: number, lp: LightPiece): void {
+    const p = lp.piece;
+    const first = lp.members[0]!;
+    const m0 = this.framing.members[first]!;
+    const n = this.handOffCount.get(m0.kind) ?? 0;
+    this.handOffCount.set(m0.kind, n + 1);
+    if (n % DETAIL.handOffKeep === 0) {
+      const goods = lp.members.length === 1 ? m0.content?.goods : undefined;
+      this.sw.handed.push({
+        member: first,
+        def: p.def,
+        pos: { ...p.pos },
+        vel: { ...p.vel },
+        q: [p.q[0], p.q[1], p.q[2], p.q[3]],
+        spin: p.spin,
+        liftRoll: p.liftRoll,
+        gust: { ...p.gust },
+        represents: DETAIL.handOffKeep,
+        ...(goods ? { goods } : {}),
+        ...(p.grounded ? { grounded: true } : {}),
+        color: p.color,
+        source: this.building.id,
+      });
+    }
+    this.light.delete(key);
+    for (const id of lp.members) {
+      this.lightOf.delete(id);
+      this.lost[id] = true;
+    }
+    this.lostMembers += lp.members.length;
+    this.lostWhy["to the town field"] = (this.lostWhy["to the town field"] ?? 0) + lp.members.length;
   }
 
   /**
@@ -2037,8 +2516,8 @@ export class DetailHouse {
     if (!sw.overlappingFixed(p, from, qFrom)) {
       p.pos = { ...from };
       p.q = qFrom;
-      const c = over.contactShape(sw.lightBox(p), p.pos, rot(p.q), 0);
-      if (c) this.bounceLight(p, c.normal1);
+      const n = sw.lightContactNormal(over, p);
+      if (n) this.bounceLight(p, n);
       return;
     }
     for (let k = 0; k < 40; k++) {
@@ -2046,8 +2525,8 @@ export class DetailHouse {
       if (!col) break;
       // (Pushed out, never below the ground.)
       p.pos.y = Math.max(p.pos.y, supportHeightOf(p));
-      const c = col.contactShape(sw.lightBox(p), p.pos, rot(p.q), 0);
-      const n = sw.outward(col, c ? c.normal1 : { x: 0, y: 1, z: 0 }, p.pos);
+      const cn = sw.lightContactNormal(col, p);
+      const n = sw.outward(col, cn ?? { x: 0, y: 1, z: 0 }, p.pos);
       p.pos = { x: p.pos.x + n.x * 0.01, y: p.pos.y + n.y * 0.01, z: p.pos.z + n.z * 0.01 };
       const vn = p.vel.x * n.x + p.vel.y * n.y + p.vel.z * n.z;
       if (vn < 0) p.vel = { x: p.vel.x - vn * n.x, y: p.vel.y - vn * n.y, z: p.vel.z - vn * n.z };
@@ -2067,10 +2546,99 @@ export class DetailHouse {
     return Math.abs(l.x) < (b.width + td) / 2 && Math.abs(l.z) < (b.depth + td) / 2;
   }
 
-  /** Loose bodies and light pieces still moving. */
+  /** Tree bodies that fell or were thrown onto this house (Spec 15 v1.5), by body handle. */
+  readonly trees = new Map<number, TreeRec>();
+  /** Trees laid as it froze: [piece id, px, py, pz, qx, qy, qz, qw] × k, until collected. */
+  readonly laid: number[] = [];
+  private treeTick = 0;
+
+  /** A tree body in this house's world: debris piece `id`, at its pose. */
+  addTree(id: number, tree: TreeBody, pose: { pos: Vec3; q: readonly [number, number, number, number]; vel: Vec3; angVel: Vec3 }): void {
+    const built = buildTreeBody(this.sw.world, tree, pose, { friction: REST_FRICTION, restitution: 0.1, softCcd: SOFT_CCD_M, threshold: 500, hooks: false, joint: "impulse" });
+    const rec: TreeRec = { id, house: this, tree, built, plates: treePlates(tree), reported: false };
+    this.trees.set(built.body.handle, rec);
+    this.sw.trees.set(built.body.handle, rec);
+  }
+
+  /** The wind on its trees' plates (Spec 15 v1.2's plates). A sleeping one wakes when what held
+   *  it up is gone (Rapier doesn't wake a body for a removed collider). */
+  treeAero(wind: WindSource): void {
+    if (!this.trees.size) return;
+    const check = this.treeTick++ % DETAIL.rubbleWindEvery === 0;
+    for (const rec of this.trees.values()) {
+      const body = rec.built.body;
+      if (body.isSleeping()) {
+        if (check && !this.sw.hasSupport(body)) body.wakeUp();
+        continue;
+      }
+      body.resetForces(false);
+      body.resetTorques(false);
+      const r = body.rotation();
+      const com = body.worldCom();
+      const { force: F, torque: T } = rigidAero({ t: body.translation(), q: [r.x, r.y, r.z, r.w], com, v: body.linvel(), w: body.angvel() }, rec.plates, (p) => wind.at(p), null, this.plateForces);
+      body.addForce(F, false);
+      body.addTorque(T, false);
+    }
+  }
+
+  /** Poses of its trees that moved (or are new): [id, px, py, pz, qx, qy, qz, qw] × k. */
+  treePoses(out: number[]): void {
+    for (const rec of this.trees.values()) {
+      const body = rec.built.body;
+      if (rec.reported && body.isSleeping()) continue;
+      rec.reported = true;
+      const t = body.translation();
+      const r = body.rotation();
+      out.push(rec.id, t.x, t.y, t.z, r.x, r.y, r.z, r.w);
+    }
+  }
+
+  /** Lay its trees where they lie (into `laid`) and take them out of the world. */
+  private layTrees(): void {
+    for (const rec of [...this.trees.values()]) {
+      const body = rec.built.body;
+      const t = body.translation();
+      const r = body.rotation();
+      this.laid.push(rec.id, t.x, t.y, t.z, r.x, r.y, r.z, r.w);
+      this.removeTree(rec);
+    }
+  }
+
+  /** Free trees (thrown tops) gone beyond the house's reach (top length + HEAVY.houseReach from
+   *  its slab, as they were sent): out of the world, into `out` for the heavy world. */
+  treesAway(out: TreeBack[]): void {
+    const b = this.building;
+    const hs = slabHalf(b);
+    for (const rec of [...this.trees.values()]) {
+      if (rec.tree.hinge) continue;
+      const body = rec.built.body;
+      const c = body.worldCom();
+      const l = qrot(qconj(this.houseQ), { x: c.x - b.x, y: 0, z: c.z - b.z });
+      const d = Math.hypot(Math.max(Math.abs(l.x) - hs.x, 0), Math.max(Math.abs(l.z) - hs.z, 0));
+      if (d <= rec.tree.stemLen + HEAVY.houseReach) continue;
+      const t = body.translation();
+      const r = body.rotation();
+      const v = body.linvel();
+      const w = body.angvel();
+      out.push({ id: rec.id, pos: { x: t.x, y: t.y, z: t.z }, q: [r.x, r.y, r.z, r.w], vel: { x: v.x, y: v.y, z: v.z }, angVel: { x: w.x, y: w.y, z: w.z } });
+      this.removeTree(rec);
+    }
+  }
+
+  private removeTree(rec: TreeRec): void {
+    const handle = rec.built.body.handle;
+    this.trees.delete(handle);
+    this.sw.trees.delete(handle);
+    this.sw.forgetBody(handle);
+    this.sw.world.removeRigidBody(rec.built.body);
+    if (rec.built.anchor) this.sw.world.removeRigidBody(rec.built.anchor);
+  }
+
+  /** Loose bodies, light pieces and trees still moving. */
   get movingGroups(): number {
     let n = 0;
     for (const [h] of this.groupBodies) if (!this.sw.world.getRigidBody(h).isSleeping()) n++;
+    for (const rec of this.trees.values()) if (!rec.built.body.isSleeping()) n++;
     for (const { piece } of this.light.values()) if (!piece.resting) n++;
     return n;
   }
@@ -2086,7 +2654,7 @@ export class DetailHouse {
       const v = Math.hypot(piece.vel.x, piece.vel.y, piece.vel.z);
       if (v >= DETAIL.creepSpeed || (!piece.grounded && !this.sw.lightSupported(piece))) return true;
     }
-    for (const [handle] of this.groupBodies) {
+    for (const handle of [...this.groupBodies.keys(), ...this.trees.keys()]) {
       const body = world.getRigidBody(handle);
       if (body.isSleeping()) continue;
       const v = body.linvel();
@@ -2101,6 +2669,7 @@ export class DetailHouse {
     if (this.frozen) return;
     if (!this.complete) this.build(Infinity);
     this.frozenPose = this.framing.members.map((m) => this.memberPose(m.id));
+    this.layTrees();
     for (const [h] of this.groupBodies) this.removeBody(this.sw.world.getRigidBody(h));
     for (const [h] of this.rubble) this.removeBody(this.sw.world.getRigidBody(h));
     this.groupBodies.clear();

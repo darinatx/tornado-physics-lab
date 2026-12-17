@@ -3,7 +3,7 @@
  * overflow, permanent debris field, mass bookkeeping.
  */
 import { AREAL_MASS, LAYOUT } from "../../config/buildings";
-import { DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY, SPAWN_TABLE, TURBULENCE, sheet } from "../../config/debris";
+import { DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY, SPAWN_TABLE, TURBULENCE, compact, sheet } from "../../config/debris";
 import type { DebrisKind, DebrisKindDef } from "../../config/debris";
 import { createRng } from "../math/rng";
 import type { Vec3 } from "../math/vec";
@@ -13,15 +13,47 @@ import type { TornadoState } from "../wind/types";
 import { windAt } from "../wind/windField";
 import { bumpKick, isSliding, restingForces, snag, stepPiece, supportHeight, wakeIfForced } from "./piece";
 import { IMPACT } from "../../config/impacts";
-import { DRYWALL_COLOR, PARTITION_AREAL } from "../../config/structure";
-import { clipEnvelope, clipSlab, hasEnvelope, insideLocal, lyingOnSlab, overSlab, planesOf, slabHalf, surfaceAt } from "../impact/envelope";
+import { CHIMNEY, CONDENSER, CONTENTS, DRYWALL_COLOR, FENCE, GUTTER, PARTITION_AREAL, VENEER } from "../../config/structure";
+import { clipEnvelope, clipSlab, hasEnvelope, insideLocal, lyingOnSlab, overSlab, planesOf, shiftCarries, shiftTo, slabHalf, surfaceAt } from "../impact/envelope";
 import type { EnvelopeHit, Extent, ImpactTargets, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
 import { arrives, bounce, floorUnder, halfExtentAlong, unbury } from "../impact/contact";
 import type { Missile } from "../impact/impact";
 import type { Piece } from "./piece";
+import type { TreeBody } from "../trees/debris";
 import { tableAt } from "../terrain/roughness";
 import type { Terrain } from "../terrain/roughness";
+
+/** What advance() did with a piece. */
+const GONE = 0;
+const RESTING = 1;
+const FLYING = 2;
+
+/** A light piece handed in from the detail zone (Spec 09 v0.22): its state at the end of the
+ *  detail step it left at. */
+export interface HandIn {
+  def: DebrisKindDef;
+  pos: Vec3;
+  vel: Vec3;
+  q: readonly [number, number, number, number];
+  spin: 1 | -1;
+  liftRoll: number;
+  gust: Vec3;
+  /** Real pieces it stands for (one in DETAIL.handOffKeep goes on, standing for that many). */
+  represents: number;
+  goods?: number;
+  grounded?: boolean;
+  color: number;
+  /** The house it came from (its id). */
+  source: number;
+}
+
+/** A debris step a handed-in piece missed: the tornado as it was, at its start time (s). */
+export interface PastStep {
+  tornado: TornadoState;
+  time: number;
+  cloudBase: number;
+}
 
 export interface DebrisStats {
   airborne: number;
@@ -94,6 +126,15 @@ function realCount(b: Building, rec: FailureRecord, kind: DebrisKind): number {
     // Shards; the wall itself is released as panels (Spec 04 v2.4).
     case "partition": return kind === "stud" ? 10 : 5;
     case "sweep": return kind === "stud" ? 10 : 60;
+    // Spec 14's parts: the bricks of a veneer panel, the stack's courses, a fence run's panels.
+    case "veneer": return (b.panels[rec.index]!.len * (b.wallHeight + SLAB) * VENEER.thickness * VENEER.density) / DEBRIS_KINDS.brick.mass;
+    case "porch": return b.extras?.porch?.posts ?? 2;
+    case "chimney": return (rec.index === 1 ? b.extras?.chimney?.coursesAll : b.extras?.chimney?.courses) ?? 2;
+    case "gutter": return b.width / Math.max(2, Math.round(b.width / LAYOUT.panelTarget)) / GUTTER.length;
+    case "fence": {
+      const r = b.extras?.fence?.[rec.index];
+      return r ? Math.hypot(r.b.x - r.a.x, r.b.z - r.a.z) / FENCE.bay : 4;
+    }
     default: return 1;
   }
 }
@@ -221,9 +262,42 @@ export class DebrisField {
       if (state.steppedTo !== undefined) p.steppedTo = state.steppedTo;
       if (state.grounded) p.grounded = true;
     }
+    // A box of small contents is all goods (Spec 14 v1.4).
+    if (kind === "contentBox" && p.goods === undefined) p.goods = def.mass;
     const m = def.mass * represents;
     this.massSpawned += m;
     this.massBySource.set(source, (this.massBySource.get(source) ?? 0) + m);
+    this.add(p);
+    return p;
+  }
+
+  /**
+   * A piece a tree sheds or drops (Spec 15 v1.2), sized from the tree, with the tree as its source
+   * (`treeSource`). A body (`tree`) is a rigid body in the heavy-debris world when there is one;
+   * `lay` puts it straight into the permanent debris field where it lies (an uprooted tree whose
+   * fall reaches nothing). The rest join the pool like any spawn (the cap's rules apply).
+   */
+  shedTree(kind: DebrisKind, def: DebrisKindDef, pos: Vec3, q: Q, time: number, represents: number, source: number, o: { body?: TreeBody; lay?: boolean; angVel?: Vec3; detail?: boolean } = {}): Piece {
+    const { body, lay } = o;
+    const p = this.makePiece({ id: source, x: pos.x, z: pos.z } as Building, kind, def, { ...pos }, q, DEBRIS_COLORS[kind] ?? 0x5b4636, represents, time);
+    if (body) p.tree = body;
+    if (o.angVel) p.angVel = { ...o.angVel };
+    const m = def.mass * represents;
+    this.massSpawned += m;
+    this.massBySource.set(source, (this.massBySource.get(source) ?? 0) + m);
+    if (lay) {
+      p.grounded = true;
+      p.restedAt = time;
+      this.settle(p);
+      return p;
+    }
+    if (body && this.isHeavy(p)) {
+      p.rigid = true;
+      this.pieces.push(p);
+      // A body in a detail zone's structure world (Spec 15 v1.5): the sim keeps its pose.
+      if (!o.detail) this.heavy!.take(p, { id: source, x: pos.x, z: pos.z } as Building, time);
+      return p;
+    }
     this.add(p);
     return p;
   }
@@ -270,6 +344,8 @@ export class DebrisField {
           const xw = dirWorld(b, 1, 0, 0);
           const nw = dirWorld(b, nl.x, nl.y, nl.z);
           q = quatFromBasis(xw, nw, cross(xw, nw));
+        } else if (EXTRA_PARTS.has(rec.part)) {
+          l = extraSpot(b, rec, rng, H);
         } else {
           l = { x: (rng() - 0.5) * b.width, y: SLAB + 0.3 + rng() * (H - 0.3) * (rec.part === "sweep" ? 0.2 : 1), z: (rng() - 0.5) * b.depth };
         }
@@ -280,7 +356,31 @@ export class DebrisField {
     }
 
     // Component-shaped pieces.
-    if (rec.part === "wallPanel") {
+    if (rec.part === "contents" && b.extras?.contents[rec.index]) {
+      // A group of contents (Spec 14 v1.3): one piece of its mean item, standing for all of
+      // them, on the floor where they stood.
+      const g = b.extras.contents[rec.index]!;
+      const n = 1;
+      const each = g.mass / g.count;
+      const [L, W, T] = g.dims;
+      const def = g.kind === "mattress" ? sheet(DEBRIS_KINDS.mattress.label, L, W, T, each) : compact(DEBRIS_KINDS[g.kind].label, L, W, T, each);
+      for (let k = 0; k < n; k++) {
+        const l = { x: g.x + (rng() * 2 - 1) * g.hx * 0.8, y: SLAB + T / 2, z: g.z + (rng() * 2 - 1) * g.hz * 0.8 };
+        const p = this.makePiece(b, g.kind, def, toWorld(b, l.x, l.y, l.z), quatFromBasis(dirWorld(b, 1, 0, 0), dirWorld(b, 0, 1, 0), dirWorld(b, 0, 0, 1)), DEBRIS_COLORS[g.kind] ?? 0x999999, g.count / n, time);
+        if (g.goods > 0) p.goods = g.goods / g.count;
+        out.push({ p, rubble: () => true });
+      }
+    }
+    if (rec.part === "porch" && b.extras?.porch) {
+      // The porch roof lifts off as one sheet (Spec 14), tilted at its 2:12 pitch.
+      const p = b.extras.porch;
+      const def = sheet("Porch roof", p.w, p.d + 0.3, 0.2, p.mass);
+      const xw = dirWorld(b, 1, 0, 0);
+      const pitch = Math.atan(2 / 12);
+      const nw = dirWorld(b, 0, Math.cos(pitch), -Math.sin(pitch));
+      const pos = toWorld(b, p.x, SLAB + H - 0.35, p.z);
+      out.push({ p: this.makePiece(b, "porchRoof", def, pos, quatFromBasis(xw, nw, cross(xw, nw)), b.roofColor, 1, time) });
+    } else if (rec.part === "wallPanel") {
       const panel = b.panels[rec.index]!;
       const n = LOCAL_NORMALS[panel.face]!;
       const t = faceTangent(panel.face);
@@ -465,7 +565,7 @@ export class DebrisField {
       this.massBySource.set(b.id, (this.massBySource.get(b.id) ?? 0) + m);
       // Roof pieces that failed in uplift always leave; others drop as rubble if the wind
       // can't move them, or if the active pool is completely full of flying pieces.
-      const poolFull = this.pieces.length >= this.cap && !this.pieces.some((q) => q.resting);
+      const poolFull = this.poolFull();
       // Heavy pieces are rigid bodies (Spec 04 v2.0): from where they fell, or moving.
       // They fall from where the component stood, never placed where they'd land (v2.4): a wall
       // or garage door tips about its base edge (top edge at HEAVY.toppleSpeed: ω = (s/h)·(up × d),
@@ -500,6 +600,58 @@ export class DebrisField {
     }
   }
 
+  /**
+   * House `b` shifted off its foundation from `prev` (Spec 03 DOD 5): the light pieces it carries
+   * move with it, flying, resting and settled (Spec 04 v2.15, DEB-35, the heavy world's rule:
+   * `shiftCarries`). One taken off the slab's edge drops to the ground beside it. Heavy bodies
+   * are the heavy world's.
+   */
+  carryShift(b: Building, prev: { x: number; z: number } | null): void {
+    const dx = (b.shift?.x ?? 0) - (prev?.x ?? 0);
+    const dz = (b.shift?.z ?? 0) - (prev?.z ?? 0);
+    if (dx === 0 && dz === 0) return;
+    const before = { ...b, shift: prev };
+    const reach = (Math.hypot(b.width, b.depth) / 2 + Math.hypot(dx, dz) + 3) ** 2;
+    const half = [0, 0, 0];
+    /** Where the shift takes piece p, or null if it stays. */
+    const to = (p: Piece): Vec3 | null => {
+      if (p.hidden || p.rigid) return null;
+      const ox = p.pos.x - (b.x + (prev?.x ?? 0));
+      const oz = p.pos.z - (b.z + (prev?.z ?? 0));
+      if (ox * ox + oz * oz > reach) return null;
+      half[0] = p.def.dims[0] / 2;
+      half[1] = p.def.dims[1] / 2;
+      half[2] = p.def.dims[2] / 2;
+      if (!shiftCarries(before, b, p.pos, p.q, half)) return null;
+      const at = shiftTo(b, p.pos, dx, dz, p.def.dims[0], half[2]);
+      return at;
+    };
+    for (const p of this.pieces) {
+      const at = to(p);
+      if (!at) continue;
+      p.pos = at;
+      if (p.resting) {
+        p.resting = false;
+        p.grounded = false;
+        p.restedAt = Infinity;
+      }
+    }
+    // The permanent field is append-only (its mirrors add and hide): a moved piece is hidden
+    // and a copy settles where the house took it.
+    const moved: Piece[] = [];
+    for (let i = 0, n = this.settled.length; i < n; i++) {
+      const r = this.settled[i]!;
+      const at = to(r);
+      if (!at) continue;
+      r.hidden = true;
+      moved.push({ ...r, id: this.nextId++, pos: at, vel: { x: 0, y: 0, z: 0 }, q: [...r.q] as Q, gust: { x: 0, y: 0, z: 0 } });
+    }
+    if (moved.length) {
+      this.settledVersion++;
+      for (const p of moved) this.settle(p);
+    }
+  }
+
   /** A heavy piece: a rigid body in the heavy-debris world, when there is one (Spec 04 v2.0). */
   private isHeavy(p: Piece): boolean {
     return !!this.heavy && p.represents === 1 && p.def.mass >= HEAVY.minKg;
@@ -525,10 +677,108 @@ export class DebrisField {
     return p;
   }
 
+  /**
+   * A box or storage piece hit hard spills its goods (Spec 14 v1.4): a box becomes fines in place;
+   * furniture keeps its frame and its goods go on as a fines piece, at its place and speed. Mass
+   * moves between pieces, so the ledger (DEB-16) doesn't change.
+   */
+  spill(p: Piece, time: number): void {
+    const g = p.goods ?? 0;
+    p.goods = 0;
+    if (g <= 0) return;
+    if (p.kind === "contentBox" || p.def.mass - g < 0.5) {
+      openBox(p);
+      return;
+    }
+    p.def = { ...p.def, mass: p.def.mass - g };
+    const fines = DEBRIS_KINDS.fines;
+    const m = g * p.represents;
+    const pos = { ...p.pos };
+    const vel = { x: p.vel.x, y: Math.max(p.vel.y, 0), z: p.vel.z };
+    const make = () => {
+      const f = this.launch("fines", pos, vel, [0, 0, 0, 1], time, m / fines.mass, p.sourceId);
+      f.color = DEBRIS_COLORS.fines ?? f.color;
+      // Not new mass: it was the piece's.
+      this.massSpawned -= m;
+      this.massBySource.set(p.sourceId, (this.massBySource.get(p.sourceId) ?? 0) - m);
+    };
+    // Mid-step the piece list has holes: the fines join at the step's end.
+    if (this.stepping) this.spilled.push(make);
+    else make();
+  }
+  private stepping = false;
+  private readonly spilled: (() => void)[] = [];
+
   /** Whether wind w can lift a piece or push it past its holding friction. */
   canMove(p: Piece, w: Vec3): boolean {
     const f = restingForces(p, w);
     return f.up > f.weight || f.drag > DEBRIS.holdFriction * Math.max(f.weight - f.up, 0);
+  }
+
+  /**
+   * A damage pass's spawns (Spec 04 v2.11): between `beginSpawns` and `endSpawns` the only change
+   * to which pooled pieces rest is `add` handing the oldest resting one to the debris field (new
+   * pieces start out flying, rubble goes straight to the field), so the resting pieces are
+   * listed once, oldest first, instead of the whole pool being scanned for every new piece.
+   * Same choices as the scan, in the same order.
+   */
+  beginSpawns(): void {
+    this.spawning = this.listResting;
+    this.restQ = null;
+  }
+  endSpawns(): void {
+    this.spawning = false;
+    this.restQ = null;
+  }
+  /** Off: scan the pool for every new piece, as before v2.11 (DEB-33 compares the two). */
+  listResting = true;
+  private spawning = false;
+  private restQ: { list: { i: number; p: Piece }[]; head: number; rigidResting: number } | null = null;
+
+  /** The pass's resting pieces, oldest first (ties: lowest index, as the scan picks). */
+  private restingQueue(): { list: { i: number; p: Piece }[]; head: number; rigidResting: number } {
+    if (this.restQ) return this.restQ;
+    const list: { i: number; p: Piece }[] = [];
+    let rigidResting = 0;
+    this.pieces.forEach((q, i) => {
+      if (!q.resting) return;
+      if (q.rigid) rigidResting++;
+      else if (q.restedAt < Infinity) list.push({ i, p: q });
+    });
+    list.sort((a, b) => a.p.restedAt - b.p.restedAt || a.i - b.i);
+    return (this.restQ = { list, head: 0, rigidResting });
+  }
+
+  /** The oldest pooled piece resting outside the heavy world, still in place, or −1. */
+  private oldestResting(take: boolean): number {
+    if (!this.spawning) {
+      let oldest = -1;
+      let t = Infinity;
+      this.pieces.forEach((q, i) => {
+        if (q.resting && !q.rigid && q.restedAt < t) {
+          t = q.restedAt;
+          oldest = i;
+        }
+      });
+      return oldest;
+    }
+    const Q = this.restingQueue();
+    while (Q.head < Q.list.length) {
+      const { i, p } = Q.list[Q.head]!;
+      if (this.pieces[i] === p && p.resting && !p.rigid) {
+        if (take) Q.head++;
+        return i;
+      }
+      Q.head++;
+    }
+    return -1;
+  }
+
+  /** The pool is at its cap and every piece in it is flying. */
+  private poolFull(): boolean {
+    if (this.pieces.length < this.cap) return false;
+    if (!this.spawning) return !this.pieces.some((q) => q.resting);
+    return this.restingQueue().rigidResting === 0 && this.oldestResting(false) < 0;
   }
 
   private add(p: Piece): void {
@@ -537,14 +787,7 @@ export class DebrisField {
       return;
     }
     // Freeze the oldest resting piece into the debris field (never erase it).
-    let oldest = -1;
-    let t = Infinity;
-    this.pieces.forEach((q, i) => {
-      if (q.resting && !q.rigid && q.restedAt < t) {
-        t = q.restedAt;
-        oldest = i;
-      }
-    });
+    const oldest = this.oldestResting(true);
     if (oldest < 0) {
       this.stats.skipped++;
       this.massSkipped += p.def.mass * p.represents;
@@ -562,6 +805,7 @@ export class DebrisField {
   step(dt: number, s: TornadoState, terrain: Terrain, checkResting: boolean, time = 0, cloudBase = Infinity, targets?: ImpactTargets): void {
     this.lastTime = time;
     this.stepNo++;
+    this.stepping = true;
     if (targets) this.targets = targets;
     const range = DEBRIS.settleRangeRmax * s.rMax;
     const probe = { x: 0, y: DEBRIS.restSampleHeight as number, z: 0 };
@@ -628,66 +872,13 @@ export class DebrisField {
       }
       const pdt = p.steppedTo === undefined ? dt : Math.min(Math.max(time + dt - p.steppedTo, dt), 2 * dt);
       p.steppedTo = time + dt;
-      // The ground under it: a slab top or the ground (Spec 10 v0.2).
-      const floor = targets ? floorUnder(p, targets) : 0;
-      // A piece lying on the ground feels the wind just above it, as resting pieces do (Spec 04 v1.6).
-      const w = windAt(p.grounded ? { x: p.pos.x, y: Math.max(p.pos.y, floor + DEBRIS.restSampleHeight), z: p.pos.z } : p.pos, s, terrain);
-      this.updateGust(p, w, pdt, terrain);
-      w.x += p.gust.x;
-      w.y += p.gust.y;
-      w.z += p.gust.z;
-      const fx = p.pos.x, fy = p.pos.y, fz = p.pos.z;
-      const wasGrounded = p.grounded;
-      const v0 = this.marks ? Math.hypot(p.vel.x, p.vel.y, p.vel.z) : 0;
-      p.pos.y -= floor;
-      stepPiece(p, w, pdt);
-      p.pos.y += floor;
-      // Ground marks (Spec 19): a landing on open ground gouges it, a slide streaks it.
-      if (this.marks && floor === 0 && p.grounded) {
-        if (!wasGrounded) this.marks.landing(p, v0);
-        else if (isSliding(p)) this.marks.slide(p, fx, fz);
-      }
-      // Houses in the way (Spec 10): bounce, break through a window, or lodge.
-      if (targets && this.collide(p, { x: fx, y: fy, z: fz }, targets)) {
+      const r = this.advance(p, pdt, s, terrain, time, cloudBase, targets);
+      if (r === GONE) {
         this.pieces[i] = null as unknown as Piece;
         removed = true;
         continue;
       }
-      // Sliding on the floor it started the step on: one that ran off a slab's edge this step
-      // (or onto a slab's top) is over a different floor now. It falls from the edge (or the
-      // slab's side stopped it) and neither snags nor hits a bump this step: set down on the
-      // floor beyond the edge at once, its path would cut through the slab's corner (Spec 10
-      // v0.19, BL-001).
-      if (isSliding(p) && (!targets || floorUnder(p, targets) === floor)) {
-        const d = Math.hypot(p.vel.x, p.vel.z) * pdt;
-        // Chance to catch on an obstacle grows with distance slid (mean free path by terrain).
-        if (this.rng() < 1 - Math.exp(-d / tableAt(DEBRIS.snagDistance, terrain, p.pos.x, p.pos.z))) {
-          // Laid flat on what it was sliding on: the slab top or the ground.
-          p.pos.y -= floor;
-          snag(p);
-          p.pos.y += floor;
-        } else {
-          // Rough ground: a bump may hop it into the wind (Spec 04 v1.7).
-          bumpKick(p, d, tableAt(DEBRIS.bumpSpacing, terrain, p.pos.x, p.pos.z), this.rng);
-        }
-      }
-      // Nothing stays buried in a slab (a bounce at a wall's base, tumbling, snagging, spawning).
-      if (targets) unbury(p, targets);
-      const lofted = p.pos.y > cloudBase;
-      if (lofted || Math.abs(p.pos.x) > DEBRIS.mapHalf || Math.abs(p.pos.z) > DEBRIS.mapHalf) {
-        if (lofted) {
-          this.stats.lofted++;
-          this.massLofted += p.def.mass * p.represents;
-        } else {
-          this.massLeftMap += p.def.mass * p.represents;
-        }
-        this.onGone?.(p, lofted ? "lofted" : "leftMap");
-        this.pieces[i] = null as unknown as Piece;
-        removed = true;
-        continue;
-      }
-      if (p.resting) {
-        p.restedAt = time;
+      if (r === RESTING) {
         resting++;
         continue;
       }
@@ -700,7 +891,107 @@ export class DebrisField {
       for (const p of this.pieces) if (p) this.pieces[j++] = p;
       this.pieces.length = j;
     }
+    this.stepping = false;
+    // Fines spilled this step join once the list is whole again (Spec 14 v1.4).
+    for (const f of this.spilled.splice(0)) f();
     Object.assign(this.stats, { airborne, resting, maxSpeed, maxHeight, settled: this.settled.length });
+  }
+
+  /** One flight step of one piece over pdt (s): wind, ground, spills, marks, house hits, snags,
+   *  bumps, loft and map edge (Spec 04). The regular step and the catch-up of handed-in pieces
+   *  (v2.12) both use it. */
+  private advance(p: Piece, pdt: number, s: TornadoState, terrain: Terrain, time: number, cloudBase: number, targets: ImpactTargets | undefined): typeof GONE | typeof RESTING | typeof FLYING {
+    // The ground under it: a slab top or the ground (Spec 10 v0.2).
+    const floor = targets ? floorUnder(p, targets) : 0;
+    // A piece lying on the ground feels the wind just above it, as resting pieces do (Spec 04 v1.6).
+    const w = windAt(p.grounded ? { x: p.pos.x, y: Math.max(p.pos.y, floor + DEBRIS.restSampleHeight), z: p.pos.z } : p.pos, s, terrain);
+    this.updateGust(p, w, pdt, terrain);
+    w.x += p.gust.x;
+    w.y += p.gust.y;
+    w.z += p.gust.z;
+    const fx = p.pos.x, fy = p.pos.y, fz = p.pos.z;
+    const wasGrounded = p.grounded;
+    const v0 = this.marks || p.goods ? Math.hypot(p.vel.x, p.vel.y, p.vel.z) : 0;
+    p.pos.y -= floor;
+    stepPiece(p, w, pdt);
+    p.pos.y += floor;
+    // A box or storage piece that lands hard spills its goods as fines (Spec 14 v1.4).
+    if (p.goods && !wasGrounded && p.grounded && v0 > CONTENTS.box.openSpeed) this.spill(p, time);
+    // Ground marks (Spec 19): a landing on open ground gouges it, a slide streaks it.
+    if (this.marks && floor === 0 && p.grounded) {
+      if (!wasGrounded) this.marks.landing(p, v0);
+      else if (isSliding(p)) this.marks.slide(p, fx, fz);
+    }
+    // Houses in the way (Spec 10): bounce, break through a window, or lodge.
+    if (targets && this.collide(p, { x: fx, y: fy, z: fz }, targets)) {
+      return GONE;
+    }
+    // Sliding on the floor it started the step on: one that ran off a slab's edge this step
+    // (or onto a slab's top) is over a different floor now. It falls from the edge (or the
+    // slab's side stopped it) and neither snags nor hits a bump this step: set down on the
+    // floor beyond the edge at once, its path would cut through the slab's corner (Spec 10
+    // v0.19, BL-001).
+    if (isSliding(p) && (!targets || floorUnder(p, targets) === floor)) {
+      const d = Math.hypot(p.vel.x, p.vel.z) * pdt;
+      // Chance to catch on an obstacle grows with distance slid (mean free path by terrain).
+      if (this.rng() < 1 - Math.exp(-d / tableAt(DEBRIS.snagDistance, terrain, p.pos.x, p.pos.z))) {
+        // Laid flat on what it was sliding on: the slab top or the ground.
+        p.pos.y -= floor;
+        snag(p);
+        p.pos.y += floor;
+      } else {
+        // Rough ground: a bump may hop it into the wind (Spec 04 v1.7).
+        bumpKick(p, d, tableAt(DEBRIS.bumpSpacing, terrain, p.pos.x, p.pos.z), this.rng);
+      }
+    }
+    // Nothing stays buried in a slab (a bounce at a wall's base, tumbling, snagging, spawning).
+    if (targets) unbury(p, targets);
+    const lofted = p.pos.y > cloudBase;
+    if (lofted || Math.abs(p.pos.x) > DEBRIS.mapHalf || Math.abs(p.pos.z) > DEBRIS.mapHalf) {
+      if (lofted) {
+        this.stats.lofted++;
+        this.massLofted += p.def.mass * p.represents;
+      } else {
+        this.massLeftMap += p.def.mass * p.represents;
+      }
+      this.onGone?.(p, lofted ? "lofted" : "leftMap");
+      return GONE;
+    }
+    if (p.resting) {
+      p.restedAt = time;
+      return RESTING;
+    }
+    return FLYING;
+  }
+
+  /**
+   * A piece handed in from the detail zone (Spec 04 v2.12, Spec 09 v0.22) with its state at the
+   * end of an earlier step: stepped by itself through `missed` (each 1/60 s step it wasn't here,
+   * with the tornado as it was), then into the pool like a new spawn. Null if it is gone first
+   * (lofted, off the map, lodged) or the pool skips it.
+   */
+  adopt(h: HandIn, missed: readonly PastStep[], dt: number, terrain: Terrain, targets?: ImpactTargets): Piece | null {
+    const t0 = missed.length ? missed[0]!.time : this.lastTime;
+    const p = this.makePiece({ id: h.source, x: h.pos.x, z: h.pos.z } as Building, "osb", h.def, { ...h.pos }, [h.q[0], h.q[1], h.q[2], h.q[3]], h.color, h.represents, t0);
+    p.vel = { ...h.vel };
+    p.spin = h.spin;
+    p.liftRoll = h.liftRoll;
+    p.gust = { ...h.gust };
+    if (h.grounded) p.grounded = true;
+    if (h.goods) p.goods = h.goods;
+    const m = h.def.mass * h.represents;
+    this.massSpawned += m;
+    this.massBySource.set(h.source, (this.massBySource.get(h.source) ?? 0) + m);
+    if (targets) this.targets = targets;
+    for (const st of missed) {
+      // (The regular step's time step, to the last bit.)
+      const pdt = p.steppedTo === undefined ? dt : Math.min(Math.max(st.time + dt - p.steppedTo, dt), 2 * dt);
+      p.steppedTo = st.time + dt;
+      if (this.advance(p, pdt, st.tornado, terrain, st.time, st.cloudBase, targets) === GONE) return null;
+    }
+    const before = this.stats.skipped;
+    this.add(p);
+    return this.stats.skipped === before ? p : null;
   }
 
   /** Pieces stuck through house surfaces, by surface key (Spec 10). */
@@ -751,10 +1042,14 @@ export class DebrisField {
    * Test a piece's step against the houses near it (Spec 10). Returns true if it lodged (it
    * has moved to the debris field).
    */
+  /** The piece collide() is testing, and its extent function (one closure, not one per call). */
+  private extPiece: Piece | null = null;
+  private readonly ext: Extent = (n) => halfExtentAlong(this.extPiece!, n);
   private collide(p: Piece, from: Vec3, targets: ImpactTargets): boolean {
     const seg = Math.hypot(p.pos.x - from.x, p.pos.z - from.z);
     const reach = p.def.dims[0] / 2 + seg + 0.5;
-    const ext: Extent = (n) => halfExtentAlong(p, n);
+    this.extPiece = p;
+    const ext = this.ext;
     let best: EnvelopeHit | null = null;
     let house: Building | null = null;
     for (const site of targets.near(p.pos.x, p.pos.z)) {
@@ -923,3 +1218,56 @@ export class DebrisField {
   }
 }
 
+
+/** Spec 14's parts in the component model (Spec 03 v2.9). */
+/** Turn a landed box of small contents into fines (Spec 14 v1.3), keeping its mass. */
+function openBox(p: Piece): void {
+  const m = p.def.mass * p.represents;
+  const f = DEBRIS_KINDS.fines;
+  p.kind = "fines";
+  p.def = f;
+  p.represents = m / f.mass;
+  p.color = DEBRIS_COLORS.fines ?? p.color;
+}
+
+const EXTRA_PARTS: ReadonlySet<string> = new Set(["veneer", "porch", "chimney", "gutter", "condenser", "fence"]);
+
+/** Where a Spec 14 part's pieces start, house-local (heights above the ground). */
+function extraSpot(b: Building, rec: FailureRecord, rng: () => number, H: number): Vec3 {
+  const x = b.extras!;
+  switch (rec.part) {
+    case "veneer": {
+      const panel = b.panels[rec.index]!;
+      const n = LOCAL_NORMALS[panel.face]!;
+      const c = panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * panel.len * 0.8 }, 0.3 + rng() * (H - 0.3));
+      const off = SPAWN_OFFSET + VENEER.thickness + DEBRIS_KINDS.brick.dims[2];
+      return { x: c.x + n.x * off, y: c.y, z: c.z + n.z * off };
+    }
+    case "porch": {
+      const p = x.porch!;
+      return { x: p.x + (rng() - 0.5) * p.w, y: 0.15 + 1.3, z: p.z - p.d / 2 + 0.1 };
+    }
+    case "chimney": {
+      const c = x.chimney!;
+      // Above the roof line; the whole stack's courses from the slab up.
+      const top = SLAB + H + b.roofRise + CHIMNEY.aboveRidge;
+      const lo = rec.index === 1 ? SLAB + 0.3 : top - CHIMNEY.aboveRidge;
+      return { x: c.x, y: lo + rng() * (top - lo), z: 0 };
+    }
+    case "gutter": {
+      const nx = Math.max(2, Math.round(b.width / LAYOUT.panelTarget));
+      const col = rec.index >> 1;
+      const s = rec.index % 2 === 0 ? -1 : 1;
+      return { x: -b.width / 2 + (col + 0.5) * (b.width / nx), y: SLAB + H, z: s * (b.depth / 2 + LAYOUT.overhang + 0.1) };
+    }
+    case "condenser": {
+      const u = x.condenser!;
+      return { x: u.x, y: CONDENSER.size[1] / 2 + 0.1, z: u.z };
+    }
+    default: {
+      const r = x.fence![rec.index]!;
+      const t = rng();
+      return { x: r.a.x + (r.b.x - r.a.x) * t, y: FENCE.height / 2, z: r.a.z + (r.b.z - r.a.z) * t };
+    }
+  }
+}

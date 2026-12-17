@@ -74,8 +74,20 @@ export const PARTS = [
   "partition",
   "coreRoom",
   "sweep",
+  // Spec 14's level 2 parts (Spec 03 v2.9): engineering capacities of their own
+  // (src/core/damage/extras.ts), not drawn from BASE_CAPACITY.
+  "veneer",
+  "porch",
+  "chimney",
+  "gutter",
+  "condenser",
+  "fence",
+  "contents",
 ] as const;
 export type Part = (typeof PARTS)[number];
+/** The parts whose capacities are calibrated against DI 2 (Spec 03 v2.5): all but Spec 14's. */
+export const CALIBRATED_PARTS = PARTS.slice(0, 11) as readonly CalibratedPart[];
+export type CalibratedPart = Exclude<Part, "veneer" | "porch" | "chimney" | "gutter" | "condenser" | "fence" | "contents">;
 
 export const PART_LABEL: Record<Part, string> = {
   siding: "Siding",
@@ -89,6 +101,13 @@ export const PART_LABEL: Record<Part, string> = {
   partition: "Interior walls",
   coreRoom: "Interior core room (closet/bath)",
   sweep: "Slab swept clean",
+  veneer: "Brick veneer",
+  porch: "Front porch",
+  chimney: "Chimney",
+  gutter: "Gutters",
+  condenser: "AC condenser",
+  fence: "Fence",
+  contents: "Contents",
 };
 
 /** Units for "N of M ..." in the inspector. */
@@ -104,27 +123,35 @@ export const PART_UNIT: Record<Part, string> = {
   partition: "walls",
   coreRoom: "",
   sweep: "",
+  veneer: "panels",
+  porch: "",
+  chimney: "",
+  gutter: "lengths",
+  condenser: "",
+  fence: "runs",
+  contents: "groups",
 };
 
 /**
  * Base capacities (Pa) for a standard house's components. Calibrated by
  * scripts/calibrate-houses.ts against simulated tornado passes over town house sites, on the
  * EF scale's basis: the 10 m open-terrain peak at first reaching each DOD (Spec 03 v2.5, DMG-04).
+ * Refitted in the treed town (Spec 03 v2.10, Phase 11 slice D).
  */
-export const BASE_CAPACITY: Record<Part, number> = {
-  siding: 425,
-  roofCover: 1695,
-  window: 3156,
+export const BASE_CAPACITY: Record<CalibratedPart, number> = {
+  siding: 326,
+  roofCover: 1422,
+  window: 2845,
   /** Fixed, not calibrated: standard non-reinforced garage door, ~27 psf. */
   garage: 1300,
   /** Fixed, not calibrated: 8d nails at typical spacing, ~56 psf. */
   roofDeck: 2700,
-  anchorage: 2097,
-  roofBay: 1014,
-  wallPanel: 950,
-  partition: 2383,
-  coreRoom: 3553,
-  sweep: 5580,
+  anchorage: 1642,
+  roofBay: 793,
+  wallPanel: 740,
+  partition: 2057,
+  coreRoom: 3304,
+  sweep: 4822,
 };
 
 /**
@@ -132,7 +159,7 @@ export const BASE_CAPACITY: Record<Part, number> = {
  * value; garage doors and roof deck would otherwise drift, since DOD 4 is usually reached
  * through covering loss first).
  */
-export const PART_CALIBRATION_DOD: Record<Part, number> = {
+export const PART_CALIBRATION_DOD: Record<CalibratedPart, number> = {
   siding: 1,
   roofCover: 2,
   window: 3,
@@ -180,12 +207,12 @@ export const CLASS_LABEL: Record<ConstructionClass, string> = {
 };
 
 export const CLASS_FACTORS: Record<ConstructionClass, Partial<Record<Part, number>>> = {
-  // Calibrated in full town runs (Spec 03 v2.6, scripts/calibrate-town.ts): weak houses reach
+  // Calibrated in full town runs (Spec 03 v2.6; refitted in the treed town, v2.10; scripts/calibrate-town.ts): weak houses reach
   // each DOD at DI 2's lower bound, strong houses at its upper bound, as the survey assumes
   // (DMG-08, DMG-15). Garage door and deck factors are fixed engineering ratios (not calibrated).
-  weak: { siding: 0.67, roofCover: 0.6, window: 0.78, anchorage: 0.57, roofBay: 0.53, wallPanel: 0.66, partition: 0.64, coreRoom: 0.64, sweep: 0.62 },
+  weak: { siding: 0.631, roofCover: 0.582, window: 1.017, anchorage: 0.546, roofBay: 0.424, wallPanel: 0.609, partition: 0.621, coreRoom: 0.605, sweep: 0.622 },
   standard: {},
-  strong: { siding: 1.54, roofCover: 1.65, window: 2.17, garage: 1.5, roofDeck: 1.3, anchorage: 1.75, roofBay: 1.82, wallPanel: 1.47, partition: 1.43, coreRoom: 1.42, sweep: 1.22 },
+  strong: { siding: 1.523, roofCover: 1.658, window: 1.843, garage: 1.5, roofDeck: 1.3, anchorage: 1.551, roofBay: 1.656, wallPanel: 1.378, partition: 1.506, coreRoom: 1.416, sweep: 1.182 },
 };
 
 /** Layout geometry (m). */

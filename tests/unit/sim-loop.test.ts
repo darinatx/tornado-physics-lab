@@ -4,6 +4,14 @@ import { createSim } from "../../src/sim/loop";
 import { createRng } from "../../src/sim/rng";
 import { PRESETS } from "../../src/config/presets";
 import { allFailures } from "../../src/core/damage/building";
+import type { Building } from "../../src/core/damage/types";
+import type { Piece } from "../../src/core/debris/piece";
+import { createLocalBackend } from "../../src/sim/detailBackend";
+import { hostServices } from "../../src/sim/simServices";
+import { SimHost, SimMirror } from "../../src/sim/simMirror";
+import type { ToHost } from "../../src/sim/simMirror";
+import { initRapier } from "../../src/sim/structureWorld";
+import { defaultParams } from "../../src/sim/types";
 
 describe("Spec 08 — simulation loop", () => {
   test("SIM-01: same state however elapsed time is split", () => {
@@ -164,5 +172,203 @@ describe("Spec 08 — simulation loop", () => {
     expect(sim.world.buildings.some((b) => b.deficitIn > 1)).toBe(true);
     sim.advance(1 / 60);
     expect(sim.snapshot.tornado.vMax).toBe(sim.params.vPeak);
+  });
+});
+
+describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
+  // EF4, mature, its core at the town centre at 3 s; a two-house detail zone there.
+  const ef4 = { ...PRESETS.find((p) => p.id === "ef4-wedge")!.params, tUp: 0, tMature: 600, tRope: 0 };
+  const arriveAt = 3;
+  const start = () => {
+    const p = { ...defaultParams(), ...ef4 };
+    const a = (p.heading * Math.PI) / 180;
+    return { x: -Math.cos(a) * p.translationSpeed * arriveAt, z: Math.sin(a) * p.translationSpeed * arriveAt };
+  };
+  const makeSim = () => createSim({ start: start(), detailHouses: 2 }, 1, ef4, (_s, b) => createLocalBackend(b, 1));
+  /** Host and mirror joined as the worker joins them: every message copied (structuredClone). */
+  const pair = (opts: { services?: boolean } = {}) => {
+    const sim = makeSim();
+    sim.setDetailFocus({ x: 0, z: 0 });
+    const host = new SimHost(sim, opts.services ? hostServices(sim) : {});
+    const toHost: ToHost[] = [];
+    const mirror = new SimMirror((m) => toHost.push(structuredClone(m)));
+    mirror.receive(structuredClone(host.frame()));
+    const advances: number[] = [];
+    /** Deliver what the mirror posted; the host's replies come back. */
+    const pump = () => {
+      while (toHost.length) {
+        const m = toHost.shift()!;
+        if (m.type === "advance") advances.push(m.dt);
+        const r = host.handle(m);
+        if (r) mirror.receive(structuredClone(r));
+      }
+    };
+    return { sim, host, mirror, toHost, pump, advances };
+  };
+  const pieceView = (p: Piece) => ({ id: p.id, kind: p.kind, pos: p.pos, q: [...p.q], resting: p.resting, hidden: !!p.hidden });
+  const TRANSIENT = ["impacts", "minCap", "impactPa", "garageImpactPa", "impactBy"] as const;
+  const houseView = (b: Building) => {
+    const o: Record<string, unknown> = { ...b };
+    for (const k of TRANSIENT) delete o[k];
+    if (o.standIn) {
+      const s: Record<string, unknown> = { ...(o.standIn as Building) };
+      for (const k of TRANSIENT) delete s[k];
+      o.standIn = s;
+    }
+    return o;
+  };
+
+  test("SIM-11: after the EF4 core passes, the mirror shows what the host's sim holds", { timeout: 120_000 }, async () => {
+    await initRapier();
+    const { sim, mirror, pump } = pair();
+    // Frames of uneven length, as a real display gives.
+    for (let i = 0; i < 330; i++) {
+      mirror.advance(i % 3 === 0 ? 1 / 30 : 1 / 60);
+      pump();
+    }
+    expect(sim.time).toBeGreaterThan(arriveAt + 1);
+    const a = sim.snapshot;
+    const b = mirror.snapshot;
+    for (const k of ["time", "step", "tornado", "phase", "damageHistogram", "damageVersion", "debris", "cloudBase", "lifetime"] as const) expect(b[k]).toEqual(a[k]);
+    expect(b.terrain).toEqual(a.terrain);
+    expect(b.groundCover).toEqual(a.groundCover);
+    // Houses: every one's damage state (a few dozen were hit).
+    const B = sim.world.buildings;
+    expect(B.filter((x) => x.dod > 0).length).toBeGreaterThan(20);
+    B.forEach((h, i) => expect(houseView(mirror.world.buildings[i]!)).toEqual(houseView(h)));
+    // Pieces, in the pool's order; settled pieces.
+    expect(sim.debris.pieces.length).toBeGreaterThan(200);
+    expect(mirror.debris.pieces.map(pieceView)).toEqual(sim.debris.pieces.map(pieceView));
+    expect(mirror.debris.settled.map(pieceView)).toEqual(sim.debris.settled.map(pieceView));
+    expect(mirror.debris.settledDropped).toBe(sim.debris.settledDropped);
+    // Detailed houses' poses.
+    expect(sim.detail.houses.size).toBeGreaterThan(0);
+    expect([...mirror.detail.houses.keys()]).toEqual([...sim.detail.houses.keys()]);
+    for (const [i, h] of sim.detail.houses) {
+      expect(mirror.detail.houses.get(i)!.poses).toEqual(h.poses);
+      expect(mirror.detail.houseVersion.get(i)).toBe(sim.detail.houseVersion.get(i));
+    }
+    // Ground track.
+    const T = a.groundTrack;
+    expect(T.list.length).toBeGreaterThan(0);
+    expect(b.groundTrack.version).toBe(T.version);
+    expect(b.groundTrack.list.map((t) => [t.ti, t.tj, [...t.state], [...t.peak]])).toEqual(T.list.map((t) => [t.ti, t.tj, [...t.state], [...t.peak]]));
+    sim.dispose();
+  });
+
+  test("SIM-12: the mirror never waits; time passing while the host works goes with the next advance, clamped; the host runs as one thread", { timeout: 120_000 }, async () => {
+    await initRapier();
+    const { sim, host, mirror, toHost, pump, advances } = pair();
+    // Three frames while the host is busy with the first: one advance in flight.
+    const one1 = () => {
+      const m = toHost.shift()!;
+      if (m.type === "advance") advances.push(m.dt);
+      const r = host.handle(m);
+      if (r) mirror.receive(structuredClone(r));
+    };
+    mirror.advance(1 / 60);
+    mirror.advance(1 / 60);
+    mirror.advance(1 / 60);
+    expect(toHost.map((m) => m.type)).toEqual(["advance"]);
+    one1();
+    // The frame came back: the two frames' time went at once.
+    expect(toHost.map((m) => (m as { dt: number }).dt)).toEqual([2 / 60]);
+    one1();
+    expect(toHost).toEqual([]);
+    // A long stall is clamped like one thread's frame (SIM-02).
+    mirror.advance(3);
+    one1();
+    mirror.advance(3);
+    one1();
+    expect(advances.slice(-2)).toEqual([SIM_DEFAULTS.maxFrameDt, SIM_DEFAULTS.maxFrameDt]);
+    for (let i = 0; i < 100; i++) {
+      mirror.advance(1 / 60);
+      pump();
+    }
+    // The same advances on one thread give the same run.
+    const one = makeSim();
+    one.setDetailFocus({ x: 0, z: 0 });
+    for (const dt of advances) one.advance(dt);
+    expect(one.snapshot.step).toBe(sim.snapshot.step);
+    expect(one.snapshot.damageHistogram).toEqual(sim.snapshot.damageHistogram);
+    expect(one.debris.pieces.map(pieceView)).toEqual(sim.debris.pieces.map(pieceView));
+    one.dispose();
+    sim.dispose();
+  });
+
+  test("SIM-13: commands reach the host in order and read back at once; a reset rebuilds the mirror's town", { timeout: 60_000 }, async () => {
+    await initRapier();
+    const { sim, mirror, pump } = pair();
+    for (let i = 0; i < 260; i++) {
+      mirror.advance(1 / 60);
+      pump();
+    }
+    const town = mirror.world.buildings;
+    expect(mirror.debris.pieces.length).toBeGreaterThan(0);
+    mirror.setParams({ heading: 100 });
+    mirror.setTimeScale(2);
+    mirror.setDetailFocus({ x: 50, z: -20 });
+    // Read back before the host has them.
+    expect(mirror.params.heading).toBe(100);
+    expect(mirror.timeScale).toBe(2);
+    expect(mirror.detailFocus).toEqual({ x: 50, z: -20 });
+    mirror.stop();
+    expect(mirror.stopped).toBe(true);
+    pump();
+    expect(sim.params.heading).toBe(100);
+    expect(sim.timeScale).toBe(2);
+    expect(sim.stopped).toBe(true);
+    mirror.advance(1 / 60);
+    pump();
+    expect(mirror.stopped).toBe(true);
+    mirror.reset();
+    expect(mirror.stopped).toBe(false);
+    mirror.advance(1 / 60);
+    pump();
+    mirror.advance(1 / 60);
+    pump();
+    expect(sim.stopped).toBe(false);
+    expect(mirror.world.buildings).not.toBe(town);
+    expect(mirror.world.buildings.map((b) => b.dod)).toEqual(sim.world.buildings.map((b) => b.dod));
+    expect(sim.time).toBeLessThan(0.1);
+    expect(mirror.debris.pieces.length).toBe(sim.debris.pieces.length);
+    expect(mirror.time).toBe(sim.time);
+    sim.dispose();
+  });
+
+  test("SIM-14: a report and a debris recording made in the host equal those made on one thread", { timeout: 180_000 }, async () => {
+    await initRapier();
+    const { sim, mirror, pump } = pair({ services: true });
+    const one = makeSim();
+    one.setDetailFocus({ x: 0, z: 0 });
+    const oneServices = hostServices(one);
+    // A house north of the core's crossing that its debris reaches within the run.
+    const at = { x: 12, z: 110 };
+    let house = 0;
+    sim.world.buildings.forEach((b, i) => {
+      const h = sim.world.buildings[house]!;
+      if (Math.hypot(b.x - at.x, b.z - at.z) < Math.hypot(h.x - at.x, h.z - at.z)) house = i;
+    });
+    const rec = mirror.record(house, "custom", 1);
+    pump();
+    const oneRec = oneServices.record!(house, "custom", 1);
+    for (let i = 0; i < 300; i++) {
+      mirror.advance(1 / 60);
+      pump();
+      one.advance(1 / 60);
+    }
+    expect(rec.count).toBeGreaterThan(0);
+    expect(rec.count).toBe(oneRec.count);
+    const recording = rec.stop();
+    pump();
+    expect(await recording).toEqual(oneRec.stop());
+    const report = mirror.report("stop", "ef4-wedge");
+    pump();
+    const oneReport = oneServices.report!("stop", "ef4-wedge");
+    const strip = (r: unknown) => JSON.parse(JSON.stringify(r, (k, v) => (k === "generated" || k === "createdAt" ? undefined : v)));
+    expect(strip(await report)).toEqual(strip(oneReport));
+    expect(mirror.stopped).toBe(true);
+    sim.dispose();
+    one.dispose();
   });
 });

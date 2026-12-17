@@ -63,6 +63,9 @@ export interface FrameInput {
   leftH: number;
   /** The bottom column's (hints, status) natural height. */
   bottomH: number;
+  /** The bottom column's height with the status line showing one line (Medium keeps that room
+   *  under the radar card, Spec 21 v1.8); bottomH where not given. */
+  bottomSlotH?: number;
   /** The radar card's size, or null where there is none (the structure lab). */
   radar: { w: number; h: number } | null;
   /** The compact sheet's peek bar height. */
@@ -129,7 +132,9 @@ function medium(i: FrameInput): Frame {
   const pTop = showBtn.top + showBtn.height + 8;
   const panel = { left: i.vw - M.panelRight - M.mediumPanelWidth, top: pTop, width: M.mediumPanelWidth, height: i.vh - pTop };
   const bottom = { left: M.edge, top: i.vh - M.bottomColBottom - i.bottomH, width: panel.left - M.colGap - M.edge, height: i.bottomH };
-  const radar = i.radar ? { left: M.radarInset, top: bottom.top - 8 - i.radar.h, width: i.radar.w, height: i.radar.h } : null;
+  // The radar rides on a slot of one status line, shown or not, so it doesn't jump (MOB-19).
+  const slotTop = i.vh - M.bottomColBottom - Math.max(i.bottomH, i.bottomSlotH ?? i.bottomH);
+  const radar = i.radar ? { left: M.radarInset, top: slotTop - 8 - i.radar.h, width: i.radar.w, height: i.radar.h } : null;
   const leftBottom = (radar ? radar.top : bottom.top) - M.colGap;
   const left = { left: M.edge, top: M.edge, width: Math.min(M.mediumLeftWidth, panel.left - M.colGap - M.edge), height: leftBottom - M.edge };
   return { left, panel, bottom, radar: radar && radar.top >= left.top + 40 ? radar : null, showBtn, tab: null };

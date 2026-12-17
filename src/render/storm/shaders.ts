@@ -12,6 +12,7 @@
  */
 
 import { BAND_CURL, BAND_R0 } from "../../core/storm";
+import { CHECK_GLSL } from "./checker";
 
 export const GRID = { e0: -30, e1: 90, n0: -30, n1: 60, htop: 15, nx: 240, ny: 180, nh: 80 };
 /**
@@ -535,8 +536,12 @@ export const volumeFrag = /* glsl */ `
   uniform float uLogFar; // > 0: the scene used a logarithmic depth buffer, log2(far + 1)
   uniform vec3 uFogVol;     // the host scene's fog colour (already scaled by its exposure)
   uniform vec2 uFogVolKm;   // its linear fog near, far (km); far = 0: no host fog, use our own haze
+  // Checkerboard (STORM-18): x 1 = on (this pass draws a half-width target), y the frame's parity,
+  // zw the cloud layer's size (pixels)
+  uniform vec4 uCheck;
   varying vec2 vUv;
   const float SIG_C = 22.0; // 1/km, eroded cloud
+  ${CHECK_GLSL}
 
   ${TOR_FUNCS}
   // ray interval through the tornado's bounding cylinder (t0 > t1 if missed)
@@ -564,12 +569,21 @@ export const volumeFrag = /* glsl */ `
   }
 
   void main() {
-    vec2 ndc = vUv * 2.0 - 1.0;
+    // the layer's pixel this ray traces: itself, or with the checkerboard on, the traced one of
+    // its pair (the march draws a half-width target)
+    vec2 fragXY = gl_FragCoord.xy;
+    vec2 uv = vUv;
+    if (uCheck.x > 0.5) {
+      ivec2 hp = ivec2(gl_FragCoord.xy);
+      fragXY = vec2(float(ckTracedX(hp.x, hp.y, int(uCheck.y))) + 0.5, gl_FragCoord.y);
+      uv = fragXY / uCheck.zw;
+    }
+    vec2 ndc = uv * 2.0 - 1.0;
     vec4 vp = uInvProj * vec4(ndc, 1.0, 1.0);
     vec3 rd = normalize(mat3(uCamWorld) * normalize(vp.xyz / vp.w));
     vec3 ro = uCamPos;
 
-    float dpt = texture(tDepth, vUv).x;
+    float dpt = texture(tDepth, uv).x;
     float sceneT = 1e9;
     if (dpt < 1.0) {
       if (uLogFar > 0.0) {
@@ -595,7 +609,7 @@ export const volumeFrag = /* glsl */ `
       // accumulated frames sample different step offsets
       // (a white-noise hash, not interleaved gradient noise: IGN's built-in diagonal structure,
       // blown up by the low-resolution volume, hatched the towers' sunlit faces from afar)
-      float jitter = fract(fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) + uFrame * 0.6180339);
+      float jitter = fract(fract(sin(dot(fragXY, vec2(12.9898, 78.233))) * 43758.5453) + uFrame * 0.6180339);
       float cosT = dot(rd, uSun);
       float g1 = 0.6, g2 = -0.25;
       float hg1 = (1.0 - g1*g1) / pow(1.0 + g1*g1 - 2.0*g1*cosT, 1.5);
@@ -888,6 +902,54 @@ export const volumeFrag = /* glsl */ `
     // limit how far history may differ (keeps moving edges from ghosting)
     hist = clamp(hist, cur - vec4(0.2, 0.2, 0.2, 0.15), cur + vec4(0.2, 0.2, 0.2, 0.15));
     gl_FragColor = mix(cur, hist, w);
+  }
+`;
+
+/** The checkerboard's resolve (Spec 11 v1.6, STORM-18): the whole cloud layer from the march's
+ *  half-width target. A traced pixel is taken as the march left it (already blended with its
+ *  history); an untraced one from last frame's layer, reprojected, and held within the range of its
+ *  traced neighbours (their mean where there is no history). The reprojection distance is the
+ *  scene's where the ray hits it, else 50 km: a turn reprojects exactly at any distance, and the
+ *  camera's own motion moves far cloud by a fraction of a pixel; the clamp catches the rest. */
+export const resolveFrag = /* glsl */ `
+  uniform sampler2D tHalf, tHist, tDepth;
+  uniform vec4 uCheck; // x on, y parity, zw the layer's size (pixels)
+  uniform mat4 uInvProj, uCamWorld, uPrevViewProj;
+  uniform vec3 uCamPos; // km, storm frame
+  uniform float uLogFar, uHistOn;
+  varying vec2 vUv;
+  ${CHECK_GLSL}
+  vec4 traced(ivec2 p) { return texelFetch(tHalf, ivec2(p.x >> 1, p.y), 0); }
+  void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    int par = int(uCheck.y);
+    if (ckIsTraced(p, par)) { gl_FragColor = traced(p); return; }
+    ivec2 size = ivec2(uCheck.zw);
+    vec4 mn = vec4(1e9), mx = vec4(-1e9), sum = vec4(0.0);
+    float n = 0.0;
+    for (int k = 0; k < 4; k++) {
+      ivec2 q = p + (k == 0 ? ivec2(-1, 0) : k == 1 ? ivec2(1, 0) : k == 2 ? ivec2(0, -1) : ivec2(0, 1));
+      if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) continue;
+      vec4 v = traced(q);
+      mn = min(mn, v);
+      mx = max(mx, v);
+      sum += v;
+      n += 1.0;
+    }
+    vec4 avg = n > 0.0 ? sum / n : vec4(0.0, 0.0, 0.0, 1.0);
+    if (uHistOn < 0.5 || n == 0.0) { gl_FragColor = avg; return; }
+    vec2 uv = (vec2(p) + 0.5) / uCheck.zw;
+    vec4 vp = uInvProj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+    vec3 vd = normalize(vp.xyz / vp.w);
+    vec3 rd = normalize(mat3(uCamWorld) * vd);
+    float D = 50.0;
+    float dpt = texture(tDepth, uv).x;
+    if (dpt < 1.0 && uLogFar > 0.0) D = min(D, (exp2(dpt * uLogFar) - 1.0) / max(-vd.z, 1e-4) / 1000.0);
+    else if (dpt >= 1.0 && rd.y < 0.0) D = min(D, -uCamPos.y / rd.y);
+    vec4 pc = uPrevViewProj * vec4((uCamPos + rd * D) * 1000.0, 1.0);
+    vec2 puv = pc.xy / pc.w * 0.5 + 0.5;
+    if (pc.w <= 0.0 || any(lessThan(puv, vec2(0.0))) || any(greaterThan(puv, vec2(1.0)))) { gl_FragColor = avg; return; }
+    gl_FragColor = clamp(texture(tHist, puv), mn, mx);
   }
 `;
 

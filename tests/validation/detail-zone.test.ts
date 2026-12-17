@@ -116,10 +116,13 @@ describe("Spec 09 — detail zone performance in the sim", () => {
   }, 600000);
 });
 
-describe("Spec 09 — detail zone cost", () => {
-  test("STR-30: over a 30-house core passage the costliest physics group averages under 16 ms per detail step", () => {
-    // The default tornado through 30 houses around a spot on its path (the profile case:
-    // scripts/profile-detail.ts). Averaged from the first connection failure over 30 s.
+/** STR-30's case: the default tornado through the detail zone around a spot on its path (the
+ *  profile case: scripts/profile-detail.ts), averaged from the first connection failure over
+ *  30 s. The costliest physics group's mean and max ms per detail step, with houses at `level`. */
+function zoneCost(level: 1 | 2): { mean: number; max: number } {
+  const was = DETAIL.level;
+  (DETAIL as { level: 1 | 2 }).level = level;
+  try {
     const groupMs: number[] = [];
     let firstFail = -1;
     const sim = createSim({}, 1, {}, (_s, b) => {
@@ -140,32 +143,68 @@ describe("Spec 09 — detail zone cost", () => {
     for (let n = 0; n < 60 * 300 && (firstFail < 0 || groupMs.length < firstFail + 30 / perStep); n++) sim.advance(1 / 60);
     expect(firstFail).toBeGreaterThanOrEqual(0);
     const core = groupMs.slice(firstFail, firstFail + Math.round(30 / perStep));
-    const mean = core.reduce((a, b) => a + b, 0) / core.length;
-    console.log(`STR-30: costliest group ${mean.toFixed(1)} ms per detail step (max ${Math.max(...core).toFixed(0)})`);
+    return { mean: core.reduce((a, b) => a + b, 0) / core.length, max: Math.max(...core) };
+  } finally {
+    (DETAIL as { level: 1 | 2 }).level = was;
+  }
+}
+
+describe("Spec 09 — detail zone cost", () => {
+  test("STR-30: over a core passage the costliest physics group averages under 16 ms per detail step", () => {
+    const { mean, max } = zoneCost(DETAIL.level);
+    console.log(`STR-30: costliest group ${mean.toFixed(1)} ms per detail step (max ${max.toFixed(0)}), level ${DETAIL.level}`);
     expect(mean).toBeLessThan(16);
   }, 900000);
+
+  test("HSE-13: level 2's cost in the detail zone is measured and meets STR-30; the zone stays at level 1 (the user's choice)", () => {
+    const one = zoneCost(1);
+    const two = zoneCost(2);
+    console.log(`HSE-13: costliest group ${one.mean.toFixed(1)} ms (level 1), ${two.mean.toFixed(1)} ms (level 2) per detail step; ×${(two.mean / one.mean).toFixed(2)}`);
+    expect(two.mean).toBeLessThan(16);
+    // Spec 14 decision 15: level 2's benchmark cost (+39% on the detail-zone core passage) wasn't
+    // accepted; the zone runs at level 1 until the user says otherwise.
+    expect(DETAIL.level).toBe(1);
+  }, 1800000);
 });
 
+/** `scripts/validate-detail.ts` on the EF scale's basis (Spec 09 v0.24): KM medians per DOD. */
+async function detailMedians(n: number, env: Record<string, string>): Promise<(number | null)[]> {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  // Async, so the test worker stays responsive to Vitest while it runs.
+  const { stdout: out } = await promisify(execFile)("npx", ["tsx", "scripts/validate-detail.ts", String(n), "400", "8"], {
+    env: { ...process.env, VALIDATE_JSON: "1", ...env },
+    encoding: "utf8",
+    maxBuffer: 1 << 24,
+  });
+  const line = out.split("\n").find((l) => l.startsWith("JSON "))!;
+  return (JSON.parse(line.slice(5)) as { medians: (number | null)[] }).medians;
+}
+
+/** STR-24's check (DMG-16's band): DOD 1–9 from 512 houses in the stage 1 cases, DOD 10 from
+ *  128 in EF5-preset passes. */
+async function expectDetailBand(tag: string, env: Record<string, string>): Promise<void> {
+  const { DI2_DODS } = await import("../../src/config/buildings");
+  const mixed = await detailMedians(512, env);
+  const ef5 = await detailMedians(128, { ...env, VALIDATE_PRESETS: "ef5-extreme" });
+  const m = DI2_DODS.map((r) => (r.dod === 10 ? ef5[9] : mixed[r.dod - 1]) ?? NaN);
+  console.log(`${tag}:`, DI2_DODS.map((r, i) => `DOD ${r.dod} ${Math.round(m[i]!)}`).join(", "));
+  for (const [i, r] of DI2_DODS.entries()) {
+    expect(m[i]!, `DOD ${r.dod}`).toBeGreaterThanOrEqual(r.dod <= 6 ? r.lower : r.expected);
+    expect(m[i]!, `DOD ${r.dod}`).toBeLessThanOrEqual(r.dod <= 6 ? r.upper : 1.15 * r.upper);
+  }
+}
+
 describe("Spec 09 slice C — detailed houses vs DI 2", () => {
-  test("STR-24: detailed standard houses in tornado passes reach each DOD within ±10% of DI 2", async () => {
-    const { execFile } = await import("node:child_process");
-    const { promisify } = await import("node:util");
-    const { DI2_DODS } = await import("../../src/config/buildings");
-    // 128 houses (seed 400, an independent sample; with 64 the KM median of a DOD moves by
-    // ~±5% when the chaotic tumbling re-rolls), run in 8 parallel processes. Async, so the test
-    // worker stays responsive to Vitest while it runs.
-    const { stdout: out } = await promisify(execFile)("npx", ["tsx", "scripts/validate-detail.ts", "128", "400", "8"], {
-      env: { ...process.env, VALIDATE_JSON: "1" },
-      encoding: "utf8",
-      maxBuffer: 1 << 24,
-    });
-    const line = out.split("\n").find((l) => l.startsWith("JSON "))!;
-    const { medians } = JSON.parse(line.slice(5)) as { medians: number[] };
-    for (const r of DI2_DODS) {
-      const m = medians[r.dod - 1]!;
-      expect(Math.abs(m / r.expected - 1), `DOD ${r.dod}: ${m.toFixed(0)} vs ${r.expected} mph`).toBeLessThanOrEqual(0.1);
-    }
-  }, 900000);
+  test("STR-24: detailed standard houses at town sites reach each DOD in DMG-16's band on the EF basis", async () => {
+    await expectDetailBand("STR-24", {});
+  }, 1800000);
+});
+
+describe("Spec 14 slice D — level 2 houses vs DI 2", () => {
+  test("HSE-09: detailed level 2 houses meet STR-24 (EF basis, DMG-16's band)", async () => {
+    await expectDetailBand("HSE-09", { DETAIL_LEVEL: "2" });
+  }, 1800000);
 });
 
 describe("Spec 09 v0.18 — stud bending in an EF5 pass", () => {

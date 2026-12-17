@@ -45,6 +45,20 @@ describe("Spec 10 — debris never passes through houses or foundations", () => 
       expect(slide(-9.5, -8)).toEqual([]);
       expect(slide(-5.2, -4.8)).toContain("inside slab");
     }
+    // A house that shifts 2 m +X between two looks: a piece beside its +X wall carried with it
+    // didn't cross the wall; one the house moved over (left where it was) did.
+    {
+      const shiftBy = (to: number) => {
+        const house = { ...b, shift: null as { x: number; z: number } | null };
+        const m = new PassThroughMonitor([house]);
+        m.observe(0, [{ key: "a", source: "debris", label: "t", pos: { x: 7.5, y: 1.5, z: 0 } }]);
+        house.shift = { x: 2, z: 0 };
+        m.observe(1 / 60, [{ key: "a", source: "debris", label: "t", pos: { x: to, y: 1.5, z: 0 } }]);
+        return m.violations.map((v) => v.kind);
+      };
+      expect(shiftBy(9.5)).toEqual([]);
+      expect(shiftBy(7.5)).toEqual(["through wall"]);
+    }
     // Through a failed wall panel: an opening, not flagged.
     {
       const house = { ...b, panels: b.panels.map((p) => ({ ...p, failed: p.face === 0 ? ({} as never) : null })) };

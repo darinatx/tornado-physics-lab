@@ -2,7 +2,7 @@
  * Flying-debris layer (Spec 06 v1.4, REND-09): one instanced unit box per piece.
  */
 import * as THREE from "three";
-import { COMPONENT_KINDS, SETTLED_COPIES_MAX } from "../config/debris";
+import { COMPONENT_KINDS, SETTLED_COPIES_MAX, TREE_BODY_KINDS } from "../config/debris";
 import type { Piece } from "../core/debris/piece";
 
 export interface DebrisInstance {
@@ -88,7 +88,8 @@ export function createSettledLayer(capacity: number): SettledLayer {
       const start = cursor;
       for (let i = writtenPieces; i < settled.length && cursor < capacity; i++) {
         const p = settled[i]!;
-        if (p.hidden) continue;
+        // Fallen trees and tops are drawn by the tree layer (Spec 15).
+        if (p.hidden || TREE_BODY_KINDS.has(p.kind)) continue;
         const d = debrisInstance(p, enlarge);
         for (let k = 0; k < settledCopies(p) && cursor < capacity; k++) {
           const j = copyJitter(p, k);
@@ -126,14 +127,18 @@ export function createDebrisLayer(capacity: number): DebrisLayer {
   return {
     mesh,
     sync(pieces, enlarge) {
-      const n = Math.min(pieces.length, capacity);
-      for (let i = 0; i < n; i++) {
-        const d = debrisInstance(pieces[i]!, enlarge);
+      let n = 0;
+      for (let i = 0; i < pieces.length && n < capacity; i++) {
+        const p = pieces[i]!;
+        // Fallen trees and tops are drawn by the tree layer (Spec 15).
+        if (TREE_BODY_KINDS.has(p.kind)) continue;
+        const d = debrisInstance(p, enlarge);
         pos.set(...d.position);
         q.set(...d.quaternion);
         scl.set(...d.scale);
-        mesh.setMatrixAt(i, m.compose(pos, q, scl));
-        mesh.setColorAt(i, color.setHex(d.color));
+        mesh.setMatrixAt(n, m.compose(pos, q, scl));
+        mesh.setColorAt(n, color.setHex(d.color));
+        n++;
       }
       mesh.count = n;
       mesh.instanceMatrix.needsUpdate = true;

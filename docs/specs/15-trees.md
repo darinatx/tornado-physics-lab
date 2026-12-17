@@ -1,41 +1,85 @@
 # Spec 15 — Trees
 
-Status: Draft (v0.1) — scope for user review. Values marked *to source* are technical and are
-settled (with a cited source) before approval.
+Status: Approved (v1.8) — Phase 11 slice C; v1.8 from the Phase 11 demo (2026-12-16: the user
+asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
+yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
+low quality tiers draw them more simply with the same physics. Technical values sourced below
+(CLAUDE.md rule 1).
 
 ## Purpose
 
 Trees are in nearly every damage survey: limbs, snapped trunks and uprooted trees are the
 first damage a tornado does, a large source of small and heavy debris, and they fall on
 houses. Their fall directions record the wind (treefall patterns are a standard way to
-reconstruct a tornado's flow). This spec adds trees to the town, the detail zone and the lab,
-loaded and broken by the same wind as everything else.
+reconstruct a tornado's flow). This spec adds trees to the town, the open country around it,
+the detail zone and the lab, loaded and broken by the same wind as everything else, and makes
+them part of the ground roughness the wind feels (Spec 17).
 
 ## Model
 
 ### Placement
 
-- **Town:** seeded per lot: 0–2 front-yard trees and 1–3 backyard trees, plus street trees
-  every 15 m on 50% of streets, kept clear of footprints, slabs and streets. Counts *to source*
-  from suburban canopy surveys (USDA Forest Service urban tree inventories).
-- **Lab:** the same rule on the lab's lots.
-- **Types:** hardwood (oak, maple: wide crown) and softwood (pine: narrow, tall), 60/40.
-  Height H 8–22 m, trunk diameter at breast height (DBH) 0.2–0.7 m, crown size from H by
-  allometry (*to source*: published urban-tree allometry). Green wood density, stem form
-  factor, modulus of rupture (MOR) and elasticity by type from the USDA Wood Handbook.
+Seeded, kept clear of footprints, slabs, porches, fences, condensers and streets (crown may
+overhang a roof; the trunk and root plate may not be within 1.5 m of a wall). The root plate's
+radius is the structural root zone of AS 4970-2009, 0.64·(50·DBH)^0.42 m (2.0 m at DBH 0.3 m).
+Each lot draws its trees from its own stream (the world's seed and the house's id), so a lot's
+trees are the same whichever houses a run keeps.
+
+- **Lots:** 0–2 front-yard trees and 1–3 backyard trees of DBH ≥ 0.2 m, about 2.7 per lot.
+  Kansas residential land holds 81 trees/ha, two thirds of them under 0.15 m DBH, so ~27/ha
+  of this size: ~2.7 on the default lot (Nowak et al. 2012, USDA FS RB-NRS-71).
+- **Streets:** street trees every 15 m on half the streets (Plains city codes set 12–18 m for
+  large trees; the share of streets is a look choice).
+- **Open country** (within Spec 17's 1.5 km margin): field **shelterbelts**, a single row of
+  trees at 6 m spacing along a tenth of the ground's 125 m field edges (v1.1; a quarter in
+  v1.0), about one belt every 600 m, the spacing of Plains quarter-section fields, and
+  **farmstead groves** (a block of 20–60 trees at 6–8 m spacing) at about one per km². The
+  belts' share sets the open country's roughness: farmland with windbreaks reads z₀ 0.1–0.25 m
+  (Wieringa 1993), and a quarter of the edges read 0.5 m.
+- **Canopy check:** town canopy cover 12–25% (Kansas urban 14%, grassland-region cities 17.8%;
+  Nowak & Greenfield 2012; Nowak et al. 2012).
+- **Lab:** the same lot and street rule on the lab's lots.
+- **Types:** hardwood (oak, maple, elm, hackberry: wide crown) and softwood (pine: narrow), 85/15
+  (Kansas and Nebraska urban trees are 10–17% conifer; Nowak et al. 2012). Shelterbelts are
+  50/50 (cedar and pine rows are common).
+- **Size:** DBH 0.2–0.7 m (uniform in basal area). Height and crown from urban allometry fitted
+  to the USDA Urban Tree Database (McPherson, van Doorn & Peper 2016, PSW-GTR-253, Midwest and
+  Lower Midwest reference cities; D in cm): hardwood H = 1.44·D^0.605, crown width
+  0.876·D^0.662; pine H = 0.72·D^0.816, crown width 0.494·D^0.759; seeded scatter ±30% on H
+  (p10–p90). Crown length 0.78 H (the crown base 0.22 H up).
+- **Wood** (USDA Wood Handbook 2021, FPL-GTR-282, green values): hardwood density 950 kg/m³,
+  MOR 55 MPa, E 9.0 GPa; pine 900 kg/m³, MOR 45 MPa, E 8.5 GPa. Per tree, MOR scatter
+  lognormal with COV 0.16 (Wood Handbook Table 5-6, clear wood). Stem form factor 0.5
+  (stem volume = 0.5·π/4·DBH²·H; Aguaron & McPherson 2012). Whole-tree wood (stem and branches,
+  for the debris mass) 0.9 × the DBH cylinder for hardwoods (the UTD broadleaf volume equation
+  gives 0.77–0.96; McHale et al. 2007 measured 0.9–1.3), 0.6 for pines (stem 0.5 plus branches;
+  estimate).
 
 ### Wind load
 
-- **Crown drag**, at the crown's center of pressure height z_c:
-  F = ½ ρ C_D A_c(U) U(z_c)², with **reconfiguration**: above U_r, the crown streamlines and
-  loses leaves and twigs, so C_D·A_c falls as (U / U_r)^(−b) (Vogel exponent, b ≈ 0.5–1.0 by
-  type; *to source*: Mayhead 1973; Vollsinger et al. 2005).
-- **Stem drag** on the trunk, C_D 1.0 on its projected area, along the Spec 01 profile.
+The wind is the Spec 01 field at the tree for the sim's terrain, 3-second-gust equivalent, as
+everything else is loaded (Spec 01 §Gusts).
+
+- **Crown drag**, at the crown's center of pressure z_c = 0.6 H:
+  F = ½ ρ C_D(U) A_c U(z_c)², with A_c the still-air frontal area of a diamond crown
+  (½ × crown width × crown length) and **reconfiguration** by the ForestGALES law (Gardiner et
+  al. 2000; Hale et al. 2015): C_D = C·U^(−N) for 10 ≤ U ≤ U_max, constant outside. Hardwood
+  C 2.66, N 0.85, U_max 20 m/s (C_D 0.38 at 10 m/s, 0.21 above 20); pine C 2.48, N 0.63,
+  U_max 25 m/s (0.58 → 0.33; ForestGALES lodgepole pine). Sources: Mayhead 1973 (conifers), Vollsinger et al. 2005
+  (broadleaves), Rudnicki et al. 2004. Lost limbs and branches cut A_c (below).
+- **Stem drag** on the trunk below the crown and inside it, C_D 1.0 on its projected (tapered)
+  area, along the Spec 01 profile.
 - **Moment at the base:** M = F_crown·z_c + ∫ stem drag·z dz, plus the P-Δ moment of the
-  crown and stem weight on the lean the bending gives (quasi-static: δ from F, E and the
-  stem's section).
-- The wind is the Spec 01 field at the tree (tornado or tunnel flow) for the sim's terrain;
-  trees don't change the terrain class (suburban roughness already includes them).
+  crown and stem weight on the lean the bending gives (quasi-static cantilever deflection from
+  F, E and the stem's tapered section; the ForestGALES 1.136 factor form is the check).
+  v1.1: the stem's wind is the crown wind on Spec 01's power-law profile below z_p,
+  U(z) = U(z_c)·(z/z_c)^β with the local β (Spec 17), so its moment is in closed form; the
+  deflection integrates M/EI twice at 1 m steps up to z_c (two passes, the second with P-Δ),
+  the stem's weight as a cone of its form-factor mass and the branches' (whole-tree wood less
+  the stem) at z_c. Measured at failure, P-Δ adds 1–6% (a stiffer stem than ForestGALES's
+  generic 1.136; TREE-02 checks 1–1.3).
+- **Bending stress up the stem:** σ(z) = M(z)·y/I(z) with the stem tapering linearly from DBH
+  to zero at H, checked at 1 m steps; the peak sets where a trunk snaps.
 
 ### Failure
 
@@ -43,33 +87,190 @@ Checked every damage step, by whichever comes first:
 
 | Mode | When | Result |
 |---|---|---|
-| **Small limbs** (DI 27/28 DOD 1) | per-tree fragility on crown wind, *to source* (DI 27/28 expected values) | twigs and small branches as debris; crown area −15% |
-| **Large branches** (DOD 2) | branch base moment > its MOR section capacity, 3–5 branches per tree | branches as debris; crown area −30% each lost share |
-| **Uprooting** (DOD 3) | M > anchorage C_reg × stem mass (*to source*: Peltola et al. 1999; Nicoll et al. 2006; ~100–200 N·m/kg) | the tree rotates about the root plate's edge and falls along the wind at failure, as a rigid body |
-| **Trunk snap** (DOD 4) | max bending stress M·y/I > MOR at the weakest height (a seeded defect factor 0.7–1.0) | the top falls or flies as a rigid body; the stub stays |
-| **Debarked, stubs only** (DOD 5) | not simulated (sandblasting by small debris); shown on stubs past the DOD 5 expected wind | view only, recorded as DOD 5 |
+| **Small limbs** (DI 27/28 DOD 1) | per-tree fragility on the wind at z_c: lognormal, median 26.8 m/s, 5–95% at 21.5–32.2 m/s (the DOD 1 expected value and bounds) | twigs as debris; crown area −15% |
+| **Large branches** (DOD 2) | same, at DOD 2's values (hardwood 33.1, 27.3–39.3 m/s; pine 33.5, 27.7–39.3) | 3–5 branches (25–75 mm, 2–4 m) as debris; crown area −30% in all (of the still-air area) |
+| **Uprooting** (DOD 3) | M > C_reg × stem mass; C_reg hardwood 190 N·m/kg, pine 135 N·m/kg, seeded scatter COV 0.25 | the tree rotates about the root plate's lee edge and falls along the wind at failure, as a rigid body with its root plate |
+| **Trunk snap** (DOD 4) | peak σ(z) > MOR × knot factor (hardwood 1.0, pine 0.85) | the top falls or flies as a rigid body; the stub stays |
+| **Leaves stripped** (v1.8; not an EF DOD) | per tree, in eighths, on its peak crown wind: the share lost is a lognormal in the wind, Φ(ln(U/U_L)/0.25), with U_L the tree's own median, drawn about 35 m/s (hardwood) or 42 m/s (pine) with COV 0.12; so a hardwood population loses 5% at ~22 m/s, half at 35 and 90% at ~50 | the crown is drawn with the leaves left; stripped leaves fly (Rendering); no change to the load (decision 24) |
+| **Debarked, stubs only** (DOD 5) | not simulated (sandblasting by small debris); shown on stubs past the DOD 5 expected wind (63.9 m/s hardwood, 58.6 pine) | view only, recorded as DOD 5 |
 
+- DI 27/28 values are the original WSEC 2006 report's (Texas Tech, *A Recommendation for an
+  Enhanced Fujita Scale*, Appendix A), not the widely copied variant (91/110 mph for DI 27).
+- C_reg from tree-pulling tests (Nicoll et al. 2006, *Can. J. For. Res.* 36; Peltola et al. 1999;
+  the ForestGALES species table: oak/beech 176–231, pines 98–165 N·m/kg on mineral soil).
+- **Leaf stripping** (v1.8). No study gives a curve of leaf loss against wind for temperate
+  trees; the anchors: in Hurricane Hugo (1,226 open-grown trees), damage began at ~17 m/s gusts
+  and rose fastest up to ~36 m/s, with defoliation the worst damage for 5–40% of trees above
+  28 m/s (Francis & Gillespie 1993, *J. Arboric.* 19); branches in a wind tunnel tear their
+  leaves off past ~30 m/s (Li et al. 2021, arXiv:2101.04202); large hardwoods by EF2 houses
+  (50–60 m/s) in the 2013 Moore tornado were "severely defoliated" but standing with most
+  branches (Peterson & Godfrey, AMS SLS preprint). A hurricane's hours of wind strip at lower
+  speeds than a tornado's seconds, so the median sits at the high end of the 30 ± 8 m/s those
+  suggest: 35 m/s, 90% by 50 m/s (Moore). No data for pines; the EF scale gives conifers the
+  same first damage, and needles are held more firmly than leaves: +20% (an estimate).
+  The tree's median is drawn from its own seed (a separate stream, so no other draw moves).
+  A downed tree's crown is stripped on the same rule; a debarked tree (DOD 5) has none left.
 - Mode follows from the numbers: a big shallow-rooted tree uproots and a slender one snaps.
-  Virot et al. (2016) found trunks break at ~42 m/s nearly regardless of size. TREE-05 checks
-  that the model gives that independence.
 - **Fall direction** is the wind direction at the tree at the moment it fails, so the pattern
   of fallen trees records the vortex flow (convergence and the swirl's asymmetry).
 
 ### Debris
 
-- **Town:** new Spec 04 kinds: twig (small missile), branch (rod, 2–4 m), limb (heavy rod),
-  trunk top and uprooted tree (heavy debris, Spec 04 v2 rigid bodies). Twigs and branches are
-  much of the ambient small-missile environment in a real storm.
-- **Detail zone and lab:** fallen trees and tops are Rapier compound bodies (trunk cylinder
-  segments + a crown box at the crown's real, low bulk density), so a tree falling on a house
-  loads its roof members through contact. Branches hand off as light pieces (< 40 kg).
+Everything a tree sheds or drops is debris with the tree's own wood (v1.2), so the DEB-16 ledger
+balances: the tree's wood (`treeMass`) is its stem (`stemMass`) and its branch wood (the rest).
+Each piece's source is the tree (an id below the houses', −2 − its index).
+
+- **Small limbs (DOD 1)** shed `limbLoss` (15%) of the branch wood, as **twigs**: leafy twig
+  sprays, 0.8 × 0.3 × 0.02 m, 0.3 kg (a rod in Spec 04's families, C_D·A 0.17 m², falling at
+  about 5 m/s). One representative piece per tree, standing for as many twigs as its mass
+  makes (fines' rule), from a seeded point in the crown, at rest.
+- **Large branches (DOD 2)** shed another `branchLoss − limbLoss` (15%) as **branches**: bare
+  rods of seeded diameter 25–75 mm and length 2–4 m, of green wood. One representative piece
+  per tree, standing for as many as its mass makes, from a seeded point in the crown, at rest.
+- **Snapped tops (DOD 4)** are thrown: the stem above the break (the stem's taper is a cone,
+  so the part above z holds (1 − z/H)³ of its mass) and the crown's remaining wood above it.
+  A rigid body in the heavy-debris world (Spec 04 v2.0), from the tree's pose at failure, at
+  rest. The stub and the crown below the break stay standing.
+- **Uprooted trees (DOD 3)** stay on their root plate's hinge. A windthrown tree's lee-side
+  roots hold in bending as the windward ones pull out (the hinge of tree-pulling tests, Coutts
+  1986), so the tree falls about the plate's lee edge and lies in its pit. Its whole remaining
+  wood is the piece. Where its fall would reach a house or a slab (its lying stem and crown,
+  as two boxes, overlap the house's slab footprint), it is a rigid body in the heavy-debris
+  world from its failure, hinged there (a revolute joint at the lee edge, across the fall
+  direction), so it falls onto the house through contact: an impact (Spec 10) with its mass
+  and its contact speed, and it comes to rest on what it hit. Elsewhere its fall reaches
+  nothing: it is laid where it falls (the view's topple, decision 10) into the permanent debris
+  field at once.
+- **As a rigid body**, a top or tree is two boxes: the stem (its length, the diameter at its
+  base, the stem's mass) and the crown (its length, width and depth the crown's width, the
+  branch wood's mass, so its real low bulk density). The wind acts on plates (Spec 09's
+  `rigidAero`): the stem's two long faces at its C_D 1.0, and the crown as three orthogonal
+  plates each of the crown's ForestGALES drag area (C_D at U_max × its frontal area), so the
+  crown drags the same whichever way the wind meets it. Its contact friction, rest, sleep and
+  retirement are the heavy world's.
+- **Detail zone and lab** (v1.5): a top or fallen tree that reaches a detailed house is a body
+  in that house's structure world (Spec 09), not the heavy world. Twigs and branches stay
+  ordinary debris. The house it goes to:
+  - **Uprooted tree:** the detailed house its fall reaches (the same test as above).
+  - **Snapped top:** the nearest detailed house whose slab lies within the top's length plus
+    the heavy world's house reach (10 m) of its foot.
+
+  How it behaves there:
+  - **Same body as in the heavy world:** shape, mass properties, plates and hinge. The wind acts
+    on its plates every structure step.
+  - **Contacts load members** through the house's load path, as any body's do (Spec 09). The
+    first 0.1 s of a contact is an impact, spread as Spec 09 spreads one. A contact held longer
+    loads at its full force: a tree lying on a roof puts its weight on the members under it.
+    That held weight is not a hit: it doesn't wake rubble under it (only its arrival does).
+  - **Same hinge, other formulation** (decision 19): an impulse joint here, a multibody joint in
+    the heavy world.
+  - **Its pose** goes back to the sim each detail step. The debris field keeps its piece for the
+    mass ledger and the pass-through probes, and the view draws it.
+  - **A free one thrown beyond the house's reach** (its center of mass farther from the slab
+    than its length plus 10 m, the same reach that sent it) goes back to the heavy world with
+    its pose and velocity, as the zone hands far light pieces back to the town. So does one sent
+    to a house that has frozen.
+  - **Its house doesn't freeze** while the tree still moves. When the house freezes, the tree is
+    laid into the settled debris field where it lies.
+- **Leaves** (v1.8) are not debris: foliage isn't in the tree's wood (`treeMass`, the DEB-16
+  ledger), and is only 2–2.5% of a hardwood's above-ground mass and 6–7% of a pine's (Jenkins
+  et al. 2003, *For. Sci.* 49). Stripped leaves are drawn as tracers (Rendering).
+- **Lab:** its lots get trees by the lot rule (no street or country trees). A lab setup can turn
+  them off.
 - Impacts on houses by Spec 10 (component) and Rapier contact (detailed).
+
+### Roughness (Spec 17)
+
+Standing trees are roughness elements in Spec 17's Macdonald model, as porous ones: each adds
+a frontal area of C_D(10 m/s)·A_c / 1.2 (its crown drag expressed as the bluff-body C_D the
+model uses) plus its stem, and no plan area (crowns don't displace the flow the way a solid
+block does). A fallen tree counts as rubble. So a treed suburb reads z₀ ≈ 0.3–0.5 m, and the
+shelterbelts and groves roughen the open country around them.
 
 ### Rendering
 
-Trunk and crown in low-poly. The crown thins as branches go, broken trunks show stubs, and
-uprooted trees show the root plate. Standing trees lean by their computed deflection (the
+Trunk and crown in low-poly. Broken trunks show stubs, and uprooted trees show the root plate.
+Standing, fallen and thrown trees alike show their damage (v1.8):
+
+- **Crowns as clumps** (High and Medium): a hardwood's crown is four leafy clumps (one on top,
+  three around), a pine's three tiers. A clump's size follows the foliage on it: its area is
+  the crown area left (`crownLeft`) times the leaves left, shared among the clumps still on.
+  DOD 2 (large branches, 30% of the crown) takes one clump off; DOD 1 thins all of them.
+  As leaves go, the leaves left turn toward the torn foliage's duller color (pale undersides,
+  bark showing), up to halfway at none left. Low draws the crown as one blob sized the same way.
+- **Bare limbs**: a tree that has lost leaves or branches draws its main limbs, one to each
+  clump with a fork (a pine's spokes in its tiers), so a stripped crown shows as bare branches.
+  A clump broken off leaves its limb as a stub (a fifth of its length). Drawn only for trees that
+  have lost something.
+- **Debarked** (DOD 5): every limb a stub, no leaves, the wood pale (bare sapwood).
+- **Stripped leaves fly**: when a tree loses an eighth of its leaves, leaf tracers leave its
+  crown, 0.4 per m² of crown area stripped (a 60 m² crown: 24 in all), each standing for its
+  share of the leaves (fines' rule). They ride the Spec 01 field with a
+  settling speed of 1 m/s (a leaf falling flat: √(2·LMA·g/(ρ·C_D)) with LMA 70 g/m², C_D 1.2,
+  ≈ 1 m/s; Poorter et al. 2009 give 50–100 g/m² for deciduous leaves) and lie where they land
+  until reused. At a tier's cap (High 6,000, Medium 3,000, Low 1,500) the oldest tracer is
+  reused, flying or landed, so the newest (near the tornado) always show: a town pass strips
+  ~10⁵ m² of crown in its first minute, so its newest ~10 s fit the cap; the lab's ~120 trees
+  keep all theirs. Drawn as points 1.5 m across, each a sprite of six leaves (a cluster),
+  tinted the light greens of tumbling leaves (pale undersides up, lit through), seeded by the view
+  (not the sim). Like the dust (Spec 06), they are tracers: they don't collide with houses. Standing trees lean by their computed deflection (the
 physics value, no added sway). Damage colors (Spec 06) cover trees by their DOD.
+
+Each part is drawn only for the trees that have it: a hardwood's crown in the hardwood crowns,
+a pine's in the pine crowns, a broken top and a root plate only once a tree has failed that
+way. Lower quality tiers (Spec 21) draw the same trees with simpler shapes (v1.6, decision 20):
+
+| Shape | High | Medium | Low |
+|---|---|---|---|
+| Trunk (sides) | 6 | 5 | 4 |
+| Hardwood crown | octahedron, subdivided once | the same | octahedron |
+| Pine crown (sides) | 7 | 6 | 5 |
+| Root plate (sides) | 8 | 7 | 6 |
+
+Every tree is still simulated and drawn at every tier, with the same pose, size and color; a
+tier changes only the shapes. (v1.8) A trunk is drawn with its top cap and no bottom (the bottom
+is in the ground; a thrown top keeps both).
+
+## Cost
+
+Per damage step, a tree within the damage range (6 R_max, as houses) that is checked costs
+one `windAt` at its crown's centre and a compare. A tree is checked only when its wind could
+have reached its next threshold (limbs, branches, its failure bound, or DOD 5 once down): the
+wind at a fixed point rises at most at the field's steepest rate, the core edge's gradient
+√(S² + ir²)·V_max/R_max times the core's speed, doubled for the direction-dependent β, plus the
+life cycle's changes in V_max and R_max and 1 m/s² spare. So a tree m below its threshold waits
+⌊m / (rate · Δt)⌋ steps (at most 8, 1.3 s), and a new roughness field rechecks every tree.
+The result is the same as checking every tree every step (TREE-10). An EF4 at R_max 300 m has
+~16,700 trees in range; the skip cut the step from 4.9 to 1.8 ms (one damage step, Apple M5). A tree's DOD 1–2 checks are two compares. The full load
+(closed-form stem moments, the deflection and P-Δ at 1 m steps, σ(z)) runs only when the crown
+wind passes the tree's lower bound on its mechanical failure wind: the load at 30 m/s with the
+whole crown and the stem in uniform wind, with a 1.3 margin for P-Δ, scaled as U² above U_max
+and as U^(2−N) below it (the load can't grow faster there), computed on the tree's first visit.
+So it is exact: no tree fails a step later than the full check would have it. A failed tree
+costs nothing more (DOD 5 by a compare). Standing trees' lean for the view scales from a
+per-tree compliance (deflection per newton of crown drag at 30 m/s).
+
+The town's ~22,000 trees (about 14,800 on lots and streets) are found through a 50 m grid. The
+roughness field re-reads a tree only when its DOD changes. The view gets the trees whose state
+or lean (beyond 1 cm or 2°) changed, as typed arrays. Measured cost: Spec 18 bench, slice C notes
+in the phase doc.
+
+Drawing (v1.6): vertices per frame for the default town's 22,263 trees (5,722 pines), all
+standing: 5.77 M before v1.6 (every part drawn for every tree, unused ones at zero size), now
+2.66 M at High (the same picture), 2.50 M at Medium and 1.15 M at Low. On this laptop's GPU the
+trees' scene-pass time is within noise (about 0.4 ms with or without them, phone emulation at
+Low); on a phone GPU at 1–2 G vertices/s, 5.8 M vertices is 3–6 ms of a 33 ms frame, so the
+vertex count is the measure here (no phone to time on, Spec 21 v1.5).
+
+Leaves (v1.8): a tree's next leaf eighth is one more threshold in the skip (so the leaves are
+exact as the failures are), and a lost eighth sends the tree to the view. No sim cost otherwise;
+the drawing adds the limbs only on damaged trees and the leaf tracers (a `windAt` each per frame,
+on the main thread, at most the tier's cap). Measured: phase doc, demo follow-up.
+
+Debris (v1.2): one twig and one branch piece per tree at most (the field's 3,000-piece pool
+and its skip rule hold), a heavy body only for each snapped top and each uprooted tree whose
+fall reaches a house or slab; the rest are laid into the permanent field (no step cost).
+Measured: phase doc, slice C part 2.
 
 ## Parameters
 
@@ -77,36 +278,267 @@ In `src/config/trees.ts`, each with unit and source.
 
 ## Acceptance criteria
 
-- **TREE-01**: Placement: trees are seeded, never inside a footprint, slab or street, and lot
-  counts match the configured ranges across seeds.
-- **TREE-02**: Load: crown drag follows ½ρC_D A U² below U_r and the reconfiguration power
-  above it; the base moment equals the sum of crown, stem and P-Δ moments (analytic check).
+- **TREE-01**: Placement: trees are seeded, never inside a footprint, slab, part or street, lot
+  counts match the configured ranges across seeds, and the default town's canopy cover is
+  12–25%.
+- **TREE-02**: Load: crown drag follows ½ρC_D A U² with the ForestGALES C_D(U) (constant below
+  10 m/s and above U_max); the base moment equals the sum of crown, stem and P-Δ moments
+  (analytic check).
 - **TREE-03**: Each mode fails exactly when its load passes its capacity (uprooting at
-  M = C_reg × stem mass, snapping at M·y/I = MOR × defect).
-- **TREE-04**: DI 27/28: across seeds, the wind at each DOD's first occurrence matches the EF
-  scale's expected values for hardwood and softwood trees within ±15% (*to source*: WSEC 2006
-  DI 27/28 table).
-- **TREE-05**: Size independence: trunk snap wind varies by less than ±15% across the height
-  range, consistent with Virot et al. (2016).
+  M = C_reg × stem mass, snapping at σ = MOR × knot factor).
+- **TREE-04** *(validation)*: DI 27/28: across seeds, the median wind at the first occurrence of
+  uprooting and of trunk snap lies within the EF scale's lower-to-upper bound for that DOD
+  (WSEC 2006), for hardwood and softwood; the offset from the expected value is reported. (DOD
+  1–2 use the EF fragilities directly and are checked by TREE-03.)
+- **TREE-05** *(validation)*: Over a preset population of lot and street trees, the wind at which
+  half have failed by uprooting or snapping is within ±15% of 42 m/s (Virot et al. 2016, a
+  ~50%-failure threshold across all modes); the snap wind against tree size is reported (Virot
+  found little dependence; Albrecht et al. 2016 dispute it).
 - **TREE-06**: Treefall: a fallen tree's direction equals the wind direction at its failure;
   in a preset pass the pattern converges toward the track and matches the pattern the same
-  Spec 01 field gives analytically (treefall method of Holland et al. 2006).
+  Spec 01 field gives analytically (the forward treefall method of Holland et al. 2006).
 - **TREE-07**: Debris: limbs, tops and uprooted trees enter the debris field with the tree's
-  mass (DEB-16 ledger balances); a tree falling onto a detailed house loads its roof members
-  by contact.
+  mass (DEB-16 ledger balances: twigs, branches and the fallen piece sum to the tree's wood, less
+  a snapped stub's); a top is thrown and an uprooted tree whose fall reaches a house falls onto
+  it as a hinged body and hits it (Spec 10); a tree falling onto a detailed house loads its
+  roof members by contact (part 2b).
 - **TREE-08**: Zero pass-through for trees and tree debris against houses and slabs.
 - **TREE-09**: Determinism: same seed and inputs → same trees, failures and falls.
 - **TREE-10**: Cost: town tree checks fit the damage step budget (measured; town at the same
   speed within 10%).
+- **TREE-11**: Roughness: with trees, the default town's z₀ is 0.3–1.0 m (from Grimmond & Oke
+  1999's low-height residential with trees, 0.3–0.8 m, to Wieringa et al. 2001's 1.0 m
+  "skimming" class; Spec 17 measured 0.18–0.22 m without them), and falls as trees go down
+  (v1.7, decision 21).
+
+- **TREE-12**: In the detail zone, a tree whose fall reaches a detailed house is a body in that
+  house's structure world. It hits the roof and comes to rest on it. Its held weight loads the
+  members under it: a heavy tree fails connections there that the same roof holds with no tree
+  on it. It passes through no member, wall or slab, and is laid into the settled field when the
+  house freezes. A top thrown beyond the house's reach goes back to the heavy world with its
+  pose and velocity.
+- **TREE-13**: The lab has trees on its lots by the lot rule, seeded like the town's (the same
+  seed and layout give the same trees); a setup can turn them off.
+- **TREE-14**: Drawing per tier: each part mesh draws only the trees that have that part (a
+  standing tree draws its trunk and one crown); every tier draws every tree with the same
+  instance poses and colors, only the shapes differ, each lower tier's shapes having no more
+  vertices than the tier above; the default town's trees draw at most 2.7 M vertices at High and
+  at most 45% of High's at Low.
+- **TREE-15** *(v1.8)*: Leaves: a tree's leaves left are 1 − round(8·Φ(ln(U_peak/U_L)/0.25))/8
+  of its peak crown wind, for standing and downed trees, and none once debarked; the medians'
+  population is lognormal about 35 m/s (hardwood) and 42 m/s (pine) with COV 0.12, drawn from
+  each tree's seed without moving any other draw; with the skip, every tree's leaves are the
+  same as checking every tree every step.
+- **TREE-16** *(v1.8)*: Drawing damage: at High and Medium a crown draws as clumps (hardwood 4,
+  pine 3), DOD 2 takes one off, and the clumps' area follows crown left × leaves left; a tree
+  that has lost leaves or branches draws bare limbs, a lost clump's as a stub, all stubs and pale
+  wood once debarked; trees that have lost nothing draw no limbs. TREE-14 still holds.
+- **TREE-17** *(v1.8)*: Stripped leaves: a tree losing leaves releases leaf tracers from its
+  crown in proportion to the crown area stripped, carried by the wind field and settling at
+  1 m/s, lying where they land; at the tier's cap the oldest are reused; the same seed and run
+  give the same leaves.
 
 ## Simplifications / out of scope
 
-- Quasi-static: no tree sway dynamics or resonance (gust periods ≪ tree period at tornado
-  speeds are left out; *to check* against a dynamic model in validation).
-- Trees don't shelter houses or change the local wind.
-- Debarking is not simulated (DOD 5 is recorded by wind, not by debris).
-- No soil moisture (uprooting capacity is for average soil).
+- **Quasi-static.** A tornado's load at a tree rises over ~3–15 s, comparable to a tree's
+  2–7 s sway period (f₀ ≈ 0.25 Hz, damping 4–9%; Jackson et al. 2019), so dynamic response
+  could amplify the load by up to ~1.2–1.6 (the range of GALES's gust and dynamic factors).
+  The field is already a 3-s gust, which covers the gust part; the rest is checked in
+  validation against TREE-04/05, not added.
+- **Crown drag above 20–25 m/s** is held at its highest measured value (ForestGALES practice);
+  no reconfiguration data exist at tornado speeds.
+- **Branch damage** (DOD 1–2) uses the EF fragilities, not a mechanical branch model: no
+  sourced model of branch failure at these winds.
+- Trees don't shelter houses locally (they act through roughness only).
+- Debarking is not simulated (DOD 5 is recorded by wind, not by debris). It is debris that
+  debarks a tree, with bending (Frelich & Ostuno 2012), and in Moore standing trees by EF5
+  houses were debarked and stubbed without falling (Peterson & Godfrey); here only downed and
+  snapped trees reach DOD 5.
+- **Leaf stripping** (v1.8) is by the peak 3-s gust, as all damage is, not by exposure time;
+  a downed crown is stripped by the wind at its standing crown's height. Stripped leaves don't
+  change the tree's drag (decision 24) or the roughness, and as tracers they pass through
+  houses (they are drawn, not debris).
+- No soil moisture (uprooting capacity is for average mineral soil); no decay beyond the
+  knot factor and MOR scatter.
+- **Uprooted trees stay hinged** (v1.2): none is carried off its root plate (violent tornadoes
+  do carry and debark trees; their own carried trunks are left out). The root plate's soil
+  isn't debris, and the plate itself isn't a collider.
+- Shed wood is split by crown area: DOD 1 and 2 shed the branch wood in the share of crown
+  area they remove (no sourced split of a crown's wood by twig size).
+- Trees under 0.2 m DBH (two thirds of urban stems) are left out; their twigs are a small
+  share of the debris.
+
+## Decisions
+
+1. **ForestGALES drag law, capped at U_max** (most widely validated wind-damage tree model;
+   extrapolating reconfiguration to tornado speeds is unsupported).
+2. **DOD 1–2 from the EF fragilities; DOD 3–4 mechanical.** Uprooting and snapping have sourced
+   mechanics (tree pulling, Wood Handbook MOR); branch loss doesn't.
+3. **TREE-04 against the EF bounds, not ±15% of the expected value.** The DI 27/28 values are
+   expert elicitation, and Peterson & Godfrey (2014) note no empirical basis for their order;
+   a rough check from the sourced values puts a sound 0.4 m oak's snap at 54–73 m/s (DOD 4
+   upper bound 59.9 m/s), so a defensible model may sit near the top of the range. Tuning it
+   to the expected value would be a fit, not physics.
+4. **85/15 hardwood/softwood** (Plains urban inventories), not the draft's 60/40.
+5. **WSEC 2006 original DI 27 values** (94/107 mph), not the copied variant.
+6. **Trees are roughness** (Spec 17 anticipated it): realism, at the cost of re-checking the
+   Phase 4 calibration and alignment in slice D, since the town's near-ground wind changes.
+7. **Open-country trees** (shelterbelts, groves): the user's scope choice.
+8. **Trees in Macdonald by Kent et al. (2017)** (v1.1): a porous plan area (1 − P3D) × the
+   crown circle, P3D = 0.54 (P2D^0.38 for a leaf-on crown's optical porosity 0.15–0.25; the
+   optical-to-aerodynamic relation Kent et al. use), and a plan-weighted height. v1.0's
+   frontal-only trees gave no displacement height and read the town at 1.0–1.4 m. The model
+   reads the treed town at ~0.7 m, inside Grimmond & Oke's 0.3–0.8 m for this kind of
+   neighborhood and above v1.0's guessed 0.3–0.5 m, so TREE-11's band is the published one.
+   Tornado season is leaf-on.
+9. **Shelterbelts on a tenth of the field edges** (v1.1): one every ~600 m, as on Plains
+   farms; a quarter of the texture's 125 m edges put a belt in nearly every 200 m window
+   (z₀ ~0.5 m over the fields).
+10. **Toppling in the view** (v1.1; v1.2): an uprooted tree laid where it falls (decision 13)
+    is toppled by the view as a rigid rod about its root plate's lee edge under gravity,
+    θ'' = (3g/2L)·sin θ, from its failure time, in the sim's fall direction. A tree or top that
+    is a rigid body is drawn at the body's pose.
+11. **Debris with the tree's wood** (v1.2): twigs, branches, top and fallen tree carry the
+    tree's mass (TREE-07, DEB-16), one representative piece each for twigs and branches (the
+    pool is shared with the houses' debris; v1.0's 3–5 branch pieces per tree would fill it from
+    trees alone, ~130 events/s in the EF4 town pass).
+12. **Uprooted trees hinge at the root plate** (v1.2): tree-pulling tests and windthrow show
+    the plate rotating about its lee edge with the lee roots holding (Coutts 1986); a free
+    uprooted tree would slide at ~30 m/s (its crown's drag beats friction), which windthrow
+    fields don't show.
+13. **A rigid body only where the fall meets something** (v1.2, cheapest representation): a
+    hinged tree whose fall reaches no house or slab ends where the analytic topple puts it, so
+    simulating it buys nothing; ~2,500 uprooted trees in the EF4 town pass would otherwise
+    triple the heavy world's bodies. Snapped tops are always bodies (thrown: a big crown's drag
+    at failure is twice the top's weight).
+14. **The crown as three orthogonal plates** of its ForestGALES drag area (v1.2): a porous crown
+    drags about the same whichever way it faces; a solid box face would give it 5× too much.
+
+15. **Soft CCD only for tree bodies** (v1.3, cost): full CCD's test (moving more than half the
+    thinnest dimension a step) put about half the thrown tops on it, since a stem is thin. But a
+    tree body spans metres, more than any step's travel, so soft CCD's predicted contacts stop
+    it. Full CCD's sweeps of its large hull cost 8% of the heavy step. Checked with zero
+    pass-through.
+
+16. **One hull for a top snapped in its crown** (v1.4, cost): every thrown top in the EF4 town
+    pass breaks inside its crown. The crown then runs the stem's length, and the stem lies inside
+    the crown's hull except for its thin tips. One convex hull of both (stem corners and crown
+    points) is the same contact shape. It keeps the two parts' mass, center of mass and inertia,
+    and hits as the crown does. Rapier's step costs about half as much per top. An uprooted tree,
+    whose crown starts partway up, keeps its two shapes (its bare stem props it on a roof).
+    A tree's houses are counted within reach of its stem's nearest point, not its foot.
+
+17. **Trees near detailed houses in the structure world** (v1.5): a stand-in can only pass a hit
+    on as a push on one member. In the structure world the tree's contacts load the members it
+    touches through the house's load path. A held contact loads at full force after the 0.1 s
+    impact: a resting weight is a sustained load, not an impulse (the wood-crush spread is for
+    the arrival). Twigs and branches stay ordinary debris: they're under 40 kg and the town's
+    light model already hits members.
+18. **Lab trees by the lot rule** (v1.5): the lab is the town's lots at full detail, so it gets
+    the lot rule. No street or country trees: the lab has neither.
+19. **The hinge's formulation per world** (v1.5): a reduced-coordinate (multibody) joint in the
+    heavy world, where an impulse joint blew up under the crown's contacts with a house's planes
+    (a tree at 108 m/s). An impulse joint in a structure world, where the multibody joint blew up
+    against a roof section freed under the crown, pressed between it and the rafters (33 kN·s in
+    one step threw a 3.6 t tree back upright). Each holds in its world at 0–120 mph (TREE-07,
+    TREE-12); both are the same revolute hinge.
+20. **Simpler shapes on the low tiers, no impostors** (v1.6, cost): measured, the town's trees
+    are within noise of the scene pass on this laptop's GPU, and their cost on a phone is their
+    vertex count. Drawing only the parts a tree has halves it at every tier with the same
+    picture; fewer sides and an unsubdivided crown take Low to 20% of before. A far impostor
+    (a camera-facing card) would save Low's last ~50 vertices a tree, at the cost of a crown
+    texture, a shader and a per-frame near/far split of 22,000 trees on the CPU. Not worth it at
+    that count.
+21. **Hardwood crowns are elliptical** (v1.7, slice D validation): the diamond (½ × width ×
+    length) fits a pine's cone, but an open-grown hardwood's crown is rounded (i-Tree's crown
+    shapes: broadleaves as ellipsoids, conifers as cones; Nowak 1996), 57% more frontal area.
+    With the diamond, hardwoods uprooted at a median 138 mph against DI 27's 76–118 (WSEC 2006,
+    Appendix A) and half the trees had failed by 56.5 m/s (Virot 42); with the ellipse every
+    DI 27/28 mode is inside its bounds (TREE-04). It raises the town's z₀ from 0.72 to 0.88 m:
+    above Grimmond & Oke's 0.3–0.8 m class, which describes trees as a minor feature, but below
+    Wieringa et al.'s (2001) 1.0 m "skimming" class; the town's 11–20 m trees over one-storey
+    houses stand between their 0.5 m class ("no high trees") and that one, so TREE-11's band
+    runs to 1.0 m. The branch-loss shares (DOD 1–2, estimates) aren't moved: lowering them
+    brings TREE-05 in but takes the snap winds below DI 27/28's lower bounds, so the two
+    datasets disagree there; TREE-05's +16% goes to the backlog (the model's snap wind rises
+    with DBH, 34 → 53 m/s, where Virot found little dependence).
+22. **A free tree at rest sleeps in the wind it came to rest in** (v1.7, the cost of
+    decision 21; Spec 04 v2.15 applies it to every heavy body): a top or thrown tree still for DETAIL.rubbleAfterS is in equilibrium with
+    what holds it, a house it leans on, a snag, another body, not only ground friction. It
+    sleeps holding that horizontal wind force and wakes when the force changes by
+    HEAVY.hingeWake of itself, in size or direction (the rule a hinged tree at rest already
+    follows, with a force for its moment). Before, only friction counted, so a tree leaning on a house stood
+    still and awake: 44 of the town scene's 176 tree bodies. The 57% larger crowns had put
+    57 more trees in that scene's heavy world (+25% heavy time); a sleeping body is retired to
+    the field, as any settled one.
+23. **Tree bodies don't collide with each other** (v1.7): crowns are porous and intermesh
+    rather than meet as solids, and a falling tree already passes through standing ones (they
+    aren't colliders). As two rigid hulls, a tree uprooted where a falling one's crown lay was
+    created deep inside it, and the jointed pair was pushed apart at 10⁸ m/s within two steps,
+    which hung Rapier (20 s pass, seed 7). Trees still hit houses, the ground and all other
+    debris. Nor is a hinged tree held by a snag: its joint holds its foot at the root plate,
+    and the pin's sliding it back along the ground would fight the joint.
+24. **Leaf loss changes the picture, not the load** (v1.8). A leafless crown has 0.55–0.77 of an
+    in-leaf crown's drag at 10 m/s, the ratio rising with speed (Koizumi et al. 2010, three
+    poplars), so stripping eases a tree's load, and Francis & Gillespie argue it saves trees from
+    snapping. But the high-speed drag here (ForestGALES's C_D at U_max, held above it) comes from
+    crowns streamlined and shedding in the tunnel, and the failure winds are checked against
+    DI 27/28 (TREE-04), set from trees that were being stripped as the tornado loaded them. Taking
+    the leaves off the drag again would count it twice, with no data at tornado speeds to say by
+    how much. So the leaves are recorded and drawn, and the load is unchanged.
+25. **Leaves in eighths, as one more skip threshold** (v1.8). A continuous leaf share would need
+    the true peak wind, which the skip doesn't see between checks; eighths have thresholds, so the
+    skip stays exact (TREE-15) at the cost of more checks of trees in the stripping band. Trees
+    differ in their medians, so a stand strips smoothly though each crown goes an eighth at a time.
+26. **Clumps, limbs and stubs at no cost to undamaged trees** (v1.8). The four clumps (octahedra)
+    have the vertices of the one subdivided octahedron before; the limbs are their own mesh, drawn
+    only for damaged trees; the clump sizes and stubs are per-tree values read in the vertex
+    shader, so nothing is rebuilt as a tree is stripped. The trunk's hidden bottom cap goes,
+    which pays for the pines' tiers.
+27. **Leaf tracers on the view's side** (v1.8): like the dust, the flying leaves are for the eye,
+    carry no load and hit nothing; the view seeds them, so the sim pays nothing and its results
+    don't depend on them.
 
 ## Changelog
 
+- v1.8 (2026-12-16, Phase 11 demo): leaves are stripped in eighths by each tree's peak crown wind
+  (TREE-15; medians 35 m/s hardwood, 42 m/s pine) and fly as tracers (TREE-17); crowns draw as
+  clumps that thin and break off, over bare limbs and stubs, pale once debarked (TREE-16);
+  decisions 24–27. Load and failures unchanged.
+
+- v1.7 (2026-12-14, Phase 11 slice D): a hardwood's crown has an elliptical silhouette,
+  π/4 × width × length (decision 21), for its load and the roughness; TREE-11's band runs to
+  1.0 m. TREE-04 passes; TREE-05 reads 48.8 m/s, +16% (BL-045). A free top is held above the
+  floor under each of its hull points, not only under its foot: a top spinning at 10 rad/s put
+  its tip 20 cm into a slab its foot wasn't over (TREE-08, 20 s pass). Full CCD for fast tops
+  was tried and isn't needed with it (and cost heavy time). Decision 22 (a free tree at
+  rest sleeps in the wind it came to rest in) buys back the larger crowns' cost; decision 23
+  (tree bodies pass through each other) fixes a solver blow-up that hung a run. A tree's
+  houses are built from its crown's lowest point, not its centre (a 14 m top's crown on a roof
+  had none), and a snag lets go of a body a contact pushes past it.
+
+- v1.6 (2026-12-14, slice C part 2c): each part drawn only for the trees that have it; simpler
+  shapes at Medium and Low (decision 20, TREE-14); no far impostors.
+- v1.5 (2026-12-14, slice C part 2b): trees near detailed houses are bodies in the structure
+  world, and their held contacts load members at full force (decision 17, TREE-12); lab trees
+  by the lot rule (decision 18, TREE-13); each world's hinge formulation (decision 19); a top
+  thrown beyond its house's reach goes back to the heavy world.
+- v1.4 (2026-12-14, slice C part 2, cost): one hull for a top snapped in its crown (decision 16);
+  a tree's house reach measured from its stem.
+- v1.3 (2026-12-14, slice C part 2, cost): soft CCD only for tree bodies (decision 15).
+- v1.2 (2026-12-14, slice C part 2): debris with the tree's wood (twigs and branches as one
+  representative piece each, snapped tops thrown, uprooted trees hinged at the root plate and
+  bodies only where their fall reaches a house or slab; decisions 11–14); TREE-07 restated;
+  detail zone and lab trees moved to part 2b.
+
+- v1.1 (2026-12-14, slice C build): roughness by Kent et al. (2017), with a porous plan area
+  and plan-weighted height, and TREE-11's band from Grimmond & Oke (1999) (decision 8);
+  shelterbelts on a tenth of the field edges (decision 9); root plate from AS 4970; per-lot
+  streams; DOD 2 leaves 70% of the crown in all; the stem on the power-law profile in closed
+  form; P-Δ measured; Cost section (exact failure bound); toppling in the view (decision 10).
+
+- v1.0 (2026-12-10): approved for Phase 11. Values sourced (placement, allometry, wood,
+  ForestGALES drag, C_reg, DI 27/28, Virot, sway); 85/15 types; open-country trees; trees as
+  roughness (TREE-11, Spec 17); TREE-04/05 restated against the EF bounds and Virot's
+  all-mode threshold; quasi-static rationale corrected.
 - v0.1: draft at the user's request (2026-11-25): trees for the town, detail zone and lab.

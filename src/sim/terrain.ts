@@ -3,10 +3,14 @@
  * updated at fixed sim times as buildings lose height.
  */
 import { TERRAIN } from "../config/terrain";
+import { TREES } from "../config/trees";
 import { RoughnessBuilder } from "../core/terrain/roughness";
 import type { GroundCover, Obstacle, RoughnessField } from "../core/terrain/roughness";
 import type { Building, HouseSpec } from "../core/damage/types";
 import { TRACK_TILE_M } from "./groundTrack";
+import { crownPlan, treeFrontal } from "../core/trees/tree";
+import type { TreeSpec } from "../core/trees/tree";
+import type { TreeState } from "../core/trees/load";
 import type { GroundTrack, TrackTile } from "./groundTrack";
 
 /** What a house adds to the roughness as it stands now (Spec 17). A detailed house reads its stand-in. */
@@ -42,6 +46,20 @@ export function obstacleOf(bIn: Building | HouseSpec): Obstacle {
   return { x: bIn.x, z: bIn.z, footprint: footprint * s, frontal: projW * h, height: h, rubble: footprint * (1 - s) };
 }
 
+/**
+ * What a tree adds to the roughness (Spec 17 v1.4, Spec 15 v1.1): standing, a porous element in
+ * the Macdonald model as Kent et al. (2017) bring vegetation in: plan area (1 − P3D) × its crown
+ * circle, frontal area from its crown's drag plus its stem, its height weighted by that plan area
+ * like a building's; down, rubble the size of its crown.
+ */
+export function treeObstacle(t: TreeSpec, s?: TreeState): Obstacle {
+  if (s && s.mode !== "standing") return { x: t.x, z: t.z, footprint: 0, frontal: 0, height: 0, rubble: crownPlan(t) };
+  const left = s?.crownLeft ?? 1;
+  const front = treeFrontal(t, left);
+  const plan = (1 - TREES.porosity3d) * crownPlan(t) * left;
+  return { x: t.x, z: t.z, footprint: plan, frontal: front, height: t.height, rubble: 0 };
+}
+
 /** The neighborhood's cover (Spec 05): lawn over the town's square, farmland around it. */
 export function townCover(extent: number): GroundCover {
   const h = extent / 2;
@@ -74,7 +92,11 @@ export class TownRoughness {
   private readonly revs: number[];
   readonly cover: GroundCover;
 
-  constructor(cover: GroundCover, buildings: readonly (Building | HouseSpec)[]) {
+  /** Each tree's obstacle and the state it was read from (mode and crown). */
+  private readonly treeObs: Obstacle[] = [];
+  private readonly treeKey: number[] = [];
+
+  constructor(cover: GroundCover, buildings: readonly (Building | HouseSpec)[], trees: readonly TreeSpec[] = []) {
     this.cover = cover;
     let bx = cover.bounds;
     if (!bx) {
@@ -89,6 +111,12 @@ export class TownRoughness {
       this.builder.apply(o, 1);
       return o;
     });
+    for (const t of trees) {
+      const o = treeObstacle(t);
+      this.builder.apply(o, 1);
+      this.treeObs.push(o);
+      this.treeKey.push(0);
+    }
     this.builder.rebuild();
   }
 
@@ -101,8 +129,21 @@ export class TownRoughness {
 
   /** Re-read every building and the ground track; rebuild if anything changed. Returns whether
    *  the field changed. */
-  update(buildings: readonly (Building | HouseSpec)[], track?: GroundTrack): boolean {
+  update(buildings: readonly (Building | HouseSpec)[], track?: GroundTrack, trees?: readonly TreeSpec[], treeStates?: readonly TreeState[]): boolean {
     let changed = track ? this.applyTrack(track) : false;
+    if (trees && treeStates) {
+      for (let i = 0; i < this.treeObs.length; i++) {
+        const st = treeStates[i]!;
+        // A tree's roughness changes only with its DOD (crown losses, failure).
+        if (st.dod === this.treeKey[i]) continue;
+        this.treeKey[i] = st.dod;
+        const o = treeObstacle(trees[i]!, st);
+        this.builder.apply(this.treeObs[i]!, -1);
+        this.builder.apply(o, 1);
+        this.treeObs[i] = o;
+        changed = true;
+      }
+    }
     buildings.forEach((b, i) => {
       const rev = revOf(b);
       if (rev === this.revs[i]) return;

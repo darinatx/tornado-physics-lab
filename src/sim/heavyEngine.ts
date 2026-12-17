@@ -7,6 +7,7 @@ import type { DebrisKindDef } from "../config/debris";
 import type { Building } from "../core/damage/types";
 import type { Piece } from "../core/debris/piece";
 import type { Vec3 } from "../core/math/vec";
+import type { TreeBody } from "../core/trees/debris";
 import type { TornadoState } from "../core/wind/types";
 import { TerrainCache } from "../core/terrain/roughness";
 import type { TerrainMsg } from "../core/terrain/roughness";
@@ -32,6 +33,10 @@ export interface HeavyTake {
   /** Index of the house it came from (−1: none). */
   source: number;
   time: number;
+  /** Small goods each object holds (kg, Spec 14 v1.4): spilled on a hard impact. */
+  goods?: number;
+  /** A tree or snapped top (Spec 15 v1.2): its boxes, plates and hinge. */
+  tree?: TreeBody;
 }
 
 /** One debris step, from the sim to the engine. */
@@ -56,6 +61,8 @@ export interface HeavyResult {
   /** Pieces whose pose or state changed this step, HEAVY_STRIDE floats each. */
   poses: Float32Array;
   hits: TownHit[];
+  /** Pieces (keys) that spilled their goods this step (Spec 14 v1.4), in order. */
+  spills: number[];
   /** Wall time of the step (ms; not part of the results). */
   ms: number;
 }
@@ -118,7 +125,8 @@ export class HeavyEngine {
       }
     }
     const hits = this.debris.hits.splice(0);
-    return { n: msg.n, poses: new Float32Array(out), hits, ms: performance.now() - t0 };
+    const spills = this.debris.spills.splice(0).map((p) => p.id);
+    return { n: msg.n, poses: new Float32Array(out), hits, spills, ms: performance.now() - t0 };
   }
 
   dispose(): void {
@@ -140,6 +148,8 @@ function stub(t: HeavyTake): Piece {
     vel: { ...t.vel },
     ...(t.angVel ? { angVel: { ...t.angVel } } : {}),
     q: [...t.q] as [number, number, number, number],
+    ...(t.goods ? { goods: t.goods } : {}),
+    ...(t.tree ? { tree: t.tree } : {}),
     spin: 1,
     resting: false,
     snagged: false,

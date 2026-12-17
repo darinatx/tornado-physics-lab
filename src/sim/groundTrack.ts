@@ -143,6 +143,22 @@ export class GroundTrack {
     return this.map.get(key(ti, tj));
   }
 
+  /** A mirror's track (Spec 08 v1.11): take tiles that changed in the worker's track, in place
+   *  where the tile exists (the drawing keeps its texture), and the track's version. */
+  receive(tiles: readonly TrackTile[], version: number): void {
+    for (const t of tiles) {
+      const k = key(t.ti, t.tj);
+      const had = this.map.get(k);
+      if (had) Object.assign(had, t);
+      else {
+        const own = { ...t };
+        this.map.set(k, own);
+        this.list.push(own);
+      }
+    }
+    this.version = version;
+  }
+
   private ensure(ti: number, tj: number): TrackTile {
     const k = key(ti, tj);
     let t = this.map.get(k);

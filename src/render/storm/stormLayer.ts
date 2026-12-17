@@ -17,7 +17,9 @@ import type { SimSnapshot } from "../../sim/types";
 import type { Piece } from "../../core/debris/piece";
 import type { RenderPass, SimRenderer } from "../renderer";
 import { PGRID, precipGrid, PRESETS, RADAR_SITE, STORM_MOTION, stormState, type PresetName, type StormState } from "../../core/storm";
-import { bakeDensityFrag, bakeLightFrag, bakeSkyFrag, COMMON, depthKmFrag, FINE, fullscreenVert, GRID, volumeFrag } from "./shaders";
+import { halfWidth } from "./checker";
+import { BakePacer } from "./bakePacing";
+import { bakeDensityFrag, bakeLightFrag, bakeSkyFrag, COMMON, depthKmFrag, FINE, fullscreenVert, GRID, resolveFrag, volumeFrag } from "./shaders";
 import { makeNoiseTexture } from "./noise3d";
 import { createTornadoBaker } from "./torBake";
 import { applySkeleton, skeletonUniforms } from "./skeletonUniforms";
@@ -77,6 +79,12 @@ export const stormParams = {
   /** The frame profile (STORM-14, console): `profile.on = true`, then `profile.report()`. With the
    *  storm off it times the plain render ("plain"), the baseline the storm's scene pass adds to. */
   profile: null as FrameProfile | null,
+  /** Trace half the cloud layer's pixels a frame, in an alternating checkerboard, and rebuild the
+   *  rest from history (Spec 11 v1.6, STORM-18). Off: the full march (for comparison). */
+  checker: true,
+  /** Rebuild the grids as the cloud moves rather than every frame (Spec 11 v1.6, STORM-19). Off:
+   *  every frame (every tier step). */
+  bakePacing: true,
 };
 
 const compositeFrag = /* glsl */ `
@@ -626,6 +634,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
   let sceneRT: THREE.WebGLRenderTarget;
   let volRT: THREE.WebGLRenderTarget;
   let volPrev: THREE.WebGLRenderTarget;
+  let volHalf: THREE.WebGLRenderTarget; // the checkerboard march's half-width target (STORM-18)
   let depRT: THREE.WebGLRenderTarget; // the scene's distance per low-res pixel, this frame and last
   let depPrev: THREE.WebGLRenderTarget;
   let size = new THREE.Vector2(-1, -1);
@@ -644,6 +653,8 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     const h = Math.ceil(s.y * scale);
     volRT = new THREE.WebGLRenderTarget(w, h, o);
     volPrev = new THREE.WebGLRenderTarget(w, h, o);
+    volHalf?.dispose();
+    volHalf = new THREE.WebGLRenderTarget(halfWidth(w), h, { ...o, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     const od = { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false };
     depRT?.dispose();
     depPrev?.dispose();
@@ -677,8 +688,30 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       tDepPrev: { value: null },
       uDepPrevOn: { value: 0 },
       uDbgV: { value: new THREE.Vector4(1, 1, 0, 0) },
+      uCheck: { value: new THREE.Vector4(0, 0, 1, 1) },
     },
   });
+  // The checkerboard's resolve (STORM-18): shares the march's camera, depth and reprojection.
+  const resMat = new THREE.ShaderMaterial({
+    vertexShader: fullscreenVert,
+    fragmentShader: resolveFrag,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      tHalf: { value: null },
+      tHist: volMat.uniforms.tHist!,
+      tDepth: volMat.uniforms.tDepth!,
+      uCheck: volMat.uniforms.uCheck!,
+      uInvProj: volMat.uniforms.uInvProj!,
+      uCamWorld: volMat.uniforms.uCamWorld!,
+      uCamPos: volMat.uniforms.uCamPos!,
+      uLogFar: volMat.uniforms.uLogFar!,
+      uPrevViewProj: volMat.uniforms.uPrevViewProj!,
+      uHistOn: { value: 0 },
+    },
+  });
+  const resScene = new THREE.Scene();
+  resScene.add(new THREE.Mesh(quad, resMat));
   // (shares the volume pass's camera and depth uniforms)
   const depMat = new THREE.ShaderMaterial({
     vertexShader: fullscreenVert,
@@ -776,7 +809,9 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
   const clock = stormParams.lifecycle;
   let lcLastReal = performance.now();
   /** Whether this frame bakes the storm's grids (every frame at High; Spec 21 tiers skip some). */
-  const bakeNow = (): boolean => frame === 0 || (!stormParams.skip.grids && frame % stormParams.bakeEvery === 0);
+  const pacer = new BakePacer();
+  let bakeThis = true; // set once a frame, after the parcels step (STORM-19)
+  const bakeNow = (): boolean => frame === 0 || (!stormParams.skip.grids && bakeThis);
   let needWarm = true; // the parcel clouds must be (re)built up to the storm's time
   stormParams.restore = () => {
     frame = 0; // full bakes on the next frame
@@ -1008,10 +1043,13 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
         // the parcel storm, splatted into the volume's grids; the volume renderer does the rest
         prof.mark("parcels");
         const E = stepParcels(snap, g, st, pm.flank);
+        // rebuild the grids once the cloud could have moved far enough to show (STORM-19); after a
+        // jump in time (the parcels rebuilt) at once
+        bakeThis = pacer.due(frame, clock.stormDt, stormParams.bakeEvery, stormParams.bakePacing) || skyReset;
         prof.mark("splat");
         const d0 = performance.now();
-        // Only the density bake reads the splatted grids: on frames a lower tier skips the bakes
-        // (Spec 21, bakeEvery), splatting would be thrown away. (High bakes every frame.)
+        // Only the density bake reads the splatted grids: on frames without a rebuild (STORM-19, and
+        // the tier's step, Spec 21), splatting would be thrown away.
         if (bakeNow()) prof.gpu("splat", () => {
           clouds.draw();
           clouds.splat(renderer, renderOrig, parcelRT, [GRID.e0, GRID.n0, GRID.e1 - GRID.e0, GRID.n1 - GRID.n0], (l) => GRID.htop * ((l + 0.5) / GRID.nh) ** 2);
@@ -1092,6 +1130,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       // fewer march steps at a lower tier: longer steps (Spec 21)
       (vu.uDbgV!.value as THREE.Vector4).x /= stormParams.marchSteps;
       vu.uFrame!.value = frame++ % 64;
+      const check = stormParams.checker;
       [volRT, volPrev] = [volPrev, volRT];
       const key = `${stormParams.preset}|${stormParams.volumeScale}`;
       if (key !== lastKey || snap.time < lastTime) resetHistory = true;
@@ -1100,15 +1139,29 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       vu.tHist!.value = volPrev.texture;
       vu.uDepPrevOn!.value = resetHistory ? 0 : 1;
       vu.uHistW!.value = resetHistory ? 0 : 0.85;
+      resMat.uniforms.uHistOn!.value = resetHistory ? 0 : 1;
       resetHistory = false;
+      (vu.uCheck!.value as THREE.Vector4).set(check ? 1 : 0, (vu.uFrame!.value as number) & 1, volRT.width, volRT.height);
       // history reprojection: storm-frame metres → world → last frame's clip space
       // The storm moves with the tornado, so a cloud point is fixed in the storm frame: map it
       // through LAST frame's storm frame to find where it was on screen.
       (vu.uPrevViewProj!.value as THREE.Matrix4).copy(prevVP).multiply(havePrev ? prevS2W : s2w).multiply(tmp.makeScale(0.001, 0.001, 0.001));
       if (!stormParams.skip.tornado) prof.gpu("tornado", () => torBaker.bake());
       vu.tDepPrev!.value = depPrev.texture;
-      renderer.setRenderTarget(volRT);
-      if (!stormParams.skip.volume) prof.gpu("volume", () => renderOrig(volScene, fsCam));
+      if (!stormParams.skip.volume)
+        prof.gpu("volume", () => {
+          if (check) {
+            // half the rays, then the whole layer rebuilt from them and its history (STORM-18)
+            renderer.setRenderTarget(volHalf);
+            renderOrig(volScene, fsCam);
+            resMat.uniforms.tHalf!.value = volHalf.texture;
+            renderer.setRenderTarget(volRT);
+            renderOrig(resScene, fsCam);
+          } else {
+            renderer.setRenderTarget(volRT);
+            renderOrig(volScene, fsCam);
+          }
+        });
       // this frame's scene distances, for next frame's history test
       renderer.setRenderTarget(depRT);
       prof.gpu("depth", () => renderOrig(depScene, fsCam));

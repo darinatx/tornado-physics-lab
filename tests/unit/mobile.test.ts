@@ -143,6 +143,17 @@ describe("Spec 21 — mobile layout", () => {
     expect(PEEK_H + 0).toBeGreaterThanOrEqual(44);
   });
 
+  test("MOB-19: in Medium the radar card stays put when the status line appears", () => {
+    const LINE = 26; // one status line and the column's gap
+    for (const [vw, vh] of [[768, 1024], [800, 647], [1023, 768]] as const) {
+      const hidden = layoutFrame(input(vw, vh, false, { bottomH: BOTTOM_H, bottomSlotH: BOTTOM_H + LINE }));
+      const shown = layoutFrame(input(vw, vh, false, { bottomH: BOTTOM_H + LINE, bottomSlotH: BOTTOM_H + LINE }));
+      expect(hidden.radar).not.toBeNull();
+      expect(shown.radar).toEqual(hidden.radar);
+      for (const f of [hidden, shown]) expect(overlaps(f.bottom!, f.radar!)).toBe(false);
+    }
+  });
+
   test("MOB-04: Wide with a fine pointer is today's layout (Spec 07 v1.10), the left column ending above the radar", () => {
     for (const [vw, vh] of [
       [1920, 1080],

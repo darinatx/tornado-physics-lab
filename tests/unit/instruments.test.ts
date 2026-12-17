@@ -303,7 +303,9 @@ describe("Spec 07 — instruments", () => {
     const { createLocalBackend } = await import("../../src/sim/detailBackend");
     await initRapier();
     let be: ReturnType<typeof createLocalBackend> | null = null;
-    const sim = createSim({}, 3, { tUp: 5, tMature: 40, tRope: 5, translationSpeed: 20 }, (_s, b) => (be = createLocalBackend(b)));
+    // Without trees: the check is the report against the engine's failures, and the treeless
+    // town's wind fails enough detailed houses in 8 s (Spec 15's roughness slows it).
+    const sim = createSim({ trees: false }, 3, { tUp: 5, tMature: 40, tRope: 5, translationSpeed: 20 }, (_s, b) => (be = createLocalBackend(b)));
     sim.setDetailFocus({ x: 0, z: 0 });
     for (let n = 0; n < 8 * 60; n++) sim.advance(1 / 60);
     const engine = be!.engines[0]!;

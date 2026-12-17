@@ -45,12 +45,50 @@ export const DEBRIS_KINDS = {
   roofPanel: sheet("Roof section", 4, 3.5, 0.25, 250),
   deckSheet: sheet("Roof deck section", 4, 1.8, 0.05, 70),
   garageDoor: sheet("Garage door", 4.9, 2.2, 0.05, 130),
+  // Spec 14's level 2 parts (Phase 11).
+  /** A few bricks still mortared together (6 × 2.3 kg; Spec 14 veneer and chimney). */
+  brick: compact("Brick chunk", 0.4, 0.2, 0.09, 14),
+  /** A 0.5 m course of the hollow chimney stack (530 kg/m). */
+  chimneyCourse: compact("Chimney course", 0.6, 0.45, 0.5, 265),
+  /** A 3 m length of 5" K-gutter (0.6 kg/m). */
+  gutter: rod("Gutter length", 3, 0.127, 0.127, 1.8),
+  fencePanel: sheet("Fence panel", 2.4, 1.75, 0.05, 40),
+  porchPost: rod("Porch post (4×4)", 2.6, 0.089, 0.089, 10),
+  condenser: compact("AC condenser", 0.8, 0.74, 0.74, 75),
+  /** Component-shaped: size and mass from the porch. */
+  porchRoof: sheet("Porch roof", 3, 2, 0.2, 180),
+  // Contents (Spec 14 v1.3): sizes and masses from the house's own inventory where it releases
+  // them; these are typical items.
+  cabinet: compact("Cabinet", 1.0, 0.61, 0.6, 85),
+  appliance: compact("Appliance", 0.9, 0.75, 0.7, 75),
+  furniture: compact("Furniture", 1.2, 0.8, 0.6, 35),
+  mattress: sheet("Mattress", 2.0, 1.45, 0.25, 33),
+  fixture: compact("Bathroom fixture", 1.5, 0.76, 0.5, 45),
+  contentBox: compact("Box of small contents", 0.4, 0.38, 0.37, 13),
+  /**
+   * Fines (Spec 14 v1.3): the small missiles a house's contents become (papers, books, clothes,
+   * kitchenware, toys), here the opened boxes' contents. A representative piece: a 0.2 × 0.15 m
+   * plate of 0.15 kg (a paperback, a plate, a folded garment), each standing for many.
+   */
+  fines: sheet("Small contents (fines)", 0.2, 0.15, 0.01, 0.15),
+  // Tree debris (Spec 15 v1.2): typical pieces; each is sized from its own tree.
+  /** A leafy twig spray (Spec 15 v1.2). */
+  twig: rod("Twigs", 0.8, 0.3, 0.02, 0.3),
+  /** A branch, 25–75 mm × 2–4 m, green wood. */
+  branch: rod("Branch", 3, 0.05, 0.05, 5.6),
+  /** A snapped top and an uprooted tree: rigid bodies of a stem box and a crown box (sized from
+   *  the tree; drawn by the tree layer). Length, crown width, stem diameter. */
+  treeTop: compact("Tree top", 8, 8, 0.3, 600),
+  fallenTree: compact("Fallen tree", 14, 10, 0.45, 1500),
 } as const satisfies Record<string, DebrisKindDef>;
 
 export type DebrisKind = keyof typeof DEBRIS_KINDS;
 
 /** Full-size component pieces: never drawn enlarged (they're already big and visible). */
-export const COMPONENT_KINDS: ReadonlySet<DebrisKind> = new Set(["wallPanel", "roofPanel", "deckSheet", "garageDoor"]);
+/** Tree bodies: drawn by the tree layer (Spec 15), not as boxes. */
+export const TREE_BODY_KINDS: ReadonlySet<DebrisKind> = new Set(["treeTop", "fallenTree"]);
+
+export const COMPONENT_KINDS: ReadonlySet<DebrisKind> = new Set(["wallPanel", "roofPanel", "deckSheet", "garageDoor", "porchRoof", "cabinet", "appliance", "furniture", "mattress", "fixture"]);
 
 /**
  * Representative pieces released per failure (Spec 04 v1.4). Component-shaped pieces (wall
@@ -68,6 +106,15 @@ export const SPAWN_TABLE: Record<Part, [DebrisKind, number][]> = {
   partition: [["stud", 2], ["chunk", 2]],
   coreRoom: [["stud", 2], ["chunk", 3]],
   sweep: [["stud", 4], ["chunk", 6]],
+  veneer: [["brick", 6]],
+  // The porch roof itself is added by the debris field, sized from the porch.
+  porch: [["porchPost", 2]],
+  chimney: [["chimneyCourse", 2]],
+  gutter: [["gutter", 1]],
+  condenser: [["condenser", 1]],
+  fence: [["fencePanel", 3]],
+  // Each group's pieces are sized from the house's inventory by the debris field (Spec 14 v1.3).
+  contents: [],
 };
 
 export const DEBRIS = {
@@ -163,6 +210,23 @@ export const DEBRIS_COLORS: Partial<Record<DebrisKind, number>> = {
   stud: 0xc9a36b,
   glass: 0x9fc4d8,
   chunk: 0x8f8a82,
+  brick: 0x9b4f3c,
+  chimneyCourse: 0x8e4a3a,
+  gutter: 0xf0eee8,
+  fencePanel: 0xa88a64,
+  porchPost: 0xd9d4c7,
+  condenser: 0xb9bcb8,
+  cabinet: 0x8a6a48,
+  appliance: 0xeeeeea,
+  furniture: 0x6b7f99,
+  mattress: 0xece6da,
+  fixture: 0xf4f4f2,
+  contentBox: 0xb08f62,
+  fines: 0xd8d2c4,
+  twig: 0x5f7a3a,
+  branch: 0x6b543f,
+  treeTop: 0x5b4636,
+  fallenTree: 0x5b4636,
 };
 
 /**
@@ -204,6 +268,12 @@ export const HEAVY = {
   keepHouseSteps: 60,
   /** Hits below this many times the body's weight are resting contact, not impacts. */
   hitWeights: 3,
+  /** A tree body touches a surface when a contact is within this (m; Spec 15 v1.2): its
+   *  episodes are per surface. */
+  touchGap: 0.01,
+  /** A hinged tree at rest wakes when the wind's moment about its hinge, beyond its weight's,
+   *  grows by this fraction over what it was when it came to rest (Spec 15 v1.2). */
+  hingeWake: 0.1,
   /** A sleeping body is checked against the wind every this many debris steps (and the houses
    *  around the bodies are updated every step). */
   wakeEvery: 6,
@@ -238,4 +308,8 @@ export const HEAVY = {
   snagGap: 0.05,
   snagClear: 0.5,
   snagRelease: 0.05,
+  /** m: a pinned body pushed this far past its snag in one step is free (Spec 04 v2.15). With
+   *  its velocity into the snag removed, the wind moves it ~a·dt² (millimetres) a step; more is
+   *  a contact pushing it (a wall it leans on), which a ground snag doesn't hold against. */
+  snagPush: 0.02,
 } as const;

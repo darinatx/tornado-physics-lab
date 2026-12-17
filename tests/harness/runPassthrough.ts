@@ -9,6 +9,7 @@ import type { Piece } from "../../src/core/debris/piece";
 import { initRapier } from "../../src/sim/structureWorld";
 import { PassThroughMonitor } from "./passthrough";
 import type { Tracked } from "./passthrough";
+import { stemProbes } from "../../src/core/trees/debris";
 
 /** A short-lived EF3–4 tornado that starts inside the town (the path is centered on the origin). */
 export const QUICK_PASS = { tUp: 5, tMature: 40, tRope: 5, translationSpeed: 20 };
@@ -56,7 +57,11 @@ export async function runPassThrough(opts: PassThroughOptions = {}): Promise<Pas
     const tracked: Tracked[] = [];
     for (const p of sim.debris.pieces) {
       if (p.hidden) continue;
-      tracked.push({ key: keyOf(p), source: "debris", label: p.def.label, from: p.sourceId, pos: p.pos });
+      {
+        // A tree or top: points along its stem (TREE-08), its position being only its foot.
+        if (p.tree) stemProbes(p.pos, p.q, p.tree.stemLen).forEach((pos, k) => tracked.push({ key: `${keyOf(p)}:${k}`, source: "debris", label: p.def.label, from: p.sourceId, pos }));
+        else tracked.push({ key: keyOf(p), source: "debris", label: p.def.label, from: p.sourceId, pos: p.pos });
+      }
     }
     peakPieces = Math.max(peakPieces, tracked.length);
     if (opts.detail) {
@@ -74,7 +79,10 @@ export async function runPassThrough(opts: PassThroughOptions = {}): Promise<Pas
     // Rubble lies still: only check where it lies, every so often.
     if (n % rubbleEvery === 0) {
       const rubble: Tracked[] = [];
-      for (const p of sim.debris.settled) if (!p.hidden) rubble.push({ key: keyOf(p), source: "rubble", label: p.def.label, pos: p.pos });
+      for (const p of sim.debris.settled) if (!p.hidden) {
+        if (p.tree) stemProbes(p.pos, p.q, p.tree.stemLen).forEach((pos, k) => rubble.push({ key: `${keyOf(p)}:${k}`, source: "rubble", label: p.def.label, pos }));
+        else rubble.push({ key: keyOf(p), source: "rubble", label: p.def.label, pos: p.pos });
+      }
       monitor.observe(sim.time, rubble, { moveChecks: false });
     }
   }

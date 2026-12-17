@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v2.8) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
+Status: Approved (v2.15) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
 
 ## Purpose
 
@@ -196,7 +196,11 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   again only away from it (the wind swung round), or once it is lifted 0.5 m clear (over it).
 - **Rest:** a body still (below 0.1 m/s and 0.1 rad/s) for 0.5 s that the wind can't move is
   put to sleep (the detail zone's rubble rule: the wind would keep nudging it awake). It stays
-  put until the wind on it could lift it or push it past friction (μ 0.6), then wakes. It is
+  put until the wind on it could lift it or push it past friction (μ 0.6), then wakes. A body
+  still for 0.5 s where friction alone wouldn't hold it (against a house, on a snag, on a pile)
+  is in equilibrium with what holds it: it sleeps too, holding the horizontal wind force it
+  came to rest in, and wakes when that force changes by 10% of itself in size or direction, or
+  when a house it rests on changes (v2.15; Spec 15 decision 22). It is
   retired into the permanent debris field where it lies once it has slept 2 s and the tornado
   has passed it (behind the center, beyond 1.5·R_max), or the tornado is beyond
   `settleRangeRmax`·R_max; at most 400 bodies at once (past that the longest-resting sleepers
@@ -295,6 +299,41 @@ this to compute hit rates).
 | Remaining structure | 4 studs, 6 wall chunks |
 
 Pieces start at rest; the local wind picks them up.
+
+### Tree debris (v2.13)
+
+Trees (Spec 15 v1.2) shed and drop pieces of their own wood, with the tree as their source (an
+id below every house's, −2 − its index): a **twig** (leafy spray, rod, 0.8 × 0.3 × 0.02 m,
+0.3 kg) and a **branch** (rod, 25–75 mm × 2–4 m, green wood), one representative piece each
+per tree; a **tree top** and a **fallen tree**, heavy bodies of two boxes (stem and crown) with
+plate drag on the stem's faces and three orthogonal crown plates of its porous drag area; a
+fallen tree hinged at its root plate. A fallen tree whose fall reaches no house or slab is laid
+straight into the permanent debris field. All count in the mass ledger (DEB-16).
+
+### A house that shifts carries what lies on it (v2.14)
+
+When a house's anchorage fails it shifts 2 m downwind off its foundation (Spec 03, DOD 5) in one
+damage step. The heavy world moves the heavy bodies with it in that same step:
+- **Carried:** bodies resting on it or against it (in contact with its walls or roof).
+- **Pushed:** bodies its moved walls and roof would now overlap.
+
+Each moves by the shift, keeping its velocity, before the house is rebuilt at its new place. A
+torn roof section left on its roof therefore rides along. Before v2.14 the house's colliders
+were rebuilt around such a section, and contact resolution pushed it out through the roof.
+
+A hinged tree isn't moved: its root plate stays. The house's moved colliders push its crown out
+like any contact.
+
+### Pieces handed in from the detail zone (v2.12)
+
+The detail zone hands far light pieces to this field (Spec 09 v0.22) with their full state as of
+an earlier detail step (its results are read 0.25 s behind). The field steps such a piece by
+itself, every 1/60 s, from that step up to now, with the tornado as it was at each step (the
+same flight, ground, snag, bump and house-hit rules as a piece in the regular step; far pieces'
+every-other-step rule doesn't apply while catching up), then it joins the pool like a new spawn
+(the cap's rules apply; a skipped one is counted). A piece that is lofted, leaves the map or
+lodges while catching up is handled as in a regular step. Pieces are handed in in a fixed
+order (step, house, then position), so the draws don't depend on worker timing.
 
 ### Budget
 
@@ -395,6 +434,10 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   of a wall and thrown at it (one step's travel into it is no overlap when made), and one
   sliding along its roof into the next bay's standing roof section; none ends with its center
   through a standing surface.
+- **DEB-33**: Within one damage pass, the pool's resting pieces are listed once, oldest first
+  (ties: lowest place in the pool), instead of the pool being scanned for every new piece (v2.11,
+  cost); the pass freezes the same pieces, skips the same ones, and leaves the same pool as the
+  scan.
 - **DEB-24**: Rubble stays: in the alignment patch on the town model (EF4, track 330 m from
   the patch, houses out to 130 m), the compared houses keep at least 15% of their failed mass
   within 5 m of their footprints (detailed houses there: 20–48%; before v2.0: 1%), and at least
@@ -427,6 +470,17 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   10% over many draws), stops dead against its obstacle, stays pinned while pushed into it, and
   is free again once moving away from it or lifted 0.5 m clear.
 - **DEB-08**: Same seed and same failures → identical debris trajectories.
+- **DEB-34**: A piece handed in with its state at an earlier step and the tornado of each
+  missed step ends where the same piece launched at that step and stepped by the field reaches
+  (identical, with the field otherwise empty); it is caught up before it joins the pool.
+- **DEB-35**: When a house shifts off its foundation, a heavy body resting on its roof moves
+  with it by the shift. A body the moved walls would overlap is pushed ahead by the shift. One
+  clear of the house stays put. None ends inside the moved house, in the engine or in the sim:
+  until the engine's poses that saw the shift arrive (HEAVY.lagSteps later), the sim's copies
+  of its bodies follow the shift by the same rule in geometry (v2.15). The debris field's light
+  pieces, flying, resting and settled, follow it by that rule too. The slab doesn't move: a
+  carried piece moved onto it from the ground rises by its height, and one moved off its edge
+  drops to the ground.
 
 ## Simplifications / out of scope
 
@@ -439,6 +493,37 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v2.15 (2026-12-14, Phase 11 slice D, BL-032 mechanism 1): a house's shift carries the sim's
+  copies of heavy bodies during the engine's 8-step lag, and the debris field's light pieces,
+  by one rule (`shiftCarries`: the house moved across its centre, a moved wall runs into it,
+  or it lies on the roof); a carried piece keeps to the slab, which stays (`shiftTo`; a porch
+  roof carried from the ground ended 4 cm inside the slab). Found by the pass-through test once
+  Spec 15 v1.7's crowns changed the town's wind: a condenser drawn inside a moved house. A
+  body at rest against a house or snag sleeps in the wind it came to rest in (before, only
+  friction counted, and 113 bodies of the town benchmark stood still and awake); with the
+  larger crowns' extra debris this keeps the town scene within its cost (Spec 18). A snag lets
+  go of a body a contact pushes more than HEAVY.snagPush past it (setting it back pushed a tree
+  top through a wall), and doesn't hold a hinged tree.
+
+- v2.14 (2026-12-14, Phase 11 slice C part 2): a house that shifts carries or pushes the heavy
+  bodies on and against it (DEB-35). Found when a torn roof section left on a shifted house's
+  roof was pushed out through it (`check-passthrough --full`).
+- v2.13 (2026-12-14, Phase 11 slice C part 2): tree debris (Spec 15 v1.2): twigs, branches, tops
+  and fallen trees; heavy bodies of more than one box; a hinged body.
+- v2.12 (2026-12-11, Phase 11 slice P): pieces handed in from the detail zone, caught up
+  through the missed steps with the tornado of each (DEB-34; Spec 09 v0.22).
+- v2.11 (2026-12-11, Phase 11 slice P, cost): a full pool was scanned twice for every piece a
+  damage pass spawned (is anything resting; which is the oldest), ~6,000 checks a piece at the
+  core of the EF4 town pass. The pass now lists the resting pieces once, oldest first (DEB-33);
+  same results. Nothing but freezing changes which pooled pieces rest during a pass: new pieces
+  start out flying, and rubble goes straight to the debris field.
+- v2.10 (Phase 11 slice B, Spec 14 v1.3): contents kinds cabinet, appliance, furniture,
+  mattress, fixture (component-shaped from the house's inventory), box of small contents, and
+  fines (0.2 × 0.15 m plate, 0.15 kg, with multiplicity). A box that lands faster than 5 m/s
+  becomes fines in place, its mass unchanged (the ledger, DEB-16, counts mass, not pieces).
+- v2.9 (Phase 11 slice A, Spec 14): kinds brick chunk (14 kg), chimney course (265 kg, heavy),
+  gutter length, fence panel, porch post, AC condenser (75 kg, heavy) and the porch roof
+  (component-shaped, sized from the porch); spawned at their part (Spec 03 v2.7).
 - v2.8 (BL-001): a heavy piece's own-house grace is taken where it was made, before its first
   step (it was taken after it, with every own surface passed meanwhile), and a surface it moves
   back toward (its center 2 cm closer than it has been) stops it from then on (DEB-23 reworded,

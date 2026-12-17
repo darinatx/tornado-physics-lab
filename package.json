@@ -16,7 +16,8 @@
     "check:passthrough": "tsx scripts/check-passthrough.ts",
     "check:alignment": "tsx scripts/check-alignment.ts",
     "tunnel": "tsx scripts/tunnel.ts",
-    "bench": "tsx scripts/bench.ts"
+    "bench": "tsx scripts/bench.ts",
+    "bench:ab": "tsx scripts/bench-ab.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-simd-compat": "^0.19.3",

@@ -306,6 +306,18 @@ export function installLayout(h: LayoutHosts): Layout {
     el.style.height = hgt;
     return n;
   };
+  /** The bottom column's height with its status line showing at least one line (Spec 21 v1.8). */
+  const slotHeight = (): number => {
+    const st = h.bottom.querySelector<HTMLElement>(".detail-status");
+    if (!st || !st.hidden) return natural(h.bottom);
+    const text = st.textContent;
+    st.hidden = false;
+    st.textContent = "\u00a0";
+    const n = natural(h.bottom);
+    st.textContent = text;
+    st.hidden = true;
+    return n;
+  };
   function frameFor(s: LayoutState) {
     return layoutFrame({
       mode,
@@ -315,6 +327,7 @@ export function installLayout(h: LayoutHosts): Layout {
       safe,
       leftH: natural(h.left),
       bottomH: natural(h.bottom),
+      bottomSlotH: slotHeight(),
       radar: measureRadar(),
       peekH: (peek.offsetHeight || MOBILE.touchTarget + 8) + dockHeight(),
       showBtn: measureShow(),
