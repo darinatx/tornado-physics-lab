@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.11)
+Status: Approved (v1.12) — v1.12: the storm in the sim (Phase 12)
 
 ## Purpose
 
@@ -162,6 +162,16 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 - **SIM-14**: A report (Spec 16) and a debris recording (Spec 13) built in the host equal those
   built on one thread from the same run.
 
+- **SIM-15** *(v1.12, Phase 12)*: The storm in the sim: the storm's ground motion, the tornado's
+  storm-steered track and life, the suction vortices' state and the storm's surface-wind grid are
+  advanced on the fixed physics step in the sim (the worker), from the seed and settings only,
+  and reach the renderer in the snapshot (storm position, heading, life, the tornado's offset,
+  subvortices). The renderer's storm clock reads them; it never moves the tornado.
+- **SIM-16** *(v1.12)*: Track modes: the main sim uses the storm's track; a run given a fixed start
+  and heading (the lab, the wind tunnel, the benchmark's scenes, the validation passes) keeps the
+  straight track of v1.11, with the storm placed round the tornado. With the storm's winds and
+  lofting off, a straight-track run is identical (bitwise) to v1.11.
+
 ## Simplifications / out of scope
 
 - Path is a simple straight line or arc. Steering by the parent storm is out of scope.
@@ -180,6 +190,8 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
    when the host is free keeps one advance in flight, as one thread does.
 
 ## Changelog
+
+- v1.12 (2026-12-18, Phase 12): the storm's kinematics, the storm-steered track, subvortices and the surface-wind grid run in the sim on the fixed step (SIM-15); straight tracks kept for the lab, tunnel, bench and validation (SIM-16). Approved.
 
 - v1.11 (2026-12-11, Phase 11 slice P): the sim in a worker, with a main-thread mirror
   (SIM-11 to SIM-14). The main thread only draws (Spec 18's budgets).

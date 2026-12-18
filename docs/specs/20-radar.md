@@ -1,6 +1,6 @@
 # Spec 20 — Radar
 
-Status: Approved (v1.4) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
+Status: Approved (v1.5) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are made
 below (CLAUDE.md rule 1).
 
 Describes the radar the proof of concept built (`poc/storm/radar.ts`, local branch
@@ -115,13 +115,20 @@ for, binned on a 100 m grid round the tornado:
   returns the grids with the pixels, identical to the grid computed on the main thread.
 - **RADAR-12** Determinism: the same state gives the same scope.
 
+- **RADAR-13** *(v1.5, Phase 12, BL-038)*: The debris signature counts the aloft pieces (Spec 04
+  v3.0) with the flying ones, by the same binning: in the EF4 town pass, at 95 km (beam centre
+  ~1.3 km) the area with CC < 0.8 and Z > 45 dBZ is larger than with v1.4's cloud-base removal,
+  and over the 5 min after the core's passage the signature's centroid moves downstream (along
+  the winds aloft) and its area at 50 km grows.
+
 ## Simplifications
 
 - One tilt (0.5°); no volume scans or higher tilts.
 - The beam reads the storm's low-level wind and rain at every range (one wind level).
 - Fixed scan settings: Nyquist 27 m/s, one beam width, no range folding (second-trip echoes).
 - Debris permittivities are representative values, not measured per material; the debris
-  signature's size follows how high the sim lofts its debris.
+  signature's size follows how high the sim lofts its debris (v1.5: the storm carries it to
+  kilometres, Spec 04 v3.0; v1.4 removed it at the cloud base, BL-038).
 - No ZDR or other dual-pol products beyond CC.
 
 ## Decisions
@@ -146,6 +153,8 @@ for, binned on a 100 m grid round the tornado:
   erased the couplet in the POC; continuity is what operational dealiasing does.
 
 ## Changelog
+
+- v1.5 (2026-12-18, Phase 12, BL-038): lofted debris stays in the sim, so the debris signature grows in height and spreads downstream (RADAR-13). Approved.
 
 - v1.4 (2026-12-09, BL-037): the precipitation grid's drawn debris ball removed; the debris echo
   comes only from the sim's airborne pieces (RADAR-09 states it). Phase 9 validation found a

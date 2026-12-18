@@ -1,7 +1,8 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v1.6) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
-below (CLAUDE.md rule 1).
+Status: Approved (v2.0) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are
+made below (CLAUDE.md rule 1). v2.0 (Phase 12): the storm steers the tornado, and its winds reach
+the ground and carry the debris aloft.
 
 This spec describes the parent supercell the proof of concept (POC, `poc/storm/`, local branch
 `poc/phase-10-storm`) built and the user reviewed over many rounds. Phase 9 moves that working
@@ -20,9 +21,10 @@ agree. It is kinematic (prescribed), not a cloud-resolving simulation.
 ### Frames and units
 
 - **Storm frame:** origin at the low-level mesocyclone, x east, y north, z up, in **km**; the
-  frame moves with the storm. It is turned once, when the tornado spawns, so the storm's motion
-  follows the tornado's initial heading, and then held (a tornado's track can curve while its
-  parent storm keeps going).
+  frame moves with the storm. *(v2.0)* It is turned so the storm's motion points along the sim's
+  Direction setting, and held; the storm steers the tornado (below), so the tornado's track
+  follows from the storm, not the other way round. On a straight track (the lab, the wind tunnel,
+  the benchmark's fixed passes) the storm is placed round the tornado as before (v1.x).
 - **Storm clock:** in **minutes** since the first tower.
 - Everything crossing into the rest of the sim (positions, winds, heights) is converted to SI at
   that boundary (m, s, m/s). See Decisions.
@@ -118,6 +120,96 @@ Two modes, plus Off:
   levels only weak, broad rotation (30 %) once the tower rotates, full once the RFD and wall cloud
   develop (half the rotation aloft, above), fading in decay. The RFD surge follows the RFD.
 
+### The storm steers the tornado (v2.0, Phase 12)
+
+The storm's ground motion is sim state: the sim (Spec 08) moves it on its fixed timestep, from
+the seed and the settings alone, so a run is reproducible and the clouds, the radar and the
+damage all see the same storm.
+
+- **Storm motion:** the low-level mesocyclone's ground position M moves at the tornado preset's
+  translation speed along the Direction setting, steadily. (A tornado moves with its parent
+  storm, and storm motion is the steering by the deep-layer mean wind: steady over a tornado's
+  life.) The storm-relative structure above is unchanged; its motion vector `STORM_MOTION` sets
+  only the frame's orientation, and every storm-relative wind keeps its storm-relative value.
+- **Formation:** the tornado forms under the wall cloud, at the low-level mesocyclone (storm-relative
+  offset o = 0), when the life cycle reaches its tornado stage (Mature storm: when the sim starts).
+- **Mature:** it moves with the storm: ground velocity = storm velocity.
+- **Occlusion and rope-out:** as the rear-flank gust front wraps round the mesocyclone, the
+  tornado moves rearward and to the left relative to the storm into the rain-cooled air, where it
+  ropes out. Its storm-relative velocity is u_occ·k(t) along d̂, the rear-left direction of the
+  v1.x occlusion drift (storm frame (−1.6, 0.9) normalized: ~56° behind the storm's left side);
+  u_occ = 0.75·|V_storm|, k ramps 0 → 1 (smoothstep) over the first fifth of the rope-out and
+  holds. Its ground track therefore turns ~47° left and slows to ~85 % of the storm's speed: the
+  late left turn of occluding tornadoes. The ground velocity (storm + drift) is the tornado's
+  translation for Spec 01 (the right-side asymmetry follows the tornado's own motion).
+- **One life for the storm and the tornado:** the tornado stage of the storm's life (`life`,
+  0.22 → 0.9, the value every storm feature reads) runs from the tornado's own life cycle
+  (Spec 01): 0.22 → 0.62 over spin-up and mature, 0.62 → 0.9 over rope-out. The occlusion
+  (smooth 0.62 → 0.9 of `life`) therefore spans the rope-out exactly: the tornado ropes out as
+  the storm occludes, and the wall cloud, the clear slot and the hook wrap with it. The storm's
+  drawn tornado position (`torPos`) is the sim's offset o, not a separate curve.
+- **Full life cycle:** the storm moves for its whole life; it is placed so the tornado forms
+  where the sim's start position puts it (the path centred on the map, as before).
+
+### Storm winds at the ground (v2.0, Phase 12)
+
+The storm's own near-ground wind: what blows away from the tornado. It replaces Spec 01's
+fixed environmental wind as the far field round the tornado (Spec 01 v3.0, "Carried wind"),
+so the warm-sector inflow, the forward-flank outflow and the rear-flank downdraft's damaging
+surge reach the houses and the debris. 10 m, 3-second-gust equivalent (Spec 01's basis),
+ground-relative, SI:
+
+- **Inflow (warm sector):** 10 m/s blowing 80° left of the storm's motion (the backed
+  south-easterly surface flow of tornado environments, typically 5–12 m/s).
+- **Forward-flank outflow:** under the forward-flank rain the cold pool replaces the inflow, as
+  aloft (the same cold-pool fraction as `windBase`, STORM-10): 8 m/s outward from the heavier
+  rain plus 3 m/s toward the mesocyclone. Forward-flank outflow is weaker than the RFD's.
+- **RFD surge:** behind the rear-flank gust front, south of the mesocyclone, a surge placed as
+  the radar's RFD (`windBase`'s Gaussian, centre (−0.5, −2.2) km, ~1.7 × 1.1 km), blowing from
+  the west turning cyclonically to the north-west, with a peak 3-s gust U_rfd = 30 m/s at full
+  development (Classic; LP 0.7×, HP 1.2×), following the RFD's development (`rfdWindK`) and
+  strongest while the RFD surges at tornadogenesis and at the occlusion. Mesonet probes in RFDs
+  measure 3-s gusts of 25–40 m/s, and damage surveys rate RFD damage EF0–EF1 (rarely EF2).
+- **Not included:** the mesocyclone's rotation and the tornado. At the ground the tornado's own
+  field (Spec 01, with its free-vortex outer flow) is the near-vortex circulation; adding the
+  low-level mesocyclone as well would count it twice.
+
+**Representation (the cheapest that keeps it):** the field is a storm-relative grid, 24 km
+square round the mesocyclone at 250 m (97 × 97), rebuilt every 1 s of sim time from the
+structure and the life (the storm changes over tens of seconds). Spec 01 samples it
+bilinearly. Below 10 m it slows by the terrain's power law, like any surface wind.
+
+### Storm winds aloft (v2.0, Phase 12)
+
+What carries lofted debris above the cloud base (Spec 04 v3.0), ground-relative, SI:
+
+- **Environment:** a hodograph veering and strengthening with height, linear between
+  (storm-frame axes, at the Classic storm's 13.4 m/s motion): 1 km (1.5, 15) m/s, the low-level
+  jet above; 3 km (10, 10); 6 km (18, 8); 10 km and above (26, 11.7), the anvil-level wind
+  along the shear (28 m/s). Scaled by |V_storm| / 13.4 m/s, since the storm's motion is the
+  mean of this wind.
+- **Mesocyclone:** Rankine, radius 2 km, 28 m/s (× the life cycle's spin), from 1 to 8 km,
+  about the tilted updraft axis.
+- **Updraft:** w = W_u · exp(−(r_u / R_u)²) · sin(π·(z − z_b)/(z_top − z_b)) between the cloud
+  base z_b and the tropopause z_top = 12 km, with r_u from the updraft axis at height z (its
+  base plus the tilt, `skeleton`), R_u = 3 km × the preset's updraft scale, W_u = 40 m/s at
+  maturity (supercell updrafts are observed at 30–60 m/s) × the life cycle's updraft. The
+  tornado's own core updraft (Spec 01, W_max) continues above the cloud base and fades into it
+  over 2 km (e-folding), so what the tornado lifts enters the storm's updraft.
+- **Air density:** ρ(z) = 1.2 · exp(−z / 8.5 km) kg/m³.
+
+Pure functions of the storm state; no grid (only lofted pieces read them).
+
+### Cost (v2.0)
+
+Measured in the slices (Spec 18 `bench:ab`); estimates here.
+- Steering: a few vector operations per step: nothing measurable.
+- Ground winds: one grid rebuild a second (9,409 points of the structure's surface wind, the cold
+  pool from a 0.5 km precipitation sample): ~1–3 ms every 1 s of sim time, < 0.1 ms a step
+  averaged. Each `windAt` query adds a frame transform and a bilinear sample (~5 % of a query);
+  the benchmark measures it.
+- Aloft winds: a few exponentials per lofted piece per aloft step (Spec 04).
+
 ### Presets (storm type)
 
 LP, Classic and HP change only the structure's values (the POC's `PRESETS`):
@@ -176,7 +268,8 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   follows the rain (full under heavy rain, absent outside it), and along the forward-flank gust
   front its edge (10 % to 90 %) is ~1 km wide, never over 2 km.
 - **STORM-11** Determinism: the same seed and inputs give the same parcels and fields.
-- **STORM-12** The storm's orientation is taken when the tornado spawns and held after.
+- **STORM-12** *(v2.0)* The storm's motion is the Direction setting at the preset's translation
+  speed, steady; on a straight track it is taken from the tornado as in v1.x and held.
 - **STORM-13** The storm draws through a render hook in the sim's renderer (no setter hack); with
   the storm Off, the sim's render is unchanged.
 - **STORM-14** Frame budget: the storm layer's cost is measured at the Start view and the chaser
@@ -206,6 +299,33 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   cloud shadows and the town) and the tornado's column always whole. The rectangles cover every
   cell a splat writes or rain reaches (tested against the splat's own formula), and the frame is
   the same as with whole-grid bakes (within two runs of the same code).
+- **STORM-20** *(v2.0)* The storm steers the tornado: from formation through the mature stage
+  the tornado's ground velocity equals the storm's (±1e-9 relative), and it stays at the
+  storm-relative offset where it formed (under the wall cloud).
+- **STORM-21** *(v2.0)* Occlusion: over the rope-out the tornado's storm-relative velocity is
+  u_occ·k(t)·d̂ (±1e-6 relative); once k = 1 its ground track turns 47° ± 2° left of the storm's
+  motion at 85 % ± 2 % of its speed; the track is continuous and smooth (no jump in position or
+  velocity at any stage boundary).
+- **STORM-22** *(v2.0)* One life: the storm's `life` follows the tornado's life cycle (0.22 at
+  formation, 0.62 at the start of rope-out, 0.9 at its end, ±1e-9), and the drawn tornado
+  position is the sim's offset (±1 m).
+- **STORM-23** *(v2.0)* The storm's motion, the tornado's track and the storm's surface wind are
+  computed in the sim on its fixed step: the same seed and settings give the same track and
+  winds (bitwise), with or without rendering, at any tornado speed.
+- **STORM-24** *(v2.0)* Ground winds: the inflow is 10 m/s, 80° left of the storm's motion (±1 %,
+  ±1°) outside the cold pool and the RFD; under heavy forward-flank rain the outflow replaces it;
+  the RFD surge's peak is U_rfd × the preset factor × its development (±2 %), south of the
+  mesocyclone behind the rear-flank gust front; the mesocyclone and the tornado are not in it.
+- **STORM-25** *(v2.0)* The ground-wind grid matches the analytic field it samples (within 0.5 m/s
+  at cell centres, and within 1.5 m/s anywhere at full RFD development), and is rebuilt every
+  1 s of sim time.
+- **STORM-26** *(v2.0)* Winds aloft: the environment wind follows the hodograph keys (±1 %) scaled
+  with the storm's speed; the updraft is zero at the cloud base and the tropopause and peaks at
+  W_u mid-way on its tilted axis (±2 %); ρ(z) as stated.
+- **STORM-27** *(v2.0, validation)* RFD damage: in a Classic mature-storm EF2–EF4 town pass, some
+  houses outside the tornado's EF0 swath, south of the track, reach DOD 2+ from the RFD (straight-line
+  damage alongside the tornado, as surveys find), and none in the RFD alone reaches beyond EF1-level
+  damage (the 3-s gust ≤ 40 m/s there).
 - **STORM-15** A Structure overlay on the radar draws the structure, low cloud features and the
   clear slot together (the tool for checking placement).
 - **STORM-16** The couplet's scale on the radar (0.5°, 50 km, Vrot = half the peak outbound minus
@@ -219,8 +339,14 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 - One storm; no mergers, no cyclic mesocyclones.
 - No lightning.
 - The rain field is two-dimensional (low level); the precipitation aloft follows it.
-- The storm doesn't steer the tornado yet, and RFD winds don't reach the ground's damage model;
-  both are Phase 12.
+- *(v2.0)* The storm's motion is steady; no deviant (right-moving) motion change, storm splits
+  or cyclic tornado production (one tornado per storm).
+- *(v2.0)* The tornado's track follows the storm and the occlusion drift only: no short-period
+  wobble or loops about the mesocyclone.
+- *(v2.0)* The ground winds are a 10 m gust field from the prescribed structure: no gust-front
+  dynamics, internal RFD surges or downbursts beyond the one surge region.
+- *(v2.0)* The tornado's life is the preset's (gameplay-scaled, minutes); real occlusions take
+  5–15 min, so the late left turn is compressed into the preset's rope-out.
 
 ## Decisions
 
@@ -334,7 +460,32 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   ~12 frames at 60 fps instead of 4: lighting under a storm changes over minutes. The tornado's
   own grid is baked every frame, as before.
 
+- **The storm steers the tornado (v2.0).** Tornadoes move with their parent storm; the v1.x sim
+  turned the storm to follow a tornado driven by hand. The steering is steady because storm
+  motion is set by the deep-layer mean wind. The occlusion drift is a velocity, not the v1.x
+  position curve (which moved the tornado 1.8 km in a 60–90 s rope-out, a 20 m/s sideways jump):
+  0.75 × the storm's speed, rear-left, gives the observed late left turn (tracks turning 20–90°
+  left, slowing, as the tornado moves into the cold air behind the occluding gust front) at any
+  storm speed. Rope-out tied to the occlusion: it is how most supercell tornadoes end (the RFD
+  wraps round and cuts off the inflow).
+- **Ground winds from the structure, on a grid (v2.0).** The RFD's damaging surface winds are why
+  NWS surveys separate straight-line damage beside tornado tracks; the radar's RFD region is the
+  same air, so it is placed from the same Gaussian. 30 m/s is the middle of measured RFD 3-s gusts
+  (25–40 m/s) and gives EF0–EF1 damage, as surveys rate it. A grid because `windAt` is the
+  sim's hottest function and the structure's fields (the cold pool needs the smoothed rain) are
+  far too costly per query; at 250 m the grid resolves the ~1 km gust-front shift (STORM-10)
+  with four cells.
+- **Winds aloft as a hodograph, not the cloud's wind (v2.0).** The parcel clouds' winds are tuned
+  for the look and are storm-relative only; lofted debris needs ground-relative winds with height.
+  The keys are the low-level jet the radar already uses and the anvil-level wind the anvil
+  already uses, joined by a typical veering supercell hodograph.
+
 ## Changelog
+
+- v2.0 (2026-12-18, Phase 12): the storm steers the tornado (storm motion from the Direction
+  setting, formation under the wall cloud, the late left turn and rope-out on occlusion; STORM-20
+  to STORM-23, STORM-12 reworded); storm winds at the ground with the RFD surge (STORM-24,
+  STORM-25, STORM-27); storm winds aloft for lofted debris (STORM-26). Approved.
 
 - v1.6 (2026-12-16, Phase 11 demo): the volume march traces half its pixels a frame (STORM-18,
   Decisions); the grids are rebuilt as the cloud moves, not every frame (STORM-19); `frameBench()` measures the frame at fixed views. The user found High choppy

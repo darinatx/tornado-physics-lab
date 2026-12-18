@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.21) — Phases 1–4, 9, 10
+Status: Approved (v1.22) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -115,6 +115,13 @@ The parent supercell (Spec 11) and its radar (Spec 20) add these. The controls p
 - **Views** (above the radar): Start view (town), the view the sim opens with (REND-17); Chaser
   (wall cloud); Reference (12 km SE); 35 km at the eight compass bearings; 60 km E and SE; an
   aerial view; from above. All but Start view are relative to the storm, which moves (INST-19).
+- *(v1.22, Phase 12)* **The storm steers the tornado** (Spec 11 v2.0, scope chosen by the user
+  2026-12-18): Direction sets the storm's motion (and so the tornado's), and the Turn rate
+  control is removed from the main sim; the curve of the track comes from the storm. The stage
+  headline names the tornado's stage from the storm (formation, mature, occlusion and rope-out).
+- *(v1.22)* **Probe:** where suction vortices are on, the probe shows their number and orbit
+  period; at any point it shows the storm's own wind (inflow, outflow or RFD) beside the
+  tornado's share of the wind there.
 - **Hide instruments (H):** one toggle, at the top beside the controls (in the corner once
   hidden), that hides every panel: the controls, the readout and pins, the hint and status, the
   radar.
@@ -214,6 +221,13 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
   tornado stage: after a seek that lands outside it, a tornado on the ground (spawned, its run not
   over) is back to waiting; one whose run has ended stays, with the town's damage.
 
+- **INST-21** *(v1.22)*: In the main sim, Direction sets the storm's motion, the Turn rate control is
+  absent, and the tornado's track is the storm's (Spec 11, STORM-20 and STORM-21); the lab keeps
+  its own straight-track controls.
+- **INST-22** *(v1.22)*: The probe shows the suction vortices' number and orbit period when they
+  are on (none otherwise), and the storm's wind at the point with its kind (inflow, forward-flank
+  outflow, RFD), matching Spec 11's surface field (±0.1 m/s).
+
 ## Simplifications / out of scope
 
 - Small screens and touch (layout modes, bottom sheet and drawer, tap to inspect, gestures)
@@ -247,6 +261,8 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
    and a preset's own value would put a 400 m base under a 1.2 km storm.
 
 ## Changelog
+
+- v1.22 (2026-12-18, Phase 12): Direction sets the storm's motion and Turn rate is removed (the user's choice); the probe shows suction vortices and the storm's wind (INST-21, INST-22). Approved.
 
 - v1.21 (2026-12-09): the mobile layout and touch interaction moved to Spec 21 (Phase 10);
   this spec's layout is Spec 21's Wide mode.

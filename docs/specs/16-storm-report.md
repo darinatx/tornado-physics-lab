@@ -1,6 +1,6 @@
 # Spec 16 — Storm Report
 
-Status: Approved (v1.11) — Phase 8. Requested by the user 2026-11-26.
+Status: Approved (v1.12) — Phase 8; v1.12 Phase 12. Requested by the user 2026-11-26.
 
 ## Purpose
 
@@ -270,6 +270,18 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 - **REP-15**: Cost: the recorder adds under 5% to physics step time on an EF4 town pass, and
   the report builds in under 2 s.
 
+- **REP-19** *(v1.12, Phase 12; the user's choice 2026-12-18)*: RFD damage apart: the record keeps,
+  for each building's peak wind, the storm's (straight-line) share and the vortex's; a damaged
+  survey point whose peak came mainly from the storm's wind (its share over half) is marked
+  "RFD / straight-line", listed apart and not rated as the tornado's (as NWS surveys do), and
+  the track map shows those points in their own symbol outside the EF contours.
+- **REP-20** *(v1.12)*: Lofted debris: the engineering assessment tallies debris lofted into the
+  storm (pieces and real objects, mass), the highest it reached, what fell back to the ground
+  (where, and the farthest from its house), and what was carried off the map, by kind; it equals
+  Spec 04's ledger (DEB-16).
+- **REP-21** *(v1.12)*: The narrative and track map describe the storm-steered track: its heading,
+  the left turn at occlusion (where and how far) and where the tornado roped out.
+
 ## Simplifications / out of scope
 
 - No people: no deaths, injuries, warnings or shelter outcomes.
@@ -379,6 +391,8 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 - None.
 
 ## Changelog
+
+- v1.12 (2026-12-18, Phase 12): RFD / straight-line damage listed apart (REP-19, the user's choice); lofted debris tally (REP-20); the storm-steered track in the narrative and map (REP-21). Approved.
 
 - v1.11 (BL-030, closed): debris-damage points (no wind-caused failure) are marked and kept in the
   table, map and DOD counts, but left out of the rating, path, contours, start and end, and

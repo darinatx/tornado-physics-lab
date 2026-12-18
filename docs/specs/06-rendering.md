@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.21) — Phases 1–4, 9, 10
+Status: Approved (v1.22) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -199,6 +199,16 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   or stronger tornado gets more tracers, a tornado lifting no dust none, and the count drops as
   the tornado weakens.
 
+- **REND-20** *(v1.22, Phase 12)*: Suction vortices: each one (Spec 01 v3.0) is drawn as its own
+  condensation tube where the combined pressure deficit (parent plus suction vortex) exceeds the
+  condensation deficit at that height, by the same rule as the funnel (no drawn shape), with a
+  dust and debris whirl at its foot from the same tracer emission as the main debris cloud; the
+  tubes orbit with the vortices. With multi-vortex mode off, the funnel is drawn as in v1.21.
+- **REND-21** *(v1.22, Phase 12)*: Lofted debris is drawn at any height: aloft pieces (Spec 04
+  v3.0) above the cloud base are drawn like flying ones and hidden by the cloud in front of them
+  (the storm volume's depth test), and light debris falling out downstream is visible below the
+  base. Pieces carried off the map are no longer drawn.
+
 ## Simplifications / out of scope
 
 - The funnel ignores moisture variation, and the condensation criterion is the dry-adiabatic
@@ -242,6 +252,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    (REND-17) is placed only on the first load.
 
 ## Changelog
+
+- v1.22 (2026-12-18, Phase 12): suction-vortex tubes from the condensation rule (REND-20); lofted debris drawn aloft and falling out (REND-21). Approved.
 
 - v1.21 (2026-12-09): quality tiers and the touch camera moved to Spec 21 (Phase 10); this
   spec's picture is the High tier.

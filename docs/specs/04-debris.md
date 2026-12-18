@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v2.15) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
+Status: Approved (v3.0) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0: lofting into the storm (Phase 12)
 
 ## Purpose
 
@@ -344,9 +344,45 @@ the 12 km map are removed.
 
 **Lofted into the storm:** the core updraft (30 m/s by default) exceeds the falling speed of
 light pieces (a shingle falls at about 8 m/s), so they climb. Real tornadoes do this: debris
-shows up on radar kilometers high and falls out tens of kilometers downstream. Above the cloud
-base this model has no storm flow, so pieces that reach it are removed and counted as
-"lofted into the storm".
+shows up on radar kilometres high (tornadic debris signatures reach 2–8 km in violent
+tornadoes) and falls out tens of kilometres downstream (Tuscaloosa 2011: debris found up to
+~170 km away, Knox et al. 2013). *(v3.0)* Pieces that reach the cloud base are no longer
+removed: they move to the **aloft pool** and the storm carries them (below).
+
+### Aloft: lofted debris in the storm (v3.0, Phase 12)
+
+Above the cloud base a piece is a tracer with a falling speed, the standard model for debris
+and hail trajectories in a storm's winds (Magsig & Snow 1998; Knox et al. 2013):
+
+```
+dx/dt = U_aloft(x, t) + (w(x, t) − v_term(z)) · ŷ
+v_term(z) = v_term,0 · sqrt(ρ₀ / ρ(z))          v_term,0 = sqrt(2·m·g / (ρ₀ · C_D · A_mean))
+```
+
+U_aloft and w are the storm's winds aloft (Spec 11 v2.0: the hodograph, the mesocyclone, the
+storm's updraft and the tornado's core updraft fading into it); ρ(z) its air density. C_D·A_mean
+is the piece's tumble-averaged drag area (the same coefficients as its flight, "Flight"). A
+piece adopts the wind in a response time v_term/g (≤ 3 s for anything that can be lofted, short
+next to the minutes it spends aloft), so its own inertia, rotation and lift are dropped aloft.
+No collisions aloft (nothing to hit).
+
+- **Sorting:** a piece rises while the updraft beats its falling speed, so light pieces (paper,
+  insulation, shingles, siding) climb to kilometres and heavy ones fall back near the cloud base;
+  carried out of the updraft, each falls out downstream at its falling speed.
+- **Coming down:** an aloft piece that sinks below the cloud base rejoins the active pool with its
+  tracer velocity, under the full model, if the pool has room (pieces near the tornado are
+  re-ingested); if the pool is full it falls the rest of the way as a tracer (horizontal wind from
+  `windAt`) and lands in the debris field where it reaches the ground.
+- **Off the map:** a piece carried past the 12 km map's edge leaves the sim, counted as carried
+  off the map (with its mass and kind) for the report (Spec 16 v1.12).
+- **Budget:** the aloft pool holds up to 4,000 pieces, stepped every 0.1 s (a tracer's step in
+  winds that vary over hundreds of metres); a piece lofted into a full pool is counted as lofted
+  and untracked (the v2 behaviour), with its mass.
+
+**Cost:** per aloft piece per 0.1 s, one evaluation of the storm's winds aloft (a few
+exponentials) and one of the tornado's updraft: ~0.1–0.2 µs; at 4,000 pieces ~0.5 ms per 0.1 s,
+under 0.05 ms per physics step averaged. The active pool's cost is unchanged (pieces leave it
+at the cloud base as before). Measured in the slice by `bench:ab`.
 
 Debris is stepped at 60 Hz (every 2nd physics step); the semi-implicit drag keeps it stable.
 
@@ -396,14 +432,31 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   the debris field (never erasing it) and counts skipped spawns.
 - **DEB-07** *(sanity)*: In a tornado, no piece moves faster than the fastest wind it has met
   plus its terminal speed, with 20% margin for lift.
-- **DEB-09**: Pieces that rise above the cloud base are removed and counted as lofted.
+- **DEB-09** *(v3.0)*: A piece that rises above the cloud base leaves the active pool for the aloft
+  pool (counted as lofted), with its position and velocity; with the aloft pool full it is
+  counted as lofted and untracked.
+- **DEB-36** *(v3.0)*: Aloft, a piece moves at the storm's wind aloft plus (w − v_term(z)) upward
+  (one step against the formula, ±1e-9 relative), with v_term from its mass and tumble-averaged
+  drag area and growing with height as sqrt(ρ₀/ρ(z)); no rotation, no collisions.
+- **DEB-37** *(v3.0)*: Sorting: in a steady storm, pieces lofted at the same place with larger
+  falling speeds reach lower maximum heights (monotonic), and a piece whose falling speed exceeds
+  the updraft never rises above where it entered.
+- **DEB-38** *(v3.0)*: An aloft piece that sinks below the cloud base rejoins the active pool if it
+  has room, else lands as a tracer and joins the debris field where it reaches the ground; one
+  carried past the map's edge is counted as carried off the map with its mass and kind.
+- **DEB-39** *(v3.0)*: Determinism: the same seed and settings give the same aloft pieces and
+  landing points (bitwise); the aloft pool never exceeds 4,000.
+- **DEB-40** *(v3.0, validation)*: Lofting: in the EF4 benchmark town pass (cloud base 400 m),
+  lofted debris reaches 2–8 km within 5 min of the core's passage; the highest pieces are the
+  ones with the smallest falling speeds; debris falls out downstream of the track (along the
+  winds aloft), light pieces farthest.
 - **DEB-13**: In a steady uniform wind, debris from one house lands in a fan, not a line: the
   across-wind spread σ is between 8% and 40% of the mean downwind distance.
 - **DEB-14**: Component spawning: each failed component releases the pieces in the component
   table, at its own position (and, for panels and roof pieces, its size and orientation).
 - **DEB-15**: Rubble: a component whose piece the current wind can neither lift nor slide goes
   straight into the debris field next to its house; one that can move enters the active pool.
-- **DEB-16** *(validation)*: Mass bookkeeping: rubble + ground + flying + lofted + skipped
+- **DEB-16** *(validation; v3.0: lofted = aloft + returned + landed + off the map + untracked)*: Mass bookkeeping: rubble + ground + flying + lofted + skipped
   mass equals the failed component mass (±1%), and after an EF4 pass at least 35% of each
   destroyed house's (envelope) mass lies within 50 m of it. Only the envelope is modeled; real
   houses also leave floors and contents, most of which stay put.
@@ -490,8 +543,15 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   coefficients (standard for debris-flight models).
 - Pieces are rigid and don't break further.
 - Only a representative sample of real pieces is simulated (see `represents`).
+- *(v3.0)* Aloft, pieces are tracers: no inertia, lift, rotation or icing, and they don't
+  break up; precipitation doesn't wet or load them.
 
 ## Changelog
+
+- v3.0 (2026-12-18, Phase 12, BL-038): pieces reaching the cloud base are carried by the storm
+  (aloft pool: tracers with falling speeds in the storm's winds aloft) instead of removed;
+  they rise, sort by falling speed, fall out downstream, re-enter the active pool below the
+  cloud base or leave the map (DEB-09 reworded, DEB-36 to DEB-40, DEB-16's ledger). Approved.
 
 - v2.15 (2026-12-14, Phase 11 slice D, BL-032 mechanism 1): a house's shift carries the sim's
   copies of heavy bodies during the engine's 8-step lag, and the debris field's light pieces,
