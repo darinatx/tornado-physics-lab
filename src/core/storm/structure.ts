@@ -24,18 +24,20 @@ export interface Preset {
   // (LP: the rain falls out of the anvil overhang; there is no low cloud of its own) vs a low mass
   ffc: number;
   ffcTall: number;
+  /** Spec 11 v2.0: the RFD's ground gust, × the Classic's (LP's drier, weaker RFD; HP's stronger). */
+  rfdK: number;
 }
 
 export const PRESETS: Record<PresetName, Preset> = {
   // LP: a dry environment's high base; a small, sculpted, strongly striated updraft; a little rain
   // far downshear under the anvil (often only hail); no hook (its core is ~9 km out, so even a weak
   // one drew a long thin arc round the storm); a short flanking line
-  LP: { baseH: 1.9, coreAmp: 0.55, coreDist: 9, coreOff: 4.5, tail: 8, width: 2.5, hookAmp: 0.0, hookWrap: 0.6 * Math.PI, hookWidth: 0.6, rainK: 0.5, striation: 1.0, towerScale: 0.7, flank: 0.35, inflow: 0.15, ffc: 0, ffcTall: 1 },
-  Classic: { baseH: 1.2, coreAmp: 1.5, coreDist: 3.5, coreOff: 2.6, tail: 16, width: 6.0, hookAmp: 1.35, hookWrap: 1.2 * Math.PI, hookWidth: 1.5, rainK: 1.0, striation: 0.45, towerScale: 1.0, flank: 1.0, inflow: 1, ffc: 1, ffcTall: 0 },
+  LP: { baseH: 1.9, coreAmp: 0.55, coreDist: 9, coreOff: 4.5, tail: 8, width: 2.5, hookAmp: 0.0, hookWrap: 0.6 * Math.PI, hookWidth: 0.6, rainK: 0.5, striation: 1.0, towerScale: 0.7, flank: 0.35, inflow: 0.15, ffc: 0, ffcTall: 1, rfdK: 0.7 },
+  Classic: { baseH: 1.2, coreAmp: 1.5, coreDist: 3.5, coreOff: 2.6, tail: 16, width: 6.0, hookAmp: 1.35, hookWrap: 1.2 * Math.PI, hookWidth: 1.5, rainK: 1.0, striation: 0.45, towerScale: 1.0, flank: 1.0, inflow: 1, ffc: 1, ffcTall: 0, rfdK: 1 },
   // HP: a moist environment's low base; a broad updraft; heavier rain than a Classic close to the
   // updraft, a broad hook wrapping well round the mesocyclone (the kidney-bean echo) so the tornado
   // is rain-wrapped (it was set below the retuned Classic: a weaker hook and core than Classic's)
-  HP: { baseH: 0.9, coreAmp: 1.7, coreDist: 2.5, coreOff: 1.8, tail: 20, width: 7.5, hookAmp: 1.8, hookWrap: 1.45 * Math.PI, hookWidth: 2.2, rainK: 1.6, striation: 0.15, towerScale: 1.15, flank: 0.7, inflow: 1.2, ffc: 1.15, ffcTall: 0 },
+  HP: { baseH: 0.9, coreAmp: 1.7, coreDist: 2.5, coreOff: 1.8, tail: 20, width: 7.5, hookAmp: 1.8, hookWrap: 1.45 * Math.PI, hookWidth: 2.2, rainK: 1.6, striation: 0.15, towerScale: 1.15, flank: 0.7, inflow: 1.2, ffc: 1.15, ffcTall: 0, rfdK: 1.2 },
 };
 
 const smooth = (a: number, b: number, x: number): number => {

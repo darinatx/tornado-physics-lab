@@ -10,7 +10,7 @@ import type { EFRating } from "../../core/wind/efScale";
 import type { DebrisRecordEntry, ImpactTally, StormRecord } from "../stormRecord";
 import { compassOf } from "../stormRecord";
 import { mphOf } from "./format";
-import { narrative, summaryNarrative } from "./narrative";
+import { narrative, summaryNarrative, trackTurn } from "./narrative";
 import type { SpecDoc } from "./specDocs";
 import { runPolygon, swathCells, TrackLine } from "./survey";
 import type { PathEnd, Survey } from "./survey";
@@ -68,7 +68,7 @@ export interface MapData {
   track: { x: number; z: number }[];
   /** Contour polygons per EF level, survey and true. */
   contours: { survey: { ef: EFRating; polygons: { x: number; z: number }[][] }[]; true: { ef: EFRating; polygons: { x: number; z: number }[][] }[] };
-  points: { point: string; x: number; z: number; dod: number }[];
+  points: { point: string; x: number; z: number; dod: number; straightLine?: true }[];
   noDamage: { x: number; z: number }[];
   /** Houses with no survey point and no swath wind (drawn faintly for the town's shape). */
   houses: { x: number; z: number }[];
@@ -77,6 +77,8 @@ export interface MapData {
   /** True-wind swath as row runs of cells at one EF level. */
   swath: { x: number; z: number; w: number; h: number; ef: EFRating }[];
   townCenter: { x: number; z: number };
+  /** Spec 16 v1.12 (REP-21): where the storm-steered track turned at the occlusion, and how far. */
+  turn?: { x: number; z: number; by: number };
 }
 
 export interface TimelineData {
@@ -140,6 +142,8 @@ export interface Statistics {
   /** Area inside the EF0 survey contour (m²) and the EF0 true swath (m²). */
   damagedArea: number;
   trueArea: number;
+  /** Spec 16 v1.13: damaged houses rated RFD / straight-line, not the tornado's. */
+  straightLine: number;
 }
 
 export interface Methods {
@@ -229,7 +233,7 @@ function mapData(record: StormRecord, survey: Survey, rows: SurveyRow[]): MapDat
   const line = new TrackLine(record.track);
   const poly = (cs: Survey["contours"]["survey"]) => cs.map((c) => ({ ef: c.ef, polygons: c.runs.map((r) => runPolygon(line, r)) }));
   const byIndex = new Map(survey.points.map((p) => [p.id, p] as const));
-  const points = rows.map((r) => ({ point: r.point, x: byIndex.get(r.building)!.x, z: byIndex.get(r.building)!.z, dod: r.dod }));
+  const points = rows.map((r) => ({ point: r.point, x: byIndex.get(r.building)!.x, z: byIndex.get(r.building)!.z, dod: r.dod, ...(r.straightLine ? { straightLine: true as const } : {}) }));
   const rated = new Set([...survey.points.map((p) => p.index), ...survey.noDamage.map((p) => p.index)]);
   const houses = record.buildings.filter((b) => !rated.has(b.index)).map((b) => ({ x: b.x, z: b.z }));
   const landed = record.debris.pieces.filter((p) => p.fate === "landed");
@@ -303,6 +307,10 @@ function mapData(record: StormRecord, survey: Survey, rows: SurveyRow[]): MapDat
     landings,
     swath,
     townCenter: { ...record.townCenter },
+    ...(() => {
+      const t = trackTurn(record);
+      return t ? { turn: { x: t.at.x, z: t.at.z, by: t.by } } : {};
+    })(),
   };
 }
 
@@ -438,7 +446,7 @@ function statistics(record: StormRecord, survey: Survey): Statistics {
   const destroyed = record.buildings.filter((b) => b.dod >= 8).length;
   const area = (c: Survey["contours"]["survey"]) => (c.find((x) => x.ef === 0)?.runs ?? []).flat().reduce((s, sec) => s + (sec.hi - sec.lo) * (sec.a1 - sec.a0), 0);
   const trueArea = swathCells(record).length * record.swath.cell * record.swath.cell;
-  return { total: record.buildings.length, byDod, byEf, damaged, destroyed, destroyedShare: damaged ? destroyed / damaged : 0, damagedArea: area(survey.contours.survey), trueArea };
+  return { total: record.buildings.length, byDod, byEf, damaged, destroyed, destroyedShare: damaged ? destroyed / damaged : 0, damagedArea: area(survey.contours.survey), trueArea, straightLine: survey.straightLine.length };
 }
 
 /** "P12 (DOD 10, strong construction, 220 mph, EF5)". */
@@ -455,7 +463,7 @@ function methods(record: StormRecord, survey: Survey, event: EventSummary, specs
     corroborationText(event),
     "True wind. Beside each rating is the wind the simulation itself recorded: the peak ground-relative horizontal wind at 10 m at the house, on the EF scale's basis (an open-terrain 3-second gust), sampled 30 times a second. The roof-height peak is the local wind that actually loaded the house. The true-wind swath holds the same 10 m peak in 10 m cells wherever it reached EF0 (65 mph).",
     `Bias. Survey speed minus true 10 m wind, over ${survey.points.length - survey.debrisOnly.length} wind-damage points: mean ${survey.bias.mean.toFixed(1)} mph, spread (standard deviation) ${survey.bias.sd.toFixed(1)} mph; ${survey.bias.outside.length} points had a true wind outside their DOD's published range. The house model's strengths are calibrated on the same basis (each DOD's expected speed matches the median 10 m open-terrain peak at houses in the town), so the bias is the survey method's own.${heightRatio !== null ? ` The local wind that loaded the houses was lower: here the 10 m peak averaged ${heightRatio.toFixed(2)}× the roof-height peak (height and the town's roughness).` : ""}`,
-    `Path and contours. Path length is measured along the track between the first and last houses with wind damage rated EF0 or more; width is the widest cross-track spread of those houses in any ${REPORT.section} m section along the track.${survey.debrisOnly.length ? ` ${survey.debrisOnly.length} damaged house${survey.debrisOnly.length === 1 ? " had" : "s had"} no failure caused by the wind, only debris impacts: debris can carry damage far outside the damaging wind, so ${survey.debrisOnly.length === 1 ? "it is" : "they are"} marked "debris damage" in the table and left out of the rating, the path, the contours and the bias.` : ""} Houses whose damage rates below EF0 (light damage to weak houses: DI 2's lower bounds for DOD 1 and 2 are 53 and 63 mph) stay on the map and in the table but don't extend the path. EF contours outline, section by section, the houses rated at or above each level (padded ${REPORT.contourMargin} m), so no contour is drawn where nothing at that level was damaged. True-wind figures use the swath cells at EF0 or more the same way.`,
+    `Path and contours. Path length is measured along the track between the first and last houses with wind damage rated EF0 or more; width is the widest cross-track spread of those houses in any ${REPORT.section} m section along the track.${survey.debrisOnly.length ? ` ${survey.debrisOnly.length} damaged house${survey.debrisOnly.length === 1 ? " had" : "s had"} no failure caused by the wind, only debris impacts: debris can carry damage far outside the damaging wind, so ${survey.debrisOnly.length === 1 ? "it is" : "they are"} marked "debris damage" in the table and left out of the rating, the path, the contours and the bias.` : ""}${survey.straightLine.length ? ` ${survey.straightLine.length} damaged house${survey.straightLine.length === 1 ? " was" : "s were"} hit mainly by the storm's own wind (the rear-flank downdraft's surge or its outflow) rather than the tornado's: over half of the peak wind there was the storm's. As National Weather Service surveys do, ${survey.straightLine.length === 1 ? "it is" : "they are"} marked "RFD / straight-line" (diamonds on the map) and left out of the tornado's rating, path and contours.` : ""} Houses whose damage rates below EF0 (light damage to weak houses: DI 2's lower bounds for DOD 1 and 2 are 53 and 63 mph) stay on the map and in the table but don't extend the path. EF contours outline, section by section, the houses rated at or above each level (padded ${REPORT.contourMargin} m), so no contour is drawn where nothing at that level was damaged. True-wind figures use the swath cells at EF0 or more the same way.`,
     "Narrative. The narrative is written by fixed sentence rules from the numbers in this report, with no randomness; every sentence traces to a figure in the tables.",
   ];
   const fmtParams = Object.entries(m.params)

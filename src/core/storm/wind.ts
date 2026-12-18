@@ -30,6 +30,14 @@ export function windTor(x: number, y: number, s: StormState): [number, number] {
   return [(-dy / rt) * vtt * sign, (dx / rt) * vtt * sign];
 }
 
+/** The RFD surge's footprint (0..1) at a storm-frame point (km): behind the hook, south of the
+ *  mesocyclone (~1.7 × 1.1 km). The radar's RFD (windBase) and the ground's (surface.ts) share it. */
+export function rfdShape(x: number, y: number): number {
+  return Math.exp(-(((x + 0.5) ** 2) / 6 + ((y + 2.2) ** 2) / 2.5));
+}
+/** The RFD surge's direction (storm frame, unnormalized): from the west-south-west. */
+export const RFD_DIR: readonly [number, number] = [1, 0.2];
+
 /** The storm's wind without the tornado (m/s): environment, mesocyclone, RFD, forward-flank outflow. */
 export function windBase(x: number, y: number, s: StormState, cold?: (x: number, y: number) => [number, number, number]): [number, number] {
   // Environment at the lowest tilt's height (0.4-0.9 km at 35-70 km range): a tornado-day
@@ -53,7 +61,7 @@ export function windBase(x: number, y: number, s: StormState, cold?: (x: number,
   u += (-y / r) * vt + (x / r) * vr;
   v += (x / r) * vt + (y / r) * vr;
   // RFD surge wrapping around the south side of the meso (westerly behind the hook).
-  const rfd = 14 * Math.exp(-(((x + 0.5) ** 2) / 6 + ((y + 2.2) ** 2) / 2.5)) * (s.rfdWindK ?? 0.4 + 0.6 * s.wallGrow);
+  const rfd = 14 * rfdShape(x, y) * (s.rfdWindK ?? 0.4 + 0.6 * s.wallGrow);
   u += rfd;
   v += rfd * 0.2;
   return [u, v];

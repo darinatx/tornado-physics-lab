@@ -4,7 +4,7 @@ import type { Controller } from "lil-gui";
 import { DEFAULT_PRESET_ID, PRESETS } from "../config/presets";
 import { TIME_SCALES } from "../config/sim";
 import type { AppSim } from "../sim/simMirror";
-import { defaultParams } from "../sim/types";
+import { defaultParams, type TornadoParams } from "../sim/types";
 import { buildControlDefs } from "./controls";
 import { DEFAULT_PANEL_STATE } from "./panelDefaults";
 import type { PanelState } from "./panelDefaults";
@@ -34,6 +34,8 @@ export interface Panel {
   /** Set a parameter as its control would, without marking the preset Custom (the storm sets the
    *  cloud base: it belongs to the storm, not the tornado preset). */
   setParam(key: "cloudBase", value: number): void;
+  /** Spec 11 v2.0: the storm's type for its winds at the ground ("off" with the storm off). */
+  setParam(key: "stormType", value: TornadoParams["stormType"]): void;
   /** Put panels at the top of the controls (above the tornado's). */
   mountTop(...els: HTMLElement[]): void;
   /** The panel's root element. */
@@ -284,8 +286,8 @@ export function createPanel(
       restartCtl.show(on);
     },
     showSpeedControl: (on) => void speedCtl.show(on),
-    setParam(key, value) {
-      values[key] = value;
+    setParam(key: "cloudBase" | "stormType", value: number | TornadoParams["stormType"]) {
+      (values as Record<string, unknown>)[key] = value;
       sim.setParams({ [key]: value });
       for (const c of controllers) c.updateDisplay();
     },

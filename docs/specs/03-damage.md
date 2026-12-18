@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.10) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.11) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -184,6 +184,28 @@ estimate is the EF of that speed, reported with the DOD's range.
 
 Damage is evaluated at 30 Hz for houses within 6·R_max of the tornado.
 
+*Calm screens.* A house is evaluated in full only when something in it could fail. Two screens
+decide it, and both are exact: a house they pass is one the full evaluation would leave
+unchanged (DMG-17).
+1. *Global:* the velocity pressure times the largest load coefficient any part can see (2.6),
+   plus |p_APC|, is below the weakest intact part's capacity.
+2. *By part class (v2.11):* each class's largest load is below its weakest intact part. The
+   loads use this evaluation's own face pressure coefficients and internal pressure, and each
+   capacity factor is taken at its least (neighbors fallen, no bracing). The classes are:
+   - siding and panes, per face;
+   - wall panels, per face, with the free-standing load when the house is open;
+   - the garage door;
+   - covering and deck, edge and field;
+   - roof bays;
+   - the lateral parts the full check reaches;
+   - veneer, per face;
+   - the porch;
+   - the extras whose load is q times a fixed factor.
+
+A house is always evaluated in full when it has queued debris impacts, an unsupported roof bay,
+or a part whose support is gone. The class capacities are rebuilt with the weakest capacity,
+after any failure.
+
 ## Interface
 
 ```ts
@@ -238,6 +260,10 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
 - **DMG-12**: Damage is progressive: in a tornado pass that reaches DOD 7, the house's failures
   happen over more than three separate evaluations and its wall panels over at least two. (A
   whole roof may lift off in one evaluation, as real roofs often do.)
+- **DMG-17**: The calm screens change nothing: houses evaluated with the screen by part class and
+  in full give the same result at every evaluation and end in the same state. Tested in ramps
+  from random directions, with pressure changes and with each part class's capacities scaled at
+  random so that every class is sometimes the weakest.
 - **DMG-14**: Every house records its closest approach to the core edge: the minimum over
   physics steps with an active tornado of (distance from the house center to the axis − R_max)
   at that step, in m (negative inside the core; +∞ before any); damaged, destroyed and
@@ -281,6 +307,13 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
    high-wind-rated siding, architectural shingles and impact glass).
 
 ## Changelog
+
+- v2.11 (2026-12-18, Phase 12 slice B): the calm screen by part class (Update rate). The storm's
+  ground winds (Spec 11 v2.1) keep many houses above the global bound but below every capacity.
+  In the EF4 bench pass, 1.96 M of 2.56 M house evaluations ran in full, and 99.7% of those found
+  nothing. The class screen passes 0.58 M of them in the EF4 town scene and 0.56 M in the
+  detail-zone core scene. Results are identical: same bench fingerprints, DMG-17. Measured cost:
+  Phase 12 slice B notes.
 
 - v2.10 (2026-12-15, Phase 11 slice D, BL-048): recalibrated for the town's trees (Spec 17
   v1.2). On v2.9's values standard houses reached each DOD 1–11% late in full town runs (seed 3:

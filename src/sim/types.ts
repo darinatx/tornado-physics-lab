@@ -36,6 +36,9 @@ export interface TornadoParams {
   tUp: number;
   tMature: number;
   tRope: number;
+  /** Spec 11 v2.0: the parent storm's type for its winds at the ground ("off": no storm, the
+   *  v2.1 environmental wind). Read only when the sim runs with `stormWinds`. */
+  stormType: "off" | "LP" | "Classic" | "HP";
 }
 
 export function defaultParams(): TornadoParams {
@@ -57,6 +60,7 @@ export function defaultParams(): TornadoParams {
     terrain: "auto",
     cloudBase: ATMOSPHERE_PARAMS.cloudBase.default,
     ...LIFECYCLE_DEFAULTS,
+    stormType: "Classic",
   };
 }
 
@@ -119,6 +123,9 @@ export interface SimConfig {
   /** The tornado's track (Spec 08 v1.12, SIM-16): "storm" (the main sim: the storm steers it,
    *  Spec 11 v2.0) or "straight" (default: heading, speed and turn rate, as v1.11). */
   track?: "storm" | "straight";
+  /** Spec 11 v2.0 (SIM-16): the storm's winds at the ground as the carried wind's far field (the
+   *  app and the benchmark); off (default) is v2.1's environmental wind. */
+  stormWinds?: boolean;
   /** Validation runs: how many houses the detail zone takes (default DETAIL.maxHouses). */
   detailHouses?: number;
   /** Wind tunnel (Spec 12): these houses instead of the generated town. */

@@ -25,6 +25,10 @@ import { createReportControl } from "../../src/ui/report/runControl";
 import { renderReport } from "../../src/ui/report/html";
 import { reportFromJson, reportJson, surveyCsv } from "../../src/sim/report/export";
 import { SURVEY_COLUMNS } from "../../src/sim/report/table";
+import { hotZoneWorld } from "../../src/core/storm/surface";
+import { PRESETS as TORNADO_PRESETS } from "../../src/config/presets";
+
+const PRESET_PARAMS = (id: string) => ({ ...TORNADO_PRESETS.find((p) => p.id === id)!.params });
 
 /** A CSV line's cells (quoted cells may hold commas and doubled quotes). */
 function csvCells(line: string): string[] {
@@ -726,5 +730,134 @@ describe("Spec 16 — storm report: record and survey", () => {
       expect(html).not.toMatch(/National Weather Service|NWS|NOAA/);
       expect(html).toContain("not an official statement");
     });
+  });
+});
+
+describe("Spec 16 v1.13 — RFD / straight-line damage apart", () => {
+  test("REP-19: survey points whose peak was mainly the storm's wind are marked RFD / straight-line, listed apart, not rated, and drawn in their own symbol", () => {
+    const fail = { time: 5, part: "wall", index: 0, load: 2, capacity: 1, mph: 90, cause: "wind" as const };
+    const base = [
+      house(0, 100, 0, 9, { peak10: mphToMs(150), failures: [fail], stormShare: 0.05 }),
+      house(1, 160, 20, 8, { peak10: mphToMs(140), failures: [fail], stormShare: 0.1 }),
+      house(2, 400, -60, 4, { peak10: mphToMs(110), failures: [fail], stormShare: 0.3 }),
+      house(3, 800, 40, 2, { peak10: mphToMs(90), failures: [fail], stormShare: 0.45 }),
+    ];
+    // South of the track, in the RFD: siding and shingles (DOD 2–3), and one beyond both ends
+    const rfd = [
+      house(4, 300, -1500, 2, { peak10: mphToMs(70), failures: [fail], stormShare: 0.9 }),
+      house(5, 500, -1800, 3, { peak10: mphToMs(75), failures: [fail], stormShare: 0.7 }),
+      house(6, 1600, -1400, 2, { peak10: mphToMs(68), failures: [fail], stormShare: 0.55 }),
+    ];
+    const a = buildSurvey(scripted(base));
+    const recB = scripted([...base, ...rfd]);
+    const b = buildSurvey(recB);
+    expect(b.points.map((p) => p.straightLine)).toEqual([false, false, false, false, true, true, true]);
+    expect(b.straightLine).toEqual([4, 5, 6]);
+    // not the tornado's: the rating, path, contours and ends are the base's
+    expect([b.rating, b.ratingMph, b.corroborated]).toEqual([a.rating, a.ratingMph, a.corroborated]);
+    expect(b.path).toEqual(a.path);
+    expect(b.contours).toEqual(a.contours);
+    expect([b.start, b.end]).toEqual([a.start, a.end]);
+    expect(b.uncorroborated).toEqual(a.uncorroborated);
+    // listed apart: the table and CSV mark them; the map draws them in their own symbol
+    const rows = surveyRows(b);
+    for (const r of rows) expect(r.straightLine).toBe(r.building >= 104);
+    expect(SURVEY_COLUMNS).toContain("straightLine");
+    const R = buildReport(recB, b, { preliminary: false });
+    expect(R.map.points.filter((p) => p.straightLine).length).toBe(3);
+    expect(R.stats.straightLine).toBe(3);
+    const html = renderReport(R);
+    // (every rendering of the map: three diamonds for each seven points)
+    const all = (html.match(/class="rp-pt[ "]/g) ?? []).length;
+    expect(all % 7).toBe(0);
+    expect((html.match(/class="rp-pt rp-rfd"/g) ?? []).length).toBe((3 * all) / 7);
+    expect(html).toContain("RFD / straight-line");
+    // without the storm's wind (no share recorded) nothing is marked
+    const plain = buildSurvey(scripted([...base, ...rfd].map((h) => ({ ...h, stormShare: undefined }))));
+    expect(plain.straightLine).toEqual([]);
+  });
+
+  test("REP-19: in a town pass with the RFD, each building keeps the storm's share at its peak; the swath is the tornado's", () => {
+    const params = { ...PRESET_PARAMS("ef2-cone"), tUp: 0, tMature: 600, tRope: 0 };
+    // The RFD is ~1.4 km behind the tornado and ~1.7 km to its right, ~2 km across: a tornado
+    // starting 1 km left of the town's middle has the core and the RFD over houses at once
+    const a = ((params.heading ?? defaultParams().heading) * Math.PI) / 180;
+    const f = { x: Math.cos(a), z: -Math.sin(a) };
+    const sim = createSim({ stormWinds: true, start: { x: 1000 * f.z, z: -1000 * f.x } }, 1, params);
+    const rec = new StormRecorder(sim);
+    const R = sim.snapshot.tornado.rMax;
+    expect(hotZoneWorld(sim.snapshot.tornado.storm)).not.toBeNull();
+    while (sim.time < 25 - 1e-9) sim.advance(0.25);
+    const r = rec.record();
+    const near = r.buildings.filter((b) => b.closestEdge !== null && b.closestEdge < 0 && b.peak10 > 0);
+    const far = r.buildings.filter((b) => b.peak10 > 0 && (b.closestEdge === null || b.closestEdge > 6 * R));
+    expect(near.length).toBeGreaterThan(5);
+    expect(far.length).toBeGreaterThan(20);
+    for (const b of near) expect(b.stormShare!).toBeLessThan(0.5);
+    for (const b of far) expect(b.stormShare!).toBeGreaterThan(0.5);
+    // the swath: no cell farther from the track than the tornado's reach (the RFD's cells, ~2 km
+    // behind, are not in it)
+    const line = new TrackLine(r.track);
+    let worst = 0;
+    for (const t of r.swath.tiles)
+      t.peak.forEach((pk, idx) => {
+        if (!(pk > 0)) return;
+        const x = (t.ti * r.swath.tile + (idx % r.swath.tile) + 0.5) * r.swath.cell;
+        const z = (t.tj * r.swath.tile + Math.floor(idx / r.swath.tile) + 0.5) * r.swath.cell;
+        worst = Math.max(worst, Math.abs(line.project(x, z).cross));
+      });
+    expect(worst).toBeGreaterThan(R);
+    expect(worst).toBeLessThan(10 * R);
+  }, 120_000);
+});
+
+describe("Spec 16 v1.12 — the storm-steered track", () => {
+  /** East-north-east at 15 m/s for 240 s, a 47° left turn over 20 s at the occlusion slowing to
+   *  85 %, then on to the rope-out. */
+  function steeredTrack(turn = 47): TrackSample[] {
+    const out: TrackSample[] = [];
+    let x = -2000;
+    let z = 300;
+    for (let t = 0; t <= 300; t++) {
+      const k = t <= 240 ? 0 : Math.min(1, (t - 240) / 20);
+      const heading = 70 - turn * (k * k * (3 - 2 * k));
+      const speed = 15 * (1 - 0.15 * k);
+      const a = (heading * Math.PI) / 180;
+      const phase = t < 300 ? (t < 240 ? "mature" : "rope-out") : "dissipated";
+      out.push({ t, x, z, heading, speed, vMax: t < 300 ? 60 : 0, rMax: 150, peak: 70, ef: 3, phase } as TrackSample);
+      x += speed * Math.sin(a);
+      z -= speed * Math.cos(a);
+    }
+    // the dissipated sample keeps the rope-out's last place, with no wind
+    out[out.length - 1] = { ...out[out.length - 2]!, t: 300, vMax: 0, phase: "dissipated" } as TrackSample;
+    return out;
+  }
+
+  test("REP-21: the narrative gives the storm-steered track's heading, the left turn at the occlusion (where, how far) and where it roped out; the map marks the turn", () => {
+    const rec = { ...scripted([house(0, 0, 0, 4, { peak10: mphToMs(120), failures: [] })]), track: steeredTrack() };
+    rec.meta = { ...rec.meta, stormSteered: true };
+    const s = buildSurvey(rec);
+    const text = narrative(rec, s).join(" ");
+    // its heading: the storm's motion before the turn (70°: east-north-east), not the mean course
+    expect(text).toMatch(/moved (toward the )?east-northeast/i);
+    // the left turn: how far and where
+    const m = text.match(/turned left about (\d+)°/);
+    expect(m).not.toBeNull();
+    expect(Math.abs(Number(m![1]) - 47)).toBeLessThanOrEqual(2);
+    expect(text).toMatch(/occlu/);
+    const turnAt = rec.track.find((t) => t.t === 240)!;
+    const R0 = buildReport(rec, s, { preliminary: false });
+    expect(text).toContain(placeText(placeOf(R0.map.turn!.x, R0.map.turn!.z, rec.townCenter)));
+    // where it roped out
+    const last = rec.track[rec.track.length - 1]!;
+    expect(text).toContain(`roped out and dissipated ${placeText(placeOf(last.x, last.z, rec.townCenter))}`);
+    const R = buildReport(rec, s, { preliminary: false });
+    expect(R.map.turn).toBeDefined();
+    expect(Math.hypot(R.map.turn!.x - turnAt.x, R.map.turn!.z - turnAt.z)).toBeLessThan(40);
+    expect(renderReport(R)).toContain("left turn");
+    // a straight track (the lab): no turn
+    const straight = { ...rec, track: steeredTrack(0) };
+    expect(narrative(straight, buildSurvey(straight)).join(" ")).not.toMatch(/turned/);
+    expect(buildReport(straight, buildSurvey(straight), { preliminary: false }).map.turn).toBeUndefined();
   });
 });

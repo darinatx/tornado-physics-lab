@@ -10,6 +10,7 @@ import type { Vec3 } from "../math/vec";
 import type { TerrainClass, TornadoState, TunnelFlow } from "./types";
 import { TUNNEL } from "../../config/tunnel";
 import { betaAt, isField } from "../terrain/roughness";
+import { sampleSurfaceInto, SURF } from "../storm/surfaceSample";
 import type { RoughnessField, Terrain } from "../terrain/roughness";
 
 /** n_o for a state: its outer reach, or the default (Spec 01 v1.11). At least 1. */
@@ -112,11 +113,47 @@ export function envFactor(z: number, terrain: TerrainClass | number): number {
  * The carried wind as a multiple of V_trans (Spec 01 v1.8): g·V_trans + (1 − g)·V_env with
  * g = 1 inside R_max and the swirl's shape v_t / V_max beyond (v1.10), and V_env = V_trans·min(1, U_env / |V_trans|).
  */
+/** The carried wind's vortex weight g (Spec 01): 1 inside R_max, the swirl's shape v_t / V_max beyond. */
+export function carriedWeight(r: number, s: TornadoState): number {
+  return r <= s.rMax ? 1 : tangentialProfile(r, 1, s.rMax, s.alpha, outerReach(s));
+}
+
 export function carriedFactors(r: number, s: TornadoState): number {
   const g = r <= s.rMax ? 1 : tangentialProfile(r, 1, s.rMax, s.alpha, outerReach(s));
   const speed = Math.hypot(s.velocity.x, s.velocity.z);
   const env = speed > ENV_SURFACE_WIND ? ENV_SURFACE_WIND / speed : 1;
   return g + (1 - g) * env;
+}
+
+// The carried wind at a point (m/s), set by `carriedAt` (no allocation: windAt is the hottest path).
+let carX = 0;
+let carZ = 0;
+/**
+ * The carried wind at world (px, pz), r from the axis (Spec 01): k·V_trans without a storm (v2.1,
+ * unchanged); with one (v3.0), g·V_trans + (1 − g)·V_storm, the storm's 10 m wind (Spec 11 v2.0).
+ */
+function carriedAt(r: number, px: number, pz: number, s: TornadoState): void {
+  if (!s.storm) {
+    const k = carriedFactors(r, s);
+    carX = k * s.velocity.x;
+    carZ = k * s.velocity.z;
+    return;
+  }
+  const g = carriedWeight(r, s);
+  if (g >= 1) {
+    carX = s.velocity.x;
+    carZ = s.velocity.z;
+    return;
+  }
+  sampleSurfaceInto(s.storm, px, pz);
+  carX = g * s.velocity.x + (1 - g) * SURF.x;
+  carZ = g * s.velocity.z + (1 - g) * SURF.z;
+}
+
+/** The carried wind at world (px, pz), r from the axis (m/s; the probe, the report). */
+export function carriedWind(r: number, px: number, pz: number, s: TornadoState): { x: number; z: number } {
+  carriedAt(r, px, pz, s);
+  return { x: carX, z: carZ };
 }
 
 /**
@@ -140,9 +177,9 @@ function windDirAtPeak(s: TornadoState, r: number, dx: number, dz: number): numb
     hx = vt * s.rotation * uz + vr * ux;
     hz = -vt * s.rotation * ux + vr * uz;
   }
-  const k = carriedFactors(r, s);
-  hx += k * s.velocity.x;
-  hz += k * s.velocity.z;
+  carriedAt(r, s.center.x + dx, s.center.z + dz, s);
+  hx += carX;
+  hz += carZ;
   return Math.atan2(hz, hx);
 }
 
@@ -183,8 +220,8 @@ export function windAt(p: Vec3, s: TornadoState, terrain: Terrain): Vec3 {
     hz = c.tangential * tz + c.radial * uz;
   }
   const e = envFactor(p.y, terrain);
-  const k = carriedFactors(r, s);
-  return { x: hx + e * k * s.velocity.x, y: c.vertical, z: hz + e * k * s.velocity.z };
+  carriedAt(r, p.x, p.z, s);
+  return { x: hx + e * carX, y: c.vertical, z: hz + e * carZ };
 }
 
 /**
@@ -206,7 +243,9 @@ function windOverField(p: Vec3, s: TornadoState, f: RoughnessField): Vec3 {
   const R = Math.max(s.rMax, 1e-6);
   const vt = tangentialProfile(r, s.vMax, R, s.alpha, outerReach(s));
   const S = overshootFactor(r, s);
-  const k = carriedFactors(r, s);
+  carriedAt(r, p.x, p.z, s);
+  const cx = carX;
+  const cz = carZ;
   const ux = r > 1e-9 ? dx / r : 0;
   const uz = r > 1e-9 ? dz / r : 0;
   const tx = s.rotation * uz;
@@ -221,8 +260,8 @@ function windOverField(p: Vec3, s: TornadoState, f: RoughnessField): Vec3 {
       peakDecay = Math.exp(-s.zPeak / s.inflowDepth);
     }
     const vrp = -s.inflowRatio * vt * peakDecay;
-    const hx = vtp * tx + vrp * ux + k * s.velocity.x;
-    const hz = vtp * tz + vrp * uz + k * s.velocity.z;
+    const hx = vtp * tx + vrp * ux + cx;
+    const hz = vtp * tz + vrp * uz + cz;
     beta = betaAt(f, p.x, p.z, Math.atan2(hz, hx));
   }
   const h = zz < s.zPeak ? S * Math.pow(Math.max(zz / s.zPeak, PROFILE_EPSILON), beta) : 1 + (S - 1) * Math.exp(-(zz - s.zPeak) / s.inflowDepth);
@@ -233,7 +272,7 @@ function windOverField(p: Vec3, s: TornadoState, f: RoughnessField): Vec3 {
   const e = p.y >= ENV_REFERENCE_HEIGHT ? 1 : Math.pow(Math.max(p.y / ENV_REFERENCE_HEIGHT, PROFILE_EPSILON), beta);
   const hx = r > 1e-9 ? tangential * tx + radial * ux : 0;
   const hz = r > 1e-9 ? tangential * tz + radial * uz : 0;
-  return { x: hx + e * k * s.velocity.x, y: vertical, z: hz + e * k * s.velocity.z };
+  return { x: hx + e * cx, y: vertical, z: hz + e * cz };
 }
 
 /** Wind tunnel wind at p (Spec 12): U10·envFactor(z) along the direction, plus the ramped vertical

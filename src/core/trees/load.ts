@@ -78,16 +78,15 @@ function coneBelow(mStem: number, H: number, z: number): number {
 }
 
 /** Deflection ys of nodes zs under moments mw + mp: θ' = κ = M / EI, y' = θ (trapezoid),
- *  clamped base. (Module functions, not closures per tree: slice C cost.) */
-function deflect(n: number, D: number, H: number, E: number, dz: number): void {
+ *  clamped base, with EI per node from the tree's geometry. (Module functions, not closures per
+ *  tree: slice C cost.) */
+function deflect(n: number, EI: Float64Array, dz: number): void {
   let th = 0;
   let y = 0;
   let kPrev = 0;
   ys[0] = 0;
   for (let i = 0; i < n; i++) {
-    const d = D * (1 - zs[i]! / H);
-    const I = (Math.PI * d ** 4) / 64;
-    const k = (mw[i]! + mp[i]!) / (E * I);
+    const k = (mw[i]! + mp[i]!) / EI[i]!;
     if (i > 0) {
       const thNew = th + 0.5 * (k + kPrev) * dz;
       y += 0.5 * (th + thNew) * dz;
@@ -110,23 +109,33 @@ function pDelta(n: number): void {
   }
 }
 
-/**
- * The full load at crown wind Uc (m/s) and stem profile exponent β: moments at 1 m steps up the
- * stem, deflection by integrating the curvature M/EI twice (two passes, the second with P-Δ),
- * and σ(z) = 32M/(πd³).
- */
-export function treeLoad(t: Pick<TreeSpec, "kind" | "dbh" | "height" | "crownWidth">, uc: number, beta: number, crownLeft = 1): TreeLoad {
+/** A tree's stem nodes, fixed by its geometry (Spec 15 §Cost, v1.10): heights, lumped masses,
+ *  EI and πd³ per node. Kept for the trees whose full load is computed (most never are). */
+interface StemNodes {
+  n: number;
+  dz: number;
+  zs: Float64Array;
+  ms: Float64Array;
+  EI: Float64Array;
+  pid3: Float64Array;
+}
+const NODES = new WeakMap<object, StemNodes>();
+
+function stemNodes(t: Pick<TreeSpec, "kind" | "dbh" | "height" | "crownWidth">): StemNodes {
+  let g = NODES.get(t);
+  if (g) return g;
   const H = t.height;
   const D = t.dbh;
   const zc = pressureZ(t);
   const E = TREES.wood[t.kind].e;
-  const F = crownForce(t, uc, crownLeft);
   // Nodes every 1 m from the ground to the crown's centre (the deflection is followed to z_c;
   // above it the stem and crown move with z_c's slope).
   const n = Math.max(2, Math.ceil(zc) + 1);
-  ensure(n);
+  const zs = new Float64Array(n);
+  const ms = new Float64Array(n);
+  const EI = new Float64Array(n);
+  const pid3 = new Float64Array(n);
   for (let i = 0; i < n; i++) zs[i] = (zc * i) / (n - 1);
-  const dz = zc / (n - 1);
   // Weights: the stem as a cone scaled to its form-factor mass, lumped at the nodes; the stem
   // above z_c and the branches (whole-tree wood less the stem) at z_c.
   const mStem = stemMass(t);
@@ -138,6 +147,32 @@ export function treeLoad(t: Pick<TreeSpec, "kind" | "dbh" | "height" | "crownWid
     ms[i] = coneBelow(mStem, H, zb) - coneBelow(mStem, H, za);
   }
   ms[n - 1] = ms[n - 1]! + (mStem - coneBelow(mStem, H, zc)) + mBranch;
+  for (let i = 0; i < n; i++) {
+    const d = D * (1 - zs[i]! / H);
+    EI[i] = E * ((Math.PI * d ** 4) / 64);
+    pid3[i] = Math.PI * d * d * d;
+  }
+  g = { n, dz: zc / (n - 1), zs, ms, EI, pid3 };
+  NODES.set(t, g);
+  return g;
+}
+
+/**
+ * The full load at crown wind Uc (m/s) and stem profile exponent β: moments at 1 m steps up the
+ * stem, deflection by integrating the curvature M/EI twice (two passes, the second with P-Δ),
+ * and σ(z) = 32M/(πd³).
+ */
+export function treeLoad(t: Pick<TreeSpec, "kind" | "dbh" | "height" | "crownWidth">, uc: number, beta: number, crownLeft = 1): TreeLoad {
+  const H = t.height;
+  const D = t.dbh;
+  const zc = pressureZ(t);
+  const F = crownForce(t, uc, crownLeft);
+  const g = stemNodes(t);
+  const n = g.n;
+  const dz = g.dz;
+  ensure(n);
+  zs.set(g.zs);
+  ms.set(g.ms);
   // Wind moment at each node: the crown's, and the stem's in closed form (stemMoment, with
   // H's powers once and one pow per node).
   const p = 2 * beta;
@@ -161,15 +196,15 @@ export function treeLoad(t: Pick<TreeSpec, "kind" | "dbh" | "height" | "crownWid
     mw[i] = F * (zc - z) + a * (I2 - z * I1 - I3 / H + (z * I2) / H);
     mp[i] = 0;
   }
-  deflect(n, D, H, E, dz);
+  deflect(n, g.EI, dz);
   pDelta(n);
-  deflect(n, D, H, E, dz);
+  deflect(n, g.EI, dz);
   pDelta(n);
   let peak = 0;
   let peakZ = 0;
+  const pid3 = g.pid3;
   for (let i = 0; i < n; i++) {
-    const d = D * (1 - zs[i]! / H);
-    const s = (32 * (mw[i]! + mp[i]!)) / (Math.PI * d * d * d);
+    const s = (32 * (mw[i]! + mp[i]!)) / pid3[i]!;
     if (s > peak) {
       peak = s;
       peakZ = zs[i]!;

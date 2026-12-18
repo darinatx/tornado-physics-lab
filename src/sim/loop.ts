@@ -5,7 +5,14 @@ import { DAMAGE_STEP_INTERVAL } from "../config/buildings";
 import { SIM_DEFAULTS } from "../config/sim";
 import { lifecycle, lifetime } from "../core/wind/lifecycle";
 import type { Vec2 } from "../core/math/vec";
+import type { TornadoState } from "../core/wind/types";
 import { driftTotal, driftVelocity, stormLife } from "../core/storm/steering";
+import { growthSimple, LCS } from "../core/storm/lifecycle";
+import { PRESETS as STORM_PRESETS } from "../core/storm/structure";
+import { stormAt } from "../core/storm/state";
+import { buildSurfaceGrid, groundCold, makeStormSurface, SurfaceSender, type GroundCold, type SurfaceGrid } from "../core/storm/surface";
+import { STORM_SURFACE } from "../config/storm";
+import { stormFrameAngle, worldToStormKm } from "./stormFrame";
 import { createRng } from "./rng";
 import { createWorld } from "./world";
 import { DebrisField } from "../core/debris/field";
@@ -120,6 +127,8 @@ export function createSim(
   const trackEvery = Math.max(1, Math.round(TRACK.updateInterval / dt));
   const heavyTerrain = new TerrainSender();
   const detailTerrain = new TerrainSender();
+  const heavySurface = new SurfaceSender();
+  const detailSurface = new SurfaceSender();
   const roughnessEvery = Math.max(1, Math.round(TERRAIN.updateInterval / dt));
   function terrainNow(): Terrain {
     if (config.terrainAt) return config.terrainAt(stepCount * dt);
@@ -171,6 +180,7 @@ export function createSim(
           }
           heavySent = world.buildings.map(() => 0);
           heavyTerrain.reset();
+          heavySurface.reset();
         }
         const key = heavyKey++;
         heavyPieces.set(key, p);
@@ -198,7 +208,7 @@ export function createSim(
         }
       }
     });
-    heavy.post({ n: heavyN++, tornado: pre.tornado, terrain: heavyTerrain.pack(pre.terrain), time: pre.time, takes: heavyTakes, town });
+    heavy.post({ n: heavyN++, tornado: heavySurface.pack(pre.tornado), terrain: heavyTerrain.pack(pre.terrain), time: pre.time, takes: heavyTakes, town });
     heavyTakes = [];
   }
 
@@ -303,6 +313,32 @@ export function createSim(
   const stormTrack = config.track === "storm" && !config.tunnel;
   let meso: Vec2 = { x: 0, z: 0 };
   let offset: Vec2 = { x: 0, z: 0 };
+  /** Spec 11 v2.0: the storm's ground wind (rebuilt every STORM_SURFACE.rebuildS of sim time). */
+  const stormWinds = !!config.stormWinds && !config.tunnel;
+  const surfaceEvery = Math.max(1, Math.round(STORM_SURFACE.rebuildS / dt));
+  let surface: SurfaceGrid | null = null;
+  let groundColdNow: GroundCold | null = null;
+  const coldEvery = Math.max(1, Math.round(STORM_SURFACE.coldRebuildS / dt));
+  /** The storm frame now: its angle, the mesocyclone (world m) and the storm's state. */
+  function stormFrameNow(t: number, vel: Vec2) {
+    const life = stormLife(t, params);
+    const g = growthSimple(LCS.torStart + t / 60, lifetime(params) / 60, life);
+    const preset = STORM_PRESETS[params.stormType === "off" ? "Classic" : params.stormType];
+    const d = headingDir(headingDeg);
+    const sv = stormTrack ? stormVel() : Math.hypot(vel.x, vel.z) > 0.5 ? vel : d;
+    const angle = stormFrameAngle(sv);
+    const torKm = stormTrack ? worldToStormKm(offset.x, offset.z, angle) : undefined;
+    const { st } = stormAt(g, life, preset, params.cloudBase / 1000, params.rMax, torKm);
+    let m = meso;
+    if (!stormTrack) {
+      // a straight track: the storm placed round the tornado as v1.x drew it (the tornado at torPos)
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      const [e, n] = st.torPos;
+      m = { x: center.x - (c * e + s * n) * 1000, z: center.z - (s * e - c * n) * 1000 };
+    }
+    return { st, angle, meso: m };
+  }
   let acc = 0;
   let timeScale = 1;
   let stopped = false;
@@ -397,7 +433,7 @@ export function createSim(
     postedAt.delete(detailN - 4 * maxLead - 8);
     const trees = detailTrees;
     detailTrees = [];
-    detail.post({ n: detailN++, tornado: pre.tornado, terrain: detailTerrain.pack(pre.terrain), enter, exit: ops.exit, town, debrisHits, ...(launches?.length ? { launches } : {}), ...(trees.length ? { trees } : {}), ...(config.inspect?.length ? { inspect: config.inspect } : {}) });
+    detail.post({ n: detailN++, tornado: detailSurface.pack(pre.tornado), terrain: detailTerrain.pack(pre.terrain), enter, exit: ops.exit, town, debrisHits, ...(launches?.length ? { launches } : {}), ...(trees.length ? { trees } : {}), ...(config.inspect?.length ? { inspect: config.inspect } : {}) });
   }
 
   /**
@@ -516,6 +552,22 @@ export function createSim(
     return { x: -d.x * half, z: -d.z * half };
   }
 
+  /** Spec 11 v2.0: rebuild the storm's ground-wind grid for the storm now (version: whole seconds). */
+  function rebuildSurface(): void {
+    if (params.stormType === "off") {
+      surface = null;
+      return;
+    }
+    const t = stepCount * dt;
+    const d = headingDir(headingDeg);
+    const sv = stormVel();
+    const vel = stormTrack ? (() => { const dv = driftVelocity(t, params, d, params.translationSpeed); return { x: sv.x + dv.x, z: sv.z + dv.z }; })() : sv;
+    const f = stormFrameNow(t, vel);
+    if (!groundColdNow || stepCount % coldEvery === 0) groundColdNow = groundCold(f.st, t);
+    // nearMax over 10·R_max (Spec 16 v1.13: the swath's bound), at the peak R_max: conservative
+    surface = buildSurfaceGrid(f.st, t, Math.floor(t / STORM_SURFACE.rebuildS + 1e-9), (10 * params.rMax) / 1000, groundColdNow);
+  }
+
   /** The storm's ground velocity (m/s): the Direction setting at the preset's speed. */
   function stormVel(): Vec2 {
     const d = headingDir(headingDeg);
@@ -530,9 +582,16 @@ export function createSim(
     const sv = stormVel();
     const drift = stormTrack ? driftVelocity(t, params, d, params.translationSpeed) : { x: 0, z: 0 };
     const vel = stormTrack ? { x: sv.x + drift.x, z: sv.z + drift.z } : sv;
+    // Spec 11 v2.0: the storm's ground wind, at the storm's position now
+    let storm: TornadoState["storm"];
+    if (stormWinds && surface && params.stormType !== "off") {
+      const f = stormFrameNow(t, vel);
+      storm = Object.freeze(makeStormSurface(surface, f.meso.x, f.meso.z, Math.cos(f.angle), Math.sin(f.angle)));
+    }
     const tornado = config.tunnel
       ? tunnelState(config.tunnel(t), params)
       : Object.freeze({
+          ...(storm ? { storm } : {}),
           center: Object.freeze({ x: center.x, z: center.z }),
           velocity: Object.freeze(vel),
           vMax: lc.vMax,
@@ -590,6 +649,7 @@ export function createSim(
       headingDeg += params.turnRate * dt;
     }
     stepCount++;
+    if (stormWinds && stepCount % surfaceEvery === 0) rebuildSurface();
     // Roughness follows the buildings as they fail, at fixed sim times (Spec 17).
     if (roughness && params.terrain === "auto" && stepCount % roughnessEvery === 0) roughness.update(world.buildings, track, world.trees?.specs, world.trees?.states);
     prev = curr;
@@ -747,6 +807,11 @@ export function createSim(
     center = startPosition();
     meso = { ...center };
     offset = { x: 0, z: 0 };
+    surface = null;
+    groundColdNow = null;
+    heavySurface.reset();
+    detailSurface.reset();
+    if (stormWinds) rebuildSurface();
     curr = makeSnapshot();
     prev = curr;
     // Houses have stood in the far field while the storm built up: inside pressure starts equal

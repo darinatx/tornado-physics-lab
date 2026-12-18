@@ -20,6 +20,9 @@ import { StormClock } from "../../src/sim/stormClock";
 import { StormHeading, stormFrameAngle, worldToStormKm } from "../../src/sim/stormFrame";
 import { createSim } from "../../src/sim/loop";
 import { driftVelocity, occlusionK, stormLife } from "../../src/core/storm/steering";
+import { buildSurfaceGrid, groundCold, hotZoneWorld, INFLOW, makeStormSurface, sampleGroundCold, sampleSurface, surfaceWind } from "../../src/core/storm/surface";
+import { STORM_SURFACE } from "../../src/config/storm";
+import { DAMAGE_RANGE_RMAX } from "../../src/config/buildings";
 import {
   coldPool,
   growthSimple,
@@ -789,4 +792,167 @@ describe("Spec 11 v2.0 — the storm steers the tornado", () => {
     expect(a.snapshot.storm).toEqual(b.snapshot.storm);
     expect(a.snapshot.tornado.center).toEqual(b.snapshot.tornado.center);
   });
+});
+
+describe("Spec 11 v2.0 — storm winds at the ground", () => {
+  const stateFor = (name: PresetName, rfdWindK = 1) => {
+    const g = growthSimple(LCS.torStart + 2, 6, 0.5);
+    const { st } = stormAt(g, 0.5, PRESETS[name], PRESETS[name].baseH, 300, [0, 0]);
+    st.rfdWindK = rfdWindK;
+    return st;
+  };
+
+  test("STORM-24: inflow 10 m/s 80° left of the motion; outflow under the rain replaces it; the RFD's surge; no mesocyclone or tornado", () => {
+    const st = stateFor("Classic");
+    const cold = groundCold(st, 0);
+    // the warm sector, far from the rain and the RFD
+    const [cp0] = sampleGroundCold(cold, 10, -10);
+    expect(cp0).toBe(0);
+    const w = surfaceWind(10, -10, st, cold);
+    expect(Math.hypot(w[0], w[1])).toBeCloseTo(10, 1);
+    const left = (Math.atan2(w[1], w[0]) - Math.atan2(STORM_MOTION[1], STORM_MOTION[0])) * (180 / Math.PI);
+    expect(Math.abs(left - 80)).toBeLessThan(1);
+    // under the forward-flank core the outflow replaces the inflow
+    const [cx, cy] = st.sk.core;
+    const [cp, ou, ov] = sampleGroundCold(cold, cx, cy);
+    expect(cp).toBeGreaterThan(0.99);
+    const wc = surfaceWind(cx, cy, st, cold);
+    expect(Math.hypot(wc[0] - ou, wc[1] - ov)).toBeLessThan(0.2);
+    expect(Math.hypot(wc[0] - INFLOW[0], wc[1] - INFLOW[1])).toBeGreaterThan(5);
+    // the RFD's surge: its peak, by type, at full development; half the weight at half
+    for (const [name, k] of [["LP", 0.7], ["Classic", 1], ["HP", 1.2]] as const) {
+      const s = stateFor(name);
+      const p = surfaceWind(-0.5, -2.2, s, groundCold(s, 0));
+      expect(Math.abs(Math.hypot(p[0], p[1]) / (30 * k) - 1)).toBeLessThan(0.02);
+    }
+    const half = stateFor("Classic", 0.5);
+    const full = surfaceWind(-0.5, -2.2, st, cold);
+    const base = surfaceWind(-0.5, -2.2, stateFor("Classic", 0), cold);
+    const h = surfaceWind(-0.5, -2.2, half, cold);
+    expect(h[0]).toBeCloseTo((base[0] + full[0]) / 2, 9);
+    expect(h[1]).toBeCloseTo((base[1] + full[1]) / 2, 9);
+    // neither the mesocyclone's rotation nor the tornado's is in it
+    const noRot = { ...st, mesoV: 0, torV: 0, torPos: [3, 3] as [number, number] };
+    for (const [x, y] of [[0, 0], [1, 1], [-0.5, -2.2], [4, 2]] as const) expect(surfaceWind(x, y, noRot, cold)).toEqual(surfaceWind(x, y, st, cold));
+  });
+
+  test("STORM-25: the grid matches the analytic field and is rebuilt every second of sim time", () => {
+    const st = stateFor("Classic");
+    const cold = groundCold(st, 0);
+    const grid = buildSurfaceGrid(st, 0, 1);
+    for (let j = 0; j < grid.n; j += 7)
+      for (let i = 0; i < grid.n; i += 7) {
+        const w = surfaceWind(grid.x0 + i * grid.d, grid.y0 + j * grid.d, st, cold);
+        expect(Math.hypot(grid.u[j * grid.n + i]! - w[0], grid.v[j * grid.n + i]! - w[1])).toBeLessThan(0.5);
+      }
+    // anywhere: a storm frame at 30° and 2 km off the origin, sampled at random world points
+    const a = 0.5;
+    const S = makeStormSurface(grid, 2000, -1000, Math.cos(a), Math.sin(a));
+    let worst = 0;
+    let seed = 1;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    // within 17 km of the mesocyclone: the farthest a point of the 12 km map can be from one on it
+    for (let k = 0; k < 4000; k++) {
+      const rr = 17000 * Math.sqrt(rnd());
+      const th = 2 * Math.PI * rnd();
+      const wx = S.mesoX + rr * Math.cos(th);
+      const wz = S.mesoZ + rr * Math.sin(th);
+      const [e, n] = worldToStormKm(wx - S.mesoX, wz - S.mesoZ, a);
+      const w = surfaceWind(e, n, st, cold);
+      const world = { x: S.cos * w[0] + S.sin * w[1], z: S.sin * w[0] - S.cos * w[1] };
+      const got = sampleSurface(S, wx, wz);
+      worst = Math.max(worst, Math.hypot(got.x - world.x, got.z - world.z));
+    }
+    expect(worst).toBeLessThan(1.5);
+    // in the sim: rebuilt at each whole second, the same grid between
+    const sim = createSim({ buildings: false, track: "storm", stormWinds: true }, 1, { ...TORNADO_PRESETS.find((p) => p.id === "ef3-strong")!.params });
+    const versions: [number, number][] = [];
+    for (let i = 0; i < 12; i++) {
+      sim.advance(0.25);
+      versions.push([sim.snapshot.time, sim.snapshot.tornado.storm!.grid.version]);
+    }
+    for (const [t, v] of versions) expect(v).toBe(Math.floor(t + 1e-9));
+  });
+});
+
+describe("Spec 11 v2.1 — where the storm's ground winds reach", () => {
+  test("STORM-28: the hot zone holds every node at U_hot; houses and trees in it are checked beyond the damage range, those in neither are not", () => {
+    const g = growthSimple(LCS.torStart + 2, 6, 0.5);
+    const { st } = stormAt(g, 0.5, PRESETS.Classic, 1.2, 300, [0, 0]);
+    st.rfdWindK = 1;
+    const grid = buildSurfaceGrid(st, 0, 1, 3);
+    expect(grid.hot).not.toBeNull();
+    const h = grid.hot!;
+    let hotNodes = 0;
+    for (let j = 0; j < grid.n; j++)
+      for (let i = 0; i < grid.n; i++) {
+        const q = j * grid.n + i;
+        if (Math.hypot(grid.u[q]!, grid.v[q]!) < STORM_SURFACE.hot) continue;
+        hotNodes++;
+        expect(Math.hypot(grid.x0 + i * grid.d - h.x, grid.y0 + j * grid.d - h.y)).toBeLessThanOrEqual(h.r);
+      }
+    expect(hotNodes).toBeGreaterThan(10);
+    // only the RFD: centred near its surge, ~4–5 km across
+    expect(Math.hypot(h.x + 0.5, h.y + 2.2)).toBeLessThan(0.5);
+    expect(h.r).toBeLessThan(2.6);
+    // the RFD undeveloped: no hot zone
+    const calm = { ...st, rfdWindK: 0 };
+    expect(buildSurfaceGrid(calm, 0, 1).hot).toBeNull();
+
+    // In a town (EF2, straight track): put the RFD over the town's middle mid-run
+    const params = { ...TORNADO_PRESETS.find((p) => p.id === "ef2-cone")!.params, tUp: 0, tMature: 600, tRope: 0 };
+    const probe = createSim({ stormWinds: true, start: { x: 0, z: 0 } }, 1, params);
+    probe.advance(0.25);
+    const hz0 = hotZoneWorld(probe.snapshot.tornado.storm)!;
+    const c0 = probe.snapshot.tornado.center;
+    const B0 = probe.world.buildings;
+    const mid = { x: B0.reduce((a, b) => a + b.x, 0) / B0.length, z: B0.reduce((a, b) => a + b.z, 0) / B0.length };
+    const v = probe.snapshot.tornado.velocity;
+    const T = 20;
+    const start = { x: mid.x - (hz0.x - c0.x) - v.x * T, z: mid.z - (hz0.z - c0.z) - v.z * T };
+    const sim = createSim({ stormWinds: true, start }, 1, params);
+    const range = DAMAGE_RANGE_RMAX * sim.snapshot.tornado.rMax;
+    const B = sim.world.buildings;
+    const trees = sim.world.trees!;
+    const everHotB = new Uint8Array(B.length);
+    const everNearB = new Uint8Array(B.length);
+    const nT = trees.specs.length;
+    const everHotT = new Uint8Array(nT);
+    const everNearT = new Uint8Array(nT);
+    for (let k = 0; k < (T + 6) * 30; k++) {
+      sim.advance(1 / 30);
+      const s = sim.snapshot.tornado;
+      const hz = hotZoneWorld(s.storm);
+      const mark = (x: number, z: number, hot: Uint8Array, near: Uint8Array, i: number) => {
+        if (Math.hypot(x - s.center.x, z - s.center.z) <= range) near[i] = 1;
+        if (hz && Math.hypot(x - hz.x, z - hz.z) <= hz.r) hot[i] = 1;
+      };
+      for (let i = 0; i < B.length; i++) mark(B[i]!.x, B[i]!.z, everHotB, everNearB, i);
+      for (let i = 0; i < nT; i++) mark(trees.specs[i]!.x, trees.specs[i]!.z, everHotT, everNearT, i);
+    }
+    let hotOnlyB = 0;
+    let hotOnlyFeltB = 0;
+    for (let i = 0; i < B.length; i++) {
+      const felt = B[i]!.peakMph > 0;
+      if (!everNearB[i] && !everHotB[i]) expect(felt).toBe(false);
+      if (!everNearB[i] && everHotB[i]) {
+        hotOnlyB++;
+        if (felt) hotOnlyFeltB++;
+      }
+    }
+    expect(hotOnlyB).toBeGreaterThan(20);
+    expect(hotOnlyFeltB).toBe(hotOnlyB);
+    let hotOnlyT = 0;
+    let hotOnlyFeltT = 0;
+    for (let i = 0; i < nT; i++) {
+      const felt = trees.states[i]!.peakWind > 0;
+      if (!everNearT[i] && !everHotT[i]) expect(felt).toBe(false);
+      if (!everNearT[i] && everHotT[i]) {
+        hotOnlyT++;
+        if (felt) hotOnlyFeltT++;
+      }
+    }
+    expect(hotOnlyT).toBeGreaterThan(20);
+    expect(hotOnlyFeltT).toBe(hotOnlyT);
+  }, 120_000);
 });

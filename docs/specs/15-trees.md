@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.8) — Phase 11 slice C; v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.10) — Phase 11 slice C; v1.9–v1.10 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -246,7 +246,22 @@ The result is the same as checking every tree every step (TREE-10). An EF4 at R_
 wind passes the tree's lower bound on its mechanical failure wind: the load at 30 m/s with the
 whole crown and the stem in uniform wind, with a 1.3 margin for P-Δ, scaled as U² above U_max
 and as U^(2−N) below it (the load can't grow faster there), computed on the tree's first visit.
-So it is exact: no tree fails a step later than the full check would have it. A failed tree
+So it is exact: no tree fails a step later than the full check would have it. *(v1.10)* A tree's
+stem nodes (their heights, lumped masses, EI and πd³) depend only on its geometry. They are
+computed on its first full load and kept, so later loads repeat none of that arithmetic, with
+identical results.
+
+*(v1.9, Phase 12)* With the storm's ground winds (Spec 11 v2.1) a tree in the storm's hot zone is
+checked too, beyond the damage range. The rate gains the storm's wind moving past: its steepest
+slope (the RFD's edge, 0.025 m/s per m) times the core's speed plus 5 m/s for the drift, × the
+storm's weight at the tree (1 − g). A tree beyond the damage range takes the vortex's outer flow
+there instead of the core edge's gradient: (1 + α)·v_t(r)/r times the core's speed, doubled as
+above, with the life cycle's V_max change scaled by v_t(r)/V_max, plus the 1 m/s² spare. The
+storm's grid changes in steps at its rebuilds (Spec 11): a tree sees a step at most 8 damage
+steps late. *(v1.10)* The hot zone's trees are found from a kept list: every tree within 250 m
+beyond the zone, in the grid scan's order. The list is rebuilt when the zone leaves its circle,
+so most steps do no grid scan over the zone's ~4 km. The same trees are visited, in the same
+order. A failed tree
 costs nothing more (DOD 5 by a compare). Standing trees' lean for the view scales from a
 per-tree compliance (deflection per newton of crown drag at 30 m/s).
 
@@ -500,6 +515,13 @@ In `src/config/trees.ts`, each with unit and source.
     don't depend on them.
 
 ## Changelog
+
+- v1.10 (2026-12-18, Phase 12 slice B, buying back the storm's winds' cost): a tree's stem nodes
+  are kept after its first full load, and the hot zone's candidate trees are kept as a list. Both
+  give identical results (same bench fingerprints). Measured cost: Phase 12 slice B notes.
+- v1.9 (2026-12-18, Phase 12 slice B): trees in the storm's hot zone are checked (Spec 11 v2.1),
+  with the storm's wind in the checks' rate bound and the outer flow's rate beyond the damage
+  range (Cost). Approved.
 
 - v1.8 (2026-12-16, Phase 11 demo): leaves are stripped in eighths by each tree's peak crown wind
   (TREE-15; medians 35 m/s hardwood, 42 m/s pine) and fly as tracers (TREE-17); crowns draw as

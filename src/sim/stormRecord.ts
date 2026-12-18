@@ -20,7 +20,8 @@ import { efRating } from "../core/wind/efScale";
 import type { EFRating } from "../core/wind/efScale";
 import { peakGroundSpeed } from "../core/wind/peak";
 import type { TornadoState } from "../core/wind/types";
-import { carriedFactors, outerReach, overshootFactor, tangentialProfile, windAt } from "../core/wind/windField";
+import { carriedFactors, carriedWeight, outerReach, overshootFactor, tangentialProfile, windAt } from "../core/wind/windField";
+import { hotZoneWorld, sampleSurface } from "../core/storm/surfaceSample";
 import { isField } from "../core/terrain/roughness";
 import type { Sim } from "./loop";
 import type { SimSnapshot, TornadoParams } from "./types";
@@ -78,6 +79,8 @@ export interface BuildingRecord {
   peak10: number;
   /** Peak wind at roof height (m/s; Spec 03 `peakMph`). */
   peakRoof: number;
+  /** Spec 16 v1.13: the storm's share of the 10 m peak (none without the storm's winds). */
+  stormShare?: number;
   /** Closest approach to the core edge (m; negative inside; null if never near). */
   closestEdge: number | null;
   dod: number;
@@ -137,6 +140,8 @@ export interface RunMetadata {
   appVersion: string;
   /** Spec file → version in use (Spec 16: read from docs/specs at build time). */
   specs: Record<string, string>;
+  /** Spec 16 v1.12 (REP-21): the storm steered the track (Spec 11 v2.0); else a straight track. */
+  stormSteered?: boolean;
 }
 
 export interface StormRecord {
@@ -163,12 +168,34 @@ const tileKey = (ti: number, tj: number) => (ti + 32768) * 65536 + (tj + 32768);
  * its overshoot and the smoothest terrain's height factor, the full inflow, and the full carried
  * wind. (Same terms as windAt and windOverField; each bounded from above.)
  */
-export function windBound(r: number, s: TornadoState, z: number = REPORT.height): number {
+export function windBound(r: number, s: TornadoState, z: number = REPORT.height, full = false, rFar: number = r): number {
   const R = Math.max(s.rMax, 1e-6);
   const vt = tangentialProfile(r, s.vMax, R, s.alpha, outerReach(s));
   const S = overshootFactor(r, s);
   const hf = z < s.zPeak ? S * Math.pow(Math.max(z / s.zPeak, 1e-6), REPORT.betaMin) : Math.max(S, 1);
-  return Math.hypot(vt * hf, s.inflowRatio * vt) + carriedFactors(r, s) * Math.hypot(s.velocity.x, s.velocity.z);
+  const swirl = Math.hypot(vt * hf, s.inflowRatio * vt);
+  const V = Math.hypot(s.velocity.x, s.velocity.z);
+  if (!s.storm) return swirl + carriedFactors(r, s) * V;
+  // Spec 16 v1.13: where the swath keeps a sample (the storm's share at most half), the wind is
+  // at most twice the tornado's part, and at most that plus the storm's part
+  // the tornado's part falls away from R_max; the storm's, (1 − g)·S, grows outward: over a ring
+  // [r, rFar] (r the end nearer R_max) each is at most its value at its own end
+  const Bv = swirl + carriedWeight(r, s) * V;
+  const all = Bv + (1 - carriedWeight(Math.max(r, rFar), s)) * s.storm.grid.nearMax;
+  // `full`: any wind (a building's peak, whatever its share), within 10·R_max of the axis
+  return full ? all : Math.min(2 * Bv, all);
+}
+
+/** Spec 16 v1.13: the storm's share of the 10 m open-terrain wind w at (x, z), r from the axis. */
+export function stormShareAt(r: number, x: number, z: number, w: { x: number; z: number }, s: TornadoState): number {
+  if (!s.storm) return 0;
+  const w2 = w.x * w.x + w.z * w.z;
+  if (!(w2 > 0)) return 0;
+  const k = 1 - carriedWeight(r, s);
+  if (k <= 0) return 0;
+  // e = 1: 10 m over open terrain (the EF basis, REPORT.height)
+  const sw = sampleSurface(s.storm, x, z);
+  return (k * (sw.x * w.x + sw.z * w.z)) / w2;
 }
 
 /** Radius (m) beyond which the 10 m wind can't reach `threshold`: 0 if it can't anywhere. */
@@ -178,7 +205,9 @@ export function activeRadius(s: TornadoState, threshold: number = REPORT.thresho
   let peak = 0;
   for (let r = 0; r <= R; r += R / 20) peak = Math.max(peak, windBound(r, s));
   if (peak < threshold) return 0;
-  for (let r = R; r <= cap * R; r += 0.05 * R) if (windBound(r, s) < threshold) return r + 0.05 * R;
+  // with the storm's part (growing outward) bounded at the cap, the bound falls with r: the first
+  // radius under the threshold is the reach (Spec 16 v1.13)
+  for (let r = R; r <= cap * R; r += 0.05 * R) if (windBound(r, s, REPORT.height, false, cap * R) < threshold) return r + 0.05 * R;
   return cap * R;
 }
 
@@ -192,6 +221,8 @@ export class StormRecorder {
   private tiles = new Map<number, Float32Array>();
   private tileOrder: number[] = [];
   private peak10: Float64Array = new Float64Array(0);
+  /** Spec 16 v1.13: the storm's share at each building's peak (NaN: no storm wind recorded). */
+  private share: Float64Array = new Float64Array(0);
   private lastDod: Int8Array = new Int8Array(0);
   private dodHistory: [number, number][][] = [];
   private detailFails: FailureEntry[][] = [];
@@ -209,6 +240,7 @@ export class StormRecorder {
   private trackEvery: number;
   /** Bound per ring of REPORT.ring metres, for the current tornado state. */
   private rings = new Float64Array(0);
+  private ringsB = new Float64Array(0);
 
   constructor(sim: Sim, opts: RecorderOptions = {}) {
     this.sim = sim;
@@ -244,6 +276,7 @@ export class StormRecorder {
     this.tiles.clear();
     this.tileOrder = [];
     this.peak10 = new Float64Array(n);
+    this.share = new Float64Array(n).fill(NaN);
     this.lastDod = new Int8Array(n);
     this.sim.world.buildings.forEach((b, i) => (this.lastDod[i] = b.dod));
     this.dodHistory = Array.from({ length: n }, () => []);
@@ -313,7 +346,11 @@ export class StormRecorder {
     const nr = Math.ceil(reach / ring) + 2;
     if (this.rings.length < nr) this.rings = new Float64Array(nr);
     const rings = this.rings;
-    for (let k = 0; k < nr; k++) rings[k] = windBound(Math.min(Math.max(R, k * ring), (k + 1) * ring), s) * 1.001;
+    for (let k = 0; k < nr; k++) rings[k] = windBound(Math.min(Math.max(R, k * ring), (k + 1) * ring), s, REPORT.height, false, (k + 1) * ring) * 1.001;
+    // the buildings' bound: any wind, the storm's share included (Spec 16 v1.13)
+    if (this.ringsB.length < nr) this.ringsB = new Float64Array(nr);
+    const ringsB = s.storm ? this.ringsB : rings;
+    if (s.storm) for (let k = 0; k < nr; k++) ringsB[k] = windBound(Math.min(Math.max(R, k * ring), (k + 1) * ring), s, REPORT.height, true, (k + 1) * ring) * 1.001;
     const inner2 = (1.5 * R) ** 2;
     const far2 = (3 * R) ** 2;
     const everyAt = (d2: number) => (d2 > far2 ? REPORT.farEvery : d2 > inner2 ? REPORT.outerEvery : 1);
@@ -362,6 +399,8 @@ export class StormRecorder {
           const w = windAt(p, s, terrain);
           const v = Math.hypot(w.x, w.z);
           if (v < thr || v <= cur) continue;
+          // the tornado's swath: not where the storm's wind made it (Spec 16 v1.13)
+          if (s.storm && stormShareAt(Math.sqrt(d2), x, z, w, s) > 0.5) continue;
           if (!tile) {
             tile = new Float32Array(T * T);
             this.tiles.set(k, tile);
@@ -372,24 +411,34 @@ export class StormRecorder {
       }
     }
 
-    // Buildings: the 10 m wind at the center, within the damage range.
+    // Buildings: the 10 m wind at the center, within the damage range or (Spec 16 v1.13) the
+    // storm's hot zone, with the storm's share at the peak.
     const B = this.sim.world.buildings;
     const rb2 = reachB * reachB;
+    const hz = hotZoneWorld(s.storm);
+    const hr2 = hz ? hz.r * hz.r : 0;
     for (let i = 0; i < B.length; i++) {
       const b = B[i]!;
       const dx = b.x - s.center.x;
       const dz = b.z - s.center.z;
       const d2 = dx * dx + dz * dz;
-      if (d2 > rb2) continue;
-      const every = everyAt(d2);
-      if (every > 1 && (n + i) % every !== 0) continue;
       const cur = this.peak10[i]!;
-      if (rings[Math.floor(Math.sqrt(d2) / ring)]! <= cur) continue;
+      if (d2 > rb2) {
+        // in the hot zone only: the storm's wind there changes as slowly as the outer flow's
+        if (!hz || (b.x - hz.x) ** 2 + (b.z - hz.z) ** 2 > hr2 || (n + i) % REPORT.farEvery !== 0) continue;
+      } else {
+        const every = everyAt(d2);
+        if (every > 1 && (n + i) % every !== 0) continue;
+        if (ringsB[Math.floor(Math.sqrt(d2) / ring)]! <= cur) continue;
+      }
       p.x = b.x;
       p.z = b.z;
       const w = windAt(p, s, terrain);
       const v = Math.hypot(w.x, w.z);
-      if (v > cur) this.peak10[i] = v;
+      if (v > cur) {
+        this.peak10[i] = v;
+        if (s.storm) this.share[i] = stormShareAt(Math.sqrt(d2), b.x, b.z, w, s);
+      }
     }
   }
 
@@ -506,6 +555,7 @@ export class StormRecorder {
         cls: b.cls,
         peak10: this.peak10[i]!,
         peakRoof: b.peakMph * MS_PER_MPH,
+        ...(Number.isNaN(this.share[i]!) ? {} : { stormShare: this.share[i]! }),
         closestEdge: Number.isFinite(b.closestEdge) ? b.closestEdge : null,
         dod: b.dod,
         dodHistory: this.dodHistory[i]!.map(([t, d]) => [t, d] as [number, number]),
@@ -526,6 +576,7 @@ export class StormRecorder {
         simTime: snap.time,
         appVersion: this.opts.appVersion ?? "dev",
         specs: { ...(this.opts.specs ?? {}) },
+        ...(snap.storm ? { stormSteered: true } : {}),
       },
       townCenter: { ...(this.opts.townCenter ?? { x: 0, z: 0 }) },
       track: this.track.map((t) => ({ ...t })),

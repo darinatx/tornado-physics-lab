@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.12) — v1.12: the storm in the sim (Phase 12)
+Status: Approved (v1.13) — v1.12–v1.13: the storm in the sim (Phase 12)
 
 ## Purpose
 
@@ -79,7 +79,11 @@ budget). The heavy-debris and detail-zone engines are workers it starts, as befo
     approach and internal deficit;
   - detailed houses' framing once and their poses when they moved;
   - ground-track tiles that changed;
-  - the roughness field when it changed (`TerrainSender`).
+  - the roughness field when it changed (`TerrainSender`);
+  - *(v1.13)* the storm's surface-wind grid (Spec 11 v2.0) once per rebuild (`SurfaceSender`), a
+    reference to it otherwise; the same to the heavy-debris and detail workers, which keep the
+    last grid received (`SurfaceCache`). The tornado state carries the grid and the storm's
+    position now (`TornadoState.storm`: plain data, since it is cloned across workers).
 - **Reports and recordings** are built in the worker from its recorders and posted back
   (asynchronously).
 - **Determinism:** the host is the same `Sim`; given the same real-time steps it gives the same
@@ -191,6 +195,11 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.13 (2026-12-18, Phase 12 slice B, building it): the storm's winds as a sim option
+  (`stormWinds`: the app's worker and the benchmark on; the lab, tunnel and tests off) and the
+  storm's type a sim parameter (`stormType`: LP, Classic, HP, or off with the storm off; set by
+  the storm panel); the grid rebuilt on the fixed step every 1 s of sim time and sent once per
+  rebuild to the mirror and the workers. Approved.
 - v1.12 (2026-12-18, Phase 12): the storm's kinematics, the storm-steered track, subvortices and the surface-wind grid run in the sim on the fixed step (SIM-15); straight tracks kept for the lab, tunnel, bench and validation (SIM-16). Approved.
 
 - v1.11 (2026-12-11, Phase 11 slice P): the sim in a worker, with a main-thread mirror

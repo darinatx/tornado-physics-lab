@@ -7,3 +7,4 @@ export * from "./lifecycle";
 export * from "./state";
 export * from "./coldPool";
 export * from "./steering";
+export * from "./surface";

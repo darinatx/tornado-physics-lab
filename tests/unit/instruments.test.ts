@@ -16,6 +16,10 @@ import { allFailures, buildingReport, efFromDamage, partTotal } from "../../src/
 import { DI2_DODS } from "../../src/config/buildings";
 import { samplePassCase, tornadoPass } from "../../src/core/damage/steadyRamp";
 import { randomHouses } from "../houseHelpers";
+import { growthSimple, LCS } from "../../src/core/storm/lifecycle";
+import { PRESETS as STORM_PRESETS } from "../../src/core/storm/structure";
+import { stormAt } from "../../src/core/storm/state";
+import { buildSurfaceGrid, KIND_NAMES, makeStormSurface, sampleSurface, surfaceKindAt } from "../../src/core/storm/surface";
 
 describe("Spec 07 — instruments", () => {
   test("INST-01: every ranged wind parameter has a matching control that changes the wind", () => {
@@ -423,5 +427,34 @@ describe("Spec 07 v1.22 — the storm steers the tornado", () => {
     expect(sim.snapshot.tornado.velocity).toEqual(v);
     // the straight-track controls (default) still have the turn rate
     expect(buildControlDefs().find((d) => d.key === "turnRate")).toBeDefined();
+  });
+});
+
+describe("Spec 07 v1.22 — the probe reads the storm's wind", () => {
+  test("INST-22: the probe shows the storm's wind at the point and its kind, matching Spec 11's surface field; the swirl is the vortex's alone", () => {
+    const g = growthSimple(LCS.torStart + 2, 6, 0.5);
+    const { st } = stormAt(g, 0.5, STORM_PRESETS.Classic, 1.2, 300, [0, 0]);
+    st.rfdWindK = 1;
+    const grid = buildSurfaceGrid(st, 0, 1, 3);
+    const a = 0.4;
+    const storm = makeStormSurface(grid, 0, 0, Math.cos(a), Math.sin(a));
+    const s0 = baseState({ velocity: { x: 12, z: -5 } });
+    const s1 = { ...s0, storm };
+    const kinds = new Set<string>();
+    for (let k = 0; k < 400; k++) {
+      const p = { x: -9000 + (k % 20) * 900, y: 10, z: -9000 + Math.floor(k / 20) * 900 };
+      const r = probeAt(p, s1, "open");
+      const want = sampleSurface(storm, p.x, p.z);
+      expect(r.storm).toBeDefined();
+      expect(Math.abs(r.storm!.speed - Math.hypot(want.x, want.z))).toBeLessThanOrEqual(0.1);
+      expect(r.storm!.kind).toBe(KIND_NAMES[surfaceKindAt(storm, p.x, p.z)]);
+      kinds.add(r.storm!.kind);
+      // the swirl and radial flow are the vortex's: the same as without the storm
+      const r0 = probeAt(p, s0, "open");
+      expect(r.tangential).toBeCloseTo(r0.tangential, 6);
+      expect(r.radial).toBeCloseTo(r0.radial, 6);
+    }
+    expect([...kinds].sort()).toEqual(["RFD", "forward-flank outflow", "inflow"].sort());
+    expect(probeAt({ x: 100, y: 10, z: 0 }, s0, "open").storm).toBeUndefined();
   });
 });

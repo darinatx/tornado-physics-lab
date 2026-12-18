@@ -10,6 +10,7 @@ import type { Piece } from "../core/debris/piece";
 import type { Framing } from "../core/structure/framing";
 import type { GroundCover, TerrainMsg } from "../core/terrain/roughness";
 import { TerrainCache, TerrainSender } from "../core/terrain/roughness";
+import { SurfaceCache, SurfaceSender } from "../core/storm/surface";
 import { DetailView } from "./detailBackend";
 import { GroundTrack } from "./groundTrack";
 import type { TrackTile } from "./groundTrack";
@@ -146,6 +147,7 @@ export class SimHost {
   private autoRepeat = false;
   private offered = false;
   private terrain = new TerrainSender();
+  private surface = new SurfaceSender();
   private lastCover: GroundCover | null | undefined = undefined;
   private sigs: number[] = [];
   private known = new Map<number, Piece["def"]>();
@@ -171,6 +173,7 @@ export class SimHost {
   private newRun(): void {
     this.epoch++;
     this.terrain.reset();
+    this.surface.reset();
     this.lastCover = undefined;
     this.sigs = this.sim.world.buildings.map(buildingSig);
     this.known.clear();
@@ -246,7 +249,7 @@ export class SimHost {
 
   private snap(s: SimSnapshot): SnapMsg {
     const { groundTrack: _t, groundCover: _c, terrain, ...rest } = s;
-    return { ...rest, terrain: this.terrain.pack(terrain) };
+    return { ...rest, tornado: this.surface.pack(rest.tornado), terrain: this.terrain.pack(terrain) };
   }
 
   /** What changed since the last frame, for the mirror. Typed arrays are fresh (transferable). */
@@ -429,6 +432,7 @@ export class SimMirror implements AppSim {
   private busy = false;
   private pending = 0;
   private terrain = new TerrainCache();
+  private surface = new SurfaceCache();
   private cover: GroundCover | null = null;
   private track!: GroundTrack;
   private frameNow: SimFrame | null = null;
@@ -488,6 +492,7 @@ export class SimMirror implements AppSim {
       this.settledDroppedN = 0;
       this.view.clear();
       this.terrain = new TerrainCache();
+      this.surface = new SurfaceCache();
       this.track = new GroundTrack(m.cover ?? { base: "farmland", rects: [] });
     }
     this.hostSeq = m.seq;
@@ -567,7 +572,7 @@ export class SimMirror implements AppSim {
     if (m.offered !== undefined) this.onOffer?.(m.offered);
     // Snapshots.
     const snap = (s: SnapMsg): SimSnapshot =>
-      Object.freeze({ ...s, terrain: this.terrain.resolve(s.terrain), groundCover: this.cover, groundTrack: this.track });
+      Object.freeze({ ...s, tornado: this.surface.resolve(s.tornado), terrain: this.terrain.resolve(s.terrain), groundCover: this.cover, groundTrack: this.track });
     const prev = snap(m.prev);
     const curr = snap(m.curr);
     this.frameNow = { prev, curr, alpha: m.alpha };

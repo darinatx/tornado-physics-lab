@@ -6,6 +6,7 @@ import {
   BASE_CAPACITY,
   BAY_NEIGHBOR_FACTOR,
   CORNER_BRACING_FACTOR,
+  CP,
   CP_FREESTANDING,
   DEAD_LOAD,
   PANEL_NEIGHBOR_FACTOR,
@@ -24,12 +25,12 @@ import type { Vec3 } from "../math/vec";
 import { efRating, mphToMs } from "../wind/efScale";
 import type { EFRating } from "../wind/efScale";
 import { layoutPanels, panelCenter } from "./layout";
-import { bayLoad, computeHouseLoads, coverLoad, deckLoad, faceNormal, sidingLoad, updateApc, velocityPressure, wallSigned } from "./loads";
+import { bayLoad, computeHouseLoads, coverLoad, deckLoad, faceNormal, internalCp, sidingLoad, updateApc, velocityPressure, wallSigned } from "./loads";
 import type { Building, FailureRecord, HouseSpec, MissileInfo, Simple } from "./types";
 import { applyImpacts } from "../impact/impact";
 import type { Recorder } from "../impact/impact";
-import { contentsReach, createExtras, fenceLoad, porchLoad, qAt, veneerLoad } from "./extras";
-import { CHIMNEY, CONDENSER } from "../../config/structure";
+import { contentsReach, createExtras, fenceLoad, heightFactor, porchLoad, qAt, veneerLoad } from "./extras";
+import { CHIMNEY, CONDENSER, FENCE } from "../../config/structure";
 
 /** Standard normal via Box–Muller from a seeded uniform RNG. */
 function normal(rng: () => number): number {
@@ -144,6 +145,17 @@ export function minIntactCap(b: Building): number {
   if (!b.coreRoom.failed) take(b.coreRoom.cap);
   if (!b.anchorage.failed) take(b.anchorage.cap);
   if (!b.sweep.failed) take(b.sweep.cap);
+  take(extrasMinCap(b));
+  return m;
+}
+
+/** The weakest intact extra (veneer, porch, chimney, gutters, condenser, fence, free contents);
+ *  Infinity with none. */
+function extrasMinCap(b: Building): number {
+  let m = Infinity;
+  const take = (c: number) => {
+    if (c < m) m = c;
+  };
   const x = b.extras;
   if (x) {
     x.veneer?.forEach((s, i) => !s.failed && !b.panels[i]!.failed && take(s.cap));
@@ -165,6 +177,174 @@ export function minIntactCap(b: Building): number {
 
 /** Largest net-load coefficient any component can see (|C_p| + |C_pi| bounds, free-standing). */
 const MAX_LOAD_COEFF = 2.6;
+
+/**
+ * Spec 03 v2.11: the calm screen by part class. For each class, the weakest intact part (per wall
+ * face where the load depends on the face), with the capacity factors at their least (neighbors
+ * fallen, no bracing), and the lateral parts only where the full check reaches them. Rebuilt with
+ * `minCap` (after any failure); kept beside the house, not on it, so nothing more is sent.
+ */
+interface ClassCaps {
+  siding: number[];
+  pane: number[];
+  panel: number[];
+  garage: number;
+  coverEdge: number;
+  coverField: number;
+  deckEdge: number;
+  deckField: number;
+  bay: number;
+  /** min over the lateral parts the check reaches of capacity ÷ its share of L.lateral */
+  lateral: number;
+  /** Extras loaded as q × a fixed factor (chimney, gutters, condenser, fence, free contents):
+   *  the least q that could fail one (Pa). */
+  extrasQ: number;
+  /** Veneer per face (load −q·C_p) and the porch (q·(C_p,front − C_p,roof)). */
+  veneer: number[];
+  porch: number;
+  /** A part that fails outright once what holds it is gone (veneer on a fallen panel, a gutter
+   *  on a fallen bay, a porch with its wall down, anchored contents with their walls gone): the
+   *  full check runs. */
+  structural: boolean;
+  /** An open house: standing panels feel the free-standing wall load. */
+  open: boolean;
+}
+const CLASS_CAPS = new WeakMap<Building, ClassCaps>();
+
+function classCaps(b: Building): ClassCaps {
+  const inf = () => [Infinity, Infinity, Infinity, Infinity];
+  const c: ClassCaps = { siding: inf(), pane: inf(), panel: inf(), garage: Infinity, coverEdge: Infinity, coverField: Infinity, deckEdge: Infinity, deckField: Infinity, bay: Infinity, lateral: Infinity, extrasQ: Infinity, veneer: inf(), porch: Infinity, structural: false, open: false };
+  const P = b.panels;
+  extrasCaps(b, c);
+  b.siding.forEach((s, k) => {
+    const f = P[k]!.face;
+    if (!s.failed && !P[k]!.failed && s.cap < c.siding[f]!) c.siding[f] = s.cap;
+  });
+  for (const pane of b.panes) {
+    const panel = P[pane.panel]!;
+    if (!pane.failed && !panel.failed && pane.cap < c.pane[panel.face]!) c.pane[panel.face] = pane.cap;
+  }
+  if (b.garage && !b.garage.failed && !P[b.garage.panel]!.failed) c.garage = b.garage.cap;
+  for (const p of P) if (!p.failed) c.panel[p.face] = Math.min(c.panel[p.face]!, p.cap * PANEL_NEIGHBOR_FACTOR * PANEL_NEIGHBOR_FACTOR);
+  for (const s of b.sections) {
+    if (b.bays[s.col]!.failed || s.deck) continue;
+    if (s.edge) c.deckEdge = Math.min(c.deckEdge, s.deckCap);
+    else c.deckField = Math.min(c.deckField, s.deckCap);
+    if (!s.cover) {
+      if (s.edge) c.coverEdge = Math.min(c.coverEdge, s.coverCap);
+      else c.coverField = Math.min(c.coverField, s.coverCap);
+    }
+  }
+  for (const bay of b.bays) if (!bay.failed) c.bay = Math.min(c.bay, bay.cap * BAY_NEIGHBOR_FACTOR * BAY_NEIGHBOR_FACTOR);
+  const down = countFailed(P);
+  const n = P.length;
+  if (down >= n / 2) for (const pt of b.partitions) if (!pt.failed) c.lateral = Math.min(c.lateral, pt.cap);
+  if (!b.coreRoom.failed && down >= n * 0.75) c.lateral = Math.min(c.lateral, b.coreRoom.cap);
+  const standingFrac = 1 - down / n;
+  if (!b.anchorage.failed && standingFrac >= 0.5) c.lateral = Math.min(c.lateral, b.anchorage.cap / standingFrac);
+  if (!b.sweep.failed && down === n && countFailed(b.partitions) === b.partitions.length && b.coreRoom.failed) c.lateral = Math.min(c.lateral, b.sweep.cap);
+  c.open = down >= n / 2 || b.bays.every((x) => !!x.failed);
+  return c;
+}
+
+/** The extras' share of the class screen (updateExtras' checks, bounded). */
+function extrasCaps(b: Building, c: ClassCaps): void {
+  const x = b.extras;
+  if (!x) return;
+  const q = (cap: number, k: number) => {
+    if (k > 0) c.extrasQ = Math.min(c.extrasQ, cap / k);
+  };
+  x.veneer?.forEach((v, k) => {
+    if (v.failed) return;
+    const panel = b.panels[k]!;
+    if (panel.failed) c.structural = true;
+    else c.veneer[panel.face] = Math.min(c.veneer[panel.face]!, v.cap);
+  });
+  const p = x.porch;
+  if (p && !p.failed) {
+    if (b.panels.some((w) => w.face === 3 && w.failed && Math.abs(panelCenterX(b, w) - p.x) < (w.len + p.w) / 2)) c.structural = true;
+    c.porch = p.cap;
+  }
+  const ch = x.chimney;
+  if (ch && !ch.failed) q(b.bays[ch.col]?.failed ? ch.capOpen : ch.cap, CHIMNEY.cd);
+  x.gutters?.forEach((g, k) => {
+    if (g.failed) return;
+    if (b.bays[k >> 1]!.failed) c.structural = true;
+    q(g.cap, heightFactor(b, b.wallHeight) * 1.2);
+  });
+  const u = x.condenser;
+  if (u && !u.failed) q(u.cap, heightFactor(b, CONDENSER.size[1] / 2) * CONDENSER.cd);
+  // a fence run: q·h(z)·C_p,free·|cos| ≤ q·h(z)·C_p,free
+  x.fence?.forEach((r) => !r.failed && q(r.cap, heightFactor(b, FENCE.height / 2) * CP_FREESTANDING));
+  const down = countFailed(b.panels);
+  if (down > 0) {
+    const wallsGone = down >= b.panels.length * 0.75 && countFailed(b.partitions) === b.partitions.length;
+    const share = down / b.panels.length;
+    for (const g of x.contents) {
+      if (g.failed) continue;
+      if (g.anchored) {
+        if (g.core ? !!b.coreRoom.failed : wallsGone) c.structural = true;
+      } else q(g.cap, contentsReach(b, g, share));
+    }
+  }
+}
+
+/** For tests (DMG-17): `classes` false evaluates every house the global bound doesn't pass in full. */
+export const CALM_SCREEN = { classes: true };
+
+/** Below this fraction of a capacity a load is surely under it (rounding in the full check). */
+const SCREEN_MARGIN = 1 - 1e-9;
+const CPF = [0, 0, 0, 0];
+const COS45_SCREEN = Math.SQRT1_2;
+
+/**
+ * Spec 03 v2.11: no part can fail at this wind and pressure change: every class's largest load,
+ * from this evaluation's actual face pressures and internal pressure, is under its weakest intact
+ * part. The same comparisons as the full check's first pass, bounded per class, so a house it
+ * passes is one the full check would leave unchanged.
+ */
+export function calmByClass(b: Building, wind: Vec3, pApc: number): boolean {
+  if (!CALM_SCREEN.classes) return false;
+  let c = CLASS_CAPS.get(b);
+  if (!c) CLASS_CAPS.set(b, (c = classCaps(b)));
+  if (c.structural) return false;
+  const q = velocityPressure(wind);
+  if (q > c.extrasQ * SCREEN_MARGIN) return false;
+  // the face pressure coefficients as computeHouseLoads finds them (faceCp)
+  const mag = Math.hypot(wind.x, wind.z);
+  for (let f = 0; f < 4; f++) {
+    if (mag < 1e-9) {
+      CPF[f] = 0;
+      continue;
+    }
+    const nv = b.normals[f]!;
+    const cos = -(wind.x * nv.x + wind.z * nv.z) / mag;
+    CPF[f] = cos >= COS45_SCREEN - 1e-12 ? CP.windward : cos <= -COS45_SCREEN + 1e-12 ? CP.leeward : CP.side;
+  }
+  const cpi = internalCp(b, CPF);
+  const M = SCREEN_MARGIN;
+  // lateral parts (partitions, core room, anchorage, sweep)
+  if (mag > 1e-9 && q * (CP.windward - CP.leeward) > c.lateral * M) return false;
+  // roof: bays, decks, covers
+  if (q * (-CP.roofAverage + cpi) + pApc - DEAD_LOAD.roof > c.bay * M) return false;
+  if (q * (-CP.deckEdge + cpi) + pApc - DEAD_LOAD.deck > c.deckEdge * M) return false;
+  if (q * (-CP.deckField + cpi) + pApc - DEAD_LOAD.deck > c.deckField * M) return false;
+  if (q * (-CP.coverEdge + cpi) + pApc > c.coverEdge * M) return false;
+  if (q * (-CP.coverField + cpi) + pApc > c.coverField * M) return false;
+  // walls, face by face: siding (suction), panes, the garage door (face 3), panels
+  const free = c.open && mag > 1e-9 ? q * CP_FREESTANDING : 0;
+  for (let f = 0; f < 4; f++) {
+    if (q * (-CPF[f]! + cpi) + pApc > c.siding[f]! * M) return false;
+    const w = Math.abs(q * (CPF[f]! - cpi) - pApc);
+    if (w > c.pane[f]! * M) return false;
+    if (Math.max(w, free) > c.panel[f]! * M) return false;
+  }
+  if (Math.abs(q * (CPF[3]! - cpi) - pApc) > c.garage * M) return false;
+  // extras on the walls and the porch
+  for (let f = 0; f < 4; f++) if (-q * CPF[f]! > c.veneer[f]! * M) return false;
+  if (q * (CPF[3]! - CP.roofAverage) > c.porch * M) return false;
+  return true;
+}
 
 /** The top plate can't bridge two missing panels in a row, and a gable can't stand on half a wall. */
 export function bayUnsupported(b: Building, col: number): boolean {
@@ -267,7 +447,8 @@ export function updateBuilding(
   const impactFailed = applyImpacts(b, record ?? NO_RECORD);
   // Gravity doesn't wait for wind: an unsupported roof bay still has to come down.
   const calm = velocityPressure(wind) * MAX_LOAD_COEFF + Math.abs(pApc) < b.minCap;
-  if (calm && !hadImpacts && !(b.breached && b.bays.some((bay, i) => !bay.failed && bayUnsupported(b, i)))) return false;
+  // (v2.11: when the global bound isn't met, the bound by part class often is)
+  if (!hadImpacts && (calm || calmByClass(b, wind, pApc)) && !(b.breached && b.bays.some((bay, i) => !bay.failed && bayUnsupported(b, i)))) return false;
   record ??= recorder(b, wind, time, mph, onFail);
 
   // Structural support (bracing, neighbors, open house) is judged from the state at the start
@@ -415,6 +596,7 @@ export function updateBuilding(
     b.dod = degreeOfDamage(b);
     b.rev++;
     b.minCap = minIntactCap(b);
+    CLASS_CAPS.delete(b);
   }
   return changed;
 }

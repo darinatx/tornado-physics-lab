@@ -73,7 +73,8 @@ export function runScene(scene: BenchScene, o: { warmupS?: number; measureS?: nu
   const meas = o.measureS ?? BENCH_MEASURE_S;
   const timing = newStepTiming();
   const sim = createSim(
-    { start: sceneStart(scene), ...(o.timing === false ? {} : { timing }) },
+    // Spec 18 v1.5: the storm's ground winds on (Spec 11 v2.0), straight tracks kept
+    { start: sceneStart(scene), stormWinds: true, ...(o.timing === false ? {} : { timing }) },
     scene.seed,
     scene.params,
     scene.detail ? (_s, b) => createLocalBackend(b, 1) : undefined,

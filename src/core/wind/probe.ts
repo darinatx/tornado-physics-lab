@@ -7,7 +7,8 @@ import { efRating, msToMph } from "./efScale";
 import type { EFRating } from "./efScale";
 import { pressureDeficit } from "./pressure";
 import type { TerrainClass, TornadoState } from "./types";
-import { carriedFactors, envFactor, fetchDirection, windAt, windBeta } from "./windField";
+import { carriedWind, envFactor, fetchDirection, windAt, windBeta } from "./windField";
+import { KIND_NAMES, sampleSurface, surfaceKindAt } from "../storm/surfaceSample";
 import { effZ0At, terrainClassOf, z0At } from "../terrain/roughness";
 import type { Terrain } from "../terrain/roughness";
 
@@ -36,6 +37,8 @@ export interface ProbeReading {
   /** Local terrain (Spec 17): what stands here, the upwind-weighted value the wind feels, its
    *  class and the power-law exponent. */
   terrain: { z0: number; z0Eff: number; cls: TerrainClass; beta: number };
+  /** Spec 07 INST-22: the storm's 10 m wind here (Spec 11 v2.0) and its kind; none without it. */
+  storm?: { speed: number; fromDeg: number; kind: (typeof KIND_NAMES)[number] };
 }
 
 export function probeAt(p: Vec3, s: TornadoState, terrain: Terrain): ProbeReading {
@@ -47,9 +50,10 @@ export function probeAt(p: Vec3, s: TornadoState, terrain: Terrain): ProbeReadin
 
   // Storm-relative components in the cylindrical frame (the carried wind removed).
   const beta = windBeta(p, s, terrain);
-  const carried = envFactor(p.y, beta) * carriedFactors(r, s);
-  const sx = w.x - carried * s.velocity.x;
-  const sz = w.z - carried * s.velocity.z;
+  const e = envFactor(p.y, beta);
+  const cw = carriedWind(r, p.x, p.z, s);
+  const sx = w.x - e * cw.x;
+  const sz = w.z - e * cw.z;
   let tangential = 0;
   let radial = 0;
   if (r > 1e-9) {
@@ -60,8 +64,13 @@ export function probeAt(p: Vec3, s: TornadoState, terrain: Terrain): ProbeReadin
   }
 
   // North is −Z, east is +X. Bearing the wind blows toward, then flip to "from".
-  const toward = (Math.atan2(w.x, -w.z) * 180) / Math.PI;
-  const fromDeg = (((toward + 180) % 360) + 360) % 360;
+  const fromOf = (x: number, z: number) => ((((Math.atan2(x, -z) * 180) / Math.PI + 180) % 360) + 360) % 360;
+  const fromDeg = fromOf(w.x, w.z);
+  let storm: ProbeReading["storm"];
+  if (s.storm && !s.tunnel) {
+    const sw = sampleSurface(s.storm, p.x, p.z);
+    storm = { speed: Math.hypot(sw.x, sw.z), fromDeg: fromOf(sw.x, sw.z), kind: KIND_NAMES[surfaceKindAt(s.storm, p.x, p.z)] };
+  }
 
   // Side of the path: right = velocity × up = (−v.z, v.x) on the ground plane.
   const vmag = Math.hypot(s.velocity.x, s.velocity.z);
@@ -85,6 +94,7 @@ export function probeAt(p: Vec3, s: TornadoState, terrain: Terrain): ProbeReadin
     distance: r,
     inCore: r < s.rMax,
     side,
+    ...(storm ? { storm } : {}),
     terrain: (() => {
       const dir = s.tunnel ? (-s.tunnel.dirDeg * Math.PI) / 180 : fetchDirection(p, s);
       const z0Eff = effZ0At(terrain, p.x, p.z, dir);

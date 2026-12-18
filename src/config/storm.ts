@@ -26,3 +26,36 @@ export const STORM_LIFE = { formation: 0.22, occlusion: 0.62, end: 0.9 } as cons
  * occluding-tornado tracks (turning 20–90° left and slowing, e.g. Dowell & Bluestein 2002).
  */
 export const STORM_OCCLUSION = { speed: 0.75, ramp: 0.2, dirKm: [-1.6, 0.9] as const };
+
+/**
+ * Spec 11 v2.0: the storm's wind at the ground (10 m, 3-s gust, ground-relative, m/s).
+ * - inflow: the warm sector's surface wind, `inflow` m/s blowing `inflowLeftDeg` left of the
+ *   storm's motion (backed south-easterly flow, typically 5–12 m/s in tornado environments).
+ * - forward-flank outflow: `ffdOut` m/s outward from the heavier rain plus `ffdDrift` m/s toward
+ *   the mesocyclone (weaker than aloft, 9 and 4 m/s, Spec 11's cold pool; FFD outflow is weaker
+ *   than the RFD's).
+ * - RFD surge: peak `rfdGust` m/s (Classic; × the preset's `rfdK`) at full development. Mesonet
+ *   probes in RFDs measure 3-s gusts of 25–40 m/s (Marquis et al. 2008; Lee et al. 2012) and
+ *   surveys rate RFD damage EF0–EF1, rarely EF2.
+ * - grid: storm-relative, `size` km square round the mesocyclone at `d` km (the 12 km map reaches
+ *   ~17 km from a mesocyclone on it), rebuilt every `rebuildS` s of sim time; the cold pool on its
+ *   own `coldD` km grid `coldSize` km square (3 km smoothing margin).
+ */
+export const STORM_SURFACE = {
+  inflow: 10,
+  inflowLeftDeg: 80,
+  ffdOut: 8,
+  ffdDrift: 3,
+  rfdGust: 30,
+  size: 36,
+  d: 0.25,
+  coldSize: 44,
+  coldD: 0.4,
+  rebuildS: 1,
+  /** v2.1: the cold pool (the rain's shape, which changes over minutes) is rebuilt every
+   *  `coldRebuildS` s; the wind grid (the RFD's development) every `rebuildS`. */
+  coldRebuildS: 5,
+  /** v2.1, the hot zone: the lowest wind that damages anything modelled (m/s): leaves start to
+   *  tear at ~17 m/s (Spec 15, Francis & Gillespie 1993); houses' DOD 1 at ~24 m/s. */
+  hot: 17,
+} as const;

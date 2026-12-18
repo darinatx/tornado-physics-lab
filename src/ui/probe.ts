@@ -50,6 +50,7 @@ function fmt(r: ProbeReading): string {
     <div class="p-row"><b>Around</b> ${Math.abs(r.tangential).toFixed(0)} m/s · <b>${inOut}</b> ${Math.abs(r.radial).toFixed(0)} m/s · <b>${upDown}</b> ${Math.abs(r.vertical).toFixed(0)} m/s</div>
     <div class="p-row"><b>Air pressure</b> ${airPressureMb(r.pressureDeficit).toFixed(1)} mb <span class="p-dim">(−${(r.pressureDeficit / PA_PER_MB).toFixed(1)} mb)</span></div>
     <div class="p-row"><b>Wind pressure</b> ${qStr} (${(q / PA_PER_PSF).toFixed(0)} lb/ft²)</div>
+    ${r.storm ? `<div class="p-row"><b>Storm wind</b> ${r.storm.speed.toFixed(0)} m/s from ${COMPASS[Math.round(r.storm.fromDeg / 22.5) % 16]} <span class="p-dim">· ${r.storm.kind}</span></div>` : ""}
     <div class="p-row"><b>Ground</b> ${CLASS_NAME[r.terrain.cls]} · z₀ ${fmtZ0(r.terrain.z0Eff)} upwind <span class="p-dim">(${fmtZ0(r.terrain.z0)} here) · β ${r.terrain.beta.toFixed(2)}</span></div>
     <div class="p-row p-dim">${Math.round(r.distance)} m from center · ${side}${r.inCore ? " · inside core" : ""}</div>`;
 }

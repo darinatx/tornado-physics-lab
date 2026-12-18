@@ -1,6 +1,6 @@
 # Spec 16 — Storm Report
 
-Status: Approved (v1.12) — Phase 8; v1.12 Phase 12. Requested by the user 2026-11-26.
+Status: Approved (v1.13) — Phase 8; v1.12–v1.13 Phase 12. Requested by the user 2026-11-26.
 
 ## Purpose
 
@@ -49,8 +49,17 @@ A recorder in `src/sim/` observes the sim and never changes it (like Spec 12's r
   (29 m/s); a cell is skipped when the bound at its distance can't beat the peak it already
   holds. Beyond 1.5·R_max cells are sampled every 4th time, beyond 3·R_max every 8th (their
   wind changes more slowly; staggered so each sample covers a share of them).
+  *(v1.13)* With the storm's winds (Spec 11 v2.0) the swath is the tornado's: a cell keeps a
+  sample only where the storm's share of it is at most half (below). Then the 10 m wind is at
+  most twice the tornado's own part (the swirl, inflow and g·V_trans), so the bound is
+  min(2·B_v, B_v + (1 − g)·S_near), with B_v the v1.5 bound on the tornado's part and S_near the
+  storm wind's largest speed within 10·R_max of the axis (from the grid at each rebuild).
+- *(v1.13)* **The storm's share** of a 10 m wind w at a point: the part along w of the storm's
+  part of the carried wind, s = e·(1 − g)·V_storm (Spec 01 v3.0): share = (s · w) / |w|²
+  (the vortex's share is 1 − share). Over half: the storm's (straight-line) wind made the peak.
 - **Per building:** peak wind at 10 m at its center (sampled like the swath, on the same
-  open-terrain basis, every damage update while it's within 6·R_max), the existing peak at
+  open-terrain basis, every damage update while it's within 6·R_max, or, v1.13, in the storm's
+  hot zone, Spec 11 v2.1) and the storm's share at that peak (v1.13), the existing peak at
   roof height (Spec 03 `peakMph`, the local wind that loaded it),
   closest approach to the core, time of first and last failure, DOD over time (each change
   with its time, read by the recorder after each damage update; Spec 03 is unchanged), and the
@@ -392,6 +401,10 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 
 ## Changelog
 
+- v1.13 (2026-12-18, Phase 12 slice B, building REP-19): the storm's share defined (its part of
+  the carried wind, projected on the wind); the swath is the tornado's (cells where the storm's
+  share is over half keep no sample) with its bound for the storm's wind; buildings in the
+  storm's hot zone are sampled too. Approved.
 - v1.12 (2026-12-18, Phase 12): RFD / straight-line damage listed apart (REP-19, the user's choice); lofted debris tally (REP-20); the storm-steered track in the narrative and map (REP-21). Approved.
 
 - v1.11 (BL-030, closed): debris-damage points (no wind-caused failure) are marked and kept in the

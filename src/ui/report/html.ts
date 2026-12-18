@@ -81,7 +81,12 @@ export function mapSvg(m: MapData, o: MapOptions): string {
   parts.push(`<g class="rp-layer-points">`);
   for (const q of m.noDamage) parts.push(`<circle cx="${X(q.x)}" cy="${Y(q.z)}" r="${(r * 0.85).toFixed(1)}" class="rp-nodamage"/>`);
   for (const q of [...m.points].sort((a, b) => a.dod - b.dod))
-    parts.push(`<circle cx="${X(q.x)}" cy="${Y(q.z)}" r="${r.toFixed(1)}" fill="${dodColor(q.dod)}" class="rp-pt"${o.interactive ? ` data-point="${q.point}"` : ""}><title>${q.point}: DOD ${q.dod}</title></circle>`);
+    parts.push(
+      q.straightLine
+        ? // RFD / straight-line (Spec 16 v1.13): a diamond, outside the tornado's contours
+          `<path d="M${X(q.x)} ${(+Y(q.z) - r * 1.3).toFixed(1)}l${(r * 1.3).toFixed(1)} ${(r * 1.3).toFixed(1)}l${(-r * 1.3).toFixed(1)} ${(r * 1.3).toFixed(1)}l${(-r * 1.3).toFixed(1)} ${(-r * 1.3).toFixed(1)}z" fill="${dodColor(q.dod)}" class="rp-pt rp-rfd"${o.interactive ? ` data-point="${q.point}"` : ""}><title>${q.point}: DOD ${q.dod}, RFD / straight-line</title></path>`
+        : `<circle cx="${X(q.x)}" cy="${Y(q.z)}" r="${r.toFixed(1)}" fill="${dodColor(q.dod)}" class="rp-pt"${o.interactive ? ` data-point="${q.point}"` : ""}><title>${q.point}: DOD ${q.dod}</title></circle>`,
+    );
   parts.push(`</g>`);
   // Contour outlines over the points: a white casing under each colored line so every band's
   // edge stays visible over points, fills and the other bands.
@@ -92,6 +97,12 @@ export function mapSvg(m: MapData, o: MapOptions): string {
       parts.push(`<polygon points="${P}" fill="none" stroke="#fff" stroke-width="4.2" stroke-linejoin="round" stroke-opacity="0.9"/><polygon points="${P}" fill="none" stroke="${efColor(c.ef)}" stroke-width="2.2" stroke-linejoin="round"/>`);
     }
   parts.push(`</g>`);
+  // The occlusion's turn on a storm-steered track (Spec 16 v1.12, REP-21).
+  if (m.turn) {
+    const tx = +X(m.turn.x);
+    const ty = +Y(m.turn.z);
+    parts.push(`<g class="rp-turn"><circle cx="${tx}" cy="${ty}" r="4" fill="none" stroke="#222" stroke-width="1.5"/><text x="${tx + 7}" y="${ty + 4}" class="rp-map-label">${m.turn.by < 0 ? "left" : "right"} turn (occlusion), ${Math.round(Math.abs(m.turn.by))}°</text></g>`);
+  }
   // Town center.
   parts.push(`<g class="rp-center"><circle cx="${X(m.townCenter.x)}" cy="${Y(m.townCenter.z)}" r="5"/><line x1="${+X(m.townCenter.x) - 8}" y1="${Y(m.townCenter.z)}" x2="${+X(m.townCenter.x) + 8}" y2="${Y(m.townCenter.z)}"/><line x1="${X(m.townCenter.x)}" y1="${+Y(m.townCenter.z) - 8}" x2="${X(m.townCenter.x)}" y2="${+Y(m.townCenter.z) + 8}"/></g>`);
   if (o.labels) parts.push(`<text x="${+X(m.townCenter.x) + 9}" y="${+Y(m.townCenter.z) - 7}" class="rp-map-label">town center</text>`);
@@ -266,7 +277,7 @@ function summaryPage(r: Report): string {
 const COL_LABEL: Record<keyof SurveyRow, string> = {
   point: "Point", building: "Bldg", x: "x (m)", z: "z (m)", along: "Along (m)", cross: "Cross (m)", di: "DI", dod: "DOD", description: "Damage", construction: "Construction",
   surveyMph: "Survey (mph)", surveyMs: "(m/s)", ef: "EF", rangeMph: "DOD range (mph)", rangeEf: "EF range", true10Mph: "True 10 m (mph)", trueRoofMph: "True roof (mph)", biasMph: "Bias (mph)",
-  outsideBounds: "Outside range", firstDamagedS: "First damaged (s)", corroborated: "Corroborated", debrisOnly: "Debris damage",
+  outsideBounds: "Outside range", firstDamagedS: "First damaged (s)", corroborated: "Corroborated", debrisOnly: "Debris damage", straightLine: "RFD / straight-line",
 };
 
 /** Columns shown on the page (the CSV has every one). */
@@ -278,7 +289,7 @@ export function tableHtml(rows: SurveyRow[]): string {
     .map((r) => {
       const cells = PAGE_COLS.map((c) => {
         const v = r[c];
-        const shown = c === "construction" ? String(v).split(" ")[0] : c === "firstDamagedS" && v !== null ? timeText(Number(v)) : c === "ef" && r.debrisOnly ? `${v} (debris damage)` : c === "ef" && !r.corroborated ? `${v} (not corroborated)` : v === null ? "—" : v;
+        const shown = c === "construction" ? String(v).split(" ")[0] : c === "firstDamagedS" && v !== null ? timeText(Number(v)) : c === "ef" && r.debrisOnly ? `${v} (debris damage)` : c === "ef" && r.straightLine ? `${v} (RFD / straight-line)` : c === "ef" && !r.corroborated ? `${v} (not corroborated)` : v === null ? "—" : v;
         const cls = c === "biasMph" && r.outsideBounds && !r.debrisOnly ? ' class="rp-out"' : c === "dod" ? ` style="--dod:${dodColor(r.dod)}" class="rp-dod"` : "";
         return `<td${cls} data-v="${esc(v ?? "")}">${esc(shown)}</td>`;
       }).join("");
@@ -346,6 +357,7 @@ function statsHtml(r: Report): string {
     ["Houses in town", n0(s.total)],
     ["Damaged (DOD 1+)", n0(s.damaged)],
     ["Destroyed (DOD 8+)", `${n0(s.destroyed)} (${(s.destroyedShare * 100).toFixed(0)}% of damaged)`],
+    ...(s.straightLine ? ([["Damaged by the RFD / straight-line winds (not rated)", n0(s.straightLine)]] as [string, string][]) : []),
     ["Area inside the EF0 survey contour", `${f1(s.damagedArea / 1e6)} km² (${f1(s.damagedArea / (M_PER_MI * M_PER_MI))} mi²)`],
     ["Area of the EF0 true-wind swath", `${f1(s.trueArea / 1e6)} km² (${f1(s.trueArea / (M_PER_MI * M_PER_MI))} mi²)`],
   ];

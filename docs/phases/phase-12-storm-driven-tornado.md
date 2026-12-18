@@ -77,8 +77,8 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 ### Preliminary
 
 - [x] Specs approved (scope agreed by the user 2026-12-18)
-- [ ] Slice A: STORM-12, STORM-20 to STORM-23, SIM-15, SIM-16, INST-21 pass (2026-12-18); demo reviewed
-- [ ] Slice B: STORM-24, STORM-25, WIND-30, INST-22, REP-19, REP-21 pass; demo reviewed
+- [x] Slice A: STORM-12, STORM-20 to STORM-23, SIM-15, SIM-16, INST-21 pass (2026-12-18); demo reviewed (2026-12-18)
+- [ ] Slice B: STORM-24, STORM-25, STORM-28, WIND-30, INST-22, REP-19, REP-21, DMG-17 pass (2026-12-18); demo reviewed
 - [ ] Slice C: WIND-25 to WIND-29, REND-20 pass; demo reviewed
 - [ ] Slice D: DEB-09, DEB-36 to DEB-39, STORM-26, REND-21, RADAR-13, REP-20 pass; demo reviewed
 - [ ] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
@@ -129,6 +129,93 @@ forms under the wall cloud and rides with the storm (offset 0 through t = 280 s)
 it drifts 945 m rear-left (storm frame (−0.82, 0.46) km, along the structure's occlusion
 direction), its track turned 47.0° left at 12.7 m/s (85 % of 15); the radar's stage reads
 "Rope-out". No console errors.
+
+### Slice B — storm winds at the ground (2026-12-18)
+
+**Built.** `src/core/storm/surface.ts`: the storm's 10 m wind from its structure: the inflow (10
+m/s, 80° left of the motion), the forward-flank outflow where the cold pool lies (8 m/s outward
+plus 3 m/s toward the mesocyclone; `coldFromEcho`, split out of the radar's `coldPool`, on its own
+0.4 km grid 44 km square), and the RFD's surge (30 m/s × LP 0.7 / Classic 1 / HP 1.2 × its
+development, in the radar's RFD footprint, from the west-south-west). Each grid node keeps its
+kind (inflow, outflow, RFD). The grid is 36 km square at 250 m round the mesocyclone, rebuilt by
+the sim every 1 s of sim time (`stormWinds`: the app's worker and the bench on), and sampled by
+`windAt` (`surfaceSample.ts`) at the storm's position now: the carried wind is g·V_trans +
+(1 − g)·V_storm, so the environmental 15 m/s cap is gone wherever the storm's wind is set. The
+grid reaches the mirror and the heavy and detail workers once per rebuild (`SurfaceSender` /
+`SurfaceCache`). The storm panel sets the sim's `stormType` (off with the storm off).
+
+**Found building it** (spec changes in the slice):
+- *The RFD's wind never reached a house.* Houses and trees are checked only within 6·R_max of
+  the tornado, and the RFD's surge lies ~2 km behind it, so STORM-27's RFD damage could not
+  happen. Spec 11 v2.1 adds the **hot zone** (the circle round every grid node at 17 m/s or
+  more, the lowest damaging wind modelled): houses and trees there are checked too (STORM-28);
+  ~4.3 km across at full development, only the RFD. The settled debris field is not re-lofted
+  (a simplification).
+- *The grid was too small:* 24 km did not reach the 12 km map's far corners from a mesocyclone on
+  it; 36 km does (Spec 11 v2.1).
+- *The report's bounds:* the swath's ring bound assumed the wind falls away from R_max; the
+  storm's share grows outward, so each ring now bounds the storm's part at its far edge (Spec 16
+  v1.13). The swath is the tornado's (cells where the storm's share is over half keep nothing);
+  each building keeps the storm's share at its peak; buildings in the hot zone are sampled.
+
+**Report and probe.** Survey points whose peak was mainly the storm's wind are "RFD /
+straight-line": in the table and CSV (`straightLine`), drawn as diamonds, counted in the
+statistics and explained in Methods, but not in the rating, path, contours or ends (they stay in
+the bias, which is the survey method's). The narrative gives a storm-steered track's heading
+(the storm's motion), the occlusion's left turn (how far, where, when, how fast after) and where
+it roped out; the map marks the turn. The probe shows the storm's wind at the point, its
+direction and kind; its swirl and radial flow stay the vortex's.
+
+**Tests:** STORM-24, STORM-25, STORM-28 (`storm-structure.test.ts`), WIND-30
+(`wind-field.test.ts`), INST-22's storm part (`instruments.test.ts`; the suction vortices'
+part in slice C), REP-19 (scripted survey, and a town pass with the RFD over it), REP-21
+(`storm-report.test.ts`), DMG-17 (`damage.test.ts`, from the cost recovery below).
+`verify:fast`: 391 unit tests pass; the trace lists only slices C–E's criteria (STORM-27 is slice
+E's validation run).
+
+**Cost.** First `bench:ab` against 5144816: damage +22 % (ef4-town) and +43 % (detail-core),
+detail-core +11 % in all. Found and bought back in the slice:
+- the grid rebuild was ~9 ms a second (the spec guessed 1–3): the cold pool now every 5 s, and
+  nodes away from the rain and the RFD left at the inflow: ~2.7 ms a second (0.02 ms a step);
+- `windAt`'s grid sample allocated a vector per query and redid the frame transform: now folded
+  into six coefficients per step, no allocation: ~7 ns, 9 % of a query outside the core;
+- the trees' storm-wind rate bound was loose (0.04 m/s per m plus a 1.2 m/s² rise, for every
+  tree): now the RFD's measured steepest slope (0.025), × the storm's weight at the tree, and the
+  hot zone's trees beyond the damage range take the vortex's outer-flow rate there instead of the
+  core edge's: detail-core's tree checks 2.16 M → 1.49 M (0.76 M without the storm's winds).
+
+That left damage +24 % (ef4-town) and +36 % (detail-core): the storm's wind doing damage. In both
+scenes the RFD's hot zone (4.1 km across) lies over the town. With the storm's winds 2,147 houses
+are damaged in ef4-town (1,836 without) and 1,035 in detail-core (679). The user asked to buy it
+back before committing ("Recover it first"). A CPU profile of ef4-town with the storm's winds off
+and on, and counts of the damage step's work, found three more savings:
+- *Houses evaluated in full for nothing.* The RFD keeps many houses above the global calm bound
+  (2.6 q + |p_APC| under the weakest part) but below every capacity. 1.96 M of ef4-town's 2.56 M
+  house evaluations ran in full (1.77 M without the storm), and 99.7 % found nothing. Spec 03
+  v2.11 adds a second screen, by part class: each class's largest load, from the evaluation's
+  own pressure coefficients, against its weakest intact part. It passes 0.58 M (ef4-town) and
+  0.56 M (detail-core) of those evaluations. It is exact: same fingerprints, and DMG-17 compares
+  the screen with full evaluations in 120 ramped houses whose part classes are scaled at random
+  (removing any one of its checks, or loosening its margin by 2 %, fails the test).
+- *The trees' full load redid fixed geometry.* Trees in the RFD pass their failure bound, and the
+  full load (deflection, P-Δ) ran about twice as often. Each tree's stem nodes (heights, lumped
+  masses, EI, πd³) are now kept after its first full load (Spec 15 v1.10).
+- *The hot zone's tree search* scanned ~7,000 grid cells every step. A kept candidate list, 250
+  m wider than the zone and rebuilt when the zone leaves it, does the same (Spec 15 v1.10).
+  Both tree changes leave every tree's state identical (hashed over both scenes, old code
+  against new), with the same check counts.
+
+Final `bench:ab` against 5144816 (3 interleaved runs, load 1.8–4.6): ef4-town 6.86 vs 6.82
+ms/step (+1 %), damage 1.91 vs 1.91 (+0 %); detail-core 14.76 vs 14.54 (+2 %), damage 1.18 vs
+1.29 (−8 %); heavy +3–4 % (more damage, more heavy debris); other +0.03–0.05 ms (the grid's
+rebuild). `bench` against the baseline (b1a75b3): ef4-town 7.07 vs 7.40 (−5 %), detail-core
+15.05 vs 14.75 (+2 %); nothing flagged. ef4-town's sim group is 3.92 of 4 ms (4.24 at the
+slice's start). Over budget as before: detail-core's detail, 9.8 of 4 ms (the performance
+phase's).
+
+**In the app** (EF4 wedge, Classic mature storm, the worker's sim with the storm's winds): the
+probe shows the storm's wind and its kind (8–10 m/s from the north-west, forward-flank outflow,
+1.2–2 km left of the path); no console errors.
 
 ## Retro and simplifications
 

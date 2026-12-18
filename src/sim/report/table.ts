@@ -34,12 +34,14 @@ export interface SurveyRow {
   corroborated: boolean;
   /** Debris damage: no wind-caused failure, so not used for the rating or path (Spec 16 v1.11). */
   debrisOnly: boolean;
+  /** RFD / straight-line: the storm's wind, not the tornado's, so not rated (Spec 16 v1.13). */
+  straightLine: boolean;
 }
 
 export const SURVEY_COLUMNS: readonly (keyof SurveyRow)[] = [
   "point", "building", "x", "z", "along", "cross", "di", "dod", "description", "construction",
   "surveyMph", "surveyMs", "ef", "rangeMph", "rangeEf", "true10Mph", "trueRoofMph", "biasMph",
-  "outsideBounds", "firstDamagedS", "corroborated", "debrisOnly",
+  "outsideBounds", "firstDamagedS", "corroborated", "debrisOnly", "straightLine",
 ];
 
 /** EF of a speed; below EF0 (65 mph) reads "<EF0", as a DOD's lower bound can be. */
@@ -73,5 +75,6 @@ export function surveyRows(survey: Survey, center = { x: 0, z: 0 }): SurveyRow[]
       firstDamagedS: p.firstDamaged === null ? null : r1(p.firstDamaged),
       corroborated: !p.uncorroborated,
       debrisOnly: p.debrisOnly,
+      straightLine: p.straightLine,
     }));
 }

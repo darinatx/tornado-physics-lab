@@ -7,8 +7,9 @@ import { PRESETS } from "../../src/config/presets";
 import { defaultParams } from "../../src/sim/types";
 import { peakGroundSpeed } from "../../src/core/wind/peak";
 import { pressureDeficit } from "../../src/core/wind/pressure";
-import { envFactor, heightFactor, swirlRatio, twoCellBlend, windAt, windComponents } from "../../src/core/wind/windField";
+import { carriedFactors, carriedWeight, envFactor, heightFactor, swirlRatio, twoCellBlend, windAt, windComponents } from "../../src/core/wind/windField";
 import { baseState, hspeed } from "../helpers";
+import { makeStormSurface } from "../../src/core/storm/surfaceSample";
 
 describe("Spec 01 — wind field", () => {
   test("WIND-01: |v_t| peaks at R_max aloft", () => {
@@ -344,5 +345,46 @@ describe("Spec 01 — wind field", () => {
         expect(Math.abs(below - at) / at).toBeLessThan(1e-6);
       }
     }
+  });
+});
+
+describe("Spec 01 v3.0 — the storm's wind as the far field", () => {
+  // a uniform storm wind: 12 m/s storm-frame east, 5 m/s north, in a frame turned by 0.7 rad
+  const n = 5;
+  const grid = { version: 1, x0: -40, y0: -40, d: 20, n, u: new Float32Array(n * n).fill(12), v: new Float32Array(n * n).fill(5), kind: new Uint8Array(n * n), hot: null, nearMax: 13 };
+  const a = 0.7;
+  const storm = makeStormSurface(grid, 300, -200, Math.cos(a), Math.sin(a));
+  const S = { x: Math.cos(a) * 12 + Math.sin(a) * 5, z: Math.sin(a) * 12 - Math.cos(a) * 5 };
+  const V = { x: 14, z: -6 };
+  const s0 = baseState({ velocity: V });
+  const s1 = { ...s0, storm };
+
+  test("WIND-30: with a storm the carried wind is g·V_trans + (1 − g)·V_storm at 10 m, slowed below by the power law", () => {
+    for (const r of [0, 50, 150, 300, 900, 3000, 20000]) {
+      const p = { x: r, y: 10, z: 0 };
+      const g = carriedWeight(r, s0);
+      const w0 = windAt(p, s0, "open");
+      const w1 = windAt(p, s1, "open");
+      // the same vortex; only the carried part differs: g·V + (1 − g)·S instead of k·V
+      const k = carriedFactors(r, s0);
+      const ex = w0.x - k * V.x + g * V.x + (1 - g) * S.x;
+      const ez = w0.z - k * V.z + g * V.z + (1 - g) * S.z;
+      expect(Math.abs(w1.x - ex)).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(ex)));
+      expect(Math.abs(w1.z - ez)).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(ez)));
+      expect(w1.y).toBe(w0.y);
+    }
+    // inside the core: the full translation; far away: the storm's wind
+    expect(windAt({ x: 100, y: 300, z: 0 }, s1, "open")).toEqual(windAt({ x: 100, y: 300, z: 0 }, s0, "open"));
+    const far = { x: 30000, y: 10, z: 0 };
+    const wf = windAt(far, s1, "open");
+    expect(Math.hypot(wf.x - S.x, wf.z - S.z)).toBeLessThan(0.05 * Math.hypot(S.x, S.z) + 0.5);
+    // below 10 m the carried part slows by the terrain's power law
+    const lo = windAt({ x: 30000, y: 2, z: 0 }, s1, "urban");
+    const hi = windAt({ x: 30000, y: 10, z: 0 }, s1, "urban");
+    expect(Math.hypot(lo.x, lo.z)).toBeLessThan(Math.hypot(hi.x, hi.z));
+    // the storm's share at 2 m is envFactor(2) of its share at 10 m
+    const d2 = windAt({ x: 30000, y: 2, z: 0 }, s1, "urban").x - windAt({ x: 30000, y: 2, z: 0 }, s0, "urban").x;
+    const d10 = hi.x - windAt({ x: 30000, y: 10, z: 0 }, s0, "urban").x;
+    expect(d2 / d10).toBeCloseTo(envFactor(2, "urban"), 9);
   });
 });
