@@ -77,7 +77,7 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 ### Preliminary
 
 - [x] Specs approved (scope agreed by the user 2026-12-18)
-- [ ] Slice A: STORM-12, STORM-20 to STORM-23, SIM-15, SIM-16, INST-21 pass; demo reviewed
+- [ ] Slice A: STORM-12, STORM-20 to STORM-23, SIM-15, SIM-16, INST-21 pass (2026-12-18); demo reviewed
 - [ ] Slice B: STORM-24, STORM-25, WIND-30, INST-22, REP-19, REP-21 pass; demo reviewed
 - [ ] Slice C: WIND-25 to WIND-29, REND-20 pass; demo reviewed
 - [ ] Slice D: DEB-09, DEB-36 to DEB-39, STORM-26, REND-21, RADAR-13, REP-20 pass; demo reviewed
@@ -96,7 +96,39 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 
 ## Slice notes
 
-(Filled in as each slice lands: what was built, the bench numbers, what the demo showed.)
+### Slice A — the storm steers the tornado (2026-12-18)
+
+**Built.** `src/core/storm/steering.ts`: the storm's `life` through the tornado stage (0.22 →
+0.62 over spin-up and mature, 0.62 → 0.9 over the rope-out), the occlusion ramp and drift
+velocity, and the drift's whole displacement (for centring the path); constants in
+`src/config/storm.ts` (`STORM_LIFE`, `STORM_OCCLUSION`). The sim loop has a `track` option:
+`"storm"` (the app's worker) moves the mesocyclone steadily at the preset's speed along
+Direction and the tornado at its offset, drifting rear-left in the rope-out; the snapshot
+carries `storm` (mesocyclone, velocity, offset, life). `"straight"` (the default: lab, tunnel,
+bench, validation) is v1.11's track, unchanged. The storm layer takes its frame from the sim's
+storm (angle from its motion, origin at its mesocyclone, the tornado at the sim's offset, which
+the wall cloud follows), extrapolates the storm along its steady motion before and after the
+tornado in the full life cycle, and puts the radar down ~50 km from the storm at tornadogenesis.
+The storm clock follows the sim's `life`; the life cycle's headline names the tornado's stage.
+The main sim's controls: Direction and Forward speed describe the storm's motion; Turn rate is
+gone (the lab's list keeps it).
+
+**Tests:** STORM-12, STORM-20 to STORM-23 (`storm-structure.test.ts`), SIM-15, SIM-16
+(`sim-loop.test.ts`), INST-21 (`instruments.test.ts`). `verify:fast`: 382 unit tests pass; the
+trace lists only slices B–D's criteria.
+
+**Cost.** `bench:ab` against 0491d14 (3 interleaved runs, load 2.1–5.4): ef4-town 7.00 vs 7.01
+ms/step (−0 %), detail-core 14.75 vs 14.79 (−0 %); the scenes keep their straight tracks, so
+same results (same fingerprints). `bench` against the baseline (b1a75b3): ef4-town 7.07 vs 7.40
+(−4 %), detail-core 14.67 vs 14.75 (−0 %); nothing flagged. Over budget as before this slice:
+detail-core's detail 9.5 of 4 ms (the performance phase's), ef4-town's sim group at 4.05 of 4 ms
+(4.17 at the baseline).
+
+**In the app** (EF4 wedge, Classic mature storm, 1.7–2× real time in the pane): the tornado
+forms under the wall cloud and rides with the storm (offset 0 through t = 280 s); in the rope-out
+it drifts 945 m rear-left (storm frame (−0.82, 0.46) km, along the structure's occlusion
+direction), its track turned 47.0° left at 12.7 m/s (85 % of 15); the radar's stage reads
+"Rope-out". No console errors.
 
 ## Retro and simplifications
 

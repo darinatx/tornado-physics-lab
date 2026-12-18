@@ -146,7 +146,7 @@ export function createPanel(
   // --- Basic & advanced sliders ---------------------------------------------
   const basic = gui.addFolder("Basic");
   const advanced = gui.addFolder("Advanced physics");
-  for (const d of buildControlDefs()) {
+  for (const d of buildControlDefs({ storm: true })) {
     const folder = d.group === "Basic" ? basic : advanced;
     const unit = d.unit === "–" ? "" : ` (${d.unit})`;
     const c = folder

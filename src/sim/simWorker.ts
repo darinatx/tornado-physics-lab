@@ -38,7 +38,7 @@ self.onmessage = async (e: MessageEvent<ToHost | SimWorkerInit>) => {
   const m = e.data;
   if (m.type === "init") {
     await initRapier();
-    const sim = createSim({ heavy: (seed, _buildings, dt) => createWorkerHeavy(seed, dt) }, undefined, {}, (seed, buildings) => createWorkerBackend(seed, buildings));
+    const sim = createSim({ heavy: (seed, _buildings, dt) => createWorkerHeavy(seed, dt), track: "storm" }, undefined, {}, (seed, buildings) => createWorkerBackend(seed, buildings));
     host = new SimHost(sim, hostServices(sim, { specs: m.specs, recorder: m.recorder }));
     post(host.frame());
     for (const q of queue.splice(0)) handle(q);

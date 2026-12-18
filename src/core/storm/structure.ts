@@ -94,7 +94,9 @@ function ffgfAt(s: number): [number, number] {
   return [s * Math.cos(a), s * Math.sin(a) + 0.012 * s * s];
 }
 
-export function skeleton(life: number, p: Preset): Skeleton {
+/** `torPos`: the tornado's storm-relative position (km); default the storm model's own drift
+ *  (v1.x). Spec 11 v2.0: the sim's offset, so the wall cloud follows the sim's tornado. */
+export function skeleton(life: number, p: Preset, torPos: [number, number] = torPosAt(life)): Skeleton {
   const occl = smooth(0.62, 0.9, life);
   const surge = smooth(0.2, 0.45, life); // the RFD surge at tornadogenesis
   const sl = Math.hypot(1, 0.45);
@@ -122,7 +124,7 @@ export function skeleton(life: number, p: Preset): Skeleton {
   // 2.8 km across at towerScale 1: block-like, inside the observed 1-4 km. The tornado hangs
   // from its rear (west) part; when the tornado drifts rearward during occlusion the wall cloud
   // goes with it (the tornado comes from the wall cloud and nowhere else).
-  const tor = torPosAt(life);
+  const tor = torPos;
   const wall: [number, number, number] = [0.7 + tor[0], 0.35 + tor[1], 1.4 * p.towerScale];
   const c = ffgfAt(p.coreDist);
   const core: [number, number] = [c[0], c[1] + p.coreOff];
@@ -151,7 +153,18 @@ function torPosAt(life: number): [number, number] {
   return [-1.6 * occl, 0.9 * occl];
 }
 
-export function stormState(life: number, preset: Preset): StormState {
+/** The wall cloud/tornado stage's name at `life`. */
+export function tornadoStage(life: number): string {
+  let stage = "Pre-tornadic: wall cloud lowering";
+  if (life > 0.2) stage = "Formation: funnel descending";
+  if (life > 0.36) stage = "Mature";
+  if (life > 0.62) stage = "Occlusion: RFD wrapping around"; // the rope-out starts here (Spec 11 v2.0)
+  if (life > 0.8) stage = "Rope-out";
+  if (life > 0.95) stage = "Dissipated";
+  return stage;
+}
+
+export function stormState(life: number, preset: Preset, torPosKm?: [number, number]): StormState {
   const wallGrow = smooth(0.03, 0.22, life);
   const funnelReach = smooth(0.2, 0.34, life);
   const rope = smooth(0.7, 0.88, life);
@@ -161,14 +174,9 @@ export function stormState(life: number, preset: Preset): StormState {
   const mesoV = 28 * (0.55 + 0.45 * wallGrow) * (1 - 0.4 * smooth(0.85, 1, life));
   const torV = 85 * torStrength * (1 - 0.45 * rope);
   // Occlusion: the tornado drifts rearward (NW, storm-relative) into the cold air as it ropes out.
-  const torPos = torPosAt(life);
-  let stage = "Pre-tornadic: wall cloud lowering";
-  if (life > 0.2) stage = "Formation: funnel descending";
-  if (life > 0.36) stage = "Mature";
-  if (life > 0.66) stage = "Occlusion: RFD wrapping around";
-  if (life > 0.8) stage = "Rope-out";
-  if (life > 0.95) stage = "Dissipated";
-  return { life, preset, wallGrow, funnelReach, torStrength, rope, hookWrap, mesoV, torV, torPos, stage, sk: skeleton(life, preset) };
+  const torPos = torPosKm ?? torPosAt(life);
+  const stage = tornadoStage(life);
+  return { life, preset, wallGrow, funnelReach, torStrength, rope, hookWrap, mesoV, torV, torPos, stage, sk: skeleton(life, preset, torPos) };
 }
 
 /** Inflow band geometry (shared with the shader): inner radius from the updraft and the spiral. */

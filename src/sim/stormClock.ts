@@ -7,6 +7,7 @@
  * passed in instead of read from the page's clock.
  */
 import { growthSimple, LCS, type SimpleGrowth } from "../core/storm/lifecycle";
+import { tornadoStage } from "../core/storm/structure";
 
 export type TornadoPhase = "none" | "running" | "done";
 
@@ -37,9 +38,11 @@ export class StormClock {
 
   /**
    * One frame. `simTime`, `lifetime`: the sim's clock and its tornado's lifetime (s); `realDt`:
-   * real seconds since the last frame; `spawn`: start the sim's tornado.
+   * real seconds since the last frame; `spawn`: start the sim's tornado; `simLife`: the storm's
+   * `life` from the sim (Spec 11 v2.0, the storm steering the tornado), which the tornado stage
+   * then follows (absent: the v1.x mapping of the tornado's time).
    */
-  step(simTime: number, lifetime: number, realDt: number, spawn: () => void): SimpleGrowth {
+  step(simTime: number, lifetime: number, realDt: number, spawn: () => void, simLife?: number): SimpleGrowth {
     const dtR = Math.min(MAX_REAL_DT, Math.max(0, realDt));
     const torSec = lifetime > 0 ? lifetime : DEFAULT_TORNADO_S;
     this.lastTornadoS = torSec;
@@ -49,7 +52,7 @@ export class StormClock {
       this.animT = simTime;
       this.stormDt = Math.min(1, Math.max(0, simTime - this.lastSimT));
       this.lastSimT = simTime;
-      return { ...growthSimple(LCS.torStart + (p * torSec) / 60, torSec / 60, 0.22 + 0.68 * p), stage: "" };
+      return { ...growthSimple(LCS.torStart + (p * torSec) / 60, torSec / 60, simLife ?? 0.22 + 0.68 * p), stage: "" };
     }
     const min0 = this.min;
     let torLife: number | null = null;
@@ -61,7 +64,7 @@ export class StormClock {
         this.min = LCS.torStart + torSec / 60;
       } else {
         this.min = LCS.torStart + rel / 60;
-        torLife = 0.22 + 0.68 * (rel / torSec);
+        torLife = simLife ?? 0.22 + 0.68 * (rel / torSec);
         this.animT += Math.max(0, simTime - this.lastSimT);
       }
     } else if (this.playing) {
@@ -77,7 +80,10 @@ export class StormClock {
     }
     this.lastSimT = simTime;
     this.stormDt = Math.max(0, (this.min - min0) * 60);
-    return growthSimple(this.min, torSec / 60, torLife);
+    const g = growthSimple(this.min, torSec / 60, torLife);
+    // Spec 07 v1.22: while the storm's tornado runs, the headline names its stage from the storm
+    if (torLife !== null && simLife !== undefined) g.stage = `Tornado: ${tornadoStage(simLife).toLowerCase()}`;
+    return g;
   }
 
   /** Scrub to `min`. Into the tornado stage, the sim's tornado starts there (its own clock from 0),

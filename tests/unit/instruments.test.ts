@@ -406,3 +406,22 @@ describe("Spec 07 — storm panels", () => {
     }
   });
 });
+
+describe("Spec 07 v1.22 — the storm steers the tornado", () => {
+  test("INST-21: in the main sim Direction and Forward speed are the storm's motion and there is no Turn rate; the straight-track list keeps it", () => {
+    const main = buildControlDefs({ storm: true });
+    expect(main.find((d) => d.key === "turnRate")).toBeUndefined();
+    const dir = main.find((d) => d.key === "heading")!;
+    expect(dir.group).toBe("Basic");
+    expect(dir.help).toMatch(/storm/);
+    expect(main.find((d) => d.key === "translationSpeed")!.help).toMatch(/storm/);
+    // the main sim's track is the storm's: Direction moves the storm, and the tornado with it
+    const sim = createSim({ buildings: false, track: "storm" }, 1, { heading: 120 });
+    sim.advance(0.25);
+    const v = sim.snapshot.storm!.vel;
+    expect(Math.atan2(-v.z, v.x) * (180 / Math.PI)).toBeCloseTo(120, 9);
+    expect(sim.snapshot.tornado.velocity).toEqual(v);
+    // the straight-track controls (default) still have the turn rate
+    expect(buildControlDefs().find((d) => d.key === "turnRate")).toBeDefined();
+  });
+});

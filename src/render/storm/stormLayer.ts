@@ -28,7 +28,7 @@ import { createRadarClient } from "../../sim/radarClient";
 import { growthSimple, LCS, type Growth, type SimpleGrowth } from "../../core/storm";
 import { stormAt } from "../../core/storm/state";
 import { StormClock } from "../../sim/stormClock";
-import { StormHeading } from "../../sim/stormFrame";
+import { StormHeading, stormFrameAngle, worldToStormKm } from "../../sim/stormFrame";
 import { RadarSite } from "../../sim/radarSite";
 import { addBox, clearRects, coverage, dilate, emptyRects, fillLayer, isEmpty, unionRects } from "./footprint";
 import type { GridLayout } from "./footprint";
@@ -824,14 +824,14 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     const now = performance.now();
     const dtR = (now - lcLastReal) / 1000;
     lcLastReal = now;
-    return clock.step(snap.time, snap.lifetime, dtR, spawnTornado);
+    return clock.step(snap.time, snap.lifetime, dtR, spawnTornado, snap.storm?.life);
   };
 
   /** The storm's structure at growth g: the preset scaled by how far the storm has grown (or decayed). */
-  const buildState = (g: Growth, life: number, preset: (typeof PRESETS)[PresetName], baseH: number) => {
+  const buildState = (g: Growth, life: number, preset: (typeof PRESETS)[PresetName], baseH: number, torPosKm?: [number, number]) => {
       // Phase 9: the storm at this point of its life, from src/core/storm (Spec 11)
       const rMaxM = host.params().rMax;
-      const r = stormAt(g, life, preset, baseH, rMaxM);
+      const r = stormAt(g, life, preset, baseH, rMaxM, torPosKm);
       U.uRfd.value = ((g as Partial<SimpleGrowth>).rfd ?? 0) * (1 - g.decay);
       return r;
   };
@@ -854,13 +854,15 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     let area = 0; for (let i = 0; i < pSlot.length; i++) if (pSlot[i]! > 0.3) area += cell;
     return { ...clouds.info(), cpuMs: +cpuMs.toFixed(2), pmax: +pmax.toFixed(2), slot: { max: +smax.toFixed(2), x: sw ? +(sx / sw).toFixed(1) : null, y: sw ? +(sy / sw).toFixed(1) : null, area: +area.toFixed(1) } };
   };
+  /** The sim's tornado offset in the storm frame this frame (km; Spec 11 v2.0), for the rebuild. */
+  let curTorPosKm: [number, number] | undefined;
   /** Rebuild the parcel storm up to minute `min`: its last 40 storm minutes at 6 s steps. */
   const warm = (min: number, torMin: number, baseH: number, torLife: number | null): void => {
     clouds.reset(1);
     // from 40 storm minutes before (before the start, the start's state: the cumulus already there)
     for (let t = min - 40; t < min; t += 0.1) {
       const gt = growthSimple(t, torMin, torLife);
-      const { pm, st } = buildState(gt, gt.life, PRESETS[stormParams.preset], baseH);
+      const { pm, st } = buildState(gt, gt.life, PRESETS[stormParams.preset], baseH, gt.life >= 0.22 ? curTorPosKm : undefined);
       clouds.step(6, { g: gt, st, baseH, wallLower: 1.4 * wallLowerOf(st, gt), flank: pm.flank, precip: pGrid, slot: pSlot });
     }
   };
@@ -914,17 +916,46 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       // the base from the sim's setting: its snapshot keeps the old value until the sim steps (before
       // the life cycle spawns the tornado it doesn't), and the storm was built on a 400 m base
       const cbSet = host.params().cloudBase;
-      const { pm, st } = buildState(g, life, preset, cbSet / 1000);
-
-      // Heading: taken from the tornado's track as it starts, then held (src/sim/stormFrame.ts)
-      const heading = stormHeading.update(tor.velocity, host.params().heading, snap.time);
+      const ss = snap.storm;
+      let heading: number;
+      let O: THREE.Vector3;
+      let torPosKm: [number, number] | undefined;
+      let formO: THREE.Vector3 | null = null;
+      if (ss) {
+        // Spec 11 v2.0: the sim's storm steers the tornado. Its frame turns its motion onto
+        // STORM_MOTION; its origin is the sim's mesocyclone; the tornado is the sim's offset.
+        heading = stormFrameAngle(ss.vel);
+        // In the full life cycle the storm moves all its life: before (and after) the tornado it
+        // is where its steady motion puts it at the storm clock's time.
+        const lc = stormParams.lifecycle;
+        const extraS = lc.on ? lc.min * 60 - (LCS.torStart * 60 + snap.time) : 0;
+        const along = lc.on && lc.phase === "running" ? 0 : extraS;
+        O = new THREE.Vector3(ss.meso.x + ss.vel.x * along, 0, ss.meso.z + ss.vel.z * along);
+        torPosKm = worldToStormKm(ss.offset.x, ss.offset.z, heading);
+        curTorPosKm = torPosKm;
+        // the radar is put down from the storm at tornadogenesis (~50 km away then)
+        formO = new THREE.Vector3(ss.meso.x - ss.vel.x * snap.time, 0, ss.meso.z - ss.vel.z * snap.time);
+      } else {
+        // Heading: taken from the tornado's track as it starts, then held (src/sim/stormFrame.ts)
+        heading = stormHeading.update(tor.velocity, host.params().heading, snap.time);
+        O = new THREE.Vector3();
+      }
+      const { pm, st } = buildState(g, life, preset, cbSet / 1000, torPosKm);
       rot.makeRotationY(heading);
-      // Origin: the tornado sits at the storm-frame tornado position (torPos).
-      const tS = new THREE.Vector3(st.torPos[0] * 1000, 0, -st.torPos[1] * 1000).applyMatrix4(tmp.copy(rot).invert());
-      const O = new THREE.Vector3(tor.center.x - tS.x, 0, tor.center.z - tS.z);
+      if (!ss) {
+        // Origin: the tornado sits at the storm-frame tornado position (torPos).
+        const tS = new THREE.Vector3(st.torPos[0] * 1000, 0, -st.torPos[1] * 1000).applyMatrix4(tmp.copy(rot).invert());
+        O.set(tor.center.x - tS.x, 0, tor.center.z - tS.z);
+      }
       w2s.makeScale(0.001, 0.001, 0.001).multiply(rot).multiply(tmp.makeTranslation(-O.x, 0, -O.z));
       s2w.copy(w2s).invert();
-      if (stormHeading.set)
+      if (formO) {
+        const f2w = new THREE.Matrix4().makeScale(0.001, 0.001, 0.001).multiply(rot).multiply(tmp.makeTranslation(-formO.x, 0, -formO.z)).invert();
+        radarSite.place((e, n) => {
+          const v = new THREE.Vector3(e, 0, -n).applyMatrix4(f2w);
+          return { x: v.x, z: v.z };
+        });
+      } else if (stormHeading.set)
         radarSite.place((e, n) => {
           const v = new THREE.Vector3(e, 0, -n).applyMatrix4(s2w);
           return { x: v.x, z: v.z };

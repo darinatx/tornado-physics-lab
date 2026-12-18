@@ -12,6 +12,8 @@ import { SimHost, SimMirror } from "../../src/sim/simMirror";
 import type { ToHost } from "../../src/sim/simMirror";
 import { initRapier } from "../../src/sim/structureWorld";
 import { defaultParams } from "../../src/sim/types";
+import { stormLife } from "../../src/core/storm/steering";
+import { StormClock } from "../../src/sim/stormClock";
 
 describe("Spec 08 — simulation loop", () => {
   test("SIM-01: same state however elapsed time is split", () => {
@@ -370,5 +372,54 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     expect(mirror.stopped).toBe(true);
     sim.dispose();
     one.dispose();
+  });
+});
+
+describe("Spec 08 v1.12 — the storm in the sim", () => {
+  const ef3 = { ...PRESETS.find((p) => p.id === "ef3-strong")!.params };
+
+  test("SIM-15: the storm's motion, the tornado's offset and its life come from the sim's fixed step, and cross to the mirror", () => {
+    const sim = createSim({ buildings: false, track: "storm" }, 5, ef3);
+    // the snapshot carries the storm, consistent with the tornado
+    for (let i = 0; i < 20; i++) sim.advance(0.25);
+    const s = sim.snapshot;
+    expect(s.storm).toBeDefined();
+    expect(s.tornado.center.x).toBe(s.storm!.meso.x + s.storm!.offset.x);
+    expect(s.tornado.center.z).toBe(s.storm!.meso.z + s.storm!.offset.z);
+    expect(s.storm!.life).toBe(stormLife(s.time, { tUp: ef3.tUp!, tMature: ef3.tMature!, tRope: ef3.tRope! }));
+    // it crosses the worker boundary intact (the snapshot is copied, as the worker posts it)
+    const host = new SimHost(sim, {});
+    const mirror = new SimMirror(() => {});
+    mirror.receive(structuredClone(host.frame()));
+    expect(mirror.snapshot.storm).toEqual(s.storm);
+    // and the renderer's clock reads its life (the mature storm's tornado stage)
+    const clock = new StormClock();
+    const g = clock.step(s.time, s.lifetime, 1 / 60, () => {}, s.storm!.life);
+    expect(g.life).toBe(s.storm!.life);
+  });
+
+  test("SIM-16: a straight track is v1.11's: no storm, heading, speed and turn rate as before", () => {
+    const start = { x: -500, z: 300 };
+    const p = { ...ef3, heading: 30, turnRate: 0 };
+    const a = createSim({ buildings: false, start }, 2, p);
+    const b = createSim({ buildings: false, start, track: "straight" }, 2, p);
+    for (let i = 0; i < 40; i++) {
+      a.advance(0.25);
+      b.advance(0.25);
+    }
+    expect(a.snapshot).toEqual(b.snapshot);
+    expect(a.snapshot.storm).toBeUndefined();
+    // the straight path: start + v·t, exactly as v1.11 stepped it
+    const t = a.snapshot.time;
+    const ang = (30 * Math.PI) / 180;
+    expect(a.snapshot.tornado.center.x).toBeCloseTo(start.x + Math.cos(ang) * p.translationSpeed! * t, 6);
+    expect(a.snapshot.tornado.center.z).toBeCloseTo(start.z - Math.sin(ang) * p.translationSpeed! * t, 6);
+    // a turn rate still curves a straight track; the storm's track ignores it
+    const c = createSim({ buildings: false, start, track: "straight" }, 2, { ...p, turnRate: 0.4 });
+    const d = createSim({ buildings: false, start, track: "storm" }, 2, { ...p, turnRate: 0.4 });
+    const e = createSim({ buildings: false, start, track: "storm" }, 2, { ...p, turnRate: 0 });
+    for (let i = 0; i < 40; i++) [c, d, e].forEach((s) => s.advance(0.25));
+    expect(c.snapshot.tornado.center).not.toEqual(a.snapshot.tornado.center);
+    expect(d.snapshot.tornado.center).toEqual(e.snapshot.tornado.center);
   });
 });

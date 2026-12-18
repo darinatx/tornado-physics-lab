@@ -6,6 +6,7 @@ import type { Phase } from "../core/wind/lifecycle";
 import type { TerrainClass, TornadoState, TunnelFlow } from "../core/wind/types";
 import type { GroundCover, Terrain } from "../core/terrain/roughness";
 import type { HouseSpec, QueuedImpact } from "../core/damage/types";
+import type { Vec2 } from "../core/math/vec";
 import type { DebrisField } from "../core/debris/field";
 import type { Piece } from "../core/debris/piece";
 import type { DetailLaunch } from "./detailZone";
@@ -81,6 +82,20 @@ export interface SimSnapshot {
   readonly damageHistogram: readonly number[];
   /** Debris pool stats (Spec 04). */
   readonly debris: Readonly<DebrisStats>;
+  /** The storm steering the tornado (Spec 11 v2.0, SIM-15); absent on a straight track. */
+  readonly storm?: StormSnapshot;
+}
+
+/** The parent storm's ground state (Spec 11 v2.0). World metres and m/s (x east, z south). */
+export interface StormSnapshot {
+  /** The low-level mesocyclone's ground position. */
+  readonly meso: Vec2;
+  /** The storm's ground velocity (steady: the Direction setting at the preset's speed). */
+  readonly vel: Vec2;
+  /** The tornado's offset from the mesocyclone (center = meso + offset). */
+  readonly offset: Vec2;
+  /** The storm's `life` through the tornado stage (0.22 formation, 0.62 occlusion, 0.9 end). */
+  readonly life: number;
 }
 
 export interface SimConfig {
@@ -101,6 +116,9 @@ export interface SimConfig {
   area?: { x: number; z: number; radius: number };
   /** Validation runs: where the tornado starts (default: its path centered on the origin). */
   start?: { x: number; z: number };
+  /** The tornado's track (Spec 08 v1.12, SIM-16): "storm" (the main sim: the storm steers it,
+   *  Spec 11 v2.0) or "straight" (default: heading, speed and turn rate, as v1.11). */
+  track?: "storm" | "straight";
   /** Validation runs: how many houses the detail zone takes (default DETAIL.maxHouses). */
   detailHouses?: number;
   /** Wind tunnel (Spec 12): these houses instead of the generated town. */

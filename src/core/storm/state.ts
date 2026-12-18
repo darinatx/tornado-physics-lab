@@ -8,8 +8,9 @@ import type { Growth, SimpleGrowth } from "./lifecycle";
 import { STORM_MOTION, stormState, type Preset, type StormState } from "./structure";
 
 /** `life`: the wall cloud/tornado stage 0..1; `baseHKm`: the rain-free base (km); `torRMaxM`: the
- *  sim tornado's core radius (m). */
-export function stormAt(g: Growth, life: number, preset: Preset, baseHKm: number, torRMaxM: number): { pm: Preset; st: StormState } {
+ *  sim tornado's core radius (m); `torPosKm`: the sim's tornado offset in the storm frame (km,
+ *  Spec 11 v2.0), default the storm model's own drift. */
+export function stormAt(g: Growth, life: number, preset: Preset, baseHKm: number, torRMaxM: number, torPosKm?: [number, number]): { pm: Preset; st: StormState } {
   const pm: Preset = {
     ...preset,
     baseH: baseHKm,
@@ -23,7 +24,7 @@ export function stormAt(g: Growth, life: number, preset: Preset, baseHKm: number
     striation: preset.striation * g.mesoK,
     towerScale: preset.towerScale * g.towerK,
   };
-  const st: StormState = stormState(life, pm);
+  const st: StormState = stormState(life, pm, torPosKm);
   // A wall cloud is several times wider than the tornado it makes: it grows with the sim
   // tornado's core radius so the funnel (flaring to ~1.3 R) always fits inside it, with a
   // margin, on the side nearest the tornado (fixed at 2.8 km across, a 500 m wedge's funnel

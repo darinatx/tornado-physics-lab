@@ -6,3 +6,4 @@ export * from "./noise";
 export * from "./lifecycle";
 export * from "./state";
 export * from "./coldPool";
+export * from "./steering";

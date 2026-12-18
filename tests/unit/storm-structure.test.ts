@@ -17,7 +17,9 @@ import type { RenderHook } from "../../src/render/renderer";
 import { radarPixels, RADAR_CENTER, RADAR_SPAN_KM } from "../../src/core/radar";
 import { PRESETS as TORNADO_PRESETS } from "../../src/config/presets";
 import { StormClock } from "../../src/sim/stormClock";
-import { StormHeading } from "../../src/sim/stormFrame";
+import { StormHeading, stormFrameAngle, worldToStormKm } from "../../src/sim/stormFrame";
+import { createSim } from "../../src/sim/loop";
+import { driftVelocity, occlusionK, stormLife } from "../../src/core/storm/steering";
 import {
   coldPool,
   growthSimple,
@@ -30,6 +32,7 @@ import {
   skeleton,
   STORM_MOTION,
   stormAt,
+  stormState,
   windBase,
   type PresetName,
   type StormState,
@@ -675,5 +678,115 @@ describe("Spec 11 v1.6 — grids rebuilt as the cloud moves", () => {
     // pacing off: every frame (or every tier step), as before
     expect(run(30, 1 / 60, 1, false)).toHaveLength(30);
     expect(stormParams.bakePacing).toBe(true);
+  });
+});
+
+describe("Spec 11 v2.0 — the storm steers the tornado", () => {
+  const ef4 = TORNADO_PRESETS.find((p) => p.id === "ef4-wedge")!.params;
+  const run = (seconds: number, extra: Record<string, unknown> = {}) => {
+    const sim = createSim({ buildings: false, track: "storm" }, 7, { ...ef4, heading: 50, ...extra });
+    const snaps = [sim.snapshot];
+    const steps = Math.round(seconds / sim.dt);
+    for (let i = 0; i < steps; i++) {
+      sim.advance(sim.dt);
+      snaps.push(sim.snapshot);
+    }
+    return { sim, snaps };
+  };
+  const timing = { tUp: ef4.tUp!, tMature: ef4.tMature!, tRope: ef4.tRope! };
+  const life = timing.tUp + timing.tMature + timing.tRope;
+  let whole: ReturnType<typeof run> | undefined;
+  /** One whole life on the storm's track, shared by the tests (≈44,000 steps). */
+  const wholeRun = () => (whole ??= run(life));
+
+  test("STORM-12: the storm moves along the Direction setting at the preset's speed, steadily", () => {
+    const { snaps } = wholeRun();
+    const a = (50 * Math.PI) / 180;
+    for (const s of snaps) {
+      expect(s.storm!.vel.x).toBeCloseTo(Math.cos(a) * ef4.translationSpeed!, 12);
+      expect(s.storm!.vel.z).toBeCloseTo(-Math.sin(a) * ef4.translationSpeed!, 12);
+    }
+    // the storm frame turns its motion onto STORM_MOTION
+    const ang = stormFrameAngle(snaps[0]!.storm!.vel);
+    const m = worldToStormKm(snaps[0]!.storm!.vel.x, snaps[0]!.storm!.vel.z, ang);
+    expect(Math.atan2(m[1], m[0])).toBeCloseTo(Math.atan2(STORM_MOTION[1], STORM_MOTION[0]), 12);
+  });
+
+  test("STORM-20: from formation through maturity the tornado moves with the storm, under the wall cloud", () => {
+    const snaps = wholeRun().snaps.filter((s) => s.time <= timing.tUp + timing.tMature);
+    for (const s of snaps) {
+      const st = s.storm!;
+      expect(Math.abs(s.tornado.velocity.x - st.vel.x)).toBeLessThanOrEqual(1e-9 * Math.hypot(st.vel.x, st.vel.z));
+      expect(Math.abs(s.tornado.velocity.z - st.vel.z)).toBeLessThanOrEqual(1e-9 * Math.hypot(st.vel.x, st.vel.z));
+      expect(st.offset.x).toBe(0);
+      expect(st.offset.z).toBe(0);
+      expect(s.tornado.center.x).toBe(st.meso.x + st.offset.x);
+      expect(s.tornado.center.z).toBe(st.meso.z + st.offset.z);
+    }
+  });
+
+  test("STORM-21: in the occlusion the tornado drifts rear-left: a 47° left turn at 85 % speed, smoothly", () => {
+    const { snaps } = wholeRun();
+    const V = ef4.translationSpeed!;
+    for (const s of snaps) {
+      const st = s.storm!;
+      const want = driftVelocity(s.time, timing, { x: st.vel.x / V, z: st.vel.z / V }, V);
+      const rel = { x: s.tornado.velocity.x - st.vel.x, z: s.tornado.velocity.z - st.vel.z };
+      const scale = Math.max(1e-12, Math.hypot(want.x, want.z));
+      if (scale > 1e-9) expect(Math.hypot(rel.x - want.x, rel.z - want.z) / scale).toBeLessThan(1e-6);
+      else expect(Math.hypot(rel.x, rel.z)).toBeLessThan(1e-9);
+    }
+    // once k = 1: the track's turn and speed
+    const late = snaps.find((s) => occlusionK(s.time, timing) === 1)!;
+    const v = late.tornado.velocity;
+    const sv = late.storm!.vel;
+    const turn = (Math.atan2(-v.z, v.x) - Math.atan2(-sv.z, sv.x)) * (180 / Math.PI); // + = left (counter-clockwise from above)
+    expect(turn).toBeGreaterThan(45);
+    expect(turn).toBeLessThan(49);
+    expect(Math.hypot(v.x, v.z) / V).toBeGreaterThan(0.83);
+    expect(Math.hypot(v.x, v.z) / V).toBeLessThan(0.87);
+    // continuous: no jump in position or velocity from one step to the next
+    for (let i = 1; i < snaps.length; i++) {
+      const a = snaps[i - 1]!.tornado;
+      const b = snaps[i]!.tornado;
+      expect(Math.hypot(b.center.x - a.center.x, b.center.z - a.center.z)).toBeLessThan(1.01 * V * (1 / 120) * 1.2 + 1e-9);
+      expect(Math.hypot(b.velocity.x - a.velocity.x, b.velocity.z - a.velocity.z)).toBeLessThan(0.05);
+    }
+  });
+
+  test("STORM-22: one life: the storm's life follows the tornado's, and the drawn tornado is the sim's", () => {
+    expect(stormLife(0, timing)).toBe(0.22);
+    expect(stormLife(timing.tUp + timing.tMature, timing)).toBeCloseTo(0.62, 12);
+    expect(stormLife(life, timing)).toBeCloseTo(0.9, 12);
+    expect(stormLife(life + 100, timing)).toBe(0.9);
+    // monotonic through the tornado
+    let last = -1;
+    for (let t = 0; t <= life; t += 1) {
+      const l = stormLife(t, timing);
+      expect(l).toBeGreaterThanOrEqual(last);
+      last = l;
+    }
+    // the storm frame's drawn tornado sits at the sim's offset (within 1 m)
+    const { snaps } = wholeRun();
+    const s = snaps[snaps.length - 1]!;
+    const st = s.storm!;
+    expect(Math.hypot(st.offset.x, st.offset.z)).toBeGreaterThan(300);
+    const a = stormFrameAngle(st.vel);
+    const km = worldToStormKm(st.offset.x, st.offset.z, a);
+    const back = new THREE.Vector3(km[0] * 1000, 0, -km[1] * 1000).applyMatrix4(new THREE.Matrix4().makeRotationY(a).invert());
+    expect(Math.hypot(st.meso.x + back.x - s.tornado.center.x, st.meso.z + back.z - s.tornado.center.z)).toBeLessThan(1);
+    // and the structure's wall cloud follows it (skeleton takes the sim's offset)
+    expect(stormState(0.8, PRESETS.Classic, km).torPos).toEqual(km);
+    expect(stormState(0.8, PRESETS.Classic, km).sk.wall[0]).toBeCloseTo(0.7 + km[0], 12);
+  });
+
+  test("STORM-23: the storm's track is computed in the sim on its fixed step: the same in any frame chunks", () => {
+    const a = createSim({ buildings: false, track: "storm" }, 3, { ...ef4 });
+    const b = createSim({ buildings: false, track: "storm" }, 3, { ...ef4 });
+    for (let i = 0; i < 16; i++) a.advance(0.25); // (a frame's sim time is capped at maxFrameDt)
+    for (let i = 0; i < 4 * 60; i++) b.advance(1 / 60);
+    expect(a.snapshot.step).toBe(b.snapshot.step);
+    expect(a.snapshot.storm).toEqual(b.snapshot.storm);
+    expect(a.snapshot.tornado.center).toEqual(b.snapshot.tornado.center);
   });
 });

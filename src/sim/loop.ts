@@ -5,6 +5,7 @@ import { DAMAGE_STEP_INTERVAL } from "../config/buildings";
 import { SIM_DEFAULTS } from "../config/sim";
 import { lifecycle, lifetime } from "../core/wind/lifecycle";
 import type { Vec2 } from "../core/math/vec";
+import { driftTotal, driftVelocity, stormLife } from "../core/storm/steering";
 import { createRng } from "./rng";
 import { createWorld } from "./world";
 import { DebrisField } from "../core/debris/field";
@@ -297,6 +298,11 @@ export function createSim(
   let stepCount = 0;
   let headingDeg = params.heading;
   let center: Vec2 = { x: 0, z: 0 };
+  /** Spec 11 v2.0 (SIM-15): on the storm's track, the mesocyclone's ground position and the
+   *  tornado's offset from it (center = meso + offset). */
+  const stormTrack = config.track === "storm" && !config.tunnel;
+  let meso: Vec2 = { x: 0, z: 0 };
+  let offset: Vec2 = { x: 0, z: 0 };
   let acc = 0;
   let timeScale = 1;
   let stopped = false;
@@ -502,18 +508,33 @@ export function createSim(
     // Center the full path on the origin so the whole lifecycle stays on the map.
     const d = headingDir(headingDeg);
     const half = (lifetime(params) * params.translationSpeed) / 2;
+    if (stormTrack) {
+      // the storm's track: its straight run plus the occlusion's left turn (Spec 11 v2.0)
+      const drift = driftTotal(params, d, params.translationSpeed);
+      return { x: -d.x * half - drift.x / 2, z: -d.z * half - drift.z / 2 };
+    }
     return { x: -d.x * half, z: -d.z * half };
+  }
+
+  /** The storm's ground velocity (m/s): the Direction setting at the preset's speed. */
+  function stormVel(): Vec2 {
+    const d = headingDir(headingDeg);
+    return { x: d.x * params.translationSpeed, z: d.z * params.translationSpeed };
   }
 
   function makeSnapshot(): SimSnapshot {
     const t = stepCount * dt;
     const lc = lifecycle(t, params);
     const d = headingDir(headingDeg);
+    // On the storm's track the tornado moves with the storm plus the occlusion drift (Spec 11 v2.0).
+    const sv = stormVel();
+    const drift = stormTrack ? driftVelocity(t, params, d, params.translationSpeed) : { x: 0, z: 0 };
+    const vel = stormTrack ? { x: sv.x + drift.x, z: sv.z + drift.z } : sv;
     const tornado = config.tunnel
       ? tunnelState(config.tunnel(t), params)
       : Object.freeze({
           center: Object.freeze({ x: center.x, z: center.z }),
-          velocity: Object.freeze({ x: d.x * params.translationSpeed, z: d.z * params.translationSpeed }),
+          velocity: Object.freeze(vel),
           vMax: lc.vMax,
           rMax: lc.rMax,
           alpha: params.alpha,
@@ -538,6 +559,7 @@ export function createSim(
       damageHistogram: Object.freeze([...world.histogram]),
       debris: Object.freeze({ ...debris.stats }),
       tornado,
+      ...(stormTrack ? { storm: Object.freeze({ meso: Object.freeze({ ...meso }), vel: Object.freeze(sv), offset: Object.freeze({ ...offset }), life: stormLife(t, params) }) } : {}),
     });
   }
 
@@ -552,11 +574,21 @@ export function createSim(
   function step(): void {
     applyPending();
     const d = headingDir(headingDeg);
-    center = {
-      x: center.x + d.x * params.translationSpeed * dt,
-      z: center.z + d.z * params.translationSpeed * dt,
-    };
-    headingDeg += params.turnRate * dt;
+    if (stormTrack) {
+      // Spec 11 v2.0: the storm moves steadily; the tornado rides it, drifting rear-left in the
+      // occlusion (no turn rate: the curve comes from the storm).
+      const t0 = stepCount * dt;
+      const dv = driftVelocity(t0, params, d, params.translationSpeed);
+      meso = { x: meso.x + d.x * params.translationSpeed * dt, z: meso.z + d.z * params.translationSpeed * dt };
+      offset = { x: offset.x + dv.x * dt, z: offset.z + dv.z * dt };
+      center = { x: meso.x + offset.x, z: meso.z + offset.z };
+    } else {
+      center = {
+        x: center.x + d.x * params.translationSpeed * dt,
+        z: center.z + d.z * params.translationSpeed * dt,
+      };
+      headingDeg += params.turnRate * dt;
+    }
     stepCount++;
     // Roughness follows the buildings as they fail, at fixed sim times (Spec 17).
     if (roughness && params.terrain === "auto" && stepCount % roughnessEvery === 0) roughness.update(world.buildings, track, world.trees?.specs, world.trees?.states);
@@ -713,6 +745,8 @@ export function createSim(
     stopped = false;
     headingDeg = params.heading;
     center = startPosition();
+    meso = { ...center };
+    offset = { x: 0, z: 0 };
     curr = makeSnapshot();
     prev = curr;
     // Houses have stood in the far field while the storm built up: inside pressure starts equal
