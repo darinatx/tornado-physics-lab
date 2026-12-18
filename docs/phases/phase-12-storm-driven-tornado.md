@@ -40,7 +40,7 @@ violent tornado's debris signature on the radar grows and spreads as real ones d
 - [16 — Storm report](../specs/16-storm-report.md) v1.12: RFD damage apart, lofted debris tally,
   the steered track (REP-19 to REP-21)
 - [18 — Benchmark](../specs/18-benchmark.md) v1.5: scenes unchanged; storm winds and lofting on;
-  multi-vortex cost by a wind micro-benchmark
+  both scenes' tornadoes are multi-vortex, so they measure its cost
 
 ## Slices
 
@@ -54,8 +54,9 @@ violent tornado's debris signature on the radar grows and spreads as real ones d
   damage listed apart in the report (REP-19, REP-21). Demo: an EF2–EF3 pass with RFD damage south
   of the track; the report's RFD points.
 - **C — Multi-vortex:** suction vortices in `windAt` (WIND-25 to WIND-29), their seeded state in
-  the sim, the tubes (REND-20), the probe; calibration of S_m1/S_m2 against the presets
-  (WIND-28). Demo: EF5 pass from the chaser view; the ground tracks' streaks (WIND-31).
+  the sim, the tubes (REND-20), the probe; the width-aware swirl and its thresholds
+  checked against the presets (WIND-28). Demo: EF4 wedge and EF5 passes from the chaser view, an
+  EF3 for contrast; the ground tracks' streaks (WIND-31).
 - **D — Debris lofting:** the aloft pool and the storm's winds aloft (DEB-09, DEB-36 to DEB-39,
   STORM-26); drawing aloft and fallout (REND-21); the radar's signature (RADAR-13, BL-038); the
   report's tally (REP-20). Demo: EF4 pass, the radar's CC and reflectivity at 50 and 95 km, debris
@@ -68,7 +69,8 @@ violent tornado's debris signature on the radar grows and spreads as real ones d
 Each slice ends with `npm run bench:ab` against its start commit and `npm run bench` against the
 saved baseline (CLAUDE.md rule 9). Expected costs (to confirm): steering nil; the ground-wind
 grid ~1–3 ms a second plus a bilinear sample per `windAt` (~5 % of a query); suction vortices
-only near the ring (bench scenes unaffected, EF4 single-vortex); aloft pool < 0.05 ms a step.
+only near the ring (both bench scenes are multi-vortex, so they measure it); aloft pool
+< 0.05 ms a step.
 
 ## Exit criteria
 

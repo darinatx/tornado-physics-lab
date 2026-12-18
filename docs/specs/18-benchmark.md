@@ -161,9 +161,9 @@ function budgetUse(r: BenchReport): BudgetUse[];                 // per scene an
 
 *(v1.5, Phase 12)* The two scenes are unchanged (the user fixed them). They keep their straight,
 fixed-start passes (Spec 08, SIM-16) and run with the storm's ground winds and debris lofting on,
-so their cost is measured; their EF4 tornado is single-vortex (WIND-28), so multi-vortex mode's
-cost is measured by a `windAt` micro-benchmark at the EF5 preset (`scripts/bench-wind.ts`),
-reported in the slice notes, not as a scene.
+so their cost is measured. Both tornadoes are multi-vortex (WIND-28: the EF4 wedge fully, 4
+suction vortices; the detail-zone scene's default tornado partly), so the scenes measure
+multi-vortex mode's cost too; no extra benchmark is needed.
 
 ## Simplifications / out of scope
 
@@ -198,7 +198,7 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
-- v1.5 (2026-12-18, Phase 12): the scenes run with the storm's ground winds and lofting on, straight tracks kept; multi-vortex cost by a wind micro-benchmark, not a new scene.
+- v1.5 (2026-12-18, Phase 12): the scenes run with the storm's ground winds and lofting on, straight tracks kept; both scenes' tornadoes are multi-vortex, so the scenes measure its cost.
 
 - v1.4 (2026-12-11): `detail-core` runs the zone's 12 houses (Spec 09 v0.22, the user's choice);
   its numbers before this are for 30.
