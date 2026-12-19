@@ -92,6 +92,8 @@ export interface SimRenderer {
   setDebrisScale(scale: number): void;
   /** Scene exposure multiplier (1 = default). */
   setBrightness(exposure: number): void;
+  /** The inflow's dew-point depression (°C) the funnel condenses from (Spec 06 v1.24, REND-23). */
+  setInflow(dpd: number): void;
   /** Called when the user moves the camera away from following (pan or fly). */
   onCameraMoved(cb: () => void): void;
   /** Where the camera is and the point it looks at (read-only). */
@@ -435,7 +437,7 @@ export function createRenderer(
       }
 
       funnel.mesh.visible = layers.funnel && !steady;
-      if (layers.funnel && !steady) funnel.update(s, curr.cloudBase, t);
+      if (layers.funnel && !steady) funnel.update(s, curr.cloudBase, t, curr.terrain);
 
       // Tracers advance with sim time; a restart (time going backwards) clears them.
       if (!steady) dust.update(t, s, curr.terrain, curr.cloudBase);
@@ -626,6 +628,9 @@ export function createRenderer(
     },
     setDebrisScale(scale) {
       debrisScale = scale;
+    },
+    setInflow(dpd) {
+      funnel.setInflow(dpd);
     },
     setBrightness(exposure) {
       renderer.toneMappingExposure = exposure;

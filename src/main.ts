@@ -96,6 +96,8 @@ const panel = createPanel(sim, (state) => {
   view.setDamageColors(state.damageColors);
   view.setDebrisScale(state.enlargeDebris ? 3 : 1);
   view.setBrightness(state.brightness);
+  view.setInflow(state.inflowDpd);
+  stormParams.inflowDpd = state.inflowDpd;
 }, {
   pickDetailSpot: () => {
     pickingSpot = true;

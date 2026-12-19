@@ -1,5 +1,6 @@
 /** Control panel (Spec 07 v1.3): presets, basic controls, display, run, advanced physics. */
 import GUI from "lil-gui";
+import { RENDER } from "../config/render";
 import type { Controller } from "lil-gui";
 import { DEFAULT_PRESET_ID, PRESETS } from "../config/presets";
 import { TIME_SCALES } from "../config/sim";
@@ -197,6 +198,10 @@ export function createPanel(
     "Scene brightness. Real tornado light is often dim under the storm; raise this to see detail.",
   );
   tip(display.add(state, "funnel").name("Funnel cloud").onChange(emit), "The visible condensation funnel, shaped by the tornado's pressure drop.");
+  tip(
+    display.add(state, "inflowDpd", RENDER.inflowDpd.min, RENDER.inflowDpd.max, RENDER.inflowDpd.step).name("Inflow humidity (°C)").onChange(emit),
+    "Dew-point depression of the air flowing into the tornado: lower is moister. Rain-cooled air near a tornado is nearly saturated (1–3 °C), so it condenses lower than the cloud base, about 125 m per °C, and the funnel reaches further down. Drawing only: it changes no winds or damage.",
+  );
   tip(display.add(state, "tracers").name("Dust").onChange(emit), "Fine dust carried by the wind.");
   tip(
     display.add(state, "debris").name("Flying debris").onChange(emit),

@@ -367,6 +367,7 @@ const TOR_FUNCS = /* glsl */ `
   // at the funnel's heights, 24 per vortex, packed four to a vec4
   uniform float uSubN;
   uniform float uSubRc;
+  uniform float uSubTwist; // REND-25: the tubes' trail, rad per km of height (storm frame)
   uniform vec4 uSub[${TUBE_MAX}];
   uniform vec4 uSubR4[${(TUBE_MAX * TUBE_LEVELS) / 4}];
   float subR(int idx) {
@@ -470,10 +471,14 @@ const TOR_FUNCS = /* glsl */ `
       float fy = clamp(y, 0.0, 1.0) * ${(TUBE_LEVELS - 1).toFixed(1)};
       int j = int(min(floor(fy), ${(TUBE_LEVELS - 2).toFixed(1)}));
       float fj = fy - float(j);
+      // each trails its foot (REND-25): turn the point back by the trail instead of each centre on
+      float tw = uSubTwist * h;
+      float ct = cos(tw), st = sin(tw);
+      vec2 relT = vec2(ct * rel.x + st * rel.y, -st * rel.x + ct * rel.y);
       for (int k = 0; k < ${TUBE_MAX}; k++) {
         if (float(k) >= uSubN) break;
         vec4 sk = uSub[k];
-        float dk = length(rel - sk.xy);
+        float dk = length(relT - sk.xy);
         float rk = mix(subR(k * ${TUBE_LEVELS} + j), subR(k * ${TUBE_LEVELS} + j + 1), fj);
         if (rk > 0.0) {
           float tube = clamp((1.0 - dk / rk) * 2.5, 0.0, 1.0);

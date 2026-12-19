@@ -33,6 +33,15 @@ export const RENDER = {
   labTracerSize: 14,
   /** Ground wind needed to loft dust (m/s). */
   dustLiftSpeed: 25,
+  /** Ground wind above dustLiftSpeed that gives the debris cloud its full strength (m/s): the
+   *  storm view's ramp since Spec 11, now on the ground wind (Spec 06 v1.24). */
+  dustRamp: 35,
+  /** Dew-point depression of the air flowing into the tornado (°C), the Display setting "Inflow
+   *  humidity" (Spec 06 v1.24): rain-cooled inflow near tornadoes is typically 1–3 °C
+   *  (Markowski, Straka & Rasmussen 2002, MWR 130). */
+  inflowDpd: { default: 2, min: 0.5, max: 8, step: 0.5 },
+  /** Lifting condensation level per °C of dew-point depression (m/°C): Espy's rule. */
+  lclPerDpd: 125,
 } as const;
 
 /** Free camera (Spec 06 v1.7). */

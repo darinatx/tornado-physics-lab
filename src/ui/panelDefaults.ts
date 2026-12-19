@@ -1,3 +1,5 @@
+import { RENDER } from "../config/render";
+
 /** Starting state of the control panel's display and run toggles (Spec 07 v1.10, INST-14). */
 export interface PanelState {
   follow: boolean;
@@ -11,6 +13,8 @@ export interface PanelState {
   enlargeDebris: boolean;
   damageColors: boolean;
   brightness: number;
+  /** The inflow's dew-point depression (°C), Spec 06 v1.24 (REND-23). */
+  inflowDpd: number;
   probeHeight: number;
 }
 
@@ -25,5 +29,6 @@ export const DEFAULT_PANEL_STATE: Readonly<PanelState> = {
   enlargeDebris: false,
   damageColors: false,
   brightness: 1,
+  inflowDpd: RENDER.inflowDpd.default,
   probeHeight: 10,
 };

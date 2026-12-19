@@ -6,6 +6,7 @@
 import { MULTI_VORTEX } from "../../config/wind";
 import { subvortexTubeRadius } from "../../core/wind/condensation";
 import type { TornadoState } from "../../core/wind/types";
+import { trailAngle, vortexDust } from "../funnelAir";
 
 /** Heights per tube, as the funnel's radius profile: (j / (LEVELS − 1))·cloud base. */
 export const TUBE_LEVELS = 24;
@@ -22,10 +23,13 @@ export interface TubeInputs {
   radius: Float32Array; // TUBE_MAX·TUBE_LEVELS
   /** r_c (km). */
   core: number;
+  /** REND-25: how far the tubes turn about the axis per km of height (rad, the storm frame's
+   *  angle sense): each trails its foot, carried up by the updraft while the foot orbits. */
+  twist: number;
 }
 
 export function emptyTubes(): TubeInputs {
-  return { n: 0, sub: new Float32Array(4 * TUBE_MAX), radius: new Float32Array(TUBE_MAX * TUBE_LEVELS), core: 0 };
+  return { n: 0, sub: new Float32Array(4 * TUBE_MAX), radius: new Float32Array(TUBE_MAX * TUBE_LEVELS), core: 0, twist: 0 };
 }
 
 /**
@@ -40,9 +44,12 @@ export function tubeInputs(s: TornadoState, parent: TornadoState, H: number, clo
   out.radius.fill(0);
   out.n = 0;
   out.core = 0;
+  out.twist = 0;
   if (!on || !sv || !(sv.weight > 0)) return out;
   out.n = sv.count;
   out.core = sv.coreRadius / 1000;
+  // the storm frame mirrors the world's (x, z) (n = −z′), so the trail turns the other way in it
+  out.twist = -trailAngle(s, 1000);
   const c = Math.cos(heading);
   const sn = Math.sin(heading);
   for (let i = 0; i < sv.count; i++) {
@@ -51,17 +58,36 @@ export function tubeInputs(s: TornadoState, parent: TornadoState, H: number, clo
     out.sub[4 * i] = (x * c + z * sn) / 1000;
     out.sub[4 * i + 1] = -(-x * sn + z * c) / 1000;
     let bottom = Infinity;
+    let first = -1;
+    // up to the condensation level: above it the cloud is the cloud
+    const radiusAt = (z: number) => (z <= H ? subvortexTubeRadius(z, s, i, H, parent) : 0);
     for (let j = 0; j < TUBE_LEVELS; j++) {
       const zj = (j / (TUBE_LEVELS - 1)) * cloudBase;
-      // up to the condensation level: above it the cloud is the cloud
-      const r = zj <= H ? subvortexTubeRadius(zj, s, i, H, parent) : 0;
+      const r = radiusAt(zj);
       out.radius[i * TUBE_LEVELS + j] = r / 1000;
-      if (r > 0) bottom = Math.min(bottom, zj);
+      if (r > 0 && first < 0) first = j;
+    }
+    if (first >= 0) {
+      // REND-22: its tip between the levels (to ~1 mm), the level under it extrapolated to 0 there
+      const z1 = (first / (TUBE_LEVELS - 1)) * cloudBase;
+      bottom = z1;
+      if (first > 0) {
+        const z0 = ((first - 1) / (TUBE_LEVELS - 1)) * cloudBase;
+        let lo = z0;
+        let hi = z1;
+        for (let k = 0; k < 16; k++) {
+          const mid = (lo + hi) / 2;
+          if (radiusAt(mid) > 0) hi = mid;
+          else lo = mid;
+        }
+        bottom = hi;
+        const r1 = out.radius[i * TUBE_LEVELS + first]!;
+        out.radius[i * TUBE_LEVELS + first - 1] = z1 > bottom ? (-r1 * (bottom - z0)) / (z1 - bottom) : 0;
+      }
     }
     // its dust whirl: as the main debris cloud's strength, for the wind on the vortex's outer edge
     // aloft (the parent on the ring plus the vortex), rising to meet its tube
-    const v = s.vMax * (1 - MULTI_VORTEX.share * sv.weight * (1 - sv.strength[i]!));
-    out.sub[4 * i + 2] = Math.min(1, Math.max(0, (v - 25) / 35));
+    out.sub[4 * i + 2] = vortexDust(s, i);
     out.sub[4 * i + 3] = (Number.isFinite(bottom) ? Math.min(bottom + 30, 0.9 * cloudBase) : 4 * sv.coreRadius) / 1000;
   }
   return out;

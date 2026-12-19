@@ -549,10 +549,14 @@ describe("Spec 06 v1.22 — suction-vortex tubes", () => {
       const x = xr * Math.cos(heading) - zr * Math.sin(heading);
       const z = xr * Math.sin(heading) + zr * Math.cos(heading);
       expect(Math.hypot(x - sv.x[i]!, z - sv.z[i]!)).toBeLessThan(1e-3);
-      for (let j = 0; j < TUBE_LEVELS; j++) {
+      const want = (j: number) => {
         const zj = (j / (TUBE_LEVELS - 1)) * CB;
-        const want = zj <= H ? subvortexTubeRadius(zj, s, i, H, parent) / 1000 : 0;
-        expect(out.radius[i * TUBE_LEVELS + j]).toBeCloseTo(want, 6);
+        return zj <= H ? subvortexTubeRadius(zj, s, i, H, parent) / 1000 : 0;
+      };
+      for (let j = 0; j < TUBE_LEVELS; j++) {
+        // (v1.24, REND-22: the level just under the tube's tip carries its radius extrapolated to 0 there)
+        if (want(j) === 0 && j + 1 < TUBE_LEVELS && want(j + 1) > 0) expect(out.radius[i * TUBE_LEVELS + j]).toBeLessThanOrEqual(0);
+        else expect(out.radius[i * TUBE_LEVELS + j]).toBeCloseTo(want(j), 6);
       }
       expect(out.sub[4 * i + 2]).toBeGreaterThan(0); // a violent vortex raises dust
     }
@@ -571,10 +575,14 @@ describe("Spec 06 v1.22 — suction-vortex tubes", () => {
     const { createFunnel } = await import("../../src/render/funnel");
     const { subvortexTubeRadius } = await import("../../src/core/wind/condensation");
     const { interpolateSubvortices } = await import("../../src/render/interpolate");
+    const { funnelAir, trailAngle } = await import("../../src/render/funnelAir");
     const f = createFunnel();
     const s = await vortexState(3);
+    f.setInflow(3);
     f.update(s, CB, 10);
-    const tubes = f.mesh.children as import("three").Mesh[];
+    // (v1.24: drawn from the inflow's air, REND-23, and trailing their feet, REND-25)
+    const air = funnelAir(s, CB, 3);
+    const tubes = f.tubes;
     let shown = 0;
     for (let i = 0; i < tubes.length; i++) {
       const m = tubes[i]!;
@@ -594,9 +602,11 @@ describe("Spec 06 v1.22 — suction-vortex tubes", () => {
         cz += p.getZ(k * 25 + j) / 24;
       }
       const y = p.getY(k * 25);
-      expect(Math.hypot(cx - (s.center.x + s.subvortices.x[i]!), cz - (s.center.z + s.subvortices.z[i]!))).toBeLessThan(0.01);
+      const ta = trailAngle(s, y);
+      const [x0, z0] = [s.subvortices.x[i]!, s.subvortices.z[i]!];
+      expect(Math.hypot(cx - (s.center.x + x0 * Math.cos(ta) - z0 * Math.sin(ta)), cz - (s.center.z + x0 * Math.sin(ta) + z0 * Math.cos(ta)))).toBeLessThan(0.01);
       const r = Math.hypot(p.getX(k * 25) - cx, p.getZ(k * 25) - cz);
-      expect(r).toBeCloseTo(Math.max(subvortexTubeRadius(y, s, i, CB), 0.3), 2);
+      expect(r).toBeCloseTo(Math.max(subvortexTubeRadius(y, s, i, air.level, air.parent), 0.3), 2);
     }
     expect(shown).toBeGreaterThan(0);
     // between steps the vortices turn smoothly: halfway, halfway round, their centres on the orbit
@@ -610,5 +620,209 @@ describe("Spec 06 v1.22 — suction-vortex tubes", () => {
     // with multi-vortex mode off the tubes are hidden
     f.update({ ...s, subvortices: undefined }, CB, 11);
     expect(tubes.every((m) => !m.visible)).toBe(true);
+  });
+});
+
+describe("Spec 06 v1.24 — the funnel's air, the debris cloud and trailing tubes", () => {
+  const vortexState = async (N = 4, orbit = 0.7) => {
+    const { subvortexState } = await import("../../src/core/wind/subvortex");
+    const s = baseState({ vMax: 78, rMax: 350, updraftMax: 40, velocity: { x: 12, z: -6 }, center: { x: 300, z: -200 } });
+    const seed = { phase: 0.4, period: new Float64Array([0.8, 0.9, 1, 1.1, 1.2, 1.3]), strengthPhase: new Float64Array([0, 1, 2, 3, 4, 5]) };
+    return { ...s, subvortices: subvortexState(s, N, orbit, seed)! };
+  };
+  // where the profile, interpolated linearly between its levels as the shader does, first turns positive
+  const zeroCrossing = (p: Float32Array, off: number, n: number, top: number) => {
+    if (p[off]! > 0) return 0;
+    for (let j = 0; j + 1 < n; j++) {
+      const a = p[off + j]!;
+      const b = p[off + j + 1]!;
+      if (a <= 0 && b > 0) return ((j + -a / (b - a)) / (n - 1)) * top;
+    }
+    return Infinity;
+  };
+
+  test("REND-22: the storm view's funnel profile puts the tip at its exact height, so it moves smoothly", async () => {
+    const { funnelAir, stormFunnelProfile } = await import("../../src/render/funnelAir");
+    const top = 1200;
+    const out = new Float32Array(24);
+    let last = Infinity;
+    // a tornado spinning up: the tip comes down a few metres at a time, never a level (~52 m) at once
+    for (let v = 18; v <= 40; v += 0.25) {
+      const air = funnelAir(baseState({ vMax: v, rMax: 120 }), 700, 2);
+      const tip = stormFunnelProfile(out, air, top, 160, 1000, true);
+      expect(tip).toBeCloseTo(funnelBottom(air.parent, air.level), 9);
+      if (tip > 0) {
+        expect(Math.abs(zeroCrossing(out, 0, 24, top) - tip)).toBeLessThan(1);
+        if (Number.isFinite(last)) expect(last - tip).toBeLessThan(15);
+      }
+      last = tip;
+    }
+    expect(last).toBe(0); // and it reaches the ground
+    // the tubes: each one's profile crosses zero at its own tip (found to the metre)
+    const { subvortexTubeRadius } = await import("../../src/core/wind/condensation");
+    const { emptyTubes, tubeInputs, TUBE_LEVELS } = await import("../../src/render/storm/subvortexTubes");
+    const s = await vortexState(4);
+    // (the swirl aloft under a 400 m level, where their tips stand above the ground)
+    const air = { parent: s, level: 400 };
+    const t = tubeInputs(s, air.parent, air.level, 400, 0.9, true, emptyTubes());
+    let checked = 0;
+    for (let i = 0; i < 4; i++) {
+      let z = 0;
+      while (z < air.level && subvortexTubeRadius(z, s, i, air.level, air.parent) === 0) z += 0.25;
+      if (z === 0 || z >= air.level) continue;
+      checked++;
+      expect(Math.abs(zeroCrossing(t.radius, i * TUBE_LEVELS, TUBE_LEVELS, 400) - z)).toBeLessThan(1);
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  test("REND-23: the funnel condenses at the inflow's level, min(H, 125·DPD), from the near-ground swirl", async () => {
+    const { funnelAir, inflowLcl, stormFunnelProfile } = await import("../../src/render/funnelAir");
+    const s = baseState({ vMax: 34, rMax: 110, overshoot: 1.3 });
+    const H = 450;
+    expect(inflowLcl(2)).toBe(250);
+    const air = funnelAir(s, H, 2);
+    expect(air.lcl).toBe(250);
+    expect(air.level).toBe(H);
+    expect({ ...air.parent, vMax: s.vMax }).toEqual(s);
+    // the needed deficit, for the corner-flow swirl, falls from ρ·g·H_f at the ground to 0 at the base
+    const corner = { ...s, vMax: s.vMax * 1.3 };
+    let seen = 0;
+    for (let z = 0; z < H; z += 10) {
+      const r = funnelRadius(z, air.parent, air.level);
+      if (!(r > 0) || !Number.isFinite(r)) continue;
+      seen++;
+      expect(pressureDeficit(r, corner) / (AIR_DENSITY * GRAVITY * 250 * (1 - z / H))).toBeCloseTo(1, 9);
+    }
+    expect(seen).toBeGreaterThan(20);
+    // so the tip is where the ground's air condenses at H_f, scaled up the funnel
+    const tip = funnelBottom(air.parent, air.level);
+    expect(tip).toBeCloseTo(Math.max(0, H * (1 - pressureDeficit(0, corner) / (AIR_DENSITY * GRAVITY * 250))), 6);
+    // moister inflow, lower tip; dry enough, the cloud base's level
+    let prev = -1;
+    for (const dpd of [0.5, 1, 1.5, 2, 2.5, 3, 4]) {
+      const a = funnelAir(s, H, dpd);
+      const tip = funnelBottom(a.parent, a.level);
+      expect(tip).toBeGreaterThanOrEqual(prev);
+      prev = tip;
+    }
+    // dry enough (H_f at the base): the v1.23 rule, the corner-flow swirl under H
+    expect(funnelAir(s, H, H / 125).parent.vMax).toBeCloseTo(s.vMax * 1.3, 12);
+    expect(funnelAir(s, H, 8).lcl).toBe(H);
+    // the plain view draws it: its lowest ring at that tip, its top at the cloud base
+    const { createFunnel } = await import("../../src/render/funnel");
+    const f = createFunnel();
+    f.setInflow(2);
+    f.update(s, H, 5);
+    const p = f.mesh.geometry.getAttribute("position");
+    expect(p.getY(0)).toBeCloseTo(funnelBottom(air.parent, air.level), 3);
+    expect(p.getY(p.count - 1)).toBeCloseTo(H, 3);
+    // the storm view's funnel reaches up to the wall cloud's base whatever H_f is
+    const out = new Float32Array(24);
+    const top = 1200;
+    const wall = 700;
+    stormFunnelProfile(out, funnelAir(s, wall, 1), top, 150, wall + 300, true);
+    for (let j = 0; j < 24; j++) {
+      const z = (j / 23) * top;
+      if (z > 150 && z <= wall) expect(out[j]).toBeGreaterThan(0);
+      if (z > wall + 300) expect(out[j]).toBe(0);
+    }
+  });
+
+  test("REND-24: the debris cloud's strength follows the peak ground wind over the lifting threshold", async () => {
+    const { dustStrength, groundWindPeak } = await import("../../src/render/funnelAir");
+    const terrain = "open" as const;
+    const strength = (v: number) => {
+      const s = baseState({ vMax: v, rMax: 120 });
+      let u = 0;
+      for (const k of [0.6, 0.8, 1])
+        for (let d = 0; d < 8; d++) {
+          const a = (d / 8) * 2 * Math.PI;
+          const w = windAt({ x: s.center.x + k * 120 * Math.cos(a), y: 3, z: s.center.z + k * 120 * Math.sin(a) }, s, terrain);
+          u = Math.max(u, Math.hypot(w.x, w.z));
+        }
+      expect(groundWindPeak(s, terrain)).toBeCloseTo(u, 9);
+      return dustStrength(groundWindPeak(s, terrain));
+    };
+    expect(dustStrength(RENDER.dustLiftSpeed - 1)).toBe(0);
+    expect(dustStrength(RENDER.dustLiftSpeed + RENDER.dustRamp / 2)).toBeCloseTo(0.5, 12);
+    expect(dustStrength(200)).toBe(1);
+    expect(strength(8)).toBe(0);
+    let prev = 0;
+    for (const v of [25, 35, 45, 60]) {
+      const k = strength(v);
+      expect(k).toBeGreaterThanOrEqual(prev);
+      prev = k;
+    }
+    expect(prev).toBeGreaterThan(0.5);
+  });
+
+  test("REND-25: each tube trails its foot by rot·Ω·z / W, in both views", async () => {
+    const { subvortexState } = await import("../../src/core/wind/subvortex");
+    const { trailAngle } = await import("../../src/render/funnelAir");
+    const s = await vortexState(4, 0.7);
+    const sv = s.subvortices;
+    const seed = { phase: 0.4, period: new Float64Array([0.8, 0.9, 1, 1.1, 1.2, 1.3]), strengthPhase: new Float64Array([0, 1, 2, 3, 4, 5]) };
+    // at height z, the tube is where its foot was z / W seconds ago (the updraft carried it up)
+    const z = 300;
+    const earlier = subvortexState(s, 4, 0.7 - sv.omega * (z / s.updraftMax), seed)!;
+    const tw = trailAngle(s, z);
+    for (let i = 0; i < 4; i++) {
+      const x = sv.x[i]! * Math.cos(tw) - sv.z[i]! * Math.sin(tw);
+      const zz = sv.x[i]! * Math.sin(tw) + sv.z[i]! * Math.cos(tw);
+      expect(Math.hypot(x - earlier.x[i]!, zz - earlier.z[i]!)).toBeLessThan(1e-6);
+    }
+    expect(trailAngle({ ...s, rotation: -1 }, z)).toBeCloseTo(-tw, 12);
+    // storm view: the foot turned by the twist (rad per km of height) is the world trail, in its frame
+    const { emptyTubes, tubeInputs } = await import("../../src/render/storm/subvortexTubes");
+    const heading = 0.9;
+    const t = tubeInputs(s, { ...s, vMax: s.vMax * s.overshoot }, 250, 400, heading, true, emptyTubes());
+    const toStorm = (x: number, zz: number) => [(x * Math.cos(heading) + zz * Math.sin(heading)) / 1000, -(-x * Math.sin(heading) + zz * Math.cos(heading)) / 1000];
+    const a = t.twist * (z / 1000);
+    for (let i = 0; i < 4; i++) {
+      const [e, n] = [t.sub[4 * i]!, t.sub[4 * i + 1]!];
+      const want = toStorm(sv.x[i]! * Math.cos(tw) - sv.z[i]! * Math.sin(tw), sv.x[i]! * Math.sin(tw) + sv.z[i]! * Math.cos(tw));
+      expect(Math.hypot(e * Math.cos(a) - n * Math.sin(a) - want[0]!, e * Math.sin(a) + n * Math.cos(a) - want[1]!)).toBeLessThan(1e-6);
+    }
+    // the plain view: each ring of a tube is centred on the trailing position at its height; a dust
+    // whirl stands at each raising vortex's foot
+    const { createFunnel } = await import("../../src/render/funnel");
+    const f = createFunnel();
+    f.setInflow(3);
+    f.update(s, 400, 10);
+    const tubes = f.tubes;
+    let shown = 0;
+    for (let i = 0; i < 4; i++) {
+      const m = tubes[i]!;
+      if (!m.visible) continue;
+      shown++;
+      const p = m.geometry.getAttribute("position");
+      for (const k of [3, 9]) {
+        let cx = 0;
+        let cz = 0;
+        for (let j = 0; j < 24; j++) {
+          cx += p.getX(k * 25 + j) / 24;
+          cz += p.getZ(k * 25 + j) / 24;
+        }
+        const ta = trailAngle(s, p.getY(k * 25));
+        const wx = s.center.x + sv.x[i]! * Math.cos(ta) - sv.z[i]! * Math.sin(ta);
+        const wz = s.center.z + sv.x[i]! * Math.sin(ta) + sv.z[i]! * Math.cos(ta);
+        expect(Math.hypot(cx - wx, cz - wz)).toBeLessThan(0.01);
+      }
+    }
+    expect(shown).toBeGreaterThan(0);
+    const whirls = f.whirls;
+    for (let i = 0; i < 4; i++) {
+      expect(whirls[i]!.visible).toBe(true); // a violent tornado's vortices all raise dust
+      const p = whirls[i]!.geometry.getAttribute("position");
+      let cx = 0;
+      let cz = 0;
+      for (let j = 0; j < 16; j++) {
+        cx += p.getX(j) / 16;
+        cz += p.getZ(j) / 16;
+      }
+      expect(Math.hypot(cx - (s.center.x + sv.x[i]!), cz - (s.center.z + sv.z[i]!))).toBeLessThan(0.01);
+    }
+    for (let i = 4; i < whirls.length; i++) expect(whirls[i]!.visible).toBe(false);
   });
 });

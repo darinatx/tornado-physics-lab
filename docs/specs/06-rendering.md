@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.23) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.24) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -45,6 +45,33 @@ Phase 1 scope:
   The radius is capped at 1.6·R_max, where it blends into the wall cloud. It's drawn as a
   deforming lathe mesh with a shader that streaks and rotates at the real angular rate
   V_max / R_max.
+  *(v1.24)* **The inflow's condensation level.** The air the tornado draws in near the ground
+  is rain-cooled and nearly saturated, so it condenses lower than the cloud base: its lifting
+  condensation level is H_f = min(H, 125 m/°C × DPD) (Espy's rule), where DPD is that air's
+  dew-point depression, the Display setting "Inflow humidity" (default 2 °C, so H_f = 250 m;
+  0.5–8 °C), and H is the cloud base (the storm-off view) or the wall cloud's base (the storm
+  view; the wall cloud is the same moist air, lifted from a deeper layer). The moist air is at
+  the ground and mixes out with height, so the deficit needed to condense falls from the
+  ground's ρ·g·H_f to 0 at the base: both views draw the funnel and the suction-vortex tubes
+  where Δp(r) ≥ ρ·g·H_f·(1 − z/H), with the near-ground swirl V_max·S_peak (the corner flow's
+  overshoot, which the funnel's tip sits in). Since Δp ∝ V², that is the v1.2 rule
+  Δp(r) ≥ ρ·g·(H − z) for the swirl scaled by √(H/H_f): the same smooth funnel shape, joining
+  the base, its tip at H·(1 − Δp_c/(ρ·g·H_f)). At the default, EF3 and stronger funnels reach
+  the ground, an EF2's stops a few tens of metres up and an EF0's about two thirds of the way
+  up, over its dust whirl. This is drawing only: the sim's cloud base (where lofted dust dies)
+  is unchanged.
+  *(v1.24)* In the storm view the funnel's radius goes to the shader as a profile at fixed
+  heights; the level just below the tip carries the radius extrapolated to zero at the tip's
+  exact height, so the tip moves smoothly as the tornado strengthens, not a level at a time.
+  The tubes' profiles do the same at each tube's own tip.
+- **Dust sheath and debris cloud (v1.24):** dirt and debris lofted by the corner flow fill the
+  core below the funnel: a column about the core's width (with a skirt at the ground) rising to
+  meet the funnel's tip in a strong tornado, a low whirl in a weak one. Its strength is the
+  dust-lifting rule's: the peak ground wind at 3 m around the core (24 samples of `windAt` at
+  0.6, 0.8 and 1.0·R_max in 8 directions) over the lifting threshold u_t,
+  clamp((u − u_t) / 35 m/s, 0, 1). The storm view draws it in its volume (Spec 11); the
+  storm-off view as a soft dust shell (one lathe mesh) by the same rule, and a small whirl at
+  each suction vortex's foot.
 - **Dust and debris tracers:** soft particles that follow `windAt` exactly (fine dust tracks
   the air). Dust lifts wherever the ground wind (at 3 m) exceeds the lifting threshold
   u_t = 25 m/s, within the damage range (6·R_max, Spec 03), at the standard dust-emission rate
@@ -214,6 +241,22 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   v3.0) above the cloud base are drawn like flying ones and hidden by the cloud in front of them
   (the storm volume's depth test), and light debris falling out downstream is visible below the
   base. Pieces carried off the map are no longer drawn.
+- **REND-22** *(v1.24)*: The storm view's funnel profile puts the tip at `funnelBottom`'s
+  height: interpolated linearly between its levels it is 0 at the tip (±1 m) and below it, and
+  positive above it, wherever the tip falls between levels, so a tip lowering by a few metres
+  lowers the drawn tip by the same few metres. Each tube's profile does the same at its tip.
+- **REND-23** *(v1.24)*: The inflow condenses at H_f = min(H, 125·DPD): both views draw the
+  funnel and the tubes where the near-ground swirl V_max·S_peak gives Δp(r) ≥
+  ρ·g·H_f·(1 − z/H); a moister inflow (smaller DPD) lowers the tip, and a DPD at or above
+  H / 125 gives v1.23's rule (with that swirl). The storm view's funnel reaches up to the wall
+  cloud's base whatever H_f is.
+- **REND-24** *(v1.24)*: The debris cloud's strength is clamp((u − u_t) / 35, 0, 1) for the peak
+  ground wind u at 3 m around the core: none for a tornado whose ground wind stays under u_t,
+  more for a stronger one; both views take it from the same function.
+- **REND-25** *(v1.24)*: Each suction vortex's tube trails its foot: at height z its centre is
+  the foot's position turned back about the axis by Ω·z / W_max (the updraft carries the tube up
+  while the foot orbits), in both views; the storm-off view draws each vortex's dust whirl at
+  its foot.
 
 ## Simplifications / out of scope
 
@@ -224,6 +267,12 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   the condensation deficit (the parent's varies across the tube by less than its own does). Where
   the parent alone condenses at the vortex's centre, the tube is drawn to its full reach (4·r_c),
   inside the funnel.
+- *(v1.24)* The inflow's moisture is one number (its dew-point depression), the same all round
+  the tornado, and its mixing out with height is linear (the needed deficit falls linearly to
+  the base); the funnel uses the corner flow's swirl at every height (it is wider aloft than
+  the swirl there would give, and capped where it joins the cloud). The debris cloud's shape
+  (width and top) is a drawing rule scaled by the dust-lifting strength, not computed from
+  particle loft. A tube's trail is the updraft's at W_max, the same at every height.
 - Tracers are massless dust. Inertial debris is Spec 04.
 - No buildings in Phase 1.
 - Visual checks (does it look right, frame rate) are demo checklist items, not unit tests.
@@ -270,7 +319,31 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    In the storm-off view the tubes are meshes (24 rings × 24 segments each) under the funnel; in
    the storm view, rays through the volume test each tube's radius at their height.
 
+8. **The funnel condenses at the inflow's level (v1.24):** at the user's request (most funnels
+   stopped well short of the ground). Rain-cooled inflow near a tornado typically has a
+   dew-point depression of 1–3 °C (Markowski et al. 2002), an LCL of 125–375 m, well under the
+   ambient base; 2 °C puts the weak tornadoes' tips partway down and the strong ones on the
+   ground, as observed. The corner-flow swirl, already the storm view's, now draws both views,
+   so the same tornado has the same funnel in each. Condensing everything above H_f (a first
+   try) made a straight-sided column at the cap from H_f up to the base, a box under a high
+   base; the needed deficit falling to 0 at the base instead keeps the physical ends (the tip's
+   air condenses at H_f, the funnel joins the cloud at H) and the funnel's smooth shape.
+9. **Exact tip height in the storm profile (v1.24):** found by the user: the tip came down in
+   ~50 m steps (one profile level at a 1.2 km base). Extrapolating the level below the tip to
+   zero at the tip costs nothing and keeps the 24-level profile.
+10. **Dust strength from the ground wind (v1.24):** the dust lifts by the ground wind (the
+   tracers' rule), not the swirl aloft, so the sheath and the tracers agree on when dust lifts.
+11. **Trailing tubes (v1.24):** at the user's request (the tubes were straight pipes). A tube's
+   air rises at about W_max while its foot orbits at Ω, so it trails in a helix, as photographed
+   multi-vortex tornadoes and laboratory vortices show (a twist of ~1 rad over 400 m for the
+   EF4 preset). Cost: a rotation per vortex in the tornado's density bake, nothing per ray.
+
 ## Changelog
+
+- v1.24 (2026-12-18, Phase 12): the inflow's condensation level (Inflow humidity, H_f =
+  min(H, 125·DPD), the needed deficit ρ·g·H_f·(1 − z/H), near-ground swirl in both views); exact tip heights in the storm profile;
+  the debris cloud's strength from the ground wind and a dust shell in the storm-off view;
+  trailing suction-vortex tubes with dust whirls at their feet (REND-22..25). Approved.
 
 - v1.23 (2026-12-18, Phase 12 slice C): REND-20 as built: the funnel and the tubes from Spec 01
   v3.1's deficit (the parent's weakened swirl, each vortex's own, its reach 4·r_c); the interface

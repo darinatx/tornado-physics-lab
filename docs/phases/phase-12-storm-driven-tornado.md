@@ -33,7 +33,9 @@ violent tornado's debris signature on the radar grows and spreads as real ones d
   STORM-25, STORM-27); winds aloft (STORM-26)
 - [04 — Debris](../specs/04-debris.md) v3.0: the aloft pool (DEB-09, DEB-36 to DEB-40, DEB-16)
 - [20 — Radar](../specs/20-radar.md) v1.5: the debris signature with lofted debris (RADAR-13)
-- [06 — Rendering](../specs/06-rendering.md) v1.22: suction-vortex tubes, debris aloft (REND-20, REND-21)
+- [06 — Rendering](../specs/06-rendering.md) v1.24: suction-vortex tubes, debris aloft (REND-20, REND-21);
+  the tornado's look before slice D: the inflow's condensation level, smooth tip, dust sheath,
+  trailing tubes (REND-22 to REND-25)
 - [07 — Instruments](../specs/07-instruments.md) v1.22: Direction = storm motion, Turn rate
   removed, probe readouts (INST-21, INST-22)
 - [08 — Sim loop](../specs/08-sim-loop.md) v1.12: the storm in the sim, track modes (SIM-15, SIM-16)
@@ -80,6 +82,7 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 - [x] Slice A: STORM-12, STORM-20 to STORM-23, SIM-15, SIM-16, INST-21 pass (2026-12-18); demo reviewed (2026-12-18)
 - [x] Slice B: STORM-24, STORM-25, STORM-28, STORM-29, WIND-30, INST-22, REP-19, REP-21, DMG-17 pass (2026-12-18); demo reviewed (2026-12-18)
 - [ ] Slice C: WIND-25 to WIND-29, WIND-32, REND-20, INST-22's vortex part, REP-22, TREE-10 and TERR-15 with vortices, TERR-26 pass (2026-12-18); demo reviewed
+- [ ] The tornado's look (user's request before slice D): REND-22 to REND-25 pass (2026-12-18); demo reviewed
 - [ ] Slice D: DEB-09, DEB-36 to DEB-39, STORM-26, REND-21, RADAR-13, REP-20 pass; demo reviewed
 - [ ] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
       accepted by the user
@@ -370,6 +373,35 @@ Measured for the slice as committed:
 - The ground track's peaks swing along the path, 56–72 m/s 140 m off its centre, about every
   275 m: the spacing four vortices orbiting at that rate leave at 15 m/s.
 - No console errors.
+
+### The tornado's look (2026-12-18, before slice D)
+
+At the user's request: most funnels stopped well short of the ground, the funnel came down in
+jumps, and the suction vortices were straight, uniform pipes that stood out, with clean ground at
+their feet. Render-side only (`src/render`): no sim or core code changed, so the sim bench
+doesn't apply; the user asked for no long benchmark runs.
+- **The inflow's condensation level (REND-23):** a Display setting, Inflow humidity (the
+  inflow's dew-point depression, default 2 °C → it condenses at 250 m). The needed deficit falls
+  from ρ·g·H_f at the ground to 0 at the base, with the corner-flow swirl in both views. Tips at
+  the default (no vortices): EF0 ~2/3 of the way up, EF1 ~1/2, EF2 a few tens of metres, EF3–EF5
+  on the ground. In the storm view the EF2 tip is 70 m (wall cloud at 700 m); the EF4 is on
+  the ground with its vortices inside its column.
+  A first try condensed everything above H_f; it made a straight column from 250 m up to a
+  1.2 km base in the storm-off view and was replaced (Spec 06 decision 8).
+- **Smooth descent (REND-22):** the storm view's profile has 24 fixed levels (~52 m apart under
+  a 1.2 km base) and zeroed every level under the tip, so the drawn tip jumped a level at a
+  time. The level under the tip now carries the radius extrapolated to 0 at the exact tip; the
+  tubes do the same. In the app the tip comes down a metre at a time.
+- **Dust sheath (REND-24):** the debris cloud's strength now comes from the ground wind at 3 m
+  (the tracers' lifting rule) in both views; the storm-off view gains a dust shell (one lathe
+  mesh) and a whirl at each vortex's foot.
+- **Trailing tubes (REND-25):** each tube trails its foot by Ω·z/W_max (a twist of ~1 rad over
+  400 m for the EF4), in both views.
+- **Cost:** CPU stays at 0.09 ms for the storm layer's state stage, which now holds the tip
+  profiles, the tubes and the 24 ground-wind samples. The storm view (EF4 mature, vortices on,
+  pane visible) runs at a median frame of 8.4 ms, the display's 120 Hz. One check, no bench
+  runs.
+- `verify:fast`: 411 unit tests pass.
 
 ## Retro and simplifications
 
