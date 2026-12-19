@@ -504,6 +504,13 @@ doesn't apply; the user asked for no long benchmark runs.
   place, reaches 80 m into its tube (the column's own rule) and adds to the column. In the app,
   side-on at 700 m to an EF4 vortex at 0.95: a dust bulge stands out of the base's debris cloud
   on its side. Cost: one distance per whirl sample.
+- **Scour depth drawn (user: "am I supposed to see marks where the vortices were?"; Spec 19
+  v1.2, TERR-23, decision 7):** the track records each vortex's loop (peaks 60–68 m/s against
+  50–56 beside it, a third more dose where it crosses the core), but past the stripped dose the
+  ground drew one brown. Now the soil darkens with the dose up to the bare dose (40%). From
+  above, the core's middle is darkest and the loops add darker bands to it; they don't stand out
+  as clean loops. Crop shredding toward straw was tried for the loops beside the core and
+  dropped: the cells' ±20% strength patches drew blotches. Cost: none.
 
 ## Retro and simplifications
 

@@ -1,6 +1,6 @@
 # Spec 19 — Ground Damage Tracks
 
-Status: Approved (v1.1) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices). Requested by the user 2026-11-26 (designed in another
+Status: Approved (v1.2) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn). Requested by the user 2026-11-26 (designed in another
 session). Technical choices are made below (CLAUDE.md rule 1). Extends Spec 17: the track is
 part of the ground cover and feeds the roughness field.
 
@@ -118,6 +118,12 @@ per cell, not the states, so transitions follow each cell's own strength:
 - **soil showing:** rises smoothly with the dose against the cell's own erodibility (from 25%
   of the thinning dose to the bare-soil dose), so a scoured core fades out through a fringe of
   thinned, part-exposed ground; toward soil colour with slight patch variation;
+- **scour depth** *(v1.2)*: past the stripped dose the soil darkens with the dose, up to 40% at
+  the bare-soil dose (both against the cell's own erodibility, smooth in the dose's logarithm):
+  the dose is how much soil the wind has taken, and deeper scour strips the crop residue and the
+  dry surface and bares the darker, moister soil under it. So the extra scour of a suction
+  vortex's pass draws its loop darker across a scoured path, where v1.1 drew the whole path the
+  same brown once it was stripped;
 - **marks:** darken toward dark soil, at most 55%.
 
 Marks stay for the rest of the run. The track darkens where the storm strengthens and fades
@@ -200,7 +206,10 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
   their paths, at the pieces' positions; slower landings leave none.
 - **TERR-23**: Drawing: the renderer only reads the track; ground the core has left behind
   keeps its marks unchanged; lodged cells carry their stored direction to the shader; scoured
-  cells shade toward soil in stage order.
+  cells shade toward soil in stage order. *(v1.2)* Past the stripped dose the soil darkens
+  steadily with the dose up to the bare-soil dose (none before, the most after), so a suction
+  vortex's loop in an EF4 path (dose 3.8 against 2.8 beside it, as measured) draws at least 8%
+  darker.
 - **TERR-24**: Cost: in the `ef4-town` bench scene's approach window the track's updates take
   ≤ 3.5% of the physics step (confirmed with `npm run bench` at the slice's benchmark run).
 - **TERR-26** *(v1.1)*: With suction vortices, each cell's peak is within 2 % of the peak of its
@@ -241,7 +250,26 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    have moved (half the 8 m lattice), not every damage step: finer sampling in time than the
    lattice resolves in space buys nothing, and at ~10 Hz they cost a third of 30 Hz.
 
+7. **Scour depth drawn (v1.2).** Found by the user (no suction-vortex loops to be seen on an EF4
+   path). The track records them: each vortex left a swath 20–40 m wide sweeping across the
+   path's left side, with peaks of 60–68 m/s against 50–56 m/s beside it. Where a loop crosses
+   the scoured core it has about a third more dose (3.8 against 2.8 on one, 7.5 against 3.6 on
+   another), but past the stripped dose v1.1 drew every cell the same brown, so a loop showed only
+   as a few bare patches and a ragged hook at the core's edge. Drawing the dose between the
+   stripped and bare thresholds as darkening shows what the sim computed, how deep the wind
+   scoured; no new state or threshold. In the app the deepest scour runs down the core's middle,
+   so the loops add darker bands on that gradient rather than standing out on their own. Tried
+   and not taken: drawing crops past their snapping threshold toward straw (shredded) up to 1.4
+   times it, for the loops beside the core: the cells' ±20% strength patches (~24 m) are as large
+   as a vortex's extra wind, so it drew blotches, not loops. Cost: none (the texel's soil channel
+   carries the dose's position on the same log scale, and the shader derives both the soil
+   amount and the darkening from it).
+
 ## Changelog
+
+- v1.2 (2026-12-19, Phase 12): scour depth drawn: past the stripped dose the soil darkens with
+  the dose, up to 40% at the bare dose (TERR-23, decision 7), so a suction vortex's extra scour
+  shows across a scoured path.
 
 - v1.1 (2026-12-18, Phase 12 slice C): suction vortices: extra passes round each vortex as it
   sweeps, cells' dose stamps, the bound with the vortices (TERR-15, TERR-26). Approved.

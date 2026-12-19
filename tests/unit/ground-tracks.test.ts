@@ -11,7 +11,7 @@ import { windAt } from "../../src/core/wind/windField";
 import { GroundTrack, TRACK_STATE, scourRate, stateFor } from "../../src/sim/groundTrack";
 import { createSim } from "../../src/sim/loop";
 import type { TornadoParams } from "../../src/sim/types";
-import { trackTexels, TRACK_COLOR } from "../../src/render/groundTrackLayer";
+import { soilShade, trackTexels, TrackLayer, TRACK_COLOR, SCOUR_STRIPPED } from "../../src/render/groundTrackLayer";
 import { hspeed } from "../helpers";
 
 const FARM = { base: "farmland" as const, rects: [] };
@@ -286,6 +286,40 @@ describe("Spec 19 — ground damage tracks", () => {
     while (sim.time < t0 + 20) sim.advance(1 / 30);
     for (const [x, v] of before) expect([...x.state, ...x.mark].join(",")).toBe(v);
   }, 120000);
+
+  test("TERR-23: past the stripped dose the soil darkens with the dose up to the bare dose, so a suction vortex's loop draws darker (v1.2)", () => {
+    const D = TRACK.dose;
+    // one cell with the given dose, peak, strengths and cover, as the track stores it
+    const cell = (dose: number, ks: number, peak = 60, kv = 1, cover = 0) =>
+      ({ ti: 0, tj: 0, peak: new Float32Array([peak]), dir: new Uint8Array([0]), dose: new Float32Array([dose]), state: new Uint8Array([5]), mark: new Uint8Array([0]), cover: new Uint8Array([cover]), blockMin: new Float32Array(64), kv: new Float32Array([kv]), ks: new Float32Array([ks]), version: 0 }) as unknown as Parameters<typeof trackTexels>[0];
+    const shade = (dose: number, ks: number) => soilShade(trackTexels(cell(dose, ks))[3]! / 255);
+    const sm = (a: number, b: number, x: number) => {
+      const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    for (const ks of [0.8, 1, 1.2]) {
+      let prev = -1;
+      for (let lnD = Math.log(0.05); lnD < Math.log(20); lnD += 0.02) {
+        const dose = Math.exp(lnD);
+        const { soil, dark } = shade(dose, ks);
+        // the soil showing is v1.1's (to the texel's 8 bits)
+        expect(Math.abs(soil - sm(Math.log(0.25 * D.thinned * ks), Math.log(D.bare * ks), lnD))).toBeLessThan(0.012);
+        // no darkening up to the stripped dose, the most from the bare dose, steady between
+        if (dose <= D.stripped * ks) expect(dark).toBeLessThan(0.002);
+        if (dose >= D.bare * ks) expect(dark).toBeCloseTo(TRACK_COLOR.scourDark, 9);
+        expect(dark).toBeGreaterThanOrEqual(prev - 1e-9);
+        prev = dark;
+      }
+    }
+    // the loop an EF4's suction vortex scoured across its path (measured: dose 3.8 against 2.8
+    // beside it) draws at least 8% darker
+    expect((1 - shade(3.8, 1).dark) / (1 - shade(2.8, 1).dark)).toBeLessThan(0.92);
+    // no darkening where only vegetation is gone
+    expect(shade(0, 1)).toEqual({ soil: 0, dark: 0 });
+    // the shader draws the same: its stripped point and darkening are these
+    expect(TrackLayer.glslHead).toContain(`smoothstep(${SCOUR_STRIPPED.toFixed(4)}, 1.0, t.a)`);
+    expect(TrackLayer.glslHead).toContain(`${TRACK_COLOR.scourDark.toFixed(3)} *`);
+  });
 
   test("TERR-24: the track costs ≤ 3.5% of the physics step (EF4 town scene's window)", async () => {
     const { BENCH_SCENES, sceneStart } = await import("../../src/bench/bench");

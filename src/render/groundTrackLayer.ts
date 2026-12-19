@@ -24,6 +24,10 @@ export const TRACK_COLOR = {
   lawnPaleColor: "#a6ad72",
   /** Darkest a debris mark draws (fraction toward the mark colour). */
   markMax: 0.55,
+  /** v1.2 scour depth: how much darker the soil draws at the bare-soil dose than at the stripped
+   *  dose (fraction): deeper scour strips the crop residue and the dry surface and bares the
+   *  darker, moister soil under it; less than a debris mark's darkest. */
+  scourDark: 0.4,
   soilColor: "#5d4733",
   strawColor: "#b9a46c",
   markColor: "#33261a",
@@ -34,28 +38,41 @@ const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+// Soil starts to show at a quarter of the thinning dose (the fringe of thinned, part-exposed
+// ground around a scoured core) and is all bare at the bare-soil dose.
+const LN_THIN = Math.log(0.25 * TRACK.dose.thinned);
+const LN_BARE = Math.log(TRACK.dose.bare);
+/** Where the stripped dose falls on the texel's scour scale (the same for every cell: its
+ *  erodibility shifts both ends of the log scale alike). */
+export const SCOUR_STRIPPED = (Math.log(TRACK.dose.stripped) - LN_THIN) / (LN_BARE - LN_THIN);
+
 /**
  * One tile's texels, RGBA per cell: R = how flattened (0–255, from just below the cell's own
- * lodging threshold), G = direction (0–255), B = mark, A = how much soil shows (0–255, from its
- * dose against its own erodibility). Continuous, so edges follow each cell's own strength.
+ * lodging threshold), G = direction (0–255), B = mark, A = how far scoured (0–255: the dose's
+ * logarithm from a quarter of the thinning dose to the bare dose, against the cell's own
+ * erodibility; `soilShade` draws it). Continuous, so edges follow each cell's own strength.
  */
 export function trackTexels(t: TrackTile, out = new Uint8Array(t.state.length * 4)): Uint8Array {
-  // Soil starts to show at a quarter of the thinning dose: the fringe of thinned, part-exposed
-  // ground around a scoured core.
-  const lnThin = Math.log(0.25 * TRACK.dose.thinned);
-  const lnBare = Math.log(TRACK.dose.bare);
   for (let c = 0; c < t.state.length; c++) {
     const k = { kv: t.kv[c]!, ks: t.ks[c]! };
     const thr = (t.cover[c] === 1 ? TRACK.lawnFlatten : TRACK.cropLodge) * k.kv;
     const flat = t.cover[c] === 2 ? 0 : smooth(0.85, 1.35, t.peak[c]! / thr);
     const dose = t.dose[c]!;
-    const soil = dose > 0 ? smooth(lnThin + Math.log(k.ks), lnBare + Math.log(k.ks), Math.log(dose)) : 0;
+    const lnKs = Math.log(k.ks);
+    const scour = dose > 0 ? Math.min(1, Math.max(0, (Math.log(dose) - LN_THIN - lnKs) / (LN_BARE - LN_THIN))) : 0;
     out[c * 4] = Math.round(flat * 255);
     out[c * 4 + 1] = t.dir[c]!;
     out[c * 4 + 2] = t.mark[c]!;
-    out[c * 4 + 3] = Math.round(soil * 255);
+    out[c * 4 + 3] = Math.round(scour * 255);
   }
   return out;
+}
+
+/** Spec 19 (TERR-23): how a cell scoured `x` of the way (its texel's A / 255) is drawn: the soil
+ *  showing (smooth over the whole scale) and, past the stripped dose, its darkening with depth
+ *  (v1.2, up to scourDark at the bare dose). The ground shader's are these. */
+export function soilShade(x: number): { soil: number; dark: number } {
+  return { soil: smooth(0, 1, x), dark: TRACK_COLOR.scourDark * smooth(SCOUR_STRIPPED, 1, x) };
 }
 
 const ROW = 1024;
@@ -182,8 +199,10 @@ vec3 trackTint(vec3 base, vec2 wxz, float lawn) {
     float mott = trackHash(floor(wxz / 6.0));
     c = mix(c, vec3(${hexVec(TRACK_COLOR.strawColor)}), ${TRACK_COLOR.straw.toFixed(3)} * smoothstep(0.75, 1.0, lay) * mott * (1.0 - lawn));
   }
-  // Soil showing through, with a little patch-to-patch variation in its colour.
-  c = mix(c, vec3(${hexVec(TRACK_COLOR.soilColor)}) * (0.9 + 0.2 * trackHash(floor(wxz / 4.0))), t.a * 0.95);
+  // Soil showing through, with a little patch-to-patch variation in its colour, darker the
+  // deeper it is scoured past the stripped dose (v1.2; soilShade).
+  float deep = ${TRACK_COLOR.scourDark.toFixed(3)} * smoothstep(${SCOUR_STRIPPED.toFixed(4)}, 1.0, t.a);
+  c = mix(c, vec3(${hexVec(TRACK_COLOR.soilColor)}) * (0.9 + 0.2 * trackHash(floor(wxz / 4.0))) * (1.0 - deep), smoothstep(0.0, 1.0, t.a) * 0.95);
   c = mix(c, vec3(${hexVec(TRACK_COLOR.markColor)}), min(t.b * 2.0, ${TRACK_COLOR.markMax.toFixed(2)}));
   return c;
 }`;
