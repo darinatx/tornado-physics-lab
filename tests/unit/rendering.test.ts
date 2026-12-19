@@ -532,12 +532,13 @@ describe("Spec 06 v1.22 — suction-vortex tubes", () => {
   test("REND-20: the storm volume draws the tubes from that rule, round the vortices in its frame; none with multi-vortex mode off", async () => {
     const { subvortexTubeRadius, funnelRadius } = await import("../../src/core/wind/condensation");
     const { emptyTubes, tubeInputs, TUBE_LEVELS } = await import("../../src/render/storm/subvortexTubes");
+    const { profileHeight } = await import("../../src/render/funnelAir");
     const s = await vortexState(4);
     const sv = s.subvortices;
     const heading = 0.9;
     const H = CB - 120;
     const parent = { ...s, vMax: s.vMax * s.overshoot };
-    const out = tubeInputs(s, parent, H, CB, heading, true, emptyTubes());
+    const out = tubeInputs(s, parent, H, 0, CB, heading, true, emptyTubes());
     expect(out.n).toBe(4);
     expect(out.core).toBeCloseTo(sv.coreRadius / 1000, 9);
     for (let i = 0; i < 4; i++) {
@@ -550,7 +551,7 @@ describe("Spec 06 v1.22 — suction-vortex tubes", () => {
       const z = xr * Math.sin(heading) + zr * Math.cos(heading);
       expect(Math.hypot(x - sv.x[i]!, z - sv.z[i]!)).toBeLessThan(1e-3);
       const want = (j: number) => {
-        const zj = (j / (TUBE_LEVELS - 1)) * CB;
+        const zj = profileHeight(j, TUBE_LEVELS, 0, CB); // (v1.26, REND-29)
         return zj <= H ? subvortexTubeRadius(zj, s, i, H, parent) / 1000 : 0;
       };
       for (let j = 0; j < TUBE_LEVELS; j++) {
@@ -564,11 +565,35 @@ describe("Spec 06 v1.22 — suction-vortex tubes", () => {
     const off = { ...s, subvortices: undefined };
     const zero = { ...s, subvortices: { ...sv, weight: 0 } };
     for (const o of [off, zero]) {
-      const none = tubeInputs(o, o, H, CB, heading, true, emptyTubes());
+      const none = tubeInputs(o, o, H, 0, CB, heading, true, emptyTubes());
       expect(none.n).toBe(0);
       expect([...none.radius].every((v) => v === 0)).toBe(true);
     }
     for (let z = 0; z <= CB; z += 5) expect(funnelRadius(z, zero, CB)).toBe(funnelRadius(z, off, CB));
+    // v1.26: with the drawn funnel's reach, the tubes see the parent's deficit through its easing:
+    // where the parent alone condenses past a tube's outer edge, the tube stays inside the drawn funnel
+    const { tubeStretch } = await import("../../src/render/storm/subvortexTubes");
+    const { flareRadius } = await import("../../src/render/funnelAir");
+    const { condensationDeficit: need } = await import("../../src/core/wind/condensation");
+    const { pressureDeficit } = await import("../../src/core/wind/pressure");
+    const { MULTI_VORTEX } = await import("../../src/config/wind");
+    const cap = 2 * s.rMax; // (room for a tube inside it: orbit + 4·r_c < cap)
+    const eased = tubeInputs(s, parent, H, 0, CB, heading, true, emptyTubes(), cap);
+    let inside = 0;
+    for (let i = 0; i < 4; i++)
+      for (let j = 0; j < TUBE_LEVELS; j++) {
+        const zj = profileHeight(j, TUBE_LEVELS, 0, CB);
+        if (zj > H) continue;
+        const k = tubeStretch(zj, parent, H, cap);
+        const r = subvortexTubeRadius(zj, s, i, H, parent, k);
+        const got = eased.radius[i * TUBE_LEVELS + j]!;
+        if (!(r === 0 && got <= 0)) expect(got).toBeCloseTo(r / 1000, 6);
+        if (pressureDeficit((sv.orbitRadius + MULTI_VORTEX.taperEnd * sv.coreRadius) * k, parent, zj) >= need(zj, H)) {
+          inside++;
+          expect(sv.orbitRadius + r).toBeLessThanOrEqual(flareRadius(funnelRadius(zj, parent, H), cap) + 1e-6);
+        }
+      }
+    expect(inside).toBeGreaterThan(0);
   });
 
   test("REND-20: the plain view's tubes stand round the vortices at the rule's radius and orbit with them", async () => {
@@ -630,30 +655,33 @@ describe("Spec 06 v1.24 — the funnel's air, the debris cloud and trailing tube
     const seed = { phase: 0.4, period: new Float64Array([0.8, 0.9, 1, 1.1, 1.2, 1.3]), strengthPhase: new Float64Array([0, 1, 2, 3, 4, 5]) };
     return { ...s, subvortices: subvortexState(s, N, orbit, seed)! };
   };
-  // where the profile, interpolated linearly between its levels as the shader does, first turns positive
-  const zeroCrossing = (p: Float32Array, off: number, n: number, top: number) => {
-    if (p[off]! > 0) return 0;
+  // where the profile, interpolated linearly between its levels as the shader does (v1.26: at
+  // heights z0 + (z1 − z0)·(j/(n−1))², REND-29), first turns positive
+  const zeroCrossing = (p: Float32Array, off: number, n: number, z0: number, z1: number) => {
+    if (p[off]! > 0) return z0;
     for (let j = 0; j + 1 < n; j++) {
       const a = p[off + j]!;
       const b = p[off + j + 1]!;
-      if (a <= 0 && b > 0) return ((j + -a / (b - a)) / (n - 1)) * top;
+      if (a <= 0 && b > 0) return z0 + (z1 - z0) * ((j + -a / (b - a)) / (n - 1)) ** 2;
     }
     return Infinity;
   };
 
   test("REND-22: the storm view's funnel profile puts the tip at its exact height, so it moves smoothly", async () => {
     const { funnelAir, stormFunnelProfile } = await import("../../src/render/funnelAir");
-    const top = 1200;
     const out = new Float32Array(24);
     let last = Infinity;
-    // a tornado spinning up: the tip comes down a few metres at a time, never a level (~52 m) at once
+    // a tornado spinning up: the tip comes down a few metres at a time, never a level at once,
+    // with the profile's heights from the ground (the tip between them) or from the tip itself
     for (let v = 18; v <= 40; v += 0.25) {
       const air = funnelAir(baseState({ vMax: v, rMax: 120 }), 700, 2);
-      const tip = stormFunnelProfile(out, air, top, 160, 1000, true);
+      const tip = stormFunnelProfile(out, air, 0, 800, 160, true);
       expect(tip).toBeCloseTo(funnelBottom(air.parent, air.level), 9);
       if (tip > 0) {
-        expect(Math.abs(zeroCrossing(out, 0, 24, top) - tip)).toBeLessThan(1);
+        expect(Math.abs(zeroCrossing(out, 0, 24, 0, 800) - tip)).toBeLessThan(1);
         if (Number.isFinite(last)) expect(last - tip).toBeLessThan(15);
+        stormFunnelProfile(out, air, tip, 800, 160, true);
+        expect(Math.abs(zeroCrossing(out, 0, 24, tip, 800) - tip)).toBeLessThan(1);
       }
       last = tip;
     }
@@ -664,14 +692,14 @@ describe("Spec 06 v1.24 — the funnel's air, the debris cloud and trailing tube
     const s = await vortexState(4);
     // (the swirl aloft under a 400 m level, where their tips stand above the ground)
     const air = { parent: s, level: 400 };
-    const t = tubeInputs(s, air.parent, air.level, 400, 0.9, true, emptyTubes());
+    const t = tubeInputs(s, air.parent, air.level, 0, 400, 0.9, true, emptyTubes());
     let checked = 0;
     for (let i = 0; i < 4; i++) {
       let z = 0;
       while (z < air.level && subvortexTubeRadius(z, s, i, air.level, air.parent) === 0) z += 0.25;
       if (z === 0 || z >= air.level) continue;
       checked++;
-      expect(Math.abs(zeroCrossing(t.radius, i * TUBE_LEVELS, TUBE_LEVELS, 400) - z)).toBeLessThan(1);
+      expect(Math.abs(zeroCrossing(t.radius, i * TUBE_LEVELS, TUBE_LEVELS, 0, 400) - z)).toBeLessThan(1);
     }
     expect(checked).toBeGreaterThan(0);
   });
@@ -718,15 +746,15 @@ describe("Spec 06 v1.24 — the funnel's air, the debris cloud and trailing tube
     expect(p.getY(0)).toBeCloseTo(funnelBottom(air.parent, air.level), 3);
     expect(p.getY(p.count - 1)).toBeCloseTo(H, 3);
     // the storm view's funnel reaches up to the wall cloud's base whatever H_f is
+    const { profileHeight } = await import("../../src/render/funnelAir");
     const out = new Float32Array(24);
-    const top = 1200;
     const wall = 700;
-    stormFunnelProfile(out, funnelAir(s, wall, 1), top, 150, wall + 300, true);
+    stormFunnelProfile(out, funnelAir(s, wall, 1), 0, wall, 150, true);
     for (let j = 0; j < 24; j++) {
-      const z = (j / 23) * top;
-      if (z > 150 && z <= wall) expect(out[j]).toBeGreaterThan(0);
-      if (z > wall + 300) expect(out[j]).toBe(0);
+      const z = profileHeight(j, 24, 0, wall);
+      if (z > 150) expect(out[j]).toBeGreaterThan(0);
     }
+    expect(out[23]).toBeCloseTo(0.15, 6); // (v1.26, REND-28: at the wall cloud's reach at its base)
   });
 
   test("REND-24: the debris cloud's strength follows the peak ground wind over the lifting threshold", async () => {
@@ -742,12 +770,15 @@ describe("Spec 06 v1.24 — the funnel's air, the debris cloud and trailing tube
           u = Math.max(u, Math.hypot(w.x, w.z));
         }
       expect(groundWindPeak(s, terrain)).toBeCloseTo(u, 9);
+      // (v1.26) the vortex's own wind: its forward speed doesn't change it
+      expect(groundWindPeak({ ...s, velocity: { x: 15, z: -4 } }, terrain)).toBeCloseTo(u, 9);
       return dustStrength(groundWindPeak(s, terrain));
     };
     expect(dustStrength(RENDER.dustLiftSpeed - 1)).toBe(0);
     expect(dustStrength(RENDER.dustLiftSpeed + RENDER.dustRamp / 2)).toBeCloseTo(0.5, 12);
     expect(dustStrength(200)).toBe(1);
     expect(strength(8)).toBe(0);
+    expect(strength(13)).toBe(0); // (v1.26: an EF4 at 13 m/s raised a debris cloud with its forward speed)
     let prev = 0;
     for (const v of [25, 35, 45, 60]) {
       const k = strength(v);
@@ -776,7 +807,7 @@ describe("Spec 06 v1.24 — the funnel's air, the debris cloud and trailing tube
     // storm view: the foot turned by the twist (rad per km of height) is the world trail, in its frame
     const { emptyTubes, tubeInputs } = await import("../../src/render/storm/subvortexTubes");
     const heading = 0.9;
-    const t = tubeInputs(s, { ...s, vMax: s.vMax * s.overshoot }, 250, 400, heading, true, emptyTubes());
+    const t = tubeInputs(s, { ...s, vMax: s.vMax * s.overshoot }, 250, 0, 400, heading, true, emptyTubes());
     const toStorm = (x: number, zz: number) => [(x * Math.cos(heading) + zz * Math.sin(heading)) / 1000, -(-x * Math.sin(heading) + zz * Math.cos(heading)) / 1000];
     const a = t.twist * (z / 1000);
     for (let i = 0; i < 4; i++) {
@@ -890,5 +921,135 @@ describe("Spec 06 v1.25 — smooth between the sim's frames", () => {
         expect(shown.tornado.vMax).toBeCloseTo(20 + 2 * shown.time, 9);
       }
     }
+  });
+});
+
+describe("Spec 06 v1.26 — a clean descent", () => {
+  test("REND-27: the debris column rises with the dust's strength, meeting the funnel's tip at full strength", async () => {
+    const { debrisTop } = await import("../../src/render/funnelAir");
+    const R = 110;
+    const top = 1200;
+    for (const tip of [0, 71, 300, 600, 1150]) {
+      const meet = Math.min(Math.max(tip + 80, R), 0.9 * top);
+      expect(debrisTop(R, tip, top, 0)).toBeCloseTo(0.12 * R, 9);
+      expect(debrisTop(R, tip, top, 1)).toBeCloseTo(meet, 9);
+      for (let k = 0; k <= 1; k += 0.05) expect(debrisTop(R, tip, top, k)).toBeCloseTo(0.12 * R + (meet - 0.12 * R) * k, 9);
+    }
+    // a violent tornado on the ground: its debris cloud stands about the core's width high
+    expect(debrisTop(390, 0, top, 1)).toBeCloseTo(390, 9);
+    // each suction vortex's dust whirl: no higher than that rule for its own strength, nor than 30 m
+    // into its tube
+    const { funnelAir, vortexDust } = await import("../../src/render/funnelAir");
+    const { emptyTubes, tubeInputs, tubeTip } = await import("../../src/render/storm/subvortexTubes");
+    const { subvortexState } = await import("../../src/core/wind/subvortex");
+    for (const v of [30, 45, 78]) {
+      const b0 = baseState({ vMax: v, rMax: 350, updraftMax: 40, velocity: { x: 12, z: -6 }, center: { x: 300, z: -200 } });
+      const seed = { phase: 0.4, period: new Float64Array([0.8, 0.9, 1, 1.1, 1.2, 1.3]), strengthPhase: new Float64Array([0, 1, 2, 3, 4, 5]) };
+      const s = { ...b0, subvortices: subvortexState(b0, 4, 0.7, seed)! };
+      const air = funnelAir(s, 700, 2);
+      const t = tubeInputs(s, air.parent, 700, 0, 700, 0.9, true, emptyTubes());
+      const tipP = funnelBottom(air.parent, 700);
+      for (let i = 0; i < 4; i++) {
+        const want = Math.min(tubeTip(s, i, 700, air.parent) + 30, debrisTop(s.rMax, tipP, 700, vortexDust(s, i)));
+        expect(t.sub[4 * i + 3]! * 1000).toBeCloseTo(want, 3);
+      }
+    }
+  });
+
+  test("REND-28: the funnel flares smoothly into the wall cloud, r_c / √(1 + (r_c / r_cap)²), and ends at its base", async () => {
+    const { flareRadius, funnelAir, funnelFlare, profileHeight, stormFunnelProfile } = await import("../../src/render/funnelAir");
+    const cap = 400;
+    expect(flareRadius(0, cap)).toBe(0);
+    expect(flareRadius(Infinity, cap)).toBe(cap);
+    for (let rc = 1; rc <= 200; rc += 1) expect(flareRadius(rc, cap) / rc).toBeGreaterThan(0.89);
+    for (let rc = 1; rc < 1e6; rc *= 1.3) expect(flareRadius(rc, cap)).toBeLessThan(cap);
+    // a wide tornado's funnel: steadily wider all the way up to H, never a straight section, the
+    // wall cloud's reach at and above H
+    const H = 700;
+    const air = funnelAir(baseState({ vMax: 33, rMax: 330, overshoot: 1.2 }), H, 2);
+    const tip = funnelBottom(air.parent, air.level);
+    expect(tip).toBeGreaterThan(20);
+    expect(tip).toBeLessThan(200);
+    let prev = 0;
+    for (let z = Math.ceil(tip) + 1; z < H - 5; z += 2) {
+      const r = funnelFlare(z, air, cap);
+      expect(r).toBeCloseTo(flareRadius(funnelRadius(z, air.parent, air.level), cap), 9);
+      expect(r).toBeGreaterThan(prev);
+      prev = r;
+    }
+    expect(funnelFlare(H, air, cap)).toBe(cap);
+    expect(funnelFlare(tip - 1, air, cap)).toBe(0);
+    // the storm view's profile is that rule, in km, up to H (the shader carries it 100 m on into
+    // the wall cloud, fading out: RENDER.funnelJoin)
+    expect(RENDER.funnelJoin).toBe(100);
+    const out = new Float32Array(24);
+    stormFunnelProfile(out, air, tip, H, cap, true);
+    for (let j = 1; j < 24; j++) expect(out[j]).toBeCloseTo(funnelFlare(profileHeight(j, 24, tip, H), air, cap) / 1000, 6);
+    expect(out[23]).toBeCloseTo(cap / 1000, 6);
+    // the plain view's funnel: the same rule at its rings
+    const { createFunnel } = await import("../../src/render/funnel");
+    const f = createFunnel();
+    f.setInflow(2);
+    const s = baseState({ vMax: 33, rMax: 330, overshoot: 1.2 });
+    f.update(s, H, 5);
+    const p = f.mesh.geometry.getAttribute("position");
+    const na = 73; // ring size: the lathe's 72 angles + 1, 64 rings
+    expect(p.count).toBe(64 * na);
+    let checked = 0;
+    for (let k = 1; k < 64; k++) {
+      // a ring's radius: half its width across (its sway moves its centre)
+      const y = p.getY(k * na);
+      let xMin = Infinity;
+      let xMax = -Infinity;
+      for (let j = 0; j < na; j++) {
+        xMin = Math.min(xMin, p.getX(k * na + j));
+        xMax = Math.max(xMax, p.getX(k * na + j));
+      }
+      if (y >= H - 1) continue;
+      checked++;
+      expect((xMax - xMin) / 2).toBeCloseTo(Math.max(funnelFlare(y, air, 1.6 * 330), 0.5), 3);
+    }
+    expect(checked).toBeGreaterThan(10);
+  });
+
+  test("REND-29: the profile's heights follow the tip, so the drawn funnel lowers smoothly", async () => {
+    const { funnelAir, funnelFlare, profileAt, profileHeight, stormFunnelProfile } = await import("../../src/render/funnelAir");
+    expect(profileHeight(0, 24, 120, 800)).toBe(120);
+    expect(profileHeight(23, 24, 120, 800)).toBe(800);
+    expect(profileHeight(12, 24, 120, 800)).toBeCloseTo(120 + 680 * (12 / 23) ** 2, 9);
+    // an EF4-sized tornado spinning up under a wall cloud at 700 m: the drawn radius (read as the
+    // shader reads it) is the rule's at every height, and it changes per step as the rule does
+    const H = 700;
+    const z1 = H;
+    const cap = 450;
+    const out = new Float32Array(24);
+    let prevDrawn: number[] | null = null;
+    let prevTrue: number[] | null = null;
+    let worst = 0;
+    let steps = 0;
+    for (let v = 8; v <= 45; v += 0.1) {
+      const air = funnelAir(baseState({ vMax: v, rMax: 330, overshoot: 1.2 }), H, 2);
+      const tip = funnelBottom(air.parent, air.level);
+      if (tip > H - 10) {
+        prevDrawn = prevTrue = null;
+        continue;
+      }
+      stormFunnelProfile(out, air, tip, z1, cap, true);
+      const drawn: number[] = [];
+      const truth: number[] = [];
+      for (let h = 0; h <= z1; h += 4) {
+        drawn.push(Math.max(profileAt(out, 0, 24, tip, z1, h) * 1000, 0));
+        truth.push(funnelFlare(h, air, cap));
+      }
+      for (let k = 0; k < drawn.length; k++) worst = Math.max(worst, Math.abs(drawn[k]! - truth[k]!));
+      if (prevDrawn && prevTrue) {
+        steps++;
+        for (let k = 0; k < drawn.length; k++) expect(Math.abs(drawn[k]! - prevDrawn[k]!)).toBeLessThanOrEqual(Math.abs(truth[k]! - prevTrue[k]!) + 0.01 * cap);
+      }
+      prevDrawn = drawn;
+      prevTrue = truth;
+    }
+    expect(steps).toBeGreaterThan(200);
+    expect(worst).toBeLessThan(0.03 * cap);
   });
 });

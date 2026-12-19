@@ -6,7 +6,7 @@
 import { AIR_DENSITY, GRAVITY } from "../../config/atmosphere";
 import { deficitTerms, pressureDeficit } from "./pressure";
 import { MULTI_VORTEX } from "../../config/wind";
-import { RING_SPAN, vortexDeficitRadius, vortexDeficitShape, vortexSwirl } from "./subvortex";
+import { RING_SPAN, vortexDeficitShape, vortexSwirl } from "./subvortex";
 import type { TornadoState } from "./types";
 
 /** Pressure drop needed for condensation at height z (Pa). */
@@ -69,33 +69,74 @@ export function funnelBottom(s: TornadoState, cloudBase: number): number {
 }
 
 /**
- * Spec 06 v1.22 (REND-20): the pressure deficit at height z, ρ_d metres from suction vortex i's
- * centre (Pa): the parent's there (at the vortex's centre) plus the vortex's own (Spec 01 v3.1,
- * ρ·v_i²·D(ρ_d / r_c)). `parent`: the state whose deficit the funnel uses (the storm view's
- * "inflow" funnel takes the near-ground swirl); the vortex's swirl scales with its V_max.
+ * Spec 06 v1.26 (REND-20): the pressure deficit at height z on suction vortex i's outer side,
+ * ρ_d metres out from its centre (Pa): the parent's there, (orbit + ρ_d)·k from the axis, plus the
+ * vortex's own (Spec 01 v3.1, ρ·v_i²·D(ρ_d / r_c)). `parent`: the state whose deficit the funnel
+ * uses (the storm view's "inflow" funnel takes the near-ground swirl); the vortex's swirl scales
+ * with its V_max. `k` (≥ 1): the drawn funnel's easing as a radial stretch (REND-28), 1 for none.
+ * (v1.22 took the parent's deficit at the vortex's centre across the whole tube: where the parent
+ * alone condensed there, every tube was drawn 4·r_c in radius, from near the ground to the cloud
+ * base, standing out of the funnel like a ring of tornadoes round it.)
  */
-export function subvortexDeficit(i: number, rho: number, z: number, s: TornadoState, parent: TornadoState = s): number {
+export function subvortexDeficit(i: number, rho: number, z: number, s: TornadoState, parent: TornadoState = s, k = 1): number {
   const sv = s.subvortices;
   if (!sv || !(sv.weight > 0)) return pressureDeficit(0, parent, z);
   const v = vortexSwirl(sv, i, parent.vMax, z, s.zPeak);
-  return pressureDeficit(sv.orbitRadius, parent, z) + AIR_DENSITY * v * v * vortexDeficitShape(rho / sv.coreRadius);
+  return pressureDeficit((sv.orbitRadius + rho) * k, parent, z) + AIR_DENSITY * v * v * vortexDeficitShape(rho / sv.coreRadius);
 }
 
 /**
- * Spec 06 v1.22 (REND-20): the radius of suction vortex i's condensation tube at height z (m),
- * where `subvortexDeficit` reaches ρ·g·(H − z), by the same rule as the funnel: 0 where it
- * doesn't, at most 4·r_c (where its swirl ends).
+ * Spec 06 v1.26 (REND-20): the radius of suction vortex i's condensation tube at height z (m),
+ * where `subvortexDeficit` (on its outer side) reaches the condensation deficit, by the same rule
+ * as the funnel: 0 where it doesn't at its centre, at most 4·r_c (where its swirl ends; there the
+ * tube is inside the parent's funnel).
  */
-export function subvortexTubeRadius(z: number, s: TornadoState, i: number, cloudBase: number, parent: TornadoState = s): number {
+export function subvortexTubeRadius(z: number, s: TornadoState, i: number, cloudBase: number, parent: TornadoState = s, k = 1): number {
   const sv = s.subvortices;
   if (!sv || !(sv.weight > 0) || i >= sv.count) return 0;
   const reach = MULTI_VORTEX.taperEnd * sv.coreRadius;
-  const need = condensationDeficit(z, cloudBase) - pressureDeficit(sv.orbitRadius, parent, z);
-  if (need <= 0) return reach;
+  const need = condensationDeficit(z, cloudBase);
   const v = vortexSwirl(sv, i, parent.vMax, z, s.zPeak);
   const q = AIR_DENSITY * v * v;
-  if (!(q > 0)) return 0;
-  return vortexDeficitRadius(need / q) * sv.coreRadius;
+  const kk = Number.isFinite(k) ? k : 1e6;
+  const f = (rho: number) => pressureDeficit((sv.orbitRadius + rho) * kk, parent, z) + q * vortexDeficitShape(rho / sv.coreRadius) - need;
+  let fa = f(0);
+  if (!(fa >= 0)) return 0;
+  let fb = f(reach);
+  if (fb >= 0) return reach;
+  // the root by false position, Illinois-modified (~10 evaluations to 1e-12 of the deficit; 40
+  // bisections cost 0.25 ms a frame for six vortices)
+  let a = 0;
+  let b = reach;
+  let side = 0;
+  const tol = 1e-12 * Math.max(need, 1);
+  for (let it = 0; it < 100; it++) {
+    const c = (a * fb - b * fa) / (fb - fa);
+    const fc = f(c);
+    if (Math.abs(fc) <= tol || b - a < 1e-9) return c;
+    if (fc > 0) {
+      a = c;
+      fa = fc;
+      if (side === 1) fb /= 2;
+      side = 1;
+    } else {
+      b = c;
+      fb = fc;
+      if (side === -1) fa /= 2;
+      side = -1;
+    }
+  }
+  return (a + b) / 2;
+}
+
+/** Whether suction vortex i condenses at height z (its tube's radius there is > 0), without
+ *  finding the radius (REND-22's tip search). */
+export function subvortexCondenses(z: number, s: TornadoState, i: number, cloudBase: number, parent: TornadoState = s, k = 1): boolean {
+  const sv = s.subvortices;
+  if (!sv || !(sv.weight > 0) || i >= sv.count) return false;
+  const v = vortexSwirl(sv, i, parent.vMax, z, s.zPeak);
+  const kk = Number.isFinite(k) ? k : 1e6;
+  return pressureDeficit(sv.orbitRadius * kk, parent, z) + AIR_DENSITY * v * v * vortexDeficitShape(0) >= condensationDeficit(z, cloudBase);
 }
 
 

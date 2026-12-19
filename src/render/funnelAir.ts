@@ -37,16 +37,40 @@ export function funnelAir(s: TornadoState, H: number, dpd: number): FunnelAir {
   return { parent: { ...s, vMax: s.vMax * s.overshoot * k }, level: H, lcl };
 }
 
+/** REND-29: the storm view's profile height j of `n` (m): from `z0` (the lowest tip) to `z1` (its
+ *  top), (j / (n − 1))² of the way, so closest together at the tip, where the shape changes
+ *  fastest, and following it down. */
+export function profileHeight(j: number, n: number, z0: number, z1: number): number {
+  const s = j / (n - 1);
+  return z0 + (z1 - z0) * s * s;
+}
+
+/** Where height `h` (m) falls among the profile's levels, as a fractional index (the shader's
+ *  lookup: √((h − z0)/(z1 − z0))·(n − 1)). */
+function profileIndex(n: number, z0: number, z1: number, h: number): number {
+  const u = Math.min(Math.max((h - z0) / Math.max(z1 - z0, 1e-6), 0), 1);
+  return Math.sqrt(u) * (n - 1);
+}
+
+/** The profile's value at height `h` (m), read exactly as the shader reads it: linear between
+ *  levels in their index, 0 outside [z0, z1]. */
+export function profileAt(p: ArrayLike<number>, off: number, n: number, z0: number, z1: number, h: number): number {
+  if (h < z0 || h > z1) return 0;
+  const f = profileIndex(n, z0, z1, h);
+  const i = Math.min(Math.floor(f), n - 2);
+  return p[off + i]! + (p[off + i + 1]! - p[off + i]!) * (f - i);
+}
+
 /**
- * REND-22: fill `n` profile levels at heights (j / (n − 1))·top from `offset`, each
- * `radiusAt(z)·scale` at and above the tip (m) and 0 below it, except the level just below the
- * tip, which carries the radius extrapolated to zero at the tip: interpolated linearly between
- * levels (as the shader does), the profile is 0 exactly at the tip, so the tip moves smoothly.
+ * REND-22: fill `n` profile levels at REND-29's heights from `offset`, each `radiusAt(z)·scale`
+ * at and above the tip (m) and 0 below it, except the level just below the tip, which carries
+ * the radius extrapolated to zero at the tip: read as the shader reads it, the profile is 0
+ * exactly at the tip, so the tip moves smoothly.
  */
-export function tipProfile(out: Float32Array, offset: number, n: number, top: number, tip: number, radiusAt: (z: number) => number, scale = 1): void {
+export function tipProfile(out: Float32Array, offset: number, n: number, z0: number, z1: number, tip: number, radiusAt: (z: number) => number, scale = 1): void {
   let below = -1;
   for (let j = 0; j < n; j++) {
-    const z = (j / (n - 1)) * top;
+    const z = profileHeight(j, n, z0, z1);
     if (z >= tip) out[offset + j] = radiusAt(z) * scale;
     else {
       out[offset + j] = 0;
@@ -54,31 +78,50 @@ export function tipProfile(out: Float32Array, offset: number, n: number, top: nu
     }
   }
   if (below >= 0 && below + 1 < n) {
-    const z0 = (below / (n - 1)) * top;
-    const z1 = ((below + 1) / (n - 1)) * top;
     const r1 = out[offset + below + 1]!;
-    if (r1 > 0 && z1 > tip) out[offset + below] = (-r1 * (tip - z0)) / (z1 - tip);
+    const ft = profileIndex(n, z0, z1, tip);
+    if (r1 > 0 && below + 1 > ft) out[offset + below] = (-r1 * (ft - below)) / (below + 1 - ft);
   }
 }
 
+/** REND-28: the drawn funnel radius (m) for the condensation radius `rc`: eased toward the wall
+ *  cloud's reach `cap` as rc / √(1 + (rc / cap)²), so it flares smoothly into the base (rc grows
+ *  without bound toward it) instead of turning into a straight cylinder at the cap. */
+export function flareRadius(rc: number, cap: number): number {
+  if (!(rc > 0)) return 0;
+  if (!Number.isFinite(rc)) return cap;
+  return rc / Math.sqrt(1 + (rc / cap) * (rc / cap));
+}
+
+/** REND-28: the funnel's drawn radius at height z (m) in both views: the condensation rule's,
+ *  flared into the base; `cap` at and above it, 0 below the tip. */
+export function funnelFlare(z: number, air: FunnelAir, cap: number): number {
+  return flareRadius(funnelRadius(z, air.parent, air.level), cap);
+}
+
 /**
- * The storm view's funnel profile (REND-22/23), in km: `n` levels up to `top` (m), the radius
- * from `air` capped at `cap` (m), up to `ceiling` (m) where it is inside the cloud. Returns the
- * tip's height (m).
+ * The storm view's funnel profile (REND-22/23/28/29), in km: `out.length` levels from `z0` to
+ * `z1` (m; the base, where the flare reaches `cap`), the radius from `air` flared toward `cap`
+ * (m). The shader carries the top level on into the wall cloud, fading out. Returns the tip's
+ * height (m).
  */
-export function stormFunnelProfile(out: Float32Array, air: FunnelAir, top: number, cap: number, ceiling: number, on: boolean): number {
+export function stormFunnelProfile(out: Float32Array, air: FunnelAir, z0: number, z1: number, cap: number, on: boolean): number {
   const n = out.length;
   const tip = funnelBottom(air.parent, air.level);
   if (!on) {
     out.fill(0);
     return tip;
   }
-  tipProfile(out, 0, n, top, tip, (z) => (z > ceiling ? 0 : funnelRadius(z, air.parent, air.level, cap)), 1 / 1000);
+  tipProfile(out, 0, n, z0, z1, tip, (z) => funnelFlare(z, air, cap), 1 / 1000);
   return tip;
 }
 
-/** REND-24: the peak ground wind at 3 m around the core (m/s), 24 samples. */
-export function groundWindPeak(s: TornadoState, terrain: Terrain): number {
+/** REND-24: the peak ground wind at 3 m around the core (m/s), 24 samples: (v1.26) the vortex's
+ *  own, without its translation or the storm's wind, which lift dust on one flank or everywhere
+ *  but don't gather it into the whirl. */
+export function groundWindPeak(tornado: TornadoState, terrain: Terrain): number {
+  const { storm: _storm, ...rest } = tornado;
+  const s: TornadoState = { ...rest, velocity: { x: 0, z: 0 } };
   let u = 0;
   for (const k of [0.6, 0.8, 1]) {
     const r = k * s.rMax;
@@ -96,11 +139,13 @@ export function dustStrength(u: number): number {
   return Math.min(1, Math.max(0, (u - RENDER.dustLiftSpeed) / RENDER.dustRamp));
 }
 
-/** The debris column's top (m): from a low skirt (0.12·R_max) toward the funnel's tip (meeting it,
- *  80 m into it, at full strength), at most 0.9 of the way to `top`. */
+/** REND-27: the debris column's top (m): a low skirt (0.12·R_max) as dust starts to lift, rising
+ *  with the strength while the funnel lowers into it, at full strength 80 m into the funnel's tip
+ *  or up to R_max (the core's updraft lofts debris about the core's width before it is flung
+ *  out), whichever is higher, at most 0.9 of the way to `top`. */
 export function debrisTop(rMax: number, tip: number, top: number, strength: number): number {
-  const meet = Math.min(tip + 80, 0.9 * top);
-  return 0.12 * rMax + (meet - 0.12 * rMax) * Math.pow(strength, 0.7);
+  const meet = Math.min(Math.max(tip + 80, rMax), 0.9 * top);
+  return 0.12 * rMax + (meet - 0.12 * rMax) * Math.min(Math.max(strength, 0), 1);
 }
 
 /** The debris column's radius at height h (m) under a top `topD` (m): the core's width with a skirt

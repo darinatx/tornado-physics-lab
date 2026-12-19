@@ -23,7 +23,7 @@ import { BakePacer } from "./bakePacing";
 import { bakeDensityFrag, bakeLightFrag, bakeSkyFrag, COMMON, depthKmFrag, FINE, fullscreenVert, GRID, resolveFrag, volumeFrag } from "./shaders";
 import { makeNoiseTexture } from "./noise3d";
 import { createTornadoBaker } from "./torBake";
-import { emptyTubes, TUBE_LEVELS, TUBE_MAX, tubeInputs } from "./subvortexTubes";
+import { emptyTubes, lowestTubeTip, TUBE_LEVELS, TUBE_MAX, tubeInputs } from "./subvortexTubes";
 import { applySkeleton, skeletonUniforms } from "./skeletonUniforms";
 import { debrisEcho as binDebris, type DebrisEcho, type RadarMode, type RadarScan } from "../../core/radar";
 import { createRadarClient } from "../../sim/radarClient";
@@ -414,6 +414,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     uSpin: { value: 0.5 },
     uFunMode: { value: 1 },
     uFunR: { value: new Float32Array(24) },
+    uFunZ: { value: new THREE.Vector3() }, // the profile's lowest tip, top and condensation level (km)
     uTorGrid: { value: new THREE.Vector4(0, 0, 1, 1) },
     // the suction vortices' tubes and whirls (REND-20; subvortexTubes.ts)
     uSubN: { value: 0 },
@@ -423,6 +424,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     uSubR4: { value: Array.from({ length: (TUBE_MAX * TUBE_LEVELS) / 4 }, () => new THREE.Vector4()) },
   };
   const tubes = emptyTubes();
+  const tubeTips: number[] = []; // each tube's tip this frame (lowestTubeTip → tubeInputs)
   const torBaker = createTornadoBaker(renderer, renderOrig, U, TOR);
 
   const bakeDensMat = new THREE.ShaderMaterial({ vertexShader: fullscreenVert, fragmentShader: bakeDensityFrag, depthTest: false, depthWrite: false, uniforms: { ...U, uLayerV: { value: 0 }, uFine: { value: 0 } } });
@@ -1011,16 +1013,21 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       const bottom = funnelBottom(fs, air.level);
       // in the life cycle the funnel shows only while the tornado stage runs
       const on = tor.vMax > 1 && bottom < air.level - 10 && (!stormParams.lifecycle.on || clock.phase === "running");
-      // cap the flare at 2.2 R where it merges into the wall cloud (1.6 R made straight-sided cups)
-      // Parcels: above the condensation level the wall cloud is the cloud; the funnel runs only
-      // ~300 m up into it so the two join. Its flare is modest and never reaches past the wall
-      // cloud's edge (at its full 2.2 R up to the base, a wide tornado's funnel stuck out of the
-      // side of the wall cloud as a bright ragged mass).
+      // REND-28: the flare eases toward the wall cloud's reach (1.3 R, never past the wall cloud's
+      // edge: a wide tornado's funnel stuck out of its side as a bright ragged mass) and ends in it,
+      // fading out over the 100 m above its base. (v1.24 cut it at the reach and ran it 300 m up:
+      // a straight cylinder with the cone growing out beneath it.)
       const [wcx, wcy, wcr] = st.sk.wall;
       const room = wcr - Math.hypot(st.torPos[0] - wcx, st.torPos[1] - wcy) - 0.15; // km
       const cap = inflow ? Math.max(0.05, Math.min(1.3 * R / 1000, room)) * 1000 : 2.2 * R;
-      // REND-22: the tip at its exact height between the profile's levels
-      stormFunnelProfile(TOR.uFunR.value, air, cb, cap, inflow ? H + 300 : Infinity, on);
+      // REND-29: the profile's heights from the lowest tip (the funnel's or a tube's) to its top;
+      // REND-22: the tip at its exact height
+      // up to the condensation level, the last at it exactly (the flare's steep end); the shader
+      // carries it on into the wall cloud
+      const z1 = air.level;
+      const z0 = Math.min(bottom, on ? lowestTubeTip(tor, air.level, fs, cap, tubeTips) : Infinity, z1 - 1);
+      stormFunnelProfile(TOR.uFunR.value, air, z0, z1, cap, on);
+      TOR.uFunZ.value.set(z0 / 1000, z1 / 1000, (inflow ? z1 + RENDER.funnelJoin : z1) / 1000);
       let rMin = 1e9;
       let rMaxF = 0;
       for (const r of TOR.uFunR.value) {
@@ -1029,17 +1036,18 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       }
       TOR.uTorA.value.set(st.torPos[0], st.torPos[1], cb / 1000, 0);
       (stormParams as unknown as { torPos: number[] }).torPos = [st.torPos[0], st.torPos[1]]; // (console debugging)
-      (stormParams as unknown as { torDrawn: number[] }).torDrawn = [snap.time, bottom]; // (console: the drawn sim time and tip, REND-26)
-      TOR.uTorB.value.set(Math.max(rMin, 15) / 1000, rMaxF / 1000, 1, on ? 1 : 0);
+            TOR.uTorB.value.set(Math.max(rMin, 15) / 1000, rMaxF / 1000, 1, on ? 1 : 0);
       // Debris cloud: grows with the wind. For a strong tornado the lofted debris column rises
       // to meet the condensation funnel's tip; a weak one only raises a low dust whirl.
       // (v1.24, REND-24: its strength by the dust-lifting rule, the ground wind's)
       const dustOn = dustStrength(groundWindPeak(tor, snap.terrain));
       const dustTop = debrisTop(R, on ? bottom : cb, cb, dustOn) / 1000;
       TOR.uTorC.value.set(R / 1000, dustTop, dustOn, 0);
+      (stormParams as unknown as { torProfile: Float32Array }).torProfile = TOR.uFunR.value; // (console: the funnel's radius profile, km)
+      (stormParams as unknown as { torDrawn: number[] }).torDrawn = [snap.time, bottom, tor.vMax, tor.subvortices?.weight ?? 0, rMaxF, dustOn]; // (console: drawn time, tip, V, multi-vortex weight, widest radius, dust)
       // Suction vortices (REND-20): their tubes by the funnel's own rule (the same parent state and
       // condensation level), in the storm frame
-      tubeInputs(tor, fs, air.level, cb, heading, on, tubes);
+      tubeInputs(tor, fs, air.level, z0, z1, heading, on, tubes, cap, on ? tubeTips : undefined);
       TOR.uSubN.value = tubes.n;
       TOR.uSubRc.value = tubes.core;
       TOR.uSubTwist.value = tubes.twist;

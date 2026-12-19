@@ -9,7 +9,7 @@ import { MULTI_VORTEX } from "../config/wind";
 import { RENDER } from "../config/render";
 import type { Terrain } from "../core/terrain/roughness";
 import type { TornadoState } from "../core/wind/types";
-import { debrisRadius, debrisTop, dustStrength, funnelAir, groundWindPeak, trailAngle, vortexDust } from "./funnelAir";
+import { debrisRadius, debrisTop, dustStrength, funnelAir, funnelFlare, groundWindPeak, trailAngle, vortexDust } from "./funnelAir";
 import type { FunnelAir } from "./funnelAir";
 
 const NZ = 64; // rings
@@ -266,7 +266,7 @@ export function createFunnel(): Funnel {
       const funnelOn = bottom < air.level - 10;
       material.visible = funnelOn;
       const R = Math.max(s.rMax, 1);
-      // Above ~1.6·R_max the funnel blends into the wall cloud; cap the flare there.
+      // Above ~1.6·R_max the funnel blends into the cloud: its flare eases toward that (REND-28).
       const cap = 1.6 * R;
       const tips = tubes.map((t, i) => (funnelOn ? t.update(s, i, air, cloudBase) : t.hide()));
       // the dust: strength from the ground wind (the tracers' lifting rule), its top toward the tip
@@ -277,7 +277,7 @@ export function createFunnel(): Funnel {
         const hTop = 1.45 * topD;
         for (let j = 0; j < SZ; j++) {
           const h = hTop * Math.pow(j / (SZ - 1), 1.3);
-          const rf = funnelOn && h >= bottom ? funnelRadius(h, air.parent, air.level, cap) : 0;
+          const rf = funnelOn && h >= bottom ? funnelFlare(h, air, cap) : 0;
           ring(sheath.pos, SA, j, s.center.x, h, s.center.z, Math.max(debrisRadius(R, h, topD), rf));
         }
         sheath.mesh.geometry.attributes.position!.needsUpdate = true;
@@ -310,7 +310,7 @@ export function createFunnel(): Funnel {
         const t = k / (NZ - 1);
         // Denser rings near the tip, where the shape changes fastest.
         const z = bottom + (cloudBase - bottom) * Math.pow(t, 1.4);
-        const r = Math.max(funnelRadius(z, air.parent, air.level, cap), t === 0 ? 0 : 0.5);
+        const r = Math.max(funnelFlare(z, air, cap), t === 0 ? 0 : 0.5);
         // Gentle sway, strongest near the tip.
         const sway = 0.06 * R * (1 - t);
         const ox = sway * Math.sin(time * 0.37 + t * 2.5);

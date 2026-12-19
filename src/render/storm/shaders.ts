@@ -377,7 +377,10 @@ const TOR_FUNCS = /* glsl */ `
   }
   uniform float uSpin;  // rad per storm second
   uniform float uFunMode; // 1: radius profile from the sim's condensation physics (uFunR)
-  uniform float uFunR[24]; // km, at heights (i / 23) · top
+  uniform float uFunR[24]; // km, at heights z0 + (z1 − z0)·(i / 23)² (REND-29)
+  uniform vec3 uFunZ; // the profile's lowest tip z0, its top z1 (the condensation level H), and where the funnel ends in the cloud (km)
+  // REND-29: where height h (km) falls among the profile's levels (a fractional index)
+  float profIdx(float h) { return sqrt(clamp((h - uFunZ.x) / max(uFunZ.y - uFunZ.x, 1e-6), 0.0, 1.0)) * 23.0; }
 
   vec2 torAxis(float y) { // y = h / top, returns (e, n) km
     vec2 a = mix(uTorA.xy, vec2(0.0), y);
@@ -386,12 +389,15 @@ const TOR_FUNCS = /* glsl */ `
     a += vec2(sin(y * 9.0 + uTime * 0.3), -cos(y * 7.0 + uTime * 0.25)) * r * 0.12;
     return a;
   }
-  float torRadius(float y) {
+  float torRadius(float h) { // h: height (km)
     if (uFunMode > 0.5) {
-      float fy = clamp(y, 0.0, 1.0) * 23.0;
+      if (h < uFunZ.x || h > max(uFunZ.y, uFunZ.z)) return 0.0;
+      if (h >= uFunZ.y) return uFunR[23]; // into the wall cloud at its reach (REND-28)
+      float fy = profIdx(h);
       int i = int(min(floor(fy), 22.0));
       return mix(uFunR[i], uFunR[i + 1], fy - float(i));
     }
+    float y = clamp(h / uTorA.z, 0.0, 1.0);
     float r0 = uTorB.x, rT = uTorB.y;
     return mix(r0, r0 * 1.4, y) + max(rT - r0 * 1.4, 0.0) * pow(smoothstep(0.35, 1.0, y), 1.8);
   }
@@ -411,26 +417,23 @@ const TOR_FUNCS = /* glsl */ `
     // Cloud-like texture, the same recipe as the storm's clouds: a soft coverage field eroded by
     // billows (~80 m) and wisps (~25 m), turning with the vortex and rising with its updraft.
     vec3 qc = vec3(relr.x, h - uTime * 0.02, relr.y);
-    float bil = texture(tNoise, qc * 1.8).r;   // ~140 m billows
+    float bil = texture(tNoise, qc * 1.8).r;   // ~140 m billows (the dust's)
     float nd = texture(tNoise, qc * 6.0).b;    // ~40 m wisps
     float ang = atan(relr.y, relr.x) + y * 4.0;
     float n = texture(tNoise, vec3(cos(ang) * 0.3, h * 2.0 - uTime * 0.01, sin(ang) * 0.3)).g; // faint helical banding
-    float r = max(torRadius(y), 1e-4);
-    // A condensation funnel is a smooth, fairly sharp-edged surface (the pressure isosurface),
-    // marked by spiral bands winding up it, not a cumulus: the clouds' billow erosion made it a
-    // lumpy cauliflower column. Billows only roughen its outline a little.
-    float ero = (1.0 - bil) * 0.22 + (1.0 - nd) * 0.1 + (n - 0.5) * 0.3;
-    float shape2 = clamp((1.0 - d / r) * 2.5, 0.0, 1.0);
-    float cond = smoothstep(0.05, 0.45, shape2 + 0.12 - ero * 0.6);
-    // only at the funnel itself (its outline roughened by ~10 %): unmasked, the offset left faint
-    // condensate wherever the noise allowed it, wisps all round the tornado turning with it
-    cond *= 1.0 - smoothstep(0.98, 1.1, d / r + (nd - 0.5) * 0.08);
-    // relief: the spiral bands, gently lit and shadowed (lump-by-lump billow relief read as cauliflower)
-    vec2 sunR = mat2(cs, -sn, sn, cs) * vec2(uSun.x, -uSun.z);
-    float bilS = texture(tNoise, (qc + vec3(sunR.x, uSun.y, sunR.y) * 0.05) * 1.8).r;
-    float relief = clamp(0.92 + (n - 0.5) * 0.7 + (bil - bilS) * 0.8, 0.6, 1.2);
+    float r = max(torRadius(h), 1e-4);
+    // A condensation funnel is a smooth, sharp-edged surface (the pressure isosurface), marked by
+    // spiral bands winding up it, not a cumulus (Spec 06 v1.26): full inside 0.85 of its radius,
+    // none outside it, the outline roughened by the fine wisps by at most 3 %. (Billow erosion and
+    // billow-by-billow relief made it lumpy cauliflower cloud.)
+    float edgeR = 1.0 + (nd - 0.5) * 0.06;
+    float cond = 1.0 - smoothstep(0.85, 1.0, d / (r * edgeR));
+    // relief: the spiral bands, gently lit and shadowed
+    float relief = clamp(0.95 + (n - 0.5) * 0.5, 0.75, 1.15);
     float edge = 1.0 - uTorB.z; // descending tip, ragged
     cond *= smoothstep(edge, edge + 0.04, y + (nd - 0.5) * 0.08);
+    // REND-28: it ends in the wall cloud, fading out over the metres above its base
+    if (uFunZ.z > uFunZ.y + 1e-4) cond *= 1.0 - smoothstep(uFunZ.y, uFunZ.z, h);
 
     // Debris cloud: dirt and debris lofted by the corner flow. Below the condensation tip the core
     // fills with it: a column the width of the core (a skirt at the ground) that merges into the
@@ -443,11 +446,11 @@ const TOR_FUNCS = /* glsl */ `
       float bilD = texture(tNoise, qd * 3.0 + vec3(0.0, hd * 0.6, 0.0)).r; // billows, rising and turning
       float fineN = texture(tNoise, qd * 9.0).b;                           // torn edges
       // the core's width (with a skirt at the ground), or the funnel's where that is wider
-      float rFun = torRadius(clamp(h / top, 0.0, 1.0));
+      float rFun = torRadius(h);
       // Its top is torn and uneven (puffs thrown up to different heights round the vortex) and it
       // narrows and thins with height: with one top height and straight sides it was a flat drum.
       float big = texture(tNoise, vec3(cos(ang) * 0.35, uTime * 0.01, sin(ang) * 0.35) + vec3(relr.x, 0.0, relr.y) * 1.2).r;
-      float topL = topD * (0.45 + 1.0 * big);
+      float topL = topD * (0.65 + 0.7 * big); // torn: puffs from 0.65 to 1.35 of it (v1.26)
       float hl = clamp(h / max(topL, 1e-3), 0.0, 1.5);
       float rc = max((Rd * 0.95 + Rd * 0.6 * exp(-h / (0.08 * Rd + 0.015))) * mix(1.0, 0.7, min(hl, 1.0)), rFun);
       float shapeD = clamp((1.0 - d / rc) * 2.0, 0.0, 1.0);
@@ -468,7 +471,9 @@ const TOR_FUNCS = /* glsl */ `
     // the sim's condensation rule (the parent's deficit plus its own), as the funnel's edge; and
     // a dust whirl at its foot rising to meet it
     if (uSubN > 0.5) {
-      float fy = clamp(y, 0.0, 1.0) * ${(TUBE_LEVELS - 1).toFixed(1)};
+      // (the funnel's profile heights, REND-29)
+      bool inProf = h >= uFunZ.x && h <= uFunZ.y;
+      float fy = profIdx(h);
       int j = int(min(floor(fy), ${(TUBE_LEVELS - 2).toFixed(1)}));
       float fj = fy - float(j);
       // each trails its foot (REND-25): turn the point back by the trail instead of each centre on
@@ -480,11 +485,7 @@ const TOR_FUNCS = /* glsl */ `
         vec4 sk = uSub[k];
         float dk = length(relT - sk.xy);
         float rk = mix(subR(k * ${TUBE_LEVELS} + j), subR(k * ${TUBE_LEVELS} + j + 1), fj);
-        if (rk > 0.0) {
-          float tube = clamp((1.0 - dk / rk) * 2.5, 0.0, 1.0);
-          float ck = smoothstep(0.05, 0.45, tube + 0.12 - ero * 0.6) * (1.0 - smoothstep(0.98, 1.1, dk / rk + (nd - 0.5) * 0.08));
-          cond = max(cond, ck);
-        }
+        if (inProf && rk > 0.0) cond = max(cond, 1.0 - smoothstep(0.85, 1.0, dk / (rk * edgeR))); // as the funnel's edge (v1.26)
         if (sk.z > 0.0 && h < sk.w * 1.4) {
           float hw = h / max(sk.w, 1e-3);
           float rw = 1.5 * uSubRc * (1.0 + 0.5 * hw);
@@ -669,7 +670,7 @@ export const volumeFrag = /* glsl */ `
           float yy = clamp(p.y / uTorA.z, 0.0, 1.0);
           vec2 en = vec2(p.x, -p.z);
           float dAx = length(en - torAxis(yy));
-          float ds = dAx - torRadius(yy) * 1.4 - 0.02;
+          float ds = dAx - torRadius(p.y) * 1.4 - 0.02;
           if (uTorC.z > 0.0) {
             // distance to the debris cloud: wide skirt low down, narrower above, nothing above its top
             float rD = uTorC.x * mix(3.3, 2.0, smoothstep(0.03, 0.15, p.y));
@@ -872,8 +873,11 @@ export const volumeFrag = /* glsl */ `
             vec2 hc = mix(uCoreP, uUp, 0.45), dh = vec2(p.x, -p.z) - hc;
             rainL *= mix(vec3(1.0), vec3(1.1, 1.2, 1.02), exp(-dot(dh, dh) / 2.5)); // a hint, not a green wall
           }
-          // dust: brown-grey, darker and redder low down where the soil and debris are thickest
-          vec3 dustL = (sunCol * sunT * phase * 0.6 + sky * (0.3 + 0.7 * ambT) + horizon * 0.25) * mix(vec3(0.42, 0.31, 0.2), vec3(0.5, 0.43, 0.36), smoothstep(0.0, 0.5, p.y));
+          // dust: brown-grey, darker and redder low down where the soil and debris are thickest. A
+          // lofted dust cloud scatters nearly as well as cloud (single-scatter albedo ~0.9): it reads
+          // lighter than the storm's dark underside, not as dark soil (tinted 0.42-0.5 it vanished
+          // against it once it was no longer blended to the cloud's colour with height)
+          vec3 dustL = (sunCol * sunT * phase * 0.6 + sky * (0.3 + 0.7 * ambT) + horizon * 0.25) * mix(vec3(0.74, 0.6, 0.45), vec3(0.8, 0.72, 0.62), smoothstep(0.0, 0.5, p.y));
           // The funnel is the same condensate as the wall cloud it hangs from: one lighting rule for
           // both. Its darker look comes from its own depth and self-shadow, not a separate tint.
           // The funnel is lit mostly by side light from the horizon under the storm, so its billow
@@ -882,7 +886,9 @@ export const volumeFrag = /* glsl */ `
           // relief applies to everything inside the funnel's footprint (wall cloud included),
           // fading in with the funnel's density rather than switching on with the cloud mix
           vec3 cL = cloudL * mix(1.0, tShade, smoothstep(0.0, 0.35, fd.x));
-          vec3 dL = mix(dustL, cloudL, smoothstep(0.35, 1.0, p.y / max(uTorC.y, 1e-3))) * tShade;
+          // (debris is soil all the way up: blended to the cloud's colour with height, its top
+          // glowed white like a pillow under the funnel)
+          vec3 dL = dustL * tShade;
           vec3 L = (cL * cloudSig + rainL * rain + dL * dust * SIG_D) / sig;
           if (uDbgV.w > 2.5 && uDbgV.w < 3.5) L = vec3(sunT * 0.3, ambT * 0.3, 0.0); // debug: the baked light (red sun, green sky)
           if (uDbgV.w > 4.5) L = vec3(0.25); // debug: density only (flat grey, no lighting)

@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.25) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.26) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -60,10 +60,28 @@ Phase 1 scope:
   the ground, an EF2's stops a few tens of metres up and an EF0's about two thirds of the way
   up, over its dust whirl. This is drawing only: the sim's cloud base (where lofted dust dies)
   is unchanged.
-  *(v1.24)* In the storm view the funnel's radius goes to the shader as a profile at fixed
-  heights; the level just below the tip carries the radius extrapolated to zero at the tip's
-  exact height, so the tip moves smoothly as the tornado strengthens, not a level at a time.
-  The tubes' profiles do the same at each tube's own tip.
+  *(v1.26)* In the storm view the funnel (and each tube) is drawn as what it is, a smooth,
+  sharp-edged surface (the pressure isosurface): full density inside 0.85 of its radius, none
+  outside it, its outline roughened by fine wisps by at most 3 % of the radius; the spiral bands
+  wound up it shade it but don't erode it. (v1.24's billow erosion and billow-by-billow relief
+  made it read as lumpy cauliflower cloud, and a wide bright lumpy mass at the cloud base with a
+  thin rope out of it as it came down.)
+  *(v1.26)* Its width flares smoothly into the wall cloud. The condensation radius r_c grows
+  without bound toward H (the needed deficit goes to 0 there); both views ease it toward the
+  wall cloud's reach r_cap as r = r_c / √(1 + (r_c / r_cap)²) instead of cutting it off at r_cap,
+  and the storm view ends the funnel at the wall cloud's base, its condensate fading out over the
+  100 m above H. Where r_c ≤ r_cap / 2 the drawn radius is within 11 % of r_c. (v1.24 cut it at
+  r_cap and ran it 300 m into the cloud: a straight cylinder up to ~930 m across, flat-bottomed
+  as it formed, with the cone growing out beneath it.)
+  *(v1.24)* In the storm view the funnel's radius goes to the shader as a profile; the level
+  just below the tip carries the radius extrapolated to zero at the tip's exact height, so the
+  tip moves smoothly as the tornado strengthens, not a level at a time. The tubes' profiles do
+  the same at each tube's own tip. *(v1.26)* The profile's 24 heights run from the lowest tip
+  (the funnel's, or a tube's if lower) z₀ to the funnel's top z₁, closer together near the tip:
+  z_j = z₀ + (z₁ − z₀)·(j/23)². So the shape is resolved where it changes fastest and stretches
+  smoothly as the tip lowers. (v1.24's heights were fixed, every 52 m: the tip stayed exact,
+  but the radius just above it filled in abruptly each time the tip passed one of them, so a
+  wide funnel's descent went in steps.)
 - **Smooth between the sim's frames (v1.25):** the sim runs in a worker (Spec 08 v1.11) and
   posts a frame when it finishes an advance: under load, every 50–100 ms, each 133 ms of sim
   time at 4×, while the screen draws every 8–17 ms. Both views draw the tornado (its centre,
@@ -80,7 +98,20 @@ Phase 1 scope:
   meet the funnel's tip in a strong tornado, a low whirl in a weak one. Its strength is the
   dust-lifting rule's: the peak ground wind at 3 m around the core (24 samples of `windAt` at
   0.6, 0.8 and 1.0·R_max in 8 directions) over the lifting threshold u_t,
-  clamp((u − u_t) / 35 m/s, 0, 1). The storm view draws it in its volume (Spec 11); the
+  clamp((u − u_t) / 35 m/s, 0, 1). *(v1.26)* The wind sampled is the vortex's own (no
+  translation, no storm wind): the translation's share lifts dust on one flank only and the
+  storm's outflow everywhere, and neither gathers into the whirl. (With the ground-relative wind
+  an EF4's debris cloud formed while its swirl was 13 m/s and its funnel's tip 600 m up.)
+  *(v1.26)* Its top is 0.12·R_max + (meet − 0.12·R_max)·strength, meet = max(tip + 80 m, R_max)
+  (at most 0.9 of the base): a low skirt as dust starts to lift, rising as the tornado
+  strengthens while the funnel lowers into it; at full strength 80 m into the funnel's tip, or
+  about the core's width high around a funnel on the ground (the core's updraft lofts debris
+  that far before it is flung out; capped at tip + 80 m, a grounded wedge's debris cloud was a
+  flat 80 m slab). Its top is torn, puffs from 0.65 to 1.35 of it; its density follows the
+  strength and thins with height. Each suction vortex's dust whirl rises by the same rule for
+  its own strength, meeting its tube only when the tube comes down into it (run up to its tube,
+  400 m up as an EF4 lowered, each stood as a straight tan stick under the funnel). (v1.24's top grew as strength^0.7 and tore to 0.45–1.45 of it, which
+  left a dust spot on the ground apart from the funnel.) The storm view draws it in its volume (Spec 11); the
   storm-off view as a soft dust shell (one lathe mesh) by the same rule, and a small whirl at
   each suction vortex's foot.
 - **Dust and debris tracers:** soft particles that follow `windAt` exactly (fine dust tracks
@@ -248,10 +279,27 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   condensation deficit at that height, by the same rule as the funnel (no drawn shape), with a
   dust and debris whirl at its foot from the same tracer emission as the main debris cloud; the
   tubes orbit with the vortices. With multi-vortex mode off, the funnel is drawn as in v1.21.
+  *(v1.26)* A tube's radius is where the combined deficit on its outer side (the parent's at
+  orbit + ρ from the axis, plus the vortex's own at ρ) reaches the condensation deficit, at most
+  4·r_c; in the storm view the parent's deficit is read through the drawn funnel's easing
+  (REND-28) as a radial stretch √(1 + (r_c / r_cap)²), so where the parent alone condenses past
+  a tube's outer edge, the tube lies inside the drawn funnel.
 - **REND-21** *(v1.22, Phase 12)*: Lofted debris is drawn at any height: aloft pieces (Spec 04
   v3.0) above the cloud base are drawn like flying ones and hidden by the cloud in front of them
   (the storm volume's depth test), and light debris falling out downstream is visible below the
   base. Pieces carried off the map are no longer drawn.
+- **REND-27** *(v1.26)*: The debris column's top is 0.12·R_max + (meet − 0.12·R_max)·strength,
+  meet = min(max(tip + 80 m, R_max), 0.9·base): 0.12·R_max with no dust, rising with the
+  strength, meet at full strength. Each suction vortex's dust whirl stands no higher than that
+  rule gives for its own strength, nor more than 30 m into its tube.
+- **REND-28** *(v1.26)*: The drawn funnel radius is r_c / √(1 + (r_c / r_cap)²): it grows
+  steadily with height from the tip to H with no straight section, stays under r_cap, is within
+  11 % of r_c where r_c ≤ r_cap / 2, and is r_cap at and above H. The storm view's profile ends
+  100 m above H (the wall cloud's base), and both views use the same rule.
+- **REND-29** *(v1.26)*: The storm view's profile heights run from the lowest tip to the top,
+  (j/23)² of the way. As a funnel lowers, its drawn radius (read between the heights as the
+  shader does) stays within 3 % of r_cap of the rule's at every height, and per step of the
+  tornado's strength it changes by no more than the rule's own change plus 1 % of r_cap.
 - **REND-26** *(v1.25)*: With the sim's frames arriving irregularly and less often than the
   screen draws, the drawn tornado's time advances at every draw, never goes past the newest
   frame and lags it by under 2.5 intervals; its state is the frames' state at that time; it
@@ -259,7 +307,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   1 s shows the new frame at once; with a frame at every draw it lags by under 2.5 draws. The
   storm view is drawn from the same state.
 - **REND-22** *(v1.24)*: The storm view's funnel profile puts the tip at `funnelBottom`'s
-  height: interpolated linearly between its levels it is 0 at the tip (±1 m) and below it, and
+  height: interpolated linearly between its levels (v1.26: at REND-29's heights) it is 0 at the
+  tip (±1 m) and below it, and
   positive above it, wherever the tip falls between levels, so a tip lowering by a few metres
   lowers the drawn tip by the same few metres. Each tube's profile does the same at its tip.
 - **REND-23** *(v1.24)*: The inflow condenses at H_f = min(H, 125·DPD): both views draw the
@@ -268,8 +317,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   H / 125 gives v1.23's rule (with that swirl). The storm view's funnel reaches up to the wall
   cloud's base whatever H_f is.
 - **REND-24** *(v1.24)*: The debris cloud's strength is clamp((u − u_t) / 35, 0, 1) for the peak
-  ground wind u at 3 m around the core: none for a tornado whose ground wind stays under u_t,
-  more for a stronger one; both views take it from the same function.
+  ground wind u at 3 m around the core (v1.26: the vortex's own, without translation or storm
+  wind, so neither changes it): none for a tornado whose ground wind stays under u_t, more for
+  a stronger one; both views take it from the same function.
 - **REND-25** *(v1.24)*: Each suction vortex's tube trails its foot: at height z its centre is
   the foot's position turned back about the axis by Ω·z / W_max (the updraft carries the tube up
   while the foot orbits), in both views; the storm-off view draws each vortex's dust whirl at
@@ -364,7 +414,28 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    remedy for irregular frames) doesn't. It costs one `interpolateTornado` a draw and keeps the
    physics untouched (rule 7); a lag of ~100 ms can't be seen, the steps could.
 
+13. **A clean descent (v1.26):** at the user's request, after watching each preset come down
+   (frame captures of EF0, EF2, EF4, EF5). The lumps were the drawing's billow erosion and
+   relief, so those go. The fat cylinder was the hard cap and the 300 m run into the cloud: the
+   physical surface flares into the base, so a soft limit toward the wall cloud's reach is the
+   honest drawing of it (it leaves the radius within 11 % where it is under half the cap). The
+   stepping was the fixed 52 m profile heights against a radius that grows as √(height above the
+   tip) there: heights that follow the tip, packed near it, resolve that at no cost. The dust is
+   keyed to the vortex's own wind because only that gathers dust into the whirl; it rises
+   linearly with strength (a quarter-strength jump to the tip, tried first, put a tall column up
+   long before the funnel lowered); around a grounded funnel it stands about R_max high. Denser
+   tubes (more condensate where the deficit is deeper) were tried and dropped: lit by a low sun
+   they glowed like white pillars. Cost: one texture fetch fewer per funnel sample; a tube-tip search per vortex per frame on
+   the CPU.
+
 ## Changelog
+
+- v1.26 (2026-12-19, Phase 12): the storm view's funnel and tubes as smooth, sharp-edged
+  surfaces; each tube's radius from the deficit on its outer side, read through the funnel's
+  easing (REND-20: with the parent's deficit at the vortex's centre, every tube was 4·r_c wide
+  from near the ground to the base, a ring of tornadoes round the funnel); the funnel flares smoothly into the wall cloud and ends at its base (REND-28); the
+  profile's heights follow the tip (REND-29); the debris cloud from the vortex's own wind,
+  rising with strength (REND-24, REND-27). Approved.
 
 - v1.25 (2026-12-18, Phase 12): the tornado drawn smoothly between the sim's frames, in both
   views (REND-26). Approved.

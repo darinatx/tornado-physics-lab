@@ -1,6 +1,6 @@
 # Spec 01 — Wind Field
 
-Status: Approved (v3.1) — v3.0–v3.1: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built)
+Status: Approved (v3.2) — v3.0–v3.2: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures)
 
 ## Purpose
 
@@ -247,9 +247,14 @@ eddies' v′²) is left out.
 ### Lifecycle
 
 `V_max(t) = V_peak · L(t)`, using smooth (smoothstep) ramps:
-- spin-up (0 → T_up): L rises 0 → 1, and R_max shrinks from 1.5·R_max to R_max (the vortex tightens);
+- spin-up (0 → T_up): L rises 0 → 1;
 - mature (T_up → T_up + T_mature): L = 1;
-- rope-out (T_rope): L falls 1 → 0, and R_max shrinks to 0.3·R_max (the vortex narrows into a rope).
+- rope-out (T_rope): L falls 1 → 0, and the core narrows from its width at the start of rope-out
+  to 0.3·R_max (the vortex narrows into a rope).
+- *(v3.2)* Until rope-out the core's radius is R_max·(0.35 + 0.65·W(t)), W = smoothstep((t/T_up −
+  0.4)/1.1): it forms narrow, starts to broaden 0.4 of the way through the spin-up, behind the
+  strength, and reaches R_max at 1.5·T_up, in the mature phase. (v3.1: it formed at 1.5·R_max
+  and tightened, so a violent tornado came down as its widest wedge.)
 
 ### Gusts
 
@@ -383,6 +388,8 @@ All values live in `src/config/wind.ts`.
 - **WIND-11**: Setting rotation = −1 mirrors the field (the left side becomes stronger).
 - **WIND-12**: With the lifecycle, V_max is 0 at t = 0, V_peak in the mature phase, and
   returns to 0 at the end of rope-out. R_max is smaller at the end of rope-out than when mature.
+  *(v3.2)* The core's radius is 0.35·R_max at t = 0, R_max·(0.35 + 0.65·W(t)) until rope-out
+  (non-decreasing, R_max from 1.5·T_up), and continuous into rope-out.
 - **WIND-13**: At r = R_max the storm-relative tangential speed peaks at z = z_p, where it equals
   S_peak · V_max (±1%), and approaches V_max aloft (within 1% at z = z_p + 5δ).
 - **WIND-14**: Near the ground (z = 5 m), urban terrain gives lower horizontal speed than
@@ -521,8 +528,21 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    own (cyclostrophic), because the loads and the condensation funnel must see the same flow as
    the wind: keeping the single vortex's deficit under a 35 % weaker ring swirl overstated the
    core's pressure drop by half again.
+10. **The core broadens as it matures (v3.2).** Mobile-radar studies of tornadogenesis and of
+   large tornadoes find the vortex forming narrow near the ground and its core radius growing as
+   it intensifies and after, often well into its mature phase (the circulation keeps growing as
+   the parent feeds it), and violent tornadoes are commonly seen to touch down as a narrower cone
+   that broadens into a wedge. The life cycle had the opposite (formed at 1.5·R_max and
+   tightened). Now it forms at 0.35·R_max and broadens behind the strength, reaching R_max at
+   1.5·T_up. The touchdown (set by V_max) is unchanged; the peak winds, path width and EF rating
+   come from the mature phase, so they are unchanged. The suction vortices follow the width
+   (Spec 01 v3.0's width-aware swirl): a violent tornado touches down with few or none and
+   becomes multi-vortex as it broadens. Cost: none.
 
 ## Changelog
+
+- v3.2 (2026-12-19, Phase 12): the core forms at 0.35·R_max and broadens behind the strength to
+  R_max at 1.5·T_up; rope-out narrows from the width it has then (WIND-12, decision 10).
 
 - v3.1 (2026-12-18, Phase 12 slice C): the suction vortices as built. Orbit radius R_max − r_c
   (the peak conserved on the ring); the parent's weakening fades aloft; the orbit and strength

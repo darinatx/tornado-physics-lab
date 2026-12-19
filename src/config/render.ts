@@ -42,6 +42,9 @@ export const RENDER = {
   inflowDpd: { default: 2, min: 0.5, max: 8, step: 0.5 },
   /** Lifting condensation level per °C of dew-point depression (m/°C): Espy's rule. */
   lclPerDpd: 125,
+  /** How far the storm view's funnel runs into the wall cloud above its base, fading out (m)
+   *  (Spec 06 v1.26, REND-28): enough to join the cloud's uneven underside. */
+  funnelJoin: 100,
 } as const;
 
 /** Free camera (Spec 06 v1.7). */

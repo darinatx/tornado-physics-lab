@@ -82,7 +82,7 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 - [x] Slice A: STORM-12, STORM-20 to STORM-23, SIM-15, SIM-16, INST-21 pass (2026-12-18); demo reviewed (2026-12-18)
 - [x] Slice B: STORM-24, STORM-25, STORM-28, STORM-29, WIND-30, INST-22, REP-19, REP-21, DMG-17 pass (2026-12-18); demo reviewed (2026-12-18)
 - [ ] Slice C: WIND-25 to WIND-29, WIND-32, REND-20, INST-22's vortex part, REP-22, TREE-10 and TERR-15 with vortices, TERR-26 pass (2026-12-18); demo reviewed
-- [ ] The tornado's look (user's request before slice D): REND-22 to REND-26 pass (2026-12-18); demo reviewed
+- [ ] The tornado's look (user's request before slice D): REND-20 to REND-29 and WIND-12 pass (2026-12-19); demo reviewed
 - [ ] Slice D: DEB-09, DEB-36 to DEB-39, STORM-26, REND-21, RADAR-13, REP-20 pass; demo reviewed
 - [ ] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
       accepted by the user
@@ -410,6 +410,37 @@ doesn't apply; the user asked for no long benchmark runs.
   behind the newest frame, interpolated between the last frames: in the app the drawn time
   advanced on 214 of 214 draws while the worker posted 88 frames, and the tip came down
   ~0.3 m a draw. `verify:fast`: 412 unit tests pass.
+- **A clean descent (user's choices 2026-12-19; Spec 06 v1.26, REND-27):** a smooth,
+  sharp-edged funnel surface in the storm view (no billow erosion or billow relief, which read
+  as lumpy cloud; one noise fetch fewer per sample), and the debris column rising to the
+  funnel's tip once dust lifts (it stood as a separate spot on the ground). In the app an EF2
+  now comes down as one smooth cone from the wall cloud while its dust rises to meet it; the
+  EF4 is a smooth wedge. The lumpy bright lobes still seen at the base are the wall cloud's
+  own cloud (Spec 11), there before the funnel forms.
+- **Up close (user's review 2026-12-19: a fat cylinder with a cone under it, a choppy EF4
+  descent, dust too early, then "each vortex looks like a giant tornado dancing round a centre
+  one" and "strong tornadoes should start thin on the ground and widen"; Spec 06 v1.26, Spec 01
+  v3.2):**
+  - The funnel flares smoothly into the wall cloud (REND-28) and its profile heights follow the
+    tip (REND-29), so it comes down as one cone without steps.
+  - Dust from the vortex's own wind, rising with strength (REND-24, REND-27): the EF4's starts at
+    tip ~340 m (was 600 m); a grounded wedge's debris cloud stands ~R_max high; the debris is
+    lit as dust (brown-grey, lighter than the storm's underside), not blended to white at its
+    top.
+  - The tubes: their radius was set by the parent's deficit at the vortex's centre, so wherever
+    the parent alone condensed there every tube was 4·r_c (290 m) wide up to the base, a ring of
+    tornadoes round the funnel. Now from the deficit on the tube's outer side, read through the
+    funnel's easing (REND-20): at the EF4's mature stage they are 50–120 m ropes on the
+    funnel's flank in the lowest ~200 m and inside it above.
+  - The core forms at 0.35·R_max and broadens behind the strength to R_max at 1.5·T_up (Spec 01
+    v3.2; it formed at 1.5·R_max and tightened, so a violent tornado came down as its widest
+    wedge). Filmed from 2 km: the EF4 and EF5 come down as a narrow funnel, touch down as a slim
+    column and broaden into a wide cone over the next ~40 s, their suction vortices appearing as
+    they widen. Peak winds, path width and EF ratings come from the mature stage, unchanged.
+  - Tried and dropped: tubes 1.6× as dense as the funnel (white pillars in a low sun);
+    striated, see-through funnel rims (user: awful).
+  - Cost: shader-side none (one noise fetch fewer per funnel sample than v1.24); the tube
+    radius is now a bisection per profile height on the CPU (4 tubes × 24 heights a frame).
 
 ## Retro and simplifications
 

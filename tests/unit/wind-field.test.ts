@@ -173,6 +173,26 @@ describe("Spec 01 — wind field", () => {
     expect(end.rMax).toBeLessThan(mature.rMax);
     expect(lifecycle(300, p).phase).toBe("rope-out");
     expect(lifecycle(30, p).phase).toBe("spin-up");
+    // v3.2: the core forms narrow and broadens behind the strength, R_max from 1.5·T_up
+    expect(lifecycle(0, p).rMax).toBeCloseTo(0.35 * 200, 9);
+    const W = (t: number) => {
+      const u = Math.min(Math.max((t / 60 - 0.4) / 1.1, 0), 1);
+      return u * u * (3 - 2 * u);
+    };
+    let prev = 0;
+    for (let t = 0; t < 240; t += 0.5) {
+      const r = lifecycle(t, p).rMax;
+      expect(r).toBeCloseTo(200 * (0.35 + 0.65 * W(t)), 9);
+      expect(r).toBeGreaterThanOrEqual(prev);
+      prev = r;
+    }
+    expect(lifecycle(90, p).rMax).toBeCloseTo(200, 9);
+    expect(lifecycle(24, p).rMax).toBeCloseTo(70, 9); // not broadening before 0.4·T_up
+    // continuous into rope-out, from whatever width it has then
+    expect(Math.abs(lifecycle(240 + 1e-6, p).rMax - lifecycle(240 - 1e-6, p).rMax)).toBeLessThan(1e-3);
+    const short = { ...p, tMature: 10 }; // rope-out starting before it is full width
+    expect(Math.abs(lifecycle(70 + 1e-6, short).rMax - lifecycle(70 - 1e-6, short).rMax)).toBeLessThan(1e-3);
+    expect(lifecycle(160, short).rMax).toBeCloseTo(0.3 * 200, 9);
   });
 
   test("WIND-13: peak tangential speed at z_p equals S_peak·V_max, → V_max aloft", () => {
@@ -487,7 +507,7 @@ describe("Spec 01 v3.0 — multi-vortex mode", () => {
       }
       return out;
     };
-    const a = run(7, p.tUp + 3);
+    const a = run(7, 1.5 * p.tUp + 3); // (v3.2: full width from 1.5·T_up)
     expect(a.length).toBeGreaterThan(100);
     for (const e of a) for (const v of e.strength) {
       expect(v).toBeGreaterThanOrEqual(0.5);
@@ -496,7 +516,7 @@ describe("Spec 01 v3.0 — multi-vortex mode", () => {
     // in the mature stage: each step turns them by Ω·dt, with the parent's flow (cyclonic: −φ)
     const omega = (MULTI_VORTEX.orbitK * p.vPeak) / p.rMax;
     expect(orbitRate({ vMax: p.vPeak, rMax: p.rMax })).toBeCloseTo(omega, 12);
-    const mature = a.filter((e) => e.t > p.tUp + 0.5);
+    const mature = a.filter((e) => e.t > 1.5 * p.tUp + 0.5);
     expect(mature.length).toBeGreaterThan(100);
     for (let k = 1; k < mature.length; k++)
       for (let i = 0; i < mature[k]!.angle.length; i++) {
@@ -504,8 +524,8 @@ describe("Spec 01 v3.0 — multi-vortex mode", () => {
         expect(Math.abs(d + p.rotation * omega * SIM_DEFAULTS.dt) / (omega * SIM_DEFAULTS.dt)).toBeLessThan(1e-9);
       }
     // the same seed gives the same vortices, a different seed different phases
-    expect(run(7, p.tUp + 3)).toEqual(a);
-    const b = run(8, 25);
+    expect(run(7, 1.5 * p.tUp + 3)).toEqual(a);
+    const b = run(8, 60); // (v3.2: a violent tornado forms narrow, its vortices come as it broadens)
     expect(b.length).toBeGreaterThan(0);
     expect(b[0]!.t).toBe(a[0]!.t);
     expect(b[0]!.angle[0]).not.toBe(a[0]!.angle[0]);
