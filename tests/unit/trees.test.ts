@@ -465,6 +465,41 @@ describe("Spec 15 — cost", () => {
   }, 120_000);
 });
 
+describe("Spec 15 — cost, with suction vortices (Spec 01 v3.1)", () => {
+  test("TREE-10: with suction vortices orbiting, the skipped checks give the same result as checking every tree every step", async () => {
+    const { TreeStand } = await import("../../src/sim/trees");
+    const { baseState } = await import("../helpers");
+    const { subvortexState, orbitRate } = await import("../../src/core/wind/subvortex");
+    const { buildings, trees } = town();
+    const field = new TownRoughness(townCover(CITY.extent), buildings, trees).field;
+    const seed = { phase: 0.4, period: new Float64Array([0.8, 1.2, 0.95, 1.1, 0.7, 1.3]), strengthPhase: new Float64Array([0, 1, 2, 3, 4, 5]) };
+    const run = (every: boolean, vMax: number, speed: number) => {
+      const stand = new TreeStand(trees);
+      const hits: string[] = [];
+      stand.everyStep = every;
+      // A core with 4 vortices crossing the town's middle, the weight growing in over 10 s (or
+      // standing in it at full weight: after the first step only the orbit moves the wind)
+      for (let t = 0; t <= 40; t += 0.16) {
+        const s0 = baseState({ center: { x: (speed > 0 ? -300 : 0) + speed * t, z: 40 }, velocity: { x: speed, z: 0 }, vMax, rMax: 200 });
+        const sv = subvortexState(s0, 4, orbitRate(s0) * t, seed)!;
+        const s = { ...s0, subvortices: { ...sv, weight: speed > 0 ? Math.min(1, t / 10) : 1 } };
+        stand.update(s, field, t, (h) => hits.push(`${h.index}:${JSON.stringify(h.event)}:${h.time}`));
+      }
+      return { stand, hits };
+    };
+    // a strong core, one whose trees break mostly at the vortices, and one standing still
+    for (const [vMax, speed] of [[60, 15], [30, 15], [40, 0]] as const) {
+      const { stand: full, hits: fullHits } = run(true, vMax, speed);
+      const { stand: fast, hits: fastHits } = run(false, vMax, speed);
+      expect(fast.states.map((s) => `${s.dod}:${s.mode}:${s.failTime}:${s.fallDir}`)).toEqual(full.states.map((s) => `${s.dod}:${s.mode}:${s.failTime}:${s.fallDir}`));
+      // every event at the same step
+      expect(fastHits).toEqual(fullHits);
+      expect(full.histogram[1]! + full.histogram[2]! + full.histogram[3]! + full.histogram[4]!).toBeGreaterThan(50);
+      expect(fast.checks / fast.inRange).toBeLessThan(0.9);
+    }
+  }, 120_000);
+});
+
 describe("Spec 15 v1.2 — tree debris", () => {
   /** A uniform wind (the tunnel's flow) toward +X, the "tornado" a huge radius here. */
   const air = (mph: number, dirDeg = 0): TornadoState => ({

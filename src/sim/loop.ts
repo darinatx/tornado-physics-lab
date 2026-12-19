@@ -14,6 +14,10 @@ import { buildSurfaceGrid, groundCold, makeStormSurface, SurfaceSender, type Gro
 import { STORM_SURFACE } from "../config/storm";
 import { stormFrameAngle, worldToStormKm } from "./stormFrame";
 import { createRng } from "./rng";
+import { orbitRate, seedSubvortices, subvortexState, vortexCount, widthSwirl } from "../core/wind/subvortex";
+
+/** The suction vortices' own RNG stream (Spec 01 v3.0): seed ^ this. */
+const SUBVORTEX_STREAM = 0x5b7e1d29;
 import { createWorld } from "./world";
 import { DebrisField } from "../core/debris/field";
 import type { PastStep } from "../core/debris/field";
@@ -43,7 +47,7 @@ import type { PlaneId } from "../core/impact/envelope";
 import { resolveImpact } from "../core/impact/impact";
 import { townState } from "./townColliders";
 import { tunnelState } from "./tunnelFlow";
-import { pressureDeficit } from "../core/wind/pressure";
+import { pressureAt } from "../core/wind/pressure";
 import type { TownState } from "./townColliders";
 import { TERRAIN } from "../config/terrain";
 import { CITY } from "./city";
@@ -315,6 +319,11 @@ export function createSim(
   let offset: Vec2 = { x: 0, z: 0 };
   /** Spec 11 v2.0: the storm's ground wind (rebuilt every STORM_SURFACE.rebuildS of sim time). */
   const stormWinds = !!config.stormWinds && !config.tunnel;
+  /** Spec 01 v3.0: the suction vortices' seeded phases (their own stream, so no other draw moves)
+   *  and their orbit, ∫Ω dt since the run began (rad). */
+  const multiVortex = !!config.multiVortex && !config.tunnel;
+  let subSeed = seedSubvortices(createRng(seed ^ SUBVORTEX_STREAM));
+  let orbit = 0;
   const surfaceEvery = Math.max(1, Math.round(STORM_SURFACE.rebuildS / dt));
   let surface: SurfaceGrid | null = null;
   let groundColdNow: GroundCold | null = null;
@@ -588,10 +597,20 @@ export function createSim(
       const f = stormFrameNow(t, vel);
       storm = Object.freeze(makeStormSurface(surface, f.meso.x, f.meso.z, Math.cos(f.angle), Math.sin(f.angle)));
     }
+    // Spec 01 v3.0: N from the peak swirl (the settings' V_peak at the mature R_max), m from now
+    const sub = multiVortex
+      ? subvortexState(
+          { vMax: lc.vMax, rMax: lc.rMax, updraftMax: params.updraftMax, inflowDepth: params.inflowDepth, rotation: params.rotation, alpha: params.alpha, outerReach: params.outerReach },
+          vortexCount(widthSwirl({ vMax: params.vPeak, rMax: params.rMax, updraftMax: params.updraftMax, inflowDepth: params.inflowDepth })),
+          orbit,
+          subSeed,
+        )
+      : undefined;
     const tornado = config.tunnel
       ? tunnelState(config.tunnel(t), params)
       : Object.freeze({
           ...(storm ? { storm } : {}),
+          ...(sub ? { subvortices: Object.freeze(sub) } : {}),
           center: Object.freeze({ x: center.x, z: center.z }),
           velocity: Object.freeze(vel),
           vMax: lc.vMax,
@@ -649,6 +668,7 @@ export function createSim(
       headingDeg += params.turnRate * dt;
     }
     stepCount++;
+    if (multiVortex) orbit += orbitRate(lifecycle(stepCount * dt, params)) * dt;
     if (stormWinds && stepCount % surfaceEvery === 0) rebuildSurface();
     // Roughness follows the buildings as they fail, at fixed sim times (Spec 17).
     if (roughness && params.terrain === "auto" && stepCount % roughnessEvery === 0) roughness.update(world.buildings, track, world.trees?.specs, world.trees?.states);
@@ -656,7 +676,9 @@ export function createSim(
     const pre = makeSnapshot();
     const damageStep = stepCount % DAMAGE_STEP_INTERVAL === 0;
     // Ground damage tracks (Spec 19), at fixed sim times.
-    if (stepCount % trackEvery === 0) track.update(trackEvery * dt, pre.tornado, pre.terrain, debris.pieces);
+    if (stepCount % trackEvery === 0) track.update(trackEvery * dt, pre.tornado, pre.terrain, debris.pieces, stepCount * dt);
+    // and, with suction vortices, round each one as it sweeps by (Spec 19 v1.1)
+    else if (multiVortex) track.updateVortices(dt, pre.tornado, pre.terrain, stepCount * dt);
     const T = config.timing;
     let t0 = T ? performance.now() : 0;
     if (stepCount % DETAIL.stepEvery === 0) detailStep(pre);
@@ -792,6 +814,8 @@ export function createSim(
     postedAt.clear();
     pastSteps.length = 0;
     hitRng = createRng(currentSeed ^ 0x2c1b3c6d);
+    subSeed = seedSubvortices(createRng(currentSeed ^ SUBVORTEX_STREAM));
+    orbit = 0;
     detailN = 0;
     detailTrees = [];
     detailTreePieces.clear();
@@ -818,7 +842,7 @@ export function createSim(
     // to outside (as a detailed house entering the zone does, Spec 09). Only a tornado that
     // starts at full strength (the lab's mature pass) has a deficit at time 0.
     if (!config.tunnel)
-      for (const b of world.buildings) b.deficitIn = pressureDeficit(Math.hypot(b.x - curr.tornado.center.x, b.z - curr.tornado.center.z), curr.tornado);
+      for (const b of world.buildings) b.deficitIn = pressureAt(b.x, b.z, curr.tornado);
   }
 
   reset();

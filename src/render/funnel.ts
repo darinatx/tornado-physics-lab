@@ -3,7 +3,8 @@
  * the shader adds streaks that rotate at the core's angular rate V_max / R_max.
  */
 import * as THREE from "three";
-import { funnelBottom, funnelRadius } from "../core/wind/condensation";
+import { funnelBottom, funnelRadius, subvortexTubeRadius } from "../core/wind/condensation";
+import { MULTI_VORTEX } from "../config/wind";
 import type { TornadoState } from "../core/wind/types";
 
 const NZ = 64; // rings
@@ -127,6 +128,10 @@ export function createFunnel(): Funnel {
 
   const mesh = new THREE.Mesh(geo, material);
   mesh.frustumCulled = false;
+  // Suction vortices' tubes (Spec 06 v1.22, REND-20), children of the funnel so they show and hide
+  // with it, on the same material
+  const tubes = Array.from({ length: MULTI_VORTEX.countMax }, () => createTube(material));
+  for (const t of tubes) mesh.add(t.mesh);
 
   return {
     mesh,
@@ -137,6 +142,7 @@ export function createFunnel(): Funnel {
         return;
       }
       mesh.visible = true;
+      tubes.forEach((t, i) => t.update(s, i, cloudBase));
       const R = Math.max(s.rMax, 1);
       // Above ~1.6·R_max the funnel blends into the wall cloud; cap the flare there.
       const cap = 1.6 * R;
@@ -162,6 +168,94 @@ export function createFunnel(): Funnel {
       geo.computeVertexNormals();
       const omega = s.vMax / R; // rad/s, solid-body rotation of the core
       material.uniforms.uSpin!.value = (s.rotation * omega * time) / (2 * Math.PI);
+    },
+  };
+}
+
+const TZ = 24; // rings per tube
+const TA = 24; // segments around
+
+/** One suction vortex's condensation tube (REND-20): rings at heights from its lowest condensation
+ *  up to the cloud base, each the radius `subvortexTubeRadius` gives there, round the vortex's
+ *  centre. Hidden where the vortex has none. */
+function createTube(material: THREE.ShaderMaterial): { mesh: THREE.Mesh; update(s: TornadoState, i: number, cloudBase: number): void } {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(TZ * (TA + 1) * 3);
+  const uv = new Float32Array(TZ * (TA + 1) * 2);
+  const idx: number[] = [];
+  for (let k = 0; k < TZ; k++)
+    for (let j = 0; j <= TA; j++) {
+      const v = k * (TA + 1) + j;
+      uv[v * 2] = j / TA;
+      uv[v * 2 + 1] = k / (TZ - 1);
+      if (k < TZ - 1 && j < TA) idx.push(v, v + TA + 1, v + 1, v + TA + 1, v + TA + 2, v + 1);
+    }
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  return {
+    mesh,
+    update(s, i, cloudBase) {
+      const sv = s.subvortices;
+      if (!sv || !(sv.weight > 0) || i >= sv.count) {
+        mesh.visible = false;
+        return;
+      }
+      // its lowest condensation, to 1 m
+      const has = (z: number) => subvortexTubeRadius(z, s, i, cloudBase) > 0;
+      if (!has(cloudBase - 1)) {
+        mesh.visible = false;
+        return;
+      }
+      let lo = 0;
+      let hi = cloudBase - 1;
+      if (!has(0)) {
+        while (hi - lo > 1) {
+          const mid = (lo + hi) / 2;
+          if (has(mid)) hi = mid;
+          else lo = mid;
+        }
+        lo = hi;
+      }
+      // up to where the parent's funnel takes in its centre (a little into it); above, it is inside
+      const inside = (z: number) => funnelRadius(z, s, cloudBase) >= sv.orbitRadius;
+      let top = cloudBase;
+      if (inside(cloudBase - 1)) {
+        let a = lo;
+        let b = cloudBase - 1;
+        if (inside(a)) b = a;
+        else
+          while (b - a > 1) {
+            const mid = (a + b) / 2;
+            if (inside(mid)) b = mid;
+            else a = mid;
+          }
+        top = Math.min(cloudBase, b + 0.1 * (cloudBase - b));
+      }
+      if (top <= lo + 1) {
+        mesh.visible = false;
+        return;
+      }
+      mesh.visible = true;
+      const cx = s.center.x + sv.x[i]!;
+      const cz = s.center.z + sv.z[i]!;
+      for (let k = 0; k < TZ; k++) {
+        const t = k / (TZ - 1);
+        const z = lo + (top - lo) * Math.pow(t, 1.4);
+        const r = Math.max(subvortexTubeRadius(z, s, i, cloudBase), t === 0 ? 0 : 0.3);
+        for (let j = 0; j <= TA; j++) {
+          const a = (j / TA) * Math.PI * 2;
+          const v = (k * (TA + 1) + j) * 3;
+          pos[v] = cx + r * Math.cos(a);
+          pos[v + 1] = z;
+          pos[v + 2] = cz - r * Math.sin(a);
+        }
+      }
+      geo.attributes.position!.needsUpdate = true;
+      geo.computeVertexNormals();
     },
   };
 }

@@ -152,8 +152,8 @@ export function restingForces(p: Piece, w: Vec3): { drag: number; up: number; we
 const UP: Vec3 = { x: 0, y: 1, z: 0 };
 
 function quatMul(a: readonly number[], b: readonly number[]): [number, number, number, number] {
-  const [ax, ay, az, aw] = a as [number, number, number, number];
-  const [bx, by, bz, bw] = b as [number, number, number, number];
+  const ax = a[0]!, ay = a[1]!, az = a[2]!, aw = a[3]!;
+  const bx = b[0]!, by = b[1]!, bz = b[2]!, bw = b[3]!;
   return [
     aw * bx + ax * bw + ay * bz - az * by,
     aw * by - ax * bz + ay * bw + az * bx,
@@ -168,8 +168,10 @@ function quatMul(a: readonly number[], b: readonly number[]): [number, number, n
  * Z = width.
  */
 export function supportHeight(p: Piece): number {
-  const [x, y, z, w] = p.q;
-  const [L, W, T] = p.def.dims;
+  const q = p.q;
+  const x = q[0], y = q[1], z = q[2], w = q[3];
+  const d = p.def.dims;
+  const L = d[0], W = d[1], T = d[2];
   const rxY = 2 * (x * y + w * z);
   const ryY = 1 - 2 * (x * x + z * z);
   const rzY = 2 * (y * z - w * x);

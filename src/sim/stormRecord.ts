@@ -21,6 +21,8 @@ import type { EFRating } from "../core/wind/efScale";
 import { peakGroundSpeed } from "../core/wind/peak";
 import type { TornadoState } from "../core/wind/types";
 import { carriedFactors, carriedWeight, outerReach, overshootFactor, tangentialProfile, windAt } from "../core/wind/windField";
+import { vortexFade, vortexSpeedBound } from "../core/wind/subvortex";
+import type { Subvortices } from "../core/wind/subvortex";
 import { hotZoneWorld, sampleSurface } from "../core/storm/surfaceSample";
 import { isField } from "../core/terrain/roughness";
 import type { Sim } from "./loop";
@@ -173,7 +175,15 @@ export function windBound(r: number, s: TornadoState, z: number = REPORT.height,
   const vt = tangentialProfile(r, s.vMax, R, s.alpha, outerReach(s));
   const S = overshootFactor(r, s);
   const hf = z < s.zPeak ? S * Math.pow(Math.max(z / s.zPeak, 1e-6), REPORT.betaMin) : Math.max(S, 1);
-  const swirl = Math.hypot(vt * hf, s.inflowRatio * vt);
+  let swirl = Math.hypot(vt * hf, s.inflowRatio * vt);
+  // Spec 01 v3.1: the suction vortices (the parent's weakening on the ring left out, so the bound
+  // still falls away from R_max), on the parent's height profile at R_max
+  const sv = s.subvortices;
+  if (sv && sv.weight > 0) {
+    const SR = overshootFactor(R, s);
+    const hv = z < s.zPeak ? SR * Math.pow(Math.max(z / s.zPeak, 1e-6), REPORT.betaMin) : Math.max(SR, 1) * vortexFade(z, s.zPeak);
+    swirl += s.vMax * hv * vortexSpeedBound(r, sv);
+  }
   const V = Math.hypot(s.velocity.x, s.velocity.z);
   if (!s.storm) return swirl + carriedFactors(r, s) * V;
   // Spec 16 v1.13: where the swath keeps a sample (the storm's share at most half), the wind is
@@ -335,7 +345,15 @@ export class StormRecorder {
     // that under 0.5%: Δt ≤ 0.01·R_max / v, in whole damage steps, at most 8 (~0.27 s).
     const v = Math.hypot(s.velocity.x, s.velocity.z);
     const every0 = Math.max(1, Math.min(REPORT.maxSampleEvery, Math.floor((REPORT.peakMiss * 2 * R) / Math.max(v, 1e-6) / (REPORT.sampleEvery * this.sim.dt))));
-    if (this.tick++ % every0 !== 0) return;
+    // Spec 16 v1.14: suction vortices (Spec 01 v3.1) sweep a point in about a second, their peak
+    // a cusp at r_c: within 2·r_c of one (and its travel to the next damage step) every damage
+    // step; beyond that their wind is a smooth tail the passes above catch.
+    const sv = s.subvortices;
+    const vortices = !!sv && sv.weight > 0;
+    if (this.tick++ % every0 !== 0) {
+      if (vortices) this.sampleVortices(s, v);
+      return;
+    }
     const n = this.pass++;
     const reachB = DAMAGE_RANGE_RMAX * R;
     const reachS = activeRadius(s);
@@ -351,7 +369,8 @@ export class StormRecorder {
     if (this.ringsB.length < nr) this.ringsB = new Float64Array(nr);
     const ringsB = s.storm ? this.ringsB : rings;
     if (s.storm) for (let k = 0; k < nr; k++) ringsB[k] = windBound(Math.min(Math.max(R, k * ring), (k + 1) * ring), s, REPORT.height, true, (k + 1) * ring) * 1.001;
-    const inner2 = (1.5 * R) ** 2;
+    // every pass out to the suction vortices' sweep, too (Spec 16 v1.14)
+    const inner2 = Math.max(1.5 * R, vortices ? sv!.orbitRadius + this.vortexReach(sv!, v) : 0) ** 2;
     const far2 = (3 * R) ** 2;
     const everyAt = (d2: number) => (d2 > far2 ? REPORT.farEvery : d2 > inner2 ? REPORT.outerEvery : 1);
     const p = { x: 0, y: REPORT.height, z: 0 };
@@ -438,6 +457,107 @@ export class StormRecorder {
       if (v > cur) {
         this.peak10[i] = v;
         if (s.storm) this.share[i] = stormShareAt(Math.sqrt(d2), b.x, b.z, w, s);
+      }
+    }
+  }
+
+  /** How far from a suction vortex's centre a damage step's sample must reach (m): 2·r_c and
+   *  its travel to the next damage step (Spec 16 v1.14). */
+  private vortexReach(sv: Subvortices, v: number): number {
+    return 2 * sv.coreRadius + (sv.omega * sv.orbitRadius + v) * REPORT.sampleEvery * this.sim.dt;
+  }
+
+  /**
+   * Spec 16 v1.14: between the swath's passes, the cells and buildings within `vortexReach` of a
+   * suction vortex, with fresh ring bounds there (their strengths and the life cycle move on).
+   */
+  private sampleVortices(s: TornadoState, v: number): void {
+    const sv = s.subvortices!;
+    const reach = this.vortexReach(sv, v);
+    const ring = REPORT.ring;
+    const thr = REPORT.threshold;
+    const lo = Math.max(0, sv.orbitRadius - reach);
+    const hi = sv.orbitRadius + reach;
+    const k0 = Math.floor(lo / ring);
+    const k1 = Math.ceil(hi / ring) + 1;
+    const R = Math.max(s.rMax, 1e-6);
+    if (this.rings.length <= k1) return; // no full pass yet
+    const rings = this.rings;
+    for (let k = k0; k <= k1; k++) rings[k] = windBound(Math.min(Math.max(R, k * ring), (k + 1) * ring), s, REPORT.height, false, (k + 1) * ring) * 1.001;
+    const ringsB = s.storm ? this.ringsB : rings;
+    if (s.storm) for (let k = k0; k <= k1; k++) ringsB[k] = windBound(Math.min(Math.max(R, k * ring), (k + 1) * ring), s, REPORT.height, true, (k + 1) * ring) * 1.001;
+    const p = { x: 0, y: REPORT.height, z: 0 };
+    const terrain = "open" as const;
+    const cx = s.center.x;
+    const cz = s.center.z;
+    const C = REPORT.cell;
+    const T = REPORT.tile;
+    const reach2 = reach * reach;
+    for (let i = 0; i < sv.count; i++) {
+      const X = cx + sv.x[i]!;
+      const Z = cz + sv.z[i]!;
+      const i0 = Math.floor((X - reach) / C);
+      const i1 = Math.floor((X + reach) / C);
+      const j0 = Math.floor((Z - reach) / C);
+      const j1 = Math.floor((Z + reach) / C);
+      let lastKey = NaN;
+      let tile: Float32Array | undefined;
+      for (let cj = j0; cj <= j1; cj++) {
+        const z = (cj + 0.5) * C;
+        for (let ci = i0; ci <= i1; ci++) {
+          const x = (ci + 0.5) * C;
+          if ((x - X) ** 2 + (z - Z) ** 2 > reach2) continue;
+          const dx = x - cx;
+          const dz = z - cz;
+          const d2 = dx * dx + dz * dz;
+          const ti = Math.floor(ci / T);
+          const tj = Math.floor(cj / T);
+          const key = tileKey(ti, tj);
+          if (key !== lastKey) {
+            tile = this.tiles.get(key);
+            lastKey = key;
+          }
+          const idx = ci - ti * T + (cj - tj * T) * T;
+          const cur = tile ? tile[idx]! : 0;
+          const b = rings[Math.floor(Math.sqrt(d2) / ring)]!;
+          if (b < thr || b <= cur) continue;
+          p.x = x;
+          p.z = z;
+          const w = windAt(p, s, terrain);
+          const sp = Math.hypot(w.x, w.z);
+          if (sp < thr || sp <= cur) continue;
+          if (s.storm && stormShareAt(Math.sqrt(d2), x, z, w, s) > 0.5) continue;
+          if (!tile) {
+            tile = new Float32Array(T * T);
+            this.tiles.set(key, tile);
+            this.tileOrder.push(key);
+          }
+          tile[idx] = sp;
+        }
+      }
+    }
+    // buildings within reach of a vortex
+    const B = this.sim.world.buildings;
+    const ann0 = lo * lo;
+    const ann1 = hi * hi;
+    for (let k = 0; k < B.length; k++) {
+      const b = B[k]!;
+      const dx = b.x - cx;
+      const dz = b.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < ann0 || d2 > ann1) continue;
+      let near = false;
+      for (let i = 0; i < sv.count && !near; i++) near = (dx - sv.x[i]!) ** 2 + (dz - sv.z[i]!) ** 2 <= reach2;
+      if (!near) continue;
+      const cur = this.peak10[k]!;
+      if (ringsB[Math.floor(Math.sqrt(d2) / ring)]! <= cur) continue;
+      p.x = b.x;
+      p.z = b.z;
+      const w = windAt(p, s, terrain);
+      const sp = Math.hypot(w.x, w.z);
+      if (sp > cur) {
+        this.peak10[k] = sp;
+        if (s.storm) this.share[k] = stormShareAt(Math.sqrt(d2), b.x, b.z, w, s);
       }
     }
   }

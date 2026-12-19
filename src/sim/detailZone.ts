@@ -13,7 +13,7 @@ import type { Building } from "../core/damage/types";
 import type { Vec3 } from "../core/math/vec";
 import { surveyDetail } from "../core/structure/survey";
 import { qconj, qrot } from "../core/structure/framing";
-import { pressureDeficit } from "../core/wind/pressure";
+import { pressureAt } from "../core/wind/pressure";
 import type { TornadoState } from "../core/wind/types";
 import { TerrainCache } from "../core/terrain/roughness";
 import { SurfaceCache } from "../core/storm/surface";
@@ -222,7 +222,7 @@ export class DetailEngine {
   private readonly wind: WindSource = {
     at: (p: Vec3) => (this.tornado ? windAt(p, this.tornado, this.terrain) : { x: 0, y: 0, z: 0 }),
     deficit: (x: number, z: number) =>
-      this.tornado ? pressureDeficit(Math.hypot(x - this.tornado.center.x, z - this.tornado.center.z), this.tornado) : 0,
+      this.tornado ? pressureAt(x, z, this.tornado) : 0,
   };
 
   /** The engine's copies of the houses around the zone (never the sim's objects), a grid of

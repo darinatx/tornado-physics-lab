@@ -484,3 +484,131 @@ describe("Spec 06 — rendering", () => {
     expect(keepsFollow("turn")).toBe(false);
   });
 });
+
+describe("Spec 06 v1.22 — suction-vortex tubes", () => {
+  // An EF5-like core, fully multi-vortex, six vortices of different strengths.
+  const vortexState = async (N = 6, orbit = 0.7) => {
+    const { subvortexState } = await import("../../src/core/wind/subvortex");
+    const s = baseState({ vMax: 78, rMax: 350, updraftMax: 40, velocity: { x: 12, z: -6 }, center: { x: 300, z: -200 } });
+    const seed = { phase: 0.4, period: new Float64Array([0.8, 0.9, 1, 1.1, 1.2, 1.3]), strengthPhase: new Float64Array([0, 1, 2, 3, 4, 5]) };
+    return { ...s, subvortices: subvortexState(s, N, orbit, seed)! };
+  };
+  const CB = 400;
+
+  test("REND-20: each suction vortex's tube is where the parent's deficit plus its own reaches the condensation deficit", async () => {
+    const { subvortexDeficit, subvortexTubeRadius, condensationDeficit: need } = await import("../../src/core/wind/condensation");
+    const { MULTI_VORTEX } = await import("../../src/config/wind");
+    const s = await vortexState();
+    const sv = s.subvortices;
+    // the main sim's funnel and the storm view's "inflow" funnel (near-ground swirl, lower base)
+    let seen = 0;
+    for (const [parent, H] of [[s, CB], [{ ...s, vMax: s.vMax * s.overshoot }, CB - 150]] as const) {
+      for (let i = 0; i < sv.count; i++)
+        for (let z = 0; z <= H; z += 2) {
+          const r = subvortexTubeRadius(z, s, i, H, parent);
+          const cap = MULTI_VORTEX.taperEnd * sv.coreRadius;
+          expect(r).toBeGreaterThanOrEqual(0);
+          expect(r).toBeLessThanOrEqual(cap);
+          if (r === 0) expect(subvortexDeficit(i, 0, z, s, parent)).toBeLessThan(need(z, H));
+          else if (r < cap) {
+            seen++;
+            expect(Math.abs(subvortexDeficit(i, r, z, s, parent) / need(z, H) - 1)).toBeLessThan(1e-9);
+            expect(subvortexDeficit(i, r * 0.999, z, s, parent)).toBeGreaterThan(need(z, H));
+            expect(subvortexDeficit(i, r * 1.001, z, s, parent)).toBeLessThan(need(z, H));
+          } else expect(subvortexDeficit(i, cap, z, s, parent)).toBeGreaterThanOrEqual(need(z, H) * (1 - 1e-12));
+        }
+    }
+    expect(seen).toBeGreaterThan(20);
+    // a stronger vortex condenses lower
+    const low = (i: number) => {
+      let z = 0;
+      while (z < CB && subvortexTubeRadius(z, s, i, CB) === 0) z += 1;
+      return z;
+    };
+    const order = [...sv.strength.keys()].sort((a, b) => sv.strength[b]! - sv.strength[a]!);
+    for (let k = 1; k < order.length; k++) expect(low(order[k]!)).toBeGreaterThanOrEqual(low(order[k - 1]!));
+  });
+
+  test("REND-20: the storm volume draws the tubes from that rule, round the vortices in its frame; none with multi-vortex mode off", async () => {
+    const { subvortexTubeRadius, funnelRadius } = await import("../../src/core/wind/condensation");
+    const { emptyTubes, tubeInputs, TUBE_LEVELS } = await import("../../src/render/storm/subvortexTubes");
+    const s = await vortexState(4);
+    const sv = s.subvortices;
+    const heading = 0.9;
+    const H = CB - 120;
+    const parent = { ...s, vMax: s.vMax * s.overshoot };
+    const out = tubeInputs(s, parent, H, CB, heading, true, emptyTubes());
+    expect(out.n).toBe(4);
+    expect(out.core).toBeCloseTo(sv.coreRadius / 1000, 9);
+    for (let i = 0; i < 4; i++) {
+      // back from the storm frame (three.js's rotation about +Y; n = −z′)
+      const e = out.sub[4 * i]!;
+      const n = out.sub[4 * i + 1]!;
+      const xr = e * 1000;
+      const zr = -n * 1000;
+      const x = xr * Math.cos(heading) - zr * Math.sin(heading);
+      const z = xr * Math.sin(heading) + zr * Math.cos(heading);
+      expect(Math.hypot(x - sv.x[i]!, z - sv.z[i]!)).toBeLessThan(1e-3);
+      for (let j = 0; j < TUBE_LEVELS; j++) {
+        const zj = (j / (TUBE_LEVELS - 1)) * CB;
+        const want = zj <= H ? subvortexTubeRadius(zj, s, i, H, parent) / 1000 : 0;
+        expect(out.radius[i * TUBE_LEVELS + j]).toBeCloseTo(want, 6);
+      }
+      expect(out.sub[4 * i + 2]).toBeGreaterThan(0); // a violent vortex raises dust
+    }
+    // multi-vortex off (no vortices, or m = 0): no tubes, and the funnel is v1.21's
+    const off = { ...s, subvortices: undefined };
+    const zero = { ...s, subvortices: { ...sv, weight: 0 } };
+    for (const o of [off, zero]) {
+      const none = tubeInputs(o, o, H, CB, heading, true, emptyTubes());
+      expect(none.n).toBe(0);
+      expect([...none.radius].every((v) => v === 0)).toBe(true);
+    }
+    for (let z = 0; z <= CB; z += 5) expect(funnelRadius(z, zero, CB)).toBe(funnelRadius(z, off, CB));
+  });
+
+  test("REND-20: the plain view's tubes stand round the vortices at the rule's radius and orbit with them", async () => {
+    const { createFunnel } = await import("../../src/render/funnel");
+    const { subvortexTubeRadius } = await import("../../src/core/wind/condensation");
+    const { interpolateSubvortices } = await import("../../src/render/interpolate");
+    const f = createFunnel();
+    const s = await vortexState(3);
+    f.update(s, CB, 10);
+    const tubes = f.mesh.children as import("three").Mesh[];
+    let shown = 0;
+    for (let i = 0; i < tubes.length; i++) {
+      const m = tubes[i]!;
+      if (i >= 3) {
+        expect(m.visible).toBe(false);
+        continue;
+      }
+      if (!m.visible) continue;
+      shown++;
+      const p = m.geometry.getAttribute("position");
+      // a ring part-way up: centred on the vortex, at the tube's radius there
+      const k = 6;
+      let cx = 0;
+      let cz = 0;
+      for (let j = 0; j < 24; j++) {
+        cx += p.getX(k * 25 + j) / 24;
+        cz += p.getZ(k * 25 + j) / 24;
+      }
+      const y = p.getY(k * 25);
+      expect(Math.hypot(cx - (s.center.x + s.subvortices.x[i]!), cz - (s.center.z + s.subvortices.z[i]!))).toBeLessThan(0.01);
+      const r = Math.hypot(p.getX(k * 25) - cx, p.getZ(k * 25) - cz);
+      expect(r).toBeCloseTo(Math.max(subvortexTubeRadius(y, s, i, CB), 0.3), 2);
+    }
+    expect(shown).toBeGreaterThan(0);
+    // between steps the vortices turn smoothly: halfway, halfway round, their centres on the orbit
+    const a = await vortexState(3, 0.7);
+    const b = await vortexState(3, 0.8);
+    const mid = interpolateSubvortices(a.subvortices, b.subvortices, 0.5);
+    for (let i = 0; i < 3; i++) {
+      expect(mid.angle[i]).toBeCloseTo((a.subvortices.angle[i]! + b.subvortices.angle[i]!) / 2, 12);
+      expect(Math.hypot(mid.x[i]!, mid.z[i]!)).toBeCloseTo(mid.orbitRadius, 9);
+    }
+    // with multi-vortex mode off the tubes are hidden
+    f.update({ ...s, subvortices: undefined }, CB, 11);
+    expect(tubes.every((m) => !m.visible)).toBe(true);
+  });
+});

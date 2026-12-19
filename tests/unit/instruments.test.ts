@@ -457,4 +457,20 @@ describe("Spec 07 v1.22 — the probe reads the storm's wind", () => {
     expect([...kinds].sort()).toEqual(["rear-flank downdraft (RFD)", "forward-flank outflow", "inflow"].sort());
     expect(probeAt({ x: 100, y: 10, z: 0 }, s0, "open").storm).toBeUndefined();
   });
+
+  test("INST-22: the probe shows the suction vortices' number and orbit period when they are on, none otherwise", async () => {
+    const { subvortexState, seedSubvortices } = await import("../../src/core/wind/subvortex");
+    const { createRng } = await import("../../src/core/math/rng");
+    const { MULTI_VORTEX } = await import("../../src/config/wind");
+    const s0 = baseState({ rMax: 400 });
+    const s1 = { ...s0, subvortices: subvortexState(s0, 4, 2, seedSubvortices(createRng(3)))! };
+    for (const p of [{ x: 0, y: 10, z: 0 }, { x: 380, y: 10, z: 0 }, { x: 2000, y: 10, z: -900 }]) {
+      const r = probeAt(p, s1, "open");
+      expect(r.subvortices?.count).toBe(4);
+      // 2π / Ω, Ω = k_Ω·V_max / R_max
+      expect(r.subvortices!.periodS).toBeCloseTo((2 * Math.PI * s0.rMax) / (MULTI_VORTEX.orbitK * s0.vMax), 9);
+      expect(probeAt(p, s0, "open").subvortices).toBeUndefined();
+      expect(probeAt(p, { ...s1, subvortices: { ...s1.subvortices, weight: 0 } }, "open").subvortices).toBeUndefined();
+    }
+  });
 });

@@ -10,6 +10,12 @@ import { pressureDeficit } from "../../src/core/wind/pressure";
 import { carriedFactors, carriedWeight, envFactor, heightFactor, swirlRatio, twoCellBlend, windAt, windComponents } from "../../src/core/wind/windField";
 import { baseState, hspeed } from "../helpers";
 import { makeStormSurface } from "../../src/core/storm/surfaceSample";
+import { MULTI_VORTEX } from "../../src/config/wind";
+import { multiVortexWeight, orbitRate, subvortexState, vortexCount, widthSwirl } from "../../src/core/wind/subvortex";
+import type { SubvortexSeed } from "../../src/core/wind/subvortex";
+import type { TornadoState } from "../../src/core/wind/types";
+import { createSim } from "../../src/sim/loop";
+import { SIM_DEFAULTS } from "../../src/config/sim";
 
 describe("Spec 01 — wind field", () => {
   test("WIND-01: |v_t| peaks at R_max aloft", () => {
@@ -386,5 +392,277 @@ describe("Spec 01 v3.0 — the storm's wind as the far field", () => {
     const d2 = windAt({ x: 30000, y: 2, z: 0 }, s1, "urban").x - windAt({ x: 30000, y: 2, z: 0 }, s0, "urban").x;
     const d10 = hi.x - windAt({ x: 30000, y: 10, z: 0 }, s0, "urban").x;
     expect(d2 / d10).toBeCloseTo(envFactor(2, "urban"), 9);
+  });
+});
+
+describe("Spec 01 v3.0 — multi-vortex mode", () => {
+  // A seed that puts every vortex at full strength at orbit 0 (a_i = 0.75 + 0.25·sin(π/2) = 1).
+  const fullSeed = (phase = 0.3): SubvortexSeed => ({ phase, period: new Float64Array(6).fill(1), strengthPhase: new Float64Array(6).fill(Math.PI / 2) });
+  // V 60, W 30, δ 50: S_v = 2·R/100, so R 400 is fully multi-vortex (m = 1) and R 145 half (m = 0.5).
+  const multi = (N: number, o: Partial<TornadoState> = {}, orbit = 0, seed = fullSeed()) => {
+    const s = baseState({ rMax: 400, ...o });
+    return { single: s, multi: { ...s, subvortices: subvortexState(s, N, orbit, seed)! } };
+  };
+  const angDiff = (a: number, b: number) => Math.abs(((a - b + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+
+  test("WIND-25: with no subvortex state, or m = 0, and no storm, windAt equals the v2.1 field exactly", () => {
+    const { single, multi: m } = multi(5);
+    const zero = { ...single, subvortices: { ...m.subvortices, weight: 0 } };
+    for (const terrain of ["open", "suburban", "urban"] as const)
+      for (let k = 0; k < 4000; k++) {
+        const a = k * 2.399;
+        const r = 3 * single.rMax * ((k * 0.618) % 1);
+        const p = { x: r * Math.cos(a), y: [0, 1, 3, 10, 20, 60, 600][k % 7]!, z: r * Math.sin(a) };
+        const w0 = windAt(p, single, terrain);
+        const w1 = windAt(p, zero, terrain);
+        expect([w1.x, w1.y, w1.z]).toEqual([w0.x, w0.y, w0.z]);
+        expect(windComponents(r, p.y, zero, terrain)).toEqual(windComponents(r, p.y, single, terrain));
+      }
+    // the sim's state has none where the swirl calls for none (the EF0–EF2 presets, all their life)
+    for (const id of ["ef0-rope", "ef1-small", "ef2-cone"]) {
+      const p = { ...defaultParams(), ...PRESETS.find((x) => x.id === id)!.params };
+      for (let t = 0; t <= p.tUp + p.tMature + p.tRope; t += 0.5) expect(subvortexState({ ...lifecycle(t, p), updraftMax: p.updraftMax, inflowDepth: p.inflowDepth, rotation: 1, alpha: p.alpha }, 2, 0, fullSeed())).toBeUndefined();
+    }
+  });
+
+  test("WIND-26: round R_max at z_p the speed peaks at each suction vortex; the peak holds; the mean drops; aloft they fade", () => {
+    const A = MULTI_VORTEX.share;
+    for (const [N, R, mExp] of [[2, 400, 1], [3, 400, 1], [4, 400, 1], [5, 400, 1], [6, 400, 1], [3, 145, 0.5]] as const) {
+      const { single, multi: s } = multi(N, { rMax: R });
+      const sv = s.subvortices!;
+      expect(sv.weight).toBeCloseTo(mExp, 2);
+      const speeds: number[] = [];
+      const n = 3600;
+      for (let k = 0; k < n; k++) {
+        const a = (2 * Math.PI * k) / n;
+        speeds.push(hspeed(windAt({ x: R * Math.cos(a), y: single.zPeak, z: R * Math.sin(a) }, s, "open")));
+      }
+      const peak1 = hspeed(windAt({ x: R, y: single.zPeak, z: 0 }, single, "open"));
+      const top = Math.max(...speeds);
+      // N maxima, one at each vortex's angle (above halfway from the ring's level to the top)
+      const level = (1 - A * sv.weight) * peak1;
+      const maxima: number[] = [];
+      for (let k = 0; k < n; k++) if (speeds[k]! > speeds[(k + n - 1) % n]! && speeds[k]! >= speeds[(k + 1) % n]! && speeds[k]! > (level + top) / 2) maxima.push((2 * Math.PI * k) / n);
+      expect(maxima.length).toBe(N);
+      for (const a of sv.angle) expect(Math.min(...maxima.map((b) => angDiff(a, b)))).toBeLessThan((2 * Math.PI) / 180);
+      // the highest, on the circle and anywhere near the core, is the single vortex's peak
+      expect(Math.abs(top / peak1 - 1)).toBeLessThan(0.03);
+      let anywhere = 0;
+      let anywhere1 = 0;
+      for (let r = 0.5 * R; r <= 1.5 * R; r += 2)
+        for (let k = 0; k < 720; k++) {
+          const a = (2 * Math.PI * k) / 720;
+          const p = { x: r * Math.cos(a), y: single.zPeak, z: r * Math.sin(a) };
+          anywhere = Math.max(anywhere, hspeed(windAt(p, s, "open")));
+          anywhere1 = Math.max(anywhere1, hspeed(windAt(p, single, "open")));
+        }
+      expect(Math.abs(anywhere / anywhere1 - 1)).toBeLessThan(0.03);
+      // the mean drops by between A·m/2 and A·m of the peak (the vortices carry the rest)
+      const mean = speeds.reduce((x, y) => x + y) / n;
+      expect(mean / peak1).toBeGreaterThan(1 - A * sv.weight);
+      expect(mean / peak1).toBeLessThan(1 - (A * sv.weight) / 2);
+      // above z_p + 3·H_s the field is the single vortex's within 3 % of V_max
+      for (const z of [single.zPeak + 3 * MULTI_VORTEX.fadeHeight, 900])
+        for (let r = 0.5 * R; r <= 1.5 * R; r += 5)
+          for (let k = 0; k < 90; k++) {
+            const a = (2 * Math.PI * k) / 90;
+            const p = { x: r * Math.cos(a), y: z, z: r * Math.sin(a) };
+            const w = windAt(p, s, "open");
+            const w1 = windAt(p, single, "open");
+            expect(Math.hypot(w.x - w1.x, w.y - w1.y, w.z - w1.z)).toBeLessThan(0.03 * single.vMax);
+          }
+    }
+  });
+
+  test("WIND-27: the suction vortices orbit at k_Ω·V_max/R_max with strengths in 0.5–1; seeded", () => {
+    const p = { ...defaultParams(), ...PRESETS.find((x) => x.id === "ef5-extreme")!.params };
+    const run = (seed: number, until: number) => {
+      const sim = createSim({ buildings: false, multiVortex: true, start: { x: 0, z: 0 }, maxFrameDt: 10 }, seed, p);
+      const out: { t: number; angle: number[]; strength: number[] }[] = [];
+      const dt = SIM_DEFAULTS.dt;
+      for (let k = 0; k < Math.round(until / dt); k++) {
+        sim.advance(dt);
+        const sv = sim.snapshot.tornado.subvortices;
+        if (sv) out.push({ t: sim.snapshot.time, angle: [...sv.angle], strength: [...sv.strength] });
+      }
+      return out;
+    };
+    const a = run(7, p.tUp + 3);
+    expect(a.length).toBeGreaterThan(100);
+    for (const e of a) for (const v of e.strength) {
+      expect(v).toBeGreaterThanOrEqual(0.5);
+      expect(v).toBeLessThanOrEqual(1);
+    }
+    // in the mature stage: each step turns them by Ω·dt, with the parent's flow (cyclonic: −φ)
+    const omega = (MULTI_VORTEX.orbitK * p.vPeak) / p.rMax;
+    expect(orbitRate({ vMax: p.vPeak, rMax: p.rMax })).toBeCloseTo(omega, 12);
+    const mature = a.filter((e) => e.t > p.tUp + 0.5);
+    expect(mature.length).toBeGreaterThan(100);
+    for (let k = 1; k < mature.length; k++)
+      for (let i = 0; i < mature[k]!.angle.length; i++) {
+        const d = mature[k]!.angle[i]! - mature[k - 1]!.angle[i]!;
+        expect(Math.abs(d + p.rotation * omega * SIM_DEFAULTS.dt) / (omega * SIM_DEFAULTS.dt)).toBeLessThan(1e-9);
+      }
+    // the same seed gives the same vortices, a different seed different phases
+    expect(run(7, p.tUp + 3)).toEqual(a);
+    const b = run(8, 25);
+    expect(b.length).toBeGreaterThan(0);
+    expect(b[0]!.t).toBe(a[0]!.t);
+    expect(b[0]!.angle[0]).not.toBe(a[0]!.angle[0]);
+  });
+
+  test("WIND-28: N and m from the width-aware swirl, for the presets, a weak wide tornado and the life cycle", () => {
+    const at = (id: string) => {
+      const p = { ...defaultParams(), ...PRESETS.find((x) => x.id === id)!.params };
+      const sv = widthSwirl({ vMax: p.vPeak, rMax: p.rMax, updraftMax: p.updraftMax, inflowDepth: p.inflowDepth });
+      return { m: multiVortexWeight(sv), N: vortexCount(sv), p };
+    };
+    for (const id of ["ef0-rope", "ef1-small", "ef2-cone"]) expect(at(id).m).toBe(0);
+    const ef3 = at("ef3-strong");
+    expect(ef3.m).toBeGreaterThan(0);
+    expect(ef3.m).toBeLessThan(0.2);
+    expect(ef3.N).toBe(2);
+    expect(at("ef4-wedge").m).toBeGreaterThan(0.95);
+    expect(at("ef4-wedge").N).toBe(4);
+    expect(at("ef5-extreme").m).toBeGreaterThan(0.95);
+    expect(at("ef5-extreme").N).toBe(6);
+    // wider is more: monotonic in R_max at the same V_max and W_max, rising through the transition
+    let last = -1;
+    for (let R = 20; R <= 800; R += 5) {
+      const m = multiVortexWeight(widthSwirl({ vMax: 42, rMax: R, updraftMax: 32, inflowDepth: 50 }));
+      expect(m).toBeGreaterThanOrEqual(last);
+      if (last > 0 && last < 1) expect(m).toBeGreaterThan(last);
+      last = m;
+    }
+    const wide = multiVortexWeight(widthSwirl({ vMax: 26, rMax: 300, updraftMax: defaultParams().updraftMax, inflowDepth: defaultParams().inflowDepth }));
+    expect(wide).toBeGreaterThan(0.2);
+    expect(wide).toBeLessThan(0.5);
+    // through the life cycle (EF4 wedge): none at formation, rising through the spin-up, full in the
+    // mature stage, falling through the rope-out, none at its end
+    const { p } = at("ef4-wedge");
+    const mAt = (t: number) => multiVortexWeight(widthSwirl({ ...lifecycle(t, p), updraftMax: p.updraftMax, inflowDepth: p.inflowDepth }));
+    expect(mAt(0)).toBe(0);
+    expect(mAt(p.tUp + p.tMature + p.tRope)).toBe(0);
+    expect(mAt(p.tUp + p.tMature / 2)).toBeGreaterThan(0.95);
+    for (let t = 0; t < p.tUp; t += 0.5) expect(mAt(t + 0.5)).toBeGreaterThanOrEqual(mAt(t));
+    for (let t = p.tUp + p.tMature; t < p.tUp + p.tMature + p.tRope; t += 0.5) expect(mAt(t + 0.5)).toBeLessThanOrEqual(mAt(t));
+    // and the sim's own state follows it: none at formation
+    const sim = createSim({ buildings: false, multiVortex: true, start: { x: 0, z: 0 } }, 1, p);
+    expect(sim.snapshot.tornado.subvortices).toBeUndefined();
+  });
+
+  test("WIND-29: the field stays finite and continuous with suction vortices", () => {
+    for (const N of [2, 4, 6]) {
+      const { multi: s } = multi(N, {}, 1.234, { ...fullSeed(), strengthPhase: new Float64Array([0.1, 1, 2, 3, 4, 5]) });
+      const sv = s.subvortices!;
+      const rc = sv.coreRadius;
+      const eps = 1e-6;
+      const jump = (x: number, z: number, y: number) => {
+        for (const [ex, ez] of [[eps, 0], [0, eps], [eps, eps]] as const) {
+          const a = windAt({ x: x - ex, y, z: z - ez }, s, "open");
+          const b = windAt({ x: x + ex, y, z: z + ez }, s, "open");
+          const c = windAt({ x, y, z }, s, "open");
+          for (const v of [c.x, c.y, c.z]) expect(Number.isFinite(v)).toBe(true);
+          expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) / Math.max(Math.hypot(c.x, c.y, c.z), 1)).toBeLessThan(1e-6);
+        }
+      };
+      for (let i = 0; i < N; i++)
+        for (const y of [2, 20, 300])
+          for (const d of [0, rc, 2 * rc, 4 * rc])
+            for (let k = 0; k < 8; k++) {
+              const a = (k * Math.PI) / 4;
+              jump(sv.x[i]! + d * Math.cos(a), sv.z[i]! + d * Math.sin(a), y);
+            }
+      // the edge of their reach round the ring, and the axis
+      for (let k = 0; k < 360; k++) {
+        const a = (2 * Math.PI * k) / 360;
+        for (const r of [sv.orbitRadius - 4 * rc, sv.orbitRadius + 4 * rc]) jump(r * Math.cos(a), r * Math.sin(a), 10);
+      }
+      jump(0, 0, 10);
+    }
+  });
+});
+
+describe("Spec 01 v3.1 — pressure with suction vortices", () => {
+  test("WIND-32: the parent's deficit is its weakened swirl's, each suction vortex adds its own; m = 0 is v2.1's", async () => {
+    const { pressureAt, pressureDeficit } = await import("../../src/core/wind/pressure");
+    const { AIR_DENSITY } = await import("../../src/config/atmosphere");
+    const { tangentialProfile, outerReach } = await import("../../src/core/wind/windField");
+    const seed: SubvortexSeed = { phase: 0.2, period: new Float64Array(6).fill(1), strengthPhase: new Float64Array([0.3, 1, 2, 3, 4, 5]) };
+    const s0 = baseState({ vMax: 60, rMax: 400 });
+    const s = { ...s0, subvortices: subvortexState(s0, 5, 0.4, seed)! };
+    const sv = s.subvortices;
+    // m = 0: exactly v2.1's
+    const zero = { ...s, subvortices: { ...sv, weight: 0 } };
+    for (let k = 0; k < 500; k++) {
+      const x = -1500 + 6 * k;
+      const z = 37 - 3 * k;
+      expect(pressureAt(x, z, zero)).toBe(pressureDeficit(Math.hypot(x, z), s0));
+      expect(pressureDeficit(Math.hypot(x, z), zero, 300)).toBe(pressureDeficit(Math.hypot(x, z), s0));
+    }
+    // the parent's: ρ∫ v̄²/r dr of the weakened swirl v̄ = v·(1 − A·m·ψ), near the ground (±0.5 %)
+    const A = MULTI_VORTEX.share;
+    const R = s.rMax;
+    const integral = (r: number, c: number) => {
+      let sum = 0;
+      for (let x = Math.max(r, 1e-3); x < 200 * R; ) {
+        const dx = Math.max(5e-4 * R, 2e-3 * x);
+        const xm = x + dx / 2;
+        const u = (xm - R) / (MULTI_VORTEX.ringWidth * R);
+        const v = tangentialProfile(xm, s.vMax, R, s.alpha, outerReach(s)) * (1 - c * Math.exp(-u * u));
+        sum += ((v * v) / xm) * dx;
+        x += dx;
+      }
+      return AIR_DENSITY * sum;
+    };
+    for (const r of [0, 0.3 * R, 0.8 * R, R, 1.3 * R, 2 * R, 3.5 * R]) {
+      expect(Math.abs(pressureDeficit(r, s) / integral(r, A * sv.weight) - 1)).toBeLessThan(0.005);
+      expect(Math.abs(pressureDeficit(r, s, s.zPeak / 2) / pressureDeficit(r, s) - 1)).toBeLessThan(1e-12);
+    }
+    expect(pressureDeficit(0, s)).toBeLessThan(0.75 * pressureDeficit(0, s0));
+    // aloft the weakening fades with the vortices
+    const high = s.zPeak + 3 * MULTI_VORTEX.fadeHeight;
+    for (const r of [0, R, 2 * R]) expect(Math.abs(pressureDeficit(r, s, high) / pressureDeficit(r, s0) - 1)).toBeLessThan(0.03);
+    // each vortex adds ρ·v_i²·D(ρ/r_c), D the cyclostrophic integral of its tapered Rankine swirl
+    const rc = sv.coreRadius;
+    const D = (x0: number) => {
+      let sum = 0;
+      const n = 20000;
+      const dx = (MULTI_VORTEX.taperEnd - x0) / n;
+      for (let k = 0; k < n; k++) {
+        const x = x0 + (k + 0.5) * dx;
+        let f = x < 1 ? x : 1 / x;
+        if (x > MULTI_VORTEX.taperStart) {
+          const u = (x - MULTI_VORTEX.taperStart) / (MULTI_VORTEX.taperEnd - MULTI_VORTEX.taperStart);
+          f *= 1 - u * u * (3 - 2 * u);
+        }
+        sum += ((f * f) / x) * dx;
+      }
+      return sum;
+    };
+    for (let i = 0; i < sv.count; i++) {
+      const cx = s.center.x + sv.x[i]!;
+      const cz = s.center.z + sv.z[i]!;
+      const vi = A * sv.weight * s.vMax * sv.strength[i]!;
+      for (const x of [0, 0.5, 1, 2, 3]) {
+        const px = cx + x * rc;
+        const own = pressureAt(px, cz, s) - pressureDeficit(Math.hypot(px - s.center.x, cz - s.center.z), s);
+        expect(Math.abs(own / (AIR_DENSITY * vi * vi * D(x)) - 1)).toBeLessThan(0.005);
+      }
+      // continuous at the edge of its reach, nothing beyond
+      for (let k = 0; k < 16; k++) {
+        const a = (k * Math.PI) / 8;
+        const at = (d: number) => pressureAt(cx + d * Math.cos(a), cz + d * Math.sin(a), s);
+        const edge = MULTI_VORTEX.taperEnd * rc;
+        expect(Math.abs(at(edge - 1e-6) - at(edge + 1e-6)) / at(edge)).toBeLessThan(1e-6);
+      }
+    }
+    // round their orbit the pressure is lowest at each suction vortex
+    const n = 3600;
+    const ring = Array.from({ length: n }, (_, k) => pressureAt(sv.orbitRadius * Math.cos((2 * Math.PI * k) / n), sv.orbitRadius * Math.sin((2 * Math.PI * k) / n), s));
+    const lows: number[] = [];
+    for (let k = 0; k < n; k++) if (ring[k]! > ring[(k + n - 1) % n]! && ring[k]! >= ring[(k + 1) % n]! && ring[k]! > pressureDeficit(sv.orbitRadius, s) * 1.01) lows.push((2 * Math.PI * k) / n);
+    expect(lows.length).toBe(sv.count);
+    for (const a of sv.angle) expect(Math.min(...lows.map((b) => Math.abs(((a - b + 3 * Math.PI) % (2 * Math.PI)) - Math.PI)))).toBeLessThan((2 * Math.PI) / 180);
   });
 });

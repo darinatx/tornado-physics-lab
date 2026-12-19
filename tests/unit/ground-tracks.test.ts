@@ -45,6 +45,92 @@ describe("Spec 19 — ground damage tracks", () => {
     expect(pass({ vPeak: 5, rMax: 60, translationSpeed: 5 }, 50).snapshot.groundTrack.list.length).toBe(0);
   }, 120000);
 
+  test("TERR-15: with suction vortices (Spec 01 v3.1) no 2 m wind beyond the active radius reaches the lowest threshold", async () => {
+    const { subvortexState } = await import("../../src/core/wind/subvortex");
+    const { baseState } = await import("../helpers");
+    const umin = Math.min(TRACK.cropLodge, TRACK.lawnFlatten) * (1 - TRACK.variation.plants);
+    let near = 0;
+    // a still core (the carried wind otherwise sets the reach far out), weak enough that only
+    // the vortices reach the threshold, or barely more
+    for (const [vMax, rMax] of [[15, 100], [16, 200], [17, 400], [18, 150], [20, 250]] as const)
+      for (let N = 2; N <= 6; N += 2)
+        for (const orbit of [0, 0.7, 2.9]) {
+          const seed = { phase: 0.2 * N, period: new Float64Array(6).fill(1), strengthPhase: new Float64Array(6).fill(Math.PI / 2) };
+          const s0 = baseState({ vMax, rMax });
+          const sv = subvortexState({ ...s0, updraftMax: 3, inflowDepth: 20 }, N, orbit, seed)!;
+          expect(sv.count).toBe(N);
+          const s = { ...s0, subvortices: { ...sv, weight: 1 } };
+          const R = GroundTrack.activeRadius(s);
+          if (R > 0 && R < sv.orbitRadius + 4 * sv.coreRadius && GroundTrack.activeRadius(s0) === 0) near++;
+          const from = R > 0 ? R : 0;
+          for (let r = from; r <= Math.max(from, sv.orbitRadius + 5 * sv.coreRadius); r += 2)
+            for (let k = 0; k < 360; k++) {
+              const a = (2 * Math.PI * k) / 360;
+              expect(hspeed(windAt({ x: r * Math.cos(a), y: TRACK.sampleHeight, z: r * Math.sin(a) }, s, "open")), `V ${vMax} R ${rMax} N ${N} r ${r}`).toBeLessThan(umin);
+            }
+        }
+    // some reach the threshold only in the vortices' band
+    expect(near).toBeGreaterThan(5);
+  }, 120_000);
+
+  test("TERR-26: with suction vortices each cell's peak and dose follow the lattice wind of every step (peak within 2 %, dose within 10 %)", () => {
+    const params = { tUp: 0, tMature: 900, tRope: 0, heading: 0, turnRate: 0, vPeak: 52, rMax: 300, updraftMax: 30, translationSpeed: 15 };
+    const sim = createSim({ buildings: false, cover: FARM, start: { x: -15 * 30, z: 0 }, multiVortex: true }, 3, params);
+    const L = TRACK.lattice;
+    // two columns of cells across the path (x = 1 and 9 m), between lattice columns
+    const xs = [1, 9];
+    const zs: number[] = [];
+    for (let z = -419; z < 420; z += 2) zs.push(z);
+    const peak = new Map<string, number>();
+    const dose = new Map<string, number>();
+    const umin = Math.min(TRACK.cropLodge, TRACK.lawnFlatten);
+    while (sim.time < 30 + 450 / 15) {
+      sim.advance(sim.dt);
+      const s = sim.snapshot.tornado;
+      const terrain = sim.snapshot.terrain;
+      if (!s.subvortices) continue;
+      const lat = new Map<string, { x: number; z: number }>();
+      const w = (i: number, j: number) => {
+        const k = `${i},${j}`;
+        let v = lat.get(k);
+        if (!v) lat.set(k, (v = windAt({ x: i * L, y: TRACK.sampleHeight, z: j * L }, s, terrain)));
+        return v;
+      };
+      for (const x of xs)
+        for (const z of zs) {
+          const i = Math.floor(x / L);
+          const j = Math.floor(z / L);
+          const tx = (x - i * L) / L;
+          const tz = (z - j * L) / L;
+          const a = w(i, j), b = w(i + 1, j), c = w(i, j + 1), d = w(i + 1, j + 1);
+          const wx = (1 - tz) * ((1 - tx) * a.x + tx * b.x) + tz * ((1 - tx) * c.x + tx * d.x);
+          const wz = (1 - tz) * ((1 - tx) * a.z + tx * b.z) + tz * ((1 - tx) * c.z + tx * d.z);
+          const sp = Math.hypot(wx, wz);
+          const k = `${x},${z}`;
+          if (sp > (peak.get(k) ?? 0)) peak.set(k, sp);
+          if (sp >= umin) dose.set(k, (dose.get(k) ?? 0) + scourRate(sp, 0) * sim.dt);
+        }
+    }
+    const tr = sim.snapshot.groundTrack;
+    let compared = 0;
+    let worstPeak = 0;
+    let doseRef = 0;
+    let doseGot = 0;
+    for (const [k, truth] of peak) {
+      if (truth < umin * 1.05) continue;
+      const [x, z] = k.split(",").map(Number) as [number, number];
+      const c = tr.cellAt(x, z)!;
+      worstPeak = Math.max(worstPeak, Math.abs(c.peak - truth) / truth);
+      doseRef += dose.get(k) ?? 0;
+      doseGot += c.dose;
+      compared++;
+    }
+    expect(compared).toBeGreaterThan(300);
+    // 1.0 % measured; 3.8 % without the vortex passes
+    expect(worstPeak).toBeLessThan(0.02);
+    expect(Math.abs(doseGot / doseRef - 1)).toBeLessThan(0.1);
+  }, 120_000);
+
   test("TERR-16: each cell lies in its peak wind's direction; lodged rows converge on one line near the centre", () => {
     const sim = pass({ vPeak: 34, rMax: 60, translationSpeed: 12 }, 300);
     const tr = sim.snapshot.groundTrack;

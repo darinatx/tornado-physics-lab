@@ -5,7 +5,7 @@ import { AIR_DENSITY } from "../../config/atmosphere";
 import type { Vec3 } from "../math/vec";
 import { efRating, msToMph } from "./efScale";
 import type { EFRating } from "./efScale";
-import { pressureDeficit } from "./pressure";
+import { pressureAt } from "./pressure";
 import type { TerrainClass, TornadoState } from "./types";
 import { carriedWind, envFactor, fetchDirection, windAt, windBeta } from "./windField";
 import { KIND_NAMES, sampleSurface, surfaceKindAt } from "../storm/surfaceSample";
@@ -39,6 +39,9 @@ export interface ProbeReading {
   terrain: { z0: number; z0Eff: number; cls: TerrainClass; beta: number };
   /** Spec 07 INST-22: the storm's 10 m wind here (Spec 11 v2.0) and its kind; none without it. */
   storm?: { speed: number; fromDeg: number; kind: (typeof KIND_NAMES)[number] };
+  /** Spec 07 INST-22: the tornado's suction vortices (Spec 01 v3.0), when it has them: how many
+   *  and their orbit period (s). */
+  subvortices?: { count: number; periodS: number };
 }
 
 export function probeAt(p: Vec3, s: TornadoState, terrain: Terrain): ProbeReading {
@@ -89,12 +92,15 @@ export function probeAt(p: Vec3, s: TornadoState, terrain: Terrain): ProbeReadin
     tangential,
     radial,
     vertical: w.y,
-    pressureDeficit: pressureDeficit(r, s),
+    pressureDeficit: pressureAt(p.x, p.z, s, Math.max(p.y, 0)),
     dynamicPressure: 0.5 * AIR_DENSITY * (w.x * w.x + w.y * w.y + w.z * w.z),
     distance: r,
     inCore: r < s.rMax,
     side,
     ...(storm ? { storm } : {}),
+    ...(s.subvortices && s.subvortices.weight > 0 && !s.tunnel
+      ? { subvortices: { count: s.subvortices.count, periodS: s.subvortices.omega > 0 ? (2 * Math.PI) / s.subvortices.omega : Infinity } }
+      : {}),
     terrain: (() => {
       const dir = s.tunnel ? (-s.tunnel.dirDeg * Math.PI) / 180 : fetchDirection(p, s);
       const z0Eff = effZ0At(terrain, p.x, p.z, dir);

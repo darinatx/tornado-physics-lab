@@ -5,7 +5,7 @@ import { DAMAGE_RANGE_RMAX } from "../config/buildings";
 import { MS_PER_MPH } from "../config/units";
 import { updateBuilding } from "../core/damage/building";
 import type { Building, FailureRecord } from "../core/damage/types";
-import { pressureDeficit } from "../core/wind/pressure";
+import { pressureAt } from "../core/wind/pressure";
 import type { TornadoState } from "../core/wind/types";
 import { windAt } from "../core/wind/windField";
 import { hotZoneWorld } from "../core/storm/surfaceSample";
@@ -118,7 +118,7 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
         p.z = b.z;
         const before = b.dod;
         const cb = onFail ? (rec: FailureRecord) => onFail(b, rec) : undefined;
-        if (updateBuilding(b, windAt(p, s, terrain), pressureDeficit(r, s), dt, time, cb)) {
+        if (updateBuilding(b, windAt(p, s, terrain), pressureAt(b.x, b.z, s), dt, time, cb)) {
           changed = true;
           if (b.dod !== before) {
             histogram[before]!--;

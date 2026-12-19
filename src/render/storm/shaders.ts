@@ -13,6 +13,7 @@
 
 import { BAND_CURL, BAND_R0 } from "../../core/storm";
 import { CHECK_GLSL } from "./checker";
+import { TUBE_LEVELS, TUBE_MAX } from "./subvortexTubes";
 
 export const GRID = { e0: -30, e1: 90, n0: -30, n1: 60, htop: 15, nx: 240, ny: 180, nh: 80 };
 /**
@@ -360,7 +361,19 @@ const TOR_FUNCS = /* glsl */ `
   // ---- Tornado, rendered as part of the cloud volume ----
   uniform vec4 uTorA; // base e, base n (km), top height (km, inside the wall cloud), rope-out 0..1
   uniform vec4 uTorB; // r0, rTop (km), condensation reach 0..1, on
-  uniform vec4 uTorC; // debris-cloud radius scale R (km), debris column top (km), dust strength, multi-vortex 0..1
+  uniform vec4 uTorC; // debris-cloud radius scale R (km), debris column top (km), dust strength, (unused)
+  // Suction vortices (Spec 06 v1.22, REND-20), from the sim: how many, r_c (km), per vortex its
+  // centre from the axis (e, n km), dust strength and dust top (km), and its tube's radius (km)
+  // at the funnel's heights, 24 per vortex, packed four to a vec4
+  uniform float uSubN;
+  uniform float uSubRc;
+  uniform vec4 uSub[${TUBE_MAX}];
+  uniform vec4 uSubR4[${(TUBE_MAX * TUBE_LEVELS) / 4}];
+  float subR(int idx) {
+    vec4 v = uSubR4[idx / 4];
+    int c = idx - 4 * (idx / 4);
+    return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
+  }
   uniform float uSpin;  // rad per storm second
   uniform float uFunMode; // 1: radius profile from the sim's condensation physics (uFunR)
   uniform float uFunR[24]; // km, at heights (i / 23) · top
@@ -417,8 +430,6 @@ const TOR_FUNCS = /* glsl */ `
     float relief = clamp(0.92 + (n - 0.5) * 0.7 + (bil - bilS) * 0.8, 0.6, 1.2);
     float edge = 1.0 - uTorB.z; // descending tip, ragged
     cond *= smoothstep(edge, edge + 0.04, y + (nd - 0.5) * 0.08);
-    float mv = uTorC.w;
-    cond *= mix(1.0, 0.3, mv); // multi-vortex: the parent vortex is a thin, broad sheath
 
     // Debris cloud: dirt and debris lofted by the corner flow. Below the condensation tip the core
     // fills with it: a column the width of the core (a skirt at the ground) that merges into the
@@ -452,17 +463,29 @@ const TOR_FUNCS = /* glsl */ `
         dust = max(dust, uTorC.z * sk * (0.2 + 0.6 * bilD));
       }
     }
-    // suction vortices orbiting inside a multi-vortex tornado
-    if (mv > 0.0 && h < 0.35) {
-      for (int i = 0; i < 5; i++) {
-        float fi = float(i);
-        float a = uTime * 0.08 + fi * 1.2566;
-        vec2 c = uTorA.xy + vec2(cos(a), sin(a)) * 0.55 * uTorB.x;
-        float hs = 0.26 + 0.08 * sin(uTime * 0.03 + fi);
-        float f = 1.0 - length(en - c) / 0.022 + (nd - 0.5) * 0.5;
-        float sv = mv * smoothstep(0.0, 0.4, f) * (1.0 - smoothstep(hs * 0.7, hs, h));
-        cond = max(cond, sv * 0.7);
-        dust = max(dust, sv * 0.6);
+    // Suction vortices (REND-20): each its own condensation tube, its radius at each height from
+    // the sim's condensation rule (the parent's deficit plus its own), as the funnel's edge; and
+    // a dust whirl at its foot rising to meet it
+    if (uSubN > 0.5) {
+      float fy = clamp(y, 0.0, 1.0) * ${(TUBE_LEVELS - 1).toFixed(1)};
+      int j = int(min(floor(fy), ${(TUBE_LEVELS - 2).toFixed(1)}));
+      float fj = fy - float(j);
+      for (int k = 0; k < ${TUBE_MAX}; k++) {
+        if (float(k) >= uSubN) break;
+        vec4 sk = uSub[k];
+        float dk = length(rel - sk.xy);
+        float rk = mix(subR(k * ${TUBE_LEVELS} + j), subR(k * ${TUBE_LEVELS} + j + 1), fj);
+        if (rk > 0.0) {
+          float tube = clamp((1.0 - dk / rk) * 2.5, 0.0, 1.0);
+          float ck = smoothstep(0.05, 0.45, tube + 0.12 - ero * 0.6) * (1.0 - smoothstep(0.98, 1.1, dk / rk + (nd - 0.5) * 0.08));
+          cond = max(cond, ck);
+        }
+        if (sk.z > 0.0 && h < sk.w * 1.4) {
+          float hw = h / max(sk.w, 1e-3);
+          float rw = 1.5 * uSubRc * (1.0 + 0.5 * hw);
+          float wk = clamp((1.0 - dk / rw) * 2.0, 0.0, 1.0) * (1.0 - smoothstep(0.7, 1.3, hw + (nd - 0.5) * 0.3));
+          dust = max(dust, sk.z * smoothstep(0.05, 0.5, wk - (1.0 - bil) * 0.3));
+        }
       }
     }
     return vec3(cond, dust, relief);

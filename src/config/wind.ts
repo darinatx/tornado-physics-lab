@@ -129,3 +129,44 @@ export const LIFECYCLE_DEFAULTS = {
   tMature: 180,
   tRope: 90,
 } as const;
+
+/**
+ * Multi-vortex mode (Spec 01 v3.0): suction vortices orbiting inside a wide, high-swirl core.
+ * Sources: vortex chambers (Ward 1972, Church et al. 1979), LES (Lewellen et al. 2000), mobile
+ * radar (Wurman 2002, Wurman & Kosiba 2013), Fujita's cycloidal damage marks.
+ */
+export const MULTI_VORTEX = {
+  /** S_m1 / S_m2: width-aware swirl S_v where suction vortices start / are fully developed (–).
+   *  Calibrated against observed structure (WIND-28): EF0–EF2 presets single, EF3 borderline,
+   *  the EF4 wedge and EF5 fully multi-vortex. */
+  swirlStart: 1.8,
+  swirlFull: 4.0,
+  /** N = round(S_v,peak / this), clamped to [countMin, countMax] (–). */
+  swirlPerVortex: 1.2,
+  countMin: 2,
+  countMax: 6,
+  /** A: suction-vortex share of the peak (–); LES: a multi-vortex tornado's mean swirl is ~0.6–0.7
+   *  of its local peak (Lewellen et al. 2000). */
+  share: 0.35,
+  /** k_Ω: orbit rate / (V_max / R_max) (–); suction vortices orbit at about half the parent's
+   *  tangential speed (Fujita 1981; DOW subvortex tracks). */
+  orbitK: 0.5,
+  /** c_r: core radius / R_max (–), clamped to [coreMin, coreMax] (m); observed cores are tens of
+   *  metres (Wurman 2002). */
+  coreK: 0.12,
+  coreMin: 5,
+  coreMax: 50,
+  /** Taper: the vortex's term falls smoothly to 0 between taperStart and taperEnd core radii (–). */
+  taperStart: 2,
+  taperEnd: 4,
+  /** ψ(r): the parent's swirl weakens on the ring, over this half-width / R_max (–). */
+  ringWidth: 0.5,
+  /** H_s: fade of the suction vortices above z_p (m); observed in the lowest few hundred metres. */
+  fadeHeight: 200,
+  /** a_i(t) = mean + amp·sin(…): each vortex's strength (–), in [0.5, 1]. */
+  strengthMean: 0.75,
+  strengthAmp: 0.25,
+  /** T_i: each vortex's strength period, this range × the orbit period (–). */
+  periodMin: 0.7,
+  periodMax: 1.3,
+} as const;

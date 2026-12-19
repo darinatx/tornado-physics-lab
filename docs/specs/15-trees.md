@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.10) — Phase 11 slice C; v1.9–v1.10 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.11) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -265,6 +265,15 @@ order. A failed tree
 costs nothing more (DOD 5 by a compare). Standing trees' lean for the view scales from a
 per-tree compliance (deflection per newton of crown drag at 30 m/s).
 
+*(v1.11, Phase 12)* **Suction vortices** (Spec 01 v3.1) move a point's wind far faster than the
+core does. Within their band (4·r_c either side of the orbit r_v) the rate gains their own: the
+field's slope (at most the vortex's peak over r_c) times their speed past the tree (Ω·r_v plus
+the core's speed), plus their strengths' cycle (0.25·Ω/0.7), for all N, doubled as above. A tree
+outside the band waits no longer than the band takes to reach it (the core's speed plus 1.5×
+the change in R_max per step). Everywhere, the rate gains the change in their weight m (the
+ring's weakening and their peak, A·(|Δ(m·V_max)| + V_max·|Δm|)). Same results as checking every
+tree every step, also for a core standing still where only the orbit moves the wind (TREE-10).
+
 The town's ~22,000 trees (about 14,800 on lots and streets) are found through a 50 m grid. The
 roughness field re-reads a tree only when its DOD changes. The view gets the trees whose state
 or lean (beyond 1 cm or 2°) changed, as typed arrays. Measured cost: Spec 18 bench, slice C notes
@@ -516,6 +525,8 @@ In `src/config/trees.ts`, each with unit and source.
 
 ## Changelog
 
+- v1.11 (2026-12-18, Phase 12 slice C): the checks' rate bound with suction vortices (Cost;
+  TREE-10 with them). Approved.
 - v1.10 (2026-12-18, Phase 12 slice B, buying back the storm's winds' cost): a tree's stem nodes
   are kept after its first full load, and the hot zone's candidate trees are kept as a list. Both
   give identical results (same bench fingerprints). Measured cost: Phase 12 slice B notes.

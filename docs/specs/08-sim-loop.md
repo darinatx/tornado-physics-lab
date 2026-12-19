@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.13) — v1.12–v1.13: the storm in the sim (Phase 12)
+Status: Approved (v1.14) — v1.12–v1.14: the storm in the sim (Phase 12)
 
 ## Purpose
 
@@ -195,6 +195,12 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.14 (2026-12-18, Phase 12 slice C): suction vortices as a sim option (`multiVortex`: the
+  app's worker and the benchmark on; the lab, tunnel and tests off, where the snapshot carries
+  none and the field is Spec 01 v2.1's). Their orbit θ = ∫Ω dt is integrated on the fixed step
+  from the life cycle's V_max and R_max, their seed drawn from their own stream (seed ^
+  0x5b7e1d29) so no other draw moves, both reset with the run; the snapshot carries their state
+  (SIM-15), and the renderer interpolates their angles between snapshots. Approved.
 - v1.13 (2026-12-18, Phase 12 slice B, building it): the storm's winds as a sim option
   (`stormWinds`: the app's worker and the benchmark on; the lab, tunnel and tests off) and the
   storm's type a sim parameter (`stormType`: LP, Classic, HP, or off with the storm off; set by

@@ -78,8 +78,8 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 
 - [x] Specs approved (scope agreed by the user 2026-12-18)
 - [x] Slice A: STORM-12, STORM-20 to STORM-23, SIM-15, SIM-16, INST-21 pass (2026-12-18); demo reviewed (2026-12-18)
-- [ ] Slice B: STORM-24, STORM-25, STORM-28, STORM-29, WIND-30, INST-22, REP-19, REP-21, DMG-17 pass (2026-12-18); demo reviewed
-- [ ] Slice C: WIND-25 to WIND-29, REND-20 pass; demo reviewed
+- [x] Slice B: STORM-24, STORM-25, STORM-28, STORM-29, WIND-30, INST-22, REP-19, REP-21, DMG-17 pass (2026-12-18); demo reviewed (2026-12-18)
+- [ ] Slice C: WIND-25 to WIND-29, WIND-32, REND-20, INST-22's vortex part, REP-22, TREE-10 and TERR-15 with vortices, TERR-26 pass (2026-12-18); demo reviewed
 - [ ] Slice D: DEB-09, DEB-36 to DEB-39, STORM-26, REND-21, RADAR-13, REP-20 pass; demo reviewed
 - [ ] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
       accepted by the user
@@ -260,6 +260,116 @@ the RFD can now have both winds at their peak. The probe spells out "rear-flank 
 
 The grid round the tornado shows the three meeting at it, the RFD at 20–30 m/s from 0.5–1.5 km
 right-rear. No console errors.
+
+### Slice C — multi-vortex (2026-12-18)
+
+**Built.** `src/core/wind/subvortex.ts`: the width-aware swirl, the weight m, the count N (from
+the settings' peak swirl, held), the orbit rate and core radius (Spec 01 v3.0), the vortices'
+seed (their own RNG stream) and their state for a step (`subvortexState`); `windAt` (both
+paths) adds each vortex within 4·r_c of it and weakens the parent's swirl on the ring. The sim
+integrates the orbit θ = ∫Ω dt on the fixed step and carries the vortices in the snapshot
+(`multiVortex`: the app's worker and the bench on); the renderer interpolates them between
+snapshots. Each vortex is drawn as its own condensation tube (REND-20): in the storm volume from
+24 heights of tube radius per vortex (uniforms), and in the storm-off view as meshes under the
+funnel, with a dust whirl at its foot. The probe shows their number and orbit period (INST-22).
+
+**Found building it** (Spec 01 v3.1, the same slice):
+- *The peak sat outside the ring.* With the centres on R_max, a vortex's strongest wind (r_c out,
+  on its outer side) fell where the parent is weaker. Orbiting at R_max − r_c puts it on the ring:
+  the peak is the single vortex's (+0.6 % on the ring, +1.0 % anywhere), at the vortices' angles.
+- *The mean is higher than the spec said.* The vortices carry circulation of their own: at m = 1
+  the ring's mean is 0.71 (N = 2) to 0.79 (N = 6) of the peak, not 0.65. WIND-26 now asks for
+  between (1 − A·m) and (1 − A·m/2); A is kept (it sets the peak's share, which is the point).
+- *Ω·t jumped.* Ω follows the life cycle, so Ω·t moved the vortices round the core as V_max and
+  R_max changed. The orbit is integrated in the sim, and the strengths cycle on it.
+- *The pressure didn't follow the swirl.* Under a 35 % weaker ring swirl the parent kept the
+  single vortex's deficit (half again too deep at the centre), and the tubes had nothing to stand
+  on. Now the parent's deficit is the cyclostrophic integral of its weakened swirl (tabulated
+  once per α and n_o) and each vortex adds its own (WIND-32); loads, the detail zone, the
+  records and the probe read the deficit at the point (`pressureAt`). The EF4 wedge's centre
+  deficit is 25.0 hPa (36.6), its funnel tip 188 m above the ground at a 400 m base (89 m).
+- *The screens' bounds.* Three screens took the single vortex as an upper bound or its rate as
+  the fastest change. The report's swath ring bound and the ground track's reach add the
+  vortices' greatest speed at the radius; the trees' skip adds their rate within their band
+  (and makes trees outside it wait no longer than the band takes to reach them). The report
+  samples the cells and buildings within 2·r_c of a vortex every damage step between its passes
+  (REP-22: the swath within 0.2 % of the wind every damage step saw; 2.1 % without), and the
+  ground track updates round each vortex every 4 m it moves (TERR-26: peaks within 1.0 %; 3.8 %
+  without, which drew the streaks as beads). The trees' test with a core standing still fails
+  without the vortices' rate (TREE-10).
+
+**Tests:** WIND-25 to WIND-29, WIND-32 (`wind-field.test.ts`), REND-20 (`rendering.test.ts`),
+INST-22's vortex part (`instruments.test.ts`), REP-22 (`storm-report.test.ts`), TREE-10 with
+vortices (`trees.test.ts`), TERR-15 with vortices and TERR-26 (`ground-tracks.test.ts`).
+`verify:fast`: 407 unit tests pass; the trace lists only slices D–E's criteria and WIND-31
+(slice E's validation).
+
+**Cost.** Per query, the vortices first added 41 ns to `windAt` over the town's roughness field
+(137 ns without) and 33 ns to `pressureAt`. Now: the vortices' height factor is computed only
+where one reaches, the profile's height part is shared, and the ring's weakening reuses the
+overshoot's exponential (its 4th power). That brings them to +14 ns (+10 %) and +13 ns
+(Spec 01 v3.1's Cost). The report's extra sampling round the vortices costs +0.064 ms a step on
+the worker (0.120 → 0.184; the bench doesn't run the recorder).
+
+First `bench:ab` against `da61647`, two runs (load 2–8, "treat small changes as noise"):
+- **ef4-town −20 % and −29 %** (heavy −48 %, −56 %).
+  - The EF4 wedge, at full weight with 4 vortices, levels fewer houses in the window:
+    DOD 8–10 in 134 houses against 474 with the vortices off.
+  - Between the vortices the ring is a third weaker; the worst damage falls in their streaks.
+  - So it makes 400 heavy bodies instead of 731, about half of them awake.
+- **detail-core +13 % and +12 %**, flagged (15.39 → 17.34 ms; the detail section 10.15 → 11.83,
+  +17 %).
+
+The cause is physical too:
+- The 12 detail houses come apart more slowly in the window: about 8,900 failed connections by
+  t = 18–26 s, against 10,300 without the vortices.
+- So more of each house stands, is loaded and is stepped: 1,845 wind samples a step against
+  1,370.
+- The wind queries themselves are 2 % of the section. The rest is the structure world's work on
+  what still stands.
+- In one process, vortices on against off: total +5–8 %, detail +10–12 %. Over the whole passage
+  (0–50 s) the detail zone's work is +7 %; the bench's window (15–35 s) is where it is largest
+  (+15 %).
+- With the vortices off, slice C gives slice B's fingerprint (d99c9346), so it changes nothing
+  else. That A/B read −11 %, the bench's noise on this loaded machine.
+
+**Bought back** (the user chose to buy it back first, 2026-12-18). A profile of the bundled
+detail-core scene put a third of the detail zone in Rapier's step and a quarter in the light
+pieces' own sweeps and overlap tests, both already on Rapier's raw interface. Around them, five
+changes that compute the same numbers in the same order:
+- the quaternion helpers `qmul` and `qrot`, `supportHeight` and the debris model's `quatMul` read
+  their arrays by index, not by destructuring (5.5 % of the detail zone's self time; ~30 %
+  faster alone);
+- `checkGroups` reads each body's pose once, not once per member;
+- the aero loop reuses the velocities it already read (the spin is read again only when it was
+  capped), and a sleeping small piece reuses the wind it already sampled;
+- member poses go straight into the output, with no temporary vector and quaternion per member;
+- each house's inverse rotation is made once.
+
+Interleaved, the same bundled code before and after (min of 3): detail-core 16.54 → 15.55 ms a
+step (−6 %; the detail zone 11.30 → 10.37, −8 %), faster in every pair, same fingerprint
+(18ec5e48).
+
+Measured for the slice as committed:
+- `bench:ab` against `da61647` (load 2.3–4.0): **ef4-town −20 %** (5.30 against 6.62 ms; heavy −47 %),
+  **detail-core +2 %** (15.43 against 15.17; the detail zone +3 %). Nothing flagged; the
+  fingerprints (0ee12aed, 18ec5e48) are the ones before the buy-back, so it changes no results.
+- `bench` against the baseline `b1a75b3`: ef4-town −31 %, detail-core +2 %.
+  - "Other" is flagged: 0.24 → 0.32 ms (ef4-town) and 0.14 → 0.19 ms (detail-core). That has
+    built up over slices A–C. Slice C's share in the A/B is +0.04 and +0.02 ms, under the bench's
+    0.05 ms floor: the orbit, the vortices' state each step and the ground track's passes round
+    them.
+  - Left for the phase's profiling slice.
+- The detail zone was over Spec 18's 4 ms before the phase (9.57 ms at the baseline); it is
+  10.29 ms now.
+- `verify:fast`: 407 unit tests pass.
+
+**In the app** (EF4 wedge, Classic mature storm, 4×, chaser view):
+- At t = 68 s it is two-celled with 4 vortices at full weight (r_c 36 m, orbit 264 m,
+  Ω 0.087 rad/s, a turn in 72 s), and their tubes stand under the wedge.
+- The ground track's peaks swing along the path, 56–72 m/s 140 m off its centre, about every
+  275 m: the spacing four vortices orbiting at that rate leave at 15 m/s.
+- No console errors.
 
 ## Retro and simplifications
 

@@ -228,15 +228,16 @@ export function subtractRects(r: Rect, holes: Rect[], min = 1e-3): Rect[] {
 const yawQ = (a: number): Q => [0, Math.sin(a / 2), 0, Math.cos(a / 2)];
 const pitchQ = (a: number): Q => [Math.sin(a / 2), 0, 0, Math.cos(a / 2)];
 export function qmul(a: Q, b: Q): Q {
-  const [ax, ay, az, aw] = a;
-  const [bx, by, bz, bw] = b;
+  // (Index access, not destructuring: these run per member per step, Spec 18.)
+  const ax = a[0], ay = a[1], az = a[2], aw = a[3];
+  const bx = b[0], by = b[1], bz = b[2], bw = b[3];
   return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
 }
 export const qconj = (q: Q): Q => [-q[0], -q[1], -q[2], q[3]];
 
 /** Rotate vector v by unit quaternion q. */
 export function qrot(q: Q, v: Vec3): Vec3 {
-  const [x, y, z, w] = q;
+  const x = q[0], y = q[1], z = q[2], w = q[3];
   const tx = 2 * (y * v.z - z * v.y);
   const ty = 2 * (z * v.x - x * v.z);
   const tz = 2 * (x * v.y - y * v.x);

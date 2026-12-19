@@ -19,6 +19,8 @@ import {
 } from "../core/trees/load";
 import type { TreeEvent, TreeState } from "../core/trees/load";
 import { DAMAGE_RANGE_RMAX } from "../config/buildings";
+import { MULTI_VORTEX } from "../config/wind";
+import { vortexRateBound } from "../core/wind/subvortex";
 import { hotZoneWorld } from "../core/storm/surfaceSample";
 
 /** Spec 15 v1.9 / Spec 11 v2.1: how fast the storm's ground wind changes at a fixed point as the
@@ -420,6 +422,8 @@ export class TreeStand {
     rMax: number;
     time: number;
     field: number;
+    /** The suction vortices' weight m (Spec 01 v3.1; 0 without them). */
+    weight: number;
   } | null = null;
   /** Check every tree every step (the reference for the skip; tests). */
   everyStep = false;
@@ -538,16 +542,30 @@ export class TreeStand {
       (2 * Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio) * s.vMax) /
       Math.max(s.rMax, 1);
     const speed = Math.hypot(s.velocity.x, s.velocity.z);
+    // Spec 01 v3.1: the suction vortices orbit through a point far faster than the core moves
+    // past it; with them, their rate, and the change in their weight m (and the ring's weakening)
+    const sv = s.subvortices;
+    const m = sv ? sv.weight : 0;
+    const hMax = 2 * Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio);
+    // their weight's change reaches everywhere on the ring's weakening; their orbit only the band
+    // within 4·r_c of r_v, which moves at most `bandStep` a step (the core's speed, the life cycle's
+    // ΔR_max: Δr_v + 4·Δr_c ≤ 1.5·ΔR_max): a tree outside it waits no longer than the band takes
+    const weightRate = L && (m > 0 || L.weight > 0) ? hMax * MULTI_VORTEX.share * (Math.abs(m * s.vMax - L.weight * L.vMax) + s.vMax * Math.abs(m - L.weight)) : 0;
+    const orbitRateHere = L && sv && m > 0 ? hMax * s.vMax * vortexRateBound(sv, speed) * dt : 0;
+    const bandR = sv ? sv.orbitRadius : 0;
+    const bandHalf = sv ? MULTI_VORTEX.taperEnd * sv.coreRadius : 0;
+    const bandStep = speed * dt + 1.5 * (L ? Math.abs(s.rMax - L.rMax) : 0) + 1e-9;
     const rate = L
       ? grad * (speed * dt + Math.abs(s.rMax - L.rMax)) +
         2 *
           Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio) *
           Math.abs(s.vMax - L.vMax) +
+        weightRate +
         TREES.rateFloor * dt
       : Infinity;
     // the storm's wind moving past (per tree: × its weight there, 1 − g)
     const stormRate = s.storm && L ? TREES_STORM.grad * (speed + TREES_STORM.drift) * dt : 0;
-    this.last = { vMax: s.vMax, rMax: s.rMax, time, field: fieldV };
+    this.last = { vMax: s.vMax, rMax: s.rMax, time, field: fieldV, weight: m };
     const skip = !this.everyStep && Number.isFinite(rate);
     let changed = false;
     const p = this.p;
@@ -614,8 +632,14 @@ export class TreeStand {
         }
         rateHere += stormRate * (1 - carriedWeight(r, s));
       }
+      let kMax: number = TREES.maxSkip;
+      if (orbitRateHere > 0) {
+        const gap = Math.abs(Math.hypot(t.x - cx, t.z - cz) - bandR) - bandHalf;
+        if (gap <= 0) rateHere += orbitRateHere;
+        else kMax = Math.min(kMax, Math.floor(gap / bandStep));
+      }
       const k = Math.floor((next - u) / Math.max(rateHere, 1e-9));
-        this.due[i] = n + Math.max(1, Math.min(k, TREES.maxSkip));
+        this.due[i] = n + Math.max(1, Math.min(k, kMax));
       }
       if (st.dod !== before) {
         this.histogram[before]!--;

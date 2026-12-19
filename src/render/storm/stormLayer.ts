@@ -22,6 +22,7 @@ import { BakePacer } from "./bakePacing";
 import { bakeDensityFrag, bakeLightFrag, bakeSkyFrag, COMMON, depthKmFrag, FINE, fullscreenVert, GRID, resolveFrag, volumeFrag } from "./shaders";
 import { makeNoiseTexture } from "./noise3d";
 import { createTornadoBaker } from "./torBake";
+import { emptyTubes, TUBE_LEVELS, TUBE_MAX, tubeInputs } from "./subvortexTubes";
 import { applySkeleton, skeletonUniforms } from "./skeletonUniforms";
 import { debrisEcho as binDebris, type DebrisEcho, type RadarMode, type RadarScan } from "../../core/radar";
 import { createRadarClient } from "../../sim/radarClient";
@@ -411,7 +412,13 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     uFunMode: { value: 1 },
     uFunR: { value: new Array<number>(24).fill(0) },
     uTorGrid: { value: new THREE.Vector4(0, 0, 1, 1) },
+    // the suction vortices' tubes and whirls (REND-20; subvortexTubes.ts)
+    uSubN: { value: 0 },
+    uSubRc: { value: 0 },
+    uSub: { value: Array.from({ length: TUBE_MAX }, () => new THREE.Vector4()) },
+    uSubR4: { value: Array.from({ length: (TUBE_MAX * TUBE_LEVELS) / 4 }, () => new THREE.Vector4()) },
   };
+  const tubes = emptyTubes();
   const torBaker = createTornadoBaker(renderer, renderOrig, U, TOR);
 
   const bakeDensMat = new THREE.ShaderMaterial({ vertexShader: fullscreenVert, fragmentShader: bakeDensityFrag, depthTest: false, depthWrite: false, uniforms: { ...U, uLayerV: { value: 0 }, uFine: { value: 0 } } });
@@ -1023,6 +1030,13 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       const meet = Math.min(bottom + 80, cb * 0.9);
       const dustTop = (0.12 * R + (meet - 0.12 * R) * Math.pow(dustOn, 0.7)) / 1000;
       TOR.uTorC.value.set(R / 1000, dustTop, dustOn, 0);
+      // Suction vortices (REND-20): their tubes by the funnel's own rule (the same parent state and
+      // condensation level), in the storm frame
+      tubeInputs(tor, fs, H, cb, heading, on, tubes);
+      TOR.uSubN.value = tubes.n;
+      TOR.uSubRc.value = tubes.core;
+      for (let i = 0; i < TUBE_MAX; i++) TOR.uSub.value[i]!.fromArray(tubes.sub, 4 * i);
+      for (let i = 0; i < TOR.uSubR4.value.length; i++) TOR.uSubR4.value[i]!.fromArray(tubes.radius, 4 * i);
       TOR.uSpin.value = (tor.rotation * tor.vMax) / R;
       funnelInfo = `funnel tip ${Math.round(bottom)} m · Δp ${(centralDeficit(fs) / 1000).toFixed(1)} kPa · base ${Math.round(H)} m`;
 

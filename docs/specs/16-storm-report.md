@@ -1,6 +1,6 @@
 # Spec 16 — Storm Report
 
-Status: Approved (v1.13) — Phase 8; v1.12–v1.13 Phase 12. Requested by the user 2026-11-26.
+Status: Approved (v1.14) — Phase 8; v1.12–v1.14 Phase 12. Requested by the user 2026-11-26.
 
 ## Purpose
 
@@ -49,6 +49,16 @@ A recorder in `src/sim/` observes the sim and never changes it (like Spec 12's r
   (29 m/s); a cell is skipped when the bound at its distance can't beat the peak it already
   holds. Beyond 1.5·R_max cells are sampled every 4th time, beyond 3·R_max every 8th (their
   wind changes more slowly; staggered so each sample covers a share of them).
+  *(v1.14)* **Suction vortices** (Spec 01 v3.1) aren't steady in the storm's frame: each sweeps a
+  point in about a second, its peak a cusp at r_c from its centre. Between those passes, every
+  damage step samples the cells and buildings within 2·r_c of a vortex plus its travel to the
+  next damage step (Ω·r_v + v times 1/30 s); beyond 2·r_c its wind is a smooth 1/ρ tail the passes
+  above catch. Every pass samples out to that sweep (not every 4th). The bound adds the vortices'
+  greatest speed at the radius (the nearest at |r − r_v|, every other at least half their
+  spacing away), and leaves out the parent's weakening on the ring so it still falls away from
+  R_max. Measured in an EF4 wedge pass: the swath holds each cell's peak of the wind every damage
+  step saw within 0.2 % (2.1 % without the vortices' samples), at +0.06 ms per step on the
+  worker (REP-22).
   *(v1.13)* With the storm's winds (Spec 11 v2.0) the swath is the tornado's: a cell keeps a
   sample only where the storm's share of it is at most half (below). Then the 10 m wind is at
   most twice the tornado's own part (the swirl, inflow and g·V_trans), so the bound is
@@ -290,6 +300,9 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
   Spec 04's ledger (DEB-16).
 - **REP-21** *(v1.12)*: The narrative and track map describe the storm-steered track: its heading,
   the left turn at occlusion (where and how far) and where the tornado roped out.
+- **REP-22** *(v1.14)*: With suction vortices, each swath cell holds its peak of the 10 m wind
+  over every damage step within 0.5 % (never above it), and `windBound` holds the wind round the
+  ring for N = 2–6 and the presets' sizes.
 
 ## Simplifications / out of scope
 
@@ -322,7 +335,10 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 - No saved-run library or replay from the report (Phase 17).
 - The track is sampled once a second; the timeline charts show those samples.
 - The true wind is sampled, not integrated: a peak can be missed by up to 0.5% between samples
-  (the sampling bound), and houses are sampled at their center only.
+  (the sampling bound), and houses are sampled at their center only. *(v1.14)* With suction
+  vortices the finest sampling is the damage step (as the damage itself): a vortex's cusp can
+  fall up to (Ω·r_v + v)/(2·30 Hz·r_c)·A of the peak between two (≈0.6 % in the EF4 wedge,
+  0.7 % in the EF5, against the wind the damage steps saw: 0.2 %).
 - Debris landings are read every 0.25 s, so a landing time is known to within that; a piece
   that lands and lifts again between reads keeps its earlier landing.
 - Contours are drawn section by section (stepped edges), not smoothed as a surveyor would draw
@@ -401,6 +417,9 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 
 ## Changelog
 
+- v1.14 (2026-12-18, Phase 12 slice C): suction vortices in the swath (REP-22): the cells and
+  buildings within 2·r_c of a vortex sampled every damage step, the bound with the vortices'
+  speed. Approved.
 - v1.13 (2026-12-18, Phase 12 slice B, building REP-19): the storm's share defined (its part of
   the carried wind, projected on the wind); the swath is the tornado's (cells where the storm's
   share is over half keep no sample) with its bound for the storm's wind; buildings in the

@@ -126,6 +126,9 @@ export interface SimConfig {
   /** Spec 11 v2.0 (SIM-16): the storm's winds at the ground as the carried wind's far field (the
    *  app and the benchmark); off (default) is v2.1's environmental wind. */
   stormWinds?: boolean;
+  /** Spec 01 v3.0 (SIM-15): suction vortices where the width-aware swirl calls for them (the app,
+   *  the benchmark and the validation passes); off (default) is the single vortex, as v2.1. */
+  multiVortex?: boolean;
   /** Validation runs: how many houses the detail zone takes (default DETAIL.maxHouses). */
   detailHouses?: number;
   /** Wind tunnel (Spec 12): these houses instead of the generated town. */

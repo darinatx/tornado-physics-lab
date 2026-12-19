@@ -1,6 +1,6 @@
 # Spec 19 — Ground Damage Tracks
 
-Status: Approved (v1.0) — Phase 7, slice C. Requested by the user 2026-11-26 (designed in another
+Status: Approved (v1.1) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices). Requested by the user 2026-11-26 (designed in another
 session). Technical choices are made below (CLAUDE.md rule 1). Extends Spec 17: the track is
 part of the ground cover and feeds the roughness field.
 
@@ -34,6 +34,13 @@ keep the cost down (TERR-24):
   (staggered), its dose over that longer interval;
 - beyond 3·R_max (smooth wind, below the scour onset), one wind sample per 32 m patch serves
   its cells, every eighth pass.
+- *(v1.1)* **Suction vortices** (Spec 01 v3.1) sweep a point in about a second, not tens of
+  seconds: between the 0.5 s passes, the blocks within 2·r_c (plus half a lattice spacing) of
+  each vortex are updated again each time the vortices have moved half a lattice spacing (Ω·r_v
+  plus the forward speed; ~10 Hz in the EF4 wedge), the same way. So their cycloidal streaks are
+  drawn whole, not as beads every 19 m. A tile those passes touch keeps the time each cell's dose
+  was last integrated, so each interval is counted once; other tiles integrate each pass's
+  interval as before. The active radius's bound includes the vortices (TERR-15).
 
 Per cell:
 
@@ -196,6 +203,9 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
   cells shade toward soil in stage order.
 - **TERR-24**: Cost: in the `ef4-town` bench scene's approach window the track's updates take
   ≤ 3.5% of the physics step (confirmed with `npm run bench` at the slice's benchmark run).
+- **TERR-26** *(v1.1)*: With suction vortices, each cell's peak is within 2 % of the peak of its
+  lattice-interpolated 2 m wind over every physics step (3.8 % without the vortex passes), and
+  the dose over the core's swath within 10 % of that wind's integral.
 
 ## Simplifications / out of scope
 
@@ -205,6 +215,8 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
 - Debris load counted per tile, not per cell; only light pieces mark the ground (heavy rigid
   bodies run in their own engine and don't report landings yet).
 - Cells are drawn as 2 m squares (nearest sampling), softened by the lodging streaks.
+- *(v1.1)* The 8 m lattice rounds a suction vortex's cusp (its peak at r_c, 5–50 m): measured
+  1 % of the peak in the EF4 wedge against the same lattice sampled every step.
 - No ground marks under slabs or inside the town's lots beyond the lawn's own state.
 - Trees (Phase 11) will add their own marks (fallen trunks, root balls).
 
@@ -225,8 +237,14 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 5. **Lodging thresholds on the gust basis.** The published failure speeds are for sustained
    canopy wind; with them as 3-s gusts, even EF0 flattened its whole core. At the top of the
    range they give the patchy EF0–1 tracks surveys describe.
+6. **Suction vortices by distance moved (v1.1).** The extra passes run by how far the vortices
+   have moved (half the 8 m lattice), not every damage step: finer sampling in time than the
+   lattice resolves in space buys nothing, and at ~10 Hz they cost a third of 30 Hz.
 
 ## Changelog
+
+- v1.1 (2026-12-18, Phase 12 slice C): suction vortices: extra passes round each vortex as it
+  sweeps, cells' dose stamps, the bound with the vortices (TERR-15, TERR-26). Approved.
 
 - v1.0 (2026-11-26, slice C build): approved and built. Thresholds calibrated on the gust basis
   (crop lodging 28, snapping 48, lawn 35 m/s at 2 m; doses 0.5 / 1.5 / 8); updates every 0.5 s on

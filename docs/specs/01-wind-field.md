@@ -1,6 +1,6 @@
 # Spec 01 — Wind Field
 
-Status: Approved (v3.0) — v3.0: Phase 12 (multi-vortex mode, the storm's surface wind as the far field)
+Status: Approved (v3.1) — v3.0–v3.1: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built)
 
 ## Purpose
 
@@ -150,15 +150,25 @@ m      = smoothstep((S_v − S_m1) / (S_m2 − S_m1))        multi-vortex weight
 N      = clamp(round(S_v,peak / 1.2), 2, 6)               suction vortices, from the peak swirl
                                                            S_v,peak = (V_peak / W_max)·(R_max / (2δ))
                                                            at the mature core radius (held for the run)
-parent swirl × (1 − A·m·ψ(r)),  ψ(r) = exp(−((r − R_max) / (0.5·R_max))²)
+parent swirl × (1 − A·m·ψ(r)·fade(z)),  ψ(r) = exp(−((r − R_max) / (0.5·R_max))²)
                                                            the parent's mean swirl weakens on the
                                                            ring only; the outer flow keeps its
                                                            angular momentum (path widths, WIND-24)
-vortex i: centre at r = R_max, angle φ_i(t) = φ₀ + 2πi/N + Ω·t,  Ω = k_Ω · V_max / R_max
+fade(z) = e^(−max(0, z − z_p) / H_s)                       v3.1: the weakening fades aloft with
+                                                           the vortices (aloft the parent is whole)
+θ(t)    = ∫ Ω dt,  Ω = k_Ω · V_max / R_max                 v3.1: the orbit, integrated (Ω follows
+                                                           the life cycle; kept in the sim)
+vortex i: centre at r_v = R_max − r_c,  angle φ_i = φ₀ + 2πi/N − rot·θ   (with the parent's flow)
           Rankine core r_c = clamp(c_r · R_max, 5 m, 50 m)
-          peak tangential v_i = A · m · V_max · a_i(t) · h(R_max, z) · e^(−max(0, z − z_p) / H_s)
-          a_i(t) = 0.75 + 0.25 · sin(2π t / T_i + ψ_i),  T_i ∈ [0.7, 1.3] × the orbit period
+          peak tangential v_i = A · m · V_max · a_i · h(R_max, z) · fade(z)
+          a_i = 0.75 + 0.25 · sin(θ / T_i + ψ_i),  T_i ∈ [0.7, 1.3] orbits
 ```
+
+*(v3.1)* Each vortex orbits at r_v = R_max − r_c, so its own strongest wind (at r_c from its
+centre, on its outer side, where its swirl adds to the parent's) lies on the ring of maximum wind:
+the peak round the core is then the single vortex's (measured +0.6 % on the ring, +1.0 %
+anywhere), at the vortices' angles. With the centres on R_max the peak sat r_c outside it, where
+the parent is weaker.
 
 φ₀, T_i and ψ_i come from the seeded RNG (rule 6) when the tornado forms and travel in
 `TornadoState.subvortices`; `windAt` stays a pure function of the state. The parent's
@@ -168,12 +178,25 @@ calibration, the presets' ratings and WIND-21's ceiling hold, while the mean win
 core (at R_max) drops to (1 − A·m) of the peak. That is the observed difference: a multi-vortex
 tornado's peak winds are confined to its suction vortices. A vortex's swirl stands on the
 parent's, with the same height profile up to z_p, and fades above it over H_s (they are
-observed in the lowest few hundred metres to ~1 km). Their pressure deficit (cyclostrophic,
-Rankine: ρ·v_i² at the centre) adds to the parent's for the condensation tubes (Spec 06).
+observed in the lowest few hundred metres to ~1 km). Their pressure deficit (below) adds to the
+parent's, for the condensation tubes (Spec 06) and for the loads (Spec 02).
+
+*(v3.1)* The mean wind round the ring is higher than (1 − A·m) of the peak: the vortices carry
+circulation of their own (each adds a positive tangential mean on the ring). Measured at m = 1,
+the mean speed is 0.71 (N = 2) to 0.79 (N = 6) of the peak, between (1 − A·m) and (1 − A·m/2)
+(WIND-26).
 
 Each suction vortex is compact: Rankine inside r_c, r_c/r outside, tapered smoothly to exactly 0
 between 2·r_c and 4·r_c (×(1 − smoothstep((r − 2r_c)/(2r_c)))), so only points within 4·r_c of a
 vortex's centre add its term, its circulation stays local, and the far field is v2.1's.
+
+*(v3.1)* **Cost.** Points beyond the ring's reach (|r − r_v| ≥ 4·r_c) pay only the ring's
+weakening, which over a roughness field reuses the overshoot's exponential (ψ is its 4th power at
+the ring's width of 0.5·R_max). Within it, a distance test per vortex, and the vortices' height
+factor only where one reaches. Measured on points within 450 m of an EF4 wedge's axis (N = 4,
+Apple M5): `windAt` over the town's roughness field 137 → 151 ns (+10 %), over a class 80 → 111
+ns; `pressureAt` 37 → ~50 ns. The parent's deficit tables are built once per α and n_o
+(2 × 241 values).
 
 ### Pressure deficit (cyclostrophic balance)
 
@@ -193,6 +216,33 @@ The center deficit is ρ·V_max²·((1 − m)/(2α) + m/(2α_o) + ½). For the d
 tornado deficits range from a few hPa to about 100 hPa. Following boundary-layer theory, the
 pressure field is imposed from above and taken as independent of height near the ground.
 Spec 02 uses it for roof uplift; Spec 06 uses it to shape the condensation funnel.
+
+*(v3.1)* **With suction vortices** the deficit follows the swirl that is there. The parent's
+comes from its weakened mean swirl v̄ = v·(1 − c·ψ), c = A·m·fade(z):
+
+```
+Δp_parent(r) = Δp(r) − ρ·V_max² · (2c·I₁(r / R_max) − c²·I₂(r / R_max))
+I₁(x) = ∫ₓ^3 v̂²·ψ / x′ dx′,  I₂(x) = ∫ₓ^3 v̂²·ψ² / x′ dx′      (v̂ = v / V_max; ψ(3 R_max) ≈ e^−16)
+```
+
+I₁ and I₂ depend only on α and n_o (tabulated once, 240 cells over 0–3 R_max, Simpson per cell),
+so the life cycle costs nothing. Near the ground (z ≤ z_p) it is independent of height as above;
+above z_p the weakening fades, so aloft the parent's deficit returns to the single vortex's. At
+m = 1 the centre's deficit is 0.68 of the single vortex's (EF4 wedge 36.6 → 25.0 hPa): a
+two-cell, multi-vortex tornado's mean pressure drop is shallower, its sharpest drops in the
+suction vortices. Each vortex adds its own, the cyclostrophic integral of its tapered Rankine
+swirl:
+
+```
+Δp_i(ρ) = ρ·v_i² · D(ρ / r_c),  D(x) = ∫ₓ^4 f(x′)² / x′ dx′,  D(0) = 0.930     (0 beyond 4·r_c)
+v_i = A·m·V_max·a_i·fade(max(z, z_p))                     (the swirl just above the corner flow,
+                                                           as the parent's deficit takes V_max)
+Δp(x, z) = Δp_parent(r) + Σ_i Δp_i(|(x, z) − centre_i|)
+```
+
+Round the orbit the pressure is lowest at each vortex (WIND-32). The vortices' deficits are
+added to the parent's, not solved together: their interaction (the azimuthal mean of the
+eddies' v′²) is left out.
 
 ### Lifecycle
 
@@ -245,25 +295,38 @@ function windAt(p: Vec3, s: TornadoState, terrain: Terrain): Vec3;  // m/s, worl
 function efRating(speedMs: number): 0 | 1 | 2 | 3 | 4 | 5 | null;   // null below EF0
 
 // src/core/wind/pressure.ts
-function pressureDeficit(r: number, s: TornadoState): number;   // Pa, ≥ 0
+function pressureDeficit(r: number, s: TornadoState, z?: number): number;   // Pa, ≥ 0; the
+                                     // parent's (axisymmetric; v3.1: from its weakened swirl at z)
+function pressureAt(x: number, z: number, s: TornadoState, height?: number): number;
+                                     // v3.1: Pa at world (x, z), the suction vortices' added
 
 // src/core/wind/lifecycle.ts
 function lifecycle(t: number, p: LifecycleParams): { vMax: number; rMax: number };
 ```
 
 ```ts
-// v3.0
+// v3.0, v3.1 (src/core/wind/subvortex.ts)
 interface Subvortices {
   weight: number;            // m, 0..1 (current swirl)
   count: number;             // N, 2..6 (from the peak swirl, held)
-  angle: Float64Array;       // φ_i(t), rad, this step
-  strength: Float64Array;    // a_i(t), 0.5..1, this step
   coreRadius: number;        // r_c, m
+  orbitRadius: number;       // r_v = R_max − r_c, m (v3.1)
+  omega: number;             // Ω, rad/s (v3.1)
+  angle: Float64Array;       // φ_i, rad, this step
+  strength: Float64Array;    // a_i, 0.5..1, this step
+  x: Float64Array;           // centres relative to the axis, m (v3.1)
+  z: Float64Array;
+  ring1: Float64Array;       // I₁, I₂ tables for the parent's deficit (v3.1; shared per α, n_o)
+  ring2: Float64Array;
 }
+interface SubvortexSeed { phase: number; period: Float64Array; strengthPhase: Float64Array }
+function seedSubvortices(rng: () => number): SubvortexSeed;   // own RNG stream (v3.1)
+function subvortexState(s: SubvortexInputs, count: number, orbit: number, seed: SubvortexSeed): Subvortices | undefined;
+                                     // undefined where m = 0; orbit = θ, integrated by the sim
+                                     // (Spec 08: `SimConfig.multiVortex`)
 interface StormSurface {
   sample(x: number, z: number): Vec2;   // m/s, 10 m ground-relative storm wind at world (x, z)
 }
-function subvortexState(t: number, s: TornadoState, seed: SubvortexSeed): Subvortices;
 ```
 
 `windAt` is a pure function: no side effects, no randomness, no time dependence beyond
@@ -348,10 +411,11 @@ All values live in `src/config/wind.ts`.
   4.2 km. A larger outer reach gives a wider path (monotonic).
 - **WIND-25** *(v3.0)*: With no subvortex state, or m = 0, and no storm, `windAt` equals the v2.1
   field exactly (bitwise) everywhere.
-- **WIND-26** *(v3.0)*: Multi-vortex, no translation: round the circle r = R_max at z = z_p the
+- **WIND-26** *(v3.0, v3.1)*: Multi-vortex, no translation: round the circle r = R_max at z = z_p the
   horizontal speed has N maxima, at the suction vortices' angles (±2°); the highest equals the
-  single-vortex peak at the same V_max (±3 %); the azimuthal mean is (1 − A·m) of it (±3 %).
-  Above z_p + 3·H_s the suction vortices add < 3 % of V_max.
+  single-vortex peak at the same V_max (±3 %), and so does the highest anywhere; the azimuthal
+  mean lies between (1 − A·m) and (1 − A·m/2) of it (v3.1: the vortices carry their own
+  circulation). Above z_p + 3·H_s the suction vortices add < 3 % of V_max.
 - **WIND-27** *(v3.0)*: The suction vortices orbit at Ω = k_Ω·V_max/R_max (±1e-9) and their
   strengths stay within 0.5–1; the same seed gives the same vortices and a different seed
   different phases.
@@ -370,6 +434,11 @@ All values live in `src/config/wind.ts`.
   peak 10 m wind over the pass at a fixed distance from the track inside the core varies along
   the track by more than 15 % (the suction vortices' cycloidal streaks), and by under 3 % for
   the same pass with multi-vortex mode off.
+- **WIND-32** *(v3.1)*: With suction vortices the parent's pressure deficit is the cyclostrophic
+  integral of its weakened swirl (±0.5 %), independent of height up to z_p and within 3 % of the
+  single vortex's 3·H_s above it; each vortex adds ρ·v_i²·D(ρ/r_c) (±0.5 %), continuous at 4·r_c
+  and nothing beyond; round the orbit the deficit peaks at each vortex (N peaks, ±1°); with
+  m = 0 both functions give v2.1's deficit exactly.
 - **WIND-17**: The axis vertical velocity decreases monotonically as S rises from S₁ to S₂,
   with no jumps (one-cell and two-cell blend smoothly).
 
@@ -388,6 +457,12 @@ All values live in `src/config/wind.ts`.
 - *(v3.0)* Suction vortices are prescribed (count, orbit, size, strength) from the swirl, not
   solved; they don't merge, split or change number during a run, and they ride the parent's
   inflow and updraft fields unchanged (no updraft or downdraft of their own).
+- *(v3.1)* Over a roughness field the direction that picks β (the wind at z_p) is the parent's,
+  without the suction vortices or the ring's weakening: within 4·r_c of a vortex the friction
+  layer's exponent is read for a direction off by up to the vortex's share of the wind.
+- *(v3.1)* The suction vortices' pressure deficits add to the parent's mean one; the
+  interaction of their swirl with each other's (the azimuthal mean of the eddies' v′²) is left
+  out.
 - *(v3.0)* The width-aware swirl S_v decides multi-vortex mode, but the one-cell/two-cell blend
   keeps its calibrated S = V_max/W_max (WIND-16, WIND-17). In a real vortex both follow the same
   swirl, so a weak, very wide tornado here can carry suction vortices while still drawn one-celled.
@@ -436,9 +511,26 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    wind: a fixed 10 m/s along the motion. With the storm in the sim, its own surface field
    (inflow, outflow, RFD surge) takes its place, blended by the same g(r), so the RFD's damage
    comes from the same wind as everything else.
+9. **Suction vortices as built (v3.1).** Orbit at R_max − r_c (not R_max), so their peak lands on
+   the ring of maximum wind and the peak is conserved where the EF calibration has it. The orbit
+   is integrated (θ = ∫Ω dt, in the sim) rather than Ω·t, because Ω follows the life cycle and
+   Ω·t would jump the vortices round the core as V_max and R_max change; the strengths cycle on θ
+   for the same reason. They have their own seeded stream (seed ^ 0x5b7e1d29), so turning them on
+   moves no other draw. The parent's weakening fades aloft with them, so aloft the field and the
+   deficit are the single vortex's. The pressure follows the weakened swirl and adds each vortex's
+   own (cyclostrophic), because the loads and the condensation funnel must see the same flow as
+   the wind: keeping the single vortex's deficit under a 35 % weaker ring swirl overstated the
+   core's pressure drop by half again.
 
 ## Changelog
 
+- v3.1 (2026-12-18, Phase 12 slice C): the suction vortices as built. Orbit radius R_max − r_c
+  (the peak conserved on the ring); the parent's weakening fades aloft; the orbit and strength
+  phases integrated from Ω; WIND-26's mean restated (between (1 − A·m) and (1 − A·m/2), measured
+  0.71–0.79) and its peak checked anywhere; the pressure deficit with suction vortices (WIND-32:
+  the parent's from its weakened swirl, each vortex's own added; `pressureAt`); the interface as
+  built (`Subvortices`, `subvortexState(s, count, orbit, seed)`, `seedSubvortices`); two
+  simplifications noted. Approved.
 - v3.0 (2026-12-18, Phase 12): multi-vortex mode (suction vortices from the swirl ratio,
   WIND-25 to WIND-29, WIND-31), triggered by a width-aware swirl (revised the same day, before
   any code, after the user asked why only EF5s had them); with a storm, the carried wind's far field is the storm's 10 m

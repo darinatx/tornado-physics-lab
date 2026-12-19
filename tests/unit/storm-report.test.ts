@@ -241,6 +241,81 @@ describe("Spec 16 — storm report: record and survey", () => {
           if (t.peak[i + j * T]! > 0) expect(Math.abs((t.tj * T + j + 0.5) * C)).toBeLessThanOrEqual(reach + C);
   }, 60_000);
 
+  test("REP-22: with suction vortices the swath holds each cell's peak of the wind every damage step saw (within 0.5%); the bound holds them", async () => {
+    const { windBound } = await import("../../src/sim/stormRecord");
+    const P = { heading: 0, translationSpeed: 15, vPeak: 52, rMax: 300, updraftMax: 30, tUp: 0, tMature: 600, tRope: 0 };
+    const sim = createSim({ buildings: false, start: { x: -900, z: 0 }, multiVortex: true }, 5, P);
+    const rec = new StormRecorder(sim);
+    const C = REPORT.cell;
+    const cols = [-20, 0, 7, 30];
+    const half = Math.ceil(520 / C);
+    const ref = new Map<string, number>();
+    let bounded = 0;
+    while (sim.time < 110 - 1e-9) {
+      sim.advance(sim.dt);
+      const snap = sim.snapshot;
+      if (snap.step % REPORT.sampleEvery !== 0 || snap.time < 2) continue;
+      const s = snap.tornado;
+      expect(s.subvortices?.weight).toBe(1);
+      for (const ci of cols)
+        for (let cj = -half; cj <= half; cj++) {
+          const x = (ci + 0.5) * C;
+          const z = (cj + 0.5) * C;
+          const w = windAt({ x, y: REPORT.height, z }, s, "open");
+          const v = Math.hypot(w.x, w.z);
+          const key = `${ci},${cj}`;
+          if (v > (ref.get(key) ?? 0)) ref.set(key, v);
+          // the ring bound at that radius holds the wind there
+          const r = Math.hypot(x - s.center.x, z - s.center.z);
+          if (v > 0.9 * s.vMax) bounded++;
+          expect(v).toBeLessThanOrEqual(windBound(r, s) * (1 + 1e-9));
+        }
+    }
+    expect(bounded).toBeGreaterThan(100);
+    const r = rec.record();
+    const T = REPORT.tile;
+    const cellPeak = (ci: number, cj: number) => {
+      const t = r.swath.tiles.find((q) => q.ti === Math.floor(ci / T) && q.tj === Math.floor(cj / T));
+      return t ? t.peak[ci - t.ti * T + (cj - t.tj * T) * T]! : 0;
+    };
+    let compared = 0;
+    let worst = 0;
+    for (const [key, truth] of ref) {
+      const [ci, cj] = key.split(",").map(Number) as [number, number];
+      const got = cellPeak(ci, cj);
+      if (truth >= REPORT.threshold * 1.01) {
+        worst = Math.max(worst, (truth - got) / truth);
+        expect(got).toBeLessThanOrEqual(truth * (1 + 1e-6));
+        compared++;
+      }
+    }
+    expect(compared).toBeGreaterThan(150);
+    // 0.2% measured; 2.1% without the damage-step samples round the vortices
+    expect(worst).toBeLessThan(REPORT.peakMiss);
+  }, 120_000);
+
+  test("REP-22: windBound holds the wind round the ring with suction vortices, for every count and the presets", async () => {
+    const { windBound } = await import("../../src/sim/stormRecord");
+    const { subvortexState } = await import("../../src/core/wind/subvortex");
+    const { baseState } = await import("../helpers");
+    for (const [vMax, rMax, W] of [[52, 300, 30], [78, 350, 40], [70, 200, 25], [60, 600, 20], [45, 40, 10]] as const)
+      for (let N = 2; N <= 6; N++)
+        for (const orbit of [0, 4.1]) {
+          const seed = { phase: 0.3 * N, period: new Float64Array([0.7, 0.9, 1.1, 1.3, 0.8, 1.2]), strengthPhase: new Float64Array([1.57, 0.2, 3, 4.5, 1.57, 2.2]) };
+          const s0 = baseState({ vMax, rMax, updraftMax: W, velocity: { x: 15, z: 4 } });
+          const sv = subvortexState({ ...s0, inflowDepth: 30 }, N, orbit, seed);
+          if (!sv) continue;
+          const s = { ...s0, subvortices: sv };
+          const rc = sv.coreRadius;
+          for (let r = Math.max(0, sv.orbitRadius - 5 * rc); r <= sv.orbitRadius + 5 * rc; r += rc / 10)
+            for (let k = 0; k < 360; k++) {
+              const a = (2 * Math.PI * k) / 360;
+              const w = windAt({ x: r * Math.cos(a), y: REPORT.height, z: r * Math.sin(a) }, s, "open");
+              expect(Math.hypot(w.x, w.z)).toBeLessThanOrEqual(windBound(r, s) * (1 + 1e-9));
+            }
+        }
+  }, 120_000);
+
   test("REP-05: every building with DOD ≥ 1 is a survey point with the Spec 03 survey speed; no other is rated", () => {
     const damaged = recA.buildings.filter((b) => b.dod >= 1);
     expect(surveyA.points.map((p) => p.index).sort((a, b) => a - b)).toEqual(damaged.map((b) => b.index).sort((a, b) => a - b));

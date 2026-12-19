@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.22) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.23) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -120,6 +120,12 @@ type RenderHook = (ctx: { renderer: WebGLRenderer; scene: Scene; camera: Perspec
 function condensationDeficit(z: number, cloudBase: number): number;      // Pa
 function funnelRadius(z: number, s: TornadoState, cloudBase: number, maxRadius?: number): number;
 function funnelBottom(s: TornadoState, cloudBase: number): number;       // m
+// v1.23: suction vortex i's tube (Spec 01 v3.1); `parent`, the state whose deficit the funnel uses
+function subvortexDeficit(i: number, rho: number, z: number, s: TornadoState, parent?: TornadoState): number;  // Pa
+function subvortexTubeRadius(z: number, s: TornadoState, i: number, cloudBase: number, parent?: TornadoState): number; // m
+
+// src/render/storm/subvortexTubes.ts: the storm volume's tube uniforms (24 levels × 6 tubes)
+function tubeInputs(s, parent, H, cloudBase, heading, on, out: TubeInputs): TubeInputs;
 
 // src/render/tracers.ts: pure particle state, no Three.js
 class TracerField { constructor(count: number, seed: number); update(dt, s, terrain, cloudBase): void; }
@@ -213,6 +219,11 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 - The funnel ignores moisture variation, and the condensation criterion is the dry-adiabatic
   approximation Δp ≈ ρ·g·Δz.
+- *(v1.23)* A suction vortex's tube is round about its centre and stands upright: the tube at
+  each height is the circle where the parent's deficit at the vortex's centre plus its own reaches
+  the condensation deficit (the parent's varies across the tube by less than its own does). Where
+  the parent alone condenses at the vortex's centre, the tube is drawn to its full reach (4·r_c),
+  inside the funnel.
 - Tracers are massless dust. Inertial debris is Spec 04.
 - No buildings in Phase 1.
 - Visual checks (does it look right, frame rate) are demo checklist items, not unit tests.
@@ -250,9 +261,21 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    Arrow keys on a focused menu would change its choice, so the camera takes them instead.
 4. **A new run leaves the camera alone (v1.12):** at the user's request. The start view
    (REND-17) is placed only on the first load.
+5. **Suction-vortex tubes (v1.23):** the funnel and the tubes follow Spec 01 v3.1's deficit,
+   the parent's from its weakened swirl, so with suction vortices the parent's funnel is
+   shallower (the EF4 wedge's tip rises from 89 m to 188 m at a 400 m base) and the tubes below
+   it stand where their own deficit adds enough: the multi-vortex look of a broad, ragged
+   funnel with tubes under it. The funnel's radius with suction vortices is found by bisection
+   within 3·R_max (the deficit falls monotonically), as the closed form no longer applies there.
+   In the storm-off view the tubes are meshes (24 rings × 24 segments each) under the funnel; in
+   the storm view, rays through the volume test each tube's radius at their height.
 
 ## Changelog
 
+- v1.23 (2026-12-18, Phase 12 slice C): REND-20 as built: the funnel and the tubes from Spec 01
+  v3.1's deficit (the parent's weakened swirl, each vortex's own, its reach 4·r_c); the interface
+  (`subvortexDeficit`, `subvortexTubeRadius`, `tubeInputs`); a simplification and a decision
+  noted. Approved.
 - v1.22 (2026-12-18, Phase 12): suction-vortex tubes from the condensation rule (REND-20); lofted debris drawn aloft and falling out (REND-21). Approved.
 
 - v1.21 (2026-12-09): quality tiers and the touch camera moved to Spec 21 (Phase 10); this
