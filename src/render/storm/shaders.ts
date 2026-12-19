@@ -558,8 +558,9 @@ const TOR_FUNCS = /* glsl */ `
         if (sk.z > 0.0 && h < sk.w * 1.4) {
           float hw = h / max(sk.w, 1e-3);
           float rw = 1.5 * uSubRc * (1.0 + 0.5 * hw);
-          float wk = clamp((1.0 - dk / rw) * 2.0, 0.0, 1.0) * (1.0 - smoothstep(0.7, 1.3, hw + (nd - 0.5) * 0.3));
-          dust = max(dust, sk.z * smoothstep(0.05, 0.5, wk - (1.0 - bil) * 0.3));
+          float dw = length(relT - sk.xy);
+          float wk = clamp((1.0 - dw / rw) * 2.0, 0.0, 1.0) * (1.0 - smoothstep(0.7, 1.3, hw + (nd - 0.5) * 0.3));
+          dust += sk.z * smoothstep(0.05, 0.5, wk - (1.0 - bil) * 0.3);
         }
       }
     }

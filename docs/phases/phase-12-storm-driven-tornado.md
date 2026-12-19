@@ -496,6 +496,14 @@ doesn't apply; the user asked for no long benchmark runs.
   0.78: the funnel's foot bulges about 35 m on that side down to the ground. Cost: 24 scales a
   frame and fewer funnel-radius solves (the tips need none); frame check EF4 at 1 km: median
   10.8 ms (95th percentile 65 ms, from the town's debris in view).
+- **The vortices' dust at their place, on top of the column (user: "I don't see any of the
+  suction vortices at all"; Spec 06 v1.30, REND-20, REND-27, decision 16):** v1.29 grounded the
+  tubes, and with them each whirl's top (capped 30 m into its tube) fell to 30 m, and the whirl
+  moved 40 m inward with the funnel's easing, inside the debris column (drawn at the sim's
+  scale); it only showed where denser than the column. Now a whirl stands at the vortex's own
+  place, reaches 80 m into its tube (the column's own rule) and adds to the column. In the app,
+  side-on at 700 m to an EF4 vortex at 0.95: a dust bulge stands out of the base's debris cloud
+  on its side. Cost: one distance per whirl sample.
 
 ## Retro and simplifications
 

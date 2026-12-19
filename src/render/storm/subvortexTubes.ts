@@ -137,7 +137,7 @@ export function tubeInputs(s: TornadoState, parent: TornadoState, H: number, z0:
     // as a straight tan stick under the lowering funnel)
     const k = vortexDust(s, i);
     out.sub[4 * i + 2] = k;
-    out.sub[4 * i + 3] = Math.min(bottom + 30, debrisTop(s.rMax, parentTip, H, k)) / 1000;
+    out.sub[4 * i + 3] = Math.min(bottom + 80, debrisTop(s.rMax, parentTip, H, k)) / 1000;
   }
   return out;
 }

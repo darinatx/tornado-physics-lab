@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.29) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.30) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -287,8 +287,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   drawn at e = 1 / √(1 + (r_c / r_cap)²) of its condensation's radius, and each tube's centre
   and radius at e of the rule's. So a tube reaches as low as its condensation does (the ground,
   where it does), keeps its place relative to the funnel's edge, and where the parent alone
-  condenses past its outer edge lies inside the drawn funnel; its dust whirl stands under it
-  (at e of the vortex's distance from the axis at each height). *(v1.28)* In the storm view a
+  condenses past its outer edge lies inside the drawn funnel. *(v1.30, replacing v1.29's eased
+  whirl)* Its dust whirl stands at the vortex's own place, in the debris column it belongs to,
+  which is drawn at the sim's scale (REND-27). *(v1.28)* In the storm view a
   tube's edge, where the tube lies inside the funnel, is as soft as the funnel's at that height:
   the same width in metres (15 % of the funnel's radius) and the same roughening, so a tube adds
   to the drawn cloud only where it reaches past the funnel: a dead vortex's tube, or one the
@@ -304,7 +305,10 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 - **REND-27** *(v1.26)*: The debris column's top is 0.12·R_max + (meet − 0.12·R_max)·strength,
   meet = min(max(tip + 80 m, R_max), 0.9·base): 0.12·R_max with no dust, rising with the
   strength, meet at full strength. Each suction vortex's dust whirl stands no higher than that
-  rule gives for its own strength, nor more than 30 m into its tube. *(v1.27)* A vortex's whirl
+  rule gives for its own strength, nor more than 80 m into its tube (the column's own reach into
+  its funnel; v1.26's 30 m left a whirl 30 m tall once its tube reached the ground, v1.30). Its
+  debris adds to the column's where they overlap (v1.30): the column is the debris mixed round
+  the core, the whirl what the vortex lofts on top of it. *(v1.27)* A vortex's whirl
   strength is the lifting ramp for the wind on its outer edge times its strength a_i: none for a
   dead vortex, full for one at full strength.
 - **REND-28** *(v1.26)*: The drawn funnel radius is r_c / √(1 + (r_c / r_cap)²): it grows
@@ -498,7 +502,26 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    marks stay at the sim's place. Cost: one scale per profile height (24 a frame, shared by the
    tubes), and fewer funnel-radius solves than the stretch (the tips need none).
 
+16. **The vortices' dust, at their place and on top of the column (v1.30):** found by the user
+   (after v1.29 no suction vortex could be seen at all). v1.29's grounded tubes collapsed each
+   whirl to 30 m (its top was capped 30 m into its tube) and moved it 40 m inward with the
+   funnel's easing, inside the debris column, which is drawn at the sim's scale (its radius is
+   R_max with a skirt); and the whirl only showed where it was denser than the column (the larger
+   of the two). So a living vortex drew nothing a viewer could see. Now the whirl stands at the
+   vortex's own place, reaches 80 m into its tube as the column reaches into the funnel, and adds
+   to the column: where a strong vortex passes the edge of the debris cloud its dust bulges out
+   of it to about 100 m, and as the vortex dies the bulge goes with it. A dead vortex's whirl is
+   still 0 (v1.27), so weak lives barely show and strong ones do. Its tube stays under the
+   funnel's easing, inside its whirl (the whirl reaches 1.5–2.25·r_c from the vortex, past the
+   40 m the easing moves the tube at an EF4's ground). Tried and not taken: thinning the column
+   to the ring's mean wind (0.71–0.79 of the peak, WIND-26) so the vortices stand out: it halves
+   an EF4's debris cloud. Cost: none (the same samples; one more distance per whirl sample).
+
 ## Changelog
+
+- v1.30 (2026-12-19, Phase 12): a suction vortex's dust whirl at its own place, 80 m into its
+  tube and added to the debris column (REND-20, REND-27, decision 16), so a strong vortex shows
+  as a bulge of dust at the base.
 
 - v1.29 (2026-12-19, Phase 12): the suction vortices' tubes drawn under the funnel's easing
   (REND-20): centre and radius at e of the condensation rule's, replacing the radial stretch of

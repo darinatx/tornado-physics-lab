@@ -1156,8 +1156,8 @@ describe("Spec 06 v1.26 — a clean descent", () => {
         expect(vd(sa, 1)).toBeCloseTo(a * dustStrength(b0.vMax * (1 - MV.share * sv0.weight * (1 - a))), 12);
       }
     }
-    // each suction vortex's dust whirl: no higher than that rule for its own strength, nor than 30 m
-    // into its tube
+    // each suction vortex's dust whirl: no higher than that rule for its own strength, nor than 80 m
+    // into its tube (v1.30; v1.26's 30 m)
     const { funnelAir, vortexDust } = await import("../../src/render/funnelAir");
     const { emptyTubes, tubeInputs, tubeTip } = await import("../../src/render/storm/subvortexTubes");
     const { subvortexState } = await import("../../src/core/wind/subvortex");
@@ -1169,7 +1169,7 @@ describe("Spec 06 v1.26 — a clean descent", () => {
       const t = tubeInputs(s, air.parent, 700, 0, 700, 0.9, true, emptyTubes());
       const tipP = funnelBottom(air.parent, 700);
       for (let i = 0; i < 4; i++) {
-        const want = Math.min(tubeTip(s, i, 700, air.parent) + 30, debrisTop(s.rMax, tipP, 700, vortexDust(s, i)));
+        const want = Math.min(tubeTip(s, i, 700, air.parent) + 80, debrisTop(s.rMax, tipP, 700, vortexDust(s, i)));
         expect(t.sub[4 * i + 3]! * 1000).toBeCloseTo(want, 3);
       }
     }
@@ -1312,5 +1312,53 @@ describe("Spec 06 v1.29 — the tubes under the funnel's easing", () => {
     expect(touched).toBe(sv.count);
     // the funnel is eased at the ground here (drawn 10-20 % narrower), so this is the case that matters
     expect(t.scale[0]!).toBeLessThan(0.92);
+  });
+});
+
+describe("Spec 06 v1.30 — the vortices' dust at their place, on top of the column", () => {
+  test("REND-27: a vortex's dust whirl stands at its own place, 80 m into a grounded tube, and adds to the debris column (v1.30)", async () => {
+    const { subvortexState: st } = await import("../../src/core/wind/subvortex");
+    const { tubeInputs, emptyTubes, lowestTubeTip, tubeTip } = await import("../../src/render/storm/subvortexTubes");
+    const { funnelAir, debrisTop, vortexDust } = await import("../../src/render/funnelAir");
+    const { bakeTorDensFrag } = await import("../../src/render/storm/shaders");
+    // the EF4 preset under the storm view's wall cloud, its vortices at 0.8 (v1.29's case: the
+    // tubes reach the ground, the funnel eased there)
+    const b0 = baseState({ vMax: 52, rMax: 300, updraftMax: 30 });
+    const seed = { phase: 0.4, period: new Float64Array(6).fill(1), strengthPhase: new Float64Array(6).fill(Math.PI / 2) };
+    const sv0 = st(b0, 5, 0, seed)!;
+    const s = { ...b0, subvortices: { ...sv0, strength: new Float64Array(sv0.strength.length).fill(0.8) } };
+    const air = funnelAir(s, 700, 2);
+    const H = air.level;
+    const cap = 1.3 * s.rMax;
+    const tips: number[] = [];
+    const z0 = Math.min(funnelBottom(air.parent, H), lowestTubeTip(s, H, air.parent, tips), H - 1);
+    const heading = 0.7;
+    const t = tubeInputs(s, air.parent, H, z0, H, heading, true, emptyTubes(), cap, tips);
+    expect(t.scale[0]!).toBeLessThan(0.92);
+    const sv = s.subvortices;
+    const tipP = funnelBottom(air.parent, H);
+    for (let i = 0; i < sv.count; i++) {
+      expect(tubeTip(s, i, H, air.parent)).toBe(0);
+      const k = vortexDust(s, i);
+      expect(k).toBeGreaterThan(0);
+      // a grounded tube's whirl: 80 m high (the column's own rule allows more at this strength),
+      // not v1.26's 30 m
+      expect(debrisTop(s.rMax, tipP, H, k)).toBeGreaterThan(80);
+      expect(t.sub[4 * i + 3]! * 1000).toBeCloseTo(80, 3); // (Float32)
+      // at the vortex's own place in the storm frame (the sim's distance from the axis, not eased)
+      const c = Math.cos(heading);
+      const sn = Math.sin(heading);
+      const e = (sv.x[i]! * c + sv.z[i]! * sn) / 1000;
+      const n = -(-sv.x[i]! * sn + sv.z[i]! * c) / 1000;
+      expect(t.sub[4 * i]!).toBeCloseTo(e, 6);
+      expect(t.sub[4 * i + 1]!).toBeCloseTo(n, 6);
+      expect(Math.hypot(e, n) * 1000).toBeCloseTo(sv.orbitRadius, 3);
+    }
+    // the shader: the tube under the funnel's easing, its whirl at the vortex's own place, and the
+    // whirl's debris added to the column's (v1.28's max hid it inside the column)
+    expect(bakeTorDensFrag).toContain("vec2 ck = sk.xy * eH;");
+    expect(bakeTorDensFrag).toContain("float dw = length(relT - sk.xy);");
+    expect(bakeTorDensFrag).toMatch(/dust \+= sk\.z \* /);
+    expect(bakeTorDensFrag).not.toMatch(/dust = max\(dust, sk\.z/);
   });
 });
