@@ -146,10 +146,14 @@ export const MULTI_VORTEX = {
   countMin: 2,
   countMax: 6,
   /** A: suction-vortex share of the peak (–); LES: a multi-vortex tornado's mean swirl is ~0.6–0.7
-   *  of its local peak (Lewellen et al. 2000). */
+   *  of its local peak (Lewellen et al. 2000). Checked against mobile radar (2026-12-19): Mulhall
+   *  1999, ±40–50 m/s vortex perturbations on a 70–80 m/s azimuthal mean, peaks 110–130 m/s, so
+   *  0.31–0.45 of the peak; Spencer 1998, 20–30 m/s on 85–95 m/s, 0.16–0.29 (Wurman 2002); here
+   *  0.21–0.35 over the vortices' lives. */
   share: 0.35,
   /** k_Ω: orbit rate / (V_max / R_max) (–); suction vortices orbit at about half the parent's
-   *  tangential speed (Fujita 1981; DOW subvortex tracks). */
+   *  tangential speed (Fujita 1981); Mulhall 1999's moved at 0.5–0.9 of the parent's mean
+   *  (Wurman 2002); here Ω·r_v is 0.56–0.62 of the ring's mean. */
   orbitK: 0.5,
   /** c_r: core radius / R_max (–), clamped to [coreMin, coreMax] (m); observed cores are tens of
    *  metres (Wurman 2002). */

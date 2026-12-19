@@ -472,13 +472,19 @@ doesn't apply; the user asked for no long benchmark runs.
     samples per frame, 0.06 ms), a third as dense as the column, deeper where the wind is
     stronger.
   - Physics of the vortices' condensation: each one's own pressure drop is 400–900 Pa against
-    6–9 kPa needed near the ground, so it extends the funnel locally: in the EF5's wedge the
+    the 2.9 kPa the storm's inflow needs at the ground (it condenses at 250 m), so it condenses
+    only where the parent supplies the rest and extends the funnel locally: in the EF5's wedge the
     ring (308 m) is inside the funnel (361 m) and hidden, as in real wedges; on the EF4 a strong
     vortex's tube hangs to ~100 m on the flank and lowers as it strengthens. Drawing the lower
     funnel at its true width (fourth-power easing) let full-strength EF4 tubes reach the ground
     but made a wide wedge a fat bulb, so it was dropped.
   - Cost: render-only (no sim change), so no bench:ab; frame check EF5 at 1.6 km: median
     14.5 ms, 95th percentile 33.8 ms.
+- **The suction vortices against mobile radar (user: "check the radar data"; Spec 01 v3.3
+  text):** Wurman (2002), Doppler on Wheels: Mulhall 1999's vortices ±40–50 m/s on a 70–80 m/s
+  mean (0.31–0.45 of the peak), Spencer 1998's 20–30 m/s on 85–95 m/s (0.16–0.29). The model's
+  0.21–0.35 lies between them; the orbit speed and the core size match too. No change: raising
+  the share to make separate condensation funnels isn't supported by the measurements.
 
 ## Retro and simplifications
 

@@ -176,7 +176,21 @@ reduction and each suction vortex's peak share one A·m, so the strongest wind r
 core (parent plus a vortex at full strength, a_i = 1) equals the single vortex's: the EF
 calibration, the presets' ratings and WIND-21's ceiling hold, while the mean wind round the
 core (at R_max) drops to (1 − A·m) of the peak. That is the observed difference: a multi-vortex
-tornado's peak winds are confined to its suction vortices. A vortex's swirl stands on the
+tornado's peak winds are confined to its suction vortices. *(v3.3, checked against mobile
+radar)* The Doppler on Wheels measured the vortices of the Mulhall tornado of 3 May 1999 at
+±40–50 m/s on an azimuthal mean of 70–80 m/s, peaks 110–130 m/s, and those of Spencer, SD 1998
+at 20–30 m/s on 85–95 m/s (Wurman 2002). So a vortex's own wind is 0.31–0.45 of the peak at
+Mulhall and 0.16–0.29 at Spencer, and the ring's mean 0.54–0.73 and 0.68–0.90 of it. Here a
+vortex's own wind is A·a_i = 0.21–0.35 of the peak over its lives and the ring's mean 0.71–0.79
+(WIND-26): between the two tornadoes, so A stays 0.35. The vortices moved at 0.5–0.9 of the
+parent's mean (Mulhall's vortex A at ~52 m/s, 0.7–0.8): here Ω·r_v = 0.44 of the peak, 0.56–0.62
+of the ring's mean. Their velocity peaks were typically 200–300 m apart, sometimes under 100 m,
+with most of the shear within 40–100 m (beam 65 m; the parent's core 1.2 km across): here
+r_c = 0.12·R_max (36–50 m for the multi-vortex presets) is that concentrated core, at the small
+end of the observed sizes. A vortex's own pressure drop, ρv_i², is then 0.4–0.9 kPa for these
+presets (2.4 kPa at Mulhall's ±45 m/s), against the ρ·g·H_f that the inflow at the ground needs
+to condense (Spec 06; 2.9 kPa for the storm's inflow, H_f = 250 m): it condenses where the parent
+already supplies the rest, near the funnel's edge, rather than making a funnel of its own. A vortex's swirl stands on the
 parent's, with the same height profile up to z_p, and fades above it over H_s (they are
 observed in the lowest few hundred metres to ~1 km). Their pressure deficit (below) adds to the
 parent's, for the condensation tubes (Spec 06) and for the loads (Spec 02).
@@ -591,7 +605,9 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
-- v3.3 (2026-12-19, Phase 12): each suction vortex lives and dies: N slots run seeded lives on
+- v3.3 (2026-12-19, Phase 12): the vortices' strength, orbit speed and size checked against
+  the Doppler on Wheels measurements of Mulhall 1999 and Spencer 1998 (Wurman 2002): inside them,
+  no change. Each suction vortex lives and dies: N slots run seeded lives on
   the orbit's clock (peak 0.6–1, alive 55–90 % of a 0.35–0.8-orbit cycle), forming at uneven
   places in their own sectors, more slots opening as m rises (WIND-33, WIND-27 amended,
   decision 11). A seed without lives gives v3.1's steady vortices.
