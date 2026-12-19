@@ -25,7 +25,7 @@ import { createDetailLayer } from "./detailLayer";
 import type { MemberStyle } from "./detailLayer";
 import type { DetailView } from "../sim/detailBackend";
 import { createDebrisLayer, createSettledLayer } from "./debris";
-import { interpolateTornado } from "./interpolate";
+import { createDisplaySmoother } from "./displaySmoother";
 import { createDustLayer } from "./dust";
 import { createLeafLayer } from "./leaves";
 
@@ -367,6 +367,7 @@ export function createRenderer(
   let turnStart = 0;
   let placed = false;
   let layers: Layers = { arrows: false, funnel: true, tracers: true, debris: true };
+  const smoother = createDisplaySmoother();
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const pos = new THREE.Vector3();
@@ -376,8 +377,10 @@ export function createRenderer(
   return {
     draw(prev, curr, alpha) {
       if (!guard.beforeDraw()) return;
-      const s = interpolateTornado(prev.tornado, curr.tornado, alpha);
-      const t = prev.time + (curr.time - prev.time) * alpha;
+      // the tornado played back smoothly between the sim's frames (REND-26)
+      const shown = smoother.show(prev, curr, alpha, performance.now() / 1000);
+      const s = shown.tornado;
+      const t = shown.time;
       // Steady wind (the lab, Spec 13): no vortex to draw.
       const steady = !!curr.tornado.tunnel;
       const active = s.vMax > 0.5 && !steady;
@@ -518,7 +521,7 @@ export function createRenderer(
       // Floors: zooming toward the cursor can carry either below them.
       if (controls.target.y < 0) controls.target.y = 0;
       if (camera.position.y < CAMERA.minHeight) camera.position.y = CAMERA.minHeight;
-      if (renderHook) renderHook({ renderer, scene, camera, snapshot: curr, render: plainRender });
+      if (renderHook) renderHook({ renderer, scene, camera, snapshot: { ...curr, tornado: s, time: t }, render: plainRender });
       else renderer.render(scene, camera);
     },
     setRenderHook(hook) {

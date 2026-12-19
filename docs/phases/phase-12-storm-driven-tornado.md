@@ -82,7 +82,7 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 - [x] Slice A: STORM-12, STORM-20 to STORM-23, SIM-15, SIM-16, INST-21 pass (2026-12-18); demo reviewed (2026-12-18)
 - [x] Slice B: STORM-24, STORM-25, STORM-28, STORM-29, WIND-30, INST-22, REP-19, REP-21, DMG-17 pass (2026-12-18); demo reviewed (2026-12-18)
 - [ ] Slice C: WIND-25 to WIND-29, WIND-32, REND-20, INST-22's vortex part, REP-22, TREE-10 and TERR-15 with vortices, TERR-26 pass (2026-12-18); demo reviewed
-- [ ] The tornado's look (user's request before slice D): REND-22 to REND-25 pass (2026-12-18); demo reviewed
+- [ ] The tornado's look (user's request before slice D): REND-22 to REND-26 pass (2026-12-18); demo reviewed
 - [ ] Slice D: DEB-09, DEB-36 to DEB-39, STORM-26, REND-21, RADAR-13, REP-20 pass; demo reviewed
 - [ ] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
       accepted by the user
@@ -402,6 +402,14 @@ doesn't apply; the user asked for no long benchmark runs.
   pane visible) runs at a median frame of 8.4 ms, the display's 120 Hz. One check, no bench
   runs.
 - `verify:fast`: 411 unit tests pass.
+- **Still choppy (user, after the above; Spec 06 v1.25, REND-26):** the profile fix was real but
+  not the main cause. Measured at 4× under load: the worker posts a frame every 58 ms (up to
+  100), 133 ms of sim time each, against 56 draws a second, so the whole tornado stood still
+  for 3–6 draws and jumped (the plain view's interpolation only spans one 1/120 s step, and the
+  storm view had none). The tornado is now played back on a steady clock ~1.5 frame intervals
+  behind the newest frame, interpolated between the last frames: in the app the drawn time
+  advanced on 214 of 214 draws while the worker posted 88 frames, and the tip came down
+  ~0.3 m a draw. `verify:fast`: 412 unit tests pass.
 
 ## Retro and simplifications
 

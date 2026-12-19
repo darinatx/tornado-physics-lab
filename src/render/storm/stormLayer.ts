@@ -1029,6 +1029,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       }
       TOR.uTorA.value.set(st.torPos[0], st.torPos[1], cb / 1000, 0);
       (stormParams as unknown as { torPos: number[] }).torPos = [st.torPos[0], st.torPos[1]]; // (console debugging)
+      (stormParams as unknown as { torDrawn: number[] }).torDrawn = [snap.time, bottom]; // (console: the drawn sim time and tip, REND-26)
       TOR.uTorB.value.set(Math.max(rMin, 15) / 1000, rMaxF / 1000, 1, on ? 1 : 0);
       // Debris cloud: grows with the wind. For a strong tornado the lofted debris column rises
       // to meet the condensation funnel's tip; a weak one only raises a low dust whirl.

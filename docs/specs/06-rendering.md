@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.24) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.25) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -64,6 +64,17 @@ Phase 1 scope:
   heights; the level just below the tip carries the radius extrapolated to zero at the tip's
   exact height, so the tip moves smoothly as the tornado strengthens, not a level at a time.
   The tubes' profiles do the same at each tube's own tip.
+- **Smooth between the sim's frames (v1.25):** the sim runs in a worker (Spec 08 v1.11) and
+  posts a frame when it finishes an advance: under load, every 50–100 ms, each 133 ms of sim
+  time at 4×, while the screen draws every 8–17 ms. Both views draw the tornado (its centre,
+  strength, size, suction vortices) played back on a steady clock: the drawn sim time advances
+  at every draw at the rate the frames bring sim time, pulled toward 1.5 mean intervals behind
+  the newest frame (so a late frame doesn't stop it) and never past it, and the state is
+  interpolated between the last few frames (each interpolated within its step, REND-03) at that
+  time. So it moves at every screen frame instead of standing still and jumping, ~100 ms
+  behind under load at 4×, ~25 ms when the sim keeps up. A reset (time going back) or a jump of
+  more than 1 s of sim time shows the new frame at once. Debris and houses are drawn from the
+  newest frame as before.
 - **Dust sheath and debris cloud (v1.24):** dirt and debris lofted by the corner flow fill the
   core below the funnel: a column about the core's width (with a skirt at the ground) rising to
   meet the funnel's tip in a strong tornado, a low whirl in a weak one. Its strength is the
@@ -241,6 +252,12 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   v3.0) above the cloud base are drawn like flying ones and hidden by the cloud in front of them
   (the storm volume's depth test), and light debris falling out downstream is visible below the
   base. Pieces carried off the map are no longer drawn.
+- **REND-26** *(v1.25)*: With the sim's frames arriving irregularly and less often than the
+  screen draws, the drawn tornado's time advances at every draw, never goes past the newest
+  frame and lags it by under 2.5 intervals; its state is the frames' state at that time; it
+  changes by under half a frame's change per draw, so no jumps; a reset or a jump of more than
+  1 s shows the new frame at once; with a frame at every draw it lags by under 2.5 draws. The
+  storm view is drawn from the same state.
 - **REND-22** *(v1.24)*: The storm view's funnel profile puts the tip at `funnelBottom`'s
   height: interpolated linearly between its levels it is 0 at the tip (±1 m) and below it, and
   positive above it, wherever the tip falls between levels, so a tip lowering by a few metres
@@ -338,7 +355,19 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    multi-vortex tornadoes and laboratory vortices show (a twist of ~1 rad over 400 m for the
    EF4 preset). Cost: a rotation per vortex in the tornado's density bake, nothing per ray.
 
+12. **Smooth between the sim's frames (v1.25):** found by the user (the funnel still came down
+   in increments after v1.24). Measured in the app at 4×: 17 frames a second from the worker,
+   133 ms of sim time each, against 56 screen frames, so the tornado stood still for 3–6 draws
+   and jumped; the storm view was also handed the newest frame without the in-step
+   interpolation. Easing toward each new frame still stopped whenever a frame came late (the
+   gaps run 50–100 ms); a steady playback clock a little behind the newest frame (the usual
+   remedy for irregular frames) doesn't. It costs one `interpolateTornado` a draw and keeps the
+   physics untouched (rule 7); a lag of ~100 ms can't be seen, the steps could.
+
 ## Changelog
+
+- v1.25 (2026-12-18, Phase 12): the tornado drawn smoothly between the sim's frames, in both
+  views (REND-26). Approved.
 
 - v1.24 (2026-12-18, Phase 12): the inflow's condensation level (Inflow humidity, H_f =
   min(H, 125·DPD), the needed deficit ρ·g·H_f·(1 − z/H), near-ground swirl in both views); exact tip heights in the storm profile;

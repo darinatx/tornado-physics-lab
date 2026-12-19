@@ -826,3 +826,69 @@ describe("Spec 06 v1.24 — the funnel's air, the debris cloud and trailing tube
     for (let i = 4; i < whirls.length; i++) expect(whirls[i]!.visible).toBe(false);
   });
 });
+
+describe("Spec 06 v1.25 — smooth between the sim's frames", () => {
+  // a tornado spinning up (2 m/s per s) and moving at 15 m/s, as the worker posts it
+  const frame = (t: number) => {
+    const s = baseState({ vMax: 20 + 2 * t, center: { x: 15 * t, z: 0 } });
+    return { tornado: s, time: t };
+  };
+  const post = (t: number, step = 1 / 120) => ({ prev: frame(t - step), curr: frame(t), alpha: 1 });
+
+  test("REND-26: between the worker's frames the drawn tornado moves at every draw, without jumps, and lags at most one interval", async () => {
+    const { createDisplaySmoother } = await import("../../src/render/displaySmoother");
+    const sm = createDisplaySmoother();
+    // frames every 50–90 ms of real time, 133 ms of sim time each; draws every 16.7 ms
+    const gaps = [0.05, 0.09, 0.06, 0.07, 0.05, 0.08];
+    let tSim = 1;
+    let nextPost = 0;
+    let k = 0;
+    let f = post(tSim);
+    let last: { time: number; v: number } | null = null;
+    let maxStep = 0;
+    let draws = 0;
+    for (let now = 0; now < 3; now += 1 / 60) {
+      if (now >= nextPost) {
+        tSim += 0.1333;
+        f = post(tSim);
+        nextPost += gaps[k++ % gaps.length]!;
+      }
+      const shown = sm.show(f.prev, f.curr, f.alpha, now);
+      expect(shown.time).toBeLessThanOrEqual(f.curr.time + 1e-9);
+      if (now > 0.5) {
+        draws++;
+        expect(shown.time).toBeGreaterThan(last!.time); // it moves at every draw
+        expect(f.curr.time - shown.time).toBeLessThan(2.5 * 0.1333); // ~1.5 frames behind
+        maxStep = Math.max(maxStep, shown.tornado.vMax - last!.v);
+        // the state matches the drawn time (the frames are a straight ramp)
+        expect(shown.tornado.vMax).toBeCloseTo(20 + 2 * shown.time, 9);
+        expect(shown.tornado.center.x).toBeCloseTo(15 * shown.time, 9);
+      }
+      last = { time: shown.time, v: shown.tornado.vMax };
+    }
+    expect(draws).toBeGreaterThan(100);
+    // a jump would be a whole frame's change (0.27 m/s); smooth draws are a fraction of it
+    expect(maxStep).toBeLessThan(0.5 * 2 * 0.1333);
+
+    // a reset (time going back) or a long jump shows the new frame at once
+    const r = post(0.2);
+    expect(sm.show(r.prev, r.curr, r.alpha, 3.1).time).toBeCloseTo(0.2, 12);
+    const j = post(5);
+    expect(sm.show(j.prev, j.curr, j.alpha, 3.12).time).toBeCloseTo(5, 12);
+
+    // a frame at every draw: those frames' states (interpolated within their steps), ~1.5 draws behind
+    const sm2 = createDisplaySmoother();
+    for (let i = 0; i < 120; i++) {
+      const now = i / 60;
+      const t = 1 + i / 60;
+      const g = { prev: frame(t - 1 / 120), curr: frame(t), alpha: 0.4 };
+      const shown = sm2.show(g.prev, g.curr, g.alpha, now);
+      const exact = t - 0.6 / 120;
+      if (i > 10) {
+        expect(shown.time).toBeLessThanOrEqual(exact + 1e-9);
+        expect(exact - shown.time).toBeLessThan(2.5 / 60);
+        expect(shown.tornado.vMax).toBeCloseTo(20 + 2 * shown.time, 9);
+      }
+    }
+  });
+});
