@@ -82,7 +82,7 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 - [x] Slice A: STORM-12, STORM-20 to STORM-23, SIM-15, SIM-16, INST-21 pass (2026-12-18); demo reviewed (2026-12-18)
 - [x] Slice B: STORM-24, STORM-25, STORM-28, STORM-29, WIND-30, INST-22, REP-19, REP-21, DMG-17 pass (2026-12-18); demo reviewed (2026-12-18)
 - [ ] Slice C: WIND-25 to WIND-29, WIND-32, REND-20, INST-22's vortex part, REP-22, TREE-10 and TERR-15 with vortices, TERR-26 pass (2026-12-18); demo reviewed
-- [ ] The tornado's look (user's request before slice D): REND-20 to REND-29 and WIND-12 pass (2026-12-19); demo reviewed
+- [ ] The tornado's look (user's request before slice D): REND-20 to REND-29, WIND-12 and WIND-33 pass (2026-12-19); demo reviewed
 - [ ] Slice D: DEB-09, DEB-36 to DEB-39, STORM-26, REND-21, RADAR-13, REP-20 pass; demo reviewed
 - [ ] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
       accepted by the user
@@ -441,6 +441,20 @@ doesn't apply; the user asked for no long benchmark runs.
     striated, see-through funnel rims (user: awful).
   - Cost: shader-side none (one noise fetch fewer per funnel sample than v1.24); the tube
     radius is now a bisection per profile height on the CPU (4 tubes × 24 heights a frame).
+- **Suction vortices live and die (user: "they all appear at once, evenly spaced and always
+  there; shouldn't they spin up and go away?"; Spec 01 v3.3, WIND-33, Spec 06 v1.27):** yes,
+  observed suction vortices are transient. The N vortices are now N slots, each running seeded
+  lives on the orbit's clock: a life forms at an uneven place in its slot's sector, rises over
+  35 % of it, decays over 45 %, peaks at 0.6–1, and is alive 55–90 % of a 0.35–0.8-orbit cycle
+  (14–52 s at the EF4 preset's 72 s orbit). Slots past the first two open as m rises, so they
+  appear one at a time as the tornado broadens. Two living vortices stay ≥ 0.3 of the even
+  spacing apart (the speed bound keeps a floor). Over 20 seeds with N = 6: 4–5 alive most of the
+  time, 2–4 strong enough to see (a > 0.3). Dead vortices are skipped in `windAt`; a dead
+  vortex raises no dust whirl, and a reborn one takes its new place between frames rather than
+  sweeping round. In the app (EF5 from 1.6 km): ropes form and fade on the wedge's flanks, a
+  different set in each frame. Cost (`bench:ab` vs 27d9e17, 2 runs, M5, load 2–6): EF4 town
+  5.24 vs 5.27 ms/step (−0%), detail-core 15.61 vs 15.54 (+0%); no section over 10%. The
+  detail zone's 10.5 of 4 ms was already over budget before this change.
 
 ## Retro and simplifications
 

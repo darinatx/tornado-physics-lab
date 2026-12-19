@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.26) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.27) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -109,7 +109,8 @@ Phase 1 scope:
   that far before it is flung out; capped at tip + 80 m, a grounded wedge's debris cloud was a
   flat 80 m slab). Its top is torn, puffs from 0.65 to 1.35 of it; its density follows the
   strength and thins with height. Each suction vortex's dust whirl rises by the same rule for
-  its own strength, meeting its tube only when the tube comes down into it (run up to its tube,
+  its own strength (*v1.27*: the ramp for the wind on its outer edge × its strength a_i, so a
+  dead vortex raises none: the parent's ring wind alone lifted a whirl where no vortex was), meeting its tube only when the tube comes down into it (run up to its tube,
   400 m up as an EF4 lowered, each stood as a straight tan stick under the funnel). (v1.24's top grew as strength^0.7 and tore to 0.45–1.45 of it, which
   left a dust spot on the ground apart from the funnel.) The storm view draws it in its volume (Spec 11); the
   storm-off view as a soft dust shell (one lathe mesh) by the same rule, and a small whirl at
@@ -291,7 +292,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 - **REND-27** *(v1.26)*: The debris column's top is 0.12·R_max + (meet − 0.12·R_max)·strength,
   meet = min(max(tip + 80 m, R_max), 0.9·base): 0.12·R_max with no dust, rising with the
   strength, meet at full strength. Each suction vortex's dust whirl stands no higher than that
-  rule gives for its own strength, nor more than 30 m into its tube.
+  rule gives for its own strength, nor more than 30 m into its tube. *(v1.27)* A vortex's whirl
+  strength is the lifting ramp for the wind on its outer edge times its strength a_i: none for a
+  dead vortex, full for one at full strength.
 - **REND-28** *(v1.26)*: The drawn funnel radius is r_c / √(1 + (r_c / r_cap)²): it grows
   steadily with height from the tip to H with no straight section, stays under r_cap, is within
   11 % of r_c where r_c ≤ r_cap / 2, and is r_cap at and above H. The storm view's profile ends
@@ -305,7 +308,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   frame and lags it by under 2.5 intervals; its state is the frames' state at that time; it
   changes by under half a frame's change per draw, so no jumps; a reset or a jump of more than
   1 s shows the new frame at once; with a frame at every draw it lags by under 2.5 draws. The
-  storm view is drawn from the same state.
+  storm view is drawn from the same state. *(v1.27)* A suction vortex that is dead in either
+  frame (strength 0, Spec 01 v3.3) takes the living frame's angle rather than one between: it
+  forms at its new place instead of sweeping round the ring from where its last life died.
 - **REND-22** *(v1.24)*: The storm view's funnel profile puts the tip at `funnelBottom`'s
   height: interpolated linearly between its levels (v1.26: at REND-29's heights) it is 0 at the
   tip (±1 m) and below it, and
@@ -429,6 +434,10 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    the CPU.
 
 ## Changelog
+
+- v1.27 (2026-12-19, Phase 12): suction vortices that live and die (Spec 01 v3.3): a vortex's
+  dust whirl × its strength (REND-27); a reborn vortex takes its new place between frames
+  (REND-26). Approved.
 
 - v1.26 (2026-12-19, Phase 12): the storm view's funnel and tubes as smooth, sharp-edged
   surfaces; each tube's radius from the deficit on its outer side, read through the funnel's

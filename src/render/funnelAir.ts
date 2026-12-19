@@ -164,9 +164,11 @@ export function trailAngle(s: TornadoState, z: number): number {
 }
 
 /** A suction vortex's dust whirl strength 0..1 (Spec 06 v1.22): the lifting ramp for the wind on its
- *  outer edge aloft, the parent's on the ring plus its own. */
+ *  outer edge aloft, the parent's on the ring plus its own, × its strength (v1.27, REND-27: only
+ *  its own wind gathers dust into its whirl, and a dead vortex has none). */
 export function vortexDust(s: TornadoState, i: number): number {
   const sv = s.subvortices;
   if (!sv || !(sv.weight > 0) || i >= sv.count) return 0;
-  return dustStrength(s.vMax * (1 - MULTI_VORTEX.share * sv.weight * (1 - sv.strength[i]!)));
+  const a = sv.strength[i]!;
+  return a * dustStrength(s.vMax * (1 - MULTI_VORTEX.share * sv.weight * (1 - a)));
 }

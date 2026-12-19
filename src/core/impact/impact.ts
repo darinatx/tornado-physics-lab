@@ -8,6 +8,7 @@ import type { DebrisFamily } from "../../config/debris";
 import { IMPACT } from "../../config/impacts";
 import type { Fragility } from "../../config/impacts";
 import type { Building, FailureRecord, MissileInfo, QueuedImpact } from "../damage/types";
+import { hashUniform } from "../math/rng";
 import type { Vec3 } from "../math/vec";
 import type { Surface } from "./envelope";
 
@@ -22,17 +23,6 @@ export interface Missile {
 /** Standard normal from two uniforms (Box–Muller). */
 function boxMuller(u1: number, u2: number): number {
   return Math.sqrt(-2 * Math.log(Math.max(u1, 1e-12))) * Math.cos(2 * Math.PI * u2);
-}
-
-/** Deterministic uniform in (0, 1) from integers (no RNG state consumed). */
-export function hashUniform(a: number, b: number, c: number): number {
-  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35) ^ Math.imul(c + 0x27d4eb2f, 0x165667b1);
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x7feb352d);
-  h ^= h >>> 15;
-  h = Math.imul(h, 0x846ca68b);
-  h ^= h >>> 16;
-  return ((h >>> 0) + 0.5) / 4294967296;
 }
 
 /** A component's own impact strength: lognormal, fixed per house, component and mode. */

@@ -550,7 +550,9 @@ export class TreeStand {
     // their weight's change reaches everywhere on the ring's weakening; their orbit only the band
     // within 4·r_c of r_v, which moves at most `bandStep` a step (the core's speed, the life cycle's
     // ΔR_max: Δr_v + 4·Δr_c ≤ 1.5·ΔR_max): a tree outside it waits no longer than the band takes
-    const weightRate = L && (m > 0 || L.weight > 0) ? hMax * MULTI_VORTEX.share * (Math.abs(m * s.vMax - L.weight * L.vMax) + s.vMax * Math.abs(m - L.weight)) : 0;
+    // (v3.3: slots past the first two open as m rises, ×gateGain on the vortices' share)
+    const gain = sv ? sv.gateGain : 1;
+    const weightRate = L && (m > 0 || L.weight > 0) ? hMax * MULTI_VORTEX.share * gain * (Math.abs(m * s.vMax - L.weight * L.vMax) + s.vMax * Math.abs(m - L.weight)) : 0;
     const orbitRateHere = L && sv && m > 0 ? hMax * s.vMax * vortexRateBound(sv, speed) * dt : 0;
     const bandR = sv ? sv.orbitRadius : 0;
     const bandHalf = sv ? MULTI_VORTEX.taperEnd * sv.coreRadius : 0;

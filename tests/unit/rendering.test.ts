@@ -866,6 +866,31 @@ describe("Spec 06 v1.25 — smooth between the sim's frames", () => {
   };
   const post = (t: number, step = 1 / 120) => ({ prev: frame(t - step), curr: frame(t), alpha: 1 });
 
+  test("REND-26: a suction vortex dead in either frame takes the living frame's angle (v1.27)", async () => {
+    const { interpolateSubvortices } = await import("../../src/render/interpolate");
+    const { subvortexState: st, seedSubvortices } = await import("../../src/core/wind/subvortex");
+    const { createRng } = await import("../../src/core/math/rng");
+    const b0 = baseState({ vMax: 60, rMax: 400, updraftMax: 30 });
+    const seed = seedSubvortices(createRng(5));
+    let checked = 0;
+    for (let theta = 0; theta < 60; theta += 0.05) {
+      const a = st(b0, 5, theta, seed)!;
+      const b = st(b0, 5, theta + 0.05, seed)!;
+      const mid = interpolateSubvortices(a, b, 0.4);
+      for (let i = 0; i < 5; i++) {
+        const deadA = !(a.strength[i]! > 0);
+        const deadB = !(b.strength[i]! > 0);
+        if (deadA && !deadB) expect(mid.angle[i]).toBe(b.angle[i]);
+        else if (deadB && !deadA) expect(mid.angle[i]).toBe(a.angle[i]);
+        else if (!deadA && !deadB) expect(mid.angle[i]).toBeCloseTo(a.angle[i]! + 0.4 * (b.angle[i]! - a.angle[i]!), 12);
+        if (deadA !== deadB) checked++;
+        expect(mid.x[i]).toBeCloseTo(mid.orbitRadius * Math.cos(mid.angle[i]!), 9);
+        expect(mid.strength[i]).toBeCloseTo(a.strength[i]! + 0.4 * (b.strength[i]! - a.strength[i]!), 12);
+      }
+    }
+    expect(checked).toBeGreaterThan(5);
+  });
+
   test("REND-26: between the worker's frames the drawn tornado moves at every draw, without jumps, and lags at most one interval", async () => {
     const { createDisplaySmoother } = await import("../../src/render/displaySmoother");
     const sm = createDisplaySmoother();
@@ -937,6 +962,21 @@ describe("Spec 06 v1.26 — a clean descent", () => {
     }
     // a violent tornado on the ground: its debris cloud stands about the core's width high
     expect(debrisTop(390, 0, top, 1)).toBeCloseTo(390, 9);
+    // v1.27: a vortex's whirl is the ramp for the wind on its outer edge × its strength: none dead
+    {
+      const { vortexDust: vd, dustStrength } = await import("../../src/render/funnelAir");
+      const { subvortexState: st } = await import("../../src/core/wind/subvortex");
+      const { MULTI_VORTEX: MV } = await import("../../src/config/wind");
+      const b0 = baseState({ vMax: 60, rMax: 350, updraftMax: 30 });
+      const seed = { phase: 0.4, period: new Float64Array([0.8, 0.9, 1, 1.1, 1.2, 1.3]), strengthPhase: new Float64Array([0, 1, 2, 3, 4, 5]) };
+      const sv0 = st(b0, 4, 0.7, seed)!;
+      for (const a of [0, 0.3, 0.5, 1]) {
+        const strength = Float64Array.from(sv0.strength);
+        strength[1] = a;
+        const sa = { ...b0, subvortices: { ...sv0, strength } };
+        expect(vd(sa, 1)).toBeCloseTo(a * dustStrength(b0.vMax * (1 - MV.share * sv0.weight * (1 - a))), 12);
+      }
+    }
     // each suction vortex's dust whirl: no higher than that rule for its own strength, nor than 30 m
     // into its tube
     const { funnelAir, vortexDust } = await import("../../src/render/funnelAir");

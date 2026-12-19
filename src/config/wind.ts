@@ -166,7 +166,27 @@ export const MULTI_VORTEX = {
   /** a_i(t) = mean + amp·sin(…): each vortex's strength (–), in [0.5, 1]. */
   strengthMean: 0.75,
   strengthAmp: 0.25,
-  /** T_i: each vortex's strength period, this range × the orbit period (–). */
+  /** T_i: each vortex's strength period, this range × the orbit period (–) (v3.1's steady vortices). */
   periodMin: 0.7,
   periodMax: 1.3,
+  /** v3.3 lives (Spec 01): suction vortices form, circle for seconds to about a minute and decay
+   *  while others form (Fujita 1981; Wurman 2002; Wurman & Kosiba 2013; LES: Lewellen et al. 2000,
+   *  secondary vortices lasting about an orbit or less). Calibrated to those: at the EF4 preset's
+   *  ~72 s orbit a life is 14–52 s, a slot's gap 3–26 s.
+   *  A slot's cycle, in orbits (–). */
+  lifeCycleMin: 0.35,
+  lifeCycleMax: 0.8,
+  /** The share of its cycle a life is alive (–). */
+  lifeAliveMin: 0.55,
+  lifeAliveMax: 0.9,
+  /** A life's peak strength a_k, up to 1 (–). */
+  lifePeakMin: 0.6,
+  /** The shares of a life it takes to rise and to decay (smoothstep each; –). */
+  lifeRise: 0.35,
+  lifeDecay: 0.45,
+  /** Where in its slot's sector a life forms, as a share of the sector (–); two living vortices are
+   *  then at least lifeSpacing = 1 − (max − min) of the even spacing apart. */
+  lifePlaceMin: 0.15,
+  lifePlaceMax: 0.85,
+  lifeSpacing: 0.3,
 } as const;

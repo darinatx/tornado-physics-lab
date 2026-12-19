@@ -7,6 +7,7 @@
  * orbit (∫Ω dt) and puts each step's positions and strengths in `TornadoState.subvortices`.
  */
 import { MULTI_VORTEX as MV, WIND_PARAMS } from "../../config/wind";
+import { hashUniform } from "../math/rng";
 import { tangentialProfile } from "./windField";
 /** A seeded random source (src/core/math/rng.ts). */
 type Rng = () => number;
@@ -25,8 +26,14 @@ export interface Subvortices {
   readonly omega: number;
   /** φ_i: each vortex's angle about the axis (rad, from +X toward +Z). */
   readonly angle: Float64Array;
-  /** a_i: each vortex's strength, 0.5..1. */
+  /** a_i: each vortex's strength, 0..1 (v3.1's steady vortices 0.5..1; v3.3 lives: 0 while dead). */
   readonly strength: Float64Array;
+  /** Bound on |da_i / dθ| (per radian of orbit), for the screens that bound the wind's rate. */
+  readonly strengthRate: number;
+  /** The least angle between two living vortices, as a share of the even spacing 2π/N. */
+  readonly spacing: number;
+  /** Bound on d(m·a_i)/dm from the slots' gating (v3.3: N − 1; 1 for steady vortices). */
+  readonly gateGain: number;
   /** Each vortex's centre relative to the axis (m): r_v·(cos φ_i, sin φ_i). */
   readonly x: Float64Array;
   readonly z: Float64Array;
@@ -44,6 +51,18 @@ export interface SubvortexSeed {
   readonly period: Float64Array;
   /** ψ_i (rad). */
   readonly strengthPhase: Float64Array;
+  /** v3.3: the vortices' lives (absent: v3.1's steady vortices). */
+  readonly lives?: SubvortexLives;
+}
+
+/** v3.3: each slot's cycle of lives, and the key their draws are hashed from. */
+export interface SubvortexLives {
+  /** A uint32 from the seeded stream: each life's draws are hashUniform(key, slot, 3k + n). */
+  readonly key: number;
+  /** P_i: each slot's cycle, in orbits. */
+  readonly cycle: Float64Array;
+  /** o_i: each slot's offset into its first cycle, [0, 1). */
+  readonly offset: Float64Array;
 }
 
 /** The parameters the swirl needs (a TornadoState has them all). */
@@ -90,7 +109,8 @@ export function coreRadius(rMax: number): number {
   return Math.min(Math.max(MV.coreK * rMax, MV.coreMin), MV.coreMax);
 }
 
-/** Draw the vortices' phases and periods (always countMax of each, so N never changes the draws). */
+/** Draw the vortices' phases, periods and lives (always countMax of each, so N never changes the
+ *  draws). */
 export function seedSubvortices(rng: Rng): SubvortexSeed {
   const phase = rng() * 2 * Math.PI;
   const period = new Float64Array(MV.countMax);
@@ -99,12 +119,32 @@ export function seedSubvortices(rng: Rng): SubvortexSeed {
     period[i] = MV.periodMin + (MV.periodMax - MV.periodMin) * rng();
     strengthPhase[i] = rng() * 2 * Math.PI;
   }
-  return { phase, period, strengthPhase };
+  // v3.3 (drawn after v3.1's, which keep their values)
+  const key = Math.floor(rng() * 4294967296) >>> 0;
+  const cycle = new Float64Array(MV.countMax);
+  const offset = new Float64Array(MV.countMax);
+  for (let i = 0; i < MV.countMax; i++) {
+    cycle[i] = MV.lifeCycleMin + (MV.lifeCycleMax - MV.lifeCycleMin) * rng();
+    offset[i] = rng();
+  }
+  return { phase, period, strengthPhase, lives: { key, cycle, offset } };
 }
+
+function smoothstep01(x: number): number {
+  const u = x < 0 ? 0 : x > 1 ? 1 : x;
+  return u * u * (3 - 2 * u);
+}
+
+/** v3.3: the most a_i can change per radian of orbit: the steeper smoothstep (the rise, 1.5 over
+ *  lifeRise·d of the cycle at the shortest d) over the shortest cycle (2π·P_min rad). */
+const LIFE_RATE = 1.5 / (MV.lifeRise * MV.lifeAliveMin) / (2 * Math.PI * MV.lifeCycleMin);
 
 /**
  * The suction vortices for a state, N of them, at `orbit` = ∫Ω dt (rad) since the tornado formed;
  * none where m = 0. They move with the parent's flow (cyclonic: counter-clockwise from above).
+ * v3.3, with lives: slot i runs lives on the orbit's clock, each forming at its own place in the
+ * slot's sector, rising, decaying and dead until the next (Spec 01 v3.3); slots past the first two
+ * open as m rises. A seed without lives: v3.1's steady vortices, evenly spaced,
  * a_i = mean + amp·sin(2π t / T_i + ψ_i), with t / T_i taken as the orbit's turns over T_i / P
  * (the orbit period P changes with the life cycle).
  */
@@ -122,16 +162,43 @@ export function subvortexState(
   const strength = new Float64Array(count);
   const x = new Float64Array(count);
   const z = new Float64Array(count);
+  const lv = seed.lives;
+  const turns = orbit / (2 * Math.PI);
   for (let i = 0; i < count; i++) {
     // the parent's flow turns from +X toward −Z for cyclonic rotation (Spec 01: t̂ = rot·(u_z, −u_x))
-    const a = seed.phase + (2 * Math.PI * i) / count - s.rotation * orbit;
+    let place = 0;
+    if (lv) {
+      const xc = turns / lv.cycle[i]! + lv.offset[i]!;
+      const k = Math.floor(xc);
+      const u = xc - k;
+      const d = MV.lifeAliveMin + (MV.lifeAliveMax - MV.lifeAliveMin) * hashUniform(lv.key, i, 3 * k);
+      const peak = MV.lifePeakMin + (1 - MV.lifePeakMin) * hashUniform(lv.key, i, 3 * k + 1);
+      place = MV.lifePlaceMin + (MV.lifePlaceMax - MV.lifePlaceMin) * hashUniform(lv.key, i, 3 * k + 2);
+      const g = i < MV.countMin ? 1 : Math.min(Math.max(MV.countMin + (count - MV.countMin) * m - i, 0), 1);
+      strength[i] = u < d ? g * peak * smoothstep01(u / (MV.lifeRise * d)) * smoothstep01((d - u) / (MV.lifeDecay * d)) : 0;
+    } else strength[i] = MV.strengthMean + MV.strengthAmp * Math.sin(orbit / seed.period[i]! + seed.strengthPhase[i]!);
+    const a = seed.phase + (2 * Math.PI * (i + place)) / count - s.rotation * orbit;
     angle[i] = a;
-    strength[i] = MV.strengthMean + MV.strengthAmp * Math.sin(orbit / seed.period[i]! + seed.strengthPhase[i]!);
     x[i] = rv * Math.cos(a);
     z[i] = rv * Math.sin(a);
   }
   const t = ringTables(s.alpha, s.outerReach ?? WIND_PARAMS.outerReach.default);
-  return { weight: m, count, coreRadius: rc, orbitRadius: rv, omega: orbitRate(s), angle, strength, x, z, ring1: t.i1, ring2: t.i2 };
+  return {
+    weight: m,
+    count,
+    coreRadius: rc,
+    orbitRadius: rv,
+    omega: orbitRate(s),
+    angle,
+    strength,
+    strengthRate: lv ? LIFE_RATE : MV.strengthAmp / MV.periodMin,
+    spacing: lv ? MV.lifeSpacing : 1,
+    gateGain: lv ? Math.max(count - 1, 1) : 1,
+    x,
+    z,
+    ring1: t.i1,
+    ring2: t.i2,
+  };
 }
 
 /** The ring tables reach RING_SPAN·R_max (ψ there is e^(−16)); RING_CELLS cells. */
@@ -275,21 +342,23 @@ export function vortexSpeedBound(r: number, sv: Subvortices): number {
   if (d >= MV.taperEnd) return 0;
   let aMax = 0;
   for (let i = 0; i < sv.count; i++) aMax = Math.max(aMax, sv.strength[i]!);
-  const apart = (sv.orbitRadius * Math.sin(Math.PI / sv.count)) / rc;
+  // (v3.3: living vortices are at least `spacing` of the even spacing apart)
+  const apart = (sv.orbitRadius * Math.sin((Math.PI * sv.spacing) / sv.count)) / rc;
   return MV.share * sv.weight * aMax * (shapeEnvelope(d) + (sv.count - 1) * shapeEnvelope(Math.max(d, apart)));
 }
 
 /**
  * Upper bound on how fast the suction vortices' wind at a fixed point changes (m/s per s, per
  * unit of V_max·h): the field's slope is at most peak / r_c (Rankine core; the 1/ρ tail and its
- * taper are gentler) and its centres move at Ω·r_v plus the parent's speed; the strengths cycle at
- * 0.25·Ω / T_i; at most every vortex reaches the point (×N, a safe allowance).
+ * taper are gentler) and its centres move at Ω·r_v plus the parent's speed; the strengths change
+ * at most `strengthRate`·Ω (v3.1's cycle 0.25·Ω / T_i; v3.3's lives' rise and decay); at most
+ * every vortex reaches the point (×N, a safe allowance).
  */
 export function vortexRateBound(sv: Subvortices, translation: number): number {
   if (!(sv.weight > 0)) return 0;
   const peak = MV.share * sv.weight;
   const move = (sv.omega * sv.orbitRadius + translation) / sv.coreRadius;
-  const cycle = (MV.strengthAmp * sv.omega) / MV.periodMin;
+  const cycle = sv.strengthRate * sv.omega;
   return sv.count * peak * (move + cycle);
 }
 
@@ -313,6 +382,7 @@ export function subvortexWind(sv: Subvortices, dx: number, dz: number, r: number
   const tw = (MV.taperEnd - MV.taperStart) * rc;
   let any = false;
   for (let i = 0; i < sv.count; i++) {
+    if (!(sv.strength[i]! > 0)) continue; // (v3.3: dead between lives)
     const ex = dx - sv.x[i]!;
     const ez = dz - sv.z[i]!;
     const d2 = ex * ex + ez * ez;

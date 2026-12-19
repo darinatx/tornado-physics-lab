@@ -509,20 +509,26 @@ describe("Spec 01 v3.0 — multi-vortex mode", () => {
     };
     const a = run(7, 1.5 * p.tUp + 3); // (v3.2: full width from 1.5·T_up)
     expect(a.length).toBeGreaterThan(100);
+    // (v3.3: with lives, within 0–1)
     for (const e of a) for (const v of e.strength) {
-      expect(v).toBeGreaterThanOrEqual(0.5);
+      expect(v).toBeGreaterThanOrEqual(0);
       expect(v).toBeLessThanOrEqual(1);
     }
     // in the mature stage: each step turns them by Ω·dt, with the parent's flow (cyclonic: −φ)
+    // (v3.3: a living vortex, within its life: alive at both steps)
     const omega = (MULTI_VORTEX.orbitK * p.vPeak) / p.rMax;
     expect(orbitRate({ vMax: p.vPeak, rMax: p.rMax })).toBeCloseTo(omega, 12);
     const mature = a.filter((e) => e.t > 1.5 * p.tUp + 0.5);
     expect(mature.length).toBeGreaterThan(100);
+    let turned = 0;
     for (let k = 1; k < mature.length; k++)
       for (let i = 0; i < mature[k]!.angle.length; i++) {
+        if (!(mature[k]!.strength[i]! > 0 && mature[k - 1]!.strength[i]! > 0)) continue;
+        turned++;
         const d = mature[k]!.angle[i]! - mature[k - 1]!.angle[i]!;
         expect(Math.abs(d + p.rotation * omega * SIM_DEFAULTS.dt) / (omega * SIM_DEFAULTS.dt)).toBeLessThan(1e-9);
       }
+    expect(turned).toBeGreaterThan(100);
     // the same seed gives the same vortices, a different seed different phases
     expect(run(7, 1.5 * p.tUp + 3)).toEqual(a);
     const b = run(8, 60); // (v3.2: a violent tornado forms narrow, its vortices come as it broadens)
@@ -600,6 +606,159 @@ describe("Spec 01 v3.0 — multi-vortex mode", () => {
       }
       jump(0, 0, 10);
     }
+  });
+});
+
+describe("Spec 01 v3.3 — suction vortex lives", () => {
+  test("WIND-33: each suction vortex lives and dies: its strength follows its lives, it forms unevenly placed, more open as m rises; bounds hold", async () => {
+    const { createRng, hashUniform } = await import("../../src/core/math/rng");
+    const { seedSubvortices, subvortexWind, SUB, vortexSpeedBound, vortexRateBound } = await import("../../src/core/wind/subvortex");
+    const MV = MULTI_VORTEX;
+    const ss = (x: number) => {
+      const u = Math.min(Math.max(x, 0), 1);
+      return u * u * (3 - 2 * u);
+    };
+    const angDiff = (a: number, b: number) => Math.abs(((a - b + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+    const seed = seedSubvortices(createRng(11));
+    const lv = seed.lives!;
+    expect(lv).toBeDefined();
+    for (let i = 0; i < MV.countMax; i++) {
+      expect(lv.cycle[i]).toBeGreaterThanOrEqual(MV.lifeCycleMin);
+      expect(lv.cycle[i]).toBeLessThanOrEqual(MV.lifeCycleMax);
+      expect(lv.offset[i]).toBeGreaterThanOrEqual(0);
+      expect(lv.offset[i]).toBeLessThan(1);
+    }
+    // the rule, written out
+    const life = (i: number, theta: number, m: number, N: number) => {
+      const x = theta / (2 * Math.PI * lv.cycle[i]!) + lv.offset[i]!;
+      const k = Math.floor(x);
+      const u = x - k;
+      const d = MV.lifeAliveMin + (MV.lifeAliveMax - MV.lifeAliveMin) * hashUniform(lv.key, i, 3 * k);
+      const peak = MV.lifePeakMin + (1 - MV.lifePeakMin) * hashUniform(lv.key, i, 3 * k + 1);
+      const j = MV.lifePlaceMin + (MV.lifePlaceMax - MV.lifePlaceMin) * hashUniform(lv.key, i, 3 * k + 2);
+      const g = i < MV.countMin ? 1 : Math.min(Math.max(MV.countMin + (N - MV.countMin) * m - i, 0), 1);
+      const env = u < d ? ss(u / (MV.lifeRise * d)) * ss((d - u) / (MV.lifeDecay * d)) : 0;
+      return { a: g * peak * env, k, d, peak, j };
+    };
+    // m = 1 (R 400), N = 5, over 30 orbits (a life's plateau is at least 0.24 rad: sampled)
+    const N = 5;
+    const s = baseState({ rMax: 400 });
+    const dTheta = 0.01;
+    let prev: ReturnType<typeof subvortexState> | undefined;
+    const counts = new Set<number>();
+    let uneven = 0;
+    const lives: number[] = []; // each finished life's length (rad of orbit)
+    const born = new Float64Array(N).fill(-1);
+    const peaks = new Float64Array(N);
+    for (let theta = 0; theta < 30 * 2 * Math.PI; theta += dTheta) {
+      const sv = subvortexState(s, N, theta, seed)!;
+      expect(sv.weight).toBe(1);
+      let alive = 0;
+      const living: number[] = [];
+      for (let i = 0; i < N; i++) {
+        const want = life(i, theta, 1, N);
+        const a = sv.strength[i]!;
+        expect(a).toBeCloseTo(want.a, 12);
+        expect(a).toBeGreaterThanOrEqual(0);
+        expect(a).toBeLessThanOrEqual(1);
+        if (a > 0) {
+          alive++;
+          living.push(sv.angle[i]!);
+          // placed at j_k of its sector, moving with the flow
+          expect(angDiff(sv.angle[i]!, seed.phase + (2 * Math.PI * (i + want.j)) / N - s.rotation * theta)).toBeLessThan(1e-9);
+          if (prev && prev.strength[i]! > 0) expect(angDiff(sv.angle[i]! - prev.angle[i]!, -s.rotation * dTheta)).toBeLessThan(1e-9);
+          if (born[i]! === -1) born[i] = theta === 0 ? -2 : theta; // (-2: alive at the start, a part life)
+          peaks[i] = Math.max(peaks[i]!, a);
+        } else if (born[i]! === -2) {
+          born[i] = -1;
+          peaks[i] = 0;
+        } else if (born[i]! >= 0) {
+          lives.push(theta - born[i]!);
+          // its peak: a_k (the plateau is reached), in [0.6, 1]
+          expect(peaks[i]).toBeGreaterThanOrEqual(MV.lifePeakMin - 1e-6);
+          expect(peaks[i]).toBeLessThanOrEqual(1);
+          born[i] = -1;
+          peaks[i] = 0;
+        }
+        // continuous in θ, within the state's rate bound
+        if (prev) expect(Math.abs(a - prev.strength[i]!)).toBeLessThanOrEqual(sv.strengthRate * dTheta * (1 + 1e-9) + 1e-12);
+      }
+      counts.add(alive);
+      // two living vortices never closer than 0.3 of the even spacing
+      living.sort((x, y) => x - y);
+      for (let p = 0; p < living.length; p++)
+        for (let q = p + 1; q < living.length; q++) expect(angDiff(living[p]!, living[q]!)).toBeGreaterThanOrEqual(MV.lifeSpacing * ((2 * Math.PI) / N) - 1e-9);
+      if (alive >= 3) {
+        const g = living.map((x) => ((x % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)).sort((x, y) => x - y);
+        const gaps = g.map((x, q) => (q + 1 < g.length ? g[q + 1]! - x : g[0]! + 2 * Math.PI - x));
+        if (Math.max(...gaps) > 1.5 * Math.min(...gaps)) uneven++;
+      }
+      prev = sv;
+    }
+    // the number living varies; the spacing is uneven
+    expect(counts.size).toBeGreaterThanOrEqual(3);
+    expect(uneven).toBeGreaterThan(100);
+    // lives at the EF4 preset's mature orbit: 10–60 s (Ω = k_Ω·V/R)
+    const ef4 = PRESETS.find((x) => x.id === "ef4-wedge")!.params;
+    const omega4 = orbitRate({ vMax: ef4.vPeak!, rMax: ef4.rMax! });
+    expect(lives.length).toBeGreaterThan(50);
+    for (const L of lives) {
+      expect(L / omega4).toBeGreaterThan(10);
+      expect(L / omega4).toBeLessThan(60);
+    }
+    // the same seed, the same lives; another seed, other lives
+    expect(subvortexState(s, N, 7.3, seedSubvortices(createRng(11)))).toEqual(subvortexState(s, N, 7.3, seed));
+    expect(subvortexState(s, N, 7.3, seedSubvortices(createRng(12)))!.strength).not.toEqual(subvortexState(s, N, 7.3, seed)!.strength);
+    // a seed without lives: v3.1's steady vortices, exactly
+    const steady = { phase: seed.phase, period: seed.period, strengthPhase: seed.strengthPhase };
+    for (const theta of [0, 1.3, 17.9]) {
+      const sv = subvortexState(s, N, theta, steady)!;
+      for (let i = 0; i < N; i++) {
+        expect(sv.strength[i]).toBe(MV.strengthMean + MV.strengthAmp * Math.sin(theta / steady.period[i]! + steady.strengthPhase[i]!));
+        expect(sv.angle[i]).toBe(steady.phase + (2 * Math.PI * i) / N - s.rotation * theta);
+      }
+    }
+    // more open as m rises: slot i ≥ 2 is 0 while m ≤ (i − 2)/(N − 2); slots 0–1 are not gated
+    const N6 = 6;
+    for (const R of [95, 120, 145, 170, 200, 260]) {
+      const sm = baseState({ rMax: R });
+      const m = multiVortexWeight(widthSwirl(sm));
+      for (let theta = 0; theta < 6 * 2 * Math.PI; theta += 0.05) {
+        const sv = subvortexState(sm, N6, theta, seed);
+        if (!sv) continue;
+        for (let i = 0; i < N6; i++) {
+          expect(sv.strength[i]).toBeCloseTo(life(i, theta, m, N6).a, 12);
+          if (i >= 2 && m <= (i - 2) / (N6 - 2)) expect(sv.strength[i]).toBe(0);
+          if (i < 2) expect(sv.strength[i]).toBeCloseTo(life(i, theta, 1, N6).a, 12);
+        }
+      }
+    }
+    // the speed and rate bounds hold with uneven, living and dead vortices
+    const sb = baseState({ rMax: 400 });
+    const omega = orbitRate(sb);
+    const dt = 0.02;
+    let worstSpeed = 0;
+    let worstRate = 0;
+    for (let theta = 0.3; theta < 12; theta += 0.37) {
+      const sv = subvortexState(sb, N, theta, seed)!;
+      const sv2 = subvortexState(sb, N, theta + omega * dt, seed)!;
+      for (let k = 0; k < 400; k++) {
+        const r = sv.orbitRadius + (k % 20 - 10) * 0.45 * sv.coreRadius;
+        const ang = (2 * Math.PI * Math.floor(k / 20)) / 20 + theta;
+        const dx = r * Math.cos(ang);
+        const dz = r * Math.sin(ang);
+        subvortexWind(sv, dx, dz, r, 0, sb.zPeak, sb.vMax, 1);
+        const w1 = { x: SUB.x, z: SUB.z };
+        const sp = Math.hypot(w1.x, w1.z) / sb.vMax;
+        worstSpeed = Math.max(worstSpeed, sp / Math.max(vortexSpeedBound(r, sv), 1e-12));
+        subvortexWind(sv2, dx, dz, r, 0, sb.zPeak, sb.vMax, 1);
+        const rate = Math.hypot(SUB.x - w1.x, SUB.z - w1.z) / dt / sb.vMax;
+        worstRate = Math.max(worstRate, rate / Math.max(vortexRateBound(sv, 0), 1e-12));
+      }
+    }
+    expect(worstSpeed).toBeLessThanOrEqual(1 + 1e-9);
+    expect(worstSpeed).toBeGreaterThan(0.1); // (the bound is not vacuous)
+    expect(worstRate).toBeLessThanOrEqual(1);
   });
 });
 

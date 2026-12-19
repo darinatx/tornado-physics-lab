@@ -27,7 +27,11 @@ export function interpolateSubvortices(prev: Subvortices | undefined, curr: Subv
   const z = new Float64Array(n);
   const rv = lerp(prev.orbitRadius, curr.orbitRadius, alpha);
   for (let i = 0; i < n; i++) {
-    angle[i] = lerp(prev.angle[i]!, curr.angle[i]!, alpha);
+    // REND-26 (v1.27): dead in either frame (between lives), take the living frame's angle: it
+    // forms at its new place rather than sweeping round the ring from where its last life died
+    const deadP = !(prev.strength[i]! > 0);
+    const deadC = !(curr.strength[i]! > 0);
+    angle[i] = deadP !== deadC ? (deadP ? curr.angle[i]! : prev.angle[i]!) : lerp(prev.angle[i]!, curr.angle[i]!, alpha);
     strength[i] = lerp(prev.strength[i]!, curr.strength[i]!, alpha);
     x[i] = rv * Math.cos(angle[i]!);
     z[i] = rv * Math.sin(angle[i]!);
@@ -40,6 +44,9 @@ export function interpolateSubvortices(prev: Subvortices | undefined, curr: Subv
     omega: lerp(prev.omega, curr.omega, alpha),
     angle,
     strength,
+    strengthRate: curr.strengthRate,
+    spacing: curr.spacing,
+    gateGain: curr.gateGain,
     x,
     z,
     ring1: curr.ring1,

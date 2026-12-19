@@ -1,6 +1,6 @@
 # Spec 01 — Wind Field
 
-Status: Approved (v3.2) — v3.0–v3.2: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures)
+Status: Approved (v3.3) — v3.0–v3.3: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies)
 
 ## Purpose
 
@@ -185,6 +185,34 @@ parent's, for the condensation tubes (Spec 06) and for the loads (Spec 02).
 circulation of their own (each adds a positive tangential mean on the ring). Measured at m = 1,
 the mean speed is 0.71 (N = 2) to 0.79 (N = 6) of the peak, between (1 − A·m) and (1 − A·m/2)
 (WIND-26).
+
+*(v3.3)* **Each suction vortex lives and dies.** Observed suction vortices are transient: each
+forms in the shear round the core, strengthens, circles for some seconds to about a minute and
+decays while others form elsewhere on the ring, so their number changes from moment to moment and
+they are unevenly spaced (Fujita 1981's photogrammetry of suction vortices; mobile radar:
+Wurman 2002, Wurman & Kosiba 2013; LES: Lewellen et al. 2000, secondary vortices forming and
+decaying within about an orbit). The N vortices are N slots, each running a sequence of lives on
+the orbit's clock (so a life spans the same share of an orbit at any strength):
+
+```
+slot i:  cycle P_i ∈ [0.35, 0.8] orbits, offset o_i ∈ [0, 1)        (seeded when it forms)
+         x = θ / (2π P_i) + o_i,  life k = ⌊x⌋,  u = x − k            (θ = ∫Ω dt, the orbit)
+life k:  alive for d_k ∈ [0.55, 0.9] of the cycle, peak a_k ∈ [0.6, 1], place j_k ∈ [0.15, 0.85]
+         (uniform draws keyed by the seed, i and k)
+a_i = g_i · a_k · smoothstep(u / (0.35 d_k)) · smoothstep((d_k − u) / (0.45 d_k))   for u < d_k, else 0
+φ_i = φ₀ + 2π (i + j_k) / N − rot·θ           it forms at j_k of its slot's sector and moves with the flow
+g_i = clamp(2 + (N − 2)·m − i, 0, 1)          the first two from the start, the rest one at a time as m rises
+```
+
+A life rises over its first 35 % and decays over its last 45 %, so a vortex forms and dies at
+zero strength and the wind stays continuous in time; at the EF4 preset's orbit (~72 s) a life is
+14–52 s and a slot's gap 3–26 s. Two living vortices are never closer than 0.3 of the even
+spacing (each forms inside its own sector and they all orbit at Ω), so the field's speed bound
+keeps a floor on their separation. The draws are a counter-based hash of the seeded key (rule 6:
+the key comes from the seeded stream; no RNG state is consumed per life), so the vortices stay a
+pure function of θ and the seed. A seed without lives gives v3.1's steady vortices exactly
+(evenly spaced, a_i = 0.75 + 0.25·sin(θ / T_i + ψ_i)); the sim always seeds lives. (v3.1's were
+always there, evenly spaced, and all faded in together with m.)
 
 Each suction vortex is compact: Rankine inside r_c, r_c/r outside, tapered smoothly to exactly 0
 between 2·r_c and 4·r_c (×(1 − smoothstep((r − 2r_c)/(2r_c)))), so only points within 4·r_c of a
@@ -425,7 +453,8 @@ All values live in `src/config/wind.ts`.
   circulation). Above z_p + 3·H_s the suction vortices add < 3 % of V_max.
 - **WIND-27** *(v3.0)*: The suction vortices orbit at Ω = k_Ω·V_max/R_max (±1e-9) and their
   strengths stay within 0.5–1; the same seed gives the same vortices and a different seed
-  different phases.
+  different phases. *(v3.3: in the sim, with lives, the strengths stay within 0–1 and a living
+  vortex turns by Ω·dt a step within its life.)*
 - **WIND-28** *(v3.0)*: N and m from the width-aware swirl S_v: at their peak the EF0–EF2 presets
   (Spec 07) are single-vortex (m = 0), the EF3 is borderline (0 < m < 0.2, N = 2), the EF4 wedge
   and EF5 presets are fully multi-vortex (m > 0.95) with N = 4 and 6; at the same V_max and
@@ -441,6 +470,16 @@ All values live in `src/config/wind.ts`.
   peak 10 m wind over the pass at a fixed distance from the track inside the core varies along
   the track by more than 15 % (the suction vortices' cycloidal streaks), and by under 3 % for
   the same pass with multi-vortex mode off.
+- **WIND-33** *(v3.3)*: Suction vortices live and die. With a seed with lives, each vortex's
+  strength is g_i·a_k·(the life's rise and decay) exactly, 0 between lives and at each life's
+  start and end, continuous in θ, its rate in θ within the state's bound; each life's peak lies in
+  [0.6, 1], its alive share in [0.55, 0.9] and a slot's cycle in [0.35, 0.8] orbits; a living
+  vortex moves with the flow (its angle turns by −rot·Δθ within a life) and two living vortices
+  are at least 0.3·2π/N apart; slot i ≥ 2 is 0 while m ≤ (i − 2)/(N − 2) and slots 0–1 are not
+  gated. Over 30 orbits the number of living vortices takes at
+  least three values, the gaps between neighbours are uneven, and the lives at the EF4 preset
+  last 10–60 s. The same seed gives the same lives; a seed without lives gives v3.1's vortices
+  exactly; `vortexSpeedBound` bounds the vortices' wind and `vortexRateBound` its rate of change.
 - **WIND-32** *(v3.1)*: With suction vortices the parent's pressure deficit is the cyclostrophic
   integral of its weakened swirl (±0.5 %), independent of height up to z_p and within 3 % of the
   single vortex's 3·H_s above it; each vortex adds ρ·v_i²·D(ρ/r_c) (±0.5 %), continuous at 4·r_c
@@ -538,9 +577,24 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    come from the mature phase, so they are unchanged. The suction vortices follow the width
    (Spec 01 v3.0's width-aware swirl): a violent tornado touches down with few or none and
    becomes multi-vortex as it broadens. Cost: none.
+11. **Suction vortices live and die (v3.3).** The observed vortices are transient, so each
+   slot runs lives rather than one steady vortex: the most realistic option that stays a pure
+   function of the orbit and the seed (a solved field would need the vorticity dynamics the
+   model leaves out). Lives run on the orbit's clock (a share of an orbit, as the LES finds)
+   rather than seconds, so a slower, weaker tornado's vortices live longer in seconds, as its
+   whole flow is slower. Each forms inside its own sector so two never overlap (they would merge
+   in reality; overlapping cores would also break the speed bound the ground tracks and storm
+   report rely on). More slots open as m rises (the chambers' vortex count grows with swirl, as
+   N does here from the peak). A seed without lives keeps v3.1's steady vortices for the analytic
+   checks (WIND-26, WIND-32) that need every vortex at full strength. Cost: a hash of three
+   integers three times per vortex per step, and dead vortices are skipped in `windAt`.
 
 ## Changelog
 
+- v3.3 (2026-12-19, Phase 12): each suction vortex lives and dies: N slots run seeded lives on
+  the orbit's clock (peak 0.6–1, alive 55–90 % of a 0.35–0.8-orbit cycle), forming at uneven
+  places in their own sectors, more slots opening as m rises (WIND-33, WIND-27 amended,
+  decision 11). A seed without lives gives v3.1's steady vortices.
 - v3.2 (2026-12-19, Phase 12): the core forms at 0.35·R_max and broadens behind the strength to
   R_max at 1.5·T_up; rope-out narrows from the width it has then (WIND-12, decision 10).
 
