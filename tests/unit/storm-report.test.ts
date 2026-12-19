@@ -779,8 +779,9 @@ describe("Spec 16 v1.13 — RFD / straight-line damage apart", () => {
 
   test("REP-19: in a town pass with the RFD, each building keeps the storm's share at its peak; the swath is the tornado's", () => {
     const params = { ...PRESET_PARAMS("ef2-cone"), tUp: 0, tMature: 600, tRope: 0 };
-    // The RFD is ~1.4 km behind the tornado and ~1.7 km to its right, ~2 km across: a tornado
-    // starting 1 km left of the town's middle has the core and the RFD over houses at once
+    // The RFD lies behind the rear-flank gust front, right-rear of the tornado, its surge peaking
+    // ~1.6 km away and over half strength from ~0.6 km (Spec 11 v2.2): a tornado starting 1 km
+    // left of the town's middle has the core and the RFD over houses at once
     const a = ((params.heading ?? defaultParams().heading) * Math.PI) / 180;
     const f = { x: Math.cos(a), z: -Math.sin(a) };
     const sim = createSim({ stormWinds: true, start: { x: 1000 * f.z, z: -1000 * f.x } }, 1, params);
@@ -790,7 +791,9 @@ describe("Spec 16 v1.13 — RFD / straight-line damage apart", () => {
     while (sim.time < 25 - 1e-9) sim.advance(0.25);
     const r = rec.record();
     const near = r.buildings.filter((b) => b.closestEdge !== null && b.closestEdge < 0 && b.peak10 > 0);
-    const far = r.buildings.filter((b) => b.peak10 > 0 && (b.closestEdge === null || b.closestEdge > 6 * R));
+    // far from the vortex: beyond 10 R_max its outer flow is ~a tenth of its peak (between 6 and 10
+    // R_max, next to the RFD, a building's peak can be both winds')
+    const far = r.buildings.filter((b) => b.peak10 > 0 && (b.closestEdge === null || b.closestEdge > 10 * R));
     expect(near.length).toBeGreaterThan(5);
     expect(far.length).toBeGreaterThan(20);
     for (const b of near) expect(b.stormShare!).toBeLessThan(0.5);

@@ -20,7 +20,7 @@ import { StormClock } from "../../src/sim/stormClock";
 import { StormHeading, stormFrameAngle, worldToStormKm } from "../../src/sim/stormFrame";
 import { createSim } from "../../src/sim/loop";
 import { driftVelocity, occlusionK, stormLife } from "../../src/core/storm/steering";
-import { buildSurfaceGrid, groundCold, hotZoneWorld, INFLOW, makeStormSurface, sampleGroundCold, sampleSurface, surfaceWind } from "../../src/core/storm/surface";
+import { buildSurfaceGrid, FRONT, frontPlace, groundCold, hotZoneWorld, INFLOW, KIND_INFLOW, KIND_OUTFLOW, KIND_RFD, makeStormSurface, sampleGroundCold, sampleSurface, surfaceWind, surfaceWindKind } from "../../src/core/storm/surface";
 import { STORM_SURFACE } from "../../src/config/storm";
 import { DAMAGE_RANGE_RMAX } from "../../src/config/buildings";
 import {
@@ -801,6 +801,16 @@ describe("Spec 11 v2.0 — storm winds at the ground", () => {
     st.rfdWindK = rfdWindK;
     return st;
   };
+  /** The RFD surge's peak (v2.2): 1.5 km down the rear-flank gust front, 0.6 km behind it (to its
+   *  right looking down it). */
+  const rfdPeak = (st: ReturnType<typeof stateFor>): [number, number] => {
+    const [ax, ay] = st.sk.rfgf[0]!;
+    const [bx, by] = st.sk.rfgf[1]!;
+    const L = Math.hypot(bx! - ax!, by! - ay!);
+    const ux = (bx! - ax!) / L;
+    const uy = (by! - ay!) / L;
+    return [ax! + STORM_SURFACE.rfdAlong * ux + STORM_SURFACE.rfdBehind * uy, ay! + STORM_SURFACE.rfdAlong * uy - STORM_SURFACE.rfdBehind * ux];
+  };
 
   test("STORM-24: inflow 10 m/s 80° left of the motion; outflow under the rain replaces it; the RFD's surge; no mesocyclone or tornado", () => {
     const st = stateFor("Classic");
@@ -819,21 +829,70 @@ describe("Spec 11 v2.0 — storm winds at the ground", () => {
     const wc = surfaceWind(cx, cy, st, cold);
     expect(Math.hypot(wc[0] - ou, wc[1] - ov)).toBeLessThan(0.2);
     expect(Math.hypot(wc[0] - INFLOW[0], wc[1] - INFLOW[1])).toBeGreaterThan(5);
-    // the RFD's surge: its peak, by type, at full development; half the weight at half
+    // the RFD's surge: its peak (1.5 km down the rear-flank gust front, 0.6 km behind), by type,
+    // at full development; half the weight at half
     for (const [name, k] of [["LP", 0.7], ["Classic", 1], ["HP", 1.2]] as const) {
       const s = stateFor(name);
-      const p = surfaceWind(-0.5, -2.2, s, groundCold(s, 0));
+      const p = surfaceWind(...rfdPeak(s), s, groundCold(s, 0));
       expect(Math.abs(Math.hypot(p[0], p[1]) / (30 * k) - 1)).toBeLessThan(0.02);
     }
+    const [px, py] = rfdPeak(st);
+    frontPlace(px, py, st.sk.rfgf, -1);
+    expect(FRONT.s).toBeCloseTo(STORM_SURFACE.rfdBehind, 9);
+    expect(FRONT.a).toBeCloseTo(STORM_SURFACE.rfdAlong, 9);
     const half = stateFor("Classic", 0.5);
-    const full = surfaceWind(-0.5, -2.2, st, cold);
-    const base = surfaceWind(-0.5, -2.2, stateFor("Classic", 0), cold);
-    const h = surfaceWind(-0.5, -2.2, half, cold);
+    const full = surfaceWind(px, py, st, cold);
+    const base = surfaceWind(px, py, stateFor("Classic", 0), cold);
+    const h = surfaceWind(px, py, half, cold);
     expect(h[0]).toBeCloseTo((base[0] + full[0]) / 2, 9);
     expect(h[1]).toBeCloseTo((base[1] + full[1]) / 2, 9);
     // neither the mesocyclone's rotation nor the tornado's is in it
     const noRot = { ...st, mesoV: 0, torV: 0, torPos: [3, 3] as [number, number] };
-    for (const [x, y] of [[0, 0], [1, 1], [-0.5, -2.2], [4, 2]] as const) expect(surfaceWind(x, y, noRot, cold)).toEqual(surfaceWind(x, y, st, cold));
+    for (const [x, y] of [[0, 0], [1, 1], [px, py], [4, 2]] as const) expect(surfaceWind(x, y, noRot, cold)).toEqual(surfaceWind(x, y, st, cold));
+  });
+
+  test("STORM-29: the gust fronts bound the air masses: inflow between them, the forward-flank outflow and the RFD behind them", () => {
+    for (const life of [0.5, 0.85]) {
+      // at maturity, and at the occlusion (the rear-flank front wrapped round to the south-east)
+      const g = growthSimple(LCS.torStart + 2, 6, 0.5);
+      const { st } = stormAt(g, life, PRESETS.Classic, PRESETS.Classic.baseH, 300, [0, 0]);
+      st.rfdWindK = 1;
+      const cold = groundCold(st, 0);
+      const side = (x: number, y: number) => {
+        frontPlace(x, y, st.sk.ffgf, 1);
+        const sF = FRONT.s;
+        frontPlace(x, y, st.sk.rfgf, -1);
+        return { sF, sR: FRONT.s };
+      };
+      let warmUnderRain = 0;
+      let rfdCold = 0;
+      for (let y = -6; y <= 6; y += 0.25)
+        for (let x = -6; x <= 6; x += 0.25) {
+          const { sF, sR } = side(x, y);
+          const [w, kind] = surfaceWindKind(x, y, st, cold);
+          const echo = sampleGroundCold(cold, x, y)[0];
+          if (sF < -STORM_SURFACE.front && sR < -STORM_SURFACE.front) {
+            // the warm sector: no cold air and no surge, even under the hook's rain
+            expect(kind).toBe(KIND_INFLOW);
+            expect(Math.hypot(w[0] - INFLOW[0], w[1] - INFLOW[1])).toBeLessThan(1e-9);
+            if (echo > 0.5) warmUnderRain++;
+          } else if (sR > STORM_SURFACE.front && sR - sF > STORM_SURFACE.front && echo > 0.5) {
+            // the cold air behind the rear-flank front is the RFD's
+            expect(kind).toBe(KIND_RFD);
+            rfdCold++;
+          }
+        }
+      expect(warmUnderRain).toBeGreaterThan(20); // the rain reaches the warm sector: the fronts bound it
+      expect(rfdCold).toBeGreaterThan(20);
+      if (life !== 0.5) continue;
+      // round the mesocyclone, 1 km out: the inflow right-front, the RFD rear-right, the
+      // forward-flank outflow north of its front under the rain
+      const motion = Math.atan2(STORM_MOTION[1], STORM_MOTION[0]);
+      const at = (deg: number) => surfaceWindKind(Math.cos(motion + (deg * Math.PI) / 180), Math.sin(motion + (deg * Math.PI) / 180), st, cold)[1];
+      expect(at(-45)).toBe(KIND_INFLOW);
+      expect(at(-135)).toBe(KIND_RFD);
+      expect(at(60)).toBe(KIND_OUTFLOW);
+    }
   });
 
   test("STORM-25: the grid matches the analytic field and is rebuilt every second of sim time", () => {
@@ -892,8 +951,13 @@ describe("Spec 11 v2.1 — where the storm's ground winds reach", () => {
         expect(Math.hypot(grid.x0 + i * grid.d - h.x, grid.y0 + j * grid.d - h.y)).toBeLessThanOrEqual(h.r);
       }
     expect(hotNodes).toBeGreaterThan(10);
-    // only the RFD: centred near its surge, ~4–5 km across
-    expect(Math.hypot(h.x + 0.5, h.y + 2.2)).toBeLessThan(0.5);
+    // only the RFD: centred near its surge's peak (v2.2: 1.5 km down the rear-flank gust front,
+    // 0.6 km behind it), ~4–5 km across
+    const [ax, ay] = st.sk.rfgf[0]!;
+    const [bx, by] = st.sk.rfgf[1]!;
+    const L = Math.hypot(bx - ax, by - ay);
+    const peak = [ax + (1.5 * (bx - ax) + 0.6 * (by - ay)) / L, ay + (1.5 * (by - ay) - 0.6 * (bx - ax)) / L];
+    expect(Math.hypot(h.x - peak[0]!, h.y - peak[1]!)).toBeLessThan(0.6);
     expect(h.r).toBeLessThan(2.6);
     // the RFD undeveloped: no hot zone
     const calm = { ...st, rfdWindK: 0 };

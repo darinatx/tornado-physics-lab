@@ -180,9 +180,11 @@ const MAX_LOAD_COEFF = 2.6;
 
 /**
  * Spec 03 v2.11: the calm screen by part class. For each class, the weakest intact part (per wall
- * face where the load depends on the face), with the capacity factors at their least (neighbors
- * fallen, no bracing), and the lateral parts only where the full check reaches them. Rebuilt with
- * `minCap` (after any failure); kept beside the house, not on it, so nothing more is sent.
+ * face where the load depends on the face): wall panels and roof bays at the capacity the full
+ * check gives them now (bracing, corner, fallen neighbors: the state at an evaluation's start,
+ * which changes only when something fails), the other factors at their least, and the lateral
+ * parts only where the full check reaches them. Rebuilt with `minCap` (after any failure); kept
+ * beside the house, not on it, so nothing more is sent.
  */
 interface ClassCaps {
   siding: number[];
@@ -225,7 +227,18 @@ function classCaps(b: Building): ClassCaps {
     if (!pane.failed && !panel.failed && pane.cap < c.pane[panel.face]!) c.pane[panel.face] = pane.cap;
   }
   if (b.garage && !b.garage.failed && !P[b.garage.panel]!.failed) c.garage = b.garage.cap;
-  for (const p of P) if (!p.failed) c.panel[p.face] = Math.min(c.panel[p.face]!, p.cap * PANEL_NEIGHBOR_FACTOR * PANEL_NEIGHBOR_FACTOR);
+  // wall panels and bays: the full check's own capacities (its first pass)
+  P.forEach((p, i) => {
+    if (p.failed) return;
+    const braced = !b.bays[p.col]!.failed;
+    const prev = P[i - 1];
+    const next = P[i + 1];
+    const fallen = (prev?.face === p.face && prev.failed ? 1 : 0) + (next?.face === p.face && next.failed ? 1 : 0);
+    const partner = b.cornerPartner[i]!;
+    const corner = partner >= 0 && !P[partner]!.failed ? CORNER_BRACING_FACTOR : 1;
+    const capEff = p.cap * (braced ? ROOF_BRACING_FACTOR : 1) * corner * Math.pow(PANEL_NEIGHBOR_FACTOR, fallen);
+    if (capEff < c.panel[p.face]!) c.panel[p.face] = capEff;
+  });
   for (const s of b.sections) {
     if (b.bays[s.col]!.failed || s.deck) continue;
     if (s.edge) c.deckEdge = Math.min(c.deckEdge, s.deckCap);
@@ -235,7 +248,11 @@ function classCaps(b: Building): ClassCaps {
       else c.coverField = Math.min(c.coverField, s.coverCap);
     }
   }
-  for (const bay of b.bays) if (!bay.failed) c.bay = Math.min(c.bay, bay.cap * BAY_NEIGHBOR_FACTOR * BAY_NEIGHBOR_FACTOR);
+  b.bays.forEach((bay, i) => {
+    if (bay.failed) return;
+    const neighbors = (b.bays[i - 1]?.failed ? 1 : 0) + (b.bays[i + 1]?.failed ? 1 : 0);
+    c.bay = Math.min(c.bay, bay.cap * Math.pow(BAY_NEIGHBOR_FACTOR, neighbors));
+  });
   const down = countFailed(P);
   const n = P.length;
   if (down >= n / 2) for (const pt of b.partitions) if (!pt.failed) c.lateral = Math.min(c.lateral, pt.cap);
@@ -295,6 +312,7 @@ export const CALM_SCREEN = { classes: true };
 /** Below this fraction of a capacity a load is surely under it (rounding in the full check). */
 const SCREEN_MARGIN = 1 - 1e-9;
 const CPF = [0, 0, 0, 0];
+const COSF = [0, 0, 0, 0];
 const COS45_SCREEN = Math.SQRT1_2;
 
 /**
@@ -315,10 +333,12 @@ export function calmByClass(b: Building, wind: Vec3, pApc: number): boolean {
   for (let f = 0; f < 4; f++) {
     if (mag < 1e-9) {
       CPF[f] = 0;
+      COSF[f] = 0;
       continue;
     }
     const nv = b.normals[f]!;
     const cos = -(wind.x * nv.x + wind.z * nv.z) / mag;
+    COSF[f] = cos;
     CPF[f] = cos >= COS45_SCREEN - 1e-12 ? CP.windward : cos <= -COS45_SCREEN + 1e-12 ? CP.leeward : CP.side;
   }
   const cpi = internalCp(b, CPF);
@@ -331,13 +351,14 @@ export function calmByClass(b: Building, wind: Vec3, pApc: number): boolean {
   if (q * (-CP.deckField + cpi) + pApc - DEAD_LOAD.deck > c.deckField * M) return false;
   if (q * (-CP.coverEdge + cpi) + pApc > c.coverEdge * M) return false;
   if (q * (-CP.coverField + cpi) + pApc > c.coverField * M) return false;
-  // walls, face by face: siding (suction), panes, the garage door (face 3), panels
-  const free = c.open && mag > 1e-9 ? q * CP_FREESTANDING : 0;
+  // walls, face by face: siding (suction), panes, the garage door (face 3), panels (an open
+  // house's free-standing load by the wind's angle to the face)
+  const open = c.open && mag > 1e-9;
   for (let f = 0; f < 4; f++) {
     if (q * (-CPF[f]! + cpi) + pApc > c.siding[f]! * M) return false;
     const w = Math.abs(q * (CPF[f]! - cpi) - pApc);
     if (w > c.pane[f]! * M) return false;
-    if (Math.max(w, free) > c.panel[f]! * M) return false;
+    if (Math.max(w, open ? q * CP_FREESTANDING * Math.abs(COSF[f]!) : 0) > c.panel[f]! * M) return false;
   }
   if (Math.abs(q * (CPF[3]! - cpi) - pApc) > c.garage * M) return false;
   // extras on the walls and the porch

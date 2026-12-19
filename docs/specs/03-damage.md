@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.11) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.12) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -190,8 +190,11 @@ unchanged (DMG-17).
 1. *Global:* the velocity pressure times the largest load coefficient any part can see (2.6),
    plus |p_APC|, is below the weakest intact part's capacity.
 2. *By part class (v2.11):* each class's largest load is below its weakest intact part. The
-   loads use this evaluation's own face pressure coefficients and internal pressure, and each
-   capacity factor is taken at its least (neighbors fallen, no bracing). The classes are:
+   loads use this evaluation's own face pressure coefficients and internal pressure. Wall panels
+   and roof bays are taken at the capacity the full check gives them (v2.12): its bracing,
+   corner and fallen-neighbor factors come from the house's state at the evaluation's start,
+   which changes only when something fails, and the screen is rebuilt then. The other factors
+   are taken at their least. The classes are:
    - siding and panes, per face;
    - wall panels, per face, with the free-standing load when the house is open;
    - the garage door;
@@ -263,7 +266,8 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
 - **DMG-17**: The calm screens change nothing: houses evaluated with the screen by part class and
   in full give the same result at every evaluation and end in the same state. Tested in ramps
   from random directions, with pressure changes and with each part class's capacities scaled at
-  random so that every class is sometimes the weakest.
+  random so that every class is sometimes the weakest; half the houses start with the damage an
+  earlier gust from another direction left (roof bays down, panels unbraced).
 - **DMG-14**: Every house records its closest approach to the core edge: the minimum over
   physics steps with an active tornado of (distance from the house center to the axis − R_max)
   at that step, in m (negative inside the core; +∞ before any); damaged, destroyed and
@@ -307,6 +311,14 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
    high-wind-rated siding, architectural shingles and impact glass).
 
 ## Changelog
+
+- v2.12 (2026-12-18, Phase 12 slice B, Spec 11 v2.2): the class screen takes wall panels and
+  roof bays at their capacity in the full check (bracing, corner, fallen neighbors), not at the
+  least those factors allow (a panel's base capacity × 0.64 with no bracing or corner, a bay's ×
+  0.72). With Spec 11 v2.2's ground winds round the tornado, the detail-zone core scene's damage
+  section was 14% slower on the v2.11 screen (A/B). Still exact:
+  same bench fingerprints, DMG-17 (now with a gust's damage first; each mutant of the new bounds
+  is caught).
 
 - v2.11 (2026-12-18, Phase 12 slice B): the calm screen by part class (Update rate). The storm's
   ground winds (Spec 11 v2.1) keep many houses above the global bound but below every capacity.

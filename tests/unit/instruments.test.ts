@@ -454,7 +454,7 @@ describe("Spec 07 v1.22 — the probe reads the storm's wind", () => {
       expect(r.tangential).toBeCloseTo(r0.tangential, 6);
       expect(r.radial).toBeCloseTo(r0.radial, 6);
     }
-    expect([...kinds].sort()).toEqual(["RFD", "forward-flank outflow", "inflow"].sort());
+    expect([...kinds].sort()).toEqual(["rear-flank downdraft (RFD)", "forward-flank outflow", "inflow"].sort());
     expect(probeAt({ x: 100, y: 10, z: 0 }, s0, "open").storm).toBeUndefined();
   });
 });

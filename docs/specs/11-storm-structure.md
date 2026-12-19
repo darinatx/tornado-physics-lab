@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v2.1) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are
+Status: Approved (v2.2) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are
 made below (CLAUDE.md rule 1). v2.0 (Phase 12): the storm steers the tornado, and its winds reach
 the ground and carry the debris aloft.
 
@@ -161,26 +161,55 @@ ground-relative, SI:
 
 - **Inflow (warm sector):** 10 m/s blowing 80° left of the storm's motion (the backed
   south-easterly surface flow of tornado environments, typically 5–12 m/s).
-- **Forward-flank outflow:** under the forward-flank rain the cold pool replaces the inflow, as
-  aloft (the same cold-pool fraction as `windBase`, STORM-10): 8 m/s outward from the heavier
-  rain plus 3 m/s toward the mesocyclone. Forward-flank outflow is weaker than the RFD's.
-- **RFD surge:** behind the rear-flank gust front, south of the mesocyclone, a surge placed as
-  the radar's RFD (`windBase`'s Gaussian, centre (−0.5, −2.2) km, ~1.7 × 1.1 km), blowing from
-  the west-south-west (the radar's RFD direction, storm frame (1, 0.2)), with a peak 3-s gust U_rfd = 30 m/s at full
+- **Forward-flank outflow:** under the forward-flank rain, on the cold side of the
+  forward-flank gust front, the cold pool replaces the inflow, as aloft (the same cold-pool
+  fraction as `windBase`, STORM-10): 8 m/s outward from the heavier rain plus 3 m/s toward the
+  mesocyclone. Forward-flank outflow is weaker than the RFD's.
+- **RFD surge:** behind the rear-flank gust front, a surge blowing from the west-south-west (the
+  radar's RFD direction, storm frame (1, 0.2)), with a peak 3-s gust U_rfd = 30 m/s at full
   development (Classic; LP 0.7×, HP 1.2×), following the RFD's development (`rfdWindK`) and
   strongest while the RFD surges at tornadogenesis and at the occlusion. Mesonet probes in RFDs
   measure 3-s gusts of 25–40 m/s, and damage surveys rate RFD damage EF0–EF1 (rarely EF2).
+  *(v2.2)* It lies along its gust front's first leg (the front's inner 3 km, beside the
+  mesocyclone): G_rfd = exp(−((a − 1.5)/2.5)² − ((s − 0.6)/1.2)²), with a the distance down
+  that leg's line from the mesocyclone and s the distance behind it (km). Its peak is 1.5 km down
+  the front and 0.6 km behind it. It is over half strength from about 0.6 km rear-left of the
+  mesocyclone (the hook, wrapping its west side) to 3.6 km down the front, and up to 1.6 km
+  behind it. Observed RFD outflow is strongest near the hook's tip and just behind the gust
+  front's leading edge. (The leg's coordinates are used, not the distance along the bending
+  front: behind a bend that distance jumps between a point's two nearest segments.)
+- **The gust fronts bound the air masses (v2.2).** The forward-flank and rear-flank gust fronts
+  are the structure's (`skeleton`'s `ffgf` and `rfgf`, the lines the radar's Structure overlay
+  draws). They start at the mesocyclone and follow the RFD's surge and the occlusion. Each is
+  extended straight past its ends. A point's signed distances to them are s_F (+ on the
+  forward-flank side, left of the front looking down it) and s_R (+ behind the rear-flank front,
+  to its right). Each front is a 1 km wide transition, G(s) = smoothstep from −0.5 to +0.5 km.
+  That is the radar's gust-front shift (STORM-10); mesonet transects find 0.1–2 km. The 250 m grid
+  resolves it: a 0.5 km transition erred by 3 m/s between nodes (STORM-25).
+  - Cold air lies only on the cold side of a front. The warm sector between the fronts, ahead
+    of and right of the mesocyclone, is the inflow, as in the conceptual model of the supercell
+    (Lemon and Doswell 1979).
+  - Cold air behind the rear-flank front is the RFD's. Where a point is behind both fronts
+    (rear-left of the mesocyclone, the occlusion), the cold air is the RFD's where s_R > s_F.
+    That is the hook, wrapping the mesocyclone's west side.
+  - The tornado stands where the three meet. As the storm occludes, the rear-flank front wraps
+    round the tornado's east side and the tornado ends up in the cold air.
 - **Not included:** the mesocyclone's rotation and the tornado. At the ground the tornado's own
   field (Spec 01, with its free-vortex outer flow) is the near-vortex circulation; adding the
   low-level mesocyclone as well would count it twice.
 
-Where they meet (the replacement rule, as aloft): `base = (1 − c)·inflow + c·outflow` with c the
-cold-pool fraction (the echo at 0.4 km, smoothed over 1.2 km, the cold pool's own grid 44 km
-square round the mesocyclone); then `u = (1 − w)·base + w·U_rfd·k_type·d̂_rfd` with
-w = G_rfd(x, y)·`rfdWindK`, so the surge's peak is U_rfd × the preset factor × its development.
-Its **kind** at a point (the probe's, Spec 07 INST-22) is the largest of the three weights:
-inflow (1 − w)(1 − c), forward-flank outflow (1 − w)·c, RFD w; the grid keeps each node's, and a
-point takes its nearest node's.
+Where they meet (the replacement rule, as aloft): `base = (1 − c)·inflow + c·outflow`. Here c is
+the cold-pool fraction c_echo · G(max(s_F, s_R)) (v2.2), with c_echo from the echo at 0.4 km,
+smoothed over 1.2 km, on the cold pool's own grid 44 km square round the mesocyclone. Then
+`u = (1 − w)·base + w·U_rfd·k_type·d̂_rfd`, with w = G_rfd·G(s_R)·`rfdWindK` (s_R the distance
+behind the whole front), so the surge's peak
+is U_rfd × the preset factor × its development. Its **kind** at a point (the probe's, Spec 07
+INST-22) is the largest of three weights, with r = G(s_R − s_F) the cold air's RFD share:
+- inflow: (1 − w)(1 − c);
+- forward-flank outflow: (1 − w)·c·(1 − r);
+- RFD: w + (1 − w)·c·r.
+
+The grid keeps each node's kind, and a point takes its nearest node's.
 
 **Representation (the cheapest that keeps it):** the field is a storm-relative grid, 36 km
 square round the mesocyclone at 250 m (145 × 145; v2.1: 24 km did not reach the far corners of
@@ -227,7 +256,8 @@ Pure functions of the storm state; no grid (only lofted pieces read them).
 
 Measured in the slices (Spec 18 `bench:ab`); estimates here.
 - Steering: a few vector operations per step: nothing measurable.
-- Ground winds (measured, v2.1): the wind grid's rebuild ~1.8 ms every 1 s of sim time (the
+- Ground winds (measured, v2.1; v2.2 +0.4 ms for the gust fronts): the wind grid's rebuild ~1.8
+  ms (2.2 with v2.2's fronts) every 1 s of sim time (the
   nodes in the cold pool's box and the RFD's footprint), the cold pool's ~4.7 ms (12,100
   precipitation samples) every 5 s: ~0.02 ms a step averaged (a full rebuild every second was
   ~9 ms, 0.075 ms a step). Each `windAt` query outside the core adds a bilinear sample, its frame
@@ -345,10 +375,16 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 - **STORM-23** *(v2.0)* The storm's motion, the tornado's track and the storm's surface wind are
   computed in the sim on its fixed step: the same seed and settings give the same track and
   winds (bitwise), with or without rendering, at any tornado speed.
-- **STORM-24** *(v2.0)* Ground winds: the inflow is 10 m/s, 80° left of the storm's motion (±1 %,
+- **STORM-24** *(v2.0, v2.2)* Ground winds: the inflow is 10 m/s, 80° left of the storm's motion (±1 %,
   ±1°) outside the cold pool and the RFD; under heavy forward-flank rain the outflow replaces it;
-  the RFD surge's peak is U_rfd × the preset factor × its development (±2 %), south of the
-  mesocyclone behind the rear-flank gust front; the mesocyclone and the tornado are not in it.
+  the RFD surge's peak, 1.5 km down the rear-flank gust front and 0.6 km behind it, is U_rfd ×
+  the preset factor × its development (±2 %); the mesocyclone and the tornado are not in it.
+- **STORM-29** *(v2.2)* The gust fronts bound the air masses. At full development, more than
+  0.5 km into the warm sector (ahead of both gust fronts) there is no cold air, and the kind is
+  the inflow, even under the hook's rain. Behind the rear-flank front the cold air's kind is the
+  RFD. Round the mesocyclone, 1 km out, the kind is the inflow right-front (between the fronts),
+  the forward-flank outflow north of the forward-flank front under the rain, and the RFD
+  rear-right (behind the rear-flank front).
 - **STORM-25** *(v2.0)* The ground-wind grid matches the analytic field it samples (within 0.5 m/s
   at cell centres, and within 1.5 m/s anywhere at full RFD development), and is rebuilt every
   1 s of sim time.
@@ -517,6 +553,21 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   sim's hottest function and the structure's fields (the cold pool needs the smoothed rain) are
   far too costly per query; at 250 m the grid resolves the ~1 km gust-front shift (STORM-10)
   with four cells.
+- **The gust fronts bound the ground's air masses (v2.2).** The Phase 12 slice B demo found the
+  probe reading "forward-flank outflow" everywhere near the tornado, and the RFD only from
+  ~1.5 km away. Two causes:
+  - The echo's cold pool, smoothed over 1.2 km, spread the hook's rain all round the
+    mesocyclone, the warm inflow sector included.
+  - The surge's Gaussian, placed as the radar's RFD, straddled the rear-flank gust front.
+
+  The supercell's conceptual model, and the structure the overlay draws, put the forward-flank
+  outflow behind its gust front, the RFD behind its own, and the inflow between them, meeting at
+  the tornado. Bounding the air masses by the same gust fronts makes the ground winds match the
+  drawn structure. The radar's RFD Gaussian (0.6 km up, the descending air) is unchanged. At
+  the ground the outflow spreads behind its gust front, so the surge is placed from the front.
+  The cost is two distance tests per node, against the fronts' segments prepared once per
+  rebuild, and only at the rebuild: measured 1.75 → 2.2 ms each second of sim time (+0.007 ms a
+  step).
 - **The hot zone, not a wider damage range (v2.1).** Widening the damage range to reach the RFD
   (~2.5 km behind the tornado) would check every house within ~3 km of it each damage step, most
   of them in 10 m/s inflow; the hot zone checks only where the storm's wind can damage. A circle
@@ -527,6 +578,13 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   already uses, joined by a typical veering supercell hodograph.
 
 ## Changelog
+
+- v2.2 (2026-12-18, Phase 12 slice B demo): the gust fronts bound the ground's air masses (Storm
+  winds at the ground, STORM-24 reworded, STORM-29). The user found the probe reading only
+  "forward-flank outflow" round the tornado, because the echo's smoothed cold pool covered the
+  warm sector and the surge straddled the rear-flank gust front. Now the cold air lies only
+  behind the fronts, the cold air behind the rear-flank front is the RFD's, and the surge lies
+  along its front (Decisions). Approved.
 
 - v2.1 (2026-12-18, Phase 12 slice B, building it): the RFD's direction stated as built (from the
   west-south-west, the radar's); the replacement rule written out; the grid 36 km square (24 km

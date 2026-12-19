@@ -34,7 +34,7 @@ export const KIND_INFLOW = 0;
 export const KIND_OUTFLOW = 1;
 export const KIND_RFD = 2;
 export type StormWindKind = typeof KIND_INFLOW | typeof KIND_OUTFLOW | typeof KIND_RFD;
-export const KIND_NAMES = ["inflow", "forward-flank outflow", "RFD"] as const;
+export const KIND_NAMES = ["inflow", "forward-flank outflow", "rear-flank downdraft (RFD)"] as const;
 
 /** The storm's ground wind as `windAt` reads it: the grid and the storm's position now. */
 export interface StormSurface {

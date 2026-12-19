@@ -58,4 +58,16 @@ export const STORM_SURFACE = {
   /** v2.1, the hot zone: the lowest wind that damages anything modelled (m/s): leaves start to
    *  tear at ~17 m/s (Spec 15, Francis & Gillespie 1993); houses' DOD 1 at ~24 m/s. */
   hot: 17,
+  /** v2.2: a gust front's half-width (km): the cold air's and the surge's transition across it,
+   *  1 km in all, as the radar's gust-front shift (STORM-10; mesonet transects find 0.1–2 km), and
+   *  resolved by the 250 m grid (STORM-25). */
+  front: 0.5,
+  /** v2.2: the RFD surge's place along its gust front (km): its peak `rfdAlong` down the front
+   *  from the mesocyclone and `rfdBehind` behind it, e-folding over `rfdAlongL` along it and
+   *  `rfdBehindL` across it (strongest near the hook's tip, just behind the leading edge:
+   *  Markowski 2002; Lee et al. 2012). */
+  rfdAlong: 1.5,
+  rfdBehind: 0.6,
+  rfdAlongL: 2.5,
+  rfdBehindL: 1.2,
 } as const;

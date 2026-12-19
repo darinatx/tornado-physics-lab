@@ -226,7 +226,7 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
   its own straight-track controls.
 - **INST-22** *(v1.22)*: The probe shows the suction vortices' number and orbit period when they
   are on (none otherwise), and the storm's wind at the point with its kind (inflow, forward-flank
-  outflow, RFD), matching Spec 11's surface field (±0.1 m/s).
+  outflow, rear-flank downdraft (RFD), spelled out), matching Spec 11's surface field (±0.1 m/s).
 
 ## Simplifications / out of scope
 

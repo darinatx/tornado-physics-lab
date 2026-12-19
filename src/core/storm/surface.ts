@@ -12,7 +12,7 @@ import { STORM_SURFACE } from "../../config/storm";
 import { coldFromEcho, type ColdField } from "./coldPool";
 import { precipFields } from "./precip";
 import type { StormState } from "./structure";
-import { RFD_DIR, rfdShape } from "./wind";
+import { RFD_DIR } from "./wind";
 import { INFLOW, KIND_INFLOW, KIND_OUTFLOW, KIND_RFD, type StormSurface, type StormWindKind, type SurfaceGrid } from "./surfaceSample";
 
 export * from "./surfaceSample";
@@ -29,6 +29,83 @@ export type GroundCold = ColdField & { x0: number; y0: number; box: { x0: number
 /** Below this the cold pool's or the RFD's weight changes the wind by under 0.01 m/s: the node is
  *  the inflow (Spec 11 v2.1, the rebuild's cost). */
 const NEGLIGIBLE = 2e-4;
+
+/** A point's place against a gust front (set by `frontPlace`): its signed distance (km, + on the
+ *  front's cold side); and its place against the front's first leg (the line through it), how
+ *  far down it (km from the mesocyclone, < 0 before it) and how far to the cold side. (Leg
+ *  coordinates, not the nearest point's distance along the front, which jumps behind a bend.) */
+export const FRONT = { s: 0, a: 0, s1: 0 };
+
+/**
+ * Spec 11 v2.2: place (x, y) (storm frame, km) against a gust front, the polyline `pts` from the
+ * mesocyclone, extended straight past both ends. `cold`: +1 when its cold side is to the left
+ * looking down it (the forward-flank front), −1 to the right (the rear-flank one).
+ */
+export function frontPlace(x: number, y: number, pts: readonly (readonly [number, number])[], cold: 1 | -1): void {
+  const seg = segments(pts);
+  const m = seg.length / 5;
+  let best = Infinity;
+  let side = 0;
+  for (let k = 0; k < m; k++) {
+    const ax = seg[5 * k]!;
+    const ay = seg[5 * k + 1]!;
+    const ux = seg[5 * k + 2]!;
+    const uy = seg[5 * k + 3]!;
+    const L = seg[5 * k + 4]!;
+    const t = (x - ax) * ux + (y - ay) * uy;
+    const tc = k === 0 && t < 0 ? t : k === m - 1 && t > L ? t : Math.min(L, Math.max(0, t));
+    const d2 = (x - ax - ux * tc) ** 2 + (y - ay - uy * tc) ** 2;
+    const cross = ux * (y - ay) - uy * (x - ax);
+    if (k === 0) {
+      FRONT.a = t;
+      FRONT.s1 = cold * cross;
+    }
+    if (d2 < best) {
+      best = d2;
+      side = cross;
+    }
+  }
+  FRONT.s = cold * Math.sign(side) * Math.sqrt(best);
+}
+
+// A front's segments (start x, y, unit x, y, length; zero-length ones dropped), kept for the last
+// two fronts seen: every node of a rebuild places itself against the same two.
+const SEG_KEYS: (readonly (readonly [number, number])[] | null)[] = [null, null];
+const SEG_VALS: Float64Array[] = [new Float64Array(0), new Float64Array(0)];
+let segNext = 0;
+function segments(pts: readonly (readonly [number, number])[]): Float64Array {
+  if (SEG_KEYS[0] === pts) return SEG_VALS[0]!;
+  if (SEG_KEYS[1] === pts) return SEG_VALS[1]!;
+  const out: number[] = [];
+  for (let k = 0; k + 1 < pts.length; k++) {
+    const [ax, ay] = pts[k]!;
+    const [bx, by] = pts[k + 1]!;
+    const L = Math.hypot(bx - ax, by - ay);
+    if (L < 1e-9) continue;
+    out.push(ax, ay, (bx - ax) / L, (by - ay) / L, L);
+  }
+  const v = Float64Array.from(out);
+  SEG_KEYS[segNext] = pts;
+  SEG_VALS[segNext] = v;
+  segNext = 1 - segNext;
+  return v;
+}
+
+
+
+/** A gust front's transition, 0 on its warm side to 1 on its cold side (Spec 11 v2.2). */
+function frontGate(s: number): number {
+  const h = STORM_SURFACE.front;
+  const t = Math.min(1, Math.max(0, (s + h) / (2 * h)));
+  return t * t * (3 - 2 * t);
+}
+
+/** The RFD surge's shape along its gust front's first leg (Spec 11 v2.2: a down it, s behind
+ *  it, km), before the front's transition. */
+function rfdAlongFront(a: number, s: number): number {
+  const p = STORM_SURFACE;
+  return Math.exp(-(((a - p.rfdAlong) / p.rfdAlongL) ** 2) - ((s - p.rfdBehind) / p.rfdBehindL) ** 2);
+}
 
 /** The ground's cold pool: the echo sampled on its own grid round the mesocyclone. */
 export function groundCold(st: StormState, t: number): GroundCold {
@@ -83,23 +160,34 @@ export function surfaceWind(x: number, y: number, st: StormState, cold: (ColdFie
   return surfaceWindKind(x, y, st, cold)[0];
 }
 
-/** The ground wind and its kind (Spec 11 v2.1: the largest of the three weights). */
+/** The ground wind and its kind (Spec 11 v2.2: the largest of the three weights, the air masses
+ *  bounded by the gust fronts). */
 export function surfaceWindKind(x: number, y: number, st: StormState, cold: (ColdField & { x0: number; y0: number }) | null): [[number, number], StormWindKind] {
+  frontPlace(x, y, st.sk.ffgf, 1);
+  const sF = FRONT.s;
+  frontPlace(x, y, st.sk.rfgf, -1);
+  const sR = FRONT.s;
+  const aR = FRONT.a;
+  const s1 = FRONT.s1;
   let u = INFLOW[0];
   let v = INFLOW[1];
+  // cold air only behind a gust front; behind the rear-flank one it is the RFD's
   let cp = 0;
   if (cold) {
     const c = sampleGroundCold(cold, x, y);
-    cp = c[0];
+    cp = c[0] > 0 ? c[0] * frontGate(Math.max(sF, sR)) : 0;
     u = (1 - cp) * u + cp * c[1];
     v = (1 - cp) * v + cp * c[2];
   }
-  // the RFD's surge replaces it within its footprint as the RFD develops
-  const w = rfdShape(x, y) * (st.rfdWindK ?? 1);
+  const r = frontGate(sR - sF);
+  // the RFD's surge along its gust front replaces it as the RFD develops
+  const gR = frontGate(sR);
+  const w = gR > 0 ? rfdAlongFront(aR, s1) * gR * (st.rfdWindK ?? 1) : 0;
   const g = STORM_SURFACE.rfdGust * st.preset.rfdK;
   const wi = (1 - w) * (1 - cp);
-  const wo = (1 - w) * cp;
-  const kind: StormWindKind = w >= wi && w >= wo ? KIND_RFD : wo > wi ? KIND_OUTFLOW : KIND_INFLOW;
+  const wo = (1 - w) * cp * (1 - r);
+  const wr = w + (1 - w) * cp * r;
+  const kind: StormWindKind = wr >= wi && wr >= wo ? KIND_RFD : wo > wi ? KIND_OUTFLOW : KIND_INFLOW;
   return [[(1 - w) * u + w * g * RFD_UNIT[0], (1 - w) * v + w * g * RFD_UNIT[1]], kind];
 }
 
@@ -121,11 +209,26 @@ export function buildSurfaceGrid(st: StormState, t: number, version: number, nea
   let by0 = Infinity;
   let by1 = -Infinity;
   if (dev > NEGLIGIBLE) {
-    const q = Math.log(dev / NEGLIGIBLE); // (x + 0.5)²/6 + (y + 2.2)²/2.5 ≤ q
-    bx0 = -0.5 - Math.sqrt(6 * q);
-    bx1 = -0.5 + Math.sqrt(6 * q);
-    by0 = -2.2 - Math.sqrt(2.5 * q);
-    by1 = -2.2 + Math.sqrt(2.5 * q);
+    // v2.2: the surge's weight is over NEGLIGIBLE only where ((a − a₀)/L_a)² + ((s − s₀)/L_s)² ≤ q,
+    // so within s₀ + L_s·√q of the front's stretch a₀ ± L_a·√q
+    // a rectangle in the first leg's coordinates: a₀ ± L_a·√q down it, s₀ ± L_s·√q across
+    const p = STORM_SURFACE;
+    const q = Math.sqrt(Math.log(dev / NEGLIGIBLE));
+    const [ax, ay] = st.sk.rfgf[0]!;
+    const [bx, by] = st.sk.rfgf[1]!;
+    const L = Math.hypot(bx - ax, by - ay) || 1;
+    const ux = (bx - ax) / L;
+    const uy = (by - ay) / L;
+    for (const a of [p.rfdAlong - p.rfdAlongL * q, p.rfdAlong + p.rfdAlongL * q])
+      for (const s of [p.rfdBehind - p.rfdBehindL * q, p.rfdBehind + p.rfdBehindL * q]) {
+        // the cold side is to the right looking down the front: (uy, −ux)
+        const x = ax + a * ux + s * uy;
+        const y = ay + a * uy - s * ux;
+        bx0 = Math.min(bx0, x);
+        bx1 = Math.max(bx1, x);
+        by0 = Math.min(by0, y);
+        by1 = Math.max(by1, y);
+      }
   }
   if (cold.box) {
     bx0 = Math.min(bx0, cold.box.x0);

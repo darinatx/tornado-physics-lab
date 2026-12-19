@@ -78,7 +78,7 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 
 - [x] Specs approved (scope agreed by the user 2026-12-18)
 - [x] Slice A: STORM-12, STORM-20 to STORM-23, SIM-15, SIM-16, INST-21 pass (2026-12-18); demo reviewed (2026-12-18)
-- [ ] Slice B: STORM-24, STORM-25, STORM-28, WIND-30, INST-22, REP-19, REP-21, DMG-17 pass (2026-12-18); demo reviewed
+- [ ] Slice B: STORM-24, STORM-25, STORM-28, STORM-29, WIND-30, INST-22, REP-19, REP-21, DMG-17 pass (2026-12-18); demo reviewed
 - [ ] Slice C: WIND-25 to WIND-29, REND-20 pass; demo reviewed
 - [ ] Slice D: DEB-09, DEB-36 to DEB-39, STORM-26, REND-21, RADAR-13, REP-20 pass; demo reviewed
 - [ ] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
@@ -216,6 +216,50 @@ phase's).
 **In the app** (EF4 wedge, Classic mature storm, the worker's sim with the storm's winds): the
 probe shows the storm's wind and its kind (8–10 m/s from the north-west, forward-flank outflow,
 1.2–2 km left of the path); no console errors.
+
+**Found at the demo** (the user, 2026-12-18): "I can't find anywhere that says rear flank
+downdraft. All I see is forward flank outflow." Within ~1.5 km of the tornado every node read
+forward-flank outflow, the warm inflow sector included, and the RFD began ~1.5 km right of the
+tornado. Two causes:
+- The echo's cold pool, smoothed over 1.2 km, spread the hook's rain all round the mesocyclone.
+- The surge's Gaussian (the radar's RFD, centre (−0.5, −2.2) km) straddled the rear-flank gust
+  front instead of lying behind it.
+
+Spec 11 v2.2 bounds the ground's air masses by the structure's own gust fronts (the lines the
+radar's Structure overlay draws):
+- cold air only on a front's cold side, with a 1 km transition, the radar's gust-front shift,
+  which the 250 m grid resolves (STORM-25; a 0.5 km one erred by 3 m/s);
+- the cold air behind the rear-flank front is the RFD's;
+- the surge lies along that front, peaking 1.5 km down it and 0.6 km behind it.
+
+The surge is placed in the front's first leg's coordinates. The nearest point's distance along
+the front jumps behind a bend, and that broke STORM-25. That first version also made the
+rebuild's box reach far down the bent front: a first A/B flagged "other" at +0.08 ms a step
+(1.75 → 4.0 ms per rebuild, mostly a `Math.hypot` per segment per node). With the leg's
+rectangle as the box and the fronts' segments prepared once per rebuild, it is 2.2 ms per
+second of sim time (+0.007 ms a step). The second A/B flagged detail-core's damage section
+(1.16 → 1.32 ms, +14%) under the new winds. To buy it back, Spec 03 v2.12 tightens the screen's wall-panel and roof-bay bounds to the full check's own
+capacities (bracing, corner, fallen neighbors at the evaluation's start), still exact. DMG-17 now
+starts half its houses with an earlier gust's damage, so unbraced panels are screened; every
+mutant of the new bounds fails it. (A first set of mutants also changed the full check's
+identical line and so passed; mutated on the screen's line alone, all fail.)
+
+Measured for the fix (Spec 11 v2.2 with Spec 03 v2.12):
+- `bench:ab` against `ef21c95`: ef4-town 6.39 against 6.75 ms (−5%; damage −13%); detail-core
+  14.73 against 14.47 (+2%; damage +4%). Nothing flagged. The fingerprints (4d9c1809, d99c9346)
+  match the run before the screen change, so the screen changes no results.
+- `bench` against the baseline `b1a75b3`: ef4-town −14%, detail-core +1%. Nothing flagged
+  ("other" +0.03–0.05 ms, under the bench's 0.05 ms floor).
+- `verify:fast`: 392 tests pass. STORM-24 now uses the new peak;
+STORM-29 is new; REP-19's "far from the vortex" moved from 6 to 10 R_max, since buildings next to
+the RFD can now have both winds at their peak. The probe spells out "rear-flank downdraft
+(RFD)". In the app (EF3, Classic mature storm, t = 14–31 s) the probe reads:
+- right-rear, 1.5 km from the centre: "29 m/s from SW · rear-flank downdraft (RFD)";
+- right-front: "10 m/s from SE · inflow";
+- left-front: "10 m/s from NW · forward-flank outflow".
+
+The grid round the tornado shows the three meeting at it, the RFD at 20–30 m/s from 0.5–1.5 km
+right-rear. No console errors.
 
 ## Retro and simplifications
 

@@ -299,8 +299,10 @@ describe("Spec 03 — damage (component houses)", () => {
       A.forEach(({ b: a }, h) => {
         const b = B[h]!.b;
         // each part class's capacities scaled by its own factor (0.1–10, log-uniform, or out of
-        // play at 1000), the same in both copies, so every class is sometimes the weakest
-        const f = Array.from({ length: 18 }, () => (rng() < 0.5 ? 1000 : Math.pow(10, 2 * rng() - 1)));
+        // play at 1000), the same in both copies, so every class is sometimes the weakest; a third
+        // of the houses keep only one class in play
+        const focus = rng() < 0.35 ? Math.floor(rng() * 18) : -1;
+        const f = Array.from({ length: 18 }, (_, i) => (focus >= 0 ? (i === focus ? Math.pow(10, 2 * rng() - 1) : 1000) : rng() < 0.5 ? 1000 : Math.pow(10, 2 * rng() - 1)));
         for (const x of [a, b]) {
           const e = x.extras!;
           const scale = (o: { cap: number } | null | undefined, i: number) => o && (o.cap *= f[i]!);
@@ -322,8 +324,25 @@ describe("Spec 03 — damage (component houses)", () => {
           e.fence?.forEach((o) => scale(o, 16));
           e.contents.forEach((o) => scale(o, 17));
         }
-        const dir = rng() * Math.PI * 2;
+        // half the houses first meet a gust from another direction, evaluated in full in both
+        // copies, that ends a few steps after the first roof bay or wall panel falls: damage as the
+        // model makes it (a bay down with its gutters, panels unbraced, beside fallen ones, at a
+        // fallen corner)
         let t = 0;
+        if (rng() < 0.5) {
+          const d0 = rng() * Math.PI * 2;
+          CALM_SCREEN.classes = false;
+          for (let k = 0, after = -1; k < 1200 && after < 5; k++) {
+            const u = 3 + 0.08 * k;
+            const wind = { x: u * Math.cos(d0), y: 0, z: u * Math.sin(d0) };
+            t += 1 / 30;
+            for (const x of [a, b]) updateBuilding(x, wind, 0, 1 / 30, t);
+            if (after >= 0) after++;
+            else if (a.bays.some((y) => y.failed) || a.panels.some((p) => p.failed)) after = 0;
+          }
+          CALM_SCREEN.classes = true;
+        }
+        const dir = rng() * Math.PI * 2;
         for (let k = 0; k < 1200; k++) {
           const u = 3 + 0.08 * k * (0.75 + 0.5 * rng());
           const d = dir + 0.6 * (rng() - 0.5);
