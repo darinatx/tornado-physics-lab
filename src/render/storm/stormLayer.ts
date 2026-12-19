@@ -10,7 +10,7 @@
 import * as THREE from "three";
 import { QUALITY_TIERS, RENDER } from "../../config/render";
 import { funnelBottom } from "../../core/wind/condensation";
-import { debrisTop, dustStrength, funnelAir, groundWindPeak, stormFunnelProfile } from "../funnelAir";
+import { debrisTop, dustStrength, funnelAir, groundDustTable, groundWindPeak, stormFunnelProfile } from "../funnelAir";
 import { centralDeficit } from "../../core/wind/pressure";
 import { startView } from "../cameraFly";
 import { outerReach } from "../../core/wind/windField";
@@ -422,7 +422,11 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     uSubTwist: { value: 0 },
     uSub: { value: Array.from({ length: TUBE_MAX }, () => new THREE.Vector4()) },
     uSubR4: { value: Array.from({ length: (TUBE_MAX * TUBE_LEVELS) / 4 }, () => new THREE.Vector4()) },
+    // the ground dust layer (REND-31; funnelAir.ts groundDustTable)
+    uGDust: { value: Array.from({ length: (RENDER.groundDust.radii * RENDER.groundDust.bearings) / 4 }, () => new THREE.Vector4()) },
+    uGDustK: { value: new THREE.Vector2() },
   };
+  const groundWind = new Float32Array(RENDER.groundDust.radii * RENDER.groundDust.bearings);
   const tubes = emptyTubes();
   const tubeTips: number[] = []; // each tube's tip this frame (lowestTubeTip → tubeInputs)
   const torBaker = createTornadoBaker(renderer, renderOrig, U, TOR);
@@ -1048,6 +1052,14 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       // Suction vortices (REND-20): their tubes by the funnel's own rule (the same parent state and
       // condensation level), in the storm frame
       tubeInputs(tor, fs, air.level, z0, z1, heading, on, tubes, cap, on ? tubeTips : undefined);
+      (stormParams as unknown as { torTubes: unknown }).torTubes = tubes; // (console: the suction vortices' tube inputs)
+      // REND-31: the ground dust layer, from the wind that scours (the tornado's own, its
+      // translation and the storm's), in the storm frame
+      if (on) {
+        groundDustTable(tor, snap.terrain, heading, groundWind);
+        for (let i = 0; i < TOR.uGDust.value.length; i++) TOR.uGDust.value[i]!.fromArray(groundWind, 4 * i);
+        TOR.uGDustK.value.set(R / 1000, tor.inflowDepth / 1000);
+      } else TOR.uGDustK.value.set(R / 1000, 0);
       TOR.uSubN.value = tubes.n;
       TOR.uSubRc.value = tubes.core;
       TOR.uSubTwist.value = tubes.twist;

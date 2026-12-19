@@ -949,6 +949,183 @@ describe("Spec 06 v1.25 — smooth between the sim's frames", () => {
   });
 });
 
+describe("Spec 06 v1.28 — steady playback", () => {
+  const frame = (t: number) => ({ tornado: baseState({ vMax: 20 + 2 * t, center: { x: 15 * t, z: 0 } }), time: t });
+  const post = (t: number) => ({ prev: frame(t - 1 / 120), curr: frame(t), alpha: 1 });
+
+  test("REND-26: with frames 11–165 ms apart carrying uneven sim time, each draw steps 0.6–1.4 of the rate, never stalls, lags under 2.5 of the largest gap (v1.28)", async () => {
+    const { createDisplaySmoother } = await import("../../src/render/displaySmoother");
+    const { createRng } = await import("../../src/core/math/rng");
+    for (const speed of [1, 4]) {
+      const rng = createRng(17 + speed);
+      const sm = createDisplaySmoother();
+      // the worker: advances by the real time since its last post × speed (±20 %), posts 11–165 ms apart
+      let tSim = 1;
+      let lastPost = 0;
+      let nextPost = 0;
+      let f = post(tSim);
+      let last: { time: number; now: number } | null = null;
+      let draws = 0;
+      let worstLo = Infinity;
+      let worstHi = 0;
+      let worstLag = 0;
+      const gapsSeen: number[] = [];
+      for (let now = 0; now < 12; now += (1 / 60) * (0.9 + 0.2 * rng())) {
+        if (now >= nextPost) {
+          tSim += (now - lastPost) * speed * (0.8 + 0.4 * rng());
+          gapsSeen.push(now - lastPost);
+          lastPost = now;
+          f = post(tSim);
+          // mostly 20–60 ms, now and then a long one
+          const r = rng();
+          nextPost = now + (r < 0.1 ? 0.11 + 0.055 * rng() : r < 0.2 ? 0.011 : 0.02 + 0.04 * rng());
+        }
+        const shown = sm.show(f.prev, f.curr, f.alpha, now);
+        expect(shown.time).toBeLessThanOrEqual(f.curr.time + 1e-9);
+        expect(shown.tornado.vMax).toBeCloseTo(20 + 2 * shown.time, 9);
+        if (now > 2 && last) {
+          draws++;
+          const ratio = (shown.time - last.time) / (speed * (now - last.now));
+          worstLo = Math.min(worstLo, ratio);
+          worstHi = Math.max(worstHi, ratio);
+          const recent = Math.max(...gapsSeen.slice(-120));
+          worstLag = Math.max(worstLag, (f.curr.time - shown.time) / (speed * recent));
+        }
+        last = { time: shown.time, now };
+      }
+      expect(draws).toBeGreaterThan(500);
+      expect(worstLo).toBeGreaterThan(0.6);
+      expect(worstHi).toBeLessThan(1.4);
+      expect(worstLag).toBeLessThan(2.5);
+    }
+  });
+});
+
+describe("Spec 06 v1.28 — what the vortices and the dust show", () => {
+  test("REND-20: a tube's edge is as soft as the funnel's, so a tube inside the funnel never covers more than it; a dead vortex draws nothing past the funnel (v1.28)", async () => {
+    const { funnelCover, tubeCover } = await import("../../src/render/funnelAir");
+    const { createRng } = await import("../../src/core/math/rng");
+    const rng = createRng(3);
+    // any tube inside the funnel (orbit + rk ≤ r), any point, any roughening: no more cover than the funnel's
+    for (let k = 0; k < 20000; k++) {
+      const r = 50 + 400 * rng();
+      const orbit = r * rng();
+      const rk = (r - orbit) * rng();
+      const rough = 0.97 + 0.06 * rng();
+      const ang = 2 * Math.PI * rng();
+      const d = 1.3 * r * rng();
+      const px = d * Math.cos(ang);
+      const pz = d * Math.sin(ang);
+      const dk = Math.hypot(px - orbit, pz);
+      expect(tubeCover(dk, rk, r, rough, orbit)).toBeLessThanOrEqual(funnelCover(d, r, rough) + 1e-12);
+    }
+    // under the funnel's tip (r = 0) it is v1.26's edge: full inside 0.85 of its radius
+    expect(tubeCover(0.8 * 40, 40, 0)).toBe(1);
+    expect(tubeCover(40, 40, 0)).toBe(0);
+    expect(tubeCover(0.925 * 40, 40, 0)).toBeCloseTo(0.5, 9);
+    // a tube standing apart from the funnel keeps its own edge: full inside 0.85 of its radius,
+    // however wide the funnel is at that height
+    for (const r of [60, 207, 400]) {
+      expect(tubeCover(0.8 * 30, 30, r, 1, r + 60)).toBe(1);
+      expect(tubeCover(0.925 * 30, 30, r, 1, r + 60)).toBeCloseTo(0.5, 9);
+      expect(funnelCover(r + 60, r)).toBe(0);
+    }
+    // a living tube pushing past a wide funnel's edge covers more than the funnel there
+    const bulge = { orbit: 280, rk: 60, r: 300 };
+    expect(tubeCover(330 - bulge.orbit, bulge.rk, bulge.r, 1, bulge.orbit)).toBeGreaterThan(funnelCover(330, bulge.r) + 0.05);
+    // the real tubes: a dead vortex's lies inside the drawn funnel at every height, a living one may not
+    const { subvortexState: st } = await import("../../src/core/wind/subvortex");
+    const { tubeInputs, emptyTubes, lowestTubeTip, TUBE_LEVELS } = await import("../../src/render/storm/subvortexTubes");
+    const { stormFunnelProfile } = await import("../../src/render/funnelAir");
+    const b0 = baseState({ vMax: 78, rMax: 350, updraftMax: 40, alpha: 0.6, inflowRatio: 0.5 });
+    const seed = { phase: 0.4, period: new Float64Array(6).fill(1), strengthPhase: new Float64Array(6).fill(Math.PI / 2) };
+    const sv = st(b0, 5, 0, seed)!;
+    const strength = Float64Array.from(sv.strength);
+    strength[2] = 0;
+    const s = { ...b0, subvortices: { ...sv, strength } };
+    const H = 400;
+    const cap = 2 * b0.rMax;
+    const tips: number[] = [];
+    const z0 = Math.min(lowestTubeTip(s, H, b0, cap, tips), H - 1);
+    const fun = new Float32Array(TUBE_LEVELS);
+    stormFunnelProfile(fun, { parent: b0, level: H, lcl: H }, z0, H, cap, true);
+    const t = tubeInputs(s, b0, H, z0, H, 0, true, emptyTubes(), cap, tips);
+    const orbit = sv.orbitRadius;
+    let checked = 0;
+    for (let k = 0; k < TUBE_LEVELS; k++) {
+      const rk = t.radius[2 * TUBE_LEVELS + k]! * 1000;
+      const r = fun[k]! * 1000;
+      if (rk > 0 && r > 0) {
+        checked++;
+        expect(orbit + rk).toBeLessThanOrEqual(r * (1 + 1e-6) + 1e-3);
+      }
+    }
+    expect(checked).toBeGreaterThan(5);
+    // a vortex's tube lowers as it strengthens and draws back up as it decays
+    const { tubeTip } = await import("../../src/render/storm/subvortexTubes");
+    let prevTip = Infinity;
+    let fell = false;
+    for (const a of [0, 0.3, 0.5, 0.7, 0.85, 1]) {
+      const st2 = Float64Array.from(sv.strength);
+      st2[1] = a;
+      const tip = tubeTip({ ...b0, subvortices: { ...sv, strength: st2 } }, 1, H, b0, cap);
+      expect(tip).toBeLessThanOrEqual(prevTip);
+      if (tip < prevTip - 1) fell = true;
+      prevTip = tip;
+    }
+    expect(fell).toBe(true);
+  });
+
+  test("REND-31: the ground dust layer is the saltation flux of the scouring wind, from its table to within 0.1, thinning out by 3.2·R_max (v1.28)", async () => {
+    const { dustFlux, groundDustTable, groundDustAt } = await import("../../src/render/funnelAir");
+    const { RENDER: RC } = await import("../../src/config/render");
+    const ut = RC.dustLiftSpeed;
+    expect(dustFlux(0)).toBe(0);
+    expect(dustFlux(ut)).toBe(0);
+    expect(dustFlux(ut + 1e-6)).toBeGreaterThan(0);
+    expect(dustFlux(50)).toBeGreaterThanOrEqual(0.5); // the scour onset (Spec 07)
+    expect(dustFlux(ut + RC.dustRamp)).toBeCloseTo(1, 12);
+    expect(dustFlux(90)).toBe(1);
+    for (let u = 0; u < 80; u += 0.5) expect(dustFlux(u + 0.5)).toBeGreaterThanOrEqual(dustFlux(u));
+    // F(u) = u·(u² − u_t²), relative to full strength's
+    const F = (u: number) => u * (u * u - ut * ut);
+    expect(dustFlux(40)).toBeCloseTo(F(40) / F(ut + RC.dustRamp), 12);
+    // the table, in a storm frame turned 0.7 rad, for a moving EF5-like tornado
+    const s = baseState({ vMax: 78, rMax: 350, updraftMax: 40, velocity: { x: 12, z: -12 } });
+    const { radii, bearings, reach, fadeStart, fadeEnd } = RC.groundDust;
+    const table = groundDustTable(s, "open", 0.7, new Float32Array(radii * bearings));
+    const c = Math.cos(0.7);
+    const sn = Math.sin(0.7);
+    const { createRng } = await import("../../src/core/math/rng");
+    const rng = createRng(9);
+    let worst = 0;
+    let scouring = 0;
+    for (let k = 0; k < 4000; k++) {
+      const r = fadeEnd * 1.1 * s.rMax * Math.sqrt(rng());
+      const a = 2 * Math.PI * rng();
+      const x = r * Math.cos(a);
+      const z = r * Math.sin(a);
+      const w = windAt({ x: s.center.x + x, y: 3, z: s.center.z + z }, s, "open");
+      const u = Math.hypot(w.x, w.z);
+      const got = groundDustAt(x * c + z * sn, x * sn - z * c, s.rMax, table);
+      expect(got).toBeGreaterThanOrEqual(0);
+      expect(got).toBeLessThanOrEqual(1);
+      if (r <= fadeStart * s.rMax) {
+        worst = Math.max(worst, Math.abs(got - dustFlux(u)));
+        if (u >= 50) {
+          scouring++;
+          expect(got).toBeGreaterThanOrEqual(0.4);
+        }
+      } else if (r >= fadeEnd * s.rMax) expect(got).toBe(0);
+      else expect(got).toBeLessThanOrEqual(dustFlux(u) + 0.1);
+    }
+    expect(worst).toBeLessThan(0.1);
+    expect(scouring).toBeGreaterThan(200);
+    // the table reaches reach·R_max: its outer ring is read there
+    expect(reach).toBeGreaterThan(fadeStart);
+  });
+});
+
 describe("Spec 06 v1.26 — a clean descent", () => {
   test("REND-27: the debris column rises with the dust's strength, meeting the funnel's tip at full strength", async () => {
     const { debrisTop } = await import("../../src/render/funnelAir");

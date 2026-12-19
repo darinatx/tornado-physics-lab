@@ -139,6 +139,93 @@ export function dustStrength(u: number): number {
   return Math.min(1, Math.max(0, (u - RENDER.dustLiftSpeed) / RENDER.dustRamp));
 }
 
+/** REND-31: the ground dust layer's density 0..1 for a ground wind u (m/s): the saltation flux
+ *  F(u) = u·(u² − u_t²) (Owen 1964; White 1979: the flux grows as the friction speed cubed above
+ *  the threshold) relative to its value at full strength, u_t + dustRamp. */
+export function dustFlux(u: number): number {
+  const ut = RENDER.dustLiftSpeed;
+  if (!(u > ut)) return 0;
+  const uf = ut + RENDER.dustRamp;
+  return Math.min(1, (u * (u * u - ut * ut)) / (uf * (uf * uf - ut * ut)));
+}
+
+/**
+ * REND-31: fill `out` (radii × bearings, radius-major) with the ground wind (m/s) the dust layer
+ * is lifted by at the table's points: the wind at 3 m with the tornado's translation and the
+ * storm's wind (the wind that scours), without the suction vortices'. The bearings are in the
+ * storm frame turned `heading` (as `tubeInputs`): bearing φ is (e, n) = (cos φ, sin φ). (The
+ * wind, not the flux, is read between the points: the flux is steep and saturates.)
+ */
+export function groundDustTable(s: TornadoState, terrain: Terrain, heading: number, out: Float32Array): Float32Array {
+  const { radii, bearings, reach } = RENDER.groundDust;
+  const { subvortices: _sv, ...rest } = s;
+  const c = Math.cos(heading);
+  const sn = Math.sin(heading);
+  for (let j = 0; j < bearings; j++) {
+    const phi = (2 * Math.PI * j) / bearings;
+    const e = Math.cos(phi);
+    const n = Math.sin(phi);
+    // the storm frame's (e, n) back to the world's (x, z): the inverse of e = x·c + z·s, n = x·s − z·c
+    const ux = e * c + n * sn;
+    const uz = e * sn - n * c;
+    for (let i = 0; i < radii; i++) {
+      const r = (i / (radii - 1)) * reach * s.rMax;
+      const w = windAt({ x: s.center.x + r * ux, y: 3, z: s.center.z + r * uz }, rest, terrain);
+      out[i * bearings + j] = Math.hypot(w.x, w.z);
+    }
+  }
+  return out;
+}
+
+/** REND-31: the ground dust layer's density at (e, n) m from the axis in the storm frame: the flux
+ *  of the table's wind there (bilinear in distance and bearing), thinning out from
+ *  fadeStart·R_max to fadeEnd·R_max. The storm shader's `groundDust` is this. */
+export function groundDustAt(e: number, n: number, rMax: number, table: Float32Array): number {
+  const { radii, bearings, reach, fadeStart, fadeEnd } = RENDER.groundDust;
+  const d = Math.hypot(e, n);
+  const fr = (d / (reach * rMax)) * (radii - 1);
+  if (!(fr < radii - 1) || d >= fadeEnd * rMax) return 0;
+  const i = Math.floor(fr);
+  const ti = fr - i;
+  let fa = (Math.atan2(n, e) / (2 * Math.PI)) * bearings;
+  if (fa < 0) fa += bearings;
+  const j = Math.min(Math.floor(fa), bearings - 1);
+  const tj = fa - j;
+  const j1 = j + 1 >= bearings ? 0 : j + 1;
+  const at = (ii: number, jj: number) => table[ii * bearings + jj]!;
+  const a = at(i, j) + (at(i, j1) - at(i, j)) * tj;
+  const b = at(i + 1, j) + (at(i + 1, j1) - at(i + 1, j)) * tj;
+  const u = Math.min(Math.max((d / rMax - fadeStart) / (fadeEnd - fadeStart), 0), 1);
+  return dustFlux(a + (b - a) * ti) * (1 - u * u * (3 - 2 * u));
+}
+
+/** REND-20 (v1.28): the storm view's condensation cover 0..1 at distance d from a funnel of radius
+ *  r (the shader's edge: full inside 1 − funnelEdge of it, none outside it; `rough`: the edge's
+ *  roughening, ×1 ± 3 %). The shader's `cond` is this. */
+export function funnelCover(d: number, r: number, rough = 1): number {
+  const edge = r * rough;
+  return 1 - smoothstepRange(edge * (1 - RENDER.funnelEdge), edge, d);
+}
+
+/** REND-20 (v1.28): a suction vortex's tube cover at distance dk from its centre, radius rk, its
+ *  centre `orbit` from the axis, where the funnel's radius is r: where the tube lies inside the
+ *  funnel its edge is as soft as the funnel's (funnelEdge of the funnel's radius, in metres) and
+ *  roughened by as much, so it never covers more than the funnel does; where it stands apart from
+ *  the funnel, as soft as its own (funnelEdge of its radius); in between, as much as it overlaps.
+ *  The shader's tube `cond` is this. */
+export function tubeCover(dk: number, rk: number, r: number, rough = 1, orbit = 0): number {
+  if (!(rk > 0)) return 0;
+  const inside = Math.min(Math.max((r - (orbit - rk)) / (2 * rk), 0), 1);
+  const w = rk + (Math.max(r, rk) - rk) * inside;
+  const edge = rk + (rough - 1) * w;
+  return 1 - smoothstepRange(edge - RENDER.funnelEdge * w * rough, edge, dk);
+}
+
+function smoothstepRange(a: number, b: number, x: number): number {
+  const u = Math.min(Math.max((x - a) / (b - a), 0), 1);
+  return u * u * (3 - 2 * u);
+}
+
 /** REND-27: the debris column's top (m): a low skirt (0.12·R_max) as dust starts to lift, rising
  *  with the strength while the funnel lowers into it, at full strength 80 m into the funnel's tip
  *  or up to R_max (the core's updraft lofts debris about the core's width before it is flung

@@ -36,6 +36,14 @@ export const RENDER = {
   /** Ground wind above dustLiftSpeed that gives the debris cloud its full strength (m/s): the
    *  storm view's ramp since Spec 11, now on the ground wind (Spec 06 v1.24). */
   dustRamp: 35,
+  /** REND-31 (Spec 06 v1.28): the storm view's ground dust layer, read from a table of the ground
+   *  wind at `radii` distances from the axis (0 to `reach`·R_max, evenly) and `bearings` bearings;
+   *  it thins out from `fadeStart`·R_max to `fadeEnd`·R_max, inside the tornado grid's 3.3·R_max. */
+  groundDust: { radii: 8, bearings: 12, reach: 3, fadeStart: 2.5, fadeEnd: 3.2, share: 0.35 },
+  // (share: the layer's density at full flux, as a share of the debris column's: spread through
+  //  the inflow layer rather than converged into the core, the same flux is more dilute)
+  /** The softness of the condensation funnel's edge, as a share of its radius (REND-20, v1.26). */
+  funnelEdge: 0.15,
   /** Dew-point depression of the air flowing into the tornado (°C), the Display setting "Inflow
    *  humidity" (Spec 06 v1.24): rain-cooled inflow near tornadoes is typically 1–3 °C
    *  (Markowski, Straka & Rasmussen 2002, MWR 130). */

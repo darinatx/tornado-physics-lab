@@ -14,6 +14,11 @@
 import { BAND_CURL, BAND_R0 } from "../../core/storm";
 import { CHECK_GLSL } from "./checker";
 import { TUBE_LEVELS, TUBE_MAX } from "./subvortexTubes";
+import { RENDER } from "../../config/render";
+
+const GD = RENDER.groundDust;
+const GD_N = GD.radii * GD.bearings;
+const f1 = (x: number) => (Number.isInteger(x) ? x.toFixed(1) : String(x));
 
 export const GRID = { e0: -30, e1: 90, n0: -30, n1: 60, htop: 15, nx: 240, ny: 180, nh: 80 };
 /**
@@ -362,6 +367,35 @@ const TOR_FUNCS = /* glsl */ `
   uniform vec4 uTorA; // base e, base n (km), top height (km, inside the wall cloud), rope-out 0..1
   uniform vec4 uTorB; // r0, rTop (km), condensation reach 0..1, on
   uniform vec4 uTorC; // debris-cloud radius scale R (km), debris column top (km), dust strength, (unused)
+  // REND-31: the ground wind (m/s) at ${GD.radii} distances (0 to ${GD.reach}·R) × ${GD.bearings} bearings, radius-major
+  uniform vec4 uGDust[${GD_N / 4}];
+  uniform vec2 uGDustK; // R (km), the dust layer's depth (the inflow depth, km); 0: none
+  float gdU(int idx) {
+    vec4 v = uGDust[idx / 4];
+    int c = idx - 4 * (idx / 4);
+    return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
+  }
+  // REND-31 (groundDustAt): the saltation flux of the table's wind, thinning out toward the grid's edge
+  float groundDust(vec2 rel) {
+    float R = uGDustK.x;
+    float d = length(rel);
+    float fr = d / (${f1(GD.reach)} * R) * ${f1(GD.radii - 1)};
+    if (fr >= ${f1(GD.radii - 1)} || d >= ${f1(GD.fadeEnd)} * R) return 0.0;
+    int i = int(floor(fr));
+    float ti = fr - float(i);
+    float fa = atan(rel.y, rel.x) / 6.2831853 * ${f1(GD.bearings)};
+    if (fa < 0.0) fa += ${f1(GD.bearings)};
+    int j = int(min(floor(fa), ${f1(GD.bearings - 1)}));
+    float tj = fa - float(j);
+    int j1 = j + 1 >= ${GD.bearings} ? 0 : j + 1;
+    float a = mix(gdU(i * ${GD.bearings} + j), gdU(i * ${GD.bearings} + j1), tj);
+    float b = mix(gdU((i + 1) * ${GD.bearings} + j), gdU((i + 1) * ${GD.bearings} + j1), tj);
+    float u = mix(a, b, ti);
+    const float UT = ${f1(RENDER.dustLiftSpeed)}, UF = ${f1(RENDER.dustLiftSpeed + RENDER.dustRamp)};
+    if (u <= UT) return 0.0;
+    float flux = min(1.0, u * (u * u - UT * UT) / (UF * (UF * UF - UT * UT)));
+    return flux * (1.0 - smoothstep(${f1(GD.fadeStart)} * R, ${f1(GD.fadeEnd)} * R, d));
+  }
   // Suction vortices (Spec 06 v1.22, REND-20), from the sim: how many, r_c (km), per vortex its
   // centre from the axis (e, n km), dust strength and dust top (km), and its tube's radius (km)
   // at the funnel's heights, 24 per vortex, packed four to a vec4
@@ -427,11 +461,12 @@ const TOR_FUNCS = /* glsl */ `
     // none outside it, the outline roughened by the fine wisps by at most 3 %. (Billow erosion and
     // billow-by-billow relief made it lumpy cauliflower cloud.)
     float edgeR = 1.0 + (nd - 0.5) * 0.06;
-    float cond = 1.0 - smoothstep(0.85, 1.0, d / (r * edgeR));
+    float cond = 1.0 - smoothstep(${f1(1 - RENDER.funnelEdge)}, 1.0, d / (r * edgeR)); // (funnelCover)
     // relief: the spiral bands, gently lit and shadowed
     float relief = clamp(0.95 + (n - 0.5) * 0.5, 0.75, 1.15);
     float edge = 1.0 - uTorB.z; // descending tip, ragged
-    cond *= smoothstep(edge, edge + 0.04, y + (nd - 0.5) * 0.08);
+    float tipF = smoothstep(edge, edge + 0.04, y + (nd - 0.5) * 0.08);
+    cond *= tipF;
     // REND-28: it ends in the wall cloud, fading out over the metres above its base
     if (uFunZ.z > uFunZ.y + 1e-4) cond *= 1.0 - smoothstep(uFunZ.y, uFunZ.z, h);
 
@@ -467,6 +502,21 @@ const TOR_FUNCS = /* glsl */ `
         dust = max(dust, uTorC.z * sk * (0.2 + 0.6 * bilD));
       }
     }
+    // REND-31: the ground dust layer: dust the ground wind lifts round the tornado (the saltation
+    // flux of the wind that scours), carried in the inflow layer. Spread through that layer it is
+    // a third as dense as the converging column for the same flux; it is mixed higher where the
+    // wind is stronger (up to 1.7 inflow depths at full flux, a third of one where it starts) and
+    // broken by billows; it merges into the debris column toward the core.
+    if (uGDustK.y > 0.0 && h < uGDustK.y * 2.4) {
+      vec2 relG = en - torAxis(0.0);
+      float g = groundDust(relG);
+      if (g > 0.0) {
+        float bl = texture(tNoise, vec3(relr.x, h - uTime * 0.03, relr.y) * 3.0).r;
+        float topG = uGDustK.y * (0.3 + 1.4 * g) * (0.55 + 0.9 * bl);
+        float brk = smoothstep(0.25, 0.75, 0.25 + 0.6 * bl + 0.3 * g);
+        dust = max(dust, ${f1(RENDER.groundDust.share)} * g * brk * (1.0 - smoothstep(0.15 * topG, topG, h)));
+      }
+    }
     // Suction vortices (REND-20): each its own condensation tube, its radius at each height from
     // the sim's condensation rule (the parent's deficit plus its own), as the funnel's edge; and
     // a dust whirl at its foot rising to meet it
@@ -485,7 +535,15 @@ const TOR_FUNCS = /* glsl */ `
         vec4 sk = uSub[k];
         float dk = length(relT - sk.xy);
         float rk = mix(subR(k * ${TUBE_LEVELS} + j), subR(k * ${TUBE_LEVELS} + j + 1), fj);
-        if (inProf && rk > 0.0) cond = max(cond, 1.0 - smoothstep(0.85, 1.0, dk / (rk * edgeR))); // as the funnel's edge (v1.26)
+        // as the funnel's edge (v1.28, tubeCover): inside the funnel as soft as it in metres, so a
+        // tube there adds nothing and only what a living vortex pushes past it shows; standing
+        // apart from it, as soft as its own; in between, as much as it overlaps
+        if (inProf && rk > 0.0) {
+          float ink = clamp((r - (length(sk.xy) - rk)) / (2.0 * rk), 0.0, 1.0);
+          float wk = rk + (max(r, rk) - rk) * ink;
+          float ek = rk + (edgeR - 1.0) * wk;
+          cond = max(cond, (1.0 - smoothstep(ek - ${f1(RENDER.funnelEdge)} * wk * edgeR, ek, dk)) * tipF);
+        }
         if (sk.z > 0.0 && h < sk.w * 1.4) {
           float hw = h / max(sk.w, 1e-3);
           float rw = 1.5 * uSubRc * (1.0 + 0.5 * hw);

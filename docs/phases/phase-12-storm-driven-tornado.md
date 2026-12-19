@@ -455,6 +455,30 @@ doesn't apply; the user asked for no long benchmark runs.
   different set in each frame. Cost (`bench:ab` vs 27d9e17, 2 runs, M5, load 2–6): EF4 town
   5.24 vs 5.27 ms/step (−0%), detail-core 15.61 vs 15.54 (+0%); no section over 10%. The
   detail zone's 10.5 of 4 ms was already over budget before this change.
+- **What the vortices and the dust show (user: "are the vortices actually coming and going? …
+  they jitter back and forth"; "damage on the sides … but no dust cloud over there"; "the
+  vortices should have some condensation funnel that shows and goes"; Spec 06 v1.28,
+  REND-20/26/31, decision 14):** measured in the app first.
+  - Every tube, alive or dead, drew a sharp line in the funnel's soft rim (its edge was soft
+    over 15 % of its own radius, the funnel's over 15 % of the funnel's), and a reborn vortex's
+    line jumped 5–9° to its new place. A tube's edge is now as soft as the funnel's (in metres)
+    where it lies inside the funnel, its own where it stands apart: a dead vortex draws nothing,
+    a living one only what it pushes past the funnel.
+  - The playback clock stalled on 7 % of draws at 1× and then lurched (steps 0 to 3.8× the
+    median): it now runs behind the largest recent gap between frames at the rate measured over
+    a second, correcting by at most a quarter of it. The old clock fails the new test.
+  - The EF5's ground wind reaches the scour onset 2.5·R_max out on its right flank, where no
+    dust was drawn: a ground dust layer from the saltation flux of the same wind (table of 96
+    samples per frame, 0.06 ms), a third as dense as the column, deeper where the wind is
+    stronger.
+  - Physics of the vortices' condensation: each one's own pressure drop is 400–900 Pa against
+    6–9 kPa needed near the ground, so it extends the funnel locally: in the EF5's wedge the
+    ring (308 m) is inside the funnel (361 m) and hidden, as in real wedges; on the EF4 a strong
+    vortex's tube hangs to ~100 m on the flank and lowers as it strengthens. Drawing the lower
+    funnel at its true width (fourth-power easing) let full-strength EF4 tubes reach the ground
+    but made a wide wedge a fat bulb, so it was dropped.
+  - Cost: render-only (no sim change), so no bench:ab; frame check EF5 at 1.6 km: median
+    14.5 ms, 95th percentile 33.8 ms.
 
 ## Retro and simplifications
 

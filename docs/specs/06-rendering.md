@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.27) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.28) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -284,7 +284,15 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   orbit + ρ from the axis, plus the vortex's own at ρ) reaches the condensation deficit, at most
   4·r_c; in the storm view the parent's deficit is read through the drawn funnel's easing
   (REND-28) as a radial stretch √(1 + (r_c / r_cap)²), so where the parent alone condenses past
-  a tube's outer edge, the tube lies inside the drawn funnel.
+  a tube's outer edge, the tube lies inside the drawn funnel. *(v1.28)* In the storm view a
+  tube's edge, where the tube lies inside the funnel, is as soft as the funnel's at that height:
+  the same width in metres (15 % of the funnel's radius) and the same roughening, so a tube adds
+  to the drawn cloud only where it reaches past the funnel: a dead vortex's tube, or one the
+  parent alone would condense, draws nothing beyond the funnel's own density at any point.
+  Where a tube stands apart from the funnel its edge is its own (15 % of its radius); in
+  between, as soft as its share inside the funnel. So a vortex's tube lowers toward the ground
+  as it strengthens and draws back up as it decays, the tip where its own deficit no longer
+  makes up the parent's shortfall.
 - **REND-21** *(v1.22, Phase 12)*: Lofted debris is drawn at any height: aloft pieces (Spec 04
   v3.0) above the cloud base are drawn like flying ones and hidden by the cloud in front of them
   (the storm volume's depth test), and light debris falling out downstream is visible below the
@@ -308,7 +316,11 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   frame and lags it by under 2.5 intervals; its state is the frames' state at that time; it
   changes by under half a frame's change per draw, so no jumps; a reset or a jump of more than
   1 s shows the new frame at once; with a frame at every draw it lags by under 2.5 draws. The
-  storm view is drawn from the same state. *(v1.27)* A suction vortex that is dead in either
+  storm view is drawn from the same state. *(v1.28)* The drawn time runs steadily: with frames
+  arriving 11–165 ms apart (as the app's worker posts them) and carrying uneven sim time, once
+  settled (2 s) each draw's step is within 0.6–1.4 of the sim's rate times the draw interval,
+  never 0 while the sim runs, and the drawn time stays under 2.5 of the largest recent gap
+  behind the newest frame. *(v1.27)* A suction vortex that is dead in either
   frame (strength 0, Spec 01 v3.3) takes the living frame's angle rather than one between: it
   forms at its new place instead of sweeping round the ring from where its last life died.
 - **REND-22** *(v1.24)*: The storm view's funnel profile puts the tip at `funnelBottom`'s
@@ -325,6 +337,16 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   ground wind u at 3 m around the core (v1.26: the vortex's own, without translation or storm
   wind, so neither changes it): none for a tornado whose ground wind stays under u_t, more for
   a stronger one; both views take it from the same function.
+- **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
+  the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
+  ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
+  F(u) = u·(u² − u_t²) for u > u_t (the saltation flux law), for the wind at 3 m with the
+  tornado's translation and the storm's wind (the wind that scours, Spec 07), without the
+  suction vortices' (their whirls carry those): 0 under u_t, at least 0.5 wherever that wind
+  reaches the scour onset (50 m/s), 1 from 60 m/s. It is read from a table of that wind at 8
+  radii (0 to 3·R_max) and 12 bearings, to within 0.1 of the rule between them, and stands
+  the inflow depth δ high, thinning upward and broken by the debris cloud's billows; it ends
+  by 3.2·R_max (the tornado grid's edge).
 - **REND-25** *(v1.24)*: Each suction vortex's tube trails its foot: at height z its centre is
   the foot's position turned back about the axis by Ω·z / W_max (the updraft carries the tube up
   while the foot orbits), in both views; the storm-off view draws each vortex's dust whirl at
@@ -345,6 +367,11 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   the swirl there would give, and capped where it joins the cloud). The debris cloud's shape
   (width and top) is a drawing rule scaled by the dust-lifting strength, not computed from
   particle loft. A tube's trail is the updraft's at W_max, the same at every height.
+- *(v1.28)* The ground dust layer (REND-31) is the local flux, not dust carried: dust lifted
+  upwind and blown in is not added, and its depth is the inflow depth everywhere. It ends at
+  3.2·R_max, the tornado grid's edge: past it the flux of a violent tornado's flank winds is
+  under ~0.4 of full and falling, so the layer thins out there rather than ending at its
+  physical edge.
 - Tracers are massless dust. Inertial debris is Spec 04.
 - No buildings in Phase 1.
 - Visual checks (does it look right, frame rate) are demo checklist items, not unit tests.
@@ -432,8 +459,32 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    tubes (more condensate where the deficit is deeper) were tried and dropped: lit by a low sun
    they glowed like white pillars. Cost: one texture fetch fewer per funnel sample; a tube-tip search per vortex per frame on
    the CPU.
+14. **What the vortices and the dust show (v1.28):** found by the user (the vortices didn't seem
+   to come and go, and jittered; the EF5's scoured flanks had no dust). Measured in the app: a
+   tube's edge was soft over 15 % of its own radius and the funnel's over 15 % of its, so every
+   tube inside the funnel, alive or dead, drew a sharp line in the funnel's soft rim, and a
+   reborn vortex's line jumped to its new place; matching the funnel's softness in metres makes
+   a tube show only where the vortex's own deficit reaches past the funnel. In a grounded wedge
+   the vortices circle inside the condensation (308 m in a 361 m funnel at the EF5 preset), as
+   in real wedges, so they show while the funnel is narrower than their ring and as dust whirls
+   below it. The jitter was also the playback clock: it ran 1.5 mean gaps behind and was pulled
+   10 % of its error per draw, so a late frame stalled it and the pull then lurched it (steps 0
+   to 3.8× the median at 1×); it now runs behind the largest recent gap, at the rate measured
+   over a second of frames, correcting by at most a quarter of that rate. The dust: the column
+   is drawn about R_max wide, but the EF5's ground wind reaches the scour onset 2.5·R_max out on
+   its right flank. The saltation flux law (Owen 1964; White 1979), on the same wind the scour
+   uses, puts dust where the ground scours, thick where the wind is strongest and thinning
+   outward, in the inflow layer it is carried in. Cost: 96 wind samples per frame on the CPU
+   (0.06 ms) and a table read per dust sample in the shader. Tried and dropped: easing the
+   funnel as r_c / (1 + (r_c / r_cap)⁴)^¼, which draws the lower funnel at its condensation's
+   width (the square's draws it 10–15 % narrower) and so lets a full-strength EF4 vortex's tube
+   reach the ground, but it drew a wide wedge as a fat bulb over most of its height.
 
 ## Changelog
+
+- v1.28 (2026-12-19, Phase 12): a tube's edge as soft as the funnel's (REND-20), so dead vortices
+  draw nothing; steady playback between the sim's frames (REND-26); the ground dust layer from
+  the saltation flux law on the scouring wind (REND-31, decision 14). Approved.
 
 - v1.27 (2026-12-19, Phase 12): suction vortices that live and die (Spec 01 v3.3): a vortex's
   dust whirl × its strength (REND-27); a reborn vortex takes its new place between frames
