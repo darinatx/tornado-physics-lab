@@ -510,7 +510,10 @@ doesn't apply; the user asked for no long benchmark runs.
   ground drew one brown. Now the soil darkens with the dose up to the bare dose (40%). From
   above, the core's middle is darkest and the loops add darker bands to it; they don't stand out
   as clean loops. Crop shredding toward straw was tried for the loops beside the core and
-  dropped: the cells' ±20% strength patches drew blotches. Cost: none.
+  dropped: the cells' ±20% strength patches drew blotches. Lay-direction shading (mowing
+  stripes, lighter lying away from the viewer and the sun) was tried next at 20% and 40% and
+  dropped: in the app, A/B against it off, the loops did not show (a loop's edge turns the lay
+  14–70°, mostly near the sun's direction here, a few percent of brightness). Cost: none.
 
 ## Retro and simplifications
 

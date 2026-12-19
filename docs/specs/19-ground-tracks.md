@@ -261,7 +261,12 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    so the loops add darker bands on that gradient rather than standing out on their own. Tried
    and not taken: drawing crops past their snapping threshold toward straw (shredded) up to 1.4
    times it, for the loops beside the core: the cells' ±20% strength patches (~24 m) are as large
-   as a vortex's extra wind, so it drew blotches, not loops. Cost: none (the texel's soil channel
+   as a vortex's extra wind, so it drew blotches, not loops. Also tried and not taken: drawing
+   flattened vegetation lighter lying away from the viewer and the sun and darker lying toward
+   them (mowing stripes), up to 20% and then 40%: at a loop's edge the lay turns only 14–70°,
+   and in this scene mostly near the sun's own direction, so the change was a few percent, below
+   the track's 4–6 m mottle and the 125 m field patchwork; in the app the loops did not show at
+   either strength. Cost: none (the texel's soil channel
    carries the dose's position on the same log scale, and the shader derives both the soil
    amount and the darkening from it).
 
