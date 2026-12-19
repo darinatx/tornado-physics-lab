@@ -485,6 +485,17 @@ doesn't apply; the user asked for no long benchmark runs.
   mean (0.31–0.45 of the peak), Spencer 1998's 20–30 m/s on 85–95 m/s (0.16–0.29). The model's
   0.21–0.35 lies between them; the orbit speed and the core size match too. No change: raising
   the share to make separate condensation funnels isn't supported by the measurements.
+- **The tubes under the funnel's easing (user: "yes, try it"; Spec 06 v1.29, REND-20, decision
+  15):** a full-strength EF4 vortex's condensation reaches the ground (31 m wide there), but the
+  drawing read the parent's deficit at k = √(1 + (r_c / r_cap)²) times a tube's distance, moving
+  the vortex outward where the parent is weaker: at 0.6–0.8 strength its tube started 100–150 m
+  up, at full strength an 11 m sliver stood apart from the funnel. Now the tubes are drawn as
+  the funnel is, centre and radius at 1/k of the rule's: at 0.6–1 strength a tube reaches the
+  ground 25–43 m past the drawn funnel's edge and draws back as the vortex dies; a dead vortex's
+  still lies inside the funnel. Its dust whirl moves with it. In the app, side-on to a vortex at
+  0.78: the funnel's foot bulges about 35 m on that side down to the ground. Cost: 24 scales a
+  frame and fewer funnel-radius solves (the tips need none); frame check EF4 at 1 km: median
+  10.8 ms (95th percentile 65 ms, from the town's debris in view).
 
 ## Retro and simplifications
 

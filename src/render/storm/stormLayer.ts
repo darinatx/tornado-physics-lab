@@ -422,6 +422,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     uSubTwist: { value: 0 },
     uSub: { value: Array.from({ length: TUBE_MAX }, () => new THREE.Vector4()) },
     uSubR4: { value: Array.from({ length: (TUBE_MAX * TUBE_LEVELS) / 4 }, () => new THREE.Vector4()) },
+    uSubE4: { value: Array.from({ length: TUBE_LEVELS / 4 }, () => new THREE.Vector4(1, 1, 1, 1)) },
     // the ground dust layer (REND-31; funnelAir.ts groundDustTable)
     uGDust: { value: Array.from({ length: (RENDER.groundDust.radii * RENDER.groundDust.bearings) / 4 }, () => new THREE.Vector4()) },
     uGDustK: { value: new THREE.Vector2() },
@@ -1029,7 +1030,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       // up to the condensation level, the last at it exactly (the flare's steep end); the shader
       // carries it on into the wall cloud
       const z1 = air.level;
-      const z0 = Math.min(bottom, on ? lowestTubeTip(tor, air.level, fs, cap, tubeTips) : Infinity, z1 - 1);
+      const z0 = Math.min(bottom, on ? lowestTubeTip(tor, air.level, fs, tubeTips) : Infinity, z1 - 1);
       stormFunnelProfile(TOR.uFunR.value, air, z0, z1, cap, on);
       TOR.uFunZ.value.set(z0 / 1000, z1 / 1000, (inflow ? z1 + RENDER.funnelJoin : z1) / 1000);
       let rMin = 1e9;
@@ -1065,6 +1066,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       TOR.uSubTwist.value = tubes.twist;
       for (let i = 0; i < TUBE_MAX; i++) TOR.uSub.value[i]!.fromArray(tubes.sub, 4 * i);
       for (let i = 0; i < TOR.uSubR4.value.length; i++) TOR.uSubR4.value[i]!.fromArray(tubes.radius, 4 * i);
+      for (let i = 0; i < TOR.uSubE4.value.length; i++) TOR.uSubE4.value[i]!.fromArray(tubes.scale, 4 * i);
       TOR.uSpin.value = (tor.rotation * tor.vMax) / R;
       funnelInfo = `funnel tip ${Math.round(bottom)} m · Δp ${(centralDeficit({ ...tor, vMax: tor.vMax * tor.overshoot }) / 1000).toFixed(1)} kPa · inflow condenses ${Math.round(air.lcl)} m · base ${Math.round(H)} m`;
 

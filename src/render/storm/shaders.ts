@@ -409,6 +409,14 @@ const TOR_FUNCS = /* glsl */ `
     int c = idx - 4 * (idx / 4);
     return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
   }
+  // v1.29 (REND-20): e at the funnel's heights, the drawn funnel's radius over its condensation's:
+  // the tubes and their whirls are drawn at e of the vortices' distance from the axis
+  uniform vec4 uSubE4[${TUBE_LEVELS / 4}];
+  float subE(int j) {
+    vec4 v = uSubE4[j / 4];
+    int c = j - 4 * (j / 4);
+    return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
+  }
   uniform float uSpin;  // rad per storm second
   uniform float uFunMode; // 1: radius profile from the sim's condensation physics (uFunR)
   uniform float uFunR[24]; // km, at heights z0 + (z1 − z0)·(i / 23)² (REND-29)
@@ -530,16 +538,19 @@ const TOR_FUNCS = /* glsl */ `
       float tw = uSubTwist * h;
       float ct = cos(tw), st = sin(tw);
       vec2 relT = vec2(ct * rel.x + st * rel.y, -st * rel.x + ct * rel.y);
+      // under the funnel's easing (v1.29): at e of their distance from the axis
+      float eH = mix(subE(j), subE(j + 1), fj);
       for (int k = 0; k < ${TUBE_MAX}; k++) {
         if (float(k) >= uSubN) break;
         vec4 sk = uSub[k];
-        float dk = length(relT - sk.xy);
+        vec2 ck = sk.xy * eH;
+        float dk = length(relT - ck);
         float rk = mix(subR(k * ${TUBE_LEVELS} + j), subR(k * ${TUBE_LEVELS} + j + 1), fj);
         // as the funnel's edge (v1.28, tubeCover): inside the funnel as soft as it in metres, so a
         // tube there adds nothing and only what a living vortex pushes past it shows; standing
         // apart from it, as soft as its own; in between, as much as it overlaps
         if (inProf && rk > 0.0) {
-          float ink = clamp((r - (length(sk.xy) - rk)) / (2.0 * rk), 0.0, 1.0);
+          float ink = clamp((r - (length(ck) - rk)) / (2.0 * rk), 0.0, 1.0);
           float wk = rk + (max(r, rk) - rk) * ink;
           float ek = rk + (edgeR - 1.0) * wk;
           cond = max(cond, (1.0 - smoothstep(ek - ${f1(RENDER.funnelEdge)} * wk * edgeR, ek, dk)) * tipF);

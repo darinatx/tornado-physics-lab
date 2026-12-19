@@ -570,8 +570,9 @@ describe("Spec 06 v1.22 — suction-vortex tubes", () => {
       expect([...none.radius].every((v) => v === 0)).toBe(true);
     }
     for (let z = 0; z <= CB; z += 5) expect(funnelRadius(z, zero, CB)).toBe(funnelRadius(z, off, CB));
-    // v1.26: with the drawn funnel's reach, the tubes see the parent's deficit through its easing:
-    // where the parent alone condenses past a tube's outer edge, the tube stays inside the drawn funnel
+    // v1.29: with the drawn funnel's reach, the tubes are drawn under its easing (centre and radius
+    // at e of the rule's): where the parent alone condenses past a tube's outer edge, the tube stays
+    // inside the drawn funnel
     const { tubeStretch } = await import("../../src/render/storm/subvortexTubes");
     const { flareRadius } = await import("../../src/render/funnelAir");
     const { condensationDeficit: need } = await import("../../src/core/wind/condensation");
@@ -584,13 +585,14 @@ describe("Spec 06 v1.22 — suction-vortex tubes", () => {
       for (let j = 0; j < TUBE_LEVELS; j++) {
         const zj = profileHeight(j, TUBE_LEVELS, 0, CB);
         if (zj > H) continue;
-        const k = tubeStretch(zj, parent, H, cap);
-        const r = subvortexTubeRadius(zj, s, i, H, parent, k);
+        const e = 1 / tubeStretch(zj, parent, H, cap);
+        expect(eased.scale[j]!).toBeCloseTo(e, 6);
+        const r = subvortexTubeRadius(zj, s, i, H, parent);
         const got = eased.radius[i * TUBE_LEVELS + j]!;
-        if (!(r === 0 && got <= 0)) expect(got).toBeCloseTo(r / 1000, 6);
-        if (pressureDeficit((sv.orbitRadius + MULTI_VORTEX.taperEnd * sv.coreRadius) * k, parent, zj) >= need(zj, H)) {
+        if (!(r === 0 && got <= 0)) expect(got).toBeCloseTo((e * r) / 1000, 6);
+        if (pressureDeficit(sv.orbitRadius + MULTI_VORTEX.taperEnd * sv.coreRadius, parent, zj) >= need(zj, H)) {
           inside++;
-          expect(sv.orbitRadius + r).toBeLessThanOrEqual(flareRadius(funnelRadius(zj, parent, H), cap) + 1e-6);
+          expect(e * (sv.orbitRadius + r)).toBeLessThanOrEqual(flareRadius(funnelRadius(zj, parent, H), cap) + 1e-6);
         }
       }
     expect(inside).toBeGreaterThan(0);
@@ -1046,7 +1048,7 @@ describe("Spec 06 v1.28 — what the vortices and the dust show", () => {
     const H = 400;
     const cap = 2 * b0.rMax;
     const tips: number[] = [];
-    const z0 = Math.min(lowestTubeTip(s, H, b0, cap, tips), H - 1);
+    const z0 = Math.min(lowestTubeTip(s, H, b0, tips), H - 1);
     const fun = new Float32Array(TUBE_LEVELS);
     stormFunnelProfile(fun, { parent: b0, level: H, lcl: H }, z0, H, cap, true);
     const t = tubeInputs(s, b0, H, z0, H, 0, true, emptyTubes(), cap, tips);
@@ -1057,7 +1059,7 @@ describe("Spec 06 v1.28 — what the vortices and the dust show", () => {
       const r = fun[k]! * 1000;
       if (rk > 0 && r > 0) {
         checked++;
-        expect(orbit + rk).toBeLessThanOrEqual(r * (1 + 1e-6) + 1e-3);
+        expect(orbit * t.scale[k]! + rk).toBeLessThanOrEqual(r * (1 + 1e-6) + 1e-3);
       }
     }
     expect(checked).toBeGreaterThan(5);
@@ -1068,7 +1070,7 @@ describe("Spec 06 v1.28 — what the vortices and the dust show", () => {
     for (const a of [0, 0.3, 0.5, 0.7, 0.85, 1]) {
       const st2 = Float64Array.from(sv.strength);
       st2[1] = a;
-      const tip = tubeTip({ ...b0, subvortices: { ...sv, strength: st2 } }, 1, H, b0, cap);
+      const tip = tubeTip({ ...b0, subvortices: { ...sv, strength: st2 } }, 1, H, b0);
       expect(tip).toBeLessThanOrEqual(prevTip);
       if (tip < prevTip - 1) fell = true;
       prevTip = tip;
@@ -1268,5 +1270,47 @@ describe("Spec 06 v1.26 — a clean descent", () => {
     }
     expect(steps).toBeGreaterThan(200);
     expect(worst).toBeLessThan(0.03 * cap);
+  });
+});
+
+describe("Spec 06 v1.29 — the tubes under the funnel's easing", () => {
+  test("REND-20: a tube is drawn at e of the rule's centre and radius, so a full-strength EF4 vortex's tube reaches the ground where its condensation does (v1.29)", async () => {
+    const { subvortexState: st } = await import("../../src/core/wind/subvortex");
+    const { subvortexCondenses, subvortexTubeRadius, funnelRadius } = await import("../../src/core/wind/condensation");
+    const { tubeInputs, emptyTubes, lowestTubeTip, tubeTip, tubeStretch, TUBE_LEVELS } = await import("../../src/render/storm/subvortexTubes");
+    const { funnelAir, flareRadius, profileHeight } = await import("../../src/render/funnelAir");
+    // the EF4 preset under the storm view's wall cloud (700 m, the inflow at DPD 2), its vortices at
+    // 0.8 of full strength (a life's peak), the funnel's reach 1.3·R_max as the storm view's
+    const b0 = baseState({ vMax: 52, rMax: 300, updraftMax: 30 });
+    const seed = { phase: 0.4, period: new Float64Array(6).fill(1), strengthPhase: new Float64Array(6).fill(Math.PI / 2) };
+    const sv0 = st(b0, 5, 0, seed)!;
+    const s = { ...b0, subvortices: { ...sv0, strength: new Float64Array(sv0.strength.length).fill(0.8) } };
+    const air = funnelAir(s, 700, 2);
+    const H = air.level;
+    const cap = 1.3 * s.rMax;
+    const tips: number[] = [];
+    const z0 = Math.min(funnelBottom(air.parent, H), lowestTubeTip(s, H, air.parent, tips), H - 1);
+    const t = tubeInputs(s, air.parent, H, z0, H, 0.7, true, emptyTubes(), cap, tips);
+    const sv = s.subvortices;
+    let touched = 0;
+    for (let i = 0; i < sv.count; i++) {
+      // its condensation reaches the ground; the drawn tube does too (v1.26's stretch lifted it)
+      expect(subvortexCondenses(0, s, i, H, air.parent)).toBe(true);
+      expect(subvortexCondenses(0, s, i, H, air.parent, tubeStretch(0, air.parent, H, cap))).toBe(false);
+      expect(tubeTip(s, i, H, air.parent)).toBe(0);
+      expect(t.radius[i * TUBE_LEVELS]!).toBeGreaterThan(0);
+      touched++;
+      // at every height: centre and radius at e of the rule's, e the funnel's own easing there
+      for (let j = 0; j < TUBE_LEVELS; j++) {
+        const zj = profileHeight(j, TUBE_LEVELS, z0, H);
+        const rc = funnelRadius(zj, air.parent, H);
+        const e = rc > 0 ? flareRadius(rc, cap) / rc : 1;
+        expect(t.scale[j]!).toBeCloseTo(e, 6);
+        expect(t.radius[i * TUBE_LEVELS + j]!).toBeCloseTo((e * subvortexTubeRadius(zj, s, i, H, air.parent)) / 1000, 6);
+      }
+    }
+    expect(touched).toBe(sv.count);
+    // the funnel is eased at the ground here (drawn 10-20 % narrower), so this is the case that matters
+    expect(t.scale[0]!).toBeLessThan(0.92);
   });
 });

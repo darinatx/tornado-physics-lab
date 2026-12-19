@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.28) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.29) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -282,9 +282,13 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   tubes orbit with the vortices. With multi-vortex mode off, the funnel is drawn as in v1.21.
   *(v1.26)* A tube's radius is where the combined deficit on its outer side (the parent's at
   orbit + ρ from the axis, plus the vortex's own at ρ) reaches the condensation deficit, at most
-  4·r_c; in the storm view the parent's deficit is read through the drawn funnel's easing
-  (REND-28) as a radial stretch √(1 + (r_c / r_cap)²), so where the parent alone condenses past
-  a tube's outer edge, the tube lies inside the drawn funnel. *(v1.28)* In the storm view a
+  4·r_c. *(v1.29, replacing v1.26's radial stretch of the parent's deficit)* In the storm view
+  the tubes are drawn under the drawn funnel's easing (REND-28): at each height the funnel is
+  drawn at e = 1 / √(1 + (r_c / r_cap)²) of its condensation's radius, and each tube's centre
+  and radius at e of the rule's. So a tube reaches as low as its condensation does (the ground,
+  where it does), keeps its place relative to the funnel's edge, and where the parent alone
+  condenses past its outer edge lies inside the drawn funnel; its dust whirl stands under it
+  (at e of the vortex's distance from the axis at each height). *(v1.28)* In the storm view a
   tube's edge, where the tube lies inside the funnel, is as soft as the funnel's at that height:
   the same width in metres (15 % of the funnel's radius) and the same roughening, so a tube adds
   to the drawn cloud only where it reaches past the funnel: a dead vortex's tube, or one the
@@ -480,8 +484,26 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    width (the square's draws it 10–15 % narrower) and so lets a full-strength EF4 vortex's tube
    reach the ground, but it drew a wide wedge as a fat bulb over most of its height.
 
+15. **The tubes under the funnel's easing (v1.29):** checking the suction vortices against
+   mobile radar (Spec 01 v3.3: their strength lies inside the measurements) showed that a
+   full-strength EF4 vortex's own deficit carries its condensation to the ground (31 m wide
+   there), while the drawing started its tube about 100 m up. v1.26 read the parent's deficit at
+   √(1 + (r_c / r_cap)²) times a tube's distance from the axis, to keep a dead vortex's tube inside
+   the eased funnel; but that moved the vortex outward relative to the parent, where the
+   parent's deficit is lower, so a living tube lost the parent's share it stands on. Mapping the
+   whole picture by the funnel's easing instead (centre and radius both at e) keeps every
+   relation the rule gives: a dead vortex's tube inside the funnel, a living one past its edge
+   by as much as the rule pushes it, its tip at the rule's height. Its dust whirl moves with it
+   (e of its distance, 0.85 at the EF4's ground), so the vortex reads as one thing; the ground
+   marks stay at the sim's place. Cost: one scale per profile height (24 a frame, shared by the
+   tubes), and fewer funnel-radius solves than the stretch (the tips need none).
+
 ## Changelog
 
+- v1.29 (2026-12-19, Phase 12): the suction vortices' tubes drawn under the funnel's easing
+  (REND-20): centre and radius at e of the condensation rule's, replacing the radial stretch of
+  the parent's deficit, so a vortex's tube reaches the ground where its condensation does
+  (decision 15).
 - v1.28 (2026-12-19, Phase 12): a tube's edge as soft as the funnel's (REND-20), so dead vortices
   draw nothing; steady playback between the sim's frames (REND-26); the ground dust layer from
   the saltation flux law on the scouring wind (REND-31, decision 14). Approved.
