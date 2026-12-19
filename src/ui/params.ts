@@ -221,6 +221,10 @@ export function createPanel(
     "Tints the ground by how rough it is to the wind (roughness length z₀, weighted over the ground upwind): fields are smooth, the neighborhood rough. Rougher ground slows the wind near the ground. The edge of town shows as a gradient that shifts with the wind direction, and flattened areas fade toward smooth.",
   );
   tip(
+    display.add(state, "peakWind").name("Peak wind").onChange(emit),
+    "Colours the ground the tornado crossed by the strongest wind each 2 m patch felt (at 2 m above the ground), as a damage survey maps the swath. Suction vortices show as curved swaths stronger than the ground beside them. Display only.",
+  );
+  tip(
     display.add(state, "probeHeight", 2, 200, 1).name("Probe height (m)").onChange(emit),
     "Height above the ground where the inspect probe measures. Hover over the ground to inspect; click to pin.",
   );

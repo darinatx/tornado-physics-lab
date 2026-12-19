@@ -10,6 +10,8 @@ export interface PanelState {
   debris: boolean;
   /** Ground roughness tint (Spec 17). */
   roughness: boolean;
+  /** Peak-wind layer over the ground track (Spec 19 v1.3). */
+  peakWind: boolean;
   enlargeDebris: boolean;
   damageColors: boolean;
   brightness: number;
@@ -26,6 +28,7 @@ export const DEFAULT_PANEL_STATE: Readonly<PanelState> = {
   tracers: true,
   debris: true,
   roughness: false,
+  peakWind: false,
   enlargeDebris: false,
   damageColors: false,
   brightness: 1,

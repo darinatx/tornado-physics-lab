@@ -75,6 +75,43 @@ export function soilShade(x: number): { soil: number; dark: number } {
   return { soil: smooth(0, 1, x), dark: TRACK_COLOR.scourDark * smooth(SCOUR_STRIPPED, 1, x) };
 }
 
+/**
+ * The peak-wind layer (Spec 19 v1.3, TERR-27): each cell coloured by its stored peak 2 m wind
+ * (m/s) on a fixed scale, plasma (perceptually ordered, rising in lightness; the roughness
+ * layer's is viridis, so the two can't be mistaken), laid over the ground at `opacity`, fading
+ * out below `min` by `fadeFrom`. Peaks are stored to `encodeMax` in one byte (0.4 m/s steps).
+ */
+export const PEAK_WIND_SCALE = {
+  min: 20,
+  max: 80,
+  fadeFrom: 14,
+  encodeMax: 102,
+  opacity: 0.85,
+  stops: ["#0d0887", "#5302a3", "#8b0aa5", "#b83289", "#db5c68", "#f48849", "#febd2a", "#f0f921"],
+} as const;
+const PEAK_RGB = PEAK_WIND_SCALE.stops.map((h) => new THREE.Color(h));
+
+/** One tile's peak-wind bytes, one per cell: its peak / encodeMax · 255 (0 = no wind recorded). */
+export function peakTexels(t: TrackTile, out = new Uint8Array(t.peak.length)): Uint8Array {
+  const k = 255 / PEAK_WIND_SCALE.encodeMax;
+  for (let c = 0; c < t.peak.length; c++) out[c] = Math.round(Math.min(Math.max(t.peak[c]!, 0), PEAK_WIND_SCALE.encodeMax) * k);
+  return out;
+}
+
+/** The layer's colour for a 2 m peak `v` (m/s), linear RGB; clamped to the scale's ends. */
+export function peakWindColor(v: number, out = new THREE.Color()): THREE.Color {
+  const { min, max } = PEAK_WIND_SCALE;
+  const s = (Math.min(Math.max((v - min) / (max - min), 0), 1)) * (PEAK_RGB.length - 1);
+  const k = Math.min(Math.floor(s), PEAK_RGB.length - 2);
+  return out.copy(PEAK_RGB[k]!).lerp(PEAK_RGB[k + 1]!, s - k);
+}
+
+/** How much the layer covers the ground at a 2 m peak `v` (m/s): its opacity from `min` up,
+ *  fading to none at `fadeFrom` and below (no wind recorded draws nothing). */
+export function peakWindAlpha(v: number): number {
+  return v > 0 ? PEAK_WIND_SCALE.opacity * smooth(PEAK_WIND_SCALE.fadeFrom, PEAK_WIND_SCALE.min, v) : 0;
+}
+
 const ROW = 1024;
 
 export class TrackLayer {
@@ -83,10 +120,14 @@ export class TrackLayer {
     trackIndex: { value: null as unknown as THREE.DataTexture },
     trackRows: { value: 1 },
     trackIdx: { value: new THREE.Vector3(1, 0, TRACK_TILE_M) }, // size, offset, tile size (m)
+    trackPeak: { value: null as unknown as THREE.DataTexture }, // the peak-wind layer's bytes, same rows
+    trackPeakOn: { value: 0 },
   };
   private rows = 0;
   private atlasData = new Uint8Array(0);
   private atlas: THREE.DataTexture;
+  private peakData = new Uint8Array(0);
+  private peak: THREE.DataTexture | null = null;
   private readonly idxSize: number;
   private readonly idxOff: number;
   private readonly idxData: Uint8Array;
@@ -121,7 +162,25 @@ export class TrackLayer {
     this.atlas = t;
     this.uniforms.trackAtlas.value = t;
     this.uniforms.trackRows.value = rows;
+    // The peak-wind layer's bytes, in the same rows.
+    const pd = new Uint8Array(ROW * rows);
+    pd.set(this.peakData.subarray(0, Math.min(this.peakData.length, pd.length)));
+    this.peakData = pd;
+    const p = new THREE.DataTexture(pd, ROW, rows, THREE.RedFormat);
+    p.magFilter = p.minFilter = THREE.NearestFilter;
+    p.needsUpdate = true;
+    this.peak?.dispose();
+    this.peak = p;
+    this.uniforms.trackPeak.value = p;
     return t;
+  }
+
+  /** Show the peak-wind layer (Spec 19 v1.3); its bytes upload only while it is on. */
+  setPeakWind(on: boolean): void {
+    const v = on ? 1 : 0;
+    if (v === this.uniforms.trackPeakOn.value) return;
+    this.uniforms.trackPeakOn.value = v;
+    if (on && this.peak) this.peak.needsUpdate = true;
   }
 
   /** Bring the textures up to date with the track (cheap when nothing changed). */
@@ -142,6 +201,7 @@ export class TrackLayer {
     this.seenVersion = track.version;
     let dirty = false;
     const buf = new Uint8Array(ROW * 4);
+    const pbuf = new Uint8Array(ROW);
     for (const t of track.list) {
       if (this.seen.get(t) === t.version) continue;
       this.seen.set(t, t.version);
@@ -164,9 +224,13 @@ export class TrackLayer {
         }
       }
       this.atlasData.set(trackTexels(t, buf), s * ROW * 4);
+      this.peakData.set(peakTexels(t, pbuf), s * ROW);
       dirty = true;
     }
-    if (dirty) this.atlas.needsUpdate = true;
+    if (dirty) {
+      this.atlas.needsUpdate = true;
+      if (this.uniforms.trackPeakOn.value && this.peak) this.peak.needsUpdate = true;
+    }
   }
 
   /** GLSL for the ground material: tints diffuseColor by the track at world (x, z). */
@@ -175,6 +239,15 @@ uniform sampler2D trackAtlas;
 uniform sampler2D trackIndex;
 uniform float trackRows;
 uniform vec3 trackIdx;
+uniform sampler2D trackPeak;
+uniform float trackPeakOn;
+// The peak-wind layer's scale (Spec 19 v1.3; peakWindColor).
+vec3 peakRamp(float v) {
+  float s = clamp((v - ${PEAK_WIND_SCALE.min.toFixed(1)}) / ${(PEAK_WIND_SCALE.max - PEAK_WIND_SCALE.min).toFixed(1)}, 0.0, 1.0) * ${(PEAK_RGB.length - 1).toFixed(1)};
+  vec3 c = vec3(${hexVec(PEAK_WIND_SCALE.stops[0])});
+${PEAK_WIND_SCALE.stops.slice(1).map((h, i) => `  c = mix(c, vec3(${hexVec(h)}), clamp(s - ${i.toFixed(1)}, 0.0, 1.0));`).join("\n")}
+  return c;
+}
 float trackHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 trackTint(vec3 base, vec2 wxz, float lawn) {
   vec2 tc = floor(wxz / trackIdx.z);
@@ -204,6 +277,11 @@ vec3 trackTint(vec3 base, vec2 wxz, float lawn) {
   float deep = ${TRACK_COLOR.scourDark.toFixed(3)} * smoothstep(${SCOUR_STRIPPED.toFixed(4)}, 1.0, t.a);
   c = mix(c, vec3(${hexVec(TRACK_COLOR.soilColor)}) * (0.9 + 0.2 * trackHash(floor(wxz / 4.0))) * (1.0 - deep), smoothstep(0.0, 1.0, t.a) * 0.95);
   c = mix(c, vec3(${hexVec(TRACK_COLOR.markColor)}), min(t.b * 2.0, ${TRACK_COLOR.markMax.toFixed(2)}));
+  // The peak-wind layer (v1.3; peakWindColor, peakWindAlpha).
+  if (trackPeakOn > 0.5) {
+    float pk = texture2D(trackPeak, vec2(u, (slot + 0.5) / trackRows)).r * ${PEAK_WIND_SCALE.encodeMax.toFixed(1)};
+    c = mix(c, peakRamp(pk), ${PEAK_WIND_SCALE.opacity.toFixed(2)} * smoothstep(${PEAK_WIND_SCALE.fadeFrom.toFixed(1)}, ${PEAK_WIND_SCALE.min.toFixed(1)}, pk));
+  }
   return c;
 }`;
 }

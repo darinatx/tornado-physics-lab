@@ -20,6 +20,7 @@ import { createProbeUI } from "./ui/probe";
 import { computeReadout, mountReadout } from "./ui/readout";
 import "./style.css";
 import { mountRoughnessLegend } from "./ui/roughnessLegend";
+import { mountPeakWindLegend } from "./ui/peakWindLegend";
 import { createWorkerReportControl } from "./ui/report/runControl";
 import type { WorkerReportControl } from "./ui/report/runControl";
 import type { Report } from "./sim/report/report";
@@ -80,6 +81,7 @@ detailStatus.className = "detail-status";
 detailStatus.hidden = true;
 bottomCol.appendChild(detailStatus);
 let roughLegend: ReturnType<typeof mountRoughnessLegend> | null = null;
+let peakLegend: ReturnType<typeof mountPeakWindLegend> | null = null;
 // Storm report (Spec 16): made once the panel exists (it reads the repeat setting).
 let reports: WorkerReportControl | null = null;
 let reportView: ReturnType<typeof showReport> | null = null;
@@ -91,8 +93,9 @@ const openReport = (report: Report | Promise<Report> = reports!.current()) => {
 };
 const panel = createPanel(sim, (state) => {
   view.setFollow(state.follow);
-  view.setLayers({ arrows: state.arrows, funnel: state.funnel, tracers: state.tracers, debris: state.debris, roughness: state.roughness });
+  view.setLayers({ arrows: state.arrows, funnel: state.funnel, tracers: state.tracers, debris: state.debris, roughness: state.roughness, peakWind: state.peakWind });
   roughLegend?.setVisible(state.roughness);
+  peakLegend?.setVisible(state.peakWind);
   view.setDamageColors(state.damageColors);
   view.setDebrisScale(state.enlargeDebris ? 3 : 1);
   view.setBrightness(state.brightness);
@@ -226,6 +229,8 @@ installLayout({
 });
 roughLegend = mountRoughnessLegend(leftCol);
 roughLegend.setVisible(panel.state.roughness);
+peakLegend = mountPeakWindLegend(leftCol);
+peakLegend.setVisible(panel.state.peakWind);
 const recorders = new Map<Building, ReturnType<SimMirror["record"]>>();
 const probe = createProbeUI(app, view, (x, z) => sim.world.buildingAt(x, z), (p) => {
   if (!pickingSpot) return false;

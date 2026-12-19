@@ -3,6 +3,7 @@
  * calibration (TERR-19) is in tests/validation/ground-tracks.test.ts.
  */
 import { describe, expect, test } from "vitest";
+import * as THREE from "three";
 import { TRACK } from "../../src/config/terrain";
 import { z0At, isField } from "../../src/core/terrain/roughness";
 import type { RoughnessField } from "../../src/core/terrain/roughness";
@@ -11,7 +12,8 @@ import { windAt } from "../../src/core/wind/windField";
 import { GroundTrack, TRACK_STATE, scourRate, stateFor } from "../../src/sim/groundTrack";
 import { createSim } from "../../src/sim/loop";
 import type { TornadoParams } from "../../src/sim/types";
-import { soilShade, trackTexels, TrackLayer, TRACK_COLOR, SCOUR_STRIPPED } from "../../src/render/groundTrackLayer";
+import { peakTexels, peakWindAlpha, peakWindColor, PEAK_WIND_SCALE, soilShade, trackTexels, TrackLayer, TRACK_COLOR, SCOUR_STRIPPED } from "../../src/render/groundTrackLayer";
+import { PEAK_LEGEND_MARKS } from "../../src/ui/peakWindLegend";
 import { hspeed } from "../helpers";
 
 const FARM = { base: "farmland" as const, rects: [] };
@@ -319,6 +321,56 @@ describe("Spec 19 — ground damage tracks", () => {
     // the shader draws the same: its stripped point and darkening are these
     expect(TrackLayer.glslHead).toContain(`smoothstep(${SCOUR_STRIPPED.toFixed(4)}, 1.0, t.a)`);
     expect(TrackLayer.glslHead).toContain(`${TRACK_COLOR.scourDark.toFixed(3)} *`);
+  });
+
+  test("TERR-27: the peak-wind layer colours each cell by its stored peak on a fixed scale, starts off, reads the track only, and shows a suction vortex's loop (v1.3)", async () => {
+    const { DEFAULT_PANEL_STATE } = await import("../../src/ui/panelDefaults");
+    expect(DEFAULT_PANEL_STATE.peakWind).toBe(false);
+    // a tile whose cells hold these peaks (the rest 0: no wind recorded)
+    const peaks = [0, 9, 14, 17, 20, 35.3, 55, 64, 80, 101.9, 150];
+    const tile = {
+      ti: 0, tj: 0, peak: new Float32Array(1024), dir: new Uint8Array(1024), dose: new Float32Array(1024), state: new Uint8Array(1024),
+      mark: new Uint8Array(1024), cover: new Uint8Array(1024), blockMin: new Float32Array(64), kv: new Float32Array(1024).fill(1), ks: new Float32Array(1024).fill(1), version: 3,
+    } as unknown as Parameters<typeof peakTexels>[0];
+    peaks.forEach((v, i) => (tile.peak[i] = v));
+    const px = peakTexels(tile);
+    const decode = (b: number) => (b / 255) * PEAK_WIND_SCALE.encodeMax;
+    peaks.forEach((v, i) => expect(Math.abs(decode(px[i]!) - Math.min(v, PEAK_WIND_SCALE.encodeMax))).toBeLessThanOrEqual(0.2 + 1e-9));
+    expect(px[0]).toBe(0);
+    // the scale: fixed 20–80 m/s, rising in luminance from end to end, clamped outside
+    const { min, max } = PEAK_WIND_SCALE;
+    expect([min, max]).toEqual([20, 80]);
+    const lum = (v: number) => { const c = peakWindColor(v); return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; };
+    for (let v = min; v < max; v += 0.5) expect(lum(v + 0.5)).toBeGreaterThan(lum(v));
+    expect(peakWindColor(10).equals(peakWindColor(min))).toBe(true);
+    expect(peakWindColor(95).equals(peakWindColor(max))).toBe(true);
+    // fades out below 20 m/s, none by 14 m/s or with no recorded wind
+    expect(peakWindAlpha(0)).toBe(0);
+    expect(peakWindAlpha(14)).toBe(0);
+    expect(peakWindAlpha(min)).toBeCloseTo(PEAK_WIND_SCALE.opacity, 12);
+    expect(peakWindAlpha(70)).toBeCloseTo(PEAK_WIND_SCALE.opacity, 12);
+    for (let v = 14; v < min; v += 0.25) expect(peakWindAlpha(v + 0.25)).toBeGreaterThanOrEqual(peakWindAlpha(v));
+    // a suction vortex's loop in an EF4 path (64 m/s against 55 beside it) draws clearly apart
+    const a = peakWindColor(55), b = peakWindColor(64);
+    expect(Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b)).toBeGreaterThan(0.15);
+    // the layer reads the track only, and its atlas holds these bytes in the tile's row
+    const before = [...tile.peak, ...tile.dose, ...tile.state, ...tile.mark].join(",");
+    const layer = new TrackLayer();
+    layer.setPeakWind(true);
+    layer.sync({ list: [tile], version: 1 } as unknown as Parameters<TrackLayer["sync"]>[0]);
+    expect([...tile.peak, ...tile.dose, ...tile.state, ...tile.mark].join(",")).toBe(before);
+    expect(layer.uniforms.trackPeakOn.value).toBe(1);
+    const atlas = layer.uniforms.trackPeak.value.image.data as Uint8Array;
+    expect([...atlas.subarray(0, 1024)]).toEqual([...px]);
+    layer.setPeakWind(false);
+    expect(layer.uniforms.trackPeakOn.value).toBe(0);
+    // the shader draws the same scale, only while the layer is on
+    expect(TrackLayer.glslHead).toContain("uniform sampler2D trackPeak;");
+    expect(TrackLayer.glslHead).toContain("if (trackPeakOn > 0.5)");
+    for (const h of PEAK_WIND_SCALE.stops) expect(TrackLayer.glslHead).toContain(new THREE.Color(h).r.toFixed(4));
+    // the legend marks the four thresholds on the same scale
+    expect(PEAK_LEGEND_MARKS.map((m) => m.ms).sort((x, y) => x - y)).toEqual([TRACK.cropLodge, TRACK.lawnFlatten, TRACK.cropSnap, TRACK.scourOnset].sort((x, y) => x - y));
+    for (const m of PEAK_LEGEND_MARKS) expect(m.pos).toBeCloseTo(((m.ms - min) / (max - min)) * 100, 9);
   });
 
   test("TERR-24: the track costs ≤ 3.5% of the physics step (EF4 town scene's window)", async () => {

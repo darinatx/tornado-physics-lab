@@ -514,6 +514,16 @@ doesn't apply; the user asked for no long benchmark runs.
   stripes, lighter lying away from the viewer and the sun) was tried next at 20% and 40% and
   dropped: in the app, A/B against it off, the loops did not show (a loop's edge turns the lay
   14–70°, mostly near the sun's direction here, a few percent of brightness). Cost: none.
+- **Peak-wind layer (user: "yes, add it"; Spec 19 v1.3, TERR-27, decision 8; Spec 07 v1.23):**
+  a Display toggle, off by default, colours the track by each 2 m cell's peak 2 m wind (plasma,
+  20–80 m/s, 85% over the ground) with a legend in m/s and mph marking crop lodging, lawn
+  flattening, crop snapping and scour onset. In the app on the EF4 path, the suction vortices'
+  loops show as clear curved yellow-orange swaths across the path. Cost: render only; with the
+  layer off, one byte per changed cell and no upload. **Found with it:** the track's recorded
+  area ends in a 32–64 m staircase where the 2 m wind is still 28–32 m/s (median 28.6 at the
+  edge). The active radius bounds the carried wind by V_trans, but with a storm (Spec 01 v3.0)
+  beyond R_max it blends toward the storm's own surface wind, which can be stronger; so crops
+  flattened beyond the bound go unrecorded.
 
 ## Retro and simplifications
 

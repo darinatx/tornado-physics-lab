@@ -1,6 +1,6 @@
 # Spec 19 — Ground Damage Tracks
 
-Status: Approved (v1.2) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn). Requested by the user 2026-11-26 (designed in another
+Status: Approved (v1.3) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer). Requested by the user 2026-11-26 (designed in another
 session). Technical choices are made below (CLAUDE.md rule 1). Extends Spec 17: the track is
 part of the ground cover and feeds the roughness field.
 
@@ -126,6 +126,16 @@ per cell, not the states, so transitions follow each cell's own strength:
   same brown once it was stripped;
 - **marks:** darken toward dark soil, at most 55%.
 
+**Peak-wind layer** *(v1.3)*: a display toggle (Spec 07, off by default) colours each track cell
+by its stored peak 2 m wind, the way a damage survey maps the swath: a fixed scale from 20 to
+80 m/s on a perceptually ordered ramp, dark purple to yellow (plasma; monotone in lightness, so
+the colour order is also a light order), laid over the ground at 85% so it reads in the storm's
+dim light; below 20 m/s it fades out by 14 m/s, so the edge of the track's tiles doesn't show.
+A legend gives the scale in m/s and mph and marks the thresholds on it (crops lodge, lawn
+flattened, crops snap, scouring starts). It is an instrument: it shows the quantity the damage
+was computed from, at the cells' own 2 m resolution, and changes nothing else. Suction-vortex
+loops show in it as curved swaths 10–15 m/s above the ground beside them.
+
 Marks stay for the rest of the run. The track darkens where the storm strengthens and fades
 where it weakens, because the cells felt that; its width follows the core's size, not its
 strength, because the wind's radial reach scales with R_max.
@@ -154,6 +164,10 @@ class GroundTrack {
   coverLnZ0(x0: number, z0: number, x1: number, z1: number, baseLn: number): number | null;
 }
 SimSnapshot.groundTrack: GroundTrack (read-only to callers)
+// src/render/groundTrackLayer.ts (v1.3)
+peakTexels(t: TrackTile, out?): Uint8Array      // one byte per cell: peak / 102 m/s · 255
+peakWindColor(v: number): THREE.Color           // the layer's colour for a 2 m peak (m/s)
+TrackLayer.setPeakWind(on: boolean): void       // Layers.peakWind (Spec 06's renderer)
 DebrisField.marks: { landing(p, speed); slide(p, x0, z0) } | null   // set by the sim
 ```
 
@@ -215,6 +229,12 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
 - **TERR-26** *(v1.1)*: With suction vortices, each cell's peak is within 2 % of the peak of its
   lattice-interpolated 2 m wind over every physics step (3.8 % without the vortex passes), and
   the dose over the core's swath within 10 % of that wind's integral.
+- **TERR-27** *(v1.3)*: Peak-wind layer: off by default; when on, each track cell is coloured
+  by its stored peak (encoded within 0.2 m/s) on a fixed 20–80 m/s scale that rises in
+  luminance from end to end; cells with no recorded wind and ground with no track stay
+  uncoloured, and below 20 m/s the colour fades out by 14 m/s; the layer reads the track only.
+  A suction vortex's loop (64 m/s against 55 beside it, as measured in an EF4 path) draws at
+  least 0.15 apart in linear RGB. The legend shows the same scale with the four thresholds.
 
 ## Simplifications / out of scope
 
@@ -224,6 +244,9 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
 - Debris load counted per tile, not per cell; only light pieces mark the ground (heavy rigid
   bodies run in their own engine and don't report landings yet).
 - Cells are drawn as 2 m squares (nearest sampling), softened by the lodging streaks.
+- *(v1.3)* The peak-wind layer shows the 2 m wind the track keeps, not the 10 m wind of the EF
+  scale; beyond 3·R_max one sample serves each 32 m patch (Model), so the far, weak edge of
+  the layer is blocky.
 - *(v1.1)* The 8 m lattice rounds a suction vortex's cusp (its peak at r_c, 5–50 m): measured
   1 % of the peak in the EF4 wedge against the same lattice sampled every step.
 - No ground marks under slabs or inside the town's lots beyond the lawn's own state.
@@ -270,7 +293,21 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    carries the dose's position on the same log scale, and the shader derives both the soil
    amount and the darkening from it).
 
+8. **A peak-wind layer for the loops (v1.3).** At the user's request, after decision 7's
+   ground shading left the loops faint: the track records them clearly (peaks 60–68 m/s against
+   50–56 m/s beside them), but in crops already flattened by an EF4's own wind, a natural-looking
+   ground can't show a 10–15 m/s difference. A survey-style map can, and it is honest: it shows
+   the stored quantity, labelled, as an instrument the user switches on. Plasma, not the
+   roughness layer's viridis, so the two layers can't be mistaken for each other; both are
+   perceptually ordered. A multi-hue ramp rather than one hue, because the ground under it is lit
+   unevenly (storm shadow, sun), which a lightness-only scale would confound. Cost: with the layer
+   off, one byte per changed cell encoded with the track's texels and no upload; on, the peak
+   atlas (a quarter of the track atlas's bytes) uploads with it and the ground reads one more
+   texel per pixel; no physics cost.
+
 ## Changelog
+
+- v1.3 (2026-12-19, Phase 12): peak-wind layer (TERR-27, decision 8). Approved.
 
 - v1.2 (2026-12-19, Phase 12): scour depth drawn: past the stripped dose the soil darkens with
   the dose, up to 40% at the bare dose (TERR-23, decision 7), so a suction vortex's extra scour

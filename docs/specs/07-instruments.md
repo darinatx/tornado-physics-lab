@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.22) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.23) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -21,7 +21,8 @@ Phase 1 scope:
   restarts the run. Editing any slider afterwards switches the label to "Custom".
 - **Parameter panel, in plain language:**
   - *Basic* (open): strength, size, forward speed, heading, cloud base height.
-  - *Display*: wind arrows, funnel, dust, ground roughness (Spec 17), probe height.
+  - *Display*: wind arrows, funnel, dust, ground roughness (Spec 17), peak wind (Spec 19,
+    off by default, with its legend), probe height.
   - *Run*: sim speed, camera follow, repeat (off by default), restart, **Stop & Report**,
     **Preview report** and **Open saved report** (a report saved as JSON) (Spec 16). After Stop & Report, or when the lifecycle ends the run, the
     sim-speed control is disabled and an **Open report** button stays in the panel until
@@ -261,6 +262,9 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
    and a preset's own value would put a 400 m base under a 1.2 km storm.
 
 ## Changelog
+
+- v1.23 (2026-12-19, Phase 12): a Peak wind display toggle with its legend (Spec 19 v1.3,
+  TERR-27), at the user's request, to see suction-vortex loops. Approved.
 
 - v1.22 (2026-12-18, Phase 12): Direction sets the storm's motion and Turn rate is removed (the user's choice); the probe shows suction vortices and the storm's wind (INST-21, INST-22). Approved.
 

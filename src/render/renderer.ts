@@ -39,6 +39,8 @@ export interface Layers {
   debris: boolean;
   /** Ground roughness tint (Spec 17), off by default. */
   roughness?: boolean;
+  /** Peak-wind layer over the ground track (Spec 19 v1.3), off by default. */
+  peakWind?: boolean;
 }
 
 /** One render of the sim's scene to the screen (Spec 06: the storm layer's render hook). */
@@ -410,6 +412,7 @@ export function createRenderer(
       env.update(s.center, steady ? 60 : s.rMax, curr.cloudBase);
       env.ground.setCover(curr.groundCover);
       env.ground.setRoughness(!!layers.roughness, curr.terrain, curr.tornado, curr.time);
+      env.ground.setPeakWind(!!layers.peakWind);
       env.ground.setTrack(curr.groundTrack);
       houses.sync(getBuildings(), damageColors);
       trees.sync(getTrees(), curr.time, damageColors);
