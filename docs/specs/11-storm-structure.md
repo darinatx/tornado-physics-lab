@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v2.2) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are
+Status: Approved (v2.3) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are
 made below (CLAUDE.md rule 1). v2.0 (Phase 12): the storm steers the tornado, and its winds reach
 the ground and carry the debris aloft.
 
@@ -242,12 +242,21 @@ What carries lofted debris above the cloud base (Spec 04 v3.0), ground-relative,
   mean of this wind.
 - **Mesocyclone:** Rankine, radius 2 km, 28 m/s (× the life cycle's spin), from 1 to 8 km,
   about the tilted updraft axis.
-- **Updraft:** w = W_u · exp(−(r_u / R_u)²) · sin(π·(z − z_b)/(z_top − z_b)) between the cloud
-  base z_b and the tropopause z_top = 12 km, with r_u from the updraft axis at height z (its
-  base plus the tilt, `skeleton`), R_u = 3 km × the preset's updraft scale, W_u = 40 m/s at
-  maturity (supercell updrafts are observed at 30–60 m/s) × the life cycle's updraft. The
-  tornado's own core updraft (Spec 01, W_max) continues above the cloud base and fades into it
-  over 2 km (e-folding), so what the tornado lifts enters the storm's updraft.
+- **Updraft:** w = W_u · f_u · sin(π·z / z_top), f_u = exp(−(r_u / R_u)²), from the ground to the
+  tropopause z_top = 12 km *(v2.3; v2.0 started it at the cloud base, see below)*, with r_u from
+  the updraft axis at height z (its base plus the tilt above the cloud base, `skeleton`, as the
+  storm is drawn), R_u = 3 km × the preset's updraft scale (× the life cycle's width), W_u =
+  40 m/s at maturity (supercell updrafts are observed at 30–60 m/s) × the life cycle's updraft.
+  That gives 10–20 m/s at 1–2 km, as dual-Doppler analyses of tornadic supercells find. The
+  tornado's own core updraft (Spec 01: W_max times its radial shape, at the cloud base) continues
+  above the cloud base and fades into it over 2 km (e-folding), so what the tornado lifts enters
+  the storm's updraft.
+- **Air moves with the columns** *(v2.3)*: inside the updraft, air rises along its tilted axis, so
+  its storm-relative horizontal wind is the tilt × w (a steady tilted updraft's streamlines);
+  outside, the environment's storm-relative wind; blended by f_u. Inside the tornado's column
+  (weight g = exp(−(r / 2R_max)²) fading above the cloud base as its updraft does) air moves with
+  the tornado. The mesocyclone turns the air outside the tornado's column. Ground-relative:
+  U = (1 − g)·[V_storm + (1 − f_u)(U_env − V_storm) + f_u·tilt·w_s + U_meso] + g·V_tornado.
 - **Air density:** ρ(z) = 1.2 · exp(−z / 8.5 km) kg/m³.
 
 Pure functions of the storm state; no grid (only lofted pieces read them).
@@ -391,9 +400,12 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 - **STORM-28** *(v2.1)* The hot zone holds every grid node where the storm's wind reaches
   U_hot = 17 m/s; with storm winds on, houses and trees in it are checked for damage beyond the
   tornado's damage range, and those in neither are not.
-- **STORM-26** *(v2.0)* Winds aloft: the environment wind follows the hodograph keys (±1 %) scaled
-  with the storm's speed; the updraft is zero at the cloud base and the tropopause and peaks at
-  W_u mid-way on its tilted axis (±2 %); ρ(z) as stated.
+- **STORM-26** *(v2.0; v2.3)* Winds aloft: the environment wind follows the hodograph keys (±1 %)
+  scaled with the storm's speed; the updraft is zero at the ground and the tropopause and peaks
+  at W_u mid-way (6 km) on its tilted axis (±2 %); on the updraft's axis the storm-relative wind is
+  the tilt × w, and on the tornado's axis at the cloud base the air moves with the tornado (±1e-9);
+  above the cloud base the tornado's core updraft is its value at the base × exp(−Δz / 2 km); ρ(z)
+  as stated.
 - **STORM-27** *(v2.0, validation)* RFD damage: in a Classic mature-storm EF2–EF4 town pass, some
   houses outside the tornado's EF0 swath, south of the track, reach DOD 2+ from the RFD (straight-line
   damage alongside the tornado, as surveys find), and none in the RFD alone reaches beyond EF1-level
@@ -579,6 +591,25 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 
 ## Changelog
 
+- v2.3 (2026-12-20, Phase 12 slice D, building it): the updraft aloft runs from the ground to the
+  tropopause, and air moves with the updraft along its tilt and with the tornado inside its
+  column (Storm winds aloft, STORM-26 reworded, Decisions): as first written, lofted debris fell
+  straight back (≤ 1.4 km). Approved.
+
+- **The updraft from the ground, and air moving with the columns (v2.3, slice D, measured).**
+  As first written, the updraft started at the cloud base (w = 0 there) and the air everywhere
+  moved at the environment's wind. Tracers entering the cloud base at an EF2, the typical EF4 and
+  the EF4 wedge (falling speeds 5–15 m/s, 24 starting points round the core, 5 min) then peaked
+  at a median 0.5–0.8 km and never above 1.4 km: the first kilometre above the base had almost no
+  updraft, and the low-level storm-relative inflow (~14 m/s) carried pieces out of the tornado's
+  narrow core within seconds. Radar debris signatures reach 2–8 km over violent tornadoes
+  (Bodine et al. 2013). Air rises through the cloud base (that is how the cloud forms), so the
+  updraft starts at the ground (w = 0 only there and at the tropopause; 10–20 m/s at 1–2 km, as
+  observed); and air inside an updraft column moves with it. With both, the lightest pieces
+  (5–6 m/s) reach 2–4.6 km, shingles (8.4 m/s) 1–2.6 km, and pieces of 10 m/s and more stay
+  near the base: sorted by falling speed, as observed. A cloud-base updraft of ~10 m/s instead
+  (sin from 1.5 km below the base) lofted higher (3–6 km) but has no physical anchor; the
+  ground-anchored profile is the simpler, mass-consistent one.
 - v2.2 (2026-12-18, Phase 12 slice B demo): the gust fronts bound the ground's air masses (Storm
   winds at the ground, STORM-24 reworded, STORM-29). The user found the probe reading only
   "forward-flank outflow" round the tornado, because the echo's smoothed cold pool covered the

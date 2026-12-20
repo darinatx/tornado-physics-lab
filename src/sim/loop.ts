@@ -11,7 +11,10 @@ import { growthSimple, LCS } from "../core/storm/lifecycle";
 import { PRESETS as STORM_PRESETS } from "../core/storm/structure";
 import { stormAt } from "../core/storm/state";
 import { buildSurfaceGrid, groundCold, makeStormSurface, SurfaceSender, type GroundCold, type SurfaceGrid } from "../core/storm/surface";
-import { STORM_SURFACE } from "../config/storm";
+import { STORM_ALOFT, STORM_SURFACE } from "../config/storm";
+import { STORM_MOTION } from "../core/storm/structure";
+import type { AloftStorm } from "../core/storm/aloft";
+import { twoCellBlend } from "../core/wind/windField";
 import { stormFrameAngle, worldToStormKm } from "./stormFrame";
 import { createRng } from "./rng";
 import { orbitRate, seedSubvortices, subvortexState, vortexCount, widthSwirl } from "../core/wind/subvortex";
@@ -21,7 +24,7 @@ const SUBVORTEX_STREAM = 0x5b7e1d29;
 import { createWorld } from "./world";
 import { DebrisField } from "../core/debris/field";
 import type { PastStep } from "../core/debris/field";
-import { DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY } from "../config/debris";
+import { ALOFT, DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY } from "../config/debris";
 import type { World } from "./world";
 import { defaultParams } from "./types";
 import type { SimConfig, SimFrame, SimSnapshot, TornadoParams } from "./types";
@@ -100,8 +103,10 @@ export interface Sim {
   /** Debris pool (read-only for callers). */
   readonly debris: Pick<
     DebrisField,
-    "pieces" | "stats" | "cap" | "settled" | "settledDropped" | "settledVersion" | "massSpawned" | "massLofted" | "massSkipped" | "massSwept" | "massLeftMap" | "massBySource"
+    "pieces" | "stats" | "cap" | "settled" | "settledDropped" | "settledVersion" | "massSpawned" | "massLofted" | "massSkipped" | "massSwept" | "massLeftMap" | "massBySource" | "aloft" | "massAloft" | "massReturned" | "massOffMapAloft" | "massUntracked"
   >;
+  /** Spec 04 v3.0: bumped each time the aloft pool steps (the mirror sends it then). */
+  readonly aloftVersion: number;
 }
 
 const DEG = Math.PI / 180;
@@ -298,6 +303,9 @@ export function createSim(
     debrisGone: (...a) => {
       for (const o of observers) o.debrisGone?.(...a);
     },
+    debrisAloft: (...a) => {
+      for (const o of observers) o.debrisAloft?.(...a);
+    },
     step: () => {
       for (const o of observers) o.step?.();
     },
@@ -322,6 +330,12 @@ export function createSim(
   /** Spec 01 v3.0: the suction vortices' seeded phases (their own stream, so no other draw moves)
    *  and their orbit, ∫Ω dt since the run began (rad). */
   const multiVortex = !!config.multiVortex && !config.tunnel;
+  /** Spec 04 v3.0 (Spec 08 v1.15): lofted debris carried by the storm; off, it leaves as v2's. */
+  const lofting = !!config.lofting && !config.tunnel;
+  /** The aloft pool's step, in debris steps (0.1 s), and how many debris steps have run. */
+  const aloftEvery = Math.max(1, Math.round(ALOFT.stepS / (dt * DEBRIS.stepInterval)));
+  let debrisSteps = 0;
+  let aloftVersion = 0;
   let subSeed = seedSubvortices(createRng(seed ^ SUBVORTEX_STREAM));
   let orbit = 0;
   const surfaceEvery = Math.max(1, Math.round(STORM_SURFACE.rebuildS / dt));
@@ -337,7 +351,7 @@ export function createSim(
     const sv = stormTrack ? stormVel() : Math.hypot(vel.x, vel.z) > 0.5 ? vel : d;
     const angle = stormFrameAngle(sv);
     const torKm = stormTrack ? worldToStormKm(offset.x, offset.z, angle) : undefined;
-    const { st } = stormAt(g, life, preset, params.cloudBase / 1000, params.rMax, torKm);
+    const { st, pm } = stormAt(g, life, preset, params.cloudBase / 1000, params.rMax, torKm);
     let m = meso;
     if (!stormTrack) {
       // a straight track: the storm placed round the tornado as v1.x drew it (the tornado at torPos)
@@ -346,7 +360,40 @@ export function createSim(
       const [e, n] = st.torPos;
       m = { x: center.x - (c * e + s * n) * 1000, z: center.z - (s * e - c * n) * 1000 };
     }
-    return { st, angle, meso: m };
+    return { st, angle, meso: m, g, pm };
+  }
+
+  /** Spec 11 v2.3: the storm and its tornado as the winds aloft need them, now. */
+  /** The storm aloft at time t (Spec 11 v2.3), for the aloft pool; zb is the cloud base the debris
+   *  step lofted at. */
+  function aloftStorm(t: number, s: TornadoState, zb: number): AloftStorm {
+    const f = stormFrameNow(t, s.velocity);
+    const sv = stormVel();
+    const on = params.stormType !== "off";
+    return {
+      mx: f.meso.x,
+      mz: f.meso.z,
+      c: Math.cos(f.angle),
+      s: Math.sin(f.angle),
+      vx: sv.x,
+      vz: sv.z,
+      k: Math.hypot(sv.x, sv.z) / Math.hypot(STORM_MOTION[0], STORM_MOTION[1]),
+      meso: on ? STORM_ALOFT.mesoV * f.g.spin : 0,
+      wu: on ? STORM_ALOFT.updraftW * f.g.updraft : 0,
+      ru: STORM_ALOFT.updraftR * f.pm.towerScale,
+      ue: f.st.sk.updraft[0] * 1000,
+      un: f.st.sk.updraft[1] * 1000,
+      te: f.st.sk.tilt[0],
+      tn: f.st.sk.tilt[1],
+      zb,
+      tx: s.center.x,
+      tz: s.center.z,
+      tvx: s.velocity.x,
+      tvz: s.velocity.z,
+      rMax: s.rMax,
+      wCore: s.updraftMax * (1 - Math.exp(-zb / s.inflowDepth)),
+      b: twoCellBlend(s),
+    };
   }
   let acc = 0;
   let timeScale = 1;
@@ -762,6 +809,12 @@ export function createSim(
       }
       const td = T ? performance.now() : 0;
       debris.step(dt * DEBRIS.stepInterval, pre.tornado, pre.terrain, damageStep, pre.time, pre.cloudBase, world);
+      // Spec 04 v3.0: the aloft pool, every 0.1 s, to the end of this debris step
+      if (lofting && ++debrisSteps % aloftEvery === 0) {
+        const ddt = dt * DEBRIS.stepInterval;
+        debris.stepAloft(aloftEvery * ddt, aloftStorm(pre.time, pre.tornado, pre.cloudBase), pre.tornado, pre.terrain, pre.time + ddt, world);
+        aloftVersion++;
+      }
       if (detail) {
         pastSteps.push({ step: stepCount, s: { tornado: pre.tornado, time: pre.time, cloudBase: pre.cloudBase } });
         if (pastSteps.length > 2 * maxLead + 8) pastSteps.shift();
@@ -804,6 +857,12 @@ export function createSim(
     debris.onGone = (p, why) => {
       if (observers.size) taps.debrisGone?.(p, why, stepCount * dt);
     };
+    debris.aloftOn = lofting;
+    debris.onAloft = (p, why) => {
+      if (observers.size) taps.debrisAloft?.(p, why, stepCount * dt);
+    };
+    debrisSteps = 0;
+    aloftVersion++;
     zone = new ZoneSelector(config.detailHouses, fixedZone, config.detailPinned);
     settling.clear();
     detailView.clear();
@@ -927,6 +986,9 @@ export function createSim(
     _heavy: () => (heavy as { engine?: { debris: HeavyDebris } } | null)?.engine?.debris ?? null,
     get debris() {
       return debris;
+    },
+    get aloftVersion() {
+      return aloftVersion;
     },
     dispose() {
       heavy?.dispose();

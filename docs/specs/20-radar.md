@@ -1,6 +1,6 @@
 # Spec 20 — Radar
 
-Status: Approved (v1.5) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are made
+Status: Approved (v1.6) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are made
 below (CLAUDE.md rule 1).
 
 Describes the radar the proof of concept built (`poc/storm/radar.ts`, local branch
@@ -115,11 +115,13 @@ for, binned on a 100 m grid round the tornado:
   returns the grids with the pixels, identical to the grid computed on the main thread.
 - **RADAR-12** Determinism: the same state gives the same scope.
 
-- **RADAR-13** *(v1.5, Phase 12, BL-038)*: The debris signature counts the aloft pieces (Spec 04
-  v3.0) with the flying ones, by the same binning: in the EF4 town pass, at 95 km (beam centre
-  ~1.3 km) the area with CC < 0.8 and Z > 45 dBZ is larger than with v1.4's cloud-base removal,
-  and over the 5 min after the core's passage the signature's centroid moves downstream (along
-  the winds aloft) and its area at 50 km grows.
+- **RADAR-13** *(v1.5, Phase 12, BL-038; v1.6)*: The debris signature counts the aloft pieces
+  (Spec 04 v3.0) with the flying ones, by the same binning. With a violent tornado lofting debris
+  at a steady rate (as through a town) under a Classic storm's winds aloft: at 95 km (beam centre
+  ~1.3 km) the area with CC < 0.8 and Z > 45 dBZ is larger than with v1.4's cloud-base removal;
+  over 5 min of lofting the debris's centroid moves downstream (along the winds aloft) and the
+  area at 50 km grows; once lofting stops (the tornado has left the town) the aloft debris's area
+  at 50 km shrinks as it spreads and falls out.
 
 ## Simplifications
 
@@ -155,6 +157,7 @@ for, binned on a 100 m grid round the tornado:
 ## Changelog
 
 - v1.5 (2026-12-18, Phase 12, BL-038): lofted debris stays in the sim, so the debris signature grows in height and spreads downstream (RADAR-13). Approved.
+- v1.6 (2026-12-20, Phase 12, slice D): RADAR-13 restated as measured. Its area grows only while the tornado keeps lofting: in the unit test the area at 50 km went 1.0 → 1.65 km² over 5 min of steady lofting, and with lofting stopped after a minute it fell 1.54 → 0.87 km² in the next 4 min; 4 min after lofting stops the aloft debris's area is 0 (1.33 km² before), most of its mass having fallen out (35 → 88 t returned, 10 t off the map). The criterion now says both, from a steady lofting rate (a unit test in seconds), not the full EF4 town pass, whose run belongs to the validation script (`scripts/validate-tds.ts`). Approved.
 
 - v1.4 (2026-12-09, BL-037): the precipitation grid's drawn debris ball removed; the debris echo
   comes only from the sim's airborne pieces (RADAR-09 states it). Phase 9 validation found a

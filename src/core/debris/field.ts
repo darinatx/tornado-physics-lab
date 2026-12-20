@@ -3,7 +3,9 @@
  * overflow, permanent debris field, mass bookkeeping.
  */
 import { AREAL_MASS, LAYOUT } from "../../config/buildings";
-import { DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY, SPAWN_TABLE, TURBULENCE, compact, sheet } from "../../config/debris";
+import { ALOFT, DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY, SPAWN_TABLE, TURBULENCE, compact, sheet } from "../../config/debris";
+import { AIR_DENSITY } from "../../config/atmosphere";
+import { airDensity, windAloft, type AloftStorm } from "../storm/aloft";
 import type { DebrisKind, DebrisKindDef } from "../../config/debris";
 import { createRng } from "../math/rng";
 import type { Vec3 } from "../math/vec";
@@ -11,7 +13,7 @@ import { faceTangent, interiorWalls, LOCAL_NORMALS, panelCenter, sectionGeometry
 import type { Building, FailureRecord, QueuedImpact } from "../damage/types";
 import type { TornadoState } from "../wind/types";
 import { windAt } from "../wind/windField";
-import { bumpKick, isSliding, restingForces, snag, stepPiece, supportHeight, wakeIfForced } from "./piece";
+import { bumpKick, isSliding, restingForces, snag, stepPiece, supportHeight, terminalSpeed, wakeIfForced } from "./piece";
 import { IMPACT } from "../../config/impacts";
 import { CHIMNEY, CONDENSER, CONTENTS, DRYWALL_COLOR, FENCE, GUTTER, PARTITION_AREAL, VENEER } from "../../config/structure";
 import { clipEnvelope, clipSlab, hasEnvelope, insideLocal, lyingOnSlab, overSlab, planesOf, shiftCarries, shiftTo, slabHalf, surfaceAt } from "../impact/envelope";
@@ -59,8 +61,12 @@ export interface DebrisStats {
   airborne: number;
   resting: number;
   skipped: number;
-  /** Pieces carried up into the storm above the cloud base (removed). */
+  /** Pieces carried up into the storm above the cloud base, each counted once (Spec 04 v3.1). */
   lofted: number;
+  /** Pieces aloft now (Spec 04 v3.0; lofting on). */
+  aloft: number;
+  /** The highest piece aloft (m; 0 with none). Spec 07 v1.26. */
+  aloftTop: number;
   /** Pieces in the permanent debris field. */
   settled: number;
   /** Fastest live piece (m/s). */
@@ -165,7 +171,13 @@ export class DebrisField {
   heavy: HeavySink | null = null;
   /** Ground marks (Spec 19): told of landings on and slides along open ground. Read-only use. */
   marks: { landing(p: Piece, speed: number): void; slide(p: Piece, x0: number, z0: number): void } | null = null;
-  readonly stats: DebrisStats = { airborne: 0, resting: 0, skipped: 0, lofted: 0, settled: 0, maxSpeed: 0, maxHeight: 0, impacts: 0, pressed: 0, lodged: 0, lodgedTotal: 0 };
+  readonly stats: DebrisStats = { airborne: 0, resting: 0, skipped: 0, lofted: 0, aloft: 0, aloftTop: 0, settled: 0, maxSpeed: 0, maxHeight: 0, impacts: 0, pressed: 0, lodged: 0, lodgedTotal: 0 };
+  /** Spec 04 v3.0: pieces lofted above the cloud base are carried by the storm (the sim's
+   *  `lofting` option); off, they leave as lofted and untracked (v2). */
+  aloftOn = false;
+  /** The aloft pool (Spec 04 v3.0): tracers in the storm's winds, in the order they went up. */
+  readonly aloft: Piece[] = [];
+  aloftCap: number = ALOFT.cap;
   /** Permanent debris field: resting pieces the tornado has left behind (append-only). */
   readonly settled: Piece[] = [];
   /** Pieces dropped from the front of `settled` when it overflows. */
@@ -174,7 +186,12 @@ export class DebrisField {
   settledVersion = 0;
   /** Mass bookkeeping (kg, counting `represents`). DEB-16. */
   massSpawned = 0;
+  /** Spec 04 v3.1's ledger: lofted (each piece once) = aloft + returned + off the map while aloft
+   *  + untracked (kg, counting `represents`). */
   massLofted = 0;
+  massReturned = 0;
+  massOffMapAloft = 0;
+  massUntracked = 0;
   massSkipped = 0;
   massSwept = 0;
   massLeftMap = 0;
@@ -238,6 +255,90 @@ export class DebrisField {
   /** Read-only observer of a piece leaving the pool for good: carried above the cloud base
    *  ("lofted") or off the map (Spec 16's storm record). */
   onGone: ((p: Piece, why: "lofted" | "leftMap") => void) | null = null;
+  /** Read-only observer of a lofted piece's fate (Spec 04 v3.0): back in the active pool, carried
+   *  off the map while aloft, or untracked (the aloft pool full). */
+  onAloft: ((p: Piece, why: "returned" | "leftMap" | "untracked") => void) | null = null;
+
+  /** Mass aloft now (kg, counting `represents`). */
+  get massAloft(): number {
+    let m = 0;
+    for (const p of this.aloft) m += p.def.mass * p.represents;
+    return m;
+  }
+
+  /**
+   * A piece reaching the cloud base (Spec 04 v3.0): counted lofted the first time, it goes into
+   * the aloft pool, or is untracked when lofting is off or the aloft pool full. Removing it from
+   * the active pool is the caller's.
+   */
+  loft(p: Piece): void {
+    const m = p.def.mass * p.represents;
+    if (!p.lofted) {
+      p.lofted = true;
+      this.stats.lofted++;
+      this.massLofted += m;
+    } else this.massReturned -= m; // a returned piece lofted again (v3.1)
+    this.onGone?.(p, "lofted");
+    if (this.aloftOn && this.aloft.length < this.aloftCap) {
+      this.aloft.push(p);
+      this.stats.aloft = this.aloft.length;
+      this.stats.aloftTop = Math.max(this.stats.aloftTop, p.pos.y);
+      return;
+    }
+    this.massUntracked += m;
+    if (this.aloftOn) this.onAloft?.(p, "untracked");
+  }
+
+  /**
+   * Step the aloft pool by dt (Spec 04 v3.0–v3.1) to sim time `time`: above the cloud base each
+   * piece moves at the storm's wind aloft plus (w − v_term(z)) upward; below it, as a tracer in
+   * `windAt`'s wind, rejoining the active pool within 3·R_max of the tornado or 30 m of the
+   * ground. One carried past the map's edge leaves, counted.
+   */
+  stepAloft(dt: number, S: AloftStorm, s: TornadoState, terrain: Terrain, time: number, targets?: ImpactTargets): void {
+    const A = this.aloft;
+    const u = { x: 0, y: 0, z: 0 };
+    const reach = ALOFT.rejoinRmax * s.rMax;
+    const back: Piece[] = [];
+    let j = 0;
+    let top = 0;
+    for (let i = 0; i < A.length; i++) {
+      const p = A[i]!;
+      const w = p.pos.y >= S.zb ? windAloft(S, p.pos.x, p.pos.y, p.pos.z, u) : windAt(p.pos, s, terrain);
+      const vt = terminalSpeed(p) * Math.sqrt(AIR_DENSITY / airDensity(p.pos.y));
+      p.vel.x = w.x;
+      p.vel.y = w.y - vt;
+      p.vel.z = w.z;
+      p.pos.x += p.vel.x * dt;
+      p.pos.y += p.vel.y * dt;
+      p.pos.z += p.vel.z * dt;
+      if (Math.abs(p.pos.x) > DEBRIS.mapHalf || Math.abs(p.pos.z) > DEBRIS.mapHalf) {
+        this.massOffMapAloft += p.def.mass * p.represents;
+        this.onAloft?.(p, "leftMap");
+        continue;
+      }
+      if (p.pos.y < S.zb) {
+        const dx = p.pos.x - s.center.x;
+        const dz = p.pos.z - s.center.z;
+        if (dx * dx + dz * dz < reach * reach || p.pos.y - (targets ? floorUnder(p, targets) : 0) <= ALOFT.rejoinHeight) {
+          back.push(p);
+          continue;
+        }
+      }
+      A[j++] = p;
+      if (p.pos.y > top) top = p.pos.y;
+    }
+    A.length = j;
+    this.stats.aloft = j;
+    this.stats.aloftTop = top;
+    for (const p of back) {
+      this.massReturned += p.def.mass * p.represents;
+      p.rejoined = true;
+      p.steppedTo = time;
+      this.onAloft?.(p, "returned");
+      this.add(p);
+    }
+  }
 
   /** Turbulent dispersion (Spec 13): off holds every gust at zero, so a piece's flight draws
    *  nothing from the shared stream (exact debris replay). On in every real run. */
@@ -948,13 +1049,12 @@ export class DebrisField {
     if (targets) unbury(p, targets);
     const lofted = p.pos.y > cloudBase;
     if (lofted || Math.abs(p.pos.x) > DEBRIS.mapHalf || Math.abs(p.pos.z) > DEBRIS.mapHalf) {
-      if (lofted) {
-        this.stats.lofted++;
-        this.massLofted += p.def.mass * p.represents;
-      } else {
+      // Into the storm (Spec 04 v3.0: the aloft pool, or untracked as in v2), or off the map.
+      if (lofted) this.loft(p);
+      else {
         this.massLeftMap += p.def.mass * p.represents;
+        this.onGone?.(p, "leftMap");
       }
-      this.onGone?.(p, lofted ? "lofted" : "leftMap");
       return GONE;
     }
     if (p.resting) {

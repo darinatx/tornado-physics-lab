@@ -14,6 +14,9 @@ import { PRESETS } from "../../src/config/presets";
 import { createSim } from "../../src/sim/loop";
 import { IMPACT } from "../../src/config/impacts";
 import { overSlab } from "../../src/core/impact/envelope";
+import { airDensity, windAloft, type AloftStorm } from "../../src/core/storm/aloft";
+import { STORM_MOTION } from "../../src/core/storm/structure";
+import { windAt } from "../../src/core/wind/windField";
 
 function piece(kind: DebrisKind, y = 100, o: Partial<Piece> = {}): Piece {
   return {
@@ -477,5 +480,188 @@ describe("Spec 04 — debris", () => {
     const st = baseState({ vMax: 0, updraftMax: 0, velocity: { x: 60, z: 0 } });
     for (let i = 0; i < 600; i++) f.step(1 / 60, st, "suburban", i % 2 === 0, i / 60);
     expect(Math.hypot(p.pos.x, p.pos.z)).toBeLessThan(20);
+  });
+});
+
+describe("Spec 04 v3.0 — debris aloft", () => {
+  // A mature Classic storm round a tornado at the origin, storm frame along the world's x axis
+  // (c = 1, s = 0: east = +x, north = −z), moving at its reference speed.
+  const mature = (o: Partial<AloftStorm> = {}): AloftStorm => ({
+    mx: 0, mz: 0, c: 1, s: 0, vx: STORM_MOTION[0], vz: -STORM_MOTION[1], k: 1,
+    meso: 28, wu: 40, ru: 3000, ue: 1600, un: -500, te: 0.29, tn: 0.13, zb: 450,
+    tx: 0, tz: 0, tvx: STORM_MOTION[0], tvz: -STORM_MOTION[1], rMax: 200, wCore: 30, b: 0,
+    ...o,
+  });
+  const tor = () => baseState({ vMax: 50, rMax: 200, updraftMax: 30, velocity: { x: STORM_MOTION[0], z: -STORM_MOTION[1] } });
+  const mass = (p: Piece) => p.def.mass * p.represents;
+  const ledger = (f: DebrisField) => f.massAloft + f.massReturned + f.massOffMapAloft + f.massUntracked;
+  /** Terminal speed at height z: grows as sqrt(ρ₀/ρ(z)). */
+  const vtAt = (p: Piece, z: number) => terminalSpeed(p) * Math.sqrt(AIR_DENSITY / airDensity(z));
+
+  test("DEB-09: with lofting on, a piece above the cloud base leaves the active pool for the aloft pool with its position and velocity; with the aloft pool full it is lofted and untracked (v3.0)", () => {
+    const run = (aloftCap: number) => {
+      const f = new DebrisField(4);
+      f.aloftOn = true;
+      f.aloftCap = aloftCap;
+      for (let k = 0; k < 4; k++) f.spawnFrom(exactHouse(), rec("roofCover", k));
+      for (const p of f.pieces) {
+        p.pos.y = 319.9;
+        p.vel.y = 50;
+      }
+      const ids = f.pieces.map((p) => p.id);
+      f.step(0.01, baseState({ vMax: 0, updraftMax: 0 }), "open", false, 0, 320);
+      return { f, ids };
+    };
+    const { f, ids } = run(4000);
+    expect(f.pieces.length).toBe(0);
+    expect(f.stats.lofted).toBe(8);
+    expect(f.aloft.map((p) => p.id)).toEqual(ids);
+    for (const p of f.aloft) {
+      expect(p.pos.y).toBeGreaterThan(320);
+      expect(p.vel.y).toBeGreaterThan(40);
+    }
+    expect(f.massLofted).toBeCloseTo(f.aloft.reduce((a, p) => a + mass(p), 0), 9);
+    // a full aloft pool: lofted all the same, the rest untracked (with their mass)
+    const full = run(3).f;
+    expect(full.stats.lofted).toBe(8);
+    expect(full.aloft.length).toBe(3);
+    expect(full.massUntracked).toBeCloseTo(full.massLofted * (5 / 8), 9);
+    expect(ledger(full)).toBeCloseTo(full.massLofted, 9);
+  });
+
+  test("DEB-36: aloft a piece moves at the storm's wind plus (w − v_term(z)) upward, v_term growing as sqrt(ρ₀/ρ(z)); no rotation (one step against the formula)", () => {
+    const S = mature();
+    const f = new DebrisField(5);
+    f.aloftOn = true;
+    const cases: [DebrisKind, number, number, number][] = [["shingle", 150, 900, -80], ["siding", 2500, 4000, 700], ["osb", -800, 7000, 300]];
+    for (const [i, [kind, x, y, z]] of cases.entries()) f.loft(piece(kind, y, { id: 10 + i, pos: { x, y, z }, q: [0.1, 0.2, 0.3, Math.sqrt(1 - 0.14)] }));
+    const before = f.aloft.map((p) => ({ pos: { ...p.pos }, q: [...p.q] }));
+    f.stepAloft(0.1, S, tor(), "open", 0);
+    f.aloft.forEach((p, i) => {
+      const b = before[i]!;
+      const u = windAloft(S, b.pos.x, b.pos.y, b.pos.z, { x: 0, y: 0, z: 0 });
+      const exp = { x: b.pos.x + 0.1 * u.x, y: b.pos.y + 0.1 * (u.y - vtAt(p, b.pos.y)), z: b.pos.z + 0.1 * u.z };
+      for (const a of ["x", "y", "z"] as const) expect(Math.abs(p.pos[a] - exp[a])).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(exp[a])));
+      expect(p.vel.y).toBeCloseTo(u.y - vtAt(p, b.pos.y), 9);
+      expect(p.q).toEqual(b.q);
+    });
+  });
+
+  test("DEB-37: sorting: lofted at the same place, larger falling speeds reach lower heights; one falling faster than the updraft never rises above where it entered", () => {
+    // A steady storm, in its own frame (the storm and its tornado still, the air storm-relative).
+    const S = mature({ vx: 0, vz: 0, tvx: 0, tvz: 0 });
+    const f = new DebrisField(6);
+    f.aloftOn = true;
+    const kinds: DebrisKind[] = ["twig", "siding", "shingle", "gutter", "osb", "glass", "stud", "brick"];
+    kinds.forEach((kind, i) => f.loft(piece(kind, S.zb + 1, { id: 100 + i, pos: { x: 150, y: S.zb + 1, z: 0 } })));
+    const top = new Map<number, number>(f.aloft.map((p) => [p.id, p.pos.y]));
+    const s = baseState({ vMax: 50, rMax: 200, updraftMax: 30, velocity: { x: 0, z: 0 } });
+    for (let t = 0; t < 300; t += 0.1) {
+      f.stepAloft(0.1, S, s, "open", t);
+      for (const p of f.aloft) top.set(p.id, Math.max(top.get(p.id)!, p.pos.y));
+    }
+    const vts = kinds.map((k) => terminalSpeed(k));
+    expect([...vts].sort((a, b) => a - b)).toEqual(vts);
+    const heights = kinds.map((_, i) => top.get(100 + i)!);
+    for (let i = 1; i < heights.length; i++) expect(heights[i]!).toBeLessThanOrEqual(heights[i - 1]!);
+    // the light ones reach kilometres; the brick (60 m/s) never rises
+    expect(heights[0]!).toBeGreaterThan(2000);
+    expect(heights[heights.length - 1]!).toBeLessThanOrEqual(S.zb + 1);
+  });
+
+  test("DEB-38: below the cloud base an aloft piece falls as a tracer in windAt's wind and rejoins the active pool within 3·R_max of the tornado or 30 m of the ground, never landing as a tracer; one carried off the map is counted with its mass and kind (v3.1)", () => {
+    const S = mature();
+    const s = tor();
+    const gone: [string, string][] = [];
+    const make = () => {
+      const f = new DebrisField(7);
+      f.aloftOn = true;
+      f.onAloft = (p, why) => gone.push([p.kind, why]);
+      return f;
+    };
+    // (a) far from the tornado, 300 m up: one tracer step in windAt's wind; it stays aloft
+    {
+      const f = make();
+      const p = piece("shingle", 300, { id: 1, pos: { x: 3000, y: 300, z: 1000 } });
+      f.loft(p);
+      const b = { ...p.pos };
+      const w = windAt(b, s, "open");
+      f.stepAloft(0.1, S, s, "open", 0);
+      expect(f.aloft).toContain(p);
+      const exp = { x: b.x + 0.1 * w.x, y: b.y + 0.1 * (w.y - vtAt(p, b.y)), z: b.z + 0.1 * w.z };
+      for (const a of ["x", "y", "z"] as const) expect(Math.abs(p.pos[a] - exp[a])).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(exp[a])));
+    }
+    // (b) within 3·R_max below the base: re-ingested at once, with its tracer velocity
+    {
+      const f = make();
+      const p = piece("shingle", 400, { id: 2, pos: { x: 2.5 * 200, y: 400, z: 0 } });
+      f.loft(p);
+      const w = windAt({ ...p.pos }, s, "open");
+      f.stepAloft(0.1, S, s, "open", 0);
+      expect(f.aloft.length).toBe(0);
+      expect(f.pieces).toContain(p);
+      expect(p.vel.x).toBeCloseTo(w.x, 9);
+      expect(p.vel.y).toBeCloseTo(w.y - vtAt(p, 400), 9);
+      expect(f.massReturned).toBeCloseTo(mass(p), 9);
+    }
+    // (c) far away, falling from 450 m: it rejoins within 30 m of the ground, never landing as a tracer
+    {
+      const f = make();
+      const p = piece("siding", 449, { id: 3, pos: { x: -3000, y: 449, z: 2000 } });
+      f.loft(p);
+      let t = 0;
+      while (f.aloft.length && t < 600) {
+        f.stepAloft(0.1, S, s, "open", t);
+        t += 0.1;
+        expect(p.resting).toBe(false);
+        expect(p.grounded ?? false).toBe(false);
+      }
+      expect(f.pieces).toContain(p);
+      expect(p.pos.y).toBeLessThanOrEqual(30);
+      expect(p.pos.y).toBeGreaterThan(30 - 0.1 * 30);
+      expect(f.settled.length).toBe(0);
+    }
+    // (d) carried past the map's edge: gone, counted with its mass and kind
+    {
+      gone.length = 0;
+      const f = make();
+      const p = piece("osb", 3000, { id: 4, pos: { x: DEBRIS.mapHalf - 0.5, y: 3000, z: 0 } });
+      f.loft(p);
+      f.stepAloft(0.1, S, s, "open", 0);
+      expect(f.aloft.length).toBe(0);
+      expect(f.massOffMapAloft).toBeCloseTo(mass(p), 9);
+      expect(gone).toEqual([["osb", "leftMap"]]);
+      expect(ledger(f)).toBeCloseTo(f.massLofted, 9);
+    }
+  });
+
+  test("DEB-39: determinism: the same seed and pieces give the same aloft pieces and returns (bitwise); the aloft pool never exceeds 4,000; lofted = aloft + returned + off the map + untracked", () => {
+    const run = () => {
+      const S = mature();
+      const s = tor();
+      const f = new DebrisField(8);
+      f.aloftOn = true;
+      const kinds: DebrisKind[] = ["twig", "siding", "shingle", "gutter", "osb", "glass", "stud"];
+      for (let i = 0; i < 4100; i++) {
+        const a = (i * 2.399963) % (2 * Math.PI);
+        const r = 200 * (0.6 + 0.8 * ((i * 0.618034) % 1));
+        f.loft(piece(kinds[i % kinds.length]!, S.zb + 1, { id: 1000 + i, pos: { x: r * Math.cos(a), y: S.zb + 1, z: r * Math.sin(a) } }));
+      }
+      let most = f.aloft.length;
+      for (let t = 0; t < 120; t += 0.1) {
+        f.stepAloft(0.1, S, s, "open", t);
+        most = Math.max(most, f.aloft.length);
+      }
+      return { f, most, aloft: f.aloft.map((p) => [p.id, p.pos.x, p.pos.y, p.pos.z]), back: f.pieces.map((p) => [p.id, p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.y, p.vel.z]) };
+    };
+    const A = run();
+    const B = run();
+    expect(A.aloft).toEqual(B.aloft);
+    expect(A.back).toEqual(B.back);
+    expect(A.most).toBe(4000);
+    expect(A.f.stats.lofted).toBe(4100);
+    expect(A.f.massUntracked).toBeGreaterThan(0);
+    expect(A.back.length).toBeGreaterThan(0);
+    expect(Math.abs(ledger(A.f) / A.f.massLofted - 1)).toBeLessThan(1e-9);
   });
 });

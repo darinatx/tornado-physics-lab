@@ -35,7 +35,8 @@ describe("validation — debris field", () => {
     // DEB-16: mass bookkeeping balances, and destroyed houses keep much of their mass nearby.
     const d = sim.debris;
     const onMap = [...d.settled.filter((p) => !p.hidden), ...d.pieces].reduce((a, p) => a + p.def.mass * p.represents, 0);
-    const ledger = onMap + d.massLofted + d.massSkipped + d.massSwept + d.massLeftMap;
+    // Spec 04 v3.1: lofted = aloft + returned (now on the map) + off the map aloft + untracked
+    const ledger = onMap + d.massAloft + d.massOffMapAloft + d.massUntracked + d.massSkipped + d.massSwept + d.massLeftMap;
     expect(Math.abs(ledger / d.massSpawned - 1)).toBeLessThan(0.01);
     const destroyed = sim.world.buildings.filter((b) => b.dod >= 7);
     const near = new Map<number, number>();

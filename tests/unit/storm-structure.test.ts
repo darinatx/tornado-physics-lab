@@ -22,6 +22,7 @@ import { createSim } from "../../src/sim/loop";
 import { driftVelocity, occlusionK, stormLife } from "../../src/core/storm/steering";
 import { buildSurfaceGrid, FRONT, frontPlace, groundCold, hotZoneWorld, INFLOW, KIND_INFLOW, KIND_OUTFLOW, KIND_RFD, makeStormSurface, sampleGroundCold, sampleSurface, surfaceWind, surfaceWindKind } from "../../src/core/storm/surface";
 import { STORM_SURFACE } from "../../src/config/storm";
+import { airDensity, hodographAt, windAloft, type AloftStorm } from "../../src/core/storm/aloft";
 import { DAMAGE_RANGE_RMAX } from "../../src/config/buildings";
 import {
   coldPool,
@@ -1019,4 +1020,87 @@ describe("Spec 11 v2.1 — where the storm's ground winds reach", () => {
     expect(hotOnlyT).toBeGreaterThan(20);
     expect(hotOnlyFeltT).toBe(hotOnlyT);
   }, 120_000);
+});
+
+describe("Spec 11 v2.3 — storm winds aloft", () => {
+  // A storm frame turned 30° from the world's axes, moving at twice the reference speed.
+  const a = 0.5236;
+  const c = Math.cos(a), s = Math.sin(a);
+  const k = 2;
+  const base: AloftStorm = {
+    mx: 1000, mz: -2000, c, s, vx: 0, vz: 0, k,
+    meso: 28, wu: 40, ru: 3000, ue: 1600, un: -500, te: 0.29, tn: 0.13, zb: 450,
+    // the tornado far from every point tested, so its column adds nothing there
+    tx: 1e6, tz: 1e6, tvx: 0, tvz: 0, rMax: 200, wCore: 30, b: 0,
+  };
+  // the storm's ground velocity is its motion along the storm frame's STORM_MOTION (world axes)
+  const toWorld = (e: number, n: number): [number, number] => [c * e + s * n, s * e - c * n];
+  const [vx, vz] = toWorld(STORM_MOTION[0] * k, STORM_MOTION[1] * k);
+  const S: AloftStorm = { ...base, vx, vz };
+  /** World point at storm-frame (e, n) metres from the mesocyclone. */
+  const at = (e: number, n: number): [number, number] => {
+    const [dx, dz] = toWorld(e, n);
+    return [S.mx + dx, S.mz + dz];
+  };
+  /** Storm-frame components (east, north) of a world vector. */
+  const toStorm = (x: number, z: number): [number, number] => [c * x + s * z, s * x - c * z];
+
+  test("STORM-26: hodograph keys scaled with the storm's speed; the updraft zero at the ground and the tropopause, W_u mid-way on its tilted axis; air on the updraft's axis rides its tilt, on the tornado's axis moves with the tornado; the core updraft fades over 2 km; ρ(z) (v2.3)", () => {
+    const out = { x: 0, y: 0, z: 0 };
+    // Environment: far outside the updraft (f_u ~ 0) and above the mesocyclone's top, or below its bottom.
+    const far = at(-40000, 40000);
+    for (const [z, e, n] of [[500, 1.5, 15], [9000, 24, 10.775], [10000, 26, 11.7], [11500, 26, 11.7]] as const) {
+      // 500 m and 9–11.5 km: no mesocyclone there (1–8 km); far from the updraft
+      windAloft(S, far[0], z, far[1], out);
+      const [ue, un] = toStorm(out.x, out.z);
+      expect(ue).toBeCloseTo(e * k, 1);
+      expect(un).toBeCloseTo(n * k, 1);
+      expect(Math.abs(ue / (e * k) - 1)).toBeLessThan(0.01);
+      expect(Math.abs(un / (n * k) - 1)).toBeLessThan(0.01);
+      expect(hodographAt(z)[0]).toBeCloseTo(e, 9);
+    }
+    // Updraft on its tilted axis: the axis at height z is the base plus the tilt above the cloud base.
+    const axis = (z: number) => at(S.ue + S.te * Math.max(z - S.zb, 0), S.un + S.tn * Math.max(z - S.zb, 0));
+    const wOn = (z: number) => {
+      const [x, wz] = axis(z);
+      return windAloft(S, x, z, wz, out).y;
+    };
+    expect(Math.abs(wOn(6000) / S.wu - 1)).toBeLessThan(0.02);
+    expect(Math.abs(wOn(0))).toBeLessThan(1e-9);
+    expect(Math.abs(wOn(12000))).toBeLessThan(1e-9);
+    expect(wOn(13000)).toBe(0);
+    // ~10–20 m/s at 1–2 km, as observed in tornadic supercells
+    expect(wOn(1000)).toBeGreaterThan(9);
+    expect(wOn(2000)).toBeLessThan(21);
+    // off the axis by R_u: e⁻¹ of it
+    {
+      const z = 6000;
+      const [x, wz] = at(S.ue + S.te * (z - S.zb) + S.ru, S.un + S.tn * (z - S.zb));
+      expect(windAloft(S, x, z, wz, out).y / S.wu).toBeCloseTo(Math.exp(-1), 6);
+    }
+    // On the updraft's axis (no mesocyclone swirl there): storm-relative wind = tilt × w.
+    for (const z of [600, 3000, 7000]) {
+      const [x, wz] = axis(z);
+      windAloft(S, x, z, wz, out);
+      const [re, rn] = toStorm(out.x - S.vx, out.z - S.vz);
+      expect(Math.abs(re - S.te * out.y)).toBeLessThan(1e-9 * (1 + Math.abs(re)));
+      expect(Math.abs(rn - S.tn * out.y)).toBeLessThan(1e-9 * (1 + Math.abs(rn)));
+    }
+    // The tornado's column: on its axis at the cloud base the air moves with the tornado; its core
+    // updraft is its value at the base, fading over 2 km.
+    const [tx, tz] = at(-3000, 3000);
+    const T: AloftStorm = { ...S, tx, tz, tvx: 3, tvz: -11, b: 0 };
+    const noTor: AloftStorm = { ...T, wCore: 0, tx: 1e6, tz: 1e6 };
+    windAloft(T, tx, T.zb, tz, out);
+    expect(Math.abs(out.x - 3)).toBeLessThan(1e-9);
+    expect(Math.abs(out.z + 11)).toBeLessThan(1e-9);
+    for (const dz of [0, 1000, 2000, 4000]) {
+      const z = T.zb + dz;
+      const w = windAloft(T, tx, z, tz, out).y - windAloft(noTor, tx, z, tz, out).y;
+      expect(Math.abs(w - T.wCore * Math.exp(-dz / 2000))).toBeLessThan(1e-9);
+    }
+    // ρ(z)
+    expect(airDensity(0)).toBeCloseTo(1.2, 12);
+    expect(airDensity(8500)).toBeCloseTo(1.2 / Math.E, 12);
+  });
 });

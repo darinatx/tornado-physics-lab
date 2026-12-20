@@ -107,8 +107,14 @@ export interface DebrisRecordEntry {
   t: number;
   x: number;
   z: number;
-  /** Highest it went (m). */
+  /** Highest it went (m), aloft included. */
   maxHeight: number;
+  /** Spec 16 v1.12 (REP-20): it was lofted into the storm (Spec 04 v3.0); `fate` says where it is
+   *  now: "lofted" (still aloft, or untracked), "flying"/"landed" (it came back down), "leftMap". */
+  lofted?: boolean;
+  /** How its time aloft ended, as Spec 04 v3.1's ledger counts it: back in the active pool,
+   *  carried off the map while aloft, or untracked; absent while it is aloft. */
+  aloftEnd?: "returned" | "leftMap" | "untracked";
   fate: DebrisFate;
   /** Where it last came to rest (landed), or where it left the pool. */
   endX: number;
@@ -153,7 +159,14 @@ export interface StormRecord {
   track: TrackSample[];
   swath: { cell: number; tile: number; tiles: SwathTile[] };
   buildings: BuildingRecord[];
-  debris: { pieces: DebrisRecordEntry[]; impacts: ImpactRecord; massSpawned: number; massLofted: number };
+  debris: {
+    pieces: DebrisRecordEntry[];
+    impacts: ImpactRecord;
+    massSpawned: number;
+    massLofted: number;
+    /** Spec 04 v3.1's ledger at the end (kg): lofted = aloft + returned + off the map + untracked. */
+    ledger?: { aloft: number; returned: number; offMap: number; untracked: number };
+  };
 }
 
 export interface RecorderOptions {
@@ -267,10 +280,27 @@ export class StormRecorder {
       debrisGone: (p, why, time) => {
         const e = this.pieces[p.id] ?? this.addPiece(p);
         e.fate = why;
+        if (why === "lofted") {
+          e.lofted = true;
+          delete e.aloftEnd;
+        }
         e.endX = p.pos.x;
         e.endZ = p.pos.z;
         e.endT = time;
         e.maxHeight = Math.max(e.maxHeight, p.pos.y);
+      },
+      // Spec 04 v3.0: a lofted piece back in the active pool, or carried off the map while aloft
+      debrisAloft: (p, why, time) => {
+        const e = this.pieces[p.id] ?? this.addPiece(p);
+        e.lofted = true;
+        e.aloftEnd = why;
+        e.maxHeight = Math.max(e.maxHeight, p.pos.y);
+        if (why === "untracked") return;
+        e.fate = why === "returned" ? "flying" : "leftMap";
+        e.endX = p.pos.x;
+        e.endZ = p.pos.z;
+        e.endT = time;
+        if (why === "returned" && p.id < this.wasResting.length) this.wasResting[p.id] = 0;
       },
     });
   }
@@ -602,8 +632,16 @@ export class StormRecorder {
     const P = this.sim.debris.pieces;
     // Every debris step: the new pieces (appended at the end, ids counting up), so even one that
     // lodges in a house before the next full scan is counted at launch.
-    for (let i = P.length - 1; i >= 0 && P[i]!.id > this.lastId; i--) this.addPiece(P[i]!);
-    if (P.length) this.lastId = Math.max(this.lastId, P[P.length - 1]!.id);
+    // (Pieces back from aloft, Spec 04 v3.0, join at the end with their old ids: passed over.)
+    let top = this.lastId;
+    for (let i = P.length - 1; i >= 0; i--) {
+      const p = P[i]!;
+      if (p.id > this.lastId) {
+        if (!this.pieces[p.id]) this.addPiece(p);
+        if (p.id > top) top = p.id;
+      } else if (!p.rejoined) break;
+    }
+    this.lastId = top;
     // Every 0.25 s: heights and landings (a resting piece stays where it landed, so reading it
     // later gives the same point; its time is to within the scan interval).
     if (time + 1e-9 < this.nextScan) return;
@@ -629,6 +667,11 @@ export class StormRecorder {
         e.endT = time;
       } else if (e.fate === "landed") e.fate = "flying";
       this.wasResting[id] = rest ? 1 : 0;
+    }
+    // Heights reached aloft (Spec 04 v3.0).
+    for (const p of this.sim.debris.aloft) {
+      const e = this.pieces[p.id];
+      if (e && p.pos.y > e.maxHeight) e.maxHeight = p.pos.y;
     }
   }
 
@@ -702,7 +745,13 @@ export class StormRecorder {
       track: this.track.map((t) => ({ ...t })),
       swath: { cell: REPORT.cell, tile: REPORT.tile, tiles },
       buildings,
-      debris: { pieces, impacts: copyImpacts(this.impacts), massSpawned: sim.debris.massSpawned, massLofted: sim.debris.massLofted },
+      debris: {
+        pieces,
+        impacts: copyImpacts(this.impacts),
+        massSpawned: sim.debris.massSpawned,
+        massLofted: sim.debris.massLofted,
+        ledger: { aloft: sim.debris.massAloft, returned: sim.debris.massReturned, offMap: sim.debris.massOffMapAloft, untracked: sim.debris.massUntracked },
+      },
     };
   }
 }

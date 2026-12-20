@@ -70,3 +70,11 @@ export function debrisEcho(
   }
   return any ? D : undefined;
 }
+
+/** Spec 20 v1.5 (RADAR-13): what the radar bins: the flying pieces, then the pieces aloft (Spec 04
+ *  v3.0), by the same rule. */
+export function* radarDebris<T>(pieces: Iterable<T>, aloft: Iterable<T>): Generator<T> {
+  yield* pieces;
+  yield* aloft;
+}
+

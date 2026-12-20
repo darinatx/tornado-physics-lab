@@ -71,3 +71,33 @@ export const STORM_SURFACE = {
   rfdAlongL: 2.5,
   rfdBehindL: 1.2,
 } as const;
+
+/**
+ * Spec 11 v2.3: the storm's winds aloft, which carry lofted debris (Spec 04 v3.0). SI.
+ * - `hodograph`: the environment wind [height m, east, north m/s] in the storm frame's axes,
+ *   ground-relative, at the Classic storm's motion (STORM_MOTION, 13.4 m/s), linear between keys
+ *   and held beyond them: the low-level jet at 1 km (the radar's), a typical veering supercell
+ *   hodograph, the anvil-level wind along the shear (28 m/s) from 10 km (the anvil's). Scaled
+ *   with the storm's speed, whose motion is this wind's mean.
+ * - Mesocyclone: Rankine, `mesoR` radius, `mesoV` × the life cycle's spin, from `mesoBottom` to
+ *   `mesoTop` (supercell mesocyclones: 2–10 km wide, 20–30 m/s, 1–8 km deep; Markowski &
+ *   Richardson 2010, ch. 8).
+ * - Updraft: `updraftW` peak × the life cycle's updraft (supercell updrafts are observed at
+ *   30–60 m/s), `updraftR` radius × the preset's tower scale, sin(π z / `tropopause`) from the
+ *   ground (10–20 m/s at 1–2 km, as dual-Doppler analyses of tornadic supercells find).
+ * - `coreFade`: the tornado's core updraft and column above the cloud base fade over it (e-folding).
+ * - `rho0`, `scaleHeight`: ρ(z) = rho0 · exp(−z / scaleHeight) (the standard atmosphere's ~8.5 km).
+ */
+export const STORM_ALOFT = {
+  hodograph: [[1000, 1.5, 15], [3000, 10, 10], [6000, 18, 8], [10000, 26, 11.7]] as readonly (readonly [number, number, number])[],
+  mesoR: 2000,
+  mesoV: 28,
+  mesoBottom: 1000,
+  mesoTop: 8000,
+  updraftW: 40,
+  updraftR: 3000,
+  tropopause: 12000,
+  coreFade: 2000,
+  rho0: 1.2,
+  scaleHeight: 8500,
+} as const;

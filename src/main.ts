@@ -28,6 +28,7 @@ import { APP_VERSION, SPEC_DOCS } from "./ui/report/specFiles";
 import { showReport } from "./ui/report/view";
 import { specVersions } from "./sim/report/specDocs";
 import { reportFromJson } from "./sim/report/export";
+import { radarDebris } from "./core/radar/debris";
 
 const app = document.getElementById("app")!;
 // The whole sim runs in a worker (Spec 08 v1.11); this thread draws from its mirror. The worker
@@ -48,6 +49,7 @@ const view = createRenderer(
     return { view: sim.detail, spot: f ? { ...f, r: sim.detailSpotRadius } : null };
   },
   () => sim.world.trees,
+  () => ({ pieces: sim.debris.aloft, version: sim.aloftVersion }),
 );
 // Touch gestures on the view (Spec 21): pinch, twist, tilt, height, taps.
 bindTouch(app, view);
@@ -56,7 +58,8 @@ bindTouch(app, view);
 const storm = installStorm({
   view,
   params: () => sim.params,
-  debris: () => sim.debris.pieces,
+  // the radar's debris signature counts the pieces aloft with the flying ones (Spec 20 v1.5, RADAR-13)
+  debris: () => radarDebris(sim.debris.pieces, sim.debris.aloft),
   spawnTornado: () => {
     if (!panel.waiting) panel.restart();
     panel.spawn();

@@ -302,6 +302,35 @@ describe("Spec 07 — instruments", () => {
     expect(r.debris.maxHeight).toBeCloseTo(Math.max(...air.map((p) => p.pos.y)), 9);
   }, 60000);
 
+  test("INST-10: with lofting on, the highest includes the pieces aloft, counted as still aloft (v1.26)", () => {
+    const ef4 = PRESETS.find((p) => p.id === "ef4-wedge")!;
+    let put = false;
+    const sim = createSim(
+      {
+        lofting: true,
+        inject: {
+          debris: (t, f) => {
+            if (put) return;
+            put = true;
+            const c = sim.snapshot.tornado.center;
+            for (let i = 0; i < 12; i++) f.launch("siding", { x: c.x + 20 * i, y: sim.params.cloudBase + 5, z: c.z }, { x: 0, y: 10, z: 0 }, [0, 0, 0, 1], t, 1, -1);
+          },
+        },
+      },
+      2,
+      ef4.params,
+    );
+    while (sim.time < 8) sim.advance(0.25);
+    const r = computeReadout(sim.snapshot);
+    const A = sim.debris.aloft;
+    const air = sim.debris.pieces.filter((p) => !p.resting);
+    expect(A.length).toBeGreaterThan(0);
+    expect(r.debris.aloft).toBe(A.length);
+    expect(r.debris.lofted).toBeGreaterThanOrEqual(A.length);
+    expect(r.debris.maxHeight).toBeCloseTo(Math.max(...air.map((p) => p.pos.y), ...A.map((p) => p.pos.y)), 9);
+    expect(r.debris.maxHeight).toBeGreaterThan(sim.params.cloudBase);
+  }, 60000);
+
   test("INST-09: neighborhood tally counts damaged (≥ 1) and destroyed (≥ 7) houses", () => {
     expect(computeTally([10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])).toEqual({ total: 65, damaged: 55, destroyed: 34 });
     expect(computeTally([5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).toEqual({ total: 5, damaged: 0, destroyed: 0 });

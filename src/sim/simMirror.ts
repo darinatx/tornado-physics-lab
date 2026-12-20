@@ -75,11 +75,14 @@ export interface FrameMsg {
     detailSpotRadius: number;
     detailStepMs: number;
     detailLagging: boolean;
-    mass: { spawned: number; lofted: number; skipped: number; swept: number; leftMap: number };
+    mass: { spawned: number; lofted: number; skipped: number; swept: number; leftMap: number; aloft: number; returned: number; offMapAloft: number; untracked: number };
     cap: number;
   };
   buildings: { changed: [number, Building][]; peak: Float64Array; edge: Float64Array; deficit: Float64Array };
   pieces: { ids: Int32Array; dyn: Float64Array; flags: Uint8Array; added: PieceStatic[] };
+  /** Spec 04 v3.0 (Spec 08 v1.15): the aloft pool, when it has stepped since the last frame: ids
+   *  and positions in its order, and the pieces new to it (with their orientation). */
+  aloft?: { version: number; ids: Int32Array; pos: Float64Array; added: (PieceStatic & { q: Piece["q"] })[] };
   settled: { dropped: number; added: SettledMsg[]; version: number; hidden?: Uint8Array };
   detail: {
     version: number;
@@ -151,6 +154,8 @@ export class SimHost {
   private lastCover: GroundCover | null | undefined = undefined;
   private sigs: number[] = [];
   private known = new Map<number, Piece["def"]>();
+  private aloftKnown = new Map<number, Piece["def"]>();
+  private aloftSent = -1;
   private settledSent = 0;
   private settledVersion = -1;
   private detailSent = new Map<number, number>();
@@ -177,6 +182,8 @@ export class SimHost {
     this.lastCover = undefined;
     this.sigs = this.sim.world.buildings.map(buildingSig);
     this.known.clear();
+    this.aloftKnown.clear();
+    this.aloftSent = -1;
     this.settledSent = 0;
     this.settledVersion = -1;
     this.detailSent.clear();
@@ -297,8 +304,29 @@ export class SimHost {
       seen.set(p.id, p.def);
     }
     this.known = seen;
-    // Settled pieces: append-only, dropped from the front when full.
     const D = sim.debris;
+    // The aloft pool, when it has stepped (every 0.1 s).
+    let aloft: FrameMsg["aloft"];
+    if (sim.aloftVersion !== this.aloftSent) {
+      this.aloftSent = sim.aloftVersion;
+      const A = D.aloft;
+      const aIds = new Int32Array(A.length);
+      const pos = new Float64Array(A.length * 3);
+      const aAdded: (PieceStatic & { q: Piece["q"] })[] = [];
+      const aSeen = new Map<number, Piece["def"]>();
+      for (let k = 0; k < A.length; k++) {
+        const p = A[k]!;
+        aIds[k] = p.id;
+        pos[3 * k] = p.pos.x;
+        pos[3 * k + 1] = p.pos.y;
+        pos[3 * k + 2] = p.pos.z;
+        if (this.aloftKnown.get(p.id) !== p.def) aAdded.push({ ...staticOf(p), q: [...p.q] as Piece["q"] });
+        aSeen.set(p.id, p.def);
+      }
+      this.aloftKnown = aSeen;
+      aloft = { version: sim.aloftVersion, ids: aIds, pos, added: aAdded };
+    }
+    // Settled pieces: append-only, dropped from the front when full.
     const total = D.settledDropped + D.settled.length;
     const from = Math.max(0, this.settledSent - D.settledDropped);
     const sAdded: SettledMsg[] = [];
@@ -376,12 +404,13 @@ export class SimHost {
         detailSpotRadius: sim.detailSpotRadius,
         detailStepMs: sim.detailStepMs,
         detailLagging: sim.detailLagging,
-        mass: { spawned: D.massSpawned, lofted: D.massLofted, skipped: D.massSkipped, swept: D.massSwept, leftMap: D.massLeftMap },
+        mass: { spawned: D.massSpawned, lofted: D.massLofted, skipped: D.massSkipped, swept: D.massSwept, leftMap: D.massLeftMap, aloft: D.massAloft, returned: D.massReturned, offMapAloft: D.massOffMapAloft, untracked: D.massUntracked },
         cap: D.cap,
       },
       buildings: { changed, peak, edge, deficit },
       trees: sim.world.trees?.drain() ?? null,
       pieces: { ids, dyn, flags, added },
+      ...(aloft ? { aloft } : {}),
       settled: { dropped: D.settledDropped, added: sAdded, version: D.settledVersion, ...(hidden ? { hidden } : {}) },
       detail: { version: V.version, added: dAdded, removed, poses, inspection, failedAt },
       track,
@@ -404,6 +433,7 @@ export function transferables(m: FromHost): Transferable[] {
   if (m.type !== "frame") return [];
   const out: ArrayBuffer[] = [m.buildings.peak.buffer, m.buildings.edge.buffer, m.buildings.deficit.buffer, m.pieces.ids.buffer, m.pieces.dyn.buffer, m.pieces.flags.buffer] as ArrayBuffer[];
   if (m.settled.hidden) out.push(m.settled.hidden.buffer as ArrayBuffer);
+  if (m.aloft) out.push(m.aloft.ids.buffer as ArrayBuffer, m.aloft.pos.buffer as ArrayBuffer);
   if (m.trees) out.push(m.trees.idx.buffer as ArrayBuffer, m.trees.data.buffer as ArrayBuffer);
   for (const [, p, s] of m.detail.poses) out.push(p.buffer as ArrayBuffer, s.buffer as ArrayBuffer);
   for (const t of m.track?.tiles ?? []) for (const a of [t.peak, t.dir, t.dose, t.state, t.mark, t.cover, t.blockMin, t.kv, t.ks]) out.push(a.buffer as ArrayBuffer);
@@ -416,7 +446,7 @@ export function transferables(m: FromHost): Transferable[] {
 /** What the app reads of the sim (Spec 08 v1.11): `Sim`'s reading side, and its commands. */
 export type AppSim = Pick<
   Sim,
-  "advance" | "setParams" | "setTimeScale" | "reset" | "stop" | "stopped" | "time" | "params" | "snapshot" | "timeScale" | "world" | "detail" | "detailFocus" | "setDetailFocus" | "detailSpotRadius" | "detailStepMs" | "detailLagging" | "debris" | "dt" | "seed"
+  "advance" | "setParams" | "setTimeScale" | "reset" | "stop" | "stopped" | "time" | "params" | "snapshot" | "timeScale" | "world" | "detail" | "detailFocus" | "setDetailFocus" | "detailSpotRadius" | "detailStepMs" | "detailLagging" | "debris" | "dt" | "seed" | "aloftVersion"
 >;
 
 type Command = Extract<ToHost, { seq: number }>;
@@ -441,6 +471,9 @@ export class SimMirror implements AppSim {
   private townWorld!: World;
   private readonly byId = new Map<number, Piece>();
   private readonly pool: Piece[] = [];
+  private readonly aloftById = new Map<number, Piece>();
+  private readonly aloftList: Piece[] = [];
+  private aloftVer = 0;
   private readonly settledList: Piece[] = [];
   private settledDroppedN = 0;
   private settledVer = 0;
@@ -488,6 +521,8 @@ export class SimMirror implements AppSim {
       this.townWorld = createWorld(m.seed, true);
       this.byId.clear();
       this.pool.length = 0;
+      this.aloftById.clear();
+      this.aloftList.length = 0;
       this.settledList.length = 0;
       this.settledDroppedN = 0;
       this.view.clear();
@@ -532,6 +567,27 @@ export class SimMirror implements AppSim {
       this.pool[k] = p;
     }
     if (this.byId.size !== live.size) for (const id of [...this.byId.keys()]) if (!live.has(id)) this.byId.delete(id);
+    // The aloft pool, as of its last step.
+    if (m.aloft) {
+      for (const s of m.aloft.added) {
+        const p = mirrorPiece(s);
+        p.q = [...s.q] as Piece["q"];
+        this.aloftById.set(s.id, p);
+      }
+      const { ids: aIds, pos } = m.aloft;
+      this.aloftList.length = aIds.length;
+      const up = new Set<number>();
+      for (let k = 0; k < aIds.length; k++) {
+        const p = this.aloftById.get(aIds[k]!)!;
+        up.add(p.id);
+        p.pos.x = pos[3 * k]!;
+        p.pos.y = pos[3 * k + 1]!;
+        p.pos.z = pos[3 * k + 2]!;
+        this.aloftList[k] = p;
+      }
+      if (this.aloftById.size !== up.size) for (const id of [...this.aloftById.keys()]) if (!up.has(id)) this.aloftById.delete(id);
+      this.aloftVer = m.aloft.version;
+    }
     // Settled pieces.
     const S = m.settled;
     for (const s of S.added) {
@@ -703,6 +759,10 @@ export class SimMirror implements AppSim {
   get detail(): DetailView {
     return this.view;
   }
+  /** Spec 04 v3.0: bumped when the aloft pool's positions arrive (every 0.1 s of sim time). */
+  get aloftVersion(): number {
+    return this.aloftVer;
+  }
   get debris(): AppSim["debris"] {
     const self = this;
     const mass = this.host.mass;
@@ -721,6 +781,11 @@ export class SimMirror implements AppSim {
       massSwept: mass.swept,
       massLeftMap: mass.leftMap,
       massBySource: new Map(),
+      aloft: this.aloftList,
+      massAloft: mass.aloft,
+      massReturned: mass.returned,
+      massOffMapAloft: mass.offMapAloft,
+      massUntracked: mass.untracked,
     };
   }
 }

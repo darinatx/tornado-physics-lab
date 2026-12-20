@@ -174,6 +174,20 @@ export const DEBRIS = {
 } as const;
 
 /**
+ * Spec 04 v3.0–v3.1: lofted debris aloft. `cap`: the aloft pool's size (pieces); `stepS`: its step
+ * (s; a tracer's step in winds that vary over hundreds of metres); `rejoinRmax`: within this many
+ * core radii of the tornado a piece below the cloud base rejoins the active pool at once (the
+ * tornado's reach for debris, as `DEBRIS.settleRangeRmax`); `rejoinHeight`: anywhere else it
+ * rejoins within this height of the ground (m), above rooftops and trees, where it can hit things.
+ */
+export const ALOFT = {
+  cap: 4000,
+  stepS: 0.1,
+  rejoinRmax: 3,
+  rejoinHeight: 30,
+} as const;
+
+/**
  * Drag on a piece lying or sliding on the ground (Spec 04 v1.8): blunt-body C_D on the area its
  * box shows the flow, plus skin friction on its top face (flat plate along the flow).
  */

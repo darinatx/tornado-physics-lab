@@ -951,3 +951,61 @@ describe("Spec 16 v1.12 — the storm-steered track", () => {
     expect(buildReport(straight, buildSurvey(straight), { preliminary: false }).map.turn).toBeUndefined();
   });
 });
+
+describe("Spec 16 v1.12 — lofted debris in the report", () => {
+  test("REP-20: the engineering assessment tallies the lofted debris (pieces, objects, mass), its highest, what fell back (where, the farthest from its house) and what left the map aloft by kind; it equals Spec 04's ledger", () => {
+    let put = false;
+    const sim = createSim(
+      {
+        ...PASS_CFG,
+        lofting: true,
+        inject: {
+          debris: (t, f) => {
+            if (put) return;
+            put = true;
+            const cb = sim.params.cloudBase;
+            const c = sim.snapshot.tornado.center;
+            const R = sim.snapshot.tornado.rMax;
+            for (let i = 0; i < 40; i++) {
+              const a = (i / 40) * 2 * Math.PI;
+              // light siding, heavier glass and studs (which fall straight back) on the core's ring,
+              // just under the cloud base, rising
+              const kind = i % 4 === 0 ? "glass" : i % 4 === 1 ? "stud" : "siding";
+              f.launch(kind, { x: c.x + R * Math.cos(a), y: cb - 0.5, z: c.z + R * Math.sin(a) }, { x: 0, y: 40, z: 0 }, [0, 0, 0, 1], t, 3, -1);
+            }
+            // OSB high over the map's corner: carried off it aloft
+            for (let i = 0; i < 6; i++) f.launch("osb", { x: 5990 - i, y: cb + 2500, z: -5990 + i }, { x: 0, y: 0, z: 0 }, [0, 0, 0, 1], t, 2, -1);
+          },
+        },
+      },
+      11,
+      PASS,
+    );
+    const rec = new StormRecorder(sim);
+    while (sim.time < 90 - 1e-9) sim.advance(0.25);
+    const record = rec.record();
+    const R = buildReport(record, buildSurvey(record), { preliminary: false });
+    const L = R.debris.lofted!;
+    const led = record.debris.ledger!;
+    const close = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(b)));
+    // the tally equals the ledger: lofted = aloft + returned + off the map + untracked
+    close(L.all.mass, record.debris.massLofted);
+    close(L.aloft.mass, led.aloft + led.untracked);
+    close(L.returned.mass, led.returned);
+    close(L.offMap.mass, led.offMap);
+    close(L.all.mass, L.aloft.mass + L.returned.mass + L.offMap.mass);
+    expect(L.all.pieces).toBe(46);
+    expect(L.all.real).toBe(40 * 3 + 6 * 2);
+    // its highest, what fell back (on the ground: where, the farthest), what left the map by kind
+    expect(L.highest.height).toBeGreaterThan(sim.params.cloudBase + 500);
+    expect(L.returned.pieces).toBeGreaterThan(0);
+    expect(L.offMap.byKind.map((k) => k.kind)).toContain(L.offMap.byKind[0]!.kind);
+    expect(L.offMap.byKind.reduce((a, k) => a + k.count, 0)).toBe(L.offMap.real);
+    expect(L.offMap.pieces).toBe(6);
+    expect(L.returned.landed.pieces).toBeGreaterThan(0);
+    expect(L.returned.centre).not.toBeNull();
+    expect(L.returned.farthest!.distance).toBeGreaterThan(0);
+    const html = renderReport(R);
+    for (const t of ["Lofted, all told", "Still aloft at the end", "Fell back out of the storm", "Carried off the map aloft"]) expect(html).toContain(t);
+  }, 120_000);
+});

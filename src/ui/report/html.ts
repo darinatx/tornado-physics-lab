@@ -325,6 +325,24 @@ function failuresHtml(r: Report): string {
   return `<p>The houses rated at the storm's EF (the most damaged first, up to 10), each failure in order. Wind failures give the net pressure on the part against its capacity; impact failures give the missile and its momentum, energy or impulse pressure against the threshold.</p>${houses}<h3>Failure modes across the town</h3><div class="rp-two">${first}${cas}</div>`;
 }
 
+/** Spec 16 v1.12 (REP-20): the lofted debris's tally, by where its time aloft ended. */
+function loftedFacts(L: Report["debris"]["lofted"]): [string, string][] {
+  if (!L) return [];
+  const sh = (s: { real: number; mass: number }) => `${n0(s.real)} objects, ${n0(s.mass)} kg`;
+  const out: [string, string][] = [
+    ["Lofted, all told", `${sh(L.all)} (${n0(L.all.pieces)} tracked); the highest a ${L.highest.kind} at ${n0(Math.round(L.highest.height / 10) * 10)} m (${n0(Math.round((L.highest.height * 3.28084) / 100) * 100)} ft)`],
+    ["Still aloft at the end (or not followed)", sh(L.aloft)],
+  ];
+  const R = L.returned;
+  const back = R.landed.pieces
+    ? `${sh(R)}; on the ground at the end ${sh(R.landed)}, centred ${R.centre ? placeText(R.centre) : "at the town center"}${R.farthest ? `; the farthest a ${R.farthest.kind} ${distText(R.farthest.distance)} ${R.farthest.compass} of its house` : ""}`
+    : sh(R);
+  out.push(["Fell back out of the storm", back]);
+  const O = L.offMap;
+  out.push(["Carried off the map aloft", O.pieces ? `${sh(O)}: ${O.byKind.slice(0, 5).map((k) => `${k.kind} ${n0(k.count)}`).join(", ")}` : "none"]);
+  return out;
+}
+
 function debrisHtml(r: Report): string {
   const d = r.debris;
   const kinds = `<table class="rp-table rp-small"><thead><tr><th>Kind</th><th>Pieces</th><th>Mass (kg)</th></tr></thead><tbody>${d.byKind
@@ -339,6 +357,7 @@ function debrisHtml(r: Report): string {
     ["Mass launched", `${n0(d.spawnedMass)} kg`],
     ["Lofted into the storm", `${n0(d.loftedMass)} kg`],
     ["Heaviest piece lofted", d.heaviestLofted ? `${d.heaviestLofted.kind}, ${f1(d.heaviestLofted.mass)} kg` : "none"],
+    ...loftedFacts(d.lofted),
     ["Farthest travel", d.farthest ? `${distText(d.farthest.distance)}: ${d.farthest.kind}, ${f1(d.farthest.mass)} kg` : "none landed"],
     ["Impacts on houses", `${n0(d.impactsTotal)} (every contact the impact model resolved, including glancing and repeated ones)`],
     ["Houses damaged by debris alone", n0(d.debrisOnly)],

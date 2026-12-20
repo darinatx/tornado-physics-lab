@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.30) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.31) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -156,6 +156,10 @@ Phase 1 scope:
   debris from afar but is off by default: everything is drawn at true size. It changes
   drawing only, never the physics, and applies only to small pieces: full-size components
   (wall panels, roof sections, deck sections, garage doors) are always drawn at their real size.
+  *(v1.31)* Pieces aloft (Spec 04 v3.0) are drawn the same way by a second instanced layer
+  under the same toggle, in the orientation they had when they reached the cloud base (tracers
+  don't tumble). The sim moves them every 0.1 s and the mirror sends them then, so the layer is
+  rewritten 10 times a second, not every frame: at their distance a step is a pixel or less.
 - **R_max ring:** a faint ring on the ground at R_max.
 - **Layers:** arrows, funnel and tracers can each be toggled. Arrows are off by default, so the
   first view is the storm itself; they're one click away for analysis. The ground roughness
@@ -518,6 +522,10 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    an EF4's debris cloud. Cost: none (the same samples; one more distance per whirl sample).
 
 ## Changelog
+
+- v1.31 (2026-12-20, Phase 12 slice D, building it): pieces aloft drawn by their own instanced
+  layer, rewritten when the sim steps them (every 0.1 s), under the flying-debris toggle (Flying
+  debris; REND-21 unchanged). Approved.
 
 - v1.30 (2026-12-19, Phase 12): a suction vortex's dust whirl at its own place, 80 m into its
   tube and added to the debris column (REND-20, REND-27, decision 16), so a strong vortex shows

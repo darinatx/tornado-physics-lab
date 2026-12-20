@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.25) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.26) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -83,8 +83,9 @@ Phase 1 scope:
 - **EF readout:** the current EF rating and the peak ground-relative speed (mph and m/s),
   computed with `efRating` from Spec 01, plus the vortex structure (one-cell, transitioning,
   two-cell) and swirl ratio, plus a neighborhood tally: houses damaged (DOD ≥ 1) and destroyed
-  (DOD ≥ 7), and debris stats: pieces airborne and on the ground, the fastest piece's speed
-  and the highest piece's height.
+  (DOD ≥ 7), and debris stats: pieces airborne and on the ground, pieces lofted into the storm
+  and those still aloft (Spec 04 v3.0), the fastest piece's speed and the highest piece's height,
+  pieces aloft included (v1.26).
 - **Wind visualization:** a grid of arrows over the ground plane at a chosen height (default
   10 m), colored by speed band (one color per EF level, gray below EF0).
 
@@ -182,8 +183,9 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
   least the wind at each of those failures.
 - **INST-11**: The readout and probe flag any wind above 135 m/s (≈302 mph, the strongest ever
   measured) as hypothetical, and only then.
-- **INST-10**: Debris stats match the debris pool: airborne and resting counts, maximum
-  speed and maximum height over live pieces.
+- **INST-10** *(v1.26)*: Debris stats match the debris pool: airborne and resting counts, maximum
+  speed and maximum height over live pieces, the aloft pool's pieces included in the height and
+  counted as still aloft.
 - **INST-08**: The building report matches the building: DOD and description, EF estimate and
   range from Spec 03, peak wind, and failure groups in order of first failure, with correct
   counts, the first wind-caused failure's load > capacity, and the count of roof bays that fell
@@ -293,6 +295,11 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
    50 s to form, 200 s mature, 80 s to rope out. The wedge stays the default.
 
 ## Changelog
+
+- v1.26 (2026-12-20, Phase 12, slice D): the readout's debris line counts the pieces still aloft
+  and its "highest" includes them (INST-10). With lofting on, it read "highest 1,198 m" under a
+  1,200 m cloud base while debris aloft was at 3 km. Cost: the aloft pool's highest is taken in
+  the loop that steps it. Approved.
 
 - v1.25 (2026-12-20, Phase 12): a second EF4 preset, "EF4 · Typical", of the usual size
   (decision 6). Approved.

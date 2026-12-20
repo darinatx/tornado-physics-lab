@@ -589,6 +589,72 @@ doesn't apply; the user asked for no long benchmark runs.
   Cost: none in the sim (a new preset; the benchmark scenes use the wedge) and none in the
   report (text).
 
+### Slice D — debris lofting (2026-12-20)
+
+- **What it does:** debris rising past the cloud base is no longer removed (Spec 04 v3.0–v3.1).
+  It joins an aloft pool of up to 4,000 tracers carried by the storm's winds aloft (Spec 11's
+  `windAloft`: the hodograph, the updraft, the mesocyclone, and the tornado's core updraft fading
+  above the base), each falling at its terminal speed scaled for the thinner air. It's stepped
+  every 0.1 s (every sixth debris step). Below the cloud base a tracer falls in `windAt`'s wind
+  and rejoins the full model within 3·R_max of the tornado or 30 m of the ground, so no tracer
+  ever lands (a tracer landing on a house would sit inside it). Past the map's ±6 km edge it's
+  counted off the map by mass and kind. The ledger: lofted = aloft + returned + off the map +
+  untracked (DEB-39; DEB-16's mass balance now takes those terms). The app's worker and the
+  benchmark run with lofting on; the lab, the tunnel and the tests keep v2's removal unless a
+  test turns it on.
+- **The storm's winds aloft had to change (Spec 11 v2.3, measured):** as first written (the
+  updraft starting at the cloud base, the air outside the columns moving with the environment),
+  the lightest pieces lofted to a median 0.5–0.8 km and never above 1.4 km. Observed debris
+  signatures over violent tornadoes reach 2–8 km (Bodine et al. 2013). Two corrections: the
+  updraft starts at the ground (w = W_u·sin(πz/12 km), zero at the ground and the tropopause, as
+  a deep convective updraft does), and the air near the columns moves with them, so the
+  tornado's air at the cloud base moves with the tornado and the updraft's air with the updraft.
+  With both, the lightest pieces reach 2–4.6 km and shingles 1–2.6 km. In a steady storm
+  (DEB-37) the peaks by kind: twig 3.7 km, siding 3.3, shingle 1.9, gutter 1.3, OSB 1.3 (all
+  still aloft after the test's window), glass 1.2, stud and brick 0.45 (back down). Paper and
+  insulation (1–3 m/s) aren't debris kinds, so the lightest observed debris is missing (Spec 04's
+  simplifications).
+- **Drawn (REND-21, Spec 06 v1.31):** a second instanced layer under the flying-debris toggle,
+  rewritten when the sim steps the pool (10 times a second), in the same depth buffer the storm
+  volume composites with, so cloud in front of a piece hides it.
+- **The radar (RADAR-13, Spec 20 v1.6):** the debris signature bins the aloft pieces with the
+  flying ones. Unit test, a violent tornado lofting at a steady rate under a Classic storm: at
+  95 km the CC < 0.8, Z > 45 dBZ area is 0.64 km² (0 with cloud-base removal: the beam's centre
+  at 1.3 km is above all the low debris); over 5 min the area at 50 km grows from 1.0 to
+  1.65 km² and the debris's centre moves 4.7 km east-north-east (the tornado 4.0 km), ending
+  ~1.4 km east-south-east of the tornado, over the updraft that carries it. The spec had said the area grows
+  over the 5 min *after* the core passes, but measured it shrinks once lofting stops: 1.54 →
+  0.87 km² in 4 min with lofting stopped after one minute, and the aloft debris's own area went
+  1.33 → 0 in 4 min (35 → 88 t fallen back, 10 t off the map), the remaining 1,227 pieces too
+  spread out to make the threshold. The criterion now says both.
+- **The report (REP-20):** the engineering assessment's debris facts add the lofted tally,
+  equal to the ledger: all told (objects, kg, tracked pieces) and the highest, still aloft at the
+  end, what fell back (where the landed ones lie from the town centre, the farthest from its
+  house) and what left the map aloft by kind. "Heaviest piece lofted" now counts pieces that came
+  back down too. In the test run (40 pieces lofted at the cloud base, 6 high over the map's corner)
+  the landed ones centred 1.0 km ESE of the town centre, the farthest a stud 1.57 km from where it
+  was launched.
+- **The mirror (SIM-11, Spec 08 v1.15):** the worker sends the aloft pool (ids, positions, and
+  each new piece's static data) only when it has stepped, as transferable buffers.
+- **The readout (Spec 07 v1.26, INST-10):** in the app the debris line read "highest 1,198 m"
+  under the 1,200 m cloud base while debris aloft was at 3 km: its height covered only the active
+  pool. It now includes the aloft pool's highest piece (taken in the loop that steps the pool) and
+  says how many are still aloft: "170 lofted into the storm, 169 still aloft · highest 2,510 m".
+- **In the app (EF4 violent wedge, Classic mature storm, seed 1):** lofting starts as the core
+  reaches the town (~100 s): 44 pieces aloft at 126 s (twigs, siding, shingles; median 1.3 km, top
+  2.3 km), 525 at 179 s (23 t lofted, median 1.6 km, top 3.0 km). From the ground, pieces a few
+  metres across a kilometre or more up can't be seen, and above the base the cloud hides them;
+  the radar's CC shows the signature at the hook's tip. The browser was throttling the page to one
+  frame a second (the app window wasn't in front: no long tasks, frames 1,000 ms apart, the
+  frames that ran took 7–9 ms), so no fps reading was possible; the sim, driven by a timer, kept
+  3.6× real time against 4×.
+- **Cost:** `bench:ab` against ab3e3ff (3 interleaved runs, load 1.3–4.3; the benchmark now runs
+  with lofting on): ef4-town 6.22 against 6.13 ms per step (+1%; debris 1.52 against 1.48),
+  detail-core 15.81 against 15.80 (+0%). Nothing over 10%; the sim section 3.88 of Spec 18's
+  4 ms. Against the saved baseline (b1a75b3, ef4-town 7.40 ms) nothing flags; detail-core's
+  detail zone is 2.7× its budget at the base too (unchanged by this slice). The spec's estimate
+  was under 0.1 ms per step averaged; measured +0.04 ms on ef4-town.
+
 ## Retro and simplifications
 
 (At the preliminary gate.)

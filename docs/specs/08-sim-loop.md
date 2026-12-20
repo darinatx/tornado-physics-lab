@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.14) — v1.12–v1.14: the storm in the sim (Phase 12)
+Status: Approved (v1.15) — v1.12–v1.15: the storm in the sim (Phase 12)
 
 ## Purpose
 
@@ -157,7 +157,8 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 - **SIM-11**: After a run through the EF4 core, the mirror shows what the host's sim holds: the
   snapshot (time, tornado, phase, damage histogram and version, debris stats), every house's
   damage state, every piece (id, kind, position, orientation, resting, hidden) in the pool's
-  order, the settled pieces, the detailed houses' poses and the ground-track tiles.
+  order, the settled pieces, the detailed houses' poses and the ground-track tiles; *(v1.15)*
+  and every piece aloft (id, kind, position) in the aloft pool's order, as of its last step.
 - **SIM-12**: The mirror never runs physics and never waits: real time that passes while the host
   works goes with the next advance, clamped to `maxFrameDt`; a host fed the same advances as a
   `Sim` on one thread ends in the same state.
@@ -194,6 +195,12 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
    when the host is free keeps one advance in flight, as one thread does.
 
 ## Changelog
+
+- v1.15 (2026-12-20, Phase 12 slice D, building it): debris lofting as a sim option (`lofting`:
+  the app's worker and the benchmark on; the lab, tunnel and tests off, where pieces reaching the
+  cloud base leave as v1.14's do; Spec 04 v3.1); the aloft pool stepped every sixth debris step
+  (0.1 s) from the storm's frame and life cycle, and sent to the mirror when it steps (SIM-11).
+  Approved.
 
 - v1.14 (2026-12-18, Phase 12 slice C): suction vortices as a sim option (`multiVortex`: the
   app's worker and the benchmark on; the lab, tunnel and tests off, where the snapshot carries

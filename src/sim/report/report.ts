@@ -10,7 +10,7 @@ import type { EFRating } from "../../core/wind/efScale";
 import type { DebrisRecordEntry, ImpactTally, StormRecord } from "../stormRecord";
 import { compassOf } from "../stormRecord";
 import { mphOf } from "./format";
-import { narrative, summaryNarrative, trackTurn } from "./narrative";
+import { narrative, placeOf, summaryNarrative, trackTurn } from "./narrative";
 import type { SpecDoc } from "./specDocs";
 import { runPolygon, swathCells, TrackLine } from "./survey";
 import type { PathEnd, Survey } from "./survey";
@@ -123,6 +123,8 @@ export interface DebrisFigures {
   loftedMass: number;
   spawnedMass: number;
   heaviestLofted: { kind: string; mass: number; maxHeight: number } | null;
+  /** Spec 16 v1.12 (REP-20): debris lofted into the storm, by where its time aloft ended. */
+  lofted: LoftedFigures | null;
   farthest: { kind: string; distance: number; source: number; mass: number } | null;
   /** Travel distance histogram of landed pieces: bin width (m) and counts. */
   travel: { bin: number; counts: number[] };
@@ -130,6 +132,31 @@ export interface DebrisFigures {
   impactsTotal: number;
   /** Buildings whose every failure was a debris impact. */
   debrisOnly: number;
+}
+
+/** A share of the lofted debris: tracked pieces, the real objects they stand for, and mass (kg). */
+export interface LoftedShare {
+  pieces: number;
+  real: number;
+  mass: number;
+}
+
+export interface LoftedFigures {
+  /** Everything lofted, each piece once (Spec 04 v3.1). */
+  all: LoftedShare;
+  /** The highest any piece reached (m), and its kind. */
+  highest: { kind: string; height: number };
+  /** Still aloft at the end, or untracked (the aloft pool full, or lofting off). */
+  aloft: LoftedShare;
+  /** Came back down into the active pool; of them, those on the ground at the end: where they lie
+   *  (their mass's centre, from the town center) and the farthest from its house. */
+  returned: LoftedShare & {
+    landed: LoftedShare;
+    centre: { distance: number; compass: string } | null;
+    farthest: { kind: string; distance: number; compass: string; mass: number } | null;
+  };
+  /** Carried off the map while aloft, by kind (real objects and mass, the most first). */
+  offMap: LoftedShare & { byKind: { kind: string; count: number; mass: number }[] };
 }
 
 export interface Statistics {
@@ -406,7 +433,7 @@ function debrisFigures(record: StormRecord): DebrisFigures {
     launchedReal += p.represents;
   }
   let heaviest: DebrisRecordEntry | null = null;
-  for (const p of P) if (p.fate === "lofted" && (!heaviest || p.mass > heaviest.mass || (p.mass === heaviest.mass && p.id < heaviest.id))) heaviest = p;
+  for (const p of P) if (p.lofted && (!heaviest || p.mass > heaviest.mass || (p.mass === heaviest.mass && p.id < heaviest.id))) heaviest = p;
   const dist = (p: DebrisRecordEntry) => Math.hypot(p.endX - p.x, p.endZ - p.z);
   let far: DebrisRecordEntry | null = null;
   for (const p of P) if (p.fate === "landed" && (!far || dist(p) > dist(far))) far = p;
@@ -428,11 +455,69 @@ function debrisFigures(record: StormRecord): DebrisFigures {
     loftedMass: record.debris.massLofted,
     spawnedMass: record.debris.massSpawned,
     heaviestLofted: heaviest ? { kind: heaviest.kind, mass: heaviest.mass, maxHeight: heaviest.maxHeight } : null,
+    lofted: loftedFigures(P, record.townCenter),
     farthest: far ? { kind: far.kind, distance: dist(far), source: far.source, mass: far.mass } : null,
     travel: { bin, counts },
     impacts: { ...impacts },
     impactsTotal: Object.values(impacts).reduce((s, t) => s + t.hits, 0),
     debrisOnly,
+  };
+}
+
+/** Spec 16 v1.12 (REP-20): the lofted debris, each piece by how its time aloft ended (Spec 04 v3.1's
+ *  ledger: lofted = aloft + returned + off the map + untracked). */
+function loftedFigures(P: readonly DebrisRecordEntry[], center: { x: number; z: number }): LoftedFigures | null {
+  const share = (): LoftedShare => ({ pieces: 0, real: 0, mass: 0 });
+  const add = (s: LoftedShare, p: DebrisRecordEntry) => {
+    s.pieces++;
+    s.real += p.represents;
+    s.mass += p.mass * p.represents;
+  };
+  const all = share();
+  const aloft = share();
+  const returned = share();
+  const landed = share();
+  const offMap = share();
+  const byKind = new Map<string, { kind: string; count: number; mass: number }>();
+  let highest: DebrisRecordEntry | null = null;
+  let far: DebrisRecordEntry | null = null;
+  let cx = 0;
+  let cz = 0;
+  const travel = (p: DebrisRecordEntry) => Math.hypot(p.endX - p.x, p.endZ - p.z);
+  for (const p of P) {
+    if (!p.lofted) continue;
+    add(all, p);
+    if (!highest || p.maxHeight > highest.maxHeight) highest = p;
+    if (p.aloftEnd === "returned") {
+      add(returned, p);
+      if (p.fate === "landed") {
+        add(landed, p);
+        const m = p.mass * p.represents;
+        cx += p.endX * m;
+        cz += p.endZ * m;
+        if (!far || travel(p) > travel(far)) far = p;
+      }
+    } else if (p.aloftEnd === "leftMap") {
+      add(offMap, p);
+      const k = byKind.get(p.kind) ?? { kind: p.kind, count: 0, mass: 0 };
+      k.count += p.represents;
+      k.mass += p.mass * p.represents;
+      byKind.set(p.kind, k);
+    } else add(aloft, p);
+  }
+  if (!all.pieces || !highest) return null;
+  const centre = landed.mass > 0 ? placeOf(cx / landed.mass, cz / landed.mass, center) : null;
+  return {
+    all,
+    highest: { kind: highest.kind, height: highest.maxHeight },
+    aloft,
+    returned: {
+      ...returned,
+      landed,
+      centre,
+      farthest: far ? { kind: far.kind, distance: travel(far), compass: COMPASS16[Math.round(compassOf(far.endX - far.x, far.endZ - far.z) / 22.5) % 16]!, mass: far.mass } : null,
+    },
+    offMap: { ...offMap, byKind: [...byKind.values()].sort((a, b) => b.mass - a.mass || a.kind.localeCompare(b.kind)) },
   };
 }
 

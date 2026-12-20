@@ -13,7 +13,7 @@ import { installGpuTally } from "./gpuTally";
 import type { QualitySettings } from "./quality";
 import type { Building } from "../core/damage/types";
 import type { Piece } from "../core/debris/piece";
-import { DEBRIS } from "../config/debris";
+import { ALOFT, DEBRIS } from "../config/debris";
 import type { Vec3 } from "../core/math/vec";
 import type { SimSnapshot } from "../sim/types";
 import { computeArrowField, createArrowField } from "./arrowField";
@@ -24,7 +24,7 @@ import { createHouseLayer } from "./houses";
 import { createDetailLayer } from "./detailLayer";
 import type { MemberStyle } from "./detailLayer";
 import type { DetailView } from "../sim/detailBackend";
-import { createDebrisLayer, createSettledLayer } from "./debris";
+import { createAloftLayer, createDebrisLayer, createSettledLayer } from "./debris";
 import { createDisplaySmoother } from "./displaySmoother";
 import { createDustLayer } from "./dust";
 import { createLeafLayer } from "./leaves";
@@ -128,6 +128,8 @@ export function createRenderer(
   getDetail: () => { view: DetailView; spot: { x: number; z: number; r: number } | null } | null = () => null,
   /** The town's trees (Spec 15), if any. */
   getTrees: () => TreeStand | null = () => null,
+  /** Debris aloft (Spec 04 v3.0) and the version of its last step (Spec 06 v1.31). */
+  getAloft: () => { pieces: readonly Piece[]; version: number } = () => ({ pieces: [], version: 0 }),
   /** The tornado's mature core radius (m), for framing the start view (REND-17): while it spins
    *  up the core is wider than it will be. Defaults to the current radius. */
 ): SimRenderer {
@@ -199,6 +201,9 @@ export function createRenderer(
   scene.add(settledLayer.mesh);
   let debrisScale = 1;
   scene.add(debris.mesh);
+  // Debris aloft (Spec 06 v1.31): its own layer, rewritten when the sim steps it (every 0.1 s).
+  const aloftLayer = createAloftLayer(ALOFT.cap);
+  scene.add(aloftLayer.mesh);
 
   // R_max ring.
   const ring = new THREE.Mesh(
@@ -436,8 +441,11 @@ export function createRenderer(
       }
       debris.mesh.visible = layers.debris;
       settledLayer.mesh.visible = layers.debris;
+      aloftLayer.mesh.visible = layers.debris;
       if (layers.debris) {
         debris.sync(getDebris(), debrisScale);
+        const up = getAloft();
+        aloftLayer.sync(up.pieces, up.version, debrisScale);
         const st = getSettled();
         settledLayer.sync(st.pieces, debrisScale, st.dropped, st.version);
       }

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import * as THREE from "three";
 import { AIR_DENSITY, GRAVITY } from "../../src/config/atmosphere";
 import { condensationDeficit, funnelBottom, funnelRadius } from "../../src/core/wind/condensation";
 import { EF_LOWER_MPH, efRating, mphToMs } from "../../src/core/wind/efScale";
@@ -1360,5 +1361,45 @@ describe("Spec 06 v1.30 — the vortices' dust at their place, on top of the col
     expect(bakeTorDensFrag).toContain("float dw = length(relT - sk.xy);");
     expect(bakeTorDensFrag).toMatch(/dust \+= sk\.z \* /);
     expect(bakeTorDensFrag).not.toMatch(/dust = max\(dust, sk\.z/);
+  });
+});
+
+describe("Spec 06 v1.31 — debris aloft", () => {
+  test("REND-21: lofted debris is drawn at any height: each aloft piece by the same box mapping, in the main scene's depth (so the cloud in front hides it); the layer is rewritten when the pool steps, and pieces carried off the map are no longer drawn", async () => {
+    const { createAloftLayer } = await import("../../src/render/debris");
+    const f = new DebrisField(9);
+    f.aloftOn = true;
+    for (let k = 0; k < 4; k++) f.spawnFrom(exactHouse(), hrec("roofCover", k, { x: 1, y: 0, z: 0 }, 1000));
+    for (const [i, p] of f.pieces.entries()) {
+      p.pos = { x: 100 * i, y: 3000 + 10 * i, z: -50 * i };
+      f.loft(p);
+    }
+    f.pieces.length = 0;
+    const L = createAloftLayer(16);
+    L.sync(f.aloft, 1, 1);
+    expect(L.mesh.count).toBe(f.aloft.length);
+    const m = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    f.aloft.forEach((p, i) => {
+      L.mesh.getMatrixAt(i, m);
+      pos.setFromMatrixPosition(m);
+      const d = debrisInstance(p, 1);
+      expect(pos.toArray()).toEqual(d.position.map((v) => Math.fround(v)));
+    });
+    // drawn as solid, depth-tested boxes like the flying debris (the storm volume reads that depth)
+    const mat = L.mesh.material as THREE.Material;
+    expect(mat.depthTest).toBe(true);
+    expect(mat.transparent).toBe(false);
+    // not rewritten until the pool steps again; then the moved pieces, without the ones gone
+    const first = L.writes;
+    f.aloft[0]!.pos.x += 50;
+    L.sync(f.aloft, 1, 1);
+    expect(L.writes).toBe(first);
+    f.aloft.splice(1, 2);
+    L.sync(f.aloft, 2, 1);
+    expect(L.writes).toBe(first + 1);
+    expect(L.mesh.count).toBe(f.aloft.length);
+    L.mesh.getMatrixAt(0, m);
+    expect(new THREE.Vector3().setFromMatrixPosition(m).x).toBeCloseTo(f.aloft[0]!.pos.x, 3);
   });
 });

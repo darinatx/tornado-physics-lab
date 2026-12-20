@@ -146,3 +146,34 @@ export function createDebrisLayer(capacity: number): DebrisLayer {
     },
   };
 }
+
+export interface AloftLayer {
+  readonly mesh: THREE.InstancedMesh;
+  /** Times the instances were rewritten (tests). */
+  readonly writes: number;
+  /** Draw the aloft pool (Spec 06 v1.31, REND-21): rewritten only when its `version` (the sim's
+   *  aloft step) or the enlargement changes. */
+  sync(pieces: readonly Piece[], version: number, enlarge: number): void;
+}
+
+/** Debris aloft (Spec 04 v3.0): a second flying-debris layer, rewritten 10 times a second. */
+export function createAloftLayer(capacity: number): AloftLayer {
+  const layer = createDebrisLayer(capacity);
+  let version = -1;
+  let scale = -1;
+  let writes = 0;
+  return {
+    mesh: layer.mesh,
+    get writes() {
+      return writes;
+    },
+    sync(pieces, v, enlarge) {
+      if (v === version && enlarge === scale) return;
+      version = v;
+      scale = enlarge;
+      writes++;
+      layer.sync(pieces, enlarge);
+    },
+  };
+}
+

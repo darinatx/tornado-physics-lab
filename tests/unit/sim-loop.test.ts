@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { SIM_DEFAULTS } from "../../src/config/sim";
-import { createSim } from "../../src/sim/loop";
+import { createSim, type Sim } from "../../src/sim/loop";
 import { createRng } from "../../src/sim/rng";
 import { PRESETS } from "../../src/config/presets";
 import { allFailures } from "../../src/core/damage/building";
@@ -188,8 +188,8 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
   };
   const makeSim = () => createSim({ start: start(), detailHouses: 2 }, 1, ef4, (_s, b) => createLocalBackend(b, 1));
   /** Host and mirror joined as the worker joins them: every message copied (structuredClone). */
-  const pair = (opts: { services?: boolean } = {}) => {
-    const sim = makeSim();
+  const pair = (opts: { services?: boolean; make?: () => Sim } = {}) => {
+    const sim = (opts.make ?? makeSim)();
     sim.setDetailFocus({ x: 0, z: 0 });
     const host = new SimHost(sim, opts.services ? hostServices(sim) : {});
     const toHost: ToHost[] = [];
@@ -255,6 +255,42 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     expect(T.list.length).toBeGreaterThan(0);
     expect(b.groundTrack.version).toBe(T.version);
     expect(b.groundTrack.list.map((t) => [t.ti, t.tj, [...t.state], [...t.peak]])).toEqual(T.list.map((t) => [t.ti, t.tj, [...t.state], [...t.peak]]));
+    sim.dispose();
+  });
+
+  test("SIM-11: with lofting on, the mirror shows every piece aloft (id, kind, position) in the aloft pool's order, as of its last step (v1.15)", { timeout: 120_000 }, async () => {
+    await initRapier();
+    let put = false;
+    const make = () => {
+      const s = createSim(
+        {
+          start: start(),
+          lofting: true,
+          inject: {
+            debris: (t, f) => {
+              if (put) return;
+              put = true;
+              const c = s.snapshot.tornado.center;
+              for (let i = 0; i < 30; i++) f.launch(i % 2 ? "siding" : "shingle", { x: c.x + 10 * i, y: s.params.cloudBase + 5, z: c.z - 5 * i }, { x: 0, y: 5, z: 0 }, [0, 0, 0, 1], t, 4, -1);
+            },
+          },
+        },
+        1,
+        ef4,
+      );
+      return s;
+    };
+    const { sim, mirror, pump } = pair({ make });
+    for (let i = 0; i < 150; i++) {
+      mirror.advance(i % 3 === 0 ? 1 / 30 : 1 / 60);
+      pump();
+    }
+    const view = (p: Piece) => ({ id: p.id, kind: p.kind, pos: p.pos });
+    expect(sim.debris.aloft.length).toBeGreaterThan(10);
+    expect(mirror.aloftVersion).toBe(sim.aloftVersion);
+    expect(mirror.debris.aloft.map(view)).toEqual(sim.debris.aloft.map(view));
+    for (const k of ["massLofted", "massAloft", "massReturned", "massOffMapAloft", "massUntracked"] as const) expect(mirror.debris[k]).toBe(sim.debris[k]);
+    expect(mirror.snapshot.debris).toEqual(sim.snapshot.debris);
     sim.dispose();
   });
 
