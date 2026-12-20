@@ -540,6 +540,12 @@ doesn't apply; the user asked for no long benchmark runs.
   178 → 200 mph (EF4). **Cost:** `ef4-town` 9.62 → 11.24 ms per step (+17%, the scene's
   workload, minimum of two interleaved runs each): heavy debris 2.87 → 4.36 ms with 564 → 808
   pieces (the same cost per piece), damage 2.81 → 3.22 ms; more houses fail.
+  Those two runs overlapped a test run, so their absolute times are high; the ratio and the
+  piece counts hold. Accepted by the user. The baseline (b1a75b3, ef4-town 7.40 ms) was kept: the
+  slice D measure of ef4-town was 5.24 ms, so +17% puts it near 6.1, still under the baseline
+  (nothing flags). A `bench --save` at bd3ca9e was discarded: the app's preview, drawing the
+  storm while paused, loaded the machine (detail-core, which this change doesn't touch, read
+  20.0 against 15.6 ms).
 
 ## Retro and simplifications
 
