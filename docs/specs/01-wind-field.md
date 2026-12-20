@@ -1,6 +1,6 @@
 # Spec 01 — Wind Field
 
-Status: Approved (v3.3) — v3.0–v3.3: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies)
+Status: Approved (v3.4) — v3.0–v3.4: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers)
 
 ## Purpose
 
@@ -219,8 +219,8 @@ g_i = clamp(2 + (N − 2)·m − i, 0, 1)          the first two from the start,
 ```
 
 A life rises over its first 35 % and decays over its last 45 %, so a vortex forms and dies at
-zero strength and the wind stays continuous in time; at the EF4 preset's orbit (~72 s) a life is
-14–52 s and a slot's gap 3–26 s. Two living vortices are never closer than 0.3 of the even
+zero strength and the wind stays continuous in time; at the EF4 preset's orbit (~64 s since its
+V_peak is 59 m/s, Spec 07 v1.24; ~72 s at 52) a life is 12–46 s and a slot's gap 2–23 s. Two living vortices are never closer than 0.3 of the even
 spacing (each forms inside its own sector and they all orbit at Ω), so the field's speed bound
 keeps a floor on their separation. The draws are a counter-based hash of the seeded key (rule 6:
 the key comes from the seeded stream; no RNG state is consumed per life), so the vortices stay a
@@ -454,10 +454,10 @@ All values live in `src/config/wind.ts`.
   380–400 mph, the hypothetical ceiling the user chose.
 - **WIND-24**: At the default outer reach, path widths match damage surveys. For the mature
   Spec 07 presets on open terrain, the EF0 path width (where the peak 10 m wind over the pass
-  is ≥ 65 mph, both sides together) is 0.3–1.0 km for EF3, 0.8–1.7 km for EF4 and 1.6–2.8 km
-  for EF5. These are maximum widths, as surveys report them: EF5 Joplin 2011 ~1.65 km, Moore
-  2013 1.7–2.1 km (typical width ~1 km), Greensburg 2007 ~2.7 km; the record is El Reno 2013,
-  4.2 km. A larger outer reach gives a wider path (monotonic).
+  is ≥ 65 mph, both sides together) is 0.3–1.0 km for EF3, 0.8–2.4 km for EF4 and 1.6–2.8 km
+  for EF5. These are maximum widths, as surveys report them: EF4 Tuscaloosa–Birmingham 2011 up
+  to 2.4 km (1.5 mi), EF5 Joplin 2011 ~1.65 km, Moore 2013 1.7–2.1 km (typical width ~1 km),
+  Greensburg 2007 ~2.7 km; the record is El Reno 2013, 4.2 km. A larger outer reach gives a wider path (monotonic).
 - **WIND-25** *(v3.0)*: With no subvortex state, or m = 0, and no storm, `windAt` equals the v2.1
   field exactly (bitwise) everywhere.
 - **WIND-26** *(v3.0, v3.1)*: Multi-vortex, no translation: round the circle r = R_max at z = z_p the
@@ -471,7 +471,7 @@ All values live in `src/config/wind.ts`.
   vortex turns by Ω·dt a step within its life.)*
 - **WIND-28** *(v3.0)*: N and m from the width-aware swirl S_v: at their peak the EF0–EF2 presets
   (Spec 07) are single-vortex (m = 0), the EF3 is borderline (0 < m < 0.2, N = 2), the EF4 wedge
-  and EF5 presets are fully multi-vortex (m > 0.95) with N = 4 and 6; at the same V_max and
+  and EF5 presets are fully multi-vortex (m > 0.95) with N = 5 (4 before Spec 07 v1.24) and 6; at the same V_max and
   W_max a wider core gives a larger m (monotonic in R_max), so a weak but wide tornado (V_peak
   26 m/s, R_max 300 m) has 0.2 < m < 0.5; m rises and falls through the life cycle (none at
   formation or at the end of the rope-out).
@@ -604,6 +604,12 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    integers three times per vortex per step, and dead vortices are skipped in `windAt`.
 
 ## Changelog
+
+- v3.4 (2026-12-19, Phase 12): the EF4 preset recalibrated with its vortices (Spec 07 v1.24,
+  V_peak 52 → 59 m/s): its swirl gives N = 5 (WIND-28); its EF0 path is 1.75 km wide on open
+  ground, so WIND-24's EF4 range is 0.8–2.4 km (it was 0.8–1.7, narrower than real EF4s: the
+  2011 Tuscaloosa–Birmingham EF4 was up to 1.5 mi wide); its orbit ~64 s, lives 12–46 s. No
+  model change. Approved.
 
 - v3.3 (2026-12-19, Phase 12): the vortices' strength, orbit speed and size checked against
   the Doppler on Wheels measurements of Mulhall 1999 and Spencer 1998 (Wurman 2002): inside them,

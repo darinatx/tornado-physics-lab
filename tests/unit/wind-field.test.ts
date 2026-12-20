@@ -354,7 +354,7 @@ describe("Spec 01 — wind field", () => {
     expect(ef3).toBeGreaterThanOrEqual(300);
     expect(ef3).toBeLessThanOrEqual(1000);
     expect(ef4).toBeGreaterThanOrEqual(800);
-    expect(ef4).toBeLessThanOrEqual(1700);
+    expect(ef4).toBeLessThanOrEqual(2400); // Tuscaloosa–Birmingham 2011 (EF4): up to 2.4 km
     expect(ef5).toBeGreaterThanOrEqual(1600);
     expect(ef5).toBeLessThanOrEqual(2800);
     // A larger outer reach widens the path.
@@ -549,7 +549,7 @@ describe("Spec 01 v3.0 — multi-vortex mode", () => {
     expect(ef3.m).toBeLessThan(0.2);
     expect(ef3.N).toBe(2);
     expect(at("ef4-wedge").m).toBeGreaterThan(0.95);
-    expect(at("ef4-wedge").N).toBe(4);
+    expect(at("ef4-wedge").N).toBe(5); // V_peak 59 (Spec 07 v1.24)
     expect(at("ef5-extreme").m).toBeGreaterThan(0.95);
     expect(at("ef5-extreme").N).toBe(6);
     // wider is more: monotonic in R_max at the same V_max and W_max, rising through the transition

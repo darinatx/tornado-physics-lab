@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.23) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.24) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -17,7 +17,8 @@ Phase 1 scope:
   hint line says to press it). Restart and choosing a preset return to waiting. Repeat-on-
   dissipation keeps going without a new press.
 - **Presets:** one-click tornadoes from EF0 to EF5, each a realistic archetype (rope, cone,
-  wedge) with matching size, forward speed, updraft, cloud base and lifetime. Choosing one
+  wedge) with matching size, forward speed, updraft, cloud base and lifetime, calibrated as
+  the app runs them (*v1.24*: with the storm and its suction vortices). Choosing one
   restarts the run. Editing any slider afterwards switches the label to "Custom".
 - **Parameter panel, in plain language:**
   - *Basic* (open): strength, size, forward speed, heading, cloud base height.
@@ -192,6 +193,11 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 - **INST-04**: `probeAt` agrees with `windAt` (speed and components), `pressureDeficit` and
   q = ½ρV² at the same point, and reports the correct side of the path and core membership.
 - **INST-05**: Every preset, run to its mature phase, produces the EF rating it's labeled with.
+  *(v1.24)* Run as the app runs it (the storm's winds and suction vortices on), the readout's
+  median over the mature phase (its first 120 s, about two orbits of the vortices' lives) is in
+  its labeled band and its peak doesn't pass the band's top,
+  for seeds 1–3 where the vortices set the peak (the EF4 and EF5 presets; their lives vary with
+  the seed).
 - **INST-06**: Every preset only sets known parameters, with values inside their control ranges.
 - **INST-07**: Probe history records at most one sample per interval, keeps at most
   `capacity` samples (oldest dropped), and clears when time goes backwards (restart); a second
@@ -260,8 +266,24 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
    panel now exposes spawn, restart, speed and the cloud base, and the storm panel uses those.
    A new tornado preset keeps the storm's cloud base: the base belongs to the storm (Spec 11),
    and a preset's own value would put a 400 m base under a 1.2 km storm.
+5. **Presets calibrated with suction vortices (v1.24):** found by the user (barely any EF4
+   damage in a town pass). With the vortices (Spec 01 v3.x), the parent is held so that parent
+   plus a vortex at full strength is the preset's peak (WIND-21), so a tornado reaches its peak
+   only where and when a strong vortex passes: the EF4 preset's readout, 181 mph throughout its
+   mature phase without vortices, had a median of 149 mph (EF3) with them and peaked at 175, EF4
+   for 11% of the phase; 12 of 2,699 damaged houses felt EF4 winds. INST-05 ran without
+   vortices, so it didn't see this. The criterion is now the median (what the tornado does most
+   of the time) in the labeled band and the peak (what it's rated by) not past it. Only the EF4
+   preset failed it: V_peak 52 → 59 m/s gives a median of 169–177 mph and a peak of 192–199 (seeds
+   1–5), EF4 for 56–75% of the phase. The stronger swirl gives it 5 vortices instead of 4 (Spec
+   01's N from the swirl ratio, unchanged). The other presets already met it (EF3 145/149, EF5
+   223/259 mph median/peak).
 
 ## Changelog
+
+- v1.24 (2026-12-19, Phase 12): INST-05 runs the presets as the app does (storm and suction
+  vortices on), median and peak in band; the EF4 preset's V_peak 52 → 59 m/s (decision 5).
+  Approved.
 
 - v1.23 (2026-12-19, Phase 12): a Peak wind display toggle with its legend (Spec 19 v1.3,
   TERR-27), at the user's request, to see suction-vortex loops. Approved.

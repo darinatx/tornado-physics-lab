@@ -87,15 +87,35 @@ describe("Spec 07 — instruments", () => {
     expect(probeAt({ x: 0, y: 10, z: 100 }, s, "open").tangential).toBeGreaterThan(0); // cyclonic
   });
 
-  test("INST-05: every preset produces its labeled EF rating when mature", () => {
+  test("INST-05: every preset produces its labeled EF rating when mature, run as the app runs it (storm, suction vortices): median in band, peak not past it (v1.24)", () => {
+    // EF bands on the readout's basis (mph, 3-s gust): each preset's band and the next one's floor
+    const floor = [65, 86, 111, 136, 166, 201];
     for (const p of PRESETS) {
-      const sim = createSim({ buildings: false }, 1, p.params);
-      const mid = sim.params.tUp + sim.params.tMature / 2;
-      while (sim.time < mid) sim.advance(0.25);
-      expect(sim.snapshot.phase).toBe("mature");
-      expect(computeReadout(sim.snapshot).ef, p.name).toBe(p.ef);
+      // the vortices' lives vary with the seed where they set the peak (EF4, EF5)
+      for (const seed of p.ef >= 4 && p.id !== "hypothetical-400" ? [1, 2, 3] : [1]) {
+        const sim = createSim({ buildings: false, track: "storm", stormWinds: true, multiVortex: true }, seed, p.params);
+        const mph: number[] = [];
+        const efs: number[] = [];
+        // the mature phase's first 120 s at most: about two orbits of the vortices' lives
+        const end = sim.params.tUp + Math.min(sim.params.tMature, 120);
+        let k = 0;
+        for (;;) {
+          sim.advance(0.25);
+          if (sim.time >= end - 1e-9) break;
+          if (sim.time <= sim.params.tUp || ++k % 8) continue; // every 2 s of the mature phase
+          expect(sim.snapshot.phase).toBe("mature");
+          const r = computeReadout(sim.snapshot);
+          mph.push(r.mph);
+          efs.push(r.ef ?? -1); // below EF0: -1
+        }
+        mph.sort((a, b) => a - b);
+        efs.sort((a, b) => a - b);
+        const name = `${p.name} seed ${seed}`;
+        expect(efs[Math.floor((efs.length - 1) / 2)], name).toBe(p.ef);
+        if (p.ef < 5) expect(mph[mph.length - 1]!, name).toBeLessThan(floor[p.ef + 1]!);
+      }
     }
-  });
+  }, 600000);
 
   test("INST-06: presets only set known parameters within control ranges", () => {
     const defs = buildControlDefs();

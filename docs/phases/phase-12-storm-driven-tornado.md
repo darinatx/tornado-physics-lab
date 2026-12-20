@@ -524,6 +524,22 @@ doesn't apply; the user asked for no long benchmark runs.
   edge). The active radius bounds the carried wind by V_trans, but with a storm (Spec 01 v3.0)
   beyond R_max it blends toward the storm's own surface wind, which can be stronger; so crops
   flattened beyond the bound go unrecorded.
+- **EF4 preset recalibrated with its vortices (user: "barely any EF4 damage"; Spec 07 v1.24,
+  INST-05, decision 5; Spec 01 v3.4):** the report of the user's run rated EF4 from two houses;
+  12 of 2,699 damaged houses felt EF4 winds (each got DOD 8–9: the damage model was right), peak
+  176 mph. Since the vortices, the parent is held so parent plus a full-strength vortex is the
+  preset's peak (WIND-21): the EF4's mature readout had a median of 149 mph (EF3), peak 175,
+  EF4 for 11% of the phase; INST-05 ran without vortices and didn't see it. INST-05 now runs the
+  presets as the app does (storm, vortices; median in band, peak not past it; seeds 1–3 for EF4
+  and EF5, the first 120 s of the mature phase). Only the EF4 failed it: V_peak 52 → 59 m/s gives
+  a median of 169–177 mph and a peak of 192–199 (seeds 1–5), EF4 for 56–75% of the phase; its
+  stronger swirl gives 5 vortices, not 4 (WIND-28), and its EF0 path 1.75 km (WIND-24's EF4
+  range widened to 2.4 km after Tuscaloosa–Birmingham 2011). The same town pass in the app,
+  same seed, before → after: destroyed (DOD 8+) 358 → 677; survey EF4 36 → 157, EF3 338 → 578;
+  houses that felt EF4 winds 12 → 98; DOD 10 14 → 61; true peak 176 → 194 mph, survey estimate
+  178 → 200 mph (EF4). **Cost:** `ef4-town` 9.62 → 11.24 ms per step (+17%, the scene's
+  workload, minimum of two interleaved runs each): heavy debris 2.87 → 4.36 ms with 564 → 808
+  pieces (the same cost per piece), damage 2.81 → 3.22 ms; more houses fail.
 
 ## Retro and simplifications
 

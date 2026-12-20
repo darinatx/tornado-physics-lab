@@ -176,7 +176,8 @@ export const MULTI_VORTEX = {
   /** v3.3 lives (Spec 01): suction vortices form, circle for seconds to about a minute and decay
    *  while others form (Fujita 1981; Wurman 2002; Wurman & Kosiba 2013; LES: Lewellen et al. 2000,
    *  secondary vortices lasting about an orbit or less). Calibrated to those: at the EF4 preset's
-   *  ~72 s orbit a life is 14–52 s, a slot's gap 3–26 s.
+   *  ~64 s orbit a life is 12–46 s, a slot's gap 2–23 s (~72 s, 14–52 s and 3–26 s at its earlier
+   *  V_peak of 52 m/s).
    *  A slot's cycle, in orbits (–). */
   lifeCycleMin: 0.35,
   lifeCycleMax: 0.8,

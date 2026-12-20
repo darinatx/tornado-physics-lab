@@ -1,7 +1,10 @@
 /**
  * Strength presets (Spec 07, INST-05/06). Each is a realistic archetype for its EF rating:
  * weak tornadoes are small, short-lived ropes; violent ones are wide, long-lived wedges with
- * low cloud bases. vPeak values are calibrated so the mature readout lands mid-band.
+ * low cloud bases. vPeak values are calibrated as the app runs them, with the storm and its
+ * suction vortices (Spec 07 v1.24, INST-05): the mature readout's median in the labelled band and
+ * its peak not past it. The vortices hold the parent below vPeak (Spec 01 WIND-21), so a
+ * multi-vortex preset's vPeak sits above its band's middle.
  */
 import type { TornadoParams } from "../sim/types";
 
@@ -47,7 +50,8 @@ export const PRESETS: Preset[] = [
     name: "EF4 · Violent wedge",
     ef: 4,
     description: "A wide wedge, often wrapped in debris. Levels well-built houses.",
-    params: { vPeak: 52, rMax: 300, translationSpeed: 15, updraftMax: 30, cloudBase: 400, tUp: 60, tMature: 220, tRope: 90 },
+    // 52 → 59 m/s (Spec 07 v1.24): with vortices, 52 gave a median of 149 mph (EF3), peak 175.
+    params: { vPeak: 59, rMax: 300, translationSpeed: 15, updraftMax: 30, cloudBase: 400, tUp: 60, tMature: 220, tRope: 90 },
   },
   {
     id: "ef5-extreme",
