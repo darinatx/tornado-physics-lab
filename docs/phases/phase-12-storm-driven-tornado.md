@@ -570,7 +570,8 @@ doesn't apply; the user asked for no long benchmark runs.
   2.5–4.3): ef4-town 6.44 against 6.47 ms (−0%); its "other" (the track) 0.45 against 0.38 ms
   (+0.07 ms, flagged), which puts its sim section at 4.00 of Spec 18's 4 ms (3.96 before; it
   was 4.16 at the saved baseline); detail-core 16.30 against 15.57 (+5%, all in the detail zone,
-  which the track doesn't touch: noise).
+  which the track doesn't touch: noise). The +0.07 ms was accepted by the user (2026-12-20);
+  the baseline is kept (nothing flags against it).
 
 ## Retro and simplifications
 

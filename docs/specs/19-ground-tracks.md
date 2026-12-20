@@ -333,8 +333,8 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    on its strong side. The storm's outflow lodging crops beside a tornado's path is real (rear-
    flank gusts of 60+ mph lodge crops); beyond 10·R_max it is left out (a limit shared with the
    report's swath). Cost: the far zone samples out to 10·R_max with a storm, one wind per 32 m
-   patch every eighth 0.5 s pass, and more cells and tiles are recorded (measured in Phase 12's
-   notes).
+   patch every eighth 0.5 s pass, and more cells and tiles are recorded: +0.07 ms per step on
+   the EF4 town scene, frames unchanged (Phase 12's notes); accepted by the user.
 
 ## Changelog
 
