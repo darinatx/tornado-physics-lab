@@ -81,8 +81,8 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 - [x] Specs approved (scope agreed by the user 2026-12-18)
 - [x] Slice A: STORM-12, STORM-20 to STORM-23, SIM-15, SIM-16, INST-21 pass (2026-12-18); demo reviewed (2026-12-18)
 - [x] Slice B: STORM-24, STORM-25, STORM-28, STORM-29, WIND-30, INST-22, REP-19, REP-21, DMG-17 pass (2026-12-18); demo reviewed (2026-12-18)
-- [ ] Slice C: WIND-25 to WIND-29, WIND-32, REND-20, INST-22's vortex part, REP-22, TREE-10 and TERR-15 with vortices, TERR-26 pass (2026-12-18); demo reviewed
-- [ ] The tornado's look (user's request before slice D): REND-20 to REND-29, WIND-12 and WIND-33 pass (2026-12-19); demo reviewed
+- [x] Slice C: WIND-25 to WIND-29, WIND-32, REND-20, INST-22's vortex part, REP-22, TREE-10 and TERR-15 with vortices, TERR-26 pass (2026-12-18); demo reviewed (user, 2026-12-20)
+- [x] The tornado's look (user's request before slice D): REND-20 to REND-29, WIND-12 and WIND-33 pass (2026-12-19); demo reviewed (user, 2026-12-20)
 - [ ] Slice D: DEB-09, DEB-36 to DEB-39, STORM-26, REND-21, RADAR-13, REP-20 pass; demo reviewed
 - [ ] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
       accepted by the user
