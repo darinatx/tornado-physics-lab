@@ -159,7 +159,7 @@ describe("Spec 19 — ground damage tracks", () => {
     expect(cell.peak).toBeGreaterThan(TRACK.cropLodge);
   }, 120000);
 
-  test("TERR-17: crops lodge below the lawn's threshold; a weak (EF1) pass lodges in patches, mostly on one side", () => {
+  test("TERR-17: crops lodge below the lawn's threshold; a weak (EF1) pass lodges in patches, mostly on one side (1.5×, v1.4)", () => {
     expect(TRACK.cropLodge).toBeLessThan(TRACK.lawnFlatten);
     expect(stateFor(0, TRACK.cropLodge + 1, 0)).toBe(TRACK_STATE.lodged);
     expect(stateFor(1, TRACK.cropLodge + 1, 0)).toBe(TRACK_STATE.standing);
@@ -174,7 +174,7 @@ describe("Spec 19 — ground damage tracks", () => {
     }
     expect(north + south).toBeGreaterThan(0);
     expect(north + south).toBeLessThan(cells * 0.6); // patchy, not the whole width
-    expect(Math.max(north, south)).toBeGreaterThanOrEqual(2 * Math.min(north, south));
+    expect(Math.max(north, south)).toBeGreaterThanOrEqual(1.5 * Math.min(north, south));
   }, 120000);
 
   test("TERR-18: scouring grows with duration and debris; none below the onset", () => {
@@ -372,6 +372,49 @@ describe("Spec 19 — ground damage tracks", () => {
     expect(PEAK_LEGEND_MARKS.map((m) => m.ms).sort((x, y) => x - y)).toEqual([TRACK.cropLodge, TRACK.lawnFlatten, TRACK.cropSnap, TRACK.scourOnset].sort((x, y) => x - y));
     for (const m of PEAK_LEGEND_MARKS) expect(m.pos).toBeCloseTo(((m.ms - min) / (max - min)) * 100, 9);
   });
+
+  test("TERR-28: the track's edge is the weakest plants' threshold: peaks kept down to crop lodging × 0.8, the weaker plants lodging below crop lodging (v1.4)", () => {
+    const umin = TRACK.cropLodge * (1 - TRACK.variation.plants);
+    const tr = pass({ vPeak: 34, rMax: 60, translationSpeed: 12 }, 200).snapshot.groundTrack;
+    let band = 0, lodged = 0, below = 0, wrong = 0;
+    for (const t of tr.list)
+      for (let c = 0; c < t.peak.length; c++) {
+        const pk = t.peak[c]!;
+        if (!(pk > 0)) continue;
+        if (pk < umin - 1e-9) below++;
+        if (pk >= TRACK.cropLodge) continue;
+        band++;
+        const isLodged = t.state[c]! >= TRACK_STATE.lodged;
+        if (isLodged) lodged++;
+        // the weaker plants, and only they, lodge below crop lodging
+        if (isLodged !== pk >= TRACK.cropLodge * t.kv[c]!) wrong++;
+      }
+    expect(below).toBe(0);
+    expect(band).toBeGreaterThan(1000);
+    expect(lodged).toBeGreaterThan(100);
+    expect(wrong).toBe(0);
+  }, 120000);
+
+  test("TERR-28: with a storm, no 2 m wind between the active radius and 10·R_max reaches crop lodging × 0.8 (v1.4)", async () => {
+    const { PRESETS } = await import("../../src/config/presets");
+    const umin = Math.min(TRACK.cropLodge, TRACK.lawnFlatten) * (1 - TRACK.variation.plants);
+    for (const id of ["ef2-cone", "ef3-strong", "ef4-wedge"]) {
+      const p = PRESETS.find((x) => x.id === id)!;
+      const sim = createSim({ buildings: false, track: "storm", stormWinds: true, multiVortex: true }, 1, p.params);
+      while (sim.time < sim.params.tUp + 60) sim.advance(0.25);
+      const s = sim.snapshot.tornado;
+      expect(s.storm, id).toBeTruthy();
+      const R = GroundTrack.activeRadius(s);
+      expect(R, id).toBeGreaterThan(0);
+      for (let r = R + 10; r <= 10 * s.rMax; r += 20)
+        for (let k = 0; k < 180; k++) {
+          const a = (2 * Math.PI * k) / 180;
+          const w = windAt({ x: s.center.x + r * Math.cos(a), y: TRACK.sampleHeight, z: s.center.z + r * Math.sin(a) }, s, "open");
+          expect(hspeed(w), `${id} r ${r} of active radius ${R.toFixed(0)}`).toBeLessThan(umin);
+        }
+      sim.dispose();
+    }
+  }, 300000);
 
   test("TERR-24: the track costs ≤ 3.5% of the physics step (EF4 town scene's window)", async () => {
     const { BENCH_SCENES, sceneStart } = await import("../../src/bench/bench");

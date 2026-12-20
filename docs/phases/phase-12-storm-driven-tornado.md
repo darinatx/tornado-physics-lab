@@ -521,9 +521,9 @@ doesn't apply; the user asked for no long benchmark runs.
   loops show as clear curved yellow-orange swaths across the path. Cost: render only; with the
   layer off, one byte per changed cell and no upload. **Found with it:** the track's recorded
   area ends in a 32–64 m staircase where the 2 m wind is still 28–32 m/s (median 28.6 at the
-  edge). The active radius bounds the carried wind by V_trans, but with a storm (Spec 01 v3.0)
-  beyond R_max it blends toward the storm's own surface wind, which can be stronger; so crops
-  flattened beyond the bound go unrecorded.
+  edge). *(Corrected in the next-but-one note: the main cause was a cut at 28 m/s, below which
+  no cell kept a wind; the storm's wind missing from the active radius is a second cause, which
+  binds on the EF3.)*
 - **EF4 preset recalibrated with its vortices (user: "barely any EF4 damage"; Spec 07 v1.24,
   INST-05, decision 5; Spec 01 v3.4):** the report of the user's run rated EF4 from two houses;
   12 of 2,699 damaged houses felt EF4 winds (each got DOD 8–9: the damage model was right), peak
@@ -546,6 +546,31 @@ doesn't apply; the user asked for no long benchmark runs.
   (nothing flags). A `bench --save` at bd3ca9e was discarded: the app's preview, drawing the
   storm while paused, loaded the machine (detail-core, which this change doesn't touch, read
   20.0 against 15.6 ms).
+- **The track's edge (user: "explain this track stopping issue", then "fix it"; Spec 19 v1.4,
+  TERR-28, decision 9; TERR-17 amended):** two causes. (1) No cell kept a wind below 28 m/s,
+  crop lodging for the average plant, and blocks under it were skipped, though the cells' ±20%
+  strength lets the weakest lodge from 22.4 m/s: no plant ever lodged below 28 and the track
+  ended where half the cells had. (2) With a storm, the active radius bounded the carried wind
+  by V_trans, but beyond R_max it blends toward the storm's outflow (~30 m/s at 10 m): on the
+  EF3 it cut the track at 731 m where the 2 m wind was still over 28 m/s. Now the cut is the
+  weakest plant's 22.4 m/s everywhere, and the bound takes the storm's part at its largest
+  surface wind within 10·R_max (as the report's swath does), so with a storm the radius is
+  10·R_max. On open ground the band added reaches, on the strong side: EF2 220 → ~1,100 m
+  (capped at 10·R_max; the storm's 22.4 m/s reaches 1,660), EF3 731 → 1,700 m, EF4 1,580 →
+  2,060 m, EF5 1,900 → 2,200 m; on the weak side 100–380 m more. In the app (EF4, seed 1,
+  t = 205 s): the track keeps peaks down to 22.4 m/s (was 28); 990,000 of 2.73 million recorded
+  cells are in the new 22.4–28 m/s band and 185,000 of them lodged; across the path the peak
+  falls smoothly from 43 m/s at 500 m to 23 m/s at ~1 km, then stops. Track tiles at t = 196 s:
+  1,852 → 2,878 (+55%), so the track atlas grows from 2,048 to 4,096 rows (8 → 16 MB); one
+  upload of either measured 1.4 ms on this machine (WebGL, same page), at most 4 a second.
+  TERR-17's EF1 one-sidedness fell from 2.5× to 2.0× (the weak side's winds lie in the new band),
+  so its criterion is 1.5×. **Cost:** frame check, EF4 at t = 196 s, 1×, 8 s, fix against the
+  old code: 63 fps both, median frame 8.8 against 8.4 ms, 95th percentile 33.4 against 33.8 ms
+  (those slow frames come from elsewhere). `bench:ab` against 20196c6 (3 interleaved runs, load
+  2.5–4.3): ef4-town 6.44 against 6.47 ms (−0%); its "other" (the track) 0.45 against 0.38 ms
+  (+0.07 ms, flagged), which puts its sim section at 4.00 of Spec 18's 4 ms (3.96 before; it
+  was 4.16 at the saved baseline); detail-core 16.30 against 15.57 (+5%, all in the detail zone,
+  which the track doesn't touch: noise).
 
 ## Retro and simplifications
 

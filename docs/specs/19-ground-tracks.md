@@ -1,6 +1,6 @@
 # Spec 19 — Ground Damage Tracks
 
-Status: Approved (v1.3) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer). Requested by the user 2026-11-26 (designed in another
+Status: Approved (v1.4) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer); v1.4 Phase 12 (the track's edge at the weakest plants' threshold, the storm's wind in its reach). Requested by the user 2026-11-26 (designed in another
 session). Technical choices are made below (CLAUDE.md rule 1). Extends Spec 17: the track is
 part of the ground cover and feeds the roughness field.
 
@@ -22,11 +22,20 @@ updated every **0.5 s of sim time** (fixed times; the wind at a point changes ov
 R_max ÷ forward speed, tens of seconds) for the cells within the **active radius**: where the
 near-ground wind can exceed the weakest cell's lowest threshold (crop lodging × 0.8), from an
 upper bound on the 2 m wind (swirl with its overshoot, inflow and the full carried wind),
-within 10·R_max. (A fixed 3·R_max cap cut strong tracks off along a straight line: the EF4
+within 10·R_max: the farthest radius where the bound still reaches it. *(v1.4)* With a storm the
+carried wind beyond R_max blends toward the storm's own 10 m wind (Spec 01 v3.0), so the bound
+takes that part at the storm's largest surface wind within 10·R_max (Spec 16 v1.13, as the
+report's swath does), on the smoothest terrain's 2 m profile (β ≥ 0.08); the storm's outflow
+is 25–30 m/s, so with a storm the radius is in practice 10·R_max. (A fixed 3·R_max cap cut strong tracks off along a straight line: the EF4
 preset's 2 m wind is still ~29 m/s at 5·R_max on its strong side.) Each update samples the wind at **2 m** (canopy
 and turf height) with `windAt` (the terrain's β included, Spec 17) on an 8 m lattice aligned
 with the tiles, and interpolates it to the cells (the wind is smooth on the core's scale). To
 keep the cost down (TERR-24):
+- *(v1.4)* a cell takes a wind (its peak, its dose) only at or above the weakest cell's lowest
+  threshold (crop lodging × 0.8), and an 8 m block (a far 32 m patch) whose strongest corner
+  (sample) is below it is skipped: nothing in it can change. (Before v1.4 that cut was crop
+  lodging itself, 28 m/s, so the weaker plants, which lodge from 22.4 m/s, never did, and the
+  track ended where half the cells had lodged instead of fading out.)
 - an 8 m block is skipped when even its strongest corner can't beat the lowest peak among its
   cells and is below the scour onset (interpolation never exceeds the corners), which is
   everything the core has passed;
@@ -201,7 +210,8 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
   pass the lodged rows converge on one line within R_max of the centreline, with ≥ 80% of the
   lodged cells on each side of it pointing toward it.
 - **TERR-17**: Crops lodge at a lower wind than lawn is pushed over; in an EF1 pass lodging is
-  patchy and at least twice as common on the side where swirl and forward motion add.
+  patchy and at least 1.5 times as common on the side where swirl and forward motion add
+  (*v1.4*: twice before, when the weaker plants couldn't lodge; see the changelog).
 - **TERR-18**: Scouring depends on duration and debris: the same storm at half the forward speed
   gives > 10% more total dose over the core, with ≤ 10% of its cells at an earlier state (cell
   by cell the passes sample different moments); a debris load raises the dose rate; a wind at
@@ -235,6 +245,11 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
   uncoloured, and below 20 m/s the colour fades out by 14 m/s; the layer reads the track only.
   A suction vortex's loop (64 m/s against 55 beside it, as measured in an EF4 path) draws at
   least 0.15 apart in linear RGB. The legend shows the same scale with the four thresholds.
+- **TERR-28** *(v1.4)*: The track's edge is the weakest plants' threshold: in a pass over
+  farmland, cells record a peak down to crop lodging × 0.8 (none below it), cells with peaks
+  between that and crop lodging are recorded and the weaker plants among them lodge; and with a
+  storm, no 2 m wind between the active radius and 10·R_max reaches crop lodging × 0.8 (the
+  EF2–EF4 presets, mature, with their suction vortices).
 
 ## Simplifications / out of scope
 
@@ -247,6 +262,9 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
 - *(v1.3)* The peak-wind layer shows the 2 m wind the track keeps, not the 10 m wind of the EF
   scale; beyond 3·R_max one sample serves each 32 m patch (Model), so the far, weak edge of
   the layer is blocky.
+- *(v1.4)* Cells keep no wind below the weakest plants' threshold (22.4 m/s at 2 m), so the
+  peak-wind layer starts there, not at its scale's fade (14–20 m/s). With a storm, its outflow
+  beyond 10·R_max lodges nothing on the track (the report's swath has the same limit).
 - *(v1.1)* The 8 m lattice rounds a suction vortex's cusp (its peak at r_c, 5–50 m): measured
   1 % of the peak in the EF4 wedge against the same lattice sampled every step.
 - No ground marks under slabs or inside the town's lots beyond the lawn's own state.
@@ -305,7 +323,27 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    atlas (a quarter of the track atlas's bytes) uploads with it and the ground reads one more
    texel per pixel; no physics cost.
 
+9. **The track's edge at the weakest plants' threshold (v1.4).** Found with the peak-wind layer
+   (decision 8): the EF4's track ended in a 32–64 m staircase where the 2 m wind was still
+   28–32 m/s. The cells' ±20% strength exists to make edges ragged, as surveys show; a cut at
+   the average plant's threshold kept only the stronger half of that, so no plant lodged below
+   28 m/s and the edge went from half lodged to untouched. The cut is now the weakest plant's
+   threshold, the same one the active radius uses. Separately, the active radius ignored the
+   storm's wind: on the EF3 it cut the track at 731 m where the 2 m wind was still over 28 m/s
+   on its strong side. The storm's outflow lodging crops beside a tornado's path is real (rear-
+   flank gusts of 60+ mph lodge crops); beyond 10·R_max it is left out (a limit shared with the
+   report's swath). Cost: the far zone samples out to 10·R_max with a storm, one wind per 32 m
+   patch every eighth 0.5 s pass, and more cells and tiles are recorded (measured in Phase 12's
+   notes).
+
 ## Changelog
+
+- v1.4 (2026-12-20, Phase 12): the track's edge at the weakest plants' threshold (crop lodging
+  × 0.8, not crop lodging), and the active radius's bound includes the storm's wind (TERR-28,
+  decision 9). TERR-17's one-sidedness 2× → 1.5×: in its EF1 pass the weaker plants now lodge
+  on both sides, more of them on the weak side, whose winds lie in the 22–28 m/s band (lodged
+  cells, strong side against weak: 205 against 82, 2.5×, before; 222 against 112, 2.0×, after);
+  1.5× still says "mostly on one side" with room for the seed. Approved.
 
 - v1.3 (2026-12-19, Phase 12): peak-wind layer (TERR-27, decision 8). Approved.
 

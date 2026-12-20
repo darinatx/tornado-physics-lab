@@ -9,7 +9,8 @@ import { coverAt } from "../core/terrain/roughness";
 import type { GroundCover, Terrain } from "../core/terrain/roughness";
 import type { Piece } from "../core/debris/piece";
 import type { TornadoState } from "../core/wind/types";
-import { carriedFactors, outerReach, overshootFactor, tangentialProfile, windAt } from "../core/wind/windField";
+import { carriedFactors, carriedWeight, outerReach, overshootFactor, tangentialProfile, windAt } from "../core/wind/windField";
+import { ENV_REFERENCE_HEIGHT } from "../config/wind";
 import { vortexSpeedBound } from "../core/wind/subvortex";
 
 /** Cell states, in order of damage (they never go back). */
@@ -25,6 +26,11 @@ const BLOCKS = TILE_M / TRACK.lattice;
 const PER = TRACK.lattice / TRACK.cell;
 /** Blocks beyond 1.5·R_max update every this many passes. */
 const OUTER_EVERY = 4;
+/**
+ * The weakest cell's lowest threshold (m/s at 2 m): crop lodging at the weakest plants' strength
+ * (v1.4). Below it no cell can change, so no wind is kept (its peak or dose) and blocks are skipped.
+ */
+const TRACK_UMIN = Math.min(TRACK.cropLodge, TRACK.lawnFlatten) * (1 - TRACK.variation.plants);
 /** Beyond 3·R_max (the slowest-changing wind) every this many passes. */
 const FAR_EVERY = 8;
 
@@ -207,26 +213,37 @@ export class GroundTrack {
 
   /**
    * How far from the axis the 2 m wind can reach the weakest cell's lowest threshold (m): the
-   * first radius where an upper bound on the 2 m wind (swirl with its overshoot, inflow, and the
-   * full carried wind, with the smoothest terrain's height factor) drops below it. No fixed cap
-   * (a 3·R_max cap cut strong tracks off along a straight line); 10·R_max as a safety limit.
+   * farthest radius where an upper bound on the 2 m wind (swirl with its overshoot, inflow, and
+   * the full carried wind, with the smoothest terrain's height factor) still reaches it. No fixed
+   * cap (a 3·R_max cap cut strong tracks off along a straight line); 10·R_max as a safety limit.
+   * v1.4: with a storm, the carried wind's storm part at the storm's largest surface wind within
+   * 10·R_max (Spec 16 v1.13).
    */
   static activeRadius(s: TornadoState): number {
     if (!(s.vMax > 0)) return 0;
-    const umin = Math.min(TRACK.cropLodge, TRACK.lawnFlatten) * (1 - TRACK.variation.plants);
+    const umin = TRACK_UMIN;
     const R = Math.max(s.rMax, 1e-6);
     const hf = Math.pow(TRACK.sampleHeight / s.zPeak, 0.08) * 1.0001; // β ≥ 0.08 (Spec 17 clamp)
     const vtr = Math.hypot(s.velocity.x, s.velocity.z);
     // Spec 01 v3.1: with the suction vortices' greatest speed at r (falling away from R_max)
     const sv = s.subvortices;
     const vortex = sv && sv.weight > 0 ? s.vMax * overshootFactor(R, s) * hf : 0;
+    // the storm's 10 m wind on the smoothest terrain's profile at 2 m (β ≥ 0.08, Spec 17 clamp)
+    const storm = s.storm ? s.storm.grid.nearMax * Math.pow(TRACK.sampleHeight / ENV_REFERENCE_HEIGHT, 0.08) * 1.0001 : 0;
+    const carried = (r: number) => {
+      if (!s.storm) return carriedFactors(r, s) * vtr;
+      const g = carriedWeight(r, s);
+      return g * vtr + (1 - g) * storm;
+    };
     const bound = (r: number) => {
       const vt = tangentialProfile(r, s.vMax, R, s.alpha, outerReach(s));
-      return Math.hypot(vt * overshootFactor(r, s) * hf, s.inflowRatio * vt) + carriedFactors(r, s) * vtr + (vortex > 0 ? vortex * vortexSpeedBound(r, sv!) : 0);
+      return Math.hypot(vt * overshootFactor(r, s) * hf, s.inflowRatio * vt) + carried(r) + (vortex > 0 ? vortex * vortexSpeedBound(r, sv!) : 0);
     };
     if (bound(R) < umin) return 0;
-    for (let r = R; r <= 10 * R; r += 0.1 * R) if (bound(r) < umin) return r + 0.1 * R;
-    return 10 * R;
+    // the farthest crossing: with a storm the carried part grows outward, so the bound need not fall
+    let last = R;
+    for (let r = R; r <= 10 * R + 1e-9; r += 0.1 * R) if (bound(r) >= umin) last = r;
+    return Math.min(last + 0.1 * R, 10 * R);
   }
 
   /** One update over dt seconds of sim time (Spec 19). */
@@ -274,7 +291,7 @@ export class GroundTrack {
       load.set(k, (load.get(k) ?? 0) + q.def.mass * q.represents);
     }
     const tileArea = TILE_M * TILE_M;
-    const umin = Math.min(TRACK.cropLodge, TRACK.lawnFlatten);
+    const umin = TRACK_UMIN;
     const per = PER;
     const R2 = R * R;
     for (let j = 0; j < nz - 1; j++) {
@@ -393,7 +410,7 @@ export class GroundTrack {
     const cz0 = s.center.z;
     const inner2 = (1.5 * s.rMax) ** 2;
     const far2 = (3 * s.rMax) ** 2;
-    const umin = Math.min(TRACK.cropLodge, TRACK.lawnFlatten);
+    const umin = TRACK_UMIN;
     const reach = 2 * sv.coreRadius + 0.5 * L;
     const tileArea = TILE_M * TILE_M;
     const p = { x: 0, y: TRACK.sampleHeight, z: 0 };
