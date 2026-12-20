@@ -7,7 +7,7 @@
 import { MS_PER_MPH } from "../../config/units";
 import { EF_LOWER_MPH } from "../../core/wind/efScale";
 import type { EFRating } from "../../core/wind/efScale";
-import { distText, M_PER_MI, M_PER_YD, placeText, speedText, timeText } from "../../sim/report/format";
+import { distText, M_PER_MI, placeText, speedText, timeText, widthText } from "../../sim/report/format";
 import type { MapData, Report } from "../../sim/report/report";
 import { dodText, namedText } from "../../sim/report/report";
 import { REPORT } from "../../config/report";
@@ -249,7 +249,7 @@ export function summaryBlock(r: Report): string {
     ...(e.uncorroborated.length ? ([["Not corroborated", `${e.uncorroborated.map(namedText).join("; ")}: no second house within ${REPORT.corroborationRadius} m reached ${e.uncorroborated.length === 1 ? "its" : "their"} speed, so the rating doesn't use ${e.uncorroborated.length === 1 ? "it" : "them"}`]] as [string, string][]) : []),
     ["True peak wind (simulation, 10 m)", e.truePeakMph ? `${speedText(e.truePeakMph)} · ${efText(e.truePeakEf)}` : "—"],
     ["Path length", distText(e.pathLengthM)],
-    ["Maximum path width", `${n0(width / M_PER_YD)} yd (${n0(width)} m)`],
+    ["Maximum path width", widthText(width)],
     ["Start", e.start ? `${placeText(e.start)} · ${e.start.t === null ? "—" : timeText(e.start.t)} into the run` : "—"],
     ["End", e.end ? `${placeText(e.end)} · ${e.end.t === null ? "—" : timeText(e.end.t)} into the run` : "—"],
     ["Forward speed and heading", `${speedText(e.forwardSpeed / MS_PER_MPH)} toward the ${e.headingCompass} (${Math.round(e.heading)}°)`],

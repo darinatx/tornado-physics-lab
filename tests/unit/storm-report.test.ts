@@ -19,7 +19,7 @@ import { defaultParams } from "../../src/sim/types";
 import { buildReport } from "../../src/sim/report/report";
 import type { Report } from "../../src/sim/report/report";
 import { narrative, placeOf } from "../../src/sim/report/narrative";
-import { distText, placeText, speedText } from "../../src/sim/report/format";
+import { distText, placeText, speedText, widthText } from "../../src/sim/report/format";
 import { parseSpecDoc } from "../../src/sim/report/specDocs";
 import { createReportControl } from "../../src/ui/report/runControl";
 import { renderReport } from "../../src/ui/report/html";
@@ -708,6 +708,18 @@ describe("Spec 16 — storm report: record and survey", () => {
       expect(D.impactsTotal).toBeGreaterThan(0);
       expect(D.loftedMass).toBe(recA.debris.massLofted);
       expect(D.debrisOnly).toBe(recA.buildings.filter((b) => b.dod >= 1 && b.failures.length > 0 && b.failures.every((f) => f.cause !== "wind")).length);
+    });
+
+    test("REP-23: widths read as surveys give them: yards with metres, from half a mile miles and km too; the summary and narrative agree (v1.15)", async () => {
+      expect(widthText(695)).toBe("760 yd (695 m)");
+      expect(widthText(804)).toBe("880 yd (804 m)");
+      expect(widthText(806)).toBe("880 yd (0.50 mi, 0.81 km)");
+      expect(widthText(2162)).toBe("2,360 yd (1.34 mi, 2.16 km)");
+      expect(widthText(9144)).toBe("10,000 yd (5.68 mi, 9.14 km)");
+      const w = widthText(R.event.maxWidthM);
+      expect(narrative(recA, surveyA).join(" ")).toContain(`up to ${w} wide`);
+      const { summaryBlock } = await import("../../src/ui/report/html");
+      expect(summaryBlock(R)).toContain(w);
     });
 
     test("REP-12: the narrative names the rating, peak wind, path length, worst-hit area and the end, with no randomness", () => {

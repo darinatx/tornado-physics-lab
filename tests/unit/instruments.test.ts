@@ -87,9 +87,11 @@ describe("Spec 07 — instruments", () => {
     expect(probeAt({ x: 0, y: 10, z: 100 }, s, "open").tangential).toBeGreaterThan(0); // cyclonic
   });
 
-  test("INST-05: every preset produces its labeled EF rating when mature, run as the app runs it (storm, suction vortices): median in band, peak not past it (v1.24)", () => {
+  test("INST-05: every preset produces its labeled EF rating when mature, run as the app runs it (storm, suction vortices): median in band, peak not past it (v1.24; both EF4s, v1.25)", () => {
     // EF bands on the readout's basis (mph, 3-s gust): each preset's band and the next one's floor
     const floor = [65, 86, 111, 136, 166, 201];
+    // both EF4s (v1.25)
+    expect(PRESETS.filter((p) => p.ef === 4).map((p) => p.id)).toEqual(["ef4-typical", "ef4-wedge"]);
     for (const p of PRESETS) {
       // the vortices' lives vary with the seed where they set the peak (EF4, EF5)
       for (const seed of p.ef >= 4 && p.id !== "hypothetical-400" ? [1, 2, 3] : [1]) {

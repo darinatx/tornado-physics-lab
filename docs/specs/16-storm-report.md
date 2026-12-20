@@ -1,6 +1,6 @@
 # Spec 16 — Storm Report
 
-Status: Approved (v1.14) — Phase 8; v1.12–v1.14 Phase 12. Requested by the user 2026-11-26.
+Status: Approved (v1.15) — Phase 8; v1.12–v1.15 Phase 12. Requested by the user 2026-11-26.
 
 ## Purpose
 
@@ -169,7 +169,8 @@ damage (the survey points; the swath when nothing was hit, the track when the sw
 too), so the contours and points are big enough to read; contour outlines are drawn over the
 points with a light casing, and the contours, points, true swath and debris landings each
 have a checkbox. Path widths are given in
-yards with metres, as surveys give them.
+yards with metres, as surveys give them; *(v1.15)* from half a mile (805 m) in miles and
+kilometres too, as the path length is ("2,360 yd (1.34 mi, 2.16 km)"; "760 yd (695 m)").
 Printing the report puts the summary on page 1; **Print summary** prints it alone.
 
 ### Look and labeling
@@ -303,6 +304,9 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 - **REP-22** *(v1.14)*: With suction vortices, each swath cell holds its peak of the 10 m wind
   over every damage step within 0.5 % (never above it), and `windBound` holds the wind round the
   ring for N = 2–6 and the presets' sizes.
+- **REP-23** *(v1.15)*: Widths read as surveys give them: yards (to the nearest 10, with thousands
+  separators) with metres, and from half a mile also miles and kilometres to two decimals; the
+  summary block and the narrative give the same text.
 
 ## Simplifications / out of scope
 
@@ -410,12 +414,20 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
   the town has no named streets yet. Phase 15 (city generation) adds a seeded town name and
   street names with the road network, and the report then uses them ("near Oak St and 3rd
   Ave"), as real reports do.
+- **Wide paths in miles too (v1.15, the user asked whether to):** US surveys and Storm Data give
+  widths in yards, so yards stay first. But a 2,360 yd figure is hard to picture beside a path
+  length in miles, and statements for very wide tornadoes give miles too ("1.3 mi wide"). From
+  half a mile, the width adds miles and kilometres; below it, miles would read "0.2 mi" and add
+  nothing.
 
 ## Open questions
 
 - None.
 
 ## Changelog
+
+- v1.15 (2026-12-20, Phase 12): widths from half a mile also in miles and kilometres; the summary
+  block and the narrative share one width text, with thousands separators (REP-23). Approved.
 
 - v1.14 (2026-12-18, Phase 12 slice C): suction vortices in the swath (REP-22): the cells and
   buildings within 2·r_c of a vortex sampled every damage step, the bound with the vortices'

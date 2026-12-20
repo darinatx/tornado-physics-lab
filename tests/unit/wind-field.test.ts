@@ -328,7 +328,7 @@ describe("Spec 01 — wind field", () => {
     }
   });
 
-  test("WIND-24: preset EF0 path widths match damage surveys", () => {
+  test("WIND-24: preset EF0 path widths match damage surveys (the typical EF4, v3.5)", () => {
     const EF0 = mphToMs(65);
     const width = (id: string, outerReach?: number) => {
       const q = { ...defaultParams(), ...PRESETS.find((p) => p.id === id)!.params };
@@ -350,11 +350,14 @@ describe("Spec 01 — wind field", () => {
       };
       return edge(1) + edge(-1);
     };
-    const ef3 = width("ef3-strong"), ef4 = width("ef4-wedge"), ef5 = width("ef5-extreme");
+    const ef3 = width("ef3-strong"), ef4 = width("ef4-wedge"), ef5 = width("ef5-extreme"), ef4t = width("ef4-typical");
     expect(ef3).toBeGreaterThanOrEqual(300);
     expect(ef3).toBeLessThanOrEqual(1000);
     expect(ef4).toBeGreaterThanOrEqual(800);
     expect(ef4).toBeLessThanOrEqual(2400); // Tuscaloosa–Birmingham 2011 (EF4): up to 2.4 km
+    // the typical EF4 (v3.5): EF-era EF4 widths (Spec 07 decision 6)
+    expect(ef4t).toBeGreaterThanOrEqual(500);
+    expect(ef4t).toBeLessThanOrEqual(1000);
     expect(ef5).toBeGreaterThanOrEqual(1600);
     expect(ef5).toBeLessThanOrEqual(2800);
     // A larger outer reach widens the path.
@@ -537,7 +540,7 @@ describe("Spec 01 v3.0 — multi-vortex mode", () => {
     expect(b[0]!.angle[0]).not.toBe(a[0]!.angle[0]);
   });
 
-  test("WIND-28: N and m from the width-aware swirl, for the presets, a weak wide tornado and the life cycle", () => {
+  test("WIND-28: N and m from the width-aware swirl, for the presets (the typical EF4, v3.5), a weak wide tornado and the life cycle", () => {
     const at = (id: string) => {
       const p = { ...defaultParams(), ...PRESETS.find((x) => x.id === id)!.params };
       const sv = widthSwirl({ vMax: p.vPeak, rMax: p.rMax, updraftMax: p.updraftMax, inflowDepth: p.inflowDepth });
@@ -552,6 +555,11 @@ describe("Spec 01 v3.0 — multi-vortex mode", () => {
     expect(at("ef4-wedge").N).toBe(5); // V_peak 59 (Spec 07 v1.24)
     expect(at("ef5-extreme").m).toBeGreaterThan(0.95);
     expect(at("ef5-extreme").N).toBe(6);
+    // the typical EF4 (v3.5): borderline, like the EF3
+    const ef4t = at("ef4-typical");
+    expect(ef4t.m).toBeGreaterThan(0);
+    expect(ef4t.m).toBeLessThan(0.2);
+    expect(ef4t.N).toBe(2);
     // wider is more: monotonic in R_max at the same V_max and W_max, rising through the transition
     let last = -1;
     for (let R = 20; R <= 800; R += 5) {

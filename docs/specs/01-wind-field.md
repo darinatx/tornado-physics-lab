@@ -1,6 +1,6 @@
 # Spec 01 — Wind Field
 
-Status: Approved (v3.4) — v3.0–v3.4: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers)
+Status: Approved (v3.5) — v3.0–v3.5: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers; v3.5 the typical EF4 preset)
 
 ## Purpose
 
@@ -454,7 +454,8 @@ All values live in `src/config/wind.ts`.
   380–400 mph, the hypothetical ceiling the user chose.
 - **WIND-24**: At the default outer reach, path widths match damage surveys. For the mature
   Spec 07 presets on open terrain, the EF0 path width (where the peak 10 m wind over the pass
-  is ≥ 65 mph, both sides together) is 0.3–1.0 km for EF3, 0.8–2.4 km for EF4 and 1.6–2.8 km
+  is ≥ 65 mph, both sides together) is 0.3–1.0 km for EF3, 0.8–2.4 km for the EF4 wedge,
+  0.5–1.0 km for the typical EF4 (*v3.5*; EF-era EF4 widths, Spec 07 decision 6) and 1.6–2.8 km
   for EF5. These are maximum widths, as surveys report them: EF4 Tuscaloosa–Birmingham 2011 up
   to 2.4 km (1.5 mi), EF5 Joplin 2011 ~1.65 km, Moore 2013 1.7–2.1 km (typical width ~1 km),
   Greensburg 2007 ~2.7 km; the record is El Reno 2013, 4.2 km. A larger outer reach gives a wider path (monotonic).
@@ -471,7 +472,8 @@ All values live in `src/config/wind.ts`.
   vortex turns by Ω·dt a step within its life.)*
 - **WIND-28** *(v3.0)*: N and m from the width-aware swirl S_v: at their peak the EF0–EF2 presets
   (Spec 07) are single-vortex (m = 0), the EF3 is borderline (0 < m < 0.2, N = 2), the EF4 wedge
-  and EF5 presets are fully multi-vortex (m > 0.95) with N = 5 (4 before Spec 07 v1.24) and 6; at the same V_max and
+  and EF5 presets are fully multi-vortex (m > 0.95) with N = 5 (4 before Spec 07 v1.24) and 6,
+  and the typical EF4 (*v3.5*) is borderline like the EF3 (0 < m < 0.2, N = 2); at the same V_max and
   W_max a wider core gives a larger m (monotonic in R_max), so a weak but wide tornado (V_peak
   26 m/s, R_max 300 m) has 0.2 < m < 0.5; m rises and falls through the life cycle (none at
   formation or at the end of the rope-out).
@@ -604,6 +606,9 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    integers three times per vortex per step, and dead vortices are skipped in `windAt`.
 
 ## Changelog
+
+- v3.5 (2026-12-20, Phase 12): the typical EF4 preset (Spec 07 v1.25) in WIND-24 (its EF0 path
+  0.5–1.0 km; 690 m measured) and WIND-28 (borderline: m 0.08, N = 2). No model change. Approved.
 
 - v3.4 (2026-12-19, Phase 12): the EF4 preset recalibrated with its vortices (Spec 07 v1.24,
   V_peak 52 → 59 m/s): its swirl gives N = 5 (WIND-28); its EF0 path is 1.75 km wide on open

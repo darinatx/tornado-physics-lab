@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.24) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.25) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -18,7 +18,8 @@ Phase 1 scope:
   dissipation keeps going without a new press.
 - **Presets:** one-click tornadoes from EF0 to EF5, each a realistic archetype (rope, cone,
   wedge) with matching size, forward speed, updraft, cloud base and lifetime, calibrated as
-  the app runs them (*v1.24*: with the storm and its suction vortices). Choosing one
+  the app runs them (*v1.24*: with the storm and its suction vortices). *(v1.25)* Two EF4s: a
+  typical one, of the usual size, and the violent wedge, at the widest end (decision 6). Choosing one
   restarts the run. Editing any slider afterwards switches the label to "Custom".
 - **Parameter panel, in plain language:**
   - *Basic* (open): strength, size, forward speed, heading, cloud base height.
@@ -278,8 +279,23 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
    1–5), EF4 for 56–75% of the phase. The stronger swirl gives it 5 vortices instead of 4 (Spec
    01's N from the swirl ratio, unchanged). The other presets already met it (EF3 145/149, EF5
    223/259 mph median/peak).
+6. **A typical-size EF4 beside the wedge (v1.25, the user's request):** the wedge surveys about
+   2.2 km wide (Spec 16's maximum width, seed 1), the widest end of real EF4s (Tuscaloosa–
+   Birmingham 2011 reached 2.4 km). Width isn't part of a rating, and most violent tornadoes
+   are far narrower: Brooks (2004, Table 2, US 1950–2001) gives F4 widths a mean of 461 m
+   (Weibull shape 1.0, so a median near 320 m), from mean widths until 1994 and maximum widths
+   after; Edwards et al. (2021) find EF-era widths 40–68% larger by rating, so a typical EF4's
+   surveyed maximum width is ~650–800 m. "EF4 · Typical": R_max 130 m, an EF0 path of 690 m on
+   open ground (Spec 01 WIND-24; surveys read ~20% wider); V_peak 54 m/s, a readout of 181 mph
+   median and 185 peak over the mature phase (seeds 1–3, INST-05), the middle of the EF4 band.
+   Its swirl makes it barely multi-vortex (m 0.08, N = 2; Spec 01 WIND-28), as the model gives
+   for its size. Forward speed 14 m/s, updraft 32 m/s, cloud base 450 m (the storm's when on),
+   50 s to form, 200 s mature, 80 s to rope out. The wedge stays the default.
 
 ## Changelog
+
+- v1.25 (2026-12-20, Phase 12): a second EF4 preset, "EF4 · Typical", of the usual size
+  (decision 6). Approved.
 
 - v1.24 (2026-12-19, Phase 12): INST-05 runs the presets as the app does (storm and suction
   vortices on), median and peak in band; the EF4 preset's V_peak 52 → 59 m/s (decision 5).

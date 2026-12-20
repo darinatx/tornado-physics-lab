@@ -572,6 +572,22 @@ doesn't apply; the user asked for no long benchmark runs.
   was 4.16 at the saved baseline); detail-core 16.30 against 15.57 (+5%, all in the detail zone,
   which the track doesn't touch: noise). The +0.07 ms was accepted by the user (2026-12-20);
   the baseline is kept (nothing flags against it).
+- **A typical-size EF4 and wide widths in miles (user: "should we have another EF4 preset that
+  makes it more average in terms of width?", "should we include the width in miles as well? You
+  tell me"; Spec 07 v1.25 decision 6, Spec 01 v3.5, Spec 16 v1.15 REP-23):** the wedge surveys
+  2,360 yd (2.16 km), the widest end of real EF4s. Brooks (2004, Table 2) gives F4 widths a mean
+  of 461 m (1950–2001, mostly mean widths); Edwards et al. (2021) find EF-era widths 40–68%
+  larger by rating; so a typical EF4 surveys ~650–800 m. "EF4 · Typical": R_max 130 m, V_peak
+  54 m/s (measured: R_max 120/150/180 at 55 m/s give EF0 paths of 650/810/970 m on open ground;
+  130 at 54 gives 690 m, a readout of 181 mph median and 185 peak for seeds 1–3, barely
+  multi-vortex: m 0.08, N = 2). In the app (seed 1): a thick column to the ground; rated EF4
+  (200 mph estimated, from two houses 73 m apart), true peak 185 mph; 3.03 km long and
+  770 yd (705 m) wide; 381 destroyed; 884 houses damaged mainly by the storm's own wind and left
+  out of the rating (55 for the wedge, whose own swath covers most of them). Widths now read
+  "2,360 yd (1.34 mi, 2.16 km)" from half a mile, "770 yd (705 m)" below it, the same in the
+  summary block and the narrative (the summary had thousands separators, the narrative didn't).
+  Cost: none in the sim (a new preset; the benchmark scenes use the wedge) and none in the
+  report (text).
 
 ## Retro and simplifications
 
