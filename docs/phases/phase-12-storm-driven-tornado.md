@@ -132,7 +132,7 @@ tier, Mature Classic storm, seed 1):
 - [x] Profiling slice done, before/after recorded (2026-12-21)
 - [x] `npm run verify:fast` passes (460 unit tests, the trace's 424 criteria); README updated; retro and
       simplifications note written (2026-12-21)
-- [ ] User's preliminary sign-off; tag `phase-12-prelim`; pull request into `main`
+- [x] User's preliminary sign-off (2026-12-21); tag `phase-12-prelim`; pull request into `main`
 
 ### Final
 
