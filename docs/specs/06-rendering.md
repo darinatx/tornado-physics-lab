@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.33) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.34) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -320,6 +320,14 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   drawn to its new place over the pool's step (no jumps 10 times a second). Off-white and pink,
   lit as the boxes are (sky light and sun on a seeded face), depth-tested and depth-written in
   the scene's logarithmic depth; one draw for all of them. Heavy pieces aloft stay boxes.
+- **REND-33** *(v1.34)*: The permanent debris field (Spec 04's settled pieces, up to 150,000)
+  is drawn incrementally: pieces that came to rest since the last draw are appended, and only
+  their instances are uploaded; a piece hidden since (swept rubble, one a shifting house moved)
+  is shrunk to nothing where it is drawn, uploading only the span of the hidden ones; the whole
+  field is rewritten, uploading only the instances in use, only when pieces are dropped from the
+  front or the enlargement changes. What shows is the same as drawing the field in one go. Paper
+  and insulation coming to rest are appended like any other piece (the field's version is
+  unchanged).
 - **REND-27** *(v1.26)*: The debris column's top is 0.12·R_max + (meet − 0.12·R_max)·strength,
   meet = min(max(tip + 80 m, R_max), 0.9·base): 0.12·R_max with no dust, rising with the
   strength, meet at full strength. Each suction vortex's dust whirl stands no higher than that
@@ -556,9 +564,24 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    matrix per particle (27,000 written 10 times a second). Cost: one instanced point draw of up to
    64,000 vertices (4,000 tracers × 16), its vertex work only; per pool step ≤ 44,000 floats
    written on the main thread. Measured: one frame-rate check.
+18. **The debris field drawn incrementally (v1.34):** found by the phase's profiling slice. In
+   the EF4 pass every paper or insulation tracer coming to rest (Spec 04 v3.2) marked the field
+   changed, so all of it (38,000–44,000 pieces) was rewritten 6–7 times a second, 11–13 ms of the
+   page's time each (measured at 40,800 pieces), and every draw that appended a few pieces
+   uploaded the layer's whole buffer (250,000 instances, 19 MB, ~1 ms), on ~18 frames a second:
+   ~100 ms of every second late in the pass. A piece coming to rest only adds to the list, so it
+   is appended; uploads cover only what was written; and a piece hidden by a sweep or a shifting
+   house (2–3 times a second late in the pass) is shrunk to nothing in place (a zero-scale
+   instance draws nothing) instead of a full rewrite. Cost: the pieces that came to rest since the
+   last draw and their upload (~0.1 ms for 50); on a hide, a pass over the hidden flags (1.5–3 ms
+   at 40,800) and the hidden span's upload (0.6 ms in all for one hide); a full rewrite only when
+   the field overflows its 150,000 or the enlargement changes.
 
 ## Changelog
 
+- v1.34 (2026-12-21, Phase 12 slice P): the debris field drawn incrementally (REND-33,
+  decision 18), since a full rewrite for every paper or insulation tracer that came to rest, and
+  for every sweep, stalled the page. Approved.
 - v1.33 (2026-12-21, Phase 12 slice D3): paper and insulation drawn as puffs (REND-32; REND-21
   reworded; decision 17), since one drawn sheet or tuft per tracer couldn't be seen. Approved.
 - v1.32 (2026-12-20, Phase 12 slice D2): paper and insulation (Spec 04 v3.2) drawn by the aloft

@@ -1605,3 +1605,104 @@ describe("Spec 06 v1.33 — paper and insulation as puffs", () => {
   });
 });
 
+
+describe("Spec 06 v1.34 — the debris field drawn incrementally", () => {
+  test("REND-33: the debris field appends what came to rest, uploading only those instances; hidden pieces shrink to nothing in place; a full rewrite (dropped, enlarged) uploads only the instances in use; what shows is the field drawn in one go; paper and insulation coming to rest append (the field's version unchanged)", async () => {
+    const { createSettledLayer } = await import("../../src/render/debris");
+    const f = new DebrisField(33);
+    for (let k = 0; f.pieces.length < 30; k++) f.spawnFrom(exactHouse(), hrec("roofCover", k % 8, { x: 1, y: 0, z: 0 }, 1000));
+    const all = f.pieces.slice(0, 30);
+    all.forEach((p, i) => (p.pos = { x: 3 * i, y: 0, z: -2 * i }));
+    const ranges = (a: THREE.BufferAttribute) => a.updateRanges.map((r) => [r.start, r.count]);
+    const L = createSettledLayer(1000);
+    const M = L.mesh.instanceMatrix;
+    const C = L.mesh.instanceColor!;
+    // what WebGLRenderer does once it uploads an attribute's ranges
+    const upload = () => [M, C].forEach((a) => a.clearUpdateRanges());
+    const list = all.slice(0, 20);
+    L.sync(list, 1, 0, 0);
+    expect(L.mesh.count).toBe(20);
+    expect(ranges(M)).toEqual([[0, 20 * 16]]);
+    expect(ranges(C)).toEqual([[0, 20 * 3]]);
+    upload();
+    // five come to rest: only theirs uploaded
+    const v = M.version;
+    list.push(...all.slice(20, 25));
+    L.sync(list, 1, 0, 0);
+    expect(L.mesh.count).toBe(25);
+    expect(ranges(M)).toEqual([[20 * 16, 5 * 16]]);
+    expect(ranges(C)).toEqual([[20 * 3, 5 * 3]]);
+    expect(M.version).toBe(v + 1);
+    // two more before the renderer uploads: both ranges wait for it
+    list.push(all[25]!);
+    L.sync(list, 1, 0, 0);
+    expect(ranges(M)).toEqual([[20 * 16, 5 * 16], [25 * 16, 16]]);
+    upload();
+    list.pop();
+    L.sync(list, 1, 0, 0);
+    upload();
+    // none new: no upload
+    const v2 = M.version;
+    L.sync(list, 1, 0, 0);
+    expect(M.version).toBe(v2);
+    // the same instances as drawing the list in one go
+    const one = createSettledLayer(1000);
+    one.sync(list, 1, 0, 0);
+    expect([...M.array.slice(0, 25 * 16)]).toEqual([...one.mesh.instanceMatrix.array.slice(0, 25 * 16)]);
+    expect([...C.array.slice(0, 25 * 3)]).toEqual([...one.mesh.instanceColor!.array.slice(0, 25 * 3)]);
+    // swept rubble hidden (the version bumped): shrunk to nothing where it is drawn, only that uploaded
+    const shown = (layer: { mesh: THREE.InstancedMesh }) => {
+      const out: number[][] = [];
+      const m = new THREE.Matrix4();
+      const sc = new THREE.Vector3();
+      for (let i = 0; i < layer.mesh.count; i++) {
+        layer.mesh.getMatrixAt(i, m);
+        if (sc.setFromMatrixScale(m).length() > 0) out.push([...m.elements]);
+      }
+      return out;
+    };
+    list[3]!.hidden = true;
+    list[7]!.hidden = true;
+    L.sync(list, 1, 0, 1);
+    expect(L.mesh.count).toBe(25);
+    expect(ranges(M)).toEqual([[3 * 16, 5 * 16]]);
+    expect(ranges(C)).toEqual([]);
+    const fresh = createSettledLayer(1000);
+    fresh.sync(list, 1, 0, 1);
+    expect(fresh.mesh.count).toBe(23);
+    expect(shown(L)).toEqual(shown(fresh));
+    upload();
+    // hidden again with no new hides: nothing uploaded
+    const v3 = M.version;
+    L.sync(list, 1, 0, 2);
+    expect(M.version).toBe(v3);
+    // enlarged: the whole field rewritten, only what's in use uploaded (a pending append covered by it)
+    list.push(all[26]!);
+    L.sync(list, 1, 0, 2);
+    expect(ranges(M)).toEqual([[25 * 16, 16]]);
+    list.pop();
+    upload();
+    L.sync(list, 2, 0, 2);
+    expect(L.mesh.count).toBe(23);
+    expect(ranges(M)).toEqual([[0, 23 * 16]]);
+    expect(ranges(C)).toEqual([[0, 23 * 3]]);
+    upload();
+    // dropped from the front: likewise
+    list.shift();
+    L.sync(list, 2, 1, 2);
+    expect(L.mesh.count).toBe(22);
+    expect(ranges(M)).toEqual([[0, 22 * 16]]);
+    // paper and insulation coming to rest append to the field: its version unchanged
+    const S = { mx: 0, mz: 0, c: 1, s: 0, vx: 0, vz: 0, k: 1, meso: 0, wu: 0, ru: 3000, ue: 1600, un: -500, te: 0.29, tn: 0.13, zb: 1000, tx: 0, tz: 0, tvx: 0, tvz: 0, rMax: 100, wCore: 0, b: 0 };
+    const far = { ...baseState({ vMax: 50, rMax: 100, updraftMax: 30 }), center: { x: 50000, z: 0 } };
+    const g = new DebrisField(34);
+    g.aloftOn = true;
+    g.dispersion = false;
+    const v0 = g.settledVersion;
+    const q = g.addLight("insulation", { x: 0, y: 0.05, z: 0 }, 10, 0)!;
+    g.stepAloft(0.1, S, far, "open", 0.1, undefined, () => ({ x: 2, y: 0, z: 0 }));
+    expect(q.resting).toBe(true);
+    expect(g.settled.at(-1)).toBe(q);
+    expect(g.settledVersion).toBe(v0);
+  });
+});

@@ -563,7 +563,6 @@ export class DebrisField {
       p.restedAt = time;
       this.massLightRested += p.def.mass * p.represents;
       this.settle(p);
-      this.settledVersion++;
       this.onLight?.(p, "rested");
       return false;
     };

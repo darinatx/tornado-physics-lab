@@ -38,7 +38,8 @@ violent tornado's debris signature on the radar grows and spreads as real ones d
   (RADAR-13); paper and insulation, dry and wet (RADAR-14, RADAR-15)
 - [06 — Rendering](../specs/06-rendering.md) v1.24: suction-vortex tubes, debris aloft (REND-20, REND-21);
   the tornado's look before slice D: the inflow's condensation level, smooth tip, dust sheath,
-  trailing tubes (REND-22 to REND-25); v1.33: paper and insulation drawn as puffs (REND-32)
+  trailing tubes (REND-22 to REND-25); v1.33: paper and insulation drawn as puffs (REND-32);
+  v1.34: the debris field drawn incrementally (REND-33, slice P)
 - [07 — Instruments](../specs/07-instruments.md) v1.22: Direction = storm motion, Turn rate
   removed, probe readouts (INST-21, INST-22)
 - [08 — Sim loop](../specs/08-sim-loop.md) v1.12–v1.17: the storm in the sim, track modes (SIM-15,
@@ -100,7 +101,7 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 - [x] Slice D3: DEB-46, DEB-47, DEB-48, RADAR-15, REP-25, SIM-11 (v1.17), REND-32 pass (2026-12-21); demo reviewed with slices D and D2 (user, 2026-12-21)
 - [ ] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
       accepted by the user
-- [ ] Profiling slice done, before/after recorded
+- [x] Profiling slice done, before/after recorded (2026-12-21)
 - [ ] `npm run verify:fast` passes; README updated; retro and simplifications note written
 - [ ] User's preliminary sign-off; tag `phase-12-prelim`; pull request into `main`
 
@@ -819,6 +820,51 @@ doesn't apply; the user asked for no long benchmark runs.
     ef4-town 6.32 against 6.36 ms per step (−1%; debris +1%); detail-core 15.86 against 19.48
     (−19%, load noise: the change doesn't touch the detail zone). Nothing more than 10% slower;
     detail-core's detail zone over its budget as before (10.73 of 4 ms).
+
+### Slice P — profiling (2026-12-21)
+
+CPU profiles of both bench scenes (`node --cpu-prof --import tsx scripts/profile-bench.ts
+<scene>`, the two at once, so their wall times run high; the shares are what count), inclusive
+time:
+
+| Scene | Hotspot | Share of the run | Phase 12's? |
+|---|---|---|---|
+| ef4-town | the heavy-debris world (Rapier's own step 24%) | 45% | no: BL-051 |
+| ef4-town | the debris field's step (collisions 7%: `clipEnvelope` 5%) | 18% | no |
+| ef4-town | trees (loads, their wind, steps), already screened (TREE-10) | 8% | no |
+| ef4-town | component houses (`updateBuilding`; its calm screen 2%) | 8% | no |
+| ef4-town | `windAt` (the storm's ground winds and the suction vortices inside it: 0.4%) | 7.6% | partly |
+| ef4-town | ground tracks (scour, lay, peak wind) | 2.3% | partly |
+| ef4-town | the aloft pool (lofted debris, paper and insulation, rain) | 1.4% | yes |
+| detail-core | the detail zone (Rapier 26%; light pieces against houses 17.5%) | 64% | no: BL-052, BL-002 |
+| detail-core | the aloft pool | 0.3% | yes |
+
+Outside the heavy world `ef4-town`'s profile is flat: no function in the sim section above 3%
+of the run on its own. Phase 12's physics costs little (the aloft pool 1.4%, its wind additions
+under 1%), and has no cheap large win.
+
+Browser frame (the built-in browser, 1046 × 668 CSS px at device pixel ratio 2, High tier, EF4
+violent wedge under a Classic storm, Start view, 1×):
+- **GPU** (queue-drained, `stormParams.profile`, 60–97 s): composite 15.1–15.7 ms (it carries
+  the volume march, Phase 11's finding), scene 1.8–2.0, bakes 0.8, splat 0.6, the tornado's bake
+  0.4–0.7, depth 0.1. The frame is GPU-bound, as in Phase 11; Phase 12's own GPU work is the
+  tornado bake (BL-039 has its per-tier rate) and its share of the scene pass.
+- **Frames:** median 16.6 ms, mean 18–21 ms, 90th percentile 33–47 ms. In the slow frames the
+  draw call blocks 40–60 ms while the GPU catches up (the sim's messages take 1–2 ms), as Phase
+  11 traced.
+- **Main thread:** the debris field's layer rewrote all of its pieces 6.8 times a second late in
+  the pass (38,000–44,000), and uploaded its whole buffer on ~18 frames a second. Fixed:
+
+| Change | Estimate | Measured | Kept |
+|---|---|---|---|
+| The debris field drawn incrementally (Spec 06 v1.34, REND-33, decision 18): paper and insulation coming to rest append (the field's version is no longer bumped by them), uploads cover only what was written, and pieces a sweep or a shifting house hides shrink to nothing in place | −60 to −100 ms of the page's time per second late in the pass (6–7 full rewrites a second at 11–13 ms, ~18 full uploads at ~1 ms) | In the page, 40,800 pieces: a full rewrite 11–13 ms; a hide in place 0.6 ms; a 50-piece append's upload 0.1 ms (19 MB in full: ~1 ms). Full rewrites in the pass 6.8 a second → 0 (the 2.6–3.3 a second left are sweeps, now hidden in place). `bench:ab` against 0e137d7 (3 interleaved runs, machine busy, load 2.7–5.2): ef4-town 9.40 against 9.36 ms per step (+0%), detail-core 15.93 against 15.95 (−0%), the same fingerprints (ac06e86d, 88eb3e63): no physics change. The sim section's 5.76 of 4 ms is the load (the base reads the same); detail-core's detail zone over its budget as before (10.78 of 4 ms) | yes |
+
+The frame rate isn't this fix's measure: the frames are GPU-bound and vary run to run. At
+123–129 s, before: 51.8 fps, 15 main-thread tasks over 50 ms (808 ms in 6 s); after, two runs:
+58.3 fps with 2 (107 ms), and 53.8 fps with 11 (599 ms), the latter the draw call blocked on the
+GPU (no frame wrote more than 9,400 instances, against 24,000–44,000 for a full rewrite). Not
+logged: a hide still checks every piece's flag (1.5–3 ms, 2–3 times a second late in the pass);
+sending the hidden pieces' indices would cut ~5 ms a second.
 
 ## Retro and simplifications
 
