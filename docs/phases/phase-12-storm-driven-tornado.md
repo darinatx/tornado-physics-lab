@@ -126,10 +126,12 @@ tier, Mature Classic storm, seed 1):
 - [x] Slice D2: DEB-41 to DEB-45, RADAR-14, REP-24, INST-10 (v1.27) pass (2026-12-21); demo reviewed with slice D's (user, 2026-12-21)
 - [x] Slice D3: DEB-46, DEB-47, DEB-48, RADAR-15, REP-25, SIM-11 (v1.17), REND-32 pass (2026-12-21); demo reviewed with slices D and D2 (user, 2026-12-21)
 - [x] Slice E: WIND-31, STORM-27, DEB-40 pass (validation tests, 2026-12-21); RADAR-13's unit test passes; the trace has no criterion missing; demo checklist walked (below)
-- [ ] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
-      accepted by the user
+- [x] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
+      accepted by the user (the EF4 recalibration's +17 %, accepted 2026-12-19; the detail zone was over
+      its budget before the phase, BL-002 and BL-052, unchanged by it)
 - [x] Profiling slice done, before/after recorded (2026-12-21)
-- [ ] `npm run verify:fast` passes; README updated; retro and simplifications note written
+- [x] `npm run verify:fast` passes (460 unit tests, the trace's 424 criteria); README updated; retro and
+      simplifications note written (2026-12-21)
 - [ ] User's preliminary sign-off; tag `phase-12-prelim`; pull request into `main`
 
 ### Final
@@ -937,4 +939,72 @@ Phase 11. No model code changed, so no `bench:ab`.
 
 ## Retro and simplifications
 
-(At the preliminary gate.)
+### Simplifications
+
+What Phase 12 leaves out or approximates (each spec's Simplifications has the detail):
+- **The storm is prescribed, not solved** (Spec 11). Its motion is steady: no right-moving
+  deviation, splits or cyclic tornadoes (one tornado per storm). The track follows the storm and
+  the occlusion's drift only, with no short wobbles or loops about the mesocyclone. The
+  tornado's life is the preset's few minutes, so the occlusion's left turn (5–15 min in real
+  storms) is compressed into the rope-out.
+- **The storm's ground winds** are a 10 m gust field from the prescribed structure, with one RFD
+  surge region: no gust-front dynamics, internal surges or downbursts. The RFD doesn't re-loft
+  debris that has already settled, and detail-zone houses feel it only while in the zone.
+- **Suction vortices are prescribed from the swirl** (count, orbit, size, strength, seeded
+  lives), not solved (Spec 01). They don't merge or split; they ride the parent's inflow and
+  updraft. Their pressure deficits add to the parent's. The one-/two-cell blend keeps its own
+  calibration, so a weak, very wide tornado can carry vortices while drawn one-celled.
+- **Lofted debris is tracers** (Spec 04): no inertia, lift, rotation, icing or break-up aloft,
+  and heavy tracers get no turbulent spread. Paper and insulation come only from houses
+  opening up (not spilled contents, detailed houses or trees; no fabric). Their turbulence is
+  vertical only and stops at the cloud base. They're caught by every surface they meet and not
+  re-lifted once resting. Only paper and insulation get wet. The rain is the low-level echo at
+  every height below the melting level, and nothing dries.
+- **The radar** reads one wind level at every range; wet paper's water is a layer and
+  insulation's needles (Spec 20).
+- **The funnel's look** takes its condensation level from a Display setting (Inflow humidity),
+  not from the storm's own thermodynamics (Spec 06). The suction-vortex tubes and the dust
+  are drawn from the sim's vortex state and ground wind, not from a cloud or particle
+  simulation of their own.
+- **The survey rates a strong house's broken windows at the DOD's upper bound** (EF2), though
+  debris breaks most of them: BL-062, for the final gate.
+- **What the gate leaves to validation:** the full `npm run verify` and RADAR-13's town pass
+  (`scripts/validate-tds.ts`) run in the validation session at the tag.
+
+### Retro
+
+**Look from where the user looks.** The tornado's look took a dozen rounds of the user's review,
+several of them frustrated ("a pretzel stick", "a big fat cylinder", one shader "really awful").
+Too often I judged a change from a far view, a number or a single frame, and the user saw
+something else up close in the chaser view. What worked was screenshotting the user's own view
+at the user's distance, tying each oddity to a physical cause (the condensation level, the
+profile's fixed levels, the vortices' lives) and fixing that cause rather than the picture.
+
+**Write criteria from a measurement or a source, and expect to restate them.** Four criteria
+were wrong as first written, and each was restated with its measurement:
+- The winds aloft as first built left lofted debris below 1.4 km; the updraft has to start at the
+  ground.
+- RADAR-13 expected the signature to keep growing after the core passed; it shrinks as the debris
+  falls out.
+- DEB-40's "light pieces farthest" holds only counting what leaves the map.
+- STORM-27 needed its EF0 swath and "EF1-level" defined.
+
+None was a model bug hidden by widening a tolerance, but each would have been cheaper to write
+from a quick measurement up front.
+
+**A check that contradicts itself is the check's bug first.** In slice E my "outside the EF0
+swath" filter counted houses the core crossed as outside, because it read the wind bound at the
+closest approach (near the axis, small). The contradiction (houses outside EF0 with 76 m/s
+peaks) showed it within one run. In slice P I first blamed slow frames on the debris layer; an
+instrumented frame showed the GPU. Measure before attributing.
+
+**Cheap signals across the worker boundary aren't free.** Slice D2 bumped the debris field's
+version for every paper tracer that came to rest: one line in the sim, but on the page it
+meant 6–7 full rewrites of 40,000 pieces a second. The sim benchmark can't see that cost; the
+browser profile found it. Profile the page for any change to what the mirror sends.
+
+**Short checks, as the user asked.** After the user objected to long benchmark runs, render-only
+work got one frame check and model slices one `bench:ab` in the background. Costs still came
+with numbers: the ground-wind grid (9 ms/s against an estimated 1–3) and slice C's detail-zone
++13% were bought back in their slices, and the EF4 recalibration's +17% went to the user, who
+accepted it.
