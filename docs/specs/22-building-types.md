@@ -1,0 +1,356 @@
+# Spec 22 — Building Types
+
+Status: Approved (v1.0) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+The framework and the box buildings (slice A) are complete below. The other families' sections
+fix what fails and how it is rated; their capacities are added here before their slice is built
+(slices B and C), as each family's table.
+
+## Purpose
+
+Until now every building is a one-story wood house (Damage Indicator 2). Towns also have mobile
+homes, apartments, shops, schools, offices, hospitals, churches and warehouses, and they fail in
+different ways at different winds: a big-box store loses its roof and then its walls fall over; a
+mobile home rolls; a tower loses its glass and stands. This spec adds those types, each loaded by
+the same wind, broken part by part, and rated on its own Damage Indicator.
+
+Houses (Spec 03) don't change. The detail zone (Spec 09) stays houses-only (the user's choice).
+
+## Types
+
+| Type | DI | Family | Stories | Plan (m) | Slice |
+|---|---|---|---|---|---|
+| Strip mall | 10 (SM) | box | 1 | 50–100 × 18–24 | A |
+| Big-box store | 12 (LIRB) | box | 1 | 80–130 × 60–100 | A |
+| Warehouse (tilt-up) | 23 (WHB) | box | 1 | 60–120 × 40–70 | A |
+| Metal building | 21 (MBS) | metal frame | 1 | 30–60 × 18–30 | A |
+| Mobile home, single-wide / double-wide | 3 / 4 (MHSW, MHDW) | manufactured | 1 | 18–23 × 4.3 / 8.5 | B |
+| Apartments | 5 (ACT) | wood frame | 2–3 | 35–60 × 12–16 | B |
+| Elementary school | 15 (ES) | box, several blocks | 1 | wings 60–80 × 18 | B |
+| Church | C-3 (C-HC, Canada) | masonry with steeple | 1 (tall) | 25–35 × 12–16 | B |
+| Low-rise office or main-street building | 17 (LRB) | framed | 1–4 | 12–40 × 18–30 | C |
+| Mid-rise | 18 (MROB) | framed | 5–20 | 25–45 × 20–35 | C |
+| High-rise, skyscraper | 19 (HROB) | framed | over 20 | 30–50 × 30–45 | C |
+| Hospital | 20 (IB) | framed, several blocks | 1–10 | up to 120 × 60 | C |
+| High school | 16 (JHSH) | box and framed blocks | 1–2 | wings, gym, auditorium | C |
+| Shopping mall | 11 (LSM) | box, several blocks | 1–2 | up to 250 × 120 | C |
+
+The US EF scale has no church indicator. Canada's version does (C-3, "Heritage Churches": brick or
+stone, solid roof structure, may have a bell tower), on the same basis (3-s gust at 10 m).
+
+### Damage tables
+
+Expected / lower / upper wind speed in mph (3-s gust, 10 m, open terrain). Transcribed 2026-12-21
+from the scanned pages of the WSEC 2006 report at spc.noaa.gov/efscale (DI 3–23), and from
+Environment Canada's table 28 (C-3, km/h, converted). They live in `src/config/damageIndicators.ts`.
+
+| DOD | 3 MHSW | 4 MHDW | 5 ACT | 10 SM | 11 LSM | 12 LIRB | 15 ES |
+|---|---|---|---|---|---|---|---|
+| 1 | 61/51/76 | 61/51/76 | 76/63/95 | 65/54/81 | 71/59/86 | 68/57/83 | 65/47/80 |
+| 2 | 74/61/92 | 76/62/88 | 99/82/121 | 80/66/100 | 85/69/105 | 81/68/103 | 79/66/99 |
+| 3 | 87/72/103 | 78/67/96 | 124/107/146 | 88/72/105 | 92/75/114 | 103/87/123 | 87/71/106 |
+| 4 | 89/73/112 | 83/68/95 | 138/120/158 | 101/84/122 | 108/92/128 | 122/103/144 | 99/85/118 |
+| 5 | 98/84/114 | 88/75/108 | 158/138/184 | 103/85/125 | 111/94/131 | 134/114/157 | 101/82/121 |
+| 6 | 105/87/123 | 93/77/110 | 180/155/205 | 103/86/125 | 128/108/150 | 137/118/158 | 108/92/127 |
+| 7 | 109/96/128 | 94/78/109 | none given | 122/103/143 | 144/124/166 | 173/147/201 | 125/108/148 |
+| 8 | 118/101/136 | 97/80/117 | | 140/117/165 | 160/139/185 | | 139/117/162 |
+| 9 | 127/110/148 | 113/93/131 | | 171/147/198 | 204/176/247 | | 153/130/180 |
+| 10 | | 114/82/130 | | | | | 176/152/203 |
+| 11 | | 127/109/145 | | | | | |
+| 12 | | 134/119/154 | | | | | |
+
+| DOD | 16 JHSH | 17 LRB | 18 MROB | 19 HROB | 20 IB | 21 MBS | 23 WHB | C-3 church |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 68/55/83 | 68/55/83 | 70/58/86 | 70/58/86 | 72/59/88 | 67/54/83 | 68/55/83 | 56/43/68 |
+| 2 | 79/66/99 | 80/67/103 | 83/68/103 | 86/69/107 | 86/72/109 | 89/75/108 | 83/69/105 | 71/56/87 |
+| 3 | 87/71/106 | 101/83/120 | 92/75/113 | 93/75/111 | 92/75/111 | 95/78/120 | 88/75/107 | 90/71/109 |
+| 4 | 101/83/121 | 101/83/122 | 99/83/118 | 101/83/120 | 95/78/115 | 117/96/135 | 103/88/122 | 115/93/137 |
+| 5 | 101/85/119 | 133/114/157 | 101/83/120 | 104/87/122 | 114/95/136 | 118/95/138 | 114/93/126 | 140/118/162 |
+| 6 | 108/92/127 | 143/122/167 | 119/98/140 | 129/110/157 | 118/97/140 | 138/118/158 | 124/102/144 | 168/143/193 |
+| 7 | 114/94/136 | 188/161/221 | 129/110/150 | 143/115/165 | 131/110/152 | 143/120/168 | 158/131/186 | 196/171/221 |
+| 8 | 125/108/148 | | 136/118/158 | 145/123/172 | 142/119/163 | 155/132/178 | | |
+| 9 | 139/121/153 | | 145/120/167 | 159/123/183 | 146/118/170 | | | |
+| 10 | 158/133/186 | | 210/181/268 | 228/190/290 | 148/127/172 | | | |
+| 11 | 192/163/224 | | | | 210/178/268 | | | |
+
+## Model
+
+### Bays and cells
+
+A building is one or more rectangular **blocks** in its own frame (as Spec 03: X along the
+width, Z along the depth, Y up; faces 0:+X, 1:+Z, 2:−X, 3:−Z, the front). A block has:
+
+- **wall bays**: each face, each story, split into bays of the type's bay length. A bay is one
+  wall panel with, by type, glazing, an overhead or entry door, cladding and a parapet above it;
+- **roof cells**: the plan split into n_x × n_z cells, each with its covering, its deck and the
+  structure under it (a joist bay, purlin bay or truss bay);
+- the type's **extras**: edge trim, canopy, rooftop HVAC units, cross walls, frames, anchorage.
+
+Each part has a capacity and fails permanently the first time its load exceeds it. Capacities are
+drawn as a house's are (Spec 03): base × class factor × building quality (β 0.12) × part scatter
+(β 0.18; covering 0.35). The same construction classes and shares apply, and the survey rates weak
+buildings at the DOD's lower bound, standard at the expected value and strong at the upper one.
+
+### Wind
+
+A house takes one wind sample. These buildings are up to 250 m long and 160 m tall, against a core
+radius of 50–300 m, so the wind differs across them. Each block is sampled on a grid no coarser
+than 40 m in plan and 12 m in height (at the middle of each part), and each part uses its nearest
+sample. The internal pressure lag (Spec 02) uses the pressure at the block's center.
+
+### Pressure
+
+Walls use Spec 02's coefficients (+0.8 windward, −0.7 side, −0.5 leeward). Flat roofs use ASCE 7-10's
+low-slope components and cladding coefficients (Fig. 30.4-2A), which fall with the area a part
+collects load from:
+
+| Roof part (tributary area) | Corner | Edge | Field |
+|---|---|---|---|
+| Covering (≤ 1 m²) | −2.8 | −1.8 | −1.0 |
+| Deck sheet (3 m²) | −1.94 | −1.45 | −0.95 |
+| Joist or purlin bay (≥ 9 m²) | −1.1 | −1.1 | −0.9 |
+
+A cell on two outside faces is a corner cell, on one an edge cell, otherwise a field cell.
+
+**Internal pressure** follows Spec 02's dominant-opening rule, per **compartment**: a box building
+is one compartment, a strip mall has one per shop, and a framed building one per story. Broken
+glass, failed doors, lost deck and fallen walls are the openings.
+
+### Box buildings (strip mall, big-box store, warehouse)
+
+Masonry or tilt-up concrete walls around a steel-joist roof with metal deck, which is also the
+diaphragm that holds the tops of the walls. NIST's investigation of the 2011 Joplin tornado found
+that these buildings' collapses typically began with roof uplift, at the deck-to-joist or
+joist-to-wall connections, which took away the walls' lateral support; the walls then fell by
+rotating about their bases. The model follows that sequence:
+
+- **Roof cell.** Net uplift q·(−C_p + C_pi) + p_APC − dead load, against the joist seats. A cell
+  lifted off takes its deck and covering with it. Each lost neighbor cell lowers its capacity by
+  15% (Spec 03's progressive rule: lost bridging and diaphragm).
+- **Bearing.** A roof cell on an outside wall falls when the wall bay under it falls.
+- **Wall bay with its roof.** It spans from the slab to the roof diaphragm and carries
+  p_top = 8·M/h² (M its bending strength per meter, h its height).
+- **Wall bay without its roof** (the cell behind it is gone). A cantilever off its base, held by
+  its own weight and what its base connection gives:
+  `p_free = (w·t·h/2 + M_base) · 2/h²` (w its weight per m², t its thickness). For a 7.3 m tilt-up
+  panel this is 5% of p_top or less; so it falls almost at once, as they do.
+- **Side bracing.** A bay without its roof next to a standing cross wall or corner, within one wall
+  height of it, keeps 0.45·p_top (a plate held on its base and one side, against a one-way span;
+  estimate). Strip malls have a cross wall between shops and so keep walls after their roof goes
+  (DI 10: roof 122 mph, walls 140); big boxes have none (DI 12: 134 and 137).
+- **Open building.** Once half the roof is gone, standing walls take the free-standing load
+  (1.3·q·|cos θ|, Spec 02).
+
+| Part | Strip mall | Big box | Warehouse | Source or note |
+|---|---|---|---|---|
+| Wall | 200 mm reinforced block, h 4.5 m | 200 mm reinforced block, h 7 m | 180 mm tilt-up, h 8.5 m | DI descriptions |
+| w (kPa) | 2.3 | 2.3 | 4.2 | density × thickness |
+| Bay length (m) | 6 | 9 | 8 | |
+| Front glazing | every front bay | 1 bay in 4 | none | DI descriptions |
+| Overhead doors | none | 2, rear | 1 bay in 3, one long side | DI descriptions |
+| Roof dead load (Pa) | 600 | 600 | 650 | deck, insulation, membrane, joists |
+| HVAC units | 1 per shop | 1 per 500 m² | 1 per 1,500 m² | 400–900 kg each |
+| Parapet (m) | 1.0 | 0.8 | 0.6 | DI 12: 2–3 ft |
+| Canopy | front walkway, 3 m deep | none | none | DI 10 |
+
+### Metal buildings
+
+Rigid steel frames across the width, 7.5 m apart, with purlins, girts and metal panels, X-bracing
+along the length and anchor bolts at each column (DI 21).
+
+- **Panels** (roof and walls) fail at their fasteners under suction and open the building.
+- **Overhead doors** fail inward or outward and usually come first.
+- **Purlin bays** buckle under net uplift. Each lost panel cell unbraces its purlins (−15%).
+- **Column anchorage**: net uplift and shear at a frame's base, from its tributary roof and walls.
+- **X-bracing** carries the wind along the ridge, in proportion to the end wall still clad.
+- **A frame** collapses when its sway load passes its strength. A frame whose anchorage failed keeps
+  half its strength; once the bracing is gone, each fallen neighbor frame takes 40% off it, so
+  collapse runs down the building (DOD 7, "progressive collapse of rigid frames").
+- Lost panels unload the frames: the load on a frame is in proportion to the cladding on its bays.
+
+### Mobile homes (slice B)
+
+A wood box on a steel undercarriage on block piers, tied by straps to ground anchors. It is a rigid
+body first: it **slides** when the drag beats pier friction and the straps, and **rolls** when the
+overturning moment beats its weight and the straps. The straps' share by class (weak: untied or
+corroded). A unit that rolls enters the heavy-debris world as one body of its real size and mass and
+breaks up when it lands. Otherwise its roof and walls fail as a light house's.
+
+### Apartments (slice B)
+
+Wood framing as a house's, two or three stories: Spec 03's cascades per story, top down. The roof
+goes first, then the top story's walls, which lose the roof's bracing; a floor holds the tops of
+the walls below it. Balconies and walkways are extras.
+
+### Elementary school and church (slice B)
+
+A school is box blocks (classroom wings with an interior hall, a taller gym or cafeteria). A church
+is one tall masonry block with a steep truss roof and a steeple, which fails at its summit first
+(DOD 4), then its shaft (DOD 5).
+
+### Framed buildings (slice C)
+
+Low-, mid- and high-rise buildings, hospitals and two-story school blocks have an engineered steel
+or concrete frame. The envelope fails and the frame stands: glass and curtain-wall panels by story,
+roofing, rooftop equipment, penthouse, parapet, then roof structure and inside walls. The frame is
+checked as a whole: its base shear (the sum over stories of the wind on what still stands of the
+envelope and frame) against its yield, for DOD "permanent structural deformation".
+
+### Degree of damage
+
+Each DI's DOD is the highest of its rows whose rule holds. A rule is the share of a part that is
+gone. *Any* means one is enough. "Destroyed" is three quarters of the walls and of the roof
+structure, with the cross walls down.
+
+| DI | DOD 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|---|
+| 10 strip mall | any trim | any covering | any glass | any deck | any parapet | any canopy | roof ≥ 1/2 | walls ≥ 1/2 | destroyed |
+| 12 big box | any trim | any covering | any deck, any HVAC, covering ≥ 1/5 | any roof cell down | roof lifted off ≥ 1/3 | walls ≥ 1/4 | destroyed | | |
+| 21 metal building | any trim | any overhead door | any panel | any anchorage | any purlin bay | bracing | any frame | frames ≥ 3/4 | |
+| 23 warehouse | any trim | any covering | any overhead door | any deck, any HVAC, covering ≥ 1/5 | non-bearing (end) walls, any bay | bearing (tilt-up) walls ≥ 1/4 | destroyed | | |
+
+The other DIs' rules are added with their slices.
+
+**Trim** is the metal edge flashing, coping and signs along each face: the first visible damage.
+
+### Calibration
+
+As houses' (Spec 03 v2.5): each DOD's median 10 m open-terrain peak at first reaching it is matched
+to the DI's expected value, in isolated passes at the type's own sites in the mixed town (Spec 05)
+on its intact roughness field. Unlike houses there is no second stage in full town runs: a town has
+only a few buildings of each type, too few for a median. Class factors come from the lower and upper
+bounds the same way.
+
+Engineering values are the starting point, and the report of each calibration gives every part's
+**calibrated ÷ engineering** ratio. A ratio outside 0.5–2 means the load model, not the capacity, is
+wrong, and is fixed there.
+
+### Debris
+
+A failed part releases pieces shaped as itself (Spec 04): metal deck and cladding sheets, joists,
+covering, glass, insulation boards, block and brick rubble, HVAC units, doors. Pieces of 40 kg or
+more are rigid bodies. A tilt-up panel or a length of block wall is one body falling about its base;
+block walls break into rubble where they land. The mass released equals the mass that failed.
+
+Debris hits these buildings by Spec 10's rules on each block's solid (walls under a flat roof), with
+the surface found from the bay or cell. Nothing passes through.
+
+### Roughness
+
+Each block is an obstacle in Spec 17's grid, at its standing height (as a house's). The displacement
+height that Spec 17 leaves out matters downtown; it is decided with measurements in slice C.
+
+### Drawing and color
+
+Bays and cells are drawn as instances, shown or hidden by state, as houses are (Spec 06). DOD
+numbers differ between DIs (DOD 5 is a shifted house, but only a fallen parapet on a strip mall), so
+damage color, the histogram and the map use the **DI 2-equivalent DOD**: the house DOD whose expected
+wind is nearest the building's own DOD's. The same color means about the same wind everywhere.
+
+## Cost
+
+Budget: an EF4 pass over the mixed town costs no more than 10% over the same pass over the
+houses-only town (BLDG-15). What keeps it there:
+
+- A building replaces the houses on its plot: a big box takes the place of about 20.
+- State is flat typed arrays, one byte and one capacity per part, not an object per part.
+- **Calm screen** (as Spec 03 v2.12): each part class's largest load against its weakest intact part;
+  a building that passes is skipped. Exact.
+- Only cells whose sample is above the screen are checked, so one corner of a big building in the
+  core doesn't cost the whole of it.
+- The houses-only town takes no new code path in the physics loop.
+
+## Interface
+
+```ts
+// src/config/damageIndicators.ts
+interface DodRow { dod: number; lower: number; expected: number; upper: number; text: string }  // mph
+const DAMAGE_INDICATORS: Record<DiId, { name: string; code: string; rows: readonly DodRow[] }>;
+
+// src/core/structures/
+function layoutStructure(spec: StructureSpec, rng: () => number): Structure;
+function updateStructure(s: Structure, winds: WindSamples, deficitOut: number, dt: number, time: number,
+                         onFail?: (rec: StructureFailure) => void): boolean;
+function structureDod(s: Structure): number;
+function equivalentHouseDod(di: DiId, dod: number): number;
+```
+
+## Parameters
+
+`src/config/structures.ts`: every type's dimensions, capacities, masses and coefficients, each with
+its unit and source.
+
+## Acceptance criteria
+
+- **BLDG-01**: Layout: the same seed gives the same building; bays and cells tile each block's faces
+  and plan exactly; doors, glazing, parapets, canopies, cross walls and HVAC units follow the type's
+  table.
+- **BLDG-02**: Loads: wall and roof coefficients match the tables for every face, wind direction and
+  roof zone; a part's load uses its nearest sample, no farther than 40 m in plan and 12 m in height.
+- **BLDG-03**: Internal pressure is per compartment: a broken storefront pressurizes its own shop and
+  not the next one; a big box is one compartment.
+- **BLDG-04**: Failures are permanent, the DOD never decreases, and the same seed and winds give the
+  same history.
+- **BLDG-05**: Dependencies: no covering, deck or HVAC unit stays on a lost roof cell; a roof cell on
+  a fallen wall bay comes down; no glass, door or parapet stays on a fallen wall bay.
+- **BLDG-06**: Walls depend on the roof: a wall bay's capacity is p_top while its roof cell stands,
+  0.45·p_top without it beside a standing cross wall or corner, and p_free otherwise; in a wind ramp a
+  big box's walls fall only after roof cells behind them have gone, and with its roof held in place
+  the same building keeps its walls to at least 1.3 times that wind.
+- **BLDG-07**: A breach helps the roof go: with a windward storefront or overhead door already open,
+  the first roof cell fails at a lower wind than without.
+- **BLDG-08**: Each DI's DOD equals its rule table, for every part state tested, and the damage
+  tables match this spec's.
+- **BLDG-09** *(validation)*: In isolated passes at the type's mixed-town sites, standard buildings
+  reach each DOD at a median 10 m open-terrain peak within ±10% of the DI's expected value, and
+  always inside its lower–upper bounds.
+- **BLDG-10**: Weak buildings reach every structural DOD at a lower median wind than standard ones,
+  and strong ones at a higher; the survey speed is the DOD's lower bound, expected value or upper
+  bound by class.
+- **BLDG-11**: The calm screen changes nothing: with and without it, the same failures at the same
+  times.
+- **BLDG-12**: Zero pass-through: no debris crosses a standing wall, roof or slab of these buildings.
+- **BLDG-13**: The debris released by a failure has the failed part's mass, and the town's mass
+  ledger (DEB-16) balances with these buildings in it.
+- **BLDG-14**: The houses-only town is untouched: both benchmark scenes keep their fingerprints.
+- **BLDG-15** *(validation)*: An EF4 pass over the mixed town costs at most 1.10 times the same pass
+  over the houses-only town, per physics step.
+- **BLDG-16**: Metal buildings: a frame's load falls as its cladding goes; with the bracing gone, a
+  fallen frame weakens its neighbors, and the collapse runs along the building.
+- **BLDG-17**: Mobile homes: a unit slides exactly when drag beats friction and straps, and rolls
+  exactly when the overturning moment beats weight and straps; an untied one goes at a lower wind; a
+  rolled unit becomes one heavy body with its mass.
+- **BLDG-18**: Framed buildings: the envelope of a story fails by the wind at its height; the frame's
+  base shear is the sum over its stories; the frame deforms only past its yield.
+- **BLDG-19**: Apartments fail from the top story down; no story's walls stand on a fallen story.
+- **BLDG-20**: The equivalent house DOD is the DI 2 row with the nearest expected wind, never
+  decreases as a building's own DOD's wind rises, and is what the colors and histogram use.
+
+## Simplifications / out of scope
+
+- Rectangular blocks with flat roofs, except the types with gable or steep roofs named above.
+- No member-level detail for these types: the detail zone stays houses-only (the user's choice).
+- Buildings don't change the wind around them (Spec 01): no channeling between towers, no sheltering.
+- Quasi-static loads: no sway of tall buildings.
+- Interiors are cross walls and floors, not rooms or contents.
+- Not covered: small retail and professional buildings (DI 8, 9), motels (6, 7), car dealers and
+  garages (13, 14), service station canopies (22), barns (1), towers and light poles (25, 26).
+
+## Decisions
+
+Made by Claude (CLAUDE.md rule 1) unless noted.
+
+1. **A second kind of building, not a bigger house.** The house model is calibrated, validated and
+   fast, and its fields (gable slopes, one story, two partitions) don't fit. Keeping it untouched
+   keeps the benchmark and Phase 4–12 validation comparable (BLDG-14).
+2. **One bay-and-cell model with a table per type**, not a model per type: fifteen types share the
+   loads, screens, debris, drawing and tests.
+3. **Wall support as geometry.** p_free comes from weight and base strength, not from a tuned
+   factor, so the roof-then-walls sequence NIST documented follows from statics.
+4. **Churches on Canada's C-3.** The US scale has none, and rating a church as a house would misstate
+   its winds; C-3 describes the brick church the town has.
+5. **Isolated-pass calibration only** (see Calibration); the tolerance is wider than houses' ±5% for it.
+6. **Colors by equivalent wind**, since DOD numbers don't compare between indicators.
+
+## Changelog
+
+- v1.0 (2026-12-21): initial version, approved. Framework and slice A complete.

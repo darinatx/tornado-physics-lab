@@ -1,6 +1,7 @@
 # Spec 05 — City Generation
 
-Status: Approved (v0.6) — Phase 2 scope: a test neighborhood of houses. The full city arrives in Phase 4.
+Status: Approved (v1.0) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
+mixed town (Phase 13). Generated cities arrive in Phase 15.
 
 ## Purpose
 
@@ -20,11 +21,47 @@ Phase 2 scope:
 - **Construction classes** are assigned per Spec 03 shares.
 - **Lookup:** a 50 m spatial grid answers "which house is at (x, z)?" for the inspector.
 
+### Mixed town (v1.0, Phase 13)
+
+The town the app opens on (the user's choice, 2026-12-21): a small city with every Spec 22 building
+type, inside the same 2.6 km square and on the same street grid (13 × 23 blocks). Chosen in the panel
+as **Town: Mixed / Houses only**; changing it rebuilds the town.
+
+Zones are whole blocks. Where a zone needs a bigger plot, the streets inside it close (a superblock).
+Blocks are counted from the northwest corner: column i = 0–12 west to east, row j = 0–22 north to
+south.
+
+| Zone | Blocks (i, j) | What stands there |
+|---|---|---|
+| Downtown | 5–7, 10–13 | main-street and office buildings of 2–5 stories, 5 mid-rises (6–14 stories), one 24-story and one 38-story tower, a church |
+| Hospital | 8, 10–11 | the hospital and its parking |
+| High school | 3–4, 12–13 | wings, gym, auditorium, field |
+| Apartments | 4, 8–11 and 8, 12–13 | 2–3 story apartment buildings around parking |
+| Shopping strip | 3–9, 15–16 | 4 strip malls and 2 big-box stores behind parking lots |
+| Shopping mall | 10–11, 15–18 | the mall in its parking |
+| Elementary school | 9–10, 5 | wings and gym, playground |
+| Industrial edge | 0–2, 19–22 | 6 tilt-up warehouses, 6 metal buildings |
+| Mobile home park | 10–11, 20–21 | single- and double-wides on 14 × 30 m spaces |
+| Churches | one lot each at 2, 7 and 9, 2 | |
+| Houses | all other blocks | the houses-only town's houses, unchanged: same lots, same draws |
+
+The tornado's track is centered on the town, so the default storm crosses downtown.
+
+- **Houses keep their own draws.** A house in the mixed town is the same house (spec, layout and
+  capacities) as on that lot in the houses-only town of the same seed.
+- **Ground cover** (Spec 17): pavement on parking lots, downtown and the industrial edge; lawn elsewhere.
+- **Trees** (Spec 15) stay on house lots and house streets, and stand along the edges of the other
+  zones; none inside parking lots or downtown blocks.
+- A type whose slice isn't built yet leaves its plot empty (lawn) until it is.
+
 ## Interface
 
 ```ts
 // src/sim/city.ts
 function generateNeighborhood(seed: number): Neighborhood;
+// src/sim/mixedTown.ts
+function mixedTownPlan(seed: number): { zones: Zone[]; structures: StructureSpec[]; pavement: Rect[]; houseBlock(i: number, j: number): boolean };
+SimConfig.town?: "houses" | "mixed";   // default "houses" (tests, benchmark); the app passes "mixed"
 interface Neighborhood {
   buildings: Building[];
   buildingAt(x: number, z: number): Building | null;
@@ -49,15 +86,38 @@ interface Neighborhood {
 - **CITY-03**: Construction-class shares are within ±3% of 25 / 55 / 20%.
 - **CITY-04**: `buildingAt` returns the house whose footprint contains the point, and null in
   streets.
+- **CITY-05**: The mixed town is deterministic from its seed, and has every built Spec 22 type in the
+  counts its zone table gives.
+- **CITY-06**: In the mixed town no two footprints overlap (houses and other buildings), and none
+  sits in an open street or outside its zone.
+- **CITY-07**: Every house in the mixed town is identical to the house on that lot in the houses-only
+  town of the same seed.
+- **CITY-08**: The town defaults to houses-only in the sim (tests, benchmark) and to mixed in the app;
+  switching rebuilds the town and keeps the storm's settings.
+- **CITY-09**: The mixed town's roughness follows from what stands there: with every type built,
+  downtown reads urban (z₀ ≥ 1 m), house blocks as before, and open parking smoother than either.
 
 ## Simplifications / out of scope
 
-- Houses only; no trees, cars, power lines or other building types until Phase 4.
+- Both towns are planned by hand on one street grid; road networks, names, zoning rules and
+  settlement types come with city generation (Phase 15), which replaces the mixed town.
+- No roads drawn. Power poles and vehicles: Spec 23.
 - Ground cover (Spec 17): lawn over the neighborhood's square (lots and streets alike; no roads
   yet), farmland around it. The terrain roughness is worked out from the buildings and this
   cover (Spec 17), not set for the whole map.
 
+## Decisions
+
+Made by Claude (CLAUDE.md rule 1) unless noted.
+
+1. **Mixed town by default, a small city's center** (the user, 2026-12-21).
+2. **The sim still defaults to houses-only.** The two benchmark scenes, fixed by the user, and the
+   house calibration (Spec 03) were set in that town; keeping it as the default keeps them comparable.
+3. **Houses keep their draws,** so swapping a block for a school changes no other house, and the two
+   towns can be compared house by house.
+
 ## Changelog
 
+- v1.0 (2026-12-21, Phase 13): the mixed town (CITY-05 to CITY-09).
 - v0.6 (Phase 7): the layout's ground cover for Spec 17 (`townCover`).
 - v0.5: Phase 2 test neighborhood.
