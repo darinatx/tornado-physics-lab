@@ -1,6 +1,6 @@
 # Spec 16 — Storm Report
 
-Status: Approved (v1.16) — Phase 8; v1.12–v1.16 Phase 12. Requested by the user 2026-11-26.
+Status: Approved (v1.17) — Phase 8; v1.12–v1.17 Phase 12. Requested by the user 2026-11-26.
 
 ## Purpose
 
@@ -309,6 +309,10 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
   reached; resting (where their mass's centre lies from the town centre, and the farthest from
   its house); held on houses; still flying; carried off the map. Each equals Spec 04's light
   ledger (±1e-9 relative); REP-20's lofted tally doesn't count them.
+- **REP-25** *(v1.17)*: Wet paper and insulation (Spec 04 v3.3), by kind in the same rows: how
+  many were wet (holding at least a tenth of their own mass in water, at their most: they don't
+  dry), how many soaked (holding all they can) and the water they carried (kg); each equals the
+  sum over the pieces (±1e-9 relative).
 - **REP-23** *(v1.15)*: Widths read as surveys give them: yards (to the nearest 10, with thousands
   separators) with metres, and from half a mile also miles and kilometres to two decimals; the
   summary block and the narrative give the same text.
@@ -431,6 +435,8 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 
 ## Changelog
 
+- v1.17 (2026-12-21, Phase 12 slice D3): wet paper and insulation in the engineering assessment
+  (REP-25), since the radar's debris signature depends on it. Approved.
 - v1.16 (2026-12-20, Phase 12 slice D2): paper and insulation tallied apart (REP-24), since a
   piece of paper standing for 2,000 sheets would swamp the lofted tally's objects and its
   "farthest". Approved.

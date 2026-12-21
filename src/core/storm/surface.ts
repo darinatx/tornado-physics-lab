@@ -24,7 +24,31 @@ const RFD_UNIT: readonly [number, number] = (() => {
 
 /** The ground's cold pool on its own grid (storm frame, km), with the box (km) holding every
  *  cell where it is set (fraction over 1e-4; null: none). */
-export type GroundCold = ColdField & { x0: number; y0: number; box: { x0: number; x1: number; y0: number; y1: number } | null };
+export type GroundCold = ColdField & EchoGrid & { box: { x0: number; x1: number; y0: number; y1: number } | null };
+
+/** The storm's low-level echo (Spec 11's precipitation field, at most 1) on a grid of n × n cells
+ *  of d km, origin (x0, y0) km in the storm frame: the cold pool's (Spec 04 v3.3 reads its rain). */
+export interface EchoGrid {
+  n: number;
+  d: number;
+  x0: number;
+  y0: number;
+  echo: Float32Array;
+}
+
+/** Bilinear sample of an echo grid at a storm-frame point (km); 0 off the grid. */
+export function sampleEcho(c: EchoGrid, x: number, y: number): number {
+  const fx = (x - c.x0) / c.d - 0.5;
+  const fy = (y - c.y0) / c.d - 0.5;
+  const i = Math.floor(fx);
+  const j = Math.floor(fy);
+  if (i < 0 || j < 0 || i >= c.n - 1 || j >= c.n - 1) return 0;
+  const tx = fx - i;
+  const ty = fy - j;
+  const g = c.echo;
+  const k = j * c.n + i;
+  return (g[k]! * (1 - tx) + g[k + 1]! * tx) * (1 - ty) + (g[k + c.n]! * (1 - tx) + g[k + c.n + 1]! * tx) * ty;
+}
 
 /** Below this the cold pool's or the RFD's weight changes the wind by under 0.01 m/s: the node is
  *  the inflow (Spec 11 v2.1, the rebuild's cost). */
@@ -118,6 +142,8 @@ export function groundCold(st: StormState, t: number): GroundCold {
     const y = y0 + (j + 0.5) * d;
     for (let i = 0; i < n; i++) a[j * n + i] = Math.min(1, precipFields(x0 + (i + 0.5) * d, y, st, t)[0]);
   }
+  // the echo itself, for the rain (Spec 04 v3.3): coldFromEcho smooths `a` in place
+  const echo = a.slice();
   const c = coldFromEcho(a, n, d, x0, y0, STORM_SURFACE.ffdOut, STORM_SURFACE.ffdDrift);
   let box: GroundCold["box"] = null;
   for (let j = 0; j < c.n; j++)
@@ -134,7 +160,7 @@ export function groundCold(st: StormState, t: number): GroundCold {
         box.y1 = Math.max(box.y1, cy + d);
       }
     }
-  return { ...c, x0, y0, box };
+  return { ...c, x0, y0, echo, box };
 }
 
 /** Bilinear sample of the cold field at a storm-frame point (km): [fraction, outflow u, v]. */

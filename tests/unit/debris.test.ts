@@ -19,6 +19,11 @@ import type { Vec3 } from "../../src/core/math/vec";
 import { airDensity, windAloft, type AloftStorm } from "../../src/core/storm/aloft";
 import { STORM_MOTION } from "../../src/core/storm/structure";
 import { windAt } from "../../src/core/wind/windField";
+import { catchArea, rainAt, rainFallSpeed, rainRate, waterCapacity } from "../../src/core/debris/wet";
+import { WET } from "../../src/config/debris";
+import { groundCold, type EchoGrid } from "../../src/core/storm/surface";
+import { PRESETS as STORM_PRESETS, stormState } from "../../src/core/storm/structure";
+import { echoDbz, precipFields } from "../../src/core/storm/precip";
 
 function piece(kind: DebrisKind, y = 100, o: Partial<Piece> = {}): Piece {
   return {
@@ -1004,5 +1009,129 @@ describe("Spec 04 v3.2 — paper and insulation", () => {
     // determinism
     const again = run("insulation", 40, 600, 22, 60, 30);
     expect(again.P0.map((q) => [q.pos.x, q.pos.y, q.pos.z])).toEqual(ins.P0.map((q) => [q.pos.x, q.pos.y, q.pos.z]));
+  });
+});
+
+describe("Spec 04 v3.3 — wet paper and insulation", () => {
+  const storm = (o: Partial<AloftStorm> = {}): AloftStorm => ({
+    mx: 0, mz: 0, c: 1, s: 0, vx: 0, vz: 0, k: 1, meso: 0, wu: 0, ru: 3000, ue: 1600, un: -500, te: 0.29, tn: 0.13, zb: 1000,
+    tx: 0, tz: 0, tvx: 0, tvz: 0, rMax: 100, wCore: 0, b: 0, ...o,
+  });
+  const torAt = (x: number, z: number) => ({ ...baseState({ vMax: 50, rMax: 100, updraftMax: 30 }), center: { x, z } });
+  const uniformEcho = (P: number): EchoGrid => ({ n: 40, d: 1, x0: -20, y0: -20, echo: new Float32Array(40 * 40).fill(P) });
+  const still = () => ({ x: 0, y: 0, z: 0 });
+  const rel = (a: number, e: number) => Math.abs(a - e) / Math.max(Math.abs(e), 1e-300);
+
+  test("DEB-46: rain at a light piece is the Z–R rate of the storm's echo there (Z = 300·R^1.4), at most 104 mm/h; none above the melting level, within R_max of the axis, or without the echo grid", () => {
+    const st = stormState(0.5, STORM_PRESETS.Classic);
+    const g = groundCold(st, 600);
+    // a storm frame turned 30°, its mesocyclone at (500, −300); the rotation is its own inverse
+    const a = Math.PI / 6;
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const S = storm({ mx: 500, mz: -300, c, s: sn, rain: g });
+    const world = (e: number, n: number, y: number) => ({ x: 500 + 1000 * (c * e + sn * n), y, z: -300 + 1000 * (sn * e - c * n) });
+    let wet = 0;
+    let capped = 0;
+    let most = 0;
+    for (let j = 1; j < g.n - 1; j += 3)
+      for (let i = 1; i < g.n - 1; i += 3) {
+        const e = g.x0 + (i + 0.5) * g.d;
+        const n = g.y0 + (j + 0.5) * g.d;
+        const P = Math.min(1, precipFields(e, n, st, 600)[0]);
+        const R = rainAt(S, world(e, n, 200), 1e6, 1e6, 100);
+        const Z = 10 ** (echoDbz(Math.fround(P)) / 10);
+        const expected = P > 0 ? (Math.min(Z, 10 ** 5.3) / 300) ** (1 / 1.4) : 0;
+        // (at the echo's edge a node's sample can carry a rounding trace of its rainy neighbour:
+        // Spec 20's mapping starts at 8 dBZ, 0.06 mm/h)
+        if (expected === 0) expect(R).toBeLessThan(0.07);
+        else expect(rel(R, expected), `node ${i},${j}`).toBeLessThanOrEqual(1e-6);
+        if (R > 0) wet++;
+        if (echoDbz(P) > 53) capped++;
+        most = Math.max(most, R);
+      }
+    expect(wet).toBeGreaterThan(50);
+    expect(capped).toBeGreaterThan(0);
+    expect(most).toBeCloseTo((10 ** 5.3 / 300) ** (1 / 1.4), 9);
+    expect(most).toBeLessThan(104);
+    expect(rainRate(1)).toBeCloseTo(most, 9);
+    // a node in the rain: none above the melting level, within R_max of the axis, or without the grid
+    let at: { e: number; n: number } | null = null;
+    for (let k = 0; k < g.echo.length && !at; k++) if (g.echo[k]! > 0.5) at = { e: g.x0 + ((k % g.n) + 0.5) * g.d, n: g.y0 + (Math.floor(k / g.n) + 0.5) * g.d };
+    const p = world(at!.e, at!.n, 200);
+    expect(rainAt(S, p, 1e6, 1e6, 100)).toBeGreaterThan(10);
+    expect(rainAt(S, { ...p, y: WET.meltingLevel - 1 }, 1e6, 1e6, 100)).toBeGreaterThan(10);
+    expect(rainAt(S, { ...p, y: WET.meltingLevel }, 1e6, 1e6, 100)).toBe(0);
+    expect(rainAt(S, p, p.x + 99, p.z, 100)).toBe(0);
+    expect(rainAt(S, p, p.x + 101, p.z, 100)).toBeGreaterThan(10);
+    expect(rainAt(storm({ mx: 500, mz: -300, c, s: sn }), p, 1e6, 1e6, 100)).toBe(0);
+    // the rain's fall speed: 3.7 m/s at 1 mm/h, 5.3 at 10, 6.9 at 100
+    expect(rainFallSpeed(1)).toBeCloseTo(3.69, 2);
+    expect(rainFallSpeed(10)).toBeCloseTo(5.26, 2);
+    expect(rainFallSpeed(100)).toBeCloseTo(6.85, 2);
+  });
+
+  test("DEB-47: wetting: a light piece starts dry; each step in rain adds ρ_w·R·(1 − v/V_r)⁺·S/4·Δt until it holds its own mass; none while held or above the melting level; wet it falls at f·v_term·√(1 + W/m); determinism", () => {
+    const dt = 0.1;
+    const S = storm({ rain: uniformEcho(0.85) });
+    const R = rainRate(Math.fround(0.85));
+    expect(R).toBeGreaterThan(90);
+    const s = torAt(5000, 5000); // far off: no midpoint steps, no rain hole
+    const run = (seed: number) => {
+      const f = new DebrisField(seed);
+      f.aloftOn = true;
+      f.dispersion = false;
+      const P = [f.addLight("paper", { x: 0, y: 900, z: 0 }, 1, 0)!, f.addLight("insulation", { x: 10, y: 900, z: 0 }, 1, 0)!, f.addLight("paper", { x: 20, y: 4500, z: 0 }, 1, 0)!];
+      for (const p of P) expect(p.water ?? 0).toBe(0);
+      const full = [Infinity, Infinity];
+      for (let k = 0; k < 400; k++) {
+        const before = P.map((p) => ({ w: p.water ?? 0, y: p.pos.y }));
+        f.stepAloft(dt, S, s, "open", (k + 1) * dt, undefined, still);
+        for (let i = 0; i < 2; i++) {
+          const p = P[i]!;
+          const { w, y } = before[i]!;
+          const m = p.def.mass;
+          const v = terminalSpeed(p) * p.fall! * Math.sqrt(1 + w / m);
+          const gain = Math.min(waterCapacity(p) - w, ((1000 * R) / 3.6e6) * Math.max(0, 1 - v / rainFallSpeed(R)) * catchArea(p) * dt);
+          expect(rel(p.water! - w, gain) <= 1e-9 || Math.abs(p.water! - w - gain) <= 1e-18, `${p.kind} step ${k}`).toBe(true);
+          expect(p.water!).toBeLessThanOrEqual(waterCapacity(p));
+          if (p.water === waterCapacity(p)) full[i] = Math.min(full[i]!, k);
+          // falling in still air at f·v_term·√(1 + W/m), with the water it holds after the step's rain
+          const vt = terminalSpeed(p) * p.fall! * Math.sqrt(1 + p.water! / m) * Math.sqrt(AIR_DENSITY / airDensity(y));
+          expect(rel(y - p.pos.y, vt * dt)).toBeLessThanOrEqual(1e-9);
+        }
+        // above the melting level: none
+        expect(P[2]!.water ?? 0).toBe(0);
+      }
+      return { P, full };
+    };
+    const a = run(11);
+    // paper soaks to its own mass in under 20 s; insulation is well wet
+    expect(a.full[0]).toBeLessThan(200);
+    expect(waterCapacity(a.P[0]!)).toBeCloseTo(a.P[0]!.def.mass, 12);
+    expect(a.P[1]!.water!).toBeGreaterThan(0.5 * a.P[1]!.def.mass);
+    const b = run(11);
+    a.P.forEach((p, i) => expect(b.P[i]!.water).toBe(p.water));
+    // held at a house: none while held
+    const house = exactHouse();
+    const f = new DebrisField(4);
+    f.aloftOn = true;
+    f.dispersion = false;
+    const rng = createRng(4);
+    const P: Piece[] = [];
+    for (let i = 0; i < 100; i++) P.push(f.addLight(i % 2 ? "paper" : "insulation", { x: -30, y: 1 + rng() * 4, z: (rng() - 0.5) * 9 }, 10, 0)!);
+    const near = { near: () => [house] };
+    const wind = () => ({ x: 25, y: 0, z: 0 });
+    const tor = torAt(-30, 250); // beyond R_max (in the rain), within 3·R_max (held pieces stay)
+    for (let k = 0; k < 20; k++) f.stepAloft(dt, S, tor, "open", (k + 1) * dt, near, wind);
+    const held = P.filter((p) => p.held);
+    expect(held.length).toBeGreaterThan(50);
+    const w0 = held.map((p) => p.water ?? 0);
+    expect(w0.filter((w) => w > 0).length).toBeGreaterThan(50);
+    for (let k = 0; k < 20; k++) f.stepAloft(dt, S, tor, "open", 2 + (k + 1) * dt, near, wind);
+    held.forEach((p, i) => {
+      expect(p.held).toBeTruthy();
+      expect(p.water ?? 0).toBe(w0[i]);
+    });
   });
 });

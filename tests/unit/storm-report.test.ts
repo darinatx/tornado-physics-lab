@@ -14,7 +14,8 @@ import { buildSurvey, contours, TrackLine } from "../../src/sim/report/survey";
 import type { Survey } from "../../src/sim/report/survey";
 import { surveyRows } from "../../src/sim/report/table";
 import { activeRadius, StormRecorder } from "../../src/sim/stormRecord";
-import type { BuildingRecord, StormRecord, TrackSample } from "../../src/sim/stormRecord";
+import type { BuildingRecord, LightRecordEntry, StormRecord, TrackSample } from "../../src/sim/stormRecord";
+import { waterCapacity } from "../../src/core/debris/wet";
 import { defaultParams } from "../../src/sim/types";
 import { buildReport } from "../../src/sim/report/report";
 import type { Report } from "../../src/sim/report/report";
@@ -1034,5 +1035,48 @@ describe("Spec 16 v1.16 — paper and insulation in the report", () => {
     // REP-20's lofted tally is still the lofted ledger alone
     if (R.debris.lofted) close(R.debris.lofted.all.mass, record.debris.massLofted);
     expect(renderReport(R)).toContain("Paper and insulation");
+  }, 120_000);
+});
+
+describe("Spec 16 v1.17 — wet paper and insulation in the report", () => {
+  test("REP-25: wet paper and insulation by kind: how many wet (a tenth of their mass in water), how many soaked (all they hold), and the water carried; each the sum over the pieces", () => {
+    const sim = createSim({ ...PASS_CFG, lofting: true }, 11, PASS);
+    const rec = new StormRecorder(sim);
+    while (sim.time < 45 - 1e-9) sim.advance(0.25);
+    // the record takes each piece's water from the pool: wet some by hand (this pass has no rain)
+    const light = sim.debris.aloft.filter((p) => p.light);
+    expect(light.length).toBeGreaterThan(6);
+    light.forEach((p, i) => {
+      // soaked, wet, and damp (under a tenth of its mass: not wet)
+      if (i % 3 === 0) p.water = waterCapacity(p);
+      else if (i % 3 === 1) p.water = 0.5 * p.def.mass;
+      else p.water = 0.05 * p.def.mass;
+    });
+    const record = rec.record();
+    const byId = new Map(record.debris.light!.pieces.map((e) => [e.id, e]));
+    for (const p of light) expect(byId.get(p.id)!.water).toBe(p.water ?? 0);
+    const R = buildReport(record, buildSurvey(record), { preliminary: false });
+    const L = R.debris.light!;
+    const close = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(b)));
+    const sums = (ps: readonly LightRecordEntry[]) => ({
+      wet: ps.filter((e) => e.water >= 0.1 * e.mass).reduce((a, e) => a + e.represents, 0),
+      soaked: ps.filter((e) => e.water >= e.waterMax && e.waterMax > 0).reduce((a, e) => a + e.represents, 0),
+      water: ps.reduce((a, e) => a + e.water * e.represents, 0),
+    });
+    const all = record.debris.light!.pieces;
+    const t = sums(all);
+    expect(t.wet).toBeGreaterThan(0);
+    expect(t.soaked).toBeGreaterThan(0);
+    expect(t.soaked).toBeLessThan(t.wet);
+    close(L.total.wet.real, t.wet);
+    close(L.total.soaked.real, t.soaked);
+    close(L.total.water, t.water);
+    for (const k of L.kinds) {
+      const s = sums(all.filter((e) => e.kind === k.kind));
+      close(k.wet.real, s.wet);
+      close(k.soaked.real, s.soaked);
+      close(k.water, s.water);
+    }
+    expect(renderReport(R)).toContain("wet by rain");
   }, 120_000);
 });

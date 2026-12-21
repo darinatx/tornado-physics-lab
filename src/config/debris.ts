@@ -229,6 +229,27 @@ export const LIGHT = {
   id0: 1_000_000_000,
 } as const;
 
+/** Rain on paper and insulation (Spec 04 v3.3). */
+export const WET = {
+  /** The WSR-88D's convective Z–R relation, Z = a·R^b (mm⁶/m³, mm/h), and its hail cap (dBZ):
+   *  Fulton et al. 1998. */
+  zr: { a: 300, b: 1.4, capDbz: 53 },
+  /** Marshall–Palmer drop sizes, Λ = lambda·R^exp (mm⁻¹, R in mm/h), with Atlas et al. (1973)'s
+   *  fall speeds v(D) = a − b·exp(−c·D) (m/s, D in mm): the mass-weighted fall speed. */
+  mp: { lambda: 4.1, exp: -0.21 },
+  atlas: { a: 9.65, b: 10.3, c: 0.6 },
+  /** The 0 °C level above the ground (m): a typical Plains supercell sounding's, 3.5–4.5 km. */
+  meltingLevel: 4000,
+  /** Water each kind holds at most, × its own mass: paper in its fibres' walls, pores and faces;
+   *  fiberglass as films between the fibres, ~1% of a tuft's volume (engineering estimates). */
+  capacity: { paper: 1, insulation: 1 } as Record<LightKind, number>,
+  /** Of the capacity, bound in the fibres' walls (× its mass): paper's fibre-saturation point;
+   *  glass doesn't absorb. Bound water barely changes the permittivity (Spec 20 v1.8). */
+  bound: { paper: 0.3, insulation: 0 } as Record<LightKind, number>,
+  /** Liquid water's density (kg/m³). */
+  rhoWater: 1000,
+} as const;
+
 /**
  * Drag on a piece lying or sliding on the ground (Spec 04 v1.8): blunt-body C_D on the area its
  * box shows the flow, plus skin friction on its top face (flat plate along the flow).

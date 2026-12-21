@@ -175,6 +175,11 @@ export interface LightKindFigures {
   flying: LoftedShare;
   offMap: LoftedShare;
   untracked: LoftedShare;
+  /** Spec 16 v1.17 (REP-25): wet by rain (holding a tenth of their mass in water, at their most),
+   *  soaked (holding all they can), and the water carried (kg). */
+  wet: LoftedShare;
+  soaked: LoftedShare;
+  water: number;
 }
 
 export interface LightFigures {
@@ -507,6 +512,9 @@ function lightFigures(P: readonly LightRecordEntry[], center: { x: number; z: nu
       flying: share(),
       offMap: share(),
       untracked: share(),
+      wet: share(),
+      soaked: share(),
+      water: 0,
     };
     let cx = 0;
     let cz = 0;
@@ -514,6 +522,9 @@ function lightFigures(P: readonly LightRecordEntry[], center: { x: number; z: nu
     const travel = (p: LightRecordEntry) => Math.hypot(p.endX - p.x, p.endZ - p.z);
     for (const p of ps) {
       add(f.released, p);
+      if (p.water >= 0.1 * p.mass) add(f.wet, p);
+      if (p.waterMax > 0 && p.water >= p.waterMax) add(f.soaked, p);
+      f.water += p.water * p.represents;
       if (p.lofted) add(f.lofted, p);
       if (p.maxHeight > f.lofted.highest && p.lofted) f.lofted.highest = p.maxHeight;
       if (p.fate === "landed") {

@@ -16,9 +16,9 @@ import {
   type RadarMode,
   type RadarScan,
 } from "../../src/core/radar";
-import { radarDebris, reflectivity, type RadarPiece } from "../../src/core/radar/debris";
+import { radarDebris, reflectivity, wetReflectivity, type RadarPiece } from "../../src/core/radar/debris";
 import { DebrisField } from "../../src/core/debris/field";
-import { DEBRIS_KINDS, LIGHT, type DebrisKind } from "../../src/config/debris";
+import { DEBRIS_KINDS, LIGHT, WET, type DebrisKind } from "../../src/config/debris";
 import type { AloftStorm } from "../../src/core/storm/aloft";
 import type { TornadoState } from "../../src/core/wind/types";
 import { baseState } from "../helpers";
@@ -533,5 +533,49 @@ describe("Spec 20 v1.7 — paper and insulation in the debris signature", () => 
     const sum = D.grid.reduce((a, v) => a + v, 0);
     expect(sum).toBeGreaterThan(0);
     expect(sum).toBeLessThanOrEqual(sigma("paper") * p.represents * (1 + 1e-9));
+  });
+
+  test("RADAR-15: wet paper and insulation: dry as RADAR-14; a sheet holding its own mass the layer rule's |R|² (500–2,000× dry), frozen under 10×; a tuft the mixing rule's (over 100×); a wet tracer in the debris echo by its water and height", () => {
+    const lam = 0.107;
+    const P = DEBRIS_KINDS.paper.dims;
+    const I = DEBRIS_KINDS.insulation.dims;
+    const mp = DEBRIS_KINDS.paper.mass;
+    const mi = DEBRIS_KINDS.insulation.mass;
+    const rel = (a: number, e: number) => Math.abs(a - e) / e;
+    const low = 200;
+    const high = WET.meltingLevel + 1;
+    // dry: RADAR-14's values
+    const dryP = reflectivity("paper", P[2]);
+    const dryI = reflectivity("insulation", I[2]);
+    expect(wetReflectivity("paper", P, 0, low)).toBe(dryP);
+    expect(wetReflectivity("insulation", I, 0, low)).toBe(dryI);
+    // paper: the sheet and its free water (beyond 0.3 of its mass, bound) as thin layers
+    const layer = (W: number, eps: number, rho: number) => {
+      const tw = Math.max(0, W - 0.3 * mp) / (rho * P[0] * P[1]);
+      return Math.min(0.8, (Math.PI * (P[2] * 1.5 + tw * (eps - 1))) / lam) ** 2;
+    };
+    const soaked = wetReflectivity("paper", P, mp, low);
+    expect(rel(soaked, layer(mp, 81, 1000))).toBeLessThanOrEqual(1e-9);
+    expect(soaked / dryP).toBeGreaterThan(500);
+    expect(soaked / dryP).toBeLessThan(2000);
+    // bound water alone: as dry
+    expect(rel(wetReflectivity("paper", P, 0.3 * mp, low), dryP)).toBeLessThanOrEqual(1e-9);
+    const frozen = wetReflectivity("paper", P, mp, high);
+    expect(rel(frozen, layer(mp, 3.17, 917))).toBeLessThanOrEqual(1e-9);
+    expect(frozen / dryP).toBeGreaterThan(1);
+    expect(frozen / dryP).toBeLessThan(10);
+    // insulation: water as randomly oriented needles in the tuft (Polder–van Santen, dilute)
+    const f = mi / 1000 / (I[0] * I[1] * I[2]);
+    const e = 1.012 + (f / 3) * 80 * (1 + 4 / 82);
+    const r = Math.min((Math.sqrt(e) - 1) / (Math.sqrt(e) + 1), (Math.PI * I[2] * (e - 1)) / lam);
+    const tuft = wetReflectivity("insulation", I, mi, low);
+    expect(rel(tuft, r * r)).toBeLessThanOrEqual(1e-9);
+    expect(tuft / dryI).toBeGreaterThan(100);
+    expect(wetReflectivity("insulation", I, mi, high) / dryI).toBeLessThan(10);
+    // in the debris echo: a wet tracer adds a quarter of its surface × |R|² × its objects
+    const piece = (water: number, y: number): RadarPiece => ({ pos: { x: 0, y, z: 0 }, resting: false, represents: 2000, kind: "paper", def: { dims: P }, water });
+    const toStorm = (x: number, _y: number, z: number): [number, number] => [x / 1000, -z / 1000];
+    const sum = (pc: RadarPiece) => debrisEcho([pc], toStorm, [-40, -30], [0, 0])!.grid.reduce((a, v) => a + v, 0);
+    expect(rel(sum(piece(mp, 800)) / sum(piece(0, 800)), soaked / dryP)).toBeLessThanOrEqual(1e-6);
   });
 });

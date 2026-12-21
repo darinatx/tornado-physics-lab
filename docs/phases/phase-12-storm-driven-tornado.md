@@ -31,18 +31,19 @@ violent tornado's debris signature on the radar grows and spreads as real ones d
 - [11 — Storm structure](../specs/11-storm-structure.md) v2.0: the storm steers the tornado
   (STORM-20 to STORM-23, STORM-12); storm winds at the ground with the RFD surge (STORM-24,
   STORM-25, STORM-27); winds aloft (STORM-26)
-- [04 — Debris](../specs/04-debris.md) v3.0–v3.2: the aloft pool (DEB-09, DEB-36 to DEB-40,
-  DEB-16); paper and insulation (DEB-41 to DEB-45)
-- [20 — Radar](../specs/20-radar.md) v1.5–v1.7: the debris signature with lofted debris
-  (RADAR-13); paper and insulation (RADAR-14)
+- [04 — Debris](../specs/04-debris.md) v3.0–v3.3: the aloft pool (DEB-09, DEB-36 to DEB-40,
+  DEB-16); paper and insulation (DEB-41 to DEB-45), wetted by rain (DEB-46, DEB-47)
+- [20 — Radar](../specs/20-radar.md) v1.5–v1.8: the debris signature with lofted debris
+  (RADAR-13); paper and insulation, dry and wet (RADAR-14, RADAR-15)
 - [06 — Rendering](../specs/06-rendering.md) v1.24: suction-vortex tubes, debris aloft (REND-20, REND-21);
   the tornado's look before slice D: the inflow's condensation level, smooth tip, dust sheath,
   trailing tubes (REND-22 to REND-25)
 - [07 — Instruments](../specs/07-instruments.md) v1.22: Direction = storm motion, Turn rate
   removed, probe readouts (INST-21, INST-22)
-- [08 — Sim loop](../specs/08-sim-loop.md) v1.12: the storm in the sim, track modes (SIM-15, SIM-16)
-- [16 — Storm report](../specs/16-storm-report.md) v1.12–v1.16: RFD damage apart, lofted debris
-  tally, the steered track (REP-19 to REP-21); paper and insulation (REP-24)
+- [08 — Sim loop](../specs/08-sim-loop.md) v1.12–v1.17: the storm in the sim, track modes (SIM-15,
+  SIM-16); the aloft pool, paper and insulation and their water in the mirror (SIM-11)
+- [16 — Storm report](../specs/16-storm-report.md) v1.12–v1.17: RFD damage apart, lofted debris
+  tally, the steered track (REP-19 to REP-21); paper and insulation (REP-24), wet (REP-25)
 - [18 — Benchmark](../specs/18-benchmark.md) v1.5: scenes unchanged; storm winds and lofting on;
   both scenes' tornadoes are multi-vortex, so they measure its cost
 
@@ -68,6 +69,9 @@ violent tornado's debris signature on the radar grows and spreads as real ones d
 - **D2 — Paper and insulation (the user's choice, 2026-12-20):** the lightest debris as tracers
   from the house (DEB-41 to DEB-45), held at houses, in the radar (RADAR-14), the report (REP-24)
   and the readout (INST-10). Demo: with slice D's.
+- **D3 — Wet paper and insulation (the user's choice, 2026-12-21):** the storm's rain wets them
+  (DEB-46, DEB-47), and the radar sees their water (RADAR-15); the report tallies it (REP-25); the
+  mirror carries it (SIM-11). Demo: with slices D and D2.
 - **P — Profiling:** profile the bench scenes and the browser frame with the phase's work in;
   cheap large wins in the slice, the rest to the backlog (`perf`). Before/after numbers below.
 - **E — Validation and demo:** STORM-27, WIND-31, DEB-40, RADAR-13 and the regression passes;
@@ -90,6 +94,7 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 - [x] The tornado's look (user's request before slice D): REND-20 to REND-29, WIND-12 and WIND-33 pass (2026-12-19); demo reviewed (user, 2026-12-20)
 - [ ] Slice D: DEB-09, DEB-36 to DEB-39, STORM-26, REND-21, RADAR-13, REP-20 pass; demo reviewed
 - [ ] Slice D2: DEB-41 to DEB-45, RADAR-14, REP-24, INST-10 (v1.27) pass; demo reviewed with slice D's
+- [ ] Slice D3: DEB-46, DEB-47, RADAR-15, REP-25, SIM-11 (v1.17) pass; demo reviewed with slices D and D2
 - [ ] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
       accepted by the user
 - [ ] Profiling slice done, before/after recorded
@@ -728,6 +733,51 @@ doesn't apply; the user asked for no long benchmark runs.
   3.95 of Spec 18's 4 ms; detail-core's detail zone 2.7× its budget at the base too (unchanged).
   The spec's estimate was ≤ 0.1 ms per step; measured +0.13 ms on the debris section (Spec 04's
   Cost now says so).
+
+### Slice D3 — wet paper and insulation (2026-12-21)
+
+- **Why:** the user asked how paper and insulation would show on the radar. Dry, at S band, they
+  barely reflect (RADAR-14); nearly all their echo would come from rain they hold, and Spec 04
+  v3.2 left them dry.
+- **Rain (Spec 04 v3.3, DEB-46):** the storm's low-level echo, which the ground's cold pool
+  already samples on a 0.4 km grid every 5 s (the grid now keeps the raw echo: its smoothing
+  works in place), read through Spec 20's dBZ mapping (now one shared function, `echoDbz`) and
+  the WSR-88D's convective Z–R relation, Z = 300·R^1.4, capped at 53 dBZ (104 mm/h). Rain from
+  the ground to the melting level (4 km); none within R_max of the axis (the weak-echo hole);
+  none without the storm's ground winds. Sampled for the presets at mid-life, the mean rain on
+  rings round the tornado: LP none within 3 km; Classic 5 mm/h at 0.5 km, 14 at 1 km, 30 at 2 km,
+  48 at 3 km; HP 62–68 at 0.5–3 km (the 53 dBZ cap, 104 mm/h, reached in places in both).
+- **Wetting (DEB-47):** a light piece that isn't held collects `ρ_w·R·(1 − v/V_r)⁺·S/4` (the
+  rain's flux relative to it, on a quarter of its surface; V_r the rain's mass-weighted fall
+  speed, 3.7–6.9 m/s), up to its own mass. Wet, it falls at √(1 + W/m) times its dry speed, so
+  the turbulence keeps it up less. At 30 mm/h a sheet soaks in ~25 s, a tuft in ~70 s. Frozen
+  above the melting level; no drying (20–40 min in the inflow, longer than its flight).
+- **Radar (RADAR-15, Spec 20 v1.8):** paper as thin layers of sheet and free water (beyond the
+  0.3 of its mass its fibres bind); insulation by a needle mixing rule. A soaked sheet reflects
+  ~980× its dry value (~3.6× frozen), a tuft ~460× (~5× frozen). Spec 20 v1.7's "~150×" was for
+  a fifth of the mass in water; corrected in its changelog.
+- **Report (REP-25, Spec 16 v1.17):** each kind's row adds how many were wet (a tenth of their
+  mass in water), how many soaked, and the water they carried. **Mirror (SIM-11, Spec 08 v1.17):**
+  a 32-bit water per aloft piece with its position, for the radar on the main thread.
+- **Spec fix in passing:** DEB-45's formula restated as the (1 − z/h)² profile the test uses.
+- **In the app (EF4 violent wedge, mature storm, at ~190 s):** the airborne debris's radar
+  cross-section, summed over the pieces with the radar's own rules:
+
+  | Storm | Paper wet / soaked of in the air | Insulation wet / soaked | Paper and insulation, dry → wet | Heavy debris |
+  |---|---|---|---|---|
+  | Classic (184 s) | 240 / 6 of 783 | 51 / 0 of 514 | 1.5 → 19 m² | 1,323 m² |
+  | HP (194 s) | 587 / 298 of 849 | 328 / 86 of 563 | 1.6 → 469 m² | 1,408 m² |
+
+  Under the Classic the rain at the tornado is light (~5 mm/h within 0.5 km), so wet paper and
+  insulation add ~1.5% to the debris signature. Under the rain-wrapped HP they add a third
+  (+1.2 dB), and above 500 m, where the beam meets them at range, half (379 against 797 m²). An
+  LP storm has no rain near the tornado, so they stay dry.
+- **Cost:** `bench:ab` against 784f486 (slice D2), 2 interleaved runs, load 2.2–4.1: ef4-town
+  9.60 against 9.59 ms per step (+0%; debris 2.69 against 2.65, +2%), detail-core 15.95 against
+  15.99 (−0%). Nothing over 10%. The absolute times ran high on both sides (the same D2 code
+  measured 6.29 ms on ef4-town on 2026-12-20): the machine's load, not this slice, puts ef4-town's
+  sim section at 5.91 of 4 ms in this run; detail-core's detail zone is 2.7× its budget, as
+  before.
 
 ## Retro and simplifications
 

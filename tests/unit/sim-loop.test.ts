@@ -258,7 +258,7 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     sim.dispose();
   });
 
-  test("SIM-11: with lofting on, the mirror shows every piece aloft (id, kind, position) in the aloft pool's order, as of its last step (v1.15)", { timeout: 120_000 }, async () => {
+  test("SIM-11: with lofting on, the mirror shows every piece aloft (id, kind, position) in the aloft pool's order, as of its last step (v1.15), and each one's water (v1.17)", { timeout: 120_000 }, async () => {
     await initRapier();
     let put = false;
     const make = () => {
@@ -273,7 +273,11 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
               const c = s.snapshot.tornado.center;
               for (let i = 0; i < 30; i++) f.launch(i % 2 ? "siding" : "shingle", { x: c.x + 10 * i, y: s.params.cloudBase + 5, z: c.z - 5 * i }, { x: 0, y: 5, z: 0 }, [0, 0, 0, 1], t, 4, -1);
               // and paper and insulation (v1.16)
-              for (let i = 0; i < 10; i++) f.addLight(i % 2 ? "paper" : "insulation", { x: c.x + 30 * i, y: 20 + 50 * i, z: c.z + 40 }, 50, t);
+              for (let i = 0; i < 10; i++) {
+                const p = f.addLight(i % 2 ? "paper" : "insulation", { x: c.x + 30 * i, y: 20 + 50 * i, z: c.z + 40 }, 50, t);
+                // wet (v1.17): a few already holding water
+                if (p && i < 6) p.water = 1e-4 * (i + 1);
+              }
             },
           },
         },
@@ -293,6 +297,9 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     expect(mirror.debris.aloft.map(view)).toEqual(sim.debris.aloft.map(view));
     for (const k of ["massLofted", "massAloft", "massReturned", "massOffMapAloft", "massUntracked", "massLight", "massLightSpawned", "massLightLofted", "massLightRested", "massLightOffMap", "massLightUntracked"] as const) expect(mirror.debris[k]).toBe(sim.debris[k]);
     expect(sim.debris.aloft.some((p) => p.light)).toBe(true);
+    // each piece's water, as a 32-bit float (v1.17)
+    expect(sim.debris.aloft.filter((p) => (p.water ?? 0) > 0).length).toBeGreaterThan(0);
+    mirror.debris.aloft.forEach((p, k) => expect(p.water ?? 0).toBe(Math.fround(sim.debris.aloft[k]!.water ?? 0)));
     expect(mirror.snapshot.debris).toEqual(sim.snapshot.debris);
     sim.dispose();
   });

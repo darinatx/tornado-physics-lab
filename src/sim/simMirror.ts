@@ -84,7 +84,7 @@ export interface FrameMsg {
   pieces: { ids: Int32Array; dyn: Float64Array; flags: Uint8Array; added: PieceStatic[] };
   /** Spec 04 v3.0 (Spec 08 v1.15): the aloft pool, when it has stepped since the last frame: ids
    *  and positions in its order, and the pieces new to it (with their orientation). */
-  aloft?: { version: number; ids: Int32Array; pos: Float64Array; added: (PieceStatic & { q: Piece["q"] })[] };
+  aloft?: { version: number; ids: Int32Array; pos: Float64Array; water: Float32Array; added: (PieceStatic & { q: Piece["q"] })[] };
   settled: { dropped: number; added: SettledMsg[]; version: number; hidden?: Uint8Array };
   detail: {
     version: number;
@@ -315,6 +315,8 @@ export class SimHost {
       const A = D.aloft;
       const aIds = new Int32Array(A.length);
       const pos = new Float64Array(A.length * 3);
+      // each piece's water (Spec 04 v3.3; kg per real object), for the radar
+      const water = new Float32Array(A.length);
       const aAdded: (PieceStatic & { q: Piece["q"] })[] = [];
       const aSeen = new Map<number, Piece["def"]>();
       for (let k = 0; k < A.length; k++) {
@@ -323,11 +325,12 @@ export class SimHost {
         pos[3 * k] = p.pos.x;
         pos[3 * k + 1] = p.pos.y;
         pos[3 * k + 2] = p.pos.z;
+        if (p.water) water[k] = p.water;
         if (this.aloftKnown.get(p.id) !== p.def) aAdded.push({ ...staticOf(p), q: [...p.q] as Piece["q"] });
         aSeen.set(p.id, p.def);
       }
       this.aloftKnown = aSeen;
-      aloft = { version: sim.aloftVersion, ids: aIds, pos, added: aAdded };
+      aloft = { version: sim.aloftVersion, ids: aIds, pos, water, added: aAdded };
     }
     // Settled pieces: append-only, dropped from the front when full.
     const total = D.settledDropped + D.settled.length;
@@ -436,7 +439,7 @@ export function transferables(m: FromHost): Transferable[] {
   if (m.type !== "frame") return [];
   const out: ArrayBuffer[] = [m.buildings.peak.buffer, m.buildings.edge.buffer, m.buildings.deficit.buffer, m.pieces.ids.buffer, m.pieces.dyn.buffer, m.pieces.flags.buffer] as ArrayBuffer[];
   if (m.settled.hidden) out.push(m.settled.hidden.buffer as ArrayBuffer);
-  if (m.aloft) out.push(m.aloft.ids.buffer as ArrayBuffer, m.aloft.pos.buffer as ArrayBuffer);
+  if (m.aloft) out.push(m.aloft.ids.buffer as ArrayBuffer, m.aloft.pos.buffer as ArrayBuffer, m.aloft.water.buffer as ArrayBuffer);
   if (m.trees) out.push(m.trees.idx.buffer as ArrayBuffer, m.trees.data.buffer as ArrayBuffer);
   for (const [, p, s] of m.detail.poses) out.push(p.buffer as ArrayBuffer, s.buffer as ArrayBuffer);
   for (const t of m.track?.tiles ?? []) for (const a of [t.peak, t.dir, t.dose, t.state, t.mark, t.cover, t.blockMin, t.kv, t.ks]) out.push(a.buffer as ArrayBuffer);
@@ -577,7 +580,7 @@ export class SimMirror implements AppSim {
         p.q = [...s.q] as Piece["q"];
         this.aloftById.set(s.id, p);
       }
-      const { ids: aIds, pos } = m.aloft;
+      const { ids: aIds, pos, water } = m.aloft;
       this.aloftList.length = aIds.length;
       const up = new Set<number>();
       for (let k = 0; k < aIds.length; k++) {
@@ -586,6 +589,7 @@ export class SimMirror implements AppSim {
         p.pos.x = pos[3 * k]!;
         p.pos.y = pos[3 * k + 1]!;
         p.pos.z = pos[3 * k + 2]!;
+        if (water[k]) p.water = water[k]!;
         this.aloftList[k] = p;
       }
       if (this.aloftById.size !== up.size) for (const id of [...this.aloftById.keys()]) if (!up.has(id)) this.aloftById.delete(id);

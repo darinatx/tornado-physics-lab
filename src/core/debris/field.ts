@@ -15,6 +15,7 @@ import type { Building, FailureRecord, QueuedImpact } from "../damage/types";
 import type { TornadoState } from "../wind/types";
 import { windAt } from "../wind/windField";
 import { bumpKick, isSliding, restingForces, snag, stepPiece, supportHeight, terminalSpeed, wakeIfForced } from "./piece";
+import { collectRain, rainAt, wetFactor } from "./wet";
 import { IMPACT } from "../../config/impacts";
 import { CHIMNEY, CONDENSER, CONTENTS, DRYWALL_COLOR, FENCE, GUTTER, PARTITION_AREAL, VENEER } from "../../config/structure";
 import { clipEnvelope, clipSlab, dirToWorld, hasEnvelope, insideLocal, lyingOnSlab, overSlab, planesOf, pointToWorld, shiftCarries, shiftTo, slabHalf, surfaceAt, toLocal } from "../impact/envelope";
@@ -519,7 +520,9 @@ export class DebrisField {
     const r3 = (ALOFT.rejoinRmax * s.rMax) ** 2;
     const r8 = (LIGHT.midpointReach * s.rMax) ** 2;
     const rho0 = AIR_DENSITY;
-    const vt = (p: Piece, y: number) => terminalSpeed(p) * p.fall! * Math.sqrt(rho0 / airDensity(y));
+    // wet, it falls faster: × √(1 + W/m) (Spec 04 v3.3)
+    const vt = (p: Piece, y: number) => terminalSpeed(p) * p.fall! * wetFactor(p) * Math.sqrt(rho0 / airDensity(y));
+    const raining = !!S.rain;
     const floorAt = (x: number, z: number) => {
       if (targets) for (const b of targets.near(x, z)) if (overSlab(b, { x, y: 0, z })) return SLAB;
       return 0;
@@ -579,6 +582,8 @@ export class DebrisField {
         p.held = undefined;
         this.onLight?.(p, "released");
       }
+      // Rain (Spec 04 v3.3): what it collects this step, before it moves.
+      if (raining) collectRain(p, rainAt(S, p.pos, s.center.x, s.center.z, s.rMax), dt);
       const from = { x: p.pos.x, y: p.pos.y, z: p.pos.z };
       let to: Vec3;
       let dzTurb = 0;
@@ -609,7 +614,7 @@ export class DebrisField {
           if (turb) {
             const t = suspend(p, Math.max(from.y, LIGHT.ride), w0.x, w0.z, dt);
             dzTurb = t.dz;
-            reflect = d2 < r3 && t.ustar > p.fall! * terminalSpeed(p);
+            reflect = d2 < r3 && t.ustar > p.fall! * terminalSpeed(p) * wetFactor(p);
           }
           if (d2 < r8) {
             const h = dt / 2;

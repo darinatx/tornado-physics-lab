@@ -358,6 +358,9 @@ function lightFacts(L: Report["debris"]["light"]): [string, string][] {
     if (k.flying.pieces) parts.push(`still in the air ${sh(k.flying)}`);
     if (k.offMap.pieces) parts.push(`carried off the map ${sh(k.offMap)}`);
     if (k.untracked.pieces) parts.push(`not followed ${sh(k.untracked)}`);
+    // Spec 16 v1.17 (REP-25): rain on them
+    if (k.wet.pieces) parts.push(`wet by rain ${n0(k.wet.real)} objects (${n0(k.soaked.real)} soaked), carrying ${n0(k.water)} kg of water`);
+    else if (k === L.total) parts.push("none wet by rain");
     return [k === L.total ? "Paper and insulation" : `  ${k.kind}`, parts.join("; ")] as [string, string];
   });
 }

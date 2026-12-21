@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.16) — v1.12–v1.16: the storm in the sim (Phase 12)
+Status: Approved (v1.17) — v1.12–v1.17: the storm in the sim (Phase 12)
 
 ## Purpose
 
@@ -161,7 +161,7 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
   and every piece aloft (id, kind, position) in the aloft pool's order, as of its last step;
   *(v1.16)* the pool's paper and insulation with them, and the light ledger's masses (a light
   piece released between the pool's steps joins it at its next, so the pool changes only when it
-  steps).
+  steps); *(v1.17)* and each aloft piece's water (Spec 04 v3.3), for the radar.
 - **SIM-12**: The mirror never runs physics and never waits: real time that passes while the host
   works goes with the next advance, clamped to `maxFrameDt`; a host fed the same advances as a
   `Sim` on one thread ends in the same state.
@@ -199,6 +199,9 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.17 (2026-12-21, Phase 12 slice D3): the aloft pool's step takes the storm's low-level echo
+  (the cold pool's grid) for the rain, and the mirror carries each aloft piece's water (SIM-11).
+  Approved.
 - v1.16 (2026-12-20, Phase 12 slice D2): the tracer pool carries paper and insulation (Spec 04
   v3.2); the mirror shows them with the aloft pieces, and the light ledger (SIM-11). Approved.
 - v1.15 (2026-12-20, Phase 12 slice D, building it): debris lofting as a sim option (`lofting`:

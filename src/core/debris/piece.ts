@@ -86,6 +86,8 @@ export interface Piece {
   held?: LightHold;
   /** Slide left before it rests (m; light debris on the ground beyond 3·R_max). */
   slide?: number;
+  /** Rain it holds (kg per real object; light debris, Spec 04 v3.3): never dries. */
+  water?: number;
 }
 
 export interface LightHold {

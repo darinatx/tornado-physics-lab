@@ -5,6 +5,7 @@
  */
 import { STORM_ALOFT as A } from "../../config/storm";
 import type { Vec3 } from "../math/vec";
+import type { EchoGrid } from "./surface";
 import { verticalShape } from "../wind/windField";
 
 /** The storm and its tornado as the winds aloft need them, at one moment. */
@@ -40,6 +41,9 @@ export interface AloftStorm {
   rMax: number;
   wCore: number;
   b: number;
+  /** The storm's low-level echo (the cold pool's grid), for the rain (Spec 04 v3.3); none: no
+   *  rain. */
+  rain?: EchoGrid;
 }
 
 const H = A.hodograph;

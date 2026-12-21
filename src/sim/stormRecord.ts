@@ -27,6 +27,7 @@ import { hotZoneWorld, sampleSurface } from "../core/storm/surfaceSample";
 import { isField } from "../core/terrain/roughness";
 import type { Sim } from "./loop";
 import type { SimSnapshot, TornadoParams } from "./types";
+import { waterCapacity } from "../core/debris/wet";
 
 export interface TrackSample {
   /** Sim time (s). */
@@ -143,6 +144,10 @@ export interface LightRecordEntry {
   endX: number;
   endZ: number;
   endT: number;
+  /** Spec 16 v1.17 (REP-25): the rain it holds (kg per real object; its most: it doesn't dry),
+   *  and the most it can (Spec 04 v3.3). */
+  water: number;
+  waterMax: number;
 }
 
 /** Impacts on one kind of surface, and what they did (Spec 10). Counts are impact events. */
@@ -322,11 +327,12 @@ export class StormRecorder {
       debrisLight: (p, why, time) => {
         let e = this.lightById.get(p.id);
         if (!e) {
-          e = { id: p.id, kind: p.def.label ?? String(p.kind), source: p.sourceId, mass: p.def.mass, represents: p.represents, t: time, x: p.pos.x, z: p.pos.z, maxHeight: p.pos.y, lofted: false, fate: "flying", endX: p.pos.x, endZ: p.pos.z, endT: time };
+          e = { id: p.id, kind: p.def.label ?? String(p.kind), source: p.sourceId, mass: p.def.mass, represents: p.represents, t: time, x: p.pos.x, z: p.pos.z, maxHeight: p.pos.y, lofted: false, fate: "flying", endX: p.pos.x, endZ: p.pos.z, endT: time, water: 0, waterMax: waterCapacity(p) };
           this.lightById.set(p.id, e);
           this.light.push(e);
         }
         if (p.pos.y > e.maxHeight) e.maxHeight = p.pos.y;
+        e.water = p.water ?? 0;
         if (why === "lofted") e.lofted = true;
         else if (why === "untracked") e.fate = "untracked";
         else if (why === "held") e.fate = "held";
@@ -750,6 +756,7 @@ export class StormRecorder {
       if (!e) continue;
       e.fate = p.held ? "held" : "flying";
       if (p.pos.y > e.maxHeight) e.maxHeight = p.pos.y;
+      e.water = p.water ?? 0;
       e.endX = p.pos.x;
       e.endZ = p.pos.z;
       e.endT = time;

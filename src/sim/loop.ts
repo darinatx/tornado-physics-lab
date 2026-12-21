@@ -397,6 +397,8 @@ export function createSim(
       rMax: s.rMax,
       wCore: s.updraftMax * (1 - Math.exp(-zb / s.inflowDepth)),
       b: twoCellBlend(s),
+      // the rain (Spec 04 v3.3): the storm's low-level echo, as the cold pool samples it
+      ...(on && groundColdNow ? { rain: groundColdNow } : {}),
     };
   }
   let acc = 0;

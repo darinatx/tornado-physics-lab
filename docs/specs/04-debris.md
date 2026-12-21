@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.2) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.2: lofting into the storm, paper and insulation (Phase 12)
+Status: Approved (v3.3) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.3: lofting into the storm, paper and insulation, wetted by the storm's rain (Phase 12)
 
 ## Purpose
 
@@ -490,6 +490,52 @@ two seeded draws (~0.1 µs). A held piece: one surface lookup and a dot product.
 averaged. The quanta keep the count down: a destroyed house emits ~5 insulation and ~3 paper
 tracers. Measured in the slice by `bench:ab`, and the light pool's count in the EF4 town pass.
 
+### Wet paper and insulation (v3.3, Phase 12 slice D3)
+
+Rain wets paper and insulation, and it is their water the radar sees (Spec 20 v1.8): at S band a
+dry sheet of paper or tuft of fiberglass barely reflects, and one holding its own mass of water
+reflects 500–1,000× more.
+
+- **Rain at a piece:** the storm's low-level radar echo (Spec 11's precipitation field, as the
+  ground's cold pool samples it: a 0.4 km grid round the mesocyclone, rebuilt every 5 s) at the
+  piece, read as reflectivity (Spec 20's mapping) and as a rain rate by the WSR-88D's convective
+  Z–R relation, `Z = 300·R^1.4` (Fulton et al. 1998), capped at 53 dBZ (104 mm/h: a stronger
+  echo is hail). The same rain from the ground to the melting level, 4 km above the ground (the
+  0 °C level of a typical Plains supercell sounding, 3.5–4.5 km); none above it. None within
+  R_max of the tornado's axis: a drop's centrifugal slip there, τ·V²/r with τ = V_r/g ≈ 0.6 s,
+  is 5–10 m/s and clears the core (the weak-echo hole radars see, about the core's size; Dowell
+  et al. 2005). None without the storm's ground winds (their grid holds the echo).
+- **Collecting it:** a light piece that isn't held at a house gains water at
+  `ρ_w·R·(1 − v/V_r)⁺·S/4` per real object: the rain's mass flux relative to the falling piece,
+  on its tumbling mean cross-section (a quarter of its surface S). `v` is its falling speed and
+  `V_r` the rain's mass-weighted fall speed, both at sea-level density (their ratio doesn't
+  change with height): for Marshall–Palmer drops (Λ = 4.1·R^−0.21 mm⁻¹) with Atlas et al.
+  (1973)'s fall speeds, `V_r = 9.65 − 10.3·(Λ/(Λ + 0.6))⁴` m/s (3.7 at 1 mm/h, 5.3 at 10, 6.9 at
+  100). Every drop that meets it hits it (Stokes number ≫ 1). It holds at most its own mass:
+  paper 0.3 of it bound in the fibres' walls and the rest in its pores and on its faces;
+  fiberglass as films between the fibres (1% of the tuft's volume: glass doesn't absorb, its
+  binder sheds water and tumbling shakes the rest off). It starts dry (from inside the house);
+  held, or resting in the debris field, it keeps what it has.
+- **Heavier:** wet, it falls at `f·v_term·√(1 + W/m)` (at its terminal speed drag goes as v², so
+  v as √mass), and the turbulence (Bagnold's criterion, the Rouse balance) uses that speed: wet
+  debris falls out sooner.
+- **Frozen above the melting level:** its water is ice there and liquid below (the radar sees
+  which).
+- **Not dried:** in the rain the air is near saturation; out of it, in the ~80% humid inflow, a
+  soaked sheet (its surface at the wet-bulb temperature) takes 20–40 minutes to dry, longer than
+  most flights below the cloud base, and inside the cloud it can't. Vapour taken up in the cloud
+  (paper reaches ~25% moisture) is bound in the fibres' walls, which barely changes paper's
+  permittivity (as wood's below its fibre-saturation point): not modeled.
+- **Ledger:** water isn't debris: the ledgers stay dry mass. Each piece carries its water (kg per
+  real object), sent with the aloft pool to the radar and the report.
+
+**Cost:** per light piece per 0.1 s in the rain below the melting level: a bilinear sample of
+the echo grid (already built for the cold pool), an exponential and two powers (~0.1 µs), and a
+square root for a wet piece's falling speed. At 4,000 light pieces, under 0.03 ms per physics
+step averaged. The radar: a few more operations per wet piece; the mirror: a 4-byte float per
+aloft piece every 0.1 s. Measured (`bench:ab` against v3.2): the EF4 town pass +0% (debris
+section +2%), the detail-zone core −0%.
+
 ## Interface
 
 ```ts
@@ -575,10 +621,20 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   pool holds at most 4,000 light pieces, and the same seed gives the same light pieces (bitwise).
 - **DEB-45** *(v3.2)*: Light debris below the cloud base is suspended by turbulence: in a steady
   wind (40 m/s at 10 m, suburban, no updraft, a 200 m layer), paper settles to the Rouse profile
-  of its Rouse number (the concentration ratio between 20 m and 80 m within 25% of
-  `((h − z₁)/z₁ · z₂/(h − z₂))^P`), insulation sits lower than paper, and a piece whose falling
-  speed beats the friction velocity stays at the ground; blown at a house with turbulence on, no
-  piece is ever inside it; the same seed gives the same pieces.
+  of its Rouse number (the concentration ratio between 20 m and 80 m within 25% of the steady
+  profile for `K = κu*z(1 − z/h)²`, `c(z) ∝ ((h − z)/z)^P · exp(−P·h/(h − z))`), insulation sits
+  lower than paper, and a piece whose falling speed beats the friction velocity stays at the
+  ground; blown at a house with turbulence on, no piece is ever inside it; the same seed gives
+  the same pieces.
+- **DEB-46** *(v3.3)*: Rain at a light piece: at the echo grid's nodes it is the Z–R rain rate
+  of the storm's echo there (`Z = 300·R^1.4` from Spec 20's dBZ, ±1e-6 relative), at most
+  104 mm/h (53 dBZ); zero above the melting level (4 km), within R_max of the tornado's axis, and
+  without the echo grid.
+- **DEB-47** *(v3.3)*: Wetting: a light piece starts dry; not held, in rain R below the melting
+  level, each 0.1 s step adds `ρ_w·R·(1 − v/V_r)⁺·S/4·Δt` per real object (±1e-9 relative) until
+  it holds its own mass, never more; none while held or above the melting level; wet, it falls
+  at `f·v_term·√(1 + W/m)` (one step in still air, ±1e-9); the same seed gives the same water
+  (bitwise).
 - **DEB-40** *(v3.0, validation)*: Lofting: in the EF4 benchmark town pass (cloud base 400 m),
   lofted debris reaches 2–8 km within 5 min of the core's passage; the highest pieces are the
   ones with the smallest falling speeds; debris falls out downstream of the track (along the
@@ -677,7 +733,13 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 - Pieces are rigid and don't break further.
 - Only a representative sample of real pieces is simulated (see `represents`).
 - *(v3.0)* Aloft, pieces are tracers: no inertia, lift, rotation or icing, and they don't
-  break up; precipitation doesn't wet or load them.
+  break up; precipitation doesn't wet or load them (v3.3: paper and insulation excepted).
+- *(v3.3)* Only paper and insulation get wet: boards, shingles and siding would carry a film of
+  rain too, but they already reflect as solid pieces, so it changes them far less. The rain is
+  the low-level echo's at every height below the melting level (no tilted shafts, no echo
+  overhang or weak-echo region aloft); its water freezes and thaws at once at the melting level;
+  pieces don't dry, collect cloud droplets or take up vapour (see "Wet paper and insulation");
+  the rain is cleared from within R_max of the axis, not by a drop-trajectory model.
 - *(v3.1; v3.2)* Paper and insulation are modeled (v3.2); fabric isn't, and stripped leaves are
   the view's own (Spec 15 TREE-17), so neither reaches the radar or the report. Light debris
   comes only from houses opening up (roof sections, wall panels), not from contents spilled
@@ -690,6 +752,16 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.3 (2026-12-21, Phase 12 slice D3, the user's choice): rain wets paper and insulation ("Wet
+  paper and insulation"; DEB-46, DEB-47), so the radar sees them as they are (Spec 20 v1.8).
+  Decisions: the rain from the echo the cold pool already samples, by the WSR-88D's own Z–R
+  relation and hail cap, because that is how the radar's reflectivity becomes rain and it costs
+  no new grid; rain collected as the flux relative to the falling piece, because raindrops hit
+  anything their size or larger and the slower piece meets them at their fall speed less its
+  own; no drying, because drying takes longer than the flights it would change; bound water
+  apart for paper, because water in the fibres' walls doesn't reflect like free water; a wet
+  piece heavier, so wet debris falls out sooner, as it should. DEB-45's formula restated as the
+  profile the test uses (the v3.2 text gave the classical `K = κu*z(1 − z/h)` form). Approved.
 - v3.2 (2026-12-20, Phase 12 slice D2, the user's choice): paper and insulation, the lightest
   debris, as tracers from the moment they leave the house ("Light debris"; DEB-41 to DEB-45; the
   v3.1 simplification narrowed). Decisions: tracers throughout, because their response time is a
