@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.26) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.27) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -85,7 +85,7 @@ Phase 1 scope:
   two-cell) and swirl ratio, plus a neighborhood tally: houses damaged (DOD ≥ 1) and destroyed
   (DOD ≥ 7), and debris stats: pieces airborne and on the ground, pieces lofted into the storm
   and those still aloft (Spec 04 v3.0), the fastest piece's speed and the highest piece's height,
-  pieces aloft included (v1.26).
+  pieces aloft included (v1.26), and the paper and insulation in the air (v1.27).
 - **Wind visualization:** a grid of arrows over the ground plane at a chosen height (default
   10 m), colored by speed band (one color per EF level, gray below EF0).
 
@@ -185,7 +185,8 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
   measured) as hypothetical, and only then.
 - **INST-10** *(v1.26)*: Debris stats match the debris pool: airborne and resting counts, maximum
   speed and maximum height over live pieces, the aloft pool's pieces included in the height and
-  counted as still aloft.
+  counted as still aloft; *(v1.27)* paper and insulation (Spec 04 v3.2) in the air counted apart
+  (not as aloft), their height included.
 - **INST-08**: The building report matches the building: DOD and description, EF estimate and
   range from Spec 03, peak wind, and failure groups in order of first failure, with correct
   counts, the first wind-caused failure's load > capacity, and the count of roof bays that fell
@@ -295,6 +296,9 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
    50 s to form, 200 s mature, 80 s to rope out. The wedge stays the default.
 
 ## Changelog
+
+- v1.27 (2026-12-20, Phase 12, slice D2): the readout counts the paper and insulation in the air
+  (INST-10). Approved.
 
 - v1.26 (2026-12-20, Phase 12, slice D): the readout's debris line counts the pieces still aloft
   and its "highest" includes them (INST-10). With lofting on, it read "highest 1,198 m" under a

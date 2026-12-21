@@ -7,7 +7,7 @@ import type { Part } from "../../config/buildings";
 import { COMPASS16, REPORT } from "../../config/report";
 import { efRating } from "../../core/wind/efScale";
 import type { EFRating } from "../../core/wind/efScale";
-import type { DebrisRecordEntry, ImpactTally, StormRecord } from "../stormRecord";
+import type { DebrisRecordEntry, ImpactTally, LightRecordEntry, StormRecord } from "../stormRecord";
 import { compassOf } from "../stormRecord";
 import { mphOf } from "./format";
 import { narrative, placeOf, summaryNarrative, trackTurn } from "./narrative";
@@ -125,6 +125,8 @@ export interface DebrisFigures {
   heaviestLofted: { kind: string; mass: number; maxHeight: number } | null;
   /** Spec 16 v1.12 (REP-20): debris lofted into the storm, by where its time aloft ended. */
   lofted: LoftedFigures | null;
+  /** Spec 16 v1.16 (REP-24): paper and insulation, apart from the rest; null with none released. */
+  light: LightFigures | null;
   farthest: { kind: string; distance: number; source: number; mass: number } | null;
   /** Travel distance histogram of landed pieces: bin width (m) and counts. */
   travel: { bin: number; counts: number[] };
@@ -157,6 +159,27 @@ export interface LoftedFigures {
   };
   /** Carried off the map while aloft, by kind (real objects and mass, the most first). */
   offMap: LoftedShare & { byKind: { kind: string; count: number; mass: number }[] };
+}
+
+/** Spec 16 v1.16 (REP-24): paper and insulation (Spec 04 v3.2) of one kind, or both, by where
+ *  each piece is at the end: released = resting + held + flying + off the map + untracked. */
+export interface LightKindFigures {
+  kind: string;
+  released: LoftedShare;
+  /** Passed the cloud base (each once), and the highest any reached (m). */
+  lofted: LoftedShare & { highest: number };
+  /** Resting in the debris field: where (its mass's centre, from the town center) and the
+   *  farthest from where it was released. */
+  resting: LoftedShare & { centre: { distance: number; compass: string } | null; farthest: { distance: number; compass: string } | null };
+  held: LoftedShare;
+  flying: LoftedShare;
+  offMap: LoftedShare;
+  untracked: LoftedShare;
+}
+
+export interface LightFigures {
+  total: LightKindFigures;
+  kinds: LightKindFigures[];
 }
 
 export interface Statistics {
@@ -456,11 +479,66 @@ function debrisFigures(record: StormRecord): DebrisFigures {
     spawnedMass: record.debris.massSpawned,
     heaviestLofted: heaviest ? { kind: heaviest.kind, mass: heaviest.mass, maxHeight: heaviest.maxHeight } : null,
     lofted: loftedFigures(P, record.townCenter),
+    light: lightFigures(record.debris.light?.pieces ?? [], record.townCenter),
     farthest: far ? { kind: far.kind, distance: dist(far), source: far.source, mass: far.mass } : null,
     travel: { bin, counts },
     impacts: { ...impacts },
     impactsTotal: Object.values(impacts).reduce((s, t) => s + t.hits, 0),
     debrisOnly,
+  };
+}
+
+/** Spec 16 v1.16 (REP-24): paper and insulation, by kind and in all. */
+function lightFigures(P: readonly LightRecordEntry[], center: { x: number; z: number }): LightFigures | null {
+  if (!P.length) return null;
+  const share = (): LoftedShare => ({ pieces: 0, real: 0, mass: 0 });
+  const add = (s: LoftedShare, p: LightRecordEntry) => {
+    s.pieces++;
+    s.real += p.represents;
+    s.mass += p.mass * p.represents;
+  };
+  const tally = (kind: string, ps: readonly LightRecordEntry[]): LightKindFigures => {
+    const f: LightKindFigures = {
+      kind,
+      released: share(),
+      lofted: { ...share(), highest: 0 },
+      resting: { ...share(), centre: null, farthest: null },
+      held: share(),
+      flying: share(),
+      offMap: share(),
+      untracked: share(),
+    };
+    let cx = 0;
+    let cz = 0;
+    let far: LightRecordEntry | null = null;
+    const travel = (p: LightRecordEntry) => Math.hypot(p.endX - p.x, p.endZ - p.z);
+    for (const p of ps) {
+      add(f.released, p);
+      if (p.lofted) add(f.lofted, p);
+      if (p.maxHeight > f.lofted.highest && p.lofted) f.lofted.highest = p.maxHeight;
+      if (p.fate === "landed") {
+        add(f.resting, p);
+        cx += p.endX * p.mass * p.represents;
+        cz += p.endZ * p.mass * p.represents;
+        if (!far || travel(p) > travel(far)) far = p;
+      } else if (p.fate === "held") add(f.held, p);
+      else if (p.fate === "flying") add(f.flying, p);
+      else if (p.fate === "leftMap") add(f.offMap, p);
+      else add(f.untracked, p);
+    }
+    if (f.resting.mass > 0) f.resting.centre = placeOf(cx / f.resting.mass, cz / f.resting.mass, center);
+    if (far) f.resting.farthest = { distance: travel(far), compass: COMPASS16[Math.round(compassOf(far.endX - far.x, far.endZ - far.z) / 22.5) % 16]! };
+    return f;
+  };
+  const byKind = new Map<string, LightRecordEntry[]>();
+  for (const p of P) {
+    const k = byKind.get(p.kind);
+    if (k) k.push(p);
+    else byKind.set(p.kind, [p]);
+  }
+  return {
+    total: tally("Paper and insulation", P),
+    kinds: [...byKind.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, ps]) => tally(k, ps)),
   };
 }
 

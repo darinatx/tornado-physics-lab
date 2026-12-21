@@ -1,6 +1,6 @@
 # Spec 20 — Radar
 
-Status: Approved (v1.6) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are made
+Status: Approved (v1.7) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are made
 below (CLAUDE.md rule 1).
 
 Describes the radar the proof of concept built (`poc/storm/radar.ts`, local branch
@@ -122,6 +122,11 @@ for, binned on a 100 m grid round the tornado:
   over 5 min of lofting the debris's centroid moves downstream (along the winds aloft) and the
   area at 50 km grows; once lofting stops (the tornado has left the town) the aloft debris's area
   at 50 km shrinks as it spreads and falls out.
+- **RADAR-14** *(v1.7, Phase 12 slice D2)*: Paper and insulation (Spec 04 v3.2) are binned with the
+  other debris by the same rule: paper as a 0.1 mm sheet (ε 2.5), insulation as fiberglass in
+  air (ε 1.012: 0.4% glass by volume, Maxwell Garnett). Dry, one real sheet or tuft has a
+  cross-section under 1e-6 m², so a whole tracer (2,000 sheets, or 100,000 tufts) adds less than
+  one shingle (0.012 m²).
 
 ## Simplifications
 
@@ -180,3 +185,4 @@ for, binned on a 100 m grid round the tornado:
   and render may not import ui).
 
 - v1.0 (2026-12-09): written from the POC (`poc/phase-10-storm`, commit 9b5a1b9); approved.
+- v1.7 (2026-12-20, Phase 12, slice D2): paper and insulation in the debris signature (RADAR-14). At S band a dry sheet of paper is too thin, and fiberglass too sparse, to reflect much: they barely change the signature, as the radar's own scattering rule says. Wet (soaked by the storm's rain) paper would reflect ~150× more; pieces aren't wetted (Spec 04's simplifications). Approved.

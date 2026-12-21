@@ -3,27 +3,30 @@
  * overflow, permanent debris field, mass bookkeeping.
  */
 import { AREAL_MASS, LAYOUT } from "../../config/buildings";
-import { ALOFT, DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY, SPAWN_TABLE, TURBULENCE, compact, sheet } from "../../config/debris";
+import { ALOFT, DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY, LIGHT, SPAWN_TABLE, TURBULENCE, compact, sheet } from "../../config/debris";
+import type { LightKind } from "../../config/debris";
 import { AIR_DENSITY } from "../../config/atmosphere";
 import { airDensity, windAloft, type AloftStorm } from "../storm/aloft";
 import type { DebrisKind, DebrisKindDef } from "../../config/debris";
 import { createRng } from "../math/rng";
 import type { Vec3 } from "../math/vec";
-import { faceTangent, interiorWalls, LOCAL_NORMALS, panelCenter, sectionGeometry, toWorld } from "../damage/layout";
+import { faceTangent, interiorWalls, LOCAL_NORMALS, panelCenter, sectionGeometry, sectionPlan, toWorld } from "../damage/layout";
 import type { Building, FailureRecord, QueuedImpact } from "../damage/types";
 import type { TornadoState } from "../wind/types";
 import { windAt } from "../wind/windField";
 import { bumpKick, isSliding, restingForces, snag, stepPiece, supportHeight, terminalSpeed, wakeIfForced } from "./piece";
 import { IMPACT } from "../../config/impacts";
 import { CHIMNEY, CONDENSER, CONTENTS, DRYWALL_COLOR, FENCE, GUTTER, PARTITION_AREAL, VENEER } from "../../config/structure";
-import { clipEnvelope, clipSlab, hasEnvelope, insideLocal, lyingOnSlab, overSlab, planesOf, shiftCarries, shiftTo, slabHalf, surfaceAt } from "../impact/envelope";
-import type { EnvelopeHit, Extent, ImpactTargets, Surface } from "../impact/envelope";
+import { clipEnvelope, clipSlab, dirToWorld, hasEnvelope, insideLocal, lyingOnSlab, overSlab, planesOf, pointToWorld, shiftCarries, shiftTo, slabHalf, surfaceAt, toLocal } from "../impact/envelope";
+import type { EnvelopeHit, Extent, ImpactTargets, PlaneId, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
 import { arrives, bounce, floorUnder, halfExtentAlong, unbury } from "../impact/contact";
 import type { Missile } from "../impact/impact";
-import type { Piece } from "./piece";
+import type { LightHold, Piece } from "./piece";
 import type { TreeBody } from "../trees/debris";
-import { tableAt } from "../terrain/roughness";
+import { betaFromLnZ0, effLnZ0, isField, tableAt } from "../terrain/roughness";
+import { PROFILE_EPSILON, TERRAIN_BETA } from "../../config/wind";
+import { TERRAIN } from "../../config/terrain";
 import type { Terrain } from "../terrain/roughness";
 
 /** What advance() did with a piece. */
@@ -33,6 +36,9 @@ const FLYING = 2;
 
 /** A light piece handed in from the detail zone (Spec 09 v0.22): its state at the end of the
  *  detail step it left at. */
+/** A light piece's life, as `onLight` reports it (Spec 04 v3.2). */
+export type LightEvent = "born" | "untracked" | "lofted" | "held" | "released" | "rested" | "leftMap";
+
 export interface HandIn {
   def: DebrisKindDef;
   pos: Vec3;
@@ -65,8 +71,13 @@ export interface DebrisStats {
   lofted: number;
   /** Pieces aloft now (Spec 04 v3.0; lofting on). */
   aloft: number;
-  /** The highest piece aloft (m; 0 with none). Spec 07 v1.26. */
+  /** The highest piece in the aloft pool, paper and insulation included (m; 0 with none). Spec 07
+   *  v1.26. */
   aloftTop: number;
+  /** Paper and insulation in the air, held on houses, and lofted (each once). Spec 04 v3.2. */
+  light: number;
+  lightHeld: number;
+  lightLofted: number;
   /** Pieces in the permanent debris field. */
   settled: number;
   /** Fastest live piece (m/s). */
@@ -110,6 +121,10 @@ export function quatFromBasis(x: Vec3, y: Vec3, z: Vec3): Q {
 
 /** Slab top: houses stand on it (Spec 10). */
 const SLAB = IMPACT.slabTop;
+/** von Kármán's constant. */
+const KAPPA = 0.4;
+/** ln z₀ of each terrain class. */
+const LN_Z0 = { open: Math.log(TERRAIN.classZ0.open), suburban: Math.log(TERRAIN.classZ0.suburban), urban: Math.log(TERRAIN.classZ0.urban) } as const;
 /** Torn-off cladding starts this far outside its surface, plus its own thickness (m): the
  *  drawn wall is 0.15 m thick, centered on the component's face. */
 const SPAWN_OFFSET = 0.08;
@@ -171,7 +186,7 @@ export class DebrisField {
   heavy: HeavySink | null = null;
   /** Ground marks (Spec 19): told of landings on and slides along open ground. Read-only use. */
   marks: { landing(p: Piece, speed: number): void; slide(p: Piece, x0: number, z0: number): void } | null = null;
-  readonly stats: DebrisStats = { airborne: 0, resting: 0, skipped: 0, lofted: 0, aloft: 0, aloftTop: 0, settled: 0, maxSpeed: 0, maxHeight: 0, impacts: 0, pressed: 0, lodged: 0, lodgedTotal: 0 };
+  readonly stats: DebrisStats = { airborne: 0, resting: 0, skipped: 0, lofted: 0, aloft: 0, aloftTop: 0, light: 0, lightHeld: 0, lightLofted: 0, settled: 0, maxSpeed: 0, maxHeight: 0, impacts: 0, pressed: 0, lodged: 0, lodgedTotal: 0 };
   /** Spec 04 v3.0: pieces lofted above the cloud base are carried by the storm (the sim's
    *  `lofting` option); off, they leave as lofted and untracked (v2). */
   aloftOn = false;
@@ -209,10 +224,13 @@ export class DebrisField {
     readonly settledCap: number = DEBRIS.settledCap,
   ) {
     this.rng = createRng(seed ^ 0x5bd1e995);
+    this.lightRng = createRng(seed ^ 0x2545f491);
   }
+  /** Light debris draws from its own stream, so the rest of the debris is the same with it or
+   *  without it (Spec 04 v3.2). */
+  private readonly lightRng: () => number;
 
-  private makePiece(b: Building, kind: DebrisKind, def: DebrisKindDef, pos: Vec3, q: Q | null, color: number, represents: number, time: number): Piece {
-    const rng = this.rng;
+  private makePiece(b: Building, kind: DebrisKind, def: DebrisKindDef, pos: Vec3, q: Q | null, color: number, represents: number, time: number, rng = this.rng, id?: number): Piece {
     let quat = q;
     if (!quat) {
       const u1 = rng();
@@ -223,7 +241,7 @@ export class DebrisField {
       quat = [a * Math.sin(2 * Math.PI * u2), a * Math.cos(2 * Math.PI * u2), c * Math.sin(2 * Math.PI * u3), c * Math.cos(2 * Math.PI * u3)];
     }
     return {
-      id: this.nextId++,
+      id: id ?? this.nextId++,
       kind,
       def,
       pos,
@@ -262,8 +280,138 @@ export class DebrisField {
   /** Mass aloft now (kg, counting `represents`). */
   get massAloft(): number {
     let m = 0;
-    for (const p of this.aloft) m += p.def.mass * p.represents;
+    for (const p of this.aloft) if (!p.light) m += p.def.mass * p.represents;
     return m;
+  }
+
+  // --- Light debris (Spec 04 v3.2): paper and insulation, in the aloft pool from release on.
+  /** Light pieces the pool holds besides its lofted ones. */
+  lightCap: number = LIGHT.cap;
+  /** The light ledger (kg, counting `represents`): released = in the pool (in the air or held)
+   *  + resting in the debris field + off the map + untracked. Lofted: each once. */
+  massLightSpawned = 0;
+  massLightLofted = 0;
+  massLightRested = 0;
+  massLightOffMap = 0;
+  massLightUntracked = 0;
+  /** Read-only observer of a light piece's life: born into the pool (or untracked, the pool
+   *  full), lofted, held at a house and released, resting, off the map. */
+  onLight: ((p: Piece, why: LightEvent) => void) | null = null;
+  private lightN = 0;
+  private lightSeq = 0;
+  /** Each house's light debris not yet emitted (short of a quantum), and its paper left (kg). */
+  private readonly lightCarry = new Map<number, { insulation: number; paper: number; paperLeft: number; opened: Set<number> }>();
+
+  /** Light pieces released since the pool's last step: they join it at its next (≤ 0.1 s, one
+   *  tracer step), so the pool changes only when it steps (the mirror's view, Spec 08 v1.16). */
+  readonly lightBorn: Piece[] = [];
+
+  /** Light mass in the pool now, in the air or held, those about to join it included (kg,
+   *  counting `represents`). */
+  get massLight(): number {
+    let m = 0;
+    for (const p of this.aloft) if (p.light) m += p.def.mass * p.represents;
+    for (const p of this.lightBorn) m += p.def.mass * p.represents;
+    return m;
+  }
+
+  /**
+   * A light piece (paper or insulation) at `pos`, standing for `represents` real ones, into the
+   * tracer pool (Spec 04 v3.2): its mass counts as spawned and released; with lofting off or the
+   * pool's light budget full it is untracked (null).
+   */
+  addLight(kind: LightKind, pos: Vec3, represents: number, time: number, source = -1): Piece | null {
+    const def = DEBRIS_KINDS[kind];
+    const m = def.mass * represents;
+    this.massSpawned += m;
+    this.massLightSpawned += m;
+    const rng = this.lightRng;
+    // Its own ids (from LIGHT.id0), so the other pieces' ids, and the half-rate steps their
+    // parity sets, are the same with light debris or without it.
+    const p = this.makePiece({ id: source, x: pos.x, z: pos.z } as Building, kind, def, { ...pos }, null, DEBRIS_COLORS[kind]!, represents, time, rng, LIGHT.id0 + this.lightSeq++);
+    p.light = true;
+    const [lo, hi] = LIGHT.fall;
+    p.fall = lo * Math.exp(rng() * Math.log(hi / lo));
+    p.steppedTo = time;
+    if (!this.aloftOn || this.lightN >= this.lightCap) {
+      this.massLightUntracked += m;
+      this.onLight?.(p, "untracked");
+      return null;
+    }
+    this.lightBorn.push(p);
+    this.lightN++;
+    this.stats.light++;
+    this.stats.aloftTop = Math.max(this.stats.aloftTop, p.pos.y);
+    this.onLight?.(p, "born");
+    return p;
+  }
+
+  /**
+   * A house's paper and insulation let out by a failure (Spec 04 v3.2): a lifted roof section
+   * opens the attic over its floor, a failed wall panel its batts and the floor behind it; a bay
+   * that collapses buries its own. Each house carries what is short of a quantum to its next
+   * release, and its paper goes once.
+   */
+  private releaseLight(b: Building, rec: FailureRecord, time: number): void {
+    const H = b.wallHeight;
+    let c = this.lightCarry.get(b.id);
+    if (!c) {
+      c = { insulation: 0, paper: 0, paperLeft: LIGHT.paper * b.width * b.depth, opened: new Set<number>() };
+      this.lightCarry.set(b.id, c);
+    }
+    const carry = c;
+    const rng = this.lightRng;
+    const emit = (kind: LightKind, kg: number, at: () => Vec3) => {
+      carry[kind] += kg;
+      const q = LIGHT.quantum[kind];
+      const n = Math.floor(carry[kind] / q + 1e-9);
+      if (n <= 0) return;
+      carry[kind] = Math.max(carry[kind] - n * q, 0);
+      for (let i = 0; i < n; i++) this.addLight(kind, at(), q / DEBRIS_KINDS[kind].mass, time, b.id);
+    };
+    const paper = (kg: number) => {
+      const g = Math.min(kg, carry.paperLeft);
+      carry.paperLeft -= g;
+      return g;
+    };
+    if (rec.part === "wallPanel") {
+      // Keys: wall panels 0…, roof sections offset by 1e6 (each opens once).
+      if (carry.opened.has(rec.index)) return;
+      carry.opened.add(rec.index);
+      const panel = b.panels[rec.index]!;
+      const n = LOCAL_NORMALS[panel.face]!;
+      const at = () => {
+        const l = panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * panel.len * 0.9 }, SLAB + 0.3 + rng() * (H - 0.6));
+        return toWorld(b, l.x + n.x * LIGHT.offset, l.y, l.z + n.z * LIGHT.offset);
+      };
+      emit("insulation", LIGHT.wall * panel.len * H, at);
+      emit("paper", paper(LIGHT.paper * panel.len * LIGHT.paperDepth), at);
+      return;
+    }
+    const lifted = rec.part === "roofDeck" || (rec.part === "roofBay" && rec.sign >= 0);
+    if (!lifted) {
+      // Collapsed onto the slab: its attic is buried with it.
+      for (let i = 0; i < b.sections.length; i++) if (b.sections[i]!.col === rec.index) carry.opened.add(1e6 + i);
+      return;
+    }
+    const pitch = Math.atan2(b.roofRise, b.depth / 2);
+    for (let i = 0; i < b.sections.length; i++) {
+      const s = b.sections[i]!;
+      if (rec.part === "roofDeck" ? i !== rec.index : s.col !== rec.index || s.deck) continue;
+      if (carry.opened.has(1e6 + i)) continue;
+      carry.opened.add(1e6 + i);
+      const g = sectionPlan(b, b.nx, s);
+      if (g.area <= 0) continue;
+      // A point of the opening, 0.5 m out along the roof's outward normal.
+      const at = () => {
+        const lx = g.x0 + rng() * (g.x1 - g.x0);
+        const lz = g.z0 + rng() * (g.z1 - g.z0);
+        const y = SLAB + H + b.roofRise * (1 - Math.abs(lz) / (b.depth / 2));
+        return toWorld(b, lx, y + LIGHT.offset * Math.cos(pitch), lz + s.slope * LIGHT.offset * Math.sin(pitch));
+      };
+      emit("insulation", LIGHT.attic * g.area, at);
+      emit("paper", paper(LIGHT.paper * g.area), at);
+    }
   }
 
   /**
@@ -279,9 +427,9 @@ export class DebrisField {
       this.massLofted += m;
     } else this.massReturned -= m; // a returned piece lofted again (v3.1)
     this.onGone?.(p, "lofted");
-    if (this.aloftOn && this.aloft.length < this.aloftCap) {
+    if (this.aloftOn && this.stats.aloft < this.aloftCap) {
       this.aloft.push(p);
-      this.stats.aloft = this.aloft.length;
+      this.stats.aloft++;
       this.stats.aloftTop = Math.max(this.stats.aloftTop, p.pos.y);
       return;
     }
@@ -295,15 +443,29 @@ export class DebrisField {
    * `windAt`'s wind, rejoining the active pool within 3·R_max of the tornado or 30 m of the
    * ground. One carried past the map's edge leaves, counted.
    */
-  stepAloft(dt: number, S: AloftStorm, s: TornadoState, terrain: Terrain, time: number, targets?: ImpactTargets): void {
+  stepAloft(dt: number, S: AloftStorm, s: TornadoState, terrain: Terrain, time: number, targets?: ImpactTargets, wind?: (x: Vec3) => Vec3): void {
     const A = this.aloft;
     const u = { x: 0, y: 0, z: 0 };
     const reach = ALOFT.rejoinRmax * s.rMax;
     const back: Piece[] = [];
     let j = 0;
     let top = 0;
+    let heavy = 0;
+    let light = 0;
+    let held = 0;
+    for (const p of this.lightBorn) A.push(p);
+    this.lightBorn.length = 0;
+    const L = this.lightStep(dt, S, s, terrain, time, targets, wind);
     for (let i = 0; i < A.length; i++) {
       const p = A[i]!;
+      if (p.light) {
+        if (!L(p)) continue;
+        A[j++] = p;
+        if (p.held) held++;
+        else light++;
+        if (p.pos.y > top) top = p.pos.y;
+        continue;
+      }
       const w = p.pos.y >= S.zb ? windAloft(S, p.pos.x, p.pos.y, p.pos.z, u) : windAt(p.pos, s, terrain);
       const vt = terminalSpeed(p) * Math.sqrt(AIR_DENSITY / airDensity(p.pos.y));
       p.vel.x = w.x;
@@ -326,10 +488,14 @@ export class DebrisField {
         }
       }
       A[j++] = p;
+      heavy++;
       if (p.pos.y > top) top = p.pos.y;
     }
     A.length = j;
-    this.stats.aloft = j;
+    this.stats.aloft = heavy;
+    this.stats.light = light;
+    this.stats.lightHeld = held;
+    this.lightN = light + held;
     this.stats.aloftTop = top;
     for (const p of back) {
       this.massReturned += p.def.mass * p.represents;
@@ -338,6 +504,195 @@ export class DebrisField {
       this.onAloft?.(p, "returned");
       this.add(p);
     }
+  }
+
+  /**
+   * One light piece's step (Spec 04 v3.2), as a closure over this step's storm: false when it
+   * leaves the pool (resting, off the map). A tracer at `U + (w − f·v_term(z))ŷ`: the winds aloft
+   * at or above the cloud base, `windAt` below (the midpoint rule within 8·R_max); stopped and
+   * held by the first standing surface of a house it would cross; on the ground beyond 3·R_max,
+   * a seeded slide to rest.
+   */
+  private lightStep(dt: number, S: AloftStorm, s: TornadoState, terrain: Terrain, time: number, targets?: ImpactTargets, wind?: (x: Vec3) => Vec3): (p: Piece) => boolean {
+    const u = { x: 0, y: 0, z: 0 };
+    const W = wind ?? ((x: Vec3) => windAt(x, s, terrain));
+    const r3 = (ALOFT.rejoinRmax * s.rMax) ** 2;
+    const r8 = (LIGHT.midpointReach * s.rMax) ** 2;
+    const rho0 = AIR_DENSITY;
+    const vt = (p: Piece, y: number) => terminalSpeed(p) * p.fall! * Math.sqrt(rho0 / airDensity(y));
+    const floorAt = (x: number, z: number) => {
+      if (targets) for (const b of targets.near(x, z)) if (overSlab(b, { x, y: 0, z })) return SLAB;
+      return 0;
+    };
+    // The boundary layer's turbulence (DEB-45): K = κu*z(1 − z/h)² below the cloud base, u* by
+    // the log law from the wind at the piece.
+    const turb = this.dispersion;
+    const h = S.zb;
+    const zFloor = PROFILE_EPSILON * s.zPeak;
+    const rng = this.lightRng;
+    const field = isField(terrain);
+    const suspend = (p: Piece, z: number, wx: number, wz: number, dt: number): { dz: number; ustar: number } => {
+      const U = Math.hypot(wx, wz);
+      if (!(U > 0) || z >= h) return { dz: 0, ustar: 0 };
+      const ln = field ? effLnZ0(terrain, p.pos.x, p.pos.z, Math.atan2(wz, wx)) : LN_Z0[terrain as keyof typeof LN_Z0];
+      const beta = field ? betaFromLnZ0(ln) : TERRAIN_BETA[terrain as keyof typeof TERRAIN_BETA];
+      const zr = Math.max(10, 10 * Math.exp(ln));
+      const ustar = (KAPPA * U * Math.pow(zr / Math.max(z, zFloor), beta)) / (Math.log(zr) - ln);
+      const sh = z / h;
+      const K = KAPPA * ustar * z * (1 - sh) * (1 - sh);
+      const dK = KAPPA * ustar * (1 - sh) * (1 - 3 * sh);
+      const xi = Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
+      return { dz: dK * dt + Math.sqrt(2 * K * dt) * xi, ustar };
+    };
+    const rest = (p: Piece) => {
+      p.held = undefined;
+      p.slide = undefined;
+      p.restedAt = time;
+      this.massLightRested += p.def.mass * p.represents;
+      this.settle(p);
+      this.settledVersion++;
+      this.onLight?.(p, "rested");
+      return false;
+    };
+    return (p: Piece): boolean => {
+      const m = p.def.mass * p.represents;
+      p.steppedTo = time;
+      const dx = p.pos.x - s.center.x;
+      const dz = p.pos.z - s.center.z;
+      const d2 = dx * dx + dz * dz;
+      // Held at a house: released when its surface opens or the motion pulls it off.
+      if (p.held) {
+        const h = p.held;
+        const e = h.slab ? h.b : h.b.detail ? h.b.standIn : h.b;
+        const open = !h.slab && (!e || !hasEnvelope(e) || surfaceAt(e, h.plane as PlaneId, h.local).kind === "opening");
+        if (!open) {
+          const side = h.out ? LIGHT.standoff : -LIGHT.standoff;
+          const at = h.slab ? h.local : pointToWorld(e!, h.local);
+          p.pos.x = at.x + h.normal.x * side;
+          p.pos.y = at.y + h.normal.y * side;
+          p.pos.z = at.z + h.normal.z * side;
+          if (d2 >= r3) return rest(p);
+          const w = W(p.pos);
+          const pull = w.x * h.normal.x + (w.y - vt(p, p.pos.y)) * h.normal.y + w.z * h.normal.z;
+          if (h.out ? pull <= 0 : pull >= 0) return true;
+        }
+        p.held = undefined;
+        this.onLight?.(p, "released");
+      }
+      const from = { x: p.pos.x, y: p.pos.y, z: p.pos.z };
+      let to: Vec3;
+      let dzTurb = 0;
+      let reflect = false;
+      const low = from.y <= SLAB + LIGHT.ride + 1e-6;
+      const floor0 = low ? floorAt(from.x, from.z) : 0;
+      if (low && from.y <= floor0 + LIGHT.ride + 1e-6 && d2 >= r3) {
+        // On the ground beyond 3·R_max: a seeded slide to rest (as the active pool's "Ground").
+        const w = W(from);
+        const wh = Math.hypot(w.x, w.z);
+        if (wh < LIGHT.pickup) return rest(p);
+        if (p.slide === undefined) p.slide = -tableAt(DEBRIS.snagDistance, terrain, from.x, from.z) * Math.log(1 - this.lightRng());
+        const go = Math.min(wh * dt, p.slide);
+        p.slide -= go;
+        to = { x: from.x + (w.x / wh) * go, y: 0, z: from.z + (w.z / wh) * go };
+        to.y = floorAt(to.x, to.z) + LIGHT.ride;
+        p.vel.x = (to.x - from.x) / dt;
+        p.vel.y = 0;
+        p.vel.z = (to.z - from.z) / dt;
+      } else {
+        if (from.y >= S.zb) {
+          const w = windAloft(S, from.x, from.y, from.z, u);
+          p.vel.x = w.x;
+          p.vel.y = w.y - vt(p, from.y);
+          p.vel.z = w.z;
+        } else {
+          const w0 = W(from);
+          if (turb) {
+            const t = suspend(p, Math.max(from.y, LIGHT.ride), w0.x, w0.z, dt);
+            dzTurb = t.dz;
+            reflect = d2 < r3 && t.ustar > p.fall! * terminalSpeed(p);
+          }
+          if (d2 < r8) {
+            const h = dt / 2;
+            const mid = { x: from.x + h * w0.x, y: from.y + h * (w0.y - vt(p, from.y)), z: from.z + h * w0.z };
+            const wm = W(mid);
+            p.vel.x = wm.x;
+            p.vel.y = wm.y - vt(p, mid.y);
+            p.vel.z = wm.z;
+          } else {
+            p.vel.x = w0.x;
+            p.vel.y = w0.y - vt(p, from.y);
+            p.vel.z = w0.z;
+          }
+        }
+        to = { x: from.x + p.vel.x * dt, y: from.y + p.vel.y * dt + dzTurb, z: from.z + p.vel.z * dt };
+        if (to.y <= SLAB + LIGHT.ride) {
+          // The ground: reflected where turbulence keeps it up (u* above its falling speed, near
+          // the tornado), else it lands on it.
+          const f = floorAt(to.x, to.z) + LIGHT.ride;
+          if (to.y < f) to.y = reflect ? 2 * f - to.y : f;
+        }
+      }
+      if (Math.abs(to.x) > DEBRIS.mapHalf || Math.abs(to.z) > DEBRIS.mapHalf) {
+        this.massLightOffMap += m;
+        this.onLight?.(p, "leftMap");
+        return false;
+      }
+      // Houses: the first standing surface the step crosses stops it (no pass-through).
+      if (targets && Math.min(from.y, to.y) < LIGHT.houseTop) {
+        const hold = this.lightHit(from, to, targets);
+        if (hold) {
+          const side = hold.out ? LIGHT.standoff : -LIGHT.standoff;
+          const at = hold.slab ? hold.local : pointToWorld(hold.b.detail ? hold.b.standIn! : hold.b, hold.local);
+          p.pos.x = at.x + hold.normal.x * side;
+          p.pos.y = at.y + hold.normal.y * side;
+          p.pos.z = at.z + hold.normal.z * side;
+          p.held = hold;
+          p.slide = undefined;
+          this.onLight?.(p, "held");
+          if (d2 >= r3) return rest(p);
+          return true;
+        }
+      }
+      if (!p.lofted && from.y < S.zb && to.y >= S.zb) {
+        p.lofted = true;
+        this.stats.lightLofted++;
+        this.massLightLofted += m;
+        this.onLight?.(p, "lofted");
+      }
+      p.pos.x = to.x;
+      p.pos.y = to.y;
+      p.pos.z = to.z;
+      if (p.slide !== undefined && p.slide <= 0) return rest(p);
+      return true;
+    };
+  }
+
+  /** The first standing house surface (wall, roof, a slab's side) a light piece's step crosses,
+   *  as a hold: the envelope of a detailed house is its stand-in's. */
+  private lightHit(from: Vec3, to: Vec3, targets: ImpactTargets): LightHold | null {
+    const len = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+    let best: LightHold | null = null;
+    let bestT = Infinity;
+    for (const b of targets.near(to.x, to.z)) {
+      const R = Math.hypot(b.width, b.depth) / 2 + IMPACT.slabMargin + 1;
+      if (Math.hypot(from.x - b.x, from.z - b.z) - len > R) continue;
+      const sh = clipSlab(b, from, to);
+      if (sh && sh.entering && !sh.top) {
+        const t = len > 0 ? Math.hypot(sh.point.x - from.x, sh.point.y - from.y, sh.point.z - from.z) / len : 0;
+        if (t < bestT) {
+          bestT = t;
+          best = { b, slab: true, plane: -1, local: { ...sh.point }, normal: { ...sh.normal }, out: true };
+        }
+      }
+      const e = b.detail ? b.standIn : b;
+      if (!e || !hasEnvelope(e)) continue;
+      if (from.y > e.wallHeight + e.roofRise + SLAB && to.y > e.wallHeight + e.roofRise + SLAB) continue;
+      const h = clipEnvelope(e, from, to);
+      if (!h || h.surface.kind === "opening" || h.t >= bestT) continue;
+      bestT = h.t;
+      best = { b, slab: false, plane: h.plane, local: { ...h.local }, normal: { ...h.normal }, out: h.entering };
+    }
+    return best;
   }
 
   /** Turbulent dispersion (Spec 13): off holds every gust at zero, so a piece's flight draws
@@ -411,6 +766,7 @@ export class DebrisField {
     const H = b.wallHeight;
     const up: Vec3 = { x: 0, y: 1, z: 0 };
     this.releaseLodged(b, rec);
+    if (this.aloftOn && (rec.part === "wallPanel" || rec.part === "roofDeck" || rec.part === "roofBay")) this.releaseLight(b, rec, time);
 
     // Representative pieces (shingles, siding, glass, studs, chunks).
     for (const [kind, count] of SPAWN_TABLE[rec.part]) {
@@ -639,7 +995,8 @@ export class DebrisField {
       // v2.3). Heavy pieces still in the heavy-debris world are swept there.
       // Heavy ones go back to the wind first (v2.4): the heavy world gives them 2 s.
       const take = (r: Piece) => {
-        if (r.hidden) return;
+        // Paper and insulation resting on it stay in the light ledger's field (Spec 04 v3.2).
+        if (r.hidden || r.light) return;
         if (this.isHeavy(r)) {
           this.retake(r, b, time);
           return;

@@ -13,7 +13,9 @@ import { debrisBeamWeight, type DebrisEcho } from "./products";
 /** Relative permittivity by debris kind (S band): vinyl siding and shingles ~3, glass ~6, wall
  *  chunks (masonry, drywall) ~4; garage doors are steel (reflect fully). Others: wood, OSB, framed
  *  panels, damp wood ~2.5. Representative values (Spec 20 Simplifications). */
-const EPS: Record<string, number> = { siding: 3.0, shingle: 3.0, glass: 6.0, chunk: 4.0, garagePanel: Infinity, garageDoor: Infinity };
+// Insulation (Spec 20 v1.7): fiberglass at ~10 kg/m³ is ~0.4% glass by volume, ε ≈ 1 + 3·0.004
+// (dilute mixing); paper is the default 2.5 as a 0.1 mm sheet.
+const EPS: Record<string, number> = { siding: 3.0, shingle: 3.0, glass: 6.0, chunk: 4.0, garagePanel: Infinity, garageDoor: Infinity, insulation: 1.012 };
 const EPS_DEFAULT = 2.5;
 const WAVELENGTH_M = 0.107;
 

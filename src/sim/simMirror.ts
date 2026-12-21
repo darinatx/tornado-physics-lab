@@ -50,6 +50,8 @@ export interface PieceStatic {
   sourceId: number;
   bornAt: number;
   goods?: number;
+  /** Paper or insulation (Spec 04 v3.2). */
+  light?: boolean;
 }
 
 /** A settled piece, whole: it doesn't move again. */
@@ -75,7 +77,7 @@ export interface FrameMsg {
     detailSpotRadius: number;
     detailStepMs: number;
     detailLagging: boolean;
-    mass: { spawned: number; lofted: number; skipped: number; swept: number; leftMap: number; aloft: number; returned: number; offMapAloft: number; untracked: number };
+    mass: { spawned: number; lofted: number; skipped: number; swept: number; leftMap: number; aloft: number; returned: number; offMapAloft: number; untracked: number; light: number; lightSpawned: number; lightLofted: number; lightRested: number; lightOffMap: number; lightUntracked: number };
     cap: number;
   };
   buildings: { changed: [number, Building][]; peak: Float64Array; edge: Float64Array; deficit: Float64Array };
@@ -114,6 +116,7 @@ const flagsOf = (p: Piece) => (p.resting ? F_RESTING : 0) | (p.hidden ? F_HIDDEN
 const staticOf = (p: Piece): PieceStatic => {
   const s: PieceStatic = { id: p.id, kind: p.kind, def: p.def, color: p.color, represents: p.represents, sourceId: p.sourceId, bornAt: p.bornAt };
   if (p.goods !== undefined) s.goods = p.goods;
+  if (p.light) s.light = true;
   return s;
 };
 
@@ -404,7 +407,7 @@ export class SimHost {
         detailSpotRadius: sim.detailSpotRadius,
         detailStepMs: sim.detailStepMs,
         detailLagging: sim.detailLagging,
-        mass: { spawned: D.massSpawned, lofted: D.massLofted, skipped: D.massSkipped, swept: D.massSwept, leftMap: D.massLeftMap, aloft: D.massAloft, returned: D.massReturned, offMapAloft: D.massOffMapAloft, untracked: D.massUntracked },
+        mass: { spawned: D.massSpawned, lofted: D.massLofted, skipped: D.massSkipped, swept: D.massSwept, leftMap: D.massLeftMap, aloft: D.massAloft, returned: D.massReturned, offMapAloft: D.massOffMapAloft, untracked: D.massUntracked, light: D.massLight, lightSpawned: D.massLightSpawned, lightLofted: D.massLightLofted, lightRested: D.massLightRested, lightOffMap: D.massLightOffMap, lightUntracked: D.massLightUntracked },
         cap: D.cap,
       },
       buildings: { changed, peak, edge, deficit },
@@ -786,6 +789,12 @@ export class SimMirror implements AppSim {
       massReturned: mass.returned,
       massOffMapAloft: mass.offMapAloft,
       massUntracked: mass.untracked,
+      massLight: mass.light,
+      massLightSpawned: mass.lightSpawned,
+      massLightLofted: mass.lightLofted,
+      massLightRested: mass.lightRested,
+      massLightOffMap: mass.lightOffMap,
+      massLightUntracked: mass.lightUntracked,
     };
   }
 }

@@ -122,6 +122,29 @@ export interface DebrisRecordEntry {
   endT: number;
 }
 
+/** Spec 16 v1.16 (REP-24): a light piece (paper or insulation, Spec 04 v3.2), from its release. */
+export interface LightRecordEntry {
+  id: number;
+  kind: string;
+  /** The house it came from (its id; −1 if none). */
+  source: number;
+  mass: number;
+  represents: number;
+  /** Released: when and where. */
+  t: number;
+  x: number;
+  z: number;
+  maxHeight: number;
+  /** Passed the cloud base (Spec 04 v3.2: counted once). */
+  lofted: boolean;
+  /** In the air, held at a house, resting in the debris field, off the map, or untracked (the
+   *  pool's light budget full). */
+  fate: "flying" | "held" | "landed" | "leftMap" | "untracked";
+  endX: number;
+  endZ: number;
+  endT: number;
+}
+
 /** Impacts on one kind of surface, and what they did (Spec 10). Counts are impact events. */
 export interface ImpactTally {
   hits: number;
@@ -166,6 +189,9 @@ export interface StormRecord {
     massLofted: number;
     /** Spec 04 v3.1's ledger at the end (kg): lofted = aloft + returned + off the map + untracked. */
     ledger?: { aloft: number; returned: number; offMap: number; untracked: number };
+    /** Spec 16 v1.16 (REP-24): paper and insulation, each piece, and Spec 04 v3.2's light ledger
+     *  (kg): spawned = in the air or held + rested + off the map + untracked. */
+    light?: { pieces: LightRecordEntry[]; spawned: number; lofted: number; rested: number; air: number; offMap: number; untracked: number };
   };
 }
 
@@ -253,6 +279,9 @@ export class StormRecorder {
   /** Debris records by piece id (ids count up from 0 in each run), and whether each was resting
    *  at the last scan. Arrays, not maps: this is read for every piece at every debris step. */
   private pieces: (DebrisRecordEntry | undefined)[] = [];
+  /** Paper and insulation (Spec 04 v3.2), in release order and by id. */
+  private light: LightRecordEntry[] = [];
+  private lightById = new Map<number, LightRecordEntry>();
   private wasResting: Uint8Array = new Uint8Array(1024);
   /** Damage-rate ticks, and how many of them pass between wind samples. */
   private tick = 0;
@@ -289,6 +318,26 @@ export class StormRecorder {
         e.endT = time;
         e.maxHeight = Math.max(e.maxHeight, p.pos.y);
       },
+      // Spec 04 v3.2: paper and insulation, from release to rest
+      debrisLight: (p, why, time) => {
+        let e = this.lightById.get(p.id);
+        if (!e) {
+          e = { id: p.id, kind: p.def.label ?? String(p.kind), source: p.sourceId, mass: p.def.mass, represents: p.represents, t: time, x: p.pos.x, z: p.pos.z, maxHeight: p.pos.y, lofted: false, fate: "flying", endX: p.pos.x, endZ: p.pos.z, endT: time };
+          this.lightById.set(p.id, e);
+          this.light.push(e);
+        }
+        if (p.pos.y > e.maxHeight) e.maxHeight = p.pos.y;
+        if (why === "lofted") e.lofted = true;
+        else if (why === "untracked") e.fate = "untracked";
+        else if (why === "held") e.fate = "held";
+        else if (why === "released") e.fate = "flying";
+        else if (why === "rested" || why === "leftMap") {
+          e.fate = why === "rested" ? "landed" : "leftMap";
+          e.endX = p.pos.x;
+          e.endZ = p.pos.z;
+          e.endT = time;
+        }
+      },
       // Spec 04 v3.0: a lofted piece back in the active pool, or carried off the map while aloft
       debrisAloft: (p, why, time) => {
         const e = this.pieces[p.id] ?? this.addPiece(p);
@@ -323,6 +372,8 @@ export class StormRecorder {
     this.detailFails = [];
     this.lastVersion = -1;
     this.pieces = [];
+    this.light = [];
+    this.lightById = new Map();
     this.lastId = -1;
     this.nextScan = 0;
     this.wasResting.fill(0);
@@ -670,7 +721,7 @@ export class StormRecorder {
     }
     // Heights reached aloft (Spec 04 v3.0).
     for (const p of this.sim.debris.aloft) {
-      const e = this.pieces[p.id];
+      const e = p.light ? this.lightById.get(p.id) : this.pieces[p.id];
       if (e && p.pos.y > e.maxHeight) e.maxHeight = p.pos.y;
     }
   }
@@ -687,6 +738,31 @@ export class StormRecorder {
       I.byHouse[house]!++;
       if (I.firstAt[house] === null) I.firstAt[house] = time;
     }
+  }
+
+  /** Paper and insulation (Spec 16 v1.16): those still in the pool where they are now. */
+  private lightRecord(): NonNullable<StormRecord["debris"]["light"]> {
+    const d = this.sim.debris;
+    const time = this.sim.snapshot.time;
+    for (const p of d.aloft) {
+      if (!p.light) continue;
+      const e = this.lightById.get(p.id);
+      if (!e) continue;
+      e.fate = p.held ? "held" : "flying";
+      if (p.pos.y > e.maxHeight) e.maxHeight = p.pos.y;
+      e.endX = p.pos.x;
+      e.endZ = p.pos.z;
+      e.endT = time;
+    }
+    return {
+      pieces: this.light.map((e) => ({ ...e })),
+      spawned: d.massLightSpawned,
+      lofted: d.massLightLofted,
+      rested: d.massLightRested,
+      air: d.massLight,
+      offMap: d.massLightOffMap,
+      untracked: d.massLightUntracked,
+    };
   }
 
   /** A snapshot of the record, safe mid-run (plain data: JSON round-trips it). */
@@ -751,6 +827,7 @@ export class StormRecorder {
         massSpawned: sim.debris.massSpawned,
         massLofted: sim.debris.massLofted,
         ledger: { aloft: sim.debris.massAloft, returned: sim.debris.massReturned, offMap: sim.debris.massOffMapAloft, untracked: sim.debris.massUntracked },
+        light: this.lightRecord(),
       },
     };
   }

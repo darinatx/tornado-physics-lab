@@ -72,7 +72,7 @@ describe("validation — debris impacts", () => {
     const d = sim.debris;
     const onMap = [...d.settled.filter((p) => !p.hidden), ...d.pieces].reduce((a, p) => a + p.def.mass * p.represents, 0);
     // Spec 04 v3.1: lofted = aloft + returned (now on the map) + off the map aloft + untracked
-    const ledger = onMap + d.massAloft + d.massOffMapAloft + d.massUntracked + d.massSkipped + d.massSwept + d.massLeftMap;
+    const ledger = onMap + d.massAloft + d.massOffMapAloft + d.massUntracked + d.massSkipped + d.massSwept + d.massLeftMap + d.massLight + d.massLightOffMap + d.massLightUntracked;
     expect(Math.abs(ledger / d.massSpawned - 1)).toBeLessThan(0.01);
     const debrisFails = sim.world.buildings.flatMap((b) => allFailures(b)).filter((r) => r.cause === "debris");
     console.log(`IMP-13: ${firstWindowByDebris.length} houses lost their first window to debris; ${debrisFails.length} debris failures; ${d.stats.impacts} impacts; ${d.stats.lodgedTotal} lodged (${d.stats.lodged} still stuck)`);

@@ -1,7 +1,7 @@
 import { ATMOSPHERE_PARAMS } from "../config/atmosphere";
 import { SIM_DEFAULTS } from "../config/sim";
 import { LIFECYCLE_DEFAULTS, WIND_PARAMS } from "../config/wind";
-import type { DebrisStats } from "../core/debris/field";
+import type { DebrisStats, LightEvent } from "../core/debris/field";
 import type { Phase } from "../core/wind/lifecycle";
 import type { TerrainClass, TornadoState, TunnelFlow } from "../core/wind/types";
 import type { GroundCover, Terrain } from "../core/terrain/roughness";
@@ -197,6 +197,9 @@ export interface SimTaps {
   /** Spec 04 v3.0: a lofted piece back in the active pool, carried off the map while aloft, or
    *  untracked (the aloft pool full). */
   debrisAloft?(piece: Piece, why: "returned" | "leftMap" | "untracked", time: number): void;
+  /** Spec 04 v3.2: a light piece (paper, insulation) born, untracked, lofted, held or released at
+   *  a house, come to rest, or off the map. */
+  debrisLight?(piece: Piece, why: LightEvent, time: number): void;
   /** After every physics step, once its snapshot is made (Spec 16's storm recorder). */
   step?(): void;
 }

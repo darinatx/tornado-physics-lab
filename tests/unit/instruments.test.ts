@@ -331,6 +331,34 @@ describe("Spec 07 — instruments", () => {
     expect(r.debris.maxHeight).toBeGreaterThan(sim.params.cloudBase);
   }, 60000);
 
+  test("INST-10: paper and insulation in the air are counted apart, not as aloft, their height included (v1.27)", () => {
+    const ef4 = PRESETS.find((p) => p.id === "ef4-wedge")!;
+    let put = false;
+    const sim = createSim(
+      {
+        lofting: true,
+        inject: {
+          debris: (t, f) => {
+            if (put) return;
+            put = true;
+            const c = sim.snapshot.tornado.center;
+            for (let i = 0; i < 6; i++) f.addLight(i % 2 ? "paper" : "insulation", { x: c.x + 2000, y: 3000 + 100 * i, z: c.z }, 100, t);
+          },
+        },
+      },
+      2,
+      ef4.params,
+    );
+    while (sim.time < 4) sim.advance(0.25);
+    const r = computeReadout(sim.snapshot);
+    const L = sim.debris.aloft.filter((p) => p.light);
+    expect(L.length).toBe(6);
+    expect(r.debris.light).toBe(L.filter((p) => !p.held).length);
+    expect(r.debris.aloft).toBe(sim.debris.aloft.length - L.length);
+    expect(r.debris.maxHeight).toBeCloseTo(Math.max(...sim.debris.pieces.filter((p) => !p.resting).map((p) => p.pos.y), ...sim.debris.aloft.map((p) => p.pos.y)), 9);
+    expect(r.debris.maxHeight).toBeGreaterThan(2500);
+  }, 60000);
+
   test("INST-09: neighborhood tally counts damaged (≥ 1) and destroyed (≥ 7) houses", () => {
     expect(computeTally([10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])).toEqual({ total: 65, damaged: 55, destroyed: 34 });
     expect(computeTally([5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).toEqual({ total: 5, damaged: 0, destroyed: 0 });

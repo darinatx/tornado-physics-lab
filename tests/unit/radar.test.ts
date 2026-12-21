@@ -16,9 +16,9 @@ import {
   type RadarMode,
   type RadarScan,
 } from "../../src/core/radar";
-import { radarDebris, type RadarPiece } from "../../src/core/radar/debris";
+import { radarDebris, reflectivity, type RadarPiece } from "../../src/core/radar/debris";
 import { DebrisField } from "../../src/core/debris/field";
-import { DEBRIS_KINDS, type DebrisKind } from "../../src/config/debris";
+import { DEBRIS_KINDS, LIGHT, type DebrisKind } from "../../src/config/debris";
 import type { AloftStorm } from "../../src/core/storm/aloft";
 import type { TornadoState } from "../../src/core/wind/types";
 import { baseState } from "../helpers";
@@ -505,5 +505,33 @@ describe("Spec 20 v1.6 — the debris signature with lofted debris", () => {
     expect((c5.x - c1.x) * he + (c5.z - c1.z) * -hn).toBeGreaterThan(0);
     expect(a50at5).toBeGreaterThan(a50at1);
     expect(aloftAt9).toBeLessThan(aloftAt5);
+  });
+});
+
+describe("Spec 20 v1.7 — paper and insulation in the debris signature", () => {
+  test("RADAR-14: paper and insulation are binned with the other debris: paper a 0.1 mm sheet (ε 2.5), insulation fiberglass in air (ε 1.012); one real sheet or tuft is under 1e-6 m², a whole tracer less than one shingle", () => {
+    const sigma = (kind: DebrisKind) => {
+      const [L, W, T] = DEBRIS_KINDS[kind].dims;
+      return 0.5 * L * W * reflectivity(kind, T);
+    };
+    expect(sigma("paper")).toBeLessThan(1e-6);
+    expect(sigma("insulation")).toBeLessThan(1e-6);
+    // insulation by its own permittivity, not the default (2.5 would make a 4 cm tuft reflect like a shingle)
+    const e = 1.012;
+    expect(reflectivity("insulation", 0.04)).toBeCloseTo(((Math.sqrt(e) - 1) / (Math.sqrt(e) + 1)) ** 2, 12);
+    const shingle = sigma("shingle");
+    expect(sigma("paper") * (LIGHT.quantum.paper / DEBRIS_KINDS.paper.mass)).toBeLessThan(shingle);
+    expect(sigma("insulation") * (LIGHT.quantum.insulation / DEBRIS_KINDS.insulation.mass)).toBeLessThan(shingle);
+    // binned like the rest: a tracer in the pool adds σ × the objects it stands for to its cell
+    const f = new DebrisField(3);
+    f.aloftOn = true;
+    const p = f.addLight("paper", { x: 0, y: 800, z: 0 }, 2000, 0)!;
+    const site: [number, number] = [-40, -30];
+    const toStorm = (x: number, _y: number, z: number): [number, number] => [x / 1000, -z / 1000];
+    const D = debrisEcho(radarDebris([] as RadarPiece[], f.lightBorn), toStorm, site, [0, 0])!;
+    expect(D).toBeDefined();
+    const sum = D.grid.reduce((a, v) => a + v, 0);
+    expect(sum).toBeGreaterThan(0);
+    expect(sum).toBeLessThanOrEqual(sigma("paper") * p.represents * (1 + 1e-9));
   });
 });

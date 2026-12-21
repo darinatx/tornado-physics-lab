@@ -10,7 +10,7 @@ import { windAt } from "../../src/core/wind/windField";
 import { DOD_COLORS, HOUSE_COLORS, houseInstances, houseSlots } from "../../src/render/houses";
 import { rec as hrec } from "../houseHelpers";
 import { debrisInstance } from "../../src/render/debris";
-import { DEBRIS_KINDS } from "../../src/config/debris";
+import { DEBRIS_COLORS, DEBRIS_KINDS } from "../../src/config/debris";
 import { DebrisField } from "../../src/core/debris/field";
 import { exactHouse } from "../houseHelpers";
 import { computeArrowField, createArrowField } from "../../src/render/arrowField";
@@ -1403,3 +1403,21 @@ describe("Spec 06 v1.31 — debris aloft", () => {
     expect(new THREE.Vector3().setFromMatrixPosition(m).x).toBeCloseTo(f.aloft[0]!.pos.x, 3);
   });
 });
+
+describe("Spec 06 v1.32 — paper and insulation drawn", () => {
+  test("REND-21: paper and insulation are drawn with the aloft pieces, off-white and pink, by a layer that holds the whole tracer pool (v1.32)", async () => {
+    const { createAloftLayer } = await import("../../src/render/debris");
+    const { ALOFT, LIGHT } = await import("../../src/config/debris");
+    const f = new DebrisField(9);
+    f.aloftOn = true;
+    const paper = f.addLight("paper", { x: 10, y: 40, z: 5 }, 100, 0)!;
+    const tuft = f.addLight("insulation", { x: -10, y: 60, z: 5 }, 100, 0)!;
+    expect(debrisInstance(paper, 1).color).toBe(DEBRIS_COLORS.paper);
+    expect(debrisInstance(tuft, 1).color).toBe(DEBRIS_COLORS.insulation);
+    const L = createAloftLayer(ALOFT.cap + LIGHT.cap);
+    L.sync(f.lightBorn, 1, 1);
+    expect(L.mesh.count).toBe(2);
+    expect(L.mesh.instanceMatrix.count).toBeGreaterThanOrEqual(ALOFT.cap + LIGHT.cap);
+  });
+});
+

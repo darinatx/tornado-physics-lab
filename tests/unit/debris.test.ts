@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { AIR_DENSITY, GRAVITY } from "../../src/config/atmosphere";
-import { DEBRIS, DEBRIS_KINDS, SPAWN_TABLE, sheet } from "../../src/config/debris";
+import { DEBRIS, DEBRIS_KINDS, LIGHT, SPAWN_TABLE, sheet, type LightKind } from "../../src/config/debris";
 import type { DebrisKind } from "../../src/config/debris";
 import { DebrisField } from "../../src/core/debris/field";
 import { liftForce, restingForces, snag, stepPiece, terminalSpeed, wakeIfForced } from "../../src/core/debris/piece";
@@ -13,7 +13,9 @@ import { panelCenter } from "../../src/core/damage/layout";
 import { PRESETS } from "../../src/config/presets";
 import { createSim } from "../../src/sim/loop";
 import { IMPACT } from "../../src/config/impacts";
-import { overSlab } from "../../src/core/impact/envelope";
+import { insideLocal, overSlab, toLocal } from "../../src/core/impact/envelope";
+import type { Building } from "../../src/core/damage/types";
+import type { Vec3 } from "../../src/core/math/vec";
 import { airDensity, windAloft, type AloftStorm } from "../../src/core/storm/aloft";
 import { STORM_MOTION } from "../../src/core/storm/structure";
 import { windAt } from "../../src/core/wind/windField";
@@ -663,5 +665,344 @@ describe("Spec 04 v3.0 — debris aloft", () => {
     expect(A.f.massUntracked).toBeGreaterThan(0);
     expect(A.back.length).toBeGreaterThan(0);
     expect(Math.abs(ledger(A.f) / A.f.massLofted - 1)).toBeLessThan(1e-9);
+  });
+});
+
+describe("Spec 04 v3.2 — paper and insulation", () => {
+  const storm = (o: Partial<AloftStorm> = {}): AloftStorm => ({
+    mx: 0, mz: 0, c: 1, s: 0, vx: 0, vz: 0, k: 1, meso: 0, wu: 0, ru: 3000, ue: 1600, un: -500, te: 0.29, tn: 0.13, zb: 1000,
+    tx: 0, tz: 0, tvx: 0, tvz: 0, rMax: 100, wCore: 0, b: 0, ...o,
+  });
+  /** A tornado at (x, z), R_max 100 m. */
+  const torAt = (x: number, z: number, o: Partial<Parameters<typeof baseState>[0]> = {}) => ({ ...baseState({ vMax: 50, rMax: 100, updraftMax: 30, ...o }), center: { x, z } });
+  /** In the pool, or released since its last step (joining it at its next). */
+  const lightOf = (f: DebrisField, kind?: string) => [...f.aloft, ...f.lightBorn].filter((p) => p.light && (!kind || p.kind === kind));
+  const massOf = (ps: readonly Piece[]) => ps.reduce((a, p) => a + p.def.mass * p.represents, 0);
+  const near = (...B: Building[]) => ({ near: () => B });
+  const uniform = (u: Vec3) => () => ({ ...u });
+  const lightLedger = (f: DebrisField) => f.massLight + f.massLightRested + f.massLightOffMap + f.massLightUntracked;
+  const inside = (b: Building, p: Piece) => insideLocal(b, toLocal(b, p.pos));
+
+  test("DEB-41: lifted roof sections and failed walls release their insulation and the house's paper as tracers of fixed mass, outside the opening; a collapsed bay none; none with lofting off", () => {
+    expect(terminalSpeed("paper")).toBeGreaterThan(1.2);
+    expect(terminalSpeed("paper")).toBeLessThan(1.6);
+    expect(terminalSpeed("insulation")).toBeGreaterThan(2.5);
+    expect(terminalSpeed("insulation")).toBeLessThan(3.3);
+    const b = exactHouse();
+    const f = new DebrisField(5);
+    f.aloftOn = true;
+    const spawned0 = f.massSpawned;
+    for (let i = 0; i < b.sections.length; i++) f.spawnFrom(b, hrec("roofDeck", i));
+    // every section lifted: the attic over the whole floor, and all the paper
+    const floor = b.width * b.depth;
+    const Q = LIGHT.quantum;
+    const emitted = (released: number, q: number) => q * Math.floor(released / q + 1e-12);
+    const close = (a: number, e: number) => expect(Math.abs(a - e)).toBeLessThanOrEqual(1e-9 * Math.max(1, e));
+    close(massOf(lightOf(f, "insulation")), emitted(LIGHT.attic * floor, Q.insulation));
+    close(massOf(lightOf(f, "paper")), emitted(LIGHT.paper * floor, Q.paper));
+    // then every wall: its batts; no more paper (all of it has gone)
+    const wallArea = b.panels.reduce((a, p) => a + p.len * b.wallHeight, 0);
+    for (let i = 0; i < b.panels.length; i++) f.spawnFrom(b, hrec("wallPanel", i));
+    close(massOf(lightOf(f, "insulation")), emitted(LIGHT.attic * floor + LIGHT.wall * wallArea, Q.insulation));
+    close(massOf(lightOf(f, "paper")), emitted(LIGHT.paper * floor, Q.paper));
+    close(f.massLightSpawned, massOf(lightOf(f)));
+    // emitted mass counts in massSpawned: against the same failures with lofting off
+    const base = new DebrisField(5);
+    const bb = exactHouse();
+    for (let i = 0; i < bb.sections.length; i++) base.spawnFrom(bb, hrec("roofDeck", i));
+    for (let i = 0; i < bb.panels.length; i++) base.spawnFrom(bb, hrec("wallPanel", i));
+    close(f.massSpawned - spawned0 - (base.massSpawned - spawned0), massOf(lightOf(f)));
+    for (const p of lightOf(f)) {
+      expect(p.represents).toBeCloseTo(Q[p.kind as "paper" | "insulation"] / p.def.mass, 9);
+      expect(inside(b, p)).toBe(false);
+      expect(Math.hypot(p.pos.x - b.x, p.pos.z - b.z)).toBeLessThan(Math.hypot(b.width, b.depth) / 2 + 1);
+      expect(p.fall).toBeGreaterThanOrEqual(0.7);
+      expect(p.fall).toBeLessThanOrEqual(1.5);
+    }
+    // a bay that collapses onto the slab: none
+    const f2 = new DebrisField(5);
+    f2.aloftOn = true;
+    const b2 = exactHouse();
+    for (let i = 0; i < b2.bays.length; i++) f2.spawnFrom(b2, { ...hrec("roofBay", i), sign: -1 });
+    expect(lightOf(f2).length).toBe(0);
+    // lofting off: none, and the same pieces as before
+    const f3 = new DebrisField(5);
+    const b3 = exactHouse();
+    for (let i = 0; i < b3.sections.length; i++) f3.spawnFrom(b3, hrec("roofDeck", i));
+    expect(lightOf(f3).length).toBe(0);
+    expect(f3.massLightSpawned).toBe(0);
+  });
+
+  test("DEB-42: a light piece is a tracer for its whole flight: windAt with the midpoint rule within 8·R_max, Euler beyond, winds aloft above the cloud base; lofted once in its own tally; never in the active pool", () => {
+    const S = storm();
+    const s = torAt(0, 0);
+    const vt = (p: Piece, y: number) => terminalSpeed(p) * p.fall! * Math.sqrt(AIR_DENSITY / airDensity(y));
+    const vel = (p: Piece, x: Vec3) => {
+      const w = windAt(x, s, "open");
+      return { x: w.x, y: w.y - vt(p, x.y), z: w.z };
+    };
+    const dt = 0.1;
+    const check = (a: Vec3, e: Vec3) => {
+      for (const k of ["x", "y", "z"] as const) expect(Math.abs(a[k] - e[k])).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(e[k])));
+    };
+    // near: the midpoint rule (the boundary layer's turbulence off: DEB-45)
+    const f = new DebrisField(8);
+    f.aloftOn = true;
+    f.dispersion = false;
+    const p = f.addLight("paper", { x: 150, y: 200, z: 40 }, 100, 0)!;
+    const x0 = { ...p.pos };
+    const v0 = vel(p, x0);
+    const xm = { x: x0.x + (dt / 2) * v0.x, y: x0.y + (dt / 2) * v0.y, z: x0.z + (dt / 2) * v0.z };
+    const vm = vel(p, xm);
+    f.stepAloft(dt, S, s, "open", dt);
+    check(p.pos, { x: x0.x + dt * vm.x, y: x0.y + dt * vm.y, z: x0.z + dt * vm.z });
+    // beyond 8·R_max: Euler
+    const q = f.addLight("insulation", { x: 1200, y: 300, z: -50 }, 100, dt)!;
+    const y0 = { ...q.pos };
+    const u0 = vel(q, y0);
+    f.stepAloft(dt, S, s, "open", 2 * dt);
+    check(q.pos, { x: y0.x + dt * u0.x, y: y0.y + dt * u0.y, z: y0.z + dt * u0.z });
+    // above the cloud base: the winds aloft
+    const r = f.addLight("paper", { x: 300, y: 1500, z: 0 }, 100, 2 * dt)!;
+    const z0 = { ...r.pos };
+    const wa = windAloft(S, z0.x, z0.y, z0.z, { x: 0, y: 0, z: 0 });
+    f.stepAloft(dt, S, s, "open", 3 * dt);
+    check(r.pos, { x: z0.x + dt * wa.x, y: z0.y + dt * (wa.y - vt(r, z0.y)), z: z0.z + dt * wa.z });
+    // lofted once, in its own tally, when it first passes the cloud base
+    const g = new DebrisField(8);
+    g.aloftOn = true;
+    g.dispersion = false;
+    const up = g.addLight("paper", { x: 0, y: 995, z: 0 }, 100, 0)!;
+    const lofted0 = g.stats.lofted;
+    g.stepAloft(dt, S, s, "open", dt, undefined, uniform({ x: 0, y: 200, z: 0 }));
+    expect(up.pos.y).toBeGreaterThan(S.zb);
+    expect(g.stats.lightLofted).toBe(1);
+    expect(g.massLightLofted).toBeCloseTo(up.def.mass * up.represents, 9);
+    expect(g.stats.lofted).toBe(lofted0);
+    for (let k = 0; k < 50; k++) g.stepAloft(dt, S, s, "open", (k + 2) * dt);
+    expect(g.stats.lightLofted).toBe(1);
+    expect(g.pieces.includes(up)).toBe(false);
+  });
+
+  test("DEB-43: no pass-through: light pieces blown at a house stop on its surface on the side they came from and are held; they pass through openings; released when the surface opens or the wind pulls them off; a shifting house carries them", () => {
+    const S = storm();
+    const s = torAt(-30, 0); // within 3·R_max: nothing comes to rest on the ground
+    const dt = 0.1;
+    const west = 2; // LOCAL_NORMALS[2] = −x
+    const shoot = (b: Building, seed: number, ys: [number, number], turbulence = false) => {
+      const f = new DebrisField(seed);
+      f.aloftOn = true;
+      f.dispersion = turbulence;
+      const rng = createRng(seed);
+      const P: Piece[] = [];
+      for (let i = 0; i < 300; i++)
+        P.push(f.addLight(i % 2 ? "paper" : "insulation", { x: -30, y: ys[0] + rng() * (ys[1] - ys[0]), z: (rng() - 0.5) * 9 }, 10, 0)!);
+      return { f, P };
+    };
+    // a closed house: never inside its solid, every step; held ones on the windward side
+    const b = exactHouse();
+    const { f, P } = shoot(b, 3, [0.5, 6.5]);
+    let held = 0;
+    for (let k = 0; k < 60; k++) {
+      f.stepAloft(dt, S, s, "open", (k + 1) * dt, near(b), uniform({ x: 25, y: 0, z: 0 }));
+      for (const p of P) expect(inside(b, p), `piece ${p.id} at step ${k}`).toBe(false);
+    }
+    for (const p of P) {
+      if (!p.held) continue;
+      held++;
+      expect(p.held.out).toBe(true);
+      expect(p.pos.x).toBeLessThan(b.x + b.width / 2 + 1);
+    }
+    expect(held).toBeGreaterThan(150);
+    // the wind turns round: pulled off the walls and the slab's side (a roof holds what lies on
+    // it until the wind lifts it more than it falls)
+    expect(P.filter((p) => p.held && p.held.plane <= 3).length).toBeGreaterThan(100);
+    f.stepAloft(dt, S, s, "open", 6.1, near(b), uniform({ x: -25, y: 0, z: 0 }));
+    expect(P.filter((p) => p.held && p.held.plane <= 3).length).toBe(0);
+    // a house that shifts carries what it holds
+    const c = exactHouse();
+    const one = shoot(c, 4, [1, 2.5]);
+    for (let k = 0; k < 20; k++) one.f.stepAloft(dt, S, s, "open", (k + 1) * dt, near(c), uniform({ x: 25, y: 0, z: 0 }));
+    const h = one.P.filter((p) => p.held);
+    expect(h.length).toBeGreaterThan(100);
+    const before = h.map((p) => ({ ...p.pos }));
+    c.shift = { x: 1, z: 0 };
+    one.f.stepAloft(dt, S, s, "open", 2.1, near(c), uniform({ x: 25, y: 0, z: 0 }));
+    h.forEach((p, i) => {
+      expect(p.held).toBeTruthy();
+      // the house moved off its slab: what it holds goes with it; what the slab holds stays
+      expect(p.pos.x - before[i]!.x).toBeCloseTo(p.held!.slab ? 0 : 1, 9);
+    });
+    // its west wall fails: those on it go in through the opening, and are held inside, on the far wall
+    const onWall = h.filter((p) => !p.held!.slab && p.held!.plane === west);
+    expect(onWall.length).toBeGreaterThan(50);
+    c.panels.forEach((p, i) => {
+      if (p.face === west) p.failed = hrec("wallPanel", i);
+    });
+    for (let k = 0; k < 30; k++) one.f.stepAloft(dt, S, s, "open", 2.2 + k * dt, near(c), uniform({ x: 25, y: 0, z: 0 }));
+    for (const p of onWall) {
+      expect(p.held, `piece ${p.id}`).toBeTruthy();
+      expect(p.held!.out).toBe(false);
+      // inside the shifted house, on its far (east) wall
+      expect(p.pos.x).toBeLessThan(c.x + 1 + c.width / 2);
+      expect(p.pos.x).toBeGreaterThan(c.x + 1 + c.width / 2 - 0.1);
+      expect(inside(c, p)).toBe(true);
+    }
+  });
+
+  test("DEB-44: at the ground light debris moves with the wind within 3·R_max and rests after a seeded slide beyond (at once in a light wind), joining the debris field, as held pieces do; the light ledger balances; the pool holds at most its cap; determinism", () => {
+    const S = storm();
+    const dt = 0.1;
+    // within 3·R_max: it moves along the ground and never rests (turbulence off: DEB-45)
+    const f = new DebrisField(6);
+    f.aloftOn = true;
+    f.dispersion = false;
+    const p = f.addLight("paper", { x: 0, y: 0.05, z: 0 }, 10, 0)!;
+    for (let k = 0; k < 10; k++) f.stepAloft(dt, S, torAt(p.pos.x, 0), "open", (k + 1) * dt, undefined, uniform({ x: 20, y: 0, z: 0 }));
+    expect(p.pos.x).toBeCloseTo(20, 6);
+    expect(p.pos.y).toBeLessThan(0.5);
+    expect(f.settled.includes(p)).toBe(false);
+    // beyond: rests after its slide; the mean slide is the terrain's snag distance
+    const g = new DebrisField(7);
+    g.aloftOn = true;
+    g.dispersion = false;
+    const far = torAt(50000, 0);
+    const P: Piece[] = [];
+    for (let i = 0; i < 400; i++) P.push(g.addLight(i % 2 ? "paper" : "insulation", { x: 0, y: 0.05, z: i }, 10, 0)!);
+    for (let k = 0; k < 600 && (g.aloft.length || g.lightBorn.length); k++) g.stepAloft(dt, S, far, "open", (k + 1) * dt, undefined, uniform({ x: 20, y: 0, z: 0 }));
+    expect(g.aloft.length).toBe(0);
+    for (const q of P) {
+      expect(q.resting).toBe(true);
+      expect(g.settled.includes(q)).toBe(true);
+    }
+    const mean = P.reduce((a, q) => a + q.pos.x, 0) / P.length;
+    expect(mean / DEBRIS.snagDistance.open).toBeGreaterThan(0.85);
+    expect(mean / DEBRIS.snagDistance.open).toBeLessThan(1.15);
+    // a light wind: at once
+    const h = new DebrisField(7);
+    h.aloftOn = true;
+    h.dispersion = false;
+    const still = h.addLight("insulation", { x: 0, y: 0.05, z: 0 }, 10, 0)!;
+    h.stepAloft(dt, S, far, "open", dt, undefined, uniform({ x: 2, y: 0, z: 0 }));
+    expect(still.resting).toBe(true);
+    expect(still.pos.x).toBe(0);
+    // a held piece joins the field once the tornado is beyond 3·R_max
+    const b = exactHouse();
+    const k = new DebrisField(9);
+    k.aloftOn = true;
+    k.dispersion = false;
+    const w = k.addLight("paper", { x: -12, y: 1.5, z: 0 }, 10, 0)!;
+    for (let i = 0; i < 10; i++) k.stepAloft(dt, S, torAt(-20, 0), "open", (i + 1) * dt, near(b), uniform({ x: 25, y: 0, z: 0 }));
+    expect(w.held).toBeTruthy();
+    k.stepAloft(dt, S, far, "open", 1.1, near(b), uniform({ x: 25, y: 0, z: 0 }));
+    expect(k.settled.includes(w)).toBe(true);
+    // the ledger, over pieces flying, held, resting, off the map and untracked
+    const run = () => {
+      const m = new DebrisField(11);
+      m.aloftOn = true;
+      m.lightCap = 40;
+      for (let i = 0; i < 50; i++) m.addLight(i % 2 ? "paper" : "insulation", { x: i < 10 ? 5995 : -14 + (i % 7), y: 0.3 + (i % 5), z: (i % 9) - 4 }, 10 + i, 0);
+      for (let i = 0; i < 40; i++) m.stepAloft(dt, S, torAt(i < 20 ? -10 : 50000, 0), "open", (i + 1) * dt, near(b), uniform({ x: 25, y: 0.5, z: 0 }));
+      return m;
+    };
+    const m = run();
+    expect(lightOf(m).length).toBeLessThanOrEqual(40);
+    expect(m.massLightUntracked).toBeGreaterThan(0);
+    expect(m.massLightOffMap).toBeGreaterThan(0);
+    expect(m.massLightRested).toBeGreaterThan(0);
+    expect(Math.abs(lightLedger(m) - m.massLightSpawned)).toBeLessThanOrEqual(1e-9 * m.massLightSpawned);
+    const view = (x: DebrisField) => JSON.stringify([x.aloft.map((q) => [q.id, q.pos]), x.settled.map((q) => [q.id, q.pos])]);
+    expect(view(run())).toBe(view(m));
+  });
+
+  test("DEB-45: below the cloud base turbulence suspends light debris: paper holds its Rouse profile, insulation sits lower, a piece falling faster than u* stays at the ground; no piece ever inside a house; determinism", () => {
+    const h = 200;
+    const S = storm({ zb: h });
+    const s = torAt(0, 0, { rMax: 5000 }); // within 3·R_max everywhere: the ground reflects
+    const dt = 0.1;
+    // 40 m/s at 10 m over suburban ground (β 0.22, z₀ 0.3 m), blowing back toward x = 0 so the
+    // pieces stay on the map; no updraft
+    const beta = 0.22;
+    const wind = (U10: number) => (x: Vec3) => ({ x: (x.x > 0 ? -1 : 1) * U10 * Math.pow(Math.max(x.y, 0.1) / 10, beta), y: 0, z: 0 });
+    const ustar = (U10: number) => (0.4 * U10) / Math.log(10 / 0.3);
+    // the steady profile for K = κu*z(1 − z/h)²: c(z) ∝ ((h − z)/z)^P · exp(−P·h/(h − z))
+    const c = (z: number, P: number) => Math.pow((h - z) / z, P) * Math.exp((-P * h) / (h - z));
+    const integral = (a: number, b: number, P: number) => {
+      let sum = 0;
+      for (let i = 0; i < 200; i++) sum += c(a + ((i + 0.5) * (b - a)) / 200, P);
+      return (sum * (b - a)) / 200;
+    };
+    const run = (kind: LightKind, U10: number, n: number, seed: number, T: number, from: number) => {
+      const f = new DebrisField(seed);
+      f.aloftOn = true;
+      const P = (terminalSpeed(kind) * Math.sqrt(AIR_DENSITY / airDensity(40))) / (0.4 * ustar(U10));
+      // start on the steady profile (inverse CDF on a table), so the test is of its steadiness
+      const zs = Array.from({ length: 2000 }, (_, i) => 0.05 + ((i + 0.5) * (h - 0.1)) / 2000);
+      const cdf: number[] = [];
+      let acc = 0;
+      for (const z of zs) cdf.push((acc += c(z, P)));
+      const rng = createRng(seed);
+      const P0: Piece[] = [];
+      for (let i = 0; i < n; i++) {
+        const u = rng() * acc;
+        let k = 0;
+        while (cdf[k]! < u) k++;
+        const q = f.addLight(kind, { x: (rng() - 0.5) * 8, y: zs[k]!, z: 0 }, 10, 0)!;
+        q.fall = 1;
+        P0.push(q);
+      }
+      let lo = 0;
+      let hi = 0;
+      let mean = 0;
+      let samples = 0;
+      for (let k = 0; k < T / dt; k++) {
+        f.stepAloft(dt, S, s, "suburban", (k + 1) * dt, undefined, wind(U10));
+        if ((k + 1) * dt >= from && k % 10 === 0) {
+          for (const q of P0) {
+            if (q.pos.y >= 15 && q.pos.y < 25) lo++;
+            if (q.pos.y >= 75 && q.pos.y < 85) hi++;
+            mean += q.pos.y;
+          }
+          samples += P0.length;
+        }
+      }
+      return { f, P0, P, ratio: lo / hi, expected: integral(15, 25, P) / integral(75, 85, P), mean: mean / samples };
+    };
+    const paper = run("paper", 40, 2000, 21, 150, 50);
+    expect(paper.P).toBeLessThan(1);
+    expect(Math.abs(paper.ratio / paper.expected - 1)).toBeLessThan(0.25);
+    for (const q of paper.P0) expect(q.pos.y).toBeLessThan(h);
+    // insulation: a larger Rouse number, lower in the layer (on the same start as paper's)
+    const ins = run("insulation", 40, 600, 22, 60, 30);
+    expect(ins.P).toBeGreaterThan(paper.P);
+    expect(ins.mean).toBeLessThan(paper.mean);
+    // u* (1.15 m/s at 10 m/s) under insulation's falling speed: it stays at the ground
+    const g = new DebrisField(23);
+    g.aloftOn = true;
+    const low: Piece[] = [];
+    for (let i = 0; i < 100; i++) {
+      const q = g.addLight("insulation", { x: i * 0.1, y: 0.05, z: 0 }, 10, 0)!;
+      q.fall = 1;
+      low.push(q);
+    }
+    expect(ustar(10)).toBeLessThan(terminalSpeed("insulation"));
+    for (let k = 0; k < 300; k++) g.stepAloft(dt, S, s, "suburban", (k + 1) * dt, undefined, wind(10));
+    for (const q of low) expect(q.pos.y).toBeLessThan(1);
+    // blown at a house with turbulence on: never inside it
+    const b = exactHouse();
+    const tor = torAt(-30, 0, { rMax: 100 });
+    const m = new DebrisField(24);
+    m.aloftOn = true;
+    const rng = createRng(24);
+    const Q: Piece[] = [];
+    for (let i = 0; i < 300; i++) Q.push(m.addLight(i % 2 ? "paper" : "insulation", { x: -30, y: 0.3 + rng() * 6, z: (rng() - 0.5) * 9 }, 10, 0)!);
+    for (let k = 0; k < 60; k++) {
+      m.stepAloft(dt, S, tor, "open", (k + 1) * dt, near(b), uniform({ x: 25, y: 0, z: 0 }));
+      for (const q of Q) expect(inside(b, q), `piece ${q.id} at step ${k}`).toBe(false);
+    }
+    expect(Q.filter((q) => q.held).length).toBeGreaterThan(50);
+    // determinism
+    const again = run("insulation", 40, 600, 22, 60, 30);
+    expect(again.P0.map((q) => [q.pos.x, q.pos.y, q.pos.z])).toEqual(ins.P0.map((q) => [q.pos.x, q.pos.y, q.pos.z]));
   });
 });

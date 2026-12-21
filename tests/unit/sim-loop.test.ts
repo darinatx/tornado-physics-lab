@@ -272,6 +272,8 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
               put = true;
               const c = s.snapshot.tornado.center;
               for (let i = 0; i < 30; i++) f.launch(i % 2 ? "siding" : "shingle", { x: c.x + 10 * i, y: s.params.cloudBase + 5, z: c.z - 5 * i }, { x: 0, y: 5, z: 0 }, [0, 0, 0, 1], t, 4, -1);
+              // and paper and insulation (v1.16)
+              for (let i = 0; i < 10; i++) f.addLight(i % 2 ? "paper" : "insulation", { x: c.x + 30 * i, y: 20 + 50 * i, z: c.z + 40 }, 50, t);
             },
           },
         },
@@ -289,7 +291,8 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     expect(sim.debris.aloft.length).toBeGreaterThan(10);
     expect(mirror.aloftVersion).toBe(sim.aloftVersion);
     expect(mirror.debris.aloft.map(view)).toEqual(sim.debris.aloft.map(view));
-    for (const k of ["massLofted", "massAloft", "massReturned", "massOffMapAloft", "massUntracked"] as const) expect(mirror.debris[k]).toBe(sim.debris[k]);
+    for (const k of ["massLofted", "massAloft", "massReturned", "massOffMapAloft", "massUntracked", "massLight", "massLightSpawned", "massLightLofted", "massLightRested", "massLightOffMap", "massLightUntracked"] as const) expect(mirror.debris[k]).toBe(sim.debris[k]);
+    expect(sim.debris.aloft.some((p) => p.light)).toBe(true);
     expect(mirror.snapshot.debris).toEqual(sim.snapshot.debris);
     sim.dispose();
   });

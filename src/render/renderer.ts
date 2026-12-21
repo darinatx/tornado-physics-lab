@@ -13,7 +13,7 @@ import { installGpuTally } from "./gpuTally";
 import type { QualitySettings } from "./quality";
 import type { Building } from "../core/damage/types";
 import type { Piece } from "../core/debris/piece";
-import { ALOFT, DEBRIS } from "../config/debris";
+import { ALOFT, DEBRIS, LIGHT } from "../config/debris";
 import type { Vec3 } from "../core/math/vec";
 import type { SimSnapshot } from "../sim/types";
 import { computeArrowField, createArrowField } from "./arrowField";
@@ -202,7 +202,7 @@ export function createRenderer(
   let debrisScale = 1;
   scene.add(debris.mesh);
   // Debris aloft (Spec 06 v1.31): its own layer, rewritten when the sim steps it (every 0.1 s).
-  const aloftLayer = createAloftLayer(ALOFT.cap);
+  const aloftLayer = createAloftLayer(ALOFT.cap + LIGHT.cap);
   scene.add(aloftLayer.mesh);
 
   // R_max ring.

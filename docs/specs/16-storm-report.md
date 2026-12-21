@@ -1,6 +1,6 @@
 # Spec 16 — Storm Report
 
-Status: Approved (v1.15) — Phase 8; v1.12–v1.15 Phase 12. Requested by the user 2026-11-26.
+Status: Approved (v1.16) — Phase 8; v1.12–v1.16 Phase 12. Requested by the user 2026-11-26.
 
 ## Purpose
 
@@ -304,6 +304,11 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 - **REP-22** *(v1.14)*: With suction vortices, each swath cell holds its peak of the 10 m wind
   over every damage step within 0.5 % (never above it), and `windBound` holds the wind round the
   ring for N = 2–6 and the presets' sizes.
+- **REP-24** *(v1.16)*: Paper and insulation (Spec 04 v3.2) are tallied apart in the engineering
+  assessment, by kind: objects and mass released; lofted into the storm and the highest any
+  reached; resting (where their mass's centre lies from the town centre, and the farthest from
+  its house); held on houses; still flying; carried off the map. Each equals Spec 04's light
+  ledger (±1e-9 relative); REP-20's lofted tally doesn't count them.
 - **REP-23** *(v1.15)*: Widths read as surveys give them: yards (to the nearest 10, with thousands
   separators) with metres, and from half a mile also miles and kilometres to two decimals; the
   summary block and the narrative give the same text.
@@ -426,6 +431,9 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 
 ## Changelog
 
+- v1.16 (2026-12-20, Phase 12 slice D2): paper and insulation tallied apart (REP-24), since a
+  piece of paper standing for 2,000 sheets would swamp the lofted tally's objects and its
+  "farthest". Approved.
 - v1.15 (2026-12-20, Phase 12): widths from half a mile also in miles and kilometres; the summary
   block and the narrative share one width text, with thousands separators (REP-23). Approved.
 

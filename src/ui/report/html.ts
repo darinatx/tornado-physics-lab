@@ -343,6 +343,25 @@ function loftedFacts(L: Report["debris"]["lofted"]): [string, string][] {
   return out;
 }
 
+/** Spec 16 v1.16 (REP-24): paper and insulation, by kind. */
+function lightFacts(L: Report["debris"]["light"]): [string, string][] {
+  if (!L) return [];
+  const sh = (s: { real: number; mass: number }) => `${n0(s.real)} objects, ${n0(s.mass)} kg`;
+  return [L.total, ...L.kinds].map((k) => {
+    const parts = [`released ${sh(k.released)}`];
+    if (k.lofted.pieces) parts.push(`lofted ${sh(k.lofted)}, the highest to ${n0(Math.round(k.lofted.highest / 10) * 10)} m`);
+    if (k.resting.pieces)
+      parts.push(
+        `on the ground ${sh(k.resting)}${k.resting.centre ? `, centred ${placeText(k.resting.centre)}` : ""}${k.resting.farthest ? `, the farthest ${distText(k.resting.farthest.distance)} ${k.resting.farthest.compass} of where it was released` : ""}`,
+      );
+    if (k.held.pieces) parts.push(`caught on houses ${sh(k.held)}`);
+    if (k.flying.pieces) parts.push(`still in the air ${sh(k.flying)}`);
+    if (k.offMap.pieces) parts.push(`carried off the map ${sh(k.offMap)}`);
+    if (k.untracked.pieces) parts.push(`not followed ${sh(k.untracked)}`);
+    return [k === L.total ? "Paper and insulation" : `  ${k.kind}`, parts.join("; ")] as [string, string];
+  });
+}
+
 function debrisHtml(r: Report): string {
   const d = r.debris;
   const kinds = `<table class="rp-table rp-small"><thead><tr><th>Kind</th><th>Pieces</th><th>Mass (kg)</th></tr></thead><tbody>${d.byKind
@@ -358,6 +377,7 @@ function debrisHtml(r: Report): string {
     ["Lofted into the storm", `${n0(d.loftedMass)} kg`],
     ["Heaviest piece lofted", d.heaviestLofted ? `${d.heaviestLofted.kind}, ${f1(d.heaviestLofted.mass)} kg` : "none"],
     ...loftedFacts(d.lofted),
+    ...lightFacts(d.light),
     ["Farthest travel", d.farthest ? `${distText(d.farthest.distance)}: ${d.farthest.kind}, ${f1(d.farthest.mass)} kg` : "none landed"],
     ["Impacts on houses", `${n0(d.impactsTotal)} (every contact the impact model resolved, including glancing and repeated ones)`],
     ["Houses damaged by debris alone", n0(d.debrisOnly)],

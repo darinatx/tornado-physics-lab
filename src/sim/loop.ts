@@ -104,6 +104,7 @@ export interface Sim {
   readonly debris: Pick<
     DebrisField,
     "pieces" | "stats" | "cap" | "settled" | "settledDropped" | "settledVersion" | "massSpawned" | "massLofted" | "massSkipped" | "massSwept" | "massLeftMap" | "massBySource" | "aloft" | "massAloft" | "massReturned" | "massOffMapAloft" | "massUntracked"
+    | "massLight" | "massLightSpawned" | "massLightLofted" | "massLightRested" | "massLightOffMap" | "massLightUntracked"
   >;
   /** Spec 04 v3.0: bumped each time the aloft pool steps (the mirror sends it then). */
   readonly aloftVersion: number;
@@ -305,6 +306,9 @@ export function createSim(
     },
     debrisAloft: (...a) => {
       for (const o of observers) o.debrisAloft?.(...a);
+    },
+    debrisLight: (...a) => {
+      for (const o of observers) o.debrisLight?.(...a);
     },
     step: () => {
       for (const o of observers) o.step?.();
@@ -860,6 +864,9 @@ export function createSim(
     debris.aloftOn = lofting;
     debris.onAloft = (p, why) => {
       if (observers.size) taps.debrisAloft?.(p, why, stepCount * dt);
+    };
+    debris.onLight = (p, why) => {
+      if (observers.size) taps.debrisLight?.(p, why, stepCount * dt);
     };
     debrisSteps = 0;
     aloftVersion++;

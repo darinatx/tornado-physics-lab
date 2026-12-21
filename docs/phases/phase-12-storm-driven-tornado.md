@@ -31,16 +31,18 @@ violent tornado's debris signature on the radar grows and spreads as real ones d
 - [11 — Storm structure](../specs/11-storm-structure.md) v2.0: the storm steers the tornado
   (STORM-20 to STORM-23, STORM-12); storm winds at the ground with the RFD surge (STORM-24,
   STORM-25, STORM-27); winds aloft (STORM-26)
-- [04 — Debris](../specs/04-debris.md) v3.0: the aloft pool (DEB-09, DEB-36 to DEB-40, DEB-16)
-- [20 — Radar](../specs/20-radar.md) v1.5: the debris signature with lofted debris (RADAR-13)
+- [04 — Debris](../specs/04-debris.md) v3.0–v3.2: the aloft pool (DEB-09, DEB-36 to DEB-40,
+  DEB-16); paper and insulation (DEB-41 to DEB-45)
+- [20 — Radar](../specs/20-radar.md) v1.5–v1.7: the debris signature with lofted debris
+  (RADAR-13); paper and insulation (RADAR-14)
 - [06 — Rendering](../specs/06-rendering.md) v1.24: suction-vortex tubes, debris aloft (REND-20, REND-21);
   the tornado's look before slice D: the inflow's condensation level, smooth tip, dust sheath,
   trailing tubes (REND-22 to REND-25)
 - [07 — Instruments](../specs/07-instruments.md) v1.22: Direction = storm motion, Turn rate
   removed, probe readouts (INST-21, INST-22)
 - [08 — Sim loop](../specs/08-sim-loop.md) v1.12: the storm in the sim, track modes (SIM-15, SIM-16)
-- [16 — Storm report](../specs/16-storm-report.md) v1.12: RFD damage apart, lofted debris tally,
-  the steered track (REP-19 to REP-21)
+- [16 — Storm report](../specs/16-storm-report.md) v1.12–v1.16: RFD damage apart, lofted debris
+  tally, the steered track (REP-19 to REP-21); paper and insulation (REP-24)
 - [18 — Benchmark](../specs/18-benchmark.md) v1.5: scenes unchanged; storm winds and lofting on;
   both scenes' tornadoes are multi-vortex, so they measure its cost
 
@@ -63,6 +65,9 @@ violent tornado's debris signature on the radar grows and spreads as real ones d
   STORM-26); drawing aloft and fallout (REND-21); the radar's signature (RADAR-13, BL-038); the
   report's tally (REP-20). Demo: EF4 pass, the radar's CC and reflectivity at 50 and 95 km, debris
   raining out ahead of the storm.
+- **D2 — Paper and insulation (the user's choice, 2026-12-20):** the lightest debris as tracers
+  from the house (DEB-41 to DEB-45), held at houses, in the radar (RADAR-14), the report (REP-24)
+  and the readout (INST-10). Demo: with slice D's.
 - **P — Profiling:** profile the bench scenes and the browser frame with the phase's work in;
   cheap large wins in the slice, the rest to the backlog (`perf`). Before/after numbers below.
 - **E — Validation and demo:** STORM-27, WIND-31, DEB-40, RADAR-13 and the regression passes;
@@ -84,6 +89,7 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 - [x] Slice C: WIND-25 to WIND-29, WIND-32, REND-20, INST-22's vortex part, REP-22, TREE-10 and TERR-15 with vortices, TERR-26 pass (2026-12-18); demo reviewed (user, 2026-12-20)
 - [x] The tornado's look (user's request before slice D): REND-20 to REND-29, WIND-12 and WIND-33 pass (2026-12-19); demo reviewed (user, 2026-12-20)
 - [ ] Slice D: DEB-09, DEB-36 to DEB-39, STORM-26, REND-21, RADAR-13, REP-20 pass; demo reviewed
+- [ ] Slice D2: DEB-41 to DEB-45, RADAR-14, REP-24, INST-10 (v1.27) pass; demo reviewed with slice D's
 - [ ] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
       accepted by the user
 - [ ] Profiling slice done, before/after recorded
@@ -654,6 +660,74 @@ doesn't apply; the user asked for no long benchmark runs.
   4 ms. Against the saved baseline (b1a75b3, ef4-town 7.40 ms) nothing flags; detail-core's
   detail zone is 2.7× its budget at the base too (unchanged by this slice). The spec's estimate
   was under 0.1 ms per step averaged; measured +0.04 ms on ef4-town.
+
+### Slice D2 — paper and insulation (2026-12-20)
+
+- **Why:** the user asked, at slice D's demo, what happens to a house's paper and insulation.
+  They're what violent tornadoes loft highest and carry farthest (the 27 April 2011 outbreak's
+  recovered debris was mostly paper and photographs, much of it tens to hundreds of kilometres
+  away: Knox et al. 2013), and slice D had no debris kind light enough.
+- **What it does (Spec 04 v3.2, DEB-41 to DEB-45):** two kinds, a letter sheet (5 g, falls at
+  ~1.4 m/s) and a fiberglass tuft (1 g, ~2.9 m/s), each piece's falling speed × a seeded
+  0.7–1.5. A lifted roof section lets out the attic insulation over its floor (3 kg/m², Spec 09's
+  ceiling load) and the house's loose paper there (0.15 kg/m²); a failed wall panel its batts
+  (0.85 kg/m²) and the paper of a 3 m strip behind it; a bay that collapses buries its attic. A
+  house's paper goes once (0.15 kg/m² of its floor in all). Releases are emitted as tracers of
+  fixed mass (insulation 100 kg, paper 10 kg; a destroyed house ~5 and ~3), 0.5 m outside the
+  opening; what's short of a quantum waits for the house's next release.
+- **Tracers all the way:** a light piece lives in slice D's tracer pool from release on, never in
+  the full model (its response time is a few tracer steps): the storm's winds aloft at or above the
+  cloud base, `windAt` below, with the midpoint rule within 8·R_max (an Euler step there spirals a
+  tracer outward, by a third per orbit in a 50 m vortex). Counted lofted once, in its own tally.
+- **No pass-through:** a step that would cross a standing wall, roof or slab side stops 2 cm off
+  it and the piece is held there, as paper and insulation plaster against walls and catch on
+  roofs. Openings let it through, so it can blow into a house and be held inside its far wall.
+  It's released when the surface opens or its motion (the wind less its fall) pulls it off, and it
+  moves with a house that shifts. Tested by blowing 300 pieces at a house: none ever inside it.
+- **Ground:** beyond 3·R_max of the tornado it rests after a seeded slide (the terrain's snag
+  distance), at once under 3 m/s, and joins the permanent debris field; held pieces join it once
+  the tornado is past.
+- **Turbulence, found in the app (DEB-45):** as first built, a tracer near the ground had nothing
+  to lift it: in the EF4 wedge's pass, at 208 s, 1,142 of the 1,398 light tracers in the pool
+  sat at ground level against slab curbs, 289 were in the air and 20 of ~2,900 had been lofted.
+  Real paper and insulation fall more slowly than tornadic winds' friction velocity (u* ≈ 3–5 m/s
+  at 40–50 m/s), so the boundary layer's turbulence keeps them suspended (Rouse number below
+  1–2). Added below the cloud base: the random-displacement model, `Δz = K′Δt + √(2KΔt)·ξ` with
+  `K = κu*z(1 − z/h)²`, h the cloud base and u* by the log law from the wind at the piece; near
+  the tornado the ground reflects a piece where u* beats its falling speed (Bagnold's criterion).
+  Its test holds paper on the analytic steady profile: the 20 m / 80 m concentration ratio 5.94
+  against 5.99 (P = 0.76); insulation (P = 1.57) sits at a mean 1.9 m against paper's 19.7 m.
+- **In the app (EF4 violent wedge, Classic mature storm), with turbulence:** at 207 s, 2,375
+  light tracers in the pool (156 t released): 1,548 in the air (944 above 300 m), 827 caught on
+  houses, 467 resting; 515 lofted (22 t), the highest at 3,375 m. By 249 s: 205 t released, 876
+  lofted (38 t), the highest 4,251 m, 933 resting. The readout read "paper and insulation: 1,508
+  in the air". The page was again throttled to a frame a second (no fps reading); driven by a
+  timer with the core in town (221–249 s) the sim kept 1.84× real time against 4×, which is what
+  the bench's ~6.3 ms per step there allows.
+- **Its own ledger and stream:** released = in the air + held + resting + off the map + untracked
+  (up to 4,000 light pieces besides the 4,000 lofted). Its own random stream and ids, so the rest
+  of the debris is bitwise the same with it or without it: REP-20 first failed with 48 lofted
+  pieces against its 46, because light pieces taking ids from the shared counter shifted other
+  pieces' half-rate steps (their phase is the id's parity).
+- **The mirror (SIM-11, Spec 08 v1.16):** a light piece released between the pool's steps first
+  went straight into the pool, so the worker's view (sent when the pool steps) was a piece short.
+  Released pieces now join the pool at its next step (≤ 0.1 s), still counted in the air.
+- **Radar (RADAR-14, Spec 20 v1.7):** dry paper and fiberglass barely reflect at S band: one sheet
+  or tuft is under 1e-6 m², a whole tracer (2,000 sheets, 100,000 tufts) less than one shingle.
+  The signature doesn't grow taller from them; wet paper would reflect ~150× more (not modelled).
+- **Report (REP-24) and readout (INST-10 v1.27):** the report's debris facts add a "Paper and
+  insulation" row, in all and by kind: released, lofted and the highest, on the ground (centre,
+  farthest from where it was released), caught on houses, still in the air, off the map. The
+  readout adds "paper and insulation: N in the air".
+- **Drawn (REND-21, Spec 06 v1.32):** with the aloft pieces, off-white sheets and pink tufts; the
+  layer holds the whole pool (8,000).
+- **Cost:** `bench:ab` against 2c44247 (slice D), before the turbulence (3 interleaved runs, load
+  1.3–3.6): ef4-town 6.32 against 6.15 ms per step (+3%; debris 1.62 against 1.49, +9%),
+  detail-core 15.84 against 15.75 (+1%). With the turbulence, ef4-town alone (2 runs, load
+  2.0–5.3): 6.29 against 6.15 (+2%; debris 1.62 against 1.49). Nothing over 10%; the sim section
+  3.95 of Spec 18's 4 ms; detail-core's detail zone 2.7× its budget at the base too (unchanged).
+  The spec's estimate was ≤ 0.1 ms per step; measured +0.13 ms on the debris section (Spec 04's
+  Cost now says so).
 
 ## Retro and simplifications
 

@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.31) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.32) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -302,8 +302,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   between, as soft as its share inside the funnel. So a vortex's tube lowers toward the ground
   as it strengthens and draws back up as it decays, the tip where its own deficit no longer
   makes up the parent's shortfall.
-- **REND-21** *(v1.22, Phase 12)*: Lofted debris is drawn at any height: aloft pieces (Spec 04
-  v3.0) above the cloud base are drawn like flying ones and hidden by the cloud in front of them
+- **REND-21** *(v1.22, Phase 12; v1.32)*: Lofted debris is drawn at any height: aloft pieces (Spec 04
+  v3.0) and paper and insulation (v3.2: off-white sheets, pink tufts) are drawn like flying ones and hidden by the cloud in front of them
   (the storm volume's depth test), and light debris falling out downstream is visible below the
   base. Pieces carried off the map are no longer drawn.
 - **REND-27** *(v1.26)*: The debris column's top is 0.12·R_max + (meet − 0.12·R_max)·strength,
@@ -523,6 +523,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.32 (2026-12-20, Phase 12 slice D2): paper and insulation (Spec 04 v3.2) drawn by the aloft
+  layer, which holds the whole tracer pool (8,000), off-white and pink; at rest, by the debris
+  field's layer (REND-21). Approved.
 - v1.31 (2026-12-20, Phase 12 slice D, building it): pieces aloft drawn by their own instanced
   layer, rewritten when the sim steps them (every 0.1 s), under the flying-debris toggle (Flying
   debris; REND-21 unchanged). Approved.

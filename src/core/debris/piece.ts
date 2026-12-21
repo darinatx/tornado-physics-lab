@@ -77,6 +77,24 @@ export interface Piece {
   lofted?: boolean;
   /** Came back from the aloft pool into the active pool (Spec 04 v3.0). */
   rejoined?: boolean;
+  /** Light debris (Spec 04 v3.2): a tracer in the aloft pool from its release on. */
+  light?: boolean;
+  /** Its falling-speed factor (light debris: 0.7–1.5, seeded). */
+  fall?: number;
+  /** Held at a house's surface (light debris): the house, envelope or slab, the plane, the point
+   *  in the house's (or slab's) frame, the plane's local outward normal, and which side it is on. */
+  held?: LightHold;
+  /** Slide left before it rests (m; light debris on the ground beyond 3·R_max). */
+  slide?: number;
+}
+
+export interface LightHold {
+  b: import("../damage/types").Building;
+  slab: boolean;
+  plane: number;
+  local: Vec3;
+  normal: Vec3;
+  out: boolean;
 }
 
 export function terminalSpeed(kindOrPiece: DebrisKind | Piece): number {

@@ -36,12 +36,13 @@ describe("validation — debris field", () => {
     const d = sim.debris;
     const onMap = [...d.settled.filter((p) => !p.hidden), ...d.pieces].reduce((a, p) => a + p.def.mass * p.represents, 0);
     // Spec 04 v3.1: lofted = aloft + returned (now on the map) + off the map aloft + untracked
-    const ledger = onMap + d.massAloft + d.massOffMapAloft + d.massUntracked + d.massSkipped + d.massSwept + d.massLeftMap;
+    const ledger = onMap + d.massAloft + d.massOffMapAloft + d.massUntracked + d.massSkipped + d.massSwept + d.massLeftMap + d.massLight + d.massLightOffMap + d.massLightUntracked;
     expect(Math.abs(ledger / d.massSpawned - 1)).toBeLessThan(0.01);
     const destroyed = sim.world.buildings.filter((b) => b.dod >= 7);
     const near = new Map<number, number>();
     const byId = new Map(sim.world.buildings.map((b) => [b.id, b]));
-    for (const p of [...d.settled.filter((q) => !q.hidden), ...d.pieces]) {
+    // (paper and insulation, Spec 04 v3.2, have their own ledger, not massBySource)
+    for (const p of [...d.settled.filter((q) => !q.hidden && !q.light), ...d.pieces]) {
       const b = byId.get(p.sourceId)!;
       if (Math.hypot(p.pos.x - b.x, p.pos.z - b.z) < 50) near.set(b.id, (near.get(b.id) ?? 0) + p.def.mass * p.represents);
     }

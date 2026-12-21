@@ -1009,3 +1009,30 @@ describe("Spec 16 v1.12 — lofted debris in the report", () => {
     for (const t of ["Lofted, all told", "Still aloft at the end", "Fell back out of the storm", "Carried off the map aloft"]) expect(html).toContain(t);
   }, 120_000);
 });
+
+describe("Spec 16 v1.16 — paper and insulation in the report", () => {
+  test("REP-24: paper and insulation are tallied apart, by kind: released, lofted and the highest, resting (where, the farthest), held, flying, off the map; each equals Spec 04's light ledger; REP-20's tally leaves them out", () => {
+    const sim = createSim({ ...PASS_CFG, lofting: true }, 11, PASS);
+    const rec = new StormRecorder(sim);
+    while (sim.time < 45 - 1e-9) sim.advance(0.25);
+    const record = rec.record();
+    const R = buildReport(record, buildSurvey(record), { preliminary: false });
+    const L = R.debris.light!;
+    const led = record.debris.light!;
+    const close = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(b)));
+    expect(L.total.released.pieces).toBeGreaterThan(0);
+    close(L.total.released.mass, led.spawned);
+    close(L.total.lofted.mass, led.lofted);
+    close(L.total.resting.mass, led.rested);
+    close(L.total.held.mass + L.total.flying.mass, led.air);
+    close(L.total.offMap.mass, led.offMap);
+    close(L.total.untracked.mass, led.untracked);
+    close(L.total.released.mass, L.total.resting.mass + L.total.held.mass + L.total.flying.mass + L.total.offMap.mass + L.total.untracked.mass);
+    expect(L.kinds.map((k) => k.kind).sort()).toEqual(["Insulation", "Paper"]);
+    for (const k of L.kinds) close(k.released.mass, k.resting.mass + k.held.mass + k.flying.mass + k.offMap.mass + k.untracked.mass);
+    if (L.total.resting.pieces) expect(L.total.resting.farthest!.distance).toBeGreaterThan(0);
+    // REP-20's lofted tally is still the lofted ledger alone
+    if (R.debris.lofted) close(R.debris.lofted.all.mass, record.debris.massLofted);
+    expect(renderReport(R)).toContain("Paper and insulation");
+  }, 120_000);
+});
