@@ -15,7 +15,8 @@ export interface Tally {
   destroyed: number;
 }
 
-/** Houses damaged (DOD ≥ 1) and destroyed (DOD ≥ 7) from the DOD histogram (INST-09). */
+/** Buildings damaged (DOD ≥ 1) and destroyed (DOD ≥ 7) from the DOD histogram (INST-09); other
+ *  types than houses count at their DI 2-equivalent (Spec 22). */
 export function computeTally(hist: readonly number[]): Tally {
   let total = 0;
   let damaged = 0;
@@ -116,7 +117,7 @@ export function mountReadout(host: HTMLElement): { update(r: Readout): void } {
       cells.textContent = r.phase === "dissipated" ? "" : `${CELL_LABEL[r.cells]} · swirl ${swirl}`;
       const t = r.tally;
       tally.innerHTML = t.total
-        ? `<b>${t.damaged.toLocaleString()}</b> homes damaged · <b>${t.destroyed.toLocaleString()}</b> destroyed <span>of ${t.total.toLocaleString()}</span>`
+        ? `<b>${t.damaged.toLocaleString()}</b> buildings damaged · <b>${t.destroyed.toLocaleString()}</b> destroyed <span>of ${t.total.toLocaleString()}</span>`
         : "";
       const d = r.debris;
       debrisEl.innerHTML =

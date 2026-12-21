@@ -15,15 +15,29 @@ import { createHouse } from "../core/damage/building";
 import { createRng } from "./rng";
 import type { Terrain } from "../core/terrain/roughness";
 import { lotTrees, townTrees, TreeStand } from "./trees";
+import type { TreeSpec } from "../core/trees/tree";
+import { createBlockBuilding, updateBlockBuilding } from "../core/blocks/damage";
+import { blockGrid } from "../core/blocks/contact";
+import { sampleWinds } from "../core/blocks/passes";
+import { equivalentHouseDod } from "../core/blocks/rating";
+import type { BlockSpec, BlockBuilding, BlockFailure } from "../core/blocks/types";
+import { worldToBlock } from "../core/blocks/layout";
+import { mixedTownPlan } from "./mixedTown";
+import type { TownId } from "./mixedTown";
 
 export interface World {
   readonly buildings: readonly Building[];
+  /** The other building types (Spec 22); none in the houses-only town. */
+  readonly blocks: readonly BlockBuilding[];
+  blockAt(x: number, z: number): BlockBuilding | null;
   buildingAt(x: number, z: number): Building | null;
   /** Houses near a point, for debris hit tests (Spec 10). */
   near(x: number, z: number): readonly Building[];
+  /** Typed buildings near a point, likewise (Spec 22); absent in a town without them. */
+  blocksNear?(x: number, z: number): readonly BlockBuilding[];
   /** Increases whenever any building's damage changes. */
   readonly version: number;
-  /** Count of buildings at each DOD 0–10. */
+  /** Count of buildings at each DOD 0–10; other types at their DI 2-equivalent (Spec 22). */
   readonly histogram: readonly number[];
   /** The trees and their damage (Spec 15); null for explicit layouts and runs without trees. */
   readonly trees: TreeStand | null;
@@ -35,6 +49,7 @@ export interface World {
     terrain: Terrain,
     time: number,
     onFail?: (b: Building, rec: FailureRecord) => void,
+    onBlockFail?: (b: BlockBuilding, rec: BlockFailure) => void,
   ): void;
 }
 
@@ -45,8 +60,22 @@ export function layoutHouses(seed: number, houses: readonly HouseSpec[]): Buildi
   return houses.map((s) => createHouse(s, s.drawSeed !== undefined ? createRng(s.drawSeed) : rng));
 }
 
-export function createWorld(seed: number, withBuildings = true, area?: { x: number; z: number; radius: number }, houses?: readonly HouseSpec[], withTrees?: boolean, treeLots?: readonly number[]): World {
-  const keep = area ? (b: Building) => Math.hypot(b.x - area.x, b.z - area.z) <= area.radius : undefined;
+/** Trees whose crowns keep clear of these buildings' walls (Spec 13 v1.3), renumbered. */
+function clearOfBlocks(trees: TreeSpec[], blocks: readonly BlockBuilding[]): TreeSpec[] {
+  if (!blocks.length) return trees;
+  const clear = (t: TreeSpec) =>
+    blocks.every((b) => {
+      const l = worldToBlock(b, t.x, 0, t.z);
+      return Math.hypot(Math.max(0, Math.abs(l.x) - b.width / 2), Math.max(0, Math.abs(l.z) - b.depth / 2)) > t.crownWidth / 2;
+    });
+  return trees.filter(clear).map((t, id) => ({ ...t, id }));
+}
+
+export function createWorld(seed: number, withBuildings = true, area?: { x: number; z: number; radius: number }, houses?: readonly HouseSpec[], withTrees?: boolean, treeLots?: readonly number[], town: TownId = "houses", blockSpecs: readonly BlockSpec[] = []): World {
+  const plan = withBuildings && !houses && town === "mixed" ? mixedTownPlan(seed) : null;
+  const inArea = (b: { x: number; z: number }) => !area || Math.hypot(b.x - area.x, b.z - area.z) <= area.radius;
+  const keep = area || plan ? (b: Building) => inArea(b) && (!plan || plan.houseAt(b.x, b.z)) : undefined;
+  const blocks = (plan ? plan.blocks.filter(inArea) : withBuildings && houses ? blockSpecs : []).map((s) => createBlockBuilding(s));
   // An explicit layout (the wind tunnel, Spec 08 v1.5): these houses, their draws from the seed.
   const hood = !withBuildings
     ? { buildings: [] as Building[], buildingAt: () => null, near: () => [] as readonly Building[] }
@@ -59,20 +88,57 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
     ? null
     : houses
       ? withTrees === true
-        ? new TreeStand(lotTrees(seed, treeLots ? treeLots.map((i) => hood.buildings[i]!) : hood.buildings))
+        ? new TreeStand(clearOfBlocks(lotTrees(seed, treeLots ? treeLots.map((i) => hood.buildings[i]!) : hood.buildings), blocks))
         : null
       : withTrees !== false
         ? new TreeStand(townTrees(seed, hood.buildings, area ? (t) => Math.hypot(t.x - area.x, t.z - area.z) <= area.radius : undefined))
         : null;
   const histogram = new Array<number>(11).fill(0);
-  histogram[0] = hood.buildings.length;
+  histogram[0] = hood.buildings.length + blocks.length;
   let version = 0;
   const p = { x: 0, y: 0, z: 0 };
+  const winds = new Float64Array(blocks.reduce((m, b) => Math.max(m, b.samples.length), 0));
+
+  /** The typed buildings' damage step (Spec 22): as the houses', each with its own wind samples. */
+  function updateBlocks(dt: number, s: TornadoState, terrain: Terrain, time: number, onFail?: (b: BlockBuilding, rec: BlockFailure) => void): boolean {
+    const range = DAMAGE_RANGE_RMAX * s.rMax;
+    const active = s.vMax > 0;
+    const hz = active ? hotZoneWorld(s.storm) : null;
+    let changed = false;
+    for (const b of blocks) {
+      const reach = Math.hypot(b.width, b.depth) / 2;
+      const r = Math.max(0, Math.hypot(b.x - s.center.x, b.z - s.center.z) - reach);
+      if (active && r - s.rMax < b.closestEdge) b.closestEdge = r - s.rMax;
+      const hot = hz !== null && Math.hypot(b.x - hz.x, b.z - hz.z) <= hz.r + reach;
+      if ((!active || (r > range && !hot)) && !b.impacts.length && b.deficitIn.every((d) => d < 1)) continue;
+      const before = equivalentHouseDod(b.di, b.dod);
+      sampleWinds(b, s, terrain, winds);
+      if (updateBlockBuilding(b, winds, pressureAt(b.x, b.z, s), dt, time, onFail ? (rec) => onFail(b, rec) : undefined)) {
+        changed = true;
+        const now = equivalentHouseDod(b.di, b.dod);
+        if (now !== before) {
+          histogram[before]!--;
+          histogram[now]!++;
+        }
+      }
+    }
+    return changed;
+  }
 
   return {
     buildings: hood.buildings,
+    blocks,
+    blockAt(x, z) {
+      return (
+        blocks.find((b) => {
+          const l = worldToBlock(b, x, 0, z);
+          return Math.abs(l.x) <= b.width / 2 && Math.abs(l.z) <= b.depth / 2;
+        }) ?? null
+      );
+    },
     buildingAt: hood.buildingAt,
     near: hood.near,
+    ...(blocks.length ? { blocksNear: blockGrid(blocks)! } : {}),
     get version() {
       return version;
     },
@@ -86,7 +152,7 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
       b.rev++;
       version++;
     },
-    update(dt, s, terrain, time, onFail) {
+    update(dt, s, terrain, time, onFail, onBlockFail) {
       const range = DAMAGE_RANGE_RMAX * s.rMax;
       const active = s.vMax > 0;
       // Spec 11 v2.1: the storm's hot zone (its RFD) reaches houses beyond the damage range
@@ -126,6 +192,7 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
           }
         }
       }
+      if (blocks.length && updateBlocks(dt, s, terrain, time, onBlockFail)) changed = true;
       if (changed) version++;
     },
   };

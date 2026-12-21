@@ -1,7 +1,7 @@
 # Phase 13 — Building Types
 
 Status: In progress. Started 2026-12-21 on branch `phase-13-building-types`; Specs 22 and 05
-approved 2026-12-21, Spec 23 a draft until slice D.
+approved 2026-12-21, Spec 23 a draft until slice D. Slice A built 2026-12-21.
 
 ## Goal
 
@@ -40,12 +40,12 @@ Vehicles are parked only, no traffic (Claude's default; not yet put to the user)
 
 - **A — Box buildings:** the bay-and-cell framework, the damage tables, and strip malls, big-box
   stores, warehouses and metal buildings, calibrated.
-  - A1: loads, failures and DOD in `src/core/structures` (BLDG-01 to BLDG-08, BLDG-10, BLDG-11,
+  - A1: loads, failures and DOD in `src/core/blocks` (BLDG-01 to BLDG-08, BLDG-10, BLDG-11,
     BLDG-16, BLDG-20)
   - A2: the mixed town and the sim: placement, wind sampling, roughness, the Town control (CITY-05
-    to CITY-09, BLDG-14); calibration at the town's sites (BLDG-09)
+    to CITY-08, BLDG-14); calibration at the town's sites (BLDG-09)
   - A3: debris from and against them (BLDG-12, BLDG-13)
-  - A4: drawing, inspector, report and lab
+  - A4: drawing, inspector, report and lab (REND-34, INST-23, REP-26, LAB-22)
   - Demo: an EF3 and an EF4 over the shopping strip and the industrial edge; a big box in the lab.
 - **B — Light and masonry types:** mobile homes, two-story homes, apartments, the elementary school,
   churches (BLDG-17, BLDG-19, BLDG-21, CITY-10). Demo: an EF2 through the mobile home park, an EF4 over the school.
@@ -65,7 +65,18 @@ preliminary gate.
 
 ## Demo checklist
 
-Filled in as slices land.
+### Slice A
+
+1. Open the app: it opens on the mixed town (4,042 buildings). West of the town's middle, the shopping
+   strip has two big-box stores and four strip malls on paved lots; at its south-west corner stand six
+   warehouses and six metal buildings.
+2. Spawn the default EF4. It crosses the shopping strip about two minutes in. On a strip mall, edge
+   trim and roof covering go first, from the windward corners; then storefronts, walkway, roof deck
+   and the walls that lost their roof.
+3. Click a store: its card names its kind and damage indicator, and lists what failed, in order.
+4. **Preview report**, section 8: "By kind of building".
+5. **Town** (under Tornado): switch to houses only and back.
+6. **Structure lab**, "Building beside them": Big-box store; then **Send tornado**.
 
 ## Exit criteria
 
@@ -73,9 +84,10 @@ Filled in as slices land.
 
 - [x] Scope agreed (user, 2026-12-21); Specs 22 and 05 approved
 - [ ] Spec 23 approved, its open sources settled
-- [ ] Slice A: BLDG-01 to BLDG-14, BLDG-16, BLDG-20 and CITY-05 to CITY-09 pass; demo reviewed
+- [ ] Slice A: BLDG-01 to BLDG-14, BLDG-16, BLDG-20, CITY-05 to CITY-08, REND-34, INST-23,
+      REP-26 and LAB-22 pass; demo reviewed
 - [ ] Slice B: BLDG-17, BLDG-19, BLDG-21, CITY-10, and BLDG-09 for its types pass; demo reviewed
-- [ ] Slice C: BLDG-18, and BLDG-09 for its types pass; demo reviewed
+- [ ] Slice C: BLDG-18, CITY-09 (it needs every type built), and BLDG-09 for its types pass; demo reviewed
 - [ ] Slice D: UTIL-01 to UTIL-04, VEH-01 to VEH-05 pass; demo reviewed
 - [ ] BLDG-15 passes; every slice within 10% on both bench scenes and within Spec 18's budgets, or
       the cost accepted by the user
@@ -92,4 +104,47 @@ Filled in as slices land.
 
 ## Slice notes
 
-None yet.
+### Slice A — box buildings (2026-12-21)
+
+**Built.** Typed buildings ("blocks", `src/core/blocks/`): walls in bays and roofs in cells, one state
+byte and one capacity each. Loads by zone with internal pressure, load paths (a wall loses its brace
+with its roof deck; a metal building's frames fall in turn), and a DOD read from the EF scale's own
+table for each type (`src/config/damageIndicators.ts`). Strip malls (DI 10), big-box stores (DI 12),
+warehouses (DI 23) and metal buildings (DI 21), calibrated at their sites in the mixed town
+(`src/sim/mixedTown.ts`, the app's default; tests, benchmark and house calibration stay on the
+houses-only town). They shed debris, are hit by it, stop it and carry it on their roofs, in the light
+field and in both rigid-body engines. Drawn in one draw call (`src/render/blocks.ts`); in the
+inspector, the tally, the storm report and, as a building beside the houses, the lab.
+
+**Found on the way.**
+- *Pass-through.* The first test over 24 buildings counted 47 crossings, from three causes: thin walls
+  tested only where a piece's box first touched; a piece leaving one wall hiding its hit on another;
+  and pieces just under a roof lifted through it. All fixed.
+- *The checker itself* was too lenient: it let a move through a standing wall if the mirror-image bay
+  was open, or anywhere in a bay whose window was broken. It now judges the true bay and the true
+  opening (within 5 cm), and a test shows it catches a crossing of every standing part. With it: 0
+  crossings in 5.5 million piece moves over 160 ruined buildings, 40 of each type.
+- *Saved reports.* A new field in the survey would have made every saved report refuse to open (the
+  file is checked against a rebuilt survey). The house-equivalent DOD is worked out when shown instead.
+- *In-process detail engine.* It was not told of typed buildings until the first restart. The app
+  wasn't affected (its workers rebuild the town), the lab and tests were.
+- *Seen in the app:* grass streets between parking lots (now paved), "toe-nailed roof" on a strip
+  mall's card, "houses destroyed" in the report's headline.
+
+**Known limits.** BLDG-09's stated exception: big-box DOD 7 comes about 12% below the expected wind.
+In the lab the launcher aims at houses only.
+
+**Tests.** `building-types`, `mixed-town`, `block-debris`, `block-views`, `lab-building` (unit) and
+`building-types` (validation, BLDG-09). The trace lists only later slices' criteria and BLDG-15
+(slice P).
+
+**Cost.** `bench:ab` against f227f01, interleaved, minimum of runs: ef4-town 7.12 vs 7.80 ms/step (3
+runs, load 3.1–4.9), detail-core 18.20 vs 17.92 (+2 %, 2 runs); same fingerprints in both, so the
+houses-only town is unchanged (BLDG-14). A first ef4-town measurement read +11 %, in every section
+alike, while tests were running on the same machine; the figure above is the rerun with nothing else
+running. Read it as "no slowdown": nothing in the slice should make that scene faster. Still over
+Spec 18's budgets, as before the slice: ef4-town's sim part (4.46 of 4 ms) and detail-core's detail
+zone (12.46 of 4 ms).
+The mixed town, the same EF4 with its core over the shopping strip (15 s window, 2 interleaved runs
+each): 7.41 vs 7.87 ms/step for the houses-only town (−6 %), since a store replaces about 20 houses.
+A first look at BLDG-15, whose own test comes in slice P.

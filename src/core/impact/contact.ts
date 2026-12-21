@@ -6,6 +6,7 @@ import { IMPACT } from "../../config/impacts";
 import type { Vec3 } from "../math/vec";
 import { supportHeight } from "../debris/piece";
 import type { Piece } from "../debris/piece";
+import { roofCellUnder } from "../blocks/contact";
 import { overSlab, slabHalf } from "./envelope";
 import type { ImpactTargets } from "./envelope";
 
@@ -29,6 +30,9 @@ export function halfExtentAlong(p: Piece, n: Vec3): number {
  *  be under a slab: pieces reach it only from above, and any found low there sit on it), else 0. */
 export function floorUnder(p: Piece, targets: ImpactTargets): number {
   for (const b of targets.near(p.pos.x, p.pos.z)) if (overSlab(b, p.pos)) return IMPACT.slabTop;
+  // A typed building's flat roof, for what is above it (Spec 22): it lands, slides and rests there.
+  const blocks = targets.blocksNear?.(p.pos.x, p.pos.z);
+  if (blocks) for (const b of blocks) if (roofCellUnder(b, p.pos) >= 0) return b.height;
   return 0;
 }
 /**

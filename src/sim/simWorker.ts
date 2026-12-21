@@ -7,6 +7,7 @@
 import { createWorkerBackend } from "./detailBackend";
 import { createWorkerHeavy } from "./heavyBackend";
 import { createSim } from "./loop";
+import { APP_TOWN } from "./mixedTown";
 import type { SpecDoc } from "./report/specDocs";
 import { SimHost, transferables } from "./simMirror";
 import type { FromHost, ToHost } from "./simMirror";
@@ -38,7 +39,7 @@ self.onmessage = async (e: MessageEvent<ToHost | SimWorkerInit>) => {
   const m = e.data;
   if (m.type === "init") {
     await initRapier();
-    const sim = createSim({ heavy: (seed, _buildings, dt) => createWorkerHeavy(seed, dt), track: "storm", stormWinds: true, multiVortex: true, lofting: true }, undefined, {}, (seed, buildings) => createWorkerBackend(seed, buildings));
+    const sim = createSim({ town: APP_TOWN, heavy: (seed, _buildings, dt, town) => createWorkerHeavy(seed, dt, undefined, town), track: "storm", stormWinds: true, multiVortex: true, lofting: true }, undefined, {}, (seed, buildings, town) => createWorkerBackend(seed, buildings, undefined, undefined, town));
     host = new SimHost(sim, hostServices(sim, { specs: m.specs, recorder: m.recorder }));
     post(host.frame());
     for (const q of queue.splice(0)) handle(q);

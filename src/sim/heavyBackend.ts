@@ -3,6 +3,8 @@
  * (tests, tools). Both process steps strictly in order with their own inputs, so results don't
  * depend on timing.
  */
+import type { TownId } from "./mixedTown";
+import type { BlockBuilding, BlockSpec } from "../core/blocks/types";
 import type { Building, HouseSpec } from "../core/damage/types";
 import { HeavyEngine } from "./heavyEngine";
 import type { HeavyResult, HeavyStep } from "./heavyEngine";
@@ -98,13 +100,13 @@ export interface HeavyBackend {
   /** Number of the last step finished (−1 if none). */
   readonly done: number;
   /** Start over for a new town. */
-  reset(seed: number, buildings: readonly Building[]): void;
+  reset(seed: number, buildings: readonly Building[], blocks?: readonly BlockBuilding[]): void;
   dispose(): void;
 }
 
 /** Runs the engine in-process, right away (needs `initRapier()` first). */
-export function createLocalHeavy(buildings: readonly Building[], dt: number): HeavyBackend & { readonly engine: HeavyEngine } {
-  let engine = new HeavyEngine(buildings, dt);
+export function createLocalHeavy(buildings: readonly Building[], dt: number, blocks?: readonly BlockBuilding[]): HeavyBackend & { readonly engine: HeavyEngine } {
+  let engine = new HeavyEngine(buildings, dt, blocks);
   let out: HeavyResult[] = [];
   let done = -1;
   return {
@@ -123,9 +125,9 @@ export function createLocalHeavy(buildings: readonly Building[], dt: number): He
     get done() {
       return done;
     },
-    reset(_seed, b) {
+    reset(_seed, b, k) {
       engine.dispose();
-      engine = new HeavyEngine(b, dt);
+      engine = new HeavyEngine(b, dt, k);
       out = [];
       done = -1;
     },
@@ -137,8 +139,8 @@ export function createLocalHeavy(buildings: readonly Building[], dt: number): He
 
 /** In-process, but steps run only when `run(k)` is called: stands in for a worker that lags
  *  behind by a varying amount (DEB-26). */
-export function createDeferredHeavy(buildings: readonly Building[], dt: number): HeavyBackend & { run(k: number): void; readonly pending: number } {
-  const local = createLocalHeavy(buildings, dt);
+export function createDeferredHeavy(buildings: readonly Building[], dt: number, blocks?: readonly BlockBuilding[]): HeavyBackend & { run(k: number): void; readonly pending: number } {
+  const local = createLocalHeavy(buildings, dt, blocks);
   let queue: HeavyStep[] = [];
   return {
     post(step) {
@@ -154,21 +156,21 @@ export function createDeferredHeavy(buildings: readonly Building[], dt: number):
     get done() {
       return local.done;
     },
-    reset(seed, b) {
+    reset(seed, b, k) {
       queue = [];
-      local.reset(seed, b);
+      local.reset(seed, b, k);
     },
     dispose: () => local.dispose(),
   };
 }
 
 /** Messages to the worker. */
-export type ToHeavyWorker = { type: "reset"; seed: number; dt: number; houses?: readonly HouseSpec[] } | { type: "step"; step: HeavyStep };
+export type ToHeavyWorker = { type: "reset"; seed: number; dt: number; houses?: readonly HouseSpec[]; blocks?: readonly BlockSpec[]; town?: TownId } | { type: "step"; step: HeavyStep };
 /** Messages from the worker. */
 export type FromHeavyWorker = { type: "ready" } | { type: "result"; result: HeavyResult } | { type: "error"; message: string };
 
 /** Runs the engine in a Web Worker (browser only). The worker rebuilds the town from the seed. */
-export function createWorkerHeavy(seed: number, dt: number, houses?: readonly HouseSpec[]): HeavyBackend {
+export function createWorkerHeavy(seed: number, dt: number, houses?: readonly HouseSpec[], town?: TownId, blocks?: readonly BlockSpec[]): HeavyBackend {
   const worker = new Worker(new URL("./heavyWorker.ts", import.meta.url), { type: "module" });
   let out: HeavyResult[] = [];
   let done = -1;
@@ -181,7 +183,7 @@ export function createWorkerHeavy(seed: number, dt: number, houses?: readonly Ho
     } else if (m.type === "error") console.error("heavy debris worker:", m.message);
   };
   const send = (m: ToHeavyWorker) => worker.postMessage({ ...m, epoch });
-  send({ type: "reset", seed, dt, ...(houses ? { houses } : {}) });
+  send({ type: "reset", seed, dt, ...(houses ? { houses } : {}), ...(blocks ? { blocks } : {}), ...(town ? { town } : {}) });
   return {
     post(step) {
       send({ type: "step", step });
@@ -198,7 +200,7 @@ export function createWorkerHeavy(seed: number, dt: number, houses?: readonly Ho
       epoch++;
       out = [];
       done = -1;
-      send({ type: "reset", seed: s, dt, ...(houses ? { houses } : {}) });
+      send({ type: "reset", seed: s, dt, ...(houses ? { houses } : {}), ...(blocks ? { blocks } : {}), ...(town ? { town } : {}) });
     },
     dispose() {
       worker.terminate();

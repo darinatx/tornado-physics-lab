@@ -7,6 +7,8 @@ import { TREES } from "../config/trees";
 import { RoughnessBuilder } from "../core/terrain/roughness";
 import type { GroundCover, Obstacle, RoughnessField } from "../core/terrain/roughness";
 import type { Building, HouseSpec } from "../core/damage/types";
+import type { BlockBuilding } from "../core/blocks/types";
+import { BAY, CELL } from "../core/blocks/types";
 import { TRACK_TILE_M } from "./groundTrack";
 import { crownPlan, treeFrontal } from "../core/trees/tree";
 import type { TreeSpec } from "../core/trees/tree";
@@ -44,6 +46,25 @@ export function obstacleOf(bIn: Building | HouseSpec): Obstacle {
     return { x: bIn.x, z: bIn.z, footprint, frontal: projW * TERRAIN.rubbleHeight, height: TERRAIN.rubbleHeight, rubble: footprint };
   }
   return { x: bIn.x, z: bIn.z, footprint: footprint * s, frontal: projW * h, height: h, rubble: footprint * (1 - s) };
+}
+
+/** What a typed building adds as it stands (Spec 22): its walls and roof at their height, or a
+ *  low pile over its slab once they are down. */
+export function blockObstacle(b: BlockBuilding): Obstacle {
+  const footprint = b.width * b.depth;
+  const projW = (2 / Math.PI) * (b.width + b.depth);
+  let len = 0;
+  let up = 0;
+  b.bays.forEach((w, i) => {
+    len += w.len;
+    if (!(b.bayState[i]! & BAY.wall)) up += w.len;
+  });
+  let roof = 0;
+  for (const s of b.cellState) if (!(s & CELL.roof)) roof++;
+  const share = Math.max(up / len, roof / b.cells.length);
+  const h = b.height * share;
+  if (h < TERRAIN.rubbleHeight) return { x: b.x, z: b.z, footprint, frontal: projW * TERRAIN.rubbleHeight, height: TERRAIN.rubbleHeight, rubble: footprint };
+  return { x: b.x, z: b.z, footprint: footprint * share, frontal: projW * h, height: b.height, rubble: footprint * (1 - share) };
 }
 
 /**
@@ -96,7 +117,11 @@ export class TownRoughness {
   private readonly treeObs: Obstacle[] = [];
   private readonly treeKey: number[] = [];
 
-  constructor(cover: GroundCover, buildings: readonly (Building | HouseSpec)[], trees: readonly TreeSpec[] = []) {
+  /** Typed buildings (Spec 22): their obstacles and revisions. */
+  private readonly blockObs: Obstacle[];
+  private readonly blockRevs: number[];
+
+  constructor(cover: GroundCover, buildings: readonly (Building | HouseSpec)[], trees: readonly TreeSpec[] = [], private readonly blocks: readonly BlockBuilding[] = []) {
     this.cover = cover;
     let bx = cover.bounds;
     if (!bx) {
@@ -117,6 +142,12 @@ export class TownRoughness {
       this.treeObs.push(o);
       this.treeKey.push(0);
     }
+    this.blockObs = blocks.map((b) => {
+      const o = blockObstacle(b);
+      this.builder.apply(o, 1);
+      return o;
+    });
+    this.blockRevs = blocks.map((b) => b.rev);
     this.builder.rebuild();
   }
 
@@ -154,6 +185,16 @@ export class TownRoughness {
       if (old) this.builder.apply(old, -1);
       this.builder.apply(o, 1);
       this.obstacles[i] = o;
+      changed = true;
+    });
+    this.blocks.forEach((b, i) => {
+      if (b.rev === this.blockRevs[i]) return;
+      this.blockRevs[i] = b.rev;
+      const o = blockObstacle(b);
+      if (same(this.blockObs[i]!, o)) return;
+      this.builder.apply(this.blockObs[i]!, -1);
+      this.builder.apply(o, 1);
+      this.blockObs[i] = o;
       changed = true;
     });
     if (changed) this.builder.rebuild();

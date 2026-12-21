@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.34) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.35) — Phases 1–4, 9, 10, 12, 13
 
 ## Purpose
 
@@ -328,6 +328,11 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   front or the enlargement changes. What shows is the same as drawing the field in one go. Paper
   and insulation coming to rest are appended like any other piece (the field's version is
   unchanged).
+- **REND-34** *(v1.35)*: Typed buildings (Spec 22) are drawn from their state alone, in one draw
+  call: a wall bay, pane, door, parapet, sign band, walkway, rooftop unit, roof cell, wall between
+  shops or frame shows exactly while it stands. A bay's opening is a real one (a broken storefront
+  can be seen into), and a roof cell without its deck shows the joists. Damage color is that of the
+  house DOD with the nearest wind (BLDG-20).
 - **REND-27** *(v1.26)*: The debris column's top is 0.12·R_max + (meet − 0.12·R_max)·strength,
   meet = min(max(tip + 80 m, R_max), 0.9·base): 0.12·R_max with no dust, rising with the
   strength, meet at full strength. Each suction vortex's dust whirl stands no higher than that
@@ -579,6 +584,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.35 (2026-12-21, Phase 13 slice A): typed buildings (REND-34). Approved.
 - v1.34 (2026-12-21, Phase 12 slice P): the debris field drawn incrementally (REND-33,
   decision 18), since a full rewrite for every paper or insulation tracer that came to rest, and
   for every sweep, stalled the page. Approved.

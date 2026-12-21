@@ -3,10 +3,12 @@
  * survey. No randomness; every sentence traces to a number in the report (REP-12).
  */
 import { COMPASS16, REPORT } from "../../config/report";
-import type { StormRecord, TrackSample } from "../stormRecord";
+import type { BuildingRecord, StormRecord, TrackSample } from "../stormRecord";
+import { BLOCK_TYPES } from "../../config/blockTypes";
+import { equivalentHouseDod } from "../../core/blocks/rating";
 import { compassOf } from "../stormRecord";
 import { compassWord, distText, mphOf, placeText, speedText, timeText, widthText } from "./format";
-import type { Survey } from "./survey";
+import type { Survey, SurveyPoint } from "./survey";
 
 /** Radius (m) around the rating point counted as the worst-hit area. */
 export const WORST_AREA_M = 250;
@@ -59,10 +61,17 @@ function facts(record: StormRecord): Facts {
   return { on, last, dissipated: last?.phase === "dissipated" && on.length > 0 };
 }
 
+/** Destroyed: DOD 8 or more, or for other types the DOD with a house DOD 8's wind (Spec 22). */
+export const isDestroyed = (b: Pick<BuildingRecord, "di" | "dod">): boolean => equivalentHouseDod(b.di ?? 2, b.dod) >= 8;
+
+/** "a house", "a strip mall (DI 10)". */
+const siteText = (p: SurveyPoint): string => (p.type ? `a ${BLOCK_TYPES[p.type].label.toLowerCase()} (DI ${p.di})` : "a house");
+
 /** Each sentence by its rule, keyed so the summary can pick its own. */
 function sentences(record: StormRecord, survey: Survey): Record<string, string> {
   const c = record.townCenter;
   const { on, last, dissipated } = facts(record);
+  const mixed = record.buildings.some((b) => b.type);
   const out: Record<string, string> = {};
   if (!on.length) {
     out.formed = "No tornado touched down during the run.";
@@ -84,19 +93,19 @@ function sentences(record: StormRecord, survey: Survey): Record<string, string> 
 
   const rp = survey.ratingPoint === null ? null : survey.points[survey.ratingPoint]!;
   if (!rp) {
-    out.rating = "No house was damaged, so the survey could not rate it.";
+    out.rating = "No building was damaged, so the survey could not rate it.";
   } else {
-    out.rating = `The damage survey rates it EF${survey.rating}, with estimated peak winds of ${speedText(survey.ratingMph)}, from a house ${placeText(placeOf(rp.x, rp.z, c))} rated DOD ${rp.dod} (${rp.description.toLowerCase()}) with ${BASIS[rp.cls]}${corroboration(survey)}.`;
+    out.rating = `The damage survey rates it EF${survey.rating}, with estimated peak winds of ${speedText(survey.ratingMph)}, from ${siteText(rp)} ${placeText(placeOf(rp.x, rp.z, c))} rated DOD ${rp.dod} (${rp.description.toLowerCase()}) with ${BASIS[rp.cls]}${corroboration(survey)}.`;
     out.path = `Its damage path was ${distText(survey.path.survey.length)} long and up to ${widthText(survey.path.survey.maxWidth)} wide.`;
-    const destroyed = record.buildings.filter((b) => b.dod >= 8 && Math.hypot(b.x - rp.x, b.z - rp.z) <= WORST_AREA_M).length;
+    const destroyed = record.buildings.filter((b) => isDestroyed(b) && Math.hypot(b.x - rp.x, b.z - rp.z) <= WORST_AREA_M).length;
     const where = placeText(placeOf(rp.x, rp.z, c));
     out.worst =
       destroyed > 0
-        ? `The worst damage was ${where}, where ${destroyed} house${destroyed === 1 ? " was" : "s were"} destroyed (DOD 8 or more) within ${WORST_AREA_M} m.`
-        : `The worst damage was ${where}; no house there was destroyed outright.`;
+        ? `The worst damage was ${where}, where ${destroyed} building${destroyed === 1 ? " was" : "s were"} destroyed (${mixed ? "house DOD 8 or its equivalent" : "DOD 8 or more"}) within ${WORST_AREA_M} m.`
+        : `The worst damage was ${where}; no building there was destroyed outright.`;
     const damaged = survey.points.length;
-    const destroyedAll = record.buildings.filter((b) => b.dod >= 8).length;
-    out.town = `In all, ${damaged} of the ${record.buildings.length} houses in town were damaged and ${destroyedAll} destroyed.`;
+    const destroyedAll = record.buildings.filter(isDestroyed).length;
+    out.town = `In all, ${damaged} of the ${record.buildings.length} buildings in town were damaged and ${destroyedAll} destroyed.`;
   }
   if (survey.truePeak) {
     const t = survey.truePeak;

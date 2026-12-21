@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.1) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.2) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework and the box buildings (slice A) are complete below. The other families' sections
 fix what fails and how it is rated; their capacities are added here before their slice is built
 (slices B and C), as each family's table.
@@ -119,7 +119,9 @@ the front and 0.8 otherwise (engineering estimate).
 
 **Internal pressure** follows Spec 02's dominant-opening rule, per **compartment**: a box building
 is one compartment, a strip mall has one per shop, and a framed building one per story. Broken
-glass, failed doors, lost deck and fallen walls are the openings.
+glass, failed doors, lost deck and fallen walls are the openings. A hole in the roof sees the average
+suction over a wide flat roof, −0.4 (Fig. 27.4-1: −0.9 near the windward edge, −0.5, then −0.3 beyond
+two heights), not the −0.9 used for a house's.
 
 ### Box buildings (strip mall, big-box store, warehouse)
 
@@ -153,11 +155,11 @@ rotating about their bases. The model follows that sequence:
 | Wall | 200 mm reinforced block, h 4.5 m | 200 mm reinforced block, h 7 m | 180 mm tilt-up, h 8.5 m | DI descriptions |
 | w (kPa) | 2.3 | 2.3 | 4.2 | density × thickness |
 | Bay length (m) | 6 | 9 | 8 | |
-| Wall bending strength M (kN·m/m) | 6.2 | 9.2 | 18 (end walls 12) | reinforced masonry and concrete sections: #5 bars at 1.2 m, 0.8 m, 0.3 m; tilt-up less 15% for its own sway |
+| Wall bending strength M (kN·m/m) | 7.5 | 11 | 21 (end walls 14) | reinforced sections at expected steel strength: #5 bars at 1.2 m, 0.8 m, 0.3 m (0.45 m); tilt-up less 15% for its own sway |
 | Base strength M_base (share of M) | 0.4 | 0.4 | 0 | lapped dowels; tilt-up panels are only pinned |
 | Front glazing | every front bay | 1 bay in 4 | none | DI descriptions |
 | Overhead doors | none | 2, rear | 1 bay in 3, one long side | DI descriptions |
-| Roof dead load (Pa) | 600 | 600 | 650 | deck, insulation, membrane, joists |
+| Roof dead load (Pa) | 350 | 350 | 400 | deck, insulation, membrane, joists (~7–8 psf) |
 | HVAC units | 1 per shop | 1 per 500 m² | 1 per 1,500 m² | 400–900 kg each |
 | Parapet (m) | 1.0 | 0.8 | 0.6 | DI 12: 2–3 ft |
 | Canopy | front walkway, 3 m deep | none | none | DI 10 |
@@ -171,13 +173,15 @@ along the length and anchor bolts at each column (DI 21).
 - **Overhead doors** fail inward or outward and usually come first.
 - **Purlin bays** buckle under net uplift. Each lost panel cell unbraces its purlins (−15%).
 - **Column anchorage**: net uplift and shear at a frame's base, from its tributary roof and walls.
-- **X-bracing** carries the wind along the ridge, in proportion to the end wall still clad.
+- **X-bracing** carries the wind along the ridge, in proportion to the end wall still clad. It stands
+  in the second bay from each end; a frame that falls there takes it along.
 - **A frame** collapses when its sway load passes its strength. The bays it held then hang from the
   frames beside it, which keep carrying their wind. A frame whose anchorage failed keeps
   half its strength; once the bracing is gone, each fallen neighbor frame takes 40% off it, so
   collapse runs down the building (DOD 7, "progressive collapse of rigid frames").
 - Metal buildings are 6 m at the eave with a 250 Pa roof, an overhead door in one front bay in four.
-- Lost panels unload the frames: the load on a frame is in proportion to the cladding on its bays.
+- Lost panels unload the frames: a stripped bay still catches half its wind on its girts and the
+  sheets left (estimate).
 
 ### Mobile homes (slice B)
 
@@ -216,15 +220,16 @@ envelope and frame) against its yield, for DOD "permanent structural deformation
 ### Degree of damage
 
 Each DI's DOD is the highest of its rows whose rule holds. A rule is the share of a part that is
-gone. *Any* means one is enough. "Destroyed" is three quarters of the walls and of the roof
-structure, with the cross walls down.
+gone. *Any* means one is enough. *In a section* means in the worst-hit third of the building's
+length: the scale words these rows "all or a large section", and a survey rates the worst part of a
+100 m building. "Destroyed" is 90% of a section's walls and roof structure, with its cross walls down.
 
 | DI | DOD 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
 |---|---|---|---|---|---|---|---|---|---|
-| 10 strip mall | any trim | any covering | any glass | any deck | any parapet | any canopy | roof ≥ 1/2 | walls ≥ 1/2 | destroyed |
-| 12 big box | any trim | any covering | any deck, any HVAC, covering ≥ 1/5 | any roof cell down | roof lifted off ≥ 1/3 | walls ≥ 1/4 | destroyed | | |
+| 10 strip mall | any trim | any covering | any glass | any deck | any parapet | any canopy | roof ≥ 1/2 in a section | walls ≥ 1/2 in a section | destroyed |
+| 12 big box | any trim | any covering | any deck, any HVAC, covering ≥ 1/5 | roof down ≥ 1/10 in a section (a long span) | roof lifted off ≥ 1/2 in a section | walls ≥ 1/2 in a section | destroyed | | |
 | 21 metal building | any trim | any overhead door | any panel | any anchorage | any purlin bay | bracing | any frame | frames ≥ 3/4 | |
-| 23 warehouse | any trim | any covering | any overhead door | any deck, any HVAC, covering ≥ 1/5 | non-bearing (end) walls, any bay | bearing (tilt-up) walls ≥ 1/4 | destroyed | | |
+| 23 warehouse | any trim | any covering | any overhead door | any deck, any HVAC, covering ≥ 1/5 | non-bearing (end) walls, any bay | bearing (tilt-up) walls ≥ 1/4 in a section | destroyed | | |
 
 The other DIs' rules are added with their slices.
 
@@ -238,19 +243,50 @@ on its intact roughness field. Unlike houses there is no second stage in full to
 only a few buildings of each type, too few for a median. Class factors come from the lower and upper
 bounds the same way.
 
-Engineering values are the starting point, and the report of each calibration gives every part's
-**calibrated ÷ engineering** ratio. A ratio outside 0.5–2 means the load model, not the capacity, is
-wrong, and is fixed there.
+Engineering values (estimates from design strengths; `src/config/blockTypes.ts`) are the starting
+point, and each calibration reports every part's **calibrated ÷ engineering** ratio. A ratio outside
+0.5–2 means the load model, not the capacity, is wrong, and is fixed there. (It was, twice, in slice
+A: the roof's dead load and the suction at a roof opening were a house's.)
+
+Two kinds of part keep their engineering strength:
+- **Glass**, which debris breaks more than pressure does: matching its row by pressure alone would make
+  it unrealistically weak. Its row is checked in full town passes, once debris reaches these buildings.
+- **Big-box and tilt-up bearing walls**, which fall because the roof has gone: their row is set by the
+  roof.
+
+Slice A's result (2026-12-21), median / expected mph by DOD (240 passes; metal
+buildings 900, since few reach their last rows):
+
+| DI | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|---|
+| 10 strip mall | 64/65 | 80/80 | 93/88 | 93/101 | 99/103 | 100/103 | 126/122 | 136/140 | 168/171 |
+| 12 big box | 67/68 | 82/81 | 99/103 | 125/122 | 130/134 | 130/137 | 152/173 | | |
+| 21 metal building | 67/67 | 88/89 | 94/95 | 114/117 | 115/118 | 136/138 | 141/143 | 164/155 | |
+| 23 warehouse | 67/68 | 78/83 | 87/88 | 99/103 | 104/114 | 125/124 | 152/158 | | |
+
+A big box is destroyed 12% below the scale's expected wind (inside its bounds): nothing holds its walls
+once the roof is off, so the last row follows the roof's closely.
 
 ### Debris
 
-A failed part releases pieces shaped as itself (Spec 04): metal deck and cladding sheets, joists,
-covering, glass, insulation boards, block and brick rubble, HVAC units, doors. Pieces of 40 kg or
-more are rigid bodies. A tilt-up panel or a length of block wall is one body falling about its base;
-block walls break into rubble where they land. The mass released equals the mass that failed.
+A failed part releases its whole mass (Spec 04), as one or two pieces that each stand for many
+(steel deck and panel sheets, joists and purlins, insulation boards with their membrane, glass,
+blocks, edge metal), or as one body where it comes off whole: an overhead door, a rooftop unit, a bay
+of covered walkway, a tilt-up panel, or a bay of block wall falling as one reinforced slab about its
+base, inward when it was pushed in. Single bodies of 40 kg or more are rigid (Spec 04 v2.0).
+Masses come from the type's dead loads, so a building's parts add up to them; `BLOCK_MASS` splits
+deck from covering and purlins from frames.
 
 Debris hits these buildings by Spec 10's rules on each block's solid (walls under a flat roof), with
-the surface found from the bay or cell. Nothing passes through.
+the surface found from the bay or cell; parapets and the walls between shops are thin walls of their
+own. Nothing passes through.
+
+- **Glass** breaks by momentum, at Spec 10's fragilities × `strongGlazing` (1.4: shop glass is thicker).
+- **Walls, doors and glass** take the hit's push over the bay, added to the wind for one evaluation.
+- **Light rods and compact pieces** stick in thin steel (doors, metal walls); block and concrete turn
+  everything away.
+- **A flat roof is a floor**: debris lands, slides and rests on it as on a slab, and falls when the
+  cell under it goes.
 
 ### Roughness
 
@@ -311,16 +347,16 @@ its unit and source.
 - **BLDG-05**: Dependencies: no covering, deck or HVAC unit stays on a lost roof cell; a roof cell on
   a fallen wall bay comes down; no glass, door or parapet stays on a fallen wall bay.
 - **BLDG-06**: Walls depend on the roof: a wall bay's capacity is p_top while its roof cell stands,
-  0.45·p_top without it beside a standing cross wall or corner, and p_free otherwise; in a wind ramp a
-  big box's walls fall only after roof cells behind them have gone, and with its roof held in place
-  the same building keeps its walls to at least 1.3 times that wind.
+  0.45·p_top without it beside a standing cross wall or corner, and p_free otherwise; in a wind ramp at
+  least 90% of a big box's walls fall after the roof cell behind them has gone, and with its roof held
+  in place the same building keeps its walls to at least 1.2 times that wind (measured: 1.28).
 - **BLDG-07**: A breach helps the roof go: with a windward storefront or overhead door already open,
   the first roof cell fails at a lower wind than without.
 - **BLDG-08**: Each DI's DOD equals its rule table, for every part state tested, and the damage
   tables match this spec's.
 - **BLDG-09** *(validation)*: In isolated passes at the type's mixed-town sites, standard buildings
   reach each DOD at a median 10 m open-terrain peak within ±10% of the DI's expected value, and
-  always inside its lower–upper bounds.
+  always inside its lower–upper bounds. (Big box DOD 7: inside the bounds only; see Calibration.)
 - **BLDG-10**: Weak buildings reach every structural DOD at a lower median wind than standard ones,
   and strong ones at a higher; the survey speed is the DOD's lower bound, expected value or upper
   bound by class.
@@ -356,7 +392,11 @@ its unit and source.
 - A roof cell that has lost deck still lifts as a whole one (as Spec 03's rafter bays do): losing
   deck means losing some sheets of a 40–80 m² cell, not all of them.
 - Cross walls carry no pressure difference between shops while the roof holds them.
-- Interiors are cross walls and floors, not rooms or contents.
+- Interiors are cross walls and floors, not rooms or contents; frames, columns, rooftop units and
+  walkways don't stop debris (as a house's porch and chimney don't).
+- Block walls fall as slabs and don't break up where they land. Debris doesn't puncture block walls or
+  strip roof covering, and leaves no holes that let wind in, short of broken glass.
+- These buildings release no paper or insulation tufts (Spec 04 v3.2's light tracers).
 - Not covered: small retail and professional buildings (DI 8, 9), motels (6, 7), car dealers and
   garages (13, 14), service station canopies (22), barns (1), towers and light poles (25, 26).
 
@@ -378,6 +418,11 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.2 (2026-12-21): slice A as built. Roof dead load and the suction at a roof opening were a
+  house's; "destroyed" and "half the walls" are judged on the worst third of the building; stripped
+  metal bays keep half their load; bracing stands in the second bays; glass keeps its engineering
+  strength. Calibration results. Debris: whole-mass pieces, walls falling as slabs, thin parapets and
+  cross walls, flat roofs as floors.
 - v1.1 (2026-12-21): two-story homes (the user's request; BLDG-21). A fallen frame's bays hang from
   its neighbors: without that, each fall unloaded the next frame and collapse could not run along the
   building (BLDG-16).

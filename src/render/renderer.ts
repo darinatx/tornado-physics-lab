@@ -21,6 +21,9 @@ import { arrowColor, arrowLength } from "./arrowStyle";
 import { createEnvironment } from "./environment";
 import { createFunnel } from "./funnel";
 import { createHouseLayer } from "./houses";
+import { createBlockLayer } from "./blocks";
+import type { BlockBuilding } from "../core/blocks/types";
+import { worldToBlock } from "../core/blocks/layout";
 import { createDetailLayer } from "./detailLayer";
 import type { MemberStyle } from "./detailLayer";
 import type { DetailView } from "../sim/detailBackend";
@@ -133,6 +136,8 @@ export function createRenderer(
   getAloft: () => { pieces: readonly Piece[]; version: number } = () => ({ pieces: [], version: 0 }),
   /** The tornado's mature core radius (m), for framing the start view (REND-17): while it spins
    *  up the core is wider than it will be. Defaults to the current radius. */
+  /** The other building types (Spec 22), if any. */
+  getBlocks: () => readonly BlockBuilding[] = () => [],
 ): SimRenderer {
   // Logarithmic depth: debris lies millimetres above the ground hundreds of metres away, which a
   // linear 1 m–30 km depth buffer can't separate (pieces flickered in and out as the camera moved).
@@ -192,6 +197,8 @@ export function createRenderer(
   // Houses.
   const houses = createHouseLayer();
   scene.add(houses.group);
+  const blocks = createBlockLayer();
+  scene.add(blocks.group);
   const trees = createTreeLayer();
   scene.add(trees.group);
   let damageColors = false;
@@ -364,6 +371,34 @@ export function createRenderer(
   /** A double tap's flight (Spec 21): from and to, and when it started (ms). */
   let flight: { c0: THREE.Vector3; t0: THREE.Vector3; c1: THREE.Vector3; t1: THREE.Vector3; start: number } | null = null;
 
+  /** The point (on the ground) of the first typed building a ray enters before `max`, or null: its
+   *  walls and roof as one box, while any of its roof stands. */
+  function nearestBlock(o: THREE.Vector3, d: THREE.Vector3, max: number): Vec3 | null {
+    let best = max;
+    let out: Vec3 | null = null;
+    for (const b of getBlocks()) {
+      if (b.roofDown >= b.cells.length) continue;
+      const a = worldToBlock(b, o.x, o.y, o.z);
+      const e = worldToBlock(b, o.x + d.x, o.y + d.y, o.z + d.z);
+      let t0 = 0;
+      let t1 = best;
+      for (const [p, q, lo, hi] of [[a.x, e.x, -b.width / 2, b.width / 2], [a.y, e.y, 0, b.height], [a.z, e.z, -b.depth / 2, b.depth / 2]] as const) {
+        const v = q - p;
+        if (Math.abs(v) < 1e-9) {
+          if (p < lo || p > hi) t1 = -1;
+          continue;
+        }
+        t0 = Math.max(t0, Math.min((lo - p) / v, (hi - p) / v));
+        t1 = Math.min(t1, Math.max((lo - p) / v, (hi - p) / v));
+      }
+      if (t0 >= t1) continue;
+      best = t0;
+      // Just inside, so the point is the building's.
+      out = { x: o.x + d.x * (t0 + 0.05), y: 0, z: o.z + d.z * (t0 + 0.05) };
+    }
+    return out;
+  }
+
   const raycaster = new THREE.Raycaster();
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const hit = new THREE.Vector3();
@@ -425,6 +460,7 @@ export function createRenderer(
       env.ground.setPeakWind(!!layers.peakWind);
       env.ground.setTrack(curr.groundTrack);
       houses.sync(getBuildings(), damageColors);
+      blocks.sync(getBlocks(), damageColors);
       trees.sync(getTrees(), curr.time, damageColors);
       const det = getDetail();
       if (det) {
@@ -676,7 +712,12 @@ export function createRenderer(
     },
     pick(ndcX, ndcY) {
       raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
-      if (!raycaster.ray.intersectPlane(groundPlane, hit)) return null;
+      // A wall or roof of a standing typed building (Spec 22), seen before the ground behind it.
+      const ray = raycaster.ray;
+      const onGround = ray.intersectPlane(groundPlane, hit) !== null;
+      const block = nearestBlock(ray.origin, ray.direction, onGround ? ray.origin.distanceTo(hit) : Infinity);
+      if (block) return block;
+      if (!onGround) return null;
       const half = RENDER.groundSize / 2;
       if (Math.abs(hit.x) > half || Math.abs(hit.z) > half) return null;
       return { x: hit.x, y: 0, z: hit.z };

@@ -7,6 +7,7 @@ import { IMPACT } from "../../config/impacts";
 import { HEAVY } from "../../config/debris";
 import type { Vec3 } from "../math/vec";
 import { faceTangent } from "../damage/layout";
+import type { BlockBuilding } from "../blocks/types";
 import type { Building, SurfaceKind } from "../damage/types";
 
 /** Plane ids: 0–3 the wall faces (Spec 03 face numbers), 4 the ground, 5 back slope (+z), 6 front slope (−z). */
@@ -19,7 +20,7 @@ export interface Surface {
   face: number;
 }
 
-export interface EnvelopeHit {
+export interface EnvelopeHit<S = Surface> {
   /** Fraction of the step at the crossing (0–1). */
   t: number;
   /** True: entering from outside; false: leaving from inside. */
@@ -30,15 +31,23 @@ export interface EnvelopeHit {
   normal: Vec3;
   /** Crossing point in the house's local frame. */
   local: Vec3;
-  surface: Surface;
+  surface: S;
   /** Leaving after coming in through an opening in the same step (a corner cut, v0.13): the
    *  crossing point is the center's own, on its path. */
   cut?: boolean;
 }
 
-interface Plane {
+export interface Plane {
   n: Vec3;
   d: number;
+}
+
+/** Where a building stands: its plan center, turn about +Y, and shift off its foundation. */
+export interface Placed {
+  x: number;
+  z: number;
+  yaw: number;
+  shift?: { x: number; z: number } | null | undefined;
 }
 
 /** Eave height (m above ground): slab top plus wall height. */
@@ -72,7 +81,7 @@ export function planesOf(b: Building): Plane[] {
 }
 
 /** World → house local (applies the shift and inverse yaw). */
-export function toLocal(b: Building, p: Vec3): Vec3 {
+export function toLocal(b: Placed, p: Vec3): Vec3 {
   const dx = p.x - (b.x + (b.shift?.x ?? 0));
   const dz = p.z - (b.z + (b.shift?.z ?? 0));
   const c = Math.cos(b.yaw);
@@ -81,14 +90,14 @@ export function toLocal(b: Building, p: Vec3): Vec3 {
 }
 
 /** House-local direction → world. */
-export function dirToWorld(b: Building, v: Vec3): Vec3 {
+export function dirToWorld(b: Placed, v: Vec3): Vec3 {
   const c = Math.cos(b.yaw);
   const s = Math.sin(b.yaw);
   return { x: v.x * c + v.z * s, y: v.y, z: -v.x * s + v.z * c };
 }
 
 /** Local point → world. */
-export function pointToWorld(b: Building, l: Vec3): Vec3 {
+export function pointToWorld(b: Placed, l: Vec3): Vec3 {
   const w = dirToWorld(b, l);
   return { x: w.x + b.x + (b.shift?.x ?? 0), y: l.y, z: w.z + b.z + (b.shift?.z ?? 0) };
 }
@@ -96,6 +105,8 @@ export function pointToWorld(b: Building, l: Vec3): Vec3 {
 /** Houses near a point, for hit tests (the town's spatial grid). */
 export interface ImpactTargets {
   near(x: number, z: number): readonly Building[];
+  /** Typed buildings near a point (Spec 22); absent where there are none. */
+  blocksNear?(x: number, z: number): readonly BlockBuilding[];
 }
 
 /** Whether the house still has an envelope to hit (component model, not swept). */
@@ -212,11 +223,16 @@ function clipConvex(planes: readonly Plane[], a: Vec3, dir: Vec3, off: readonly 
  * reaches the surface).
  */
 export function clipEnvelope(b: Building, from: Vec3, to: Vec3, ext?: Extent): EnvelopeHit | null {
+  return clipSolid(b, planesOf(b), surfaceAt, from, to, ext);
+}
+
+/** `clipEnvelope` for any convex solid whose plane 4 is the ground: `surfaceOf` names what
+ *  stands at a point of a plane ("opening": nothing). */
+export function clipSolid<B extends Placed, S extends { kind: string }>(b: B, planes: readonly Plane[], surfaceOf: (b: B, plane: PlaneId, l: Vec3) => S, from: Vec3, to: Vec3, ext?: Extent): EnvelopeHit<S> | null {
   const a = toLocal(b, from);
   const e = toLocal(b, to);
   const dir = { x: e.x - a.x, y: e.y - a.y, z: e.z - a.z };
-  const planes = planesOf(b);
-  const hit = (c: Clip | null): EnvelopeHit | null =>
+  const hit = (c: Clip | null): EnvelopeHit<S> | null =>
     !c || c.plane === 4 // the ground is the ground's business
       ? null
       : {
@@ -226,23 +242,23 @@ export function clipEnvelope(b: Building, from: Vec3, to: Vec3, ext?: Extent): E
           point: pointToWorld(b, c.contact),
           normal: dirToWorld(b, planes[c.plane]!.n),
           local: c.contact,
-          surface: surfaceAt(b, c.plane as PlaneId, c.contact),
+          surface: surfaceOf(b, c.plane as PlaneId, c.contact),
         };
   const center = hit(clipConvex(planes, a, dir, ZERO_OFF));
-  if (!ext) return throughAndOut(b, a, dir, planes, center) ?? center;
+  if (!ext) return throughAndOut(b, a, dir, planes, surfaceOf, center) ?? center;
   // The box touching a surface, and the center itself crossing one (a long piece moving along a
   // wall can touch it beside an opening yet cross standing wall): the first that isn't an opening.
   const box = hit(clipConvex(planes, a, dir, planes.map((p, i) => (i !== 4 ? ext(dirToWorld(b, p.n)) : 0))));
   // Only surfaces it is moving into (from outside: against the outward normal; from inside:
   // along it). A long piece can overlap one wall while moving away from it toward another.
-  const into = (h: EnvelopeHit) => {
+  const into = (h: EnvelopeHit<S>) => {
     const n = planes[h.plane]!.n;
     const d = n.x * dir.x + n.y * dir.y + n.z * dir.z;
     return h.entering ? d < 0 : d > 0;
   };
-  const solid = [box, center].filter((h): h is EnvelopeHit => !!h && h.surface.kind !== "opening" && into(h));
+  const solid = [box, center].filter((h): h is EnvelopeHit<S> => !!h && h.surface.kind !== "opening" && into(h));
   if (solid.length) return solid.reduce((x, y) => (y.t < x.t ? y : x));
-  return throughAndOut(b, a, dir, planes, center) ?? box ?? center;
+  return throughAndOut(b, a, dir, planes, surfaceOf, center) ?? box ?? center;
 }
 
 /**
@@ -251,7 +267,7 @@ export function clipEnvelope(b: Building, from: Vec3, to: Vec3, ext?: Extent): E
  * beside it). A straight step crosses a convex solid at most twice, so after the center passes
  * in through an opening, clip the rest of the step from inside (Spec 10 v0.13).
  */
-function throughAndOut(b: Building, a: Vec3, dir: Vec3, planes: readonly Plane[], center: EnvelopeHit | null): EnvelopeHit | null {
+function throughAndOut<B extends Placed, S extends { kind: string }>(b: B, a: Vec3, dir: Vec3, planes: readonly Plane[], surfaceOf: (b: B, plane: PlaneId, l: Vec3) => S, center: EnvelopeHit<S> | null): EnvelopeHit<S> | null {
   if (!center || !center.entering || center.surface.kind !== "opening") return null;
   const t0 = center.t + 1e-6;
   if (t0 >= 1) return null;
@@ -259,7 +275,7 @@ function throughAndOut(b: Building, a: Vec3, dir: Vec3, planes: readonly Plane[]
   const rest = { x: dir.x * (1 - t0), y: dir.y * (1 - t0), z: dir.z * (1 - t0) };
   const c = clipConvex(planes, start, rest, ZERO_OFF);
   if (!c || c.entering || c.plane === 4) return null;
-  const surface = surfaceAt(b, c.plane as PlaneId, c.contact);
+  const surface = surfaceOf(b, c.plane as PlaneId, c.contact);
   if (surface.kind === "opening") return null;
   return {
     t: t0 + (1 - t0) * c.t,

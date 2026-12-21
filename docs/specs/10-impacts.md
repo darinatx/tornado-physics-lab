@@ -1,6 +1,6 @@
 # Spec 10 — Debris Impacts
 
-Status: Approved (v0.20) — Phase 6 slice A (impact physics and component houses) and the first
+Status: Approved (v0.21) — Phase 6 slice A (impact physics and component houses) and the first
 part of slice B (detail-zone pieces hit the houses around them). The rest of slice B is outlined
 at the end.
 
@@ -507,6 +507,10 @@ n + lead, which they are certain to have reached):
   frame or two (Rapier contact softness; doubling the solver iterations didn't remove it).
 
 ## Changelog
+
+- v0.21 (2026-12-21, Phase 13 slice A): typed buildings (Spec 22, Debris) are hit by these rules on
+  their own solid, and the pass-through checker watches them with geometry of its own (BLDG-12).
+  Approved.
 
 - v0.20 (2026-12-14, Phase 11 slice D): the pass-through checker judges a move relative to the
   house as it stood at each end: a house that shifted off its foundation between two looks

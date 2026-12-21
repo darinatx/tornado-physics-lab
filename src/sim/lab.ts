@@ -7,6 +7,12 @@
 import { LAB } from "../config/structure";
 import { LAB_LAUNCH, LAB_LAYOUT, LAB_PASS_CALM_MPH, REFERENCE_MISSILES } from "../config/lab";
 import type { ConstructionClass } from "../config/buildings";
+import { BLOCK_TYPES } from "../config/blockTypes";
+import type { BlockTypeId } from "../config/blockTypes";
+import { createBlockBuilding } from "../core/blocks/damage";
+import { randomBlockSpec } from "../core/blocks/layout";
+import type { BlockBuilding, BlockSpec } from "../core/blocks/types";
+import { BLOCK_ID_BASE } from "./mixedTown";
 import { compact, DEBRIS, DEBRIS_KINDS, rod, sheet } from "../config/debris";
 import type { DebrisKind, DebrisKindDef } from "../config/debris";
 import { DETAIL } from "../config/structure";
@@ -66,6 +72,8 @@ export interface LabSetup {
   terrain?: TerrainClass | "auto";
   /** Trees on the lots, by the town's lot rule (Spec 15 v1.5; default on). */
   trees?: boolean;
+  /** A typed building (Spec 22) beside the block (Spec 13 v1.3; default none). */
+  building?: BlockTypeId;
 }
 
 export type LabWind =
@@ -130,7 +138,7 @@ export interface LabOptions {
   /** Run the detail and heavy-debris engines in Web Workers (the app), given the layout. */
   workers?: boolean;
   /** Detail engine (default in-process, one engine). */
-  detail?: (seed: number, buildings: readonly Building[]) => DetailBackend;
+  detail?: (seed: number, buildings: readonly Building[], blocks: readonly BlockBuilding[]) => DetailBackend;
   heavy?: SimConfig["heavy"];
   replay?: ReplaySpec;
   /** Pass-through check in the record (default on). */
@@ -220,8 +228,24 @@ function blockHalf(specs: readonly HouseSpec[]): { x: number; z: number } {
   return { x, z };
 }
 
-/** The town's houses on lots within reach of the block's edge, clear of the lab lots. */
-export function ringSpecs(seed: number, block: readonly HouseSpec[], density = 1): HouseSpec[] {
+/** The typed building beside the block (Spec 13 v1.3): north of it, its front to the houses. Its
+ *  size and draws come from the lab seed alone. */
+export function labBuildingSpec(type: BlockTypeId, seed: number, block: readonly HouseSpec[]): BlockSpec {
+  const spec = randomBlockSpec(type, BLOCK_ID_BASE, createRng(mix(seed, 0, 22)), 0, 0, Math.PI);
+  spec.z = -(blockHalf(block).z + LAB_LAYOUT.buildingGap + spec.depth / 2);
+  return spec;
+}
+
+/** Its paved lot. */
+function buildingLot(b: BlockSpec): { x0: number; z0: number; x1: number; z1: number } {
+  const g = LAB_LAYOUT.buildingGap;
+  return { x0: b.x - b.width / 2 - g, x1: b.x + b.width / 2 + g, z0: b.z - b.depth / 2 - g, z1: b.z + b.depth / 2 + g };
+}
+
+/** The town's houses on lots within reach of the block's edge, clear of the lab lots (and of the
+ *  typed building's lot). */
+export function ringSpecs(seed: number, block: readonly HouseSpec[], density = 1, building?: BlockSpec): HouseSpec[] {
+  const lot = building ? buildingLot(building) : null;
   const half = blockHalf(block);
   const reach = LAB_LAYOUT.reach;
   const out: HouseSpec[] = [];
@@ -234,6 +258,7 @@ export function ringSpecs(seed: number, block: readonly HouseSpec[], density = 1
     const dz = Math.max(0, Math.abs(b.z) - half.z);
     if (Math.hypot(dx, dz) > reach) return false;
     const r = Math.hypot(b.width, b.depth) / 2 + LAB_LAYOUT.lotClear;
+    if (lot && Math.hypot(Math.max(0, lot.x0 - b.x, b.x - lot.x1), Math.max(0, lot.z0 - b.z, b.z - lot.z1)) < r) return false;
     for (const s of block) {
       const ex = Math.max(0, Math.abs(b.x - s.x) - LAB.lotSpacing / 2);
       const ez = Math.max(0, Math.abs(b.z - s.z) - LAB.lotSpacing / 2);
@@ -262,7 +287,7 @@ function presetParams(id: string): TornadoParams {
  * every house's roof wind is under LAB_PASS_CALM_MPH, to as far past the block; then calm. Full: the
  * preset's lifecycle, timed so the closest approach falls at the middle of its mature stage.
  */
-export function passTrack(w: Extract<LabWind, { kind: "pass" }>, houses: readonly HouseSpec[], terrainIn: TerrainClass | "auto" | Terrain, everyHouse: readonly HouseSpec[] = houses): { params: TornadoParams; start: { x: number; z: number }; startDistance: number } {
+export function passTrack(w: Extract<LabWind, { kind: "pass" }>, houses: readonly HouseSpec[], terrainIn: TerrainClass | "auto" | Terrain, everyHouse: readonly Pick<HouseSpec, "x" | "z" | "wallHeight" | "roofRise">[] = houses): { params: TornadoParams; start: { x: number; z: number }; startDistance: number } {
   // The track's params keep the setting; the calm test reads the terrain itself (a field for "auto").
   const terrain: Terrain = terrainIn === "auto" ? "open" : terrainIn;
   const setting: TerrainClass | "auto" = typeof terrainIn === "string" ? terrainIn : "auto";
@@ -367,6 +392,11 @@ export function replayWind(rec: DebrisRecording, frame: Pick<Building, "x" | "z"
   return { kind: "track", presetId: rec.wind.presetId, lifecycle: rec.wind.lifecycle, params: { ...tr.params, heading: tr.headingDeg + yawDeg, turnRate: 0 }, start: { x: s.x, z: s.z } };
 }
 
+/** A typed building's roof corners, for the mature pass's calm start (LAB-05, LAB-22). */
+function typedRoof(b: BlockSpec): { x: number; z: number; wallHeight: number; roofRise: number }[] {
+  return [-1, 1].flatMap((i) => [-1, 1].map((k) => ({ x: b.x + (i * b.width) / 2, z: b.z + (k * b.depth) / 2, wallHeight: BLOCK_TYPES[b.type].height, roofRise: 0 })));
+}
+
 /** Build the lab. */
 export async function createLab(setupIn: LabSetup, windIn: LabWind, opts: LabOptions = {}): Promise<Lab> {
   await initRapier();
@@ -375,14 +405,17 @@ export async function createLab(setupIn: LabSetup, windIn: LabWind, opts: LabOpt
   const setup: LabSetup = { ...setupIn, ...(replay ? { surroundings: "open" as const } : {}) };
   const model = setup.model ?? "detail";
   const blockSpecs = labBlockSpecs(setup);
-  const ring = setup.surroundings === "neighborhood" ? ringSpecs(setup.seed, blockSpecs, setup.density ?? 1) : [];
+  const typed = setup.building ? labBuildingSpec(setup.building, setup.seed, blockSpecs) : undefined;
+  const typedLot = typed ? buildingLot(typed) : null;
+  const ring = setup.surroundings === "neighborhood" ? ringSpecs(setup.seed, blockSpecs, setup.density ?? 1, typed) : [];
   const houses: HouseSpec[] = [...blockSpecs, ...ring];
   // Terrain (Spec 17): the setting; "auto" builds the field from the surroundings (lawn under a
   // neighborhood, farmland around); a replay in its recorded wind keeps the recording's.
   const recorded = replay?.wind === "recorded" ? replay.recording.terrain : undefined;
   const terrain: TerrainClass | "auto" = recorded === undefined ? (setupIn.terrain ?? "auto") : typeof recorded === "string" ? recorded : "auto";
-  const cover = layoutCover([...blockSpecs, ...ring], setup.surroundings === "neighborhood");
-  const fieldNow = (): Terrain => (terrain === "auto" ? new TownRoughness(cover, houses).field : terrain);
+  const ground = layoutCover([...blockSpecs, ...ring, ...(typedLot ? [{ x: typedLot.x0, z: typedLot.z0 }, { x: typedLot.x1, z: typedLot.z1 }] : [])], setup.surroundings === "neighborhood");
+  const cover = typedLot ? { ...ground, rects: [...ground.rects, { ...typedLot, kind: "pavement" as const }] } : ground;
+  const fieldNow = (): Terrain => (terrain === "auto" ? new TownRoughness(cover, houses, [], typed ? [createBlockBuilding(typed)] : []).field : terrain);
   const block = blockSpecs.map((_, i) => i);
   const ringIdx = ring.map((_, i) => blockSpecs.length + i);
 
@@ -427,7 +460,7 @@ export async function createLab(setupIn: LabSetup, windIn: LabWind, opts: LabOpt
   let initial: Partial<TornadoParams> = { terrain };
   let start: { x: number; z: number } | undefined;
   if (wind.kind === "pass") {
-    const tr = passTrack(wind, blockSpecs, typeof recorded === "object" ? "open" : fieldNow(), [...blockSpecs, ...ring]);
+    const tr = passTrack(wind, blockSpecs, typeof recorded === "object" ? "open" : fieldNow(), [...blockSpecs, ...ring, ...(typed ? typedRoof(typed) : [])]);
     initial = { ...tr.params, terrain };
     start = tr.start;
   } else if (wind.kind === "track") {
@@ -443,12 +476,13 @@ export async function createLab(setupIn: LabSetup, windIn: LabWind, opts: LabOpt
   const sim = createSim(
     {
       houses,
+      ...(typed ? { blocks: [typed] } : {}),
       cover,
       ...(typeof recorded === "object" ? { terrainAt: seriesTerrain(recorded, frameFor(replay!.house).yaw) } : {}),
       ...(detailSet.length ? { detailSet, detailPinned: true } : {}),
       ...(wind.kind === "steady" ? { tunnel: (t: number) => tunnelFlow(keys, t) } : {}),
       ...(start ? { start } : {}),
-      ...(opts.workers ? { heavy: (seed: number, _b: readonly Building[], dt: number) => createWorkerHeavy(seed, dt, houses) } : opts.heavy ? { heavy: opts.heavy } : {}),
+      ...(opts.workers ? { heavy: (seed: number, _b: readonly Building[], dt: number) => createWorkerHeavy(seed, dt, houses, undefined, typed && [typed]) } : opts.heavy ? { heavy: opts.heavy } : {}),
       ...(model === "detail" ? { inspect: block } : {}),
       dispersion: setup.dispersion ?? true,
       trees: setup.trees ?? true,
@@ -458,7 +492,7 @@ export async function createLab(setupIn: LabSetup, windIn: LabWind, opts: LabOpt
     },
     setup.seed,
     initial,
-    detailSet.length ? (s, b) => (backend = opts.workers ? createWorkerBackend(s, b, undefined, houses) : (opts.detail ?? ((_s, bb) => createLocalBackend(bb, 1)))(s, b)) : undefined,
+    detailSet.length ? (s, b, _town, bl) => (backend = opts.workers ? createWorkerBackend(s, b, undefined, houses, undefined, typed && [typed]) : (opts.detail ?? ((_s, bb, k) => createLocalBackend(bb, 1, k)))(s, b, bl)) : undefined,
   );
   if (detailSet.length) sim.setDetailFocus({ x: 0, z: 0 });
 

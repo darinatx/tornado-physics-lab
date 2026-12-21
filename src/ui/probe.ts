@@ -4,6 +4,8 @@ import { RECORD_WIND_MS } from "../config/wind";
 import { buildingReport } from "../core/damage/building";
 import type { BuildingReport } from "../core/damage/building";
 import type { Building } from "../core/damage/types";
+import { blockReport } from "../core/blocks/rating";
+import type { BlockBuilding } from "../core/blocks/types";
 import type { Vec3 } from "../core/math/vec";
 import { probeAt } from "../core/wind/probe";
 import type { ProbeReading } from "../core/wind/probe";
@@ -69,28 +71,29 @@ export function coreDistanceText(now: number | null, closest: number): string {
 }
 
 /** The short building summary (hover, and the top of a pinned house). */
-export function buildingSummary(r: BuildingReport, hereMph: number, edgeNow: number | null): string {
-  const col = r.dod > 0 ? hex(DOD_COLORS[r.dod]!) : "#c3ccd6";
+export function buildingSummary(r: BuildingReport<string>, hereMph: number, edgeNow: number | null): string {
+  const col = r.dod > 0 ? hex(DOD_COLORS[r.colorDod ?? r.dod]!) : "#c3ccd6";
   const est = r.estimate.ef === null
     ? "No damage"
     : `${efText(r.estimate.ef)} · ${r.estimate.mph} mph <span class="p-dim">(DOD range ${efText(r.estimate.low)}–${efText(r.estimate.high)}; ${r.estimate.basis})</span>`;
   return `
     <div class="p-ef" style="color:${col}">${r.dod > 0 ? `DOD ${r.dod}` : "Intact"} <span>${r.description}</span></div>
     <div class="p-row"><b>Survey estimate</b> ${est}</div>
-    <div class="p-row"><b>House</b> #${r.id} · ${r.classLabel}</div>
+    <div class="p-row"><b>${r.type ?? "House"}</b> #${r.id} · ${r.classLabel}</div>
+    ${r.indicator ? `<div class="p-row"><b>Rated on</b> ${r.indicator}</div>` : ""}
     <div class="p-row"><b>Peak wind at roof</b> ${Math.round(r.peakMph)} mph · <b>now</b> ${Math.round(hereMph)} mph</div>
     <div class="p-row"><b>From core edge</b> ${coreDistanceText(edgeNow, r.closestEdge)}</div>`;
 }
 
 /** What failed, in order of first failure (the pinned inspector only). */
-export function failureList(r: BuildingReport): string {
+export function failureList(r: BuildingReport<string>): string {
   // Town-model failures (before the house went into full detail) and connection failures in
   // the detail zone, in order of first failure.
   const rows = [
     ...r.failures.map((f) => {
       const why = [
         f.windTime < Infinity ? `${kpa(f.load)} &gt; ${kpa(f.capacity)}` : "",
-        f.fellWithWall ? `${f.fellWithWall === f.count ? (f.count > 1 ? "all fell" : "fell") : `${f.fellWithWall} fell`} with a bearing wall` : "",
+        f.fellWithWall ? `${f.fellWithWall === f.count ? (f.count > 1 ? "all fell" : "fell") : `${f.fellWithWall} fell`} with ${f.fellWith ? `the ${f.fellWith}` : "a bearing wall"}` : "",
         f.byDebris ? `${f.byDebris === f.count ? (f.count > 1 ? "all" : "") : f.byDebris} by debris${f.debrisMissile ? ` (first: ${f.debrisMissile.label.toLowerCase()}, ${f.debrisMissile.mass < 1 ? f.debrisMissile.mass.toFixed(2) : Math.round(f.debrisMissile.mass)} kg at ${Math.round(f.debrisMissile.speed)} m/s)` : ""}`.trim() : "",
       ].filter(Boolean).join(" · ");
       return { time: f.time, html: `${f.label}${f.total > 1 ? `: ${f.count} of ${f.total} ${f.unit}` : ""} <span class="p-dim">first at ${Math.round(f.mph)} mph · ${why}</span>` };
@@ -250,6 +253,8 @@ export function createProbeUI(
   /** Extra HTML under a pinned house's buttons (Spec 13: the lab house's failure log in its
    *  component details); null shows nothing. */
   pinDetail?: (b: Building) => string | null,
+  /** The other building types (Spec 22). */
+  blockAt: (x: number, z: number) => BlockBuilding | null = () => null,
 ): ProbeUI {
   const pinActions = pinAction ? (Array.isArray(pinAction) ? pinAction : [pinAction]) : [];
   const tooltip = document.createElement("div");
@@ -392,7 +397,11 @@ export function createProbeUI(
       const s = snap.tornado;
       if (hover) {
         const house = buildingAt(hover.x, hover.z);
-        if (house) {
+        const block = house ? null : blockAt(hover.x, hover.z);
+        if (block) {
+          const w = probeAt({ x: hover.x, y: block.height, z: hover.z }, s, snap.terrain);
+          tooltip.innerHTML = buildingSummary(blockReport(block), w.mph, edgeAt(block.x, block.z, snap)) + `<div class="p-row p-dim">click to pin for its history and what failed</div>`;
+        } else if (house) {
           const w = probeAt({ x: house.x, y: house.roofHeight, z: house.z }, s, snap.terrain);
           tooltip.innerHTML = buildingSummary(buildingReport(house), w.mph, edgeAt(house.x, house.z, snap)) + `<div class="p-row p-dim">click to pin for its history and what failed</div>`;
         } else {
@@ -412,7 +421,8 @@ export function createProbeUI(
 
       for (const pin of pins) {
         const house = buildingAt(pin.point.x, pin.point.z);
-        const height = house ? house.roofHeight : probeHeight;
+        const block = house ? null : blockAt(pin.point.x, pin.point.z);
+        const height = house ? house.roofHeight : block ? block.height : probeHeight;
         const r = probeAt({ x: pin.point.x, y: height, z: pin.point.z }, s, snap.terrain);
         const dpMb = r.pressureDeficit / PA_PER_MB;
         // Record until the tornado dissipates (a restart clears it).
@@ -420,6 +430,10 @@ export function createProbeUI(
         if (house) {
           const rep = buildingReport(house);
           setHtml(pin.body, buildingSummary(rep, r.mph, edgeAt(house.x, house.z, snap)));
+          setHtml(pin.fails, failureList(rep));
+        } else if (block) {
+          const rep = blockReport(block);
+          setHtml(pin.body, buildingSummary(rep, r.mph, edgeAt(block.x, block.z, snap)));
           setHtml(pin.fails, failureList(rep));
         } else {
           setHtml(pin.body, fmt(r));

@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.17) — v1.12–v1.17: the storm in the sim (Phase 12)
+Status: Approved (v1.18) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18: typed buildings (Phase 13)
 
 ## Purpose
 
@@ -199,6 +199,9 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.18 (2026-12-21, Phase 13 slice A): typed buildings (Spec 22) in the world, the engines (their
+  states sent when they change, as houses' are) and the mirror (SIM-11); `town` in the config and
+  `reset`. Approved.
 - v1.17 (2026-12-21, Phase 12 slice D3): the aloft pool's step takes the storm's low-level echo
   (the cold pool's grid) for the rain, and the mirror carries each aloft piece's water (SIM-11).
   Approved.

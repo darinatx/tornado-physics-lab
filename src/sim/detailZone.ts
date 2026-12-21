@@ -21,6 +21,10 @@ import type { Terrain, TerrainMsg } from "../core/terrain/roughness";
 import { windAt } from "../core/wind/windField";
 import { CITY, streetRowOf } from "./city";
 import { LOCAL_NORMALS } from "../core/damage/layout";
+import { blockGrid, nearBlock } from "../core/blocks/contact";
+import type { BlockBuilding } from "../core/blocks/types";
+import { applyBlockState, blockCopies, BlockColliders } from "./blockColliders";
+import type { BlockTownState } from "./blockColliders";
 import { buildTownColliders, townCopy } from "./townColliders";
 import type { TownState } from "./townColliders";
 import type { TreeBody } from "../core/trees/debris";
@@ -132,6 +136,8 @@ export interface DetailStep {
   exit: number[];
   /** Houses around the zone whose state changed since last sent (Spec 10 v0.6). */
   town?: TownState[];
+  /** Typed buildings whose state changed since last sent (Spec 22). */
+  blocks?: BlockTownState[];
   /** Houses whose connection loads to send back (Spec 13 member inspector). */
   inspect?: readonly number[];
   /** Trees falling or thrown onto detailed houses (Spec 15 v1.5): bodies in their worlds. */
@@ -235,7 +241,17 @@ export class DetailEngine {
   /** Per physics group: the version of each house its stand-ins were built from. */
   private readonly builtVersion = new WeakMap<StructureWorld, Map<number, number>>();
 
-  constructor(private readonly buildings: readonly Building[]) {}
+  /** Typed buildings (Spec 22): own copies, indexed on from the houses. */
+  private readonly blocks: BlockBuilding[];
+  private readonly blocksNear: ReturnType<typeof blockGrid>;
+
+  constructor(
+    private readonly buildings: readonly Building[],
+    blocks: readonly BlockBuilding[] = [],
+  ) {
+    this.blocks = blockCopies(blocks);
+    this.blocksNear = blockGrid(this.blocks);
+  }
 
   private townNear = (x: number, z: number): readonly Building[] =>
     this.townGrid.get(cellKey(Math.floor(x / CITY.cell), Math.floor(z / CITY.cell))) ?? NONE;
@@ -275,8 +291,26 @@ export class DetailEngine {
       sw.townColliders.set(i, cols);
       built.set(i, this.townVersion.get(i) ?? 0);
     };
+    const nB = this.buildings.length;
+    const blockSets = new Map<BlockBuilding, { rev: number; set: BlockColliders }>();
+    const buildBlock = (b: BlockBuilding) => {
+      if (blockSets.has(b)) return;
+      const index = nB + this.blocks.indexOf(b);
+      const set = new BlockColliders(
+        sw.world,
+        b,
+        (col, plane) => {
+          sw.townHouseOf.set(col.handle, { x: b.x, z: b.z, index, flat: true });
+          sw.townPlaneOf.set(col.handle, plane);
+        },
+        (cols) => sw.removeTownColliders(cols),
+      );
+      blockSets.set(b, { rev: b.rev, set });
+    };
+    if (this.blocksNear) sw.blocksNear = this.blocksNear;
     // Pieces that fly farther than the houses built up front: build what's around them.
     sw.ensureTown = (x, z) => {
+      if (this.blocksNear) for (const b of this.blocksNear(x, z)) buildBlock(b);
       for (const c of this.townNear(x, z)) {
         const i = this.townIndex.get(c)!;
         // (Cheapest test first: the same houses pass.)
@@ -292,8 +326,14 @@ export class DetailEngine {
     let reachFor = -1;
     let reach: number[] = [];
     sw.beforePhysics = () => {
+      for (const s of blockSets.values())
+        if (s.rev !== s.set.b.rev) {
+          s.rev = s.set.b.rev;
+          s.set.sync();
+        }
       if (reachFor !== sw.houses.length) {
         reachFor = sw.houses.length;
+        for (const h of sw.houses) for (const b of this.blocks) if (nearBlock(b, h.building.x, 0, h.building.z, DETAIL.townReach)) buildBlock(b);
         const set = new Set<number>();
         for (const h of sw.houses)
           for (let gx = -1; gx <= 1; gx++)
@@ -333,6 +373,7 @@ export class DetailEngine {
       sw.roofFactor = msg.tornado.tunnel ? 1 : DETAIL.tornadoRoofFactor;
     }
     if (msg.town?.length) this.applyTown(msg.town);
+    for (const st of msg.blocks ?? []) applyBlockState(this.blocks[st.index]!, st);
     const poses: number[] = [];
     const push = (i: number, h: DetailHouse, id: number) => {
       const p = h.memberPose(id);

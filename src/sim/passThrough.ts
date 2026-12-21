@@ -14,7 +14,9 @@
  * only while intact (DOD ≤ 2), where nothing is open.
  */
 import { overSlab, slabHalf } from "../core/impact/envelope";
+import { BLOCK_TYPES, GLASS_SILL } from "../config/blockTypes";
 import { LAYOUT } from "../config/buildings";
+import type { BlockBuilding } from "../core/blocks/types";
 import { SLAB_TOP } from "../config/structure";
 import type { Building } from "../core/damage/types";
 import type { Vec3 } from "../core/math/vec";
@@ -184,6 +186,56 @@ function standing(b: Building, tag: PlaneTag, l: Vec3, eave: number): boolean {
   return true;
 }
 
+/** How far outside an opening a piece's center may pass and still be going through it (m): the
+ *  physics judges the opening where the piece touches the wall, a step's drift before its center. */
+const EDGE = 0.05;
+
+/** The part of a typed building (Spec 22) that a move from `a` to `c` (its local frame) went
+ *  through while it stood, or null. Every flat part is tested by itself: the four walls (their
+ *  openings left out), parapets, roof cells, and the walls between shops. */
+function crossesBlock(b: BlockBuilding, a: Vec3, c: Vec3): { kind: ViolationKind; at: Vec3; detail: string } | null {
+  const T = BLOCK_TYPES[b.type];
+  const top = b.height + T.parapet;
+  if (Math.min(a.y, c.y) > top) return null;
+  const pieces: { kind: ViolationKind; at: Vec3; detail: string }[] = [];
+  /** Where the move crosses `axis` = `at`, if it gets more than TOL past it on both sides. */
+  const cross = (axis: "x" | "y" | "z", at: number): Vec3 | null => {
+    const p = a[axis] - at;
+    const q = c[axis] - at;
+    if (p * q >= 0 || Math.abs(p) <= TOL || Math.abs(q) <= TOL) return null;
+    const u = p / (p - q);
+    return { x: a.x + (c.x - a.x) * u, y: a.y + (c.y - a.y) * u, z: a.z + (c.z - a.z) * u };
+  };
+  const open = (i: number, bit: number, surface: string) => (b.bayState[i]! & bit) !== 0 || b.impacts.some((m) => m.surface === surface && m.index === i && m.broke);
+  for (const [face, axis, at] of [[0, "x", b.width / 2], [1, "z", b.depth / 2], [2, "x", -b.width / 2], [3, "z", -b.depth / 2]] as const) {
+    const l = cross(axis, at);
+    if (!l || l.y < 0 || l.y > top) continue;
+    // Along the face: its bays run toward +z on 0, −x on 1, −z on 2, +x on 3.
+    const u = face === 0 ? l.z : face === 1 ? -l.x : face === 2 ? -l.z : l.x;
+    const i = b.bays.findIndex((w) => w.face === face && Math.abs(u - w.u) <= w.len / 2);
+    if (i < 0) continue;
+    const w = b.bays[i]!;
+    const st = b.bayState[i]!;
+    // Through its own opening only: not beside, over or under it.
+    const inside = (half: number, y0: number, y1: number) => Math.abs(u - w.u) <= half + EDGE && l.y >= y0 - EDGE && l.y <= y1 + EDGE;
+    const opening =
+      (w.glass && open(i, 2, "glass") && inside(w.glassArea / T.glass.height / 2, GLASS_SILL, GLASS_SILL + T.glass.height)) ||
+      (w.door && open(i, 4, "door") && inside(T.door.width / 2, 0, T.door.height));
+    const stands = !(st & 1) && (l.y > b.height ? !(st & 8) : !opening);
+    if (stands) pieces.push({ kind: Math.abs(a[axis]) > Math.abs(at) ? "through wall" : "out through wall", at: l, detail: l.y > b.height ? "parapet" : `wall on face ${face}` });
+  }
+  const r = cross("y", b.height);
+  if (r && Math.abs(r.x) < b.width / 2 && Math.abs(r.z) < b.depth / 2) {
+    const cell = b.cells.findIndex((k) => Math.abs(r.x - k.x) <= b.width / b.nx / 2 && Math.abs(r.z - k.z) <= b.depth / b.nz / 2);
+    if (cell >= 0 && !(b.cellState[cell]! & (2 | 8))) pieces.push({ kind: a.y > c.y ? "through roof" : "out through roof", at: r, detail: `roof cell ${cell}` });
+  }
+  b.crossWalls.forEach((w, i) => {
+    const l = b.crossDown[i] ? null : cross("x", w.x);
+    if (l && l.y > 0 && l.y < b.height && Math.abs(l.z) < b.depth / 2) pieces.push({ kind: "through wall", at: l, detail: `wall between shops ${i}` });
+  });
+  return pieces[0] ?? null;
+}
+
 export class PassThroughMonitor {
   readonly violations: Violation[] = [];
   /** Observations made (piece-steps). */
@@ -195,7 +247,10 @@ export class PassThroughMonitor {
   private readonly grid = new Map<string, Building[]>();
   private readonly cell = 50;
 
-  constructor(private readonly buildings: readonly Building[]) {
+  constructor(
+    private readonly buildings: readonly Building[],
+    private readonly blocks: readonly BlockBuilding[] = [],
+  ) {
     for (const b of buildings) {
       const r = Math.hypot(b.width, b.depth) / 2 + 2;
       for (let i = Math.floor((b.x - r) / this.cell); i <= Math.floor((b.x + r) / this.cell); i++)
@@ -227,6 +282,16 @@ export class PassThroughMonitor {
       const prev = this.last.get(t.key);
       this.last.set(t.key, { x: p.x, y: p.y, z: p.z, t: time });
       if (p.y < -TOL) this.add("below ground", t, -1, time, p, `${(-p.y).toFixed(2)} m down`);
+      if (prev && moveChecks)
+        for (const b of this.blocks) {
+          const R = Math.hypot(b.width, b.depth) / 2 + 5;
+          if (Math.abs(p.x - b.x) > R || Math.abs(p.z - b.z) > R) continue;
+          const c = Math.cos(b.yaw);
+          const s = Math.sin(b.yaw);
+          const at = (q: Vec3): Vec3 => ({ x: (q.x - b.x) * c - (q.z - b.z) * s, y: q.y, z: (q.x - b.x) * s + (q.z - b.z) * c });
+          const v = crossesBlock(b, at(prev), at(p));
+          if (v) this.add(v.kind, t, b.id, time, v.at, v.detail);
+        }
       const cands = new Set(this.near(p));
       if (prev && moveChecks) for (const b of this.near(prev)) cands.add(b);
       for (const b of cands) {

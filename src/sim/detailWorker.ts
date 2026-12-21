@@ -3,7 +3,8 @@
  * Web Worker running the detail engine (Spec 09 slice B). It rebuilds the same neighborhood
  * from the seed (generation is deterministic), then processes detail steps in order.
  */
-import { generateNeighborhood } from "./city";
+import { workerBlocks } from "./blockColliders";
+import { townHouses } from "./mixedTown";
 import { layoutHouses } from "./world";
 import { DetailEngine } from "./detailZone";
 import type { FromWorker, ToWorker } from "./detailBackend";
@@ -18,7 +19,7 @@ const post = (m: FromWorker & { epoch?: number }, transfer: Transferable[] = [])
 function handle(m: ToWorker & { epoch: number }): void {
   if (m.type === "reset") {
     engine?.dispose();
-    engine = new DetailEngine(m.houses ? layoutHouses(m.seed, m.houses) : generateNeighborhood(m.seed).buildings);
+    engine = new DetailEngine(m.houses ? layoutHouses(m.seed, m.houses) : townHouses(m.seed, m.town).buildings, workerBlocks(m));
     return;
   }
   if (!engine) return;

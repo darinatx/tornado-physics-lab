@@ -22,6 +22,10 @@ import { arrives } from "../core/impact/contact";
 import type { BodyPlate } from "../core/structure/aero";
 import type { TornadoState } from "../core/wind/types";
 import { windAt } from "../core/wind/windField";
+import { BLOCK_TYPES } from "../config/blockTypes";
+import { blockGrid, nearBlock } from "../core/blocks/contact";
+import type { BlockBuilding } from "../core/blocks/types";
+import { BlockColliders } from "./blockColliders";
 import { buildTownColliders, FIXED_GROUPS } from "./townColliders";
 import type { TownHit } from "./structureWorld";
 import { tableAt } from "../core/terrain/roughness";
@@ -142,6 +146,10 @@ export class HeavyDebris implements HeavySink {
   private readonly houseOf = new Map<number, number>();
   private readonly planeOf = new Map<number, number>();
   private readonly indexById: Map<number, number>;
+  private readonly blocksNear: ReturnType<typeof blockGrid>;
+  private readonly blockBuilt = new Map<number, { rev: number; set: BlockColliders }>();
+  /** Above this there is nothing to hit (m). */
+  private readonly highY: number;
   private readonly forces: Vec3[] = [];
   private stepCount = 0;
   /** Swept slabs whose heavy pieces have the wind until `at` (s), by house index (Spec 04 v2.4). */
@@ -159,13 +167,17 @@ export class HeavyDebris implements HeavySink {
     private readonly buildings: readonly Building[],
     private readonly near: (x: number, z: number) => readonly Building[],
     dt: number,
+    /** Typed buildings (Spec 22): indexed on from the houses. */
+    private readonly blocks: readonly BlockBuilding[] = [],
   ) {
     this.world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
     this.world.timestep = dt;
     this.world.integrationParameters.numSolverIterations = HEAVY.solverIterations;
     this.events = new RAPIER.EventQueue(true);
     this.world.createCollider(RAPIER.ColliderDesc.cuboid(GROUND_HALF, 20, GROUND_HALF).setTranslation(0, -20, 0).setFriction(HEAVY.friction).setCollisionGroups(FIXED_GROUPS));
-    this.indexById = new Map(buildings.map((b, i) => [b.id, i]));
+    this.indexById = new Map([...buildings, ...blocks].map((b, i) => [b.id, i]));
+    this.blocksNear = blockGrid(blocks);
+    this.highY = Math.max(HEAVY.highY, ...blocks.map((b) => b.height + BLOCK_TYPES[b.type].parapet + 1));
   }
 
   /** Bodies in the world now (moving or resting). */
@@ -173,7 +185,7 @@ export class HeavyDebris implements HeavySink {
     return this.bodies.length;
   }
 
-  take(p: Piece, b: Building, time: number): void {
+  take(p: Piece, b: { id: number }, time: number): void {
     if (p.tree) {
       this.takeTree(p, p.tree, time);
       return;
@@ -276,7 +288,7 @@ export class HeavyDebris implements HeavySink {
       // above HEAVY.highY: a tree by its crown's lowest point, not its center; a top 14 m long
       // with its center at 11.6 m had its crown on a roof; Spec 15 v1.7.)
       h.extent ??= this.extentOf(h);
-      if (t.y - h.extent > HEAVY.highY) {
+      if (t.y - h.extent > this.highY) {
         h.houses = null;
         continue;
       }
@@ -285,11 +297,11 @@ export class HeavyDebris implements HeavySink {
       if (at) {
         let low = Infinity;
         for (const c of at) low = Math.min(low, c.y - tree!.crownWidth / 2);
-        if (low > HEAVY.highY) {
+        if (low > this.highY) {
           h.houses = null;
           continue;
         }
-      } else if (t.y > HEAVY.highY) {
+      } else if (t.y > this.highY) {
         h.houses = null;
         continue;
       }
@@ -312,6 +324,13 @@ export class HeavyDebris implements HeavySink {
           want.add(i);
           mine?.push(i);
         }
+        if (this.blocksNear)
+          for (const b of this.blocksNear(c.x, c.z)) {
+            if (!nearBlock(b, c.x, c.y, c.z, reach + h.extent)) continue;
+            const i = this.indexById.get(b.id)!;
+            want.add(i);
+            if (mine && !mine.includes(i)) mine.push(i);
+          }
       }
       h.houses = mine;
     }
@@ -322,10 +341,20 @@ export class HeavyDebris implements HeavySink {
         this.built.delete(i);
         this.wantedAt.delete(i);
       }
+    for (const [i, { set }] of this.blockBuilt)
+      if (!want.has(i) && this.stepCount - (this.wantedAt.get(i) ?? 0) > HEAVY.keepHouseSteps) {
+        set.dispose();
+        this.blockBuilt.delete(i);
+        this.wantedAt.delete(i);
+      }
     // Rebuild what changed (a failed component, a broken window): in index order.
     const order = this.order;
     order.length = 0;
     for (const i of want) {
+      if (i >= this.buildings.length) {
+        this.buildBlock(i);
+        continue;
+      }
       const b = this.standing(this.buildings[i]!);
       const had = this.built.get(i);
       if (!had || had.from !== b || had.rev !== b.rev) order.push(i);
@@ -387,6 +416,40 @@ export class HeavyDebris implements HeavySink {
           h.p.pos.z = at.z;
         }
       }
+    }
+  }
+
+  /** Build a typed building's colliders, or drop those of what has fallen since. */
+  private buildBlock(i: number): void {
+    const b = this.blocks[i - this.buildings.length]!;
+    const had = this.blockBuilt.get(i);
+    if (!had) {
+      const set = new BlockColliders(
+        this.world,
+        b,
+        (c, plane) => {
+          this.houseOf.set(c.handle, i);
+          this.planeOf.set(c.handle, plane);
+          c.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
+        },
+        (cs) => {
+          // What lay on or against it falls or moves on.
+          for (const h of this.against(cs)) {
+            h.body.wakeUp();
+            h.restExcess = undefined;
+            h.restF = undefined;
+          }
+          for (const c of cs) {
+            this.houseOf.delete(c.handle);
+            this.planeOf.delete(c.handle);
+            this.world.removeCollider(c, true);
+          }
+        },
+      );
+      this.blockBuilt.set(i, { rev: b.rev, set });
+    } else if (had.rev !== b.rev) {
+      had.rev = b.rev;
+      had.set.sync();
     }
   }
 
@@ -833,7 +896,7 @@ export class HeavyDebris implements HeavySink {
    */
   private overlapsOwn(h: Heavy, was: Map<number, number> | null): Map<number, number> {
     const now = new Map<number, number>();
-    const built = h.source >= 0 ? this.built.get(h.source) : undefined;
+    const built = h.source >= 0 ? (this.built.get(h.source) ?? this.blockBuilt.get(h.source)?.set) : undefined;
     if (!built) return now;
     const [L, W, T] = h.dims;
     const core = new RAPIER.Cuboid(Math.max(L / 2 - HEAVY.edgeShrink, 0.01), T / 2, Math.max(W / 2 - HEAVY.edgeShrink, 0.01));

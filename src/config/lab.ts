@@ -13,6 +13,9 @@ export const LAB_LAYOUT = {
   reach: 130,
   /** A town house within this distance of a lab lot is left out (m): no overlapping lots. */
   lotClear: 3,
+  /** A typed building stands this far from the lab lots, on a paved lot this much wider than it is
+   *  all round (m; Spec 13 v1.3): a parking aisle and a walkway. */
+  buildingGap: 12,
   /** Donor houses stand this far from the block (m): out of the scene and of any debris's reach,
    *  inside the physics ground (±10 km). */
   donorDistance: 4000,

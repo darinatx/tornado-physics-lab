@@ -81,6 +81,22 @@ export const DEBRIS_KINDS = {
    *  the tree; drawn by the tree layer). Length, crown width, stem diameter. */
   treeTop: compact("Tree top", 8, 8, 0.3, 600),
   fallenTree: compact("Fallen tree", 14, 10, 0.45, 1500),
+  // Typed buildings (Spec 22): sizes and masses are one real piece's; each stands for its share
+  // of the failed part's mass.
+  /** 22 ga steel deck or 26 ga wall panel, 6 × 0.9 m at ~8 kg/m². */
+  metalSheet: sheet("Steel deck or panel sheet", 6, 0.9, 0.04, 45),
+  /** A bar joist or purlin, ~12 kg/m; its open web catches wind as a 0.2 m deep solid bar. */
+  joist: rod("Steel joist", 8, 0.2, 0.1, 96),
+  /** 200 × 200 × 400 mm hollow concrete block. */
+  block: compact("Concrete block", 0.4, 0.2, 0.2, 16),
+  /** A 1.2 × 2.4 m, 50 mm roof insulation board with its membrane. */
+  insulationBoard: sheet("Roof insulation board", 2.4, 1.2, 0.05, 12),
+  /** 3 m of roof-edge metal and its cleat. */
+  flashing: sheet("Roof edge metal", 3, 0.3, 0.02, 6),
+  /** Component-shaped: mass from the building's own unit. */
+  rooftopUnit: compact("Rooftop unit", 2.2, 1.4, 1.2, 600),
+  /** Component-shaped: a bay of covered walkway. */
+  canopy: sheet("Covered walkway section", 6, 3, 0.2, 630),
   // Light debris (Spec 04 v3.2): tracers from the house to wherever they end up.
   /** A letter sheet: 0.28 × 0.22 m, 80 g/m² (5 g); falls at ~1.4 m/s. */
   paper: sheet("Paper", 0.28, 0.22, 0.0001, 0.005),
@@ -94,7 +110,7 @@ export type DebrisKind = keyof typeof DEBRIS_KINDS;
 /** Tree bodies: drawn by the tree layer (Spec 15), not as boxes. */
 export const TREE_BODY_KINDS: ReadonlySet<DebrisKind> = new Set(["treeTop", "fallenTree"]);
 
-export const COMPONENT_KINDS: ReadonlySet<DebrisKind> = new Set(["wallPanel", "roofPanel", "deckSheet", "garageDoor", "porchRoof", "cabinet", "appliance", "furniture", "mattress", "fixture"]);
+export const COMPONENT_KINDS: ReadonlySet<DebrisKind> = new Set(["wallPanel", "roofPanel", "deckSheet", "garageDoor", "porchRoof", "cabinet", "appliance", "furniture", "mattress", "fixture", "metalSheet", "joist", "rooftopUnit", "canopy"]);
 
 /**
  * Representative pieces released per failure (Spec 04 v1.4). Component-shaped pieces (wall
@@ -309,6 +325,13 @@ export const DEBRIS_COLORS: Partial<Record<DebrisKind, number>> = {
   branch: 0x6b543f,
   treeTop: 0x5b4636,
   fallenTree: 0x5b4636,
+  metalSheet: 0xa9b0b5,
+  joist: 0x7a4b3a,
+  block: 0x9d9a93,
+  insulationBoard: 0xd9c9a0,
+  flashing: 0xc7ccd0,
+  rooftopUnit: 0xc4c8c4,
+  canopy: 0xb7b9b6,
 };
 
 /**

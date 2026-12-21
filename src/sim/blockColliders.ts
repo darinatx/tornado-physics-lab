@@ -1,0 +1,140 @@
+/**
+ * Typed buildings (Spec 22) as the rigid-body worlds see them: a static collider per standing wall
+ * bay (with holes where its glass or door is gone), roof cell, parapet bay and wall between shops.
+ * Parts only ever go, so a change removes or replaces just the colliders of what changed.
+ */
+import RAPIER from "@dimforge/rapier3d-simd-compat";
+import { BLOCK_TYPES } from "../config/blockTypes";
+import { bayOpening, CROSS_PLANE, PARAPET_PLANE, ROOF_PLANE } from "../core/blocks/contact";
+import { createBlockBuilding } from "../core/blocks/damage";
+import { bayCenter, blockToWorld } from "../core/blocks/layout";
+import { BAY, CELL } from "../core/blocks/types";
+import type { BlockBuilding, BlockSpec } from "../core/blocks/types";
+import { faceTangent } from "../core/damage/layout";
+import { mixedTownPlan } from "./mixedTown";
+import type { TownId } from "./mixedTown";
+import { FIXED_GROUPS } from "./townColliders";
+
+/** What a rigid-body engine needs to know of a typed building: what is gone. */
+export interface BlockTownState {
+  index: number;
+  bay: Uint8Array;
+  cell: Uint8Array;
+  cross: Uint8Array;
+}
+
+export const blockTownState = (index: number, b: BlockBuilding): BlockTownState => ({ index, bay: b.bayState.slice(), cell: b.cellState.slice(), cross: b.crossDown.slice() });
+
+/** An engine's own copies of the typed buildings (never the sim's objects), as built. */
+export const blockCopies = (blocks: readonly BlockBuilding[]): BlockBuilding[] =>
+  blocks.map((b) => ({ ...b, bayState: new Uint8Array(b.bays.length), cellState: new Uint8Array(b.cells.length), crossDown: new Uint8Array(b.crossWalls.length), rev: 0 }));
+
+export function applyBlockState(b: BlockBuilding, st: BlockTownState): void {
+  b.bayState.set(st.bay);
+  b.cellState.set(st.cell);
+  b.crossDown.set(st.cross);
+  b.rev++;
+}
+
+/** A generated town's typed buildings, for a worker to rebuild. */
+export const townBlocks = (seed: number, town: TownId = "houses"): BlockBuilding[] => (town === "mixed" ? mixedTownPlan(seed).blocks.map((s) => createBlockBuilding(s)) : []);
+
+/** A worker's typed buildings: an explicit layout's own (the lab), or the town's. */
+export const workerBlocks = (m: { seed: number; houses?: readonly unknown[]; blocks?: readonly BlockSpec[]; town?: TownId }): BlockBuilding[] =>
+  m.houses ? (m.blocks ?? []).map((s) => createBlockBuilding(s)) : townBlocks(m.seed, m.town);
+
+const FRICTION = 0.6;
+/** Roof thickness (m); its top is the roof's surface. */
+const ROOF_T = 0.2;
+/** The bits that change a bay's shape. */
+const SHAPE = BAY.wall | BAY.glass | BAY.door | BAY.parapet;
+
+export class BlockColliders {
+  /** Everything standing, in a fixed order. */
+  colliders: RAPIER.Collider[] = [];
+  private readonly bay: RAPIER.Collider[][];
+  private readonly cell: (RAPIER.Collider | null)[];
+  private readonly cross: (RAPIER.Collider | null)[];
+  private readonly bayHad: Int16Array;
+
+  constructor(
+    private readonly world: RAPIER.World,
+    readonly b: BlockBuilding,
+    private readonly made: (c: RAPIER.Collider, plane: number) => void,
+    private readonly gone: (cs: readonly RAPIER.Collider[]) => void,
+  ) {
+    this.bay = b.bays.map(() => []);
+    this.cell = b.cells.map(() => null);
+    this.cross = b.crossWalls.map(() => null);
+    this.bayHad = new Int16Array(b.bays.length).fill(-1);
+    for (let c = 0; c < b.cells.length; c++) {
+      if (b.cellState[c]! & (CELL.roof | CELL.deck)) continue;
+      const w = b.cells[c]!;
+      this.cell[c] = this.box(w.x, b.height - ROOF_T / 2, w.z, b.width / b.nx / 2, ROOF_T / 2, b.depth / b.nz / 2, 0, ROOF_PLANE);
+    }
+    const t = BLOCK_TYPES[b.type].wallThickness / 2;
+    b.crossWalls.forEach((w, i) => {
+      if (!b.crossDown[i]) this.cross[i] = this.box(w.x, b.height / 2, 0, t, b.height / 2, b.depth / 2, 0, CROSS_PLANE + i);
+    });
+    this.sync();
+  }
+
+  private box(lx: number, ly: number, lz: number, hx: number, hy: number, hz: number, turn: number, plane: number): RAPIER.Collider {
+    const p = blockToWorld(this.b, lx, ly, lz);
+    const a = (this.b.yaw + turn) / 2;
+    const c = this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(p.x, p.y, p.z).setRotation({ x: 0, y: Math.sin(a), z: 0, w: Math.cos(a) }).setFriction(FRICTION).setCollisionGroups(FIXED_GROUPS));
+    this.made(c, plane);
+    return c;
+  }
+
+  /** Bring the colliders up to the building's state now. */
+  sync(): void {
+    const b = this.b;
+    const T = BLOCK_TYPES[b.type];
+    const t = T.wallThickness / 2;
+    const out: RAPIER.Collider[] = [];
+    for (let i = 0; i < b.bays.length; i++) {
+      const st = b.bayState[i]! & SHAPE;
+      if (st === this.bayHad[i]) continue;
+      this.bayHad[i] = st;
+      out.push(...this.bay[i]!);
+      const w = b.bays[i]!;
+      const list: RAPIER.Collider[] = [];
+      this.bay[i] = list;
+      if (st & BAY.wall) continue;
+      const d = faceTangent(w.face);
+      const turn = Math.atan2(-d.z, d.x);
+      const part = (u0: number, u1: number, y0: number, y1: number, plane: number = w.face) => {
+        if (u1 - u0 < 0.02 || y1 - y0 < 0.02) return;
+        const c = bayCenter(b, { face: w.face, u: w.u + (u0 + u1) / 2 }, 0);
+        list.push(this.box(c.x, (y0 + y1) / 2, c.z, (u1 - u0) / 2, (y1 - y0) / 2, t, turn, plane));
+      };
+      const L = w.len / 2;
+      const o = st & (BAY.glass | BAY.door) ? bayOpening(b, i) : null;
+      if (o) {
+        part(-L, -o.half, 0, b.height);
+        part(o.half, L, 0, b.height);
+        part(-o.half, o.half, 0, o.y0);
+        part(-o.half, o.half, o.y1, b.height);
+      } else part(-L, L, 0, b.height);
+      if (T.parapet > 0 && !(st & BAY.parapet)) part(-L, L, b.height, b.height + T.parapet, PARAPET_PLANE + w.face);
+    }
+    for (let c = 0; c < b.cells.length; c++)
+      if (this.cell[c] && b.cellState[c]! & (CELL.roof | CELL.deck)) {
+        out.push(this.cell[c]!);
+        this.cell[c] = null;
+      }
+    for (let i = 0; i < b.crossWalls.length; i++)
+      if (this.cross[i] && b.crossDown[i]) {
+        out.push(this.cross[i]!);
+        this.cross[i] = null;
+      }
+    if (out.length) this.gone(out);
+    this.colliders = [...this.bay.flat(), ...this.cell.filter((c) => c !== null), ...this.cross.filter((c) => c !== null)];
+  }
+
+  dispose(): void {
+    this.gone(this.colliders);
+    this.colliders = [];
+  }
+}

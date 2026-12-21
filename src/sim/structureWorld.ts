@@ -33,6 +33,8 @@ import { bumpKick, flatten as flattenPiece, isSliding, stepPiece, supportHeight 
 import { arrives, floorUnder, unbury } from "../core/impact/contact";
 import { slabHalf } from "../core/impact/envelope";
 import { glassThreshold } from "../core/impact/impact";
+import { nearBlock } from "../core/blocks/contact";
+import type { BlockBuilding } from "../core/blocks/types";
 import { FIXED_GROUPS, SLAB_DEPTH } from "./townColliders";
 import { IMPACT } from "../config/impacts";
 import type { Piece } from "../core/debris/piece";
@@ -283,6 +285,8 @@ export interface LightHit {
 }
 
 /** Is a light piece near enough to a house that its step can meet something fixed there? */
+const NO_BLOCKS: readonly BlockBuilding[] = [];
+
 function closeToHouse(p: Piece, b: Building): boolean {
   return Math.hypot(p.pos.x - b.x, p.pos.z - b.z) < Math.hypot(b.width, b.depth) / 2 + p.def.dims[0] + 3 && p.pos.y - supportHeightOf(p) < b.wallHeight + b.roofRise + 2;
 }
@@ -330,7 +334,9 @@ export class StructureWorld {
   /** Static colliders standing for those houses in this world, by house index. */
   readonly townColliders = new Map<number, RAPIER.Collider[]>();
   /** Stand-in collider handle → the house it stands for (index and center, for "out of it"). */
-  readonly townHouseOf = new Map<number, { x: number; z: number; index: number; b?: Building }>();
+  readonly townHouseOf = new Map<number, { x: number; z: number; index: number; b?: Building; flat?: boolean }>();
+  /** Typed buildings near a point (Spec 22), set by the engine where there are any. */
+  blocksNear: ((x: number, z: number) => readonly BlockBuilding[]) | null = null;
   /** Stand-in collider handle → its envelope plane (0–3 walls, 5/6 roof slopes). */
   readonly townPlaneOf = new Map<number, number>();
   /** Tornado roof factor on the roof's external pressures (Spec 09 v0.19): 1 in straight wind. */
@@ -610,8 +616,9 @@ export class StructureWorld {
       const li = Math.hypot(inn.x, inn.y, inn.z);
       if (li > 1e-6) return { x: inn.x / li, y: inn.y / li, z: inn.z / li };
     }
-    const c = o ? { x: o.house.building.x, y: at.y, z: o.house.building.z } : town ? { x: town.x, y: at.y, z: town.z } : col.translation();
-    const away = { x: at.x - c.x, y: o || town ? 0 : at.y - c.y, z: at.z - c.z };
+    // A typed building's flat parts: out is the side it's on.
+    const c = o ? { x: o.house.building.x, y: at.y, z: o.house.building.z } : town && !town.flat ? { x: town.x, y: at.y, z: town.z } : col.translation();
+    const away = { x: at.x - c.x, y: o || (town && !town.flat) ? 0 : at.y - c.y, z: at.z - c.z };
     const out = n.x * away.x + n.y * away.y + n.z * away.z < 0 ? { x: -n.x, y: -n.y, z: -n.z } : { x: n.x, y: n.y, z: n.z };
     // Never down: that only leads into the ground.
     if (out.y < 0) out.y = 0;
@@ -2316,7 +2323,7 @@ export class DetailHouse {
 
   /** The houses around the light piece being stepped (no closure per piece: slice C). */
   private nearNow: readonly Building[] = NO_HOUSES;
-  private readonly nearTargets = { near: (): readonly Building[] => this.nearNow };
+  private readonly nearTargets = { near: (): readonly Building[] => this.nearNow, blocksNear: (x: number, z: number): readonly BlockBuilding[] => this.sw.blocksNear?.(x, z) ?? NO_BLOCKS };
 
   stepLight(wind: WindSource): void {
     this.lightChanged.length = 0;
@@ -2346,7 +2353,7 @@ export class DetailHouse {
       const near = this.sw.townNear?.(p.pos.x, p.pos.z) ?? NO_HOUSES;
       this.nearNow = near;
       const targets = this.nearTargets;
-      const floor = this.onSlab(p.pos) && p.pos.y - supportHeightOf(p) >= SLAB_TOP - 0.05 ? SLAB_TOP : near.length ? floorUnder(p, targets) : this.onSlab(p.pos) ? SLAB_TOP : 0;
+      const floor = this.onSlab(p.pos) && p.pos.y - supportHeightOf(p) >= SLAB_TOP - 0.05 ? SLAB_TOP : near.length ? floorUnder(p, targets) : this.onSlab(p.pos) ? SLAB_TOP : this.sw.blocksNear ? floorUnder(p, targets) : 0;
       const from = { x: p.pos.x, y: p.pos.y, z: p.pos.z };
       const qFrom: Q = [p.q[0], p.q[1], p.q[2], p.q[3]];
       const holds = lp.members.length === 1 && !!this.framing.members[lp.members[0]!]!.content?.goods;
@@ -2376,6 +2383,8 @@ export class DetailHouse {
       // (Only near a house: in open air there is nothing to hit, and the sweep costs a query.)
       let close = closeToHouse(p, this.building);
       for (let i = 0; !close && i < near.length; i++) close = closeToHouse(p, near[i]!);
+      const blocks = this.sw.blocksNear?.(p.pos.x, p.pos.z) ?? NO_BLOCKS;
+      for (let i = 0; !close && i < blocks.length; i++) close = nearBlock(blocks[i]!, p.pos.x, p.pos.y, p.pos.z, p.def.dims[0] + 3);
       if (close) this.blockLight(p, from, qFrom);
       if (near.length) unbury(p, targets);
       this.holdStill(lp, wind);

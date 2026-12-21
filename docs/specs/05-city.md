@@ -1,6 +1,6 @@
 # Spec 05 — City Generation
 
-Status: Approved (v1.1) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
+Status: Approved (v1.2) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
 mixed town (Phase 13). Generated cities arrive in Phase 15.
 
 ## Purpose
@@ -37,7 +37,7 @@ south.
 | Hospital | 8, 10–11 | the hospital and its parking |
 | High school | 3–4, 12–13 | wings, gym, auditorium, field |
 | Apartments | 4, 8–11 and 8, 12–13 | 2–3 story apartment buildings around parking |
-| Shopping strip | 3–9, 15–16 | 4 strip malls and 2 big-box stores behind parking lots |
+| Shopping strip | 4–7, 15–16 | 4 strip malls and 2 big-box stores behind parking lots |
 | Shopping mall | 10–11, 15–18 | the mall in its parking |
 | Elementary school | 9–10, 5 | wings and gym, playground |
 | Industrial edge | 0–2, 19–22 | 6 tilt-up warehouses, 6 metal buildings |
@@ -52,10 +52,10 @@ The tornado's track is centered on the town, so the default storm crosses downto
 - **Two-story homes** (Spec 22, slice B) stand on a share of the house lots, drawn from a stream of
   their own so that no other house changes. The share is sourced in slice B (housing-stock survey).
   The houses-only town stays one-story.
-- **Ground cover** (Spec 17): pavement on parking lots, downtown and the industrial edge; lawn elsewhere.
-- **Trees** (Spec 15) stay on house lots and house streets, and stand along the edges of the other
-  zones; none inside parking lots or downtown blocks.
-- A type whose slice isn't built yet leaves its plot empty (lawn) until it is.
+- **Ground cover** (Spec 17): pavement on parking lots, downtown and the industrial edge, and on
+  the streets between their lots; lawn elsewhere (house streets are still drawn as lawn, as before).
+- **Trees** (Spec 15) stay on house lots and house streets; the other zones have none.
+- A zone whose types aren't built yet keeps its houses until they are.
 
 ## Interface
 
@@ -63,7 +63,7 @@ The tornado's track is centered on the town, so the default storm crosses downto
 // src/sim/city.ts
 function generateNeighborhood(seed: number): Neighborhood;
 // src/sim/mixedTown.ts
-function mixedTownPlan(seed: number): { zones: Zone[]; structures: StructureSpec[]; pavement: Rect[]; houseBlock(i: number, j: number): boolean };
+function mixedTownPlan(seed: number): { zones: Zone[]; blocks: BlockSpec[]; pavement: Rect[]; houseAt(x: number, z: number): boolean };
 SimConfig.town?: "houses" | "mixed";   // default "houses" (tests, benchmark); the app passes "mixed"
 interface Neighborhood {
   buildings: Building[];
@@ -123,6 +123,8 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.2 (2026-12-21, Phase 13 slice A): the streets inside a zone are paved too: seen in the app, they
+  were grass strips between parking lots. Interface: `houseAt`, as built. Approved.
 - v1.1 (2026-12-21): two-story homes on some house lots (the user's request; CITY-10).
 - v1.0 (2026-12-21, Phase 13): the mixed town (CITY-05 to CITY-09).
 - v0.6 (Phase 7): the layout's ground cover for Spec 17 (`townCover`).

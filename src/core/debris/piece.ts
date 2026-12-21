@@ -100,6 +100,9 @@ export interface LightHold {
   local: Vec3;
   normal: Vec3;
   out: boolean;
+  /** Held at a typed building instead (Spec 22): it and the local point (`local` is the world's,
+   *  as for a slab: these don't move). */
+  block?: { b: import("../blocks/types").BlockBuilding; at: Vec3 };
 }
 
 export function terminalSpeed(kindOrPiece: DebrisKind | Piece): number {

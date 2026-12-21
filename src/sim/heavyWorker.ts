@@ -3,7 +3,8 @@
  * Web Worker running the heavy-debris engine (Spec 04 v2.1). It rebuilds the same town from the
  * seed (generation is deterministic), then processes steps in order.
  */
-import { generateNeighborhood } from "./city";
+import { workerBlocks } from "./blockColliders";
+import { townHouses } from "./mixedTown";
 import { layoutHouses } from "./world";
 import type { FromHeavyWorker, ToHeavyWorker } from "./heavyBackend";
 import { HeavyEngine } from "./heavyEngine";
@@ -18,7 +19,7 @@ const post = (m: FromHeavyWorker & { epoch?: number }, transfer: Transferable[] 
 function handle(m: ToHeavyWorker & { epoch: number }): void {
   if (m.type === "reset") {
     engine?.dispose();
-    engine = new HeavyEngine(m.houses ? layoutHouses(m.seed, m.houses) : generateNeighborhood(m.seed).buildings, m.dt);
+    engine = new HeavyEngine(m.houses ? layoutHouses(m.seed, m.houses) : townHouses(m.seed, m.town).buildings, m.dt, workerBlocks(m));
     return;
   }
   if (!engine) return;

@@ -1,0 +1,128 @@
+/**
+ * Pressures on a typed building's parts (Spec 22). Pa; coefficients refer to the velocity
+ * pressure at roof height. Walls take Spec 02's coefficients, flat roofs ASCE 7-10's by zone and
+ * tributary area, and each room its own internal pressure.
+ */
+import { BLOCK_CP, BLOCK_FACTORS, BLOCK_TYPES } from "../../config/blockTypes";
+import { CP, CP_FREESTANDING, CPI } from "../../config/buildings";
+import { BAY, CELL } from "./types";
+import type { BlockBuilding, WallBay } from "./types";
+
+/** Is anything open in this room? Fills `openArea` and `openCp` per room (areas m², Σ A·C_p). */
+export function roomOpenings(b: BlockBuilding, cpAt: (sample: number, face: number) => number, openArea: Float64Array, openCp: Float64Array): void {
+  openArea.fill(0);
+  openCp.fill(0);
+  for (let i = 0; i < b.bays.length; i++) {
+    const st = b.bayState[i]!;
+    if (!(st & (BAY.wall | BAY.glass | BAY.door))) continue;
+    const w = b.bays[i]!;
+    const a = st & BAY.wall ? w.area : (st & BAY.glass ? w.glassArea : 0) + (st & BAY.door ? w.doorArea : 0);
+    openArea[w.room]! += a;
+    openCp[w.room]! += a * cpAt(w.sample, w.face);
+  }
+  const cellArea = (b.width * b.depth) / b.cells.length;
+  for (let c = 0; c < b.cells.length; c++) {
+    if (!(b.cellState[c]! & (CELL.deck | CELL.roof))) continue;
+    const room = b.cells[c]!.room;
+    openArea[room]! += cellArea;
+    openCp[room]! += cellArea * BLOCK_CP.roofOpening;
+  }
+  // A fallen wall between two shops makes them one room.
+  for (let i = 0; i < b.crossWalls.length; ) {
+    let j = i;
+    while (j < b.crossWalls.length && b.crossDown[j]) j++;
+    if (j > i) {
+      let a = 0;
+      let s = 0;
+      for (let r = i; r <= j; r++) {
+        a += openArea[r]!;
+        s += openCp[r]!;
+      }
+      for (let r = i; r <= j; r++) {
+        openArea[r] = a;
+        openCp[r] = s;
+      }
+    }
+    i = j + 1;
+  }
+}
+
+/** Internal coefficient from a room's openings: enclosed, or the dominant-opening rule. */
+export const roomCpi = (area: number, sum: number): number => (area > 0 ? CPI.dominantOpeningFactor * (sum / area) : CPI.enclosed);
+
+/** Uplift on a roof part at coefficient `cp` (< 0): external suction, internal pressure, dead load. */
+export const roofUplift = (q: number, cp: number, cpi: number, pApc: number, dead: number): number => q * (-cp + cpi) + pApc - dead;
+
+/** Net pressure on a wall part (+ inward). */
+export const wallNet = (q: number, cp: number, cpi: number, pApc: number): number => q * (cp - cpi) - pApc;
+
+export const parapetCp = (cpFace: number): number =>
+  cpFace === CP.windward ? BLOCK_CP.parapet.windward : cpFace === CP.leeward ? BLOCK_CP.parapet.leeward : BLOCK_CP.parapet.side;
+
+/** Strength per meter → uniform pressure a wall spanning base to roof carries (Pa). */
+export const pTop = (m: number, h: number): number => (8 * m) / (h * h);
+
+/** The same wall standing free on its base: its weight and its base connection (Pa). */
+export function pFree(m: number, h: number, weight: number, thickness: number, baseStrength: number): number {
+  return (((weight * thickness * h) / 2 + baseStrength * m) * 2) / (h * h);
+}
+
+/** Does the roof still hold this bay's top? */
+export const roofHolds = (b: BlockBuilding, w: WallBay): boolean => !(b.cellState[w.cell]! & CELL.roof);
+
+/** What a wall bay can carry now (Pa): spanning to the roof, held at one side, or free. */
+export function bayCapacity(b: BlockBuilding, i: number): number {
+  const w = b.bays[i]!;
+  const t = BLOCK_TYPES[b.type];
+  const m = b.capWall[i]!;
+  if (t.family === "metal") return m; // panels on girts: a pressure already
+  const top = pTop(m, b.height);
+  if (roofHolds(b, w)) return top;
+  const free = pFree(m, b.height, t.wallWeight, t.wallThickness, t.baseStrength);
+  for (const k of w.braces) if (k >= 0 ? !(b.bayState[k]! & BAY.wall) : !b.crossDown[-1 - k]) return Math.max(free, BLOCK_FACTORS.sideBraced * top);
+  return Math.min(free, top);
+}
+
+/** Roof capacity of a cell now (Pa): 15% less per lost neighbor (and, on purlins, for lost panels). */
+export function cellCapacity(b: BlockBuilding, c: number): number {
+  let f = 1;
+  for (const n of b.cells[c]!.neighbors) if (b.cellState[n]! & CELL.roof) f *= BLOCK_FACTORS.neighbor;
+  if (b.frames.length && b.cellState[c]! & CELL.deck) f *= BLOCK_FACTORS.neighbor;
+  return b.capRoof[c]! * f;
+}
+
+/** Sway capacity of a frame now (Pa on its walls). */
+export function frameCapacity(b: BlockBuilding, f: number): number {
+  let k = b.anchorDown[f] ? BLOCK_FACTORS.unanchored : 1;
+  if (b.bracingDown) {
+    if (f > 0 && b.frameDown[f - 1]) k *= BLOCK_FACTORS.fallenNeighbor;
+    if (f < b.frames.length - 1 && b.frameDown[f + 1]) k *= BLOCK_FACTORS.fallenNeighbor;
+  }
+  return b.capFrame[f]! * k;
+}
+
+/** Share of the wind these bays on `face` still catch: all of it when clad or hanging from a fallen
+ *  frame, part of it once sheets are gone. */
+export function cladShare(b: BlockBuilding, bays: readonly number[], face: number): number {
+  let n = 0;
+  let k = 0;
+  for (const i of bays) {
+    if (b.bays[i]!.face !== face) continue;
+    n++;
+    k += !(b.bayState[i]! & BAY.wall) || b.hanging[i] ? 1 : BLOCK_CP.strippedBay;
+  }
+  return n ? k / n : 0;
+}
+
+/** Sway pressure on a frame (Pa on its walls): the clad share of the windward and leeward walls,
+ *  plus the bare members, by the wind across the ridge (cosine `across`). */
+export function frameLoad(b: BlockBuilding, f: number, q: number, across: number): number {
+  const s1 = cladShare(b, b.frames[f]!.bays, 1);
+  const s3 = cladShare(b, b.frames[f]!.bays, 3);
+  // The wind blows toward +Z when `across` > 0: face 3 (−Z) is windward.
+  const wind = across > 0 ? s3 : s1;
+  const lee = across > 0 ? s1 : s3;
+  return q * Math.abs(across) * (CP.windward * wind - CP.leeward * lee + BLOCK_CP.bareFrame);
+}
+
+export const freeStanding = (q: number, cos: number): number => CP_FREESTANDING * q * Math.abs(cos);

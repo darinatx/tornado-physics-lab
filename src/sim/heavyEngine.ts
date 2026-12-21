@@ -15,6 +15,9 @@ import type { TerrainMsg } from "../core/terrain/roughness";
 import { CITY } from "./city";
 import { HeavyDebris } from "./heavyDebris";
 import type { TownHit } from "./structureWorld";
+import type { BlockBuilding } from "../core/blocks/types";
+import { applyBlockState, blockCopies } from "./blockColliders";
+import type { BlockTownState } from "./blockColliders";
 import { townCopy } from "./townColliders";
 import type { TownState } from "./townColliders";
 
@@ -31,7 +34,7 @@ export interface HeavyTake {
   vel: Vec3;
   /** rad/s, if it starts spinning (a wall tipping over). */
   angVel?: Vec3;
-  /** Index of the house it came from (−1: none). */
+  /** Index of the house it came from (typed buildings on from the houses; −1: none). */
   source: number;
   time: number;
   /** Small goods each object holds (kg, Spec 14 v1.4): spilled on a hard impact. */
@@ -49,6 +52,8 @@ export interface HeavyStep {
   takes: HeavyTake[];
   /** Houses whose state changed since last sent. */
   town: TownState[];
+  /** Typed buildings likewise (Spec 22). */
+  blocks?: BlockTownState[];
 }
 
 /** Piece states in a result: moving (or still awake), resting (asleep), retired, lost. */
@@ -78,7 +83,10 @@ export class HeavyEngine {
   private readonly stubs = new Map<number, Piece>();
   private readonly lastState = new Map<number, number>();
 
-  constructor(buildings: readonly Building[], dt: number) {
+  private readonly blocks: BlockBuilding[];
+
+  constructor(buildings: readonly Building[], dt: number, blocks: readonly BlockBuilding[] = []) {
+    this.blocks = blockCopies(blocks);
     // The engine's own copies, as each house stands (updated by the sim's town states).
     this.copies = buildings.map((b) => townCopy(b, { index: 0, detail: false, sweep: false, shift: null, panels: b.panels.map(() => false), panes: b.panes.map(() => false), garage: false, decks: b.sections.map(() => false), bays: b.bays.map(() => false) }));
     for (const c of this.copies) {
@@ -92,7 +100,7 @@ export class HeavyEngine {
           else this.grid.set(k, [c]);
         }
     }
-    this.debris = new HeavyDebris(this.copies, (x, z) => this.grid.get(`${Math.floor(x / CITY.cell)},${Math.floor(z / CITY.cell)}`) ?? NONE, dt);
+    this.debris = new HeavyDebris(this.copies, (x, z) => this.grid.get(`${Math.floor(x / CITY.cell)},${Math.floor(z / CITY.cell)}`) ?? NONE, dt, this.blocks);
   }
 
   step(msg: HeavyStep): HeavyResult {
@@ -105,10 +113,11 @@ export class HeavyEngine {
       c.rev++;
       if (!was && c.sweep.failed) swept.push(st.index);
     }
+    for (const st of msg.blocks ?? []) applyBlockState(this.blocks[st.index]!, st);
     for (const t of msg.takes) {
       const p = stub(t);
       this.stubs.set(t.key, p);
-      this.debris.take(p, t.source >= 0 ? this.copies[t.source]! : NOBODY, t.time);
+      this.debris.take(p, t.source < 0 ? NOBODY : (this.copies[t.source] ?? this.blocks[t.source - this.copies.length]!), t.time);
     }
     // Swept this step: what lies on its slab goes with it, its own pieces that failed in this
     // same step included (the sweep's own debris is all light: Spec 04 v2.3).

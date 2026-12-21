@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.5) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.6) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -782,6 +782,10 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.6 (2026-12-21, Phase 13 slice A): pieces of typed buildings (Spec 22, Debris): metal sheets,
+  joists, blocks, insulation boards, edge metal, rooftop units and walkway sections fly, land and are
+  carried by the same rules; flat roofs are floors they can rest on (BLDG-12, BLDG-13). Trees that
+  fall toward these buildings are rigid bodies, as toward houses. Approved.
 - v3.5 (2026-12-21, Phase 12 slice E, measured): DEB-40 restated with its measures. Fall-out is
   read over 10 min, not 5: in 5 min only 14 pieces had come down. "Light pieces farthest" is read
   from what leaves the map, since the lightest seldom land on it: over 10 min 99.7% of the paper

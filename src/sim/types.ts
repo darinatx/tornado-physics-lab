@@ -104,7 +104,7 @@ export interface StormSnapshot {
 
 export interface SimConfig {
   /** Where the heavy-debris engine runs (Spec 04 v2.1): default in-process; a worker in the app. */
-  heavy?: (seed: number, buildings: readonly import("../core/damage/types").Building[], dt: number) => import("./heavyBackend").HeavyBackend;
+  heavy?: (seed: number, buildings: readonly import("../core/damage/types").Building[], dt: number, town: import("./mixedTown").TownId) => import("./heavyBackend").HeavyBackend;
   dt: number;
   maxFrameDt: number;
   /** Generate the neighborhood (default true). Tests of the wind alone can turn it off. */
@@ -116,6 +116,9 @@ export interface SimConfig {
   /** Explicit houses: the ones whose lots get trees (default all). Each lot draws its own, so
    *  leaving one out changes no other. */
   treeLots?: readonly number[];
+  /** Which town stands there (Spec 05 v1.1): houses only (default: tests, the benchmark, the house
+   *  calibration) or the mixed town (the app). */
+  town?: import("./mixedTown").TownId;
   /** Validation runs: only the houses within this circle (SIM-10). */
   area?: { x: number; z: number; radius: number };
   /** Validation runs: where the tornado starts (default: its path centered on the origin). */
@@ -137,6 +140,8 @@ export interface SimConfig {
   detailHouses?: number;
   /** Wind tunnel (Spec 12): these houses instead of the generated town. */
   houses?: readonly HouseSpec[];
+  /** Typed buildings (Spec 22) beside explicit `houses` (the lab, Spec 13 v1.3). */
+  blocks?: readonly import("../core/blocks/types").BlockSpec[];
   /** Ground cover for the roughness field (Spec 17). Default: the town's (lawn over the
    *  neighborhood, farmland around), or farmland for explicit houses. */
   cover?: GroundCover;

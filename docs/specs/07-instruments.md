@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.27) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.28) — Phases 1–4, 9, 10, 12, 13
 
 ## Purpose
 
@@ -238,6 +238,11 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 - **INST-22** *(v1.22)*: The probe shows the suction vortices' number and orbit period when they
   are on (none otherwise), and the storm's wind at the point with its kind (inflow, forward-flank
   outflow, rear-flank downdraft (RFD), spelled out), matching Spec 11's surface field (±0.1 m/s).
+- **INST-23** *(v1.28)*: Hovering or pinning a typed building (Spec 22), on its walls or roof too,
+  shows its kind, damage indicator, DOD and survey estimate from that indicator's own table, and what
+  failed in order: each kind of part, how many of how many, the wind at the first, and whether wind,
+  debris or a falling support did it. The tally counts all buildings, other types at their
+  DI 2-equivalent DOD. The **Town** control switches between the mixed town and houses only (CITY-08).
 
 ## Simplifications / out of scope
 
@@ -297,6 +302,8 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 
 ## Changelog
 
+- v1.28 (2026-12-21, Phase 13 slice A): the inspector and tally cover typed buildings; the Town
+  control (INST-23). Approved.
 - v1.27 (2026-12-20, Phase 12, slice D2): the readout counts the paper and insulation in the air
   (INST-10). Approved.
 

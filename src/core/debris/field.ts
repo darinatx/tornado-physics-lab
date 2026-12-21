@@ -23,6 +23,11 @@ import { clipEnvelope, clipSlab, dirToWorld, hasEnvelope, insideLocal, lyingOnSl
 import type { EnvelopeHit, Extent, ImpactTargets, PlaneId, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
 import { arrives, bounce, floorUnder, halfExtentAlong, unbury } from "../impact/contact";
+import { blockSurfaceAt, clipBlock, nearBlock, resolveBlockImpact, ROOF_PLANE, roofCellUnder } from "../blocks/contact";
+import type { BlockHit } from "../blocks/contact";
+import { blockToWorld } from "../blocks/layout";
+import { blockPieces } from "../blocks/pieces";
+import type { BlockBuilding, BlockFailure, BlockImpact } from "../blocks/types";
 import type { Missile } from "../impact/impact";
 import type { LightHold, Piece } from "./piece";
 import type { TreeBody } from "../trees/debris";
@@ -576,7 +581,9 @@ export class DebrisField {
       if (p.held) {
         const h = p.held;
         const e = h.slab ? h.b : h.b.detail ? h.b.standIn : h.b;
-        const open = !h.slab && (!e || !hasEnvelope(e) || surfaceAt(e, h.plane as PlaneId, h.local).kind === "opening");
+        const open = h.block
+          ? h.plane <= ROOF_PLANE && blockSurfaceAt(h.block.b, h.plane, h.block.at).kind === "opening"
+          : !h.slab && (!e || !hasEnvelope(e) || surfaceAt(e, h.plane as PlaneId, h.local).kind === "opening");
         if (!open) {
           const side = h.out ? LIGHT.standoff : -LIGHT.standoff;
           const at = h.slab ? h.local : pointToWorld(e!, h.local);
@@ -658,7 +665,7 @@ export class DebrisField {
         return false;
       }
       // Houses: the first standing surface the step crosses stops it (no pass-through).
-      if (targets && Math.min(from.y, to.y) < LIGHT.houseTop) {
+      if (targets && (targets.blocksNear || Math.min(from.y, to.y) < LIGHT.houseTop)) {
         const hold = this.lightHit(from, to, targets);
         if (hold) {
           const side = hold.out ? LIGHT.standoff : -LIGHT.standoff;
@@ -713,6 +720,15 @@ export class DebrisField {
       bestT = h.t;
       best = { b, slab: false, plane: h.plane, local: { ...h.local }, normal: { ...h.normal }, out: h.entering };
     }
+    const near = targets.blocksNear?.(to.x, to.z);
+    if (near)
+      for (const k of near) {
+        if (!nearBlock(k, to.x, Math.min(from.y, to.y), to.z, len + 0.1)) continue;
+        const h = clipBlock(k, from, to);
+        if (!h || h.t >= bestT) continue;
+        bestT = h.t;
+        best = { b: k as unknown as Building, slab: true, plane: h.plane, local: { ...h.point }, normal: { ...h.normal }, out: h.entering, block: { b: k, at: { ...h.local } } };
+      }
     return best;
   }
 
@@ -1437,6 +1453,7 @@ export class DebrisField {
     }
     if (p.resting) {
       p.restedAt = time;
+      if (floor > IMPACT.slabTop) this.restOnRoof(p, targets!);
       return RESTING;
     }
     return FLYING;
@@ -1499,6 +1516,10 @@ export class DebrisField {
       const f = endFace(rec.index);
       if (f >= 0) keys.push(`${b.id}:g:${f}`);
     } else if (rec.part === "sweep") for (const k of this.lodged.keys()) if (k.startsWith(`${b.id}:`)) keys.push(k);
+    this.releaseKeys(keys);
+  }
+
+  private releaseKeys(keys: readonly string[]): void {
     for (const k of keys) {
       const list = this.lodged.get(k);
       if (!list) continue;
@@ -1553,6 +1574,22 @@ export class DebrisField {
         best = h;
         house = e;
       }
+    }
+    const near = targets.blocksNear?.(p.pos.x, p.pos.z);
+    if (near && near.length) {
+      let hit: BlockHit | null = null;
+      let at: BlockBuilding | null = null;
+      for (const k of near) {
+        if (!nearBlock(k, p.pos.x, Math.min(p.pos.y, from.y), p.pos.z, reach + p.def.dims[1])) continue;
+        const h = clipBlock(k, from, p.pos, ext);
+        // Already over its roof: that was its floor this step (floorUnder).
+        if (h && h.plane === ROOF_PLANE && roofCellUnder(k, from) >= 0) continue;
+        if (h && (!hit || h.t < hit.t)) {
+          hit = h;
+          at = k;
+        }
+      }
+      if (hit && at && !(best && best.surface.kind !== "opening" && best.t <= hit.t)) return this.hitBlock(p, from, at, hit);
     }
     if (!best || !house || best.surface.kind === "opening") return false;
     const b = house;
@@ -1626,9 +1663,17 @@ export class DebrisField {
       return false;
     }
     if (response === "lodge") {
-      // Stuck through the surface along its flight, the tip just inside.
+      this.lodge(p, best.point, dir, DebrisField.lodgeKey(b, best.surface));
+      return true;
+    }
+    bounce(p, best.point, n, vn);
+    return false;
+  }
+
+  /** Stuck through a surface along its flight, the tip just inside. */
+  private lodge(p: Piece, point: Vec3, dir: Vec3, key: string): void {
       const back = p.def.dims[0] / 2 - IMPACT.lodgeDepth;
-      p.pos = { x: best.point.x - dir.x * back, y: best.point.y - dir.y * back, z: best.point.z - dir.z * back };
+      p.pos = { x: point.x - dir.x * back, y: point.y - dir.y * back, z: point.z - dir.z * back };
       const ref = Math.abs(dir.y) < 0.95 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
       const d = ref.x * dir.x + ref.y * dir.y + ref.z * dir.z;
       let yv = { x: ref.x - d * dir.x, y: ref.y - d * dir.y, z: ref.z - d * dir.z };
@@ -1637,7 +1682,6 @@ export class DebrisField {
       p.q = quatFromBasis(dir, yv, cross(dir, yv));
       p.grounded = false;
       p.restedAt = this.lastTime;
-      const key = DebrisField.lodgeKey(b, best.surface);
       p.lodgedIn = key;
       const list = this.lodged.get(key);
       if (list) list.push(p);
@@ -1645,17 +1689,157 @@ export class DebrisField {
       this.stats.lodged++;
       this.stats.lodgedTotal++;
       this.settle(p);
+  }
+
+  /** What a piece does at a typed building's surface (Spec 22, Debris): as at a house's. True if
+   *  it lodged. */
+  private hitBlock(p: Piece, from: Vec3, b: BlockBuilding, h: BlockHit): boolean {
+    const n = h.entering ? h.normal : { x: -h.normal.x, y: -h.normal.y, z: -h.normal.z };
+    const vn = -(p.vel.x * n.x + p.vel.y * n.y + p.vel.z * n.z);
+    if (vn <= 0) {
+      if ((p.pos.x - from.x) * n.x + (p.pos.y - from.y) * n.y + (p.pos.z - from.z) * n.z < 0) bounce(p, h.point, n, 0, 0);
+      return false;
+    }
+    if (!h.entering) {
+      bounce(p, h.point, n, vn);
+      if (h.cut) p.pos = { x: h.point.x + n.x * 0.01, y: Math.max(h.point.y + n.y * 0.01, 0), z: h.point.z + n.z * 0.01 };
+      return false;
+    }
+    if (!arrives(p, b.id, h.plane, this.lastTime)) {
+      bounce(p, h.point, n, vn, 0);
+      this.stats.pressed++;
+      return false;
+    }
+    const m: Missile = { label: p.def.label, family: p.def.family, mass: p.def.mass, dims: p.def.dims };
+    const own = resolveBlockImpact(b, h.surface, m, vn, this.rng);
+    this.takeBlockImpact(b, own.impact);
+    // Representative copies land around the same point: only glass cares about them.
+    const copies = Math.min(Math.round(p.represents), IMPACT.maxCopies) - 1;
+    if (copies > 0 && h.plane < 4) {
+      const o = p.origin ?? { x: h.point.x, z: h.point.z };
+      const sigma = Math.min(Math.max(IMPACT.copyScatter * Math.hypot(h.point.x - o.x, h.point.z - o.z), IMPACT.copyScatterMin), IMPACT.copyScatterMax);
+      const t = faceTangent(h.plane);
+      const half = (h.plane % 2 === 0 ? b.depth : b.width) / 2;
+      const u0 = t.x * h.local.x + t.z * h.local.z;
+      for (let k = 0; k < copies; k++) {
+        const u = u0 + this.normal() * sigma;
+        const y = h.local.y + this.normal() * sigma;
+        if (Math.abs(u) > half || y < 0 || y > b.height) continue;
+        const l = { x: t.x * u + (t.x ? 0 : h.local.x), y, z: t.z * u + (t.z ? 0 : h.local.z) };
+        this.takeBlockImpact(b, resolveBlockImpact(b, blockSurfaceAt(b, h.plane, l), m, vn, this.rng, false).impact);
+      }
+    }
+    const speed = Math.hypot(p.vel.x, p.vel.y, p.vel.z);
+    const dir = speed > 1e-9 ? { x: p.vel.x / speed, y: p.vel.y / speed, z: p.vel.z / speed } : { x: -n.x, y: -n.y, z: -n.z };
+    if (own.response === "through") {
+      p.pos = { x: h.point.x + dir.x * 0.05, y: h.point.y + dir.y * 0.05, z: h.point.z + dir.z * 0.05 };
+      p.vel = { x: p.vel.x * IMPACT.throughGlassKeep, y: p.vel.y * IMPACT.throughGlassKeep, z: p.vel.z * IMPACT.throughGlassKeep };
+      p.grounded = false;
+      return false;
+    }
+    if (own.response === "lodge") {
+      this.lodge(p, h.point, dir, `${b.id}:${h.plane === ROOF_PLANE ? "r" : "w"}:${h.surface.index}`);
       return true;
     }
-    bounce(p, best.point, n, vn);
+    bounce(p, h.point, n, vn);
     return false;
   }
 
+  /** Pieces resting on typed buildings' roofs, by cell: they fall when it goes. */
+  private readonly onRoof = new Map<string, { p: Piece; x: number; z: number }[]>();
+  private noteRoof(p: Piece, key: string): void {
+    const e = { p, x: p.pos.x, z: p.pos.z };
+    const list = this.onRoof.get(key);
+    if (list) list.push(e);
+    else this.onRoof.set(key, [e]);
+  }
+  private restOnRoof(p: Piece, targets: ImpactTargets): void {
+    for (const b of targets.blocksNear?.(p.pos.x, p.pos.z) ?? []) {
+      const c = roofCellUnder(b, p.pos);
+      if (c >= 0) return this.noteRoof(p, `${b.id}:r:${c}`);
+    }
+  }
+  /** A roof cell is gone: what rested on it falls. */
+  private dropFromRoof(key: string): void {
+    const list = this.onRoof.get(key);
+    if (!list) return;
+    this.onRoof.delete(key);
+    for (const { p, x, z } of list) {
+      if (p.hidden || !p.resting || p.rigid || p.pos.x !== x || p.pos.z !== z) continue;
+      if (this.pieces.includes(p)) {
+        p.resting = p.grounded = p.snagged = false;
+        p.snagDir = null;
+        p.restedAt = Infinity;
+        continue;
+      }
+      // Already in the permanent field: a new piece, the same object, takes its place.
+      p.hidden = true;
+      this.settledVersion++;
+      this.add({ ...p, id: this.nextId++, pos: { ...p.pos }, vel: { x: 0, y: 0, z: 0 }, q: [...p.q] as Q, gust: { x: 0, y: 0, z: 0 }, resting: false, grounded: false, snagged: false, snagDir: null, hidden: false, contact: undefined, restedAt: Infinity });
+    }
+  }
 
+  private takeBlockImpact(b: BlockBuilding, q: BlockImpact | null): void {
+    if (!q) return;
+    b.impacts.push(q);
+    this.stats.impacts++;
+  }
 
-
-
-
+  /** Release the pieces of a typed building's failed part (Spec 22, Debris), and what was stuck
+   *  in it. */
+  spawnFromBlock(b: BlockBuilding, rec: BlockFailure, time = rec.time): void {
+    if (this.lodged.size) {
+      const bays = b.bays.length;
+      if (rec.part === "door" || rec.part === "wall" || rec.part === "endWall" || (rec.part === "panel" && rec.index < bays)) this.releaseKeys([`${b.id}:w:${rec.index}`]);
+      else if (rec.part === "deck" || rec.part === "roof" || rec.part === "purlin" || rec.part === "panel") this.releaseKeys([`${b.id}:r:${rec.part === "panel" ? rec.index - bays : rec.index}`]);
+    }
+    if (this.onRoof.size && (rec.part === "deck" || rec.part === "roof" || rec.part === "purlin" || (rec.part === "panel" && rec.index >= b.bays.length))) this.dropFromRoof(`${b.id}:r:${rec.part === "panel" ? rec.index - b.bays.length : rec.index}`);
+    const site = b as unknown as Building;
+    for (const o of blockPieces(b, rec, this.rng)) {
+      const at = blockToWorld(b, o.pos.x, o.pos.y, o.pos.z);
+      const x = o.along && dirToWorld(b, o.along);
+      const y = o.normal && dirToWorld(b, o.normal);
+      const p = this.makePiece(site, o.kind, o.def, at, x && y ? quatFromBasis(x, y, cross(x, y)) : null, o.color, o.represents, time);
+      const m = p.def.mass * p.represents;
+      this.massSpawned += m;
+      this.massBySource.set(b.id, (this.massBySource.get(b.id) ?? 0) + m);
+      const moves = this.canMove(p, rec.wind);
+      if (o.lifted) {
+        // As a house's roof (above): the net uplift through ~0.5 m of lift, and a third of the wind.
+        const a = (Math.max(rec.load, 0) * p.def.dims[0] * p.def.dims[1]) / p.def.mass;
+        p.vel = { x: 0.3 * rec.wind.x, y: Math.sqrt(2 * a * 0.5), z: 0.3 * rec.wind.z };
+      }
+      if (this.isHeavy(p)) {
+        if (o.topple) {
+          const d = dirToWorld(b, o.topple.d);
+          const k = HEAVY.toppleSpeed / o.topple.h;
+          p.angVel = { x: k * d.z, y: 0, z: -k * d.x };
+          p.vel = { x: (HEAVY.toppleSpeed / 2) * d.x, y: 0, z: (HEAVY.toppleSpeed / 2) * d.z };
+        } else if (!o.lifted && !moves) p.vel = { x: 0, y: 0, z: 0 };
+        p.rigid = true;
+        this.pieces.push(p);
+        this.heavy!.take(p, site, time);
+        continue;
+      }
+      // What the wind can't move drops straight down: onto the roof if it stands there, or past
+      // it to the floor.
+      if (!o.lifted && (!moves || this.poolFull())) {
+        const cell = roofCellUnder(b, p.pos);
+        p.pos.y = (cell >= 0 ? b.height : 0) + p.def.dims[2] / 2;
+        if (cell >= 0) this.noteRoof(p, `${b.id}:r:${cell}`);
+        const f = dirToWorld(b, { x: 1, y: 0, z: 0 });
+        const up = { x: 0, y: 1, z: 0 };
+        p.q = quatFromBasis(f, up, cross(f, up));
+        p.vel = { x: 0, y: 0, z: 0 };
+        p.grounded = true;
+        p.resting = true;
+        p.restedAt = time;
+        this.settle(p);
+        continue;
+      }
+      this.add(p);
+    }
+  }
 
   /** Exact discrete Ornstein–Uhlenbeck update of a piece's gust, scaled to the local wind. */
   private updateGust(p: Piece, w: { x: number; y: number; z: number }, dt: number, terrain: Terrain): void {

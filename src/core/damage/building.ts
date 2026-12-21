@@ -640,7 +640,11 @@ const RATING_BASIS: Record<ConstructionClass, string> = {
 
 /** Survey-style EF estimate, adjusted within the DOD's bounds by construction quality. */
 export function efFromDamage(dod: number, cls: ConstructionClass = "standard"): EFEstimate {
-  const row = DI2_DODS.find((r) => r.dod === dod);
+  return rowEstimate(DI2_DODS.find((r) => r.dod === dod), cls);
+}
+
+/** The same from any damage indicator's row (Spec 22). */
+export function rowEstimate(row: { lower: number; expected: number; upper: number } | undefined, cls: ConstructionClass): EFEstimate {
   if (!row) return { ef: null, low: null, high: null, mph: 0, basis: "" };
   const mph = cls === "weak" ? row.lower : cls === "strong" ? row.upper : row.expected;
   return {
@@ -773,8 +777,9 @@ export function allFailures(b: Building): FailureRecord[] {
   return out;
 }
 
-export interface FailureGroup {
-  part: Part;
+/** `P`: the parts' names (a typed building has its own, Spec 22). */
+export interface FailureGroup<P extends string = Part> {
+  part: P;
   label: string;
   count: number;
   total: number;
@@ -789,13 +794,19 @@ export interface FailureGroup {
   windTime: number;
   /** Roof bays that came down because a bearing wall under them fell (no wind load). */
   fellWithWall: number;
+  /** What they fell with, if not a bearing wall (Spec 22). */
+  fellWith?: string;
   /** Failures caused by debris impacts (Spec 10), and the first one's missile. */
   byDebris: number;
   debrisMissile: MissileInfo | null;
 }
 
-export interface BuildingReport {
+export interface BuildingReport<P extends string = Part> {
   id: number;
+  /** A typed building's name, its damage indicator, and the house DOD it is colored as (Spec 22). */
+  type?: string;
+  indicator?: string;
+  colorDod?: number;
   classLabel: string;
   dod: number;
   description: string;
@@ -804,7 +815,7 @@ export interface BuildingReport {
   /** Closest approach to the core edge (m; Spec 03 DMG-14). */
   closestEdge: number;
   /** Failures grouped by part type, in order of first failure. */
-  failures: FailureGroup[];
+  failures: FailureGroup<P>[];
   /** Connection failures after the house entered the detail zone (Spec 09), by type. */
   detailFailures: readonly import("./types").DetailFailureGroup[];
 }

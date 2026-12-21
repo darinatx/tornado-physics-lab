@@ -12,6 +12,8 @@
 import { REPORT } from "../config/report";
 import { DAMAGE_RANGE_RMAX } from "../config/buildings";
 import type { ConstructionClass, Part } from "../config/buildings";
+import type { BlockTypeId } from "../config/blockTypes";
+import type { DiId } from "../config/damageIndicators";
 import { MS_PER_MPH } from "../config/units";
 import { allFailures } from "../core/damage/building";
 import type { MissileInfo, QueuedImpact, SurfaceKind } from "../core/damage/types";
@@ -69,12 +71,19 @@ export interface FailureEntry {
   cause: "wind" | "debris" | "collapse";
   /** Detail-zone connection failure (Spec 09). */
   detail?: true;
+  /** A typed building's entries are one per kind of part, at its first failure (Spec 22): how many
+   *  went by the end, and of how many. */
+  count?: number;
+  total?: number;
   missile?: MissileInfo;
 }
 
 export interface BuildingRecord {
   index: number;
   id: number;
+  /** Another building type (Spec 22) and its damage indicator; houses (DI 2) have neither. */
+  type?: BlockTypeId;
+  di?: DiId;
   x: number;
   z: number;
   cls: ConstructionClass;
@@ -274,6 +283,8 @@ export class StormRecorder {
   private track: TrackSample[] = [];
   private tiles = new Map<number, Float32Array>();
   private tileOrder: number[] = [];
+  /** The houses, then the other building types (Spec 22): the record's building order. */
+  private sites: readonly { x: number; z: number; dod: number }[] = [];
   private peak10: Float64Array = new Float64Array(0);
   /** Spec 16 v1.13: the storm's share at each building's peak (NaN: no storm wind recorded). */
   private share: Float64Array = new Float64Array(0);
@@ -366,14 +377,15 @@ export class StormRecorder {
   }
 
   private clear(): void {
-    const n = this.sim.world.buildings.length;
+    this.sites = [...this.sim.world.buildings, ...this.sim.world.blocks];
+    const n = this.sites.length;
     this.track = [];
     this.tiles.clear();
     this.tileOrder = [];
     this.peak10 = new Float64Array(n);
     this.share = new Float64Array(n).fill(NaN);
     this.lastDod = new Int8Array(n);
-    this.sim.world.buildings.forEach((b, i) => (this.lastDod[i] = b.dod));
+    this.sites.forEach((b, i) => (this.lastDod[i] = b.dod));
     this.dodHistory = Array.from({ length: n }, () => []);
     this.detailFails = [];
     this.lastVersion = -1;
@@ -519,7 +531,7 @@ export class StormRecorder {
 
     // Buildings: the 10 m wind at the center, within the damage range or (Spec 16 v1.13) the
     // storm's hot zone, with the storm's share at the peak.
-    const B = this.sim.world.buildings;
+    const B = this.sites;
     const rb2 = reachB * reachB;
     const hz = hotZoneWorld(s.storm);
     const hr2 = hz ? hz.r * hz.r : 0;
@@ -624,7 +636,7 @@ export class StormRecorder {
       }
     }
     // buildings within reach of a vortex
-    const B = this.sim.world.buildings;
+    const B = this.sites;
     const ann0 = lo * lo;
     const ann1 = hi * hi;
     for (let k = 0; k < B.length; k++) {
@@ -653,7 +665,7 @@ export class StormRecorder {
     const version = this.sim.snapshot.damageVersion;
     if (version === this.lastVersion) return;
     this.lastVersion = version;
-    const B = this.sim.world.buildings;
+    const B = this.sites;
     for (let i = 0; i < B.length; i++) {
       const d = B[i]!.dod;
       if (d !== this.lastDod[i]) {
@@ -809,6 +821,39 @@ export class StormRecorder {
         lastFail: failures.length ? failures[failures.length - 1]!.time : null,
         failures,
       };
+    });
+    sim.world.blocks.forEach((b, j) => {
+      const i = sim.world.buildings.length + j;
+      const failures: FailureEntry[] = b.log.map((g) => ({
+        time: g.time,
+        part: g.part,
+        index: -1,
+        load: g.load,
+        capacity: g.capacity,
+        mph: g.mph,
+        cause: g.windTime < Infinity ? "wind" : g.byDebris ? "debris" : "collapse",
+        count: g.count,
+        total: b.total[g.part],
+        ...(g.missile ? { missile: { ...g.missile } } : {}),
+      }));
+      buildings.push({
+        index: i,
+        id: b.id,
+        type: b.type,
+        di: b.di,
+        x: b.x,
+        z: b.z,
+        cls: b.cls,
+        peak10: this.peak10[i]!,
+        peakRoof: b.peakMph * MS_PER_MPH,
+        ...(Number.isNaN(this.share[i]!) ? {} : { stormShare: this.share[i]! }),
+        closestEdge: Number.isFinite(b.closestEdge) ? b.closestEdge : null,
+        dod: b.dod,
+        dodHistory: this.dodHistory[i]!.map(([t, d]) => [t, d] as [number, number]),
+        firstFail: failures.length ? failures[0]!.time : null,
+        lastFail: failures.length ? failures[failures.length - 1]!.time : null,
+        failures,
+      });
     });
     const pieces = this.pieces.filter((e): e is DebrisRecordEntry => !!e).map((e) => ({ ...e }));
     const params = { ...sim.params } as TornadoParams;
