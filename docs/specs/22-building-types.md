@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.0) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.1) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework and the box buildings (slice A) are complete below. The other families' sections
 fix what fails and how it is rated; their capacities are added here before their slice is built
 (slices B and C), as each family's table.
@@ -13,7 +13,7 @@ different ways at different winds: a big-box store loses its roof and then its w
 mobile home rolls; a tower loses its glass and stands. This spec adds those types, each loaded by
 the same wind, broken part by part, and rated on its own Damage Indicator.
 
-Houses (Spec 03) don't change. The detail zone (Spec 09) stays houses-only (the user's choice).
+One-story houses (Spec 03) don't change; two-story homes join them (the user, 2026-12-21). The detail zone (Spec 09) stays houses-only (the user's choice).
 
 ## Types
 
@@ -24,6 +24,7 @@ Houses (Spec 03) don't change. The detail zone (Spec 09) stays houses-only (the 
 | Warehouse (tilt-up) | 23 (WHB) | box | 1 | 60–120 × 40–70 | A |
 | Metal building | 21 (MBS) | metal frame | 1 | 30–60 × 18–30 | A |
 | Mobile home, single-wide / double-wide | 3 / 4 (MHSW, MHDW) | manufactured | 1 | 18–23 × 4.3 / 8.5 | B |
+| Two-story home | 2 (FR12) | wood frame | 2 | 10–14 × 8–11 | B |
 | Apartments | 5 (ACT) | wood frame | 2–3 | 35–60 × 12–16 | B |
 | Elementary school | 15 (ES) | box, several blocks | 1 | wings 60–80 × 18 | B |
 | Church | C-3 (C-HC, Canada) | masonry with steeple | 1 (tall) | 25–35 × 12–16 | B |
@@ -94,8 +95,8 @@ buildings at the DOD's lower bound, standard at the expected value and strong at
 
 A house takes one wind sample. These buildings are up to 250 m long and 160 m tall, against a core
 radius of 50–300 m, so the wind differs across them. Each block is sampled on a grid no coarser
-than 40 m in plan and 12 m in height (at the middle of each part), and each part uses its nearest
-sample. The internal pressure lag (Spec 02) uses the pressure at the block's center.
+than 40 m in plan and 12 m in height, and each part uses its nearest sample. A one-story block is
+sampled at roof height, which the pressure coefficients refer to (as houses are). The internal pressure lag (Spec 02) uses the pressure at the block's center.
 
 ### Pressure
 
@@ -110,6 +111,11 @@ collects load from:
 | Joist or purlin bay (≥ 9 m²) | −1.1 | −1.1 | −0.9 |
 
 A cell on two outside faces is a corner cell, on one an edge cell, otherwise a field cell.
+
+Smaller exterior parts carry no internal pressure: edge trim −1.4 on a face's end bays and −1.1
+between them (Fig. 30.4-1, wall zones 5 and 4); a parapet 1.5 windward, 1.0 leeward (§27.4.5) and
+0.7 along the wind; rooftop units 1.9 on their side (§29.5.1); a front canopy 1.2 with the wind on
+the front and 0.8 otherwise (engineering estimate).
 
 **Internal pressure** follows Spec 02's dominant-opening rule, per **compartment**: a box building
 is one compartment, a strip mall has one per shop, and a framed building one per story. Broken
@@ -126,7 +132,9 @@ rotating about their bases. The model follows that sequence:
 - **Roof cell.** Net uplift q·(−C_p + C_pi) + p_APC − dead load, against the joist seats. A cell
   lifted off takes its deck and covering with it. Each lost neighbor cell lowers its capacity by
   15% (Spec 03's progressive rule: lost bridging and diaphragm).
-- **Bearing.** A roof cell on an outside wall falls when the wall bay under it falls.
+- **Bearing.** A roof cell on a bearing wall falls when the wall bay under it falls. All four walls
+  of a big box bear; strip malls and warehouses bear on the front and rear, and their end walls don't.
+- **Openings.** A wall bay whose glass or door is gone carries the wind on the wall left.
 - **Wall bay with its roof.** It spans from the slab to the roof diaphragm and carries
   p_top = 8·M/h² (M its bending strength per meter, h its height).
 - **Wall bay without its roof** (the cell behind it is gone). A cantilever off its base, held by
@@ -145,6 +153,8 @@ rotating about their bases. The model follows that sequence:
 | Wall | 200 mm reinforced block, h 4.5 m | 200 mm reinforced block, h 7 m | 180 mm tilt-up, h 8.5 m | DI descriptions |
 | w (kPa) | 2.3 | 2.3 | 4.2 | density × thickness |
 | Bay length (m) | 6 | 9 | 8 | |
+| Wall bending strength M (kN·m/m) | 6.2 | 9.2 | 18 (end walls 12) | reinforced masonry and concrete sections: #5 bars at 1.2 m, 0.8 m, 0.3 m; tilt-up less 15% for its own sway |
+| Base strength M_base (share of M) | 0.4 | 0.4 | 0 | lapped dowels; tilt-up panels are only pinned |
 | Front glazing | every front bay | 1 bay in 4 | none | DI descriptions |
 | Overhead doors | none | 2, rear | 1 bay in 3, one long side | DI descriptions |
 | Roof dead load (Pa) | 600 | 600 | 650 | deck, insulation, membrane, joists |
@@ -162,9 +172,11 @@ along the length and anchor bolts at each column (DI 21).
 - **Purlin bays** buckle under net uplift. Each lost panel cell unbraces its purlins (−15%).
 - **Column anchorage**: net uplift and shear at a frame's base, from its tributary roof and walls.
 - **X-bracing** carries the wind along the ridge, in proportion to the end wall still clad.
-- **A frame** collapses when its sway load passes its strength. A frame whose anchorage failed keeps
+- **A frame** collapses when its sway load passes its strength. The bays it held then hang from the
+  frames beside it, which keep carrying their wind. A frame whose anchorage failed keeps
   half its strength; once the bracing is gone, each fallen neighbor frame takes 40% off it, so
   collapse runs down the building (DOD 7, "progressive collapse of rigid frames").
+- Metal buildings are 6 m at the eave with a 250 Pa roof, an overhead door in one front bay in four.
 - Lost panels unload the frames: the load on a frame is in proportion to the cladding on its bays.
 
 ### Mobile homes (slice B)
@@ -175,11 +187,17 @@ overturning moment beats its weight and the straps. The straps' share by class (
 corroded). A unit that rolls enters the heavy-debris world as one body of its real size and mass and
 breaks up when it lands. Otherwise its roof and walls fail as a light house's.
 
-### Apartments (slice B)
+### Two-story homes and apartments (slice B)
 
 Wood framing as a house's, two or three stories: Spec 03's cascades per story, top down. The roof
 goes first, then the top story's walls, which lose the roof's bracing; a floor holds the tops of
 the walls below it. Balconies and walkways are extras.
+
+A two-story home has a gable roof and is rated on DI 2 like any house: its DOD rules are Spec 03's,
+with the walls of both stories counted together (DOD 7–9), and DOD 5 is the whole house off its
+foundation. It differs from a one-story house where the physics does: its roof stands about 7 m up in
+faster wind, its ground-story walls also carry the story above, and its foundation takes the wind on
+twice the wall. Its capacities are calibrated to the same DI 2 speeds.
 
 ### Elementary school and church (slice B)
 
@@ -266,17 +284,17 @@ houses-only town (BLDG-15). What keeps it there:
 interface DodRow { dod: number; lower: number; expected: number; upper: number; text: string }  // mph
 const DAMAGE_INDICATORS: Record<DiId, { name: string; code: string; rows: readonly DodRow[] }>;
 
-// src/core/structures/
-function layoutStructure(spec: StructureSpec, rng: () => number): Structure;
-function updateStructure(s: Structure, winds: WindSamples, deficitOut: number, dt: number, time: number,
-                         onFail?: (rec: StructureFailure) => void): boolean;
-function structureDod(s: Structure): number;
+// src/core/blocks/ (not src/core/structure, which is Spec 09's member-level model)
+function createBlockBuilding(spec: BlockSpec, base?: Capacities): BlockBuilding;
+function updateBlockBuilding(b: BlockBuilding, winds: Float64Array /* x, y, z per sample */, deficitOut: number,
+                             dt: number, time: number, onFail?: (rec: BlockFailure) => void): boolean;
+function blockDod(b: BlockBuilding): number;
 function equivalentHouseDod(di: DiId, dod: number): number;
 ```
 
 ## Parameters
 
-`src/config/structures.ts`: every type's dimensions, capacities, masses and coefficients, each with
+`src/config/blockTypes.ts`: every type's dimensions, capacities, masses and coefficients, each with
 its unit and source.
 
 ## Acceptance criteria
@@ -322,15 +340,22 @@ its unit and source.
 - **BLDG-18**: Framed buildings: the envelope of a story fails by the wind at its height; the frame's
   base shear is the sum over its stories; the frame deforms only past its yield.
 - **BLDG-19**: Apartments fail from the top story down; no story's walls stand on a fallen story.
+- **BLDG-21**: Two-story homes: rated on DI 2; no upper-story wall stands on a fallen lower one; the
+  foundation's load is the sum over both stories; and in isolated passes each DOD's median is within
+  BLDG-09's tolerance of the DI 2 speeds *(the last part: validation)*.
 - **BLDG-20**: The equivalent house DOD is the DI 2 row with the nearest expected wind, never
   decreases as a building's own DOD's wind rises, and is what the colors and histogram use.
 
 ## Simplifications / out of scope
 
 - Rectangular blocks with flat roofs, except the types with gable or steep roofs named above.
-- No member-level detail for these types: the detail zone stays houses-only (the user's choice).
+- No member-level detail for these types: the detail zone stays houses-only (the user's choice), and
+  its member model is one-story, so two-story homes stay part-by-part there too.
 - Buildings don't change the wind around them (Spec 01): no channeling between towers, no sheltering.
 - Quasi-static loads: no sway of tall buildings.
+- A roof cell that has lost deck still lifts as a whole one (as Spec 03's rafter bays do): losing
+  deck means losing some sheets of a 40–80 m² cell, not all of them.
+- Cross walls carry no pressure difference between shops while the roof holds them.
 - Interiors are cross walls and floors, not rooms or contents.
 - Not covered: small retail and professional buildings (DI 8, 9), motels (6, 7), car dealers and
   garages (13, 14), service station canopies (22), barns (1), towers and light poles (25, 26).
@@ -353,4 +378,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.1 (2026-12-21): two-story homes (the user's request; BLDG-21). A fallen frame's bays hang from
+  its neighbors: without that, each fall unloaded the next frame and collapse could not run along the
+  building (BLDG-16).
 - v1.0 (2026-12-21): initial version, approved. Framework and slice A complete.

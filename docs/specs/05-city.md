@@ -1,6 +1,6 @@
 # Spec 05 — City Generation
 
-Status: Approved (v1.0) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
+Status: Approved (v1.1) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
 mixed town (Phase 13). Generated cities arrive in Phase 15.
 
 ## Purpose
@@ -47,8 +47,11 @@ south.
 
 The tornado's track is centered on the town, so the default storm crosses downtown.
 
-- **Houses keep their own draws.** A house in the mixed town is the same house (spec, layout and
-  capacities) as on that lot in the houses-only town of the same seed.
+- **Houses keep their own draws.** A one-story house in the mixed town is the same house (spec, layout
+  and capacities) as on that lot in the houses-only town of the same seed.
+- **Two-story homes** (Spec 22, slice B) stand on a share of the house lots, drawn from a stream of
+  their own so that no other house changes. The share is sourced in slice B (housing-stock survey).
+  The houses-only town stays one-story.
 - **Ground cover** (Spec 17): pavement on parking lots, downtown and the industrial edge; lawn elsewhere.
 - **Trees** (Spec 15) stay on house lots and house streets, and stand along the edges of the other
   zones; none inside parking lots or downtown blocks.
@@ -90,10 +93,12 @@ interface Neighborhood {
   counts its zone table gives.
 - **CITY-06**: In the mixed town no two footprints overlap (houses and other buildings), and none
   sits in an open street or outside its zone.
-- **CITY-07**: Every house in the mixed town is identical to the house on that lot in the houses-only
-  town of the same seed.
+- **CITY-07**: Every one-story house in the mixed town is identical to the house on that lot in the
+  houses-only town of the same seed.
 - **CITY-08**: The town defaults to houses-only in the sim (tests, benchmark) and to mixed in the app;
   switching rebuilds the town and keeps the storm's settings.
+- **CITY-10**: Two-story homes stand on their sourced share of the mixed town's house lots, inside the
+  lot, and the houses-only town has none.
 - **CITY-09**: The mixed town's roughness follows from what stands there: with every type built,
   downtown reads urban (z₀ ≥ 1 m), house blocks as before, and open parking smoother than either.
 
@@ -118,6 +123,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.1 (2026-12-21): two-story homes on some house lots (the user's request; CITY-10).
 - v1.0 (2026-12-21, Phase 13): the mixed town (CITY-05 to CITY-09).
 - v0.6 (Phase 7): the layout's ground cover for Spec 17 (`townCover`).
 - v0.5: Phase 2 test neighborhood.

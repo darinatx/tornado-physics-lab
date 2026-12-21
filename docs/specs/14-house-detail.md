@@ -230,7 +230,8 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
 ## Simplifications / out of scope
 
 - Contents don't change internal volume or APC, and nothing inside the house channels flow.
-- No basements, second stories or attached decks (Phase 13 building types).
+- No basements, second stories or attached decks. Two-story homes come in Phase 13 without member-level
+  detail (Spec 22).
 - Cars in driveways and garages wait for Phase 13 (vehicles).
 - Water, rain and debris inside the house (soaking, ceiling collapse from water) aren't modeled.
 - Shares with no survey behind them are estimates: truss roofs (70%; industry estimate ~75% of

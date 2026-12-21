@@ -18,6 +18,8 @@ down in rows, and parked vehicles slide, tip and fly.
   towers over 20 stories.
 - **Detail:** houses only. The new types break part by part, not nail by nail; a detail spot there
   takes only its houses to full detail.
+- **Two-story homes** (added by the user later that day): among the mixed town's houses, rated as
+  houses (DI 2), built in slice B.
 - **Phase 12 validation:** continues in its own worktree, on the signed-off Phase 12 code, while
   this phase changes `src/core/damage`, `src/config/buildings.ts`, `src/sim/city.ts` and
   `src/render`.
@@ -26,10 +28,10 @@ Vehicles are parked only, no traffic (Claude's default; not yet put to the user)
 
 ## Specs touched
 
-- [22 — Building types](../specs/22-building-types.md) v1.0: new (BLDG-01 to BLDG-20)
+- [22 — Building types](../specs/22-building-types.md) v1.1: new (BLDG-01 to BLDG-21)
 - [23 — Power poles and vehicles](../specs/23-poles-and-vehicles.md) v0.1: new, draft (UTIL-01 to
   UTIL-04, VEH-01 to VEH-05)
-- [05 — City](../specs/05-city.md) v1.0: the mixed town (CITY-05 to CITY-09)
+- [05 — City](../specs/05-city.md) v1.1: the mixed town (CITY-05 to CITY-10)
 - To come with the slices that need them: 04 (their debris), 06 (drawing), 07 (town control,
   inspector), 08 (mirror), 10 (hits on flat-roofed blocks), 13 (lab), 16 (more than one damage
   indicator), 17 (pavement, displacement height)
@@ -45,8 +47,8 @@ Vehicles are parked only, no traffic (Claude's default; not yet put to the user)
   - A3: debris from and against them (BLDG-12, BLDG-13)
   - A4: drawing, inspector, report and lab
   - Demo: an EF3 and an EF4 over the shopping strip and the industrial edge; a big box in the lab.
-- **B — Light and masonry types:** mobile homes, apartments, the elementary school, churches
-  (BLDG-17, BLDG-19). Demo: an EF2 through the mobile home park, an EF4 over the school.
+- **B — Light and masonry types:** mobile homes, two-story homes, apartments, the elementary school,
+  churches (BLDG-17, BLDG-19, BLDG-21, CITY-10). Demo: an EF2 through the mobile home park, an EF4 over the school.
 - **C — Framed buildings:** low-, mid- and high-rise, hospital, high school, shopping mall
   (BLDG-18); displacement height downtown. Demo: an EF4 through downtown.
 - **D — Poles and vehicles:** Spec 23, its open sources settled first. Demo: poles down along a
@@ -72,7 +74,7 @@ Filled in as slices land.
 - [x] Scope agreed (user, 2026-12-21); Specs 22 and 05 approved
 - [ ] Spec 23 approved, its open sources settled
 - [ ] Slice A: BLDG-01 to BLDG-14, BLDG-16, BLDG-20 and CITY-05 to CITY-09 pass; demo reviewed
-- [ ] Slice B: BLDG-17, BLDG-19, and BLDG-09 for its types pass; demo reviewed
+- [ ] Slice B: BLDG-17, BLDG-19, BLDG-21, CITY-10, and BLDG-09 for its types pass; demo reviewed
 - [ ] Slice C: BLDG-18, and BLDG-09 for its types pass; demo reviewed
 - [ ] Slice D: UTIL-01 to UTIL-04, VEH-01 to VEH-05 pass; demo reviewed
 - [ ] BLDG-15 passes; every slice within 10% on both bench scenes and within Spec 18's budgets, or
