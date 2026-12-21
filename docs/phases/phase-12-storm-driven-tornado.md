@@ -26,14 +26,14 @@ violent tornado's debris signature on the radar grows and spreads as real ones d
 
 ## Specs touched
 
-- [01 — Wind field](../specs/01-wind-field.md) v3.0: multi-vortex mode (WIND-25 to WIND-29,
-  WIND-31); the storm's surface wind as the far field (WIND-30)
-- [11 — Storm structure](../specs/11-storm-structure.md) v2.0: the storm steers the tornado
+- [01 — Wind field](../specs/01-wind-field.md) v3.0–v3.6: multi-vortex mode (WIND-25 to WIND-29,
+  WIND-31, its measure stated in v3.6); the storm's surface wind as the far field (WIND-30)
+- [11 — Storm structure](../specs/11-storm-structure.md) v2.0–v2.4: the storm steers the tornado
   (STORM-20 to STORM-23, STORM-12); storm winds at the ground with the RFD surge (STORM-24,
-  STORM-25, STORM-27); winds aloft (STORM-26)
-- [04 — Debris](../specs/04-debris.md) v3.0–v3.4: the aloft pool (DEB-09, DEB-36 to DEB-40,
+  STORM-25, STORM-27, read as measured in v2.4); winds aloft (STORM-26)
+- [04 — Debris](../specs/04-debris.md) v3.0–v3.5: the aloft pool (DEB-09, DEB-36 to DEB-40,
   DEB-16); paper and insulation (DEB-41 to DEB-45), wetted by rain (DEB-46, DEB-47), carried by
-  turbulence with memory (DEB-48)
+  turbulence with memory (DEB-48); DEB-40 restated as measured (v3.5, slice E)
 - [20 — Radar](../specs/20-radar.md) v1.5–v1.8: the debris signature with lofted debris
   (RADAR-13); paper and insulation, dry and wet (RADAR-14, RADAR-15)
 - [06 — Rendering](../specs/06-rendering.md) v1.24: suction-vortex tubes, debris aloft (REND-20, REND-21);
@@ -87,6 +87,32 @@ grid ~1–3 ms a second plus a bilinear sample per `windAt` (~5 % of a query); s
 only near the ring (both bench scenes are multi-vortex, so they measure it); aloft pool
 < 0.05 ms a step.
 
+## Demo checklist
+
+Walked by Claude in the app (2026-12-21, at the slice E code; Browser pane 1280 × 817, Auto
+tier, Mature Classic storm, seed 1):
+
+- [x] EF4 violent wedge at 4×: the condensation funnel reaches the ground as it spins up and
+      broadens as it matures, with its dust skirt; two-cell with suction vortices by 98 s
+      (swirl 2.0)
+- [x] The storm steers it (report): heading the storm's motion (NNE, 32 mph), the occlusion's 47°
+      left turn 4 min 42 s in, 1.8 km NE of the town centre (marked on the map), the rope-out
+      2.5 km NNE at 6 min 09 s
+- [x] Lofting in the readout: 138 pieces lofted into the storm at 137 s (highest 2,462 m), 1,584
+      by the end (highest 6,720 m, a twig); paper and insulation in the air (718 → 1,919 tracers)
+- [x] Radar CC: the debris signature (lowered CC) at the hook's tip through the pass
+- [x] Report: EF4 from the damage (200 mph; the true peak 194 mph, EF4); 309 "RFD / straight-line"
+      survey points listed apart from the rating; the lofted tally (219 objects fell back, the
+      farthest a shingle 3.88 km NNE of its house; 2,053 carried off the map aloft); paper and
+      insulation (lofted to 6,580 m; on the ground, in the air, off the map; 52 million wetted by
+      the rain, carrying 46 t of water); the path 3.42 km long, up to 1.75 km wide
+- [x] EF5 extreme: a thin funnel at spin-up widening into a wedge; six suction vortices at full
+      weight by 77 s, their tubes coming and going as lobes on the funnel
+- [x] Frame rate in the chaser view during the EF4 town pass: 57.6 fps (median frame 8.4 ms, 90th
+      percentile 41.7 ms). The sim kept 1.3–1.6× real time against the 4× asked while the core
+      crossed the town (the physics' cost: BL-051, BL-052), 3–4× outside it
+- [x] No console errors
+
 ## Exit criteria
 
 ### Preliminary
@@ -99,6 +125,7 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 - [x] Slice D: DEB-09, DEB-36 to DEB-39, STORM-26, REND-21, RADAR-13, REP-20 pass (2026-12-21); demo reviewed (user, 2026-12-21)
 - [x] Slice D2: DEB-41 to DEB-45, RADAR-14, REP-24, INST-10 (v1.27) pass (2026-12-21); demo reviewed with slice D's (user, 2026-12-21)
 - [x] Slice D3: DEB-46, DEB-47, DEB-48, RADAR-15, REP-25, SIM-11 (v1.17), REND-32 pass (2026-12-21); demo reviewed with slices D and D2 (user, 2026-12-21)
+- [x] Slice E: WIND-31, STORM-27, DEB-40 pass (validation tests, 2026-12-21); RADAR-13's unit test passes; the trace has no criterion missing; demo checklist walked (below)
 - [ ] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
       accepted by the user
 - [x] Profiling slice done, before/after recorded (2026-12-21)
@@ -865,6 +892,48 @@ The frame rate isn't this fix's measure: the frames are GPU-bound and vary run t
 GPU (no frame wrote more than 9,400 instances, against 24,000–44,000 for a full rewrite). Not
 logged: a hide still checks every piece's flag (1.5–3 ms, 2–3 times a second late in the pass);
 sending the hidden pieces' indices would cut ~5 ms a second.
+
+### Slice E — validation and demo (2026-12-21)
+
+The phase's three validation criteria had no tests (the trace's only gaps); each now has one in
+`tests/validation/`, written from a measurement first. All three pass. Validation tests run in
+`npm run verify`, not `verify:fast`.
+
+| Criterion | Test | Run | Measured |
+|---|---|---|---|
+| WIND-31, damage streaks | `multi-vortex.test.ts` | 39 s | EF5 preset over farmland, 10 m peak at half R_max right of the track over 2 km: varies 34 % with suction vortices, 0.0 % without (23–39 % at 0.25–1 R_max either side) |
+| STORM-27, RFD damage | `storm-winds.test.ts` | 4.4 min | EF3 preset 900 m north of the town's middle, Classic mature storm: 2,960 houses outside the tornado's EF0 swath in the RFD alone, 791 south of the track at DOD 2–5 (8 north); its 10 m peak 32.6 m/s; all DOD 4 or less but one weak house at DOD 5. EF2 and EF4-typical passes (measured by script): 783 and 788 south, peaks 31.0 and 33.2 m/s, the same one weak house pattern |
+| DEB-40, lofting | `lofting.test.ts` | 6.6 min | The bench's EF4 town pass to 10 min after the core: 1,999 debris pieces and 1,821 paper and insulation tracers lofted; top 4.4 km (paper 5.4 km) within 5 min, first above 2 km 89 s after the core; peak height against fall speed rank −0.79 (−0.43 without paper and insulation); 189 pieces landed on the map, all downstream along the winds aloft (a median 4.7 km along the track, 1.0 km to its right); carried past the map's edge: 99.7 % of paper and insulation, 80 % of pieces falling at 4–9 m/s, 23 % of heavier ones |
+
+(The two long runs ran side by side with the app open, so their times are high.)
+
+**What the measurements changed** (specs restated as measured, no model change):
+- *STORM-27 (Spec 11 v2.4).* "Outside the EF0 swath" is the vortex's own wind bounded at the
+  house's closest approach, and never nearer than R_max. My first filter took the bound at the
+  closest approach itself, which for a house the core crossed is the small wind near the axis, so
+  it counted core houses as outside. "EF1-level damage" is read from each DOD's own wind range,
+  not the survey's construction rule. The survey rates a strong house at its DOD's upper bound,
+  so a strong house with broken windows (DOD 3, 114 mph) rates EF2. In the RFD those 46 houses had
+  windows broken mostly by debris (27 with no wind failure at all), which says nothing about the
+  wind: **BL-062** (low) for the survey. One weak house per pass shifted off its foundation (DOD 5,
+  lower bound 103 mph) at a 32–33 m/s peak after the RFD took its roof: a tail, inside what EF1
+  winds can do.
+- *DEB-40 (Spec 04 v3.5).* Fall-out is read over 10 min: in 5 min only 14 pieces had come down.
+  "Light pieces farthest" is read from what leaves the map. Paper and insulation fall at
+  1.4–3.2 m/s from 3–5 km, so the winds aloft (24 m/s) carry nearly all of them past the edge;
+  the pieces that land on the map are the ones that came down early, so their distances don't
+  rank by weight (rank +0.16).
+- *WIND-31 (Spec 01 v3.6):* states its distance (half R_max) and measure (max − min over the mean).
+
+**RADAR-13** passes its unit test (slice D: a steady lofting rate). The full town pass through
+`scripts/validate-tds.ts` belongs to the validation session, with `npm run verify` (as Phase 11).
+
+**Checks:** `verify:fast` passes (460 unit tests; the trace's 424 criteria, none missing). The
+three new validation tests pass alone. `scripts/validate-tds.ts` now runs the pass as the
+benchmark does (the storm's winds, suction vortices, lofting) and bins the aloft pool with the
+flying pieces, as the app's radar does (RADAR-13). A 10 s check gave a CC < 0.8 area within 1 km
+of 3.15–3.31 km². The full `npm run verify` runs in the validation session at the tag, as in
+Phase 11. No model code changed, so no `bench:ab`.
 
 ## Retro and simplifications
 

@@ -1,6 +1,6 @@
 # Spec 01 — Wind Field
 
-Status: Approved (v3.5) — v3.0–v3.5: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers; v3.5 the typical EF4 preset)
+Status: Approved (v3.6) — v3.0–v3.6: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers; v3.5 the typical EF4 preset; v3.6 WIND-31's measure)
 
 ## Purpose
 
@@ -482,10 +482,10 @@ All values live in `src/config/wind.ts`.
 - **WIND-30** *(v3.0)*: With a storm, the carried wind at 10 m is g·V_trans + (1 − g)·V_storm
   (±1e-9 relative): the full translation at r ≤ R_max, the storm's 10 m wind far away; below
   10 m it slows by the terrain's power law (as WIND-20).
-- **WIND-31** *(v3.0, validation)*: Damage streaks: in an EF5 preset pass over open ground, the
-  peak 10 m wind over the pass at a fixed distance from the track inside the core varies along
-  the track by more than 15 % (the suction vortices' cycloidal streaks), and by under 3 % for
-  the same pass with multi-vortex mode off.
+- **WIND-31** *(v3.0, validation; v3.6)*: Damage streaks: in an EF5 preset pass over open ground, the
+  peak 10 m wind over the pass at a fixed distance from the track inside the core (half R_max)
+  varies along the track (max − min over the mean, over 2 km) by more than 15 % (the suction
+  vortices' cycloidal streaks), and by under 3 % for the same pass with multi-vortex mode off.
 - **WIND-33** *(v3.3)*: Suction vortices live and die. With a seed with lives, each vortex's
   strength is g_i·a_k·(the life's rise and decay) exactly, 0 between lives and at each life's
   start and end, continuous in θ, its rate in θ within the state's bound; each life's peak lies in
@@ -607,6 +607,10 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v3.6 (2026-12-21, Phase 12 slice E): WIND-31 names its distance (half R_max) and its measure
+  (max − min over the mean, over 2 km). Measured (`tests/validation/multi-vortex.test.ts`, the
+  EF5 preset): 34% with suction vortices, 0.0% without; 23–39% at 0.25–1 R_max either side. No
+  model change. Approved.
 - v3.5 (2026-12-20, Phase 12): the typical EF4 preset (Spec 07 v1.25) in WIND-24 (its EF0 path
   0.5–1.0 km; 690 m measured) and WIND-28 (borderline: m 0.08, N = 2). No model change. Approved.
 

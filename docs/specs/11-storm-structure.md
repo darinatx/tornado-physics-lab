@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v2.3) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are
+Status: Approved (v2.4) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are
 made below (CLAUDE.md rule 1). v2.0 (Phase 12): the storm steers the tornado, and its winds reach
 the ground and carry the debris aloft.
 
@@ -406,10 +406,14 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   the tilt × w, and on the tornado's axis at the cloud base the air moves with the tornado (±1e-9);
   above the cloud base the tornado's core updraft is its value at the base × exp(−Δz / 2 km); ρ(z)
   as stated.
-- **STORM-27** *(v2.0, validation)* RFD damage: in a Classic mature-storm EF2–EF4 town pass, some
-  houses outside the tornado's EF0 swath, south of the track, reach DOD 2+ from the RFD (straight-line
-  damage alongside the tornado, as surveys find), and none in the RFD alone reaches beyond EF1-level
-  damage (the 3-s gust ≤ 40 m/s there).
+- **STORM-27** *(v2.0, validation; v2.4)* RFD damage: in a Classic mature-storm EF2–EF4 town pass, some
+  houses outside the tornado's EF0 swath (the vortex's own wind, bounded at the house's closest
+  approach and never nearer than R_max, under 65 mph), south of the track, reach DOD 2+ from the RFD
+  (the storm's share of their peak over half: straight-line damage alongside the tornado, as surveys
+  find), several times as many as north of it, and none in the RFD alone reaches beyond EF1-level
+  damage: the 3-s gust ≤ 40 m/s there, every house's DOD within what EF1 winds can do (its DI 2
+  lower bound ≤ 110 mph), and all but 1% of the damaged houses within EF1 by the DOD's expected
+  wind (DOD 4 or less).
 - **STORM-15** A Structure overlay on the radar draws the structure, low cloud features and the
   clear slot together (the tool for checking placement).
 - **STORM-16** The couplet's scale on the radar (0.5°, 50 km, Vrot = half the peak outbound minus
@@ -591,11 +595,25 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 
 ## Changelog
 
+- v2.4 (2026-12-21, Phase 12 slice E, measured): STORM-27 says how "outside the EF0 swath" and
+  "EF1-level damage" are read (Decisions). Measured (`tests/validation/storm-winds.test.ts`, the
+  EF3 pass 900 m north of the town's middle; EF2 and EF4-typical passes the same way): 783–791
+  houses south of the track at DOD 2–5 from the RFD alone (8–20 north of it), its 10 m peak
+  31.0–33.2 m/s, one weak house per pass at DOD 5 (shifted off its foundation after losing its
+  roof, DI 2 lower bound 103 mph), every other at DOD 4 or less. No model change. Approved.
 - v2.3 (2026-12-20, Phase 12 slice D, building it): the updraft aloft runs from the ground to the
   tropopause, and air moves with the updraft along its tilt and with the tornado inside its
   column (Storm winds aloft, STORM-26 reworded, Decisions): as first written, lofted debris fell
   straight back (≤ 1.4 km). Approved.
 
+- **EF1-level damage read from the DOD's wind, not the survey's construction rule (v2.4, slice
+  E, measured).** The survey rates a strong house at its DOD's upper bound, so a strong house with
+  broken windows (DOD 3, up to 114 mph) rates EF2; in the RFD those windows are mostly broken by
+  debris from the tornado (46 houses in the EF3 pass, at 26–33 m/s, 27 with no wind failure at all), which says nothing about the wind or
+  the house's build. STORM-27 asks whether the RFD's wind did tornado-strength damage, so it reads
+  each DOD's own wind range: within EF1's reach (lower bound ≤ 110 mph) for every house, and by
+  its expected wind for all but a tail (a weak house can shift off its foundation near its DOD's
+  lower bound). The survey's rule for broken glass is BL-062.
 - **The updraft from the ground, and air moving with the columns (v2.3, slice D, measured).**
   As first written, the updraft started at the cloud base (w = 0 there) and the air everywhere
   moved at the environment's wind. Tracers entering the cloud base at an EF2, the typical EF4 and

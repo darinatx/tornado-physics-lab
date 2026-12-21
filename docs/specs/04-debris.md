@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.4) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.4: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.5) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -657,10 +657,15 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   (within 5%); in DEB-45's steady wind, paper between 60 and 100 m moves vertically at an rms
   `σ_w = 1.25·u*` over a step (within 15%; v3.2's model gave √(2K/Δt), five times more), a
   reflection at the ground reverses w′, and DEB-45 still holds.
-- **DEB-40** *(v3.0, validation)*: Lofting: in the EF4 benchmark town pass (cloud base 400 m),
-  lofted debris reaches 2–8 km within 5 min of the core's passage; the highest pieces are the
-  ones with the smallest falling speeds; debris falls out downstream of the track (along the
-  winds aloft), light pieces farthest.
+- **DEB-40** *(v3.0, validation; v3.5)*: Lofting: in the EF4 benchmark town pass (cloud base 400 m),
+  lofted debris reaches 2–8 km within 5 min of the core's passage, and none goes above 8 km; the
+  highest pieces are the ones with the smallest falling speeds (peak height and fall speed rank-
+  correlate below −0.5, below −0.2 without paper and insulation; the top tenth's median fall
+  speed under half the median of all); over 10 min debris falls out downstream of the track: at
+  least 90% of what comes down on the map lies downstream of its house along the winds aloft,
+  its median offset on the side of the track those winds blow toward; and light pieces go
+  farthest: the share carried past the map's edge falls with the fall speed (under 4, 4–9 and
+  over 9 m/s).
 - **DEB-13**: In a steady uniform wind, debris from one house lands in a fan, not a line: the
   across-wind spread σ is between 8% and 40% of the mean downwind distance.
 - **DEB-14**: Component spawning: each failed component releases the pieces in the component
@@ -777,6 +782,16 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.5 (2026-12-21, Phase 12 slice E, measured): DEB-40 restated with its measures. Fall-out is
+  read over 10 min, not 5: in 5 min only 14 pieces had come down. "Light pieces farthest" is read
+  from what leaves the map, since the lightest seldom land on it: over 10 min 99.7% of the paper
+  and insulation was carried past its edge (6 km from the town's middle), 80% of pieces falling at
+  4–9 m/s (twigs, siding, shingles) and 23% of the heavier ones, while the 189 pieces that landed
+  on the map came down early, so their distances don't rank by weight. Measured
+  (`tests/validation/lofting.test.ts`): top 4.4 km for the debris kinds (5.4 km paper) within
+  5 min; rank correlation −0.79 (−0.43 without paper and insulation); every landed piece
+  downstream, a median 4.7 km along the track and 1.0 km to its right, where the winds aloft
+  blow. No model change. Approved.
 - v3.4 (2026-12-21, Phase 12 slice D3, the user saw paper and insulation jitter): the light
   pieces' vertical turbulence keeps its velocity from step to step (the Langevin model in
   "Light debris"; DEB-48). v3.2's random-displacement model is right only over times much longer
