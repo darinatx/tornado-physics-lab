@@ -1405,7 +1405,7 @@ describe("Spec 06 v1.31 — debris aloft", () => {
 });
 
 describe("Spec 06 v1.32 — paper and insulation drawn", () => {
-  test("REND-21: paper and insulation are drawn with the aloft pieces, off-white and pink, by a layer that holds the whole tracer pool (v1.32)", async () => {
+  test("REND-21: paper and insulation are off-white and pink; the aloft boxes leave them to their puffs (v1.33, REND-32)", async () => {
     const { createAloftLayer } = await import("../../src/render/debris");
     const { ALOFT, LIGHT } = await import("../../src/config/debris");
     const f = new DebrisField(9);
@@ -1414,10 +1414,194 @@ describe("Spec 06 v1.32 — paper and insulation drawn", () => {
     const tuft = f.addLight("insulation", { x: -10, y: 60, z: 5 }, 100, 0)!;
     expect(debrisInstance(paper, 1).color).toBe(DEBRIS_COLORS.paper);
     expect(debrisInstance(tuft, 1).color).toBe(DEBRIS_COLORS.insulation);
-    const L = createAloftLayer(ALOFT.cap + LIGHT.cap);
+    // v1.33: the boxes draw the heavy pieces aloft only; paper and insulation are puffs (REND-32)
+    const L = createAloftLayer(ALOFT.cap);
     L.sync(f.lightBorn, 1, 1);
-    expect(L.mesh.count).toBe(2);
-    expect(L.mesh.instanceMatrix.count).toBeGreaterThanOrEqual(ALOFT.cap + LIGHT.cap);
+    expect(L.mesh.count).toBe(0);
+    expect(LIGHT.cap).toBeGreaterThan(0);
+  });
+});
+
+describe("Spec 06 v1.33 — paper and insulation as puffs", () => {
+  const setup = async () => {
+    const P = await import("../../src/render/lightPuffs");
+    const { PUFF } = await import("../../src/config/render");
+    const { catchArea } = await import("../../src/core/debris/wet");
+    return { ...P, PUFF, catchArea };
+  };
+
+  test("REND-32: a puff's spread is Taylor's diffusion, σ = √(2·K·age) held to 2–60 m and to (y − 8 m)/3, so no particle is drawn below 8 m", async () => {
+    const { puffSigma, puffParticle, PUFF } = await setup();
+    expect(PUFF.particles).toBe(16);
+    expect(puffSigma(0, 500)).toBe(PUFF.sigmaMin);
+    expect(puffSigma(10, 500)).toBeCloseTo(Math.sqrt(2 * PUFF.K * 10), 9);
+    expect(puffSigma(1000, 500)).toBe(PUFF.sigmaMax);
+    expect(puffSigma(1000, PUFF.floor + 12)).toBeCloseTo(12 / PUFF.gMax, 9);
+    expect(puffSigma(1000, PUFF.floor)).toBe(0);
+    expect(puffSigma(1000, 3)).toBe(0);
+    for (const y of [3, PUFF.floor, PUFF.floor + 1, 20, 60, 400]) {
+      for (let seed = 0; seed < 300; seed++) {
+        for (let j = 0; j < PUFF.particles; j++) {
+          const q = puffParticle({ x: 5, y, z: -7 }, 1000, seed, j);
+          if (y <= PUFF.floor) expect(q).toEqual([5, y, -7]); // drawn at its place
+          else expect(q[1]).toBeGreaterThanOrEqual(PUFF.floor - 1e-9);
+        }
+      }
+    }
+  });
+
+  test("REND-32: one particle sits at the tracer and 15 at seeded unit-Gaussian offsets cut off at 3, the same every frame", async () => {
+    const { puffDraws, PUFF } = await setup();
+    expect(puffDraws(123, 0).g).toEqual([0, 0, 0]);
+    expect(puffDraws(123, 5)).toEqual(puffDraws(123, 5));
+    expect(puffDraws(123, 5).g).not.toEqual(puffDraws(124, 5).g);
+    const sum = [0, 0, 0];
+    const sq = [0, 0, 0];
+    let k = 0;
+    let nrm = 0;
+    for (let seed = 0; seed < 4000; seed++) {
+      for (let j = 1; j < PUFF.particles; j++) {
+        const { g, normal } = puffDraws(seed * 7919, j);
+        expect(Math.hypot(...g)).toBeLessThanOrEqual(PUFF.gMax + 1e-12);
+        expect(Math.hypot(...normal)).toBeCloseTo(1, 9);
+        nrm += normal[1];
+        for (let a = 0; a < 3; a++) {
+          sum[a]! += g[a]!;
+          sq[a]! += g[a]! ** 2;
+        }
+        k++;
+      }
+    }
+    for (let a = 0; a < 3; a++) {
+      expect(Math.abs(sum[a]! / k)).toBeLessThan(0.02);
+      expect(sq[a]! / k).toBeGreaterThan(0.95); // 1, less the little the cut-off takes
+      expect(sq[a]! / k).toBeLessThan(1.02);
+    }
+    expect(Math.abs(nrm / k)).toBeLessThan(0.02); // faces turned every way
+  });
+
+  test("REND-32: each particle is a dot max(s₁, 1.5 CSS px) across, kept with probability min(1, n·s₁²/s²): the dots cover what the objects would", async () => {
+    const { puffDot, puffDraws, PUFF } = await setup();
+    const min = PUFF.minDotCss * 2; // a pixel ratio of 2
+    // near: one object is larger than a dot, drawn at its size and always kept
+    expect(puffDot(10, 125, min)).toEqual({ size: 10, keep: 1 });
+    // farther: a smallest dot, kept while the objects cover more than it
+    expect(puffDot(0.5, 125, min)).toEqual({ size: min, keep: 1 });
+    // far: the dots' expected cover is the objects'
+    for (const [s1, n] of [
+      [0.05, 125],
+      [0.01, 6250],
+      [0.002, 6250],
+    ] as const) {
+      const d = puffDot(s1, n, min);
+      expect(d.size).toBe(min);
+      expect(d.keep).toBeLessThan(1);
+      expect(d.keep * d.size ** 2).toBeCloseTo(n * s1 * s1, 12);
+      let kept = 0;
+      const M = 40000;
+      for (let i = 0; i < M; i++) if (puffDraws(i, i % PUFF.particles).keepU < d.keep) kept++;
+      expect(Math.abs(kept / M - d.keep)).toBeLessThan(0.01);
+    }
+  });
+
+  test("REND-32: the layer draws paper and insulation only, from 11 numbers per tracer: its last and new places, when it was torn off, its count per particle, object size, kind and seed; heavy pieces aloft stay boxes", async () => {
+    const { createLightPuffLayer, catchArea, PUFF } = await setup();
+    const { createAloftLayer } = await import("../../src/render/debris");
+    const f = new DebrisField(9);
+    f.aloftOn = true;
+    for (let k = 0; k < 2; k++) f.spawnFrom(exactHouse(), hrec("roofCover", k, { x: 1, y: 0, z: 0 }, 1000));
+    for (const p of f.pieces) {
+      p.pos = { x: 0, y: 900, z: 0 };
+      f.loft(p);
+    }
+    const paper = f.addLight("paper", { x: 10, y: 40, z: 5 }, 2000, 3)!;
+    const tuft = f.addLight("insulation", { x: -10, y: 60, z: 5 }, 100000, 4)!;
+    const all = [...f.aloft, ...f.lightBorn];
+    const L = createLightPuffLayer(64);
+    L.sync(all, 1, 2, 10);
+    expect(L.count).toBe(2);
+    expect(L.geometry.instanceCount).toBe(2);
+    expect(L.geometry.getAttribute("position").count).toBe(PUFF.particles);
+    const cur = L.geometry.getAttribute("aCur").array as Float32Array;
+    const prev = L.geometry.getAttribute("aPrev").array as Float32Array;
+    const info = L.geometry.getAttribute("aInfo").array as Float32Array;
+    [paper, tuft].forEach((p, i) => {
+      expect([...cur.slice(4 * i, 4 * i + 4)]).toEqual([p.pos.x, p.pos.y, p.pos.z, p.bornAt].map(Math.fround));
+      expect([...prev.slice(3 * i, 3 * i + 3)]).toEqual([p.pos.x, p.pos.y, p.pos.z].map(Math.fround)); // new: no motion
+      expect(info[4 * i]).toBeCloseTo(p.represents / PUFF.particles, 3);
+      expect(info[4 * i + 1]).toBeCloseTo(Math.sqrt(catchArea(p)) * 2, 6); // times the enlargement
+      expect(info[4 * i + 2]).toBe(i);
+      expect(Number.isInteger(info[4 * i + 3])).toBe(true);
+      expect(info[4 * i + 3]).toBeLessThan(2 ** 24);
+    });
+    expect(info[3]).not.toBe(info[7]);
+    // heavy pieces aloft are drawn by the boxes, paper and insulation not
+    const B = createAloftLayer(64);
+    B.sync(all, 1, 1);
+    expect(B.mesh.count).toBe(f.aloft.length);
+    // depth-tested, depth-written, opaque, fogged, one draw
+    const mat = L.points.material as THREE.ShaderMaterial;
+    expect(mat.depthTest).toBe(true);
+    expect(mat.depthWrite).toBe(true);
+    expect(mat.transparent).toBe(false);
+    expect(mat.fog).toBe(true);
+    expect(L.points.frustumCulled).toBe(false);
+  });
+
+  test("REND-32: a tracer moves smoothly from where it is drawn to its new place over the pool's step; not rewritten until the pool steps", async () => {
+    const { createLightPuffLayer } = await setup();
+    const { ALOFT } = await import("../../src/config/debris");
+    const f = new DebrisField(9);
+    f.aloftOn = true;
+    const p = f.addLight("paper", { x: 0, y: 100, z: 0 }, 2000, 0)!;
+    const L = createLightPuffLayer(8);
+    L.sync([p], 1, 1, 1.0);
+    expect(L.centreAt(0, 1.05)).toEqual([0, 100, 0]);
+    const w = L.writes;
+    L.sync([p], 1, 1, 1.05);
+    expect(L.writes).toBe(w);
+    p.pos = { x: 10, y: 100, z: 0 };
+    L.sync([p], 2, 1, 1.1);
+    expect(L.writes).toBe(w + 1);
+    expect(L.centreAt(0, 1.1)[0]).toBeCloseTo(0, 5);
+    expect(L.centreAt(0, 1.1 + ALOFT.stepS / 2)[0]).toBeCloseTo(5, 4);
+    // a step arriving halfway: it starts from where it is drawn, no jump
+    const before = L.centreAt(0, 1.15);
+    p.pos = { x: 20, y: 100, z: 0 };
+    L.sync([p], 3, 1, 1.15);
+    const after = L.centreAt(0, 1.15);
+    for (let a = 0; a < 3; a++) expect(after[a]).toBeCloseTo(before[a]!, 4);
+    expect(L.centreAt(0, 1.15 + ALOFT.stepS)[0]).toBeCloseTo(20, 4);
+    // time going back (a restart): drawn at its place
+    L.update(0.2, new THREE.PerspectiveCamera(), 900, 1);
+    L.sync([p], 1, 1, 0.2);
+    expect(L.centreAt(0, 0.2)).toEqual([20, 100, 0]);
+  });
+
+  test("REND-32: dots are lit as the boxes are (Lambert: sky light and sun) and sized for the drawing buffer", async () => {
+    const { createLightPuffLayer, PUFF_VERTEX, PUFF_FRAGMENT, PUFF } = await setup();
+    const { SCENE_LIGHTS } = await import("../../src/config/render");
+    const L = createLightPuffLayer(8);
+    const u = (L.points.material as THREE.ShaderMaterial).uniforms;
+    const sky = new THREE.Color(SCENE_LIGHTS.sky).multiplyScalar(SCENE_LIGHTS.hemi);
+    expect((u.uSky!.value as THREE.Color).toArray()).toEqual(sky.toArray());
+    const sun = new THREE.Color(SCENE_LIGHTS.sun).multiplyScalar(SCENE_LIGHTS.sunIntensity);
+    expect((u.uSun!.value as THREE.Color).toArray()).toEqual(sun.toArray());
+    const dir = new THREE.Vector3(...SCENE_LIGHTS.sunPos).normalize();
+    expect((u.uSunDir!.value as THREE.Vector3).distanceTo(dir)).toBeLessThan(1e-9);
+    expect((u.uPaper!.value as THREE.Color).toArray()).toEqual(new THREE.Color(DEBRIS_COLORS.paper).toArray());
+    expect((u.uTuft!.value as THREE.Color).toArray()).toEqual(new THREE.Color(DEBRIS_COLORS.insulation).toArray());
+    const cam = new THREE.PerspectiveCamera(50, 1.5, 1, 30000);
+    cam.updateProjectionMatrix();
+    L.update(3, cam, 1200, 2);
+    expect(u.uFocal!.value).toBeCloseTo(600 / Math.tan((25 * Math.PI) / 180), 6);
+    expect(u.uMinDot!.value).toBe(PUFF.minDotCss * 2);
+    expect(u.uTime!.value).toBe(3);
+    // the shader's constants and hash are the tested ones
+    for (const c of ["747796405u", "2891336453u", "277803737u", "0.3183098861837907"]) expect(PUFF_VERTEX).toContain(c);
+    // depth written as the rest of the scene's is (logarithmic), so they're hidden only by what's in front
+    expect(PUFF_VERTEX).toContain("#include <logdepthbuf_vertex>");
+    expect(PUFF_FRAGMENT).toContain("#include <logdepthbuf_fragment>");
   });
 });
 

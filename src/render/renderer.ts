@@ -25,6 +25,7 @@ import { createDetailLayer } from "./detailLayer";
 import type { MemberStyle } from "./detailLayer";
 import type { DetailView } from "../sim/detailBackend";
 import { createAloftLayer, createDebrisLayer, createSettledLayer } from "./debris";
+import { createLightPuffLayer } from "./lightPuffs";
 import { createDisplaySmoother } from "./displaySmoother";
 import { createDustLayer } from "./dust";
 import { createLeafLayer } from "./leaves";
@@ -202,8 +203,12 @@ export function createRenderer(
   let debrisScale = 1;
   scene.add(debris.mesh);
   // Debris aloft (Spec 06 v1.31): its own layer, rewritten when the sim steps it (every 0.1 s).
-  const aloftLayer = createAloftLayer(ALOFT.cap + LIGHT.cap);
+  const aloftLayer = createAloftLayer(ALOFT.cap);
   scene.add(aloftLayer.mesh);
+  // Paper and insulation in the air as puffs of what each tracer stands for (Spec 06 v1.33).
+  const puffs = createLightPuffLayer(LIGHT.cap);
+  scene.add(puffs.points);
+  const bufSize = new THREE.Vector2();
 
   // R_max ring.
   const ring = new THREE.Mesh(
@@ -442,10 +447,13 @@ export function createRenderer(
       debris.mesh.visible = layers.debris;
       settledLayer.mesh.visible = layers.debris;
       aloftLayer.mesh.visible = layers.debris;
+      puffs.points.visible = layers.debris;
       if (layers.debris) {
         debris.sync(getDebris(), debrisScale);
         const up = getAloft();
         aloftLayer.sync(up.pieces, up.version, debrisScale);
+        puffs.sync(up.pieces, up.version, debrisScale, curr.time);
+        puffs.update(curr.time, camera, renderer.getDrawingBufferSize(bufSize).y, renderer.getPixelRatio());
         const st = getSettled();
         settledLayer.sync(st.pieces, debrisScale, st.dropped, st.version);
       }

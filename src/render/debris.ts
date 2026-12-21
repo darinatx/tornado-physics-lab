@@ -113,7 +113,7 @@ export function createSettledLayer(capacity: number): SettledLayer {
   };
 }
 
-export function createDebrisLayer(capacity: number): DebrisLayer {
+export function createDebrisLayer(capacity: number, skip?: (p: Piece) => boolean): DebrisLayer {
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), capacity);
   mesh.frustumCulled = false;
   mesh.count = 0;
@@ -132,6 +132,7 @@ export function createDebrisLayer(capacity: number): DebrisLayer {
         const p = pieces[i]!;
         // Fallen trees and tops are drawn by the tree layer (Spec 15).
         if (TREE_BODY_KINDS.has(p.kind)) continue;
+        if (skip?.(p)) continue;
         const d = debrisInstance(p, enlarge);
         pos.set(...d.position);
         q.set(...d.quaternion);
@@ -158,7 +159,8 @@ export interface AloftLayer {
 
 /** Debris aloft (Spec 04 v3.0): a second flying-debris layer, rewritten 10 times a second. */
 export function createAloftLayer(capacity: number): AloftLayer {
-  const layer = createDebrisLayer(capacity);
+  // Paper and insulation are drawn as puffs (Spec 06 v1.33, REND-32: lightPuffs.ts).
+  const layer = createDebrisLayer(capacity, (p) => !!p.light);
   let version = -1;
   let scale = -1;
   let writes = 0;

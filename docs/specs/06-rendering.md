@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.32) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.33) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -302,10 +302,24 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   between, as soft as its share inside the funnel. So a vortex's tube lowers toward the ground
   as it strengthens and draws back up as it decays, the tip where its own deficit no longer
   makes up the parent's shortfall.
-- **REND-21** *(v1.22, Phase 12; v1.32)*: Lofted debris is drawn at any height: aloft pieces (Spec 04
-  v3.0) and paper and insulation (v3.2: off-white sheets, pink tufts) are drawn like flying ones and hidden by the cloud in front of them
-  (the storm volume's depth test), and light debris falling out downstream is visible below the
-  base. Pieces carried off the map are no longer drawn.
+- **REND-21** *(v1.22, Phase 12; v1.32; v1.33)*: Lofted debris is drawn at any height: aloft pieces (Spec 04
+  v3.0) like flying ones, and paper and insulation (v3.2: off-white sheets, pink tufts) as puffs
+  (v1.33, REND-32), hidden by the cloud in front of them (the storm volume's depth test), and
+  light debris falling out downstream is visible below the base. Pieces carried off the map are
+  no longer drawn.
+- **REND-32** *(v1.33)*: Paper and insulation in the air are drawn as puffs of the objects each
+  tracer stands for: 16 particles, one at the tracer and 15 at seeded offsets `σ·g` round it, g
+  a unit 3-D Gaussian cut off at |g| = 3 and σ = √(2·K·age) (Taylor's diffusion, K = 100 m²/s,
+  age since it was torn off), held to 2–60 m and to (y − 8 m)/3, so no particle is drawn below
+  8 m (above every roof, whose ridges are at most 5.7 m: none inside a house; a tracer lower
+  down, held at a house or riding the ground, is drawn at its place). Each particle stands for a 16th of the tracer's objects (n)
+  and is a dot `s = max(s₁, 1.5 CSS px)` across, s₁ the size of one object on screen (the square
+  root of its mean cross-section, a quarter of its surface, times the debris enlargement), kept
+  (seeded, the same every frame) with probability `min(1, n·s₁²/s²)`: where the objects are
+  smaller than a dot the dots cover what they would. Each tracer moves smoothly from where it is
+  drawn to its new place over the pool's step (no jumps 10 times a second). Off-white and pink,
+  lit as the boxes are (sky light and sun on a seeded face), depth-tested and depth-written in
+  the scene's logarithmic depth; one draw for all of them. Heavy pieces aloft stay boxes.
 - **REND-27** *(v1.26)*: The debris column's top is 0.12·R_max + (meet − 0.12·R_max)·strength,
   meet = min(max(tip + 80 m, R_max), 0.9·base): 0.12·R_max with no dust, rising with the
   strength, meet at full strength. Each suction vortex's dust whirl stands no higher than that
@@ -385,6 +399,15 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   under ~0.4 of full and falling, so the layer thins out there rather than ending at its
   physical edge.
 - Tracers are massless dust. Inertial debris is Spec 04.
+- *(v1.33)* Paper and insulation puffs: near, where one object is larger than a dot (paper within
+  ~150 m, insulation within ~50 m, 1,200 px high), each tracer shows 16 of its objects, a sample;
+  between there and where a particle's objects cover more than a dot (paper ~1.7 km, insulation
+  ~3.9 km) the dots are thinner than the haze the objects make; beyond, they cover what it
+  would. The puff's spread is Taylor's diffusion at one eddy diffusivity, not the turbulence at
+  the tracer (nor the spread of fall speeds), and 60 m at most (about half the spacing of the
+  tracers in an EF4's debris cloud, where neighbouring puffs meet). Dots are squares facing the
+  camera (tufts round when large), each lit on one seeded face, without shadows. Paper and
+  insulation at rest are still one sheet or tuft per tracer.
 - No buildings in Phase 1.
 - Visual checks (does it look right, frame rate) are demo checklist items, not unit tests.
 - Quality tiers (pixel ratio, cloud resolution and steps, bake rates, particle caps, shadows)
@@ -520,9 +543,24 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    40 m the easing moves the tube at an EF4's ground). Tried and not taken: thinning the column
    to the ring's mean wind (0.71–0.79 of the peak, WIND-26) so the vortices stand out: it halves
    an EF4's debris cloud. Cost: none (the same samples; one more distance per whirl sample).
+17. **Paper and insulation as puffs (v1.33):** found by the user (paper and insulation couldn't be
+   seen). Each tracer stands for 2,000 sheets or 100,000 tufts and was drawn as one: a single
+   sheet or tuft, smaller than a pixel from anywhere but close by. Drawn now as what it stands
+   for: a puff of 16 particles spread as turbulence spreads a release (Taylor's diffusion,
+   `σ² = 2Kt`, K = 100 m²/s: κu*z(1 − z/h)² at ~100 m in tornadic winds, u* ≈ 3 m/s, h 1 km),
+   each a dot that covers on screen what its share of the objects would (so far away they show as
+   the faint haze they make, not as one speck or as solid blobs). The spread stays above the
+   roofs (no paper drawn inside a house). Computed on the GPU from 11 numbers per tracer written
+   when the pool steps (its last and new places, when it was torn off, its count, size, kind and
+   seed); dots, not lit boxes, because a box can't be held to a minimum size on screen without a
+   matrix per particle (27,000 written 10 times a second). Cost: one instanced point draw of up to
+   64,000 vertices (4,000 tracers × 16), its vertex work only; per pool step ≤ 44,000 floats
+   written on the main thread. Measured: one frame-rate check.
 
 ## Changelog
 
+- v1.33 (2026-12-21, Phase 12 slice D3): paper and insulation drawn as puffs (REND-32; REND-21
+  reworded; decision 17), since one drawn sheet or tuft per tracer couldn't be seen. Approved.
 - v1.32 (2026-12-20, Phase 12 slice D2): paper and insulation (Spec 04 v3.2) drawn by the aloft
   layer, which holds the whole tracer pool (8,000), off-white and pink; at rest, by the debris
   field's layer (REND-21). Approved.

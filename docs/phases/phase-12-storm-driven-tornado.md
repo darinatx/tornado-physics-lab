@@ -37,7 +37,7 @@ violent tornado's debris signature on the radar grows and spreads as real ones d
   (RADAR-13); paper and insulation, dry and wet (RADAR-14, RADAR-15)
 - [06 — Rendering](../specs/06-rendering.md) v1.24: suction-vortex tubes, debris aloft (REND-20, REND-21);
   the tornado's look before slice D: the inflow's condensation level, smooth tip, dust sheath,
-  trailing tubes (REND-22 to REND-25)
+  trailing tubes (REND-22 to REND-25); v1.33: paper and insulation drawn as puffs (REND-32)
 - [07 — Instruments](../specs/07-instruments.md) v1.22: Direction = storm motion, Turn rate
   removed, probe readouts (INST-21, INST-22)
 - [08 — Sim loop](../specs/08-sim-loop.md) v1.12–v1.17: the storm in the sim, track modes (SIM-15,
@@ -71,7 +71,8 @@ violent tornado's debris signature on the radar grows and spreads as real ones d
   and the readout (INST-10). Demo: with slice D's.
 - **D3 — Wet paper and insulation (the user's choice, 2026-12-21):** the storm's rain wets them
   (DEB-46, DEB-47), and the radar sees their water (RADAR-15); the report tallies it (REP-25); the
-  mirror carries it (SIM-11). Demo: with slices D and D2.
+  mirror carries it (SIM-11). Paper and insulation drawn as puffs of what each tracer stands for
+  (REND-32; the user's choice, 2026-12-21: they couldn't be seen). Demo: with slices D and D2.
 - **P — Profiling:** profile the bench scenes and the browser frame with the phase's work in;
   cheap large wins in the slice, the rest to the backlog (`perf`). Before/after numbers below.
 - **E — Validation and demo:** STORM-27, WIND-31, DEB-40, RADAR-13 and the regression passes;
@@ -94,7 +95,7 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 - [x] The tornado's look (user's request before slice D): REND-20 to REND-29, WIND-12 and WIND-33 pass (2026-12-19); demo reviewed (user, 2026-12-20)
 - [ ] Slice D: DEB-09, DEB-36 to DEB-39, STORM-26, REND-21, RADAR-13, REP-20 pass; demo reviewed
 - [ ] Slice D2: DEB-41 to DEB-45, RADAR-14, REP-24, INST-10 (v1.27) pass; demo reviewed with slice D's
-- [ ] Slice D3: DEB-46, DEB-47, RADAR-15, REP-25, SIM-11 (v1.17) pass; demo reviewed with slices D and D2
+- [ ] Slice D3: DEB-46, DEB-47, RADAR-15, REP-25, SIM-11 (v1.17), REND-32 pass; demo reviewed with slices D and D2
 - [ ] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
       accepted by the user
 - [ ] Profiling slice done, before/after recorded
@@ -778,6 +779,25 @@ doesn't apply; the user asked for no long benchmark runs.
   measured 6.29 ms on ef4-town on 2026-12-20): the machine's load, not this slice, puts ef4-town's
   sim section at 5.91 of 4 ms in this run; detail-core's detail zone is 2.7× its budget, as
   before.
+- **Paper and insulation as puffs (Spec 06 v1.33, REND-32, decision 17):** the user asked whether
+  paper and insulation could be seen; they couldn't. Each tracer (2,000 sheets, 100,000 tufts) was
+  drawn as one sheet or tuft, smaller than a pixel from anywhere but close by. Now each is 16
+  particles spread round it by Taylor's diffusion (σ = √(2·K·age), K = 100 m²/s, 2–60 m, kept
+  above 8 m so none is drawn inside a house), each a dot that covers on screen what its share of
+  the objects would (one object's size near, a 1.5 px dot kept less often far away). Lit as the
+  boxes are, depth-tested, one instanced draw, the GPU doing the spread; a tracer glides between
+  pool steps instead of jumping 10 times a second. Heavy pieces aloft stay boxes.
+  - **Found while checking it:** the scene's depth buffer is logarithmic, and a shader that
+    doesn't write it that way fails the depth test against everything but the sky. The dots
+    showed only against the sky until the shader wrote log depth (now tested).
+  - **In the app (EF4 violent wedge, Classic, ~86 s):** a swarm of specks round the tornado, pale
+    against the dark funnel and dark against the bright sky, as debris shows in real footage.
+    Inside the dense debris cloud at the base they're hidden, as they should be. At 6 m a tuft
+    reads dusky pink (84, 61, 65) and a sheet grey-white (95, 100, 95) under the storm's light.
+    From the chaser view, 6.4 km off, they can't be made out (nor could the real thing).
+  - **Cost:** one frame-rate check in the start view at 1×, 464 tracers (7,400 dots): 60.4 fps
+    with the puffs, 60.4 without, 61.4 with again (the display's rate). No physics change, so no
+    bench run.
 
 ## Retro and simplifications
 

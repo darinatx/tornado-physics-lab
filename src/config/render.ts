@@ -226,3 +226,39 @@ export const QUALITY = {
   testSettle: 0.5,
   testLength: 2,
 } as const;
+
+/** The scene's lights (Spec 06): a sky/ground hemisphere and a low western sun under the storm.
+ *  Shared by the environment and by the paper and insulation puffs, which light their dots the
+ *  same way (Lambert). Colors sRGB hex; intensities three.js units (irradiance, no π). */
+export const SCENE_LIGHTS = {
+  sky: 0xc4ced9,
+  ground: 0x4a5240,
+  hemi: 2.0,
+  sun: 0xfff1dc,
+  sunIntensity: 1.4,
+  /** Sun position (m; its direction is what lights). */
+  sunPos: [-3000, 1500, 2000] as const,
+} as const;
+
+/** Paper and insulation drawn as puffs of the objects each tracer stands for (Spec 06 v1.33,
+ *  REND-32, decision 17). */
+export const PUFF = {
+  /** Particles per tracer: one at it and the rest spread round it. */
+  particles: 16,
+  /** Eddy diffusivity spreading a puff (m²/s): κ·u*·z·(1 − z/h)² ≈ 0.4·3·100·0.81 at ~100 m in
+   *  tornadic winds (u* ≈ 3 m/s, boundary layer h ≈ 1 km). Taylor's diffusion: σ² = 2·K·age. */
+  K: 100,
+  /** σ held to this range (m): a fresh tear-off is about a house across; 60 m is about half the
+   *  spacing of the tracers in an EF4's debris cloud, where neighbouring puffs meet. */
+  sigmaMin: 2,
+  sigmaMax: 60,
+  /** The Gaussian is cut off at this many σ. */
+  gMax: 3,
+  /** No particle is drawn below this height (m): above every roof (the town's ridges are at most
+   *  5.7 m: walls 2.8–3.2 m, roof rise 1.5–2.5 m, src/sim/city.ts), so none is drawn inside a house. */
+  floor: 8,
+  /** Smallest dot drawn (CSS px): a dot is kept with a probability that keeps its coverage. */
+  minDotCss: 1.5,
+  /** Largest dot drawn (drawing-buffer px): an object almost at the camera. */
+  maxDotPx: 256,
+} as const;

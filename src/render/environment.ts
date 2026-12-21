@@ -1,6 +1,6 @@
 /** Storm environment: ground, cloud deck, wall cloud, lighting, fog (Spec 06 v1.2). */
 import * as THREE from "three";
-import { RENDER } from "../config/render";
+import { RENDER, SCENE_LIGHTS } from "../config/render";
 import { createRng } from "../sim/rng";
 import { createGround } from "./ground";
 import type { Ground } from "./ground";
@@ -60,9 +60,10 @@ export function createEnvironment(scene: THREE.Scene): Environment {
   scene.background = sky;
   scene.fog = new THREE.Fog(sky, 2500, 12000);
 
-  scene.add(new THREE.HemisphereLight(0xc4ced9, 0x4a5240, 2.0));
-  const sun = new THREE.DirectionalLight(0xfff1dc, 1.4);
-  sun.position.set(-3000, 1500, 2000); // low western light under the storm
+  const L = SCENE_LIGHTS;
+  scene.add(new THREE.HemisphereLight(L.sky, L.ground, L.hemi));
+  const sun = new THREE.DirectionalLight(L.sun, L.sunIntensity);
+  sun.position.set(...L.sunPos); // low western light under the storm
   scene.add(sun);
 
   // Ground by cover, with the roughness layer (Spec 17).
