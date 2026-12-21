@@ -16,6 +16,7 @@ import type { TornadoState } from "../wind/types";
 import { windAt } from "../wind/windField";
 import { bumpKick, isSliding, restingForces, snag, stepPiece, supportHeight, terminalSpeed, wakeIfForced } from "./piece";
 import { collectRain, rainAt, wetFactor } from "./wet";
+import { turbulentStep } from "./langevin";
 import { IMPACT } from "../../config/impacts";
 import { CHIMNEY, CONDENSER, CONTENTS, DRYWALL_COLOR, FENCE, GUTTER, PARTITION_AREAL, VENEER } from "../../config/structure";
 import { clipEnvelope, clipSlab, dirToWorld, hasEnvelope, insideLocal, lyingOnSlab, overSlab, planesOf, pointToWorld, shiftCarries, shiftTo, slabHalf, surfaceAt, toLocal } from "../impact/envelope";
@@ -527,8 +528,9 @@ export class DebrisField {
       if (targets) for (const b of targets.near(x, z)) if (overSlab(b, { x, y: 0, z })) return SLAB;
       return 0;
     };
-    // The boundary layer's turbulence (DEB-45): K = κu*z(1 − z/h)² below the cloud base, u* by
-    // the log law from the wind at the piece.
+    // The boundary layer's turbulence (DEB-45, DEB-48): K = κu*z(1 − z/h)² below the cloud base,
+    // u* by the log law from the wind at the piece; a turbulent vertical velocity of spread
+    // σ_w = 1.25u* and memory T_L = K/σ_w², stepped exactly (Spec 04 v3.4).
     const turb = this.dispersion;
     const h = S.zb;
     const zFloor = PROFILE_EPSILON * s.zPeak;
@@ -536,7 +538,10 @@ export class DebrisField {
     const field = isField(terrain);
     const suspend = (p: Piece, z: number, wx: number, wz: number, dt: number): { dz: number; ustar: number } => {
       const U = Math.hypot(wx, wz);
-      if (!(U > 0) || z >= h) return { dz: 0, ustar: 0 };
+      if (!(U > 0) || z >= h) {
+        p.wTurb = undefined;
+        return { dz: 0, ustar: 0 };
+      }
       const ln = field ? effLnZ0(terrain, p.pos.x, p.pos.z, Math.atan2(wz, wx)) : LN_Z0[terrain as keyof typeof LN_Z0];
       const beta = field ? betaFromLnZ0(ln) : TERRAIN_BETA[terrain as keyof typeof TERRAIN_BETA];
       const zr = Math.max(10, 10 * Math.exp(ln));
@@ -544,8 +549,13 @@ export class DebrisField {
       const sh = z / h;
       const K = KAPPA * ustar * z * (1 - sh) * (1 - sh);
       const dK = KAPPA * ustar * (1 - sh) * (1 - 3 * sh);
-      const xi = Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
-      return { dz: dK * dt + Math.sqrt(2 * K * dt) * xi, ustar };
+      const sw = LIGHT.sigmaW * ustar;
+      if (p.wTurb === undefined) p.wTurb = sw * Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
+      const r = Math.sqrt(-2 * Math.log(1 - rng()));
+      const th = 2 * Math.PI * rng();
+      const st = turbulentStep(p.wTurb, sw, K / (sw * sw), dK, dt, r * Math.cos(th), r * Math.sin(th));
+      p.wTurb = st.w;
+      return { dz: st.dz, ustar };
     };
     const rest = (p: Piece) => {
       p.held = undefined;
@@ -596,6 +606,7 @@ export class DebrisField {
         const wh = Math.hypot(w.x, w.z);
         if (wh < LIGHT.pickup) return rest(p);
         if (p.slide === undefined) p.slide = -tableAt(DEBRIS.snagDistance, terrain, from.x, from.z) * Math.log(1 - this.lightRng());
+        p.wTurb = undefined;
         const go = Math.min(wh * dt, p.slide);
         p.slide -= go;
         to = { x: from.x + (w.x / wh) * go, y: 0, z: from.z + (w.z / wh) * go };
@@ -609,6 +620,7 @@ export class DebrisField {
           p.vel.x = w.x;
           p.vel.y = w.y - vt(p, from.y);
           p.vel.z = w.z;
+          p.wTurb = undefined;
         } else {
           const w0 = W(from);
           if (turb) {
@@ -634,7 +646,11 @@ export class DebrisField {
           // The ground: reflected where turbulence keeps it up (u* above its falling speed, near
           // the tornado), else it lands on it.
           const f = floorAt(to.x, to.z) + LIGHT.ride;
-          if (to.y < f) to.y = reflect ? 2 * f - to.y : f;
+          if (to.y < f) {
+            // reflected, its turbulent velocity with it (Wilson & Flesch 1993); landed, none
+            to.y = reflect ? 2 * f - to.y : f;
+            if (p.wTurb !== undefined) p.wTurb = reflect ? -p.wTurb : undefined;
+          }
         }
       }
       if (Math.abs(to.x) > DEBRIS.mapHalf || Math.abs(to.z) > DEBRIS.mapHalf) {
@@ -653,6 +669,7 @@ export class DebrisField {
           p.pos.z = at.z + hold.normal.z * side;
           p.held = hold;
           p.slide = undefined;
+          p.wTurb = undefined;
           this.onLight?.(p, "held");
           if (d2 >= r3) return rest(p);
           return true;

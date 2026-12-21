@@ -31,8 +31,9 @@ violent tornado's debris signature on the radar grows and spreads as real ones d
 - [11 — Storm structure](../specs/11-storm-structure.md) v2.0: the storm steers the tornado
   (STORM-20 to STORM-23, STORM-12); storm winds at the ground with the RFD surge (STORM-24,
   STORM-25, STORM-27); winds aloft (STORM-26)
-- [04 — Debris](../specs/04-debris.md) v3.0–v3.3: the aloft pool (DEB-09, DEB-36 to DEB-40,
-  DEB-16); paper and insulation (DEB-41 to DEB-45), wetted by rain (DEB-46, DEB-47)
+- [04 — Debris](../specs/04-debris.md) v3.0–v3.4: the aloft pool (DEB-09, DEB-36 to DEB-40,
+  DEB-16); paper and insulation (DEB-41 to DEB-45), wetted by rain (DEB-46, DEB-47), carried by
+  turbulence with memory (DEB-48)
 - [20 — Radar](../specs/20-radar.md) v1.5–v1.8: the debris signature with lofted debris
   (RADAR-13); paper and insulation, dry and wet (RADAR-14, RADAR-15)
 - [06 — Rendering](../specs/06-rendering.md) v1.24: suction-vortex tubes, debris aloft (REND-20, REND-21);
@@ -72,7 +73,8 @@ violent tornado's debris signature on the radar grows and spreads as real ones d
 - **D3 — Wet paper and insulation (the user's choice, 2026-12-21):** the storm's rain wets them
   (DEB-46, DEB-47), and the radar sees their water (RADAR-15); the report tallies it (REP-25); the
   mirror carries it (SIM-11). Paper and insulation drawn as puffs of what each tracer stands for
-  (REND-32; the user's choice, 2026-12-21: they couldn't be seen). Demo: with slices D and D2.
+  (REND-32; the user's choice, 2026-12-21: they couldn't be seen), and carried by turbulence
+  with memory (DEB-48; the user saw them jitter). Demo: with slices D and D2.
 - **P — Profiling:** profile the bench scenes and the browser frame with the phase's work in;
   cheap large wins in the slice, the rest to the backlog (`perf`). Before/after numbers below.
 - **E — Validation and demo:** STORM-27, WIND-31, DEB-40, RADAR-13 and the regression passes;
@@ -95,7 +97,7 @@ only near the ring (both bench scenes are multi-vortex, so they measure it); alo
 - [x] The tornado's look (user's request before slice D): REND-20 to REND-29, WIND-12 and WIND-33 pass (2026-12-19); demo reviewed (user, 2026-12-20)
 - [ ] Slice D: DEB-09, DEB-36 to DEB-39, STORM-26, REND-21, RADAR-13, REP-20 pass; demo reviewed
 - [ ] Slice D2: DEB-41 to DEB-45, RADAR-14, REP-24, INST-10 (v1.27) pass; demo reviewed with slice D's
-- [ ] Slice D3: DEB-46, DEB-47, RADAR-15, REP-25, SIM-11 (v1.17), REND-32 pass; demo reviewed with slices D and D2
+- [ ] Slice D3: DEB-46, DEB-47, DEB-48, RADAR-15, REP-25, SIM-11 (v1.17), REND-32 pass; demo reviewed with slices D and D2
 - [ ] Every slice within 10 % on both bench scenes and within Spec 18's budgets, or the cost
       accepted by the user
 - [ ] Profiling slice done, before/after recorded
@@ -798,6 +800,25 @@ doesn't apply; the user asked for no long benchmark runs.
   - **Cost:** one frame-rate check in the start view at 1×, 464 tracers (7,400 dots): 60.4 fps
     with the puffs, 60.4 without, 61.4 with again (the display's rate). No physics change, so no
     bench run.
+- **Turbulence with memory (Spec 04 v3.4, DEB-48):** the user saw the puffs "bounce around
+  quite a bit, not very smooth". The cause was physical, not the drawing: below the cloud base
+  each tracer took a fresh random vertical jump every 0.1 s step (v3.2's random-displacement
+  model), 4–5 m near the tornado, an apparent ±45 m/s up and down. That model is right only over
+  times much longer than the Lagrangian time scale; real air at tens of metres moves vertically
+  at about σ_w = 1.25·u* (4–7 m/s near a tornado) and holds its direction for T_L = 1–3 s. Now
+  each light piece carries its turbulent vertical velocity from step to step (the Langevin
+  model, stepped exactly), with the same K, so it is suspended exactly as before over longer
+  times (DEB-45 passes unchanged) and moves smoothly within them.
+  - **Measured (a 75 m/s tornado wind, 400 tracers, 30 s, 10–900 m up):** the step-to-step
+    change in a tracer's vertical move fell from 7.4 m to 0.09 m, and steps that reverse its
+    vertical direction from 46% to 1%; about as many samples stayed in that height band (53,108
+    against 52,324), so the spread is the same.
+  - **In the app (EF4 violent wedge, Classic, ~91 s):** 192 paper and insulation tracers round
+    the funnel, no console errors.
+  - **Cost (`bench:ab` against 8e06722, 3 interleaved runs, machine busy, load 1.8–5.5):**
+    ef4-town 6.32 against 6.36 ms per step (−1%; debris +1%); detail-core 15.86 against 19.48
+    (−19%, load noise: the change doesn't touch the detail zone). Nothing more than 10% slower;
+    detail-core's detail zone over its budget as before (10.73 of 4 ms).
 
 ## Retro and simplifications
 

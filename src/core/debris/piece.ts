@@ -88,6 +88,9 @@ export interface Piece {
   slide?: number;
   /** Rain it holds (kg per real object; light debris, Spec 04 v3.3): never dries. */
   water?: number;
+  /** Its turbulent vertical velocity w′ (m/s; light debris below the cloud base, Spec 04 v3.4):
+   *  unset until drawn, and again once it lands, is held, slides or rises past the cloud base. */
+  wTurb?: number;
 }
 
 export interface LightHold {

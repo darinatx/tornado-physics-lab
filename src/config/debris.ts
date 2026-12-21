@@ -217,6 +217,9 @@ export const LIGHT = {
   fall: [0.7, 1.5] as const,
   /** Midpoint steps within this many R_max of the tornado (an Euler step spirals outward). */
   midpointReach: 8,
+  /** The vertical turbulence's spread, σ_w/u* (Spec 04 v3.4): the neutral surface layer's
+   *  (Panofsky & Dutton 1984). */
+  sigmaW: 1.25,
   /** A light piece rides this far above the ground or slab it moves along (m). */
   ride: 0.05,
   /** Under this wind at a light piece on the ground beyond 3·R_max it rests at once (m/s). */

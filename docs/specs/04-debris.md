@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.3) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.3: lofting into the storm, paper and insulation, wetted by the storm's rain (Phase 12)
+Status: Approved (v3.4) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.4: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -449,14 +449,28 @@ mostly paper and photographs, much of it found tens to hundreds of kilometres aw
   holds it like a wall (a slab doesn't open or shift); the slab's top is ground. A detailed house
   holds it on its stand-in (Spec 10 v0.7). Paper and insulation resting on a slab stay when the
   slab is swept (the light ledger keeps them resting).
-- **Turbulence (suspension):** below the cloud base a light piece's height also takes the
-  turbulent boundary layer's random displacement each step (the random-displacement model,
-  Wilson & Sawford 1996): `Δz = (dK/dz)·Δt + √(2K·Δt)·ξ`, ξ a seeded standard normal, with the
-  eddy diffusivity `K = κ·u*·z·(1 − z/h)²` (κ = 0.4; h the cloud base: the subcloud layer is the
-  mixed layer) and the friction velocity from the wind at the piece by the log law,
+- **Turbulence (suspension):** below the cloud base a light piece also moves with the boundary
+  layer's vertical turbulence: a turbulent vertical velocity w′ that keeps its direction for
+  about the Lagrangian time scale T_L (the Langevin model, Thomson 1987; Wilson & Sawford 1996).
+  Its spread is `σ_w = 1.25·u*` (the neutral surface layer, Panofsky & Dutton 1984) and its time
+  scale `T_L = K/σ_w²`, with the eddy diffusivity `K = κ·u*·z·(1 − z/h)²` (κ = 0.4; h the cloud
+  base: the subcloud layer is the mixed layer), so over times longer than T_L it spreads pieces
+  exactly as that K does. The friction velocity comes from the wind at the piece by the log law,
   `u* = κ·U(z_r)/ln(z_r/z₀)`, z_r = max(10 m, 10·z₀), U(z_r) from the wind at the piece by the
-  terrain's power law and z₀ the terrain's (fetch-weighted) roughness length. Paper and
-  insulation fall more slowly than tornadic winds' friction velocity (u* ≈ 3–5 m/s at
+  terrain's power law and z₀ the terrain's (fetch-weighted) roughness length. Each 0.1 s step is
+  the exact solution of the Ornstein–Uhlenbeck process over Δt (Gillespie 1996), with
+  `a = e^(−Δt/T_L)` and ξ₁, ξ₂ seeded standard normals:
+  `w′ ← a·w′₀ + σ_w·√(1 − a²)·ξ₁` and
+  `Δz = T_L·(1 − a)·w′₀ + c·ξ₁ + d·ξ₂ + φ·(dK/dz)·Δt`, where
+  `c = σ_w·T_L·(1 − a)²/√(1 − a²)`, `d = √(σ_w²·T_L²·[2Δt/T_L − (1 − a)(3 − a)] − c²)` and
+  `φ = 1 − T_L·(1 − a)/Δt`. Tens of metres up, where T_L is 1–3 s, a piece's path is smooth and
+  its vertical turbulent speed about σ_w (4–7 m/s near a tornado); in the lowest metre or two,
+  where T_L is shorter than the step, the step becomes v3.2's random displacement
+  `Δz = (dK/dz)·Δt + √(2K·Δt)·ξ` (φ → 1), whose drift keeps the pieces well mixed where K
+  changes within the step. w′ is drawn from N(0, σ_w²) when a piece starts a step below the
+  cloud base without one: its first, and after it lands, is held, slides or comes down through
+  the cloud base. The ground reflects it with the piece (w′ → −w′, Wilson & Flesch 1993). Paper
+  and insulation fall more slowly than tornadic winds' friction velocity (u* ≈ 3–5 m/s at
   40–50 m/s), so they're carried up through the layer (Rouse number `v/(κu*)` below 1–2), not
   along the ground: without it, measured in the EF4 town pass, four in five light tracers sat
   against slab curbs. Horizontal turbulence isn't added (the mean wind spreads them far more).
@@ -483,8 +497,9 @@ mostly paper and photographs, much of it found tens to hundreds of kilometres aw
 **Cost:** per light piece per 0.1 s, one or two `windAt` (~1 µs each) below the cloud base, one
 wind aloft above it (~0.2 µs); below 15 m, a house check: the houses near it, an envelope clip
 (~0.3 µs) for each whose box the step touches. Below the cloud base, the turbulence: a
-roughness lookup (a bilinear sample on a terrain field), a power, a logarithm, a square root and
-two seeded draws (~0.1 µs). A held piece: one surface lookup and a dot product. Measured
+roughness lookup (a bilinear sample on a terrain field), a power, a logarithm, two exponentials,
+three square roots and two seeded draws, one more when w′ is drawn (~0.15 µs; v3.4 keeps one
+number more per piece, w′). A held piece: one surface lookup and a dot product. Measured
 (`bench:ab`, the EF4 town pass): +0.13 ms per physics step on the debris section (1.62 against
 1.49 ms), +2–3% on the scene. At the full 4,000 light pieces, under 1 ms per 0.1 s: ≤ 0.1 ms per physics step
 averaged. The quanta keep the count down: a destroyed house emits ~5 insulation and ~3 paper
@@ -635,6 +650,13 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   it holds its own mass, never more; none while held or above the melting level; wet, it falls
   at `f·v_term·√(1 + W/m)` (one step in still air, ±1e-9); the same seed gives the same water
   (bitwise).
+- **DEB-48** *(v3.4)*: Light debris's vertical turbulence has memory: one step against the exact
+  Ornstein–Uhlenbeck formula (±1e-9 for given draws); over many draws, where T_L ≪ Δt the
+  displacement's mean and variance are v3.2's `(dK/dz)·Δt` and `2K·Δt` (within 5%), and where
+  T_L ≫ Δt successive velocities correlate as `e^(−Δt/T_L)` (±0.02) with standard deviation σ_w
+  (within 5%); in DEB-45's steady wind, paper between 60 and 100 m moves vertically at an rms
+  `σ_w = 1.25·u*` over a step (within 15%; v3.2's model gave √(2K/Δt), five times more), a
+  reflection at the ground reverses w′, and DEB-45 still holds.
 - **DEB-40** *(v3.0, validation)*: Lofting: in the EF4 benchmark town pass (cloud base 400 m),
   lofted debris reaches 2–8 km within 5 min of the core's passage; the highest pieces are the
   ones with the smallest falling speeds; debris falls out downstream of the track (along the
@@ -746,12 +768,28 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   elsewhere, from detailed houses (Spec 09's detail engine) or from trees. Lofted tracers have no
   turbulent dispersion (the falling-speed spread and the spawn points spread them); light ones
   have the boundary layer's vertical turbulence only (no horizontal), and none inside the cloud.
+  Its σ_w follows u* at the piece, and changes in u* along a path (the wind at the piece changes)
+  aren't drift-corrected, as K's weren't in v3.2; σ_w is held uniform with height (the neutral
+  surface layer's), not reduced toward the cloud base.
   Light pieces aren't re-lifted once resting in the debris field, catch on houses but not on
   trees or fences, and every one that meets a standing surface is caught (no flow around the
   house: a tracer of St ≈ 1 would miss about half).
 
 ## Changelog
 
+- v3.4 (2026-12-21, Phase 12 slice D3, the user saw paper and insulation jitter): the light
+  pieces' vertical turbulence keeps its velocity from step to step (the Langevin model in
+  "Light debris"; DEB-48). v3.2's random-displacement model is right only over times much longer
+  than T_L: on the 0.1 s step it gave each tracer a fresh 4–5 m jump up or down near the tornado
+  (an apparent ±45 m/s), where real air at that height moves vertically at 4–7 m/s and holds its
+  direction for 1–3 s. Decisions: the Langevin model with v3.2's K, because it is how turbulent
+  air moves on short times and spreads pieces exactly as K does on long ones, so the suspension
+  (DEB-45's Rouse profile) is unchanged; σ_w = 1.25·u*, the neutral surface layer's, because the
+  subcloud layer in a tornado's inflow is mechanically mixed; T_L = K/σ_w² (Taylor's relation),
+  because it keeps the long-time spread K; the exact Ornstein–Uhlenbeck step with the drift
+  weighted by φ, because T_L near the ground is shorter than the step, and there it is v3.2's
+  step, drift and all; with σ_w uniform in height, Thomson's well-mixed condition holds with T_L
+  varying and needs no drift above. Approved.
 - v3.3 (2026-12-21, Phase 12 slice D3, the user's choice): rain wets paper and insulation ("Wet
   paper and insulation"; DEB-46, DEB-47), so the radar sees them as they are (Spec 20 v1.8).
   Decisions: the rain from the echo the cold pool already samples, by the WSR-88D's own Z–R

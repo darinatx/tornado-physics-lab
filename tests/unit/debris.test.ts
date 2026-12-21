@@ -20,6 +20,7 @@ import { airDensity, windAloft, type AloftStorm } from "../../src/core/storm/alo
 import { STORM_MOTION } from "../../src/core/storm/structure";
 import { windAt } from "../../src/core/wind/windField";
 import { catchArea, rainAt, rainFallSpeed, rainRate, waterCapacity } from "../../src/core/debris/wet";
+import { turbulentStep } from "../../src/core/debris/langevin";
 import { WET } from "../../src/config/debris";
 import { groundCold, type EchoGrid } from "../../src/core/storm/surface";
 import { PRESETS as STORM_PRESETS, stormState } from "../../src/core/storm/structure";
@@ -1133,5 +1134,134 @@ describe("Spec 04 v3.3 — wet paper and insulation", () => {
       expect(p.held).toBeTruthy();
       expect(p.water ?? 0).toBe(w0[i]);
     });
+  });
+});
+
+describe("Spec 04 v3.4 — turbulence with memory", () => {
+  const storm = (o: Partial<AloftStorm> = {}): AloftStorm => ({
+    mx: 0, mz: 0, c: 1, s: 0, vx: 0, vz: 0, k: 1, meso: 0, wu: 0, ru: 3000, ue: 1600, un: -500, te: 0.29, tn: 0.13, zb: 1000,
+    tx: 0, tz: 0, tvx: 0, tvz: 0, rMax: 100, wCore: 0, b: 0, ...o,
+  });
+  const rel = (a: number, e: number) => Math.abs(a - e) / Math.max(Math.abs(e), 1e-300);
+  /** Standard normals from a seeded stream (Box–Muller). */
+  const normals = (seed: number) => {
+    const rng = createRng(seed);
+    return () => Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
+  };
+
+  test("DEB-48: one turbulent step is the exact Ornstein–Uhlenbeck step: its formula (±1e-9), v3.2's random displacement where T_L ≪ Δt, memory e^(−Δt/T_L) and spread σ_w where T_L ≫ Δt", () => {
+    // the formula, for given draws
+    for (const [w0, sw, TL, dK, dt, x1, x2] of [
+      [3.2, 5.7, 1.6, -0.22, 0.1, 0.7, -1.3],
+      [-40, 2.85, 0.22, 0.88, 0.1, -0.4, 2.1],
+      [0, 6, 0.004, 1.5, 0.1, 1.1, 0.2],
+      [12, 4, 30, 0.05, 0.1, -2.5, 0.9],
+    ] as const) {
+      const a = Math.exp(-dt / TL);
+      const c = (sw * TL * (1 - a) ** 2) / Math.sqrt(1 - a * a);
+      const d = Math.sqrt(sw * sw * TL * TL * (2 * dt / TL - (1 - a) * (3 - a)) - c * c);
+      const phi = 1 - (TL * (1 - a)) / dt;
+      const r = turbulentStep(w0, sw, TL, dK, dt, x1, x2);
+      expect(rel(r.w, a * w0 + sw * Math.sqrt(1 - a * a) * x1)).toBeLessThan(1e-9);
+      expect(rel(r.dz, TL * (1 - a) * w0 + c * x1 + d * x2 + phi * dK * dt)).toBeLessThan(1e-9);
+    }
+    // no turbulence: no step
+    expect(turbulentStep(2, 0, 1, 0.3, 0.1, 1, 1)).toEqual({ dz: 0, w: 0 });
+    // T_L ≪ Δt: v3.2's step, (dK/dz)·Δt + √(2K·Δt)·ξ, in mean and variance (within 5%)
+    {
+      const n = normals(48);
+      const sw = 6;
+      const TL = 0.001;
+      const dK = 1.2;
+      const dt = 0.1;
+      const K = sw * sw * TL;
+      let w = sw * n();
+      let sum = 0;
+      let sq = 0;
+      const N = 200_000;
+      for (let i = 0; i < N; i++) {
+        const r = turbulentStep(w, sw, TL, dK, dt, n(), n());
+        w = r.w;
+        sum += r.dz;
+        sq += r.dz * r.dz;
+      }
+      const mean = sum / N;
+      expect(rel(mean, dK * dt)).toBeLessThan(0.05);
+      expect(rel(sq / N - mean * mean, 2 * K * dt)).toBeLessThan(0.05);
+    }
+    // T_L ≫ Δt: the velocity keeps its direction, correlating step to step as e^(−Δt/T_L), with spread σ_w
+    {
+      const n = normals(49);
+      const sw = 5;
+      const TL = 2;
+      const dt = 0.1;
+      let w = sw * n();
+      let sq = 0;
+      let lag = 0;
+      const N = 400_000;
+      for (let i = 0; i < N; i++) {
+        const r = turbulentStep(w, sw, TL, 0, dt, n(), n());
+        sq += r.w * r.w;
+        lag += r.w * w;
+        w = r.w;
+      }
+      expect(rel(Math.sqrt(sq / N), sw)).toBeLessThan(0.05);
+      expect(Math.abs(lag / sq - Math.exp(-dt / TL))).toBeLessThan(0.02);
+    }
+  });
+
+  test("DEB-48: in DEB-45's steady wind paper moves vertically at about σ_w = 1.25·u* (not v3.2's √(2K/Δt)); a reflection at the ground reverses its turbulent velocity", () => {
+    const h = 200;
+    const S = storm({ zb: h });
+    const s = { ...baseState({ vMax: 50, rMax: 5000, updraftMax: 30 }), center: { x: 0, z: 0 } }; // within 3·R_max everywhere
+    const dt = 0.1;
+    const beta = 0.22;
+    const wind = (U10: number) => (x: Vec3) => ({ x: (x.x > 0 ? -1 : 1) * U10 * Math.pow(Math.max(x.y, 0.1) / 10, beta), y: 0, z: 0 });
+    const ustar = (U10: number) => (0.4 * U10) / Math.log(10 / 0.3);
+    const f = new DebrisField(481);
+    f.aloftOn = true;
+    const rng = createRng(481);
+    const P: Piece[] = [];
+    for (let i = 0; i < 600; i++) {
+      const q = f.addLight("paper", { x: (rng() - 0.5) * 8, y: 60 + rng() * 40, z: 0 }, 10, 0)!;
+      q.fall = 1;
+      P.push(q);
+    }
+    let sq = 0;
+    let n = 0;
+    for (let k = 0; k < 100; k++) {
+      const y0 = P.map((q) => q.pos.y);
+      f.stepAloft(dt, S, s, "suburban", (k + 1) * dt, undefined, wind(40));
+      P.forEach((q, i) => {
+        const y = y0[i]!;
+        if (y < 60 || y > 100) return;
+        const v = (q.pos.y - y) / dt + terminalSpeed(q) * Math.sqrt(AIR_DENSITY / airDensity(y));
+        sq += v * v;
+        n++;
+      });
+    }
+    const sigmaW = LIGHT.sigmaW * ustar(40);
+    expect(n).toBeGreaterThan(20_000);
+    expect(rel(Math.sqrt(sq / n), sigmaW)).toBeLessThan(0.15);
+    // v3.2's model moved it five times faster
+    const K80 = 0.4 * ustar(40) * 80 * (1 - 80 / h) ** 2;
+    expect(Math.sqrt((2 * K80) / dt)).toBeGreaterThan(4 * sigmaW);
+    // a piece driven down at the ground (u* above its falling speed): reflected, w′ reversed
+    const g = new DebrisField(482);
+    g.aloftOn = true;
+    const q = g.addLight("paper", { x: 0, y: 2, z: 0 }, 10, 0)!;
+    q.fall = 1;
+    q.wTurb = -40;
+    expect(ustar(20)).toBeGreaterThan(terminalSpeed(q));
+    g.stepAloft(dt, S, s, "suburban", dt, undefined, wind(20));
+    expect(q.pos.y).toBeGreaterThan(LIGHT.ride);
+    expect(q.wTurb!).toBeGreaterThan(10);
+    // with turbulence off, none
+    const o = new DebrisField(483);
+    o.aloftOn = true;
+    o.dispersion = false;
+    const r = o.addLight("paper", { x: 0, y: 50, z: 0 }, 10, 0)!;
+    o.stepAloft(dt, S, s, "suburban", dt, undefined, wind(40));
+    expect(r.wTurb).toBeUndefined();
   });
 });
