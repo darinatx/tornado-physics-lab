@@ -73,6 +73,33 @@ export interface Piece {
   contact?: { house: number; plane: number; t: number };
   /** A tree or snapped top as a rigid body (Spec 15 v1.2): its two boxes, plates and hinge. */
   tree?: TreeBody;
+  /** Has been lofted above the cloud base (Spec 04 v3.1: counted lofted once). */
+  lofted?: boolean;
+  /** Came back from the aloft pool into the active pool (Spec 04 v3.0). */
+  rejoined?: boolean;
+  /** Light debris (Spec 04 v3.2): a tracer in the aloft pool from its release on. */
+  light?: boolean;
+  /** Its falling-speed factor (light debris: 0.7–1.5, seeded). */
+  fall?: number;
+  /** Held at a house's surface (light debris): the house, envelope or slab, the plane, the point
+   *  in the house's (or slab's) frame, the plane's local outward normal, and which side it is on. */
+  held?: LightHold;
+  /** Slide left before it rests (m; light debris on the ground beyond 3·R_max). */
+  slide?: number;
+  /** Rain it holds (kg per real object; light debris, Spec 04 v3.3): never dries. */
+  water?: number;
+  /** Its turbulent vertical velocity w′ (m/s; light debris below the cloud base, Spec 04 v3.4):
+   *  unset until drawn, and again once it lands, is held, slides or rises past the cloud base. */
+  wTurb?: number;
+}
+
+export interface LightHold {
+  b: import("../damage/types").Building;
+  slab: boolean;
+  plane: number;
+  local: Vec3;
+  normal: Vec3;
+  out: boolean;
 }
 
 export function terminalSpeed(kindOrPiece: DebrisKind | Piece): number {
@@ -152,8 +179,8 @@ export function restingForces(p: Piece, w: Vec3): { drag: number; up: number; we
 const UP: Vec3 = { x: 0, y: 1, z: 0 };
 
 function quatMul(a: readonly number[], b: readonly number[]): [number, number, number, number] {
-  const [ax, ay, az, aw] = a as [number, number, number, number];
-  const [bx, by, bz, bw] = b as [number, number, number, number];
+  const ax = a[0]!, ay = a[1]!, az = a[2]!, aw = a[3]!;
+  const bx = b[0]!, by = b[1]!, bz = b[2]!, bw = b[3]!;
   return [
     aw * bx + ax * bw + ay * bz - az * by,
     aw * by - ax * bz + ay * bw + az * bx,
@@ -168,8 +195,10 @@ function quatMul(a: readonly number[], b: readonly number[]): [number, number, n
  * Z = width.
  */
 export function supportHeight(p: Piece): number {
-  const [x, y, z, w] = p.q;
-  const [L, W, T] = p.def.dims;
+  const q = p.q;
+  const x = q[0], y = q[1], z = q[2], w = q[3];
+  const d = p.def.dims;
+  const L = d[0], W = d[1], T = d[2];
   const rxY = 2 * (x * y + w * z);
   const ryY = 1 - 2 * (x * x + z * z);
   const rzY = 2 * (y * z - w * x);

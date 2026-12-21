@@ -5,9 +5,10 @@ import { DAMAGE_RANGE_RMAX } from "../config/buildings";
 import { MS_PER_MPH } from "../config/units";
 import { updateBuilding } from "../core/damage/building";
 import type { Building, FailureRecord } from "../core/damage/types";
-import { pressureDeficit } from "../core/wind/pressure";
+import { pressureAt } from "../core/wind/pressure";
 import type { TornadoState } from "../core/wind/types";
 import { windAt } from "../core/wind/windField";
+import { hotZoneWorld } from "../core/storm/surfaceSample";
 import { generateNeighborhood, neighborhoodOf } from "./city";
 import type { HouseSpec } from "../core/damage/types";
 import { createHouse } from "../core/damage/building";
@@ -88,6 +89,9 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
     update(dt, s, terrain, time, onFail) {
       const range = DAMAGE_RANGE_RMAX * s.rMax;
       const active = s.vMax > 0;
+      // Spec 11 v2.1: the storm's hot zone (its RFD) reaches houses beyond the damage range
+      const hz = active ? hotZoneWorld(s.storm) : null;
+      const hr2 = hz ? hz.r * hz.r : 0;
       let changed = false;
       for (const b of hood.buildings) {
         const r = Math.hypot(b.x - s.center.x, b.z - s.center.z);
@@ -107,13 +111,14 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
         }
         // Far houses feel only the translation wind; keep updating only while venting.
         // Debris impacts are applied wherever they land.
-        if ((!active || r > range) && b.deficitIn < 1 && !b.impacts.length) continue;
+        const hot = hz !== null && (b.x - hz.x) ** 2 + (b.z - hz.z) ** 2 <= hr2;
+        if ((!active || (r > range && !hot)) && b.deficitIn < 1 && !b.impacts.length) continue;
         p.x = b.x;
         p.y = b.roofHeight;
         p.z = b.z;
         const before = b.dod;
         const cb = onFail ? (rec: FailureRecord) => onFail(b, rec) : undefined;
-        if (updateBuilding(b, windAt(p, s, terrain), pressureDeficit(r, s), dt, time, cb)) {
+        if (updateBuilding(b, windAt(p, s, terrain), pressureAt(b.x, b.z, s), dt, time, cb)) {
           changed = true;
           if (b.dod !== before) {
             histogram[before]!--;

@@ -113,6 +113,22 @@ export function sectionGeometry(b: Pick<HouseSpec, "width" | "depth" | "wallHeig
   return { center: { x, y, z }, width: colW, length: slopeLen / 2, pitch: s.slope * pitch, area: colW * (slopeLen / 2) };
 }
 
+/** The floor a roof section covers (local plan rectangle, its overhang left out): the sections'
+ *  plans tile the floor exactly (Spec 04 v3.2: the attic over it). */
+export function sectionPlan(b: Pick<HouseSpec, "width" | "depth">, nx: number, s: RoofSection): { x0: number; x1: number; z0: number; z1: number; area: number } {
+  const oh = LAYOUT.overhang;
+  const halfRun = b.depth / 2 + oh;
+  const colW = (b.width + 2 * oh) / nx;
+  const x0 = Math.max(-b.width / 2 - oh + s.col * colW, -b.width / 2);
+  const x1 = Math.min(-b.width / 2 - oh + (s.col + 1) * colW, b.width / 2);
+  // Row 0 the outer half of the slope, row 1 the inner half (as sectionGeometry).
+  const a = Math.min((s.row === 0 ? 0.5 : 0) * halfRun, b.depth / 2);
+  const c = Math.min((s.row === 0 ? 1 : 0.5) * halfRun, b.depth / 2);
+  const z0 = s.slope > 0 ? a : -c;
+  const z1 = s.slope > 0 ? c : -a;
+  return { x0, x1, z0, z1, area: Math.max(x1 - x0, 0) * Math.max(z1 - z0, 0) };
+}
+
 /** Component masses (kg) for bookkeeping and debris. */
 export function panelMass(b: Pick<HouseSpec, "wallHeight">, p: WallPanel): number {
   return AREAL_MASS.wallPanel * p.len * b.wallHeight;

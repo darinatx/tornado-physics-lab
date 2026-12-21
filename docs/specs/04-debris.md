@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v2.15) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10
+Status: Approved (v3.5) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -344,11 +344,212 @@ the 12 km map are removed.
 
 **Lofted into the storm:** the core updraft (30 m/s by default) exceeds the falling speed of
 light pieces (a shingle falls at about 8 m/s), so they climb. Real tornadoes do this: debris
-shows up on radar kilometers high and falls out tens of kilometers downstream. Above the cloud
-base this model has no storm flow, so pieces that reach it are removed and counted as
-"lofted into the storm".
+shows up on radar kilometres high (tornadic debris signatures reach 2–8 km in violent
+tornadoes) and falls out tens of kilometres downstream (Tuscaloosa 2011: debris found up to
+~170 km away, Knox et al. 2013). *(v3.0)* Pieces that reach the cloud base are no longer
+removed: they move to the **aloft pool** and the storm carries them (below).
+
+### Aloft: lofted debris in the storm (v3.0, Phase 12)
+
+Above the cloud base a piece is a tracer with a falling speed, the standard model for debris
+and hail trajectories in a storm's winds (Magsig & Snow 1998; Knox et al. 2013):
+
+```
+dx/dt = U_aloft(x, t) + (w(x, t) − v_term(z)) · ŷ
+v_term(z) = v_term,0 · sqrt(ρ₀ / ρ(z))          v_term,0 = sqrt(2·m·g / (ρ₀ · C_D · A_mean))
+```
+
+U_aloft and w are the storm's winds aloft (Spec 11 v2.0: the hodograph, the mesocyclone, the
+storm's updraft and the tornado's core updraft fading into it); ρ(z) its air density. C_D·A_mean
+is the piece's tumble-averaged drag area (the same coefficients as its flight, "Flight"). A
+piece adopts the wind in a response time v_term/g (≤ 3 s for anything that can be lofted, short
+next to the minutes it spends aloft), so its own inertia, rotation and lift are dropped aloft.
+No collisions aloft (nothing to hit).
+
+- **Sorting:** a piece rises while the updraft beats its falling speed, so light pieces (paper,
+  insulation, shingles, siding) climb to kilometres and heavy ones fall back near the cloud base;
+  carried out of the updraft, each falls out downstream at its falling speed.
+- **Coming down** *(v3.1)*: below the cloud base a piece keeps falling as a tracer, in `windAt`'s
+  wind, and rejoins the active pool with its tracer velocity, under the full model, where the
+  full model matters: within the tornado's reach for debris (3·R_max, where resting pieces are
+  rechecked) it is re-ingested at once, and anywhere else once it is within 30 m of the ground,
+  where it can hit houses and trees. So none lands as a tracer (a tracer can't tell a roof from
+  a lawn), and a piece falling out kilometres from the tornado costs a tracer's step, not the
+  full model's, for most of its fall. It joins the pool as any piece does (Budget: a full pool
+  freezes its oldest resting piece; with every piece airborne it is skipped and counted).
+  *(v3.0 rejoined every piece at the cloud base and landed tracers when the pool was full.)*
+- **Off the map:** a piece carried past the 12 km map's edge leaves the sim, counted as carried
+  off the map (with its mass and kind) for the report (Spec 16 v1.12).
+- **Budget:** the aloft pool holds up to 4,000 pieces, stepped every 0.1 s (a tracer's step in
+  winds that vary over hundreds of metres; every sixth debris step); a piece lofted into a full
+  pool is counted as lofted and untracked (the v2 behaviour), with its mass.
+- **Ledger** *(v3.1)*: each piece is counted lofted once, the first time it reaches the cloud
+  base (pieces and mass); from then on it is in exactly one of: aloft now, returned (back in the
+  active pool, wherever it went after), carried off the map while aloft, or untracked. A returned
+  piece lofted again moves from returned back to aloft. So lofted = aloft + returned + off the map
+  + untracked, and the mass balance (DEB-16) counts aloft, off-the-map and untracked mass with
+  the rest.
+- **Switch** *(v3.1)*: lofting is a sim option (Spec 08 v1.15) with the storm's other physics: on
+  in the app and the benchmark, off in the lab, the wind tunnel and tests, where pieces reaching
+  the cloud base are lofted and untracked as in v2 (there is no storm to carry them).
+
+**Cost:** per aloft piece per 0.1 s, one evaluation of the storm's winds aloft (a few
+exponentials; the tornado's column terms only within 8·R_max of it, beyond which they are below
+1e-6 of their peak) above the cloud base, or one
+`windAt` below it: ~0.1–0.2 µs above, ~1 µs below; at 4,000 pieces ~0.5 ms per 0.1 s, under
+0.1 ms per physics step averaged. *(v3.1)* Falling out as tracers to 30 m instead of rejoining at
+the cloud base keeps most of a far piece's fall (~400 m at 5–10 m/s, about a minute) out of the
+active pool, whose full model costs a `windAt`, gusts, ground and house checks every other
+debris step. Measured in the slice by `bench:ab`.
 
 Debris is stepped at 60 Hz (every 2nd physics step); the semi-implicit drag keeps it stable.
+
+### Light debris: paper and insulation (v3.2, Phase 12 slice D2)
+
+The lightest debris a house sheds is paper and insulation, falling at 1–3 m/s. It is what
+tornadoes loft highest and carry farthest: debris recovered after the 27 April 2011 outbreak was
+mostly paper and photographs, much of it found tens to hundreds of kilometres away (Knox et al.
+2013). Each house holds hundreds of kilograms of it.
+
+- **Kinds:** a *paper* sheet (0.28 × 0.22 m, 0.1 mm, 5 g: a letter sheet; v_term ≈ 1.4 m/s from
+  the sheet's drag area) and an *insulation* tuft (5 × 5 × 4 cm of fiberglass at 10 kg/m³, 1 g;
+  v_term ≈ 2.9 m/s). Each piece's falling speed is v_term × a seeded factor, log-uniform on
+  0.7–1.5 (flat to crumpled sheets, small tufts to batt clumps).
+- **Sources** (from the house, not from other pieces):
+  - a roof section lifted off (a deck section, or a bay lifted with its deck still on) opens the
+    attic over its plan area: the attic insulation there (3 kg/m², the ceiling load of Spec 09)
+    and the house's loose paper below it (0.15 kg/m² of floor);
+  - a failed wall panel releases its batts (0.85 kg/m² of wall: R-13 fiberglass, 89 mm at
+    ~10 kg/m³) and the paper on the floor behind it (a 3 m deep strip);
+  - a bay that collapses onto the slab buries its insulation (none released);
+  - a house's paper goes at most once: 0.15 kg/m² of its floor in all, however its openings
+    overlap (a wall's strip lies under roof sections too).
+  Each house's releases are emitted as tracers of a fixed mass (insulation 100 kg, paper 10 kg;
+  a tracer stands for quantum ÷ its unit mass real objects), at a seeded point of the opening
+  0.5 m outside it. What is short of a quantum stays in the house for its next release, and is
+  never spawned if there is none (at most a quantum per kind per house). Emitted mass counts in
+  massSpawned.
+- **Tracers all the way:** a light piece is born in the tracer pool (the aloft pool, "Aloft") and
+  never joins the active pool: its response time (v_term/g ≤ 0.3 s) is a few tracer steps.
+  Released between the pool's steps, it joins the pool at its next (≤ 0.1 s, one tracer step;
+  counted in the air meanwhile).
+  It moves as `dx/dt = U + (w − f·v_term(z))·ŷ` with the storm's winds aloft at or above the cloud
+  base (one Euler step per 0.1 s, as "Aloft"), and below it `windAt`'s wind, stepped with the
+  midpoint rule within 8·R_max of the tornado (an Euler step there would spiral it outward: in a
+  50 m vortex at 50 m/s, by a third per orbit) and Euler beyond. Passing the cloud base upward
+  the first time it is counted as lofted, in its own tally.
+- **Houses (no pass-through):** a light piece whose step would cross a standing surface of a
+  house (wall, roof, or a slab) stops where it meets it and is held there, as paper and
+  insulation plaster against walls and catch on roofs. It passes through openings (a broken
+  window, a lost roof section), so it can blow into a house and be held on the inside of a
+  standing wall. A held piece is released when the surface it lies on opens or its motion turns
+  to pull it off (the wind less its fall, `U − f·v_term·ŷ`, pointing away from the surface: on a
+  wall the wind alone, on a roof the wind lifting it more than it falls), and moves with the house
+  if the house shifts. It sits 2 cm off the surface, on the side it came from. A slab's side
+  holds it like a wall (a slab doesn't open or shift); the slab's top is ground. A detailed house
+  holds it on its stand-in (Spec 10 v0.7). Paper and insulation resting on a slab stay when the
+  slab is swept (the light ledger keeps them resting).
+- **Turbulence (suspension):** below the cloud base a light piece also moves with the boundary
+  layer's vertical turbulence: a turbulent vertical velocity w′ that keeps its direction for
+  about the Lagrangian time scale T_L (the Langevin model, Thomson 1987; Wilson & Sawford 1996).
+  Its spread is `σ_w = 1.25·u*` (the neutral surface layer, Panofsky & Dutton 1984) and its time
+  scale `T_L = K/σ_w²`, with the eddy diffusivity `K = κ·u*·z·(1 − z/h)²` (κ = 0.4; h the cloud
+  base: the subcloud layer is the mixed layer), so over times longer than T_L it spreads pieces
+  exactly as that K does. The friction velocity comes from the wind at the piece by the log law,
+  `u* = κ·U(z_r)/ln(z_r/z₀)`, z_r = max(10 m, 10·z₀), U(z_r) from the wind at the piece by the
+  terrain's power law and z₀ the terrain's (fetch-weighted) roughness length. Each 0.1 s step is
+  the exact solution of the Ornstein–Uhlenbeck process over Δt (Gillespie 1996), with
+  `a = e^(−Δt/T_L)` and ξ₁, ξ₂ seeded standard normals:
+  `w′ ← a·w′₀ + σ_w·√(1 − a²)·ξ₁` and
+  `Δz = T_L·(1 − a)·w′₀ + c·ξ₁ + d·ξ₂ + φ·(dK/dz)·Δt`, where
+  `c = σ_w·T_L·(1 − a)²/√(1 − a²)`, `d = √(σ_w²·T_L²·[2Δt/T_L − (1 − a)(3 − a)] − c²)` and
+  `φ = 1 − T_L·(1 − a)/Δt`. Tens of metres up, where T_L is 1–3 s, a piece's path is smooth and
+  its vertical turbulent speed about σ_w (4–7 m/s near a tornado); in the lowest metre or two,
+  where T_L is shorter than the step, the step becomes v3.2's random displacement
+  `Δz = (dK/dz)·Δt + √(2K·Δt)·ξ` (φ → 1), whose drift keeps the pieces well mixed where K
+  changes within the step. w′ is drawn from N(0, σ_w²) when a piece starts a step below the
+  cloud base without one: its first, and after it lands, is held, slides or comes down through
+  the cloud base. The ground reflects it with the piece (w′ → −w′, Wilson & Flesch 1993). Paper
+  and insulation fall more slowly than tornadic winds' friction velocity (u* ≈ 3–5 m/s at
+  40–50 m/s), so they're carried up through the layer (Rouse number `v/(κu*)` below 1–2), not
+  along the ground: without it, measured in the EF4 town pass, four in five light tracers sat
+  against slab curbs. Horizontal turbulence isn't added (the mean wind spreads them far more).
+- **Ground:** within 3·R_max of the tornado a light piece that reaches the ground (or a slab) is
+  reflected back up where the friction velocity there beats its falling speed (Bagnold's
+  criterion for suspension, u* > f·v_term); otherwise it moves along the ground with the wind
+  there and lifts again where the updraft beats its falling speed.
+  Beyond 3·R_max it comes to rest after a seeded slide (exponential, with the terrain's mean
+  snag distance, as "Ground"), at once if the wind there is under 3 m/s, and joins the permanent
+  debris field; a held piece joins it once the tornado is beyond 3·R_max.
+- **Off the map:** counted with its mass and kind, as "Aloft".
+- **Budget and ledger:** the pool holds up to 4,000 light pieces besides its 4,000 lofted ones;
+  a light piece emitted into a full pool is untracked, with its mass. Light debris has its own
+  ledger: released = in the air + held + resting in the debris field + off the map + untracked.
+  The lofted ledger ("Aloft") is unchanged; the mass balance (DEB-16) counts the light pool,
+  light off-the-map and light untracked mass with the rest.
+- **Switch:** light debris comes with lofting (the sim option): with lofting off there is no
+  tracer pool, and none is released.
+- **Randomness:** light debris draws from its own seeded stream (release points, falling-speed
+  factors, slides) and has its own ids, so the rest of the debris is the same with it or without
+  it (bitwise: a far piece's half-rate steps take their phase from its id). A house's light
+  mass is not in its `massBySource` (that is its structure's debris).
+
+**Cost:** per light piece per 0.1 s, one or two `windAt` (~1 µs each) below the cloud base, one
+wind aloft above it (~0.2 µs); below 15 m, a house check: the houses near it, an envelope clip
+(~0.3 µs) for each whose box the step touches. Below the cloud base, the turbulence: a
+roughness lookup (a bilinear sample on a terrain field), a power, a logarithm, two exponentials,
+three square roots and two seeded draws, one more when w′ is drawn (~0.15 µs; v3.4 keeps one
+number more per piece, w′). A held piece: one surface lookup and a dot product. Measured
+(`bench:ab`, the EF4 town pass): +0.13 ms per physics step on the debris section (1.62 against
+1.49 ms), +2–3% on the scene. At the full 4,000 light pieces, under 1 ms per 0.1 s: ≤ 0.1 ms per physics step
+averaged. The quanta keep the count down: a destroyed house emits ~5 insulation and ~3 paper
+tracers. Measured in the slice by `bench:ab`, and the light pool's count in the EF4 town pass.
+
+### Wet paper and insulation (v3.3, Phase 12 slice D3)
+
+Rain wets paper and insulation, and it is their water the radar sees (Spec 20 v1.8): at S band a
+dry sheet of paper or tuft of fiberglass barely reflects, and one holding its own mass of water
+reflects 500–1,000× more.
+
+- **Rain at a piece:** the storm's low-level radar echo (Spec 11's precipitation field, as the
+  ground's cold pool samples it: a 0.4 km grid round the mesocyclone, rebuilt every 5 s) at the
+  piece, read as reflectivity (Spec 20's mapping) and as a rain rate by the WSR-88D's convective
+  Z–R relation, `Z = 300·R^1.4` (Fulton et al. 1998), capped at 53 dBZ (104 mm/h: a stronger
+  echo is hail). The same rain from the ground to the melting level, 4 km above the ground (the
+  0 °C level of a typical Plains supercell sounding, 3.5–4.5 km); none above it. None within
+  R_max of the tornado's axis: a drop's centrifugal slip there, τ·V²/r with τ = V_r/g ≈ 0.6 s,
+  is 5–10 m/s and clears the core (the weak-echo hole radars see, about the core's size; Dowell
+  et al. 2005). None without the storm's ground winds (their grid holds the echo).
+- **Collecting it:** a light piece that isn't held at a house gains water at
+  `ρ_w·R·(1 − v/V_r)⁺·S/4` per real object: the rain's mass flux relative to the falling piece,
+  on its tumbling mean cross-section (a quarter of its surface S). `v` is its falling speed and
+  `V_r` the rain's mass-weighted fall speed, both at sea-level density (their ratio doesn't
+  change with height): for Marshall–Palmer drops (Λ = 4.1·R^−0.21 mm⁻¹) with Atlas et al.
+  (1973)'s fall speeds, `V_r = 9.65 − 10.3·(Λ/(Λ + 0.6))⁴` m/s (3.7 at 1 mm/h, 5.3 at 10, 6.9 at
+  100). Every drop that meets it hits it (Stokes number ≫ 1). It holds at most its own mass:
+  paper 0.3 of it bound in the fibres' walls and the rest in its pores and on its faces;
+  fiberglass as films between the fibres (1% of the tuft's volume: glass doesn't absorb, its
+  binder sheds water and tumbling shakes the rest off). It starts dry (from inside the house);
+  held, or resting in the debris field, it keeps what it has.
+- **Heavier:** wet, it falls at `f·v_term·√(1 + W/m)` (at its terminal speed drag goes as v², so
+  v as √mass), and the turbulence (Bagnold's criterion, the Rouse balance) uses that speed: wet
+  debris falls out sooner.
+- **Frozen above the melting level:** its water is ice there and liquid below (the radar sees
+  which).
+- **Not dried:** in the rain the air is near saturation; out of it, in the ~80% humid inflow, a
+  soaked sheet (its surface at the wet-bulb temperature) takes 20–40 minutes to dry, longer than
+  most flights below the cloud base, and inside the cloud it can't. Vapour taken up in the cloud
+  (paper reaches ~25% moisture) is bound in the fibres' walls, which barely changes paper's
+  permittivity (as wood's below its fibre-saturation point): not modeled.
+- **Ledger:** water isn't debris: the ledgers stay dry mass. Each piece carries its water (kg per
+  real object), sent with the aloft pool to the radar and the report.
+
+**Cost:** per light piece per 0.1 s in the rain below the melting level: a bilinear sample of
+the echo grid (already built for the cold pool), an exponential and two powers (~0.1 µs), and a
+square root for a wet piece's falling speed. At 4,000 light pieces, under 0.03 ms per physics
+step averaged. The radar: a few more operations per wet piece; the mirror: a 4-byte float per
+aloft piece every 0.1 s. Measured (`bench:ab` against v3.2): the EF4 town pass +0% (debris
+section +2%), the detail-zone core −0%.
 
 ## Interface
 
@@ -396,14 +597,82 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   the debris field (never erasing it) and counts skipped spawns.
 - **DEB-07** *(sanity)*: In a tornado, no piece moves faster than the fastest wind it has met
   plus its terminal speed, with 20% margin for lift.
-- **DEB-09**: Pieces that rise above the cloud base are removed and counted as lofted.
+- **DEB-09** *(v3.0)*: A piece that rises above the cloud base leaves the active pool for the aloft
+  pool (counted as lofted), with its position and velocity; with the aloft pool full it is
+  counted as lofted and untracked.
+- **DEB-36** *(v3.0)*: Aloft, a piece moves at the storm's wind aloft plus (w − v_term(z)) upward
+  (one step against the formula, ±1e-9 relative), with v_term from its mass and tumble-averaged
+  drag area and growing with height as sqrt(ρ₀/ρ(z)); no rotation, no collisions.
+- **DEB-37** *(v3.0)*: Sorting: in a steady storm, pieces lofted at the same place with larger
+  falling speeds reach lower maximum heights (monotonic), and a piece whose falling speed exceeds
+  the updraft never rises above where it entered.
+- **DEB-38** *(v3.0; v3.1)*: Below the cloud base an aloft piece falls as a tracer in `windAt`'s wind
+  (one step against the formula, ±1e-9 relative) and rejoins the active pool with its position and
+  tracer velocity within 3·R_max of the tornado or within 30 m of the ground, never landing as a
+  tracer; one carried past the map's edge is counted as carried off the map with its mass and
+  kind.
+- **DEB-39** *(v3.0)*: Determinism: the same seed and settings give the same aloft pieces and
+  landing points (bitwise); the aloft pool never exceeds 4,000.
+- **DEB-41** *(v3.2)*: Light debris sources: a lifted roof section releases 3 kg/m² of insulation and
+  0.15 kg/m² of paper over its plan area, a failed wall panel 0.85 kg/m² of insulation over its
+  area and the paper of a 3 m strip behind it (a house's paper at most 0.15 kg/m² of its floor in
+  all), a collapsed bay none; each house's releases are
+  emitted as tracers of 100 kg (insulation) and 10 kg (paper), each standing for quantum ÷ unit
+  mass objects, 0.5 m outside the opening, the remainder carried in the house (emitted mass =
+  quantum × floor((released + carried) / quantum), ±1e-9); paper falls at ~1.4 m/s, insulation
+  ~2.9 m/s, each times a seeded factor in 0.7–1.5; none with lofting off.
+- **DEB-42** *(v3.2)*: A light piece is a tracer for its whole flight: one step against the
+  formula (±1e-9 relative: windAt with the midpoint rule within 8·R_max, Euler beyond; winds aloft
+  above the cloud base); counted lofted once, in its own tally, when it first passes the cloud
+  base; it never joins the active pool.
+- **DEB-43** *(v3.2)*: No pass-through: a light piece blown at a standing wall or roof stops at the
+  surface on the side it came from and is held there (never inside a house's solid, over
+  thousands of steps and pieces); it passes through openings; it is released when its surface
+  opens or when the wind blows away from the surface, and a house that shifts carries it.
+- **DEB-44** *(v3.2)*: Light debris at the ground: within 3·R_max of the tornado it moves along the
+  ground with the wind; beyond, it rests after its seeded slide (at once under 3 m/s of wind) and
+  joins the permanent field, as does a held piece once the tornado is beyond 3·R_max; the light
+  ledger balances (released = in the air + held + resting + off the map + untracked, ±1e-9), the
+  pool holds at most 4,000 light pieces, and the same seed gives the same light pieces (bitwise).
+- **DEB-45** *(v3.2)*: Light debris below the cloud base is suspended by turbulence: in a steady
+  wind (40 m/s at 10 m, suburban, no updraft, a 200 m layer), paper settles to the Rouse profile
+  of its Rouse number (the concentration ratio between 20 m and 80 m within 25% of the steady
+  profile for `K = κu*z(1 − z/h)²`, `c(z) ∝ ((h − z)/z)^P · exp(−P·h/(h − z))`), insulation sits
+  lower than paper, and a piece whose falling speed beats the friction velocity stays at the
+  ground; blown at a house with turbulence on, no piece is ever inside it; the same seed gives
+  the same pieces.
+- **DEB-46** *(v3.3)*: Rain at a light piece: at the echo grid's nodes it is the Z–R rain rate
+  of the storm's echo there (`Z = 300·R^1.4` from Spec 20's dBZ, ±1e-6 relative), at most
+  104 mm/h (53 dBZ); zero above the melting level (4 km), within R_max of the tornado's axis, and
+  without the echo grid.
+- **DEB-47** *(v3.3)*: Wetting: a light piece starts dry; not held, in rain R below the melting
+  level, each 0.1 s step adds `ρ_w·R·(1 − v/V_r)⁺·S/4·Δt` per real object (±1e-9 relative) until
+  it holds its own mass, never more; none while held or above the melting level; wet, it falls
+  at `f·v_term·√(1 + W/m)` (one step in still air, ±1e-9); the same seed gives the same water
+  (bitwise).
+- **DEB-48** *(v3.4)*: Light debris's vertical turbulence has memory: one step against the exact
+  Ornstein–Uhlenbeck formula (±1e-9 for given draws); over many draws, where T_L ≪ Δt the
+  displacement's mean and variance are v3.2's `(dK/dz)·Δt` and `2K·Δt` (within 5%), and where
+  T_L ≫ Δt successive velocities correlate as `e^(−Δt/T_L)` (±0.02) with standard deviation σ_w
+  (within 5%); in DEB-45's steady wind, paper between 60 and 100 m moves vertically at an rms
+  `σ_w = 1.25·u*` over a step (within 15%; v3.2's model gave √(2K/Δt), five times more), a
+  reflection at the ground reverses w′, and DEB-45 still holds.
+- **DEB-40** *(v3.0, validation; v3.5)*: Lofting: in the EF4 benchmark town pass (cloud base 400 m),
+  lofted debris reaches 2–8 km within 5 min of the core's passage, and none goes above 8 km; the
+  highest pieces are the ones with the smallest falling speeds (peak height and fall speed rank-
+  correlate below −0.5, below −0.2 without paper and insulation; the top tenth's median fall
+  speed under half the median of all); over 10 min debris falls out downstream of the track: at
+  least 90% of what comes down on the map lies downstream of its house along the winds aloft,
+  its median offset on the side of the track those winds blow toward; and light pieces go
+  farthest: the share carried past the map's edge falls with the fall speed (under 4, 4–9 and
+  over 9 m/s).
 - **DEB-13**: In a steady uniform wind, debris from one house lands in a fan, not a line: the
   across-wind spread σ is between 8% and 40% of the mean downwind distance.
 - **DEB-14**: Component spawning: each failed component releases the pieces in the component
   table, at its own position (and, for panels and roof pieces, its size and orientation).
 - **DEB-15**: Rubble: a component whose piece the current wind can neither lift nor slide goes
   straight into the debris field next to its house; one that can move enters the active pool.
-- **DEB-16** *(validation)*: Mass bookkeeping: rubble + ground + flying + lofted + skipped
+- **DEB-16** *(validation; v3.0, v3.1: lofted = aloft + returned + off the map + untracked)*: Mass bookkeeping: rubble + ground + flying + aloft + off the map + untracked + skipped
   mass equals the failed component mass (±1%), and after an EF4 pass at least 35% of each
   destroyed house's (envelope) mass lies within 50 m of it. Only the envelope is modeled; real
   houses also leave floors and contents, most of which stay put.
@@ -490,8 +759,91 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   coefficients (standard for debris-flight models).
 - Pieces are rigid and don't break further.
 - Only a representative sample of real pieces is simulated (see `represents`).
+- *(v3.0)* Aloft, pieces are tracers: no inertia, lift, rotation or icing, and they don't
+  break up; precipitation doesn't wet or load them (v3.3: paper and insulation excepted).
+- *(v3.3)* Only paper and insulation get wet: boards, shingles and siding would carry a film of
+  rain too, but they already reflect as solid pieces, so it changes them far less. The rain is
+  the low-level echo's at every height below the melting level (no tilted shafts, no echo
+  overhang or weak-echo region aloft); its water freezes and thaws at once at the melting level;
+  pieces don't dry, collect cloud droplets or take up vapour (see "Wet paper and insulation");
+  the rain is cleared from within R_max of the axis, not by a drop-trajectory model.
+- *(v3.1; v3.2)* Paper and insulation are modeled (v3.2); fabric isn't, and stripped leaves are
+  the view's own (Spec 15 TREE-17), so neither reaches the radar or the report. Light debris
+  comes only from houses opening up (roof sections, wall panels), not from contents spilled
+  elsewhere, from detailed houses (Spec 09's detail engine) or from trees. Lofted tracers have no
+  turbulent dispersion (the falling-speed spread and the spawn points spread them); light ones
+  have the boundary layer's vertical turbulence only (no horizontal), and none inside the cloud.
+  Its σ_w follows u* at the piece, and changes in u* along a path (the wind at the piece changes)
+  aren't drift-corrected, as K's weren't in v3.2; σ_w is held uniform with height (the neutral
+  surface layer's), not reduced toward the cloud base.
+  Light pieces aren't re-lifted once resting in the debris field, catch on houses but not on
+  trees or fences, and every one that meets a standing surface is caught (no flow around the
+  house: a tracer of St ≈ 1 would miss about half).
 
 ## Changelog
+
+- v3.5 (2026-12-21, Phase 12 slice E, measured): DEB-40 restated with its measures. Fall-out is
+  read over 10 min, not 5: in 5 min only 14 pieces had come down. "Light pieces farthest" is read
+  from what leaves the map, since the lightest seldom land on it: over 10 min 99.7% of the paper
+  and insulation was carried past its edge (6 km from the town's middle), 80% of pieces falling at
+  4–9 m/s (twigs, siding, shingles) and 23% of the heavier ones, while the 189 pieces that landed
+  on the map came down early, so their distances don't rank by weight. Measured
+  (`tests/validation/lofting.test.ts`): top 4.4 km for the debris kinds (5.4 km paper) within
+  5 min; rank correlation −0.79 (−0.43 without paper and insulation); every landed piece
+  downstream, a median 4.7 km along the track and 1.0 km to its right, where the winds aloft
+  blow. No model change. Approved.
+- v3.4 (2026-12-21, Phase 12 slice D3, the user saw paper and insulation jitter): the light
+  pieces' vertical turbulence keeps its velocity from step to step (the Langevin model in
+  "Light debris"; DEB-48). v3.2's random-displacement model is right only over times much longer
+  than T_L: on the 0.1 s step it gave each tracer a fresh 4–5 m jump up or down near the tornado
+  (an apparent ±45 m/s), where real air at that height moves vertically at 4–7 m/s and holds its
+  direction for 1–3 s. Decisions: the Langevin model with v3.2's K, because it is how turbulent
+  air moves on short times and spreads pieces exactly as K does on long ones, so the suspension
+  (DEB-45's Rouse profile) is unchanged; σ_w = 1.25·u*, the neutral surface layer's, because the
+  subcloud layer in a tornado's inflow is mechanically mixed; T_L = K/σ_w² (Taylor's relation),
+  because it keeps the long-time spread K; the exact Ornstein–Uhlenbeck step with the drift
+  weighted by φ, because T_L near the ground is shorter than the step, and there it is v3.2's
+  step, drift and all; with σ_w uniform in height, Thomson's well-mixed condition holds with T_L
+  varying and needs no drift above. Approved.
+- v3.3 (2026-12-21, Phase 12 slice D3, the user's choice): rain wets paper and insulation ("Wet
+  paper and insulation"; DEB-46, DEB-47), so the radar sees them as they are (Spec 20 v1.8).
+  Decisions: the rain from the echo the cold pool already samples, by the WSR-88D's own Z–R
+  relation and hail cap, because that is how the radar's reflectivity becomes rain and it costs
+  no new grid; rain collected as the flux relative to the falling piece, because raindrops hit
+  anything their size or larger and the slower piece meets them at their fall speed less its
+  own; no drying, because drying takes longer than the flights it would change; bound water
+  apart for paper, because water in the fibres' walls doesn't reflect like free water; a wet
+  piece heavier, so wet debris falls out sooner, as it should. DEB-45's formula restated as the
+  profile the test uses (the v3.2 text gave the classical `K = κu*z(1 − z/h)` form). Approved.
+- v3.2 (2026-12-20, Phase 12 slice D2, the user's choice): paper and insulation, the lightest
+  debris, as tracers from the moment they leave the house ("Light debris"; DEB-41 to DEB-45; the
+  v3.1 simplification narrowed). Decisions: tracers throughout, because their response time is a
+  few tracer steps and none of them can damage anything (the full model would spend its cost on
+  pieces that only drift); held at the first standing surface they meet, because that is what
+  paper and insulation do and it keeps them out of houses (no pass-through); fixed-mass quanta
+  per house, because a tracer per release would add ~40 per destroyed house; with lofting only,
+  because without the storm's winds there is no tracer pool. Approved. Building it: a held piece
+  is released by its motion (the wind less its fall), not the wind alone, since on a roof the
+  wind alone would lift paper off every step only for it to fall back; slab sides hold, slab tops
+  are ground; a detailed house holds it on its stand-in; light debris has its own random stream
+  and stays out of `massBySource`; resting light pieces stay when a slab is swept. Then, seen in
+  the app (EF4 wedge in town): 1,142 of 1,398 light tracers sat at ground level against slab
+  curbs and 20 of ~2,900 were lofted, because nothing lifted a piece off the ground; real paper
+  and insulation are suspended by the boundary layer's turbulence (u* above their falling
+  speed). Added: the vertical random-displacement model below the cloud base (DEB-45), and the
+  ground reflects pieces near the tornado where u* beats their falling speed. The `dispersion`
+  switch (off only in tests) turns it off with the active pool's gusts.
+- v3.1 (2026-12-20, Phase 12 slice D, building it): pieces below the cloud base fall as tracers
+  and rejoin the active pool within 3·R_max of the tornado or 30 m of the ground, never landing
+  as tracers (DEB-38 reworded: a tracer landing on a standing house would sit inside it, and
+  rejoining every piece at the cloud base put a minute of each far piece's fall on the full
+  model); the ledger counts each piece lofted once (DEB-16's note); lofting a sim option, off
+  outside the app and the benchmark; the missing lightest debris as a simplification. Approved.
+
+- v3.0 (2026-12-18, Phase 12, BL-038): pieces reaching the cloud base are carried by the storm
+  (aloft pool: tracers with falling speeds in the storm's winds aloft) instead of removed;
+  they rise, sort by falling speed, fall out downstream, re-enter the active pool below the
+  cloud base or leave the map (DEB-09 reworded, DEB-36 to DEB-40, DEB-16's ledger). Approved.
 
 - v2.15 (2026-12-14, Phase 11 slice D, BL-032 mechanism 1): a house's shift carries the sim's
   copies of heavy bodies during the engine's 8-step lag, and the debris field's light pieces,

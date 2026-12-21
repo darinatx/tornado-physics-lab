@@ -432,6 +432,9 @@ body {
 .rough-legend .rl-ticks { height: 26px; opacity: 0.75; font-size: 10px; }
 .rough-legend .rl-classes span { position: absolute; text-align: center; }
 .rough-legend .rl-ticks span { position: absolute; transform: translateX(-50%); text-align: center; white-space: nowrap; line-height: 1.15; }
+.peak-legend { margin-top: 6px; }
+.peak-legend .pl-marks { height: 14px; margin: 2px 0; font-size: 10px; opacity: 0.85; }
+.peak-legend .pl-marks span { transform: translateX(-50%); white-space: nowrap; }
 
 /* ---------- Layout modes (Spec 21) ----------
    layoutDom.ts places .left-col, .bottom-col, .panel-host, .radar-card, .show-btn and

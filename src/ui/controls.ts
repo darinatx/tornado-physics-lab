@@ -74,14 +74,28 @@ const UI: Partial<Record<keyof TornadoParams, { label: string; group: ControlGro
   },
 };
 
-export function buildControlDefs(): ControlDef[] {
+/** Spec 07 v1.22 (INST-21): the main sim's track is the storm's, so Direction and Forward speed are
+ *  the storm's motion and there is no Turn rate. Off (`storm: false`): the straight-track controls
+ *  (the lab chooses its own). */
+const STORM_UI: Partial<Record<keyof TornadoParams, { label: string; group: ControlGroup; help: string }>> = {
+  translationSpeed: {
+    label: "Forward speed", group: "Basic",
+    help: "How fast the parent storm, and the tornado with it, travels. It also makes the right side of the path stronger than the left. Late in its life the tornado slows and turns left as the storm occludes.",
+  },
+  heading: {
+    label: "Direction of travel", group: "Basic",
+    help: "Which way the parent storm moves, compass-style: 0° = east, 90° = north. The tornado moves with its storm and turns left as it ropes out. Most real tornadoes move toward the northeast (about 45–60°).",
+  },
+};
+
+export function buildControlDefs(opts: { storm?: boolean } = {}): ControlDef[] {
   const sources = [
     ...Object.entries(WIND_PARAMS),
     ...Object.entries(PATH_PARAMS),
     ...Object.entries(ATMOSPHERE_PARAMS),
   ] as [keyof TornadoParams, { label: string; unit: string; default: number; min: number; max: number; step: number }][];
   const defs = sources.map(([key, d]) => {
-    const ui = UI[key];
+    const ui = (opts.storm ? STORM_UI[key] : undefined) ?? UI[key];
     return {
       key,
       label: ui?.label ?? d.label,
@@ -95,7 +109,7 @@ export function buildControlDefs(): ControlDef[] {
     };
   });
   const order: (keyof TornadoParams)[] = ["vPeak", "rMax", "translationSpeed", "heading", "cloudBase"];
-  return defs.sort((a, b) => {
+  return defs.filter((d) => !(opts.storm && d.key === "turnRate")).sort((a, b) => {
     const ia = order.indexOf(a.key);
     const ib = order.indexOf(b.key);
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);

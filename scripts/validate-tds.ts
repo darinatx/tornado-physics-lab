@@ -1,7 +1,9 @@
 /**
  * Phase 9 validation: the tornadic debris signature (Spec 20, RADAR-09) from the sim's own debris.
- * Runs the benchmark's EF4 town pass and, every few seconds, bins the airborne pieces for a radar
- * 50 km away (the default bearing) and scans a Classic storm with that tornado. Records only.
+ * Runs the benchmark's EF4 town pass (as the benchmark runs it since Spec 18 v1.5: the storm's
+ * winds, suction vortices and lofting on) and, every few seconds, bins the airborne pieces and the
+ * aloft pool (RADAR-13, Phase 12) for a radar 50 km away (the default bearing) and scans a Classic
+ * storm with that tornado. Records only.
  *   npx tsx scripts/validate-tds.ts [--s 40] [--range 50]
  */
 import { BENCH_SCENES, sceneStart } from "../src/bench/bench";
@@ -19,7 +21,7 @@ const opt = (n: string) => {
 const S = Number(opt("--s") ?? 40);
 const RANGE = Number(opt("--range") ?? 50);
 const scene = BENCH_SCENES.find((s) => s.id === "ef4-town")!;
-const sim = createSim({ start: sceneStart(scene) }, scene.seed, scene.params);
+const sim = createSim({ start: sceneStart(scene), stormWinds: true, multiVortex: true, lofting: true }, scene.seed, scene.params);
 
 const W = 320, km = RADAR_SPAN_KM / W, N = PGRID.n * PGRID.n;
 const g = growthSimple(60, 6, 0.22 + 0.68 * (2 / 6));
@@ -37,7 +39,8 @@ for (let t = 5; t <= S; t += 5) {
   while (sim.time < t - 1e-9) sim.advance(Math.min(1 / 60, t - sim.time));
   const snap = sim.snapshot as unknown as { tornado: { center: { x: number; z: number }; vMax: number; rMax: number; alpha?: number } };
   const c = snap.tornado.center;
-  const pieces = sim.debris.pieces as unknown as Parameters<typeof debrisEcho>[0];
+  // the flying pieces and the aloft pool, as the app's radar bins them (RADAR-13)
+  const pieces = [...sim.debris.pieces, ...sim.debris.aloft] as unknown as Parameters<typeof debrisEcho>[0];
   const air = [...pieces].filter((p) => !p.resting && !p.grounded && !p.hidden && p.pos.y >= 2);
   const hs = air.map((p) => p.pos.y).sort((a, b) => a - b);
   const objects = air.reduce((n, p) => n + p.represents, 0);

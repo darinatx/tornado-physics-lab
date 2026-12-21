@@ -1,6 +1,6 @@
 # Spec 16 — Storm Report
 
-Status: Approved (v1.11) — Phase 8. Requested by the user 2026-11-26.
+Status: Approved (v1.17) — Phase 8; v1.12–v1.17 Phase 12. Requested by the user 2026-11-26.
 
 ## Purpose
 
@@ -49,8 +49,27 @@ A recorder in `src/sim/` observes the sim and never changes it (like Spec 12's r
   (29 m/s); a cell is skipped when the bound at its distance can't beat the peak it already
   holds. Beyond 1.5·R_max cells are sampled every 4th time, beyond 3·R_max every 8th (their
   wind changes more slowly; staggered so each sample covers a share of them).
+  *(v1.14)* **Suction vortices** (Spec 01 v3.1) aren't steady in the storm's frame: each sweeps a
+  point in about a second, its peak a cusp at r_c from its centre. Between those passes, every
+  damage step samples the cells and buildings within 2·r_c of a vortex plus its travel to the
+  next damage step (Ω·r_v + v times 1/30 s); beyond 2·r_c its wind is a smooth 1/ρ tail the passes
+  above catch. Every pass samples out to that sweep (not every 4th). The bound adds the vortices'
+  greatest speed at the radius (the nearest at |r − r_v|, every other at least half their
+  spacing away), and leaves out the parent's weakening on the ring so it still falls away from
+  R_max. Measured in an EF4 wedge pass: the swath holds each cell's peak of the wind every damage
+  step saw within 0.2 % (2.1 % without the vortices' samples), at +0.06 ms per step on the
+  worker (REP-22).
+  *(v1.13)* With the storm's winds (Spec 11 v2.0) the swath is the tornado's: a cell keeps a
+  sample only where the storm's share of it is at most half (below). Then the 10 m wind is at
+  most twice the tornado's own part (the swirl, inflow and g·V_trans), so the bound is
+  min(2·B_v, B_v + (1 − g)·S_near), with B_v the v1.5 bound on the tornado's part and S_near the
+  storm wind's largest speed within 10·R_max of the axis (from the grid at each rebuild).
+- *(v1.13)* **The storm's share** of a 10 m wind w at a point: the part along w of the storm's
+  part of the carried wind, s = e·(1 − g)·V_storm (Spec 01 v3.0): share = (s · w) / |w|²
+  (the vortex's share is 1 − share). Over half: the storm's (straight-line) wind made the peak.
 - **Per building:** peak wind at 10 m at its center (sampled like the swath, on the same
-  open-terrain basis, every damage update while it's within 6·R_max), the existing peak at
+  open-terrain basis, every damage update while it's within 6·R_max, or, v1.13, in the storm's
+  hot zone, Spec 11 v2.1) and the storm's share at that peak (v1.13), the existing peak at
   roof height (Spec 03 `peakMph`, the local wind that loaded it),
   closest approach to the core, time of first and last failure, DOD over time (each change
   with its time, read by the recorder after each damage update; Spec 03 is unchanged), and the
@@ -150,7 +169,8 @@ damage (the survey points; the swath when nothing was hit, the track when the sw
 too), so the contours and points are big enough to read; contour outlines are drawn over the
 points with a light casing, and the contours, points, true swath and debris landings each
 have a checkbox. Path widths are given in
-yards with metres, as surveys give them.
+yards with metres, as surveys give them; *(v1.15)* from half a mile (805 m) in miles and
+kilometres too, as the path length is ("2,360 yd (1.34 mi, 2.16 km)"; "760 yd (695 m)").
 Printing the report puts the summary on page 1; **Print summary** prints it alone.
 
 ### Look and labeling
@@ -270,6 +290,33 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 - **REP-15**: Cost: the recorder adds under 5% to physics step time on an EF4 town pass, and
   the report builds in under 2 s.
 
+- **REP-19** *(v1.12, Phase 12; the user's choice 2026-12-18)*: RFD damage apart: the record keeps,
+  for each building's peak wind, the storm's (straight-line) share and the vortex's; a damaged
+  survey point whose peak came mainly from the storm's wind (its share over half) is marked
+  "RFD / straight-line", listed apart and not rated as the tornado's (as NWS surveys do), and
+  the track map shows those points in their own symbol outside the EF contours.
+- **REP-20** *(v1.12)*: Lofted debris: the engineering assessment tallies debris lofted into the
+  storm (pieces and real objects, mass), the highest it reached, what fell back to the ground
+  (where, and the farthest from its house), and what was carried off the map, by kind; it equals
+  Spec 04's ledger (DEB-16).
+- **REP-21** *(v1.12)*: The narrative and track map describe the storm-steered track: its heading,
+  the left turn at occlusion (where and how far) and where the tornado roped out.
+- **REP-22** *(v1.14)*: With suction vortices, each swath cell holds its peak of the 10 m wind
+  over every damage step within 0.5 % (never above it), and `windBound` holds the wind round the
+  ring for N = 2–6 and the presets' sizes.
+- **REP-24** *(v1.16)*: Paper and insulation (Spec 04 v3.2) are tallied apart in the engineering
+  assessment, by kind: objects and mass released; lofted into the storm and the highest any
+  reached; resting (where their mass's centre lies from the town centre, and the farthest from
+  its house); held on houses; still flying; carried off the map. Each equals Spec 04's light
+  ledger (±1e-9 relative); REP-20's lofted tally doesn't count them.
+- **REP-25** *(v1.17)*: Wet paper and insulation (Spec 04 v3.3), by kind in the same rows: how
+  many were wet (holding at least a tenth of their own mass in water, at their most: they don't
+  dry), how many soaked (holding all they can) and the water they carried (kg); each equals the
+  sum over the pieces (±1e-9 relative).
+- **REP-23** *(v1.15)*: Widths read as surveys give them: yards (to the nearest 10, with thousands
+  separators) with metres, and from half a mile also miles and kilometres to two decimals; the
+  summary block and the narrative give the same text.
+
 ## Simplifications / out of scope
 
 - No people: no deaths, injuries, warnings or shelter outcomes.
@@ -301,7 +348,10 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 - No saved-run library or replay from the report (Phase 17).
 - The track is sampled once a second; the timeline charts show those samples.
 - The true wind is sampled, not integrated: a peak can be missed by up to 0.5% between samples
-  (the sampling bound), and houses are sampled at their center only.
+  (the sampling bound), and houses are sampled at their center only. *(v1.14)* With suction
+  vortices the finest sampling is the damage step (as the damage itself): a vortex's cusp can
+  fall up to (Ω·r_v + v)/(2·30 Hz·r_c)·A of the peak between two (≈0.6 % in the EF4 wedge,
+  0.7 % in the EF5, against the wind the damage steps saw: 0.2 %).
 - Debris landings are read every 0.25 s, so a landing time is known to within that; a piece
   that lands and lifts again between reads keeps its earlier landing.
 - Contours are drawn section by section (stepped edges), not smoothed as a surveyor would draw
@@ -373,12 +423,34 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
   the town has no named streets yet. Phase 15 (city generation) adds a seeded town name and
   street names with the road network, and the report then uses them ("near Oak St and 3rd
   Ave"), as real reports do.
+- **Wide paths in miles too (v1.15, the user asked whether to):** US surveys and Storm Data give
+  widths in yards, so yards stay first. But a 2,360 yd figure is hard to picture beside a path
+  length in miles, and statements for very wide tornadoes give miles too ("1.3 mi wide"). From
+  half a mile, the width adds miles and kilometres; below it, miles would read "0.2 mi" and add
+  nothing.
 
 ## Open questions
 
 - None.
 
 ## Changelog
+
+- v1.17 (2026-12-21, Phase 12 slice D3): wet paper and insulation in the engineering assessment
+  (REP-25), since the radar's debris signature depends on it. Approved.
+- v1.16 (2026-12-20, Phase 12 slice D2): paper and insulation tallied apart (REP-24), since a
+  piece of paper standing for 2,000 sheets would swamp the lofted tally's objects and its
+  "farthest". Approved.
+- v1.15 (2026-12-20, Phase 12): widths from half a mile also in miles and kilometres; the summary
+  block and the narrative share one width text, with thousands separators (REP-23). Approved.
+
+- v1.14 (2026-12-18, Phase 12 slice C): suction vortices in the swath (REP-22): the cells and
+  buildings within 2·r_c of a vortex sampled every damage step, the bound with the vortices'
+  speed. Approved.
+- v1.13 (2026-12-18, Phase 12 slice B, building REP-19): the storm's share defined (its part of
+  the carried wind, projected on the wind); the swath is the tornado's (cells where the storm's
+  share is over half keep no sample) with its bound for the storm's wind; buildings in the
+  storm's hot zone are sampled too. Approved.
+- v1.12 (2026-12-18, Phase 12): RFD / straight-line damage listed apart (REP-19, the user's choice); lofted debris tally (REP-20); the storm-steered track in the narrative and map (REP-21). Approved.
 
 - v1.11 (BL-030, closed): debris-damage points (no wind-caused failure) are marked and kept in the
   table, map and DOD counts, but left out of the rating, path, contours, start and end, and

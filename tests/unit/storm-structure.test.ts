@@ -17,7 +17,13 @@ import type { RenderHook } from "../../src/render/renderer";
 import { radarPixels, RADAR_CENTER, RADAR_SPAN_KM } from "../../src/core/radar";
 import { PRESETS as TORNADO_PRESETS } from "../../src/config/presets";
 import { StormClock } from "../../src/sim/stormClock";
-import { StormHeading } from "../../src/sim/stormFrame";
+import { StormHeading, stormFrameAngle, worldToStormKm } from "../../src/sim/stormFrame";
+import { createSim } from "../../src/sim/loop";
+import { driftVelocity, occlusionK, stormLife } from "../../src/core/storm/steering";
+import { buildSurfaceGrid, FRONT, frontPlace, groundCold, hotZoneWorld, INFLOW, KIND_INFLOW, KIND_OUTFLOW, KIND_RFD, makeStormSurface, sampleGroundCold, sampleSurface, surfaceWind, surfaceWindKind } from "../../src/core/storm/surface";
+import { STORM_SURFACE } from "../../src/config/storm";
+import { airDensity, hodographAt, windAloft, type AloftStorm } from "../../src/core/storm/aloft";
+import { DAMAGE_RANGE_RMAX } from "../../src/config/buildings";
 import {
   coldPool,
   growthSimple,
@@ -30,6 +36,7 @@ import {
   skeleton,
   STORM_MOTION,
   stormAt,
+  stormState,
   windBase,
   type PresetName,
   type StormState,
@@ -675,5 +682,425 @@ describe("Spec 11 v1.6 — grids rebuilt as the cloud moves", () => {
     // pacing off: every frame (or every tier step), as before
     expect(run(30, 1 / 60, 1, false)).toHaveLength(30);
     expect(stormParams.bakePacing).toBe(true);
+  });
+});
+
+describe("Spec 11 v2.0 — the storm steers the tornado", () => {
+  const ef4 = TORNADO_PRESETS.find((p) => p.id === "ef4-wedge")!.params;
+  const run = (seconds: number, extra: Record<string, unknown> = {}) => {
+    const sim = createSim({ buildings: false, track: "storm" }, 7, { ...ef4, heading: 50, ...extra });
+    const snaps = [sim.snapshot];
+    const steps = Math.round(seconds / sim.dt);
+    for (let i = 0; i < steps; i++) {
+      sim.advance(sim.dt);
+      snaps.push(sim.snapshot);
+    }
+    return { sim, snaps };
+  };
+  const timing = { tUp: ef4.tUp!, tMature: ef4.tMature!, tRope: ef4.tRope! };
+  const life = timing.tUp + timing.tMature + timing.tRope;
+  let whole: ReturnType<typeof run> | undefined;
+  /** One whole life on the storm's track, shared by the tests (≈44,000 steps). */
+  const wholeRun = () => (whole ??= run(life));
+
+  test("STORM-12: the storm moves along the Direction setting at the preset's speed, steadily", () => {
+    const { snaps } = wholeRun();
+    const a = (50 * Math.PI) / 180;
+    for (const s of snaps) {
+      expect(s.storm!.vel.x).toBeCloseTo(Math.cos(a) * ef4.translationSpeed!, 12);
+      expect(s.storm!.vel.z).toBeCloseTo(-Math.sin(a) * ef4.translationSpeed!, 12);
+    }
+    // the storm frame turns its motion onto STORM_MOTION
+    const ang = stormFrameAngle(snaps[0]!.storm!.vel);
+    const m = worldToStormKm(snaps[0]!.storm!.vel.x, snaps[0]!.storm!.vel.z, ang);
+    expect(Math.atan2(m[1], m[0])).toBeCloseTo(Math.atan2(STORM_MOTION[1], STORM_MOTION[0]), 12);
+  });
+
+  test("STORM-20: from formation through maturity the tornado moves with the storm, under the wall cloud", () => {
+    const snaps = wholeRun().snaps.filter((s) => s.time <= timing.tUp + timing.tMature);
+    for (const s of snaps) {
+      const st = s.storm!;
+      expect(Math.abs(s.tornado.velocity.x - st.vel.x)).toBeLessThanOrEqual(1e-9 * Math.hypot(st.vel.x, st.vel.z));
+      expect(Math.abs(s.tornado.velocity.z - st.vel.z)).toBeLessThanOrEqual(1e-9 * Math.hypot(st.vel.x, st.vel.z));
+      expect(st.offset.x).toBe(0);
+      expect(st.offset.z).toBe(0);
+      expect(s.tornado.center.x).toBe(st.meso.x + st.offset.x);
+      expect(s.tornado.center.z).toBe(st.meso.z + st.offset.z);
+    }
+  });
+
+  test("STORM-21: in the occlusion the tornado drifts rear-left: a 47° left turn at 85 % speed, smoothly", () => {
+    const { snaps } = wholeRun();
+    const V = ef4.translationSpeed!;
+    for (const s of snaps) {
+      const st = s.storm!;
+      const want = driftVelocity(s.time, timing, { x: st.vel.x / V, z: st.vel.z / V }, V);
+      const rel = { x: s.tornado.velocity.x - st.vel.x, z: s.tornado.velocity.z - st.vel.z };
+      const scale = Math.max(1e-12, Math.hypot(want.x, want.z));
+      if (scale > 1e-9) expect(Math.hypot(rel.x - want.x, rel.z - want.z) / scale).toBeLessThan(1e-6);
+      else expect(Math.hypot(rel.x, rel.z)).toBeLessThan(1e-9);
+    }
+    // once k = 1: the track's turn and speed
+    const late = snaps.find((s) => occlusionK(s.time, timing) === 1)!;
+    const v = late.tornado.velocity;
+    const sv = late.storm!.vel;
+    const turn = (Math.atan2(-v.z, v.x) - Math.atan2(-sv.z, sv.x)) * (180 / Math.PI); // + = left (counter-clockwise from above)
+    expect(turn).toBeGreaterThan(45);
+    expect(turn).toBeLessThan(49);
+    expect(Math.hypot(v.x, v.z) / V).toBeGreaterThan(0.83);
+    expect(Math.hypot(v.x, v.z) / V).toBeLessThan(0.87);
+    // continuous: no jump in position or velocity from one step to the next
+    for (let i = 1; i < snaps.length; i++) {
+      const a = snaps[i - 1]!.tornado;
+      const b = snaps[i]!.tornado;
+      expect(Math.hypot(b.center.x - a.center.x, b.center.z - a.center.z)).toBeLessThan(1.01 * V * (1 / 120) * 1.2 + 1e-9);
+      expect(Math.hypot(b.velocity.x - a.velocity.x, b.velocity.z - a.velocity.z)).toBeLessThan(0.05);
+    }
+  });
+
+  test("STORM-22: one life: the storm's life follows the tornado's, and the drawn tornado is the sim's", () => {
+    expect(stormLife(0, timing)).toBe(0.22);
+    expect(stormLife(timing.tUp + timing.tMature, timing)).toBeCloseTo(0.62, 12);
+    expect(stormLife(life, timing)).toBeCloseTo(0.9, 12);
+    expect(stormLife(life + 100, timing)).toBe(0.9);
+    // monotonic through the tornado
+    let last = -1;
+    for (let t = 0; t <= life; t += 1) {
+      const l = stormLife(t, timing);
+      expect(l).toBeGreaterThanOrEqual(last);
+      last = l;
+    }
+    // the storm frame's drawn tornado sits at the sim's offset (within 1 m)
+    const { snaps } = wholeRun();
+    const s = snaps[snaps.length - 1]!;
+    const st = s.storm!;
+    expect(Math.hypot(st.offset.x, st.offset.z)).toBeGreaterThan(300);
+    const a = stormFrameAngle(st.vel);
+    const km = worldToStormKm(st.offset.x, st.offset.z, a);
+    const back = new THREE.Vector3(km[0] * 1000, 0, -km[1] * 1000).applyMatrix4(new THREE.Matrix4().makeRotationY(a).invert());
+    expect(Math.hypot(st.meso.x + back.x - s.tornado.center.x, st.meso.z + back.z - s.tornado.center.z)).toBeLessThan(1);
+    // and the structure's wall cloud follows it (skeleton takes the sim's offset)
+    expect(stormState(0.8, PRESETS.Classic, km).torPos).toEqual(km);
+    expect(stormState(0.8, PRESETS.Classic, km).sk.wall[0]).toBeCloseTo(0.7 + km[0], 12);
+  });
+
+  test("STORM-23: the storm's track is computed in the sim on its fixed step: the same in any frame chunks", () => {
+    const a = createSim({ buildings: false, track: "storm" }, 3, { ...ef4 });
+    const b = createSim({ buildings: false, track: "storm" }, 3, { ...ef4 });
+    for (let i = 0; i < 16; i++) a.advance(0.25); // (a frame's sim time is capped at maxFrameDt)
+    for (let i = 0; i < 4 * 60; i++) b.advance(1 / 60);
+    expect(a.snapshot.step).toBe(b.snapshot.step);
+    expect(a.snapshot.storm).toEqual(b.snapshot.storm);
+    expect(a.snapshot.tornado.center).toEqual(b.snapshot.tornado.center);
+  });
+});
+
+describe("Spec 11 v2.0 — storm winds at the ground", () => {
+  const stateFor = (name: PresetName, rfdWindK = 1) => {
+    const g = growthSimple(LCS.torStart + 2, 6, 0.5);
+    const { st } = stormAt(g, 0.5, PRESETS[name], PRESETS[name].baseH, 300, [0, 0]);
+    st.rfdWindK = rfdWindK;
+    return st;
+  };
+  /** The RFD surge's peak (v2.2): 1.5 km down the rear-flank gust front, 0.6 km behind it (to its
+   *  right looking down it). */
+  const rfdPeak = (st: ReturnType<typeof stateFor>): [number, number] => {
+    const [ax, ay] = st.sk.rfgf[0]!;
+    const [bx, by] = st.sk.rfgf[1]!;
+    const L = Math.hypot(bx! - ax!, by! - ay!);
+    const ux = (bx! - ax!) / L;
+    const uy = (by! - ay!) / L;
+    return [ax! + STORM_SURFACE.rfdAlong * ux + STORM_SURFACE.rfdBehind * uy, ay! + STORM_SURFACE.rfdAlong * uy - STORM_SURFACE.rfdBehind * ux];
+  };
+
+  test("STORM-24: inflow 10 m/s 80° left of the motion; outflow under the rain replaces it; the RFD's surge; no mesocyclone or tornado", () => {
+    const st = stateFor("Classic");
+    const cold = groundCold(st, 0);
+    // the warm sector, far from the rain and the RFD
+    const [cp0] = sampleGroundCold(cold, 10, -10);
+    expect(cp0).toBe(0);
+    const w = surfaceWind(10, -10, st, cold);
+    expect(Math.hypot(w[0], w[1])).toBeCloseTo(10, 1);
+    const left = (Math.atan2(w[1], w[0]) - Math.atan2(STORM_MOTION[1], STORM_MOTION[0])) * (180 / Math.PI);
+    expect(Math.abs(left - 80)).toBeLessThan(1);
+    // under the forward-flank core the outflow replaces the inflow
+    const [cx, cy] = st.sk.core;
+    const [cp, ou, ov] = sampleGroundCold(cold, cx, cy);
+    expect(cp).toBeGreaterThan(0.99);
+    const wc = surfaceWind(cx, cy, st, cold);
+    expect(Math.hypot(wc[0] - ou, wc[1] - ov)).toBeLessThan(0.2);
+    expect(Math.hypot(wc[0] - INFLOW[0], wc[1] - INFLOW[1])).toBeGreaterThan(5);
+    // the RFD's surge: its peak (1.5 km down the rear-flank gust front, 0.6 km behind), by type,
+    // at full development; half the weight at half
+    for (const [name, k] of [["LP", 0.7], ["Classic", 1], ["HP", 1.2]] as const) {
+      const s = stateFor(name);
+      const p = surfaceWind(...rfdPeak(s), s, groundCold(s, 0));
+      expect(Math.abs(Math.hypot(p[0], p[1]) / (30 * k) - 1)).toBeLessThan(0.02);
+    }
+    const [px, py] = rfdPeak(st);
+    frontPlace(px, py, st.sk.rfgf, -1);
+    expect(FRONT.s).toBeCloseTo(STORM_SURFACE.rfdBehind, 9);
+    expect(FRONT.a).toBeCloseTo(STORM_SURFACE.rfdAlong, 9);
+    const half = stateFor("Classic", 0.5);
+    const full = surfaceWind(px, py, st, cold);
+    const base = surfaceWind(px, py, stateFor("Classic", 0), cold);
+    const h = surfaceWind(px, py, half, cold);
+    expect(h[0]).toBeCloseTo((base[0] + full[0]) / 2, 9);
+    expect(h[1]).toBeCloseTo((base[1] + full[1]) / 2, 9);
+    // neither the mesocyclone's rotation nor the tornado's is in it
+    const noRot = { ...st, mesoV: 0, torV: 0, torPos: [3, 3] as [number, number] };
+    for (const [x, y] of [[0, 0], [1, 1], [px, py], [4, 2]] as const) expect(surfaceWind(x, y, noRot, cold)).toEqual(surfaceWind(x, y, st, cold));
+  });
+
+  test("STORM-29: the gust fronts bound the air masses: inflow between them, the forward-flank outflow and the RFD behind them", () => {
+    for (const life of [0.5, 0.85]) {
+      // at maturity, and at the occlusion (the rear-flank front wrapped round to the south-east)
+      const g = growthSimple(LCS.torStart + 2, 6, 0.5);
+      const { st } = stormAt(g, life, PRESETS.Classic, PRESETS.Classic.baseH, 300, [0, 0]);
+      st.rfdWindK = 1;
+      const cold = groundCold(st, 0);
+      const side = (x: number, y: number) => {
+        frontPlace(x, y, st.sk.ffgf, 1);
+        const sF = FRONT.s;
+        frontPlace(x, y, st.sk.rfgf, -1);
+        return { sF, sR: FRONT.s };
+      };
+      let warmUnderRain = 0;
+      let rfdCold = 0;
+      for (let y = -6; y <= 6; y += 0.25)
+        for (let x = -6; x <= 6; x += 0.25) {
+          const { sF, sR } = side(x, y);
+          const [w, kind] = surfaceWindKind(x, y, st, cold);
+          const echo = sampleGroundCold(cold, x, y)[0];
+          if (sF < -STORM_SURFACE.front && sR < -STORM_SURFACE.front) {
+            // the warm sector: no cold air and no surge, even under the hook's rain
+            expect(kind).toBe(KIND_INFLOW);
+            expect(Math.hypot(w[0] - INFLOW[0], w[1] - INFLOW[1])).toBeLessThan(1e-9);
+            if (echo > 0.5) warmUnderRain++;
+          } else if (sR > STORM_SURFACE.front && sR - sF > STORM_SURFACE.front && echo > 0.5) {
+            // the cold air behind the rear-flank front is the RFD's
+            expect(kind).toBe(KIND_RFD);
+            rfdCold++;
+          }
+        }
+      expect(warmUnderRain).toBeGreaterThan(20); // the rain reaches the warm sector: the fronts bound it
+      expect(rfdCold).toBeGreaterThan(20);
+      if (life !== 0.5) continue;
+      // round the mesocyclone, 1 km out: the inflow right-front, the RFD rear-right, the
+      // forward-flank outflow north of its front under the rain
+      const motion = Math.atan2(STORM_MOTION[1], STORM_MOTION[0]);
+      const at = (deg: number) => surfaceWindKind(Math.cos(motion + (deg * Math.PI) / 180), Math.sin(motion + (deg * Math.PI) / 180), st, cold)[1];
+      expect(at(-45)).toBe(KIND_INFLOW);
+      expect(at(-135)).toBe(KIND_RFD);
+      expect(at(60)).toBe(KIND_OUTFLOW);
+    }
+  });
+
+  test("STORM-25: the grid matches the analytic field and is rebuilt every second of sim time", () => {
+    const st = stateFor("Classic");
+    const cold = groundCold(st, 0);
+    const grid = buildSurfaceGrid(st, 0, 1);
+    for (let j = 0; j < grid.n; j += 7)
+      for (let i = 0; i < grid.n; i += 7) {
+        const w = surfaceWind(grid.x0 + i * grid.d, grid.y0 + j * grid.d, st, cold);
+        expect(Math.hypot(grid.u[j * grid.n + i]! - w[0], grid.v[j * grid.n + i]! - w[1])).toBeLessThan(0.5);
+      }
+    // anywhere: a storm frame at 30° and 2 km off the origin, sampled at random world points
+    const a = 0.5;
+    const S = makeStormSurface(grid, 2000, -1000, Math.cos(a), Math.sin(a));
+    let worst = 0;
+    let seed = 1;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    // within 17 km of the mesocyclone: the farthest a point of the 12 km map can be from one on it
+    for (let k = 0; k < 4000; k++) {
+      const rr = 17000 * Math.sqrt(rnd());
+      const th = 2 * Math.PI * rnd();
+      const wx = S.mesoX + rr * Math.cos(th);
+      const wz = S.mesoZ + rr * Math.sin(th);
+      const [e, n] = worldToStormKm(wx - S.mesoX, wz - S.mesoZ, a);
+      const w = surfaceWind(e, n, st, cold);
+      const world = { x: S.cos * w[0] + S.sin * w[1], z: S.sin * w[0] - S.cos * w[1] };
+      const got = sampleSurface(S, wx, wz);
+      worst = Math.max(worst, Math.hypot(got.x - world.x, got.z - world.z));
+    }
+    expect(worst).toBeLessThan(1.5);
+    // in the sim: rebuilt at each whole second, the same grid between
+    const sim = createSim({ buildings: false, track: "storm", stormWinds: true }, 1, { ...TORNADO_PRESETS.find((p) => p.id === "ef3-strong")!.params });
+    const versions: [number, number][] = [];
+    for (let i = 0; i < 12; i++) {
+      sim.advance(0.25);
+      versions.push([sim.snapshot.time, sim.snapshot.tornado.storm!.grid.version]);
+    }
+    for (const [t, v] of versions) expect(v).toBe(Math.floor(t + 1e-9));
+  });
+});
+
+describe("Spec 11 v2.1 — where the storm's ground winds reach", () => {
+  test("STORM-28: the hot zone holds every node at U_hot; houses and trees in it are checked beyond the damage range, those in neither are not", () => {
+    const g = growthSimple(LCS.torStart + 2, 6, 0.5);
+    const { st } = stormAt(g, 0.5, PRESETS.Classic, 1.2, 300, [0, 0]);
+    st.rfdWindK = 1;
+    const grid = buildSurfaceGrid(st, 0, 1, 3);
+    expect(grid.hot).not.toBeNull();
+    const h = grid.hot!;
+    let hotNodes = 0;
+    for (let j = 0; j < grid.n; j++)
+      for (let i = 0; i < grid.n; i++) {
+        const q = j * grid.n + i;
+        if (Math.hypot(grid.u[q]!, grid.v[q]!) < STORM_SURFACE.hot) continue;
+        hotNodes++;
+        expect(Math.hypot(grid.x0 + i * grid.d - h.x, grid.y0 + j * grid.d - h.y)).toBeLessThanOrEqual(h.r);
+      }
+    expect(hotNodes).toBeGreaterThan(10);
+    // only the RFD: centred near its surge's peak (v2.2: 1.5 km down the rear-flank gust front,
+    // 0.6 km behind it), ~4–5 km across
+    const [ax, ay] = st.sk.rfgf[0]!;
+    const [bx, by] = st.sk.rfgf[1]!;
+    const L = Math.hypot(bx - ax, by - ay);
+    const peak = [ax + (1.5 * (bx - ax) + 0.6 * (by - ay)) / L, ay + (1.5 * (by - ay) - 0.6 * (bx - ax)) / L];
+    expect(Math.hypot(h.x - peak[0]!, h.y - peak[1]!)).toBeLessThan(0.6);
+    expect(h.r).toBeLessThan(2.6);
+    // the RFD undeveloped: no hot zone
+    const calm = { ...st, rfdWindK: 0 };
+    expect(buildSurfaceGrid(calm, 0, 1).hot).toBeNull();
+
+    // In a town (EF2, straight track): put the RFD over the town's middle mid-run
+    const params = { ...TORNADO_PRESETS.find((p) => p.id === "ef2-cone")!.params, tUp: 0, tMature: 600, tRope: 0 };
+    const probe = createSim({ stormWinds: true, start: { x: 0, z: 0 } }, 1, params);
+    probe.advance(0.25);
+    const hz0 = hotZoneWorld(probe.snapshot.tornado.storm)!;
+    const c0 = probe.snapshot.tornado.center;
+    const B0 = probe.world.buildings;
+    const mid = { x: B0.reduce((a, b) => a + b.x, 0) / B0.length, z: B0.reduce((a, b) => a + b.z, 0) / B0.length };
+    const v = probe.snapshot.tornado.velocity;
+    const T = 20;
+    const start = { x: mid.x - (hz0.x - c0.x) - v.x * T, z: mid.z - (hz0.z - c0.z) - v.z * T };
+    const sim = createSim({ stormWinds: true, start }, 1, params);
+    const range = DAMAGE_RANGE_RMAX * sim.snapshot.tornado.rMax;
+    const B = sim.world.buildings;
+    const trees = sim.world.trees!;
+    const everHotB = new Uint8Array(B.length);
+    const everNearB = new Uint8Array(B.length);
+    const nT = trees.specs.length;
+    const everHotT = new Uint8Array(nT);
+    const everNearT = new Uint8Array(nT);
+    for (let k = 0; k < (T + 6) * 30; k++) {
+      sim.advance(1 / 30);
+      const s = sim.snapshot.tornado;
+      const hz = hotZoneWorld(s.storm);
+      const mark = (x: number, z: number, hot: Uint8Array, near: Uint8Array, i: number) => {
+        if (Math.hypot(x - s.center.x, z - s.center.z) <= range) near[i] = 1;
+        if (hz && Math.hypot(x - hz.x, z - hz.z) <= hz.r) hot[i] = 1;
+      };
+      for (let i = 0; i < B.length; i++) mark(B[i]!.x, B[i]!.z, everHotB, everNearB, i);
+      for (let i = 0; i < nT; i++) mark(trees.specs[i]!.x, trees.specs[i]!.z, everHotT, everNearT, i);
+    }
+    let hotOnlyB = 0;
+    let hotOnlyFeltB = 0;
+    for (let i = 0; i < B.length; i++) {
+      const felt = B[i]!.peakMph > 0;
+      if (!everNearB[i] && !everHotB[i]) expect(felt).toBe(false);
+      if (!everNearB[i] && everHotB[i]) {
+        hotOnlyB++;
+        if (felt) hotOnlyFeltB++;
+      }
+    }
+    expect(hotOnlyB).toBeGreaterThan(20);
+    expect(hotOnlyFeltB).toBe(hotOnlyB);
+    let hotOnlyT = 0;
+    let hotOnlyFeltT = 0;
+    for (let i = 0; i < nT; i++) {
+      const felt = trees.states[i]!.peakWind > 0;
+      if (!everNearT[i] && !everHotT[i]) expect(felt).toBe(false);
+      if (!everNearT[i] && everHotT[i]) {
+        hotOnlyT++;
+        if (felt) hotOnlyFeltT++;
+      }
+    }
+    expect(hotOnlyT).toBeGreaterThan(20);
+    expect(hotOnlyFeltT).toBe(hotOnlyT);
+  }, 120_000);
+});
+
+describe("Spec 11 v2.3 — storm winds aloft", () => {
+  // A storm frame turned 30° from the world's axes, moving at twice the reference speed.
+  const a = 0.5236;
+  const c = Math.cos(a), s = Math.sin(a);
+  const k = 2;
+  const base: AloftStorm = {
+    mx: 1000, mz: -2000, c, s, vx: 0, vz: 0, k,
+    meso: 28, wu: 40, ru: 3000, ue: 1600, un: -500, te: 0.29, tn: 0.13, zb: 450,
+    // the tornado far from every point tested, so its column adds nothing there
+    tx: 1e6, tz: 1e6, tvx: 0, tvz: 0, rMax: 200, wCore: 30, b: 0,
+  };
+  // the storm's ground velocity is its motion along the storm frame's STORM_MOTION (world axes)
+  const toWorld = (e: number, n: number): [number, number] => [c * e + s * n, s * e - c * n];
+  const [vx, vz] = toWorld(STORM_MOTION[0] * k, STORM_MOTION[1] * k);
+  const S: AloftStorm = { ...base, vx, vz };
+  /** World point at storm-frame (e, n) metres from the mesocyclone. */
+  const at = (e: number, n: number): [number, number] => {
+    const [dx, dz] = toWorld(e, n);
+    return [S.mx + dx, S.mz + dz];
+  };
+  /** Storm-frame components (east, north) of a world vector. */
+  const toStorm = (x: number, z: number): [number, number] => [c * x + s * z, s * x - c * z];
+
+  test("STORM-26: hodograph keys scaled with the storm's speed; the updraft zero at the ground and the tropopause, W_u mid-way on its tilted axis; air on the updraft's axis rides its tilt, on the tornado's axis moves with the tornado; the core updraft fades over 2 km; ρ(z) (v2.3)", () => {
+    const out = { x: 0, y: 0, z: 0 };
+    // Environment: far outside the updraft (f_u ~ 0) and above the mesocyclone's top, or below its bottom.
+    const far = at(-40000, 40000);
+    for (const [z, e, n] of [[500, 1.5, 15], [9000, 24, 10.775], [10000, 26, 11.7], [11500, 26, 11.7]] as const) {
+      // 500 m and 9–11.5 km: no mesocyclone there (1–8 km); far from the updraft
+      windAloft(S, far[0], z, far[1], out);
+      const [ue, un] = toStorm(out.x, out.z);
+      expect(ue).toBeCloseTo(e * k, 1);
+      expect(un).toBeCloseTo(n * k, 1);
+      expect(Math.abs(ue / (e * k) - 1)).toBeLessThan(0.01);
+      expect(Math.abs(un / (n * k) - 1)).toBeLessThan(0.01);
+      expect(hodographAt(z)[0]).toBeCloseTo(e, 9);
+    }
+    // Updraft on its tilted axis: the axis at height z is the base plus the tilt above the cloud base.
+    const axis = (z: number) => at(S.ue + S.te * Math.max(z - S.zb, 0), S.un + S.tn * Math.max(z - S.zb, 0));
+    const wOn = (z: number) => {
+      const [x, wz] = axis(z);
+      return windAloft(S, x, z, wz, out).y;
+    };
+    expect(Math.abs(wOn(6000) / S.wu - 1)).toBeLessThan(0.02);
+    expect(Math.abs(wOn(0))).toBeLessThan(1e-9);
+    expect(Math.abs(wOn(12000))).toBeLessThan(1e-9);
+    expect(wOn(13000)).toBe(0);
+    // ~10–20 m/s at 1–2 km, as observed in tornadic supercells
+    expect(wOn(1000)).toBeGreaterThan(9);
+    expect(wOn(2000)).toBeLessThan(21);
+    // off the axis by R_u: e⁻¹ of it
+    {
+      const z = 6000;
+      const [x, wz] = at(S.ue + S.te * (z - S.zb) + S.ru, S.un + S.tn * (z - S.zb));
+      expect(windAloft(S, x, z, wz, out).y / S.wu).toBeCloseTo(Math.exp(-1), 6);
+    }
+    // On the updraft's axis (no mesocyclone swirl there): storm-relative wind = tilt × w.
+    for (const z of [600, 3000, 7000]) {
+      const [x, wz] = axis(z);
+      windAloft(S, x, z, wz, out);
+      const [re, rn] = toStorm(out.x - S.vx, out.z - S.vz);
+      expect(Math.abs(re - S.te * out.y)).toBeLessThan(1e-9 * (1 + Math.abs(re)));
+      expect(Math.abs(rn - S.tn * out.y)).toBeLessThan(1e-9 * (1 + Math.abs(rn)));
+    }
+    // The tornado's column: on its axis at the cloud base the air moves with the tornado; its core
+    // updraft is its value at the base, fading over 2 km.
+    const [tx, tz] = at(-3000, 3000);
+    const T: AloftStorm = { ...S, tx, tz, tvx: 3, tvz: -11, b: 0 };
+    const noTor: AloftStorm = { ...T, wCore: 0, tx: 1e6, tz: 1e6 };
+    windAloft(T, tx, T.zb, tz, out);
+    expect(Math.abs(out.x - 3)).toBeLessThan(1e-9);
+    expect(Math.abs(out.z + 11)).toBeLessThan(1e-9);
+    for (const dz of [0, 1000, 2000, 4000]) {
+      const z = T.zb + dz;
+      const w = windAloft(T, tx, z, tz, out).y - windAloft(noTor, tx, z, tz, out).y;
+      expect(Math.abs(w - T.wCore * Math.exp(-dz / 2000))).toBeLessThan(1e-9);
+    }
+    // ρ(z)
+    expect(airDensity(0)).toBeCloseTo(1.2, 12);
+    expect(airDensity(8500)).toBeCloseTo(1.2 / Math.E, 12);
   });
 });

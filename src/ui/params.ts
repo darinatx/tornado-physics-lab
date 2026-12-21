@@ -1,10 +1,11 @@
 /** Control panel (Spec 07 v1.3): presets, basic controls, display, run, advanced physics. */
 import GUI from "lil-gui";
+import { RENDER } from "../config/render";
 import type { Controller } from "lil-gui";
 import { DEFAULT_PRESET_ID, PRESETS } from "../config/presets";
 import { TIME_SCALES } from "../config/sim";
 import type { AppSim } from "../sim/simMirror";
-import { defaultParams } from "../sim/types";
+import { defaultParams, type TornadoParams } from "../sim/types";
 import { buildControlDefs } from "./controls";
 import { DEFAULT_PANEL_STATE } from "./panelDefaults";
 import type { PanelState } from "./panelDefaults";
@@ -34,6 +35,8 @@ export interface Panel {
   /** Set a parameter as its control would, without marking the preset Custom (the storm sets the
    *  cloud base: it belongs to the storm, not the tornado preset). */
   setParam(key: "cloudBase", value: number): void;
+  /** Spec 11 v2.0: the storm's type for its winds at the ground ("off" with the storm off). */
+  setParam(key: "stormType", value: TornadoParams["stormType"]): void;
   /** Put panels at the top of the controls (above the tornado's). */
   mountTop(...els: HTMLElement[]): void;
   /** The panel's root element. */
@@ -146,7 +149,7 @@ export function createPanel(
   // --- Basic & advanced sliders ---------------------------------------------
   const basic = gui.addFolder("Basic");
   const advanced = gui.addFolder("Advanced physics");
-  for (const d of buildControlDefs()) {
+  for (const d of buildControlDefs({ storm: true })) {
     const folder = d.group === "Basic" ? basic : advanced;
     const unit = d.unit === "–" ? "" : ` (${d.unit})`;
     const c = folder
@@ -195,6 +198,10 @@ export function createPanel(
     "Scene brightness. Real tornado light is often dim under the storm; raise this to see detail.",
   );
   tip(display.add(state, "funnel").name("Funnel cloud").onChange(emit), "The visible condensation funnel, shaped by the tornado's pressure drop.");
+  tip(
+    display.add(state, "inflowDpd", RENDER.inflowDpd.min, RENDER.inflowDpd.max, RENDER.inflowDpd.step).name("Inflow humidity (°C)").onChange(emit),
+    "Dew-point depression of the air flowing into the tornado: lower is moister. Rain-cooled air near a tornado is nearly saturated (1–3 °C), so it condenses lower than the cloud base, about 125 m per °C, and the funnel reaches further down. Drawing only: it changes no winds or damage.",
+  );
   tip(display.add(state, "tracers").name("Dust").onChange(emit), "Fine dust carried by the wind.");
   tip(
     display.add(state, "debris").name("Flying debris").onChange(emit),
@@ -212,6 +219,10 @@ export function createPanel(
   tip(
     display.add(state, "roughness").name("Ground roughness").onChange(emit),
     "Tints the ground by how rough it is to the wind (roughness length z₀, weighted over the ground upwind): fields are smooth, the neighborhood rough. Rougher ground slows the wind near the ground. The edge of town shows as a gradient that shifts with the wind direction, and flattened areas fade toward smooth.",
+  );
+  tip(
+    display.add(state, "peakWind").name("Peak wind").onChange(emit),
+    "Colours the ground the tornado crossed by the strongest wind each 2 m patch felt (at 2 m above the ground), as a damage survey maps the swath. Suction vortices show as curved swaths stronger than the ground beside them. Display only.",
   );
   tip(
     display.add(state, "probeHeight", 2, 200, 1).name("Probe height (m)").onChange(emit),
@@ -284,8 +295,8 @@ export function createPanel(
       restartCtl.show(on);
     },
     showSpeedControl: (on) => void speedCtl.show(on),
-    setParam(key, value) {
-      values[key] = value;
+    setParam(key: "cloudBase" | "stormType", value: number | TornadoParams["stormType"]) {
+      (values as Record<string, unknown>)[key] = value;
       sim.setParams({ [key]: value });
       for (const c of controllers) c.updateDisplay();
     },

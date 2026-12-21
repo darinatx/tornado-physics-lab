@@ -62,7 +62,8 @@ export function computeReadout(snap: SimSnapshot): Readout {
     time: snap.time,
     lifetime: snap.lifetime,
     tally: computeTally(snap.damageHistogram),
-    debris: { ...snap.debris },
+    // the highest piece, the aloft pool's included (Spec 07 v1.26)
+    debris: { ...snap.debris, maxHeight: Math.max(snap.debris.maxHeight, snap.debris.aloftTop ?? 0) },
   };
 }
 
@@ -119,10 +120,12 @@ export function mountReadout(host: HTMLElement): { update(r: Readout): void } {
         : "";
       const d = r.debris;
       debrisEl.innerHTML =
-        d.airborne + d.resting + d.settled + d.lofted > 0
+        d.airborne + d.resting + d.settled + d.lofted + (d.light ?? 0) > 0
           ? `Debris: <b>${d.airborne.toLocaleString()}</b> flying · ${(d.resting + d.settled).toLocaleString()} on the ground` +
-            (d.lofted ? ` · ${d.lofted.toLocaleString()} lofted into the storm` : "") +
-            (d.airborne ? `<br><span>fastest ${Math.round(msToMph(d.maxSpeed))} mph · highest ${Math.round(d.maxHeight)} m</span>` : "")
+            (d.lofted ? ` · ${d.lofted.toLocaleString()} lofted into the storm` + (d.aloft ? `, ${d.aloft.toLocaleString()} still aloft` : "") : "") +
+            // Spec 07 v1.27: paper and insulation (tracers, each for thousands of sheets or tufts)
+            (d.light ? ` · paper and insulation: ${d.light.toLocaleString()} in the air` : "") +
+            (d.airborne || d.aloft || d.light ? `<br><span>fastest ${Math.round(msToMph(d.maxSpeed))} mph · highest ${Math.round(d.maxHeight).toLocaleString()} m</span>` : "")
           : "";
       phase.textContent = `${PHASE_LABEL[r.phase]} · ${Math.floor(r.time)} s / ${Math.round(r.lifetime)} s`;
     },

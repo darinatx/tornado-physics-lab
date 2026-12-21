@@ -16,6 +16,10 @@ import { allFailures, buildingReport, efFromDamage, partTotal } from "../../src/
 import { DI2_DODS } from "../../src/config/buildings";
 import { samplePassCase, tornadoPass } from "../../src/core/damage/steadyRamp";
 import { randomHouses } from "../houseHelpers";
+import { growthSimple, LCS } from "../../src/core/storm/lifecycle";
+import { PRESETS as STORM_PRESETS } from "../../src/core/storm/structure";
+import { stormAt } from "../../src/core/storm/state";
+import { buildSurfaceGrid, KIND_NAMES, makeStormSurface, sampleSurface, surfaceKindAt } from "../../src/core/storm/surface";
 
 describe("Spec 07 — instruments", () => {
   test("INST-01: every ranged wind parameter has a matching control that changes the wind", () => {
@@ -83,15 +87,37 @@ describe("Spec 07 — instruments", () => {
     expect(probeAt({ x: 0, y: 10, z: 100 }, s, "open").tangential).toBeGreaterThan(0); // cyclonic
   });
 
-  test("INST-05: every preset produces its labeled EF rating when mature", () => {
+  test("INST-05: every preset produces its labeled EF rating when mature, run as the app runs it (storm, suction vortices): median in band, peak not past it (v1.24; both EF4s, v1.25)", () => {
+    // EF bands on the readout's basis (mph, 3-s gust): each preset's band and the next one's floor
+    const floor = [65, 86, 111, 136, 166, 201];
+    // both EF4s (v1.25)
+    expect(PRESETS.filter((p) => p.ef === 4).map((p) => p.id)).toEqual(["ef4-typical", "ef4-wedge"]);
     for (const p of PRESETS) {
-      const sim = createSim({ buildings: false }, 1, p.params);
-      const mid = sim.params.tUp + sim.params.tMature / 2;
-      while (sim.time < mid) sim.advance(0.25);
-      expect(sim.snapshot.phase).toBe("mature");
-      expect(computeReadout(sim.snapshot).ef, p.name).toBe(p.ef);
+      // the vortices' lives vary with the seed where they set the peak (EF4, EF5)
+      for (const seed of p.ef >= 4 && p.id !== "hypothetical-400" ? [1, 2, 3] : [1]) {
+        const sim = createSim({ buildings: false, track: "storm", stormWinds: true, multiVortex: true }, seed, p.params);
+        const mph: number[] = [];
+        const efs: number[] = [];
+        // the mature phase's first 120 s at most: about two orbits of the vortices' lives
+        const end = sim.params.tUp + Math.min(sim.params.tMature, 120);
+        let k = 0;
+        for (;;) {
+          sim.advance(0.25);
+          if (sim.time >= end - 1e-9) break;
+          if (sim.time <= sim.params.tUp || ++k % 8) continue; // every 2 s of the mature phase
+          expect(sim.snapshot.phase).toBe("mature");
+          const r = computeReadout(sim.snapshot);
+          mph.push(r.mph);
+          efs.push(r.ef ?? -1); // below EF0: -1
+        }
+        mph.sort((a, b) => a - b);
+        efs.sort((a, b) => a - b);
+        const name = `${p.name} seed ${seed}`;
+        expect(efs[Math.floor((efs.length - 1) / 2)], name).toBe(p.ef);
+        if (p.ef < 5) expect(mph[mph.length - 1]!, name).toBeLessThan(floor[p.ef + 1]!);
+      }
     }
-  });
+  }, 600000);
 
   test("INST-06: presets only set known parameters within control ranges", () => {
     const defs = buildControlDefs();
@@ -276,6 +302,63 @@ describe("Spec 07 — instruments", () => {
     expect(r.debris.maxHeight).toBeCloseTo(Math.max(...air.map((p) => p.pos.y)), 9);
   }, 60000);
 
+  test("INST-10: with lofting on, the highest includes the pieces aloft, counted as still aloft (v1.26)", () => {
+    const ef4 = PRESETS.find((p) => p.id === "ef4-wedge")!;
+    let put = false;
+    const sim = createSim(
+      {
+        lofting: true,
+        inject: {
+          debris: (t, f) => {
+            if (put) return;
+            put = true;
+            const c = sim.snapshot.tornado.center;
+            for (let i = 0; i < 12; i++) f.launch("siding", { x: c.x + 20 * i, y: sim.params.cloudBase + 5, z: c.z }, { x: 0, y: 10, z: 0 }, [0, 0, 0, 1], t, 1, -1);
+          },
+        },
+      },
+      2,
+      ef4.params,
+    );
+    while (sim.time < 8) sim.advance(0.25);
+    const r = computeReadout(sim.snapshot);
+    const A = sim.debris.aloft;
+    const air = sim.debris.pieces.filter((p) => !p.resting);
+    expect(A.length).toBeGreaterThan(0);
+    expect(r.debris.aloft).toBe(A.length);
+    expect(r.debris.lofted).toBeGreaterThanOrEqual(A.length);
+    expect(r.debris.maxHeight).toBeCloseTo(Math.max(...air.map((p) => p.pos.y), ...A.map((p) => p.pos.y)), 9);
+    expect(r.debris.maxHeight).toBeGreaterThan(sim.params.cloudBase);
+  }, 60000);
+
+  test("INST-10: paper and insulation in the air are counted apart, not as aloft, their height included (v1.27)", () => {
+    const ef4 = PRESETS.find((p) => p.id === "ef4-wedge")!;
+    let put = false;
+    const sim = createSim(
+      {
+        lofting: true,
+        inject: {
+          debris: (t, f) => {
+            if (put) return;
+            put = true;
+            const c = sim.snapshot.tornado.center;
+            for (let i = 0; i < 6; i++) f.addLight(i % 2 ? "paper" : "insulation", { x: c.x + 2000, y: 3000 + 100 * i, z: c.z }, 100, t);
+          },
+        },
+      },
+      2,
+      ef4.params,
+    );
+    while (sim.time < 4) sim.advance(0.25);
+    const r = computeReadout(sim.snapshot);
+    const L = sim.debris.aloft.filter((p) => p.light);
+    expect(L.length).toBe(6);
+    expect(r.debris.light).toBe(L.filter((p) => !p.held).length);
+    expect(r.debris.aloft).toBe(sim.debris.aloft.length - L.length);
+    expect(r.debris.maxHeight).toBeCloseTo(Math.max(...sim.debris.pieces.filter((p) => !p.resting).map((p) => p.pos.y), ...sim.debris.aloft.map((p) => p.pos.y)), 9);
+    expect(r.debris.maxHeight).toBeGreaterThan(2500);
+  }, 60000);
+
   test("INST-09: neighborhood tally counts damaged (≥ 1) and destroyed (≥ 7) houses", () => {
     expect(computeTally([10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])).toEqual({ total: 65, damaged: 55, destroyed: 34 });
     expect(computeTally([5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).toEqual({ total: 5, damaged: 0, destroyed: 0 });
@@ -403,6 +486,70 @@ describe("Spec 07 — storm panels", () => {
       expect((((Math.atan2(de, dn) * 180) / Math.PI + 360) % 360)).toBeCloseTo(bearing % 360, 6);
       expect(v.position[1]).toBe(h);
       expect(v.target).toEqual([STORM_MIDDLE[0], th, STORM_MIDDLE[1]]);
+    }
+  });
+});
+
+describe("Spec 07 v1.22 — the storm steers the tornado", () => {
+  test("INST-21: in the main sim Direction and Forward speed are the storm's motion and there is no Turn rate; the straight-track list keeps it", () => {
+    const main = buildControlDefs({ storm: true });
+    expect(main.find((d) => d.key === "turnRate")).toBeUndefined();
+    const dir = main.find((d) => d.key === "heading")!;
+    expect(dir.group).toBe("Basic");
+    expect(dir.help).toMatch(/storm/);
+    expect(main.find((d) => d.key === "translationSpeed")!.help).toMatch(/storm/);
+    // the main sim's track is the storm's: Direction moves the storm, and the tornado with it
+    const sim = createSim({ buildings: false, track: "storm" }, 1, { heading: 120 });
+    sim.advance(0.25);
+    const v = sim.snapshot.storm!.vel;
+    expect(Math.atan2(-v.z, v.x) * (180 / Math.PI)).toBeCloseTo(120, 9);
+    expect(sim.snapshot.tornado.velocity).toEqual(v);
+    // the straight-track controls (default) still have the turn rate
+    expect(buildControlDefs().find((d) => d.key === "turnRate")).toBeDefined();
+  });
+});
+
+describe("Spec 07 v1.22 — the probe reads the storm's wind", () => {
+  test("INST-22: the probe shows the storm's wind at the point and its kind, matching Spec 11's surface field; the swirl is the vortex's alone", () => {
+    const g = growthSimple(LCS.torStart + 2, 6, 0.5);
+    const { st } = stormAt(g, 0.5, STORM_PRESETS.Classic, 1.2, 300, [0, 0]);
+    st.rfdWindK = 1;
+    const grid = buildSurfaceGrid(st, 0, 1, 3);
+    const a = 0.4;
+    const storm = makeStormSurface(grid, 0, 0, Math.cos(a), Math.sin(a));
+    const s0 = baseState({ velocity: { x: 12, z: -5 } });
+    const s1 = { ...s0, storm };
+    const kinds = new Set<string>();
+    for (let k = 0; k < 400; k++) {
+      const p = { x: -9000 + (k % 20) * 900, y: 10, z: -9000 + Math.floor(k / 20) * 900 };
+      const r = probeAt(p, s1, "open");
+      const want = sampleSurface(storm, p.x, p.z);
+      expect(r.storm).toBeDefined();
+      expect(Math.abs(r.storm!.speed - Math.hypot(want.x, want.z))).toBeLessThanOrEqual(0.1);
+      expect(r.storm!.kind).toBe(KIND_NAMES[surfaceKindAt(storm, p.x, p.z)]);
+      kinds.add(r.storm!.kind);
+      // the swirl and radial flow are the vortex's: the same as without the storm
+      const r0 = probeAt(p, s0, "open");
+      expect(r.tangential).toBeCloseTo(r0.tangential, 6);
+      expect(r.radial).toBeCloseTo(r0.radial, 6);
+    }
+    expect([...kinds].sort()).toEqual(["rear-flank downdraft (RFD)", "forward-flank outflow", "inflow"].sort());
+    expect(probeAt({ x: 100, y: 10, z: 0 }, s0, "open").storm).toBeUndefined();
+  });
+
+  test("INST-22: the probe shows the suction vortices' number and orbit period when they are on, none otherwise", async () => {
+    const { subvortexState, seedSubvortices } = await import("../../src/core/wind/subvortex");
+    const { createRng } = await import("../../src/core/math/rng");
+    const { MULTI_VORTEX } = await import("../../src/config/wind");
+    const s0 = baseState({ rMax: 400 });
+    const s1 = { ...s0, subvortices: subvortexState(s0, 4, 2, seedSubvortices(createRng(3)))! };
+    for (const p of [{ x: 0, y: 10, z: 0 }, { x: 380, y: 10, z: 0 }, { x: 2000, y: 10, z: -900 }]) {
+      const r = probeAt(p, s1, "open");
+      expect(r.subvortices?.count).toBe(4);
+      // 2π / Ω, Ω = k_Ω·V_max / R_max
+      expect(r.subvortices!.periodS).toBeCloseTo((2 * Math.PI * s0.rMax) / (MULTI_VORTEX.orbitK * s0.vMax), 9);
+      expect(probeAt(p, s0, "open").subvortices).toBeUndefined();
+      expect(probeAt(p, { ...s1, subvortices: { ...s1.subvortices, weight: 0 } }, "open").subvortices).toBeUndefined();
     }
   });
 });

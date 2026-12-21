@@ -13,7 +13,7 @@ import { installGpuTally } from "./gpuTally";
 import type { QualitySettings } from "./quality";
 import type { Building } from "../core/damage/types";
 import type { Piece } from "../core/debris/piece";
-import { DEBRIS } from "../config/debris";
+import { ALOFT, DEBRIS, LIGHT } from "../config/debris";
 import type { Vec3 } from "../core/math/vec";
 import type { SimSnapshot } from "../sim/types";
 import { computeArrowField, createArrowField } from "./arrowField";
@@ -24,8 +24,9 @@ import { createHouseLayer } from "./houses";
 import { createDetailLayer } from "./detailLayer";
 import type { MemberStyle } from "./detailLayer";
 import type { DetailView } from "../sim/detailBackend";
-import { createDebrisLayer, createSettledLayer } from "./debris";
-import { interpolateTornado } from "./interpolate";
+import { createAloftLayer, createDebrisLayer, createSettledLayer } from "./debris";
+import { createLightPuffLayer } from "./lightPuffs";
+import { createDisplaySmoother } from "./displaySmoother";
 import { createDustLayer } from "./dust";
 import { createLeafLayer } from "./leaves";
 
@@ -39,6 +40,8 @@ export interface Layers {
   debris: boolean;
   /** Ground roughness tint (Spec 17), off by default. */
   roughness?: boolean;
+  /** Peak-wind layer over the ground track (Spec 19 v1.3), off by default. */
+  peakWind?: boolean;
 }
 
 /** One render of the sim's scene to the screen (Spec 06: the storm layer's render hook). */
@@ -92,6 +95,8 @@ export interface SimRenderer {
   setDebrisScale(scale: number): void;
   /** Scene exposure multiplier (1 = default). */
   setBrightness(exposure: number): void;
+  /** The inflow's dew-point depression (°C) the funnel condenses from (Spec 06 v1.24, REND-23). */
+  setInflow(dpd: number): void;
   /** Called when the user moves the camera away from following (pan or fly). */
   onCameraMoved(cb: () => void): void;
   /** Where the camera is and the point it looks at (read-only). */
@@ -124,6 +129,8 @@ export function createRenderer(
   getDetail: () => { view: DetailView; spot: { x: number; z: number; r: number } | null } | null = () => null,
   /** The town's trees (Spec 15), if any. */
   getTrees: () => TreeStand | null = () => null,
+  /** Debris aloft (Spec 04 v3.0) and the version of its last step (Spec 06 v1.31). */
+  getAloft: () => { pieces: readonly Piece[]; version: number } = () => ({ pieces: [], version: 0 }),
   /** The tornado's mature core radius (m), for framing the start view (REND-17): while it spins
    *  up the core is wider than it will be. Defaults to the current radius. */
 ): SimRenderer {
@@ -195,6 +202,13 @@ export function createRenderer(
   scene.add(settledLayer.mesh);
   let debrisScale = 1;
   scene.add(debris.mesh);
+  // Debris aloft (Spec 06 v1.31): its own layer, rewritten when the sim steps it (every 0.1 s).
+  const aloftLayer = createAloftLayer(ALOFT.cap);
+  scene.add(aloftLayer.mesh);
+  // Paper and insulation in the air as puffs of what each tracer stands for (Spec 06 v1.33).
+  const puffs = createLightPuffLayer(LIGHT.cap);
+  scene.add(puffs.points);
+  const bufSize = new THREE.Vector2();
 
   // R_max ring.
   const ring = new THREE.Mesh(
@@ -365,6 +379,7 @@ export function createRenderer(
   let turnStart = 0;
   let placed = false;
   let layers: Layers = { arrows: false, funnel: true, tracers: true, debris: true };
+  const smoother = createDisplaySmoother();
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const pos = new THREE.Vector3();
@@ -374,8 +389,10 @@ export function createRenderer(
   return {
     draw(prev, curr, alpha) {
       if (!guard.beforeDraw()) return;
-      const s = interpolateTornado(prev.tornado, curr.tornado, alpha);
-      const t = prev.time + (curr.time - prev.time) * alpha;
+      // the tornado played back smoothly between the sim's frames (REND-26)
+      const shown = smoother.show(prev, curr, alpha, performance.now() / 1000);
+      const s = shown.tornado;
+      const t = shown.time;
       // Steady wind (the lab, Spec 13): no vortex to draw.
       const steady = !!curr.tornado.tunnel;
       const active = s.vMax > 0.5 && !steady;
@@ -405,6 +422,7 @@ export function createRenderer(
       env.update(s.center, steady ? 60 : s.rMax, curr.cloudBase);
       env.ground.setCover(curr.groundCover);
       env.ground.setRoughness(!!layers.roughness, curr.terrain, curr.tornado, curr.time);
+      env.ground.setPeakWind(!!layers.peakWind);
       env.ground.setTrack(curr.groundTrack);
       houses.sync(getBuildings(), damageColors);
       trees.sync(getTrees(), curr.time, damageColors);
@@ -428,14 +446,20 @@ export function createRenderer(
       }
       debris.mesh.visible = layers.debris;
       settledLayer.mesh.visible = layers.debris;
+      aloftLayer.mesh.visible = layers.debris;
+      puffs.points.visible = layers.debris;
       if (layers.debris) {
         debris.sync(getDebris(), debrisScale);
+        const up = getAloft();
+        aloftLayer.sync(up.pieces, up.version, debrisScale);
+        puffs.sync(up.pieces, up.version, debrisScale, curr.time);
+        puffs.update(curr.time, camera, renderer.getDrawingBufferSize(bufSize).y, renderer.getPixelRatio());
         const st = getSettled();
         settledLayer.sync(st.pieces, debrisScale, st.dropped, st.version);
       }
 
       funnel.mesh.visible = layers.funnel && !steady;
-      if (layers.funnel && !steady) funnel.update(s, curr.cloudBase, t);
+      if (layers.funnel && !steady) funnel.update(s, curr.cloudBase, t, curr.terrain);
 
       // Tracers advance with sim time; a restart (time going backwards) clears them.
       if (!steady) dust.update(t, s, curr.terrain, curr.cloudBase);
@@ -516,7 +540,7 @@ export function createRenderer(
       // Floors: zooming toward the cursor can carry either below them.
       if (controls.target.y < 0) controls.target.y = 0;
       if (camera.position.y < CAMERA.minHeight) camera.position.y = CAMERA.minHeight;
-      if (renderHook) renderHook({ renderer, scene, camera, snapshot: curr, render: plainRender });
+      if (renderHook) renderHook({ renderer, scene, camera, snapshot: { ...curr, tornado: s, time: t }, render: plainRender });
       else renderer.render(scene, camera);
     },
     setRenderHook(hook) {
@@ -626,6 +650,9 @@ export function createRenderer(
     },
     setDebrisScale(scale) {
       debrisScale = scale;
+    },
+    setInflow(dpd) {
+      funnel.setInflow(dpd);
     },
     setBrightness(exposure) {
       renderer.toneMappingExposure = exposure;

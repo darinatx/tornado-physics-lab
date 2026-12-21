@@ -21,6 +21,10 @@ export interface TunnelFlow {
 export interface TornadoState {
   /** Wind tunnel (Spec 12): when set, the wind and deficit are the tunnel's, not the vortex's. */
   readonly tunnel?: TunnelFlow;
+  /** Spec 01 v3.0: the storm's 10 m wind (Spec 11 v2.0), the carried wind's far field when set. */
+  readonly storm?: import("../storm/surfaceSample").StormSurface;
+  /** Spec 01 v3.0: the suction vortices this step (absent, or weight 0: a single vortex). */
+  readonly subvortices?: import("./subvortex").Subvortices;
   /** Ground position of the vortex axis (m). */
   readonly center: Vec2;
   /** Translation velocity (m/s). */

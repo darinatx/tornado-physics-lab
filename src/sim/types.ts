@@ -1,11 +1,12 @@
 import { ATMOSPHERE_PARAMS } from "../config/atmosphere";
 import { SIM_DEFAULTS } from "../config/sim";
 import { LIFECYCLE_DEFAULTS, WIND_PARAMS } from "../config/wind";
-import type { DebrisStats } from "../core/debris/field";
+import type { DebrisStats, LightEvent } from "../core/debris/field";
 import type { Phase } from "../core/wind/lifecycle";
 import type { TerrainClass, TornadoState, TunnelFlow } from "../core/wind/types";
 import type { GroundCover, Terrain } from "../core/terrain/roughness";
 import type { HouseSpec, QueuedImpact } from "../core/damage/types";
+import type { Vec2 } from "../core/math/vec";
 import type { DebrisField } from "../core/debris/field";
 import type { Piece } from "../core/debris/piece";
 import type { DetailLaunch } from "./detailZone";
@@ -35,6 +36,9 @@ export interface TornadoParams {
   tUp: number;
   tMature: number;
   tRope: number;
+  /** Spec 11 v2.0: the parent storm's type for its winds at the ground ("off": no storm, the
+   *  v2.1 environmental wind). Read only when the sim runs with `stormWinds`. */
+  stormType: "off" | "LP" | "Classic" | "HP";
 }
 
 export function defaultParams(): TornadoParams {
@@ -56,6 +60,7 @@ export function defaultParams(): TornadoParams {
     terrain: "auto",
     cloudBase: ATMOSPHERE_PARAMS.cloudBase.default,
     ...LIFECYCLE_DEFAULTS,
+    stormType: "Classic",
   };
 }
 
@@ -81,6 +86,20 @@ export interface SimSnapshot {
   readonly damageHistogram: readonly number[];
   /** Debris pool stats (Spec 04). */
   readonly debris: Readonly<DebrisStats>;
+  /** The storm steering the tornado (Spec 11 v2.0, SIM-15); absent on a straight track. */
+  readonly storm?: StormSnapshot;
+}
+
+/** The parent storm's ground state (Spec 11 v2.0). World metres and m/s (x east, z south). */
+export interface StormSnapshot {
+  /** The low-level mesocyclone's ground position. */
+  readonly meso: Vec2;
+  /** The storm's ground velocity (steady: the Direction setting at the preset's speed). */
+  readonly vel: Vec2;
+  /** The tornado's offset from the mesocyclone (center = meso + offset). */
+  readonly offset: Vec2;
+  /** The storm's `life` through the tornado stage (0.22 formation, 0.62 occlusion, 0.9 end). */
+  readonly life: number;
 }
 
 export interface SimConfig {
@@ -101,6 +120,19 @@ export interface SimConfig {
   area?: { x: number; z: number; radius: number };
   /** Validation runs: where the tornado starts (default: its path centered on the origin). */
   start?: { x: number; z: number };
+  /** The tornado's track (Spec 08 v1.12, SIM-16): "storm" (the main sim: the storm steers it,
+   *  Spec 11 v2.0) or "straight" (default: heading, speed and turn rate, as v1.11). */
+  track?: "storm" | "straight";
+  /** Spec 11 v2.0 (SIM-16): the storm's winds at the ground as the carried wind's far field (the
+   *  app and the benchmark); off (default) is v2.1's environmental wind. */
+  stormWinds?: boolean;
+  /** Spec 01 v3.0 (SIM-15): suction vortices where the width-aware swirl calls for them (the app,
+   *  the benchmark and the validation passes); off (default) is the single vortex, as v2.1. */
+  multiVortex?: boolean;
+  /** Spec 04 v3.0 (Spec 08 v1.15): lofted debris carried up and downstream by the storm's winds
+   *  aloft (the app and the benchmark); off (default), pieces reaching the cloud base leave as
+   *  lofted and untracked, as v1.14. */
+  lofting?: boolean;
   /** Validation runs: how many houses the detail zone takes (default DETAIL.maxHouses). */
   detailHouses?: number;
   /** Wind tunnel (Spec 12): these houses instead of the generated town. */
@@ -162,6 +194,12 @@ export interface SimTaps {
   debrisStep?(time: number): void;
   /** A debris piece left the pool for good: lofted above the cloud base or off the map. */
   debrisGone?(piece: Piece, why: "lofted" | "leftMap", time: number): void;
+  /** Spec 04 v3.0: a lofted piece back in the active pool, carried off the map while aloft, or
+   *  untracked (the aloft pool full). */
+  debrisAloft?(piece: Piece, why: "returned" | "leftMap" | "untracked", time: number): void;
+  /** Spec 04 v3.2: a light piece (paper, insulation) born, untracked, lofted, held or released at
+   *  a house, come to rest, or off the map. */
+  debrisLight?(piece: Piece, why: LightEvent, time: number): void;
   /** After every physics step, once its snapshot is made (Spec 16's storm recorder). */
   step?(): void;
 }

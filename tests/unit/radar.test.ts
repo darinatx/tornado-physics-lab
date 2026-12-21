@@ -16,6 +16,12 @@ import {
   type RadarMode,
   type RadarScan,
 } from "../../src/core/radar";
+import { radarDebris, reflectivity, wetReflectivity, type RadarPiece } from "../../src/core/radar/debris";
+import { DebrisField } from "../../src/core/debris/field";
+import { DEBRIS_KINDS, LIGHT, WET, type DebrisKind } from "../../src/config/debris";
+import type { AloftStorm } from "../../src/core/storm/aloft";
+import type { TornadoState } from "../../src/core/wind/types";
+import { baseState } from "../helpers";
 import { growthSimple, PGRID, precipGrid, PRESETS, RADAR_SITE, sampleGrid, STORM_MOTION, stormAt } from "../../src/core/storm";
 import { createRadarClient, runRadarJob, type RadarJob, type RadarResult, type RadarWorkerLike, type RainGrids } from "../../src/sim/radarClient";
 import { RadarSite } from "../../src/sim/radarSite";
@@ -402,3 +408,174 @@ function recorder(log: string[]): object {
     },
   });
 }
+
+describe("Spec 20 v1.6 — the debris signature with lofted debris", () => {
+  test("RADAR-13: the signature counts the aloft pieces with the flying ones: at 95 km its area (CC < 0.8, Z > 45 dBZ) is larger than with cloud-base removal; over 5 min of lofting the centroid moves downstream along the winds aloft and the area at 50 km grows; once lofting stops it shrinks (v1.6)", () => {
+    // A violent tornado lofting debris at a steady rate along its path (as through a town) under a
+    // mature Classic storm moving east-north-east (storm frame = world axes: east +x, north −z).
+    // It starts in the map's south-west, so the debris drifting north-east stays on the map.
+    const W = 320;
+    const km = RADAR_SPAN_KM / W;
+    const N = PGRID.n * PGRID.n;
+    const g = growthSimple(60, 6, 0.22 + 0.68 * (2 / 6));
+    const { st } = stormAt(g, g.life, PRESETS.Classic, 0.45, 300);
+    const echo = new Float32Array(N), slot = new Float32Array(N), vis = new Float32Array(N);
+    precipGrid(st, 0, vis, slot, echo);
+    st.tor = { rMax: 300, alpha: 0.6, reach: 1.5, rotation: 1 };
+    const [tx, ty] = st.torPos;
+    const vs = { x: STORM_MOTION[0], z: -STORM_MOTION[1] };
+    const S: AloftStorm = { mx: -4500, mz: 4500, c: 1, s: 0, vx: vs.x, vz: vs.z, k: 1, meso: 28, wu: 40, ru: 3000, ue: 1600, un: -500, te: 0.29, tn: 0.13, zb: 450, tx: -4500, tz: 4500, tvx: vs.x, tvz: vs.z, rMax: 300, wCore: 30, b: 1 };
+    const tor = (): TornadoState => ({ ...baseState({ vMax: 75, rMax: 300, updraftMax: 30, velocity: vs }), center: { x: S.tx, z: S.tz } });
+    const f = new DebrisField(13);
+    f.aloftOn = true;
+    const kinds: DebrisKind[] = ["twig", "siding", "shingle", "siding", "osb", "glass"];
+    let id = 0;
+    const loftSome = (t: number) => {
+      for (let i = 0; i < 10; i++, id++) {
+        const a = (id * 2.399963) % (2 * Math.PI);
+        const r = S.rMax * (0.7 + 0.6 * ((id * 0.618034) % 1));
+        f.loft({
+          id, kind: kinds[id % kinds.length]!, def: DEBRIS_KINDS[kinds[id % kinds.length]!], pos: { x: S.tx + r * Math.cos(a), y: S.zb + 1, z: S.tz + r * Math.sin(a) },
+          vel: { x: 0, y: 0, z: 0 }, q: [0, 0, 0, 1], spin: 1, resting: false, snagged: false, snagDir: null, bornAt: t, restedAt: Infinity,
+          represents: 10, color: 0, sourceId: 0, maxWindMet: 0, liftOn: true, liftRoll: 0, gust: { x: 0, y: 0, z: 0 },
+        });
+      }
+    };
+    // the low debris cloud round the tornado (what cloud-base removal leaves): 600 pieces to 400 m
+    const low = (): RadarPiece[] =>
+      Array.from({ length: 600 }, (_, i) => {
+        const a = i * 2.399963;
+        const r = S.rMax * (0.3 + 1.2 * ((i * 0.618034) % 1));
+        return { pos: { x: S.tx + r * Math.cos(a), y: 5 + 395 * ((i * 0.381966) % 1), z: S.tz + r * Math.sin(a) }, resting: false, represents: 10, kind: kinds[i % kinds.length]! };
+      });
+    const look = (range: number, pieces: Iterable<RadarPiece>) => {
+      const b = Math.atan2(-40, -30);
+      const site: [number, number] = [tx + range * Math.cos(b), ty + range * Math.sin(b)];
+      const toStorm = (x: number, _y: number, z: number): [number, number] => [tx + (x - S.tx) / 1000, ty - (z - S.tz) / 1000];
+      const D = debrisEcho(pieces, toStorm, site, [tx, ty]);
+      const scan = (mode: RadarMode) => {
+        const v = new Float32Array(W * W);
+        radarPixels({ echo, slot, st, mode, site, rot: 0, W, H: W, ...(D ? { debris: D } : {}) }, undefined, v);
+        return v;
+      };
+      const cc = scan("Correlation coefficient");
+      const z = scan("Reflectivity");
+      const px = (x: number, y: number) => Math.floor((RADAR_CENTER[1] - y) / km + W / 2) * W + Math.floor((x - RADAR_CENTER[0]) / km + W / 2);
+      let n = 0;
+      for (let y = ty - 6; y <= ty + 6; y += km) for (let x = tx - 6; x <= tx + 6; x += km) if (cc[px(x, y)]! < 0.8 && z[px(x, y)]! > 45) n++;
+      return n * km * km;
+    };
+    /** The aloft debris's centre, weighted as the radar weights it (real objects × area), world m. */
+    const centre = () => {
+      let w = 0, x = 0, z = 0;
+      for (const p of f.aloft) {
+        const a = p.represents * p.def.dims[0]! * p.def.dims[1]!;
+        w += a;
+        x += a * p.pos.x;
+        z += a * p.pos.z;
+      }
+      return { x: x / w, z: z / w };
+    };
+    const advance = (to: number, t0: number, lofting = true) => {
+      for (let t = t0; t < to - 1e-9; t += 0.1) {
+        if (lofting && Math.abs(t - Math.round(t)) < 1e-6) loftSome(t);
+        f.stepAloft(0.1, S, tor(), "open", t + 0.1);
+        S.mx += vs.x * 0.1;
+        S.mz += vs.z * 0.1;
+        S.tx += vs.x * 0.1;
+        S.tz += vs.z * 0.1;
+      }
+    };
+    advance(60, 0);
+    const c1 = centre();
+    const a50at1 = look(50, radarDebris(low(), f.aloft));
+    const with95 = look(95, radarDebris(low(), f.aloft));
+    const without95 = look(95, low());
+    advance(360, 60);
+    const c5 = centre();
+    const a50at5 = look(50, radarDebris(low(), f.aloft));
+    // then nothing more is lofted (the tornado has left the town): the debris aloft spreads and
+    // falls out, and its signature shrinks
+    const aloftAt5 = look(50, [...f.aloft]);
+    advance(600, 360, false);
+    const aloftAt9 = look(50, [...f.aloft]);
+    expect(with95).toBeGreaterThan(without95);
+    // downstream: along the ground-relative wind aloft (the hodograph's mean over 1–6 km)
+    const [he, hn] = [(1.5 + 10 + 18) / 3, (15 + 10 + 8) / 3];
+    expect((c5.x - c1.x) * he + (c5.z - c1.z) * -hn).toBeGreaterThan(0);
+    expect(a50at5).toBeGreaterThan(a50at1);
+    expect(aloftAt9).toBeLessThan(aloftAt5);
+  });
+});
+
+describe("Spec 20 v1.7 — paper and insulation in the debris signature", () => {
+  test("RADAR-14: paper and insulation are binned with the other debris: paper a 0.1 mm sheet (ε 2.5), insulation fiberglass in air (ε 1.012); one real sheet or tuft is under 1e-6 m², a whole tracer less than one shingle", () => {
+    const sigma = (kind: DebrisKind) => {
+      const [L, W, T] = DEBRIS_KINDS[kind].dims;
+      return 0.5 * L * W * reflectivity(kind, T);
+    };
+    expect(sigma("paper")).toBeLessThan(1e-6);
+    expect(sigma("insulation")).toBeLessThan(1e-6);
+    // insulation by its own permittivity, not the default (2.5 would make a 4 cm tuft reflect like a shingle)
+    const e = 1.012;
+    expect(reflectivity("insulation", 0.04)).toBeCloseTo(((Math.sqrt(e) - 1) / (Math.sqrt(e) + 1)) ** 2, 12);
+    const shingle = sigma("shingle");
+    expect(sigma("paper") * (LIGHT.quantum.paper / DEBRIS_KINDS.paper.mass)).toBeLessThan(shingle);
+    expect(sigma("insulation") * (LIGHT.quantum.insulation / DEBRIS_KINDS.insulation.mass)).toBeLessThan(shingle);
+    // binned like the rest: a tracer in the pool adds σ × the objects it stands for to its cell
+    const f = new DebrisField(3);
+    f.aloftOn = true;
+    const p = f.addLight("paper", { x: 0, y: 800, z: 0 }, 2000, 0)!;
+    const site: [number, number] = [-40, -30];
+    const toStorm = (x: number, _y: number, z: number): [number, number] => [x / 1000, -z / 1000];
+    const D = debrisEcho(radarDebris([] as RadarPiece[], f.lightBorn), toStorm, site, [0, 0])!;
+    expect(D).toBeDefined();
+    const sum = D.grid.reduce((a, v) => a + v, 0);
+    expect(sum).toBeGreaterThan(0);
+    expect(sum).toBeLessThanOrEqual(sigma("paper") * p.represents * (1 + 1e-9));
+  });
+
+  test("RADAR-15: wet paper and insulation: dry as RADAR-14; a sheet holding its own mass the layer rule's |R|² (500–2,000× dry), frozen under 10×; a tuft the mixing rule's (over 100×); a wet tracer in the debris echo by its water and height", () => {
+    const lam = 0.107;
+    const P = DEBRIS_KINDS.paper.dims;
+    const I = DEBRIS_KINDS.insulation.dims;
+    const mp = DEBRIS_KINDS.paper.mass;
+    const mi = DEBRIS_KINDS.insulation.mass;
+    const rel = (a: number, e: number) => Math.abs(a - e) / e;
+    const low = 200;
+    const high = WET.meltingLevel + 1;
+    // dry: RADAR-14's values
+    const dryP = reflectivity("paper", P[2]);
+    const dryI = reflectivity("insulation", I[2]);
+    expect(wetReflectivity("paper", P, 0, low)).toBe(dryP);
+    expect(wetReflectivity("insulation", I, 0, low)).toBe(dryI);
+    // paper: the sheet and its free water (beyond 0.3 of its mass, bound) as thin layers
+    const layer = (W: number, eps: number, rho: number) => {
+      const tw = Math.max(0, W - 0.3 * mp) / (rho * P[0] * P[1]);
+      return Math.min(0.8, (Math.PI * (P[2] * 1.5 + tw * (eps - 1))) / lam) ** 2;
+    };
+    const soaked = wetReflectivity("paper", P, mp, low);
+    expect(rel(soaked, layer(mp, 81, 1000))).toBeLessThanOrEqual(1e-9);
+    expect(soaked / dryP).toBeGreaterThan(500);
+    expect(soaked / dryP).toBeLessThan(2000);
+    // bound water alone: as dry
+    expect(rel(wetReflectivity("paper", P, 0.3 * mp, low), dryP)).toBeLessThanOrEqual(1e-9);
+    const frozen = wetReflectivity("paper", P, mp, high);
+    expect(rel(frozen, layer(mp, 3.17, 917))).toBeLessThanOrEqual(1e-9);
+    expect(frozen / dryP).toBeGreaterThan(1);
+    expect(frozen / dryP).toBeLessThan(10);
+    // insulation: water as randomly oriented needles in the tuft (Polder–van Santen, dilute)
+    const f = mi / 1000 / (I[0] * I[1] * I[2]);
+    const e = 1.012 + (f / 3) * 80 * (1 + 4 / 82);
+    const r = Math.min((Math.sqrt(e) - 1) / (Math.sqrt(e) + 1), (Math.PI * I[2] * (e - 1)) / lam);
+    const tuft = wetReflectivity("insulation", I, mi, low);
+    expect(rel(tuft, r * r)).toBeLessThanOrEqual(1e-9);
+    expect(tuft / dryI).toBeGreaterThan(100);
+    expect(wetReflectivity("insulation", I, mi, high) / dryI).toBeLessThan(10);
+    // in the debris echo: a wet tracer adds a quarter of its surface × |R|² × its objects
+    const piece = (water: number, y: number): RadarPiece => ({ pos: { x: 0, y, z: 0 }, resting: false, represents: 2000, kind: "paper", def: { dims: P }, water });
+    const toStorm = (x: number, _y: number, z: number): [number, number] => [x / 1000, -z / 1000];
+    const sum = (pc: RadarPiece) => debrisEcho([pc], toStorm, [-40, -30], [0, 0])!.grid.reduce((a, v) => a + v, 0);
+    expect(rel(sum(piece(mp, 800)) / sum(piece(0, 800)), soaked / dryP)).toBeLessThanOrEqual(1e-6);
+  });
+});

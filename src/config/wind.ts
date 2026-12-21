@@ -129,3 +129,69 @@ export const LIFECYCLE_DEFAULTS = {
   tMature: 180,
   tRope: 90,
 } as const;
+
+/**
+ * Multi-vortex mode (Spec 01 v3.0): suction vortices orbiting inside a wide, high-swirl core.
+ * Sources: vortex chambers (Ward 1972, Church et al. 1979), LES (Lewellen et al. 2000), mobile
+ * radar (Wurman 2002, Wurman & Kosiba 2013), Fujita's cycloidal damage marks.
+ */
+export const MULTI_VORTEX = {
+  /** S_m1 / S_m2: width-aware swirl S_v where suction vortices start / are fully developed (–).
+   *  Calibrated against observed structure (WIND-28): EF0–EF2 presets single, EF3 borderline,
+   *  the EF4 wedge and EF5 fully multi-vortex. */
+  swirlStart: 1.8,
+  swirlFull: 4.0,
+  /** N = round(S_v,peak / this), clamped to [countMin, countMax] (–). */
+  swirlPerVortex: 1.2,
+  countMin: 2,
+  countMax: 6,
+  /** A: suction-vortex share of the peak (–); LES: a multi-vortex tornado's mean swirl is ~0.6–0.7
+   *  of its local peak (Lewellen et al. 2000). Checked against mobile radar (2026-12-19): Mulhall
+   *  1999, ±40–50 m/s vortex perturbations on a 70–80 m/s azimuthal mean, peaks 110–130 m/s, so
+   *  0.31–0.45 of the peak; Spencer 1998, 20–30 m/s on 85–95 m/s, 0.16–0.29 (Wurman 2002); here
+   *  0.21–0.35 over the vortices' lives. */
+  share: 0.35,
+  /** k_Ω: orbit rate / (V_max / R_max) (–); suction vortices orbit at about half the parent's
+   *  tangential speed (Fujita 1981); Mulhall 1999's moved at 0.5–0.9 of the parent's mean
+   *  (Wurman 2002); here Ω·r_v is 0.56–0.62 of the ring's mean. */
+  orbitK: 0.5,
+  /** c_r: core radius / R_max (–), clamped to [coreMin, coreMax] (m); observed cores are tens of
+   *  metres (Wurman 2002). */
+  coreK: 0.12,
+  coreMin: 5,
+  coreMax: 50,
+  /** Taper: the vortex's term falls smoothly to 0 between taperStart and taperEnd core radii (–). */
+  taperStart: 2,
+  taperEnd: 4,
+  /** ψ(r): the parent's swirl weakens on the ring, over this half-width / R_max (–). */
+  ringWidth: 0.5,
+  /** H_s: fade of the suction vortices above z_p (m); observed in the lowest few hundred metres. */
+  fadeHeight: 200,
+  /** a_i(t) = mean + amp·sin(…): each vortex's strength (–), in [0.5, 1]. */
+  strengthMean: 0.75,
+  strengthAmp: 0.25,
+  /** T_i: each vortex's strength period, this range × the orbit period (–) (v3.1's steady vortices). */
+  periodMin: 0.7,
+  periodMax: 1.3,
+  /** v3.3 lives (Spec 01): suction vortices form, circle for seconds to about a minute and decay
+   *  while others form (Fujita 1981; Wurman 2002; Wurman & Kosiba 2013; LES: Lewellen et al. 2000,
+   *  secondary vortices lasting about an orbit or less). Calibrated to those: at the EF4 preset's
+   *  ~64 s orbit a life is 12–46 s, a slot's gap 2–23 s (~72 s, 14–52 s and 3–26 s at its earlier
+   *  V_peak of 52 m/s).
+   *  A slot's cycle, in orbits (–). */
+  lifeCycleMin: 0.35,
+  lifeCycleMax: 0.8,
+  /** The share of its cycle a life is alive (–). */
+  lifeAliveMin: 0.55,
+  lifeAliveMax: 0.9,
+  /** A life's peak strength a_k, up to 1 (–). */
+  lifePeakMin: 0.6,
+  /** The shares of a life it takes to rise and to decay (smoothstep each; –). */
+  lifeRise: 0.35,
+  lifeDecay: 0.45,
+  /** Where in its slot's sector a life forms, as a share of the sector (–); two living vortices are
+   *  then at least lifeSpacing = 1 − (max − min) of the even spacing apart. */
+  lifePlaceMin: 0.15,
+  lifePlaceMax: 0.85,
+  lifeSpacing: 0.3,
+} as const;

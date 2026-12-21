@@ -5,11 +5,16 @@
  * World frame: Y up, ground plane X–Z. Cyclonic rotation is positive rotation about +Y
  * (counter-clockwise viewed from above).
  */
-import { CELL_STRUCTURE, ENV_REFERENCE_HEIGHT, ENV_SURFACE_WIND, OUTER_DECAY, PROFILE_EPSILON, TERRAIN_BETA, WIND_PARAMS } from "../../config/wind";
+import { CELL_STRUCTURE, ENV_REFERENCE_HEIGHT, ENV_SURFACE_WIND, MULTI_VORTEX, OUTER_DECAY, PROFILE_EPSILON, TERRAIN_BETA, WIND_PARAMS } from "../../config/wind";
 import type { Vec3 } from "../math/vec";
 import type { TerrainClass, TornadoState, TunnelFlow } from "./types";
 import { TUNNEL } from "../../config/tunnel";
 import { betaAt, isField } from "../terrain/roughness";
+import { sampleSurfaceInto, SURF } from "../storm/surfaceSample";
+import { ringFactor, SUB, subvortexWind, vortexFade } from "./subvortex";
+
+/** The ring's width is half R_max, so its ψ is the overshoot's exp to the 4th (one exp saved). */
+const RING_FROM_OVERSHOOT = MULTI_VORTEX.ringWidth === 0.5;
 import type { RoughnessField, Terrain } from "../terrain/roughness";
 
 /** n_o for a state: its outer reach, or the default (Spec 01 v1.11). At least 1. */
@@ -94,8 +99,10 @@ export function windComponents(
   const R = Math.max(s.rMax, 1e-6);
   const vt = tangentialProfile(r, s.vMax, R, s.alpha, outerReach(s));
   const decay = Math.exp(-zz / s.inflowDepth);
+  const sv = s.subvortices;
   return {
-    tangential: vt * heightFactor(r, zz, s, terrain),
+    // v3.0: the parent's mean swirl weakens on the ring by what the suction vortices carry
+    tangential: sv && sv.weight > 0 ? vt * heightFactor(r, zz, s, terrain) * ringFactor(r, R, sv.weight, zz, s.zPeak) : vt * heightFactor(r, zz, s, terrain),
     radial: -s.inflowRatio * vt * decay,
     vertical: s.updraftMax * verticalShape(r / R, twoCellBlend(s)) * (1 - decay),
   };
@@ -112,11 +119,47 @@ export function envFactor(z: number, terrain: TerrainClass | number): number {
  * The carried wind as a multiple of V_trans (Spec 01 v1.8): g·V_trans + (1 − g)·V_env with
  * g = 1 inside R_max and the swirl's shape v_t / V_max beyond (v1.10), and V_env = V_trans·min(1, U_env / |V_trans|).
  */
+/** The carried wind's vortex weight g (Spec 01): 1 inside R_max, the swirl's shape v_t / V_max beyond. */
+export function carriedWeight(r: number, s: TornadoState): number {
+  return r <= s.rMax ? 1 : tangentialProfile(r, 1, s.rMax, s.alpha, outerReach(s));
+}
+
 export function carriedFactors(r: number, s: TornadoState): number {
   const g = r <= s.rMax ? 1 : tangentialProfile(r, 1, s.rMax, s.alpha, outerReach(s));
   const speed = Math.hypot(s.velocity.x, s.velocity.z);
   const env = speed > ENV_SURFACE_WIND ? ENV_SURFACE_WIND / speed : 1;
   return g + (1 - g) * env;
+}
+
+// The carried wind at a point (m/s), set by `carriedAt` (no allocation: windAt is the hottest path).
+let carX = 0;
+let carZ = 0;
+/**
+ * The carried wind at world (px, pz), r from the axis (Spec 01): k·V_trans without a storm (v2.1,
+ * unchanged); with one (v3.0), g·V_trans + (1 − g)·V_storm, the storm's 10 m wind (Spec 11 v2.0).
+ */
+function carriedAt(r: number, px: number, pz: number, s: TornadoState): void {
+  if (!s.storm) {
+    const k = carriedFactors(r, s);
+    carX = k * s.velocity.x;
+    carZ = k * s.velocity.z;
+    return;
+  }
+  const g = carriedWeight(r, s);
+  if (g >= 1) {
+    carX = s.velocity.x;
+    carZ = s.velocity.z;
+    return;
+  }
+  sampleSurfaceInto(s.storm, px, pz);
+  carX = g * s.velocity.x + (1 - g) * SURF.x;
+  carZ = g * s.velocity.z + (1 - g) * SURF.z;
+}
+
+/** The carried wind at world (px, pz), r from the axis (m/s; the probe, the report). */
+export function carriedWind(r: number, px: number, pz: number, s: TornadoState): { x: number; z: number } {
+  carriedAt(r, px, pz, s);
+  return { x: carX, z: carZ };
 }
 
 /**
@@ -140,9 +183,9 @@ function windDirAtPeak(s: TornadoState, r: number, dx: number, dz: number): numb
     hx = vt * s.rotation * uz + vr * ux;
     hz = -vt * s.rotation * ux + vr * uz;
   }
-  const k = carriedFactors(r, s);
-  hx += k * s.velocity.x;
-  hz += k * s.velocity.z;
+  carriedAt(r, s.center.x + dx, s.center.z + dz, s);
+  hx += carX;
+  hz += carZ;
   return Math.atan2(hz, hx);
 }
 
@@ -182,9 +225,19 @@ export function windAt(p: Vec3, s: TornadoState, terrain: Terrain): Vec3 {
     hx = c.tangential * tx + c.radial * ux;
     hz = c.tangential * tz + c.radial * uz;
   }
+  const sv = s.subvortices;
+  if (sv && sv.weight > 0) {
+    // v3.0: the suction vortices, on the parent's height profile at the ring (h(R_max, z))
+    const zz = Math.max(p.y, 0);
+    if (subvortexWind(sv, dx, dz, r, zz, s.zPeak, s.vMax, s.rotation)) {
+      const hR = heightFactor(s.rMax, zz, s, terrain);
+      hx += hR * SUB.x;
+      hz += hR * SUB.z;
+    }
+  }
   const e = envFactor(p.y, terrain);
-  const k = carriedFactors(r, s);
-  return { x: hx + e * k * s.velocity.x, y: c.vertical, z: hz + e * k * s.velocity.z };
+  carriedAt(r, p.x, p.z, s);
+  return { x: hx + e * carX, y: c.vertical, z: hz + e * carZ };
 }
 
 /**
@@ -205,8 +258,13 @@ function windOverField(p: Vec3, s: TornadoState, f: RoughnessField): Vec3 {
   const zz = Math.max(p.y, 0);
   const R = Math.max(s.rMax, 1e-6);
   const vt = tangentialProfile(r, s.vMax, R, s.alpha, outerReach(s));
-  const S = overshootFactor(r, s);
-  const k = carriedFactors(r, s);
+  // overshootFactor(r, s), its exp kept: the ring's ψ = exp(−((r − R)/(0.5·R))²) is its 4th power
+  const xo = (r - R) / R;
+  const E = Math.exp(-xo * xo);
+  const S = 1 + (s.overshoot - 1) * E;
+  carriedAt(r, p.x, p.z, s);
+  const cx = carX;
+  const cz = carZ;
   const ux = r > 1e-9 ? dx / r : 0;
   const uz = r > 1e-9 ? dz / r : 0;
   const tx = s.rotation * uz;
@@ -221,19 +279,36 @@ function windOverField(p: Vec3, s: TornadoState, f: RoughnessField): Vec3 {
       peakDecay = Math.exp(-s.zPeak / s.inflowDepth);
     }
     const vrp = -s.inflowRatio * vt * peakDecay;
-    const hx = vtp * tx + vrp * ux + k * s.velocity.x;
-    const hz = vtp * tz + vrp * uz + k * s.velocity.z;
+    const hx = vtp * tx + vrp * ux + cx;
+    const hz = vtp * tz + vrp * uz + cz;
     beta = betaAt(f, p.x, p.z, Math.atan2(hz, hx));
   }
-  const h = zz < s.zPeak ? S * Math.pow(Math.max(zz / s.zPeak, PROFILE_EPSILON), beta) : 1 + (S - 1) * Math.exp(-(zz - s.zPeak) / s.inflowDepth);
+  // the profile's height part, shared with the suction vortices' h(R_max, z)
+  const shape = zz < s.zPeak ? Math.pow(Math.max(zz / s.zPeak, PROFILE_EPSILON), beta) : Math.exp(-(zz - s.zPeak) / s.inflowDepth);
+  const h = zz < s.zPeak ? S * shape : 1 + (S - 1) * shape;
   const decay = Math.exp(-zz / s.inflowDepth);
-  const tangential = vt * h;
+  const sv = s.subvortices;
+  const multi = !!sv && sv.weight > 0;
+  let tangential = vt * h;
+  if (multi) {
+    const E2 = E * E;
+    tangential *= RING_FROM_OVERSHOOT ? 1 - MULTI_VORTEX.share * sv!.weight * (E2 * E2) * vortexFade(zz, s.zPeak) : ringFactor(r, R, sv!.weight, zz, s.zPeak);
+  }
   const radial = -s.inflowRatio * vt * decay;
   const vertical = s.updraftMax * verticalShape(r / R, twoCellBlend(s)) * (1 - decay);
   const e = p.y >= ENV_REFERENCE_HEIGHT ? 1 : Math.pow(Math.max(p.y / ENV_REFERENCE_HEIGHT, PROFILE_EPSILON), beta);
-  const hx = r > 1e-9 ? tangential * tx + radial * ux : 0;
-  const hz = r > 1e-9 ? tangential * tz + radial * uz : 0;
-  return { x: hx + e * k * s.velocity.x, y: vertical, z: hz + e * k * s.velocity.z };
+  let hx = r > 1e-9 ? tangential * tx + radial * ux : 0;
+  let hz = r > 1e-9 ? tangential * tz + radial * uz : 0;
+  if (multi) {
+    // v3.0: the suction vortices, on the parent's height profile at the ring, with this β
+    if (subvortexWind(sv!, dx, dz, r, zz, s.zPeak, s.vMax, s.rotation)) {
+      const So = s.overshoot;
+      const hR = zz < s.zPeak ? So * shape : 1 + (So - 1) * shape;
+      hx += hR * SUB.x;
+      hz += hR * SUB.z;
+    }
+  }
+  return { x: hx + e * cx, y: vertical, z: hz + e * cz };
 }
 
 /** Wind tunnel wind at p (Spec 12): U10·envFactor(z) along the direction, plus the ramped vertical

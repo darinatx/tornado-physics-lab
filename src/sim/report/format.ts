@@ -20,9 +20,14 @@ export function distText(m: number): string {
   return `${(m / M_PER_MI).toFixed(2)} mi (${(m / 1000).toFixed(2)} km)`;
 }
 
-/** Path width as surveys give it: "750 yd (686 m)". */
+/**
+ * Path width as surveys give it, in yards with metres ("760 yd (695 m)"); from half a mile, miles
+ * and km too, as the path length is ("2,360 yd (1.34 mi, 2.16 km)") (Spec 16 v1.15).
+ */
 export function widthText(m: number): string {
-  return `${Math.round(m / M_PER_YD / 10) * 10} yd (${Math.round(m)} m)`;
+  const yd = (Math.round(m / M_PER_YD / 10) * 10).toLocaleString("en-US");
+  if (m < M_PER_MI / 2) return `${yd} yd (${Math.round(m)} m)`;
+  return `${yd} yd (${(m / M_PER_MI).toFixed(2)} mi, ${(m / 1000).toFixed(2)} km)`;
 }
 
 /** "1.2 km (0.7 mi)": positions relative to the town center. */

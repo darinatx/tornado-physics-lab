@@ -7,7 +7,7 @@
 import { MS_PER_MPH } from "../../config/units";
 import { EF_LOWER_MPH } from "../../core/wind/efScale";
 import type { EFRating } from "../../core/wind/efScale";
-import { distText, M_PER_MI, M_PER_YD, placeText, speedText, timeText } from "../../sim/report/format";
+import { distText, M_PER_MI, placeText, speedText, timeText, widthText } from "../../sim/report/format";
 import type { MapData, Report } from "../../sim/report/report";
 import { dodText, namedText } from "../../sim/report/report";
 import { REPORT } from "../../config/report";
@@ -81,7 +81,12 @@ export function mapSvg(m: MapData, o: MapOptions): string {
   parts.push(`<g class="rp-layer-points">`);
   for (const q of m.noDamage) parts.push(`<circle cx="${X(q.x)}" cy="${Y(q.z)}" r="${(r * 0.85).toFixed(1)}" class="rp-nodamage"/>`);
   for (const q of [...m.points].sort((a, b) => a.dod - b.dod))
-    parts.push(`<circle cx="${X(q.x)}" cy="${Y(q.z)}" r="${r.toFixed(1)}" fill="${dodColor(q.dod)}" class="rp-pt"${o.interactive ? ` data-point="${q.point}"` : ""}><title>${q.point}: DOD ${q.dod}</title></circle>`);
+    parts.push(
+      q.straightLine
+        ? // RFD / straight-line (Spec 16 v1.13): a diamond, outside the tornado's contours
+          `<path d="M${X(q.x)} ${(+Y(q.z) - r * 1.3).toFixed(1)}l${(r * 1.3).toFixed(1)} ${(r * 1.3).toFixed(1)}l${(-r * 1.3).toFixed(1)} ${(r * 1.3).toFixed(1)}l${(-r * 1.3).toFixed(1)} ${(-r * 1.3).toFixed(1)}z" fill="${dodColor(q.dod)}" class="rp-pt rp-rfd"${o.interactive ? ` data-point="${q.point}"` : ""}><title>${q.point}: DOD ${q.dod}, RFD / straight-line</title></path>`
+        : `<circle cx="${X(q.x)}" cy="${Y(q.z)}" r="${r.toFixed(1)}" fill="${dodColor(q.dod)}" class="rp-pt"${o.interactive ? ` data-point="${q.point}"` : ""}><title>${q.point}: DOD ${q.dod}</title></circle>`,
+    );
   parts.push(`</g>`);
   // Contour outlines over the points: a white casing under each colored line so every band's
   // edge stays visible over points, fills and the other bands.
@@ -92,6 +97,12 @@ export function mapSvg(m: MapData, o: MapOptions): string {
       parts.push(`<polygon points="${P}" fill="none" stroke="#fff" stroke-width="4.2" stroke-linejoin="round" stroke-opacity="0.9"/><polygon points="${P}" fill="none" stroke="${efColor(c.ef)}" stroke-width="2.2" stroke-linejoin="round"/>`);
     }
   parts.push(`</g>`);
+  // The occlusion's turn on a storm-steered track (Spec 16 v1.12, REP-21).
+  if (m.turn) {
+    const tx = +X(m.turn.x);
+    const ty = +Y(m.turn.z);
+    parts.push(`<g class="rp-turn"><circle cx="${tx}" cy="${ty}" r="4" fill="none" stroke="#222" stroke-width="1.5"/><text x="${tx + 7}" y="${ty + 4}" class="rp-map-label">${m.turn.by < 0 ? "left" : "right"} turn (occlusion), ${Math.round(Math.abs(m.turn.by))}°</text></g>`);
+  }
   // Town center.
   parts.push(`<g class="rp-center"><circle cx="${X(m.townCenter.x)}" cy="${Y(m.townCenter.z)}" r="5"/><line x1="${+X(m.townCenter.x) - 8}" y1="${Y(m.townCenter.z)}" x2="${+X(m.townCenter.x) + 8}" y2="${Y(m.townCenter.z)}"/><line x1="${X(m.townCenter.x)}" y1="${+Y(m.townCenter.z) - 8}" x2="${X(m.townCenter.x)}" y2="${+Y(m.townCenter.z) + 8}"/></g>`);
   if (o.labels) parts.push(`<text x="${+X(m.townCenter.x) + 9}" y="${+Y(m.townCenter.z) - 7}" class="rp-map-label">town center</text>`);
@@ -238,7 +249,7 @@ export function summaryBlock(r: Report): string {
     ...(e.uncorroborated.length ? ([["Not corroborated", `${e.uncorroborated.map(namedText).join("; ")}: no second house within ${REPORT.corroborationRadius} m reached ${e.uncorroborated.length === 1 ? "its" : "their"} speed, so the rating doesn't use ${e.uncorroborated.length === 1 ? "it" : "them"}`]] as [string, string][]) : []),
     ["True peak wind (simulation, 10 m)", e.truePeakMph ? `${speedText(e.truePeakMph)} · ${efText(e.truePeakEf)}` : "—"],
     ["Path length", distText(e.pathLengthM)],
-    ["Maximum path width", `${n0(width / M_PER_YD)} yd (${n0(width)} m)`],
+    ["Maximum path width", widthText(width)],
     ["Start", e.start ? `${placeText(e.start)} · ${e.start.t === null ? "—" : timeText(e.start.t)} into the run` : "—"],
     ["End", e.end ? `${placeText(e.end)} · ${e.end.t === null ? "—" : timeText(e.end.t)} into the run` : "—"],
     ["Forward speed and heading", `${speedText(e.forwardSpeed / MS_PER_MPH)} toward the ${e.headingCompass} (${Math.round(e.heading)}°)`],
@@ -266,7 +277,7 @@ function summaryPage(r: Report): string {
 const COL_LABEL: Record<keyof SurveyRow, string> = {
   point: "Point", building: "Bldg", x: "x (m)", z: "z (m)", along: "Along (m)", cross: "Cross (m)", di: "DI", dod: "DOD", description: "Damage", construction: "Construction",
   surveyMph: "Survey (mph)", surveyMs: "(m/s)", ef: "EF", rangeMph: "DOD range (mph)", rangeEf: "EF range", true10Mph: "True 10 m (mph)", trueRoofMph: "True roof (mph)", biasMph: "Bias (mph)",
-  outsideBounds: "Outside range", firstDamagedS: "First damaged (s)", corroborated: "Corroborated", debrisOnly: "Debris damage",
+  outsideBounds: "Outside range", firstDamagedS: "First damaged (s)", corroborated: "Corroborated", debrisOnly: "Debris damage", straightLine: "RFD / straight-line",
 };
 
 /** Columns shown on the page (the CSV has every one). */
@@ -278,7 +289,7 @@ export function tableHtml(rows: SurveyRow[]): string {
     .map((r) => {
       const cells = PAGE_COLS.map((c) => {
         const v = r[c];
-        const shown = c === "construction" ? String(v).split(" ")[0] : c === "firstDamagedS" && v !== null ? timeText(Number(v)) : c === "ef" && r.debrisOnly ? `${v} (debris damage)` : c === "ef" && !r.corroborated ? `${v} (not corroborated)` : v === null ? "—" : v;
+        const shown = c === "construction" ? String(v).split(" ")[0] : c === "firstDamagedS" && v !== null ? timeText(Number(v)) : c === "ef" && r.debrisOnly ? `${v} (debris damage)` : c === "ef" && r.straightLine ? `${v} (RFD / straight-line)` : c === "ef" && !r.corroborated ? `${v} (not corroborated)` : v === null ? "—" : v;
         const cls = c === "biasMph" && r.outsideBounds && !r.debrisOnly ? ' class="rp-out"' : c === "dod" ? ` style="--dod:${dodColor(r.dod)}" class="rp-dod"` : "";
         return `<td${cls} data-v="${esc(v ?? "")}">${esc(shown)}</td>`;
       }).join("");
@@ -314,6 +325,46 @@ function failuresHtml(r: Report): string {
   return `<p>The houses rated at the storm's EF (the most damaged first, up to 10), each failure in order. Wind failures give the net pressure on the part against its capacity; impact failures give the missile and its momentum, energy or impulse pressure against the threshold.</p>${houses}<h3>Failure modes across the town</h3><div class="rp-two">${first}${cas}</div>`;
 }
 
+/** Spec 16 v1.12 (REP-20): the lofted debris's tally, by where its time aloft ended. */
+function loftedFacts(L: Report["debris"]["lofted"]): [string, string][] {
+  if (!L) return [];
+  const sh = (s: { real: number; mass: number }) => `${n0(s.real)} objects, ${n0(s.mass)} kg`;
+  const out: [string, string][] = [
+    ["Lofted, all told", `${sh(L.all)} (${n0(L.all.pieces)} tracked); the highest a ${L.highest.kind} at ${n0(Math.round(L.highest.height / 10) * 10)} m (${n0(Math.round((L.highest.height * 3.28084) / 100) * 100)} ft)`],
+    ["Still aloft at the end (or not followed)", sh(L.aloft)],
+  ];
+  const R = L.returned;
+  const back = R.landed.pieces
+    ? `${sh(R)}; on the ground at the end ${sh(R.landed)}, centred ${R.centre ? placeText(R.centre) : "at the town center"}${R.farthest ? `; the farthest a ${R.farthest.kind} ${distText(R.farthest.distance)} ${R.farthest.compass} of its house` : ""}`
+    : sh(R);
+  out.push(["Fell back out of the storm", back]);
+  const O = L.offMap;
+  out.push(["Carried off the map aloft", O.pieces ? `${sh(O)}: ${O.byKind.slice(0, 5).map((k) => `${k.kind} ${n0(k.count)}`).join(", ")}` : "none"]);
+  return out;
+}
+
+/** Spec 16 v1.16 (REP-24): paper and insulation, by kind. */
+function lightFacts(L: Report["debris"]["light"]): [string, string][] {
+  if (!L) return [];
+  const sh = (s: { real: number; mass: number }) => `${n0(s.real)} objects, ${n0(s.mass)} kg`;
+  return [L.total, ...L.kinds].map((k) => {
+    const parts = [`released ${sh(k.released)}`];
+    if (k.lofted.pieces) parts.push(`lofted ${sh(k.lofted)}, the highest to ${n0(Math.round(k.lofted.highest / 10) * 10)} m`);
+    if (k.resting.pieces)
+      parts.push(
+        `on the ground ${sh(k.resting)}${k.resting.centre ? `, centred ${placeText(k.resting.centre)}` : ""}${k.resting.farthest ? `, the farthest ${distText(k.resting.farthest.distance)} ${k.resting.farthest.compass} of where it was released` : ""}`,
+      );
+    if (k.held.pieces) parts.push(`caught on houses ${sh(k.held)}`);
+    if (k.flying.pieces) parts.push(`still in the air ${sh(k.flying)}`);
+    if (k.offMap.pieces) parts.push(`carried off the map ${sh(k.offMap)}`);
+    if (k.untracked.pieces) parts.push(`not followed ${sh(k.untracked)}`);
+    // Spec 16 v1.17 (REP-25): rain on them
+    if (k.wet.pieces) parts.push(`wet by rain ${n0(k.wet.real)} objects (${n0(k.soaked.real)} soaked), carrying ${n0(k.water)} kg of water`);
+    else if (k === L.total) parts.push("none wet by rain");
+    return [k === L.total ? "Paper and insulation" : `  ${k.kind}`, parts.join("; ")] as [string, string];
+  });
+}
+
 function debrisHtml(r: Report): string {
   const d = r.debris;
   const kinds = `<table class="rp-table rp-small"><thead><tr><th>Kind</th><th>Pieces</th><th>Mass (kg)</th></tr></thead><tbody>${d.byKind
@@ -328,6 +379,8 @@ function debrisHtml(r: Report): string {
     ["Mass launched", `${n0(d.spawnedMass)} kg`],
     ["Lofted into the storm", `${n0(d.loftedMass)} kg`],
     ["Heaviest piece lofted", d.heaviestLofted ? `${d.heaviestLofted.kind}, ${f1(d.heaviestLofted.mass)} kg` : "none"],
+    ...loftedFacts(d.lofted),
+    ...lightFacts(d.light),
     ["Farthest travel", d.farthest ? `${distText(d.farthest.distance)}: ${d.farthest.kind}, ${f1(d.farthest.mass)} kg` : "none landed"],
     ["Impacts on houses", `${n0(d.impactsTotal)} (every contact the impact model resolved, including glancing and repeated ones)`],
     ["Houses damaged by debris alone", n0(d.debrisOnly)],
@@ -346,6 +399,7 @@ function statsHtml(r: Report): string {
     ["Houses in town", n0(s.total)],
     ["Damaged (DOD 1+)", n0(s.damaged)],
     ["Destroyed (DOD 8+)", `${n0(s.destroyed)} (${(s.destroyedShare * 100).toFixed(0)}% of damaged)`],
+    ...(s.straightLine ? ([["Damaged by the RFD / straight-line winds (not rated)", n0(s.straightLine)]] as [string, string][]) : []),
     ["Area inside the EF0 survey contour", `${f1(s.damagedArea / 1e6)} km² (${f1(s.damagedArea / (M_PER_MI * M_PER_MI))} mi²)`],
     ["Area of the EF0 true-wind swath", `${f1(s.trueArea / 1e6)} km² (${f1(s.trueArea / (M_PER_MI * M_PER_MI))} mi²)`],
   ];

@@ -4,6 +4,7 @@
  *   sheets & rods: C_D·A = 0.7·L·W; sheets also C_L·A = 0.2·L·W; compact: C_D·A = 0.8·L·W.
  */
 import type { Part } from "./buildings";
+import { CEILING_AREAL } from "./structure";
 
 export type DebrisFamily = "sheet" | "rod" | "compact";
 
@@ -80,6 +81,11 @@ export const DEBRIS_KINDS = {
    *  the tree; drawn by the tree layer). Length, crown width, stem diameter. */
   treeTop: compact("Tree top", 8, 8, 0.3, 600),
   fallenTree: compact("Fallen tree", 14, 10, 0.45, 1500),
+  // Light debris (Spec 04 v3.2): tracers from the house to wherever they end up.
+  /** A letter sheet: 0.28 × 0.22 m, 80 g/m² (5 g); falls at ~1.4 m/s. */
+  paper: sheet("Paper", 0.28, 0.22, 0.0001, 0.005),
+  /** A tuft of fiberglass insulation: 5 × 5 × 4 cm at 10 kg/m³ (1 g); falls at ~2.9 m/s. */
+  insulation: compact("Insulation", 0.05, 0.05, 0.04, 0.001),
 } as const satisfies Record<string, DebrisKindDef>;
 
 export type DebrisKind = keyof typeof DEBRIS_KINDS;
@@ -174,6 +180,80 @@ export const DEBRIS = {
 } as const;
 
 /**
+ * Spec 04 v3.0–v3.1: lofted debris aloft. `cap`: the aloft pool's size (pieces); `stepS`: its step
+ * (s; a tracer's step in winds that vary over hundreds of metres); `rejoinRmax`: within this many
+ * core radii of the tornado a piece below the cloud base rejoins the active pool at once (the
+ * tornado's reach for debris, as `DEBRIS.settleRangeRmax`); `rejoinHeight`: anywhere else it
+ * rejoins within this height of the ground (m), above rooftops and trees, where it can hit things.
+ */
+export const ALOFT = {
+  cap: 4000,
+  stepS: 0.1,
+  rejoinRmax: 3,
+  rejoinHeight: 30,
+} as const;
+
+/** Light debris (Spec 04 v3.2): paper and insulation, tracers from the house on. */
+export type LightKind = "paper" | "insulation";
+export const LIGHT_KINDS: ReadonlySet<DebrisKind> = new Set(["paper", "insulation"]);
+export const LIGHT = {
+  /** Light pieces the tracer pool holds besides ALOFT.cap lofted ones. */
+  cap: 4000,
+  /** Mass one tracer carries (kg): a destroyed house emits ~5 insulation and ~3 paper tracers. */
+  quantum: { insulation: 100, paper: 10 } as Record<LightKind, number>,
+  /** Attic insulation over the ceiling (kg/m² of floor): Spec 09's ceiling load (R-38 blown
+   *  fiberglass, ~0.34 m at ~10 kg/m³). */
+  attic: CEILING_AREAL,
+  /** Wall batts (kg/m² of wall): R-13 fiberglass, 89 mm at ~10 kg/m³, ~90% of the wall's area. */
+  wall: 0.85,
+  /** A house's loose paper (kg/m² of floor): mail, documents, magazines, photographs, packaging;
+   *  ~25 kg in a 170 m² house (engineering estimate). */
+  paper: 0.15,
+  /** Depth of floor behind a failed wall panel whose paper it releases (m). */
+  paperDepth: 3,
+  /** Emitted this far outside the opening (m). */
+  offset: 0.5,
+  /** The falling-speed factor's range (log-uniform): flat to crumpled, small to large. */
+  fall: [0.7, 1.5] as const,
+  /** Midpoint steps within this many R_max of the tornado (an Euler step spirals outward). */
+  midpointReach: 8,
+  /** The vertical turbulence's spread, σ_w/u* (Spec 04 v3.4): the neutral surface layer's
+   *  (Panofsky & Dutton 1984). */
+  sigmaW: 1.25,
+  /** A light piece rides this far above the ground or slab it moves along (m). */
+  ride: 0.05,
+  /** Under this wind at a light piece on the ground beyond 3·R_max it rests at once (m/s). */
+  pickup: 3,
+  /** Below this height a step is checked against houses (m; the tallest roof is lower). */
+  houseTop: 15,
+  /** A piece held at a surface sits this far off it, on the side it came from (m). */
+  standoff: 0.02,
+  /** Light pieces' ids start here (the other pieces' ids never reach it; Int32 for the mirror). */
+  id0: 1_000_000_000,
+} as const;
+
+/** Rain on paper and insulation (Spec 04 v3.3). */
+export const WET = {
+  /** The WSR-88D's convective Z–R relation, Z = a·R^b (mm⁶/m³, mm/h), and its hail cap (dBZ):
+   *  Fulton et al. 1998. */
+  zr: { a: 300, b: 1.4, capDbz: 53 },
+  /** Marshall–Palmer drop sizes, Λ = lambda·R^exp (mm⁻¹, R in mm/h), with Atlas et al. (1973)'s
+   *  fall speeds v(D) = a − b·exp(−c·D) (m/s, D in mm): the mass-weighted fall speed. */
+  mp: { lambda: 4.1, exp: -0.21 },
+  atlas: { a: 9.65, b: 10.3, c: 0.6 },
+  /** The 0 °C level above the ground (m): a typical Plains supercell sounding's, 3.5–4.5 km. */
+  meltingLevel: 4000,
+  /** Water each kind holds at most, × its own mass: paper in its fibres' walls, pores and faces;
+   *  fiberglass as films between the fibres, ~1% of a tuft's volume (engineering estimates). */
+  capacity: { paper: 1, insulation: 1 } as Record<LightKind, number>,
+  /** Of the capacity, bound in the fibres' walls (× its mass): paper's fibre-saturation point;
+   *  glass doesn't absorb. Bound water barely changes the permittivity (Spec 20 v1.8). */
+  bound: { paper: 0.3, insulation: 0 } as Record<LightKind, number>,
+  /** Liquid water's density (kg/m³). */
+  rhoWater: 1000,
+} as const;
+
+/**
  * Drag on a piece lying or sliding on the ground (Spec 04 v1.8): blunt-body C_D on the area its
  * box shows the flow, plus skin friction on its top face (flat plate along the flow).
  */
@@ -204,6 +284,8 @@ export const TURBULENCE = {
 export const SETTLED_COPIES_MAX = 1;
 
 export const DEBRIS_COLORS: Partial<Record<DebrisKind, number>> = {
+  paper: 0xf1eee4,
+  insulation: 0xe9a3b0,
   osb: 0xb8935a,
   garagePanel: 0xe6e2da,
   rafter: 0xc9a36b,

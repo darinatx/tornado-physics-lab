@@ -111,7 +111,7 @@ function componentLook(sim: Sim, i: number): Omit<HouseLook, "id" | "cls" | "pea
   const failed = sim.debris.massBySource.get(b.id) ?? 0;
   let near = standing;
   for (const p of [...sim.debris.settled, ...sim.debris.pieces]) {
-    if (p.hidden || p.sourceId !== b.id) continue;
+    if (p.hidden || p.light || p.sourceId !== b.id) continue;
     if (nearFootprint(b, p.pos.x, p.pos.z, 5)) near += p.def.mass * p.represents;
   }
   return { dod: b.dod, wall: wallUp / wallTotal, roof: roofUp / roofTotal, near: near / Math.max(standing + failed, 1e-9) };

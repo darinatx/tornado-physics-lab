@@ -200,6 +200,11 @@ export function precipGrid(s: StormState, t: number, out: Float32Array, slot?: F
   }
 }
 
+/** The radar's reflectivity (dBZ) for the precipitation echo P (Spec 20): -10 with none. */
+export function echoDbz(P: number): number {
+  return P > 0 ? 8 + 62 * (1 - Math.exp(-1.5 * P)) : -10;
+}
+
 export function sampleGrid(g: Float32Array, x: number, y: number): number {
   const { x0, y0, size, n } = PGRID;
   const fx = ((x - x0) / size) * n - 0.5;

@@ -5,11 +5,26 @@ import { DAMAGE_STEP_INTERVAL } from "../config/buildings";
 import { SIM_DEFAULTS } from "../config/sim";
 import { lifecycle, lifetime } from "../core/wind/lifecycle";
 import type { Vec2 } from "../core/math/vec";
+import type { TornadoState } from "../core/wind/types";
+import { driftTotal, driftVelocity, stormLife } from "../core/storm/steering";
+import { growthSimple, LCS } from "../core/storm/lifecycle";
+import { PRESETS as STORM_PRESETS } from "../core/storm/structure";
+import { stormAt } from "../core/storm/state";
+import { buildSurfaceGrid, groundCold, makeStormSurface, SurfaceSender, type GroundCold, type SurfaceGrid } from "../core/storm/surface";
+import { STORM_ALOFT, STORM_SURFACE } from "../config/storm";
+import { STORM_MOTION } from "../core/storm/structure";
+import type { AloftStorm } from "../core/storm/aloft";
+import { twoCellBlend } from "../core/wind/windField";
+import { stormFrameAngle, worldToStormKm } from "./stormFrame";
 import { createRng } from "./rng";
+import { orbitRate, seedSubvortices, subvortexState, vortexCount, widthSwirl } from "../core/wind/subvortex";
+
+/** The suction vortices' own RNG stream (Spec 01 v3.0): seed ^ this. */
+const SUBVORTEX_STREAM = 0x5b7e1d29;
 import { createWorld } from "./world";
 import { DebrisField } from "../core/debris/field";
 import type { PastStep } from "../core/debris/field";
-import { DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY } from "../config/debris";
+import { ALOFT, DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY } from "../config/debris";
 import type { World } from "./world";
 import { defaultParams } from "./types";
 import type { SimConfig, SimFrame, SimSnapshot, TornadoParams } from "./types";
@@ -35,7 +50,7 @@ import type { PlaneId } from "../core/impact/envelope";
 import { resolveImpact } from "../core/impact/impact";
 import { townState } from "./townColliders";
 import { tunnelState } from "./tunnelFlow";
-import { pressureDeficit } from "../core/wind/pressure";
+import { pressureAt } from "../core/wind/pressure";
 import type { TownState } from "./townColliders";
 import { TERRAIN } from "../config/terrain";
 import { CITY } from "./city";
@@ -88,8 +103,11 @@ export interface Sim {
   /** Debris pool (read-only for callers). */
   readonly debris: Pick<
     DebrisField,
-    "pieces" | "stats" | "cap" | "settled" | "settledDropped" | "settledVersion" | "massSpawned" | "massLofted" | "massSkipped" | "massSwept" | "massLeftMap" | "massBySource"
+    "pieces" | "stats" | "cap" | "settled" | "settledDropped" | "settledVersion" | "massSpawned" | "massLofted" | "massSkipped" | "massSwept" | "massLeftMap" | "massBySource" | "aloft" | "massAloft" | "massReturned" | "massOffMapAloft" | "massUntracked"
+    | "massLight" | "massLightSpawned" | "massLightLofted" | "massLightRested" | "massLightOffMap" | "massLightUntracked"
   >;
+  /** Spec 04 v3.0: bumped each time the aloft pool steps (the mirror sends it then). */
+  readonly aloftVersion: number;
 }
 
 const DEG = Math.PI / 180;
@@ -119,6 +137,8 @@ export function createSim(
   const trackEvery = Math.max(1, Math.round(TRACK.updateInterval / dt));
   const heavyTerrain = new TerrainSender();
   const detailTerrain = new TerrainSender();
+  const heavySurface = new SurfaceSender();
+  const detailSurface = new SurfaceSender();
   const roughnessEvery = Math.max(1, Math.round(TERRAIN.updateInterval / dt));
   function terrainNow(): Terrain {
     if (config.terrainAt) return config.terrainAt(stepCount * dt);
@@ -170,6 +190,7 @@ export function createSim(
           }
           heavySent = world.buildings.map(() => 0);
           heavyTerrain.reset();
+          heavySurface.reset();
         }
         const key = heavyKey++;
         heavyPieces.set(key, p);
@@ -197,7 +218,7 @@ export function createSim(
         }
       }
     });
-    heavy.post({ n: heavyN++, tornado: pre.tornado, terrain: heavyTerrain.pack(pre.terrain), time: pre.time, takes: heavyTakes, town });
+    heavy.post({ n: heavyN++, tornado: heavySurface.pack(pre.tornado), terrain: heavyTerrain.pack(pre.terrain), time: pre.time, takes: heavyTakes, town });
     heavyTakes = [];
   }
 
@@ -283,6 +304,12 @@ export function createSim(
     debrisGone: (...a) => {
       for (const o of observers) o.debrisGone?.(...a);
     },
+    debrisAloft: (...a) => {
+      for (const o of observers) o.debrisAloft?.(...a);
+    },
+    debrisLight: (...a) => {
+      for (const o of observers) o.debrisLight?.(...a);
+    },
     step: () => {
       for (const o of observers) o.step?.();
     },
@@ -297,6 +324,83 @@ export function createSim(
   let stepCount = 0;
   let headingDeg = params.heading;
   let center: Vec2 = { x: 0, z: 0 };
+  /** Spec 11 v2.0 (SIM-15): on the storm's track, the mesocyclone's ground position and the
+   *  tornado's offset from it (center = meso + offset). */
+  const stormTrack = config.track === "storm" && !config.tunnel;
+  let meso: Vec2 = { x: 0, z: 0 };
+  let offset: Vec2 = { x: 0, z: 0 };
+  /** Spec 11 v2.0: the storm's ground wind (rebuilt every STORM_SURFACE.rebuildS of sim time). */
+  const stormWinds = !!config.stormWinds && !config.tunnel;
+  /** Spec 01 v3.0: the suction vortices' seeded phases (their own stream, so no other draw moves)
+   *  and their orbit, ∫Ω dt since the run began (rad). */
+  const multiVortex = !!config.multiVortex && !config.tunnel;
+  /** Spec 04 v3.0 (Spec 08 v1.15): lofted debris carried by the storm; off, it leaves as v2's. */
+  const lofting = !!config.lofting && !config.tunnel;
+  /** The aloft pool's step, in debris steps (0.1 s), and how many debris steps have run. */
+  const aloftEvery = Math.max(1, Math.round(ALOFT.stepS / (dt * DEBRIS.stepInterval)));
+  let debrisSteps = 0;
+  let aloftVersion = 0;
+  let subSeed = seedSubvortices(createRng(seed ^ SUBVORTEX_STREAM));
+  let orbit = 0;
+  const surfaceEvery = Math.max(1, Math.round(STORM_SURFACE.rebuildS / dt));
+  let surface: SurfaceGrid | null = null;
+  let groundColdNow: GroundCold | null = null;
+  const coldEvery = Math.max(1, Math.round(STORM_SURFACE.coldRebuildS / dt));
+  /** The storm frame now: its angle, the mesocyclone (world m) and the storm's state. */
+  function stormFrameNow(t: number, vel: Vec2) {
+    const life = stormLife(t, params);
+    const g = growthSimple(LCS.torStart + t / 60, lifetime(params) / 60, life);
+    const preset = STORM_PRESETS[params.stormType === "off" ? "Classic" : params.stormType];
+    const d = headingDir(headingDeg);
+    const sv = stormTrack ? stormVel() : Math.hypot(vel.x, vel.z) > 0.5 ? vel : d;
+    const angle = stormFrameAngle(sv);
+    const torKm = stormTrack ? worldToStormKm(offset.x, offset.z, angle) : undefined;
+    const { st, pm } = stormAt(g, life, preset, params.cloudBase / 1000, params.rMax, torKm);
+    let m = meso;
+    if (!stormTrack) {
+      // a straight track: the storm placed round the tornado as v1.x drew it (the tornado at torPos)
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      const [e, n] = st.torPos;
+      m = { x: center.x - (c * e + s * n) * 1000, z: center.z - (s * e - c * n) * 1000 };
+    }
+    return { st, angle, meso: m, g, pm };
+  }
+
+  /** Spec 11 v2.3: the storm and its tornado as the winds aloft need them, now. */
+  /** The storm aloft at time t (Spec 11 v2.3), for the aloft pool; zb is the cloud base the debris
+   *  step lofted at. */
+  function aloftStorm(t: number, s: TornadoState, zb: number): AloftStorm {
+    const f = stormFrameNow(t, s.velocity);
+    const sv = stormVel();
+    const on = params.stormType !== "off";
+    return {
+      mx: f.meso.x,
+      mz: f.meso.z,
+      c: Math.cos(f.angle),
+      s: Math.sin(f.angle),
+      vx: sv.x,
+      vz: sv.z,
+      k: Math.hypot(sv.x, sv.z) / Math.hypot(STORM_MOTION[0], STORM_MOTION[1]),
+      meso: on ? STORM_ALOFT.mesoV * f.g.spin : 0,
+      wu: on ? STORM_ALOFT.updraftW * f.g.updraft : 0,
+      ru: STORM_ALOFT.updraftR * f.pm.towerScale,
+      ue: f.st.sk.updraft[0] * 1000,
+      un: f.st.sk.updraft[1] * 1000,
+      te: f.st.sk.tilt[0],
+      tn: f.st.sk.tilt[1],
+      zb,
+      tx: s.center.x,
+      tz: s.center.z,
+      tvx: s.velocity.x,
+      tvz: s.velocity.z,
+      rMax: s.rMax,
+      wCore: s.updraftMax * (1 - Math.exp(-zb / s.inflowDepth)),
+      b: twoCellBlend(s),
+      // the rain (Spec 04 v3.3): the storm's low-level echo, as the cold pool samples it
+      ...(on && groundColdNow ? { rain: groundColdNow } : {}),
+    };
+  }
   let acc = 0;
   let timeScale = 1;
   let stopped = false;
@@ -391,7 +495,7 @@ export function createSim(
     postedAt.delete(detailN - 4 * maxLead - 8);
     const trees = detailTrees;
     detailTrees = [];
-    detail.post({ n: detailN++, tornado: pre.tornado, terrain: detailTerrain.pack(pre.terrain), enter, exit: ops.exit, town, debrisHits, ...(launches?.length ? { launches } : {}), ...(trees.length ? { trees } : {}), ...(config.inspect?.length ? { inspect: config.inspect } : {}) });
+    detail.post({ n: detailN++, tornado: detailSurface.pack(pre.tornado), terrain: detailTerrain.pack(pre.terrain), enter, exit: ops.exit, town, debrisHits, ...(launches?.length ? { launches } : {}), ...(trees.length ? { trees } : {}), ...(config.inspect?.length ? { inspect: config.inspect } : {}) });
   }
 
   /**
@@ -502,18 +606,66 @@ export function createSim(
     // Center the full path on the origin so the whole lifecycle stays on the map.
     const d = headingDir(headingDeg);
     const half = (lifetime(params) * params.translationSpeed) / 2;
+    if (stormTrack) {
+      // the storm's track: its straight run plus the occlusion's left turn (Spec 11 v2.0)
+      const drift = driftTotal(params, d, params.translationSpeed);
+      return { x: -d.x * half - drift.x / 2, z: -d.z * half - drift.z / 2 };
+    }
     return { x: -d.x * half, z: -d.z * half };
+  }
+
+  /** Spec 11 v2.0: rebuild the storm's ground-wind grid for the storm now (version: whole seconds). */
+  function rebuildSurface(): void {
+    if (params.stormType === "off") {
+      surface = null;
+      return;
+    }
+    const t = stepCount * dt;
+    const d = headingDir(headingDeg);
+    const sv = stormVel();
+    const vel = stormTrack ? (() => { const dv = driftVelocity(t, params, d, params.translationSpeed); return { x: sv.x + dv.x, z: sv.z + dv.z }; })() : sv;
+    const f = stormFrameNow(t, vel);
+    if (!groundColdNow || stepCount % coldEvery === 0) groundColdNow = groundCold(f.st, t);
+    // nearMax over 10·R_max (Spec 16 v1.13: the swath's bound), at the peak R_max: conservative
+    surface = buildSurfaceGrid(f.st, t, Math.floor(t / STORM_SURFACE.rebuildS + 1e-9), (10 * params.rMax) / 1000, groundColdNow);
+  }
+
+  /** The storm's ground velocity (m/s): the Direction setting at the preset's speed. */
+  function stormVel(): Vec2 {
+    const d = headingDir(headingDeg);
+    return { x: d.x * params.translationSpeed, z: d.z * params.translationSpeed };
   }
 
   function makeSnapshot(): SimSnapshot {
     const t = stepCount * dt;
     const lc = lifecycle(t, params);
     const d = headingDir(headingDeg);
+    // On the storm's track the tornado moves with the storm plus the occlusion drift (Spec 11 v2.0).
+    const sv = stormVel();
+    const drift = stormTrack ? driftVelocity(t, params, d, params.translationSpeed) : { x: 0, z: 0 };
+    const vel = stormTrack ? { x: sv.x + drift.x, z: sv.z + drift.z } : sv;
+    // Spec 11 v2.0: the storm's ground wind, at the storm's position now
+    let storm: TornadoState["storm"];
+    if (stormWinds && surface && params.stormType !== "off") {
+      const f = stormFrameNow(t, vel);
+      storm = Object.freeze(makeStormSurface(surface, f.meso.x, f.meso.z, Math.cos(f.angle), Math.sin(f.angle)));
+    }
+    // Spec 01 v3.0: N from the peak swirl (the settings' V_peak at the mature R_max), m from now
+    const sub = multiVortex
+      ? subvortexState(
+          { vMax: lc.vMax, rMax: lc.rMax, updraftMax: params.updraftMax, inflowDepth: params.inflowDepth, rotation: params.rotation, alpha: params.alpha, outerReach: params.outerReach },
+          vortexCount(widthSwirl({ vMax: params.vPeak, rMax: params.rMax, updraftMax: params.updraftMax, inflowDepth: params.inflowDepth })),
+          orbit,
+          subSeed,
+        )
+      : undefined;
     const tornado = config.tunnel
       ? tunnelState(config.tunnel(t), params)
       : Object.freeze({
+          ...(storm ? { storm } : {}),
+          ...(sub ? { subvortices: Object.freeze(sub) } : {}),
           center: Object.freeze({ x: center.x, z: center.z }),
-          velocity: Object.freeze({ x: d.x * params.translationSpeed, z: d.z * params.translationSpeed }),
+          velocity: Object.freeze(vel),
           vMax: lc.vMax,
           rMax: lc.rMax,
           alpha: params.alpha,
@@ -538,6 +690,7 @@ export function createSim(
       damageHistogram: Object.freeze([...world.histogram]),
       debris: Object.freeze({ ...debris.stats }),
       tornado,
+      ...(stormTrack ? { storm: Object.freeze({ meso: Object.freeze({ ...meso }), vel: Object.freeze(sv), offset: Object.freeze({ ...offset }), life: stormLife(t, params) }) } : {}),
     });
   }
 
@@ -552,19 +705,33 @@ export function createSim(
   function step(): void {
     applyPending();
     const d = headingDir(headingDeg);
-    center = {
-      x: center.x + d.x * params.translationSpeed * dt,
-      z: center.z + d.z * params.translationSpeed * dt,
-    };
-    headingDeg += params.turnRate * dt;
+    if (stormTrack) {
+      // Spec 11 v2.0: the storm moves steadily; the tornado rides it, drifting rear-left in the
+      // occlusion (no turn rate: the curve comes from the storm).
+      const t0 = stepCount * dt;
+      const dv = driftVelocity(t0, params, d, params.translationSpeed);
+      meso = { x: meso.x + d.x * params.translationSpeed * dt, z: meso.z + d.z * params.translationSpeed * dt };
+      offset = { x: offset.x + dv.x * dt, z: offset.z + dv.z * dt };
+      center = { x: meso.x + offset.x, z: meso.z + offset.z };
+    } else {
+      center = {
+        x: center.x + d.x * params.translationSpeed * dt,
+        z: center.z + d.z * params.translationSpeed * dt,
+      };
+      headingDeg += params.turnRate * dt;
+    }
     stepCount++;
+    if (multiVortex) orbit += orbitRate(lifecycle(stepCount * dt, params)) * dt;
+    if (stormWinds && stepCount % surfaceEvery === 0) rebuildSurface();
     // Roughness follows the buildings as they fail, at fixed sim times (Spec 17).
     if (roughness && params.terrain === "auto" && stepCount % roughnessEvery === 0) roughness.update(world.buildings, track, world.trees?.specs, world.trees?.states);
     prev = curr;
     const pre = makeSnapshot();
     const damageStep = stepCount % DAMAGE_STEP_INTERVAL === 0;
     // Ground damage tracks (Spec 19), at fixed sim times.
-    if (stepCount % trackEvery === 0) track.update(trackEvery * dt, pre.tornado, pre.terrain, debris.pieces);
+    if (stepCount % trackEvery === 0) track.update(trackEvery * dt, pre.tornado, pre.terrain, debris.pieces, stepCount * dt);
+    // and, with suction vortices, round each one as it sweeps by (Spec 19 v1.1)
+    else if (multiVortex) track.updateVortices(dt, pre.tornado, pre.terrain, stepCount * dt);
     const T = config.timing;
     let t0 = T ? performance.now() : 0;
     if (stepCount % DETAIL.stepEvery === 0) detailStep(pre);
@@ -648,6 +815,12 @@ export function createSim(
       }
       const td = T ? performance.now() : 0;
       debris.step(dt * DEBRIS.stepInterval, pre.tornado, pre.terrain, damageStep, pre.time, pre.cloudBase, world);
+      // Spec 04 v3.0: the aloft pool, every 0.1 s, to the end of this debris step
+      if (lofting && ++debrisSteps % aloftEvery === 0) {
+        const ddt = dt * DEBRIS.stepInterval;
+        debris.stepAloft(aloftEvery * ddt, aloftStorm(pre.time, pre.tornado, pre.cloudBase), pre.tornado, pre.terrain, pre.time + ddt, world);
+        aloftVersion++;
+      }
       if (detail) {
         pastSteps.push({ step: stepCount, s: { tornado: pre.tornado, time: pre.time, cloudBase: pre.cloudBase } });
         if (pastSteps.length > 2 * maxLead + 8) pastSteps.shift();
@@ -690,6 +863,15 @@ export function createSim(
     debris.onGone = (p, why) => {
       if (observers.size) taps.debrisGone?.(p, why, stepCount * dt);
     };
+    debris.aloftOn = lofting;
+    debris.onAloft = (p, why) => {
+      if (observers.size) taps.debrisAloft?.(p, why, stepCount * dt);
+    };
+    debris.onLight = (p, why) => {
+      if (observers.size) taps.debrisLight?.(p, why, stepCount * dt);
+    };
+    debrisSteps = 0;
+    aloftVersion++;
     zone = new ZoneSelector(config.detailHouses, fixedZone, config.detailPinned);
     settling.clear();
     detailView.clear();
@@ -700,6 +882,8 @@ export function createSim(
     postedAt.clear();
     pastSteps.length = 0;
     hitRng = createRng(currentSeed ^ 0x2c1b3c6d);
+    subSeed = seedSubvortices(createRng(currentSeed ^ SUBVORTEX_STREAM));
+    orbit = 0;
     detailN = 0;
     detailTrees = [];
     detailTreePieces.clear();
@@ -713,13 +897,20 @@ export function createSim(
     stopped = false;
     headingDeg = params.heading;
     center = startPosition();
+    meso = { ...center };
+    offset = { x: 0, z: 0 };
+    surface = null;
+    groundColdNow = null;
+    heavySurface.reset();
+    detailSurface.reset();
+    if (stormWinds) rebuildSurface();
     curr = makeSnapshot();
     prev = curr;
     // Houses have stood in the far field while the storm built up: inside pressure starts equal
     // to outside (as a detailed house entering the zone does, Spec 09). Only a tornado that
     // starts at full strength (the lab's mature pass) has a deficit at time 0.
     if (!config.tunnel)
-      for (const b of world.buildings) b.deficitIn = pressureDeficit(Math.hypot(b.x - curr.tornado.center.x, b.z - curr.tornado.center.z), curr.tornado);
+      for (const b of world.buildings) b.deficitIn = pressureAt(b.x, b.z, curr.tornado);
   }
 
   reset();
@@ -804,6 +995,9 @@ export function createSim(
     _heavy: () => (heavy as { engine?: { debris: HeavyDebris } } | null)?.engine?.debris ?? null,
     get debris() {
       return debris;
+    },
+    get aloftVersion() {
+      return aloftVersion;
     },
     dispose() {
       heavy?.dispose();

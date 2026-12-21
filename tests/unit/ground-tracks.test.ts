@@ -3,6 +3,7 @@
  * calibration (TERR-19) is in tests/validation/ground-tracks.test.ts.
  */
 import { describe, expect, test } from "vitest";
+import * as THREE from "three";
 import { TRACK } from "../../src/config/terrain";
 import { z0At, isField } from "../../src/core/terrain/roughness";
 import type { RoughnessField } from "../../src/core/terrain/roughness";
@@ -11,7 +12,8 @@ import { windAt } from "../../src/core/wind/windField";
 import { GroundTrack, TRACK_STATE, scourRate, stateFor } from "../../src/sim/groundTrack";
 import { createSim } from "../../src/sim/loop";
 import type { TornadoParams } from "../../src/sim/types";
-import { trackTexels, TRACK_COLOR } from "../../src/render/groundTrackLayer";
+import { peakTexels, peakWindAlpha, peakWindColor, PEAK_WIND_SCALE, soilShade, trackTexels, TrackLayer, TRACK_COLOR, SCOUR_STRIPPED } from "../../src/render/groundTrackLayer";
+import { PEAK_LEGEND_MARKS } from "../../src/ui/peakWindLegend";
 import { hspeed } from "../helpers";
 
 const FARM = { base: "farmland" as const, rects: [] };
@@ -45,6 +47,92 @@ describe("Spec 19 — ground damage tracks", () => {
     expect(pass({ vPeak: 5, rMax: 60, translationSpeed: 5 }, 50).snapshot.groundTrack.list.length).toBe(0);
   }, 120000);
 
+  test("TERR-15: with suction vortices (Spec 01 v3.1) no 2 m wind beyond the active radius reaches the lowest threshold", async () => {
+    const { subvortexState } = await import("../../src/core/wind/subvortex");
+    const { baseState } = await import("../helpers");
+    const umin = Math.min(TRACK.cropLodge, TRACK.lawnFlatten) * (1 - TRACK.variation.plants);
+    let near = 0;
+    // a still core (the carried wind otherwise sets the reach far out), weak enough that only
+    // the vortices reach the threshold, or barely more
+    for (const [vMax, rMax] of [[15, 100], [16, 200], [17, 400], [18, 150], [20, 250]] as const)
+      for (let N = 2; N <= 6; N += 2)
+        for (const orbit of [0, 0.7, 2.9]) {
+          const seed = { phase: 0.2 * N, period: new Float64Array(6).fill(1), strengthPhase: new Float64Array(6).fill(Math.PI / 2) };
+          const s0 = baseState({ vMax, rMax });
+          const sv = subvortexState({ ...s0, updraftMax: 3, inflowDepth: 20 }, N, orbit, seed)!;
+          expect(sv.count).toBe(N);
+          const s = { ...s0, subvortices: { ...sv, weight: 1 } };
+          const R = GroundTrack.activeRadius(s);
+          if (R > 0 && R < sv.orbitRadius + 4 * sv.coreRadius && GroundTrack.activeRadius(s0) === 0) near++;
+          const from = R > 0 ? R : 0;
+          for (let r = from; r <= Math.max(from, sv.orbitRadius + 5 * sv.coreRadius); r += 2)
+            for (let k = 0; k < 360; k++) {
+              const a = (2 * Math.PI * k) / 360;
+              expect(hspeed(windAt({ x: r * Math.cos(a), y: TRACK.sampleHeight, z: r * Math.sin(a) }, s, "open")), `V ${vMax} R ${rMax} N ${N} r ${r}`).toBeLessThan(umin);
+            }
+        }
+    // some reach the threshold only in the vortices' band
+    expect(near).toBeGreaterThan(5);
+  }, 120_000);
+
+  test("TERR-26: with suction vortices each cell's peak and dose follow the lattice wind of every step (peak within 2 %, dose within 10 %)", () => {
+    const params = { tUp: 0, tMature: 900, tRope: 0, heading: 0, turnRate: 0, vPeak: 52, rMax: 300, updraftMax: 30, translationSpeed: 15 };
+    const sim = createSim({ buildings: false, cover: FARM, start: { x: -15 * 30, z: 0 }, multiVortex: true }, 3, params);
+    const L = TRACK.lattice;
+    // two columns of cells across the path (x = 1 and 9 m), between lattice columns
+    const xs = [1, 9];
+    const zs: number[] = [];
+    for (let z = -419; z < 420; z += 2) zs.push(z);
+    const peak = new Map<string, number>();
+    const dose = new Map<string, number>();
+    const umin = Math.min(TRACK.cropLodge, TRACK.lawnFlatten);
+    while (sim.time < 30 + 450 / 15) {
+      sim.advance(sim.dt);
+      const s = sim.snapshot.tornado;
+      const terrain = sim.snapshot.terrain;
+      if (!s.subvortices) continue;
+      const lat = new Map<string, { x: number; z: number }>();
+      const w = (i: number, j: number) => {
+        const k = `${i},${j}`;
+        let v = lat.get(k);
+        if (!v) lat.set(k, (v = windAt({ x: i * L, y: TRACK.sampleHeight, z: j * L }, s, terrain)));
+        return v;
+      };
+      for (const x of xs)
+        for (const z of zs) {
+          const i = Math.floor(x / L);
+          const j = Math.floor(z / L);
+          const tx = (x - i * L) / L;
+          const tz = (z - j * L) / L;
+          const a = w(i, j), b = w(i + 1, j), c = w(i, j + 1), d = w(i + 1, j + 1);
+          const wx = (1 - tz) * ((1 - tx) * a.x + tx * b.x) + tz * ((1 - tx) * c.x + tx * d.x);
+          const wz = (1 - tz) * ((1 - tx) * a.z + tx * b.z) + tz * ((1 - tx) * c.z + tx * d.z);
+          const sp = Math.hypot(wx, wz);
+          const k = `${x},${z}`;
+          if (sp > (peak.get(k) ?? 0)) peak.set(k, sp);
+          if (sp >= umin) dose.set(k, (dose.get(k) ?? 0) + scourRate(sp, 0) * sim.dt);
+        }
+    }
+    const tr = sim.snapshot.groundTrack;
+    let compared = 0;
+    let worstPeak = 0;
+    let doseRef = 0;
+    let doseGot = 0;
+    for (const [k, truth] of peak) {
+      if (truth < umin * 1.05) continue;
+      const [x, z] = k.split(",").map(Number) as [number, number];
+      const c = tr.cellAt(x, z)!;
+      worstPeak = Math.max(worstPeak, Math.abs(c.peak - truth) / truth);
+      doseRef += dose.get(k) ?? 0;
+      doseGot += c.dose;
+      compared++;
+    }
+    expect(compared).toBeGreaterThan(300);
+    // 1.0 % measured; 3.8 % without the vortex passes
+    expect(worstPeak).toBeLessThan(0.02);
+    expect(Math.abs(doseGot / doseRef - 1)).toBeLessThan(0.1);
+  }, 120_000);
+
   test("TERR-16: each cell lies in its peak wind's direction; lodged rows converge on one line near the centre", () => {
     const sim = pass({ vPeak: 34, rMax: 60, translationSpeed: 12 }, 300);
     const tr = sim.snapshot.groundTrack;
@@ -71,7 +159,7 @@ describe("Spec 19 — ground damage tracks", () => {
     expect(cell.peak).toBeGreaterThan(TRACK.cropLodge);
   }, 120000);
 
-  test("TERR-17: crops lodge below the lawn's threshold; a weak (EF1) pass lodges in patches, mostly on one side", () => {
+  test("TERR-17: crops lodge below the lawn's threshold; a weak (EF1) pass lodges in patches, mostly on one side (1.5×, v1.4)", () => {
     expect(TRACK.cropLodge).toBeLessThan(TRACK.lawnFlatten);
     expect(stateFor(0, TRACK.cropLodge + 1, 0)).toBe(TRACK_STATE.lodged);
     expect(stateFor(1, TRACK.cropLodge + 1, 0)).toBe(TRACK_STATE.standing);
@@ -86,7 +174,7 @@ describe("Spec 19 — ground damage tracks", () => {
     }
     expect(north + south).toBeGreaterThan(0);
     expect(north + south).toBeLessThan(cells * 0.6); // patchy, not the whole width
-    expect(Math.max(north, south)).toBeGreaterThanOrEqual(2 * Math.min(north, south));
+    expect(Math.max(north, south)).toBeGreaterThanOrEqual(1.5 * Math.min(north, south));
   }, 120000);
 
   test("TERR-18: scouring grows with duration and debris; none below the onset", () => {
@@ -200,6 +288,133 @@ describe("Spec 19 — ground damage tracks", () => {
     while (sim.time < t0 + 20) sim.advance(1 / 30);
     for (const [x, v] of before) expect([...x.state, ...x.mark].join(",")).toBe(v);
   }, 120000);
+
+  test("TERR-23: past the stripped dose the soil darkens with the dose up to the bare dose, so a suction vortex's loop draws darker (v1.2)", () => {
+    const D = TRACK.dose;
+    // one cell with the given dose, peak, strengths and cover, as the track stores it
+    const cell = (dose: number, ks: number, peak = 60, kv = 1, cover = 0) =>
+      ({ ti: 0, tj: 0, peak: new Float32Array([peak]), dir: new Uint8Array([0]), dose: new Float32Array([dose]), state: new Uint8Array([5]), mark: new Uint8Array([0]), cover: new Uint8Array([cover]), blockMin: new Float32Array(64), kv: new Float32Array([kv]), ks: new Float32Array([ks]), version: 0 }) as unknown as Parameters<typeof trackTexels>[0];
+    const shade = (dose: number, ks: number) => soilShade(trackTexels(cell(dose, ks))[3]! / 255);
+    const sm = (a: number, b: number, x: number) => {
+      const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    for (const ks of [0.8, 1, 1.2]) {
+      let prev = -1;
+      for (let lnD = Math.log(0.05); lnD < Math.log(20); lnD += 0.02) {
+        const dose = Math.exp(lnD);
+        const { soil, dark } = shade(dose, ks);
+        // the soil showing is v1.1's (to the texel's 8 bits)
+        expect(Math.abs(soil - sm(Math.log(0.25 * D.thinned * ks), Math.log(D.bare * ks), lnD))).toBeLessThan(0.012);
+        // no darkening up to the stripped dose, the most from the bare dose, steady between
+        if (dose <= D.stripped * ks) expect(dark).toBeLessThan(0.002);
+        if (dose >= D.bare * ks) expect(dark).toBeCloseTo(TRACK_COLOR.scourDark, 9);
+        expect(dark).toBeGreaterThanOrEqual(prev - 1e-9);
+        prev = dark;
+      }
+    }
+    // the loop an EF4's suction vortex scoured across its path (measured: dose 3.8 against 2.8
+    // beside it) draws at least 8% darker
+    expect((1 - shade(3.8, 1).dark) / (1 - shade(2.8, 1).dark)).toBeLessThan(0.92);
+    // no darkening where only vegetation is gone
+    expect(shade(0, 1)).toEqual({ soil: 0, dark: 0 });
+    // the shader draws the same: its stripped point and darkening are these
+    expect(TrackLayer.glslHead).toContain(`smoothstep(${SCOUR_STRIPPED.toFixed(4)}, 1.0, t.a)`);
+    expect(TrackLayer.glslHead).toContain(`${TRACK_COLOR.scourDark.toFixed(3)} *`);
+  });
+
+  test("TERR-27: the peak-wind layer colours each cell by its stored peak on a fixed scale, starts off, reads the track only, and shows a suction vortex's loop (v1.3)", async () => {
+    const { DEFAULT_PANEL_STATE } = await import("../../src/ui/panelDefaults");
+    expect(DEFAULT_PANEL_STATE.peakWind).toBe(false);
+    // a tile whose cells hold these peaks (the rest 0: no wind recorded)
+    const peaks = [0, 9, 14, 17, 20, 35.3, 55, 64, 80, 101.9, 150];
+    const tile = {
+      ti: 0, tj: 0, peak: new Float32Array(1024), dir: new Uint8Array(1024), dose: new Float32Array(1024), state: new Uint8Array(1024),
+      mark: new Uint8Array(1024), cover: new Uint8Array(1024), blockMin: new Float32Array(64), kv: new Float32Array(1024).fill(1), ks: new Float32Array(1024).fill(1), version: 3,
+    } as unknown as Parameters<typeof peakTexels>[0];
+    peaks.forEach((v, i) => (tile.peak[i] = v));
+    const px = peakTexels(tile);
+    const decode = (b: number) => (b / 255) * PEAK_WIND_SCALE.encodeMax;
+    peaks.forEach((v, i) => expect(Math.abs(decode(px[i]!) - Math.min(v, PEAK_WIND_SCALE.encodeMax))).toBeLessThanOrEqual(0.2 + 1e-9));
+    expect(px[0]).toBe(0);
+    // the scale: fixed 20–80 m/s, rising in luminance from end to end, clamped outside
+    const { min, max } = PEAK_WIND_SCALE;
+    expect([min, max]).toEqual([20, 80]);
+    const lum = (v: number) => { const c = peakWindColor(v); return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; };
+    for (let v = min; v < max; v += 0.5) expect(lum(v + 0.5)).toBeGreaterThan(lum(v));
+    expect(peakWindColor(10).equals(peakWindColor(min))).toBe(true);
+    expect(peakWindColor(95).equals(peakWindColor(max))).toBe(true);
+    // fades out below 20 m/s, none by 14 m/s or with no recorded wind
+    expect(peakWindAlpha(0)).toBe(0);
+    expect(peakWindAlpha(14)).toBe(0);
+    expect(peakWindAlpha(min)).toBeCloseTo(PEAK_WIND_SCALE.opacity, 12);
+    expect(peakWindAlpha(70)).toBeCloseTo(PEAK_WIND_SCALE.opacity, 12);
+    for (let v = 14; v < min; v += 0.25) expect(peakWindAlpha(v + 0.25)).toBeGreaterThanOrEqual(peakWindAlpha(v));
+    // a suction vortex's loop in an EF4 path (64 m/s against 55 beside it) draws clearly apart
+    const a = peakWindColor(55), b = peakWindColor(64);
+    expect(Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b)).toBeGreaterThan(0.15);
+    // the layer reads the track only, and its atlas holds these bytes in the tile's row
+    const before = [...tile.peak, ...tile.dose, ...tile.state, ...tile.mark].join(",");
+    const layer = new TrackLayer();
+    layer.setPeakWind(true);
+    layer.sync({ list: [tile], version: 1 } as unknown as Parameters<TrackLayer["sync"]>[0]);
+    expect([...tile.peak, ...tile.dose, ...tile.state, ...tile.mark].join(",")).toBe(before);
+    expect(layer.uniforms.trackPeakOn.value).toBe(1);
+    const atlas = layer.uniforms.trackPeak.value.image.data as Uint8Array;
+    expect([...atlas.subarray(0, 1024)]).toEqual([...px]);
+    layer.setPeakWind(false);
+    expect(layer.uniforms.trackPeakOn.value).toBe(0);
+    // the shader draws the same scale, only while the layer is on
+    expect(TrackLayer.glslHead).toContain("uniform sampler2D trackPeak;");
+    expect(TrackLayer.glslHead).toContain("if (trackPeakOn > 0.5)");
+    for (const h of PEAK_WIND_SCALE.stops) expect(TrackLayer.glslHead).toContain(new THREE.Color(h).r.toFixed(4));
+    // the legend marks the four thresholds on the same scale
+    expect(PEAK_LEGEND_MARKS.map((m) => m.ms).sort((x, y) => x - y)).toEqual([TRACK.cropLodge, TRACK.lawnFlatten, TRACK.cropSnap, TRACK.scourOnset].sort((x, y) => x - y));
+    for (const m of PEAK_LEGEND_MARKS) expect(m.pos).toBeCloseTo(((m.ms - min) / (max - min)) * 100, 9);
+  });
+
+  test("TERR-28: the track's edge is the weakest plants' threshold: peaks kept down to crop lodging × 0.8, the weaker plants lodging below crop lodging (v1.4)", () => {
+    const umin = TRACK.cropLodge * (1 - TRACK.variation.plants);
+    const tr = pass({ vPeak: 34, rMax: 60, translationSpeed: 12 }, 200).snapshot.groundTrack;
+    let band = 0, lodged = 0, below = 0, wrong = 0;
+    for (const t of tr.list)
+      for (let c = 0; c < t.peak.length; c++) {
+        const pk = t.peak[c]!;
+        if (!(pk > 0)) continue;
+        if (pk < umin - 1e-9) below++;
+        if (pk >= TRACK.cropLodge) continue;
+        band++;
+        const isLodged = t.state[c]! >= TRACK_STATE.lodged;
+        if (isLodged) lodged++;
+        // the weaker plants, and only they, lodge below crop lodging
+        if (isLodged !== pk >= TRACK.cropLodge * t.kv[c]!) wrong++;
+      }
+    expect(below).toBe(0);
+    expect(band).toBeGreaterThan(1000);
+    expect(lodged).toBeGreaterThan(100);
+    expect(wrong).toBe(0);
+  }, 120000);
+
+  test("TERR-28: with a storm, no 2 m wind between the active radius and 10·R_max reaches crop lodging × 0.8 (v1.4)", async () => {
+    const { PRESETS } = await import("../../src/config/presets");
+    const umin = Math.min(TRACK.cropLodge, TRACK.lawnFlatten) * (1 - TRACK.variation.plants);
+    for (const id of ["ef2-cone", "ef3-strong", "ef4-wedge"]) {
+      const p = PRESETS.find((x) => x.id === id)!;
+      const sim = createSim({ buildings: false, track: "storm", stormWinds: true, multiVortex: true }, 1, p.params);
+      while (sim.time < sim.params.tUp + 60) sim.advance(0.25);
+      const s = sim.snapshot.tornado;
+      expect(s.storm, id).toBeTruthy();
+      const R = GroundTrack.activeRadius(s);
+      expect(R, id).toBeGreaterThan(0);
+      for (let r = R + 10; r <= 10 * s.rMax; r += 20)
+        for (let k = 0; k < 180; k++) {
+          const a = (2 * Math.PI * k) / 180;
+          const w = windAt({ x: s.center.x + r * Math.cos(a), y: TRACK.sampleHeight, z: s.center.z + r * Math.sin(a) }, s, "open");
+          expect(hspeed(w), `${id} r ${r} of active radius ${R.toFixed(0)}`).toBeLessThan(umin);
+        }
+      sim.dispose();
+    }
+  }, 300000);
 
   test("TERR-24: the track costs ≤ 3.5% of the physics step (EF4 town scene's window)", async () => {
     const { BENCH_SCENES, sceneStart } = await import("../../src/bench/bench");

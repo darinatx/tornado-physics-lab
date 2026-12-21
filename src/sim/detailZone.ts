@@ -13,9 +13,10 @@ import type { Building } from "../core/damage/types";
 import type { Vec3 } from "../core/math/vec";
 import { surveyDetail } from "../core/structure/survey";
 import { qconj, qrot } from "../core/structure/framing";
-import { pressureDeficit } from "../core/wind/pressure";
+import { pressureAt } from "../core/wind/pressure";
 import type { TornadoState } from "../core/wind/types";
 import { TerrainCache } from "../core/terrain/roughness";
+import { SurfaceCache } from "../core/storm/surface";
 import type { Terrain, TerrainMsg } from "../core/terrain/roughness";
 import { windAt } from "../core/wind/windField";
 import { CITY, streetRowOf } from "./city";
@@ -215,12 +216,13 @@ export class DetailEngine {
   private tornado: TornadoState | null = null;
   private terrain: Terrain = "suburban";
   private readonly terrains = new TerrainCache();
+  private readonly surfaces = new SurfaceCache();
   /** Debug: the phase of the group that ran last (for crash reports). */
   phase = "";
   private readonly wind: WindSource = {
     at: (p: Vec3) => (this.tornado ? windAt(p, this.tornado, this.terrain) : { x: 0, y: 0, z: 0 }),
     deficit: (x: number, z: number) =>
-      this.tornado ? pressureDeficit(Math.hypot(x - this.tornado.center.x, z - this.tornado.center.z), this.tornado) : 0,
+      this.tornado ? pressureAt(x, z, this.tornado) : 0,
   };
 
   /** The engine's copies of the houses around the zone (never the sim's objects), a grid of
@@ -324,7 +326,7 @@ export class DetailEngine {
 
   step(msg: DetailStep): DetailResult {
     const t0 = performance.now();
-    this.tornado = msg.tornado;
+    this.tornado = this.surfaces.resolve(msg.tornado);
     this.terrain = this.terrains.resolve(msg.terrain);
     for (const sw of this.worlds.values()) {
       sw.terrain = this.terrain;

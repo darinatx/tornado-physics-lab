@@ -65,6 +65,7 @@ export function createSettledLayer(capacity: number): SettledLayer {
   mesh.frustumCulled = false;
   mesh.count = 0;
   const m = new THREE.Matrix4();
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   const pos = new THREE.Vector3();
   const q = new THREE.Quaternion();
   const yq = new THREE.Quaternion();
@@ -74,22 +75,50 @@ export function createSettledLayer(capacity: number): SettledLayer {
   mesh.setColorAt(0, color.setHex(0xffffff));
   let writtenPieces = 0;
   let cursor = 0;
+  /** Each written piece's first instance and how many it has (0: none drawn). */
+  let slotOf = new Int32Array(1024);
+  let copiesOf = new Uint8Array(1024);
   let last = { list: null as readonly Piece[] | null, enlarge: -1, dropped: -1, version: -1 };
 
   return {
     mesh,
     sync(settled, enlarge, dropped, version) {
-      const full =
-        settled !== last.list || enlarge !== last.enlarge || dropped !== last.dropped || version !== last.version || settled.length < writtenPieces;
+      const full = settled !== last.list || enlarge !== last.enlarge || dropped !== last.dropped || settled.length < writtenPieces;
       if (full) {
         writtenPieces = 0;
         cursor = 0;
       }
+      // REND-33: a piece hidden since (swept rubble, one a shifting house moved) shrinks to
+      // nothing where it is drawn
+      let lo = Infinity;
+      let hi = -1;
+      if (!full && version !== last.version) {
+        for (let i = 0; i < writtenPieces; i++) {
+          const n = copiesOf[i]!;
+          if (n === 0 || !settled[i]!.hidden) continue;
+          const k = slotOf[i]!;
+          for (let c = 0; c < n; c++) mesh.setMatrixAt(k + c, zero);
+          copiesOf[i] = 0;
+          lo = Math.min(lo, k);
+          hi = Math.max(hi, k + n);
+        }
+      }
+      if (slotOf.length < settled.length) {
+        const grow = Math.max(settled.length, 2 * slotOf.length);
+        const s = new Int32Array(grow);
+        s.set(slotOf);
+        const c = new Uint8Array(grow);
+        c.set(copiesOf);
+        slotOf = s;
+        copiesOf = c;
+      }
       const start = cursor;
-      for (let i = writtenPieces; i < settled.length && cursor < capacity; i++) {
+      for (let i = writtenPieces; i < settled.length; i++) {
         const p = settled[i]!;
+        slotOf[i] = cursor;
+        copiesOf[i] = 0;
         // Fallen trees and tops are drawn by the tree layer (Spec 15).
-        if (p.hidden || TREE_BODY_KINDS.has(p.kind)) continue;
+        if (cursor >= capacity || p.hidden || TREE_BODY_KINDS.has(p.kind)) continue;
         const d = debrisInstance(p, enlarge);
         for (let k = 0; k < settledCopies(p) && cursor < capacity; k++) {
           const j = copyJitter(p, k);
@@ -100,20 +129,36 @@ export function createSettledLayer(capacity: number): SettledLayer {
           mesh.setMatrixAt(cursor, m.compose(pos, q, scl));
           mesh.setColorAt(cursor, color.setHex(d.color));
           cursor++;
+          copiesOf[i] = copiesOf[i]! + 1;
         }
       }
       writtenPieces = settled.length;
+      // Upload only what was written (the buffers hold `capacity` instances). The renderer clears
+      // the ranges once it uploads them; a change before that adds its own.
+      const M = mesh.instanceMatrix;
+      const C = mesh.instanceColor;
+      if (full) {
+        M.clearUpdateRanges();
+        C?.clearUpdateRanges();
+      }
+      if (hi >= 0) {
+        M.addUpdateRange(lo * 16, (hi - lo) * 16);
+        M.needsUpdate = true;
+      }
       if (cursor !== start || full) {
         mesh.count = cursor;
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        for (const a of [M, C]) {
+          if (!a) continue;
+          a.addUpdateRange(start * a.itemSize, (cursor - start) * a.itemSize);
+          a.needsUpdate = true;
+        }
       }
       last = { list: settled, enlarge, dropped, version };
     },
   };
 }
 
-export function createDebrisLayer(capacity: number): DebrisLayer {
+export function createDebrisLayer(capacity: number, skip?: (p: Piece) => boolean): DebrisLayer {
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), capacity);
   mesh.frustumCulled = false;
   mesh.count = 0;
@@ -132,6 +177,7 @@ export function createDebrisLayer(capacity: number): DebrisLayer {
         const p = pieces[i]!;
         // Fallen trees and tops are drawn by the tree layer (Spec 15).
         if (TREE_BODY_KINDS.has(p.kind)) continue;
+        if (skip?.(p)) continue;
         const d = debrisInstance(p, enlarge);
         pos.set(...d.position);
         q.set(...d.quaternion);
@@ -146,3 +192,35 @@ export function createDebrisLayer(capacity: number): DebrisLayer {
     },
   };
 }
+
+export interface AloftLayer {
+  readonly mesh: THREE.InstancedMesh;
+  /** Times the instances were rewritten (tests). */
+  readonly writes: number;
+  /** Draw the aloft pool (Spec 06 v1.31, REND-21): rewritten only when its `version` (the sim's
+   *  aloft step) or the enlargement changes. */
+  sync(pieces: readonly Piece[], version: number, enlarge: number): void;
+}
+
+/** Debris aloft (Spec 04 v3.0): a second flying-debris layer, rewritten 10 times a second. */
+export function createAloftLayer(capacity: number): AloftLayer {
+  // Paper and insulation are drawn as puffs (Spec 06 v1.33, REND-32: lightPuffs.ts).
+  const layer = createDebrisLayer(capacity, (p) => !!p.light);
+  let version = -1;
+  let scale = -1;
+  let writes = 0;
+  return {
+    mesh: layer.mesh,
+    get writes() {
+      return writes;
+    },
+    sync(pieces, v, enlarge) {
+      if (v === version && enlarge === scale) return;
+      version = v;
+      scale = enlarge;
+      writes++;
+      layer.sync(pieces, enlarge);
+    },
+  };
+}
+

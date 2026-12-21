@@ -9,7 +9,7 @@ import { allFailures } from "../core/damage/building";
 import type { Building, FailureRecord } from "../core/damage/types";
 import type { Piece } from "../core/debris/piece";
 import type { Vec3 } from "../core/math/vec";
-import { pressureDeficit } from "../core/wind/pressure";
+import { pressureAt, pressureDeficit } from "../core/wind/pressure";
 import { windAt } from "../core/wind/windField";
 import type { Launched } from "./launcher";
 import type { Sim } from "./loop";
@@ -205,7 +205,7 @@ export class RunRecorder {
         u10: r6(f ? f.u10 / MS_PER_MPH : 0),
         dirDeg: r6(f ? f.dirDeg : heading),
         mph: r6(Math.hypot(w.x, w.y, w.z) / MS_PER_MPH),
-        deficit: r6(f ? pressureDeficit(0, s) : pressureDeficit(Math.hypot(target.x - s.center.x, target.z - s.center.z), s)),
+        deficit: r6(f ? pressureDeficit(0, s) : pressureAt(target.x, target.z, s)),
         dod: target.dod,
         failures: target.detail ? (target.detailFailures ?? []).reduce((a, g) => a + g.count, 0) : allFailures(target).length,
       });

@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.4) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
+Status: Approved (v1.5) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
 only, an EF4 town pass and the 12-house detail-zone core passage; adding one needs the user's OK.
 
 ## Purpose
@@ -159,6 +159,12 @@ function budgetUse(r: BenchReport): BudgetUse[];                 // per scene an
   fingerprints differ; the A/B run interleaves the two checkouts, alternating which goes first,
   and compares them like a baseline.
 
+*(v1.5, Phase 12)* The two scenes are unchanged (the user fixed them). They keep their straight,
+fixed-start passes (Spec 08, SIM-16) and run with the storm's ground winds and debris lofting on,
+so their cost is measured. Both tornadoes are multi-vortex (WIND-28: the EF4 wedge fully, 4
+suction vortices; the detail-zone scene's default tornado partly), so the scenes measure
+multi-vortex mode's cost too; no extra benchmark is needed.
+
 ## Simplifications / out of scope
 
 - Physics only: rendering is profiled in the browser (Phase loop step 4), not here. The mobile
@@ -191,6 +197,8 @@ Made by Claude (CLAUDE.md rule 1).
    performance work at the wrong code.
 
 ## Changelog
+
+- v1.5 (2026-12-18, Phase 12): the scenes run with the storm's ground winds and lofting on, straight tracks kept; both scenes' tornadoes are multi-vortex, so the scenes measure its cost.
 
 - v1.4 (2026-12-11): `detail-core` runs the zone's 12 houses (Spec 09 v0.22, the user's choice);
   its numbers before this are for 30.

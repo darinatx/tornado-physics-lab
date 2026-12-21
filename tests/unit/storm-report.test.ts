@@ -14,17 +14,22 @@ import { buildSurvey, contours, TrackLine } from "../../src/sim/report/survey";
 import type { Survey } from "../../src/sim/report/survey";
 import { surveyRows } from "../../src/sim/report/table";
 import { activeRadius, StormRecorder } from "../../src/sim/stormRecord";
-import type { BuildingRecord, StormRecord, TrackSample } from "../../src/sim/stormRecord";
+import type { BuildingRecord, LightRecordEntry, StormRecord, TrackSample } from "../../src/sim/stormRecord";
+import { waterCapacity } from "../../src/core/debris/wet";
 import { defaultParams } from "../../src/sim/types";
 import { buildReport } from "../../src/sim/report/report";
 import type { Report } from "../../src/sim/report/report";
 import { narrative, placeOf } from "../../src/sim/report/narrative";
-import { distText, placeText, speedText } from "../../src/sim/report/format";
+import { distText, placeText, speedText, widthText } from "../../src/sim/report/format";
 import { parseSpecDoc } from "../../src/sim/report/specDocs";
 import { createReportControl } from "../../src/ui/report/runControl";
 import { renderReport } from "../../src/ui/report/html";
 import { reportFromJson, reportJson, surveyCsv } from "../../src/sim/report/export";
 import { SURVEY_COLUMNS } from "../../src/sim/report/table";
+import { hotZoneWorld } from "../../src/core/storm/surface";
+import { PRESETS as TORNADO_PRESETS } from "../../src/config/presets";
+
+const PRESET_PARAMS = (id: string) => ({ ...TORNADO_PRESETS.find((p) => p.id === id)!.params });
 
 /** A CSV line's cells (quoted cells may hold commas and doubled quotes). */
 function csvCells(line: string): string[] {
@@ -236,6 +241,81 @@ describe("Spec 16 — storm report: record and survey", () => {
         for (let i = 0; i < T; i++)
           if (t.peak[i + j * T]! > 0) expect(Math.abs((t.tj * T + j + 0.5) * C)).toBeLessThanOrEqual(reach + C);
   }, 60_000);
+
+  test("REP-22: with suction vortices the swath holds each cell's peak of the wind every damage step saw (within 0.5%); the bound holds them", async () => {
+    const { windBound } = await import("../../src/sim/stormRecord");
+    const P = { heading: 0, translationSpeed: 15, vPeak: 52, rMax: 300, updraftMax: 30, tUp: 0, tMature: 600, tRope: 0 };
+    const sim = createSim({ buildings: false, start: { x: -900, z: 0 }, multiVortex: true }, 5, P);
+    const rec = new StormRecorder(sim);
+    const C = REPORT.cell;
+    const cols = [-20, 0, 7, 30];
+    const half = Math.ceil(520 / C);
+    const ref = new Map<string, number>();
+    let bounded = 0;
+    while (sim.time < 110 - 1e-9) {
+      sim.advance(sim.dt);
+      const snap = sim.snapshot;
+      if (snap.step % REPORT.sampleEvery !== 0 || snap.time < 2) continue;
+      const s = snap.tornado;
+      expect(s.subvortices?.weight).toBe(1);
+      for (const ci of cols)
+        for (let cj = -half; cj <= half; cj++) {
+          const x = (ci + 0.5) * C;
+          const z = (cj + 0.5) * C;
+          const w = windAt({ x, y: REPORT.height, z }, s, "open");
+          const v = Math.hypot(w.x, w.z);
+          const key = `${ci},${cj}`;
+          if (v > (ref.get(key) ?? 0)) ref.set(key, v);
+          // the ring bound at that radius holds the wind there
+          const r = Math.hypot(x - s.center.x, z - s.center.z);
+          if (v > 0.9 * s.vMax) bounded++;
+          expect(v).toBeLessThanOrEqual(windBound(r, s) * (1 + 1e-9));
+        }
+    }
+    expect(bounded).toBeGreaterThan(100);
+    const r = rec.record();
+    const T = REPORT.tile;
+    const cellPeak = (ci: number, cj: number) => {
+      const t = r.swath.tiles.find((q) => q.ti === Math.floor(ci / T) && q.tj === Math.floor(cj / T));
+      return t ? t.peak[ci - t.ti * T + (cj - t.tj * T) * T]! : 0;
+    };
+    let compared = 0;
+    let worst = 0;
+    for (const [key, truth] of ref) {
+      const [ci, cj] = key.split(",").map(Number) as [number, number];
+      const got = cellPeak(ci, cj);
+      if (truth >= REPORT.threshold * 1.01) {
+        worst = Math.max(worst, (truth - got) / truth);
+        expect(got).toBeLessThanOrEqual(truth * (1 + 1e-6));
+        compared++;
+      }
+    }
+    expect(compared).toBeGreaterThan(150);
+    // 0.2% measured; 2.1% without the damage-step samples round the vortices
+    expect(worst).toBeLessThan(REPORT.peakMiss);
+  }, 120_000);
+
+  test("REP-22: windBound holds the wind round the ring with suction vortices, for every count and the presets", async () => {
+    const { windBound } = await import("../../src/sim/stormRecord");
+    const { subvortexState } = await import("../../src/core/wind/subvortex");
+    const { baseState } = await import("../helpers");
+    for (const [vMax, rMax, W] of [[52, 300, 30], [78, 350, 40], [70, 200, 25], [60, 600, 20], [45, 40, 10]] as const)
+      for (let N = 2; N <= 6; N++)
+        for (const orbit of [0, 4.1]) {
+          const seed = { phase: 0.3 * N, period: new Float64Array([0.7, 0.9, 1.1, 1.3, 0.8, 1.2]), strengthPhase: new Float64Array([1.57, 0.2, 3, 4.5, 1.57, 2.2]) };
+          const s0 = baseState({ vMax, rMax, updraftMax: W, velocity: { x: 15, z: 4 } });
+          const sv = subvortexState({ ...s0, inflowDepth: 30 }, N, orbit, seed);
+          if (!sv) continue;
+          const s = { ...s0, subvortices: sv };
+          const rc = sv.coreRadius;
+          for (let r = Math.max(0, sv.orbitRadius - 5 * rc); r <= sv.orbitRadius + 5 * rc; r += rc / 10)
+            for (let k = 0; k < 360; k++) {
+              const a = (2 * Math.PI * k) / 360;
+              const w = windAt({ x: r * Math.cos(a), y: REPORT.height, z: r * Math.sin(a) }, s, "open");
+              expect(Math.hypot(w.x, w.z)).toBeLessThanOrEqual(windBound(r, s) * (1 + 1e-9));
+            }
+        }
+  }, 120_000);
 
   test("REP-05: every building with DOD ≥ 1 is a survey point with the Spec 03 survey speed; no other is rated", () => {
     const damaged = recA.buildings.filter((b) => b.dod >= 1);
@@ -631,6 +711,18 @@ describe("Spec 16 — storm report: record and survey", () => {
       expect(D.debrisOnly).toBe(recA.buildings.filter((b) => b.dod >= 1 && b.failures.length > 0 && b.failures.every((f) => f.cause !== "wind")).length);
     });
 
+    test("REP-23: widths read as surveys give them: yards with metres, from half a mile miles and km too; the summary and narrative agree (v1.15)", async () => {
+      expect(widthText(695)).toBe("760 yd (695 m)");
+      expect(widthText(804)).toBe("880 yd (804 m)");
+      expect(widthText(806)).toBe("880 yd (0.50 mi, 0.81 km)");
+      expect(widthText(2162)).toBe("2,360 yd (1.34 mi, 2.16 km)");
+      expect(widthText(9144)).toBe("10,000 yd (5.68 mi, 9.14 km)");
+      const w = widthText(R.event.maxWidthM);
+      expect(narrative(recA, surveyA).join(" ")).toContain(`up to ${w} wide`);
+      const { summaryBlock } = await import("../../src/ui/report/html");
+      expect(summaryBlock(R)).toContain(w);
+    });
+
     test("REP-12: the narrative names the rating, peak wind, path length, worst-hit area and the end, with no randomness", () => {
       const spy = vi.spyOn(Math, "random");
       const text = narrative(recA, surveyA).join(" ");
@@ -727,4 +819,264 @@ describe("Spec 16 — storm report: record and survey", () => {
       expect(html).toContain("not an official statement");
     });
   });
+});
+
+describe("Spec 16 v1.13 — RFD / straight-line damage apart", () => {
+  test("REP-19: survey points whose peak was mainly the storm's wind are marked RFD / straight-line, listed apart, not rated, and drawn in their own symbol", () => {
+    const fail = { time: 5, part: "wall", index: 0, load: 2, capacity: 1, mph: 90, cause: "wind" as const };
+    const base = [
+      house(0, 100, 0, 9, { peak10: mphToMs(150), failures: [fail], stormShare: 0.05 }),
+      house(1, 160, 20, 8, { peak10: mphToMs(140), failures: [fail], stormShare: 0.1 }),
+      house(2, 400, -60, 4, { peak10: mphToMs(110), failures: [fail], stormShare: 0.3 }),
+      house(3, 800, 40, 2, { peak10: mphToMs(90), failures: [fail], stormShare: 0.45 }),
+    ];
+    // South of the track, in the RFD: siding and shingles (DOD 2–3), and one beyond both ends
+    const rfd = [
+      house(4, 300, -1500, 2, { peak10: mphToMs(70), failures: [fail], stormShare: 0.9 }),
+      house(5, 500, -1800, 3, { peak10: mphToMs(75), failures: [fail], stormShare: 0.7 }),
+      house(6, 1600, -1400, 2, { peak10: mphToMs(68), failures: [fail], stormShare: 0.55 }),
+    ];
+    const a = buildSurvey(scripted(base));
+    const recB = scripted([...base, ...rfd]);
+    const b = buildSurvey(recB);
+    expect(b.points.map((p) => p.straightLine)).toEqual([false, false, false, false, true, true, true]);
+    expect(b.straightLine).toEqual([4, 5, 6]);
+    // not the tornado's: the rating, path, contours and ends are the base's
+    expect([b.rating, b.ratingMph, b.corroborated]).toEqual([a.rating, a.ratingMph, a.corroborated]);
+    expect(b.path).toEqual(a.path);
+    expect(b.contours).toEqual(a.contours);
+    expect([b.start, b.end]).toEqual([a.start, a.end]);
+    expect(b.uncorroborated).toEqual(a.uncorroborated);
+    // listed apart: the table and CSV mark them; the map draws them in their own symbol
+    const rows = surveyRows(b);
+    for (const r of rows) expect(r.straightLine).toBe(r.building >= 104);
+    expect(SURVEY_COLUMNS).toContain("straightLine");
+    const R = buildReport(recB, b, { preliminary: false });
+    expect(R.map.points.filter((p) => p.straightLine).length).toBe(3);
+    expect(R.stats.straightLine).toBe(3);
+    const html = renderReport(R);
+    // (every rendering of the map: three diamonds for each seven points)
+    const all = (html.match(/class="rp-pt[ "]/g) ?? []).length;
+    expect(all % 7).toBe(0);
+    expect((html.match(/class="rp-pt rp-rfd"/g) ?? []).length).toBe((3 * all) / 7);
+    expect(html).toContain("RFD / straight-line");
+    // without the storm's wind (no share recorded) nothing is marked
+    const plain = buildSurvey(scripted([...base, ...rfd].map((h) => ({ ...h, stormShare: undefined }))));
+    expect(plain.straightLine).toEqual([]);
+  });
+
+  test("REP-19: in a town pass with the RFD, each building keeps the storm's share at its peak; the swath is the tornado's", () => {
+    const params = { ...PRESET_PARAMS("ef2-cone"), tUp: 0, tMature: 600, tRope: 0 };
+    // The RFD lies behind the rear-flank gust front, right-rear of the tornado, its surge peaking
+    // ~1.6 km away and over half strength from ~0.6 km (Spec 11 v2.2): a tornado starting 1 km
+    // left of the town's middle has the core and the RFD over houses at once
+    const a = ((params.heading ?? defaultParams().heading) * Math.PI) / 180;
+    const f = { x: Math.cos(a), z: -Math.sin(a) };
+    const sim = createSim({ stormWinds: true, start: { x: 1000 * f.z, z: -1000 * f.x } }, 1, params);
+    const rec = new StormRecorder(sim);
+    const R = sim.snapshot.tornado.rMax;
+    expect(hotZoneWorld(sim.snapshot.tornado.storm)).not.toBeNull();
+    while (sim.time < 25 - 1e-9) sim.advance(0.25);
+    const r = rec.record();
+    const near = r.buildings.filter((b) => b.closestEdge !== null && b.closestEdge < 0 && b.peak10 > 0);
+    // far from the vortex: beyond 10 R_max its outer flow is ~a tenth of its peak (between 6 and 10
+    // R_max, next to the RFD, a building's peak can be both winds')
+    const far = r.buildings.filter((b) => b.peak10 > 0 && (b.closestEdge === null || b.closestEdge > 10 * R));
+    expect(near.length).toBeGreaterThan(5);
+    expect(far.length).toBeGreaterThan(20);
+    for (const b of near) expect(b.stormShare!).toBeLessThan(0.5);
+    for (const b of far) expect(b.stormShare!).toBeGreaterThan(0.5);
+    // the swath: no cell farther from the track than the tornado's reach (the RFD's cells, ~2 km
+    // behind, are not in it)
+    const line = new TrackLine(r.track);
+    let worst = 0;
+    for (const t of r.swath.tiles)
+      t.peak.forEach((pk, idx) => {
+        if (!(pk > 0)) return;
+        const x = (t.ti * r.swath.tile + (idx % r.swath.tile) + 0.5) * r.swath.cell;
+        const z = (t.tj * r.swath.tile + Math.floor(idx / r.swath.tile) + 0.5) * r.swath.cell;
+        worst = Math.max(worst, Math.abs(line.project(x, z).cross));
+      });
+    expect(worst).toBeGreaterThan(R);
+    expect(worst).toBeLessThan(10 * R);
+  }, 120_000);
+});
+
+describe("Spec 16 v1.12 — the storm-steered track", () => {
+  /** East-north-east at 15 m/s for 240 s, a 47° left turn over 20 s at the occlusion slowing to
+   *  85 %, then on to the rope-out. */
+  function steeredTrack(turn = 47): TrackSample[] {
+    const out: TrackSample[] = [];
+    let x = -2000;
+    let z = 300;
+    for (let t = 0; t <= 300; t++) {
+      const k = t <= 240 ? 0 : Math.min(1, (t - 240) / 20);
+      const heading = 70 - turn * (k * k * (3 - 2 * k));
+      const speed = 15 * (1 - 0.15 * k);
+      const a = (heading * Math.PI) / 180;
+      const phase = t < 300 ? (t < 240 ? "mature" : "rope-out") : "dissipated";
+      out.push({ t, x, z, heading, speed, vMax: t < 300 ? 60 : 0, rMax: 150, peak: 70, ef: 3, phase } as TrackSample);
+      x += speed * Math.sin(a);
+      z -= speed * Math.cos(a);
+    }
+    // the dissipated sample keeps the rope-out's last place, with no wind
+    out[out.length - 1] = { ...out[out.length - 2]!, t: 300, vMax: 0, phase: "dissipated" } as TrackSample;
+    return out;
+  }
+
+  test("REP-21: the narrative gives the storm-steered track's heading, the left turn at the occlusion (where, how far) and where it roped out; the map marks the turn", () => {
+    const rec = { ...scripted([house(0, 0, 0, 4, { peak10: mphToMs(120), failures: [] })]), track: steeredTrack() };
+    rec.meta = { ...rec.meta, stormSteered: true };
+    const s = buildSurvey(rec);
+    const text = narrative(rec, s).join(" ");
+    // its heading: the storm's motion before the turn (70°: east-north-east), not the mean course
+    expect(text).toMatch(/moved (toward the )?east-northeast/i);
+    // the left turn: how far and where
+    const m = text.match(/turned left about (\d+)°/);
+    expect(m).not.toBeNull();
+    expect(Math.abs(Number(m![1]) - 47)).toBeLessThanOrEqual(2);
+    expect(text).toMatch(/occlu/);
+    const turnAt = rec.track.find((t) => t.t === 240)!;
+    const R0 = buildReport(rec, s, { preliminary: false });
+    expect(text).toContain(placeText(placeOf(R0.map.turn!.x, R0.map.turn!.z, rec.townCenter)));
+    // where it roped out
+    const last = rec.track[rec.track.length - 1]!;
+    expect(text).toContain(`roped out and dissipated ${placeText(placeOf(last.x, last.z, rec.townCenter))}`);
+    const R = buildReport(rec, s, { preliminary: false });
+    expect(R.map.turn).toBeDefined();
+    expect(Math.hypot(R.map.turn!.x - turnAt.x, R.map.turn!.z - turnAt.z)).toBeLessThan(40);
+    expect(renderReport(R)).toContain("left turn");
+    // a straight track (the lab): no turn
+    const straight = { ...rec, track: steeredTrack(0) };
+    expect(narrative(straight, buildSurvey(straight)).join(" ")).not.toMatch(/turned/);
+    expect(buildReport(straight, buildSurvey(straight), { preliminary: false }).map.turn).toBeUndefined();
+  });
+});
+
+describe("Spec 16 v1.12 — lofted debris in the report", () => {
+  test("REP-20: the engineering assessment tallies the lofted debris (pieces, objects, mass), its highest, what fell back (where, the farthest from its house) and what left the map aloft by kind; it equals Spec 04's ledger", () => {
+    let put = false;
+    const sim = createSim(
+      {
+        ...PASS_CFG,
+        lofting: true,
+        inject: {
+          debris: (t, f) => {
+            if (put) return;
+            put = true;
+            const cb = sim.params.cloudBase;
+            const c = sim.snapshot.tornado.center;
+            const R = sim.snapshot.tornado.rMax;
+            for (let i = 0; i < 40; i++) {
+              const a = (i / 40) * 2 * Math.PI;
+              // light siding, heavier glass and studs (which fall straight back) on the core's ring,
+              // just under the cloud base, rising
+              const kind = i % 4 === 0 ? "glass" : i % 4 === 1 ? "stud" : "siding";
+              f.launch(kind, { x: c.x + R * Math.cos(a), y: cb - 0.5, z: c.z + R * Math.sin(a) }, { x: 0, y: 40, z: 0 }, [0, 0, 0, 1], t, 3, -1);
+            }
+            // OSB high over the map's corner: carried off it aloft
+            for (let i = 0; i < 6; i++) f.launch("osb", { x: 5990 - i, y: cb + 2500, z: -5990 + i }, { x: 0, y: 0, z: 0 }, [0, 0, 0, 1], t, 2, -1);
+          },
+        },
+      },
+      11,
+      PASS,
+    );
+    const rec = new StormRecorder(sim);
+    while (sim.time < 90 - 1e-9) sim.advance(0.25);
+    const record = rec.record();
+    const R = buildReport(record, buildSurvey(record), { preliminary: false });
+    const L = R.debris.lofted!;
+    const led = record.debris.ledger!;
+    const close = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(b)));
+    // the tally equals the ledger: lofted = aloft + returned + off the map + untracked
+    close(L.all.mass, record.debris.massLofted);
+    close(L.aloft.mass, led.aloft + led.untracked);
+    close(L.returned.mass, led.returned);
+    close(L.offMap.mass, led.offMap);
+    close(L.all.mass, L.aloft.mass + L.returned.mass + L.offMap.mass);
+    expect(L.all.pieces).toBe(46);
+    expect(L.all.real).toBe(40 * 3 + 6 * 2);
+    // its highest, what fell back (on the ground: where, the farthest), what left the map by kind
+    expect(L.highest.height).toBeGreaterThan(sim.params.cloudBase + 500);
+    expect(L.returned.pieces).toBeGreaterThan(0);
+    expect(L.offMap.byKind.map((k) => k.kind)).toContain(L.offMap.byKind[0]!.kind);
+    expect(L.offMap.byKind.reduce((a, k) => a + k.count, 0)).toBe(L.offMap.real);
+    expect(L.offMap.pieces).toBe(6);
+    expect(L.returned.landed.pieces).toBeGreaterThan(0);
+    expect(L.returned.centre).not.toBeNull();
+    expect(L.returned.farthest!.distance).toBeGreaterThan(0);
+    const html = renderReport(R);
+    for (const t of ["Lofted, all told", "Still aloft at the end", "Fell back out of the storm", "Carried off the map aloft"]) expect(html).toContain(t);
+  }, 120_000);
+});
+
+describe("Spec 16 v1.16 — paper and insulation in the report", () => {
+  test("REP-24: paper and insulation are tallied apart, by kind: released, lofted and the highest, resting (where, the farthest), held, flying, off the map; each equals Spec 04's light ledger; REP-20's tally leaves them out", () => {
+    const sim = createSim({ ...PASS_CFG, lofting: true }, 11, PASS);
+    const rec = new StormRecorder(sim);
+    while (sim.time < 45 - 1e-9) sim.advance(0.25);
+    const record = rec.record();
+    const R = buildReport(record, buildSurvey(record), { preliminary: false });
+    const L = R.debris.light!;
+    const led = record.debris.light!;
+    const close = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(b)));
+    expect(L.total.released.pieces).toBeGreaterThan(0);
+    close(L.total.released.mass, led.spawned);
+    close(L.total.lofted.mass, led.lofted);
+    close(L.total.resting.mass, led.rested);
+    close(L.total.held.mass + L.total.flying.mass, led.air);
+    close(L.total.offMap.mass, led.offMap);
+    close(L.total.untracked.mass, led.untracked);
+    close(L.total.released.mass, L.total.resting.mass + L.total.held.mass + L.total.flying.mass + L.total.offMap.mass + L.total.untracked.mass);
+    expect(L.kinds.map((k) => k.kind).sort()).toEqual(["Insulation", "Paper"]);
+    for (const k of L.kinds) close(k.released.mass, k.resting.mass + k.held.mass + k.flying.mass + k.offMap.mass + k.untracked.mass);
+    if (L.total.resting.pieces) expect(L.total.resting.farthest!.distance).toBeGreaterThan(0);
+    // REP-20's lofted tally is still the lofted ledger alone
+    if (R.debris.lofted) close(R.debris.lofted.all.mass, record.debris.massLofted);
+    expect(renderReport(R)).toContain("Paper and insulation");
+  }, 120_000);
+});
+
+describe("Spec 16 v1.17 — wet paper and insulation in the report", () => {
+  test("REP-25: wet paper and insulation by kind: how many wet (a tenth of their mass in water), how many soaked (all they hold), and the water carried; each the sum over the pieces", () => {
+    const sim = createSim({ ...PASS_CFG, lofting: true }, 11, PASS);
+    const rec = new StormRecorder(sim);
+    while (sim.time < 45 - 1e-9) sim.advance(0.25);
+    // the record takes each piece's water from the pool: wet some by hand (this pass has no rain)
+    const light = sim.debris.aloft.filter((p) => p.light);
+    expect(light.length).toBeGreaterThan(6);
+    light.forEach((p, i) => {
+      // soaked, wet, and damp (under a tenth of its mass: not wet)
+      if (i % 3 === 0) p.water = waterCapacity(p);
+      else if (i % 3 === 1) p.water = 0.5 * p.def.mass;
+      else p.water = 0.05 * p.def.mass;
+    });
+    const record = rec.record();
+    const byId = new Map(record.debris.light!.pieces.map((e) => [e.id, e]));
+    for (const p of light) expect(byId.get(p.id)!.water).toBe(p.water ?? 0);
+    const R = buildReport(record, buildSurvey(record), { preliminary: false });
+    const L = R.debris.light!;
+    const close = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(b)));
+    const sums = (ps: readonly LightRecordEntry[]) => ({
+      wet: ps.filter((e) => e.water >= 0.1 * e.mass).reduce((a, e) => a + e.represents, 0),
+      soaked: ps.filter((e) => e.water >= e.waterMax && e.waterMax > 0).reduce((a, e) => a + e.represents, 0),
+      water: ps.reduce((a, e) => a + e.water * e.represents, 0),
+    });
+    const all = record.debris.light!.pieces;
+    const t = sums(all);
+    expect(t.wet).toBeGreaterThan(0);
+    expect(t.soaked).toBeGreaterThan(0);
+    expect(t.soaked).toBeLessThan(t.wet);
+    close(L.total.wet.real, t.wet);
+    close(L.total.soaked.real, t.soaked);
+    close(L.total.water, t.water);
+    for (const k of L.kinds) {
+      const s = sums(all.filter((e) => e.kind === k.kind));
+      close(k.wet.real, s.wet);
+      close(k.soaked.real, s.soaked);
+      close(k.water, s.water);
+    }
+    expect(renderReport(R)).toContain("wet by rain");
+  }, 120_000);
 });

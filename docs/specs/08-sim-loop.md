@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.11)
+Status: Approved (v1.17) — v1.12–v1.17: the storm in the sim (Phase 12)
 
 ## Purpose
 
@@ -79,7 +79,11 @@ budget). The heavy-debris and detail-zone engines are workers it starts, as befo
     approach and internal deficit;
   - detailed houses' framing once and their poses when they moved;
   - ground-track tiles that changed;
-  - the roughness field when it changed (`TerrainSender`).
+  - the roughness field when it changed (`TerrainSender`);
+  - *(v1.13)* the storm's surface-wind grid (Spec 11 v2.0) once per rebuild (`SurfaceSender`), a
+    reference to it otherwise; the same to the heavy-debris and detail workers, which keep the
+    last grid received (`SurfaceCache`). The tornado state carries the grid and the storm's
+    position now (`TornadoState.storm`: plain data, since it is cloned across workers).
 - **Reports and recordings** are built in the worker from its recorders and posted back
   (asynchronously).
 - **Determinism:** the host is the same `Sim`; given the same real-time steps it gives the same
@@ -153,7 +157,11 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 - **SIM-11**: After a run through the EF4 core, the mirror shows what the host's sim holds: the
   snapshot (time, tornado, phase, damage histogram and version, debris stats), every house's
   damage state, every piece (id, kind, position, orientation, resting, hidden) in the pool's
-  order, the settled pieces, the detailed houses' poses and the ground-track tiles.
+  order, the settled pieces, the detailed houses' poses and the ground-track tiles; *(v1.15)*
+  and every piece aloft (id, kind, position) in the aloft pool's order, as of its last step;
+  *(v1.16)* the pool's paper and insulation with them, and the light ledger's masses (a light
+  piece released between the pool's steps joins it at its next, so the pool changes only when it
+  steps); *(v1.17)* and each aloft piece's water (Spec 04 v3.3), for the radar.
 - **SIM-12**: The mirror never runs physics and never waits: real time that passes while the host
   works goes with the next advance, clamped to `maxFrameDt`; a host fed the same advances as a
   `Sim` on one thread ends in the same state.
@@ -161,6 +169,16 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
   read back the new values at once; a reset rebuilds the mirror's town and empties its pieces.
 - **SIM-14**: A report (Spec 16) and a debris recording (Spec 13) built in the host equal those
   built on one thread from the same run.
+
+- **SIM-15** *(v1.12, Phase 12)*: The storm in the sim: the storm's ground motion, the tornado's
+  storm-steered track and life, the suction vortices' state and the storm's surface-wind grid are
+  advanced on the fixed physics step in the sim (the worker), from the seed and settings only,
+  and reach the renderer in the snapshot (storm position, heading, life, the tornado's offset,
+  subvortices). The renderer's storm clock reads them; it never moves the tornado.
+- **SIM-16** *(v1.12)*: Track modes: the main sim uses the storm's track; a run given a fixed start
+  and heading (the lab, the wind tunnel, the benchmark's scenes, the validation passes) keeps the
+  straight track of v1.11, with the storm placed round the tornado. With the storm's winds and
+  lofting off, a straight-track run is identical (bitwise) to v1.11.
 
 ## Simplifications / out of scope
 
@@ -180,6 +198,30 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
    when the host is free keeps one advance in flight, as one thread does.
 
 ## Changelog
+
+- v1.17 (2026-12-21, Phase 12 slice D3): the aloft pool's step takes the storm's low-level echo
+  (the cold pool's grid) for the rain, and the mirror carries each aloft piece's water (SIM-11).
+  Approved.
+- v1.16 (2026-12-20, Phase 12 slice D2): the tracer pool carries paper and insulation (Spec 04
+  v3.2); the mirror shows them with the aloft pieces, and the light ledger (SIM-11). Approved.
+- v1.15 (2026-12-20, Phase 12 slice D, building it): debris lofting as a sim option (`lofting`:
+  the app's worker and the benchmark on; the lab, tunnel and tests off, where pieces reaching the
+  cloud base leave as v1.14's do; Spec 04 v3.1); the aloft pool stepped every sixth debris step
+  (0.1 s) from the storm's frame and life cycle, and sent to the mirror when it steps (SIM-11).
+  Approved.
+
+- v1.14 (2026-12-18, Phase 12 slice C): suction vortices as a sim option (`multiVortex`: the
+  app's worker and the benchmark on; the lab, tunnel and tests off, where the snapshot carries
+  none and the field is Spec 01 v2.1's). Their orbit θ = ∫Ω dt is integrated on the fixed step
+  from the life cycle's V_max and R_max, their seed drawn from their own stream (seed ^
+  0x5b7e1d29) so no other draw moves, both reset with the run; the snapshot carries their state
+  (SIM-15), and the renderer interpolates their angles between snapshots. Approved.
+- v1.13 (2026-12-18, Phase 12 slice B, building it): the storm's winds as a sim option
+  (`stormWinds`: the app's worker and the benchmark on; the lab, tunnel and tests off) and the
+  storm's type a sim parameter (`stormType`: LP, Classic, HP, or off with the storm off; set by
+  the storm panel); the grid rebuilt on the fixed step every 1 s of sim time and sent once per
+  rebuild to the mirror and the workers. Approved.
+- v1.12 (2026-12-18, Phase 12): the storm's kinematics, the storm-steered track, subvortices and the surface-wind grid run in the sim on the fixed step (SIM-15); straight tracks kept for the lab, tunnel, bench and validation (SIM-16). Approved.
 
 - v1.11 (2026-12-11, Phase 11 slice P): the sim in a worker, with a main-thread mirror
   (SIM-11 to SIM-14). The main thread only draws (Spec 18's budgets).

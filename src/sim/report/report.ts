@@ -7,10 +7,10 @@ import type { Part } from "../../config/buildings";
 import { COMPASS16, REPORT } from "../../config/report";
 import { efRating } from "../../core/wind/efScale";
 import type { EFRating } from "../../core/wind/efScale";
-import type { DebrisRecordEntry, ImpactTally, StormRecord } from "../stormRecord";
+import type { DebrisRecordEntry, ImpactTally, LightRecordEntry, StormRecord } from "../stormRecord";
 import { compassOf } from "../stormRecord";
 import { mphOf } from "./format";
-import { narrative, summaryNarrative } from "./narrative";
+import { narrative, placeOf, summaryNarrative, trackTurn } from "./narrative";
 import type { SpecDoc } from "./specDocs";
 import { runPolygon, swathCells, TrackLine } from "./survey";
 import type { PathEnd, Survey } from "./survey";
@@ -68,7 +68,7 @@ export interface MapData {
   track: { x: number; z: number }[];
   /** Contour polygons per EF level, survey and true. */
   contours: { survey: { ef: EFRating; polygons: { x: number; z: number }[][] }[]; true: { ef: EFRating; polygons: { x: number; z: number }[][] }[] };
-  points: { point: string; x: number; z: number; dod: number }[];
+  points: { point: string; x: number; z: number; dod: number; straightLine?: true }[];
   noDamage: { x: number; z: number }[];
   /** Houses with no survey point and no swath wind (drawn faintly for the town's shape). */
   houses: { x: number; z: number }[];
@@ -77,6 +77,8 @@ export interface MapData {
   /** True-wind swath as row runs of cells at one EF level. */
   swath: { x: number; z: number; w: number; h: number; ef: EFRating }[];
   townCenter: { x: number; z: number };
+  /** Spec 16 v1.12 (REP-21): where the storm-steered track turned at the occlusion, and how far. */
+  turn?: { x: number; z: number; by: number };
 }
 
 export interface TimelineData {
@@ -121,6 +123,10 @@ export interface DebrisFigures {
   loftedMass: number;
   spawnedMass: number;
   heaviestLofted: { kind: string; mass: number; maxHeight: number } | null;
+  /** Spec 16 v1.12 (REP-20): debris lofted into the storm, by where its time aloft ended. */
+  lofted: LoftedFigures | null;
+  /** Spec 16 v1.16 (REP-24): paper and insulation, apart from the rest; null with none released. */
+  light: LightFigures | null;
   farthest: { kind: string; distance: number; source: number; mass: number } | null;
   /** Travel distance histogram of landed pieces: bin width (m) and counts. */
   travel: { bin: number; counts: number[] };
@@ -128,6 +134,57 @@ export interface DebrisFigures {
   impactsTotal: number;
   /** Buildings whose every failure was a debris impact. */
   debrisOnly: number;
+}
+
+/** A share of the lofted debris: tracked pieces, the real objects they stand for, and mass (kg). */
+export interface LoftedShare {
+  pieces: number;
+  real: number;
+  mass: number;
+}
+
+export interface LoftedFigures {
+  /** Everything lofted, each piece once (Spec 04 v3.1). */
+  all: LoftedShare;
+  /** The highest any piece reached (m), and its kind. */
+  highest: { kind: string; height: number };
+  /** Still aloft at the end, or untracked (the aloft pool full, or lofting off). */
+  aloft: LoftedShare;
+  /** Came back down into the active pool; of them, those on the ground at the end: where they lie
+   *  (their mass's centre, from the town center) and the farthest from its house. */
+  returned: LoftedShare & {
+    landed: LoftedShare;
+    centre: { distance: number; compass: string } | null;
+    farthest: { kind: string; distance: number; compass: string; mass: number } | null;
+  };
+  /** Carried off the map while aloft, by kind (real objects and mass, the most first). */
+  offMap: LoftedShare & { byKind: { kind: string; count: number; mass: number }[] };
+}
+
+/** Spec 16 v1.16 (REP-24): paper and insulation (Spec 04 v3.2) of one kind, or both, by where
+ *  each piece is at the end: released = resting + held + flying + off the map + untracked. */
+export interface LightKindFigures {
+  kind: string;
+  released: LoftedShare;
+  /** Passed the cloud base (each once), and the highest any reached (m). */
+  lofted: LoftedShare & { highest: number };
+  /** Resting in the debris field: where (its mass's centre, from the town center) and the
+   *  farthest from where it was released. */
+  resting: LoftedShare & { centre: { distance: number; compass: string } | null; farthest: { distance: number; compass: string } | null };
+  held: LoftedShare;
+  flying: LoftedShare;
+  offMap: LoftedShare;
+  untracked: LoftedShare;
+  /** Spec 16 v1.17 (REP-25): wet by rain (holding a tenth of their mass in water, at their most),
+   *  soaked (holding all they can), and the water carried (kg). */
+  wet: LoftedShare;
+  soaked: LoftedShare;
+  water: number;
+}
+
+export interface LightFigures {
+  total: LightKindFigures;
+  kinds: LightKindFigures[];
 }
 
 export interface Statistics {
@@ -140,6 +197,8 @@ export interface Statistics {
   /** Area inside the EF0 survey contour (m²) and the EF0 true swath (m²). */
   damagedArea: number;
   trueArea: number;
+  /** Spec 16 v1.13: damaged houses rated RFD / straight-line, not the tornado's. */
+  straightLine: number;
 }
 
 export interface Methods {
@@ -229,7 +288,7 @@ function mapData(record: StormRecord, survey: Survey, rows: SurveyRow[]): MapDat
   const line = new TrackLine(record.track);
   const poly = (cs: Survey["contours"]["survey"]) => cs.map((c) => ({ ef: c.ef, polygons: c.runs.map((r) => runPolygon(line, r)) }));
   const byIndex = new Map(survey.points.map((p) => [p.id, p] as const));
-  const points = rows.map((r) => ({ point: r.point, x: byIndex.get(r.building)!.x, z: byIndex.get(r.building)!.z, dod: r.dod }));
+  const points = rows.map((r) => ({ point: r.point, x: byIndex.get(r.building)!.x, z: byIndex.get(r.building)!.z, dod: r.dod, ...(r.straightLine ? { straightLine: true as const } : {}) }));
   const rated = new Set([...survey.points.map((p) => p.index), ...survey.noDamage.map((p) => p.index)]);
   const houses = record.buildings.filter((b) => !rated.has(b.index)).map((b) => ({ x: b.x, z: b.z }));
   const landed = record.debris.pieces.filter((p) => p.fate === "landed");
@@ -303,6 +362,10 @@ function mapData(record: StormRecord, survey: Survey, rows: SurveyRow[]): MapDat
     landings,
     swath,
     townCenter: { ...record.townCenter },
+    ...(() => {
+      const t = trackTurn(record);
+      return t ? { turn: { x: t.at.x, z: t.at.z, by: t.by } } : {};
+    })(),
   };
 }
 
@@ -398,7 +461,7 @@ function debrisFigures(record: StormRecord): DebrisFigures {
     launchedReal += p.represents;
   }
   let heaviest: DebrisRecordEntry | null = null;
-  for (const p of P) if (p.fate === "lofted" && (!heaviest || p.mass > heaviest.mass || (p.mass === heaviest.mass && p.id < heaviest.id))) heaviest = p;
+  for (const p of P) if (p.lofted && (!heaviest || p.mass > heaviest.mass || (p.mass === heaviest.mass && p.id < heaviest.id))) heaviest = p;
   const dist = (p: DebrisRecordEntry) => Math.hypot(p.endX - p.x, p.endZ - p.z);
   let far: DebrisRecordEntry | null = null;
   for (const p of P) if (p.fate === "landed" && (!far || dist(p) > dist(far))) far = p;
@@ -420,11 +483,130 @@ function debrisFigures(record: StormRecord): DebrisFigures {
     loftedMass: record.debris.massLofted,
     spawnedMass: record.debris.massSpawned,
     heaviestLofted: heaviest ? { kind: heaviest.kind, mass: heaviest.mass, maxHeight: heaviest.maxHeight } : null,
+    lofted: loftedFigures(P, record.townCenter),
+    light: lightFigures(record.debris.light?.pieces ?? [], record.townCenter),
     farthest: far ? { kind: far.kind, distance: dist(far), source: far.source, mass: far.mass } : null,
     travel: { bin, counts },
     impacts: { ...impacts },
     impactsTotal: Object.values(impacts).reduce((s, t) => s + t.hits, 0),
     debrisOnly,
+  };
+}
+
+/** Spec 16 v1.16 (REP-24): paper and insulation, by kind and in all. */
+function lightFigures(P: readonly LightRecordEntry[], center: { x: number; z: number }): LightFigures | null {
+  if (!P.length) return null;
+  const share = (): LoftedShare => ({ pieces: 0, real: 0, mass: 0 });
+  const add = (s: LoftedShare, p: LightRecordEntry) => {
+    s.pieces++;
+    s.real += p.represents;
+    s.mass += p.mass * p.represents;
+  };
+  const tally = (kind: string, ps: readonly LightRecordEntry[]): LightKindFigures => {
+    const f: LightKindFigures = {
+      kind,
+      released: share(),
+      lofted: { ...share(), highest: 0 },
+      resting: { ...share(), centre: null, farthest: null },
+      held: share(),
+      flying: share(),
+      offMap: share(),
+      untracked: share(),
+      wet: share(),
+      soaked: share(),
+      water: 0,
+    };
+    let cx = 0;
+    let cz = 0;
+    let far: LightRecordEntry | null = null;
+    const travel = (p: LightRecordEntry) => Math.hypot(p.endX - p.x, p.endZ - p.z);
+    for (const p of ps) {
+      add(f.released, p);
+      if (p.water >= 0.1 * p.mass) add(f.wet, p);
+      if (p.waterMax > 0 && p.water >= p.waterMax) add(f.soaked, p);
+      f.water += p.water * p.represents;
+      if (p.lofted) add(f.lofted, p);
+      if (p.maxHeight > f.lofted.highest && p.lofted) f.lofted.highest = p.maxHeight;
+      if (p.fate === "landed") {
+        add(f.resting, p);
+        cx += p.endX * p.mass * p.represents;
+        cz += p.endZ * p.mass * p.represents;
+        if (!far || travel(p) > travel(far)) far = p;
+      } else if (p.fate === "held") add(f.held, p);
+      else if (p.fate === "flying") add(f.flying, p);
+      else if (p.fate === "leftMap") add(f.offMap, p);
+      else add(f.untracked, p);
+    }
+    if (f.resting.mass > 0) f.resting.centre = placeOf(cx / f.resting.mass, cz / f.resting.mass, center);
+    if (far) f.resting.farthest = { distance: travel(far), compass: COMPASS16[Math.round(compassOf(far.endX - far.x, far.endZ - far.z) / 22.5) % 16]! };
+    return f;
+  };
+  const byKind = new Map<string, LightRecordEntry[]>();
+  for (const p of P) {
+    const k = byKind.get(p.kind);
+    if (k) k.push(p);
+    else byKind.set(p.kind, [p]);
+  }
+  return {
+    total: tally("Paper and insulation", P),
+    kinds: [...byKind.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, ps]) => tally(k, ps)),
+  };
+}
+
+/** Spec 16 v1.12 (REP-20): the lofted debris, each piece by how its time aloft ended (Spec 04 v3.1's
+ *  ledger: lofted = aloft + returned + off the map + untracked). */
+function loftedFigures(P: readonly DebrisRecordEntry[], center: { x: number; z: number }): LoftedFigures | null {
+  const share = (): LoftedShare => ({ pieces: 0, real: 0, mass: 0 });
+  const add = (s: LoftedShare, p: DebrisRecordEntry) => {
+    s.pieces++;
+    s.real += p.represents;
+    s.mass += p.mass * p.represents;
+  };
+  const all = share();
+  const aloft = share();
+  const returned = share();
+  const landed = share();
+  const offMap = share();
+  const byKind = new Map<string, { kind: string; count: number; mass: number }>();
+  let highest: DebrisRecordEntry | null = null;
+  let far: DebrisRecordEntry | null = null;
+  let cx = 0;
+  let cz = 0;
+  const travel = (p: DebrisRecordEntry) => Math.hypot(p.endX - p.x, p.endZ - p.z);
+  for (const p of P) {
+    if (!p.lofted) continue;
+    add(all, p);
+    if (!highest || p.maxHeight > highest.maxHeight) highest = p;
+    if (p.aloftEnd === "returned") {
+      add(returned, p);
+      if (p.fate === "landed") {
+        add(landed, p);
+        const m = p.mass * p.represents;
+        cx += p.endX * m;
+        cz += p.endZ * m;
+        if (!far || travel(p) > travel(far)) far = p;
+      }
+    } else if (p.aloftEnd === "leftMap") {
+      add(offMap, p);
+      const k = byKind.get(p.kind) ?? { kind: p.kind, count: 0, mass: 0 };
+      k.count += p.represents;
+      k.mass += p.mass * p.represents;
+      byKind.set(p.kind, k);
+    } else add(aloft, p);
+  }
+  if (!all.pieces || !highest) return null;
+  const centre = landed.mass > 0 ? placeOf(cx / landed.mass, cz / landed.mass, center) : null;
+  return {
+    all,
+    highest: { kind: highest.kind, height: highest.maxHeight },
+    aloft,
+    returned: {
+      ...returned,
+      landed,
+      centre,
+      farthest: far ? { kind: far.kind, distance: travel(far), compass: COMPASS16[Math.round(compassOf(far.endX - far.x, far.endZ - far.z) / 22.5) % 16]!, mass: far.mass } : null,
+    },
+    offMap: { ...offMap, byKind: [...byKind.values()].sort((a, b) => b.mass - a.mass || a.kind.localeCompare(b.kind)) },
   };
 }
 
@@ -438,7 +620,7 @@ function statistics(record: StormRecord, survey: Survey): Statistics {
   const destroyed = record.buildings.filter((b) => b.dod >= 8).length;
   const area = (c: Survey["contours"]["survey"]) => (c.find((x) => x.ef === 0)?.runs ?? []).flat().reduce((s, sec) => s + (sec.hi - sec.lo) * (sec.a1 - sec.a0), 0);
   const trueArea = swathCells(record).length * record.swath.cell * record.swath.cell;
-  return { total: record.buildings.length, byDod, byEf, damaged, destroyed, destroyedShare: damaged ? destroyed / damaged : 0, damagedArea: area(survey.contours.survey), trueArea };
+  return { total: record.buildings.length, byDod, byEf, damaged, destroyed, destroyedShare: damaged ? destroyed / damaged : 0, damagedArea: area(survey.contours.survey), trueArea, straightLine: survey.straightLine.length };
 }
 
 /** "P12 (DOD 10, strong construction, 220 mph, EF5)". */
@@ -455,7 +637,7 @@ function methods(record: StormRecord, survey: Survey, event: EventSummary, specs
     corroborationText(event),
     "True wind. Beside each rating is the wind the simulation itself recorded: the peak ground-relative horizontal wind at 10 m at the house, on the EF scale's basis (an open-terrain 3-second gust), sampled 30 times a second. The roof-height peak is the local wind that actually loaded the house. The true-wind swath holds the same 10 m peak in 10 m cells wherever it reached EF0 (65 mph).",
     `Bias. Survey speed minus true 10 m wind, over ${survey.points.length - survey.debrisOnly.length} wind-damage points: mean ${survey.bias.mean.toFixed(1)} mph, spread (standard deviation) ${survey.bias.sd.toFixed(1)} mph; ${survey.bias.outside.length} points had a true wind outside their DOD's published range. The house model's strengths are calibrated on the same basis (each DOD's expected speed matches the median 10 m open-terrain peak at houses in the town), so the bias is the survey method's own.${heightRatio !== null ? ` The local wind that loaded the houses was lower: here the 10 m peak averaged ${heightRatio.toFixed(2)}× the roof-height peak (height and the town's roughness).` : ""}`,
-    `Path and contours. Path length is measured along the track between the first and last houses with wind damage rated EF0 or more; width is the widest cross-track spread of those houses in any ${REPORT.section} m section along the track.${survey.debrisOnly.length ? ` ${survey.debrisOnly.length} damaged house${survey.debrisOnly.length === 1 ? " had" : "s had"} no failure caused by the wind, only debris impacts: debris can carry damage far outside the damaging wind, so ${survey.debrisOnly.length === 1 ? "it is" : "they are"} marked "debris damage" in the table and left out of the rating, the path, the contours and the bias.` : ""} Houses whose damage rates below EF0 (light damage to weak houses: DI 2's lower bounds for DOD 1 and 2 are 53 and 63 mph) stay on the map and in the table but don't extend the path. EF contours outline, section by section, the houses rated at or above each level (padded ${REPORT.contourMargin} m), so no contour is drawn where nothing at that level was damaged. True-wind figures use the swath cells at EF0 or more the same way.`,
+    `Path and contours. Path length is measured along the track between the first and last houses with wind damage rated EF0 or more; width is the widest cross-track spread of those houses in any ${REPORT.section} m section along the track.${survey.debrisOnly.length ? ` ${survey.debrisOnly.length} damaged house${survey.debrisOnly.length === 1 ? " had" : "s had"} no failure caused by the wind, only debris impacts: debris can carry damage far outside the damaging wind, so ${survey.debrisOnly.length === 1 ? "it is" : "they are"} marked "debris damage" in the table and left out of the rating, the path, the contours and the bias.` : ""}${survey.straightLine.length ? ` ${survey.straightLine.length} damaged house${survey.straightLine.length === 1 ? " was" : "s were"} hit mainly by the storm's own wind (the rear-flank downdraft's surge or its outflow) rather than the tornado's: over half of the peak wind there was the storm's. As National Weather Service surveys do, ${survey.straightLine.length === 1 ? "it is" : "they are"} marked "RFD / straight-line" (diamonds on the map) and left out of the tornado's rating, path and contours.` : ""} Houses whose damage rates below EF0 (light damage to weak houses: DI 2's lower bounds for DOD 1 and 2 are 53 and 63 mph) stay on the map and in the table but don't extend the path. EF contours outline, section by section, the houses rated at or above each level (padded ${REPORT.contourMargin} m), so no contour is drawn where nothing at that level was damaged. True-wind figures use the swath cells at EF0 or more the same way.`,
     "Narrative. The narrative is written by fixed sentence rules from the numbers in this report, with no randomness; every sentence traces to a figure in the tables.",
   ];
   const fmtParams = Object.entries(m.params)

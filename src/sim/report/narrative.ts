@@ -29,6 +29,30 @@ interface Facts {
   dissipated: boolean;
 }
 
+/** Signed change of compass heading from a to b (deg, −180..180; negative: a left turn). */
+const turnOf = (a: number, b: number) => ((((b - a) % 360) + 540) % 360) - 180;
+
+/**
+ * Spec 16 v1.12 (REP-21): the storm-steered track's turn at the occlusion: the heading before it
+ * (the storm's motion), where it began (back from the first sample 5° off that heading to where it
+ * first left it by 0.5°), and how
+ * far the track turned by the end (left negative). Null on a straight track or under 10°.
+ */
+export function trackTurn(record: StormRecord): { before: number; at: TrackSample; by: number; speedAfter: number } | null {
+  if (!record.meta.stormSteered) return null;
+  const on = record.track.filter((t) => t.vMax > 0);
+  if (on.length < 3) return null;
+  const before = on[0]!.heading;
+  let k = on.findIndex((t) => Math.abs(turnOf(before, t.heading)) >= 5);
+  if (k < 0) return null;
+  // where it began: back to where the heading first left the storm's course
+  while (k > 0 && Math.abs(turnOf(before, on[k - 1]!.heading)) > 0.5) k--;
+  const by = turnOf(before, on[on.length - 1]!.heading);
+  if (Math.abs(by) < 10) return null;
+  const after = on.slice(k);
+  return { before, at: on[k]!, by, speedAfter: after.reduce((s, t) => s + t.speed, 0) / after.length };
+}
+
 function facts(record: StormRecord): Facts {
   const on = record.track.filter((t) => t.vMax > 0);
   const last = record.track[record.track.length - 1];
@@ -47,7 +71,9 @@ function sentences(record: StormRecord, survey: Survey): Record<string, string> 
   const f = on[0]!;
   const end = on[on.length - 1]!;
   const speed = on.reduce((s, t) => s + t.speed, 0) / on.length;
-  const heading = f.x !== end.x || f.z !== end.z ? compassOf(end.x - f.x, end.z - f.z) : f.heading;
+  const turn = trackTurn(record);
+  // a storm-steered track's heading is the storm's motion, before the turn (REP-21)
+  const heading = turn ? turn.before : f.x !== end.x || f.z !== end.z ? compassOf(end.x - f.x, end.z - f.z) : f.heading;
   out.formed = `The tornado formed ${placeText(placeOf(f.x, f.z, c))} ${timeText(f.t)} into the run and moved ${compassWord(COMPASS16[Math.round(heading / 22.5) % 16]!)} at about ${speedText(mphOf(speed))}.`;
   const peak = Math.max(...on.map((t) => t.peak));
   const mature = on.find((t) => t.phase === "mature");
@@ -84,13 +110,18 @@ function sentences(record: StormRecord, survey: Survey): Record<string, string> 
             : ", the same EF as the survey's rating";
     out.truth = `The simulation's own wind record peaked at ${speedText(t.mph)} (EF${t.ef}) at 10 m ${placeText(placeOf(t.x, t.z, c))}${cmp}.`;
   }
+  if (turn) {
+    const deg = Math.round(Math.abs(turn.by));
+    const dirNow = compassWord(COMPASS16[Math.round((((turn.before + turn.by) % 360) + 360) % 360 / 22.5) % 16]!);
+    out.turn = `As the storm occluded, ${timeText(turn.at.t)} into the run, the tornado turned ${turn.by < 0 ? "left" : "right"} about ${deg}° ${placeText(placeOf(turn.at.x, turn.at.z, c))}, drifting ${dirNow} at about ${speedText(mphOf(turn.speedAfter))} toward the storm's rear as it weakened.`;
+  }
   out.end = dissipated
     ? `It roped out and dissipated ${placeText(placeOf(end.x, end.z, c))} ${timeText(end.t)} into the run, ${timeText(end.t - f.t)} after it formed.`
     : `The run ended ${timeText(last!.t)} in, with the tornado still on the ground (${last!.phase}) ${placeText(placeOf(last!.x, last!.z, c))}.`;
   return out;
 }
 
-const ORDER = ["formed", "grew", "rating", "path", "worst", "town", "truth", "end"];
+const ORDER = ["formed", "grew", "rating", "path", "worst", "town", "truth", "turn", "end"];
 const SUMMARY = ["rating", "path", "worst", "end"];
 
 /** The full narrative, in order. */

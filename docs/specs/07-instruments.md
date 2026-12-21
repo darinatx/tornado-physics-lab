@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.21) — Phases 1–4, 9, 10
+Status: Approved (v1.27) — Phases 1–4, 9, 10, 12
 
 ## Purpose
 
@@ -17,11 +17,14 @@ Phase 1 scope:
   hint line says to press it). Restart and choosing a preset return to waiting. Repeat-on-
   dissipation keeps going without a new press.
 - **Presets:** one-click tornadoes from EF0 to EF5, each a realistic archetype (rope, cone,
-  wedge) with matching size, forward speed, updraft, cloud base and lifetime. Choosing one
+  wedge) with matching size, forward speed, updraft, cloud base and lifetime, calibrated as
+  the app runs them (*v1.24*: with the storm and its suction vortices). *(v1.25)* Two EF4s: a
+  typical one, of the usual size, and the violent wedge, at the widest end (decision 6). Choosing one
   restarts the run. Editing any slider afterwards switches the label to "Custom".
 - **Parameter panel, in plain language:**
   - *Basic* (open): strength, size, forward speed, heading, cloud base height.
-  - *Display*: wind arrows, funnel, dust, ground roughness (Spec 17), probe height.
+  - *Display*: wind arrows, funnel, dust, ground roughness (Spec 17), peak wind (Spec 19,
+    off by default, with its legend), probe height.
   - *Run*: sim speed, camera follow, repeat (off by default), restart, **Stop & Report**,
     **Preview report** and **Open saved report** (a report saved as JSON) (Spec 16). After Stop & Report, or when the lifecycle ends the run, the
     sim-speed control is disabled and an **Open report** button stays in the panel until
@@ -80,8 +83,9 @@ Phase 1 scope:
 - **EF readout:** the current EF rating and the peak ground-relative speed (mph and m/s),
   computed with `efRating` from Spec 01, plus the vortex structure (one-cell, transitioning,
   two-cell) and swirl ratio, plus a neighborhood tally: houses damaged (DOD ≥ 1) and destroyed
-  (DOD ≥ 7), and debris stats: pieces airborne and on the ground, the fastest piece's speed
-  and the highest piece's height.
+  (DOD ≥ 7), and debris stats: pieces airborne and on the ground, pieces lofted into the storm
+  and those still aloft (Spec 04 v3.0), the fastest piece's speed and the highest piece's height,
+  pieces aloft included (v1.26), and the paper and insulation in the air (v1.27).
 - **Wind visualization:** a grid of arrows over the ground plane at a chosen height (default
   10 m), colored by speed band (one color per EF level, gray below EF0).
 
@@ -115,6 +119,13 @@ The parent supercell (Spec 11) and its radar (Spec 20) add these. The controls p
 - **Views** (above the radar): Start view (town), the view the sim opens with (REND-17); Chaser
   (wall cloud); Reference (12 km SE); 35 km at the eight compass bearings; 60 km E and SE; an
   aerial view; from above. All but Start view are relative to the storm, which moves (INST-19).
+- *(v1.22, Phase 12)* **The storm steers the tornado** (Spec 11 v2.0, scope chosen by the user
+  2026-12-18): Direction sets the storm's motion (and so the tornado's), and the Turn rate
+  control is removed from the main sim; the curve of the track comes from the storm. The stage
+  headline names the tornado's stage from the storm (formation, mature, occlusion and rope-out).
+- *(v1.22)* **Probe:** where suction vortices are on, the probe shows their number and orbit
+  period; at any point it shows the storm's own wind (inflow, outflow or RFD) beside the
+  tornado's share of the wind there.
 - **Hide instruments (H):** one toggle, at the top beside the controls (in the corner once
   hidden), that hides every panel: the controls, the readout and pins, the hint and status, the
   radar.
@@ -172,8 +183,10 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
   least the wind at each of those failures.
 - **INST-11**: The readout and probe flag any wind above 135 m/s (≈302 mph, the strongest ever
   measured) as hypothetical, and only then.
-- **INST-10**: Debris stats match the debris pool: airborne and resting counts, maximum
-  speed and maximum height over live pieces.
+- **INST-10** *(v1.26)*: Debris stats match the debris pool: airborne and resting counts, maximum
+  speed and maximum height over live pieces, the aloft pool's pieces included in the height and
+  counted as still aloft; *(v1.27)* paper and insulation (Spec 04 v3.2) in the air counted apart
+  (not as aloft), their height included.
 - **INST-08**: The building report matches the building: DOD and description, EF estimate and
   range from Spec 03, peak wind, and failure groups in order of first failure, with correct
   counts, the first wind-caused failure's load > capacity, and the count of roof bays that fell
@@ -184,6 +197,11 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 - **INST-04**: `probeAt` agrees with `windAt` (speed and components), `pressureDeficit` and
   q = ½ρV² at the same point, and reports the correct side of the path and core membership.
 - **INST-05**: Every preset, run to its mature phase, produces the EF rating it's labeled with.
+  *(v1.24)* Run as the app runs it (the storm's winds and suction vortices on), the readout's
+  median over the mature phase (its first 120 s, about two orbits of the vortices' lives) is in
+  its labeled band and its peak doesn't pass the band's top,
+  for seeds 1–3 where the vortices set the peak (the EF4 and EF5 presets; their lives vary with
+  the seed).
 - **INST-06**: Every preset only sets known parameters, with values inside their control ranges.
 - **INST-07**: Probe history records at most one sample per interval, keeps at most
   `capacity` samples (oldest dropped), and clears when time goes backwards (restart); a second
@@ -213,6 +231,13 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 - **INST-20**: In Full life cycle the sim's tornado is on the ground only during the storm's
   tornado stage: after a seek that lands outside it, a tornado on the ground (spawned, its run not
   over) is back to waiting; one whose run has ended stays, with the town's damage.
+
+- **INST-21** *(v1.22)*: In the main sim, Direction sets the storm's motion, the Turn rate control is
+  absent, and the tornado's track is the storm's (Spec 11, STORM-20 and STORM-21); the lab keeps
+  its own straight-track controls.
+- **INST-22** *(v1.22)*: The probe shows the suction vortices' number and orbit period when they
+  are on (none otherwise), and the storm's wind at the point with its kind (inflow, forward-flank
+  outflow, rear-flank downdraft (RFD), spelled out), matching Spec 11's surface field (±0.1 m/s).
 
 ## Simplifications / out of scope
 
@@ -245,8 +270,52 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
    panel now exposes spawn, restart, speed and the cloud base, and the storm panel uses those.
    A new tornado preset keeps the storm's cloud base: the base belongs to the storm (Spec 11),
    and a preset's own value would put a 400 m base under a 1.2 km storm.
+5. **Presets calibrated with suction vortices (v1.24):** found by the user (barely any EF4
+   damage in a town pass). With the vortices (Spec 01 v3.x), the parent is held so that parent
+   plus a vortex at full strength is the preset's peak (WIND-21), so a tornado reaches its peak
+   only where and when a strong vortex passes: the EF4 preset's readout, 181 mph throughout its
+   mature phase without vortices, had a median of 149 mph (EF3) with them and peaked at 175, EF4
+   for 11% of the phase; 12 of 2,699 damaged houses felt EF4 winds. INST-05 ran without
+   vortices, so it didn't see this. The criterion is now the median (what the tornado does most
+   of the time) in the labeled band and the peak (what it's rated by) not past it. Only the EF4
+   preset failed it: V_peak 52 → 59 m/s gives a median of 169–177 mph and a peak of 192–199 (seeds
+   1–5), EF4 for 56–75% of the phase. The stronger swirl gives it 5 vortices instead of 4 (Spec
+   01's N from the swirl ratio, unchanged). The other presets already met it (EF3 145/149, EF5
+   223/259 mph median/peak).
+6. **A typical-size EF4 beside the wedge (v1.25, the user's request):** the wedge surveys about
+   2.2 km wide (Spec 16's maximum width, seed 1), the widest end of real EF4s (Tuscaloosa–
+   Birmingham 2011 reached 2.4 km). Width isn't part of a rating, and most violent tornadoes
+   are far narrower: Brooks (2004, Table 2, US 1950–2001) gives F4 widths a mean of 461 m
+   (Weibull shape 1.0, so a median near 320 m), from mean widths until 1994 and maximum widths
+   after; Edwards et al. (2021) find EF-era widths 40–68% larger by rating, so a typical EF4's
+   surveyed maximum width is ~650–800 m. "EF4 · Typical": R_max 130 m, an EF0 path of 690 m on
+   open ground (Spec 01 WIND-24; surveys read ~20% wider); V_peak 54 m/s, a readout of 181 mph
+   median and 185 peak over the mature phase (seeds 1–3, INST-05), the middle of the EF4 band.
+   Its swirl makes it barely multi-vortex (m 0.08, N = 2; Spec 01 WIND-28), as the model gives
+   for its size. Forward speed 14 m/s, updraft 32 m/s, cloud base 450 m (the storm's when on),
+   50 s to form, 200 s mature, 80 s to rope out. The wedge stays the default.
 
 ## Changelog
+
+- v1.27 (2026-12-20, Phase 12, slice D2): the readout counts the paper and insulation in the air
+  (INST-10). Approved.
+
+- v1.26 (2026-12-20, Phase 12, slice D): the readout's debris line counts the pieces still aloft
+  and its "highest" includes them (INST-10). With lofting on, it read "highest 1,198 m" under a
+  1,200 m cloud base while debris aloft was at 3 km. Cost: the aloft pool's highest is taken in
+  the loop that steps it. Approved.
+
+- v1.25 (2026-12-20, Phase 12): a second EF4 preset, "EF4 · Typical", of the usual size
+  (decision 6). Approved.
+
+- v1.24 (2026-12-19, Phase 12): INST-05 runs the presets as the app does (storm and suction
+  vortices on), median and peak in band; the EF4 preset's V_peak 52 → 59 m/s (decision 5).
+  Approved.
+
+- v1.23 (2026-12-19, Phase 12): a Peak wind display toggle with its legend (Spec 19 v1.3,
+  TERR-27), at the user's request, to see suction-vortex loops. Approved.
+
+- v1.22 (2026-12-18, Phase 12): Direction sets the storm's motion and Turn rate is removed (the user's choice); the probe shows suction vortices and the storm's wind (INST-21, INST-22). Approved.
 
 - v1.21 (2026-12-09): the mobile layout and touch interaction moved to Spec 21 (Phase 10);
   this spec's layout is Spec 21's Wide mode.

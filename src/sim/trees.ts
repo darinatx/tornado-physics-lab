@@ -19,7 +19,22 @@ import {
 } from "../core/trees/load";
 import type { TreeEvent, TreeState } from "../core/trees/load";
 import { DAMAGE_RANGE_RMAX } from "../config/buildings";
-import { windAt, windBeta } from "../core/wind/windField";
+import { MULTI_VORTEX } from "../config/wind";
+import { vortexRateBound } from "../core/wind/subvortex";
+import { hotZoneWorld } from "../core/storm/surfaceSample";
+
+/** Spec 15 v1.9 / Spec 11 v2.1: how fast the storm's ground wind changes at a fixed point as the
+ *  storm moves past it. The steepest slope is the RFD's edge: its Gaussian (e-folding 1.58 km
+ *  across the track) at most 0.54 /km of the swing from the base to the HP surge (≤ ~40 m/s),
+ *  0.022 m/s per m; 0.025 with a margin. The field moves with the storm, and the tornado's drift
+ *  adds ≤ ~5 m/s. Scaled by the storm's weight at the tree (1 − g). The grid's own changes come in
+ *  steps at its rebuilds; a tree skips at most TREES.maxSkip damage steps, so it sees one late by
+ *  at most that (0.27 s). */
+const TREES_STORM = { grad: 0.025, drift: 5 } as const;
+/** How much wider than the hot zone its kept candidate list reaches (m; Spec 15 v1.10 §Cost): the
+ *  zone moves with the storm (~0.5 m a damage step), so the list lasts many seconds. */
+const HOT_PAD = 250;
+import { carriedWeight, outerReach, tangentialProfile, windAt, windBeta } from "../core/wind/windField";
 import type { TornadoState } from "../core/wind/types";
 import { isField } from "../core/terrain/roughness";
 import type { Terrain } from "../core/terrain/roughness";
@@ -407,6 +422,8 @@ export class TreeStand {
     rMax: number;
     time: number;
     field: number;
+    /** The suction vortices' weight m (Spec 01 v3.1; 0 without them). */
+    weight: number;
   } | null = null;
   /** Check every tree every step (the reference for the skip; tests). */
   everyStep = false;
@@ -424,6 +441,12 @@ export class TreeStand {
   private readonly leanSent: Float32Array;
   private readonly dirSent: Float32Array;
   private readonly ev: TreeEvent[] = [];
+  /** The storm's hot zone's candidate trees (Spec 15 v1.10 §Cost): every tree within `hotR` of
+   *  (hotX, hotZ), in the cell scan's order; rebuilt when the zone leaves that circle. */
+  private hotList = new Int32Array(0);
+  private hotX = 0;
+  private hotZ = 0;
+  private hotR = -1;
 
   constructor(specs: readonly TreeSpec[]) {
     this.specs = specs;
@@ -457,6 +480,30 @@ export class TreeStand {
 
   private key(i: number, j: number): number {
     return (i + 32768) * 65536 + (j + 32768);
+  }
+
+  /** The candidates for a hot zone at (x, z), radius r (m): every tree within the kept circle,
+   *  which holds the zone. Rebuilt, 250 m wider than the zone, when the zone leaves it; the
+   *  order is the cell scan's (column by column, each cell's list in index order). */
+  private hotTrees(x: number, z: number, r: number): Int32Array {
+    if (Math.hypot(x - this.hotX, z - this.hotZ) + r <= this.hotR - 1) return this.hotList; // (1 m spare for rounding)
+    const R = r + HOT_PAD;
+    const c = this.cell;
+    const out: number[] = [];
+    const ia = Math.max(this.i0, Math.floor((x - R) / c));
+    const ib = Math.min(this.i1, Math.floor((x + R) / c));
+    const ja = Math.max(this.j0, Math.floor((z - R) / c));
+    const jb = Math.min(this.j1, Math.floor((z + R) / c));
+    for (let gi = ia; gi <= ib; gi++)
+      for (let gj = ja; gj <= jb; gj++) {
+        const list = this.grid.get(this.key(gi, gj));
+        if (list) for (const i of list) if ((this.tx[i]! - x) ** 2 + (this.tz[i]! - z) ** 2 <= R * R) out.push(i);
+      }
+    this.hotList = Int32Array.from(out);
+    this.hotX = x;
+    this.hotZ = z;
+    this.hotR = R;
+    return this.hotList;
   }
 
   /** Trees whose trunk is within r of (x, z), in index order per grid cell. */
@@ -495,14 +542,32 @@ export class TreeStand {
       (2 * Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio) * s.vMax) /
       Math.max(s.rMax, 1);
     const speed = Math.hypot(s.velocity.x, s.velocity.z);
+    // Spec 01 v3.1: the suction vortices orbit through a point far faster than the core moves
+    // past it; with them, their rate, and the change in their weight m (and the ring's weakening)
+    const sv = s.subvortices;
+    const m = sv ? sv.weight : 0;
+    const hMax = 2 * Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio);
+    // their weight's change reaches everywhere on the ring's weakening; their orbit only the band
+    // within 4·r_c of r_v, which moves at most `bandStep` a step (the core's speed, the life cycle's
+    // ΔR_max: Δr_v + 4·Δr_c ≤ 1.5·ΔR_max): a tree outside it waits no longer than the band takes
+    // (v3.3: slots past the first two open as m rises, ×gateGain on the vortices' share)
+    const gain = sv ? sv.gateGain : 1;
+    const weightRate = L && (m > 0 || L.weight > 0) ? hMax * MULTI_VORTEX.share * gain * (Math.abs(m * s.vMax - L.weight * L.vMax) + s.vMax * Math.abs(m - L.weight)) : 0;
+    const orbitRateHere = L && sv && m > 0 ? hMax * s.vMax * vortexRateBound(sv, speed) * dt : 0;
+    const bandR = sv ? sv.orbitRadius : 0;
+    const bandHalf = sv ? MULTI_VORTEX.taperEnd * sv.coreRadius : 0;
+    const bandStep = speed * dt + 1.5 * (L ? Math.abs(s.rMax - L.rMax) : 0) + 1e-9;
     const rate = L
       ? grad * (speed * dt + Math.abs(s.rMax - L.rMax)) +
         2 *
           Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio) *
           Math.abs(s.vMax - L.vMax) +
+        weightRate +
         TREES.rateFloor * dt
       : Infinity;
-    this.last = { vMax: s.vMax, rMax: s.rMax, time, field: fieldV };
+    // the storm's wind moving past (per tree: × its weight there, 1 − g)
+    const stormRate = s.storm && L ? TREES_STORM.grad * (speed + TREES_STORM.drift) * dt : 0;
+    this.last = { vMax: s.vMax, rMax: s.rMax, time, field: fieldV, weight: m };
     const skip = !this.everyStep && Number.isFinite(rate);
     let changed = false;
     const p = this.p;
@@ -518,6 +583,85 @@ export class TreeStand {
     const ib = Math.min(this.i1, Math.floor((cx + range) / c));
     const ja = Math.max(this.j0, Math.floor((cz - range) / c));
     const jb = Math.min(this.j1, Math.floor((cz + range) / c));
+    const visit = (i: number, far = false): void => {
+      this.inRange++;
+      if (skip && due[i]! > n) return;
+      const st = this.states[i]!;
+      if (st.dod >= 5) return;
+      this.checks++;
+      const t = this.specs[i]!;
+      p.x = t.x;
+      p.y = pressureZ(t);
+      p.z = t.z;
+      const w = windAt(p, s, terrain);
+      const u = Math.hypot(w.x, w.z);
+      let bound = this.bounds[i]!;
+      if (Number.isNaN(bound)) {
+        bound = this.bounds[i] = failBound(t);
+        this.comply[i] = compliance(t);
+      }
+      // β only matters once the full load is computed.
+      const beta =
+        u >= bound && st.mode === "standing" ? windBeta(p, s, terrain) : 0;
+      const before = st.dod;
+      const leafBefore = st.leafLeft;
+      ev.length = 0;
+      stepTree(t, st, w.x, w.z, beta, bound, time, ev, this.comply[i]!);
+      if (skip) {
+        // Its next threshold: limbs, branches, its failure bound, or DOD 5 once down; and its
+        // next eighth of leaves (v1.8).
+        const leafNext = nextLeafWind(t, Math.round((1 - st.leafLeft) * LEAVES.levels));
+        const next = Math.min(
+          leafNext,
+          st.mode !== "standing"
+            ? TREES.dod5[t.kind]
+            : Math.min(
+                st.dod < 1 ? t.uLimbs : Infinity,
+                st.dod < 2 ? t.uBranches : Infinity,
+                bound,
+              ),
+        );
+        let rateHere = rate;
+      if (stormRate > 0) {
+        const r = Math.hypot(t.x - cx, t.z - cz);
+        // beyond the damage range (the storm's hot zone, Spec 11 v2.1) the vortex's own wind changes
+        // as its outer flow does: |∂v/∂r| ≤ (1 + α)·v_t(r)/r, at the core's speed, and with the
+        // life cycle's change in V_max scaled by v_t(r)/V_max
+        if (far) {
+          const vt = tangentialProfile(r, s.vMax, s.rMax, s.alpha, outerReach(s));
+          const amp = 2 * Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio);
+          rateHere = amp * ((1 + s.alpha) * (vt / r) * speed * dt + (vt / Math.max(s.vMax, 1e-6)) * Math.abs(s.vMax - L!.vMax)) + TREES.rateFloor * dt;
+        }
+        rateHere += stormRate * (1 - carriedWeight(r, s));
+      }
+      let kMax: number = TREES.maxSkip;
+      if (orbitRateHere > 0) {
+        const gap = Math.abs(Math.hypot(t.x - cx, t.z - cz) - bandR) - bandHalf;
+        if (gap <= 0) rateHere += orbitRateHere;
+        else kMax = Math.min(kMax, Math.floor(gap / bandStep));
+      }
+      const k = Math.floor((next - u) / Math.max(rateHere, 1e-9));
+        this.due[i] = n + Math.max(1, Math.min(k, kMax));
+      }
+      if (st.dod !== before) {
+        this.histogram[before]!--;
+        this.histogram[st.dod]!++;
+        changed = true;
+        this.touched.add(i);
+        this.view.add(i);
+      } else if (
+        st.leafLeft !== leafBefore ||
+        Math.abs(st.lean - this.leanSent[i]!) > 0.01 ||
+        (st.lean > 0.01 &&
+          Math.abs(Math.sin(st.leanDir - this.dirSent[i]!)) > 0.035)
+      ) {
+        this.touched.add(i);
+        this.view.add(i);
+      }
+      if (onHit)
+        for (const e of ev)
+          onHit({ index: i, event: e, time, wx: w.x, wz: w.z });
+    };
     for (let gi = ia; gi <= ib; gi++)
       for (let gj = ja; gj <= jb; gj++) {
         const list = this.grid.get(this.key(gi, gj));
@@ -527,66 +671,23 @@ export class TreeStand {
           const dx = X[i]! - cx;
           const dz = Z[i]! - cz;
           if (dx * dx + dz * dz > r2) continue;
-          this.inRange++;
-          if (skip && due[i]! > n) continue;
-          const st = this.states[i]!;
-          if (st.dod >= 5) continue;
-          this.checks++;
-          const t = this.specs[i]!;
-          p.x = t.x;
-          p.y = pressureZ(t);
-          p.z = t.z;
-          const w = windAt(p, s, terrain);
-          const u = Math.hypot(w.x, w.z);
-          let bound = this.bounds[i]!;
-          if (Number.isNaN(bound)) {
-            bound = this.bounds[i] = failBound(t);
-            this.comply[i] = compliance(t);
-          }
-          // β only matters once the full load is computed.
-          const beta =
-            u >= bound && st.mode === "standing" ? windBeta(p, s, terrain) : 0;
-          const before = st.dod;
-          const leafBefore = st.leafLeft;
-          ev.length = 0;
-          stepTree(t, st, w.x, w.z, beta, bound, time, ev, this.comply[i]!);
-          if (skip) {
-            // Its next threshold: limbs, branches, its failure bound, or DOD 5 once down; and its
-            // next eighth of leaves (v1.8).
-            const leafNext = nextLeafWind(t, Math.round((1 - st.leafLeft) * LEAVES.levels));
-            const next = Math.min(
-              leafNext,
-              st.mode !== "standing"
-                ? TREES.dod5[t.kind]
-                : Math.min(
-                    st.dod < 1 ? t.uLimbs : Infinity,
-                    st.dod < 2 ? t.uBranches : Infinity,
-                    bound,
-                  ),
-            );
-            const k = Math.floor((next - u) / Math.max(rate, 1e-9));
-            this.due[i] = n + Math.max(1, Math.min(k, TREES.maxSkip));
-          }
-          if (st.dod !== before) {
-            this.histogram[before]!--;
-            this.histogram[st.dod]!++;
-            changed = true;
-            this.touched.add(i);
-            this.view.add(i);
-          } else if (
-            st.leafLeft !== leafBefore ||
-            Math.abs(st.lean - this.leanSent[i]!) > 0.01 ||
-            (st.lean > 0.01 &&
-              Math.abs(Math.sin(st.leanDir - this.dirSent[i]!)) > 0.035)
-          ) {
-            this.touched.add(i);
-            this.view.add(i);
-          }
-          if (onHit)
-            for (const e of ev)
-              onHit({ index: i, event: e, time, wx: w.x, wz: w.z });
+          visit(i);
         }
       }
+    // Spec 11 v2.1: the storm's hot zone (its RFD) reaches trees beyond the damage range
+    const hz = hotZoneWorld(s.storm);
+    if (hz) {
+      const h2 = hz.r * hz.r;
+      const hot = this.hotTrees(hz.x, hz.z, hz.r);
+      for (let li = 0; li < hot.length; li++) {
+        const i = hot[li]!;
+        const dx = X[i]! - cx;
+        const dz = Z[i]! - cz;
+        if (dx * dx + dz * dz <= r2) continue; // visited above
+        if ((X[i]! - hz.x) ** 2 + (Z[i]! - hz.z) ** 2 > h2) continue;
+        visit(i, true);
+      }
+    }
     if (changed) this.version++;
     return changed;
   }

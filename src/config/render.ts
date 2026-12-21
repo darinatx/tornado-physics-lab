@@ -33,6 +33,26 @@ export const RENDER = {
   labTracerSize: 14,
   /** Ground wind needed to loft dust (m/s). */
   dustLiftSpeed: 25,
+  /** Ground wind above dustLiftSpeed that gives the debris cloud its full strength (m/s): the
+   *  storm view's ramp since Spec 11, now on the ground wind (Spec 06 v1.24). */
+  dustRamp: 35,
+  /** REND-31 (Spec 06 v1.28): the storm view's ground dust layer, read from a table of the ground
+   *  wind at `radii` distances from the axis (0 to `reach`·R_max, evenly) and `bearings` bearings;
+   *  it thins out from `fadeStart`·R_max to `fadeEnd`·R_max, inside the tornado grid's 3.3·R_max. */
+  groundDust: { radii: 8, bearings: 12, reach: 3, fadeStart: 2.5, fadeEnd: 3.2, share: 0.35 },
+  // (share: the layer's density at full flux, as a share of the debris column's: spread through
+  //  the inflow layer rather than converged into the core, the same flux is more dilute)
+  /** The softness of the condensation funnel's edge, as a share of its radius (REND-20, v1.26). */
+  funnelEdge: 0.15,
+  /** Dew-point depression of the air flowing into the tornado (°C), the Display setting "Inflow
+   *  humidity" (Spec 06 v1.24): rain-cooled inflow near tornadoes is typically 1–3 °C
+   *  (Markowski, Straka & Rasmussen 2002, MWR 130). */
+  inflowDpd: { default: 2, min: 0.5, max: 8, step: 0.5 },
+  /** Lifting condensation level per °C of dew-point depression (m/°C): Espy's rule. */
+  lclPerDpd: 125,
+  /** How far the storm view's funnel runs into the wall cloud above its base, fading out (m)
+   *  (Spec 06 v1.26, REND-28): enough to join the cloud's uneven underside. */
+  funnelJoin: 100,
 } as const;
 
 /** Free camera (Spec 06 v1.7). */
@@ -205,4 +225,40 @@ export const QUALITY = {
   /** Frame test: settle this long, then sample this long (s). */
   testSettle: 0.5,
   testLength: 2,
+} as const;
+
+/** The scene's lights (Spec 06): a sky/ground hemisphere and a low western sun under the storm.
+ *  Shared by the environment and by the paper and insulation puffs, which light their dots the
+ *  same way (Lambert). Colors sRGB hex; intensities three.js units (irradiance, no π). */
+export const SCENE_LIGHTS = {
+  sky: 0xc4ced9,
+  ground: 0x4a5240,
+  hemi: 2.0,
+  sun: 0xfff1dc,
+  sunIntensity: 1.4,
+  /** Sun position (m; its direction is what lights). */
+  sunPos: [-3000, 1500, 2000] as const,
+} as const;
+
+/** Paper and insulation drawn as puffs of the objects each tracer stands for (Spec 06 v1.33,
+ *  REND-32, decision 17). */
+export const PUFF = {
+  /** Particles per tracer: one at it and the rest spread round it. */
+  particles: 16,
+  /** Eddy diffusivity spreading a puff (m²/s): κ·u*·z·(1 − z/h)² ≈ 0.4·3·100·0.81 at ~100 m in
+   *  tornadic winds (u* ≈ 3 m/s, boundary layer h ≈ 1 km). Taylor's diffusion: σ² = 2·K·age. */
+  K: 100,
+  /** σ held to this range (m): a fresh tear-off is about a house across; 60 m is about half the
+   *  spacing of the tracers in an EF4's debris cloud, where neighbouring puffs meet. */
+  sigmaMin: 2,
+  sigmaMax: 60,
+  /** The Gaussian is cut off at this many σ. */
+  gMax: 3,
+  /** No particle is drawn below this height (m): above every roof (the town's ridges are at most
+   *  5.7 m: walls 2.8–3.2 m, roof rise 1.5–2.5 m, src/sim/city.ts), so none is drawn inside a house. */
+  floor: 8,
+  /** Smallest dot drawn (CSS px): a dot is kept with a probability that keeps its coverage. */
+  minDotCss: 1.5,
+  /** Largest dot drawn (drawing-buffer px): an object almost at the camera. */
+  maxDotPx: 256,
 } as const;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { DI2_DODS, ROOF_BRACING_FACTOR } from "../../src/config/buildings";
-import { allFailures, createHouse, degreeOfDamage, efFromDamage, updateBuilding } from "../../src/core/damage/building";
+import { allFailures, CALM_SCREEN, calmByClass, createHouse, degreeOfDamage, efFromDamage, updateBuilding } from "../../src/core/damage/building";
 import { kmMedian, samplePassCase, steadyRamp, tornadoPass } from "../../src/core/damage/steadyRamp";
 import type { Building } from "../../src/core/damage/types";
 import { efRating, mphToMs } from "../../src/core/wind/efScale";
@@ -284,5 +284,86 @@ describe("Spec 03 — damage (component houses)", () => {
     });
     all.forEach((b, i) => expect(b.closestEdge).toBeCloseTo(expected[i]!, 9));
     expect(all.some((b) => b.closestEdge < 0)).toBe(true); // some were inside the core
+  });
+
+  test("DMG-17: the calm screen by part class changes nothing: houses evaluated with it and in full end the same", () => {
+    // Ramps from random directions with gusty swings and pressure changes, through every stage of
+    // damage: two copies of each house, one with the screen, one evaluated in full.
+    const strip = (b: Building) => JSON.stringify(b, (k, v) => (k === "minCap" ? undefined : v));
+    let passed = 0;
+    let calls = 0;
+    for (let seed = 1; seed <= 4; seed++) {
+      const A = randomHouses(30, 100 + seed);
+      const B = randomHouses(30, 100 + seed);
+      const rng = createRng(seed);
+      A.forEach(({ b: a }, h) => {
+        const b = B[h]!.b;
+        // each part class's capacities scaled by its own factor (0.1–10, log-uniform, or out of
+        // play at 1000), the same in both copies, so every class is sometimes the weakest; a third
+        // of the houses keep only one class in play
+        const focus = rng() < 0.35 ? Math.floor(rng() * 18) : -1;
+        const f = Array.from({ length: 18 }, (_, i) => (focus >= 0 ? (i === focus ? Math.pow(10, 2 * rng() - 1) : 1000) : rng() < 0.5 ? 1000 : Math.pow(10, 2 * rng() - 1)));
+        for (const x of [a, b]) {
+          const e = x.extras!;
+          const scale = (o: { cap: number } | null | undefined, i: number) => o && (o.cap *= f[i]!);
+          x.siding.forEach((o) => scale(o, 0));
+          x.panes.forEach((o) => scale(o, 1));
+          scale(x.garage, 2);
+          x.panels.forEach((o) => scale(o, 3));
+          x.sections.forEach((o) => ((o.coverCap *= f[4]!), (o.deckCap *= f[5]!)));
+          x.bays.forEach((o) => scale(o, 6));
+          x.partitions.forEach((o) => scale(o, 7));
+          scale(x.coreRoom, 8);
+          scale(x.anchorage, 9);
+          scale(x.sweep, 10);
+          e.veneer?.forEach((o) => scale(o, 11));
+          scale(e.porch, 12);
+          if (e.chimney) (e.chimney.cap *= f[13]!), (e.chimney.capOpen *= f[13]!);
+          e.gutters?.forEach((o) => scale(o, 14));
+          scale(e.condenser, 15);
+          e.fence?.forEach((o) => scale(o, 16));
+          e.contents.forEach((o) => scale(o, 17));
+        }
+        // half the houses first meet a gust from another direction, evaluated in full in both
+        // copies, that ends a few steps after the first roof bay or wall panel falls: damage as the
+        // model makes it (a bay down with its gutters, panels unbraced, beside fallen ones, at a
+        // fallen corner)
+        let t = 0;
+        if (rng() < 0.5) {
+          const d0 = rng() * Math.PI * 2;
+          CALM_SCREEN.classes = false;
+          for (let k = 0, after = -1; k < 1200 && after < 5; k++) {
+            const u = 3 + 0.08 * k;
+            const wind = { x: u * Math.cos(d0), y: 0, z: u * Math.sin(d0) };
+            t += 1 / 30;
+            for (const x of [a, b]) updateBuilding(x, wind, 0, 1 / 30, t);
+            if (after >= 0) after++;
+            else if (a.bays.some((y) => y.failed) || a.panels.some((p) => p.failed)) after = 0;
+          }
+          CALM_SCREEN.classes = true;
+        }
+        const dir = rng() * Math.PI * 2;
+        for (let k = 0; k < 1200; k++) {
+          const u = 3 + 0.08 * k * (0.75 + 0.5 * rng());
+          const d = dir + 0.6 * (rng() - 0.5);
+          const wind = { x: u * Math.cos(d), y: 2 * (rng() - 0.5), z: u * Math.sin(d) };
+          const deficit = rng() < 0.2 ? 3000 * rng() : 0;
+          t += 1 / 30;
+          const pApc = deficit - a.deficitIn; // as updateApc will see it (before its lag)
+          if (calmByClass(a, wind, pApc)) passed++;
+          CALM_SCREEN.classes = true;
+          const ra = updateBuilding(a, wind, deficit, 1 / 30, t);
+          CALM_SCREEN.classes = false;
+          const rb = updateBuilding(b, wind, deficit, 1 / 30, t);
+          CALM_SCREEN.classes = true;
+          calls++;
+          expect(ra).toBe(rb);
+          if (a.sweep.failed) break;
+        }
+        expect(strip(a)).toBe(strip(b));
+      });
+    }
+    // the screen was exercised (not only the global bound)
+    expect(passed).toBeGreaterThan(calls / 20);
   });
 });

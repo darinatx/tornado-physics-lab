@@ -9,7 +9,9 @@ import { coverAt } from "../core/terrain/roughness";
 import type { GroundCover, Terrain } from "../core/terrain/roughness";
 import type { Piece } from "../core/debris/piece";
 import type { TornadoState } from "../core/wind/types";
-import { carriedFactors, outerReach, overshootFactor, tangentialProfile, windAt } from "../core/wind/windField";
+import { carriedFactors, carriedWeight, outerReach, overshootFactor, tangentialProfile, windAt } from "../core/wind/windField";
+import { ENV_REFERENCE_HEIGHT } from "../config/wind";
+import { vortexSpeedBound } from "../core/wind/subvortex";
 
 /** Cell states, in order of damage (they never go back). */
 export const TRACK_STATE = { standing: 0, pushedOver: 1, lodged: 2, snapped: 3, thinned: 4, stripped: 5, bare: 6 } as const;
@@ -24,6 +26,11 @@ const BLOCKS = TILE_M / TRACK.lattice;
 const PER = TRACK.lattice / TRACK.cell;
 /** Blocks beyond 1.5·R_max update every this many passes. */
 const OUTER_EVERY = 4;
+/**
+ * The weakest cell's lowest threshold (m/s at 2 m): crop lodging at the weakest plants' strength
+ * (v1.4). Below it no cell can change, so no wind is kept (its peak or dose) and blocks are skipped.
+ */
+const TRACK_UMIN = Math.min(TRACK.cropLodge, TRACK.lawnFlatten) * (1 - TRACK.variation.plants);
 /** Beyond 3·R_max (the slowest-changing wind) every this many passes. */
 const FAR_EVERY = 8;
 
@@ -136,6 +143,15 @@ export class GroundTrack {
   version = 0;
   private lattice: Float64Array = new Float64Array(0);
   private updates = 0;
+  /** Spec 19 v1.1: per tile a suction-vortex pass touched, when each cell's dose was last
+   *  integrated (s); tiles without them integrate each pass's interval as before. */
+  private readonly stamps = new Map<number, Float64Array>();
+  /** The last regular pass's time and debris loads (per tile, kg/m²), for the vortex passes. */
+  private lastPass = -Infinity;
+  private lastLoad = new Map<number, number>();
+  /** How far the suction vortices have moved since the last vortex pass (m). */
+  private travel = 0;
+  private vortexLattice: Float64Array = new Float64Array(0);
 
   constructor(private readonly cover: GroundCover) {}
 
@@ -197,27 +213,41 @@ export class GroundTrack {
 
   /**
    * How far from the axis the 2 m wind can reach the weakest cell's lowest threshold (m): the
-   * first radius where an upper bound on the 2 m wind (swirl with its overshoot, inflow, and the
-   * full carried wind, with the smoothest terrain's height factor) drops below it. No fixed cap
-   * (a 3·R_max cap cut strong tracks off along a straight line); 10·R_max as a safety limit.
+   * farthest radius where an upper bound on the 2 m wind (swirl with its overshoot, inflow, and
+   * the full carried wind, with the smoothest terrain's height factor) still reaches it. No fixed
+   * cap (a 3·R_max cap cut strong tracks off along a straight line); 10·R_max as a safety limit.
+   * v1.4: with a storm, the carried wind's storm part at the storm's largest surface wind within
+   * 10·R_max (Spec 16 v1.13).
    */
   static activeRadius(s: TornadoState): number {
     if (!(s.vMax > 0)) return 0;
-    const umin = Math.min(TRACK.cropLodge, TRACK.lawnFlatten) * (1 - TRACK.variation.plants);
+    const umin = TRACK_UMIN;
     const R = Math.max(s.rMax, 1e-6);
     const hf = Math.pow(TRACK.sampleHeight / s.zPeak, 0.08) * 1.0001; // β ≥ 0.08 (Spec 17 clamp)
     const vtr = Math.hypot(s.velocity.x, s.velocity.z);
+    // Spec 01 v3.1: with the suction vortices' greatest speed at r (falling away from R_max)
+    const sv = s.subvortices;
+    const vortex = sv && sv.weight > 0 ? s.vMax * overshootFactor(R, s) * hf : 0;
+    // the storm's 10 m wind on the smoothest terrain's profile at 2 m (β ≥ 0.08, Spec 17 clamp)
+    const storm = s.storm ? s.storm.grid.nearMax * Math.pow(TRACK.sampleHeight / ENV_REFERENCE_HEIGHT, 0.08) * 1.0001 : 0;
+    const carried = (r: number) => {
+      if (!s.storm) return carriedFactors(r, s) * vtr;
+      const g = carriedWeight(r, s);
+      return g * vtr + (1 - g) * storm;
+    };
     const bound = (r: number) => {
       const vt = tangentialProfile(r, s.vMax, R, s.alpha, outerReach(s));
-      return Math.hypot(vt * overshootFactor(r, s) * hf, s.inflowRatio * vt) + carriedFactors(r, s) * vtr;
+      return Math.hypot(vt * overshootFactor(r, s) * hf, s.inflowRatio * vt) + carried(r) + (vortex > 0 ? vortex * vortexSpeedBound(r, sv!) : 0);
     };
     if (bound(R) < umin) return 0;
-    for (let r = R; r <= 10 * R; r += 0.1 * R) if (bound(r) < umin) return r + 0.1 * R;
-    return 10 * R;
+    // the farthest crossing: with a storm the carried part grows outward, so the bound need not fall
+    let last = R;
+    for (let r = R; r <= 10 * R + 1e-9; r += 0.1 * R) if (bound(r) >= umin) last = r;
+    return Math.min(last + 0.1 * R, 10 * R);
   }
 
   /** One update over dt seconds of sim time (Spec 19). */
-  update(dt: number, s: TornadoState, terrain: Terrain, debris: readonly Piece[]): void {
+  update(dt: number, s: TornadoState, terrain: Terrain, debris: readonly Piece[], time = NaN): void {
     if (s.tunnel) return;
     const R = GroundTrack.activeRadius(s);
     if (R <= 0) return;
@@ -261,7 +291,7 @@ export class GroundTrack {
       load.set(k, (load.get(k) ?? 0) + q.def.mass * q.represents);
     }
     const tileArea = TILE_M * TILE_M;
-    const umin = Math.min(TRACK.cropLodge, TRACK.lawnFlatten);
+    const umin = TRACK_UMIN;
     const per = PER;
     const R2 = R * R;
     for (let j = 0; j < nz - 1; j++) {
@@ -290,55 +320,160 @@ export class GroundTrack {
         if (existing && smax <= existing.blockMin[bi]! && smax <= TRACK.scourOnset) continue;
         const t = existing ?? this.ensure(ti, tj);
         const phi = (load.get(key(ti, tj)) ?? 0) / tileArea;
-        const cx0b = Math.round((bx - ti * TILE_M) / TRACK.cell);
-        const cz0b = Math.round((bz - tj * TILE_M) / TRACK.cell);
-        let changed = false;
-        let bmin = Infinity;
-        for (let v = 0; v < per; v++) {
-          const z = bz + (v + 0.5) * TRACK.cell;
-          const tz = (v + 0.5) / per;
-          for (let u = 0; u < per; u++) {
-            const ci = cx0b + u + (cz0b + v) * N;
-            const x = bx + (u + 0.5) * TRACK.cell;
-            const dx = x - cx0;
-            const dz = z - cz0;
-            if (dx * dx + dz * dz <= R2) {
-              const tx = (u + 0.5) / per;
-              const wx = (1 - tz) * ((1 - tx) * W[a]! + tx * W[b]!) + tz * ((1 - tx) * W[c]! + tx * W[d]!);
-              const wz = (1 - tz) * ((1 - tx) * W[a + 1]! + tx * W[b + 1]!) + tz * ((1 - tx) * W[c + 1]! + tx * W[d + 1]!);
-              const sp = Math.sqrt(wx * wx + wz * wz);
-              if (sp >= umin) {
-                let cell = false;
-                if (sp > t.peak[ci]!) {
-                  t.peak[ci] = sp;
-                  let ang = Math.atan2(wz, wx) / (2 * Math.PI);
-                  ang -= Math.floor(ang);
-                  t.dir[ci] = Math.round(ang * 256) & 255;
-                  cell = true;
-                }
-                const rate = scourRate(sp, phi);
-                if (rate > 0) {
-                  t.dose[ci] = t.dose[ci]! + rate * bdt;
-                  cell = true;
-                }
-                if (cell) {
-                  const st = stateFor(t.cover[ci]!, t.peak[ci]!, t.dose[ci]!, t.kv[ci]!, t.ks[ci]!);
-                  if (st > t.state[ci]!) t.state[ci] = st;
-                  changed = true;
-                }
-              }
+        this.block(t, bx, bz, bi, W, a, b, c, d, bdt, bdt, phi, umin, R2, cx0, cz0, time);
+      }
+    }
+    this.lastPass = time;
+    this.lastLoad = load;
+    if (R > 3 * s.rMax) this.farZone(n, s, terrain, R, umin);
+  }
+
+  /**
+   * One 8 m block's cells from its corners' wind (W at a, b, c, d): peak and direction, and the
+   * scour dose over `bdt` (with a tile's stamps, v1.1: since the cell's last integration, at most
+   * `cap`). Sets the block's lowest peak.
+   */
+  private block(t: TrackTile, bx: number, bz: number, bi: number, W: Float64Array, a: number, b: number, c: number, d: number, bdt: number, cap: number, phi: number, umin: number, R2: number, cx0: number, cz0: number, time: number): void {
+    const per = PER;
+    const stamp = Number.isNaN(time) ? undefined : this.stamps.get(key(t.ti, t.tj));
+    const cx0b = Math.round((bx - t.ti * TILE_M) / TRACK.cell);
+    const cz0b = Math.round((bz - t.tj * TILE_M) / TRACK.cell);
+    let changed = false;
+    let bmin = Infinity;
+    for (let v = 0; v < per; v++) {
+      const z = bz + (v + 0.5) * TRACK.cell;
+      const tz = (v + 0.5) / per;
+      for (let u = 0; u < per; u++) {
+        const ci = cx0b + u + (cz0b + v) * N;
+        const x = bx + (u + 0.5) * TRACK.cell;
+        const dx = x - cx0;
+        const dz = z - cz0;
+        if (dx * dx + dz * dz <= R2) {
+          const tx = (u + 0.5) / per;
+          const wx = (1 - tz) * ((1 - tx) * W[a]! + tx * W[b]!) + tz * ((1 - tx) * W[c]! + tx * W[d]!);
+          const wz = (1 - tz) * ((1 - tx) * W[a + 1]! + tx * W[b + 1]!) + tz * ((1 - tx) * W[c + 1]! + tx * W[d + 1]!);
+          const sp = Math.sqrt(wx * wx + wz * wz);
+          if (sp >= umin) {
+            let cell = false;
+            if (sp > t.peak[ci]!) {
+              t.peak[ci] = sp;
+              let ang = Math.atan2(wz, wx) / (2 * Math.PI);
+              ang -= Math.floor(ang);
+              t.dir[ci] = Math.round(ang * 256) & 255;
+              cell = true;
             }
-            if (t.peak[ci]! < bmin) bmin = t.peak[ci]!;
+            const rate = scourRate(sp, phi);
+            if (rate > 0) {
+              let span = bdt;
+              if (stamp) {
+                const since = time - stamp[ci]!;
+                span = since < bdt - 1e-6 ? Math.max(since, 0) : Math.min(since, cap);
+                stamp[ci] = time;
+              }
+              t.dose[ci] = t.dose[ci]! + rate * span;
+              cell = true;
+            }
+            if (cell) {
+              const st = stateFor(t.cover[ci]!, t.peak[ci]!, t.dose[ci]!, t.kv[ci]!, t.ks[ci]!);
+              if (st > t.state[ci]!) t.state[ci] = st;
+              changed = true;
+            }
           }
         }
-        t.blockMin[bi] = bmin;
-        if (changed) {
-          t.version++;
-          this.version++;
+        if (t.peak[ci]! < bmin) bmin = t.peak[ci]!;
+      }
+    }
+    t.blockMin[bi] = bmin;
+    if (changed) {
+      t.version++;
+      this.version++;
+    }
+  }
+
+  /**
+   * Spec 19 v1.1: suction vortices (Spec 01 v3.1) sweep a point in about a second, so between the
+   * regular passes the blocks within 2·r_c of a vortex (and its travel to the next pass) are
+   * updated each time the vortices have moved half a lattice spacing. Call every physics step.
+   */
+  updateVortices(dt: number, s: TornadoState, terrain: Terrain, time: number): void {
+    const sv = s.subvortices;
+    if (s.tunnel || !sv || !(sv.weight > 0) || !Number.isFinite(this.lastPass)) return;
+    const speed = sv.omega * sv.orbitRadius + Math.hypot(s.velocity.x, s.velocity.z);
+    this.travel += speed * dt;
+    const L = TRACK.lattice;
+    if (this.travel < 0.5 * L) return;
+    this.travel = 0;
+    const R = GroundTrack.activeRadius(s);
+    if (R <= 0) return;
+    const R2 = R * R;
+    const cx0 = s.center.x;
+    const cz0 = s.center.z;
+    const inner2 = (1.5 * s.rMax) ** 2;
+    const far2 = (3 * s.rMax) ** 2;
+    const umin = TRACK_UMIN;
+    const reach = 2 * sv.coreRadius + 0.5 * L;
+    const tileArea = TILE_M * TILE_M;
+    const p = { x: 0, y: TRACK.sampleHeight, z: 0 };
+    const seen = new Set<number>();
+    for (let k = 0; k < sv.count; k++) {
+      const X = cx0 + sv.x[k]!;
+      const Z = cz0 + sv.z[k]!;
+      const i0 = Math.floor((X - reach) / L);
+      const i1 = Math.ceil((X + reach) / L);
+      const j0 = Math.floor((Z - reach) / L);
+      const j1 = Math.ceil((Z + reach) / L);
+      const nx = i1 - i0 + 1;
+      const nz = j1 - j0 + 1;
+      if (this.vortexLattice.length < nx * nz * 2) this.vortexLattice = new Float64Array(nx * nz * 2);
+      const W = this.vortexLattice;
+      W.fill(NaN, 0, nx * nz * 2);
+      const at = (i: number, j: number): number => {
+        const q = (i + j * nx) * 2;
+        if (Number.isNaN(W[q]!)) {
+          p.x = (i0 + i) * L;
+          p.z = (j0 + j) * L;
+          const w = windAt(p, s, terrain);
+          W[q] = w.x;
+          W[q + 1] = w.z;
+        }
+        return q;
+      };
+      for (let j = 0; j < nz - 1; j++) {
+        for (let i = 0; i < nx - 1; i++) {
+          const bx = (i0 + i) * L;
+          const bz = (j0 + j) * L;
+          // blocks within reach of the vortex's centre (their nearest point), once a pass
+          const ex = Math.max(bx - X, 0, X - bx - L);
+          const ez = Math.max(bz - Z, 0, Z - bz - L);
+          if (ex * ex + ez * ez > reach * reach) continue;
+          const bk = (i0 + i + 32768) * 65536 + (j0 + j + 32768);
+          if (seen.has(bk)) continue;
+          seen.add(bk);
+          const bxc = bx + 0.5 * L - cx0;
+          const bzc = bz + 0.5 * L - cz0;
+          const d2 = bxc * bxc + bzc * bzc;
+          if (d2 > far2) continue;
+          const every = d2 > inner2 ? OUTER_EVERY : 1;
+          const a = at(i, j);
+          const b = at(i + 1, j);
+          const c = at(i, j + 1);
+          const d = at(i + 1, j + 1);
+          const smax = Math.sqrt(Math.max(W[a]! * W[a]! + W[a + 1]! * W[a + 1]!, W[b]! * W[b]! + W[b + 1]! * W[b + 1]!, W[c]! * W[c]! + W[c + 1]! * W[c + 1]!, W[d]! * W[d]! + W[d + 1]! * W[d + 1]!));
+          if (smax < umin) continue;
+          const ti = Math.floor(bx / TILE_M);
+          const tj = Math.floor(bz / TILE_M);
+          const bi = Math.round((bx - ti * TILE_M) / L) + Math.round((bz - tj * TILE_M) / L) * BLOCKS;
+          const existing = this.tile(ti, tj);
+          if (existing && smax <= existing.blockMin[bi]! && smax <= TRACK.scourOnset) continue;
+          const t = existing ?? this.ensure(ti, tj);
+          const tk = key(ti, tj);
+          if (!this.stamps.has(tk)) this.stamps.set(tk, new Float64Array(CELLS).fill(this.lastPass));
+          const phi = (this.lastLoad.get(tk) ?? 0) / tileArea;
+          const cap = TRACK.updateInterval * every;
+          this.block(t, bx, bz, bi, W, a, b, c, d, cap, cap, phi, umin, R2, cx0, cz0, time);
         }
       }
     }
-    if (R > 3 * s.rMax) this.farZone(n, s, terrain, R, umin);
   }
 
   /**

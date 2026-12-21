@@ -8,7 +8,7 @@ import { MS_PER_MPH } from "../config/units";
 import type { Building } from "../core/damage/types";
 import { qconj, qrot } from "../core/structure/framing";
 import { surveyDetail } from "../core/structure/survey";
-import { pressureDeficit } from "../core/wind/pressure";
+import { pressureAt } from "../core/wind/pressure";
 import type { TornadoState } from "../core/wind/types";
 import { windAt } from "../core/wind/windField";
 import { STRUCT_DT, StructureWorld } from "./structureWorld";
@@ -57,7 +57,7 @@ export function detailPass(
   let state: TornadoState = { ...s, center: { x: cx - dir.x * span, z: cz - dir.z * span } };
   const wind: WindSource = {
     at: (p) => windAt(p, state, terrain),
-    deficit: (x, z) => pressureDeficit(Math.hypot(x - state.center.x, z - state.center.z), state),
+    deficit: (x, z) => pressureAt(x, z, state),
   };
   const sw = new StructureWorld();
   sw.terrain = terrain;

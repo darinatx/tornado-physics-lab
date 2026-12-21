@@ -50,6 +50,10 @@ export interface SurveyPoint {
    *  fell with a wall, Spec 16 v1.11): kept in the table, map and DOD counts, but not used for
    *  the rating, path, contours, start and end, or bias. */
   debrisOnly: boolean;
+  /** Spec 16 v1.13 (REP-19): its peak was mainly the storm's wind (share over half), not the
+   *  vortex's: "RFD / straight-line", kept in the table, map, DOD counts and bias, but not rated
+   *  as the tornado's (rating, path, contours, start and end). */
+  straightLine: boolean;
 }
 
 /** One along-track section of a contour: its along range and the cross-track span it covers. */
@@ -104,6 +108,8 @@ export interface Survey {
   uncorroborated: number[];
   /** Debris-damage points (indices into points), in point order. */
   debrisOnly: number[];
+  /** Spec 16 v1.13: RFD / straight-line points (indices into `points`). */
+  straightLine: number[];
   /** The true peak: the swath's maximum (mph), its EF and where. */
   truePeak: { mph: number; ef: EFRating | null; x: number; z: number } | null;
   path: { survey: PathFigures; true: PathFigures };
@@ -379,17 +385,22 @@ export function buildSurvey(record: StormRecord): Survey {
       firstDamaged: first ? first[0] : b.firstFail,
       uncorroborated: false,
       debrisOnly: b.failures.length > 0 && b.failures.every((f) => f.cause !== "wind"),
+      straightLine: false,
     });
+    const pt = points[points.length - 1]!;
+    pt.straightLine = !pt.debrisOnly && (b.stormShare ?? 0) > 0.5;
   }
 
-  // Wind-damage points rate the storm and outline its path; debris-damage points don't (v1.11).
-  const wind = points.filter((p) => !p.debrisOnly);
-  const { ratingPoint, corroboratingPoint } = corroboratedRating(points.map((p) => (p.debrisOnly ? { ...p, ef: null } : p)));
+  // The tornado's wind-damage points rate it and outline its path; debris-damage points (v1.11)
+  // and the storm's straight-line points (v1.13) don't.
+  const unrated = (p: SurveyPoint) => p.debrisOnly || p.straightLine;
+  const wind = points.filter((p) => !unrated(p));
+  const { ratingPoint, corroboratingPoint } = corroboratedRating(points.map((p) => (unrated(p) ? { ...p, ef: null } : p)));
   const rp = ratingPoint === null ? null : points[ratingPoint]!;
   const rating = rp ? rp.ef : null;
   const uncorroborated: number[] = [];
   points.forEach((p, i) => {
-    if (!p.debrisOnly && rating !== null && p.ef !== null && p.ef > rating) {
+    if (!unrated(p) && rating !== null && p.ef !== null && p.ef > rating) {
       p.uncorroborated = true;
       uncorroborated.push(i);
     }
@@ -413,9 +424,11 @@ export function buildSurvey(record: StormRecord): Survey {
     if (!last || p.along > last.along) last = p;
   }
 
-  const n = wind.length;
-  const mean = n ? wind.reduce((s, p) => s + p.biasMph, 0) / n : 0;
-  const sd = n > 1 ? Math.sqrt(wind.reduce((s, p) => s + (p.biasMph - mean) ** 2, 0) / (n - 1)) : 0;
+  // The bias is the survey method's: every wind-damage point, the straight-line ones included.
+  const windAll = points.filter((p) => !p.debrisOnly);
+  const n = windAll.length;
+  const mean = n ? windAll.reduce((s, p) => s + p.biasMph, 0) / n : 0;
+  const sd = n > 1 ? Math.sqrt(windAll.reduce((s, p) => s + (p.biasMph - mean) ** 2, 0) / (n - 1)) : 0;
 
   return {
     points,
@@ -427,6 +440,7 @@ export function buildSurvey(record: StormRecord): Survey {
     corroborated: corroboratingPoint !== null,
     uncorroborated,
     debrisOnly: points.flatMap((p, i) => (p.debrisOnly ? [i] : [])),
+    straightLine: points.flatMap((p, i) => (p.straightLine ? [i] : [])),
     truePeak: top ? { mph: mph(top.v), ef: efRating(top.v), x: top.x, z: top.z } : null,
     path: { survey: pathFigures(onPath), true: pathFigures(located, record.swath.cell) },
     contours: { survey: contours(contourPts), true: contours(located) },

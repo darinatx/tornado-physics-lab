@@ -1,6 +1,6 @@
 # Spec 01 — Wind Field
 
-Status: Approved (v2.1)
+Status: Approved (v3.6) — v3.0–v3.6: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers; v3.5 the typical EF4 preset; v3.6 WIND-31's measure)
 
 ## Purpose
 
@@ -114,6 +114,132 @@ V_env  = V_trans · min(1, U_env / |V_trans|)         along the motion, U_env = 
 That carried wind slows near the ground like any surface wind: it is unchanged at and above
 10 m and follows the terrain power law below, (max(z/10, ε))^β.
 
+*(v3.0)* **With a storm** (the main sim, `TornadoState.storm` set), the far field is the
+storm's own 10 m wind at the point (Spec 11 v2.0, "Storm winds at the ground": warm-sector
+inflow, forward-flank outflow and the RFD surge), in place of V_env:
+
+```
+carried = g·V_trans + (1 − g)·V_storm(x)
+```
+
+so the RFD's damaging surge reaches the ground away from the vortex and fades into the vortex's
+own carried motion near it. V_trans is the tornado's own ground velocity (with the storm
+steering it, the storm's velocity plus the occlusion drift). Without a storm (the lab, the
+wind tunnel, the tests), V_env as above.
+
+### Multi-vortex mode (v3.0, Phase 12)
+
+At high swirl the two-cell vortex's central downdraft reaches the ground and the ring of
+strong winds breaks into **suction vortices**: 2–6 small, intense vortices orbiting inside the
+core (lab vortex chambers: Ward 1972, Church et al. 1979; LES: Lewellen et al. 2000; mobile
+radar: Wurman 2002, Wurman & Kosiba 2013; damage: Fujita's cycloidal marks). They carry the
+peak winds: the strongest damage in a violent tornado lies in narrow, curving streaks inside a
+broader, weaker swath.
+
+What decides it is the swirl, and the swirl that matters here includes the vortex's **width**.
+In vortex chambers the swirl ratio is S = tan θ / (2a), where θ is the inflow's turning angle
+(≈ V/W) and a = h / r₀ the aspect ratio of the inflow layer's depth to the updraft's radius: at
+the same speeds, a wider vortex over the same shallow inflow layer has more swirl. Observed
+tornadoes agree: wide wedges are usually multi-vortex, thin ropes almost never, and broad but
+fairly weak tornadoes (EF1–EF2) are sometimes seen with suction vortices too. So the
+multi-vortex swirl is S (above) scaled by the core's width over the inflow depth δ:
+
+```
+S_v    = (V_max / W_max) · (R_max / (2δ))                 width-aware swirl (the chamber's 1/a)
+m      = smoothstep((S_v − S_m1) / (S_m2 − S_m1))        multi-vortex weight
+N      = clamp(round(S_v,peak / 1.2), 2, 6)               suction vortices, from the peak swirl
+                                                           S_v,peak = (V_peak / W_max)·(R_max / (2δ))
+                                                           at the mature core radius (held for the run)
+parent swirl × (1 − A·m·ψ(r)·fade(z)),  ψ(r) = exp(−((r − R_max) / (0.5·R_max))²)
+                                                           the parent's mean swirl weakens on the
+                                                           ring only; the outer flow keeps its
+                                                           angular momentum (path widths, WIND-24)
+fade(z) = e^(−max(0, z − z_p) / H_s)                       v3.1: the weakening fades aloft with
+                                                           the vortices (aloft the parent is whole)
+θ(t)    = ∫ Ω dt,  Ω = k_Ω · V_max / R_max                 v3.1: the orbit, integrated (Ω follows
+                                                           the life cycle; kept in the sim)
+vortex i: centre at r_v = R_max − r_c,  angle φ_i = φ₀ + 2πi/N − rot·θ   (with the parent's flow)
+          Rankine core r_c = clamp(c_r · R_max, 5 m, 50 m)
+          peak tangential v_i = A · m · V_max · a_i · h(R_max, z) · fade(z)
+          a_i = 0.75 + 0.25 · sin(θ / T_i + ψ_i),  T_i ∈ [0.7, 1.3] orbits
+```
+
+*(v3.1)* Each vortex orbits at r_v = R_max − r_c, so its own strongest wind (at r_c from its
+centre, on its outer side, where its swirl adds to the parent's) lies on the ring of maximum wind:
+the peak round the core is then the single vortex's (measured +0.6 % on the ring, +1.0 %
+anywhere), at the vortices' angles. With the centres on R_max the peak sat r_c outside it, where
+the parent is weaker.
+
+φ₀, T_i and ψ_i come from the seeded RNG (rule 6) when the tornado forms and travel in
+`TornadoState.subvortices`; `windAt` stays a pure function of the state. The parent's
+reduction and each suction vortex's peak share one A·m, so the strongest wind round the
+core (parent plus a vortex at full strength, a_i = 1) equals the single vortex's: the EF
+calibration, the presets' ratings and WIND-21's ceiling hold, while the mean wind round the
+core (at R_max) drops to (1 − A·m) of the peak. That is the observed difference: a multi-vortex
+tornado's peak winds are confined to its suction vortices. *(v3.3, checked against mobile
+radar)* The Doppler on Wheels measured the vortices of the Mulhall tornado of 3 May 1999 at
+±40–50 m/s on an azimuthal mean of 70–80 m/s, peaks 110–130 m/s, and those of Spencer, SD 1998
+at 20–30 m/s on 85–95 m/s (Wurman 2002). So a vortex's own wind is 0.31–0.45 of the peak at
+Mulhall and 0.16–0.29 at Spencer, and the ring's mean 0.54–0.73 and 0.68–0.90 of it. Here a
+vortex's own wind is A·a_i = 0.21–0.35 of the peak over its lives and the ring's mean 0.71–0.79
+(WIND-26): between the two tornadoes, so A stays 0.35. The vortices moved at 0.5–0.9 of the
+parent's mean (Mulhall's vortex A at ~52 m/s, 0.7–0.8): here Ω·r_v = 0.44 of the peak, 0.56–0.62
+of the ring's mean. Their velocity peaks were typically 200–300 m apart, sometimes under 100 m,
+with most of the shear within 40–100 m (beam 65 m; the parent's core 1.2 km across): here
+r_c = 0.12·R_max (36–50 m for the multi-vortex presets) is that concentrated core, at the small
+end of the observed sizes. A vortex's own pressure drop, ρv_i², is then 0.4–0.9 kPa for these
+presets (2.4 kPa at Mulhall's ±45 m/s), against the ρ·g·H_f that the inflow at the ground needs
+to condense (Spec 06; 2.9 kPa for the storm's inflow, H_f = 250 m): it condenses where the parent
+already supplies the rest, near the funnel's edge, rather than making a funnel of its own. A vortex's swirl stands on the
+parent's, with the same height profile up to z_p, and fades above it over H_s (they are
+observed in the lowest few hundred metres to ~1 km). Their pressure deficit (below) adds to the
+parent's, for the condensation tubes (Spec 06) and for the loads (Spec 02).
+
+*(v3.1)* The mean wind round the ring is higher than (1 − A·m) of the peak: the vortices carry
+circulation of their own (each adds a positive tangential mean on the ring). Measured at m = 1,
+the mean speed is 0.71 (N = 2) to 0.79 (N = 6) of the peak, between (1 − A·m) and (1 − A·m/2)
+(WIND-26).
+
+*(v3.3)* **Each suction vortex lives and dies.** Observed suction vortices are transient: each
+forms in the shear round the core, strengthens, circles for some seconds to about a minute and
+decays while others form elsewhere on the ring, so their number changes from moment to moment and
+they are unevenly spaced (Fujita 1981's photogrammetry of suction vortices; mobile radar:
+Wurman 2002, Wurman & Kosiba 2013; LES: Lewellen et al. 2000, secondary vortices forming and
+decaying within about an orbit). The N vortices are N slots, each running a sequence of lives on
+the orbit's clock (so a life spans the same share of an orbit at any strength):
+
+```
+slot i:  cycle P_i ∈ [0.35, 0.8] orbits, offset o_i ∈ [0, 1)        (seeded when it forms)
+         x = θ / (2π P_i) + o_i,  life k = ⌊x⌋,  u = x − k            (θ = ∫Ω dt, the orbit)
+life k:  alive for d_k ∈ [0.55, 0.9] of the cycle, peak a_k ∈ [0.6, 1], place j_k ∈ [0.15, 0.85]
+         (uniform draws keyed by the seed, i and k)
+a_i = g_i · a_k · smoothstep(u / (0.35 d_k)) · smoothstep((d_k − u) / (0.45 d_k))   for u < d_k, else 0
+φ_i = φ₀ + 2π (i + j_k) / N − rot·θ           it forms at j_k of its slot's sector and moves with the flow
+g_i = clamp(2 + (N − 2)·m − i, 0, 1)          the first two from the start, the rest one at a time as m rises
+```
+
+A life rises over its first 35 % and decays over its last 45 %, so a vortex forms and dies at
+zero strength and the wind stays continuous in time; at the EF4 preset's orbit (~64 s since its
+V_peak is 59 m/s, Spec 07 v1.24; ~72 s at 52) a life is 12–46 s and a slot's gap 2–23 s. Two living vortices are never closer than 0.3 of the even
+spacing (each forms inside its own sector and they all orbit at Ω), so the field's speed bound
+keeps a floor on their separation. The draws are a counter-based hash of the seeded key (rule 6:
+the key comes from the seeded stream; no RNG state is consumed per life), so the vortices stay a
+pure function of θ and the seed. A seed without lives gives v3.1's steady vortices exactly
+(evenly spaced, a_i = 0.75 + 0.25·sin(θ / T_i + ψ_i)); the sim always seeds lives. (v3.1's were
+always there, evenly spaced, and all faded in together with m.)
+
+Each suction vortex is compact: Rankine inside r_c, r_c/r outside, tapered smoothly to exactly 0
+between 2·r_c and 4·r_c (×(1 − smoothstep((r − 2r_c)/(2r_c)))), so only points within 4·r_c of a
+vortex's centre add its term, its circulation stays local, and the far field is v2.1's.
+
+*(v3.1)* **Cost.** Points beyond the ring's reach (|r − r_v| ≥ 4·r_c) pay only the ring's
+weakening, which over a roughness field reuses the overshoot's exponential (ψ is its 4th power at
+the ring's width of 0.5·R_max). Within it, a distance test per vortex, and the vortices' height
+factor only where one reaches. Measured on points within 450 m of an EF4 wedge's axis (N = 4,
+Apple M5): `windAt` over the town's roughness field 137 → 151 ns (+10 %), over a class 80 → 111
+ns; `pressureAt` 37 → ~50 ns. The parent's deficit tables are built once per α and n_o
+(2 × 241 values).
+
 ### Pressure deficit (cyclostrophic balance)
 
 In a tornado the inward pressure-gradient force balances the centrifugal force of the swirl
@@ -133,12 +259,44 @@ tornado deficits range from a few hPa to about 100 hPa. Following boundary-layer
 pressure field is imposed from above and taken as independent of height near the ground.
 Spec 02 uses it for roof uplift; Spec 06 uses it to shape the condensation funnel.
 
+*(v3.1)* **With suction vortices** the deficit follows the swirl that is there. The parent's
+comes from its weakened mean swirl v̄ = v·(1 − c·ψ), c = A·m·fade(z):
+
+```
+Δp_parent(r) = Δp(r) − ρ·V_max² · (2c·I₁(r / R_max) − c²·I₂(r / R_max))
+I₁(x) = ∫ₓ^3 v̂²·ψ / x′ dx′,  I₂(x) = ∫ₓ^3 v̂²·ψ² / x′ dx′      (v̂ = v / V_max; ψ(3 R_max) ≈ e^−16)
+```
+
+I₁ and I₂ depend only on α and n_o (tabulated once, 240 cells over 0–3 R_max, Simpson per cell),
+so the life cycle costs nothing. Near the ground (z ≤ z_p) it is independent of height as above;
+above z_p the weakening fades, so aloft the parent's deficit returns to the single vortex's. At
+m = 1 the centre's deficit is 0.68 of the single vortex's (EF4 wedge 36.6 → 25.0 hPa): a
+two-cell, multi-vortex tornado's mean pressure drop is shallower, its sharpest drops in the
+suction vortices. Each vortex adds its own, the cyclostrophic integral of its tapered Rankine
+swirl:
+
+```
+Δp_i(ρ) = ρ·v_i² · D(ρ / r_c),  D(x) = ∫ₓ^4 f(x′)² / x′ dx′,  D(0) = 0.930     (0 beyond 4·r_c)
+v_i = A·m·V_max·a_i·fade(max(z, z_p))                     (the swirl just above the corner flow,
+                                                           as the parent's deficit takes V_max)
+Δp(x, z) = Δp_parent(r) + Σ_i Δp_i(|(x, z) − centre_i|)
+```
+
+Round the orbit the pressure is lowest at each vortex (WIND-32). The vortices' deficits are
+added to the parent's, not solved together: their interaction (the azimuthal mean of the
+eddies' v′²) is left out.
+
 ### Lifecycle
 
 `V_max(t) = V_peak · L(t)`, using smooth (smoothstep) ramps:
-- spin-up (0 → T_up): L rises 0 → 1, and R_max shrinks from 1.5·R_max to R_max (the vortex tightens);
+- spin-up (0 → T_up): L rises 0 → 1;
 - mature (T_up → T_up + T_mature): L = 1;
-- rope-out (T_rope): L falls 1 → 0, and R_max shrinks to 0.3·R_max (the vortex narrows into a rope).
+- rope-out (T_rope): L falls 1 → 0, and the core narrows from its width at the start of rope-out
+  to 0.3·R_max (the vortex narrows into a rope).
+- *(v3.2)* Until rope-out the core's radius is R_max·(0.35 + 0.65·W(t)), W = smoothstep((t/T_up −
+  0.4)/1.1): it forms narrow, starts to broaden 0.4 of the way through the spin-up, behind the
+  strength, and reaches R_max at 1.5·T_up, in the mature phase. (v3.1: it formed at 1.5·R_max
+  and tightened, so a violent tornado came down as its widest wedge.)
 
 ### Gusts
 
@@ -160,6 +318,8 @@ EF2 111–135, EF3 136–165, EF4 166–200, EF5 > 200.
 // Vec2 is a ground-plane vector { x, z } (world Y is up).
 interface TornadoState {
   center: Vec2;          // m, ground position of the axis
+  subvortices?: Subvortices;   // v3.0: multi-vortex state (absent or m = 0: single vortex)
+  storm?: StormSurface;        // v3.0: the storm's 10 m wind (Spec 11), the far field when set
   velocity: Vec2;        // m/s, translation
   vMax: number;          // m/s, current peak tangential speed aloft (after lifecycle)
   rMax: number;          // m, current core radius (after lifecycle)
@@ -182,10 +342,38 @@ function windAt(p: Vec3, s: TornadoState, terrain: Terrain): Vec3;  // m/s, worl
 function efRating(speedMs: number): 0 | 1 | 2 | 3 | 4 | 5 | null;   // null below EF0
 
 // src/core/wind/pressure.ts
-function pressureDeficit(r: number, s: TornadoState): number;   // Pa, ≥ 0
+function pressureDeficit(r: number, s: TornadoState, z?: number): number;   // Pa, ≥ 0; the
+                                     // parent's (axisymmetric; v3.1: from its weakened swirl at z)
+function pressureAt(x: number, z: number, s: TornadoState, height?: number): number;
+                                     // v3.1: Pa at world (x, z), the suction vortices' added
 
 // src/core/wind/lifecycle.ts
 function lifecycle(t: number, p: LifecycleParams): { vMax: number; rMax: number };
+```
+
+```ts
+// v3.0, v3.1 (src/core/wind/subvortex.ts)
+interface Subvortices {
+  weight: number;            // m, 0..1 (current swirl)
+  count: number;             // N, 2..6 (from the peak swirl, held)
+  coreRadius: number;        // r_c, m
+  orbitRadius: number;       // r_v = R_max − r_c, m (v3.1)
+  omega: number;             // Ω, rad/s (v3.1)
+  angle: Float64Array;       // φ_i, rad, this step
+  strength: Float64Array;    // a_i, 0.5..1, this step
+  x: Float64Array;           // centres relative to the axis, m (v3.1)
+  z: Float64Array;
+  ring1: Float64Array;       // I₁, I₂ tables for the parent's deficit (v3.1; shared per α, n_o)
+  ring2: Float64Array;
+}
+interface SubvortexSeed { phase: number; period: Float64Array; strengthPhase: Float64Array }
+function seedSubvortices(rng: () => number): SubvortexSeed;   // own RNG stream (v3.1)
+function subvortexState(s: SubvortexInputs, count: number, orbit: number, seed: SubvortexSeed): Subvortices | undefined;
+                                     // undefined where m = 0; orbit = θ, integrated by the sim
+                                     // (Spec 08: `SimConfig.multiVortex`)
+interface StormSurface {
+  sample(x: number, z: number): Vec2;   // m/s, 10 m ground-relative storm wind at world (x, z)
+}
 ```
 
 `windAt` is a pure function: no side effects, no randomness, no time dependence beyond
@@ -213,6 +401,11 @@ what's in `TornadoState`.
 | ρ | kg/m³ | 1.2 | — | near-surface air density in a warm, humid storm environment |
 | \|V_trans\| | m/s | 12 | 0–30 | typical forward speeds 10–20 m/s |
 | T_up / T_mature / T_rope | s | 60 / 180 / 90 | — | gameplay-scaled; real lifetimes vary from minutes to over an hour |
+| S_m1 / S_m2 | – | 1.8 / 4.0 | — | v3.0: width-aware swirl S_v where suction vortices start / are fully developed; calibrated against observed structure (WIND-28): ropes and cones (EF0–EF2 presets, S_v 0.3–1.1) single-vortex, the EF3 borderline (2.2, m ≈ 0.1), the EF4 wedge (5.2) and EF5 (6.8) fully multi-vortex, and a weak but wide tornado (26 m/s aloft, R_max 300 m: S_v 2.6) partly |
+| A | – | 0.35 | — | v3.0: suction-vortex share of the peak; LES finds a multi-vortex tornado's mean swirl ~0.6–0.7 of its local peak (Lewellen et al. 2000) |
+| k_Ω | – | 0.5 | — | v3.0: suction vortices orbit at about half the parent's tangential speed (Fujita 1981; DOW subvortex tracks) |
+| c_r | – | 0.12 | — | v3.0: suction-vortex core / R_max; observed cores tens of metres (Wurman 2002) |
+| H_s | m | 200 | — | v3.0: fade of the suction vortices above z_p |
 
 All values live in `src/config/wind.ts`.
 
@@ -237,6 +430,8 @@ All values live in `src/config/wind.ts`.
 - **WIND-11**: Setting rotation = −1 mirrors the field (the left side becomes stronger).
 - **WIND-12**: With the lifecycle, V_max is 0 at t = 0, V_peak in the mature phase, and
   returns to 0 at the end of rope-out. R_max is smaller at the end of rope-out than when mature.
+  *(v3.2)* The core's radius is 0.35·R_max at t = 0, R_max·(0.35 + 0.65·W(t)) until rope-out
+  (non-decreasing, R_max from 1.5·T_up), and continuous into rope-out.
 - **WIND-13**: At r = R_max the storm-relative tangential speed peaks at z = z_p, where it equals
   S_peak · V_max (±1%), and approaches V_max aloft (within 1% at z = z_p + 5δ).
 - **WIND-14**: Near the ground (z = 5 m), urban terrain gives lower horizontal speed than
@@ -259,10 +454,53 @@ All values live in `src/config/wind.ts`.
   380–400 mph, the hypothetical ceiling the user chose.
 - **WIND-24**: At the default outer reach, path widths match damage surveys. For the mature
   Spec 07 presets on open terrain, the EF0 path width (where the peak 10 m wind over the pass
-  is ≥ 65 mph, both sides together) is 0.3–1.0 km for EF3, 0.8–1.7 km for EF4 and 1.6–2.8 km
-  for EF5. These are maximum widths, as surveys report them: EF5 Joplin 2011 ~1.65 km, Moore
-  2013 1.7–2.1 km (typical width ~1 km), Greensburg 2007 ~2.7 km; the record is El Reno 2013,
-  4.2 km. A larger outer reach gives a wider path (monotonic).
+  is ≥ 65 mph, both sides together) is 0.3–1.0 km for EF3, 0.8–2.4 km for the EF4 wedge,
+  0.5–1.0 km for the typical EF4 (*v3.5*; EF-era EF4 widths, Spec 07 decision 6) and 1.6–2.8 km
+  for EF5. These are maximum widths, as surveys report them: EF4 Tuscaloosa–Birmingham 2011 up
+  to 2.4 km (1.5 mi), EF5 Joplin 2011 ~1.65 km, Moore 2013 1.7–2.1 km (typical width ~1 km),
+  Greensburg 2007 ~2.7 km; the record is El Reno 2013, 4.2 km. A larger outer reach gives a wider path (monotonic).
+- **WIND-25** *(v3.0)*: With no subvortex state, or m = 0, and no storm, `windAt` equals the v2.1
+  field exactly (bitwise) everywhere.
+- **WIND-26** *(v3.0, v3.1)*: Multi-vortex, no translation: round the circle r = R_max at z = z_p the
+  horizontal speed has N maxima, at the suction vortices' angles (±2°); the highest equals the
+  single-vortex peak at the same V_max (±3 %), and so does the highest anywhere; the azimuthal
+  mean lies between (1 − A·m) and (1 − A·m/2) of it (v3.1: the vortices carry their own
+  circulation). Above z_p + 3·H_s the suction vortices add < 3 % of V_max.
+- **WIND-27** *(v3.0)*: The suction vortices orbit at Ω = k_Ω·V_max/R_max (±1e-9) and their
+  strengths stay within 0.5–1; the same seed gives the same vortices and a different seed
+  different phases. *(v3.3: in the sim, with lives, the strengths stay within 0–1 and a living
+  vortex turns by Ω·dt a step within its life.)*
+- **WIND-28** *(v3.0)*: N and m from the width-aware swirl S_v: at their peak the EF0–EF2 presets
+  (Spec 07) are single-vortex (m = 0), the EF3 is borderline (0 < m < 0.2, N = 2), the EF4 wedge
+  and EF5 presets are fully multi-vortex (m > 0.95) with N = 5 (4 before Spec 07 v1.24) and 6,
+  and the typical EF4 (*v3.5*) is borderline like the EF3 (0 < m < 0.2, N = 2); at the same V_max and
+  W_max a wider core gives a larger m (monotonic in R_max), so a weak but wide tornado (V_peak
+  26 m/s, R_max 300 m) has 0.2 < m < 0.5; m rises and falls through the life cycle (none at
+  formation or at the end of the rope-out).
+- **WIND-29** *(v3.0)*: The field stays finite and continuous in space with suction vortices
+  (at their centres and at the edge of their reach, jump < 1e-6 relative).
+- **WIND-30** *(v3.0)*: With a storm, the carried wind at 10 m is g·V_trans + (1 − g)·V_storm
+  (±1e-9 relative): the full translation at r ≤ R_max, the storm's 10 m wind far away; below
+  10 m it slows by the terrain's power law (as WIND-20).
+- **WIND-31** *(v3.0, validation; v3.6)*: Damage streaks: in an EF5 preset pass over open ground, the
+  peak 10 m wind over the pass at a fixed distance from the track inside the core (half R_max)
+  varies along the track (max − min over the mean, over 2 km) by more than 15 % (the suction
+  vortices' cycloidal streaks), and by under 3 % for the same pass with multi-vortex mode off.
+- **WIND-33** *(v3.3)*: Suction vortices live and die. With a seed with lives, each vortex's
+  strength is g_i·a_k·(the life's rise and decay) exactly, 0 between lives and at each life's
+  start and end, continuous in θ, its rate in θ within the state's bound; each life's peak lies in
+  [0.6, 1], its alive share in [0.55, 0.9] and a slot's cycle in [0.35, 0.8] orbits; a living
+  vortex moves with the flow (its angle turns by −rot·Δθ within a life) and two living vortices
+  are at least 0.3·2π/N apart; slot i ≥ 2 is 0 while m ≤ (i − 2)/(N − 2) and slots 0–1 are not
+  gated. Over 30 orbits the number of living vortices takes at
+  least three values, the gaps between neighbours are uneven, and the lives at the EF4 preset
+  last 10–60 s. The same seed gives the same lives; a seed without lives gives v3.1's vortices
+  exactly; `vortexSpeedBound` bounds the vortices' wind and `vortexRateBound` its rate of change.
+- **WIND-32** *(v3.1)*: With suction vortices the parent's pressure deficit is the cyclostrophic
+  integral of its weakened swirl (±0.5 %), independent of height up to z_p and within 3 % of the
+  single vortex's 3·H_s above it; each vortex adds ρ·v_i²·D(ρ/r_c) (±0.5 %), continuous at 4·r_c
+  and nothing beyond; round the orbit the deficit peaks at each vortex (N peaks, ±1°); with
+  m = 0 both functions give v2.1's deficit exactly.
 - **WIND-17**: The axis vertical velocity decreases monotonically as S rises from S₁ to S₂,
   with no jumps (one-cell and two-cell blend smoothly).
 
@@ -278,7 +516,19 @@ All values live in `src/config/wind.ts`.
   real near-surface outflow from the eye is not modeled); inflow is unchanged.
 - The swirl ratio uses the core radius as the updraft radius; lab definitions vary, so the
   thresholds are calibrated to observed tornado behavior rather than lab values.
-- No suction vortices yet. Multi-vortex mode is planned as a later spec version (WIND-2x), in Phase 12 (storm-driven tornado).
+- *(v3.0)* Suction vortices are prescribed (count, orbit, size, strength) from the swirl, not
+  solved; they don't merge, split or change number during a run, and they ride the parent's
+  inflow and updraft fields unchanged (no updraft or downdraft of their own).
+- *(v3.1)* Over a roughness field the direction that picks β (the wind at z_p) is the parent's,
+  without the suction vortices or the ring's weakening: within 4·r_c of a vortex the friction
+  layer's exponent is read for a direction off by up to the vortex's share of the wind.
+- *(v3.1)* The suction vortices' pressure deficits add to the parent's mean one; the
+  interaction of their swirl with each other's (the azimuthal mean of the eddies' v′²) is left
+  out.
+- *(v3.0)* The width-aware swirl S_v decides multi-vortex mode, but the one-cell/two-cell blend
+  keeps its calibrated S = V_max/W_max (WIND-16, WIND-17). In a real vortex both follow the same
+  swirl, so a weak, very wide tornado here can carry suction vortices while still drawn one-celled.
+  Changing the cell structure's calibration is outside this phase.
 - The core pressure deficit is defined in Spec 02 (loads), not here.
 
 ## Decisions
@@ -308,7 +558,88 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    every surveyed EF5 but El Reno). 1.5 rather than 1 keeps the radar-observed near-core α.
    A user setting so wider or tighter outer winds can be explored. Found by the user.
 
+7. **Multi-vortex mode (v3.0).** Prescribed suction vortices on the ring of maximum wind, from
+   the swirl ratio, because a solved flow is far outside the frame budget and the prescribed form
+   keeps what matters for damage: where the peak winds are and how they move. The peak is
+   conserved (the parent weakens by what the vortices add) so the presets' EF ratings, the record
+   ceiling and every damage calibration stay as they were; what changes is where within the core
+   the peak falls. N is held for the run so the field never jumps. Cost: N ≤ 6 terms for points
+   near the ring only (the cheapest representation that keeps the streaks). The swirl that
+   triggers it includes the core's width over the inflow depth (the vortex chamber's aspect
+   ratio), not intensity alone: the first draft keyed it to V_max/W_max only, which made
+   suction vortices a matter of EF rating and treated a rope and a wedge with the same speeds
+   alike. Found by the user's question (2026-12-18).
+8. **The storm's wind as the far field (v3.0).** V_env was a stand-in for the storm's surface
+   wind: a fixed 10 m/s along the motion. With the storm in the sim, its own surface field
+   (inflow, outflow, RFD surge) takes its place, blended by the same g(r), so the RFD's damage
+   comes from the same wind as everything else.
+9. **Suction vortices as built (v3.1).** Orbit at R_max − r_c (not R_max), so their peak lands on
+   the ring of maximum wind and the peak is conserved where the EF calibration has it. The orbit
+   is integrated (θ = ∫Ω dt, in the sim) rather than Ω·t, because Ω follows the life cycle and
+   Ω·t would jump the vortices round the core as V_max and R_max change; the strengths cycle on θ
+   for the same reason. They have their own seeded stream (seed ^ 0x5b7e1d29), so turning them on
+   moves no other draw. The parent's weakening fades aloft with them, so aloft the field and the
+   deficit are the single vortex's. The pressure follows the weakened swirl and adds each vortex's
+   own (cyclostrophic), because the loads and the condensation funnel must see the same flow as
+   the wind: keeping the single vortex's deficit under a 35 % weaker ring swirl overstated the
+   core's pressure drop by half again.
+10. **The core broadens as it matures (v3.2).** Mobile-radar studies of tornadogenesis and of
+   large tornadoes find the vortex forming narrow near the ground and its core radius growing as
+   it intensifies and after, often well into its mature phase (the circulation keeps growing as
+   the parent feeds it), and violent tornadoes are commonly seen to touch down as a narrower cone
+   that broadens into a wedge. The life cycle had the opposite (formed at 1.5·R_max and
+   tightened). Now it forms at 0.35·R_max and broadens behind the strength, reaching R_max at
+   1.5·T_up. The touchdown (set by V_max) is unchanged; the peak winds, path width and EF rating
+   come from the mature phase, so they are unchanged. The suction vortices follow the width
+   (Spec 01 v3.0's width-aware swirl): a violent tornado touches down with few or none and
+   becomes multi-vortex as it broadens. Cost: none.
+11. **Suction vortices live and die (v3.3).** The observed vortices are transient, so each
+   slot runs lives rather than one steady vortex: the most realistic option that stays a pure
+   function of the orbit and the seed (a solved field would need the vorticity dynamics the
+   model leaves out). Lives run on the orbit's clock (a share of an orbit, as the LES finds)
+   rather than seconds, so a slower, weaker tornado's vortices live longer in seconds, as its
+   whole flow is slower. Each forms inside its own sector so two never overlap (they would merge
+   in reality; overlapping cores would also break the speed bound the ground tracks and storm
+   report rely on). More slots open as m rises (the chambers' vortex count grows with swirl, as
+   N does here from the peak). A seed without lives keeps v3.1's steady vortices for the analytic
+   checks (WIND-26, WIND-32) that need every vortex at full strength. Cost: a hash of three
+   integers three times per vortex per step, and dead vortices are skipped in `windAt`.
+
 ## Changelog
+
+- v3.6 (2026-12-21, Phase 12 slice E): WIND-31 names its distance (half R_max) and its measure
+  (max − min over the mean, over 2 km). Measured (`tests/validation/multi-vortex.test.ts`, the
+  EF5 preset): 34% with suction vortices, 0.0% without; 23–39% at 0.25–1 R_max either side. No
+  model change. Approved.
+- v3.5 (2026-12-20, Phase 12): the typical EF4 preset (Spec 07 v1.25) in WIND-24 (its EF0 path
+  0.5–1.0 km; 690 m measured) and WIND-28 (borderline: m 0.08, N = 2). No model change. Approved.
+
+- v3.4 (2026-12-19, Phase 12): the EF4 preset recalibrated with its vortices (Spec 07 v1.24,
+  V_peak 52 → 59 m/s): its swirl gives N = 5 (WIND-28); its EF0 path is 1.75 km wide on open
+  ground, so WIND-24's EF4 range is 0.8–2.4 km (it was 0.8–1.7, narrower than real EF4s: the
+  2011 Tuscaloosa–Birmingham EF4 was up to 1.5 mi wide); its orbit ~64 s, lives 12–46 s. No
+  model change. Approved.
+
+- v3.3 (2026-12-19, Phase 12): the vortices' strength, orbit speed and size checked against
+  the Doppler on Wheels measurements of Mulhall 1999 and Spencer 1998 (Wurman 2002): inside them,
+  no change. Each suction vortex lives and dies: N slots run seeded lives on
+  the orbit's clock (peak 0.6–1, alive 55–90 % of a 0.35–0.8-orbit cycle), forming at uneven
+  places in their own sectors, more slots opening as m rises (WIND-33, WIND-27 amended,
+  decision 11). A seed without lives gives v3.1's steady vortices.
+- v3.2 (2026-12-19, Phase 12): the core forms at 0.35·R_max and broadens behind the strength to
+  R_max at 1.5·T_up; rope-out narrows from the width it has then (WIND-12, decision 10).
+
+- v3.1 (2026-12-18, Phase 12 slice C): the suction vortices as built. Orbit radius R_max − r_c
+  (the peak conserved on the ring); the parent's weakening fades aloft; the orbit and strength
+  phases integrated from Ω; WIND-26's mean restated (between (1 − A·m) and (1 − A·m/2), measured
+  0.71–0.79) and its peak checked anywhere; the pressure deficit with suction vortices (WIND-32:
+  the parent's from its weakened swirl, each vortex's own added; `pressureAt`); the interface as
+  built (`Subvortices`, `subvortexState(s, count, orbit, seed)`, `seedSubvortices`); two
+  simplifications noted. Approved.
+- v3.0 (2026-12-18, Phase 12): multi-vortex mode (suction vortices from the swirl ratio,
+  WIND-25 to WIND-29, WIND-31), triggered by a width-aware swirl (revised the same day, before
+  any code, after the user asked why only EF5s had them); with a storm, the carried wind's far field is the storm's 10 m
+  wind (WIND-30). Without either, the field is unchanged (WIND-25). Approved.
 
 - v2.1: merged v1.10–v1.11 from main (BL-017, outer decay and outer reach) into the Phase 7
   line: the roughness field (v2.0) and the free-vortex outer decay are independent.

@@ -219,6 +219,32 @@ function colliderBox(c: RAPIER.Collider, margin: number): { center: Vec3; half: 
 /** No houses around (the lab). */
 const NO_HOUSES: readonly Building[] = [];
 
+/**
+ * Append a member's world pose, [house, id, px, py, pz, qx, qy, qz, qw]: origin o plus
+ * qrot(q, m.pos), and qmul(q, m.q), written out with framing's own arithmetic in its order (so
+ * the same numbers) without the two temporaries per member (Spec 18).
+ */
+function pushMemberPose(out: number[], house: number, id: number, ox: number, oy: number, oz: number, q: Q, m: { pos: Vec3; q: Q }): void {
+  const x = q[0], y = q[1], z = q[2], w = q[3];
+  const v = m.pos;
+  const tx = 2 * (y * v.z - z * v.y);
+  const ty = 2 * (z * v.x - x * v.z);
+  const tz = 2 * (x * v.y - y * v.x);
+  const b = m.q;
+  const bx = b[0], by = b[1], bz = b[2], bw = b[3];
+  out.push(
+    house,
+    id,
+    ox + (v.x + w * tx + (y * tz - z * ty)),
+    oy + (v.y + w * ty + (z * tx - x * tz)),
+    oz + (v.z + w * tz + (x * ty - y * tx)),
+    w * bx + x * bw + y * bz - z * by,
+    w * by - x * bz + y * bw + z * bx,
+    w * bz + x * by - y * bx + z * bw,
+    w * bw - x * bx - y * by - z * bz,
+  );
+}
+
 /** A piece's hit on a house around the zone, for the sim (Spec 10 slice B). */
 export interface OpenedBox {
   house: number;
@@ -910,6 +936,8 @@ export class DetailHouse {
   /** In-plane axes and extents of plate-like members, for rotational drag. */
   private plateExtent: ({ a: Vec3; b: Vec3; la: number; lb: number } | null)[];
   private readonly houseQ: Q;
+  /** Its conjugate (world → house axes), made once: qconj(houseQ). */
+  private readonly houseQInv: Q;
   private readonly body: RAPIER.RigidBody;
   private slab: RAPIER.Collider | null;
   /** Body each member currently belongs to. */
@@ -953,6 +981,7 @@ export class DetailHouse {
     this.aeroForce = f.members.map(() => ({ x: 0, y: 0, z: 0 }));
     this.plateExtent = f.members.map((m) => (m.area > 0 || (m.plate ?? 0) > 0 ? plateExtent(m.shapes) : null));
     this.houseQ = [0, Math.sin(building.yaw / 2), 0, Math.cos(building.yaw / 2)];
+    this.houseQInv = qconj(this.houseQ);
     const world = sw.world;
     this.slab = world.createCollider(
       // Slab edge flush with the wall frames' outer face.
@@ -1089,12 +1118,7 @@ export class DetailHouse {
       const ox = lt.piece.pos.x - off.x;
       const oy = lt.piece.pos.y - off.y;
       const oz = lt.piece.pos.z - off.z;
-      for (const id of lt.members) {
-        const m = this.framing.members[id]!;
-        const p = qrot(qb, m.pos);
-        const q = qmul(qb, m.q);
-        out.push(house, id, ox + p.x, oy + p.y, oz + p.z, q[0], q[1], q[2], q[3]);
-      }
+      for (const id of lt.members) pushMemberPose(out, house, id, ox, oy, oz, qb, this.framing.members[id]!);
     }
   }
 
@@ -1104,12 +1128,7 @@ export class DetailHouse {
     const t = body.translation();
     const r = body.rotation();
     const bq: Q = [r.x, r.y, r.z, r.w];
-    for (const id of group) {
-      const m = this.framing.members[id]!;
-      const p = qrot(bq, m.pos);
-      const q = qmul(bq, m.q);
-      out.push(house, id, t.x + p.x, t.y + p.y, t.z + p.z, q[0], q[1], q[2], q[3]);
-    }
+    for (const id of group) pushMemberPose(out, house, id, t.x, t.y, t.z, bq, this.framing.members[id]!);
   }
 
   isAttached(id: number): boolean {
@@ -1204,7 +1223,7 @@ export class DetailHouse {
     const open = wallLost > 0.5 * wallArea || deckLost > 0.5 * deckArea;
     const wh = Math.hypot(w10.x, w10.z);
     // Main-structure roof pressures by slope and wind angle (ASCE 7 MWFRS, Spec 09 v0.7).
-    const ul = qrot(qconj(this.houseQ), { x: w10.x, y: 0, z: w10.z });
+    const ul = qrot(this.houseQInv, { x: w10.x, y: 0, z: w10.z });
     // The roof's windward edge moves as the roof comes off: its leading edge is where the
     // standing roof begins (the flow separates there), not the original gable.
     const rafterXs = f.members.filter((m) => m.kind === "rafterPair" && this.attached[m.id]).map((m) => m.pos.x).sort((a, c) => a - c);
@@ -1263,7 +1282,7 @@ export class DetailHouse {
           return { x: g.x + pf.x, y: g.y + pf.y, z: g.z + pf.z };
         }
         if (e.drag && e.dragArea && (!e.whenOpen || open)) {
-          const ul2 = qrot(qconj(this.houseQ), { x: wl.x / wlh, y: 0, z: wl.z / wlh });
+          const ul2 = qrot(this.houseQInv, { x: wl.x / wlh, y: 0, z: wl.z / wlh });
           const u2 = qrot(qconj(m.q), ul2);
           const A = e.dragArea;
           const k = ql * e.drag;
@@ -1963,10 +1982,17 @@ export class DetailHouse {
       if (!hit && !(inFlightCheck && !body0.isSleeping())) continue;
       const r = body0.rotation();
       const inv: Q = [-r.x, -r.y, -r.z, r.w];
+      // The members' positions as `memberPose` gives them, the body's pose read once (Spec 18)
+      const t0 = body0.translation();
+      const bq: Q = [r.x, r.y, r.z, r.w];
       const relieved = inertialRelief(
         group.map((id) => this.framing.members[id]!.mass),
         group.map((id) => this.aeroForce[id]!),
-        group.map((id) => this.memberPose(id).pos),
+        group.map((id) => {
+          if (this.lost[id] || this.frozenPose || this.lightOf.has(id) || this.bodyOf[id]?.handle !== handle) return this.memberPose(id).pos;
+          const p = qrot(bq, this.framing.members[id]!.pos);
+          return { x: t0.x + p.x, y: t0.y + p.y, z: t0.z + p.z };
+        }),
         body0.worldCom(),
         body0.angvel(),
       );
@@ -2113,13 +2139,15 @@ export class DetailHouse {
       body.resetForces(false);
       body.resetTorques(false);
       const asleep = body.isSleeping();
+      let wc: Vec3 | null = null;
       if (asleep) {
         // A resting piece in calm air: nothing to do.
-        const wc = wind.at(tr);
+        wc = wind.at(tr);
         if (Math.hypot(wc.x, wc.y, wc.z) < 0.5) continue;
       }
-      const v = body.linvel();
-      const w = body.angvel();
+      // (Read once: nothing since has changed the velocity, or the spin unless it was capped.)
+      const v = lv;
+      const w = spin > MAX_SPIN ? body.angvel() : av;
       const rq = body.rotation();
       const t = body.translation();
       let plates = this.platesOf.get(handle);
@@ -2135,7 +2163,7 @@ export class DetailHouse {
       for (const id of group) this.aeroForce[id] = ZERO;
       // Wind varies over tens of metres: one sample at the center serves a piece smaller than a
       // few metres; large chunks sample it at each member.
-      const oneSample = group.length <= 8 ? wind.at(tr) : null;
+      const oneSample = group.length <= 8 ? (wc ?? wind.at(tr)) : null;
       const forces = this.plateForces;
       const { force: F, torque: T } = rigidAero({ t, q: [rq.x, rq.y, rq.z, rq.w], com: tr, v, w }, plates, (p) => wind.at(p), oneSample, forces);
       // A piece at rest stays put until the wind can lift it or overcome friction; waking it
@@ -2541,7 +2569,7 @@ export class DetailHouse {
   /** Is a world point over this house's slab? */
   private onSlab(p: Vec3): boolean {
     const b = this.building;
-    const l = qrot(qconj(this.houseQ), { x: p.x - b.x, y: 0, z: p.z - b.z });
+    const l = qrot(this.houseQInv, { x: p.x - b.x, y: 0, z: p.z - b.z });
     const td = LUMBER.stud[1];
     return Math.abs(l.x) < (b.width + td) / 2 && Math.abs(l.z) < (b.depth + td) / 2;
   }
@@ -2613,7 +2641,7 @@ export class DetailHouse {
       if (rec.tree.hinge) continue;
       const body = rec.built.body;
       const c = body.worldCom();
-      const l = qrot(qconj(this.houseQ), { x: c.x - b.x, y: 0, z: c.z - b.z });
+      const l = qrot(this.houseQInv, { x: c.x - b.x, y: 0, z: c.z - b.z });
       const d = Math.hypot(Math.max(Math.abs(l.x) - hs.x, 0), Math.max(Math.abs(l.z) - hs.z, 0));
       if (d <= rec.tree.stemLen + HEAVY.houseReach) continue;
       const t = body.translation();

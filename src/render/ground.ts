@@ -235,6 +235,8 @@ export interface Ground {
   setRoughness(on: boolean, terrain: Terrain, s: TornadoState, time: number): void;
   /** Draw the ground damage tracks (Spec 19); reads the track only. */
   setTrack(track: GroundTrack | null): void;
+  /** Show the peak-wind layer over the track (Spec 19 v1.3). */
+  setPeakWind(on: boolean): void;
 }
 
 const MASK = 2048;
@@ -325,6 +327,9 @@ ${TrackLayer.glslHead}`,
     mesh,
     setTrack(track) {
       trackLayer.sync(track);
+    },
+    setPeakWind(on) {
+      trackLayer.setPeakWind(on);
     },
     setCover(c) {
       if (c === cover) return;

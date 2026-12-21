@@ -1,6 +1,6 @@
 # Spec 20 — Radar
 
-Status: Approved (v1.4) — Phase 9. Requested by the user 2026-12-09. Technical choices are made
+Status: Approved (v1.8) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are made
 below (CLAUDE.md rule 1).
 
 Describes the radar the proof of concept built (`poc/storm/radar.ts`, local branch
@@ -79,6 +79,16 @@ for, binned on a 100 m grid round the tornado:
   reflectivity |R|² at 10.7 cm: the bulk dielectric value (√ε − 1)/(√ε + 1), or less for a sheet
   much thinner than the wavelength (π t (ε − 1)/λ); steel reflects fully. Permittivity: vinyl
   siding and shingles 3, glass 6, wall chunks 4, wood and panels 2.5, garage doors steel.
+- **Wet paper and insulation** *(v1.8)*: their water (Spec 04 v3.3) is what reflects. Paper: the
+  sheet and its free water (what it holds beyond the 0.3 of its mass bound in its fibres) as thin
+  layers, which add for a field along the sheet: `|R| = π·(t_p(ε_p − 1) + t_w(ε_w − 1))/λ`, with
+  t_w the free water's volume over the sheet's area (at most water's bulk value, 0.8).
+  Insulation: the water as randomly oriented needles in the tuft,
+  `ε = ε_dry + (f/3)(ε_w − 1)(1 + 4/(ε_w + 1))` (Polder–van Santen, dilute; f its volume
+  fraction), then the bulk or thin-sheet rule as before. Liquid water ε_w = 81 (|ε − 1| of
+  80 − 17i, S band at ~10 °C); above the melting level (4 km) ice, ε 3.17 at 917 kg/m³. A sheet
+  holding its own mass of water reflects ~980× its dry value (~3.6× frozen); a tuft ~460×
+  (~5× frozen).
 - **Beam weighting:** each piece weighted by where it sits in the beam's vertical pattern at its
   range, so only debris lofted to the beam's height shows.
 - **Reflectivity:** Ze from the backscatter per volume (S band, |K|² 0.93), added to the rain's.
@@ -115,14 +125,35 @@ for, binned on a 100 m grid round the tornado:
   returns the grids with the pixels, identical to the grid computed on the main thread.
 - **RADAR-12** Determinism: the same state gives the same scope.
 
+- **RADAR-13** *(v1.5, Phase 12, BL-038; v1.6)*: The debris signature counts the aloft pieces
+  (Spec 04 v3.0) with the flying ones, by the same binning. With a violent tornado lofting debris
+  at a steady rate (as through a town) under a Classic storm's winds aloft: at 95 km (beam centre
+  ~1.3 km) the area with CC < 0.8 and Z > 45 dBZ is larger than with v1.4's cloud-base removal;
+  over 5 min of lofting the debris's centroid moves downstream (along the winds aloft) and the
+  area at 50 km grows; once lofting stops (the tornado has left the town) the aloft debris's area
+  at 50 km shrinks as it spreads and falls out.
+- **RADAR-14** *(v1.7, Phase 12 slice D2)*: Paper and insulation (Spec 04 v3.2) are binned with the
+  other debris by the same rule: paper as a 0.1 mm sheet (ε 2.5), insulation as fiberglass in
+  air (ε 1.012: 0.4% glass by volume, Maxwell Garnett). Dry, one real sheet or tuft has a
+  cross-section under 1e-6 m², so a whole tracer (2,000 sheets, or 100,000 tufts) adds less than
+  one shingle (0.012 m²).
+- **RADAR-15** *(v1.8, Phase 12 slice D3)*: Wet paper and insulation: a dry piece reflects as
+  RADAR-14; a sheet holding its own mass of water has the layer rule's |R|² (±1e-9 relative),
+  500–2,000× its dry value, and frozen (above the melting level) under 10×; a tuft holding its
+  own mass the mixing rule's, over 100×; in the debris echo a wet tracer adds its quarter
+  surface × |R|² × the objects it stands for, by its water and height.
+
 ## Simplifications
 
 - One tilt (0.5°); no volume scans or higher tilts.
 - The beam reads the storm's low-level wind and rain at every range (one wind level).
 - Fixed scan settings: Nyquist 27 m/s, one beam width, no range folding (second-trip echoes).
 - Debris permittivities are representative values, not measured per material; the debris
-  signature's size follows how high the sim lofts its debris.
+  signature's size follows how high the sim lofts its debris (v1.5: the storm carries it to
+  kilometres, Spec 04 v3.0; v1.4 removed it at the cloud base, BL-038).
 - No ZDR or other dual-pol products beyond CC.
+- *(v1.8)* Wet debris's water is a layer (paper) or needles (insulation) at |ε − 1| (water's loss
+  part left out: ~2% in |R|); its phase follows the melting level at once.
 
 ## Decisions
 
@@ -147,6 +178,14 @@ for, binned on a 100 m grid round the tornado:
 
 ## Changelog
 
+- v1.8 (2026-12-21, Phase 12 slice D3): wet paper and insulation (RADAR-15): rain-soaked, a sheet
+  reflects ~980× and a tuft ~460× their dry values. (v1.7's "~150×" was for a sheet holding about
+  a fifth of its mass in free water.) Decisions: the layer rule for paper because water and paper
+  are both far thinner than the wavelength, so their contributions add; the needle mixing rule
+  for fiberglass because its water sits as films along fibres. Approved.
+- v1.5 (2026-12-18, Phase 12, BL-038): lofted debris stays in the sim, so the debris signature grows in height and spreads downstream (RADAR-13). Approved.
+- v1.6 (2026-12-20, Phase 12, slice D): RADAR-13 restated as measured. Its area grows only while the tornado keeps lofting: in the unit test the area at 50 km went 1.0 → 1.65 km² over 5 min of steady lofting, and with lofting stopped after a minute it fell 1.54 → 0.87 km² in the next 4 min; 4 min after lofting stops the aloft debris's area is 0 (1.33 km² before), most of its mass having fallen out (35 → 88 t returned, 10 t off the map). The criterion now says both, from a steady lofting rate (a unit test in seconds), not the full EF4 town pass, whose run belongs to the validation script (`scripts/validate-tds.ts`). Approved.
+
 - v1.4 (2026-12-09, BL-037): the precipitation grid's drawn debris ball removed; the debris echo
   comes only from the sim's airborne pieces (RADAR-09 states it). Phase 9 validation found a
   ~40 dBZ ball at the tornado with no debris, rain-like CC (`tests/validation/storm-radar.test.ts`).
@@ -168,3 +207,4 @@ for, binned on a 100 m grid round the tornado:
   and render may not import ui).
 
 - v1.0 (2026-12-09): written from the POC (`poc/phase-10-storm`, commit 9b5a1b9); approved.
+- v1.7 (2026-12-20, Phase 12, slice D2): paper and insulation in the debris signature (RADAR-14). At S band a dry sheet of paper is too thin, and fiberglass too sparse, to reflect much: they barely change the signature, as the radar's own scattering rule says. Wet (soaked by the storm's rain) paper would reflect ~150× more; pieces aren't wetted (Spec 04's simplifications). Approved.

@@ -23,15 +23,23 @@ window, lifted roof and flying 2×4 can be traced back to a physical quantity yo
 - **Pressure:** a pressure drop at the center from cyclostrophic balance.
 - **Lifecycle:** the tornado forms, matures and dissipates. Wind speeds are 3-second gusts,
   the averaging time the EF scale is calibrated to.
+- **Suction vortices:** strong, wide tornadoes break into two to six smaller vortices orbiting
+  inside the core. Each one comes and goes, carries the strongest winds in narrow looping
+  streaks across the ground, and is drawn as its own thin tube of cloud and dust.
+- **The funnel:** cloud forms where the pressure drop cools the inflowing air to its dew point
+  (Display → Inflow humidity), so a weak tornado's funnel hangs partway down while a strong
+  one's reaches the ground, wrapped in a sheath of dust.
 
-Presets give realistic rope, cone and wedge tornadoes from EF0 to EF5, or you can set
-strength, size, forward speed, heading and cloud base yourself.
+Presets give realistic rope, cone and wedge tornadoes from EF0 to EF5 (a typical EF4 and a
+violent wide wedge among them), or you can set strength, size, forward speed, the storm's
+direction of travel and cloud base yourself.
 
 **The ground.** Ground roughness comes from what's actually there, not one map-wide
 setting. The wind runs faster over open fields and slows over neighborhoods, adjusts as it
 crosses from one into the other, and speeds up again as houses are flattened. The ground
 is drawn to match (fields, lawns, concrete) and keeps damage tracks: lodged crops, scoured
-soil, debris gouges.
+soil, debris gouges, and the looping streaks of suction vortices. Display → Peak wind colours
+the ground by the strongest wind each spot felt.
 
 **Houses and damage.** Houses are built from components: walls, windows, doors, roof
 covering, roof deck and rafters. Each has a capacity and fragility drawn from the Enhanced
@@ -67,7 +75,10 @@ calibrated component model, and each house switches between the two without a vi
 
 **Debris.** Failed parts become flying pieces with real mass, size and aerodynamics. They
 feel drag and lift, tumble and spin, scatter on turbulence, land, slide and get snagged.
-Heavy pieces are rigid bodies. The debris field they leave behind can be surveyed.
+Heavy pieces are rigid bodies. Paper and insulation from opened houses drift as light puffs,
+stirred by the turbulence near the ground and soaked by the storm's rain. Debris carried above
+the cloud base rides the storm's updraft to several kilometres and falls out downstream along
+the winds aloft, the lightest farthest. The debris field left behind can be surveyed.
 
 **Impacts.** Debris hits the houses it meets. Damage depends on the impact's momentum and
 energy compared with test values for each kind of surface. Debris can:
@@ -90,11 +101,18 @@ high-precipitation (a rain-wrapped tornado under a low base). Watch it as a **Ma
 through the anvil, the wall cloud and the tornado (in real time, the sim's own tornado) to
 dissipation.
 
+**The storm runs the tornado.** The storm's motion carries the tornado: it forms under the wall
+cloud and moves with the storm, and as the storm occludes it turns left, slows and ropes out.
+The storm's own winds reach the ground: warm inflow, the forward flank's cool outflow, and the
+rear-flank downdraft's surge, whose straight-line winds damage houses beside the track.
+
 ## Instruments
 
 - **Inspect probe:** hover anywhere to read the wind:
   - speed in mph and m/s, its EF rating, and the direction it blows from;
   - its parts: around the tornado, inward or outward, up or down;
+  - the suction vortices' share, and the storm's own wind there with its kind (inflow,
+    outflow or rear-flank downdraft);
   - the air pressure and how far it has dropped;
   - the wind pressure on a surface (q = ½ρV²);
   - the local ground roughness;
@@ -112,11 +130,16 @@ dissipation.
     narrative, a track map with EF contours, and every damaged house rated by the EF method
     from its damage alone. The tornado's rating needs two damaged houses within 100 m that
     both reach it, as surveyors corroborate one structure with its neighbours; a lone house
-    rated higher stays in the table, marked "not corroborated".
+    rated higher stays in the table, marked "not corroborated". Houses damaged mainly by the
+    storm's straight-line winds are marked "RFD / straight-line" and left out of the rating, as
+    surveys do. The narrative follows the storm-steered track: its heading, the left turn as the
+    storm occludes, and where it roped out.
   - **True wind:** beside each rating, the peak wind the simulation actually recorded there, so
     you can see where the standard method rates too high or too low.
   - **Engineering assessment:** the storm's intensity over time, how the worst houses failed
-    (each part in order, with load against capacity), where the debris went, and statistics.
+    (each part in order, with load against capacity), where the debris went (what was lofted
+    into the storm, how high, what fell back and what was carried off the map, with the paper
+    and insulation and how much of it the rain soaked), and statistics.
   - **Methods:** how it was rated, the model's simplifications, and enough metadata to rerun
     the storm.
   - **Preview and export:** **📋 Preview report** gives a preliminary one mid-storm. Print the
@@ -128,7 +151,8 @@ dissipation.
   - **Velocity** and **storm-relative velocity:** the mesocyclone and the tornado's couplet, which
     grows with the sim's tornado and folds past ±27 m/s where it changes too fast to unfold;
   - **Correlation coefficient:** high in rain, low in clear air, and the debris signature from the
-    debris the sim actually lofts.
+    debris the sim actually lofts, rising kilometres into the storm and spreading downstream as
+    it is carried, rain-soaked paper and insulation included.
   A Structure overlay draws the storm's features on the scope. The scan runs in a background
   worker.
 - **Views:** jump to the Start view over the town, a storm chaser's view of the wall cloud, or
@@ -217,7 +241,7 @@ if one is missing. Validation tests check results against published references, 
 
 ## Status and roadmap
 
-Development runs in phases, each ending with a demo and a sign-off. Phases 1–11 are done:
+Development runs in phases, each ending with a demo and a sign-off. Phases 1–12 are done:
 - the wind field and instruments;
 - houses with loads and damage;
 - flying debris;
@@ -230,11 +254,11 @@ Development runs in phases, each ending with a demo and a sign-off. Phases 1–1
   (reflectivity, velocity, correlation coefficient with the debris signature);
 - mobile friendly: phones and tablets by touch, with quality scaled to the device;
 - richer houses and trees: trusses, porches, chimneys, veneer, fences, room contents, and
-  trees that shed, snap and uproot.
+  trees that shed, snap and uproot;
+- the storm steering the tornado: its track and life cycle, damaging rear-flank winds,
+  multi-vortex tornadoes, and debris (paper and insulation too) lofted high into the storm.
 
 Up next:
-- **The storm steering the tornado:** its track and life cycle, damaging rear-flank winds,
-  multi-vortex tornadoes, and debris lofted high into the storm, as real tornadoes do.
 - **More building types:** from mobile homes to skyscrapers.
 - **Performance work** (the storm's GPU cost first), **city generation, replay.**
 

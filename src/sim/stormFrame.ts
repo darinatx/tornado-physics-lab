@@ -33,3 +33,20 @@ export class StormHeading {
     return this.angle;
   }
 }
+
+/**
+ * Spec 11 v2.0: the storm frame's angle (world → storm rotation about +Y, rad; three.js
+ * `makeRotationY`) for a storm moving at ground velocity `vel` (m/s, world x and z): its motion
+ * points along the storm model's `STORM_MOTION`. The same rotation StormHeading takes (v1.x).
+ */
+export function stormFrameAngle(vel: { x: number; z: number }): number {
+  return -(Math.atan2(-STORM_MOTION[1], STORM_MOTION[0]) - Math.atan2(vel.z, vel.x));
+}
+
+/** A world offset (m, x east, z south) in the storm frame at angle `a` (km, east and north), as the
+ *  storm layer's world → storm matrix maps it (rotation about +Y, then (e, −n)). */
+export function worldToStormKm(dx: number, dz: number, a: number): [number, number] {
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return [(c * dx + s * dz) / 1000, -(-s * dx + c * dz) / 1000];
+}

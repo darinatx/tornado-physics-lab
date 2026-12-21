@@ -117,6 +117,7 @@ export function mountStormPanel(storm: StormControl, panel: Panel, view: Pick<Si
     stormParams.preset = v;
     storm.rebuild();
     panel.setParam("cloudBase", PRESETS[v].baseH * 1000);
+    panel.setParam("stormType", v); // its winds at the ground (Spec 11 v2.0)
   };
   // Instruments off: hide every panel (the sim's and this one) to look at the storm. H toggles;
   // a small faint button stays in the corner to bring them back.
@@ -293,6 +294,7 @@ export function mountStormPanel(storm: StormControl, panel: Panel, view: Pick<Si
   function setMode(m: Mode): void {
     if (m === mode()) return;
     stormParams.enabled = m !== "off";
+    panel.setParam("stormType", m === "off" ? "off" : stormParams.preset); // no storm, no storm winds
     const wantLife = m === "life";
     if (wantLife !== stormParams.lifecycle.on) {
       lcChk.checked = wantLife;

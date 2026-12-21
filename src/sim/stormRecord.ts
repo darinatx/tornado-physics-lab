@@ -20,10 +20,14 @@ import { efRating } from "../core/wind/efScale";
 import type { EFRating } from "../core/wind/efScale";
 import { peakGroundSpeed } from "../core/wind/peak";
 import type { TornadoState } from "../core/wind/types";
-import { carriedFactors, outerReach, overshootFactor, tangentialProfile, windAt } from "../core/wind/windField";
+import { carriedFactors, carriedWeight, outerReach, overshootFactor, tangentialProfile, windAt } from "../core/wind/windField";
+import { vortexFade, vortexSpeedBound } from "../core/wind/subvortex";
+import type { Subvortices } from "../core/wind/subvortex";
+import { hotZoneWorld, sampleSurface } from "../core/storm/surfaceSample";
 import { isField } from "../core/terrain/roughness";
 import type { Sim } from "./loop";
 import type { SimSnapshot, TornadoParams } from "./types";
+import { waterCapacity } from "../core/debris/wet";
 
 export interface TrackSample {
   /** Sim time (s). */
@@ -78,6 +82,8 @@ export interface BuildingRecord {
   peak10: number;
   /** Peak wind at roof height (m/s; Spec 03 `peakMph`). */
   peakRoof: number;
+  /** Spec 16 v1.13: the storm's share of the 10 m peak (none without the storm's winds). */
+  stormShare?: number;
   /** Closest approach to the core edge (m; negative inside; null if never near). */
   closestEdge: number | null;
   dod: number;
@@ -102,13 +108,46 @@ export interface DebrisRecordEntry {
   t: number;
   x: number;
   z: number;
-  /** Highest it went (m). */
+  /** Highest it went (m), aloft included. */
   maxHeight: number;
+  /** Spec 16 v1.12 (REP-20): it was lofted into the storm (Spec 04 v3.0); `fate` says where it is
+   *  now: "lofted" (still aloft, or untracked), "flying"/"landed" (it came back down), "leftMap". */
+  lofted?: boolean;
+  /** How its time aloft ended, as Spec 04 v3.1's ledger counts it: back in the active pool,
+   *  carried off the map while aloft, or untracked; absent while it is aloft. */
+  aloftEnd?: "returned" | "leftMap" | "untracked";
   fate: DebrisFate;
   /** Where it last came to rest (landed), or where it left the pool. */
   endX: number;
   endZ: number;
   endT: number;
+}
+
+/** Spec 16 v1.16 (REP-24): a light piece (paper or insulation, Spec 04 v3.2), from its release. */
+export interface LightRecordEntry {
+  id: number;
+  kind: string;
+  /** The house it came from (its id; −1 if none). */
+  source: number;
+  mass: number;
+  represents: number;
+  /** Released: when and where. */
+  t: number;
+  x: number;
+  z: number;
+  maxHeight: number;
+  /** Passed the cloud base (Spec 04 v3.2: counted once). */
+  lofted: boolean;
+  /** In the air, held at a house, resting in the debris field, off the map, or untracked (the
+   *  pool's light budget full). */
+  fate: "flying" | "held" | "landed" | "leftMap" | "untracked";
+  endX: number;
+  endZ: number;
+  endT: number;
+  /** Spec 16 v1.17 (REP-25): the rain it holds (kg per real object; its most: it doesn't dry),
+   *  and the most it can (Spec 04 v3.3). */
+  water: number;
+  waterMax: number;
 }
 
 /** Impacts on one kind of surface, and what they did (Spec 10). Counts are impact events. */
@@ -137,6 +176,8 @@ export interface RunMetadata {
   appVersion: string;
   /** Spec file → version in use (Spec 16: read from docs/specs at build time). */
   specs: Record<string, string>;
+  /** Spec 16 v1.12 (REP-21): the storm steered the track (Spec 11 v2.0); else a straight track. */
+  stormSteered?: boolean;
 }
 
 export interface StormRecord {
@@ -146,7 +187,17 @@ export interface StormRecord {
   track: TrackSample[];
   swath: { cell: number; tile: number; tiles: SwathTile[] };
   buildings: BuildingRecord[];
-  debris: { pieces: DebrisRecordEntry[]; impacts: ImpactRecord; massSpawned: number; massLofted: number };
+  debris: {
+    pieces: DebrisRecordEntry[];
+    impacts: ImpactRecord;
+    massSpawned: number;
+    massLofted: number;
+    /** Spec 04 v3.1's ledger at the end (kg): lofted = aloft + returned + off the map + untracked. */
+    ledger?: { aloft: number; returned: number; offMap: number; untracked: number };
+    /** Spec 16 v1.16 (REP-24): paper and insulation, each piece, and Spec 04 v3.2's light ledger
+     *  (kg): spawned = in the air or held + rested + off the map + untracked. */
+    light?: { pieces: LightRecordEntry[]; spawned: number; lofted: number; rested: number; air: number; offMap: number; untracked: number };
+  };
 }
 
 export interface RecorderOptions {
@@ -163,12 +214,42 @@ const tileKey = (ti: number, tj: number) => (ti + 32768) * 65536 + (tj + 32768);
  * its overshoot and the smoothest terrain's height factor, the full inflow, and the full carried
  * wind. (Same terms as windAt and windOverField; each bounded from above.)
  */
-export function windBound(r: number, s: TornadoState, z: number = REPORT.height): number {
+export function windBound(r: number, s: TornadoState, z: number = REPORT.height, full = false, rFar: number = r): number {
   const R = Math.max(s.rMax, 1e-6);
   const vt = tangentialProfile(r, s.vMax, R, s.alpha, outerReach(s));
   const S = overshootFactor(r, s);
   const hf = z < s.zPeak ? S * Math.pow(Math.max(z / s.zPeak, 1e-6), REPORT.betaMin) : Math.max(S, 1);
-  return Math.hypot(vt * hf, s.inflowRatio * vt) + carriedFactors(r, s) * Math.hypot(s.velocity.x, s.velocity.z);
+  let swirl = Math.hypot(vt * hf, s.inflowRatio * vt);
+  // Spec 01 v3.1: the suction vortices (the parent's weakening on the ring left out, so the bound
+  // still falls away from R_max), on the parent's height profile at R_max
+  const sv = s.subvortices;
+  if (sv && sv.weight > 0) {
+    const SR = overshootFactor(R, s);
+    const hv = z < s.zPeak ? SR * Math.pow(Math.max(z / s.zPeak, 1e-6), REPORT.betaMin) : Math.max(SR, 1) * vortexFade(z, s.zPeak);
+    swirl += s.vMax * hv * vortexSpeedBound(r, sv);
+  }
+  const V = Math.hypot(s.velocity.x, s.velocity.z);
+  if (!s.storm) return swirl + carriedFactors(r, s) * V;
+  // Spec 16 v1.13: where the swath keeps a sample (the storm's share at most half), the wind is
+  // at most twice the tornado's part, and at most that plus the storm's part
+  // the tornado's part falls away from R_max; the storm's, (1 − g)·S, grows outward: over a ring
+  // [r, rFar] (r the end nearer R_max) each is at most its value at its own end
+  const Bv = swirl + carriedWeight(r, s) * V;
+  const all = Bv + (1 - carriedWeight(Math.max(r, rFar), s)) * s.storm.grid.nearMax;
+  // `full`: any wind (a building's peak, whatever its share), within 10·R_max of the axis
+  return full ? all : Math.min(2 * Bv, all);
+}
+
+/** Spec 16 v1.13: the storm's share of the 10 m open-terrain wind w at (x, z), r from the axis. */
+export function stormShareAt(r: number, x: number, z: number, w: { x: number; z: number }, s: TornadoState): number {
+  if (!s.storm) return 0;
+  const w2 = w.x * w.x + w.z * w.z;
+  if (!(w2 > 0)) return 0;
+  const k = 1 - carriedWeight(r, s);
+  if (k <= 0) return 0;
+  // e = 1: 10 m over open terrain (the EF basis, REPORT.height)
+  const sw = sampleSurface(s.storm, x, z);
+  return (k * (sw.x * w.x + sw.z * w.z)) / w2;
 }
 
 /** Radius (m) beyond which the 10 m wind can't reach `threshold`: 0 if it can't anywhere. */
@@ -178,7 +259,9 @@ export function activeRadius(s: TornadoState, threshold: number = REPORT.thresho
   let peak = 0;
   for (let r = 0; r <= R; r += R / 20) peak = Math.max(peak, windBound(r, s));
   if (peak < threshold) return 0;
-  for (let r = R; r <= cap * R; r += 0.05 * R) if (windBound(r, s) < threshold) return r + 0.05 * R;
+  // with the storm's part (growing outward) bounded at the cap, the bound falls with r: the first
+  // radius under the threshold is the reach (Spec 16 v1.13)
+  for (let r = R; r <= cap * R; r += 0.05 * R) if (windBound(r, s, REPORT.height, false, cap * R) < threshold) return r + 0.05 * R;
   return cap * R;
 }
 
@@ -192,6 +275,8 @@ export class StormRecorder {
   private tiles = new Map<number, Float32Array>();
   private tileOrder: number[] = [];
   private peak10: Float64Array = new Float64Array(0);
+  /** Spec 16 v1.13: the storm's share at each building's peak (NaN: no storm wind recorded). */
+  private share: Float64Array = new Float64Array(0);
   private lastDod: Int8Array = new Int8Array(0);
   private dodHistory: [number, number][][] = [];
   private detailFails: FailureEntry[][] = [];
@@ -199,6 +284,9 @@ export class StormRecorder {
   /** Debris records by piece id (ids count up from 0 in each run), and whether each was resting
    *  at the last scan. Arrays, not maps: this is read for every piece at every debris step. */
   private pieces: (DebrisRecordEntry | undefined)[] = [];
+  /** Paper and insulation (Spec 04 v3.2), in release order and by id. */
+  private light: LightRecordEntry[] = [];
+  private lightById = new Map<number, LightRecordEntry>();
   private wasResting: Uint8Array = new Uint8Array(1024);
   /** Damage-rate ticks, and how many of them pass between wind samples. */
   private tick = 0;
@@ -209,6 +297,7 @@ export class StormRecorder {
   private trackEvery: number;
   /** Bound per ring of REPORT.ring metres, for the current tornado state. */
   private rings = new Float64Array(0);
+  private ringsB = new Float64Array(0);
 
   constructor(sim: Sim, opts: RecorderOptions = {}) {
     this.sim = sim;
@@ -225,10 +314,48 @@ export class StormRecorder {
       debrisGone: (p, why, time) => {
         const e = this.pieces[p.id] ?? this.addPiece(p);
         e.fate = why;
+        if (why === "lofted") {
+          e.lofted = true;
+          delete e.aloftEnd;
+        }
         e.endX = p.pos.x;
         e.endZ = p.pos.z;
         e.endT = time;
         e.maxHeight = Math.max(e.maxHeight, p.pos.y);
+      },
+      // Spec 04 v3.2: paper and insulation, from release to rest
+      debrisLight: (p, why, time) => {
+        let e = this.lightById.get(p.id);
+        if (!e) {
+          e = { id: p.id, kind: p.def.label ?? String(p.kind), source: p.sourceId, mass: p.def.mass, represents: p.represents, t: time, x: p.pos.x, z: p.pos.z, maxHeight: p.pos.y, lofted: false, fate: "flying", endX: p.pos.x, endZ: p.pos.z, endT: time, water: 0, waterMax: waterCapacity(p) };
+          this.lightById.set(p.id, e);
+          this.light.push(e);
+        }
+        if (p.pos.y > e.maxHeight) e.maxHeight = p.pos.y;
+        e.water = p.water ?? 0;
+        if (why === "lofted") e.lofted = true;
+        else if (why === "untracked") e.fate = "untracked";
+        else if (why === "held") e.fate = "held";
+        else if (why === "released") e.fate = "flying";
+        else if (why === "rested" || why === "leftMap") {
+          e.fate = why === "rested" ? "landed" : "leftMap";
+          e.endX = p.pos.x;
+          e.endZ = p.pos.z;
+          e.endT = time;
+        }
+      },
+      // Spec 04 v3.0: a lofted piece back in the active pool, or carried off the map while aloft
+      debrisAloft: (p, why, time) => {
+        const e = this.pieces[p.id] ?? this.addPiece(p);
+        e.lofted = true;
+        e.aloftEnd = why;
+        e.maxHeight = Math.max(e.maxHeight, p.pos.y);
+        if (why === "untracked") return;
+        e.fate = why === "returned" ? "flying" : "leftMap";
+        e.endX = p.pos.x;
+        e.endZ = p.pos.z;
+        e.endT = time;
+        if (why === "returned" && p.id < this.wasResting.length) this.wasResting[p.id] = 0;
       },
     });
   }
@@ -244,12 +371,15 @@ export class StormRecorder {
     this.tiles.clear();
     this.tileOrder = [];
     this.peak10 = new Float64Array(n);
+    this.share = new Float64Array(n).fill(NaN);
     this.lastDod = new Int8Array(n);
     this.sim.world.buildings.forEach((b, i) => (this.lastDod[i] = b.dod));
     this.dodHistory = Array.from({ length: n }, () => []);
     this.detailFails = [];
     this.lastVersion = -1;
     this.pieces = [];
+    this.light = [];
+    this.lightById = new Map();
     this.lastId = -1;
     this.nextScan = 0;
     this.wasResting.fill(0);
@@ -302,7 +432,15 @@ export class StormRecorder {
     // that under 0.5%: Δt ≤ 0.01·R_max / v, in whole damage steps, at most 8 (~0.27 s).
     const v = Math.hypot(s.velocity.x, s.velocity.z);
     const every0 = Math.max(1, Math.min(REPORT.maxSampleEvery, Math.floor((REPORT.peakMiss * 2 * R) / Math.max(v, 1e-6) / (REPORT.sampleEvery * this.sim.dt))));
-    if (this.tick++ % every0 !== 0) return;
+    // Spec 16 v1.14: suction vortices (Spec 01 v3.1) sweep a point in about a second, their peak
+    // a cusp at r_c: within 2·r_c of one (and its travel to the next damage step) every damage
+    // step; beyond that their wind is a smooth tail the passes above catch.
+    const sv = s.subvortices;
+    const vortices = !!sv && sv.weight > 0;
+    if (this.tick++ % every0 !== 0) {
+      if (vortices) this.sampleVortices(s, v);
+      return;
+    }
     const n = this.pass++;
     const reachB = DAMAGE_RANGE_RMAX * R;
     const reachS = activeRadius(s);
@@ -313,8 +451,13 @@ export class StormRecorder {
     const nr = Math.ceil(reach / ring) + 2;
     if (this.rings.length < nr) this.rings = new Float64Array(nr);
     const rings = this.rings;
-    for (let k = 0; k < nr; k++) rings[k] = windBound(Math.min(Math.max(R, k * ring), (k + 1) * ring), s) * 1.001;
-    const inner2 = (1.5 * R) ** 2;
+    for (let k = 0; k < nr; k++) rings[k] = windBound(Math.min(Math.max(R, k * ring), (k + 1) * ring), s, REPORT.height, false, (k + 1) * ring) * 1.001;
+    // the buildings' bound: any wind, the storm's share included (Spec 16 v1.13)
+    if (this.ringsB.length < nr) this.ringsB = new Float64Array(nr);
+    const ringsB = s.storm ? this.ringsB : rings;
+    if (s.storm) for (let k = 0; k < nr; k++) ringsB[k] = windBound(Math.min(Math.max(R, k * ring), (k + 1) * ring), s, REPORT.height, true, (k + 1) * ring) * 1.001;
+    // every pass out to the suction vortices' sweep, too (Spec 16 v1.14)
+    const inner2 = Math.max(1.5 * R, vortices ? sv!.orbitRadius + this.vortexReach(sv!, v) : 0) ** 2;
     const far2 = (3 * R) ** 2;
     const everyAt = (d2: number) => (d2 > far2 ? REPORT.farEvery : d2 > inner2 ? REPORT.outerEvery : 1);
     const p = { x: 0, y: REPORT.height, z: 0 };
@@ -362,6 +505,8 @@ export class StormRecorder {
           const w = windAt(p, s, terrain);
           const v = Math.hypot(w.x, w.z);
           if (v < thr || v <= cur) continue;
+          // the tornado's swath: not where the storm's wind made it (Spec 16 v1.13)
+          if (s.storm && stormShareAt(Math.sqrt(d2), x, z, w, s) > 0.5) continue;
           if (!tile) {
             tile = new Float32Array(T * T);
             this.tiles.set(k, tile);
@@ -372,24 +517,135 @@ export class StormRecorder {
       }
     }
 
-    // Buildings: the 10 m wind at the center, within the damage range.
+    // Buildings: the 10 m wind at the center, within the damage range or (Spec 16 v1.13) the
+    // storm's hot zone, with the storm's share at the peak.
     const B = this.sim.world.buildings;
     const rb2 = reachB * reachB;
+    const hz = hotZoneWorld(s.storm);
+    const hr2 = hz ? hz.r * hz.r : 0;
     for (let i = 0; i < B.length; i++) {
       const b = B[i]!;
       const dx = b.x - s.center.x;
       const dz = b.z - s.center.z;
       const d2 = dx * dx + dz * dz;
-      if (d2 > rb2) continue;
-      const every = everyAt(d2);
-      if (every > 1 && (n + i) % every !== 0) continue;
       const cur = this.peak10[i]!;
-      if (rings[Math.floor(Math.sqrt(d2) / ring)]! <= cur) continue;
+      if (d2 > rb2) {
+        // in the hot zone only: the storm's wind there changes as slowly as the outer flow's
+        if (!hz || (b.x - hz.x) ** 2 + (b.z - hz.z) ** 2 > hr2 || (n + i) % REPORT.farEvery !== 0) continue;
+      } else {
+        const every = everyAt(d2);
+        if (every > 1 && (n + i) % every !== 0) continue;
+        if (ringsB[Math.floor(Math.sqrt(d2) / ring)]! <= cur) continue;
+      }
       p.x = b.x;
       p.z = b.z;
       const w = windAt(p, s, terrain);
       const v = Math.hypot(w.x, w.z);
-      if (v > cur) this.peak10[i] = v;
+      if (v > cur) {
+        this.peak10[i] = v;
+        if (s.storm) this.share[i] = stormShareAt(Math.sqrt(d2), b.x, b.z, w, s);
+      }
+    }
+  }
+
+  /** How far from a suction vortex's centre a damage step's sample must reach (m): 2·r_c and
+   *  its travel to the next damage step (Spec 16 v1.14). */
+  private vortexReach(sv: Subvortices, v: number): number {
+    return 2 * sv.coreRadius + (sv.omega * sv.orbitRadius + v) * REPORT.sampleEvery * this.sim.dt;
+  }
+
+  /**
+   * Spec 16 v1.14: between the swath's passes, the cells and buildings within `vortexReach` of a
+   * suction vortex, with fresh ring bounds there (their strengths and the life cycle move on).
+   */
+  private sampleVortices(s: TornadoState, v: number): void {
+    const sv = s.subvortices!;
+    const reach = this.vortexReach(sv, v);
+    const ring = REPORT.ring;
+    const thr = REPORT.threshold;
+    const lo = Math.max(0, sv.orbitRadius - reach);
+    const hi = sv.orbitRadius + reach;
+    const k0 = Math.floor(lo / ring);
+    const k1 = Math.ceil(hi / ring) + 1;
+    const R = Math.max(s.rMax, 1e-6);
+    if (this.rings.length <= k1) return; // no full pass yet
+    const rings = this.rings;
+    for (let k = k0; k <= k1; k++) rings[k] = windBound(Math.min(Math.max(R, k * ring), (k + 1) * ring), s, REPORT.height, false, (k + 1) * ring) * 1.001;
+    const ringsB = s.storm ? this.ringsB : rings;
+    if (s.storm) for (let k = k0; k <= k1; k++) ringsB[k] = windBound(Math.min(Math.max(R, k * ring), (k + 1) * ring), s, REPORT.height, true, (k + 1) * ring) * 1.001;
+    const p = { x: 0, y: REPORT.height, z: 0 };
+    const terrain = "open" as const;
+    const cx = s.center.x;
+    const cz = s.center.z;
+    const C = REPORT.cell;
+    const T = REPORT.tile;
+    const reach2 = reach * reach;
+    for (let i = 0; i < sv.count; i++) {
+      const X = cx + sv.x[i]!;
+      const Z = cz + sv.z[i]!;
+      const i0 = Math.floor((X - reach) / C);
+      const i1 = Math.floor((X + reach) / C);
+      const j0 = Math.floor((Z - reach) / C);
+      const j1 = Math.floor((Z + reach) / C);
+      let lastKey = NaN;
+      let tile: Float32Array | undefined;
+      for (let cj = j0; cj <= j1; cj++) {
+        const z = (cj + 0.5) * C;
+        for (let ci = i0; ci <= i1; ci++) {
+          const x = (ci + 0.5) * C;
+          if ((x - X) ** 2 + (z - Z) ** 2 > reach2) continue;
+          const dx = x - cx;
+          const dz = z - cz;
+          const d2 = dx * dx + dz * dz;
+          const ti = Math.floor(ci / T);
+          const tj = Math.floor(cj / T);
+          const key = tileKey(ti, tj);
+          if (key !== lastKey) {
+            tile = this.tiles.get(key);
+            lastKey = key;
+          }
+          const idx = ci - ti * T + (cj - tj * T) * T;
+          const cur = tile ? tile[idx]! : 0;
+          const b = rings[Math.floor(Math.sqrt(d2) / ring)]!;
+          if (b < thr || b <= cur) continue;
+          p.x = x;
+          p.z = z;
+          const w = windAt(p, s, terrain);
+          const sp = Math.hypot(w.x, w.z);
+          if (sp < thr || sp <= cur) continue;
+          if (s.storm && stormShareAt(Math.sqrt(d2), x, z, w, s) > 0.5) continue;
+          if (!tile) {
+            tile = new Float32Array(T * T);
+            this.tiles.set(key, tile);
+            this.tileOrder.push(key);
+          }
+          tile[idx] = sp;
+        }
+      }
+    }
+    // buildings within reach of a vortex
+    const B = this.sim.world.buildings;
+    const ann0 = lo * lo;
+    const ann1 = hi * hi;
+    for (let k = 0; k < B.length; k++) {
+      const b = B[k]!;
+      const dx = b.x - cx;
+      const dz = b.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < ann0 || d2 > ann1) continue;
+      let near = false;
+      for (let i = 0; i < sv.count && !near; i++) near = (dx - sv.x[i]!) ** 2 + (dz - sv.z[i]!) ** 2 <= reach2;
+      if (!near) continue;
+      const cur = this.peak10[k]!;
+      if (ringsB[Math.floor(Math.sqrt(d2) / ring)]! <= cur) continue;
+      p.x = b.x;
+      p.z = b.z;
+      const w = windAt(p, s, terrain);
+      const sp = Math.hypot(w.x, w.z);
+      if (sp > cur) {
+        this.peak10[k] = sp;
+        if (s.storm) this.share[k] = stormShareAt(Math.sqrt(d2), b.x, b.z, w, s);
+      }
     }
   }
 
@@ -433,8 +689,16 @@ export class StormRecorder {
     const P = this.sim.debris.pieces;
     // Every debris step: the new pieces (appended at the end, ids counting up), so even one that
     // lodges in a house before the next full scan is counted at launch.
-    for (let i = P.length - 1; i >= 0 && P[i]!.id > this.lastId; i--) this.addPiece(P[i]!);
-    if (P.length) this.lastId = Math.max(this.lastId, P[P.length - 1]!.id);
+    // (Pieces back from aloft, Spec 04 v3.0, join at the end with their old ids: passed over.)
+    let top = this.lastId;
+    for (let i = P.length - 1; i >= 0; i--) {
+      const p = P[i]!;
+      if (p.id > this.lastId) {
+        if (!this.pieces[p.id]) this.addPiece(p);
+        if (p.id > top) top = p.id;
+      } else if (!p.rejoined) break;
+    }
+    this.lastId = top;
     // Every 0.25 s: heights and landings (a resting piece stays where it landed, so reading it
     // later gives the same point; its time is to within the scan interval).
     if (time + 1e-9 < this.nextScan) return;
@@ -461,6 +725,11 @@ export class StormRecorder {
       } else if (e.fate === "landed") e.fate = "flying";
       this.wasResting[id] = rest ? 1 : 0;
     }
+    // Heights reached aloft (Spec 04 v3.0).
+    for (const p of this.sim.debris.aloft) {
+      const e = p.light ? this.lightById.get(p.id) : this.pieces[p.id];
+      if (e && p.pos.y > e.maxHeight) e.maxHeight = p.pos.y;
+    }
   }
 
   private impact(house: number, q: QueuedImpact, _piece: Piece | null, time: number): void {
@@ -475,6 +744,32 @@ export class StormRecorder {
       I.byHouse[house]!++;
       if (I.firstAt[house] === null) I.firstAt[house] = time;
     }
+  }
+
+  /** Paper and insulation (Spec 16 v1.16): those still in the pool where they are now. */
+  private lightRecord(): NonNullable<StormRecord["debris"]["light"]> {
+    const d = this.sim.debris;
+    const time = this.sim.snapshot.time;
+    for (const p of d.aloft) {
+      if (!p.light) continue;
+      const e = this.lightById.get(p.id);
+      if (!e) continue;
+      e.fate = p.held ? "held" : "flying";
+      if (p.pos.y > e.maxHeight) e.maxHeight = p.pos.y;
+      e.water = p.water ?? 0;
+      e.endX = p.pos.x;
+      e.endZ = p.pos.z;
+      e.endT = time;
+    }
+    return {
+      pieces: this.light.map((e) => ({ ...e })),
+      spawned: d.massLightSpawned,
+      lofted: d.massLightLofted,
+      rested: d.massLightRested,
+      air: d.massLight,
+      offMap: d.massLightOffMap,
+      untracked: d.massLightUntracked,
+    };
   }
 
   /** A snapshot of the record, safe mid-run (plain data: JSON round-trips it). */
@@ -506,6 +801,7 @@ export class StormRecorder {
         cls: b.cls,
         peak10: this.peak10[i]!,
         peakRoof: b.peakMph * MS_PER_MPH,
+        ...(Number.isNaN(this.share[i]!) ? {} : { stormShare: this.share[i]! }),
         closestEdge: Number.isFinite(b.closestEdge) ? b.closestEdge : null,
         dod: b.dod,
         dodHistory: this.dodHistory[i]!.map(([t, d]) => [t, d] as [number, number]),
@@ -526,12 +822,20 @@ export class StormRecorder {
         simTime: snap.time,
         appVersion: this.opts.appVersion ?? "dev",
         specs: { ...(this.opts.specs ?? {}) },
+        ...(snap.storm ? { stormSteered: true } : {}),
       },
       townCenter: { ...(this.opts.townCenter ?? { x: 0, z: 0 }) },
       track: this.track.map((t) => ({ ...t })),
       swath: { cell: REPORT.cell, tile: REPORT.tile, tiles },
       buildings,
-      debris: { pieces, impacts: copyImpacts(this.impacts), massSpawned: sim.debris.massSpawned, massLofted: sim.debris.massLofted },
+      debris: {
+        pieces,
+        impacts: copyImpacts(this.impacts),
+        massSpawned: sim.debris.massSpawned,
+        massLofted: sim.debris.massLofted,
+        ledger: { aloft: sim.debris.massAloft, returned: sim.debris.massReturned, offMap: sim.debris.massOffMapAloft, untracked: sim.debris.massUntracked },
+        light: this.lightRecord(),
+      },
     };
   }
 }

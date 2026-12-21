@@ -5,7 +5,7 @@
  * algorithms and constants unchanged; the scope is drawn north-up (Spec 20 Decisions).
  */
 import { coldPool } from "../storm/coldPool";
-import { fbm2, PGRID, sampleGrid, STORM_MOTION, windBase, windTor, type StormState } from "../storm";
+import { echoDbz, fbm2, PGRID, sampleGrid, STORM_MOTION, windBase, windTor, type StormState } from "../storm";
 
 export type RadarMode = "Reflectivity" | "Velocity" | "Storm-relative velocity" | "Correlation coefficient";
 
@@ -240,7 +240,7 @@ export function radarPixels(scan: RadarScan, out?: Uint8ClampedArray, values?: F
       const gy = site[1] + rq * sa;
       const P = sampleGrid(grid, gx, gy);
       // (shaders.ts rainSigma uses the same echo -> dBZ mapping for the rain's opacity)
-      let dbz = P > 0 ? 8 + 62 * (1 - Math.exp(-1.5 * P)) : -10;
+      let dbz = echoDbz(P);
       const hb = binHash(ib, ia);
       // measurement noise of a few dB per bin
       if (dbz > 0) dbz += (hb - 0.5) * 9; // (bin-to-bin speckle, as real reflectivity is grainy)
