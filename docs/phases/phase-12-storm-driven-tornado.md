@@ -941,14 +941,15 @@ Phase 11. No model code changed, so no `bench:ab`.
 
 Run at `phase-12-prelim` in its own session; the full record is in `docs/backlog.md` ("Phase 12
 validation run"). `npm run verify`: typecheck passes, 498 of 515 tests pass (17 fail), trace 424
-criteria with none missing. WIND-31, STORM-27 and DEB-40 pass, and slice E's figures reproduce.
+criteria with none missing. WIND-31, STORM-27 and DEB-40 pass, and slice E's figures reproduce but
+for WIND-31's (30.1 % against 34 % recorded; it needs over 15 %).
 RADAR-13 holds in the real town pass: the low-CC, high-Z area at 95 km is there only with lofted
 debris (peak 2.7 km²), its centroid moves downstream, and the area at 50 km grows to 2.6 km² and is
 gone by 345 s. Against published data, the signature's height, the far fallout's distance and side,
 the suction vortices' lives and ordinary RFD gusts agree. New items BL-063 to BL-069: TERR-19 fails
 since the EF4 preset went to 59 m/s; with suction vortices on, a slower EF4 scours less, the
 reverse of Spec 19; near the storm, debris drifts right of the track where observations have it
-left; the RFD can't make high-end surges; two citations and a stale comment; and two tests at
+left; the RFD can't make high-end surges; two citations and two stale figures; and two tests at
 fault while their criteria hold (IMP-13 reads tree tops as buried, REP-15's timing). Rechecks added
 to BL-003, BL-012, BL-032, BL-049, BL-053 (LAB-10: 273 steps), BL-056 and BL-061.
 
