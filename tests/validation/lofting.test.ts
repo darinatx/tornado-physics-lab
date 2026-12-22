@@ -4,7 +4,7 @@
  * passage so the lofted debris comes down or leaves the map: minutes of sim time, so a validation
  * test (`npm run verify`).
  *
- * References: Bodine et al. 2013 (J. Appl. Meteor. Climatol. 52), tornadic debris signatures
+ * References: Bodine et al. 2013 (Wea. Forecasting 28, 139–158), tornadic debris signatures
  * over violent tornadoes reach 2–8 km; Snow et al. 1995 (Bull. Amer. Meteor. Soc. 76) and Knox
  * et al. 2013 (BAMS 94), debris carried tens to hundreds of km downstream along the winds aloft,
  * the lightest (paper, insulation) farthest and the heavier pieces nearer the track.
@@ -118,7 +118,7 @@ describe("Spec 04 v3.5 — lofting (validation)", () => {
     expect(side * median(landed.map(([p, f]) => (p.pos.x - f.from.x) * left.x + (p.pos.z - f.from.z) * left.z))).toBeGreaterThan(0);
 
     // the lightest farthest: the share carried past the map's edge (6 km from the town's middle)
-    // falls with the fall speed (measured: paper and insulation 99.7%, 4–9 m/s 79%, over 9 m/s 33%)
+    // falls with the fall speed (measured: paper and insulation 99.7%, 4–9 m/s 80%, over 9 m/s 25%)
     const offMap = (lo: number, hi: number) => {
       const g = all.filter(([p]) => vt(p) >= lo && vt(p) < hi);
       return g.filter(([, f]) => f.left).length / g.length;

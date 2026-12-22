@@ -138,10 +138,11 @@ tier, Mature Classic storm, seed 1):
 
 - [x] Validation run in its own session (`validate-phase-12`): STORM-27, WIND-31, DEB-40,
       RADAR-13 and `npm run verify`; findings in `docs/backlog.md` (2026-12-21, BL-063 to BL-069)
-- [ ] Every Phase 12 backlog item decided by the user; "fix" items merged
+- [x] Every Phase 12 backlog item decided by the user; "fix" items merged
       (decided 2026-12-21: fix BL-062, BL-063 with BL-064, BL-067, BL-068, BL-069; defer BL-065 and
       BL-066. Fixed: BL-063 and BL-064, `fix/BL-063-scour-calibration`; BL-062,
-      `fix/BL-062-survey-debris-windows`; the others are not merged yet)
+      `fix/BL-062-survey-debris-windows`; BL-068, `fix/BL-068-imp13-trees`; BL-069,
+      `fix/BL-069-rep15-side-by-side`; BL-067, `fix/BL-067-citations`)
 - [ ] Tag `phase-12-done` on `main`
 
 ## Slice notes
@@ -906,9 +907,9 @@ The phase's three validation criteria had no tests (the trace's only gaps); each
 
 | Criterion | Test | Run | Measured |
 |---|---|---|---|
-| WIND-31, damage streaks | `multi-vortex.test.ts` | 39 s | EF5 preset over farmland, 10 m peak at half R_max right of the track over 2 km: varies 34 % with suction vortices, 0.0 % without (23–39 % at 0.25–1 R_max either side) |
+| WIND-31, damage streaks | `multi-vortex.test.ts` | 39 s | EF5 preset over farmland, 10 m peak at half R_max right of the track over 2 km: varies 30 % with suction vortices, 0.0 % without (22–38 % at 0.25–1 R_max either side; first recorded as 34 % and 23–39 %, corrected by BL-067) |
 | STORM-27, RFD damage | `storm-winds.test.ts` | 4.4 min | EF3 preset 900 m north of the town's middle, Classic mature storm: 2,960 houses outside the tornado's EF0 swath in the RFD alone, 791 south of the track at DOD 2–5 (8 north); its 10 m peak 32.6 m/s; all DOD 4 or less but one weak house at DOD 5. EF2 and EF4-typical passes (measured by script): 783 and 788 south, peaks 31.0 and 33.2 m/s, the same one weak house pattern |
-| DEB-40, lofting | `lofting.test.ts` | 6.6 min | The bench's EF4 town pass to 10 min after the core: 1,999 debris pieces and 1,821 paper and insulation tracers lofted; top 4.4 km (paper 5.4 km) within 5 min, first above 2 km 89 s after the core; peak height against fall speed rank −0.79 (−0.43 without paper and insulation); 189 pieces landed on the map, all downstream along the winds aloft (a median 4.7 km along the track, 1.0 km to its right); carried past the map's edge: 99.7 % of paper and insulation, 80 % of pieces falling at 4–9 m/s, 23 % of heavier ones |
+| DEB-40, lofting | `lofting.test.ts` | 6.6 min | The bench's EF4 town pass to 10 min after the core: 1,999 debris pieces and 1,821 paper and insulation tracers lofted; top 4.4 km (paper 5.4 km) within 5 min, first above 2 km 89 s after the core; peak height against fall speed rank −0.79 (−0.43 without paper and insulation); 189 pieces landed on the map, all downstream along the winds aloft (a median 4.7 km along the track, 1.0 km to its right); carried past the map's edge: 99.7 % of paper and insulation, 80 % of pieces falling at 4–9 m/s, 25 % of heavier ones |
 
 (The two long runs ran side by side with the app open, so their times are high.)
 

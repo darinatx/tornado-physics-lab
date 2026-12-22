@@ -1,6 +1,6 @@
 # Spec 01 — Wind Field
 
-Status: Approved (v3.6) — v3.0–v3.6: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers; v3.5 the typical EF4 preset; v3.6 WIND-31's measure)
+Status: Approved (v3.7) — v3.0–v3.7: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers; v3.5 the typical EF4 preset; v3.6 WIND-31's measure)
 
 ## Purpose
 
@@ -132,9 +132,12 @@ wind tunnel, the tests), V_env as above.
 At high swirl the two-cell vortex's central downdraft reaches the ground and the ring of
 strong winds breaks into **suction vortices**: 2–6 small, intense vortices orbiting inside the
 core (lab vortex chambers: Ward 1972, Church et al. 1979; LES: Lewellen et al. 2000; mobile
-radar: Wurman 2002, Wurman & Kosiba 2013; damage: Fujita's cycloidal marks). They carry the
-peak winds: the strongest damage in a violent tornado lies in narrow, curving streaks inside a
-broader, weaker swath.
+radar: Wurman 2002, Wurman & Kosiba 2013, Bluestein et al. 2018). Fujita (1981) took cycloidal
+ground marks as their traces; that is his hypothesis, not settled: in the 2016 Dodge City
+tornadoes such marks formed with no suction vortices on radar, and Wakimoto et al. (2022, Mon.
+Wea. Rev. 150) argue that the corner flow lays them. The model rests on the radar, chambers and
+LES, not on the marks *(v3.7)*. Suction vortices carry the peak winds: the strongest damage in a
+violent tornado lies in narrow, curving streaks inside a broader, weaker swath.
 
 What decides it is the swirl, and the swirl that matters here includes the vortex's **width**.
 In vortex chambers the swirl ratio is S = tan θ / (2a), where θ is the inflow's turning angle
@@ -607,10 +610,14 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v3.7 (2026-12-21, Phase 12's final gate, BL-067): cycloidal ground marks cited as Fujita's
+  hypothesis, with Wakimoto et al. 2022's alternative beside it, and Bluestein et al. 2018's radar
+  vortices added to the sources; WIND-31's measured figures corrected (30%, was recorded as 34%).
+  No model change. Approved.
 - v3.6 (2026-12-21, Phase 12 slice E): WIND-31 names its distance (half R_max) and its measure
   (max − min over the mean, over 2 km). Measured (`tests/validation/multi-vortex.test.ts`, the
-  EF5 preset): 34% with suction vortices, 0.0% without; 23–39% at 0.25–1 R_max either side. No
-  model change. Approved.
+  EF5 preset; figures corrected in v3.7): 30% with suction vortices, 0.0% without; 22–38% at
+  0.25–1 R_max either side. No model change. Approved.
 - v3.5 (2026-12-20, Phase 12): the typical EF4 preset (Spec 07 v1.25) in WIND-24 (its EF0 path
   0.5–1.0 km; 690 m measured) and WIND-28 (borderline: m 0.08, N = 2). No model change. Approved.
 
