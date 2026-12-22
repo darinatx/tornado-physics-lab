@@ -8,7 +8,7 @@ import { randomBlockSpec } from "../core/blocks/layout";
 import type { BlockSpec } from "../core/blocks/types";
 import type { Paving } from "../core/terrain/paving";
 import type { GroundCover } from "../core/terrain/roughness";
-import { CITY, generateNeighborhood, pickClass } from "./city";
+import { CITY, generateNeighborhood, pickClass, withTwoStoryHomes } from "./city";
 import type { Neighborhood } from "./city";
 import { createRng } from "./rng";
 import { townPaving } from "./streets";
@@ -96,11 +96,11 @@ export function mixedTownPlan(seed: number): TownPlan {
 }
 
 /** A town's houses. The mixed town keeps the houses-only town's outside its zones: the same
- *  houses, with the same ids and draws (CITY-07). */
+ *  houses, with the same ids and draws (CITY-07), but for its two-story homes (CITY-10). */
 export function townHouses(seed: number, town: TownId = "houses"): Neighborhood {
   if (town === "houses") return generateNeighborhood(seed);
   const plan = mixedTownPlan(seed);
-  return generateNeighborhood(seed, (b) => plan.houseAt(b.x, b.z));
+  return withTwoStoryHomes(seed, generateNeighborhood(seed, (b) => plan.houseAt(b.x, b.z)));
 }
 
 /** A town's ground cover (Spec 17): lawn over its square and farmland around; in the mixed town the

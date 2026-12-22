@@ -7,8 +7,11 @@
  * Its output is stage 2's starting point: save it as JSON and pass it to
  * `scripts/calibrate-town.ts driver --caps`, which sets the scale in full town runs.
  *   npx tsx scripts/calibrate-houses.ts
+ * With `two-story`: fits TWO_STORY's factors on those capacities (Spec 22, BLDG-21), by small
+ * steps that lower the error over all DODs, and prints them with their medians.
+ *   npx tsx scripts/calibrate-houses.ts two-story
  */
-import { BASE_CAPACITY, CALIBRATED_PARTS, DI2_DODS, PART_CALIBRATION_DOD as PART_DOD } from "../src/config/buildings";
+import { BASE_CAPACITY, CALIBRATED_PARTS, DI2_DODS, PART_CALIBRATION_DOD as PART_DOD, TWO_STORY } from "../src/config/buildings";
 import type { ConstructionClass, CalibratedPart, Part } from "../src/config/buildings";
 import { createHouse } from "../src/core/damage/building";
 import { kmMedian, steadyRamp } from "../src/core/damage/steadyRamp";
@@ -30,6 +33,41 @@ function steadyMedians(base: Record<CalibratedPart, number>, n: number, seed: nu
     for (let d = 1; d <= 10; d++) samples[d]!.push(Number.isFinite(f[d]!) ? { t: f[d]!, observed: true } : { t: 280, observed: false });
   }
   return samples.map((a) => (a.length ? kmMedian(a) : 0));
+}
+
+/** Each factor in turn a step up or down, kept if the squared errors (in units of 5%), plus a
+ *  weak pull toward a one-story house's strengths, go down. */
+function fitTwoStory(): void {
+  const live = TWO_STORY as unknown as { factors: Partial<Record<CalibratedPart, number>>; groundWall: number };
+  const run = (n: number, seed: number) => townPassSamples(n, seed, "standard", undefined, undefined, 2).samples.map((a) => (a.length ? kmMedian(a) : 0));
+  const show = (m: number[]) => DI2_DODS.map((r) => `${r.dod}: ${m[r.dod]!.toFixed(0)}/${r.expected} (${(m[r.dod]! / r.expected).toFixed(2)})`).join("  ");
+  const cost = (m: number[]) =>
+    DI2_DODS.reduce((a, r) => a + ((m[r.dod]! / r.expected - 1) / 0.05) ** 2, 0) +
+    0.15 * [...Object.values(live.factors), live.groundWall].reduce((a, v) => a + (Math.log(v) / 0.3) ** 2, 0);
+  const get = (p: string) => (p === "ground" ? live.groundWall : live.factors[p as CalibratedPart]!);
+  const set = (p: string, v: number) => (p === "ground" ? (live.groundWall = v) : (live.factors[p as CalibratedPart] = v));
+  let best = cost(run(1200, 55));
+  for (const h of [0.08, 0.04])
+    for (const p of ["ground", ...Object.keys(live.factors)])
+      for (const s of [1 + h, 1 / (1 + h)]) {
+        const was = get(p);
+        if (was * s > 2 || was * s < 0.5) continue;
+        set(p, was * s);
+        const c = cost(run(1200, 55));
+        if (c < best) {
+          best = c;
+          console.log(`${p} ${get(p).toFixed(3)}: ${c.toFixed(2)}`);
+          break;
+        }
+        set(p, was);
+      }
+  console.log("TWO_STORY.factors =", JSON.stringify(live.factors), "groundWall =", live.groundWall.toFixed(3));
+  for (const seed of [7, 8, 9]) console.log(show(run(800, seed)));
+}
+
+if (process.argv[2] === "two-story") {
+  fitTwoStory();
+  process.exit(0);
 }
 
 const base = { ...BASE_CAPACITY };

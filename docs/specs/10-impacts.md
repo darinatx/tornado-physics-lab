@@ -1,6 +1,6 @@
 # Spec 10 — Debris Impacts
 
-Status: Approved (v0.21) — Phase 6 slice A (impact physics and component houses) and the first
+Status: Approved (v0.22) — Phase 6 slice A (impact physics and component houses) and the first
 part of slice B (detail-zone pieces hit the houses around them). The rest of slice B is outlined
 at the end.
 
@@ -28,6 +28,9 @@ overhang isn't part of the solid. The surface is divided into what stands there:
 | Garage door | 4.9 × 2.2 m in its panel | the garage door |
 | Gable | end walls above y_eave | the end wall's panel at that position (no windows) |
 | Roof plane | front and back slopes | the roof section at that column, slope and row |
+
+A two-story home (Spec 22) is the same solid, taller: each wall point belongs to the panel of its own
+story, and its upper floor is one more surface, hit from above and below and at its rim, while it stands.
 
 **Openings** are where the surface is gone: a failed wall panel (and the gable above it), a
 broken pane, a failed garage door, a roof section whose deck or bay has failed. A swept house
@@ -508,6 +511,10 @@ n + lead, which they are certain to have reached):
 
 ## Changelog
 
+- v0.22 (2026-12-22, Phase 13 slice B): two-story homes (Spec 22): walls by story, and the upper floor as
+  a surface that bounces pieces, holds what lands on it and drops it when it falls. For these homes a
+  piece overlapping the slab inside a shifted house goes up onto it, not out through the standing wall, and
+  a corner that sweeps past a piece as the house shifts carries it along. Approved.
 - v0.21 (2026-12-21, Phase 13 slice A): typed buildings (Spec 22, Debris) are hit by these rules on
   their own solid, and the pass-through checker watches them with geometry of its own (BLDG-12).
   Approved.

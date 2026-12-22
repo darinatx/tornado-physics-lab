@@ -137,6 +137,8 @@ export const SPAWN_TABLE: Record<Part, [DebrisKind, number][]> = {
   fence: [["fencePanel", 3]],
   // Each group's pieces are sized from the house's inventory by the debris field (Spec 14 v1.3).
   contents: [],
+  // A two-story home's upper floor, in sections the debris field sizes from the house (Spec 22).
+  floor: [],
 };
 
 export const DEBRIS = {

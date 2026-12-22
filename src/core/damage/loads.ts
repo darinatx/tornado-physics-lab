@@ -4,7 +4,7 @@
 import { AIR_DENSITY } from "../../config/atmosphere";
 import { APC_TAU, CP, CPI, DEAD_LOAD, LAYOUT } from "../../config/buildings";
 import type { Vec2, Vec3 } from "../math/vec";
-import { LOCAL_NORMALS } from "./layout";
+import { LOCAL_NORMALS, panelHeight } from "./layout";
 import type { Building, RoofSection } from "./types";
 
 const COS45 = Math.SQRT1_2;
@@ -54,7 +54,7 @@ export function internalCp(b: Building, cpFace: readonly number[]): number {
     if (pane.failed && !panel.failed) add(LAYOUT.paneSize * LAYOUT.paneSize, cpFace[panel.face]!);
   }
   if (b.garage?.failed && !b.panels[b.garage.panel]!.failed) add(LAYOUT.garageWidth * LAYOUT.garageHeight, cpFace[3]!);
-  for (const p of b.panels) if (p.failed) add(p.len * b.wallHeight, cpFace[p.face]!);
+  for (const p of b.panels) if (p.failed) add(p.len * panelHeight(b, p), cpFace[p.face]!);
   for (const s of b.sections) if (sectionGone(b, s)) add(s.area, CP.roofAverage);
   // Debris perforations (Spec 10): faces 0–3, roof at 4.
   for (let f = 0; f < 4; f++) if (b.holes[f]! > 0) add(b.holes[f]!, cpFace[f]!);

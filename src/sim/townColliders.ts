@@ -6,9 +6,9 @@
  * component state as the sim last sent it, and rebuilt when it changes.
  */
 import RAPIER from "@dimforge/rapier3d-simd-compat";
-import { LAYOUT } from "../config/buildings";
+import { LAYOUT, TWO_STORY } from "../config/buildings";
 import { IMPACT } from "../config/impacts";
-import { faceTangent, panelCenter, sectionGeometry, toWorld } from "../core/damage/layout";
+import { faceTangent, panelBase, panelCenter, panelHeight, sectionGeometry, toWorld } from "../core/damage/layout";
 import type { Building, FailureRecord } from "../core/damage/types";
 import { slabHalf } from "../core/impact/envelope";
 
@@ -28,6 +28,8 @@ export interface TownState {
   /** Roof sections whose deck failed, and failed bays. */
   decks: boolean[];
   bays: boolean[];
+  /** A two-story home's upper floor has come down (Spec 22). */
+  floor?: boolean;
 }
 
 /** The state of a house, to send. */
@@ -44,6 +46,7 @@ export function townState(index: number, house: Building): TownState {
     garage: !!b.garage?.failed,
     decks: b.sections.map((s) => !!s.deck),
     bays: b.bays.map((x) => !!x.failed),
+    ...(b.floor ? { floor: !!b.floor.failed } : {}),
   };
 }
 
@@ -62,6 +65,7 @@ export function townCopy(b: Building, st: TownState, copy?: Building): Building 
       bays: b.bays.map((x) => ({ ...x })),
       garage: b.garage ? { ...b.garage } : null,
       sweep: { ...b.sweep },
+      ...(b.floor ? { floor: { ...b.floor } } : {}),
       siding: b.siding.map((x) => ({ ...x })),
       impacts: [],
     } as Building);
@@ -75,6 +79,7 @@ export function townCopy(b: Building, st: TownState, copy?: Building): Building 
   if (c.garage) c.garage.failed = st.garage ? GONE : null;
   st.decks.forEach((f, i) => (c.sections[i]!.deck = f ? GONE : null));
   st.bays.forEach((f, i) => (c.bays[i]!.failed = f ? GONE : null));
+  if (c.floor) c.floor.failed = st.floor ? GONE : null;
   return c;
 }
 
@@ -135,11 +140,21 @@ export function buildTownColliders(world: RAPIER.World, b: Building, planes?: Ma
   if (b.sweep.failed) return out;
 
   const H = b.wallHeight;
+  const floorUp = !!b.floor && !b.floor.failed;
+  // A two-story home's upper floor (Spec 22): no component of its own to hit, like the slab, but
+  // it goes with the house if that shifts.
+  const floorMid = S + TWO_STORY.storyHeight - TWO_STORY.floorDepth / 2;
+  if (floorUp) box(0, floorMid, 0, (b.width - WALL_T) / 2 - 0.02, TWO_STORY.floorDepth / 2, (b.depth - WALL_T) / 2 - 0.02, yawQ(b.yaw));
   b.panels.forEach((panel, i) => {
-    if (panel.failed) return;
+    if (panel.failed && !(panel.ground && floorUp)) return;
     const t = faceTangent(panel.face);
     const q = yawQ(b.yaw + Math.atan2(-t.z, t.x));
     const c = panelCenter(b, panel, 0);
+    // The floor's rim, over a ground wall standing or gone.
+    if (panel.ground && floorUp) box(c.x, floorMid, c.z, panel.len / 2, TWO_STORY.floorDepth / 2, WALL_T / 2, q, true, panel.face);
+    if (panel.failed) return;
+    const base = S + panelBase(b, panel);
+    const top = panelHeight(b, panel);
     // Pieces of the panel around an opening (u along the face, h above the slab), as boxes.
     const holes: { u0: number; u1: number; h0: number; h1: number }[] = [];
     const pane = b.panes.findIndex((p) => p.panel === i);
@@ -151,16 +166,16 @@ export function buildTownColliders(world: RAPIER.World, b: Building, planes?: Ma
     const part = (u0: number, u1: number, h0: number, h1: number) => {
       const uc = (u0 + u1) / 2;
       const hc = (h0 + h1) / 2;
-      box(c.x + t.x * uc, S + hc, c.z + t.z * uc, (u1 - u0) / 2, (h1 - h0) / 2, WALL_T / 2, q, true, panel.face);
+      box(c.x + t.x * uc, base + hc, c.z + t.z * uc, (u1 - u0) / 2, (h1 - h0) / 2, WALL_T / 2, q, true, panel.face);
     };
     const L = panel.len / 2;
-    if (!holes.length) part(-L, L, 0, H);
+    if (!holes.length) part(-L, L, 0, top);
     else {
       const o = holes[0]!;
-      part(-L, o.u0, 0, H); // left of the opening
-      part(o.u1, L, 0, H); // right of it
+      part(-L, o.u0, 0, top); // left of the opening
+      part(o.u1, L, 0, top); // right of it
       part(o.u0, o.u1, 0, o.h0); // below
-      part(o.u0, o.u1, o.h1, H); // above
+      part(o.u0, o.u1, o.h1, top); // above
     }
   });
 

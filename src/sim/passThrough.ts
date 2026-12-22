@@ -12,10 +12,14 @@
  * section it crosses still stands (a broken pane, failed garage door, failed wall panel, failed
  * deck or bay is an opening anywhere on that panel or section). Detailed houses are judged
  * only while intact (DOD ≤ 2), where nothing is open.
+ *
+ * A two-story home (Spec 22) is the same box, its walls in two rows: windows, panels and the
+ * garage door open only their own story, and its upper floor is a surface of its own, crossed
+ * from above or below, with a rim round it that stands while it does.
  */
 import { overSlab, slabHalf } from "../core/impact/envelope";
 import { BLOCK_TYPES, GLASS_SILL } from "../config/blockTypes";
-import { LAYOUT } from "../config/buildings";
+import { LAYOUT, TWO_STORY } from "../config/buildings";
 import type { BlockBuilding } from "../core/blocks/types";
 import { SLAB_TOP } from "../config/structure";
 import type { Building } from "../core/damage/types";
@@ -26,7 +30,7 @@ import type { Vec3 } from "../core/math/vec";
 /** Tolerances (m): a piece resting on a surface sits at most this far into it. */
 const TOL = 0.02;
 
-export type ViolationKind = "through wall" | "through roof" | "out through wall" | "out through roof" | "inside slab" | "below ground";
+export type ViolationKind = "through wall" | "through roof" | "out through wall" | "out through roof" | "through floor" | "inside slab" | "below ground";
 
 export interface Violation {
   kind: ViolationKind;
@@ -147,6 +151,19 @@ function clip(f: ReturnType<typeof frameOf>, a: Vec3, b: Vec3): { tIn: number; t
 
 /** Is the surface at local point l on plane `tag` still standing (no opening there)? */
 function standing(b: Building, tag: PlaneTag, l: Vec3, eave: number): boolean {
+  if (b.floor && "face" in tag) {
+    // Near a story's edge, either reading being open counts (never a false alarm).
+    for (const dy of [-EDGE, 0, EDGE]) if (!wallStands(b, tag, { ...l, y: l.y + dy }, eave)) return false;
+    return true;
+  }
+  return wallStands(b, tag, l, eave);
+}
+
+/** The upper floor's top and underside, above the ground (m). */
+const FLOOR_TOP = SLAB_TOP + TWO_STORY.storyHeight;
+const FLOOR_UNDER = FLOOR_TOP - TWO_STORY.floorDepth;
+
+function wallStands(b: Building, tag: PlaneTag, l: Vec3, eave: number): boolean {
   if ("floor" in tag) return true;
   if ("roof" in tag) {
     const oh = LAYOUT.overhang;
@@ -160,9 +177,11 @@ function standing(b: Building, tag: PlaneTag, l: Vec3, eave: number): boolean {
   // Walls (and gables above the eaves on end faces): the panel at this position along the
   // face, whichever way `u` runs (an opening under either reading counts: never a false alarm).
   const u = tag.face === 0 || tag.face === 2 ? l.z : l.x;
+  const low = !!b.floor && l.y < FLOOR_TOP;
+  if (low && l.y > FLOOR_UNDER) return !b.floor!.failed;
   const near = b.panels
     .map((p, i) => ({ p, i }))
-    .filter(({ p }) => p.face === tag.face && (Math.abs(u - p.u) <= p.len / 2 + 1e-6 || Math.abs(-u - p.u) <= p.len / 2 + 1e-6));
+    .filter(({ p }) => p.face === tag.face && !!p.ground === low && (Math.abs(u - p.u) <= p.len / 2 + 1e-6 || Math.abs(-u - p.u) <= p.len / 2 + 1e-6));
   if (!near.length) return false; // can't place it: don't accuse
   // A gable (above the eaves on an end face) goes with its end roof bay and stands on the whole
   // end wall: it's gone once the bay or any panel on that face has fallen (as drawn, Spec 10).
@@ -316,6 +335,12 @@ export class PassThroughMonitor {
         if (m) for (let k = m.length - 1; k >= 0 && m[k]!.from > prev.t; k--) o = m[k - 1] ?? o;
         const a = o ? local(f, prev, o.ox, o.oz) : local(f, prev);
         const c = local(f, p);
+        // A two-story home's upper floor: more than TOL past it on both sides.
+        if (b.floor && !b.floor.failed && Math.min(Math.abs(a.y - FLOOR_TOP), Math.abs(c.y - FLOOR_TOP)) > TOL && a.y > FLOOR_TOP !== c.y > FLOOR_TOP) {
+          const u = (a.y - FLOOR_TOP) / (a.y - c.y);
+          const l = { x: a.x + (c.x - a.x) * u, y: FLOOR_TOP, z: a.z + (c.z - a.z) * u };
+          if (Math.abs(l.x) < f.hw - TOL && Math.abs(l.z) < f.hd - TOL) this.add("through floor", t, b.id, time, l, a.y > c.y ? "down" : "up");
+        }
         const hit = clip(f, a, c);
         if (!hit) continue;
         const at = (u: number) => ({ x: a.x + (c.x - a.x) * u, y: a.y + (c.y - a.y) * u, z: a.z + (c.z - a.z) * u });

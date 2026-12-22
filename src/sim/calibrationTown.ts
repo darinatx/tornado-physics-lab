@@ -12,7 +12,7 @@ import { PRESETS } from "../config/presets";
 import { defaultParams } from "./types";
 import type { Building } from "../core/damage/types";
 import type { RoughnessField } from "../core/terrain/roughness";
-import { CITY, randomHouseSpec } from "./city";
+import { CITY, randomHouseSpec, twoStorySpec } from "./city";
 import { createRng } from "./rng";
 import { TownRoughness, townCover } from "./terrain";
 import { createWorld } from "./world";
@@ -83,6 +83,8 @@ export function townPassSamples(
   cls: ConstructionClass = "standard",
   base?: Record<CalibratedPart, number>,
   vMax?: number,
+  /** Two-story homes instead (Spec 22), each on a random house's site and class. */
+  stories?: 2,
 ): { samples: ReachSample[][]; houses: { b: Building; peak10Mph: number }[]; ratio: number[] } {
   const town = calibrationTown();
   const rng = createRng(seed);
@@ -92,7 +94,8 @@ export function townPassSamples(
   const ratioN = new Array<number>(11).fill(0);
   for (let i = 0; i < n; i++) {
     const site = town.sites[Math.floor(rng() * town.sites.length)]!;
-    const b = createHouse(randomHouseSpec(i, rng, site.x, site.z, site.yaw, cls), rng, base);
+    const one = randomHouseSpec(i, rng, site.x, site.z, site.yaw, cls);
+    const b = createHouse(stories ? twoStorySpec(one, rng) : one, rng, base);
     const c = sampleTownPassCase(rng);
     const r = tornadoPass(b, vMax ? { ...c.state, vMax } : c.state, town.terrain, c.offset, site);
     for (let d = 1; d <= 10; d++)

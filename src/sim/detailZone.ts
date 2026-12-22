@@ -61,12 +61,14 @@ export class ZoneSelector {
 
   /** The houses around the detail spot: the N nearest it (ties by index). */
   private around(focus: { x: number; z: number }, buildings: readonly Building[]): number[] {
-    if (this.fixed) return [...this.fixed];
+    // Not two-story homes: the member model has one story, so they fail part by part (Spec 22).
+    if (this.fixed) return this.fixed.filter((i) => buildings[i]?.stories !== 2);
     const key = `${focus.x},${focus.z},${buildings.length}`;
     if (key !== this.focusKey) {
       this.focusKey = key;
       this.chosen = buildings
         .map((b, i) => [Math.hypot(b.x - focus.x, b.z - focus.z), i] as const)
+        .filter(([, i]) => buildings[i]!.stories !== 2)
         .sort((p, q) => p[0] - q[0] || p[1] - q[1])
         .slice(0, this.maxHouses)
         .map(([, i]) => i);
@@ -84,7 +86,7 @@ export class ZoneSelector {
   update(s: TornadoState, buildings: readonly Building[], focus: { x: number; z: number } | null): ZoneOps {
     const ops: ZoneOps = { enter: [], exit: [] };
     if (this.pinned && this.fixed) {
-      if (focus) for (const i of this.fixed) if (!this.active.has(i)) (this.active.add(i), ops.enter.push(i));
+      if (focus) for (const i of this.around(focus, buildings)) if (!this.active.has(i)) (this.active.add(i), ops.enter.push(i));
       return ops;
     }
     const speed = Math.hypot(s.velocity.x, s.velocity.z);

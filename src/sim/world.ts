@@ -9,7 +9,7 @@ import { pressureAt } from "../core/wind/pressure";
 import type { TornadoState } from "../core/wind/types";
 import { windAt } from "../core/wind/windField";
 import { hotZoneWorld } from "../core/storm/surfaceSample";
-import { generateNeighborhood, neighborhoodOf } from "./city";
+import { generateNeighborhood, neighborhoodOf, withTwoStoryHomes } from "./city";
 import type { HouseSpec } from "../core/damage/types";
 import { createHouse } from "../core/damage/building";
 import { createRng } from "./rng";
@@ -93,7 +93,9 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
     ? { buildings: [] as Building[], buildingAt: () => null, near: () => [] as readonly Building[] }
     : houses
       ? neighborhoodOf(layoutHouses(seed, houses))
-      : generateNeighborhood(seed, keep);
+      : plan
+        ? withTwoStoryHomes(seed, generateNeighborhood(seed, keep))
+        : generateNeighborhood(seed, keep);
   const paving = plan ? townPaving(plan, hood.buildings) : null;
   // The town's trees (Spec 15): on its lots and streets and in the open country around it. An
   // explicit layout's: on its lots by the lot rule, when asked (the lab, Spec 15 v1.5).

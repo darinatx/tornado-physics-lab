@@ -12,6 +12,7 @@ import { FRAGILITY } from "../../config/buildings";
 import { envFactor } from "../wind/windField";
 import { houseFeatures, lotOf, rngFor, type HouseFeatures } from "../structure/features";
 import { chimneyPlace, frontDoorX, wallFace } from "../structure/level2";
+import { lowerWall } from "./layout";
 import type { HouseLoads } from "./loads";
 import type { Building, HouseSpec, Simple } from "./types";
 
@@ -128,7 +129,7 @@ export function createExtras(b: Building): Extras {
     // the roof hangs off the ledger, which pries off (Spec 14), so the beam side governs.
     const rafters = Math.ceil(w / LUMBER.spacing + 1) * CONNECTION.rafterToWallN * cls.rafter;
     const strong = b.cls === "strong";
-    const postBase = b.cls === "weak" ? REST.woodOnConcrete * (PORCH.post * PORCH.post * (H - 0.3) * LUMBER.density + 40) * GRAVITY : strong ? PORCH.postBaseStrongN : PORCH.postBaseN;
+    const postBase = b.cls === "weak" ? REST.woodOnConcrete * (PORCH.post * PORCH.post * (lowerWall(b) - 0.3) * LUMBER.density + 40) * GRAVITY : strong ? PORCH.postBaseStrongN : PORCH.postBaseN;
     const perPost = Math.min(strong ? PORCH.postCapN : PORCH.postTopN, postBase);
     const beamSide = Math.min(rafters, posts * perPost);
     const cap = ((2 * beamSide + mass * GRAVITY) / area) * scatter();

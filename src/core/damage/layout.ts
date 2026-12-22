@@ -1,8 +1,8 @@
 /**
- * Component layout of a one-story gable house (Spec 03 v2). Local frame: X along the width
+ * Component layout of a gable house (Spec 03 v2), one story or two (Spec 22). Local frame: X along the width
  * (ridge), Z along the depth, Y up; faces 0:+X, 1:+Z, 2:−X, 3:−Z (front).
  */
-import { AREAL_MASS, LAYOUT } from "../../config/buildings";
+import { AREAL_MASS, LAYOUT, TWO_STORY } from "../../config/buildings";
 import type { Vec2, Vec3 } from "../math/vec";
 import type { Building, HouseSpec, RoofSection, WallPanel } from "./types";
 
@@ -48,12 +48,32 @@ export function panelCenter(b: Pick<HouseSpec, "width" | "depth">, p: WallPanel,
   return { x: n.x * half + t.x * p.u, y: h, z: n.z * half + t.z * p.u };
 }
 
+type Storied = Pick<HouseSpec, "wallHeight" | "stories">;
+
+/** The upper floor's top above the slab (m); 0 for a one-story house. */
+export const floorLevel = (b: Pick<HouseSpec, "stories">): number => (b.stories === 2 ? TWO_STORY.storyHeight : 0);
+
+/** Height of the walls round the rooms on the slab (m): to the eave, or to the floor above. */
+export const lowerWall = (b: Storied): number => (b.stories === 2 ? TWO_STORY.storyHeight - TWO_STORY.floorDepth : b.wallHeight);
+
+/** A wall panel's bottom above the slab, and its height (m). */
+export const panelBase = (b: Storied, p: Pick<WallPanel, "ground">): number => (p.ground ? 0 : floorLevel(b));
+export const panelHeight = (b: Storied, p: Pick<WallPanel, "ground">): number => (p.ground ? lowerWall(b) : b.stories === 2 ? b.wallHeight - TWO_STORY.storyHeight : b.wallHeight);
+
+/** How many of the house's panels carry the roof (they come first), and the first of those round
+ *  the rooms on the slab: on one story, all of them and the same ones. */
+export const upperPanels = (b: Pick<Building, "panels" | "floor">): number => (b.floor ? b.panels.length / 2 : b.panels.length);
+export const lowerFrom = (b: Pick<Building, "panels" | "floor">): number => (b.floor ? b.panels.length / 2 : 0);
+
 /** Lays out wall panels and roof sections; capacities are filled in by createHouse. */
 export function layoutPanels(spec: HouseSpec, rng: () => number): { panels: WallPanel[]; sections: RoofSection[]; nx: number; ne: number } {
   const nx = columns(spec.width);
   const ne = endPanels(spec.depth);
   const panels: WallPanel[] = [];
-  for (let face = 0; face < 4; face++) {
+  // Two stories: the upper one's panels first, then the ground story's, with the garage.
+  for (let k = 0; k < 4 * (spec.stories ?? 1); k++) {
+    const face = k % 4;
+    const garageHere = spec.stories !== 2 || k >= 4;
     const n = face % 2 === 0 ? ne : nx;
     const len = faceLength(spec, face) / n;
     for (let i = 0; i < n; i++) {
@@ -63,7 +83,7 @@ export function layoutPanels(spec: HouseSpec, rng: () => number): { panels: Wall
       if (face === 3) col = i; // tangent +X: u increases with x
       else if (face === 1) col = nx - 1 - i; // tangent −X
       else col = face === 0 ? nx - 1 : 0;
-      const isGarage = spec.hasGarage && face === 3 && i === 0;
+      const isGarage = spec.hasGarage && garageHere && face === 3 && i === 0;
       panels.push({
         face,
         u,
@@ -71,6 +91,7 @@ export function layoutPanels(spec: HouseSpec, rng: () => number): { panels: Wall
         col,
         isGarage,
         hasWindow: !isGarage && rng() < LAYOUT.windowShare,
+        ...(k >= 4 ? { ground: true as const } : {}),
         cap: 0,
         failed: null,
       });
@@ -130,8 +151,8 @@ export function sectionPlan(b: Pick<HouseSpec, "width" | "depth">, nx: number, s
 }
 
 /** Component masses (kg) for bookkeeping and debris. */
-export function panelMass(b: Pick<HouseSpec, "wallHeight">, p: WallPanel): number {
-  return AREAL_MASS.wallPanel * p.len * b.wallHeight;
+export function panelMass(b: Storied, p: WallPanel): number {
+  return AREAL_MASS.wallPanel * p.len * panelHeight(b, p);
 }
 
 /** An interior wall in house-local coordinates: center, length (m), and whether it runs along X. */

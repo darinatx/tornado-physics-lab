@@ -83,11 +83,13 @@ export const PARTS = [
   "condenser",
   "fence",
   "contents",
+  // A two-story home's upper floor (Spec 22): it comes down with the walls under it.
+  "floor",
 ] as const;
 export type Part = (typeof PARTS)[number];
 /** The parts whose capacities are calibrated against DI 2 (Spec 03 v2.5): all but Spec 14's. */
 export const CALIBRATED_PARTS = PARTS.slice(0, 11) as readonly CalibratedPart[];
-export type CalibratedPart = Exclude<Part, "veneer" | "porch" | "chimney" | "gutter" | "condenser" | "fence" | "contents">;
+export type CalibratedPart = Exclude<Part, "veneer" | "porch" | "chimney" | "gutter" | "condenser" | "fence" | "contents" | "floor">;
 
 export const PART_LABEL: Record<Part, string> = {
   siding: "Siding",
@@ -108,6 +110,7 @@ export const PART_LABEL: Record<Part, string> = {
   condenser: "AC condenser",
   fence: "Fence",
   contents: "Contents",
+  floor: "Upper floor",
 };
 
 /** Units for "N of M ..." in the inspector. */
@@ -130,6 +133,7 @@ export const PART_UNIT: Record<Part, string> = {
   condenser: "",
   fence: "runs",
   contents: "groups",
+  floor: "",
 };
 
 /**
@@ -225,6 +229,32 @@ export const LAYOUT = {
   garageHeight: 2.2,
   overhang: 0.4,
   partitions: 2,
+} as const;
+
+/**
+ * Two-story homes (Spec 22 v1.7, decision 10): Spec 03's house as the upper story, on a ground
+ * story of its own.
+ */
+export const TWO_STORY = {
+  /** Floor to floor (m): 9 ft studs under a floor of 2×10 joists, subfloor and ceiling. */
+  storyHeight: 3.0,
+  /** The floor's depth (m), its rim included: the ground story's walls reach its underside. */
+  floorDepth: 0.3,
+  /** The upper story's walls (m): 8 ft studs. */
+  upperWall: 2.4,
+  /** Footprint (m) and roof rise (m; the ridge about 8 m up). */
+  width: [10, 14],
+  depth: [8, 11],
+  roofRise: [1.9, 2.7],
+  /** The floor's mass (kg/m²): 10 psf, the dead load the IRC's joist spans assume (R502.3.1). */
+  floorAreal: 49,
+  /** Capacities against a one-story house's (–), by part: fitted to the DI 2 speeds in isolated
+   *  passes (`scripts/calibrate-houses.ts two-story`, Spec 22; 1,200 homes). The anchorage holds
+   *  two stories' load, so nearly twice a one-story house's. */
+  factors: { siding: 1.28, roofCover: 1.09, window: 1.1, roofBay: 1.5, wallPanel: 1.1, partition: 0.7, coreRoom: 0.58, anchorage: 1.93, sweep: 0.8 } as Partial<Record<CalibratedPart, number>>,
+  /** The ground story's walls against the upper one's (–), same fit: taller, and they carry the
+   *  upper story's racking too. */
+  groundWall: 0.78,
 } as const;
 
 /** Areal masses (kg/m²) for component debris (Spec 04 v1.4). */

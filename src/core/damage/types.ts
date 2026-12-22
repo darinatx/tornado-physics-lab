@@ -32,6 +32,9 @@ export interface HouseSpec {
   /** Detail level of its member-level model (Spec 14): 2 adds the level 2 components and
    *  contents; when absent, the town detail zone's level (DETAIL.level). */
   detailLevel?: 1 | 2;
+  /** 2: a two-story home (Spec 22 v1.7): `wallHeight` runs to the upper story's eave, with a
+   *  ground story under it (TWO_STORY). Absent: one story. */
+  stories?: 2;
 }
 
 /** A lot in the house's local frame (m): x across the frontage, z from the street (−) to the
@@ -69,7 +72,8 @@ export interface FailureRecord {
   capacity: number;
   /** Wind speed at roof height at the time (mph). */
   mph: number;
-  /** Wall panels: +1 pushed in (falls inward), −1 pulled out. Roof bays: +1 lifted off,
+  /** Wall panels: +1 pushed in (falls inward), −1 pulled out (an upper panel that lost the one
+   *  under it: as that one fell). Roof bays: +1 lifted off,
    *  −1 collapsed because a bearing wall fell. */
   sign: number;
   /** Ground-relative wind at roof height when it failed (m/s). */
@@ -125,6 +129,9 @@ export interface WallPanel {
   col: number;
   hasWindow: boolean;
   isGarage: boolean;
+  /** A two-story home's ground-story panel (Spec 22). Its upper panels, which carry the roof,
+   *  come first in the house's list; the one under panel i is i + half the list. */
+  ground?: true;
   cap: number;
   failed: FailureRecord | null;
 }
@@ -174,6 +181,9 @@ export interface Building extends HouseSpec {
   readonly bayWalls: { eave: { under: number; neighbors: number[] }[]; gable: number[] }[];
   /** For each wall panel, the perpendicular wall's panel at the same corner, or −1. */
   readonly cornerPartner: number[];
+  /** A two-story home's upper floor (Spec 22): stands while half its ground-story panels do.
+   *  Absent on one-story houses. */
+  readonly floor?: { failed: FailureRecord | null };
   readonly partitions: Simple[];
   /** Small interior core room (closet/bath): the last thing standing. */
   readonly coreRoom: Simple;

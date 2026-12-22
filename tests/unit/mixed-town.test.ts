@@ -64,7 +64,8 @@ describe("Spec 05 — the mixed town", () => {
     const kept = mixed(4).buildings;
     expect(kept.length).toBeGreaterThan(0.85 * all.size);
     expect(kept.length).toBeLessThan(all.size);
-    for (const b of kept) expect(b).toEqual(all.get(b.id));
+    // (But for the two-story homes, a stream of their own: CITY-10.)
+    for (const b of kept) if (!b.stories) expect(b).toEqual(all.get(b.id));
     expect(townHouses(4, "mixed").buildings.map((b) => b.id)).toEqual(kept.map((b) => b.id));
   });
 

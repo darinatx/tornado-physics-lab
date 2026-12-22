@@ -9,7 +9,7 @@ import type { Building, HouseSpec } from "../core/damage/types";
 import { HeavyEngine } from "./heavyEngine";
 import type { HeavyResult, HeavyStep } from "./heavyEngine";
 import type { Vec3 } from "../core/math/vec";
-import { lyingOnSlab, shiftCarries, shiftTo } from "../core/impact/envelope";
+import { atFloor, lyingOnSlab, shiftCarries, shiftTo } from "../core/impact/envelope";
 
 /**
  * Sweeps the engine hasn't caught up with (Spec 04 v2.3, DEB-28): the engine carries off what
@@ -17,6 +17,8 @@ import { lyingOnSlab, shiftCarries, shiftTo } from "../core/impact/envelope";
  * the steps before that are still on their way back to the sim. Those are caught as they arrive.
  */
 export class LagSweeps {
+  /** `on`: whether a piece lay on what has gone (the slab; `lagFloors`: an upper floor). */
+  constructor(private readonly on: (b: Building, pos: Vec3) => boolean = lyingOnSlab) {}
   private list: { house: Building; n: number }[] = [];
   /** `house` swept: the engine learns of it in step `n`. */
   sent(house: Building, n: number): void {
@@ -24,7 +26,7 @@ export class LagSweeps {
   }
   /** A piece retired in step `n` at `pos`: the house whose slab it lay on, swept after that, or null. */
   catches(pos: Vec3, n: number): Building | null {
-    for (const s of this.list) if (s.n > n && lyingOnSlab(s.house, pos)) return s.house;
+    for (const s of this.list) if (s.n > n && this.on(s.house, pos)) return s.house;
     return null;
   }
   /** Results through step `n` are applied: sweeps the engine saw by then can't catch more. */
@@ -35,6 +37,9 @@ export class LagSweeps {
     this.list = [];
   }
 }
+
+/** Upper floors that came down, likewise: what the engine retired on one falls after all. */
+export const lagFloors = (): LagSweeps => new LagSweeps(atFloor);
 
 /** A heavy piece as the lag rule reads it. */
 export interface LagBody {

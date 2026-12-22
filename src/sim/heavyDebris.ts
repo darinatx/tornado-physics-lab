@@ -134,6 +134,8 @@ interface BuiltHouse {
   colliders: RAPIER.Collider[];
   /** Its shift off the foundation when built (the building's own changes in place). */
   shift: { x: number; z: number } | null;
+  /** With a two-story home's upper floor (Spec 22). */
+  floor: boolean;
 }
 
 export class HeavyDebris implements HeavySink {
@@ -378,6 +380,15 @@ export class HeavyDebris implements HeavySink {
       const dz = had ? (b.shift?.z ?? 0) - (had.shift?.z ?? 0) : 0;
       const shifted = dx !== 0 || dz !== 0;
       const carried = shifted ? this.against(had!.colliders) : null;
+      // What lay on a two-story home's upper floor falls with it (Spec 22).
+      if (had?.floor && b.floor?.failed)
+        for (const h of this.against(had.colliders)) {
+          h.body.wakeUp();
+          h.asleepSince = null;
+          h.stillSince = null;
+          h.restExcess = undefined;
+          h.restF = undefined;
+        }
       if (had) this.removeHouse(had);
       const planes = new Map<number, number>();
       const colliders = buildTownColliders(this.world, b, planes);
@@ -386,7 +397,7 @@ export class HeavyDebris implements HeavySink {
         c.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
       }
       for (const [k, v] of planes) this.planeOf.set(k, v);
-      this.built.set(i, { rev: b.rev, from: b, colliders, shift: b.shift ? { x: b.shift.x, z: b.shift.z } : null });
+      this.built.set(i, { rev: b.rev, from: b, colliders, floor: !!b.floor && !b.floor.failed, shift: b.shift ? { x: b.shift.x, z: b.shift.z } : null });
       if (carried) {
         // And what its walls and roof swept over in moving (inside it now and not before, or
         // the other way) or now run into: pushed ahead of them.

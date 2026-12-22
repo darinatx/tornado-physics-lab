@@ -37,7 +37,7 @@ import { TREE_POSE_STRIDE, ZoneSelector } from "./detailZone";
 import type { DetailResult, DetailTree } from "./detailZone";
 import { DetailStandIns } from "./detailStandIns";
 import type { HeavyDebris } from "./heavyDebris";
-import { createLocalHeavy, LagBlocks, LagShifts, LagSweeps } from "./heavyBackend";
+import { createLocalHeavy, LagBlocks, lagFloors, LagShifts, LagSweeps } from "./heavyBackend";
 import type { HeavyBackend } from "./heavyBackend";
 import { HEAVY_STATE, HEAVY_STRIDE } from "./heavyEngine";
 import { shedTreeDebris } from "./treeDebris";
@@ -182,6 +182,8 @@ export function createSim(
   let heavySent: number[] = [];
   /** Swept slabs the engine hasn't caught up with (Spec 04 v2.3), and houses sent as swept. */
   const lagSweeps = new LagSweeps();
+  /** The same for two-story homes' upper floors that came down (Spec 22). */
+  const floorsDown = lagFloors();
   /** The same for typed buildings' parts that failed (Spec 22 v1.3). */
   const lagBlocks = new LagBlocks();
   /** Shifts off the foundation the engine hasn't caught up with (Spec 04 v2.15), and each
@@ -301,7 +303,7 @@ export function createSim(
           }
           heavyPieces.delete(P[o]!);
           // Retired before the engine learned its slab was swept: back to the wind (v2.4).
-          const on = st === HEAVY_STATE.retired ? lagSweeps.catches(p.pos, r.n) : null;
+          const on = st === HEAVY_STATE.retired ? (lagSweeps.catches(p.pos, r.n) ?? floorsDown.catches(p.pos, r.n)) : null;
           if (on) debris.retake(p, on, curr.time);
           else if (st === HEAVY_STATE.retired && lagBlocks.size) {
             // Or on a typed building's part that has failed since (Spec 22 v1.3).
@@ -316,6 +318,7 @@ export function createSim(
       const hits = r.hits.sort((a, b) => a.house - b.house || a.point.x - b.point.x || a.point.z - b.point.z || a.point.y - b.point.y || a.vn - b.vn);
       for (const h of hits) applyTownHit(h, "heavy");
       lagSweeps.applied(r.n);
+      floorsDown.applied(r.n);
       lagBlocks.applied(r.n);
       lagShifts.applied(r.n);
     }
@@ -784,7 +787,10 @@ export function createSim(
     }
     if (damageStep) {
       debris.beginSpawns();
-      world.update(dt * DAMAGE_STEP_INTERVAL, pre.tornado, pre.terrain, pre.time, (b, rec) => debris.spawnFrom(b, rec), (b, rec) => {
+      world.update(dt * DAMAGE_STEP_INTERVAL, pre.tornado, pre.terrain, pre.time, (b, rec) => {
+        if (heavy && rec.part === "floor") floorsDown.sent(b, heavyN);
+        debris.spawnFrom(b, rec);
+      }, (b, rec) => {
         const key = heavy && failedPartKey(b, rec.part, rec.index);
         if (key) lagBlocks.sent(b.id, key, heavyN);
         debris.spawnFromBlock(b, rec);
@@ -902,6 +908,7 @@ export function createSim(
     heavyResults = [];
     heavySwept = [];
     lagSweeps.clear();
+    floorsDown.clear();
     lagBlocks.clear();
     lagShifts.clear();
     shiftSeen = world.buildings.map((b) => (b.shift ? { ...b.shift } : null));

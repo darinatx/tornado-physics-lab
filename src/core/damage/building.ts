@@ -18,13 +18,14 @@ import {
   PART_LABEL,
   PART_UNIT,
   ROOF_BRACING_FACTOR,
+  TWO_STORY,
 } from "../../config/buildings";
 import type { CalibratedPart, ConstructionClass, Part } from "../../config/buildings";
 import { MS_PER_MPH } from "../../config/units";
 import type { Vec3 } from "../math/vec";
 import { efRating, mphToMs } from "../wind/efScale";
 import type { EFRating } from "../wind/efScale";
-import { layoutPanels, panelCenter } from "./layout";
+import { layoutPanels, lowerFrom, panelCenter, upperPanels } from "./layout";
 import { bayLoad, computeHouseLoads, coverLoad, deckLoad, faceNormal, internalCp, sidingLoad, updateApc, velocityPressure, wallSigned } from "./loads";
 import type { Building, FailureRecord, HouseSpec, MissileInfo, Simple } from "./types";
 import { applyImpacts } from "../impact/impact";
@@ -47,11 +48,12 @@ export function createHouse(spec: HouseSpec, rng: () => number, base: Record<Cal
   const { panels, sections, nx, ne } = layoutPanels(spec, rng);
   const quality = lognormal(rng, FRAGILITY.houseQuality);
   const factors = CLASS_FACTORS[spec.cls];
+  const storied = spec.stories === 2 ? TWO_STORY.factors : null;
   const cap = (p: CalibratedPart) =>
-    base[p] * (factors[p] ?? 1) * quality * lognormal(rng, p === "roofCover" ? FRAGILITY.coverScatter : FRAGILITY.partScatter);
+    base[p] * (factors[p] ?? 1) * (storied?.[p] ?? 1) * quality * lognormal(rng, p === "roofCover" ? FRAGILITY.coverScatter : FRAGILITY.partScatter);
   const simple = (p: CalibratedPart): Simple => ({ cap: cap(p), failed: null });
 
-  for (const p of panels) p.cap = cap("wallPanel");
+  for (const p of panels) p.cap = cap("wallPanel") * (p.ground ? TWO_STORY.groundWall : 1);
   const panes = panels.flatMap((p, i) => (p.hasWindow ? [{ panel: i, cap: cap("window"), failed: null }] : []));
   const gi = panels.findIndex((p) => p.isGarage);
   const garage = gi >= 0 ? { panel: gi, cap: cap("garage"), failed: null } : null;
@@ -63,21 +65,24 @@ export function createHouse(spec: HouseSpec, rng: () => number, base: Record<Cal
   const bays = Array.from({ length: nx }, () => simple("roofBay"));
   // Rafters bear on the top plate of the front and back walls; the end bays also on their
   // gable end wall. The top plate can bridge one missing panel but not two in a row.
+  // (The upper story's, in a two-story home: its panels come first.)
   const at = (face: number, col: number) => panels.findIndex((p) => p.face === face && p.col === col);
+  const endWall = (face: number) => panels.flatMap((p, i) => (p.face === face && !p.ground ? [i] : []));
   const bayWalls = Array.from({ length: nx }, (_, col) => ({
     eave: [1, 3].map((face) => ({
       under: at(face, col),
       neighbors: [at(face, col - 1), at(face, col + 1)].filter((i) => i >= 0),
     })),
-    gable: col === 0 ? panels.flatMap((p, i) => (p.face === 2 ? [i] : [])) : col === nx - 1 ? panels.flatMap((p, i) => (p.face === 0 ? [i] : [])) : [],
+    gable: col === 0 ? endWall(2) : col === nx - 1 ? endWall(0) : [],
   }));
   const partitions = Array.from({ length: LAYOUT.partitions }, () => simple("partition"));
 
-  // Corners: the last panel of face f meets the first panel of face (f + 1) mod 4.
+  // Corners: the last panel of face f meets the first panel of face (f + 1) mod 4, story by story.
   const cornerPartner = panels.map(() => -1);
-  for (let f = 0; f < 4; f++) {
-    const mine = panels.flatMap((p, i) => (p.face === f ? [i] : []));
-    const next = panels.flatMap((p, i) => (p.face === (f + 1) % 4 ? [i] : []));
+  for (let k = 0; k < 4 * (spec.stories ?? 1); k++) {
+    const f = k % 4;
+    const mine = panels.flatMap((p, i) => (p.face === f && !p.ground === k < 4 ? [i] : []));
+    const next = panels.flatMap((p, i) => (p.face === (f + 1) % 4 && !p.ground === k < 4 ? [i] : []));
     const a = mine[mine.length - 1]!;
     const b2 = next[0]!;
     cornerPartner[a] = b2;
@@ -97,6 +102,7 @@ export function createHouse(spec: HouseSpec, rng: () => number, base: Record<Cal
     bays,
     bayWalls,
     cornerPartner,
+    ...(spec.stories === 2 ? { floor: { failed: null } } : {}),
     partitions,
     coreRoom: simple("coreRoom"),
     anchorage: simple("anchorage"),
@@ -165,7 +171,7 @@ function extrasMinCap(b: Building): number {
     if (x.condenser && !x.condenser.failed) take(x.condenser.cap);
     x.fence?.forEach((s) => !s.failed && take(s.cap));
     // Contents feel the wind only through the exterior that's gone (Spec 14 v1.3).
-    const down = countFailed(b.panels) / b.panels.length;
+    const down = lowerDownShare(b);
     if (down > 0)
       for (const g of x.contents) {
         const reach = contentsReach(b, g, down);
@@ -213,6 +219,28 @@ interface ClassCaps {
 }
 const CLASS_CAPS = new WeakMap<Building, ClassCaps>();
 
+/** Panels down round the rooms on the slab (on one story: all the house's). */
+function lowerDown(b: Building): number {
+  let n = 0;
+  for (let i = lowerFrom(b); i < b.panels.length; i++) if (b.panels[i]!.failed) n++;
+  return n;
+}
+/** …as a share of that story's panels: how open those rooms are. */
+const lowerDownShare = (b: Building): number => lowerDown(b) / (b.panels.length - lowerFrom(b));
+
+/**
+ * The wall standing to load the anchorage, as shares of one story's (Spec 03 v2: the lateral load
+ * × the share of the walls standing). Two stories add up, the upper one by its lower walls
+ * (Spec 22).
+ */
+export function anchoredWall(b: Building): number {
+  const n = upperPanels(b);
+  if (!b.floor) return 1 - countFailed(b.panels) / n;
+  const low = lowerDown(b);
+  const up = countFailed(b.panels) - low;
+  return 1 - low / n + ((b.wallHeight - TWO_STORY.storyHeight) / TWO_STORY.storyHeight) * (1 - up / n);
+}
+
 function classCaps(b: Building): ClassCaps {
   const inf = () => [Infinity, Infinity, Infinity, Infinity];
   const c: ClassCaps = { siding: inf(), pane: inf(), panel: inf(), garage: Infinity, coverEdge: Infinity, coverField: Infinity, deckEdge: Infinity, deckField: Infinity, bay: Infinity, lateral: Infinity, extrasQ: Infinity, veneer: inf(), porch: Infinity, structural: false, open: false };
@@ -230,7 +258,7 @@ function classCaps(b: Building): ClassCaps {
   // wall panels and bays: the full check's own capacities (its first pass)
   P.forEach((p, i) => {
     if (p.failed) return;
-    const braced = !b.bays[p.col]!.failed;
+    const braced = p.ground ? !b.floor!.failed : !b.bays[p.col]!.failed;
     const prev = P[i - 1];
     const next = P[i + 1];
     const fallen = (prev?.face === p.face && prev.failed ? 1 : 0) + (next?.face === p.face && next.failed ? 1 : 0);
@@ -253,14 +281,19 @@ function classCaps(b: Building): ClassCaps {
     const neighbors = (b.bays[i - 1]?.failed ? 1 : 0) + (b.bays[i + 1]?.failed ? 1 : 0);
     c.bay = Math.min(c.bay, bay.cap * Math.pow(BAY_NEIGHBOR_FACTOR, neighbors));
   });
-  const down = countFailed(P);
-  const n = P.length;
+  const down = lowerDown(b);
+  const n = P.length - lowerFrom(b);
   if (down >= n / 2) for (const pt of b.partitions) if (!pt.failed) c.lateral = Math.min(c.lateral, pt.cap);
   if (!b.coreRoom.failed && down >= n * 0.75) c.lateral = Math.min(c.lateral, b.coreRoom.cap);
   const standingFrac = 1 - down / n;
-  if (!b.anchorage.failed && standingFrac >= 0.5) c.lateral = Math.min(c.lateral, b.anchorage.cap / standingFrac);
+  if (!b.anchorage.failed && standingFrac >= 0.5) c.lateral = Math.min(c.lateral, b.anchorage.cap / anchoredWall(b));
   if (!b.sweep.failed && down === n && countFailed(b.partitions) === b.partitions.length && b.coreRoom.failed) c.lateral = Math.min(c.lateral, b.sweep.cap);
-  c.open = down >= n / 2 || b.bays.every((x) => !!x.failed);
+  // (A two-story home's stories open apart: its upper panels once their own story is, the ground
+  // ones with the floor above them.)
+  if (b.floor) {
+    const up = countFailed(P) - down;
+    c.open = !!b.floor.failed || (up < n && (up >= n / 2 || b.bays.every((x) => !!x.failed)));
+  } else c.open = down >= n / 2 || b.bays.every((x) => !!x.failed);
   return c;
 }
 
@@ -279,7 +312,7 @@ function extrasCaps(b: Building, c: ClassCaps): void {
   });
   const p = x.porch;
   if (p && !p.failed) {
-    if (b.panels.some((w) => w.face === 3 && w.failed && Math.abs(panelCenterX(b, w) - p.x) < (w.len + p.w) / 2)) c.structural = true;
+    if (b.panels.some((w) => w.face === 3 && w.failed && (!b.floor || w.ground) && Math.abs(panelCenterX(b, w) - p.x) < (w.len + p.w) / 2)) c.structural = true;
     c.porch = p.cap;
   }
   const ch = x.chimney;
@@ -293,10 +326,10 @@ function extrasCaps(b: Building, c: ClassCaps): void {
   if (u && !u.failed) q(u.cap, heightFactor(b, CONDENSER.size[1] / 2) * CONDENSER.cd);
   // a fence run: q·h(z)·C_p,free·|cos| ≤ q·h(z)·C_p,free
   x.fence?.forEach((r) => !r.failed && q(r.cap, heightFactor(b, FENCE.height / 2) * CP_FREESTANDING));
-  const down = countFailed(b.panels);
+  const down = lowerDown(b);
   if (down > 0) {
-    const wallsGone = down >= b.panels.length * 0.75 && countFailed(b.partitions) === b.partitions.length;
-    const share = down / b.panels.length;
+    const share = lowerDownShare(b);
+    const wallsGone = down >= (b.panels.length - lowerFrom(b)) * 0.75 && countFailed(b.partitions) === b.partitions.length;
     for (const g of x.contents) {
       if (g.failed) continue;
       if (g.anchored) {
@@ -477,7 +510,13 @@ export function updateBuilding(
   // openings changing C_pi) still cascade within the evaluation.
   const bayDown0 = b.bays.map((x) => !!x.failed);
   const panelDown0 = b.panels.map((x) => !!x.failed);
-  const open0 = panelDown0.filter(Boolean).length >= b.panels.length / 2 || bayDown0.every(Boolean);
+  const nUp = upperPanels(b);
+  let upDown0 = 0;
+  for (let i = 0; i < nUp; i++) if (panelDown0[i]) upDown0++;
+  const open0 = upDown0 >= nUp / 2 || bayDown0.every(Boolean);
+  // A two-story home's ground walls lean on the upper floor as the upper ones do on the roof
+  // (Spec 22), and stand free without it.
+  const floorDown0 = !!b.floor?.failed;
   let changed = impactFailed;
   for (let pass = 0; pass < 8; pass++) {
     const L = computeHouseLoads(b, wind);
@@ -539,11 +578,11 @@ export function updateBuilding(
         any = true;
       }
     }
-    const open = open0;
     const wh = Math.hypot(wind.x, wind.z);
     b.panels.forEach((p, i) => {
       if (p.failed) return;
-      const braced = !bayDown0[p.col];
+      const open = p.ground ? floorDown0 : open0;
+      const braced = p.ground ? !floorDown0 : !bayDown0[p.col];
       // Walls lean on their neighbors: each fallen neighbor on the same wall weakens it.
       const prev = b.panels[i - 1];
       const next = b.panels[i + 1];
@@ -569,10 +608,12 @@ export function updateBuilding(
       }
     });
 
+    if (b.floor && dropUpperStory(b, wind, record)) any = true;
+
     // A roof bay can't stand without its bearing walls: it collapses onto the slab.
     b.bays.forEach((bay, i) => {
       if (bay.failed) return;
-      if (bayUnsupported(b, i)) {
+      if (b.floor?.failed || bayUnsupported(b, i)) {
         bay.failed = record("roofBay", i, 1, 0, -1);
         any = true;
       }
@@ -580,9 +621,11 @@ export function updateBuilding(
 
     if (b.extras && updateExtras(b, L, wind, record)) any = true;
 
-    const panelsDown = countFailed(b.panels);
-    const standingFrac = 1 - panelsDown / b.panels.length;
-    if (panelsDown >= b.panels.length / 2) {
+    // (The rooms, and the walls that hold the house to its slab, are the ground story's.)
+    const panelsDown = lowerDown(b);
+    const nLow = b.panels.length - lowerFrom(b);
+    const standingFrac = 1 - panelsDown / nLow;
+    if (panelsDown >= nLow / 2) {
       b.partitions.forEach((pt, i) => {
         if (!pt.failed && L.lateral > pt.cap) {
           pt.failed = record("partition", i, L.lateral, pt.cap);
@@ -590,17 +633,18 @@ export function updateBuilding(
         }
       });
     }
-    if (!b.coreRoom.failed && panelsDown >= b.panels.length * 0.75 && L.lateral > b.coreRoom.cap) {
+    if (!b.coreRoom.failed && panelsDown >= nLow * 0.75 && L.lateral > b.coreRoom.cap) {
       b.coreRoom.failed = record("coreRoom", 0, L.lateral, b.coreRoom.cap);
       any = true;
     }
-    if (!b.anchorage.failed && standingFrac >= 0.5 && L.lateral * standingFrac > b.anchorage.cap) {
-      b.anchorage.failed = record("anchorage", 0, L.lateral * standingFrac, b.anchorage.cap);
+    const wall = b.floor ? anchoredWall(b) : standingFrac;
+    if (!b.anchorage.failed && standingFrac >= 0.5 && L.lateral * wall > b.anchorage.cap) {
+      b.anchorage.failed = record("anchorage", 0, L.lateral * wall, b.anchorage.cap);
       const h = Math.hypot(wind.x, wind.z) || 1;
       b.shift = { x: (2 * wind.x) / h, z: (2 * wind.z) / h };
       any = true;
     }
-    if (panelsDown === b.panels.length && countFailed(b.partitions) === b.partitions.length && b.coreRoom.failed && L.lateral > b.sweep.cap) {
+    if (panelsDown === nLow && countFailed(b.partitions) === b.partitions.length && b.coreRoom.failed && L.lateral > b.sweep.cap) {
       b.sweep.failed = record("sweep", 0, L.lateral, b.sweep.cap);
       // The swept slab carries off the last of the contents (Spec 03).
       b.extras?.contents.forEach((g, k) => {
@@ -620,6 +664,36 @@ export function updateBuilding(
     CLASS_CAPS.delete(b);
   }
   return changed;
+}
+
+/**
+ * What a two-story home's ground walls carry (Spec 22): a panel that fails takes the one above it
+ * along, and the upper floor holds while at least half of them stand, then comes down with
+ * everything on it (its roof bays: the caller's next check). True if anything fell.
+ */
+function dropUpperStory(b: Building, wind: Vec3, record: Recorder): boolean {
+  const n = upperPanels(b);
+  let any = false;
+  let down = 0;
+  for (let i = 0; i < n; i++) {
+    const under = b.panels[i + n]!.failed;
+    if (!under) continue;
+    down++;
+    const p = b.panels[i]!;
+    if (p.failed) continue;
+    p.failed = record("wallPanel", i, 1, 0, under.sign);
+    any = true;
+  }
+  if (b.floor!.failed || down <= n / 2) return any;
+  b.floor!.failed = record("floor", 0, 1, 0, -1);
+  for (let i = 0; i < n; i++) {
+    const p = b.panels[i]!;
+    if (p.failed) continue;
+    // Over downwind: the windward walls inward, the others out.
+    const n0 = b.normals[p.face]!;
+    p.failed = record("wallPanel", i, 1, 0, wind.x * n0.x + wind.z * n0.z < 0 ? 1 : -1);
+  }
+  return true;
 }
 
 export interface EFEstimate {
@@ -684,7 +758,7 @@ function updateExtras(b: Building, L: ReturnType<typeof computeHouseLoads>, wind
   const p = x.porch;
   if (p && !p.failed) {
     const load = porchLoad(L);
-    const behind = b.panels.some((q) => q.face === 3 && q.failed && Math.abs(panelCenterX(b, q) - p.x) < (q.len + p.w) / 2);
+    const behind = b.panels.some((q) => q.face === 3 && q.failed && (!b.floor || q.ground) && Math.abs(panelCenterX(b, q) - p.x) < (q.len + p.w) / 2);
     if (behind || load > p.cap) {
       p.failed = behind ? record("porch", 0, 1, 0) : record("porch", 0, load, p.cap);
       any = true;
@@ -728,10 +802,10 @@ function updateExtras(b: Building, L: ReturnType<typeof computeHouseLoads>, wind
   // Contents (Spec 14 v1.3): free ones slide when the wind through the gone exterior beats their
   // friction; anchored ones leave with their walls (the small interior room's with it).
   // (Nothing reaches them, and no wall has gone, until a wall panel is down.)
-  const down = countFailed(b.panels);
+  const down = lowerDown(b);
   if (down === 0) return any;
-  const wallsGone = down >= b.panels.length * 0.75 && countFailed(b.partitions) === b.partitions.length;
-  const share = down / b.panels.length;
+  const wallsGone = down >= (b.panels.length - lowerFrom(b)) * 0.75 && countFailed(b.partitions) === b.partitions.length;
+  const share = lowerDownShare(b);
   x.contents.forEach((g, k) => {
     if (g.failed) return;
     if (g.anchored) {
@@ -765,6 +839,7 @@ export function allFailures(b: Building): FailureRecord[] {
   b.panes.forEach((s) => push(s.failed));
   push(b.garage?.failed);
   b.panels.forEach((s) => push(s.failed));
+  push(b.floor?.failed);
   b.partitions.forEach((s) => push(s.failed));
   push(b.coreRoom.failed);
   push(b.anchorage.failed);
@@ -848,8 +923,10 @@ export function partTotal(b: Building, part: Part): number {
 export function buildingReport(b: Building): BuildingReport {
   const groups = new Map<Part, FailureGroup>();
   for (const r of allFailures(b)) {
-    // A roof bay that came down with its bearing wall wasn't overloaded by wind.
-    const fell = r.part === "roofBay" && r.sign === -1;
+    // A roof bay that came down with its bearing wall wasn't overloaded by wind; nor an upper wall
+    // or floor that lost the walls under it (Spec 22).
+    const lostBelow = r.part === "floor" || (r.part === "wallPanel" && r.capacity === 0);
+    const fell = lostBelow || (r.part === "roofBay" && r.sign === -1);
     let g = groups.get(r.part);
     if (!g) {
       g = {
@@ -860,8 +937,10 @@ export function buildingReport(b: Building): BuildingReport {
     }
     g.count++;
     if (r.time < g.time) Object.assign(g, { time: r.time, mph: r.mph });
-    if (fell) g.fellWithWall++;
-    else if (r.cause === "debris") {
+    if (fell) {
+      g.fellWithWall++;
+      if (lostBelow) g.fellWith = "ground-story walls";
+    } else if (r.cause === "debris") {
       g.byDebris++;
       if (!g.debrisMissile && r.missile && r.missile.mass > 0) g.debrisMissile = r.missile;
     } else if (r.time < g.windTime) Object.assign(g, { windTime: r.time, load: r.load, capacity: r.capacity });
@@ -869,6 +948,7 @@ export function buildingReport(b: Building): BuildingReport {
   const row = DI2_DODS.find((r) => r.dod === b.dod);
   return {
     id: b.id,
+    ...(b.floor ? { type: "Two-story home" } : {}),
     classLabel: CLASS_LABEL[b.cls],
     dod: b.dod,
     description: row ? row.text : "No damage",
