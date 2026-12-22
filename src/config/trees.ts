@@ -143,8 +143,8 @@ export const LEAVES = {
   /** Leaves are lost in steps of 1/levels (decision 25). */
   levels: 8,
   /** Leaf tracers per m² of crown area stripped (a 60 m² crown: 24 in all). Each stands for its
-   *  share of the leaves; set so a town pass's newest ~10 s of leaves fit High's cap (6,000)
-   *  and the lab's trees release ~3,000. */
+   *  share of the leaves; at a tier's cap (High 6,000) they are thinned, each standing for
+   *  more. The lab's trees release ~3,000. */
   tracersPerM2: 0.4,
   /** Settling speed of a falling leaf (m/s): √(2·LMA·g/(ρ·C_D)), LMA 70 g/m² (deciduous leaves
    *  50–100, Poorter et al. 2009), C_D 1.2 (a flat plate broadside): ≈ 1 m/s. */

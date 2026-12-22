@@ -182,6 +182,18 @@ inspector, the tally, the storm report and, as a building beside the houses, the
   in one or two rows along the street at the warehouses and metal buildings (Spec 05 v1.4, CITY-13;
   REND-35). Paint only: nothing in the physics reads it. Slice D's parked vehicles will use the stalls. The
   lots are darker so the lines read, and the pavement's round stains are gone (both the user's requests).
+- **Roof and wall pieces at their real size** (the user: roofs and walls "just show like they're missing, or
+  they fly off looking like they're just studs"). A failed roof cell of 40–80 m² left as one joist and
+  a few narrow strips, each standing for dozens: right mass, 2–27% of the area. Now roof
+  sections, lapped sheets, wall slabs, parapet lengths and frame members keep their size (Spec 22 v1.6,
+  BLDG-24): 95–100% of the area, same mass. Cost, old and new code alternated twice on an EF4 pass:
+  big box 10.2 → 10.1 s, strip mall 10.1 → 10.3 s for 30 simulated seconds.
+- **Leaves in the air** (the user never saw any). Four faults in the drawing: the storm view hid the leaf
+  layer along with the sim's dust; the leaf sprite's cut-out dropped every cluster beyond ~80 m; at the
+  cap, flying leaves were recycled 2–3 s after leaving their tree, so none rose; and small things in the
+  air wore a pale halo (Spec 15 v1.13, TREE-17; Spec 11 v2.5). In an EF4 pass half the leaves are now
+  within ~160 m of the core, up to 500 m high. Branches do fly (about 50 pieces at once, each standing for
+  ~46) but are 25–75 mm thick, so they show only close up.
 - *Stores' broken windows* (the user's decision): rated at the expected value, as houses' are (Spec 22
   v1.4, BLDG-10).
 - *The storm report had lost BL-062's rule* when `main` was merged: on this branch the survey reads the

@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.12) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.13) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -208,9 +208,10 @@ Standing, fallen and thrown trees alike show their damage (v1.8):
   share of the leaves (fines' rule). They ride the Spec 01 field with a
   settling speed of 1 m/s (a leaf falling flat: √(2·LMA·g/(ρ·C_D)) with LMA 70 g/m², C_D 1.2,
   ≈ 1 m/s; Poorter et al. 2009 give 50–100 g/m² for deciduous leaves) and lie where they land
-  until reused. At a tier's cap (High 6,000, Medium 3,000, Low 1,500) the oldest tracer is
-  reused, flying or landed, so the newest (near the tornado) always show: a town pass strips
-  ~10⁵ m² of crown in its first minute, so its newest ~10 s fit the cap; the lab's ~120 trees
+  until reused. At a tier's cap (High 6,000, Medium 3,000, Low 1,500) the oldest landed one is
+  reused, never one still flying (v1.13); with no more room, new leaves are thinned alike at every
+  tree, each standing for more, so those aloft stay a fair sample. (An EF4 strips ~9,000 m² of crown a
+  second in the town: reusing flying ones recycled each after 2–3 s, before any rose.) The lab's ~120 trees
   keep all theirs. Drawn as points 1.5 m across, each a sprite of six leaves (a cluster),
   tinted the light greens of tumbling leaves (pale undersides up, lit through), seeded by the view
   (not the sim). Like the dust (Spec 06), they are tracers: they don't collide with houses. Standing trees lean by their computed deflection (the
@@ -359,8 +360,10 @@ In `src/config/trees.ts`, each with unit and source.
   wood once debarked; trees that have lost nothing draw no limbs. TREE-14 still holds.
 - **TREE-17** *(v1.8)*: Stripped leaves: a tree losing leaves releases leaf tracers from its
   crown in proportion to the crown area stripped, carried by the wind field and settling at
-  1 m/s, lying where they land; at the tier's cap the oldest are reused; the same seed and run
-  give the same leaves.
+  1 m/s, lying where they land; at the tier's cap the oldest landed are reused and new ones thinned evenly, never cutting a flight short (v1.13); the same seed and run
+  give the same leaves. A cluster still draws when it is seen small (v1.13): its cut-out threshold is
+  below the share of the sprite its leaves cover; and the storm view, which hides the sim's own dust,
+  leaves them showing (v1.13).
 
 ## Simplifications / out of scope
 
@@ -525,6 +528,12 @@ In `src/config/trees.ts`, each with unit and source.
 
 ## Changelog
 
+- v1.13 (2026-12-21, Phase 13 slice A): flying leaves show at any distance (TREE-17; the user never saw
+  any). The storm view hid every point layer, meaning only the dust its own volume replaces: it now hides
+  the dust alone. The sprite's cut-out was above its average cover, so every cluster beyond about 80 m was dropped.
+  Seen far off a cluster now draws as at most its 1.5 m square, less than the ~10 m² of leaves it stands
+  for. And at the cap flying leaves were recycled within seconds of leaving their tree: now only landed
+  ones are reused. Approved.
 - v1.12 (2026-12-21, Phase 13 slice A): the mixed town's driveways (Spec 05 v1.3): a tree that would
   stand on one isn't planted; the rest are the houses-only town's trees. Approved.
 - v1.11 (2026-12-18, Phase 12 slice C): the checks' rate bound with suction vortices (Cost;

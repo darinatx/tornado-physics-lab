@@ -8,7 +8,7 @@ import { blockGlassThreshold, blockPartsTouched, blockSurfaceAt, clipBlock, reso
 import { createBlockBuilding, updateBlockBuilding } from "../../src/core/blocks/damage";
 import { blockToWorld, randomBlockSpec } from "../../src/core/blocks/layout";
 import { uniformWind } from "../../src/core/blocks/passes";
-import { blockPartMass } from "../../src/core/blocks/pieces";
+import { blockPartMass, blockPieces, OPEN_JOISTS } from "../../src/core/blocks/pieces";
 import { BAY, CELL } from "../../src/core/blocks/types";
 import type { BlockBuilding, BlockFailure } from "../../src/core/blocks/types";
 import { DebrisField } from "../../src/core/debris/field";
@@ -342,6 +342,59 @@ describe("Spec 22 — debris and typed buildings", () => {
     const units = b.cells.reduce((a, c) => a + c.hvacMass, 0);
     expect(want / ((t.roofDead / GRAVITY) * area + walls + cross + units)).toBeCloseTo(1, 3);
     expect(f.massBySource.get(b.id)).toBeCloseTo(want, 3);
+  });
+
+  test.each(BLOCK_TYPE_IDS)("BLDG-24: what comes off a %s keeps the size it had", (type) => {
+    const t = BLOCK_TYPES[type];
+    const metal = t.family === "metal";
+    const b = make(type, 3);
+    const cell = (b.width / b.nx) * (b.depth / b.nz);
+    const pieces = (part: BlockFailure["part"], index: number, more: Partial<BlockFailure> = {}) =>
+      blockPieces(b, { part, index, time: 0, load: 3000, capacity: 1000, mph: 150, wind: { x: 60, y: 0, z: 20 }, sign: 1, ...more }, createRng(5));
+    const area = (ps: ReturnType<typeof pieces>) => ps.reduce((a, p) => a + p.def.dims[0] * p.def.dims[1], 0);
+    const mass = (ps: ReturnType<typeof pieces>) => ps.reduce((a, p) => a + p.def.mass * p.represents, 0);
+    const whole = (ps: ReturnType<typeof pieces>, lost: number) => {
+      expect(ps.every((p) => p.represents === 1)).toBe(true);
+      expect(area(ps) / lost).toBeGreaterThan(0.9);
+      expect(area(ps) / lost).toBeLessThanOrEqual(1);
+    };
+    const deck = metal ? "panel" : "deck";
+    const roof = metal ? "purlin" : "roof";
+    const at = metal ? b.bays.length : 0;
+    whole(pieces(deck, at), cell);
+    b.bays.forEach((w, i) => {
+      if (metal) whole(pieces("panel", i), w.area);
+      else if (!w.glass && !w.door) whole(pieces("wall", i), w.area);
+      if (t.parapet > 0) whole(pieces("parapet", i), w.len * t.parapet);
+    });
+    // With its deck on, a roof cell goes as sections holding all of it; the deck's and covering's own
+    // records release nothing more.
+    const takes: BlockFailure["part"][] = metal ? ["panel"] : ["cover", "deck"];
+    const sections = pieces(roof, 0, { takes });
+    whole(sections, cell);
+    expect(sections.every((p) => p.kind === "roofPanel")).toBe(true);
+    for (const part of takes) expect(pieces(part, part === "panel" ? at : 0, { with: roof })).toEqual([]);
+    expect(mass(sections)).toBeCloseTo(blockPartMass(b, roof, 0) + takes.reduce((m, x) => m + blockPartMass(b, x, x === "panel" ? at : 0), 0), 6);
+    // Bare, as the joists drawn standing.
+    const bare = pieces(roof, 0);
+    expect(bare.map((p) => p.kind)).toEqual(Array(OPEN_JOISTS).fill("joist"));
+    for (const p of bare) expect(p.def.dims[0]).toBeCloseTo(metal ? b.width / b.nx : b.depth / b.nz, 6);
+    if (metal) {
+      const f = pieces("frame", 1);
+      expect(f.every((p) => p.represents === 1)).toBe(true);
+      expect(f.reduce((l, p) => l + p.def.dims[0], 0) / (b.depth + 2 * b.height)).toBeGreaterThan(0.9);
+    }
+
+    // Torn down whole, it releases its roof once: every cell as sections, sheets or bare joists.
+    let got = 0;
+    for (let i = 0; i < 40; i++)
+      updateBlockBuilding(b, uniformWind(b, 200, 0.3 + i * 0.4), 0, 1, i, (r) => {
+        const own = r.part === roof || r.part === "deck" || (r.part === "panel" && r.index >= b.bays.length);
+        if (own) got += area(blockPieces(b, r, createRng(6)).filter((p) => p.kind !== "joist"));
+      });
+    expect(b.cellState.every((s) => (s & CELL.roof) !== 0)).toBe(true);
+    expect(got / (b.width * b.depth)).toBeGreaterThan(0.9);
+    expect(got / (b.width * b.depth)).toBeLessThanOrEqual(1);
   });
 
   test("BLDG-12, BLDG-13: a tornado takes a strip mall apart in the town: nothing passes through, and the mass ledger balances", () => {

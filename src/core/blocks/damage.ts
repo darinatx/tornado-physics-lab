@@ -346,7 +346,7 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
   let shook = false;
   /** The debris whose push counts in the bay being checked. */
   let hitBy: BlockFailure["debris"];
-  const fail = (part: BlockPart, index: number, sample: number, load: number, capacity: number, sign: number, held?: BlockPart) => {
+  const fail = (part: BlockPart, index: number, sample: number, load: number, capacity: number, sign: number, held?: BlockPart, takes?: readonly BlockPart[]) => {
     b.lost[part]++;
     failed = true;
     const wind = { x: winds[sample * 3]!, y: winds[sample * 3 + 1]!, z: winds[sample * 3 + 2]! };
@@ -355,6 +355,7 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
     if (!onFail) return;
     const rec: BlockFailure = { part, index, time, load, capacity, mph, wind, sign };
     if (held) rec.with = held;
+    if (takes?.length) rec.takes = takes;
     if (hitBy) rec.debris = hitBy;
     onFail(rec);
   };
@@ -365,13 +366,20 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
     const s = b.cells[c]!.sample;
     const part: BlockPart = metal ? "purlin" : "roof";
     const sign = held ? -1 : 1;
-    if (!(st & CELL.cover) && b.total.cover) fail("cover", c, s, load, capacity, sign, part);
-    if (!(st & CELL.deck)) fail(metal ? "panel" : "deck", metal ? b.bays.length + c : c, s, load, capacity, sign, part);
+    const takes: BlockPart[] = [];
+    if (!(st & CELL.cover) && b.total.cover) {
+      takes.push("cover");
+      fail("cover", c, s, load, capacity, sign, part);
+    }
+    if (!(st & CELL.deck)) {
+      takes.push(metal ? "panel" : "deck");
+      fail(metal ? "panel" : "deck", metal ? b.bays.length + c : c, s, load, capacity, sign, part);
+    }
     if (!(st & CELL.hvac) && b.cells[c]!.hvac && b.total.hvac) fail("hvac", c, s, load, capacity, sign, part);
     b.cellState[c] = st | CELL.cover | CELL.deck | CELL.hvac | CELL.roof | (held ? 0 : CELL.lifted);
     b.roofDown++;
     if (!held) b.roofLifted++;
-    fail(part, c, s, load, capacity, sign, held);
+    fail(part, c, s, load, capacity, sign, held, takes);
     shook = true;
     if (span) for (let k = c % b.nx; k < b.cells.length; k += b.nx) loseCell(k, load, capacity, part);
   };
@@ -472,9 +480,10 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
       }
       const load = roofUplift(q, BLOCK_CP.deck[cell.zone]!, ci, pa, t.deckDead);
       if (load > b.capDeck[c]!) {
-        if (b.total.cover && !(b.cellState[c]! & CELL.cover)) fail("cover", c, s, load, b.capDeck[c]!, 1, "deck");
+        const covered = b.total.cover > 0 && !(b.cellState[c]! & CELL.cover);
+        if (covered) fail("cover", c, s, load, b.capDeck[c]!, 1, "deck");
         b.cellState[c]! |= CELL.deck | CELL.cover;
-        fail(metal ? "panel" : "deck", metal ? b.bays.length + c : c, s, load, b.capDeck[c]!, 1);
+        fail(metal ? "panel" : "deck", metal ? b.bays.length + c : c, s, load, b.capDeck[c]!, 1, undefined, covered ? ["cover"] : undefined);
       }
     }
     if (cell.hvac && !(st & CELL.hvac)) {

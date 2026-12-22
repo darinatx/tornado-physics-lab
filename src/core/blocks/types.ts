@@ -101,6 +101,8 @@ export interface BlockFailure {
   sign: number;
   /** The part it went with. */
   with?: BlockPart;
+  /** A roof cell's own parts that came off with it in one piece (their records have `with`). */
+  takes?: readonly BlockPart[];
   /** The debris that did it, or whose push counted. */
   debris?: MissileInfo;
 }

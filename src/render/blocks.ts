@@ -8,7 +8,7 @@ import { BLOCK_TYPES } from "../config/blockTypes";
 import { DEBRIS_COLORS, DEBRIS_KINDS } from "../config/debris";
 import { bayOpening } from "../core/blocks/contact";
 import { blockColumns, blockToWorld } from "../core/blocks/layout";
-import { BLOCK_WALL_COLOR, CANOPY_Y } from "../core/blocks/pieces";
+import { BLOCK_ROOF_COLOR, BLOCK_WALL_COLOR, CANOPY_Y, OPEN_JOISTS } from "../core/blocks/pieces";
 import { equivalentHouseDod } from "../core/blocks/rating";
 import { BAY, CELL } from "../core/blocks/types";
 import type { BlockBuilding } from "../core/blocks/types";
@@ -18,8 +18,7 @@ import type { Inst } from "./houses";
 
 export const BLOCK_COLORS = {
   floor: 0xa7a49c,
-  /** Light single-ply membrane, or a metal building's roof panels. */
-  roof: { stripMall: 0xd8d6cf, bigBox: 0xe2e0da, warehouse: 0xdad8d2, metalBuilding: 0xb4bec4 },
+  roof: BLOCK_ROOF_COLOR,
   deck: DEBRIS_COLORS.metalSheet!,
   joist: DEBRIS_COLORS.joist!,
   frame: 0x8d2f25,
@@ -36,8 +35,7 @@ export const BLOCK_COLORS = {
 const T = { floor: 0.03, roof: 0.2, pane: 0.06, trim: 0.06, trimHigh: 0.5, joist: [0.12, 0.45], purlin: [0.08, 0.2], girt: [0.06, 0.2], frame: 0.35, post: 0.12, column: 0.25 } as const;
 /** Overlap of neighboring boxes (m). */
 const SEAM = 0.02;
-/** Joists (purlins) shown across an open roof cell, and girts across an open metal wall bay. */
-const OPEN_JOISTS = 3;
+/** Girts shown across an open metal wall bay. */
 const OPEN_GIRTS = 2;
 
 /** Boxes a building can need at most (fixed by its layout). */

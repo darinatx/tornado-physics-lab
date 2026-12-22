@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.5) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.6) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework and the box buildings (slice A) are complete below. The other families' sections
 fix what fails and how it is rated; their capacities are added here before their slice is built
 (slices B and C), as each family's table.
@@ -301,11 +301,21 @@ cells of the same joists could fail apart.
 
 ### Debris
 
-A failed part releases its whole mass (Spec 04), as one or two pieces that each stand for many
-(steel deck and panel sheets, joists and purlins, insulation boards with their membrane, glass,
-blocks, edge metal), or as one body where it comes off whole: an overhead door, a rooftop unit, a bay
-of covered walkway, a tilt-up panel, or a bay of block wall falling as one reinforced slab about its
-base, inward when it was pushed in. Single bodies of 40 kg or more are rigid (Spec 04 v2.0).
+A failed part releases its whole mass (Spec 04). **What comes off keeps the size it had** *(v1.6)*:
+
+- **A roof cell** whose structure goes with its deck still on comes off as two **roof sections**, each half
+  the cell: joists, deck and covering in one piece. Without its deck, its joists go as the three drawn
+  standing there, each standing for a few.
+- **Deck** torn off standing joists, and a **metal building's roof and wall panels**, come off as sheets
+  still lapped together, two to a cell or bay, with the covering if it was on.
+- **A wall bay** falls as one slab about its base (tilt-up panel, reinforced block wall), inward when it was
+  pushed in; a **parapet** as one length the same way.
+- **A steel frame** comes down as its two columns and four lengths of rafter.
+- An overhead door, a rooftop unit and a bay of covered walkway are one body each.
+- Loose small stuff is a few pieces that each stand for many: insulation boards with their membrane (four
+  to a cell), glass, edge metal.
+
+Single bodies of 40 kg or more are rigid (Spec 04 v2.0).
 Masses come from the type's dead loads, so a building's parts add up to them; `BLOCK_MASS` splits
 deck from covering and purlins from frames.
 
@@ -430,6 +440,10 @@ its unit and source.
   leaning on a wall, comes down when that part fails, also when it failed while the body was being
   handed back; the mass ledger still balances; and after an EF3–EF4 pass no rooftop unit is left in the
   air.
+- **BLDG-24** *(v1.6)*: What comes off keeps its size: the pieces of a wall bay, metal panel, deck or parapet,
+  and of a roof cell with its deck on, cover at least 90% of the area lost, and never more than all of
+  it; bare joists and frames come off as the members drawn standing. A building torn down whole releases
+  its roof's area once.
 
 ## Simplifications / out of scope
 
@@ -475,8 +489,15 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
    and wind alone took 2. In the 6 that ended at DOD 3 the expected value misses the true 10 m peak by
    16 mph (rms), the upper bound by 24.
 
+9. **Real-sized pieces, two to a cell** *(v1.6)*. A piece standing for many has the right mass and flight but
+   draws as one: 80 m² of roof left as one joist and two 0.9 m strips (seen by the user). A lapped sheet or
+   roof section has the same weight per area as the strips it is made of, so it flies as they did. Halves,
+   because whole 9 m cells tumbling looked too stiff and quarters double the bodies again.
+
 ## Changelog
 
+- v1.6 (2026-12-21): what comes off keeps its size (BLDG-24, decision 9): the user saw roofs and walls
+  vanish or leave as sticks. Masses unchanged. Approved.
 - v1.5 (2026-12-21): metal buildings 60–100 × 30–45 m with a 7.3 m eave (the user: they were too small),
   recalibrated (BLDG-09). Approved.
 - v1.4 (2026-12-21): a strong store's broken glass is rated at the expected value (BLDG-10, decision 8).
