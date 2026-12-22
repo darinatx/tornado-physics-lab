@@ -139,6 +139,8 @@ tier, Mature Classic storm, seed 1):
 - [x] Validation run in its own session (`validate-phase-12`): STORM-27, WIND-31, DEB-40,
       RADAR-13 and `npm run verify`; findings in `docs/backlog.md` (2026-12-21, BL-063 to BL-069)
 - [ ] Every Phase 12 backlog item decided by the user; "fix" items merged
+      (decided 2026-12-21: fix BL-062, BL-063 with BL-064, BL-067, BL-068, BL-069; defer BL-065 and
+      BL-066; the fixes are not merged yet)
 - [ ] Tag `phase-12-done` on `main`
 
 ## Slice notes
