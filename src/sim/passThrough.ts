@@ -17,7 +17,7 @@
  * garage door open only their own story, and its upper floor is a surface of its own, crossed
  * from above or below, with a rim round it that stands while it does.
  */
-import { overSlab, slabHalf } from "../core/impact/envelope";
+import { slabHalf } from "../core/impact/envelope";
 import { BLOCK_TYPES, GLASS_SILL } from "../config/blockTypes";
 import { LAYOUT, TWO_STORY } from "../config/buildings";
 import type { BlockBuilding } from "../core/blocks/types";
@@ -379,6 +379,11 @@ export class PassThroughMonitor {
         // The slab as built: 0.3 m past the walls for component houses, flush with the wall
         // frames for detailed ones (Spec 10 slabHalf).
         const sh = slabHalf(b);
+        /** Is a point of the house's (as `l`) over the slab, by more than TOL? */
+        const onSlab = (l: Vec3) => {
+          const w = local(f, { x: f.ox + l.x * f.c + l.z * f.s, y: l.y, z: f.oz - l.x * f.s + l.z * f.c }, b.x, b.z);
+          return Math.abs(w.x) < sh.x - TOL && Math.abs(w.z) < sh.z - TOL;
+        };
         if (Math.abs(s.x) < sh.x && Math.abs(s.z) < sh.z && p.y < SLAB_TOP - TOL && p.y > -1) {
           this.add("inside slab", t, b.id, time, s, `${(SLAB_TOP - p.y).toFixed(2)} m below the slab top`);
         }
@@ -407,7 +412,7 @@ export class PassThroughMonitor {
           const l = at(hit.tIn);
           // Up through the floor only where the slab is (a shifted house stands partly on bare
           // ground), as for leaving below.
-          const bare = "floor" in hit.inTag && !overSlab(b, { x: f.ox + l.x * f.c + l.z * f.s, y: l.y, z: f.oz - l.x * f.s + l.z * f.c });
+          const bare = "floor" in hit.inTag && !onSlab(l);
           if (!bare && standing(b, hit.inTag, l, f.eave)) this.add("roof" in hit.inTag ? "through roof" : "through wall", t, b.id, time, l, describe(hit.inTag));
         }
         // Left through a standing surface (debris inside a house stays in until an opening).
@@ -415,10 +420,7 @@ export class PassThroughMonitor {
           const l = at(hit.tOut);
           // The floor is the slab top only where the slab is: a house shifted off its
           // foundation stands partly on the bare ground (Spec 03 shift, Spec 10 slabs).
-          if ("floor" in hit.outTag) {
-            const w = { x: f.ox + l.x * f.c + l.z * f.s, y: l.y, z: f.oz - l.x * f.s + l.z * f.c };
-            if (!overSlab(b, w)) continue;
-          }
+          if ("floor" in hit.outTag && !onSlab(l)) continue;
           if (standing(b, hit.outTag, l, f.eave)) this.add("roof" in hit.outTag ? "out through roof" : "out through wall", t, b.id, time, l, describe(hit.outTag));
         }
       }

@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.13) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.14) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -388,7 +388,8 @@ In `src/config/trees.ts`, each with unit and source.
 - No soil moisture (uprooting capacity is for average mineral soil); no decay beyond the
   knot factor and MOR scatter.
 - **Uprooted trees stay hinged** (v1.2): none is carried off its root plate (violent tornadoes
-  do carry and debark trees; their own carried trunks are left out). The root plate's soil
+  do carry and debark trees; their own carried trunks are left out), but one in the way of a house
+  sliding off its foundation, which tears it loose (v1.14, Spec 04 v3.9). The root plate's soil
   isn't debris, and the plate itself isn't a collider.
 - Shed wood is split by crown area: DOD 1 and 2 shed the branch wood in the share of crown
   area they remove (no sourced split of a crown's wood by twig size).
@@ -528,6 +529,8 @@ In `src/config/trees.ts`, each with unit and source.
 
 ## Changelog
 
+- v1.14 (2026-12-22, Phase 13, BL-032): a sliding house tears an uprooted tree in its way off its hinge
+  (Spec 04 DEB-35). Approved.
 - v1.13 (2026-12-21, Phase 13 slice A): flying leaves show at any distance (TREE-17; the user never saw
   any). The storm view hid every point layer, meaning only the dust its own volume replaces: it now hides
   the dust alone. The sprite's cut-out was above its average cover, so every cluster beyond about 80 m was dropped.

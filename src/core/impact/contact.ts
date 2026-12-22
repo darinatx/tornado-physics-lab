@@ -7,8 +7,9 @@ import type { Vec3 } from "../math/vec";
 import { supportHeight } from "../debris/piece";
 import type { Piece } from "../debris/piece";
 import { floorCellUnder, floorY } from "../blocks/contact";
-import { clipEnvelope, hasEnvelope, overFloor, overSlab, slabHalf, standingFloor } from "./envelope";
+import { clipEnvelope, hasEnvelope, insideLocal, overFloor, overSlab, slabHalf, standingFloor, toLocal } from "./envelope";
 import type { ImpactTargets } from "./envelope";
+import type { Building } from "../damage/types";
 
 /** Half a piece's box extent along unit direction n (m). Box axes: X length, Y thickness, Z width. */
 export function halfExtentAlong(p: Piece, n: Vec3): number {
@@ -26,6 +27,45 @@ export function halfExtentAlong(p: Piece, n: Vec3): number {
   return 0.5 * (dx * dims[0] + dy * dims[2] + dz * dims[1]);
 }
 
+/** Would a move take a piece through a standing wall of the house (Spec 10 v0.23)? A detailed one's
+ *  is its stand-in's. */
+export function wallBetween(site: Building, from: Vec3, to: Vec3): boolean {
+  const b = site.detail ? site.standIn : site;
+  if (!b || !hasEnvelope(b)) return false;
+  const h = clipEnvelope(b, from, to);
+  return !!h && h.surface.kind !== "opening";
+}
+
+/** The shortest way out past a slab's side for a piece whose box reaches over it (its direction
+ *  and distance, m), and how far each side is; null if it doesn't reach over the slab. */
+function pastSide(b: Building, p: Piece): { x: number; z: number; d: number; over: boolean } | null {
+  const h = slabHalf(b);
+  const c = Math.cos(b.yaw);
+  const sn = Math.sin(b.yaw);
+  const dx = p.pos.x - b.x;
+  const dz = p.pos.z - b.z;
+  const lx = dx * c - dz * sn;
+  const lz = dx * sn + dz * c;
+  // Slab-local axes in the world.
+  const ax = { x: c, y: 0, z: -sn };
+  const az = { x: sn, y: 0, z: c };
+  const outX = h.x - Math.abs(lx) + halfExtentAlong(p, ax);
+  const outZ = h.z - Math.abs(lz) + halfExtentAlong(p, az);
+  // Its box doesn't reach under this slab.
+  if (outX <= 0.01 || outZ <= 0.01) return null;
+  const s = outX < outZ ? Math.sign(lx || 1) : Math.sign(lz || 1);
+  const a = outX < outZ ? ax : az;
+  return { x: s * a.x, z: s * a.z, d: Math.min(outX, outZ), over: Math.abs(lx) <= h.x && Math.abs(lz) <= h.z };
+}
+
+/** Lying across the slab's edge inside a house that is off its slab, a standing wall in the way
+ *  out: the edge props it at the slab's height (Spec 10 v0.23, IMP-29). */
+function propped(b: Building, p: Piece): boolean {
+  if (!hasEnvelope(b) || !insideLocal(b, toLocal(b, p.pos))) return false;
+  const o = pastSide(b, p);
+  return !!o && wallBetween(b, p.pos, { x: p.pos.x + o.x * (o.d + 0.01), y: p.pos.y, z: p.pos.z + o.z * (o.d + 0.01) });
+}
+
 /** Height of the ground under a piece (m): a slab top (or the upper floor over it) if its center is
  *  over one (nothing can be under a slab: pieces reach it only from above, and any found low there
  *  sit on it), else 0. */
@@ -34,7 +74,7 @@ export function floorUnder(p: Piece, targets: ImpactTargets): number {
     // A two-story home's upper floor, for what is above it (Spec 22), overhanging the slab once
     // the house has shifted.
     if (b.floor && overFloor(b, p.pos)) return standingFloor(b);
-    if (overSlab(b, p.pos)) return IMPACT.slabTop;
+    if (overSlab(b, p.pos) || (b.shift && propped(b, p))) return IMPACT.slabTop;
   }
   // A typed building's flat roof or floor, for what is above it (Spec 22): it lands, slides and
   // rests there.
@@ -57,40 +97,17 @@ export function unbury(p: Piece, targets: ImpactTargets): void {
   // thinner than 2 cm could otherwise sit with its center in the slab: Spec 10 v0.19).
   if (bottom >= top - 0.01 && p.pos.y >= top) return;
   for (const b of targets.near(p.pos.x, p.pos.z)) {
-    const h = slabHalf(b);
-    const c = Math.cos(b.yaw);
-    const sn = Math.sin(b.yaw);
-    const dx = p.pos.x - b.x;
-    const dz = p.pos.z - b.z;
-    const lx = dx * c - dz * sn;
-    const lz = dx * sn + dz * c;
-    // Slab-local axes in the world.
-    const ax = { x: c, y: 0, z: -sn };
-    const az = { x: sn, y: 0, z: c };
-    const outX = h.x - Math.abs(lx) + halfExtentAlong(p, ax);
-    const outZ = h.z - Math.abs(lz) + halfExtentAlong(p, az);
-    // Its box doesn't reach under this slab.
-    if (outX <= 0.01 || outZ <= 0.01) continue;
-    const centerOver = Math.abs(lx) <= h.x && Math.abs(lz) <= h.z;
+    const n = pastSide(b, p);
+    if (!n) continue;
     const up = top - bottom;
     // Center over the slab: onto the top if that's shortest. Center off it: out past the side
-    // (it can't hang half on the slab and half in the air).
-    if (centerOver && up <= outX && up <= outZ) {
-      p.pos.y += up;
+    // (it can't hang half on the slab and half in the air). Never through a standing wall of the
+    // house: up, then, propped on the slab's edge if need be (Spec 10 v0.23).
+    const d = n.d + 0.01;
+    if ((n.over && up <= n.d) || wallBetween(b, p.pos, { x: p.pos.x + n.x * d, y: p.pos.y, z: p.pos.z + n.z * d })) {
+      p.pos.y += Math.max(up, 0);
       if (p.vel.y < 0) p.vel.y = 0;
     } else {
-      const n = outX < outZ ? { x: Math.sign(lx || 1) * ax.x, z: Math.sign(lx || 1) * ax.z } : { x: Math.sign(lz || 1) * az.x, z: Math.sign(lz || 1) * az.z };
-      const d = Math.min(outX, outZ) + 0.01;
-      // Not out through a wall of the house itself, shifted off its slab: up onto the slab. (For
-      // two-story homes, Spec 22; a one-story house's rule is Spec 10 v0.3's, unchanged.)
-      if (b.floor && b.shift && hasEnvelope(b)) {
-        const h = clipEnvelope(b, p.pos, { x: p.pos.x + n.x * d, y: p.pos.y, z: p.pos.z + n.z * d });
-        if (h && h.surface.kind !== "opening") {
-          p.pos.y += Math.max(up, 0);
-          if (p.vel.y < 0) p.vel.y = 0;
-          return;
-        }
-      }
       p.pos.x += n.x * d;
       p.pos.z += n.z * d;
       const vn = p.vel.x * n.x + p.vel.z * n.z;

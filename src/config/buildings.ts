@@ -220,6 +220,15 @@ export const CLASS_FACTORS: Record<ConstructionClass, Partial<Record<Part, numbe
 };
 
 /** Layout geometry (m). */
+/** A house whose anchorage fails slides off its foundation (Spec 03 v2.16, DOD 5). */
+export const SLIDE = {
+  /** How far (m) (estimate: photographed houses lie from a foot or two to a few metres off). */
+  distance: 2,
+  /** How long it takes (s): 3.6 m/s², speeding up, then slowing down. Wind at the anchorage's capacity
+   *  (1.6 kPa on some 42 m² of wall, 70 kN) less friction on a 15–20 t frame gives 3–4 m/s². */
+  time: 1.5,
+} as const;
+
 export const LAYOUT = {
   panelTarget: 4,
   windowShare: 0.6,

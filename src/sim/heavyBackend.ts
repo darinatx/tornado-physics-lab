@@ -10,8 +10,7 @@ import { HeavyEngine } from "./heavyEngine";
 import type { HeavyResult, HeavyStep } from "./heavyEngine";
 import type { Vec3 } from "../core/math/vec";
 import { atFloor, lyingOnSlab } from "../core/impact/envelope";
-import { shiftedTo } from "../core/debris/field";
-import { ALL_PARTS } from "../core/blocks/contact";
+import { ALL_PARTS, blockShiftCarries } from "../core/blocks/contact";
 
 /**
  * Sweeps the engine hasn't caught up with (Spec 04 v2.3, DEB-28): the engine carries off what
@@ -51,44 +50,45 @@ export interface LagBody {
 }
 
 /**
- * Shifts the engine hasn't caught up with (Spec 04 v2.15, DEB-35): a house that shifts off its
- * foundation (or a mobile home off its piers) carries the bodies on and against it the step the engine learns of it, but the
- * sim sees the shift at once and the engine's poses arrive HEAVY.lagSteps steps late. Until
- * then the sim's own copies follow the engine's rule by geometry (`shiftCarries`), in the sim
- * now and in each pose computed before the engine saw the shift.
+ * Mobile homes' slides off their piers (Spec 22 v1.7) that the engine hasn't caught up with: the home
+ * carries the bodies on and against it the step the engine learns of it, but the sim sees the slide
+ * at once and the engine's poses arrive HEAVY.lagSteps steps late. Until then the sim's own copies
+ * follow the engine's rule by geometry (`blockShiftCarries`), in the sim now and in each pose
+ * computed before the engine saw the slide. (A house slides on the engine's clock, Spec 04 v3.9.)
  */
 export class LagShifts {
-  private list: { before: Building | BlockBuilding; after: Building | BlockBuilding; dx: number; dz: number; n: number }[] = [];
-  /** `house` shifted from `prev` (null: on its foundation): the engine learns of it in step `n`. */
-  sent(house: Building | BlockBuilding, prev: { x: number; z: number } | null, n: number): void {
-    const dx = (house.shift?.x ?? 0) - (prev?.x ?? 0);
-    const dz = (house.shift?.z ?? 0) - (prev?.z ?? 0);
+  private list: { before: BlockBuilding; after: BlockBuilding; dx: number; dz: number; n: number }[] = [];
+  /** `home` slid from `prev` (null: on its piers): the engine learns of it in step `n`. The sim's
+   *  `bodies` it carries go along now. */
+  slid(home: BlockBuilding, prev: { x: number; z: number } | null, n: number, bodies: Iterable<LagBody>): void {
+    const dx = (home.shift?.x ?? 0) - (prev?.x ?? 0);
+    const dz = (home.shift?.z ?? 0) - (prev?.z ?? 0);
     if (dx === 0 && dz === 0) return;
-    this.list.push({ before: { ...house, shift: prev } as Building, after: { ...house, shift: house.shift ? { ...house.shift } : null } as Building, dx, dz, n });
+    this.list.push({ before: { ...home, shift: prev }, after: { ...home, shift: home.shift ? { ...home.shift } : null }, dx, dz, n });
+    // (By this slide alone: others in the same step have moved theirs.)
+    for (const p of bodies) this.move(p, this.list.length - 1);
   }
   /** Move a body (as the engine posed it in step `n`) with every shift the engine hadn't seen. */
   carry(p: LagBody, n: number): void {
-    if (!this.list.length) return;
+    for (let i = 0; i < this.list.length; i++) if (this.list[i]!.n > n) this.move(p, i);
+  }
+  /** Move a body with slide `i`, if that home carries it. */
+  private move(p: LagBody, i: number): void {
+    const s = this.list[i]!;
     const half = [p.def.dims[0]! / 2, p.def.dims[1]! / 2, p.def.dims[2]! / 2];
-    // (cost, Phase 11 profiling) `shiftCarries` needs the piece within its reach (sum of
+    // (cost, Phase 11 profiling) `blockShiftCarries` needs the piece within its reach (sum of
     // half-extents) of the walls' footprint before or after: outside a circle round both, it
     // can't carry. Exact, so the same pieces move.
     const reach = half[0]! + half[1]! + half[2]!;
-    for (const s of this.list) {
-      if (s.n <= n) continue;
-      const R = Math.hypot(s.before.width / 2 + reach, s.before.depth / 2 + reach);
-      const bx = s.before.x + (s.before.shift?.x ?? 0);
-      const bz = s.before.z + (s.before.shift?.z ?? 0);
-      const ax = s.after.x + (s.after.shift?.x ?? 0);
-      const az = s.after.z + (s.after.shift?.z ?? 0);
-      if ((p.pos.x - bx) ** 2 + (p.pos.z - bz) ** 2 > R * R && (p.pos.x - ax) ** 2 + (p.pos.z - az) ** 2 > R * R) continue;
-      const at = shiftedTo(s.before, s.after, p.pos, p.q, half, s.dx, s.dz, Math.max(...p.def.dims), Math.min(...half));
-      if (at) {
-        p.pos.x = at.x;
-        p.pos.y = at.y;
-        p.pos.z = at.z;
-      }
-    }
+    const R = Math.hypot(s.before.width / 2 + reach, s.before.depth / 2 + reach);
+    const bx = s.before.x + (s.before.shift?.x ?? 0);
+    const bz = s.before.z + (s.before.shift?.z ?? 0);
+    const ax = s.after.x + (s.after.shift?.x ?? 0);
+    const az = s.after.z + (s.after.shift?.z ?? 0);
+    if ((p.pos.x - bx) ** 2 + (p.pos.z - bz) ** 2 > R * R && (p.pos.x - ax) ** 2 + (p.pos.z - az) ** 2 > R * R) return;
+    if (!blockShiftCarries(s.before, s.after, p.pos, p.q, half)) return;
+    p.pos.x += s.dx;
+    p.pos.z += s.dz;
   }
   /** Results through step `n` are applied: the engine moved what it carries by then. */
   applied(n: number): void {

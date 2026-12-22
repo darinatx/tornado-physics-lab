@@ -15,6 +15,7 @@ import type { BlockBuilding, BlockFailure } from "../../src/core/blocks/types";
 import { DebrisField } from "../../src/core/debris/field";
 import type { Piece } from "../../src/core/debris/piece";
 import { createRng } from "../../src/sim/rng";
+import { LagShifts } from "../../src/sim/heavyBackend";
 import { HeavyDebris } from "../../src/sim/heavyDebris";
 import { createSim } from "../../src/sim/loop";
 import { mixedTownPlan } from "../../src/sim/mixedTown";
@@ -565,6 +566,54 @@ describe("Spec 22 — debris and typed buildings", () => {
       }
     expect(on).toBeGreaterThan(50);
     expect(pushed).toBeGreaterThan(20);
+  });
+
+  test("BLDG-26: during the engine's lag a sliding unit takes the sim's own copies of the bodies it would enclose or that lie on its roof, and no others", () => {
+    const b = make("singleWide", 1, 0);
+    const lag = new LagShifts();
+    const box = (x: number, y: number, z: number) => ({ pos: blockToWorld(b, x, y, z), q: [0, 0, 0, 1], def: { dims: [0.4, 0.4, 0.4] } });
+    const beside = box(0, 1.2, b.depth / 2 + 0.5);
+    const onRoof = box(0, b.height + 0.2, 0);
+    const clear = box(0, 0.2, b.depth / 2 + 6);
+    // It slides 1.2 m toward the first; the engine learns of it in step 20.
+    const along = blockToWorld(b, 0, 0, 1);
+    b.shift = { x: 1.2 * (along.x - b.x), z: 1.2 * (along.z - b.z) };
+    lag.slid(b, null, 20, []);
+    const moved = (p: ReturnType<typeof box>, n: number) => {
+      const q = { ...p, pos: { ...p.pos } };
+      lag.carry(q, n);
+      return Math.hypot(q.pos.x - p.pos.x, q.pos.z - p.pos.z);
+    };
+    // A result from before step 20: what it would enclose or carry goes along.
+    expect(moved(beside, 15)).toBeCloseTo(1.2);
+    expect(moved(onRoof, 15)).toBeCloseTo(1.2);
+    expect(moved(clear, 15)).toBe(0);
+    // From step 20 on the engine moved them itself.
+    expect(moved(beside, 20)).toBe(0);
+    lag.applied(20);
+    expect(moved(beside, 15)).toBe(0);
+  });
+
+  test("BLDG-26: when several mobile homes slide in the same step, what lies on one goes along once", () => {
+    const b = make("singleWide", 1, 0);
+    // Three more, end to end with it across a lane: far enough to have nothing to do with it.
+    const homes = [b, ...[1, 2, 3].map((k) => ({ ...make("singleWide", 1, 0), id: b.id + k, x: b.x + 40 * k }))];
+    const lag = new LagShifts();
+    const box = (h: typeof b) => ({ pos: blockToWorld(h, 0, h.height + 0.2, 0), q: [0, 0, 0, 1], def: { dims: [0.4, 0.4, 0.4] } });
+    const on = homes.map(box);
+    const from = on.map((p) => ({ ...p.pos }));
+    for (const h of homes) {
+      h.shift = { x: 0, z: 1.2 };
+      lag.slid(h, null, 20, on);
+    }
+    on.forEach((p, i) => expect(Math.hypot(p.pos.x - from[i]!.x, p.pos.z - from[i]!.z)).toBeCloseTo(1.2));
+    // The engine's poses from before the slide are moved once too.
+    for (const h of homes) {
+      const p = { ...box({ ...h, shift: null }) };
+      const at = { ...p.pos };
+      lag.carry(p, 15);
+      expect(Math.hypot(p.pos.x - at.x, p.pos.z - at.z)).toBeCloseTo(1.2);
+    }
   });
 
   test("BLDG-26: heavy bodies too: pushed ahead of a sliding unit, carried on its roof, falling when it rolls away", () => {

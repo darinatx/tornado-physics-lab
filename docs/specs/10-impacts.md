@@ -1,6 +1,6 @@
 # Spec 10 — Debris Impacts
 
-Status: Approved (v0.22) — Phase 6 slice A (impact physics and component houses) and the first
+Status: Approved (v0.23) — Phase 6 slice A (impact physics and component houses) and the first
 part of slice B (detail-zone pieces hit the houses around them). The rest of slice B is outlined
 at the end.
 
@@ -79,7 +79,9 @@ tips over; lying flat, half of it would be inside the slab's overhang).
 Nothing stays inside a slab: a piece whose box ends a step overlapping one (after a bounce at
 a wall's base, tumbling, or spawning) is pushed out the shortest way, up onto the top or out
 past the nearest side, and loses its speed into the slab; a piece whose center is off the slab
-always goes out past the side (it can't hang half on the slab). A box within 1 cm of the top
+always goes out past the side (it can't hang half on the slab). Neither goes out through a standing wall
+of the house (v0.23): it goes up instead, and in a house shifted off its slab the slab's height is its
+floor while it lies across the slab's edge inside the walls. A box within 1 cm of the top
 counts as resting on it, but a center below the top never does (v0.19: a sheet thinner than
 2 cm landing fast from beside the slab ended with its center just inside it). This is checked after the
 piece has moved, bounced and snagged. A piece that snags while sliding on a slab is laid flat
@@ -421,6 +423,10 @@ Values live in `src/config/impacts.ts`.
 - **IMP-27**: A piece sliding off a slab's edge falls from it (v0.19): it is never set down on
   the ground beyond the edge in the step it leaves, even where every slide snags, and inside a
   house shifted off its slab its path doesn't cross the floor.
+- **IMP-29** *(v0.23)*: The slab never puts a piece out through a standing wall of its house: one lying
+  across the slab's edge inside a shifted house, or that runs into the slab's side, comes to rest at the
+  slab's height; with that wall down it goes out past the side. In a house on its slab, a long piece against
+  a wall from inside, dipping into the slab, goes up.
 - **IMP-28**: A piece that lands on a slab at a wall's foot in the step it reaches the wall
   stops at the wall, from outside or inside, though the landing took its speed into the wall
   (v0.19).
@@ -511,6 +517,10 @@ n + lead, which they are certain to have reached):
 
 ## Changelog
 
+- v0.23 (2026-12-22, Phase 13, BL-032): the rule for a piece across the slab's edge inside a shifted
+  two-story home holds for every house, shifted or not, for pieces stopped by the slab's side too, and gives
+  it a floor to rest on (IMP-29). A moving wall hits a piece at the speed between them (Spec 04 v3.9). The
+  pass-through checker allows its 2 cm at the slab's top edge too, as it does everywhere else. Approved.
 - v0.22 (2026-12-22, Phase 13 slice B): two-story homes (Spec 22): walls by story, and the upper floor as
   a surface that bounces pieces, holds what lands on it and drops it when it falls. For these homes a
   piece overlapping the slab inside a shifted house goes up onto it, not out through the standing wall, and

@@ -51,6 +51,9 @@ export interface Piece {
   /** A heavy piece moving as a rigid body in the heavy-debris world (Spec 04 v2.0): the point
    *  model leaves it alone while set. */
   rigid?: boolean;
+  /** The sliding house (id) it goes along with (Spec 04 v3.9): pushed by a wall, stuck in one or on
+   *  the upper floor. */
+  riding?: number;
   /** Retired from the heavy-debris world: the field moves it to the permanent debris field. */
   settleNow?: boolean;
   /** Carried off with a swept slab it lay on (Spec 04 v2.3): hidden, counted as swept mass. */

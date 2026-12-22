@@ -14,6 +14,7 @@ import { DebrisField } from "../../src/core/debris/field";
 import type { Piece } from "../../src/core/debris/piece";
 import { clipEnvelope, eaveY, insideLocal, slabHalf, surfaceAt, toLocal } from "../../src/core/impact/envelope";
 import { supportHeight } from "../../src/core/debris/piece";
+import { unbury } from "../../src/core/impact/contact";
 import { applyImpacts, glassThreshold, impulseForce, resolveImpact } from "../../src/core/impact/impact";
 import type { Missile } from "../../src/core/impact/impact";
 import { createRng } from "../../src/sim/rng";
@@ -421,6 +422,46 @@ describe("Spec 10 — debris impacts", () => {
     // It ends on the ground beyond the edge.
     expect(p.pos.x).toBeGreaterThan(h.x);
     expect(p.pos.y - supportHeight(p)).toBeLessThan(0.01);
+  });
+  test("IMP-29: inside a house shifted off its slab, a piece lying across the slab's edge, or that runs into its side, rests at the slab's height instead of going out through the wall; with the wall down it goes out", () => {
+    for (const down of [false, true])
+      for (const runs of [false, true]) {
+        const b = exactHouse();
+        b.shift = { x: 0.9, z: 0 };
+        const h = slabHalf(b);
+        if (down) b.panels.forEach((p) => p.face === 0 && (p.failed = rec("wallPanel")));
+        // A 3.8 m strip along X, in the 0.6 m between the slab's edge and the wall shifted past it.
+        const p = piece("siding", { x: h.x + 0.3, y: runs ? 0.1 : IMPACT.slabTop - 0.05, z: 0 }, { x: runs ? -4 : 0, y: 0, z: 0 });
+        expect(p.def.dims[0]).toBeGreaterThan(2);
+        const f = fieldWith(b, p);
+        const mon = new PassThroughMonitor([b]);
+        for (let i = 0; i < 120; i++) {
+          f.step(1 / 60, still, "open", false, i / 60, Infinity, targets(b));
+          mon.observe((i + 1) / 60, [{ key: "p", source: "debris", label: p.def.label, pos: { ...p.pos } }]);
+        }
+        const what = `${down ? "wall down" : "wall up"}, ${runs ? "running" : "lying"}`;
+        expect(mon.violations, what).toEqual([]);
+        const inside = p.pos.x < b.width / 2 + b.shift.x;
+        expect(inside, what).toBe(!down);
+        expect(p.pos.y - supportHeight(p), what).toBeCloseTo(down ? 0 : IMPACT.slabTop, 2);
+      }
+  });
+  test("IMP-29: in a house on its slab, a long piece against a wall from inside that dips into the slab goes up, not out through the wall, until the wall is down", () => {
+    const b = exactHouse();
+    // A strip standing on end 5 cm inside the front wall, its foot 0.9 m below the slab's top (as a
+    // bounce off the roof's underside can leave it): the way out past the slab's side is the shorter.
+    const s = Math.SQRT1_2;
+    const p = piece("siding", { x: 1, y: 1.3, z: b.depth / 2 - 0.05 }, { x: 0, y: -2, z: 5 }, { q: [0, 0, s, s] });
+    expect(p.pos.y - supportHeight(p)).toBeLessThan(IMPACT.slabTop - 0.8);
+    unbury(p, targets(b));
+    expect(p.pos.z).toBeLessThan(b.depth / 2);
+    expect(p.pos.y - supportHeight(p)).toBeCloseTo(IMPACT.slabTop, 6);
+    expect(p.vel.y).toBe(0);
+    // With that wall down, out past the side.
+    b.panels.forEach((q) => q.face === 1 && (q.failed = rec("wallPanel")));
+    p.pos = { x: 1, y: 1.3, z: b.depth / 2 - 0.05 };
+    unbury(p, targets(b));
+    expect(p.pos.z).toBeGreaterThan(slabHalf(b).z);
   });
   test("IMP-28: a piece that lands at a wall's foot in the step it reaches the wall stops at the wall, though the landing took its speed into it", () => {
     for (const inside of [false, true]) {

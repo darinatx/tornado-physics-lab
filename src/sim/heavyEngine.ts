@@ -4,6 +4,7 @@
  * worker it gets the same messages in the same order, so its results are the same.
  */
 import type { DebrisKindDef } from "../config/debris";
+import { slideAt } from "../core/damage/slide";
 import type { Building } from "../core/damage/types";
 import type { Piece } from "../core/debris/piece";
 import type { Vec3 } from "../core/math/vec";
@@ -73,6 +74,8 @@ export interface HeavyResult {
   hits: TownHit[];
   /** Pieces (keys) that spilled their goods this step (Spec 14 v1.4), in order. */
   spills: number[];
+  /** Trees (keys) torn off their hinges this step (Spec 04 v3.9). */
+  torn: number[];
   /** Wall time of the step (ms; not part of the results). */
   ms: number;
 }
@@ -113,7 +116,14 @@ export class HeavyEngine {
     for (const st of msg.town) {
       const c = this.copies[st.index]!;
       const was = !!c.sweep.failed;
+      const { slide } = c;
       townCopy(c, st, c);
+      // Its slide goes by the engine's own steps from when it learned of it (Spec 04 v3.9).
+      if (st.slide) {
+        c.slide = slide ?? { ...st.slide, wait: 0 };
+        c.shift = slideAt(c.slide, c.slide.steps, this.debris.dt);
+        if (!slide) this.debris.slides(c);
+      }
       c.rev++;
       if (!was && c.sweep.failed) swept.push(st.index);
     }
@@ -148,7 +158,8 @@ export class HeavyEngine {
     }
     const hits = this.debris.hits.splice(0);
     const spills = this.debris.spills.splice(0).map((p) => p.id);
-    return { n: msg.n, poses: new Float32Array(out), hits, spills, ms: performance.now() - t0 };
+    const torn = this.debris.torn.splice(0).map((p) => p.id);
+    return { n: msg.n, poses: new Float32Array(out), hits, spills, torn, ms: performance.now() - t0 };
   }
 
   dispose(): void {

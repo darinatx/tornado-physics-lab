@@ -1,6 +1,7 @@
 import type { Extras } from "./extras";
 import type { ConstructionClass, Part } from "../../config/buildings";
 import type { Vec2, Vec3 } from "../math/vec";
+import type { HouseSlide } from "./slide";
 
 /** Geometry and identity of a house, before components are laid out. */
 export interface HouseSpec {
@@ -198,8 +199,12 @@ export interface Building extends HouseSpec {
   closestEdge: number;
   /** Current degree of damage (0–10). */
   dod: number;
-  /** Offset after shifting off the foundation (m). */
+  /** Offset from the foundation (m), once it slides off it. */
   shift: Vec2 | null;
+  /** Its slide off the foundation (Spec 04 v3.9), under way or done. */
+  slide: HouseSlide | null;
+  /** While it slides: how far it moved this step (m), and the step (s). */
+  moving: { x: number; z: number; dt: number } | null;
   /** Increases whenever this house's damage changes (for rendering). */
   rev: number;
   /** Cached world-space outward face normals (yaw is fixed). */

@@ -45,6 +45,8 @@ import type { TreeRoute } from "./treeDebris";
 import type { HeavyResult, HeavyTake } from "./heavyEngine";
 import type { Piece } from "../core/debris/piece";
 import type { HandOff, OpenedBox, TownHit } from "./structureWorld";
+import { slideLead, stepSlide } from "../core/damage/slide";
+import type { Building } from "../core/damage/types";
 import { failedHouseKeys, surfaceAt, toLocal } from "../core/impact/envelope";
 import type { PlaneId } from "../core/impact/envelope";
 import { resolveImpact } from "../core/impact/impact";
@@ -188,10 +190,12 @@ export function createSim(
   const floorsDown = lagFloors();
   /** The same for typed buildings' parts that failed (Spec 22 v1.3). */
   const lagBlocks = new LagBlocks();
-  /** Shifts off the foundation the engine hasn't caught up with (Spec 04 v2.15), and each
-   *  house's shift as last seen. */
+  /** Mobile homes' slides the engine hasn't caught up with (Spec 22 v1.7). */
   const lagShifts = new LagShifts();
-  let shiftSeen: ({ x: number; z: number } | null)[] = [];
+  /** Houses sliding off their foundations (Spec 04 v3.9), and the heavy pieces torn off them that go
+   *  along until the engine's first pose of them arrives, by their keys. */
+  const sliding = new Set<Building>();
+  const torn = new Map<number, Building>();
   let heavySwept: boolean[] = [];
   const attachHeavy = () => {
     debris.heavy = {
@@ -209,7 +213,20 @@ export function createSim(
         }
         const key = heavyKey++;
         heavyPieces.set(key, p);
-        heavyTakes.push({ key, label: p.def.label, dims: [p.def.dims[0], p.def.dims[1], p.def.dims[2]], mass: p.def.mass, pos: { ...p.pos }, q: [p.q[0], p.q[1], p.q[2], p.q[3]], vel: { ...p.vel }, ...(p.angVel ? { angVel: { ...p.angVel } } : {}), source: indexById.get(b.id) ?? -1, time, ...(p.goods ? { goods: p.goods } : {}), ...(p.tree ? { tree: p.tree } : {}), ...(p.def.bulky ? { bulky: true } : {}) });
+        // Off a sliding house (Spec 04 v3.9): where the engine has the house now, at its speed.
+        const pos = { ...p.pos };
+        const vel = { ...p.vel };
+        if (sliding.has(b)) {
+          const lead = slideLead(b, HEAVY.lagSteps, heavyDt);
+          pos.x += lead.x;
+          pos.z += lead.z;
+          if (b.moving) {
+            vel.x += b.moving.x / b.moving.dt;
+            vel.z += b.moving.z / b.moving.dt;
+          }
+          torn.set(key, b);
+        }
+        heavyTakes.push({ key, label: p.def.label, dims: [p.def.dims[0], p.def.dims[1], p.def.dims[2]], mass: p.def.mass, pos, q: [p.q[0], p.q[1], p.q[2], p.q[3]], vel, ...(p.angVel ? { angVel: { ...p.angVel } } : {}), source: indexById.get(b.id) ?? -1, time, ...(p.goods ? { goods: p.goods } : {}), ...(p.tree ? { tree: p.tree } : {}), ...(p.def.bulky ? { bulky: true } : {}) });
         p.resting = false;
         p.grounded = false;
       },
@@ -217,6 +234,7 @@ export function createSim(
         for (const [key, q] of heavyPieces)
           if (q === p) {
             heavyPieces.delete(key);
+            torn.delete(key);
             const i = heavyTakes.findIndex((t) => t.key === key);
             if (i >= 0) heavyTakes.splice(i, 1);
             else heavyDrops.push(key);
@@ -247,7 +265,8 @@ export function createSim(
     if (!heavy) return;
     const town: TownState[] = [];
     world.buildings.forEach((b, i) => {
-      const k = revKey(b);
+      // (Not each step of its slide: the engine moves it by itself.)
+      const k = revKey(b) - (b.detail ? 0 : (b.slide?.steps ?? 0));
       if (heavySent[i] !== k) {
         heavySent[i] = k;
         const st = townState(i, b);
@@ -264,6 +283,31 @@ export function createSim(
     heavyDrops = [];
   }
 
+  /** One debris step of the houses sliding off their foundations (Spec 04 v3.9): each is now where it
+   *  was at the end of the engine step whose results are applied next. */
+  function slideHouses(time: number): void {
+    for (const b of sliding) {
+      if (!stepSlide(b, heavyDt)) {
+        endSlide(b, time);
+        continue;
+      }
+      if (!b.moving) continue;
+      b.rev++;
+      debris.stepSlide(b);
+      for (const [key, from] of torn) {
+        const p = from === b && heavyPieces.get(key);
+        if (!p) continue;
+        p.pos.x += b.moving.x;
+        p.pos.z += b.moving.z;
+      }
+    }
+  }
+  function endSlide(b: Building, time: number): void {
+    sliding.delete(b);
+    b.moving = null;
+    debris.endSlide(b, time);
+  }
+
   /** Apply the heavy-debris results up to step `cutoff`, in step order. */
   function applyHeavy(cutoff: number): void {
     if (!heavy) return;
@@ -274,10 +318,18 @@ export function createSim(
     for (const r of heavyResults.splice(0, k)) {
       // (Looked up first: a piece that spilled may also retire in this step.)
       const spilled = r.spills.map((key) => heavyPieces.get(key));
+      // Torn off its hinge: it goes back to the heavy world loose, if it does (Spec 04 v3.9).
+      for (const key of r.torn) {
+        const p = heavyPieces.get(key);
+        if (!p?.tree) continue;
+        p.tree = { ...p.tree };
+        delete p.tree.hinge;
+      }
       const P = r.poses;
       for (let o = 0; o < P.length; o += HEAVY_STRIDE) {
         const p = heavyPieces.get(P[o]!);
         if (!p) continue;
+        torn.delete(P[o]!);
         p.pos.x = P[o + 1]!;
         p.pos.y = P[o + 2]!;
         p.pos.z = P[o + 3]!;
@@ -317,7 +369,9 @@ export function createSim(
           heavyPieces.delete(P[o]!);
           // Retired before the engine learned its slab was swept: back to the wind (v2.4).
           const on = st === HEAVY_STATE.retired ? (lagSweeps.catches(p.pos, r.n) ?? floorsDown.catches(p.pos, r.n)) : null;
-          if (on) debris.retake(p, on, curr.time);
+          // Or before it learned of a house now sliding at it (v3.9).
+          const at = st === HEAVY_STATE.retired && sliding.size ? debris.slidingAt(p) : null;
+          if (on || at) debris.retake(p, (on ?? at)!, curr.time);
           else if (st === HEAVY_STATE.retired && lagBlocks.size) {
             // Or on a part of a typed building or a house that has failed since (Spec 22 v1.3, Spec 04 v3.8).
             const parts = [...debris.blockParts(p, world.blocksNear?.(p.pos.x, p.pos.z) ?? []), ...debris.houseParts(p, world.near(p.pos.x, p.pos.z))];
@@ -529,6 +583,9 @@ export function createSim(
     const town = townChanges();
     const enter = ops.enter.map((i) => {
       const b = world.buildings[i]!;
+      // (It enters where it stood: Spec 09. A slide under way ends.)
+      if (sliding.has(b)) endSlide(b, pre.time);
+      b.slide = null;
       b.detail = true;
       b.rev++;
       const framing = buildFraming(b);
@@ -564,7 +621,7 @@ export function createSim(
    */
   const sentRev = new Map<number, number>();
   /** A house's state version: its revision, or (detailed) minus its stand-in's revision. */
-  const revKey = (b: import("../core/damage/types").Building) => (b.detail && b.standIn ? -1 - b.standIn.rev : b.rev);
+  const revKey = (b: Building) => (b.detail && b.standIn ? -1 - b.standIn.rev : b.rev);
   function townChanges(): TownState[] {
     if (!focus) return [];
     const out: TownState[] = [];
@@ -804,31 +861,22 @@ export function createSim(
       world.update(dt * DAMAGE_STEP_INTERVAL, pre.tornado, pre.terrain, pre.time, (b, rec) => {
         if (heavy && rec.part === "floor") floorsDown.sent(b, heavyN);
         if (heavy) for (const key of failedHouseKeys(b, rec.part, rec.index)) lagBlocks.sent(b.id, key, heavyN);
+        // Off its foundation (Spec 04 v3.9): it slides from now in the engine, and here as the
+        // engine's results for each step arrive.
+        if (rec.part === "anchorage" && b.slide) {
+          b.slide.wait = HEAVY.lagSteps;
+          sliding.add(b);
+          debris.startSlide(b, rec.time);
+        }
         debris.spawnFrom(b, rec);
       }, (b, rec) => {
         const key = heavy && failedPartKey(b, rec.part, rec.index);
         if (key) lagBlocks.sent(b.id, key, heavyN);
         if (rec.part === "slide") {
           debris.shiftBuilding(b, null, rec.time);
-          if (heavy) {
-            lagShifts.sent(b, null, heavyN);
-            for (const p of heavyPieces.values()) lagShifts.carry(p, heavyN - 1);
-          }
+          if (heavy) lagShifts.slid(b, null, heavyN, heavyPieces.values());
         }
         debris.spawnFromBlock(b, rec);
-      });
-      // Houses that shifted off their foundation carry what lies on and against them (Spec 04
-      // v2.15, DEB-35): the debris field's pieces now, the heavy world's when it learns of it
-      // (and the sim's copies of its bodies until then).
-      world.buildings.forEach((b, i) => {
-        const was = shiftSeen[i] ?? null;
-        if (b.detail || ((b.shift?.x ?? 0) === (was?.x ?? 0) && (b.shift?.z ?? 0) === (was?.z ?? 0))) return;
-        shiftSeen[i] = b.shift ? { ...b.shift } : null;
-        debris.shiftBuilding(b, was, pre.time);
-        if (heavy) {
-          lagShifts.sent(b, was, heavyN);
-          for (const p of heavyPieces.values()) lagShifts.carry(p, heavyN - 1);
-        }
       });
       // Trees after the houses (Spec 15), the same step and wind; what they shed and drop goes
       // to the debris field (v1.2).
@@ -887,9 +935,10 @@ export function createSim(
       if (heavy) {
         const th = T ? performance.now() : 0;
         heavyStep(pre);
+        if (sliding.size) slideHouses(pre.time);
         applyHeavy(heavyN - 1 - HEAVY.lagSteps);
         if (T) T.heavy += performance.now() - th;
-      }
+      } else if (sliding.size) slideHouses(pre.time);
       const td = T ? performance.now() : 0;
       debris.step(dt * DEBRIS.stepInterval, pre.tornado, pre.terrain, damageStep, pre.time, pre.cloudBase, world);
       // Spec 04 v3.0: the aloft pool, every 0.1 s, to the end of this debris step
@@ -937,7 +986,8 @@ export function createSim(
     floorsDown.clear();
     lagBlocks.clear();
     lagShifts.clear();
-    shiftSeen = world.buildings.map((b) => (b.shift ? { ...b.shift } : null));
+    sliding.clear();
+    torn.clear();
     attachHeavy();
     indexById = new Map([...world.buildings, ...world.blocks].map((b, i) => [b.id, i]));
     debris.onImpact = (b, q, p) => {

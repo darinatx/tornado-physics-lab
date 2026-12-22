@@ -31,10 +31,11 @@ down in rows, and parked vehicles slide, tip and fly.
 - **Weak tornadoes** (2026-12-22): EF0–EF2 stay at full strength longer by default, so they start outside
   the town and cross it (Spec 07 v1.29, decision 7).
 - **BL-080** (2026-12-22): fix.
+- **BL-032** (2026-12-22): fix next, on this branch.
 
 ## Specs touched
 
-- [22 — Building types](../specs/22-building-types.md) v1.9: new (BLDG-01 to BLDG-26)
+- [22 — Building types](../specs/22-building-types.md) v1.10: new (BLDG-01 to BLDG-26)
 - [23 — Power poles and vehicles](../specs/23-poles-and-vehicles.md) v0.1: new, draft (UTIL-01 to
   UTIL-04, VEH-01 to VEH-05)
 - [05 — City](../specs/05-city.md) v1.6: the mixed town (CITY-05 to CITY-10), its streets, curbs,
@@ -42,6 +43,7 @@ down in rows, and parked vehicles slide, tip and fly.
 - Two-story homes: [03 — Damage](../specs/03-damage.md) v2.15,
   [09 — Structural mechanics](../specs/09-structure.md) v0.25,
   [10 — Debris impacts](../specs/10-impacts.md) v0.22
+- BL-032: 03 v2.16, [04 — Debris](../specs/04-debris.md) v3.9 (DEB-35, DEB-50), 10 v0.23 (IMP-29), 15 v1.14
 - [13 — Structure lab](../specs/13-structure-lab.md) v1.4 (LAB-22)
 - [06 — Rendering](../specs/06-rendering.md) v1.40 (REND-34, REND-35),
   [15 — Trees](../specs/15-trees.md) v1.12, [17 — Terrain](../specs/17-terrain.md) v1.7 (TERR-29),
@@ -312,12 +314,36 @@ untouched to wrecked.
   9.17 ms/step (+4%; heavy pieces +8%), detail-core 22.49 vs 24.46 (−8%, noise). Both fingerprints change, as
   expected; the saved baseline stays, since no slowdown needed accepting. Over budget as before the change:
   ef4-town's sim (5.71 of 4 ms), detail-core's sim (4.65 of 4) and detail zone (15.65 of 4).
+- *BL-032, debris through houses that shift off their foundations,* is fixed (Specs 03 v2.16, 04 v3.9, 10 v0.23,
+  15 v1.14). The 7 crossings above had three causes. Four came of the house jumping 2 m in one step while the
+  heavy-debris engine runs 8 steps behind the sim: each had the house in a different place. It now slides, 2 m in
+  1.5 s, on one clock for both, and pushes or carries what it meets. Two were pieces lying across the slab's
+  edge inside a shifted house, put out sideways through its wall; they now go up onto the slab. One was a
+  ground snag that set a body back 12 m along its path, into a slab.
+  Three faults turned up in the repeats and are fixed: a tree still on its root hinge, pushed by a sliding house,
+  was thrown at 10⁵ m/s and hung the engine (seed 7), so the house now tears it loose; a gutter stuck low in
+  a wall was carried into the slab (seed 18). The third was slice B's own: when several mobile homes slid in the
+  same step, a roof section on one was moved once for each, 4.8 m instead of 1.2 m, through a wall (Spec 22 v1.10).
+  *Pass-through after it:* none in seeds 1–24 of the 20 s town pass (cap 3,000), seeds 1–8 of a violent pass over
+  the mobile home park (20 s, 90–98 homes each, mass balanced), or a 12 s detail-zone pass (seed 3). The park and
+  detail runs came after the mobile-home fix, the 24 town runs just before it (that town has no mobile homes).
+  Six more town seeds (25–30) gave two crossings of another kind, both treetops at houses on their foundations:
+  one speared a gable at 29 m/s and stopped 0.5 m inside, one pressed 2.7 cm through a roof for a step. Logged as
+  BL-081.
+  Nothing hanging in three violent passes; nothing faster than 150 m/s in three more town passes. In the app, the
+  EF4 over the mixed town: a two-story home slid 2 m off its slab in 1.6 s, watched frame by frame.
+  *Validation:* IMP-17, IMP-19, HSE-12 and DEB-24 pass.
+  *Cost:* the first `bench:ab` against 5a2802c read ef4-town +18%. The slide's fields were added to and deleted
+  from house objects, which made them slow to read everywhere; they are now there from the start, with the same
+  end state. After that, old and new side by side over the bench's window (one run each): ef4-town 10.88 vs
+  10.64 ms/step (+2%), detail-core 25.86 vs 24.35 (+6%, its untouched detail section +7%). The saved baseline
+  stays. Over budget as before the change: ef4-town's sim, detail-core's sim and detail zone; ef4-town's heavy
+  debris (4.59 of 4 ms) reads over for old (4.33) and new alike.
 
 **Known limits.** BLDG-09's furthest rows: single-wide DOD 4 9% late, school DOD 3 (glass) 13% late (in passes
 without debris), church DOD 3 8% and apartments DOD 5 8% early; all inside their bounds. Apartments' DOD 7 has
 no wind in the scale, and only 10–14 of 240 passes reach it; the validation test had held it to the row below's
-upper bound, which passed or failed by the seed, and now checks its order, as the spec says. A one-story house shifted off its slab can still let a piece out through a standing
-wall: older than this slice, and the kind of crossing BL-032 is about.
+upper bound, which passed or failed by the seed, and now checks its order, as the spec says.
 
 **Tests.** `building-types`, `block-debris`, `block-views`, `lab-building`, `mixed-town`, `streets` and
 `two-story` (unit); `building-types` and `two-story` (validation, BLDG-09, BLDG-21).

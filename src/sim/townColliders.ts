@@ -7,6 +7,7 @@
  */
 import RAPIER from "@dimforge/rapier3d-simd-compat";
 import { LAYOUT, TWO_STORY } from "../config/buildings";
+import { HEAVY } from "../config/debris";
 import { IMPACT } from "../config/impacts";
 import { faceTangent, panelBase, panelCenter, panelHeight, sectionGeometry, toWorld } from "../core/damage/layout";
 import type { Building, FailureRecord } from "../core/damage/types";
@@ -22,6 +23,8 @@ export interface TownState {
   detail: boolean;
   sweep: boolean;
   shift: { x: number; z: number } | null;
+  /** Its slide off the foundation (Spec 04 v3.9), and the steps the heavy engine has done of it. */
+  slide?: { x: number; z: number; steps: number };
   panels: boolean[];
   panes: boolean[];
   garage: boolean;
@@ -41,6 +44,7 @@ export function townState(index: number, house: Building): TownState {
     detail: !!house.detail,
     sweep: !!b.sweep.failed,
     shift: b.shift ? { x: b.shift.x, z: b.shift.z } : null,
+    ...(b.slide ? { slide: { x: b.slide.x, z: b.slide.z, steps: b.slide.steps + HEAVY.lagSteps - b.slide.wait } } : {}),
     panels: b.panels.map((p) => !!p.failed),
     panes: b.panes.map((p) => !!p.failed),
     garage: !!b.garage?.failed,
@@ -73,6 +77,8 @@ export function townCopy(b: Building, st: TownState, copy?: Building): Building 
   c.detail = false;
   c.standInFor = st.detail ? b.id : undefined;
   c.shift = st.shift;
+  c.slide = null;
+  c.moving = null;
   c.sweep.failed = st.sweep ? GONE : null;
   st.panels.forEach((f, i) => (c.panels[i]!.failed = f ? GONE : null));
   st.panes.forEach((f, i) => (c.panes[i]!.failed = f ? GONE : null));
@@ -118,15 +124,16 @@ const FRICTION = 0.6;
  * Build the static colliders for one house: its slab always; walls, roof and gables while it is
  * on the component model and not swept. Returns them, to remove on the next change. `parts`: the
  * house part each one is (`housePartStands`'s keys), so what lies on one can fall when it goes.
+ * `carrier`: a body at the origin that moves all but the slab (a house that slides, Spec 04 v3.9).
  */
-export function buildTownColliders(world: RAPIER.World, b: Building, planes?: Map<number, number>, parts?: Map<number, string>): RAPIER.Collider[] {
+export function buildTownColliders(world: RAPIER.World, b: Building, planes?: Map<number, number>, parts?: Map<number, string>, carrier?: RAPIER.RigidBody): RAPIER.Collider[] {
   const out: RAPIER.Collider[] = [];
   let part = "slab";
   const S = IMPACT.slabTop;
   // Each collider's envelope plane (Spec 10 envelope: 0–3 wall faces, 5/6 roof slopes; none for
   // the slab), so a hit on it can be turned into an impact on the right component.
   const add = (desc: RAPIER.ColliderDesc, plane = -1) => {
-    const col = world.createCollider(desc.setFriction(FRICTION).setCollisionGroups(FIXED_GROUPS));
+    const col = world.createCollider(desc.setFriction(FRICTION).setCollisionGroups(FIXED_GROUPS), part === "slab" ? undefined : carrier);
     out.push(col);
     if (plane >= 0) planes?.set(col.handle, plane);
     parts?.set(col.handle, part);

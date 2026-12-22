@@ -44,6 +44,10 @@ describe("Spec 10 — debris never passes through houses or foundations", () => 
       // The shifted house spans x −9…5; the slab x −7.3…7.3. Bare ground under the house: x < −7.3.
       expect(slide(-9.5, -8)).toEqual([]);
       expect(slide(-5.2, -4.8)).toContain("inside slab");
+      // Rising past the slab's top edge within the 2 cm every look allows (a tree's tip, swinging up):
+      // not a crossing. 10 cm into the slab, it is.
+      expect(slide(-7.31, -7.28)).toEqual([]);
+      expect(slide(-7.31, -6.6)).toContain("through wall");
     }
     // A house that shifts 2 m +X between two looks: a piece beside its +X wall carried with it
     // didn't cross the wall; one the house moved over (left where it was) did.

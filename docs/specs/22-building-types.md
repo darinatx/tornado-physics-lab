@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.9) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.10) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A) and slice B's homes, apartments, school and churches are
 complete below. The framed buildings' section fixes what fails and how it is rated; its capacities are
 added here before slice C is built.
@@ -533,8 +533,8 @@ Slice B's types *(v1.7)*:
 - **A rolled unit that breaks up** becomes its roof sections, wall lengths and floor (with the undercarriage,
   until that tears off), each where it was on the body and moving as it was. Its mass stays the same.
 - **Light rods and compact pieces** stick in wood walls and roofs, by Spec 10's house-wall rule.
-- **A unit that slides** carries what lies on it and pushes what is in its way, as a shifted house does
-  (Spec 04 v2.15). One that rolls leaves nothing standing: what lay on it or against it falls at once *(v1.8)*.
+- **A unit that slides** carries what lies on it and pushes what is in its way, in one step (a house that
+  shifts slides over 1.5 s, Spec 04 v3.9). One that rolls leaves nothing standing: what lay on it or against it falls at once *(v1.8)*.
 - **Floors have edges** *(v1.8)*: where the wall or the floor beside one is gone, a long piece can catch on its
   edge as on a slab's.
 - **After a bounce a long piece's middle stays on its side** *(v1.8)* of the building's other surfaces: a low
@@ -641,7 +641,8 @@ its unit and source.
 - **BLDG-25** *(v1.7)*: A building of several blocks has one rating, the highest of its blocks', and is counted
   once in the tally, the report and the inspector, with all its blocks' losses.
 - **BLDG-26** *(v1.7)*: A rolled unit that breaks up is replaced by its pieces where it lies, with its mass; a
-  unit that slides leaves no debris inside its walls that was outside, and none hanging where it stood.
+  unit that slides leaves no debris inside its walls that was outside, and none hanging where it stood; when
+  several slide in the same step, each carries what is its own, once.
 - **BLDG-18**: Framed buildings: the envelope of a story fails by the wind at its height; the frame's
   base shear is the sum over its stories; the frame deforms only past its yield.
 - **BLDG-19**: Apartments fail from the top story down; no story's walls stand on a fallen story.
@@ -741,6 +742,9 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.10 (2026-12-22): when several mobile homes slid in the same step, the sim moved a heavy piece on one of
+  them once for each: a roof section went 4.8 m instead of 1.2 m, through a wall (BLDG-26). Found while checking
+  BL-032. Approved.
 - v1.9 (2026-12-22): wood walls between units and floors break into larger pieces (decision 16), found when the
   apartments' cost was measured. The apartments' DOD 7 result is given as an order, not a speed. Approved.
 - v1.8 (2026-12-22): slice B as built. Two-story homes: calibration, decisions and cost (Spec 03 v2.15, 09

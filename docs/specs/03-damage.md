@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.15) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.16) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -85,7 +85,10 @@ component scatter ~ lognormal(1, β = 0.18), independent per component
   carry wind on both faces like a free-standing wall (net C_p 1.3, Spec 02).
 - Interior partitions load up only once at least half the exterior panels are down; the
   interior core room only once three quarters are down.
-- The anchorage can fail (the house shifts) while at least half the wall panels stand.
+- The anchorage can fail (the house shifts) while at least half the wall panels stand. The house then
+  slides 2 m downwind in 1.5 s (`SLIDE`, v2.16; what it moves: Spec 04). Some 70 kN of wind at the
+  capacity (1.6 kPa on 42 m² of wall), less friction, on a 15–20 t frame gives 3–4 m/s². Its damage is judged as
+  before while it slides.
 - The slab is swept once every wall panel, partition and the core room are down and the lateral load exceeds
   the sweep capacity.
 - Every failed opening (window, garage door, deck section, wall panel, bay) changes the
@@ -321,6 +324,8 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
 
 ## Changelog
 
+- v2.16 (2026-12-22, Phase 13, BL-032): the shift off the foundation takes 1.5 s instead of one step
+  (Spec 04 v3.9, DEB-35). Approved.
 - v2.15 (2026-12-22, Phase 13 slice B): two-story homes stand on this model, with a second ring of panels
   and an upper floor (Spec 22, "Two-story homes"; BLDG-21). One-story houses are unchanged. Approved.
 - v2.14 (2026-12-21, Phase 13 slice A): the broken-window rule is a mark on the damage table's row, so

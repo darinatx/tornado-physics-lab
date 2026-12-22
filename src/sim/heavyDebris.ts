@@ -8,6 +8,7 @@
  */
 import RAPIER from "@dimforge/rapier3d-simd-compat";
 import { DEBRIS, HEAVY } from "../config/debris";
+import { SLIDE } from "../config/buildings";
 import { DETAIL } from "../config/structure";
 import { GRAVITY } from "../config/atmosphere";
 import type { Building } from "../core/damage/types";
@@ -15,7 +16,8 @@ import type { HeavySink } from "../core/debris/field";
 import type { Piece } from "../core/debris/piece";
 import type { Vec3 } from "../core/math/vec";
 import { rigidAero } from "../core/structure/aero";
-import { housePartStands, insideLocal, lyingOnSlab, overSlab, shiftTo, toLocal } from "../core/impact/envelope";
+import { stepSlide } from "../core/damage/slide";
+import { boxOverlaps, housePartStands, lyingOnSlab, overSlab } from "../core/impact/envelope";
 import { IMPACT } from "../config/impacts";
 import { CONTENTS } from "../config/structure";
 import { arrives } from "../core/impact/contact";
@@ -105,9 +107,11 @@ interface Heavy {
   asleepSince: number | null;
   /** Houses around it when it fell asleep (kept built while it sleeps). */
   houses: number[] | null;
-  /** Snagging (Spec 04 v2.4): ground slid since its last snag (m), its snags so far, the draw
-   *  for the next one (its distance is −λ·ln u), and the obstacle it is pinned against: the
-   *  direction it was moving and how far along that it may go. */
+  /** The step a sliding house last touched it in (Spec 04 v3.9). */
+  pushed?: number;
+  /** Snagging (Spec 04 v2.4): ground slid since its last snag (in mean free paths, v3.9), its
+   *  snags so far, the draw for the next one (it comes at −ln u), and the obstacle it is pinned
+   *  against: the direction it was moving and how far along that it may go. */
   slid: number;
   snags: number;
   snagU: number;
@@ -131,8 +135,10 @@ interface BuiltHouse {
   /** The building the colliders were built from (a detailed house's stand-in changes object). */
   from: Building;
   colliders: RAPIER.Collider[];
-  /** Its shift off the foundation when built (the building's own changes in place). */
-  shift: { x: number; z: number } | null;
+  /** Sliding off its foundation (Spec 04 v3.9): what carries its walls and roof (at the origin when
+   *  built), and its shift then. */
+  carrier: RAPIER.RigidBody | null;
+  at: { x: number; z: number };
   /** The house part each collider is, by its handle (Spec 04 v3.8). */
   parts: Map<number, string>;
 }
@@ -161,13 +167,16 @@ export class HeavyDebris implements HeavySink {
   readonly hits: TownHit[] = [];
   /** Pieces that spilled their goods this step (Spec 14 v1.4): the sim makes the fines. */
   readonly spills: Piece[] = [];
+  /** Uprooted trees torn off their hinges by a sliding house (Spec 04 v3.9), in order. */
+  readonly torn: Piece[] = [];
   /** Wall time (ms) by phase, for profiling. */
   readonly ms = { houses: 0, aero: 0, physics: 0, poses: 0 };
 
   constructor(
     private readonly buildings: readonly Building[],
     private readonly near: (x: number, z: number) => readonly Building[],
-    dt: number,
+    /** The step (s), exactly (Rapier keeps it in single precision). */
+    readonly dt: number,
     /** Typed buildings (Spec 22): indexed on from the houses. */
     private readonly blocks: readonly BlockBuilding[] = [],
   ) {
@@ -386,16 +395,15 @@ export class HeavyDebris implements HeavySink {
     for (const i of order) {
       const b = this.standing(this.buildings[i]!);
       const had = this.built.get(i);
-      // Shifted off its foundation since it was built (Spec 03, DOD 5): what lies on or against
-      // it goes with it (Spec 04 v2.14).
-      const dx = had ? (b.shift?.x ?? 0) - (had.shift?.x ?? 0) : 0;
-      const dz = had ? (b.shift?.z ?? 0) - (had.shift?.z ?? 0) : 0;
-      const shifted = dx !== 0 || dz !== 0;
-      const carried = shifted ? this.against(had!.colliders) : null;
+      // Off its foundation (Spec 04 v3.9): its walls and roof go with a body that slides, and what
+      // sleeps on or against them wakes to go along.
+      if (b.slide) this.slides(b);
+      const sliding = this.sliding.has(b);
+      const wakes = sliding && had && !had.carrier;
       // What lay on or against a part that is gone falls with it (Spec 04 v3.8, DEB-49; an upper
       // floor, Spec 22): still from here on, not since before, or it would be put back to sleep
       // before it fell.
-      const lost = had ? had.colliders.filter((c) => !housePartStands(b, had.parts.get(c.handle)!)) : [];
+      const lost = had ? had.colliders.filter((c) => wakes || !housePartStands(b, had.parts.get(c.handle)!)) : [];
       if (lost.length)
         for (const h of this.against(lost)) {
           h.body.wakeUp();
@@ -407,43 +415,94 @@ export class HeavyDebris implements HeavySink {
       if (had) this.removeHouse(had);
       const planes = new Map<number, number>();
       const parts = new Map<number, string>();
-      const colliders = buildTownColliders(this.world, b, planes, parts);
+      const carrier = sliding ? this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()) : null;
+      const colliders = buildTownColliders(this.world, b, planes, parts, carrier ?? undefined);
       for (const c of colliders) {
         this.houseOf.set(c.handle, i);
         c.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
       }
       for (const [k, v] of planes) this.planeOf.set(k, v);
-      this.built.set(i, { rev: b.rev, from: b, colliders, parts, shift: b.shift ? { x: b.shift.x, z: b.shift.z } : null });
-      if (carried) {
-        // And what its walls and roof swept over in moving (inside it now and not before, or
-        // the other way) or now run into: pushed ahead of them.
-        const before = { ...b, shift: had!.shift };
-        const r = Math.hypot(b.width, b.depth) / 2 + Math.hypot(dx, dz) + 1;
-        for (const h of this.bodies) {
-          const t = h.body.translation();
-          if (Math.hypot(t.x - b.x, t.z - b.z) > r + Math.hypot(...h.dims) / 2) continue;
-          if (insideLocal(b, toLocal(b, t)) !== insideLocal(before, toLocal(before, t))) carried.add(h);
-        }
-        for (const c of colliders)
-          this.world.intersectionsWithShape(c.translation(), c.rotation(), c.shape, (o) => {
-            const h = this.byCollider.get(o.handle);
-            if (h) carried.add(h);
-            return true;
-          });
-        for (const h of carried) {
-          if (h.hinge) continue; // its root plate stays; the house's contacts push its crown
-          const t = h.body.translation();
-          // The slab stays: onto it from the ground, up by its height; off its edge, down.
-          const at = shiftTo(b, t, dx, dz, Math.max(...h.dims), Math.min(...h.dims) / 2);
-          h.body.setTranslation(at, true);
-          h.pose = undefined;
-          // (A sleeping one stays asleep on what moved with it; the pose pass doesn't reread it.)
-          h.p.pos.x = at.x;
-          h.p.pos.y = at.y;
-          h.p.pos.z = at.z;
-        }
+      this.built.set(i, { rev: b.rev, from: b, colliders, parts, carrier, at: { x: b.shift?.x ?? 0, z: b.shift?.z ?? 0 } });
+    }
+  }
+
+  /** Houses sliding off their foundations (Spec 04 v3.9). */
+  private readonly sliding = new Set<Building>();
+  /** A house that has begun to slide (its copy here: the engine moves it). */
+  slides(b: Building): void {
+    if (!this.done.has(b)) this.sliding.add(b);
+  }
+  private readonly done = new WeakSet<Building>();
+  /** Each sliding house's place at the end of this step, and its walls and roof on their way there. */
+  private slideHouses(): void {
+    for (const b of this.sliding) {
+      if (!stepSlide(b, this.dt)) {
+        this.sliding.delete(b);
+        this.done.add(b);
+        continue;
+      }
+      const built = this.built.get(this.indexById.get(b.id)!);
+      if (!built?.carrier) continue;
+      const at = { x: b.shift!.x - built.at.x, y: 0, z: b.shift!.z - built.at.z };
+      // (With no bodies the world doesn't step: it is there at once, not all in the next step.)
+      if (this.bodies.length) built.carrier.setNextKinematicTranslation(at);
+      else built.carrier.setTranslation(at, false);
+    }
+  }
+  /**
+   * An uprooted tree in a sliding house's way is torn off the last roots its hinge stands for, and
+   * is pushed or carried along like any body. (The hinge can't give and the house can't stop: pushed
+   * against it, a stem left at 10⁵ m/s.) Before they touch: a push close to the hinge spins it up at
+   * once.
+   */
+  private tearTrees(): void {
+    const hinged = this.bodies.filter((h) => h.hinge);
+    if (!hinged.length) return;
+    for (const b of this.sliding) {
+      if (b.sweep.failed || (b.panels.every((p) => p.failed) && b.bays.every((p) => p.failed))) continue;
+      for (const h of hinged) {
+        const t = h.p.tree!;
+        const { pos, q } = h.p;
+        if (!h.hinge || Math.hypot(pos.x - b.x, pos.z - b.z) > Math.hypot(b.width, b.depth) / 2 + SLIDE.distance + t.stemLen + t.crownWidth) continue;
+        const v = h.body.linvel();
+        const w = h.body.angvel();
+        // As far as it can get in this step, and 0.1 m.
+        const pad = 0.1 + (Math.hypot(v.x, v.y, v.z) + Math.hypot(w.x, w.y, w.z) * t.stemLen) * this.dt;
+        const meets = (from: number, len: number, across: number) => {
+          const c = stemProbes(pos, q, 8 * (from + len / 2))[1]!; // the point that far along the stem
+          return len > 0 && boxOverlaps(b, c, q, [len / 2 + pad, across / 2 + pad, across / 2 + pad]);
+        };
+        if (!meets(0, t.stemLen, t.stemDia) && !meets(t.crownFrom, t.crownMass > 0 ? t.crownLen : 0, t.crownWidth)) continue;
+        h.hinge = undefined;
+        h.p.vel = { x: v.x, y: v.y, z: v.z };
+        h.p.angVel = { x: w.x, y: w.y, z: w.z };
+        const loose = { ...t };
+        delete loose.hinge;
+        h.p.tree = loose;
+        this.remove(h);
+        this.takeTree(h.p, loose, h.bornAt);
+        // (In its place in the order.)
+        this.bodies[this.bodies.indexOf(h)] = this.bodies.pop()!;
+        this.torn.push(h.p);
       }
     }
+  }
+  /** What the sliding houses pushed this step: a ground snag doesn't hold it. */
+  private pushed(): void {
+    for (const b of this.sliding) {
+      const built = this.built.get(this.indexById.get(b.id)!);
+      if (built?.carrier)
+        for (const h of this.against(built.colliders)) {
+          h.pin = null;
+          h.pushed = this.stepCount;
+        }
+    }
+  }
+  /** Within a sliding house's reach: it may yet be pushed, so it isn't retired. */
+  private inSlide(h: Heavy): boolean {
+    const t = h.p.pos;
+    for (const b of this.sliding) if (Math.hypot(t.x - b.x, t.z - b.z) < Math.hypot(b.width, b.depth) / 2 + SLIDE.distance + Math.max(...h.dims)) return true;
+    return false;
   }
 
   /** Build a typed building's colliders, or drop those of what has fallen since. */
@@ -490,7 +549,7 @@ export class HeavyDebris implements HeavySink {
   }
 
   /** A mobile home slid by (dx, dz) (Spec 22 v1.7): what lay on or against it goes along, and what its
-   *  walls passed over or run into is pushed ahead of them, as a shifted house's (above). */
+   *  walls passed over (inside it now and not before, or the other way) or run into is pushed ahead. */
   private carry(b: BlockBuilding, carried: Set<Heavy>, colliders: readonly RAPIER.Collider[], dx: number, dz: number): void {
     const before = { ...b, shift: { x: (b.shift?.x ?? 0) - dx, z: (b.shift?.z ?? 0) - dz } };
     const r = Math.hypot(b.width, b.depth) / 2 + Math.hypot(dx, dz) + 1;
@@ -540,6 +599,7 @@ export class HeavyDebris implements HeavySink {
       this.planeOf.delete(c.handle);
       this.world.removeCollider(c, false);
     }
+    if (built.carrier) this.world.removeRigidBody(built.carrier);
   }
 
   /**
@@ -551,9 +611,11 @@ export class HeavyDebris implements HeavySink {
     this.time = time;
     // Swept slabs whose wind has had its time: what still lies there goes (in sweep order).
     while (this.sweeps.length && this.sweeps[0]!.at <= time) this.carryOff(this.sweeps.shift()!.index);
-    if (!this.bodies.length) return;
+    if (!this.bodies.length) return this.slideHouses();
     let t0 = performance.now();
     this.updateHouses();
+    this.slideHouses();
+    if (this.sliding.size) this.tearTrees();
     this.ms.houses += performance.now() - t0;
     t0 = performance.now();
     const checkSleepers = this.stepCount++ % HEAVY.wakeEvery === 0;
@@ -672,6 +734,7 @@ export class HeavyDebris implements HeavySink {
     }
     this.drainHits();
     this.touching();
+    if (this.sliding.size) this.pushed();
     this.ms.physics += performance.now() - t0;
     t0 = performance.now();
     const range = DEBRIS.settleRangeRmax * s.rMax;
@@ -685,7 +748,7 @@ export class HeavyDebris implements HeavySink {
       const ranked: [number, Heavy][] = [];
       for (const h of this.bodies) {
         // Not one the wind of a swept slab still has (it would be out of the sweep's reach).
-        if (this.sweeps.length && this.inSweep(h)) continue;
+        if ((this.sweeps.length && this.inSweep(h)) || (this.sliding.size && this.inSlide(h))) continue;
         if (h.asleepSince !== null) ranked.push([h.asleepSince - 1e9, h]);
         else if (h.p.pos.y < HEAVY.creepY) {
           const v = Math.hypot(h.p.vel.x, h.p.vel.y, h.p.vel.z);
@@ -752,7 +815,7 @@ export class HeavyDebris implements HeavySink {
       const behind = sv > 0 && dx * s.velocity.x + dz * s.velocity.z < 0 && Math.hypot(dx, dz) > HEAVY.retireRmax * s.rMax;
       const settled = h.asleepSince !== null && time - h.asleepSince >= HEAVY.retireAfterS;
       const left = s.vMax <= 0 || Math.hypot(dx, dz) > range || (settled && behind);
-      if (gone || (asleep && left) || capped.has(h)) {
+      if (gone || (asleep && left && !(this.sliding.size && this.inSlide(h))) || capped.has(h)) {
         // Retired: the debris field keeps it where it lies (or drops a lost one).
         this.remove(h);
         p.rigid = false;
@@ -870,17 +933,18 @@ export class HeavyDebris implements HeavySink {
       }
       return set;
     }
-    // Sliding on the ground (slabs are smooth concrete): the distance since its last pose.
-    if (floor > 0 || low > HEAVY.snagGap) return false;
+    // Sliding on the ground (slabs are smooth concrete): the distance since its last pose, in mean
+    // free paths, which are shorter in denser terrain (DEB-50). (Not one a house is pushing.)
+    if (floor > 0 || low > HEAVY.snagGap || h.pushed === this.stepCount) return false;
     const dx = t.x - h.p.pos.x;
     const dz = t.z - h.p.pos.z;
     const d = Math.hypot(dx, dz);
     if (d < 1e-6) return false;
-    h.slid += d;
     const lambda = tableAt(DEBRIS.snagDistance, terrain, t.x, t.z);
-    if (h.slid < -lambda * Math.log(h.snagU)) return false;
+    h.slid += d / lambda;
+    if (h.slid < -Math.log(h.snagU)) return false;
     // Caught: stopped dead against it, where it reached it.
-    const over = h.slid + lambda * Math.log(h.snagU);
+    const over = (h.slid + Math.log(h.snagU)) * lambda;
     const dir = { x: dx / d, z: dz / d };
     const at = { x: t.x - dir.x * over, y: t.y, z: t.z - dir.z * over };
     b.setTranslation(at, true);

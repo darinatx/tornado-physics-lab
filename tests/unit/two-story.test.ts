@@ -123,7 +123,7 @@ describe("Spec 22 — two-story homes", () => {
     b.minCap = 0;
     updateBuilding(b, w, 0, 1 / 60, 1);
     expect(b.anchorage.failed?.load).toBeGreaterThan(L.lateral * 1.7);
-    expect(b.shift).not.toBeNull();
+    expect(b.slide).toBeDefined();
     // Its upper walls gone, only the ground story's load is left.
     for (let i = 0; i < n; i++) b.panels[i]!.failed = b.anchorage.failed;
     expect(anchoredWall(b)).toBeCloseTo(1, 9);

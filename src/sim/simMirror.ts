@@ -128,7 +128,7 @@ const staticOf = (p: Piece): PieceStatic => {
 
 /** What makes a house's state worth sending again (its drawing and inspector read these). */
 function buildingSig(b: Building): number {
-  let s = b.rev * 1e6 + b.dod * 1e4 + (b.detail ? 7 : 0) + (b.standIn ? 13 * (b.standIn.rev + 1) : 0) + (b.shift ? 1 : 0);
+  let s = b.rev * 1e6 + b.dod * 1e4 + (b.detail ? 7 : 0) + (b.standIn ? 13 * (b.standIn.rev + 1) : 0) + (b.shift ? 1 : 0) + (b.moving ? 2 : 0);
   for (const v of b.sidingLost) s += v * 3.1;
   for (const v of b.coverLost) s += v * 5.3;
   for (const v of b.holes) s += v * 7.7;

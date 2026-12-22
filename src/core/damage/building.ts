@@ -32,6 +32,7 @@ import { applyImpacts } from "../impact/impact";
 import type { Recorder } from "../impact/impact";
 import { contentsReach, createExtras, fenceLoad, heightFactor, porchLoad, qAt, veneerLoad } from "./extras";
 import { CHIMNEY, CONDENSER, FENCE } from "../../config/structure";
+import { newSlide } from "./slide";
 
 /** Standard normal via Box–Muller from a seeded uniform RNG. */
 function normal(rng: () => number): number {
@@ -112,6 +113,8 @@ export function createHouse(spec: HouseSpec, rng: () => number, base: Record<Cal
     closestEdge: Infinity,
     dod: 0,
     shift: null,
+    slide: null,
+    moving: null,
     rev: 0,
     normals: [0, 1, 2, 3].map((k) => faceNormal(spec.yaw, k)),
     breached: false,
@@ -639,9 +642,9 @@ export function updateBuilding(
     }
     const wall = b.floor ? anchoredWall(b) : standingFrac;
     if (!b.anchorage.failed && standingFrac >= 0.5 && L.lateral * wall > b.anchorage.cap) {
+      // (The sim moves it, a debris step at a time: `stepSlide`.)
+      b.slide = newSlide(wind);
       b.anchorage.failed = record("anchorage", 0, L.lateral * wall, b.anchorage.cap);
-      const h = Math.hypot(wind.x, wind.z) || 1;
-      b.shift = { x: (2 * wind.x) / h, z: (2 * wind.z) / h };
       any = true;
     }
     if (panelsDown === nLow && countFailed(b.partitions) === b.partitions.length && b.coreRoom.failed && L.lateral > b.sweep.cap) {
