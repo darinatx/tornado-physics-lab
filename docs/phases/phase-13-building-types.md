@@ -292,7 +292,8 @@ untouched to wrecked.
 
 **Known limits.** BLDG-09's furthest rows: single-wide DOD 4 9% late, school DOD 3 (glass) 13% late (in passes
 without debris), church DOD 3 8% and apartments DOD 5 8% early; all inside their bounds. Apartments' DOD 7 has
-no wind in the scale. A one-story house shifted off its slab can still let a piece out through a standing
+no wind in the scale, and only 10–14 of 240 passes reach it; the validation test had held it to the row below's
+upper bound, which passed or failed by the seed, and now checks its order, as the spec says. A one-story house shifted off its slab can still let a piece out through a standing
 wall: older than this slice, and the kind of crossing BL-032 is about.
 
 **Tests.** `building-types`, `block-debris`, `block-views`, `lab-building`, `mixed-town`, `streets` and

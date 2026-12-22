@@ -460,7 +460,7 @@ Slice B's result (2026-12-22, v1.8; 240 passes, whole buildings), median / expec
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 3 single-wide | 62/61 | 77/74 | 88/87 | 97/89 | 97/98 | 107/105 | 107/109 | 113/118 | 123/127 | | | |
 | 4 double-wide | 62/61 | 80/76 | 82/78 | 82/83 | 82/88 | 98/93 | 98/94 | 99/97 | 112/113 | 112/114 | 124/127 | 130/134 |
-| 5 apartments | 77/76 | 100/99 | 115/124 | 143/138 | 145/158 | 183/180 | 198/– | | | | | |
+| 5 apartments | 77/76 | 100/99 | 115/124 | 143/138 | 145/158 | 183/180 | after 6 | | | | | |
 | 15 school | 65/65 | 78/79 | 98/87 | 98/99 | 98/101 | 107/108 | 127/125 | 134/139 | 149/153 | 180/176 | | |
 | C-3 church | 56/56 | 72/71 | 83/90 | 111/115 | 144/140 | 157/168 | 207/196 | | | | | |
 
@@ -473,7 +473,9 @@ How slice B's parts are set, beyond their own rows:
   never "destroyed", which is about the school's length. Its walls fall because its roof has gone, as a big
   box's do, so its roof is set at row 9.
 - **Church.** DOD 3 is the steeple's louvers and the nave's deck, DOD 4 the spire.
-- **Apartments' DOD 7** has no wind of its own in the scale; it is only checked to come after DOD 6.
+- **Apartments' DOD 7** has no wind of its own in the scale; it is only checked to come after DOD 6. Too few
+  passes reach it for a median: 10–14 of 240, which gives anything from 198 mph to "not reached" by the
+  seed. (v1.8 gave 198, one seed's figure *(v1.9)*.)
 - **Ratios** of calibrated to engineering strength lie in 0.5–2 for every part. The highest, at or near 2, are
   the decks of the double-wide, apartments and nave, a double-wide's windows, the steeple's louvers, the
   apartments' walls and the school's end walls: the scale expects these to last longer than a code-minimum
@@ -740,7 +742,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 ## Changelog
 
 - v1.9 (2026-12-22): wood walls between units and floors break into larger pieces (decision 16), found when the
-  apartments' cost was measured. Approved.
+  apartments' cost was measured. The apartments' DOD 7 result is given as an order, not a speed. Approved.
 - v1.8 (2026-12-22): slice B as built. Two-story homes: calibration, decisions and cost (Spec 03 v2.15, 09
   v0.25, 10 v0.22). Calibrated strengths and results; a loose unit's
   trip share, a bare floor's uplift and tumbling drag, weight by class; the church's timber trusses and
