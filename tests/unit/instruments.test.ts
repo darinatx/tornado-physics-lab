@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { AIR_DENSITY } from "../../src/config/atmosphere";
 import { PRESETS } from "../../src/config/presets";
+import { CITY } from "../../src/sim/city";
 import { WIND_PARAMS } from "../../src/config/wind";
 import { pressureDeficit } from "../../src/core/wind/pressure";
 import { probeAt } from "../../src/core/wind/probe";
@@ -136,6 +137,28 @@ describe("Spec 07 — instruments", () => {
     }
     expect(new Set(PRESETS.map((p) => p.ef))).toEqual(new Set([0, 1, 2, 3, 4, 5]));
   });
+
+  test("INST-24: every preset starts outside the town at every heading; EF0–EF2 enter it at full strength", () => {
+    const half = CITY.extent / 2;
+    const off = (c: { x: number; z: number }) => Math.max(Math.abs(c.x), Math.abs(c.z));
+    const app = { buildings: false, track: "storm", stormWinds: true, multiVortex: true } as const;
+    for (const p of PRESETS) {
+      for (let heading = 0; heading < 360; heading += 15) {
+        const sim = createSim(app, 1, { ...p.params, heading });
+        expect(off(sim.snapshot.tornado.center), `${p.name} heading ${heading}`).toBeGreaterThan(half);
+        sim.dispose();
+      }
+      if (p.ef > 2) continue;
+      const sim = createSim(app, 1, p.params);
+      while (sim.time < sim.params.tUp) sim.advance(0.25);
+      expect(sim.snapshot.phase).toBe("mature");
+      expect(off(sim.snapshot.tornado.center), `${p.name} at full strength`).toBeGreaterThan(half);
+      // and it does cross the town
+      while (off(sim.snapshot.tornado.center) > half && sim.time < sim.params.tUp + sim.params.tMature) sim.advance(0.25);
+      expect(sim.snapshot.phase, `${p.name} enters`).toBe("mature");
+      sim.dispose();
+    }
+  }, 60000);
 
   test("INST-07: probe history samples at the interval, caps length, clears on restart", () => {
     const h = new History(5, 0.25);

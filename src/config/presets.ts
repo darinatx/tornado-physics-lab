@@ -1,10 +1,12 @@
 /**
  * Strength presets (Spec 07, INST-05/06). Each is a realistic archetype for its EF rating:
- * weak tornadoes are small, short-lived ropes; violent ones are wide, long-lived wedges with
- * low cloud bases. vPeak values are calibrated as the app runs them, with the storm and its
- * suction vortices (Spec 07 v1.24, INST-05): the mature readout's median in the labelled band and
- * its peak not past it. The vortices hold the parent below vPeak (Spec 01 WIND-21), so a
- * multi-vortex preset's vPeak sits above its band's middle.
+ * weak tornadoes are small, slow ropes; violent ones are wide, long-lived wedges with low cloud
+ * bases. The weak ones' full-strength times (tMature) are longer than most real ones': the least
+ * that starts them outside the town at every heading (INST-24; Spec 07 v1.29, decision 7).
+ * vPeak values are calibrated as the app runs them, with the storm and its suction vortices
+ * (Spec 07 v1.24, INST-05): the mature readout's median in the labelled band and its peak not past
+ * it. The vortices hold the parent below vPeak (Spec 01 WIND-21), so a multi-vortex preset's vPeak
+ * sits above its band's middle.
  */
 import type { TornadoParams } from "../sim/types";
 
@@ -21,22 +23,22 @@ export const PRESETS: Preset[] = [
     id: "ef0-rope",
     name: "EF0 · Weak rope",
     ef: 0,
-    description: "A thin, brief rope tornado. Breaks branches and peels shingles.",
-    params: { vPeak: 20, rMax: 40, translationSpeed: 8, updraftMax: 25, cloudBase: 550, tUp: 20, tMature: 60, tRope: 40 },
+    description: "A thin rope tornado. Breaks branches and peels shingles.",
+    params: { vPeak: 20, rMax: 40, translationSpeed: 8, updraftMax: 25, cloudBase: 550, tUp: 20, tMature: 420, tRope: 40 },
   },
   {
     id: "ef1-small",
     name: "EF1 · Small tornado",
     ef: 1,
     description: "A narrow funnel. Rips off roof coverings and pushes mobile homes off foundations.",
-    params: { vPeak: 26, rMax: 70, translationSpeed: 10, updraftMax: 30, cloudBase: 500, tUp: 30, tMature: 90, tRope: 50 },
+    params: { vPeak: 26, rMax: 70, translationSpeed: 10, updraftMax: 30, cloudBase: 500, tUp: 30, tMature: 310, tRope: 50 },
   },
   {
     id: "ef2-cone",
     name: "EF2 · Cone tornado",
     ef: 2,
     description: "A classic cone. Tears off well-built roofs and snaps large trees.",
-    params: { vPeak: 34, rMax: 110, translationSpeed: 12, updraftMax: 34, cloudBase: 450, tUp: 40, tMature: 120, tRope: 60 },
+    params: { vPeak: 34, rMax: 110, translationSpeed: 12, updraftMax: 34, cloudBase: 450, tUp: 40, tMature: 240, tRope: 60 },
   },
   {
     id: "ef3-strong",
