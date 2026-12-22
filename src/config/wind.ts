@@ -133,7 +133,8 @@ export const LIFECYCLE_DEFAULTS = {
 /**
  * Multi-vortex mode (Spec 01 v3.0): suction vortices orbiting inside a wide, high-swirl core.
  * Sources: vortex chambers (Ward 1972, Church et al. 1979), LES (Lewellen et al. 2000), mobile
- * radar (Wurman 2002, Wurman & Kosiba 2013), Fujita's cycloidal damage marks.
+ * radar (Wurman 2002, Wurman & Kosiba 2013). Not Fujita's cycloidal ground marks, whose cause is
+ * disputed (Spec 01 v3.7).
  */
 export const MULTI_VORTEX = {
   /** S_m1 / S_m2: width-aware swirl S_v where suction vortices start / are fully developed (–).
