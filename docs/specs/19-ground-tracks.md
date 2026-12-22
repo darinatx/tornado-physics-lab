@@ -1,6 +1,6 @@
 # Spec 19 — Ground Damage Tracks
 
-Status: Approved (v1.4) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer); v1.4 Phase 12 (the track's edge at the weakest plants' threshold, the storm's wind in its reach). Requested by the user 2026-11-26 (designed in another
+Status: Approved (v1.6) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer); v1.4 Phase 12 (the track's edge at the weakest plants' threshold, the storm's wind in its reach); v1.6 Phase 12's final gate (scour calibrated with suction vortices, BL-063 and BL-064; v1.5 is Phase 13's). Requested by the user 2026-11-26 (designed in another
 session). Technical choices are made below (CLAUDE.md rule 1). Extends Spec 17: the track is
 part of the ground cover and feeds the roughness field.
 
@@ -41,8 +41,10 @@ keep the cost down (TERR-24):
   everything the core has passed;
 - beyond 1.5·R_max, where the wind changes slowly, each block updates every fourth pass
   (staggered), its dose over that longer interval;
-- beyond 3·R_max (smooth wind, below the scour onset), one wind sample per 32 m patch serves
-  its cells, every eighth pass.
+- beyond 3·R_max (smooth wind), one wind sample per 32 m patch serves its cells, every eighth
+  pass, its dose over that interval *(v1.6; pavement takes none)*: the 400 mph
+  what-if passes the scour onset out to ~4·R_max, an EF5 only behind it, over ground already
+  flattened (at most 4 s of dose).
 - *(v1.1)* **Suction vortices** (Spec 01 v3.1) sweep a point in about a second, not tens of
   seconds: between the 0.5 s passes, the blocks within 2·r_c (plus half a lattice spacing) of
   each vortex are updated again each time the vortices have moved half a lattice spacing (Ω·r_v
@@ -71,6 +73,8 @@ Per cell:
    where u is the 2 m wind and φ the **debris load**: the mass of flying debris below 3 m
    within the cell's tile in that update, per m² (kg/m², from the debris pool). A slow tornado
    holds a cell above u_s for longer, so it scours more than a fast one of the same peak.
+   *(v1.6)* u_s is where the wind starts to take soil and torn plants, well below the wind that
+   leaves a scour a surveyor would see: that takes a dose of D₁ or more (Parameters).
 3. **Marks.** Debris gouges and drag streaks, taken from the debris events (Spec 04): a light
    piece landing on open ground (not a slab) faster than 5 m/s darkens the cells under its
    footprint, more for more momentum (log of mass × speed, at most 60 of 255 per landing); each
@@ -124,9 +128,9 @@ per cell, not the states, so transitions follow each cell's own strength:
   mottle over ~6 m patches (broken stalks); flattened lawn shifts toward pale, yellowish green
   (blade undersides and thatch, up to 45%) with clear lay lines, since lightening alone doesn't
   show on bright mowed grass;
-- **soil showing:** rises smoothly with the dose against the cell's own erodibility (from 25%
-  of the thinning dose to the bare-soil dose), so a scoured core fades out through a fringe of
-  thinned, part-exposed ground; toward soil colour with slight patch variation;
+- **soil showing:** rises smoothly with the dose against the cell's own erodibility (from 80%
+  of the thinning dose, *v1.6*, to the bare-soil dose), so a scoured core fades out through a
+  fringe of thinned, part-exposed ground; toward soil colour with slight patch variation;
 - **scour depth** *(v1.2)*: past the stripped dose the soil darkens with the dose, up to 40% at
   the bare-soil dose (both against the cell's own erodibility, smooth in the dose's logarithm):
   the dose is how much soil the wind has taken, and deeper scour strips the crop residue and the
@@ -190,9 +194,9 @@ DebrisField.marks: { landing(p, speed); slide(p, x0, z0) } | null   // set by th
 | crop lodging onset | m/s at 2 m, 3-s gust | 28 | canopy failure 16–30 m/s in sustained wind (Berry et al. 2021; Baker et al. 2014; cereal canopies ~11.6 predicted); the sim's winds are 3-s gusts, so lodging sits at the top of that range; calibrated (TERR-19): EF0–1 patchy, EF2 across the path |
 | crops snapped | m/s at 2 m | 48 | calibrated: EF3 (51–62 m/s at 2 m) snaps them, EF2 (41–50) only lodges them |
 | lawn pushed over | m/s at 2 m | 35 | decision: mowed turf is short and stiff and sits low in the surface layer; no field data found; above crop lodging, per the design |
-| scour onset u_s | m/s at 2 m | 50 | no EF2 scouring, onset within EF3 (EF3 is 61–74 m/s at 10 m, ~51–62 m/s at 2 m over open ground) |
+| scour onset u_s | m/s at 2 m | 40 *(v1.6, was 50)* | calibrated with D₁–D₃ (TERR-19, decision 10): the highest onset at which no preset scours less for moving slower; within EF2 (41–50 m/s at 2 m), whose dose stays under D₁ |
 | debris weight k_d | m²/kg | 2 | debris doubles the rate at 0.5 kg/m² of flying debris below 3 m; not separately calibrated (no debris in the open-country calibration) |
-| D₁ / D₂ / D₃ | s | 0.5 / 1.5 / 8 | calibrated (TERR-19): EF3 core 32% thinned or stripped, EF4 core 81% stripped or bare, EF4 at half speed 100% |
+| D₁ / D₂ / D₃ | s | 6 / 16 / 50 *(v1.6, was 0.5 / 1.5 / 8)* | calibrated with suction vortices (TERR-19; `scripts/calibrate-scour.ts`): EF2 core none (its largest dose 4.4); EF3 36% thinned or more, 14% stripped; EF4 wedge 60–61% stripped or bare, 17% bare, at half speed 83–87% and 20–21%, at a quarter 100% and 52% (`scripts/validate-scour-speed.ts`); EF5 all bare |
 | z₀ of states | m | see table | Wieringa (1993) classes: flattened canopy ~0.01, short grass 0.005–0.008, bare soil 0.0002–0.005 |
 | gouge landing speed / streak speed | m/s | 5 / 2 | below them a piece settles or creeps without marking |
 | cell strength variation | – | ±20% plants, ±20% soil; ~24 m patches | patch-to-patch variation in crops, turf and soil; gives lobed, patchy edges |
@@ -216,11 +220,13 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
   gives > 10% more total dose over the core, with ≤ 10% of its cells at an earlier state (cell
   by cell the passes sample different moments); a debris load raises the dose rate; a wind at
   or below u_s gives none.
-- **TERR-19**: Calibration: preset passes over farmland give the targets: EF2 > 90% of the core
-  lodged and none scoured; EF3 scoured in under half of the core and less at the edges; EF4
-  > 50% of the core stripped or bare, with more lodged or snapped than scoured at the edges;
-  EF4 at half its forward speed more of the core stripped or bare, and at least as much bare
-  soil. (EF5's core is bare at either speed.)
+- **TERR-19**: Calibration, as the app runs *(v1.6: suction vortices on)*: preset passes over
+  farmland give the targets: EF2 > 90% of the core lodged and none scoured, at its own speed and
+  at half of it; EF3 scoured in under half of the core and less at the edges; EF4 > 50% of the
+  core stripped or bare, with more lodged or snapped than scoured at the edges; EF5 > 90% bare.
+  Slower scours more: at half its forward speed the EF4 has > 10% more mean dose, more of its
+  core stripped or bare and at least as much bare soil, and the EF3, near the onset, no more
+  than 10% less mean dose.
 - **TERR-20**: Track width follows the core's size, not its strength: doubling R_max at the
   same V_max roughly doubles the lodged width (±25%); raising V_max at the same R_max widens it,
   never beyond the active radius on either side.
@@ -232,8 +238,8 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
   keeps its marks unchanged; lodged cells carry their stored direction to the shader; scoured
   cells shade toward soil in stage order. *(v1.2)* Past the stripped dose the soil darkens
   steadily with the dose up to the bare-soil dose (none before, the most after), so a suction
-  vortex's loop in an EF4 path (dose 3.8 against 2.8 beside it, as measured) draws at least 8%
-  darker.
+  vortex's loop in an EF4 path (dose 31 against 24 beside it, as measured, *v1.6*) draws at least
+  8% darker.
 - **TERR-24**: Cost: in the `ef4-town` bench scene's approach window the track's updates take
   ≤ 3.5% of the physics step (confirmed with `npm run bench` at the slice's benchmark run).
 - **TERR-26** *(v1.1)*: With suction vortices, each cell's peak is within 2 % of the peak of its
@@ -250,10 +256,16 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
   between that and crop lodging are recorded and the weaker plants among them lodge; and with a
   storm, no 2 m wind between the active radius and 10·R_max reaches crop lodging × 0.8 (the
   EF2–EF4 presets, mature, with their suction vortices).
+- **TERR-31** *(v1.6)*: The dose has no edge at 3·R_max: in a pass of the 400 mph what-if preset
+  over farmland with the storm's wind, ground that never comes within 3·R_max and whose 2 m wind
+  passes u_s takes a dose within 25% of that wind's own integral; pavement there takes none.
 
 ## Simplifications / out of scope
 
 - Scour thresholds calibrated to case reports, not measured (see Parameters).
+- *(v1.6)* Just over the onset, forward speed is a large share of the wind, so a storm whose core
+  barely passes it gains little from moving slower (the EF3's mean dose is the same at half
+  speed).
 - One sample height (2 m) for crops and turf; no crop growth stage, height or soil moisture
   (wet soil scours differently).
 - Debris load counted per tile, not per cell; only light pieces mark the ground (heavy rigid
@@ -336,7 +348,34 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    patch every eighth 0.5 s pass, and more cells and tiles are recorded: +0.07 ms per step on
    the EF4 town scene, frames unchanged (Phase 12's notes); accepted by the user.
 
+10. **Scour calibrated with the suction vortices (v1.6; BL-063, BL-064).** The first calibration
+    (onset 50 m/s, doses 0.5 / 1.5 / 8 s) ran a single vortex at the old EF4 strength. With the
+    vortices, which hold the ring's own wind down, the EF4's core sat just over that onset, where
+    the forward speed's share of the wind counts for more than the time spent: at half speed it
+    scoured *less* (58% → 37% of the core stripped, 15% → 3% bare). TERR-19, still a single vortex,
+    had its core all stripped at full speed after the EF4 went to 59 m/s. The core's 2 m winds were
+    recorded for EF1–EF5 at full, half and quarter speed, three seeds each, and every onset from
+    36 to 50 m/s tried on them with the thinning dose set just past the EF2's largest. From 46 up
+    the EF4 reverses; at 42–44 the EF3 still does; at 40 none does. The lower onset is also the
+    better physics: wind moves soil and torn plants long before the ground looks scoured, so the
+    state should come from how much was taken (the dose), not from a gust passing a high threshold.
+    D₂ and D₃ keep the EF4 at its own speed close to what the app drew (57–60% → 60–61% stripped, 15% →
+    17% bare). With the storm's wind on as well the order holds: EF4 wedge 72% stripped at its own
+    speed and 98% at half; the EF2's largest dose is 4.2 s, under the 4.8 s that thins the weakest
+    cells. Price of the change: longer scouring smooths over the vortices' one-second streaks, so their loops draw
+    8–14% darker than the ground beside them near the core's middle, not 20–24% (the peak-wind
+    layer still shows them plainly). Drawing soil from 80% of the thinning dose, where the weakest
+    cells thin, keeps the EF2's path free of it; the lower onset spreads the dose wider, so the
+    soft fringe is wider than before all the same (345 m against 210 on the EF4 wedge's left).
+    Compute: the track costs 0.164 ms per step against 0.159 on the EF4 town scene, 1.7–1.8% of
+    the step (TERR-24), and the step as a whole is no slower.
+
 ## Changelog
+
+- v1.6 (2026-12-21, Phase 12's final gate, BL-063 and BL-064): scour onset 50 → 40 m/s at 2 m and
+  dose thresholds 0.5 / 1.5 / 8 → 6 / 16 / 50 s, calibrated with suction vortices, so a slower
+  storm scours more (TERR-19 restated, decision 10); the far zone adds dose (TERR-31); soil drawn
+  from 80% of the thinning dose (was 25%); TERR-23's loop at its new doses. Approved.
 
 - v1.4 (2026-12-20, Phase 12): the track's edge at the weakest plants' threshold (crop lodging
   × 0.8, not crop lodging), and the active radius's bound includes the storm's wind (TERR-28,

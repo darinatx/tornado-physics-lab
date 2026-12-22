@@ -4,6 +4,7 @@
  */
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
+import { PRESETS } from "../../src/config/presets";
 import { TRACK } from "../../src/config/terrain";
 import { z0At, isField } from "../../src/core/terrain/roughness";
 import type { RoughnessField } from "../../src/core/terrain/roughness";
@@ -253,6 +254,44 @@ describe("Spec 19 — ground damage tracks", () => {
     expect(tr.cellAt(37, 40)?.mark ?? 0).toBe(0);
   });
 
+  test("TERR-31: the scour dose has no edge at 3·R_max: far cells take their wind's dose (within 25%), pavement none", async () => {
+    const { initRapier } = await import("../../src/sim/structureWorld");
+    await initRapier();
+    // the one preset whose wind passes the onset beyond 3·R_max beside its path
+    const pr = PRESETS.find((p) => p.id === "hypothetical-400")!;
+    const R = pr.params.rMax!;
+    const params = { ...pr.params, tUp: 0, tMature: 1e4, tRope: 0, heading: 0, turnRate: 0 };
+    const cover = { base: "farmland" as const, rects: [{ x0: 0, z0: -4000, x1: 192, z1: 4000, kind: "pavement" as const }] };
+    const sim = createSim({ buildings: false, cover, start: { x: -4 * R, z: 0 }, multiVortex: true, stormWinds: true }, 1, params);
+    // the far zone's 32 m patches (their centres) on the strong side of the path
+    const pts: { x: number; z: number; dose: number; near: number }[] = [];
+    for (let x = -176; x < 192; x += 64) for (let z = 16 + 32 * Math.ceil((3 * R) / 32); z < 4.2 * R; z += 32) pts.push({ x, z, dose: 0, near: Infinity });
+    while (sim.snapshot.tornado.center.x < 4 * R && sim.time < 300) {
+      sim.advance(1 / 10);
+      const s = sim.snapshot.tornado;
+      for (const p of pts) {
+        p.near = Math.min(p.near, Math.hypot(p.x - s.center.x, p.z - s.center.z));
+        p.dose += scourRate(hspeed(windAt({ x: p.x, y: TRACK.sampleHeight, z: p.z }, s, sim.snapshot.terrain)), 0) / 10;
+      }
+    }
+    const tr = sim.snapshot.groundTrack;
+    let compared = 0, paved = 0;
+    // patches the near zone never reached (a patch's corner is 23 m from its centre)
+    for (const p of pts.filter((p) => p.near > 3 * R + 30 && p.dose > 1)) {
+      const got = tr.cellAt(p.x, p.z)?.dose ?? 0;
+      if (p.x > 0) {
+        expect(got).toBe(0);
+        paved++;
+      } else {
+        expect(Math.abs(got / p.dose - 1), `x ${p.x} z ${p.z}: ${got.toFixed(2)} against ${p.dose.toFixed(2)}`).toBeLessThan(0.25);
+        compared++;
+      }
+    }
+    expect(compared).toBeGreaterThan(5);
+    expect(paved).toBeGreaterThan(5);
+    sim.dispose();
+  }, 120000);
+
   test("TERR-23: drawing reads the track only; marks persist; lodged cells carry their direction; scour shades in stage order", () => {
     const sim = pass({ vPeak: 60, rMax: 60, translationSpeed: 12 }, 150);
     const tr = sim.snapshot.groundTrack;
@@ -301,11 +340,11 @@ describe("Spec 19 — ground damage tracks", () => {
     };
     for (const ks of [0.8, 1, 1.2]) {
       let prev = -1;
-      for (let lnD = Math.log(0.05); lnD < Math.log(20); lnD += 0.02) {
+      for (let lnD = Math.log(0.1 * D.thinned); lnD < Math.log(2.5 * D.bare); lnD += 0.02) {
         const dose = Math.exp(lnD);
         const { soil, dark } = shade(dose, ks);
-        // the soil showing is v1.1's (to the texel's 8 bits)
-        expect(Math.abs(soil - sm(Math.log(0.25 * D.thinned * ks), Math.log(D.bare * ks), lnD))).toBeLessThan(0.012);
+        // the soil shows from 80% of the thinning dose (v1.6; to the texel's 8 bits)
+        expect(Math.abs(soil - sm(Math.log(0.8 * D.thinned * ks), Math.log(D.bare * ks), lnD))).toBeLessThan(0.012);
         // no darkening up to the stripped dose, the most from the bare dose, steady between
         if (dose <= D.stripped * ks) expect(dark).toBeLessThan(0.002);
         if (dose >= D.bare * ks) expect(dark).toBeCloseTo(TRACK_COLOR.scourDark, 9);
@@ -313,9 +352,9 @@ describe("Spec 19 — ground damage tracks", () => {
         prev = dark;
       }
     }
-    // the loop an EF4's suction vortex scoured across its path (measured: dose 3.8 against 2.8
-    // beside it) draws at least 8% darker
-    expect((1 - shade(3.8, 1).dark) / (1 - shade(2.8, 1).dark)).toBeLessThan(0.92);
+    // the loop an EF4's suction vortex scoured across its path (measured, v1.6: dose 31 against
+    // 24 beside it) draws at least 8% darker
+    expect((1 - shade(31, 1).dark) / (1 - shade(24, 1).dark)).toBeLessThan(0.92);
     // no darkening where only vegetation is gone
     expect(shade(0, 1)).toEqual({ soil: 0, dark: 0 });
     // the shader draws the same: its stripped point and darkening are these

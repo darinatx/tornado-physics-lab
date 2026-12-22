@@ -13,7 +13,7 @@ const pos = (ms: number) => ((ms - PEAK_WIND_SCALE.min) / (PEAK_WIND_SCALE.max -
 /** The thresholds marked on the bar: wind (m/s at 2 m) and position along it (%). */
 export const PEAK_LEGEND_MARKS: readonly { ms: number; pos: number; label: string }[] = [
   { ms: TRACK.cropLodge, label: "crops lodge" },
-  { ms: TRACK.lawnFlatten, label: "lawn flattened" },
+  { ms: TRACK.lawnFlatten, label: "lawn flat" },
   { ms: TRACK.cropSnap, label: "crops snap" },
   { ms: TRACK.scourOnset, label: "scour" },
 ].map((m) => ({ ...m, pos: pos(m.ms) }));
@@ -24,7 +24,7 @@ export function mountPeakWindLegend(host: HTMLElement): { setVisible(on: boolean
   el.hidden = true;
   const grad = PEAK_WIND_SCALE.stops.map((c, i) => `${c} ${((i / (PEAK_WIND_SCALE.stops.length - 1)) * 100).toFixed(1)}%`).join(", ");
   const ticks = [20, 40, 60, 80];
-  // Two rows of threshold labels, alternating, so close ones (snap, scour) don't collide.
+  // Two rows of threshold labels, alternating, so close ones don't collide.
   const marks = [...PEAK_LEGEND_MARKS].sort((a, b) => a.ms - b.ms);
   el.innerHTML = `
     <div class="rl-title">Peak wind <span class="rl-dim">strongest at 2 m, each 2 m patch</span></div>

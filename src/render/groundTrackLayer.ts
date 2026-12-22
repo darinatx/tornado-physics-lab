@@ -38,9 +38,9 @@ const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
-// Soil starts to show at a quarter of the thinning dose (the fringe of thinned, part-exposed
+// Soil starts to show at 80% of the thinning dose (v1.6; the fringe of thinned, part-exposed
 // ground around a scoured core) and is all bare at the bare-soil dose.
-const LN_THIN = Math.log(0.25 * TRACK.dose.thinned);
+const LN_THIN = Math.log(0.8 * TRACK.dose.thinned);
 const LN_BARE = Math.log(TRACK.dose.bare);
 /** Where the stripped dose falls on the texel's scour scale (the same for every cell: its
  *  erodibility shifts both ends of the log scale alike). */
@@ -49,7 +49,7 @@ export const SCOUR_STRIPPED = (Math.log(TRACK.dose.stripped) - LN_THIN) / (LN_BA
 /**
  * One tile's texels, RGBA per cell: R = how flattened (0–255, from just below the cell's own
  * lodging threshold), G = direction (0–255), B = mark, A = how far scoured (0–255: the dose's
- * logarithm from a quarter of the thinning dose to the bare dose, against the cell's own
+ * logarithm from 80% of the thinning dose to the bare dose, against the cell's own
  * erodibility; `soilShade` draws it). Continuous, so edges follow each cell's own strength.
  */
 export function trackTexels(t: TrackTile, out = new Uint8Array(t.state.length * 4)): Uint8Array {
