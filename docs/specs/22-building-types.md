@@ -1,9 +1,9 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.6) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
-The framework and the box buildings (slice A) are complete below. The other families' sections
-fix what fails and how it is rated; their capacities are added here before their slice is built
-(slices B and C), as each family's table.
+Status: Approved (v1.7) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+The framework, the box buildings (slice A) and slice B's homes, apartments, school and churches are
+complete below. The framed buildings' section fixes what fails and how it is rated; its capacities are
+added here before slice C is built.
 
 ## Purpose
 
@@ -101,8 +101,8 @@ buildings at the DOD's lower bound, standard at the expected value and strong at
 
 **A store's broken glass is the exception** *(v1.4)*, as a house's windows are (Spec 03 v2.14): a strong
 strip mall's DOD 3, and a shopping mall's, are rated at the expected value. Debris breaks the glass, so it
-says nothing of how the store was built. The schools', offices' and hospitals' glass rows are settled
-with their slices.
+says nothing of how the store was built. *(v1.7)* The schools' windows (elementary, DOD 3; high school,
+DOD 3) and a double-wide's (DOD 4) follow the same rule. The offices' and hospitals' rows are settled in slice C.
 
 ### Wind
 
@@ -206,31 +206,140 @@ along the length and anchor bolts at each column (DI 21).
 - Lost panels unload the frames: a stripped bay still catches half its wind on its girts and the
   sheets left (estimate).
 
+### Stories, floors and gables *(v1.7)*
+
+- **Stories.** A block has one or more equal stories. Each has its own ring of wall bays and its own
+  **lid**: the roof over the top one, a floor over each other one, split into the same n_x × n_z cells.
+  A wall bay stands on the bay below it and holds up the bay above; its top is braced by its lid's cell.
+  Slice A's "roof cell behind the bay" is the lid of a one-story building, so nothing changes for them.
+- **What falls with what.** A bay takes along the bays above it and, where it bears, the cell of its lid. A
+  wall between units goes with the one below it, or when no floor is left on either side of it.
+- **A floor under an open story is a roof.** Once the walls and the lid above a floor cell are gone, it takes
+  a roof's net uplift against its own dead load and its joists' nailing. While the story above stands, the
+  wind can't get at it. That, and the floor bracing the walls under it, is why these buildings come down from
+  the top: nothing in the model says so directly.
+- **Weight helps lower walls.** Each story above presses on the wall, which adds N·t/2 to its bending
+  strength (N the weight per meter, t the wall's thickness).
+- **Gables.** A pitched roof has its ridge along X over the middle of the plan and two cells front to back,
+  one per slope. A gable end's triangle belongs to the roof cell behind it (it is the end truss, sheathed)
+  and goes with it. Suction by zone, ASCE 7-10 Fig. 30.4-2B and C, at each part's area:
+
+| Pitch | Part | Corner | Edge | Field |
+|---|---|---|---|---|
+| 7–27° | covering / deck / truss bay | −2.6 / −2.3 / −2.0 | −1.7 / −1.45 / −1.2 | −0.9 / −0.85 / −0.8 |
+| 27–45° | covering / deck / truss bay | −1.2 / −1.15 / −1.0 | −1.2 / −1.15 / −1.0 | −1.0 / −0.95 / −0.8 |
+
+- **Inside walls** carry the inner edge of the cells in wood buildings and school wings, as columns do in a
+  big box; they are not drawn or hit.
+
+### Buildings of several blocks *(v1.7)*
+
+A school's wings and gym, and a church's nave and steeple, are blocks of one building: each is loaded,
+breaks, stops debris and is drawn by itself, and they share an id. **The building gets one rating, the
+highest of its blocks'** (each by its own rules below): a survey rates a school once, on its worst part, and
+"a large section" of one is a wing. The tally, report, inspector and map count it once, with every
+block's losses added up.
+
 ### Mobile homes (slice B)
 
-A wood box on a steel undercarriage on block piers, tied by straps to ground anchors. It is a rigid
-body first: it **slides** when the drag beats pier friction and the straps, and **rolls** when the
-overturning moment beats its weight and the straps. The straps' share by class (weak: untied or
-corroded). A unit that rolls enters the heavy-debris world as one body of its real size and mass and
-breaks up when it lands. Otherwise its roof and walls fail as a light house's.
+A light wood box on a steel undercarriage, on block piers, tied by diagonal straps to ground anchors. It is
+a rigid body first. Per unit, with q the velocity pressure at its eave, L its length, D its width, H = 2.6 m
+the box's height, φ the wind's angle to its long side's normal:
 
-### Two-story homes and apartments (slice B)
+- **Drag** 1.3·q·H·(L·|cos φ| + D·|sin φ|), **uplift** 0.8·q·L·D (0.9 on the windward half of the roof and
+  0.7 on the leeward one). These are ASCE 7's coefficients in NIST's checks; on a
+  full-size single-wide in natural wind the measured drag was 6% below that table's and the uplift 16% above
+  (NISTIR 5189 §5.3.1). Both
+  shrink with the share of walls and roof still on, and the weight with the parts lost.
+- **It slides** when the drag beats friction on the piers (μ = 0.4 on what weight is left) plus the straps:
+  `F_D > μ·(W − F_L + T·sin 45°) + T·cos 45°`. T is the straps' strength on the windward side: 11.2 kN per
+  tie, 4.6 m apart, times the share of them that hold. It ends up 1.2 m downwind on its toppled piers, its
+  straps broken.
+- **It rolls** about its leeward pier line (1.07 m off center for a single-wide, 3.2 m for a double-wide)
+  when the drag's and the uplift's moments beat the weight's and the straps'. Once off its piers it is loose
+  on the ground, and rolls about its lower edge, D/2 off center, against its weight alone.
+- **The share of straps that hold, by class:** weak none (untied, or anchors rusted through), standard a
+  few (loose or partial), strong most. After the 2005 Evansville tornado 28% of 66 surveyed homes had no ties
+  and only 39% had tight ones (Texas Tech, 2006). NIST found shallow anchors reach about 80% of their
+  required *working* load before they pull out (NISTIR 5370), hence 11.2 kN.
+- **Rolled, it is one heavy body** (Spec 04) of its real size and what is left of its mass: the wind takes it from there. How it lands decides whether it
+  holds together: the energy per kg when it comes down on its side is
+  `e = g·Δh + F_D·(D + H)/(2m)`, Δh the rise of its center over its edge. Past one strength the **roof and
+  walls** break from the floor, past the next the **undercarriage** tears off and past the last the whole unit
+  is **wrecked**. Then the body becomes those pieces where it is. In stronger wind it is thrown over again, so
+  this is checked every evaluation from 1.2 s after it went (about the time a unit takes to fall over).
+- **Still on its feet**, its covering, deck, roof, windows and walls fail as any block's.
 
-Wood framing as a house's, two or three stories: Spec 03's cascades per story, top down. The roof
-goes first, then the top story's walls, which lose the roof's bracing; a floor holds the tops of
-the walls below it. Balconies and walkways are extras.
+| | Single-wide | Double-wide | Source or note |
+|---|---|---|---|
+| Plan (m) | 18–23 × 4.3 | 18–23 × 8.5 | |
+| Weight (Pa of plan) | 950 | 950 | NIST: 857 (14 ft wide, older homes) to 1,200 (newer): 7.4–9.4 t for a single-wide; Canada's CBD-188: 7–9 t |
+| Of which roof / walls (Pa of their area) | 290 / 240 | 290 / 240 | 6 psf / 5 psf; the rest is floor and undercarriage |
+| Floor above ground (m) | 0.9, skirted | 0.9, skirted | |
+| Roof | flat (bowed 1 in 20) | gable, 3:12 | |
+| Porch | none | 1 bay, 2.4 m deep | DI 4 DOD 3 |
 
-A two-story home has a gable roof and is rated on DI 2 like any house: its DOD rules are Spec 03's,
-with the walls of both stories counted together (DOD 7–9), and DOD 5 is the whole house off its
-foundation. It differs from a one-story house where the physics does: its roof stands about 7 m up in
-faster wind, its ground-story walls also carry the story above, and its foundation takes the wind on
-twice the wall. Its capacities are calibrated to the same DI 2 speeds.
+### Two-story homes (slice B)
 
-### Elementary school and church (slice B)
+A two-story home is one of Spec 03's houses with a ground story under it. The upper story is the house as it
+is: panels, windows, siding, rafter bays, gables. The ground story is a second ring of panels and windows
+under it, with the garage door, porch and entry. 10–14 × 8–11 m, 3.0 m from floor to floor, eave at about
+5.7 m, the ridge about 8 m up.
 
-A school is box blocks (classroom wings with an interior hall, a taller gym or cafeteria). A church
-is one tall masonry block with a steep truss roof and a steeple, which fails at its summit first
-(DOD 4), then its shaft (DOD 5).
+- **Load path.** A ground panel that fails takes the panel above it along, and the roof bay that panel carried
+  (Spec 03's rule). The upper floor braces the tops of the ground panels as the roof does the upper ones; it
+  holds while half of them stand and comes down when they don't, with everything on it. Until then a house that
+  loses its upper story still has a lid on its ground one.
+- **Wind** is taken at its own mean roof height, about 7 m, so it is faster than a one-story house's.
+- **Foundation.** The anchorage carries the wind on both stories' walls (DOD 5).
+- **Rating.** DI 2, by Spec 03's rules, with both stories' walls counted together (DOD 7–9); the last standing
+  rooms (DOD 8) are on the ground story.
+- Contents, driveway, fence and yard come with the house. It stays out of the detail zone, whose member model
+  is one-story.
+- Its own capacity factors (one per part, on Spec 03's strengths) are calibrated to the same DI 2 speeds.
+
+### Apartments (slice B)
+
+Wood framing, two or three stories of 2.75 m, 35–60 × 12–16 m, in units two or three 4.5 m bays wide with a
+wall between them, windows front and rear in every bay, a gable roof at 4:12. Floors and roof bear on the
+front and rear walls and on inside walls.
+
+### Elementary school (slice B)
+
+One story, three blocks: two classroom wings 60–80 × 18 m in an L and a gym, 28–34 × 22–26 m and 8 m high, in
+its corner. **Wings:** 200 mm block with a brick veneer, a wall between classrooms every 7 m or so, windows
+along both sides, a steel-joist roof bearing on the long walls and the hall's; the end walls don't bear. Two
+double exit doors at the rear. **Gym:** taller, stronger walls, no windows, and joists that span wall to wall.
+After the 2013 Moore tornado engineers found walls at one of the two destroyed schools under-reinforced and
+roof beams not tied to them, so the walls here have the lighter reinforcement.
+
+### Churches (slice B)
+
+A **nave**, 25–35 × 12–16 m, with 5.5 m brick-faced block walls, a tall window in every side bay and a steep
+truss roof (10:12), its gable end to the street; and a **steeple** in front of it: a 3.6 m square tower of
+three 3.3 m stages with louvers in the top one, and a spire 8 m high on it (1.5 t). The spire is held by its anchorage at
+the tower's top against the wind on its side; the tower's stages fail as stories do, from the top.
+
+### Wood and masonry strengths (slice B)
+
+Engineering values, Pa of net pressure unless noted; the calibrated ones are in `src/config/blockTypes.ts`.
+
+| Part | Mobile home | Apartments | School wing / gym | Nave / steeple | Source or note |
+|---|---|---|---|---|---|
+| Covering | 1,500 | 2,000 | 2,900 | 2,000 | shingles, older light metal, membrane |
+| Deck | 1,700 | 2,900 | 2,400 | 2,900 | staples; 8d nails at 150/300 mm; welds or screws |
+| Roof structure, net | 1,000 | 1,700 | 1,700 | 2,400 | straps and staples; hurricane ties; joist seats; anchored trusses |
+| Wall bending M (N·m/m) | 900 | 2,600 | 5,000 / 23,000 | 14,000 / 9,000 | 2×4 studs by their end nails; reinforced block, the gym's for the same pressure at its height |
+| Base strength (share of M) | 0.1 | 0.1 | 0.4 | 0.4 | nailed plate; lapped dowels |
+| Wall weight (Pa) / thickness (m) | 240 / 0.10 | 550 / 0.15 | 2,300 / 0.20, gym 3,400 / 0.30 | 4,000 / 0.30 | ASCE 7 Table C3-1 |
+| Roof dead load / deck and covering (Pa) | 290 / 140 | 600 / 250 | 350 / 200 | 800 / 300 | |
+| Floor dead load (Pa) / nailing (Pa) | – | 1,100 / 1,500 | – | tower stages 1,500 / 2,500 | wood floor with gypsum topping; joists' toe-nails |
+| Brick veneer | – | – | 1,800; 190 kg/m² | – | corrugated ties |
+| Windows | 1,200 | 1,500 | 1,500 | 1,500 | |
+| Exit doors | – | – | 1,700 | – | |
+
+Veneer, trim and spire carry no internal pressure: veneer −1.4 on a face's end bays and −1.1 between them;
+a spire 1.3 on its side.
 
 ### Framed buildings (slice C)
 
@@ -254,7 +363,18 @@ length: the scale words these rows "all or a large section", and a survey rates 
 | 21 metal building | any trim | any overhead door | any panel | any anchorage | any purlin bay | bracing | any frame | frames ≥ 3/4 | |
 | 23 warehouse | any trim | any covering | any overhead door | any deck, any HVAC, covering ≥ 1/5 | non-bearing (end) walls, any bay | bearing (tilt-up) walls ≥ 1/4 in a section | destroyed | | |
 
-The other DIs' rules are added with their slices.
+| DI (slice B) | DOD 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3 single-wide | any trim (skirting) | any covering | slid | roof lifted ≥ 1/2 | rolled | roof and walls ≥ 0.9 | roof and walls torn off in the roll | undercarriage torn off | wrecked | | | |
+| 4 double-wide | any trim | any covering | porch | any window | any deck, covering ≥ 1/5 | roof ≥ 1/4 | slid | roof ≥ 3/4 | roof and walls ≥ 0.9 | rolled | undercarriage torn off | wrecked |
+| 5 apartments | any trim | any covering | any deck, covering ≥ 1/5 | roof ≥ 1/2 in a section | top story's walls ≥ 1/2 in a section | top two stories ≥ 0.9 in a section | 3 stories: all walls and roof ≥ 0.9 | | | | | |
+| 15 school | any trim | any covering | any window | any exit door | any deck, any HVAC, covering ≥ 1/5 | any veneer | roof ≥ 1/2 in a section | end walls, any bay; walls between rooms ≥ 1/4 in a section | bearing walls ≥ 1/4 in a section | destroyed | | |
+| C-3 nave | any trim | any covering | covering ≥ 1/5 | roof ≥ 1/2 | roof ≥ 0.8 and any wall | roof ≥ 0.9 and walls ≥ 1/2 | destroyed | | | | | |
+| C-3 steeple | any trim | any covering | any louver | spire | any wall | – | – | | | | | |
+
+A steeple alone never rates a church past DOD 5: rows 6 and 7 are about the roof and walls too. The scale gives
+apartments' DOD 7 no wind speed, so the survey keeps the row below's. The framed buildings' rules are added with
+slice C.
 
 **Trim** is the metal edge flashing, coping and signs along each face: the first visible damage.
 
@@ -335,6 +455,18 @@ own. Nothing passes through.
   the heavy world, to fall or to stay on what is left, when one of them fails, including one that
   failed while it was on its way back.
 
+Slice B's types *(v1.7)*:
+
+- **A pitched roof** sheds what lands on it; a floor open to the sky, a tower's stage and a mobile home's
+  floor carry it, as a flat roof does.
+- **Floors** come off as sections like a roof's, two to a cell; veneer as a few pieces that each stand for
+  many bricks; a spire is one body, and so are a porch and a rolled mobile home.
+- **A rolled unit that breaks up** becomes its roof sections, wall lengths and floor (with the undercarriage,
+  until that tears off), each where it was on the body and moving as it was. Its mass stays the same.
+- **Light rods and compact pieces** stick in wood walls and roofs, by Spec 10's house-wall rule.
+- **A unit that slides** carries what lies on it and pushes what is in its way, as a shifted house does
+  (Spec 04 v2.15).
+
 ### Roughness
 
 Each block is an obstacle in Spec 17's grid, at its standing height (as a house's). The displacement
@@ -359,6 +491,9 @@ houses-only town (BLDG-15). What keeps it there:
 - Only cells whose sample is above the screen are checked, so one corner of a big building in the
   core doesn't cost the whole of it.
 - The houses-only town takes no new code path in the physics loop.
+- *(v1.7)* Slice B: a mobile home adds one force balance per evaluation it is awake for, an apartment building
+  only more bays and cells of the same kind. The town gains about 150 buildings and loses about 260 houses. The
+  first apartment complexes are measured before the rest go in.
 - The roof's bracing is checked only in an evaluation that lost a wall or a roof cell (one pass over
   the cells); what bodies touch, once per body let go near one of these buildings *(v1.3)*.
 
@@ -423,6 +558,10 @@ its unit and source.
 - **BLDG-17**: Mobile homes: a unit slides exactly when drag beats friction and straps, and rolls
   exactly when the overturning moment beats weight and straps; an untied one goes at a lower wind; a
   rolled unit becomes one heavy body with its mass.
+- **BLDG-25** *(v1.7)*: A building of several blocks has one rating, the highest of its blocks', and is counted
+  once in the tally, the report and the inspector, with all its blocks' losses.
+- **BLDG-26** *(v1.7)*: A rolled unit that breaks up is replaced by its pieces where it lies, with its mass; a
+  unit that slides leaves no debris inside its walls that was outside, and none hanging where it stood.
 - **BLDG-18**: Framed buildings: the envelope of a story fails by the wind at its height; the frame's
   base shear is the sum over its stories; the frame deforms only past its yield.
 - **BLDG-19**: Apartments fail from the top story down; no story's walls stand on a fallen story.
@@ -448,6 +587,11 @@ its unit and source.
 ## Simplifications / out of scope
 
 - Rectangular blocks with flat roofs, except the types with gable or steep roofs named above.
+- *(v1.7)* A mobile home that slides stays level at its height, on piers that lean instead of falling flat. Its
+  skirting is the foot of its walls. The walls and roof of a unit that has rolled are not damaged one by one.
+- *(v1.7)* Apartments have no balconies, stairs or walkways, and one row of units through the building.
+  Contents are only in the floors' weight. A church has no pews, transept or bell.
+- *(v1.7)* Shear (racking) of wood stories is not checked; walls fail in bending and at their ends.
 - No member-level detail for these types: the detail zone stays houses-only (the user's choice), and
   its member model is one-story, so two-story homes stay part-by-part there too.
 - Buildings don't change the wind around them (Spec 01): no channeling between towers, no sheltering.
@@ -494,8 +638,25 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
    roof section has the same weight per area as the strips it is made of, so it flies as they did. Halves,
    because whole 9 m cells tumbling looked too stiff and quarters double the bodies again.
 
+10. **Two-story homes are houses, not blocks** *(v1.7)*. As houses they keep their garage, driveway, fence,
+    contents, foundation shift and swept slab, which blocks don't have, and the DI 2 survey as it is.
+11. **Straps by share that holds** *(v1.7)*, not by a class factor on speed. The force balance alone puts an
+    untied single-wide's slide at about 24 m/s at its own height, and its roll once loose at about 14% more
+    wind than a loosely tied one's slide; the scale's step from DOD 3 to 5 is 13%. The only thing left to fit
+    is how many straps hold, which the damage surveys also report.
+12. **Breaking up by landing energy, in the core** *(v1.7)*. The rigid-body worlds could tell how hard a unit
+    hit, but the rating must not depend on them: calibration runs without them. The body still flies and lands
+    by its own physics.
+13. **One rating per building** *(v1.7)*, the highest of its blocks': what a survey does. Rating each wing
+    would count a school three times in the tally.
+14. **School windows at the expected value** *(v1.7)*, by the user's decision for stores (decision 8): debris
+    breaks them.
+
 ## Changelog
 
+- v1.7 (2026-12-22): slice B: stories, floors and gables; buildings of several blocks; mobile homes, two-story
+  homes, apartments, the elementary school and churches, with their strengths and DOD rules (BLDG-25, BLDG-26,
+  decisions 10–14). Approved.
 - v1.6 (2026-12-21): what comes off keeps its size (BLDG-24, decision 9): the user saw roofs and walls
   vanish or leave as sticks. Masses unchanged. Approved.
 - v1.5 (2026-12-21): metal buildings 60–100 × 30–45 m with a 7.3 m eave (the user: they were too small),

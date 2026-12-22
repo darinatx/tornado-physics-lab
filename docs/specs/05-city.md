@@ -1,6 +1,6 @@
 # Spec 05 — City Generation
 
-Status: Approved (v1.5) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
+Status: Approved (v1.6) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
 mixed town (Phase 13). Generated cities arrive in Phase 15.
 
 ## Purpose
@@ -41,8 +41,8 @@ south.
 | Shopping mall | 10–11, 15–18 | the mall in its parking |
 | Elementary school | 9–10, 5 | wings and gym, playground |
 | Industrial edge | 0–2, 19–22 | 6 tilt-up warehouses, 6 metal buildings |
-| Mobile home park | 10–11, 20–21 | single- and double-wides on 14 × 30 m spaces |
-| Churches | one lot each at 2, 7 and 9, 2 | |
+| Mobile home park (v1.6) | 3–4, 20–21 | single- and double-wides on 14 × 30 m spaces |
+| Churches (v1.6) | three house lots each at 2, 7 and 9, 2 | a church and its parking; the rest of the block keeps its houses |
 | Houses | all other blocks | the houses-only town's houses, unchanged: same lots, same draws |
 
 The tornado's track is centered on the town, so the default storm crosses downtown.
@@ -50,13 +50,38 @@ The tornado's track is centered on the town, so the default storm crosses downto
 - **Houses keep their own draws.** A one-story house in the mixed town is the same house (spec, layout
   and capacities) as on that lot in the houses-only town of the same seed.
 - **Two-story homes** (Spec 22, slice B) stand on a share of the house lots, drawn from a stream of
-  their own so that no other house changes. The share is sourced in slice B (housing-stock survey).
-  The houses-only town stays one-story.
+  their own so that no other house changes. The share is **22%** *(v1.6)*: of the single-family
+  homes in the West South Central states (Oklahoma, Texas, Arkansas, Louisiana), 7.77 million have one story,
+  2.29 million two, and 0.17 million three or a split level (EIA RECS 2020, table HC2.8). The houses-only town
+  stays one-story.
 - **Ground cover** (Spec 17): pavement on parking lots, downtown and the industrial edge; streets and
   driveways (below); lawn elsewhere.
 - **Trees** (Spec 15) stay on house lots and house streets; the other zones have none. A tree of the
   houses-only town that would stand on a driveway isn't planted here; the others are the same trees.
 - A zone whose types aren't built yet keeps its houses until they are.
+
+**Slice B's zones** *(v1.6)*. Their streets stay open except the one inside the school's plot.
+
+- **Apartments:** four buildings on a block, two along each long street with their fronts to it, around a
+  paved court with stalls. The outer yards are lawn.
+- **Mobile home park:** a 6 m paved lane down the middle of each block, and on each side a row of 13 spaces, 14 m
+  wide, the unit's end to the lane. One space in ten is empty (as house lots) and one unit in ten is a
+  double-wide: between the 3 in 66 surveyed in an Evansville park (Texas Tech, 2006) and the half or so of new
+  units nationwide (estimate). About 94 units.
+- **Elementary school:** the wings and gym on the west of the two blocks, a paved lot with stalls east of
+  them, then the playing field (lawn).
+- **Churches:** the church stands across three lots of the block's north row, its steeple to the street, with
+  a paved lot beside it.
+
+**Is that the right number of homes?** Per home, not per building: an apartment building has two units back to
+back for each stretch between its inside walls, on each floor. The table is measured from the built plan.
+
+| Share of homes | This town | West South Central states (RECS 2020) | Enid, OK (city-data.com) |
+|---|---|---|---|
+| Houses | MEASURED_H | 70% | 81% |
+| Apartments, 5 or more units | MEASURED_A | 17% | 9% |
+| Buildings of 2–4 units | none | 5% | 7% |
+| Mobile homes | MEASURED_M | 8% | 2% |
 
 ### Streets, curbs and driveways (v1.3, mixed town only)
 
@@ -145,6 +170,9 @@ pages could not be opened. `STREETS` in `src/config/terrain.ts`.
   switching rebuilds the town and keeps the storm's settings.
 - **CITY-10**: Two-story homes stand on their sourced share of the mixed town's house lots, inside the
   lot, and the houses-only town has none.
+- **CITY-14** *(v1.6)*: Slice B's zones: seven apartment complexes on ten blocks, each around a paved court with
+  whole stalls; every mobile home inside its own space, none on a lane; the school's blocks touch but don't
+  overlap; each church inside its three lots, and the block's other houses kept.
 - **CITY-09**: The mixed town's roughness follows from what stands there: with every type built,
   downtown reads urban (z₀ ≥ 1 m), house blocks as before, and open parking smoother than either.
 
@@ -197,8 +225,20 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
    the side and brushed. The share of homes this gives is checked against a sourced figure in slice B, and
    the first complexes' cost is measured before the rest go in.
 
+7. **The mobile home park on the south edge, beside the industrial blocks** *(v1.6)*, not on the east side:
+   parks are often zoned next to industry, and the default storm's track crosses it, where the east side is
+   about 1 km from it. Proposed to the user with slice B's demo; moving it is one line.
+8. **Two-story homes at the regional share, 22%** *(v1.6)*, the same for every block. Real towns cluster them
+   by age of neighborhood; the generated cities (Phase 15) can.
+9. **Ten apartment blocks fit** *(v1.6)*: the share of homes in apartments matches the region's 17% for
+   buildings of five or more units, though it is about twice what a city like Enid has. The town stands for one
+   with more offices than Enid, so the plan stays as the user asked for it.
+
 ## Changelog
 
+- v1.6 (2026-12-22): slice B's zones laid out; two-story share sourced (22%); the park moved to the south edge;
+  churches on three lots; the share of homes in apartments compared with surveys (decisions 7–9, CITY-14).
+  Approved.
 - v1.5 (2026-12-22): apartments spread over the town in seven complexes, ten blocks (decision 6), in place
   of two clusters on six. Not built yet (slice B). Approved.
 - v1.4 (2026-12-21, Phase 13 slice A): painted parking stalls on the paved lots (CITY-13), at the user's
