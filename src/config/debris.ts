@@ -20,6 +20,9 @@ export interface DebrisKindDef {
   cla: number;
   /** Autorotation: ω = spinRate · |v_rel| / L. */
   spinRate: number;
+  /** A box as thick as it is wide: as a rigid body the wind presses on all its faces, not just
+   *  its broad one (Spec 22: a rolled mobile home, a spire). */
+  bulky?: true;
 }
 
 export const sheet = (label: string, L: number, W: number, T: number, mass: number): DebrisKindDef => ({
@@ -97,6 +100,13 @@ export const DEBRIS_KINDS = {
   rooftopUnit: compact("Rooftop unit", 2.2, 1.4, 1.2, 600),
   /** Component-shaped: a bay of covered walkway. */
   canopy: sheet("Covered walkway section", 6, 3, 0.2, 630),
+  /** Component-shaped, sizes and masses from the building: a mobile home rolled off its piers,
+   *  what is left of one as it comes apart, a church's spire. */
+  mobileHome: { ...compact("Mobile home", 20, 4.3, 2.6, 8000), bulky: true },
+  floorSection: sheet("Floor section", 5, 4, 0.3, 1500),
+  spire: { ...compact("Spire", 8, 2.3, 2.3, 1500), bulky: true },
+  /** Half a wood roof truss with its share of the ceiling (2×4 chords and webs, ~9 kg/m). */
+  truss: rod("Roof truss", 7, 0.6, 0.04, 63),
   // Light debris (Spec 04 v3.2): tracers from the house to wherever they end up.
   /** A letter sheet: 0.28 × 0.22 m, 80 g/m² (5 g); falls at ~1.4 m/s. */
   paper: sheet("Paper", 0.28, 0.22, 0.0001, 0.005),
@@ -110,7 +120,10 @@ export type DebrisKind = keyof typeof DEBRIS_KINDS;
 /** Tree bodies: drawn by the tree layer (Spec 15), not as boxes. */
 export const TREE_BODY_KINDS: ReadonlySet<DebrisKind> = new Set(["treeTop", "fallenTree"]);
 
-export const COMPONENT_KINDS: ReadonlySet<DebrisKind> = new Set(["wallPanel", "roofPanel", "deckSheet", "garageDoor", "porchRoof", "cabinet", "appliance", "furniture", "mattress", "fixture", "metalSheet", "joist", "rooftopUnit", "canopy"]);
+export const COMPONENT_KINDS: ReadonlySet<DebrisKind> = new Set(["wallPanel", "roofPanel", "deckSheet", "garageDoor", "porchRoof", "cabinet", "appliance", "furniture", "mattress", "fixture", "metalSheet", "joist", "rooftopUnit", "canopy", "mobileHome", "floorSection", "spire", "truss"]);
+
+/** Drawn with the typed buildings (Spec 22), not as boxes. */
+export const BLOCK_BODY_KINDS: ReadonlySet<DebrisKind> = new Set(["mobileHome", "spire"]);
 
 /**
  * Representative pieces released per failure (Spec 04 v1.4). Component-shaped pieces (wall
@@ -332,6 +345,8 @@ export const DEBRIS_COLORS: Partial<Record<DebrisKind, number>> = {
   flashing: 0xc7ccd0,
   rooftopUnit: 0xc4c8c4,
   canopy: 0xb7b9b6,
+  floorSection: 0x9a7b55,
+  truss: 0xc9a36b,
 };
 
 /**

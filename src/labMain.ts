@@ -12,8 +12,9 @@ import GUI from "lil-gui";
 import type { Controller } from "lil-gui";
 import { DEBRIS_KINDS } from "./config/debris";
 import type { DebrisKind } from "./config/debris";
-import { BLOCK_TYPE_IDS, BLOCK_TYPES } from "./config/blockTypes";
-import type { BlockTypeId } from "./config/blockTypes";
+import { BLOCK_TYPES, BUILDING_KIND_IDS, BUILDING_KINDS } from "./config/blockTypes";
+import { footprint } from "./core/blocks/layout";
+import type { BuildingKind } from "./config/blockTypes";
 import { LAB_LAYOUT, REFERENCE_MISSILES } from "./config/lab";
 import { PRESETS } from "./config/presets";
 import { SIM_DEFAULTS } from "./config/sim";
@@ -71,7 +72,7 @@ const ui = {
   // Trees on the lots (Spec 15 v1.5).
   trees: true,
   // A typed building beside the houses (Spec 13 v1.3).
-  building: "none" as "none" | BlockTypeId,
+  building: "none" as "none" | BuildingKind,
   seed: 3,
   // Donors are always built: the launcher's real members come from them (Spec 13 v0.4).
   donors: true,
@@ -359,10 +360,11 @@ function frameCamera(): void {
     view.setView(v.eye, v.target);
   };
   // With a typed building beside the houses (Spec 13 v1.3): both in view, from the houses' side.
-  const typed = lab.sim.world.blocks[0];
-  if (typed && lab.wind.kind === "steady") {
-    const w = typed.width;
-    setView({ x: -24 - 0.62 * w, y: 16 + 0.34 * w, z: 44 + 0.42 * w }, { x: 0.06 * w, y: 0, z: typed.z / 2 });
+  const typed = lab.sim.world.blocks;
+  if (typed.length && lab.wind.kind === "steady") {
+    const f = footprint(typed);
+    const w = f.x1 - f.x0;
+    setView({ x: -24 - 0.62 * w, y: 16 + 0.34 * w, z: 44 + 0.42 * w }, { x: 0.06 * w, y: 0, z: (f.z0 + f.z1) / 4 });
     return;
   }
   if (lab.wind.kind === "steady") {
@@ -452,8 +454,8 @@ const terrainCtl = tip(
 );
 tip(fSetup.add(ui, "model", { "Detailed (members)": "detail", "Component (town model)": "component" }).name("Lab house model").onChange(() => void build()), "Compare the two house models in the same wind.");
 tip(
-  fSetup.add(ui, "building", { None: "none", ...Object.fromEntries(BLOCK_TYPE_IDS.map((t) => [BLOCK_TYPES[t].label, t])) }).name("Building beside them").onChange(() => ((framed = false), void build())),
-  "A store, warehouse or metal building next to the lab houses, in the same wind and debris. It breaks part by part; hover or click it for its damage. The launcher aims at the houses only.",
+  fSetup.add(ui, "building", { None: "none", ...Object.fromEntries(BUILDING_KIND_IDS.map((k) => [BLOCK_TYPES[BUILDING_KINDS[k][0]].label, k])) }).name("Building beside them").onChange(() => ((framed = false), void build())),
+  "A store, warehouse, mobile home, apartment building, school or church next to the lab houses, in the same wind and debris. It breaks part by part; hover or click it for its damage. The launcher aims at the houses only.",
 );
 tip(fSetup.add(ui, "trees").name("Trees").onChange(() => void build()), "Trees on the lots, placed as the town places them. A tree that falls onto a lab house is part of its physics: its weight loads the members it lies on.");
 fSetup.add(ui, "seed", 1, 9999, 1).name("Seed").onFinishChange(() => void build());

@@ -6,7 +6,9 @@ import { createBlockBuilding, updateBlockBuilding } from "../../src/core/blocks/
 import { blockColumns, randomBlockSpec } from "../../src/core/blocks/layout";
 import { uniformWind } from "../../src/core/blocks/passes";
 import { blockReport, equivalentHouseDod, surveyMph } from "../../src/core/blocks/rating";
-import { BAY, CELL } from "../../src/core/blocks/types";
+import { OPEN_JOISTS } from "../../src/core/blocks/pieces";
+import { BAY, BAY_GONE, CELL, CELL_GONE } from "../../src/core/blocks/types";
+import { unitBox } from "../../src/core/blocks/unit";
 import { blockInstances, blockSlots, BLOCK_COLORS, createBlockLayer } from "../../src/render/blocks";
 import { DOD_COLORS, HOUSE_COLORS } from "../../src/render/houses";
 import { createSim } from "../../src/sim/loop";
@@ -28,11 +30,20 @@ const count = (list: { color: number }[], color: number) => list.filter((x) => x
 describe("typed buildings drawn, inspected and reported", () => {
   test.each(BLOCK_TYPE_IDS)("REND-34: every part of a %s shows exactly while it stands", (type) => {
     const b = make(type);
-    const metal = BLOCK_TYPES[type].family === "metal";
+    const t = BLOCK_TYPES[type];
+    const metal = t.family === "metal";
+    const joist = b.rise > 0 ? BLOCK_COLORS.truss : BLOCK_COLORS.joist;
+    const lid = b.nx * b.nz; // the roof's cells; the floors' come after
+    const spire = t.spire ? 1 : 0; // roofed alike
     const whole = blockInstances(b, false);
     expect(whole.length).toBeLessThanOrEqual(blockSlots(b));
-    expect(count(whole, HOUSE_COLORS.glass)).toBe(b.bays.filter((w) => w.glass).length);
-    expect(count(whole, BLOCK_COLORS.roof[type])).toBe(b.cells.length);
+    expect(count(whole, t.glassTop ? BLOCK_COLORS.louver : HOUSE_COLORS.glass)).toBe(b.bays.filter((w) => w.glass).length);
+    expect(count(whole, BLOCK_COLORS.roof[type])).toBe(lid + spire);
+    // (A mobile home's floor is one more, on its piers.)
+    expect(count(whole, BLOCK_COLORS.floorEdge)).toBe(b.cells.length - lid + (t.unit ? 1 : 0));
+    // A gable's ends are wedges, two to an end.
+    expect(whole.filter((i) => i.shape === "wedge").length).toBe(b.rise > 0 ? 4 : 0);
+    expect(whole.filter((i) => i.shape === "spire").length).toBe(spire);
     // Each part taken by itself removes its own boxes, and nothing else changes.
     const g = b.bays.findIndex((w) => w.glass);
     if (g >= 0) {
@@ -43,36 +54,74 @@ describe("typed buildings drawn, inspected and reported", () => {
     const plain = b.bays.findIndex((w) => !w.glass && !w.door);
     b.bayState[plain]! |= BAY.wall | BAY.trim | BAY.parapet;
     const gone = blockInstances(b, false);
-    expect(gone.length).toBe(whole.length - 2 - (BLOCK_TYPES[type].parapet > 0 ? 1 : 0) + (metal ? 2 : 0));
+    // Its trim is a sign band or a fascia at the eave, or a mobile home's skirting; a gable end has none.
+    const w = b.bays[plain]!;
+    const trim = t.unit || (!w.story && !(b.rise > 0 && w.face % 2 === 0)) ? 1 : 0;
+    expect(gone.length).toBe(whole.length - 1 - trim - (t.parapet > 0 ? 1 : 0) + (metal ? 2 : 0));
     b.bayState[plain] = 0;
-    b.cellState[3] = CELL.cover | CELL.deck;
+    const c = Math.min(3, lid - 1);
+    b.cellState[c] = CELL.cover | CELL.deck;
     const open = blockInstances(b, false);
-    expect(count(open, BLOCK_COLORS.roof[type])).toBe(b.cells.length - 1);
-    expect(count(open, BLOCK_COLORS.joist)).toBe(3);
-    b.cellState[3] = CELL.cover | CELL.deck | CELL.roof | CELL.hvac;
-    expect(count(blockInstances(b, false), BLOCK_COLORS.joist)).toBe(0);
+    expect(count(open, BLOCK_COLORS.roof[type])).toBe(lid + spire - 1);
+    expect(count(open, joist)).toBe(OPEN_JOISTS);
+    b.cellState[c] = CELL.cover | CELL.deck | CELL.roof | CELL.hvac;
+    expect(count(blockInstances(b, false), joist)).toBe(0);
+    if (b.cells.length > lid) {
+      b.cellState[lid] = CELL_GONE;
+      expect(count(blockInstances(b, false), BLOCK_COLORS.floorEdge)).toBe(b.cells.length - lid - 1);
+      b.cellState[lid] = 0;
+    }
     // Columns under a roof they carry (v1.37): one goes with the last of its cells.
     const cols = blockColumns(b);
-    b.cellState[3] = 0;
+    b.cellState[c] = 0;
     expect(count(blockInstances(b, false), BLOCK_COLORS.column)).toBe(cols.length);
     if (cols.length) {
       const one = cols[Math.floor(cols.length / 2)]!;
-      for (const k of one.cells) b.cellState[k] = 31;
-      expect(count(blockInstances(b, false), BLOCK_COLORS.column)).toBe(cols.filter((c) => c.cells.some((k) => !one.cells.includes(k))).length);
+      for (const k of one.cells) b.cellState[k] = CELL_GONE;
+      expect(count(blockInstances(b, false), BLOCK_COLORS.column)).toBe(cols.filter((k) => k.cells.some((x) => !one.cells.includes(x))).length);
     }
-    // All of it down: the floor is left, with whatever frames stand.
-    b.bayState.fill(63);
-    b.cellState.fill(31);
+    // All of it down: the slab is left, or a mobile home's floor on its piers.
+    b.bayState.fill(BAY_GONE);
+    b.cellState.fill(CELL_GONE);
     b.crossDown.fill(1);
     b.frameDown.fill(1);
-    expect(blockInstances(b, false).length).toBe(1);
+    b.spireDown = true;
+    const last = blockInstances(b, false);
+    if (!t.unit) expect(last.length).toBe(1);
+    else expect([...new Set(last.map((i) => i.color))].sort()).toEqual([BLOCK_COLORS.pier, BLOCK_COLORS.floorEdge].sort());
   });
 
-  test("REND-34: one mesh draws them all, and only changed buildings are rewritten; one color, one wind", () => {
+  test("REND-34: a rolled mobile home and a fallen spire are drawn where their bodies lie", () => {
+    const home = make("singleWide", 2);
+    const box = unitBox(home);
+    const on = (list: ReturnType<typeof blockInstances>) => list.filter((i) => i.color !== BLOCK_COLORS.pier && i.color !== BLOCK_COLORS.skirting);
+    const stood = on(blockInstances(home, false));
+    home.rolledAt = 3;
+    // Gone with nothing to show for it, but for its piers…
+    expect(on(blockInstances(home, false))).toEqual([]);
+    // …and on its side 20 m away, every part of it as it was, about the body's middle.
+    const side = [Math.SQRT1_2, 0, 0, Math.SQRT1_2] as const;
+    const lies = on(blockInstances(home, false, { pos: { x: 20, y: box.dims[1] / 2, z: 5 }, q: side }));
+    expect(lies.length).toBe(stood.length);
+    for (const i of lies) expect(Math.hypot(i.p[0] - 20, i.p[1] - box.dims[1] / 2, i.p[2] - 5)).toBeLessThan(Math.hypot(...box.dims) / 2 + 0.1);
+    for (const i of lies) expect(i.p[1]).toBeGreaterThan(-0.1);
+    home.lost.shell = 1; // broken up: its pieces are the debris's to draw
+    expect(on(blockInstances(home, false, { pos: { x: 20, y: 2, z: 5 }, q: side }))).toEqual([]);
+    const tower = make("churchSteeple", 2);
+    tower.spireDown = true;
+    const spires = (at?: { x: number; y: number; z: number }) => blockInstances(tower, false, at ? { pos: at, q: [0, 0, 0, 1] } : null).filter((i) => i.shape === "spire");
+    expect(spires()).toEqual([]);
+    const [s] = spires({ x: 8, y: 1, z: 2 });
+    // Lying along its body's length: its foot half its height behind the middle.
+    expect(Math.hypot(s!.p[0] - 8, s!.p[1] - 1, s!.p[2] - 2)).toBeCloseTo(BLOCK_TYPES.churchSteeple.spire!.height / 2, 6);
+    expect(s!.p[1]).toBeCloseTo(1, 6);
+  });
+
+  test("REND-34: one mesh a shape draws them all, and only changed buildings are rewritten; one color, one wind", () => {
     const list = BLOCK_TYPE_IDS.map((t, i) => make(t, i + 1));
     const layer = createBlockLayer();
     layer.sync(list, true);
-    expect(layer.group.children.length).toBe(1);
+    expect(layer.group.children.length).toBe(3); // boxes, gable ends, spires
     const mesh = layer.group.children[0] as InstancedMesh;
     expect(mesh.count).toBe(list.reduce((n, b) => n + blockSlots(b), 0));
     const v = mesh.instanceMatrix.version;
@@ -84,9 +133,12 @@ describe("typed buildings drawn, inspected and reported", () => {
     for (const b of list) {
       b.dod = 6;
       const tint = DOD_COLORS[equivalentHouseDod(b.di, 6)]!;
-      expect(count(blockInstances(b, true), tint)).toBeGreaterThan(b.cells.length);
+      expect(count(blockInstances(b, true), tint)).toBeGreaterThanOrEqual(b.nx * b.nz);
       expect(count(blockInstances(b, false), tint)).toBe(0);
     }
+    const flat = createBlockLayer();
+    flat.sync([make("stripMall")], true);
+    expect(flat.group.children.length).toBe(1);
     layer.sync([], true);
     expect(layer.group.children.length).toBe(0);
   });
@@ -158,6 +210,27 @@ describe("typed buildings drawn, inspected and reported", () => {
       expect(surveyCsv(survey)).toContain("DI 10");
       expect(reportFromJson(reportJson(rec, survey, false)).stats).toEqual(s);
     });
+
+    test("BLDG-25: a school is one building in the tally and the report, with all its blocks' losses", () => {
+      const lead = mixedTownPlan(1).blocks.find((b) => b.type === "schoolWing")!;
+      const town = createSim({ town: "mixed", trees: false, area: { x: lead.x, z: lead.z, radius: 100 }, start: { x: lead.x - 200, z: lead.z } }, 1, { vPeak: 85, rMax: 90, heading: 0, translationSpeed: 25, tUp: 0.5 });
+      const all = town.world.blocks;
+      expect(all.map((b) => b.type)).toEqual(["schoolWing", "schoolWing", "schoolGym"]);
+      const recorder = new StormRecorder(town, { appVersion: "test" });
+      for (let i = 0; i < 60; i++) town.advance(0.2);
+      const n = town.world.buildings.length + 1;
+      expect(town.snapshot.damageHistogram.reduce((a, x) => a + x, 0)).toBe(n);
+      const record = recorder.record();
+      expect(record.buildings.length).toBe(n);
+      const mine = record.buildings.filter((b) => b.type);
+      expect(mine.map((b) => [b.id, b.type, b.di, b.dod])).toEqual([[lead.id, "schoolWing", 15, Math.max(...all.map((b) => b.ownDod))]]);
+      expect(mine[0]!.dod).toBeGreaterThan(4);
+      for (const part of ["wall", "roof", "deck", "crossWall"] as const)
+        expect(mine[0]!.failures.filter((f) => f.part === part).reduce((a, f) => a + f.count!, 0), part).toBe(all.reduce((a, b) => a + b.lost[part], 0));
+      const report = buildReport(record, buildSurvey(record), { preliminary: false });
+      expect(report.stats.byDod.reduce((a, x) => a + x, 0)).toBe(n);
+      expect(report.stats.byType.filter((t) => t.di === "DI 15").map((t) => t.total)).toEqual([1]);
+    }, 60_000);
 
     test("REP-26: a town of houses only is recorded and surveyed as before", () => {
       const only = { ...rec, buildings: rec.buildings.filter((b) => !b.type) };

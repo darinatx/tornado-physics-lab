@@ -1,6 +1,6 @@
 /**
  * Streets, curbs, driveways and parking stalls in the ground material (Spec 06 REND-35): the town's
- * paving data (Spec 05 v1.4) as three small textures, and the shader that works out each pixel from
+ * paving data (Spec 05 v1.6) as three small textures, and the shader that works out each pixel from
  * them with the same rules as `surfaceAt` and `onStallLine` (src/core/terrain/paving.ts).
  */
 import * as THREE from "three";
@@ -14,12 +14,22 @@ import type { GroundCover } from "../core/terrain/roughness";
 export const STREET_COLOR = { asphalt: [0.115, 0.115, 0.115], concrete: [0.4, 0.39, 0.365], paint: [0.82, 0.82, 0.8] } as const;
 
 /** The paving data as the shader reads it: one texel per crossing (its arms), one per lot (its
- *  driveway) and two per block (its stalls). */
-export function streetTexels(p: Paving): { arms: { data: Uint8Array; nx: number; nz: number } } & Record<"drives" | "stalls", { data: Float32Array; nx: number; nz: number }> {
+ *  driveway) and three per block (its stalls, and the paved ground it has: its own lot, or the paved zone
+ *  it lies in, of `zones`). */
+export function streetTexels(p: Paving, zones: GroundCover["rects"] = []): { arms: { data: Uint8Array; nx: number; nz: number } } & Record<"drives" | "stalls", { data: Float32Array; nx: number; nz: number }> {
+  const blocks = new Float32Array(12 * p.nx * p.nz);
+  for (let k = 0; k < p.nx * p.nz; k++) {
+    blocks.set(p.stalls.subarray(8 * k, 8 * k + 8), 12 * k);
+    blocks.set(p.blockLots.subarray(4 * k, 4 * k + 4), 12 * k + 8);
+    const x = p.x0 + ((k % p.nx) + 0.5) * p.blockX;
+    const z = p.z0 + (Math.floor(k / p.nx) + 0.5) * p.blockZ;
+    const r = zones.find((q) => x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1);
+    if (r) blocks.set([r.x0, r.z0, r.x1, r.z1], 12 * k + 8);
+  }
   return {
     arms: { data: p.arms, nx: p.nx + 1, nz: p.nz + 1 },
     drives: { data: p.drives, nx: p.nx * p.lots, nz: 2 * p.nz },
-    stalls: { data: p.stalls, nx: 2 * p.nx, nz: p.nz },
+    stalls: { data: blocks, nx: 3 * p.nx, nz: p.nz },
   };
 }
 
@@ -27,14 +37,11 @@ export function streetTexels(p: Paving): { arms: { data: Uint8Array; nx: number;
  *  old concrete, so its white lines read (the user, 2026-12-21). */
 export const LOT_SHADE = 0.5;
 
-/** Most paved lots drawn with sharp edges. */
-const MAX_LOTS = 16;
-
-/** A cover with streets, split for drawing: its paved lots, drawn sharp by the shader, and the rest,
- *  drawn from the blended mask. Without streets (or with too many lots) all of it is the rest. */
+/** A cover with streets, split for drawing: its paved zones, drawn sharp by the shader, and the rest,
+ *  drawn from the blended mask. Without streets all of it is the rest. */
 export function splitCover(c: GroundCover): { lots: GroundCover["rects"]; rest: GroundCover } {
   const lots = c.rects.filter((r) => r.kind === "pavement");
-  if (!c.paving || lots.length > MAX_LOTS) return { lots: [], rest: c };
+  if (!c.paving) return { lots: [], rest: c };
   return { lots, rest: { ...c, rects: c.rects.filter((r) => r.kind !== "pavement") } };
 }
 
@@ -52,11 +59,9 @@ export class StreetLayer {
     /** Blocks (x, z), lots per block, where the first lot starts (m). */
     streetSize: { value: new THREE.Vector4(1, 1, 1, 0) },
     streetLot: { value: 1 },
-    /** Paved lots (x0, z0, x1, z1) and how many. */
-    pavedLots: { value: Array.from({ length: MAX_LOTS }, () => new THREE.Vector4()) },
-    pavedCount: { value: 0 },
   };
   private last: Paving | null = null;
+  private lastZones = "";
 
   constructor() {
     const none = { data: new Float32Array(4), nx: 1, nz: 1 };
@@ -76,21 +81,21 @@ export class StreetLayer {
     }
   }
 
-  /** Draw this town's streets and paved lots (no paving: none). */
-  set(p: Paving | null, lots: GroundCover["rects"]): void {
-    this.uniforms.pavedCount.value = lots.length;
-    lots.forEach((r, i) => this.uniforms.pavedLots.value[i]!.set(r.x0, r.z0, r.x1, r.z1));
-    if (p === this.last) return;
+  /** Draw this town's streets, lots and paved zones (no paving: none). */
+  set(p: Paving | null, zones: GroundCover["rects"]): void {
+    const key = JSON.stringify(zones);
+    if (p === this.last && key === this.lastZones) return;
     this.last = p;
+    this.lastZones = key;
     this.uniforms.streetOn.value = p ? 1 : 0;
     if (!p) return;
-    this.fill(streetTexels(p));
+    this.fill(streetTexels(p, zones));
     this.uniforms.streetGrid.value.set(p.x0, p.z0, p.blockX, p.blockZ);
     this.uniforms.streetSize.value.set(p.nx, p.nz, p.lots, p.lotStart);
     this.uniforms.streetLot.value = p.lotWidth;
   }
 
-  /** `streetSurface(w, px)`: the paved color at world (x, z) and, in alpha, how much of the pixel
+  /** `streetSurface(w, px, mouth)`: the paved color at world (x, z) and, in alpha, how much of the pixel
    *  (`px` m across in x and z) it covers; `stallPaint(w, px)`: the same for the stall lines' paint. */
   static readonly glslHead = `
 uniform float streetOn;
@@ -100,8 +105,6 @@ uniform sampler2D streetStalls;
 uniform vec4 streetGrid;
 uniform vec4 streetSize;
 uniform float streetLot;
-uniform vec4 pavedLots[${MAX_LOTS}];
-uniform int pavedCount;
 float streetHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 float streetNoise(vec2 p) {
   vec2 i = floor(p);
@@ -113,15 +116,15 @@ float streetNoise(vec2 p) {
 float streetSpan(float a, float lo, float hi, float w) {
   return clamp(min(a + 0.5 * w, hi) - max(a - 0.5 * w, lo), 0.0, w) / w;
 }
-// How much of the pixel at w is a paved lot.
-float pavedLot(vec2 w, vec2 px) {
-  float a = 0.0;
-  for (int i = 0; i < ${MAX_LOTS}; i++) {
-    if (i >= pavedCount) break;
-    vec4 r = pavedLots[i];
-    a = max(a, streetSpan(w.x, r.x, r.z, px.x) * streetSpan(w.y, r.y, r.w, px.y));
-  }
-  return a;
+// How much of the pixel at w is a paved lot; and, in y, where the lot runs out to the curb and through
+// it: a lane's mouth.
+vec2 pavedLot(vec2 w, vec2 px) {
+  vec2 b = clamp(floor((w - streetGrid.xy) / streetGrid.zw), vec2(0.0), streetSize.xy - 1.0);
+  vec4 r = texelFetch(streetStalls, ivec2(3.0 * b.x + 2.0, b.y), 0);
+  if (r.z <= r.x) return vec2(0.0);
+  float a = streetSpan(w.x, r.x, r.z, px.x) * streetSpan(w.y, r.y, r.w, px.y);
+  float from = r.x - streetGrid.x - b.x * streetGrid.z;
+  return vec2(a, from > 0.0 && from < ${f(STREETS.half + STREETS.curb)} ? streetSpan(w.y, r.y, r.w, px.y) : 0.0);
 }
 // The share of a pixel w wide that lines at every multiple of the pitch cover, a from one of them;
 // where the pixel is wider than half a pitch, their average.
@@ -134,9 +137,9 @@ float stallLines(float a, float pitch, float w) {
 vec4 stallPaint(vec2 w, vec2 px) {
   vec2 b = floor((w - streetGrid.xy) / streetGrid.zw);
   if (b.x < 0.0 || b.y < 0.0 || b.x >= streetSize.x || b.y >= streetSize.y) return vec4(0.0);
-  vec4 r = texelFetch(streetStalls, ivec2(2.0 * b.x, b.y), 0);
+  vec4 r = texelFetch(streetStalls, ivec2(3.0 * b.x, b.y), 0);
   if (r.z <= r.x) return vec4(0.0);
-  vec4 q = texelFetch(streetStalls, ivec2(2.0 * b.x + 1.0, b.y), 0);
+  vec4 q = texelFetch(streetStalls, ivec2(3.0 * b.x + 1.0, b.y), 0);
   const float HALF = ${f(PARKING.line / 2)};
   const float PITCH = ${f(STALL_PITCH)};
   const float LONG = ${f(PARKING.length)};
@@ -157,7 +160,7 @@ vec4 stallPaint(vec2 w, vec2 px) {
   return vec4(${vec(STREET_COLOR.paint)}, field * lines * (1.0 - gap) * worn);
 }
 bool streetArm(int bits, int arm) { return (bits & arm) != 0; }
-vec4 streetSurface(vec2 w, vec2 px) {
+vec4 streetSurface(vec2 w, vec2 px, float mouth) {
   vec2 g = (w - streetGrid.xy) / streetGrid.zw;
   vec2 ij = floor(g + 0.5);
   if (ij.x < 0.0 || ij.y < 0.0 || ij.x > streetSize.x || ij.y > streetSize.y) return vec4(0.0);
@@ -176,7 +179,8 @@ vec4 streetSurface(vec2 w, vec2 px) {
   // Far away a street is thinner than a pixel: its exact share of the pixel instead of its edge.
   float afar = smoothstep(1.0, 4.0, p);
   float wide = 1.0 - (1.0 - (ns ? streetSpan(dv.x, -EDGE, EDGE, px.x) : 0.0)) * (1.0 - (ew ? streetSpan(dv.y, -EDGE, EDGE, px.y) : 0.0));
-  float road = mix(clamp(0.5 - (d - ${f(STREETS.curb)}) / p, 0.0, 1.0), wide, afar);
+  // (No curb across a lane's mouth.)
+  float road = mix(clamp(0.5 - (d - ${f(STREETS.curb)} * (1.0 - mouth)) / p, 0.0, 1.0), wide, afar);
   // The lot's driveway (onDrive in paving.ts).
   float drive = 0.0;
   float bi = floor(g.x);
@@ -201,7 +205,7 @@ vec4 streetSurface(vec2 w, vec2 px) {
   float rim = mix(clamp(0.5 + (d + ${f(STREETS.gutter)}) / p, 0.0, 1.0), ${f((STREETS.gutter + STREETS.curb) / (STREETS.half + STREETS.curb))}, afar);
   // The curb: a dark line along its foot, where no driveway cuts it, and a lighter top.
   float foot = clamp(0.5 + d / p, 0.0, 1.0) * clamp(0.5 - (d - 0.05) / p, 0.0, 1.0);
-  concrete *= 1.0 - 0.45 * foot * (1.0 - drive) * (1.0 - afar);
+  concrete *= 1.0 - 0.45 * foot * (1.0 - drive) * (1.0 - mouth) * (1.0 - afar);
   // Driveway joints every 3 m.
   float s = abs(fract((a.y - H) / 3.0 + 0.5) - 0.5) * 3.0;
   concrete *= 1.0 - 0.35 * close * clamp(1.0 - s / 0.03, 0.0, 1.0) * step(0.2, d) * step(0.5, drive);

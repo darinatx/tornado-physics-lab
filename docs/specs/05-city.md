@@ -74,14 +74,15 @@ The tornado's track is centered on the town, so the default storm crosses downto
   a paved lot beside it.
 
 **Is that the right number of homes?** Per home, not per building: an apartment building has two units back to
-back for each stretch between its inside walls, on each floor. The table is measured from the built plan.
+back for each stretch between its inside walls, on each floor. The table is measured from the built plan (seeds
+1–3: about 3,800 houses, 900 apartments in 40 buildings, 95 mobile homes).
 
 | Share of homes | This town | West South Central states (RECS 2020) | Enid, OK (city-data.com) |
 |---|---|---|---|
-| Houses | MEASURED_H | 70% | 81% |
-| Apartments, 5 or more units | MEASURED_A | 17% | 9% |
+| Houses | 79% | 70% | 81% |
+| Apartments, 5 or more units | 19% | 17% | 9% |
 | Buildings of 2–4 units | none | 5% | 7% |
-| Mobile homes | MEASURED_M | 8% | 2% |
+| Mobile homes | 2% | 8% | 2% |
 
 ### Streets, curbs and driveways (v1.3, mixed town only)
 

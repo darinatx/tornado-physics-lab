@@ -62,9 +62,10 @@ export function blockObstacle(b: BlockBuilding): Obstacle {
   let roof = 0;
   for (const s of b.cellState) if (!(s & CELL.roof)) roof++;
   const share = Math.max(up / len, roof / b.cells.length);
-  const h = b.height * share;
+  // (A mobile home that rolled away leaves its piers and skirting.)
+  const h = b.rolledAt >= 0 ? 0 : (b.height + b.rise / 2) * share;
   if (h < TERRAIN.rubbleHeight) return { x: b.x, z: b.z, footprint, frontal: projW * TERRAIN.rubbleHeight, height: TERRAIN.rubbleHeight, rubble: footprint };
-  return { x: b.x, z: b.z, footprint: footprint * share, frontal: projW * h, height: b.height, rubble: footprint * (1 - share) };
+  return { x: b.x, z: b.z, footprint: footprint * share, frontal: projW * h, height: b.height + b.rise / 2, rubble: footprint * (1 - share) };
 }
 
 /**

@@ -3,8 +3,8 @@
  * frames. Local frame as Spec 03: X along the front, Z front to back, faces 0:+X, 1:+Z, 2:−X,
  * 3:−Z (the front). Bays line up with the roof cells behind them.
  */
-import { BLOCK_SAMPLE_SPACING, BLOCK_TYPES } from "../../config/blockTypes";
-import type { BlockType, BlockTypeId } from "../../config/blockTypes";
+import { BLOCK_SAMPLE_SPACING, BLOCK_TYPES, BUILDING_KINDS } from "../../config/blockTypes";
+import type { BlockType, BlockTypeId, BuildingKind } from "../../config/blockTypes";
 import type { ConstructionClass } from "../../config/buildings";
 import { faceTangent, LOCAL_NORMALS } from "../damage/layout";
 import type { Vec3 } from "../math/vec";
@@ -15,26 +15,75 @@ import type { BlockBuilding, BlockSpec, CrossWall, Frame, RoofCell, WallBay } fr
 export function randomBlockSpec(type: BlockTypeId, id: number, rng: () => number, x = 0, z = 0, yaw = 0, cls: ConstructionClass = "standard"): BlockSpec {
   const t = BLOCK_TYPES[type];
   const between = (r: readonly [number, number]) => r[0] + rng() * (r[1] - r[0]);
-  return { id, type, x, z, yaw, width: between(t.width), depth: between(t.depth), cls, seed: Math.floor(rng() * 0x100000000) };
+  const spec: BlockSpec = { id, type, x, z, yaw, width: between(t.width), depth: between(t.depth), cls, seed: Math.floor(rng() * 0x100000000) };
+  if (t.stories) spec.stories = t.stories[0] + Math.floor(rng() * (t.stories[1] - t.stories[0] + 1));
+  return spec;
 }
+
+/** Kept between two blocks of one building (m): they touch, and never overlap. */
+const JOINT = 0.05;
+/** A school's rear wing, behind the front one: shorter, to stay on its plot. */
+const REAR_WING = 0.72;
+
+/** A random building of a kind (Spec 22 v1.7): its blocks, with ids from `id` on, the first at (x, z). */
+export function buildingSpecs(kind: BuildingKind, id: number, rng: () => number, x = 0, z = 0, yaw = 0, cls: ConstructionClass = "standard"): BlockSpec[] {
+  const list = BUILDING_KINDS[kind].map((t, k) => randomBlockSpec(t, id + k, rng, x, z, yaw, cls));
+  const [a, b, g] = list as [BlockSpec, BlockSpec?, BlockSpec?];
+  const put = (s: BlockSpec, lx: number, lz: number, turn = 0) => {
+    const p = blockToWorld({ x, z, yaw }, lx, 0, lz);
+    Object.assign(s, { x: p.x, z: p.z, yaw: yaw + turn });
+  };
+  if (kind === "church") put(b!, a.width / 2 + b!.width / 2 + JOINT, 0);
+  if (kind === "school") {
+    // An L open to the rear: the rear wing behind the front one's west end, the gym in the corner.
+    b!.width *= REAR_WING;
+    put(b!, -a.width / 2 + b!.depth / 2, a.depth / 2 + b!.width / 2 + JOINT, Math.PI / 2);
+    put(g!, -a.width / 2 + b!.depth + g!.width / 2 + JOINT, a.depth / 2 + g!.depth / 2 + JOINT);
+  }
+  if (list.length > 1) for (const s of list) s.group = id;
+  return list;
+}
+
+/** The plan rectangle around some blocks (world axes, m; turned by quarter turns only). */
+export function footprint(list: readonly Pick<BlockSpec, "x" | "z" | "yaw" | "width" | "depth">[]): { x0: number; z0: number; x1: number; z1: number } {
+  const out = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
+  for (const b of list) {
+    const c = Math.abs(Math.cos(b.yaw));
+    const s = Math.abs(Math.sin(b.yaw));
+    const hx = (b.width * c + b.depth * s) / 2;
+    const hz = (b.width * s + b.depth * c) / 2;
+    out.x0 = Math.min(out.x0, b.x - hx);
+    out.x1 = Math.max(out.x1, b.x + hx);
+    out.z0 = Math.min(out.z0, b.z - hz);
+    out.z1 = Math.max(out.z1, b.z + hz);
+  }
+  return out;
+}
+
+/** Is this block the one its building is counted by? */
+export const isLead = (b: Pick<BlockSpec, "id" | "group">): boolean => b.group === undefined || b.group === b.id;
 
 /** Bays along each plan axis. */
 export function bayCounts(spec: Pick<BlockSpec, "type" | "width" | "depth">): { nx: number; nz: number } {
-  const bay = BLOCK_TYPES[spec.type].bay;
-  return { nx: Math.max(2, Math.round(spec.width / bay)), nz: Math.max(2, Math.round(spec.depth / bay)) };
+  const { bay, pitch } = BLOCK_TYPES[spec.type];
+  // A gable has one cell on each slope.
+  return { nx: Math.max(2, Math.round(spec.width / bay)), nz: pitch ? 2 : Math.max(2, Math.round(spec.depth / bay)) };
 }
 
-export function blockToWorld(b: Pick<BlockSpec, "x" | "z" | "yaw">, lx: number, ly: number, lz: number): Vec3 {
+/** Where a block stands: a mobile home may have slid off its piers. */
+export type BlockPlace = Pick<BlockSpec, "x" | "z" | "yaw"> & { shift?: { x: number; z: number } | null };
+
+export function blockToWorld(b: BlockPlace, lx: number, ly: number, lz: number): Vec3 {
   const c = Math.cos(b.yaw);
   const s = Math.sin(b.yaw);
-  return { x: b.x + lx * c + lz * s, y: ly, z: b.z - lx * s + lz * c };
+  return { x: b.x + (b.shift?.x ?? 0) + lx * c + lz * s, y: ly, z: b.z + (b.shift?.z ?? 0) - lx * s + lz * c };
 }
 
-export function worldToBlock(b: Pick<BlockSpec, "x" | "z" | "yaw">, x: number, y: number, z: number): Vec3 {
+export function worldToBlock(b: BlockPlace, x: number, y: number, z: number): Vec3 {
   const c = Math.cos(b.yaw);
   const s = Math.sin(b.yaw);
-  const dx = x - b.x;
-  const dz = z - b.z;
+  const dx = x - b.x - (b.shift?.x ?? 0);
+  const dz = z - b.z - (b.shift?.z ?? 0);
   return { x: dx * c - dz * s, y, z: dx * s + dz * c };
 }
 
@@ -54,6 +103,9 @@ export interface BlockLayout {
   crossWalls: CrossWall[];
   frames: Frame[];
   rooms: number;
+  stories: number;
+  /** The ground floor above the ground (m). */
+  floorY: number;
   /** Local sample points (x, z). */
   samples: { x: number; z: number }[];
 }
@@ -73,6 +125,8 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
   const { nx, nz } = bayCounts(spec);
   const dx = spec.width / nx;
   const dz = spec.depth / nz;
+  const stories = spec.stories ?? 1;
+  const floorY = t.unit?.floor ?? 0;
 
   // Rooms: shops of 1–2 bays, or the whole block.
   const roomOfCol: number[] = [];
@@ -111,39 +165,45 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
 
   const bays: WallBay[] = [];
   const h = t.height;
+  const ring = 2 * (nx + nz);
+  const lid = nx * nz;
   const firstOf = [0, nz, nz + nx, 2 * nz + nx];
   const countOf = [nz, nx, nz, nx];
-  for (let face = 0; face < 4; face++) {
+  const glassFaces = t.glassFaces ?? [3];
+  for (let story = 0; story < stories; story++) for (let face = 0; face < 4; face++) {
     const n = countOf[face]!;
+    const ground = story === stories - 1;
     const len = face % 2 === 0 ? dz : dx;
     for (let k = 0; k < n; k++) {
       const u = (k + 0.5 - n / 2) * len;
       // Tangents run +z on face 0, −x on 1, −z on 2, +x on 3.
       const ix = face === 0 ? nx - 1 : face === 2 ? 0 : face === 3 ? k : nx - 1 - k;
       const iz = face === 1 ? nz - 1 : face === 3 ? 0 : face === 0 ? k : nz - 1 - k;
-      const door = hasDoor(t, face, k, n);
-      const glass = !door && face === 3 && t.glassEvery > 0 && k % t.glassEvery === (t.glassEvery > 1 ? 1 : 0);
+      const door = ground && hasDoor(t, face, k, n);
+      const glass = !door && glassFaces.includes(face) && (!t.glassTop || story === 0) && t.glassEvery > 0 && k % t.glassEvery === (t.glassEvery > 1 ? 1 : 0);
       const braces: number[] = [];
       if (len / 2 <= h) {
-        if (k === 0) braces.push(firstOf[(face + 3) % 4]! + countOf[(face + 3) % 4]! - 1);
-        if (k === n - 1) braces.push(firstOf[(face + 1) % 4]!);
+        if (k === 0) braces.push(story * ring + firstOf[(face + 3) % 4]! + countOf[(face + 3) % 4]! - 1);
+        if (k === n - 1) braces.push(story * ring + firstOf[(face + 1) % 4]!);
         if (face % 2 === 1)
           crossAt.forEach((col, i) => {
-            if (ix === col || ix === col - 1) braces.push(-1 - i);
+            if (ix === col || ix === col - 1) braces.push(-1 - i - story * crossAt.length);
           });
       }
       const c = bayCenter(spec, { face, u }, 0);
       const area = len * h;
       bays.push({
         face,
+        story,
+        y0: floorY + (stories - 1 - story) * h,
         u,
         len,
-        cell: iz * nx + ix,
-        room: roomOfCol[ix]!,
+        cell: story * lid + iz * nx + ix,
+        room: story * rooms + roomOfCol[ix]!,
         bearing: t.bearing.includes(face),
         glass,
         door,
-        canopy: t.canopy > 0 && face === 3,
+        canopy: ground && t.canopy > 0 && face === 3 && (!t.canopyBays || Math.abs(k - Math.floor(n / 2)) < t.canopyBays / 2),
         braces,
         end: k === 0 || k === n - 1,
         glassArea: glass ? Math.min(t.glass.width, len * 0.8) * t.glass.height : 0,
@@ -155,9 +215,9 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
   }
 
   const cells: RoofCell[] = [];
-  for (let iz = 0; iz < nz; iz++)
+  for (let story = 0; story < stories; story++) for (let iz = 0; iz < nz; iz++)
     for (let ix = 0; ix < nx; ix++) {
-      const c = iz * nx + ix;
+      const c = story * lid + iz * nx + ix;
       const sides = Number(ix === 0) + Number(ix === nx - 1) + Number(iz === 0) + Number(iz === nz - 1);
       const x = (ix + 0.5 - nx / 2) * dx;
       const z = (iz + 0.5 - nz / 2) * dz;
@@ -166,25 +226,30 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
       if (ix < nx - 1) neighbors.push(c + 1);
       if (iz > 0) neighbors.push(c - nx);
       if (iz < nz - 1) neighbors.push(c + nx);
+      const hvac = story === 0 && units.has(c);
       cells.push({
+        story,
+        y: floorY + (stories - story) * h,
         ix,
         iz,
         x,
         z,
         zone: sides >= 2 ? 0 : sides === 1 ? 1 : 2,
-        room: roomOfCol[ix]!,
+        room: story * rooms + roomOfCol[ix]!,
         neighbors,
         bearsOn: bays.flatMap((w, i) => (w.bearing && w.cell === c ? [i] : [])),
-        hvac: units.has(c),
-        hvacMass: units.has(c) ? t.hvacMass[0] + rng() * (t.hvacMass[1] - t.hvacMass[0]) : 0,
+        hvac,
+        hvacMass: hvac ? t.hvacMass[0] + rng() * (t.hvacMass[1] - t.hvacMass[0]) : 0,
         sample: nearest(x, z),
       });
     }
 
-  const crossWalls = crossAt.map((col) => {
-    const x = (col - nx / 2) * dx;
-    return { x, left: col - 1, right: col, sample: nearest(x, 0) };
-  });
+  const crossWalls = Array.from({ length: stories }, (_, story) =>
+    crossAt.map((col) => {
+      const x = (col - nx / 2) * dx;
+      return { story, y0: floorY + (stories - 1 - story) * h, x, left: col - 1, right: col, sample: nearest(x, 0) };
+    }),
+  ).flat();
 
   // Metal buildings: a frame on every bay line, carrying the half bays beside it.
   const frames: Frame[] = [];
@@ -200,8 +265,11 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
       });
     }
 
-  return { nx, nz, bays, cells, crossWalls, frames, rooms, samples };
+  return { nx, nz, bays, cells, crossWalls, frames, rooms: rooms * stories, stories, floorY, samples };
 }
+
+/** The roof's height at local z (m above ground): its eaves, or up a gable's slope. */
+export const roofY = (b: Pick<BlockBuilding, "height" | "rise" | "depth">, z: number): number => b.height + b.rise * Math.max(0, 1 - Math.abs(z) / (b.depth / 2));
 
 /** Plan rectangle of a roof cell (local, m). */
 export function cellRect(b: Pick<BlockBuilding, "width" | "depth" | "nx" | "nz">, c: Pick<RoofCell, "x" | "z">): { x0: number; x1: number; z0: number; z1: number } {
@@ -229,7 +297,8 @@ export function blockColumns(b: Pick<BlockBuilding, "type" | "width" | "depth" |
 /**
  * The patches of standing roof the walls no longer hold (Spec 22 v1.3): cells joined edge to edge
  * are one flat plate, which needs standing walls attached on three wall lines or more, both ways
- * among them (the walls between shops run front to back). A metal building's frames hold its own.
+ * among them (the walls between shops run front to back). A floor is held the same way by the story
+ * under it. A metal building's frames hold its own roof.
  */
 export function unbracedRoof(b: Pick<BlockBuilding, "frames" | "nx" | "bays" | "cells" | "crossWalls" | "bayState" | "cellState" | "crossDown">): number[] {
   if (b.frames.length) return [];
@@ -256,7 +325,10 @@ export function unbracedRoof(b: Pick<BlockBuilding, "frames" | "nx" | "bays" | "
   });
   b.crossWalls.forEach((w, i) => {
     if (b.crossDown[i]) return;
-    for (let c = 0; c < b.cells.length; c++) if (patchOf[c]! >= 0 && (b.cells[c]!.ix === w.left || b.cells[c]!.ix === w.right)) across[patchOf[c]!]!.add(4 + i);
+    for (let c = 0; c < b.cells.length; c++) {
+      const k = b.cells[c]!;
+      if (patchOf[c]! >= 0 && k.story === w.story && (k.ix === w.left || k.ix === w.right)) across[patchOf[c]!]!.add(4 + i);
+    }
   });
   return patches.flatMap((patch, p) => (along[p]!.size && across[p]!.size && along[p]!.size + across[p]!.size >= 3 ? [] : patch));
 }

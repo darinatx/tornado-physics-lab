@@ -1,20 +1,29 @@
 /**
  * Typed buildings (Spec 22, REND-34): every wall bay, pane, door, roof cell, parapet, sign band,
- * walkway, rooftop unit and frame is its own box, there or gone by that part's state. One
- * instanced mesh draws them all.
+ * walkway, rooftop unit, floor and frame is its own box, there or gone by that part's state; a
+ * gable's end is a wedge and a spire a pyramid. One instanced mesh per shape draws them all. A
+ * mobile home that has rolled, and a fallen spire, are drawn where their body is (Spec 04).
  */
 import * as THREE from "three";
 import { BLOCK_TYPES } from "../config/blockTypes";
-import { DEBRIS_COLORS, DEBRIS_KINDS } from "../config/debris";
-import { bayOpening } from "../core/blocks/contact";
+import { BLOCK_BODY_KINDS, DEBRIS_COLORS, DEBRIS_KINDS } from "../config/debris";
+import { bayOpening, FLOOR_T } from "../core/blocks/contact";
 import { blockColumns, blockToWorld } from "../core/blocks/layout";
-import { BLOCK_ROOF_COLOR, BLOCK_WALL_COLOR, CANOPY_Y, OPEN_JOISTS } from "../core/blocks/pieces";
+import { BLOCK_ROOF_COLOR, blockWallColor, canopyY, OPEN_JOISTS, VENEER_COLOR } from "../core/blocks/pieces";
 import { equivalentHouseDod } from "../core/blocks/rating";
 import { BAY, CELL } from "../core/blocks/types";
 import type { BlockBuilding } from "../core/blocks/types";
+import { unitBox } from "../core/blocks/unit";
+import type { Piece } from "../core/debris/piece";
 import { faceTangent, LOCAL_NORMALS } from "../core/damage/layout";
 import { DOD_COLORS, HOUSE_COLORS } from "./houses";
-import type { Inst } from "./houses";
+import type { Inst as BoxInst } from "./houses";
+
+/** An instance: a box, a gable end's half (a right triangle standing on its base, the upright side at
+ *  local −Z) or a spire (a square pyramid standing on its base). */
+export interface Inst extends BoxInst {
+  shape?: "wedge" | "spire";
+}
 
 export const BLOCK_COLORS = {
   floor: 0xa7a49c,
@@ -27,12 +36,23 @@ export const BLOCK_COLORS = {
   crossWall: DEBRIS_COLORS.block!,
   unit: DEBRIS_COLORS.rooftopUnit!,
   canopy: DEBRIS_COLORS.canopy!,
+  sheathing: DEBRIS_COLORS.osb!,
+  truss: DEBRIS_COLORS.truss!,
+  floorEdge: DEBRIS_COLORS.floorSection!,
+  drywall: 0xe6e1d6,
+  louver: 0x55534e,
+  pier: 0x9d9a93,
+  skirting: 0xd6d4cc,
+  fascia: 0xe8e5dd,
   /** Sign bands, one per building or shop. */
   trim: [0x7a3b34, 0x35566e, 0x4f6b4a, 0x8a6a35, 0x5c4a6b, 0x3f4449],
 } as const;
 
 /** Thicknesses (m) that only matter to the eye. */
-const T = { floor: 0.03, roof: 0.2, pane: 0.06, trim: 0.06, trimHigh: 0.5, joist: [0.12, 0.45], purlin: [0.08, 0.2], girt: [0.06, 0.2], frame: 0.35, post: 0.12, column: 0.25 } as const;
+const T = { floor: 0.03, roof: 0.2, pane: 0.06, trim: 0.06, trimHigh: 0.5, joist: [0.12, 0.45], purlin: [0.08, 0.2], girt: [0.06, 0.2], frame: 0.35, post: 0.12, column: 0.25, truss: [0.05, 0.25], fascia: 0.22 } as const;
+/** A mobile home's piers: spacing along it, and plan size (m). */
+const PIERS = { every: 5, size: 0.4 } as const;
+const piersOf = (b: BlockBuilding): number => (b.floorY > 0 ? 2 * Math.max(2, Math.round(b.width / PIERS.every)) : 0);
 /** Overlap of neighboring boxes (m). */
 const SEAM = 0.02;
 /** Girts shown across an open metal wall bay. */
@@ -43,17 +63,52 @@ export function blockSlots(b: BlockBuilding): number {
   let n = 1; // floor
   for (const w of b.bays) n += (w.glass || w.door ? 5 : Math.max(1, b.frames.length ? OPEN_GIRTS : 0)) + 2 + (w.canopy ? 3 : 0);
   n += b.cells.length * OPEN_JOISTS + b.cells.filter((c) => c.hvac).length;
+  if (b.floorY > 0) n += 1 + piersOf(b);
   return n + b.crossWalls.length + b.frames.length * 3 + blockColumns(b).length;
 }
 
-/** Pure: the boxes standing now. */
-export function blockInstances(b: BlockBuilding, damageColors: boolean): Inst[] {
+/** Wedges a building can need at most: a gable's four half ends. */
+export const wedgeSlots = (b: BlockBuilding): number => (b.rise > 0 ? 4 : 0);
+export const spireSlots = (b: BlockBuilding): number => (BLOCK_TYPES[b.type].spire ? 1 : 0);
+
+/** Where a body the blocks draw is now. */
+export interface BodyPose {
+  pos: { x: number; y: number; z: number };
+  q: readonly [number, number, number, number];
+}
+
+const qMul = (a: readonly number[], b: readonly number[]): Inst["q"] => {
+  const [ax, ay, az, aw] = a as [number, number, number, number];
+  const [bx, by, bz, bw] = b as [number, number, number, number];
+  return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
+};
+const turn = (q: readonly [number, number, number, number], [x, y, z]: readonly [number, number, number]): [number, number, number] => {
+  const p = qMul(qMul(q, [x, y, z, 0]), [-q[0], -q[1], -q[2], q[3]]);
+  return [p[0], p[1], p[2]];
+};
+
+/** A mobile home that has rolled, as its body lies: what was still on it when it went, less its
+ *  piers and skirting. */
+function rolledInstances(b: BlockBuilding, damageColors: boolean, at: BodyPose): Inst[] {
+  const still = { ...b, x: 0, z: 0, yaw: 0, shift: null, rolledAt: -1 };
+  const mid = unitBox(b).y;
+  return blockInstances(still, damageColors)
+    .filter((i) => i.p[1] > b.floorY - BLOCK_TYPES[b.type].unit!.floorDepth - 0.01)
+    .map((i) => {
+      const p = turn(at.q, [i.p[0], i.p[1] - mid, i.p[2]]);
+      return { ...i, p: [at.pos.x + p[0], at.pos.y + p[1], at.pos.z + p[2]] as Inst["p"], q: qMul(at.q, i.q) };
+    });
+}
+
+/** Pure: the boxes (wedges, spire) standing now, and a rolled home or a fallen spire at `body`. */
+export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: BodyPose | null): Inst[] {
   const t = BLOCK_TYPES[b.type];
   const metal = t.family === "metal";
   const out: Inst[] = [];
   const dod = equivalentHouseDod(b.di, b.dod);
   const tint = damageColors && dod > 0 ? DOD_COLORS[dod]! : null;
-  const wall = tint ?? BLOCK_WALL_COLOR[b.type];
+  const wall = tint ?? blockWallColor(b);
+  const wood = t.walls === "wood" || t.di === "C-3";
   const q: Inst["q"] = [0, Math.sin(b.yaw / 2), 0, Math.cos(b.yaw / 2)];
   /** An axis-aligned box in the building's frame. */
   const box = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number) => {
@@ -61,7 +116,30 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean): Inst[] 
     // A hair larger all round, so no daylight shows between neighbors.
     out.push({ p: [p.x, p.y, p.z], q, s: [sx + SEAM, sy + SEAM, sz + SEAM], color });
   };
-  box(0, T.floor / 2, 0, b.width, T.floor, b.depth, BLOCK_COLORS.floor);
+  /** The same turned by `tilt` about its own long axis (a slope's). */
+  const sloped = (x: number, y: number, z: number, sx: number, sy: number, sz: number, tilt: number, color: number) => {
+    box(x, y, z, sx, sy, sz, color);
+    out[out.length - 1]!.q = qMul(q, [Math.sin(tilt / 2), 0, 0, Math.cos(tilt / 2)]);
+  };
+  // (A mobile home's is the dirt under it.)
+  if (!t.unit) box(0, T.floor / 2, 0, b.width, T.floor, b.depth, BLOCK_COLORS.floor);
+  if (t.spire && b.spireDown && body) {
+    // Its body's length is the spire's height.
+    const up = qMul(body.q, [0, 0, -Math.SQRT1_2, Math.SQRT1_2]);
+    const foot = turn(body.q, [-t.spire.height / 2, 0, 0]);
+    out.push({ shape: "spire", p: [body.pos.x + foot[0], body.pos.y + foot[1], body.pos.z + foot[2]], q: up, s: [t.spire.width, t.spire.height, t.spire.width], color: tint ?? BLOCK_COLORS.roof[b.type] });
+  } else if (t.spire && !b.spireDown) {
+    const p = blockToWorld(b, 0, b.height, 0);
+    out.push({ shape: "spire", p: [p.x, p.y, p.z], q, s: [t.spire.width, t.spire.height, t.spire.width], color: tint ?? BLOCK_COLORS.roof[b.type] });
+  }
+  if (t.unit) {
+    // Its piers stay where it stood.
+    const n = piersOf(b) / 2;
+    const low = b.floorY - t.unit.floorDepth;
+    for (let k = 0; k < n; k++) for (const s of [-1, 1]) box(((k + 0.5) / n - 0.5) * b.width, low / 2, s * Math.min(t.unit.pierLine, b.depth / 2 - PIERS.size), PIERS.size, low, PIERS.size, BLOCK_COLORS.pier);
+    if (b.rolledAt >= 0) return body && !b.lost.shell ? [...out, ...rolledInstances(b, damageColors, body)] : out;
+    box(0, b.floorY - t.unit.floorDepth / 2, 0, b.width, t.unit.floorDepth, b.depth, BLOCK_COLORS.floorEdge);
+  }
 
   /** Do the frames holding this bay's girts stand (an end wall's: the frame at that end)? */
   const frameUp = (bay: number) => {
@@ -82,24 +160,33 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean): Inst[] 
     const th = metal ? 0.08 : t.wallThickness;
     if (!(st & BAY.wall)) {
       const o = bayOpening(b, i);
-      if (!o) on(0, b.height / 2, -th / 2, w.len, b.height, th, wall);
+      const y0 = w.y0;
+      const y1 = y0 + b.storyHeight;
+      const high = b.storyHeight;
+      const face = t.veneerWeight && !tint && !(st & BAY.veneer) ? VENEER_COLOR : wall;
+      if (!o) on(0, y0 + high / 2, -th / 2, w.len, high, th, face);
       else {
         const side = w.len / 2 - o.half;
-        for (const s of [-1, 1]) on(s * (o.half + side / 2), b.height / 2, -th / 2, side, b.height, th, wall);
-        on(0, (o.y1 + b.height) / 2, -th / 2, o.half * 2, b.height - o.y1, th, wall);
-        if (o.y0 > 0) on(0, o.y0 / 2, -th / 2, o.half * 2, o.y0, th, wall);
-        if (!(st & (w.glass ? BAY.glass : BAY.door))) on(0, (o.y0 + o.y1) / 2, -th / 2, o.half * 2, o.y1 - o.y0, T.pane, w.glass ? HOUSE_COLORS.glass : BLOCK_COLORS.door);
+        for (const s of [-1, 1]) on(s * (o.half + side / 2), y0 + high / 2, -th / 2, side, high, th, face);
+        on(0, (o.y1 + y1) / 2, -th / 2, o.half * 2, y1 - o.y1, th, face);
+        if (o.y0 > y0) on(0, (o.y0 + y0) / 2, -th / 2, o.half * 2, o.y0 - y0, th, face);
+        if (!(st & (w.glass ? BAY.glass : BAY.door))) on(0, (o.y0 + o.y1) / 2, -th / 2, o.half * 2, o.y1 - o.y0, T.pane, w.door ? BLOCK_COLORS.door : t.glassTop ? BLOCK_COLORS.louver : HOUSE_COLORS.glass);
       }
     } else if (metal && frameUp(i)) for (let k = 1; k <= OPEN_GIRTS; k++) on(0, (k * b.height) / (OPEN_GIRTS + 1), -0.15, w.len, T.girt[1], T.girt[0], BLOCK_COLORS.joist);
     const top = b.height + t.parapet;
     if (t.parapet > 0 && !(st & BAY.parapet)) on(0, b.height + t.parapet / 2, -t.wallThickness / 2, w.len, t.parapet, t.wallThickness, wall);
-    if (!(st & (BAY.trim | BAY.wall)) && !(t.parapet > 0 && st & BAY.parapet)) {
+    if (t.unit) {
+      if (!(st & BAY.trim)) on(0, b.floorY / 2, -0.02, w.len, b.floorY, 0.04, BLOCK_COLORS.skirting);
+    } else if (wood || t.veneerWeight) {
+      if (!w.story && !(st & (BAY.trim | BAY.wall)) && !(b.rise > 0 && n.x)) on(0, top - T.fascia / 2, T.trim / 2, w.len, T.fascia, T.trim, BLOCK_COLORS.fascia);
+    } else if (!(st & (BAY.trim | BAY.wall)) && !(t.parapet > 0 && st & BAY.parapet)) {
       const shop = BLOCK_COLORS.trim[(b.id + (t.shopBays ? w.room : 0)) % BLOCK_COLORS.trim.length]!;
       on(0, top - T.trimHigh / 2, T.trim / 2, w.len, T.trimHigh, T.trim, shop);
     }
     if (w.canopy && !(st & BAY.canopy)) {
-      on(0, CANOPY_Y, t.canopy / 2, w.len, 0.2, t.canopy, BLOCK_COLORS.canopy);
-      for (const s of [-1, 1]) on(s * (w.len / 2 - T.post), CANOPY_Y / 2, t.canopy - T.post, T.post, CANOPY_Y, T.post, BLOCK_COLORS.canopy);
+      const y = canopyY(b);
+      on(0, y, t.canopy / 2, w.len, 0.2, t.canopy, BLOCK_COLORS.canopy);
+      for (const s of [-1, 1]) on(s * (w.len / 2 - T.post), y / 2, t.canopy - T.post, T.post, y, T.post, BLOCK_COLORS.canopy);
     }
   });
 
@@ -108,6 +195,27 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean): Inst[] 
   b.cells.forEach((c, i) => {
     const st = b.cellState[i]!;
     if (st & CELL.roof) return;
+    if (c.story) {
+      box(c.x, c.y - FLOOR_T / 2, c.z, cw - 0.04, FLOOR_T, cd - 0.04, BLOCK_COLORS.floorEdge);
+      return;
+    }
+    const cover = tint ?? BLOCK_COLORS.roof[b.type];
+    if (b.rise > 0) {
+      // On its slope, from the eave to the ridge.
+      const up = b.rise / (b.depth / 2);
+      const long = cd * Math.hypot(1, up);
+      const side = c.z > 0 ? 1 : -1;
+      const tilt = side * Math.atan(up);
+      const y = b.height + b.rise / 2;
+      if (st & CELL.deck) for (let k = 0; k < OPEN_JOISTS; k++) sloped(c.x + ((k + 0.5) / OPEN_JOISTS - 0.5) * cw, y - T.truss[1] / 2, c.z, T.truss[0], T.truss[1], long, tilt, BLOCK_COLORS.truss);
+      else sloped(c.x, y - T.roof / 2, c.z, cw, T.roof, long, tilt, st & CELL.cover ? BLOCK_COLORS.sheathing : cover);
+      for (const e of [-1, 1]) {
+        if (c.ix !== (e < 0 ? 0 : b.nx - 1)) continue;
+        const p = blockToWorld(b, e * (b.width / 2 - t.wallThickness / 2), b.height, 0);
+        out.push({ shape: "wedge", p: [p.x, p.y, p.z], q: side > 0 ? q : qMul(q, [0, 1, 0, 0]), s: [t.wallThickness, b.rise, b.depth / 2], color: wall });
+      }
+      return;
+    }
     if (st & CELL.deck) {
       // Open to the joists (metal buildings: purlins along the building over the frames).
       for (let k = 0; k < OPEN_JOISTS; k++) {
@@ -117,7 +225,7 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean): Inst[] 
       }
     } else {
       const bare = !metal && (st & CELL.cover) !== 0;
-      box(c.x, b.height - T.roof / 2, c.z, cw, T.roof, cd, bare ? BLOCK_COLORS.deck : tint ?? BLOCK_COLORS.roof[b.type]);
+      box(c.x, b.height - T.roof / 2, c.z, cw, T.roof, cd, bare ? (wood ? BLOCK_COLORS.sheathing : BLOCK_COLORS.deck) : cover);
     }
     if (c.hvac && !(st & CELL.hvac)) {
       const d = DEBRIS_KINDS.rooftopUnit.dims;
@@ -125,7 +233,8 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean): Inst[] 
     }
   });
   b.crossWalls.forEach((w, i) => {
-    if (!b.crossDown[i]) box(w.x, (b.height - T.roof) / 2, 0, t.wallThickness, b.height - T.roof, b.depth - 2 * t.wallThickness, BLOCK_COLORS.crossWall);
+    const h = b.storyHeight - (w.story ? FLOOR_T : T.roof);
+    if (!b.crossDown[i]) box(w.x, w.y0 + h / 2, 0, t.wallThickness, h, b.depth - 2 * t.wallThickness, wood ? BLOCK_COLORS.drywall : BLOCK_COLORS.crossWall);
   });
   for (const c of blockColumns(b)) {
     if (c.cells.every((k) => b.cellState[k]! & CELL.roof)) continue;
@@ -146,71 +255,145 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean): Inst[] 
 
 export interface BlockLayer {
   readonly group: THREE.Group;
-  /** Redraw buildings whose damage changed (or all after a reset or a color change). */
-  sync(blocks: readonly BlockBuilding[], damageColors: boolean): void;
+  /** Redraw buildings whose damage changed (or all after a reset or a color change), and those whose
+   *  body moved: `pieces` flying or lying about, `settled` in the permanent field. */
+  sync(blocks: readonly BlockBuilding[], damageColors: boolean, pieces?: readonly Piece[], settled?: { pieces: readonly Piece[]; version: number }): void;
 }
+
+/** A unit right-triangle prism: X its thickness (centered), the upright side at z = 0, its base to z = 1. */
+function wedgeGeometry(): THREE.BufferGeometry {
+  const s = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(1, 0), new THREE.Vector2(0, 1)]);
+  const g = new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false });
+  // Drawn in XY and extruded along Z: its X becomes Z, its depth X.
+  return g.translate(0, 0, -0.5).rotateY(-Math.PI / 2);
+}
+/** A unit square pyramid standing on y = 0. */
+const spireGeometry = (): THREE.BufferGeometry => new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1).rotateY(Math.PI / 4).translate(0, 0.5, 0).toNonIndexed();
+
+/** The bodies the blocks draw (rolled homes, fallen spires), by the building they came from. */
+class BlockBodies {
+  private readonly settled = new Map<number, Piece>();
+  private seen = 0;
+  private list: readonly Piece[] | null = null;
+  private version = -1;
+  at(pieces: readonly Piece[], st: { pieces: readonly Piece[]; version: number }): Map<number, Piece> {
+    // The settled field only grows, but for a version change (a piece hidden or dropped).
+    if (st.pieces !== this.list || st.version !== this.version || st.pieces.length < this.seen) {
+      this.settled.clear();
+      this.seen = 0;
+      this.list = st.pieces;
+      this.version = st.version;
+    }
+    for (; this.seen < st.pieces.length; this.seen++) {
+      const p = st.pieces[this.seen]!;
+      if (BLOCK_BODY_KINDS.has(p.kind) && !p.hidden) this.settled.set(p.sourceId, p);
+    }
+    const out = new Map(this.settled);
+    for (const p of pieces) if (BLOCK_BODY_KINDS.has(p.kind) && !p.hidden) out.set(p.sourceId, p);
+    return out;
+  }
+}
+
+/** One instanced mesh with a run of slots per building. */
+class ShapeMesh {
+  mesh: THREE.InstancedMesh | null = null;
+  private offsets: number[] = [];
+  private fresh = true;
+  constructor(
+    private readonly geometry: THREE.BufferGeometry,
+    private readonly material: THREE.Material,
+    private readonly slots: (b: BlockBuilding) => number,
+  ) {}
+  reset(blocks: readonly BlockBuilding[], group: THREE.Group): void {
+    if (this.mesh) {
+      group.remove(this.mesh);
+      this.mesh.dispose();
+      this.mesh = null;
+    }
+    this.offsets = [0];
+    for (const b of blocks) this.offsets.push(this.offsets[this.offsets.length - 1]! + this.slots(b));
+    const n = this.offsets[blocks.length]!;
+    if (!n) return;
+    this.mesh = new THREE.InstancedMesh(this.geometry, this.material, n);
+    this.mesh.frustumCulled = false;
+    this.mesh.setColorAt(0, color.setHex(0xffffff));
+    this.fresh = true;
+    group.add(this.mesh);
+  }
+  write(i: number, list: readonly Inst[]): void {
+    const { mesh } = this;
+    const k0 = this.offsets[i]!;
+    const k1 = this.offsets[i + 1]!;
+    if (!mesh || k1 === k0) return;
+    for (let j = 0, k = k0; k < k1; j++, k++) {
+      const inst = list[j];
+      if (!inst) {
+        mesh.setMatrixAt(k, zero);
+        continue;
+      }
+      mesh.setMatrixAt(k, m.compose(pos.set(...inst.p), quat.set(...inst.q), scl.set(...inst.s)));
+      mesh.setColorAt(k, color.setHex(inst.color));
+    }
+    // Only what changed is uploaded (a new mesh is, whole).
+    for (const a of [mesh.instanceMatrix, mesh.instanceColor!]) {
+      if (!this.fresh) a.addUpdateRange(k0 * a.itemSize, (k1 - k0) * a.itemSize);
+      a.needsUpdate = true;
+    }
+  }
+  done(): void {
+    this.fresh = false;
+  }
+}
+const m = new THREE.Matrix4();
+const pos = new THREE.Vector3();
+const quat = new THREE.Quaternion();
+const scl = new THREE.Vector3();
+const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+const color = new THREE.Color();
+const NO_PIECES: readonly Piece[] = [];
+const NONE_SETTLED = { pieces: NO_PIECES, version: 0 };
 
 export function createBlockLayer(): BlockLayer {
   const group = new THREE.Group();
-  const box = new THREE.BoxGeometry(1, 1, 1);
   const material = new THREE.MeshLambertMaterial();
-  let mesh: THREE.InstancedMesh | null = null;
-  let offsets: number[] = [];
-  let revs: number[] = [];
+  const boxes = new ShapeMesh(new THREE.BoxGeometry(1, 1, 1), material, blockSlots);
+  const wedges = new ShapeMesh(wedgeGeometry(), material, wedgeSlots);
+  const spires = new ShapeMesh(spireGeometry(), new THREE.MeshLambertMaterial({ flatShading: true }), spireSlots);
+  const bodies = new BlockBodies();
   let last: readonly BlockBuilding[] | null = null;
   let lastColors: boolean | null = null;
-  const m = new THREE.Matrix4();
-  const pos = new THREE.Vector3();
-  const q = new THREE.Quaternion();
-  const scl = new THREE.Vector3();
-  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
-  const color = new THREE.Color();
+  let revs: number[] = [];
+  /** Where each building's body was drawn. */
+  let drawn: (string | null)[] = [];
+  let anyBodies = false;
   return {
     group,
-    sync(blocks, damageColors) {
+    sync(blocks, damageColors, pieces = NO_PIECES, settled = NONE_SETTLED) {
       const fresh = blocks !== last;
       if (fresh) {
-        if (mesh) {
-          group.remove(mesh);
-          mesh.dispose();
-          mesh = null;
-        }
-        offsets = [0];
-        for (const b of blocks) offsets.push(offsets[offsets.length - 1]! + blockSlots(b));
-        const n = offsets[blocks.length]!;
-        if (n > 0) {
-          mesh = new THREE.InstancedMesh(box, material, n);
-          mesh.frustumCulled = false;
-          mesh.setColorAt(0, color.setHex(0xffffff));
-          group.add(mesh);
-        }
+        for (const s of [boxes, wedges, spires]) s.reset(blocks, group);
         revs = blocks.map(() => -1);
+        drawn = blocks.map(() => null);
+        anyBodies = blocks.some((b) => BLOCK_TYPES[b.type].unit || BLOCK_TYPES[b.type].spire);
       }
       const all = fresh || damageColors !== lastColors;
       last = blocks;
       lastColors = damageColors;
-      if (!mesh) return;
-      let any = false;
+      // (Only once one of them has left its place.)
+      const at = anyBodies && blocks.some((b) => b.rolledAt >= 0 || b.spireDown) ? bodies.at(pieces, settled) : null;
       for (let i = 0; i < blocks.length; i++) {
         const b = blocks[i]!;
-        if (!all && revs[i] === b.rev) continue;
+        const p = at && (b.rolledAt >= 0 || b.spireDown) ? at.get(b.id) ?? null : null;
+        const where = p ? `${p.pos.x},${p.pos.y},${p.pos.z},${p.q[0]},${p.q[1]},${p.q[2]}` : null;
+        if (!all && revs[i] === b.rev && drawn[i] === where) continue;
         revs[i] = b.rev;
-        any = true;
-        const list = blockInstances(b, damageColors);
-        for (let j = 0, k = offsets[i]!; k < offsets[i + 1]!; j++, k++) {
-          const inst = list[j];
-          if (!inst) {
-            mesh.setMatrixAt(k, zero);
-            continue;
-          }
-          mesh.setMatrixAt(k, m.compose(pos.set(...inst.p), q.set(...inst.q), scl.set(...inst.s)));
-          mesh.setColorAt(k, color.setHex(inst.color));
-        }
+        drawn[i] = where;
+        const list = blockInstances(b, damageColors, p);
+        boxes.write(i, list.filter((k) => !k.shape));
+        wedges.write(i, list.filter((k) => k.shape === "wedge"));
+        spires.write(i, list.filter((k) => k.shape === "spire"));
       }
-      if (any) {
-        mesh.instanceMatrix.needsUpdate = true;
-        mesh.instanceColor!.needsUpdate = true;
-      }
+      for (const s of [boxes, wedges, spires]) s.done();
     },
   };
 }

@@ -6,10 +6,29 @@ import type { ConstructionClass } from "./buildings";
 import { DAMAGE_INDICATORS } from "./damageIndicators";
 import type { DiId } from "./damageIndicators";
 
-export type BlockTypeId = "stripMall" | "bigBox" | "warehouse" | "metalBuilding";
-export const BLOCK_TYPE_IDS: readonly BlockTypeId[] = ["stripMall", "bigBox", "warehouse", "metalBuilding"];
+export const BLOCK_TYPE_IDS = [
+  "stripMall", "bigBox", "warehouse", "metalBuilding",
+  "singleWide", "doubleWide", "apartments", "schoolWing", "schoolGym", "churchNave", "churchSteeple",
+] as const;
+export type BlockTypeId = (typeof BLOCK_TYPE_IDS)[number];
 
-/** Component classes. `panel`, `purlin`, `anchorage`, `bracing` and `frame` are metal buildings'. */
+/** Whole buildings, by the blocks they are made of; the first is the one a survey counts. */
+export const BUILDING_KINDS = {
+  stripMall: ["stripMall"],
+  bigBox: ["bigBox"],
+  warehouse: ["warehouse"],
+  metalBuilding: ["metalBuilding"],
+  singleWide: ["singleWide"],
+  doubleWide: ["doubleWide"],
+  apartments: ["apartments"],
+  school: ["schoolWing", "schoolWing", "schoolGym"],
+  church: ["churchNave", "churchSteeple"],
+} as const satisfies Record<string, readonly BlockTypeId[]>;
+export type BuildingKind = keyof typeof BUILDING_KINDS;
+export const BUILDING_KIND_IDS = Object.keys(BUILDING_KINDS) as readonly BuildingKind[];
+
+/** Component classes. `panel`, `purlin`, `anchorage`, `bracing` and `frame` are metal buildings';
+ *  `slide` to `wreck` are what happens to a mobile home as one body. */
 export const BLOCK_PARTS = [
   "trim",
   "cover",
@@ -28,6 +47,14 @@ export const BLOCK_PARTS = [
   "anchorage",
   "bracing",
   "frame",
+  "veneer",
+  "floor",
+  "spire",
+  "slide",
+  "roll",
+  "shell",
+  "chassis",
+  "wreck",
 ] as const;
 export type BlockPart = (typeof BLOCK_PARTS)[number];
 
@@ -49,7 +76,32 @@ export const BLOCK_PART_LABEL: Record<BlockPart, string> = {
   anchorage: "Column anchorage",
   bracing: "X-bracing",
   frame: "Rigid frames",
+  veneer: "Brick veneer",
+  floor: "Upper floors",
+  spire: "Spire",
+  slide: "Slid off its piers",
+  roll: "Rolled over",
+  shell: "Roof and walls torn off as it rolled",
+  chassis: "Undercarriage torn off",
+  wreck: "Broken apart",
 };
+
+/** A part's name on a building whose own differs. */
+export const BLOCK_TYPE_PART_LABEL: Partial<Record<BlockTypeId, Partial<Record<BlockPart, string>>>> = {
+  singleWide: { trim: "Skirting", glass: "Windows", roof: "Roof structure" },
+  doubleWide: { trim: "Skirting", glass: "Windows", roof: "Roof structure (trusses)", canopy: "Porch" },
+  apartments: { trim: "Eaves and gutters", glass: "Windows", roof: "Roof structure (trusses)", crossWall: "Walls between units" },
+  schoolWing: { glass: "Windows", door: "Exit doors", crossWall: "Walls between classrooms" },
+  schoolGym: { glass: "Windows", door: "Exit doors", crossWall: "Walls between classrooms" },
+  churchNave: { trim: "Eaves and gutters", glass: "Windows and louvers", roof: "Roof structure (trusses)" },
+  churchSteeple: { trim: "Eaves and gutters", glass: "Windows and louvers", roof: "Roof structure (trusses)" },
+};
+/** A type's name for several: "churches". */
+export const blockTypePlural = (type: BlockTypeId): string => {
+  const s = BLOCK_TYPES[type].label.toLowerCase();
+  return /(ch|s)$/.test(s) ? `${s}es` : `${s}s`;
+};
+export const blockPartLabel = (type: BlockTypeId, part: BlockPart): string => BLOCK_TYPE_PART_LABEL[type]?.[part] ?? BLOCK_PART_LABEL[part];
 
 /** What a part is counted in ("" for one-offs). */
 export const BLOCK_PART_UNIT: Record<BlockPart, string> = {
@@ -70,6 +122,14 @@ export const BLOCK_PART_UNIT: Record<BlockPart, string> = {
   anchorage: "frames",
   bracing: "",
   frame: "frames",
+  veneer: "bays",
+  floor: "sections",
+  spire: "",
+  slide: "",
+  roll: "",
+  shell: "",
+  chassis: "",
+  wreck: "",
 };
 
 export interface BlockType {
@@ -80,22 +140,31 @@ export interface BlockType {
   /** Plan ranges (m): along the front (local X), and front to back (local Z). */
   width: readonly [number, number];
   depth: readonly [number, number];
-  /** Slab to roof diaphragm (m). */
+  /** Slab to roof diaphragm (m); of one story when there are several. */
   height: number;
+  /** Stories, drawn per building (absent: one). */
+  stories?: readonly [number, number];
+  /** Rise over run of a gable roof whose ridge runs along X (absent: flat). */
+  pitch?: number;
   /** Target bay length (m); the front's and sides' real ones divide the plan exactly. */
   bay: number;
   /** Bays per shop, drawn per shop; null: the whole block is one room. */
   shopBays: readonly [number, number] | null;
-  /** Front bays with glass: every n-th (0: none), and the glass's size in the bay (m). */
+  /** Bays with glass: every n-th (0: none), the glass's size in the bay and its sill above the
+   *  story's floor (m; absent: GLASS_SILL). */
   glassEvery: number;
-  glass: { width: number; height: number };
+  glass: { width: number; height: number; sill?: number };
+  /** Faces with glass (absent: the front only), and whether only the top story has it. */
+  glassFaces?: readonly number[];
+  glassTop?: true;
   /** Overhead doors: every n-th bay of a face, or a count spread along it. */
   doors: { face: 1 | 3; every?: number; count?: number } | null;
   door: { width: number; height: number };
   /** Parapet height (m); 0: none. */
   parapet: number;
-  /** Canopy depth along the front (m); 0: none. */
+  /** Canopy depth along the front (m); 0: none. `canopyBays`: only the front's middle bays. */
   canopy: number;
+  canopyBays?: number;
   /** One rooftop unit per this roof area (m²), or one per shop; 0: none. */
   hvacPer: number | "shop";
   /** Unit mass range (kg) and size (m). */
@@ -105,6 +174,8 @@ export interface BlockType {
   /** Steel columns at the inner corners of the roof cells carry what no wall does. Without them a
    *  box building's joists span from the front wall to the rear one. */
   columns: boolean;
+  /** Bearing walls inside do the same (not drawn or hit). */
+  innerWalls?: true;
   /** Dead load of the roof structure, deck and covering (Pa), against uplift. */
   roofDead: number;
   /** Deck and covering alone (Pa). */
@@ -116,7 +187,59 @@ export interface BlockType {
   baseStrength: number;
   /** Parapet weight (Pa): the wall itself, or a light façade. */
   parapetWeight: number;
+  /** What the walls are made of: what they break into, and what sticks in them. */
+  walls: "block" | "concrete" | "metal" | "wood";
+  /** Dead load of an upper floor (Pa). */
+  floorDead?: number;
+  /** Brick veneer's weight (Pa). */
+  veneerWeight?: number;
+  /** A spire on the roof: height and width at its foot (m), mass (kg). */
+  spire?: { height: number; width: number; mass: number };
+  /** A mobile home as one body (Spec 22, Mobile homes). */
+  unit?: UnitType;
 }
+
+export interface UnitType {
+  /** Floor above the ground on its piers, and the depth of the floor itself (m). */
+  floor: number;
+  floorDepth: number;
+  /** Weight of the whole unit over its plan (Pa); less roof and walls it is the floor's and the
+   *  undercarriage's. */
+  weight: number;
+  /** The undercarriage's share of that rest. */
+  chassisShare: number;
+  /** From its middle to each outer line of piers (m). */
+  pierLine: number;
+}
+
+/** Mobile homes as rigid bodies (Spec 22): coefficients on the velocity pressure at the eave. */
+export const UNIT = {
+  /** Drag on the box's side and uplift on its plan, windward and leeward halves (ASCE 7's in
+   *  NISTIR 5189 §5.3.1, taken off the 3-s gust pressure). */
+  drag: 1.3,
+  lift: [0.9, 0.7],
+  /** Uplift on a floor left bare on its piers, the wind under it too: windward and leeward halves
+   *  (ASCE 7-10 Fig. 27.4-4, an open flat roof in clear flow, case B). */
+  plate: [1.1, 0.1],
+  /** Drag on that floor's plan as it tumbles: a flat plate's 1.2, averaged over a turn. */
+  tumble: 0.6,
+  /** Friction on the piers (concrete block on steel and soil; NISTIR 5664 designs with 0.3). */
+  friction: 0.4,
+  /** What one anchor carries before it pulls out (N; NISTIR 5370: 80% of 14.01 kN), and their
+   *  spacing (m; its Zone I: 3.9–5.5). The straps run at 45°. */
+  tie: 11_200,
+  tieSpacing: 4.6,
+  /** How far a unit ends up from its piers when it slides (m) (estimate: a pier's height or so). */
+  slide: 1.2,
+  /** Least wind evaluation after it went over at which it can break up (s): the time it takes to
+   *  fall on its side (√(2h/g) for its own height and the piers', and turning). */
+  fallTime: 1.2,
+  /** Share of straps that hold by class, on the standard one's (Spec 22): none, some, most. */
+  tieClass: { weak: 0, standard: 1, strong: 2.27 },
+  /** Weight by class, on the type's: 857 Pa for the older homes NIST weighed, 1,200 for newer ones
+   *  (NISTIR 5370). */
+  weightClass: { weak: 0.9, standard: 1, strong: 1.26 },
+} as const;
 
 /** Masses the dead loads don't give (Spec 22, Debris): kg/m², trim kg/m. */
 export const BLOCK_MASS = {
@@ -130,11 +253,13 @@ export const BLOCK_MASS = {
   canopy: 35,
   /** Edge metal and its nailer (estimate, kg/m). */
   trim: 4,
+  /** Wood sheathing (12 mm OSB) under shingles; the covering is the rest of `deckDead`. */
+  osb: 8,
   /** 200 mm Z-purlins at 1.5 m (~1 psf); the frames are the rest of a metal building's dead load. */
   purlin: 5,
 } as const;
 
-/** Glass starts this high above the floor (m). */
+/** Glass starts this high above the floor (m), unless its type says otherwise. */
 export const GLASS_SILL = 0.3;
 
 const HVAC_MASS = [400, 900] as const;
@@ -166,6 +291,7 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     wallThickness: 0.2,
     baseStrength: 0.4,
     parapetWeight: 600, // stud and stucco
+    walls: "block",
   },
   bigBox: {
     id: "bigBox",
@@ -193,6 +319,7 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     wallThickness: 0.2,
     baseStrength: 0.4,
     parapetWeight: 2300,
+    walls: "block",
   },
   warehouse: {
     id: "warehouse",
@@ -220,6 +347,7 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     wallThickness: 0.18,
     baseStrength: 0,
     parapetWeight: 4200,
+    walls: "concrete",
   },
   metalBuilding: {
     id: "metalBuilding",
@@ -247,6 +375,228 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     wallThickness: 0.2,
     baseStrength: 0,
     parapetWeight: 0,
+    walls: "metal",
+  },
+  singleWide: {
+    id: "singleWide",
+    label: "Single-wide mobile home",
+    di: 3,
+    family: "box",
+    width: [18, 23],
+    depth: [4.3, 4.3],
+    height: 2.2,
+    bay: 3.6,
+    shopBays: null,
+    glassEvery: 2,
+    glass: { width: 1.2, height: 1.1, sill: 0.8 },
+    glassFaces: [1, 3],
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 0,
+    canopy: 0,
+    hvacPer: 0,
+    hvacMass: HVAC_MASS,
+    bearing: [1, 3],
+    columns: false, // trusses from side to side
+    roofDead: 290, // 6 psf
+    deckDead: 140,
+    wallWeight: 240, // 5 psf
+    wallThickness: 0.1,
+    baseStrength: 0.1,
+    parapetWeight: 0,
+    walls: "wood",
+    // NISTIR 5370: 857 Pa for a 14 ft wide older home, 1,200 for newer ones; CBD-188: 7–9 t
+    unit: { floor: 0.9, floorDepth: 0.3, weight: 950, chassisShare: 0.35, pierLine: 1.07 },
+  },
+  doubleWide: {
+    id: "doubleWide",
+    label: "Double-wide mobile home",
+    di: 4,
+    family: "box",
+    width: [18, 23],
+    depth: [8.5, 8.5],
+    height: 2.2,
+    pitch: 0.25,
+    bay: 3.6,
+    shopBays: null,
+    glassEvery: 2,
+    glass: { width: 1.2, height: 1.1, sill: 0.8 },
+    glassFaces: [1, 3],
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 0,
+    canopy: 2.4,
+    canopyBays: 1,
+    hvacPer: 0,
+    hvacMass: HVAC_MASS,
+    bearing: [1, 3],
+    columns: false, // trusses from side to side
+    roofDead: 290, // 6 psf
+    deckDead: 140,
+    wallWeight: 240, // 5 psf
+    wallThickness: 0.1,
+    baseStrength: 0.1,
+    parapetWeight: 0,
+    walls: "wood",
+    // NISTIR 5370: 857 Pa for a 14 ft wide older home, 1,200 for newer ones; CBD-188: 7–9 t
+    unit: { floor: 0.9, floorDepth: 0.3, weight: 950, chassisShare: 0.35, pierLine: 3.2 },
+  },
+  apartments: {
+    id: "apartments",
+    label: "Apartment building",
+    di: 5,
+    family: "box",
+    width: [35, 60],
+    depth: [12, 16],
+    height: 2.75,
+    stories: [2, 3],
+    pitch: 0.33,
+    bay: 4.5,
+    shopBays: [2, 3], // a unit
+    glassEvery: 1,
+    glass: { width: 1.8, height: 1.4, sill: 0.8 },
+    glassFaces: [1, 3],
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 0,
+    canopy: 0,
+    hvacPer: 0,
+    hvacMass: HVAC_MASS,
+    bearing: [1, 3],
+    columns: false,
+    innerWalls: true,
+    roofDead: 600,
+    deckDead: 250,
+    wallWeight: 550,
+    wallThickness: 0.15,
+    baseStrength: 0.1,
+    parapetWeight: 0,
+    walls: "wood",
+    floorDead: 1100, // joists, sheathing, gypsum topping and ceiling
+  },
+  schoolWing: {
+    id: "schoolWing",
+    label: "Elementary school",
+    di: 15,
+    family: "box",
+    width: [60, 80],
+    depth: [18, 18],
+    height: 3.66,
+    bay: 7.2,
+    shopBays: [1, 1], // a classroom
+    glassEvery: 1,
+    glass: { width: 4.8, height: 1.5, sill: 0.9 },
+    glassFaces: [1, 3],
+    doors: { face: 1, count: 2 },
+    door: { width: 1.8, height: 2.2 },
+    parapet: 0,
+    canopy: 0,
+    hvacPer: 260,
+    hvacMass: HVAC_MASS,
+    bearing: [1, 3],
+    columns: false,
+    innerWalls: true, // the hall's
+    roofDead: 350,
+    deckDead: 200,
+    wallWeight: 2300,
+    wallThickness: 0.2,
+    baseStrength: 0.4,
+    parapetWeight: 0,
+    walls: "block",
+    veneerWeight: 1860, // 190 kg/m²
+  },
+  schoolGym: {
+    id: "schoolGym",
+    label: "School gym",
+    di: 15,
+    family: "box",
+    width: [28, 34],
+    depth: [22, 26],
+    height: 8,
+    bay: 6,
+    shopBays: null,
+    glassEvery: 0,
+    glass: { width: 0, height: 0 },
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 0,
+    canopy: 0,
+    hvacPer: 400,
+    hvacMass: HVAC_MASS,
+    bearing: [1, 3],
+    columns: false, // joists from wall to wall
+    roofDead: 350,
+    deckDead: 200,
+    wallWeight: 3400,
+    wallThickness: 0.3,
+    baseStrength: 0.4,
+    parapetWeight: 0,
+    walls: "block",
+    veneerWeight: 1860,
+  },
+  churchNave: {
+    id: "churchNave",
+    label: "Church",
+    di: "C-3",
+    family: "box",
+    width: [25, 35],
+    depth: [12, 16],
+    height: 5.5,
+    pitch: 0.83,
+    bay: 4.5,
+    shopBays: null,
+    glassEvery: 1,
+    glass: { width: 1.2, height: 3, sill: 1.2 },
+    glassFaces: [1, 3],
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 0,
+    canopy: 0,
+    hvacPer: 0,
+    hvacMass: HVAC_MASS,
+    bearing: [1, 3],
+    columns: false, // trusses from wall to wall
+    roofDead: 600, // shingles and boards on timber trusses, ~12 psf
+    deckDead: 250,
+    wallWeight: 4000,
+    wallThickness: 0.3,
+    baseStrength: 0.7, // its buttresses are cantilevers
+    parapetWeight: 0,
+    walls: "block",
+  },
+  churchSteeple: {
+    id: "churchSteeple",
+    label: "Steeple",
+    di: "C-3",
+    family: "box",
+    width: [3.6, 3.6],
+    depth: [3.6, 3.6],
+    height: 3.3,
+    stories: [3, 3],
+    bay: 1.8,
+    shopBays: null,
+    glassEvery: 1,
+    glass: { width: 1.0, height: 1.8, sill: 0.8 },
+    glassFaces: [0, 1, 2, 3],
+    glassTop: true, // the belfry's louvers
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 0,
+    canopy: 0,
+    hvacPer: 0,
+    hvacMass: HVAC_MASS,
+    bearing: [0, 1, 2, 3],
+    columns: false,
+    innerWalls: true,
+    roofDead: 800,
+    deckDead: 300,
+    wallWeight: 4000,
+    wallThickness: 0.3,
+    baseStrength: 0.4,
+    parapetWeight: 0,
+    walls: "block",
+    floorDead: 1500,
+    spire: { height: 8, width: 3.4, mass: 1500 }, // sheathed frame, ~10 psf of its sides and its framing
   },
 };
 
@@ -256,6 +606,17 @@ export const BLOCK_CP = {
   cover: [-2.8, -1.8, -1.0],
   deck: [-1.94, -1.45, -0.95],
   roof: [-1.1, -1.1, -0.9],
+  /** Gable roofs, 7–27° and 27–45°: Fig. 30.4-2B and C; the same three parts and zones (the field
+   *  is unused by the two-cell-deep roofs here). */
+  gable: {
+    low: { cover: [-2.6, -1.7, -0.9], deck: [-2.3, -1.45, -0.85], roof: [-2.0, -1.2, -0.8] },
+    steep: { cover: [-1.2, -1.2, -1.0], deck: [-1.15, -1.15, -0.95], roof: [-1.0, -1.0, -0.8] },
+  },
+  /** Veneer on a face's end bays and between them: wall zones 5 and 4 at a bay's area, outward. */
+  veneerEnd: 1.4,
+  veneer: 1.1,
+  /** A spire on its side: a square tapering tower (§29.5, C_f ≈ 1.3). */
+  spire: 1.3,
   /** A hole in the roof sees the roof's average suction, not its edges': Fig. 27.4-1 (θ < 10°,
    *  h/L ≤ 0.5: −0.9 to h from the windward edge, −0.5 to 2h, −0.3 beyond), over plans 4–12 h
    *  deep. */
@@ -277,6 +638,12 @@ export const BLOCK_CP = {
   strippedBay: 0.5,
 } as const;
 
+/** Steepest pitch (rise over run) of the lower gable table: tan 27°. */
+const STEEP = 0.51;
+type RoofCp = Record<"cover" | "deck" | "roof", readonly [number, number, number]>;
+/** Roof coefficients of a type by its pitch. */
+export const roofCps = (t: Pick<BlockType, "pitch">): RoofCp => (!t.pitch ? BLOCK_CP : t.pitch <= STEEP ? BLOCK_CP.gable.low : BLOCK_CP.gable.steep);
+
 /** Capacity multipliers. */
 export const BLOCK_FACTORS = {
   /** Per lost neighbor roof cell (Spec 03's progressive rule). */
@@ -293,11 +660,15 @@ export const BLOCK_FACTORS = {
 export const BLOCK_SAMPLE_SPACING = 40;
 
 /**
- * Capacities (Pa; walls: bending strength M in N·m per m). `null`: the type has no such part.
+ * Capacities (Pa; walls: bending strength M in N·m per m; a mobile home's `ties`, `shell`, `chassis`
+ * and `wreck` as noted). Absent: the type has no such part.
  * Engineering values: estimates from ordinary design strengths × typical overstrength; the
  * calibration must stay within 0.5–2 of them.
  */
-export type BlockCapacities = Partial<Record<BlockPart, number>>;
+export type BlockCapacities = Partial<Record<CapacityKey, number>>;
+/** A part's strength; or the share of a mobile home's straps that hold; or the share of its weight that
+ *  holds it down as it drops off its piers and trips. */
+export type CapacityKey = BlockPart | "ties" | "trip";
 
 export const BLOCK_ENGINEERING: Record<BlockTypeId, BlockCapacities> = {
   stripMall: {
@@ -346,6 +717,84 @@ export const BLOCK_ENGINEERING: Record<BlockTypeId, BlockCapacities> = {
     bracing: 2200, // rod bracing, on the end wall
     frame: 2300, // rigid frame, sway, on its wall
   },
+  singleWide: {
+    trim: 450, // vinyl or metal skirting on a light frame, ~9 psf
+    cover: 1500, // shingles or thin metal, stapled, ~31 psf
+    glass: 1200,
+    deck: 1700, // stapled 11 mm sheathing
+    roof: 1000, // staples and light straps, net
+    wall: 900, // N·m/m: 2×4 studs, by their end nails
+    ties: 0.3, // share of the straps that hold (–)
+    trip: 0.8, // dropping 0.6 m off its piers, moving, it holds on with less than its weight (–, estimate)
+    shell: 36, // J/kg of landing: the roof and walls from the floor
+    chassis: 41, // …the undercarriage
+    wreck: 45, // …the floor itself
+  },
+  doubleWide: {
+    trim: 450,
+    cover: 1500,
+    glass: 1200,
+    deck: 1700,
+    canopy: 900, // a porch on light posts, ~19 psf
+    roof: 1000,
+    wall: 900,
+    ties: 0.3,
+    trip: 0.8,
+    shell: 55,
+    chassis: 60,
+    wreck: 65,
+  },
+  apartments: {
+    trim: 900,
+    cover: 2000, // asphalt shingles, ~42 psf
+    glass: 1500,
+    deck: 2900, // 8d nails at 150/300 mm, ~60 psf
+    roof: 1700, // hurricane ties, net
+    wall: 2600, // N·m/m: 2×6 studs at 0.4 m, by their end nails
+    crossWall: 1500, // stud wall between units, both sides boarded, held by its ends and the walls across it
+    floor: 1500, // joists' toe-nails and hangers, net
+  },
+  schoolWing: {
+    trim: 900,
+    cover: 2900,
+    glass: 1500,
+    door: 1700, // steel double doors on their latches, ~35 psf
+    deck: 2400,
+    veneer: 1800, // corrugated ties, ~38 psf
+    hvac: 2700,
+    roof: 1700,
+    wall: 5000, // N·m/m: 200 mm block, bars at 1.8 m or more
+    endWall: 5000,
+    crossWall: 2000,
+  },
+  schoolGym: {
+    trim: 900,
+    cover: 2900,
+    deck: 2400,
+    veneer: 1800,
+    hvac: 2700,
+    roof: 1700,
+    wall: 23000, // N·m/m: 300 mm block, for the wings' pressure at its height
+    endWall: 23000,
+  },
+  churchNave: {
+    trim: 900,
+    cover: 2000,
+    glass: 1000, // leaded panels, ~21 psf
+    deck: 2900,
+    roof: 1000, // timber trusses in pockets of the wall, a bolt or two each, net of their weight
+    wall: 20000, // N·m/m: 300 mm brick and block, reinforced, with a buttress at every bay
+  },
+  churchSteeple: {
+    trim: 900,
+    cover: 2000,
+    glass: 1500, // louvers in their frames
+    deck: 2900,
+    roof: 2400,
+    wall: 9000,
+    floor: 2500,
+    spire: 1700, // its anchorage, as wind on its side
+  },
 };
 
 /** Capacities in use: calibrated (scripts/calibrate-blocks.ts) against each type's damage table. */
@@ -354,6 +803,13 @@ export const BLOCK_CAPACITY: Record<BlockTypeId, BlockCapacities> = {
   bigBox: { ...BLOCK_ENGINEERING.bigBox, trim: 678, cover: 2480, deck: 2600, roof: 1260 },
   warehouse: { ...BLOCK_ENGINEERING.warehouse, trim: 788, cover: 3170, door: 686, deck: 2280, roof: 1495, endWall: 15305 },
   metalBuilding: { ...BLOCK_ENGINEERING.metalBuilding, trim: 776, door: 775, panel: 1957, purlin: 1511, anchorage: 1211, bracing: 2386, frame: 2400 }, // frame: DOD 7 and 8 together
+  singleWide: { ...BLOCK_ENGINEERING.singleWide, trim: 439, cover: 1710, ties: 0.198, trip: 0.75, shell: 27, chassis: 41, wreck: 67 },
+  doubleWide: { ...BLOCK_ENGINEERING.doubleWide, trim: 444, cover: 2180, glass: 2400, deck: 3400, canopy: 716, roof: 850, wall: 1425, ties: 0.258, chassis: 89, wreck: 109 },
+  apartments: { ...BLOCK_ENGINEERING.apartments, trim: 871, cover: 3456, deck: 5800, roof: 2253, wall: 5200, floor: 1414 },
+  schoolWing: { ...BLOCK_ENGINEERING.schoolWing, trim: 601, cover: 2387, door: 1311, deck: 3090, veneer: 1703, roof: 1120, wall: 9000, endWall: 10000, crossWall: 1870 },
+  schoolGym: { ...BLOCK_ENGINEERING.schoolGym, trim: 601, cover: 2387, deck: 3090, veneer: 1703, roof: 2963 },
+  churchNave: { ...BLOCK_ENGINEERING.churchNave, trim: 549, cover: 1000, deck: 5800, roof: 720, wall: 24500 },
+  churchSteeple: { ...BLOCK_ENGINEERING.churchSteeple, trim: 549, glass: 2900, spire: 1650 },
 };
 
 /** What a damage rule measures: the lost share of a part, or one of these. */
@@ -364,13 +820,18 @@ export type DamageMeasure =
   /** Roof cells lifted off (not brought down by a wall). */
   | "roofLifted"
   /** All exterior wall bays. */
-  | "anyWall";
+  | "anyWall"
+  /** Those of the top story, and of the top two. */
+  | "topWall"
+  | "topTwoWalls";
 
 /** All of these shares must be lost (share 0: any at all): of the whole building, or of its
  *  worst-hit third along the front ("all or a large section", as the scale words these rows). */
 export interface DamageRule {
   all: readonly { of: DamageMeasure; share: number }[];
   section?: true;
+  /** Only for buildings of this many stories or more. */
+  minStories?: number;
 }
 
 const any = (of: DamageMeasure): DamageRule => ({ all: [{ of, share: 0 }] });
@@ -381,9 +842,24 @@ const deckRules: readonly DamageRule[] = [any("deck"), any("hvac"), whole("cover
 /** Parts of the building "a large section" is judged over: thirds of its length. */
 export const DAMAGE_SECTIONS = 3;
 
-/** Spec 22's DOD table: for each DI, DOD d holds when any rule of row d − 1 does. */
-export const DOD_RULES: Partial<Record<DiId, readonly (readonly DamageRule[])[]>> = {
-  10: [
+const destroyed = section(["anyWall", 0.9], ["roofDown", 0.9], ["crossWall", 1]);
+const schoolWing: readonly (readonly DamageRule[])[] = [
+  [any("trim")],
+  [any("cover")],
+  [any("glass")],
+  [any("door")],
+  deckRules,
+  [any("veneer")],
+  [section(["roofDown", 0.5])],
+  [any("endWall"), section(["crossWall", 0.25])],
+  [section(["wall", 0.25])],
+  [destroyed],
+];
+
+/** Spec 22's DOD table: for each block type, DOD d holds when any rule of row d − 1 does (an empty
+ *  row: this block alone never reaches it). */
+export const DOD_RULES: Record<BlockTypeId, readonly (readonly DamageRule[])[]> = {
+  stripMall: [
     [any("trim")],
     [any("cover")],
     [any("glass")],
@@ -392,9 +868,9 @@ export const DOD_RULES: Partial<Record<DiId, readonly (readonly DamageRule[])[]>
     [any("canopy")],
     [section(["roofDown", 0.5])],
     [section(["anyWall", 0.5])],
-    [section(["anyWall", 0.9], ["roofDown", 0.9], ["crossWall", 1])],
+    [destroyed],
   ],
-  12: [
+  bigBox: [
     [any("trim")],
     [any("cover")],
     deckRules,
@@ -403,7 +879,7 @@ export const DOD_RULES: Partial<Record<DiId, readonly (readonly DamageRule[])[]>
     [section(["anyWall", 0.5])],
     [section(["anyWall", 0.9], ["roofDown", 0.9])],
   ],
-  21: [
+  metalBuilding: [
     [any("trim")],
     [any("door")],
     [any("panel")],
@@ -413,7 +889,7 @@ export const DOD_RULES: Partial<Record<DiId, readonly (readonly DamageRule[])[]>
     [any("frame")],
     [whole("frame", 0.75)],
   ],
-  23: [
+  warehouse: [
     [any("trim")],
     [any("cover")],
     [any("door")],
@@ -422,23 +898,83 @@ export const DOD_RULES: Partial<Record<DiId, readonly (readonly DamageRule[])[]>
     [section(["wall", 0.25])],
     [section(["anyWall", 0.9], ["roofDown", 0.9])],
   ],
+  singleWide: [
+    [any("trim")],
+    [any("cover")],
+    [any("slide")],
+    [whole("roofLifted", 0.5)],
+    [any("roll")],
+    [{ all: [{ of: "roofDown", share: 0.9 }, { of: "anyWall", share: 0.9 }] }],
+    [any("shell")],
+    [any("chassis")],
+    [any("wreck")],
+  ],
+  doubleWide: [
+    [any("trim")],
+    [any("cover")],
+    [any("canopy")],
+    [any("glass")],
+    deckRules,
+    [whole("roofDown", 0.25)],
+    [any("slide")],
+    [whole("roofDown", 0.75)],
+    [{ all: [{ of: "roofDown", share: 0.9 }, { of: "anyWall", share: 0.9 }] }],
+    [any("roll")],
+    [any("chassis")],
+    [any("wreck")],
+  ],
+  apartments: [
+    [any("trim")],
+    [any("cover")],
+    deckRules,
+    [section(["roofDown", 0.5])],
+    [section(["topWall", 0.5])],
+    [section(["topTwoWalls", 0.9])],
+    [{ all: [{ of: "anyWall", share: 0.9 }, { of: "roofDown", share: 0.9 }], minStories: 3 }],
+  ],
+  schoolWing,
+  // A gym is a quarter of its school's plan: less than a large section, so it never makes the last row.
+  schoolGym: [...schoolWing.slice(0, 8), [whole("anyWall", 0.25)], []],
+  churchNave: [
+    [any("trim")],
+    [any("cover")],
+    [whole("cover", 0.2)],
+    [whole("roofDown", 0.5)],
+    [{ all: [{ of: "roofDown", share: 0.8 }, { of: "anyWall", share: 0 }] }],
+    [{ all: [{ of: "roofDown", share: 0.9 }, { of: "anyWall", share: 0.5 }] }],
+    [{ all: [{ of: "roofDown", share: 0.9 }, { of: "anyWall", share: 0.9 }] }],
+  ],
+  churchSteeple: [[any("trim")], [any("cover")], [any("glass")], [any("spire")], [any("anyWall")], [], []],
 };
 
 /** The DOD each part's capacity is calibrated to (0: fixed at its engineering value). */
-export const BLOCK_CALIBRATION_DOD: Record<BlockTypeId, Partial<Record<BlockPart, number>>> = {
+export const BLOCK_CALIBRATION_DOD: Record<BlockTypeId, Partial<Record<CapacityKey, number>>> = {
   // Glass breaks mostly from debris: engineering strength, checked in full town passes.
   stripMall: { trim: 1, cover: 2, glass: 0, deck: 4, parapet: 5, canopy: 6, roof: 7, wall: 8, endWall: 8, crossWall: 9 },
   // Walls fall because the roof has gone, so their row sets the roof, not the wall.
   bigBox: { trim: 1, cover: 2, deck: 3, roof: 5, wall: 0 },
   warehouse: { trim: 1, cover: 2, door: 3, deck: 4, endWall: 5, roof: 6, wall: 0 },
   metalBuilding: { trim: 1, door: 2, panel: 3, anchorage: 4, purlin: 5, bracing: 6, frame: 7 },
+  // Most roll before their roof or walls go, as they do: those keep their engineering strengths.
+  singleWide: { trim: 1, cover: 2, glass: 0, deck: 0, roof: 0, wall: 0, ties: 3, trip: 5, shell: 7, chassis: 8, wreck: 9 },
+  doubleWide: { trim: 1, cover: 2, canopy: 3, glass: 4, deck: 5, roof: 6, ties: 7, trip: 0, wall: 9, shell: 0, chassis: 11, wreck: 12 },
+  apartments: { trim: 1, cover: 2, glass: 0, deck: 3, roof: 4, wall: 5, crossWall: 0, floor: 6 },
+  // Glass breaks from debris first, as a store's does.
+  schoolWing: { trim: 1, cover: 2, glass: 0, door: 4, deck: 5, hvac: 0, veneer: 6, roof: 7, endWall: 8, wall: 9, crossWall: 10 },
+  // Its walls fall because its roof has gone, as a big box's do.
+  schoolGym: { trim: 1, cover: 2, deck: 5, hvac: 0, veneer: 6, roof: 9, endWall: 0, wall: 0 },
+  // (Row 4 is the steeple's spire.)
+  churchNave: { trim: 1, cover: 2, glass: 0, deck: 3, roof: 5, wall: 6 },
+  churchSteeple: { trim: 1, cover: 0, glass: 3, deck: 0, roof: 0, spire: 4, wall: 0, floor: 0 },
 };
 
 /**
  * Class factors: weak buildings reach a part's DOD at the scale's lower bound and strong ones at
  * its upper (as the survey assumes), so, load going with V², the wind ratio squared.
  */
-export function blockClassFactor(type: BlockTypeId, part: BlockPart, cls: ConstructionClass): number {
+export function blockClassFactor(type: BlockTypeId, part: CapacityKey, cls: ConstructionClass): number {
+  if (part === "ties") return UNIT.tieClass[cls];
+  if (part === "trip") return 1; // its weight has its own (`weightClass`)
   if (cls === "standard") return 1;
   const t = BLOCK_TYPES[type];
   const rows = DAMAGE_INDICATORS[t.di].rows;

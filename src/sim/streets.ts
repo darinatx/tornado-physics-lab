@@ -11,7 +11,7 @@ import type { Building } from "../core/damage/types";
 import { ARM, STALL_PITCH } from "../core/terrain/paving";
 import type { Paving } from "../core/terrain/paving";
 import { CITY } from "./city";
-import type { Rect, TownPlan } from "./mixedTown";
+import type { PavedLot, Rect, TownPlan } from "./mixedTown";
 
 /** A garage door's drawn width (m), from its wall panel's length. */
 export const garageDoorWidth = (panelLen: number): number => Math.min(LAYOUT.garageWidth, panelLen * 0.9);
@@ -50,7 +50,32 @@ export function stallField(lot: Rect, b: BlockSpec): number[] | null {
   return [mid - reach, z0, mid + reach, z1, 1, spine, inner, outer];
 }
 
-export function townPaving(plan: Pick<TownPlan, "pavement" | "blocks">, houses: readonly Building[]): Paving {
+/** An apartment court's stalls: a row along each side and a double one in the middle, open where the drives
+ *  come in from both streets. */
+export function courtStalls(r: Rect): number[] {
+  const { width: w, aisle } = PARKING;
+  const mx = (r.x0 + r.x1) / 2;
+  const mz = (r.z0 + r.z1) / 2;
+  const reach = Math.floor(((r.x1 - r.x0) / 2 - aisle) / w) * w;
+  return [mx - reach, mz - STALL_PITCH, mx + reach, mz + STALL_PITCH, 1, mz, -1, Math.ceil((aisle / 2 + PARKING.entranceClear / 2) / w) * w];
+}
+
+/** A lot's stalls beside its building: an aisle along the street to its north, then double rows and a last
+ *  single one, with an aisle at each end of them. */
+export function lotStalls(r: Rect): number[] | null {
+  const { width: w, length, aisle, edge } = PARKING;
+  const mid = (r.x0 + r.x1) / 2;
+  const reach = (Math.floor((r.x1 - r.x0 - 2 * aisle) / w) * w) / 2;
+  const first = r.z0 + aisle + length;
+  const more = Math.floor((r.z1 - edge - first) / STALL_PITCH + 1e-6);
+  if (reach <= 0 || more < 0) return null;
+  return [mid - reach, r.z0 + aisle, mid + reach, first + more * STALL_PITCH, 1, first, 0, 0];
+}
+
+const stallsOf = (r: PavedLot, blocks: readonly BlockSpec[]): number[] | null =>
+  r.use === "court" ? courtStalls(r) : r.use === "lot" ? lotStalls(r) : r.use === "lane" || r.block === undefined ? null : stallField(r, blocks[r.block]!);
+
+export function townPaving(plan: Pick<TownPlan, "pavement" | "blocks" | "superblocks">, houses: readonly Building[]): Paving {
   const x0 = -CITY.extent / 2;
   const z0 = x0;
   const nx = Math.floor(CITY.extent / CITY.blockX + 1e-9);
@@ -58,7 +83,7 @@ export function townPaving(plan: Pick<TownPlan, "pavement" | "blocks">, houses: 
   const lots = CITY.lotsPerRow;
   const lotStart = (CITY.blockX - lots * CITY.lotWidth) / 2;
   /** Is the street along this stretch of a center line closed: strictly inside a superblock's plot? */
-  const shut = (x: number, z: number) => plan.pavement.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1);
+  const shut = (x: number, z: number) => plan.superblocks.some((r) => x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1);
   const arms = new Uint8Array((nx + 1) * (nz + 1));
   for (let j = 0; j <= nz; j++) {
     for (let i = 0; i <= nx; i++) {
@@ -92,17 +117,34 @@ export function townPaving(plan: Pick<TownPlan, "pavement" | "blocks">, houses: 
     set(bi, lot, north ? 2 * bj : 2 * bj + 1, [x - mid, Math.abs(z - line), garageDoorWidth(g.len) / 2 + STREETS.driveMargin, slope]);
   }
   const stalls = new Float32Array(8 * nx * nz);
-  plan.pavement.forEach((r, k) => {
-    const f = plan.blocks[k] && stallField(r, plan.blocks[k]);
-    if (!f) return;
-    const i = Math.floor((r.x0 - x0) / CITY.blockX);
-    for (let j = Math.floor((r.z0 - z0) / CITY.blockZ); j <= Math.floor((r.z1 - z0) / CITY.blockZ); j++) stalls.set(f, 8 * (i + j * nx));
-  });
+  const blockLots = new Float32Array(4 * nx * nz);
+  const E = STREETS.entranceHalf;
+  const toEdge = CITY.street / 2 + 0.5;
   for (const r of plan.pavement) {
-    const bi = Math.floor((r.x0 - x0) / CITY.blockX);
-    const first = 2 * Math.floor((r.z0 - z0) / CITY.blockZ);
-    const last = 2 * Math.floor((r.z1 - z0) / CITY.blockZ) + 1;
-    for (const row of [first, last]) for (const lot of STREETS.entranceLots) set(bi, lot, row, [0, CITY.street / 2 + 0.5, STREETS.entranceHalf, 0]);
+    const i = Math.floor(((r.x0 + r.x1) / 2 - x0) / CITY.blockX);
+    const j0 = Math.floor((r.z0 - z0) / CITY.blockZ);
+    const j1 = Math.floor((r.z1 - z0) / CITY.blockZ);
+    const f = stallsOf(r, plan.blocks);
+    if (f) for (let j = j0; j <= j1; j++) stalls.set(f, 8 * (i + j * nx));
+    const first = 2 * j0;
+    const last = 2 * j1 + 1;
+    if (r.use === "store" || r.use === "yard") {
+      for (const row of [first, last]) for (const lot of STREETS.entranceLots) set(i, lot, row, [0, toEdge, E, 0]);
+      continue;
+    }
+    blockLots.set([r.x0, r.z0, r.x1, r.z1], 4 * (i + j0 * nx));
+    const west = x0 + i * CITY.blockX;
+    if (r.use === "court") {
+      // One drive from each street, down the middle of the block: two lots' halves.
+      const reach = r.z0 - (z0 + j0 * CITY.blockZ) + 0.5;
+      for (const row of [first, last]) for (const [lot, off] of [[lots / 2 - 1, CITY.lotWidth / 2], [lots / 2, -CITY.lotWidth / 2]] as const) set(i, lot, row, [off, reach, PARKING.aisle / 2, 0]);
+    } else if (r.use === "lot") {
+      // Two entrances from the street it lies on, on the first and last house lots wholly inside it.
+      const at = (x: number) => (x - west - lotStart) / CITY.lotWidth;
+      const a = Math.ceil(at(r.x0 - 2 * PARKING.edge));
+      const b = Math.floor(at(r.x1 + 2 * PARKING.edge)) - 1;
+      for (const lot of [a, b]) set(i, lot, first, [0, toEdge, E, 0]);
+    }
   }
-  return { x0, z0, blockX: CITY.blockX, blockZ: CITY.blockZ, nx, nz, lotStart, lotWidth: CITY.lotWidth, lots, arms, drives, stalls };
+  return { x0, z0, blockX: CITY.blockX, blockZ: CITY.blockZ, nx, nz, lotStart, lotWidth: CITY.lotWidth, lots, arms, drives, stalls, blockLots };
 }

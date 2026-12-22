@@ -2,7 +2,7 @@
  * Flying-debris layer (Spec 06 v1.4, REND-09): one instanced unit box per piece.
  */
 import * as THREE from "three";
-import { COMPONENT_KINDS, SETTLED_COPIES_MAX, TREE_BODY_KINDS } from "../config/debris";
+import { BLOCK_BODY_KINDS, COMPONENT_KINDS, SETTLED_COPIES_MAX, TREE_BODY_KINDS } from "../config/debris";
 import type { Piece } from "../core/debris/piece";
 
 export interface DebrisInstance {
@@ -117,8 +117,9 @@ export function createSettledLayer(capacity: number): SettledLayer {
         const p = settled[i]!;
         slotOf[i] = cursor;
         copiesOf[i] = 0;
-        // Fallen trees and tops are drawn by the tree layer (Spec 15).
-        if (cursor >= capacity || p.hidden || TREE_BODY_KINDS.has(p.kind)) continue;
+        // Fallen trees and tops are drawn by the tree layer (Spec 15), a rolled mobile home and a
+        // spire by the buildings' (Spec 22).
+        if (cursor >= capacity || p.hidden || TREE_BODY_KINDS.has(p.kind) || BLOCK_BODY_KINDS.has(p.kind)) continue;
         const d = debrisInstance(p, enlarge);
         for (let k = 0; k < settledCopies(p) && cursor < capacity; k++) {
           const j = copyJitter(p, k);
@@ -175,8 +176,8 @@ export function createDebrisLayer(capacity: number, skip?: (p: Piece) => boolean
       let n = 0;
       for (let i = 0; i < pieces.length && n < capacity; i++) {
         const p = pieces[i]!;
-        // Fallen trees and tops are drawn by the tree layer (Spec 15).
-        if (TREE_BODY_KINDS.has(p.kind)) continue;
+        // (Not those other layers draw, as above.)
+        if (TREE_BODY_KINDS.has(p.kind) || BLOCK_BODY_KINDS.has(p.kind)) continue;
         if (skip?.(p)) continue;
         const d = debrisInstance(p, enlarge);
         pos.set(...d.position);

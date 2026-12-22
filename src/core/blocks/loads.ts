@@ -20,30 +20,35 @@ export function roomOpenings(b: BlockBuilding, cpAt: (sample: number, face: numb
     openArea[w.room]! += a;
     openCp[w.room]! += a * cpAt(w.sample, w.face);
   }
-  const cellArea = (b.width * b.depth) / b.cells.length;
+  const cellArea = (b.width * b.depth) / (b.nx * b.nz);
   for (let c = 0; c < b.cells.length; c++) {
     if (!(b.cellState[c]! & (CELL.deck | CELL.roof))) continue;
     const room = b.cells[c]!.room;
     openArea[room]! += cellArea;
     openCp[room]! += cellArea * BLOCK_CP.roofOpening;
   }
-  // A fallen wall between two shops makes them one room.
-  for (let i = 0; i < b.crossWalls.length; ) {
-    let j = i;
-    while (j < b.crossWalls.length && b.crossDown[j]) j++;
-    if (j > i) {
-      let a = 0;
-      let s = 0;
-      for (let r = i; r <= j; r++) {
-        a += openArea[r]!;
-        s += openCp[r]!;
+  // A fallen wall between two shops makes them one room (each story's walls between its own rooms).
+  const per = b.crossWalls.length / b.stories;
+  for (let story = 0; story < b.stories; story++) {
+    const w0 = story * per;
+    for (let i = 0; i < per; ) {
+      let j = i;
+      while (j < per && b.crossDown[w0 + j]) j++;
+      if (j > i) {
+        let a = 0;
+        let s = 0;
+        const r0 = w0 + story; // one more room than walls on each story
+        for (let r = r0 + i; r <= r0 + j; r++) {
+          a += openArea[r]!;
+          s += openCp[r]!;
+        }
+        for (let r = r0 + i; r <= r0 + j; r++) {
+          openArea[r] = a;
+          openCp[r] = s;
+        }
       }
-      for (let r = i; r <= j; r++) {
-        openArea[r] = a;
-        openCp[r] = s;
-      }
+      i = j + 1;
     }
-    i = j + 1;
   }
 }
 
@@ -67,18 +72,35 @@ export function pFree(m: number, h: number, weight: number, thickness: number, b
   return (((weight * thickness * h) / 2 + baseStrength * m) * 2) / (h * h);
 }
 
-/** Does the roof still hold this bay's top? */
+/** The bending strength the stories above press into a bay (N·m/m, N·t/2): their walls, and the
+ *  floors they carry. The roof's weight isn't counted: the wind lifts it. */
+export function pressedMoment(b: BlockBuilding, i: number): number {
+  const w = b.bays[i]!;
+  if (!w.story) return 0;
+  const t = BLOCK_TYPES[b.type];
+  const ring = b.bays.length / b.stories;
+  const lid = b.nx * b.nz;
+  let n = 0;
+  for (let k = 1; k <= w.story; k++) {
+    if (!(b.bayState[i - k * ring]! & BAY.wall)) n += t.wallWeight * b.storyHeight;
+    if (w.bearing && !(b.cellState[w.cell - (k - 1) * lid]! & CELL.roof)) n += (t.floorDead ?? 0) * (w.face % 2 ? b.depth / b.nz : b.width / b.nx) / 2;
+  }
+  return (n * t.wallThickness) / 2;
+}
+
+/** Does the roof (or the floor above) still hold this bay's top? */
 export const roofHolds = (b: BlockBuilding, w: WallBay): boolean => !(b.cellState[w.cell]! & CELL.roof);
 
 /** What a wall bay can carry now (Pa): spanning to the roof, held at one side, or free. */
 export function bayCapacity(b: BlockBuilding, i: number): number {
   const w = b.bays[i]!;
   const t = BLOCK_TYPES[b.type];
-  const m = b.capWall[i]!;
-  if (t.family === "metal") return m; // panels on girts: a pressure already
-  const top = pTop(m, b.height);
+  const h = b.storyHeight;
+  if (t.family === "metal") return b.capWall[i]!; // panels on girts: a pressure already
+  const m = b.capWall[i]! + pressedMoment(b, i);
+  const top = pTop(m, h);
   if (roofHolds(b, w)) return top;
-  const free = pFree(m, b.height, t.wallWeight, t.wallThickness, t.baseStrength);
+  const free = pFree(m, h, t.wallWeight, t.wallThickness, t.baseStrength);
   for (const k of w.braces) if (k >= 0 ? !(b.bayState[k]! & BAY.wall) : !b.crossDown[-1 - k]) return Math.max(free, BLOCK_FACTORS.sideBraced * top);
   return Math.min(free, top);
 }

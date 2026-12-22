@@ -1,6 +1,6 @@
 # Spec 17 — Terrain Roughness and Ground Cover
 
-Status: Approved (v1.6) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
+Status: Approved (v1.7) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
 and recorded below (CLAUDE.md rule 1).
 
 ## Purpose
@@ -27,7 +27,7 @@ do with 100–500 m cells):
 
 - **Ground cover** (Spec 05 layout): **farmland** outside the town (crops and pasture,
   z₀ = 0.03 m), **lawn** across the neighborhood's lots (mowed grass, z₀ = 0.008 m), **pavement** on
-  the mixed town's paved zones, streets and driveways (z₀ = 0.001 m). A street is narrower than a grid
+  the mixed town's paved zones, streets, driveways and blocks' own lots, courts and lanes (z₀ = 0.001 m). A street is narrower than a grid
   cell, so it enters by its share of the cell's area (v1.6): ln z₀ = (1 − s)·ln z₀,cover + s·ln
   z₀,pavement. Read at the nodes alone, every second east–west street would have counted as 20 m wide
   and the rest not at all.
@@ -305,7 +305,7 @@ All values go in `src/config/terrain.ts`.
   value (the same tornado state with the open class) whether the core is over farmland, the
   town or scoured ground, while the wind at a point (and so damage) still follows the local
   roughness.
-- **TERR-29** *(v1.6)*: Streets and driveways count as pavement by area: over the mixed town their
+- **TERR-29** *(v1.6)*: Streets, driveways and blocks' own paved lots *(v1.7)* count as pavement by area: over the mixed town their
   share summed over the field's cells equals their area measured point by point (±3%), whichever
   streets fall on grid nodes. Where buildings stand, the field is the buildings' (streets change no
   node whose building roughness exceeds its cover's). A ground track lodges and scours nothing on
@@ -376,6 +376,9 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.7 (2026-12-22, Phase 13 slice B): a block's own paved lot, court or lane (Spec 05 v1.6) counts by its area
+  like a street; a driveway only on its own lot, as drawn. A building's height for the roughness is the middle
+  of its pitched roof; a mobile home that rolled away is no obstacle any more. Approved.
 - v1.6 (2026-12-21, Phase 13 slice A): the mixed town's streets and driveways (Spec 05 v1.3) as
   pavement by area share (TERR-29); TERR-12 is about the houses-only town. Approved.
 - v1.5 (2026-12-14, Phase 11 slice D): the town reads z₀ ≈ 0.88 m with Spec 15 v1.7's

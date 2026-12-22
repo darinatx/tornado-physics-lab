@@ -1,7 +1,7 @@
 /**
  * Debris against typed buildings (Spec 22, Debris; Spec 10's rules): the block as a solid (walls
- * under a flat roof), what stands at each point of it, and what a hit does. Parapets and the walls
- * between shops are thin walls checked by themselves.
+ * under a flat or a pitched roof), what stands at each point of it, and what a hit does. Parapets,
+ * the walls between shops and the floors are thin plates checked by themselves, and so is a spire.
  */
 import { BLOCK_TYPES, GLASS_SILL } from "../../config/blockTypes";
 import type { BlockPart } from "../../config/blockTypes";
@@ -17,11 +17,18 @@ import type { BlockBuilding, BlockImpact, BlockSurface } from "./types";
 
 export type BlockHit = Omit<EnvelopeHit<BlockSurface>, "plane"> & { plane: number };
 
-/** Plane ids past the solid's own (0–3 the faces, 4 the ground, 5 the roof): a parapet's is this
- *  plus its face, a cross wall's this plus its index. */
-export const PARAPET_PLANE = 6;
-export const CROSS_PLANE = 10;
+/** Plane ids past the solid's own (0–3 the faces, 4 the ground, 5 the roof, or 5 and 6 a pitched
+ *  one's slopes): a parapet's and a spire's is this plus its face, a cross wall's this plus its index. */
 export const ROOF_PLANE = 5;
+export const PARAPET_PLANE = 7;
+export const SPIRE_PLANE = 11;
+export const FLOOR_PLANE = 15;
+export const CROSS_PLANE = 16;
+export const isRoofPlane = (plane: number): boolean => plane === ROOF_PLANE || plane === ROOF_PLANE + 1;
+/** `floorCellUnder`: a mobile home's floor on its piers, and nothing. */
+export const BASE_CELL = -2;
+/** Thickness of a floor (m). */
+export const FLOOR_T = 0.3;
 
 const OPEN: BlockSurface = { kind: "opening", index: -1 };
 
@@ -29,20 +36,51 @@ const planeCache = new WeakMap<BlockBuilding, Plane[]>();
 export function blockPlanes(b: BlockBuilding): Plane[] {
   let p = planeCache.get(b);
   if (!p) {
+    const k = b.rise / (b.depth / 2);
+    const m = Math.hypot(1, k);
     p = [
       { n: { x: 1, y: 0, z: 0 }, d: b.width / 2 },
       { n: { x: 0, y: 0, z: 1 }, d: b.depth / 2 },
       { n: { x: -1, y: 0, z: 0 }, d: b.width / 2 },
       { n: { x: 0, y: 0, z: -1 }, d: b.depth / 2 },
       { n: { x: 0, y: -1, z: 0 }, d: 0 },
-      { n: { x: 0, y: 1, z: 0 }, d: b.height },
+      ...(b.rise > 0
+        ? [{ n: { x: 0, y: 1 / m, z: k / m }, d: (b.height + b.rise) / m }, { n: { x: 0, y: 1 / m, z: -k / m }, d: (b.height + b.rise) / m }]
+        : [{ n: { x: 0, y: 1, z: 0 }, d: b.height }]),
     ];
     planeCache.set(b, p);
   }
   return p;
 }
 
+const spireCache = new WeakMap<BlockBuilding, Plane[]>();
+/** A spire's four sides; its foot stands on the roof. */
+function spirePlanes(b: BlockBuilding): Plane[] {
+  let p = spireCache.get(b);
+  if (!p) {
+    const s = BLOCK_TYPES[b.type].spire!;
+    const k = s.width / 2 / s.height;
+    const m = Math.hypot(1, k);
+    const d = (s.width / 2 + k * b.height) / m;
+    p = [
+      ...LOCAL_NORMALS.map((n) => ({ n: { x: n.x / m, y: k / m, z: n.z / m }, d })),
+      // (`clipSolid` leaves plane 4 to the ground.)
+      { n: { x: 0, y: -1, z: 0 }, d: 0 },
+      { n: { x: 0, y: -1, z: 0 }, d: -b.height },
+    ];
+    spireCache.set(b, p);
+  }
+  return p;
+}
+const SPIRE: BlockSurface = { kind: "spire", index: 0 };
+
 const clampIndex = (v: number, n: number) => Math.min(n - 1, Math.max(0, Math.floor(v * n)));
+
+/** The first index of the bays (and, over the plan's cells, the lid) of the story at a height. */
+const storyAt = (b: BlockBuilding, y: number): number => (b.stories === 1 ? 0 : b.stories - 1 - Math.min(b.stories - 1, Math.max(0, Math.floor((y - b.floorY) / b.storyHeight))));
+const ringOf = (b: BlockBuilding): number => 2 * (b.nx + b.nz);
+/** The plan cell at a local point (of the top lid; a lower one's is `story` lids on). */
+const planCell = (b: BlockBuilding, x: number, z: number): number => clampIndex(z / b.depth + 0.5, b.nz) * b.nx + clampIndex(x / b.width + 0.5, b.nx);
 
 /** The wall bay on `face` at a local point. */
 export function bayAt(b: BlockBuilding, face: number, l: Vec3): number {
@@ -50,25 +88,35 @@ export function bayAt(b: BlockBuilding, face: number, l: Vec3): number {
   const n = face % 2 === 0 ? b.nz : b.nx;
   const len = face % 2 === 0 ? b.depth : b.width;
   const first = [0, b.nz, b.nz + b.nx, 2 * b.nz + b.nx][face]!;
-  return first + clampIndex((t.x * l.x + t.z * l.z) / len + 0.5, n);
+  return storyAt(b, l.y) * ringOf(b) + first + clampIndex((t.x * l.x + t.z * l.z) / len + 0.5, n);
 }
 
 /** Half widths and heights of a bay's opening (m), centered on the bay; null: none. */
 export function bayOpening(b: BlockBuilding, i: number): { half: number; y0: number; y1: number } | null {
   const w = b.bays[i]!;
   const t = BLOCK_TYPES[b.type];
-  if (w.glass) return { half: w.glassArea / t.glass.height / 2, y0: GLASS_SILL, y1: GLASS_SILL + t.glass.height };
-  if (w.door) return { half: t.door.width / 2, y0: 0, y1: t.door.height };
+  const sill = w.y0 + (t.glass.sill ?? GLASS_SILL);
+  if (w.glass) return { half: w.glassArea / t.glass.height / 2, y0: sill, y1: sill + t.glass.height };
+  if (w.door) return { half: t.door.width / 2, y0: w.y0, y1: w.y0 + t.door.height };
   return null;
 }
 
+const BASE: BlockSurface = { kind: "base", index: 0 };
+
 /** What stands at a local point on plane 0–3 or the roof. */
 export function blockSurfaceAt(b: BlockBuilding, plane: number, l: Vec3): BlockSurface {
-  if (plane === ROOF_PLANE) {
-    const c = clampIndex(l.z / b.depth + 0.5, b.nz) * b.nx + clampIndex(l.x / b.width + 0.5, b.nx);
+  if (b.rolledAt >= 0) return OPEN;
+  if (isRoofPlane(plane)) {
+    const c = b.rise > 0 ? (plane === ROOF_PLANE ? b.nx : 0) + clampIndex(l.x / b.width + 0.5, b.nx) : planCell(b, l.x, l.z);
     return b.cellState[c]! & (CELL.roof | CELL.deck) ? OPEN : { kind: "roof", index: c };
   }
   if (plane > 3) return OPEN;
+  if (l.y < b.floorY) return BASE; // a mobile home's skirted piers and undercarriage
+  if (b.rise > 0 && l.y > b.height) {
+    // A gable end is the end truss, sheathed: it stands as long as that roof does.
+    const c = planCell(b, plane === 0 ? b.width : plane === 2 ? -b.width : l.x, l.z);
+    return b.cellState[c]! & CELL.roof ? OPEN : { kind: "roof", index: c };
+  }
   const i = bayAt(b, plane, l);
   const st = b.bayState[i]!;
   if (st & BAY.wall) return OPEN;
@@ -84,7 +132,20 @@ export function blockSurfaceAt(b: BlockBuilding, plane: number, l: Vec3): BlockS
   return { kind: "wall", index: i };
 }
 
-/** The first thin wall (parapet, wall between shops) a step runs into before `tMax`. */
+/** Does what stood at a plane's local point no longer stand? (`blockSurfaceAt`, thin plates too.) */
+export function blockPlaneOpen(b: BlockBuilding, plane: number, l: Vec3): boolean {
+  if (b.rolledAt >= 0) return true;
+  if (plane < PARAPET_PLANE) return blockSurfaceAt(b, plane, l).kind === "opening";
+  if (plane < SPIRE_PLANE) return (b.bayState[bayAt(b, plane - PARAPET_PLANE, l)]! & BAY.parapet) !== 0;
+  if (plane < FLOOR_PLANE) return b.spireDown;
+  if (plane >= CROSS_PLANE) return !!b.crossDown[plane - CROSS_PLANE];
+  // A floor: the lid nearest its height.
+  if (b.floorY > 0) return false;
+  const story = b.stories - Math.round((l.y - b.floorY) / b.storyHeight);
+  return story < 1 || story >= b.stories || (b.cellState[story * b.nx * b.nz + planCell(b, l.x, l.z)]! & CELL.roof) !== 0;
+}
+
+/** The first thin plate (parapet, wall between shops, floor) a step runs into before `tMax`. */
 function clipThin(b: BlockBuilding, from: Vec3, to: Vec3, tMax: number, ext?: Extent): BlockHit | null {
   const t = BLOCK_TYPES[b.type];
   const a = toLocal(b, from);
@@ -130,45 +191,119 @@ function clipThin(b: BlockBuilding, from: Vec3, to: Vec3, tMax: number, ext?: Ex
   if (b.crossWalls.length && lo < b.height)
     b.crossWalls.forEach((w, i) => {
       if (b.crossDown[i]) return;
-      test("x", w.x, CROSS_PLANE + i, (l) => (l.y < b.height && Math.abs(l.z) < b.depth / 2 ? { kind: "crossWall", index: i } : null));
+      const top = w.y0 + b.storyHeight;
+      test("x", w.x, CROSS_PLANE + i, (l) => (l.y < top && (!w.y0 || l.y >= w.y0) && Math.abs(l.z) < b.depth / 2 ? { kind: "crossWall", index: i } : null));
     });
+  if (b.stories > 1 || b.floorY > 0) {
+    // What is over a floor lies on it this step (`floorUnder`): not a hit on it from above.
+    const on = floorCellUnder(b, from);
+    const floor = (y: number, surface: (l: Vec3) => BlockSurface | null) => {
+      if (lo < y && hi > y - FLOOR_T) edge(y, surface);
+      if (d.y === 0 || lo - (ext ? ext(UP) : 0) > y || hi + (ext ? ext(UP) : 0) < y - FLOOR_T) return;
+      const above = a.y > y - FLOOR_T / 2;
+      if (above === d.y > 0 || (ext && above && on !== -1 && floorY(b, on) === y)) return;
+      const side = above ? 1 : -1;
+      for (const reach of ext ? [ext(UP), 0] : [0]) {
+        const at = above ? y + reach : y - FLOOR_T - reach;
+        const k = Math.max((at - a.y) / d.y, 0);
+        if (k > 1 || k >= tMax || (best && k >= best.t)) return;
+        const l = { x: a.x + d.x * k, y: above ? y : y - FLOOR_T, z: a.z + d.z * k };
+        const s = Math.abs(l.x) <= b.width / 2 && Math.abs(l.z) <= b.depth / 2 ? surface(l) : null;
+        if (!s) continue;
+        best = { t: k, entering: true, plane: FLOOR_PLANE, point: pointToWorld(b, l), normal: { x: 0, y: side, z: 0 }, local: l, surface: s };
+        return;
+      }
+    };
+    /** Into a floor's own thickness from the side, where a wall or the floor beside it is gone: its edge. */
+    const over = (l: Vec3) => Math.abs(l.x) <= b.width / 2 && Math.abs(l.z) <= b.depth / 2;
+    const edge = (y: number, surface: (l: Vec3) => BlockSurface | null) => {
+      for (const ax of ["x", "z"] as const) {
+        if (d[ax] === 0) continue;
+        const [size, n] = ax === "x" ? [b.width, b.nx] : [b.depth, b.nz];
+        const step = size / n;
+        const s = Math.sign(d[ax]);
+        // The first cell boundary ahead of it, and those after.
+        const from = Math.max(0, Math.min(n, s > 0 ? Math.ceil((a[ax] + size / 2) / step) : Math.floor((a[ax] + size / 2) / step)));
+        for (let j = from; j >= 0 && j <= n; j += s) {
+          const at = j * step - size / 2;
+          const k = (at - a[ax]) / d[ax];
+          if (k > 1 || k >= tMax || (best && k >= best.t)) break;
+          if (k < 0) continue;
+          const l = { x: a.x + d.x * k, y: a.y + d.y * k, z: a.z + d.z * k };
+          if (l.y >= y || l.y <= y - FLOOR_T) continue;
+          const past = { ...l, [ax]: at + s * 1e-3 };
+          const before = { ...l, [ax]: at - s * 1e-3 };
+          const hit = over(past) ? surface(past) : null;
+          if (!hit || (over(before) && surface(before))) continue;
+          const nl: Vec3 = { x: ax === "x" ? -s : 0, y: 0, z: ax === "z" ? -s : 0 };
+          best = { t: k, entering: true, plane: FLOOR_PLANE, point: pointToWorld(b, l), normal: dirToWorld(b, nl), local: l, surface: hit };
+          break;
+        }
+      }
+    };
+    const lid = b.nx * b.nz;
+    for (let story = 1; story < b.stories; story++)
+      floor(b.floorY + (b.stories - story) * b.storyHeight, (l) => {
+        const c = story * lid + planCell(b, l.x, l.z);
+        return b.cellState[c]! & CELL.roof ? null : { kind: "floor", index: c };
+      });
+    if (b.floorY > 0) floor(b.floorY, () => BASE);
+  }
   return best;
 }
+const UP: Vec3 = { x: 0, y: 1, z: 0 };
 
 /** The first thing a moving body meets on its step past this building, or null. */
 export function clipBlock(b: BlockBuilding, from: Vec3, to: Vec3, ext?: Extent): BlockHit | null {
+  if (b.rolledAt >= 0) return null;
   const h = clipSolid(b, blockPlanes(b), blockSurfaceAt, from, to, ext);
   // A long piece can overlap one wall while moving away from it: not a hit, and it must not hide
   // one on another wall.
   const toward = h && ((to.x - from.x) * h.normal.x + (to.y - from.y) * h.normal.y + (to.z - from.z) * h.normal.z) * (h.entering ? -1 : 1) > 0;
-  const solid = h && toward && h.surface.kind !== "opening" ? h : null;
+  let solid: BlockHit | null = h && toward && h.surface.kind !== "opening" ? h : null;
+  if (b.top > b.height && !b.spireDown && BLOCK_TYPES[b.type].spire) {
+    const s = clipSolid(b, spirePlanes(b), () => SPIRE, from, to, ext);
+    if (s && s.entering && (!solid || s.t < solid.t)) solid = { ...s, plane: SPIRE_PLANE + Math.min(s.plane, 3) };
+  }
   return clipThin(b, from, to, solid ? solid.t : Infinity, ext) ?? solid;
 }
 
 /** Is a point close enough to this building for a body of `reach` (m) to touch it? */
 export function nearBlock(b: BlockBuilding, x: number, y: number, z: number, reach: number): boolean {
-  if (y - reach > b.height + BLOCK_TYPES[b.type].parapet) return false;
+  if (b.rolledAt >= 0 || y - reach > b.top) return false;
   const l = toLocal(b, { x, y, z });
   return Math.abs(l.x) <= b.width / 2 + reach && Math.abs(l.z) <= b.depth / 2 + reach;
 }
 
-/** The standing roof cell a point at or above the roof is over, or −1. (Never one below it: a
- *  piece under the ceiling isn't on the roof.) */
-export function roofCellUnder(b: BlockBuilding, p: Vec3): number {
-  if (p.y < b.height) return -1;
+/** The standing flat roof or floor a point is over, the highest below it: its cell, `BASE_CELL`
+ *  for a mobile home's floor (nothing can be under that), or −1. A pitched roof is none. */
+export function floorCellUnder(b: BlockBuilding, p: Vec3): number {
+  if (b.rolledAt >= 0) return -1;
+  if (b.stories === 1 && !b.floorY && (b.rise > 0 || p.y < b.height)) return -1;
   const l = toLocal(b, p);
   if (Math.abs(l.x) > b.width / 2 || Math.abs(l.z) > b.depth / 2) return -1;
-  const s = blockSurfaceAt(b, ROOF_PLANE, l);
-  return s.kind === "roof" ? s.index : -1;
+  const c = planCell(b, l.x, l.z);
+  if (!b.rise && p.y >= b.height && !(b.cellState[c]! & (CELL.roof | CELL.deck))) return c;
+  const lid = b.nx * b.nz;
+  for (let story = 1; story < b.stories; story++) {
+    const k = story * lid + c;
+    if (p.y >= b.cells[k]!.y && !(b.cellState[k]! & CELL.roof)) return k;
+  }
+  return b.floorY > 0 ? BASE_CELL : -1;
 }
+
+/** The height of what `floorCellUnder` found (m; 0 for nothing). */
+export const floorY = (b: BlockBuilding, cell: number): number => (cell >= 0 ? b.cells[cell]!.y : cell === BASE_CELL ? b.floorY : 0);
 
 /** A box is on or against a part when it comes this close to it (m): a resting body's contact gap,
  *  and the difference between a part's colliders and its plane. */
 const TOUCH = 0.15;
 
-/** The parts of this building a box is on, against or through, standing or not, as the debris
- *  field's keys ("r": roof cell, "w": wall bay with its parapet, "x": wall between shops). `half`:
- *  the box's half extents along the building's axes. */
+/** The parts of this building a resting box is on, against or through, standing or not, as the debris
+ *  field's keys. One higher over a roof lies on something that lies there, so it counts as on it too: it
+ *  goes when that roof does ("r": roof or floor cell, "w": wall bay with its parapet, "x": wall between shops,
+ *  "s": spire, "b": a mobile home's floor on its piers). `half`: the box's half extents along the
+ *  building's axes. */
 export function blockPartsTouched(b: BlockBuilding, at: Vec3, half: Vec3): string[] {
   const l = toLocal(b, at);
   const t = BLOCK_TYPES[b.type];
@@ -177,21 +312,73 @@ export function blockPartsTouched(b: BlockBuilding, at: Vec3, half: Vec3): strin
   const hz = half.z + TOUCH;
   const X = b.width / 2;
   const Z = b.depth / 2;
-  if (l.x - hx > X || l.x + hx < -X || l.z - hz > Z || l.z + hz < -Z || l.y - hy > b.height + t.parapet) return [];
+  if (l.x - hx > X || l.x + hx < -X || l.z - hz > Z || l.z + hz < -Z) return [];
   const out: string[] = [];
   const range = (lo: number, hi: number, size: number, n: number) => [clampIndex(lo / size + 0.5, n), clampIndex(hi / size + 0.5, n)] as const;
   const [x0, x1] = range(l.x - hx, l.x + hx, b.width, b.nx);
   const [z0, z1] = range(l.z - hz, l.z + hz, b.depth, b.nz);
-  if (l.y + hy >= b.height && l.y - hy <= b.height) for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) out.push(`r:${j * b.nx + i}`);
+  for (let story = 0; story < b.stories; story++) {
+    const y = b.cells[story * b.nx * b.nz]!.y;
+    if (l.y + hy >= y && (!story || l.y - hy <= y + b.storyHeight)) for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) out.push(`r:${(story * b.nz + j) * b.nx + i}`);
+  }
+  if (b.floorY > 0 && l.y - hy <= b.floorY) out.push("b:0");
+  if (l.y + hy >= b.height && t.spire) out.push("s:0");
   const th = t.wallThickness;
   // Face by face: its bays run toward +z on 0, −x on 1, −z on 2, +x on 3.
   const first = [0, b.nz, b.nz + b.nx, 2 * b.nz + b.nx] as const;
-  if (l.x + hx >= X - th) for (let k = z0; k <= z1; k++) out.push(`w:${first[0] + k}`);
-  if (l.z + hz >= Z - th) for (let k = x0; k <= x1; k++) out.push(`w:${first[1] + b.nx - 1 - k}`);
-  if (l.x - hx <= -X + th) for (let k = z0; k <= z1; k++) out.push(`w:${first[2] + b.nz - 1 - k}`);
-  if (l.z - hz <= -Z + th) for (let k = x0; k <= x1; k++) out.push(`w:${first[3] + k}`);
-  if (l.y - hy <= b.height) b.crossWalls.forEach((w, i) => Math.abs(l.x - w.x) <= hx + th / 2 && out.push(`x:${i}`));
+  for (let story = 0; story < b.stories; story++) {
+    const y0 = b.floorY + (b.stories - 1 - story) * b.storyHeight;
+    if (l.y + hy < y0 || l.y - hy > y0 + b.storyHeight + (story ? 0 : t.parapet)) continue;
+    const s = story * ringOf(b);
+    if (l.x + hx >= X - th) for (let k = z0; k <= z1; k++) out.push(`w:${s + first[0] + k}`);
+    if (l.z + hz >= Z - th) for (let k = x0; k <= x1; k++) out.push(`w:${s + first[1] + b.nx - 1 - k}`);
+    if (l.x - hx <= -X + th) for (let k = z0; k <= z1; k++) out.push(`w:${s + first[2] + b.nz - 1 - k}`);
+    if (l.z - hz <= -Z + th) for (let k = x0; k <= x1; k++) out.push(`w:${s + first[3] + k}`);
+  }
+  if (l.y - hy <= b.height) b.crossWalls.forEach((w, i) => Math.abs(l.x - w.x) <= hx + th / 2 && l.y - hy <= w.y0 + b.storyHeight && l.y + hy >= w.y0 && out.push(`x:${i}`));
   return out;
+}
+
+/** Every part of a building: a mobile home that rolls takes them all along. */
+export const ALL_PARTS = "*";
+
+/** Is a world point inside the building's solid (its walls under its roof)? */
+export function insideBlock(b: BlockBuilding, p: Vec3): boolean {
+  const l = toLocal(b, p);
+  for (const { n, d } of blockPlanes(b)) if (n.x * l.x + n.y * l.y + n.z * l.z > d) return false;
+  return true;
+}
+
+/** Does a mobile home sliding from `before` to `after` carry this body along (Spec 22 v1.7, by Spec
+ *  04 v2.15's rule for a shifted house)? What lies on it, what its walls passed over, and what they
+ *  now run into. */
+export function blockShiftCarries(before: BlockBuilding, after: BlockBuilding, pos: Vec3, q: readonly number[], half: readonly number[]): boolean {
+  const l0 = toLocal(before, pos);
+  const la = toLocal(after, pos);
+  const r = half[0]! + half[1]! + half[2]!;
+  const X = before.width / 2;
+  const Z = before.depth / 2;
+  const far = (l: Vec3) => Math.abs(l.x) > X + r || Math.abs(l.z) > Z + r;
+  if (far(l0) && far(la)) return false;
+  if (Math.abs(l0.x) <= X && Math.abs(l0.z) <= Z && pos.y >= before.floorY && pos.y <= before.top + 1.5) return true;
+  if (insideBlock(before, pos) !== insideBlock(after, pos)) return true;
+  return solidOverlaps(after, pos, q, half) && !solidOverlaps(before, pos, q, half);
+}
+
+/** Does a box reach into the building's solid (by the solid's own planes)? */
+function solidOverlaps(b: BlockBuilding, pos: Vec3, q: readonly number[], half: readonly number[]): boolean {
+  const l = toLocal(b, pos);
+  const [x, y, z, w] = q as [number, number, number, number];
+  // The box's axes in the world: X length, Y thickness, Z width.
+  const ax = { x: 1 - 2 * (y * y + z * z), y: 2 * (x * y + w * z), z: 2 * (x * z - w * y) };
+  const ay = { x: 2 * (x * y - w * z), y: 1 - 2 * (x * x + z * z), z: 2 * (y * z + w * x) };
+  const az = { x: 2 * (x * z + w * y), y: 2 * (y * z - w * x), z: 1 - 2 * (x * x + y * y) };
+  for (const { n, d } of blockPlanes(b)) {
+    const m = dirToWorld(b, n);
+    const e = Math.abs(ax.x * m.x + ax.y * m.y + ax.z * m.z) * half[0]! + Math.abs(ay.x * m.x + ay.y * m.y + ay.z * m.z) * half[2]! + Math.abs(az.x * m.x + az.y * m.y + az.z * m.z) * half[1]!;
+    if (n.x * l.x + n.y * l.y + n.z * l.z - e > d) return false;
+  }
+  return true;
 }
 
 /** The key of the part a failure took, or null for one nothing rests on or leans against. */
@@ -200,7 +387,10 @@ export function failedPartKey(b: BlockBuilding, part: BlockPart, index: number):
   switch (part) {
     case "deck":
     case "roof":
+    case "floor":
     case "purlin": return `r:${index}`;
+    case "spire": return "s:0";
+    case "roll": return ALL_PARTS;
     case "panel": return index < bays ? `w:${index}` : `r:${index - bays}`;
     case "wall":
     case "endWall":
@@ -247,8 +437,8 @@ export function blockGlassThreshold(b: BlockBuilding, bay: number, family: Missi
 
 /**
  * One hit on a standing surface, at normal speed `vn` (m/s): glass breaks by momentum; light rods
- * and compact pieces stick in thin steel (doors, metal walls and roofs, steel deck); block and
- * concrete turn everything away; walls, doors and glass take the push.
+ * and compact pieces stick in thin steel (doors, metal walls and roofs, steel deck) and in wood walls
+ * and roofs; block and concrete turn everything away; walls, doors and glass take the push.
  */
 export function resolveBlockImpact(b: BlockBuilding, s: BlockSurface, m: Missile, vn: number, rng: () => number, withForce = true): { impact: BlockImpact | null; response: "through" | "lodge" | "bounce" } {
   const info = (measure: BlockImpact["missile"]["measure"]) => ({ label: m.label, mass: m.mass, speed: vn, measure });
@@ -265,7 +455,9 @@ export function resolveBlockImpact(b: BlockBuilding, s: BlockSurface, m: Missile
     }
   }
   if (withForce && (s.kind === "glass" || s.kind === "door" || s.kind === "wall")) q.force = impulseForce(m, vn);
-  const steel = s.kind === "door" || s.kind === "roof" || (s.kind === "wall" && BLOCK_TYPES[b.type].family === "metal");
-  const lodges = steel && canPerforate(m) && 0.5 * m.mass * vn * vn > drawThreshold(IMPACT.perforate.garage, rng);
+  const walls = BLOCK_TYPES[b.type].walls;
+  const steel = s.kind === "door" || (s.kind === "roof" && walls !== "wood") || (s.kind === "wall" && walls === "metal");
+  const wood = walls === "wood" && (s.kind === "wall" || s.kind === "roof");
+  const lodges = (steel || wood) && canPerforate(m) && 0.5 * m.mass * vn * vn > drawThreshold(IMPACT.perforate[steel ? "garage" : s.kind === "roof" ? "roof" : "wall"], rng);
   return { impact: q.force > 0 ? q : null, response: lodges ? "lodge" : "bounce" };
 }

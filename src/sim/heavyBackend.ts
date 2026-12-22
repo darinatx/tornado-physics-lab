@@ -9,7 +9,9 @@ import type { Building, HouseSpec } from "../core/damage/types";
 import { HeavyEngine } from "./heavyEngine";
 import type { HeavyResult, HeavyStep } from "./heavyEngine";
 import type { Vec3 } from "../core/math/vec";
-import { lyingOnSlab, shiftCarries, shiftTo } from "../core/impact/envelope";
+import { lyingOnSlab } from "../core/impact/envelope";
+import { shiftedTo } from "../core/debris/field";
+import { ALL_PARTS } from "../core/blocks/contact";
 
 /**
  * Sweeps the engine hasn't caught up with (Spec 04 v2.3, DEB-28): the engine carries off what
@@ -45,19 +47,19 @@ export interface LagBody {
 
 /**
  * Shifts the engine hasn't caught up with (Spec 04 v2.15, DEB-35): a house that shifts off its
- * foundation carries the bodies on and against it the step the engine learns of it, but the
+ * foundation (or a mobile home off its piers) carries the bodies on and against it the step the engine learns of it, but the
  * sim sees the shift at once and the engine's poses arrive HEAVY.lagSteps steps late. Until
  * then the sim's own copies follow the engine's rule by geometry (`shiftCarries`), in the sim
  * now and in each pose computed before the engine saw the shift.
  */
 export class LagShifts {
-  private list: { before: Building; after: Building; dx: number; dz: number; n: number }[] = [];
+  private list: { before: Building | BlockBuilding; after: Building | BlockBuilding; dx: number; dz: number; n: number }[] = [];
   /** `house` shifted from `prev` (null: on its foundation): the engine learns of it in step `n`. */
-  sent(house: Building, prev: { x: number; z: number } | null, n: number): void {
+  sent(house: Building | BlockBuilding, prev: { x: number; z: number } | null, n: number): void {
     const dx = (house.shift?.x ?? 0) - (prev?.x ?? 0);
     const dz = (house.shift?.z ?? 0) - (prev?.z ?? 0);
     if (dx === 0 && dz === 0) return;
-    this.list.push({ before: { ...house, shift: prev }, after: { ...house, shift: house.shift ? { ...house.shift } : null }, dx, dz, n });
+    this.list.push({ before: { ...house, shift: prev } as Building, after: { ...house, shift: house.shift ? { ...house.shift } : null } as Building, dx, dz, n });
   }
   /** Move a body (as the engine posed it in step `n`) with every shift the engine hadn't seen. */
   carry(p: LagBody, n: number): void {
@@ -75,8 +77,8 @@ export class LagShifts {
       const ax = s.after.x + (s.after.shift?.x ?? 0);
       const az = s.after.z + (s.after.shift?.z ?? 0);
       if ((p.pos.x - bx) ** 2 + (p.pos.z - bz) ** 2 > R * R && (p.pos.x - ax) ** 2 + (p.pos.z - az) ** 2 > R * R) continue;
-      if (shiftCarries(s.before, s.after, p.pos, p.q, half)) {
-        const at = shiftTo(s.after, p.pos, s.dx, s.dz, Math.max(...p.def.dims), Math.min(...half));
+      const at = shiftedTo(s.before, s.after, p.pos, p.q, half, s.dx, s.dz, Math.max(...p.def.dims), Math.min(...half));
+      if (at) {
         p.pos.x = at.x;
         p.pos.y = at.y;
         p.pos.z = at.z;
@@ -107,7 +109,7 @@ export class LagBlocks {
   }
   /** Did any of these parts of building `id` fail after step `n`? */
   catches(id: number, keys: readonly string[], n: number): boolean {
-    return this.list.some((s) => s.n > n && s.id === id && keys.includes(s.key));
+    return this.list.some((s) => s.n > n && s.id === id && (s.key === ALL_PARTS || keys.includes(s.key)));
   }
   applied(n: number): void {
     if (this.list.length) this.list = this.list.filter((s) => s.n > n);

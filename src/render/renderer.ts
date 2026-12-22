@@ -377,12 +377,12 @@ export function createRenderer(
     let best = max;
     let out: Vec3 | null = null;
     for (const b of getBlocks()) {
-      if (b.roofDown >= b.cells.length) continue;
+      if (b.roofDown >= b.nx * b.nz || b.rolledAt >= 0) continue;
       const a = worldToBlock(b, o.x, o.y, o.z);
       const e = worldToBlock(b, o.x + d.x, o.y + d.y, o.z + d.z);
       let t0 = 0;
       let t1 = best;
-      for (const [p, q, lo, hi] of [[a.x, e.x, -b.width / 2, b.width / 2], [a.y, e.y, 0, b.height], [a.z, e.z, -b.depth / 2, b.depth / 2]] as const) {
+      for (const [p, q, lo, hi] of [[a.x, e.x, -b.width / 2, b.width / 2], [a.y, e.y, 0, b.height + b.rise], [a.z, e.z, -b.depth / 2, b.depth / 2]] as const) {
         const v = q - p;
         if (Math.abs(v) < 1e-9) {
           if (p < lo || p > hi) t1 = -1;
@@ -460,7 +460,7 @@ export function createRenderer(
       env.ground.setPeakWind(!!layers.peakWind);
       env.ground.setTrack(curr.groundTrack);
       houses.sync(getBuildings(), damageColors);
-      blocks.sync(getBlocks(), damageColors);
+      blocks.sync(getBlocks(), damageColors, layers.debris ? getDebris() : [], layers.debris ? getSettled() : undefined);
       trees.sync(getTrees(), curr.time, damageColors);
       const det = getDetail();
       if (det) {

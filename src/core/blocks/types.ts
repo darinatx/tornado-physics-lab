@@ -18,20 +18,31 @@ export interface BlockSpec {
   cls: ConstructionClass;
   /** Its own random stream: the same building whatever else is in the town. */
   seed: number;
+  /** Stories (absent: one). */
+  stories?: number;
+  /** A building of several blocks (Spec 22 v1.7): the id of its first, which a survey counts. */
+  group?: number;
 }
 
 /** Wall bay state bits. */
-export const BAY = { wall: 1, glass: 2, door: 4, parapet: 8, trim: 16, canopy: 32 } as const;
+export const BAY = { wall: 1, glass: 2, door: 4, parapet: 8, trim: 16, canopy: 32, veneer: 64 } as const;
+/** All of them: a bay that is gone. */
+export const BAY_GONE = 127;
 /** Roof cell state bits; `lifted` goes with `roof` when wind took it (not a falling wall). */
 export const CELL = { cover: 1, deck: 2, hvac: 4, roof: 8, lifted: 16 } as const;
+export const CELL_GONE = 31;
 
-/** Wall bay layout (fixed). Faces as Spec 03: 0:+X, 1:+Z, 2:−X, 3:−Z (the front). */
+/** Wall bay layout (fixed). Faces as Spec 03: 0:+X, 1:+Z, 2:−X, 3:−Z (the front). Bays are listed
+ *  story by story from the top one down, so a one-story building's are just its ring. */
 export interface WallBay {
   readonly face: number;
+  /** Story from the top (0), and the height of the bay's foot (m above ground). */
+  readonly story: number;
+  readonly y0: number;
   /** Center along the face from its middle (m, along the face's tangent), and length (m). */
   readonly u: number;
   readonly len: number;
-  /** The roof cell behind it. */
+  /** The cell of its story's lid behind it: the roof's, or the floor's above. */
   readonly cell: number;
   /** Room it opens to. */
   readonly room: number;
@@ -51,7 +62,11 @@ export interface WallBay {
   readonly sample: number;
 }
 
+/** A cell of a story's lid: the roof over the top story, a floor over each other one. */
 export interface RoofCell {
+  /** The story it covers, from the top (0: this is roof), and its height at the walls (m). */
+  readonly story: number;
+  readonly y: number;
   readonly ix: number;
   readonly iz: number;
   /** Center (local, m). */
@@ -69,8 +84,10 @@ export interface RoofCell {
   readonly sample: number;
 }
 
-/** A wall between two shops, across the building at local `x`. */
+/** A wall between two shops (units, classrooms) of a story, across the building at local `x`. */
 export interface CrossWall {
+  readonly story: number;
+  readonly y0: number;
   readonly x: number;
   /** Columns of roof cells on its two sides. */
   readonly left: number;
@@ -128,7 +145,7 @@ export interface BlockLoss {
 
 /** What debris can hit on a typed building (Spec 22, Debris); `index`: bay, cell or cross wall. */
 export interface BlockSurface {
-  kind: "wall" | "glass" | "door" | "roof" | "parapet" | "crossWall" | "opening";
+  kind: "wall" | "glass" | "door" | "roof" | "parapet" | "crossWall" | "floor" | "base" | "spire" | "opening";
   index: number;
 }
 
@@ -147,7 +164,15 @@ export interface BlockImpact {
 
 export interface BlockBuilding extends BlockSpec {
   readonly di: DiId;
+  /** The eaves above the ground (m), one story's height, the ridge above the eaves (0: flat roof), and
+   *  the ground floor above the ground (a mobile home's on its piers). */
   readonly height: number;
+  readonly storyHeight: number;
+  readonly rise: number;
+  /** Its highest point as built (m): parapet, ridge or spire. */
+  readonly top: number;
+  readonly floorY: number;
+  readonly stories: number;
   readonly nx: number;
   readonly nz: number;
   readonly bays: readonly WallBay[];
@@ -173,6 +198,13 @@ export interface BlockBuilding extends BlockSpec {
   readonly capHvac: Float32Array;
   readonly capRoof: Float32Array;
   readonly capCross: Float32Array;
+  readonly capVeneer: Float32Array;
+  readonly capSpire: number;
+  /** A mobile home's: the straps on one side (N), and landing energies (J/kg). */
+  readonly capTies: number;
+  /** Share of its weight that holds it down once it is off its piers. */
+  readonly capTrip: number;
+  readonly capUnit: { readonly shell: number; readonly chassis: number; readonly wreck: number };
   readonly capAnchor: Float32Array;
   readonly capFrame: Float32Array;
   capBracing: number;
@@ -186,12 +218,18 @@ export interface BlockBuilding extends BlockSpec {
   /** Bays that came down with a frame and hang from the next one, still catching wind. */
   readonly hanging: Uint8Array;
   bracingDown: boolean;
+  spireDown: boolean;
+  /** Where a mobile home stands now, off its piers (m); null: on them. */
+  shift: { x: number; z: number } | null;
+  /** When it rolled (s; −1: it hasn't): from then on it is a body of its own (Spec 04). */
+  rolledAt: number;
 
   /** Internal pressure deficit of each room (Pa), lagging the outside. */
   readonly deficitIn: Float64Array;
   /** How many of each part it has, and has lost. */
   readonly total: Readonly<Record<BlockPart, number>>;
   readonly lost: Record<BlockPart, number>;
+  /** Roof cells down, and of those lifted off (floors not among them). */
   roofDown: number;
   roofLifted: number;
   /** Losses by part, in the order the parts first failed (inspector, report). */
@@ -199,7 +237,11 @@ export interface BlockBuilding extends BlockSpec {
 
   peakMph: number;
   closestEdge: number;
+  /** Its DOD: with several blocks, the building's (the highest of theirs), and its own. */
   dod: number;
+  ownDod: number;
+  /** All the blocks of its building, the first the one it is counted by (absent: it is alone). */
+  members?: readonly BlockBuilding[];
   /** Increases with every change (for drawing). */
   rev: number;
   /** Debris hits since the last evaluation. */

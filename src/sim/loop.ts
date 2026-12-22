@@ -177,6 +177,8 @@ export function createSim(
   let heavyKey = 0;
   const heavyPieces = new Map<number, Piece>();
   let heavyTakes: HeavyTake[] = [];
+  /** Bodies the engine is to let go of (Spec 22 v1.7). */
+  let heavyDrops: number[] = [];
   let heavyResults: HeavyResult[] = [];
   /** Each house's state version as last sent to the engine. */
   let heavySent: number[] = [];
@@ -205,9 +207,19 @@ export function createSim(
         }
         const key = heavyKey++;
         heavyPieces.set(key, p);
-        heavyTakes.push({ key, label: p.def.label, dims: [p.def.dims[0], p.def.dims[1], p.def.dims[2]], mass: p.def.mass, pos: { ...p.pos }, q: [p.q[0], p.q[1], p.q[2], p.q[3]], vel: { ...p.vel }, ...(p.angVel ? { angVel: { ...p.angVel } } : {}), source: indexById.get(b.id) ?? -1, time, ...(p.goods ? { goods: p.goods } : {}), ...(p.tree ? { tree: p.tree } : {}) });
+        heavyTakes.push({ key, label: p.def.label, dims: [p.def.dims[0], p.def.dims[1], p.def.dims[2]], mass: p.def.mass, pos: { ...p.pos }, q: [p.q[0], p.q[1], p.q[2], p.q[3]], vel: { ...p.vel }, ...(p.angVel ? { angVel: { ...p.angVel } } : {}), source: indexById.get(b.id) ?? -1, time, ...(p.goods ? { goods: p.goods } : {}), ...(p.tree ? { tree: p.tree } : {}), ...(p.def.bulky ? { bulky: true } : {}) });
         p.resting = false;
         p.grounded = false;
+      },
+      drop: (p) => {
+        for (const [key, q] of heavyPieces)
+          if (q === p) {
+            heavyPieces.delete(key);
+            const i = heavyTakes.findIndex((t) => t.key === key);
+            if (i >= 0) heavyTakes.splice(i, 1);
+            else heavyDrops.push(key);
+            return;
+          }
       },
     };
   };
@@ -245,8 +257,9 @@ export function createSim(
       }
     });
     const blocks = blockChanges(heavyBlockSent);
-    heavy.post({ n: heavyN++, tornado: heavySurface.pack(pre.tornado), terrain: heavyTerrain.pack(pre.terrain), time: pre.time, takes: heavyTakes, town, ...(blocks.length ? { blocks } : {}) });
+    heavy.post({ n: heavyN++, tornado: heavySurface.pack(pre.tornado), terrain: heavyTerrain.pack(pre.terrain), time: pre.time, takes: heavyTakes, town, ...(blocks.length ? { blocks } : {}), ...(heavyDrops.length ? { drops: heavyDrops } : {}) });
     heavyTakes = [];
+    heavyDrops = [];
   }
 
   /** Apply the heavy-debris results up to step `cutoff`, in step order. */
@@ -787,6 +800,13 @@ export function createSim(
       world.update(dt * DAMAGE_STEP_INTERVAL, pre.tornado, pre.terrain, pre.time, (b, rec) => debris.spawnFrom(b, rec), (b, rec) => {
         const key = heavy && failedPartKey(b, rec.part, rec.index);
         if (key) lagBlocks.sent(b.id, key, heavyN);
+        if (rec.part === "slide") {
+          debris.slideBlock(b, null, rec.time);
+          if (heavy) {
+            lagShifts.sent(b, null, heavyN);
+            for (const p of heavyPieces.values()) lagShifts.carry(p, heavyN - 1);
+          }
+        }
         debris.spawnFromBlock(b, rec);
       });
       // Houses that shifted off their foundation carry what lies on and against them (Spec 04
@@ -899,6 +919,7 @@ export function createSim(
     heavyKey = 0;
     heavyPieces.clear();
     heavyTakes = [];
+    heavyDrops = [];
     heavyResults = [];
     heavySwept = [];
     lagSweeps.clear();

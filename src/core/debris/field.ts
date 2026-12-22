@@ -23,10 +23,11 @@ import { clipEnvelope, clipSlab, dirToWorld, hasEnvelope, insideLocal, lyingOnSl
 import type { EnvelopeHit, Extent, ImpactTargets, PlaneId, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
 import { arrives, bounce, floorUnder, halfExtentAlong, unbury } from "../impact/contact";
-import { blockPartsTouched, blockSurfaceAt, clipBlock, failedPartKey, nearBlock, resolveBlockImpact, ROOF_PLANE, roofCellUnder } from "../blocks/contact";
+import { blockPartsTouched, blockPlaneOpen, blockShiftCarries, blockSurfaceAt, clipBlock, failedPartKey, floorCellUnder, floorY, isRoofPlane, nearBlock, resolveBlockImpact } from "../blocks/contact";
 import type { BlockHit } from "../blocks/contact";
 import { blockToWorld } from "../blocks/layout";
 import { blockPieces } from "../blocks/pieces";
+import { unitBox, unitFloorBox } from "../blocks/unit";
 import type { BlockBuilding, BlockFailure, BlockImpact } from "../blocks/types";
 import type { Missile } from "../impact/impact";
 import type { LightHold, Piece } from "./piece";
@@ -103,6 +104,15 @@ export interface DebrisStats {
 }
 
 type Q = [number, number, number, number];
+
+/** A vector turned by a quaternion. */
+function rotate(q: Q, v: Vec3): Vec3 {
+  const [x, y, z, w] = q;
+  const tx = 2 * (y * v.z - z * v.y);
+  const ty = 2 * (z * v.x - x * v.z);
+  const tz = 2 * (x * v.y - y * v.x);
+  return { x: v.x + w * tx + y * tz - z * ty, y: v.y + w * ty + z * tx - x * tz, z: v.z + w * tz + x * ty - y * tx };
+}
 
 /** Quaternion from an orthonormal basis: the box's local X, Y, Z axes in world space. */
 export function quatFromBasis(x: Vec3, y: Vec3, z: Vec3): Q {
@@ -186,6 +196,18 @@ export interface LaunchState {
 export interface HeavySink {
   /** Take a new heavy piece from house `b`, at its pose and velocity. */
   take(p: Piece, b: Building, time: number): void;
+  /** Let one go: what it was is something else now (a mobile home in pieces, Spec 22 v1.7). */
+  drop?(p: Piece): void;
+}
+
+/** The debris field's key of what `floorCellUnder` found. */
+const onKey = (b: BlockBuilding, cell: number): string => `${b.id}:${cell >= 0 ? `r:${cell}` : "b:0"}`;
+
+/** Where a building's shift takes a body it carries, or null if it stays: a house's by Spec 04 v2.15
+ *  (its slab stays behind), a mobile home's with the unit (Spec 22 v1.7). */
+export function shiftedTo(before: Building | BlockBuilding, after: Building | BlockBuilding, pos: Vec3, q: readonly number[], half: readonly number[], dx: number, dz: number, reach: number, minY: number): Vec3 | null {
+  if ("cells" in after) return blockShiftCarries(before as BlockBuilding, after, pos, q, half) ? { x: pos.x + dx, y: pos.y, z: pos.z + dz } : null;
+  return shiftCarries(before as Building, after, pos, q, half) ? shiftTo(after, pos, dx, dz, reach, minY) : null;
 }
 
 /** A tree's stem, for what it leans on (m; its butt's radius, about). */
@@ -586,11 +608,12 @@ export class DebrisField {
         const h = p.held;
         const e = h.slab ? h.b : h.b.detail ? h.b.standIn : h.b;
         const open = h.block
-          ? h.plane <= ROOF_PLANE && blockSurfaceAt(h.block.b, h.plane, h.block.at).kind === "opening"
+          ? blockPlaneOpen(h.block.b, h.plane, h.block.at)
           : !h.slab && (!e || !hasEnvelope(e) || surfaceAt(e, h.plane as PlaneId, h.local).kind === "opening");
         if (!open) {
           const side = h.out ? LIGHT.standoff : -LIGHT.standoff;
-          const at = h.slab ? h.local : pointToWorld(e!, h.local);
+          // (Of the typed buildings only a mobile home off its piers has moved.)
+          const at = h.block?.b.shift ? pointToWorld(h.block.b, h.block.at) : h.slab ? h.local : pointToWorld(e!, h.local);
           p.pos.x = at.x + h.normal.x * side;
           p.pos.y = at.y + h.normal.y * side;
           p.pos.z = at.z + h.normal.z * side;
@@ -1105,10 +1128,12 @@ export class DebrisField {
    * `shiftCarries`). One taken off the slab's edge drops to the ground beside it. Heavy bodies
    * are the heavy world's.
    */
-  carryShift(b: Building, prev: { x: number; z: number } | null): void {
+  carryShift(b: Building | BlockBuilding, prev: { x: number; z: number } | null): Map<Piece, Piece> {
+    /** What it moved: the pieces themselves, or a settled one's copy. */
+    const took = new Map<Piece, Piece>();
     const dx = (b.shift?.x ?? 0) - (prev?.x ?? 0);
     const dz = (b.shift?.z ?? 0) - (prev?.z ?? 0);
-    if (dx === 0 && dz === 0) return;
+    if (dx === 0 && dz === 0) return took;
     const before = { ...b, shift: prev };
     const reach = (Math.hypot(b.width, b.depth) / 2 + Math.hypot(dx, dz) + 3) ** 2;
     const half = [0, 0, 0];
@@ -1123,14 +1148,13 @@ export class DebrisField {
       half[0] = p.def.dims[0] / 2;
       half[1] = p.def.dims[1] / 2;
       half[2] = p.def.dims[2] / 2;
-      if (!shiftCarries(before, b, p.pos, p.q, half)) return null;
-      const at = shiftTo(b, p.pos, dx, dz, p.def.dims[0], half[2]);
-      return at;
+      return shiftedTo(before, b, p.pos, p.q, half, dx, dz, p.def.dims[0], half[2]);
     };
     for (const p of this.pieces) {
       const at = to(p);
       if (!at) continue;
       p.pos = at;
+      took.set(p, p);
       if (p.resting) {
         p.resting = false;
         p.grounded = false;
@@ -1147,6 +1171,7 @@ export class DebrisField {
       const p: Piece = { ...r, id: this.nextId++, pos: at, vel: { x: 0, y: 0, z: 0 }, q: [...r.q] as Q, gust: { x: 0, y: 0, z: 0 } };
       r.hidden = true;
       moved.push(p);
+      took.set(r, p);
       // What finds the old piece finds the copy: its wall's failure, its slab's sweep.
       for (const list of [r.lodgedIn && this.lodged.get(r.lodgedIn), this.rubbleOf.get(b.id)]) {
         const k = list ? list.indexOf(r) : -1;
@@ -1157,6 +1182,7 @@ export class DebrisField {
       this.settledVersion++;
       for (const p of moved) this.settle(p);
     }
+    return took;
   }
 
   /** A heavy piece: a rigid body in the heavy-debris world, when there is one (Spec 04 v2.0). */
@@ -1169,7 +1195,7 @@ export class DebrisField {
    * world where it lies (Spec 04 v2.4: a swept slab's wind gets it). The old piece is hidden and
    * a new one, the same object, takes its place.
    */
-  retake(r: Piece, b: Building | BlockBuilding, time: number): Piece {
+  retake(r: Piece, b: { id: number }, time: number): Piece {
     r.hidden = true;
     this.settledVersion++;
     const p: Piece = {
@@ -1597,8 +1623,8 @@ export class DebrisField {
       for (const k of near) {
         if (!nearBlock(k, p.pos.x, Math.min(p.pos.y, from.y), p.pos.z, reach + p.def.dims[1])) continue;
         const h = clipBlock(k, from, p.pos, ext);
-        // Already over its roof: that was its floor this step (floorUnder).
-        if (h && h.plane === ROOF_PLANE && roofCellUnder(k, from) >= 0) continue;
+        // Already over its flat roof: that was its floor this step (floorUnder).
+        if (h && h.entering && isRoofPlane(h.plane) && !k.rise && floorCellUnder(k, from) >= 0) continue;
         if (h && (!hit || h.t < hit.t)) {
           hit = h;
           at = k;
@@ -1712,16 +1738,21 @@ export class DebrisField {
     const n = h.entering ? h.normal : { x: -h.normal.x, y: -h.normal.y, z: -h.normal.z };
     const vn = -(p.vel.x * n.x + p.vel.y * n.y + p.vel.z * n.z);
     if (vn <= 0) {
-      if ((p.pos.x - from.x) * n.x + (p.pos.y - from.y) * n.y + (p.pos.z - from.z) * n.z < 0) bounce(p, h.point, n, 0, 0);
+      if ((p.pos.x - from.x) * n.x + (p.pos.y - from.y) * n.y + (p.pos.z - from.z) * n.z < 0) {
+        bounce(p, h.point, n, 0, 0);
+        keepOff(p, from, b);
+      }
       return false;
     }
     if (!h.entering) {
       bounce(p, h.point, n, vn);
       if (h.cut) p.pos = { x: h.point.x + n.x * 0.01, y: Math.max(h.point.y + n.y * 0.01, 0), z: h.point.z + n.z * 0.01 };
+      else keepOff(p, from, b);
       return false;
     }
     if (!arrives(p, b.id, h.plane, this.lastTime)) {
       bounce(p, h.point, n, vn, 0);
+      keepOff(p, from, b);
       this.stats.pressed++;
       return false;
     }
@@ -1739,7 +1770,7 @@ export class DebrisField {
       for (let k = 0; k < copies; k++) {
         const u = u0 + this.normal() * sigma;
         const y = h.local.y + this.normal() * sigma;
-        if (Math.abs(u) > half || y < 0 || y > b.height) continue;
+        if (Math.abs(u) > half || y < b.floorY || y > b.height) continue;
         const l = { x: t.x * u + (t.x ? 0 : h.local.x), y, z: t.z * u + (t.z ? 0 : h.local.z) };
         this.takeBlockImpact(b, resolveBlockImpact(b, blockSurfaceAt(b, h.plane, l), m, vn, this.rng, false).impact);
       }
@@ -1753,10 +1784,11 @@ export class DebrisField {
       return false;
     }
     if (own.response === "lodge") {
-      this.lodge(p, h.point, dir, `${b.id}:${h.plane === ROOF_PLANE ? "r" : "w"}:${h.surface.index}`);
+      this.lodge(p, h.point, dir, `${b.id}:${h.surface.kind === "roof" ? "r" : "w"}:${h.surface.index}`);
       return true;
     }
     bounce(p, h.point, n, vn);
+    keepOff(p, from, b);
     return false;
   }
 
@@ -1793,8 +1825,8 @@ export class DebrisField {
   }
   private restOnRoof(p: Piece, targets: ImpactTargets): void {
     for (const b of targets.blocksNear?.(p.pos.x, p.pos.z) ?? []) {
-      const c = roofCellUnder(b, p.pos);
-      if (c >= 0) return this.noteRoof(p, `${b.id}:r:${c}`);
+      const c = floorCellUnder(b, p.pos);
+      if (c !== -1) return this.noteRoof(p, onKey(b, c));
     }
   }
   /** A part is gone: what rested on it or leaned against it falls. */
@@ -1835,9 +1867,14 @@ export class DebrisField {
       if (rec.part === "door" || rec.part === "wall" || rec.part === "endWall" || (rec.part === "panel" && rec.index < bays)) this.releaseKeys([`${b.id}:w:${rec.index}`]);
       else if (rec.part === "deck" || rec.part === "roof" || rec.part === "purlin" || rec.part === "panel") this.releaseKeys([`${b.id}:r:${rec.part === "panel" ? rec.index - bays : rec.index}`]);
     }
-    if (this.onRoof.size) {
+    if (rec.part === "roll") this.leaveBlock(b, time);
+    else if (this.onRoof.size) {
       const key = failedPartKey(b, rec.part, rec.index);
       if (key) this.dropFromRoof(`${b.id}:${key}`, b, time);
+    }
+    if (rec.part === "shell" || rec.part === "chassis" || rec.part === "wreck") {
+      this.breakUnit(b, rec, time);
+      return;
     }
     const site = b as unknown as Building;
     for (const o of blockPieces(b, rec, this.rng)) {
@@ -1845,6 +1882,7 @@ export class DebrisField {
       const x = o.along && dirToWorld(b, o.along);
       const y = o.normal && dirToWorld(b, o.normal);
       const p = this.makePiece(site, o.kind, o.def, at, x && y ? quatFromBasis(x, y, cross(x, y)) : null, o.color, o.represents, time);
+      if (o.unit) p.unit = b.id;
       const m = p.def.mass * p.represents;
       this.massSpawned += m;
       this.massBySource.set(b.id, (this.massBySource.get(b.id) ?? 0) + m);
@@ -1869,9 +1907,18 @@ export class DebrisField {
       // What the wind can't move drops straight down: onto the roof if it stands there, or past
       // it to the floor.
       if (!o.lifted && (!moves || this.poolFull())) {
-        const cell = roofCellUnder(b, p.pos);
-        p.pos.y = (cell >= 0 ? b.height : 0) + p.def.dims[2] / 2;
-        if (cell >= 0) this.noteRoof(p, `${b.id}:r:${cell}`);
+        if (b.rise > 0 && b.rolledAt < 0) {
+          // A standing pitched roof sheds it: down beside the eave.
+          const l = toLocal(b, p.pos);
+          if (Math.abs(l.z) < b.depth / 2 && blockSurfaceAt(b, l.z > 0 ? 5 : 6, l).kind === "roof") {
+            const w = blockToWorld(b, l.x, 0, Math.sign(l.z || 1) * (b.depth / 2 + p.def.dims[0] / 2 + 0.3));
+            p.pos.x = w.x;
+            p.pos.z = w.z;
+          }
+        }
+        const cell = floorCellUnder(b, p.pos);
+        p.pos.y = floorY(b, cell) + p.def.dims[2] / 2;
+        if (cell !== -1) this.noteRoof(p, onKey(b, cell));
         const f = dirToWorld(b, { x: 1, y: 0, z: 0 });
         const up = { x: 0, y: 1, z: 0 };
         p.q = quatFromBasis(f, up, cross(f, up));
@@ -1883,6 +1930,78 @@ export class DebrisField {
         continue;
       }
       this.add(p);
+    }
+  }
+
+  /** A mobile home rolled off its piers: what lay on it, leaned on it or was stuck in it goes free. */
+  private leaveBlock(b: BlockBuilding, time: number): void {
+    const own = `${b.id}:`;
+    this.releaseKeys([...this.lodged.keys()].filter((k) => k.startsWith(own)));
+    for (const key of [...this.onRoof.keys()]) if (key.startsWith(own)) this.dropFromRoof(key, b, time);
+  }
+
+  /** The body a rolled mobile home is now (Spec 22 v1.7), or null: lost off the map, or in pieces. */
+  unitBody(id: number): Piece | null {
+    const is = (p: Piece) => p && p.unit === id && !p.hidden;
+    return this.pieces.find(is) ?? this.settled.find(is) ?? null;
+  }
+
+  /** It breaks up (Spec 22 v1.7): its pieces take its place, where each was on the body and moving as
+   *  it was. Mass moves between pieces, so the ledger (DEB-16) doesn't change. */
+  private breakUnit(b: BlockBuilding, rec: BlockFailure, time: number): void {
+    const body = this.unitBody(b.id);
+    if (!body) return;
+    const parts = blockPieces(b, rec, this.rng);
+    // Its middle, as the parts are placed on the standing unit.
+    const mid = rec.part === "shell" ? unitBox(b).y : unitFloorBox(b).y;
+    const total = parts.reduce((m, o) => m + o.def.mass * o.represents, 0);
+    const scale = (body.def.mass * body.represents) / total;
+    if (body.rigid) this.heavy?.drop?.(body);
+    body.hidden = true;
+    body.rigid = false;
+    if (this.pieces.includes(body)) body.settleNow = true;
+    else this.settledVersion++;
+    const turn = (v: Vec3): Vec3 => rotate(body.q, v);
+    const site = b as unknown as Building;
+    for (const o of parts) {
+      const at = turn({ x: o.pos.x, y: o.pos.y - mid, z: o.pos.z });
+      const x = turn(o.along!);
+      const y = turn(o.normal!);
+      const def = Math.abs(scale - 1) > 1e-9 ? { ...o.def, mass: o.def.mass * scale } : o.def;
+      const p = this.makePiece(site, o.kind, def, { x: body.pos.x + at.x, y: body.pos.y + at.y, z: body.pos.z + at.z }, quatFromBasis(x, y, cross(x, y)), o.color, o.represents, time);
+      if (o.unit) p.unit = b.id;
+      p.vel = { ...body.vel };
+      // Its body may lie sunk a little in the ground's soft contact: its parts start clear of it.
+      p.pos.y = Math.max(p.pos.y, supportHeight(p) + 0.02);
+      if (this.isHeavy(p)) {
+        p.rigid = true;
+        this.pieces.push(p);
+        this.heavy!.take(p, site, time);
+      } else this.add(p);
+    }
+  }
+
+  /** A mobile home slid off its piers, from `prev` (Spec 22 v1.7): it carries what lies on it and
+   *  pushes what is in its way (`carryShift`); a heavy body that leaned on it and stayed goes back
+   *  to the heavy world. */
+  slideBlock(b: BlockBuilding, prev: { x: number; z: number } | null, time: number): void {
+    const own = `${b.id}:`;
+    const moved = this.carryShift(b, prev);
+    for (const key of [...this.onRoof.keys()]) {
+      if (!key.startsWith(own)) continue;
+      const list = this.onRoof.get(key)!;
+      const stays = list.filter((e) => {
+        const p = moved.get(e.p);
+        if (!p) return true;
+        e.p = p;
+        e.x = p.pos.x;
+        e.z = p.pos.z;
+        return false;
+      });
+      const gone = list.filter((e) => !stays.includes(e));
+      this.onRoof.set(key, stays);
+      this.dropFromRoof(key, b, time);
+      if (gone.length) this.onRoof.set(key, gone);
     }
   }
 
@@ -1935,6 +2054,15 @@ function openBox(p: Piece): void {
   p.def = f;
   p.represents = m / f.mass;
   p.color = DEBRIS_COLORS.fines ?? p.color;
+}
+
+/** A long piece set off from one of a typed building's surfaces by its box doesn't carry its middle across
+ *  another one (the floor under a low roof, the wall opposite in a narrow tower): it stops short of it. */
+function keepOff(p: Piece, from: Vec3, b: BlockBuilding): void {
+  const h = clipBlock(b, from, p.pos);
+  if (!h || h.surface.kind === "opening") return;
+  const s = h.entering ? 0.01 : -0.01;
+  p.pos = { x: h.point.x + s * h.normal.x, y: Math.max(h.point.y + s * h.normal.y, 0), z: h.point.z + s * h.normal.z };
 }
 
 const EXTRA_PARTS: ReadonlySet<string> = new Set(["veneer", "porch", "chimney", "gutter", "condenser", "fence"]);

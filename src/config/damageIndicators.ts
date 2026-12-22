@@ -53,7 +53,7 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(1, 61, 51, 76, "Threshold of visible damage"),
       row(2, 76, 62, 88, "Loss of roof covering (< 20%)"),
       row(3, 78, 67, 96, "Damaged porches or carports"),
-      row(4, 83, 68, 95, "Broken windows"),
+      { ...row(4, 83, 68, 95, "Broken windows"), glass: true },
       row(5, 88, 75, 108, "Uplift of roof deck and loss of covering (> 20%)"),
       row(6, 93, 77, 110, "Complete uplift of roof; most walls standing"),
       row(7, 94, 78, 109, "Unit slides off its block piers"),
@@ -126,7 +126,7 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
     rows: [
       row(1, 65, 47, 80, "Threshold of visible damage"),
       row(2, 79, 66, 99, "Loss of roof covering (< 20%)"),
-      row(3, 87, 71, 106, "Broken windows"),
+      { ...row(3, 87, 71, 106, "Broken windows"), glass: true },
       row(4, 99, 85, 118, "Exterior door failures"),
       row(5, 101, 82, 121, "Uplift of roof deck, loss of covering (> 20%) and rooftop units"),
       row(6, 108, 92, 127, "Damage to or loss of wall cladding"),
@@ -142,7 +142,7 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
     rows: [
       row(1, 68, 55, 83, "Threshold of visible damage"),
       row(2, 79, 66, 99, "Loss of roof covering (< 20%)"),
-      row(3, 87, 71, 106, "Broken windows"),
+      { ...row(3, 87, 71, 106, "Broken windows"), glass: true },
       row(4, 101, 83, 121, "Exterior door failures"),
       row(5, 101, 85, 119, "Uplift of metal roof deck, loss of covering (> 20%) and rooftop units"),
       row(6, 108, 92, 127, "Damage to or loss of wall cladding"),

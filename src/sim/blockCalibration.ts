@@ -2,12 +2,13 @@
  * The calibration setting for typed buildings (Spec 22): each type at its own sites in the mixed
  * town, over the town's intact roughness, passed by the EF1–EF5 presets as Spec 03's houses are.
  */
-import type { BlockCapacities, BlockTypeId } from "../config/blockTypes";
+import { BUILDING_KINDS } from "../config/blockTypes";
+import type { BlockCapacities, BlockTypeId, BuildingKind } from "../config/blockTypes";
 import { CALIBRATION } from "../config/buildings";
 import type { ConstructionClass } from "../config/buildings";
 import { DAMAGE_INDICATORS } from "../config/damageIndicators";
 import { createBlockBuilding } from "../core/blocks/damage";
-import { randomBlockSpec } from "../core/blocks/layout";
+import { buildingSpecs, isLead } from "../core/blocks/layout";
 import { blockTornadoPass } from "../core/blocks/passes";
 import { kmMedian } from "../core/damage/steadyRamp";
 import type { RoughnessField } from "../core/terrain/roughness";
@@ -27,19 +28,19 @@ export function mixedCalibrationTown(): { terrain: RoughnessField; world: World 
   return (cached = { world, terrain: new TownRoughness(coverOf("mixed", seed, world.paving), world.buildings, world.trees?.specs, world.blocks).field });
 }
 
-/** `n` buildings of a type at its sites, each passed by a random preset tornado: per DOD, the
+/** `n` buildings of a kind at its sites, each passed by a random preset tornado: per DOD, the
  *  10 m open-terrain wind at first reach (censored at the pass's peak). */
-export function blockPassSamples(type: BlockTypeId, n: number, seed: number, cls: ConstructionClass = "standard", caps?: BlockCapacities, stride = 1): ReachSample[][] {
+export function blockPassSamples(kind: BuildingKind, n: number, seed: number, cls: ConstructionClass = "standard", caps?: Partial<Record<BlockTypeId, BlockCapacities>>, stride = 1): ReachSample[][] {
   const { terrain, world } = mixedCalibrationTown();
-  const sites = world.blocks.filter((b) => b.type === type);
+  const sites = world.blocks.filter((b) => b.type === BUILDING_KINDS[kind][0] && isLead(b));
   const rng = createRng(seed);
   const samples: ReachSample[][] = [];
   for (let i = 0; i < n; i++) {
     const s = sites[Math.floor(rng() * sites.length)]!;
-    const b = createBlockBuilding(randomBlockSpec(type, i, rng, s.x, s.z, s.yaw, cls), caps);
+    const b = buildingSpecs(kind, i, rng, s.x, s.z, s.yaw, cls).map((k) => createBlockBuilding(k, caps?.[k.type]));
     const c = sampleTownPassCase(rng);
     const r = blockTornadoPass(b, c.state, terrain, c.offset, stride);
-    for (let d = 1; d <= DAMAGE_INDICATORS[b.di].rows.length; d++)
+    for (let d = 1; d <= DAMAGE_INDICATORS[b[0]!.di].rows.length; d++)
       (samples[d] ??= []).push(Number.isFinite(r.first[d]!) ? { t: r.first[d]!, observed: true } : { t: r.peak10Mph, observed: false });
   }
   return samples;

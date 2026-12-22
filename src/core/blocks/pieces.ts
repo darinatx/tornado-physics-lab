@@ -10,7 +10,9 @@ import type { DebrisKind, DebrisKindDef } from "../../config/debris";
 import { faceTangent, LOCAL_NORMALS } from "../damage/layout";
 import type { Vec3 } from "../math/vec";
 import { bayCenter } from "./layout";
-import { bayOpening } from "./contact";
+import { bayOpening, FLOOR_T } from "./contact";
+import { BAY, CELL } from "./types";
+import { unitBox, unitFloorBox, unitWeights } from "./unit";
 import type { BlockBuilding, BlockFailure } from "./types";
 
 export interface BlockPiece {
@@ -26,30 +28,72 @@ export interface BlockPiece {
   lifted: boolean;
   /** Tips over about its base toward `d` (its height `h`). */
   topple?: { d: Vec3; h: number };
+  /** The mobile home itself, or what is left of it: the body the next break-up is of. */
+  unit?: true;
 }
 
 /** Wall colors as drawn. */
-export const BLOCK_WALL_COLOR: Record<BlockBuilding["type"], number> = { stripMall: 0xcdb99a, bigBox: 0xc9c3b6, warehouse: 0xd3d2cd, metalBuilding: 0x9fb0bb };
+export const BLOCK_WALL_COLOR: Record<BlockBuilding["type"], number> = {
+  stripMall: 0xcdb99a, bigBox: 0xc9c3b6, warehouse: 0xd3d2cd, metalBuilding: 0x9fb0bb,
+  singleWide: 0xd9dcd6, doubleWide: 0xcfd6d2, apartments: 0xc2b59b, schoolWing: 0xb9b2a4, schoolGym: 0xb9b2a4, churchNave: 0xa9563f, churchSteeple: 0xa9563f,
+};
+
+/** Homes and apartments aren't all one color: a few, by building. */
+const WALL_COLORS: Partial<Record<BlockBuilding["type"], readonly number[]>> = {
+  singleWide: [0xe3e1d8, 0xc9d3cf, 0xd8c9ad, 0xb7c4cf, 0xcfd0b8, 0xd9d4cb],
+  doubleWide: [0xd9d4c4, 0xbfcbd2, 0xc7cdb4, 0xd9cdb9],
+  apartments: [0xc2b59b, 0xb8a58c, 0xa9b0ab, 0xc9bfae],
+};
+export const blockWallColor = (b: Pick<BlockBuilding, "type" | "id">): number => {
+  const list = WALL_COLORS[b.type];
+  return list ? list[b.id % list.length]! : BLOCK_WALL_COLOR[b.type];
+};
 
 /** Light single-ply membrane, or a metal building's roof panels. */
-export const BLOCK_ROOF_COLOR: Record<BlockBuilding["type"], number> = { stripMall: 0xd8d6cf, bigBox: 0xe2e0da, warehouse: 0xdad8d2, metalBuilding: 0xb4bec4 };
+export const BLOCK_ROOF_COLOR: Record<BlockBuilding["type"], number> = {
+  stripMall: 0xd8d6cf, bigBox: 0xe2e0da, warehouse: 0xdad8d2, metalBuilding: 0xb4bec4,
+  singleWide: 0xb9bcbb, doubleWide: 0x6f6a66, apartments: 0x5f5a57, schoolWing: 0xd9d7d1, schoolGym: 0xd9d7d1, churchNave: 0x4c4d52, churchSteeple: 0x4c4d52,
+};
 
 /** Joists (purlins) drawn across an open roof cell, and released when they go. */
 export const OPEN_JOISTS = 3;
 
 /** Sections a roof cell or a metal wall bay breaks into (Spec 22, decision 9). */
 const SECTIONS = 2;
+/** Cells smaller than this come off whole (m²): a mobile home's, a steeple's. */
+const WHOLE = 12;
 /** Lengths a frame's rafter breaks into: its bolted splices. */
 const RAFTERS = 4;
 /** Kept between a section and its neighbors' (m), so none is made touching what still stands. */
 const GAP = 0.1;
+/** A length less that gap (a small piece's is less, so it keeps its size). */
+const less = (len: number): number => len - Math.min(GAP, 0.04 * len);
 /** Thicknesses (m): roof structure with its deck, lapped sheets, and the covering on them. */
 const THICK = { roof: 0.3, sheets: 0.05, cover: 0.06 } as const;
 
 const UP: Vec3 = { x: 0, y: 1, z: 0 };
 
-/** Mass of a part (kg). The parts of a building add up to its dead loads; anchorage and bracing
- *  release nothing. */
+/** Roofs of wood sheathing under shingles, on wood trusses. */
+const woodRoof = (b: Pick<BlockBuilding, "type">): boolean => {
+  const t = BLOCK_TYPES[b.type];
+  return t.walls === "wood" || !!t.pitch || !!t.spire;
+};
+const deckMass = (b: BlockBuilding): number => (woodRoof(b) ? BLOCK_MASS.osb : BLOCK_MASS.deck);
+
+/** What a mobile home weighs as one body (kg): its floor and every part still on it. */
+export function unitMass(b: BlockBuilding): number {
+  let m = unitWeights(b).floor / GRAVITY;
+  b.bays.forEach((_, i) => (m += b.bayState[i]! & BAY.wall ? 0 : blockPartMass(b, "wall", i) + (b.bayState[i]! & BAY.glass ? 0 : blockPartMass(b, "glass", i))));
+  b.cells.forEach((_, c) => {
+    const st = b.cellState[c]!;
+    if (st & CELL.roof) return;
+    m += blockPartMass(b, "roof", c) + (st & CELL.deck ? 0 : blockPartMass(b, "deck", c) + (st & CELL.cover ? 0 : blockPartMass(b, "cover", c)));
+  });
+  return m;
+}
+
+/** Mass of a part (kg). The parts of a building add up to its dead loads; anchorage, bracing and a
+ *  slide release nothing, and a rolled unit's break-ups nothing new. */
 export function blockPartMass(b: BlockBuilding, part: BlockFailure["part"], index: number): number {
   const t = BLOCK_TYPES[b.type];
   const cell = (b.width / b.nx) * (b.depth / b.nz);
@@ -58,8 +102,8 @@ export function blockPartMass(b: BlockBuilding, part: BlockFailure["part"], inde
   const solid = () => (t.wallWeight / GRAVITY) * (w!.area - w!.glassArea - w!.doorArea);
   switch (part) {
     case "trim": return BLOCK_MASS.trim * w!.len;
-    case "cover": return (t.deckDead / GRAVITY - BLOCK_MASS.deck) * cell;
-    case "deck": return BLOCK_MASS.deck * cell;
+    case "cover": return (t.deckDead / GRAVITY - deckMass(b)) * cell;
+    case "deck": return deckMass(b) * cell;
     case "glass": return BLOCK_MASS.glass * w!.glassArea;
     case "door": return BLOCK_MASS.door * w!.doorArea;
     case "parapet": return (t.parapetWeight / GRAVITY) * t.parapet * w!.len;
@@ -68,13 +112,21 @@ export function blockPartMass(b: BlockBuilding, part: BlockFailure["part"], inde
     case "roof": return roof * cell;
     case "wall":
     case "endWall": return solid();
-    case "crossWall": return (t.wallWeight / GRAVITY) * b.depth * b.height;
+    case "crossWall": return (t.wallWeight / GRAVITY) * b.depth * b.storyHeight;
+    case "veneer": return (t.veneerWeight! / GRAVITY) * (w!.area - w!.glassArea - w!.doorArea);
+    case "floor": return (t.floorDead! / GRAVITY) * cell;
+    case "spire": return t.spire!.mass;
+    case "roll": return unitMass(b);
     case "panel": return index < b.bays.length ? solid() : (t.deckDead / GRAVITY) * cell;
     case "purlin": return BLOCK_MASS.purlin * cell;
     // Half of each bay beside it.
     case "frame": return ((roof - BLOCK_MASS.purlin) * cell * b.nz * b.frames[index]!.cols.length) / 2;
     case "anchorage":
-    case "bracing": return 0;
+    case "bracing":
+    case "slide":
+    case "shell":
+    case "chassis":
+    case "wreck": return 0;
   }
 }
 
@@ -85,12 +137,13 @@ const inOnePiece = (b: BlockBuilding, rec: BlockFailure): boolean =>
 /** The pieces a failure releases, in the building's frame. */
 export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => number): BlockPiece[] {
   if (inOnePiece(b, rec)) return [];
+  if (rec.part === "roll" || rec.part === "shell" || rec.part === "chassis" || rec.part === "wreck") return unitPieces(b, rec);
   const own = blockPartMass(b, rec.part, rec.index);
   const mass = own + (rec.takes ?? []).reduce((m, part) => m + blockPartMass(b, part, part === "panel" ? b.bays.length + rec.index : cellOf(b, rec)), 0);
   if (mass <= 0) return [];
   const t = BLOCK_TYPES[b.type];
   const out: BlockPiece[] = [];
-  const wallColor = BLOCK_WALL_COLOR[b.type];
+  const wallColor = blockWallColor(b);
   const share = (kind: DebrisKind, n: number, m: number, at: () => Vec3, along: Vec3 | null, normal: Vec3 | null, lifted: boolean, color = DEBRIS_COLORS[kind] ?? 0x999999) => {
     const def = DEBRIS_KINDS[kind];
     for (let i = 0; i < n; i++) out.push({ kind, def, represents: m / (n * def.mass), color, pos: at(), along, normal, lifted });
@@ -98,7 +151,7 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
   const spread = (half: number) => (rng() * 2 - 1) * half * 0.8;
 
   // Parts of a roof cell: just above where they were.
-  const c = rec.part === "panel" ? b.cells[rec.index - b.bays.length] : rec.part === "cover" || rec.part === "deck" || rec.part === "roof" || rec.part === "purlin" || rec.part === "hvac" ? b.cells[rec.index] : undefined;
+  const c = rec.part === "panel" ? b.cells[rec.index - b.bays.length] : rec.part === "cover" || rec.part === "deck" || rec.part === "roof" || rec.part === "purlin" || rec.part === "hvac" || rec.part === "floor" ? b.cells[rec.index] : undefined;
   if (c) {
     const lx = b.width / b.nx;
     const lz = b.depth / b.nz;
@@ -107,50 +160,82 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
     const lifted = rec.sign > 0;
     const covered = rec.takes?.includes("cover") ?? false;
     const decked = rec.takes?.some((p) => p === "deck" || p === "panel") ?? false;
-    const roof = covered || b.type === "metalBuilding" ? BLOCK_ROOF_COLOR[b.type] : DEBRIS_COLORS.metalSheet!;
-    /** The cell in sections side by side along its longer side, each lying where it was. */
-    const sections = (kind: DebrisKind, label: string, thick: number, base: number) => {
+    const wood = woodRoof(b);
+    const roof = covered || b.type === "metalBuilding" ? BLOCK_ROOF_COLOR[b.type] : DEBRIS_COLORS[wood ? "osb" : "metalSheet"]!;
+    const eave = c.y;
+    // A pitched roof's cell lies on its slope: up it by `up` per m of plan, and longer than its plan.
+    const rise = rec.part === "floor" ? 0 : b.rise / (b.depth / 2);
+    const long = Math.hypot(1, rise);
+    const slope = c.z > 0 ? 1 : -1;
+    const top = (z: number) => eave + (rise ? b.rise - rise * Math.abs(z) : 0);
+    const normal: Vec3 = rise ? { x: 0, y: 1 / long, z: (slope * rise) / long } : UP;
+    const fore: Vec3 = rise ? { x: 0, y: (-slope * rise) / long, z: 1 / long } : { x: 0, y: 0, z: 1 };
+    /** The cell in sections side by side along its longer side, each lying where it was: `off`
+     *  above the roof's (or floor's) surface at its middle. */
+    const sections = (kind: DebrisKind, label: string, thick: number, off: number, color = roof) => {
       const wide = lx >= lz;
-      const step = (wide ? lx : lz) / SECTIONS;
-      const def = sheet(label, (wide ? lz : lx) - GAP, step - GAP, thick, mass / SECTIONS);
-      for (let i = 0; i < SECTIONS; i++) {
-        const u = (i + 0.5 - SECTIONS / 2) * step;
-        out.push({ kind, def, represents: 1, color: roof, pos: { x: c.x + (wide ? u : 0), y: base + thick / 2, z: c.z + (wide ? 0 : u) }, along: wide ? { x: 0, y: 0, z: 1 } : { x: 1, y: 0, z: 0 }, normal: UP, lifted });
+      const n = lx * lz < WHOLE ? 1 : SECTIONS;
+      const step = (wide ? lx : lz) / n;
+      const sx = wide ? step : lx;
+      const sz = (wide ? lz : step) * long;
+      const def = wide ? sheet(label, less(sz), less(sx), thick, mass / n) : sheet(label, less(sx), less(sz), thick, mass / n);
+      for (let i = 0; i < n; i++) {
+        const u = (i + 0.5 - n / 2) * step;
+        const z = c.z + (wide ? 0 : u);
+        const d = off + thick / 2;
+        out.push({ kind, def, represents: 1, color, pos: { x: c.x + (wide ? u : 0), y: top(z) + d * normal.y, z: z + d * normal.z }, along: wide ? fore : { x: 1, y: 0, z: 0 }, normal, lifted });
       }
     };
-    const along = b.width / b.nx >= b.depth / b.nz ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 };
-    const over = (y: number) => () => ({ x: c.x + spread(hx), y: b.height + y, z: c.z + spread(hz) });
-    if (rec.part === "cover") share("insulationBoard", 4, mass, over(0.25), along, UP, lifted);
-    else if (rec.part === "deck" || rec.part === "panel") sections("metalSheet", rec.part === "deck" ? "Roof deck section" : "Metal roof panels", THICK.sheets + (covered ? THICK.cover : 0), b.height + 0.05);
+    const along = b.width / b.nx >= b.depth / b.nz ? { x: 1, y: 0, z: 0 } : fore;
+    const over = (y: number) => () => {
+      const x = c.x + spread(hx);
+      const z = c.z + spread(hz);
+      return { x, y: top(z) + y, z };
+    };
+    if (rec.part === "floor") sections("floorSection", "Floor section", FLOOR_T, -FLOOR_T, DEBRIS_COLORS.floorSection);
+    else if (rec.part === "cover") share(wood ? "shingle" : "insulationBoard", 4, mass, over(0.25), along, normal, lifted, ...(wood ? [BLOCK_ROOF_COLOR[b.type]] : []));
+    else if (rec.part === "deck" || rec.part === "panel") sections(wood ? "deckSheet" : "metalSheet", rec.part === "deck" ? "Roof deck section" : "Metal roof panels", THICK.sheets + (covered ? THICK.cover : 0), 0.05);
     else if (rec.part === "hvac") {
       const k = DEBRIS_KINDS.rooftopUnit;
       const def = compact(k.label, k.dims[0], k.dims[1], k.dims[2], mass);
       out.push({ kind: "rooftopUnit", def, represents: 1, color: DEBRIS_COLORS.rooftopUnit!, pos: { x: c.x, y: b.height + k.dims[2] / 2 + 0.1, z: c.z }, along: { x: 1, y: 0, z: 0 }, normal: UP, lifted: false });
-    } else if (decked) sections("roofPanel", "Roof section", THICK.roof, b.height - THICK.roof);
+    } else if (decked) sections("roofPanel", "Roof section", THICK.roof, -THICK.roof);
     else {
-      // Bare joists front to back; a metal building's purlins along it, over the frames.
+      // Bare joists or trusses front to back; a metal building's purlins along it, over the frames.
       const metal = b.frames.length > 0;
-      const len = metal ? lx : lz;
-      const def = rod(metal ? "Steel purlin" : "Steel joist", len, 0.2, 0.1, (DEBRIS_KINDS.joist.mass / DEBRIS_KINDS.joist.dims[0]) * len);
+      const len = metal ? lx : lz * long;
+      const k0 = wood ? DEBRIS_KINDS.truss : DEBRIS_KINDS.joist;
+      const def = wood ? rod(k0.label, len, 0.5, 0.04, (k0.mass / k0.dims[0]) * len) : rod(metal ? "Steel purlin" : "Steel joist", len, 0.2, 0.1, (k0.mass / k0.dims[0]) * len);
       for (let k = 0; k < OPEN_JOISTS; k++) {
         const f = (k + 0.5) / OPEN_JOISTS - 0.5;
-        out.push({ kind: "joist", def, represents: mass / (OPEN_JOISTS * def.mass), color: DEBRIS_COLORS.joist!, pos: { x: c.x + (metal ? 0 : f * lx), y: b.height - 0.1, z: c.z + (metal ? f * lz : 0) }, along: metal ? { x: 1, y: 0, z: 0 } : { x: 0, y: 0, z: 1 }, normal: UP, lifted });
+        const z = c.z + (metal ? f * lz : 0);
+        out.push({ kind: wood ? "truss" : "joist", def, represents: mass / (OPEN_JOISTS * def.mass), color: DEBRIS_COLORS[wood ? "truss" : "joist"]!, pos: { x: c.x + (metal ? 0 : f * lx), y: top(z) - 0.1, z }, along: metal ? { x: 1, y: 0, z: 0 } : fore, normal, lifted });
       }
     }
+    return out;
+  }
+
+  if (rec.part === "spire") {
+    // It goes over as one, with the wind.
+    const s = t.spire!;
+    const def = { ...compact(DEBRIS_KINDS.spire.label, s.height, SPIRE_BODY * s.width, SPIRE_BODY * s.width, mass), bulky: true as const };
+    const d = localWind(b, rec.wind);
+    out.push({ kind: "spire", def, represents: 1, color: BLOCK_ROOF_COLOR[b.type], pos: { x: 0, y: b.height + s.height / 2 + 0.05, z: 0 }, along: UP, normal: { x: 1, y: 0, z: 0 }, lifted: false, topple: { d, h: s.height } });
     return out;
   }
 
   if (rec.part === "crossWall") {
     const w = b.crossWalls[rec.index]!;
     // It falls with the wind along the building, in lengths of about its height.
-    const n = Math.max(1, Math.round(b.depth / b.height));
+    const h = b.storyHeight;
+    const n = Math.max(1, Math.round(b.depth / h));
     const cos = Math.cos(b.yaw);
     const sin = Math.sin(b.yaw);
     const d = rec.wind.x * cos - rec.wind.z * sin < 0 ? -1 : 1;
     const len = b.depth / n;
-    const def = sheet("Block wall section", len, b.height, t.wallThickness, mass / n);
+    const def = sheet(WALL_LABEL[t.walls], len, h, t.wallThickness, mass / n);
     for (let i = 0; i < n; i++)
-      out.push({ kind: "wallPanel", def, represents: 1, color: DEBRIS_COLORS.block!, pos: { x: w.x, y: b.height / 2 + 0.02, z: (i + 0.5) * len - b.depth / 2 }, along: { x: 0, y: 0, z: 1 }, normal: { x: d, y: 0, z: 0 }, lifted: false, topple: { d: { x: d, y: 0, z: 0 }, h: b.height } });
+      out.push({ kind: "wallPanel", def, represents: 1, color: t.walls === "wood" ? 0xe6e1d6 : DEBRIS_COLORS.block!, pos: { x: w.x, y: w.y0 + h / 2 + 0.02, z: (i + 0.5) * len - b.depth / 2 }, along: { x: 0, y: 0, z: 1 }, normal: { x: d, y: 0, z: 0 }, lifted: false, topple: { d: { x: d, y: 0, z: 0 }, h } });
     return out;
   }
   if (rec.part === "frame") {
@@ -180,7 +265,8 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
   const o = bayOpening(b, rec.index);
   switch (rec.part) {
     case "trim":
-      share("flashing", 1, mass, () => at(spread(w.len / 2), b.height + t.parapet, 0.15), along, n, true);
+      // (A mobile home's is its skirting.)
+      share("flashing", 1, mass, () => at(spread(w.len / 2), t.unit ? b.floorY / 2 : b.height + t.parapet, 0.15), along, n, true);
       break;
     case "glass":
       share("glass", 2, mass, () => at(spread(o!.half), o!.y0 + rng() * (o!.y1 - o!.y0), 0.1), along, n, false);
@@ -191,13 +277,16 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
       out.push({ kind: "wallPanel", def, represents: 1, color: wallColor, pos: at(0, b.height + t.parapet / 2 + 0.02, 0), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h: t.parapet } });
       break;
     }
+    case "veneer":
+      share("brick", 4, mass, () => at(spread(w.len / 2), w.y0 + rng() * b.storyHeight, 0.25), along, n, false, VENEER_COLOR);
+      break;
     case "canopy": {
       const def = sheet(DEBRIS_KINDS.canopy.label, w.len, t.canopy, 0.2, mass);
-      out.push({ kind: "canopy", def, represents: 1, color: DEBRIS_COLORS.canopy!, pos: at(0, CANOPY_Y, t.canopy / 2 + 0.05), along, normal: UP, lifted: rec.sign > 0 });
+      out.push({ kind: "canopy", def, represents: 1, color: DEBRIS_COLORS.canopy!, pos: at(0, canopyY(b), t.canopy / 2 + 0.05), along, normal: UP, lifted: rec.sign > 0 });
       break;
     }
     case "door": {
-      const def = sheet("Overhead door", t.door.width, t.door.height, 0.05, mass);
+      const def = sheet(b.type === "schoolWing" ? "Exit door" : "Overhead door", t.door.width, t.door.height, 0.05, mass);
       const d = rec.sign > 0 ? -1 : 1;
       out.push({ kind: "garageDoor", def, represents: 1, color: DEBRIS_COLORS.garagePanel!, pos: at(0, t.door.height / 2 + 0.02, d * 0.1), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h: t.door.height } });
       break;
@@ -211,23 +300,94 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
       break;
     }
     default: {
-      // A length of block wall or a tilt-up panel falls as one slab about its base, inward when
-      // it was pushed in.
-      const def = sheet(b.type === "warehouse" ? "Concrete wall panel" : "Block wall section", w.len, b.height, t.wallThickness, mass);
+      // A length of wall or a tilt-up panel falls as one slab about its base, inward when it was
+      // pushed in.
+      const h = b.storyHeight;
+      const def = sheet(WALL_LABEL[t.walls], w.len, h, t.wallThickness, mass);
       const d = rec.sign > 0 ? -1 : 1;
-      out.push({ kind: "wallPanel", def, represents: 1, color: wallColor, pos: at(0, b.height / 2 + 0.02, 0), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h: b.height } });
+      out.push({ kind: "wallPanel", def, represents: 1, color: wallColor, pos: at(0, w.y0 + h / 2 + 0.02, 0), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h } });
     }
   }
   return out;
 }
+
+const WALL_LABEL = { block: "Block wall section", concrete: "Concrete wall panel", metal: "Metal wall panels", wood: "Wood wall section" } as const;
+/** A tapering spire as a box: this share of its width at the foot. */
+const SPIRE_BODY = 0.7;
+
+/** The wind's direction in the building's frame (unit, level). */
+function localWind(b: BlockBuilding, w: Vec3): Vec3 {
+  const c = Math.cos(b.yaw);
+  const s = Math.sin(b.yaw);
+  const x = w.x * c - w.z * s;
+  const z = w.x * s + w.z * c;
+  const m = Math.hypot(x, z) || 1;
+  return { x: x / m, y: 0, z: z / m };
+}
+
+/** A mobile home as one body as it rolls, and what each break-up makes of it: where the parts were on
+ *  the standing unit (the debris field puts them where the body is). */
+function unitPieces(b: BlockBuilding, rec: BlockFailure): BlockPiece[] {
+  const out: BlockPiece[] = [];
+  const X = { x: 1, y: 0, z: 0 };
+  const total = unitMass(b);
+  const floorMass = unitWeights(b).floor / GRAVITY;
+  const body = (label: string, box: { dims: readonly [number, number, number]; y: number }, mass: number, kind: DebrisKind): BlockPiece => ({
+    kind, def: { ...compact(label, box.dims[0], box.dims[1], box.dims[2], mass), ...(kind === "mobileHome" ? { bulky: true as const } : {}) },
+    represents: 1, color: kind === "mobileHome" ? blockWallColor(b) : DEBRIS_COLORS.floorSection!, pos: { x: 0, y: box.y, z: 0 }, along: X, normal: UP, lifted: false, unit: true,
+  });
+  const chassis = BLOCK_TYPES[b.type].unit!.chassisShare * floorMass;
+  const floor = unitFloorBox(b);
+  if (rec.part === "roll") {
+    const d = { x: 0, y: 0, z: localWind(b, rec.wind).z < 0 ? -1 : 1 };
+    if (b.lost.shell) return [{ ...body("Mobile home floor", floor, total, "floorSection"), topple: { d, h: floor.dims[2] } }];
+    const box = unitBox(b);
+    return [{ ...body(DEBRIS_KINDS.mobileHome.label, box, total, "mobileHome"), topple: { d, h: box.dims[2] } }];
+  }
+  if (rec.part === "shell") {
+    const still = { ...rec, wind: { x: 0, y: 0, z: 0 }, load: 0, capacity: 0, sign: -1 as const };
+    b.cells.forEach((_, i) => {
+      const st = b.cellState[i]!;
+      if (st & CELL.roof) return;
+      const takes = [...(st & CELL.deck ? [] : (["deck"] as const)), ...(st & (CELL.deck | CELL.cover) ? [] : (["cover"] as const))];
+      out.push(...blockPieces(b, { ...still, part: "roof", index: i, takes }, HALF));
+    });
+    b.bays.forEach((_, i) => {
+      const st = b.bayState[i]!;
+      if (st & BAY.wall) return;
+      if (!(st & BAY.glass)) out.push(...blockPieces(b, { ...still, part: "glass", index: i, takes: undefined }, HALF));
+      out.push(...blockPieces(b, { ...still, part: "wall", index: i, takes: undefined }, HALF).map((p) => ({ ...p, topple: undefined })));
+    });
+    out.push(body("Mobile home floor", floor, floorMass, "floorSection"));
+    return out;
+  }
+  if (rec.part === "chassis") {
+    out.push({ ...body("Undercarriage", { dims: [floor.dims[0] * 0.9, floor.dims[1] * 0.6, 0.3], y: floor.y - 0.3 }, chassis, "floorSection"), unit: undefined, color: 0x3f3c3a });
+    out.push(body("Mobile home floor", floor, floorMass - chassis, "floorSection"));
+    return out;
+  }
+  // Wrecked: the floor in lengths.
+  const n = WRECK_LENGTHS;
+  const len = floor.dims[0] / n;
+  for (let i = 0; i < n; i++)
+    out.push({ kind: "floorSection", def: sheet("Floor section", len - GAP, floor.dims[1], floor.dims[2], (floorMass - chassis) / n), represents: 1, color: DEBRIS_COLORS.floorSection!, pos: { x: (i + 0.5 - n / 2) * len, y: floor.y, z: 0 }, along: X, normal: UP, lifted: false });
+  return out;
+}
+/** Lengths a wrecked unit's floor comes apart in. */
+const WRECK_LENGTHS = 4;
+/** The middle of every spread: parts of a body start where they were on it. */
+const HALF = () => 0.5;
 
 /** The roof cell a failure is of. */
 function cellOf(b: BlockBuilding, rec: BlockFailure): number {
   return rec.part === "panel" ? rec.index - b.bays.length : rec.index;
 }
 
+/** Brick veneer. */
+export const VENEER_COLOR = 0x9b5a44;
 /** Steel frames' red primer. */
 export const FRAME_COLOR = 0x8d2f25;
 
-/** Height of a covered walkway's roof (m). */
-export const CANOPY_Y = 3.2;
+/** Height of a covered walkway's roof (m); a porch's is just under the eave. */
+const CANOPY_Y = 3.2;
+export const canopyY = (b: Pick<BlockBuilding, "height">): number => Math.min(CANOPY_Y, b.height - 0.2);

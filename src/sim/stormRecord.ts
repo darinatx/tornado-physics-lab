@@ -17,6 +17,9 @@ import type { DiId } from "../config/damageIndicators";
 import { MS_PER_MPH } from "../config/units";
 import { allFailures } from "../core/damage/building";
 import type { MissileInfo, QueuedImpact, SurfaceKind } from "../core/damage/types";
+import { isLead } from "../core/blocks/layout";
+import { buildingLosses } from "../core/blocks/rating";
+import type { BlockBuilding } from "../core/blocks/types";
 import type { Piece } from "../core/debris/piece";
 import { efRating } from "../core/wind/efScale";
 import type { EFRating } from "../core/wind/efScale";
@@ -75,6 +78,8 @@ export interface FailureEntry {
    *  went by the end, and of how many. */
   count?: number;
   total?: number;
+  /** The block it was part of, where that isn't the building's own type (a school's gym). */
+  partOf?: BlockTypeId;
   missile?: MissileInfo;
 }
 
@@ -289,6 +294,8 @@ export class StormRecorder {
   /** Spec 16 v1.13: the storm's share at each building's peak (NaN: no storm wind recorded). */
   private share: Float64Array = new Float64Array(0);
   private lastDod: Int8Array = new Int8Array(0);
+  /** Each site's building record: a building of several blocks has one. */
+  private entry: number[] = [];
   private dodHistory: [number, number][][] = [];
   private detailFails: FailureEntry[][] = [];
   private lastVersion = -1;
@@ -396,7 +403,9 @@ export class StormRecorder {
     this.nextScan = 0;
     this.wasResting.fill(0);
     this.tick = 0;
-    this.impacts = emptyImpacts(n);
+    let entries = 0;
+    this.entry = this.sites.map((b) => ("bays" in b && !isLead(b as unknown as BlockBuilding) ? entries - 1 : entries++));
+    this.impacts = emptyImpacts(entries);
     this.pass = 0;
     this.lastStep = this.sim.snapshot.step;
     this.sampleTrack(this.sim.snapshot);
@@ -752,9 +761,10 @@ export class StormRecorder {
     if (q.perforated) t.perforated++;
     if (q.sidingTorn) t.sidingTorn++;
     if (q.coverTorn) t.coverTorn++;
-    if (house >= 0 && house < I.byHouse.length) {
-      I.byHouse[house]!++;
-      if (I.firstAt[house] === null) I.firstAt[house] = time;
+    const e = this.entry[house];
+    if (e !== undefined) {
+      I.byHouse[e]!++;
+      if (I.firstAt[e] === null) I.firstAt[e] = time;
     }
   }
 
@@ -823,8 +833,14 @@ export class StormRecorder {
       };
     });
     sim.world.blocks.forEach((b, j) => {
+      // One entry per building, with all its blocks' losses (Spec 22 v1.7).
+      if (!isLead(b)) return;
       const i = sim.world.buildings.length + j;
-      const failures: FailureEntry[] = b.log.map((g) => ({
+      const all = b.members ?? [b];
+      // Its blocks follow each other; the one with the strongest wind tells the building's.
+      const k = all.reduce((m, _, n) => (this.peak10[i + n]! > this.peak10[i + m]! ? n : m), 0);
+      const edge = Math.min(...all.map((m) => m.closestEdge));
+      const failures: FailureEntry[] = buildingLosses(b).map(({ type, loss: g, total }) => ({
         time: g.time,
         part: g.part,
         index: -1,
@@ -833,21 +849,22 @@ export class StormRecorder {
         mph: g.mph,
         cause: g.windTime < Infinity ? "wind" : g.byDebris ? "debris" : "collapse",
         count: g.count,
-        total: b.total[g.part],
+        total,
+        ...(type !== b.type ? { partOf: type } : {}),
         ...(g.missile ? { missile: { ...g.missile } } : {}),
       }));
       buildings.push({
-        index: i,
+        index: buildings.length,
         id: b.id,
         type: b.type,
         di: b.di,
         x: b.x,
         z: b.z,
         cls: b.cls,
-        peak10: this.peak10[i]!,
-        peakRoof: b.peakMph * MS_PER_MPH,
-        ...(Number.isNaN(this.share[i]!) ? {} : { stormShare: this.share[i]! }),
-        closestEdge: Number.isFinite(b.closestEdge) ? b.closestEdge : null,
+        peak10: this.peak10[i + k]!,
+        peakRoof: Math.max(...all.map((m) => m.peakMph)) * MS_PER_MPH,
+        ...(Number.isNaN(this.share[i + k]!) ? {} : { stormShare: this.share[i + k]! }),
+        closestEdge: Number.isFinite(edge) ? edge : null,
         dod: b.dod,
         dodHistory: this.dodHistory[i]!.map(([t, d]) => [t, d] as [number, number]),
         firstFail: failures.length ? failures[0]!.time : null,

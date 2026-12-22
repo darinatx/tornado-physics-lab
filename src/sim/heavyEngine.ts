@@ -41,6 +41,8 @@ export interface HeavyTake {
   goods?: number;
   /** A tree or snapped top (Spec 15 v1.2): its boxes, plates and hinge. */
   tree?: TreeBody;
+  /** The wind presses on all its faces (Spec 22 v1.7: a mobile home, a spire). */
+  bulky?: true;
 }
 
 /** One debris step, from the sim to the engine. */
@@ -54,6 +56,8 @@ export interface HeavyStep {
   town: TownState[];
   /** Typed buildings likewise (Spec 22). */
   blocks?: BlockTownState[];
+  /** Pieces (keys) to let go of: a mobile home that broke up. */
+  drops?: number[];
 }
 
 /** Piece states in a result: moving (or still awake), resting (asleep), retired, lost. */
@@ -114,6 +118,13 @@ export class HeavyEngine {
       if (!was && c.sweep.failed) swept.push(st.index);
     }
     for (const st of msg.blocks ?? []) applyBlockState(this.blocks[st.index]!, st);
+    for (const key of msg.drops ?? []) {
+      const p = this.stubs.get(key);
+      if (!p) continue;
+      this.debris.drop(p);
+      this.stubs.delete(key);
+      this.lastState.delete(key);
+    }
     for (const t of msg.takes) {
       const p = stub(t);
       this.stubs.set(t.key, p);
@@ -150,7 +161,7 @@ const NOBODY = { id: -1, x: 0, z: 0 } as Building;
 
 /** The engine's stand-in for a sim piece: what the heavy-debris world reads and writes. */
 function stub(t: HeavyTake): Piece {
-  const def = { label: t.label, dims: t.dims, mass: t.mass } as unknown as DebrisKindDef;
+  const def = { label: t.label, dims: t.dims, mass: t.mass, ...(t.bulky ? { bulky: true } : {}) } as unknown as DebrisKindDef;
   return {
     id: t.key,
     kind: "wallPanel",

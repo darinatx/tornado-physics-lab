@@ -16,12 +16,12 @@ import { createRng } from "./rng";
 import type { Terrain } from "../core/terrain/roughness";
 import { lotTrees, townTrees, TreeStand } from "./trees";
 import type { TreeSpec } from "../core/trees/tree";
-import { createBlockBuilding, updateBlockBuilding } from "../core/blocks/damage";
+import { createBlocks, rateBuilding, updateBlockBuilding } from "../core/blocks/damage";
 import { blockGrid } from "../core/blocks/contact";
 import { sampleWinds } from "../core/blocks/passes";
 import { equivalentHouseDod } from "../core/blocks/rating";
 import type { BlockSpec, BlockBuilding, BlockFailure } from "../core/blocks/types";
-import { worldToBlock } from "../core/blocks/layout";
+import { isLead, worldToBlock } from "../core/blocks/layout";
 import { mixedTownPlan } from "./mixedTown";
 import type { TownId } from "./mixedTown";
 import { townPaving } from "./streets";
@@ -87,7 +87,7 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
   const plan = withBuildings && !houses && town === "mixed" ? mixedTownPlan(seed) : null;
   const inArea = (b: { x: number; z: number }) => !area || Math.hypot(b.x - area.x, b.z - area.z) <= area.radius;
   const keep = area || plan ? (b: Building) => inArea(b) && (!plan || plan.houseAt(b.x, b.z)) : undefined;
-  const blocks = (plan ? plan.blocks.filter(inArea) : withBuildings && houses ? blockSpecs : []).map((s) => createBlockBuilding(s));
+  const blocks = createBlocks(plan ? plan.blocks.filter(inArea) : withBuildings && houses ? blockSpecs : []);
   // An explicit layout (the wind tunnel, Spec 08 v1.5): these houses, their draws from the seed.
   const hood = !withBuildings
     ? { buildings: [] as Building[], buildingAt: () => null, near: () => [] as readonly Building[] }
@@ -107,7 +107,7 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
         ? new TreeStand(clearOfPaving(townTrees(seed, hood.buildings, area ? (t) => Math.hypot(t.x - area.x, t.z - area.z) <= area.radius : undefined), paving))
         : null;
   const histogram = new Array<number>(11).fill(0);
-  histogram[0] = hood.buildings.length + blocks.length;
+  histogram[0] = hood.buildings.length + blocks.filter(isLead).length;
   let version = 0;
   const p = { x: 0, y: 0, z: 0 };
   const winds = new Float64Array(blocks.reduce((m, b) => Math.max(m, b.samples.length), 0));
@@ -124,11 +124,14 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
       if (active && r - s.rMax < b.closestEdge) b.closestEdge = r - s.rMax;
       const hot = hz !== null && Math.hypot(b.x - hz.x, b.z - hz.z) <= hz.r + reach;
       if ((!active || (r > range && !hot)) && !b.impacts.length && b.deficitIn.every((d) => d < 1)) continue;
-      const before = equivalentHouseDod(b.di, b.dod);
+      // A building of several blocks has one rating and counts once (Spec 22 v1.7).
+      const lead = b.members?.[0] ?? b;
+      const before = equivalentHouseDod(lead.di, lead.dod);
       sampleWinds(b, s, terrain, winds);
       if (updateBlockBuilding(b, winds, pressureAt(b.x, b.z, s), dt, time, onFail ? (rec) => onFail(b, rec) : undefined)) {
         changed = true;
-        const now = equivalentHouseDod(b.di, b.dod);
+        if (b.members) rateBuilding(b.members);
+        const now = equivalentHouseDod(lead.di, lead.dod);
         if (now !== before) {
           histogram[before]!--;
           histogram[now]!++;

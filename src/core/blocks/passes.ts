@@ -11,7 +11,7 @@ import { mphToMs } from "../wind/efScale";
 import { pressureAt } from "../wind/pressure";
 import type { TornadoState } from "../wind/types";
 import { windAt } from "../wind/windField";
-import { updateBlockBuilding } from "./damage";
+import { rateBuilding, updateBlockBuilding } from "./damage";
 import type { BlockBuilding, BlockFailure } from "./types";
 import { DAMAGE_INDICATORS } from "../../config/damageIndicators";
 
@@ -61,10 +61,12 @@ export interface BlockPass {
   peak10Mph: number;
 }
 
-/** A tornado passing `lateralOffset` m to one side of the building, over `terrain`. DOD speeds are
+/** A tornado passing `lateralOffset` m to one side of the building (its first block), over `terrain`. DOD speeds are
  *  the 10 m open-terrain wind, the largest over its samples: the EF scale's basis. `stride`: damage
  *  steps taken as one (calibration's speed-up; 1 = the sim's own rate). */
-export function blockTornadoPass(b: BlockBuilding, s: TornadoState, terrain: Terrain, lateralOffset: number, stride = 1): BlockPass {
+export function blockTornadoPass(building: BlockBuilding | readonly BlockBuilding[], s: TornadoState, terrain: Terrain, lateralOffset: number, stride = 1): BlockPass {
+  const all = "type" in building ? [building] : building;
+  const b = all[0]!;
   const rows = DAMAGE_INDICATORS[b.di].rows.length;
   const first = new Array<number>(rows + 1).fill(Infinity);
   const speed = Math.hypot(s.velocity.x, s.velocity.z);
@@ -73,18 +75,20 @@ export function blockTornadoPass(b: BlockBuilding, s: TornadoState, terrain: Ter
   const cz = b.z - dir.x * lateralOffset;
   const dt = SIM_DEFAULTS.dt * DAMAGE_STEP_INTERVAL * stride;
   const span = 8 * s.rMax;
-  const w = new Float64Array(b.samples.length);
+  const w = all.map((k) => new Float64Array(k.samples.length));
   const p10 = { x: 0, y: REPORT.height, z: 0 };
   let peak = 0;
   for (let t = 0, x = -span; x <= span; t += dt, x += speed * dt) {
     const st: TornadoState = { ...s, center: { x: cx + dir.x * x, z: cz + dir.z * x } };
-    for (let i = 0; i < b.samples.length; i += 3) {
-      p10.x = b.samples[i]!;
-      p10.z = b.samples[i + 2]!;
-      const o = windAt(p10, st, "open");
-      peak = Math.max(peak, Math.hypot(o.x, o.z) / MS_PER_MPH);
-    }
-    updateBlockBuilding(b, sampleWinds(b, st, terrain, w), pressureAt(b.x, b.z, st), dt, t);
+    for (const k of all)
+      for (let i = 0; i < k.samples.length; i += 3) {
+        p10.x = k.samples[i]!;
+        p10.z = k.samples[i + 2]!;
+        const o = windAt(p10, st, "open");
+        peak = Math.max(peak, Math.hypot(o.x, o.z) / MS_PER_MPH);
+      }
+    all.forEach((k, n) => updateBlockBuilding(k, sampleWinds(k, st, terrain, w[n]!), pressureAt(k.x, k.z, st), dt, t));
+    if (all.length > 1) rateBuilding(all);
     for (let d = 1; d <= b.dod; d++) if (first[d] === Infinity) first[d] = peak;
     if (b.dod >= rows) break;
   }

@@ -1,14 +1,16 @@
 import { beforeAll, describe, expect, test } from "vitest";
-import { BLOCK_TYPE_IDS } from "../../src/config/blockTypes";
+import { BLOCK_TYPE_IDS, BUILDING_KINDS } from "../../src/config/blockTypes";
 import type { BlockTypeId } from "../../src/config/blockTypes";
 import { updateBlockBuilding } from "../../src/core/blocks/damage";
-import { blockToWorld } from "../../src/core/blocks/layout";
+import { blockToWorld, footprint, isLead } from "../../src/core/blocks/layout";
 import { uniformWind } from "../../src/core/blocks/passes";
+import { BAY_GONE, CELL_GONE } from "../../src/core/blocks/types";
 import type { BlockBuilding } from "../../src/core/blocks/types";
 import { coverAt } from "../../src/core/terrain/roughness";
 import { CITY, generateNeighborhood } from "../../src/sim/city";
 import { createSim } from "../../src/sim/loop";
 import { APP_TOWN, blockRect, coverOf, mixedTownPlan, townHouses } from "../../src/sim/mixedTown";
+import type { Rect } from "../../src/sim/mixedTown";
 import { SimHost, SimMirror } from "../../src/sim/simMirror";
 import type { FrameMsg, ToHost } from "../../src/sim/simMirror";
 import { initRapier } from "../../src/sim/structureWorld";
@@ -24,11 +26,24 @@ describe("Spec 05 — the mixed town", () => {
   beforeAll(() => initRapier());
 
   test("CITY-05: the same seed gives the same town, with every built type in its planned number", () => {
-    const want: Record<BlockTypeId, number> = { stripMall: 4, bigBox: 2, warehouse: 6, metalBuilding: 6 };
+    // (A park leaves a tenth of its 104 spaces empty, and about a tenth of its homes are double-wide.)
+    const want: Partial<Record<BlockTypeId, number>> = { stripMall: 4, bigBox: 2, warehouse: 6, metalBuilding: 6, apartments: 40, schoolWing: 2, schoolGym: 1, churchNave: 2, churchSteeple: 2 };
     for (const seed of [1, 2, 7]) {
       const p = mixedTownPlan(seed);
       expect(mixedTownPlan(seed).blocks).toEqual(p.blocks);
-      for (const t of BLOCK_TYPE_IDS) expect(p.blocks.filter((b) => b.type === t).length, t).toBe(want[t]);
+      const n = (t: BlockTypeId) => p.blocks.filter((b) => b.type === t).length;
+      for (const t of BLOCK_TYPE_IDS) if (want[t]) expect(n(t), t).toBe(want[t]);
+      expect(n("singleWide") + n("doubleWide")).toBeGreaterThan(80);
+      expect(n("singleWide") + n("doubleWide")).toBeLessThanOrEqual(104);
+      expect(n("doubleWide")).toBeGreaterThan(2);
+      expect(n("doubleWide")).toBeLessThan(0.3 * n("singleWide"));
+      // Ids run without a gap; a building of several blocks has them in a row, its first leading.
+      p.blocks.forEach((b, i) => expect(b.id).toBe(p.blocks[0]!.id + i));
+      for (const kind of ["school", "church"] as const) {
+        const lead = p.blocks.find((b) => b.type === BUILDING_KINDS[kind][0])!;
+        expect(isLead(lead)).toBe(true);
+        expect(p.blocks.filter((b) => b.group === lead.id).map((b) => b.type)).toEqual([...BUILDING_KINDS[kind]]);
+      }
     }
     expect(mixedTownPlan(2).blocks).not.toEqual(mixedTownPlan(1).blocks);
     const a = mixed(3).blocks;
@@ -40,14 +55,22 @@ describe("Spec 05 — the mixed town", () => {
     for (const seed of [1, 2, 7]) {
       const w = mixed(seed);
       const plan = mixedTownPlan(seed);
-      plan.blocks.forEach((b, i) => {
-        const plot = plan.pavement[i]!;
-        for (const c of corners(b)) {
-          expect(c.x > plot.x0 && c.x < plot.x1 && c.z > plot.z0 && c.z < plot.z1).toBe(true);
-          expect(plan.zones.some((z) => c.x >= z.x0 && c.x <= z.x1 && c.z >= z.z0 && c.z <= z.z1)).toBe(true);
-        }
-        // axis-aligned plots: apart when their plots are
-        plan.pavement.slice(0, i).forEach((o) => expect(o.x1 <= plot.x0 || o.x0 >= plot.x1 || o.z1 <= plot.z0 || o.z0 >= plot.z1).toBe(true));
+      const apart = (a: Rect, b: Rect) => a.x1 <= b.x0 + 1e-6 || a.x0 >= b.x1 - 1e-6 || a.z1 <= b.z0 + 1e-6 || a.z0 >= b.z1 - 1e-6;
+      // Every building is square to the streets, so its corners' rectangle is its footprint. (Blocks of one
+      // building may touch.)
+      const feet = plan.blocks.map((b) => footprint([b]));
+      feet.forEach((f, i) => {
+        expect(plan.zones.some((z) => f.x0 >= z.x0 && f.x1 <= z.x1 && f.z0 >= z.z0 && f.z1 <= z.z1)).toBe(true);
+        for (let k = 0; k < i; k++) if (!apart(f, feet[k]!)) expect([plan.blocks[i], plan.blocks[k]]).toBeNull();
+      });
+      plan.zones.forEach((z, i) => plan.zones.slice(0, i).forEach((o) => expect(apart(z, o)).toBe(true)));
+      plan.pavement.forEach((p, i) => {
+        plan.pavement.slice(0, i).forEach((o) => expect(apart(p, o)).toBe(true));
+        // A store or yard stands on its paved plot; courts, lots and lanes have nothing on them.
+        feet.forEach((f, k) => {
+          if (k === p.block) expect(f.x0 > p.x0 && f.x1 < p.x1 && f.z0 > p.z0 && f.z1 < p.z1).toBe(true);
+          else if (!apart(f, p)) expect([plan.blocks[k], p]).toBeNull();
+        });
       });
       for (const h of w.buildings) {
         expect(plan.houseAt(h.x, h.z)).toBe(true);
@@ -76,7 +99,7 @@ describe("Spec 05 — the mixed town", () => {
     sim.setParams({ vPeak: 81 });
     sim.reset(undefined, "mixed");
     expect([sim.town, sim.seed, sim.params.vPeak]).toEqual(["mixed", 5, 81]);
-    expect(sim.world.blocks.length).toBe(18);
+    expect(sim.world.blocks.length).toBe(mixedTownPlan(5).blocks.length);
     sim.reset();
     expect(sim.town).toBe("mixed");
     sim.reset(6, "houses");
@@ -105,8 +128,8 @@ describe("Spec 05 — the mixed town", () => {
     expect(coverAt(cover, w.buildings[0]!.x, w.buildings[0]!.z)).toBe("lawn");
     const r = new TownRoughness(cover, w.buildings, [], w.blocks);
     expect(r.update(w.buildings)).toBe(false);
-    big.bayState.fill(63);
-    big.cellState.fill(31);
+    big.bayState.fill(BAY_GONE);
+    big.cellState.fill(CELL_GONE);
     big.rev++;
     const before = r.field.version;
     expect(r.update(w.buildings)).toBe(true);
@@ -121,8 +144,9 @@ describe("Spec 05 — the mixed town", () => {
     for (let i = 0; i < 80; i++) sim.advance(0.2);
     expect(K[0]!.dod).toBeGreaterThanOrEqual(5);
     expect(K[0]!.peakMph).toBeGreaterThan(80);
-    expect(sim.snapshot.damageHistogram.reduce((s, n) => s + n, 0)).toBe(sim.world.buildings.length + K.length);
-    expect(sim.snapshot.damageHistogram[0]).toBeLessThan(sim.world.buildings.length + K.length);
+    const all = sim.world.buildings.length + K.filter(isLead).length;
+    expect(sim.snapshot.damageHistogram.reduce((s, n) => s + n, 0)).toBe(all);
+    expect(sim.snapshot.damageHistogram[0]).toBeLessThan(all);
   });
 
   test("SIM-11: the app's mirror rebuilds the same typed buildings and follows their damage", () => {

@@ -3,13 +3,13 @@ import { describe, expect, test } from "vitest";
 import { LAYOUT } from "../../src/config/buildings";
 import { BLOCK_TYPES } from "../../src/config/blockTypes";
 import { PARKING, STREETS, TERRAIN } from "../../src/config/terrain";
-import { blockToWorld } from "../../src/core/blocks/layout";
-import { ARM, onStallLine, pavedShare, STALL_PITCH, surfaceAt } from "../../src/core/terrain/paving";
+import { blockToWorld, footprint } from "../../src/core/blocks/layout";
+import { ARM, onLot, onStallLine, pavedShare, STALL_PITCH, surfaceAt } from "../../src/core/terrain/paving";
 import type { Paving } from "../../src/core/terrain/paving";
 import type { TreeSpec } from "../../src/core/trees/tree";
 import { coverAt, RoughnessBuilder } from "../../src/core/terrain/roughness";
 import { splitCover, streetTexels } from "../../src/render/streets";
-import { CITY, containsPoint } from "../../src/sim/city";
+import { CITY, containsPoint, generateNeighborhood } from "../../src/sim/city";
 import { GroundTrack } from "../../src/sim/groundTrack";
 import { createSim } from "../../src/sim/loop";
 import { coverOf, mixedTownPlan } from "../../src/sim/mixedTown";
@@ -24,6 +24,8 @@ const NX = 13;
 const NZ = 23;
 /** Superblocks close the street under these blocks (column i, below row j): the two big boxes. */
 const closed = (i: number, j: number) => (i === 4 || i === 7) && j === 16;
+/** And the side street (line i) along these rows: the school's. */
+const closedSide = (i: number, j: number) => i === 10 && j === 5;
 /** A point in a house's own frame, in the world. */
 const toWorld = (b: { x: number; z: number; yaw: number }, lx: number, lz: number) => {
   const c = Math.cos(b.yaw);
@@ -36,7 +38,13 @@ const P = w1.paving!;
 
 describe("Spec 05 — streets and driveways", () => {
   test("CITY-11: a street along every block edge, closed inside a superblock, 7.92 m between its curbs", () => {
-    for (let i = 0; i <= NX; i++) for (let z = lineZ(0); z <= lineZ(NZ); z += 7) expect(surfaceAt(P, lineX(i), z)).toBe("asphalt");
+    for (let i = 0; i <= NX; i++)
+      for (let z = lineZ(0); z <= lineZ(NZ); z += 7) {
+        const j = Math.floor((z + H) / CITY.blockZ);
+        const off = z - lineZ(j);
+        if (closedSide(i, j) && off > 7.5 && off < CITY.blockZ - 7.5) expect(surfaceAt(P, lineX(i), z)).toBeNull();
+        else if (!closedSide(i, j)) expect(surfaceAt(P, lineX(i), z)).toBe("asphalt");
+      }
     for (let j = 0; j <= NZ; j++)
       for (let x = lineX(0) + 3; x < lineX(NX); x += 7) {
         const i = Math.floor((x + H) / CITY.blockX);
@@ -75,7 +83,7 @@ describe("Spec 05 — streets and driveways", () => {
           const v = (k / 12 - 0.5) * (b.depth - 0.1);
           for (const [lx, lz] of [[u, -b.depth / 2 + 0.05], [u, b.depth / 2 - 0.05], [-b.width / 2 + 0.05, v], [b.width / 2 - 0.05, v]] as const) {
             const q = toWorld(b, lx, lz);
-            expect(paved(p, q.x, q.z)).toBe(false);
+            expect(paved(p, q.x, q.z) || onLot(p, q.x, q.z)).toBe(false);
           }
         }
       for (const b of w.blocks)
@@ -83,10 +91,13 @@ describe("Spec 05 — streets and driveways", () => {
           for (const s of [-1, 1]) {
             const a = blockToWorld(b, (k / 40 - 0.5) * b.width, 0, (s * b.depth) / 2);
             const c = blockToWorld(b, (s * b.width) / 2, 0, (k / 40 - 0.5) * b.depth);
-            expect(paved(p, a.x, a.z) || paved(p, c.x, c.z)).toBe(false);
+            expect(paved(p, a.x, a.z) || paved(p, c.x, c.z) || onLot(p, a.x, a.z) || onLot(p, c.x, c.z)).toBe(false);
           }
       for (const t of w.trees!.specs)
-        for (let a = 0; a < 8; a++) expect(paved(p, t.x + (t.dbh / 2) * Math.cos((a * Math.PI) / 4), t.z + (t.dbh / 2) * Math.sin((a * Math.PI) / 4))).toBe(false);
+        for (let a = 0; a < 8; a++) {
+          const [x, z] = [t.x + (t.dbh / 2) * Math.cos((a * Math.PI) / 4), t.z + (t.dbh / 2) * Math.sin((a * Math.PI) / 4)];
+          expect(paved(p, x, z) || onLot(p, x, z)).toBe(false);
+        }
     }
   });
 
@@ -145,10 +156,19 @@ describe("Spec 05 — streets and driveways", () => {
       }
       return n;
     };
+    const curb = STREETS.half + 0.07;
+    let seen = 0;
     mixedTownPlan(1).pavement.forEach((r) => {
-      expect(entrances(r.x0 + 5, r.x1 - 5, r.z0 - 7.5 + STREETS.half + 0.07)).toBe(2);
-      expect(entrances(r.x0 + 5, r.x1 - 5, r.z1 + 7.5 - STREETS.half - 0.07)).toBe(2);
+      const [j0, j1] = [Math.floor((r.z0 + H) / CITY.blockZ), Math.floor((r.z1 + H) / CITY.blockZ) + 1];
+      // A court has one drive from each street, a church's or the school's lot two from the one it lies on;
+      // a lane meets the side streets at its ends.
+      const [north, south] = { store: [2, 2], yard: [2, 2], court: [1, 1], lot: [2, null], lane: [0, 0] }[r.use] as [number, number | null];
+      const pad = r.use === "lot" ? 0 : 5;
+      expect(entrances(r.x0 + pad, r.x1 - pad, lineZ(j0) + curb), r.use).toBe(north);
+      if (south !== null) expect(entrances(r.x0 + pad, r.x1 - pad, lineZ(j1) - curb), r.use).toBe(south);
+      seen++;
     });
+    expect(seen).toBe(18 + 10 + 4 + 3);
     expect(entrances(lineX(4) + 12, lineX(5) - 12, lineZ(16) + 4)).toBe(0); // inside the superblock
   });
 });
@@ -168,8 +188,9 @@ describe("Spec 05 v1.4 — parking stalls", () => {
       const p = seed === 1 ? P : mixed(seed).paving!;
       let filled = 0;
       let twoRows = 0;
-      plan.pavement.forEach((r, k) => {
-        const b = plan.blocks[k]!;
+      plan.pavement.forEach((r) => {
+        if (r.block === undefined) return; // courts and lots: CITY-14
+        const b = plan.blocks[r.block]!;
         const g = fieldAt(p, b.x, b.z);
         const north = Math.cos(b.yaw) > 0;
         const wall = b.z + (north ? -1 : 1) * (b.depth / 2);
@@ -263,7 +284,8 @@ describe("Spec 05 v1.4 — parking stalls", () => {
     for (let j = 0; j < NZ; j++)
       for (let i = 0; i < NX; i++) {
         const c = { x: lineX(i) + CITY.blockX / 2, z: lineZ(j) + CITY.blockZ / 2 };
-        const lot = plan.pavement.some((r) => c.x > r.x0 && c.x < r.x1 && c.z > r.z0 && c.z < r.z1);
+        // (A park's lane has none.)
+        const lot = plan.pavement.some((r) => r.use !== "lane" && Math.floor(((r.x0 + r.x1) / 2 + H) / CITY.blockX) === i && r.z0 < lineZ(j + 1) && r.z1 > lineZ(j));
         const g = fieldAt(P, c.x, c.z);
         expect(g.x1 > g.x0).toBe(lot);
       }
@@ -272,6 +294,95 @@ describe("Spec 05 v1.4 — parking stalls", () => {
     const g = fieldAt(P, plan.blocks[1]!.x, plan.blocks[1]!.z);
     for (let x = g.x0; x < g.x1; x += 1.7) for (let z = g.z0; z < g.z1; z += 0.9) expect(coverAt(cover, x, z)).toBe(coverAt(bare, x, z));
     expect(createWorld(1, true).paving ?? null).toBeNull();
+  });
+});
+
+describe("Spec 05 v1.6 — slice B's zones", () => {
+  test("CITY-14: apartments around courts, mobile homes in their spaces, the school's blocks touching, churches on three lots", () => {
+    for (const seed of [1, 2, 7]) {
+      const plan = mixedTownPlan(seed);
+      const p = seed === 1 ? P : mixed(seed).paving!;
+      const inside = (f: { x0: number; z0: number; x1: number; z1: number }, r: { x0: number; z0: number; x1: number; z1: number }) => f.x0 >= r.x0 - 1e-6 && f.x1 <= r.x1 + 1e-6 && f.z0 >= r.z0 - 1e-6 && f.z1 <= r.z1 + 1e-6;
+      const feet = new Map(plan.blocks.map((b) => [b, footprint([b])]));
+      const of = (...types: string[]) => plan.blocks.filter((b) => types.includes(b.type));
+      const stalls = (r: { x0: number; z0: number }) => {
+        const q = 8 * (Math.floor((r.x0 + 1 + H) / CITY.blockX) + Math.floor((r.z0 + 1 + H) / CITY.blockZ) * NX);
+        const [x0, z0, x1, z1, alongX, , , gap] = p.stalls.subarray(q, q + 8) as unknown as number[];
+        return { x0: x0!, z0: z0!, x1: x1!, z1: z1!, alongX, gap: gap! };
+      };
+      // Seven complexes on ten blocks: four buildings around each block's court, each facing its street.
+      const complexes = plan.zones.filter((z) => z.id === "apartments");
+      const courts = plan.pavement.filter((r) => r.use === "court");
+      expect([complexes.length, courts.length]).toEqual([7, 10]);
+      for (const r of courts) {
+        const mid = { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 };
+        const around = of("apartments").filter((b) => Math.abs(b.x - mid.x) < CITY.blockX / 2 && Math.abs(b.z - mid.z) < CITY.blockZ / 2);
+        expect(around.map((b) => `${b.x < mid.x ? "w" : "e"}${b.z < mid.z ? "n" : "s"}`).sort()).toEqual(["en", "es", "wn", "ws"]);
+        for (const b of around) expect(Math.sign(Math.cos(b.yaw))).toBe(b.z < mid.z ? 1 : -1);
+        const s = stalls(r);
+        const n = (s.x1 - s.x0) / PARKING.width;
+        expect(Math.abs(n - Math.round(n))).toBeLessThan(1e-3);
+        expect(n).toBeGreaterThan(30);
+        expect(inside(s, r)).toBe(true);
+        // The drive from each street comes in through the open middle.
+        for (let d = -PARKING.aisle / 2; d <= PARKING.aisle / 2; d += 0.25) for (let z = r.z0; z <= r.z1; z += 0.3) expect(onStallLine(p, mid.x + d, z)).toBe(false);
+        for (const z of [r.z0 - 0.3, r.z1 + 0.3]) expect(surfaceAt(p, mid.x, z)).toBe("drive");
+      }
+      // Mobile homes: each on its own 14 m of the lane, beside it.
+      const lanes = plan.pavement.filter((r) => r.use === "lane");
+      expect(lanes.length).toBe(4);
+      const homes = of("singleWide", "doubleWide");
+      const taken = new Set<string>();
+      for (const h of homes) {
+        const f = feet.get(h)!;
+        const k = lanes.findIndex((r) => h.x > r.x0 && h.x < r.x1 && Math.abs(h.z - r.z0) < CITY.blockZ / 2);
+        const r = lanes[k]!;
+        const mid = (r.x0 + r.x1) / 2;
+        const space = Math.floor((h.x - mid) / 14 + 6.5);
+        const x0 = mid + (space - 6.5) * 14;
+        expect(space >= 0 && space < 13 && f.x0 > x0 && f.x1 < x0 + 14).toBe(true);
+        const gap = h.z < r.z0 ? r.z0 - f.z1 : f.z0 - r.z1;
+        expect(gap).toBeCloseTo(3, 6);
+        const id = `${k} ${space} ${h.z < r.z0}`;
+        expect(taken.has(id)).toBe(false);
+        taken.add(id);
+      }
+      expect(homes.length).toBe(taken.size);
+      // A group's blocks touch, but for their 5 cm joint, without overlapping.
+      const group = (lead: { id: number }) => plan.blocks.filter((b) => b.group === lead.id);
+      for (const lead of plan.blocks.filter((b) => b.group === b.id)) {
+        const list = group(lead).map((b) => feet.get(b)!);
+        list.forEach((f, i) => {
+          const near = list.filter((o, k) => k !== i && Math.min(f.x1, o.x1) - Math.max(f.x0, o.x0) > -0.06 && Math.min(f.z1, o.z1) - Math.max(f.z0, o.z0) > -0.06);
+          expect(near.length).toBeGreaterThan(0);
+          for (const o of near) expect(Math.min(f.x1, o.x1) - Math.max(f.x0, o.x0) <= 1e-6 || Math.min(f.z1, o.z1) - Math.max(f.z0, o.z0) <= 1e-6).toBe(true);
+        });
+      }
+      // Churches on three lots of a block that keeps its other houses.
+      const churches = plan.zones.filter((z) => z.id === "church");
+      expect(churches.length).toBe(2);
+      const houses = seed === 1 ? w1.buildings : mixed(seed).buildings;
+      for (const z of churches) {
+        expect(z.x1 - z.x0).toBeCloseTo(3 * CITY.lotWidth, 6);
+        const [nave] = of("churchNave").filter((b) => b.x > z.x0 && b.x < z.x1 && b.z > z.z0 && b.z < z.z1);
+        for (const b of plan.blocks.filter((k) => k.group === nave!.group)) expect(inside(feet.get(b)!, z)).toBe(true);
+        const i = Math.floor((z.x0 + H) / CITY.blockX);
+        const j = Math.floor((z.z0 + 1 + H) / CITY.blockZ);
+        const here = (h: { x: number; z: number }) => Math.floor((h.x + H) / CITY.blockX) === i && Math.floor((h.z + H) / CITY.blockZ) === j;
+        const before = generateNeighborhood(seed, (h) => here(h) && !(h.x > z.x0 && h.x < z.x1 && h.z < z.z1)).buildings;
+        expect(before.length).toBeGreaterThan(5);
+        expect(houses.filter(here).map((h) => h.id)).toEqual(before.map((h) => h.id));
+      }
+      // The churches' and the school's lots: whole stalls, clear of the way in.
+      for (const r of plan.pavement.filter((q) => q.use === "lot")) {
+        const s = stalls(r);
+        expect(inside(s, r)).toBe(true);
+        const n = (s.x1 - s.x0) / PARKING.width;
+        expect(Math.abs(n - Math.round(n))).toBeLessThan(1e-3);
+        expect(n).toBeGreaterThanOrEqual(5);
+        expect(s.z0 - r.z0).toBeGreaterThanOrEqual(PARKING.aisle - 1e-3);
+      }
+    }
   });
 });
 
@@ -291,7 +402,7 @@ describe("Spec 17 — streets in the roughness", () => {
     }
     let hits = 0;
     const step = 0.7;
-    for (let x = x0 + 0.31; x < H + 100; x += step) for (let z = x0 + 0.17; z < H + 100; z += step) if (paved(P, x, z)) hits++;
+    for (let x = x0 + 0.31; x < H + 100; x += step) for (let z = x0 + 0.17; z < H + 100; z += step) if (paved(P, x, z) || onLot(P, x, z)) hits++;
     expect(Math.abs(area / (hits * step * step) - 1)).toBeLessThan(0.03);
     expect(most).toBeLessThanOrEqual(1);
     // Every east–west street alike, though only every second one falls on a row of nodes.
@@ -329,7 +440,7 @@ describe("Spec 17 — streets in the roughness", () => {
     expect(at(node.baseCover, lineX(2) + 100, lineZ(4) + 60)).toBeCloseTo(lawn, 5);
     // Over the field's window, bare house blocks read lawn with their paved share, about a sixth.
     const bare = new TownRoughness(cover, []).field;
-    const share = (lawn - at(bare.lnZ0, -300, -300)) / (lawn - pave);
+    const share = (lawn - at(bare.lnZ0, 900, -300)) / (lawn - pave);
     expect(share).toBeGreaterThan(0.1);
     expect(share).toBeLessThan(0.22);
   });
@@ -362,8 +473,16 @@ describe("Spec 06 — drawing the streets", () => {
     expect([...t.arms.data]).toEqual([...P.arms]);
     expect(t.drives.data).toBe(P.drives);
     expect(t.drives.nx * t.drives.nz * 4).toBe(P.drives.length);
-    expect(t.stalls.data).toBe(P.stalls);
-    expect([t.stalls.nx, t.stalls.nz]).toEqual([2 * NX, NZ]);
+    // Three texels a block: its stalls, then its own paved lot or the paved zone it lies in.
+    expect([t.stalls.nx, t.stalls.nz]).toEqual([3 * NX, NZ]);
+    const zones = splitCover(coverOf("mixed", 1, P)).lots;
+    const z = streetTexels(P, zones).stalls.data;
+    for (let k = 0; k < NX * NZ; k++) {
+      expect([...z.subarray(12 * k, 12 * k + 8)]).toEqual([...P.stalls.subarray(8 * k, 8 * k + 8)]);
+      const c = { x: lineX(k % NX) + CITY.blockX / 2, z: lineZ(Math.floor(k / NX)) + CITY.blockZ / 2 };
+      const r = zones.find((q) => c.x > q.x0 && c.x < q.x1 && c.z > q.z0 && c.z < q.z1);
+      expect([...z.subarray(12 * k + 8, 12 * k + 12)]).toEqual(r ? [r.x0, r.z0, r.x1, r.z1] : [...P.blockLots.subarray(4 * k, 4 * k + 4)]);
+    }
     // A crossing in the middle of town has all four arms; the superblocks' edges miss one.
     expect(P.arms[2 + 3 * (NX + 1)]).toBe(ARM.north | ARM.south | ARM.east | ARM.west);
     expect(P.arms[4 + 16 * (NX + 1)]! & ARM.east).toBe(0);
@@ -372,7 +491,7 @@ describe("Spec 06 — drawing the streets", () => {
     // Its paved lots are drawn from their own edges, not the blended mask; a cover without streets as before.
     const cover = coverOf("mixed", 1, P);
     const s = splitCover(cover);
-    expect(s.lots.length).toBe(mixedTownPlan(1).zones.length);
+    expect(s.lots.length).toBe(mixedTownPlan(1).zones.filter((q) => q.id === "shopping" || q.id === "industrial").length);
     expect(s.rest.rects.every((r) => r.kind !== "pavement")).toBe(true);
     const urban = { base: "farmland" as const, rects: [{ x0: 0, z0: 0, x1: 9, z1: 9, kind: "pavement" as const }] };
     expect(splitCover(urban)).toEqual({ lots: [], rest: urban });

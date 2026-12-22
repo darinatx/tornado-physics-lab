@@ -1,12 +1,14 @@
 /**
  * Typed buildings (Spec 22) as the rigid-body worlds see them: a static collider per standing wall
- * bay (with holes where its glass or door is gone), roof cell, parapet bay and wall between shops.
- * Parts only ever go, so a change removes or replaces just the colliders of what changed.
+ * bay (with holes where its glass or door is gone), roof cell (a gable's on its slope, with the end
+ * truss), floor cell, parapet bay and wall between shops, and a spire or a mobile home's piers.
+ * Parts only ever go, so a change removes or replaces just the colliders of what changed; a mobile
+ * home that slides takes its own along, and one that rolls leaves none.
  */
 import RAPIER from "@dimforge/rapier3d-simd-compat";
 import { BLOCK_TYPES } from "../config/blockTypes";
-import { bayOpening, CROSS_PLANE, PARAPET_PLANE, ROOF_PLANE } from "../core/blocks/contact";
-import { createBlockBuilding } from "../core/blocks/damage";
+import { bayOpening, CROSS_PLANE, FLOOR_PLANE, FLOOR_T, PARAPET_PLANE, ROOF_PLANE, SPIRE_PLANE } from "../core/blocks/contact";
+import { createBlocks } from "../core/blocks/damage";
 import { bayCenter, blockToWorld } from "../core/blocks/layout";
 import { BAY, CELL } from "../core/blocks/types";
 import type { BlockBuilding, BlockSpec } from "../core/blocks/types";
@@ -21,27 +23,34 @@ export interface BlockTownState {
   bay: Uint8Array;
   cell: Uint8Array;
   cross: Uint8Array;
+  spire: boolean;
+  /** A mobile home off its piers, and rolled over (s; −1: no). */
+  shift: { x: number; z: number } | null;
+  rolledAt: number;
 }
 
-export const blockTownState = (index: number, b: BlockBuilding): BlockTownState => ({ index, bay: b.bayState.slice(), cell: b.cellState.slice(), cross: b.crossDown.slice() });
+export const blockTownState = (index: number, b: BlockBuilding): BlockTownState => ({ index, bay: b.bayState.slice(), cell: b.cellState.slice(), cross: b.crossDown.slice(), spire: b.spireDown, shift: b.shift && { ...b.shift }, rolledAt: b.rolledAt });
 
 /** An engine's own copies of the typed buildings (never the sim's objects), as built. */
 export const blockCopies = (blocks: readonly BlockBuilding[]): BlockBuilding[] =>
-  blocks.map((b) => ({ ...b, bayState: new Uint8Array(b.bays.length), cellState: new Uint8Array(b.cells.length), crossDown: new Uint8Array(b.crossWalls.length), rev: 0 }));
+  blocks.map((b) => ({ ...b, bayState: new Uint8Array(b.bays.length), cellState: new Uint8Array(b.cells.length), crossDown: new Uint8Array(b.crossWalls.length), spireDown: false, shift: null, rolledAt: -1, rev: 0 }));
 
 export function applyBlockState(b: BlockBuilding, st: BlockTownState): void {
   b.bayState.set(st.bay);
   b.cellState.set(st.cell);
   b.crossDown.set(st.cross);
+  b.spireDown = st.spire;
+  b.shift = st.shift && { ...st.shift };
+  b.rolledAt = st.rolledAt;
   b.rev++;
 }
 
 /** A generated town's typed buildings, for a worker to rebuild. */
-export const townBlocks = (seed: number, town: TownId = "houses"): BlockBuilding[] => (town === "mixed" ? mixedTownPlan(seed).blocks.map((s) => createBlockBuilding(s)) : []);
+export const townBlocks = (seed: number, town: TownId = "houses"): BlockBuilding[] => (town === "mixed" ? createBlocks(mixedTownPlan(seed).blocks) : []);
 
 /** A worker's typed buildings: an explicit layout's own (the lab), or the town's. */
 export const workerBlocks = (m: { seed: number; houses?: readonly unknown[]; blocks?: readonly BlockSpec[]; town?: TownId }): BlockBuilding[] =>
-  m.houses ? (m.blocks ?? []).map((s) => createBlockBuilding(s)) : townBlocks(m.seed, m.town);
+  m.houses ? createBlocks(m.blocks ?? []) : townBlocks(m.seed, m.town);
 
 const FRICTION = 0.6;
 /** Roof thickness (m); its top is the roof's surface. */
@@ -56,6 +65,13 @@ export class BlockColliders {
   private readonly cell: (RAPIER.Collider | null)[];
   private readonly cross: (RAPIER.Collider | null)[];
   private readonly bayHad: Int16Array;
+  /** A gable's end trusses, by the roof cell each goes with. */
+  private readonly gable = new Map<number, RAPIER.Collider>();
+  /** A mobile home's piers and floor. */
+  private base: RAPIER.Collider | null = null;
+  private spire: RAPIER.Collider | null = null;
+  /** Where the building stood when they were last placed. */
+  private at: { x: number; z: number };
 
   constructor(
     private readonly world: RAPIER.World,
@@ -68,21 +84,74 @@ export class BlockColliders {
     this.cross = b.crossWalls.map(() => null);
     this.bayHad = new Int16Array(b.bays.length).fill(-1);
     for (let c = 0; c < b.cells.length; c++) {
-      if (b.cellState[c]! & (CELL.roof | CELL.deck)) continue;
       const w = b.cells[c]!;
-      this.cell[c] = this.box(w.x, b.height - ROOF_T / 2, w.z, b.width / b.nx / 2, ROOF_T / 2, b.depth / b.nz / 2, 0, ROOF_PLANE);
+      const hx = b.width / b.nx / 2;
+      const hz = b.depth / b.nz / 2;
+      if (w.story) {
+        if (!(b.cellState[c]! & CELL.roof)) this.cell[c] = this.box(w.x, w.y - FLOOR_T / 2, w.z, hx, FLOOR_T / 2, hz, 0, FLOOR_PLANE);
+        continue;
+      }
+      if (b.rise > 0) this.slope(c, hx, hz);
+      else if (!(b.cellState[c]! & (CELL.roof | CELL.deck))) this.cell[c] = this.box(w.x, b.height - ROOF_T / 2, w.z, hx, ROOF_T / 2, hz, 0, ROOF_PLANE);
     }
-    const t = BLOCK_TYPES[b.type].wallThickness / 2;
+    const T = BLOCK_TYPES[b.type];
+    const t = T.wallThickness / 2;
+    const h = b.storyHeight / 2;
     b.crossWalls.forEach((w, i) => {
-      if (!b.crossDown[i]) this.cross[i] = this.box(w.x, b.height / 2, 0, t, b.height / 2, b.depth / 2, 0, CROSS_PLANE + i);
+      if (!b.crossDown[i]) this.cross[i] = this.box(w.x, w.y0 + h, 0, t, h, b.depth / 2, 0, CROSS_PLANE + i);
     });
+    if (b.floorY > 0) this.base = this.box(0, b.floorY / 2, 0, b.width / 2, b.floorY / 2, b.depth / 2, 0, FLOOR_PLANE);
+    if (T.spire && !b.spireDown) {
+      const s = T.spire.width / 2;
+      this.spire = this.hull([[-s, b.height, -s], [s, b.height, -s], [s, b.height, s], [-s, b.height, s], [0, b.height + T.spire.height, 0]], SPIRE_PLANE);
+    }
+    this.at = { x: b.shift?.x ?? 0, z: b.shift?.z ?? 0 };
     this.sync();
   }
 
-  private box(lx: number, ly: number, lz: number, hx: number, hy: number, hz: number, turn: number, plane: number): RAPIER.Collider {
+  /** A gable's roof cell on its slope, and at an end the half of the truss it carries. */
+  private slope(c: number, hx: number, hz: number): void {
+    const b = this.b;
+    const w = b.cells[c]!;
+    const up = b.rise / (b.depth / 2);
+    const long = Math.hypot(1, up);
+    const side = w.z > 0 ? 1 : -1;
+    if (!(b.cellState[c]! & (CELL.roof | CELL.deck))) {
+      // Its top face is the roof's surface.
+      const y = b.height + b.rise / 2 - (ROOF_T / 2) / long;
+      const z = w.z - (side * (ROOF_T / 2) * up) / long;
+      this.cell[c] = this.box(w.x, y, z, hx, ROOF_T / 2, hz * long, 0, ROOF_PLANE + (side > 0 ? 0 : 1), side * Math.atan(up));
+    }
+    if (!(b.cellState[c]! & CELL.roof))
+      for (const end of [-1, 1]) {
+        if (w.ix !== (end < 0 ? 0 : b.nx - 1)) continue;
+        const x1 = (end * b.width) / 2;
+        const x0 = x1 - end * BLOCK_TYPES[b.type].wallThickness;
+        const pts: [number, number, number][] = [];
+        for (const x of [x0, x1]) pts.push([x, b.height, 0], [x, b.height, (side * b.depth) / 2], [x, b.height + b.rise, 0]);
+        // (A two-cell-long roof has an end at both of its cells; a one-cell one, two on the same.)
+        this.gable.set(c * 2 + (end > 0 ? 1 : 0), this.hull(pts, end > 0 ? 0 : 2));
+      }
+  }
+
+  private hull(points: readonly [number, number, number][], plane: number): RAPIER.Collider {
+    const o = blockToWorld(this.b, 0, 0, 0);
+    const p = new Float32Array(points.flatMap(([x, y, z]) => {
+      const w = blockToWorld(this.b, x, y, z);
+      return [w.x - o.x, w.y, w.z - o.z];
+    }));
+    const c = this.world.createCollider(RAPIER.ColliderDesc.convexHull(p)!.setTranslation(o.x, 0, o.z).setFriction(FRICTION).setCollisionGroups(FIXED_GROUPS));
+    this.made(c, plane);
+    return c;
+  }
+
+  /** `turn`: about the vertical, `tilt`: about its own X first. */
+  private box(lx: number, ly: number, lz: number, hx: number, hy: number, hz: number, turn: number, plane: number, tilt = 0): RAPIER.Collider {
     const p = blockToWorld(this.b, lx, ly, lz);
     const a = (this.b.yaw + turn) / 2;
-    const c = this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(p.x, p.y, p.z).setRotation({ x: 0, y: Math.sin(a), z: 0, w: Math.cos(a) }).setFriction(FRICTION).setCollisionGroups(FIXED_GROUPS));
+    const s = Math.sin(tilt / 2);
+    const k = Math.cos(tilt / 2);
+    const c = this.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(p.x, p.y, p.z).setRotation({ x: Math.cos(a) * s, y: Math.sin(a) * k, z: -Math.sin(a) * s, w: Math.cos(a) * k }).setFriction(FRICTION).setCollisionGroups(FIXED_GROUPS));
     this.made(c, plane);
     return c;
   }
@@ -90,9 +159,19 @@ export class BlockColliders {
   /** Bring the colliders up to the building's state now. */
   sync(): void {
     const b = this.b;
+    if (b.rolledAt >= 0) return this.dispose();
     const T = BLOCK_TYPES[b.type];
     const t = T.wallThickness / 2;
     const out: RAPIER.Collider[] = [];
+    const dx = (b.shift?.x ?? 0) - this.at.x;
+    const dz = (b.shift?.z ?? 0) - this.at.z;
+    if (dx !== 0 || dz !== 0) {
+      this.at = { x: b.shift?.x ?? 0, z: b.shift?.z ?? 0 };
+      for (const c of this.colliders) {
+        const p = c.translation();
+        c.setTranslation({ x: p.x + dx, y: p.y, z: p.z + dz });
+      }
+    }
     for (let i = 0; i < b.bays.length; i++) {
       const st = b.bayState[i]! & SHAPE;
       if (st === this.bayHad[i]) continue;
@@ -111,16 +190,18 @@ export class BlockColliders {
       };
       const L = w.len / 2;
       const o = st & (BAY.glass | BAY.door) ? bayOpening(b, i) : null;
+      const y0 = w.y0;
+      const y1 = y0 + b.storyHeight;
       if (o) {
-        part(-L, -o.half, 0, b.height);
-        part(o.half, L, 0, b.height);
-        part(-o.half, o.half, 0, o.y0);
-        part(-o.half, o.half, o.y1, b.height);
-      } else part(-L, L, 0, b.height);
+        part(-L, -o.half, y0, y1);
+        part(o.half, L, y0, y1);
+        part(-o.half, o.half, y0, o.y0);
+        part(-o.half, o.half, o.y1, y1);
+      } else part(-L, L, y0, y1);
       if (T.parapet > 0 && !(st & BAY.parapet)) part(-L, L, b.height, b.height + T.parapet, PARAPET_PLANE + w.face);
     }
     for (let c = 0; c < b.cells.length; c++)
-      if (this.cell[c] && b.cellState[c]! & (CELL.roof | CELL.deck)) {
+      if (this.cell[c] && b.cellState[c]! & (b.cells[c]!.story ? CELL.roof : CELL.roof | CELL.deck)) {
         out.push(this.cell[c]!);
         this.cell[c] = null;
       }
@@ -129,8 +210,19 @@ export class BlockColliders {
         out.push(this.cross[i]!);
         this.cross[i] = null;
       }
+    for (const [k, c] of this.gable)
+      if (b.cellState[k >> 1]! & CELL.roof) {
+        out.push(c);
+        this.gable.delete(k);
+      }
+    if (this.spire && b.spireDown) {
+      out.push(this.spire);
+      this.spire = null;
+    }
     if (out.length) this.gone(out);
-    this.colliders = [...this.bay.flat(), ...this.cell.filter((c) => c !== null), ...this.cross.filter((c) => c !== null)];
+    this.colliders = [...this.bay.flat(), ...this.cell.filter((c) => c !== null), ...this.cross.filter((c) => c !== null), ...this.gable.values()];
+    if (this.base) this.colliders.push(this.base);
+    if (this.spire) this.colliders.push(this.spire);
   }
 
   dispose(): void {

@@ -1,13 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { BLOCK_TYPE_IDS, BLOCK_TYPES } from "../../src/config/blockTypes";
+import { BLOCK_TYPES, BUILDING_KIND_IDS, BUILDING_KINDS } from "../../src/config/blockTypes";
 import { DAMAGE_INDICATORS } from "../../src/config/damageIndicators";
 import { blockMedians } from "../../src/sim/blockCalibration";
 
 describe("Spec 22 — building types against the EF scale", () => {
   // Seeds of its own: not the calibration's (100, 7). Few metal buildings reach their last rows,
   // so they take more passes.
-  test.each(BLOCK_TYPE_IDS)("BLDG-09: %s reaches each DOD at the scale's wind", (type) => {
-    const di = BLOCK_TYPES[type].di;
+  test.each(BUILDING_KIND_IDS)("BLDG-09: %s reaches each DOD at the scale's wind", (type) => {
+    const di = BLOCK_TYPES[BUILDING_KINDS[type][0]!].di;
     const m = blockMedians(type, type === "metalBuilding" ? 900 : 240, 2024, "standard", undefined, 2);
     const rows = DAMAGE_INDICATORS[di].rows;
     console.log(`${type}: ${rows.map((r) => `${m[r.dod]!.toFixed(0)}/${r.expected}`).join("  ")}`);
@@ -16,8 +16,9 @@ describe("Spec 22 — building types against the EF scale", () => {
       expect(at, `DOD ${r.dod}`).toBeGreaterThanOrEqual(r.lower);
       expect(at, `DOD ${r.dod}`).toBeLessThanOrEqual(r.upper);
       // Inside the bounds only (Spec 22, Calibration): a big box's destruction follows its roof's loss
-      // closely, and a strip mall's glass keeps its engineering strength (debris breaks it first).
-      if ((type === "bigBox" && r.dod === 7) || (type === "stripMall" && r.dod === 3)) continue;
+      // closely; a strip mall's and a school's glass keeps its engineering strength (debris breaks it
+      // first); and the scale gives an apartment building's last row no speed of its own.
+      if ((type === "bigBox" && r.dod === 7) || ((type === "stripMall" || type === "school") && r.dod === 3) || r.noSpeed) continue;
       expect(Math.abs(at / r.expected - 1), `DOD ${r.dod}: ${at.toFixed(0)} against ${r.expected}`).toBeLessThanOrEqual(0.1);
     }
   }, 120_000);

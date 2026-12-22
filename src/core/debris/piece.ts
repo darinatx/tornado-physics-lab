@@ -73,6 +73,8 @@ export interface Piece {
   contact?: { house: number; plane: number; t: number };
   /** A tree or snapped top as a rigid body (Spec 15 v1.2): its two boxes, plates and hinge. */
   tree?: TreeBody;
+  /** The mobile home it is (Spec 22): the body its unit became when it rolled, by the unit's id. */
+  unit?: number;
   /** Has been lofted above the cloud base (Spec 04 v3.1: counted lofted once). */
   lofted?: boolean;
   /** Came back from the aloft pool into the active pool (Spec 04 v3.0). */

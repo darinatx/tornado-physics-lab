@@ -22,8 +22,7 @@ import { arrives } from "../core/impact/contact";
 import type { BodyPlate } from "../core/structure/aero";
 import type { TornadoState } from "../core/wind/types";
 import { windAt } from "../core/wind/windField";
-import { BLOCK_TYPES } from "../config/blockTypes";
-import { blockGrid, nearBlock } from "../core/blocks/contact";
+import { blockGrid, insideBlock, nearBlock } from "../core/blocks/contact";
 import type { BlockBuilding } from "../core/blocks/types";
 import { BlockColliders } from "./blockColliders";
 import { buildTownColliders, FIXED_GROUPS } from "./townColliders";
@@ -147,7 +146,7 @@ export class HeavyDebris implements HeavySink {
   private readonly planeOf = new Map<number, number>();
   private readonly indexById: Map<number, number>;
   private readonly blocksNear: ReturnType<typeof blockGrid>;
-  private readonly blockBuilt = new Map<number, { rev: number; set: BlockColliders }>();
+  private readonly blockBuilt = new Map<number, { rev: number; set: BlockColliders; at: { x: number; z: number } }>();
   /** Above this there is nothing to hit (m). */
   private readonly highY: number;
   private readonly forces: Vec3[] = [];
@@ -177,7 +176,7 @@ export class HeavyDebris implements HeavySink {
     this.world.createCollider(RAPIER.ColliderDesc.cuboid(GROUND_HALF, 20, GROUND_HALF).setTranslation(0, -20, 0).setFriction(HEAVY.friction).setCollisionGroups(FIXED_GROUPS));
     this.indexById = new Map([...buildings, ...blocks].map((b, i) => [b.id, i]));
     this.blocksNear = blockGrid(blocks);
-    this.highY = Math.max(HEAVY.highY, ...blocks.map((b) => b.height + BLOCK_TYPES[b.type].parapet + 1));
+    this.highY = Math.max(HEAVY.highY, ...blocks.map((b) => b.top + 1));
   }
 
   /** Bodies in the world now (moving or resting). */
@@ -211,8 +210,12 @@ export class HeavyDebris implements HeavySink {
       body,
     );
     // One plate: the box's broad face (normal along its thickness), with rotational drag about
-    // its in-plane axes.
-    const plates: BodyPlate[] = [{ id: 0, pos: { x: 0, y: 0, z: 0 }, n: { x: 0, y: 1, z: 0 }, area: L * W, ext: { a: { x: 1, y: 0, z: 0 }, b: { x: 0, y: 0, z: 1 }, la: L, lb: W } }];
+    // its in-plane axes. A body as thick as it is wide has its sides and ends too (Spec 22 v1.7).
+    const X = { x: 1, y: 0, z: 0 };
+    const Y = { x: 0, y: 1, z: 0 };
+    const Z = { x: 0, y: 0, z: 1 };
+    const plates: BodyPlate[] = [{ id: 0, pos: { x: 0, y: 0, z: 0 }, n: Y, area: L * W, ext: { a: X, b: Z, la: L, lb: W } }];
+    if (p.def.bulky) plates.push({ id: 1, pos: { x: 0, y: 0, z: 0 }, n: Z, area: L * T, ext: { a: X, b: Y, la: L, lb: T } }, { id: 2, pos: { x: 0, y: 0, z: 0 }, n: X, area: W * T, ext: { a: Z, b: Y, la: W, lb: T } });
     const h: Heavy = { p, body, collider, colliders: [collider], boxes: [{ c: STILL, h: { x: L / 2, y: T / 2, z: W / 2 } }], parts: null, anchor: null, source: this.indexById.get(b.id) ?? -1, bornAt: time, mass: p.def.mass, plates, dims: [L, W, T], asleepSince: null, houses: null, stillSince: null, ignore: null, wind: null, ccd: false, k: this.taken++, slid: 0, snags: 0, snagU: snagDraw(p.id, 0), pin: null };
     this.bodies.push(h);
     this.byCollider.set(collider.handle, h);
@@ -238,6 +241,14 @@ export class HeavyDebris implements HeavySink {
     p.vel = { x: p.vel.x, y: p.vel.y, z: p.vel.z };
     p.resting = false;
     p.grounded = false;
+  }
+
+  /** Let a piece go: it is something else now (Spec 22 v1.7: a mobile home in pieces). */
+  drop(p: Piece): void {
+    const i = this.bodies.findIndex((h) => h.p === p);
+    if (i < 0) return;
+    this.remove(this.bodies[i]!);
+    this.bodies.splice(i, 1);
   }
 
   /** Take a body out of the world (its colliders and hinge joint with it). A hinged tree's
@@ -341,8 +352,9 @@ export class HeavyDebris implements HeavySink {
         this.built.delete(i);
         this.wantedAt.delete(i);
       }
+    // (A mobile home that rolled is gone from its piers at once: nothing is near it any more.)
     for (const [i, { set }] of this.blockBuilt)
-      if (!want.has(i) && this.stepCount - (this.wantedAt.get(i) ?? 0) > HEAVY.keepHouseSteps) {
+      if (set.b.rolledAt >= 0 || (!want.has(i) && this.stepCount - (this.wantedAt.get(i) ?? 0) > HEAVY.keepHouseSteps)) {
         set.dispose();
         this.blockBuilt.delete(i);
         this.wantedAt.delete(i);
@@ -449,10 +461,43 @@ export class HeavyDebris implements HeavySink {
           }
         },
       );
-      this.blockBuilt.set(i, { rev: b.rev, set });
+      this.blockBuilt.set(i, { rev: b.rev, set, at: { x: b.shift?.x ?? 0, z: b.shift?.z ?? 0 } });
     } else if (had.rev !== b.rev) {
       had.rev = b.rev;
+      const dx = (b.shift?.x ?? 0) - had.at.x;
+      const dz = (b.shift?.z ?? 0) - had.at.z;
+      const moved = b.rolledAt < 0 && (dx !== 0 || dz !== 0);
+      const carried = moved ? this.against(had.set.colliders) : null;
       had.set.sync();
+      if (carried) this.carry(b, carried, had.set.colliders, dx, dz);
+      had.at = { x: b.shift?.x ?? 0, z: b.shift?.z ?? 0 };
+    }
+  }
+
+  /** A mobile home slid by (dx, dz) (Spec 22 v1.7): what lay on or against it goes along, and what its
+   *  walls passed over or run into is pushed ahead of them, as a shifted house's (above). */
+  private carry(b: BlockBuilding, carried: Set<Heavy>, colliders: readonly RAPIER.Collider[], dx: number, dz: number): void {
+    const before = { ...b, shift: { x: (b.shift?.x ?? 0) - dx, z: (b.shift?.z ?? 0) - dz } };
+    const r = Math.hypot(b.width, b.depth) / 2 + Math.hypot(dx, dz) + 1;
+    for (const h of this.bodies) {
+      const t = h.body.translation();
+      if (Math.hypot(t.x - b.x, t.z - b.z) > r + Math.hypot(...h.dims) / 2) continue;
+      if (insideBlock(b, t) !== insideBlock(before, t)) carried.add(h);
+    }
+    for (const c of colliders)
+      this.world.intersectionsWithShape(c.translation(), c.rotation(), c.shape, (o) => {
+        const h = this.byCollider.get(o.handle);
+        if (h) carried.add(h);
+        return true;
+      });
+    for (const h of carried) {
+      if (h.hinge) continue;
+      const t = h.body.translation();
+      const at = { x: t.x + dx, y: t.y, z: t.z + dz };
+      h.body.setTranslation(at, true);
+      h.pose = undefined;
+      h.p.pos.x = at.x;
+      h.p.pos.z = at.z;
     }
   }
 

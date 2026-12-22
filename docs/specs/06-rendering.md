@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.38) — Phases 1–4, 9, 10, 12, 13
+Status: Approved (v1.39) — Phases 1–4, 9, 10, 12, 13
 
 ## Purpose
 
@@ -329,9 +329,11 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   and insulation coming to rest are appended like any other piece (the field's version is
   unchanged).
 - **REND-34** *(v1.35)*: Typed buildings (Spec 22) are drawn from their state alone, in one draw
-  call: a wall bay, pane, door, parapet, sign band, walkway, rooftop unit, roof cell, wall between
+  call a shape *(v1.39: boxes, a gable's end wedges and spires; three)*: a wall bay, pane, door, parapet, sign band, walkway, rooftop unit, roof cell, wall between
   shops, frame or column *(v1.37)* shows exactly while it stands. A bay's opening is a real one (a broken storefront
-  can be seen into), and a roof cell without its deck shows the joists. Damage color is that of the
+  can be seen into), and a roof cell without its deck shows the joists. Each story, gable end, brick veneer bay, porch, skirting bay
+  and pier shows the same way; a mobile home that has rolled and a spire that fell are drawn where their body
+  is, with the damage they left with *(v1.39)*. Damage color is that of the
   house DOD with the nearest wind (BLDG-20).
 - **REND-35** *(v1.36)*: The mixed town's streets, gutters, curbs, driveways and lot entrances (Spec 05)
   are drawn in the ground's own material, from the same data the sim's cover uses: what is drawn at a
@@ -593,6 +595,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.39 (2026-12-22, Phase 13 slice B): stories, gables, spires, veneer and mobile homes (REND-34); a paved
+  court, lane or lot on part of a block, drawn from its own edges like the paved zones (REND-35; Spec 05 v1.6).
+  Cost: two more draw calls; no added texel reads outside those blocks. Approved.
 - v1.38 (2026-12-21, Phase 13 slice A): parking stalls painted on the paved lots (REND-35; Spec 05 v1.4),
   the lots darker, and the pavement's round stains gone (both the user's requests).
   Cost: one texel read per paved-lot pixel, two where there are stalls. Approved.

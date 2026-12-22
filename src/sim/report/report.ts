@@ -7,7 +7,7 @@ import type { Part } from "../../config/buildings";
 import { COMPASS16, REPORT } from "../../config/report";
 import { efRating } from "../../core/wind/efScale";
 import type { EFRating } from "../../core/wind/efScale";
-import { BLOCK_PART_LABEL, BLOCK_TYPES } from "../../config/blockTypes";
+import { BLOCK_TYPES, blockPartLabel, blockTypePlural } from "../../config/blockTypes";
 import type { BlockPart, BlockTypeId } from "../../config/blockTypes";
 import { classLabel, equivalentHouseDod } from "../../core/blocks/rating";
 import type { BuildingRecord, DebrisRecordEntry, ImpactTally, LightRecordEntry, StormRecord } from "../stormRecord";
@@ -241,7 +241,7 @@ export interface Report {
 
 export const REPORT_MARK = "Simulated storm report";
 
-const label = (part: string, type?: BlockTypeId) => (type ? BLOCK_PART_LABEL[part as BlockPart] : PART_LABEL[part as Part]) ?? part;
+const label = (part: string, type?: BlockTypeId) => (type ? blockPartLabel(type, part as BlockPart) : PART_LABEL[part as Part]) ?? part;
 /** A house's DOD, or another type's as the house DOD with the nearest wind (Spec 22). */
 const houseDod = (b: Pick<BuildingRecord, "di" | "dod">) => equivalentHouseDod(b.di ?? 2, b.dod);
 
@@ -425,7 +425,7 @@ function failures(record: StormRecord, survey: Survey, rows: SurveyRow[]): Repor
       true10Mph: p.true10Mph,
       steps: b.failures.map((f) => ({
         time: f.time,
-        part: label(String(f.part), b.type) + (f.total && f.total > 1 ? ` (${f.count} of ${f.total})` : ""),
+        part: label(String(f.part), f.partOf ?? b.type) + (f.total && f.total > 1 ? ` (${f.count} of ${f.total})` : ""),
         mph: f.mph,
         load: f.load,
         capacity: f.capacity,
@@ -439,7 +439,7 @@ function failures(record: StormRecord, survey: Survey, rows: SurveyRow[]): Repor
   const first = new Map<string, number>();
   for (const b of record.buildings) {
     if (b.dod < 1 || !b.failures.length) continue;
-    const p = label(String(b.failures[0]!.part), b.type);
+    const p = label(String(b.failures[0]!.part), b.failures[0]!.partOf ?? b.type);
     first.set(p, (first.get(p) ?? 0) + 1);
   }
   const firstToFail = [...first.entries()].map(([part, count]) => ({ part, count })).sort((a, b) => b.count - a.count || a.part.localeCompare(b.part));
@@ -665,7 +665,7 @@ function methods(record: StormRecord, survey: Survey, event: EventSummary, specs
   const ratios = survey.points.filter((p) => p.trueRoofMph > 0).map((p) => p.true10Mph / p.trueRoofMph);
   const heightRatio = ratios.length ? ratios.reduce((s, x) => s + x, 0) / ratios.length : null;
   const others = [...new Map(record.buildings.filter((b) => b.type).map((b) => [b.type!, b.di!]))];
-  const kinds = others.length ? `; ${others.map(([t, di]) => `${BLOCK_TYPES[t].label.toLowerCase()}s on DI ${di}`).join(", ")}` : "";
+  const kinds = others.length ? `; ${others.map(([t, di]) => `${blockTypePlural(t)} on DI ${di}`).join(", ")}` : "";
   const glassStores = others.some(([, di]) => DAMAGE_INDICATORS[di].rows.some((r) => r.glass));
   const paragraphs = [
     `Rating. Every building with visible damage (degree of damage, DOD, 1 or more) is a survey point, rated with its own Enhanced Fujita scale Damage Indicator (DI): houses on DI 2, one- and two-family residences${kinds}. The wind assigned to a point is the DOD's expected value for standard construction, its lower bound for weak construction and its upper bound for strong construction, as survey teams adjust for build quality. Broken windows (DOD 3) in strong houses${glassStores ? " and stores" : ""} get the expected value: debris breaks most glass, however well the building is built. The tornado is rated by what it hit, so a peak over open ground leaves no mark on the rating.`,

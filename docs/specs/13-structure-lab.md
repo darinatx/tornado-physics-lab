@@ -1,6 +1,6 @@
 # Spec 13 — Structure Lab (v2)
 
-Status: Approved (v1.3) — scope approved by the user 2026-11-25. Supersedes Spec 09's
+Status: Approved (v1.4) — scope approved by the user 2026-11-25. Supersedes Spec 09's
 "Structure lab (slice A)" section.
 
 ## Purpose
@@ -43,7 +43,8 @@ renderer, camera and inspector**. So whatever the lab shows is what the town doe
   classes), together 1–12; the grid fills in that order (weak first). Each house's capacities
   are its class's, its own draw from the lab seed as before.
 - **Typed building** *(v1.3, setup option, default none)*: one building of a Spec 22 type (strip
-  mall, big-box store, warehouse, metal building) stands beside the block, in the same wind and
+  mall, big-box store, warehouse, metal building, and since v1.4 a mobile home, apartments, the elementary
+  school or a church, each with all its blocks) stands beside the block, in the same wind and
   debris. It is on the block's north side, its front facing the houses and 12 m from their lots, on
   a paved lot; its size and draws come from the lab seed alone, so adding it changes no house's
   spec or draws. Neighbors that would stand on its
@@ -396,6 +397,8 @@ worker backends, as `src/main.ts` uses them.
 
 ## Changelog
 
+- v1.4 (2026-12-22, Phase 13 slice B): slice B's types in the building list; a school or church stands with all
+  its blocks, 12 m from the lots at its nearest (LAB-22). Approved.
 - v1.3 (2026-12-21, Phase 13 slice A): a typed building beside the block (LAB-22), to watch one of
   Spec 22's types up close. Approved.
 - v1.2 (2026-12-14, Phase 11 slice C part 2b): the start view clears the lots' trees (LAB-21).

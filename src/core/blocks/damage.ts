@@ -3,8 +3,8 @@
  * failures, what falls with what, and the degree of damage from what is missing.
  */
 import { AIR_DENSITY } from "../../config/atmosphere";
-import { BLOCK_CAPACITY, BLOCK_CP, BLOCK_PARTS, BLOCK_TYPES, blockClassFactor, DAMAGE_SECTIONS, DOD_RULES } from "../../config/blockTypes";
-import type { BlockCapacities, BlockPart, DamageMeasure, DamageRule } from "../../config/blockTypes";
+import { BLOCK_CAPACITY, BLOCK_CP, BLOCK_PARTS, BLOCK_TYPES, blockClassFactor, DAMAGE_SECTIONS, DOD_RULES, roofCps, UNIT } from "../../config/blockTypes";
+import type { CapacityKey, BlockCapacities, BlockPart, DamageMeasure, DamageRule } from "../../config/blockTypes";
 import { APC_TAU, CP, CP_FREESTANDING, CPI, FRAGILITY } from "../../config/buildings";
 import { MS_PER_MPH } from "../../config/units";
 import { lognormal } from "../damage/building";
@@ -24,8 +24,9 @@ import {
   roomOpenings,
   wallNet,
 } from "./loads";
-import { BAY, CELL } from "./types";
+import { BAY, BAY_GONE, CELL, CELL_GONE } from "./types";
 import type { BlockBuilding, BlockFailure, BlockImpact, BlockScreen, BlockSpec } from "./types";
+import { unitBare, tieForce, unitBreakup, unitRoll, unitScreen, unitSlide } from "./unit";
 
 /** The calm screen can be turned off to check it changes nothing (BLDG-11). */
 export const BLOCK_CALM = { on: true };
@@ -41,7 +42,7 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
   const rng = createRng(spec.seed);
   const L = layoutBlock(spec, rng);
   const quality = lognormal(rng, FRAGILITY.houseQuality);
-  const cap = (p: BlockPart) => {
+  const cap = (p: CapacityKey) => {
     // Always one draw per part, so a different base or class keeps the same scatter.
     const scatter = lognormal(rng, p === "cover" ? FRAGILITY.coverScatter : FRAGILITY.partScatter);
     return (caps[p] ?? Infinity) * blockClassFactor(spec.type, p, spec.cls) * quality * scatter;
@@ -55,15 +56,21 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     if (caps[p] !== undefined) total[p] += n;
   };
   const endWall = (face: number) => face % 2 === 0 && caps.endWall !== undefined;
-  count("trim", bays.length);
+  const ring = bays.length / L.stories;
+  const lid = cells.length / L.stories;
+  count("trim", ring);
   count("glass", bays.filter((w) => w.glass).length);
   count("door", bays.filter((w) => w.door).length);
   if (t.parapet > 0) count("parapet", bays.length);
   count("canopy", bays.filter((w) => w.canopy).length);
-  count("cover", cells.length);
-  count("deck", cells.length);
-  count("roof", cells.length);
-  count("purlin", cells.length);
+  count("cover", lid);
+  count("deck", lid);
+  count("roof", lid);
+  count("floor", cells.length - lid);
+  count("purlin", lid);
+  count("veneer", bays.length);
+  if (t.spire) count("spire", 1);
+  if (t.unit) for (const p of ["slide", "roll", "shell", "chassis", "wreck"] as const) total[p] = 1;
   count("hvac", cells.filter((c) => c.hvac).length);
   count("endWall", bays.filter((w) => endWall(w.face)).length);
   count("wall", bays.filter((w) => !endWall(w.face)).length);
@@ -73,16 +80,22 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
   count("anchorage", L.frames.length);
   count("bracing", L.frames.length ? 1 : 0);
 
+  const height = L.floorY + L.stories * t.height;
   const samples = new Float64Array(L.samples.length * 3);
   L.samples.forEach((s, i) => {
-    const w = blockToWorld(spec, s.x, t.height, s.z);
+    const w = blockToWorld(spec, s.x, height, s.z);
     samples.set([w.x, w.y, w.z], i * 3);
   });
 
   const b: BlockBuilding = {
     ...spec,
     di: t.di,
-    height: t.height,
+    height,
+    storyHeight: t.height,
+    rise: ((t.pitch ?? 0) * spec.depth) / 2,
+    top: height + Math.max(t.parapet, ((t.pitch ?? 0) * spec.depth) / 2, t.spire?.height ?? 0),
+    floorY: L.floorY,
+    stories: L.stories,
     nx: L.nx,
     nz: L.nz,
     bays,
@@ -97,16 +110,21 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     capGlass: each(bays, (w) => (w.glass ? cap("glass") : Infinity)),
     capDoor: each(bays, (w) => (w.door ? cap("door") : Infinity)),
     capParapet: each(bays, () => (t.parapet > 0 ? cap("parapet") : Infinity)),
-    capTrim: each(bays, () => cap("trim")),
+    capTrim: each(bays, (w) => (w.story ? Infinity : cap("trim"))),
     capCanopy: each(bays, (w) => (w.canopy ? cap("canopy") : Infinity)),
-    capCover: each(cells, () => cap("cover")),
-    capDeck: each(cells, () => cap(metal ? "panel" : "deck")),
+    capCover: each(cells, (c) => (c.story ? Infinity : cap("cover"))),
+    capDeck: each(cells, (c) => (c.story ? Infinity : cap(metal ? "panel" : "deck"))),
     capHvac: each(cells, (c) => (c.hvac ? cap("hvac") : Infinity)),
-    capRoof: each(cells, () => cap(metal ? "purlin" : "roof")),
+    capRoof: each(cells, (c) => cap(metal ? "purlin" : c.story ? "floor" : "roof")),
     capCross: each(L.crossWalls, () => cap("crossWall")),
     capAnchor: each(L.frames, () => cap("anchorage")),
     capFrame: each(L.frames, () => cap("frame")),
     capBracing: L.frames.length ? cap("bracing") : Infinity,
+    capVeneer: each(bays, () => (caps.veneer !== undefined ? cap("veneer") : Infinity)),
+    capSpire: t.spire ? cap("spire") : Infinity,
+    capTies: t.unit ? tieForce(spec.width, cap("ties")) : 0,
+    capTrip: t.unit ? Math.min(1, cap("trip")) : 1,
+    capUnit: t.unit ? { shell: cap("shell"), chassis: cap("chassis"), wreck: cap("wreck") } : { shell: Infinity, chassis: Infinity, wreck: Infinity },
     bayState: new Uint8Array(bays.length),
     cellState: new Uint8Array(cells.length),
     crossDown: new Uint8Array(L.crossWalls.length),
@@ -114,6 +132,9 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     anchorDown: new Uint8Array(L.frames.length),
     hanging: new Uint8Array(bays.length),
     bracingDown: false,
+    spireDown: false,
+    shift: null,
+    rolledAt: -1,
     deficitIn: new Float64Array(L.rooms),
     total,
     lost: Object.fromEntries(BLOCK_PARTS.map((p) => [p, 0])) as Record<BlockPart, number>,
@@ -123,6 +144,7 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     peakMph: 0,
     closestEdge: Infinity,
     dod: 0,
+    ownDod: 0,
     rev: 0,
     impacts: [],
     screen: { inside: 0, outside: 0 },
@@ -145,10 +167,24 @@ function solidShare(b: BlockBuilding, i: number): number {
 /** Cross walls stand free once most of the roof beside them is gone. */
 function crossFree(b: BlockBuilding, i: number): boolean {
   const w = b.crossWalls[i]!;
+  const lid = w.story * b.nx * b.nz;
   let gone = 0;
-  for (let iz = 0; iz < b.nz; iz++) for (const col of [w.left, w.right]) if (b.cellState[iz * b.nx + col]! & CELL.roof) gone++;
+  for (let iz = 0; iz < b.nz; iz++) for (const col of [w.left, w.right]) if (b.cellState[lid + iz * b.nx + col]! & CELL.roof) gone++;
   return gone > b.nz;
 }
+
+/** Is a floor open to the sky: the lid and the walls of the story above it gone? */
+function floorOpen(b: BlockBuilding, c: number): boolean {
+  const over = c - b.nx * b.nz;
+  if (over < 0 || !(b.cellState[over]! & CELL.roof)) return false;
+  const ring = b.bays.length / b.stories;
+  const first = b.cells[over]!.story * ring;
+  for (let i = first; i < first + ring; i++) if (b.bays[i]!.cell === over && !(b.bayState[i]! & BAY.wall)) return false;
+  return true;
+}
+
+/** A lid under a standing spire: the wind doesn't reach it. */
+const underSpire = (b: BlockBuilding, story: number): boolean => story === 0 && b.total.spire > 0 && !b.spireDown;
 
 const anchorSpan = (b: BlockBuilding): number => (b.height / b.depth) ** 2;
 
@@ -169,10 +205,14 @@ export function blockScreen(b: BlockBuilding): BlockScreen {
   const out = (cap: number, k: number) => {
     if (cap / k < outside) outside = cap / k;
   };
+  if (t.unit) out(unitScreen(b), 1);
+  if (b.rolledAt >= 0) return { inside, outside };
+  const cps = roofCps(t);
   for (let i = 0; i < b.bays.length; i++) {
     const st = b.bayState[i]!;
     if (!(st & BAY.trim)) out(b.capTrim[i]!, BLOCK_CP.trimEnd);
     if (!(st & BAY.canopy)) out(b.capCanopy[i]!, BLOCK_CP.canopy.front);
+    if (!(st & BAY.veneer)) out(b.capVeneer[i]!, BLOCK_CP.veneerEnd);
     if (st & BAY.wall) continue;
     if (!(st & BAY.parapet)) out(b.capParapet[i]!, BLOCK_CP.parapet.windward);
     if (!(st & BAY.glass)) into(b.capGlass[i]!, K_WALL);
@@ -183,13 +223,19 @@ export function blockScreen(b: BlockBuilding): BlockScreen {
     const st = b.cellState[c]!;
     if (st & CELL.roof) continue;
     const z = b.cells[c]!.zone;
+    if (b.cells[c]!.story) {
+      if (floorOpen(b, c)) into(cellCapacity(b, c) + t.floorDead!, -BLOCK_CP.roof[z]! + CPI_MAX);
+      continue;
+    }
+    if (underSpire(b, 0)) continue;
     if (!(st & CELL.deck)) {
-      if (!(st & CELL.cover)) into(b.capCover[c]!, -BLOCK_CP.cover[z]! + CPI_MAX);
-      into(b.capDeck[c]! + t.deckDead, -BLOCK_CP.deck[z]! + CPI_MAX);
+      if (!(st & CELL.cover)) into(b.capCover[c]!, -cps.cover[z]! + CPI_MAX);
+      into(b.capDeck[c]! + t.deckDead, -cps.deck[z]! + CPI_MAX);
     }
     if (!(st & CELL.hvac)) out(b.capHvac[c]!, BLOCK_CP.hvac);
-    into(cellCapacity(b, c) + t.roofDead, -BLOCK_CP.roof[z]! + CPI_MAX);
+    into(cellCapacity(b, c) + t.roofDead, -cps.roof[z]! + CPI_MAX);
   }
+  if (!b.spireDown) out(b.capSpire, BLOCK_CP.spire);
   for (let i = 0; i < b.crossWalls.length; i++) if (!b.crossDown[i] && crossFree(b, i)) out(b.capCross[i]!, CP_FREESTANDING);
   for (let f = 0; f < b.frames.length; f++) {
     if (b.frameDown[f]) continue;
@@ -208,6 +254,8 @@ let openArea = new Float64Array(32);
 let openCp = new Float64Array(32);
 let cpi = new Float64Array(32);
 let apc = new Float64Array(32);
+/** Stories with half their lid or more gone: their walls stand in the open wind. */
+let storyOpen = new Uint8Array(4);
 /** Debris pushes on wall bays this evaluation (Pa), with the hardest hit on each. */
 const pushed = new Map<number, { pa: number; by: BlockImpact }>();
 
@@ -268,6 +316,7 @@ export function updateBlockBuilding(
   // Debris hits since the last evaluation (Spec 10 timing): broken glass is an opening at once;
   // pushes add to the wind on their bay, this evaluation only.
   pushed.clear();
+  if (b.rolledAt >= 0) b.impacts.length = 0; // hits on a body of its own are the rigid-body world's
   if (b.impacts.length) {
     for (const q of b.impacts) {
       const st = b.bayState[q.index]!;
@@ -316,9 +365,36 @@ export function updateBlockBuilding(
   }
   if (changed) {
     b.rev++;
-    b.dod = Math.max(b.dod, blockDod(b));
+    b.ownDod = Math.max(b.ownDod, blockDod(b));
+    b.dod = Math.max(b.dod, b.ownDod);
   }
   return changed;
+}
+
+/** The blocks of a list as built, those of one building knowing each other (Spec 22 v1.7). */
+export function createBlocks(specs: readonly BlockSpec[]): BlockBuilding[] {
+  const blocks = specs.map((s) => createBlockBuilding(s));
+  const groups = new Map<number, BlockBuilding[]>();
+  for (const b of blocks) {
+    if (b.group === undefined) continue;
+    const g = groups.get(b.group);
+    if (g) g.push(b);
+    else groups.set(b.group, [b]);
+  }
+  for (const g of groups.values()) for (const b of g) b.members = g;
+  return blocks;
+}
+
+/** One rating for a building of several blocks (Spec 22 v1.7): the highest of theirs. */
+export function rateBuilding(blocks: readonly BlockBuilding[]): number {
+  let dod = 0;
+  for (const b of blocks) dod = Math.max(dod, b.ownDod);
+  for (const b of blocks)
+    if (b.dod !== dod) {
+      b.dod = dod;
+      b.rev++;
+    }
+  return dod;
 }
 
 /** Add a loss to the building's log. */
@@ -340,7 +416,10 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
   const t = BLOCK_TYPES[b.type];
   const metal = t.family === "metal";
   /** Joists span from the front wall to the rear one: a line of cells stands or falls as one. */
-  const span = !metal && !t.columns;
+  const span = !metal && !t.columns && !t.innerWalls;
+  const ring = b.bays.length / b.stories;
+  const lid = b.nx * b.nz;
+  const cps = roofCps(t);
   let failed = false;
   /** Walls or roof structure went in this pass: does what is left still brace the roof? */
   let shook = false;
@@ -360,10 +439,27 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
     onFail(rec);
   };
 
+  const loseSpire = (load: number, capacity: number, held?: BlockPart) => {
+    if (!b.total.spire || b.spireDown) return;
+    b.spireDown = true;
+    fail("spire", 0, 0, load, capacity, 1, held);
+  };
   const loseCell = (c: number, load: number, capacity: number, held?: BlockPart) => {
     const st = b.cellState[c]!;
     if (st & CELL.roof) return;
     const s = b.cells[c]!.sample;
+    if (b.cells[c]!.story) {
+      // A floor: what stands on it goes first.
+      b.cellState[c] = held ? CELL_GONE & ~CELL.lifted : CELL_GONE;
+      const over = c - lid;
+      const first = b.cells[over]!.story * ring;
+      for (let i = first; i < first + ring; i++) if (b.bays[i]!.cell === over) loseBay(i, load, capacity, -1, "floor");
+      loseCell(over, load, capacity, "floor");
+      fail("floor", c, s, load, capacity, held ? -1 : 1, held);
+      shook = true;
+      return;
+    }
+    loseSpire(load, capacity, "roof");
     const part: BlockPart = metal ? "purlin" : "roof";
     const sign = held ? -1 : 1;
     const takes: BlockPart[] = [];
@@ -381,34 +477,98 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
     if (!held) b.roofLifted++;
     fail(part, c, s, load, capacity, sign, held, takes);
     shook = true;
-    if (span) for (let k = c % b.nx; k < b.cells.length; k += b.nx) loseCell(k, load, capacity, part);
+    if (span) for (let k = c % b.nx; k < lid; k += b.nx) loseCell(k, load, capacity, part);
   };
   const loseBay = (i: number, load: number, capacity: number, sign: number, held?: BlockPart) => {
     const st = b.bayState[i]!;
     if (st & BAY.wall) return;
     const w = b.bays[i]!;
     const part = bayPart(b, i);
+    // The bay above stands on this one.
+    if (w.story) loseBay(i - ring, load, capacity, -1, part);
+    if (b.total.veneer && !(st & BAY.veneer)) fail("veneer", i, w.sample, load, capacity, sign, part);
     if (w.glass && !(st & BAY.glass)) fail("glass", i, w.sample, load, capacity, sign, part);
     if (w.door && !(st & BAY.door)) fail("door", i, w.sample, load, capacity, sign, part);
     if (b.total.parapet && !(st & BAY.parapet)) fail("parapet", i, w.sample, load, capacity, sign, part);
-    if (b.total.trim && !(st & BAY.trim)) fail("trim", i, w.sample, load, capacity, sign, part);
+    if (b.total.trim && !w.story && !(st & BAY.trim)) fail("trim", i, w.sample, load, capacity, sign, part);
     if (w.canopy && !(st & BAY.canopy)) fail("canopy", i, w.sample, load, capacity, sign, part);
-    b.bayState[i] = 63;
+    b.bayState[i] = BAY_GONE;
     fail(part, i, w.sample, load, capacity, sign, held);
     shook = true;
     if (w.bearing) loseCell(w.cell, load, capacity, part);
   };
+  const perStory = b.crossWalls.length / b.stories;
+  const loseCross = (i: number, load: number, capacity: number, held?: BlockPart) => {
+    if (b.crossDown[i]) return;
+    b.crossDown[i] = 1;
+    shook = true;
+    if (b.crossWalls[i]!.story) loseCross(i - perStory, load, capacity, "crossWall");
+    fail("crossWall", i, b.crossWalls[i]!.sample, load, capacity, 1, held);
+  };
+
+  if (t.unit) {
+    // First as one body: off its piers, over, and then apart as it lands.
+    const q = sampleQ[0]!;
+    const across = acrossCos(b, winds, 0);
+    const along = alongCos(b, winds, 0);
+    if (b.rolledAt >= 0) {
+      if (time - b.rolledAt < UNIT.fallTime) return false;
+      const next = !b.lost.shell ? "shell" : !b.lost.chassis ? "chassis" : !b.lost.wreck ? "wreck" : null;
+      if (!next) return false;
+      const m = unitBreakup(b, q, across, b.capUnit[next]);
+      if (m.load > m.capacity) fail(next, 0, 0, m.load, m.capacity, 1);
+      return failed;
+    }
+    /** Its skirting and porch stay behind. */
+    const leave = (held: BlockPart) => {
+      b.bays.forEach((w, i) => {
+        const st = b.bayState[i]!;
+        b.bayState[i]! |= BAY.trim | BAY.canopy;
+        if (held === "roll" && !(st & BAY.trim)) fail("trim", i, 0, 0, 0, -1, held);
+        if (w.canopy && !(st & BAY.canopy)) fail("canopy", i, 0, 0, 0, -1, held);
+      });
+    };
+    if (sampleHot[0]) {
+      if (!b.shift) {
+        const m = unitSlide(b, q, across, along);
+        if (m.load > m.capacity) {
+          const v = Math.hypot(winds[0]!, winds[2]!) || 1;
+          b.shift = { x: (winds[0]! / v) * UNIT.slide, z: (winds[2]! / v) * UNIT.slide };
+          fail("slide", 0, 0, m.load, m.capacity, 1);
+          b.bays.forEach((w, i) => {
+            if (!w.canopy || b.bayState[i]! & BAY.canopy) return;
+            b.bayState[i]! |= BAY.canopy;
+            fail("canopy", i, 0, m.load, m.capacity, -1, "slide");
+          });
+        }
+      }
+      const m = unitRoll(b, q, across);
+      if (m.load > m.capacity) {
+        b.rolledAt = time;
+        // A bare floor has nothing more to shed on it.
+        if (unitBare(b)) b.lost.shell = 1;
+        fail("roll", 0, 0, m.load, m.capacity, 1);
+        leave("roll");
+        return true;
+      }
+    }
+  }
 
   // Loads come from the openings and roof as they were at the start of the pass; what falls with
   // a part goes at once.
-  const open = b.roofDown * 2 >= b.cells.length && b.roofDown > 0;
+  if (storyOpen.length < b.stories) storyOpen = new Uint8Array(b.stories);
+  for (let k = 0; k < b.stories; k++) {
+    let gone = 0;
+    for (let c = k * lid; c < (k + 1) * lid; c++) if (b.cellState[c]! & CELL.roof) gone++;
+    storyOpen[k] = gone > 0 && gone * 2 >= lid ? 1 : 0;
+  }
   for (let i = 0; i < b.bays.length; i++) {
     const w = b.bays[i]!;
     const s = w.sample;
     const push = pushed.size ? pushed.get(i) : undefined;
     if (!sampleHot[s] && !push) continue;
     const st = b.bayState[i]!;
-    if (st === 63) continue;
+    if (st === BAY_GONE) continue;
     const q = sampleQ[s]!;
     const cp = sampleCp[s * 4 + w.face]!;
     const calm = cp === 0;
@@ -424,6 +584,13 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
       if (load > b.capCanopy[i]!) {
         b.bayState[i]! |= BAY.canopy;
         fail("canopy", i, s, load, b.capCanopy[i]!, 1);
+      }
+    }
+    if (b.total.veneer && !(st & BAY.veneer) && !calm) {
+      const load = q * (w.end ? BLOCK_CP.veneerEnd : BLOCK_CP.veneer);
+      if (load > b.capVeneer[i]!) {
+        b.bayState[i]! |= BAY.veneer;
+        fail("veneer", i, s, load, b.capVeneer[i]!, -1);
       }
     }
     if (st & BAY.wall) continue;
@@ -446,7 +613,7 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
       fail("door", i, s, load, b.capDoor[i]!, net > 0 ? 1 : -1);
     }
     let p = net;
-    if (open) {
+    if (storyOpen[w.story]) {
       const nv = b.normals[w.face]!;
       const wx = winds[s * 3]!;
       const wz = winds[s * 3 + 2]!;
@@ -470,15 +637,23 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
     const q = sampleQ[s]!;
     const ci = cpi[cell.room]!;
     const pa = apc[cell.room]!;
+    if (cell.story) {
+      if (!floorOpen(b, c)) continue;
+      const load = roofUplift(q, BLOCK_CP.roof[cell.zone]!, ci, pa, t.floorDead!);
+      const cap = cellCapacity(b, c);
+      if (load > cap) loseCell(c, load, cap);
+      continue;
+    }
+    if (underSpire(b, 0)) continue;
     if (!(st & CELL.deck)) {
       if (b.total.cover && !(st & CELL.cover)) {
-        const load = roofUplift(q, BLOCK_CP.cover[cell.zone]!, ci, pa, 0);
+        const load = roofUplift(q, cps.cover[cell.zone]!, ci, pa, 0);
         if (load > b.capCover[c]!) {
           b.cellState[c]! |= CELL.cover;
           fail("cover", c, s, load, b.capCover[c]!, 1);
         }
       }
-      const load = roofUplift(q, BLOCK_CP.deck[cell.zone]!, ci, pa, t.deckDead);
+      const load = roofUplift(q, cps.deck[cell.zone]!, ci, pa, t.deckDead);
       if (load > b.capDeck[c]!) {
         const covered = b.total.cover > 0 && !(b.cellState[c]! & CELL.cover);
         if (covered) fail("cover", c, s, load, b.capDeck[c]!, 1, "deck");
@@ -493,21 +668,30 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
         fail("hvac", c, s, load, b.capHvac[c]!, 1);
       }
     }
-    const load = roofUplift(q, BLOCK_CP.roof[cell.zone]!, ci, pa, t.roofDead);
+    const load = roofUplift(q, cps.roof[cell.zone]!, ci, pa, t.roofDead);
     const cap = cellCapacity(b, c);
     if (load > cap) loseCell(c, load, cap);
+  }
+
+  if (b.total.spire && !b.spireDown && sampleHot[0]) {
+    const load = sampleQ[0]! * BLOCK_CP.spire;
+    if (load > b.capSpire) loseSpire(load, b.capSpire);
   }
 
   for (let i = 0; i < b.crossWalls.length; i++) {
     const w = b.crossWalls[i]!;
     if (b.crossDown[i] || !sampleHot[w.sample] || !crossFree(b, i)) continue;
     const load = freeStanding(sampleQ[w.sample]!, alongCos(b, winds, w.sample));
-    if (load > b.capCross[i]!) {
-      b.crossDown[i] = 1;
-      shook = true;
-      fail("crossWall", i, w.sample, load, b.capCross[i]!, 1);
-    }
+    if (load > b.capCross[i]!) loseCross(i, load, b.capCross[i]!);
   }
+  // …and one with no floor left on either side of its foot.
+  if (shook && b.stories > 1)
+    b.crossWalls.forEach((w, i) => {
+      if (b.crossDown[i] || w.story === b.stories - 1) return;
+      const floor = (w.story + 1) * lid;
+      for (let iz = 0; iz < b.nz; iz++) for (const col of [w.left, w.right]) if (!(b.cellState[floor + iz * b.nx + col]! & CELL.roof)) return;
+      loseCross(i, 0, 0, "floor");
+    });
 
   if (metal) {
     for (let f = 0; f < b.frames.length; f++) {
@@ -563,7 +747,7 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
     }
   }
   // A patch of roof the walls no longer brace sways over and comes down whole (Spec 22 v1.3).
-  if (shook && !metal && b.roofDown < b.cells.length) for (const c of unbracedRoof(b)) loseCell(c, 0, 0, "wall");
+  if (shook && !metal && (b.stories > 1 || b.roofDown < lid)) for (const c of unbracedRoof(b)) loseCell(c, 0, 0, "wall");
   return failed;
 }
 
@@ -581,15 +765,21 @@ function alongCos(b: BlockBuilding, winds: Float64Array, s: number): number {
   return m > 1e-9 ? (x * b.normals[0]!.x + z * b.normals[0]!.z) / m : 0;
 }
 
-type DodState = Pick<BlockBuilding, "di" | "nx" | "bays" | "cells" | "crossWalls" | "frames" | "total" | "lost" | "bayState" | "cellState" | "crossDown" | "roofDown" | "roofLifted">;
+type DodState = Pick<BlockBuilding, "type" | "stories" | "nx" | "nz" | "bays" | "cells" | "crossWalls" | "frames" | "total" | "lost" | "bayState" | "cellState" | "crossDown" | "roofDown" | "roofLifted">;
 
 /** The section (third of the length) a roof column is in. */
 export const sectionOf = (nx: number, ix: number): number => Math.floor((ix * DAMAGE_SECTIONS) / nx);
 
 /** The lost share a rule measures (0–1) over the whole building, or null if it has no such part. */
 function lostShare(b: DodState, of: DamageMeasure): number | null {
-  if (of === "roofDown") return b.roofDown / b.cells.length;
-  if (of === "roofLifted") return b.roofLifted / b.cells.length;
+  if (of === "roofDown") return b.roofDown / (b.nx * b.nz);
+  if (of === "roofLifted") return b.roofLifted / (b.nx * b.nz);
+  if (of === "topWall" || of === "topTwoWalls") {
+    const n = (b.bays.length / b.stories) * Math.min(b.stories, of === "topWall" ? 1 : 2);
+    let k = 0;
+    for (let i = 0; i < n; i++) if (b.bayState[i]! & BAY.wall) k++;
+    return k / n;
+  }
   if (of === "anyWall") return (b.lost.wall + b.lost.endWall) / Math.max(1, b.total.wall + b.total.endWall);
   return b.total[of] ? b.lost[of] / b.total[of] : null;
 }
@@ -602,7 +792,7 @@ function sectionShare(b: DodState, of: DamageMeasure, s: number): number | null 
   if (of === "roofDown" || of === "roofLifted") {
     const bit = of === "roofDown" ? CELL.roof : CELL.lifted;
     b.cells.forEach((c, i) => {
-      if (sectionOf(b.nx, c.ix) !== s) return;
+      if (c.story || sectionOf(b.nx, c.ix) !== s) return;
       n++;
       if (b.cellState[i]! & bit) k++;
     });
@@ -612,10 +802,11 @@ function sectionShare(b: DodState, of: DamageMeasure, s: number): number | null 
       n++;
       k += b.crossDown[i]!;
     });
-  } else if (of === "anyWall" || of === "wall" || of === "endWall") {
+  } else if (of === "anyWall" || of === "wall" || of === "endWall" || of === "topWall" || of === "topTwoWalls") {
     b.bays.forEach((w, i) => {
       if (sectionOf(b.nx, b.cells[w.cell]!.ix) !== s) return;
-      if (of !== "anyWall" && (w.face % 2 === 0 && b.total.endWall > 0) !== (of === "endWall")) return;
+      if ((of === "topWall" && w.story > 0) || (of === "topTwoWalls" && w.story > 1)) return;
+      if ((of === "wall" || of === "endWall") && (w.face % 2 === 0 && b.total.endWall > 0) !== (of === "endWall")) return;
       n++;
       if (b.bayState[i]! & BAY.wall) k++;
     });
@@ -625,6 +816,7 @@ function sectionShare(b: DodState, of: DamageMeasure, s: number): number | null 
 
 /** Does a rule hold? A part the building (or section) doesn't have can't hold the others back. */
 function ruleHolds(b: DodState, rule: DamageRule): boolean {
+  if (rule.minStories && b.stories < rule.minStories) return false;
   const holds = (share: (of: DamageMeasure) => number | null) => {
     let had = false;
     for (const c of rule.all) {
@@ -642,7 +834,7 @@ function ruleHolds(b: DodState, rule: DamageRule): boolean {
 
 /** Degree of damage from what is missing: the highest row of its DI's table with a rule that holds. */
 export function blockDod(b: DodState): number {
-  const rows = DOD_RULES[b.di]!;
+  const rows = DOD_RULES[b.type];
   for (let d = rows.length; d > 0; d--) if (rows[d - 1]!.some((r) => ruleHolds(b, r))) return d;
   return 0;
 }

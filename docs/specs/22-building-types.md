@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.7) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.8) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A) and slice B's homes, apartments, school and churches are
 complete below. The framed buildings' section fixes what fails and how it is rated; its capacities are
 added here before slice C is built.
@@ -257,14 +257,20 @@ the box's height, φ the wind's angle to its long side's normal:
   straps broken.
 - **It rolls** about its leeward pier line (1.07 m off center for a single-wide, 3.2 m for a double-wide)
   when the drag's and the uplift's moments beat the weight's and the straps'. Once off its piers it is loose
-  on the ground, and rolls about its lower edge, D/2 off center, against its weight alone.
+  on the ground, and rolls about its lower edge, D/2 off center, against a share of its weight alone
+  *(v1.8)*: it is moving and has just dropped off its piers, so it holds on with less than all of it (0.8
+  by estimate; 0.75 calibrated, on DI 3's DOD 5). A double-wide, on piers so far apart, always slides first.
+- **A floor left bare** *(v1.8)* on its piers, its walls and roof gone, has the wind under it too: uplift 1.1·q
+  on its windward half and 0.1·q on its leeward one (ASCE 7-10 Fig. 27.4-4, an open flat roof in clear flow).
+  It rolls as a floor alone, with nothing left to shed.
 - **The share of straps that hold, by class:** weak none (untied, or anchors rusted through), standard a
   few (loose or partial), strong most. After the 2005 Evansville tornado 28% of 66 surveyed homes had no ties
   and only 39% had tight ones (Texas Tech, 2006). NIST found shallow anchors reach about 80% of their
   required *working* load before they pull out (NISTIR 5370), hence 11.2 kN.
 - **Rolled, it is one heavy body** (Spec 04) of its real size and what is left of its mass: the wind takes it from there. How it lands decides whether it
   holds together: the energy per kg when it comes down on its side is
-  `e = g·Δh + F_D·(D + H)/(2m)`, Δh the rise of its center over its edge. Past one strength the **roof and
+  `e = g·Δh + F_D·(D + H)/(2m)`, Δh the rise of its center over its edge, F_D the drag on its side or, if
+  that is more, 0.6·q on its plan (a flat plate's 1.2, averaged over a turn *(v1.8)*). Past one strength the **roof and
   walls** break from the floor, past the next the **undercarriage** tears off and past the last the whole unit
   is **wrecked**. Then the body becomes those pieces where it is. In stronger wind it is thrown over again, so
   this is checked every evaluation from 1.2 s after it went (about the time a unit takes to fall over).
@@ -273,7 +279,7 @@ the box's height, φ the wind's angle to its long side's normal:
 | | Single-wide | Double-wide | Source or note |
 |---|---|---|---|
 | Plan (m) | 18–23 × 4.3 | 18–23 × 8.5 | |
-| Weight (Pa of plan) | 950 | 950 | NIST: 857 (14 ft wide, older homes) to 1,200 (newer): 7.4–9.4 t for a single-wide; Canada's CBD-188: 7–9 t |
+| Weight (Pa of plan) | 950 | 950 | weak × 0.9, strong × 1.26 *(v1.8)*: NIST has 857 (14 ft wide, older homes) to 1,200 (newer): 7.4–9.4 t for a single-wide; Canada's CBD-188: 7–9 t |
 | Of which roof / walls (Pa of their area) | 290 / 240 | 290 / 240 | 6 psf / 5 psf; the rest is floor and undercarriage |
 | Floor above ground (m) | 0.9, skirted | 0.9, skirted | |
 | Roof | flat (bowed 1 in 20) | gable, 3:12 | |
@@ -317,7 +323,9 @@ roof beams not tied to them, so the walls here have the lighter reinforcement.
 
 A **nave**, 25–35 × 12–16 m, with 5.5 m brick-faced block walls, a tall window in every side bay and a steep
 truss roof (10:12), its gable end to the street; and a **steeple** in front of it: a 3.6 m square tower of
-three 3.3 m stages with louvers in the top one, and a spire 8 m high on it (1.5 t). The spire is held by its anchorage at
+three 3.3 m stages with louvers in the top one, and a spire 8 m high on it (1.5 t). Its walls stand on
+buttresses, so with the roof off they hold 0.7 of their strength as cantilevers *(v1.8)*, not a plain wall's
+0.4. The spire is held by its anchorage at
 the tower's top against the wind on its side; the tower's stages fail as stories do, from the top.
 
 ### Wood and masonry strengths (slice B)
@@ -326,16 +334,18 @@ Engineering values, Pa of net pressure unless noted; the calibrated ones are in 
 
 | Part | Mobile home | Apartments | School wing / gym | Nave / steeple | Source or note |
 |---|---|---|---|---|---|
+| Trim | 450 | 900 | 900 | 900 | skirting; gutters and edge metal |
 | Covering | 1,500 | 2,000 | 2,900 | 2,000 | shingles, older light metal, membrane |
 | Deck | 1,700 | 2,900 | 2,400 | 2,900 | staples; 8d nails at 150/300 mm; welds or screws |
-| Roof structure, net | 1,000 | 1,700 | 1,700 | 2,400 | straps and staples; hurricane ties; joist seats; anchored trusses |
-| Wall bending M (N·m/m) | 900 | 2,600 | 5,000 / 23,000 | 14,000 / 9,000 | 2×4 studs by their end nails; reinforced block, the gym's for the same pressure at its height |
-| Base strength (share of M) | 0.1 | 0.1 | 0.4 | 0.4 | nailed plate; lapped dowels |
+| Roof structure, net | 1,000 | 1,700 | 1,700 | 1,000 / 2,400 | straps and staples; hurricane ties; joist seats; timber trusses in wall pockets *(v1.8)*, the tower's anchored |
+| Wall bending M (N·m/m) | 900 | 2,600 | 5,000 / 23,000 | 20,000 / 9,000 | studs by their end nails; reinforced block, the gym's for the same pressure at its height; the nave's with a buttress at every bay *(v1.8)* |
+| Base strength (share of M) | 0.1 | 0.1 | 0.4 | 0.7 / 0.4 | nailed plate; lapped dowels; buttresses |
 | Wall weight (Pa) / thickness (m) | 240 / 0.10 | 550 / 0.15 | 2,300 / 0.20, gym 3,400 / 0.30 | 4,000 / 0.30 | ASCE 7 Table C3-1 |
-| Roof dead load / deck and covering (Pa) | 290 / 140 | 600 / 250 | 350 / 200 | 800 / 300 | |
+| Roof dead load / deck and covering (Pa) | 290 / 140 | 600 / 250 | 350 / 200 | 600 / 250, tower 800 / 300 | |
 | Floor dead load (Pa) / nailing (Pa) | – | 1,100 / 1,500 | – | tower stages 1,500 / 2,500 | wood floor with gypsum topping; joists' toe-nails |
 | Brick veneer | – | – | 1,800; 190 kg/m² | – | corrugated ties |
-| Windows | 1,200 | 1,500 | 1,500 | 1,500 | |
+| Windows | 1,200 | 1,500 | 1,500 | 1,000 / 1,500 | leaded panels; louvers |
+| Walls between units or rooms | – | 1,500 | 2,000 | – | held by their ends and the walls across them |
 | Exit doors | – | – | 1,700 | – | |
 
 Veneer, trim and spire carry no internal pressure: veneer −1.4 on a face's end bays and −1.1 between them;
@@ -414,6 +424,31 @@ buildings 900, since few reach their last rows):
 | 21 metal building | 68/67 | 88/89 | 95/95 | 116/117 | 116/118 | 132/138 | 134/143 | 161/155 | |
 | 23 warehouse | 67/68 | 82/83 | 89/88 | 102/103 | 109/114 | 126/124 | 147/158 | | |
 
+Slice B's result (2026-12-22, v1.8; 240 passes, whole buildings), median / expected mph by DOD:
+
+| DI | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3 single-wide | 62/61 | 77/74 | 88/87 | 97/89 | 97/98 | 107/105 | 107/109 | 113/118 | 123/127 | | | |
+| 4 double-wide | 62/61 | 80/76 | 82/78 | 82/83 | 82/88 | 98/93 | 98/94 | 99/97 | 112/113 | 112/114 | 124/127 | 130/134 |
+| 5 apartments | 77/76 | 100/99 | 115/124 | 143/138 | 145/158 | 183/180 | 198/– | | | | | |
+| 15 school | 65/65 | 78/79 | 98/87 | 98/99 | 98/101 | 107/108 | 127/125 | 134/139 | 149/153 | 180/176 | | |
+| C-3 church | 56/56 | 72/71 | 83/90 | 111/115 | 144/140 | 157/168 | 207/196 | | | | | |
+
+How slice B's parts are set, beyond their own rows:
+
+- **Mobile homes.** Most roll before their walls or roof go, so a single-wide's deck, roof and walls keep their
+  engineering strengths; straps, trip share and landing energies set DOD 3 to 9.
+- **School.** Windows keep their engineering strength, as a strip mall's: DOD 3 comes 13% above its expected wind
+  in passes without debris, inside its bounds. The gym rates by rows of its own: its walls make at most DOD 9,
+  never "destroyed", which is about the school's length. Its walls fall because its roof has gone, as a big
+  box's do, so its roof is set at row 9.
+- **Church.** DOD 3 is the steeple's louvers and the nave's deck, DOD 4 the spire.
+- **Apartments' DOD 7** has no wind of its own in the scale; it is only checked to come after DOD 6.
+- **Ratios** of calibrated to engineering strength lie in 0.5–2 for every part. The highest, at or near 2, are
+  the decks of the double-wide, apartments and nave, a double-wide's windows, the steeple's louvers, the
+  apartments' walls and the school's end walls: the scale expects these to last longer than a code-minimum
+  estimate says. The lowest, 0.5, is the nave's covering.
+
 A big box is destroyed 14% below the scale's expected wind (just inside its bounds): nothing holds its
 walls once the roof is off, nor its roof once two sides are down, so the last row follows the roof's
 closely. A strip mall's calibrated roof is now 0.85 of its engineering strength; it had needed 0.5 while
@@ -465,7 +500,14 @@ Slice B's types *(v1.7)*:
   until that tears off), each where it was on the body and moving as it was. Its mass stays the same.
 - **Light rods and compact pieces** stick in wood walls and roofs, by Spec 10's house-wall rule.
 - **A unit that slides** carries what lies on it and pushes what is in its way, as a shifted house does
-  (Spec 04 v2.15).
+  (Spec 04 v2.15). One that rolls leaves nothing standing: what lay on it or against it falls at once *(v1.8)*.
+- **Floors have edges** *(v1.8)*: where the wall or the floor beside one is gone, a long piece can catch on its
+  edge as on a slab's.
+- **After a bounce a long piece's middle stays on its side** *(v1.8)* of the building's other surfaces: a low
+  roof is close enough to the floor, and a tower's walls to each other, for the rebound off one to reach
+  through the next.
+- **A heavy body lying over a roof** goes back to the heavy world when that roof fails, also when other debris
+  lies between them *(v1.8)*.
 
 ### Roughness
 
@@ -493,7 +535,7 @@ houses-only town (BLDG-15). What keeps it there:
 - The houses-only town takes no new code path in the physics loop.
 - *(v1.7)* Slice B: a mobile home adds one force balance per evaluation it is awake for, an apartment building
   only more bays and cells of the same kind. The town gains about 150 buildings and loses about 260 houses. The
-  first apartment complexes are measured before the rest go in.
+  first apartment complexes are measured before the rest go in (Spec 05, decision 9).
 - The roof's bracing is checked only in an evaluation that lost a wall or a roof cell (one pass over
   the cells); what bodies touch, once per body let go near one of these buildings *(v1.3)*.
 
@@ -540,8 +582,8 @@ its unit and source.
   tables match this spec's.
 - **BLDG-09** *(validation)*: In isolated passes at the type's mixed-town sites, standard buildings
   reach each DOD at a median 10 m open-terrain peak within ±10% of the DI's expected value, and
-  always inside its lower–upper bounds. (Big box DOD 7 and strip mall DOD 3: inside the bounds only; see
-  Calibration.)
+  always inside its lower–upper bounds. (Big box DOD 7, and strip mall and school DOD 3: inside the bounds only; apartments DOD 7, which the scale gives no
+  wind: after DOD 6; see Calibration.)
 - **BLDG-10**: Weak buildings reach every structural DOD at a lower median wind than standard ones,
   and strong ones at a higher; the survey speed is the DOD's lower bound, expected value or upper
   bound by class, except that a strong store's broken glass gets the expected value *(v1.4)*.
@@ -642,8 +684,8 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
     contents, foundation shift and swept slab, which blocks don't have, and the DI 2 survey as it is.
 11. **Straps by share that holds** *(v1.7)*, not by a class factor on speed. The force balance alone puts an
     untied single-wide's slide at about 24 m/s at its own height, and its roll once loose at about 14% more
-    wind than a loosely tied one's slide; the scale's step from DOD 3 to 5 is 13%. The only thing left to fit
-    is how many straps hold, which the damage surveys also report.
+    wind than a loosely tied one's slide; the scale's step from DOD 3 to 5 is 13%. What is left to fit is
+    how many straps hold, which the damage surveys also report, and how firmly a loose unit sits *(v1.8)*.
 12. **Breaking up by landing energy, in the core** *(v1.7)*. The rigid-body worlds could tell how hard a unit
     hit, but the rating must not depend on them: calibration runs without them. The body still flies and lands
     by its own physics.
@@ -651,9 +693,15 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
     would count a school three times in the tally.
 14. **School windows at the expected value** *(v1.7)*, by the user's decision for stores (decision 8): debris
     breaks them.
+15. **A gym never rates a school "destroyed"** *(v1.8)*. It falls at one wind once its roof goes, so with the
+    wings' rule it alone would put a school whose classrooms stand on the scale's last row.
 
 ## Changelog
 
+- v1.8 (2026-12-22): slice B as built, except two-story homes. Calibrated strengths and results; a loose unit's
+  trip share, a bare floor's uplift and tumbling drag, weight by class; the church's timber trusses and
+  buttresses; the gym's own rating rows (decision 15); floors with edges, rebounds that stop at the next
+  surface, and what lies on other debris over a roof. Approved.
 - v1.7 (2026-12-22): slice B: stories, floors and gables; buildings of several blocks; mobile homes, two-story
   homes, apartments, the elementary school and churches, with their strengths and DOD rules (BLDG-25, BLDG-26,
   decisions 10–14). Approved.

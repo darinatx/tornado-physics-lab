@@ -306,8 +306,9 @@ ${StreetLayer.glslHead}`,
   float slab = m.g;
   float lot = 0.0;
   if (streetOn > 0.5) {
-    street = streetSurface(wxz, wpx);
-    lot = pavedLot(wxz, wpx);
+    vec2 ground = pavedLot(wxz, wpx);
+    lot = ground.x;
+    street = streetSurface(wxz, wpx, ground.y);
     if (lot > 0.0) paint = stallPaint(wxz, wpx);
     slab = max(slab, lot);
   }

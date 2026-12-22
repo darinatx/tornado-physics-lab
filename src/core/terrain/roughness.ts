@@ -7,7 +7,7 @@ import { TERRAIN } from "../../config/terrain";
 import type { CoverKind } from "../../config/terrain";
 import { TERRAIN_BETA } from "../../config/wind";
 import type { TerrainClass } from "../wind/types";
-import { pavedShare, surfaceAt } from "./paving";
+import { onLot, pavedShare, surfaceAt } from "./paving";
 import type { Paving } from "./paving";
 
 /**
@@ -279,7 +279,7 @@ export interface GroundCover {
 }
 
 export function coverAt(c: GroundCover, x: number, z: number): CoverKind {
-  return c.paving && surfaceAt(c.paving, x, z) ? "pavement" : groundAt(c, x, z);
+  return c.paving && (surfaceAt(c.paving, x, z) || onLot(c.paving, x, z)) ? "pavement" : groundAt(c, x, z);
 }
 
 /** The cover without the streets and driveways, which are narrower than a grid cell or a mask texel. */

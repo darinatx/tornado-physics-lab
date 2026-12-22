@@ -1,21 +1,24 @@
 import { afterEach, describe, expect, test } from "vitest";
-import { BLOCK_CALIBRATION_DOD, BLOCK_CAPACITY, BLOCK_CP, BLOCK_ENGINEERING, BLOCK_FACTORS, BLOCK_SAMPLE_SPACING, BLOCK_TYPE_IDS, BLOCK_TYPES, DOD_RULES } from "../../src/config/blockTypes";
+import { BLOCK_CALIBRATION_DOD, BLOCK_CAPACITY, BLOCK_CP, BLOCK_ENGINEERING, BLOCK_FACTORS, BLOCK_SAMPLE_SPACING, BLOCK_TYPE_IDS, BLOCK_TYPES, BUILDING_KINDS, DOD_RULES, roofCps, UNIT } from "../../src/config/blockTypes";
 import type { BlockCapacities, BlockPart, BlockTypeId } from "../../src/config/blockTypes";
 import { CP, CPI } from "../../src/config/buildings";
 import { DAMAGE_INDICATORS } from "../../src/config/damageIndicators";
 import type { DiId } from "../../src/config/damageIndicators";
-import { bayPart, BLOCK_CALM, blockDod, blockScreen, createBlockBuilding, updateBlockBuilding } from "../../src/core/blocks/damage";
-import { bayCounts, blockColumns, blockToWorld, randomBlockSpec, unbracedRoof, worldToBlock } from "../../src/core/blocks/layout";
+import { bayPart, BLOCK_CALM, blockDod, blockScreen, createBlockBuilding, createBlocks, rateBuilding, updateBlockBuilding } from "../../src/core/blocks/damage";
+import { bayCounts, blockColumns, blockToWorld, buildingSpecs, randomBlockSpec, unbracedRoof, worldToBlock } from "../../src/core/blocks/layout";
 import { bayCapacity, frameCapacity, frameLoad, pFree, pTop, roofUplift, roomCpi, roomOpenings } from "../../src/core/blocks/loads";
 import { blockRamp, uniformWind } from "../../src/core/blocks/passes";
-import { equivalentHouseDod, surveyMph } from "../../src/core/blocks/rating";
-import { BAY, CELL } from "../../src/core/blocks/types";
+import { blockReport, buildingLosses, equivalentHouseDod, surveyMph } from "../../src/core/blocks/rating";
+import { BAY, BAY_GONE, CELL, CELL_GONE } from "../../src/core/blocks/types";
 import type { BlockBuilding, BlockFailure } from "../../src/core/blocks/types";
 import { rowEstimate } from "../../src/core/damage/building";
 import { faceCp } from "../../src/core/damage/loads";
 import { efRating, mphToMs } from "../../src/core/wind/efScale";
 import { createRng } from "../../src/sim/rng";
 
+/** The types whose parts all stay in place: a mobile home may leave its site whole. */
+const FIXED = BLOCK_TYPE_IDS.filter((t) => !BLOCK_TYPES[t].unit);
+const GLASS_SIDES = (type: BlockTypeId) => BLOCK_TYPES[type].glassFaces ?? [3];
 const make = (type: BlockTypeId, seed = 1, caps?: BlockCapacities, yaw = 0, cls: "weak" | "standard" | "strong" = "standard") =>
   createBlockBuilding(randomBlockSpec(type, 0, createRng(seed), 0, 0, yaw, cls), caps);
 const each = (f: (t: BlockTypeId, seed: number) => void, n = 6) => BLOCK_TYPE_IDS.forEach((t) => Array.from({ length: n }, (_, i) => f(t, i + 1)));
@@ -38,9 +41,14 @@ describe("Spec 22 — building types", () => {
       expect(b.cells).toEqual(a.cells);
       expect(b.capRoof).toEqual(a.capRoof);
       const { nx, nz } = bayCounts(a);
-      expect(a.cells.length).toBe(nx * nz);
-      for (let f = 0; f < 4; f++) {
-        const w = a.bays.filter((x) => x.face === f);
+      expect(a.stories).toBeGreaterThanOrEqual(t.stories?.[0] ?? 1);
+      expect(a.stories).toBeLessThanOrEqual(t.stories?.[1] ?? 1);
+      expect(a.cells.length).toBe(a.stories * nx * nz);
+      // Stories are numbered from the top; each has its own ring of walls and its lid over them.
+      for (let story = 0; story < a.stories; story++) for (let f = 0; f < 4; f++) {
+        const w = a.bays.filter((x) => x.face === f && x.story === story);
+        for (const x of w) expect(x.y0).toBeCloseTo(a.floorY + (a.stories - 1 - story) * t.height, 9);
+        for (const c of a.cells.filter((x) => x.story === story)) expect(c.y).toBeCloseTo(a.floorY + (a.stories - story) * t.height, 9);
         expect(w.length).toBe(f % 2 ? nx : nz);
         const L = f % 2 ? a.width : a.depth;
         w.forEach((x, i) => expect(x.u - x.len / 2).toBeCloseTo(-L / 2 + i * x.len, 9));
@@ -49,20 +57,31 @@ describe("Spec 22 — building types", () => {
       // each bay backs onto the cell right behind it
       for (const w of a.bays) {
         const c = a.cells[w.cell]!;
+        expect(c.story).toBe(w.story);
         const [edge, along] = w.face % 2 ? [c.iz === (w.face === 1 ? nz - 1 : 0), c.x * (w.face === 3 ? 1 : -1)] : [c.ix === (w.face === 0 ? nx - 1 : 0), c.z * (w.face === 0 ? 1 : -1)];
         expect(edge).toBe(true);
         expect(along).toBeCloseTo(w.u, 9);
       }
-      const front = a.bays.filter((w) => w.face === 3);
-      expect(front.filter((w) => w.glass).length).toBe(t.glassEvery ? front.filter((_, k) => k % t.glassEvery === (t.glassEvery > 1 ? 1 : 0)).length : 0);
+      const ground = a.bays.filter((w) => w.story === a.stories - 1);
+      const front = ground.filter((w) => w.face === 3);
+      for (let f = 0; f < 4; f++)
+        for (let story = 0; story < a.stories; story++) {
+          const side = a.bays.filter((w) => w.face === f && w.story === story);
+          const glazed = t.glassEvery > 0 && GLASS_SIDES(type).includes(f) && (!t.glassTop || story === 0);
+          expect(side.map((w) => w.glass)).toEqual(side.map((w, k) => glazed && !w.door && k % t.glassEvery === (t.glassEvery > 1 ? 1 : 0)));
+        }
       const doors = a.bays.filter((w) => w.door);
       if (t.doors) {
-        expect(doors.every((w) => w.face === t.doors!.face)).toBe(true);
+        expect(doors.every((w) => w.face === t.doors!.face && w.story === a.stories - 1)).toBe(true);
         expect(doors.length).toBe(t.doors.count ?? Math.ceil((nx - 1) / t.doors.every!));
       } else expect(doors.length).toBe(0);
       expect(a.total.parapet).toBe(t.parapet > 0 ? a.bays.length : 0);
-      expect(a.total.canopy).toBe(t.canopy > 0 ? front.length : 0);
-      expect(a.crossWalls.length).toBe(a.rooms - 1);
+      expect(a.total.canopy).toBe(t.canopy > 0 ? (t.canopyBays ?? front.length) : 0);
+      expect(a.total.veneer).toBe(t.veneerWeight ? a.bays.length : 0);
+      expect(a.total.floor).toBe((a.stories - 1) * nx * nz);
+      expect(a.total.spire).toBe(t.spire ? 1 : 0);
+      expect(a.crossWalls.length).toBe(a.rooms - a.stories);
+      expect(a.rise).toBeCloseTo(((t.pitch ?? 0) * a.depth) / 2, 9);
       expect(a.total.hvac).toBe(t.hvacPer === "shop" ? a.rooms : t.hvacPer ? Math.max(1, Math.round((a.width * a.depth) / t.hvacPer)) : 0);
       expect(a.frames.length).toBe(t.family === "metal" ? nx + 1 : 0);
     });
@@ -72,7 +91,7 @@ describe("Spec 22 — building types", () => {
     // Zones: 4 corners, the rest of the rim, the field.
     each((type, seed) => {
       const b = make(type, seed, undefined, 0.4);
-      const zones = [0, 1, 2].map((z) => b.cells.filter((c) => c.zone === z).length);
+      const zones = [0, 1, 2].map((z) => b.cells.filter((c) => c.zone === z && c.story === 0).length);
       expect(zones).toEqual([4, 2 * (b.nx + b.nz) - 8, (b.nx - 2) * (b.nz - 2)]);
       // samples: no farther than the spacing in plan, at roof height
       const at = (s: number) => worldToBlock(b, b.samples[s * 3]!, b.samples[s * 3 + 1]!, b.samples[s * 3 + 2]!);
@@ -100,6 +119,10 @@ describe("Spec 22 — building types", () => {
       }
       expect(recs.length).toBeGreaterThan(b.bays.length / 2);
     }
+    // A gable's roof has two slopes and coefficients of its own, by its pitch (ASCE 7-10 Fig. 30.4-2B, C).
+    expect(roofCps(BLOCK_TYPES.warehouse)).toBe(BLOCK_CP);
+    expect(roofCps(BLOCK_TYPES.apartments).cover).toEqual([-2.6, -1.7, -0.9]);
+    expect(roofCps(BLOCK_TYPES.churchNave).roof).toEqual([-1.0, -1.0, -0.8]);
     // roofs: a closed building's first loss in each zone
     const q = 0.5 * 1.2 * 40 * 40;
     const t = BLOCK_TYPES.warehouse;
@@ -158,8 +181,10 @@ describe("Spec 22 — building types", () => {
 
   test("BLDG-05: what falls with what", () => {
     each((type, seed) => {
+      // (A mobile home here is chained down, so that it comes apart where it is.)
       const b = make(type, seed, undefined, 0.2);
-      blockRamp(b, seed, 60, 190);
+      if (BLOCK_TYPES[type].unit) Object.assign(b, { capTies: 1e9 });
+      blockRamp(b, seed, 60, 230);
       const count = { ...b.lost };
       expect(b.roofDown).toBeGreaterThan(0);
       b.cells.forEach((c, i) => {
@@ -167,9 +192,10 @@ describe("Spec 22 — building types", () => {
         if (st & CELL.roof) expect(st & (CELL.deck | CELL.cover | CELL.hvac)).toBe(CELL.deck | CELL.cover | CELL.hvac);
         if (c.bearsOn.some((w) => b.bayState[w]! & BAY.wall)) expect(st & CELL.roof).toBe(CELL.roof);
       });
-      b.bays.forEach((_, i) => b.bayState[i]! & BAY.wall && expect(b.bayState[i]).toBe(63));
+      b.bays.forEach((_, i) => b.bayState[i]! & BAY.wall && expect(b.bayState[i]).toBe(BAY_GONE));
       // the running counts match the state
-      expect(b.cells.filter((_, i) => b.cellState[i]! & CELL.roof).length).toBe(b.roofDown);
+      expect(b.cells.filter((c, i) => c.story === 0 && b.cellState[i]! & CELL.roof).length).toBe(b.roofDown);
+      expect(b.cells.filter((c, i) => c.story > 0 && b.cellState[i]! & CELL.roof).length).toBe(count.floor);
       expect(count.glass).toBe(b.bays.filter((w, i) => w.glass && b.bayState[i]! & BAY.glass).length);
       expect(count.door).toBe(b.bays.filter((w, i) => w.door && b.bayState[i]! & BAY.door).length);
       if (b.total.hvac) expect(count.hvac).toBe(b.cells.filter((c, i) => c.hvac && b.cellState[i]! & CELL.hvac).length);
@@ -234,7 +260,7 @@ describe("Spec 22 — building types", () => {
 
   test("BLDG-08: DODs follow the rule tables; damage tables match the spec", () => {
     each((type, seed) => {
-      const rules = DOD_RULES[BLOCK_TYPES[type].di]!;
+      const rules = DOD_RULES[type];
       expect(rules.length).toBe(DAMAGE_INDICATORS[BLOCK_TYPES[type].di].rows.length);
       const rng = createRng(seed);
       // random states against a direct reading of the table
@@ -243,11 +269,12 @@ describe("Spec 22 — building types", () => {
         const p = rng();
         const hit = () => rng() < p * p;
         st.bays.forEach((w, i) => {
-          if (hit()) (st.bayState[i] = 63);
-          else st.bayState[i] = (w.glass && hit() ? BAY.glass : 0) | (w.door && hit() ? BAY.door : 0) | (hit() ? BAY.trim : 0) | (hit() ? BAY.parapet : 0) | (w.canopy && hit() ? BAY.canopy : 0);
+          if (hit()) (st.bayState[i] = BAY_GONE);
+          else st.bayState[i] = (hit() ? BAY.veneer : 0) | (w.glass && hit() ? BAY.glass : 0) | (w.door && hit() ? BAY.door : 0) | (hit() ? BAY.trim : 0) | (hit() ? BAY.parapet : 0) | (w.canopy && hit() ? BAY.canopy : 0);
         });
-        st.cells.forEach((_, i) => (st.cellState[i] = hit() ? 15 | (rng() < 0.7 ? CELL.lifted : 0) : hit() ? CELL.deck | CELL.cover : hit() ? CELL.cover : 0));
+        st.cells.forEach((_, i) => (st.cellState[i] = hit() ? (CELL_GONE & ~CELL.lifted) | (rng() < 0.7 ? CELL.lifted : 0) : hit() ? CELL.deck | CELL.cover : hit() ? CELL.cover : 0));
         st.crossWalls.forEach((_, i) => (st.crossDown[i] = hit() ? 1 : 0));
+        for (const part of ["slide", "roll", "shell", "chassis", "wreck", "spire"] as const) if (st.total[part]) st.lost[part] = hit() ? 1 : 0;
         const third = (ix: number) => Math.floor((3 * ix) / st.nx);
         const wall = (i: number) => (st.bayState[i]! & BAY.wall ? 1 : 0);
         const end = (w: { face: number }) => w.face % 2 === 0 && st.total.endWall > 0;
@@ -255,20 +282,22 @@ describe("Spec 22 — building types", () => {
         const items = (of: string, s: number | null): number[] => {
           const inS = (ix: number) => s === null || third(ix) === s;
           const col = (w: { cell: number }) => st.cells[w.cell]!.ix;
+          if (of === "topWall" || of === "topTwoWalls") return st.bays.flatMap((w, i) => (inS(col(w)) && w.story < (of === "topWall" ? 1 : 2) ? [wall(i)] : []));
+          if (["slide", "roll", "shell", "chassis", "wreck", "spire"].includes(of)) return st.total[of as BlockPart] ? [st.lost[of as BlockPart]] : [];
           if (of === "anyWall" || of === "wall" || of === "endWall")
             return st.bays.flatMap((w, i) => (st.total.wall && inS(col(w)) && (of === "anyWall" || end(w) === (of === "endWall")) ? [wall(i)] : []));
           if (of === "crossWall") return st.crossWalls.flatMap((w, i) => (inS(w.left) && inS(w.right) ? [st.crossDown[i]!] : []));
           const bit = { roofDown: CELL.roof, roofLifted: CELL.lifted, cover: CELL.cover, deck: CELL.deck, hvac: CELL.hvac }[of];
-          if (bit) return st.cells.flatMap((c, i) => (inS(c.ix) && (of !== "hvac" || c.hvac) && (of !== "cover" || st.total.cover) ? [st.cellState[i]! & bit ? 1 : 0] : []));
-          const b2 = { glass: BAY.glass, door: BAY.door, trim: BAY.trim, parapet: BAY.parapet, canopy: BAY.canopy }[of];
-          return b2 ? st.bays.flatMap((w, i) => ((of === "glass" ? w.glass : of === "door" ? w.door : of === "canopy" ? w.canopy : of !== "parapet" || st.total.parapet) ? [st.bayState[i]! & b2 ? 1 : 0] : [])) : [];
+          if (bit) return st.cells.flatMap((c, i) => (c.story === 0 && inS(c.ix) && (of !== "hvac" || c.hvac) && (of !== "cover" || st.total.cover) ? [st.cellState[i]! & bit ? 1 : 0] : []));
+          const b2 = { glass: BAY.glass, door: BAY.door, trim: BAY.trim, parapet: BAY.parapet, canopy: BAY.canopy, veneer: BAY.veneer }[of];
+          return b2 ? st.bays.flatMap((w, i) => ((of === "glass" ? w.glass : of === "door" ? w.door : of === "canopy" ? w.canopy : of === "veneer" ? st.total.veneer : of !== "parapet" || st.total.parapet) ? [st.bayState[i]! & b2 ? 1 : 0] : [])) : [];
         };
-        for (const part of ["trim", "cover", "glass", "door", "deck", "parapet", "canopy", "hvac", "wall", "endWall", "crossWall"] as const) st.lost[part] = items(part, null).reduce((x, y) => x + y, 0);
+        for (const part of ["trim", "cover", "glass", "door", "deck", "parapet", "canopy", "veneer", "hvac", "wall", "endWall", "crossWall"] as const) st.lost[part] = items(part, null).reduce((x, y) => x + y, 0);
         st.roofDown = items("roofDown", null).reduce((x, y) => x + y, 0);
         st.roofLifted = items("roofLifted", null).reduce((x, y) => x + y, 0);
         let want = 0;
         rules.forEach((rows, d) => {
-          const holds = rows.some((r) =>
+          const holds = rows.some((r) => st.stories >= (r.minStories ?? 1) &&
             (r.section ? [0, 1, 2] : [null]).some((s) => {
               const parts = r.all.map((c) => ({ c, of: items(c.of, s) })).filter((x) => x.of.length);
               return parts.length > 0 && parts.every(({ c, of }) => {
@@ -304,6 +333,10 @@ describe("Spec 22 — building types", () => {
     expect(row(23, 6)).toEqual([124, 102, 144]);
     expect(row(19, 10)).toEqual([228, 190, 290]);
     expect(row("C-3", 4)).toEqual([115, 93, 137]);
+    expect(row(3, 5)).toEqual([98, 84, 114]);
+    expect(row(4, 12)).toEqual([134, 119, 154]);
+    expect(row(5, 5)).toEqual([158, 138, 184]);
+    expect(row(15, 10)).toEqual([176, 152, 203]);
     for (const di of Object.values(DAMAGE_INDICATORS))
       di.rows.forEach((r, i) => {
         expect(r.dod).toBe(i + 1);
@@ -316,10 +349,12 @@ describe("Spec 22 — building types", () => {
   test("BLDG-10: weak buildings go sooner, strong ones later; survey speeds by class", () => {
     for (const type of BLOCK_TYPE_IDS) {
       const di = BLOCK_TYPES[type].di;
-      const structural = [...new Set(Object.values(BLOCK_CALIBRATION_DOD[type]))].filter((d) => d > 3);
+      const structural = [...new Set(Object.values(BLOCK_CALIBRATION_DOD[type]))].filter((d) => d > (BLOCK_TYPES[type].unit ? 2 : 3));
       const med = (cls: "weak" | "standard" | "strong") => {
         const runs = Array.from({ length: 41 }, (_, i) => blockRamp(make(type, i + 1, undefined, 0, cls), i, 40, 220));
-        return structural.map((d) => median(runs.map((r) => r[d]!)));
+        // The mean: a church's roof goes at one speed or another by when its windows break, and a
+        // median jumps between the two.
+        return structural.map((d) => runs.reduce((m, r) => m + Math.min(r[d]!, 220), 0) / runs.length);
       };
       const [w, s, g] = [med("weak"), med("standard"), med("strong")];
       structural.forEach((_, i) => {
@@ -332,18 +367,19 @@ describe("Spec 22 — building types", () => {
     }
   });
 
-  test("BLDG-10: a strong store's broken glass is rated at the expected value (v1.4)", () => {
-    const stores = [10, 11] as const;
-    for (const di of stores) {
-      const r = DAMAGE_INDICATORS[di].rows[2]!;
+  test("BLDG-10: a strong building's broken glass is rated at the expected value (v1.4, v1.7)", () => {
+    // Stores, both kinds of school, and a double-wide's.
+    const glazed: readonly (readonly [DiId, number])[] = [[4, 4], [10, 3], [11, 3], [15, 3], [16, 3]];
+    for (const [di, d] of glazed) {
+      const r = DAMAGE_INDICATORS[di].rows[d - 1]!;
       expect(r.text).toMatch(/^Broken/);
-      expect([surveyMph(di, 3, "weak"), surveyMph(di, 3, "standard"), surveyMph(di, 3, "strong")]).toEqual([r.lower, r.expected, r.expected]);
+      expect([surveyMph(di, d, "weak"), surveyMph(di, d, "standard"), surveyMph(di, d, "strong")]).toEqual([r.lower, r.expected, r.expected]);
       expect(rowEstimate(r, "strong").basis).toContain("debris");
       expect(rowEstimate(r, "strong").high).toBe(efRating(mphToMs(r.upper)));
     }
-    // Only glass rows: a store's roof and walls still say how well it was built.
-    for (const di of [2, ...stores] as const)
-      for (const r of DAMAGE_INDICATORS[di].rows) expect(surveyMph(di, r.dod, "strong")).toBe(r.dod === 3 ? r.expected : r.upper);
+    // Only glass rows: a roof and walls still say how well a building was built.
+    for (const [di, d] of [[2, 3], ...glazed] as const)
+      for (const r of DAMAGE_INDICATORS[di].rows) expect(surveyMph(di, r.dod, "strong")).toBe(r.dod === d ? r.expected : r.upper);
   });
 
   test("BLDG-11: the calm screen changes nothing", () => {
@@ -410,7 +446,7 @@ describe("Spec 22 — building types", () => {
   });
 
   test("BLDG-22: no roof stands on nothing: three wall lines or more hold every patch, or it comes down", () => {
-    const types = BLOCK_TYPE_IDS.filter((t) => BLOCK_TYPES[t].family === "box");
+    const types = FIXED.filter((t) => BLOCK_TYPES[t].family === "box");
     /** Worked out apart from the model: the standing patches and the wall lines each still has. */
     const loose = (b: BlockBuilding): number => {
       const up = new Set(b.cells.flatMap((_, i) => (b.cellState[i]! & CELL.roof ? [] : [i])));
@@ -425,7 +461,7 @@ describe("Spec 22 — building types", () => {
           todo.push(...b.cells[c]!.neighbors);
         }
         const lines = [0, 1, 2, 3].filter((f) => b.bays.some((w, i) => w.face === f && !(b.bayState[i]! & BAY.wall) && patch.has(w.cell)));
-        const cross = b.crossWalls.filter((w, i) => !b.crossDown[i] && [...patch].some((c) => b.cells[c]!.ix === w.left || b.cells[c]!.ix === w.right)).length;
+        const cross = b.crossWalls.filter((w, i) => !b.crossDown[i] && [...patch].some((c) => b.cells[c]!.story === w.story && (b.cells[c]!.ix === w.left || b.cells[c]!.ix === w.right))).length;
         const x = lines.filter((f) => f % 2 === 1).length;
         const z = lines.filter((f) => f % 2 === 0).length + cross;
         if (!x || !z || x + z < 3) n += patch.size;
@@ -443,9 +479,9 @@ describe("Spec 22 — building types", () => {
           if (updateBlockBuilding(b, uniformWind(b, mphToMs(mph), seed * 0.53, w), 0, 10, mph, (r) => recs.push(r))) {
             expect(loose(b), `${type} ${seed} at ${mph} mph`).toBe(0);
             expect(unbracedRoof(b)).toEqual([]);
-            if (b.roofDown > 0 && b.roofDown < b.cells.length) partly++;
+            if (b.roofDown > 0 && b.roofDown < b.nx * b.nz) partly++;
             // joists from wall to wall: a line of cells goes whole
-            if (!BLOCK_TYPES[type].columns)
+            if (!BLOCK_TYPES[type].columns && !BLOCK_TYPES[type].innerWalls)
               for (let ix = 0; ix < b.nx; ix++) expect(new Set(b.cells.flatMap((c, i) => (c.ix === ix ? [b.cellState[i]! & CELL.roof] : []))).size).toBe(1);
           }
         }
@@ -458,7 +494,7 @@ describe("Spec 22 — building types", () => {
 
     // Taken wall by wall: a big box holds with three sides, and comes down, units and all, with two.
     const b = make("bigBox", 3);
-    const side = (f: number) => b.bays.forEach((w, i) => w.face === f && (b.bayState[i] = 63));
+    const side = (f: number) => b.bays.forEach((w, i) => w.face === f && (b.bayState[i] = BAY_GONE));
     side(0);
     expect(unbracedRoof(b)).toEqual([]);
     side(1);
@@ -469,6 +505,173 @@ describe("Spec 22 — building types", () => {
     expect(blockColumns(h).length).toBe((h.nx + 1) * (h.nz - 1));
     for (const type of ["stripMall", "metalBuilding"] as const) expect(blockColumns(make(type))).toEqual([]);
     for (const c of blockColumns(h)) expect(c.cells.length).toBe(Math.abs(c.x) > h.width / 2 - 1e-6 ? 2 : 4);
+  });
+
+  describe("BLDG-17", () => {
+    const UNITS = ["singleWide", "doubleWide"] as const;
+    const S = Math.SQRT1_2;
+    /** By hand, from Spec 22's formulas: the velocity pressures (Pa) at which a whole unit slides, rolls off
+     *  its piers, and rolls once it is off them; `phi`: the wind's angle to its long side's normal. */
+    const byHand = (b: BlockBuilding, phi: number) => {
+      const L = b.width;
+      const D = b.depth;
+      const H = 2.6;
+      const W = 950 * { weak: 0.9, standard: 1, strong: 1.26 }[b.cls] * L * D;
+      const T = b.capTies;
+      const c = Math.abs(Math.cos(phi));
+      const drag = 1.3 * H * (L * c + D * Math.abs(Math.sin(phi)));
+      const lift = 0.8 * L * D;
+      const a = BLOCK_TYPES[b.type].unit!.pierLine;
+      const over = (arm: number) => (1.3 * H * L * c * H) / 2 + ((L * D) / 2) * (0.9 * (arm + D / 4) + 0.7 * (arm - D / 4));
+      return {
+        slide: (0.4 * (W + T * S) + T * S) / (drag + 0.4 * lift),
+        roll: ((W + 2 * T * S) * a) / over(a),
+        loose: (W * (D / 2) * b.capTrip) / over(D / 2),
+      };
+    };
+    /** Its walls and roof hold: what it does as one body, in a steady wind of `q` Pa. */
+    const at = (b: BlockBuilding, q: number, phi: number) => {
+      const got: string[] = [];
+      updateBlockBuilding(b, uniformWind(b, Math.sqrt((2 * q) / 1.2), Math.PI / 2 + phi), 0, 10, 0, (r) => !r.with && got.push(r.part));
+      return got;
+    };
+    const unit = (type: (typeof UNITS)[number], cls: "weak" | "standard" | "strong", seed = 1) => {
+      const c = BLOCK_CAPACITY[type];
+      return make(type, seed, only(type, { ties: c.ties, trip: c.trip }), 0, cls);
+    };
+
+    test("BLDG-17: a unit slides exactly when drag beats friction and straps", () => {
+      for (const type of UNITS)
+        for (const cls of ["weak", "standard", "strong"] as const)
+          for (const phi of [0, 0.5, 1.2, Math.PI / 2, 2.6]) {
+            const q = byHand(unit(type, cls), phi).slide;
+            const b = unit(type, cls);
+            expect(at(b, q * 0.999, phi), `${type} ${cls} ${phi}`).toEqual([]);
+            expect(b.shift).toBeNull();
+            expect(at(b, q * 1.001, phi)[0], `${type} ${cls} ${phi}`).toBe("slide");
+            // …a step downwind.
+            expect(Math.hypot(b.shift!.x, b.shift!.z)).toBeCloseTo(UNIT.slide, 9);
+            expect(Math.atan2(b.shift!.z, b.shift!.x)).toBeCloseTo(Math.atan2(Math.sin(Math.PI / 2 + phi), Math.cos(Math.PI / 2 + phi)), 9);
+          }
+    });
+
+    test("BLDG-17: it rolls exactly when the overturning moment beats weight and straps", () => {
+      for (const type of UNITS)
+        for (const phi of [0, 0.5, 1]) {
+          // Strapped so well that it can't slide first: over about its leeward piers. (A double-wide's stand
+          // so far apart that it always slides first.)
+          const b = unit(type, "standard");
+          Object.assign(b, { capTies: 60_000 * b.width });
+          const q = byHand(b, phi);
+          if (type === "singleWide") {
+            expect(q.roll).toBeLessThan(q.slide);
+            expect(at(b, q.roll * 0.999, phi)).toEqual([]);
+            expect(at(b, q.roll * 1.001, phi)).toEqual(["roll"]);
+            expect([b.rolledAt >= 0, b.shift]).toEqual([true, null]);
+          } else expect(q.slide).toBeLessThan(q.roll);
+          // Off its piers already: about its own lower edge, held by its weight alone.
+          const loose = unit(type, "standard");
+          loose.shift = { x: 0, z: 1.2 };
+          const r = byHand(loose, phi).loose;
+          expect(at(loose, r * 0.999, phi)).toEqual([]);
+          expect(at(loose, r * 1.001, phi)).toEqual(["roll"]);
+        }
+    });
+
+    test("BLDG-17: an untied unit goes at a lower wind; tied ones go in the order of their straps", () => {
+      for (const type of UNITS)
+        for (let seed = 1; seed <= 4; seed++) {
+          const goes = [0, 0.3, 0.7, 1].map((share) => {
+            const b = unit(type, "standard", seed);
+            Object.assign(b, { capTies: UNIT.tie * (b.width / UNIT.tieSpacing) * share });
+            return blockRampSlide(b);
+          });
+          for (let i = 1; i < goes.length; i++) expect(goes[i]!).toBeGreaterThan(goes[i - 1]!);
+          // By class: weak ones aren't tied at all.
+          expect([unit(type, "weak", seed).capTies, unit(type, "standard", seed).capTies > 0]).toEqual([0, true]);
+        }
+    });
+    /** The wind (mph) in which it leaves its piers. */
+    const blockRampSlide = (b: BlockBuilding): number => {
+      let mph = Infinity;
+      blockRamp(b, Math.PI / 2, 30, 280, (r) => (r.part === "slide" || r.part === "roll") && (mph = Math.min(mph, r.time)));
+      return mph;
+    };
+  });
+
+  test("BLDG-19: apartments fail from the top story down; no story's walls stand on a fallen story", () => {
+    let floors = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6])
+      for (const yaw of [0, 0.6, 1.2]) {
+        const b = make("apartments", seed, undefined, yaw);
+        const ring = b.bays.length / b.stories;
+        const lid = b.nx * b.nz;
+        const perStory = b.crossWalls.length / b.stories;
+        /** When each story lost its first bearing wall to the wind, and its lid entirely. */
+        const wall = new Array<number>(b.stories).fill(Infinity);
+        const gone = new Array<number>(b.stories).fill(Infinity);
+        for (let mph = 60; mph <= 320; mph += 2) {
+          updateBlockBuilding(b, uniformWind(b, mphToMs(mph), 0), 0, 10, mph, (r) => {
+            if (r.part === "wall" && !r.with) wall[b.bays[r.index]!.story] = Math.min(wall[b.bays[r.index]!.story]!, mph);
+          });
+          for (let s = 0; s < b.stories; s++) {
+            const cells = b.cells.map((c, i) => [c, i] as const).filter(([c]) => c.story === s);
+            if (cells.every(([, i]) => b.cellState[i]! & CELL.roof)) gone[s] = Math.min(gone[s]!, mph);
+          }
+          b.bays.forEach((w, i) => {
+            if (!w.story) return;
+            // Above a wall that is gone, no wall; above a floor that is gone, no wall and no roof.
+            if (b.bayState[i]! & BAY.wall) expect(b.bayState[i - ring]! & BAY.wall, `${seed} ${mph} bay ${i}`).toBeTruthy();
+          });
+          b.cells.forEach((c, i) => {
+            if (!c.story || !(b.cellState[i]! & CELL.roof)) return;
+            expect(b.cellState[i - lid]! & CELL.roof, `${seed} ${mph} cell ${i}`).toBeTruthy();
+            for (let k = (c.story - 1) * ring; k < c.story * ring; k++) if (b.bays[k]!.cell === i - lid) expect(b.bayState[k]! & BAY.wall).toBeTruthy();
+          });
+          b.crossWalls.forEach((w, i) => w.story && b.crossDown[i] && expect(b.crossDown[i - perStory]).toBe(1));
+        }
+        for (let s = 1; s < b.stories; s++) {
+          expect(wall[s]!).toBeGreaterThanOrEqual(wall[s - 1]!);
+          expect(gone[s]!).toBeGreaterThanOrEqual(gone[s - 1]!);
+          // The roof is off, or the story under it down, before a lower floor goes.
+          if (Number.isFinite(gone[s]!)) floors++;
+        }
+      }
+    expect(floors).toBeGreaterThan(5);
+  });
+
+  test("BLDG-25: a building of several blocks has one rating, the highest of its blocks', and one report", () => {
+    for (const kind of ["school", "church"] as const)
+      for (const seed of [1, 2, 3]) {
+        const all = createBlocks(buildingSpecs(kind, 7, createRng(seed), 0, 0, 0.3));
+        const other = createBlocks([randomBlockSpec("stripMall", 99, createRng(1), 500, 0, 0)])[0]!;
+        expect(all.length).toBe(BUILDING_KINDS[kind].length);
+        expect(all.every((b) => b.members!.length === all.length && b.members![0] === all[0])).toBe(true);
+        let split = false;
+        let last = 0;
+        for (let mph = 50; mph <= 230; mph += 5) {
+          for (const b of all) updateBlockBuilding(b, uniformWind(b, mphToMs(mph), 1), 0, 10, mph);
+          const dod = rateBuilding(all);
+          expect(dod).toBe(Math.max(...all.map((b) => b.ownDod)));
+          expect(all.map((b) => b.dod)).toEqual(all.map(() => dod));
+          expect(dod).toBeGreaterThanOrEqual(last);
+          last = dod;
+          split ||= new Set(all.map((b) => b.ownDod)).size > 1;
+          // The inspector tells the same of it wherever it is pointed at.
+          const reports = all.map((b) => blockReport(b));
+          for (const r of reports) expect(r).toEqual(reports[0]);
+          expect(reports[0]!.dod).toBe(dod);
+          expect(reports[0]!.id).toBe(7);
+          // Every block's losses, once.
+          const losses = buildingLosses(all[0]!);
+          const n = (part: BlockPart) => losses.filter((l) => l.loss.part === part).reduce((a, l) => a + l.loss.count, 0);
+          for (const part of Object.keys(all[0]!.lost) as BlockPart[]) expect(n(part), part).toBe(all.reduce((a, b) => a + b.lost[part], 0));
+          for (const l of losses) expect(l.loss.count).toBeLessThanOrEqual(l.total);
+        }
+        expect(split).toBe(true); // its blocks do differ on the way
+        expect(last).toBeGreaterThan(5);
+        expect(other.members).toBeUndefined();
+      }
   });
 
   test("BLDG-20: one color scale: the house DOD with the nearest expected wind", () => {

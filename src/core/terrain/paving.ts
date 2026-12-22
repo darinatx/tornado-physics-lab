@@ -30,9 +30,13 @@ export interface Paving {
    * Painted parking stalls: one field per block, 8 numbers each, index i + j·nx (a superblock's blocks
    * share one). The field's rectangle x0, z0, x1, z1 (m; empty for none); 1 if its rows run along X, 0
    * along Z; where across them its first spine, the line two facing rows share, lies (m; the next every
-   * `STALL_PITCH`); and the gap in the rows on each side of the middle, from and to (m from the middle; 0, 0: none).
+   * `STALL_PITCH`); and the gap in the rows on each side of the middle, from and to (m from the middle; 0, 0:
+   * none; from −1: the middle itself is open).
    */
   readonly stalls: Float32Array;
+  /** A paved lot, court or lane on part of a block (Spec 05 v1.6), one per block at most: x0, z0, x1, z1
+   *  (m; empty for none), index i + j·nx. Whole paved zones are the cover's (Spec 17). */
+  readonly blockLots: Float32Array;
 }
 
 /** From one double row's spine to the next: two stalls and an aisle (m). */
@@ -90,7 +94,17 @@ export function onDrive(p: Paving, x: number, z: number, margin = 0): boolean {
   return Math.abs(off) <= hw + flare + margin;
 }
 
-/** What is paved at (x, z), or null: exactly what is drawn there (REND-35). */
+/** Is (x, z) on a block's own paved lot, or within `margin` m of it? */
+export function onLot(p: Paving, x: number, z: number, margin = 0): boolean {
+  const bi = Math.floor((x - p.x0) / p.blockX);
+  const bj = Math.floor((z - p.z0) / p.blockZ);
+  if (bi < 0 || bj < 0 || bi >= p.nx || bj >= p.nz) return false;
+  const q = 4 * (bi + bj * p.nx);
+  const r = p.blockLots;
+  return r[q + 2]! > r[q]! && x >= r[q]! - margin && x <= r[q + 2]! + margin && z >= r[q + 1]! - margin && z <= r[q + 3]! + margin;
+}
+
+/** What is paved at (x, z) by the streets, or null: exactly what is drawn there (REND-35). */
 export function surfaceAt(p: Paving, x: number, z: number): Surface | null {
   const d = curbDistance(p, x, z);
   if (d <= -STREETS.gutter) return "asphalt";
@@ -116,14 +130,15 @@ export function onStallLine(p: Paving, x: number, z: number): boolean {
   return d <= h || (d <= PARKING.length && nearest(s, PARKING.width) <= h);
 }
 
-/** Is any street, curb or driveway within `margin` m of (x, z)? */
+/** Is any street, curb, driveway or paved lot of a block within `margin` m of (x, z)? */
 export function pavedWithin(p: Paving, x: number, z: number, margin: number): boolean {
-  return curbDistance(p, x, z) <= STREETS.curb + margin || onDrive(p, x, z, margin);
+  return curbDistance(p, x, z) <= STREETS.curb + margin || onDrive(p, x, z, margin) || onLot(p, x, z, margin);
 }
 
 /**
  * The paved share of the square cell around each node of a grid (Spec 17 v1.6): streets with their
- * curbs, crossings and driveways, by area. Left out: the pavement inside rounded corners.
+ * curbs, crossings, driveways and the blocks' own paved lots, by area. Left out: the pavement inside
+ * rounded corners.
  */
 export function pavedShare(p: Paving, g: { cell: number; originX: number; originZ: number; nx: number; nz: number }): Float32Array {
   const out = new Float32Array(g.nx * g.nz);
@@ -160,12 +175,15 @@ export function pavedShare(p: Paving, g: { cell: number; originX: number; origin
     const x = p.x0 + Math.floor(col / p.lots) * p.blockX + p.lotStart + ((col % p.lots) + 0.5) * p.lotWidth + p.drives[4 * k]!;
     const line = p.z0 + Math.ceil(row / 2) * p.blockZ;
     const s = row % 2 ? -1 : 1;
-    const strip = (from: number, to: number, w: number) => add(x - w, Math.min(line + s * from, line + s * to), x + w, Math.max(line + s * from, line + s * to));
+    // (A drive is drawn on its own lot only: a wide one is two lots' halves.)
+    const lx = p.x0 + Math.floor(col / p.lots) * p.blockX + p.lotStart + (col % p.lots) * p.lotWidth;
+    const strip = (from: number, to: number, w: number) => add(Math.max(lx, x - w), Math.min(line + s * from, line + s * to), Math.min(lx + p.lotWidth, x + w), Math.max(line + s * from, line + s * to));
     // The flare as a strip of its mean width.
     const f = STREETS.half + STREETS.flareLength;
     strip(h, f, hw + STREETS.flare / 2);
     strip(f, p.drives[4 * k + 1]!, hw);
   }
+  for (let k = 0; k < p.blockLots.length; k += 4) if (p.blockLots[k + 2]! > p.blockLots[k]!) add(p.blockLots[k]!, p.blockLots[k + 1]!, p.blockLots[k + 2]!, p.blockLots[k + 3]!);
   for (let q = 0; q < out.length; q++) if (out[q]! > 1) out[q] = 1;
   return out;
 }
