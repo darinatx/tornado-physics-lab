@@ -1086,7 +1086,7 @@ describe("Spec 06 v1.28 — what the vortices and the dust show", () => {
     expect(dustFlux(0)).toBe(0);
     expect(dustFlux(ut)).toBe(0);
     expect(dustFlux(ut + 1e-6)).toBeGreaterThan(0);
-    expect(dustFlux(50)).toBeGreaterThanOrEqual(0.5); // the scour onset (Spec 07)
+    expect(dustFlux(50)).toBeGreaterThanOrEqual(0.5); // half its density by 50 m/s
     expect(dustFlux(ut + RC.dustRamp)).toBeCloseTo(1, 12);
     expect(dustFlux(90)).toBe(1);
     for (let u = 0; u < 80; u += 0.5) expect(dustFlux(u + 0.5)).toBeGreaterThanOrEqual(dustFlux(u));

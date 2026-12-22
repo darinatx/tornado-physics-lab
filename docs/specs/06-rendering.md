@@ -377,7 +377,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   F(u) = u·(u² − u_t²) for u > u_t (the saltation flux law), for the wind at 3 m with the
   tornado's translation and the storm's wind (the wind that scours, Spec 07), without the
   suction vortices' (their whirls carry those): 0 under u_t, at least 0.5 wherever that wind
-  reaches the scour onset (50 m/s), 1 from 60 m/s. It is read from a table of that wind at 8
+  reaches 50 m/s, 1 from 60 m/s. It is read from a table of that wind at 8
   radii (0 to 3·R_max) and 12 bearings, to within 0.1 of the rule between them, and stands
   the inflow depth δ high, thinning upward and broken by the debris cloud's billows; it ends
   by 3.2·R_max (the tornado grid's edge).
