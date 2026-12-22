@@ -31,7 +31,7 @@ down in rows, and parked vehicles slide, tip and fly.
 - **Weak tornadoes** (2026-12-22): EF0–EF2 stay at full strength longer by default, so they start outside
   the town and cross it (Spec 07 v1.29, decision 7).
 - **BL-080** (2026-12-22): fix.
-- **BL-032** (2026-12-22): fix next, on this branch.
+- **BL-032**, then **BL-081** (2026-12-22): fix next, on this branch.
 
 ## Specs touched
 
@@ -43,7 +43,7 @@ down in rows, and parked vehicles slide, tip and fly.
 - Two-story homes: [03 — Damage](../specs/03-damage.md) v2.15,
   [09 — Structural mechanics](../specs/09-structure.md) v0.25,
   [10 — Debris impacts](../specs/10-impacts.md) v0.22
-- BL-032: 03 v2.16, [04 — Debris](../specs/04-debris.md) v3.9 (DEB-35, DEB-50), 10 v0.23 (IMP-29), 15 v1.14
+- BL-032: 03 v2.16, [04 — Debris](../specs/04-debris.md) v3.9 (DEB-35, DEB-50), 10 v0.23 (IMP-29), 15 v1.14; BL-081: 15 v1.15 (TREE-08)
 - [13 — Structure lab](../specs/13-structure-lab.md) v1.4 (LAB-22)
 - [06 — Rendering](../specs/06-rendering.md) v1.40 (REND-34, REND-35),
   [15 — Trees](../specs/15-trees.md) v1.12, [17 — Terrain](../specs/17-terrain.md) v1.7 (TERR-29),
@@ -329,7 +329,7 @@ untouched to wrecked.
   detail runs came after the mobile-home fix, the 24 town runs just before it (that town has no mobile homes).
   Six more town seeds (25–30) gave two crossings of another kind, both treetops at houses on their foundations:
   one speared a gable at 29 m/s and stopped 0.5 m inside, one pressed 2.7 cm through a roof for a step. Logged as
-  BL-081.
+  BL-081, fixed next (below).
   Nothing hanging in three violent passes; nothing faster than 150 m/s in three more town passes. In the app, the
   EF4 over the mixed town: a two-story home slid 2 m off its slab in 1.6 s, watched frame by frame.
   *Validation:* IMP-17, IMP-19, HSE-12 and DEB-24 pass.
@@ -339,6 +339,18 @@ untouched to wrecked.
   10.64 ms/step (+2%), detail-core 25.86 vs 24.35 (+6%, its untouched detail section +7%). The saved baseline
   stays. Over budget as before the change: ef4-town's sim, detail-core's sim and detail zone; ef4-town's heavy
   debris (4.59 of 4 ms) reads over for old (4.33) and new alike.
+- *BL-081, treetops through houses on their foundations,* is fixed (Spec 15 v1.15, TREE-08, decision 28). It
+  wasn't tunnelling. A top caught by two surfaces in one step (a slab stops its crown, the wind drives on its
+  butt) spins, and the contact solver lets a stem end through. In seed 30 the top came in through an end wall
+  that was already down, and its butt flicked up through the roof. After each step the stem's nine points are
+  now held on their side of every standing surface, as its hull points already were against slabs.
+  Throwing tops at single buildings in 35–75 m/s winds showed the size of it. Before: 2 of 70,000 at a house,
+  and 16 of 5,500 at the other building types (up to 12 cm), which the seeded passes had not shown. After: 0 of
+  40,000 and 0 of 33,000.
+  *Pass-through after it:* none in seeds 1–30 of the 20 s town pass (cap 3,000), seeds 1–3 of the violent pass over the
+  mobile home park (284 homes, 180 of them slid, mass balanced), or a 12 s detail-zone pass (seed 3).
+  *Cost:* old (9402244) and new side by side: ef4-town 11.44 vs 11.31 ms/step (+1%, minimum of 2
+  pairs; heavy debris +3%), detail-core 26.87 vs 26.81 (0%, one pair). The saved baseline stays.
 
 **Known limits.** BLDG-09's furthest rows: single-wide DOD 4 9% late, school DOD 3 (glass) 13% late (in passes
 without debris), church DOD 3 8% and apartments DOD 5 8% early; all inside their bounds. Apartments' DOD 7 has

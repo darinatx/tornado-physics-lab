@@ -28,6 +28,7 @@ import type { Building } from "../../src/core/damage/types";
 import { solidOf } from "../geometry";
 import { MS_PER_MPH } from "../../src/config/units";
 import { IMPACT } from "../../src/config/impacts";
+import { clipEnvelope } from "../../src/core/impact/envelope";
 import { DebrisField } from "../../src/core/debris/field";
 import type { Piece } from "../../src/core/debris/piece";
 import type { Vec3 } from "../../src/core/math/vec";
@@ -41,7 +42,10 @@ import { lotTrees, TreeStand, townTrees } from "../../src/sim/trees";
 import type { TreeHit } from "../../src/sim/trees";
 import { TREE_POSE_STRIDE } from "../../src/sim/detailZone";
 import type { DetailTree } from "../../src/sim/detailZone";
-import { exactHouse } from "../houseHelpers";
+import { createBlockBuilding } from "../../src/core/blocks/damage";
+import { randomBlockSpec } from "../../src/core/blocks/layout";
+import { throwTop } from "../harness/throwTop";
+import { exactHouse, rec } from "../houseHelpers";
 import { LEAVES } from "../../src/config/trees";
 import { leafMedian, leavesLeftAt } from "../../src/core/trees/leaves";
 
@@ -613,6 +617,64 @@ describe("Spec 15 v1.2 — tree debris", () => {
     // Still on its hinge: its foot hasn't left the root plate.
     expect(Math.hypot(p.pos.x - t.x, p.pos.z - t.z)).toBeLessThan(2 * rootPlate(t) + 0.5);
     heavy.dispose();
+  });
+
+  // Throws that got through before v1.15 (found by throwing 70,000 tops at a house): a stem end
+  // through the roof beside an open end wall, and one through a wall of an undamaged house.
+  const THROWS = [
+    { openEnd: true, pos: {x: 1.1008147964424624, y: 6.811059021525488, z: 21.894425000031532}, q: [0, -0.3682859283532841, -0.2927256089506476, 0.8824268767673795], vel: {x: -6.10825078281814, y: 5.471757260694929, z: -30.144636661364544}, angVel: {x: 1.5946861431002617, y: 2.710504913702607, z: -0.297604076564312}, wind: {u10: 59.93974056094885, dirDeg: 77.30399011867125, w: 10.270188715076074, deficit: 0}, tree: {tree: 0, stemLen: 7.011212958707475, stemDia: 0.16916283580423044, stemMass: 74.84909668844874, crownFrom: 0, crownLen: 7.011212958707475, crownWidth: 7.991505685495213, crownMass: 121.93085246753007, crownCda: 6.421194618481007, pine: false} },
+    { openEnd: false, pos: {x: 29.705632247604104, y: 8.497429001205038, z: -12.481483373986205}, q: [0, -0.2808416807023859, -0.9346012684204899, 0.2182851791741039], vel: {x: -25.538310555809623, y: -2.5304930077088588, z: 17.563708486598706}, angVel: {x: 3.0680397376418114, y: -1.1065467912703753, z: 1.9108778685331345}, wind: {u10: 60.22735173813999, dirDeg: -122.5683263759129, w: 4.9954970623366535, deficit: 0}, tree: {tree: 0, stemLen: 9.146642580847256, stemDia: 0.23502072040728436, stemMass: 188.47662918591942, crownFrom: 0, crownLen: 9.146642580847256, crownWidth: 7.491599457571283, crownMass: 254.3840403499616, crownCda: 7.8529045712081444, pine: false} },
+  ];
+  test.each(THROWS.map((o, i) => [i, o] as const))("TREE-08: a top caught by two surfaces at once doesn't put a stem end through a wall or roof (throw %i)", (_, o) => {
+    const house = exactHouse();
+    if (o.openEnd) house.panels.find((p) => p.face === 0)!.failed = rec("wallPanel");
+    const wind: TornadoState = { ...air(0), tunnel: o.wind };
+    const heavy = new HeavyDebris([house], () => [house], DT);
+    const p = { id: 1, kind: "treeTop", def: { mass: bodyMass(o.tree), area: 1 }, pos: { ...o.pos }, q: [...o.q], vel: { ...o.vel }, angVel: o.angVel, tree: o.tree, restedAt: Infinity, resting: false, grounded: false, rigid: true } as unknown as Piece;
+    heavy.take(p, { id: -1 }, 0);
+    const mon = new PassThroughMonitor([house]);
+    let was = probes(p);
+    let time = 0;
+    let fastest = 0;
+    let near = false;
+    const crossed: string[] = [];
+    for (let k = 0; k < 90; k++) {
+      heavy.step(wind, "open", (time += DT));
+      const now = probes(p);
+      now.forEach((x, i) => {
+        const c = clipEnvelope(house, was[i]!, x);
+        if (c && c.surface.kind !== "opening") crossed.push(`${c.surface.kind} point ${i} step ${k}`);
+        near ||= Math.abs(x.x) < 8 && Math.abs(x.z) < 6.5;
+      });
+      mon.observe(time, now.map((pos, j) => ({ key: `t${j}`, source: "debris", label: "Tree top", pos })));
+      fastest = Math.max(fastest, Math.hypot(p.vel.x, p.vel.y, p.vel.z));
+      was = now;
+    }
+    heavy.dispose();
+    expect(near).toBe(true);
+    expect(crossed).toEqual([]);
+    expect(mon.violations).toEqual([]);
+    // Held, not flung: never faster than the wind on it.
+    expect(fastest).toBeLessThan(o.wind.u10 * 1.3);
+  });
+
+  // Throws (of 1,200 to 1,800 at each type) that put a stem end across a standing part before v1.15.
+  test.each([
+    ["stripMall", [31, 257, 269, 377, 1788]],
+    ["bigBox", [267, 396, 925]],
+    ["warehouse", [8, 157, 396, 412, 784]],
+    ["metalBuilding", [40, 110, 511, 543]],
+    ["singleWide", [557, 621, 1184]],
+    ["apartments", [800]],
+    ["schoolWing", [54, 154, 157, 176, 289, 404]],
+    ["schoolGym", [149, 396, 851]],
+    ["churchNave", [164, 1090]],
+    ["churchSteeple", [1063]],
+  ] as const)("TREE-08: …nor through a standing part of a %s", (type, seeds) => {
+    for (const seed of seeds) {
+      const b = createBlockBuilding({ ...randomBlockSpec(type, 100_000 + seed, createRng(seed), 0, 0, 0) });
+      expect(throwTop(b, seed, air(0)), `throw ${seed}`).toEqual([]);
+    }
   });
 
   test("TREE-12 / TREE-08: a tree falling onto a detailed house is a body in its world: its weight on the roof fails connections the roof holds without it, nothing passes through, and it is laid where it lies when the house freezes", async () => {

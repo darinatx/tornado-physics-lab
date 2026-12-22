@@ -17,14 +17,15 @@ import type { Piece } from "../core/debris/piece";
 import type { Vec3 } from "../core/math/vec";
 import { rigidAero } from "../core/structure/aero";
 import { stepSlide } from "../core/damage/slide";
-import { boxOverlaps, housePartStands, lyingOnSlab, overSlab } from "../core/impact/envelope";
+import { boxOverlaps, clipEnvelope, eaveY, housePartStands, lyingOnSlab, overSlab } from "../core/impact/envelope";
+import type { EnvelopeHit } from "../core/impact/envelope";
 import { IMPACT } from "../config/impacts";
 import { CONTENTS } from "../config/structure";
 import { arrives } from "../core/impact/contact";
 import type { BodyPlate } from "../core/structure/aero";
 import type { TornadoState } from "../core/wind/types";
 import { windAt } from "../core/wind/windField";
-import { blockGrid, insideBlock, nearBlock } from "../core/blocks/contact";
+import { blockGrid, clipBlock, insideBlock, nearBlock } from "../core/blocks/contact";
 import type { BlockBuilding } from "../core/blocks/types";
 import { BlockColliders } from "./blockColliders";
 import { buildTownColliders, FIXED_GROUPS } from "./townColliders";
@@ -48,6 +49,7 @@ function hingeExcess(hinge: { at: Vec3; axis: Vec3 }, com: Vec3, F: Vec3, Tq: Ve
 import type { Terrain } from "../core/terrain/roughness";
 
 /** Zero velocity (never mutated). */
+const NONE: readonly never[] = Object.freeze([]);
 const STILL: Vec3 = Object.freeze({ x: 0, y: 0, z: 0 });
 /** Ground extent (m), as the detail zone's. */
 const GROUND_HALF = 10000;
@@ -128,6 +130,17 @@ export function snagDraw(id: number, n: number): number {
   h = Math.imul(h ^ (h >>> 15), 0x735a2d97) >>> 0;
   h = (h ^ (h >>> 15)) >>> 0;
   return (h + 1) / 4294967296;
+}
+
+/** A stem point past a building's standing surface at the end of a step (Spec 15 decision 28). */
+interface StemCrossing {
+  /** How its house moved this step (null: it stands still). */
+  moving: Building["moving"];
+  /** Unit vector back to the side it came from. */
+  side: Vec3;
+  /** How far past the surface it is (m), and where. */
+  depth: number;
+  at: Vec3;
 }
 
 interface BuiltHouse {
@@ -768,7 +781,7 @@ export class HeavyDebris implements HeavySink {
         // after something set it (Spec 18).
         const body = h.body;
         let t = body.translation();
-        const r = body.rotation();
+        let r = body.rotation();
         let v = body.linvel();
         // High enough that no part of it can be below a slab top or snagged (its reach from its
         // origin, whatever its turn): no floor to keep it above, and a pin lets go (Spec 18:
@@ -787,6 +800,11 @@ export class HeavyDebris implements HeavySink {
             t = body.translation();
             v = body.linvel();
           }
+        }
+        if (p.tree && !h.hinge && this.holdStem(h, t, r)) {
+          t = body.translation();
+          r = body.rotation();
+          v = body.linvel();
         }
         p.pos.x = t.x;
         p.pos.y = t.y;
@@ -897,6 +915,116 @@ export class HeavyDebris implements HeavySink {
     const v = h.body.linvel();
     if (v.y < 0) h.body.setLinvel({ x: v.x, y: 0, z: v.z }, true);
     return true;
+  }
+
+  /**
+   * No stem point of a free tree or top ends a step across a building's standing surface from
+   * where it began it (Spec 15 v1.15, TREE-08): caught between two surfaces a top spins, and the solver
+   * can let a stem end through. It is set back along the surface by the deepest crossing, and the
+   * point's velocity into the surface taken out (an inelastic contact there). If that puts it
+   * through something else, it keeps the pose it began the step with. Returns whether it did.
+   */
+  private holdStem(h: Heavy, t: Vec3, r: { x: number; y: number; z: number; w: number }): boolean {
+    const p = h.p;
+    const len = p.tree!.stemLen;
+    const ax = 1 - 2 * (r.y * r.y + r.z * r.z);
+    const ay = 2 * (r.x * r.y + r.w * r.z);
+    const az = 2 * (r.x * r.z - r.w * r.y);
+    const mx = t.x + (ax * len) / 2;
+    const mz = t.z + (az * len) / 2;
+    // Its lowest point over the step, at its start or its end.
+    const [qx, qy, qz, qw] = p.q;
+    const low = Math.min(t.y, t.y + ay * len, p.pos.y, p.pos.y + 2 * (qx * qy + qw * qz) * len);
+    let houses: Building[] | null = null;
+    for (const near of this.near(mx, mz)) {
+      const b = this.standing(near);
+      if (b.sweep.failed || low > eaveY(b) + b.roofRise) continue;
+      const reach = (len + Math.hypot(b.width, b.depth)) / 2 + HEAVY.holdReach;
+      const dx = b.x + (b.shift?.x ?? 0) - mx;
+      const dz = b.z + (b.shift?.z ?? 0) - mz;
+      if (dx * dx + dz * dz < reach * reach) (houses ??= []).push(b);
+    }
+    let blocks: BlockBuilding[] | null = null;
+    if (this.blocksNear) for (const b of this.blocksNear(mx, mz)) if (low < b.top && nearBlock(b, mx, low, mz, len / 2 + HEAVY.holdReach)) (blocks ??= []).push(b);
+    if (!houses && !blocks) return false;
+    const was = stemProbes(p.pos, p.q, len);
+    const now = stemProbes(t, [r.x, r.y, r.z, r.w], len);
+    const body = h.body;
+    let shift: Vec3 | null = null;
+    let back: { x: number; z: number } | null = null;
+    // Set back from one surface it can be across another (a corner, a ridge): each in turn.
+    for (let k = 0; k <= 3; k++) {
+      const c = this.crossing(houses ?? NONE, blocks ?? NONE, was, now);
+      if (!c) break;
+      if (k === 3) {
+        back = c.moving ?? STILL;
+        break;
+      }
+      this.stopPoint(h, c);
+      const d = c.depth + HEAVY.holdGap;
+      shift ??= { x: 0, y: 0, z: 0 };
+      shift.x += c.side.x * d;
+      shift.y += c.side.y * d;
+      shift.z += c.side.z * d;
+      for (const q of now) {
+        q.x += c.side.x * d;
+        q.y += c.side.y * d;
+        q.z += c.side.z * d;
+      }
+    }
+    if (!shift) return false;
+    const at = { x: t.x + shift.x, y: t.y + shift.y, z: t.z + shift.z };
+    if (!back && shift.y < 0 && this.sinkOf(h, at, r) > HEAVY.sinkTolerance) back = STILL;
+    if (back) {
+      body.setTranslation({ x: p.pos.x + back.x, y: p.pos.y, z: p.pos.z + back.z }, true);
+      body.setRotation({ x: p.q[0], y: p.q[1], z: p.q[2], w: p.q[3] }, true);
+    } else body.setTranslation(at, true);
+    return true;
+  }
+
+  /** The deepest crossing of these buildings' standing surfaces by a stem's points this step: how
+   *  far past the surface the point is, and the way back (a unit vector). */
+  private crossing(houses: readonly Building[], blocks: readonly BlockBuilding[], was: readonly Vec3[], now: readonly Vec3[]): StemCrossing | null {
+    let best: StemCrossing | null = null;
+    const look = (c: Pick<EnvelopeHit, "entering" | "normal" | "point"> & { surface: { kind: string } } | null, to: Vec3, moving: Building["moving"]) => {
+      if (!c || c.surface.kind === "opening") return;
+      const s = c.entering ? 1 : -1;
+      const side = { x: c.normal.x * s, y: c.normal.y * s, z: c.normal.z * s };
+      const depth = (c.point.x - to.x) * side.x + (c.point.y - to.y) * side.y + (c.point.z - to.z) * side.z;
+      if (!best || depth > best.depth) best = { moving, side, depth, at: { ...to } };
+    };
+    for (const b of houses) {
+      // A house that slides carries its surfaces along: the step as seen from the house.
+      const m = b.moving;
+      now.forEach((to, k) => look(clipEnvelope(b, m ? { x: was[k]!.x + m.x, y: was[k]!.y, z: was[k]!.z + m.z } : was[k]!, to), to, m));
+    }
+    // (A mobile home that slid has already taken along what it meets: `carry`.)
+    for (const b of blocks) now.forEach((to, k) => look(clipBlock(b, was[k]!, to), to, null));
+    return best;
+  }
+
+  /** Take out a body point's velocity into the surface it crossed, by an impulse at that point. */
+  private stopPoint(h: Heavy, { moving: m, side: n, at }: StemCrossing): void {
+    const body = h.body;
+    const com = body.worldCom();
+    const v = body.linvel();
+    const w = body.angvel();
+    const rx = at.x - com.x;
+    const ry = at.y - com.y;
+    const rz = at.z - com.z;
+    const vx = v.x + w.y * rz - w.z * ry - (m ? m.x / m.dt : 0);
+    const vy = v.y + w.z * rx - w.x * rz;
+    const vz = v.z + w.x * ry - w.y * rx - (m ? m.z / m.dt : 0);
+    const into = -(vx * n.x + vy * n.y + vz * n.z);
+    if (into <= 0) return;
+    // Its inverse mass there, along the normal: 1/m + (r×n)·I⁻¹(r×n).
+    const cx = ry * n.z - rz * n.y;
+    const cy = rz * n.x - rx * n.z;
+    const cz = rx * n.y - ry * n.x;
+    const i = body.effectiveWorldInvInertia();
+    const k = 1 / h.mass + cx * (i.m11 * cx + i.m12 * cy + i.m13 * cz) + cy * (i.m12 * cx + i.m22 * cy + i.m23 * cz) + cz * (i.m13 * cx + i.m23 * cy + i.m33 * cz);
+    const j = into / k;
+    body.applyImpulseAtPoint({ x: n.x * j, y: n.y * j, z: n.z * j }, at, true);
   }
 
   /**

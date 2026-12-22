@@ -380,6 +380,12 @@ export const HEAVY = {
   solverIterations: 4,
   /** m: a body's lowest corner sunk more than this into the ground or a slab is set back on it. */
   sinkTolerance: 0.005,
+  /** m: a tree's stem point that crossed a building's surface is set back this far clear of it
+   *  (Spec 15 decision 28: only so that rounding can't leave it on the wrong side). */
+  holdGap: 0.001,
+  /** m: …and it is checked against the buildings within this much of its stem's reach (more than
+   *  half a wall's thickness, and than a point gets past a surface in a step). */
+  holdReach: 1,
   /** m: houses within this distance of a moving body (beyond its footprint) are built as
    *  colliders; a sleeping body keeps only those within restReach (what it lies on or against). */
   houseReach: 10,
