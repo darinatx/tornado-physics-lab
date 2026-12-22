@@ -4,9 +4,10 @@
  * the core; a few hundred seconds of sim time with no houses, so a validation test
  * (`npm run verify`).
  *
- * Reference: Fujita 1981 (J. Atmos. Sci. 38), suction vortices leave cycloidal swaths of the
- * strongest damage, so the peak wind along a line through the core rises and falls from one
- * streak to the next; a single vortex moving steadily gives the same peak all along it.
+ * Reference: Fujita 1981 (J. Atmos. Sci. 38), suction vortices carry the strongest wind along
+ * curving paths, so the peak wind along a line through the core rises and falls from one streak to
+ * the next; a single vortex moving steadily gives the same peak all along it. (That they also lay
+ * the cycloidal ground marks is Fujita's hypothesis, and disputed: Spec 01 v3.7.)
  */
 import { describe, expect, test } from "vitest";
 import { PRESETS } from "../../src/config/presets";
@@ -47,8 +48,8 @@ const variation = (a: number[]) => (Math.max(...a) - Math.min(...a)) / (a.reduce
 
 describe("Spec 01 v3.6 — damage streaks (validation)", () => {
   test("WIND-31: in an EF5 pass over open ground the peak 10 m wind inside the core varies along the track by over 15% with suction vortices, under 3% without", () => {
-    // half R_max right of the track, inside the core (measured 2026-12-21: 34% with, 0.0% without;
-    // 23–39% at 0.25–1 R_max either side)
+    // half R_max right of the track, inside the core (measured 2026-12-21: 30% with, 0.0% without;
+    // 22–38% at 0.25–1 R_max either side)
     const on = peaksAlong(true, 0.5);
     const off = peaksAlong(false, 0.5);
     expect(Math.min(...on)).toBeGreaterThan(0);
