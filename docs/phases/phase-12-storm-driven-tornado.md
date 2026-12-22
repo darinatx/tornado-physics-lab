@@ -1,7 +1,8 @@
 # Phase 12 — Storm-Driven Tornado
 
-Status: In progress. Started 2026-12-17 on branch `phase-12-storm-driven-tornado`; specs approved
-2026-12-18.
+Status: Done. Preliminary sign-off 2026-12-21 (tag `phase-12-prelim`); final sign-off 2026-12-21
+(tag `phase-12-done`), with BL-062 to BL-064 and BL-067 to BL-069 fixed, and BL-065 and BL-066
+deferred. Started 2026-12-17 on branch `phase-12-storm-driven-tornado`; specs approved 2026-12-18.
 
 ## Goal
 
@@ -143,7 +144,7 @@ tier, Mature Classic storm, seed 1):
       BL-066. Fixed: BL-063 and BL-064, `fix/BL-063-scour-calibration`; BL-062,
       `fix/BL-062-survey-debris-windows`; BL-068, `fix/BL-068-imp13-trees`; BL-069,
       `fix/BL-069-rep15-side-by-side`; BL-067, `fix/BL-067-citations`)
-- [ ] Tag `phase-12-done` on `main`
+- [x] User's final sign-off; tag `phase-12-done` on `main` (2026-12-21)
 
 ## Slice notes
 
