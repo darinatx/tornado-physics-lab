@@ -226,9 +226,9 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     label: "Metal building",
     di: 21,
     family: "metal",
-    width: [30, 60],
-    depth: [18, 30],
-    height: 6,
+    width: [60, 100],
+    depth: [30, 45],
+    height: 7.3,
     bay: 7.5,
     shopBays: null,
     glassEvery: 0,
@@ -353,7 +353,7 @@ export const BLOCK_CAPACITY: Record<BlockTypeId, BlockCapacities> = {
   stripMall: { ...BLOCK_ENGINEERING.stripMall, trim: 569, cover: 2292, deck: 2717, parapet: 2178, canopy: 973, roof: 1448, wall: 8153, endWall: 8153, crossWall: 1660 },
   bigBox: { ...BLOCK_ENGINEERING.bigBox, trim: 678, cover: 2480, deck: 2600, roof: 1260 },
   warehouse: { ...BLOCK_ENGINEERING.warehouse, trim: 788, cover: 3170, door: 686, deck: 2280, roof: 1495, endWall: 15305 },
-  metalBuilding: { ...BLOCK_ENGINEERING.metalBuilding, trim: 728, door: 728, panel: 1910, purlin: 1245, anchorage: 1070, bracing: 2190, frame: 2280 },
+  metalBuilding: { ...BLOCK_ENGINEERING.metalBuilding, trim: 776, door: 775, panel: 1957, purlin: 1511, anchorage: 1211, bracing: 2386, frame: 2400 }, // frame: DOD 7 and 8 together
 };
 
 /** What a damage rule measures: the lost share of a part, or one of these. */

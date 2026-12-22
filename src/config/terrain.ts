@@ -65,6 +65,25 @@ export const STREETS = {
   entranceLots: [2, 5],
 } as const;
 
+/** Painted parking stalls on the mixed town's paved lots (Spec 05 v1.4). Lengths in m. */
+export const PARKING = {
+  /** A 90° stall: 9 × 18 ft (an option in Oklahoma City's zoning code; its basic stall is 8.5 × 18). */
+  width: 2.743,
+  length: 5.486,
+  /** Two-way aisle beside them: 24 ft (Medford WI's code, for 9 × 18 ft stalls at 90°). */
+  aisle: 7.315,
+  /** Line width: 4 in (look only). */
+  line: 0.1,
+  /** Between a storefront and its drive lane: the covered walkway (look only). */
+  walkway: 3,
+  /** Kept between a lot's edge and a row along it (look only). */
+  edge: 0.5,
+  /** Yard kept clear in front of overhead doors before a second row is painted (estimate, look only). */
+  truckYard: 22,
+  /** Kept clear on each side of an entrance's way in, beyond its half-width (look only). */
+  entranceClear: 1.5,
+} as const;
+
 /** Ground damage tracks (Spec 19). */
 export const TRACK = {
   /** Cell and tile size (m); a tile is tile × tile cells. */

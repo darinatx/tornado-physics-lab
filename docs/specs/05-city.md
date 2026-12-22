@@ -1,6 +1,6 @@
 # Spec 05 — City Generation
 
-Status: Approved (v1.3) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
+Status: Approved (v1.4) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
 mixed town (Phase 13). Generated cities arrive in Phase 15.
 
 ## Purpose
@@ -72,7 +72,17 @@ blocks; nothing else moves.
   each side, straight out from the garage wall to the curb, flared by 0.9 m on each side at the curb.
   Its place follows from the house's own spec, so it takes no random draw.
 - **Entrances:** a paved lot has two 9 m entrances through the curb on each street it fronts.
-- **No markings:** local streets have none. No sidewalks, signs, drains or street lights.
+- **No street markings:** local streets have none. No sidewalks, signs, drains or street lights.
+- **Parking stalls** *(v1.4)* are painted on every paved lot, in the yard in front of its building:
+  90° stalls 2.74 × 5.49 m (9 × 18 ft) off 7.32 m (24 ft) aisles, in 0.10 m (4 in) lines.
+  - *Stores* (strip malls, big boxes): double rows running from the street to the storefront, one every
+    18.3 m, so shoppers walk down the aisles. An aisle runs along the street behind the entrances, and a
+    drive lane along the walkway in front of the shops.
+  - *Warehouses and metal buildings:* one row along the street, and a second facing it across an aisle
+    where at least 22 m of yard stays clear for trucks at the overhead doors. Both are open at the two
+    entrances.
+  - They follow from the lot and its building, so they take no random draw. Spec 23's parked vehicles
+    will stand in them.
 - The houses-only town keeps its grass strips, so the house calibration (Spec 03) and the benchmark
   (Spec 18) stay comparable with earlier phases.
 
@@ -110,6 +120,9 @@ interface Neighborhood {
 | curb / gutter width | m | 0.15 / 0.45 (6 in / 18 in, the usual section; look only) |
 | driveway side margin / flare | m | 0.3 / 0.9 over 1.8 m (look only) |
 | paved lot entrance | m | 9, two per street front (look only) |
+| stall *(v1.4)* | m | 2.743 × 5.486 (9 × 18 ft): an option in Oklahoma City's zoning code, whose basic stall is 8.5 × 18 ft |
+| parking aisle *(v1.4)* | m | 7.315 (24 ft), beside 9 × 18 ft stalls at 90° (Medford WI's code) |
+| stall line / walkway and drive lane at a storefront / truck yard *(v1.4)* | m | 0.10 / 3 + 7.3 / 22 (look only) |
 
 Street values from search excerpts of the cities' published standards (2026-12-21); the codes' own
 pages could not be opened. `STREETS` in `src/config/terrain.ts`.
@@ -141,6 +154,9 @@ pages could not be opened. `STREETS` in `src/config/terrain.ts`.
 - **CITY-12**: In the mixed town every house with a garage door has one driveway, reaching from the
   whole width of its door to the curb without a gap; a house without one has none; each paved lot has
   two entrances on each open street it fronts.
+- **CITY-13** *(v1.4)*: Every paved lot has painted stalls in front of its building, all whole and of the
+  stated size, on the lot and clear of its building's drive lane or truck yard; none crosses an entrance's
+  way in. Lots without a typed building, and the houses-only town, have none.
 
 ## Cost (v1.3)
 
@@ -177,6 +193,8 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.4 (2026-12-21, Phase 13 slice A): painted parking stalls on the paved lots (CITY-13), at the user's
+  request. Paint only: cover, roughness and scour don't change. Approved.
 - v1.3 (2026-12-21, Phase 13 slice A): streets, curbs, driveways and lot entrances in the mixed town
   (CITY-11, CITY-12), at the user's request. Approved.
 - v1.2 (2026-12-21, Phase 13 slice A): the streets inside a zone are paved too: seen in the app, they

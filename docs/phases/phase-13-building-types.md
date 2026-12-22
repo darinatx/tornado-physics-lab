@@ -51,7 +51,7 @@ Vehicles are parked only, no traffic (Claude's default; not yet put to the user)
   - A3: debris from and against them (BLDG-12, BLDG-13)
   - A4: drawing, inspector, report and lab (REND-34, INST-23, REP-26, LAB-22)
   - A5 (added by the user, 2026-12-21): streets, curbs and driveways in the mixed town, and pavement
-    that doesn't scour (CITY-11, CITY-12, TERR-29, TERR-30, REND-35). Road networks and street names
+    that doesn't scour (CITY-11 to CITY-13, TERR-29, TERR-30, REND-35). Road networks and street names
     stay in Phase 15.
   - Demo: an EF3 and an EF4 over the shopping strip and the industrial edge; a big box in the lab.
 - **B — Light and masonry types:** mobile homes, two-story homes, apartments, the elementary school,
@@ -88,7 +88,9 @@ preliminary gate.
    at every garage, two entrances to each parking lot. Houses only: grass strips, as before.
 8. After the EF4 has crossed the strip: the grass is flattened and scoured to soil; the lots, streets
    and driveways are not, and show only debris scuffs.
-9. The strip malls are long (120–170 m, most of a block). Fly to a store or warehouse as it comes
+9. The paved lots have parking stalls: rows running up to the stores, and rows along the street in front
+   of the warehouses and metal buildings, open at the entrances.
+10. The strip malls are long (120–170 m, most of a block). Fly to a store or warehouse as it comes
    apart: what roof is left stands on columns with walls on at least three sides, or it comes down
    whole; no rooftop unit or roof strip is left in the air.
 
@@ -173,6 +175,19 @@ inspector, the tally, the storm report and, as a building beside the houses, the
   DEB-35). It showed once BL-063's scour calibration came in from `main` and changed the run: BLDG-13's
   mass check failed by 91 kg. That check had also counted released pieces' old records, which would
   have hidden the loss; it counts only pieces in sight now, as the houses' checks do.
+- *Metal buildings too small* (the user): 60–100 × 30–45 m instead of 30–60 × 18–30, 7.3 m at the eave
+  instead of 6, and recalibrated. The new size still passed BLDG-09 with the old strengths, 2–8% early at
+  nearly every DOD; with the new ones DOD 1–6 are within 5% and DOD 7 and 8 within 7% (Spec 22 v1.5).
+- *No parking lines* (the user): 9 × 18 ft stalls on every paved lot, in double rows up to the stores and
+  in one or two rows along the street at the warehouses and metal buildings (Spec 05 v1.4, CITY-13;
+  REND-35). Paint only: nothing in the physics reads it. Slice D's parked vehicles will use the stalls. The
+  lots are darker so the lines read, and the pavement's round stains are gone (both the user's requests).
+- *Stores' broken windows* (the user's decision): rated at the expected value, as houses' are (Spec 22
+  v1.4, BLDG-10).
+- *The storm report had lost BL-062's rule* when `main` was merged: on this branch the survey reads the
+  damage tables itself, so a strong house with broken windows was EF1 in the inspector and EF2 in the
+  report. The two report tests that compare them had no such house in their scene. The rule is now a mark
+  on the table's row, and a test covers it (Spec 03 v2.14, DMG-08).
 - *No benchmark was run* for A5 (the user's instruction); slice P measures it.
 
 **Known limits.** BLDG-09's stated exceptions: big-box DOD 7 comes about 14% below the expected wind and

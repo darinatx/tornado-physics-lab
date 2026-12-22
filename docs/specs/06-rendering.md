@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.37) — Phases 1–4, 9, 10, 12, 13
+Status: Approved (v1.38) — Phases 1–4, 9, 10, 12, 13
 
 ## Purpose
 
@@ -338,8 +338,10 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   point is what `surfaceAt` gives there. Edges are sharp at any distance (worked out per pixel, not
   read from the 6 m cover mask) and average out where a street is thinner than a pixel. Debris marks
   and the peak-wind layer show on them; flattened grass and bare soil don't. That town's paved lots are
-  drawn from their own edges too, not blended over 5 m like the other covers. No surface, draw call or
-  shader is added; a cover without streets skips the work.
+  drawn from their own edges too, not blended over 5 m like the other covers, and so are the parking
+  stalls' lines on them *(v1.38)*: white paint, worn, where `onStallLine` says, fading to its share of
+  the pixel from afar. The lots are darker than other pavement and lighter than the streets, so the
+  lines read *(v1.38; the user)*. No surface, draw call or shader is added; a cover without streets skips the work.
 - **REND-27** *(v1.26)*: The debris column's top is 0.12·R_max + (meet − 0.12·R_max)·strength,
   meet = min(max(tip + 80 m, R_max), 0.9·base): 0.12·R_max with no dust, rising with the
   strength, meet at full strength. Each suction vortex's dust whirl stands no higher than that
@@ -591,6 +593,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.38 (2026-12-21, Phase 13 slice A): parking stalls painted on the paved lots (REND-35; Spec 05 v1.4),
+  the lots darker, and the pavement's round stains gone (both the user's requests).
+  Cost: one texel read per paved-lot pixel, two where there are stalls. Approved.
 - v1.37 (2026-12-21, Phase 13 slice A): the columns under big-box and warehouse roofs (REND-34;
   Spec 22 v1.3), so a roof open to view shows what holds it up. Approved.
 - v1.36 (2026-12-21, Phase 13 slice A): streets, curbs and driveways in the ground material (REND-35).

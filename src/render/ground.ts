@@ -14,7 +14,7 @@ import { fetchDirection } from "../core/wind/windField";
 import { createRng } from "../sim/rng";
 import { CITY } from "../sim/city";
 import { TrackLayer } from "./groundTrackLayer";
-import { splitCover, StreetLayer } from "./streets";
+import { LOT_SHADE, splitCover, StreetLayer } from "./streets";
 import type { GroundTrack } from "../sim/groundTrack";
 
 const canvas = (w: number, h: number) => {
@@ -111,7 +111,7 @@ export function lawnTexture(seed: number): THREE.CanvasTexture {
   return texture(c);
 }
 
-/** Urban pavement: light concrete in 5 m slabs with joints, stains and wear; 40 m tile. */
+/** Urban pavement: light concrete in 5 m slabs with joints, each a slightly different shade; 40 m tile. */
 export function pavementTexture(seed: number): THREE.CanvasTexture {
   const rng = createRng(seed);
   const size = 1024;
@@ -121,17 +121,10 @@ export function pavementTexture(seed: number): THREE.CanvasTexture {
   g.fillRect(0, 0, size, size);
   for (let i = 0; i < 8; i++) {
     for (let j = 0; j < 8; j++) {
-      const v = 160 + Math.floor(rng() * 22);
+      const v = 166 + Math.floor(rng() * 11);
       g.fillStyle = `rgb(${v}, ${v - 2}, ${v - 6})`;
       g.fillRect(i * 5 * px, j * 5 * px, 5 * px, 5 * px);
     }
-  }
-  g.globalAlpha = 0.08;
-  for (let i = 0; i < 120; i++) {
-    g.fillStyle = rng() > 0.5 ? "#3d3a35" : "#ffffff";
-    g.beginPath();
-    g.arc(rng() * size, rng() * size, 4 + rng() * 40, 0, Math.PI * 2);
-    g.fill();
   }
   g.globalAlpha = 0.5;
   g.strokeStyle = "#6f6c66";
@@ -309,12 +302,17 @@ ${StreetLayer.glslHead}`,
   diffuseColor.rgb = mix(diffuseColor.rgb, lawnC.rgb * 1.25, m.r);
   vec2 wpx = max(fwidth(wxz), vec2(1e-4));
   vec4 street = vec4(0.0);
+  vec4 paint = vec4(0.0);
   float slab = m.g;
+  float lot = 0.0;
   if (streetOn > 0.5) {
     street = streetSurface(wxz, wpx);
-    slab = max(slab, pavedLot(wxz, wpx));
+    lot = pavedLot(wxz, wpx);
+    if (lot > 0.0) paint = stallPaint(wxz, wpx);
+    slab = max(slab, lot);
   }
-  diffuseColor.rgb = mix(diffuseColor.rgb, paveC.rgb * 1.1, slab);
+  diffuseColor.rgb = mix(diffuseColor.rgb, paveC.rgb * mix(1.1, ${(1.1 * LOT_SHADE).toFixed(3)}, lot), slab);
+  diffuseColor.rgb = mix(diffuseColor.rgb, paint.rgb, paint.a);
   diffuseColor.rgb = mix(diffuseColor.rgb, street.rgb, street.a);
   diffuseColor.rgb = trackTint(diffuseColor.rgb, wxz, m.r, max(slab, street.a));
   if (roughOn > 0.5) {

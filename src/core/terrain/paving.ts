@@ -2,7 +2,7 @@
  * Streets, curbs and driveways on a regular block grid (Spec 05 v1.3). One description serves the
  * sim's ground cover, the roughness field and the drawing, each reading it in constant time.
  */
-import { STREETS } from "../../config/terrain";
+import { PARKING, STREETS } from "../../config/terrain";
 
 export interface Paving {
   /** The first north–south and east–west center lines (m), the blocks' pitch (m) and their count. */
@@ -26,7 +26,17 @@ export interface Paving {
    * 2j for the lots south of line j's block edge (facing north), 2j + 1 for the block's other side.
    */
   readonly drives: Float32Array;
+  /**
+   * Painted parking stalls: one field per block, 8 numbers each, index i + j·nx (a superblock's blocks
+   * share one). The field's rectangle x0, z0, x1, z1 (m; empty for none); 1 if its rows run along X, 0
+   * along Z; where across them its first spine, the line two facing rows share, lies (m; the next every
+   * `STALL_PITCH`); and the gap in the rows on each side of the middle, from and to (m from the middle; 0, 0: none).
+   */
+  readonly stalls: Float32Array;
 }
+
+/** From one double row's spine to the next: two stalls and an aisle (m). */
+export const STALL_PITCH = 2 * PARKING.length + PARKING.aisle;
 
 /** Directions a street leaves a crossing in: north −Z, south +Z, east +X, west −X. */
 export const ARM = { north: 1, south: 2, east: 4, west: 8 } as const;
@@ -87,6 +97,23 @@ export function surfaceAt(p: Paving, x: number, z: number): Surface | null {
   if (d <= 0) return "gutter";
   if (onDrive(p, x, z)) return "drive";
   return d <= STREETS.curb ? "curb" : null;
+}
+
+/** Is (x, z) on a painted stall line? The ground's shader (src/render/streets.ts) does the same. */
+export function onStallLine(p: Paving, x: number, z: number): boolean {
+  const bi = Math.floor((x - p.x0) / p.blockX);
+  const bj = Math.floor((z - p.z0) / p.blockZ);
+  if (bi < 0 || bj < 0 || bi >= p.nx || bj >= p.nz) return false;
+  const q = 8 * (bi + bj * p.nx);
+  const [x0, z0, x1, z1, alongX, spine, gap0, gap1] = p.stalls.subarray(q, q + 8) as unknown as [number, number, number, number, number, number, number, number];
+  const h = PARKING.line / 2;
+  if (x1 <= x0 || x < x0 - h || x > x1 + h || z < z0 - h || z > z1 + h) return false;
+  const s = alongX ? x - x0 : z - z0;
+  const mid = Math.abs(s - (alongX ? x1 - x0 : z1 - z0) / 2);
+  if (mid > gap0 + h && mid < gap1 - h) return false;
+  const nearest = (a: number, pitch: number) => Math.abs(a - pitch * Math.round(a / pitch));
+  const d = nearest((alongX ? z : x) - spine, STALL_PITCH);
+  return d <= h || (d <= PARKING.length && nearest(s, PARKING.width) <= h);
 }
 
 /** Is any street, curb or driveway within `margin` m of (x, z)? */

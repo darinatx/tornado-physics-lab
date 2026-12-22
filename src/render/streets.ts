@@ -1,24 +1,31 @@
 /**
- * Streets, curbs and driveways in the ground material (Spec 06 REND-35): the town's paving data
- * (Spec 05 v1.3) as two small textures, and the shader that works out each pixel from them with the
- * same rules as `surfaceAt` (src/core/terrain/paving.ts).
+ * Streets, curbs, driveways and parking stalls in the ground material (Spec 06 REND-35): the town's
+ * paving data (Spec 05 v1.4) as three small textures, and the shader that works out each pixel from
+ * them with the same rules as `surfaceAt` and `onStallLine` (src/core/terrain/paving.ts).
  */
 import * as THREE from "three";
-import { STREETS } from "../config/terrain";
-import { ARM } from "../core/terrain/paving";
+import { PARKING, STREETS } from "../config/terrain";
+import { ARM, STALL_PITCH } from "../core/terrain/paving";
 import type { Paving } from "../core/terrain/paving";
 import type { GroundCover } from "../core/terrain/roughness";
 
-/** Linear reflectances: worn asphalt, and broom-finished concrete (a little lighter than old slabs). */
-export const STREET_COLOR = { asphalt: [0.115, 0.115, 0.115], concrete: [0.4, 0.39, 0.365] } as const;
+/** Linear reflectances: worn asphalt, broom-finished concrete (a little lighter than old slabs), and
+ *  white traffic paint. */
+export const STREET_COLOR = { asphalt: [0.115, 0.115, 0.115], concrete: [0.4, 0.39, 0.365], paint: [0.82, 0.82, 0.8] } as const;
 
-/** The paving data as the shader reads it: one texel per crossing (its arms) and one per lot (its driveway). */
-export function streetTexels(p: Paving): { arms: { data: Uint8Array; nx: number; nz: number }; drives: { data: Float32Array; nx: number; nz: number } } {
+/** The paving data as the shader reads it: one texel per crossing (its arms), one per lot (its
+ *  driveway) and two per block (its stalls). */
+export function streetTexels(p: Paving): { arms: { data: Uint8Array; nx: number; nz: number } } & Record<"drives" | "stalls", { data: Float32Array; nx: number; nz: number }> {
   return {
     arms: { data: p.arms, nx: p.nx + 1, nz: p.nz + 1 },
     drives: { data: p.drives, nx: p.nx * p.lots, nz: 2 * p.nz },
+    stalls: { data: p.stalls, nx: 2 * p.nx, nz: p.nz },
   };
 }
+
+/** A paved lot's shade against the pavement texture: weathered dark, between the streets' asphalt and
+ *  old concrete, so its white lines read (the user, 2026-12-21). */
+export const LOT_SHADE = 0.5;
 
 /** Most paved lots drawn with sharp edges. */
 const MAX_LOTS = 16;
@@ -39,6 +46,7 @@ export class StreetLayer {
     streetOn: { value: 0 },
     streetArms: { value: null as THREE.Texture | null },
     streetDrives: { value: null as THREE.Texture | null },
+    streetStalls: { value: null as THREE.Texture | null },
     /** First center lines (x, z), block pitch (x, z). */
     streetGrid: { value: new THREE.Vector4(0, 0, 1, 1) },
     /** Blocks (x, z), lots per block, where the first lot starts (m). */
@@ -51,21 +59,21 @@ export class StreetLayer {
   private last: Paving | null = null;
 
   constructor() {
-    this.fill(new Uint8Array(1), 1, 1, new Float32Array(4), 1, 1);
+    const none = { data: new Float32Array(4), nx: 1, nz: 1 };
+    this.fill({ arms: { data: new Uint8Array(1), nx: 1, nz: 1 }, drives: none, stalls: { ...none, data: new Float32Array(4) } });
   }
 
-  private fill(arms: Uint8Array, ax: number, az: number, drives: Float32Array, dx: number, dz: number): void {
-    this.uniforms.streetArms.value?.dispose();
-    this.uniforms.streetDrives.value?.dispose();
-    const a = new THREE.DataTexture(arms, ax, az, THREE.RedFormat, THREE.UnsignedByteType);
+  private fill(t: ReturnType<typeof streetTexels>): void {
+    const u = this.uniforms;
+    const a = new THREE.DataTexture(t.arms.data, t.arms.nx, t.arms.nz, THREE.RedFormat, THREE.UnsignedByteType);
     a.unpackAlignment = 1;
-    const d = new THREE.DataTexture(drives, dx, dz, THREE.RGBAFormat, THREE.FloatType);
-    for (const t of [a, d]) {
-      t.minFilter = t.magFilter = THREE.NearestFilter;
-      t.needsUpdate = true;
+    const floats = (d: { data: Float32Array; nx: number; nz: number }) => new THREE.DataTexture(d.data, d.nx, d.nz, THREE.RGBAFormat, THREE.FloatType);
+    for (const [slot, tex] of [[u.streetArms, a], [u.streetDrives, floats(t.drives)], [u.streetStalls, floats(t.stalls)]] as const) {
+      slot.value?.dispose();
+      tex.minFilter = tex.magFilter = THREE.NearestFilter;
+      tex.needsUpdate = true;
+      slot.value = tex;
     }
-    this.uniforms.streetArms.value = a;
-    this.uniforms.streetDrives.value = d;
   }
 
   /** Draw this town's streets and paved lots (no paving: none). */
@@ -76,19 +84,19 @@ export class StreetLayer {
     this.last = p;
     this.uniforms.streetOn.value = p ? 1 : 0;
     if (!p) return;
-    const t = streetTexels(p);
-    this.fill(t.arms.data, t.arms.nx, t.arms.nz, t.drives.data, t.drives.nx, t.drives.nz);
+    this.fill(streetTexels(p));
     this.uniforms.streetGrid.value.set(p.x0, p.z0, p.blockX, p.blockZ);
     this.uniforms.streetSize.value.set(p.nx, p.nz, p.lots, p.lotStart);
     this.uniforms.streetLot.value = p.lotWidth;
   }
 
   /** `streetSurface(w, px)`: the paved color at world (x, z) and, in alpha, how much of the pixel
-   *  (`px` m across in x and z) it covers. */
+   *  (`px` m across in x and z) it covers; `stallPaint(w, px)`: the same for the stall lines' paint. */
   static readonly glslHead = `
 uniform float streetOn;
 uniform sampler2D streetArms;
 uniform sampler2D streetDrives;
+uniform sampler2D streetStalls;
 uniform vec4 streetGrid;
 uniform vec4 streetSize;
 uniform float streetLot;
@@ -114,6 +122,39 @@ float pavedLot(vec2 w, vec2 px) {
     a = max(a, streetSpan(w.x, r.x, r.z, px.x) * streetSpan(w.y, r.y, r.w, px.y));
   }
   return a;
+}
+// The share of a pixel w wide that lines at every multiple of the pitch cover, a from one of them;
+// where the pixel is wider than half a pitch, their average.
+float stallLines(float a, float pitch, float w) {
+  const float HALF = ${f(PARKING.line / 2)};
+  a -= pitch * floor(a / pitch + 0.5);
+  return mix(streetSpan(a, -HALF, HALF, w), 2.0 * HALF / pitch, smoothstep(0.25, 0.5, w / pitch));
+}
+// Parking stall lines (onStallLine in paving.ts).
+vec4 stallPaint(vec2 w, vec2 px) {
+  vec2 b = floor((w - streetGrid.xy) / streetGrid.zw);
+  if (b.x < 0.0 || b.y < 0.0 || b.x >= streetSize.x || b.y >= streetSize.y) return vec4(0.0);
+  vec4 r = texelFetch(streetStalls, ivec2(2.0 * b.x, b.y), 0);
+  if (r.z <= r.x) return vec4(0.0);
+  vec4 q = texelFetch(streetStalls, ivec2(2.0 * b.x + 1.0, b.y), 0);
+  const float HALF = ${f(PARKING.line / 2)};
+  const float PITCH = ${f(STALL_PITCH)};
+  const float LONG = ${f(PARKING.length)};
+  float field = streetSpan(w.x, r.x - HALF, r.z + HALF, px.x) * streetSpan(w.y, r.y - HALF, r.w + HALF, px.y);
+  if (field <= 0.0) return vec4(0.0);
+  // Along a row (from its start) and across it (from its spine), and the pixel's size that way.
+  bool alongX = q.x > 0.5;
+  float s = alongX ? w.x - r.x : w.y - r.y;
+  float mid = abs(s - 0.5 * (alongX ? r.z - r.x : r.w - r.y));
+  float d = (alongX ? w.y : w.x) - q.y;
+  vec2 p = alongX ? px : px.yx;
+  float near = d - PITCH * floor(d / PITCH + 0.5);
+  float row = mix(streetSpan(near, -LONG, LONG, p.y), 2.0 * LONG / PITCH, smoothstep(0.25, 0.5, p.y / PITCH));
+  float lines = max(row * stallLines(s, ${f(PARKING.width)}, p.x), stallLines(d, PITCH, p.y));
+  float gap = q.w > q.z ? streetSpan(mid, q.z + HALF, q.w - HALF, p.x) : 0.0;
+  // Worn by tires and weather, more in some places than others.
+  float worn = 0.82 + 0.18 * streetNoise(w / 1.3);
+  return vec4(${vec(STREET_COLOR.paint)}, field * lines * (1.0 - gap) * worn);
 }
 bool streetArm(int bits, int arm) { return (bits & arm) != 0; }
 vec4 streetSurface(vec2 w, vec2 px) {

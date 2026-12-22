@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.4) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.5) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework and the box buildings (slice A) are complete below. The other families' sections
 fix what fails and how it is rated; their capacities are added here before their slice is built
 (slices B and C), as each family's table.
@@ -22,7 +22,7 @@ One-story houses (Spec 03) don't change; two-story homes join them (the user, 20
 | Strip mall | 10 (SM) | box | 1 | 120–170 × 20–26 | A |
 | Big-box store | 12 (LIRB) | box | 1 | 80–130 × 60–100 | A |
 | Warehouse (tilt-up) | 23 (WHB) | box | 1 | 60–120 × 40–70 | A |
-| Metal building | 21 (MBS) | metal frame | 1 | 30–60 × 18–30 | A |
+| Metal building | 21 (MBS) | metal frame | 1 | 60–100 × 30–45 | A |
 | Mobile home, single-wide / double-wide | 3 / 4 (MHSW, MHDW) | manufactured | 1 | 18–23 × 4.3 / 8.5 | B |
 | Two-story home | 2 (FR12) | wood frame | 2 | 10–14 × 8–11 | B |
 | Apartments | 5 (ACT) | wood frame | 2–3 | 35–60 × 12–16 | B |
@@ -38,6 +38,10 @@ One-story houses (Spec 03) don't change; two-story homes join them (the user, 20
 A strip mall's floor area, 2,400–4,400 m² *(v1.3; it was 900–2,400)*, runs from the largest strip
 centers to small neighborhood centers in ICSC's US classes (split at 2,800 m², 30,000 sq ft); its
 length is what fits one 185 m block with its yards. Depth and joist span are estimates.
+
+A metal building's plan *(v1.5; it was 30–60 × 18–30 m)* is about 200–330 × 100–150 ft with a 24 ft
+eave. Makers have no standard sizes; their guides give 30–300 ft wide, 30–500 ft long and 8–30 ft at the
+eave, with clear spans to 150 ft as a standard order. Which sizes a town has is an estimate.
 
 The US EF scale has no church indicator. Canada's version does (C-3, "Heritage Churches": brick or
 stone, solid roof structure, may have a bell tower), on the same basis (3-s gust at 10 m).
@@ -198,7 +202,7 @@ along the length and anchor bolts at each column (DI 21).
   frames beside it, which keep carrying their wind. A frame whose anchorage failed keeps
   half its strength; once the bracing is gone, each fallen neighbor frame takes 40% off it, so
   collapse runs down the building (DOD 7, "progressive collapse of rigid frames").
-- Metal buildings are 6 m at the eave with a 250 Pa roof, an overhead door in one front bay in four.
+- Metal buildings are 7.3 m *(v1.5; was 6)* at the eave with a 250 Pa roof, an overhead door in one front bay in four.
 - Lost panels unload the frames: a stripped bay still catches half its wind on its girts and the
   sheets left (estimate).
 
@@ -277,14 +281,17 @@ Two kinds of part keep their engineering strength:
   roof. A big box's roof is set for its rows 4–7 together: at its own row alone, the last one would fall
   below its lower bound.
 
-Slice A's result (2026-12-21, v1.3), median / expected mph by DOD (240 passes; metal
+A metal building's frame is set for DOD 7 and 8 together *(v1.5)*: at DOD 7 alone, losing three quarters
+of 8–14 frames came 8–11% above DOD 8's expected wind.
+
+Slice A's result (2026-12-21, v1.3; metal building v1.5), median / expected mph by DOD (240 passes; metal
 buildings 900, since few reach their last rows):
 
 | DI | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
 |---|---|---|---|---|---|---|---|---|---|
 | 10 strip mall | 65/65 | 82/80 | 102/88 | 102/101 | 102/103 | 102/103 | 120/122 | 136/140 | 167/171 |
 | 12 big box | 67/68 | 81/81 | 103/103 | 129/122 | 136/134 | 136/137 | 148/173 | | |
-| 21 metal building | 67/67 | 88/89 | 96/95 | 113/117 | 113/118 | 131/138 | 138/143 | 159/155 | |
+| 21 metal building | 68/67 | 88/89 | 95/95 | 116/117 | 116/118 | 132/138 | 134/143 | 161/155 | |
 | 23 warehouse | 67/68 | 82/83 | 89/88 | 102/103 | 109/114 | 126/124 | 147/158 | | |
 
 A big box is destroyed 14% below the scale's expected wind (just inside its bounds): nothing holds its
@@ -470,6 +477,8 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.5 (2026-12-21): metal buildings 60–100 × 30–45 m with a 7.3 m eave (the user: they were too small),
+  recalibrated (BLDG-09). Approved.
 - v1.4 (2026-12-21): a strong store's broken glass is rated at the expected value (BLDG-10, decision 8).
   Approved.
 - v1.3 (2026-12-21): roofs left standing on nothing, and rooftop units left in the air (both seen by

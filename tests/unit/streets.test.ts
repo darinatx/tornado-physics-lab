@@ -1,9 +1,10 @@
 /** Spec 05 v1.3, 06 v1.36, 17 v1.6: the mixed town's streets, curbs and driveways. */
 import { describe, expect, test } from "vitest";
 import { LAYOUT } from "../../src/config/buildings";
-import { STREETS, TERRAIN } from "../../src/config/terrain";
+import { BLOCK_TYPES } from "../../src/config/blockTypes";
+import { PARKING, STREETS, TERRAIN } from "../../src/config/terrain";
 import { blockToWorld } from "../../src/core/blocks/layout";
-import { ARM, pavedShare, surfaceAt } from "../../src/core/terrain/paving";
+import { ARM, onStallLine, pavedShare, STALL_PITCH, surfaceAt } from "../../src/core/terrain/paving";
 import type { Paving } from "../../src/core/terrain/paving";
 import type { TreeSpec } from "../../src/core/trees/tree";
 import { coverAt, RoughnessBuilder } from "../../src/core/terrain/roughness";
@@ -152,6 +153,128 @@ describe("Spec 05 — streets and driveways", () => {
   });
 });
 
+describe("Spec 05 v1.4 — parking stalls", () => {
+  /** A block's stall field, as `Paving.stalls` holds it. */
+  const fieldAt = (p: Paving, x: number, z: number) => {
+    const q = 8 * (Math.floor((x - p.x0) / p.blockX) + Math.floor((z - p.z0) / p.blockZ) * p.nx);
+    const [x0, z0, x1, z1, alongX, spine, gap0, gap1] = p.stalls.subarray(q, q + 8);
+    return { x0: x0!, z0: z0!, x1: x1!, z1: z1!, alongX: alongX === 1, spine: spine!, gap0: gap0!, gap1: gap1! };
+  };
+
+  test("CITY-13: whole stalls in front of every building on a paved lot, clear of its drive lane, truck yard and entrances", () => {
+    expect([PARKING.width, PARKING.length, PARKING.aisle].map((m) => +(m / 0.3048).toFixed(1))).toEqual([9, 18, 24]);
+    for (const seed of [1, 2, 3, 7, 11, 12]) {
+      const plan = mixedTownPlan(seed);
+      const p = seed === 1 ? P : mixed(seed).paving!;
+      let filled = 0;
+      let twoRows = 0;
+      plan.pavement.forEach((r, k) => {
+        const b = plan.blocks[k]!;
+        const g = fieldAt(p, b.x, b.z);
+        const north = Math.cos(b.yaw) > 0;
+        const wall = b.z + (north ? -1 : 1) * (b.depth / 2);
+        const street = north ? r.z0 : r.z1;
+        // On the lot, in the yard in front, over most of its width.
+        expect(g.x0).toBeGreaterThanOrEqual(r.x0);
+        expect(g.x1).toBeLessThanOrEqual(r.x1);
+        expect(g.x1 - g.x0).toBeGreaterThan(0.8 * (r.x1 - r.x0));
+        const [near, far] = north ? [g.z0 - street, wall - g.z1] : [street - g.z1, g.z0 - wall];
+        expect(near).toBeGreaterThan(0);
+        const store = BLOCK_TYPES[b.type].glassEvery > 0;
+        expect(g.alongX).toBe(!store);
+        // An aisle at the street and a drive lane past the walkway; or a truck yard.
+        if (store) expect(near).toBeGreaterThanOrEqual(PARKING.aisle - 1e-3);
+        expect(far).toBeGreaterThanOrEqual(PARKING.aisle + (store ? PARKING.walkway : 0) - 1e-3);
+        // Whole stalls along and across.
+        const n = (store ? g.z1 - g.z0 : g.x1 - g.x0) / PARKING.width;
+        expect(Math.abs(n - Math.round(n))).toBeLessThan(1e-3);
+        const across = store ? g.x1 - g.x0 : g.z1 - g.z0;
+        if (store) {
+          const rows = (across - 2 * PARKING.length) / STALL_PITCH;
+          expect(Math.abs(rows - Math.round(rows))).toBeLessThan(1e-3);
+        } else {
+          // One row, or two facing across an aisle where the trucks' yard is left.
+          const two = Math.abs(wall - street) >= PARKING.edge + STALL_PITCH + PARKING.truckYard;
+          expect(across).toBeCloseTo(two ? STALL_PITCH : PARKING.length, 3);
+          if (two) expect(far).toBeGreaterThanOrEqual(PARKING.truckYard - 1e-3);
+          twoRows += two ? 1 : 0;
+        }
+        filled += Math.round(n);
+        // The way in from each entrance crosses no line.
+        for (const lot of STREETS.entranceLots) {
+          const cx = r.x0 - CITY.street / 2 + (CITY.blockX - CITY.lotsPerRow * CITY.lotWidth) / 2 + (lot + 0.5) * CITY.lotWidth;
+          expect(surfaceAt(p, cx, street - (north ? 1 : -1) * 3)).toBe("drive");
+          for (let dx = -STREETS.entranceHalf; dx <= STREETS.entranceHalf; dx += 0.25)
+            for (let d = 0; d < 20; d += 0.05) if (!store || d < 7) expect(onStallLine(p, cx + dx, street + (north ? d : -d))).toBe(false);
+        }
+        // No line under the building or beside it.
+        for (let x = b.x - b.width / 2; x <= b.x + b.width / 2; x += 0.31) for (const d of [-1, 0, 2, 5]) expect(onStallLine(p, x, wall + (north ? -d : d))).toBe(false);
+      });
+      expect(filled).toBeGreaterThan(300);
+      expect(twoRows).toBeGreaterThanOrEqual(6); // every metal building's
+    }
+  });
+
+  test("CITY-13: the lines are where the stalls are: 0.10 m wide, 2.74 m apart, 5.49 m long off a shared spine", () => {
+    const plan = mixedTownPlan(1);
+    const step = 0.01;
+    /** Widths and middles of the painted stretches along a line. */
+    const runs = (at: (u: number) => boolean, u0: number, u1: number) => {
+      const out: { mid: number; len: number }[] = [];
+      let from: number | null = null;
+      for (let k = 0; k <= Math.round((u1 - u0) / step); k++) {
+        const u = u0 + k * step;
+        if (at(u) && from === null) from = u;
+        else if (!at(u) && from !== null) {
+          out.push({ mid: (from + u - step) / 2, len: u - from });
+          from = null;
+        }
+      }
+      return out;
+    };
+    for (const type of ["stripMall", "bigBox", "warehouse", "metalBuilding"] as const) {
+      const b = plan.blocks.find((x) => x.type === type)!;
+      const g = fieldAt(P, b.x, b.z);
+      const [s0, s1] = g.alongX ? [g.x0, g.x1] : [g.z0, g.z1];
+      const into = g.alongX && Math.abs(g.spine - g.z1) < 0.01 ? -1 : 1;
+      const at = (s: number, t: number) => (g.alongX ? onStallLine(P, s, t) : onStallLine(P, t, s));
+      const mid = (s0 + s1) / 2;
+      const inGap = (s: number) => Math.abs(s - mid) > g.gap0 + 0.1 && Math.abs(s - mid) < g.gap1 - 0.1;
+      const lines = runs((s) => at(s, g.spine + into * 3), s0 - 1, s1 + 1);
+      const want = Array.from({ length: Math.round((s1 - s0) / PARKING.width) + 1 }, (_, k) => s0 + k * PARKING.width).filter((s) => !inGap(s));
+      expect(lines.length, type).toBe(want.length);
+      lines.forEach((l, k) => {
+        expect(Math.abs(l.mid - want[k]!)).toBeLessThan(0.02);
+        expect(Math.abs(l.len - PARKING.line)).toBeLessThan(0.025);
+      });
+      // One line from its spine out: a stall's length; and across the lot, a spine every module.
+      const s = want[3]!;
+      let reach = 0;
+      while (at(s, g.spine + into * (reach + step))) reach += step;
+      expect(Math.abs(reach - PARKING.length)).toBeLessThan(0.06);
+      const [t0, t1] = g.alongX ? [g.z0, g.z1] : [g.x0, g.x1];
+      const spines = runs((t) => at(s + PARKING.width / 2, t), t0 - 1, t1 + 1);
+      expect(spines.length).toBe(g.alongX ? (t1 - t0 > STALL_PITCH - 0.01 ? 2 : 1) : Math.round((t1 - t0 - 2 * PARKING.length) / STALL_PITCH) + 1);
+    }
+  });
+
+  test("CITY-13: no stalls off the paved lots, and paint changes no surface", () => {
+    const plan = mixedTownPlan(1);
+    for (let j = 0; j < NZ; j++)
+      for (let i = 0; i < NX; i++) {
+        const c = { x: lineX(i) + CITY.blockX / 2, z: lineZ(j) + CITY.blockZ / 2 };
+        const lot = plan.pavement.some((r) => c.x > r.x0 && c.x < r.x1 && c.z > r.z0 && c.z < r.z1);
+        const g = fieldAt(P, c.x, c.z);
+        expect(g.x1 > g.x0).toBe(lot);
+      }
+    const cover = coverOf("mixed", 1, P);
+    const bare = { ...cover, paving: { ...P, stalls: new Float32Array(P.stalls.length) } };
+    const g = fieldAt(P, plan.blocks[1]!.x, plan.blocks[1]!.z);
+    for (let x = g.x0; x < g.x1; x += 1.7) for (let z = g.z0; z < g.z1; z += 0.9) expect(coverAt(cover, x, z)).toBe(coverAt(bare, x, z));
+    expect(createWorld(1, true).paving ?? null).toBeNull();
+  });
+});
+
 describe("Spec 17 — streets in the roughness", () => {
   const cover = coverOf("mixed", 1, P);
 
@@ -239,6 +362,8 @@ describe("Spec 06 — drawing the streets", () => {
     expect([...t.arms.data]).toEqual([...P.arms]);
     expect(t.drives.data).toBe(P.drives);
     expect(t.drives.nx * t.drives.nz * 4).toBe(P.drives.length);
+    expect(t.stalls.data).toBe(P.stalls);
+    expect([t.stalls.nx, t.stalls.nz]).toEqual([2 * NX, NZ]);
     // A crossing in the middle of town has all four arms; the superblocks' edges miss one.
     expect(P.arms[2 + 3 * (NX + 1)]).toBe(ARM.north | ARM.south | ARM.east | ARM.west);
     expect(P.arms[4 + 16 * (NX + 1)]! & ARM.east).toBe(0);
