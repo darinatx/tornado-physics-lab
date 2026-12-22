@@ -129,7 +129,8 @@ preliminary gate.
 - [ ] Spec 23 approved, its open sources settled
 - [ ] Slice A: BLDG-01 to BLDG-14, BLDG-16, BLDG-20, BLDG-22, BLDG-23, CITY-05 to CITY-08, CITY-11, CITY-12, TERR-29,
       TERR-30, REND-34, REND-35, INST-23, REP-26 and LAB-22 pass; demo reviewed
-- [ ] Slice B: BLDG-17, BLDG-19, BLDG-21, CITY-10, and BLDG-09 for its types pass; demo reviewed
+- [x] Slice B: BLDG-17, BLDG-19, BLDG-21, CITY-10, and BLDG-09 for its types pass; demo reviewed
+      (user, 2026-12-22)
 - [ ] Slice C: BLDG-18, CITY-09 (it needs every type built), and BLDG-09 for its types pass; demo reviewed
 - [ ] Slice D: UTIL-01 to UTIL-04, VEH-01 to VEH-05 pass; demo reviewed
 - [ ] BLDG-15 passes; every slice within 10% on both bench scenes and within Spec 18's budgets, or
