@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.40) — Phases 1–4, 9, 10, 12, 13
+Status: Approved (v1.41) — Phases 1–4, 9, 10, 12, 13
 
 ## Purpose
 
@@ -334,14 +334,15 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   can be seen into), and a roof cell without its deck shows the joists. Each story, gable end, brick veneer bay, porch, skirting bay
   and pier shows the same way; a mobile home that has rolled and a spire that fell are drawn where their body
   is, with the damage they left with *(v1.39)*. The dry-laid piers a home rolled off are down to their bottom
-  course (0.2 m) *(v1.40)*. Damage color is that of the
+  course (0.2 m) *(v1.40)*. A framed building's columns, floors and roof beams show wherever its façade or roof is
+  gone: they never go *(v1.41)*. Damage color is that of the
   house DOD with the nearest wind (BLDG-20).
 - **REND-35** *(v1.36)*: The mixed town's streets, gutters, curbs, driveways and lot entrances (Spec 05)
   are drawn in the ground's own material, from the same data the sim's cover uses: what is drawn at a
   point is what `surfaceAt` gives there. Edges are sharp at any distance (worked out per pixel, not
   read from the 6 m cover mask) and average out where a street is thinner than a pixel. Debris marks
   and the peak-wind layer show on them; flattened grass and bare soil don't. That town's paved lots are
-  drawn from their own edges too, not blended over 5 m like the other covers, and so are the parking
+  drawn from their own edges too, not blended over 5 m like the other covers, and so are the green pockets in downtown's plots *(v1.41)* and the parking
   stalls' lines on them *(v1.38)*: white paint, worn, where `onStallLine` says, fading to its share of
   the pixel from afar. The lots are darker than other pavement and lighter than the streets, so the
   lines read *(v1.38; the user)*. No surface, draw call or shader is added; a cover without streets skips the work.
@@ -596,6 +597,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.41 (2026-12-22, Phase 13 slice C): framed buildings (REND-34): columns, one slab a story, roof beams, curtain walls, inside
+  walls; parapets on the top story only. No new draw call. Approved.
 - v1.40 (2026-12-22, Phase 13 slice B): the piers of a home that rolled are knocked down (REND-34); they stood up
   through a floor that came down on its own site. No cost. Approved.
 - v1.39 (2026-12-22, Phase 13 slice B): stories, gables, spires, veneer and mobile homes (REND-34); a paved

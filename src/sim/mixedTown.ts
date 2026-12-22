@@ -2,7 +2,7 @@
  * The mixed town (Spec 05 v1.1): a hand-planned small city on the houses-only town's street grid.
  * Zones are whole blocks; the rest keep their houses. Zones join as their types are built.
  */
-import type { BlockTypeId } from "../config/blockTypes";
+import type { BlockTypeId, BuildingKind } from "../config/blockTypes";
 import { BLOCK_TYPES, blockTypePlural } from "../config/blockTypes";
 import { PARKING, STREETS } from "../config/terrain";
 import { buildingSpecs, footprint, isLead, randomBlockSpec } from "../core/blocks/layout";
@@ -29,16 +29,31 @@ export interface Rect {
 }
 
 export interface Zone extends Rect {
-  id: "shopping" | "industrial" | "apartments" | "park" | "school" | "church";
+  id: "shopping" | "industrial" | "apartments" | "park" | "school" | "church" | "downtown" | "hospital" | "highSchool" | "mall";
   label: string;
 }
 
-/** A paved piece of ground: a store's or a yard's whole plot, an apartment court, a church's or the
- *  school's lot, or the park's lane. */
+/** A paved piece of ground: a store's or a yard's whole plot, a court behind apartments or main-street
+ *  buildings, a church's, a school's or the hospital's lot, one of the mall's two,
+ *  or the park's lane. */
 export interface PavedLot extends Rect {
-  use: "store" | "yard" | "court" | "lot" | "lane";
+  use: "store" | "yard" | "court" | "lot" | "lane" | "mall";
+  /** A lot whose street is to its south. */
+  south?: true;
+  /** The mall's: how far its stalls reach from the street (m). */
+  reach?: number;
+  /** A court's: how far from its middle its stalls start (m); default just clear of its drive. */
+  split?: number;
   /** The building in front of whose doors it lies (`blocks`' index): stores' and yards'. */
   block?: number;
+}
+
+/** A planted tree's place, the widest crown it has room for (m), and whether it stands in a paved court. */
+export interface Planting {
+  x: number;
+  z: number;
+  crown: number;
+  well?: true;
 }
 
 export interface TownPlan {
@@ -46,6 +61,11 @@ export interface TownPlan {
   blocks: BlockSpec[];
   /** Paved lots, the stores' and yards' first, in `blocks`' order. */
   pavement: PavedLot[];
+  /** Downtown's paved plots, one a block at most, and the green pockets in them, alike about a block's middle. */
+  grounds: Rect[];
+  greens: Rect[];
+  /** Downtown's trees. */
+  planting: Planting[];
   /** Plots of more than one block: the streets inside them are closed. */
   superblocks: Rect[];
   /** Does this point's block keep its houses? */
@@ -112,6 +132,63 @@ const PLOTS: readonly { type: BlockTypeId; at: readonly [number, number, number,
     [19, 20, 21, 22].map((j) => ({ type: ((i + j) % 2 ? "warehouse" : "metalBuilding") as BlockTypeId, at: [i, j, i, j] as const, front: (j % 2 ? "north" : "south") as "north" | "south" })),
   ),
 ];
+
+/** Downtown (Spec 05 v1.7): 3 × 4 blocks with buildings on all four sides. Half of a block's north or south
+ *  side: main-street buildings ("L"; "5L": the corner one has five stories, which the EF scale counts as a
+ *  mid-rise), a mid-rise on the corner or a tower of so many stories, the church, or the green (null). An open
+ *  block has no buildings beside its drives, only at its corners. */
+type Half = "L" | "5L" | "church" | { mid: number } | { tower: number } | null;
+const DOWNTOWN: readonly { i: number; j: number; open?: true; north: readonly [Half, Half]; south: readonly [Half, Half] }[] = [
+  { i: 5, j: 10, north: ["L", "L"], south: ["L", "5L"] },
+  { i: 6, j: 10, open: true, north: ["L", "L"], south: [{ mid: 6 }, "L"] },
+  { i: 7, j: 10, north: ["L", "L"], south: ["5L", "L"] },
+  { i: 5, j: 11, north: [{ mid: 12 }, "L"], south: ["L", "L"] },
+  { i: 6, j: 11, north: [{ tower: 38 }, { mid: 8 }], south: ["5L", "church"] },
+  { i: 7, j: 11, north: ["L", "L"], south: ["L", { mid: 10 }] },
+  { i: 5, j: 12, north: ["L", "L"], south: ["L", "L"] },
+  { i: 6, j: 12, north: [null, "L"], south: [null, { tower: 24 }] },
+  { i: 7, j: 12, north: ["L", { mid: 14 }], south: ["L", "L"] },
+  { i: 5, j: 13, open: true, north: ["L", "L"], south: ["5L", "L"] },
+  { i: 6, j: 13, open: true, north: ["L", "L"], south: ["L", "L"] },
+  { i: 7, j: 13, open: true, north: ["L", "L"], south: ["L", "L"] },
+];
+/** Downtown's measures (m; look only). Along a north or south side, from the block's middle: the drive's half
+ *  width, a building's room beside it, a green pocket, then the corner's buildings. */
+const MAIN_STREET = {
+  /** Between main-street buildings' side walls. */
+  gap: 0.15,
+  alley: 5,
+  inner: 33,
+  pocket: 57,
+  /** How often a corner has two buildings instead of a wide one. */
+  pair: 0.5,
+  /** A front from its plot's edge: the sidewalk, and a tower's plaza. */
+  front: 3,
+  towerFront: 6,
+  /** A side street's building: how deep, how wide at least, and clear of the corners' backs. */
+  sideDepth: 22,
+  sideWidth: 15,
+  sideClear: 4,
+  /** Kept between a building's back and the court. */
+  back: 1,
+  /** A court's stalls start this far from its middle: its drive and a row of trees on each side. */
+  split: 11,
+} as const;
+/** Downtown's trees (m; look only): along the curbs, how far from the street's middle and from the block's
+ *  corners; in a pocket, about its middle; in wells beside a court's drive and in a row through a tower's plaza; round the green, in from its edge.
+ *  `crown`: the widest crown each has room for; `least`: no tree with less. */
+const PLANTING = {
+  least: 5,
+  street: { spacing: 15, off: 5.9, corner: 8, crown: 8.5 },
+  pocket: { step: 9, crown: 10 },
+  well: { off: 8.2, z: [-13.5, -4.5, 4.5, 13.5], crown: 8 },
+  plaza: { spacing: 13, crown: 8 },
+  green: { inset: 9, spacing: 13, crown: 11 },
+} as const;
+/** Slice C's other plots (blocks), and their yards (m; look only). */
+const HOSPITAL_AT = { i: 8, j: [10, 11] } as const;
+const HIGH_SCHOOL_AT = { i: [3, 4], j: [12, 13] } as const;
+const MALL_AT = { i: [10, 11], j: [15, 18] } as const;
 
 export function mixedTownPlan(seed: number): TownPlan {
   const rng = createRng(seed ^ 0x51f15e3d);
@@ -197,10 +274,170 @@ export function mixedTownPlan(seed: number): TownPlan {
     add(list);
     pavement.push({ use: "lot", x0: lots(1) + PARKING.edge, x1: lots(3) - PARKING.edge, z0: r.z0, z1: r.z0 + lotDepth(2) });
   }
+
+  // Slice C's (v1.7), from a third stream.
+  const last = createRng(seed ^ 0x3c6ef372);
+  const grounds: Rect[] = [];
+  const greens: Rect[] = [];
+  const planting: Planting[] = [];
+  zones.push({ id: "downtown", label: "Downtown", ...blockRect(5, 10, 7, 13) });
+  const built = blocks.length;
+  for (const d of DOWNTOWN) {
+    const M = MAIN_STREET;
+    const r = blockRect(d.i, d.j);
+    const cx = (r.x0 + r.x1) / 2;
+    const cz = (r.z0 + r.z1) / 2;
+    const half = { x: (r.x1 - r.x0) / 2, z: (r.z1 - r.z0) / 2 };
+    const halves = [...d.north, ...d.south];
+    const court = !halves.some((h) => h && typeof h === "object" && "tower" in h);
+    // A court fits between two rows no deeper than this.
+    const maxDepth = court ? half.z - M.front - COURT_HALF - M.back : half.z - 4;
+    // The open ground between the two rows' backs.
+    const clear = [r.z0, r.z1];
+    /** Move a building made at the origin: its footprint's middle, along the street, to `at`, its front to the sidewalk. */
+    const stand = (list: BlockSpec[], face: "north" | "south" | "west" | "east", at: number, front: number): Rect => {
+      const f = footprint(list);
+      const side = face === "west" || face === "east";
+      const dx = side ? (face === "west" ? r.x0 + front - f.x0 : r.x1 - front - f.x1) : at - (f.x0 + f.x1) / 2;
+      const dz = side ? at - (f.z0 + f.z1) / 2 : face === "north" ? r.z0 + front - f.z0 : r.z1 - front - f.z1;
+      for (const b of list) {
+        b.x += dx;
+        b.z += dz;
+      }
+      add(list);
+      const at0 = footprint(list);
+      if (face === "north") clear[0] = Math.max(clear[0]!, at0.z1);
+      if (face === "south") clear[1] = Math.min(clear[1]!, at0.z0);
+      return at0;
+    };
+    const lowRise = (width: number, depth: number, yaw: number): BlockSpec[] => {
+      const list = buildingSpecs("lowRise", nextId(), last, 0, 0, yaw, pickClass(last), { maxDepth: depth });
+      list[0]!.width = width;
+      return list;
+    };
+    // The corners' backs, for the side streets' buildings between them.
+    const backs = { west: [r.z0, r.z1], east: [r.z0, r.z1] };
+    for (const face of ["north", "south"] as const)
+      for (const side of [-1, 1] as const) {
+        const what = d[face][side < 0 ? 0 : 1];
+        const yaw = face === "north" ? 0 : Math.PI;
+        const x = (u: number) => cx + side * u;
+        if (what === null) continue;
+        if (what === "church") {
+          stand(buildingSpecs("church", nextId(), last, 0, 0, face === "north" ? Math.PI / 2 : -Math.PI / 2, pickClass(last)), face, x(half.x / 2), YARD.church);
+          continue;
+        }
+        if (typeof what === "object" && "tower" in what) {
+          stand(buildingSpecs("highRise", nextId(), last, 0, 0, yaw, pickClass(last), { stories: what.tower, maxDepth }), face, x(half.x / 2), M.towerFront);
+          continue;
+        }
+        // (Its side wall is on the side street's sidewalk.)
+        const end = half.x - M.front;
+        const room = end - M.pocket;
+        const back = (f: Rect) => {
+          const b = backs[side < 0 ? "west" : "east"];
+          if (face === "north") b[0] = Math.max(b[0]!, f.z1);
+          else b[1] = Math.min(b[1]!, f.z0);
+        };
+        if (what === "L") {
+          // One wide building on the corner, or two side by side.
+          const cut = last() < M.pair ? 0.4 + 0.2 * last() : 0;
+          let from = end;
+          for (const w of cut ? [cut * (room - M.gap), (1 - cut) * (room - M.gap)] : [room]) {
+            back(stand(lowRise(w, maxDepth, yaw), face, x(from - w / 2), M.front));
+            from -= w + M.gap;
+          }
+        } else {
+          const list = buildingSpecs("midRise", nextId(), last, 0, 0, yaw, pickClass(last), { stories: what === "5L" ? 5 : what.mid, maxDepth, maxWidth: room });
+          back(stand(list, face, x(end - list[0]!.width / 2), M.front));
+        }
+        if (!d.open) stand(lowRise(M.inner - M.alley, maxDepth, yaw), face, x((M.inner + M.alley) / 2), M.front);
+      }
+    if (!court) {
+      // Paved but for the green: the half with nothing on it.
+      const green = d.north[0] === null && d.south[0] === null;
+      grounds.push(green ? { ...r, x0: cx - M.alley } : r);
+      const { plaza } = PLANTING;
+      for (let x = green ? cx + plaza.spacing / 2 : r.x0 + plaza.spacing; x < r.x1 - plaza.spacing / 2; x += plaza.spacing) planting.push({ x, z: (clear[0]! + clear[1]!) / 2, crown: plaza.crown, well: true });
+      if (green) {
+        const { inset, spacing, crown } = PLANTING.green;
+        const [x0, x1, z0, z1] = [r.x0 + inset, cx - M.alley - inset, r.z0 + inset, r.z1 - inset];
+        const ring = (a: number, b: number) => Array.from({ length: Math.round((b - a) / spacing) + 1 }, (_, k, n = Math.round((b - a) / spacing)) => a + (k * (b - a)) / n);
+        for (const x of ring(x0, x1)) for (const z of [z0, z1]) planting.push({ x, z, crown });
+        for (const z of ring(z0, z1).slice(1, -1)) for (const x of [x0, x1]) planting.push({ x, z, crown });
+      }
+      continue;
+    }
+    for (const face of ["west", "east"] as const) {
+      const [z0, z1] = backs[face];
+      const wide = Math.min(z1! - z0! - 2 * M.sideClear, M.sideWidth + last() * (BLOCK_TYPES.lowRise.width[1] - M.sideWidth));
+      stand(lowRise(wide, M.sideDepth, face === "west" ? Math.PI / 2 : -Math.PI / 2), face, (z0! + z1!) / 2, M.front);
+    }
+    const reach = half.x - M.front - M.sideDepth - M.back;
+    pavement.push({ use: "court", split: M.split, x0: cx - reach, x1: cx + reach, z0: cz - COURT_HALF, z1: cz + COURT_HALF });
+    grounds.push(r);
+    for (const z of PLANTING.well.z) for (const side of [-1, 1]) planting.push({ x: cx + side * PLANTING.well.off, z: cz + z, crown: PLANTING.well.crown, well: true });
+    // Its four pockets, alike about the block's middle (the ground's shader keeps one band per block).
+    const [g0, g1] = [d.open ? M.alley + 2 : M.inner + 1, M.pocket - 1];
+    const [h0, h1] = [COURT_HALF + M.back, half.z - M.front];
+    for (const sx of [-1, 1])
+      for (const sz of [-1, 1]) {
+        const [mx, mz] = [cx + (sx * (g0 + g1)) / 2, cz + (sz * (h0 + h1)) / 2];
+        greens.push({ x0: mx - (g1 - g0) / 2, x1: mx + (g1 - g0) / 2, z0: mz - (h1 - h0) / 2, z1: mz + (h1 - h0) / 2 });
+        const { step, crown } = PLANTING.pocket;
+        for (let k = d.open ? -2 : -0.5; k <= (d.open ? 2 : 0.5); k++) planting.push({ x: mx + k * step, z: mz + (Math.abs(k * 2) % 4 === 0 ? 1 : -1) * sz * 4, crown });
+      }
+  }
+  // Street trees in the grass strip along every curb.
+  for (const d of DOWNTOWN) {
+    const r = blockRect(d.i, d.j);
+    const { spacing, off, corner, crown } = PLANTING.street;
+    const out = CITY.street / 2 - off;
+    const along = (a: number, b: number) => {
+      const n = Math.floor((b - a - 2 * corner) / spacing);
+      return Array.from({ length: n + 1 }, (_, k) => (a + b) / 2 + (k - n / 2) * spacing);
+    };
+    for (const x of along(r.x0, r.x1)) for (const z of [r.z0 - out, r.z1 + out]) planting.push({ x, z, crown });
+    for (const z of along(r.z0, r.z1)) for (const x of [r.x0 - out, r.x1 + out]) planting.push({ x, z, crown });
+  }
+  // Each crown as wide as its place allows, clear of the walls; no tree where that is under a small one's.
+  const walls = blocks.slice(built).map((b) => footprint([b]));
+  for (const q of planting) for (const f of walls) q.crown = Math.min(q.crown, 1.95 * Math.hypot(Math.max(f.x0 - q.x, 0, q.x - f.x1), Math.max(f.z0 - q.z, 0, q.z - f.z1)));
+  const room = planting.filter((q) => q.crown >= PLANTING.least);
+  const plots = [
+    ["hospital", "Hospital", [HOSPITAL_AT.i, HOSPITAL_AT.j[0], HOSPITAL_AT.i, HOSPITAL_AT.j[1]]],
+    ["highSchool", "High school", [HIGH_SCHOOL_AT.i[0], HIGH_SCHOOL_AT.j[0], HIGH_SCHOOL_AT.i[1], HIGH_SCHOOL_AT.j[1]]],
+    ["mall", "Shopping mall", [MALL_AT.i[0], MALL_AT.j[0], MALL_AT.i[1], MALL_AT.j[1]]],
+  ] as [BuildingKind & Zone["id"], string, [number, number, number, number]][];
+  for (const [kind, label, at] of plots) {
+    const r = blockRect(...at);
+    zones.push({ id: kind, label, ...r });
+    superblocks.push(r);
+    const list = buildingSpecs(kind, nextId(), last, 0, 0, 0, pickClass(last));
+    const f = footprint(list);
+    // The hospital stands behind its lot, the high school beside it, the mall in the middle of its own.
+    const x = kind === "highSchool" ? r.x0 + YARD.side - f.x0 : (r.x0 + r.x1 - f.x0 - f.x1) / 2;
+    const z = kind === "hospital" ? blockRect(at[0], at[3]).z0 + YARD.school - f.z0 : kind === "highSchool" ? r.z0 + YARD.school - f.z0 : (r.z0 + r.z1 - f.z0 - f.z1) / 2;
+    for (const b of list) {
+      b.x += x;
+      b.z += z;
+    }
+    add(list);
+    const g = footprint(list);
+    if (kind === "hospital") pavement.push({ use: "lot", ...r, z1: r.z0 + lotDepth(3) });
+    else if (kind === "highSchool") pavement.push({ use: "lot", x0: Math.max(g.x1 + YARD.side, blockRect(at[2], at[1]).x0 + PARKING.edge), x1: r.x1, z0: r.z0, z1: r.z0 + lotDepth(3) });
+    else {
+      const lane = PARKING.walkway + PARKING.aisle;
+      pavement.push({ use: "mall", ...r, z1: g.z0, reach: g.z0 - r.z0 - lane }, { use: "mall", south: true, ...r, z0: g.z1, reach: r.z1 - g.z1 - lane });
+    }
+  }
   return {
     zones,
     blocks,
     pavement,
+    grounds,
+    greens,
+    planting: room,
     superblocks,
     houseAt: (x, z) => !zones.some((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1),
   };
@@ -214,15 +451,18 @@ export function townHouses(seed: number, town: TownId = "houses"): Neighborhood 
   return withTwoStoryHomes(seed, generateNeighborhood(seed, (b) => plan.houseAt(b.x, b.z)));
 }
 
+/** Zones paved from edge to edge. */
+const PAVED_ZONES: ReadonlySet<Zone["id"]> = new Set(["shopping", "industrial", "mall"]);
+
 /** A town's ground cover (Spec 17): lawn over its square and farmland around; in the mixed town the
- *  shopping and industrial zones are paved, courts, lots and lanes too (`Paving.blockLots`), and its streets and driveways laid (`paving`: the world's, when there is one). */
+ *  shopping and industrial zones, the mall's and downtown's plots are paved but for its green pockets, courts, lots and lanes too (`Paving.blockLots`), and its streets and driveways laid (`paving`: the world's, when there is one). */
 export function coverOf(town: TownId, seed: number, paving?: Paving | null): GroundCover {
   const base = townCover(CITY.extent);
   if (town === "houses") return base;
   const plan = mixedTownPlan(seed);
   return {
     ...base,
-    rects: [...base.rects, ...plan.zones.filter((z) => z.id === "shopping" || z.id === "industrial").map(({ x0, z0, x1, z1 }) => ({ x0, z0, x1, z1, kind: "pavement" as const }))],
+    rects: [...base.rects, ...plan.zones.filter((z) => PAVED_ZONES.has(z.id)).map(({ x0, z0, x1, z1 }) => ({ x0, z0, x1, z1, kind: "pavement" as const })), ...plan.grounds.map((r) => ({ ...r, kind: "pavement" as const })), ...plan.greens.map((r) => ({ ...r, kind: "lawn" as const, green: true as const }))],
     paving: paving ?? townPaving(plan, townHouses(seed, town).buildings),
   };
 }

@@ -7,7 +7,7 @@ import type { BlockCapacities, BlockTypeId, BuildingKind } from "../config/block
 import { CALIBRATION } from "../config/buildings";
 import type { ConstructionClass } from "../config/buildings";
 import { DAMAGE_INDICATORS } from "../config/damageIndicators";
-import { createBlockBuilding } from "../core/blocks/damage";
+import { createBlockBuilding, shareWalls } from "../core/blocks/damage";
 import { buildingSpecs, isLead } from "../core/blocks/layout";
 import { blockTornadoPass } from "../core/blocks/passes";
 import { kmMedian } from "../core/damage/steadyRamp";
@@ -38,6 +38,7 @@ export function blockPassSamples(kind: BuildingKind, n: number, seed: number, cl
   for (let i = 0; i < n; i++) {
     const s = sites[Math.floor(rng() * sites.length)]!;
     const b = buildingSpecs(kind, i, rng, s.x, s.z, s.yaw, cls).map((k) => createBlockBuilding(k, caps?.[k.type]));
+    shareWalls(b);
     const c = sampleTownPassCase(rng);
     const r = blockTornadoPass(b, c.state, terrain, c.offset, stride);
     for (let d = 1; d <= DAMAGE_INDICATORS[b[0]!.di].rows.length; d++)

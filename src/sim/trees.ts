@@ -378,6 +378,21 @@ export function townTrees(
   return out;
 }
 
+/** Downtown's planted trees (Spec 05 v1.7): hardwoods drawn on their own stream, each the first of a few with a
+ *  crown its place has room for, clear of the streets and drives. */
+export function plantedTrees(seed: number, places: readonly { x: number; z: number; crown: number }[], clear: (x: number, z: number, r: number) => boolean): TreeSpec[] {
+  const rng = createRng((seed ^ 0x2f6b41d7) >>> 0);
+  const out: TreeSpec[] = [];
+  for (const p of places)
+    for (let k = 0; k < 12; k++) {
+      const t = makeTree(out.length, p.x, p.z, "hardwood", "street", rng);
+      if (t.crownWidth > p.crown) continue;
+      if (clear(p.x, p.z, t.dbh / 2 + TREES.partClear)) out.push(t);
+      break;
+    }
+  return out;
+}
+
 /** A tree's event in a damage step, for debris and the record. */
 export interface TreeHit {
   index: number;

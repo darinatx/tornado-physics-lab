@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.9) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.10) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -200,7 +200,12 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   still for 0.5 s where friction alone wouldn't hold it (against a house, on a snag, on a pile)
   is in equilibrium with what holds it: it sleeps too, holding the horizontal wind force it
   came to rest in, and wakes when that force changes by 10% of itself in size or direction, or
-  when a house it rests on changes (v2.15; Spec 15 decision 22). It is
+  when a house it rests on changes (v2.15; Spec 15 decision 22). At a typed building,
+  one with its lowest point more than 0.5 m over any floor retires only once the wind's force on it is
+  under a quarter of its weight: until then the wind may be all that carries it, against a wall
+  or a ceiling. It wakes then, and if its middle is past the building's edge, gusts pull it off with 0.3 of its weight, for 3 s
+  after the wind has dropped (the wind here is the mean one, and a wall's suction swings by more than
+  its mean); what they can't move may rest there (v3.10; Spec 22, BLDG-28). It is
   retired into the permanent debris field where it lies once it has slept 2 s and the tornado
   has passed it (behind the center, beyond 1.5·R_max), or the tornado is beyond
   `settleRangeRmax`·R_max; at most 400 bodies at once (past that the longest-resting sleepers
@@ -825,6 +830,11 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.10 (2026-12-22, Phase 13 slice C): a body asleep on more than friction wakes when the wind on it drops, as v2.15 says:
+  the check let it sleep on once the wind was too weak to slide it, so roof sections pressed high on a
+  façade stayed there when the storm had gone. At a typed building, one held up only by the
+  wind may sleep but isn't retired: it wakes when the wind lets go, and gusts pull it off for 3 s (BLDG-28).
+  Houses-only results change slightly. Approved.
 - v3.9 (2026-12-22, Phase 13, BL-032): a house off its foundation slides 2 m in 1.5 s instead of jumping,
   on one clock for the engine and the sim, and pushes and carries by contact (DEB-35; `LagShifts` is now
   only mobile homes'). A body that slid from open ground into town, where the mean free path is shorter,

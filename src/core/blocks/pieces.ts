@@ -32,10 +32,11 @@ export interface BlockPiece {
   unit?: true;
 }
 
-/** Wall colors as drawn. */
+/** Wall colors as drawn (under brick or stucco: a mall's and a hospital's yellow sheathing). */
 export const BLOCK_WALL_COLOR: Record<BlockBuilding["type"], number> = {
   stripMall: 0xcdb99a, bigBox: 0xc9c3b6, warehouse: 0xd3d2cd, metalBuilding: 0x9fb0bb,
   singleWide: 0xd9dcd6, doubleWide: 0xcfd6d2, apartments: 0xc2b59b, schoolWing: 0xb9b2a4, schoolGym: 0xb9b2a4, churchNave: 0xa9563f, churchSteeple: 0xa9563f,
+  lowRise: 0xa35f48, midRise: 0xc4bcae, highRise: 0x5f7484, hospitalMain: 0xbfa65e, hospitalWing: 0xbfa65e, highWing: 0xb9b2a4, highGym: 0xb9b2a4, auditorium: 0xb9b2a4, mallHall: 0xbfa65e, mallAnchor: 0xbfa65e, penthouse: 0x9aa3a8,
 };
 
 /** Homes and apartments aren't all one color: a few, by building. */
@@ -43,6 +44,9 @@ const WALL_COLORS: Partial<Record<BlockBuilding["type"], readonly number[]>> = {
   singleWide: [0xe3e1d8, 0xc9d3cf, 0xd8c9ad, 0xb7c4cf, 0xcfd0b8, 0xd9d4cb],
   doubleWide: [0xd9d4c4, 0xbfcbd2, 0xc7cdb4, 0xd9cdb9],
   apartments: [0xc2b59b, 0xb8a58c, 0xa9b0ab, 0xc9bfae],
+  lowRise: [0xa35f48, 0x8f4a3a, 0xc2a37e, 0xb9b0a2, 0x9b6a50, 0xd0c4ae, 0x7d5546],
+  midRise: [0xc4bcae, 0xa6614c, 0x9fa8ac, 0xd3cbb9],
+  highRise: [0x5f7484, 0x8a8f8e, 0x4e5f6b],
 };
 export const blockWallColor = (b: Pick<BlockBuilding, "type" | "id">): number => {
   const list = WALL_COLORS[b.type];
@@ -53,6 +57,7 @@ export const blockWallColor = (b: Pick<BlockBuilding, "type" | "id">): number =>
 export const BLOCK_ROOF_COLOR: Record<BlockBuilding["type"], number> = {
   stripMall: 0xd8d6cf, bigBox: 0xe2e0da, warehouse: 0xdad8d2, metalBuilding: 0xb4bec4,
   singleWide: 0xb9bcbb, doubleWide: 0x6f6a66, apartments: 0x5f5a57, schoolWing: 0xd9d7d1, schoolGym: 0xd9d7d1, churchNave: 0x4c4d52, churchSteeple: 0x4c4d52,
+  lowRise: 0xc9c6be, midRise: 0xc2c0b9, highRise: 0xb7b6b1, hospitalMain: 0xd2d0c9, hospitalWing: 0xd2d0c9, highWing: 0xd9d7d1, highGym: 0xd9d7d1, auditorium: 0xd9d7d1, mallHall: 0xdedcd5, mallAnchor: 0xdedcd5, penthouse: 0xbdbcb7,
 };
 
 /** Joists (purlins) drawn across an open roof cell, and released when they go. */
@@ -69,6 +74,12 @@ const WHOLE = 12;
 const RAFTERS = 4;
 /** Kept between a section and its neighbors' (m), so none is made touching what still stands. */
 const GAP = 0.1;
+/** Kept between a wall that comes off and what still stands beside it (m). */
+const CLEAR = 0.02;
+/** A room's height, and what of `len` lies between walls, for a piece that has to fall inside (m;
+ *  Spec 22 v1.11). */
+const roomHeight = (b: BlockBuilding): number => b.storyHeight - FLOOR_T - GAP;
+const between = (b: BlockBuilding, len: number): number => len - BLOCK_TYPES[b.type].wallThickness - 2 * CLEAR;
 /** A length less that gap (a small piece's is less, so it keeps its size). */
 const less = (len: number): number => len - Math.min(GAP, 0.04 * len);
 /** Thicknesses (m): roof structure with its deck, lapped sheets, and the covering on them. */
@@ -115,15 +126,15 @@ export function blockPartMass(b: BlockBuilding, part: BlockFailure["part"], inde
     case "roof": return roof * cell;
     case "wall":
     case "endWall": return solid();
-    case "crossWall": return (t.wallWeight / GRAVITY) * b.depth * b.storyHeight;
+    case "crossWall": return ((t.partition ?? t.wallWeight) / GRAVITY) * b.depth * b.storyHeight;
     case "veneer": return (t.veneerWeight! / GRAVITY) * (w!.area - w!.glassArea - w!.doorArea);
     case "floor": return (t.floorDead! / GRAVITY) * cell;
     case "spire": return t.spire!.mass;
     case "roll": return unitMass(b);
     case "panel": return index < b.bays.length ? solid() : (t.deckDead / GRAVITY) * cell;
     case "purlin": return BLOCK_MASS.purlin * cell;
-    // Half of each bay beside it.
-    case "frame": return ((roof - BLOCK_MASS.purlin) * cell * b.nz * b.frames[index]!.cols.length) / 2;
+    // Half of each bay beside it. (A framed building's sways and stays up.)
+    case "frame": return !b.frames.length ? 0 : ((roof - BLOCK_MASS.purlin) * cell * b.nz * b.frames[index]!.cols.length) / 2;
     case "anchorage":
     case "bracing":
     case "slide":
@@ -231,15 +242,17 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
     const w = b.crossWalls[rec.index]!;
     // It falls with the wind along the building, in lengths of about its height; a wood one's plates
     // hold longer lengths together.
-    const h = b.storyHeight;
-    const n = Math.max(1, Math.round(b.depth / (h * (t.walls === "wood" ? PLATED : 1))));
+    const h = roomHeight(b);
+    const light = t.walls === "wood" || !!t.partition;
+    const n = Math.max(1, Math.round(b.depth / (b.storyHeight * (light ? PLATED : 1))));
     const cos = Math.cos(b.yaw);
     const sin = Math.sin(b.yaw);
     const d = rec.wind.x * cos - rec.wind.z * sin < 0 ? -1 : 1;
-    const len = b.depth / n;
-    const def = sheet(WALL_LABEL[t.walls], len, h, t.wallThickness, mass / n);
+    const room = between(b, b.depth);
+    const len = room / n;
+    const def = sheet(t.partition ? "Inside wall section" : WALL_LABEL[t.walls], len - CLEAR, h, t.partition ? PARTITION_T : t.wallThickness, mass / n);
     for (let i = 0; i < n; i++)
-      out.push({ kind: "wallPanel", def, represents: 1, color: t.walls === "wood" ? 0xe6e1d6 : DEBRIS_COLORS.block!, pos: { x: w.x, y: w.y0 + h / 2 + 0.02, z: (i + 0.5) * len - b.depth / 2 }, along: { x: 0, y: 0, z: 1 }, normal: { x: d, y: 0, z: 0 }, lifted: false, topple: { d: { x: d, y: 0, z: 0 }, h } });
+      out.push({ kind: "wallPanel", def, represents: 1, color: light ? 0xe6e1d6 : DEBRIS_COLORS.block!, pos: { x: w.x, y: w.y0 + h / 2 + 0.02, z: (i + 0.5) * len - room / 2 }, along: { x: 0, y: 0, z: 1 }, normal: { x: d, y: 0, z: 0 }, lifted: false, topple: { d: { x: d, y: 0, z: 0 }, h } });
     return out;
   }
   if (rec.part === "frame") {
@@ -276,13 +289,13 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
       share("glass", 2, mass, () => at(spread(o!.half), o!.y0 + rng() * (o!.y1 - o!.y0), 0.1), along, n, false);
       break;
     case "parapet": {
-      const def = sheet("Parapet section", w.len - GAP, t.parapet, t.wallThickness, mass);
       const d = rec.sign > 0 ? -1 : 1;
-      out.push({ kind: "wallPanel", def, represents: 1, color: wallColor, pos: at(0, b.height + t.parapet / 2 + 0.02, 0), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h: t.parapet } });
+      const def = sheet("Parapet section", d < 0 ? between(b, w.len) : less(w.len), t.parapet, t.wallThickness, mass);
+      out.push({ kind: "wallPanel", def, represents: 1, color: wallColor, pos: at(0, b.height + t.parapet / 2 + 0.02, d * (t.wallThickness + CLEAR)), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h: t.parapet } });
       break;
     }
     case "veneer":
-      share("brick", 4, mass, () => at(spread(w.len / 2), w.y0 + rng() * b.storyHeight, 0.25), along, n, false, VENEER_COLOR);
+      share("brick", 4, mass, () => at(spread(w.len / 2), w.y0 + rng() * b.storyHeight, 0.25), along, n, false, veneerColor(b));
       break;
     case "canopy": {
       const def = sheet(DEBRIS_KINDS.canopy.label, w.len, t.canopy, 0.2, mass);
@@ -290,32 +303,42 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
       break;
     }
     case "door": {
-      const def = sheet(b.type === "schoolWing" ? "Exit door" : "Overhead door", t.door.width, t.door.height, 0.05, mass);
+      const def = sheet(t.di === 15 || t.di === 16 ? "Exit door" : "Overhead door", t.door.width, t.door.height, 0.05, mass);
       const d = rec.sign > 0 ? -1 : 1;
-      out.push({ kind: "garageDoor", def, represents: 1, color: DEBRIS_COLORS.garagePanel!, pos: at(0, t.door.height / 2 + 0.02, d * 0.1), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h: t.door.height } });
+      out.push({ kind: "garageDoor", def, represents: 1, color: DEBRIS_COLORS.garagePanel!, pos: at(0, t.door.height / 2 + 0.02, d * (t.wallThickness / 2 + 0.025 + CLEAR)), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h: t.door.height } });
       break;
     }
     case "panel": {
       const step = w.len / SECTIONS;
-      const def = sheet("Metal wall panels", step - GAP, b.height, THICK.sheets, mass / SECTIONS);
       const d = rec.sign > 0 ? -1 : 1;
+      const h = d < 0 ? roomHeight(b) : b.height;
+      const def = sheet("Metal wall panels", d < 0 ? between(b, step) : less(step), h, THICK.sheets, mass / SECTIONS);
+      const off = d > 0 ? (t.wallThickness + THICK.sheets) / 2 + CLEAR : 0;
       for (let i = 0; i < SECTIONS; i++)
-        out.push({ kind: "metalSheet", def, represents: 1, color: wallColor, pos: at((i + 0.5 - SECTIONS / 2) * step, b.height / 2 + 0.02, 0), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h: b.height } });
+        out.push({ kind: "metalSheet", def, represents: 1, color: wallColor, pos: at((i + 0.5 - SECTIONS / 2) * step, h / 2 + 0.02, off), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h } });
       break;
     }
     default: {
       // A length of wall or a tilt-up panel falls as one slab about its base, inward when it was
-      // pushed in.
-      const h = b.storyHeight;
-      const def = sheet(WALL_LABEL[t.walls], w.len, h, t.wallThickness, mass);
+      // pushed in. It fits the room it falls in, or comes off outward from just outside the
+      // building (v1.11): as large as its bay it stuck between what still stood around it.
       const d = rec.sign > 0 ? -1 : 1;
-      out.push({ kind: "wallPanel", def, represents: 1, color: wallColor, pos: at(0, w.y0 + h / 2 + 0.02, 0), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h } });
+      const h = d < 0 ? roomHeight(b) : b.storyHeight;
+      const off = d > 0 ? t.wallThickness + CLEAR : 0;
+      // (A curtain wall's comes off a panel at a time.)
+      const k = t.family === "framed" && t.walls === "metal" ? SECTIONS : 1;
+      const step = w.len / k;
+      const def = sheet(t.panelLabel ?? WALL_LABEL[t.walls], d < 0 ? between(b, step) : less(step), h, t.wallThickness, mass / k);
+      for (let i = 0; i < k; i++)
+        out.push({ kind: "wallPanel", def, represents: 1, color: wallColor, pos: at((i + 0.5 - k / 2) * step, w.y0 + h / 2 + 0.02, off), along, normal: n, lifted: false, topple: { d: { x: d * n.x, y: 0, z: d * n.z }, h } });
     }
   }
   return out;
 }
 
 const WALL_LABEL = { block: "Block wall section", concrete: "Concrete wall panel", metal: "Metal wall panels", wood: "Wood wall section" } as const;
+/** Thickness of an inside wall of steel studs and gypsum board (m). */
+export const PARTITION_T = 0.12;
 /** A tapering spire as a box: this share of its width at the foot. */
 const SPIRE_BODY = 0.7;
 
@@ -387,8 +410,8 @@ function cellOf(b: BlockBuilding, rec: BlockFailure): number {
   return rec.part === "panel" ? rec.index - b.bays.length : rec.index;
 }
 
-/** Brick veneer. */
-export const VENEER_COLOR = 0x9b5a44;
+/** Brick veneer; a mall's is stucco and pale brick. */
+export const veneerColor = (b: Pick<BlockBuilding, "type">): number => (BLOCK_TYPES[b.type].di === 11 ? 0xd8c7a6 : 0x9b5a44);
 /** Steel frames' red primer. */
 export const FRAME_COLOR = 0x8d2f25;
 

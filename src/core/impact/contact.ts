@@ -6,7 +6,7 @@ import { IMPACT } from "../../config/impacts";
 import type { Vec3 } from "../math/vec";
 import { supportHeight } from "../debris/piece";
 import type { Piece } from "../debris/piece";
-import { floorCellUnder, floorY } from "../blocks/contact";
+import { blockUnder } from "../blocks/contact";
 import { clipEnvelope, hasEnvelope, insideLocal, overFloor, overSlab, slabHalf, standingFloor, toLocal } from "./envelope";
 import type { ImpactTargets } from "./envelope";
 import type { Building } from "../damage/types";
@@ -79,12 +79,7 @@ export function floorUnder(p: Piece, targets: ImpactTargets): number {
   // A typed building's flat roof or floor, for what is above it (Spec 22): it lands, slides and
   // rests there.
   const blocks = targets.blocksNear?.(p.pos.x, p.pos.z);
-  if (blocks)
-    for (const b of blocks) {
-      const c = floorCellUnder(b, p.pos);
-      if (c !== -1) return floorY(b, c);
-    }
-  return 0;
+  return (blocks && blockUnder(blocks, p.pos)?.y) || 0;
 }
 /**
  * A piece whose box ends up inside a slab is pushed out the shortest way: up onto the top, or

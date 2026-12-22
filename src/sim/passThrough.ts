@@ -235,6 +235,7 @@ function crossesBlock(b: BlockBuilding, a: Vec3, c: Vec3): { kind: ViolationKind
     const l = cross(axis, at);
     if (!l || l.y < 0) continue;
     const kind = Math.abs(a[axis]) > Math.abs(at) ? "through wall" : "out through wall";
+    if (T.onRoof && l.y < b.floorY) continue; // the building under it answers for that
     if (l.y < b.floorY - TOL) {
       if (Math.abs(axis === "x" ? l.z : l.x) < (axis === "x" ? b.depth : b.width) / 2) pieces.push({ kind, at: l, detail: `piers on face ${face}` });
       continue;
@@ -257,8 +258,9 @@ function crossesBlock(b: BlockBuilding, a: Vec3, c: Vec3): { kind: ViolationKind
     if (l.y > (st & 8 ? b.height : top) - TOL) continue;
     // Through its own opening only: not beside, over or under it.
     const inside = (half: number, y0: number, y1: number) => Math.abs(u - w.u) <= half + EDGE && l.y >= y0 - EDGE && l.y <= y1 + EDGE;
+    const pane = T.shopFront && face === 3 && w.story === b.stories - 1 ? T.shopFront : T.glass;
     const opening =
-      (w.glass && open(i, 2, "glass") && inside(w.glassArea / T.glass.height / 2, w.y0 + (T.glass.sill ?? GLASS_SILL), w.y0 + (T.glass.sill ?? GLASS_SILL) + T.glass.height)) ||
+      (w.glass && open(i, 2, "glass") && inside(w.glassArea / pane.height / 2, w.y0 + (pane.sill ?? GLASS_SILL), w.y0 + (pane.sill ?? GLASS_SILL) + pane.height)) ||
       (w.door && open(i, 4, "door") && inside(T.door.width / 2, w.y0, w.y0 + T.door.height));
     const stands = !(st & 1) && (l.y > b.height ? !(st & 8) : !opening);
     if (stands) pieces.push({ kind, at: l, detail: l.y > b.height ? "parapet" : `wall on face ${face}` });
@@ -272,7 +274,7 @@ function crossesBlock(b: BlockBuilding, a: Vec3, c: Vec3): { kind: ViolationKind
   };
   if (!b.rise) flat(b.height, 0, 2 | 8, "roof");
   for (let story = 1; story < b.stories; story++) flat(b.floorY + (b.stories - story) * b.storyHeight, story, 8, "floor");
-  if (b.floorY > 0) {
+  if (b.floorY > 0 && !T.onRoof) {
     const r = a.y > c.y ? cross("y", b.floorY) : null;
     if (r && Math.abs(r.x) < b.width / 2 && Math.abs(r.z) < b.depth / 2) pieces.push({ kind: "through roof", at: r, detail: "mobile home floor" });
   }

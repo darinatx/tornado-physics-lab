@@ -9,7 +9,7 @@ import { BLOCK_TYPES } from "../config/blockTypes";
 import { BLOCK_BODY_KINDS, DEBRIS_COLORS, DEBRIS_KINDS } from "../config/debris";
 import { bayOpening, FLOOR_T } from "../core/blocks/contact";
 import { blockColumns, blockToWorld } from "../core/blocks/layout";
-import { BLOCK_ROOF_COLOR, blockWallColor, canopyY, OPEN_JOISTS, VENEER_COLOR } from "../core/blocks/pieces";
+import { BLOCK_ROOF_COLOR, blockWallColor, canopyY, OPEN_JOISTS, PARTITION_T, veneerColor } from "../core/blocks/pieces";
 import { equivalentHouseDod } from "../core/blocks/rating";
 import { BAY, CELL } from "../core/blocks/types";
 import type { BlockBuilding } from "../core/blocks/types";
@@ -32,6 +32,7 @@ export const BLOCK_COLORS = {
   joist: DEBRIS_COLORS.joist!,
   frame: 0x8d2f25,
   column: 0xb9b6ad,
+  beam: 0x8f7a6c,
   door: 0xe6e2da,
   crossWall: DEBRIS_COLORS.block!,
   unit: DEBRIS_COLORS.rooftopUnit!,
@@ -49,7 +50,7 @@ export const BLOCK_COLORS = {
 } as const;
 
 /** Thicknesses (m) that only matter to the eye. */
-const T = { floor: 0.03, roof: 0.2, pane: 0.06, trim: 0.06, trimHigh: 0.5, joist: [0.12, 0.45], purlin: [0.08, 0.2], girt: [0.06, 0.2], frame: 0.35, post: 0.12, column: 0.25, truss: [0.05, 0.25], fascia: 0.22 } as const;
+const T = { floor: 0.03, roof: 0.2, pane: 0.06, trim: 0.06, trimHigh: 0.5, joist: [0.12, 0.45], purlin: [0.08, 0.2], girt: [0.06, 0.2], frame: 0.35, post: 0.12, column: 0.25, tall: 0.45, beam: [0.25, 0.4], truss: [0.05, 0.25], fascia: 0.22 } as const;
 /** A mobile home's piers: spacing along it, and plan size (m). */
 const PIERS = { every: 5, size: 0.4, course: 0.2 } as const;
 const piersOf = (b: BlockBuilding): number => (b.floorY > 0 ? 2 * Math.max(2, Math.round(b.width / PIERS.every)) : 0);
@@ -64,7 +65,10 @@ const OPEN_GIRTS = 2;
 export function blockSlots(b: BlockBuilding): number {
   let n = 1; // floor
   for (const w of b.bays) n += (w.glass || w.door ? 5 : Math.max(1, b.frames.length ? OPEN_GIRTS : 0)) + 2 + (w.canopy ? 3 : 0);
-  n += b.cells.length * OPEN_JOISTS + b.cells.filter((c) => c.hvac).length;
+  const lid = b.nx * b.nz;
+  // (A framed building's floors are one box each; beams tie its columns together under the roof.)
+  n += BLOCK_TYPES[b.type].family === "framed" ? lid * OPEN_JOISTS + b.stories - 1 + b.nx + b.nz + 2 : b.cells.length * OPEN_JOISTS;
+  n += b.cells.filter((c) => c.hvac).length;
   if (b.floorY > 0) n += 1 + piersOf(b);
   return n + b.crossWalls.length + b.frames.length * 3 + blockColumns(b).length;
 }
@@ -111,6 +115,8 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
   const tint = damageColors && dod > 0 ? DOD_COLORS[dod]! : null;
   const wall = tint ?? blockWallColor(b);
   const wood = t.walls === "wood" || t.di === "C-3";
+  const framed = t.family === "framed";
+  const skin = veneerColor(b);
   const q: Inst["q"] = [0, Math.sin(b.yaw / 2), 0, Math.cos(b.yaw / 2)];
   /** An axis-aligned box in the building's frame. */
   const box = (x: number, y: number, z: number, sx: number, sy: number, sz: number, color: number) => {
@@ -124,7 +130,7 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
     out[out.length - 1]!.q = qMul(q, [Math.sin(tilt / 2), 0, 0, Math.cos(tilt / 2)]);
   };
   // (A mobile home's is the dirt under it.)
-  if (!t.unit) box(0, T.floor / 2, 0, b.width, T.floor, b.depth, BLOCK_COLORS.floor);
+  if (!t.unit && !t.onRoof) box(0, T.floor / 2, 0, b.width, T.floor, b.depth, BLOCK_COLORS.floor);
   if (t.spire && b.spireDown && body) {
     // Its body's length is the spire's height.
     const up = qMul(body.q, [0, 0, -Math.SQRT1_2, Math.SQRT1_2]);
@@ -167,7 +173,7 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
       // (Under a flat roof without a parapet it stops just short of the roof's top.)
       const high = b.storyHeight - (!w.story && !b.rise && !t.parapet ? TUCK : 0);
       const y1 = y0 + high;
-      const face = t.veneerWeight && !tint && !(st & BAY.veneer) ? VENEER_COLOR : wall;
+      const face = t.veneerWeight && !tint && !(st & BAY.veneer) ? skin : wall;
       if (!o) on(0, y0 + high / 2, -th / 2, w.len, high, th, face);
       else {
         const side = w.len / 2 - o.half;
@@ -178,10 +184,10 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
       }
     } else if (metal && frameUp(i)) for (let k = 1; k <= OPEN_GIRTS; k++) on(0, (k * b.height) / (OPEN_GIRTS + 1), -0.15, w.len, T.girt[1], T.girt[0], BLOCK_COLORS.joist);
     const top = b.height + t.parapet;
-    if (t.parapet > 0 && !(st & BAY.parapet)) on(0, b.height + t.parapet / 2, -t.wallThickness / 2, w.len, t.parapet, t.wallThickness, wall);
+    if (t.parapet > 0 && !w.story && !(st & BAY.parapet)) on(0, b.height + t.parapet / 2, -t.wallThickness / 2, w.len, t.parapet, t.wallThickness, t.veneerWeight && !tint ? skin : wall);
     if (t.unit) {
       if (!(st & BAY.trim)) on(0, b.floorY / 2, -0.02, w.len, b.floorY, 0.04, BLOCK_COLORS.skirting);
-    } else if (wood || t.veneerWeight) {
+    } else if (wood || framed || t.veneerWeight) {
       if (!w.story && !(st & (BAY.trim | BAY.wall)) && !(b.rise > 0 && n.x)) on(0, top - T.fascia / 2, T.trim / 2, w.len, T.fascia, T.trim, BLOCK_COLORS.fascia);
     } else if (!(st & (BAY.trim | BAY.wall)) && !(t.parapet > 0 && st & BAY.parapet)) {
       const shop = BLOCK_COLORS.trim[(b.id + (t.shopBays ? w.room : 0)) % BLOCK_COLORS.trim.length]!;
@@ -200,6 +206,11 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
     const st = b.cellState[i]!;
     if (st & CELL.roof) return;
     if (c.story) {
+      if (framed) {
+        // (Just inside its walls.)
+        if (i % (b.nx * b.nz) === 0) box(0, c.y - FLOOR_T / 2, 0, b.width - 0.04, FLOOR_T, b.depth - 0.04, BLOCK_COLORS.floorEdge);
+        return;
+      }
       box(c.x, c.y - FLOOR_T / 2, c.z, cw - 0.04, FLOOR_T, cd - 0.04, BLOCK_COLORS.floorEdge);
       return;
     }
@@ -238,14 +249,24 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
   });
   b.crossWalls.forEach((w, i) => {
     const h = b.storyHeight - (w.story ? FLOOR_T : T.roof);
-    if (!b.crossDown[i]) box(w.x, w.y0 + h / 2, 0, t.wallThickness, h, b.depth - 2 * t.wallThickness, wood ? BLOCK_COLORS.drywall : BLOCK_COLORS.crossWall);
+    if (!b.crossDown[i]) box(w.x, w.y0 + h / 2, 0, t.partition ? PARTITION_T : t.wallThickness, h, b.depth - 2 * t.wallThickness, wood || t.partition ? BLOCK_COLORS.drywall : BLOCK_COLORS.crossWall);
   });
   for (const c of blockColumns(b)) {
-    if (c.cells.every((k) => b.cellState[k]! & CELL.roof)) continue;
+    if (!framed && c.cells.every((k) => b.cellState[k]! & CELL.roof)) continue;
     // One on the edge of the plan stands just inside the wall there.
     const inside = (v: number, half: number) => Math.max(-half, Math.min(half, v));
-    const h = b.height - T.roof;
-    box(inside(c.x, b.width / 2 - T.column - t.wallThickness), h / 2, inside(c.z, b.depth / 2 - T.column - t.wallThickness), T.column, h, T.column, BLOCK_COLORS.column);
+    const y0 = t.onRoof ? b.floorY : 0;
+    const h = b.height - T.roof - y0;
+    const size = framed ? T.tall : T.column;
+    box(inside(c.x, b.width / 2 - size - t.wallThickness), y0 + h / 2, inside(c.z, b.depth / 2 - size - t.wallThickness), size, h, size, BLOCK_COLORS.column);
+  }
+  if (framed) {
+    // The beams that held the roof stay with the columns.
+    const y = b.height - T.roof - T.beam[1] / 2;
+    const inX = b.width / 2 - T.tall - t.wallThickness;
+    const inZ = b.depth / 2 - T.tall - t.wallThickness;
+    for (let k = 0; k <= b.nx; k++) box(Math.max(-inX, Math.min(inX, (k / b.nx - 0.5) * b.width)), y, 0, T.beam[0], T.beam[1], 2 * inZ, BLOCK_COLORS.beam);
+    for (let k = 0; k <= b.nz; k++) box(0, y, Math.max(-inZ, Math.min(inZ, (k / b.nz - 0.5) * b.depth)), 2 * inX, T.beam[1], T.beam[0], BLOCK_COLORS.beam);
   }
   b.frames.forEach((f, i) => {
     if (b.frameDown[i]) return;

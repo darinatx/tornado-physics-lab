@@ -1,6 +1,6 @@
 # Spec 17 — Terrain Roughness and Ground Cover
 
-Status: Approved (v1.7) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
+Status: Approved (v1.8) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
 and recorded below (CLAUDE.md rule 1).
 
 ## Purpose
@@ -317,8 +317,8 @@ All values go in `src/config/terrain.ts`.
   arriving at a point actually came round a spiral, so the fetch there is approximate.
 - One fetch length for every height in the friction layer (real adjustment is faster near the
   ground and slower higher up).
-- No displacement height: the profile starts at the ground, not at d. For one-story houses d is
-  about 1 m; it will matter for urban buildings (Phase 13).
+- No displacement height: the profile starts at the ground, not at d (decision 9). For one-story houses d is
+  about 1 m, in downtown's low-rise blocks 5–7 m.
 - Frontal density is averaged over wind directions rather than taken for each one.
 - No local speed-up or sheltering between individual buildings (Spec 01): roughness changes the
   mean profile over an area, not the flow around each house.
@@ -358,6 +358,20 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    you see matches the physics.
 8. **The layer shows effective z₀, not local z₀** (recommended by Claude, accepted by the user 2026-11-26). The
    effective value is what drives the wind and the damage; the probe still reports both.
+9. **No displacement height, downtown either** *(v1.8, Phase 13 slice C)*. Measured in the mixed town
+   (seeds 1, 2, 7): downtown has λp 0.26–0.29 and λf 0.19–0.42, z₀ 1.3–1.5 m (median) and
+   5–6 m beside the towers, and d would be 7–9 m in the low-rise blocks and 19–22 m beside the towers. A profile
+   that starts at d has no wind below it. At the roof of a three-story building (12 m) its pressure would be
+   a half of today's in the low-rise blocks and zero beside the towers; at 30 m, 0.9; at 50 m and up, nearly
+   the same. Main-street buildings would then hardly be damaged by any tornado, but real ones are: in downtown Nashville
+   in 1998 some older buildings collapsed and 35 were red-tagged as unsound (NWS Nashville). d describes the average flow
+   over a long, uniform city, where streets lie in the shelter of roofs. Downtown here is 600 × 440 m, shorter
+   than the 750 m a new layer needs to adjust, and a tornado's wind turns and rises through its streets.
+   ASCE 7 makes the same choice: it dropped its city-center exposure (A) in 2002, and it allows no reduction
+   for shelter by other buildings (the last from memory). What remains is on the safe side by up to those amounts, low in downtown.
+   (Those numbers are from downtown's first layout. In the one that was built, with its buildings on all sides of the blocks
+   and greens between them, single blocks have λp 0.12–0.32 and λf 0.11–0.49, the median z₀ is 1.2 m with 6–7 m beside the
+   towers, and d would be 5–7 m in the low-rise blocks: the same picture.)
 
 ## Changes to other specs (made with v1.0)
 
@@ -376,6 +390,8 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.8 (2026-12-22, Phase 13 slice C): no displacement height downtown, decided on measurements (decision 9). Typed
+  buildings longer than a cell are shared out over the cells they cover (Spec 22 v1.11). Approved.
 - v1.7 (2026-12-22, Phase 13 slice B): a block's own paved lot, court or lane (Spec 05 v1.6) counts by its area
   like a street; a driveway only on its own lot, as drawn. A building's height for the roughness is the middle
   of its pitched roof; a mobile home that rolled away is no obstacle any more. Approved.

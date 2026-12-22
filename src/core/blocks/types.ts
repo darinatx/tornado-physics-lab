@@ -20,6 +20,10 @@ export interface BlockSpec {
   seed: number;
   /** Stories (absent: one). */
   stories?: number;
+  /** Its floor's height, for a block standing on another's roof (m; Spec 22 v1.11), and whether it
+   *  carries such a penthouse over `penthouseCells`. */
+  elevation?: number;
+  penthouse?: true;
   /** A building of several blocks (Spec 22 v1.7): the id of its first, which a survey counts. */
   group?: number;
 }
@@ -81,6 +85,8 @@ export interface RoofCell {
   readonly hvac: boolean;
   /** Rooftop unit mass (kg), 0 without one. */
   readonly hvacMass: number;
+  /** Under a penthouse, on the elevator shaft's walls: the wind can't reach it. */
+  readonly covered?: true;
   readonly sample: number;
 }
 

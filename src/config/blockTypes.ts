@@ -9,6 +9,7 @@ import type { DiId } from "./damageIndicators";
 export const BLOCK_TYPE_IDS = [
   "stripMall", "bigBox", "warehouse", "metalBuilding",
   "singleWide", "doubleWide", "apartments", "schoolWing", "schoolGym", "churchNave", "churchSteeple",
+  "lowRise", "midRise", "highRise", "hospitalMain", "hospitalWing", "highWing", "highGym", "auditorium", "mallHall", "mallAnchor", "penthouse",
 ] as const;
 export type BlockTypeId = (typeof BLOCK_TYPE_IDS)[number];
 
@@ -23,6 +24,12 @@ export const BUILDING_KINDS = {
   apartments: ["apartments"],
   school: ["schoolWing", "schoolWing", "schoolGym"],
   church: ["churchNave", "churchSteeple"],
+  lowRise: ["lowRise"],
+  midRise: ["midRise", "penthouse"],
+  highRise: ["highRise", "penthouse"],
+  hospital: ["hospitalMain", "hospitalWing", "hospitalWing", "penthouse"],
+  highSchool: ["highWing", "highWing", "highGym", "auditorium"],
+  mall: ["mallHall", "mallAnchor", "mallAnchor"],
 } as const satisfies Record<string, readonly BlockTypeId[]>;
 export type BuildingKind = keyof typeof BUILDING_KINDS;
 export const BUILDING_KIND_IDS = Object.keys(BUILDING_KINDS) as readonly BuildingKind[];
@@ -86,6 +93,17 @@ export const BLOCK_PART_LABEL: Record<BlockPart, string> = {
   wreck: "Broken apart",
 };
 
+/** Framed buildings' (Spec 22 v1.11). */
+const FRAMED_LABEL: Partial<Record<BlockPart, string>> = {
+  trim: "Roof edge metal",
+  glass: "Windows",
+  roof: "Roof structure",
+  wall: "Façade panels",
+  crossWall: "Inside walls",
+  hvac: "Rooftop units",
+  frame: "Frame permanently deformed",
+};
+
 /** A part's name on a building whose own differs. */
 export const BLOCK_TYPE_PART_LABEL: Partial<Record<BlockTypeId, Partial<Record<BlockPart, string>>>> = {
   singleWide: { trim: "Skirting", glass: "Windows", roof: "Roof structure" },
@@ -95,6 +113,10 @@ export const BLOCK_TYPE_PART_LABEL: Partial<Record<BlockTypeId, Partial<Record<B
   schoolGym: { glass: "Windows", door: "Exit doors", crossWall: "Walls between classrooms" },
   churchNave: { trim: "Eaves and gutters", glass: "Windows and louvers", roof: "Roof structure (trusses)" },
   churchSteeple: { trim: "Eaves and gutters", glass: "Windows and louvers", roof: "Roof structure (trusses)" },
+  ...Object.fromEntries((["lowRise", "midRise", "highRise", "hospitalMain", "hospitalWing", "mallHall", "mallAnchor", "penthouse"] as const).map((k) => [k, FRAMED_LABEL])),
+  highWing: { ...FRAMED_LABEL, door: "Exit doors", crossWall: "Walls between classrooms", wall: "Exterior walls" },
+  highGym: { trim: "Eaves and gutters", crossWall: "Walls between classrooms" },
+  auditorium: { trim: "Eaves and gutters", crossWall: "Walls between classrooms" },
 };
 /** A type's name for several: "churches". */
 export const blockTypePlural = (type: BlockTypeId): string => {
@@ -136,7 +158,8 @@ export interface BlockType {
   id: BlockTypeId;
   label: string;
   di: DiId;
-  family: "box" | "metal";
+  /** `framed`: a steel or concrete frame holds the floors, roof and façade panels (Spec 22 v1.11). */
+  family: "box" | "metal" | "framed";
   /** Plan ranges (m): along the front (local X), and front to back (local Z). */
   width: readonly [number, number];
   depth: readonly [number, number];
@@ -154,6 +177,8 @@ export interface BlockType {
    *  story's floor (m; absent: GLASS_SILL). */
   glassEvery: number;
   glass: { width: number; height: number; sill?: number };
+  /** The ground story's glass along the front, where it is a storefront's. */
+  shopFront?: { width: number; height: number; sill: number };
   /** Faces with glass (absent: the front only), and whether only the top story has it. */
   glassFaces?: readonly number[];
   glassTop?: true;
@@ -187,6 +212,12 @@ export interface BlockType {
   baseStrength: number;
   /** Parapet weight (Pa): the wall itself, or a light façade. */
   parapetWeight: number;
+  /** Weight of the walls inside (Pa), where they are light ones of studs and gypsum board. */
+  partition?: number;
+  /** A façade panel's name as debris, where its material's doesn't fit. */
+  panelLabel?: string;
+  /** It stands on another block's roof: a penthouse. */
+  onRoof?: true;
   /** What the walls are made of: what they break into, and what sticks in them. */
   walls: "block" | "concrete" | "metal" | "wood";
   /** Dead load of an upper floor (Pa). */
@@ -598,6 +629,362 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     floorDead: 1500,
     spire: { height: 8, width: 3.4, mass: 1500 }, // sheathed frame, ~10 psf of its sides and its framing
   },
+  lowRise: {
+    id: "lowRise",
+    panelLabel: "Brick wall section",
+    label: "Low-rise building",
+    di: 17,
+    family: "framed",
+    width: [12, 40],
+    depth: [18, 30],
+    height: 4,
+    stories: [2, 4],
+    bay: 6,
+    shopBays: [2, 3], // rooms between its inside walls
+    glassEvery: 1,
+    glass: { width: 3.6, height: 1.6, sill: 0.9 },
+    shopFront: { width: 4.6, height: 2.7, sill: 0.3 },
+    glassFaces: [1, 3],
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 0.9,
+    canopy: 0,
+    hvacPer: 350,
+    hvacMass: HVAC_MASS,
+    bearing: [],
+    columns: true,
+    roofDead: 500,
+    deckDead: 250,
+    wallWeight: 1900, // brick on steel studs, ~40 psf
+    wallThickness: 0.2,
+    baseStrength: 0,
+    parapetWeight: 1900,
+    walls: "block",
+    floorDead: 3600, // concrete on steel deck, 75 psf
+    partition: 400, // steel studs, gypsum both sides, ~8 psf
+  },
+  midRise: {
+    id: "midRise",
+    panelLabel: "Façade panel",
+    label: "Mid-rise building",
+    di: 18,
+    family: "framed",
+    width: [25, 45],
+    depth: [20, 35],
+    height: 3.8,
+    stories: [5, 14],
+    bay: 7.5,
+    shopBays: [2, 3],
+    glassEvery: 1,
+    glass: { width: 6, height: 1.8, sill: 0.9 },
+    glassFaces: [0, 1, 2, 3],
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 1,
+    canopy: 0,
+    hvacPer: 300,
+    hvacMass: HVAC_MASS,
+    bearing: [],
+    columns: true,
+    roofDead: 900,
+    deckDead: 500,
+    wallWeight: 1400, // precast and metal spandrels, ~30 psf
+    wallThickness: 0.2,
+    baseStrength: 0,
+    parapetWeight: 1400,
+    walls: "metal",
+    floorDead: 3600,
+    partition: 400,
+  },
+  highRise: {
+    id: "highRise",
+    panelLabel: "Curtain wall panel",
+    label: "High-rise tower",
+    di: 19,
+    family: "framed",
+    width: [34, 44],
+    depth: [32, 40],
+    height: 3.9,
+    stories: [24, 38],
+    bay: 8,
+    shopBays: [2, 3],
+    glassEvery: 1,
+    glass: { width: 7.6, height: 2.7, sill: 0.6 },
+    glassFaces: [0, 1, 2, 3],
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 1.2,
+    canopy: 0,
+    hvacPer: 300,
+    hvacMass: HVAC_MASS,
+    bearing: [],
+    columns: true,
+    roofDead: 1200,
+    deckDead: 700,
+    wallWeight: 700, // metal and glass curtain wall, ~15 psf
+    wallThickness: 0.15,
+    baseStrength: 0,
+    parapetWeight: 700,
+    walls: "metal",
+    floorDead: 3600,
+    partition: 400,
+  },
+  hospitalMain: {
+    id: "hospitalMain",
+    panelLabel: "Stud wall section",
+    label: "Hospital",
+    di: 20,
+    family: "framed",
+    width: [60, 75],
+    depth: [22, 26],
+    height: 4.2,
+    stories: [6, 8],
+    bay: 7.5,
+    shopBays: [2, 3],
+    glassEvery: 1,
+    glass: { width: 4.5, height: 1.5, sill: 0.9 },
+    glassFaces: [0, 1, 2, 3],
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 1,
+    canopy: 0,
+    hvacPer: 250,
+    hvacMass: HVAC_MASS,
+    bearing: [],
+    columns: true,
+    roofDead: 900, // metal deck with concrete fill
+    deckDead: 500,
+    wallWeight: 700, // steel studs, sheathing and gypsum
+    wallThickness: 0.2,
+    baseStrength: 0,
+    parapetWeight: 1400,
+    walls: "metal",
+    floorDead: 3600,
+    partition: 400,
+    veneerWeight: 1860,
+  },
+  hospitalWing: {
+    id: "hospitalWing",
+    panelLabel: "Stud wall section",
+    label: "Hospital wing",
+    di: 20,
+    family: "framed",
+    width: [38, 46],
+    depth: [30, 36],
+    height: 4.2,
+    stories: [2, 3],
+    bay: 7.5,
+    shopBays: [2, 3],
+    glassEvery: 1,
+    glass: { width: 4.5, height: 1.5, sill: 0.9 },
+    glassFaces: [0, 1, 2, 3],
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 1,
+    canopy: 0,
+    hvacPer: 250,
+    hvacMass: HVAC_MASS,
+    bearing: [],
+    columns: true,
+    roofDead: 1900, // precast concrete slabs
+    deckDead: 1400,
+    wallWeight: 700,
+    wallThickness: 0.2,
+    baseStrength: 0,
+    parapetWeight: 1400,
+    walls: "metal",
+    floorDead: 3600,
+    partition: 400,
+    veneerWeight: 1860,
+  },
+  highWing: {
+    id: "highWing",
+    label: "High school",
+    di: 16,
+    family: "framed",
+    width: [70, 85],
+    depth: [20, 20],
+    height: 4,
+    stories: [2, 2],
+    bay: 7.5,
+    shopBays: [1, 1], // a classroom
+    glassEvery: 1,
+    glass: { width: 4.8, height: 1.5, sill: 0.9 },
+    glassFaces: [1, 3],
+    doors: { face: 1, count: 2 },
+    door: { width: 1.8, height: 2.2 },
+    parapet: 0,
+    canopy: 0,
+    hvacPer: 260,
+    hvacMass: HVAC_MASS,
+    bearing: [],
+    columns: true,
+    roofDead: 500,
+    deckDead: 250,
+    wallWeight: 1700, // block between the columns, ungrouted
+    wallThickness: 0.2,
+    baseStrength: 0,
+    parapetWeight: 0,
+    walls: "block",
+    floorDead: 3600,
+    veneerWeight: 1860,
+  },
+  highGym: {
+    id: "highGym",
+    label: "High school gym",
+    di: 16,
+    family: "box",
+    width: [36, 42],
+    depth: [30, 34],
+    height: 9,
+    bay: 6,
+    shopBays: null,
+    glassEvery: 0,
+    glass: { width: 0, height: 0 },
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 0,
+    canopy: 0,
+    hvacPer: 400,
+    hvacMass: HVAC_MASS,
+    bearing: [1, 3],
+    columns: false, // joists from wall to wall
+    roofDead: 350,
+    deckDead: 200,
+    wallWeight: 3400,
+    wallThickness: 0.3,
+    baseStrength: 0.4,
+    parapetWeight: 0,
+    walls: "block",
+    veneerWeight: 1860,
+  },
+  auditorium: {
+    id: "auditorium",
+    label: "High school auditorium",
+    di: 16,
+    family: "box",
+    width: [28, 32],
+    depth: [26, 30],
+    height: 10.5,
+    bay: 6,
+    shopBays: null,
+    glassEvery: 0,
+    glass: { width: 0, height: 0 },
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 0,
+    canopy: 0,
+    hvacPer: 400,
+    hvacMass: HVAC_MASS,
+    bearing: [1, 3],
+    columns: false,
+    roofDead: 350,
+    deckDead: 200,
+    wallWeight: 3400,
+    wallThickness: 0.3,
+    baseStrength: 0.4,
+    parapetWeight: 0,
+    walls: "block",
+    veneerWeight: 1860,
+  },
+  mallHall: {
+    id: "mallHall",
+    panelLabel: "Stud wall section",
+    label: "Shopping mall",
+    di: 11,
+    family: "framed",
+    width: [115, 130],
+    depth: [48, 56],
+    height: 5.2,
+    stories: [2, 2],
+    bay: 9,
+    shopBays: [1, 2], // a shop
+    glassEvery: 3,
+    glass: { width: 6, height: 3, sill: 0.3 },
+    glassFaces: [1, 3],
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 1,
+    canopy: 0,
+    hvacPer: 400,
+    hvacMass: HVAC_MASS,
+    bearing: [],
+    columns: true,
+    roofDead: 450,
+    deckDead: 250,
+    wallWeight: 700, // steel studs and sheathing
+    wallThickness: 0.2,
+    baseStrength: 0,
+    parapetWeight: 700,
+    walls: "metal",
+    floorDead: 3600,
+    partition: 400,
+    veneerWeight: 700, // stucco on foam, and brick
+  },
+  mallAnchor: {
+    id: "mallAnchor",
+    panelLabel: "Stud wall section",
+    label: "Mall department store",
+    di: 11,
+    family: "framed",
+    width: [54, 60],
+    depth: [68, 80],
+    height: 5.2,
+    stories: [2, 2],
+    bay: 9,
+    shopBays: null,
+    glassEvery: 4,
+    glass: { width: 6, height: 3, sill: 0.3 },
+    glassFaces: [1, 3],
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 1,
+    canopy: 0,
+    hvacPer: 500,
+    hvacMass: HVAC_MASS,
+    bearing: [],
+    columns: true,
+    roofDead: 450,
+    deckDead: 250,
+    wallWeight: 700,
+    wallThickness: 0.2,
+    baseStrength: 0,
+    parapetWeight: 700,
+    walls: "metal",
+    floorDead: 3600,
+    partition: 400,
+    veneerWeight: 700,
+  },
+  penthouse: {
+    id: "penthouse",
+    panelLabel: "Louvered wall panel",
+    label: "Penthouse",
+    di: 18,
+    family: "framed",
+    width: [15, 15], // whole cells of the roof it stands on (`buildingSpecs`)
+    depth: [15, 15],
+    height: 4.5,
+    bay: 7.5,
+    shopBays: null,
+    glassEvery: 0,
+    glass: { width: 0, height: 0 },
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 0,
+    canopy: 0,
+    hvacPer: 0,
+    hvacMass: HVAC_MASS,
+    bearing: [],
+    columns: true,
+    roofDead: 350,
+    deckDead: 200,
+    wallWeight: 200, // louvers and metal panels
+    wallThickness: 0.1,
+    baseStrength: 0,
+    parapetWeight: 0,
+    walls: "metal",
+    onRoof: true,
+  },
 };
 
 /** External pressure coefficients for these buildings; walls use Spec 02's `CP`. Roofs: ASCE 7-10
@@ -656,8 +1043,15 @@ export const BLOCK_FACTORS = {
   fallenNeighbor: 0.6,
 } as const;
 
-/** Largest wind-sample spacing in plan (m) (Spec 22). */
+/** The share of a framed building's side that its floor edges and columns fill once its façade is gone (–):
+ *  0.3 m in 3.9 m, and 0.45 m in 7.5 m (this model's own frame). */
+export const BLOCK_BARE_FRAME = 0.13;
+/** Framed buildings with walls closer than this share them (m; main-street rows stand 0.1–0.2 m apart). */
+export const PARTY_GAP = 0.3;
+
+/** Largest wind-sample spacing in plan, and in height on a framed building (m) (Spec 22). */
 export const BLOCK_SAMPLE_SPACING = 40;
+export const BLOCK_SAMPLE_HEIGHT = 12;
 
 /**
  * Capacities (Pa; walls: bending strength M in N·m per m; a mobile home's `ties`, `shell`, `chassis`
@@ -795,6 +1189,136 @@ export const BLOCK_ENGINEERING: Record<BlockTypeId, BlockCapacities> = {
     floor: 2500,
     spire: 1700, // its anchorage, as wind on its side
   },
+  // Framed buildings (v1.11): net pressures, façade panels' too; they grow with the design wind at the
+  // building's roof (Spec 22, Strengths). `frame`: mean pressure on a side at which the
+  // frame sways for good (its design base shear × 1.6 × ASCE 7's overstrength of 3).
+  lowRise: {
+    trim: 900,
+    cover: 2900, // FM 1-60
+    glass: 1200, // big single panes, many of them old plate
+    deck: 2400,
+    parapet: 2800,
+    hvac: 2700,
+    roof: 1700,
+    wall: 2400,
+    crossWall: 1200, // steel studs in their tracks, both sides boarded
+    frame: 3400,
+  },
+  midRise: {
+    trim: 1200,
+    cover: 4300, // FM 1-90
+    glass: 2400,
+    deck: 3600,
+    parapet: 3600,
+    hvac: 2700,
+    roof: 2600,
+    wall: 2600,
+    crossWall: 1200,
+    frame: 4700,
+  },
+  highRise: {
+    trim: 1500,
+    cover: 5700, // FM 1-120
+    glass: 3000,
+    deck: 4800,
+    parapet: 4500,
+    hvac: 3600,
+    roof: 3400,
+    wall: 3200,
+    crossWall: 1200,
+    frame: 6100,
+  },
+  hospitalMain: {
+    trim: 900,
+    cover: 3600, // FM 1-75
+    glass: 2000,
+    deck: 3600,
+    parapet: 3200,
+    hvac: 2700,
+    roof: 2600,
+    veneer: 1800,
+    wall: 2600,
+    crossWall: 1200,
+    frame: 4700,
+  },
+  hospitalWing: {
+    trim: 900,
+    cover: 3600,
+    glass: 2000,
+    deck: 3600,
+    parapet: 3200,
+    hvac: 2700,
+    roof: 2600,
+    veneer: 1800,
+    wall: 2600,
+    crossWall: 1200,
+    frame: 4700,
+  },
+  highWing: {
+    trim: 900,
+    cover: 2900,
+    glass: 1500,
+    door: 1700,
+    deck: 2400,
+    veneer: 1800,
+    hvac: 2700,
+    roof: 1700,
+    wall: 3000,
+    crossWall: 2000, // block
+    frame: 3400,
+  },
+  highGym: {
+    trim: 900,
+    cover: 2900,
+    deck: 2400,
+    veneer: 1800,
+    hvac: 2700,
+    roof: 1700,
+    wall: 29000, // N·m/m: 300 mm block, for the elementary gym's pressure at its height
+    endWall: 29000,
+  },
+  auditorium: {
+    trim: 900,
+    cover: 2900,
+    deck: 2400,
+    veneer: 1800,
+    hvac: 2700,
+    roof: 1700,
+    wall: 39000,
+    endWall: 39000,
+  },
+  mallHall: {
+    trim: 900,
+    cover: 2900,
+    glass: 1500,
+    deck: 2400,
+    parapet: 2800,
+    hvac: 2700,
+    roof: 1700,
+    veneer: 1800,
+    wall: 2400,
+    crossWall: 1200,
+    frame: 3400,
+  },
+  mallAnchor: {
+    trim: 900,
+    cover: 2900,
+    glass: 1500,
+    deck: 2400,
+    parapet: 2800,
+    hvac: 2700,
+    roof: 1700,
+    veneer: 1800,
+    wall: 2400,
+    frame: 3400,
+  },
+  penthouse: {
+    trim: 900,
+    cover: 2900,
+    deck: 2400,
+    roof: 1700,
+    wall: 2000, // louvers and light panels
+  },
 };
 
 /** Capacities in use: calibrated (scripts/calibrate-blocks.ts) against each type's damage table. */
@@ -810,6 +1334,133 @@ export const BLOCK_CAPACITY: Record<BlockTypeId, BlockCapacities> = {
   schoolGym: { ...BLOCK_ENGINEERING.schoolGym, trim: 601, cover: 2387, deck: 3090, veneer: 1703, roof: 2963 },
   churchNave: { ...BLOCK_ENGINEERING.churchNave, trim: 549, cover: 1000, deck: 5800, roof: 720, wall: 24500 },
   churchSteeple: { ...BLOCK_ENGINEERING.churchSteeple, trim: 549, glass: 2900, spire: 1650 },
+  lowRise: {
+    trim: 644, // 0.72×
+    cover: 2944, // 1.02×
+    glass: 1200, // 1.00×
+    deck: 4800, // 2.00×
+    parapet: 2800, // 1.00×
+    hvac: 3975, // 1.47×
+    roof: 2377, // 1.40×
+    wall: 1552, // 0.65×
+    crossWall: 1200, // 1.00×
+    frame: 2588, // 0.76×
+  },
+  midRise: {
+    trim: 1538, // 1.28×
+    cover: 6385, // 1.48×
+    glass: 2400, // 1.00×
+    deck: 5097, // 1.42×
+    parapet: 2173, // 0.60×
+    hvac: 5400, // 2.00×
+    roof: 1708, // 0.66×
+    wall: 3397, // 1.31×
+    crossWall: 1200, // 1.00×
+    frame: 4600, // 0.98×
+  },
+  highRise: {
+    trim: 1688, // 1.13×
+    cover: 7840, // 1.38×
+    glass: 3000, // 1.00×
+    deck: 9600, // 2.00×
+    parapet: 2252, // 0.50×
+    hvac: 3104, // 0.86×
+    roof: 1983, // 0.58×
+    wall: 3126, // 0.98×
+    crossWall: 1200, // 1.00×
+    frame: 5980, // 0.98×
+  },
+  hospitalMain: {
+    trim: 1196, // 1.33×
+    cover: 4466, // 1.24×
+    glass: 2000, // 1.00×
+    deck: 6098, // 1.69×
+    parapet: 3200, // 1.00×
+    hvac: 3043, // 1.13×
+    roof: 2630, // 1.01×
+    veneer: 3483, // 1.93×
+    wall: 2877, // 1.11×
+    crossWall: 1200, // 1.00×
+    frame: 4722, // 1.00×
+  },
+  hospitalWing: {
+    trim: 1196, // 1.33×
+    cover: 4466, // 1.24×
+    glass: 2000, // 1.00×
+    deck: 6098, // 1.69×
+    parapet: 3200, // 1.00×
+    hvac: 3043, // 1.13×
+    roof: 1628, // 0.63×
+    veneer: 3483, // 1.93×
+    wall: 2877, // 1.11×
+    crossWall: 1200, // 1.00×
+    frame: 4722, // 1.00×
+  },
+  highWing: {
+    trim: 787, // 0.87×
+    cover: 2922, // 1.01×
+    glass: 1500, // 1.00×
+    door: 3400, // 2.00×
+    deck: 4800, // 2.00×
+    veneer: 3449, // 1.92×
+    hvac: 5400, // 2.00×
+    roof: 850, // 0.50×
+    wall: 1518, // 0.51×
+    crossWall: 1718, // 0.86×
+    frame: 2268, // 0.67×
+  },
+  highGym: {
+    trim: 787, // 0.87×
+    cover: 2922, // 1.01×
+    deck: 4800, // 2.00×
+    veneer: 3449, // 1.92×
+    hvac: 5400, // 2.00×
+    roof: 1660, // 0.98×
+    wall: 29000, // 1.00×
+    endWall: 29000, // 1.00×
+  },
+  auditorium: {
+    trim: 787, // 0.87×
+    cover: 2922, // 1.01×
+    deck: 4800, // 2.00×
+    veneer: 3449, // 1.92×
+    hvac: 5400, // 2.00×
+    roof: 1660, // 0.98×
+    wall: 39000, // 1.00×
+    endWall: 39000, // 1.00×
+  },
+  mallHall: {
+    trim: 679, // 0.75×
+    cover: 3381, // 1.17×
+    glass: 1500, // 1.00×
+    deck: 4800, // 2.00×
+    parapet: 2800, // 1.00×
+    hvac: 5400, // 2.00×
+    roof: 1097, // 0.65×
+    veneer: 1806, // 1.00×
+    wall: 2361, // 0.98×
+    crossWall: 1800, // 1.50×
+    frame: 3234, // 0.95×
+  },
+  mallAnchor: {
+    trim: 679, // 0.75×
+    cover: 3381, // 1.17×
+    glass: 1500, // 1.00×
+    deck: 4800, // 2.00×
+    parapet: 2800, // 1.00×
+    hvac: 5400, // 2.00×
+    roof: 1097, // 0.65×
+    veneer: 1806, // 1.00×
+    wall: 2361, // 0.98×
+    frame: 3234, // 0.95×
+  },
+  penthouse: {
+    trim: 1154, // 1.28×
+    cover: 4306, // 1.48×
+    deck: 2400, // 1.00×
+    roof: 3400, // 2.00×
+    wall: 4000, // 2.00×
+  },
 };
 
 /** What a damage rule measures: the lost share of a part, or one of these. */
@@ -823,7 +1474,9 @@ export type DamageMeasure =
   | "anyWall"
   /** Those of the top story, and of the top two. */
   | "topWall"
-  | "topTwoWalls";
+  | "topTwoWalls"
+  /** Walls inside the top story. */
+  | "topCross";
 
 /** All of these shares must be lost (share 0: any at all): of the whole building, or of its
  *  worst-hit third along the front ("all or a large section", as the scale words these rows). */
@@ -842,6 +1495,9 @@ const deckRules: readonly DamageRule[] = [any("deck"), any("hvac"), whole("cover
 /** Parts of the building "a large section" is judged over: thirds of its length. */
 export const DAMAGE_SECTIONS = 3;
 
+/** "Significant" damage to a façade of hundreds of panels, and "some" of a hospital's top story walls: several
+ *  panels (–). A tenth of a tower's façade is a hundred of them, at winds far past the row's. */
+const FACADE_SHARE = 0.02;
 const destroyed = section(["anyWall", 0.9], ["roofDown", 0.9], ["crossWall", 1]);
 const schoolWing: readonly (readonly DamageRule[])[] = [
   [any("trim")],
@@ -854,6 +1510,33 @@ const schoolWing: readonly (readonly DamageRule[])[] = [
   [any("endWall"), section(["crossWall", 0.25])],
   [section(["wall", 0.25])],
   [destroyed],
+];
+
+/** The hospital's wings have the precast roof slabs of row 8, its main block row 9's deck and concrete. */
+const hospital = (part: "main" | "wing"): readonly (readonly DamageRule[])[] => [
+  [any("trim")],
+  [any("cover")],
+  [any("hvac")],
+  [any("glass")],
+  [any("deck"), whole("cover", 0.2)],
+  [any("veneer")],
+  [any("anyWall")],
+  part === "wing" ? [any("roofDown")] : [],
+  part === "main" ? [any("roofDown")] : [],
+  [whole("topWall", FACADE_SHARE)],
+  [whole("anyWall", 0.5), any("frame")],
+];
+const tallHall: readonly (readonly DamageRule[])[] = [[any("trim")], [any("cover")], [], [], deckRules, [any("veneer")], [any("anyWall")], [], [], [], []];
+const mall: readonly (readonly DamageRule[])[] = [
+  [any("trim")],
+  [any("cover")],
+  [any("glass")],
+  deckRules,
+  [any("veneer")],
+  [section(["roofDown", 0.25])],
+  [section(["topWall", 0.5])],
+  [section(["topCross", 0.5])],
+  [destroyed, any("frame")],
 ];
 
 /** Spec 22's DOD table: for each block type, DOD d holds when any rule of row d − 1 does (an empty
@@ -945,6 +1628,61 @@ export const DOD_RULES: Record<BlockTypeId, readonly (readonly DamageRule[])[]> 
     [{ all: [{ of: "roofDown", share: 0.9 }, { of: "anyWall", share: 0.9 }] }],
   ],
   churchSteeple: [[any("trim")], [any("cover")], [any("glass")], [any("spire")], [any("anyWall")], [], []],
+  lowRise: [
+    [any("trim")],
+    [any("cover")],
+    deckRules,
+    [any("glass")],
+    [whole("roofDown", 0.1)],
+    [{ all: [{ of: "anyWall", share: 0.2 }, { of: "crossWall", share: 0 }] }],
+    [destroyed, any("frame")],
+  ],
+  midRise: [
+    [any("trim")],
+    [any("cover")],
+    [any("hvac")],
+    [any("parapet")],
+    [any("glass")],
+    [any("deck"), whole("cover", 0.2)],
+    [any("anyWall")],
+    [whole("roofDown", 0.1)],
+    [{ all: [{ of: "anyWall", share: FACADE_SHARE }, { of: "crossWall", share: 0 }] }],
+    [any("frame")],
+  ],
+  highRise: [
+    [any("trim")],
+    [any("cover")],
+    [any("hvac")],
+    [any("glass")],
+    [any("parapet")],
+    [any("anyWall")],
+    [any("deck"), whole("cover", 0.2)],
+    [{ all: [{ of: "anyWall", share: FACADE_SHARE }, { of: "crossWall", share: 0 }] }],
+    [whole("roofDown", 0.1)],
+    [any("frame")],
+  ],
+  hospitalMain: hospital("main"),
+  hospitalWing: hospital("wing"),
+  highWing: [
+    [any("trim")],
+    [any("cover")],
+    [any("glass")],
+    [any("door")],
+    deckRules,
+    [any("veneer")],
+    [],
+    [section(["roofDown", 0.25])],
+    [section(["topWall", 0.25])],
+    [whole("topCross", 0.5)],
+    [destroyed, any("frame")],
+  ],
+  // Tall halls beside them: a row of their own, and none of the last.
+  highGym: tallHall,
+  auditorium: tallHall,
+  mallHall: mall,
+  mallAnchor: mall,
+  // Row 3 of all three tables it is rated on.
+  penthouse: [[any("trim")], [any("cover")], [any("deck"), any("anyWall"), any("roofDown")], [], [], [], [], [], [], []],
 };
 
 /** The DOD each part's capacity is calibrated to (0: fixed at its engineering value). */
@@ -966,6 +1704,19 @@ export const BLOCK_CALIBRATION_DOD: Record<BlockTypeId, Partial<Record<CapacityK
   // (Row 4 is the steeple's spire.)
   churchNave: { trim: 1, cover: 2, glass: 0, deck: 3, roof: 5, wall: 6 },
   churchSteeple: { trim: 1, cover: 0, glass: 3, deck: 0, roof: 0, spire: 4, wall: 0, floor: 0 },
+  // Offices', the hospital's and the high school's glass breaks from debris first, as a store's does.
+  lowRise: { trim: 1, cover: 2, deck: 3, hvac: 3, parapet: 0, glass: 0, roof: 5, wall: 6, crossWall: 0, frame: 7 },
+  midRise: { trim: 1, cover: 2, hvac: 3, parapet: 4, glass: 0, deck: 6, wall: 7, roof: 8, crossWall: 0, frame: 10 },
+  highRise: { trim: 1, cover: 2, hvac: 3, glass: 0, parapet: 5, wall: 6, deck: 7, crossWall: 0, roof: 9, frame: 10 },
+  hospitalMain: { trim: 1, cover: 2, hvac: 3, glass: 0, parapet: 0, deck: 5, veneer: 6, wall: 7, roof: 9, crossWall: 0, frame: 11 },
+  hospitalWing: { trim: 1, cover: 2, hvac: 3, glass: 0, parapet: 0, deck: 5, veneer: 6, wall: 7, roof: 8, crossWall: 0, frame: 11 },
+  highWing: { trim: 1, cover: 2, glass: 0, door: 4, deck: 5, hvac: 5, veneer: 6, roof: 8, wall: 9, crossWall: 10, frame: 11 },
+  // Their walls fall because their roof has gone, as a big box's do.
+  highGym: { trim: 1, cover: 2, deck: 5, hvac: 5, veneer: 6, roof: 7, endWall: 0, wall: 0 },
+  auditorium: { trim: 1, cover: 2, deck: 5, hvac: 5, veneer: 6, roof: 7, endWall: 0, wall: 0 },
+  mallHall: { trim: 1, cover: 2, glass: 0, deck: 4, hvac: 4, parapet: 0, veneer: 5, roof: 6, wall: 7, crossWall: 8, frame: 9 },
+  mallAnchor: { trim: 1, cover: 2, glass: 0, deck: 4, hvac: 4, parapet: 0, veneer: 5, roof: 6, wall: 7, frame: 9 },
+  penthouse: { trim: 1, cover: 2, deck: 0, roof: 3, wall: 3 },
 };
 
 /**

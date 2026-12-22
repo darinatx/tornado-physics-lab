@@ -1,6 +1,6 @@
 # Spec 05 — City Generation
 
-Status: Approved (v1.6) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
+Status: Approved (v1.7) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
 mixed town (Phase 13). Generated cities arrive in Phase 15.
 
 ## Purpose
@@ -33,19 +33,21 @@ south.
 
 | Zone | Blocks (i, j) | What stands there |
 |---|---|---|
-| Downtown | 5–7, 10–13 | main-street and office buildings of 2–5 stories, 5 mid-rises (6–14 stories), one 24-story and one 38-story tower, a church |
-| Hospital | 8, 10–11 | the hospital and its parking |
-| High school | 3–4, 12–13 | wings, gym, auditorium, field |
+| Downtown (v1.7) | 5–7, 10–13 | about 100 main-street and office buildings of 2–4 stories and four of 5, 5 mid-rises (6–14 stories), one 24-story and one 38-story tower, a church |
+| Hospital (v1.7) | 8, 10–11 | the hospital and its parking |
+| High school (v1.7) | 3–4, 12–13 | wings, gym, auditorium, field |
 | Apartments (v1.5) | seven complexes: 8, 5; 4, 8–9; 1, 12; 8, 12–13; 5, 14; 9, 16; 4, 18–19 | 2–3 story apartment buildings around parking |
 | Shopping strip | 4–7, 15–16 | 4 strip malls and 2 big-box stores behind parking lots |
-| Shopping mall | 10–11, 15–18 | the mall in its parking |
+| Shopping mall (v1.7) | 10–11, 15–18 | the mall in its parking |
 | Elementary school | 9–10, 5 | wings and gym, playground |
 | Industrial edge | 0–2, 19–22 | 6 tilt-up warehouses, 6 metal buildings |
 | Mobile home park (v1.6) | 3–4, 20–21 | single- and double-wides on 14 × 30 m spaces |
 | Churches (v1.6) | three house lots each at 2, 7 and 9, 2 | a church and its parking; the rest of the block keeps its houses |
 | Houses | all other blocks | the houses-only town's houses, unchanged: same lots, same draws |
 
-The tornado's track is centered on the town, so the default storm crosses downtown.
+The tornado's track is centered on the town, its late left turn included, so the default storm's center passes
+over the hospital, about 370 m east of downtown's middle: downtown is on its weaker left side. A heading of 345°
+takes it past the high school, downtown's edge and the mall.
 
 - **Houses keep their own draws.** A one-story house in the mixed town is the same house (spec, layout
   and capacities) as on that lot in the houses-only town of the same seed.
@@ -54,10 +56,10 @@ The tornado's track is centered on the town, so the default storm crosses downto
   homes in the West South Central states (Oklahoma, Texas, Arkansas, Louisiana), 7.77 million have one story,
   2.29 million two, and 0.17 million three or a split level (EIA RECS 2020, table HC2.8). The houses-only town
   stays one-story.
-- **Ground cover** (Spec 17): pavement on parking lots, downtown and the industrial edge; streets and
-  driveways (below); lawn elsewhere.
-- **Trees** (Spec 15) stay on house lots and house streets; the other zones have none. A tree of the
-  houses-only town that would stand on a driveway isn't planted here; the others are the same trees.
+- **Ground cover** (Spec 17): pavement on parking lots, downtown's plots but for their green pockets, the mall's plot and
+  the industrial edge; streets and driveways (below); lawn elsewhere.
+- **Trees** (Spec 15) stay on house lots and house streets, and downtown has its own (below); the other zones have
+  none. A tree of the houses-only town that would stand on a driveway isn't planted here; the others are the same trees.
 - A zone whose types aren't built yet keeps its houses until they are.
 
 **Slice B's zones** *(v1.6)*. Their streets stay open except the one inside the school's plot.
@@ -73,14 +75,39 @@ The tornado's track is centered on the town, so the default storm crosses downto
 - **Churches:** the church stands across three lots of the block's north row, its steeple to the street, with
   a paved lot beside it.
 
+**Slice C's zones** *(v1.7)*. Their buildings draw from a third stream, so the zones built before them don't
+change.
+
+- **Downtown:** 12 blocks with buildings on all four sides, their fronts to their streets behind a 3 m sidewalk.
+  - *The corners* have one wide main-street building or two side by side (a joint apart). Four have a 5-story
+    building, which the EF scale counts as a mid-rise, and five a *mid-rise* of 6–14 stories. On most blocks one more building
+    stands on each side of the drive, and one in the middle of each side street.
+  - *The two towers* are on neighboring blocks near the zone's middle, behind a 6 m plaza; those two blocks have no
+    parking, and trees in a row through the plaza. The church stands on one of them. Half of the other is a *green*:
+    a lawn with trees round it.
+  - *Parking* is a court in the middle of each of the other ten blocks, out of sight behind the buildings: two small
+    lots, 55 m long, either side of a drive with a row of trees along it.
+  - *Between the buildings* are four green pockets a block, lawn with trees. Four blocks have wider ones in place of the
+    buildings by the drives.
+  - *Street trees* stand every 15 m in the grass strip along every curb, clear of drives and corners. Each tree
+    downtown is a hardwood whose crown fits its place, clear of the walls (8.5 m wide at most on the streets), drawn from a stream of
+    its own.
+- **Hospital:** two blocks as one plot. The main building and its two wings on the south block, its lot along the
+  north street.
+- **High school:** four blocks as one plot: two wings, the gym and the auditorium in the northwest, a lot along
+  the north street beside them, the rest a field (lawn).
+- **Mall:** eight blocks as one plot, all paved. The mall lies in the middle, with a lot of about 2,300
+  stalls between it and each long street, two entrances to each.
+
 **Is that the right number of homes?** Per home, not per building: an apartment building has two units back to
 back for each stretch between its inside walls, on each floor. The table is measured from the built plan (seeds
-1–3: about 3,800 houses, 900 apartments in 40 buildings, 95 mobile homes).
+1–3: about 3,400 houses *(v1.7: slice C's zones took the place of some 400)*, 900 apartments in 40 buildings, 95
+mobile homes).
 
 | Share of homes | This town | West South Central states (RECS 2020) | Enid, OK (city-data.com) |
 |---|---|---|---|
-| Houses | 79% | 70% | 81% |
-| Apartments, 5 or more units | 19% | 17% | 9% |
+| Houses | 77% | 70% | 81% |
+| Apartments, 5 or more units | 20% | 17% | 9% |
 | Buildings of 2–4 units | none | 5% | 7% |
 | Mobile homes | 2% | 8% | 2% |
 
@@ -174,6 +201,10 @@ pages could not be opened. `STREETS` in `src/config/terrain.ts`.
 - **CITY-14** *(v1.6)*: Slice B's zones: seven apartment complexes on ten blocks, each around a paved court with
   whole stalls; every mobile home inside its own space, none on a lane; the school's blocks touch but don't
   overlap; each church inside its three lots, and the block's other houses kept.
+- **CITY-15** *(v1.7)*: Slice C's zones: two towers of 24 and 38 stories, mid-rises of 5–14 and low-rises of 2–4
+  downtown, each on its street's sidewalk or plaza and at least a joint from the next, buildings on all four sides of
+  every block with a court; no more than a quarter of downtown is parking; its trees' crowns are clear of its walls; the hospital, the high
+  school and the mall clear of their lots, whose stalls are whole, with an aisle at the street.
 - **CITY-09**: The mixed town's roughness follows from what stands there: with every type built,
   downtown reads urban (z₀ ≥ 1 m), house blocks as before, and open parking smoother than either.
 
@@ -234,9 +265,18 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 9. **Ten apartment blocks fit** *(v1.6)*: the share of homes in apartments matches the region's 17% for
    buildings of five or more units, though it is about twice what a city like Enid has. The town stands for one
    with more offices than Enid, so the plan stays as the user asked for it.
+10. **Main-street rows, not towers in lots, make up most of downtown** *(v1.7)*. The user asked for a small
+   city's skyline: a few blocks of 2–5 stories, a few mid-rises, one or two towers. Towns of this size have
+   continuous street fronts of narrow lots with parking behind them.
+11. **Buildings on all four sides, small courts and trees, not rows and open lots** *(v1.7)*. The first layout put the
+   same buildings in solid rows, with five half blocks left as parking lots. The user found the lots ugly
+   (2026-12-22) and approved spreading the buildings out, with small courts behind them, planting and a green.
+   The number of buildings stays about the same, so it costs about the same.
 
 ## Changelog
 
+- v1.7 (2026-12-22, Phase 13 slice C): downtown, the hospital, the high school and the mall laid out (CITY-15,
+  decisions 10 and 11); with every type built, the town's roughness is checked (CITY-09); homes table updated. Approved.
 - v1.6 (2026-12-22): slice B's zones laid out; two-story share sourced (22%); the park moved to the south edge;
   churches on three lots; the share of homes in apartments compared with surveys (decisions 7–9, CITY-14).
   Approved.

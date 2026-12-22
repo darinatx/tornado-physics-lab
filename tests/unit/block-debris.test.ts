@@ -5,14 +5,16 @@ import type { BlockTypeId } from "../../src/config/blockTypes";
 import { DEBRIS_KINDS } from "../../src/config/debris";
 import type { DebrisKind } from "../../src/config/debris";
 import { bayOpening, blockGlassThreshold, blockPartsTouched, blockSurfaceAt, clipBlock, insideBlock, resolveBlockImpact, ROOF_PLANE, floorCellUnder } from "../../src/core/blocks/contact";
-import { createBlockBuilding, updateBlockBuilding } from "../../src/core/blocks/damage";
-import { blockToWorld, randomBlockSpec, roofY } from "../../src/core/blocks/layout";
+import { createBlockBuilding, createBlocks, updateBlockBuilding } from "../../src/core/blocks/damage";
+import { blockToWorld, randomBlockSpec, roofY, worldToBlock } from "../../src/core/blocks/layout";
 import { uniformWind } from "../../src/core/blocks/passes";
+import { FLOOR_T } from "../../src/core/blocks/contact";
 import { blockPartMass, blockPieces, OPEN_JOISTS } from "../../src/core/blocks/pieces";
 import { unitBox, unitWeight, unitWeights } from "../../src/core/blocks/unit";
 import { BAY, BAY_GONE, CELL, CELL_GONE } from "../../src/core/blocks/types";
 import type { BlockBuilding, BlockFailure } from "../../src/core/blocks/types";
 import { DebrisField } from "../../src/core/debris/field";
+import { windAt } from "../../src/core/wind/windField";
 import type { Piece } from "../../src/core/debris/piece";
 import { createRng } from "../../src/sim/rng";
 import { LagShifts } from "../../src/sim/heavyBackend";
@@ -35,7 +37,9 @@ function ruin(b: BlockBuilding, share: number, rng: () => number): void {
     if (rng() < share) b.bayState[i] = BAY_GONE;
     else b.bayState[i] = (w.glass && rng() < share ? BAY.glass : 0) | (w.door && rng() < share ? BAY.door : 0) | (rng() < share ? BAY.parapet : 0);
   });
-  b.cells.forEach((_, i) => (b.cellState[i] = rng() < share ? CELL.roof | CELL.deck | CELL.cover | CELL.hvac : rng() < share ? CELL.deck | CELL.cover : 0));
+  // (A framed building's floors never go: BLDG-18.)
+  const stays = (i: number) => BLOCK_TYPES[b.type].family === "framed" && b.cells[i]!.story > 0;
+  b.cells.forEach((_, i) => (b.cellState[i] = stays(i) ? 0 : rng() < share ? CELL.roof | CELL.deck | CELL.cover | CELL.hvac : rng() < share ? CELL.deck | CELL.cover : 0));
   b.crossWalls.forEach((_, i) => (b.crossDown[i] = rng() < share ? 1 : 0));
   if (BLOCK_TYPES[b.type].spire) b.spireDown = rng() < share;
   b.rev++;
@@ -44,7 +48,10 @@ function ruin(b: BlockBuilding, share: number, rng: () => number): void {
 /** A point around (or in) the building, and a velocity toward another. */
 function shot(b: BlockBuilding, rng: () => number, speed: number): { pos: { x: number; y: number; z: number }; vel: { x: number; y: number; z: number } } {
   const at = (pad: number) => blockToWorld(b, (rng() - 0.5) * (b.width + 2 * pad), 0.5 + rng() * (b.top + 4), (rng() - 0.5) * (b.depth + 2 * pad));
-  const a = at(15);
+  // (Never starting inside a floor's own thickness.)
+  const inFloor = (p: { y: number }) => Array.from({ length: b.stories - 1 }, (_, k) => p.y - (k + 1) * b.storyHeight).some((d) => d > -0.6 && d < 0.3);
+  let a = at(15);
+  while (inFloor(a)) a = at(15);
   const c = at(0);
   const d = Math.hypot(c.x - a.x, c.y - a.y, c.z - a.z) || 1;
   return { pos: a, vel: { x: ((c.x - a.x) / d) * speed, y: ((c.y - a.y) / d) * speed, z: ((c.z - a.z) / d) * speed } };
@@ -358,11 +365,97 @@ describe("Spec 22 — debris and typed buildings", () => {
     expect(high.map((p) => p.pos.y)).toEqual([]);
   });
 
+  test.each(BLOCK_TYPE_IDS.filter((t) => !BLOCK_TYPES[t].unit))("BLDG-28: the walls a %s loses in still air come down, pushed in or pulled out", (type) => {
+    const t = BLOCK_TYPES[type];
+    // Its outer walls, then its inside ones: parts apart from each other, every other one the other way.
+    // (Two that let go at the same corner at the same moment can prop each other up.)
+    for (const inside of [false, true]) {
+      const b = make(type, 2);
+      const n = inside ? b.crossWalls.length : b.bays.length;
+      if (!n) continue;
+      const ring = n / b.stories;
+      const h = new HeavyDebris([], () => [], DT, [b]);
+      const f = new DebrisField(1);
+      f.heavy = { take: (p, s, at) => h.take(p, s, at) };
+      const part = inside ? "crossWall" : t.family === "metal" ? "panel" : "wall";
+      let k = 0;
+      for (let i = 0; i < n && k < 24; i += Math.max(3, Math.round(n / 24) | 1)) {
+        if (!inside && i % ring === ring - 1) continue;
+        if (inside) b.crossDown[i] = 1;
+        else b.bayState[i] = BAY_GONE;
+        b.rev++;
+        f.spawnFromBlock(b, { part, index: i, time: 0, load: 3000, capacity: 1000, mph: 150, wind: { x: k % 2 ? 1 : -1, y: 0, z: 0 }, sign: k % 2 ? 1 : -1 });
+        k++;
+      }
+      const at0 = new Map(f.pieces.map((p) => [p.id, { ...p.pos }]));
+      for (let i = 1; i <= 60 * (4 + Math.sqrt(b.height / 5)); i++) h.step(still, "open", i * DT);
+      // None still stands where it stood, upright and as high as it was.
+      const up = [...f.pieces, ...f.settled].filter((p) => Math.abs(p.pos.y - at0.get(p.id)!.y) < 0.3 && Math.abs(1 - 2 * (p.q[0] ** 2 + p.q[2] ** 2)) < 0.3);
+      expect(up.map((p) => ({ label: p.def.label, at: worldToBlock(b, p.pos.x, p.pos.y, p.pos.z) })), inside ? "inside walls" : "outer walls").toEqual([]);
+      h.dispose();
+    }
+  });
+
+  test.each(["the rubble rule's", "the engine's own"])("BLDG-28: a body the wind presses on a wall off the ground isn't retired there, and falls when the wind stops: %s sleep", (by) => {
+    const b = make("midRise", 2);
+    const h = new HeavyDebris([], () => [], DT, [b]);
+    // Wind onto the front (−Z) wall, from a storm far to one side; a deck section flat against it.
+    const storm = (v: number) => baseState({ vMax: v, rMax: 4000, center: { x: 4000, z: 0 }, velocity: { x: 0, z: 0 }, updraftMax: 0 });
+    const f = new DebrisField(1);
+    f.heavy = { take: (p, s, at) => h.take(p, s, at) };
+    const y = b.height / 2;
+    const wind = windAt({ x: 0, y, z: -b.depth / 2 - 1 }, storm(70), "open");
+    const side = wind.z > 0 ? -1 : 1;
+    const c = Math.SQRT1_2;
+    const p = f.launch("roofPanel", { x: 2, y, z: side * (b.depth / 2 + 0.6) }, { x: 0, y: 0, z: 0 }, [c, 0, 0, c], 0);
+    p.rigid = true;
+    h.take(p, { id: -1 } as never, 0);
+    let i = 0;
+    for (; i < 60 * 8; i++) h.step(storm(70), "open", i * DT);
+    expect(p.pos.y).toBeGreaterThan(3);
+    expect(p.rigid).toBe(true);
+    // (Rapier's own sleep notes no force it came to rest in.)
+    if (by === "the engine's own") for (const x of (h as unknown as { bodies: { restF?: unknown; body: { sleep(): void } }[] }).bodies) {
+      x.restF = undefined;
+      x.body.sleep();
+    }
+    for (const n = i + 60 * 14; i < n; i++) h.step(storm(0), "open", i * DT);
+    // (Down to the ground: it may lean on the wall from there.)
+    const [qx, qy, qz, qw] = p.q;
+    const [L, W, T] = p.def.dims;
+    const low = p.pos.y - (Math.abs(2 * (qx * qy + qw * qz)) * L + Math.abs(1 - 2 * (qx * qx + qz * qz)) * T + Math.abs(2 * (qy * qz - qw * qx)) * W) / 2;
+    expect(low).toBeLessThan(0.3);
+    expect(p.resting || !p.rigid).toBe(true);
+    h.dispose();
+  });
+
+  test("BLDG-29: a wall against the next framed building never fails; above its roof, or clear of it, walls do", () => {
+    const row = (gap: number, stories: number) => {
+      const a = { ...randomBlockSpec("lowRise", 1, createRng(1), 0, 0, 0), width: 20, depth: 24, stories: 4 };
+      return createBlocks([a, { ...a, id: 2, x: 20 + gap, stories, seed: 9 }]);
+    };
+    const fails = (b: BlockBuilding) => {
+      const out = new Set<number>();
+      for (let i = 0; i < 40; i++) updateBlockBuilding(b, uniformWind(b, 200, 0.3 + i * 0.4), 0, 1, i, (r) => r.part === "wall" && out.add(r.index));
+      return out;
+    };
+    for (const [gap, stories] of [[0.15, 4], [0.15, 2], [2, 4]] as const) {
+      const [a] = row(gap, stories);
+      const got = fails(a!);
+      a!.bays.forEach((w, i) => {
+        // (Face 0 looks along +X, at the neighbor; stories count from the top.)
+        const shared = w.face === 0 && gap < 0.3 && w.y0 + a!.storyHeight / 2 < stories * a!.storyHeight;
+        expect(got.has(i), `gap ${gap}, ${stories} stories: face ${w.face} story ${w.story}`).toBe(!shared);
+      });
+    }
+  });
+
   test.each(BLOCK_TYPE_IDS)("BLDG-13: a failed %s part's debris has its mass; the whole building's, its dead loads'", (type) => {
     const b = make(type, 3);
     const t = BLOCK_TYPES[type];
     const f = new DebrisField(1);
     f.heavy = { take: () => {} };
+    const framed = t.family === "framed";
     let want = 0;
     let n = 0;
     const plan = (part: BlockFailure["part"], index: number) => {
@@ -381,18 +474,19 @@ describe("Spec 22 — debris and typed buildings", () => {
     expect(Object.values(lost).every((x) => x === 0)).toBe(true);
     // (A mobile home goes with every part it still has, and is wrecked.)
     if (t.unit) expect(b.rolledAt >= 0 && b.lost.wreck > 0).toBe(true);
-    else expect(b.cellState.every((s) => (s & CELL.roof) !== 0) && b.bayState.every((s) => (s & BAY.wall) !== 0)).toBe(true);
+    else expect(b.cellState.every((s, i) => (s & CELL.roof) !== 0 || (framed && b.cells[i]!.story > 0)) && b.bayState.every((s) => (s & BAY.wall) !== 0)).toBe(true);
     expect(b.spireDown).toBe(!!t.spire);
     if (!t.unit) expect(n).toBe(Object.values(b.lost).reduce((x, y) => x + y, 0));
     const area = b.width * b.depth;
     const solid = (w: (typeof b.bays)[number]) => w.area - w.glassArea - w.doorArea;
-    const walls = b.bays.reduce((a, w) => a + ((t.wallWeight + (t.veneerWeight ?? 0)) / GRAVITY) * solid(w) + 15 * w.glassArea + 17 * w.doorArea + (t.parapetWeight / GRAVITY) * t.parapet * w.len + (w.canopy ? 35 * t.canopy * w.len : 0), 0);
+    const walls = b.bays.reduce((a, w) => a + ((t.wallWeight + (t.veneerWeight ?? 0)) / GRAVITY) * solid(w) + 15 * w.glassArea + 17 * w.doorArea + (w.story ? 0 : (t.parapetWeight / GRAVITY) * t.parapet * w.len) + (w.canopy ? 35 * t.canopy * w.len : 0), 0);
     // (What trim stays on a mobile home when it goes, its skirting, stays at its piers.)
     const trim = BLOCK_MASS.trim * b.bays.reduce((a, w, i) => a + (!w.story && b.bayState[i]! & BAY.trim ? w.len : 0), 0);
     if (!t.unit) expect(trim).toBeCloseTo(BLOCK_MASS.trim * 2 * (b.width + b.depth), 6);
-    const cross = b.crossWalls.length * (t.wallWeight / GRAVITY) * b.depth * b.storyHeight;
+    const cross = b.crossWalls.length * ((t.partition ?? t.wallWeight) / GRAVITY) * b.depth * b.storyHeight;
     const units = b.cells.reduce((a, c) => a + c.hvacMass, 0);
-    const floors = (b.stories - 1) * ((t.floorDead ?? 0) / GRAVITY) * area + (t.unit ? unitWeights(b).floor / GRAVITY : 0);
+    // (A framed building's floors and frame stay.)
+    const floors = (framed ? 0 : b.stories - 1) * ((t.floorDead ?? 0) / GRAVITY) * area + (t.unit ? unitWeights(b).floor / GRAVITY : 0);
     expect(want / ((t.roofDead / GRAVITY) * area + walls + trim + cross + units + floors + (t.spire?.mass ?? 0))).toBeCloseTo(1, 3);
     expect(f.massBySource.get(b.id)).toBeCloseTo(want, 3);
   });
@@ -400,11 +494,15 @@ describe("Spec 22 — debris and typed buildings", () => {
   test.each(BLOCK_TYPE_IDS)("BLDG-24: what comes off a %s keeps the size it had", (type) => {
     const t = BLOCK_TYPES[type];
     const metal = t.family === "metal";
+    const framed = t.family === "framed";
     const b = make(type, 3);
     // A pitched roof's cells are longer than their plan, by their slope.
     const slope = Math.hypot(1, (2 * b.rise) / b.depth);
     const cell = (b.width / b.nx) * (b.depth / b.nz) * slope;
     const wood = t.walls === "wood" || b.rise > 0 || !!t.spire;
+    /** A wall pushed in is the size of the room it falls in (BLDG-28). */
+    const room = (h: number) => (h - FLOOR_T) / h;
+    const between = (len: number) => (len - t.wallThickness) / len;
     const pieces = (part: BlockFailure["part"], index: number, more: Partial<BlockFailure> = {}) =>
       blockPieces(b, { part, index, time: 0, load: 3000, capacity: 1000, mph: 150, wind: { x: 60, y: 0, z: 20 }, sign: 1, ...more }, createRng(5));
     const area = (ps: ReturnType<typeof pieces>) => ps.reduce((a, p) => a + p.def.dims[0] * p.def.dims[1], 0);
@@ -419,9 +517,9 @@ describe("Spec 22 — debris and typed buildings", () => {
     const at = metal ? b.bays.length : 0;
     whole(pieces(deck, at), cell);
     b.bays.forEach((w, i) => {
-      if (metal) whole(pieces("panel", i), w.area);
-      else if (!w.glass && !w.door) whole(pieces("wall", i), w.area);
-      if (t.parapet > 0) whole(pieces("parapet", i), w.len * t.parapet);
+      if (metal || (!w.glass && !w.door))
+        for (const sign of [1, -1]) whole(pieces(metal ? "panel" : "wall", i, { sign }), w.area * (sign > 0 ? room(b.storyHeight) * between(metal || (framed && t.walls === "metal") ? w.len / 2 : w.len) : 1));
+      if (t.parapet > 0) for (const sign of [1, -1]) whole(pieces("parapet", i, { sign }), w.len * t.parapet * (sign > 0 ? between(w.len) : 1));
     });
     // With its deck on, a roof cell goes as sections holding all of it; the deck's and covering's own
     // records release nothing more.
@@ -445,10 +543,11 @@ describe("Spec 22 — debris and typed buildings", () => {
     // A wall between units, in lengths of about its height; a wood one's plates hold more together.
     if (b.crossWalls.length) {
       const lengths = pieces("crossWall", 0);
-      whole(lengths, b.depth * b.storyHeight);
+      whole(lengths, (b.depth - t.wallThickness) * b.storyHeight * room(b.storyHeight));
       const per = lengths[0]!.def.dims[0] / b.storyHeight;
-      expect(per).toBeGreaterThan(t.walls === "wood" ? 1.7 : 0.6);
-      expect(per).toBeLessThan(t.walls === "wood" ? 3.6 : 1.6);
+      const light = t.walls === "wood" || !!t.partition; // (steel studs in tracks, alike)
+      expect(per).toBeGreaterThan(light ? 1.7 : 0.6);
+      expect(per).toBeLessThan(light ? 3.6 : 1.6);
     }
     if (t.spire) expect(pieces("spire", 0).map((p) => [p.kind, p.def.dims[0], p.def.mass])).toEqual([["spire", t.spire.height, t.spire.mass]]);
     if (metal) {
@@ -466,7 +565,7 @@ describe("Spec 22 — debris and typed buildings", () => {
         const own = r.part === roof || r.part === "deck" || (r.part === "panel" && r.index >= b.bays.length);
         if (own) got += area(blockPieces(b, r, createRng(6)).filter((p) => p.kind !== "joist" && p.kind !== "truss"));
       });
-    expect(b.cellState.every((s) => (s & CELL.roof) !== 0)).toBe(true);
+    expect(b.cellState.every((s, i) => (s & CELL.roof) !== 0 || (framed && b.cells[i]!.story > 0))).toBe(true);
     expect(got / (b.width * b.depth * slope)).toBeGreaterThan(0.9);
     expect(got / (b.width * b.depth * slope)).toBeLessThanOrEqual(1);
   });

@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, test } from "vitest";
-import { BLOCK_TYPE_IDS, BUILDING_KINDS } from "../../src/config/blockTypes";
+import { BLOCK_BARE_FRAME, BLOCK_TYPE_IDS, BUILDING_KINDS } from "../../src/config/blockTypes";
 import type { BlockTypeId } from "../../src/config/blockTypes";
 import { updateBlockBuilding } from "../../src/core/blocks/damage";
 import { blockToWorld, footprint, isLead } from "../../src/core/blocks/layout";
 import { uniformWind } from "../../src/core/blocks/passes";
 import { BAY_GONE, CELL_GONE } from "../../src/core/blocks/types";
 import type { BlockBuilding } from "../../src/core/blocks/types";
-import { coverAt } from "../../src/core/terrain/roughness";
+import { coverAt, z0At } from "../../src/core/terrain/roughness";
 import { CITY, generateNeighborhood } from "../../src/sim/city";
 import { createSim } from "../../src/sim/loop";
 import { APP_TOWN, blockRect, coverOf, mixedTownPlan, townHouses } from "../../src/sim/mixedTown";
@@ -14,7 +14,7 @@ import type { Rect } from "../../src/sim/mixedTown";
 import { SimHost, SimMirror } from "../../src/sim/simMirror";
 import type { FrameMsg, ToHost } from "../../src/sim/simMirror";
 import { initRapier } from "../../src/sim/structureWorld";
-import { TownRoughness, townCover } from "../../src/sim/terrain";
+import { blockObstacle, blockObstacles, TownRoughness, townCover } from "../../src/sim/terrain";
 import { createWorld } from "../../src/sim/world";
 
 const mixed = (seed: number) => createWorld(seed, true, undefined, undefined, undefined, undefined, "mixed");
@@ -27,19 +27,23 @@ describe("Spec 05 — the mixed town", () => {
 
   test("CITY-05: the same seed gives the same town, with every built type in its planned number", () => {
     // (A park leaves a tenth of its 104 spaces empty, and about a tenth of its homes are double-wide.)
-    const want: Partial<Record<BlockTypeId, number>> = { stripMall: 4, bigBox: 2, warehouse: 6, metalBuilding: 6, apartments: 40, schoolWing: 2, schoolGym: 1, churchNave: 2, churchSteeple: 2 };
+    const want: Partial<Record<BlockTypeId, number>> = { stripMall: 4, bigBox: 2, warehouse: 6, metalBuilding: 6, apartments: 40, schoolWing: 2, schoolGym: 1, churchNave: 3, churchSteeple: 3, midRise: 9, highRise: 2, penthouse: 12, hospitalMain: 1, hospitalWing: 2, highWing: 2, highGym: 1, auditorium: 1, mallHall: 1, mallAnchor: 2 };
     for (const seed of [1, 2, 7]) {
       const p = mixedTownPlan(seed);
       expect(mixedTownPlan(seed).blocks).toEqual(p.blocks);
       const n = (t: BlockTypeId) => p.blocks.filter((b) => b.type === t).length;
       for (const t of BLOCK_TYPE_IDS) if (want[t]) expect(n(t), t).toBe(want[t]);
+      // (Main-street buildings fill their rows, so how many there are follows from their widths.)
+      expect(n("lowRise")).toBeGreaterThan(70);
+      expect(n("lowRise")).toBeLessThan(110);
+      expect(BLOCK_TYPE_IDS.filter((t) => !n(t))).toEqual([]);
       expect(n("singleWide") + n("doubleWide")).toBeGreaterThan(80);
       expect(n("singleWide") + n("doubleWide")).toBeLessThanOrEqual(104);
       expect(n("doubleWide")).toBeGreaterThan(2);
       expect(n("doubleWide")).toBeLessThan(0.3 * n("singleWide"));
       // Ids run without a gap; a building of several blocks has them in a row, its first leading.
       p.blocks.forEach((b, i) => expect(b.id).toBe(p.blocks[0]!.id + i));
-      for (const kind of ["school", "church"] as const) {
+      for (const kind of ["school", "church", "midRise", "highRise", "hospital", "highSchool", "mall"] as const) {
         const lead = p.blocks.find((b) => b.type === BUILDING_KINDS[kind][0])!;
         expect(isLead(lead)).toBe(true);
         expect(p.blocks.filter((b) => b.group === lead.id).map((b) => b.type)).toEqual([...BUILDING_KINDS[kind]]);
@@ -60,8 +64,15 @@ describe("Spec 05 — the mixed town", () => {
       // building may touch.)
       const feet = plan.blocks.map((b) => footprint([b]));
       feet.forEach((f, i) => {
-        expect(plan.zones.some((z) => f.x0 >= z.x0 && f.x1 <= z.x1 && f.z0 >= z.z0 && f.z1 <= z.z1)).toBe(true);
-        for (let k = 0; k < i; k++) if (!apart(f, feet[k]!)) expect([plan.blocks[i], plan.blocks[k]]).toBeNull();
+        expect(plan.zones.some((z) => Math.min(f.x0 - z.x0, z.x1 - f.x1, f.z0 - z.z0, z.z1 - f.z1) > -1e-6)).toBe(true);
+        const b = plan.blocks[i]!;
+        for (let k = 0; k < i; k++) {
+          const on = feet[k]!;
+          if (apart(f, on)) continue;
+          const under = plan.blocks[k]!;
+          if (b.type === "penthouse" && under.id === b.group) expect(Math.min(f.x0 - on.x0, on.x1 - f.x1, f.z0 - on.z0, on.z1 - f.z1)).toBeGreaterThan(-1e-6);
+          else expect([b, under]).toBeNull();
+        }
       });
       plan.zones.forEach((z, i) => plan.zones.slice(0, i).forEach((o) => expect(apart(z, o)).toBe(true)));
       plan.pavement.forEach((p, i) => {
@@ -85,11 +96,57 @@ describe("Spec 05 — the mixed town", () => {
   test("CITY-07: its houses are the houses-only town's, one for one", () => {
     const all = new Map(generateNeighborhood(4).buildings.map((b) => [b.id, b]));
     const kept = mixed(4).buildings;
-    expect(kept.length).toBeGreaterThan(0.85 * all.size);
+    expect(kept.length).toBeGreaterThan(0.75 * all.size);
     expect(kept.length).toBeLessThan(all.size);
     // (But for the two-story homes, a stream of their own: CITY-10.)
     for (const b of kept) if (!b.stories) expect(b).toEqual(all.get(b.id));
     expect(townHouses(4, "mixed").buildings.map((b) => b.id)).toEqual(kept.map((b) => b.id));
+  });
+
+  test("CITY-09: downtown reads urban, house blocks as in the houses-only town, open parking smoother than either", () => {
+    for (const seed of [1, 2]) {
+      const w = mixed(seed);
+      const h = createWorld(seed, true);
+      const plan = mixedTownPlan(seed);
+      const town = new TownRoughness(coverOf("mixed", seed, w.paving), w.buildings, w.trees!.specs, w.blocks).field;
+      const houses = new TownRoughness(coverOf("houses", seed), h.buildings, h.trees!.specs).field;
+      const over = (f: typeof town, r: Rect) => {
+        const v: number[] = [];
+        for (let x = r.x0 + 10; x < r.x1; x += 20) for (let z = r.z0 + 10; z < r.z1; z += 20) v.push(Math.log(z0At(f, x, z)));
+        return Math.exp(v.reduce((a, b) => a + b, 0) / v.length);
+      };
+      const downtown = over(town, plan.zones.find((z) => z.id === "downtown")!);
+      expect(downtown).toBeGreaterThan(1);
+      expect(downtown).toBeLessThan(3); // a city center's (Davenport–Wieringa)
+      // Blocks of houses with no zone near them.
+      for (const [i, j] of [[10, 9], [6, 2], [1, 3]] as const) {
+        const r = blockRect(i, j);
+        expect(over(town, r) / over(houses, r)).toBeGreaterThan(0.8);
+        expect(over(town, r) / over(houses, r)).toBeLessThan(1.25);
+      }
+      const homes = over(town, blockRect(10, 9));
+      for (const p of plan.pavement.filter((q) => q.use === "mall")) {
+        expect(over(town, p)).toBeLessThan(0.5 * homes);
+        expect(over(town, p)).toBeLessThan(0.4 * downtown);
+      }
+    }
+  });
+
+  test("CITY-09: a building longer than a grid cell counts over all the cells it covers, a penthouse not at all, and a bare frame keeps its height", () => {
+    const { blocks } = mixed(1);
+    const of = (t: BlockTypeId) => blocks.find((b) => b.type === t)!;
+    const mall = blockObstacles(of("mallHall"));
+    const whole = blockObstacle(of("mallHall"));
+    expect(mall.length).toBe(Math.ceil(of("mallHall").width / 20) * Math.ceil(of("mallHall").depth / 20));
+    for (const k of ["footprint", "frontal"] as const) expect(mall.reduce((s, o) => s + o[k], 0)).toBeCloseTo(whole[k], 6);
+    for (const o of mall) expect(of("mallHall") && Math.abs(o.x - of("mallHall").x) < of("mallHall").width / 2 && Math.abs(o.z - of("mallHall").z) < of("mallHall").depth / 2).toBe(true);
+    expect(blockObstacle(of("penthouse")).footprint).toBe(0);
+    const tower = of("highRise");
+    const stood = blockObstacle(tower);
+    tower.bayState.fill(BAY_GONE);
+    const bare = blockObstacle(tower);
+    expect([bare.height, bare.footprint]).toEqual([stood.height, stood.footprint]);
+    expect(bare.frontal / stood.frontal).toBeCloseTo(BLOCK_BARE_FRAME, 9);
   });
 
   test("CITY-08: houses-only in the sim, mixed in the app; switching keeps the storm's settings", () => {

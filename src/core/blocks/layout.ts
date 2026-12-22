@@ -3,7 +3,7 @@
  * frames. Local frame as Spec 03: X along the front, Z front to back, faces 0:+X, 1:+Z, 2:−X,
  * 3:−Z (the front). Bays line up with the roof cells behind them.
  */
-import { BLOCK_SAMPLE_SPACING, BLOCK_TYPES, BUILDING_KINDS } from "../../config/blockTypes";
+import { BLOCK_SAMPLE_HEIGHT, BLOCK_SAMPLE_SPACING, BLOCK_TYPES, BUILDING_KINDS } from "../../config/blockTypes";
 import type { BlockType, BlockTypeId, BuildingKind } from "../../config/blockTypes";
 import type { ConstructionClass } from "../../config/buildings";
 import { faceTangent, LOCAL_NORMALS } from "../damage/layout";
@@ -25,9 +25,37 @@ const JOINT = 0.05;
 /** A school's rear wing, behind the front one: shorter, to stay on its plot. */
 const REAR_WING = 0.72;
 
-/** A random building of a kind (Spec 22 v1.7): its blocks, with ids from `id` on, the first at (x, z). */
-export function buildingSpecs(kind: BuildingKind, id: number, rng: () => number, x = 0, z = 0, yaw = 0, cls: ConstructionClass = "standard"): BlockSpec[] {
+/** The plan cells a penthouse stands over (Spec 22 v1.11): the middle ones, one or two each way; from
+ *  the first to before the last. */
+export function penthouseCells(nx: number, nz: number): { x0: number; x1: number; z0: number; z1: number } {
+  const mid = (n: number) => {
+    const k = n >= 4 ? 2 : 1;
+    const from = Math.floor((n - k) / 2);
+    return [from, from + k] as const;
+  };
+  const [x0, x1] = mid(nx);
+  const [z0, z1] = mid(nz);
+  return { x0, x1, z0, z1 };
+}
+
+/** Put a penthouse on a block's roof. */
+function crown(p: BlockSpec, on: BlockSpec): void {
+  const { nx, nz } = bayCounts(on);
+  const c = penthouseCells(nx, nz);
+  const w = on.width / nx;
+  const d = on.depth / nz;
+  on.penthouse = true;
+  const at = blockToWorld(on, ((c.x0 + c.x1 - nx) / 2) * w, 0, ((c.z0 + c.z1 - nz) / 2) * d);
+  Object.assign(p, { width: (c.x1 - c.x0) * w, depth: (c.z1 - c.z0) * d, elevation: (on.stories ?? 1) * BLOCK_TYPES[on.type].height, x: at.x, z: at.z, yaw: on.yaw });
+}
+
+/** A random building of a kind (Spec 22 v1.7): its blocks, with ids from `id` on, the first at (x, z).
+ *  `plan`: what a town plan fixes of its first block. */
+export function buildingSpecs(kind: BuildingKind, id: number, rng: () => number, x = 0, z = 0, yaw = 0, cls: ConstructionClass = "standard", plan?: { stories?: number; maxDepth?: number; maxWidth?: number }): BlockSpec[] {
   const list = BUILDING_KINDS[kind].map((t, k) => randomBlockSpec(t, id + k, rng, x, z, yaw, cls));
+  if (plan?.stories) list[0]!.stories = plan.stories;
+  if (plan?.maxDepth) list[0]!.depth = Math.min(list[0]!.depth, plan.maxDepth);
+  if (plan?.maxWidth) list[0]!.width = Math.min(list[0]!.width, plan.maxWidth);
   const [a, b, g] = list as [BlockSpec, BlockSpec?, BlockSpec?];
   const put = (s: BlockSpec, lx: number, lz: number, turn = 0) => {
     const p = blockToWorld({ x, z, yaw }, lx, 0, lz);
@@ -40,6 +68,27 @@ export function buildingSpecs(kind: BuildingKind, id: number, rng: () => number,
     put(b!, -a.width / 2 + b!.depth / 2, a.depth / 2 + b!.width / 2 + JOINT, Math.PI / 2);
     put(g!, -a.width / 2 + b!.depth + g!.width / 2 + JOINT, a.depth / 2 + g!.depth / 2 + JOINT);
   }
+  if (kind === "hospital") {
+    // The main block behind, its two wings side by side in front of it.
+    const w = list[2]!;
+    const front = -a.depth / 2 - JOINT;
+    put(b!, -b!.width / 2 - JOINT / 2, front - b!.depth / 2);
+    put(w, w.width / 2 + JOINT / 2, front - w.depth / 2);
+  }
+  if (kind === "highSchool") {
+    // Two classroom wings in an L, the gym in its corner and the auditorium at the front wing's other end.
+    const hall = list[3]!;
+    b!.width *= REAR_WING;
+    put(b!, -a.width / 2 + b!.depth / 2, a.depth / 2 + b!.width / 2 + JOINT, Math.PI / 2);
+    put(g!, -a.width / 2 + b!.depth + g!.width / 2 + JOINT, a.depth / 2 + g!.depth / 2 + JOINT);
+    put(hall, a.width / 2 + hall.width / 2 + JOINT, (hall.depth - a.depth) / 2);
+  }
+  if (kind === "mall") {
+    // A department store at each end of the hall.
+    put(b!, -(a.width + b!.width) / 2 - JOINT, 0);
+    put(g!, (a.width + g!.width) / 2 + JOINT, 0);
+  }
+  if (BLOCK_TYPES[list[list.length - 1]!.type].onRoof) crown(list[list.length - 1]!, a);
   if (list.length > 1) for (const s of list) s.group = id;
   return list;
 }
@@ -106,8 +155,8 @@ export interface BlockLayout {
   stories: number;
   /** The ground floor above the ground (m). */
   floorY: number;
-  /** Local sample points (x, z). */
-  samples: { x: number; z: number }[];
+  /** Local sample points; those at the roof first. */
+  samples: { x: number; y: number; z: number }[];
 }
 
 /** Is bay k of n on this face an overhead-door bay? */
@@ -120,13 +169,19 @@ function hasDoor(t: BlockType, face: number, k: number, n: number): boolean {
   return false;
 }
 
+/** The glass a bay has: a storefront's on the ground story's front, where the type has one. */
+export const glassOf = (t: BlockType, face: number, ground: boolean): { width: number; height: number; sill?: number } => (t.shopFront && ground && face === 3 ? t.shopFront : t.glass);
+/** Its width in a bay this long (m): a curtain wall's runs nearly from column to column. */
+const glassWidth = (t: BlockType, face: number, ground: boolean, len: number): number => Math.min(glassOf(t, face, ground).width, len * (t.family === "framed" ? 0.95 : 0.8));
+
 export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
   const t = BLOCK_TYPES[spec.type];
   const { nx, nz } = bayCounts(spec);
   const dx = spec.width / nx;
   const dz = spec.depth / nz;
   const stories = spec.stories ?? 1;
-  const floorY = t.unit?.floor ?? 0;
+  const floorY = spec.elevation ?? t.unit?.floor ?? 0;
+  const framed = t.family === "framed";
 
   // Rooms: shops of 1–2 bays, or the whole block.
   const roomOfCol: number[] = [];
@@ -137,19 +192,38 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
     for (let col = 0; col < nx; ) {
       const n = Math.min(nx - col, t.shopBays[0] + Math.floor(rng() * (t.shopBays[1] - t.shopBays[0] + 1)));
       if (col > 0) crossAt.push(col);
-      for (let i = 0; i < n; i++) roomOfCol.push(rooms);
+      for (let i = 0; i < n; i++) roomOfCol.push(framed ? 0 : rooms);
       rooms++;
       col += n;
     }
+    // A framed building's light inside walls don't seal: each story is one compartment.
+    if (framed) rooms = 1;
   } else for (let col = 0; col < nx; col++) roomOfCol.push(0);
 
   // Wind samples: a grid no coarser than BLOCK_SAMPLE_SPACING; each part takes the nearest.
   const mx = Math.ceil(spec.width / BLOCK_SAMPLE_SPACING);
   const mz = Math.ceil(spec.depth / BLOCK_SAMPLE_SPACING);
-  const samples: { x: number; z: number }[] = [];
-  for (let j = 0; j < mz; j++) for (let i = 0; i < mx; i++) samples.push({ x: ((i + 0.5) / mx - 0.5) * spec.width, z: ((j + 0.5) / mz - 0.5) * spec.depth });
+  const samples: { x: number; y: number; z: number }[] = [];
+  const layer = (y: number) => {
+    for (let j = 0; j < mz; j++) for (let i = 0; i < mx; i++) samples.push({ x: ((i + 0.5) / mx - 0.5) * spec.width, y, z: ((j + 0.5) / mz - 0.5) * spec.depth });
+  };
+  const top = floorY + stories * t.height;
+  layer(top);
+  // A framed building's walls take the wind at their own height: a layer amid every few stories.
+  const per = Math.max(1, Math.floor(BLOCK_SAMPLE_HEIGHT / t.height));
+  const layered = framed && stories > 1;
+  if (layered) for (let k = 0; k < stories; k += per) layer(top - ((k + Math.min(stories, k + per)) / 2) * t.height);
+  /** Where a story's samples start. */
+  const layerOf = (story: number) => (layered ? (1 + Math.floor(story / per)) * mx * mz : 0);
   const cellIndex = (v: number, size: number, n: number) => Math.min(n - 1, Math.max(0, Math.floor((v / size + 0.5) * n)));
   const nearest = (x: number, z: number) => cellIndex(z, spec.depth, mz) * mx + cellIndex(x, spec.width, mx);
+
+  // The roof under a penthouse.
+  const covered = new Set<number>();
+  if (spec.penthouse) {
+    const p = penthouseCells(nx, nz);
+    for (let iz = p.z0; iz < p.z1; iz++) for (let ix = p.x0; ix < p.x1; ix++) covered.add(iz * nx + ix);
+  }
 
   // Rooftop units: one per shop, or spread over the roof by area.
   const units = new Set<number>();
@@ -159,8 +233,11 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
       units.add(Math.floor(rng() * nz) * nx + cols[Math.floor(rng() * cols.length)]!);
     }
   } else if (t.hvacPer > 0) {
-    const n = Math.min(nx * nz, Math.max(1, Math.round((spec.width * spec.depth) / t.hvacPer)));
-    while (units.size < n) units.add(Math.floor(rng() * nx * nz));
+    const n = Math.min(nx * nz - covered.size, Math.max(1, Math.round((spec.width * spec.depth) / t.hvacPer)));
+    while (units.size < n) {
+      const c = Math.floor(rng() * nx * nz);
+      if (!covered.has(c)) units.add(c);
+    }
   }
 
   const bays: WallBay[] = [];
@@ -206,10 +283,10 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
         canopy: ground && t.canopy > 0 && face === 3 && (!t.canopyBays || Math.abs(k - Math.floor(n / 2)) < t.canopyBays / 2),
         braces,
         end: k === 0 || k === n - 1,
-        glassArea: glass ? Math.min(t.glass.width, len * 0.8) * t.glass.height : 0,
+        glassArea: glass ? glassWidth(t, face, ground, len) * glassOf(t, face, ground).height : 0,
         doorArea: door ? t.door.width * t.door.height : 0,
         area,
-        sample: nearest(c.x, c.z),
+        sample: layerOf(story) + nearest(c.x, c.z),
       });
     }
   }
@@ -240,6 +317,7 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
         bearsOn: bays.flatMap((w, i) => (w.bearing && w.cell === c ? [i] : [])),
         hvac,
         hvacMass: hvac ? t.hvacMass[0] + rng() * (t.hvacMass[1] - t.hvacMass[0]) : 0,
+        ...(story === 0 && covered.has(c) ? { covered: true as const } : {}),
         sample: nearest(x, z),
       });
     }
@@ -247,7 +325,7 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
   const crossWalls = Array.from({ length: stories }, (_, story) =>
     crossAt.map((col) => {
       const x = (col - nx / 2) * dx;
-      return { story, y0: floorY + (stories - 1 - story) * h, x, left: col - 1, right: col, sample: nearest(x, 0) };
+      return { story, y0: floorY + (stories - 1 - story) * h, x, left: col - 1, right: col, sample: layerOf(story) + nearest(x, 0) };
     }),
   ).flat();
 
@@ -298,10 +376,10 @@ export function blockColumns(b: Pick<BlockBuilding, "type" | "width" | "depth" |
  * The patches of standing roof the walls no longer hold (Spec 22 v1.3): cells joined edge to edge
  * are one flat plate, which needs standing walls attached on three wall lines or more, both ways
  * among them (the walls between shops run front to back). A floor is held the same way by the story
- * under it. A metal building's frames hold its own roof.
+ * under it. A metal building's frames hold its own roof, and a framed building's its roof and floors.
  */
-export function unbracedRoof(b: Pick<BlockBuilding, "frames" | "nx" | "bays" | "cells" | "crossWalls" | "bayState" | "cellState" | "crossDown">): number[] {
-  if (b.frames.length) return [];
+export function unbracedRoof(b: Pick<BlockBuilding, "type" | "frames" | "nx" | "bays" | "cells" | "crossWalls" | "bayState" | "cellState" | "crossDown">): number[] {
+  if (b.frames.length || BLOCK_TYPES[b.type].family === "framed") return [];
   const patchOf = new Int16Array(b.cells.length).fill(-1);
   const patches: number[][] = [];
   for (let c = 0; c < b.cells.length; c++) {

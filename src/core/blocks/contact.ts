@@ -7,6 +7,7 @@ import { BLOCK_TYPES, GLASS_SILL } from "../../config/blockTypes";
 import type { BlockPart } from "../../config/blockTypes";
 import { IMPACT } from "../../config/impacts";
 import { faceTangent, LOCAL_NORMALS } from "../damage/layout";
+import { glassOf } from "./layout";
 import { clipSolid, dirToWorld, pointToWorld, toLocal } from "../impact/envelope";
 import type { EnvelopeHit, Extent, Plane } from "../impact/envelope";
 import { canPerforate, componentThreshold, drawThreshold, impulseForce } from "../impact/impact";
@@ -32,6 +33,11 @@ export const FLOOR_T = 0.3;
 
 const OPEN: BlockSurface = { kind: "opening", index: -1 };
 
+/** A penthouse (Spec 22 v1.11): what is under it is the building it stands on. */
+const onRoof = (b: Pick<BlockBuilding, "type">): boolean => !!BLOCK_TYPES[b.type].onRoof;
+/** A mobile home's piers and floor hold it up. */
+const onPiers = (b: Pick<BlockBuilding, "type" | "floorY">): boolean => b.floorY > 0 && !onRoof(b);
+
 const planeCache = new WeakMap<BlockBuilding, Plane[]>();
 export function blockPlanes(b: BlockBuilding): Plane[] {
   let p = planeCache.get(b);
@@ -47,6 +53,8 @@ export function blockPlanes(b: BlockBuilding): Plane[] {
       ...(b.rise > 0
         ? [{ n: { x: 0, y: 1 / m, z: k / m }, d: (b.height + b.rise) / m }, { n: { x: 0, y: 1 / m, z: -k / m }, d: (b.height + b.rise) / m }]
         : [{ n: { x: 0, y: 1, z: 0 }, d: b.height }]),
+      // A penthouse's foot, on the roof that carries it.
+      ...(onRoof(b) ? [{ n: { x: 0, y: -1, z: 0 }, d: -b.floorY }] : []),
     ];
     planeCache.set(b, p);
   }
@@ -95,8 +103,11 @@ export function bayAt(b: BlockBuilding, face: number, l: Vec3): number {
 export function bayOpening(b: BlockBuilding, i: number): { half: number; y0: number; y1: number } | null {
   const w = b.bays[i]!;
   const t = BLOCK_TYPES[b.type];
-  const sill = w.y0 + (t.glass.sill ?? GLASS_SILL);
-  if (w.glass) return { half: w.glassArea / t.glass.height / 2, y0: sill, y1: sill + t.glass.height };
+  if (w.glass) {
+    const g = glassOf(t, w.face, w.story === b.stories - 1);
+    const sill = w.y0 + (g.sill ?? GLASS_SILL);
+    return { half: w.glassArea / g.height / 2, y0: sill, y1: sill + g.height };
+  }
   if (w.door) return { half: t.door.width / 2, y0: w.y0, y1: w.y0 + t.door.height };
   return null;
 }
@@ -106,6 +117,7 @@ const BASE: BlockSurface = { kind: "base", index: 0 };
 /** What stands at a local point on plane 0–3 or the roof. */
 export function blockSurfaceAt(b: BlockBuilding, plane: number, l: Vec3): BlockSurface {
   if (b.rolledAt >= 0) return OPEN;
+  if (plane === ROOF_PLANE + 1 && !b.rise) return OPEN; // a penthouse's foot
   if (isRoofPlane(plane)) {
     const c = b.rise > 0 ? (plane === ROOF_PLANE ? b.nx : 0) + clampIndex(l.x / b.width + 0.5, b.nx) : planCell(b, l.x, l.z);
     return b.cellState[c]! & (CELL.roof | CELL.deck) ? OPEN : { kind: "roof", index: c };
@@ -188,13 +200,18 @@ function clipThin(b: BlockBuilding, from: Vec3, to: Vec3, tMax: number, ext?: Ex
         return b.bayState[i]! & BAY.parapet ? null : { kind: "parapet", index: i };
       });
     }
-  if (b.crossWalls.length && lo < b.height)
-    b.crossWalls.forEach((w, i) => {
-      if (b.crossDown[i]) return;
+  if (b.crossWalls.length && lo < b.height) {
+    // (Of the stories the step passes only.)
+    const per = b.crossWalls.length / b.stories;
+    const last = storyAt(b, lo);
+    for (let i = storyAt(b, hi) * per; i < (last + 1) * per; i++) {
+      if (b.crossDown[i]) continue;
+      const w = b.crossWalls[i]!;
       const top = w.y0 + b.storyHeight;
       test("x", w.x, CROSS_PLANE + i, (l) => (l.y < top && (!w.y0 || l.y >= w.y0) && Math.abs(l.z) < b.depth / 2 ? { kind: "crossWall", index: i } : null));
-    });
-  if (b.stories > 1 || b.floorY > 0) {
+    }
+  }
+  if (b.stories > 1 || onPiers(b)) {
     // What is over a floor lies on it this step (`floorUnder`): not a hit on it from above.
     const on = floorCellUnder(b, from);
     const floor = (y: number, surface: (l: Vec3) => BlockSurface | null) => {
@@ -242,12 +259,15 @@ function clipThin(b: BlockBuilding, from: Vec3, to: Vec3, tMax: number, ext?: Ex
       }
     };
     const lid = b.nx * b.nz;
-    for (let story = 1; story < b.stories; story++)
+    // (The floors its box can reach on the way.)
+    const r = ext ? ext(UP) : 0;
+    const end = Math.min(b.stories - 1, storyAt(b, lo - r) + 1);
+    for (let story = Math.max(1, storyAt(b, hi + r + FLOOR_T)); story <= end; story++)
       floor(b.floorY + (b.stories - story) * b.storyHeight, (l) => {
         const c = story * lid + planCell(b, l.x, l.z);
         return b.cellState[c]! & CELL.roof ? null : { kind: "floor", index: c };
       });
-    if (b.floorY > 0) floor(b.floorY, () => BASE);
+    if (onPiers(b)) floor(b.floorY, () => BASE);
   }
   return best;
 }
@@ -270,7 +290,7 @@ export function clipBlock(b: BlockBuilding, from: Vec3, to: Vec3, ext?: Extent):
 
 /** Is a point close enough to this building for a body of `reach` (m) to touch it? */
 export function nearBlock(b: BlockBuilding, x: number, y: number, z: number, reach: number): boolean {
-  if (b.rolledAt >= 0 || y - reach > b.top) return false;
+  if (b.rolledAt >= 0 || y - reach > b.top || (b.floorY > 0 && y + reach < b.floorY && onRoof(b))) return false;
   const l = toLocal(b, { x, y, z });
   return Math.abs(l.x) <= b.width / 2 + reach && Math.abs(l.z) <= b.depth / 2 + reach;
 }
@@ -285,11 +305,22 @@ export function floorCellUnder(b: BlockBuilding, p: Vec3): number {
   const c = planCell(b, l.x, l.z);
   if (!b.rise && p.y >= b.height && !(b.cellState[c]! & (CELL.roof | CELL.deck))) return c;
   const lid = b.nx * b.nz;
-  for (let story = 1; story < b.stories; story++) {
+  for (let story = Math.max(1, storyAt(b, p.y)); story < b.stories; story++) {
     const k = story * lid + c;
     if (p.y >= b.cells[k]!.y && !(b.cellState[k]! & CELL.roof)) return k;
   }
-  return b.floorY > 0 ? BASE_CELL : -1;
+  return onPiers(b) ? BASE_CELL : -1;
+}
+
+/** The same among the buildings near a point: the highest under it (a penthouse stands on another's
+ *  roof), or null. */
+export function blockUnder(blocks: readonly BlockBuilding[], p: Vec3): { b: BlockBuilding; cell: number; y: number } | null {
+  let best: { b: BlockBuilding; cell: number; y: number } | null = null;
+  for (const b of blocks) {
+    const cell = floorCellUnder(b, p);
+    if (cell !== -1 && (!best || floorY(b, cell) > best.y)) best = { b, cell, y: floorY(b, cell) };
+  }
+  return best;
 }
 
 /** The height of what `floorCellUnder` found (m; 0 for nothing). */
@@ -317,16 +348,19 @@ export function blockPartsTouched(b: BlockBuilding, at: Vec3, half: Vec3): strin
   const range = (lo: number, hi: number, size: number, n: number) => [clampIndex(lo / size + 0.5, n), clampIndex(hi / size + 0.5, n)] as const;
   const [x0, x1] = range(l.x - hx, l.x + hx, b.width, b.nx);
   const [z0, z1] = range(l.z - hz, l.z + hz, b.depth, b.nz);
-  for (let story = 0; story < b.stories; story++) {
+  // (The stories its box reaches, and the one over them.)
+  const s0 = Math.max(0, storyAt(b, l.y + hy) - 1);
+  const s1 = Math.min(b.stories - 1, storyAt(b, l.y - hy) + 1);
+  for (let story = s0; story <= s1; story++) {
     const y = b.cells[story * b.nx * b.nz]!.y;
     if (l.y + hy >= y && (!story || l.y - hy <= y + b.storyHeight)) for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) out.push(`r:${(story * b.nz + j) * b.nx + i}`);
   }
-  if (b.floorY > 0 && l.y - hy <= b.floorY) out.push("b:0");
+  if (onPiers(b) && l.y - hy <= b.floorY) out.push("b:0");
   if (l.y + hy >= b.height && t.spire) out.push("s:0");
   const th = t.wallThickness;
   // Face by face: its bays run toward +z on 0, −x on 1, −z on 2, +x on 3.
   const first = [0, b.nz, b.nz + b.nx, 2 * b.nz + b.nx] as const;
-  for (let story = 0; story < b.stories; story++) {
+  for (let story = s0; story <= s1; story++) {
     const y0 = b.floorY + (b.stories - 1 - story) * b.storyHeight;
     if (l.y + hy < y0 || l.y - hy > y0 + b.storyHeight + (story ? 0 : t.parapet)) continue;
     const s = story * ringOf(b);

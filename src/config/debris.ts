@@ -402,6 +402,15 @@ export const HEAVY = {
   /** A hinged tree at rest wakes when the wind's moment about its hinge, beyond its weight's,
    *  grows by this fraction over what it was when it came to rest (Spec 15 v1.2). */
   hingeWake: 0.1,
+  /** A still body at a typed building with its lowest point more than `heldUpM` (m) over any floor (Spec
+   *  04 v3.10): it isn't retired while the wind's force on it is over `heldShare` of its weight; with no
+   *  floor under its middle, gusts pull it off the wall with `gustShare` of its weight, for `gustS` (s)
+   *  after that, before it may rest there. (Engineering estimates: suction on a wall swings by more than its
+   *  mean, and the wind here is the mean one.) */
+  heldUpM: 0.5,
+  heldShare: 0.25,
+  gustShare: 0.3,
+  gustS: 3,
   /** A sleeping body is checked against the wind every this many debris steps (and the houses
    *  around the bodies are updated every step). */
   wakeEvery: 6,

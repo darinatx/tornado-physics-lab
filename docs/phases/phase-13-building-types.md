@@ -1,7 +1,7 @@
 # Phase 13 — Building Types
 
 Status: In progress. Started 2026-12-21 on branch `phase-13-building-types`; Specs 22 and 05
-approved 2026-12-21, Spec 23 a draft until slice D. Slice A built 2026-12-21, slice B 2026-12-22.
+approved 2026-12-21, Spec 23 a draft until slice D. Slice A built 2026-12-21, slices B and C 2026-12-22.
 
 ## Goal
 
@@ -35,20 +35,20 @@ down in rows, and parked vehicles slide, tip and fly.
 
 ## Specs touched
 
-- [22 — Building types](../specs/22-building-types.md) v1.10: new (BLDG-01 to BLDG-26)
+- [22 — Building types](../specs/22-building-types.md) v1.11: new (BLDG-01 to BLDG-29)
 - [23 — Power poles and vehicles](../specs/23-poles-and-vehicles.md) v0.1: new, draft (UTIL-01 to
   UTIL-04, VEH-01 to VEH-05)
-- [05 — City](../specs/05-city.md) v1.6: the mixed town (CITY-05 to CITY-10), its streets, curbs,
-  driveways and parking (CITY-11 to CITY-13), its share of homes by kind (CITY-14)
+- [05 — City](../specs/05-city.md) v1.7: the mixed town (CITY-05 to CITY-10), its streets, curbs,
+  driveways and parking (CITY-11 to CITY-13), its share of homes by kind (CITY-14), slice C's zones (CITY-15)
 - Two-story homes: [03 — Damage](../specs/03-damage.md) v2.15,
   [09 — Structural mechanics](../specs/09-structure.md) v0.25,
   [10 — Debris impacts](../specs/10-impacts.md) v0.22
 - BL-032: 03 v2.16, [04 — Debris](../specs/04-debris.md) v3.9 (DEB-35, DEB-50), 10 v0.23 (IMP-29), 15 v1.14; BL-081: 15 v1.15 (TREE-08)
 - [13 — Structure lab](../specs/13-structure-lab.md) v1.4 (LAB-22)
-- [06 — Rendering](../specs/06-rendering.md) v1.40 (REND-34, REND-35),
-  [15 — Trees](../specs/15-trees.md) v1.12, [17 — Terrain](../specs/17-terrain.md) v1.7 (TERR-29),
+- [06 — Rendering](../specs/06-rendering.md) v1.41 (REND-34, REND-35),
+  [15 — Trees](../specs/15-trees.md) v1.12, [17 — Terrain](../specs/17-terrain.md) v1.8 (TERR-29; no displacement height),
   [19 — Ground tracks](../specs/19-ground-tracks.md) v1.5 (TERR-30): streets and pavement
-- [04 — Debris](../specs/04-debris.md) v3.8 (DEB-49), [07 — Instruments](../specs/07-instruments.md) v1.29
+- [04 — Debris](../specs/04-debris.md) v3.8 (DEB-49), v3.10 (nothing held up by the wind alone, slice C), [07 — Instruments](../specs/07-instruments.md) v1.29
   (INST-24): the user's decisions after slice B
 - To come with the slices that need them: 04 (their debris), 06 (drawing), 07 (town control,
   inspector), 08 (mirror), 10 (hits on flat-roofed blocks), 13 (lab), 16 (more than one damage
@@ -127,6 +127,26 @@ preliminary gate.
    indicator.
 5. **Preview report**, section 8: mobile homes, apartments, the school and churches each have a row.
 6. **Structure lab**, "Building beside them": Apartment building or Church; then **Send tornado**.
+
+### Slice C
+
+1. Open the app on the mixed town. Downtown is in the middle: brick buildings of 2–4 stories on every side of the blocks, nine
+   mid-rises of 5–14, a 24-story and a 38-story glass tower, a brick church. Parking is in small courts behind them; there are
+   trees along the streets, green pockets between the buildings and a green beside the towers. The hospital
+   stands east of it, the high school west, the shopping mall far to the south-east.
+2. **EF4 through downtown:** **EF4 · Violent wedge**; set **Direction of travel** to 345, click **Restart tornado**, then
+   **Spawn tornado**. It passes the high school at about 2¼ minutes, downtown's west side at about 2¾ and the mall at about 4
+   (simulated time). (On the default heading of 60° its center passes over the hospital at about 3 minutes, and downtown is
+   on its weaker side.) Inside the storm it is dark: fly low, near the ground beside a building, or look before and after.
+3. What to look for: low panes go first, broken by debris; then roof covering and deck from the corners, brick and
+   panels off the façades and into the streets, offices open to the wind. The frames and floors stand.
+4. Look closely at a tower after the pass, **Speed** paused: floors, columns and inside walls behind the lost panels, and nothing
+   left hanging on the outside. While the wind still blows, a piece can be pressed flat against a wall; it drops when
+   the wind does.
+5. Click a tower, a main-street building, the hospital: each has its card on its own damage indicator, and the hospital's
+   blocks share one.
+6. **Preview report**, section 8: low-, mid- and high-rise buildings, the hospital, the high school and the mall have rows.
+7. **Structure lab**, "Building beside them": High-rise building; then **Send tornado**.
 
 ## Exit criteria
 
@@ -370,3 +390,64 @@ upper bound, which passed or failed by the seed, and now checks its order, as th
 - *The houses-only benchmark,* `bench:ab` against 20f96d1 (2 interleaved runs, load 1.2–1.8): ef4-town 6.37 vs
   6.35 ms/step, detail-core 18.15 vs 18.17; same fingerprints, so that town is unchanged (BLDG-14). Still over
   budget as before the slice: detail-core's detail zone (12.95 of 4 ms).
+
+### Slice C — framed buildings (2026-12-22)
+
+**Built.** A family of buildings whose frame stands while the envelope comes off: low-rise (DI 17), mid-rise (DI 18) and high-rise
+(DI 19), the hospital (DI 20: a main block and two wings), the high school (DI 16: wings, gym and auditorium) and
+the shopping mall (DI 11: a hall and two anchors), with penthouses, curtain walls and inside walls (BLDG-18, BLDG-27). It is slice
+A's framework with bays and cells carried by a frame, not a second one. Every type of the plan now stands in the town
+(CITY-09), with its lots, stalls, walks and trees (Spec 05 v1.7, CITY-15).
+
+**Decided on the way** (Spec 22 decisions 17–22, Spec 17 decision 9).
+- *Displacement height downtown:* none. Buildings cover 26–29% of the downtown blocks. The usual formulas would lift the wind profile by 7–9 m
+  over the low-rise blocks and 19–22 m beside the towers (5–7 m in the low-rise blocks of the final layout), but they hold for wide, even canopies under a deep boundary layer, not for a few blocks
+  under a tornado's inflow. With it, main-street buildings would hardly be damaged by any tornado, but in downtown Nashville in
+  1998 some older buildings collapsed and 35 were red-tagged ([NWS](https://www.weather.gov/ohx/19980416)).
+- *Broken glass* in offices, the hospital and the high school rates at the expected value, as the stores' does: debris breaks
+  58–100% of the panes lost in an EF2 or EF3, 25–72% in an EF4.
+- *Damage rows by small shares of large façades* (1/50, not 1/10): 1/10 of a tower's is 40–75 panels, far more
+  than its row describes, and it came too late.
+- *Walls against a neighbor don't fail* (BLDG-29): 275 of the low-rises' 4,460 bays in the final layout.
+- *Downtown on all four sides of its blocks* (the user's look at the first version, 2026-12-22: the giant parking lots were
+  ugly). The same buildings, spread out: ten small courts behind them instead of lots, street trees, green pockets and a
+  green by the towers (Spec 05 decision 11). About 100 low-rises instead of 88.
+
+**Found on the way.**
+- *Debris hanging on the buildings* (seen in the app): dark panels flat on a tower's side, four floors up. After an EF4, some 450
+  heavy pieces of 4,500 were off the ground downtown with nothing under them. Four causes:
+  - a failed wall was as large as its bay, so it stuck between the slab above, the wall below and the walls beside it, and stood there
+    as if whole. It was so for slice A's and B's types too: 4 of 7 big-box walls that failed in still air stayed upright. Walls now
+    fit where they fall;
+  - walls between row buildings failed as if they stood in the open;
+  - a body asleep in a strong wind slept on when the wind dropped;
+  - Rapier puts slowly rocking bodies to sleep by itself, and they were then kept for good where the wind had pressed them.
+  Now 5–15 pieces of 800–3,200 are left up in a pass, on ledges, roof edges and other debris (BLDG-28; Spec 04 v3.10).
+- *Rigid bodies through floors and walls:* eight roof sections in full passes, pushed through by the contact solver where many lay
+  on one floor. A body's center is now set back, as a tree's stem was (BLDG-12).
+- *Light debris through a roof:* a hit on the roof was skipped for a piece over any floor, not just the top one.
+- *A parapet on every story* of a framed building; only the top one has it now.
+
+**Checks for debris through buildings.** EF4 passes on the final code (seed 1, 10 s each) over downtown, the hospital, the mall and
+the high school: 21.8 million piece moves, no crossing; downtown again on its final layout: 5.7 million, no crossing. 600 bodies thrown at each of five
+of the types: none.
+
+**Watched in the app** (2026-12-22): the default EF4 over the hospital, and one on a heading of 345° past the high school, downtown
+and the mall; downtown once more on its final layout. Panes go first and in patches, then façade panels near the towers' tops, brick and
+parapets, roof covering from the corners. The high school's gym and auditorium come down on their floors; frames and
+floors stand everywhere. Street trees are stripped, snapped and uprooted. Nothing was left hanging on a wall.
+
+**Known limits.** BLDG-09's exceptions: every broken-glass row, the big box's DOD 7 and the mall's DOD 4 (Spec 22). Frames never
+fail, so the last row of each scale is only what its envelope shows. No displacement height downtown. The default storm's center
+misses downtown by about 370 m.
+
+**Tests.** `building-types`, `block-debris`, `block-views`, `mixed-town`, `streets`, `heavy-debris` (unit) and `building-types`
+(validation, BLDG-09). The trace lists only slice D's criteria and BLDG-15 (slice P).
+
+**Cost.**
+- *The houses-only benchmark,* `bench:ab` against 88607fa (3 interleaved runs): ef4-town 7.33 vs 7.93 ms/step (−8%, noise),
+  detail-core 18.43 vs 18.21 (+1%). Still over Spec 18's budgets, as before the slice: ef4-town's sim part (4.35 of
+  4 ms) and detail-core's detail zone (12.75 of 4 ms).
+- *Its results:* detail-core's fingerprint is the last commit's; ef4-town's differs only by the wake rule (Spec 04 v3.10).
+- *The mixed town,* the EF4 through downtown (8 s around the core): 7.66 ms/step against 7.31 for the houses-only town (+4.8%)
+  and 7.44 before the slice (+3.0%), on the first layout; on the final one, a single run of each, 8.95 against 9.19.

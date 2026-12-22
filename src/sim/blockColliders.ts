@@ -4,6 +4,8 @@
  * truss), floor cell, parapet bay and wall between shops, and a spire or a mobile home's piers.
  * Parts only ever go, so a change removes or replaces just the colliders of what changed; a mobile
  * home that slides takes its own along, and one that rolls leaves none.
+ * A framed building (v1.11) has hundreds of bays, few of them near anything: one collider per floor, and
+ * one per run of whole bays along a face.
  */
 import RAPIER from "@dimforge/rapier3d-simd-compat";
 import { BLOCK_TYPES } from "../config/blockTypes";
@@ -65,6 +67,7 @@ export class BlockColliders {
   private readonly cell: (RAPIER.Collider | null)[];
   private readonly cross: (RAPIER.Collider | null)[];
   private readonly bayHad: Int16Array;
+  private readonly framed: boolean;
   /** A gable's end trusses, by the roof cell each goes with. */
   private readonly gable = new Map<number, RAPIER.Collider>();
   /** A mobile home's piers and floor. */
@@ -83,7 +86,11 @@ export class BlockColliders {
     this.cell = b.cells.map(() => null);
     this.cross = b.crossWalls.map(() => null);
     this.bayHad = new Int16Array(b.bays.length).fill(-1);
-    for (let c = 0; c < b.cells.length; c++) {
+    this.framed = BLOCK_TYPES[b.type].family === "framed";
+    const lids = this.framed ? b.nx * b.nz : b.cells.length;
+    // A framed building's floors never go: one each, in the place of their first cell's.
+    for (let c = lids; c < b.cells.length; c += lids) this.cell[c] = this.box(0, b.cells[c]!.y - FLOOR_T / 2, 0, b.width / 2, FLOOR_T / 2, b.depth / 2, 0, FLOOR_PLANE);
+    for (let c = 0; c < lids; c++) {
       const w = b.cells[c]!;
       const hx = b.width / b.nx / 2;
       const hz = b.depth / b.nz / 2;
@@ -100,7 +107,7 @@ export class BlockColliders {
     b.crossWalls.forEach((w, i) => {
       if (!b.crossDown[i]) this.cross[i] = this.box(w.x, w.y0 + h, 0, t, h, b.depth / 2, 0, CROSS_PLANE + i);
     });
-    if (b.floorY > 0) this.base = this.box(0, b.floorY / 2, 0, b.width / 2, b.floorY / 2, b.depth / 2, 0, FLOOR_PLANE);
+    if (b.floorY > 0 && !T.onRoof) this.base = this.box(0, b.floorY / 2, 0, b.width / 2, b.floorY / 2, b.depth / 2, 0, FLOOR_PLANE);
     if (T.spire && !b.spireDown) {
       const s = T.spire.width / 2;
       this.spire = this.hull([[-s, b.height, -s], [s, b.height, -s], [s, b.height, s], [-s, b.height, s], [0, b.height + T.spire.height, 0]], SPIRE_PLANE);
@@ -172,15 +179,13 @@ export class BlockColliders {
         c.setTranslation({ x: p.x + dx, y: p.y, z: p.z + dz });
       }
     }
-    for (let i = 0; i < b.bays.length; i++) {
+    const changed = (i: number) => (b.bayState[i]! & SHAPE) !== this.bayHad[i];
+    /** Bay `i`'s own, over it and the `run − 1` whole ones after it. */
+    const build = (i: number, run = 1) => {
       const st = b.bayState[i]! & SHAPE;
-      if (st === this.bayHad[i]) continue;
-      this.bayHad[i] = st;
-      out.push(...this.bay[i]!);
       const w = b.bays[i]!;
-      const list: RAPIER.Collider[] = [];
-      this.bay[i] = list;
-      if (st & BAY.wall) continue;
+      const list = this.bay[i]!;
+      if (st & BAY.wall) return;
       const d = faceTangent(w.face);
       const turn = Math.atan2(-d.z, d.x);
       const part = (u0: number, u1: number, y0: number, y1: number, plane: number = w.face) => {
@@ -189,6 +194,11 @@ export class BlockColliders {
         list.push(this.box(c.x, (y0 + y1) / 2, c.z, (u1 - u0) / 2, (y1 - y0) / 2, t, turn, plane));
       };
       const L = w.len / 2;
+      if (run > 1) {
+        part(-L, L + (run - 1) * w.len, w.y0, w.y0 + b.storyHeight);
+        if (T.parapet > 0 && !w.story) part(-L, L + (run - 1) * w.len, b.height, b.height + T.parapet, PARAPET_PLANE + w.face);
+        return;
+      }
       const o = st & (BAY.glass | BAY.door) ? bayOpening(b, i) : null;
       const y0 = w.y0;
       const y1 = y0 + b.storyHeight;
@@ -198,8 +208,37 @@ export class BlockColliders {
         part(-o.half, o.half, y0, o.y0);
         part(-o.half, o.half, o.y1, y1);
       } else part(-L, L, y0, y1);
-      if (T.parapet > 0 && !(st & BAY.parapet)) part(-L, L, b.height, b.height + T.parapet, PARAPET_PLANE + w.face);
-    }
+      if (T.parapet > 0 && !(st & BAY.parapet) && (!w.story || !this.framed)) part(-L, L, b.height, b.height + T.parapet, PARAPET_PLANE + w.face);
+    };
+    const clear = (i: number) => {
+      this.bayHad[i] = b.bayState[i]! & SHAPE;
+      out.push(...this.bay[i]!);
+      this.bay[i] = [];
+    };
+    if (this.framed) {
+      // A story's face at a time: runs of whole bays as one.
+      for (let i = 0; i < b.bays.length; ) {
+        const { face } = b.bays[i]!;
+        const end = i + (face % 2 ? b.nx : b.nz);
+        let any = false;
+        for (let k = i; k < end; k++) any ||= changed(k);
+        if (any) {
+          for (let k = i; k < end; k++) clear(k);
+          for (let k = i; k < end; ) {
+            let run = 0;
+            while (k + run < end && !this.bayHad[k + run]) run++;
+            build(k, Math.max(1, run));
+            k += Math.max(1, run);
+          }
+        }
+        i = end;
+      }
+    } else
+      for (let i = 0; i < b.bays.length; i++)
+        if (changed(i)) {
+          clear(i);
+          build(i);
+        }
     for (let c = 0; c < b.cells.length; c++)
       if (this.cell[c] && b.cellState[c]! & (b.cells[c]!.story ? CELL.roof : CELL.roof | CELL.deck)) {
         out.push(this.cell[c]!);

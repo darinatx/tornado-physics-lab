@@ -1,9 +1,8 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.10) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
-The framework, the box buildings (slice A) and slice B's homes, apartments, school and churches are
-complete below. The framed buildings' section fixes what fails and how it is rated; its capacities are
-added here before slice C is built.
+Status: Approved (v1.11) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
+framed buildings (slice C) are complete below.
 
 ## Purpose
 
@@ -28,12 +27,12 @@ One-story houses (Spec 03) don't change; two-story homes join them (the user, 20
 | Apartments | 5 (ACT) | wood frame | 2–3 | 35–60 × 12–16 | B |
 | Elementary school | 15 (ES) | box, several blocks | 1 | wings 60–80 × 18 | B |
 | Church | C-3 (C-HC, Canada) | masonry with steeple | 1 (tall) | 25–35 × 12–16 | B |
-| Low-rise office or main-street building | 17 (LRB) | framed | 1–4 | 12–40 × 18–30 | C |
-| Mid-rise | 18 (MROB) | framed | 5–20 | 25–45 × 20–35 | C |
-| High-rise, skyscraper | 19 (HROB) | framed | over 20 | 30–50 × 30–45 | C |
-| Hospital | 20 (IB) | framed, several blocks | 1–10 | up to 120 × 60 | C |
-| High school | 16 (JHSH) | box and framed blocks | 1–2 | wings, gym, auditorium | C |
-| Shopping mall | 11 (LSM) | box, several blocks | 1–2 | up to 250 × 120 | C |
+| Low-rise office or main-street building | 17 (LRB) | framed | 2–4 | 12–40 × 18–30 | C |
+| Mid-rise | 18 (MROB) | framed | 5–14 | 25–45 × 20–35 | C |
+| High-rise, skyscraper | 19 (HROB) | framed | 24 and 38 | 34–44 × 32–40 | C |
+| Hospital | 20 (IB) | framed, several blocks | 6–8, wings 2–3 | up to 120 × 90 | C |
+| High school | 16 (JHSH) | framed wings, box gym and auditorium | 2, halls 1 (tall) | wings 70–85 × 20 | C |
+| Shopping mall | 11 (LSM) | framed *(v1.11; was box)*, several blocks | 2 | up to 250 × 80 | C |
 
 A strip mall's floor area, 2,400–4,400 m² *(v1.3; it was 900–2,400)*, runs from the largest strip
 centers to small neighborhood centers in ICSC's US classes (split at 2,800 m², 30,000 sq ft); its
@@ -102,14 +101,17 @@ buildings at the DOD's lower bound, standard at the expected value and strong at
 **A store's broken glass is the exception** *(v1.4)*, as a house's windows are (Spec 03 v2.14): a strong
 strip mall's DOD 3, and a shopping mall's, are rated at the expected value. Debris breaks the glass, so it
 says nothing of how the store was built. *(v1.7)* The schools' windows (elementary, DOD 3; high school,
-DOD 3) and a double-wide's (DOD 4) follow the same rule. The offices' and hospitals' rows are settled in slice C.
+DOD 3) and a double-wide's (DOD 4) follow the same rule. *(v1.11)* So do the offices' and the hospital's:
+low-rise DOD 4, mid-rise DOD 5, high-rise DOD 4 and hospital DOD 4 (decision 17).
 
 ### Wind
 
 A house takes one wind sample. These buildings are up to 250 m long and 160 m tall, against a core
 radius of 50–300 m, so the wind differs across them. Each block is sampled on a grid no coarser
 than 40 m in plan and 12 m in height, and each part uses its nearest sample. A one-story block is
-sampled at roof height, which the pressure coefficients refer to (as houses are). The internal pressure lag (Spec 02) uses the pressure at the block's center.
+sampled at roof height, which the pressure coefficients refer to (as houses are); so are the box buildings of
+two and three stories. *(v1.11)* A framed building has a layer of samples at its roof, for the roof's parts,
+and one at the middle of every group of stories no more than 12 m high, for their walls. The internal pressure lag (Spec 02) uses the pressure at the block's center.
 
 ### Pressure
 
@@ -381,13 +383,68 @@ Engineering values, Pa of net pressure unless noted; the calibrated ones are in 
 Veneer, trim and spire carry no internal pressure: veneer −1.4 on a face's end bays and −1.1 between them;
 a spire 1.3 on its side.
 
-### Framed buildings (slice C)
+### Framed buildings (slice C) *(v1.11)*
 
-Low-, mid- and high-rise buildings, hospitals and two-story school blocks have an engineered steel
-or concrete frame. The envelope fails and the frame stands: glass and curtain-wall panels by story,
-roofing, rooftop equipment, penthouse, parapet, then roof structure and inside walls. The frame is
-checked as a whole: its base shear (the sum over stories of the wind on what still stands of the
-envelope and frame) against its yield, for DOD "permanent structural deformation".
+Low-, mid- and high-rise buildings, the hospital, the high school's classroom wings and the mall have an
+engineered steel or concrete frame. **The envelope fails and the frame stands.** They use the same bays,
+cells, stories and lids as the others, with these differences:
+
+- **The frame carries everything.** Façade panels hang from the floors' edges and the roof rests on beams, so
+  losing a panel takes nothing else along, neither the one above it nor the floor. A façade panel is held at its
+  head and foot whether the roof is on or not, so its strength is one pressure (Pa), not a bending strength.
+- **Floors stay.** They are concrete on steel deck (3.6 kPa, 75 psf); the wind can't lift that.
+- **Wind by height.** Each story's walls take the wind at their own height, so a tower's upper stories, up in
+  the strongest part of a tornado's wind (Spec 01's z_p), go before its lower ones.
+- **A wall against the next building** (both framed, less than 0.3 m apart, as along a main-street row) takes no wind
+  and nothing can fall from it, as long as the neighbor's roof is higher than the wall's middle. A frame never goes,
+  so it stays that way. The stories that stand above a lower neighbor are open to the wind as any other.
+- **One compartment per story.** Slabs seal the stories from each other; the light walls inside don't.
+- **Inside walls** (steel studs and gypsum board, or the school's block) divide each story every few bays. They
+  feel the wind that gets in: 1.3·q·|cos θ| times the open share of their story: the area of its lost bays, broken
+  glass and, under the roof, lost roof deck, over its façade's area, at most 1 (estimate: what blows through grows
+  with the holes).
+- **The frame is checked as a whole, in both directions.** Its base shear is the sum over the stories of
+  `q·|cos θ|·(0.8·c_w + 0.5·c_l + 0.15)·A`: q at the story's height, A the story's side, c_w and c_l the share of
+  that story's windward and leeward façade still there (a stripped bay counts for half, as a metal building's
+  does) and 0.15 for the bare members. Over the whole side's area it is compared with the frame's sway strength (Pa), at which hinges have formed all through it.
+  Past it the frame is **permanently deformed**: the last row of the mid- and high-rise tables. It stays up.
+- **Penthouse.** Mid-rises, towers and the hospital have one on the roof, over the elevators: a block of its own
+  (light steel frame, louvers and metal panels, a metal deck) standing on its building's roof, over whole roof
+  cells. The roof under it is the elevator shaft's concrete, which the wind can't reach. It is one of its
+  building's blocks, so it is rated and counted with it: any wall, deck or roof lost is DOD 3 of all three tables.
+
+| | Low-rise | Mid-rise | High-rise | Hospital, main / wings | High school wing | Mall, hall / anchors | Penthouse |
+|---|---|---|---|---|---|---|---|
+| Story height (m) | 4.0 | 3.8 | 3.9 | 4.2 | 4.0 | 5.2 | 4.5 |
+| Bay (m) | 6 | 7.5 | 8 | 7.5 | 7.5 | 9 | as below it |
+| Façade | brick on studs, 0.2 m | precast and metal panels, 0.2 m | metal and glass curtain wall, 0.15 m | brick veneer on studs, 0.2 m | block with brick veneer, 0.2 m | stucco or brick on studs, 0.2 m | louvers |
+| Façade weight (Pa) | 1,900 | 1,400 | 700 | 700, veneer 1,860 | 1,700, veneer 1,860 | 700, veneer 700 | 200 |
+| Glass per bay (m) | 3.6 × 1.6; storefront 4.6 × 2.7 | 6 × 1.8 | 7.6 × 2.7 | 4.5 × 1.5 | 4.8 × 1.5 | hall entrances 6 × 3 | – |
+| Parapet (m) | 0.9 | 1.0 | 1.2 | 1.0 | – | 1.0 | – |
+| Roof dead load / deck and covering (Pa) | 500 / 250 | 900 / 500 | 1,200 / 700 | 900 / 500, wings 1,900 / 1,400 | 500 / 250 | 450 / 250 | 350 / 200 |
+
+**Strengths** (engineering values, Pa of net pressure). Unlike a store's these grow with the building, because
+its design wind does: ASCE 7's velocity pressure at 90 mph in exposure B is 0.64, 0.89 and 1.15 kPa at roof
+heights of 12, 45 and 110 m. A façade panel is designed for about 1.35 times that at its building's **roof**
+height on every story (the suction on the sides and rear is taken there), and holds about twice its design load.
+
+| Part | Low-rise | Mid-rise | High-rise | Hospital | School wing | Mall | Penthouse | Basis |
+|---|---|---|---|---|---|---|---|---|
+| Trim | 900 | 1,200 | 1,500 | 900 | 900 | 900 | 900 | coping and edge metal |
+| Covering | 2,900 | 4,300 | 5,700 | 3,600 | 2,900 | 2,900 | 2,900 | FM 1-60, 1-90, 1-120, 1-75 |
+| Glass | 1,200 | 2,400 | 3,000 | 2,000 | 1,500 | 1,500 | – | median break at 2 × the design pressure; a main street's is big single panes, many of them old plate |
+| Deck | 2,400 | 3,600 | 4,800 | 3,600 | 2,400 | 2,400 | 2,400 | welds or screws |
+| Roof structure, net | 1,700 | 2,600 | 3,400 | 2,600 | 1,700 | 1,700 | 1,700 | beam and joist seats |
+| Parapet | 2,800 | 3,600 | 4,500 | 3,200 | – | 2,800 | – | |
+| Rooftop units | 2,700 | 2,700 | 3,600 | 2,700 | 2,700 | 2,700 | – | curb straps |
+| Façade panel | 2,400 | 2,600 | 3,200 | 2,600 | 3,000 | 2,400 | 2,000 | clip angles and embeds |
+| Veneer | – | – | – | 1,800 | 1,800 | 1,800 | – | corrugated ties |
+| Inside walls | 1,200 | 1,200 | 1,200 | 1,200 | 2,000 | 1,200 | – | steel studs in their tracks; block |
+| Exit doors | – | – | – | – | 1,700 | – | – | |
+| Frame, sway | 3,400 | 4,700 | 6,100 | 4,700 | 3,400 | 3,400 | – | design base shear 0.85·1.3·q × 1.6 load factor × 3, ASCE 7's overstrength of a moment frame from its design strength to a full sway mechanism |
+
+**The high school's gym and auditorium** are box buildings, as the elementary school's gym is: 300 mm
+block walls, 9 and 10.5 m high, joists from wall to wall. Their walls fall because their roof goes, and that is DOD 7.
 
 ### Degree of damage
 
@@ -413,8 +470,23 @@ length: the scale words these rows "all or a large section", and a survey rates 
 | C-3 steeple | any trim | any covering | any louver | spire | any wall | – | – | | | | | |
 
 A steeple alone never rates a church past DOD 5: rows 6 and 7 are about the roof and walls too. The scale gives
-apartments' DOD 7 no wind speed, so the survey keeps the row below's. The framed buildings' rules are added with
-slice C.
+apartments' DOD 7 no wind speed, so the survey keeps the row below's.
+
+| DI (slice C) | DOD 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 17 low-rise | any trim | any covering | any deck, any HVAC, covering ≥ 1/5 | any glass | roof ≥ 1/10 | façade ≥ 1/5 and any inside wall | destroyed, or frame yielded | | | | |
+| 18 mid-rise | any trim | any covering | any HVAC; penthouse | any parapet | any glass | any deck, covering ≥ 1/5 | any façade panel | roof ≥ 1/10 | façade ≥ 1/50 and any inside wall | frame yielded | |
+| 19 high-rise | any trim | any covering | any HVAC; penthouse | any glass | any parapet | any façade panel | any deck, covering ≥ 1/5 | façade ≥ 1/50 and any inside wall | roof ≥ 1/10 | frame yielded | |
+| 20 hospital | any trim | any covering | any HVAC; penthouse | any glass | any deck, covering ≥ 1/5 | any veneer | any façade panel | wings' roof, any | main block's roof, any | top story's façade ≥ 1/50 | façade ≥ 1/2 of a block, or frame yielded |
+| 16 school wing | any trim | any covering | any window | any exit door | any deck, any HVAC, covering ≥ 1/5 | any veneer | – | roof ≥ 1/4 in a section | top story's façade ≥ 1/4 in a section | top story's inside walls ≥ 1/2 | destroyed, or frame yielded |
+| 16 gym, auditorium | any trim | any covering | – | – | any deck, any HVAC, covering ≥ 1/5 | any veneer | any wall bay | – | – | – | – |
+| 11 mall | any trim | any covering | any glass | any deck, any HVAC, covering ≥ 1/5 | any veneer | roof ≥ 1/4 in a section | top story's façade ≥ 1/2 in a section | top story's inside walls ≥ 1/2 in a section | destroyed, or frame yielded | | |
+
+The high-rise table's DOD 4 names glass "at the first and second floors and entries"; broken glass higher up has
+no row of its own and is rated by this one. Shares of a façade are small because it is large: 1/50 of a mid-rise's is two
+to five bays of 80–250, of a tower's nine to fifteen of 430–760, and at 1/10 those rows came too late in calibration. The mall's
+and the school wings' roofs count from a quarter of a section, since a very large roof starts at one corner. The hospital's DOD 8 is about precast roof slabs and its DOD 9 about metal
+deck with concrete on it, so its wings have the first kind of roof and its main block the second.
 
 **Trim** is the metal edge flashing, coping and signs along each face: the first visible damage.
 
@@ -486,6 +558,38 @@ walls once the roof is off, nor its roof once two sides are down, so the last ro
 closely. A strip mall's calibrated roof is now 0.85 of its engineering strength; it had needed 0.5 while
 cells of the same joists could fail apart.
 
+Slice C's result (2026-12-22, v1.11; 240 passes, whole buildings), median / expected mph by DOD:
+
+| DI | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 17 low-rise | 68/68 | 79/80 | 97/101 | 115/101 | 139/133 | 156/143 | 188/188 | | | | |
+| 18 mid-rise | 71/70 | 85/83 | 90/92 | 100/99 | 112/101 | 116/119 | 128/129 | 132/136 | 154/145 | 204/210 | |
+| 19 high-rise | 74/70 | 90/86 | 95/93 | 106/101 | 106/104 | 125/129 | 135/143 | 148/145 | 160/159 | 222/228 | |
+| 20 hospital | 71/72 | 85/86 | 94/92 | 107/95 | 114/114 | 121/118 | 136/131 | 139/142 | 139/146 | 152/148 | 204/210 |
+| 16 high school | 67/68 | 79/79 | 95/87 | 95/101 | 95/101 | 111/108 | 111/114 | 126/125 | 136/139 | 159/158 | 189/192 |
+| 11 mall | 70/71 | 85/85 | 95/92 | 95/108 | 112/111 | 128/128 | 153/144 | 159/160 | 206/204 | | |
+
+How slice C's parts are set, beyond their own rows:
+
+- **Glass** keeps its engineering strength, as a store's, so its rows come 5–14% late in passes without debris; they are held
+  to their bounds only. With debris it breaks sooner. Of the panes lost in full passes over the town, debris broke
+  (first breaks mostly at 43–88 mph):
+
+  | Pass | Low-rise | Mid-rise | High-rise | Hospital |
+  |---|---|---|---|---|
+  | EF2 through downtown | 76% | 100% | 100% | 100% |
+  | EF3 through downtown | 58% | 92% | 98% | 100% |
+  | EF4 through downtown | 25% | 44% | 34% | 72% |
+
+  In an EF4 the wind itself breaks most of what debris has not reached.
+- **The mall's DOD 4** (any deck or rooftop unit) comes 12% early, inside its bounds: on a roof of 6,000 m² the first corner to
+  lift takes its deck along, whatever the deck's own strength.
+- **Rooftop units** are set at the row they first make, or by the roof where that goes first.
+- **Ratios** of calibrated to engineering strength lie in 0.5–2 for every part. At 2: decks (low-rise, high-rise, high school, mall),
+  rooftop units (mid-rise, high school, mall), the school's exit doors and the penthouse's walls and roof; several of these are saturated: the
+  roof goes first, so a stronger deck changes nothing. At 0.5: a tower's parapets and the high school wings' roof and walls,
+  which the scale expects to go sooner than an engineered frame school's would.
+
 ### Debris
 
 A failed part releases its whole mass (Spec 04). **What comes off keeps the size it had** *(v1.6)*:
@@ -537,6 +641,14 @@ Slice B's types *(v1.7)*:
   shifts slides over 1.5 s, Spec 04 v3.9). One that rolls leaves nothing standing: what lay on it or against it falls at once *(v1.8)*.
 - **Floors have edges** *(v1.8)*: where the wall or the floor beside one is gone, a long piece can catch on its
   edge as on a slab's.
+- **Façade** *(v1.11)*. A brick or block bay falls as one slab, as other walls do. A curtain wall's comes off
+  as two panels a story high, half a bay wide each. Inside walls of studs and gypsum fall in lengths of about 2.5
+  heights, as wood ones do. Pieces that come off high up fall past the stories below, or land on a lower roof or an open floor.
+- **A wall fits where it falls** *(v1.11)*. A bay pulled out (and a door or parapet) leaves from just outside the building at
+  its full size, past the stories below. One pushed in, and an inside wall, is the size of the room between its floor, the
+  slab or roof above and the walls beside it. Made as large as its bay and in the wall's own plane, it stuck between what
+  still stood around it and stayed up.
+- **A frame that yields** releases nothing.
 - **After a bounce a long piece's middle stays on its side** *(v1.8)* of the building's other surfaces: a low
   roof is close enough to the floor, and a tower's walls to each other, for the rebound off one to reach
   through the next.
@@ -545,8 +657,10 @@ Slice B's types *(v1.7)*:
 
 ### Roughness
 
-Each block is an obstacle in Spec 17's grid, at its standing height (as a house's). The displacement
-height that Spec 17 leaves out matters downtown; it is decided with measurements in slice C.
+Each block is an obstacle in Spec 17's grid, at its standing height (as a house's). *(v1.11)* One longer than
+Spec 17's 20 m cell is shared out over the cells under it, so that a 250 m mall doesn't stand on one of them.
+A framed building keeps its floors and frame, so its height stays; what it loses is the part of its side that its
+façade gave, down to 0.13 of it for the bare frame and slabs' edges (0.3 m of slab in 3.9 m, and 0.45 m of column in 7.5 m). A penthouse adds nothing. Displacement height: Spec 17 v1.8.
 
 ### Drawing and color
 
@@ -574,6 +688,19 @@ houses-only town (BLDG-15). What keeps it there:
   more than over the houses-only town. Right under the core, against the houses each zone replaced: the park
   +6%, the school +2%, apartments +13 to +14% (+19 to +25% before decision 16), all of it in the rigid-body
   engine.
+- *(v1.11)* Slice C. A 38-story tower has about 700 façade bays and 900 floor cells, 40 times a strip mall's
+  bays, and a town has few of them; what is spent on each must not grow with the parts that can't fail or
+  aren't near:
+  - floors never fail, so they are left out of every damage loop, are one collider and one drawn slab per
+    story, and debris looks only at the stories its step passes;
+  - the frame's sum is taken only when the strongest wind on the building could reach its yield with everything still on it;
+  - rigid bodies above 10 m meet only typed buildings tall enough, not the houses under them: one tower must not
+    make every flying piece in town look for houses;
+- *(v1.11)* Measured with everything built (the EF4 through downtown, 8 s around the core, minimum of 2–3 runs, nothing else
+  running): 7.66 ms/step against 7.31 for the houses-only town (+4.8%) and 7.44 for the town before slice C (+3.0%). The
+  first version kept bodies awake while the wind held them on a wall and cost 13% more than the houses-only town; they sleep
+  now, and only their retiring waits (Spec 04 v3.10). (On downtown's first layout. On the final one, Spec 05 decision 11,
+  one run of each: 8.95 against 9.19 for the houses-only town, so no slower within the noise.)
 - The roof's bracing is checked only in an evaluation that lost a wall or a roof cell (one pass over
   the cells); what bodies touch, once per body let go near one of these buildings *(v1.3)*.
 
@@ -620,17 +747,21 @@ its unit and source.
   tables match this spec's.
 - **BLDG-09** *(validation)*: In isolated passes at the type's mixed-town sites, standard buildings
   reach each DOD at a median 10 m open-terrain peak within ±10% of the DI's expected value, and
-  always inside its lower–upper bounds. (Big box DOD 7, and strip mall and school DOD 3: inside the bounds only; apartments DOD 7, which the scale gives no
+  always inside its lower–upper bounds. (Big box DOD 7, mall DOD 4 and every row of broken glass: inside the bounds only; apartments DOD 7, which the scale gives no
   wind: after DOD 6; see Calibration.)
 - **BLDG-10**: Weak buildings reach every structural DOD at a lower median wind than standard ones,
   and strong ones at a higher; the survey speed is the DOD's lower bound, expected value or upper
   bound by class, except that a strong store's broken glass gets the expected value *(v1.4)*.
 - **BLDG-11**: The calm screen changes nothing: with and without it, the same failures at the same
   times.
-- **BLDG-12**: Zero pass-through: no debris crosses a standing wall, roof or slab of these buildings.
+- **BLDG-12**: Zero pass-through: no debris crosses a standing wall, roof, floor or slab of these buildings.
+  *(v1.11)* The center of a rigid body never ends a step on the far side of one from where it began it: among
+  several bodies pressed together on a floor the contact solver can push one through, so it is set back on the
+  surface and its speed into it taken out (as a tree's stem is, TREE-08).
 - **BLDG-13**: The debris released by a failure has the failed part's mass, and the town's mass
   ledger (DEB-16) balances with these buildings in it.
-- **BLDG-14**: The houses-only town is untouched: both benchmark scenes keep their fingerprints.
+- **BLDG-14**: The houses-only town is untouched: both benchmark scenes keep their fingerprints. (A fix to a rule both towns
+  share changes them, as Spec 04 v3.10's does; that it alone does is checked by putting the old rule back.)
 - **BLDG-15** *(validation)*: An EF4 pass over the mixed town costs at most 1.10 times the same pass
   over the houses-only town, per physics step.
 - **BLDG-16**: Metal buildings: a frame's load falls as its cladding goes; with the bracing gone, a
@@ -644,7 +775,11 @@ its unit and source.
   unit that slides leaves no debris inside its walls that was outside, and none hanging where it stood; when
   several slide in the same step, each carries what is its own, once.
 - **BLDG-18**: Framed buildings: the envelope of a story fails by the wind at its height; the frame's
-  base shear is the sum over its stories; the frame deforms only past its yield.
+  base shear is the sum over its stories; the frame deforms only past its yield. *(v1.11)* A lost façade bay
+  takes no other bay, floor or roof with it, floors never go, and an inside wall's load grows with the open share
+  of its story.
+- **BLDG-27** *(v1.11)*: A penthouse stands on its building's roof over whole cells, which nothing can take from
+  under it; nothing of it reaches below that roof, and losing any of its walls or roof rates the building DOD 3.
 - **BLDG-19**: Apartments fail from the top story down; no story's walls stand on a fallen story.
 - **BLDG-21**: Two-story homes: rated on DI 2; no upper-story wall stands on a fallen lower one; the
   foundation's load is the sum over both stories; and in isolated passes each DOD's median is within
@@ -660,9 +795,15 @@ its unit and source.
   leaning on a wall, comes down when that part fails, also when it failed while the body was being
   handed back; the mass ledger still balances; and after an EF3–EF4 pass no rooftop unit is left in the
   air.
+- **BLDG-28** *(v1.11)*: Nothing stays up where nothing holds it: of every type, wall bays and inside
+  walls that fail in still air, pushed in or pulled out, come down, to the ground or onto a floor, none left upright where it
+  stood; and a body the wind
+  presses against a wall off the ground isn't retired there, and falls when the wind drops.
+- **BLDG-29** *(v1.11)*: A framed building's wall against another framed one never fails, in any wind; its bays above that
+  neighbor's roof, or clear of it, fail as they would alone.
 - **BLDG-24** *(v1.6)*: What comes off keeps its size: the pieces of a wall bay, metal panel, deck or parapet,
-  and of a roof cell with its deck on, cover at least 90% of the area lost, and never more than all of
-  it; bare joists and frames come off as the members drawn standing. A building torn down whole releases
+  and of a roof cell with its deck on, cover at least 90% of the area lost (*v1.11*: a wall pushed in, of the
+  room it falls in), and never more than all of it; bare joists and frames come off as the members drawn standing. A building torn down whole releases
   its roof's area once.
 
 ## Simplifications / out of scope
@@ -676,7 +817,10 @@ its unit and source.
 - No member-level detail for these types: the detail zone stays houses-only (the user's choice), and
   its member model is one-story, so two-story homes stay part-by-part there too.
 - Buildings don't change the wind around them (Spec 01): no channeling between towers, no sheltering.
-- Quasi-static loads: no sway of tall buildings.
+- Quasi-static loads: no sway of tall buildings. A yielded frame is reported, not drawn leaning.
+- *(v1.11)* Framed buildings' floors never fail, and their frames never collapse: the scale's last rows for
+  mid- and high-rises are about deformation. Elevator and stair cores aren't modeled, only drawn-over by the
+  penthouse; façade bays hide one per story and 6–9 m, not single panes. Buildings side by side don't shelter each other, but for walls less than 0.3 m apart.
 - A roof cell that has lost deck still lifts as a whole one (as Spec 03's rafter bays do): losing
   deck means losing some sheets of a 40–80 m² cell, not all of them.
 - Columns stand 8–9 m apart, one per roof cell corner; real ones are often 12–15 m apart. They fall with
@@ -740,8 +884,30 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
     Same mass and area (BLDG-24). It also takes about half of the apartments' extra cost away: the rigid-body
     engine's time follows the number of bodies.
 
+17. **Offices' and the hospital's broken glass at the expected value** *(v1.11)*, by the user's decision for stores
+    (decision 8): debris breaks it, 58–100% of what is lost in an EF2 or EF3 and 25–72% in an EF4 (Calibration).
+18. **The same bays and cells for framed buildings** *(v1.11)*, with a frame that carries them, instead of a member
+    model: the scale's rows for these buildings are all about the envelope but the last, which one check of the whole
+    frame answers.
+19. **The mall and the high school's wings are framed** *(v1.11)*. The scale has a mall's top-story walls falling at 16 mph
+    more than its roof lifts, and its inside walls at 16 mph more again; walls that lean on their roof fall with it (a big box:
+    3 mph). They have a steel frame, whose beams hold the walls' heads.
+20. **A penthouse is a block, not a part** *(v1.11)*. It has walls, a deck and a roof that come off separately, stops debris and is
+    drawn as every other block; a part of its own would have needed all of that again.
+21. **A wall fits where it falls** *(v1.11)*, instead of ignoring what it touches. Letting a failed wall pass through the slab above
+    it would free it as well, but nothing passes through a building. Of 684 upright brick sections left on main street
+    after an EF4, most were walls between neighbors; those no longer fail at all (BLDG-29).
+22. **Gusts shake debris off walls** *(v1.11)*. The model's wind is a mean, and a slab can balance on a few millimeters of ledge in a
+    steady wind. A wall's suction really swings by more than its mean, so a still body with no floor under its middle is
+    pulled off with 0.3 of its weight (an estimate).
+
 ## Changelog
 
+- v1.11 (2026-12-22): slice C: framed buildings with their strengths, DOD rules and glass rows; samples by height;
+  penthouses (BLDG-27); the mall framed instead of box (decisions 17–20). Calibrated: rules by small shares of large façades and
+  roofs, low-rise glass 1,200 Pa, the glass share measured. After watching downtown in the app: walls fit where they fall and
+  nothing stays up without support (BLDG-28), for slice A's and B's types too; walls against a neighbor don't fail (BLDG-29);
+  no body's center ends a step across a surface (BLDG-12); decisions 21–22. Approved.
 - v1.10 (2026-12-22): when several mobile homes slid in the same step, the sim moved a heavy piece on one of
   them once for each: a roof section went 4.8 m instead of 1.2 m, through a wall (BLDG-26). Found while checking
   BL-032. Approved.

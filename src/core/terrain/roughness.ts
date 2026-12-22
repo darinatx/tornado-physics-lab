@@ -271,7 +271,7 @@ export interface Obstacle {
 /** Ground cover: a base cover and rectangles over it (later ones win). */
 export interface GroundCover {
   base: CoverKind;
-  rects: readonly { x0: number; z0: number; x1: number; z1: number; kind: CoverKind }[];
+  rects: readonly { x0: number; z0: number; x1: number; z1: number; kind: CoverKind; /** A lawn inside a paved plot, drawn by the streets' shader. */ green?: true }[];
   /** Area the grid must cover (before its margin); default the rects and the buildings. */
   bounds?: { x0: number; z0: number; x1: number; z1: number };
   /** Streets and driveways over all of it (Spec 05 v1.3): pavement. */

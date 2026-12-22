@@ -32,6 +32,7 @@ describe("typed buildings drawn, inspected and reported", () => {
     const b = make(type);
     const t = BLOCK_TYPES[type];
     const metal = t.family === "metal";
+    const framed = t.family === "framed";
     const joist = b.rise > 0 ? BLOCK_COLORS.truss : BLOCK_COLORS.joist;
     const lid = b.nx * b.nz; // the roof's cells; the floors' come after
     const spire = t.spire ? 1 : 0; // roofed alike
@@ -40,7 +41,8 @@ describe("typed buildings drawn, inspected and reported", () => {
     expect(count(whole, t.glassTop ? BLOCK_COLORS.louver : HOUSE_COLORS.glass)).toBe(b.bays.filter((w) => w.glass).length);
     expect(count(whole, BLOCK_COLORS.roof[type])).toBe(lid + spire);
     // (A mobile home's floor is one more, on its piers.)
-    expect(count(whole, BLOCK_COLORS.floorEdge)).toBe(b.cells.length - lid + (t.unit ? 1 : 0));
+    // (A framed building's floors never go: a slab each.)
+    expect(count(whole, BLOCK_COLORS.floorEdge)).toBe(framed ? b.stories - 1 : b.cells.length - lid + (t.unit ? 1 : 0));
     // A gable's ends are wedges, two to an end.
     expect(whole.filter((i) => i.shape === "wedge").length).toBe(b.rise > 0 ? 4 : 0);
     expect(whole.filter((i) => i.shape === "spire").length).toBe(spire);
@@ -51,13 +53,16 @@ describe("typed buildings drawn, inspected and reported", () => {
       expect(blockInstances(b, false).length).toBe(whole.length - 1);
       b.bayState[g] = 0;
     }
-    const plain = b.bays.findIndex((w) => !w.glass && !w.door);
-    b.bayState[plain]! |= BAY.wall | BAY.trim | BAY.parapet;
+    // (Every bay of an office building may be glazed: then one with its glass.)
+    const solid = b.bays.findIndex((w) => !w.glass && !w.door);
+    const plain = solid < 0 ? b.bays.findIndex((w) => !w.door) : solid;
+    const pane = b.bays[plain]!.glass ? 4 : 0; // (the wall round it is four boxes, not one)
+    b.bayState[plain]! |= BAY.wall | BAY.trim | BAY.parapet | BAY.glass;
     const gone = blockInstances(b, false);
     // Its trim is a sign band or a fascia at the eave, or a mobile home's skirting; a gable end has none.
     const w = b.bays[plain]!;
     const trim = t.unit || (!w.story && !(b.rise > 0 && w.face % 2 === 0)) ? 1 : 0;
-    expect(gone.length).toBe(whole.length - 1 - trim - (t.parapet > 0 ? 1 : 0) + (metal ? 2 : 0));
+    expect(gone.length).toBe(whole.length - 1 - pane - trim - (t.parapet > 0 && !w.story ? 1 : 0) + (metal ? 2 : 0));
     b.bayState[plain] = 0;
     const c = Math.min(3, lid - 1);
     b.cellState[c] = CELL.cover | CELL.deck;
@@ -66,7 +71,7 @@ describe("typed buildings drawn, inspected and reported", () => {
     expect(count(open, joist)).toBe(OPEN_JOISTS);
     b.cellState[c] = CELL.cover | CELL.deck | CELL.roof | CELL.hvac;
     expect(count(blockInstances(b, false), joist)).toBe(0);
-    if (b.cells.length > lid) {
+    if (b.cells.length > lid && !framed) {
       b.cellState[lid] = CELL_GONE;
       expect(count(blockInstances(b, false), BLOCK_COLORS.floorEdge)).toBe(b.cells.length - lid - 1);
       b.cellState[lid] = 0;
@@ -75,19 +80,24 @@ describe("typed buildings drawn, inspected and reported", () => {
     const cols = blockColumns(b);
     b.cellState[c] = 0;
     expect(count(blockInstances(b, false), BLOCK_COLORS.column)).toBe(cols.length);
-    if (cols.length) {
+    if (cols.length && !framed) {
       const one = cols[Math.floor(cols.length / 2)]!;
       for (const k of one.cells) b.cellState[k] = CELL_GONE;
       expect(count(blockInstances(b, false), BLOCK_COLORS.column)).toBe(cols.filter((k) => k.cells.some((x) => !one.cells.includes(x))).length);
     }
     // All of it down: the slab is left, or a mobile home's floor on its piers.
     b.bayState.fill(BAY_GONE);
-    b.cellState.fill(CELL_GONE);
+    b.cellState.fill(CELL_GONE, 0, framed ? lid : undefined); // (a framed building's floors never go)
     b.crossDown.fill(1);
     b.frameDown.fill(1);
     b.spireDown = true;
     const last = blockInstances(b, false);
-    if (!t.unit) expect(last.length).toBe(1);
+    if (framed) {
+      // Its frame, floors and slab stand (a penthouse's slab is the roof it is on).
+      const left = [cols.length, b.nx + b.nz + 2, b.stories - 1, t.onRoof ? 0 : 1];
+      expect([BLOCK_COLORS.column, BLOCK_COLORS.beam, BLOCK_COLORS.floorEdge, BLOCK_COLORS.floor].map((c) => count(last, c))).toEqual(left);
+      expect(last.length).toBe(left.reduce((a, n) => a + n, 0));
+    } else if (!t.unit) expect(last.length).toBe(1);
     else expect([...new Set(last.map((i) => i.color))].sort()).toEqual([BLOCK_COLORS.pier, BLOCK_COLORS.floorEdge].sort());
   });
 

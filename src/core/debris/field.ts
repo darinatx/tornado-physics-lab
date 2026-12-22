@@ -23,7 +23,7 @@ import { ALL_HOUSE, clipEnvelope, clipSlab, dirToWorld, failedHouseKeys, housePa
 import type { EnvelopeHit, Extent, ImpactTargets, PlaneId, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
 import { arrives, bounce, floorUnder, halfExtentAlong, unbury, wallBetween } from "../impact/contact";
-import { blockPartsTouched, blockPlaneOpen, blockShiftCarries, blockSurfaceAt, clipBlock, failedPartKey, floorCellUnder, floorY, isRoofPlane, nearBlock, resolveBlockImpact } from "../blocks/contact";
+import { blockPartsTouched, blockPlaneOpen, blockShiftCarries, blockSurfaceAt, blockUnder, clipBlock, failedPartKey, floorCellUnder, floorY, isRoofPlane, nearBlock, resolveBlockImpact } from "../blocks/contact";
 import type { BlockHit } from "../blocks/contact";
 import { blockToWorld } from "../blocks/layout";
 import { blockPieces } from "../blocks/pieces";
@@ -1876,8 +1876,9 @@ export class DebrisField {
       for (const k of near) {
         if (!nearBlock(k, p.pos.x, Math.min(p.pos.y, from.y), p.pos.z, reach + p.def.dims[1])) continue;
         const h = clipBlock(k, from, p.pos, ext);
-        // Already over its flat roof: that was its floor this step (floorUnder).
-        if (h && h.entering && isRoofPlane(h.plane) && !k.rise && floorCellUnder(k, from) >= 0) continue;
+        // Already over its flat roof: that was its floor this step (floorUnder). Not over a hole in it, where
+        // the floor is a story down.
+        if (h && h.entering && isRoofPlane(h.plane) && !k.rise && k.cells[floorCellUnder(k, from)]?.story === 0) continue;
         if (h && (!hit || h.t < hit.t)) {
           hit = h;
           at = k;
@@ -2112,10 +2113,8 @@ export class DebrisField {
     else this.onRoof.set(key, [e]);
   }
   private restOnRoof(p: Piece, targets: ImpactTargets): void {
-    for (const b of targets.blocksNear?.(p.pos.x, p.pos.z) ?? []) {
-      const c = floorCellUnder(b, p.pos);
-      if (c !== -1) return this.noteRoof(p, onKey(b, c));
-    }
+    const on = blockUnder(targets.blocksNear?.(p.pos.x, p.pos.z) ?? [], p.pos);
+    if (on) this.noteRoof(p, onKey(on.b, on.cell));
   }
   /** A part is gone: what rested on it or leaned against it falls. */
   private dropFromRoof(key: string, b: { id: number }, time: number): void {

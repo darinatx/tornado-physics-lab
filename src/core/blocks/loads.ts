@@ -21,12 +21,15 @@ export function roomOpenings(b: BlockBuilding, cpAt: (sample: number, face: numb
     openCp[w.room]! += a * cpAt(w.sample, w.face);
   }
   const cellArea = (b.width * b.depth) / (b.nx * b.nz);
-  for (let c = 0; c < b.cells.length; c++) {
+  const framed = BLOCK_TYPES[b.type].family === "framed"; // (its floors stay)
+  const lids = framed ? b.nx * b.nz : b.cells.length;
+  for (let c = 0; c < lids; c++) {
     if (!(b.cellState[c]! & (CELL.deck | CELL.roof))) continue;
     const room = b.cells[c]!.room;
     openArea[room]! += cellArea;
     openCp[room]! += cellArea * BLOCK_CP.roofOpening;
   }
+  if (framed) return; // each story is one room already
   // A fallen wall between two shops makes them one room (each story's walls between its own rooms).
   const per = b.crossWalls.length / b.stories;
   for (let story = 0; story < b.stories; story++) {
@@ -96,7 +99,7 @@ export function bayCapacity(b: BlockBuilding, i: number): number {
   const w = b.bays[i]!;
   const t = BLOCK_TYPES[b.type];
   const h = b.storyHeight;
-  if (t.family === "metal") return b.capWall[i]!; // panels on girts: a pressure already
+  if (t.family !== "box") return b.capWall[i]!; // panels on girts or between floors: a pressure already
   const m = b.capWall[i]! + pressedMoment(b, i);
   const top = pTop(m, h);
   if (roofHolds(b, w)) return top;
@@ -145,6 +148,30 @@ export function frameLoad(b: BlockBuilding, f: number, q: number, across: number
   const wind = across > 0 ? s3 : s1;
   const lee = across > 0 ? s1 : s3;
   return q * Math.abs(across) * (CP.windward * wind - CP.leeward * lee + BLOCK_CP.bareFrame);
+}
+
+/** How far a framed building's story is open to the wind (0–1): the area open in it (`roomOpenings`: lost
+ *  bays, broken glass and, for the top one, lost roof deck) over its façade's. */
+export const openShare = (b: Pick<BlockBuilding, "width" | "depth" | "storyHeight">, area: number): number => Math.min(1, area / (2 * (b.width + b.depth) * b.storyHeight));
+
+/** Largest share of the velocity pressure a frame can take on one side: both walls clad, and its members. */
+export const SHEAR_MAX = CP.windward - CP.leeward + BLOCK_CP.bareFrame;
+
+/**
+ * A framed building's base shear along its two axes, over the side it acts on (Pa): each story's wind at
+ * its own height on the façade still there, a lost bay counting for part, and on the bare frame. `q`:
+ * velocity pressure per sample; `cos(sample, face)`: the wind's cosine against a face's outward normal.
+ */
+export function frameShear(b: BlockBuilding, q: ArrayLike<number>, cos: (sample: number, face: number) => number): [x: number, z: number] {
+  const sum: [number, number] = [0, 0];
+  for (let i = 0; i < b.bays.length; i++) {
+    const w = b.bays[i]!;
+    const c = cos(w.sample, w.face);
+    const clad = b.bayState[i]! & BAY.wall ? BLOCK_CP.strippedBay : 1;
+    sum[w.face % 2]! += q[w.sample]! * Math.abs(c) * w.area * (c < 0 ? CP.windward * clad + BLOCK_CP.bareFrame : -CP.leeward * clad);
+  }
+  const high = b.stories * b.storyHeight;
+  return [sum[0] / (b.depth * high), sum[1] / (b.width * high)];
 }
 
 export const freeStanding = (q: number, cos: number): number => CP_FREESTANDING * q * Math.abs(cos);

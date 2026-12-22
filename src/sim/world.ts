@@ -14,7 +14,7 @@ import type { HouseSpec } from "../core/damage/types";
 import { createHouse } from "../core/damage/building";
 import { createRng } from "./rng";
 import type { Terrain } from "../core/terrain/roughness";
-import { lotTrees, townTrees, TreeStand } from "./trees";
+import { lotTrees, plantedTrees, townTrees, TreeStand } from "./trees";
 import type { TreeSpec } from "../core/trees/tree";
 import { createBlocks, rateBuilding, updateBlockBuilding } from "../core/blocks/damage";
 import { blockGrid } from "../core/blocks/contact";
@@ -25,8 +25,9 @@ import { isLead, worldToBlock } from "../core/blocks/layout";
 import { mixedTownPlan } from "./mixedTown";
 import type { TownId } from "./mixedTown";
 import { townPaving } from "./streets";
-import { pavedWithin } from "../core/terrain/paving";
+import { curbDistance, onDrive, pavedWithin } from "../core/terrain/paving";
 import type { Paving } from "../core/terrain/paving";
+import { STREETS } from "../config/terrain";
 import { TREES } from "../config/trees";
 
 export interface World {
@@ -106,7 +107,12 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
         ? new TreeStand(clearOfBlocks(lotTrees(seed, treeLots ? treeLots.map((i) => hood.buildings[i]!) : hood.buildings), blocks))
         : null
       : withTrees !== false
-        ? new TreeStand(clearOfPaving(townTrees(seed, hood.buildings, area ? (t) => Math.hypot(t.x - area.x, t.z - area.z) <= area.radius : undefined), paving))
+        ? new TreeStand(
+            [
+              ...clearOfPaving(townTrees(seed, hood.buildings, area ? (t) => Math.hypot(t.x - area.x, t.z - area.z) <= area.radius : undefined), paving),
+              ...(plan ? plantedTrees(seed, plan.planting, (x, z, r) => !!paving && curbDistance(paving, x, z) > STREETS.curb + r && !onDrive(paving, x, z, r)).filter(inArea) : []),
+            ].map((t, id) => (t.id === id ? t : { ...t, id })),
+          )
         : null;
   const histogram = new Array<number>(11).fill(0);
   histogram[0] = hood.buildings.length + blocks.filter(isLead).length;

@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.15) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.16) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -309,7 +309,8 @@ In `src/config/trees.ts`, each with unit and source.
 
 - **TREE-01**: Placement: trees are seeded, never inside a footprint, slab, part or street, lot
   counts match the configured ranges across seeds, and the default town's canopy cover is
-  12–25%. In the mixed town no trunk stands on a driveway either (v1.12, CITY-11).
+  12–25%. In the mixed town no trunk stands on a driveway either (v1.12, CITY-11). Its
+  downtown has trees of its own (v1.16; Spec 05, CITY-15).
 - **TREE-02**: Load: crown drag follows ½ρC_D A U² with the ForestGALES C_D(U) (constant below
   10 m/s and above U_max); the base moment equals the sum of crown, stem and P-Δ moments
   (analytic check).
@@ -550,6 +551,9 @@ In `src/config/trees.ts`, each with unit and source.
 
 ## Changelog
 
+- v1.16 (2026-12-22, Phase 13 slice C): the mixed town's downtown is planted (Spec 05 v1.7): street trees in the grass
+  strips, in green pockets, beside the courts' drives and round a green. The same trees by the same model
+  (setting "street"), each redrawn until its crown fits its place, on a stream of their own. Approved.
 - v1.15 (2026-12-22, Phase 13, BL-081): the stem points of free trees and tops are held on their
   side of a building's standing surfaces (TREE-08, decision 28, Cost). Approved.
 

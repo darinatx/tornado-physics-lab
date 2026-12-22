@@ -2,11 +2,13 @@
  * The town's roughness field (Spec 17): built from the ground cover and the buildings, and
  * updated at fixed sim times as buildings lose height.
  */
+import { BLOCK_BARE_FRAME, BLOCK_TYPES } from "../config/blockTypes";
 import { TERRAIN } from "../config/terrain";
 import { TREES } from "../config/trees";
 import { RoughnessBuilder } from "../core/terrain/roughness";
 import type { GroundCover, Obstacle, RoughnessField } from "../core/terrain/roughness";
 import type { Building, HouseSpec } from "../core/damage/types";
+import { blockToWorld } from "../core/blocks/layout";
 import type { BlockBuilding } from "../core/blocks/types";
 import { panelHeight } from "../core/damage/layout";
 import { BAY, CELL } from "../core/blocks/types";
@@ -52,8 +54,10 @@ export function obstacleOf(bIn: Building | HouseSpec): Obstacle {
 }
 
 /** What a typed building adds as it stands (Spec 22): its walls and roof at their height, or a
- *  low pile over its slab once they are down. */
+ *  low pile over its slab once they are down. A framed one keeps its floors and frame; a penthouse adds nothing. */
 export function blockObstacle(b: BlockBuilding): Obstacle {
+  const T = BLOCK_TYPES[b.type];
+  if (T.onRoof) return { x: b.x, z: b.z, footprint: 0, frontal: 0, height: 0, rubble: 0 };
   const footprint = b.width * b.depth;
   const projW = (2 / Math.PI) * (b.width + b.depth);
   let len = 0;
@@ -62,6 +66,7 @@ export function blockObstacle(b: BlockBuilding): Obstacle {
     len += w.len;
     if (!(b.bayState[i]! & BAY.wall)) up += w.len;
   });
+  if (T.family === "framed") return { x: b.x, z: b.z, footprint, frontal: projW * b.height * (BLOCK_BARE_FRAME + (1 - BLOCK_BARE_FRAME) * (up / len)), height: b.height, rubble: 0 };
   let roof = 0;
   for (const s of b.cellState) if (!(s & CELL.roof)) roof++;
   const share = Math.max(up / len, roof / b.cells.length);
@@ -69,6 +74,19 @@ export function blockObstacle(b: BlockBuilding): Obstacle {
   const h = b.rolledAt >= 0 ? 0 : (b.height + b.rise / 2) * share;
   if (h < TERRAIN.rubbleHeight) return { x: b.x, z: b.z, footprint, frontal: projW * TERRAIN.rubbleHeight, height: TERRAIN.rubbleHeight, rubble: footprint };
   return { x: b.x, z: b.z, footprint: footprint * share, frontal: projW * h, height: b.height + b.rise / 2, rubble: footprint * (1 - share) };
+}
+
+/** A typed building's obstacle, shared out over the grid cells it covers (Spec 22 v1.11): a mall is longer
+ *  than the window buildings are averaged over. */
+export function blockObstacles(b: BlockBuilding): Obstacle[] {
+  const o = blockObstacle(b);
+  const nx = Math.ceil(b.width / TERRAIN.cell);
+  const nz = Math.ceil(b.depth / TERRAIN.cell);
+  const n = nx * nz;
+  return Array.from({ length: n }, (_, k) => {
+    const { x, z } = blockToWorld(b, (((k % nx) + 0.5) / nx - 0.5) * b.width, 0, ((Math.floor(k / nx) + 0.5) / nz - 0.5) * b.depth);
+    return { x, z, footprint: o.footprint / n, frontal: o.frontal / n, height: o.height, rubble: o.rubble / n };
+  });
 }
 
 /**
@@ -122,7 +140,7 @@ export class TownRoughness {
   private readonly treeKey: number[] = [];
 
   /** Typed buildings (Spec 22): their obstacles and revisions. */
-  private readonly blockObs: Obstacle[];
+  private readonly blockObs: Obstacle[][];
   private readonly blockRevs: number[];
 
   constructor(cover: GroundCover, buildings: readonly (Building | HouseSpec)[], trees: readonly TreeSpec[] = [], private readonly blocks: readonly BlockBuilding[] = []) {
@@ -147,8 +165,8 @@ export class TownRoughness {
       this.treeKey.push(0);
     }
     this.blockObs = blocks.map((b) => {
-      const o = blockObstacle(b);
-      this.builder.apply(o, 1);
+      const o = blockObstacles(b);
+      for (const p of o) this.builder.apply(p, 1);
       return o;
     });
     this.blockRevs = blocks.map((b) => b.rev);
@@ -194,10 +212,10 @@ export class TownRoughness {
     this.blocks.forEach((b, i) => {
       if (b.rev === this.blockRevs[i]) return;
       this.blockRevs[i] = b.rev;
-      const o = blockObstacle(b);
-      if (same(this.blockObs[i]!, o)) return;
-      this.builder.apply(this.blockObs[i]!, -1);
-      this.builder.apply(o, 1);
+      const o = blockObstacles(b);
+      if (same(this.blockObs[i]![0]!, o[0]!)) return;
+      for (const p of this.blockObs[i]!) this.builder.apply(p, -1);
+      for (const p of o) this.builder.apply(p, 1);
       this.blockObs[i] = o;
       changed = true;
     });
