@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.11) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.12) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -304,7 +304,7 @@ In `src/config/trees.ts`, each with unit and source.
 
 - **TREE-01**: Placement: trees are seeded, never inside a footprint, slab, part or street, lot
   counts match the configured ranges across seeds, and the default town's canopy cover is
-  12–25%.
+  12–25%. In the mixed town no trunk stands on a driveway either (v1.12, CITY-11).
 - **TREE-02**: Load: crown drag follows ½ρC_D A U² with the ForestGALES C_D(U) (constant below
   10 m/s and above U_max); the base moment equals the sum of crown, stem and P-Δ moments
   (analytic check).
@@ -525,6 +525,8 @@ In `src/config/trees.ts`, each with unit and source.
 
 ## Changelog
 
+- v1.12 (2026-12-21, Phase 13 slice A): the mixed town's driveways (Spec 05 v1.3): a tree that would
+  stand on one isn't planted; the rest are the houses-only town's trees. Approved.
 - v1.11 (2026-12-18, Phase 12 slice C): the checks' rate bound with suction vortices (Cost;
   TREE-10 with them). Approved.
 - v1.10 (2026-12-18, Phase 12 slice B, buying back the storm's winds' cost): a tree's stem nodes

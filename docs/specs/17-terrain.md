@@ -1,6 +1,6 @@
 # Spec 17 — Terrain Roughness and Ground Cover
 
-Status: Approved (v1.5) — Phase 7; trees added in Phase 11 (Spec 15). Scope from the user, 2026-11-26. Technical choices are made
+Status: Approved (v1.6) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
 and recorded below (CLAUDE.md rule 1).
 
 ## Purpose
@@ -26,8 +26,11 @@ block: lot-scale gaps such as street crossings are averaged out, as morphometric
 do with 100–500 m cells):
 
 - **Ground cover** (Spec 05 layout): **farmland** outside the town (crops and pasture,
-  z₀ = 0.03 m), **lawn** across the neighborhood's lots and streets (mowed grass, z₀ = 0.008 m),
-  **pavement** for urban zones (z₀ = 0.001 m; no urban zones exist until Phases 11 and 13).
+  z₀ = 0.03 m), **lawn** across the neighborhood's lots (mowed grass, z₀ = 0.008 m), **pavement** on
+  the mixed town's paved zones, streets and driveways (z₀ = 0.001 m). A street is narrower than a grid
+  cell, so it enters by its share of the cell's area (v1.6): ln z₀ = (1 − s)·ln z₀,cover + s·ln
+  z₀,pavement. Read at the nodes alone, every second east–west street would have counted as 20 m wide
+  and the rest not at all.
 - **Buildings**, by the Macdonald, Griffiths & Hall (1998) model, which covers sparse to dense
   arrays and so serves today's houses and the later urban buildings alike:
 
@@ -152,19 +155,19 @@ detail zone) receive a field once and then only its version.
 
 ### Ground cover (Spec 06)
 
-The ground is drawn by cover, with no roads, road edges or section lines in any texture
-(roads come with city generation, Phase 15):
+The ground is drawn by cover. The textures hold no roads, road edges or section lines; the mixed town's
+streets and driveways are drawn over them from the town's layout (Spec 05, Spec 06 REND-35):
 
 - **Farmland** (open country): today's field patchwork and crop rows, without its section-line
   roads.
 - **Lawn** (residential lots and streets): short, even, mowed grass; slightly greener and finer
   than the fields, with faint mowing stripes and per-lot variation in shade.
-- **Pavement** (urban): concrete, light grey, with joint lines and wear. Not used in the main
-  sim until urban zones exist; the lab shows it with the Urban override.
+- **Pavement** (urban): concrete, light grey, with joint lines and wear: the mixed town's paved zones,
+  and the lab with the Urban override. Streets are asphalt, darker.
 
 Cover boundaries are blended over about 5 m so the town edge doesn't show a hard seam. The lawn
-is laid out as the town's lots (aligned with its blocks); streets are the same grass. In the
-lab, an override draws its class's cover over the whole ground, matching the wind, which uses
+is laid out as the town's lots (aligned with its blocks); in the houses-only town the streets are the
+same grass. In the lab, an override draws its class's cover over the whole ground, matching the wind, which uses
 that class everywhere (Open → farmland, Suburban → lawn, Urban → pavement); Auto draws the
 surroundings' real cover. Ground cover and the roughness layer are one material on one surface,
 so nothing lying on the ground fights it for depth.
@@ -284,8 +287,8 @@ All values go in `src/config/terrain.ts`.
   Auto with the neighborhood gives the field built from the lab's surroundings (suburban at the
   block); Auto with an open field is open at the block; an override is uniform at its class. A replay in its recorded wind
   uses the recording's roughness and locks the setting.
-- **TERR-12**: Ground cover: town lots and streets are lawn, outside the town is farmland, and no
-  ground texture draws roads or section lines. In the lab an override draws its class's cover
+- **TERR-12**: Ground cover: the houses-only town's lots and streets are lawn, outside the town is
+  farmland, and no ground texture draws roads or section lines. In the lab an override draws its class's cover
   over the whole ground (Open farmland, Suburban lawn, Urban pavement).
 - **TERR-14**: Roughness layer: off by default; when on, each cell's colour maps the effective
   z₀ for the current wind direction there (the same value the wind uses, within one step of its
@@ -302,6 +305,11 @@ All values go in `src/config/terrain.ts`.
   value (the same tornado state with the open class) whether the core is over farmland, the
   town or scoured ground, while the wind at a point (and so damage) still follows the local
   roughness.
+- **TERR-29** *(v1.6)*: Streets and driveways count as pavement by area: over the mixed town their
+  share summed over the field's cells equals their area measured point by point (±3%), whichever
+  streets fall on grid nodes. Where buildings stand, the field is the buildings' (streets change no
+  node whose building roughness exceeds its cover's). A ground track lodges and scours nothing on
+  them, and a cover without streets gives the same field as before.
 
 ## Simplifications / out of scope
 
@@ -316,8 +324,8 @@ All values go in `src/config/terrain.ts`.
   mean profile over an area, not the flow around each house.
 - No trees until Phase 11; they will add to z₀ through the same model (trees are the main reason
   real suburbs reach 0.3–0.5 m).
-- No roads, water, woods or terrain height (hills, valleys); roads and zoning come with city
-  generation (Phase 15).
+- No water, woods or terrain height (hills, valleys); road networks and zoning come with city
+  generation (Phase 15). Rounded street corners are left out of the area share (about 1% of it).
 
 ## Validation note
 
@@ -368,6 +376,8 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.6 (2026-12-21, Phase 13 slice A): the mixed town's streets and driveways (Spec 05 v1.3) as
+  pavement by area share (TERR-29); TERR-12 is about the houses-only town. Approved.
 - v1.5 (2026-12-14, Phase 11 slice D): the town reads z₀ ≈ 0.88 m with Spec 15 v1.7's
   elliptical hardwood crowns (TREE-11's band widened to 0.3–1.0 m there). The frontal drag
   stays ForestGALES C_D(10 m/s)/1.2: Kent et al.'s own Pv (their Eq. 14, (−1.251 P3D² +

@@ -3,7 +3,7 @@ import { BLOCK_CLASS_LABEL, BLOCK_TYPE_IDS, BLOCK_TYPES } from "../../src/config
 import type { BlockTypeId } from "../../src/config/blockTypes";
 import { DAMAGE_INDICATORS } from "../../src/config/damageIndicators";
 import { createBlockBuilding, updateBlockBuilding } from "../../src/core/blocks/damage";
-import { randomBlockSpec } from "../../src/core/blocks/layout";
+import { blockColumns, randomBlockSpec } from "../../src/core/blocks/layout";
 import { uniformWind } from "../../src/core/blocks/passes";
 import { blockReport, equivalentHouseDod, surveyMph } from "../../src/core/blocks/rating";
 import { BAY, CELL } from "../../src/core/blocks/types";
@@ -51,6 +51,15 @@ describe("typed buildings drawn, inspected and reported", () => {
     expect(count(open, BLOCK_COLORS.joist)).toBe(3);
     b.cellState[3] = CELL.cover | CELL.deck | CELL.roof | CELL.hvac;
     expect(count(blockInstances(b, false), BLOCK_COLORS.joist)).toBe(0);
+    // Columns under a roof they carry (v1.37): one goes with the last of its cells.
+    const cols = blockColumns(b);
+    b.cellState[3] = 0;
+    expect(count(blockInstances(b, false), BLOCK_COLORS.column)).toBe(cols.length);
+    if (cols.length) {
+      const one = cols[Math.floor(cols.length / 2)]!;
+      for (const k of one.cells) b.cellState[k] = 31;
+      expect(count(blockInstances(b, false), BLOCK_COLORS.column)).toBe(cols.filter((c) => c.cells.some((k) => !one.cells.includes(k))).length);
+    }
     // All of it down: the floor is left, with whatever frames stand.
     b.bayState.fill(63);
     b.cellState.fill(31);

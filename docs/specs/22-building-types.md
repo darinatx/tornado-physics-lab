@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.2) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.3) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework and the box buildings (slice A) are complete below. The other families' sections
 fix what fails and how it is rated; their capacities are added here before their slice is built
 (slices B and C), as each family's table.
@@ -19,7 +19,7 @@ One-story houses (Spec 03) don't change; two-story homes join them (the user, 20
 
 | Type | DI | Family | Stories | Plan (m) | Slice |
 |---|---|---|---|---|---|
-| Strip mall | 10 (SM) | box | 1 | 50–100 × 18–24 | A |
+| Strip mall | 10 (SM) | box | 1 | 120–170 × 20–26 | A |
 | Big-box store | 12 (LIRB) | box | 1 | 80–130 × 60–100 | A |
 | Warehouse (tilt-up) | 23 (WHB) | box | 1 | 60–120 × 40–70 | A |
 | Metal building | 21 (MBS) | metal frame | 1 | 30–60 × 18–30 | A |
@@ -34,6 +34,10 @@ One-story houses (Spec 03) don't change; two-story homes join them (the user, 20
 | Hospital | 20 (IB) | framed, several blocks | 1–10 | up to 120 × 60 | C |
 | High school | 16 (JHSH) | box and framed blocks | 1–2 | wings, gym, auditorium | C |
 | Shopping mall | 11 (LSM) | box, several blocks | 1–2 | up to 250 × 120 | C |
+
+A strip mall's floor area, 2,400–4,400 m² *(v1.3; it was 900–2,400)*, runs from the largest strip
+centers to small neighborhood centers in ICSC's US classes (split at 2,800 m², 30,000 sq ft); its
+length is what fits one 185 m block with its yards. Depth and joist span are estimates.
 
 The US EF scale has no church indicator. Canada's version does (C-3, "Heritage Churches": brick or
 stone, solid roof structure, may have a bell tower), on the same basis (3-s gust at 10 m).
@@ -136,6 +140,16 @@ rotating about their bases. The model follows that sequence:
   15% (Spec 03's progressive rule: lost bridging and diaphragm).
 - **Bearing.** A roof cell on a bearing wall falls when the wall bay under it falls. All four walls
   of a big box bear; strip malls and warehouses bear on the front and rear, and their end walls don't.
+- **Under the rest of the roof** *(v1.3)*. A big box and a warehouse have steel columns at the inner
+  corners of their roof cells (a warehouse along its end walls too), which carry the cells no wall
+  does. A strip mall has none: its joists span from the front wall to the rear one, so its roof goes a
+  whole front-to-back line at a time, when either end or any cell between is lost.
+- **Bracing the roof** *(v1.3)*. The columns are pinned at both ends and carry weight only; what keeps
+  a roof from swaying over is the walls, through the deck. A flat plate is held against pushing and
+  twisting only by **three wall lines or more, not all parallel** (two lines that cross leave it free
+  to turn about the crossing). So each connected patch of roof stands while standing walls attached to
+  it lie on at least three of the building's wall lines, both ways among them (walls between shops
+  count); when they don't, the whole patch comes down, with its units and columns.
 - **Openings.** A wall bay whose glass or door is gone carries the wind on the wall left.
 - **Wall bay with its roof.** It spans from the slab to the roof diaphragm and carries
   p_top = 8·M/h² (M its bending strength per meter, h its height).
@@ -251,21 +265,27 @@ A: the roof's dead load and the suction at a roof opening were a house's.)
 Two kinds of part keep their engineering strength:
 - **Glass**, which debris breaks more than pressure does: matching its row by pressure alone would make
   it unrealistically weak. Its row is checked in full town passes, once debris reaches these buildings.
+  So a strip mall's DOD 3 (any glass) comes about 16% above its expected wind in isolated passes, which
+  have no debris; it stays inside its bounds. (It read closer in v1.2 only because roofs set too weak
+  took the storefronts down early.)
 - **Big-box and tilt-up bearing walls**, which fall because the roof has gone: their row is set by the
-  roof.
+  roof. A big box's roof is set for its rows 4–7 together: at its own row alone, the last one would fall
+  below its lower bound.
 
-Slice A's result (2026-12-21), median / expected mph by DOD (240 passes; metal
+Slice A's result (2026-12-21, v1.3), median / expected mph by DOD (240 passes; metal
 buildings 900, since few reach their last rows):
 
 | DI | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
 |---|---|---|---|---|---|---|---|---|---|
-| 10 strip mall | 64/65 | 80/80 | 93/88 | 93/101 | 99/103 | 100/103 | 126/122 | 136/140 | 168/171 |
-| 12 big box | 67/68 | 82/81 | 99/103 | 125/122 | 130/134 | 130/137 | 152/173 | | |
-| 21 metal building | 67/67 | 88/89 | 94/95 | 114/117 | 115/118 | 136/138 | 141/143 | 164/155 | |
-| 23 warehouse | 67/68 | 78/83 | 87/88 | 99/103 | 104/114 | 125/124 | 152/158 | | |
+| 10 strip mall | 65/65 | 82/80 | 102/88 | 102/101 | 102/103 | 102/103 | 120/122 | 136/140 | 167/171 |
+| 12 big box | 67/68 | 81/81 | 103/103 | 129/122 | 136/134 | 136/137 | 148/173 | | |
+| 21 metal building | 67/67 | 88/89 | 96/95 | 113/117 | 113/118 | 131/138 | 138/143 | 159/155 | |
+| 23 warehouse | 67/68 | 82/83 | 89/88 | 102/103 | 109/114 | 126/124 | 147/158 | | |
 
-A big box is destroyed 12% below the scale's expected wind (inside its bounds): nothing holds its walls
-once the roof is off, so the last row follows the roof's closely.
+A big box is destroyed 14% below the scale's expected wind (just inside its bounds): nothing holds its
+walls once the roof is off, nor its roof once two sides are down, so the last row follows the roof's
+closely. A strip mall's calibrated roof is now 0.85 of its engineering strength; it had needed 0.5 while
+cells of the same joists could fail apart.
 
 ### Debris
 
@@ -287,6 +307,11 @@ own. Nothing passes through.
   everything away.
 - **A flat roof is a floor**: debris lands, slides and rests on it as on a slab, and falls when the
   cell under it goes.
+- **Nothing hangs where a part was** *(v1.3)*. A heavy body at rest on or against a building (a torn-off
+  rooftop unit lying on the roof, a wall section leaning on another) is kept in the debris field once
+  the heavy world lets it go (Spec 04). It is remembered under every part it touches, and goes back to
+  the heavy world, to fall or to stay on what is left, when one of them fails, including one that
+  failed while it was on its way back.
 
 ### Roughness
 
@@ -312,6 +337,8 @@ houses-only town (BLDG-15). What keeps it there:
 - Only cells whose sample is above the screen are checked, so one corner of a big building in the
   core doesn't cost the whole of it.
 - The houses-only town takes no new code path in the physics loop.
+- The roof's bracing is checked only in an evaluation that lost a wall or a roof cell (one pass over
+  the cells); what bodies touch, once per body let go near one of these buildings *(v1.3)*.
 
 ## Interface
 
@@ -356,7 +383,8 @@ its unit and source.
   tables match this spec's.
 - **BLDG-09** *(validation)*: In isolated passes at the type's mixed-town sites, standard buildings
   reach each DOD at a median 10 m open-terrain peak within ±10% of the DI's expected value, and
-  always inside its lower–upper bounds. (Big box DOD 7: inside the bounds only; see Calibration.)
+  always inside its lower–upper bounds. (Big box DOD 7 and strip mall DOD 3: inside the bounds only; see
+  Calibration.)
 - **BLDG-10**: Weak buildings reach every structural DOD at a lower median wind than standard ones,
   and strong ones at a higher; the survey speed is the DOD's lower bound, expected value or upper
   bound by class.
@@ -382,6 +410,15 @@ its unit and source.
 - **BLDG-20**: The equivalent house DOD is the DI 2 row with the nearest expected wind, never
   decreases as a building's own DOD's wind rises, and is what the colors and histogram use.
 
+- **BLDG-22** *(v1.3)*: No roof stands on nothing: after every evaluation, in ramps from every side and
+  for every box type, each connected patch of roof has standing walls on at least three wall lines,
+  both ways among them; a strip mall's roof stands or falls in whole front-to-back lines; and a patch
+  that loses its bracing falls (it isn't counted as lifted off) with its rooftop units.
+- **BLDG-23** *(v1.3)*: Nothing hangs where a part was: a heavy body the debris field holds on a roof, or
+  leaning on a wall, comes down when that part fails, also when it failed while the body was being
+  handed back; the mass ledger still balances; and after an EF3–EF4 pass no rooftop unit is left in the
+  air.
+
 ## Simplifications / out of scope
 
 - Rectangular blocks with flat roofs, except the types with gable or steep roofs named above.
@@ -391,6 +428,9 @@ its unit and source.
 - Quasi-static loads: no sway of tall buildings.
 - A roof cell that has lost deck still lifts as a whole one (as Spec 03's rafter bays do): losing
   deck means losing some sheets of a 40–80 m² cell, not all of them.
+- Columns stand 8–9 m apart, one per roof cell corner; real ones are often 12–15 m apart. They fall with
+  the roof they carry, whose dead load includes them. Bracing asks where the walls stand, not how
+  strong they are: one standing bay counts as its wall line.
 - Cross walls carry no pressure difference between shops while the roof holds them.
 - Interiors are cross walls and floors, not rooms or contents; frames, columns, rooftop units and
   walkways don't stop debris (as a house's porch and chimney don't).
@@ -415,9 +455,19 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
    its winds; C-3 describes the brick church the town has.
 5. **Isolated-pass calibration only** (see Calibration); the tolerance is wider than houses' ±5% for it.
 6. **Colors by equivalent wind**, since DOD numbers don't compare between indicators.
+7. **Bracing by statics, not by distance** *(v1.3)*. The least walls that can hold a flat plate are three
+   lines, not all parallel or meeting at a point: a textbook condition with nothing to tune. A limit on
+   how far a roof may be from a wall would have been a made-up number.
 
 ## Changelog
 
+- v1.3 (2026-12-21): roofs left standing on nothing, and rooftop units left in the air (both seen by
+  the user). Roof cells away from the walls had no support in the model, so they stayed when the walls
+  went: now columns or joists carry them and the walls brace them (BLDG-22, decision 7). Heavy bodies
+  the debris field held on a roof weren't told when it went, and one woken in the heavy world could be
+  put back to sleep before it fell (BLDG-23). Strip malls 120–170 m long (the user: they were the size
+  of three or four homes). Box buildings recalibrated for all three; strip mall DOD 3 joins big box DOD
+  7 as inside-the-bounds-only in BLDG-09.
 - v1.2 (2026-12-21): slice A as built. Roof dead load and the suction at a roof opening were a
   house's; "destroyed" and "half the walls" are judged on the worst third of the building; stripped
   metal bays keep half their load; bracing stands in the second bays; glass keeps its engineering

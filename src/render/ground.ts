@@ -7,13 +7,14 @@ import * as THREE from "three";
 import { RENDER } from "../config/render";
 import { TERRAIN } from "../config/terrain";
 import type { CoverKind } from "../config/terrain";
-import { coverAt, isField } from "../core/terrain/roughness";
+import { groundAt, isField } from "../core/terrain/roughness";
 import type { GroundCover, Terrain } from "../core/terrain/roughness";
 import type { TornadoState } from "../core/wind/types";
 import { fetchDirection } from "../core/wind/windField";
 import { createRng } from "../sim/rng";
 import { CITY } from "../sim/city";
 import { TrackLayer } from "./groundTrackLayer";
+import { splitCover, StreetLayer } from "./streets";
 import type { GroundTrack } from "../sim/groundTrack";
 
 const canvas = (w: number, h: number) => {
@@ -65,7 +66,8 @@ export function farmlandTexture(seed: number): THREE.CanvasTexture {
 
 /**
  * Neighborhood lawn: one block's worth of lots (200 m × 110 m, Spec 05), each mowed in its own
- * shade with faint stripes; streets are left as grass (no roads yet).
+ * shade with faint stripes; the strips between blocks are the same grass (streets, where a town has
+ * them, are drawn over it: streets.ts).
  */
 export function lawnTexture(seed: number): THREE.CanvasTexture {
   const rng = createRng(seed);
@@ -73,7 +75,7 @@ export function lawnTexture(seed: number): THREE.CanvasTexture {
   const H = Math.round((W * CITY.blockZ) / CITY.blockX);
   const { c, g } = canvas(W, H);
   const px = W / CITY.blockX; // pixels per metre
-  // Streets are grass like the yards (no roads yet, Spec 17): same base shade.
+  // The strips between blocks are grass like the yards: same base shade.
   g.fillStyle = "hsl(94, 38%, 29%)";
   g.fillRect(0, 0, W, H);
   const lotW = 23 * px;
@@ -271,7 +273,8 @@ export function createGround(scene: THREE.Scene): Ground {
     groundSize: { value: size },
   };
   const trackLayer = new TrackLayer();
-  Object.assign(uniforms, trackLayer.uniforms);
+  const streets = new StreetLayer();
+  Object.assign(uniforms, trackLayer.uniforms, streets.uniforms);
   const material = new THREE.MeshLambertMaterial({ map: farm, color: 0xb4b8ae });
   material.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
@@ -292,7 +295,8 @@ uniform vec4 roughRect;
 uniform float groundSize;
 uniform mat3 lawnXf;
 uniform mat3 paveXf;
-${TrackLayer.glslHead}`,
+${TrackLayer.glslHead}
+${StreetLayer.glslHead}`,
       )
       .replace(
         "#include <map_fragment>",
@@ -303,8 +307,16 @@ ${TrackLayer.glslHead}`,
   vec4 lawnC = texture2D(lawnMap, (lawnXf * vec3(vGroundUv, 1.0)).xy);
   vec4 paveC = texture2D(paveMap, (paveXf * vec3(vGroundUv, 1.0)).xy);
   diffuseColor.rgb = mix(diffuseColor.rgb, lawnC.rgb * 1.25, m.r);
-  diffuseColor.rgb = mix(diffuseColor.rgb, paveC.rgb * 1.1, m.g);
-  diffuseColor.rgb = trackTint(diffuseColor.rgb, wxz, m.r);
+  vec2 wpx = max(fwidth(wxz), vec2(1e-4));
+  vec4 street = vec4(0.0);
+  float slab = m.g;
+  if (streetOn > 0.5) {
+    street = streetSurface(wxz, wpx);
+    slab = max(slab, pavedLot(wxz, wpx));
+  }
+  diffuseColor.rgb = mix(diffuseColor.rgb, paveC.rgb * 1.1, slab);
+  diffuseColor.rgb = mix(diffuseColor.rgb, street.rgb, street.a);
+  diffuseColor.rgb = trackTint(diffuseColor.rgb, wxz, m.r, max(slab, street.a));
   if (roughOn > 0.5) {
     vec2 ru = (wxz - roughRect.xy) / roughRect.zw;
     vec4 rc = texture2D(roughMap, clamp(ru, 0.0, 1.0));
@@ -334,6 +346,9 @@ ${TrackLayer.glslHead}`,
     setCover(c) {
       if (c === cover) return;
       cover = c;
+      const split = c && splitCover(c);
+      streets.set(c?.paving ?? null, split ? split.lots : []);
+      const base = split && split.rest;
       const px = size / MASK;
       // Feather each texel over the blend width by supersampling its footprint.
       const k = Math.max(1, Math.round(TERRAIN.coverBlend / px));
@@ -344,9 +359,9 @@ ${TrackLayer.glslHead}`,
           const x = ((i + 0.5) / MASK - 0.5) * size;
           let lw = 0;
           let pv = 0;
-          if (c) {
-            const kind = coverAt(c, x, z);
-            if (k <= 1 || c.rects.length === 0) {
+          if (base) {
+            const kind = groundAt(base, x, z);
+            if (k <= 1 || base.rects.length === 0) {
               lw = kind === "lawn" ? 1 : 0;
               pv = kind === "pavement" ? 1 : 0;
             } else {
@@ -354,7 +369,7 @@ ${TrackLayer.glslHead}`,
               let n = 0;
               for (const dx of [-0.5, 0, 0.5]) {
                 for (const dz of [-0.5, 0, 0.5]) {
-                  const kk = coverAt(c, x + dx * TERRAIN.coverBlend, z + dz * TERRAIN.coverBlend);
+                  const kk = groundAt(base, x + dx * TERRAIN.coverBlend, z + dz * TERRAIN.coverBlend);
                   lw += kk === "lawn" ? 1 : 0;
                   pv += kk === "pavement" ? 1 : 0;
                   n++;

@@ -23,13 +23,14 @@ import { clipEnvelope, clipSlab, dirToWorld, hasEnvelope, insideLocal, lyingOnSl
 import type { EnvelopeHit, Extent, ImpactTargets, PlaneId, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
 import { arrives, bounce, floorUnder, halfExtentAlong, unbury } from "../impact/contact";
-import { blockSurfaceAt, clipBlock, nearBlock, resolveBlockImpact, ROOF_PLANE, roofCellUnder } from "../blocks/contact";
+import { blockPartsTouched, blockSurfaceAt, clipBlock, failedPartKey, nearBlock, resolveBlockImpact, ROOF_PLANE, roofCellUnder } from "../blocks/contact";
 import type { BlockHit } from "../blocks/contact";
 import { blockToWorld } from "../blocks/layout";
 import { blockPieces } from "../blocks/pieces";
 import type { BlockBuilding, BlockFailure, BlockImpact } from "../blocks/types";
 import type { Missile } from "../impact/impact";
 import type { LightHold, Piece } from "./piece";
+import { stemProbes } from "../trees/debris";
 import type { TreeBody } from "../trees/debris";
 import { betaFromLnZ0, effLnZ0, isField, tableAt } from "../terrain/roughness";
 import { PROFILE_EPSILON, TERRAIN_BETA } from "../../config/wind";
@@ -186,6 +187,9 @@ export interface HeavySink {
   /** Take a new heavy piece from house `b`, at its pose and velocity. */
   take(p: Piece, b: Building, time: number): void;
 }
+
+/** A tree's stem, for what it leans on (m; its butt's radius, about). */
+const STEM_REACH = { x: 0.3, y: 0.3, z: 0.3 } as const;
 
 export class DebrisField {
   readonly pieces: Piece[] = [];
@@ -1157,7 +1161,7 @@ export class DebrisField {
    * world where it lies (Spec 04 v2.4: a swept slab's wind gets it). The old piece is hidden and
    * a new one, the same object, takes its place.
    */
-  retake(r: Piece, b: Building, time: number): Piece {
+  retake(r: Piece, b: Building | BlockBuilding, time: number): Piece {
     r.hidden = true;
     this.settledVersion++;
     const p: Piece = {
@@ -1168,7 +1172,7 @@ export class DebrisField {
     delete p.swept;
     delete p.angVel;
     this.pieces.push(p);
-    this.heavy!.take(p, b, time);
+    this.heavy!.take(p, b as Building, time);
     return p;
   }
 
@@ -1326,7 +1330,10 @@ export class DebrisField {
       // Retired from it: it stays where it lies, in the permanent debris field.
       if (p.settleNow) {
         delete p.settleNow;
-        if (!p.hidden) this.settle(p);
+        if (!p.hidden) {
+          this.settle(p);
+          this.restOnBlocks(p, targets);
+        }
         this.pieces[i] = null as unknown as Piece;
         removed = true;
         continue;
@@ -1745,8 +1752,31 @@ export class DebrisField {
     return false;
   }
 
-  /** Pieces resting on typed buildings' roofs, by cell: they fall when it goes. */
+  /** Pieces resting on typed buildings' roofs, by cell, and heavy ones by every part they touch:
+   *  they fall when it goes. */
   private readonly onRoof = new Map<string, { p: Piece; x: number; z: number }[]>();
+  /** The parts of typed buildings a heavy piece is on or against, standing or not. */
+  blockParts(p: Piece, blocks: readonly BlockBuilding[]): { b: BlockBuilding; keys: string[] }[] {
+    const out: { b: BlockBuilding; keys: string[] }[] = [];
+    for (const b of blocks) {
+      // A leaning tree: from its foot to its tip. Its crown gives way; the stem is what rests.
+      const stem = p.tree ? stemProbes(p.pos, p.q, p.tree.stemLen) : null;
+      if (stem) {
+        const keys = new Set(stem.flatMap((q) => blockPartsTouched(b, q, STEM_REACH)));
+        if (keys.size) out.push({ b, keys: [...keys] });
+        continue;
+      }
+      const half = { x: halfExtentAlong(p, dirToWorld(b, { x: 1, y: 0, z: 0 })), y: supportHeight(p), z: halfExtentAlong(p, dirToWorld(b, { x: 0, y: 0, z: 1 })) };
+      const keys = blockPartsTouched(b, p.pos, half);
+      if (keys.length) out.push({ b, keys });
+    }
+    return out;
+  }
+  /** A heavy piece handed back at rest: noted under what it is on or against (Spec 22 v1.3). */
+  private restOnBlocks(p: Piece, targets?: ImpactTargets): void {
+    if (!this.isHeavy(p)) return;
+    for (const { b, keys } of this.blockParts(p, targets?.blocksNear?.(p.pos.x, p.pos.z) ?? [])) for (const k of keys) this.noteRoof(p, `${b.id}:${k}`);
+  }
   private noteRoof(p: Piece, key: string): void {
     const e = { p, x: p.pos.x, z: p.pos.z };
     const list = this.onRoof.get(key);
@@ -1759,13 +1789,17 @@ export class DebrisField {
       if (c >= 0) return this.noteRoof(p, `${b.id}:r:${c}`);
     }
   }
-  /** A roof cell is gone: what rested on it falls. */
-  private dropFromRoof(key: string): void {
+  /** A part is gone: what rested on it or leaned against it falls. */
+  private dropFromRoof(key: string, b: BlockBuilding, time: number): void {
     const list = this.onRoof.get(key);
     if (!list) return;
     this.onRoof.delete(key);
     for (const { p, x, z } of list) {
       if (p.hidden || !p.resting || p.rigid || p.pos.x !== x || p.pos.z !== z) continue;
+      if (this.isHeavy(p)) {
+        this.retake(p, b, time);
+        continue;
+      }
       if (this.pieces.includes(p)) {
         p.resting = p.grounded = p.snagged = false;
         p.snagDir = null;
@@ -1793,7 +1827,10 @@ export class DebrisField {
       if (rec.part === "door" || rec.part === "wall" || rec.part === "endWall" || (rec.part === "panel" && rec.index < bays)) this.releaseKeys([`${b.id}:w:${rec.index}`]);
       else if (rec.part === "deck" || rec.part === "roof" || rec.part === "purlin" || rec.part === "panel") this.releaseKeys([`${b.id}:r:${rec.part === "panel" ? rec.index - bays : rec.index}`]);
     }
-    if (this.onRoof.size && (rec.part === "deck" || rec.part === "roof" || rec.part === "purlin" || (rec.part === "panel" && rec.index >= b.bays.length))) this.dropFromRoof(`${b.id}:r:${rec.part === "panel" ? rec.index - b.bays.length : rec.index}`);
+    if (this.onRoof.size) {
+      const key = failedPartKey(b, rec.part, rec.index);
+      if (key) this.dropFromRoof(`${b.id}:${key}`, b, time);
+    }
     const site = b as unknown as Building;
     for (const o of blockPieces(b, rec, this.rng)) {
       const at = blockToWorld(b, o.pos.x, o.pos.y, o.pos.z);

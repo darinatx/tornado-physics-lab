@@ -1,6 +1,6 @@
 # Spec 19 — Ground Damage Tracks
 
-Status: Approved (v1.4) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer); v1.4 Phase 12 (the track's edge at the weakest plants' threshold, the storm's wind in its reach). Requested by the user 2026-11-26 (designed in another
+Status: Approved (v1.5) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer); v1.4 Phase 12 (the track's edge at the weakest plants' threshold, the storm's wind in its reach). Requested by the user 2026-11-26 (designed in another
 session). Technical choices are made below (CLAUDE.md rule 1). Extends Spec 17: the track is
 part of the ground cover and feeds the roughness field.
 
@@ -71,6 +71,7 @@ Per cell:
    where u is the 2 m wind and φ the **debris load**: the mass of flying debris below 3 m
    within the cell's tile in that update, per m² (kg/m², from the debris pool). A slow tornado
    holds a cell above u_s for longer, so it scours more than a fast one of the same peak.
+   Pavement (paved lots, streets, driveways) has no soil to lose: its dose stays 0 *(v1.5)*.
 3. **Marks.** Debris gouges and drag streaks, taken from the debris events (Spec 04): a light
    piece landing on open ground (not a slab) faster than 5 m/s darkens the cells under its
    footprint, more for more momentum (log of mass × speed, at most 60 of 255 per landing); each
@@ -93,6 +94,7 @@ From peak wind (lodging, by the cell's cover) and dose (scouring):
 | both | **thinned** | D ≥ D₁ | 0.005 |
 | both | **stripped** (vegetation gone, some soil) | D ≥ D₂ | 0.002 |
 | both | **bare soil** (scoured) | D ≥ D₃ | 0.001 |
+| pavement | standing | always | 0.001 (cover) |
 
 Each cell has its own **strength**: its plants' thresholds (lodging, snapping, pushed over)
 and its soil's dose thresholds are each scaled by 1 ± 20%, fixed by the cell's position (a
@@ -133,7 +135,9 @@ per cell, not the states, so transitions follow each cell's own strength:
   dry surface and bares the darker, moister soil under it. So the extra scour of a suction
   vortex's pass draws its loop darker across a scoured path, where v1.1 drew the whole path the
   same brown once it was stripped;
-- **marks:** darken toward dark soil, at most 55%.
+- **marks:** darken toward dark soil, at most 55%;
+- **pavement** *(v1.5)*: none of the first three, whatever the cells beside it hold; marks show as
+  scuffs at a quarter of their strength on soil, since light pieces scrape concrete but don't gouge it.
 
 **Peak-wind layer** *(v1.3)*: a display toggle (Spec 07, off by default) colours each track cell
 by its stored peak 2 m wind, the way a damage survey maps the swath: a fixed scale from 20 to
@@ -251,8 +255,13 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
   storm, no 2 m wind between the active radius and 10·R_max reaches crop lodging × 0.8 (the
   EF2–EF4 presets, mature, with their suction vortices).
 
+- **TERR-30** *(v1.5)*: Pavement neither lodges nor scours: under a violent core its cells keep dose 0,
+  the standing state and the cover's z₀, and are drawn without flattening or soil, while grass beside
+  them scours; their peak wind is still recorded and drawn in the peak-wind layer.
+
 ## Simplifications / out of scope
 
+- Pavement never comes up. The most violent tornadoes are reported to have peeled asphalt off roads.
 - Scour thresholds calibrated to case reports, not measured (see Parameters).
 - One sample height (2 m) for crops and turf; no crop growth stage, height or soil moisture
   (wet soil scours differently).
@@ -336,8 +345,14 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    patch every eighth 0.5 s pass, and more cells and tiles are recorded: +0.07 ms per step on
    the EF4 town scene, frames unchanged (Phase 12's notes); accepted by the user.
 
+10. **No dose on pavement (v1.5).** Found by the user: paved lots turned to soil under the core. The
+    state and the roughness were right (pavement always stood), but the cells still summed a dose and
+    the drawing paints soil from the dose. The dose is soil removed, so pavement has none.
+
 ## Changelog
 
+- v1.5 (2026-12-21, Phase 13 slice A): pavement neither lodges nor scours in the drawing either
+  (TERR-30, decision 10). Approved.
 - v1.4 (2026-12-20, Phase 12): the track's edge at the weakest plants' threshold (crop lodging
   × 0.8, not crop lodging), and the active radius's bound includes the storm's wind (TERR-28,
   decision 9). TERR-17's one-sidedness 2× → 1.5×: in its EF1 pass the weaker plants now lodge

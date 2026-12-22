@@ -37,7 +37,7 @@ import { TREE_POSE_STRIDE, ZoneSelector } from "./detailZone";
 import type { DetailResult, DetailTree } from "./detailZone";
 import { DetailStandIns } from "./detailStandIns";
 import type { HeavyDebris } from "./heavyDebris";
-import { createLocalHeavy, LagShifts, LagSweeps } from "./heavyBackend";
+import { createLocalHeavy, LagBlocks, LagShifts, LagSweeps } from "./heavyBackend";
 import type { HeavyBackend } from "./heavyBackend";
 import { HEAVY_STATE, HEAVY_STRIDE } from "./heavyEngine";
 import { shedTreeDebris } from "./treeDebris";
@@ -51,7 +51,7 @@ import { resolveImpact } from "../core/impact/impact";
 import { townState } from "./townColliders";
 import { tunnelState } from "./tunnelFlow";
 import { pressureAt } from "../core/wind/pressure";
-import { blockSurfaceAt, resolveBlockImpact } from "../core/blocks/contact";
+import { blockSurfaceAt, failedPartKey, resolveBlockImpact } from "../core/blocks/contact";
 import type { BlockBuilding } from "../core/blocks/types";
 import { blockTownState } from "./blockColliders";
 import type { BlockTownState } from "./blockColliders";
@@ -152,7 +152,7 @@ export function createSim(
     if (config.terrainAt) return config.terrainAt(stepCount * dt);
     if (params.terrain !== "auto") return params.terrain;
     if (!withBuildings) return "open";
-    roughness ??= new TownRoughness(config.cover ?? (config.houses ? { base: "farmland", rects: [] } : coverOf(town, currentSeed)), world.buildings, world.trees?.specs, world.blocks);
+    roughness ??= new TownRoughness(config.cover ?? (config.houses ? { base: "farmland", rects: [] } : coverOf(town, currentSeed, world.paving)), world.buildings, world.trees?.specs, world.blocks);
     return roughness.field;
   }
   /** The ground cover to draw (Spec 17): the setting's, memoized so it changes only with it. */
@@ -160,7 +160,7 @@ export function createSim(
   function coverNow(): GroundCover {
     const key = `${config.terrainAt || params.terrain === "auto" ? "auto" : params.terrain}`;
     if (coverMemo?.key !== key) {
-      const base: GroundCover = config.cover ?? (config.houses ? { base: "farmland", rects: [] } : coverOf(town, currentSeed));
+      const base: GroundCover = config.cover ?? (config.houses ? { base: "farmland", rects: [] } : coverOf(town, currentSeed, world.paving));
       const kind = ({ open: "farmland", suburban: "lawn", urban: "pavement" } as const)[key as TerrainClass];
       coverMemo = { key, cover: key === "auto" ? base : { base: kind, rects: [], ...(base.bounds ? { bounds: base.bounds } : {}) } };
     }
@@ -182,6 +182,8 @@ export function createSim(
   let heavySent: number[] = [];
   /** Swept slabs the engine hasn't caught up with (Spec 04 v2.3), and houses sent as swept. */
   const lagSweeps = new LagSweeps();
+  /** The same for typed buildings' parts that failed (Spec 22 v1.3). */
+  const lagBlocks = new LagBlocks();
   /** Shifts off the foundation the engine hasn't caught up with (Spec 04 v2.15), and each
    *  house's shift as last seen. */
   const lagShifts = new LagShifts();
@@ -301,6 +303,11 @@ export function createSim(
           // Retired before the engine learned its slab was swept: back to the wind (v2.4).
           const on = st === HEAVY_STATE.retired ? lagSweeps.catches(p.pos, r.n) : null;
           if (on) debris.retake(p, on, curr.time);
+          else if (st === HEAVY_STATE.retired && lagBlocks.size) {
+            // Or on a typed building's part that has failed since (Spec 22 v1.3).
+            const gone = debris.blockParts(p, world.blocksNear?.(p.pos.x, p.pos.z) ?? []).find((q) => lagBlocks.catches(q.b.id, q.keys, r.n));
+            if (gone) debris.retake(p, gone.b, curr.time);
+          }
         }
       }
       // Storage pieces that spilled their goods (Spec 14 v1.4): the fines, here.
@@ -309,6 +316,7 @@ export function createSim(
       const hits = r.hits.sort((a, b) => a.house - b.house || a.point.x - b.point.x || a.point.z - b.point.z || a.point.y - b.point.y || a.vn - b.vn);
       for (const h of hits) applyTownHit(h, "heavy");
       lagSweeps.applied(r.n);
+      lagBlocks.applied(r.n);
       lagShifts.applied(r.n);
     }
   }
@@ -776,7 +784,11 @@ export function createSim(
     }
     if (damageStep) {
       debris.beginSpawns();
-      world.update(dt * DAMAGE_STEP_INTERVAL, pre.tornado, pre.terrain, pre.time, (b, rec) => debris.spawnFrom(b, rec), (b, rec) => debris.spawnFromBlock(b, rec));
+      world.update(dt * DAMAGE_STEP_INTERVAL, pre.tornado, pre.terrain, pre.time, (b, rec) => debris.spawnFrom(b, rec), (b, rec) => {
+        const key = heavy && failedPartKey(b, rec.part, rec.index);
+        if (key) lagBlocks.sent(b.id, key, heavyN);
+        debris.spawnFromBlock(b, rec);
+      });
       // Houses that shifted off their foundation carry what lies on and against them (Spec 04
       // v2.15, DEB-35): the debris field's pieces now, the heavy world's when it learns of it
       // (and the sim's copies of its bodies until then).
@@ -890,6 +902,7 @@ export function createSim(
     heavyResults = [];
     heavySwept = [];
     lagSweeps.clear();
+    lagBlocks.clear();
     lagShifts.clear();
     shiftSeen = world.buildings.map((b) => (b.shift ? { ...b.shift } : null));
     attachHeavy();

@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { BLOCK_TYPES } from "../config/blockTypes";
 import { DEBRIS_COLORS, DEBRIS_KINDS } from "../config/debris";
 import { bayOpening } from "../core/blocks/contact";
-import { blockToWorld } from "../core/blocks/layout";
+import { blockColumns, blockToWorld } from "../core/blocks/layout";
 import { BLOCK_WALL_COLOR, CANOPY_Y } from "../core/blocks/pieces";
 import { equivalentHouseDod } from "../core/blocks/rating";
 import { BAY, CELL } from "../core/blocks/types";
@@ -23,6 +23,7 @@ export const BLOCK_COLORS = {
   deck: DEBRIS_COLORS.metalSheet!,
   joist: DEBRIS_COLORS.joist!,
   frame: 0x8d2f25,
+  column: 0xb9b6ad,
   door: 0xe6e2da,
   crossWall: DEBRIS_COLORS.block!,
   unit: DEBRIS_COLORS.rooftopUnit!,
@@ -32,7 +33,7 @@ export const BLOCK_COLORS = {
 } as const;
 
 /** Thicknesses (m) that only matter to the eye. */
-const T = { floor: 0.03, roof: 0.2, pane: 0.06, trim: 0.06, trimHigh: 0.5, joist: [0.12, 0.45], purlin: [0.08, 0.2], girt: [0.06, 0.2], frame: 0.35, post: 0.12 } as const;
+const T = { floor: 0.03, roof: 0.2, pane: 0.06, trim: 0.06, trimHigh: 0.5, joist: [0.12, 0.45], purlin: [0.08, 0.2], girt: [0.06, 0.2], frame: 0.35, post: 0.12, column: 0.25 } as const;
 /** Overlap of neighboring boxes (m). */
 const SEAM = 0.02;
 /** Joists (purlins) shown across an open roof cell, and girts across an open metal wall bay. */
@@ -44,7 +45,7 @@ export function blockSlots(b: BlockBuilding): number {
   let n = 1; // floor
   for (const w of b.bays) n += (w.glass || w.door ? 5 : Math.max(1, b.frames.length ? OPEN_GIRTS : 0)) + 2 + (w.canopy ? 3 : 0);
   n += b.cells.length * OPEN_JOISTS + b.cells.filter((c) => c.hvac).length;
-  return n + b.crossWalls.length + b.frames.length * 3;
+  return n + b.crossWalls.length + b.frames.length * 3 + blockColumns(b).length;
 }
 
 /** Pure: the boxes standing now. */
@@ -128,6 +129,13 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean): Inst[] 
   b.crossWalls.forEach((w, i) => {
     if (!b.crossDown[i]) box(w.x, (b.height - T.roof) / 2, 0, t.wallThickness, b.height - T.roof, b.depth - 2 * t.wallThickness, BLOCK_COLORS.crossWall);
   });
+  for (const c of blockColumns(b)) {
+    if (c.cells.every((k) => b.cellState[k]! & CELL.roof)) continue;
+    // One on the edge of the plan stands just inside the wall there.
+    const inside = (v: number, half: number) => Math.max(-half, Math.min(half, v));
+    const h = b.height - T.roof;
+    box(inside(c.x, b.width / 2 - T.column - t.wallThickness), h / 2, inside(c.z, b.depth / 2 - T.column - t.wallThickness), T.column, h, T.column, BLOCK_COLORS.column);
+  }
   b.frames.forEach((f, i) => {
     if (b.frameDown[i]) return;
     const h = b.height - T.roof - T.purlin[1];

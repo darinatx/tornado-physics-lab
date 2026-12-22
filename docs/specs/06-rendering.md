@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.35) — Phases 1–4, 9, 10, 12, 13
+Status: Approved (v1.37) — Phases 1–4, 9, 10, 12, 13
 
 ## Purpose
 
@@ -130,8 +130,8 @@ Phase 1 scope:
 - **Storm environment:** a cloud deck at the cloud base, visible from below; a lowered wall
   cloud around the tornado; overcast storm lighting and fog; the ground drawn by its cover
   (Spec 17): farmland patchwork in open country, mowed lawn laid out as the town's lots over
-  the neighborhood, concrete for urban areas, blended at the edges, with no roads or section
-  lines; one ground material with the roughness layer tinted in, and the ground damage tracks
+  the neighborhood, concrete for urban areas, blended at the edges, with no section lines, and the
+  mixed town's streets, curbs and driveways (REND-35); one ground material with the roughness layer tinted in, and the ground damage tracks
   (Spec 19: lodged rows streaked along their direction, scoured cells shading to soil, debris
   marks) read from a tile atlas.
   Lighting favors readability over a realistically dark storm, and a Brightness control
@@ -330,9 +330,16 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   unchanged).
 - **REND-34** *(v1.35)*: Typed buildings (Spec 22) are drawn from their state alone, in one draw
   call: a wall bay, pane, door, parapet, sign band, walkway, rooftop unit, roof cell, wall between
-  shops or frame shows exactly while it stands. A bay's opening is a real one (a broken storefront
+  shops, frame or column *(v1.37)* shows exactly while it stands. A bay's opening is a real one (a broken storefront
   can be seen into), and a roof cell without its deck shows the joists. Damage color is that of the
   house DOD with the nearest wind (BLDG-20).
+- **REND-35** *(v1.36)*: The mixed town's streets, gutters, curbs, driveways and lot entrances (Spec 05)
+  are drawn in the ground's own material, from the same data the sim's cover uses: what is drawn at a
+  point is what `surfaceAt` gives there. Edges are sharp at any distance (worked out per pixel, not
+  read from the 6 m cover mask) and average out where a street is thinner than a pixel. Debris marks
+  and the peak-wind layer show on them; flattened grass and bare soil don't. That town's paved lots are
+  drawn from their own edges too, not blended over 5 m like the other covers. No surface, draw call or
+  shader is added; a cover without streets skips the work.
 - **REND-27** *(v1.26)*: The debris column's top is 0.12·R_max + (meet − 0.12·R_max)·strength,
   meet = min(max(tip + 80 m, R_max), 0.9·base): 0.12·R_max with no dust, rising with the
   strength, meet at full strength. Each suction vortex's dust whirl stands no higher than that
@@ -584,6 +591,10 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.37 (2026-12-21, Phase 13 slice A): the columns under big-box and warehouse roofs (REND-34;
+  Spec 22 v1.3), so a roof open to view shows what holds it up. Approved.
+- v1.36 (2026-12-21, Phase 13 slice A): streets, curbs and driveways in the ground material (REND-35).
+  Cost: two texel reads and one short branch per ground pixel inside the town. Approved.
 - v1.35 (2026-12-21, Phase 13 slice A): typed buildings (REND-34). Approved.
 - v1.34 (2026-12-21, Phase 12 slice P): the debris field drawn incrementally (REND-33,
   decision 18), since a full rewrite for every paper or insulation tracer that came to rest, and

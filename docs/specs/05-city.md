@@ -1,6 +1,6 @@
 # Spec 05 — City Generation
 
-Status: Approved (v1.2) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
+Status: Approved (v1.3) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
 mixed town (Phase 13). Generated cities arrive in Phase 15.
 
 ## Purpose
@@ -52,14 +52,38 @@ The tornado's track is centered on the town, so the default storm crosses downto
 - **Two-story homes** (Spec 22, slice B) stand on a share of the house lots, drawn from a stream of
   their own so that no other house changes. The share is sourced in slice B (housing-stock survey).
   The houses-only town stays one-story.
-- **Ground cover** (Spec 17): pavement on parking lots, downtown and the industrial edge, and on
-  the streets between their lots; lawn elsewhere (house streets are still drawn as lawn, as before).
-- **Trees** (Spec 15) stay on house lots and house streets; the other zones have none.
+- **Ground cover** (Spec 17): pavement on parking lots, downtown and the industrial edge; streets and
+  driveways (below); lawn elsewhere.
+- **Trees** (Spec 15) stay on house lots and house streets; the other zones have none. A tree of the
+  houses-only town that would stand on a driveway isn't planted here; the others are the same trees.
 - A zone whose types aren't built yet keeps its houses until they are.
+
+### Streets, curbs and driveways (v1.3, mixed town only)
+
+The user asked for streets (2026-12-21). They fill the 15 m gaps the grid has always left between
+blocks; nothing else moves.
+
+- **Streets** run along every block edge, the town's outer edge included, except where a superblock
+  closes them. Each is 7.92 m (26 ft) of asphalt between curb faces, centered in its 15 m (49 ft)
+  strip, with a 0.45 m concrete gutter inside each curb face and a 0.15 m curb outside it. The rest of
+  the strip, 3.4 m on each side, is grass verge (pavement inside a paved zone).
+- **Corners** are rounded to a 7.6 m (25 ft) radius at the curb face.
+- **Driveways:** every house with a garage door has one: concrete, as wide as the door plus 0.3 m on
+  each side, straight out from the garage wall to the curb, flared by 0.9 m on each side at the curb.
+  Its place follows from the house's own spec, so it takes no random draw.
+- **Entrances:** a paved lot has two 9 m entrances through the curb on each street it fronts.
+- **No markings:** local streets have none. No sidewalks, signs, drains or street lights.
+- The houses-only town keeps its grass strips, so the house calibration (Spec 03) and the benchmark
+  (Spec 18) stay comparable with earlier phases.
 
 ## Interface
 
 ```ts
+// src/core/terrain/paving.ts
+interface Paving { … }   // the street grid, its open arms at each crossing, one driveway per lot
+function surfaceAt(p: Paving, x: number, z: number): "asphalt" | "gutter" | "curb" | "drive" | null;
+// src/sim/streets.ts
+function townPaving(plan: TownPlan, houses: readonly Building[]): Paving;
 // src/sim/city.ts
 function generateNeighborhood(seed: number): Neighborhood;
 // src/sim/mixedTown.ts
@@ -80,6 +104,15 @@ interface Neighborhood {
 | lot width | m | 23 |
 | empty-lot share | – | 0.10 |
 | garage share | – | 0.60 |
+| street, curb face to curb face | m | 7.92 (26 ft): Oklahoma City's local residential typical section; Enid OK's minimum for two-way residential streets |
+| street strip | m | 15 (49 ft); Weatherford OK asks 50 ft |
+| corner radius at the curb | m | 7.6 (25 ft): West Sacramento's local residential standard; codes run 15–30 ft |
+| curb / gutter width | m | 0.15 / 0.45 (6 in / 18 in, the usual section; look only) |
+| driveway side margin / flare | m | 0.3 / 0.9 over 1.8 m (look only) |
+| paved lot entrance | m | 9, two per street front (look only) |
+
+Street values from search excerpts of the cities' published standards (2026-12-21); the codes' own
+pages could not be opened. `STREETS` in `src/config/terrain.ts`.
 
 ## Acceptance criteria
 
@@ -102,13 +135,28 @@ interface Neighborhood {
 - **CITY-09**: The mixed town's roughness follows from what stands there: with every type built,
   downtown reads urban (z₀ ≥ 1 m), house blocks as before, and open parking smoother than either.
 
+- **CITY-11**: The mixed town's streets: every point of a street's center line is asphalt except inside a
+  superblock, where there is none; no house, typed building or tree trunk stands on a street, curb or
+  driveway. The houses-only town has no streets: its cover, trees and roughness are unchanged.
+- **CITY-12**: In the mixed town every house with a garage door has one driveway, reaching from the
+  whole width of its door to the curb without a gap; a house without one has none; each paved lot has
+  two entrances on each open street it fronts.
+
+## Cost (v1.3)
+
+Built once with the town. Streets are looked up in constant time from the block grid (no list to
+search), so the ground track's cover lookup stays constant-time; the roughness field folds them in once
+when it is built. Nothing is added per physics step. Drawing: Spec 06 REND-35.
+
 ## Simplifications / out of scope
 
+- Every street is the same local street: no wider arterials, and no road leaves the town. Curbs have no
+  height in the physics (15 cm in reality), so nothing trips on them.
 - Both towns are planned by hand on one street grid; road networks, names, zoning rules and
   settlement types come with city generation (Phase 15), which replaces the mixed town.
-- No roads drawn. Power poles and vehicles: Spec 23.
-- Ground cover (Spec 17): lawn over the neighborhood's square (lots and streets alike; no roads
-  yet), farmland around it. The terrain roughness is worked out from the buildings and this
+- Power poles and vehicles: Spec 23.
+- Ground cover (Spec 17) of the houses-only town: lawn over the neighborhood's square, lots and streets
+  alike, farmland around it. In both towns the terrain roughness is worked out from the buildings and this
   cover (Spec 17), not set for the whole map.
 
 ## Decisions
@@ -121,8 +169,16 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 3. **Houses keep their draws,** so swapping a block for a school changes no other house, and the two
    towns can be compared house by house.
 
+4. **Streets now, in the mixed town only** (the user asked for streets, 2026-12-21; keeping them out of
+   the houses-only town is Claude's choice): that town is the reference for calibration and benchmark.
+   Road networks and street names stay in Phase 15.
+5. **26 ft between curbs, not the whole 15 m strip:** the strip is a right-of-way, and the two Plains
+   standards found agree on 26 ft for local streets.
+
 ## Changelog
 
+- v1.3 (2026-12-21, Phase 13 slice A): streets, curbs, driveways and lot entrances in the mixed town
+  (CITY-11, CITY-12), at the user's request. Approved.
 - v1.2 (2026-12-21, Phase 13 slice A): the streets inside a zone are paved too: seen in the app, they
   were grass strips between parking lots. Interface: `houseAt`, as built. Approved.
 - v1.1 (2026-12-21): two-story homes on some house lots (the user's request; CITY-10).

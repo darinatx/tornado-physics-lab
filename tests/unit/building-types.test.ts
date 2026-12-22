@@ -5,7 +5,7 @@ import { CP, CPI } from "../../src/config/buildings";
 import { DAMAGE_INDICATORS } from "../../src/config/damageIndicators";
 import type { DiId } from "../../src/config/damageIndicators";
 import { bayPart, BLOCK_CALM, blockDod, blockScreen, createBlockBuilding, updateBlockBuilding } from "../../src/core/blocks/damage";
-import { bayCounts, blockToWorld, randomBlockSpec, worldToBlock } from "../../src/core/blocks/layout";
+import { bayCounts, blockColumns, blockToWorld, randomBlockSpec, unbracedRoof, worldToBlock } from "../../src/core/blocks/layout";
 import { bayCapacity, frameCapacity, frameLoad, pFree, pTop, roofUplift, roomCpi, roomOpenings } from "../../src/core/blocks/loads";
 import { blockRamp, uniformWind } from "../../src/core/blocks/passes";
 import { equivalentHouseDod, surveyMph } from "../../src/core/blocks/rating";
@@ -199,8 +199,9 @@ describe("Spec 22 — building types", () => {
       const a = createBlockBuilding(spec);
       const recs: BlockFailure[] = [];
       blockRamp(a, dir, 60, 260, (r) => recs.push(r));
-      // order of failures, not times: a wall takes the cell it carries down at the same moment
-      const roofAt = new Map(recs.flatMap((r, k) => (r.part === "roof" && r.with !== "wall" ? [[r.index, k] as const] : [])));
+      // order of failures, not times: a wall takes the cell it carries down at the same moment,
+      // but after it (a cell before its wall was lifted off, or came down with the roof around it)
+      const roofAt = new Map(recs.flatMap((r, k) => (r.part === "roof" ? [[r.index, k] as const] : [])));
       const own = recs.flatMap((r, k) => (r.part === "wall" ? [{ r, k }] : []));
       after.push(own.filter(({ r, k }) => (roofAt.get(a.bays[r.index]!.cell) ?? Infinity) < k).length / own.length);
       const quarter = (list: BlockFailure[]) => list.filter((r) => r.part === "wall")[Math.ceil(a.bays.length / 4) - 1]?.time ?? 280;
@@ -391,6 +392,68 @@ describe("Spec 22 — building types", () => {
     expect(loose.order[0]).toBe(3);
     expect(loose.order.length).toBe(loose.n);
     for (const f of loose.order.slice(1)) expect([f - 1, f + 1].some((k) => loose.order.indexOf(k) >= 0 && loose.order.indexOf(k) < loose.order.indexOf(f))).toBe(true);
+  });
+
+  test("BLDG-22: no roof stands on nothing: three wall lines or more hold every patch, or it comes down", () => {
+    const types = BLOCK_TYPE_IDS.filter((t) => BLOCK_TYPES[t].family === "box");
+    /** Worked out apart from the model: the standing patches and the wall lines each still has. */
+    const loose = (b: BlockBuilding): number => {
+      const up = new Set(b.cells.flatMap((_, i) => (b.cellState[i]! & CELL.roof ? [] : [i])));
+      let n = 0;
+      while (up.size) {
+        const patch = new Set<number>();
+        const todo = [up.values().next().value!];
+        while (todo.length) {
+          const c = todo.pop()!;
+          if (!up.delete(c)) continue;
+          patch.add(c);
+          todo.push(...b.cells[c]!.neighbors);
+        }
+        const lines = [0, 1, 2, 3].filter((f) => b.bays.some((w, i) => w.face === f && !(b.bayState[i]! & BAY.wall) && patch.has(w.cell)));
+        const cross = b.crossWalls.filter((w, i) => !b.crossDown[i] && [...patch].some((c) => b.cells[c]!.ix === w.left || b.cells[c]!.ix === w.right)).length;
+        const x = lines.filter((f) => f % 2 === 1).length;
+        const z = lines.filter((f) => f % 2 === 0).length + cross;
+        if (!x || !z || x + z < 3) n += patch.size;
+      }
+      return n;
+    };
+    let partly = 0;
+    let fell = 0;
+    for (const type of types)
+      for (let seed = 1; seed <= 12; seed++) {
+        const b = make(type, seed);
+        const recs: BlockFailure[] = [];
+        const w = new Float64Array(b.samples.length);
+        for (let mph = 60; mph <= 220; mph += 2) {
+          if (updateBlockBuilding(b, uniformWind(b, mphToMs(mph), seed * 0.53, w), 0, 10, mph, (r) => recs.push(r))) {
+            expect(loose(b), `${type} ${seed} at ${mph} mph`).toBe(0);
+            expect(unbracedRoof(b)).toEqual([]);
+            if (b.roofDown > 0 && b.roofDown < b.cells.length) partly++;
+            // joists from wall to wall: a line of cells goes whole
+            if (!BLOCK_TYPES[type].columns)
+              for (let ix = 0; ix < b.nx; ix++) expect(new Set(b.cells.flatMap((c, i) => (c.ix === ix ? [b.cellState[i]! & CELL.roof] : []))).size).toBe(1);
+          }
+        }
+        fell += recs.filter((r) => r.part === "roof" && r.with === "wall").length;
+        // Every cell that fell with its walls fell: it wasn't lifted.
+        for (const r of recs) if (r.part === "roof" && r.with) expect(b.cellState[r.index]! & CELL.lifted).toBe(0);
+      }
+    expect(partly).toBeGreaterThan(30);
+    expect(fell).toBeGreaterThan(100);
+
+    // Taken wall by wall: a big box holds with three sides, and comes down, units and all, with two.
+    const b = make("bigBox", 3);
+    const side = (f: number) => b.bays.forEach((w, i) => w.face === f && (b.bayState[i] = 63));
+    side(0);
+    expect(unbracedRoof(b)).toEqual([]);
+    side(1);
+    expect(unbracedRoof(b).length).toBe(b.cells.length);
+    // Columns: at every corner of the cells that isn't on a bearing wall.
+    expect(blockColumns(b).length).toBe((b.nx - 1) * (b.nz - 1));
+    const h = make("warehouse", 3);
+    expect(blockColumns(h).length).toBe((h.nx + 1) * (h.nz - 1));
+    for (const type of ["stripMall", "metalBuilding"] as const) expect(blockColumns(make(type))).toEqual([]);
+    for (const c of blockColumns(h)) expect(c.cells.length).toBe(Math.abs(c.x) > h.width / 2 - 1e-6 ? 2 : 4);
   });
 
   test("BLDG-20: one color scale: the house DOD with the nearest expected wind", () => {

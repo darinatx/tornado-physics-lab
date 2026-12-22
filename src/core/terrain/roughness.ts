@@ -7,6 +7,8 @@ import { TERRAIN } from "../../config/terrain";
 import type { CoverKind } from "../../config/terrain";
 import { TERRAIN_BETA } from "../../config/wind";
 import type { TerrainClass } from "../wind/types";
+import { pavedShare, surfaceAt } from "./paving";
+import type { Paving } from "./paving";
 
 /**
  * A roughness map (read-only data, safe to post to a worker). Values are natural logs of z₀
@@ -272,9 +274,16 @@ export interface GroundCover {
   rects: readonly { x0: number; z0: number; x1: number; z1: number; kind: CoverKind }[];
   /** Area the grid must cover (before its margin); default the rects and the buildings. */
   bounds?: { x0: number; z0: number; x1: number; z1: number };
+  /** Streets and driveways over all of it (Spec 05 v1.3): pavement. */
+  paving?: Paving;
 }
 
 export function coverAt(c: GroundCover, x: number, z: number): CoverKind {
+  return c.paving && surfaceAt(c.paving, x, z) ? "pavement" : groundAt(c, x, z);
+}
+
+/** The cover without the streets and driveways, which are narrower than a grid cell or a mask texel. */
+export function groundAt(c: GroundCover, x: number, z: number): CoverKind {
   let k = c.base;
   for (const r of c.rects) if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) k = r.kind;
   return k;
@@ -313,7 +322,13 @@ export class RoughnessBuilder {
     this.field = this.blank();
     this.cover = new Float32Array(n);
     for (let j = 0; j < nz; j++) {
-      for (let i = 0; i < nx; i++) this.cover[i + j * nx] = Math.log(TERRAIN.z0Cover[coverAt(cover, originX + i * cell, originZ + j * cell)]);
+      for (let i = 0; i < nx; i++) this.cover[i + j * nx] = Math.log(TERRAIN.z0Cover[groundAt(cover, originX + i * cell, originZ + j * cell)]);
+    }
+    if (cover.paving) {
+      // Streets by their share of each cell's area (Spec 17 v1.6), not by what the node falls on.
+      const share = pavedShare(cover.paving, this.geom);
+      const ln = Math.log(TERRAIN.z0Cover.pavement);
+      for (let q = 0; q < n; q++) if (share[q]! > 0) this.cover[q] = this.cover[q]! + share[q]! * (ln - this.cover[q]!);
     }
     this.baseCover = this.cover.slice();
     this.foot = new Float64Array(n);

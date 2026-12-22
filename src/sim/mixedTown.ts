@@ -6,10 +6,12 @@ import type { BlockTypeId } from "../config/blockTypes";
 import { BLOCK_TYPES } from "../config/blockTypes";
 import { randomBlockSpec } from "../core/blocks/layout";
 import type { BlockSpec } from "../core/blocks/types";
+import type { Paving } from "../core/terrain/paving";
 import type { GroundCover } from "../core/terrain/roughness";
 import { CITY, generateNeighborhood, pickClass } from "./city";
 import type { Neighborhood } from "./city";
 import { createRng } from "./rng";
+import { townPaving } from "./streets";
 import { townCover } from "./terrain";
 
 export type TownId = "houses" | "mixed";
@@ -101,12 +103,17 @@ export function townHouses(seed: number, town: TownId = "houses"): Neighborhood 
   return generateNeighborhood(seed, (b) => plan.houseAt(b.x, b.z));
 }
 
-/** A town's ground cover (Spec 17): lawn over its square and farmland around; the zones paved, their
- *  lots and the streets between them. */
-export function coverOf(town: TownId, seed: number): GroundCover {
+/** A town's ground cover (Spec 17): lawn over its square and farmland around; in the mixed town the
+ *  zones are paved and its streets and driveways laid (`paving`: the world's, when there is one). */
+export function coverOf(town: TownId, seed: number, paving?: Paving | null): GroundCover {
   const base = townCover(CITY.extent);
   if (town === "houses") return base;
-  return { ...base, rects: [...base.rects, ...mixedTownPlan(seed).zones.map(({ x0, z0, x1, z1 }) => ({ x0, z0, x1, z1, kind: "pavement" as const }))] };
+  const plan = mixedTownPlan(seed);
+  return {
+    ...base,
+    rects: [...base.rects, ...plan.zones.map(({ x0, z0, x1, z1 }) => ({ x0, z0, x1, z1, kind: "pavement" as const }))],
+    paving: paving ?? townPaving(plan, townHouses(seed, town).buildings),
+  };
 }
 
 /** What stands in the mixed town, for the panel: "4 strip malls, 2 big-box stores, …". */

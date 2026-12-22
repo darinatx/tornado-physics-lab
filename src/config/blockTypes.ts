@@ -102,6 +102,9 @@ export interface BlockType {
   hvacMass: readonly [number, number];
   /** Faces whose walls carry the roof. */
   bearing: readonly number[];
+  /** Steel columns at the inner corners of the roof cells carry what no wall does. Without them a
+   *  box building's joists span from the front wall to the rear one. */
+  columns: boolean;
   /** Dead load of the roof structure, deck and covering (Pa), against uplift. */
   roofDead: number;
   /** Deck and covering alone (Pa). */
@@ -142,8 +145,8 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     label: "Strip mall",
     di: 10,
     family: "box",
-    width: [50, 100],
-    depth: [18, 24],
+    width: [120, 170],
+    depth: [20, 26],
     height: 4.5,
     bay: 6,
     shopBays: [1, 2],
@@ -156,6 +159,7 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     hvacPer: "shop",
     hvacMass: HVAC_MASS,
     bearing: [1, 3],
+    columns: false,
     roofDead: 350,
     deckDead: 200,
     wallWeight: 2300,
@@ -182,6 +186,7 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     hvacPer: 500,
     hvacMass: HVAC_MASS,
     bearing: [0, 1, 2, 3],
+    columns: true,
     roofDead: 350,
     deckDead: 200,
     wallWeight: 2300,
@@ -208,6 +213,7 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     hvacPer: 1500,
     hvacMass: HVAC_MASS,
     bearing: [1, 3],
+    columns: true,
     roofDead: 400,
     deckDead: 200,
     wallWeight: 4200,
@@ -234,6 +240,7 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     hvacPer: 0,
     hvacMass: HVAC_MASS,
     bearing: [],
+    columns: false, // its frames
     roofDead: 250,
     deckDead: 80,
     wallWeight: 100,
@@ -343,9 +350,9 @@ export const BLOCK_ENGINEERING: Record<BlockTypeId, BlockCapacities> = {
 
 /** Capacities in use: calibrated (scripts/calibrate-blocks.ts) against each type's damage table. */
 export const BLOCK_CAPACITY: Record<BlockTypeId, BlockCapacities> = {
-  stripMall: { ...BLOCK_ENGINEERING.stripMall, trim: 555, cover: 2210, deck: 2940, parapet: 2060, canopy: 920, roof: 850, wall: 7760, endWall: 7760, crossWall: 2030 },
-  bigBox: { ...BLOCK_ENGINEERING.bigBox, trim: 670, cover: 2520, deck: 2270, roof: 1100 },
-  warehouse: { ...BLOCK_ENGINEERING.warehouse, trim: 780, cover: 3160, door: 654, deck: 2320, roof: 1445, endWall: 14790 },
+  stripMall: { ...BLOCK_ENGINEERING.stripMall, trim: 569, cover: 2292, deck: 2717, parapet: 2178, canopy: 973, roof: 1448, wall: 8153, endWall: 8153, crossWall: 1660 },
+  bigBox: { ...BLOCK_ENGINEERING.bigBox, trim: 678, cover: 2480, deck: 2600, roof: 1260 },
+  warehouse: { ...BLOCK_ENGINEERING.warehouse, trim: 788, cover: 3170, door: 686, deck: 2280, roof: 1495, endWall: 15305 },
   metalBuilding: { ...BLOCK_ENGINEERING.metalBuilding, trim: 728, door: 728, panel: 1910, purlin: 1245, anchorage: 1070, bracing: 2190, frame: 2280 },
 };
 

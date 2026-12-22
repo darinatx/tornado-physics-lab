@@ -24,7 +24,7 @@ export function mixedCalibrationTown(): { terrain: RoughnessField; world: World 
   if (cached) return cached;
   const seed = CALIBRATION.townSeed;
   const world = createWorld(seed, true, undefined, undefined, undefined, undefined, "mixed");
-  return (cached = { world, terrain: new TownRoughness(coverOf("mixed", seed), world.buildings, world.trees?.specs, world.blocks).field });
+  return (cached = { world, terrain: new TownRoughness(coverOf("mixed", seed, world.paving), world.buildings, world.trees?.specs, world.blocks).field });
 }
 
 /** `n` buildings of a type at its sites, each passed by a random preset tornado: per DOD, the

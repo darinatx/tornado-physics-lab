@@ -43,6 +43,28 @@ export const TERRAIN = {
   coverBlend: 5,
 } as const;
 
+/** The mixed town's streets, curbs and driveways (Spec 05 v1.3). Lengths in m. */
+export const STREETS = {
+  /** Street center line to curb face: 26 ft between curb faces (Oklahoma City's local residential
+   *  typical section; Enid OK's minimum for two-way residential streets). */
+  half: 3.96,
+  /** Corner radius at the curb face: 25 ft (West Sacramento's local residential standard; codes
+   *  run 15–30 ft). */
+  cornerRadius: 7.6,
+  /** Curb width, outside the curb face: 6 in (look only). */
+  curb: 0.15,
+  /** Concrete gutter, inside the curb face: 18 in (look only). */
+  gutter: 0.45,
+  /** A driveway's width beyond its garage door on each side (look only). */
+  driveMargin: 0.3,
+  /** A driveway's widening on each side at the curb, and the length it takes (3 ft over 6 ft; look only). */
+  flare: 0.9,
+  flareLength: 1.8,
+  /** A paved lot's entrances: half-width, and which of the block's 8 lots they face (look only). */
+  entranceHalf: 4.5,
+  entranceLots: [2, 5],
+} as const;
+
 /** Ground damage tracks (Spec 19). */
 export const TRACK = {
   /** Cell and tile size (m); a tile is tile × tile cells. */

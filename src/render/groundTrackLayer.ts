@@ -24,6 +24,8 @@ export const TRACK_COLOR = {
   lawnPaleColor: "#a6ad72",
   /** Darkest a debris mark draws (fraction toward the mark colour). */
   markMax: 0.55,
+  /** Marks on pavement: scuffs, this share of a mark on soil (v1.5; look only). */
+  pavedMark: 0.25,
   /** v1.2 scour depth: how much darker the soil draws at the bare-soil dose than at the stripped
    *  dose (fraction): deeper scour strips the crop residue and the dry surface and bares the
    *  darker, moister soil under it; less than a debris mark's darkest. */
@@ -249,7 +251,8 @@ ${PEAK_WIND_SCALE.stops.slice(1).map((h, i) => `  c = mix(c, vec3(${hexVec(h)}),
   return c;
 }
 float trackHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-vec3 trackTint(vec3 base, vec2 wxz, float lawn) {
+// paved: how much of the pixel is pavement, which has no plants to flatten or soil to show (v1.5).
+vec3 trackTint(vec3 base, vec2 wxz, float lawn, float paved) {
   vec2 tc = floor(wxz / trackIdx.z);
   vec4 e = texture2D(trackIndex, (tc + trackIdx.y + 0.5) / trackIdx.x);
   if (e.b < 0.5) return base;
@@ -258,7 +261,7 @@ vec3 trackTint(vec3 base, vec2 wxz, float lawn) {
   float u = (cell.x + cell.y * 32.0 + 0.5) / 1024.0;
   vec4 t = texture2D(trackAtlas, vec2(u, (slot + 0.5) / trackRows));
   vec3 c = base;
-  float lay = t.r;
+  float lay = t.r * (1.0 - paved);
   if (lay > 0.0) {
     // Flattened vegetation: lighter, streaked along the direction it lies.
     float a = t.g * 6.2831853;
@@ -275,8 +278,8 @@ vec3 trackTint(vec3 base, vec2 wxz, float lawn) {
   // Soil showing through, with a little patch-to-patch variation in its colour, darker the
   // deeper it is scoured past the stripped dose (v1.2; soilShade).
   float deep = ${TRACK_COLOR.scourDark.toFixed(3)} * smoothstep(${SCOUR_STRIPPED.toFixed(4)}, 1.0, t.a);
-  c = mix(c, vec3(${hexVec(TRACK_COLOR.soilColor)}) * (0.9 + 0.2 * trackHash(floor(wxz / 4.0))) * (1.0 - deep), smoothstep(0.0, 1.0, t.a) * 0.95);
-  c = mix(c, vec3(${hexVec(TRACK_COLOR.markColor)}), min(t.b * 2.0, ${TRACK_COLOR.markMax.toFixed(2)}));
+  c = mix(c, vec3(${hexVec(TRACK_COLOR.soilColor)}) * (0.9 + 0.2 * trackHash(floor(wxz / 4.0))) * (1.0 - deep), smoothstep(0.0, 1.0, t.a) * 0.95 * (1.0 - paved));
+  c = mix(c, vec3(${hexVec(TRACK_COLOR.markColor)}), min(t.b * 2.0, ${TRACK_COLOR.markMax.toFixed(2)}) * (1.0 - ${(1 - TRACK_COLOR.pavedMark).toFixed(2)} * paved));
   // The peak-wind layer (v1.3; peakWindColor, peakWindAlpha).
   if (trackPeakOn > 0.5) {
     float pk = texture2D(trackPeak, vec2(u, (slot + 0.5) / trackRows)).r * ${PEAK_WIND_SCALE.encodeMax.toFixed(1)};

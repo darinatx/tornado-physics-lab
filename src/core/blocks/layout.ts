@@ -8,6 +8,7 @@ import type { BlockType, BlockTypeId } from "../../config/blockTypes";
 import type { ConstructionClass } from "../../config/buildings";
 import { faceTangent, LOCAL_NORMALS } from "../damage/layout";
 import type { Vec3 } from "../math/vec";
+import { BAY, CELL } from "./types";
 import type { BlockBuilding, BlockSpec, CrossWall, Frame, RoofCell, WallBay } from "./types";
 
 /** A random building of a type at (x, z): plan within the type's range, own random stream. */
@@ -207,4 +208,55 @@ export function cellRect(b: Pick<BlockBuilding, "width" | "depth" | "nx" | "nz">
   const hx = b.width / b.nx / 2;
   const hz = b.depth / b.nz / 2;
   return { x0: c.x - hx, x1: c.x + hx, z0: c.z - hz, z1: c.z + hz };
+}
+
+/** The columns under a roof (Spec 22 v1.3): one at every corner of its cells that isn't on a
+ *  bearing wall, with the cells it carries. It stands while any of them does. */
+export function blockColumns(b: Pick<BlockBuilding, "type" | "width" | "depth" | "nx" | "nz">): { x: number; z: number; cells: number[] }[] {
+  const t = BLOCK_TYPES[b.type];
+  if (!t.columns) return [];
+  const out: { x: number; z: number; cells: number[] }[] = [];
+  const on = (face: number) => t.bearing.includes(face);
+  for (let j = on(3) ? 1 : 0; j <= (on(1) ? b.nz - 1 : b.nz); j++)
+    for (let i = on(2) ? 1 : 0; i <= (on(0) ? b.nx - 1 : b.nx); i++) {
+      const cells: number[] = [];
+      for (const iz of [j - 1, j]) for (const ix of [i - 1, i]) if (iz >= 0 && iz < b.nz && ix >= 0 && ix < b.nx) cells.push(iz * b.nx + ix);
+      out.push({ x: (i / b.nx - 0.5) * b.width, z: (j / b.nz - 0.5) * b.depth, cells });
+    }
+  return out;
+}
+
+/**
+ * The patches of standing roof the walls no longer hold (Spec 22 v1.3): cells joined edge to edge
+ * are one flat plate, which needs standing walls attached on three wall lines or more, both ways
+ * among them (the walls between shops run front to back). A metal building's frames hold its own.
+ */
+export function unbracedRoof(b: Pick<BlockBuilding, "frames" | "nx" | "bays" | "cells" | "crossWalls" | "bayState" | "cellState" | "crossDown">): number[] {
+  if (b.frames.length) return [];
+  const patchOf = new Int16Array(b.cells.length).fill(-1);
+  const patches: number[][] = [];
+  for (let c = 0; c < b.cells.length; c++) {
+    if (patchOf[c]! >= 0 || b.cellState[c]! & CELL.roof) continue;
+    const patch = [c];
+    patchOf[c] = patches.length;
+    for (let k = 0; k < patch.length; k++)
+      for (const m of b.cells[patch[k]!]!.neighbors)
+        if (patchOf[m]! < 0 && !(b.cellState[m]! & CELL.roof)) {
+          patchOf[m] = patches.length;
+          patch.push(m);
+        }
+    patches.push(patch);
+  }
+  /** Per patch: the wall lines along the length and across it that still hold it. */
+  const along = patches.map(() => new Set<number>());
+  const across = patches.map(() => new Set<number>());
+  b.bays.forEach((w, i) => {
+    const p = patchOf[w.cell]!;
+    if (p >= 0 && !(b.bayState[i]! & BAY.wall)) (w.face % 2 ? along : across)[p]!.add(w.face);
+  });
+  b.crossWalls.forEach((w, i) => {
+    if (b.crossDown[i]) return;
+    for (let c = 0; c < b.cells.length; c++) if (patchOf[c]! >= 0 && (b.cells[c]!.ix === w.left || b.cells[c]!.ix === w.right)) across[patchOf[c]!]!.add(4 + i);
+  });
+  return patches.flatMap((patch, p) => (along[p]!.size && across[p]!.size && along[p]!.size + across[p]!.size >= 3 ? [] : patch));
 }

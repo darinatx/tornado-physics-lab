@@ -216,6 +216,8 @@ function crossesBlock(b: BlockBuilding, a: Vec3, c: Vec3): { kind: ViolationKind
     if (i < 0) continue;
     const w = b.bays[i]!;
     const st = b.bayState[i]!;
+    // Over the wall's (or its parapet's) top edge, a piece on it at most TOL into it: not through it.
+    if (l.y > (st & 8 ? b.height : top) - TOL) continue;
     // Through its own opening only: not beside, over or under it.
     const inside = (half: number, y0: number, y1: number) => Math.abs(u - w.u) <= half + EDGE && l.y >= y0 - EDGE && l.y <= y1 + EDGE;
     const opening =

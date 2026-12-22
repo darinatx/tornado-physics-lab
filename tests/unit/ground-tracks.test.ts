@@ -6,7 +6,7 @@ import { describe, expect, test } from "vitest";
 import * as THREE from "three";
 import { TRACK } from "../../src/config/terrain";
 import { z0At, isField } from "../../src/core/terrain/roughness";
-import type { RoughnessField } from "../../src/core/terrain/roughness";
+import type { GroundCover, RoughnessField } from "../../src/core/terrain/roughness";
 import type { Piece } from "../../src/core/debris/piece";
 import { windAt } from "../../src/core/wind/windField";
 import { GroundTrack, TRACK_STATE, scourRate, stateFor } from "../../src/sim/groundTrack";
@@ -252,6 +252,26 @@ describe("Spec 19 — ground damage tracks", () => {
     expect(tr.cellAt(31, 40)!.mark).toBeGreaterThan(0);
     expect(tr.cellAt(37, 40)?.mark ?? 0).toBe(0);
   });
+
+  test("TERR-30: pavement neither lodges nor scours, in the state or in the drawing; the grass beside it does", () => {
+    const cover: GroundCover = { base: "farmland", rects: [{ x0: -2000, z0: 0, x1: 2000, z1: 2000, kind: "pavement" }] };
+    const sim = createSim({ buildings: true, houses: [], cover, start: { x: -400, z: 0 } }, 1, { vPeak: 85, rMax: 100, heading: 0, translationSpeed: 12, tUp: 0 });
+    while (sim.time < 50) sim.advance(1 / 30);
+    const tr = sim.snapshot.groundTrack;
+    let paved = 0;
+    let bare = 0;
+    for (const t of tr.list) {
+      const tex = trackTexels(t);
+      for (let c = 0; c < t.state.length; c++) {
+        if (t.cover[c] === 2) {
+          if (t.peak[c]! > TRACK.scourOnset * 1.2) paved++;
+          expect([t.dose[c], t.state[c], tex[c * 4], tex[c * 4 + 3]]).toEqual([0, TRACK_STATE.standing, 0, 0]);
+        } else if (t.state[c] === TRACK_STATE.bare && tex[c * 4 + 3]! > 200) bare++;
+      }
+    }
+    expect(paved).toBeGreaterThan(500); // wind that scours soil, recorded as peak wind
+    expect(bare).toBeGreaterThan(500);
+  }, 60000);
 
   test("TERR-23: drawing reads the track only; marks persist; lodged cells carry their direction; scour shades in stage order", () => {
     const sim = pass({ vPeak: 60, rMax: 60, translationSpeed: 12 }, 150);

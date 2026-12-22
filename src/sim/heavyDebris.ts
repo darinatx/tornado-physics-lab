@@ -433,9 +433,12 @@ export class HeavyDebris implements HeavySink {
           c.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
         },
         (cs) => {
-          // What lay on or against it falls or moves on.
+          // What lay on or against it falls or moves on (and isn't a sleeper to retire).
           for (const h of this.against(cs)) {
             h.body.wakeUp();
+            h.asleepSince = null;
+            // Still from here on, not since before: or it would be put back to sleep before it fell.
+            h.stillSince = null;
             h.restExcess = undefined;
             h.restF = undefined;
           }

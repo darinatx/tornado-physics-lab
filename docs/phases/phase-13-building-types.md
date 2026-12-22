@@ -31,7 +31,11 @@ Vehicles are parked only, no traffic (Claude's default; not yet put to the user)
 - [22 — Building types](../specs/22-building-types.md) v1.1: new (BLDG-01 to BLDG-21)
 - [23 — Power poles and vehicles](../specs/23-poles-and-vehicles.md) v0.1: new, draft (UTIL-01 to
   UTIL-04, VEH-01 to VEH-05)
-- [05 — City](../specs/05-city.md) v1.1: the mixed town (CITY-05 to CITY-10)
+- [05 — City](../specs/05-city.md) v1.3: the mixed town (CITY-05 to CITY-10), its streets, curbs and
+  driveways (CITY-11, CITY-12)
+- [06 — Rendering](../specs/06-rendering.md) v1.36 (REND-34, REND-35),
+  [15 — Trees](../specs/15-trees.md) v1.12, [17 — Terrain](../specs/17-terrain.md) v1.6 (TERR-29),
+  [19 — Ground tracks](../specs/19-ground-tracks.md) v1.5 (TERR-30): streets and pavement
 - To come with the slices that need them: 04 (their debris), 06 (drawing), 07 (town control,
   inspector), 08 (mirror), 10 (hits on flat-roofed blocks), 13 (lab), 16 (more than one damage
   indicator), 17 (pavement, displacement height)
@@ -46,6 +50,9 @@ Vehicles are parked only, no traffic (Claude's default; not yet put to the user)
     to CITY-08, BLDG-14); calibration at the town's sites (BLDG-09)
   - A3: debris from and against them (BLDG-12, BLDG-13)
   - A4: drawing, inspector, report and lab (REND-34, INST-23, REP-26, LAB-22)
+  - A5 (added by the user, 2026-12-21): streets, curbs and driveways in the mixed town, and pavement
+    that doesn't scour (CITY-11, CITY-12, TERR-29, TERR-30, REND-35). Road networks and street names
+    stay in Phase 15.
   - Demo: an EF3 and an EF4 over the shopping strip and the industrial edge; a big box in the lab.
 - **B — Light and masonry types:** mobile homes, two-story homes, apartments, the elementary school,
   churches (BLDG-17, BLDG-19, BLDG-21, CITY-10). Demo: an EF2 through the mobile home park, an EF4 over the school.
@@ -77,6 +84,13 @@ preliminary gate.
 4. **Preview report**, section 8: "By kind of building".
 5. **Town** (under Tornado): switch to houses only and back.
 6. **Structure lab**, "Building beside them": Big-box store; then **Send tornado**.
+7. In the mixed town, fly down to a street corner: asphalt with curbs and rounded corners, a driveway
+   at every garage, two entrances to each parking lot. Houses only: grass strips, as before.
+8. After the EF4 has crossed the strip: the grass is flattened and scoured to soil; the lots, streets
+   and driveways are not, and show only debris scuffs.
+9. The strip malls are long (120–170 m, most of a block). Fly to a store or warehouse as it comes
+   apart: what roof is left stands on columns with walls on at least three sides, or it comes down
+   whole; no rooftop unit or roof strip is left in the air.
 
 ## Exit criteria
 
@@ -84,8 +98,8 @@ preliminary gate.
 
 - [x] Scope agreed (user, 2026-12-21); Specs 22 and 05 approved
 - [ ] Spec 23 approved, its open sources settled
-- [ ] Slice A: BLDG-01 to BLDG-14, BLDG-16, BLDG-20, CITY-05 to CITY-08, REND-34, INST-23,
-      REP-26 and LAB-22 pass; demo reviewed
+- [ ] Slice A: BLDG-01 to BLDG-14, BLDG-16, BLDG-20, BLDG-22, BLDG-23, CITY-05 to CITY-08, CITY-11, CITY-12, TERR-29,
+      TERR-30, REND-34, REND-35, INST-23, REP-26 and LAB-22 pass; demo reviewed
 - [ ] Slice B: BLDG-17, BLDG-19, BLDG-21, CITY-10, and BLDG-09 for its types pass; demo reviewed
 - [ ] Slice C: BLDG-18, CITY-09 (it needs every type built), and BLDG-09 for its types pass; demo reviewed
 - [ ] Slice D: UTIL-01 to UTIL-04, VEH-01 to VEH-05 pass; demo reviewed
@@ -131,7 +145,32 @@ inspector, the tally, the storm report and, as a building beside the houses, the
 - *Seen in the app:* grass streets between parking lots (now paved), "toe-nailed roof" on a strip
   mall's card, "houses destroyed" in the report's headline.
 
-**Known limits.** BLDG-09's stated exception: big-box DOD 7 comes about 12% below the expected wind.
+**A5, after the user's look at the demo (2026-12-21).**
+- *Streets* (user's request): streets, curbs, driveways and lot entrances, in the cover the roughness
+  uses and in the ground's drawing (Spec 05 v1.3, 06 v1.36, 17 v1.6). Trees standing on them are left out.
+  In the standing town they change the near-ground wind at under 1% of the interior's nodes: the
+  buildings' roughness dominates until they are flattened.
+- *Pavement scoured like a field* (seen by the user): paved cells summed a scour dose, and the drawing
+  read soil from it. None is summed there now; debris still marks pavement (Spec 19 v1.5, TERR-30).
+- *Roofs standing on nothing* (seen by the user): only a cell right on a fallen wall came down. Now
+  columns or joists carry the rest and the walls must brace it, or the patch falls (Spec 22 v1.3,
+  BLDG-22). The columns are drawn.
+- *Rooftop units in the air* (seen by the user): two causes. Units at rest on a roof are handed from the
+  rigid-body world to the debris field, which didn't tell heavy pieces when their roof went; and a body
+  woken as its support went could be put back to sleep before it moved. In a big-box pass (V_peak 80 m/s,
+  45 s) 12 units hung at roof height before and none after (BLDG-23).
+- *Strip malls too small* (the user): 120–170 m long instead of 50–100.
+- *Recalibrated* (BLDG-09): all four types pass. The strip mall's roof went from 0.50 to 0.85 of its
+  engineering strength, so the missing joist rule had been hidden in the calibration. Strip mall DOD 3
+  (glass) now comes 16% over its expected wind, inside its bounds, and joins big-box DOD 7 as a stated
+  exception: glass keeps its engineering strength.
+- *The pass-through checker* counted a door that slid flat over a parapet's top edge, its center 8 mm
+  below that edge, as through it. Its 2 cm allowance for a piece resting on a surface now covers top
+  edges, and a test shows 5 cm lower is still caught.
+- *No benchmark was run* for A5 (the user's instruction); slice P measures it.
+
+**Known limits.** BLDG-09's stated exceptions: big-box DOD 7 comes about 14% below the expected wind and
+strip-mall DOD 3 about 16% above.
 In the lab the launcher aims at houses only.
 
 **Tests.** `building-types`, `mixed-town`, `block-debris`, `block-views`, `lab-building` (unit) and

@@ -4,7 +4,7 @@ import { BLOCK_TYPE_IDS, BLOCK_TYPES } from "../../src/config/blockTypes";
 import type { BlockTypeId } from "../../src/config/blockTypes";
 import { DEBRIS_KINDS } from "../../src/config/debris";
 import type { DebrisKind } from "../../src/config/debris";
-import { blockGlassThreshold, blockSurfaceAt, clipBlock, resolveBlockImpact, ROOF_PLANE } from "../../src/core/blocks/contact";
+import { blockGlassThreshold, blockPartsTouched, blockSurfaceAt, clipBlock, resolveBlockImpact, ROOF_PLANE, roofCellUnder } from "../../src/core/blocks/contact";
 import { createBlockBuilding, updateBlockBuilding } from "../../src/core/blocks/damage";
 import { blockToWorld, randomBlockSpec } from "../../src/core/blocks/layout";
 import { uniformWind } from "../../src/core/blocks/passes";
@@ -228,6 +228,17 @@ describe("Spec 22 — debris and typed buildings", () => {
     }
   });
 
+  test("the checker: over a parapet's top edge isn't through it, 5 cm lower is", () => {
+    const b = make("stripMall");
+    const top = b.height + BLOCK_TYPES.stripMall.parapet;
+    const past = (y: number) => {
+      const mon = new PassThroughMonitor([], [b]);
+      for (const [t, x] of [[0, b.width / 2 + 0.5], [1, b.width / 2 - 0.5]] as const) mon.observe(t, [{ key: "p", source: "debris", label: "p", pos: { x, y, z: 1 } }]);
+      return mon.summary().examples.length;
+    };
+    expect([past(top + 0.01), past(top - 0.01), past(top - 0.05), past(b.height + 0.1)]).toEqual([0, 0, 1, 1]);
+  });
+
   test("debris lands and rests on a flat roof, and falls when the roof under it goes", () => {
     const b = make("bigBox");
     const f = new DebrisField(1, 50);
@@ -243,6 +254,63 @@ describe("Spec 22 — debris and typed buildings", () => {
     for (let i = 180; i < 400; i++) f.step(DT, near, "open", i % 15 === 0, i * DT, Infinity, targets(b));
     expect(p.pos.y).toBeLessThan(0.3);
     expect(p.resting).toBe(true);
+  });
+
+  test("BLDG-23: a heavy piece left on a roof or against a wall goes when that part does", () => {
+    const b = make("bigBox", 2, 0.4);
+    const f = new DebrisField(1, 50);
+    const took: Piece[] = [];
+    f.heavy = { take: (p) => void took.push(p) };
+    const c = b.cells.findIndex((x) => x.zone === 2);
+    const at = blockToWorld(b, b.cells[c]!.x, b.height + 0.6, b.cells[c]!.z);
+    const wall = b.bays.findIndex((w) => w.face === 3 && !w.end);
+    const lean = blockToWorld(b, b.bays[wall]!.u, 1, -b.depth / 2 - 0.65);
+    const rest = (pos: { x: number; y: number; z: number }) => {
+      const p = f.launch("rooftopUnit", pos, { x: 0, y: 0, z: 0 }, [0, Math.sin(b.yaw / 2), 0, Math.cos(b.yaw / 2)], 0);
+      Object.assign(p, { rigid: false, resting: true, grounded: true, settleNow: true });
+      if (!f.pieces.includes(p)) f.pieces.push(p);
+      return p;
+    };
+    const roofed = rest(at);
+    const leaning = rest(lean);
+    const clear = rest(blockToWorld(b, 0, 0.6, -b.depth / 2 - 6));
+    took.length = 0;
+    f.step(DT, still, "open", false, 1, Infinity, targets(b));
+    expect(f.settled.filter((p) => [roofed, leaning, clear].includes(p)).length).toBe(3);
+    // A part it doesn't touch changes nothing.
+    const rec = (part: BlockFailure["part"], index: number): BlockFailure => ({ part, index, time: 3, load: 0, capacity: 0, mph: 0, wind: { x: 0, y: 0, z: 0 }, sign: -1 });
+    f.spawnFromBlock(b, rec("trim", wall));
+    expect([roofed, leaning, clear].some((p) => p.hidden)).toBe(false);
+    const again = () => took.filter((p) => p.def.label === roofed.def.label);
+    b.cellState[c] = 31;
+    f.spawnFromBlock(b, rec("deck", c));
+    expect(roofed.hidden).toBe(true);
+    expect(again().map((p) => p.pos)).toEqual([roofed.pos]);
+    b.bayState[wall] = 63;
+    f.spawnFromBlock(b, rec("wall", wall));
+    expect(leaning.hidden).toBe(true);
+    expect(again().length).toBe(2);
+    expect(clear.hidden).toBeFalsy();
+    // The keys: what a box is on or against, by the same numbering as the failures'.
+    for (let i = 0; i < b.bays.length; i++) {
+      const w = b.bays[i]!;
+      const n = [[1, 0], [0, 1], [-1, 0], [0, -1]][w.face]!;
+      const t = [[0, 1], [-1, 0], [0, -1], [1, 0]][w.face]!;
+      const half = w.face % 2 ? b.depth / 2 : b.width / 2;
+      const p = blockToWorld(b, n[0]! * (half + 0.3) + t[0]! * w.u, 2, n[1]! * (half + 0.3) + t[1]! * w.u);
+      expect(blockPartsTouched(b, p, { x: 0.3, y: 0.3, z: 0.3 })).toEqual([`w:${i}`]);
+    }
+    b.cells.forEach((k, i) => k.zone === 2 && expect(blockPartsTouched(b, blockToWorld(b, k.x, b.height + 0.3, k.z), { x: 0.3, y: 0.3, z: 0.3 })).toEqual([`r:${i}`]));
+  });
+
+  test("BLDG-23: after a strong pass no rooftop unit is left hanging in the air", () => {
+    const at = mixedTownPlan(1).blocks.find((b) => b.type === "bigBox")!;
+    const sim = createSim({ town: "mixed", trees: false, area: { x: at.x, z: at.z, radius: 200 }, start: { x: at.x - 260, z: at.z + 230 } }, 1, { vPeak: 80, rMax: 200, heading: 0, translationSpeed: 15, tUp: 0.5, tMature: 900 });
+    for (let i = 0; i < 225; i++) sim.advance(0.2);
+    const units = [...sim.debris.settled, ...sim.debris.pieces.filter((p) => p.resting)].filter((p) => !p.hidden && p.kind === "rooftopUnit");
+    expect(units.length).toBeGreaterThan(10);
+    const high = units.filter((p) => p.pos.y > 2.5 && !sim.world.blocks.some((b) => roofCellUnder(b, p.pos) >= 0));
+    expect(high.map((p) => p.pos.y)).toEqual([]);
   });
 
   test.each(BLOCK_TYPE_IDS)("BLDG-13: a failed %s part's debris has its mass; the whole building's, its dead loads'", (type) => {

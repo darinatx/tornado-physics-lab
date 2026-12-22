@@ -10,7 +10,7 @@ import { MS_PER_MPH } from "../../config/units";
 import { lognormal } from "../damage/building";
 import { faceCp, faceNormal, velocityPressure } from "../damage/loads";
 import { createRng } from "../math/rng";
-import { layoutBlock, blockToWorld } from "./layout";
+import { layoutBlock, blockToWorld, unbracedRoof } from "./layout";
 import {
   bayCapacity,
   cellCapacity,
@@ -339,7 +339,11 @@ function noteLoss(b: BlockBuilding, part: BlockPart, time: number, mph: number, 
 function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: (rec: BlockFailure) => void): boolean {
   const t = BLOCK_TYPES[b.type];
   const metal = t.family === "metal";
+  /** Joists span from the front wall to the rear one: a line of cells stands or falls as one. */
+  const span = !metal && !t.columns;
   let failed = false;
+  /** Walls or roof structure went in this pass: does what is left still brace the roof? */
+  let shook = false;
   /** The debris whose push counts in the bay being checked. */
   let hitBy: BlockFailure["debris"];
   const fail = (part: BlockPart, index: number, sample: number, load: number, capacity: number, sign: number, held?: BlockPart) => {
@@ -368,6 +372,8 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
     b.roofDown++;
     if (!held) b.roofLifted++;
     fail(part, c, s, load, capacity, sign, held);
+    shook = true;
+    if (span) for (let k = c % b.nx; k < b.cells.length; k += b.nx) loseCell(k, load, capacity, part);
   };
   const loseBay = (i: number, load: number, capacity: number, sign: number, held?: BlockPart) => {
     const st = b.bayState[i]!;
@@ -381,6 +387,7 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
     if (w.canopy && !(st & BAY.canopy)) fail("canopy", i, w.sample, load, capacity, sign, part);
     b.bayState[i] = 63;
     fail(part, i, w.sample, load, capacity, sign, held);
+    shook = true;
     if (w.bearing) loseCell(w.cell, load, capacity, part);
   };
 
@@ -488,6 +495,7 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
     const load = freeStanding(sampleQ[w.sample]!, alongCos(b, winds, w.sample));
     if (load > b.capCross[i]!) {
       b.crossDown[i] = 1;
+      shook = true;
       fail("crossWall", i, w.sample, load, b.capCross[i]!, 1);
     }
   }
@@ -545,6 +553,8 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
       }
     }
   }
+  // A patch of roof the walls no longer brace sways over and comes down whole (Spec 22 v1.3).
+  if (shook && !metal && b.roofDown < b.cells.length) for (const c of unbracedRoof(b)) loseCell(c, 0, 0, "wall");
   return failed;
 }
 

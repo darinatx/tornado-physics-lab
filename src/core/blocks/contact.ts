@@ -4,6 +4,7 @@
  * between shops are thin walls checked by themselves.
  */
 import { BLOCK_TYPES, GLASS_SILL } from "../../config/blockTypes";
+import type { BlockPart } from "../../config/blockTypes";
 import { IMPACT } from "../../config/impacts";
 import { faceTangent, LOCAL_NORMALS } from "../damage/layout";
 import { clipSolid, dirToWorld, pointToWorld, toLocal } from "../impact/envelope";
@@ -159,6 +160,55 @@ export function roofCellUnder(b: BlockBuilding, p: Vec3): number {
   if (Math.abs(l.x) > b.width / 2 || Math.abs(l.z) > b.depth / 2) return -1;
   const s = blockSurfaceAt(b, ROOF_PLANE, l);
   return s.kind === "roof" ? s.index : -1;
+}
+
+/** A box is on or against a part when it comes this close to it (m): a resting body's contact gap,
+ *  and the difference between a part's colliders and its plane. */
+const TOUCH = 0.15;
+
+/** The parts of this building a box is on, against or through, standing or not, as the debris
+ *  field's keys ("r": roof cell, "w": wall bay with its parapet, "x": wall between shops). `half`:
+ *  the box's half extents along the building's axes. */
+export function blockPartsTouched(b: BlockBuilding, at: Vec3, half: Vec3): string[] {
+  const l = toLocal(b, at);
+  const t = BLOCK_TYPES[b.type];
+  const hx = half.x + TOUCH;
+  const hy = half.y + TOUCH;
+  const hz = half.z + TOUCH;
+  const X = b.width / 2;
+  const Z = b.depth / 2;
+  if (l.x - hx > X || l.x + hx < -X || l.z - hz > Z || l.z + hz < -Z || l.y - hy > b.height + t.parapet) return [];
+  const out: string[] = [];
+  const range = (lo: number, hi: number, size: number, n: number) => [clampIndex(lo / size + 0.5, n), clampIndex(hi / size + 0.5, n)] as const;
+  const [x0, x1] = range(l.x - hx, l.x + hx, b.width, b.nx);
+  const [z0, z1] = range(l.z - hz, l.z + hz, b.depth, b.nz);
+  if (l.y + hy >= b.height && l.y - hy <= b.height) for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) out.push(`r:${j * b.nx + i}`);
+  const th = t.wallThickness;
+  // Face by face: its bays run toward +z on 0, −x on 1, −z on 2, +x on 3.
+  const first = [0, b.nz, b.nz + b.nx, 2 * b.nz + b.nx] as const;
+  if (l.x + hx >= X - th) for (let k = z0; k <= z1; k++) out.push(`w:${first[0] + k}`);
+  if (l.z + hz >= Z - th) for (let k = x0; k <= x1; k++) out.push(`w:${first[1] + b.nx - 1 - k}`);
+  if (l.x - hx <= -X + th) for (let k = z0; k <= z1; k++) out.push(`w:${first[2] + b.nz - 1 - k}`);
+  if (l.z - hz <= -Z + th) for (let k = x0; k <= x1; k++) out.push(`w:${first[3] + k}`);
+  if (l.y - hy <= b.height) b.crossWalls.forEach((w, i) => Math.abs(l.x - w.x) <= hx + th / 2 && out.push(`x:${i}`));
+  return out;
+}
+
+/** The key of the part a failure took, or null for one nothing rests on or leans against. */
+export function failedPartKey(b: BlockBuilding, part: BlockPart, index: number): string | null {
+  const bays = b.bays.length;
+  switch (part) {
+    case "deck":
+    case "roof":
+    case "purlin": return `r:${index}`;
+    case "panel": return index < bays ? `w:${index}` : `r:${index - bays}`;
+    case "wall":
+    case "endWall":
+    case "door":
+    case "parapet": return `w:${index}`;
+    case "crossWall": return `x:${index}`;
+    default: return null;
+  }
 }
 
 const GRID = 60;

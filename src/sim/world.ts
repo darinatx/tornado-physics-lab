@@ -24,6 +24,10 @@ import type { BlockSpec, BlockBuilding, BlockFailure } from "../core/blocks/type
 import { worldToBlock } from "../core/blocks/layout";
 import { mixedTownPlan } from "./mixedTown";
 import type { TownId } from "./mixedTown";
+import { townPaving } from "./streets";
+import { pavedWithin } from "../core/terrain/paving";
+import type { Paving } from "../core/terrain/paving";
+import { TREES } from "../config/trees";
 
 export interface World {
   readonly buildings: readonly Building[];
@@ -41,6 +45,8 @@ export interface World {
   readonly histogram: readonly number[];
   /** The trees and their damage (Spec 15); null for explicit layouts and runs without trees. */
   readonly trees: TreeStand | null;
+  /** Streets and driveways (Spec 05 v1.3); null in a town without them. */
+  readonly paving: Paving | null;
   /** Set a detailed house's surveyed DOD (Spec 09 slice B). */
   setDod(b: Building, dod: number): void;
   update(
@@ -71,6 +77,12 @@ function clearOfBlocks(trees: TreeSpec[], blocks: readonly BlockBuilding[]): Tre
   return trees.filter(clear).map((t, id) => ({ ...t, id }));
 }
 
+/** Trees whose trunks keep clear of streets and driveways (Spec 15 v1.12), renumbered. */
+function clearOfPaving(trees: TreeSpec[], paving: Paving | null): TreeSpec[] {
+  if (!paving) return trees;
+  return trees.filter((t) => !pavedWithin(paving, t.x, t.z, t.dbh / 2 + TREES.partClear)).map((t, id) => ({ ...t, id }));
+}
+
 export function createWorld(seed: number, withBuildings = true, area?: { x: number; z: number; radius: number }, houses?: readonly HouseSpec[], withTrees?: boolean, treeLots?: readonly number[], town: TownId = "houses", blockSpecs: readonly BlockSpec[] = []): World {
   const plan = withBuildings && !houses && town === "mixed" ? mixedTownPlan(seed) : null;
   const inArea = (b: { x: number; z: number }) => !area || Math.hypot(b.x - area.x, b.z - area.z) <= area.radius;
@@ -82,6 +94,7 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
     : houses
       ? neighborhoodOf(layoutHouses(seed, houses))
       : generateNeighborhood(seed, keep);
+  const paving = plan ? townPaving(plan, hood.buildings) : null;
   // The town's trees (Spec 15): on its lots and streets and in the open country around it. An
   // explicit layout's: on its lots by the lot rule, when asked (the lab, Spec 15 v1.5).
   const trees = !withBuildings
@@ -91,7 +104,7 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
         ? new TreeStand(clearOfBlocks(lotTrees(seed, treeLots ? treeLots.map((i) => hood.buildings[i]!) : hood.buildings), blocks))
         : null
       : withTrees !== false
-        ? new TreeStand(townTrees(seed, hood.buildings, area ? (t) => Math.hypot(t.x - area.x, t.z - area.z) <= area.radius : undefined))
+        ? new TreeStand(clearOfPaving(townTrees(seed, hood.buildings, area ? (t) => Math.hypot(t.x - area.x, t.z - area.z) <= area.radius : undefined), paving))
         : null;
   const histogram = new Array<number>(11).fill(0);
   histogram[0] = hood.buildings.length + blocks.length;
@@ -144,6 +157,7 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
     },
     histogram,
     trees,
+    paving,
     setDod(b, dod) {
       if (dod === b.dod) return;
       histogram[b.dod]!--;

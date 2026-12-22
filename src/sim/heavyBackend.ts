@@ -92,6 +92,31 @@ export class LagShifts {
   }
 }
 
+/**
+ * Typed buildings' parts the engine hasn't seen fail yet (Spec 22 v1.3, BLDG-23): a body it retired
+ * at rest on or against one, in a step before it learned of the failure, has nothing there any more.
+ */
+export class LagBlocks {
+  private list: { id: number; key: string; n: number }[] = [];
+  /** A part of building `id` failed: the engine learns of it in step `n`. */
+  sent(id: number, key: string, n: number): void {
+    this.list.push({ id, key, n });
+  }
+  get size(): number {
+    return this.list.length;
+  }
+  /** Did any of these parts of building `id` fail after step `n`? */
+  catches(id: number, keys: readonly string[], n: number): boolean {
+    return this.list.some((s) => s.n > n && s.id === id && keys.includes(s.key));
+  }
+  applied(n: number): void {
+    if (this.list.length) this.list = this.list.filter((s) => s.n > n);
+  }
+  clear(): void {
+    this.list = [];
+  }
+}
+
 export interface HeavyBackend {
   /** Queue one step. */
   post(step: HeavyStep): void;
