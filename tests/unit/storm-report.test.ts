@@ -983,6 +983,9 @@ describe("Spec 16 v1.12 — lofted debris in the report", () => {
       PASS,
     );
     const rec = new StormRecorder(sim);
+    // The scene's own houses can loft a piece too: counted here apart from the ones launched.
+    const own = new Map<number, number>();
+    sim.observe({ debrisGone: (p, why) => void (why === "lofted" && !p.light && p.sourceId !== -1 && own.set(p.id, p.represents)) });
     while (sim.time < 90 - 1e-9) sim.advance(0.25);
     const record = rec.record();
     const R = buildReport(record, buildSurvey(record), { preliminary: false });
@@ -995,8 +998,9 @@ describe("Spec 16 v1.12 — lofted debris in the report", () => {
     close(L.returned.mass, led.returned);
     close(L.offMap.mass, led.offMap);
     close(L.all.mass, L.aloft.mass + L.returned.mass + L.offMap.mass);
-    expect(L.all.pieces).toBe(46);
-    expect(L.all.real).toBe(40 * 3 + 6 * 2);
+    expect(L.all.pieces).toBe(46 + own.size);
+    expect(own.size).toBeLessThan(10); // the launched ones are what is tested
+    expect(Math.abs(L.all.real - (40 * 3 + 6 * 2 + [...own.values()].reduce((a, n) => a + n, 0)))).toBeLessThanOrEqual(0.5 * own.size);
     // its highest, what fell back (on the ground: where, the farthest), what left the map by kind
     expect(L.highest.height).toBeGreaterThan(sim.params.cloudBase + 500);
     expect(L.returned.pieces).toBeGreaterThan(0);

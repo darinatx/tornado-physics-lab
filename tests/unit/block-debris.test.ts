@@ -359,7 +359,8 @@ describe("Spec 22 — debris and typed buildings", () => {
     expect(mon.checked).toBeGreaterThan(20_000);
     expect(mon.summary().examples).toEqual([]);
     const D = sim.debris;
-    const live = (list: readonly Piece[]) => list.filter((p) => !p.hidden || p.lodgedIn).reduce((m, p) => m + p.def.mass * p.represents, 0);
+    // A piece stuck in a wall isn't hidden; a hidden one has moved on as another piece.
+    const live = (list: readonly Piece[]) => list.filter((p) => !p.hidden).reduce((m, p) => m + p.def.mass * p.represents, 0);
     const held = live(D.pieces) + live(D.settled);
     expect((held + D.massLofted + D.massLeftMap + D.massSkipped + D.massSwept) / D.massSpawned).toBeCloseTo(1, 6);
     expect(D.massBySource.get(b.id)).toBeGreaterThan(20_000);

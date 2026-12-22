@@ -1118,6 +1118,8 @@ export class DebrisField {
       const ox = p.pos.x - (b.x + (prev?.x ?? 0));
       const oz = p.pos.z - (b.z + (prev?.z ?? 0));
       if (ox * ox + oz * oz > reach) return null;
+      // Stuck in one of its walls or its roof: it goes where that goes.
+      if (p.lodgedIn?.startsWith(`${b.id}:`)) return { x: p.pos.x + dx, y: p.pos.y, z: p.pos.z + dz };
       half[0] = p.def.dims[0] / 2;
       half[1] = p.def.dims[1] / 2;
       half[2] = p.def.dims[2] / 2;
@@ -1142,8 +1144,14 @@ export class DebrisField {
       const r = this.settled[i]!;
       const at = to(r);
       if (!at) continue;
+      const p: Piece = { ...r, id: this.nextId++, pos: at, vel: { x: 0, y: 0, z: 0 }, q: [...r.q] as Q, gust: { x: 0, y: 0, z: 0 } };
       r.hidden = true;
-      moved.push({ ...r, id: this.nextId++, pos: at, vel: { x: 0, y: 0, z: 0 }, q: [...r.q] as Q, gust: { x: 0, y: 0, z: 0 } });
+      moved.push(p);
+      // What finds the old piece finds the copy: its wall's failure, its slab's sweep.
+      for (const list of [r.lodgedIn && this.lodged.get(r.lodgedIn), this.rubbleOf.get(b.id)]) {
+        const k = list ? list.indexOf(r) : -1;
+        if (list && k >= 0) list[k] = p;
+      }
     }
     if (moved.length) {
       this.settledVersion++;

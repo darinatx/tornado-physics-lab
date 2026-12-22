@@ -509,6 +509,38 @@ describe("Spec 04 v2.3–2.4 — a swept slab is clean", () => {
     expect(beside.resting).toBe(false); // free to settle again where it was pushed
   });
 
+  test("DEB-35: what a shift carries out of the permanent field stays in sight, with its mass, and a piece stuck in the wall still falls free when the wall goes", () => {
+    const house = { ...exactHouse(), shift: null as { x: number; z: number } | null };
+    const hx = house.width / 2;
+    const field = new DebrisField(1);
+    const light = (x: number, y: number) => {
+      const p = panel(x, y, 0);
+      p.def = sheet("Shingle", 0.4, 0.3, 0.02, 1.5);
+      p.rigid = false;
+      return p;
+    };
+    const roof = light(0, IMPACT.slabTop + house.wallHeight + house.roofRise / 2);
+    roof.resting = true;
+    field.settled.push(roof);
+    const wall = house.panels.findIndex((q) => q.face === 0);
+    const stuck = light(hx + 0.2, 1.2);
+    field["lodge"](stuck, { x: hx, y: 1.2, z: 0 }, { x: -1, y: 0, z: 0 }, `${house.id}:w:${wall}`);
+    const seen = () => [...field.pieces, ...field.settled].filter((p) => !p.hidden);
+    const mass = () => seen().reduce((m, p) => m + p.def.mass * p.represents, 0);
+    const m0 = mass();
+    const at = seen().map((p) => p.pos.x);
+    house.shift = { x: 2, z: 0 };
+    field.carryShift(house, null);
+    expect(seen().map((p) => p.pos.x)).toEqual(at.map((x) => expect.closeTo(x + 2)));
+    expect(mass()).toBeCloseTo(m0, 9);
+    expect(seen().filter((p) => p.lodgedIn).length).toBe(1);
+    field.releaseSurface(house, "wallPanel", wall);
+    expect(mass()).toBeCloseTo(m0, 9);
+    expect(seen().some((p) => p.lodgedIn)).toBe(false);
+    expect(field.pieces.length).toBe(1); // free to fall, from where the shift took it
+    expect(field.pieces[0]!.pos.x).toBeGreaterThan(hx + 1);
+  });
+
   test("DEB-28: the debris field's sweep hands retired heavy pieces back to the wind and carries off any house's light rubble on the slab", () => {
     const house = exactHouse();
     const field = new DebrisField(1);

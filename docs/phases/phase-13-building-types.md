@@ -167,6 +167,12 @@ inspector, the tally, the storm report and, as a building beside the houses, the
 - *The pass-through checker* counted a door that slid flat over a parapet's top edge, its center 8 mm
   below that edge, as through it. Its 2 cm allowance for a piece resting on a surface now covers top
   edges, and a test shows 5 cm lower is still caught.
+- *Debris vanished when a house shifted* (since Phase 11, on `main` too): what lay on a house or was
+  stuck in it was copied to its new place still marked hidden, so it left the scene with its mass, and
+  a piece stuck in the leading wall stayed behind in the air. Both now go with the house (Spec 04 v3.7,
+  DEB-35). It showed once BL-063's scour calibration came in from `main` and changed the run: BLDG-13's
+  mass check failed by 91 kg. That check had also counted released pieces' old records, which would
+  have hidden the loss; it counts only pieces in sight now, as the houses' checks do.
 - *No benchmark was run* for A5 (the user's instruction); slice P measures it.
 
 **Known limits.** BLDG-09's stated exceptions: big-box DOD 7 comes about 14% below the expected wind and
