@@ -1,6 +1,6 @@
 # Spec 09 — Structural Physics (Detail Zone)
 
-Status: Approved (v0.24) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
+Status: Approved (v0.25) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
 
 ## Purpose
 
@@ -633,7 +633,7 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
   the step it was handed off: stepped through the missed detail steps with the tornado of each
   (same result as a piece launched at that step and stepped with the field), and the run is the
   same with 1 or 3 detail workers.
-- **STR-40**: The detail zone takes the 12 houses nearest the spot.
+- **STR-40**: The detail zone takes the 12 one-story houses nearest the spot.
 - **STR-08**: The structure world is deterministic: same houses and wind history → same
   failures.
 
@@ -679,6 +679,9 @@ unchanged.
 
 ## Changelog
 
+- v0.25 (2026-12-22, Phase 13 slice B): two-story homes stay out of the zone (the member model has one
+  story): it takes the nearest one-story houses, and a two-story one among them fails part by part
+  (Spec 22; BLDG-21). Approved.
 - v0.24 (2026-12-15, Phase 11 slice D, BL-048): the detailed houses on the EF scale's basis, as
   the component model since Spec 03 v2.5 (BL-029). STR-24 measured the roof-height peak in
   strong passes over open terrain; the town model reads the 10 m open-terrain peak at town

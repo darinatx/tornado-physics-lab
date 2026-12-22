@@ -304,6 +304,36 @@ under it, with the garage door, porch and entry. 10–14 × 8–11 m, 3.0 m from
   is one-story.
 - Its own capacity factors (one per part, on Spec 03's strengths) are calibrated to the same DI 2 speeds.
 
+**Calibration.** Isolated passes at town sites, as for the houses (`scripts/calibrate-houses.ts two-story`),
+standard class; the medians below are of 1,500 homes the fit didn't see (`tests/validation/two-story.test.ts`).
+
+| DOD | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Median (mph) | 66 | 79 | 96 | 96 | 117 | 118 | 128 | 162 | 184 | 195 |
+| Expected (mph) | 65 | 79 | 96 | 97 | 121 | 122 | 132 | 152 | 170 | 200 |
+| Ratio | 1.01 | 1.00 | 1.00 | 0.99 | 0.97 | 0.97 | 0.97 | 1.07 | 1.08 | 0.98 |
+
+Factors on a one-story house's capacities: siding 1.28, roof cover 1.09, windows 1.10, roof bays 1.5, upper walls
+1.1, ground walls 0.86 (0.78 of the upper ones'), partitions 0.70, small interior room 0.58, anchorage 1.93, sweep
+0.80. The anchorage's is mostly its load, 1.8 times one story's.
+
+**Decisions.**
+- The ground walls have a factor of their own: with one factor for both stories, DOD 8 and 9 came 15–17% late.
+  They are taller than the upper ones and carry the upper story's racking too.
+- The anchorage's load is the lateral load × the walls standing, summed over the stories by their height: 1 for the
+  ground story and 2.4/3.0 for the upper one, so 1.8 with everything up.
+- Losing more than half of the ground panels drops the floor. The upper walls then fall downwind, the roof with them.
+- The floor is 0.3 m deep and 49 kg/m² (10 psf dead load). It comes down in one piece per roof column, inside the
+  walls. Debris bounces off it from both sides; what lies on it falls with it, and shifts with the house.
+- The floor's rim counts as wall: a hit there does no harm and breaks nothing.
+- Interior walls and contents are the ground story's only (a simplification): nothing on the upper floor is
+  modeled, though its rooms add half the paper light debris of a house.
+- In the roughness field its walls count by their own story's height.
+
+**Cost.** A damage evaluation takes about 1.25 times a one-story house's while damage goes on, and no more
+when the calm screen passes it; at 22% of the lots, about 5% on the houses' damage step. One-story houses'
+results are bit for bit what they were.
+
 ### Apartments (slice B)
 
 Wood framing, two or three stories of 2.75 m, 35–60 × 12–16 m, in units two or three 4.5 m bays wide with a
@@ -698,7 +728,8 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
-- v1.8 (2026-12-22): slice B as built, except two-story homes. Calibrated strengths and results; a loose unit's
+- v1.8 (2026-12-22): slice B as built. Two-story homes: calibration, decisions and cost (Spec 03 v2.15, 09
+  v0.25, 10 v0.22). Calibrated strengths and results; a loose unit's
   trip share, a bare floor's uplift and tumbling drag, weight by class; the church's timber trusses and
   buttresses; the gym's own rating rows (decision 15); floors with edges, rebounds that stop at the next
   surface, and what lies on other debris over a roof. Approved.

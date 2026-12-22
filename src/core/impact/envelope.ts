@@ -2,19 +2,22 @@
  * Component house envelope (Spec 10): a convex solid (walls under two roof planes) clipped
  * against a debris piece's step, and the surface each point on it belongs to.
  */
-import { LAYOUT } from "../../config/buildings";
+import { LAYOUT, TWO_STORY } from "../../config/buildings";
 import { IMPACT } from "../../config/impacts";
 import { HEAVY } from "../../config/debris";
 import type { Vec3 } from "../math/vec";
-import { faceTangent } from "../damage/layout";
+import { faceTangent, floorLevel, lowerWall, panelBase } from "../damage/layout";
 import type { BlockBuilding } from "../blocks/types";
 import type { Building, SurfaceKind } from "../damage/types";
 
-/** Plane ids: 0–3 the wall faces (Spec 03 face numbers), 4 the ground, 5 back slope (+z), 6 front slope (−z). */
-export type PlaneId = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+/** Plane ids: 0–3 the wall faces (Spec 03 face numbers), 4 the ground, 5 back slope (+z), 6 front
+ *  slope (−z), 7 a two-story home's upper floor (Spec 22; not one of the solid's own). */
+export type PlaneId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export const FLOOR_PLANE = 7;
 
 export interface Surface {
-  kind: SurfaceKind | "opening";
+  /** "floor": the upper floor, or its rim over a ground wall that's gone (it takes no harm). */
+  kind: SurfaceKind | "opening" | "floor";
   index: number;
   /** Face 0–3, or 4 for the roof. */
   face: number;
@@ -223,7 +226,37 @@ function clipConvex(planes: readonly Plane[], a: Vec3, dir: Vec3, off: readonly 
  * reaches the surface).
  */
 export function clipEnvelope(b: Building, from: Vec3, to: Vec3, ext?: Extent): EnvelopeHit | null {
-  return clipSolid(b, planesOf(b), surfaceAt, from, to, ext);
+  const h = clipSolid(b, planesOf(b), surfaceAt, from, to, ext);
+  if (!b.floor || b.floor.failed) return h;
+  const f = clipFloor(b, from, to);
+  if (!f || !h || h.surface.kind === "opening" || f.t < h.t) return f ?? h;
+  // (A wall its box overlaps while moving away from it stops nothing.)
+  const d = (to.x - from.x) * h.normal.x + (to.y - from.y) * h.normal.y + (to.z - from.z) * h.normal.z;
+  return h.entering === d < 0 ? h : f;
+}
+
+/** Height of a standing upper floor's top above the ground (m; Spec 22), or 0 with none. */
+export const standingFloor = (b: Building): number => (b.floor && !b.floor.failed && hasEnvelope(b) ? IMPACT.slabTop + TWO_STORY.storyHeight : 0);
+
+/** Is a world point over a house's standing upper floor? */
+export const overFloor = (b: Building, p: Vec3): boolean => !!standingFloor(b) && atFloor(b, p);
+
+/** …where the floor is or was, standing or not. */
+export function atFloor(b: Building, p: Vec3): boolean {
+  if (!b.floor || p.y < IMPACT.slabTop + TWO_STORY.storyHeight) return false;
+  const l = toLocal(b, p);
+  return Math.abs(l.x) <= b.width / 2 && Math.abs(l.z) <= b.depth / 2;
+}
+
+/** A step's crossing of the upper floor, from above (as if entering) or below. */
+function clipFloor(b: Building, from: Vec3, to: Vec3): EnvelopeHit | null {
+  const y = IMPACT.slabTop + TWO_STORY.storyHeight;
+  if (from.y >= y === to.y >= y) return null;
+  const t = (from.y - y) / (from.y - to.y);
+  const point = { x: from.x + (to.x - from.x) * t, y, z: from.z + (to.z - from.z) * t };
+  const local = toLocal(b, point);
+  if (Math.abs(local.x) > b.width / 2 || Math.abs(local.z) > b.depth / 2) return null;
+  return { t, entering: from.y >= y, plane: FLOOR_PLANE, point, normal: { x: 0, y: 1, z: 0 }, local, surface: { kind: "floor", index: -1, face: -1 } };
 }
 
 /** `clipEnvelope` for any convex solid whose plane 4 is the ground: `surfaceOf` names what
@@ -356,13 +389,14 @@ export function clipSlab(b: Building, from: Vec3, to: Vec3, ext?: Extent): SlabH
   };
 }
 
-/** The panel on face `face` at position u along it (the nearest one at a corner), or −1. */
-function panelAt(b: Building, face: number, u: number): number {
+/** The panel on face `face` at position u along it (the nearest one at a corner), or −1: of the
+ *  upper story, or with `ground` of a two-story home's ground story. */
+function panelAt(b: Building, face: number, u: number, ground = false): number {
   let best = -1;
   let gap = Infinity;
   for (let i = 0; i < b.panels.length; i++) {
     const p = b.panels[i]!;
-    if (p.face !== face) continue;
+    if (p.face !== face || !p.ground === ground) continue;
     const g = Math.abs(u - p.u) - p.len / 2;
     if (g <= 1e-9) return i;
     if (g < gap) {
@@ -377,15 +411,19 @@ function panelAt(b: Building, face: number, u: number): number {
 export function surfaceAt(b: Building, plane: PlaneId, l: Vec3): Surface {
   const open = (face: number): Surface => ({ kind: "opening", index: -1, face });
   if (plane === 4) return open(-1);
+  if (plane === FLOOR_PLANE) return standingFloor(b) ? { kind: "floor", index: -1, face: -1 } : open(-1);
   if (plane <= 3) {
     const face = plane;
     const t = faceTangent(face);
     const u = t.x * l.x + t.z * l.z;
-    const pi = panelAt(b, face, u);
+    const ground = b.floor !== undefined && l.y < IMPACT.slabTop + floorLevel(b);
+    const pi = panelAt(b, face, u, ground);
     if (pi < 0) return open(face);
     const panel = b.panels[pi]!;
+    // (Between the stories: the floor's rim, which goes with the floor.)
+    if (ground && l.y > IMPACT.slabTop + lowerWall(b)) return b.floor!.failed ? open(face) : panel.failed ? { kind: "floor", index: -1, face } : { kind: "wall", index: pi, face };
     if (panel.failed) return open(face);
-    const h = l.y - IMPACT.slabTop;
+    const h = l.y - IMPACT.slabTop - panelBase(b, panel);
     if (l.y > eaveY(b)) {
       // Gable: sits on its end wall and goes with the end bay (as drawn).
       const col = face === 0 ? b.nx - 1 : 0;
@@ -455,9 +493,18 @@ export function shiftCarries(before: Building, after: Building, pos: Vec3, q: re
   if (far(l0) && far(la)) return false;
   const eave = eaveY(before);
   if (Math.abs(l0.x) <= before.width / 2 && Math.abs(l0.z) <= before.depth / 2 && pos.y >= eave && pos.y <= eave + before.roofRise + 1.5) return true;
+  // On its upper floor, which goes with it (the slab doesn't).
+  if (before.floor && overFloor(before, pos)) return true;
   const cb = insideLocal(before, l0);
   const ca = insideLocal(after, la);
   if (cb !== ca) return true;
+  // A corner that sweeps past it, for two-story homes (Spec 22): outside before and after, across
+  // standing walls in between.
+  if (before.floor && !cb) {
+    const back = { x: pos.x - ((after.shift?.x ?? 0) - (before.shift?.x ?? 0)), y: pos.y, z: pos.z - ((after.shift?.z ?? 0) - (before.shift?.z ?? 0)) };
+    const h = clipEnvelope(before, pos, back);
+    if (h && h.surface.kind !== "opening") return true;
+  }
   return !cb && boxOverlaps(after, pos, q, half) && !boxOverlaps(before, pos, q, half);
 }
 
@@ -468,7 +515,8 @@ export function shiftCarries(before: Building, after: Building, pos: Vec3, q: re
  */
 export function shiftTo(b: Building, pos: Vec3, dx: number, dz: number, reach: number, minY = 0): Vec3 {
   const at = { x: pos.x + dx, y: pos.y, z: pos.z + dz };
-  if (at.y >= IMPACT.slabTop + reach) return at;
+  // (Above a two-story home's floor it isn't on the slab, even hanging over that floor's edge.)
+  if (at.y >= IMPACT.slabTop + reach || (b.floor && at.y >= standingFloor(b) && standingFloor(b) > 0)) return at;
   const on0 = overSlab(b, pos);
   const on1 = overSlab(b, at);
   if (on0 && !on1) at.y = Math.max(at.y - IMPACT.slabTop, minY);

@@ -254,7 +254,7 @@ export function frontDoorX(b: Building): number {
   let best = -1;
   let bestD = Infinity;
   b.panels.forEach((p, i) => {
-    if (p.face !== 3 || p.isGarage) return;
+    if (p.face !== 3 || p.isGarage || (b.floor && !p.ground)) return;
     const d = Math.abs(panelCenter(b, p, 0).x - doorX);
     if (d < bestD) [best, bestD] = [i, d];
   });

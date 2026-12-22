@@ -7,6 +7,7 @@ import type { Part } from "../../config/buildings";
 import type { DebrisFamily } from "../../config/debris";
 import { IMPACT } from "../../config/impacts";
 import type { Fragility } from "../../config/impacts";
+import { panelHeight } from "../damage/layout";
 import type { Building, FailureRecord, MissileInfo, QueuedImpact } from "../damage/types";
 import { hashUniform } from "../math/rng";
 import type { Vec3 } from "../math/vec";
@@ -69,7 +70,7 @@ export interface ImpactOutcome {
  * `withForce` is false for representative copies (only the piece itself loads the component).
  */
 export function resolveImpact(b: Building, surface: Surface, m: Missile, vn: number, rng: () => number, withForce = true, at?: Vec3): ImpactOutcome | null {
-  if (surface.kind === "opening" || vn <= 0) return null;
+  if (surface.kind === "opening" || surface.kind === "floor" || vn <= 0) return null;
   const p = m.mass * vn;
   const E = 0.5 * m.mass * vn * vn;
   const info = (measure: MissileInfo["measure"]): MissileInfo => ({ label: m.label, mass: m.mass, speed: vn, measure });
@@ -153,11 +154,11 @@ export function applyImpacts(b: Building, record: Recorder): boolean {
   b.garageImpactPa = 0;
   if (!b.impacts.length) return false;
   let failed = false;
-  const H = b.wallHeight;
   for (const q of b.impacts) {
     const panelIdx = q.surface === "pane" ? b.panes[q.index]!.panel : q.surface === "roof" ? -1 : q.index;
     const panel = panelIdx >= 0 ? b.panels[panelIdx]! : null;
     if (panel?.failed) continue;
+    const H = panel ? panelHeight(b, panel) : 0;
     if (q.surface === "roof") {
       const s = b.sections[q.index]!;
       if (b.bays[s.col]!.failed || s.deck) continue;

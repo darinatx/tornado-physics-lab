@@ -55,6 +55,8 @@ const PIERS = { every: 5, size: 0.4 } as const;
 const piersOf = (b: BlockBuilding): number => (b.floorY > 0 ? 2 * Math.max(2, Math.round(b.width / PIERS.every)) : 0);
 /** Overlap of neighboring boxes (m). */
 const SEAM = 0.02;
+/** What would share a face with a wall stands this far behind it (m), or the two flicker. */
+const TUCK = 0.06;
 /** Girts shown across an open metal wall bay. */
 const OPEN_GIRTS = 2;
 
@@ -138,7 +140,7 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
     const low = b.floorY - t.unit.floorDepth;
     for (let k = 0; k < n; k++) for (const s of [-1, 1]) box(((k + 0.5) / n - 0.5) * b.width, low / 2, s * Math.min(t.unit.pierLine, b.depth / 2 - PIERS.size), PIERS.size, low, PIERS.size, BLOCK_COLORS.pier);
     if (b.rolledAt >= 0) return body && !b.lost.shell ? [...out, ...rolledInstances(b, damageColors, body)] : out;
-    box(0, b.floorY - t.unit.floorDepth / 2, 0, b.width, t.unit.floorDepth, b.depth, BLOCK_COLORS.floorEdge);
+    box(0, b.floorY - t.unit.floorDepth / 2, 0, b.width - 2 * TUCK, t.unit.floorDepth, b.depth - 2 * TUCK, BLOCK_COLORS.floorEdge);
   }
 
   /** Do the frames holding this bay's girts stand (an end wall's: the frame at that end)? */
@@ -161,8 +163,9 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
     if (!(st & BAY.wall)) {
       const o = bayOpening(b, i);
       const y0 = w.y0;
-      const y1 = y0 + b.storyHeight;
-      const high = b.storyHeight;
+      // (Under a flat roof without a parapet it stops just short of the roof's top.)
+      const high = b.storyHeight - (!w.story && !b.rise && !t.parapet ? TUCK : 0);
+      const y1 = y0 + high;
       const face = t.veneerWeight && !tint && !(st & BAY.veneer) ? VENEER_COLOR : wall;
       if (!o) on(0, y0 + high / 2, -th / 2, w.len, high, th, face);
       else {

@@ -1,4 +1,6 @@
 /** Spec 05 v1.3, 06 v1.36, 17 v1.6: the mixed town's streets, curbs and driveways. */
+import { DEFAULT_LOT } from "../../src/core/structure/features";
+import { toLocal } from "../../src/core/impact/envelope";
 import { describe, expect, test } from "vitest";
 import { LAYOUT } from "../../src/config/buildings";
 import { BLOCK_TYPES } from "../../src/config/blockTypes";
@@ -107,7 +109,15 @@ describe("Spec 05 — streets and driveways", () => {
     expect(coverOf("houses", 1).paving).toBeUndefined();
     const key = (t: TreeSpec) => JSON.stringify({ ...t, id: 0 }); // place, size and strengths alike
     const all = new Map(h.trees!.specs.map((t) => [key(t), t]));
-    for (const t of w1.trees!.specs) expect(all.has(key(t))).toBe(true);
+    // (A two-story home's lot has its own: its trees clear another footprint, CITY-10.)
+    const two = w1.buildings.filter((b) => b.stories);
+    const onTheirs = (t: TreeSpec) =>
+      two.some((b) => {
+        const l = toLocal(b, { x: t.x, y: 0, z: t.z });
+        const lot = b.lot ?? DEFAULT_LOT;
+        return l.x >= lot.x0 && l.x <= lot.x1 && l.z >= lot.z0 && l.z <= lot.z1;
+      });
+    for (const t of w1.trees!.specs) if (!all.has(key(t))) expect(onTheirs(t)).toBe(true);
     const plan = mixedTownPlan(1);
     const before = h.trees!.specs.filter((t) => plan.houseAt(t.x, t.z)).length;
     const lost = before - w1.trees!.specs.length;

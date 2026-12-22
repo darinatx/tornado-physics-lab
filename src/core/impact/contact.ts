@@ -7,7 +7,7 @@ import type { Vec3 } from "../math/vec";
 import { supportHeight } from "../debris/piece";
 import type { Piece } from "../debris/piece";
 import { floorCellUnder, floorY } from "../blocks/contact";
-import { overSlab, slabHalf } from "./envelope";
+import { clipEnvelope, hasEnvelope, overFloor, overSlab, slabHalf, standingFloor } from "./envelope";
 import type { ImpactTargets } from "./envelope";
 
 /** Half a piece's box extent along unit direction n (m). Box axes: X length, Y thickness, Z width. */
@@ -26,10 +26,16 @@ export function halfExtentAlong(p: Piece, n: Vec3): number {
   return 0.5 * (dx * dims[0] + dy * dims[2] + dz * dims[1]);
 }
 
-/** Height of the ground under a piece (m): a slab top if its center is over one (nothing can
- *  be under a slab: pieces reach it only from above, and any found low there sit on it), else 0. */
+/** Height of the ground under a piece (m): a slab top (or the upper floor over it) if its center is
+ *  over one (nothing can be under a slab: pieces reach it only from above, and any found low there
+ *  sit on it), else 0. */
 export function floorUnder(p: Piece, targets: ImpactTargets): number {
-  for (const b of targets.near(p.pos.x, p.pos.z)) if (overSlab(b, p.pos)) return IMPACT.slabTop;
+  for (const b of targets.near(p.pos.x, p.pos.z)) {
+    // A two-story home's upper floor, for what is above it (Spec 22), overhanging the slab once
+    // the house has shifted.
+    if (b.floor && overFloor(b, p.pos)) return standingFloor(b);
+    if (overSlab(b, p.pos)) return IMPACT.slabTop;
+  }
   // A typed building's flat roof or floor, for what is above it (Spec 22): it lands, slides and
   // rests there.
   const blocks = targets.blocksNear?.(p.pos.x, p.pos.z);
@@ -75,6 +81,16 @@ export function unbury(p: Piece, targets: ImpactTargets): void {
     } else {
       const n = outX < outZ ? { x: Math.sign(lx || 1) * ax.x, z: Math.sign(lx || 1) * ax.z } : { x: Math.sign(lz || 1) * az.x, z: Math.sign(lz || 1) * az.z };
       const d = Math.min(outX, outZ) + 0.01;
+      // Not out through a wall of the house itself, shifted off its slab: up onto the slab. (For
+      // two-story homes, Spec 22; a one-story house's rule is Spec 10 v0.3's, unchanged.)
+      if (b.floor && b.shift && hasEnvelope(b)) {
+        const h = clipEnvelope(b, p.pos, { x: p.pos.x + n.x * d, y: p.pos.y, z: p.pos.z + n.z * d });
+        if (h && h.surface.kind !== "opening") {
+          p.pos.y += Math.max(up, 0);
+          if (p.vel.y < 0) p.vel.y = 0;
+          return;
+        }
+      }
       p.pos.x += n.x * d;
       p.pos.z += n.z * d;
       const vn = p.vel.x * n.x + p.vel.z * n.z;

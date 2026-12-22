@@ -10,7 +10,7 @@ import { SIM_DEFAULTS } from "../config/sim";
 import type { DebrisKind, DebrisKindDef } from "../config/debris";
 import { IMPACT } from "../config/impacts";
 import { TUNNEL } from "../config/tunnel";
-import { LOCAL_NORMALS, faceTangent, panelCenter } from "../core/damage/layout";
+import { LOCAL_NORMALS, faceTangent, panelBase, panelCenter, panelHeight } from "../core/damage/layout";
 import type { Building } from "../core/damage/types";
 import { quatFromBasis } from "../core/debris/field";
 import type { LaunchState } from "../core/debris/field";
@@ -101,10 +101,11 @@ export function aimPoint(b: Building, aim: Aim): { point: Vec3; normal: Vec3 | n
   if (!panel) throw new Error(`no such ${"pane" in aim ? "pane" : "wall panel"} on the house`);
   const n = LOCAL_NORMALS[panel.face]!;
   let l: Vec3;
-  if ("pane" in aim) l = panelCenter(b, panel, IMPACT.slabTop + LAYOUT.paneSill + LAYOUT.paneSize / 2);
+  const base = IMPACT.slabTop + panelBase(b, panel);
+  if ("pane" in aim) l = panelCenter(b, panel, base + LAYOUT.paneSill + LAYOUT.paneSize / 2);
   else {
     if (panel.isGarage) throw new Error("wall aim on a garage panel");
-    l = panelCenter(b, panel, IMPACT.slabTop + b.wallHeight / 2);
+    l = panelCenter(b, panel, base + panelHeight(b, panel) / 2);
     if (panel.hasWindow) {
       // Beside the window: the middle of the solid strip between the pane and the panel's end.
       const t = faceTangent(panel.face);

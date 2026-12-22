@@ -2,7 +2,7 @@
  * Debris pool (Spec 04 v1.4): component-shaped spawning, rubble, stepping, freezing on
  * overflow, permanent debris field, mass bookkeeping.
  */
-import { AREAL_MASS, LAYOUT } from "../../config/buildings";
+import { AREAL_MASS, LAYOUT, TWO_STORY } from "../../config/buildings";
 import { ALOFT, DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY, LIGHT, SPAWN_TABLE, TURBULENCE, compact, sheet } from "../../config/debris";
 import type { LightKind } from "../../config/debris";
 import { AIR_DENSITY } from "../../config/atmosphere";
@@ -10,7 +10,7 @@ import { airDensity, windAloft, type AloftStorm } from "../storm/aloft";
 import type { DebrisKind, DebrisKindDef } from "../../config/debris";
 import { createRng } from "../math/rng";
 import type { Vec3 } from "../math/vec";
-import { faceTangent, interiorWalls, LOCAL_NORMALS, panelCenter, sectionGeometry, sectionPlan, toWorld } from "../damage/layout";
+import { faceTangent, floorLevel, interiorWalls, LOCAL_NORMALS, lowerWall, panelBase, panelCenter, panelHeight, sectionGeometry, sectionPlan, toWorld } from "../damage/layout";
 import type { Building, FailureRecord, QueuedImpact } from "../damage/types";
 import type { TornadoState } from "../wind/types";
 import { windAt } from "../wind/windField";
@@ -19,7 +19,7 @@ import { collectRain, rainAt, wetFactor } from "./wet";
 import { turbulentStep } from "./langevin";
 import { IMPACT } from "../../config/impacts";
 import { CHIMNEY, CONDENSER, CONTENTS, DRYWALL_COLOR, FENCE, GUTTER, PARTITION_AREAL, VENEER } from "../../config/structure";
-import { clipEnvelope, clipSlab, dirToWorld, hasEnvelope, insideLocal, lyingOnSlab, overSlab, planesOf, pointToWorld, shiftCarries, shiftTo, slabHalf, surfaceAt, toLocal } from "../impact/envelope";
+import { clipEnvelope, clipSlab, dirToWorld, FLOOR_PLANE, hasEnvelope, insideLocal, lyingOnSlab, overFloor, overSlab, planesOf, pointToWorld, shiftCarries, shiftTo, slabHalf, surfaceAt, toLocal } from "../impact/envelope";
 import type { EnvelopeHit, Extent, ImpactTargets, PlaneId, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
 import { arrives, bounce, floorUnder, halfExtentAlong, unbury } from "../impact/contact";
@@ -156,17 +156,20 @@ function dirWorld(b: Building, lx: number, ly: number, lz: number): Vec3 {
 
 const cross = (a: Vec3, b: Vec3): Vec3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
 
+/** Height of the brick on a wall panel (m): down over the slab's edge on the lowest walls. */
+const veneerHeight = (b: Building, p: Building["panels"][number]) => panelHeight(b, p) + (panelBase(b, p) === 0 ? SLAB : 0);
+
 /** Approximate count of real objects a failure releases per representative piece kind. */
 function realCount(b: Building, rec: FailureRecord, kind: DebrisKind): number {
   switch (rec.part) {
-    case "siding": return (b.panels[rec.index]!.len * b.wallHeight) / 0.95;
+    case "siding": return (b.panels[rec.index]!.len * panelHeight(b, b.panels[rec.index]!)) / 0.95;
     case "roofCover": return sectionGeometry(b, b.nx, b.sections[rec.index]!).area / 0.33;
     case "window": return 30;
     // Shards; the wall itself is released as panels (Spec 04 v2.4).
     case "partition": return kind === "stud" ? 10 : 5;
     case "sweep": return kind === "stud" ? 10 : 60;
     // Spec 14's parts: the bricks of a veneer panel, the stack's courses, a fence run's panels.
-    case "veneer": return (b.panels[rec.index]!.len * (b.wallHeight + SLAB) * VENEER.thickness * VENEER.density) / DEBRIS_KINDS.brick.mass;
+    case "veneer": return (b.panels[rec.index]!.len * veneerHeight(b, b.panels[rec.index]!) * VENEER.thickness * VENEER.density) / DEBRIS_KINDS.brick.mass;
     case "porch": return b.extras?.porch?.posts ?? 2;
     case "chimney": return (rec.index === 1 ? b.extras?.chimney?.coursesAll : b.extras?.chimney?.courses) ?? 2;
     case "gutter": return b.width / Math.max(2, Math.round(b.width / LAYOUT.panelTarget)) / GUTTER.length;
@@ -389,7 +392,7 @@ export class DebrisField {
     const H = b.wallHeight;
     let c = this.lightCarry.get(b.id);
     if (!c) {
-      c = { insulation: 0, paper: 0, paperLeft: LIGHT.paper * b.width * b.depth, opened: new Set<number>() };
+      c = { insulation: 0, paper: 0, paperLeft: LIGHT.paper * b.width * b.depth * (b.stories ?? 1), opened: new Set<number>() };
       this.lightCarry.set(b.id, c);
     }
     const carry = c;
@@ -413,11 +416,13 @@ export class DebrisField {
       carry.opened.add(rec.index);
       const panel = b.panels[rec.index]!;
       const n = LOCAL_NORMALS[panel.face]!;
+      const Hp = panelHeight(b, panel);
+      const base = SLAB + panelBase(b, panel);
       const at = () => {
-        const l = panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * panel.len * 0.9 }, SLAB + 0.3 + rng() * (H - 0.6));
+        const l = panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * panel.len * 0.9 }, base + 0.3 + rng() * (Hp - 0.6));
         return toWorld(b, l.x + n.x * LIGHT.offset, l.y, l.z + n.z * LIGHT.offset);
       };
-      emit("insulation", LIGHT.wall * panel.len * H, at);
+      emit("insulation", LIGHT.wall * panel.len * Hp, at);
       emit("paper", paper(LIGHT.paper * panel.len * LIGHT.paperDepth), at);
       return;
     }
@@ -827,7 +832,8 @@ export class DebrisField {
     const rng = this.rng;
     // `topple`: a standing piece that tips over about its base edge, toward `d` (its height `h`).
     const out: { p: Piece; rubble?: () => boolean | void; launched?: boolean; topple?: { d: Vec3; h: number } }[] = [];
-    const H = b.wallHeight;
+    // The walls round the rooms on the slab: to the eave, or to a two-story home's upper floor.
+    const H = lowerWall(b);
     const up: Vec3 = { x: 0, y: 1, z: 0 };
     this.releaseLodged(b, rec);
     if (this.aloftOn && (rec.part === "wallPanel" || rec.part === "roofDeck" || rec.part === "roofBay")) this.releaseLight(b, rec, time);
@@ -845,10 +851,11 @@ export class DebrisField {
           const panel = b.panels[rec.part === "siding" ? rec.index : b.panes[rec.index]!.panel]!;
           const n = LOCAL_NORMALS[panel.face]!;
           const t = faceTangent(panel.face);
+          const base = SLAB + panelBase(b, panel);
           const c =
             rec.part === "siding"
-              ? panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * panel.len * 0.8 }, SLAB + 0.3 + rng() * (H - 0.6))
-              : panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * LAYOUT.paneSize * 0.8 }, SLAB + LAYOUT.paneSill + LAYOUT.paneSize / 2 + (rng() - 0.5) * LAYOUT.paneSize * 0.8);
+              ? panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * panel.len * 0.8 }, base + 0.3 + rng() * (panelHeight(b, panel) - 0.6))
+              : panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * LAYOUT.paneSize * 0.8 }, base + LAYOUT.paneSill + LAYOUT.paneSize / 2 + (rng() - 0.5) * LAYOUT.paneSize * 0.8);
           const off = SPAWN_OFFSET + DEBRIS_KINDS[kind].dims[2];
           l = { x: c.x + n.x * off, y: c.y, z: c.z + n.z * off };
           const xw = dirWorld(b, t.x, 0, t.z);
@@ -866,7 +873,7 @@ export class DebrisField {
           const nw = dirWorld(b, nl.x, nl.y, nl.z);
           q = quatFromBasis(xw, nw, cross(xw, nw));
         } else if (EXTRA_PARTS.has(rec.part)) {
-          l = extraSpot(b, rec, rng, H);
+          l = extraSpot(b, rec, rng);
         } else {
           l = { x: (rng() - 0.5) * b.width, y: SLAB + 0.3 + rng() * (H - 0.3) * (rec.part === "sweep" ? 0.2 : 1), z: (rng() - 0.5) * b.depth };
         }
@@ -905,7 +912,9 @@ export class DebrisField {
       const panel = b.panels[rec.index]!;
       const n = LOCAL_NORMALS[panel.face]!;
       const t = faceTangent(panel.face);
-      const c = panelCenter(b, panel, SLAB + H / 2);
+      const H = panelHeight(b, panel);
+      const foot = panelBase(b, panel);
+      const c = panelCenter(b, panel, SLAB + foot + H / 2);
       const xw = dirWorld(b, t.x, 0, t.z);
       const nw = dirWorld(b, n.x, 0, n.z);
       const mass = AREAL_MASS.wallPanel * panel.len * H;
@@ -921,6 +930,12 @@ export class DebrisField {
           if (fall < 0) {
             // Fell inward: flat on the slab.
             p.pos = toWorld(b, c.x + fall * n.x * (H / 2), 0, c.z + fall * n.z * (H / 2));
+            p.q = quatFromBasis(xw, up, cross(xw, up));
+            return false;
+          }
+          if (foot > 0) {
+            // From an upper story, clear of the wall below.
+            p.pos = toWorld(b, c.x + n.x * (H / 2 + 1), 0, c.z + n.z * (H / 2 + 1));
             p.q = quatFromBasis(xw, up, cross(xw, up));
             return false;
           }
@@ -1004,6 +1019,19 @@ export class DebrisField {
             out.push({ p: this.makePiece(b, "rafter", DEBRIS_KINDS.rafter, pos, null, DEBRIS_COLORS.rafter!, 1, time) });
           }
       }
+    } else if (rec.part === "floor") {
+      // A two-story home's upper floor comes down (Spec 22), in a section per roof column, inside
+      // the walls still standing: dropping from where it was.
+      const W = (b.width - 0.3) / b.nx;
+      const D = b.depth - 0.3;
+      const zw = dirWorld(b, 0, 0, 1);
+      // (The whole floor's mass: out to the walls' faces.)
+      const def = sheet("Upper floor section", D, W, TWO_STORY.floorDepth, (TWO_STORY.floorAreal * b.width * b.depth) / b.nx);
+      for (let i = 0; i < b.nx; i++) {
+        const at = toWorld(b, (i + 0.5 - b.nx / 2) * W, SLAB + TWO_STORY.storyHeight - TWO_STORY.floorDepth / 2, 0);
+        out.push({ p: this.makePiece(b, "roofPanel", def, at, quatFromBasis(zw, up, cross(zw, up)), DEBRIS_COLORS.osb!, 1, time), rubble: () => false });
+      }
+      this.dropFromFloor(b, time);
     } else if (rec.part === "garage" && b.garage) {
       const panel = b.panels[b.garage.panel]!;
       const n = LOCAL_NORMALS[panel.face]!;
@@ -1105,7 +1133,13 @@ export class DebrisField {
       }
       if (rubble && ((!launched && !this.canMove(p, rec.wind)) || poolFull)) {
         // Lying flat on the ground, or on the slab where it fell onto it (unless placed leaning).
-        if (!rubble()) p.pos.y = (overSlab(b, p.pos) ? IMPACT.slabTop : 0) + p.def.dims[2] / 2;
+        const above = p.pos.y;
+        if (!rubble()) {
+          p.pos.y = above;
+          const onFloor = !!b.floor && overFloor(b, p.pos);
+          p.pos.y = (onFloor ? SLAB + floorLevel(b) : overSlab(b, p.pos) ? IMPACT.slabTop : 0) + p.def.dims[2] / 2;
+          if (onFloor) this.restOnFloor(p, { near: () => [b] });
+        }
         // Not half inside a slab's edge either (its own, or a close neighbor's).
         unbury(p, this.targets ?? { near: () => [b] });
         p.grounded = true;
@@ -1180,7 +1214,10 @@ export class DebrisField {
     }
     if (moved.length) {
       this.settledVersion++;
-      for (const p of moved) this.settle(p);
+      for (const p of moved) {
+        this.settle(p);
+        this.restOnFloor(p, this.targets ?? undefined);
+      }
     }
     return took;
   }
@@ -1367,6 +1404,7 @@ export class DebrisField {
         if (!p.hidden) {
           this.settle(p);
           this.restOnBlocks(p, targets);
+          this.restOnFloor(p, targets);
         }
         this.pieces[i] = null as unknown as Piece;
         removed = true;
@@ -1494,7 +1532,10 @@ export class DebrisField {
     }
     if (p.resting) {
       p.restedAt = time;
-      if (floor > IMPACT.slabTop) this.restOnRoof(p, targets!);
+      if (floor > IMPACT.slabTop) {
+        this.restOnRoof(p, targets!);
+        this.restOnFloor(p, targets);
+      }
       return RESTING;
     }
     return FLYING;
@@ -1542,6 +1583,14 @@ export class DebrisField {
    *  falls free, as when a component house's part fails. */
   releaseSurface(b: Building, part: FailureRecord["part"], index: number): void {
     this.releaseLodged(b, { part, index });
+  }
+
+  /** A piece at rest on a two-story home's upper floor (Spec 22): it falls with the floor. */
+  private restOnFloor(p: Piece, targets: ImpactTargets | undefined): void {
+    for (const b of targets?.near(p.pos.x, p.pos.z) ?? []) if (b.floor && overFloor(b, p.pos)) return this.noteRoof(p, `${b.id}:floor`);
+  }
+  private dropFromFloor(b: Building, time: number): void {
+    this.dropFromRoof(`${b.id}:floor`, b as unknown as BlockBuilding, time);
   }
 
   /** A failed component lets the pieces stuck in it fall free. */
@@ -1670,7 +1719,7 @@ export class DebrisField {
     }
     // Representative copies hit around the same point (Spec 10).
     const copies = Math.min(Math.round(p.represents), IMPACT.maxCopies) - 1;
-    if (copies > 0) {
+    if (copies > 0 && best.plane !== FLOOR_PLANE) {
       const o = p.origin ?? { x: best.point.x, z: best.point.z };
       const sigma = Math.min(Math.max(IMPACT.copyScatter * Math.hypot(best.point.x - o.x, best.point.z - o.z), IMPACT.copyScatterMin), IMPACT.copyScatterMax);
       const pn = planesOf(b)[best.plane]!.n;
@@ -2068,13 +2117,15 @@ function keepOff(p: Piece, from: Vec3, b: BlockBuilding): void {
 const EXTRA_PARTS: ReadonlySet<string> = new Set(["veneer", "porch", "chimney", "gutter", "condenser", "fence"]);
 
 /** Where a Spec 14 part's pieces start, house-local (heights above the ground). */
-function extraSpot(b: Building, rec: FailureRecord, rng: () => number, H: number): Vec3 {
+function extraSpot(b: Building, rec: FailureRecord, rng: () => number): Vec3 {
   const x = b.extras!;
+  const H = b.wallHeight;
   switch (rec.part) {
     case "veneer": {
       const panel = b.panels[rec.index]!;
       const n = LOCAL_NORMALS[panel.face]!;
-      const c = panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * panel.len * 0.8 }, 0.3 + rng() * (H - 0.3));
+      const base = panelBase(b, panel);
+      const c = panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * panel.len * 0.8 }, base + 0.3 + rng() * (panelHeight(b, panel) - 0.3));
       const off = SPAWN_OFFSET + VENEER.thickness + DEBRIS_KINDS.brick.dims[2];
       return { x: c.x + n.x * off, y: c.y, z: c.z + n.z * off };
     }

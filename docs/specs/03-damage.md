@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.14) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.15) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -32,7 +32,8 @@ source document.*
 
 ### House layout (components)
 
-A one-story gable house, ridge along its width. With n_x = max(2, round(W/4)) columns along
+A one-story gable house, ridge along its width (two-story homes put a ground story under it: Spec 22).
+With n_x = max(2, round(W/4)) columns along
 the width and n_e = max(2, round(D/4)) along the depth:
 
 | Component | Count | Notes |
@@ -283,7 +284,7 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
 
 ## Simplifications / out of scope
 
-- One-story gable houses only (hip roofs and two stories later).
+- Gable houses only (hip roofs later). Two-story homes are Spec 22's, on this model.
 - Debris impacts (Spec 10) break windows, perforate walls and roofs, strip siding and shingles
   and push on walls and the garage door; impact failures are recorded with cause "debris".
 - Quasi-static: no dynamic shaking or fatigue.
@@ -320,6 +321,8 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
 
 ## Changelog
 
+- v2.15 (2026-12-22, Phase 13 slice B): two-story homes stand on this model, with a second ring of panels
+  and an upper floor (Spec 22, "Two-story homes"; BLDG-21). One-story houses are unchanged. Approved.
 - v2.14 (2026-12-21, Phase 13 slice A): the broken-window rule is a mark on the damage table's row, so
   every reader of a table gets it. On the Phase 13 branch the storm report's survey reads the tables
   directly (Spec 22) and had missed v2.13's rule when `main` was merged: the inspector said EF1 and the

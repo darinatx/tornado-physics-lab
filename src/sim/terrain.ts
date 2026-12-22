@@ -8,6 +8,7 @@ import { RoughnessBuilder } from "../core/terrain/roughness";
 import type { GroundCover, Obstacle, RoughnessField } from "../core/terrain/roughness";
 import type { Building, HouseSpec } from "../core/damage/types";
 import type { BlockBuilding } from "../core/blocks/types";
+import { panelHeight } from "../core/damage/layout";
 import { BAY, CELL } from "../core/blocks/types";
 import { TRACK_TILE_M } from "./groundTrack";
 import { crownPlan, treeFrontal } from "../core/trees/tree";
@@ -27,9 +28,11 @@ export function obstacleOf(bIn: Building | HouseSpec): Obstacle {
   if (b.sweep.failed) return { x: bIn.x, z: bIn.z, footprint: 0, frontal: 0, height: 0, rubble: 0 };
   let wl = 0;
   let wUp = 0;
+  // (A two-story home's walls by their own heights, Spec 22.)
   for (const p of b.panels) {
-    wl += p.len;
-    if (!p.failed) wUp += p.len;
+    const l = b.floor ? p.len * panelHeight(b, p) : p.len;
+    wl += l;
+    if (!p.failed) wUp += l;
   }
   let ra = 0;
   let rUp = 0;
