@@ -19,6 +19,7 @@ import type { Missile } from "../../src/core/impact/impact";
 import { createRng } from "../../src/sim/rng";
 import { baseState } from "../helpers";
 import { exactHouse, rec } from "../houseHelpers";
+import { insideSlab } from "../harness/slab";
 import { PassThroughMonitor } from "../../src/sim/passThrough";
 
 // exactHouse: 14 × 11 m at the origin, yaw 0, walls 3 m on a 0.3 m slab, roof rise 2 m.
@@ -348,6 +349,28 @@ describe("Spec 10 — debris impacts", () => {
     run(g, b, 120);
     expect(q.pos.y - supportHeight(q)).toBeGreaterThan(IMPACT.slabTop - 1e-6);
     expect(q.pos.y - supportHeight(q)).toBeLessThan(IMPACT.slabTop + 0.01);
+  });
+  test("IMP-13: the check for pieces inside a slab reads a tree or top along its stem, any other piece at its lowest point", () => {
+    const b = exactHouse();
+    const near = () => [b];
+    const h = slabHalf(b);
+    const still = { x: 0, y: 0, z: 0 };
+    const top = (pos: { x: number; y: number; z: number }, q: [number, number, number, number]) =>
+      ({ ...piece("shingle", pos, still, { q }), def: { ...DEBRIS_KINDS.shingle, dims: [9, 9, 0.2] }, tree: { stemLen: 10 } }) as unknown as Piece;
+    const upright: [number, number, number, number] = [0, 0, Math.SQRT1_2, Math.SQRT1_2]; // the stem (+x) turned up
+    const lying: [number, number, number, number] = [0, 0, 0, 1];
+    // Standing on the slab, or lying on it: its 9 m crown plate would read metres under the top.
+    const standing = top({ x: 0, y: IMPACT.slabTop + 0.1, z: 0 }, upright);
+    expect(standing.pos.y - supportHeight(standing)).toBeLessThan(IMPACT.slabTop - 1);
+    expect(insideSlab(standing, near)).toBeNull();
+    expect(insideSlab(top({ x: -5, y: IMPACT.slabTop + 0.1, z: 0 }, lying), near)).toBeNull();
+    // On the ground beside the slab, clear of it; and with its foot outside but its stem through it.
+    expect(insideSlab(top({ x: -h.x - 12, y: 0.1, z: 0 }, lying), near)).toBeNull();
+    expect(insideSlab(top({ x: -h.x - 5, y: 0.1, z: 0 }, lying), near)).toBe(b);
+    // An ordinary piece: on the slab, in it, and beside it.
+    expect(insideSlab(piece("osb", { x: 0, y: IMPACT.slabTop + 0.01, z: 0 }, still), near)).toBeNull();
+    expect(insideSlab(piece("osb", { x: 0, y: 0.1, z: 0 }, still), near)).toBe(b);
+    expect(insideSlab(piece("osb", { x: -h.x - 2, y: 0.01, z: 0 }, still), near)).toBeNull();
   });
   test("IMP-16: nothing stays inside a slab, and a piece snagging on a slab lies on its top", () => {
     const b = exactHouse();
