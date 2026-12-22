@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.12) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.13) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -140,7 +140,8 @@ Two stages:
    The same runs set the **class factors** (v2.6): for each calibrated part, the weak factor is
    rescaled by (lower bound / weak median)^1.6 and the strong factor by (upper bound / strong
    median)^1.6 at the part's DOD, so weak houses reach each DOD at DI 2's lower bound and strong
-   houses at its upper bound, the speeds the survey gives them (DMG-08, DMG-15). Garage door and
+   houses at its upper bound, the speeds the survey gives them (DMG-08, DMG-15; the survey rates
+   strong DOD 3 lower, v2.13). Garage door and
    deck keep their fixed class factors.
 
 Stage 2 is needed because a town does two things isolated passes can't: flying debris breaks
@@ -178,7 +179,10 @@ slice D, HSE-10); the calibrated parts are, as before.
 
 As in EF-scale practice, the assigned speed is adjusted within the DOD's bounds by
 construction quality: weak → lower bound, standard → expected, strong → upper bound. The EF
-estimate is the EF of that speed, reported with the DOD's range.
+estimate is the EF of that speed, reported with the DOD's range. **Broken windows (DOD 3) are the
+exception** *(v2.13)*: a strong house's are rated at the expected value, not the upper bound.
+Straps, anchor bolts and strong sheathing raise the wind a wall or roof needs to fail, but flying
+debris breaks nearly all the glass, and that says little about the wind or the framing.
 
 ### Update rate
 
@@ -247,7 +251,8 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
   as in DMG-09), fewer than 1% of standard houses show any damage.
 - **DMG-07**: Same seed → identical layouts, capacities and damage histories.
 - **DMG-08**: The EF estimate uses the lower bound for weak houses, the expected value for
-  standard ones and the upper bound for strong ones, with the DOD's range.
+  standard ones and the upper bound for strong ones, with the DOD's range; a strong house's broken
+  windows (DOD 3) use the expected value *(v2.13)*, so they rate EF1, not EF2.
 - **DMG-09** *(validation)*: In steady wind ramps from all directions, standard houses reach
   each DOD at a median speed (the ramp's local roof-height speed put on the 10 m open basis by
   the calibration stage 1 mean 10 m open ÷ roof-height ratio at first reaching that DOD) inside
@@ -311,6 +316,16 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
    high-wind-rated siding, architectural shingles and impact glass).
 
 ## Changelog
+
+- v2.13 (2026-12-21, Phase 12's final gate, BL-062): a strong house's broken windows (DOD 3) rate
+  at DI 2's expected value, 96 mph (EF1), not its upper bound, 114 (EF2); DMG-08. Measured on
+  EF2, EF3 and EF4 town passes with the storm on: debris raised all 643 of the DOD 3 houses that
+  the tornado's wind also damaged to that level. Over them the survey's error against the true
+  10 m peak falls from +11.0 to +5.1 mph on average (rms 19.6 → 18.5). Tried and dropped: the
+  expected value for every class (weak houses then read 17 mph higher where their true wind is
+  already below the lower bound: rms 20.0, and 27.8 against 25.3 in the RFD), and rating each
+  house by its wind failures alone (17 mph low at DOD 3 in the EF2 and EF3, since the glass is
+  calibrated with the debris that breaks it). Capacities unchanged; no run-time cost. Approved.
 
 - v2.12 (2026-12-18, Phase 12 slice B, Spec 11 v2.2): the class screen takes wall panels and
   roof bays at their capacity in the full check (bracing, corner, fallen neighbors), not at the
