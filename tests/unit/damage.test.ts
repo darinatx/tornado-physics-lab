@@ -130,11 +130,15 @@ describe("Spec 03 — damage (component houses)", () => {
   test("DMG-08: EF estimate adjusts within the DI 2 bounds by construction quality", () => {
     for (const r of DI2_DODS) {
       const [weak, std, strong] = (["weak", "standard", "strong"] as const).map((c) => efFromDamage(r.dod, c));
-      expect([weak!.mph, std!.mph, strong!.mph]).toEqual([r.lower, r.expected, r.upper]);
-      expect(strong!.ef).toBe(efRating(mphToMs(r.upper)));
+      // broken windows (DOD 3) say nothing of a strong house's framing: expected value (v2.13)
+      const top = r.dod === 3 ? r.expected : r.upper;
+      expect([weak!.mph, std!.mph, strong!.mph]).toEqual([r.lower, r.expected, top]);
+      expect(strong!.ef).toBe(efRating(mphToMs(top)));
       expect(std!.low).toBe(efRating(mphToMs(r.lower)));
     }
     expect([efFromDamage(10, "weak").ef, efFromDamage(10).ef, efFromDamage(10, "strong").ef]).toEqual([3, 4, 5]);
+    expect([efFromDamage(3, "weak").ef, efFromDamage(3).ef, efFromDamage(3, "strong").ef]).toEqual([0, 1, 1]);
+    expect(efFromDamage(3, "strong").basis).toContain("debris");
   });
 
   test("DMG-09: steady wind ramps, on the 10 m open basis, land inside the DI 2 bounds (DOD 7–10 up to 1.15 × the upper bound)", () => {

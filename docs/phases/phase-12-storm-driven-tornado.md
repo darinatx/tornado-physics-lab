@@ -140,7 +140,8 @@ tier, Mature Classic storm, seed 1):
       RADAR-13 and `npm run verify`; findings in `docs/backlog.md` (2026-12-21, BL-063 to BL-069)
 - [ ] Every Phase 12 backlog item decided by the user; "fix" items merged
       (decided 2026-12-21: fix BL-062, BL-063 with BL-064, BL-067, BL-068, BL-069; defer BL-065 and
-      BL-066. Fixed: BL-063 and BL-064, `fix/BL-063-scour-calibration`; the others are not merged yet)
+      BL-066. Fixed: BL-063 and BL-064, `fix/BL-063-scour-calibration`; BL-062,
+      `fix/BL-062-survey-debris-windows`; the others are not merged yet)
 - [ ] Tag `phase-12-done` on `main`
 
 ## Slice notes
@@ -984,8 +985,8 @@ What Phase 12 leaves out or approximates (each spec's Simplifications has the de
   not from the storm's own thermodynamics (Spec 06). The suction-vortex tubes and the dust
   are drawn from the sim's vortex state and ground wind, not from a cloud or particle
   simulation of their own.
-- **The survey rates a strong house's broken windows at the DOD's upper bound** (EF2), though
-  debris breaks most of them: BL-062, for the final gate.
+- **The survey rated a strong house's broken windows at the DOD's upper bound** (EF2), though
+  debris breaks most of them: BL-062, fixed at the final gate (expected value, EF1; Spec 03 v2.13).
 - **What the gate leaves to validation:** the full `npm run verify` and RADAR-13's town pass
   (`scripts/validate-tds.ts`) run in the validation session at the tag.
 

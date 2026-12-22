@@ -638,21 +638,26 @@ const RATING_BASIS: Record<ConstructionClass, string> = {
   strong: "rated at the upper bound: well-built (straps, anchor bolts) needs more wind to fail",
 };
 
+/** Broken glass (DI 2 DOD 3) in a strong house: debris breaks nearly all of it, whatever the
+ *  framing, so it earns no higher speed (Spec 03 v2.13). */
+const GLASS_DOD = 3;
+const GLASS_BASIS = "rated at the expected value: debris breaks windows however well the house is built";
+
 /** Survey-style EF estimate, adjusted within the DOD's bounds by construction quality. */
 export function efFromDamage(dod: number, cls: ConstructionClass = "standard"): EFEstimate {
-  return rowEstimate(DI2_DODS.find((r) => r.dod === dod), cls);
+  return rowEstimate(DI2_DODS.find((r) => r.dod === dod), cls, cls === "strong" && dod === GLASS_DOD);
 }
 
-/** The same from any damage indicator's row (Spec 22). */
-export function rowEstimate(row: { lower: number; expected: number; upper: number } | undefined, cls: ConstructionClass): EFEstimate {
+/** The same from any damage indicator's row (Spec 22); `glass`: a strong house's broken windows. */
+export function rowEstimate(row: { lower: number; expected: number; upper: number } | undefined, cls: ConstructionClass, glass = false): EFEstimate {
   if (!row) return { ef: null, low: null, high: null, mph: 0, basis: "" };
-  const mph = cls === "weak" ? row.lower : cls === "strong" ? row.upper : row.expected;
+  const mph = cls === "weak" ? row.lower : cls === "strong" && !glass ? row.upper : row.expected;
   return {
     ef: efRating(mphToMs(mph)),
     low: efRating(mphToMs(row.lower)),
     high: efRating(mphToMs(row.upper)),
     mph,
-    basis: RATING_BASIS[cls],
+    basis: glass ? GLASS_BASIS : RATING_BASIS[cls],
   };
 }
 
