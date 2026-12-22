@@ -6,7 +6,7 @@
 export const DI2_DODS = [
   { dod: 1, lower: 53, expected: 65, upper: 80, text: "Threshold of visible damage" },
   { dod: 2, lower: 63, expected: 79, upper: 97, text: "Loss of roof covering (< 20%), gutters, siding" },
-  { dod: 3, lower: 79, expected: 96, upper: 114, text: "Broken glass in doors and windows" },
+  { dod: 3, lower: 79, expected: 96, upper: 114, text: "Broken glass in doors and windows", glass: true },
   { dod: 4, lower: 81, expected: 97, upper: 116, text: "Roof deck uplifted; garage door collapsed" },
   { dod: 5, lower: 103, expected: 121, upper: 141, text: "Entire house shifted off foundation" },
   { dod: 6, lower: 104, expected: 122, upper: 142, text: "Large sections of roof structure removed" },

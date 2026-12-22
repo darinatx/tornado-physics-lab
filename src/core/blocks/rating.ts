@@ -12,12 +12,10 @@ import type { BlockBuilding } from "./types";
 /** A building's construction class in words, by its kind (no type: a house). */
 export const classLabel = (cls: ConstructionClass, type?: BlockTypeId): string => (type ? BLOCK_CLASS_LABEL : CLASS_LABEL)[cls];
 
-/** The wind a survey reads from a DOD (mph): the scale's lower bound for weak construction, the
- *  expected value for standard, the upper bound for strong. Null for no damage. */
+/** The wind a survey reads from a DOD (mph), by construction class. Null for no damage. */
 export function surveyMph(di: DiId, dod: number, cls: ConstructionClass): number | null {
   const r = DAMAGE_INDICATORS[di].rows[dod - 1];
-  if (!r) return null;
-  return cls === "weak" ? r.lower : cls === "strong" ? r.upper : r.expected;
+  return r ? rowEstimate(r, cls).mph : null;
 }
 
 /** The house (DI 2) DOD whose expected wind is nearest this DOD's: one color, one wind. */

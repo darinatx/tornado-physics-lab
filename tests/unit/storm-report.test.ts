@@ -359,6 +359,13 @@ describe("Spec 16 — storm report: record and survey", () => {
     expect(surveyA.rating).toBe(efRating(mphToMs(surveyA.ratingMph)));
   });
 
+  test("DMG-08: the survey rates a strong house's broken windows at the expected value, as the inspector does", () => {
+    const s = buildSurvey(scripted([house(0, 100, 0, 3, { cls: "strong" }), house(1, 400, 0, 3), house(2, 700, 0, 3, { cls: "weak" }), house(3, 1000, 0, 4, { cls: "strong" })]));
+    expect(s.points.map((p) => [p.mph, p.ef])).toEqual([[96, 1], [96, 1], [79, 0], [116, 2]]);
+    expect(s.points.map((p) => p.basis)).toEqual([efFromDamage(3, "strong"), efFromDamage(3), efFromDamage(3, "weak"), efFromDamage(4, "strong")].map((e) => e.basis));
+    expect(s.points[0]!.basis).toContain("debris");
+  });
+
   test("REP-16: the rating speed is the highest that two points within 100 m both reach; a lone point can't set it", () => {
     const strong = { cls: "strong" as const };
     const weak = { cls: "weak" as const };

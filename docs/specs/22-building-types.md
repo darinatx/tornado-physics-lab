@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.3) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.4) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework and the box buildings (slice A) are complete below. The other families' sections
 fix what fails and how it is rated; their capacities are added here before their slice is built
 (slices B and C), as each family's table.
@@ -94,6 +94,11 @@ Each part has a capacity and fails permanently the first time its load exceeds i
 drawn as a house's are (Spec 03): base × class factor × building quality (β 0.12) × part scatter
 (β 0.18; covering 0.35). The same construction classes and shares apply, and the survey rates weak
 buildings at the DOD's lower bound, standard at the expected value and strong at the upper one.
+
+**A store's broken glass is the exception** *(v1.4)*, as a house's windows are (Spec 03 v2.14): a strong
+strip mall's DOD 3, and a shopping mall's, are rated at the expected value. Debris breaks the glass, so it
+says nothing of how the store was built. The schools', offices' and hospitals' glass rows are settled
+with their slices.
 
 ### Wind
 
@@ -387,7 +392,7 @@ its unit and source.
   Calibration.)
 - **BLDG-10**: Weak buildings reach every structural DOD at a lower median wind than standard ones,
   and strong ones at a higher; the survey speed is the DOD's lower bound, expected value or upper
-  bound by class.
+  bound by class, except that a strong store's broken glass gets the expected value *(v1.4)*.
 - **BLDG-11**: The calm screen changes nothing: with and without it, the same failures at the same
   times.
 - **BLDG-12**: Zero pass-through: no debris crosses a standing wall, roof or slab of these buildings.
@@ -458,9 +463,15 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 7. **Bracing by statics, not by distance** *(v1.3)*. The least walls that can hold a flat plate are three
    lines, not all parallel or meeting at a point: a textbook condition with nothing to tune. A limit on
    how far a roof may be from a wall would have been a made-up number.
+8. **Stores' broken glass at the expected value** *(v1.4; the user, 2026-12-21)*. Measured on 36 passes over
+   strong strip malls among their houses: of 490 panes lost, debris broke 472, 16 fell with their wall
+   and wind alone took 2. In the 6 that ended at DOD 3 the expected value misses the true 10 m peak by
+   16 mph (rms), the upper bound by 24.
 
 ## Changelog
 
+- v1.4 (2026-12-21): a strong store's broken glass is rated at the expected value (BLDG-10, decision 8).
+  Approved.
 - v1.3 (2026-12-21): roofs left standing on nothing, and rooftop units left in the air (both seen by
   the user). Roof cells away from the walls had no support in the model, so they stayed when the walls
   went: now columns or joists carry them and the walls brace them (BLDG-22, decision 7). Heavy bodies

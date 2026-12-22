@@ -11,8 +11,9 @@ import { blockRamp, uniformWind } from "../../src/core/blocks/passes";
 import { equivalentHouseDod, surveyMph } from "../../src/core/blocks/rating";
 import { BAY, CELL } from "../../src/core/blocks/types";
 import type { BlockBuilding, BlockFailure } from "../../src/core/blocks/types";
+import { rowEstimate } from "../../src/core/damage/building";
 import { faceCp } from "../../src/core/damage/loads";
-import { mphToMs } from "../../src/core/wind/efScale";
+import { efRating, mphToMs } from "../../src/core/wind/efScale";
 import { createRng } from "../../src/sim/rng";
 
 const make = (type: BlockTypeId, seed = 1, caps?: BlockCapacities, yaw = 0, cls: "weak" | "standard" | "strong" = "standard") =>
@@ -329,6 +330,20 @@ describe("Spec 22 — building types", () => {
       expect([surveyMph(di, 5, "weak"), surveyMph(di, 5, "standard"), surveyMph(di, 5, "strong")]).toEqual([r.lower, r.expected, r.upper]);
       expect(surveyMph(di, 0, "standard")).toBeNull();
     }
+  });
+
+  test("BLDG-10: a strong store's broken glass is rated at the expected value (v1.4)", () => {
+    const stores = [10, 11] as const;
+    for (const di of stores) {
+      const r = DAMAGE_INDICATORS[di].rows[2]!;
+      expect(r.text).toMatch(/^Broken/);
+      expect([surveyMph(di, 3, "weak"), surveyMph(di, 3, "standard"), surveyMph(di, 3, "strong")]).toEqual([r.lower, r.expected, r.expected]);
+      expect(rowEstimate(r, "strong").basis).toContain("debris");
+      expect(rowEstimate(r, "strong").high).toBe(efRating(mphToMs(r.upper)));
+    }
+    // Only glass rows: a store's roof and walls still say how well it was built.
+    for (const di of [2, ...stores] as const)
+      for (const r of DAMAGE_INDICATORS[di].rows) expect(surveyMph(di, r.dod, "strong")).toBe(r.dod === 3 ? r.expected : r.upper);
   });
 
   test("BLDG-11: the calm screen changes nothing", () => {

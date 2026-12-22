@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.13) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.14) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -182,7 +182,9 @@ construction quality: weak → lower bound, standard → expected, strong → up
 estimate is the EF of that speed, reported with the DOD's range. **Broken windows (DOD 3) are the
 exception** *(v2.13)*: a strong house's are rated at the expected value, not the upper bound.
 Straps, anchor bolts and strong sheathing raise the wind a wall or roof needs to fail, but flying
-debris breaks nearly all the glass, and that says little about the wind or the framing.
+debris breaks nearly all the glass, and that says little about the wind or the framing. The rule
+belongs to the damage table's row, not to houses *(v2.14)*: a row marked as broken glass is rated this
+way wherever it is read (the inspector, the storm report, a store's own table: Spec 22).
 
 ### Update rate
 
@@ -252,7 +254,8 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
 - **DMG-07**: Same seed → identical layouts, capacities and damage histories.
 - **DMG-08**: The EF estimate uses the lower bound for weak houses, the expected value for
   standard ones and the upper bound for strong ones, with the DOD's range; a strong house's broken
-  windows (DOD 3) use the expected value *(v2.13)*, so they rate EF1, not EF2.
+  windows (DOD 3) use the expected value *(v2.13)*, so they rate EF1, not EF2, in the inspector and
+  in the storm report's survey alike *(v2.14)*.
 - **DMG-09** *(validation)*: In steady wind ramps from all directions, standard houses reach
   each DOD at a median speed (the ramp's local roof-height speed put on the 10 m open basis by
   the calibration stage 1 mean 10 m open ÷ roof-height ratio at first reaching that DOD) inside
@@ -316,6 +319,12 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
    high-wind-rated siding, architectural shingles and impact glass).
 
 ## Changelog
+
+- v2.14 (2026-12-21, Phase 13 slice A): the broken-window rule is a mark on the damage table's row, so
+  every reader of a table gets it. On the Phase 13 branch the storm report's survey reads the tables
+  directly (Spec 22) and had missed v2.13's rule when `main` was merged: the inspector said EF1 and the
+  report EF2 for the same house. DMG-08 now checks both. Stores' broken windows: Spec 22 v1.4. No
+  run-time cost. Approved.
 
 - v2.13 (2026-12-21, Phase 12's final gate, BL-062): a strong house's broken windows (DOD 3) rate
   at DI 2's expected value, 96 mph (EF1), not its upper bound, 114 (EF2); DMG-08. Measured on

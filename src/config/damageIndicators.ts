@@ -14,6 +14,8 @@ export interface DodRow {
   text: string;
   /** The scale gives no speeds for this DOD: the row below's are used ("at least"). */
   noSpeed?: true;
+  /** Broken glass: a strong building's gets the expected value (Spec 03 v2.14, Spec 22 v1.4). */
+  glass?: true;
 }
 
 export type DiId = 2 | 3 | 4 | 5 | 10 | 11 | 12 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 23 | "C-3";
@@ -81,7 +83,7 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
     rows: [
       row(1, 65, 54, 81, "Threshold of visible damage"),
       row(2, 80, 66, 100, "Uplift of roof covering at eaves and corners"),
-      row(3, 88, 72, 105, "Broken windows or glass doors"),
+      { ...row(3, 88, 72, 105, "Broken windows or glass doors"), glass: true },
       row(4, 101, 84, 122, "Uplift of roof decking"),
       row(5, 103, 85, 125, "Failure of façade or parapet walls"),
       row(6, 103, 86, 125, "Covered walkways uplifted or collapsed"),
@@ -96,7 +98,7 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
     rows: [
       row(1, 71, 59, 86, "Threshold of visible damage"),
       row(2, 85, 69, 105, "Loss of roof covering (< 20%)"),
-      row(3, 92, 75, 114, "Broken skylights, clerestory or atrium glass"),
+      { ...row(3, 92, 75, 114, "Broken skylights, clerestory or atrium glass"), glass: true },
       row(4, 108, 92, 128, "Uplift of roof deck, loss of covering (> 20%) and rooftop units"),
       row(5, 111, 94, 131, "Wall cladding stripped from corners"),
       row(6, 128, 108, 150, "Uplift or collapse of roof structure"),
