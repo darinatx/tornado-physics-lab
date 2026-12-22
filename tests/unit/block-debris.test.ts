@@ -551,7 +551,7 @@ describe("Spec 22 — debris and typed buildings", () => {
         const a = rng() * 2 * Math.PI;
         b.shift = { x: 1.2 * Math.cos(a), z: 1.2 * Math.sin(a) };
         b.rev++;
-        f.slideBlock(b, null, 1);
+        f.shiftBuilding(b, null, 1);
         for (const p of out) {
           expect(insideBlock(b, p.pos)).toBe(false);
           if (p.pos.x !== was.get(p)!.x || p.pos.z !== was.get(p)!.z) pushed++;

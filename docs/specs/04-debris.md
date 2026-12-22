@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.7) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.8) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -205,6 +205,15 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   has passed it (behind the center, beyond 1.5·R_max), or the tornado is beyond
   `settleRangeRmax`·R_max; at most 400 bodies at once (past that the longest-resting sleepers
   retire). A sleeping body keeps only the houses it lies on or against as colliders.
+- **Nothing hangs where a house part was** *(v3.8, BL-080; typed buildings: Spec 22, BLDG-23)*: when a
+  house's roof section, wall, garage door, gable or upper floor goes, the sleeping bodies in contact
+  with it wake with their still time at zero (or they would be put back to sleep before they fell).
+  A body retired to the permanent field is noted under every roof section, wall and gable of a house
+  it is on or against (its box within 0.15 m; one lying on other debris over a roof counts as on that
+  roof, and a leaning tree by its stem), and goes back to the heavy world where it lies when one of
+  them fails, or if one failed in the lag while it was being retired. When the house shifts, the notes
+  of what it carries follow, and a retired body that leaned on it and stayed goes back to the heavy
+  world.
 - **Stepping:** Rapier's soft CCD reaches past how far each body can move in a step, spin
   included (as the detail zone's loose bodies); 8 solver iterations.
 - **Bookkeeping:** it is a piece like any other (mass ledger, rendering, pass-through checks);
@@ -752,6 +761,12 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   fails. The slab doesn't move: a
   carried piece moved onto it from the ground rises by its height, and one moved off its edge
   drops to the ground.
+- **DEB-49** *(v3.8)*: Nothing hangs where a house part was: a heavy body asleep on a house's roof falls
+  when the bay under it fails and sleeps on when another part does; one retired to the permanent field
+  on a roof, or leaning on a wall, goes back to the heavy world when that part fails, with its mass,
+  also after the house has shifted with it, and one clear of the house stays; and after a violent pass
+  over houses no heavy piece at rest is left in the air (its lowest point above 0.8 m with no standing
+  house part or other piece at it).
 
 ## Simplifications / out of scope
 
@@ -784,6 +799,10 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.8 (2026-12-22, Phase 13, BL-080): heavy debris no longer hangs in the air where a house's roof or
+  wall was (DEB-49): the heavy world left bodies asleep when the part under them went, and the
+  permanent field didn't know what its pieces lay on. The rule is Spec 22's for typed buildings.
+  Houses-only results change slightly. Approved.
 - v3.7 (2026-12-21, Phase 13 slice A): what a shifting house carried out of the permanent field was
   copied hidden, so it vanished with its mass (since v2.15); it now stays, and a piece stuck in the
   house's walls or roof moves with them (DEB-35). Found by BLDG-13's mass check. Approved.

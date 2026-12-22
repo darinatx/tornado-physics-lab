@@ -6,8 +6,9 @@ import { LAYOUT, TWO_STORY } from "../../config/buildings";
 import { IMPACT } from "../../config/impacts";
 import { HEAVY } from "../../config/debris";
 import type { Vec3 } from "../math/vec";
-import { faceTangent, floorLevel, lowerWall, panelBase } from "../damage/layout";
+import { faceTangent, floorLevel, lowerWall, panelBase, panelHeight } from "../damage/layout";
 import type { BlockBuilding } from "../blocks/types";
+import type { Part } from "../../config/buildings";
 import type { Building, SurfaceKind } from "../damage/types";
 
 /** Plane ids: 0–3 the wall faces (Spec 03 face numbers), 4 the ground, 5 back slope (+z), 6 front
@@ -453,6 +454,92 @@ export function surfaceAt(b: Building, plane: PlaneId, l: Vec3): Surface {
   const s = b.sections[si]!;
   if (b.bays[col]!.failed || s.deck) return open(4);
   return { kind: "roof", index: si, face: 4 };
+}
+
+/** A box is on or against a house part when it comes this close to it (m): a resting body's contact
+ *  gap, and the difference between a part's colliders and its plane (as a typed building's). */
+const PART_TOUCH = 0.15;
+/** Half a wall's thickness as drawn (m). */
+const WALL_HALF = 0.075;
+/** The roof bay a house's gable goes with (−1: this face has no gable). */
+const gableBay = (b: Building, face: number): number => (face === 0 ? b.nx - 1 : face === 2 ? 0 : -1);
+
+/**
+ * The parts of this house a resting box is on, against or through, standing or not (Spec 04 v3.8,
+ * DEB-49): "r": roof section, "w": wall panel, "d": a garage wall while its door is up, "g": gable.
+ * One higher over a roof lies on something that lies there, so it counts as on it too. `half`: the
+ * box's half extents along the house's axes. (Its upper floor and slab have their own rules.)
+ */
+export function housePartsTouched(b: Building, at: Vec3, half: Vec3): string[] {
+  const l = toLocal(b, at);
+  const hx = half.x + PART_TOUCH;
+  const hy = half.y + PART_TOUCH;
+  const hz = half.z + PART_TOUCH;
+  const oh = LAYOUT.overhang;
+  if (Math.abs(l.x) - hx > b.width / 2 + oh || Math.abs(l.z) - hz > b.depth / 2 + oh) return [];
+  const out: string[] = [];
+  const eave = eaveY(b);
+  // The eave's edge hangs below the eave by the overhang's fall.
+  if (l.y + hy >= eave - (oh * b.roofRise) / (b.depth / 2)) {
+    const colW = (b.width + 2 * oh) / b.nx;
+    const run = (b.depth / 2 + oh) / 2;
+    b.sections.forEach((s, i) => {
+      const x0 = s.col * colW - b.width / 2 - oh;
+      if (l.x + hx < x0 || l.x - hx > x0 + colW) return;
+      const z = s.slope * l.z;
+      const z0 = s.row ? 0 : run;
+      if (z + hz >= z0 && z - hz <= z0 + run) out.push(`r:${i}`);
+    });
+  }
+  b.panels.forEach((p, i) => {
+    const n = p.face === 0 ? l.x : p.face === 1 ? l.z : p.face === 2 ? -l.x : -l.z;
+    const end = p.face % 2 === 0;
+    const hn = end ? hx : hz;
+    const face = (end ? b.width : b.depth) / 2;
+    if (n - hn > face + WALL_HALF || n + hn < face - WALL_HALF) return;
+    const t = faceTangent(p.face);
+    if (Math.abs(t.x * l.x + t.z * l.z - p.u) > p.len / 2 + (end ? hz : hx)) return;
+    const y0 = IMPACT.slabTop + panelBase(b, p);
+    if (l.y + hy >= y0 && l.y - hy <= y0 + panelHeight(b, p)) {
+      out.push(`w:${i}`);
+      if (p.isGarage && b.garage) out.push(`d:${i}`);
+    }
+  });
+  if (l.y + hy >= eave && l.y - hy <= eave + b.roofRise)
+    for (const face of [0, 2]) if (Math.abs((face ? -1 : 1) * l.x - b.width / 2) <= hx + WALL_HALF) out.push(`g:${face}`);
+  return out;
+}
+
+/** The parts of a house (as `housePartsTouched`'s keys) that a failure takes. */
+export function failedHouseKeys(b: Building, part: Part, index: number): string[] {
+  switch (part) {
+    case "wallPanel": return [`w:${index}`, `d:${index}`, `g:${b.panels[index]!.face}`];
+    case "garage": return b.garage ? [`d:${b.garage.panel}`] : [];
+    case "roofDeck": return [`r:${index}`];
+    case "roofBay": {
+      const out = b.sections.flatMap((s, i) => (s.col === index ? [`r:${i}`] : []));
+      for (const f of [0, 2]) if (gableBay(b, f) === index) out.push(`g:${f}`);
+      return out;
+    }
+    case "sweep": return [ALL_HOUSE];
+    default: return [];
+  }
+}
+/** Every part of a house: its slab's sweep takes them all. */
+export const ALL_HOUSE = "*";
+
+/** Is this part (a key as above, "floor" or "slab") still there? The heavy world's colliders' rule. */
+export function housePartStands(b: Building, key: string): boolean {
+  if (key === "slab") return true;
+  if (b.sweep.failed) return false;
+  if (key === "floor") return !!b.floor && !b.floor.failed;
+  const i = Number(key.slice(2));
+  switch (key[0]) {
+    case "r": return !b.bays[b.sections[i]!.col]!.failed && !b.sections[i]!.deck;
+    case "w": return !b.panels[i]!.failed;
+    case "d": return !b.panels[i]!.failed && !!b.garage && !b.garage.failed;
+    default: return !b.bays[gableBay(b, i)]!.failed && !b.panels.some((p) => p.face === i && p.failed);
+  }
 }
 
 /** A box (centre, quaternion [x, y, z, w], half extents) overlaps the house's solid: no plane

@@ -100,7 +100,8 @@ export class LagShifts {
 }
 
 /**
- * Typed buildings' parts the engine hasn't seen fail yet (Spec 22 v1.3, BLDG-23): a body it retired
+ * Buildings' parts the engine hasn't seen fail yet (Spec 22 v1.3, BLDG-23; houses': Spec 04 v3.8,
+ * DEB-49; ids are unique across both): a body it retired
  * at rest on or against one, in a step before it learned of the failure, has nothing there any more.
  */
 export class LagBlocks {

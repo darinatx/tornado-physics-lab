@@ -19,7 +19,7 @@ import { collectRain, rainAt, wetFactor } from "./wet";
 import { turbulentStep } from "./langevin";
 import { IMPACT } from "../../config/impacts";
 import { CHIMNEY, CONDENSER, CONTENTS, DRYWALL_COLOR, FENCE, GUTTER, PARTITION_AREAL, VENEER } from "../../config/structure";
-import { clipEnvelope, clipSlab, dirToWorld, FLOOR_PLANE, hasEnvelope, insideLocal, lyingOnSlab, overFloor, overSlab, planesOf, pointToWorld, shiftCarries, shiftTo, slabHalf, surfaceAt, toLocal } from "../impact/envelope";
+import { ALL_HOUSE, clipEnvelope, clipSlab, dirToWorld, failedHouseKeys, housePartsTouched, FLOOR_PLANE, hasEnvelope, insideLocal, lyingOnSlab, overFloor, overSlab, planesOf, pointToWorld, shiftCarries, shiftTo, slabHalf, surfaceAt, toLocal } from "../impact/envelope";
 import type { EnvelopeHit, Extent, ImpactTargets, PlaneId, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
 import { arrives, bounce, floorUnder, halfExtentAlong, unbury } from "../impact/contact";
@@ -836,6 +836,7 @@ export class DebrisField {
     const H = lowerWall(b);
     const up: Vec3 = { x: 0, y: 1, z: 0 };
     this.releaseLodged(b, rec);
+    this.dropFromHouse(b, rec.part, rec.index, time);
     if (this.aloftOn && (rec.part === "wallPanel" || rec.part === "roofDeck" || rec.part === "roofBay")) this.releaseLight(b, rec, time);
 
     // Representative pieces (shingles, siding, glass, studs, chunks).
@@ -1404,6 +1405,7 @@ export class DebrisField {
         if (!p.hidden) {
           this.settle(p);
           this.restOnBlocks(p, targets);
+          this.restOnHouses(p, targets);
           this.restOnFloor(p, targets);
         }
         this.pieces[i] = null as unknown as Piece;
@@ -1581,8 +1583,9 @@ export class DebrisField {
 
   /** A component of a detailed house's stand-in is gone (Spec 10 v0.12): what was stuck in it
    *  falls free, as when a component house's part fails. */
-  releaseSurface(b: Building, part: FailureRecord["part"], index: number): void {
+  releaseSurface(b: Building, part: FailureRecord["part"], index: number, time = 0): void {
     this.releaseLodged(b, { part, index });
+    this.dropFromHouse(b, part, index, time);
   }
 
   /** A piece at rest on a two-story home's upper floor (Spec 22): it falls with the floor. */
@@ -1590,23 +1593,23 @@ export class DebrisField {
     for (const b of targets?.near(p.pos.x, p.pos.z) ?? []) if (b.floor && overFloor(b, p.pos)) return this.noteRoof(p, `${b.id}:floor`);
   }
   private dropFromFloor(b: Building, time: number): void {
-    this.dropFromRoof(`${b.id}:floor`, b as unknown as BlockBuilding, time);
+    this.dropFromRoof(`${b.id}:floor`, b, time);
   }
 
   /** A failed component lets the pieces stuck in it fall free. */
   private releaseLodged(b: Building, rec: Pick<FailureRecord, "part" | "index">): void {
     if (!this.lodged.size) return;
-    const keys: string[] = [];
-    const endFace = (col: number) => (col === 0 ? 2 : col === b.nx - 1 ? 0 : -1);
-    if (rec.part === "wallPanel") keys.push(`${b.id}:w:${rec.index}`, `${b.id}:g:${b.panels[rec.index]!.face}`);
-    else if (rec.part === "garage" && b.garage) keys.push(`${b.id}:w:${b.garage.panel}`);
-    else if (rec.part === "roofDeck") keys.push(`${b.id}:r:${rec.index}`);
-    else if (rec.part === "roofBay") {
-      b.sections.forEach((s, i) => s.col === rec.index && keys.push(`${b.id}:r:${i}`));
-      const f = endFace(rec.index);
-      if (f >= 0) keys.push(`${b.id}:g:${f}`);
-    } else if (rec.part === "sweep") for (const k of this.lodged.keys()) if (k.startsWith(`${b.id}:`)) keys.push(k);
-    this.releaseKeys(keys);
+    // (A piece stuck in a garage door is keyed by its wall.)
+    this.releaseKeys(this.houseKeys(b, rec.part, rec.index, this.lodged).map((k) => k.replace(/:d:(\d+)$/, ":w:$1")));
+  }
+  /** What a house's failure takes, as keys of `held` (every one of the house's, for its sweep). */
+  private houseKeys(b: Building, part: FailureRecord["part"], index: number, held: ReadonlyMap<string, unknown>): string[] {
+    const own = `${b.id}:`;
+    return failedHouseKeys(b, part, index).flatMap((k) => (k === ALL_HOUSE ? [...held.keys()].filter((q) => q.startsWith(own)) : [own + k]));
+  }
+  /** The heavy pieces the field holds on or against a house's failed part fall (Spec 04 v3.8, DEB-49). */
+  private dropFromHouse(b: Building, part: FailureRecord["part"], index: number, time: number): void {
+    if (this.onRoof.size) for (const k of this.houseKeys(b, part, index, this.onRoof)) this.dropFromRoof(k, b, time);
   }
 
   private releaseKeys(keys: readonly string[]): void {
@@ -1855,8 +1858,7 @@ export class DebrisField {
         if (keys.size) out.push({ b, keys: [...keys] });
         continue;
       }
-      const half = { x: halfExtentAlong(p, dirToWorld(b, { x: 1, y: 0, z: 0 })), y: supportHeight(p), z: halfExtentAlong(p, dirToWorld(b, { x: 0, y: 0, z: 1 })) };
-      const keys = blockPartsTouched(b, p.pos, half);
+      const keys = blockPartsTouched(b, p.pos, this.halfAlong(p, b));
       if (keys.length) out.push({ b, keys });
     }
     return out;
@@ -1865,6 +1867,27 @@ export class DebrisField {
   private restOnBlocks(p: Piece, targets?: ImpactTargets): void {
     if (!this.isHeavy(p)) return;
     for (const { b, keys } of this.blockParts(p, targets?.blocksNear?.(p.pos.x, p.pos.z) ?? [])) for (const k of keys) this.noteRoof(p, `${b.id}:${k}`);
+  }
+  /** The roof sections, walls and gables of houses a heavy piece is on or against, standing or not
+   *  (Spec 04 v3.8). A detailed house's are its stand-in's. */
+  houseParts(p: Piece, houses: readonly Building[]): { b: Building; keys: string[] }[] {
+    const out: { b: Building; keys: string[] }[] = [];
+    for (const site of houses) {
+      const b = site.detail && site.standIn ? site.standIn : site;
+      if (b.sweep.failed) continue;
+      const stem = p.tree ? stemProbes(p.pos, p.q, p.tree.stemLen) : null;
+      const keys = stem ? [...new Set(stem.flatMap((q) => housePartsTouched(b, q, STEM_REACH)))] : housePartsTouched(b, p.pos, this.halfAlong(p, b));
+      if (keys.length) out.push({ b, keys });
+    }
+    return out;
+  }
+  private restOnHouses(p: Piece, targets?: ImpactTargets): void {
+    if (!this.isHeavy(p)) return;
+    for (const { b, keys } of this.houseParts(p, targets?.near(p.pos.x, p.pos.z) ?? [])) for (const k of keys) this.noteRoof(p, `${b.id}:${k}`);
+  }
+  /** A resting piece's half extents along a building's axes. */
+  private halfAlong(p: Piece, b: Building | BlockBuilding): Vec3 {
+    return { x: halfExtentAlong(p, dirToWorld(b, { x: 1, y: 0, z: 0 })), y: supportHeight(p), z: halfExtentAlong(p, dirToWorld(b, { x: 0, y: 0, z: 1 })) };
   }
   private noteRoof(p: Piece, key: string): void {
     const e = { p, x: p.pos.x, z: p.pos.z };
@@ -1879,7 +1902,7 @@ export class DebrisField {
     }
   }
   /** A part is gone: what rested on it or leaned against it falls. */
-  private dropFromRoof(key: string, b: BlockBuilding, time: number): void {
+  private dropFromRoof(key: string, b: { id: number }, time: number): void {
     const list = this.onRoof.get(key);
     if (!list) return;
     this.onRoof.delete(key);
@@ -2030,10 +2053,10 @@ export class DebrisField {
     }
   }
 
-  /** A mobile home slid off its piers, from `prev` (Spec 22 v1.7): it carries what lies on it and
-   *  pushes what is in its way (`carryShift`); a heavy body that leaned on it and stayed goes back
-   *  to the heavy world. */
-  slideBlock(b: BlockBuilding, prev: { x: number; z: number } | null, time: number): void {
+  /** A mobile home slid off its piers (Spec 22 v1.7), or a house shifted off its foundation (Spec 04
+   *  v3.8), from `prev`: it carries what lies on it and pushes what is in its way (`carryShift`); a
+   *  heavy body that leaned on it and stayed goes back to the heavy world. */
+  shiftBuilding(b: Building | BlockBuilding, prev: { x: number; z: number } | null, time: number): void {
     const own = `${b.id}:`;
     const moved = this.carryShift(b, prev);
     for (const key of [...this.onRoof.keys()]) {

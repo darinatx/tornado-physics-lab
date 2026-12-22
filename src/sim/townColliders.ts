@@ -116,10 +116,12 @@ const FRICTION = 0.6;
 
 /**
  * Build the static colliders for one house: its slab always; walls, roof and gables while it is
- * on the component model and not swept. Returns them, to remove on the next change.
+ * on the component model and not swept. Returns them, to remove on the next change. `parts`: the
+ * house part each one is (`housePartStands`'s keys), so what lies on one can fall when it goes.
  */
-export function buildTownColliders(world: RAPIER.World, b: Building, planes?: Map<number, number>): RAPIER.Collider[] {
+export function buildTownColliders(world: RAPIER.World, b: Building, planes?: Map<number, number>, parts?: Map<number, string>): RAPIER.Collider[] {
   const out: RAPIER.Collider[] = [];
+  let part = "slab";
   const S = IMPACT.slabTop;
   // Each collider's envelope plane (Spec 10 envelope: 0–3 wall faces, 5/6 roof slopes; none for
   // the slab), so a hit on it can be turned into an impact on the right component.
@@ -127,6 +129,7 @@ export function buildTownColliders(world: RAPIER.World, b: Building, planes?: Ma
     const col = world.createCollider(desc.setFriction(FRICTION).setCollisionGroups(FIXED_GROUPS));
     out.push(col);
     if (plane >= 0) planes?.set(col.handle, plane);
+    parts?.set(col.handle, part);
   };
   const box = (lx: number, ly: number, lz: number, hx: number, hy: number, hz: number, q: Q, shifted = true, plane = -1) => {
     if (hx <= 0.01 || hy <= 0.01) return;
@@ -144,6 +147,7 @@ export function buildTownColliders(world: RAPIER.World, b: Building, planes?: Ma
   // A two-story home's upper floor (Spec 22): no component of its own to hit, like the slab, but
   // it goes with the house if that shifts.
   const floorMid = S + TWO_STORY.storyHeight - TWO_STORY.floorDepth / 2;
+  part = "floor";
   if (floorUp) box(0, floorMid, 0, (b.width - WALL_T) / 2 - 0.02, TWO_STORY.floorDepth / 2, (b.depth - WALL_T) / 2 - 0.02, yawQ(b.yaw));
   b.panels.forEach((panel, i) => {
     if (panel.failed && !(panel.ground && floorUp)) return;
@@ -151,8 +155,10 @@ export function buildTownColliders(world: RAPIER.World, b: Building, planes?: Ma
     const q = yawQ(b.yaw + Math.atan2(-t.z, t.x));
     const c = panelCenter(b, panel, 0);
     // The floor's rim, over a ground wall standing or gone.
+    part = "floor";
     if (panel.ground && floorUp) box(c.x, floorMid, c.z, panel.len / 2, TWO_STORY.floorDepth / 2, WALL_T / 2, q, true, panel.face);
     if (panel.failed) return;
+    part = panel.isGarage && b.garage && !b.garage.failed ? `d:${i}` : `w:${i}`;
     const base = S + panelBase(b, panel);
     const top = panelHeight(b, panel);
     // Pieces of the panel around an opening (u along the face, h above the slab), as boxes.
@@ -163,25 +169,26 @@ export function buildTownColliders(world: RAPIER.World, b: Building, planes?: Ma
       const gw = Math.min(LAYOUT.garageWidth, panel.len * 0.9);
       holes.push({ u0: -gw / 2, u1: gw / 2, h0: 0, h1: LAYOUT.garageHeight });
     }
-    const part = (u0: number, u1: number, h0: number, h1: number) => {
+    const piece = (u0: number, u1: number, h0: number, h1: number) => {
       const uc = (u0 + u1) / 2;
       const hc = (h0 + h1) / 2;
       box(c.x + t.x * uc, base + hc, c.z + t.z * uc, (u1 - u0) / 2, (h1 - h0) / 2, WALL_T / 2, q, true, panel.face);
     };
     const L = panel.len / 2;
-    if (!holes.length) part(-L, L, 0, top);
+    if (!holes.length) piece(-L, L, 0, top);
     else {
       const o = holes[0]!;
-      part(-L, o.u0, 0, top); // left of the opening
-      part(o.u1, L, 0, top); // right of it
-      part(o.u0, o.u1, 0, o.h0); // below
-      part(o.u0, o.u1, o.h1, top); // above
+      piece(-L, o.u0, 0, top); // left of the opening
+      piece(o.u1, L, 0, top); // right of it
+      piece(o.u0, o.u1, 0, o.h0); // below
+      piece(o.u0, o.u1, o.h1, top); // above
     }
   });
 
   // Roof sections on standing bays, as drawn.
-  for (const s of b.sections) {
+  for (const [i, s] of b.sections.entries()) {
     if (b.bays[s.col]!.failed || s.deck) continue;
+    part = `r:${i}`;
     const g = sectionGeometry(b, b.nx, s);
     box(g.center.x, S + g.center.y, g.center.z, g.width / 2, 0.075, g.length / 2, mul(yawQ(b.yaw), pitchQ(g.pitch)), true, s.slope === 1 ? 5 : 6);
   }
@@ -189,6 +196,7 @@ export function buildTownColliders(world: RAPIER.World, b: Building, planes?: Ma
   // Gables: on their end wall, with the end bay (as drawn).
   for (const [face, col] of [[0, b.nx - 1], [2, 0]] as const) {
     if (b.bays[col]!.failed || b.panels.some((p) => p.face === face && p.failed)) continue;
+    part = `g:${face}`;
     const x = (face === 0 ? 1 : -1) * (b.width / 2);
     const pts: number[] = [];
     for (const dx of [-WALL_T / 2, WALL_T / 2])

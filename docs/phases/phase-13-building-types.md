@@ -25,8 +25,12 @@ down in rows, and parked vehicles slide, tip and fly.
 - **Phase 12 validation:** continues in its own worktree, on the signed-off Phase 12 code, while
   this phase changes `src/core/damage`, `src/config/buildings.ts`, `src/sim/city.ts` and
   `src/render`.
-
-Vehicles are parked only, no traffic (Claude's default; not yet put to the user).
+- **Vehicles:** parked only, no traffic (2026-12-22).
+- **Mobile home park:** it stays on the south edge, beside the metal buildings (blocks 3–4, 20–21), where
+  the default EF4 crosses it (2026-12-22).
+- **Weak tornadoes** (2026-12-22): EF0–EF2 stay at full strength longer by default, so they start outside
+  the town and cross it (Spec 07 v1.29, decision 7).
+- **BL-080** (2026-12-22): fix.
 
 ## Specs touched
 
@@ -42,6 +46,8 @@ Vehicles are parked only, no traffic (Claude's default; not yet put to the user)
 - [06 — Rendering](../specs/06-rendering.md) v1.40 (REND-34, REND-35),
   [15 — Trees](../specs/15-trees.md) v1.12, [17 — Terrain](../specs/17-terrain.md) v1.7 (TERR-29),
   [19 — Ground tracks](../specs/19-ground-tracks.md) v1.5 (TERR-30): streets and pavement
+- [04 — Debris](../specs/04-debris.md) v3.8 (DEB-49), [07 — Instruments](../specs/07-instruments.md) v1.29
+  (INST-24): the user's decisions after slice B
 - To come with the slices that need them: 04 (their debris), 06 (drawing), 07 (town control,
   inspector), 08 (mirror), 10 (hits on flat-roofed blocks), 13 (lab), 16 (more than one damage
   indicator), 17 (pavement, displacement height)
@@ -106,9 +112,8 @@ preliminary gate.
    park: about 100 homes along narrow lanes. Seven apartment complexes stand around the town; the school (two
    classroom wings and a gym) is north-east of the middle; one church stands north-west, one far north-east.
    About one house in five has two stories.
-2. **EF2 through the park:** Tornado strength **EF2 · Cone tornado**; under Advanced physics set **Full-strength
-   time** to 240 s (with the preset's 120 s it is still forming when it reaches the park); **Restart tornado**,
-   then **Spawn tornado**, and fly to the park. It arrives about a minute in. Skirting and roof edges go first.
+2. **EF2 through the park:** Tornado strength **EF2 · Cone tornado**, then **Spawn tornado**, and fly to the
+   park. It arrives about a minute in. Skirting and roof edges go first.
    Units slide off their piers, then roll; a rolled unit lands, breaks open and leaves its floor or
    undercarriage. Homes farther from the track keep their roofs and lose only skirting.
 3. **EF4 over the school:** **EF4 · Violent wedge**, the default. Its strongest winds cross the park at about 1½
@@ -290,6 +295,23 @@ in 75 million checked moves, tree trunks included, and the released mass balance
 the north apartments and two-story homes on both sides of its track. The demo's own EF4 track, run without the
 drawing, takes both school wings and the gym to DOD 9; the EF2 leaves the park's homes at every stage from
 untouched to wrecked.
+
+**After the demo** (the user's decisions, 2026-12-22):
+- *Weak tornadoes start outside the town.* EF0–EF2 stay at full strength for 420, 310 and 240 s (60, 90 and
+  120 before), the least that puts their start outside at every Direction and brings them to the town's edge
+  at full strength. Watched in the app: an EF1 had damaged 23 buildings at 66 s; an EF0 none at 40 s, still
+  outside, and 97 at 166 s. The EF2 was only checked by its test.
+- *BL-080, debris left hanging over destroyed houses,* is fixed for houses as slice A fixed it for typed
+  buildings (Spec 04 v3.8). Three violent passes over 220 m of the houses-only town left 3, 5 and 4 roof
+  sections about 3 m up; now none. Two faults: the permanent field didn't know what its heavy pieces lay on,
+  and a piece the wind pinned to a wall was put back to sleep the step the wall went.
+  In the app, the violent EF4 over the houses-only town left nothing hanging in the two views taken along its path.
+- *Checks:* 636 unit tests. Pass-through, seeds 1–12, 20 s: 7 pieces crossed with the fix against 5 without,
+  each of the 7 at a house shifted off its foundation (BL-032), none of them a piece the fix handed back.
+- *Cost,* `bench:ab` against 33ff523 (2 interleaved runs, a busy machine: load 3.4–6.0): ef4-town 9.56 vs
+  9.17 ms/step (+4%; heavy pieces +8%), detail-core 22.49 vs 24.46 (−8%, noise). Both fingerprints change, as
+  expected; the saved baseline stays, since no slowdown needed accepting. Over budget as before the change:
+  ef4-town's sim (5.71 of 4 ms), detail-core's sim (4.65 of 4) and detail zone (15.65 of 4).
 
 **Known limits.** BLDG-09's furthest rows: single-wide DOD 4 9% late, school DOD 3 (glass) 13% late (in passes
 without debris), church DOD 3 8% and apartments DOD 5 8% early; all inside their bounds. Apartments' DOD 7 has

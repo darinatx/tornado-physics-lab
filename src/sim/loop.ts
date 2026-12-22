@@ -45,7 +45,7 @@ import type { TreeRoute } from "./treeDebris";
 import type { HeavyResult, HeavyTake } from "./heavyEngine";
 import type { Piece } from "../core/debris/piece";
 import type { HandOff, OpenedBox, TownHit } from "./structureWorld";
-import { surfaceAt, toLocal } from "../core/impact/envelope";
+import { failedHouseKeys, surfaceAt, toLocal } from "../core/impact/envelope";
 import type { PlaneId } from "../core/impact/envelope";
 import { resolveImpact } from "../core/impact/impact";
 import { townState } from "./townColliders";
@@ -319,8 +319,9 @@ export function createSim(
           const on = st === HEAVY_STATE.retired ? (lagSweeps.catches(p.pos, r.n) ?? floorsDown.catches(p.pos, r.n)) : null;
           if (on) debris.retake(p, on, curr.time);
           else if (st === HEAVY_STATE.retired && lagBlocks.size) {
-            // Or on a typed building's part that has failed since (Spec 22 v1.3).
-            const gone = debris.blockParts(p, world.blocksNear?.(p.pos.x, p.pos.z) ?? []).find((q) => lagBlocks.catches(q.b.id, q.keys, r.n));
+            // Or on a part of a typed building or a house that has failed since (Spec 22 v1.3, Spec 04 v3.8).
+            const parts = [...debris.blockParts(p, world.blocksNear?.(p.pos.x, p.pos.z) ?? []), ...debris.houseParts(p, world.near(p.pos.x, p.pos.z))];
+            const gone = parts.find((q) => lagBlocks.catches(q.b.id, q.keys, r.n));
             if (gone) debris.retake(p, gone.b, curr.time);
           }
         }
@@ -802,12 +803,13 @@ export function createSim(
       debris.beginSpawns();
       world.update(dt * DAMAGE_STEP_INTERVAL, pre.tornado, pre.terrain, pre.time, (b, rec) => {
         if (heavy && rec.part === "floor") floorsDown.sent(b, heavyN);
+        if (heavy) for (const key of failedHouseKeys(b, rec.part, rec.index)) lagBlocks.sent(b.id, key, heavyN);
         debris.spawnFrom(b, rec);
       }, (b, rec) => {
         const key = heavy && failedPartKey(b, rec.part, rec.index);
         if (key) lagBlocks.sent(b.id, key, heavyN);
         if (rec.part === "slide") {
-          debris.slideBlock(b, null, rec.time);
+          debris.shiftBuilding(b, null, rec.time);
           if (heavy) {
             lagShifts.sent(b, null, heavyN);
             for (const p of heavyPieces.values()) lagShifts.carry(p, heavyN - 1);
@@ -822,7 +824,7 @@ export function createSim(
         const was = shiftSeen[i] ?? null;
         if (b.detail || ((b.shift?.x ?? 0) === (was?.x ?? 0) && (b.shift?.z ?? 0) === (was?.z ?? 0))) return;
         shiftSeen[i] = b.shift ? { ...b.shift } : null;
-        debris.carryShift(b, was);
+        debris.shiftBuilding(b, was, pre.time);
         if (heavy) {
           lagShifts.sent(b, was, heavyN);
           for (const p of heavyPieces.values()) lagShifts.carry(p, heavyN - 1);
@@ -844,7 +846,10 @@ export function createSim(
       const cutoff = detailN - maxLead - 1;
       standIns.advance(cutoff);
       // Pieces lodged in a detailed house's surfaces that are now gone fall free (Spec 10 v0.12).
-      for (const [c, part, index] of standIns.gone) debris.releaseSurface(c, part, index);
+      for (const [c, part, index] of standIns.gone) {
+        debris.releaseSurface(c, part, index, pre.time);
+        if (heavy) for (const key of failedHouseKeys(c, part, index)) lagBlocks.sent(c.id, key, heavyN);
+      }
       // Detail pieces' hits on the houses around the zone, at the same cutoff (Spec 10 slice B).
       let k = 0;
       while (k < townHits.length && townHits[k]!.n <= cutoff) k++;

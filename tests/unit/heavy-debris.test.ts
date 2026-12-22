@@ -2,13 +2,18 @@ import { describe, expect, test } from "vitest";
 import { HEAVY, sheet } from "../../src/config/debris";
 import { IMPACT } from "../../src/config/impacts";
 import { MS_PER_MPH } from "../../src/config/units";
-import type { Building } from "../../src/core/damage/types";
+import type { Building, FailureRecord } from "../../src/core/damage/types";
 import { DebrisField } from "../../src/core/debris/field";
-import { overSlab } from "../../src/core/impact/envelope";
+import { failedHouseKeys, housePartsTouched, housePartStands, overSlab, pointToWorld, toLocal } from "../../src/core/impact/envelope";
+import { faceTangent } from "../../src/core/damage/layout";
+import { buildTownColliders } from "../../src/sim/townColliders";
+import { supportHeight } from "../../src/core/debris/piece";
 import type { Piece } from "../../src/core/debris/piece";
 import type { Vec3 } from "../../src/core/math/vec";
 import type { TornadoState } from "../../src/core/wind/types";
 import { HeavyDebris } from "../../src/sim/heavyDebris";
+import { createSim } from "../../src/sim/loop";
+import { initRapier } from "../../src/sim/structureWorld";
 import { exactHouse } from "../houseHelpers";
 import { LAYOUT } from "../../src/config/buildings";
 import { PassThroughMonitor } from "../../src/sim/passThrough";
@@ -751,6 +756,158 @@ describe("Spec 04 v2.14 — a house that shifts carries what lies on it", () => 
     expect(beside.pos.x - before[1]!.x).toBeGreaterThan(1.4); // pushed ahead
     expect(beside.pos.x).toBeGreaterThan(hx + 2); // outside the moved wall
     expect(Math.hypot(clear.pos.x - before[2]!.x, clear.pos.z - before[2]!.z)).toBeLessThan(0.01);
+    h.dispose();
+  });
+});
+
+describe("Spec 04 v3.8 — nothing hangs where a house part was", () => {
+  const NONE = { time: 0, load: 3000, capacity: 1000, mph: 150, sign: -1, wind: { x: 0, y: 0, z: 0 } } as const;
+  const GONE: FailureRecord = { ...NONE, part: "roofBay", index: 0 };
+  /** The house's roof bay over its middle. */
+  const midBay = (b: Building) => Math.floor(b.nx / 2);
+
+  test("DEB-49: a heavy body asleep on a roof falls when the bay under it fails, and sleeps on when another part does", () => {
+    const house = exactHouse();
+    const h = new HeavyDebris([house], () => [house], DT);
+    const bay = midBay(house);
+    const w = (house.width + 2 * LAYOUT.overhang) / house.nx;
+    const p = panel((bay + 0.5) * w - (house.width + 2 * LAYOUT.overhang) / 2, 6, 1.5);
+    p.def = sheet("Roof section", w * 0.6, 1.2, 0.15, 60);
+    h.take(p, NOBODY, 0);
+    let t = run(h, air(0), 4);
+    expect(p.resting).toBe(true);
+    const y0 = p.pos.y;
+    expect(y0).toBeGreaterThan(IMPACT.slabTop + house.wallHeight);
+    // An end wall: nothing the body touches.
+    house.panels.find((q) => q.face === 2)!.failed = GONE;
+    house.rev++;
+    for (let i = 0; i < 60; i++) h.step(air(0), "open", (t += DT));
+    expect(p.pos.y).toBeCloseTo(y0, 3);
+    expect(p.resting).toBe(true);
+    house.bays[bay]!.failed = GONE;
+    house.rev++;
+    for (let i = 0; i < 300; i++) h.step(air(0), "open", (t += DT));
+    expect(p.pos.y).toBeLessThan(y0 - 1.5);
+    h.dispose();
+  });
+
+  test("DEB-49: a heavy body asleep where the wind pins it to a wall falls when that wall goes", () => {
+    const house = exactHouse();
+    const h = new HeavyDebris([house], () => [house], DT);
+    // On its edge on the slab's lip, against the upwind end wall: friction alone wouldn't hold it there.
+    const wall = house.panels.findIndex((q) => q.face === 2);
+    const p = panel(-house.width / 2 - 0.2, 1, house.panels[wall]!.u * faceTangent(2).z);
+    p.def = sheet("Wall panel", 1.5, 1.5, 0.15, 60);
+    p.q = UPRIGHT_X;
+    h.take(p, NOBODY, 0);
+    let t = run(h, air(40), 4);
+    expect(p.resting).toBe(true);
+    const y0 = p.pos.y;
+    expect(y0).toBeGreaterThan(0.6); // standing
+    house.panels[wall]!.failed = GONE;
+    house.rev++;
+    for (let i = 0; i < 180; i++) h.step(air(40), "open", (t += DT));
+    expect(Math.hypot(p.pos.x + house.width / 2 + 0.2, p.pos.y - y0)).toBeGreaterThan(0.4);
+    h.dispose();
+  });
+
+  test("DEB-49: a retired body on a roof or against a wall goes back to the heavy world when that part fails, also after a shift; one clear of the house stays", () => {
+    for (const shifted of [false, true]) {
+      const house = { ...exactHouse(), shift: null as { x: number; z: number } | null };
+      const targets = { near: () => [house] };
+      const field = new DebrisField(1);
+      const taken: Piece[] = [];
+      field.heavy = { take: (p) => void taken.push(p) };
+      const bay = midBay(house);
+      const w = (house.width + 2 * LAYOUT.overhang) / house.nx;
+      const x = (bay + 0.5) * w - (house.width + 2 * LAYOUT.overhang) / 2;
+      const z = house.depth / 4;
+      const roofY = IMPACT.slabTop + house.wallHeight + house.roofRise * (1 - z / (house.depth / 2));
+      const roofed = panel(x, roofY + 0.15, z);
+      roofed.def = sheet("Roof section", 1, 1, 0.15, 60);
+      const wall = house.panels.findIndex((q) => q.face === 0 && !q.isGarage);
+      const lean = panel(house.width / 2 + 0.2, 1.4, house.panels[wall]!.u * faceTangent(0).z);
+      lean.q = UPRIGHT_X;
+      lean.def = sheet("Wall panel", 1, 1, 0.15, 60);
+      const clear = panel(house.width / 2 + 8, 0.1, 0);
+      for (const p of [roofed, lean, clear]) {
+        Object.assign(p, { rigid: false, resting: true, settleNow: true });
+        field.pieces.push(p);
+      }
+      field.step(DT * 2, air(0, 0, true), "open", false, 1, Infinity, targets);
+      expect(field.settled.filter((p) => !p.hidden).length).toBe(3);
+      const seen = () => [...field.pieces, ...field.settled].filter((p) => !p.hidden);
+      if (shifted) {
+        house.shift = { x: 1.5, z: 0 };
+        field.shiftBuilding(house, null, 1);
+      }
+      const mine = () => taken.filter((p) => p.def === roofed.def || p.def === lean.def);
+      // A part they don't touch changes nothing.
+      const other = house.panels.findIndex((q) => q.face === 2);
+      house.panels[other]!.failed = GONE;
+      field.spawnFrom(house, { ...NONE, part: "wallPanel", index: other });
+      expect(mine()).toEqual([]);
+      house.bays[bay]!.failed = GONE;
+      field.spawnFrom(house, { ...NONE, part: "roofBay", index: bay });
+      expect(mine().map((p) => p.def)).toEqual([roofed.def]);
+      expect(mine()[0]!.pos.x).toBeCloseTo(x + (shifted ? 1.5 : 0), 9);
+      expect(mine()[0]!.rigid).toBe(true);
+      house.panels[wall]!.failed = GONE;
+      field.spawnFrom(house, { ...NONE, part: "wallPanel", index: wall });
+      expect(mine().map((p) => p.def)).toEqual([roofed.def, lean.def]);
+      for (const d of [roofed.def, lean.def]) expect(seen().filter((p) => p.def === d).length).toBe(1);
+      expect(clear.hidden).toBeFalsy();
+    }
+  });
+
+  test("DEB-49: after a violent pass over houses no heavy piece at rest is left in the air", async () => {
+    await initRapier();
+    // (Before v3.8 a roof section hung 3 m up here; at 220 m and 45 s, 3–5 in each of seeds 1–3.)
+    const sim = createSim({ town: "houses", trees: false, area: { x: 0, z: 0, radius: 130 }, start: { x: -240, z: 0 } }, 1, { vPeak: 80, rMax: 150, heading: 0, translationSpeed: 15, tUp: 0.5, tMature: 900 });
+    while (sim.time < 32) sim.advance(0.2);
+    const heavy = [...sim.debris.settled, ...sim.debris.pieces.filter((p) => p.resting)].filter((p) => !p.hidden && p.represents === 1 && p.def.mass >= 20);
+    expect(heavy.length).toBeGreaterThan(800);
+    const low = (p: Piece) => p.pos.y - supportHeight(p);
+    const span = (p: Piece) => Math.max(...p.def.dims);
+    const atHouse = (p: Piece) =>
+      sim.world.near(p.pos.x, p.pos.z).some((b) => {
+        const l = toLocal(b, p.pos);
+        const r = span(p) / 2 + 0.3;
+        return !b.sweep.failed && Math.abs(l.x) < b.width / 2 + r && Math.abs(l.z) < b.depth / 2 + r && (b.bays.some((x) => !x.failed) || b.panels.some((x) => !x.failed));
+      });
+    const onPiece = (p: Piece) => heavy.some((q) => q !== p && Math.hypot(q.pos.x - p.pos.x, q.pos.z - p.pos.z) < (span(q) + span(p)) / 2 && q.pos.y + supportHeight(q) > low(p) - 0.4 && low(q) < low(p));
+    const hanging = heavy.filter((p) => low(p) > 0.8 && !atHouse(p) && !onPiece(p));
+    expect(hanging.map((p) => `${p.kind} ${low(p).toFixed(1)} m`)).toEqual([]);
+    sim.dispose();
+  }, 120000);
+
+  test("DEB-49: a house's part keys: what a box touches, what a failure takes, and what the heavy world's colliders are, agree", () => {
+    const house = exactHouse();
+    const small = { x: 0.2, y: 0.2, z: 0.2 };
+    house.panels.forEach((q, i) => {
+      const n = [[1, 0], [0, 1], [-1, 0], [0, -1]][q.face]!;
+      const t = faceTangent(q.face);
+      const half = q.face % 2 ? house.depth / 2 : house.width / 2;
+      const at = pointToWorld(house, { x: n[0]! * (half + 0.3) + t.x * q.u, y: 1.5, z: n[1]! * (half + 0.3) + t.z * q.u });
+      expect(housePartsTouched(house, at, small)).toContain(`w:${i}`);
+      expect(failedHouseKeys(house, "wallPanel", i)).toContain(`w:${i}`);
+    });
+    house.sections.forEach((s, i) => {
+      expect(failedHouseKeys(house, "roofDeck", i)).toEqual([`r:${i}`]);
+      expect(failedHouseKeys(house, "roofBay", s.col)).toContain(`r:${i}`);
+    });
+    expect(housePartsTouched(house, pointToWorld(house, { x: house.width / 2 + 5, y: 1, z: 0 }), small)).toEqual([]);
+    // Low inside, clear of the walls: on the slab, not on a part.
+    expect(housePartsTouched(house, pointToWorld(house, { x: 0, y: 0.4, z: 0 }), small)).toEqual([]);
+    const h = new HeavyDebris([house], () => [house], DT);
+    const keys = new Set<string>();
+    const parts = new Map<number, string>();
+    buildTownColliders(h.world, house, undefined, parts);
+    for (const k of parts.values()) keys.add(k);
+    for (const k of keys) expect(housePartStands(house, k), k).toBe(true);
+    for (let i = 0; i < house.sections.length; i++) expect(keys.has(`r:${i}`)).toBe(true);
+    house.bays[0]!.failed = GONE;
+    for (const k of failedHouseKeys(house, "roofBay", 0)) expect(housePartStands(house, k), k).toBe(false);
     h.dispose();
   });
 });

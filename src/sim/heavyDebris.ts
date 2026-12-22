@@ -15,7 +15,7 @@ import type { HeavySink } from "../core/debris/field";
 import type { Piece } from "../core/debris/piece";
 import type { Vec3 } from "../core/math/vec";
 import { rigidAero } from "../core/structure/aero";
-import { insideLocal, lyingOnSlab, overSlab, shiftTo, toLocal } from "../core/impact/envelope";
+import { housePartStands, insideLocal, lyingOnSlab, overSlab, shiftTo, toLocal } from "../core/impact/envelope";
 import { IMPACT } from "../config/impacts";
 import { CONTENTS } from "../config/structure";
 import { arrives } from "../core/impact/contact";
@@ -133,8 +133,8 @@ interface BuiltHouse {
   colliders: RAPIER.Collider[];
   /** Its shift off the foundation when built (the building's own changes in place). */
   shift: { x: number; z: number } | null;
-  /** With a two-story home's upper floor (Spec 22). */
-  floor: boolean;
+  /** The house part each collider is, by its handle (Spec 04 v3.8). */
+  parts: Map<number, string>;
 }
 
 export class HeavyDebris implements HeavySink {
@@ -392,9 +392,12 @@ export class HeavyDebris implements HeavySink {
       const dz = had ? (b.shift?.z ?? 0) - (had.shift?.z ?? 0) : 0;
       const shifted = dx !== 0 || dz !== 0;
       const carried = shifted ? this.against(had!.colliders) : null;
-      // What lay on a two-story home's upper floor falls with it (Spec 22).
-      if (had?.floor && b.floor?.failed)
-        for (const h of this.against(had.colliders)) {
+      // What lay on or against a part that is gone falls with it (Spec 04 v3.8, DEB-49; an upper
+      // floor, Spec 22): still from here on, not since before, or it would be put back to sleep
+      // before it fell.
+      const lost = had ? had.colliders.filter((c) => !housePartStands(b, had.parts.get(c.handle)!)) : [];
+      if (lost.length)
+        for (const h of this.against(lost)) {
           h.body.wakeUp();
           h.asleepSince = null;
           h.stillSince = null;
@@ -403,13 +406,14 @@ export class HeavyDebris implements HeavySink {
         }
       if (had) this.removeHouse(had);
       const planes = new Map<number, number>();
-      const colliders = buildTownColliders(this.world, b, planes);
+      const parts = new Map<number, string>();
+      const colliders = buildTownColliders(this.world, b, planes, parts);
       for (const c of colliders) {
         this.houseOf.set(c.handle, i);
         c.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
       }
       for (const [k, v] of planes) this.planeOf.set(k, v);
-      this.built.set(i, { rev: b.rev, from: b, colliders, floor: !!b.floor && !b.floor.failed, shift: b.shift ? { x: b.shift.x, z: b.shift.z } : null });
+      this.built.set(i, { rev: b.rev, from: b, colliders, parts, shift: b.shift ? { x: b.shift.x, z: b.shift.z } : null });
       if (carried) {
         // And what its walls and roof swept over in moving (inside it now and not before, or
         // the other way) or now run into: pushed ahead of them.
