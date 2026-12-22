@@ -9,9 +9,7 @@ import type { Missile } from "../../src/core/impact/impact";
 import { createSim } from "../../src/sim/loop";
 import { createRng } from "../../src/sim/rng";
 import { exactHouse } from "../houseHelpers";
-import { IMPACT } from "../../src/config/impacts";
-import { overSlab } from "../../src/core/impact/envelope";
-import { supportHeight } from "../../src/core/debris/piece";
+import { insideSlab } from "../harness/slab";
 
 const twoByFour = (mass: number): Missile => ({ label: "2×4", family: "rod", mass, dims: DEBRIS_KINDS.stud.dims });
 
@@ -64,11 +62,9 @@ describe("validation — debris impacts", () => {
     expect(sim.snapshot.debris.impacts).toBeGreaterThan(0);
     // Lumber lodges in walls (most of it falls out again when its wall comes down).
     expect(sim.snapshot.debris.lodgedTotal).toBeGreaterThan(0);
-    // Nothing left inside a slab.
-    const buried = [...sim.debris.pieces, ...sim.debris.settled.filter((p) => !p.hidden)].filter(
-      (p) => !p.lodgedIn && p.pos.y - supportHeight(p) < IMPACT.slabTop - 0.02 && sim.world.near(p.pos.x, p.pos.z).some((b) => overSlab(b, p.pos)),
-    );
-    expect(buried.length).toBe(0);
+    // Nothing left inside a slab (trees and tops read along their stems).
+    const buried = [...sim.debris.pieces, ...sim.debris.settled.filter((p) => !p.hidden)].filter((p) => !p.lodgedIn && insideSlab(p, (x, z) => sim.world.near(x, z)));
+    expect(buried.map((p) => p.def.label)).toEqual([]);
     const d = sim.debris;
     const onMap = [...d.settled.filter((p) => !p.hidden), ...d.pieces].reduce((a, p) => a + p.def.mass * p.represents, 0);
     // Spec 04 v3.1: lofted = aloft + returned (now on the map) + off the map aloft + untracked
