@@ -88,12 +88,16 @@ export const TRACK = {
   /** Mowed lawn pushed over (m/s at 2 m). Decision: short, stiff turf low in the surface layer;
    *  no data; above crop lodging. */
   lawnFlatten: 35,
-  /** Scour onset u_s (m/s at 2 m): no EF2 scouring, onset within EF3 (51–62 m/s at 2 m). */
-  scourOnset: 50,
+  /** Scour onset u_s (m/s at 2 m): where the wind starts to take soil and torn plants. Calibrated
+   *  with the dose thresholds, suction vortices on (Spec 19 v1.6, TERR-19; scripts/calibrate-scour.ts):
+   *  the highest onset at which no preset scours less for moving slower. */
+  scourOnset: 40,
   /** Debris weight k_d (m²/kg) on the scour rate; set by TERR-19 calibration. */
   debrisWeight: 2,
-  /** Dose thresholds (s of scour-rate time) for thinned, stripped, bare soil; TERR-19 calibration. */
-  dose: { thinned: 0.5, stripped: 1.5, bare: 8 },
+  /** Dose thresholds (s of scour-rate time) for thinned, stripped, bare soil; TERR-19 calibration
+   *  (v1.6): thinned lies past the EF2's largest dose (4.4) for the weakest soil; stripped and
+   *  bare put the EF4 wedge's core at 61% and 17%. */
+  dose: { thinned: 6, stripped: 16, bare: 50 },
   /** Roughness length of each state (m), Wieringa (1993) classes. */
   z0: { lodged: 0.01, snapped: 0.015, pushedOver: 0.006, thinned: 0.005, stripped: 0.002, bare: 0.001 },
   /** Patch-to-patch variation (±fraction, uniform per cell, seeded by position): plant

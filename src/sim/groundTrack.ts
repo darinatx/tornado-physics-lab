@@ -326,7 +326,7 @@ export class GroundTrack {
     }
     this.lastPass = time;
     this.lastLoad = load;
-    if (R > 3 * s.rMax) this.farZone(n, s, terrain, R, umin);
+    if (R > 3 * s.rMax) this.farZone(n, s, terrain, R, umin, dt * FAR_EVERY, time);
   }
 
   /**
@@ -482,7 +482,7 @@ export class GroundTrack {
    * The far zone (3·R_max to the active radius): one wind sample per 32 m patch serves its 16
    * blocks; each patch updates every FAR_EVERY-th pass, staggered.
    */
-  private farZone(n: number, s: TornadoState, terrain: Terrain, R: number, umin: number): void {
+  private farZone(n: number, s: TornadoState, terrain: Terrain, R: number, umin: number, bdt: number, time: number): void {
     const P = TRACK.lattice * 4;
     const cx0 = s.center.x;
     const cz0 = s.center.z;
@@ -501,36 +501,53 @@ export class GroundTrack {
         const w = windAt(p, s, terrain);
         const sp = Math.sqrt(w.x * w.x + w.z * w.z);
         if (sp < umin) continue;
-        for (let bj = 0; bj < 4; bj++) for (let bi = 0; bi < 4; bi++) this.farBlock(pi * P + bi * TRACK.lattice, pj * P + bj * TRACK.lattice, w, sp);
+        for (let bj = 0; bj < 4; bj++) for (let bi = 0; bi < 4; bi++) this.farBlock(pi * P + bi * TRACK.lattice, pj * P + bj * TRACK.lattice, w, sp, bdt, time);
       }
     }
   }
 
   /**
-   * A block beyond 3·R_max: the wind there is smooth over hundreds of metres and below the scour
-   * onset, so one sample at the block's centre serves its 16 cells (each still with its own
-   * strength), and there is no dose to add.
+   * A block beyond 3·R_max: the wind there is smooth over hundreds of metres, so one sample at the
+   * patch's centre serves its 16 cells (each still with its own strength). The 400 mph what-if
+   * passes the scour onset there (an EF5 only behind it), so it adds dose (v1.6) over the zone's
+   * interval `bdt` (with a tile's stamps, at most since the cell's last integration), without the
+   * debris load; none on pavement.
    */
-  private farBlock(bx: number, bz: number, w: { x: number; z: number }, sp: number): void {
+  private farBlock(bx: number, bz: number, w: { x: number; z: number }, sp: number, bdt: number, time: number): void {
     const ti = Math.floor(bx / TILE_M);
     const tj = Math.floor(bz / TILE_M);
     const bi = Math.round((bx - ti * TILE_M) / TRACK.lattice) + Math.round((bz - tj * TILE_M) / TRACK.lattice) * BLOCKS;
     const existing = this.tile(ti, tj);
-    if (existing && sp <= existing.blockMin[bi]!) return;
+    const rate = scourRate(sp, 0);
+    if (existing && sp <= existing.blockMin[bi]! && rate === 0) return;
     const t = existing ?? this.ensure(ti, tj);
     let ang = Math.atan2(w.z, w.x) / (2 * Math.PI);
     ang -= Math.floor(ang);
     const dir = Math.round(ang * 256) & 255;
     const cx0b = Math.round((bx - ti * TILE_M) / TRACK.cell);
     const cz0b = Math.round((bz - tj * TILE_M) / TRACK.cell);
+    const stamp = rate > 0 && !Number.isNaN(time) ? this.stamps.get(key(ti, tj)) : undefined;
     let changed = false;
     let bmin = Infinity;
     for (let v = 0; v < PER; v++) {
       for (let u = 0; u < PER; u++) {
         const ci = cx0b + u + (cz0b + v) * N;
+        let cell = false;
         if (sp > t.peak[ci]!) {
           t.peak[ci] = sp;
           t.dir[ci] = dir;
+          cell = true;
+        }
+        if (rate > 0 && t.cover[ci] !== COVER_CODE.pavement) {
+          let span = bdt;
+          if (stamp) {
+            span = Math.min(Math.max(time - stamp[ci]!, 0), bdt);
+            stamp[ci] = time;
+          }
+          t.dose[ci] = t.dose[ci]! + rate * span;
+          cell = true;
+        }
+        if (cell) {
           const st = stateFor(t.cover[ci]!, sp, t.dose[ci]!, t.kv[ci]!, t.ks[ci]!);
           if (st > t.state[ci]!) t.state[ci] = st;
           changed = true;
