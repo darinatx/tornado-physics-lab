@@ -60,6 +60,9 @@ export const OPEN_JOISTS = 3;
 
 /** Sections a roof cell or a metal wall bay breaks into (Spec 22, decision 9). */
 const SECTIONS = 2;
+/** Lengths of wood-framed wall between units hold together over this many heights (its top and
+ *  bottom plates run through); a floor drops a bay at a time (Spec 22, decision 16). */
+const PLATED = 2.5;
 /** Cells smaller than this come off whole (m²): a mobile home's, a steeple's. */
 const WHOLE = 12;
 /** Lengths a frame's rafter breaks into: its bolted splices. */
@@ -174,7 +177,7 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
      *  above the roof's (or floor's) surface at its middle. */
     const sections = (kind: DebrisKind, label: string, thick: number, off: number, color = roof) => {
       const wide = lx >= lz;
-      const n = lx * lz < WHOLE ? 1 : SECTIONS;
+      const n = lx * lz < WHOLE || kind === "floorSection" ? 1 : SECTIONS;
       const step = (wide ? lx : lz) / n;
       const sx = wide ? step : lx;
       const sz = (wide ? lz : step) * long;
@@ -226,9 +229,10 @@ export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => numb
 
   if (rec.part === "crossWall") {
     const w = b.crossWalls[rec.index]!;
-    // It falls with the wind along the building, in lengths of about its height.
+    // It falls with the wind along the building, in lengths of about its height; a wood one's plates
+    // hold longer lengths together.
     const h = b.storyHeight;
-    const n = Math.max(1, Math.round(b.depth / h));
+    const n = Math.max(1, Math.round(b.depth / (h * (t.walls === "wood" ? PLATED : 1))));
     const cos = Math.cos(b.yaw);
     const sin = Math.sin(b.yaw);
     const d = rec.wind.x * cos - rec.wind.z * sin < 0 ? -1 : 1;

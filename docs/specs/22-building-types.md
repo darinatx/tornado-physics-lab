@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.8) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.9) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A) and slice B's homes, apartments, school and churches are
 complete below. The framed buildings' section fixes what fails and how it is rated; its capacities are
 added here before slice C is built.
@@ -495,6 +495,8 @@ A failed part releases its whole mass (Spec 04). **What comes off keeps the size
   still lapped together, two to a cell or bay, with the covering if it was on.
 - **A wall bay** falls as one slab about its base (tilt-up panel, reinforced block wall), inward when it was
   pushed in; a **parapet** as one length the same way.
+- **A wall between units or classrooms** falls in lengths: about its height for block, about 2.5 heights for
+  wood framing *(v1.9)*. **A floor** drops a bay at a time, whole *(v1.9)*.
 - **A steel frame** comes down as its two columns and four lengths of rafter.
 - An overhead door, a rooftop unit and a bay of covered walkway are one body each.
 - Loose small stuff is a few pieces that each stand for many: insulation boards with their membrane (four
@@ -566,6 +568,10 @@ houses-only town (BLDG-15). What keeps it there:
 - *(v1.7)* Slice B: a mobile home adds one force balance per evaluation it is awake for, an apartment building
   only more bays and cells of the same kind. The town gains about 150 buildings and loses about 260 houses. The
   first apartment complexes are measured before the rest go in (Spec 05, decision 9).
+- *(v1.9)* Measured with all ten apartment blocks in: the violent EF4 near the middle of its track costs 4.9%
+  more than over the houses-only town. Right under the core, against the houses each zone replaced: the park
+  +6%, the school +2%, apartments +13 to +14% (+19 to +25% before decision 16), all of it in the rigid-body
+  engine.
 - The roof's bracing is checked only in an evaluation that lost a wall or a roof cell (one pass over
   the cells); what bodies touch, once per body let go near one of these buildings *(v1.3)*.
 
@@ -725,9 +731,16 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
     breaks them.
 15. **A gym never rates a school "destroyed"** *(v1.8)*. It falls at one wind once its roof goes, so with the
     wings' rule it alone would put a school whose classrooms stand on the scale's last row.
+16. **Plated walls and floors come down in larger pieces** *(v1.9)*. A wood-framed wall between units has top and
+    bottom plates running through it and sheathing lapped over the studs, so it falls in lengths of about 2.5
+    heights (7 m), where a block wall breaks at about one. A floor drops a bay at a time as the plate it was.
+    Same mass and area (BLDG-24). It also takes about half of the apartments' extra cost away: the rigid-body
+    engine's time follows the number of bodies.
 
 ## Changelog
 
+- v1.9 (2026-12-22): wood walls between units and floors break into larger pieces (decision 16), found when the
+  apartments' cost was measured. Approved.
 - v1.8 (2026-12-22): slice B as built. Two-story homes: calibration, decisions and cost (Spec 03 v2.15, 09
   v0.25, 10 v0.22). Calibrated strengths and results; a loose unit's
   trip share, a bare floor's uplift and tumbling drag, weight by class; the church's timber trusses and

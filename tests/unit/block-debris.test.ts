@@ -437,8 +437,17 @@ describe("Spec 22 — debris and typed buildings", () => {
     // A floor's cell, whole; a spire, its full height.
     if (b.stories > 1) {
       const floor = pieces("floor", b.nx * b.nz);
+      expect(floor).toHaveLength(1);
       whole(floor, (b.width / b.nx) * (b.depth / b.nz));
       expect(mass(floor)).toBeCloseTo(blockPartMass(b, "floor", b.nx * b.nz), 6);
+    }
+    // A wall between units, in lengths of about its height; a wood one's plates hold more together.
+    if (b.crossWalls.length) {
+      const lengths = pieces("crossWall", 0);
+      whole(lengths, b.depth * b.storyHeight);
+      const per = lengths[0]!.def.dims[0] / b.storyHeight;
+      expect(per).toBeGreaterThan(t.walls === "wood" ? 1.7 : 0.6);
+      expect(per).toBeLessThan(t.walls === "wood" ? 3.6 : 1.6);
     }
     if (t.spire) expect(pieces("spire", 0).map((p) => [p.kind, p.def.dims[0], p.def.mass])).toEqual([["spire", t.spire.height, t.spire.mass]]);
     if (metal) {

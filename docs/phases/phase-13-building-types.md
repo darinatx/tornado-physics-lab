@@ -1,7 +1,7 @@
 # Phase 13 — Building Types
 
 Status: In progress. Started 2026-12-21 on branch `phase-13-building-types`; Specs 22 and 05
-approved 2026-12-21, Spec 23 a draft until slice D. Slice A built 2026-12-21.
+approved 2026-12-21, Spec 23 a draft until slice D. Slice A built 2026-12-21, slice B 2026-12-22.
 
 ## Goal
 
@@ -30,13 +30,17 @@ Vehicles are parked only, no traffic (Claude's default; not yet put to the user)
 
 ## Specs touched
 
-- [22 — Building types](../specs/22-building-types.md) v1.1: new (BLDG-01 to BLDG-21)
+- [22 — Building types](../specs/22-building-types.md) v1.9: new (BLDG-01 to BLDG-26)
 - [23 — Power poles and vehicles](../specs/23-poles-and-vehicles.md) v0.1: new, draft (UTIL-01 to
   UTIL-04, VEH-01 to VEH-05)
-- [05 — City](../specs/05-city.md) v1.3: the mixed town (CITY-05 to CITY-10), its streets, curbs and
-  driveways (CITY-11, CITY-12)
-- [06 — Rendering](../specs/06-rendering.md) v1.36 (REND-34, REND-35),
-  [15 — Trees](../specs/15-trees.md) v1.12, [17 — Terrain](../specs/17-terrain.md) v1.6 (TERR-29),
+- [05 — City](../specs/05-city.md) v1.6: the mixed town (CITY-05 to CITY-10), its streets, curbs,
+  driveways and parking (CITY-11 to CITY-13), its share of homes by kind (CITY-14)
+- Two-story homes: [03 — Damage](../specs/03-damage.md) v2.15,
+  [09 — Structural mechanics](../specs/09-structure.md) v0.25,
+  [10 — Debris impacts](../specs/10-impacts.md) v0.22
+- [13 — Structure lab](../specs/13-structure-lab.md) v1.4 (LAB-22)
+- [06 — Rendering](../specs/06-rendering.md) v1.40 (REND-34, REND-35),
+  [15 — Trees](../specs/15-trees.md) v1.12, [17 — Terrain](../specs/17-terrain.md) v1.7 (TERR-29),
   [19 — Ground tracks](../specs/19-ground-tracks.md) v1.5 (TERR-30): streets and pavement
 - To come with the slices that need them: 04 (their debris), 06 (drawing), 07 (town control,
   inspector), 08 (mirror), 10 (hits on flat-roofed blocks), 13 (lab), 16 (more than one damage
@@ -95,6 +99,27 @@ preliminary gate.
 10. The strip malls are long (120–170 m, most of a block). Fly to a store or warehouse as it comes
    apart: what roof is left stands on columns with walls on at least three sides, or it comes down
    whole; no rooftop unit or roof strip is left in the air.
+
+### Slice B
+
+1. Open the app on the mixed town. On the south edge, just east of the metal buildings, is the mobile home
+   park: about 100 homes along narrow lanes. Seven apartment complexes stand around the town; the school (two
+   classroom wings and a gym) is north-east of the middle; one church stands north-west, one far north-east.
+   About one house in five has two stories.
+2. **EF2 through the park:** Tornado strength **EF2 · Cone tornado**; under Advanced physics set **Full-strength
+   time** to 240 s (with the preset's 120 s it is still forming when it reaches the park); **Restart tornado**,
+   then **Spawn tornado**, and fly to the park. It arrives about a minute in. Skirting and roof edges go first.
+   Units slide off their piers, then roll; a rolled unit lands, breaks open and leaves its floor or
+   undercarriage. Homes farther from the track keep their roofs and lose only skirting.
+3. **EF4 over the school:** **EF4 · Violent wedge**, the default. Its strongest winds cross the park at about 1½
+   minutes and the school at nearly 4 (simulated time; the app runs at a half to full speed). The school loses
+   windows and roof deck, then the walls the roof was holding; the gym's tall walls go soon after its roof. It
+   ends at DOD 9 of 10. The dust hides the school while the core is over it: look before and after, or
+   turn **Dust** off to see more of its approach.
+4. Click a unit, the school or a church: one card and one rating for the whole building, on its own damage
+   indicator.
+5. **Preview report**, section 8: mobile homes, apartments, the school and churches each have a row.
+6. **Structure lab**, "Building beside them": Apartment building or Church; then **Send tornado**.
 
 ## Exit criteria
 
@@ -222,3 +247,64 @@ zone (12.46 of 4 ms).
 The mixed town, the same EF4 with its core over the shopping strip (15 s window, 2 interleaved runs
 each): 7.41 vs 7.87 ms/step for the houses-only town (−6 %), since a store replaces about 20 houses.
 A first look at BLDG-15, whose own test comes in slice P.
+
+### Slice B — light and masonry types (2026-12-22)
+
+**Built.** The framework grew stories (floors that fall with the walls under them), pitched roofs with gable
+ends, wood walls, brick veneer, and buildings of several blocks with one card, one rating and one row in the
+report. On it: single- and double-wide mobile homes (DI 3 and 4), apartments (DI 5), the elementary school
+(DI 15: two classroom wings and a gym) and churches (Canada's C-3: nave, steeple and spire). A mobile home
+also slides, rolls and breaks up as one body: a force balance against its weight and the straps that hold
+(BLDG-17, BLDG-26). Two-story homes are houses on 22% of the mixed town's house lots (BLDG-21; Specs 03, 09
+and 10). The town has all seven apartment complexes, a 98-home park, the school and two churches; streets,
+lanes, drives, stalls and trees follow their plots (CITY-10).
+
+**Decided on the way** (Spec 22 decisions 10–16, Spec 05 decisions 7–9).
+- *Apartments' share of homes:* 19% in the mixed town. 17% of the region's homes are in buildings of five or
+  more units, so the ten blocks stay, though a city like Enid has about half that.
+- *The park's place:* on the south edge beside the metal buildings, where the default storm crosses it. The user
+  has yet to confirm it; moving it is one line (`PARK_AT`).
+- *The school's broken windows* rate at the expected value, as the stores' do.
+- *Party walls and floors come down in larger pieces* than slice A's block walls: see Cost.
+
+**Found on the way.**
+- *Invisible walls.* A mobile home that rolled left its walls in the rigid-body world for up to 60 steps, and
+  debris bounced off nothing. They go in the same step now.
+- *Rooftop units in the air again:* two hung over a big box whose whole roof was down, because they lay on other
+  debris rather than on the roof itself. What lies on debris over a roof now goes with that roof.
+- *The pass-through checker* called a sheet that sank 16 cm into a spire's sharp edge, and came out on the same
+  side, a crossing. A spire is solid and 3.4 m across, so it now takes 20 cm.
+- *Flicker* (seen in the app): the floor's edge through mobile homes' skirting, and brick through the school's
+  roof edge. Surfaces that shared a plane are now a few centimeters apart.
+- *Piers through a floor* (seen in the app): where a unit broke up on its own site, its floor lay on the ground
+  with the block piers standing up through it. They are knocked down with the unit now.
+- *Small changes to slice A's types:* light debris resting against a parapet or cross wall is let go when that
+  falls, and driveways stop at their lot line.
+
+**Checks for debris through buildings.** 16 passes over the mixed town (six seeds, V_peak 62–90 m/s, over
+houses, apartments, the park, the school and both churches; the last four with the larger pieces): no crossing
+in 75 million checked moves, tree trunks included, and the released mass balances in every one.
+
+**Watched in the app** (2026-12-22): an EF2 through the park, and the violent EF4 over the east church, the school,
+the north apartments and two-story homes on both sides of its track. The demo's own EF4 track, run without the
+drawing, takes both school wings and the gym to DOD 9; the EF2 leaves the park's homes at every stage from
+untouched to wrecked.
+
+**Known limits.** BLDG-09's furthest rows: single-wide DOD 4 9% late, school DOD 3 (glass) 13% late (in passes
+without debris), church DOD 3 8% and apartments DOD 5 8% early; all inside their bounds. Apartments' DOD 7 has
+no wind in the scale. A one-story house shifted off its slab can still let a piece out through a standing
+wall: older than this slice, and the kind of crossing BL-032 is about.
+
+**Tests.** `building-types`, `block-debris`, `block-views`, `lab-building`, `mixed-town`, `streets` and
+`two-story` (unit); `building-types` and `two-story` (validation, BLDG-09, BLDG-21).
+
+**Cost.**
+- *Under the core,* an EF4 pass with its core over each new zone against the houses it replaced (18 s, minimum
+  of 2–3 runs): park +6%, school +2%, apartments +19 to +25%. All of the apartments' extra was in the
+  rigid-body engine, from about 1,400 wall and floor pieces of six buildings. Their party walls and floors now
+  come down in larger pieces (decision 16): +13 to +14%.
+- *The whole town,* the violent EF4 near the middle of its track (20 s, minimum of 2 runs): 19.67 against 18.75
+  ms/step for the houses-only town, +4.9%, inside BLDG-15's 10%. Its own test comes in slice P.
+- *The houses-only benchmark,* `bench:ab` against 20f96d1 (2 interleaved runs, load 1.2–1.8): ef4-town 6.37 vs
+  6.35 ms/step, detail-core 18.15 vs 18.17; same fingerprints, so that town is unchanged (BLDG-14). Still over
+  budget as before the slice: detail-core's detail zone (12.95 of 4 ms).

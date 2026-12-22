@@ -51,7 +51,7 @@ export const BLOCK_COLORS = {
 /** Thicknesses (m) that only matter to the eye. */
 const T = { floor: 0.03, roof: 0.2, pane: 0.06, trim: 0.06, trimHigh: 0.5, joist: [0.12, 0.45], purlin: [0.08, 0.2], girt: [0.06, 0.2], frame: 0.35, post: 0.12, column: 0.25, truss: [0.05, 0.25], fascia: 0.22 } as const;
 /** A mobile home's piers: spacing along it, and plan size (m). */
-const PIERS = { every: 5, size: 0.4 } as const;
+const PIERS = { every: 5, size: 0.4, course: 0.2 } as const;
 const piersOf = (b: BlockBuilding): number => (b.floorY > 0 ? 2 * Math.max(2, Math.round(b.width / PIERS.every)) : 0);
 /** Overlap of neighboring boxes (m). */
 const SEAM = 0.02;
@@ -135,9 +135,10 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
     out.push({ shape: "spire", p: [p.x, p.y, p.z], q, s: [t.spire.width, t.spire.height, t.spire.width], color: tint ?? BLOCK_COLORS.roof[b.type] });
   }
   if (t.unit) {
-    // Its piers stay where it stood.
+    // Its piers stay where it stood; blocks laid dry, they are down to their bottom course once it has
+    // rolled off them (and don't stand up through a floor that came down there).
     const n = piersOf(b) / 2;
-    const low = b.floorY - t.unit.floorDepth;
+    const low = b.rolledAt >= 0 ? PIERS.course : b.floorY - t.unit.floorDepth;
     for (let k = 0; k < n; k++) for (const s of [-1, 1]) box(((k + 0.5) / n - 0.5) * b.width, low / 2, s * Math.min(t.unit.pierLine, b.depth / 2 - PIERS.size), PIERS.size, low, PIERS.size, BLOCK_COLORS.pier);
     if (b.rolledAt >= 0) return body && !b.lost.shell ? [...out, ...rolledInstances(b, damageColors, body)] : out;
     box(0, b.floorY - t.unit.floorDepth / 2, 0, b.width - 2 * TUCK, t.unit.floorDepth, b.depth - 2 * TUCK, BLOCK_COLORS.floorEdge);

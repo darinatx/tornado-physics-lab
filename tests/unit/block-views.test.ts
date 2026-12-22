@@ -97,8 +97,12 @@ describe("typed buildings drawn, inspected and reported", () => {
     const on = (list: ReturnType<typeof blockInstances>) => list.filter((i) => i.color !== BLOCK_COLORS.pier && i.color !== BLOCK_COLORS.skirting);
     const stood = on(blockInstances(home, false));
     home.rolledAt = 3;
-    // Gone with nothing to show for it, but for its piers…
+    // Gone with nothing to show for it, but for its piers, down to their bottom course: lower than a floor
+    // that comes down over them is thick…
     expect(on(blockInstances(home, false))).toEqual([]);
+    const piers = blockInstances(home, false).filter((i) => i.color === BLOCK_COLORS.pier);
+    expect(piers.length).toBeGreaterThan(4);
+    for (const i of piers) expect(i.p[1] + i.s[1] / 2).toBeLessThan(BLOCK_TYPES.singleWide.unit!.floorDepth);
     // …and on its side 20 m away, every part of it as it was, about the body's middle.
     const side = [Math.SQRT1_2, 0, 0, Math.SQRT1_2] as const;
     const lies = on(blockInstances(home, false, { pos: { x: 20, y: box.dims[1] / 2, z: 5 }, q: side }));
