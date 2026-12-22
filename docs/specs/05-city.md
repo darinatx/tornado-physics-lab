@@ -1,6 +1,6 @@
 # Spec 05 — City Generation
 
-Status: Approved (v1.4) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
+Status: Approved (v1.5) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
 mixed town (Phase 13). Generated cities arrive in Phase 15.
 
 ## Purpose
@@ -36,7 +36,7 @@ south.
 | Downtown | 5–7, 10–13 | main-street and office buildings of 2–5 stories, 5 mid-rises (6–14 stories), one 24-story and one 38-story tower, a church |
 | Hospital | 8, 10–11 | the hospital and its parking |
 | High school | 3–4, 12–13 | wings, gym, auditorium, field |
-| Apartments | 4, 8–11 and 8, 12–13 | 2–3 story apartment buildings around parking |
+| Apartments (v1.5) | seven complexes: 8, 5; 4, 8–9; 1, 12; 8, 12–13; 5, 14; 9, 16; 4, 18–19 | 2–3 story apartment buildings around parking |
 | Shopping strip | 4–7, 15–16 | 4 strip malls and 2 big-box stores behind parking lots |
 | Shopping mall | 10–11, 15–18 | the mall in its parking |
 | Elementary school | 9–10, 5 | wings and gym, playground |
@@ -190,9 +190,17 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
    Road networks and street names stay in Phase 15.
 5. **26 ft between curbs, not the whole 15 m strip:** the strip is a right-of-way, and the two Plains
    standards found agree on 26 ft for local streets.
+6. **Apartments in seven complexes, not one district** (the user, 2026-12-22: complexes "are generally
+   spread out in town"). Ten blocks: five complexes near the school, downtown, the hospital, the shops and
+   the mall, and two among the houses. The default EF4's center crosses three (8, 5; 5, 14; 4, 18–19),
+   passes 270–360 m from two and 660–710 m from the other two, so one run shows them hit head-on, from
+   the side and brushed. The share of homes this gives is checked against a sourced figure in slice B, and
+   the first complexes' cost is measured before the rest go in.
 
 ## Changelog
 
+- v1.5 (2026-12-22): apartments spread over the town in seven complexes, ten blocks (decision 6), in place
+  of two clusters on six. Not built yet (slice B). Approved.
 - v1.4 (2026-12-21, Phase 13 slice A): painted parking stalls on the paved lots (CITY-13), at the user's
   request. Paint only: cover, roughness and scour don't change. Approved.
 - v1.3 (2026-12-21, Phase 13 slice A): streets, curbs, driveways and lot entrances in the mixed town

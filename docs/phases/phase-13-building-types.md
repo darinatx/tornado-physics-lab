@@ -18,7 +18,9 @@ down in rows, and parked vehicles slide, tip and fly.
   towers over 20 stories.
 - **Detail:** houses only. The new types break part by part, not nail by nail; a detail spot there
   takes only its houses to full detail.
-- **Two-story homes** (added by the user later that day): among the mixed town's houses, rated as
+- **Apartments** (2026-12-22): seven separate complexes spread over the town, not one district (Spec 05
+  v1.5, decision 6).
+- **Two-story homes** (added by the user on 2026-12-21, after the others): among the mixed town's houses, rated as
   houses (DI 2), built in slice B.
 - **Phase 12 validation:** continues in its own worktree, on the signed-off Phase 12 code, while
   this phase changes `src/core/damage`, `src/config/buildings.ts`, `src/sim/city.ts` and
