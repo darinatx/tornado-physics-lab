@@ -1,6 +1,6 @@
 # Spec 10 — Debris Impacts
 
-Status: Approved (v0.23) — Phase 6 slice A (impact physics and component houses) and the first
+Status: Approved (v0.24) — Phase 6 slice A (impact physics and component houses) and the first
 part of slice B (detail-zone pieces hit the houses around them). The rest of slice B is outlined
 at the end.
 
@@ -517,6 +517,9 @@ n + lead, which they are certain to have reached):
 
 ## Changelog
 
+- v0.24 (2026-12-22, Phase 13 slice D): vehicles and broken poles hit buildings as heavy pieces do, with their own
+  mass (Spec 23, VEH-04). A vehicle's hit is summed over the two or three steps the solver spreads it
+  over; other heavy pieces' still aren't (BL-082). Approved.
 - v0.23 (2026-12-22, Phase 13, BL-032): the rule for a piece across the slab's edge inside a shifted
   two-story home holds for every house, shifted or not, for pieces stopped by the slab's side too, and gives
   it a floor to rest on (IMP-29). A moving wall hits a piece at the speed between them (Spec 04 v3.9). The

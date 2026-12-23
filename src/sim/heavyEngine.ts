@@ -21,6 +21,7 @@ import { applyBlockState, blockCopies } from "./blockColliders";
 import type { BlockTownState } from "./blockColliders";
 import { townCopy } from "./townColliders";
 import type { TownState } from "./townColliders";
+import type { ParkedTown } from "./vehicles";
 
 /** A new heavy piece, as the sim sends it. */
 export interface HeavyTake {
@@ -67,8 +68,14 @@ export const HEAVY_STATE = { moving: 0, resting: 1, retired: 2, lost: 3, swept: 
 /** Floats per piece in `poses`: key, x, y, z, qx, qy, qz, qw, vx, vy, vz, state. */
 export const HEAVY_STRIDE = 12;
 
+/** Floats per vehicle in `vehicles`: index, x, y, z, qx, qy, qz, qw, on its way (1) or at rest (0), and, the
+ *  step it sets off in, the wind on it (mph; 0: something hit it), else −1. */
+export const VEHICLE_POSE = 10;
+
 export interface HeavyResult {
   n: number;
+  /** Vehicles that moved, came to rest or set off this step (Spec 23), VEHICLE_POSE floats each. */
+  vehicles?: Float32Array;
   /** Pieces whose pose or state changed this step, HEAVY_STRIDE floats each. */
   poses: Float32Array;
   hits: TownHit[];
@@ -86,13 +93,16 @@ export class HeavyEngine {
   private readonly surfaces = new SurfaceCache();
   readonly debris: HeavyDebris;
   private readonly copies: Building[];
-  private readonly grid = new Map<string, Building[]>();
+  private readonly grid = new Map<number, Building[]>();
   private readonly stubs = new Map<number, Piece>();
   private readonly lastState = new Map<number, number>();
 
   private readonly blocks: BlockBuilding[];
 
-  constructor(buildings: readonly Building[], dt: number, blocks: readonly BlockBuilding[] = []) {
+  /** Vehicles last sent as at rest. */
+  private readonly atRest = new Set<number>();
+
+  constructor(buildings: readonly Building[], dt: number, blocks: readonly BlockBuilding[] = [], vehicles: ParkedTown | null = null) {
     this.blocks = blockCopies(blocks);
     // The engine's own copies, as each house stands (updated by the sim's town states).
     this.copies = buildings.map((b) => townCopy(b, { index: 0, detail: false, sweep: false, shift: null, panels: b.panels.map(() => false), panes: b.panes.map(() => false), garage: false, decks: b.sections.map(() => false), bays: b.bays.map(() => false) }));
@@ -101,13 +111,13 @@ export class HeavyEngine {
       const r = Math.hypot(c.width, c.depth) / 2 + 3;
       for (let i = Math.floor((c.x - r) / CITY.cell); i <= Math.floor((c.x + r) / CITY.cell); i++)
         for (let j = Math.floor((c.z - r) / CITY.cell); j <= Math.floor((c.z + r) / CITY.cell); j++) {
-          const k = `${i},${j}`;
+          const k = cellKey(i, j);
           const list = this.grid.get(k);
           if (list) list.push(c);
           else this.grid.set(k, [c]);
         }
     }
-    this.debris = new HeavyDebris(this.copies, (x, z) => this.grid.get(`${Math.floor(x / CITY.cell)},${Math.floor(z / CITY.cell)}`) ?? NONE, dt, this.blocks);
+    this.debris = new HeavyDebris(this.copies, (x, z) => this.grid.get(cellKey(Math.floor(x / CITY.cell), Math.floor(z / CITY.cell))) ?? NONE, dt, this.blocks, vehicles);
   }
 
   step(msg: HeavyStep): HeavyResult {
@@ -156,10 +166,26 @@ export class HeavyEngine {
         this.lastState.delete(key);
       }
     }
+    const vehicles = this.debris.parked ? this.vehicles() : null;
     const hits = this.debris.hits.splice(0);
     const spills = this.debris.spills.splice(0).map((p) => p.id);
     const torn = this.debris.torn.splice(0).map((p) => p.id);
-    return { n: msg.n, poses: new Float32Array(out), hits, spills, torn, ms: performance.now() - t0 };
+    return { n: msg.n, poses: new Float32Array(out), ...(vehicles && { vehicles }), hits, spills, torn, ms: performance.now() - t0 };
+  }
+
+  /** This step's vehicles, or null when none did anything. */
+  private vehicles(): Float32Array | null {
+    const D = this.debris;
+    const winds = new Map(D.started.splice(0).map(({ i, mph }) => [i, mph]));
+    const out: number[] = [];
+    for (const { i, p } of D.vehiclesNow()) {
+      const rest = p.resting;
+      if (rest && this.atRest.has(i)) continue;
+      if (rest) this.atRest.add(i);
+      else this.atRest.delete(i);
+      out.push(i, p.pos.x, p.pos.y, p.pos.z, p.q[0], p.q[1], p.q[2], p.q[3], rest ? 0 : 1, winds.get(i) ?? -1);
+    }
+    return out.length ? new Float32Array(out) : null;
   }
 
   dispose(): void {
@@ -167,6 +193,8 @@ export class HeavyEngine {
   }
 }
 
+/** A grid cell as one number (it is asked for by every body, every step). */
+const cellKey = (i: number, j: number): number => (i + 32768) * 65536 + (j + 32768);
 const NONE: readonly Building[] = [];
 const NOBODY = { id: -1, x: 0, z: 0 } as Building;
 

@@ -4,7 +4,7 @@
  * to the slab become dynamic compound bodies. Contact forces from impacts (with the ground,
  * other pieces, or other houses) feed back into connection checks.
  */
-import RAPIER from "@dimforge/rapier3d-simd-compat";
+import RAPIER from "./rapier";
 import { AIR_DENSITY, GRAVITY } from "../config/atmosphere";
 import { APC_TAU, CP, CPI, CP_FREESTANDING } from "../config/buildings";
 import { CONTENTS, DETAIL, FRAMING_DRAG_CD, LUMBER, PORCH, ROOF_MWFRS, SLAB_TOP } from "../config/structure";
@@ -902,6 +902,11 @@ export class StructureWorld {
   }
 
   dispose(): void {
+    // (Rapier's own cleanup is off, `rapier/index.ts`: what this made by hand is freed by hand.)
+    for (const r of this.rawShapes.values()) r.free();
+    this.rawShapes.clear();
+    this.rawPos.free();
+    this.rawVel.free();
     this.world.free();
     this.events.free();
   }

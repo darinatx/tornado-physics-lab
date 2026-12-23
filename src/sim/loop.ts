@@ -24,6 +24,11 @@ const SUBVORTEX_STREAM = 0x5b7e1d29;
 import { createWorld } from "./world";
 import { DebrisField } from "../core/debris/field";
 import type { PastStep } from "../core/debris/field";
+import { VEHICLE_MOTION, VEHICLES } from "../config/vehicles";
+import { POLES } from "../config/poles";
+import { bodyMass, fallenBody, topBody } from "../core/trees/debris";
+import type { TreeBody } from "../core/trees/debris";
+import { shedPole } from "./poleDebris";
 import { ALOFT, DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY } from "../config/debris";
 import type { World } from "./world";
 import { defaultParams } from "./types";
@@ -39,7 +44,7 @@ import { DetailStandIns } from "./detailStandIns";
 import type { HeavyDebris } from "./heavyDebris";
 import { createLocalHeavy, LagBlocks, lagFloors, LagShifts, LagSweeps } from "./heavyBackend";
 import type { HeavyBackend } from "./heavyBackend";
-import { HEAVY_STATE, HEAVY_STRIDE } from "./heavyEngine";
+import { HEAVY_STATE, HEAVY_STRIDE, VEHICLE_POSE } from "./heavyEngine";
 import { shedTreeDebris } from "./treeDebris";
 import type { TreeRoute } from "./treeDebris";
 import type { HeavyResult, HeavyTake } from "./heavyEngine";
@@ -93,7 +98,7 @@ export interface Sim {
   /** The sim's seeded RNG. Nothing else may use Math.random. */
   readonly rng: () => number;
   /** The neighborhood and its damage state (read-only for callers). */
-  readonly world: Pick<World, "buildings" | "buildingAt" | "near" | "trees" | "blocks" | "blockAt">;
+  readonly world: Pick<World, "buildings" | "buildingAt" | "near" | "trees" | "blocks" | "blockAt" | "poles" | "vehicles">;
   /** Detailed houses' member poses (Spec 09 slice B; read-only for callers). */
   readonly detail: DetailView;
   /** Detail physics is holding the sim back (it may not run more than 0.25 s ahead). */
@@ -197,20 +202,28 @@ export function createSim(
   const sliding = new Set<Building>();
   const torn = new Map<number, Building>();
   let heavySwept: boolean[] = [];
+  /** A tree's body, or a pole's (Spec 23), moved: its pose for the view. */
+  function moveStem(t: TreeBody, p: Piece): void {
+    if (t.pole !== undefined) world.poles?.moveBody(t.pole, p.pos, p.q);
+    else world.trees?.moveBody(t.tree, p.pos, p.q);
+  }
+  /** Start the heavy-debris engine: with the first heavy piece, or the wind that could move a vehicle (Spec 23). */
+  function makeHeavy(): void {
+    if (heavy) return;
+    try {
+      heavy = config.heavy ? config.heavy(currentSeed, world.buildings, heavyDt, town) : createLocalHeavy(world.buildings, heavyDt, world.blocks, world.vehicles);
+    } catch (e) {
+      throw new Error(`heavy debris needs Rapier: call initRapier() before running the sim (${(e as Error).message})`);
+    }
+    heavySent = world.buildings.map(() => 0);
+    heavyBlockSent = [];
+    heavyTerrain.reset();
+    heavySurface.reset();
+  }
   const attachHeavy = () => {
     debris.heavy = {
       take: (p, b, time) => {
-        if (!heavy) {
-          try {
-            heavy = config.heavy ? config.heavy(currentSeed, world.buildings, heavyDt, town) : createLocalHeavy(world.buildings, heavyDt, world.blocks);
-          } catch (e) {
-            throw new Error(`heavy debris needs Rapier: call initRapier() before running the sim (${(e as Error).message})`);
-          }
-          heavySent = world.buildings.map(() => 0);
-          heavyBlockSent = [];
-          heavyTerrain.reset();
-          heavySurface.reset();
-        }
+        makeHeavy();
         const key = heavyKey++;
         heavyPieces.set(key, p);
         // Off a sliding house (Spec 04 v3.9): where the engine has the house now, at its speed.
@@ -330,6 +343,7 @@ export function createSim(
         const p = heavyPieces.get(P[o]!);
         if (!p) continue;
         torn.delete(P[o]!);
+        if (world.poles && !p.tree) world.poles.pieceFlies(p.pos, { x: P[o + 1]!, y: P[o + 2]!, z: P[o + 3]! }, p.def.dims[1], p.def.mass, Math.hypot(P[o + 8]!, P[o + 9]!, P[o + 10]!), curr.time);
         p.pos.x = P[o + 1]!;
         p.pos.y = P[o + 2]!;
         p.pos.z = P[o + 3]!;
@@ -343,7 +357,7 @@ export function createSim(
         lagShifts.carry(p, r.n);
         const st = P[o + 11]!;
         // A tree or top (Spec 15 v1.2): its pose for the view.
-        if (p.tree) world.trees?.moveBody(p.tree.tree, p.pos, p.q);
+        if (p.tree) moveStem(p.tree, p);
         if (st === HEAVY_STATE.moving) {
           p.resting = false;
           p.restedAt = Infinity;
@@ -380,6 +394,22 @@ export function createSim(
           }
         }
       }
+      // Vehicles (Spec 23): where the engine has them.
+      const V = r.vehicles;
+      if (V && world.vehicles)
+        for (let o = 0; o < V.length; o += VEHICLE_POSE) {
+          if (V[o + 9]! >= 0) world.vehicles.start(V[o]!, curr.time, V[o + 9]!);
+          const [x, y, z] = world.vehicles.states[V[o]!]!.pos;
+          const to = { x: V[o + 1]!, y: V[o + 2]!, z: V[o + 3]! };
+          const speed = Math.hypot(to.x - x, to.y - y, to.z - z) / heavyDt;
+          // (Not one that only creeps: its place comes every few steps.)
+          if (speed > VEHICLE_MOTION.creepSpeed * VEHICLE_MOTION.checkEvery) {
+            const { height, mass } = VEHICLES[world.vehicles.specs[V[o]!]!.kind];
+            world.poles?.pieceFlies({ x, y, z }, to, height, mass, speed, curr.time);
+          }
+          world.vehicles.move(V[o]!, [V[o + 1]!, V[o + 2]!, V[o + 3]!], [V[o + 4]!, V[o + 5]!, V[o + 6]!, V[o + 7]!], V[o + 8]! > 0);
+          debris.vehicleMoved(V[o]!, to, curr.time);
+        }
       // Storage pieces that spilled their goods (Spec 14 v1.4): the fines, here.
       for (const p of spilled) if (p?.goods) debris.spill(p, curr.time);
       // Its hits on houses, in a fixed order.
@@ -644,7 +674,7 @@ export function createSim(
       p.q[1] = P[o + 5]!;
       p.q[2] = P[o + 6]!;
       p.q[3] = P[o + 7]!;
-      if (p.tree) world.trees?.moveBody(p.tree.tree, p.pos, p.q);
+      if (p.tree) moveStem(p.tree, p);
       return p;
     };
     for (let o = 0; o < r.trees.length; o += TREE_POSE_STRIDE) {
@@ -671,7 +701,7 @@ export function createSim(
       p.q = [t.q[0], t.q[1], t.q[2], t.q[3]];
       p.vel = { ...t.vel };
       p.angVel = { ...t.angVel };
-      if (p.tree) world.trees?.moveBody(p.tree.tree, p.pos, p.q);
+      if (p.tree) moveStem(p.tree, p);
       debris.heavy?.take(p, { id: p.sourceId, x: p.pos.x, z: p.pos.z } as import("../core/damage/types").Building, curr.time);
     }
   }
@@ -881,7 +911,17 @@ export function createSim(
       // Trees after the houses (Spec 15), the same step and wind; what they shed and drop goes
       // to the debris field (v1.2).
       const stand = world.trees;
-      if (stand) stand.update(pre.tornado, pre.terrain, pre.time, (h) => shedTreeDebris(debris, stand, h, world.near, treeRoute, world.blocksNear));
+      if (stand) stand.update(pre.tornado, pre.terrain, pre.time, (h) => {
+        shedTreeDebris(debris, stand, h, world.near, treeRoute, world.blocksNear);
+        // Down onto a line's wires (Spec 23).
+        if (world.poles && (h.event === "uprooted" || h.event === "snapped")) {
+          const t = stand.specs[h.index]!;
+          const st = stand.states[h.index]!;
+          world.poles.treeFalls(t.x, t.z, st.fallDir, t.height, bodyMass(h.event === "snapped" ? topBody(h.index, t, st) : fallenBody(h.index, t, st)), pre.time + POLES.hang);
+        }
+      });
+      const { poles } = world;
+      if (poles) poles.update(pre.tornado, pre.terrain, pre.time, (b) => shedPole(debris, poles, b, world.near, world.vehicles, treeRoute, world.blocksNear));
       debris.endSpawns();
     }
     if (T) {
@@ -931,6 +971,7 @@ export function createSim(
         }
       }
       config.inject?.debris?.(pre.time, debris);
+      if (!heavy && world.vehicles && pre.tornado.vMax >= VEHICLE_MOTION.engineFrom) makeHeavy();
       // Heavy pieces first, so the debris field's counts see where they are now.
       if (heavy) {
         const th = T ? performance.now() : 0;

@@ -96,7 +96,7 @@ export function fallReaches(t: TreeSpec, st: Pick<TreeState, "fallDir">, at: Vec
 }
 
 /** Whether its fall reaches a typed building (Spec 22), by points a metre apart along it. */
-function fallReachesBlock(t: TreeSpec, st: Pick<TreeState, "fallDir">, at: Vec3, near: (x: number, z: number) => readonly BlockBuilding[]): boolean {
+export function fallReachesBlock(t: TreeSpec, st: Pick<TreeState, "fallDir">, at: Vec3, near: (x: number, z: number) => readonly BlockBuilding[]): boolean {
   const cb = crownBase(t);
   for (let s = 0; s <= t.height; s++) {
     const x = at.x + Math.cos(st.fallDir) * s;
@@ -180,7 +180,7 @@ function rectsOverlap(c1: { x: number; z: number }, u1: { x: number; z: number }
 
 /** A body's piece def: its bounding box (length, crown width, stem diameter), its mass, and for
  *  the point model (no heavy world) its stem's and crown's drag. */
-function bodyDef(label: string, b: TreeBody) {
+export function bodyDef(label: string, b: TreeBody) {
   const def = compact(label, b.stemLen, b.crownWidth, b.stemDia, bodyMass(b));
   return { ...def, cda: b.crownCda + b.stemLen * b.stemDia };
 }
@@ -194,12 +194,12 @@ function randomQ(rng: () => number): Q {
   return [a * Math.sin(2 * Math.PI * u2), a * Math.cos(2 * Math.PI * u2), c * Math.sin(2 * Math.PI * u3), c * Math.cos(2 * Math.PI * u3)];
 }
 
-function axisAngle(a: Vec3, th: number): Q {
+export function axisAngle(a: Vec3, th: number): Q {
   const s = Math.sin(th / 2);
   return [a.x * s, a.y * s, a.z * s, Math.cos(th / 2)];
 }
 
-function mul(a: Q, b: Q): Q {
+export function mul(a: Q, b: Q): Q {
   return [
     a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
     a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],

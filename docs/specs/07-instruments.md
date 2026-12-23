@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.29) — Phases 1–4, 9, 10, 12, 13
+Status: Approved (v1.30) — Phases 1–4, 9, 10, 12, 13
 
 ## Purpose
 
@@ -246,6 +246,9 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 - **INST-24** *(v1.29)*: Every preset, on the storm's track, starts outside the town (its 2.6 km square)
   at every Direction setting; at the default Direction the EF0–EF2 presets are at full strength before
   their centre enters it.
+- **INST-25** *(v1.30)*: Clicking a pole or a vehicle (Spec 23) shows its card: what it is; a pole's damage on DI 24 and
+  what broke it (wind, a falling neighbor, a tree, debris); whether a vehicle stands, slid, tipped or
+  flew, how far it went, and what set it off, with the wind there.
 
 ## Simplifications / out of scope
 
@@ -313,6 +316,7 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 
 ## Changelog
 
+- v1.30 (2026-12-22, Phase 13 slice D): cards for power poles and vehicles (INST-25). Approved.
 - v1.29 (2026-12-22, Phase 13): the EF0–EF2 presets stay at full strength longer, so every preset
   starts outside the town (INST-24, decision 7; the user's request). Approved.
 - v1.28 (2026-12-21, Phase 13 slice A): the inspector and tally cover typed buildings; the Town

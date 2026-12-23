@@ -18,7 +18,7 @@ export interface DodRow {
   glass?: true;
 }
 
-export type DiId = 2 | 3 | 4 | 5 | 10 | 11 | 12 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 23 | "C-3";
+export type DiId = 2 | 3 | 4 | 5 | 10 | 11 | 12 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 23 | 24 | "C-3";
 
 export interface DamageIndicator {
   name: string;
@@ -240,6 +240,17 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(5, 114, 93, 126, "Collapse of other non-bearing exterior walls"),
       row(6, 124, 102, 144, "Collapse of precast concrete tilt-up panels"),
       row(7, 158, 131, 186, "Total destruction of a large section or all of the building"),
+    ],
+  },
+  // DOD 5 and 6 are of steel and concrete poles and lattice towers, which the town has none of.
+  24: {
+    name: "Electrical transmission lines",
+    code: "ETL",
+    rows: [
+      row(1, 83, 70, 98, "Threshold of visible damage"),
+      row(2, 99, 80, 114, "Broken wood cross member"),
+      row(3, 108, 85, 130, "Wood poles leaning"),
+      row(4, 118, 98, 142, "Broken wood poles"),
     ],
   },
   "C-3": {

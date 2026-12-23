@@ -51,6 +51,7 @@ const view = createRenderer(
   () => sim.world.trees,
   () => ({ pieces: sim.debris.aloft, version: sim.aloftVersion }),
   () => sim.world.blocks,
+  () => sim.world,
 );
 // Touch gestures on the view (Spec 21): pinch, twist, tilt, height, taps.
 bindTouch(app, view);
@@ -258,7 +259,7 @@ const probe = createProbeUI(app, view, (x, z) => sim.world.buildingAt(x, z), (p)
     // Recorded in the sim's worker (Spec 08 v1.11), from the track's start as before.
     recorders.set(b, sim.record(sim.world.buildings.indexOf(b), "custom", SIM_DEFAULTS.seed));
   },
-}, undefined, (x, z) => sim.world.blockAt(x, z));
+}, undefined, (x, z) => sim.world.blockAt(x, z), () => sim.world);
 
 /** Seconds to wait after dissipation before repeating. */
 const REPEAT_DELAY = 3;

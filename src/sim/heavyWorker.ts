@@ -5,6 +5,7 @@
  */
 import { workerBlocks } from "./blockColliders";
 import { townHouses } from "./mixedTown";
+import { townVehicles } from "./vehicles";
 import { layoutHouses } from "./world";
 import type { FromHeavyWorker, ToHeavyWorker } from "./heavyBackend";
 import { HeavyEngine } from "./heavyEngine";
@@ -19,13 +20,15 @@ const post = (m: FromHeavyWorker & { epoch?: number }, transfer: Transferable[] 
 function handle(m: ToHeavyWorker & { epoch: number }): void {
   if (m.type === "reset") {
     engine?.dispose();
-    engine = new HeavyEngine(m.houses ? layoutHouses(m.seed, m.houses) : townHouses(m.seed, m.town).buildings, m.dt, workerBlocks(m));
+    const houses = m.houses ? layoutHouses(m.seed, m.houses) : townHouses(m.seed, m.town).buildings;
+    const blocks = workerBlocks(m);
+    engine = new HeavyEngine(houses, m.dt, blocks, m.houses ? null : townVehicles(m.seed, m.town, houses, blocks));
     return;
   }
   if (!engine) return;
   try {
     const result = engine.step(m.step);
-    post({ type: "result", result, epoch: m.epoch }, [result.poses.buffer]);
+    post({ type: "result", result, epoch: m.epoch }, [result.poses.buffer, ...(result.vehicles ? [result.vehicles.buffer] : [])]);
   } catch (e) {
     post({ type: "error", message: (e as Error).message });
   }

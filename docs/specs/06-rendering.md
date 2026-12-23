@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.41) — Phases 1–4, 9, 10, 12, 13
+Status: Approved (v1.42) — Phases 1–4, 9, 10, 12, 13
 
 ## Purpose
 
@@ -390,6 +390,12 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   ground wind u at 3 m around the core (v1.26: the vortex's own, without translation or storm
   wind, so neither changes it): none for a tornado whose ground wind stays under u_t, more for
   a stronger one; both views take it from the same function.
+- **REND-36** *(v1.42)*: Vehicles (Spec 23) are instanced, one mesh a kind within its real size: about 150 triangles near
+  the camera and a simpler shape (50 at most) from afar, each at its own pose and in its own color. A
+  garaged one is drawn where it stands.
+- **REND-37** *(v1.42)*: Poles and wires (Spec 23) are drawn from their state alone, two meshes: a standing pole at its
+  lean, a broken arm hanging, a broken pole over its fall and then flat with its arm. Every wire hangs
+  between poles that hold it, or from one down to the ground, or lies there.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -598,6 +604,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.42 (2026-12-22, Phase 13 slice D): power poles, wires and vehicles (REND-36, REND-37). Approved.
 - v1.41 (2026-12-22, Phase 13 slice C): framed buildings (REND-34): columns, one slab a story, roof beams, curtain walls, inside
   walls; parapets on the top story only. No new draw call. The park's walks in the ground material (REND-35): no texel read, one
   short branch per ground pixel in the town. Approved.

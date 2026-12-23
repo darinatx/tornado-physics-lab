@@ -5,7 +5,7 @@
  * Pieces from detailed houses hit them instead of passing through. Built from the house's
  * component state as the sim last sent it, and rebuilt when it changes.
  */
-import RAPIER from "@dimforge/rapier3d-simd-compat";
+import RAPIER from "./rapier";
 import { LAYOUT, TWO_STORY } from "../config/buildings";
 import { HEAVY } from "../config/debris";
 import { IMPACT } from "../config/impacts";

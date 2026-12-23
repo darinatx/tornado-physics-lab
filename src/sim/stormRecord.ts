@@ -31,6 +31,8 @@ import type { Subvortices } from "../core/wind/subvortex";
 import { hotZoneWorld, sampleSurface } from "../core/storm/surfaceSample";
 import { isField } from "../core/terrain/roughness";
 import type { Sim } from "./loop";
+import type { World } from "./world";
+import { vehicleFate } from "./vehicles";
 import type { SimSnapshot, TornadoParams } from "./types";
 import { waterCapacity } from "../core/debris/wet";
 
@@ -194,6 +196,15 @@ export interface RunMetadata {
   stormSteered?: boolean;
 }
 
+/** Spec 16 v1.19 (REP-27): the town's power poles and vehicles, and what became of them. */
+export interface StreetRecord {
+  /** Poles in town; those with damage: where, DI 24's DOD, what broke it, when (s), and the wind at its wires (mph). */
+  poles: { total: number; damaged: { id: number; x: number; z: number; dod: number; by: string; t: number | null; mph: number }[] };
+  /** Vehicles by kind; those that moved: where from, how far (m), how high (m), whether over, and the wind that
+   *  first moved it (mph; 0: something hit it). */
+  vehicles: { total: Record<string, number>; moved: { id: number; kind: string; x: number; z: number; fate: string; moved: number; rise: number; t: number; mph: number }[] };
+}
+
 export interface StormRecord {
   meta: RunMetadata;
   /** The town center the report gives positions from (m). */
@@ -201,6 +212,8 @@ export interface StormRecord {
   track: TrackSample[];
   swath: { cell: number; tile: number; tiles: SwathTile[] };
   buildings: BuildingRecord[];
+  /** The mixed town's. */
+  street?: StreetRecord;
   debris: {
     pieces: DebrisRecordEntry[];
     impacts: ImpactRecord;
@@ -890,6 +903,7 @@ export class StormRecorder {
       track: this.track.map((t) => ({ ...t })),
       swath: { cell: REPORT.cell, tile: REPORT.tile, tiles },
       buildings,
+      ...streetRecord(sim.world),
       debris: {
         pieces,
         impacts: copyImpacts(this.impacts),
@@ -900,6 +914,28 @@ export class StormRecorder {
       },
     };
   }
+}
+
+function streetRecord(w: Pick<World, "poles" | "vehicles">): { street?: StreetRecord } {
+  if (!w.poles || !w.vehicles) return {};
+  const total: Record<string, number> = {};
+  for (const v of w.vehicles.specs) total[v.kind] = (total[v.kind] ?? 0) + 1;
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  return {
+    street: {
+      poles: {
+        total: w.poles.specs.length,
+        damaged: w.poles.states.flatMap((s, i) => (s.dod < 1 ? [] : [{ id: i, x: w.poles!.specs[i]!.x, z: w.poles!.specs[i]!.z, dod: s.dod, by: s.by, t: s.dod >= 4 ? r2(s.brokenAt) : null, mph: r2(s.dod >= 4 ? s.mph : s.peak) }])),
+      },
+      vehicles: {
+        total,
+        moved: w.vehicles.states.flatMap((s, i) => {
+          const v = w.vehicles!.specs[i]!;
+          return s.time === Infinity ? [] : [{ id: i, kind: v.kind, x: r2(v.x), z: r2(v.z), fate: vehicleFate(s), moved: r2(s.moved), rise: r2(s.rise), t: r2(s.time), mph: r2(s.mph) }];
+        }),
+      },
+    },
+  };
 }
 
 const SURFACES: readonly SurfaceKind[] = ["pane", "garage", "wall", "gable", "roof"];

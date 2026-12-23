@@ -9,6 +9,7 @@ import type { Building, HouseSpec } from "../core/damage/types";
 import { HeavyEngine } from "./heavyEngine";
 import type { HeavyResult, HeavyStep } from "./heavyEngine";
 import type { Vec3 } from "../core/math/vec";
+import type { ParkedTown } from "./vehicles";
 import { atFloor, lyingOnSlab } from "../core/impact/envelope";
 import { ALL_PARTS, blockShiftCarries } from "../core/blocks/contact";
 
@@ -133,13 +134,13 @@ export interface HeavyBackend {
   /** Number of the last step finished (−1 if none). */
   readonly done: number;
   /** Start over for a new town. */
-  reset(seed: number, buildings: readonly Building[], blocks?: readonly BlockBuilding[]): void;
+  reset(seed: number, buildings: readonly Building[], blocks?: readonly BlockBuilding[], vehicles?: ParkedTown | null): void;
   dispose(): void;
 }
 
 /** Runs the engine in-process, right away (needs `initRapier()` first). */
-export function createLocalHeavy(buildings: readonly Building[], dt: number, blocks?: readonly BlockBuilding[]): HeavyBackend & { readonly engine: HeavyEngine } {
-  let engine = new HeavyEngine(buildings, dt, blocks);
+export function createLocalHeavy(buildings: readonly Building[], dt: number, blocks?: readonly BlockBuilding[], vehicles?: ParkedTown | null): HeavyBackend & { readonly engine: HeavyEngine } {
+  let engine = new HeavyEngine(buildings, dt, blocks, vehicles);
   let out: HeavyResult[] = [];
   let done = -1;
   return {
@@ -158,9 +159,9 @@ export function createLocalHeavy(buildings: readonly Building[], dt: number, blo
     get done() {
       return done;
     },
-    reset(_seed, b, k) {
+    reset(_seed, b, k, v) {
       engine.dispose();
-      engine = new HeavyEngine(b, dt, k);
+      engine = new HeavyEngine(b, dt, k, v);
       out = [];
       done = -1;
     },
@@ -172,8 +173,8 @@ export function createLocalHeavy(buildings: readonly Building[], dt: number, blo
 
 /** In-process, but steps run only when `run(k)` is called: stands in for a worker that lags
  *  behind by a varying amount (DEB-26). */
-export function createDeferredHeavy(buildings: readonly Building[], dt: number, blocks?: readonly BlockBuilding[]): HeavyBackend & { run(k: number): void; readonly pending: number } {
-  const local = createLocalHeavy(buildings, dt, blocks);
+export function createDeferredHeavy(buildings: readonly Building[], dt: number, blocks?: readonly BlockBuilding[], vehicles?: ParkedTown | null): HeavyBackend & { run(k: number): void; readonly pending: number } {
+  const local = createLocalHeavy(buildings, dt, blocks, vehicles);
   let queue: HeavyStep[] = [];
   return {
     post(step) {
@@ -189,9 +190,9 @@ export function createDeferredHeavy(buildings: readonly Building[], dt: number, 
     get done() {
       return local.done;
     },
-    reset(seed, b, k) {
+    reset(seed, b, k, v) {
       queue = [];
-      local.reset(seed, b, k);
+      local.reset(seed, b, k, v);
     },
     dispose: () => local.dispose(),
   };

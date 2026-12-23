@@ -84,6 +84,8 @@ export const DEBRIS_KINDS = {
    *  the tree; drawn by the tree layer). Length, crown width, stem diameter. */
   treeTop: compact("Tree top", 8, 8, 0.3, 600),
   fallenTree: compact("Fallen tree", 14, 10, 0.45, 1500),
+  /** A broken power pole (Spec 23): a tree body without a crown, sized from the pole; drawn by the pole layer. */
+  utilityPole: compact("Power pole", 10.4, 0.26, 0.26, 370),
   // Typed buildings (Spec 22): sizes and masses are one real piece's; each stands for its share
   // of the failed part's mass.
   /** 22 ga steel deck or 26 ga wall panel, 6 × 0.9 m at ~8 kg/m². */
@@ -118,7 +120,7 @@ export type DebrisKind = keyof typeof DEBRIS_KINDS;
 
 /** Full-size component pieces: never drawn enlarged (they're already big and visible). */
 /** Tree bodies: drawn by the tree layer (Spec 15), not as boxes. */
-export const TREE_BODY_KINDS: ReadonlySet<DebrisKind> = new Set(["treeTop", "fallenTree"]);
+export const TREE_BODY_KINDS: ReadonlySet<DebrisKind> = new Set(["treeTop", "fallenTree", "utilityPole"]);
 
 export const COMPONENT_KINDS: ReadonlySet<DebrisKind> = new Set(["wallPanel", "roofPanel", "deckSheet", "garageDoor", "porchRoof", "cabinet", "appliance", "furniture", "mattress", "fixture", "metalSheet", "joist", "rooftopUnit", "canopy", "mobileHome", "floorSection", "spire", "truss"]);
 
@@ -340,6 +342,7 @@ export const DEBRIS_COLORS: Partial<Record<DebrisKind, number>> = {
   branch: 0x6b543f,
   treeTop: 0x5b4636,
   fallenTree: 0x5b4636,
+  utilityPole: 0x6f5a44,
   metalSheet: 0xa9b0b5,
   joist: 0x7a4b3a,
   block: 0x9d9a93,
@@ -424,6 +427,11 @@ export const HEAVY = {
   maxBodies: 400,
   creepSpeed: 3,
   creepY: 1,
+  /** A flat piece (its thickness under `thinShare` of its width and length) whose face leans more than
+   *  acos(`flatUp`) = 6° from level isn't at rest until something other than the ground props it (Spec 04
+   *  v3.11, DEB-51). */
+  thinShare: 0.35,
+  flatUp: 0.995,
   /** Debris steps after its step that the heavy-debris engine's results are applied (Spec 04
    *  v2.1): 0.13 s, room for 4× sim speed at 60 frames a second. (It steps at the debris
    *  rate, 60 Hz: at 30 Hz contacts went soft and thin sheets sank 2–40 cm into the ground.) */

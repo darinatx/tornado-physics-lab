@@ -22,7 +22,7 @@ import { CHIMNEY, CONDENSER, CONTENTS, DRYWALL_COLOR, FENCE, GUTTER, PARTITION_A
 import { ALL_HOUSE, clipEnvelope, clipSlab, dirToWorld, failedHouseKeys, housePartsTouched, FLOOR_PLANE, hasEnvelope, insideLocal, lyingOnSlab, overFloor, overSlab, planesOf, pointToWorld, boxOverlaps, eaveY, housePartStands, slabHalf, surfaceAt, toLocal } from "../impact/envelope";
 import type { EnvelopeHit, Extent, ImpactTargets, PlaneId, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
-import { arrives, bounce, floorUnder, halfExtentAlong, unbury, wallBetween } from "../impact/contact";
+import { arrives, bounce, floorUnder, halfExtentAlong, nearVehicle, touchesVehicle, unbury, wallBetween } from "../impact/contact";
 import { blockPartsTouched, blockPlaneOpen, blockShiftCarries, blockSurfaceAt, blockUnder, clipBlock, failedPartKey, floorCellUnder, floorY, isRoofPlane, nearBlock, resolveBlockImpact } from "../blocks/contact";
 import type { BlockHit } from "../blocks/contact";
 import { blockToWorld } from "../blocks/layout";
@@ -224,6 +224,10 @@ interface Rider {
 
 /** A tree's stem, for what it leans on (m; its butt's radius, about). */
 const STEM_REACH = { x: 0.3, y: 0.3, z: 0.3 } as const;
+/** A piece rests on or against a vehicle within this of it, and the vehicle has left once it is that far off (m;
+ *  as for house parts, Spec 04 v3.8). */
+const VEHICLE_REACH = 0.15;
+const NO_SOURCE = { id: -1 } as const;
 
 export class DebrisField {
   readonly pieces: Piece[] = [];
@@ -1585,6 +1589,7 @@ export class DebrisField {
           this.settle(p);
           this.restOnBlocks(p, targets);
           this.restOnHouses(p, targets);
+          this.restOnVehicles(p, targets);
           this.restOnFloor(p, targets);
         }
         this.pieces[i] = null as unknown as Piece;
@@ -2102,6 +2107,34 @@ export class DebrisField {
     if (!this.isHeavy(p)) return;
     for (const { b, keys } of this.houseParts(p, targets?.near(p.pos.x, p.pos.z) ?? [])) for (const k of keys) this.noteRoof(p, `${b.id}:${k}`);
   }
+  /** Heavy pieces that rest on or against a vehicle, and where it stood then (Spec 23, VEH-07). */
+  private readonly onVehicle = new Map<number, { p: Piece; x: number; z: number; at: Vec3 }[]>();
+  private restOnVehicles(p: Piece, targets?: ImpactTargets): void {
+    if (!targets?.vehiclesNear || !this.isHeavy(p)) return;
+    const mid = p.tree ? stemProbes(p.pos, p.q, p.tree.stemLen) : [p.pos];
+    const r = p.tree ? p.tree.stemLen : Math.hypot(...p.def.dims) / 2;
+    for (const v of targets.vehiclesNear(p.pos.x, p.pos.z, r)) {
+      const on = p.tree ? mid.some((c) => nearVehicle(v, c, STEM_REACH)) : touchesVehicle(p, v, VEHICLE_REACH);
+      if (!on) continue;
+      const e = { p, x: p.pos.x, z: p.pos.z, at: { ...v.pos } };
+      const list = this.onVehicle.get(v.id);
+      if (list) list.push(e);
+      else this.onVehicle.set(v.id, [e]);
+    }
+  }
+  /** Vehicle `id` is at `pos` now: once it has left, what rested on it or leaned against it falls. */
+  vehicleMoved(id: number, pos: Vec3, time: number): void {
+    const list = this.onVehicle.get(id);
+    if (!list) return;
+    const left = (e: { at: Vec3 }) => Math.hypot(pos.x - e.at.x, pos.y - e.at.y, pos.z - e.at.z) > VEHICLE_REACH;
+    const gone = list.filter(left);
+    if (!gone.length) return;
+    const stay = list.filter((e) => !left(e));
+    if (stay.length) this.onVehicle.set(id, stay);
+    else this.onVehicle.delete(id);
+    for (const { p, x, z } of gone) if (!p.hidden && p.resting && !p.rigid && p.pos.x === x && p.pos.z === z) this.retake(p, NO_SOURCE, time);
+  }
+
   /** A resting piece's half extents along a building's axes. */
   private halfAlong(p: Piece, b: Building | BlockBuilding): Vec3 {
     return { x: halfExtentAlong(p, dirToWorld(b, { x: 1, y: 0, z: 0 })), y: supportHeight(p), z: halfExtentAlong(p, dirToWorld(b, { x: 0, y: 0, z: 1 })) };

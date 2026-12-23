@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.5) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
+Status: Approved (v1.6) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
 only, an EF4 town pass and the 12-house detail-zone core passage; adding one needs the user's OK.
 
 ## Purpose
@@ -196,8 +196,14 @@ Made by Claude (CLAUDE.md rule 1).
    tsx, 7.06 bundled, same fingerprint. A bench that times the dev runner's overhead points the
    performance work at the wrong code.
 
+8. **Rapier without finalizers (v1.6).** Its glue registers every vector it hands out with the garbage collector, tens of
+   thousands a second; its API frees each at once, so nothing is left to finalize. `src/sim/rapier`
+   loads it with that bookkeeping off. Same results; the only objects left live are the world's own, which
+   `free` frees.
+
 ## Changelog
 
+- v1.6 (2026-12-22, Phase 13 slice D): Rapier loaded without finalizers (decision 8). Scenes and budgets unchanged. Approved.
 - v1.5 (2026-12-18, Phase 12): the scenes run with the storm's ground winds and lofting on, straight tracks kept; both scenes' tornadoes are multi-vortex, so the scenes measure its cost.
 
 - v1.4 (2026-12-11): `detail-core` runs the zone's 12 houses (Spec 09 v0.22, the user's choice);

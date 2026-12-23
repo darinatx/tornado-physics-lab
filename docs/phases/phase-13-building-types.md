@@ -1,7 +1,7 @@
 # Phase 13 — Building Types
 
 Status: In progress. Started 2026-12-21 on branch `phase-13-building-types`; Specs 22 and 05
-approved 2026-12-21, Spec 23 a draft until slice D. Slice A built 2026-12-21, slices B and C 2026-12-22.
+approved 2026-12-21, Spec 23 on 2026-12-22. Slice A built 2026-12-21, slices B, C and D 2026-12-22.
 
 ## Goal
 
@@ -148,18 +148,35 @@ preliminary gate.
 6. **Preview report**, section 8: low-, mid- and high-rise buildings, the hospital, the high school and the mall have rows.
 7. **Structure lab**, "Building beside them": High-rise building; then **Send tornado**.
 
+### Slice D
+
+1. Open the app on the mixed town. Wood power poles stand behind the curb along the streets, with wires between them; cars, SUVs, pickups
+   and minivans stand in the stalls and on driveways, some stalls empty; school buses line the curb at the elementary school (four)
+   and the high school (six), and semi-trailers stand at the warehouses.
+2. **Poles down along a street:** spawn the default EF4. Between about 1¾ and 3 minutes it takes down 26 poles along the
+   east–west street 785 m south of the town's middle, 20 of them in one unbroken run, 12 of those pulled over by the wind with a broken neighbor on the wires. The
+   poles lie by the curb, the wires along the ground. Click one: its card has its rating on DI 24 and what broke it.
+3. **Cars out of a parking lot:** the lot of the apartment complex 550 m east and 500 m south of the town's middle is hit at 2¼ to 2¾
+   minutes. Cars slide out of their stalls, jam together and stop against each other; wall panels lie over them. A few roll on
+   the lawn, where the tires dig in.
+4. Fly along the wrecked streets afterward: a car stands in the open where its garage was; pickups and sedans lie on their sides
+   beside driveways; two trailers at the warehouses have tipped.
+5. Click a car that moved: how far, when, in what wind.
+6. **Preview report**, the section "Power poles and vehicles": poles by DI 24 and what broke them, vehicles by kind and what became of them.
+
 ## Exit criteria
 
 ### Preliminary
 
 - [x] Scope agreed (user, 2026-12-21); Specs 22 and 05 approved
-- [ ] Spec 23 approved, its open sources settled
+- [x] Spec 23 approved, its open sources settled (2026-12-22)
 - [ ] Slice A: BLDG-01 to BLDG-14, BLDG-16, BLDG-20, BLDG-22, BLDG-23, CITY-05 to CITY-08, CITY-11, CITY-12, TERR-29,
       TERR-30, REND-34, REND-35, INST-23, REP-26 and LAB-22 pass; demo reviewed
 - [x] Slice B: BLDG-17, BLDG-19, BLDG-21, CITY-10, and BLDG-09 for its types pass; demo reviewed
       (user, 2026-12-22)
 - [x] Slice C: BLDG-18, CITY-09 (it needs every type built), and BLDG-09 for its types pass; demo reviewed (the user, 2026-12-22)
-- [ ] Slice D: UTIL-01 to UTIL-04, VEH-01 to VEH-05 pass; demo reviewed
+- [ ] Slice D: UTIL-01 to UTIL-05, VEH-01 to VEH-07, DEB-51, REND-36, REND-37, INST-25, SIM-17 and REP-27 pass; demo reviewed. (Built;
+      all pass but two validation checks: VEH-03 on one of its four figures, BL-083, and VEH-05 by 6%, BL-084)
 - [ ] BLDG-15 passes; every slice within 10% on both bench scenes and within Spec 18's budgets, or
       the cost accepted by the user
 - [ ] Profiling slice done, before/after recorded
@@ -470,3 +487,65 @@ misses downtown by about 370 m.
 - *Its results:* detail-core's fingerprint is the last commit's; ef4-town's differs only by the wake rule (Spec 04 v3.10).
 - *The mixed town,* the EF4 through downtown (8 s around the core): 7.66 ms/step against 7.31 for the houses-only town (+4.8%)
   and 7.44 before the slice (+3.0%), on the first layout; on the final one, a single run of each, 8.95 against 9.19.
+
+### Slice D — power poles and vehicles (2026-12-22)
+
+**Built.** 664 wood poles along the streets of the mixed town and the wires between them (DI 24), and 7,771 parked vehicles: sedans, SUVs,
+pickups, minivans, school buses and semi-trailers (Spec 23). A pole breaks when the wind on it and on its wires, or what falls or flies into
+them, passes its own strength; a broken one drags on its neighbors, so rows go. A vehicle slides, tips, rolls or flies as a rigid body with
+its own mass, stops against what stands, and shoves what doesn't. Poles and vehicles are drawn as they lie, have cards in the inspector and a
+section in the storm report.
+
+**Measured first.** One lot and one street in an EF4 pass, before filling the town. What came of it: a parked vehicle is a number until the wind can move it or something
+comes its way; the first 10 cm of a slide are worked out without a body; a stopped car is parked again at once.
+
+**Decided on the way** (Spec 23 decisions 1–10). The mixed town only; telephone and TV lines on the poles, or they would outlast the
+damage scale; what holds a car differs by direction, ground and car; poles don't rate the tornado; nothing tuned to make a check pass.
+
+**Found on the way.**
+- *Panels frozen while tipping over.* When the heavy engine is full it retires what creeps, and a panel falling over creeps: 1 to 11 in a pass
+  stayed standing on edge with nothing at them, before this slice too. They now fall first (Spec 04, DEB-51).
+- *Debris left leaning where a car had been:* goes back to the engine when the car leaves (VEH-07).
+- *Cars froze in a full engine,* since every vehicle starts slowly. They are never retired on their way.
+- *Rapier's garbage-collector bookkeeping* took 5% of the heavy engine's step. It is off now, and what the sim makes by hand it frees by hand
+  (checked: nothing left after a detail zone closes).
+- *One hit in five by heavy debris is recorded too weak,* since long before this slice: BL-082. Not changed here, because it would move
+  the buildings' calibration.
+- *A few pieces hover* up to 0.65 m, about 1 in 5,000, before this slice too: BL-085.
+
+**Checks against published data** (validation, seeds 1 and 2):
+
+| Check | Sim | Published | |
+|---|---|---|---|
+| UTIL-03: median wind at DOD 1–4 of DI 24, across the line | 84, 100, 109, 119 mph | 83, 99, 108, 118 | passes |
+| UTIL-03: the same in town passes | 94, 102, 104, 107 mph | inside the bounds | passes |
+| VEH-02: wind that lifts a wheel, by angle; a trailer overturned | within 5% | wind-tunnel and field tests | passes |
+| VEH-03: beside EF1–EF2 houses, moved / tipped | 22% / 1% | 28% / 4% (±10) | passes |
+| VEH-03: beside EF3–EF4 houses, moved / tipped | **72%** / 18% | **50%** / 18% (±10) | **moved fails** (BL-083) |
+| VEH-04: vehicles, poles or debris through a building | 0 | 0 | passes |
+
+**Watched in the app** (2026-12-22): the default EF4 to 262 s. 158 poles down, 601 vehicles more than 1 m away or over, the farthest 240 m.
+Cars jammed together in two apartment lots; pickups and sedans on their sides beside driveways; two of nine trailers tipped, one slid 26 m; two buses shoved
+2 m to the curb, where the lawn stopped them; an SUV standing where its garage had been.
+
+**Known limits.** Spec 23's simplifications: vehicles are boxes that don't crush or break up; no traffic; no service drops; standing poles
+and trees don't stop debris.
+
+**Tests.** `poles-and-vehicles` (unit and validation). The trace lists only BLDG-15 (slice P).
+
+**Cost** (ms per step).
+
+| Scene | Before (`3307aba`) | Now | |
+|---|---|---|---|
+| Mixed town, EF4 bench pass, 3 track positions | 8.74 | 9.17 | +4.9% |
+| – its heavy engine (budget 4) | 3.97 | **4.24** | +7%, **6% over budget** (VEH-05, BL-084) |
+| – bodies in the engine | 922 | 1,061 | +15% |
+| Houses-only `ef4-town` (`bench:ab`, 2 runs) | 7.08 | 6.60 | −7% |
+| – its heavy engine | 2.87 | 2.42 | −16% |
+| `detail-core` | 17.79 | 17.06 | −4% |
+
+Every scene is inside the 10% limit. The mixed town's heavy engine is over its budget, which only the user can accept (rule 9). `ef4-town`'s sim part
+(4.17 of 4 ms) and the detail zone (11.77 of 4) were over before the slice and are a little lower now. Both scenes' results changed with DEB-51.
+
+**For slice P.** BLDG-15 asks for the mixed town within 10% of the houses-only town. In the EF4 bench pass it is far from that: +23% before
+this slice (8.74 against 7.08) and +39% now (9.17 against 6.60, which itself got faster). Slice C's +4.8% was an 8 s window over downtown.

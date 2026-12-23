@@ -1,7 +1,7 @@
 # Spec 23 — Power Poles and Vehicles
 
-Status: Draft (v0.1) — Phase 13 slice D. Scope agreed with the user 2026-12-21. Approved once the
-values marked *to source* are sourced, before slice D starts.
+Status: Approved (v1.1) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
+sourced and chosen by Claude (CLAUDE.md rule 1).
 
 ## Purpose
 
@@ -9,119 +9,291 @@ Snapped power poles and moved cars are in nearly every damage survey. Poles are 
 of their own (DI 24) and fail in rows, because the wires tie them together. Vehicles are the heaviest
 common debris: they slide, tip, roll and, in violent tornadoes, fly.
 
+Both stand in the **mixed town only** (Spec 05); the houses-only town stays as it was (BLDG-14).
+
 ## Model: power poles
 
 ### Placement
 
-Wood distribution lines along every other street of either town (Spec 05), poles 40–45 m apart,
-behind the curb, clear of driveways and tree trunks. Each line has three conductors and a neutral.
+Wood distribution lines along every other east–west street, on one side of it, poles 40–45 m apart
+in the grass behind the curb (5.0 m from the street's middle), clear of crossings, driveways, front
+walks, lot entrances and tree trunks. A line ends where its street does (at a plot of several
+blocks). Each carries three conductors on a cross-arm, a neutral below, and, as town poles do, a
+telephone and a cable TV line lower down.
 
-### Load and strength
+### The pole
 
-- Pole: a tapered wood cantilever, 12.2 m long and set 1.8 m deep (one tenth of its length plus
-  0.6 m), 10.4 m above ground. ANSI O5.1 class 4 or 5, southern pine, designated bending strength
-  55 MPa (8,000 psi). Groundline circumference by class: *to source* (ANSI O5.1 table 8).
-- Wind on the pole: ½ρ·C_D·d·V(z)² summed up its height.
-- Wind on the wires: ½ρ·C_D·d_w·L·(V·n̂)² for each span half on either side, n̂ across the line.
-- The groundline moment against bending strength × section modulus. Strength scatter and decay with
-  age: *to source*.
-- Cross-arm: its own capacity, fails first (DOD 2). Leaning (DOD 3): the soil gives way before the
-  wood on part of the poles.
+12.2 m (40 ft) southern pine set 1.8 m deep, 10.4 m above ground, ANSI O5.1 class 4 (27%) or 5 (73%),
+one class to a line: the two classes' shares in a database of 694,314 poles (17% and 46%; Mohammadi
+Darestani & Shafieezadeh).
 
-| DI 24 DOD | Damage | Expected | Lower | Upper (mph) |
+| | Class 4 | Class 5 | Source |
+|---|---|---|---|
+| Groundline circumference (m), least | 0.851 (33.5 in) | 0.787 (31 in) | ANSI O5.1, from a supplier's data sheets; Teoh et al. 2019 give the same class 4 |
+| Top circumference (m) | 0.533 (21 in) | 0.483 (19 in) | the same |
+
+- **Groundline circumference:** uniform from its class's least to the next class's (class 3: 0.914 m).
+- **Bending strength:** the 5% exclusion value σ₅ = 1.1·0.91·3.482×10⁷·C^−0.320 Pa (C the
+  circumference, m; Wolfe et al. 2001), mean 1.319·σ₅ (48 MPa at class 4), lognormal with COV 0.169
+  (ANSI O5.1-2008). Capacity M = σ·C³/(32π²).
+- **Decay:** a pole of age t (years) has decayed with probability 0.00013·t^1.846, and has then lost
+  0.014418·t − 0.10683 of its strength (Li et al. 2005, 13,940 poles). Ages are uniform from 0 to 50
+  years (*estimate*; no survey found). About 6% of poles have decayed, and are a line's weak links.
+
+### Load
+
+- Wind on the pole: ½ρ·C_D·d(z)·V(z)² summed up its height, C_D 0.9 (ASCE 7-16, a rough round
+  section with h/D ≥ 25).
+- Wind on each wire: ½ρ·C_D·d_w·(V·n̂)² over half the span on either side, C_D 1.0 (ASCE 74), n̂
+  across the line: wind along the line loads no wire.
+- The groundline moment (the two as a vector) against the capacity: 90% of wood pole failures are at
+  the groundline.
+
+| Wire | Diameter (mm) | Height (m) | Breaks at (kN) | Source |
 |---|---|---|---|---|
-| 1 | Threshold of visible damage | 83 | 70 | 98 |
-| 2 | Broken wood cross member | 99 | 80 | 114 |
-| 3 | Wood poles leaning | 108 | 85 | 130 |
-| 4 | Broken wood poles | 118 | 98 | 142 |
+| 3 conductors, 336.4 kcmil ACSR | 17.4 | 10.0–10.6 | 38.6 | Teoh et al. 2019; Southwire (Merlin) |
+| Neutral, 4/0 ACSR | 14.3 | 8.6 | 37.1 | the same (Penguin) |
+| Telephone cable on its messenger | 38 | 6.9 | — | IAEI's worked pole-loading example (1.5 in) |
+| Cable TV on its messenger | 25 | 7.2 | — | *estimate* |
 
-(DOD 5–6 are steel and concrete poles and lattice towers: not in this phase.)
+The telephone and TV lines matter: they carry a third of the moment. With the electric wires alone
+the median pole holds to about 143 mph, above DI 24's upper bound.
+
+### Damage (DI 24)
+
+| DOD | Damage | Expected | Lower | Upper (mph) | What fails here |
+|---|---|---|---|---|---|
+| 1 | Threshold of visible damage | 83 | 70 | 98 | a conductor is off its insulator |
+| 2 | Broken wood cross member | 99 | 80 | 114 | the cross-arm breaks at its bolt |
+| 3 | Wood poles leaning | 108 | 85 | 130 | the soil gives way before the wood |
+| 4 | Broken wood poles | 118 | 98 | 142 | the wood breaks at the groundline |
+
+(DOD 5–6 are steel and concrete poles and lattice towers: not in this phase. Environment Canada's
+table for the same indicator is within 3 mph of these.)
+
+DOD 4 comes from the strength above, uncalibrated. No test data was found for an insulator's tie, a
+cross-arm or the soil, so their median capacities (617 N, 1,860 N and 78.7 kN·m) are set to give the
+expected speeds of DOD 1–3 (lognormal, COV 0.2) in a steady wind across the line at 10 m over open
+terrain. In a tornado the wind is seldom square to a line, so a pole on its own outlasts them; in town
+falling trees, debris and broken neighbors bring many down sooner. A pole whose soil has given way leans in the load's direction, more the further
+its load has gone past the soil's capacity, up to 20°.
 
 ### Rows
 
-A broken pole hangs on its wires: its weight and the lost tension on one side load the two poles next
-to it at the top. If that breaks them, the failure runs along the line until a pole holds or a wire
-parts. A tree or heavy piece that falls on a span loads it the same way.
+- **A broken pole hangs on its wires** for the 1.5 s it takes to fall. Its neighbors on each side
+  hold the wires' wind over the whole gap between them, and half its weight each, pulling along the
+  line. If that breaks one, the gap is longer for the next.
+- **The wires part** when the gap's wind makes their tension w·l/(8·s/l) exceed what the conductors
+  break at (l the gap; sag ratio s/l 0.0165, 0.7 m in a 42.5 m span, *estimate*). Then nothing hangs
+  on the neighbors but their own other spans, and the row stops there. So it does where a pole holds
+  until the broken one is down.
+- **A tree that falls across a span,** or a heavy piece that flies into it, loads its two poles at
+  the wires' height, each by its nearness: the tree pulls along the line by its weight, up to what the
+  wires carry before they part. The piece pushes the way it flies, by m·v²/(2·1.9 m) (the wires give
+  that much, *estimate*), at most 6,900 N for each wire in its way, and by 4·t/T of that when the push
+  lasts a shorter time t than the pole's sway of T = 2 s: a pole doesn't feel all of a brief blow.
 
-A broken pole falls hinged at the groundline as a rigid body (Spec 04). Wires are drawn as sagging
-curves between standing poles, and lying on the ground once down. They don't stop debris.
+A broken pole falls hinged at the groundline as a rigid body where its fall reaches a building, and
+is laid down where it reaches none (as Spec 15's uprooted trees). Wires are drawn as sagging curves
+between the poles that hold them, longer and deeper past a pole whose arm has broken; from a
+standing pole to one that is down they hang to the ground and lie on it. They don't stop debris.
 
 ## Model: vehicles
 
 ### Placement
 
-Parked only; no traffic. Driveways and garages (houses), marked bays (shops, schools, hospital,
-apartments, offices), curbs downtown, trailers at warehouse docks, buses at the schools. Seeded; the
-time of day is an ordinary afternoon.
+Parked only, no traffic: an ordinary weekday afternoon. Seeded, on their own random stream.
 
-| Vehicle | Mass (kg) | Size (m) |
+| Where | Share of places taken |
+|---|---|
+| Garage, one car | 0.35 |
+| Driveway, one car | 0.55 |
+| Curb in front of a house without a garage | 0.45 |
+| Stores and the mall | 0.45 |
+| Downtown's courts and curbs | 0.6 |
+| Schools' and the hospital's lots | 0.7 |
+| Apartments' courts | 0.4 |
+| Warehouse and metal building yards | 0.35 |
+| Churches' lots | 0.06 |
+| The mobile home park's lane, a car's place per home | 0.4 |
+
+(*Estimates*: a review of U.S. parking counts found 28–78% of spaces taken, UCLA 2026; downtown Seattle
+69% on a weekday afternoon, SDOT 2016.) Shoppers park near the doors: in a store's or the mall's lot
+the share falls from 0.75 by the building to 0.15 at the far end, 0.45 on average.
+
+That is about 7,800 vehicles and 660 poles. In a stall a car stands on its middle line within 0.15 m, nose in or (15%) backed in, a few cm and a
+degree or two off. School buses wait at the schools' curbs (4 at the elementary school, 6 at the high
+school); empty semi-trailers stand backed up to 40% of the warehouses' doors.
+
+| Vehicle | Share of cars | Mass (kg) | Size (m) | Source |
+|---|---|---|---|---|
+| Sedan | 0.4 | 1,500 | 4.8 × 1.8 × 1.45 | mid-size sedan |
+| SUV | 0.33 | 2,100 | 5.0 × 1.95 × 1.8 | mid- and full-size SUV |
+| Pickup | 0.19 | 2,100 | 5.6 × 1.95 × 1.85 | the same class |
+| Minivan | 0.08 | 2,000 | 5.1 × 1.95 × 1.75 | the same class |
+| School bus, empty | – | 9,300 | 12.1 × 2.44 × 3.1 | Florida DOE's sheet: 71 seats, 20,483 lb, 476 in |
+| Semi-trailer, empty | – | 6,130 | 16.15 × 2.6 × 4.11 | Hyundai Translead 53 ft dry van: 13,510 lb |
+
+(Shares *estimated* from what is sold; look only.)
+
+### Wind on a standing vehicle
+
+By the wind's angle to its nose, β, at 1 m (1.5 m for a bus or trailer): a side force C_S·A_side·sin β
+at the side's mid-height, an axial one, lift on its plan, and a pitching moment. Lift and pitching are
+largest for a quartering wind. With them, each wheel's load.
+
+| Vehicle | What tests found, wind on the vehicle | How it is used |
 |---|---|---|
-| Sedan | 1,500 | 4.8 × 1.8 × 1.45 |
-| SUV, pickup or minivan | 2,100 | 5.0 × 1.95 × 1.8 |
-| School bus, empty | 7,500 *to source* | 11 × 2.4 × 3.1 |
-| Semi-trailer, empty | 6,500 *to source* | 16 × 2.6 × 4.1 |
+| Sedan | a wheel lifts at 52 m/s from 140°; 58–67 m/s at other angles (Schmidlin et al. 2002) | sets lift and pitching |
+| Minivan | 58 m/s at 50° and 140°; 72–81 m/s at others (the same) | sets them for SUVs, pickups and minivans |
+| Semi-trailer, 13,600 kg | overturns at 33 m/s from the side (Saiidi & Maragakis 1995) | checks the box coefficients |
+| City bus, loaded, 14,600 kg | a wheel lifts at 27–33 m/s from 35° to 145° (Schmidlin et al., AMS P1.68) | not used: decision 6 |
 
-### When one moves
+Sliding: on pavement wet with the storm's rain, tires hold 0.5 of the load on them sideways (dry: about
+0.7). Along the car only the locked axle does ("park" locks one), 0.6 of the weight. What holds a
+vehicle differs from one to the next by a COV of 0.2, within 0.6 to 1.5 of the mean: published values
+for wet pavement and tires run from 0.35 to 0.7, and curb weights within a kind differ by some 13%
+(*estimate* from the two). On a lawn the tires dig in and plow a furrow, 1.5 sideways: that is what
+trips most vehicles that roll (soil-trip tests, Cooperrider et al. 1998; the value is over a sedan's
+static stability factor of 1.4, an *estimate* VEH-03 checks). On its side or roof: 0.6.
 
-Side force, lift and overturning moment by the wind's angle to the vehicle, at 1–1.5 m height, from
-wind-tunnel tests:
+A vehicle stands until a wheel lifts or it slides. Its first 10 cm, up to 1 m/s, are worked out from
+the push over its friction alone, since most gusts move a vehicle no further. From there, or once a
+wheel lifts, it is a rigid body in the heavy-debris world (Spec 04) with its own mass. While it is on
+its wheels the same coefficients push it; off the ground or on its side or roof, the wind presses on
+its faces as on any box there. Where it stops and holds by itself it is parked again at once. It sets
+off again at 10% more force than holds it: tires at rest grip more than sliding ones (as Spec 04 has
+it for a resting body that leans). One that came to rest on something, a wall or another car, stays a
+body, so that it falls when that goes. And a heavy piece that came to rest on or against a vehicle goes
+back to the heavy world once the vehicle has left (as for house parts, Spec 04 v3.8).
 
-| Vehicle | Wind on the vehicle that lifts a wheel | Source |
-|---|---|---|
-| Sedan | 52 m/s from the rear quarter (140°); 58–67 m/s at other angles | Schmidlin et al. 2002 |
-| Minivan | 58 m/s at 50° and 140°; 72–81 m/s at other angles | Schmidlin et al. 2002 |
-| Large bus | 27–33 m/s from 35° to 145° | Schmidlin et al., AMS paper P1.68 |
-| Semi-trailer (13,600 kg) | 33 m/s from the side | Saiidi & Maragakis 1995, cited by Schmidlin |
+**What it meets.** A parked vehicle in a moving heavy piece's way is a solid body too, asleep until
+something hits it: so a sliding car stops against its neighbors or shoves them, and a wall panel lands
+on a hood. Hits on buildings carry its momentum (Spec 10), summed over the two or three steps the
+solver spreads one over.
 
-Sliding: drag against tire friction (0.7 on dry pavement, less what lift takes off the wheels).
-
-A parked vehicle costs one comparison per damage step. When its threshold is passed it becomes a rigid
-body in the heavy-debris world (Spec 04), with its real mass and drag, and hits buildings, trees and
-other vehicles there. A car in a garage is sheltered until the garage's walls or roof are gone.
+**In a garage** no wind reaches a car until it has a way in and a way out: the door or a wall on the
+windward side, and the far wall or the roof. (A garage open on one side fills with air and none blows
+through.) It is drawn where it stands all along.
 
 ### What surveys found
 
-291 vehicles parked within 10 m of houses that nine tornadoes damaged (Schmidlin et al.): where the
-house had F1–F2 damage, 28% had moved and 4% had tipped; at F3–F4, 50% and 18%. Haan et al. (2017)
-found that laboratory tests predict sliding at EF1 winds, while in the field 24% had moved in EF1.
-VEH-03 checks the sim's town against the first set.
+- 291 vehicles within 10 m of houses that nine tornadoes damaged (Schmidlin et al. 2002): at F1–F2
+  houses 28% had moved more than 1 m and 4% had tipped; at F3–F4, 50% and 18%.
+- 959 vehicles, twelve tornadoes (Paulikas, Schmidlin & Marshall 2016): at EF1–EF2 about 36% had been
+  displaced; at EF3–EF4 63%, and 15% had rolled or been lofted.
+
+VEH-03 holds the sim's town to the first set. (The draft's figure from Haan et al. 2017 couldn't be
+checked and is left out.)
+
+**Where the sim stands (2026-12-22).** Beside EF1–EF2 houses 22% moved and 1% tipped; beside EF3–EF4 houses
+72% and 18%. So VEH-03 **fails on one figure of four**: too many cars move beside the worst houses, by the
+second survey too. About two in three of those were set off by debris, wall
+panels above all, which stay whole here (BL-083). Seeds 3 and 4
+were used to choose the friction and its spread, seeds 1 and 2 for the check.
 
 ## Cost
 
-Poles: a few hundred, one moment check each per damage step with a calm screen. Vehicles: one
-comparison each until they move; moving ones share the heavy world's 400-body limit and its 4 ms
-budget (Spec 18). That budget is the risk, and slice D measures it first.
+What stands costs next to nothing; what moves costs what Spec 04's heavy bodies do.
+
+- **Poles** (about 660): only those the tornado's or the storm's strong wind can reach are looked at,
+  each again only when the wind there could have risen to its next threshold (Spec 15's rate bound).
+  Then one wind sample; the full moment (five samples) only over a pole's lowest possible failure wind.
+- **Vehicles** (about 7,800): the same rule at 15 Hz, one sample against the vehicle's lowest threshold.
+  All of it runs in the heavy engine's worker, so the sim's own step only copies poses in.
+- **Moving vehicles** share the heavy world (Spec 18). A car takes one box, six force terms and one wind
+  sample, as a wall panel does. When that world is full, what sleeps or creeps makes room, never a
+  vehicle on its way: they all start slowly, and would be stopped where they stood.
+- **Few are bodies.** Creeping isn't one, and a vehicle that has stopped is parked again after 0.04 s
+  on its wheels, 0.15 s on its side or roof; a parked one that was nudged sleeps again once it is still.
+  Parked neighbors are solid only in the way of something, at its height, and sleep, which Rapier skips.
+- **Drawing:** instanced meshes, one per type, about 150 triangles a car; poles and wires two meshes.
+
+**Where it stands (2026-12-22):** in Spec 18's EF4 pass over the mixed town the whole step takes 4.9% longer
+than before poles and vehicles, and the heavy engine 4.24 ms against its budget of 4 (3.97 before). So VEH-05
+**fails by 6%** (BL-084): some 75 vehicles on the move at a time, and more debris with them. The
+phase doc's slice D notes have the figures.
+
+## Interface
+
+- `src/config/poles.ts`, `src/config/vehicles.ts`: the numbers above with units and sources.
+- `src/core/poles/load.ts`: a pole's strength, its load in a wind, its DOD. `src/core/vehicles/aero.ts`:
+  a vehicle's wind force and wheel loads, and whether it holds.
+- `src/sim/poles.ts`: `polesOf(plan…)`, `PoleStand` (`World.poles`). `src/sim/vehicles.ts`:
+  `parkedVehicles(plan…)`, `VehicleYard` (`World.vehicles`): every vehicle's pose and what happened to
+  it. The heavy engine has its own copy and is the only one that moves them.
+- `src/render/poles.ts`, `src/render/vehicles.ts`; the inspector and the storm report read
+  `World.poles` and `World.vehicles`.
 
 ## Acceptance criteria
 
-- **UTIL-01**: Poles are seeded, 40–45 m apart, and clear of buildings, driveways and trunks.
+- **UTIL-01**: Poles are seeded, 40–45 m apart along a line, and clear of buildings, streets,
+  driveways and trunks.
 - **UTIL-02**: The groundline moment equals the summed wind on pole and wires (analytic check), with
   wires loaded only by the wind across the line.
-- **UTIL-03** *(validation)*: The median 10 m open-terrain wind at each DOD of DI 24 is within ±10%
-  of the expected value and inside its bounds.
+- **UTIL-03** *(validation)*: In a steady wind across the line, the median 10 m open-terrain wind at
+  each DOD of DI 24 is within ±10% of the expected value; in EF2–EF4 passes over the town, with trees,
+  debris and rows, each median is inside its bounds.
 - **UTIL-04**: A broken pole loads its neighbors; with strong wires a line fails in a row, and with
-  the wires removed the same wind breaks fewer poles.
-- **VEH-01**: Vehicles are seeded, parked clear of buildings, trees and each other, in the counts the
-  table gives.
-- **VEH-02**: In steady wind, each vehicle's first wheel lifts within ±5% of its test speed, at every
-  tested angle.
+  the wires removed the same wind breaks fewer poles. A tree across a span loads its two poles.
+- **UTIL-05**: No wire is drawn without support: each hangs between poles that stand, or from one down
+  to the ground, and lies there.
+- **VEH-01**: Vehicles are seeded, parked clear of buildings, trees, poles and each other, on
+  pavement, in the shares the table gives.
+- **VEH-02**: In steady wind, a sedan's and a minivan's first wheel lifts within ±5% of the test speed
+  at every tested angle, and a 13,600 kg trailer overturns within ±5% of 33 m/s from the side.
 - **VEH-03** *(validation)*: In EF2–EF4 town passes, the shares of vehicles moved and tipped beside
   houses rated EF1–EF2 and EF3–EF4 are within 10 percentage points of the field study's.
 - **VEH-04**: A moving vehicle is a rigid body with its own mass; hits on buildings carry its
-  momentum (Spec 10), and none passes through a building.
-- **VEH-05**: Heavy debris stays within Spec 18's budget in an EF4 pass over the mixed town.
+  momentum (Spec 10), parked vehicles in its way stop it or are pushed, and none passes through a
+  building.
+- **VEH-05** *(validation)*: Heavy debris stays within Spec 18's budget in Spec 18's EF4 pass run over the mixed
+  town, on the reference machine.
+- **VEH-06**: A car in a garage doesn't move while the garage's door, walls and roof hold.
+- **VEH-07**: Nothing hangs where a vehicle was: what sleeps on or against one, or was retired there, falls
+  when the vehicle leaves; what is clear of it stays.
 
 ## Simplifications / out of scope
 
 - Parked vehicles only, no traffic and no people.
-- Vehicles are boxes: no suspension, crushing or breaking up.
-- No steel poles, lattice towers, transformers, substations or power outage.
-- Wires don't stop or cut debris.
+- Vehicles are boxes: no suspension, crushing, broken windows or breaking up. Light debris (under
+  40 kg) doesn't meet them.
+- No steel poles, lattice towers, transformers, substations, service drops or power outage.
+- Wires don't stop or cut debris. When they part, the sudden pull along the line is left out (a
+  conductor slips through its ties), and a line's end poles are taken as guyed.
+- Standing poles, like standing trees, don't stop debris.
 
-## Open questions
+## Decisions
 
-- Pole circumference, strength scatter and decay; bus and trailer masses (*to source*, slice D).
+1. **The mixed town only.** The houses-only town is the benchmark and must stay unchanged (BLDG-14,
+   Spec 05 decision 4). The draft said either town.
+2. **Telephone and TV lines on the poles.** Town poles carry them, and without them a sound pole
+   outlasts DI 24's upper bound. The alternative, a weaker pole, has no source.
+3. **DOD 1–3 calibrated, DOD 4 not.** Only the wood's strength has data. The break speed is then a
+   real check of the model.
+4. **Wires part by tension.** It is what ends a row, and it needs only the wind, the gap and the
+   conductor's rated strength.
+5. **The heavy engine owns the vehicles.** It already has the buildings, the wind and the bodies. Were
+   the sim to decide, a car's neighbors would become solid 0.13 s after it had passed through them.
+6. **The city bus test isn't used.** At 27 m/s the side force on a box that size unloads its windward
+   wheels by a quarter of what lifts one; the paper gives no coefficients to resolve it. The school bus
+   takes the trailer's box coefficients, which agree with the trailer's overturning speed.
+7. **Friction by direction and by ground.** A car in park slides forward more easily than sideways: one
+   axle rolls. The heavy engine sets each vehicle's friction each step by which way it slides and
+   whether on pavement or grass. (v1.0 had one value, 0.6: cars slid across lawns and never tripped.)
+8. **No two vehicles hold alike.** With one friction for all, no car moved in an EF1's wind and nearly
+   every one in an EF3's; the surveys show a gradual rise.
+9. **Poles don't rate the tornado.** They are in the storm report by DI 24, in a table of their own: the
+   rating stays the buildings', as Spec 16 has it.
+10. **Not tuned to pass.** More friction or spread would have moved VEH-03's figures without a source for
+    either, so the values stay and the miss is recorded.
 
 ## Changelog
 
+- v1.1 (2026-12-22): as built. Tires on wet pavement and on lawns, and their spread; creeping; parked
+  again at once; a full heavy world doesn't stop vehicles; the garage's way out; how a piece pushes the
+  wires; DOD 1–3's capacities; UTIL-03 says which wind; the park's lane; VEH-05 is a validation check;
+  VEH-07; decisions 7–10. Approved.
+- v1.0 (2026-12-22): sources for every value; telephone and TV lines; the wires' parting; vehicles in
+  the heavy engine; the mixed town only; slices A–C's layout; UTIL-05, VEH-06. Approved.
 - v0.1 (2026-12-21): draft.

@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.10) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.11) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -194,6 +194,10 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   d, λ = 30 m open, 15 m suburban, 8 m urban (each body's distances drawn from its own seeded
   stream). A snag stops its horizontal motion into the obstacle and pins it there: it moves
   again only away from it (the wind swung round), or once it is lifted 0.5 m clear (over it).
+- **Poles and vehicles (v3.11, Spec 23):** a broken power pole is a heavy piece like a snapped tree's stem
+  (kind `utilityPole`: a long hinged body, then a loose one). A parked vehicle the wind moves or something
+  hits is a body with its own mass, friction and aerodynamics; parked ones in a moving body's way are solid
+  and asleep. Spec 23 says when each starts and stops.
 - **Rest:** a body still (below 0.1 m/s and 0.1 rad/s) for 0.5 s that the wind can't move is
   put to sleep (the detail zone's rubble rule: the wind would keep nudging it awake). It stays
   put until the wind on it could lift it or push it past friction (μ 0.6), then wakes. A body
@@ -209,7 +213,9 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   retired into the permanent debris field where it lies once it has slept 2 s and the tornado
   has passed it (behind the center, beyond 1.5·R_max), or the tornado is beyond
   `settleRangeRmax`·R_max; at most 400 bodies at once (past that the longest-resting sleepers
-  retire). A sleeping body keeps only the houses it lies on or against as colliders.
+  retire, then the slowest pieces on the ground; never a moving vehicle, v3.11). A flat piece tilted more
+  than 6° with only the ground touching it isn't at rest, however slowly it moves: it is falling over, or
+  leaning on the wind, and retires only once it is flat or propped (v3.11). A sleeping body keeps only the houses it lies on or against as colliders.
 - **Nothing hangs where a house part was** *(v3.8, BL-080; typed buildings: Spec 22, BLDG-23)*: when a
   house's roof section, wall, garage door, gable or upper floor goes, the sleeping bodies in contact
   with it wake with their still time at zero (or they would be put back to sleep before they fell).
@@ -798,6 +804,8 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 - **DEB-50** *(v3.9)*: A body that snags stops within the step's own path, also where it slid from open
   ground into denser terrain: the share of its free path used up counts, so a new mean free path never
   sets it back.
+- **DEB-51** *(v3.11)*: No flat piece is left standing by itself: in a full heavy world, one still tipping
+  over falls flat before it retires; one propped on something keeps its tilt.
 
 ## Simplifications / out of scope
 
@@ -830,6 +838,11 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.11 (2026-12-22, Phase 13 slice D): broken poles and moving vehicles in the heavy world (Spec 23); a full
+  world makes no room by stopping vehicles, which all start slowly and froze where they stood. Rapier asks
+  about a piece's contacts only while the piece overlaps its own house (same results, less cost). In a full
+  world, panels creeping as they tipped over were retired as they stood, 1 to 11 in each EF4 pass over a
+  300 m circle, and stayed on edge with nothing at them (DEB-51). Houses-only results change slightly. Approved.
 - v3.10 (2026-12-22, Phase 13 slice C): a body asleep on more than friction wakes when the wind on it drops, as v2.15 says:
   the check let it sleep on once the wind was too weak to slide it, so roof sections pressed high on a
   façade stayed there when the storm had gone. At a typed building, one held up only by the

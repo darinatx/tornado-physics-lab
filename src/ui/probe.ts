@@ -11,7 +11,11 @@ import { probeAt } from "../core/wind/probe";
 import type { ProbeReading } from "../core/wind/probe";
 import { BELOW_EF0_COLOR, EF_COLORS } from "../render/arrowStyle";
 import { DOD_COLORS } from "../render/houses";
-import type { SimRenderer } from "../render/renderer";
+import type { PickPoint, SimRenderer } from "../render/renderer";
+import type { World } from "../sim/world";
+import { POLES } from "../config/poles";
+import { VEHICLES } from "../config/vehicles";
+import { poleCard, vehicleCard } from "./streetCards";
 import type { SimSnapshot } from "../sim/types";
 import { History } from "./history";
 import { TAP_EVENT, type TapDetail } from "./touch";
@@ -117,7 +121,7 @@ const edgeAt = (x: number, z: number, snap: SimSnapshot): number | null =>
 interface Pin {
   actions: { btn: HTMLButtonElement; act: PinAction }[];
   detail?: HTMLElement;
-  point: Vec3;
+  point: PickPoint;
   color: number;
   history: History;
   card: HTMLElement;
@@ -255,7 +259,21 @@ export function createProbeUI(
   pinDetail?: (b: Building) => string | null,
   /** The other building types (Spec 22). */
   blockAt: (x: number, z: number) => BlockBuilding | null = () => null,
+  /** Power poles and vehicles (Spec 23). */
+  street: () => Pick<World, "poles" | "vehicles"> = () => ({ poles: null, vehicles: null }),
 ): ProbeUI {
+  /** A picked pole or vehicle: its card, and where it is now (a pin goes with it). */
+  const onStreet = (p: PickPoint, snap: SimSnapshot): { html: string; at: Vec3 } | null => {
+    const { poles, vehicles } = street();
+    if (p.vehicle !== undefined && vehicles?.specs[p.vehicle]) {
+      const [x, y, z] = vehicles.states[p.vehicle]!.pos;
+      return { html: vehicleCard(vehicles, p.vehicle), at: { x, y: Math.max(y, VEHICLES[vehicles.specs[p.vehicle]!.kind].height / 2), z } };
+    }
+    const pole = p.pole === undefined ? undefined : poles?.specs[p.pole];
+    if (!pole) return null;
+    const at = { x: pole.x, y: POLES.arm.y, z: pole.z };
+    return { html: poleCard(poles!, p.pole!, probeAt(at, snap.tornado, snap.terrain).mph), at };
+  };
   const pinActions = pinAction ? (Array.isArray(pinAction) ? pinAction : [pinAction]) : [];
   const tooltip = document.createElement("div");
   tooltip.className = "probe-tip";
@@ -300,7 +318,7 @@ export function createProbeUI(
     if (e.pointerType === "touch") hint.classList.add("dismissed");
   });
 
-  let hover: Vec3 | null = null;
+  let hover: PickPoint | null = null;
   let mouse = { x: 0, y: 0 };
   let down: { x: number; y: number } | null = null;
   const pins: Pin[] = [];
@@ -341,7 +359,7 @@ export function createProbeUI(
     if (p && !interceptClick(p)) addPin(p);
   });
 
-  function addPin(point: Vec3): void {
+  function addPin(point: PickPoint): void {
     if (pins.length >= MAX_PINS) {
       pins.shift()!.card.remove();
     }
@@ -396,9 +414,12 @@ export function createProbeUI(
     update(snap, probeHeight) {
       const s = snap.tornado;
       if (hover) {
-        const house = buildingAt(hover.x, hover.z);
-        const block = house ? null : blockAt(hover.x, hover.z);
-        if (block) {
+        const on = onStreet(hover, snap);
+        const house = on ? null : buildingAt(hover.x, hover.z);
+        const block = on || house ? null : blockAt(hover.x, hover.z);
+        if (on) {
+          tooltip.innerHTML = on.html + `<div class="p-row p-dim">click to pin it</div>`;
+        } else if (block) {
           const w = probeAt({ x: hover.x, y: block.height, z: hover.z }, s, snap.terrain);
           tooltip.innerHTML = buildingSummary(blockReport(block), w.mph, edgeAt(block.x, block.z, snap)) + `<div class="p-row p-dim">click to pin for its history and what failed</div>`;
         } else if (house) {
@@ -420,14 +441,19 @@ export function createProbeUI(
       }
 
       for (const pin of pins) {
-        const house = buildingAt(pin.point.x, pin.point.z);
-        const block = house ? null : blockAt(pin.point.x, pin.point.z);
-        const height = house ? house.roofHeight : block ? block.height : probeHeight;
+        const on = onStreet(pin.point, snap);
+        if (on) Object.assign(pin.point, { x: on.at.x, z: on.at.z });
+        const house = on ? null : buildingAt(pin.point.x, pin.point.z);
+        const block = on || house ? null : blockAt(pin.point.x, pin.point.z);
+        const height = on ? on.at.y : house ? house.roofHeight : block ? block.height : probeHeight;
         const r = probeAt({ x: pin.point.x, y: height, z: pin.point.z }, s, snap.terrain);
         const dpMb = r.pressureDeficit / PA_PER_MB;
         // Record until the tornado dissipates (a restart clears it).
         if (snap.time <= snap.lifetime) pin.history.push(snap.time, r.mph, dpMb);
-        if (house) {
+        if (on) {
+          setHtml(pin.body, on.html);
+          setHtml(pin.fails, "");
+        } else if (house) {
           const rep = buildingReport(house);
           setHtml(pin.body, buildingSummary(rep, r.mph, edgeAt(house.x, house.z, snap)));
           setHtml(pin.fails, failureList(rep));

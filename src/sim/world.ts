@@ -7,6 +7,7 @@ import { updateBuilding } from "../core/damage/building";
 import type { Building, FailureRecord } from "../core/damage/types";
 import { pressureAt } from "../core/wind/pressure";
 import type { TornadoState } from "../core/wind/types";
+import type { VehicleBox } from "../core/impact/envelope";
 import { windAt } from "../core/wind/windField";
 import { hotZoneWorld } from "../core/storm/surfaceSample";
 import { generateNeighborhood, neighborhoodOf, withTwoStoryHomes } from "./city";
@@ -28,6 +29,8 @@ import { townPaving } from "./streets";
 import { pavedWithin } from "../core/terrain/paving";
 import type { Paving } from "../core/terrain/paving";
 import { TREES } from "../config/trees";
+import { parkedVehicles, VehicleYard } from "./vehicles";
+import { polesOf, PoleStand } from "./poles";
 
 export interface World {
   readonly buildings: readonly Building[];
@@ -39,6 +42,8 @@ export interface World {
   near(x: number, z: number): readonly Building[];
   /** Typed buildings near a point, likewise (Spec 22); absent in a town without them. */
   blocksNear?(x: number, z: number): readonly BlockBuilding[];
+  /** Vehicles that may reach within `r` m of a point (Spec 23); absent in a town without them. */
+  vehiclesNear?(x: number, z: number, r: number): readonly VehicleBox[];
   /** Increases whenever any building's damage changes. */
   readonly version: number;
   /** Count of buildings at each DOD 0–10; other types at their DI 2-equivalent (Spec 22). */
@@ -47,6 +52,10 @@ export interface World {
   readonly trees: TreeStand | null;
   /** Streets and driveways (Spec 05 v1.3); null in a town without them. */
   readonly paving: Paving | null;
+  /** The power lines (Spec 23); null but in the mixed town. */
+  readonly poles: PoleStand | null;
+  /** Parked vehicles and what became of them (Spec 23); null but in the mixed town. */
+  readonly vehicles: VehicleYard | null;
   /** Set a detailed house's surveyed DOD (Spec 09 slice B). */
   setDod(b: Building, dod: number): void;
   update(
@@ -113,6 +122,8 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
             ].map((t, id) => (t.id === id ? t : { ...t, id })),
           )
         : null;
+  const poles = plan && paving ? new PoleStand(polesOf(seed, paving, hood.buildings, blocks, trees?.specs ?? []).filter(inArea).map((p, id) => (p.id === id ? p : { ...p, id }))) : null;
+  const vehicles = plan && paving ? new VehicleYard(parkedVehicles(seed, plan, hood.buildings, blocks, paving).filter(inArea).map((v, id) => (v.id === id ? v : { ...v, id })), paving) : null;
   const histogram = new Array<number>(11).fill(0);
   histogram[0] = hood.buildings.length + blocks.filter(isLead).length;
   let version = 0;
@@ -162,12 +173,15 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
     buildingAt: hood.buildingAt,
     near: hood.near,
     ...(blocks.length ? { blocksNear: blockGrid(blocks)! } : {}),
+    ...(vehicles ? { vehiclesNear: vehicles.near } : {}),
     get version() {
       return version;
     },
     histogram,
     trees,
     paving,
+    poles,
+    vehicles,
     setDod(b, dod) {
       if (dod === b.dod) return;
       histogram[b.dod]!--;

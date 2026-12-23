@@ -8,7 +8,8 @@ import { supportHeight } from "../debris/piece";
 import type { Piece } from "../debris/piece";
 import { blockUnder } from "../blocks/contact";
 import { clipEnvelope, hasEnvelope, insideLocal, overFloor, overSlab, slabHalf, standingFloor, toLocal } from "./envelope";
-import type { ImpactTargets } from "./envelope";
+import type { ImpactTargets, VehicleBox } from "./envelope";
+import { qrot } from "../structure/framing";
 import type { Building } from "../damage/types";
 
 /** Half a piece's box extent along unit direction n (m). Box axes: X length, Y thickness, Z width. */
@@ -25,6 +26,29 @@ export function halfExtentAlong(p: Piece, n: Vec3): number {
   const dy = Math.abs(2 * (x * y - w * z) * n.x + (1 - 2 * (x * x + z * z)) * n.y + 2 * (y * z + w * x) * n.z);
   const dz = Math.abs(2 * (x * z + w * y) * n.x + 2 * (y * z - w * x) * n.y + (1 - 2 * (x * x + y * y)) * n.z);
   return 0.5 * (dx * dims[0] + dy * dims[2] + dz * dims[1]);
+}
+
+const AXES = [
+  { x: 1, y: 0, z: 0 },
+  { x: 0, y: 1, z: 0 },
+  { x: 0, y: 0, z: 1 },
+] as const;
+
+/** Whether a point is inside a vehicle's box, or within `pad` of it along the box's axes (Spec 23). */
+export function nearVehicle(v: VehicleBox, c: Vec3, pad: Vec3): boolean {
+  const l = qrot([-v.q[0], -v.q[1], -v.q[2], v.q[3]], { x: c.x - v.pos.x, y: c.y - v.pos.y, z: c.z - v.pos.z });
+  return Math.abs(l.x) <= v.half.x + pad.x && Math.abs(l.y) <= v.half.y + pad.y && Math.abs(l.z) <= v.half.z + pad.z;
+}
+
+/** Whether a piece's box and a vehicle's come within `gap` m (Spec 23, VEH-07): along the axes of either, which
+ *  may call two boxes edge to edge touching that aren't quite, never the reverse. */
+export function touchesVehicle(p: Piece, v: VehicleBox, gap: number): boolean {
+  const d = { x: v.pos.x - p.pos.x, y: v.pos.y - p.pos.y, z: v.pos.z - p.pos.z };
+  const box = AXES.map((a) => qrot(v.q as [number, number, number, number], a));
+  const own = AXES.map((a) => qrot(p.q, a));
+  const along = (n: Vec3) => Math.abs(d.x * n.x + d.y * n.y + d.z * n.z);
+  const reach = (n: Vec3) => box.reduce((s, b, k) => s + Math.abs(b.x * n.x + b.y * n.y + b.z * n.z) * [v.half.x, v.half.y, v.half.z][k]!, 0);
+  return [...box, ...own].every((n) => along(n) <= reach(n) + halfExtentAlong(p, n) + gap);
 }
 
 /** Would a move take a piece through a standing wall of the house (Spec 10 v0.23)? A detailed one's

@@ -15,7 +15,10 @@ import type { TreeState } from "./load";
 /** Pieces a tree sheds get this source id: below every house's (−2 − the tree's index). */
 export const treeSource = (index: number): number => -2 - index;
 /** The tree index of a source id, or −1 for a house or the launcher. */
-export const treeOfSource = (source: number): number => (source <= -2 ? -2 - source : -1);
+export const treeOfSource = (source: number): number => (source <= -2 && source > POLE_SOURCE ? -2 - source : -1);
+/** Power poles' (Spec 23): below every tree's. */
+const POLE_SOURCE = -1e8;
+export const poleSource = (index: number): number => POLE_SOURCE - index;
 
 /** Branch wood (kg): the tree's wood less its stem. */
 export const branchWood = (t: Pick<TreeSpec, "kind" | "dbh" | "height">): number => treeMass(t) - stemMass(t);
@@ -34,8 +37,9 @@ export const stemAbove = (H: number, z: number): number => Math.pow(Math.max(0, 
  * trunk's base, or the break), two boxes, and the hinge of an uprooted tree. Masses in kg, m.
  */
 export interface TreeBody {
-  /** Tree index (for the view). */
+  /** Tree index (for the view); −1 for a power pole (Spec 23), which has its own. */
   tree: number;
+  pole?: number;
   /** Stem: length, diameter at its foot, mass. */
   stemLen: number;
   stemDia: number;

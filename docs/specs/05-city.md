@@ -1,6 +1,6 @@
 # Spec 05 — City Generation
 
-Status: Approved (v1.7) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
+Status: Approved (v1.8) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
 mixed town (Phase 13). Generated cities arrive in Phase 15.
 
 ## Purpose
@@ -140,7 +140,9 @@ blocks; nothing else moves.
     where at least 22 m of yard stays clear for trucks at the overhead doors. Both are open at the two
     entrances.
   - They follow from the lot and its building, so they take no random draw. Spec 23's parked vehicles
-    will stand in them.
+    stand in them.
+- **Poles and vehicles** *(v1.8)*: power lines run along the streets behind the curb, and vehicles stand in the
+  stalls, on the driveways and in the garages. Spec 23 places them, on random streams of their own: nothing else moves.
 - The houses-only town keeps its grass strips, so the house calibration (Spec 03) and the benchmark
   (Spec 18) stay comparable with earlier phases.
 
@@ -291,6 +293,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.8 (2026-12-22, Phase 13 slice D): power poles and parked vehicles in the mixed town (Spec 23). Approved.
 - v1.7 (2026-12-22, Phase 13 slice C): downtown, the hospital, the high school and the mall laid out (CITY-15,
   decisions 10 to 15); front walks for the houses without a garage (CITY-12); with every type built, the town's roughness is checked (CITY-09); homes table updated. Approved.
 - v1.6 (2026-12-22): slice B's zones laid out; two-story share sourced (22%); the park moved to the south edge;

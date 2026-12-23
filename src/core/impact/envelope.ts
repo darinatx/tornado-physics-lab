@@ -111,6 +111,16 @@ export interface ImpactTargets {
   near(x: number, z: number): readonly Building[];
   /** Typed buildings near a point (Spec 22); absent where there are none. */
   blocksNear?(x: number, z: number): readonly BlockBuilding[];
+  /** Vehicles whose middle may be within `r` m of a point, plus their own reach (Spec 23); absent where there are none. */
+  vehiclesNear?(x: number, z: number, r: number): readonly VehicleBox[];
+}
+
+/** A vehicle as a box: length along x, height y, width z, turned by `q`. */
+export interface VehicleBox {
+  id: number;
+  pos: Vec3;
+  q: readonly [number, number, number, number];
+  half: Vec3;
 }
 
 /** Whether the house still has an envelope to hit (component model, not swept). */

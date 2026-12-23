@@ -103,6 +103,9 @@ export interface FrameMsg {
   track: { version: number; tiles: TrackTile[] } | null;
   /** Trees whose state changed (Spec 15): indices and TREE_STRIDE floats each. */
   trees: { idx: Int32Array; data: Float32Array } | null;
+  /** Power poles and vehicles whose state changed (Spec 23), the same way. */
+  poles: { idx: Int32Array; data: Float32Array } | null;
+  vehicles: { idx: Int32Array; data: Float32Array } | null;
   /** Debris recordings running: id → pieces recorded. */
   recordings: [number, number][];
   /** The run ended and a report is offered (Spec 16), when that changed. */
@@ -439,6 +442,8 @@ export class SimHost {
       buildings: { changed, peak, edge, deficit },
       blocks,
       trees: sim.world.trees?.drain() ?? null,
+      poles: sim.world.poles?.drain() ?? null,
+      vehicles: sim.world.vehicles?.drain() ?? null,
       pieces: { ids, dyn, flags, added },
       ...(aloft ? { aloft } : {}),
       settled: { dropped: D.settledDropped, added: sAdded, version: D.settledVersion, ...(hidden ? { hidden } : {}) },
@@ -464,7 +469,7 @@ export function transferables(m: FromHost): Transferable[] {
   const out: ArrayBuffer[] = [m.buildings.peak.buffer, m.buildings.edge.buffer, m.buildings.deficit.buffer, m.blocks.peak.buffer, m.blocks.edge.buffer, m.pieces.ids.buffer, m.pieces.dyn.buffer, m.pieces.flags.buffer] as ArrayBuffer[];
   if (m.settled.hidden) out.push(m.settled.hidden.buffer as ArrayBuffer);
   if (m.aloft) out.push(m.aloft.ids.buffer as ArrayBuffer, m.aloft.pos.buffer as ArrayBuffer, m.aloft.water.buffer as ArrayBuffer);
-  if (m.trees) out.push(m.trees.idx.buffer as ArrayBuffer, m.trees.data.buffer as ArrayBuffer);
+  for (const t of [m.trees, m.poles, m.vehicles]) if (t) out.push(t.idx.buffer as ArrayBuffer, t.data.buffer as ArrayBuffer);
   for (const [, p, s] of m.detail.poses) out.push(p.buffer as ArrayBuffer, s.buffer as ArrayBuffer);
   for (const t of m.track?.tiles ?? []) for (const a of [t.peak, t.dir, t.dose, t.state, t.mark, t.cover, t.blockMin, t.kv, t.ks]) out.push(a.buffer as ArrayBuffer);
   return out;
@@ -658,6 +663,8 @@ export class SimMirror implements AppSim {
     V.version = d.version;
     // Trees.
     if (m.trees) this.townWorld.trees?.receive(m.trees.idx, m.trees.data);
+    if (m.poles) this.townWorld.poles?.receive(m.poles.idx, m.poles.data);
+    if (m.vehicles) this.townWorld.vehicles?.receive(m.vehicles.idx, m.vehicles.data);
     // Ground track.
     if (m.track) this.track.receive(m.track.tiles, m.track.version);
     for (const [id, count] of m.recordings) {
@@ -798,7 +805,7 @@ export class SimMirror implements AppSim {
   get time(): number {
     return this.frameNow!.curr.time;
   }
-  get world(): Pick<World, "buildings" | "buildingAt" | "near" | "trees" | "blocks" | "blockAt"> {
+  get world(): Pick<World, "buildings" | "buildingAt" | "near" | "trees" | "blocks" | "blockAt" | "poles" | "vehicles"> {
     return this.townWorld;
   }
   get detail(): DetailView {

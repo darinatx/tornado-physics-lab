@@ -15,6 +15,9 @@ import { compassOf } from "../stormRecord";
 import { mphOf } from "./format";
 import { isDestroyed, narrative, placeOf, summaryNarrative, trackTurn } from "./narrative";
 import { DAMAGE_INDICATORS } from "../../config/damageIndicators";
+import { VEHICLES } from "../../config/vehicles";
+import type { VehicleKind } from "../../config/vehicles";
+import { poleEstimate } from "../../core/poles/rating";
 import type { SpecDoc } from "./specDocs";
 import { runPolygon, swathCells, TrackLine } from "./survey";
 import type { PathEnd, Survey } from "./survey";
@@ -192,6 +195,17 @@ export interface LightFigures {
   kinds: LightKindFigures[];
 }
 
+/** Spec 16 v1.19 (REP-27): power poles on DI 24, and what became of the vehicles. */
+export interface StreetFigures {
+  poles: { total: number; rows: { dod: number; text: string; count: number; mph: number; ef: EFRating | null }[]; brokenBy: { by: string; count: number }[] };
+  vehicles: {
+    total: number;
+    rows: { kind: string; total: number; shifted: number; moved: number; tipped: number; lofted: number }[];
+    farthest: { kind: string; moved: number; rise: number } | null;
+    highest: { kind: string; moved: number; rise: number } | null;
+  };
+}
+
 export interface Statistics {
   total: number;
   /** Each kind of building (Spec 16 v1.18); empty in a town of houses only. */
@@ -206,6 +220,7 @@ export interface Statistics {
   trueArea: number;
   /** Spec 16 v1.13: damaged houses rated RFD / straight-line, not the tornado's. */
   straightLine: number;
+  street: StreetFigures | null;
 }
 
 export interface Methods {
@@ -652,7 +667,41 @@ function statistics(record: StormRecord, survey: Survey): Statistics {
   const destroyed = record.buildings.filter(isDestroyed).length;
   const area = (c: Survey["contours"]["survey"]) => (c.find((x) => x.ef === 0)?.runs ?? []).flat().reduce((s, sec) => s + (sec.hi - sec.lo) * (sec.a1 - sec.a0), 0);
   const trueArea = swathCells(record).length * record.swath.cell * record.swath.cell;
-  return { total: record.buildings.length, byType: byType(record), byDod, byEf, damaged, destroyed, destroyedShare: damaged ? destroyed / damaged : 0, damagedArea: area(survey.contours.survey), trueArea, straightLine: survey.straightLine.length };
+  return { total: record.buildings.length, byType: byType(record), byDod, byEf, damaged, destroyed, destroyedShare: damaged ? destroyed / damaged : 0, damagedArea: area(survey.contours.survey), trueArea, straightLine: survey.straightLine.length, street: streetFigures(record) };
+}
+
+const BROKEN_BY: Record<string, string> = { wind: "the wind", row: "the wind with a broken neighbor on the wires", tree: "a falling tree", debris: "flying debris" };
+
+function streetFigures(record: StormRecord): StreetFigures | null {
+  const s = record.street;
+  if (!s) return null;
+  const by = new Map<string, number>();
+  for (const p of s.poles.damaged) if (p.dod >= 4) by.set(p.by, (by.get(p.by) ?? 0) + 1);
+  const kinds = Object.keys(VEHICLES) as VehicleKind[];
+  const most = (key: "moved" | "rise") => {
+    const m = s.vehicles.moved.reduce<(typeof s.vehicles.moved)[number] | null>((a, v) => (v[key] > (a ? a[key] : 0.5) ? v : a), null);
+    return m && { kind: VEHICLES[m.kind as VehicleKind].label, moved: m.moved, rise: m.rise };
+  };
+  return {
+    poles: {
+      total: s.poles.total,
+      rows: DAMAGE_INDICATORS[24].rows.map(({ dod }) => {
+        const e = poleEstimate(dod);
+        return { dod, text: e.text, count: s.poles.damaged.filter((p) => p.dod === dod).length, mph: e.mph, ef: e.ef };
+      }),
+      brokenBy: Object.keys(BROKEN_BY).flatMap((k) => (by.has(k) ? [{ by: BROKEN_BY[k]!, count: by.get(k)! }] : [])),
+    },
+    vehicles: {
+      total: Object.values(s.vehicles.total).reduce((a, n) => a + n, 0),
+      rows: kinds.flatMap((kind) => {
+        const of = s.vehicles.moved.filter((v) => v.kind === kind);
+        const n = (fate: string) => of.filter((v) => v.fate === fate).length;
+        return s.vehicles.total[kind] ? [{ kind: VEHICLES[kind].label, total: s.vehicles.total[kind]!, shifted: n("shifted"), moved: n("moved"), tipped: n("tipped"), lofted: n("lofted") }] : [];
+      }),
+      farthest: most("moved"),
+      highest: most("rise"),
+    },
+  };
 }
 
 /** "P12 (DOD 10, strong construction, 220 mph, EF5)". */

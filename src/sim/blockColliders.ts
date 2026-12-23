@@ -7,7 +7,7 @@
  * A framed building (v1.11) has hundreds of bays, few of them near anything: one collider per floor, and
  * one per run of whole bays along a face.
  */
-import RAPIER from "@dimforge/rapier3d-simd-compat";
+import RAPIER from "./rapier";
 import { BLOCK_TYPES } from "../config/blockTypes";
 import { bayOpening, CROSS_PLANE, FLOOR_PLANE, FLOOR_T, PARAPET_PLANE, ROOF_PLANE, SPIRE_PLANE } from "../core/blocks/contact";
 import { createBlocks } from "../core/blocks/damage";

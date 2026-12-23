@@ -388,6 +388,28 @@ function debrisHtml(r: Report): string {
   return `<dl class="rp-block rp-block-tight">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl><div class="rp-two">${kinds}${imp}</div>${histogram("Travel distance of landed debris (pieces per 50 m)", d.travel.bin, d.travel.counts)}`;
 }
 
+/** Spec 16 v1.19: power poles and vehicles. */
+function streetHtml(s: Report["stats"]["street"]): string {
+  if (!s) return "";
+  const P = s.poles;
+  const V = s.vehicles;
+  const sum = (k: "shifted" | "moved" | "tipped" | "lofted") => V.rows.reduce((a, r) => a + r[k], 0);
+  const poles = `<table class="rp-table rp-small"><thead><tr><th>DOD</th><th>Power poles (DI 24)</th><th>Poles</th><th>Survey estimate</th></tr></thead><tbody>${P.rows
+    .map((d) => `<tr><td>${d.dod}</td><td>${esc(d.text)}</td><td>${n0(d.count)}</td><td>${n0(d.mph)} mph, ${esc(efText(d.ef))}</td></tr>`)
+    .join("")}</tbody></table>`;
+  const cars = `<table class="rp-table rp-small"><thead><tr><th>Vehicle</th><th>In town</th><th>Shifted</th><th>Moved over 1 m</th><th>Rolled over</th><th>Carried through the air</th></tr></thead><tbody>${V.rows
+    .map((v) => `<tr><td>${esc(v.kind)}</td><td>${n0(v.total)}</td><td>${n0(v.shifted)}</td><td>${n0(v.moved)}</td><td>${n0(v.tipped)}</td><td>${n0(v.lofted)}</td></tr>`)
+    .join("")}</tbody></table>`;
+  // ("SUV" keeps its capitals.)
+  const midText = (k: string) => (k === k.toUpperCase() ? k : k.toLowerCase());
+  const broken = P.brokenBy.reduce((a, b) => a + b.count, 0);
+  const facts: string[] = [
+    `${n0(P.total)} poles stood in town. ${broken ? `${n0(broken)} broke: ${P.brokenBy.map((b) => `${n0(b.count)} by ${b.by}`).join(", ")}.` : "None broke."} They are rated here but don't set the tornado's rating.`,
+    `${n0(V.total)} vehicles were parked in town; ${n0(sum("moved") + sum("tipped") + sum("lofted"))} ended up more than 1 m away or over.${V.farthest ? ` The farthest went ${distText(V.farthest.moved)} (${midText(V.farthest.kind)})` : ""}${V.highest ? `${V.farthest ? "; the" : " The"} highest rose ${f1(V.highest.rise)} m (${midText(V.highest.kind)})` : ""}${V.farthest || V.highest ? "." : ""}`,
+  ];
+  return `<h3>Power poles and vehicles</h3>${facts.map((t) => `<p>${esc(t)}</p>`).join("")}<div class="rp-two">${poles}${cars}</div>`;
+}
+
 function statsHtml(r: Report): string {
   const s = r.stats;
   const maxD = Math.max(...s.byDod.slice(1), 1);
@@ -409,7 +431,7 @@ function statsHtml(r: Report): string {
     ["Area inside the EF0 survey contour", `${f1(s.damagedArea / 1e6)} km² (${f1(s.damagedArea / (M_PER_MI * M_PER_MI))} mi²)`],
     ["Area of the EF0 true-wind swath", `${f1(s.trueArea / 1e6)} km² (${f1(s.trueArea / (M_PER_MI * M_PER_MI))} mi²)`],
   ];
-  return `<dl class="rp-block rp-block-tight">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl><div class="rp-two"><table class="rp-table rp-small"><thead><tr><th>DOD</th><th>Damage</th><th>Buildings</th><th></th></tr></thead><tbody>${dodRows}</tbody></table><table class="rp-table rp-small"><thead><tr><th>Survey EF</th><th>Buildings</th></tr></thead><tbody>${efRows}</tbody></table></div>${types}`;
+  return `<dl class="rp-block rp-block-tight">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl><div class="rp-two"><table class="rp-table rp-small"><thead><tr><th>DOD</th><th>Damage</th><th>Buildings</th><th></th></tr></thead><tbody>${dodRows}</tbody></table><table class="rp-table rp-small"><thead><tr><th>Survey EF</th><th>Buildings</th></tr></thead><tbody>${efRows}</tbody></table></div>${types}${streetHtml(s.street)}`;
 }
 
 function methodsHtml(r: Report): string {

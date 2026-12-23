@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.16) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.17) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -551,6 +551,9 @@ In `src/config/trees.ts`, each with unit and source.
 
 ## Changelog
 
+- v1.17 (2026-12-22, Phase 13 slice D): a tree that falls across a power line loads its two poles (Spec 23,
+  UTIL-04). The checks' rate bound moved to `src/core/wind/rateBound.ts`: poles and vehicles use it too. No
+  tree falls differently. Approved.
 - v1.16 (2026-12-22, Phase 13 slice C): the mixed town's downtown is planted (Spec 05 v1.7): street trees in the grass
   strips, in green pockets, on the plazas' lawn and in the park, never on paving; the hospital and the schools too. The same trees by the same model
   (setting "street"), each redrawn until its crown fits its place, on a stream of their own. Approved.

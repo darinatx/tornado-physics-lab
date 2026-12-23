@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.18) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18: typed buildings (Phase 13)
+Status: Approved (v1.19) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13)
 
 ## Purpose
 
@@ -180,6 +180,9 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
   straight track of v1.11, with the storm placed round the tornado. With the storm's winds and
   lofting off, a straight-track run is identical (bitwise) to v1.11.
 
+- **SIM-17** *(v1.19, Phase 13)*: The mirror's poles, wires and vehicles (Spec 23) are the host's: each pole's damage
+  and lean, each span's state and each vehicle's pose and what happened to it, sent when they change.
+
 ## Simplifications / out of scope
 
 - Path is a simple straight line or arc. Steering by the parent storm is out of scope.
@@ -199,6 +202,8 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.19 (2026-12-22, Phase 13 slice D): poles, wires and vehicles in the world, the heavy engine and the
+  mirror (SIM-17). Approved.
 - v1.18 (2026-12-21, Phase 13 slice A): typed buildings (Spec 22) in the world, the engines (their
   states sent when they change, as houses' are) and the mirror (SIM-11); `town` in the config and
   `reset`. Approved.

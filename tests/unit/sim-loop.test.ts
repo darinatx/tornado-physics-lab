@@ -212,6 +212,8 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
   const houseView = (b: Building) => {
     const o: Record<string, unknown> = { ...b };
     for (const k of TRANSIENT) delete o[k];
+    // (The steps until a slide starts: the engine's own countdown. How far it has slid is compared.)
+    if (b.slide) o.slide = { ...b.slide, wait: 0 };
     if (o.standIn) {
       const s: Record<string, unknown> = { ...(o.standIn as Building) };
       for (const k of TRANSIENT) delete s[k];
