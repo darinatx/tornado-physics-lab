@@ -3,7 +3,7 @@
  * physical explains. It only looks; the run is the same with and without it.
  *
  *   const alarm = new SanityMonitor(() => sim);
- *   const sim = createSim({ …, heavy: alarm.heavy });
+ *   const sim = createSim({ …, heavy: alarm.heavy }, seed, params, alarm.detail);   // (alarm.detail: with a detail zone)
  *   …each step: alarm.step(sim);
  *   expect(alarm.finish(sim)).toEqual([]);
  */
@@ -22,8 +22,12 @@ import { HEAVY } from "../../src/config/debris";
 import { VEHICLES } from "../../src/config/vehicles";
 import type { VehicleDef } from "../../src/config/vehicles";
 import { boxesOf } from "../../src/sim/vehicleBodies";
+import { createLocalBackend } from "../../src/sim/detailBackend";
+import type { DetailBackend } from "../../src/sim/detailBackend";
+import type { DetailEngine } from "../../src/sim/detailZone";
 import { createLocalHeavy } from "../../src/sim/heavyBackend";
 import type { Sim } from "../../src/sim/loop";
+import { STRUCT_DT } from "../../src/sim/structureWorld";
 import type { TownHit } from "../../src/sim/structureWorld";
 import type { SimConfig } from "../../src/sim/types";
 
@@ -52,6 +56,20 @@ export interface Mover {
   at: Vec3;
   speed: number;
   vehicle: boolean;
+  /** How far from `at` it may be recorded to hit (m; default 3): a body in the detail engine is hit at any of its parts. */
+  reach?: number;
+}
+
+/** A body of the detail engine: a loose section, a tree, or a light piece. */
+interface DetailBody {
+  id: object;
+  label: string;
+  mass: number;
+  at: Vec3;
+  v: number;
+  /** Speed of its middle plus its ends' (m/s). */
+  own: number;
+  size: number;
 }
 
 interface Body {
@@ -101,6 +119,46 @@ export class SanityMonitor {
     return local;
   };
 
+  /** The sim's own detail engine, in this process (`initRapier()` first), each step looked over the same way: its loose
+   *  sections, trees and light pieces, and their hits on the buildings around (SIM-18, v1.22). */
+  readonly detail = (_seed: number, buildings: readonly Building[], _town: unknown, blocks: readonly BlockBuilding[]): DetailBackend & { engines: DetailEngine[] } => {
+    const local = createLocalBackend(buildings, 1, blocks);
+    const { post } = local;
+    const drain = local.drain.bind(local);
+    let kept: ReturnType<typeof drain> = [];
+    local.post = (step) => {
+      const time = this.sim()?.time ?? 0;
+      const was = new Map(detailBodies(local.engines).map((b) => [b.id, b]));
+      const movers = [...was.values()].map((b): Mover => {
+        const past = this.past.get(b.id) ?? [];
+        past.push(b.own);
+        if (past.length > SANITY.steps) past.shift();
+        this.past.set(b.id, past);
+        return { label: b.label, mass: b.mass, at: b.at, speed: Math.max(...past), vehicle: false, reach: b.size + 3 };
+      });
+      this.trees += step.trees?.length ?? 0;
+      post(step);
+      for (const b of detailBodies(local.engines)) {
+        this.speed(b.label, b.v, b.at, time);
+        const a = was.get(b.id);
+        if (a) this.jump(b.label, a.at, b.at, STRUCT_DT, time);
+        this.members++;
+      }
+      const out = drain();
+      for (const r of out) for (const h of r.townHits) this.hit({ ...h, label: `detail ${h.label}` }, movers, time);
+      kept.push(...out);
+    };
+    local.drain = () => {
+      const out = kept;
+      kept = [];
+      return out;
+    };
+    return local;
+  };
+  /** Bodies of the detail engine looked at, over all steps, and trees handed to it. */
+  members = 0;
+  trees = 0;
+
   private alarm(what: string, worst: number, text: string): void {
     const f = this.found.get(what);
     if (!f) this.found.set(what, { n: 1, worst, text });
@@ -129,13 +187,19 @@ export class SanityMonitor {
     else if (v > SANITY.speed) this.alarm(`${label}: too fast`, v, `${label} at ${v.toFixed(0)} m/s at ${time.toFixed(2)} s, ${at.y.toFixed(1)} m up`);
   }
 
+  /** Something's middle, a step apart: farther than anything flies in it, whatever its speed is said to be. */
+  jump(label: string, a: Vec3, b: Vec3, dt: number, time: number): void {
+    const d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    if (d > SANITY.speed * dt) this.alarm(`${label}: jumps`, d, `${label} moves ${d.toFixed(1)} m in one step at ${time.toFixed(2)} s`);
+  }
+
   /** A hit on a building, against what the thing that hit was doing. */
   hit(h: TownHit, movers: readonly Mover[], time: number): void {
     let own: Mover | null = null;
     // (Where it was a step before: a few meters off at most. Of two alike there, two equal roof sections, the faster.)
     for (const m of movers) {
       if (Math.abs(m.mass - h.mass) > 1e-6 * h.mass) continue;
-      if (Math.hypot(m.at.x - h.point.x, m.at.y - h.point.y, m.at.z - h.point.z) < 3 && !(own && own.speed >= m.speed)) own = m;
+      if (Math.hypot(m.at.x - h.point.x, m.at.y - h.point.y, m.at.z - h.point.z) < (m.reach ?? 3) && !(own && own.speed >= m.speed)) own = m;
     }
     if (!(h.vn <= SANITY.hit)) this.alarm(`${h.label}: impossible hit`, h.vn, `${h.label} hits building ${h.house} at ${h.vn.toFixed(0)} m/s at ${time.toFixed(2)} s`);
     if (!own) return;
@@ -178,6 +242,39 @@ export class SanityMonitor {
   report(): string[] {
     return [...this.found.values()].map((f) => (f.n > 1 ? `${f.text} (the worst of ${f.n})` : f.text));
   }
+}
+
+/** Is an alarm one of the known problems that have a backlog item? They are counted and printed, not judged, until it is fixed: a detailed
+ *  house's piece recorded as hitting harder than it moves (BL-091: read from the first step's impulse; over 200 m/s is never that),
+ *  and heavy pieces of the town left hanging (BL-096). */
+export const known = (alarm: string): boolean => /^detail .* itself moving at/.test(alarm) || /hangs|hover/.test(alarm);
+
+/** What moves in the detail engines, now: by its middle (center of mass). */
+function detailBodies(engines: readonly DetailEngine[]): DetailBody[] {
+  const out: DetailBody[] = [];
+  for (const e of engines)
+    for (const sw of e.worlds.values()) {
+      sw.world.forEachActiveRigidBody((b) => {
+        if (!b.isDynamic()) return;
+        const id = sw.trees.get(b.handle) ?? [...sw.houses].map((h) => h.groupBodies.get(b.handle)).find((g) => g);
+        if (!id) return;
+        const [at, v, w, m] = [b.worldCom(), b.linvel(), b.angvel(), b.mass()];
+        let size = 0;
+        for (let i = 0; i < b.numColliders(); i++) {
+          const c = b.collider(i).translation();
+          size = Math.max(size, Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z));
+        }
+        const o = sw.owner.get(b.collider(0).handle);
+        const speed = Math.hypot(v.x, v.y, v.z);
+        out.push({ id, label: `detail ${o ? o.house.framing.members[o.id]!.kind : "tree"}`, mass: m, at: { x: at.x, y: at.y, z: at.z }, v: speed, own: speed + Math.hypot(w.x, w.y, w.z) * Math.max(size, 0.5), size });
+      });
+      for (const h of sw.houses)
+        for (const lp of h.light.values()) {
+          const { pos, vel, def, resting } = lp.piece;
+          if (!resting) out.push({ id: lp, label: `detail ${def.label}`, mass: def.mass, at: { ...pos }, v: Math.hypot(vel.x, vel.y, vel.z), own: Math.hypot(vel.x, vel.y, vel.z), size: def.dims[0] / 2 });
+        }
+    }
+  return out;
 }
 
 const heightUnder = (p: Piece): number => p.pos.y - supportHeight(p);

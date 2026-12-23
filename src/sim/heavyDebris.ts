@@ -30,6 +30,7 @@ import type { BlockHit } from "../core/blocks/contact";
 import { worldToBlock } from "../core/blocks/layout";
 import type { BlockBuilding } from "../core/blocks/types";
 import { BlockColliders } from "./blockColliders";
+import { stopPoint } from "./stopPoint";
 import { buildTownColliders, FIXED_GROUPS } from "./townColliders";
 import type { TownHit } from "./structureWorld";
 import { tableAt } from "../core/terrain/roughness";
@@ -1430,7 +1431,8 @@ export class HeavyDebris implements HeavySink {
         back = c.moving ?? STILL;
         break;
       }
-      this.stopPoint(h, c);
+      const m = c.moving;
+      stopPoint(body, h.mass, c.side, c.at, m ? { x: m.x / m.dt, z: m.z / m.dt } : null);
       const d = c.depth + HEAVY.holdGap;
       shift ??= { x: 0, y: 0, z: 0 };
       shift.x += c.side.x * d;
@@ -1471,30 +1473,6 @@ export class HeavyDebris implements HeavySink {
     // (A mobile home that slid has already taken along what it meets: `carry`.)
     for (const b of blocks) now.forEach((to, k) => look(clipBlock(b, was[k]!, to), to, null));
     return best;
-  }
-
-  /** Take out a body point's velocity into the surface it crossed, by an impulse at that point. */
-  private stopPoint(h: Heavy, { moving: m, side: n, at }: StemCrossing): void {
-    const body = h.body;
-    const com = body.worldCom();
-    const v = body.linvel();
-    const w = body.angvel();
-    const rx = at.x - com.x;
-    const ry = at.y - com.y;
-    const rz = at.z - com.z;
-    const vx = v.x + w.y * rz - w.z * ry - (m ? m.x / m.dt : 0);
-    const vy = v.y + w.z * rx - w.x * rz;
-    const vz = v.z + w.x * ry - w.y * rx - (m ? m.z / m.dt : 0);
-    const into = -(vx * n.x + vy * n.y + vz * n.z);
-    if (into <= 0) return;
-    // Its inverse mass there, along the normal: 1/m + (r×n)·I⁻¹(r×n).
-    const cx = ry * n.z - rz * n.y;
-    const cy = rz * n.x - rx * n.z;
-    const cz = rx * n.y - ry * n.x;
-    const i = body.effectiveWorldInvInertia();
-    const k = 1 / h.mass + cx * (i.m11 * cx + i.m12 * cy + i.m13 * cz) + cy * (i.m12 * cx + i.m22 * cy + i.m23 * cz) + cz * (i.m13 * cx + i.m23 * cy + i.m33 * cz);
-    const j = into / k;
-    body.applyImpulseAtPoint({ x: n.x * j, y: n.y * j, z: n.z * j }, at, true);
   }
 
   /**

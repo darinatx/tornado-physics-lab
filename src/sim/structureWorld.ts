@@ -35,6 +35,7 @@ import { slabHalf } from "../core/impact/envelope";
 import { glassThreshold } from "../core/impact/impact";
 import { nearBlock } from "../core/blocks/contact";
 import type { BlockBuilding } from "../core/blocks/types";
+import { SlabHold } from "./slabHold";
 import { FIXED_GROUPS, SLAB_DEPTH } from "./townColliders";
 import { IMPACT } from "../config/impacts";
 import type { Piece } from "../core/debris/piece";
@@ -172,6 +173,8 @@ const REST_FRICTION = 0.6;
  * means a several-times-lower peak force.
  */
 const IMPACT_DURATION = 0.1;
+/** The most the slab rule moves a light piece that its own shape shows clear of the slab (m; Spec 10 v0.26). */
+const SETTLE = 0.05;
 /** Soft-CCD look-ahead for loose pieces (m): about one 1/60 s step at 30 m/s. */
 const SOFT_CCD_M = 0.5;
 /** Soft CCD look-ahead as a multiple of the farthest a body's surface can move in one step. */
@@ -488,11 +491,43 @@ export class StructureWorld {
    *  (Spec 10 v0.17). */
   private readonly lightClear = new Map<number, { t: Vec3; r: RAPIER.Rotation }>();
 
+  /** Every loose body, whatever its weight, out of every slab after each step (Spec 10 v0.26). */
+  private readonly slabHold: SlabHold;
+
+  /** After the physics step: every loose body out of the slabs, then the light ones out of everything else fixed. */
+  private keepBodiesClear(): void {
+    this.pushed.clear();
+    this.jammed.clear();
+    this.slabHold.step();
+    this.keepLightBodiesClear();
+    // Squeezed between two of them (no push frees it, or pushed out of the one it is in the slab again): it keeps the pose it
+    // began the step with, and stops (Spec 10 v0.26).
+    let back = false;
+    for (const handle of this.pushed) {
+      const body = this.world.getRigidBody(handle);
+      const was = this.lightBegan.get(handle);
+      if (!was || !(this.jammed.has(handle) || this.slabHold.sinks(body))) continue;
+      body.setTranslation(was.t, true);
+      body.setRotation(was.r, true);
+      body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      back = true;
+    }
+    if (back) this.world.propagateModifiedBodyPositionsToColliders();
+  }
+  /** The pose each light body began this step with, by body handle. */
+  private readonly lightBegan = new Map<number, { t: Vec3; r: RAPIER.Rotation }>();
+  /** Light bodies that ended their last step clear of everything fixed, and those of them that no push could free this step. */
+  private readonly endedClear = new Set<number>();
+  private readonly jammed = new Set<number>();
+
   private recordLightPoses(): void {
     this.lightPrev.clear();
+    this.lightBegan.clear();
     for (const handle of this.lightBodies.keys()) {
       const body = this.world.getRigidBody(handle);
       if (!body || !body.isValid() || !body.isDynamic()) continue;
+      this.lightBegan.set(handle, { t: body.translation(), r: body.rotation() });
       for (let i = 0; i < body.numColliders(); i++) {
         const c = body.collider(i);
         const t = c.translation();
@@ -511,7 +546,6 @@ export class StructureWorld {
    * that already overlapped it then falls back to "away from the house".
    */
   private keepLightBodiesClear(): void {
-    this.pushed.clear();
     for (const [handle, house] of this.lightBodies) {
       const body = this.world.getRigidBody(handle);
       if (!body || !body.isValid() || !body.isDynamic()) {
@@ -537,8 +571,8 @@ export class StructureWorld {
           w.broadPhase.raw.intersectionsWithShape(w.narrowPhase.raw, w.bodies.raw, w.colliders.raw, rp, rr, rawShape, (oh: number) => {
             const o = w.getCollider(oh);
             if (oh === mine.handle || o.parent()?.handle === handle) return true;
-            // Its own house (tangled where it tore off) and its own slab (Rapier keeps those
-            // contacts; the trouble is with other houses' fixed shapes).
+            // Its own house (tangled where it tore off), and its own slab (`slabHold` has just seen to
+            // that; the trouble left is with other houses' fixed shapes).
             if (this.owner.get(oh)?.house === house || (slab && oh === slab.handle)) return true;
             const c = w.colliders.raw.coContactShape(oh, rawShape, rp, rr, 0);
             if (!c) return true;
@@ -588,6 +622,8 @@ export class StructureWorld {
         const vn = v.x * n.x + v.y * n.y + v.z * n.z;
         if (vn < 0) body.setLinvel({ x: v.x - vn * n.x, y: v.y - vn * n.y, z: v.z - vn * n.z }, true);
       }
+      if (clear) this.endedClear.add(handle);
+      else if (this.endedClear.has(handle)) this.jammed.add(handle);
       if (clear)
         for (let i = 0; i < body.numColliders(); i++) {
           const c = body.collider(i);
@@ -687,6 +723,18 @@ export class StructureWorld {
     this.events = new RAPIER.EventQueue(true);
     // Thick ground so fast debris can't cross more than half of it in one step and pop out below.
     this.ground = this.world.createCollider(RAPIER.ColliderDesc.cuboid(GROUND_HALF, 20, GROUND_HALF).setTranslation(0, -20, 0).setFriction(0.8).setCollisionGroups(FIXED_GROUPS));
+    this.slabHold = new SlabHold(this.world, {
+      slabs: (each) => {
+        for (const h of this.houses) if (h.slabCollider) each(h.slabCollider);
+        for (const cols of this.townColliders.values()) each(cols[0]!);
+      },
+      inside: (slab, p) => {
+        const b = this.houses.find((h) => h.slabCollider === slab)?.building ?? this.townHouseOf.get(slab.handle)?.b;
+        return !!b && insideEnvelope(b, p);
+      },
+      skip: (handle) => this.trees.has(handle),
+      moved: (handle) => this.lightBodies.has(handle) && this.pushed.add(handle),
+    });
   }
 
   /** Add a detailed house; `removed` members (already failed in the component model) are left out. */
@@ -750,7 +798,7 @@ export class StructureWorld {
     this.phase = "world.step";
     this.world.step(this.events);
     this.phase = "keep clear";
-    this.keepLightBodiesClear();
+    this.keepBodiesClear();
     this.phase = "events";
     // Impacts: only between a moving piece and something else, ignoring a piece's first half
     // second (it's separating from where it was attached) and forces near its own weight
@@ -834,6 +882,8 @@ export class StructureWorld {
   private readonly radii = new Map<number, number>();
   /** A body was removed: its handle may be reused. */
   forgetBody(handle: number): void {
+    this.slabHold.forget(handle);
+    this.endedClear.delete(handle);
     this.radii.delete(handle);
     this.radiiCount.delete(handle);
   }
@@ -2390,8 +2440,10 @@ export class DetailHouse {
       for (let i = 0; !close && i < near.length; i++) close = closeToHouse(p, near[i]!);
       const blocks = this.sw.blocksNear?.(p.pos.x, p.pos.z) ?? NO_BLOCKS;
       for (let i = 0; !close && i < blocks.length; i++) close = nearBlock(blocks[i]!, p.pos.x, p.pos.y, p.pos.z, p.def.dims[0] + 3);
-      if (close) this.blockLight(p, from, qFrom);
-      if (near.length) unbury(p, targets);
+      const clear = close && this.blockLight(p, from, qFrom);
+      // (Found clear of everything by its own shape, the slab rule may only settle it: it goes by the piece's box in plan, and set
+      // an 8 m strip passing over a slab's edge 4 m aside; Spec 10 v0.26.)
+      if (near.length) unbury(p, targets, clear ? SETTLE : Infinity);
       this.holdStill(lp, wind);
       for (const id of lp.members) this.lightChanged.push(id);
       this.lightMoved.push(lp);
@@ -2490,14 +2542,15 @@ export class DetailHouse {
     lp.still = undefined;
   }
 
-  /** Stop a light piece where its box first meets something fixed, and bounce it off. */
-  private blockLight(p: Piece, from: Vec3, qFrom: Q): void {
+  /** Stop a light piece where its box first meets something fixed, and bounce it off. Returns whether it ends clear of everything
+   *  fixed (not known while it is tangled in its own house). */
+  private blockLight(p: Piece, from: Vec3, qFrom: Q): boolean {
     p.blocked = false;
     // Still tangled in its own house where it tore off (a shard in its window frame, drywall
     // between studs): let it work itself free rather than pin it there. Once clear, it stays
     // clear (no need to ask again).
     if (!p.clearOfHouse) {
-      if (this.sw.overlapsFixed(p, from, qFrom, this)) return;
+      if (this.sw.overlapsFixed(p, from, qFrom, this)) return false;
       p.clearOfHouse = true;
     }
     const hit = this.sw.castLight(p, from);
@@ -2525,7 +2578,7 @@ export class DetailHouse {
     }
     // Wherever it ended up, never inside anything fixed (a sweep misses a piece that turns
     // into a surface, or one that slips across the middle of a thin sheet it already touched).
-    this.keepClear(p, from, qFrom);
+    return this.keepClear(p, from, qFrom);
   }
 
   /** Bounce a light piece's velocity off a surface with normal n (toward the piece). */
@@ -2547,12 +2600,12 @@ export class DetailHouse {
   /**
    * A light piece must end its step outside everything fixed (Spec 10 v0.9): if it only
    * overlaps now, it goes back to where (and how) it was; if it already overlapped, it is
-   * pushed out along the surface's normal, 1 cm at a time, until clear.
+   * pushed out along the surface's normal, 1 cm at a time, until clear. Returns whether it is.
    */
-  private keepClear(p: Piece, from: Vec3, qFrom: Q): void {
+  private keepClear(p: Piece, from: Vec3, qFrom: Q): boolean {
     const sw = this.sw;
     const over = sw.overlappingFixed(p);
-    if (!over) return;
+    if (!over) return true;
     p.blocked = true;
     p.resting = false;
     if (!sw.overlappingFixed(p, from, qFrom)) {
@@ -2560,11 +2613,11 @@ export class DetailHouse {
       p.q = qFrom;
       const n = sw.lightContactNormal(over, p);
       if (n) this.bounceLight(p, n);
-      return;
+      return true;
     }
     for (let k = 0; k < 40; k++) {
       const col = sw.overlappingFixed(p);
-      if (!col) break;
+      if (!col) return true;
       // (Pushed out, never below the ground.)
       p.pos.y = Math.max(p.pos.y, supportHeightOf(p));
       const cn = sw.lightContactNormal(col, p);
@@ -2573,6 +2626,7 @@ export class DetailHouse {
       const vn = p.vel.x * n.x + p.vel.y * n.y + p.vel.z * n.z;
       if (vn < 0) p.vel = { x: p.vel.x - vn * n.x, y: p.vel.y - vn * n.y, z: p.vel.z - vn * n.z };
     }
+    return false;
   }
 
   /** This house's slab collider (null once frozen). */

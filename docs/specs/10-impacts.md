@@ -1,6 +1,6 @@
 # Spec 10 — Debris Impacts
 
-Status: Approved (v0.25) — Phase 6 slice A (impact physics and component houses) and the first
+Status: Approved (v0.26) — Phase 6 slice A (impact physics and component houses) and the first
 part of slice B (detail-zone pieces hit the houses around them). The rest of slice B is outlined
 at the end.
 
@@ -341,6 +341,16 @@ bounce, pass through broken windows, or perforate and lodge (below).
   sheathing, glass — the raw contact normal can point into the house), never downward.
 - Each push moves the body's colliders with it at once, so a body moves out only as far as it
   overlapped (to within the 1 cm step).
+- *(v0.26)* **No loose body ends a step sunk into a slab**, whatever its weight, its own house's slab included. Rapier's contacts
+  are soft: a rafter or a wall section landing at 5 to 25 m/s ended steps up to 0.4 m into one and rose out of it over the next
+  steps. One of its solids more than 1 cm in (IMP-16's "resting on it") is set back to the slab's surface the shortest way, up onto the top or out
+  past the side, and what is left of that point's speed into the slab is taken out by an impulse there (an
+  inelastic contact: it can turn the body, and adds no energy). A solid whose middle is within the house's walls goes up, never out
+  under a wall. Trees are left to their hinge (none sinks). A light body squeezed between a slab and something else (pushed clear of a wreck
+  lying over it, it was in the slab again), or that no push frees, keeps the pose it began the step with, and stops.
+- *(v0.26)* The town's slab rule ("out past the side" where a piece's middle is off the slab) takes a piece for its box in plan. An 8 m strip of
+  fascia passing over a slab's edge, touching nothing, was set 4 m aside in one step. A light piece that its own shape has just
+  been found clear of everything by is only settled by that rule (5 cm at most).
 - Fixed things (the ground, slabs, standing houses, stand-ins) are one collision group that only
   meets moving pieces, and slab colliders reach 0.5 m into the ground: a sheet sliding flat along
   the ground otherwise met the slab's bottom edge right at the ground and slipped under it.
@@ -436,13 +446,19 @@ Values live in `src/config/impacts.ts`.
   across the slab's edge inside a shifted house, or that runs into the slab's side, comes to rest at the
   slab's height; with that wall down it goes out past the side. In a house on its slab, a long piece against
   a wall from inside, dipping into the slab, goes up.
+- **IMP-31** *(v0.26)*: No solid of a detailed house's loose piece ends a step more than 2 cm inside any slab, its own house's
+  included: a rafter thrown down onto one end or flat at 5 to 25 m/s, a wall section, a light strip. One that runs into the slab's side
+  goes out past it, one within the walls goes up, and the correction adds no energy. One squeezed between a slab and something fixed
+  over it stays where it was. A light strip crossing a slab's edge isn't set aside. The checker's point for a member lies on the member.
 - **IMP-28**: A piece that lands on a slab at a wall's foot in the step it reaches the wall
   stops at the wall, from outside or inside, though the landing took its speed into the wall
   (v0.19).
 - **IMP-17** *(validation)*: Detail-zone pieces hit the houses around them: in the detail
   pass-through check (12 s, 30 detailed houses at the town center), no detail member crosses
   another house's standing wall or roof or ends up inside its slab (about 1,600 before), and
-  every house within reach of a physics group has stand-ins that match its state.
+  every house within reach of a physics group has stand-ins that match its state. *(v0.26)* The same in 30 s of an EF4 over
+  each of three detail spots with other buildings beside them, in the mixed and in the houses-only town, for every member, tree and piece of
+  debris; and the alarm for impossible values (Spec 08, SIM-18) finds nothing.
 - **IMP-19** *(validation)*: In a 20 s town pass with up to 3,000 debris pieces, no debris or
   rubble crosses any house's standing wall or roof or ends up inside any slab.
 - **IMP-18**: Town debris hits a detailed house's stand-in: its panels, windows, garage door,
@@ -527,6 +543,16 @@ n + lead, which they are certain to have reached):
 
 ## Changelog
 
+- v0.26 (2026-12-23, BL-053): nothing from a detailed house ends a step sunk into a slab (IMP-31). A contact's points are taken where they are as
+  the step begins, so a rafter or a strip that turned while it landed swung a corner in, up to 0.4 m and mostly into its own house's slab, which only
+  the light bodies on *other* slabs were corrected for. Heavier bodies weren't at all: loose rafters lay 4 to 18 cm in the next slab for a few steps.
+  Every loose body is now set back after the physics step. Trees don't need it. **Cost:** 3 to 4% of the detail step, 40 exact queries among some 500 low bodies
+  (each body's solids are kept in its own frame, and only one that overlaps a slab's faces is put to Rapier). Full CCD or more solver iterations cost more
+  and leave a turning body's corners unseen. Also: a strip passing over a slab's edge is no longer set aside by half its length, and a light body squeezed between two
+  things stays where it was. **The checker:** it watches a member by a point that is on it (a plate with a doorway in it had its point up to 2 m
+  from anything solid); it allows its 2 cm at a slab's sides as at its top and at every wall (a porch roof leaning on a slab's side, 6 mm in, counted as 0.28 m
+  "below the slab top" for 1,389 steps of LAB-10); and it judges a member against its own house's slab too. IMP-17 runs over three more spots, in both towns.
+  Approved.
 - v0.25 (2026-12-23, Phase 13, BL-082 and BL-087): a heavy piece's hit, a vehicle's too, is its first three steps' impulse, at most
   what its own speed changed by (IMP-30). Over 337 throws at a wall: a tenth of them under 0.93 of the momentum lost. Before, only the
   first step's impulse was read (a tenth under 0.24, a third under 0.6). The largest step's alone, v0.24's rule for vehicles, leaves a tenth under 0.74. And a piece touching two surfaces in turn began a new arrival at every change (one throw: 99 hits): in EF3 and EF4 passes 27 to 37% of the hits recorded were harder than the piece moved, now none.

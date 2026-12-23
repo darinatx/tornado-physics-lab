@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.21) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.21: the alarm for impossible values
+Status: Approved (v1.22) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.22: the alarm for impossible values
 
 ## Purpose
 
@@ -188,7 +188,9 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
   200 m/s; a heavy piece's or vehicle's hit at more than twice its own speed in the last six steps, the one it set off with
   included, and 5 m/s; two vehicles more than 0.25 m into each other (by their solid boxes, which leave out the air under the bumpers); a heavy piece at rest over 1 m up with nothing
   at it (a floor or a standing part of a building, a vehicle, another heavy piece, or a fallen tree's stem or crown within 0.2 m), or more than one in a
-  thousand over 0.3 m up. The passes report nothing.
+  thousand over 0.3 m up. The passes report nothing. *(v1.22)* It watches the detail engine too: the speed of every loose body, tree and light piece
+  there, a middle that moves farther in a step than 150 m/s takes it (a body set somewhere else shows no speed), and their hits on the
+  buildings around by the same two limits.
 
 ## Simplifications / out of scope
 
@@ -209,6 +211,8 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.22 (2026-12-23, BL-102): the alarm watches the detail engine, and jumps. A tree recorded as hitting a house at 35,113 m/s there (BL-053) had
+  gone unseen: the alarm followed the heavy engine and the town's debris only. Approved.
 - v1.21 (2026-12-23, Phase 13): the alarm's two exceptions are gone with what they covered (BL-085, BL-087). It judges every heavy
   piece's hit as it does a vehicle's, knows the speed a piece sets off with, and tells a piece caught in a tree from one
   that hangs near it. A building counts only by what still stands of it: a wall section 1.9 m up where a mobile home had rolled away had
