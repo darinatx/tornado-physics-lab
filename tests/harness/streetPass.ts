@@ -39,15 +39,12 @@ export interface StreetResult {
   /** Per pole: highest 10 m open-terrain wind up to each DOD (mph; 0: not reached) and in all, and what broke it. */
   poles: { at: number[]; peak: number; by: string | null }[];
   lofted: number;
-  /** Heavy pieces at rest over 0.3 m up with no building, vehicle or other heavy piece at them. */
+  /** Heavy pieces at rest over 0.3 m up with no building, vehicle, tree or other heavy piece at them. */
   hanging: number;
   /** What the alarm for impossible values found (Spec 08, SIM-18). */
   alarms: string[];
-  /** Hits by heavy pieces, and those out of line with the piece's speed (BL-087). */
+  /** Hits by heavy pieces and vehicles it looked at. */
   hits: number;
-  odd: number;
-  /** Pieces left up beside trees that came down (BL-085). */
-  byTrees: number;
   /** Pieces that crossed something standing, by kind. */
   crossed: Record<string, number>;
   /** ms per step of the heavy engine, and in all; most vehicles moving at once. */
@@ -136,8 +133,6 @@ export async function streetPass(pass: StreetPass): Promise<StreetResult> {
     hanging: up.length,
     alarms,
     hits: alarm.hits,
-    odd: alarm.odd,
-    byTrees: alarm.byTrees,
     crossed,
     heavyMs: timing.heavy / timing.steps,
     totalMs: timing.total / timing.steps,

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { GRAVITY } from "../../src/config/atmosphere";
 import { BLOCK_MASS, BLOCK_TYPE_IDS, BLOCK_TYPES } from "../../src/config/blockTypes";
 import type { BlockTypeId } from "../../src/config/blockTypes";
-import { DEBRIS_KINDS } from "../../src/config/debris";
+import { DEBRIS_KINDS, HEAVY } from "../../src/config/debris";
 import type { DebrisKind } from "../../src/config/debris";
 import { bayOpening, blockGlassThreshold, blockPartsTouched, blockSurfaceAt, clipBlock, insideBlock, resolveBlockImpact, ROOF_PLANE, floorCellUnder } from "../../src/core/blocks/contact";
 import { createBlockBuilding, createBlocks, updateBlockBuilding } from "../../src/core/blocks/damage";
@@ -24,6 +24,7 @@ import { mixedTownPlan } from "../../src/sim/mixedTown";
 import { PassThroughMonitor } from "../../src/sim/passThrough";
 import { initRapier } from "../../src/sim/structureWorld";
 import { baseState } from "../helpers";
+import { exactHouse } from "../houseHelpers";
 
 const DT = 1 / 60;
 type Vec = { x: number; y: number; z: number };
@@ -275,6 +276,35 @@ describe("Spec 22 — debris and typed buildings", () => {
       }
       expect(mon.summary().examples).toEqual([]);
       h.dispose();
+    }
+  });
+
+  test("BLDG-12: a slow heavy piece at a typed building does without the full sweep, and is stopped; a fast one, or one by a house, has it", () => {
+    const b = make("bigBox");
+    // Whole sheets, 5 cm and 15 cm thick, straight at the long wall and at the roof, just under and over the limit.
+    const fly = (v: number, kind: "deckSheet" | "wallPanel", down: boolean, house: boolean) => {
+      const at = down ? { x: b.x, y: b.top + 1.5, z: b.z } : blockToWorld(b, b.width / 2 + 3, 3, 0);
+      const to = down ? { x: b.x, y: 0, z: b.z } : { x: b.x, y: 3, z: b.z };
+      const d = Math.hypot(to.x - at.x, to.y - at.y, to.z - at.z);
+      const near = Object.assign(exactHouse(), { x: at.x + 7, z: at.z + 7 });
+      const h = new HeavyDebris(house ? [near] : [], () => (house ? [near] : []), DT, [b]);
+      const p = { id: 1, kind, def: DEBRIS_KINDS[kind], pos: { ...at, y: at.y }, vel: { x: ((to.x - at.x) / d) * v, y: ((to.y - at.y) / d) * v, z: ((to.z - at.z) / d) * v }, q: down ? [0, 0, 0, 1] : [0, 0, Math.SQRT1_2, Math.SQRT1_2], spin: 1, resting: false, snagged: false, snagDir: null, bornAt: 0, restedAt: Infinity, represents: 1, color: 0, sourceId: -1, maxWindMet: 0, liftOn: false, liftRoll: 0, gust: { x: 0, y: 0, z: 0 }, rigid: true } as unknown as Piece;
+      h.take(p, { id: -1 }, 0);
+      const mon = new PassThroughMonitor([], [b]);
+      let swept = false;
+      for (let i = 0; i <= 90; i++) {
+        mon.observe(i * DT, [{ key: "p", source: "debris", label: kind, pos: p.pos }]);
+        h.step(still, "open", (i + 1) * DT);
+        swept ||= (h as unknown as { bodies: { ccd: boolean }[] }).bodies[0]?.ccd ?? false;
+      }
+      h.dispose();
+      expect(mon.summary().examples).toEqual([]);
+      return swept;
+    };
+    for (const kind of ["deckSheet", "wallPanel"] as const) {
+      // (Falling, a sheet gains speed: it starts well under.)
+      expect([fly(HEAVY.fullCcdBlocks - 1, kind, false, false), fly(5, kind, true, false)]).toEqual([false, false]);
+      expect([fly(HEAVY.fullCcdBlocks + 10, kind, false, false), fly(HEAVY.fullCcdBlocks - 1, kind, false, true)]).toEqual([true, true]);
     }
   });
 
@@ -752,6 +782,38 @@ describe("Spec 22 — debris and typed buildings", () => {
       h.dispose();
     }
     expect(pushed).toBeGreaterThan(2);
+  });
+
+  test.each(["singleWide", "doubleWide"] as const)("BLDG-26: a %s that rolled leaves nothing solid behind, also with a piece asleep beside it", (type) => {
+    const b = make(type);
+    const h = new HeavyDebris([], () => [], DT, [b]);
+    const world = (h as unknown as { world: { colliders: { len(): number } } }).world;
+    const flat = (id: number, x: number, y: number): Piece => {
+      const p = blockToWorld(b, x, y, 0);
+      return { id, kind: "wallPanel", def: DEBRIS_KINDS.wallPanel, pos: { ...p, y }, vel: { x: 0, y: 0, z: 0 }, q: [0, 0, 0, 1], spin: 1, resting: false, snagged: false, snagDir: null, bornAt: 0, restedAt: Infinity, represents: 1, color: 0, sourceId: -1, maxWindMet: 0, liftOn: false, liftRoll: 0, gust: { x: 0, y: 0, z: 0 }, rigid: true } as unknown as Piece;
+    };
+    // On the ground 0.3 m clear of its end wall, asleep in a breeze that doesn't move it (a storm that is gone lays it to rest for good).
+    const calm = baseState({ vMax: 1, updraftMax: 0, rMax: 1e4, center: { x: 0, z: 0 }, velocity: { x: 0, z: 0 } });
+    const [L, , W] = [...DEBRIS_KINDS.wallPanel.dims].sort((p, q) => q - p) as [number, number, number];
+    const beside = flat(1, b.width / 2 + Math.hypot(L, W) / 2 + 0.5, 0.2);
+    h.take(beside, { id: -1 }, 0);
+    let i = 0;
+    const run = (n: number) => { for (let k = 0; k < n; k++) h.step(calm, "open", ++i * DT); };
+    run(90);
+    const asleep = () => (h as unknown as { bodies: { asleepSince: number | null }[] }).bodies[0]?.asleepSince;
+    expect(typeof asleep()).toBe("number");
+    expect(world.colliders.len()).toBeGreaterThan(10);
+    b.rolledAt = i * DT;
+    b.rev++;
+    run(60);
+    // The ground and the piece itself.
+    expect(world.colliders.len()).toBe(2);
+    // What falls where it stood falls to the ground.
+    const late = flat(2, 0, b.top + 2);
+    h.take(late, { id: -1 }, i * DT);
+    run(150);
+    expect(late.pos.y).toBeLessThan(0.3);
+    h.dispose();
   });
 
   test("BLDG-12, BLDG-13, BLDG-26: a tornado through the mobile home park: nothing passes through, nothing hangs, and the mass balances", () => {

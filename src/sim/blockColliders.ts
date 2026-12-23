@@ -88,6 +88,9 @@ export class BlockColliders {
     this.bayHad = new Int16Array(b.bays.length).fill(-1);
     this.framed = BLOCK_TYPES[b.type].family === "framed";
     const lids = this.framed ? b.nx * b.nz : b.cells.length;
+    this.at = { x: b.shift?.x ?? 0, z: b.shift?.z ?? 0 };
+    // A mobile home that has rolled: nothing of it stands.
+    if (b.rolledAt >= 0) return;
     // A framed building's floors never go: one each, in the place of their first cell's.
     for (let c = lids; c < b.cells.length; c += lids) this.cell[c] = this.box(0, b.cells[c]!.y - FLOOR_T / 2, 0, b.width / 2, FLOOR_T / 2, b.depth / 2, 0, FLOOR_PLANE);
     for (let c = 0; c < lids; c++) {
@@ -112,7 +115,6 @@ export class BlockColliders {
       const s = T.spire.width / 2;
       this.spire = this.hull([[-s, b.height, -s], [s, b.height, -s], [s, b.height, s], [-s, b.height, s], [0, b.height + T.spire.height, 0]], SPIRE_PLANE);
     }
-    this.at = { x: b.shift?.x ?? 0, z: b.shift?.z ?? 0 };
     this.sync();
   }
 

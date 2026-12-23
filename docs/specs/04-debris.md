@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.11) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.12) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -64,6 +64,13 @@ correlation time and half the intensity vertically, using the pool's seeded RNG.
 sheets also get a random lift roll of up to ±90° about the relative wind, since their spin
 axis has no preferred orientation, so their lift pushes sideways as well as up. Together these
 fan a house's debris out downwind instead of leaving a thin streak.
+
+*(v3.12, BL-090)* The wind a piece feels, gust and all, is at most **1.5 times** the field's wind there; a draw that would take
+it past that is shrunk to fit. The random process alone has no upper bound: a gust at three times its usual size put twigs at 155 m/s
+and a shingle at 173, where the strongest wind measured near the ground is about 135. The field's wind is a 3-second gust
+already (Spec 01), and only shorter gusts exceed that, by 10–20% over open land and more among buildings, so 1.5 is
+generous. It trims about 1 draw in 100 and leaves the spread of the debris as it was (median and 90th percentile
+distances within 7%, the scatter between runs).
 
 ### Ground
 
@@ -187,8 +194,8 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   and a surface its center comes back toward (2 cm closer than it has been) stops it from then
   on. The rest of its house and its own slab stop it from the start.
 - **Hits:** contact with a house's wall, roof or gable is an impact on that surface (Spec 10),
-  with the body's mass and the normal speed from the contact impulse, ignoring the source house
-  for the first 0.5 s and resting contact.
+  with the body's mass and the normal speed from the contact impulse, at most what its own speed changed by
+  (Spec 10 v0.25), ignoring the source house for the first 0.5 s and resting contact.
 - **Snagging (v2.4):** a body sliding on the ground (not a slab) catches on a fence, tree,
   shrub, curb or other debris as light pieces do: with probability 1 − e^(−d/λ) over a slide of
   d, λ = 30 m open, 15 m suburban, 8 m urban (each body's distances drawn from its own seeded
@@ -213,7 +220,7 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   retired into the permanent debris field where it lies once it has slept 2 s and the tornado
   has passed it (behind the center, beyond 1.5·R_max), or the tornado is beyond
   `settleRangeRmax`·R_max; at most 400 bodies at once (past that the longest-resting sleepers
-  retire, then the slowest pieces on the ground; never a moving vehicle, v3.11). A flat piece tilted more
+  retire, then the slowest pieces on the ground; never a moving vehicle, v3.11, or a piece that touches nothing, v3.12). A flat piece tilted more
   than 6° with only the ground touching it isn't at rest, however slowly it moves: it is falling over, or
   leaning on the wind, and retires only once it is flat or propped (v3.11). A sleeping body keeps only the houses it lies on or against as colliders.
 - **Nothing hangs where a house part was** *(v3.8, BL-080; typed buildings: Spec 22, BLDG-23)*: when a
@@ -225,8 +232,20 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   them fails, or if one failed in the lag while it was being retired. When the house shifts, the notes
   of what it carries follow, and a retired body that leaned on it and stayed goes back to the heavy
   world.
+- **Nor where another heavy piece was** *(v3.12, BL-085)*: a body retired off the floor or tilted is noted under each heavy
+  body it lies on or against (their boxes within 0.15 m; a fallen tree by its stem and its crown as drawn), with the place on that one
+  where it lies. Once that place has moved 0.15 m, by a move or a turn, or that body is swept, the retired one goes back to the
+  heavy world where it lies. A body that retires lies still and its notes end; if it is handed back, what lies on it is noted
+  again. A piece caught in the crown of a tree that still stands or leans stays there: the tree holds it. What sleeps against
+  each other retires together, or not yet: one taken alone would leave the rest to fall through where it lay (looked at every
+  8th step; in a full world a sleeper takes its pile along).
+  **Cost:** only a retired body that something holds up is looked for again, in a grid of 16 m cells by how far each reaches; a scan of
+  all of them cost 3 ms a step in the mixed town, the grid 0.1.
 - **Stepping:** Rapier's soft CCD reaches past how far each body can move in a step, spin
-  included (as the detail zone's loose bodies); 8 solver iterations.
+  included (as the detail zone's loose bodies); 8 solver iterations. A body that moves more than half its thickness a step
+  has full CCD too (a sweep to its first contact), except *(v3.12, BL-088)* below 15 m/s where it can touch a typed building and
+  no house: that is 0.25 m a step, half of soft CCD's least look-ahead, and its center's path is checked against that building
+  every step anyway (Spec 22, BLDG-12). By houses, where nothing else checks it, the sweep stays.
 - **Bookkeeping:** it is a piece like any other (mass ledger, rendering, pass-through checks);
   the point model skips it while it is rigid.
 - **Swept slab (v2.3):** when a town house's slab is swept (DOD 10), what lies on it is carried
@@ -805,7 +824,13 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   ground into denser terrain: the share of its free path used up counts, so a new mean free path never
   sets it back.
 - **DEB-51** *(v3.11)*: No flat piece is left standing by itself: in a full heavy world, one still tipping
-  over falls flat before it retires; one propped on something keeps its tilt.
+  over falls flat before it retires; one propped on something keeps its tilt. *(v3.12)* Nor is one laid to rest in the air: one that
+  touches nothing is still falling, however slowly.
+- **DEB-52** *(v3.12)*: The wind a light piece feels, its gust included, never exceeds 1.5 times the field's wind at it, in any wind and terrain;
+  a gust within that is left as drawn, and side gusts still spread the debris.
+- **DEB-53** *(v3.12)*: Nothing hangs where another heavy piece was: a retired body on or against one still in the heavy world, a
+  fallen tree's stem or crown included, goes back there where it lies once that one moves over 0.15 m from under it, turns, or is
+  swept; so too if that one had retired and is handed back. One that stands without it stays. A sleeping pile retires whole.
 
 ## Simplifications / out of scope
 
@@ -838,6 +863,13 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.12 (2026-12-23, Phase 13, BL-085 and BL-090): the wind a light piece feels is at most 1.5 times the field's (DEB-52). And a heavy
+  piece laid to rest for good on another one goes back to the heavy world when that one leaves (DEB-53): one to three a pass
+  were left up to 0.7 m over the ground. A full world also laid a slow piece to rest while it still fell, 0.3 m up (DEB-51). Those reported up to 16 m up were caught in the crowns of trees
+  still standing or leaning (nine of the ten looked at), which hold them: the alarm took them for hanging. In ten passes over 200 to 300 m circles, none
+  of 23,000 at rest is over 0.3 m up with nothing at it; up to 2,600 a pass are handed back. Sleeping piles retire whole. As first built the
+  look-ups cost 3.4 ms a step in the mixed town (43% of the pass); a grid, whole piles, and full CCD at typed buildings only above 15 m/s
+  (BL-088) bought it back. Results change slightly. Approved.
 - v3.11 (2026-12-22, Phase 13 slice D): broken poles and moving vehicles in the heavy world (Spec 23); a full
   world makes no room by stopping vehicles, which all start slowly and froze where they stood. Rapier asks
   about a piece's contacts only while the piece overlaps its own house (same results, less cost). In a full

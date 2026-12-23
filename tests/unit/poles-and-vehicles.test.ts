@@ -734,6 +734,25 @@ describe("Spec 23 — vehicles as bodies", () => {
     }
   });
 
+  test("VEH-04: a parked car turned in place by a push has moved, though its middle hasn't; a hair's turn hasn't", () => {
+    for (const [deg, moved] of [[8, true], [0.5, false]] as const) {
+      const h = new HeavyDebris([], () => [], DT, [], { specs: [vehicle(0, "suv", 0, 0, 0)], paving: null });
+      const inside = h as unknown as { solid(i: number, steps: number): void; parked: { standBy: Map<number, { body: { setRotation(q: object, wake: boolean): void } }> } };
+      // (Something falls elsewhere: with nothing loose at all, the engine rests.)
+      h.take(panelAt(9, { x: 40, y: 8, z: 0 }, [0, 0, 0, 1]), { id: -1 }, 0);
+      run(h, air(0), DT);
+      inside.solid(0, 1000);
+      const a = (deg * Math.PI) / 360;
+      inside.parked.standBy.get(0)!.body.setRotation({ x: 0, y: Math.sin(a), z: 0, w: Math.cos(a) }, true);
+      run(h, air(0), 2);
+      // Where the sim and the picture have it: as it stands, whichever it is by now (a body, or parked again).
+      const turned = (2 * Math.asin(Math.abs(qOf(h, 0)[1]!)) * 180) / Math.PI;
+      if (moved) expect(turned).toBeCloseTo(deg, 0);
+      else expect(turned).toBe(0);
+      h.dispose();
+    }
+  });
+
   test("VEH-04: a car thrown at a house or a store hits it with its momentum and never passes through", () => {
     const house = generateNeighborhood(1).buildings[0]!;
     for (const speed of [10, 20, 30]) {

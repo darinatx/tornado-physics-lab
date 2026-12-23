@@ -1,8 +1,15 @@
 import { describe, expect, test } from "vitest";
 import { runPassThrough } from "../harness/runPassthrough";
 import { PassThroughMonitor } from "../harness/passthrough";
-import { SanityMonitor } from "../harness/sanity";
+import { hanging, SanityMonitor } from "../harness/sanity";
 import type { Mover } from "../harness/sanity";
+import { VEHICLES } from "../../src/config/vehicles";
+import { createBlockBuilding } from "../../src/core/blocks/damage";
+import { randomBlockSpec } from "../../src/core/blocks/layout";
+import { CELL } from "../../src/core/blocks/types";
+import { createRng } from "../../src/core/math/rng";
+import type { Piece } from "../../src/core/debris/piece";
+import { touchesVehicle } from "../../src/core/impact/contact";
 import type { Sim } from "../../src/sim/loop";
 import { exactHouse } from "../houseHelpers";
 
@@ -23,6 +30,24 @@ describe("Spec 10 — debris never passes through houses or foundations", () => 
     expect(r.alarms).toEqual([]);
   }, 60000);
 
+  test("SIM-18: a building holds a piece up only by a part that stands", () => {
+    const house = exactHouse();
+    const home = createBlockBuilding({ ...randomBlockSpec("singleWide", 1, createRng(1), 60, 0, 0) });
+    const panel = (x: number, y: number): Piece => ({ pos: { x, y, z: 0 }, q: [0, 0, 0, 1], def: { label: "Wall panel", dims: [2.4, 1.2, 0.15], mass: 150 }, resting: true, represents: 1 }) as unknown as Piece;
+    const up = (p: Piece, o: object = {}) => hanging({ world: { buildings: [house], blocks: [home] }, debris: { settled: [Object.assign(p, o)], pieces: [] } } as unknown as Sim).up.length;
+    // On the home's roof, on its floor, on the slab of the house; and in the air beside each.
+    const roof = home.height + home.rise + 0.05;
+    expect([up(panel(60, roof)), up(panel(60, home.floorY + 0.08)), up(panel(house.x, 0.4))]).toEqual([0, 0, 0]);
+    expect([up(panel(60 + home.width / 2 + 3, 2)), up(panel(house.x + house.width / 2 + 3, 2))]).toEqual([1, 1]);
+    // Its roof gone, what was on it hangs; so does all that was on it once it has rolled away.
+    home.cellState.fill(CELL.roof | CELL.deck);
+    expect([up(panel(60, roof)), up(panel(60, home.floorY + 0.08))]).toEqual([1, 0]);
+    home.rolledAt = 1;
+    expect(up(panel(60, home.floorY + 0.08))).toBe(1);
+    // A light piece, which stands for several, isn't a heavy one.
+    expect(up(panel(60, 3), { represents: 4 })).toBe(0);
+  });
+
   test("SIM-18: the alarm goes off for each impossible value, stays quiet otherwise, and changes nothing in the run", async () => {
     const at = { x: 0, y: 1, z: 0 };
     const mover = (o: Partial<Mover> = {}): Mover => ({ label: "Sedan", mass: 1500, at, speed: 10, vehicle: true, ...o });
@@ -39,17 +64,25 @@ describe("Spec 10 — debris never passes through houses or foundations", () => 
     expect(said((m) => m.hit(hit(22), [mover()], 1))).toBe("");
     // Judged by the one that hit: the same mass and there, not another.
     expect(said((m) => m.hit(hit(22), [mover({ speed: 0, at: { x: 9, y: 1, z: 0 } }), mover({ speed: 0, mass: 1400 }), mover()], 1))).toBe("");
-    // Another heavy piece's is counted.
-    const m = new SanityMonitor(() => null as unknown as Sim);
-    for (const vn of [60, 5]) m.hit(hit(vn), [mover({ vehicle: false, speed: 0 })], 1);
-    expect([m.report(), m.hits, m.odd]).toEqual([[], 2, 1]);
+    // Any other heavy piece's too; of two alike, the faster may have been the one.
+    const still = mover({ vehicle: false, speed: 0 });
+    expect(said((m) => m.hit(hit(60), [still], 1))).toMatch(/at 60 m\/s at 1.00 s, itself moving at 0.0/);
+    expect(said((m) => m.hit(hit(4), [still], 1))).toBe("");
+    expect(said((m) => m.hit(hit(22), [still, mover({ vehicle: false, at: { x: 1, y: 1, z: 0 } }), still], 1))).toBe("");
     expect(said((q) => q.hit(hit(230), [mover({ vehicle: false, speed: 120 })], 1))).toMatch(/at 230 m\/s/);
     expect(said((q) => q.hit(hit(230), [], 1))).toMatch(/at 230 m\/s/);
     expect(said((q) => q.speed("Roof section", 1e5, at, 2))).toMatch(/Roof section at 100000 m\/s/);
     expect(said((q) => q.speed("Roof section", NaN, at, 2))).toMatch(/isn't a number/);
     expect(said((q) => q.speed("Siding strip", 122, at, 2))).toBe("");
-    expect(said((q) => q.vehicles(box(1, 0), box(2, 4)))).toMatch(/vehicles 1 and 2/);
-    expect(said((q) => q.vehicles(box(1, 0), box(2, 4.7)))).toBe("");
+    const car = VEHICLES.sedan;
+    expect(said((q) => q.vehicles(box(1, 0), box(2, 4), car, car))).toMatch(/vehicles 1 and 2/);
+    expect(said((q) => q.vehicles(box(1, 0), box(2, 4.7), car, car))).toBe("");
+    // One on end in front of the other: its nose in the air under the other's bumper, then 0.4 m up into it.
+    const onEnd = (y: number) => ({ ...box(2, 2.45), pos: { x: 2.45, y, z: 0 }, q: [0, 0, Math.SQRT1_2, Math.SQRT1_2] as const });
+    const whole = { pos: { x: 0, y: 0.7, z: 0 }, q: [0, 0, 0, 1], def: { dims: [4.8, 1.8, 1.4] } } as unknown as Piece;
+    expect(touchesVehicle(whole, onEnd(-2.02), -0.25)).toBe(true);
+    expect(said((q) => q.vehicles(box(1, 0), onEnd(-2.02), car, car))).toBe("");
+    expect(said((q) => q.vehicles(box(1, 0), onEnd(-1.62), car, car))).toMatch(/vehicles 1 and 2/);
     expect(said((q) => q.hangs([{ label: "Roof section", up: 3 }], 5000))).toMatch(/hangs 3.0 m up/);
     expect(said((q) => q.hangs([{ label: "a", up: 0.5 }, { label: "b", up: 0.5 }], 5000))).toBe("");
     expect(said((q) => q.hangs(Array.from({ length: 9 }, () => ({ label: "a", up: 0.5 })), 5000))).toMatch(/9 of 5000/);

@@ -1,6 +1,6 @@
 # Spec 10 — Debris Impacts
 
-Status: Approved (v0.24) — Phase 6 slice A (impact physics and component houses) and the first
+Status: Approved (v0.25) — Phase 6 slice A (impact physics and component houses) and the first
 part of slice B (detail-zone pieces hit the houses around them). The rest of slice B is outlined
 at the end.
 
@@ -236,9 +236,15 @@ it again every step:
   without rebound.
 - Rigid bodies (detail-zone chunks and the heavy-debris world, Spec 04 v2.0) report a contact
   force every step they touch a stand-in or a house; the equivalent speed F·Δt / m of a body
-  held there by the wind is the same a·Δt artifact. Only the first step of each episode
-  (per body, house and plane, the same 0.1 s gap) is reported as a hit; the solver's own
-  contact response is unchanged.
+  held there by the wind is the same a·Δt artifact. Each episode (per body, house and plane, the
+  same 0.1 s gap) is reported as one hit; the solver's own contact response is unchanged.
+- *(v0.25)* **How hard a heavy body hits** (the heavy-debris world, vehicles included). The solver spreads an arrival over
+  up to three steps, and a step's impulse can hold the last one's again. So the hit is the sum of that surface's impulses on it
+  over the episode's first three steps, per mass, but **at most the change of the body's own velocity** over those steps in
+  the direction the surface pushed it: v_n = min(ΣJ / m, Δv·n). What is left under the contact threshold
+  (`HEAVY.hitWeights` times its weight for a step, about 0.5 m/s) isn't an impact. A body jammed in a wreck is pushed hard by
+  its other contacts, and the wind pins one to a wall, while it hardly moves: those are loads, not arrivals.
+  The hit is reported at the end of its third step (0.05 s), within the impact's own duration τ.
 
 Decisions:
 - Why: at a 60 Hz step the wind re-accelerates a light piece pinned on a wall by a·Δt each
@@ -251,8 +257,7 @@ Decisions:
   piece covers the patch of wall the wind would have pushed on, so the wall's wind load already
   includes it (to within the piece's drag coefficient; the cheaper, equally realistic choice).
   A heavy piece leaning on a wall under its own weight does add load, but little: a 100 kg panel
-  leaning at 30° pushes about 280 N, against the several kN of wind on a wall panel. Rapier
-  resolves a rigid impact's impulse in its first contact step, so that step's force measures it.
+  leaning at 30° pushes about 280 N, against the several kN of wind on a wall panel.
 - The gap is the impact contact time τ = 0.1 s: two contacts closer than one impact's own
   duration are one contact. It also spans a far piece stepped every other step (Spec 04 v2.2).
   A piece that leaves and comes back within it returns at most at its own rebound speed (e·v,
@@ -400,7 +405,11 @@ Values live in `src/config/impacts.ts`.
   not one per step.
 - **IMP-26**: The same in the detail zone and for rigid bodies: a light piece held against a
   town house's stand-in reports one hit on arrival, not one per step; a rigid body's contact
-  force on a stand-in or house plane is reported only in the first step of its episode.
+  force on a stand-in or house plane is reported once per episode.
+- **IMP-30** *(v0.25)*: A heavy piece's hit on a building is what it lost there: over 60 throws of a panel at a wall at 8 to
+  40 m/s, turned every way, the median hit is within 5% of the momentum it lost toward the wall in the three steps of the hit, nine in ten are
+  over 0.85 of it, and none is over 1.05 times it. A piece jammed against a wall makes no hit harder than it moves, however
+  hard it is pushed; one that touches two surfaces in turn makes a hit per arrival at each (three at most in a throw), not one at every change.
 - **IMP-09**: Representative copies: a piece standing for N objects produces up to min(N, 64)
   impact evaluations scattered around its hit point by the specified σ; only its own impulse
   loads the component.
@@ -464,7 +473,8 @@ Values live in `src/config/impacts.ts`.
 
 - Hits between town debris and detailed houses, and detail pieces and town houses, take
   effect up to 0.25 s after they happen (the fixed lag that keeps runs deterministic).
-
+- *(v0.25)* A heavy piece at rest against a wall that another body knocks into it makes a hit only of the speed it gains
+  and loses there within three steps; the rest of the push reaches the wall as a load, which the wall doesn't feel.
 - Pieces don't hit each other.
 - Partly stripped siding and partly torn-off shingles on component houses aren't drawn until the
   component fails (drawn marks were tried in v0.17 and removed at the user's request).
@@ -517,6 +527,11 @@ n + lead, which they are certain to have reached):
 
 ## Changelog
 
+- v0.25 (2026-12-23, Phase 13, BL-082 and BL-087): a heavy piece's hit, a vehicle's too, is its first three steps' impulse, at most
+  what its own speed changed by (IMP-30). Over 337 throws at a wall: a tenth of them under 0.93 of the momentum lost. Before, only the
+  first step's impulse was read (a tenth under 0.24, a third under 0.6). The largest step's alone, v0.24's rule for vehicles, leaves a tenth under 0.74. And a piece touching two surfaces in turn began a new arrival at every change (one throw: 99 hits): in EF3 and EF4 passes 27 to 37% of the hits recorded were harder than the piece moved, now none.
+  Hits per pass 7,600–17,700 before, 970–1,840 now; the houses break as before (mean DOD 7.55 → 7.47, 8.20 → 8.16, 6.03 → 6.09 and
+  8.83 → 8.83 in four EF3–EF4 passes). Approved.
 - v0.24 (2026-12-22, Phase 13 slice D): vehicles and broken poles hit buildings as heavy pieces do, with their own
   mass (Spec 23, VEH-04). A vehicle's hit is summed over the two or three steps the solver spreads it
   over; other heavy pieces' still aren't (BL-082). Approved.

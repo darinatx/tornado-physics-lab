@@ -14,6 +14,7 @@ import { faceTangent, floorLevel, interiorWalls, LOCAL_NORMALS, lowerWall, panel
 import type { Building, FailureRecord, QueuedImpact } from "../damage/types";
 import type { TornadoState } from "../wind/types";
 import { windAt } from "../wind/windField";
+import { qrot } from "../structure/framing";
 import { bumpKick, isSliding, restingForces, snag, stepPiece, supportHeight, terminalSpeed, wakeIfForced } from "./piece";
 import { collectRain, rainAt, wetFactor } from "./wet";
 import { turbulentStep } from "./langevin";
@@ -22,7 +23,7 @@ import { CHIMNEY, CONDENSER, CONTENTS, DRYWALL_COLOR, FENCE, GUTTER, PARTITION_A
 import { ALL_HOUSE, clipEnvelope, clipSlab, dirToWorld, failedHouseKeys, housePartsTouched, FLOOR_PLANE, hasEnvelope, insideLocal, lyingOnSlab, overFloor, overSlab, planesOf, pointToWorld, boxOverlaps, eaveY, housePartStands, slabHalf, surfaceAt, toLocal } from "../impact/envelope";
 import type { EnvelopeHit, Extent, ImpactTargets, PlaneId, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
-import { arrives, bounce, floorUnder, halfExtentAlong, nearVehicle, touchesVehicle, unbury, wallBetween } from "../impact/contact";
+import { arrives, bounce, floorUnder, halfExtentAlong, nearVehicle, reachOf, touchesPiece, touchesVehicle, unbury, wallBetween } from "../impact/contact";
 import { blockPartsTouched, blockPlaneOpen, blockShiftCarries, blockSurfaceAt, blockUnder, clipBlock, failedPartKey, floorCellUnder, floorY, isRoofPlane, nearBlock, resolveBlockImpact } from "../blocks/contact";
 import type { BlockHit } from "../blocks/contact";
 import { blockToWorld } from "../blocks/layout";
@@ -1440,6 +1441,9 @@ export class DebrisField {
     p.riding = p.settleNow = p.swept = p.angVel = undefined;
     this.pieces.push(p);
     this.heavy!.take(p, b as Building, time);
+    // What lies on it in the permanent field falls once it moves.
+    this.rigidNow?.push({ q: p, r: reachOf(p) });
+    this.leaningNear(p, (q) => void (q !== r && this.noteOn(q, p)));
     return p;
   }
 
@@ -1590,6 +1594,8 @@ export class DebrisField {
       maxSpeed = Math.max(maxSpeed, Math.hypot(v.x, v.y, v.z));
     };
 
+    this.rigidNow = null;
+    if (this.onPiece.size) this.dropFromPieces(time);
     for (let i = 0; i < this.pieces.length; i++) {
       const p = this.pieces[i]!;
       // Moving in the heavy-debris world (Spec 04 v2.0).
@@ -1612,6 +1618,7 @@ export class DebrisField {
           this.restOnHouses(p, targets);
           this.restOnVehicles(p, targets);
           this.restOnFloor(p, targets);
+          this.restOnPieces(p);
         }
         this.pieces[i] = null as unknown as Piece;
         removed = true;
@@ -2162,6 +2169,73 @@ export class DebrisField {
     for (const { p, x, z } of gone) if (!p.hidden && p.resting && !p.rigid && p.pos.x === x && p.pos.z === z) this.retake(p, NO_SOURCE, time);
   }
 
+  /** The heavy ones of `settled` that something holds up, by the cells (`LEAN_CELL`) each reaches into. */
+  private readonly leaning = new Map<number, Piece[]>();
+  /** This step's pieces in the heavy world and how far each reaches, once someone asks. */
+  private rigidNow: { q: Piece; r: number }[] | null = null;
+  private leaningNear(p: Piece, f: (q: Piece) => void): void {
+    const [a0, a1, b0, b1] = leanCells(p);
+    for (let a = a0; a <= a1; a++)
+      for (let b = b0; b <= b1; b++)
+        for (const q of this.leaning.get(leanKey(a, b)) ?? []) {
+          if (q.hidden) continue;
+          // (Once each: in the first cell both reach.)
+          const c = leanCells(q);
+          if (a === Math.max(a0, c[0]) && b === Math.max(b0, c[2])) f(q);
+        }
+  }
+  /** Heavy pieces in the permanent field that rest on or against one still in the heavy world, by that one, and where
+   *  on it each lies (its middle, in that one's frame) (Spec 04 v3.12, DEB-53). */
+  private readonly onPiece = new Map<Piece, { p: Piece; x: number; z: number; on: Vec3 }[]>();
+  /** Off the floor, or tilted: something holds it. */
+  private needsProp(p: Piece, targets?: ImpactTargets | null): boolean {
+    if (p.tree) return true;
+    if (Math.abs(1 - 2 * (p.q[0] * p.q[0] + p.q[2] * p.q[2])) < HEAVY.flatUp) return true;
+    return p.pos.y - supportHeight(p) > (targets ? floorUnder(p, targets) : 0) + HEAVY.touchGap;
+  }
+  private noteOn(p: Piece, on: Piece): void {
+    if (!touchesPiece(p, on, VEHICLE_REACH)) return;
+    const d = { x: p.pos.x - on.pos.x, y: p.pos.y - on.pos.y, z: p.pos.z - on.pos.z };
+    const e = { p, x: p.pos.x, z: p.pos.z, on: qrot([-on.q[0], -on.q[1], -on.q[2], on.q[3]], d) };
+    const list = this.onPiece.get(on);
+    if (list) list.push(e);
+    else this.onPiece.set(on, [e]);
+  }
+  private restOnPieces(p: Piece): void {
+    if (!this.isHeavy(p) || !this.needsProp(p, this.targets)) return;
+    this.rigidNow ??= this.pieces.filter((q) => q?.rigid).map((q) => ({ q, r: reachOf(q) }));
+    const own = reachOf(p) + VEHICLE_REACH;
+    for (const { q, r } of this.rigidNow) {
+      const dx = q.pos.x - p.pos.x;
+      const dz = q.pos.z - p.pos.z;
+      if (dx * dx + dz * dz <= (own + r) * (own + r) && q.rigid && !q.hidden) this.noteOn(p, q);
+    }
+    const [a0, a1, b0, b1] = leanCells(p);
+    for (let a = a0; a <= a1; a++)
+      for (let b = b0; b <= b1; b++) {
+        const l = this.leaning.get(leanKey(a, b));
+        if (l) l.push(p);
+        else this.leaning.set(leanKey(a, b), [p]);
+      }
+  }
+  /** What rested on a heavy piece that has moved from under it, or is gone, falls. One that is itself in the permanent
+   *  field now lies still: `retake` looks again if it leaves. */
+  private dropFromPieces(time: number): void {
+    const gone: Piece[] = [];
+    for (const [on, list] of this.onPiece) {
+      const stay = list.filter(({ p, x, z, on: at }) => {
+        if (p.hidden || p.rigid || p.pos.x !== x || p.pos.z !== z) return false;
+        const d = qrot(on.q, at);
+        const left = on.hidden || Math.hypot(on.pos.x + d.x - x, on.pos.y + d.y - p.pos.y, on.pos.z + d.z - z) > VEHICLE_REACH;
+        if (left) gone.push(p);
+        return !left;
+      });
+      if (!stay.length || !on.rigid) this.onPiece.delete(on);
+      else if (stay.length < list.length) this.onPiece.set(on, stay);
+    }
+    for (const p of new Set(gone)) if (!p.hidden) this.retake(p, NO_SOURCE, time);
+  }
+
   /** A resting piece's half extents along a building's axes. */
   private halfAlong(p: Piece, b: Building | BlockBuilding): Vec3 {
     return { x: halfExtentAlong(p, dirToWorld(b, { x: 1, y: 0, z: 0 })), y: supportHeight(p), z: halfExtentAlong(p, dirToWorld(b, { x: 0, y: 0, z: 1 })) };
@@ -2369,6 +2443,18 @@ export class DebrisField {
     p.gust.x = a * p.gust.x + b * this.normal();
     p.gust.y = a * p.gust.y + b * TURBULENCE.verticalRatio * this.normal();
     p.gust.z = a * p.gust.z + b * this.normal();
+    // The wind it feels stays within `most` times the field's (Spec 04 v3.12): the gust shrinks to fit.
+    const g = p.gust;
+    const W2 = w.x * w.x + w.y * w.y + w.z * w.z;
+    const g2 = g.x * g.x + g.y * g.y + g.z * g.z;
+    const d = w.x * g.x + w.y * g.y + w.z * g.z;
+    const room = (TURBULENCE.most * TURBULENCE.most - 1) * W2;
+    if (g2 + 2 * d > room) {
+      const k = (Math.sqrt(d * d + g2 * room) - d) / g2;
+      g.x *= k;
+      g.y *= k;
+      g.z *= k;
+    }
   }
 
   /** The step `updateGust` last had (s), and its two factors. */
@@ -2396,12 +2482,22 @@ export class DebrisField {
     this.settled.push(p);
     for (const s of this.slides.values()) if (!p.hidden && !this.isHeavy(p) && this.inReach(s.b, p)) s.near.push(p);
     if (this.settled.length > this.settledCap) {
-      this.settled.shift();
+      const out = this.settled.shift()!;
+      if (this.isHeavy(out)) for (const [k, l] of this.leaning) if (l.includes(out)) this.leaning.set(k, l.filter((q) => q !== out));
       this.settledDropped++;
     }
   }
 }
 
+
+/** m: how finely heavy pieces at rest are looked up by place: a few houses' width. */
+const LEAN_CELL = 16;
+const leanKey = (a: number, b: number): number => a * 65536 + b;
+/** The cells a heavy piece reaches into: first and last along x, then along z. */
+function leanCells(p: Piece): [number, number, number, number] {
+  const r = reachOf(p) + VEHICLE_REACH;
+  return [Math.floor((p.pos.x - r) / LEAN_CELL), Math.floor((p.pos.x + r) / LEAN_CELL), Math.floor((p.pos.z - r) / LEAN_CELL), Math.floor((p.pos.z + r) / LEAN_CELL)];
+}
 
 /** Spec 14's parts in the component model (Spec 03 v2.9). */
 /** Turn a landed box of small contents into fines (Spec 14 v1.3), keeping its mass. */

@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.12) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.13) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -711,7 +711,8 @@ houses-only town (BLDG-15). What keeps it there:
   against 5.84, 1.43 times, where the limit is 1.10. The earlier figures were from shorter windows, before poles and vehicles.
   Of the 2.49 ms extra, 1.81 (73%) is the heavy-debris engine, whose cost is mostly Rapier's own contacts; the rest is spread
   thinly over the sim's step. Bringing it down needs fewer awake bodies or cheaper contacts, which is Phase 14's work
-  (BL-051). The limit stands and the test fails until then, unless the user accepts the cost.
+  (BL-051). The limit stands and the test fails until then, unless the user accepts the cost. *(v1.13)* 1.44 times after Phase 13's four fixes
+  (8.41 against 5.83).
 
 ## Interface
 
@@ -782,7 +783,8 @@ its unit and source.
   once in the tally, the report and the inspector, with all its blocks' losses.
 - **BLDG-26** *(v1.7)*: A rolled unit that breaks up is replaced by its pieces where it lies, with its mass; a
   unit that slides leaves no debris inside its walls that was outside, and none hanging where it stood; when
-  several slide in the same step, each carries what is its own, once.
+  several slide in the same step, each carries what is its own, once. *(v1.13)* A unit that has rolled leaves nothing
+  solid where it stood, also while something sleeps beside that place.
 - **BLDG-18**: Framed buildings: the envelope of a story fails by the wind at its height; the frame's
   base shear is the sum over its stories; the frame deforms only past its yield. *(v1.11)* A lost façade bay
   takes no other bay, floor or roof with it, floors never go, and an inside wall's load grows with the open share
@@ -912,6 +914,9 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.13 (2026-12-23): a mobile home that rolled away while a heavy piece slept beside it had its roof, gables and floor built again in the heavy
+  engine every step, and never taken out: some 800 colliders in a second, unseen, which held debris up (BLDG-26). Since v1.7. Found when a
+  wall section hung 1.9 m up in the park's test. Heavy pieces at typed buildings: full CCD only above 15 m/s (Spec 04 v3.12). Approved.
 - v1.12 (2026-12-23): slice P: BLDG-15 measured by its own test, 1.43 against 1.10 (Cost). No change to the model or the limit. Approved.
 - v1.11 (2026-12-22): slice C: framed buildings with their strengths, DOD rules and glass rows; samples by height;
   penthouses (BLDG-27); the mall framed instead of box (decisions 17–20), in seven blocks; big-box stores 145–165 m long (the user: they

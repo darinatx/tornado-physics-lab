@@ -305,6 +305,9 @@ export const TURBULENCE = {
   verticalRatio: 0.5,
   /** Gust correlation time (s). */
   timeScale: 2,
+  /** The most wind a piece feels, gust and all, over the field's wind there. The field's is a 3-s gust already (Spec 01),
+   *  so only shorter ones exceed it: by 1.1–1.2 over open land (Durst's curve, ASCE 7-22 C26.5); more among buildings. */
+  most: 1.5,
   /** Tumbling sheets' lift is rolled up to ± this angle (rad) about the relative wind. */
   maxLiftRoll: Math.PI / 2,
 } as const;
@@ -378,6 +381,9 @@ export const HEAVY = {
   softCcd: 0.5,
   /** …and at least this many times how far the body can move in a step (as the detail zone). */
   ccdMargin: 2,
+  /** m/s: beside a typed building, with no house in reach, a slower body is swept by soft CCD alone: 0.25 m a step,
+   *  half of `softCcd`, and its center's path is checked there every step (Spec 22 BLDG-12; cost: BL-088). */
+  fullCcdBlocks: 15,
   /** Contact solver iterations (Rapier's default). Thin sheets landing hard sank a few cm until
    *  full CCD went on for bodies moving more than half their thickness a step; 8 didn't help. */
   solverIterations: 4,
@@ -421,6 +427,8 @@ export const HEAVY = {
    *  retireRmax·R_max), is retired to the permanent debris field: the wind behind the core
    *  falls off, and a heavy piece that settled there stays (cost: Phase 6 profile). */
   retireAfterS: 2,
+  /** …and looked at every this many debris steps: piles whole, so that none is woken by a part of it going. */
+  retireEvery: 8,
   retireRmax: 1.5,
   /** Most bodies in the world at once: past this the longest-resting sleepers are retired,
    *  then the slowest pieces creeping on the ground (below creepSpeed m/s, under creepY m). */

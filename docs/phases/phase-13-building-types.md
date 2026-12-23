@@ -176,11 +176,11 @@ preliminary gate.
       (user, 2026-12-22)
 - [x] Slice C: BLDG-18, CITY-09 (it needs every type built), and BLDG-09 for its types pass; demo reviewed (the user, 2026-12-22)
 - [ ] Slice D: UTIL-01 to UTIL-05, VEH-01 to VEH-11, DEB-51, REND-36, REND-37, INST-25, SIM-17, SIM-18, BENCH-08 and REP-27 pass; demo reviewed (the user, 2026-12-23).
-      (Open until two validation checks pass or the user accepts them: VEH-03 on one of its four figures, BL-083, and SIM-18 in two of the
-      three detail-zone passes, BL-090. VEH-05 passes since slice P, at 3.93 of 4 ms. The approval covers the demo only)
+      (Open until one validation check passes or the user accepts it: VEH-03 on one of its four figures, BL-083. SIM-18 passes since the four
+      fixes, and VEH-05 since slice P, at 3.97 of 4 ms now. The approval covers the demo only)
 - [ ] BLDG-15 passes; every slice within 10% on both bench scenes and within Spec 18's budgets, or
-      the cost accepted by the user. (Measured in slice P: BLDG-15 is 1.43 against 1.10, BL-089; over budget are the sim part in the mixed
-      town, 4.41 of 4 ms, and the detail zone. Waiting for the user: accept the cost until Phase 14, or not)
+      the cost accepted by the user. (Measured after the four fixes: BLDG-15 is 1.44 against 1.10, BL-089; over budget are the sim part in the mixed
+      town, 4.44 of 4 ms, and the detail zone. Waiting for the user: accept the cost until Phase 14, or not)
 - [x] Profiling slice done, before/after recorded (2026-12-23)
 - [ ] `npm run verify:fast` passes; README updated; retro and simplifications note written
 - [ ] User's preliminary sign-off; tag `phase-13-prelim`; pull request into `main`
@@ -651,3 +651,53 @@ slice does exactly the same. Logged as BL-090, not fixed: it changes results.
 
 **Checks.** `verify:fast`: 809 tests pass, no criterion without a test. Validation run for this slice only: VEH-05 (passes), BLDG-15 (fails, as above) and
 `detail-passthrough`.
+
+### The four fixes before slice E (2026-12-23, asked for by the user)
+
+BL-082, BL-087, BL-090 and BL-085, fixed together and validated once. Houses break as before; what changes is what the records say, and what was
+left in the air.
+
+| | Before | After |
+|---|---|---|
+| A thrown panel's hit, against the momentum it lost at the wall (337 throws): median, lowest tenth | 0.80, 0.24 | 1.00, 0.93 |
+| Heavy pieces' hits on buildings recorded in a pass (four storms, EF3–EF4) | 7,600–17,700 | 970–1,840 |
+| – of those, harder than the piece moved | 27–37% | 0 |
+| Fastest light piece in the storms that showed it | 150–173 m/s | under 150 |
+| Heavy pieces at rest over 0.3 m up with nothing at them | 1–3 a pass | 0 in ten passes, of 23,000 |
+| Mean DOD of the 23 to 187 houses in those four storms | 7.55, 8.20, 6.03, 8.83 | 7.47, 8.16, 6.09, 8.83 |
+
+- *How hard a heavy piece hits* (Spec 10 v0.25, IMP-30): the first three steps' impulse, at most what the piece's own speed changed by. One rule for
+  pieces and vehicles. Damage hardly changes, probably because the hits that were too weak and those counted again and again about cancelled out, and wind and light debris
+  break most walls.
+- *Gusts* (Spec 04 v3.12, DEB-52): what a light piece feels is at most 1.5 times the field's wind there.
+- *Hanging pieces were two things* (Spec 04 v3.12, DEB-53, DEB-51). The high ones, up to 16 m, are caught in the crowns of trees that still stand or
+  lean; that is right, and the alarm now knows it. The low ones lay on another heavy piece that moved on after they were retired; they are let go now. A third
+  kind turned up: in a full world a slow piece was laid to rest while it still fell. And a fourth, since slice B: a mobile home that rolled away left invisible roofs
+  behind while a piece slept beside it, more every step (BL-092). The park's own test caught it: a wall section 1.9 m up. The alarm had missed it, because it
+  skipped everything near a building, wrecked or not.
+- *A car turned in place* by a slow push was still shown as it had stood, 0.35 m into the car that had turned it (Spec 23 v1.5, VEH-04). Found by the alarm.
+- *What it cost, and buying it back.* As first built the fixes made the mixed town's pass 43% slower (8.0 → 11.4 ms a step, on the same machine in turns), nearly all of it
+  looking for what lies on what. Now only pieces that something holds up are looked for, by place in a grid (checked against a search of all of them: the same in
+  10,409 look-ups); a sleeping pile retires whole, not piece by piece; and BL-088 went in with it.
+- *The alarm* (Spec 08 v1.21, SIM-18) has no exceptions left, and counts a building only by what still stands. It also took two cars wedged nose under bumper for one inside the other; it goes by their solid
+  parts now, with the same 0.25 m limit.
+- *Logged, not fixed:* the detail zone reads its own pieces' hits the old way (BL-091); about one light piece in 1,000 rests a little too high (BL-093).
+
+**Cost,** on a quiet M5, against `3017818` in turns: `ef4-town` 5.64 → 5.82 ms a step (+3%), `detail-core` 16.20 → 14.83 (−8%, the detail zone 11.72 → 10.31; its
+scenes break differently now, so part of that is a different storm). Mixed town: 8.41 ms, the heavy engine 3.97 of its 4 (VEH-05 passes, with 1% to spare), the rest of the
+sim 4.44 of 4 (4.41 before). BLDG-15 1.44 (1.43 before), so it fails as before (BL-089).
+
+**Checks on the final code.** 823 unit tests pass, and no criterion is without a test. Ten storms of 200 to 300 m circles over downtown, the hospital, the mobile home park and
+houses, EF2 to EF5, with every heavy piece's path checked (17 million positions): nothing through a building, nothing hanging, no alarm. Validation:
+
+| Check | Result |
+|---|---|
+| BLDG-09, all 15 building types | passes; nothing recalibrated |
+| IMP-17, IMP-19, HSE-12 (the detail zone's passes; two failed on gusts before), IMP-20, DEB-24 | pass |
+| UTIL-03, SIM-18, VEH-04, VEH-05 | pass |
+| VEH-03 | **fails on one of four, as before:** 78% moved beside EF3–EF4 houses against 50% (BL-083) |
+| BLDG-15 | **fails, as before** (BL-089) |
+
+Run before the cost was bought back, and not again: DMG-04 (passes); DMG-15 (fails on weak DOD 3 at −6.9%, as before, BL-049); IMP-12 (passes); IMP-13 (passes given
+more than its 300 s, BL-003); the debris field's spread and mass (DEB-12, DEB-16, by script; the test itself runs out of time, BL-056).
+The damage hardly changed since then either: the table above is the final code.

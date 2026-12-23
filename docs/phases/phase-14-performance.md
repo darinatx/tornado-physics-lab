@@ -24,9 +24,9 @@ Measured on the reference machine (Apple M5). A mid-range laptop is taken as hal
 | What | Now | Target | Source |
 |---|---|---|---|
 | Sim worker, houses-only EF4 pass (ms per step) | 3.73 | 4 | Phase 13 slice P |
-| Sim worker, mixed town EF4 pass | 4.41 | 4 | Phase 13 slice P |
-| Heavy-debris engine, mixed town | 3.93 | 4 | Phase 13 slice P |
-| Mixed town against houses-only, EF4 pass (BLDG-15) | 1.43× | 1.10× | Phase 13 slice P |
+| Sim worker, mixed town EF4 pass | 4.44 | 4 | Phase 13, after the four fixes |
+| Heavy-debris engine, mixed town | 3.97 | 4 | Phase 13, after the four fixes |
+| Mixed town against houses-only, EF4 pass (BLDG-15) | 1.44× | 1.10× | Phase 13, after the four fixes |
 | Detail zone, one engine | 11.8 | 4 | Phase 13 slice D |
 | Speed while the core crosses town, 4× asked | 1.3–1.6× | see Targets | Phase 12 demo, houses-only town |
 | Frame, EF4 over the houses-only town | median 8.4–16.6 ms, 90th percentile 33–47 ms | 16.7 ms | Phase 12 demo and slice P |
@@ -79,8 +79,7 @@ Whether the goals can be reached isn't known yet; slice A's profile says.
   - Each body's position read once a step (BL-014); far houses skipped in the hit test (BL-015); only the changed
     part of the roughness field rebuilt (BL-018).
 - **C — Faster physics, larger changes.** Each within tolerance, validated once at the end.
-  - Fewer awake bodies and cheaper contacts in the heavy engine (BL-051); its continuous collision only for fast
-    bodies at typed buildings (6% measured in Phase 13, BL-088); wind lookups shared between nearby pieces and steps (BL-019).
+  - Fewer awake bodies and cheaper contacts in the heavy engine (BL-051); wind lookups shared between nearby pieces and steps (BL-019).
   - The sim's own step over more than one core. Spec 08 decision 1 kept it on one, because damage and debris change the
     same houses in the same step; a split that gives identical results with any number of workers is worth a try.
 - **D — Detail zone at real time:** BL-002, BL-052, BL-061. The largest gap: three times its budget.
@@ -114,7 +113,7 @@ BL-016 (the benchmark ran through `tsx`) appears to be fixed since Spec 18 v1.2 
 ## Stays in Phase 13
 
 Slice P there brought the heavy engine back inside its budget (VEH-05) and measured the mixed town against the
-houses-only town (BLDG-15: 1.43 against 1.10, BL-089). The cheap wins are taken; what needs restructuring comes here.
+houses-only town (BLDG-15: 1.43 against 1.10, 1.44 after the four fixes, BL-089). The cheap wins are taken; what needs restructuring comes here.
 
 ## Exit criteria
 

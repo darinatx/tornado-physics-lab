@@ -10,6 +10,7 @@ import { blockUnder } from "../blocks/contact";
 import { clipEnvelope, hasEnvelope, insideLocal, overFloor, overSlab, slabHalf, standingFloor, toLocal } from "./envelope";
 import type { ImpactTargets, VehicleBox } from "./envelope";
 import { qrot } from "../structure/framing";
+import { crownHull, stemBox } from "../trees/debris";
 import type { Building } from "../damage/types";
 
 /** Half a piece's box extent along unit direction n (m). Box axes: X length, Y thickness, Z width. */
@@ -49,6 +50,71 @@ export function touchesVehicle(p: Piece, v: VehicleBox, gap: number): boolean {
   const along = (n: Vec3) => Math.abs(d.x * n.x + d.y * n.y + d.z * n.z);
   const reach = (n: Vec3) => box.reduce((s, b, k) => s + Math.abs(b.x * n.x + b.y * n.y + b.z * n.z) * [v.half.x, v.half.y, v.half.z][k]!, 0);
   return [...box, ...own].every((n) => along(n) <= reach(n) + halfExtentAlong(p, n) + gap);
+}
+
+/** Whether a piece's box and a fallen tree's stem or crown (as drawn) come within `gap` m (Spec 04 v3.12). */
+export function touchesTree(p: Piece, t: Piece, gap: number): boolean {
+  const b = t.tree!;
+  const far = b.stemLen + b.crownWidth / 2 + Math.hypot(...p.def.dims) / 2 + gap;
+  const o = { x: p.pos.x - t.pos.x, y: p.pos.y - t.pos.y, z: p.pos.z - t.pos.z };
+  if (o.x * o.x + o.y * o.y + o.z * o.z > far * far) return false;
+  const stem = stemBox(b);
+  const c = qrot(t.q, stem.c);
+  if (touchesVehicle(p, { id: t.id, pos: { x: t.pos.x + c.x, y: t.pos.y + c.y, z: t.pos.z + c.z }, q: t.q, half: stem.h }, gap)) return true;
+  // The crown, about the tree's foot in the world: a ring of four, and a tip at each end of it (a pine's: at its top).
+  const hull = crownHull(b).map((v) => qrot(t.q, v));
+  if (!hull.length) return false;
+  const dot = (n: Vec3, v: Vec3) => n.x * v.x + n.y * v.y + n.z * v.z;
+  const apart = (n: Vec3): boolean => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const v of hull) {
+      const d = dot(n, v);
+      lo = Math.min(lo, d);
+      hi = Math.max(hi, d);
+    }
+    const e = halfExtentAlong(p, n) + gap;
+    const at = dot(n, o);
+    return at - e > hi || at + e < lo;
+  };
+  if (AXES.some((a) => apart(qrot(p.q, a)))) return false;
+  // (`crownHull` gives the ring as two opposite pairs.)
+  const [a1, a2, b1, b2] = (b.pine ? hull.slice(0, 4) : hull.slice(1, 5)) as [Vec3, Vec3, Vec3, Vec3];
+  const round = [a1, b1, a2, b2];
+  const tips = b.pine ? [hull[4]!] : [hull[0]!, hull[5]!];
+  const less = (u: Vec3, v: Vec3): Vec3 => ({ x: u.x - v.x, y: u.y - v.y, z: u.z - v.z });
+  // (No direction, if the two are parallel: nothing to learn along it.)
+  const across = (u: Vec3, v: Vec3): boolean => {
+    const n = { x: u.y * v.z - u.z * v.y, y: u.z * v.x - u.x * v.z, z: u.x * v.y - u.y * v.x };
+    const k = Math.hypot(n.x, n.y, n.z);
+    return k > 1e-6 && apart({ x: n.x / k, y: n.y / k, z: n.z / k });
+  };
+  const sides = round.map((v, i) => less(round[(i + 1) % 4]!, v));
+  if (b.pine && across(sides[0]!, sides[1]!)) return false;
+  // Its faces, then its edges against the box's.
+  if (tips.some((tip) => round.some((v, i) => across(less(v, tip), sides[i]!)))) return false;
+  const edges = [sides[0]!, sides[1]!, ...tips.flatMap((tip) => round.map((v) => less(v, tip)))];
+  return !AXES.some((a) => edges.some((e) => across(qrot(p.q, a), e)));
+}
+
+/** How far a heavy piece reaches from its place (m): a tree's is its foot. */
+export const reachOf = (p: Piece): number => (p.tree ? p.tree.stemLen + p.tree.crownWidth / 2 : Math.sqrt(p.def.dims[0] ** 2 + p.def.dims[1] ** 2 + p.def.dims[2] ** 2) / 2);
+
+/** Whether two heavy pieces come within `gap` m of each other (Spec 04 v3.12); of two trees, one's stem and the other's
+ *  stem or crown. */
+export function touchesPiece(a: Piece, b: Piece, gap: number): boolean {
+  // (Too far apart, most often.)
+  const far = reachOf(a) + reachOf(b) + gap;
+  const [x, y, z] = [a.pos.x - b.pos.x, a.pos.y - b.pos.y, a.pos.z - b.pos.z];
+  if (x * x + y * y + z * z > far * far) return false;
+  if (a.tree && b.tree) return touchesTree(stemAsPiece(a), b, gap) || touchesTree(stemAsPiece(b), a, gap);
+  if (a.tree || b.tree) return a.tree ? touchesTree(b, a, gap) : touchesTree(a, b, gap);
+  return touchesVehicle(a, { id: b.id, pos: b.pos, q: b.q, half: { x: b.def.dims[0] / 2, y: b.def.dims[2] / 2, z: b.def.dims[1] / 2 } }, gap);
+}
+function stemAsPiece(t: Piece): Piece {
+  const { c, h } = stemBox(t.tree!);
+  const d = qrot(t.q, c);
+  return { ...t, pos: { x: t.pos.x + d.x, y: t.pos.y + d.y, z: t.pos.z + d.z }, def: { ...t.def, dims: [2 * h.x, 2 * h.z, 2 * h.y] } };
 }
 
 /** Would a move take a piece through a standing wall of the house (Spec 10 v0.23)? A detailed one's
