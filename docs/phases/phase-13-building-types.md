@@ -161,9 +161,11 @@ stripped or uprooted. The mall at 4: its roof goes and the frame is left standin
 
 ### Final
 
-- [ ] Validation run in its own session (`validate-phase-13`): BLDG-09, BLDG-15, UTIL-03, VEH-03 and
-      `npm run verify`; findings in `docs/backlog.md`
+- [x] Validation run in its own session (`validate-phase-13`): BLDG-09, BLDG-15, UTIL-03, VEH-03 and
+      `npm run verify`; findings in `docs/backlog.md` (2026-12-23, BL-095 to BL-102; BL-053 found in the town)
 - [ ] Every backlog item from the phase decided by the user; "fix" items fixed
+      (decided 2026-12-23: fix BL-053, BL-094, BL-095, BL-096, BL-101, BL-102; defer BL-091, BL-093, BL-097, BL-099, BL-100;
+      accept BL-098, Spec 23 v1.8. The fixes are still to come.)
 - [ ] User's final sign-off; tag `phase-13-done`; README status updated
 
 ## Slice notes
@@ -699,6 +701,26 @@ vehicles more than 1 m away or over, the farthest 300 m.
 **Specs** read against the code. Three were behind it and are corrected, with no change to the model: 05 v1.9 and 13 v1.5 (interfaces), 23 v1.7 (the heavy engine's cost).
 
 **Checks.** with the fix in, `verify:fast`'s three parts pass: typecheck, 824 of 824 unit tests in 34 files, and 503 criteria with none without a test, in about 4½ minutes on the M5 with the app closed.
+
+## Validation (2026-12-23, `validate-phase-13`)
+
+Run at `phase-13-prelim` in its own session; the full record is in `docs/backlog.md` ("Phase 13 validation run"). `npm run verify`:
+typecheck passes, 881 of 903 tests pass, 15 fail (all known items), 6 are skipped, trace 503 criteria with none missing. Alone on a quiet
+machine, four of the failures pass (TERR-13, STR-30, HSE-13, IMP-13), and so do three of the skipped tests.
+
+- **The phase's criteria:** BLDG-09, BLDG-21, UTIL-03, SIM-18 and VEH-04 pass. BLDG-15 (1.41 against 1.10, BL-089) and VEH-03 (78% against 50%,
+  BL-083) fail as known. VEH-05 fails by under 1% (4.03 of 4 ms, BL-099).
+- **A whole storm** over the mixed town: nothing goes through a building while it moves, the mass ledger closes, the report agrees with the
+  live town, and the storm repeats bit for bit. Left over: 5 scraps of insulation and paper inside slabs (BL-095), 6 heavy pieces at rest in the air
+  (BL-096), two wrecked vehicles in each other (BL-098).
+- **The detail zone in town** is where the errors are. Fallen trees handed to it can jump underground and drag house pieces through walls and slabs: the
+  lab's BL-053, now seen in the app's town, with and without the new buildings. With another kind of hinge the trees don't jump. Pieces of
+  detailed houses fly through parked vehicles (BL-097).
+- **BL-091 measured:** its impossible hits come from those trees; the other hits are about right in the middle and scatter widely.
+- **Published data the phase hadn't used:** power poles agree with fragility curves by class and age, and the glass lost downtown is in the range of
+  Fort Worth 2000.
+- **Tests:** LAB-11 crashes while closing the lab (BL-100), verify can skip six tests quietly (BL-101), and the alarm doesn't watch the detail zone
+  (BL-102).
 
 ## Retro and simplifications
 
