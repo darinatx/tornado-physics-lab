@@ -176,10 +176,11 @@ preliminary gate.
       (user, 2026-12-22)
 - [x] Slice C: BLDG-18, CITY-09 (it needs every type built), and BLDG-09 for its types pass; demo reviewed (the user, 2026-12-22)
 - [ ] Slice D: UTIL-01 to UTIL-05, VEH-01 to VEH-11, DEB-51, REND-36, REND-37, INST-25, SIM-17, SIM-18, BENCH-08 and REP-27 pass; demo reviewed. (Built;
-      all pass but two validation checks: VEH-03 on one of its four figures, BL-083, and VEH-05, the heavy engine 4% over its budget)
+      all pass but one validation check: VEH-03 on one of its four figures, BL-083. VEH-05 passes since slice P. The demo is the user's to approve)
 - [ ] BLDG-15 passes; every slice within 10% on both bench scenes and within Spec 18's budgets, or
-      the cost accepted by the user
-- [ ] Profiling slice done, before/after recorded
+      the cost accepted by the user. (Measured in slice P: BLDG-15 is 1.43 against 1.10, BL-089; over budget are the sim part in the mixed
+      town, 4.41 of 4 ms, and the detail zone. Waiting for the user: accept the cost until Phase 14, or not)
+- [x] Profiling slice done, before/after recorded (2026-12-23)
 - [ ] `npm run verify:fast` passes; README updated; retro and simplifications note written
 - [ ] User's preliminary sign-off; tag `phase-13-prelim`; pull request into `main`
 
@@ -576,11 +577,11 @@ that to be cut (BL-084). One pass's input to the engine was recorded and replaye
 Giving its records one layout took 11% off it with the fingerprint unchanged, so nothing was revalidated; the two houses-only rows are from before that. `ef4-town`'s sim part
 (4.17 of 4 ms) and the detail zone (11.77 of 4) were over before the slice and are a little lower now. Both scenes' results changed with DEB-51.
 
-**First in slice P** (the user, 2026-12-23): the heavy engine back inside its budget. It takes 4.17 ms a step of its 4 in the mixed
+**First in slice P** (the user, 2026-12-23; done, see its notes): the heavy engine back inside its budget. It takes 4.17 ms a step of its 4 in the mixed
 town's EF4 pass (VEH-05). Try changes with `npm run bench:heavy`; the leads are below. The three detail-zone passes in
 `detail-passthrough` (validation) have the alarm (SIM-18) but haven't been run with it yet.
 
-**For slice P.** BLDG-15 asks for the mixed town within 10% of the houses-only town. In the EF4 bench pass it is far from that: +23% before
+**For slice P** (as it stood before it). BLDG-15 asks for the mixed town within 10% of the houses-only town. In the EF4 bench pass it is far from that: +23% before
 this slice (8.74 against 7.08) and about +35% now (8.74 against 6.60, which itself got faster; its engine shares the last cut, so somewhat more).
 Slice C's +4.8% was an 8 s window over downtown. Leads from the heavy engine's cut:
 - The debris field's and the damage model's records may have the same many layouts; nobody has looked. Such a fix changes no result.
@@ -588,3 +589,64 @@ Slice C's +4.8% was an 8 s window over downtown. Leads from the heavy engine's c
   `holdCenter` checks each body's center anyway, full CCD only above 15 m/s saved another 6% with contacts as deep as before; it was left out because
   results change with it and would need validating again.
 - No gain: fewer solver iterations (3%), dropping unused buildings sooner, looking for nearby buildings every other step (1%).
+
+### Slice P — profiling (2026-12-23)
+
+**Result.** The heavy-debris engine is back inside its budget: 3.93 ms a step of its 4 in the mixed town's EF4 pass (VEH-05 passes), with
+a margin of about 2%. BLDG-15 has its test and fails it: the mixed town costs 1.43 times the houses-only town, where the limit is 1.10. No
+result changed, to the last bit: both towns' EF4 pass, `detail-core` and the recorded engine input keep their fingerprints, so nothing was
+validated again.
+
+**Before and after** (ms per step, on an M5 with nothing else heavy running; one run of each for the mixed town).
+
+| Scene | Before (`aa34440`) | After | |
+|---|---|---|---|
+| Mixed town, EF4 bench pass | 9.26 | 8.36, 8.33 | −10% |
+| – its heavy engine (budget 4, VEH-05) | 4.15 | 3.95, 3.93 | −5% |
+| – its sim part: damage, debris, the rest (budget 4) | 5.11 | 4.41 | −14%, still 10% over |
+| The engine alone, last 400 recorded steps (`bench:heavy`) | 3.62 | 3.53 | −2.4% |
+| Houses-only `ef4-town` (`bench:ab`, 3 runs) | 6.63 | 5.83 | −12%; sim 3.71 and heavy 2.12, both inside their budgets |
+| `detail-core` (`bench:ab`, 3 runs) | 17.42 | 16.72 | −4%; its detail zone 12.16 of 4 ms, untouched |
+
+**BLDG-15.** The same 20 s over each town: 8.33 against 5.84 ms. Of the 2.49 ms more, 1.81 (73%) is the heavy engine: vehicles, poles and the
+large pieces of big buildings. The other 0.68 is spread over the sim's step. The limit allows 0.58 ms in all, so no cheap change gets there; it
+takes fewer awake bodies or cheaper contacts, which is Phase 14's slice C. **For the user:** accept the cost until then, or not.
+
+**What was done** (Spec 18, decision 10). The first lead was right: a piece of debris had 11 layouts, some of them in V8's slow dictionary form. It has
+one now. The damage model's records and the detail zone's were counted too: at most 6 layouts, and 4 or fewer where the time goes, so nothing to
+gain. The rest: bodies clear of a building turned away before their path is clipped, cheaper lookups, and lengths that are only compared.
+
+**Tried, no gain.** Full CCD only for bodies that could reach something standing in the step: a third fewer bodies swept (421 to 267), but the
+sweeps got only 3% cheaper, the step no faster, and results changed. Taken out again. The last idea in reserve, full CCD at typed buildings
+only above 15 m/s, stays in Phase 14's plan: it changes results, and the budget is met without it.
+
+**Hotspots** (own time, new code; the gains are estimates from the profile, to be confirmed by measuring).
+
+| Where | Share | Could save | Item |
+|---|---|---|---|
+| Mixed pass: Rapier's step in the heavy engine (contact shapes 28%, full-CCD sweeps 24%, finding pairs 21%, solving 15%) | 34% | 3–7% of the pass | BL-051, BL-088 |
+| Mixed pass: hit tests against houses and typed buildings | 10% | 2–4% | BL-015 |
+| Mixed pass: the heavy engine's own code | 9% | 1–3% | BL-014 |
+| Mixed pass: wind at a point and the roughness it reads | 9% | 3–6% | BL-019 |
+| Mixed pass: the debris field's step | 7% | 1–2% | none: flat |
+| Houses-only pass: the same list; Rapier's step is 28%, wind and roughness 13% | | | |
+| `detail-core`: Rapier's step in the detail zone | 32% | 5–10% of the scene | BL-002 |
+| `detail-core`: the zone's own code, flat | 14% | 1–3% | BL-002 |
+| `detail-core`: light pieces cast against detailed houses | 12% | 3–6% | BL-052 |
+
+**The picture, one look** (the built-in browser, 1732 × 1336 pixels, High, EF4 violent wedge over the mixed town at 1×, Start view, sim 93 to 130 s).
+Measured only; the work is Phase 14's.
+- The sim keeps real time (0.99–1.00×), at 55–59 frames a second. The median frame takes 16.5 ms, but three in ten take over 18 ms, one in
+  twenty 42 ms or more, and the worst 50–59.
+- The graphics card is the limit, as before. With the storm's cloud volume off, one frame in 25 is over 18 ms and the 95th percentile is 17.5 ms.
+- The main thread spends 8.3 ms a frame on average, 6.6 of it handing the scene over, which includes waiting for the graphics card.
+- The passes timed one by one (which slows them down) add up to 33 ms: compositing 9.6, the tornado's bake 6.2, the storm's bakes 5.5, the
+  cloud volume 3.9, the scene 3.4, depth 2.8, splats 1.4. The two bakes were 0.4–0.8 ms in Phase 12, so Phase 14 should measure them again first.
+
+**The detail-zone passes with the alarm** (SIM-18, `detail-passthrough`, once). Nothing goes through a house or into a slab in any of the three. The
+long town pass is clean. The other two fail on the alarm's speed limit of 150 m/s: twigs at 155 and a shingle at 152. Traced: no collision is
+involved. A light piece's random gust has no upper bound, and now and then one of 80–90 m/s is added to a wind of 90–100. The code before this
+slice does exactly the same. Logged as BL-090, not fixed: it changes results.
+
+**Checks.** `verify:fast`: 809 tests pass, no criterion without a test. Validation run for this slice only: VEH-05 (passes), BLDG-15 (fails, as above) and
+`detail-passthrough`.

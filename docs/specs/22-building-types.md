@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.11) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.12) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -707,6 +707,11 @@ houses-only town (BLDG-15). What keeps it there:
   one run of each: 8.95 against 9.19 for the houses-only town, so no slower within the noise.)
 - The roof's bracing is checked only in an evaluation that lost a wall or a roof cell (one pass over
   the cells); what bodies touch, once per body let go near one of these buildings *(v1.3)*.
+- *(v1.12)* **Over its budget.** BLDG-15's own test runs Spec 18's EF4 pass (t = 15 to 35 s) over both towns: 8.33 ms a step
+  against 5.84, 1.43 times, where the limit is 1.10. The earlier figures were from shorter windows, before poles and vehicles.
+  Of the 2.49 ms extra, 1.81 (73%) is the heavy-debris engine, whose cost is mostly Rapier's own contacts; the rest is spread
+  thinly over the sim's step. Bringing it down needs fewer awake bodies or cheaper contacts, which is Phase 14's work
+  (BL-051). The limit stands and the test fails until then, unless the user accepts the cost.
 
 ## Interface
 
@@ -907,6 +912,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.12 (2026-12-23): slice P: BLDG-15 measured by its own test, 1.43 against 1.10 (Cost). No change to the model or the limit. Approved.
 - v1.11 (2026-12-22): slice C: framed buildings with their strengths, DOD rules and glass rows; samples by height;
   penthouses (BLDG-27); the mall framed instead of box (decisions 17–20), in seven blocks; big-box stores 145–165 m long (the user: they
   left bare paving beside them). Calibrated: rules by small shares of large façades and

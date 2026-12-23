@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.8) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
+Status: Approved (v1.9) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
 only, an EF4 town pass and the 12-house detail-zone core passage; adding one needs the user's OK.
 
 ## Purpose
@@ -217,8 +217,20 @@ Made by Claude (CLAUDE.md rule 1).
    guard: 11% off the heavy step, the same results to the last bit (every pose of 1,620 recorded steps of the
    mixed town's EF4 pass).
 
+10. **Look before clipping, and reuse what a step already worked out (v1.9).** Results stay the same to the last bit (both
+    towns' EF4 pass, `detail-core`, and the recorded engine input). What changed:
+    - A body that stays beyond one of a building's planes for the whole step, its size included, can't touch the
+      building, so it is turned away before its path is clipped. The planes and the turn of the last house are kept.
+    - A piece of debris has its later fields in place from the start and none is deleted. (Pieces had 11 layouts, and
+      some were in V8's slow dictionary form.)
+    - Lengths that are only compared skip `Math.hypot`; the gust's two factors are worked out once per step length;
+      vehicles are looked up by number rather than by text; the engine's poses are written straight into the array it sends.
+
+    Rejecting early is only safe when it can't lose a contact, so the test errs toward clipping by a small margin.
+
 ## Changelog
 
+- v1.9 (2026-12-23, Phase 13 slice P): cheaper hit tests, debris records and lookups, same results (decision 10). Scenes and budgets unchanged. Approved.
 - v1.8 (2026-12-23, Phase 13): `bench:heavy` (BENCH-08), at the user's request to time the code on recorded input. Scenes and budgets unchanged. Approved.
 - v1.7 (2026-12-23, Phase 13 slice D): the heavy engine's records have one layout (decision 9). Scenes and budgets unchanged. Approved.
 - v1.6 (2026-12-22, Phase 13 slice D): Rapier loaded without finalizers (decision 8). Scenes and budgets unchanged. Approved.

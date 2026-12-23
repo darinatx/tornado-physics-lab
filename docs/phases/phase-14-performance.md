@@ -23,14 +23,15 @@ Measured on the reference machine (Apple M5). A mid-range laptop is taken as hal
 
 | What | Now | Target | Source |
 |---|---|---|---|
-| Sim worker, houses-only EF4 pass (ms per step) | 4.17 | 4 | Phase 13 slice D |
-| Sim worker, mixed town EF4 pass | about 4.9 (the 8.74 total less the heavy engine's 3.82) | 4 | Phase 13 slice D |
-| Heavy-debris engine, mixed town | 4.17 | 4 | Phase 13 slice D; first in its slice P |
+| Sim worker, houses-only EF4 pass (ms per step) | 3.73 | 4 | Phase 13 slice P |
+| Sim worker, mixed town EF4 pass | 4.41 | 4 | Phase 13 slice P |
+| Heavy-debris engine, mixed town | 3.93 | 4 | Phase 13 slice P |
+| Mixed town against houses-only, EF4 pass (BLDG-15) | 1.43× | 1.10× | Phase 13 slice P |
 | Detail zone, one engine | 11.8 | 4 | Phase 13 slice D |
 | Speed while the core crosses town, 4× asked | 1.3–1.6× | see Targets | Phase 12 demo, houses-only town |
 | Frame, EF4 over the houses-only town | median 8.4–16.6 ms, 90th percentile 33–47 ms | 16.7 ms | Phase 12 demo and slice P |
 | Storm's GPU time at 1080p, High / Medium / Low | 20.1 / 11.1 / 8.3 ms | 8 | Spec 11, STORM-14 |
-| Frame, mixed town (4,042 buildings, 7,771 vehicles, 664 poles) | not measured | 16.7 ms | |
+| Frame, EF4 over the mixed town (4,042 buildings, 7,771 vehicles, 664 poles) | median 16.5 ms, 95th percentile 42 ms | 16.7 ms | one look, Phase 13 slice P |
 | Time to load the town, memory | not measured | set in slice A | |
 
 What this says:
@@ -73,13 +74,13 @@ Whether the goals can be reached isn't known yet; slice A's profile says.
   - A profile of each thread and of the GPU, and from it the order of the work below.
 - **B — Faster physics, same results.** Checked by replaying recorded input through old and new code
   (`bench:heavy`, and the same for the damage model and the debris field).
-  - One layout per record in the debris field and the damage model (it took 11% off the heavy engine), or flat
-    typed arrays where the profile says so.
+  - Flat typed arrays where the profile says so. (One layout per record is done, in Phase 13's slice P: the debris
+    field gained from it, and the damage model's and the detail zone's records were already close.)
   - Each body's position read once a step (BL-014); far houses skipped in the hit test (BL-015); only the changed
     part of the roughness field rebuilt (BL-018).
 - **C — Faster physics, larger changes.** Each within tolerance, validated once at the end.
   - Fewer awake bodies and cheaper contacts in the heavy engine (BL-051); its continuous collision only for fast
-    bodies at typed buildings (6% measured in Phase 13); wind lookups shared between nearby pieces and steps (BL-019).
+    bodies at typed buildings (6% measured in Phase 13, BL-088); wind lookups shared between nearby pieces and steps (BL-019).
   - The sim's own step over more than one core. Spec 08 decision 1 kept it on one, because damage and debris change the
     same houses in the same step; a split that gives identical results with any number of workers is worth a try.
 - **D — Detail zone at real time:** BL-002, BL-052, BL-061. The largest gap: three times its budget.
@@ -112,8 +113,8 @@ BL-016 (the benchmark ran through `tsx`) appears to be fixed since Spec 18 v1.2 
 
 ## Stays in Phase 13
 
-Slice P there still brings the heavy engine back inside its budget (VEH-05) and measures the mixed town against the
-houses-only town (BLDG-15). Cheap, large wins are taken there; what needs restructuring comes here.
+Slice P there brought the heavy engine back inside its budget (VEH-05) and measured the mixed town against the
+houses-only town (BLDG-15: 1.43 against 1.10, BL-089). The cheap wins are taken; what needs restructuring comes here.
 
 ## Exit criteria
 
