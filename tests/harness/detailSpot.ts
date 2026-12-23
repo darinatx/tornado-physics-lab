@@ -166,8 +166,8 @@ export async function detailSpot(run: SpotRun): Promise<SpotResult> {
   };
 }
 
-/** Processes side by side at most: the fast cores of the machine this is run on, so that they don't slow each other. */
-const AT_ONCE = 4;
+/** Processes side by side at most: what one turn of the heavy queue may hold. */
+const AT_ONCE = 3;
 
 /** Several runs, `AT_ONCE` side by side, each in its own process, bundled as the app is (Spec 18 v1.2). */
 export async function detailSpots(runs: readonly SpotRun[]): Promise<SpotResult[]> {

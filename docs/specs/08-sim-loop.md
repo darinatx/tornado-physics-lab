@@ -188,7 +188,8 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
   200 m/s; a heavy piece's or vehicle's hit at more than twice its own speed in the last six steps, the one it set off with
   included, and 5 m/s; two vehicles more than 0.25 m into each other (by their solid boxes, which leave out the air under the bumpers); a heavy piece at rest over 1 m up with nothing
   at it (a floor or a standing part of a building, a vehicle, another heavy piece, or a fallen tree's stem or crown within 0.2 m), or more than one in a
-  thousand over 0.3 m up. The passes report nothing. *(v1.22)* It watches the detail engine too: the speed of every loose body, tree and light piece
+  thousand over 0.3 m up. The passes report nothing; what an open backlog item explains is counted and printed instead
+  (`known` in the harness: BL-091's detail pieces that hit harder than they moved, and BL-096's hanging pieces). *(v1.22)* It watches the detail engine too: the speed of every loose body, tree and light piece
   there, a middle that moves farther in a step than 150 m/s takes it (a body set somewhere else shows no speed), and their hits on the
   buildings around by the same two limits.
 

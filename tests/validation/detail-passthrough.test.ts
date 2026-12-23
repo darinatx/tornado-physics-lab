@@ -42,7 +42,7 @@ describe("validation — detail-zone pieces and the houses around them", () => {
     console.log("IMP-19:", s.pieces);
     expect(bad).toEqual([]);
     expect(r.alarms).toEqual([]); // SIM-18
-  }, 300000);
+  }, 900000); // six runs of about 100 s, three at a time
 
   test("HSE-12 (validation): level 2 parts and contents in the detail zone hit other houses instead of passing through (IMP-17 at level 2; LAB-10 is level 2 already)", async () => {
     const level = DETAIL.level;
