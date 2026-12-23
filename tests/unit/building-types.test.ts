@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { BLOCK_CALIBRATION_DOD, BLOCK_CAPACITY, BLOCK_CP, BLOCK_ENGINEERING, BLOCK_FACTORS, BLOCK_SAMPLE_SPACING, BLOCK_TYPE_IDS, BLOCK_TYPES, BUILDING_KINDS, DOD_RULES, roofCps, UNIT } from "../../src/config/blockTypes";
-import type { BlockCapacities, BlockPart, BlockTypeId } from "../../src/config/blockTypes";
+import type { BlockCapacities, BlockPart, BlockTypeId, DamageRule } from "../../src/config/blockTypes";
 import { CP, CPI } from "../../src/config/buildings";
 import { DAMAGE_INDICATORS } from "../../src/config/damageIndicators";
 import type { DiId } from "../../src/config/damageIndicators";
@@ -8,7 +8,7 @@ import { bayPart, BLOCK_CALM, blockDod, blockScreen, createBlockBuilding, create
 import { bayCounts, blockColumns, blockToWorld, buildingSpecs, randomBlockSpec, unbracedRoof, worldToBlock } from "../../src/core/blocks/layout";
 import { bayCapacity, frameCapacity, frameLoad, frameShear, pFree, pTop, roofUplift, roomCpi, roomOpenings } from "../../src/core/blocks/loads";
 import { blockRamp, uniformWind } from "../../src/core/blocks/passes";
-import { blockReport, buildingLosses, equivalentHouseDod, surveyMph } from "../../src/core/blocks/rating";
+import { blockReport, buildingLosses, destroyedFrom, equivalentHouseDod, isDestroyed, surveyMph } from "../../src/core/blocks/rating";
 import { BAY, BAY_GONE, CELL, CELL_GONE } from "../../src/core/blocks/types";
 import type { BlockBuilding, BlockFailure } from "../../src/core/blocks/types";
 import { rowEstimate } from "../../src/core/damage/building";
@@ -858,6 +858,37 @@ describe("Spec 22 — building types", () => {
       }
     }
     expect(h.map((r) => equivalentHouseDod(2, r.dod))).toEqual(h.map((r) => r.dod));
+  });
+
+  test("BLDG-30: destroyed on its own table: from the spec's DOD to the last, whatever house DOD its wind equals", () => {
+    const from: Record<string, number> = { 2: 7, 3: 4, 4: 8, 5: 6, 10: 8, 11: 9, 12: 6, 15: 10, 16: 11, 17: 7, 18: 10, 19: 10, 20: 11, 21: 8, 23: 7, "C-3": 6 };
+    for (const [id, di] of Object.entries(DAMAGE_INDICATORS)) {
+      const key = (id === "C-3" ? id : Number(id)) as DiId;
+      // Poles aren't buildings.
+      expect(destroyedFrom(key), id).toBe(id === "24" ? null : from[id]);
+      expect(isDestroyed(key, 0)).toBe(false);
+      for (const r of di.rows) expect(isDestroyed(key, r.dod), `DI ${id} DOD ${r.dod}`).toBe(id !== "24" && r.dod >= from[id]!);
+    }
+    // A wrecked mobile home has the wind of a house that only lost its roof, or its walls.
+    expect([equivalentHouseDod(3, 9), equivalentHouseDod(4, 12)]).toEqual([6, 7]);
+    expect([isDestroyed(3, 9), isDestroyed(4, 12)]).toEqual([true, true]);
+  });
+
+  test("BLDG-30: the first marked row, and no row before it, means a total loss by the model's own rules", () => {
+    // Roof and half the outside walls of a large section, or the frame; a mobile home: most of its roof.
+    const lost = (type: BlockTypeId, rule: DamageRule): boolean =>
+      rule.all.some(({ of, share }) =>
+        BLOCK_TYPES[type].unit
+          ? (of === "roofLifted" || of === "roofDown") && share >= 0.5
+          : ((of === "anyWall" || of === "topTwoWalls") && share >= 0.5) || (of === "frame" && (FRAMED.includes(type) || share >= 0.5)),
+      );
+    for (const type of BLOCK_TYPE_IDS) {
+      const first = destroyedFrom(BLOCK_TYPES[type].di)!;
+      const rows = DOD_RULES[type];
+      // (An empty row: this block alone never rates its building that high.)
+      for (const rule of rows[first - 1]!) expect(lost(type, rule), `${type} DOD ${first}`).toBe(true);
+      expect(rows[first - 2]!.some((rule) => lost(type, rule)), `${type} DOD ${first - 1}`).toBe(false);
+    }
   });
 
   test("calibrated strengths stay within 0.5–2 of their engineering values (Spec 22, Calibration)", () => {

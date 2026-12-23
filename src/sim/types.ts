@@ -84,6 +84,8 @@ export interface SimSnapshot {
   readonly damageVersion: number;
   /** Count of buildings at each DOD 0–10. */
   readonly damageHistogram: readonly number[];
+  /** Buildings destroyed, each on its own damage table (Spec 22 v1.15). */
+  readonly destroyed: number;
   /** Debris pool stats (Spec 04). */
   readonly debris: Readonly<DebrisStats>;
   /** The storm steering the tornado (Spec 11 v2.0, SIM-15); absent on a straight track. */
