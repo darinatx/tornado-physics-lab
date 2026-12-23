@@ -1,7 +1,8 @@
 # Roadmap
 
-Each phase ends at a gate: every exit criterion is checked, `npm run verify` passes, the user
-signs off, and the commit is tagged `phase-N-done`. See [CLAUDE.md](../../CLAUDE.md) for the loop.
+Each phase ends at one gate: it has been validated, the user has seen the demo and decided every open item, what they
+chose to fix is fixed, and they sign off. It then merges into `main` and is tagged `phase-N-done`. Until that tag exists the
+next phase only plans. See [CLAUDE.md](../../CLAUDE.md) for the loop, and [ADR 0004](../decisions/0004-one-gate-per-phase.md) for why.
 
 | Phase | Goal | Specs | Status |
 |---|---|---|---|
@@ -26,7 +27,8 @@ signs off, and the commit is tagged `phase-N-done`. See [CLAUDE.md](../../CLAUDE
 | 19 | **Sound:** the tornado's roar, wind, debris hits, breaking glass and wood, thunder, rain and hail, sirens, each driven by what the sim computes and heard from where the camera is (notes below) | new; 07, 21 | Not started |
 | 20 | Saved runs and replay, scenario presets | 07, 08 | Not started |
 
-Status values: Not started → Spec review → Ready to build → In progress → Gate review → Done.
+Status values: Not started → Planning (the phase before it isn't closed) → Spec review → Ready to build → In progress → Validation →
+Gate review (the review, the fixes) → Done. Phases up to 13 also had a preliminary sign-off.
 
 Roadmap revised 2026-11-23 at the user's request (twice): structural-physics detail zone added as
 Phase 5 (hybrid: full physics near the camera and path, calibrated component model elsewhere); component houses added before impacts;
