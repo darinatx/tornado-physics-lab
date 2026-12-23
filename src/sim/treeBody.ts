@@ -124,7 +124,11 @@ export function buildTreeBody(
     const local = qrotV(inv, { x: t.hinge.at.x - pos.x, y: t.hinge.at.y - pos.y, z: t.hinge.at.z - pos.z });
     const axis = qrotV(inv, t.hinge.axis);
     const data = RAPIER.JointData.revolute({ x: 0, y: 0, z: 0 }, local, axis);
-    if (o.joint === "impulse") world.createImpulseJoint(data, anchor, body, true);
+    if (o.joint === "impulse") {
+      // Limits it never reaches keep it off Rapier 0.19.3's four-at-a-time joint solver, which forgets where a body's center
+      // of mass is and sets four hinged trees metres back in one step (Spec 15, decision 29).
+      (world.createImpulseJoint(data, anchor, body, true) as RAPIER.RevoluteImpulseJoint).setLimits(-Math.PI, Math.PI);
+    }
     else world.createMultibodyJoint(data, anchor, body, true);
   }
   return { body, colliders, parts, verts, anchor, mass };

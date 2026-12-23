@@ -25,7 +25,7 @@ import { blockGrid, nearBlock } from "../core/blocks/contact";
 import type { BlockBuilding } from "../core/blocks/types";
 import { applyBlockState, blockCopies, BlockColliders } from "./blockColliders";
 import type { BlockTownState } from "./blockColliders";
-import { buildTownColliders, townCopy } from "./townColliders";
+import { buildTownColliders, SLAB_DEPTH, townCopy } from "./townColliders";
 import type { TownState } from "./townColliders";
 import type { TreeBody } from "../core/trees/debris";
 
@@ -306,6 +306,7 @@ export class DetailEngine {
           sw.townPlaneOf.set(col.handle, plane);
         },
         (cols) => sw.removeTownColliders(cols),
+        SLAB_DEPTH,
       );
       blockSets.set(b, { rev: b.rev, set });
     };

@@ -643,6 +643,183 @@ describe("Spec 10 v0.14: light bodies pushed clear go back the way they came", (
   });
 });
 
+describe("Spec 10 v0.26: nothing from a detailed house ends a step sunk into a slab", () => {
+  beforeAll(async () => {
+    await initRapier();
+  });
+  type V3 = { x: number; y: number; z: number };
+  /** A box of half sizes `h` and `mass` in a structure world over a town house's slab (15 × 12 m; swept unless `walls`), thrown at `vel`,
+   *  spinning at `spin`, turned by `tilt` about z: the deepest it is in the slab after any step, the most a step's correction left of its
+   *  kinetic energy, and where it ends. */
+  const thrown = async (o: { h: V3; mass: number; pos: V3; vel: V3; spin?: V3; tilt?: number; steps?: number; walls?: boolean; light?: boolean }) => {
+    const RAPIER = (await import("@dimforge/rapier3d-simd-compat")).default;
+    const { StructureWorld } = await import("../../src/sim/structureWorld");
+    const { buildTownColliders } = await import("../../src/sim/townColliders");
+    const sw = new StructureWorld();
+    const b = exactHouse();
+    if (!o.walls) b.sweep.failed = rec("wallPanel", 0);
+    const cols = buildTownColliders(sw.world, b, sw.townPlaneOf);
+    sw.townColliders.set(0, cols);
+    for (const c of cols) sw.townHouseOf.set(c.handle, { x: b.x, z: b.z, index: 0, b });
+    sw.world.step();
+    const tilt = o.tilt ?? 0;
+    const body = sw.world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic().setTranslation(o.pos.x, o.pos.y, o.pos.z).setRotation({ x: 0, y: 0, z: Math.sin(tilt / 2), w: Math.cos(tilt / 2) }).setLinvel(o.vel.x, o.vel.y, o.vel.z).setAngvel(o.spin ?? { x: 0, y: 0, z: 0 }).setAngularDamping(0.3).setSoftCcdPrediction(0.5),
+    );
+    const col = sw.world.createCollider(RAPIER.ColliderDesc.cuboid(o.h.x, o.h.y, o.h.z).setMass(o.mass).setFriction(0.6).setRestitution(0.1), body);
+    if (o.light) sw.lightBodies.set(body.handle, { slabCollider: null } as never);
+    const moving = () => {
+      const [v, w, i] = [body.linvel(), body.angvel(), body.effectiveAngularInertia()];
+      const turning = i.m11 * w.x * w.x + i.m22 * w.y * w.y + i.m33 * w.z * w.z + 2 * (i.m12 * w.x * w.y + i.m13 * w.x * w.z + i.m23 * w.y * w.z);
+      return 0.5 * o.mass * (v.x ** 2 + v.y ** 2 + v.z ** 2) + 0.5 * turning;
+    };
+    sw.world.propagateModifiedBodyPositionsToColliders();
+    let deep = 0;
+    let most = 0;
+    const hold = (sw as unknown as { foundationHold?: { step(): number } }).foundationHold;
+    if (hold) {
+      const step = hold.step.bind(hold);
+      hold.step = () => {
+        const was = moving();
+        const n = step();
+        if (n) most = Math.max(most, moving() / was);
+        return n;
+      };
+    }
+    for (let k = 0; k < (o.steps ?? 60); k++) {
+      sw.step({ at: () => ({ x: 0, y: 0, z: 0 }), deficit: () => 0 });
+      const c = cols[0]!.contactShape(col.shape, body.translation(), body.rotation(), 0);
+      if (c) deep = Math.max(deep, -c.distance);
+    }
+    const at = { ...body.translation() };
+    sw.dispose();
+    return { deep, most, at };
+  };
+
+  test("IMP-31: a rafter, a wall section and a light strip thrown onto a slab, turning, are never more than 2 cm in it, and setting them back adds no energy", async () => {
+    const things = {
+      rafter: { h: { x: 2.4, y: 0.07, z: 0.019 }, mass: 45 },
+      wall: { h: { x: 1.8, y: 1.2, z: 0.06 }, mass: 220 },
+      drywall: { h: { x: 0.5, y: 1.195, z: 0.006 }, mass: 12, light: true },
+      siding: { h: { x: 1.8, y: 0.1, z: 0.002 }, mass: 3, light: true },
+    };
+    const deep: string[] = [];
+    for (const [name, thing] of Object.entries(things))
+      for (const v of [5, 12, 25])
+        for (const w of [0, 5, 20])
+          for (const tilt of [0, 0.4, 1.2]) {
+            const r = await thrown({ ...thing, pos: { x: 0, y: 3.4, z: -2 }, vel: { x: 3, y: -v, z: 4 }, spin: { x: w * 0.6, y: w * 0.3, z: w * 0.74 }, tilt });
+            if (r.deep > 0.02) deep.push(`${name} at ${v} m/s, spin ${w}, turned ${tilt}: ${r.deep.toFixed(3)} m`);
+            expect(r.most, `${name} at ${v} m/s, spin ${w}, turned ${tilt}`).toBeLessThanOrEqual(1.0001);
+          }
+    expect(deep).toEqual([]);
+  });
+
+  /** A light body put from one pose to another by the solver, over a slab with its house standing or swept, `over` it a fixed box or not:
+   *  what the checks after the physics step make of it. */
+  const after = async (o: { h: V3; from: V3; to: V3; turned?: number; detailed?: boolean; walls?: boolean; over?: { at: V3; h: V3 } }) => {
+    const RAPIER = (await import("@dimforge/rapier3d-simd-compat")).default;
+    const { StructureWorld } = await import("../../src/sim/structureWorld");
+    const { buildTownColliders, FIXED_GROUPS } = await import("../../src/sim/townColliders");
+    const sw = new StructureWorld();
+    const b = exactHouse();
+    if (o.detailed) b.standInFor = b.id;
+    if (!o.walls) b.sweep.failed = rec("wallPanel", 0);
+    const cols = buildTownColliders(sw.world, b, sw.townPlaneOf);
+    sw.townColliders.set(0, cols);
+    for (const c of cols) sw.townHouseOf.set(c.handle, { x: b.x, z: b.z, index: 0, b });
+    const over = o.over && sw.world.createCollider(RAPIER.ColliderDesc.cuboid(o.over.h.x, o.over.h.y, o.over.h.z).setTranslation(o.over.at.x, o.over.at.y, o.over.at.z).setCollisionGroups(FIXED_GROUPS));
+    sw.world.step();
+    const body = sw.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(o.from.x, o.from.y, o.from.z));
+    const col = sw.world.createCollider(RAPIER.ColliderDesc.cuboid(o.h.x, o.h.y, o.h.z).setMass(2), body);
+    sw.lightBodies.set(body.handle, { slabCollider: null } as never);
+    sw.world.step(); // (Rapier counts a body as active from its first step.)
+    body.setTranslation(o.from, true);
+    body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+    sw.world.propagateModifiedBodyPositionsToColliders();
+    const priv = sw as unknown as { recordLightPoses(): void; keepBodiesClear(): void };
+    priv.recordLightPoses();
+    priv.keepBodiesClear();
+    expect(body.translation().y).toBeCloseTo(o.from.y, 5); // clear as it begins
+    priv.recordLightPoses();
+    body.setTranslation(o.to, true);
+    const w = o.turned ?? 0;
+    body.setRotation({ x: 0, y: 0, z: Math.sin(w / 2), w: Math.cos(w / 2) }, true);
+    body.setLinvel({ x: 0, y: -3, z: 0 }, true);
+    sw.world.propagateModifiedBodyPositionsToColliders();
+    const into = (c: typeof col) => -(c.contactShape(col.shape, body.translation(), body.rotation(), 0)?.distance ?? 0);
+    const began = into(cols[0]!);
+    priv.keepBodiesClear();
+    const r = { began, slab: into(cols[0]!), over: over ? into(over) : 0, at: { ...body.translation() }, v: { ...body.linvel() } };
+    sw.dispose();
+    return r;
+  };
+
+  test("IMP-31: a light strip squeezed between a slab and something fixed over it stays where it was, and stops", async () => {
+    // Under a wreck's flat part, 3 cm over the slab; it was lying flat between them, and the step turned its ends 5 cm into each.
+    const r = await after({ h: { x: 0.5, y: 0.01, z: 0.1 }, from: { x: 0, y: 0.315, z: 0 }, to: { x: 0, y: 0.315, z: 0 }, turned: 0.1, over: { at: { x: 0, y: 0.43, z: 0 }, h: { x: 1, y: 0.1, z: 1 } } });
+    expect(r.began).toBeGreaterThan(0.03);
+    expect(r.slab).toBeLessThan(0.01);
+    expect(r.over).toBeLessThan(0.01);
+    expect(r.v.x ** 2 + r.v.y ** 2 + r.v.z ** 2).toBe(0);
+  });
+
+  test("IMP-31: one that runs into the slab's side goes out past it, not up onto it", async () => {
+    // On the ground, turning as it slides in: a corner swings into the slab's edge (x = 7.3).
+    for (const w of [0, 8, -8, 20]) {
+      const r = await thrown({ h: { x: 0.3, y: 0.05, z: 2 }, mass: 60, pos: { x: 8.6, y: 0.06, z: 0 }, vel: { x: -20, y: 0, z: 0 }, spin: { x: 0, y: w, z: 0 } });
+      expect(r.deep, `spin ${w}`).toBeLessThan(0.02);
+      expect(r.at.x, `spin ${w}`).toBeGreaterThan(7.3);
+      expect(r.at.y, `spin ${w}`).toBeLessThan(0.25);
+    }
+  });
+
+  test("IMP-31: one that sinks in at a wall's foot from inside goes up, though the way out under the wall is shorter", async () => {
+    // A detailed house's slab ends at its wall frames (x = 7.045): an upright sheet 0.25 m in, 0.235 m from that side.
+    const r = await after({ h: { x: 0.02, y: 1, z: 0.5 }, from: { x: 6.83, y: 1.6, z: 0 }, to: { x: 6.83, y: 1.05, z: 0 }, detailed: true });
+    expect(r.began).toBeGreaterThan(0.2);
+    expect(r.slab).toBeLessThan(0.01);
+    expect(r.at.x).toBeCloseTo(6.83, 3);
+    expect(r.at.y).toBeGreaterThan(1.29);
+  });
+});
+
+describe("Spec 10 v0.26: typed buildings' walls in the detail zone", () => {
+  test("IMP-17: a strip that slides flat along the ground stops at a typed building's wall instead of slipping under it", async () => {
+    const RAPIER = (await import("@dimforge/rapier3d-simd-compat")).default;
+    const { StructureWorld } = await import("../../src/sim/structureWorld");
+    const { DetailEngine } = await import("../../src/sim/detailZone");
+    const { createBlockBuilding } = await import("../../src/core/blocks/damage");
+    const { randomBlockSpec } = await import("../../src/core/blocks/layout");
+    for (const type of ["apartments", "singleWide"] as const) {
+      const b = createBlockBuilding(randomBlockSpec(type, 0, createRng(1), 0, 0, 0, "standard"));
+      const engine = new DetailEngine([], [b]);
+      const face = -b.depth / 2;
+      const worst: number[] = [];
+      for (const [speed, up] of [[14, 0], [14, 0.004], [30, 0], [6, 0.002]] as const) {
+        const sw = new StructureWorld();
+        (engine as unknown as { attachTown(sw: unknown): void }).attachTown(sw);
+        sw.ensureTown!(0, 0);
+        sw.world.step();
+        // 2.4 × 0.9 m, 6 mm thick, lying on the ground (soft contacts let it sink a few millimetres).
+        const body = sw.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(1, up, face - 1.2).setLinvel(0, 0, speed));
+        sw.world.createCollider(RAPIER.ColliderDesc.cuboid(1.2, 0.003, 0.45).setMass(3), body);
+        sw.lightBodies.set(body.handle, { slabCollider: null } as never);
+        let in_ = -Infinity;
+        for (let i = 0; i < 40; i++) {
+          sw.step({ at: () => ({ x: 0, y: 0, z: 0 }), deficit: () => 0 });
+          const t = body.translation();
+          in_ = Math.max(in_, t.z - face);
+        }
+        worst.push(in_);
+        sw.dispose();
+      }
+      // Its middle never gets past the wall's outside.
+      expect(Math.max(...worst)).toBeLessThan(0);
+    }
+  });
+});
+
 describe("Spec 10 v0.17 — roof and siding hits show", () => {
   beforeAll(async () => {
     await initRapier();

@@ -173,9 +173,10 @@ export function floorUnder(p: Piece, targets: ImpactTargets): number {
 }
 /**
  * A piece whose box ends up inside a slab is pushed out the shortest way: up onto the top, or
- * out past the nearest side (Spec 10 v0.3), losing its speed into the slab.
+ * out past the nearest side (Spec 10 v0.3), losing its speed into the slab. It takes the piece for its box in plan: `most` is as
+ * far as it may move one that its own shape shows clear of the slab (m; Spec 10 v0.26).
  */
-export function unbury(p: Piece, targets: ImpactTargets): void {
+export function unbury(p: Piece, targets: ImpactTargets, most = Infinity): void {
   const bottom = p.pos.y - supportHeight(p);
   const top = IMPACT.slabTop;
   // Within 1 cm of the top is resting on it, but never with its center below the top (a sheet
@@ -189,7 +190,9 @@ export function unbury(p: Piece, targets: ImpactTargets): void {
     // (it can't hang half on the slab and half in the air). Never through a standing wall of the
     // house: up, then, propped on the slab's edge if need be (Spec 10 v0.23).
     const d = n.d + 0.01;
-    if ((n.over && up <= n.d) || wallBetween(b, p.pos, { x: p.pos.x + n.x * d, y: p.pos.y, z: p.pos.z + n.z * d })) {
+    const onto = (n.over && up <= n.d) || wallBetween(b, p.pos, { x: p.pos.x + n.x * d, y: p.pos.y, z: p.pos.z + n.z * d });
+    if ((onto ? up : d) > most) return;
+    if (onto) {
       p.pos.y += Math.max(up, 0);
       if (p.vel.y < 0) p.vel.y = 0;
     } else {

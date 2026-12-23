@@ -24,6 +24,8 @@ import type { BlockBuilding } from "../core/blocks/types";
 import { SLAB_TOP } from "../config/structure";
 import type { Building } from "../core/damage/types";
 import type { Vec3 } from "../core/math/vec";
+import { qconj, qrot } from "../core/structure/framing";
+import type { Framing, Member } from "../core/structure/framing";
 
 /** Slab overhang past the walls on each side (m, as drawn; Spec 10). */
 
@@ -54,10 +56,59 @@ export interface Tracked {
   source: string;
   label: string;
   pos: Vec3;
-  /** House the piece belongs to (detail members: their own house, not judged against it). */
+  /** House the piece belongs to (detail members: their own house, judged against its slab only). */
   own?: number;
   /** House that shed it (for the report). */
   from?: number;
+}
+
+/** A shape's point nearest `p`, in the member's frame (a prism's by its middle), and how far that is. */
+function nearestOn(s: Member["collision"][number], p: Vec3): { p: Vec3; d: number } {
+  const l = qrot(qconj(s.q), { x: p.x - s.pos.x, y: p.y - s.pos.y, z: p.z - s.pos.z });
+  const within = (v: number, size: number) => Math.max(-size / 2, Math.min(size / 2, v));
+  const side = s.tri?.mirror ? -1 : 1;
+  const [u, v] = [(side * l.x) / s.size[0], l.y / s.size[1]];
+  const z = within(l.z, s.size[2]);
+  const n = !s.tri
+    ? { x: within(l.x, s.size[0]), y: within(l.y, s.size[1]), z }
+    : u >= 0 && v >= 0 && u + v <= 1
+      ? { x: l.x, y: l.y, z }
+      : { x: (side * s.size[0]) / 3, y: s.size[1] / 3, z };
+  const o = qrot(s.q, n);
+  return { p: { x: s.pos.x + o.x, y: s.pos.y + o.y, z: s.pos.z + o.z }, d: Math.hypot(n.x - l.x, n.y - l.y, n.z - l.z) };
+}
+/** Is a point (the member's frame) on the member, to within a millimetre? */
+export const onSolid = (m: Member, p: Vec3): boolean => m.collision.some((s) => nearestOn(s, p).d < 1e-3);
+
+/** The point each member is watched by, in its own frame: null for its origin, else the nearest point that is on it (a plate
+ *  with a doorway in it or a notched sheet has its origin in the gap, up to 2 m from anything solid; Spec 10 v0.26). */
+const points = new WeakMap<Framing, (Vec3 | null)[]>();
+function pointsOf(f: Framing): (Vec3 | null)[] {
+  let p = points.get(f);
+  if (p) return p;
+  const zero = { x: 0, y: 0, z: 0 };
+  p = f.members.map((m) => (!m.collision.length || onSolid(m, zero) ? null : m.collision.map((s) => nearestOn(s, zero)).reduce((a, b) => (b.d < a.d ? b : a)).p));
+  points.set(f, p);
+  return p;
+}
+
+/** A detailed house's members that have moved (`stamps`) and aren't gone, each at the point it is watched by. `i`: the house's index. */
+export function membersAt(i: number, h: { building: Building; framing: Framing; poses: ArrayLike<number> }, stamps: ArrayLike<number>): Tracked[] {
+  const out: Tracked[] = [];
+  const on = pointsOf(h.framing);
+  for (let m = 0; m < stamps.length; m++) {
+    const o = m * 7;
+    if (!stamps[m] || h.poses[o + 1]! < -1000) continue; // never moved; lost or never built
+    const pos = { x: h.poses[o]!, y: h.poses[o + 1]!, z: h.poses[o + 2]! };
+    if (on[m]) {
+      const d = qrot([h.poses[o + 3]!, h.poses[o + 4]!, h.poses[o + 5]!, h.poses[o + 6]!], on[m]!);
+      pos.x += d.x;
+      pos.y += d.y;
+      pos.z += d.z;
+    }
+    out.push({ key: `m${i}:${m}`, source: "member", label: h.framing.members[m]!.kind, own: h.building.id, pos });
+  }
+  return out;
 }
 
 /** A house in its local frame. */
@@ -374,7 +425,6 @@ export class PassThroughMonitor {
       const cands = new Set(this.near(p));
       if (prev && moveChecks) for (const b of this.near(prev)) cands.add(b);
       for (const b of cands) {
-        if (b.id === t.own) continue;
         const f = frameOf(b);
         // Foundation: the slab stays at the house's site (it doesn't shift).
         const s = local(f, p, b.x, b.z);
@@ -386,9 +436,12 @@ export class PassThroughMonitor {
           const w = local(f, { x: f.ox + l.x * f.c + l.z * f.s, y: l.y, z: f.oz - l.x * f.s + l.z * f.c }, b.x, b.z);
           return Math.abs(w.x) < sh.x - TOL && Math.abs(w.z) < sh.z - TOL;
         };
-        if (Math.abs(s.x) < sh.x && Math.abs(s.z) < sh.z && p.y < SLAB_TOP - TOL && p.y > -1) {
+        // (Its sides by the same tolerance as its top.)
+        if (Math.abs(s.x) < sh.x - TOL && Math.abs(s.z) < sh.z - TOL && p.y < SLAB_TOP - TOL && p.y > -1) {
           this.add("inside slab", t, b.id, time, s, `${(SLAB_TOP - p.y).toFixed(2)} m below the slab top`);
         }
+        // (Its own walls it tore off from: only the slab stops it for certain.)
+        if (b.id === t.own) continue;
         if (!prev || !moveChecks) continue;
         // Walls and roof of a house that has them.
         if (b.sweep.failed || (b.detail && b.dod > 2)) continue;
@@ -410,7 +463,8 @@ export class PassThroughMonitor {
         // Only a real crossing: the path gets more than TOL inside (not a graze along a plane).
         if (depthInside(f, at((hit.tIn + hit.tOut) / 2)) <= TOL) continue;
         // Entered through a standing surface (from outside: the segment starts outside).
-        if (hit.inTag && hit.tIn > 0) {
+        // (Not off the floor it lay on, up to TOL into it, nor down onto it that far.)
+        if (hit.inTag && hit.tIn > 0 && !("floor" in hit.inTag && a.y > SLAB_TOP - TOL)) {
           const l = at(hit.tIn);
           // Up through the floor only where the slab is (a shifted house stands partly on bare
           // ground), as for leaving below.
@@ -418,7 +472,7 @@ export class PassThroughMonitor {
           if (!bare && standing(b, hit.inTag, l, f.eave)) this.add("roof" in hit.inTag ? "through roof" : "through wall", t, b.id, time, l, describe(hit.inTag));
         }
         // Left through a standing surface (debris inside a house stays in until an opening).
-        if (hit.outTag && hit.tOut < 1) {
+        if (hit.outTag && hit.tOut < 1 && !("floor" in hit.outTag && c.y > SLAB_TOP - TOL)) {
           const l = at(hit.tOut);
           // The floor is the slab top only where the slab is: a house shifted off its
           // foundation stands partly on the bare ground (Spec 03 shift, Spec 10 slabs).
