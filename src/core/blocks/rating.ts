@@ -35,6 +35,12 @@ export function equivalentHouseDod(di: DiId, dod: number): number {
   return best;
 }
 
+/** Destroyed: a total loss on the building's own damage table (Spec 22 v1.15), for the live tally and the report alike. */
+export const isDestroyed = (di: DiId, dod: number): boolean => DAMAGE_INDICATORS[di].rows[dod - 1]?.destroyed === true;
+
+/** The first DOD of a table that counts as destroyed (null: none does, as for poles). */
+export const destroyedFrom = (di: DiId): number | null => DAMAGE_INDICATORS[di].rows.find((r) => r.destroyed)?.dod ?? null;
+
 /** A damage indicator as a survey writes it: "DI 12 · Large isolated retail building". */
 export const indicatorName = (di: DiId): string => `DI ${di} · ${DAMAGE_INDICATORS[di].name}`;
 

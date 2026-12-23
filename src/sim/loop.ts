@@ -835,6 +835,7 @@ export function createSim(
       lifetime: lifetime(params),
       damageVersion: world.version,
       damageHistogram: Object.freeze([...world.histogram]),
+      destroyed: world.destroyed,
       debris: Object.freeze({ ...debris.stats }),
       tornado,
       ...(stormTrack ? { storm: Object.freeze({ meso: Object.freeze({ ...meso }), vel: Object.freeze(sv), offset: Object.freeze({ ...offset }), life: stormLife(t, params) }) } : {}),
