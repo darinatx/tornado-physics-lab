@@ -36,11 +36,11 @@ git clone https://github.com/<your-username>/tornado-physics-lab.git
 cd tornado-physics-lab
 npm install
 npm run dev           # the app, at http://localhost:5173
-npm run verify:fast   # typecheck + unit tests + traceability (seconds)
+npm run verify:fast   # typecheck + unit tests + traceability (a minute or two)
 ```
 
 `npm run test` adds the validation tests: full tornado runs checked against published
-reference values. They take several minutes; run them when your change touches physics.
+reference values. They take about 45 minutes; run them when your change touches physics.
 
 ## Ways to contribute
 
