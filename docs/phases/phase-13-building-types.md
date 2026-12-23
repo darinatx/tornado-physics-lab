@@ -176,7 +176,7 @@ preliminary gate.
       (user, 2026-12-22)
 - [x] Slice C: BLDG-18, CITY-09 (it needs every type built), and BLDG-09 for its types pass; demo reviewed (the user, 2026-12-22)
 - [ ] Slice D: UTIL-01 to UTIL-05, VEH-01 to VEH-07, DEB-51, REND-36, REND-37, INST-25, SIM-17 and REP-27 pass; demo reviewed. (Built;
-      all pass but two validation checks: VEH-03 on one of its four figures, BL-083, and VEH-05 by 6%, BL-084)
+      all pass but one validation check: VEH-03 on one of its four figures, BL-083)
 - [ ] BLDG-15 passes; every slice within 10% on both bench scenes and within Spec 18's budgets, or
       the cost accepted by the user
 - [ ] Profiling slice done, before/after recorded
@@ -537,15 +537,23 @@ and trees don't stop debris.
 
 | Scene | Before (`3307aba`) | Now | |
 |---|---|---|---|
-| Mixed town, EF4 bench pass, 3 track positions | 8.74 | 9.17 | +4.9% |
-| – its heavy engine (budget 4) | 3.97 | **4.24** | +7%, **6% over budget** (VEH-05, BL-084) |
+| Mixed town, EF4 bench pass | 8.78 | 8.74 | 0% |
+| – its heavy engine (budget 4) | 4.00 | 3.82 | −4%, inside its budget (VEH-05) |
 | – bodies in the engine | 922 | 1,061 | +15% |
 | Houses-only `ef4-town` (`bench:ab`, 2 runs) | 7.08 | 6.60 | −7% |
 | – its heavy engine | 2.87 | 2.42 | −16% |
 | `detail-core` | 17.79 | 17.06 | −4% |
 
-Every scene is inside the 10% limit. The mixed town's heavy engine is over its budget, which only the user can accept (rule 9). `ef4-town`'s sim part
+The mixed town was first +4.9% (three track positions: 8.74 to 9.17) with the heavy engine 6% over its budget (4.24 ms), and the user asked for
+that to be cut (BL-084). One pass's input to the engine was recorded and replayed through the old and new engine, about 15 s a run, with a fingerprint of every pose.
+Giving its records one layout took 11% off it with the fingerprint unchanged, so nothing was revalidated; the two houses-only rows are from before that. `ef4-town`'s sim part
 (4.17 of 4 ms) and the detail zone (11.77 of 4) were over before the slice and are a little lower now. Both scenes' results changed with DEB-51.
 
 **For slice P.** BLDG-15 asks for the mixed town within 10% of the houses-only town. In the EF4 bench pass it is far from that: +23% before
-this slice (8.74 against 7.08) and +39% now (9.17 against 6.60, which itself got faster). Slice C's +4.8% was an 8 s window over downtown.
+this slice (8.74 against 7.08) and about +35% now (8.74 against 6.60, which itself got faster; its engine shares the last cut, so somewhat more).
+Slice C's +4.8% was an 8 s window over downtown. Leads from the heavy engine's cut:
+- The debris field's and the damage model's records may have the same many layouts; nobody has looked. Such a fix changes no result.
+- Rapier's own timers, per heavy step of 7 ms: finding pairs 0.9, contact geometry 1.1, full CCD's sweeps 0.95, solving 0.5. At typed buildings, where
+  `holdCenter` checks each body's center anyway, full CCD only above 15 m/s saved another 6% with contacts as deep as before; it was left out because
+  results change with it and would need validating again.
+- No gain: fewer solver iterations (3%), dropping unused buildings sooner, looking for nearby buildings every other step (1%).

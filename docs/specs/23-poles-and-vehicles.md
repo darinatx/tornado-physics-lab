@@ -209,10 +209,10 @@ What stands costs next to nothing; what moves costs what Spec 04's heavy bodies 
   Parked neighbors are solid only in the way of something, at its height, and sleep, which Rapier skips.
 - **Drawing:** instanced meshes, one per type, about 150 triangles a car; poles and wires two meshes.
 
-**Where it stands (2026-12-22):** in Spec 18's EF4 pass over the mixed town the whole step takes 4.9% longer
-than before poles and vehicles, and the heavy engine 4.24 ms against its budget of 4 (3.97 before). So VEH-05
-**fails by 6%** (BL-084): some 75 vehicles on the move at a time, and more debris with them. The
-phase doc's slice D notes have the figures.
+**Where it stands (2026-12-23):** in Spec 18's EF4 pass over the mixed town the heavy engine takes 3.82 ms against its
+budget of 4, with some 75 vehicles on the move at a time, and the whole step as long as before poles and vehicles.
+It was 4.30 until its records were given one layout (Spec 18 decision 9, BL-084). The phase doc's slice D
+notes have the figures.
 
 ## Interface
 

@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.6) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
+Status: Approved (v1.7) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
 only, an EF4 town pass and the 12-house detail-zone core passage; adding one needs the user's OK.
 
 ## Purpose
@@ -201,8 +201,15 @@ Made by Claude (CLAUDE.md rule 1).
    loads it with that bookkeeping off. Same results; the only objects left live are the world's own, which
    `free` frees.
 
+9. **One layout per record (v1.7).** The heavy engine's body records, and its stand-ins for the sim's pieces, are made with
+   every field in place. Fields added as things happened gave them dozens of layouts, and each access in the step
+   had to look its field up. That, one read saved per box and lengths that are only compared taken without `Math.hypot`'s overflow
+   guard: 11% off the heavy step, the same results to the last bit (every pose of 1,620 recorded steps of the
+   mixed town's EF4 pass).
+
 ## Changelog
 
+- v1.7 (2026-12-23, Phase 13 slice D): the heavy engine's records have one layout (decision 9). Scenes and budgets unchanged. Approved.
 - v1.6 (2026-12-22, Phase 13 slice D): Rapier loaded without finalizers (decision 8). Scenes and budgets unchanged. Approved.
 - v1.5 (2026-12-18, Phase 12): the scenes run with the storm's ground winds and lofting on, straight tracks kept; both scenes' tornadoes are multi-vortex, so the scenes measure its cost.
 

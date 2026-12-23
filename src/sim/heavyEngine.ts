@@ -14,7 +14,7 @@ import { TerrainCache } from "../core/terrain/roughness";
 import { SurfaceCache } from "../core/storm/surface";
 import type { TerrainMsg } from "../core/terrain/roughness";
 import { CITY } from "./city";
-import { HeavyDebris } from "./heavyDebris";
+import { enginePiece, HeavyDebris } from "./heavyDebris";
 import type { TownHit } from "./structureWorld";
 import type { BlockBuilding } from "../core/blocks/types";
 import { applyBlockState, blockCopies } from "./blockColliders";
@@ -201,7 +201,7 @@ const NOBODY = { id: -1, x: 0, z: 0 } as Building;
 /** The engine's stand-in for a sim piece: what the heavy-debris world reads and writes. */
 function stub(t: HeavyTake): Piece {
   const def = { label: t.label, dims: t.dims, mass: t.mass, ...(t.bulky ? { bulky: true } : {}) } as unknown as DebrisKindDef;
-  return {
+  return enginePiece({
     id: t.key,
     kind: "wallPanel",
     def,
@@ -225,5 +225,5 @@ function stub(t: HeavyTake): Piece {
     liftRoll: 0,
     gust: { x: 0, y: 0, z: 0 },
     rigid: true,
-  };
+  });
 }
