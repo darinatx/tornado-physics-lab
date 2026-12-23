@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.9) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
+Status: Approved (v1.10) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
 only, an EF4 town pass and the 12-house detail-zone core passage; adding one needs the user's OK.
 
 ## Purpose
@@ -90,6 +90,37 @@ the comparison above with the base in place of the baseline, plus the load avera
 run's start; when it passed a quarter of the cores the report warns that small changes are
 noise. This is the measure of a slice's cost (CLAUDE.md, Phase loop, Build).
 
+### Taking turns (v1.10)
+
+Several sessions, each in its own worktree, work on one machine. `npm run queue` keeps their heavy runs in line, first come,
+first served: two at once at most, and a timed one alone, so that its times can be trusted.
+
+```
+npm run queue -- --label "BL-053 LAB-10" -- npx vitest run tests/validation/structure-lab.test.ts -t LAB-10
+npm run queue -- --timed --label "BL-053 bench" -- npm run bench:ab -- origin/main
+npm run queue -- status      # who is running, who is waiting
+npm run queue -- log         # the last 30 runs
+```
+
+- **What goes through it:** every `bench*`, `verify`, `verify:fast`, `test`, `test:fast`, anything in `tests/validation`, the storm,
+  lab and detail-zone scripts, and anything else over about 30 s of a full core. Not the typecheck, `trace` or one or two
+  small unit test files; and not the dev server, which would hold the turn until it's closed.
+- **Two untimed runs go at once.** Two full test suites (`verify`, `verify:fast`, `test`, `test:fast`) don't: each takes every
+  core, and side by side they time out. The queue sees that from the command. Nobody is overtaken: whoever is first in
+  line and can't start yet holds up the rest, so a timed run always gets its turn.
+- **`--timed`** is for every `bench*` and any test with a limit in ms or in speed. It runs alone. Once it's its turn it waits, 3 minutes at
+  most, until the processor is at least 75% idle (the A/B run's busy-machine limit, a quarter of the cores). If that
+  doesn't happen it runs anyway and says NOT QUIET: its times then prove nothing. (Idle time is read on macOS only;
+  elsewhere it says it wasn't checked.)
+- **A turn may hold several untimed runs side by side** (`-- bash -c 'a & b & wait'`), three at most: with two turns at once that
+  is six, on the reference machine's ten cores. Keep it under about 10 minutes where the work can be split, so that others get in between.
+- **The command's output and exit code pass through.** A run started from inside a turn goes straight ahead.
+- **Nothing has to be cleaned up.** A turn is a lock the operating system holds for the process, so a waiter or a run that
+  crashes or is stopped gives up its place by itself. If only the wrapper is killed, the turn lasts until what it started ends.
+- The line is kept in the repo's shared git folder, so all worktrees of one clone share it.
+
+It can't stop a session that doesn't use it (CLAUDE.md rule 10 asks for it), and it doesn't see a storm open in the browser.
+
 ### Budgets
 
 Each scene's spend is checked against a budget per thread it runs on in the app, in ms per
@@ -130,6 +161,7 @@ function budgetUse(r: BenchReport): BudgetUse[];                 // per scene an
 
 // scripts/bench.ts     →  npm run bench [-- --save] [--runs N] [--scene id]
 // scripts/bench-ab.ts  →  npm run bench:ab [-- ref] [--runs N] [--scene id]
+// scripts/queue.py     →  npm run queue -- [--timed] --label <text> -- <command> | status | log
 ```
 
 ## Parameters
@@ -142,6 +174,8 @@ function budgetUse(r: BenchReport): BudgetUse[];                 // per scene an
 | flag threshold | % / ms per step | 10 / 0.05 | CLAUDE.md rule 9; noise floor |
 | A/B runs | – | 3 | interleaved, alternating order |
 | busy-machine warning | load average | > cores / 4 | |
+| quiet machine (`--timed`) | % idle / s | 75 / 180 | at least this idle, waited for at most this long |
+| untimed runs at once | – | 2 | see Taking turns |
 | budgets (sim / heavy / detail) | ms per step | 4 / 4 / 4 | reference machine; see Budgets |
 | main thread (browser) | ms per frame | 3 | applying frames and drawing's share; see Budgets |
 
@@ -168,6 +202,9 @@ function budgetUse(r: BenchReport): BudgetUse[];                 // per scene an
   and compares them like a baseline.
 - **BENCH-08** *(v1.8)*: The messages one pass sends to the heavy engine, recorded once, give the same poses and hits
   each time they are played through it, with one fingerprint for them all; it differs when the messages do.
+- **BENCH-09** *(v1.10)*: Runs that go through the queue start in the order they joined, two at once at most; a timed run overlaps
+  no other, and two full test suites never overlap; a run's output and exit code pass through; a waiter that is killed doesn't hold up the ones behind it, and a run that is stopped takes what it started
+  with it and frees the turn.
 
 *(v1.5, Phase 12)* The two scenes are unchanged (the user fixed them). They keep their straight,
 fixed-start passes (Spec 08, SIM-16) and run with the storm's ground winds and debris lofting on,
@@ -228,8 +265,17 @@ Made by Claude (CLAUDE.md rule 1).
 
     Rejecting early is only safe when it can't lose a contact, so the test errs toward clipping by a small margin.
 
+11. **A lock, not a coordinator (v1.10).** A session that hands out turns has to be awake, and can miss a crash. A file lock is held by
+    the operating system, which frees it when the process ends. Node has no file locks, so the script is Python 3 (standard
+    library only), which macOS's developer tools and CI's Linux both have. Nothing else in the project needs it.
+
+12. **Two at once, not one (v1.10, the user).** One at a time left two thirds of the processor idle during a whole storm (one core
+    each for its two copies) with nine runs in line. Two full suites together did fail: at a load of 40 one test file lost
+    contact with the test runner.
+
 ## Changelog
 
+- v1.10 (2026-12-23): `npm run queue` (BENCH-09): heavy runs of all sessions take turns, at the user's request. Scenes and budgets unchanged. Approved.
 - v1.9 (2026-12-23, Phase 13 slice P): cheaper hit tests, debris records and lookups, same results (decision 10). Scenes and budgets unchanged. Approved.
 - v1.8 (2026-12-23, Phase 13): `bench:heavy` (BENCH-08), at the user's request to time the code on recorded input. Scenes and budgets unchanged. Approved.
 - v1.7 (2026-12-23, Phase 13 slice D): the heavy engine's records have one layout (decision 9). Scenes and budgets unchanged. Approved.
