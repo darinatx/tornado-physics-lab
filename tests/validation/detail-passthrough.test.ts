@@ -13,9 +13,8 @@ describe("validation — detail-zone pieces and the houses around them", () => {
       .filter(([k]) => k.startsWith("member:") && !k.endsWith("below ground"))
       .reduce((a, [, n]) => a + n, 0);
     console.log(`IMP-17: ${members} detail members crossed another house or entered its slab`, s.pieces);
-    console.log("IMP-17, known:", r.alarms.filter(known));
     expect(members).toBe(0);
-    expect(r.alarms.filter((a) => !known(a))).toEqual([]); // SIM-18
+    expect(r.alarms).toEqual([]); // SIM-18
   }, 300000);
 
   test("IMP-17, IMP-31, SIM-18 (validation): nothing goes through a building or into a slab, and nothing impossible happens, in 30 s of an EF4 over each of three detail spots, in both towns", async () => {
@@ -54,9 +53,8 @@ describe("validation — detail-zone pieces and the houses around them", () => {
         .filter(([k]) => k.startsWith("member:") && !k.endsWith("below ground"))
         .reduce((a, [, n]) => a + n, 0);
       console.log(`HSE-12: ${members} level 2 detail members crossed another house or entered its slab`, s.pieces);
-      console.log("HSE-12, known:", r.alarms.filter(known));
       expect(members).toBe(0);
-      expect(r.alarms.filter((a) => !known(a))).toEqual([]); // SIM-18
+      expect(r.alarms).toEqual([]); // SIM-18
     } finally {
       (DETAIL as { level: 1 | 2 }).level = level;
     }
