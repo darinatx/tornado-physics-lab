@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.17) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.18) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -350,6 +350,8 @@ In `src/config/trees.ts`, each with unit and source.
   on it. It passes through no member, wall or slab, and is laid into the settled field when the
   house freezes. A top thrown beyond the house's reach goes back to the heavy world with its
   pose and velocity.
+- **TREE-18** *(v1.18)*: However many trees are hinged in one structure world, each stays on its hinge (within 5 cm) and none
+  moves farther in a step than its speed takes it (within 5 cm), when another joins them too.
 - **TREE-13**: The lab has trees on its lots by the lot rule, seeded like the town's (the same
   seed and layout give the same trees); a setup can turn them off.
 - **TREE-14**: Drawing per tier: each part mesh draws only the trees that have that part (a
@@ -477,7 +479,8 @@ In `src/config/trees.ts`, each with unit and source.
     (a tree at 108 m/s). An impulse joint in a structure world, where the multibody joint blew up
     against a roof section freed under the crown, pressed between it and the rafters (33 kN·s in
     one step threw a 3.6 t tree back upright). Each holds in its world at 0–120 mph (TREE-07,
-    TREE-12); both are the same revolute hinge.
+    TREE-12); both are the same revolute hinge. (Part of what an impulse joint did wrong may have been
+    decision 29's fault. The heavy world keeps its multibody joint: it holds.)
 20. **Simpler shapes on the low tiers, no impostors** (v1.6, cost): measured, the town's trees
     are within noise of the scene pass on this laptop's GPU, and their cost on a phone is their
     vertex count. Drawing only the parts a tree has halves it at every tier with the same
@@ -548,9 +551,21 @@ In `src/config/trees.ts`, each with unit and source.
     the pose it began the step with. Full CCD wasn't used: it cost 8% of the heavy step (decision 15)
     and doesn't stop a body turned by the solver. A hinged tree is left out (its joint holds its foot;
     none crossed in the seeded passes).
+29. **A structure world's hinges are solved one at a time** (v1.18, BL-053). Rapier 0.19.3's SIMD build solves impulse
+    joints four at a time once four of a kind are awake together, and that path leaves out where a body's
+    center of mass lies from its origin. A tree's origin is its foot, so the step the fourth hinged tree woke, all four were set
+    back along their stems by that distance, 6 to 12 m, with no speed to show for it, and pulled back through the
+    houses in the next steps (hits of up to 35,113 m/s). Four hinged boxes on bare ground do the same: with their
+    centers 5.5 m from their origins they move 5.5 m, with their origins at their centers they stay. A joint
+    with limits isn't solved that way, so the hinge gets limits of ±180° about its pose at the start, which a tree lying on the
+    ground or a roof never reaches: the same free revolute hinge, solved singly. The other ways cost more: a multibody joint
+    failed here (decision 19), and moving the body's origin to its center of mass would change every pose sent for a tree
+    and still leave the hinge on a path known to be wrong.
 
 ## Changelog
 
+- v1.18 (2026-12-23, BL-053): the hinges of trees on detailed houses are solved one at a time (TREE-18, decision 29). From the
+  fourth tree on they jumped 6 to 12 m through the houses. Approved.
 - v1.17 (2026-12-22, Phase 13 slice D): a tree that falls across a power line loads its two poles (Spec 23,
   UTIL-04). The checks' rate bound moved to `src/core/wind/rateBound.ts`: poles and vehicles use it too. No
   tree falls differently. Approved.
