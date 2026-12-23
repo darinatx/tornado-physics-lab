@@ -175,9 +175,9 @@ preliminary gate.
 - [x] Slice B: BLDG-17, BLDG-19, BLDG-21, CITY-10, and BLDG-09 for its types pass; demo reviewed
       (user, 2026-12-22)
 - [x] Slice C: BLDG-18, CITY-09 (it needs every type built), and BLDG-09 for its types pass; demo reviewed (the user, 2026-12-22)
-- [ ] Slice D: UTIL-01 to UTIL-05, VEH-01 to VEH-11, DEB-51, REND-36, REND-37, INST-25, SIM-17, SIM-18, BENCH-08 and REP-27 pass; demo reviewed (the user, 2026-12-23).
-      (Open until one validation check passes or the user accepts it: VEH-03 on one of its four figures, BL-083. SIM-18 passes since the four
-      fixes, and VEH-05 since slice P, at 3.97 of 4 ms now. The approval covers the demo only)
+- [x] Slice D: UTIL-01 to UTIL-05, VEH-01 to VEH-11, DEB-51, REND-36, REND-37, INST-25, SIM-17, SIM-18, BENCH-08 and REP-27 pass; demo reviewed (the user, 2026-12-23).
+      (All but VEH-03, which fails on one of its four figures: deferred by the user, 2026-12-23, BL-083. SIM-18 passes since the four
+      fixes, and VEH-05 since slice P, at 3.97 of 4 ms now)
 - [ ] BLDG-15 passes; every slice within 10% on both bench scenes and within Spec 18's budgets, or
       the cost accepted by the user. (Measured after the four fixes: BLDG-15 is 1.44 against 1.10, BL-089; over budget are the sim part in the mixed
       town, 4.44 of 4 ms, and the detail zone. The user deferred the mixed town's cost to Phase 14, 2026-12-23; the detail

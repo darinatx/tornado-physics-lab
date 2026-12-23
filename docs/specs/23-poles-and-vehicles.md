@@ -1,6 +1,6 @@
 # Spec 23 — Power Poles and Vehicles
 
-Status: Approved (v1.5) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
+Status: Approved (v1.6) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
 sourced and chosen by Claude (CLAUDE.md rule 1).
 
 ## Purpose
@@ -191,7 +191,7 @@ checked and is left out.)
 78% and 19%. So VEH-03 **fails on one figure of four**: too many cars move beside the worst houses, by the
 second survey too. Before Spec 10 v0.25 and Spec 04 v3.12 (how hard heavy pieces hit, and what is let go) the same storms gave 22% and 76%; over
 four more seeds (3 to 6, some 450 and 300 cars) it was 18% and 71% before and 18% and 73% after, so nothing real changed. About two in three of those that moved were set off by debris, wall
-panels above all, which stay whole here (BL-083). Before v1.3 the figures that moved were 21% and 71%, with it 18% and 74%; with some 150 to 170 vehicles in each group changes
+panels above all, which stay whole here (BL-083, deferred by the user, 2026-12-23: the limit stands and the check fails until it's taken up). Before v1.3 the figures that moved were 21% and 71%, with it 18% and 74%; with some 150 to 170 vehicles in each group changes
 of a few points are within chance. Seeds 3 and 4 were used to choose the friction and its spread, seeds 1 and 2 for the check.
 
 ### Dents and broken windows
@@ -335,6 +335,7 @@ notes have the figures.
 
 ## Changelog
 
+- v1.6 (2026-12-23): the user deferred VEH-03's failing figure (BL-083). No change to the model or the limit. Approved.
 - v1.5 (2026-12-23): a parked vehicle turned in place by a hit has moved (VEH-04): only its middle was looked at, so an SUV turned 8° was still
   shown, and met by the wind, as it had stood, 0.35 m into the car that had turned it. Found by the alarm (SIM-18). VEH-03's figures after
   Spec 10 v0.25 and Spec 04 v3.12. Approved.
