@@ -1346,6 +1346,8 @@ describe("Spec 04 v3.12 — nothing hangs where another heavy piece was", () => 
       // As the one by house #3158 lay after the storm (BL-096): a face on the slab, its middle past the slab's edge.
       const past = unit(0, ez + 0.05, IMPACT.slabTop, [-0.603, -0.663, -0.305, -0.321]);
       const juts = unit(4, ez - 0.05, IMPACT.slabTop, [0, 0, 0, 1]);
+      // As that one broke loose: foot on the lawn, its side in the slab, which it is lifted out of in its first step.
+      const lifted = unit(2, ez - 0.2, 0, [0.177, 0.095, 0.64, 0.741]);
       const onSlab = unit(ex + 0.05, 0, IMPACT.slabTop, turn(30, "z"));
       const onLawn = unit(-20, 0, 0, turn(30, "z"));
       // Foot on the lawn, its side against the slab's top edge.
@@ -1353,17 +1355,18 @@ describe("Spec 04 v3.12 — nothing hangs where another heavy piece was", () => 
       const lean = unit(0, 0, 0, turn(-20, "x"));
       lean.pos.x = -4;
       lean.pos.z = ez + (0.37 + (IMPACT.slabTop - lean.pos.y) * Math.sin(a)) / Math.cos(a);
-      const all = [past, juts, onSlab, onLawn, lean];
+      const all = [past, juts, lifted, onSlab, onLawn, lean];
       for (const p of all) h.take(p, NOBODY, 0);
       run(h, air(0), DT * 2);
-      expect([past, onSlab, onLawn].map((p) => p.rigid)).toEqual([true, true, true]);
+      expect([past, lifted, onSlab, onLawn].map((p) => p.rigid)).toEqual([true, true, true, true]);
       run(h, air(0), 5, DT * 2);
       expect(h.count).toBe(0);
-      for (const p of [past, onSlab, onLawn]) {
+      for (const p of [past, lifted, onSlab, onLawn]) {
         const floor = overSlab(house, p.pos) ? IMPACT.slabTop : 0;
         expect(Math.abs(low(p) - floor), `${p.pos.x}, ${p.pos.z}`).toBeLessThan(0.05);
       }
       expect(face(onLawn)).toBeGreaterThan(HEAVY.flatUp);
+      expect(face(lifted)).toBeGreaterThan(HEAVY.flatUp);
       expect(face(lean)).toBeLessThan(HEAVY.flatUp);
       expect(low(juts)).toBeCloseTo(IMPACT.slabTop, 2);
       h.dispose();
