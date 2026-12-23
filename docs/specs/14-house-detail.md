@@ -1,6 +1,6 @@
 # Spec 14 — House Detail Level 2 (More Components and Contents)
 
-Status: Approved (v1.7) — Phase 11 slices A (components) and B (contents). Scope agreed with the
+Status: Approved (v1.8) — Phase 11 slices A (components) and B (contents). Scope agreed with the
 user 2026-12-10 (the drafted list, no extra yard items; low quality tiers draw simpler shapes
 with the same physics). Technical values sourced below (CLAUDE.md rule 1).
 
@@ -230,7 +230,8 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
 ## Simplifications / out of scope
 
 - Contents don't change internal volume or APC, and nothing inside the house channels flow.
-- No basements, second stories or attached decks (Phase 13 building types).
+- No basements, second stories or attached decks. Two-story homes come in Phase 13 without member-level
+  detail (Spec 22).
 - Cars in driveways and garages wait for Phase 13 (vehicles).
 - Water, rain and debris inside the house (soaking, ceiling collapse from water) aren't modeled.
 - Shares with no survey behind them are estimates: truss roofs (70%; industry estimate ~75% of
@@ -306,6 +307,7 @@ All sizes, masses, densities and capacities live in `src/config/structure.ts` (a
 
 ## Changelog
 
+- v1.8 (2026-12-21): two-story homes come in Phase 13 without member-level detail (Spec 22).
 - v1.7 (2026-12-16, HSE-13): level 2's cost measured; the town detail zone stays at level 1
   (decision 15, the user's choice).
 - v1.6 (2026-12-15, BL-048): HSE-09 follows STR-24 onto the EF scale's basis (Spec 09 v0.24).

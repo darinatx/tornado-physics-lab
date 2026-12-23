@@ -1,4 +1,4 @@
-import { LUMBER } from "../config/structure";
+import { DOOR, LUMBER } from "../config/structure";
 /**
  * Component houses (Spec 06 v1.5, REND-08): every wall panel, pane, roof section, rafter,
  * gable, partition, slab, sill plate and anchor bolt is its own instance, shown or hidden
@@ -6,8 +6,8 @@ import { LUMBER } from "../config/structure";
  */
 import * as THREE from "three";
 import { IMPACT } from "../config/impacts";
-import { LAYOUT } from "../config/buildings";
-import { CORE_ROOM, faceTangent, interiorWalls, LOCAL_NORMALS, panelCenter, sectionGeometry, toWorld } from "../core/damage/layout";
+import { LAYOUT, TWO_STORY } from "../config/buildings";
+import { CORE_ROOM, doorPanel, faceTangent, interiorWalls, LOCAL_NORMALS, lowerWall, panelBase, panelCenter, panelHeight, sectionGeometry, townDoorX, toWorld } from "../core/damage/layout";
 import type { Building } from "../core/damage/types";
 
 /** DOD color bands: 1–2 yellow, 3–4 orange, 5–6 red-orange, 7–8 red, 9–10 purple. */
@@ -20,6 +20,8 @@ export const HOUSE_COLORS = {
   glass: 0x6f8fa6,
   brokenGlass: 0x1c2024,
   garageDoor: 0xe6e2da,
+  frontDoor: 0x7a2e2a,
+  backDoor: 0xe6e2da,
   drywall: 0xd9d4c7,
   slab: 0x9a978f,
   sill: 0x8a6a45,
@@ -34,7 +36,7 @@ export interface Inst {
   color: number;
 }
 
-export const MESHES = ["panels", "panes", "garage", "roof", "rafters", "gables", "partitions", "slab", "sills", "bolts"] as const;
+export const MESHES = ["panels", "panes", "garage", "doors", "roof", "rafters", "gables", "partitions", "slab", "sills", "bolts"] as const;
 export type MeshName = (typeof MESHES)[number];
 export type HouseDraw = Record<MeshName, Inst[]>;
 
@@ -48,10 +50,12 @@ export function houseSlots(b: Building): Record<MeshName, number> {
     panels: b.panels.length,
     panes: b.panes.length,
     garage: 1,
+    doors: 2,
     roof: b.sections.length,
     rafters: b.nx * 4,
     gables: 2,
-    partitions: 3,
+    // (And a two-story home's upper floor, Spec 22.)
+    partitions: 3 + (b.floor ? 1 : 0),
     slab: 1,
     sills: b.panels.length,
     bolts: BOLTS,
@@ -68,7 +72,7 @@ const pitchQ = (a: number): Q => [Math.sin(a / 2), 0, 0, Math.cos(a / 2)];
 
 /** Pure: the visible component instances of a house (REND-08). */
 export function houseInstances(b: Building, damageColors: boolean): HouseDraw {
-  const d: HouseDraw = { panels: [], panes: [], garage: [], roof: [], rafters: [], gables: [], partitions: [], slab: [], sills: [], bolts: [] };
+  const d: HouseDraw = { panels: [], panes: [], garage: [], doors: [], roof: [], rafters: [], gables: [], partitions: [], slab: [], sills: [], bolts: [] };
   const tint = damageColors && b.dod > 0 ? DOD_COLORS[b.dod]! : null;
   const H = b.wallHeight;
   const w = (lx: number, ly: number, lz: number, shifted = true): [number, number, number] => {
@@ -85,22 +89,38 @@ export function houseInstances(b: Building, damageColors: boolean): HouseDraw {
   }
   d.slab.push({ p: w(0, 0, 0, false), q: yawQ(b.yaw), s: [b.width + 0.6, SLAB, b.depth + 0.6], color: HOUSE_COLORS.slab });
 
+  const floorUp = !!b.floor && !b.floor.failed;
+  if (floorUp) d.partitions.push({ p: w(0, SLAB + TWO_STORY.storyHeight - TWO_STORY.floorDepth / 2, 0), q: yawQ(b.yaw), s: [b.width + 0.1, TWO_STORY.floorDepth, b.depth + 0.1], color: HOUSE_COLORS.plywood });
   b.panels.forEach((panel, i) => {
     const t = faceTangent(panel.face);
     const n = LOCAL_NORMALS[panel.face]!;
     const q = yawQ(b.yaw + Math.atan2(-t.z, t.x));
     const c = panelCenter(b, panel, 0);
+    const base = SLAB + panelBase(b, panel);
+    // The ground walls are drawn up to the floor above them, over its rim.
+    const tall = panel.ground && floorUp ? TWO_STORY.storyHeight : panelHeight(b, panel);
     if (panel.failed) {
-      if (!swept) d.sills.push({ p: w(c.x, SLAB, c.z, false), q, s: [panel.len, 0.06, 0.15], color: HOUSE_COLORS.sill });
+      if (b.floor && !panel.ground) {
+        // An upper wall's sill goes with its floor.
+        if (floorUp) d.sills.push({ p: w(c.x, base, c.z), q, s: [panel.len, 0.06, 0.15], color: HOUSE_COLORS.sill });
+      } else if (!swept) d.sills.push({ p: w(c.x, SLAB, c.z, false), q, s: [panel.len, 0.06, 0.15], color: HOUSE_COLORS.sill });
       return;
     }
     // Bare sheathing always shows through the damage tint: stripped walls must look stripped.
     const stripped = !!b.siding[i]!.failed;
-    d.panels.push({ p: w(c.x, SLAB + H / 2, c.z), q, s: [panel.len, H, 0.15], color: stripped ? HOUSE_COLORS.sheathing : tint ?? b.wallColor });
+    d.panels.push({ p: w(c.x, base + tall / 2, c.z), q, s: [panel.len, tall, 0.15], color: stripped ? HOUSE_COLORS.sheathing : tint ?? b.wallColor });
     if (panel.isGarage && b.garage && !b.garage.failed) {
       d.garage.push({ p: w(c.x + n.x * 0.09, SLAB + LAYOUT.garageHeight / 2, c.z + n.z * 0.09), q, s: [Math.min(LAYOUT.garageWidth, panel.len * 0.9), LAYOUT.garageHeight, 0.04], color: HOUSE_COLORS.garageDoor });
     }
   });
+  // Front and back doors, where the detailed house has its own; each stands and goes with its wall.
+  for (const face of [3, 1] as const) {
+    const panel = b.panels[doorPanel(b, face)]!;
+    if (panel.failed) continue;
+    const { width, height } = DOOR.exterior;
+    const c = panelCenter(b, panel, 0);
+    d.doors.push({ p: w(townDoorX(b, face), SLAB + height / 2, c.z + LOCAL_NORMALS[face]!.z * 0.09), q: yawQ(b.yaw), s: [width, height, 0.04], color: face === 3 ? HOUSE_COLORS.frontDoor : HOUSE_COLORS.backDoor });
+  }
   for (const pane of b.panes) {
     const panel = b.panels[pane.panel]!;
     if (panel.failed) continue;
@@ -108,7 +128,7 @@ export function houseInstances(b: Building, damageColors: boolean): HouseDraw {
     const n = LOCAL_NORMALS[panel.face]!;
     const c = panelCenter(b, panel, 0);
     d.panes.push({
-      p: w(c.x + n.x * 0.09, SLAB + LAYOUT.paneSill + LAYOUT.paneSize / 2, c.z + n.z * 0.09),
+      p: w(c.x + n.x * 0.09, SLAB + panelBase(b, panel) + LAYOUT.paneSill + LAYOUT.paneSize / 2, c.z + n.z * 0.09),
       q: yawQ(b.yaw + Math.atan2(-t.z, t.x)),
       s: [LAYOUT.paneSize, LAYOUT.paneSize, 0.04],
       color: pane.failed ? HOUSE_COLORS.brokenGlass : HOUSE_COLORS.glass,
@@ -148,17 +168,18 @@ export function houseInstances(b: Building, damageColors: boolean): HouseDraw {
     // The gable sits on its end wall and goes with the end bay.
     if (b.bays[col]!.failed || b.panels.some((p) => p.face === face && p.failed)) continue;
     const x = (face === 0 ? 1 : -1) * (b.width / 2);
-    const stripped = b.panels.some((p, i) => p.face === face && b.siding[i]!.failed);
+    const stripped = b.panels.some((p, i) => p.face === face && !p.ground && b.siding[i]!.failed);
     d.gables.push({ p: w(x, SLAB + H, 0), q: yawQ(b.yaw), s: [0.15, b.roofRise, b.depth], color: stripped ? HOUSE_COLORS.sheathing : tint ?? b.wallColor });
   }
-  // Interior walls where the debris model releases them (Spec 04 v2.4).
+  // Interior walls where the debris model releases them (Spec 04 v2.4), on the slab.
+  const Hi = lowerWall(b);
   b.partitions.forEach((pt, i) => {
     if (pt.failed) return;
     for (const iw of interiorWalls(b, "partition", i))
-      d.partitions.push({ p: w(iw.x, SLAB + H / 2, iw.z), q: yawQ(b.yaw), s: iw.alongX ? [iw.len, H, 0.12] : [0.12, H, iw.len], color: HOUSE_COLORS.drywall });
+      d.partitions.push({ p: w(iw.x, SLAB + Hi / 2, iw.z), q: yawQ(b.yaw), s: iw.alongX ? [iw.len, Hi, 0.12] : [0.12, Hi, iw.len], color: HOUSE_COLORS.drywall });
   });
   // Interior core room (closet/bath): a small solid box near the center.
-  if (!b.coreRoom.failed) d.partitions.push({ p: w(CORE_ROOM.x(b), SLAB + H / 2, CORE_ROOM.z(b)), q: yawQ(b.yaw), s: [CORE_ROOM.sx, H, CORE_ROOM.sz], color: HOUSE_COLORS.drywall });
+  if (!b.coreRoom.failed) d.partitions.push({ p: w(CORE_ROOM.x(b), SLAB + Hi / 2, CORE_ROOM.z(b)), q: yawQ(b.yaw), s: [CORE_ROOM.sx, Hi, CORE_ROOM.sz], color: HOUSE_COLORS.drywall });
   if (swept) {
     for (let i = 0; i < BOLTS; i++) {
       const a = (i / BOLTS) * Math.PI * 2;
@@ -193,7 +214,7 @@ export function createHouseLayer(): HouseLayer {
   const group = new THREE.Group();
   const box = new THREE.BoxGeometry(1, 1, 1);
   const geoms: Record<MeshName, THREE.BufferGeometry> = {
-    panels: box, panes: box, garage: box, roof: box, rafters: box,
+    panels: box, panes: box, garage: box, doors: box, roof: box, rafters: box,
     gables: gableGeometry(), partitions: box,
     slab: new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
     sills: box, bolts: box,

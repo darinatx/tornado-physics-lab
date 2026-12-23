@@ -1,6 +1,6 @@
 # Spec 13 — Structure Lab (v2)
 
-Status: Approved (v1.2) — scope approved by the user 2026-11-25. Supersedes Spec 09's
+Status: Approved (v1.5) — scope approved by the user 2026-11-25. Supersedes Spec 09's
 "Structure lab (slice A)" section.
 
 ## Purpose
@@ -42,6 +42,14 @@ renderer, camera and inspector**. So whatever the lab shows is what the town doe
 - **Construction mix:** how many of the block's houses are weak, standard and strong (Spec 03
   classes), together 1–12; the grid fills in that order (weak first). Each house's capacities
   are its class's, its own draw from the lab seed as before.
+- **Typed building** *(v1.3, setup option, default none)*: one building of a Spec 22 type (strip
+  mall, big-box store, warehouse, metal building, and since v1.4 a mobile home, apartments, the elementary
+  school or a church, each with all its blocks) stands beside the block, in the same wind and
+  debris. It is on the block's north side, its front facing the houses and 12 m from their lots, on
+  a paved lot; its size and draws come from the lab seed alone, so adding it changes no house's
+  spec or draws. Neighbors that would stand on its
+  lot, and trees whose crowns would reach its walls, are left out. It breaks by parts
+  (Spec 22), has no member view, and the launcher aims at lab houses only.
 - **Block model** (setup option): detailed (default) or component. A component block compares
   the two models in the same lab, and is what LAB-14 replays onto.
 - **Donors:** Spec 12's stripped donor houses, which exist only as sources for launched detailed
@@ -261,6 +269,7 @@ interface LabSetup {
   model?: "detail" | "component";       // block model, default detail
   specs?: Partial<HouseSpec>[];         // per-house overrides (tests)
   dispersion?: boolean;                 // default true
+  building?: BuildingKind;              // a typed building (Spec 22) beside the block, default none (v1.3)
 }
 type LabWind =
   | { kind: "steady"; keys: WindKey[] }                 // Spec 12 schedule
@@ -346,6 +355,11 @@ worker backends, as `src/main.ts` uses them.
 - **LAB-21**: Start view and trees: the start view's line from the camera to the block center
   passes through no standing tree's crown or stem; with no tree in the way it is the plain
   framing.
+- **LAB-22** *(v1.3)*: Typed building: with the option set, one building of that type stands north of
+  the block, front toward it and 12 m from the lots, overlapping no house or tree; the lab houses'
+  specs and draws are the same as without it. Both engines have it from the first step. The mature
+  pass starts where its roof is calm too (LAB-05). In a wind that breaks it, no debris passes
+  through it or a house, and the same setup gives the same damage.
 - **LAB-08**: Launcher: a reference missile aimed at a pane hits that pane, in still air and in
   steady wind (its impact is in the record with the missile's mass, and its normal speed within
   5% of the standard's: the 10 m path arcs a few degrees). Missile presets match their standards' mass
@@ -377,13 +391,18 @@ worker backends, as `src/main.ts` uses them.
 
 - The neighborhood ring is component-model only. More detailed houses means more lab houses.
 - One physics group for the block, even when it spans what in town would be two street rows.
-- No saved runs or replay in the app beyond the record export (Phase 17).
+- No saved runs or replay in the app beyond the record export (Phase 20).
 - A recorded detailed member replays without spin.
 - Replay is exact only for each piece's first hit, and only with dispersion off (see Debris
   replay).
 
 ## Changelog
 
+- v1.5 (2026-12-23, Phase 13 slice E): the interface shows the building beside the block, there since v1.3. No change to the lab. Approved.
+- v1.4 (2026-12-22, Phase 13 slice B): slice B's types in the building list; a school or church stands with all
+  its blocks, 12 m from the lots at its nearest (LAB-22). Approved.
+- v1.3 (2026-12-21, Phase 13 slice A): a typed building beside the block (LAB-22), to watch one of
+  Spec 22's types up close. Approved.
 - v1.2 (2026-12-14, Phase 11 slice C part 2b): the start view clears the lots' trees (LAB-21).
 - v1.1 (2026-11-26, BL-029): the mature pass's calm threshold 50 → 40 mph roof wind. Spec 03
   v2.5 calibrates houses on the EF scale's 10 m open basis, so component siding is weaker in

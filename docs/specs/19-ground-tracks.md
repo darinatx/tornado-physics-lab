@@ -1,6 +1,6 @@
 # Spec 19 — Ground Damage Tracks
 
-Status: Approved (v1.6) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer); v1.4 Phase 12 (the track's edge at the weakest plants' threshold, the storm's wind in its reach); v1.6 Phase 12's final gate (scour calibrated with suction vortices, BL-063 and BL-064; v1.5 is Phase 13's). Requested by the user 2026-11-26 (designed in another
+Status: Approved (v1.6) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer); v1.4 Phase 12 (the track's edge at the weakest plants' threshold, the storm's wind in its reach); v1.5 Phase 13 slice A (no scour on pavement); v1.6 Phase 12's final gate (scour calibrated with suction vortices, BL-063 and BL-064). Requested by the user 2026-11-26 (designed in another
 session). Technical choices are made below (CLAUDE.md rule 1). Extends Spec 17: the track is
 part of the ground cover and feeds the roughness field.
 
@@ -75,6 +75,7 @@ Per cell:
    holds a cell above u_s for longer, so it scours more than a fast one of the same peak.
    *(v1.6)* u_s is where the wind starts to take soil and torn plants, well below the wind that
    leaves a scour a surveyor would see: that takes a dose of D₁ or more (Parameters).
+   Pavement (paved lots, streets, driveways) has no soil to lose: its dose stays 0 *(v1.5)*.
 3. **Marks.** Debris gouges and drag streaks, taken from the debris events (Spec 04): a light
    piece landing on open ground (not a slab) faster than 5 m/s darkens the cells under its
    footprint, more for more momentum (log of mass × speed, at most 60 of 255 per landing); each
@@ -97,6 +98,7 @@ From peak wind (lodging, by the cell's cover) and dose (scouring):
 | both | **thinned** | D ≥ D₁ | 0.005 |
 | both | **stripped** (vegetation gone, some soil) | D ≥ D₂ | 0.002 |
 | both | **bare soil** (scoured) | D ≥ D₃ | 0.001 |
+| pavement | standing | always | 0.001 (cover) |
 
 Each cell has its own **strength**: its plants' thresholds (lodging, snapping, pushed over)
 and its soil's dose thresholds are each scaled by 1 ± 20%, fixed by the cell's position (a
@@ -137,7 +139,9 @@ per cell, not the states, so transitions follow each cell's own strength:
   dry surface and bares the darker, moister soil under it. So the extra scour of a suction
   vortex's pass draws its loop darker across a scoured path, where v1.1 drew the whole path the
   same brown once it was stripped;
-- **marks:** darken toward dark soil, at most 55%.
+- **marks:** darken toward dark soil, at most 55%;
+- **pavement** *(v1.5)*: none of the first three, whatever the cells beside it hold; marks show as
+  scuffs at a quarter of their strength on soil, since light pieces scrape concrete but don't gouge it.
 
 **Peak-wind layer** *(v1.3)*: a display toggle (Spec 07, off by default) colours each track cell
 by its stored peak 2 m wind, the way a damage survey maps the swath: a fixed scale from 20 to
@@ -260,8 +264,13 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
   over farmland with the storm's wind, ground that never comes within 3·R_max and whose 2 m wind
   passes u_s takes a dose within 25% of that wind's own integral; pavement there takes none.
 
+- **TERR-30** *(v1.5)*: Pavement neither lodges nor scours: under a violent core its cells keep dose 0,
+  the standing state and the cover's z₀, and are drawn without flattening or soil, while grass beside
+  them scours; their peak wind is still recorded and drawn in the peak-wind layer.
+
 ## Simplifications / out of scope
 
+- Pavement never comes up. The most violent tornadoes are reported to have peeled asphalt off roads.
 - Scour thresholds calibrated to case reports, not measured (see Parameters).
 - *(v1.6)* Just over the onset, forward speed is a large share of the wind, so a storm whose core
   barely passes it gains little from moving slower (the EF3's mean dose is the same at half
@@ -370,12 +379,19 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
     Compute: the track costs 0.164 ms per step against 0.159 on the EF4 town scene, 1.7–1.8% of
     the step (TERR-24), and the step as a whole is no slower.
 
+11. **No dose on pavement (v1.5).** Found by the user: paved lots turned to soil under the core. The
+    state and the roughness were right (pavement always stood), but the cells still summed a dose and
+    the drawing paints soil from the dose. The dose is soil removed, so pavement has none.
+
 ## Changelog
 
 - v1.6 (2026-12-21, Phase 12's final gate, BL-063 and BL-064): scour onset 50 → 40 m/s at 2 m and
   dose thresholds 0.5 / 1.5 / 8 → 6 / 16 / 50 s, calibrated with suction vortices, so a slower
   storm scours more (TERR-19 restated, decision 10); the far zone adds dose (TERR-31); soil drawn
   from 80% of the thinning dose (was 25%); TERR-23's loop at its new doses. Approved.
+
+- v1.5 (2026-12-21, Phase 13 slice A): pavement neither lodges nor scours in the drawing either
+  (TERR-30, decision 11). Approved.
 
 - v1.4 (2026-12-20, Phase 12): the track's edge at the weakest plants' threshold (crop lodging
   × 0.8, not crop lodging), and the active radius's bound includes the storm's wind (TERR-28,

@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.34) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.42) — Phases 1–4, 9, 10, 12, 13
 
 ## Purpose
 
@@ -130,8 +130,8 @@ Phase 1 scope:
 - **Storm environment:** a cloud deck at the cloud base, visible from below; a lowered wall
   cloud around the tornado; overcast storm lighting and fog; the ground drawn by its cover
   (Spec 17): farmland patchwork in open country, mowed lawn laid out as the town's lots over
-  the neighborhood, concrete for urban areas, blended at the edges, with no roads or section
-  lines; one ground material with the roughness layer tinted in, and the ground damage tracks
+  the neighborhood, concrete for urban areas, blended at the edges, with no section lines, and the
+  mixed town's streets, curbs and driveways (REND-35); one ground material with the roughness layer tinted in, and the ground damage tracks
   (Spec 19: lodged rows streaked along their direction, scoured cells shading to soil, debris
   marks) read from a tile atlas.
   Lighting favors readability over a realistically dark storm, and a Brightness control
@@ -237,7 +237,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 - **REND-08**: `houseInstances(b, damageColors)` shows exactly the standing components:
   failed panels, panes, sections and bays are hidden; a section shows plywood color once its
   covering is gone; rafters show only where the deck is gone and the bay stands; sill plates
-  show once all walls are down; bolts only on a swept slab; shifted houses are offset; DOD
+  show once all walls are down; bolts only on a swept slab; shifted houses are offset; a front and a back door show while
+  the wall they are in stands, clear of its window, where the detailed house has its own *(v1.41)*; DOD
   color tints apply only in damage-color mode.
 - **REND-07**: Tracers are deterministic for a given seed and update sequence, and every live
   tracer stays above the ground, below 0.8·H, and within max(4·R_max, 1.5 × the dust radius)
@@ -328,6 +329,24 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   front or the enlargement changes. What shows is the same as drawing the field in one go. Paper
   and insulation coming to rest are appended like any other piece (the field's version is
   unchanged).
+- **REND-34** *(v1.35)*: Typed buildings (Spec 22) are drawn from their state alone, in one draw
+  call a shape *(v1.39: boxes, a gable's end wedges and spires; three)*: a wall bay, pane, door, parapet, sign band, walkway, rooftop unit, roof cell, wall between
+  shops, frame or column *(v1.37)* shows exactly while it stands. A bay's opening is a real one (a broken storefront
+  can be seen into), and a roof cell without its deck shows the joists. Each story, gable end, brick veneer bay, porch, skirting bay
+  and pier shows the same way; a mobile home that has rolled and a spire that fell are drawn where their body
+  is, with the damage they left with *(v1.39)*. The dry-laid piers a home rolled off are down to their bottom
+  course (0.2 m) *(v1.40)*. A framed building's columns, floors and roof beams show wherever its façade or roof is
+  gone: they never go *(v1.41)*. Damage color is that of the
+  house DOD with the nearest wind (BLDG-20).
+- **REND-35** *(v1.36)*: The mixed town's streets, gutters, curbs, driveways, lot entrances and park walks *(v1.41)* (Spec 05)
+  are drawn in the ground's own material, from the same data the sim's cover uses: what is drawn at a
+  point is what `surfaceAt` gives there. Edges are sharp at any distance (worked out per pixel, not
+  read from the 6 m cover mask) and average out where a street is thinner than a pixel. Debris marks
+  and the peak-wind layer show on them; flattened grass and bare soil don't. That town's paved lots are
+  drawn from their own edges too, not blended over 5 m like the other covers, and so are the green pockets in downtown's plots *(v1.41)* and the parking
+  stalls' lines on them *(v1.38)*: white paint, worn, where `onStallLine` says, fading to its share of
+  the pixel from afar. The lots are darker than other pavement and lighter than the streets, so the
+  lines read *(v1.38; the user)*. No surface, draw call or shader is added; a cover without streets skips the work.
 - **REND-27** *(v1.26)*: The debris column's top is 0.12·R_max + (meet − 0.12·R_max)·strength,
   meet = min(max(tip + 80 m, R_max), 0.9·base): 0.12·R_max with no dust, rising with the
   strength, meet at full strength. Each suction vortex's dust whirl stands no higher than that
@@ -371,6 +390,12 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   ground wind u at 3 m around the core (v1.26: the vortex's own, without translation or storm
   wind, so neither changes it): none for a tornado whose ground wind stays under u_t, more for
   a stronger one; both views take it from the same function.
+- **REND-36** *(v1.42)*: Vehicles (Spec 23) are instanced, one mesh a kind within its real size: about 150 triangles near
+  the camera and a simpler shape (50 at most) from afar, each at its own pose and in its own color. A
+  garaged one is drawn where it stands.
+- **REND-37** *(v1.42)*: Poles and wires (Spec 23) are drawn from their state alone, two meshes: a standing pole at its
+  lean, a broken arm hanging, a broken pole over its fall and then flat with its arm. Every wire hangs
+  between poles that hold it, or from one down to the ground, or lies there.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -579,6 +604,23 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.42 (2026-12-22, Phase 13 slice D): power poles, wires and vehicles (REND-36, REND-37). Approved.
+- v1.41 (2026-12-22, Phase 13 slice C): framed buildings (REND-34): columns, one slab a story, roof beams, curtain walls, inside
+  walls; parapets on the top story only. No new draw call. The park's walks in the ground material (REND-35): no texel read, one
+  short branch per ground pixel in the town. Approved.
+- v1.40 (2026-12-22, Phase 13 slice B): the piers of a home that rolled are knocked down (REND-34); they stood up
+  through a floor that came down on its own site. No cost. Approved.
+- v1.39 (2026-12-22, Phase 13 slice B): stories, gables, spires, veneer and mobile homes (REND-34); a paved
+  court, lane or lot on part of a block, drawn from its own edges like the paved zones (REND-35; Spec 05 v1.6).
+  Cost: two more draw calls; no added texel reads outside those blocks. Approved.
+- v1.38 (2026-12-21, Phase 13 slice A): parking stalls painted on the paved lots (REND-35; Spec 05 v1.4),
+  the lots darker, and the pavement's round stains gone (both the user's requests).
+  Cost: one texel read per paved-lot pixel, two where there are stalls. Approved.
+- v1.37 (2026-12-21, Phase 13 slice A): the columns under big-box and warehouse roofs (REND-34;
+  Spec 22 v1.3), so a roof open to view shows what holds it up. Approved.
+- v1.36 (2026-12-21, Phase 13 slice A): streets, curbs and driveways in the ground material (REND-35).
+  Cost: two texel reads and one short branch per ground pixel inside the town. Approved.
+- v1.35 (2026-12-21, Phase 13 slice A): typed buildings (REND-34). Approved.
 - v1.34 (2026-12-21, Phase 12 slice P): the debris field drawn incrementally (REND-33,
   decision 18), since a full rewrite for every paper or insulation tracer that came to rest, and
   for every sweep, stalled the page. Approved.

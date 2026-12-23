@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.27) — Phases 1–4, 9, 10, 12
+Status: Approved (v1.30) — Phases 1–4, 9, 10, 12, 13
 
 ## Purpose
 
@@ -238,6 +238,17 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 - **INST-22** *(v1.22)*: The probe shows the suction vortices' number and orbit period when they
   are on (none otherwise), and the storm's wind at the point with its kind (inflow, forward-flank
   outflow, rear-flank downdraft (RFD), spelled out), matching Spec 11's surface field (±0.1 m/s).
+- **INST-23** *(v1.28)*: Hovering or pinning a typed building (Spec 22), on its walls or roof too,
+  shows its kind, damage indicator, DOD and survey estimate from that indicator's own table, and what
+  failed in order: each kind of part, how many of how many, the wind at the first, and whether wind,
+  debris or a falling support did it. The tally counts all buildings, other types at their
+  DI 2-equivalent DOD. The **Town** control switches between the mixed town and houses only (CITY-08).
+- **INST-24** *(v1.29)*: Every preset, on the storm's track, starts outside the town (its 2.6 km square)
+  at every Direction setting; at the default Direction the EF0–EF2 presets are at full strength before
+  their centre enters it.
+- **INST-25** *(v1.30)*: Clicking a pole or a vehicle (Spec 23) shows its card: what it is; a pole's damage on DI 24 and
+  what broke it (wind, a falling neighbor, a tree, debris); whether a vehicle stands, slid, tipped or
+  flew, how far it went, and what set it off, with the wind there.
 
 ## Simplifications / out of scope
 
@@ -294,9 +305,22 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
    Its swirl makes it barely multi-vortex (m 0.08, N = 2; Spec 01 WIND-28), as the model gives
    for its size. Forward speed 14 m/s, updraft 32 m/s, cloud base 450 m (the storm's when on),
    50 s to form, 200 s mature, 80 s to rope out. The wedge stays the default.
+7. **Weak presets last long enough to cross the town (v1.29, the user's request, 2026-12-22):** every
+   path is centred on the town (Spec 11), so a short life put the EF0–EF2 starts inside it, and they
+   could miss the mobile home park and everything else south of the start. Only their full-strength time
+   changed: EF0 60 → 420 s, EF1 90 → 310 s, EF2 120 → 240 s: the least (rounded up to 10 s) that starts
+   them outside the 2.6 km square at every Direction and, at the default one, brings them to the town's
+   edge at full strength. Moving the start instead would have had an EF0 die on the outskirts. The cost
+   to realism: an EF0 now lives 8 minutes over 3.8 km, longer than most; its winds, width and speed are
+   unchanged, so what it does to a building is too. EF3 and up already started outside.
 
 ## Changelog
 
+- v1.30 (2026-12-22, Phase 13 slice D): cards for power poles and vehicles (INST-25). Approved.
+- v1.29 (2026-12-22, Phase 13): the EF0–EF2 presets stay at full strength longer, so every preset
+  starts outside the town (INST-24, decision 7; the user's request). Approved.
+- v1.28 (2026-12-21, Phase 13 slice A): the inspector and tally cover typed buildings; the Town
+  control (INST-23). Approved.
 - v1.27 (2026-12-20, Phase 12, slice D2): the readout counts the paper and insulation in the air
   (INST-10). Approved.
 

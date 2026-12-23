@@ -6,6 +6,7 @@ import { DEFAULT_PRESET_ID, PRESETS } from "../config/presets";
 import { TIME_SCALES } from "../config/sim";
 import type { AppSim } from "../sim/simMirror";
 import { defaultParams, type TornadoParams } from "../sim/types";
+import type { TownId } from "../sim/mixedTown";
 import { buildControlDefs } from "./controls";
 import { DEFAULT_PANEL_STATE } from "./panelDefaults";
 import type { PanelState } from "./panelDefaults";
@@ -92,6 +93,20 @@ export function createPanel(
     spawnCtl.enable(waiting);
     spawnCtl.name(waiting ? "🌪 Spawn tornado" : "🌪 Tornado running");
   };
+  // Which town stands there (Spec 05 v1.1, CITY-08): a new one is built from the same seed, with the
+  // tornado's and the storm's settings kept, and waits for the spawn.
+  const townChoice = { town: sim.town };
+  tip(
+    gui
+      .add(townChoice, "town", { "Mixed town": "mixed", "Houses only": "houses" } satisfies Record<string, TownId>)
+      .name("Town")
+      .onChange((town: TownId) => {
+        sim.reset(undefined, town);
+        gate.wait();
+        actions.onRestart?.();
+      }),
+    "What stands in the tornado's way. Mixed town: houses around a shopping strip and an industrial edge, each kind of building failing in its own way. Houses only: homes everywhere. Switching rebuilds the town and keeps your tornado settings.",
+  );
   const presetCtl = tip(
     gui.add(presetChoice, "preset", presetOptions).name("Tornado strength"),
     "Pick a ready-made tornado. Each is a realistic example of its EF rating.",
@@ -213,7 +228,7 @@ export function createPanel(
   );
   tip(
     display.add(state, "damageColors").name("Damage colors").onChange(emit),
-    "Tint houses by damage rating: yellow (minor) → orange → red → purple (swept away). Off shows their real colors.",
+    "Tint buildings by damage: yellow (minor) → orange → red → purple (swept away). The same color means about the same wind on every kind of building. Off shows their real colors.",
   );
   tip(display.add(state, "arrows").name("Wind arrows").onChange(emit), "Arrows showing wind direction and speed at 10 m, colored by EF rating.");
   tip(

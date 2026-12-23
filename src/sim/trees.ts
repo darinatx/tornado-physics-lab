@@ -19,24 +19,14 @@ import {
 } from "../core/trees/load";
 import type { TreeEvent, TreeState } from "../core/trees/load";
 import { DAMAGE_RANGE_RMAX } from "../config/buildings";
-import { MULTI_VORTEX } from "../config/wind";
-import { vortexRateBound } from "../core/wind/subvortex";
+import { WindRateBound } from "../core/wind/rateBound";
 import { hotZoneWorld } from "../core/storm/surfaceSample";
 
-/** Spec 15 v1.9 / Spec 11 v2.1: how fast the storm's ground wind changes at a fixed point as the
- *  storm moves past it. The steepest slope is the RFD's edge: its Gaussian (e-folding 1.58 km
- *  across the track) at most 0.54 /km of the swing from the base to the HP surge (≤ ~40 m/s),
- *  0.022 m/s per m; 0.025 with a margin. The field moves with the storm, and the tornado's drift
- *  adds ≤ ~5 m/s. Scaled by the storm's weight at the tree (1 − g). The grid's own changes come in
- *  steps at its rebuilds; a tree skips at most TREES.maxSkip damage steps, so it sees one late by
- *  at most that (0.27 s). */
-const TREES_STORM = { grad: 0.025, drift: 5 } as const;
 /** How much wider than the hot zone its kept candidate list reaches (m; Spec 15 v1.10 §Cost): the
  *  zone moves with the storm (~0.5 m a damage step), so the list lasts many seconds. */
 const HOT_PAD = 250;
-import { carriedWeight, outerReach, tangentialProfile, windAt, windBeta } from "../core/wind/windField";
+import { windAt, windBeta } from "../core/wind/windField";
 import type { TornadoState } from "../core/wind/types";
-import { isField } from "../core/terrain/roughness";
 import type { Terrain } from "../core/terrain/roughness";
 import type { TreeSpec } from "../core/trees/tree";
 import { CITY, streetRowOf } from "./city";
@@ -378,6 +368,21 @@ export function townTrees(
   return out;
 }
 
+/** Downtown's planted trees (Spec 05 v1.7): hardwoods drawn on their own stream, each the first of a few with a
+ *  crown its place has room for, clear of the streets and drives. */
+export function plantedTrees(seed: number, places: readonly { x: number; z: number; crown: number }[], clear: (x: number, z: number, r: number) => boolean): TreeSpec[] {
+  const rng = createRng((seed ^ 0x2f6b41d7) >>> 0);
+  const out: TreeSpec[] = [];
+  for (const p of places)
+    for (let k = 0; k < 12; k++) {
+      const t = makeTree(out.length, p.x, p.z, "hardwood", "street", rng);
+      if (t.crownWidth > p.crown) continue;
+      if (clear(p.x, p.z, t.dbh / 2 + TREES.partClear)) out.push(t);
+      break;
+    }
+  return out;
+}
+
 /** A tree's event in a damage step, for debris and the record. */
 export interface TreeHit {
   index: number;
@@ -416,15 +421,7 @@ export class TreeStand {
   /** Trunk positions (m), for the range test. */
   private readonly tx: Float64Array;
   private readonly tz: Float64Array;
-  /** The last step's state, for the rate bound. */
-  private last: {
-    vMax: number;
-    rMax: number;
-    time: number;
-    field: number;
-    /** The suction vortices' weight m (Spec 01 v3.1; 0 without them). */
-    weight: number;
-  } | null = null;
+  private readonly bound = new WindRateBound(TREES.rateFloor);
   /** Check every tree every step (the reference for the skip; tests). */
   everyStep = false;
   /** Trees in range and trees checked, summed over steps (Spec 15 §Cost; TREE-10). */
@@ -530,45 +527,9 @@ export class TreeStand {
     if (!(s.vMax > 0)) return false;
     const range = DAMAGE_RANGE_RMAX * s.rMax;
     const n = this.n++;
-    // How fast the wind at a fixed point can rise (m/s per step, Spec 15 §Cost): the field's
-    // steepest gradient (the core's edge) times the core's speed, with a factor 2 for the
-    // direction-dependent β, plus the life cycle's change in V_max and R_max since the last step.
     // A new roughness field may change β anywhere: every tree is checked again.
-    const fieldV = isField(terrain) ? terrain.version : -1;
-    const L = this.last;
-    const dt = L ? Math.max(time - L.time, 1e-6) : 0;
-    if (!L || L.field !== fieldV) this.due.fill(0);
-    const grad =
-      (2 * Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio) * s.vMax) /
-      Math.max(s.rMax, 1);
-    const speed = Math.hypot(s.velocity.x, s.velocity.z);
-    // Spec 01 v3.1: the suction vortices orbit through a point far faster than the core moves
-    // past it; with them, their rate, and the change in their weight m (and the ring's weakening)
-    const sv = s.subvortices;
-    const m = sv ? sv.weight : 0;
-    const hMax = 2 * Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio);
-    // their weight's change reaches everywhere on the ring's weakening; their orbit only the band
-    // within 4·r_c of r_v, which moves at most `bandStep` a step (the core's speed, the life cycle's
-    // ΔR_max: Δr_v + 4·Δr_c ≤ 1.5·ΔR_max): a tree outside it waits no longer than the band takes
-    // (v3.3: slots past the first two open as m rises, ×gateGain on the vortices' share)
-    const gain = sv ? sv.gateGain : 1;
-    const weightRate = L && (m > 0 || L.weight > 0) ? hMax * MULTI_VORTEX.share * gain * (Math.abs(m * s.vMax - L.weight * L.vMax) + s.vMax * Math.abs(m - L.weight)) : 0;
-    const orbitRateHere = L && sv && m > 0 ? hMax * s.vMax * vortexRateBound(sv, speed) * dt : 0;
-    const bandR = sv ? sv.orbitRadius : 0;
-    const bandHalf = sv ? MULTI_VORTEX.taperEnd * sv.coreRadius : 0;
-    const bandStep = speed * dt + 1.5 * (L ? Math.abs(s.rMax - L.rMax) : 0) + 1e-9;
-    const rate = L
-      ? grad * (speed * dt + Math.abs(s.rMax - L.rMax)) +
-        2 *
-          Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio) *
-          Math.abs(s.vMax - L.vMax) +
-        weightRate +
-        TREES.rateFloor * dt
-      : Infinity;
-    // the storm's wind moving past (per tree: × its weight there, 1 − g)
-    const stormRate = s.storm && L ? TREES_STORM.grad * (speed + TREES_STORM.drift) * dt : 0;
-    this.last = { vMax: s.vMax, rMax: s.rMax, time, field: fieldV, weight: m };
-    const skip = !this.everyStep && Number.isFinite(rate);
+    if (!this.bound.begin(s, terrain, time)) this.due.fill(0);
+    const skip = !this.everyStep && this.bound.known;
     let changed = false;
     const p = this.p;
     const ev = this.ev;
@@ -621,27 +582,7 @@ export class TreeStand {
                 bound,
               ),
         );
-        let rateHere = rate;
-      if (stormRate > 0) {
-        const r = Math.hypot(t.x - cx, t.z - cz);
-        // beyond the damage range (the storm's hot zone, Spec 11 v2.1) the vortex's own wind changes
-        // as its outer flow does: |∂v/∂r| ≤ (1 + α)·v_t(r)/r, at the core's speed, and with the
-        // life cycle's change in V_max scaled by v_t(r)/V_max
-        if (far) {
-          const vt = tangentialProfile(r, s.vMax, s.rMax, s.alpha, outerReach(s));
-          const amp = 2 * Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio);
-          rateHere = amp * ((1 + s.alpha) * (vt / r) * speed * dt + (vt / Math.max(s.vMax, 1e-6)) * Math.abs(s.vMax - L!.vMax)) + TREES.rateFloor * dt;
-        }
-        rateHere += stormRate * (1 - carriedWeight(r, s));
-      }
-      let kMax: number = TREES.maxSkip;
-      if (orbitRateHere > 0) {
-        const gap = Math.abs(Math.hypot(t.x - cx, t.z - cz) - bandR) - bandHalf;
-        if (gap <= 0) rateHere += orbitRateHere;
-        else kMax = Math.min(kMax, Math.floor(gap / bandStep));
-      }
-      const k = Math.floor((next - u) / Math.max(rateHere, 1e-9));
-        this.due[i] = n + Math.max(1, Math.min(k, kMax));
+        this.due[i] = n + this.bound.wait(t.x, t.z, next - u, TREES.maxSkip, far);
       }
       if (st.dod !== before) {
         this.histogram[before]!--;

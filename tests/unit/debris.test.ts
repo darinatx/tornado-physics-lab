@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { AIR_DENSITY, GRAVITY } from "../../src/config/atmosphere";
 import { DEBRIS, DEBRIS_KINDS, LIGHT, SPAWN_TABLE, sheet, type LightKind } from "../../src/config/debris";
 import type { DebrisKind } from "../../src/config/debris";
+import { TURBULENCE } from "../../src/config/debris";
 import { DebrisField } from "../../src/core/debris/field";
 import { liftForce, restingForces, snag, stepPiece, terminalSpeed, wakeIfForced } from "../../src/core/debris/piece";
 import type { Piece } from "../../src/core/debris/piece";
@@ -325,6 +326,40 @@ describe("Spec 04 — debris", () => {
         expect(v).toBeLessThanOrEqual(1.2 * (p.maxWindMet + terminalSpeed(p.kind)) + 1e-6);
       }
     }
+  });
+
+  test("DEB-52: the wind a piece feels, gust and all, stays within 1.5 times the field's; smaller gusts are left as drawn", () => {
+    type Gusty = { updateGust(p: { pos: object; gust: { x: number; y: number; z: number } }, w: object, dt: number, terrain: string): void };
+    const most = TURBULENCE.most;
+    const draw = (terrain: string, wind: { x: number; y: number; z: number }, limit: number) => {
+      (TURBULENCE as { most: number }).most = limit;
+      try {
+        const f = new DebrisField(4) as unknown as Gusty;
+        const p = { pos: { x: 0, y: 5, z: 0 }, gust: { x: 0, y: 0, z: 0 } };
+        const W = Math.hypot(wind.x, wind.y, wind.z);
+        const felt: number[] = [];
+        const side: number[] = [];
+        for (let i = 0; i < 40_000; i++) {
+          f.updateGust(p, wind, 1 / 60, terrain);
+          felt.push(Math.hypot(wind.x + p.gust.x, wind.y + p.gust.y, wind.z + p.gust.z) / W);
+          side.push(p.gust.z / W);
+        }
+        return { felt, side: Math.sqrt(side.reduce((a, x) => a + x * x, 0) / side.length) };
+      } finally {
+        (TURBULENCE as { most: number }).most = most;
+      }
+    };
+    for (const terrain of ["open", "suburban", "urban"])
+      for (const wind of [{ x: 97, y: 5, z: 0 }, { x: 20, y: 0, z: 0 }]) {
+        const now = draw(terrain, wind, most);
+        expect(Math.max(...now.felt)).toBeLessThanOrEqual(1.5 + 1e-9);
+        const free = draw(terrain, wind, Infinity);
+        // Up to the first one over it, the same gusts to the last bit.
+        const first = free.felt.findIndex((x) => x > 1.5);
+        expect(now.felt.slice(0, first < 0 ? undefined : first)).toEqual(free.felt.slice(0, first < 0 ? undefined : first));
+        if (terrain !== "open") expect(first).toBeGreaterThan(0);
+        expect(now.side / free.side).toBeGreaterThan(0.85);
+      }
   });
 
   test("DEB-08: same seed and failures → identical trajectories", () => {

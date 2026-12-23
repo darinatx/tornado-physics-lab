@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.17) — v1.12–v1.17: the storm in the sim (Phase 12)
+Status: Approved (v1.21) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.21: the alarm for impossible values
 
 ## Purpose
 
@@ -180,6 +180,16 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
   straight track of v1.11, with the storm placed round the tornado. With the storm's winds and
   lofting off, a straight-track run is identical (bitwise) to v1.11.
 
+- **SIM-17** *(v1.19, Phase 13)*: The mirror's poles, wires and vehicles (Spec 23) are the host's: each pole's damage
+  and lean, each span's state and each vehicle's pose and what happened to it, sent when they change.
+- **SIM-18** *(v1.21)*: An alarm watches the test runs that cross a town (`tests/harness/sanity.ts`) for values nothing
+  physical explains, and changes nothing in them. It reports: a position or speed that isn't a number, or a speed over
+  150 m/s (the strongest wind measured near the ground is about 135 m/s, Bridge Creek 1999); a hit over
+  200 m/s; a heavy piece's or vehicle's hit at more than twice its own speed in the last six steps, the one it set off with
+  included, and 5 m/s; two vehicles more than 0.25 m into each other (by their solid boxes, which leave out the air under the bumpers); a heavy piece at rest over 1 m up with nothing
+  at it (a floor or a standing part of a building, a vehicle, another heavy piece, or a fallen tree's stem or crown within 0.2 m), or more than one in a
+  thousand over 0.3 m up. The passes report nothing.
+
 ## Simplifications / out of scope
 
 - Path is a simple straight line or arc. Steering by the parent storm is out of scope.
@@ -199,6 +209,17 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.21 (2026-12-23, Phase 13): the alarm's two exceptions are gone with what they covered (BL-085, BL-087). It judges every heavy
+  piece's hit as it does a vehicle's, knows the speed a piece sets off with, and tells a piece caught in a tree from one
+  that hangs near it. A building counts only by what still stands of it: a wall section 1.9 m up where a mobile home had rolled away had
+  gone unseen. Approved.
+- v1.20 (2026-12-23, at the user's request): the alarm for impossible values (SIM-18). A "sedan's hit" at 359 m/s had gone unnoticed in
+  the results of a pass until someone read them. Nothing in the sim changes. Approved.
+- v1.19 (2026-12-22, Phase 13 slice D): poles, wires and vehicles in the world, the heavy engine and the
+  mirror (SIM-17). Approved.
+- v1.18 (2026-12-21, Phase 13 slice A): typed buildings (Spec 22) in the world, the engines (their
+  states sent when they change, as houses' are) and the mirror (SIM-11); `town` in the config and
+  `reset`. Approved.
 - v1.17 (2026-12-21, Phase 12 slice D3): the aloft pool's step takes the storm's low-level echo
   (the cold pool's grid) for the rain, and the mirror carries each aloft piece's water (SIM-11).
   Approved.

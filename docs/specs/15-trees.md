@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.11) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.17) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -208,9 +208,10 @@ Standing, fallen and thrown trees alike show their damage (v1.8):
   share of the leaves (fines' rule). They ride the Spec 01 field with a
   settling speed of 1 m/s (a leaf falling flat: √(2·LMA·g/(ρ·C_D)) with LMA 70 g/m², C_D 1.2,
   ≈ 1 m/s; Poorter et al. 2009 give 50–100 g/m² for deciduous leaves) and lie where they land
-  until reused. At a tier's cap (High 6,000, Medium 3,000, Low 1,500) the oldest tracer is
-  reused, flying or landed, so the newest (near the tornado) always show: a town pass strips
-  ~10⁵ m² of crown in its first minute, so its newest ~10 s fit the cap; the lab's ~120 trees
+  until reused. At a tier's cap (High 6,000, Medium 3,000, Low 1,500) the oldest landed one is
+  reused, never one still flying (v1.13); with no more room, new leaves are thinned alike at every
+  tree, each standing for more, so those aloft stay a fair sample. (An EF4 strips ~9,000 m² of crown a
+  second in the town: reusing flying ones recycled each after 2–3 s, before any rose.) The lab's ~120 trees
   keep all theirs. Drawn as points 1.5 m across, each a sprite of six leaves (a cluster),
   tinted the light greens of tumbling leaves (pale undersides up, lit through), seeded by the view
   (not the sim). Like the dust (Spec 06), they are tracers: they don't collide with houses. Standing trees lean by their computed deflection (the
@@ -296,6 +297,10 @@ and its skip rule hold), a heavy body only for each snapped top and each uproote
 fall reaches a house or slab; the rest are laid into the permanent field (no step cost).
 Measured: phase doc, slice C part 2.
 
+*(v1.15)* **Holding stem points on their side** (decision 28) costs a distance check per moving
+free tree and nearby building, and nine segment-against-envelope clips where the stem is within
+reach of the building and below its top. Budget: 1% of a town step.
+
 ## Parameters
 
 In `src/config/trees.ts`, each with unit and source.
@@ -304,7 +309,8 @@ In `src/config/trees.ts`, each with unit and source.
 
 - **TREE-01**: Placement: trees are seeded, never inside a footprint, slab, part or street, lot
   counts match the configured ranges across seeds, and the default town's canopy cover is
-  12–25%.
+  12–25%. In the mixed town no trunk stands on a driveway either (v1.12, CITY-11). Its
+  downtown has trees of its own (v1.16; Spec 05, CITY-15).
 - **TREE-02**: Load: crown drag follows ½ρC_D A U² with the ForestGALES C_D(U) (constant below
   10 m/s and above U_max); the base moment equals the sum of crown, stem and P-Δ moments
   (analytic check).
@@ -326,7 +332,10 @@ In `src/config/trees.ts`, each with unit and source.
   a snapped stub's); a top is thrown and an uprooted tree whose fall reaches a house falls onto
   it as a hinged body and hits it (Spec 10); a tree falling onto a detailed house loads its
   roof members by contact (part 2b).
-- **TREE-08**: Zero pass-through for trees and tree debris against houses and slabs.
+- **TREE-08**: Zero pass-through for trees and tree debris against houses and slabs. *(v1.15)* No
+  point of a free tree's or top's stem ends a step on the other side of a standing wall, roof
+  section, gable or upper floor of a house, or a standing part of any other building type (Spec 22),
+  from where it began it, however it is thrown, caught between two surfaces, or pushed by the wind.
 - **TREE-09**: Determinism: same seed and inputs → same trees, failures and falls.
 - **TREE-10**: Cost: town tree checks fit the damage step budget (measured; town at the same
   speed within 10%).
@@ -359,8 +368,10 @@ In `src/config/trees.ts`, each with unit and source.
   wood once debarked; trees that have lost nothing draw no limbs. TREE-14 still holds.
 - **TREE-17** *(v1.8)*: Stripped leaves: a tree losing leaves releases leaf tracers from its
   crown in proportion to the crown area stripped, carried by the wind field and settling at
-  1 m/s, lying where they land; at the tier's cap the oldest are reused; the same seed and run
-  give the same leaves.
+  1 m/s, lying where they land; at the tier's cap the oldest landed are reused and new ones thinned evenly, never cutting a flight short (v1.13); the same seed and run
+  give the same leaves. A cluster still draws when it is seen small (v1.13): its cut-out threshold is
+  below the share of the sprite its leaves cover; and the storm view, which hides the sim's own dust,
+  leaves them showing (v1.13).
 
 ## Simplifications / out of scope
 
@@ -385,7 +396,8 @@ In `src/config/trees.ts`, each with unit and source.
 - No soil moisture (uprooting capacity is for average mineral soil); no decay beyond the
   knot factor and MOR scatter.
 - **Uprooted trees stay hinged** (v1.2): none is carried off its root plate (violent tornadoes
-  do carry and debark trees; their own carried trunks are left out). The root plate's soil
+  do carry and debark trees; their own carried trunks are left out), but one in the way of a house
+  sliding off its foundation, which tears it loose (v1.14, Spec 04 v3.9). The root plate's soil
   isn't debris, and the plate itself isn't a collider.
 - Shed wood is split by crown area: DOD 1 and 2 shed the branch wood in the share of crown
   area they remove (no sourced split of a crown's wood by twig size).
@@ -522,9 +534,42 @@ In `src/config/trees.ts`, each with unit and source.
 27. **Leaf tracers on the view's side** (v1.8): like the dust, the flying leaves are for the eye,
     carry no load and hit nothing; the view seeds them, so the sim pays nothing and its results
     don't depend on them.
+28. **Stem points held on their side of a building's surfaces** (v1.15, BL-081). A top is metres
+    long and light at its ends. Caught by two surfaces in one step (a slab stops its crown, the wind
+    drives on its butt) it spins, and the contact solver, which sees each contact as it was when the
+    step began, let a stem end through a roof or wall: about 1 throw in 35,000 at a lone house, 1 in
+    300 at the other building types, 2 tops in 30 town passes. It isn't tunnelling, so more look-ahead
+    doesn't stop it. After each step the nine points of a free tree's stem are therefore followed
+    against the building's standing surfaces (Spec 10's envelope and Spec 22's, openings left out), as
+    its hull points already are against slabs (v1.7). If any crossed, the body is set back along that
+    surface's normal by the deepest crossing (1 mm clear), and the crossing point's velocity into the
+    surface is taken out by an impulse at that point: an inelastic contact, which turns the body as
+    well as stopping it. If the set-back would put it through another surface or into a slab, it keeps
+    the pose it began the step with. Full CCD wasn't used: it cost 8% of the heavy step (decision 15)
+    and doesn't stop a body turned by the solver. A hinged tree is left out (its joint holds its foot;
+    none crossed in the seeded passes).
 
 ## Changelog
 
+- v1.17 (2026-12-22, Phase 13 slice D): a tree that falls across a power line loads its two poles (Spec 23,
+  UTIL-04). The checks' rate bound moved to `src/core/wind/rateBound.ts`: poles and vehicles use it too. No
+  tree falls differently. Approved.
+- v1.16 (2026-12-22, Phase 13 slice C): the mixed town's downtown is planted (Spec 05 v1.7): street trees in the grass
+  strips, in green pockets, on the plazas' lawn and in the park, never on paving; the hospital and the schools too. The same trees by the same model
+  (setting "street"), each redrawn until its crown fits its place, on a stream of their own. Approved.
+- v1.15 (2026-12-22, Phase 13, BL-081): the stem points of free trees and tops are held on their
+  side of a building's standing surfaces (TREE-08, decision 28, Cost). Approved.
+
+- v1.14 (2026-12-22, Phase 13, BL-032): a sliding house tears an uprooted tree in its way off its hinge
+  (Spec 04 DEB-35). Approved.
+- v1.13 (2026-12-21, Phase 13 slice A): flying leaves show at any distance (TREE-17; the user never saw
+  any). The storm view hid every point layer, meaning only the dust its own volume replaces: it now hides
+  the dust alone. The sprite's cut-out was above its average cover, so every cluster beyond about 80 m was dropped.
+  Seen far off a cluster now draws as at most its 1.5 m square, less than the ~10 m² of leaves it stands
+  for. And at the cap flying leaves were recycled within seconds of leaving their tree: now only landed
+  ones are reused. Approved.
+- v1.12 (2026-12-21, Phase 13 slice A): the mixed town's driveways (Spec 05 v1.3): a tree that would
+  stand on one isn't planted; the rest are the houses-only town's trees. Approved.
 - v1.11 (2026-12-18, Phase 12 slice C): the checks' rate bound with suction vortices (Cost;
   TREE-10 with them). Approved.
 - v1.10 (2026-12-18, Phase 12 slice B, buying back the storm's winds' cost): a tree's stem nodes

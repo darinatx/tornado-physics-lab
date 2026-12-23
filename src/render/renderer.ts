@@ -2,8 +2,14 @@
  * Three.js renderer (Spec 06 v1.2). Reads snapshots; never writes sim state.
  */
 import * as THREE from "three";
+import { POLES } from "../config/poles";
+import { VEHICLES } from "../config/vehicles";
+import { createPoleLayer, poleGap, polePose } from "./poles";
 import { createTreeLayer } from "./trees";
+import { createVehicleLayer } from "./vehicles";
+import type { PoleStand } from "../sim/poles";
 import type { TreeStand } from "../sim/trees";
+import type { VehicleYard } from "../sim/vehicles";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { flyStep, followDelta, isTyping, keyEvent, lookStep, NO_KEYS, aimAtCore, keepsFollow, turnToward, releaseAll, startView, touchCameraStep } from "./cameraFly";
 import type { FlyKeys, TouchCameraStep, TurnKeys } from "./cameraFly";
@@ -21,6 +27,9 @@ import { arrowColor, arrowLength } from "./arrowStyle";
 import { createEnvironment } from "./environment";
 import { createFunnel } from "./funnel";
 import { createHouseLayer } from "./houses";
+import { createBlockLayer } from "./blocks";
+import type { BlockBuilding } from "../core/blocks/types";
+import { worldToBlock } from "../core/blocks/layout";
 import { createDetailLayer } from "./detailLayer";
 import type { MemberStyle } from "./detailLayer";
 import type { DetailView } from "../sim/detailBackend";
@@ -56,6 +65,12 @@ export type RenderHook = (ctx: {
   render: RenderPass;
 }) => void;
 
+/** A picked point: on the ground, or a power pole or vehicle there (their index; Spec 23). */
+export interface PickPoint extends Vec3 {
+  pole?: number;
+  vehicle?: number;
+}
+
 export interface SimRenderer {
   /** Draw each frame through `hook` (null: the plain render). STORM-13. */
   setRenderHook(hook: RenderHook | null): void;
@@ -84,7 +99,7 @@ export interface SimRenderer {
   setLayers(l: Layers): void;
   /** Center the wind-arrow grid on a fixed point (the lab's block), or on the tornado (null). */
   setArrowCenter(c: { x: number; z: number } | null): void;
-  pick(ndcX: number, ndcY: number): Vec3 | null;
+  pick(ndcX: number, ndcY: number): PickPoint | null;
   /** The detailed-house member under the cursor, and where on it (Spec 13 member inspector). */
   pickMember(ndcX: number, ndcY: number): { house: number; member: number; point: Vec3 } | null;
   /** Per-member view style for detailed houses (cutaway, utilization colors), re-applied a few
@@ -120,6 +135,21 @@ function arrowGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+/** Distance along a ray (in the box's frame, the box's middle at the origin) to a box this big, or Infinity. */
+export function rayBox(o: THREE.Vector3, d: THREE.Vector3, sx: number, sy: number, sz: number): number {
+  let t0 = 0;
+  let t1 = Infinity;
+  for (const [p, v, h] of [[o.x, d.x, sx / 2], [o.y, d.y, sy / 2], [o.z, d.z, sz / 2]] as const) {
+    if (Math.abs(v) < 1e-9) {
+      if (Math.abs(p) > h) return Infinity;
+      continue;
+    }
+    t0 = Math.max(t0, Math.min((-h - p) / v, (h - p) / v));
+    t1 = Math.min(t1, Math.max((-h - p) / v, (h - p) / v));
+  }
+  return t0 <= t1 ? t0 : Infinity;
+}
+
 export function createRenderer(
   host: HTMLElement,
   getBuildings: () => readonly Building[],
@@ -133,6 +163,10 @@ export function createRenderer(
   getAloft: () => { pieces: readonly Piece[]; version: number } = () => ({ pieces: [], version: 0 }),
   /** The tornado's mature core radius (m), for framing the start view (REND-17): while it spins
    *  up the core is wider than it will be. Defaults to the current radius. */
+  /** The other building types (Spec 22), if any. */
+  getBlocks: () => readonly BlockBuilding[] = () => [],
+  /** Power poles and vehicles (Spec 23), if any. */
+  getStreet: () => { poles: PoleStand | null; vehicles: VehicleYard | null } = () => ({ poles: null, vehicles: null }),
 ): SimRenderer {
   // Logarithmic depth: debris lies millimetres above the ground hundreds of metres away, which a
   // linear 1 m–30 km depth buffer can't separate (pieces flickered in and out as the camera moved).
@@ -192,8 +226,14 @@ export function createRenderer(
   // Houses.
   const houses = createHouseLayer();
   scene.add(houses.group);
+  const blocks = createBlockLayer();
+  scene.add(blocks.group);
   const trees = createTreeLayer();
   scene.add(trees.group);
+  const poles = createPoleLayer();
+  scene.add(poles.group);
+  const vehicles = createVehicleLayer();
+  scene.add(vehicles.group);
   let damageColors = false;
 
   // Flying debris.
@@ -364,6 +404,75 @@ export function createRenderer(
   /** A double tap's flight (Spec 21): from and to, and when it started (ms). */
   let flight: { c0: THREE.Vector3; t0: THREE.Vector3; c1: THREE.Vector3; t1: THREE.Vector3; start: number } | null = null;
 
+  /** The point (on the ground) of the first typed building a ray enters before `max`, or null: its
+   *  walls and roof as one box, while any of its roof stands. */
+  function nearestBlock(o: THREE.Vector3, d: THREE.Vector3, max: number): Vec3 | null {
+    let best = max;
+    let out: Vec3 | null = null;
+    for (const b of getBlocks()) {
+      if (b.roofDown >= b.nx * b.nz || b.rolledAt >= 0) continue;
+      const a = worldToBlock(b, o.x, o.y, o.z);
+      const e = worldToBlock(b, o.x + d.x, o.y + d.y, o.z + d.z);
+      let t0 = 0;
+      let t1 = best;
+      for (const [p, q, lo, hi] of [[a.x, e.x, -b.width / 2, b.width / 2], [a.y, e.y, 0, b.height + b.rise], [a.z, e.z, -b.depth / 2, b.depth / 2]] as const) {
+        const v = q - p;
+        if (Math.abs(v) < 1e-9) {
+          if (p < lo || p > hi) t1 = -1;
+          continue;
+        }
+        t0 = Math.max(t0, Math.min((lo - p) / v, (hi - p) / v));
+        t1 = Math.min(t1, Math.max((lo - p) / v, (hi - p) / v));
+      }
+      if (t0 >= t1) continue;
+      best = t0;
+      // Just inside, so the point is the building's.
+      out = { x: o.x + d.x * (t0 + 0.05), y: 0, z: o.z + d.z * (t0 + 0.05) };
+    }
+    return out;
+  }
+
+  /** The first pole or vehicle a ray meets before `max`, unless a standing house hides it. */
+  function nearestStreet(o: THREE.Vector3, d: THREE.Vector3, max: number): { t: number; at: PickPoint } | null {
+    const street = getStreet();
+    let best = max;
+    let at: PickPoint | null = null;
+    street.vehicles?.states.forEach((s, i) => {
+      const v = VEHICLES[street.vehicles!.specs[i]!.kind];
+      const [x, y, z] = [s.pos[0] - o.x, s.pos[1] - o.y, s.pos[2] - o.z];
+      const along = x * d.x + y * d.y + z * d.z;
+      if (along < 0 || along > best + v.length || x * x + y * y + z * z - along * along > (v.length * v.length + v.width * v.width + v.height * v.height) / 4) return;
+      const back = new THREE.Quaternion(...s.q).invert();
+      const t = rayBox(new THREE.Vector3(-x, -y, -z).applyQuaternion(back), d.clone().applyQuaternion(back), v.length, v.height, v.width);
+      if (t < best) {
+        best = t;
+        at = { x: s.pos[0], y: 0, z: s.pos[2], vehicle: i };
+      }
+    });
+    street.poles?.specs.forEach((p, i) => {
+      const s = street.poles!.states[i]!;
+      const foot = new THREE.Vector3(...(s.dod < 4 ? ([p.x, 0, p.z] as const) : s.pos));
+      if (foot.distanceToSquared(o) > (best + POLES.height) ** 2) return;
+      const top = new THREE.Vector3(0, POLES.height, 0).applyQuaternion(polePose(street.poles!, i, Infinity).rot).add(foot);
+      const on = new THREE.Vector3();
+      const gap = poleGap(o, d, foot, top, on);
+      const t = on.distanceTo(o);
+      // (Thin, so a little forgiving: 4 px or so.)
+      if (gap < 0.25 + 0.004 * t && t < best) {
+        best = t;
+        at = { x: foot.x, y: 0, z: foot.z, pole: i };
+      }
+    });
+    if (!at) return null;
+    for (const b of getBuildings()) {
+      if (b.dod >= 8) continue;
+      const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+      const turned = (x: number, y: number, z: number) => new THREE.Vector3(c * x - s * z, y, s * x + c * z);
+      if (rayBox(turned(o.x - b.x, o.y - b.roofHeight / 2, o.z - b.z), turned(d.x, d.y, d.z), b.width, b.roofHeight, b.depth) < best - 0.1) return null;
+    }
+    return { t: best, at };
+  }
+
   const raycaster = new THREE.Raycaster();
   const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const hit = new THREE.Vector3();
@@ -425,7 +534,11 @@ export function createRenderer(
       env.ground.setPeakWind(!!layers.peakWind);
       env.ground.setTrack(curr.groundTrack);
       houses.sync(getBuildings(), damageColors);
+      blocks.sync(getBlocks(), damageColors, layers.debris ? getDebris() : [], layers.debris ? getSettled() : undefined);
       trees.sync(getTrees(), curr.time, damageColors);
+      const street = getStreet();
+      poles.sync(street.poles, curr.time, damageColors, renderer.getDrawingBufferSize(bufSize).y);
+      vehicles.sync(street.vehicles, camera.position, damageColors);
       const det = getDetail();
       if (det) {
         detail.sync(det.view, damageColors);
@@ -615,6 +728,7 @@ export function createRenderer(
       dust.setCap(q.dustCap);
       leaves.setCap(q.leafCap);
       trees.setDetail(q.treeDetail);
+      vehicles.setDetail(q.treeDetail);
     },
     gpuBytes() {
       return gpuTally.bytes();
@@ -676,7 +790,15 @@ export function createRenderer(
     },
     pick(ndcX, ndcY) {
       raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
-      if (!raycaster.ray.intersectPlane(groundPlane, hit)) return null;
+      // A wall or roof of a standing typed building (Spec 22), seen before the ground behind it.
+      const ray = raycaster.ray;
+      const onGround = ray.intersectPlane(groundPlane, hit) !== null;
+      const ground = onGround ? ray.origin.distanceTo(hit) : Infinity;
+      const street = nearestStreet(ray.origin, ray.direction, Math.min(ground + 1, 1500));
+      const block = nearestBlock(ray.origin, ray.direction, street ? street.t : ground);
+      if (!block && street) return street.at;
+      if (block) return block;
+      if (!onGround) return null;
       const half = RENDER.groundSize / 2;
       if (Math.abs(hit.x) > half || Math.abs(hit.z) > half) return null;
       return { x: hit.x, y: 0, z: hit.z };

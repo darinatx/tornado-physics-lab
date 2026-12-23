@@ -4,6 +4,7 @@
  * worker it gets the same messages in the same order, so its results are the same.
  */
 import type { DebrisKindDef } from "../config/debris";
+import { slideAt } from "../core/damage/slide";
 import type { Building } from "../core/damage/types";
 import type { Piece } from "../core/debris/piece";
 import type { Vec3 } from "../core/math/vec";
@@ -13,10 +14,14 @@ import { TerrainCache } from "../core/terrain/roughness";
 import { SurfaceCache } from "../core/storm/surface";
 import type { TerrainMsg } from "../core/terrain/roughness";
 import { CITY } from "./city";
-import { HeavyDebris } from "./heavyDebris";
+import { enginePiece, HeavyDebris } from "./heavyDebris";
 import type { TownHit } from "./structureWorld";
+import type { BlockBuilding } from "../core/blocks/types";
+import { applyBlockState, blockCopies } from "./blockColliders";
+import type { BlockTownState } from "./blockColliders";
 import { townCopy } from "./townColliders";
 import type { TownState } from "./townColliders";
+import type { ParkedTown } from "./vehicles";
 
 /** A new heavy piece, as the sim sends it. */
 export interface HeavyTake {
@@ -31,13 +36,15 @@ export interface HeavyTake {
   vel: Vec3;
   /** rad/s, if it starts spinning (a wall tipping over). */
   angVel?: Vec3;
-  /** Index of the house it came from (−1: none). */
+  /** Index of the house it came from (typed buildings on from the houses; −1: none). */
   source: number;
   time: number;
   /** Small goods each object holds (kg, Spec 14 v1.4): spilled on a hard impact. */
   goods?: number;
   /** A tree or snapped top (Spec 15 v1.2): its boxes, plates and hinge. */
   tree?: TreeBody;
+  /** The wind presses on all its faces (Spec 22 v1.7: a mobile home, a spire). */
+  bulky?: true;
 }
 
 /** One debris step, from the sim to the engine. */
@@ -49,6 +56,10 @@ export interface HeavyStep {
   takes: HeavyTake[];
   /** Houses whose state changed since last sent. */
   town: TownState[];
+  /** Typed buildings likewise (Spec 22). */
+  blocks?: BlockTownState[];
+  /** Pieces (keys) to let go of: a mobile home that broke up. */
+  drops?: number[];
 }
 
 /** Piece states in a result: moving (or still awake), resting (asleep), retired, lost. */
@@ -57,13 +68,25 @@ export const HEAVY_STATE = { moving: 0, resting: 1, retired: 2, lost: 3, swept: 
 /** Floats per piece in `poses`: key, x, y, z, qx, qy, qz, qw, vx, vy, vz, state. */
 export const HEAVY_STRIDE = 12;
 
+/** Floats per vehicle in `vehicles`: index, x, y, z, qx, qy, qz, qw, on its way (1) or at rest (0), and, the
+ *  step it sets off in, the wind on it (mph; 0: something hit it), else −1. */
+export const VEHICLE_POSE = 10;
+/** Floats per hit in `dents`: vehicle, side, energy (J), width (m), where along the side. */
+export const VEHICLE_DENT = 5;
+
 export interface HeavyResult {
   n: number;
+  /** Vehicles that moved, came to rest or set off this step (Spec 23), VEHICLE_POSE floats each. */
+  vehicles?: Float32Array;
   /** Pieces whose pose or state changed this step, HEAVY_STRIDE floats each. */
   poses: Float32Array;
+  /** Hits on vehicles that leave a dent (Spec 23 v1.2), VEHICLE_DENT floats each. */
+  dents?: Float32Array;
   hits: TownHit[];
   /** Pieces (keys) that spilled their goods this step (Spec 14 v1.4), in order. */
   spills: number[];
+  /** Trees (keys) torn off their hinges this step (Spec 04 v3.9). */
+  torn: number[];
   /** Wall time of the step (ms; not part of the results). */
   ms: number;
 }
@@ -74,11 +97,17 @@ export class HeavyEngine {
   private readonly surfaces = new SurfaceCache();
   readonly debris: HeavyDebris;
   private readonly copies: Building[];
-  private readonly grid = new Map<string, Building[]>();
-  private readonly stubs = new Map<number, Piece>();
-  private readonly lastState = new Map<number, number>();
+  private readonly grid = new Map<number, Building[]>();
+  /** The engine's pieces by their keys, each with the state last sent (−1: none yet). */
+  private readonly stubs = new Map<number, { p: Piece; sent: number }>();
 
-  constructor(buildings: readonly Building[], dt: number) {
+  private readonly blocks: BlockBuilding[];
+
+  /** Vehicles last sent as at rest. */
+  private readonly atRest = new Set<number>();
+
+  constructor(buildings: readonly Building[], dt: number, blocks: readonly BlockBuilding[] = [], vehicles: ParkedTown | null = null) {
+    this.blocks = blockCopies(blocks);
     // The engine's own copies, as each house stands (updated by the sim's town states).
     this.copies = buildings.map((b) => townCopy(b, { index: 0, detail: false, sweep: false, shift: null, panels: b.panels.map(() => false), panes: b.panes.map(() => false), garage: false, decks: b.sections.map(() => false), bays: b.bays.map(() => false) }));
     for (const c of this.copies) {
@@ -86,13 +115,13 @@ export class HeavyEngine {
       const r = Math.hypot(c.width, c.depth) / 2 + 3;
       for (let i = Math.floor((c.x - r) / CITY.cell); i <= Math.floor((c.x + r) / CITY.cell); i++)
         for (let j = Math.floor((c.z - r) / CITY.cell); j <= Math.floor((c.z + r) / CITY.cell); j++) {
-          const k = `${i},${j}`;
+          const k = cellKey(i, j);
           const list = this.grid.get(k);
           if (list) list.push(c);
           else this.grid.set(k, [c]);
         }
     }
-    this.debris = new HeavyDebris(this.copies, (x, z) => this.grid.get(`${Math.floor(x / CITY.cell)},${Math.floor(z / CITY.cell)}`) ?? NONE, dt);
+    this.debris = new HeavyDebris(this.copies, (x, z) => this.grid.get(cellKey(Math.floor(x / CITY.cell), Math.floor(z / CITY.cell))) ?? NONE, dt, this.blocks, vehicles);
   }
 
   step(msg: HeavyStep): HeavyResult {
@@ -101,34 +130,77 @@ export class HeavyEngine {
     for (const st of msg.town) {
       const c = this.copies[st.index]!;
       const was = !!c.sweep.failed;
+      const { slide } = c;
       townCopy(c, st, c);
+      // Its slide goes by the engine's own steps from when it learned of it (Spec 04 v3.9).
+      if (st.slide) {
+        c.slide = slide ?? { ...st.slide, wait: 0 };
+        c.shift = slideAt(c.slide, c.slide.steps, this.debris.dt);
+        if (!slide) this.debris.slides(c);
+      }
       c.rev++;
       if (!was && c.sweep.failed) swept.push(st.index);
     }
+    for (const st of msg.blocks ?? []) applyBlockState(this.blocks[st.index]!, st);
+    for (const key of msg.drops ?? []) {
+      const had = this.stubs.get(key);
+      if (!had) continue;
+      this.debris.drop(had.p);
+      this.stubs.delete(key);
+    }
     for (const t of msg.takes) {
       const p = stub(t);
-      this.stubs.set(t.key, p);
-      this.debris.take(p, t.source >= 0 ? this.copies[t.source]! : NOBODY, t.time);
+      this.stubs.set(t.key, { p, sent: -1 });
+      this.debris.take(p, t.source < 0 ? NOBODY : (this.copies[t.source] ?? this.blocks[t.source - this.copies.length]!), t.time);
     }
     // Swept this step: what lies on its slab goes with it, its own pieces that failed in this
     // same step included (the sweep's own debris is all light: Spec 04 v2.3).
     for (const i of swept) this.debris.sweep(i);
     this.debris.step(this.surfaces.resolve(msg.tornado), this.terrains.resolve(msg.terrain), msg.time);
-    const out: number[] = [];
-    for (const [key, p] of this.stubs) {
+    const out = new Float32Array(this.stubs.size * HEAVY_STRIDE);
+    let n = 0;
+    for (const [key, had] of this.stubs) {
+      const p = had.p;
       const state = p.settleNow ? (p.swept ? HEAVY_STATE.swept : p.hidden ? HEAVY_STATE.lost : HEAVY_STATE.retired) : p.resting ? HEAVY_STATE.resting : HEAVY_STATE.moving;
       // A resting piece doesn't move: sent once, as it comes to rest.
-      if (state === HEAVY_STATE.resting && this.lastState.get(key) === HEAVY_STATE.resting) continue;
-      this.lastState.set(key, state);
-      out.push(key, p.pos.x, p.pos.y, p.pos.z, p.q[0], p.q[1], p.q[2], p.q[3], p.vel.x, p.vel.y, p.vel.z, state);
-      if (state >= HEAVY_STATE.retired) {
-        this.stubs.delete(key);
-        this.lastState.delete(key);
-      }
+      if (state === HEAVY_STATE.resting && had.sent === HEAVY_STATE.resting) continue;
+      had.sent = state;
+      out[n] = key;
+      out[n + 1] = p.pos.x;
+      out[n + 2] = p.pos.y;
+      out[n + 3] = p.pos.z;
+      out[n + 4] = p.q[0];
+      out[n + 5] = p.q[1];
+      out[n + 6] = p.q[2];
+      out[n + 7] = p.q[3];
+      out[n + 8] = p.vel.x;
+      out[n + 9] = p.vel.y;
+      out[n + 10] = p.vel.z;
+      out[n + 11] = state;
+      n += HEAVY_STRIDE;
+      if (state >= HEAVY_STATE.retired) this.stubs.delete(key);
     }
+    const vehicles = this.debris.parked ? this.vehicles() : null;
+    const dents = this.debris.dents.length ? new Float32Array(this.debris.dents.splice(0)) : null;
     const hits = this.debris.hits.splice(0);
     const spills = this.debris.spills.splice(0).map((p) => p.id);
-    return { n: msg.n, poses: new Float32Array(out), hits, spills, ms: performance.now() - t0 };
+    const torn = this.debris.torn.splice(0).map((p) => p.id);
+    return { n: msg.n, poses: n === out.length ? out : out.slice(0, n), ...(vehicles && { vehicles }), ...(dents && { dents }), hits, spills, torn, ms: performance.now() - t0 };
+  }
+
+  /** This step's vehicles, or null when none did anything. */
+  private vehicles(): Float32Array | null {
+    const D = this.debris;
+    const winds = new Map(D.started.splice(0).map(({ i, mph }) => [i, mph]));
+    const out: number[] = [];
+    for (const { i, p } of D.vehiclesNow()) {
+      const rest = p.resting;
+      if (rest && this.atRest.has(i)) continue;
+      if (rest) this.atRest.add(i);
+      else this.atRest.delete(i);
+      out.push(i, p.pos.x, p.pos.y, p.pos.z, p.q[0], p.q[1], p.q[2], p.q[3], rest ? 0 : 1, winds.get(i) ?? -1);
+    }
+    return out.length ? new Float32Array(out) : null;
   }
 
   dispose(): void {
@@ -136,13 +208,15 @@ export class HeavyEngine {
   }
 }
 
+/** A grid cell as one number (it is asked for by every body, every step). */
+const cellKey = (i: number, j: number): number => (i + 32768) * 65536 + (j + 32768);
 const NONE: readonly Building[] = [];
 const NOBODY = { id: -1, x: 0, z: 0 } as Building;
 
 /** The engine's stand-in for a sim piece: what the heavy-debris world reads and writes. */
 function stub(t: HeavyTake): Piece {
-  const def = { label: t.label, dims: t.dims, mass: t.mass } as unknown as DebrisKindDef;
-  return {
+  const def = { label: t.label, dims: t.dims, mass: t.mass, ...(t.bulky ? { bulky: true } : {}) } as unknown as DebrisKindDef;
+  return enginePiece({
     id: t.key,
     kind: "wallPanel",
     def,
@@ -166,5 +240,5 @@ function stub(t: HeavyTake): Piece {
     liftRoll: 0,
     gust: { x: 0, y: 0, z: 0 },
     rigid: true,
-  };
+  });
 }

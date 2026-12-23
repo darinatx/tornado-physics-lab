@@ -113,7 +113,7 @@ export class RunRecorder {
     private readonly launchPos: (l: Launched) => Vec3 | null,
     opts: RecorderOptions = {},
   ) {
-    this.monitor = opts.passThrough === false ? null : new PassThroughMonitor(sim.world.buildings);
+    this.monitor = opts.passThrough === false ? null : new PassThroughMonitor(sim.world.buildings, sim.world.blocks);
     this.startTime = sim.time;
     this.detach = sim.observe({
       impact: (house, q, path, _p, time) => {

@@ -10,6 +10,7 @@
 import * as THREE from "three";
 import { QUALITY_TIERS, RENDER } from "../../config/render";
 import { funnelBottom } from "../../core/wind/condensation";
+import { DUST_LAYER } from "../dust";
 import { debrisTop, dustStrength, funnelAir, groundDustTable, groundWindPeak, stormFunnelProfile } from "../funnelAir";
 import { centralDeficit } from "../../core/wind/pressure";
 import { startView } from "../cameraFly";
@@ -103,24 +104,9 @@ const compositeFrag = /* glsl */ `
   uniform vec2 uFogRange;    // the sim's fog near, far (m)
   varying vec2 vUv;
   vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
-  void main() {
-    vec2 ndc = vUv * 2.0 - 1.0;
-    vec4 vp = uInvProj * vec4(ndc, 1.0, 1.0);
-    vec3 vd = normalize(vp.xyz / vp.w);
-    vec3 rd = normalize(mat3(uCamWorld) * vd);
-    float d = texture(tDepth, vUv).x;
-    vec3 bg;
-    vec3 fog = uFogCol * uExposure;
-    if (d >= 1.0 && rd.y >= 0.0) {
-      // sky: the sim's own sky colour at the horizon (so its fogged ground meets it), darker aloft
-      float up = max(rd.y, 0.0);
-      bg = mix(fog, vec3(0.14, 0.2, 0.32), pow(up, 0.6)); // exactly the fog at the horizon
-      float sd = max(dot(rd, uSunW), 0.0);
-      bg += vec3(1.0, 0.85, 0.6) * (pow(sd, 600.0) * 40.0 + pow(sd, 8.0) * 0.3);
-      // the low sun lighting the country beyond the storm: a warm band under the base toward the sun
-      vec2 rh = normalize(rd.xz + 1e-5), sh = normalize(uSunW.xz + 1e-5);
-      bg += vec3(1.0, 0.72, 0.45) * 0.15 * pow(max(dot(rh, sh), 0.0), 3.0) * exp(-up * 14.0);
-    } else if (d >= 1.0) {
+  /** What lies behind everything the sim drew: sky, or the ground carried on past its edge. */
+  vec3 farBg(vec3 rd, vec3 vd, vec3 fog) {
+    if (rd.y < 0.0) {
       // past the edge of the sim's ground: carry the ground on, fogged the way the sim fogs it
       float dist = uCamWorld[3].y / max(-rd.y, 1e-4);
       vec3 pw = uCamWorld[3].xyz + rd * dist;
@@ -134,8 +120,61 @@ const compositeFrag = /* glsl */ `
       // the way the composite shades the sim's ground, so the two meet without a seam
       vec3 ground = vec3(0.0276, 0.0322, 0.0116) * uExposure * (0.55 + 0.45 * lt.r) * (0.85 + 0.15 * lt.g);
       float ff = clamp((dist * max(-vd.z, 1e-4) - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0); // by view depth, like the sim
-      bg = mix(ground, fog, ff);
-    } else {
+      return mix(ground, fog, ff);
+    }
+    // sky: the sim's own sky colour at the horizon (so its fogged ground meets it), darker aloft
+    float up = max(rd.y, 0.0);
+    vec3 bg = mix(fog, vec3(0.14, 0.2, 0.32), pow(up, 0.6)); // exactly the fog at the horizon
+    float sd = max(dot(rd, uSunW), 0.0);
+    bg += vec3(1.0, 0.85, 0.6) * (pow(sd, 600.0) * 40.0 + pow(sd, 8.0) * 0.3);
+    // the low sun lighting the country beyond the storm: a warm band under the base toward the sun
+    vec2 rh = normalize(rd.xz + 1e-5), sh = normalize(uSunW.xz + 1e-5);
+    bg += vec3(1.0, 0.72, 0.45) * 0.15 * pow(max(dot(rh, sh), 0.0), 3.0) * exp(-up * 14.0);
+    return bg;
+  }
+  /** The cloud in front of what this pixel sees at view depth z (m).
+   *  Edge-aware upscaling: the cloud layer is traced at low resolution, each low-res pixel up to
+   *  whatever its centre's ray hit. Take it only from the neighbouring low-res pixels that saw
+   *  what this pixel sees (by depth): stretched plainly, a debris piece smaller than a low-res
+   *  pixel cut a blocky hole in the cloud round itself (stair-stepped halos). */
+  vec4 cloudTo(float z) {
+    if (uDbg > 0.5) return vec4(0.0, 0.0, 0.0, 1.0); // debug: ground only
+    vec2 f = vUv * uVolSize - 0.5, b = floor(f), fr = f - b;
+    vec4 acc = vec4(0.0), best = vec4(0.0);
+    float ws = 0.0, bestE = 1e9;
+    for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
+      vec2 o = vec2(float(i), float(j));
+      vec2 u = (b + o + 0.5) / uVolSize;
+      float di = texture(tDepth, u).x;
+      float zi = di >= 1.0 ? 1e7 : exp2(di * uLogFar) - 1.0;
+      float e = abs(zi - z) / max(min(zi, z), 1.0);
+      vec2 wb2 = mix(1.0 - fr, fr, o);
+      float wgt = wb2.x * wb2.y * exp(-e * 30.0);
+      vec4 v = texture(tVol, u);
+      acc += v * wgt;
+      ws += wgt;
+      if (e < bestE) { bestE = e; best = v; }
+    }
+    return ws > 1e-4 ? acc / ws : best;
+  }
+  void main() {
+    vec2 ndc = vUv * 2.0 - 1.0;
+    vec4 vp = uInvProj * vec4(ndc, 1.0, 1.0);
+    vec3 vd = normalize(vp.xyz / vp.w);
+    vec3 rd = normalize(mat3(uCamWorld) * vd);
+    float d = texture(tDepth, vUv).x;
+    vec3 fog = uFogCol * uExposure;
+    // The scene is cleared to nothing (alpha 0), so its alpha is how much of the pixel the sim
+    // drew: the rest is what lies behind. (Cleared to the fog colour, everything small in the air
+    // wore a pale halo.)
+    vec4 drawn = texture(tScene, vUv);
+    float cover = d >= 1.0 ? 0.0 : clamp(drawn.a, 0.0, 1.0);
+    vec3 col = vec3(0.0);
+    if (cover < 0.999) {
+      vec4 vol = cloudTo(1e7);
+      col = farBg(rd, vd, fog) * vol.a + vol.rgb;
+    }
+    if (cover > 0.0) {
       // the town as the sim drew it, in the storm's shadow
       float w = exp2(d * uLogFar) - 1.0;
       vec3 pw = uCamWorld[3].xyz + rd * (w / max(-vd.z, 1e-4));
@@ -152,35 +191,10 @@ const compositeFrag = /* glsl */ `
       float ffS = clamp((w - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0);
       float shade = (0.55 + 0.45 * lt.r) * (0.85 + 0.15 * lt.g);
       if (uDbg > 1.5) shade = 1.0;
-      bg = texture(tScene, vUv).rgb * uExposure * mix(shade, 1.0, ffS);
+      vec3 bg = drawn.rgb / cover * uExposure * mix(shade, 1.0, ffS);
+      vec4 vol = cloudTo(w);
+      col = mix(col, bg * vol.a + vol.rgb, cover);
     }
-    // Edge-aware upscaling: the cloud layer is traced at low resolution, each low-res pixel up to
-    // whatever its centre's ray hit. Take it only from the neighbouring low-res pixels that saw
-    // what this pixel sees (by depth): stretched plainly, a debris piece smaller than a low-res
-    // pixel cut a blocky hole in the cloud round itself (stair-stepped halos).
-    vec4 vol;
-    {
-      vec2 f = vUv * uVolSize - 0.5, b = floor(f), fr = f - b;
-      float z = d >= 1.0 ? 1e7 : exp2(d * uLogFar) - 1.0;
-      vec4 acc = vec4(0.0), best = vec4(0.0);
-      float ws = 0.0, bestE = 1e9;
-      for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
-        vec2 o = vec2(float(i), float(j));
-        vec2 u = (b + o + 0.5) / uVolSize;
-        float di = texture(tDepth, u).x;
-        float zi = di >= 1.0 ? 1e7 : exp2(di * uLogFar) - 1.0;
-        float e = abs(zi - z) / max(min(zi, z), 1.0);
-        vec2 wb2 = mix(1.0 - fr, fr, o);
-        float wgt = wb2.x * wb2.y * exp(-e * 30.0);
-        vec4 v = texture(tVol, u);
-        acc += v * wgt;
-        ws += wgt;
-        if (e < bestE) { bestE = e; best = v; }
-      }
-      vol = ws > 1e-4 ? acc / ws : best;
-    }
-    if (uDbg > 0.5) vol = vec4(0.0, 0.0, 0.0, 1.0); // debug: ground only
-    vec3 col = bg * vol.a + vol.rgb;
     col = aces(col * 0.85);
     gl_FragColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
   }
@@ -280,9 +294,6 @@ export function installStorm(h: StormHost): StormControl {
   return control;
 }
 
-/** The sim's own flat cloud deck, wall-cloud disk, funnel mesh and dust-tracer sprites: replaced by
- *  the volume (its debris cloud draws the lofted dust). The sim resets the funnel's and the
- *  tracers' visibility every frame, so they only need hiding. */
 /**
  * Ground apron: the sim's ground is a 12 km square. Past it, the same material (same farm
  * texture, colour and lighting, fogged by three.js the same way) carries on as a ring out to
@@ -328,10 +339,14 @@ function groundApron(scene: THREE.Scene): THREE.Mesh | null {
   return apron;
 }
 
-function hideSimClouds(scene: THREE.Scene, hide: boolean, deckOnly = false): void {
+/** The sim's own flat cloud deck, wall-cloud disk, funnel mesh and dust tracers: replaced by the
+ *  volume (its debris cloud draws the lofted dust). Other points, the flying leaves, stay (Spec 15,
+ *  TREE-17). The sim resets the funnel's and the dust's visibility every frame, so they only need
+ *  hiding. */
+export function hideSimClouds(scene: THREE.Object3D, hide: boolean, deckOnly = false): void {
   scene.traverse((o) => {
-    if ((o as THREE.Points).isPoints && hide && !deckOnly && ((o as THREE.Points).material as THREE.PointsMaterial).isPointsMaterial) {
-      o.visible = false;
+    if (o.name === DUST_LAYER) {
+      if (hide && !deckOnly) o.visible = false;
       return;
     }
     const m = o as THREE.Mesh;
@@ -1171,10 +1186,9 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       const bgSave = scene.background;
       scene.background = null;
       renderer.setRenderTarget(sceneRT);
-      // clear to the fog colour, not black: edge pixels the ground only partly covers are smoothed
-      // with the clear colour, and black drew a dark line along the edge of the sim's ground
-      const fogC = (scene.fog as THREE.Fog | null)?.color;
-      renderer.setClearColor(fogC ?? new THREE.Color(0x8793a0), 1);
+      // clear to nothing: a smoothed edge pixel's alpha says how much of it was drawn, and the
+      // composite fills the rest with what lies behind
+      renderer.setClearColor(0x000000, 0);
       renderer.clear();
       const ap = groundApron(scene);
       if (ap) scene.add(ap);

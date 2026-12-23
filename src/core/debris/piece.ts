@@ -51,6 +51,9 @@ export interface Piece {
   /** A heavy piece moving as a rigid body in the heavy-debris world (Spec 04 v2.0): the point
    *  model leaves it alone while set. */
   rigid?: boolean;
+  /** The sliding house (id) it goes along with (Spec 04 v3.9): pushed by a wall, stuck in one or on
+   *  the upper floor. */
+  riding?: number;
   /** Retired from the heavy-debris world: the field moves it to the permanent debris field. */
   settleNow?: boolean;
   /** Carried off with a swept slab it lay on (Spec 04 v2.3): hidden, counted as swept mass. */
@@ -73,6 +76,8 @@ export interface Piece {
   contact?: { house: number; plane: number; t: number };
   /** A tree or snapped top as a rigid body (Spec 15 v1.2): its two boxes, plates and hinge. */
   tree?: TreeBody;
+  /** The mobile home it is (Spec 22): the body its unit became when it rolled, by the unit's id. */
+  unit?: number;
   /** Has been lofted above the cloud base (Spec 04 v3.1: counted lofted once). */
   lofted?: boolean;
   /** Came back from the aloft pool into the active pool (Spec 04 v3.0). */
@@ -100,6 +105,9 @@ export interface LightHold {
   local: Vec3;
   normal: Vec3;
   out: boolean;
+  /** Held at a typed building instead (Spec 22): it and the local point (`local` is the world's,
+   *  as for a slab: these don't move). */
+  block?: { b: import("../blocks/types").BlockBuilding; at: Vec3 };
 }
 
 export function terminalSpeed(kindOrPiece: DebrisKind | Piece): number {
@@ -119,7 +127,8 @@ export function liftForce(p: Piece, rel: Vec3): Vec3 {
   const ly = rel.x * rel.x + rel.z * rel.z;
   const lz = -rel.z * rel.y;
   const lmag = Math.hypot(lx, ly, lz);
-  if (Math.hypot(ax, az) < 1e-9 || lmag < 1e-12) return zero;
+  const am = Math.hypot(ax, az);
+  if (am < 1e-9 || lmag < 1e-12) return zero;
   const relMag2 = rel.x * rel.x + rel.y * rel.y + rel.z * rel.z;
   const f = (p.spin * 0.5 * AIR_DENSITY * k.cla * relMag2) / lmag;
   let ox = lx / lmag;
@@ -127,7 +136,6 @@ export function liftForce(p: Piece, rel: Vec3): Vec3 {
   let oz = lz / lmag;
   if (p.liftRoll) {
     // Rotate the lift direction about the relative wind: mix in the horizontal side axis.
-    const am = Math.hypot(ax, az);
     const c = Math.cos(p.liftRoll);
     const s = Math.sin(p.liftRoll);
     ox = c * ox + (s * ax) / am;

@@ -2,7 +2,7 @@
  * Debris pool (Spec 04 v1.4): component-shaped spawning, rubble, stepping, freezing on
  * overflow, permanent debris field, mass bookkeeping.
  */
-import { AREAL_MASS, LAYOUT } from "../../config/buildings";
+import { AREAL_MASS, LAYOUT, SLIDE, TWO_STORY } from "../../config/buildings";
 import { ALOFT, DEBRIS, DEBRIS_COLORS, DEBRIS_KINDS, HEAVY, LIGHT, SPAWN_TABLE, TURBULENCE, compact, sheet } from "../../config/debris";
 import type { LightKind } from "../../config/debris";
 import { AIR_DENSITY } from "../../config/atmosphere";
@@ -10,21 +10,29 @@ import { airDensity, windAloft, type AloftStorm } from "../storm/aloft";
 import type { DebrisKind, DebrisKindDef } from "../../config/debris";
 import { createRng } from "../math/rng";
 import type { Vec3 } from "../math/vec";
-import { faceTangent, interiorWalls, LOCAL_NORMALS, panelCenter, sectionGeometry, sectionPlan, toWorld } from "../damage/layout";
+import { faceTangent, floorLevel, interiorWalls, LOCAL_NORMALS, lowerWall, panelBase, panelCenter, panelHeight, sectionGeometry, sectionPlan, toWorld } from "../damage/layout";
 import type { Building, FailureRecord, QueuedImpact } from "../damage/types";
 import type { TornadoState } from "../wind/types";
 import { windAt } from "../wind/windField";
+import { qrot } from "../structure/framing";
 import { bumpKick, isSliding, restingForces, snag, stepPiece, supportHeight, terminalSpeed, wakeIfForced } from "./piece";
 import { collectRain, rainAt, wetFactor } from "./wet";
 import { turbulentStep } from "./langevin";
 import { IMPACT } from "../../config/impacts";
 import { CHIMNEY, CONDENSER, CONTENTS, DRYWALL_COLOR, FENCE, GUTTER, PARTITION_AREAL, VENEER } from "../../config/structure";
-import { clipEnvelope, clipSlab, dirToWorld, hasEnvelope, insideLocal, lyingOnSlab, overSlab, planesOf, pointToWorld, shiftCarries, shiftTo, slabHalf, surfaceAt, toLocal } from "../impact/envelope";
+import { ALL_HOUSE, clipEnvelope, clipSlab, dirToWorld, failedHouseKeys, housePartsTouched, FLOOR_PLANE, hasEnvelope, insideLocal, lyingOnSlab, overFloor, overSlab, planesOf, pointToWorld, boxOverlaps, eaveY, housePartStands, slabHalf, surfaceAt, toLocal } from "../impact/envelope";
 import type { EnvelopeHit, Extent, ImpactTargets, PlaneId, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
-import { arrives, bounce, floorUnder, halfExtentAlong, unbury } from "../impact/contact";
+import { arrives, bounce, floorUnder, halfExtentAlong, nearVehicle, reachOf, touchesPiece, touchesVehicle, unbury, wallBetween } from "../impact/contact";
+import { blockPartsTouched, blockPlaneOpen, blockShiftCarries, blockSurfaceAt, blockUnder, clipBlock, failedPartKey, floorCellUnder, floorY, isRoofPlane, nearBlock, resolveBlockImpact } from "../blocks/contact";
+import type { BlockHit } from "../blocks/contact";
+import { blockToWorld } from "../blocks/layout";
+import { blockPieces } from "../blocks/pieces";
+import { unitBox, unitFloorBox } from "../blocks/unit";
+import type { BlockBuilding, BlockFailure, BlockImpact } from "../blocks/types";
 import type { Missile } from "../impact/impact";
 import type { LightHold, Piece } from "./piece";
+import { stemProbes } from "../trees/debris";
 import type { TreeBody } from "../trees/debris";
 import { betaFromLnZ0, effLnZ0, isField, tableAt } from "../terrain/roughness";
 import { PROFILE_EPSILON, TERRAIN_BETA } from "../../config/wind";
@@ -98,6 +106,15 @@ export interface DebrisStats {
 
 type Q = [number, number, number, number];
 
+/** A vector turned by a quaternion. */
+function rotate(q: Q, v: Vec3): Vec3 {
+  const [x, y, z, w] = q;
+  const tx = 2 * (y * v.z - z * v.y);
+  const ty = 2 * (z * v.x - x * v.z);
+  const tz = 2 * (x * v.y - y * v.x);
+  return { x: v.x + w * tx + y * tz - z * ty, y: v.y + w * ty + z * tx - x * tz, z: v.z + w * tz + x * ty - y * tx };
+}
+
 /** Quaternion from an orthonormal basis: the box's local X, Y, Z axes in world space. */
 export function quatFromBasis(x: Vec3, y: Vec3, z: Vec3): Q {
   const m00 = x.x, m10 = x.y, m20 = x.z;
@@ -140,17 +157,20 @@ function dirWorld(b: Building, lx: number, ly: number, lz: number): Vec3 {
 
 const cross = (a: Vec3, b: Vec3): Vec3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
 
+/** Height of the brick on a wall panel (m): down over the slab's edge on the lowest walls. */
+const veneerHeight = (b: Building, p: Building["panels"][number]) => panelHeight(b, p) + (panelBase(b, p) === 0 ? SLAB : 0);
+
 /** Approximate count of real objects a failure releases per representative piece kind. */
 function realCount(b: Building, rec: FailureRecord, kind: DebrisKind): number {
   switch (rec.part) {
-    case "siding": return (b.panels[rec.index]!.len * b.wallHeight) / 0.95;
+    case "siding": return (b.panels[rec.index]!.len * panelHeight(b, b.panels[rec.index]!)) / 0.95;
     case "roofCover": return sectionGeometry(b, b.nx, b.sections[rec.index]!).area / 0.33;
     case "window": return 30;
     // Shards; the wall itself is released as panels (Spec 04 v2.4).
     case "partition": return kind === "stud" ? 10 : 5;
     case "sweep": return kind === "stud" ? 10 : 60;
     // Spec 14's parts: the bricks of a veneer panel, the stack's courses, a fence run's panels.
-    case "veneer": return (b.panels[rec.index]!.len * (b.wallHeight + SLAB) * VENEER.thickness * VENEER.density) / DEBRIS_KINDS.brick.mass;
+    case "veneer": return (b.panels[rec.index]!.len * veneerHeight(b, b.panels[rec.index]!) * VENEER.thickness * VENEER.density) / DEBRIS_KINDS.brick.mass;
     case "porch": return b.extras?.porch?.posts ?? 2;
     case "chimney": return (rec.index === 1 ? b.extras?.chimney?.coursesAll : b.extras?.chimney?.courses) ?? 2;
     case "gutter": return b.width / Math.max(2, Math.round(b.width / LAYOUT.panelTarget)) / GUTTER.length;
@@ -180,7 +200,35 @@ export interface LaunchState {
 export interface HeavySink {
   /** Take a new heavy piece from house `b`, at its pose and velocity. */
   take(p: Piece, b: Building, time: number): void;
+  /** Let one go: what it was is something else now (a mobile home in pieces, Spec 22 v1.7). */
+  drop?(p: Piece): void;
 }
+
+/** The debris field's key of what `floorCellUnder` found. */
+const onKey = (b: BlockBuilding, cell: number): string => `${b.id}:${cell >= 0 ? `r:${cell}` : "b:0"}`;
+
+/** A house sliding off its foundation (Spec 04 v3.9): the settled light pieces around it and those
+ *  going along with it. */
+interface SlideRun {
+  b: Building;
+  near: Piece[];
+  riders: Map<Piece, Rider>;
+}
+/** What a piece going along with a house rides on: the parts holding or pushing it (it is let go when
+ *  none stands), whether it is in or on the house (else on the ground, pushed), and whether it goes
+ *  back to the permanent field after. */
+interface Rider {
+  keys: string[];
+  aboard: boolean;
+  settles: boolean;
+}
+
+/** A tree's stem, for what it leans on (m; its butt's radius, about). */
+const STEM_REACH = { x: 0.3, y: 0.3, z: 0.3 } as const;
+/** A piece rests on or against a vehicle within this of it, and the vehicle has left once it is that far off (m;
+ *  as for house parts, Spec 04 v3.8). */
+const VEHICLE_REACH = 0.15;
+const NO_SOURCE = { id: -1 } as const;
 
 export class DebrisField {
   readonly pieces: Piece[] = [];
@@ -263,6 +311,20 @@ export class DebrisField {
       liftRoll: (rng() * 2 - 1) * TURBULENCE.maxLiftRoll,
       gust: { x: 0, y: 0, z: 0 },
       origin: { x: b.x, z: b.z },
+      // One layout for every piece of the pool (Spec 18 v1.9): what may come later has its place from the start.
+      // (Light debris' own fields aside: it isn't stepped here.)
+      grounded: undefined,
+      steppedTo: undefined,
+      contact: undefined,
+      rigid: undefined,
+      hidden: undefined,
+      settleNow: undefined,
+      riding: undefined,
+      goods: undefined,
+      lodgedIn: undefined,
+      angVel: undefined,
+      tree: undefined,
+      swept: undefined,
     };
   }
 
@@ -358,7 +420,7 @@ export class DebrisField {
     const H = b.wallHeight;
     let c = this.lightCarry.get(b.id);
     if (!c) {
-      c = { insulation: 0, paper: 0, paperLeft: LIGHT.paper * b.width * b.depth, opened: new Set<number>() };
+      c = { insulation: 0, paper: 0, paperLeft: LIGHT.paper * b.width * b.depth * (b.stories ?? 1), opened: new Set<number>() };
       this.lightCarry.set(b.id, c);
     }
     const carry = c;
@@ -382,11 +444,13 @@ export class DebrisField {
       carry.opened.add(rec.index);
       const panel = b.panels[rec.index]!;
       const n = LOCAL_NORMALS[panel.face]!;
+      const Hp = panelHeight(b, panel);
+      const base = SLAB + panelBase(b, panel);
       const at = () => {
-        const l = panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * panel.len * 0.9 }, SLAB + 0.3 + rng() * (H - 0.6));
+        const l = panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * panel.len * 0.9 }, base + 0.3 + rng() * (Hp - 0.6));
         return toWorld(b, l.x + n.x * LIGHT.offset, l.y, l.z + n.z * LIGHT.offset);
       };
-      emit("insulation", LIGHT.wall * panel.len * H, at);
+      emit("insulation", LIGHT.wall * panel.len * Hp, at);
       emit("paper", paper(LIGHT.paper * panel.len * LIGHT.paperDepth), at);
       return;
     }
@@ -499,6 +563,11 @@ export class DebrisField {
     this.stats.lightHeld = held;
     this.lightN = light + held;
     this.stats.aloftTop = top;
+    for (const [b, at] of this.aloftAt) {
+      at.x = b.shift?.x ?? 0;
+      at.z = b.shift?.z ?? 0;
+      if (!this.slides.has(b.id)) this.aloftAt.delete(b);
+    }
     for (const p of back) {
       this.massReturned += p.def.mass * p.represents;
       p.rejoined = true;
@@ -576,10 +645,14 @@ export class DebrisField {
       if (p.held) {
         const h = p.held;
         const e = h.slab ? h.b : h.b.detail ? h.b.standIn : h.b;
-        const open = !h.slab && (!e || !hasEnvelope(e) || surfaceAt(e, h.plane as PlaneId, h.local).kind === "opening");
+        const open = h.block
+          ? blockPlaneOpen(h.block.b, h.plane, h.block.at)
+          : !h.slab && (!e || !hasEnvelope(e) || surfaceAt(e, h.plane as PlaneId, h.local).kind === "opening");
         if (!open) {
           const side = h.out ? LIGHT.standoff : -LIGHT.standoff;
-          const at = h.slab ? h.local : pointToWorld(e!, h.local);
+          // (Where the house is now, if it slides: v3.9. Of the typed buildings only a mobile home off its
+          // piers has moved.)
+          const at = h.block?.b.shift ? pointToWorld(h.block.b, h.block.at) : h.slab ? h.local : pointToWorld(e!, h.local);
           p.pos.x = at.x + h.normal.x * side;
           p.pos.y = at.y + h.normal.y * side;
           p.pos.z = at.z + h.normal.z * side;
@@ -658,7 +731,7 @@ export class DebrisField {
         return false;
       }
       // Houses: the first standing surface the step crosses stops it (no pass-through).
-      if (targets && Math.min(from.y, to.y) < LIGHT.houseTop) {
+      if (targets && (targets.blocksNear || Math.min(from.y, to.y) < LIGHT.houseTop)) {
         const hold = this.lightHit(from, to, targets);
         if (hold) {
           const side = hold.out ? LIGHT.standoff : -LIGHT.standoff;
@@ -690,16 +763,17 @@ export class DebrisField {
 
   /** The first standing house surface (wall, roof, a slab's side) a light piece's step crosses,
    *  as a hold: the envelope of a detailed house is its stand-in's. */
-  private lightHit(from: Vec3, to: Vec3, targets: ImpactTargets): LightHold | null {
+  private lightHit(start: Vec3, to: Vec3, targets: ImpactTargets): LightHold | null {
+    let from = start;
     const len = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
     let best: LightHold | null = null;
     let bestT = Infinity;
     for (const b of targets.near(to.x, to.z)) {
       const R = Math.hypot(b.width, b.depth) / 2 + IMPACT.slabMargin + 1;
-      if (Math.hypot(from.x - b.x, from.z - b.z) - len > R) continue;
-      const sh = clipSlab(b, from, to);
+      if (Math.hypot(start.x - b.x, start.z - b.z) - len > R) continue;
+      const sh = clipSlab(b, start, to);
       if (sh && sh.entering && !sh.top) {
-        const t = len > 0 ? Math.hypot(sh.point.x - from.x, sh.point.y - from.y, sh.point.z - from.z) / len : 0;
+        const t = len > 0 ? Math.hypot(sh.point.x - start.x, sh.point.y - start.y, sh.point.z - start.z) / len : 0;
         if (t < bestT) {
           bestT = t;
           best = { b, slab: true, plane: -1, local: { ...sh.point }, normal: { ...sh.normal }, out: true };
@@ -707,12 +781,24 @@ export class DebrisField {
       }
       const e = b.detail ? b.standIn : b;
       if (!e || !hasEnvelope(e)) continue;
+      // A house that has slid since the last aloft step (v3.9): the step as it sees it.
+      const was = this.aloftAt.get(b);
+      from = was ? { x: start.x + (b.shift?.x ?? 0) - was.x, y: start.y, z: start.z + (b.shift?.z ?? 0) - was.z } : start;
       if (from.y > e.wallHeight + e.roofRise + SLAB && to.y > e.wallHeight + e.roofRise + SLAB) continue;
       const h = clipEnvelope(e, from, to);
       if (!h || h.surface.kind === "opening" || h.t >= bestT) continue;
       bestT = h.t;
       best = { b, slab: false, plane: h.plane, local: { ...h.local }, normal: { ...h.normal }, out: h.entering };
     }
+    const near = targets.blocksNear?.(to.x, to.z);
+    if (near)
+      for (const k of near) {
+        if (!nearBlock(k, to.x, Math.min(start.y, to.y), to.z, len + 0.1)) continue;
+        const h = clipBlock(k, start, to);
+        if (!h || h.t >= bestT) continue;
+        bestT = h.t;
+        best = { b: k as unknown as Building, slab: true, plane: h.plane, local: { ...h.point }, normal: { ...h.normal }, out: h.entering, block: { b: k, at: { ...h.local } } };
+      }
     return best;
   }
 
@@ -784,9 +870,11 @@ export class DebrisField {
     const rng = this.rng;
     // `topple`: a standing piece that tips over about its base edge, toward `d` (its height `h`).
     const out: { p: Piece; rubble?: () => boolean | void; launched?: boolean; topple?: { d: Vec3; h: number } }[] = [];
-    const H = b.wallHeight;
+    // The walls round the rooms on the slab: to the eave, or to a two-story home's upper floor.
+    const H = lowerWall(b);
     const up: Vec3 = { x: 0, y: 1, z: 0 };
     this.releaseLodged(b, rec);
+    this.dropFromHouse(b, rec.part, rec.index, time);
     if (this.aloftOn && (rec.part === "wallPanel" || rec.part === "roofDeck" || rec.part === "roofBay")) this.releaseLight(b, rec, time);
 
     // Representative pieces (shingles, siding, glass, studs, chunks).
@@ -802,10 +890,11 @@ export class DebrisField {
           const panel = b.panels[rec.part === "siding" ? rec.index : b.panes[rec.index]!.panel]!;
           const n = LOCAL_NORMALS[panel.face]!;
           const t = faceTangent(panel.face);
+          const base = SLAB + panelBase(b, panel);
           const c =
             rec.part === "siding"
-              ? panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * panel.len * 0.8 }, SLAB + 0.3 + rng() * (H - 0.6))
-              : panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * LAYOUT.paneSize * 0.8 }, SLAB + LAYOUT.paneSill + LAYOUT.paneSize / 2 + (rng() - 0.5) * LAYOUT.paneSize * 0.8);
+              ? panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * panel.len * 0.8 }, base + 0.3 + rng() * (panelHeight(b, panel) - 0.6))
+              : panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * LAYOUT.paneSize * 0.8 }, base + LAYOUT.paneSill + LAYOUT.paneSize / 2 + (rng() - 0.5) * LAYOUT.paneSize * 0.8);
           const off = SPAWN_OFFSET + DEBRIS_KINDS[kind].dims[2];
           l = { x: c.x + n.x * off, y: c.y, z: c.z + n.z * off };
           const xw = dirWorld(b, t.x, 0, t.z);
@@ -823,7 +912,7 @@ export class DebrisField {
           const nw = dirWorld(b, nl.x, nl.y, nl.z);
           q = quatFromBasis(xw, nw, cross(xw, nw));
         } else if (EXTRA_PARTS.has(rec.part)) {
-          l = extraSpot(b, rec, rng, H);
+          l = extraSpot(b, rec, rng);
         } else {
           l = { x: (rng() - 0.5) * b.width, y: SLAB + 0.3 + rng() * (H - 0.3) * (rec.part === "sweep" ? 0.2 : 1), z: (rng() - 0.5) * b.depth };
         }
@@ -862,7 +951,9 @@ export class DebrisField {
       const panel = b.panels[rec.index]!;
       const n = LOCAL_NORMALS[panel.face]!;
       const t = faceTangent(panel.face);
-      const c = panelCenter(b, panel, SLAB + H / 2);
+      const H = panelHeight(b, panel);
+      const foot = panelBase(b, panel);
+      const c = panelCenter(b, panel, SLAB + foot + H / 2);
       const xw = dirWorld(b, t.x, 0, t.z);
       const nw = dirWorld(b, n.x, 0, n.z);
       const mass = AREAL_MASS.wallPanel * panel.len * H;
@@ -878,6 +969,12 @@ export class DebrisField {
           if (fall < 0) {
             // Fell inward: flat on the slab.
             p.pos = toWorld(b, c.x + fall * n.x * (H / 2), 0, c.z + fall * n.z * (H / 2));
+            p.q = quatFromBasis(xw, up, cross(xw, up));
+            return false;
+          }
+          if (foot > 0) {
+            // From an upper story, clear of the wall below.
+            p.pos = toWorld(b, c.x + n.x * (H / 2 + 1), 0, c.z + n.z * (H / 2 + 1));
             p.q = quatFromBasis(xw, up, cross(xw, up));
             return false;
           }
@@ -961,6 +1058,19 @@ export class DebrisField {
             out.push({ p: this.makePiece(b, "rafter", DEBRIS_KINDS.rafter, pos, null, DEBRIS_COLORS.rafter!, 1, time) });
           }
       }
+    } else if (rec.part === "floor") {
+      // A two-story home's upper floor comes down (Spec 22), in a section per roof column, inside
+      // the walls still standing: dropping from where it was.
+      const W = (b.width - 0.3) / b.nx;
+      const D = b.depth - 0.3;
+      const zw = dirWorld(b, 0, 0, 1);
+      // (The whole floor's mass: out to the walls' faces.)
+      const def = sheet("Upper floor section", D, W, TWO_STORY.floorDepth, (TWO_STORY.floorAreal * b.width * b.depth) / b.nx);
+      for (let i = 0; i < b.nx; i++) {
+        const at = toWorld(b, (i + 0.5 - b.nx / 2) * W, SLAB + TWO_STORY.storyHeight - TWO_STORY.floorDepth / 2, 0);
+        out.push({ p: this.makePiece(b, "roofPanel", def, at, quatFromBasis(zw, up, cross(zw, up)), DEBRIS_COLORS.osb!, 1, time), rubble: () => false });
+      }
+      this.dropFromFloor(b, time);
     } else if (rec.part === "garage" && b.garage) {
       const panel = b.panels[b.garage.panel]!;
       const n = LOCAL_NORMALS[panel.face]!;
@@ -1062,7 +1172,13 @@ export class DebrisField {
       }
       if (rubble && ((!launched && !this.canMove(p, rec.wind)) || poolFull)) {
         // Lying flat on the ground, or on the slab where it fell onto it (unless placed leaning).
-        if (!rubble()) p.pos.y = (overSlab(b, p.pos) ? IMPACT.slabTop : 0) + p.def.dims[2] / 2;
+        const above = p.pos.y;
+        if (!rubble()) {
+          p.pos.y = above;
+          const onFloor = !!b.floor && overFloor(b, p.pos);
+          p.pos.y = (onFloor ? SLAB + floorLevel(b) : overSlab(b, p.pos) ? IMPACT.slabTop : 0) + p.def.dims[2] / 2;
+          if (onFloor) this.restOnFloor(p, { near: () => [b] });
+        }
         // Not half inside a slab's edge either (its own, or a close neighbor's).
         unbury(p, this.targets ?? { near: () => [b] });
         p.grounded = true;
@@ -1080,15 +1196,15 @@ export class DebrisField {
   }
 
   /**
-   * House `b` shifted off its foundation from `prev` (Spec 03 DOD 5): the light pieces it carries
-   * move with it, flying, resting and settled (Spec 04 v2.15, DEB-35, the heavy world's rule:
-   * `shiftCarries`). One taken off the slab's edge drops to the ground beside it. Heavy bodies
-   * are the heavy world's.
+   * Mobile home `b` slid off its piers from `prev` (Spec 22 v1.7): the light pieces it carries move
+   * with it, flying, resting and settled (`blockShiftCarries`). Heavy bodies are the heavy world's.
    */
-  carryShift(b: Building, prev: { x: number; z: number } | null): void {
+  carryShift(b: BlockBuilding, prev: { x: number; z: number } | null): Map<Piece, Piece> {
+    /** What it moved: the pieces themselves, or a settled one's copy. */
+    const took = new Map<Piece, Piece>();
     const dx = (b.shift?.x ?? 0) - (prev?.x ?? 0);
     const dz = (b.shift?.z ?? 0) - (prev?.z ?? 0);
-    if (dx === 0 && dz === 0) return;
+    if (dx === 0 && dz === 0) return took;
     const before = { ...b, shift: prev };
     const reach = (Math.hypot(b.width, b.depth) / 2 + Math.hypot(dx, dz) + 3) ** 2;
     const half = [0, 0, 0];
@@ -1098,17 +1214,18 @@ export class DebrisField {
       const ox = p.pos.x - (b.x + (prev?.x ?? 0));
       const oz = p.pos.z - (b.z + (prev?.z ?? 0));
       if (ox * ox + oz * oz > reach) return null;
+      // Stuck in one of its walls or its roof: it goes where that goes.
+      if (p.lodgedIn?.startsWith(`${b.id}:`)) return { x: p.pos.x + dx, y: p.pos.y, z: p.pos.z + dz };
       half[0] = p.def.dims[0] / 2;
       half[1] = p.def.dims[1] / 2;
       half[2] = p.def.dims[2] / 2;
-      if (!shiftCarries(before, b, p.pos, p.q, half)) return null;
-      const at = shiftTo(b, p.pos, dx, dz, p.def.dims[0], half[2]);
-      return at;
+      return blockShiftCarries(before, b, p.pos, p.q, half) ? { x: p.pos.x + dx, y: p.pos.y, z: p.pos.z + dz } : null;
     };
     for (const p of this.pieces) {
       const at = to(p);
       if (!at) continue;
       p.pos = at;
+      took.set(p, p);
       if (p.resting) {
         p.resting = false;
         p.grounded = false;
@@ -1122,13 +1239,185 @@ export class DebrisField {
       const r = this.settled[i]!;
       const at = to(r);
       if (!at) continue;
-      r.hidden = true;
-      moved.push({ ...r, id: this.nextId++, pos: at, vel: { x: 0, y: 0, z: 0 }, q: [...r.q] as Q, gust: { x: 0, y: 0, z: 0 } });
+      const p = this.replace(r, at, b.id);
+      moved.push(p);
+      took.set(r, p);
     }
     if (moved.length) {
       this.settledVersion++;
       for (const p of moved) this.settle(p);
     }
+    return took;
+  }
+  /** A copy of a settled piece at `at`, which hides it. What finds the old piece finds the copy: its
+   *  wall's failure, its slab's sweep. */
+  private replace(r: Piece, at: Vec3, building: number): Piece {
+    const p: Piece = { ...r, id: this.nextId++, pos: at, vel: { x: 0, y: 0, z: 0 }, q: [...r.q] as Q, gust: { x: 0, y: 0, z: 0 } };
+    r.hidden = true;
+    for (const list of [r.lodgedIn && this.lodged.get(r.lodgedIn), this.rubbleOf.get(building)]) {
+      const k = list ? list.indexOf(r) : -1;
+      if (list && k >= 0) list[k] = p;
+    }
+    return p;
+  }
+
+  // --- Houses sliding off their foundations (Spec 04 v3.9).
+  private readonly slides = new Map<number, SlideRun>();
+  /** Where each stood (its shift, m) at the last aloft step. */
+  private readonly aloftAt = new Map<Building, { x: number; z: number }>();
+
+  /** Within a sliding house's reach, by the piece's largest extent. */
+  private inReach(b: Building, p: Piece): boolean {
+    const r = Math.sqrt(b.width * b.width + b.depth * b.depth) / 2 + SLIDE.distance + p.def.dims[0] + 1;
+    const dx = p.pos.x - b.x;
+    const dz = p.pos.z - b.z;
+    return dx * dx + dz * dz < r * r;
+  }
+  private bySlide(p: Piece): boolean {
+    for (const s of this.slides.values()) if (this.inReach(s.b, p)) return true;
+    return false;
+  }
+  /** On a house, against it, or where its slide takes it. (A leaning tree by its stem and crown.) */
+  private inWay(b: Building, p: Piece): boolean {
+    const s = b.slide!;
+    const pad = 0.1;
+    const t = p.tree;
+    const at = t ? stemProbes(p.pos, p.q, t.stemLen) : [p.pos];
+    const half = t ? [t.crownWidth / 2, t.crownWidth / 2, t.crownWidth / 2] : p.def.dims.map((d) => d / 2 + pad);
+    // (dims are length, width, thickness; the box's axes length, thickness, width.)
+    const box = t ? half : [half[0]!, half[2]!, half[1]!];
+    for (let k = 0; k <= 4; k++) {
+      const there = { ...b, shift: { x: (s.x * k) / 4, z: (s.z * k) / 4 } };
+      if (at.some((q) => boxOverlaps(there, q, p.q, box))) return true;
+    }
+    return false;
+  }
+  /** The sliding house a piece the heavy world gives back lies in the way of, if any: it isn't at rest
+   *  for good yet. */
+  slidingAt(p: Piece): Building | null {
+    for (const s of this.slides.values()) if (this.inReach(s.b, p) && this.inWay(s.b, p)) return s.b;
+    return null;
+  }
+
+  /** House `b`'s anchorage has failed: it is about to slide. Heavy pieces lying on it, against it or in
+   *  its way go back to the heavy world, which moves them. */
+  startSlide(b: Building, time: number): void {
+    const run: SlideRun = { b, near: [], riders: new Map() };
+    this.aloftAt.set(b, { x: b.shift?.x ?? 0, z: b.shift?.z ?? 0 });
+    this.slides.set(b.id, run);
+    for (let i = 0, n = this.settled.length; i < n; i++) {
+      const p = this.settled[i]!;
+      if (p.hidden || !this.inReach(b, p)) continue;
+      if (!this.isHeavy(p)) run.near.push(p);
+      else if (this.inWay(b, p)) this.retake(p, b, time);
+    }
+  }
+
+  /** The house has moved on by `b.moving`: what rides on it goes along, and so does what one of its
+   *  walls has now reached. */
+  stepSlide(b: Building): void {
+    const run = this.slides.get(b.id);
+    const d = b.moving;
+    if (!run || !d) return;
+    for (const [p, r] of run.riders) {
+      if (p.hidden) run.riders.delete(p);
+      else if (r.keys.length && !r.keys.some((k) => housePartStands(b, k))) {
+        // What held it is gone: it falls.
+        run.riders.delete(p);
+        p.riding = undefined;
+        p.resting = p.grounded = false;
+        p.restedAt = Infinity;
+      } else this.ride(b, p, r, d);
+    }
+    if (b.sweep.failed) return;
+    for (let i = 0; i < this.pieces.length; i++) {
+      const p = this.pieces[i]!;
+      if (!p.resting || p.rigid || p.hidden || p.settleNow || p.riding !== undefined || !this.inReach(b, p)) continue;
+      const r = this.reached(b, p, d);
+      if (!r) continue;
+      p.riding = b.id;
+      p.restedAt = Infinity;
+      run.riders.set(p, { ...r, settles: false });
+      this.ride(b, p, r, d);
+    }
+    const near = run.near;
+    let k = 0;
+    for (let i = 0; i < near.length; i++) {
+      const s = near[i]!;
+      if (s.hidden) continue;
+      const r = this.reached(b, s, d);
+      if (!r) {
+        near[k++] = s;
+        continue;
+      }
+      const p = this.replace(s, { ...s.pos }, b.id);
+      this.settledVersion++;
+      p.resting = true;
+      p.riding = b.id;
+      p.restedAt = Infinity;
+      const old = this.pieces.length < this.cap ? -1 : this.oldestResting(false);
+      if (old < 0) this.pieces.push(p);
+      else {
+        const o = this.pieces[old]!;
+        this.pieces[old] = p;
+        this.settle(o);
+      }
+      run.riders.set(p, { ...r, settles: true });
+      this.ride(b, p, r, d);
+    }
+    near.length = k;
+  }
+
+  /** The house has stopped: what rode along lies where it is. */
+  endSlide(b: Building, time: number): void {
+    const run = this.slides.get(b.id);
+    if (!run) return;
+    this.slides.delete(b.id);
+    for (const [p, r] of run.riders) {
+      if (p.hidden) continue; // (the next step takes it out)
+      p.riding = undefined;
+      p.restedAt = time;
+      const targets = this.targets ?? { near: () => [b] };
+      if (!r.aboard) unbury(p, targets);
+      if (r.settles || p.lodgedIn) p.settleNow = true;
+      else this.restOnFloor(p, targets);
+    }
+  }
+
+  /** Does the house, which has just moved by `d`, take along a piece at rest? One stuck in it, on its
+   *  roof or its upper floor, or that a standing wall has reached. */
+  private reached(b: Building, p: Piece, d: { x: number; z: number }): Omit<Rider, "settles"> | null {
+    if (p.lodgedIn !== undefined) return p.lodgedIn.startsWith(`${b.id}:`) ? { keys: [], aboard: true } : null;
+    // Where it was on the house before the house moved.
+    const was = { x: p.pos.x + d.x, y: p.pos.y, z: p.pos.z + d.z };
+    if (b.floor && overFloor(b, was) && was.y < eaveY(b)) return { keys: ["floor"], aboard: true };
+    const l = toLocal(b, was);
+    if (was.y >= eaveY(b) && Math.abs(l.x) <= b.width / 2 && Math.abs(l.z) <= b.depth / 2) {
+      const keys = housePartsTouched(b, was, this.halfAlong(p, b)).filter((k) => k !== "floor" && housePartStands(b, k));
+      if (keys.length) return { keys, aboard: true };
+    }
+    this.extPiece = p;
+    const h = clipEnvelope(b, was, p.pos, this.ext);
+    if (!h || h.surface.kind === "opening" || h.plane === FLOOR_PLANE) return null;
+    // Toward it, not away from it.
+    if ((d.x * h.normal.x + d.z * h.normal.z) * (h.entering ? 1 : -1) <= 0) return null;
+    return { keys: [DebrisField.lodgeKey(b, h.surface).slice(`${b.id}:`.length)], aboard: false };
+  }
+
+  /** Move a piece along with the house; one pushed over the ground keeps to it, up onto a slab and down
+   *  off its edge. */
+  private ride(b: Building, p: Piece, r: Omit<Rider, "settles">, d: { x: number; z: number }): void {
+    const targets = this.targets ?? { near: () => [b] };
+    const up = r.aboard ? 0 : p.pos.y - supportHeight(p) - floorUnder(p, targets);
+    p.pos.x += d.x;
+    p.pos.z += d.z;
+    if (r.aboard) {
+      // On the house. (One stuck in its wall from outside, taken in over the slab, rides up onto it.)
+      p.pos.y = Math.max(p.pos.y, Math.min(floorUnder(p, targets), IMPACT.slabTop) + supportHeight(p));
+      return;
+    }
+    if (up > 0.1) return; // (clear of the ground)
+    p.pos.y = floorUnder(p, targets) + Math.max(up, 0) + supportHeight(p);
   }
 
   /** A heavy piece: a rigid body in the heavy-debris world, when there is one (Spec 04 v2.0). */
@@ -1141,18 +1430,20 @@ export class DebrisField {
    * world where it lies (Spec 04 v2.4: a swept slab's wind gets it). The old piece is hidden and
    * a new one, the same object, takes its place.
    */
-  retake(r: Piece, b: Building, time: number): Piece {
+  retake(r: Piece, b: { id: number }, time: number): Piece {
     r.hidden = true;
     this.settledVersion++;
     const p: Piece = {
       ...r, id: this.nextId++, pos: { ...r.pos }, vel: { x: 0, y: 0, z: 0 }, q: [...r.q] as Q, gust: { x: 0, y: 0, z: 0 },
       resting: false, grounded: false, hidden: false, restedAt: Infinity, rigid: true,
     };
-    delete p.settleNow;
-    delete p.swept;
-    delete p.angVel;
+    // (Not `delete`: it would turn the record into a slow one.)
+    p.riding = p.settleNow = p.swept = p.angVel = undefined;
     this.pieces.push(p);
-    this.heavy!.take(p, b, time);
+    this.heavy!.take(p, b as Building, time);
+    // What lies on it in the permanent field falls once it moves.
+    this.rigidNow?.push({ q: p, r: reachOf(p) });
+    this.leaningNear(p, (q) => void (q !== r && this.noteOn(q, p)));
     return p;
   }
 
@@ -1220,7 +1511,7 @@ export class DebrisField {
     const list: { i: number; p: Piece }[] = [];
     let rigidResting = 0;
     this.pieces.forEach((q, i) => {
-      if (!q.resting) return;
+      if (!q.resting || q.riding !== undefined) return;
       if (q.rigid) rigidResting++;
       else if (q.restedAt < Infinity) list.push({ i, p: q });
     });
@@ -1256,7 +1547,7 @@ export class DebrisField {
   /** The pool is at its cap and every piece in it is flying. */
   private poolFull(): boolean {
     if (this.pieces.length < this.cap) return false;
-    if (!this.spawning) return !this.pieces.some((q) => q.resting);
+    if (!this.spawning) return !this.pieces.some((q) => q.resting && q.riding === undefined);
     return this.restingQueue().rigidResting === 0 && this.oldestResting(false) < 0;
   }
 
@@ -1293,7 +1584,18 @@ export class DebrisField {
     let maxSpeed = 0;
     let maxHeight = 0;
     let removed = false;
+    const farM = this.farRmax * s.rMax;
+    // (The fastest by its square; its speed is worked out only when it leads.)
+    let top2 = -1;
+    const faster = (v: Vec3): void => {
+      const v2 = v.x * v.x + v.y * v.y + v.z * v.z;
+      if (v2 <= top2 * (1 - 1e-12)) return;
+      top2 = Math.max(top2, v2);
+      maxSpeed = Math.max(maxSpeed, Math.hypot(v.x, v.y, v.z));
+    };
 
+    this.rigidNow = null;
+    if (this.onPiece.size) this.dropFromPieces(time);
     for (let i = 0; i < this.pieces.length; i++) {
       const p = this.pieces[i]!;
       // Moving in the heavy-debris world (Spec 04 v2.0).
@@ -1302,17 +1604,34 @@ export class DebrisField {
         else {
           airborne++;
           // In the stats as it stands (INST-10), though the heavy engine moves it.
-          maxSpeed = Math.max(maxSpeed, Math.hypot(p.vel.x, p.vel.y, p.vel.z));
+          faster(p.vel);
           maxHeight = Math.max(maxHeight, p.pos.y);
         }
         continue;
       }
       // Retired from it: it stays where it lies, in the permanent debris field.
       if (p.settleNow) {
-        delete p.settleNow;
-        if (!p.hidden) this.settle(p);
+        p.settleNow = undefined;
+        if (!p.hidden) {
+          this.settle(p);
+          this.restOnBlocks(p, targets);
+          this.restOnHouses(p, targets);
+          this.restOnVehicles(p, targets);
+          this.restOnFloor(p, targets);
+          this.restOnPieces(p);
+        }
         this.pieces[i] = null as unknown as Piece;
         removed = true;
+        continue;
+      }
+      // Going along with a sliding house (Spec 04 v3.9).
+      if (p.riding !== undefined) {
+        p.steppedTo = time + dt;
+        if (!p.hidden) resting++;
+        else {
+          this.pieces[i] = null as unknown as Piece;
+          removed = true;
+        }
         continue;
       }
       if (p.resting) {
@@ -1341,11 +1660,14 @@ export class DebrisField {
       }
       // Far from the core the wind changes slowly: such a piece is advanced every other step,
       // by the time since it last was (Spec 04 v2.2), on alternate steps by its id.
-      const far = Math.hypot(p.pos.x - s.center.x, p.pos.z - s.center.z) > this.farRmax * s.rMax;
-      if (far && (this.stepNo + (p.stepPhase ?? p.id)) % 2 === 1 && p.steppedTo !== undefined && p.steppedTo >= time - 1e-9) {
+      // (Not beside a sliding house, whose walls move every step: v3.9.)
+      const cx = p.pos.x - s.center.x;
+      const cz = p.pos.z - s.center.z;
+      const far = cx * cx + cz * cz > farM * farM;
+      if (far && !(this.slides.size && this.bySlide(p)) && (this.stepNo + (p.stepPhase ?? p.id)) % 2 === 1 && p.steppedTo !== undefined && p.steppedTo >= time - 1e-9) {
         airborne++;
         // Not stepped this time, but airborne all the same: in the stats (INST-10).
-        maxSpeed = Math.max(maxSpeed, Math.hypot(p.vel.x, p.vel.y, p.vel.z));
+        faster(p.vel);
         maxHeight = Math.max(maxHeight, p.pos.y);
         continue;
       }
@@ -1362,7 +1684,7 @@ export class DebrisField {
         continue;
       }
       airborne++;
-      maxSpeed = Math.max(maxSpeed, Math.hypot(p.vel.x, p.vel.y, p.vel.z));
+      faster(p.vel);
       maxHeight = Math.max(maxHeight, p.pos.y);
     }
     if (removed) {
@@ -1402,7 +1724,7 @@ export class DebrisField {
       else if (isSliding(p)) this.marks.slide(p, fx, fz);
     }
     // Houses in the way (Spec 10): bounce, break through a window, or lodge.
-    if (targets && this.collide(p, { x: fx, y: fy, z: fz }, targets)) {
+    if (targets && this.collide(p, { x: fx, y: fy, z: fz }, targets, pdt)) {
       return GONE;
     }
     // Sliding on the floor it started the step on: one that ran off a slab's edge this step
@@ -1437,6 +1759,10 @@ export class DebrisField {
     }
     if (p.resting) {
       p.restedAt = time;
+      if (floor > IMPACT.slabTop) {
+        this.restOnRoof(p, targets!);
+        this.restOnFloor(p, targets);
+      }
       return RESTING;
     }
     return FLYING;
@@ -1482,23 +1808,36 @@ export class DebrisField {
 
   /** A component of a detailed house's stand-in is gone (Spec 10 v0.12): what was stuck in it
    *  falls free, as when a component house's part fails. */
-  releaseSurface(b: Building, part: FailureRecord["part"], index: number): void {
+  releaseSurface(b: Building, part: FailureRecord["part"], index: number, time = 0): void {
     this.releaseLodged(b, { part, index });
+    this.dropFromHouse(b, part, index, time);
+  }
+
+  /** A piece at rest on a two-story home's upper floor (Spec 22): it falls with the floor. */
+  private restOnFloor(p: Piece, targets: ImpactTargets | undefined): void {
+    for (const b of targets?.near(p.pos.x, p.pos.z) ?? []) if (b.floor && overFloor(b, p.pos)) return this.noteRoof(p, `${b.id}:floor`);
+  }
+  private dropFromFloor(b: Building, time: number): void {
+    this.dropFromRoof(`${b.id}:floor`, b, time);
   }
 
   /** A failed component lets the pieces stuck in it fall free. */
   private releaseLodged(b: Building, rec: Pick<FailureRecord, "part" | "index">): void {
     if (!this.lodged.size) return;
-    const keys: string[] = [];
-    const endFace = (col: number) => (col === 0 ? 2 : col === b.nx - 1 ? 0 : -1);
-    if (rec.part === "wallPanel") keys.push(`${b.id}:w:${rec.index}`, `${b.id}:g:${b.panels[rec.index]!.face}`);
-    else if (rec.part === "garage" && b.garage) keys.push(`${b.id}:w:${b.garage.panel}`);
-    else if (rec.part === "roofDeck") keys.push(`${b.id}:r:${rec.index}`);
-    else if (rec.part === "roofBay") {
-      b.sections.forEach((s, i) => s.col === rec.index && keys.push(`${b.id}:r:${i}`));
-      const f = endFace(rec.index);
-      if (f >= 0) keys.push(`${b.id}:g:${f}`);
-    } else if (rec.part === "sweep") for (const k of this.lodged.keys()) if (k.startsWith(`${b.id}:`)) keys.push(k);
+    // (A piece stuck in a garage door is keyed by its wall.)
+    this.releaseKeys(this.houseKeys(b, rec.part, rec.index, this.lodged).map((k) => k.replace(/:d:(\d+)$/, ":w:$1")));
+  }
+  /** What a house's failure takes, as keys of `held` (every one of the house's, for its sweep). */
+  private houseKeys(b: Building, part: FailureRecord["part"], index: number, held: ReadonlyMap<string, unknown>): string[] {
+    const own = `${b.id}:`;
+    return failedHouseKeys(b, part, index).flatMap((k) => (k === ALL_HOUSE ? [...held.keys()].filter((q) => q.startsWith(own)) : [own + k]));
+  }
+  /** The heavy pieces the field holds on or against a house's failed part fall (Spec 04 v3.8, DEB-49). */
+  private dropFromHouse(b: Building, part: FailureRecord["part"], index: number, time: number): void {
+    if (this.onRoof.size) for (const k of this.houseKeys(b, part, index, this.onRoof)) this.dropFromRoof(k, b, time);
+  }
+
+  private releaseKeys(keys: readonly string[]): void {
     for (const k of keys) {
       const list = this.lodged.get(k);
       if (!list) continue;
@@ -1510,7 +1849,7 @@ export class DebrisField {
         this.stats.lodged--;
         this.add({
           ...p, id: this.nextId++, pos: { ...p.pos }, vel: { x: 0, y: 0, z: 0 }, q: [...p.q] as Q, gust: { x: 0, y: 0, z: 0 },
-          resting: false, grounded: false, hidden: false, lodgedIn: undefined, contact: undefined, restedAt: Infinity,
+          resting: false, grounded: false, hidden: false, lodgedIn: undefined, riding: undefined, contact: undefined, restedAt: Infinity,
         });
       }
     }
@@ -1523,7 +1862,8 @@ export class DebrisField {
   /** The piece collide() is testing, and its extent function (one closure, not one per call). */
   private extPiece: Piece | null = null;
   private readonly ext: Extent = (n) => halfExtentAlong(this.extPiece!, n);
-  private collide(p: Piece, from: Vec3, targets: ImpactTargets): boolean {
+  private collide(p: Piece, start: Vec3, targets: ImpactTargets, dt: number): boolean {
+    let from = start;
     const seg = Math.hypot(p.pos.x - from.x, p.pos.z - from.z);
     const reach = p.def.dims[0] / 2 + seg + 0.5;
     this.extPiece = p;
@@ -1532,14 +1872,27 @@ export class DebrisField {
     let house: Building | null = null;
     for (const site of targets.near(p.pos.x, p.pos.z)) {
       const b = site;
-      if (Math.hypot(p.pos.x - b.x, p.pos.z - b.z) > Math.hypot(b.width, b.depth) / 2 + 2.5 + reach) continue;
+      // A house sliding off its slab (Spec 04 v3.9): the step as the house sees it, from where the
+      // piece stood on it before it moved.
+      const m = b.moving;
+      from = m ? { x: start.x + (m.x * dt) / m.dt, y: start.y, z: start.z + (m.z * dt) / m.dt } : start;
+      // (Lengths that are only compared: without `Math.hypot`'s guard, several times its speed.)
+      const dx = p.pos.x - b.x;
+      const dz = p.pos.z - b.z;
+      const far = Math.sqrt(b.width * b.width + b.depth * b.depth) / 2 + 2.5 + reach;
+      if (dx * dx + dz * dz > far * far) continue;
       // Every house keeps its slab: its sides stop pieces low on the ground like a curb.
       if (Math.min(p.pos.y, from.y) < IMPACT.slabTop + p.def.dims[0]) {
-        const sh = clipSlab(b, from, p.pos, ext);
+        const sh = clipSlab(b, start, p.pos, ext);
         if (sh && !sh.top) {
           const vn = -(p.vel.x * sh.normal.x + p.vel.y * sh.normal.y + p.vel.z * sh.normal.z);
           if (vn > 0) {
             bounce(p, sh.point, sh.normal, vn);
+            // Not out through a standing wall of the house: up onto the slab (Spec 10 v0.23).
+            if (wallBetween(b, from, p.pos)) {
+              p.pos = { x: from.x, y: Math.max(from.y, IMPACT.slabTop + supportHeight(p)), z: from.z };
+              p.vel.y = Math.max(p.vel.y, 0);
+            }
             return false;
           }
         }
@@ -1554,8 +1907,41 @@ export class DebrisField {
         house = e;
       }
     }
+    from = start;
+    const near = targets.blocksNear?.(p.pos.x, p.pos.z);
+    if (near && near.length) {
+      let hit: BlockHit | null = null;
+      let at: BlockBuilding | null = null;
+      for (const k of near) {
+        if (!nearBlock(k, p.pos.x, Math.min(p.pos.y, from.y), p.pos.z, reach + p.def.dims[1])) continue;
+        const h = clipBlock(k, from, p.pos, ext);
+        // Already over its flat roof: that was its floor this step (floorUnder). Not over a hole in it, where
+        // the floor is a story down.
+        if (h && h.entering && isRoofPlane(h.plane) && !k.rise && k.cells[floorCellUnder(k, from)]?.story === 0) continue;
+        if (h && (!hit || h.t < hit.t)) {
+          hit = h;
+          at = k;
+        }
+      }
+      if (hit && at && !(best && best.surface.kind !== "opening" && best.t <= hit.t)) return this.hitBlock(p, from, at, hit);
+    }
     if (!best || !house || best.surface.kind === "opening") return false;
-    const b = house;
+    const m = house.moving;
+    if (!m) return this.hitHouse(p, from, house, best);
+    // A moving wall meets it at the speed between them (Spec 04 v3.9).
+    const vx = m.x / m.dt;
+    const vz = m.z / m.dt;
+    p.vel.x -= vx;
+    p.vel.z -= vz;
+    const stuck = this.hitHouse(p, { x: from.x + vx * dt, y: from.y, z: from.z + vz * dt }, house, best);
+    p.vel.x += vx;
+    p.vel.z += vz;
+    return stuck;
+  }
+
+  /** What a piece does at a house's surface: bounce, break through or lodge (true). Its velocity is
+   *  that relative to the house. */
+  private hitHouse(p: Piece, from: Vec3, b: Building, best: EnvelopeHit): boolean {
     // The surface's normal toward the piece's side.
     const n = best.entering ? best.normal : { x: -best.normal.x, y: -best.normal.y, z: -best.normal.z };
     const vn = -(p.vel.x * n.x + p.vel.y * n.y + p.vel.z * n.z);
@@ -1592,7 +1978,7 @@ export class DebrisField {
     }
     // Representative copies hit around the same point (Spec 10).
     const copies = Math.min(Math.round(p.represents), IMPACT.maxCopies) - 1;
-    if (copies > 0) {
+    if (copies > 0 && best.plane !== FLOOR_PLANE) {
       const o = p.origin ?? { x: best.point.x, z: best.point.z };
       const sigma = Math.min(Math.max(IMPACT.copyScatter * Math.hypot(best.point.x - o.x, best.point.z - o.z), IMPACT.copyScatterMin), IMPACT.copyScatterMax);
       const pn = planesOf(b)[best.plane]!.n;
@@ -1626,9 +2012,17 @@ export class DebrisField {
       return false;
     }
     if (response === "lodge") {
-      // Stuck through the surface along its flight, the tip just inside.
+      this.lodge(p, best.point, dir, DebrisField.lodgeKey(b, best.surface));
+      return true;
+    }
+    bounce(p, best.point, n, vn);
+    return false;
+  }
+
+  /** Stuck through a surface along its flight, the tip just inside. */
+  private lodge(p: Piece, point: Vec3, dir: Vec3, key: string): void {
       const back = p.def.dims[0] / 2 - IMPACT.lodgeDepth;
-      p.pos = { x: best.point.x - dir.x * back, y: best.point.y - dir.y * back, z: best.point.z - dir.z * back };
+      p.pos = { x: point.x - dir.x * back, y: point.y - dir.y * back, z: point.z - dir.z * back };
       const ref = Math.abs(dir.y) < 0.95 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
       const d = ref.x * dir.x + ref.y * dir.y + ref.z * dir.z;
       let yv = { x: ref.x - d * dir.x, y: ref.y - d * dir.y, z: ref.z - d * dir.z };
@@ -1637,7 +2031,6 @@ export class DebrisField {
       p.q = quatFromBasis(dir, yv, cross(dir, yv));
       p.grounded = false;
       p.restedAt = this.lastTime;
-      const key = DebrisField.lodgeKey(b, best.surface);
       p.lodgedIn = key;
       const list = this.lodged.get(key);
       if (list) list.push(p);
@@ -1645,17 +2038,393 @@ export class DebrisField {
       this.stats.lodged++;
       this.stats.lodgedTotal++;
       this.settle(p);
+  }
+
+  /** What a piece does at a typed building's surface (Spec 22, Debris): as at a house's. True if
+   *  it lodged. */
+  private hitBlock(p: Piece, from: Vec3, b: BlockBuilding, h: BlockHit): boolean {
+    const n = h.entering ? h.normal : { x: -h.normal.x, y: -h.normal.y, z: -h.normal.z };
+    const vn = -(p.vel.x * n.x + p.vel.y * n.y + p.vel.z * n.z);
+    if (vn <= 0) {
+      if ((p.pos.x - from.x) * n.x + (p.pos.y - from.y) * n.y + (p.pos.z - from.z) * n.z < 0) {
+        bounce(p, h.point, n, 0, 0);
+        keepOff(p, from, b);
+      }
+      return false;
+    }
+    if (!h.entering) {
+      bounce(p, h.point, n, vn);
+      if (h.cut) p.pos = { x: h.point.x + n.x * 0.01, y: Math.max(h.point.y + n.y * 0.01, 0), z: h.point.z + n.z * 0.01 };
+      else keepOff(p, from, b);
+      return false;
+    }
+    if (!arrives(p, b.id, h.plane, this.lastTime)) {
+      bounce(p, h.point, n, vn, 0);
+      keepOff(p, from, b);
+      this.stats.pressed++;
+      return false;
+    }
+    const m: Missile = { label: p.def.label, family: p.def.family, mass: p.def.mass, dims: p.def.dims };
+    const own = resolveBlockImpact(b, h.surface, m, vn, this.rng);
+    this.takeBlockImpact(b, own.impact);
+    // Representative copies land around the same point: only glass cares about them.
+    const copies = Math.min(Math.round(p.represents), IMPACT.maxCopies) - 1;
+    if (copies > 0 && h.plane < 4) {
+      const o = p.origin ?? { x: h.point.x, z: h.point.z };
+      const sigma = Math.min(Math.max(IMPACT.copyScatter * Math.hypot(h.point.x - o.x, h.point.z - o.z), IMPACT.copyScatterMin), IMPACT.copyScatterMax);
+      const t = faceTangent(h.plane);
+      const half = (h.plane % 2 === 0 ? b.depth : b.width) / 2;
+      const u0 = t.x * h.local.x + t.z * h.local.z;
+      for (let k = 0; k < copies; k++) {
+        const u = u0 + this.normal() * sigma;
+        const y = h.local.y + this.normal() * sigma;
+        if (Math.abs(u) > half || y < b.floorY || y > b.height) continue;
+        const l = { x: t.x * u + (t.x ? 0 : h.local.x), y, z: t.z * u + (t.z ? 0 : h.local.z) };
+        this.takeBlockImpact(b, resolveBlockImpact(b, blockSurfaceAt(b, h.plane, l), m, vn, this.rng, false).impact);
+      }
+    }
+    const speed = Math.hypot(p.vel.x, p.vel.y, p.vel.z);
+    const dir = speed > 1e-9 ? { x: p.vel.x / speed, y: p.vel.y / speed, z: p.vel.z / speed } : { x: -n.x, y: -n.y, z: -n.z };
+    if (own.response === "through") {
+      p.pos = { x: h.point.x + dir.x * 0.05, y: h.point.y + dir.y * 0.05, z: h.point.z + dir.z * 0.05 };
+      p.vel = { x: p.vel.x * IMPACT.throughGlassKeep, y: p.vel.y * IMPACT.throughGlassKeep, z: p.vel.z * IMPACT.throughGlassKeep };
+      p.grounded = false;
+      return false;
+    }
+    if (own.response === "lodge") {
+      this.lodge(p, h.point, dir, `${b.id}:${h.surface.kind === "roof" ? "r" : "w"}:${h.surface.index}`);
       return true;
     }
-    bounce(p, best.point, n, vn);
+    bounce(p, h.point, n, vn);
+    keepOff(p, from, b);
     return false;
   }
 
+  /** Pieces resting on typed buildings' roofs, by cell, and heavy ones by every part they touch:
+   *  they fall when it goes. */
+  private readonly onRoof = new Map<string, { p: Piece; x: number; z: number }[]>();
+  /** The parts of typed buildings a heavy piece is on or against, standing or not. */
+  blockParts(p: Piece, blocks: readonly BlockBuilding[]): { b: BlockBuilding; keys: string[] }[] {
+    const out: { b: BlockBuilding; keys: string[] }[] = [];
+    for (const b of blocks) {
+      // A leaning tree: from its foot to its tip. Its crown gives way; the stem is what rests.
+      const stem = p.tree ? stemProbes(p.pos, p.q, p.tree.stemLen) : null;
+      if (stem) {
+        const keys = new Set(stem.flatMap((q) => blockPartsTouched(b, q, STEM_REACH)));
+        if (keys.size) out.push({ b, keys: [...keys] });
+        continue;
+      }
+      const keys = blockPartsTouched(b, p.pos, this.halfAlong(p, b));
+      if (keys.length) out.push({ b, keys });
+    }
+    return out;
+  }
+  /** A heavy piece handed back at rest: noted under what it is on or against (Spec 22 v1.3). */
+  private restOnBlocks(p: Piece, targets?: ImpactTargets): void {
+    if (!this.isHeavy(p)) return;
+    for (const { b, keys } of this.blockParts(p, targets?.blocksNear?.(p.pos.x, p.pos.z) ?? [])) for (const k of keys) this.noteRoof(p, `${b.id}:${k}`);
+  }
+  /** The roof sections, walls and gables of houses a heavy piece is on or against, standing or not
+   *  (Spec 04 v3.8). A detailed house's are its stand-in's. */
+  houseParts(p: Piece, houses: readonly Building[]): { b: Building; keys: string[] }[] {
+    const out: { b: Building; keys: string[] }[] = [];
+    for (const site of houses) {
+      const b = site.detail && site.standIn ? site.standIn : site;
+      if (b.sweep.failed) continue;
+      const stem = p.tree ? stemProbes(p.pos, p.q, p.tree.stemLen) : null;
+      const keys = stem ? [...new Set(stem.flatMap((q) => housePartsTouched(b, q, STEM_REACH)))] : housePartsTouched(b, p.pos, this.halfAlong(p, b));
+      if (keys.length) out.push({ b, keys });
+    }
+    return out;
+  }
+  private restOnHouses(p: Piece, targets?: ImpactTargets): void {
+    if (!this.isHeavy(p)) return;
+    for (const { b, keys } of this.houseParts(p, targets?.near(p.pos.x, p.pos.z) ?? [])) for (const k of keys) this.noteRoof(p, `${b.id}:${k}`);
+  }
+  /** Heavy pieces that rest on or against a vehicle, and where it stood then (Spec 23, VEH-07). */
+  private readonly onVehicle = new Map<number, { p: Piece; x: number; z: number; at: Vec3 }[]>();
+  private restOnVehicles(p: Piece, targets?: ImpactTargets): void {
+    if (!targets?.vehiclesNear || !this.isHeavy(p)) return;
+    const mid = p.tree ? stemProbes(p.pos, p.q, p.tree.stemLen) : [p.pos];
+    const r = p.tree ? p.tree.stemLen : Math.hypot(...p.def.dims) / 2;
+    for (const v of targets.vehiclesNear(p.pos.x, p.pos.z, r)) {
+      const on = p.tree ? mid.some((c) => nearVehicle(v, c, STEM_REACH)) : touchesVehicle(p, v, VEHICLE_REACH);
+      if (!on) continue;
+      const e = { p, x: p.pos.x, z: p.pos.z, at: { ...v.pos } };
+      const list = this.onVehicle.get(v.id);
+      if (list) list.push(e);
+      else this.onVehicle.set(v.id, [e]);
+    }
+  }
+  /** Vehicle `id` is at `pos` now: once it has left, what rested on it or leaned against it falls. */
+  vehicleMoved(id: number, pos: Vec3, time: number): void {
+    const list = this.onVehicle.get(id);
+    if (!list) return;
+    const left = (e: { at: Vec3 }) => Math.hypot(pos.x - e.at.x, pos.y - e.at.y, pos.z - e.at.z) > VEHICLE_REACH;
+    const gone = list.filter(left);
+    if (!gone.length) return;
+    const stay = list.filter((e) => !left(e));
+    if (stay.length) this.onVehicle.set(id, stay);
+    else this.onVehicle.delete(id);
+    for (const { p, x, z } of gone) if (!p.hidden && p.resting && !p.rigid && p.pos.x === x && p.pos.z === z) this.retake(p, NO_SOURCE, time);
+  }
 
+  /** The heavy ones of `settled` that something holds up, by the cells (`LEAN_CELL`) each reaches into. */
+  private readonly leaning = new Map<number, Piece[]>();
+  /** This step's pieces in the heavy world and how far each reaches, once someone asks. */
+  private rigidNow: { q: Piece; r: number }[] | null = null;
+  private leaningNear(p: Piece, f: (q: Piece) => void): void {
+    const [a0, a1, b0, b1] = leanCells(p);
+    for (let a = a0; a <= a1; a++)
+      for (let b = b0; b <= b1; b++)
+        for (const q of this.leaning.get(leanKey(a, b)) ?? []) {
+          if (q.hidden) continue;
+          // (Once each: in the first cell both reach.)
+          const c = leanCells(q);
+          if (a === Math.max(a0, c[0]) && b === Math.max(b0, c[2])) f(q);
+        }
+  }
+  /** Heavy pieces in the permanent field that rest on or against one still in the heavy world, by that one, and where
+   *  on it each lies (its middle, in that one's frame) (Spec 04 v3.12, DEB-53). */
+  private readonly onPiece = new Map<Piece, { p: Piece; x: number; z: number; on: Vec3 }[]>();
+  /** Off the floor, or tilted: something holds it. */
+  private needsProp(p: Piece, targets?: ImpactTargets | null): boolean {
+    if (p.tree) return true;
+    if (Math.abs(1 - 2 * (p.q[0] * p.q[0] + p.q[2] * p.q[2])) < HEAVY.flatUp) return true;
+    return p.pos.y - supportHeight(p) > (targets ? floorUnder(p, targets) : 0) + HEAVY.touchGap;
+  }
+  private noteOn(p: Piece, on: Piece): void {
+    if (!touchesPiece(p, on, VEHICLE_REACH)) return;
+    const d = { x: p.pos.x - on.pos.x, y: p.pos.y - on.pos.y, z: p.pos.z - on.pos.z };
+    const e = { p, x: p.pos.x, z: p.pos.z, on: qrot([-on.q[0], -on.q[1], -on.q[2], on.q[3]], d) };
+    const list = this.onPiece.get(on);
+    if (list) list.push(e);
+    else this.onPiece.set(on, [e]);
+  }
+  private restOnPieces(p: Piece): void {
+    if (!this.isHeavy(p) || !this.needsProp(p, this.targets)) return;
+    this.rigidNow ??= this.pieces.filter((q) => q?.rigid).map((q) => ({ q, r: reachOf(q) }));
+    const own = reachOf(p) + VEHICLE_REACH;
+    for (const { q, r } of this.rigidNow) {
+      const dx = q.pos.x - p.pos.x;
+      const dz = q.pos.z - p.pos.z;
+      if (dx * dx + dz * dz <= (own + r) * (own + r) && q.rigid && !q.hidden) this.noteOn(p, q);
+    }
+    const [a0, a1, b0, b1] = leanCells(p);
+    for (let a = a0; a <= a1; a++)
+      for (let b = b0; b <= b1; b++) {
+        const l = this.leaning.get(leanKey(a, b));
+        if (l) l.push(p);
+        else this.leaning.set(leanKey(a, b), [p]);
+      }
+  }
+  /** What rested on a heavy piece that has moved from under it, or is gone, falls. One that is itself in the permanent
+   *  field now lies still: `retake` looks again if it leaves. */
+  private dropFromPieces(time: number): void {
+    const gone: Piece[] = [];
+    for (const [on, list] of this.onPiece) {
+      const stay = list.filter(({ p, x, z, on: at }) => {
+        if (p.hidden || p.rigid || p.pos.x !== x || p.pos.z !== z) return false;
+        const d = qrot(on.q, at);
+        const left = on.hidden || Math.hypot(on.pos.x + d.x - x, on.pos.y + d.y - p.pos.y, on.pos.z + d.z - z) > VEHICLE_REACH;
+        if (left) gone.push(p);
+        return !left;
+      });
+      if (!stay.length || !on.rigid) this.onPiece.delete(on);
+      else if (stay.length < list.length) this.onPiece.set(on, stay);
+    }
+    for (const p of new Set(gone)) if (!p.hidden) this.retake(p, NO_SOURCE, time);
+  }
 
+  /** A resting piece's half extents along a building's axes. */
+  private halfAlong(p: Piece, b: Building | BlockBuilding): Vec3 {
+    return { x: halfExtentAlong(p, dirToWorld(b, { x: 1, y: 0, z: 0 })), y: supportHeight(p), z: halfExtentAlong(p, dirToWorld(b, { x: 0, y: 0, z: 1 })) };
+  }
+  private noteRoof(p: Piece, key: string): void {
+    const e = { p, x: p.pos.x, z: p.pos.z };
+    const list = this.onRoof.get(key);
+    if (list) list.push(e);
+    else this.onRoof.set(key, [e]);
+  }
+  private restOnRoof(p: Piece, targets: ImpactTargets): void {
+    const on = blockUnder(targets.blocksNear?.(p.pos.x, p.pos.z) ?? [], p.pos);
+    if (on) this.noteRoof(p, onKey(on.b, on.cell));
+  }
+  /** A part is gone: what rested on it or leaned against it falls. */
+  private dropFromRoof(key: string, b: { id: number }, time: number): void {
+    const list = this.onRoof.get(key);
+    if (!list) return;
+    this.onRoof.delete(key);
+    for (const { p, x, z } of list) {
+      if (p.hidden || !p.resting || p.rigid || p.pos.x !== x || p.pos.z !== z) continue;
+      if (this.isHeavy(p)) {
+        this.retake(p, b, time);
+        continue;
+      }
+      if (this.pieces.includes(p)) {
+        p.resting = p.grounded = p.snagged = false;
+        p.snagDir = null;
+        p.restedAt = Infinity;
+        continue;
+      }
+      // Already in the permanent field: a new piece, the same object, takes its place.
+      p.hidden = true;
+      this.settledVersion++;
+      this.add({ ...p, id: this.nextId++, pos: { ...p.pos }, vel: { x: 0, y: 0, z: 0 }, q: [...p.q] as Q, gust: { x: 0, y: 0, z: 0 }, resting: false, grounded: false, snagged: false, snagDir: null, hidden: false, contact: undefined, restedAt: Infinity });
+    }
+  }
 
+  private takeBlockImpact(b: BlockBuilding, q: BlockImpact | null): void {
+    if (!q) return;
+    b.impacts.push(q);
+    this.stats.impacts++;
+  }
 
+  /** Release the pieces of a typed building's failed part (Spec 22, Debris), and what was stuck
+   *  in it. */
+  spawnFromBlock(b: BlockBuilding, rec: BlockFailure, time = rec.time): void {
+    if (this.lodged.size) {
+      const bays = b.bays.length;
+      if (rec.part === "door" || rec.part === "wall" || rec.part === "endWall" || (rec.part === "panel" && rec.index < bays)) this.releaseKeys([`${b.id}:w:${rec.index}`]);
+      else if (rec.part === "deck" || rec.part === "roof" || rec.part === "purlin" || rec.part === "panel") this.releaseKeys([`${b.id}:r:${rec.part === "panel" ? rec.index - bays : rec.index}`]);
+    }
+    if (rec.part === "roll") this.leaveBlock(b, time);
+    else if (this.onRoof.size) {
+      const key = failedPartKey(b, rec.part, rec.index);
+      if (key) this.dropFromRoof(`${b.id}:${key}`, b, time);
+    }
+    if (rec.part === "shell" || rec.part === "chassis" || rec.part === "wreck") {
+      this.breakUnit(b, rec, time);
+      return;
+    }
+    const site = b as unknown as Building;
+    for (const o of blockPieces(b, rec, this.rng)) {
+      const at = blockToWorld(b, o.pos.x, o.pos.y, o.pos.z);
+      const x = o.along && dirToWorld(b, o.along);
+      const y = o.normal && dirToWorld(b, o.normal);
+      const p = this.makePiece(site, o.kind, o.def, at, x && y ? quatFromBasis(x, y, cross(x, y)) : null, o.color, o.represents, time);
+      if (o.unit) p.unit = b.id;
+      const m = p.def.mass * p.represents;
+      this.massSpawned += m;
+      this.massBySource.set(b.id, (this.massBySource.get(b.id) ?? 0) + m);
+      const moves = this.canMove(p, rec.wind);
+      if (o.lifted) {
+        // As a house's roof (above): the net uplift through ~0.5 m of lift, and a third of the wind.
+        const a = (Math.max(rec.load, 0) * p.def.dims[0] * p.def.dims[1]) / p.def.mass;
+        p.vel = { x: 0.3 * rec.wind.x, y: Math.sqrt(2 * a * 0.5), z: 0.3 * rec.wind.z };
+      }
+      if (this.isHeavy(p)) {
+        if (o.topple) {
+          const d = dirToWorld(b, o.topple.d);
+          const k = HEAVY.toppleSpeed / o.topple.h;
+          p.angVel = { x: k * d.z, y: 0, z: -k * d.x };
+          p.vel = { x: (HEAVY.toppleSpeed / 2) * d.x, y: 0, z: (HEAVY.toppleSpeed / 2) * d.z };
+        } else if (!o.lifted && !moves) p.vel = { x: 0, y: 0, z: 0 };
+        p.rigid = true;
+        this.pieces.push(p);
+        this.heavy!.take(p, site, time);
+        continue;
+      }
+      // What the wind can't move drops straight down: onto the roof if it stands there, or past
+      // it to the floor.
+      if (!o.lifted && (!moves || this.poolFull())) {
+        if (b.rise > 0 && b.rolledAt < 0) {
+          // A standing pitched roof sheds it: down beside the eave.
+          const l = toLocal(b, p.pos);
+          if (Math.abs(l.z) < b.depth / 2 && blockSurfaceAt(b, l.z > 0 ? 5 : 6, l).kind === "roof") {
+            const w = blockToWorld(b, l.x, 0, Math.sign(l.z || 1) * (b.depth / 2 + p.def.dims[0] / 2 + 0.3));
+            p.pos.x = w.x;
+            p.pos.z = w.z;
+          }
+        }
+        const cell = floorCellUnder(b, p.pos);
+        p.pos.y = floorY(b, cell) + p.def.dims[2] / 2;
+        if (cell !== -1) this.noteRoof(p, onKey(b, cell));
+        const f = dirToWorld(b, { x: 1, y: 0, z: 0 });
+        const up = { x: 0, y: 1, z: 0 };
+        p.q = quatFromBasis(f, up, cross(f, up));
+        p.vel = { x: 0, y: 0, z: 0 };
+        p.grounded = true;
+        p.resting = true;
+        p.restedAt = time;
+        this.settle(p);
+        continue;
+      }
+      this.add(p);
+    }
+  }
 
+  /** A mobile home rolled off its piers: what lay on it, leaned on it or was stuck in it goes free. */
+  private leaveBlock(b: BlockBuilding, time: number): void {
+    const own = `${b.id}:`;
+    this.releaseKeys([...this.lodged.keys()].filter((k) => k.startsWith(own)));
+    for (const key of [...this.onRoof.keys()]) if (key.startsWith(own)) this.dropFromRoof(key, b, time);
+  }
+
+  /** The body a rolled mobile home is now (Spec 22 v1.7), or null: lost off the map, or in pieces. */
+  unitBody(id: number): Piece | null {
+    const is = (p: Piece) => p && p.unit === id && !p.hidden;
+    return this.pieces.find(is) ?? this.settled.find(is) ?? null;
+  }
+
+  /** It breaks up (Spec 22 v1.7): its pieces take its place, where each was on the body and moving as
+   *  it was. Mass moves between pieces, so the ledger (DEB-16) doesn't change. */
+  private breakUnit(b: BlockBuilding, rec: BlockFailure, time: number): void {
+    const body = this.unitBody(b.id);
+    if (!body) return;
+    const parts = blockPieces(b, rec, this.rng);
+    // Its middle, as the parts are placed on the standing unit.
+    const mid = rec.part === "shell" ? unitBox(b).y : unitFloorBox(b).y;
+    const total = parts.reduce((m, o) => m + o.def.mass * o.represents, 0);
+    const scale = (body.def.mass * body.represents) / total;
+    if (body.rigid) this.heavy?.drop?.(body);
+    body.hidden = true;
+    body.rigid = false;
+    if (this.pieces.includes(body)) body.settleNow = true;
+    else this.settledVersion++;
+    const turn = (v: Vec3): Vec3 => rotate(body.q, v);
+    const site = b as unknown as Building;
+    for (const o of parts) {
+      const at = turn({ x: o.pos.x, y: o.pos.y - mid, z: o.pos.z });
+      const x = turn(o.along!);
+      const y = turn(o.normal!);
+      const def = Math.abs(scale - 1) > 1e-9 ? { ...o.def, mass: o.def.mass * scale } : o.def;
+      const p = this.makePiece(site, o.kind, def, { x: body.pos.x + at.x, y: body.pos.y + at.y, z: body.pos.z + at.z }, quatFromBasis(x, y, cross(x, y)), o.color, o.represents, time);
+      if (o.unit) p.unit = b.id;
+      p.vel = { ...body.vel };
+      // Its body may lie sunk a little in the ground's soft contact: its parts start clear of it.
+      p.pos.y = Math.max(p.pos.y, supportHeight(p) + 0.02);
+      if (this.isHeavy(p)) {
+        p.rigid = true;
+        this.pieces.push(p);
+        this.heavy!.take(p, site, time);
+      } else this.add(p);
+    }
+  }
+
+  /** A mobile home slid off its piers (Spec 22 v1.7) from `prev`: it carries what lies on it and pushes
+   *  what is in its way (`carryShift`); a heavy body that leaned on it and stayed goes back to the
+   *  heavy world. */
+  shiftBuilding(b: BlockBuilding, prev: { x: number; z: number } | null, time: number): void {
+    const own = `${b.id}:`;
+    const moved = this.carryShift(b, prev);
+    for (const key of [...this.onRoof.keys()]) {
+      if (!key.startsWith(own)) continue;
+      const list = this.onRoof.get(key)!;
+      const stays = list.filter((e) => {
+        const p = moved.get(e.p);
+        if (!p) return true;
+        e.p = p;
+        e.x = p.pos.x;
+        e.z = p.pos.z;
+        return false;
+      });
+      const gone = list.filter((e) => !stays.includes(e));
+      this.onRoof.set(key, stays);
+      this.dropFromRoof(key, b, time);
+      if (gone.length) this.onRoof.set(key, gone);
+    }
+  }
 
   /** Exact discrete Ornstein–Uhlenbeck update of a piece's gust, scaled to the local wind. */
   private updateGust(p: Piece, w: { x: number; y: number; z: number }, dt: number, terrain: Terrain): void {
@@ -1664,12 +2433,34 @@ export class DebrisField {
       return;
     }
     const sigma = tableAt(TURBULENCE.intensity, terrain, p.pos.x, p.pos.z) * Math.hypot(w.x, w.z);
-    const a = Math.exp(-dt / TURBULENCE.timeScale);
-    const b = Math.sqrt(1 - a * a) * sigma;
+    if (dt !== this.gustDt) {
+      this.gustDt = dt;
+      this.gustA = Math.exp(-dt / TURBULENCE.timeScale);
+      this.gustB = Math.sqrt(1 - this.gustA * this.gustA);
+    }
+    const a = this.gustA;
+    const b = this.gustB * sigma;
     p.gust.x = a * p.gust.x + b * this.normal();
     p.gust.y = a * p.gust.y + b * TURBULENCE.verticalRatio * this.normal();
     p.gust.z = a * p.gust.z + b * this.normal();
+    // The wind it feels stays within `most` times the field's (Spec 04 v3.12): the gust shrinks to fit.
+    const g = p.gust;
+    const W2 = w.x * w.x + w.y * w.y + w.z * w.z;
+    const g2 = g.x * g.x + g.y * g.y + g.z * g.z;
+    const d = w.x * g.x + w.y * g.y + w.z * g.z;
+    const room = (TURBULENCE.most * TURBULENCE.most - 1) * W2;
+    if (g2 + 2 * d > room) {
+      const k = (Math.sqrt(d * d + g2 * room) - d) / g2;
+      g.x *= k;
+      g.y *= k;
+      g.z *= k;
+    }
   }
+
+  /** The step `updateGust` last had (s), and its two factors. */
+  private gustDt = NaN;
+  private gustA = 0;
+  private gustB = 0;
 
   private spare: number | null = null;
   private normal(): number {
@@ -1689,13 +2480,24 @@ export class DebrisField {
     p.resting = true;
     p.vel.x = p.vel.y = p.vel.z = 0;
     this.settled.push(p);
+    for (const s of this.slides.values()) if (!p.hidden && !this.isHeavy(p) && this.inReach(s.b, p)) s.near.push(p);
     if (this.settled.length > this.settledCap) {
-      this.settled.shift();
+      const out = this.settled.shift()!;
+      if (this.isHeavy(out)) for (const [k, l] of this.leaning) if (l.includes(out)) this.leaning.set(k, l.filter((q) => q !== out));
       this.settledDropped++;
     }
   }
 }
 
+
+/** m: how finely heavy pieces at rest are looked up by place: a few houses' width. */
+const LEAN_CELL = 16;
+const leanKey = (a: number, b: number): number => a * 65536 + b;
+/** The cells a heavy piece reaches into: first and last along x, then along z. */
+function leanCells(p: Piece): [number, number, number, number] {
+  const r = reachOf(p) + VEHICLE_REACH;
+  return [Math.floor((p.pos.x - r) / LEAN_CELL), Math.floor((p.pos.x + r) / LEAN_CELL), Math.floor((p.pos.z - r) / LEAN_CELL), Math.floor((p.pos.z + r) / LEAN_CELL)];
+}
 
 /** Spec 14's parts in the component model (Spec 03 v2.9). */
 /** Turn a landed box of small contents into fines (Spec 14 v1.3), keeping its mass. */
@@ -1708,16 +2510,27 @@ function openBox(p: Piece): void {
   p.color = DEBRIS_COLORS.fines ?? p.color;
 }
 
+/** A long piece set off from one of a typed building's surfaces by its box doesn't carry its middle across
+ *  another one (the floor under a low roof, the wall opposite in a narrow tower): it stops short of it. */
+function keepOff(p: Piece, from: Vec3, b: BlockBuilding): void {
+  const h = clipBlock(b, from, p.pos);
+  if (!h || h.surface.kind === "opening") return;
+  const s = h.entering ? 0.01 : -0.01;
+  p.pos = { x: h.point.x + s * h.normal.x, y: Math.max(h.point.y + s * h.normal.y, 0), z: h.point.z + s * h.normal.z };
+}
+
 const EXTRA_PARTS: ReadonlySet<string> = new Set(["veneer", "porch", "chimney", "gutter", "condenser", "fence"]);
 
 /** Where a Spec 14 part's pieces start, house-local (heights above the ground). */
-function extraSpot(b: Building, rec: FailureRecord, rng: () => number, H: number): Vec3 {
+function extraSpot(b: Building, rec: FailureRecord, rng: () => number): Vec3 {
   const x = b.extras!;
+  const H = b.wallHeight;
   switch (rec.part) {
     case "veneer": {
       const panel = b.panels[rec.index]!;
       const n = LOCAL_NORMALS[panel.face]!;
-      const c = panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * panel.len * 0.8 }, 0.3 + rng() * (H - 0.3));
+      const base = panelBase(b, panel);
+      const c = panelCenter(b, { ...panel, u: panel.u + (rng() - 0.5) * panel.len * 0.8 }, base + 0.3 + rng() * (panelHeight(b, panel) - 0.3));
       const off = SPAWN_OFFSET + VENEER.thickness + DEBRIS_KINDS.brick.dims[2];
       return { x: c.x + n.x * off, y: c.y, z: c.z + n.z * off };
     }

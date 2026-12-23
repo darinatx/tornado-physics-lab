@@ -5,6 +5,8 @@
  * engines (Spec 09 performance); each row is its own world, so results don't depend on how
  * many engines there are either.
  */
+import type { TownId } from "./mixedTown";
+import type { BlockBuilding, BlockSpec } from "../core/blocks/types";
 import type { Building, HouseSpec } from "../core/damage/types";
 import type { Framing } from "../core/structure/framing";
 import { streetRowOf } from "./city";
@@ -19,7 +21,8 @@ export interface DetailBackend {
   /** Number of the last step finished (−1 if none). */
   readonly done: number;
   /** Start over for a new neighborhood. */
-  reset(seed: number, buildings: readonly Building[]): void;
+  /** `town`: which generated town (Spec 05 v1.1); the engines rebuild it. */
+  reset(seed: number, buildings: readonly Building[], town?: TownId, blocks?: readonly BlockBuilding[]): void;
   dispose(): void;
 }
 
@@ -98,8 +101,8 @@ export function mergeResults(rs: readonly DetailResult[]): DetailResult {
 }
 
 /** Runs k engines in-process, right away (needs `initRapier()` first). */
-export function createLocalBackend(buildings: readonly Building[], k = 1): DetailBackend & { engines: DetailEngine[] } {
-  let engines = Array.from({ length: k }, () => new DetailEngine(buildings));
+export function createLocalBackend(buildings: readonly Building[], k = 1, blocks?: readonly BlockBuilding[]): DetailBackend & { engines: DetailEngine[] } {
+  let engines = Array.from({ length: k }, () => new DetailEngine(buildings, blocks));
   let split = new DetailSplit(buildings, k);
   let out: DetailResult[] = [];
   let done = -1;
@@ -120,9 +123,9 @@ export function createLocalBackend(buildings: readonly Building[], k = 1): Detai
     get done() {
       return done;
     },
-    reset(_seed, b) {
+    reset(_seed, b, _town, bl) {
       for (const e of engines) e.dispose();
-      engines = Array.from({ length: k }, () => new DetailEngine(b));
+      engines = Array.from({ length: k }, () => new DetailEngine(b, bl));
       split = new DetailSplit(b, k);
       out = [];
       done = -1;
@@ -163,7 +166,7 @@ export function createDeferredBackend(buildings: readonly Building[]): DetailBac
 }
 
 /** Messages to the worker. */
-export type ToWorker = { type: "reset"; seed: number; houses?: readonly HouseSpec[] } | { type: "step"; step: DetailStep };
+export type ToWorker = { type: "reset"; seed: number; houses?: readonly HouseSpec[]; blocks?: readonly BlockSpec[]; town?: TownId } | { type: "step"; step: DetailStep };
 /** Messages from the worker. */
 export type FromWorker = { type: "ready" } | { type: "result"; result: DetailResult } | { type: "error"; message: string };
 
@@ -173,7 +176,7 @@ export function detailWorkerCount(cores = typeof navigator !== "undefined" ? nav
 }
 
 /** Runs the engines in Web Workers (browser only), one per worker. */
-export function createWorkerBackend(seed: number, buildings: readonly Building[], k = detailWorkerCount(), houses?: readonly HouseSpec[]): DetailBackend {
+export function createWorkerBackend(seed: number, buildings: readonly Building[], k = detailWorkerCount(), houses?: readonly HouseSpec[], town?: TownId, blocks?: readonly BlockSpec[]): DetailBackend {
   const workers = Array.from({ length: k }, () => new Worker(new URL("./detailWorker.ts", import.meta.url), { type: "module" }));
   let split = new DetailSplit(buildings, k);
   let out: DetailResult[] = [];
@@ -202,7 +205,7 @@ export function createWorkerBackend(seed: number, buildings: readonly Building[]
     };
   });
   const send = (w: number, m: ToWorker) => workers[w]!.postMessage({ ...m, epoch });
-  for (let w = 0; w < k; w++) send(w, { type: "reset", seed, ...(houses ? { houses } : {}) });
+  for (let w = 0; w < k; w++) send(w, { type: "reset", seed, ...(houses ? { houses } : {}), ...(blocks ? { blocks } : {}), ...(town ? { town } : {}) });
   return {
     post(step) {
       split.split(step).forEach((part, w) => send(w, { type: "step", step: part }));
@@ -215,14 +218,14 @@ export function createWorkerBackend(seed: number, buildings: readonly Building[]
     get done() {
       return done;
     },
-    reset(s, b) {
+    reset(s, b, t = town) {
       epoch++;
       resultEpoch = epoch;
       out = [];
       done = -1;
       pending = new Map();
       split = new DetailSplit(b, k);
-      for (let w = 0; w < k; w++) send(w, { type: "reset", seed: s, ...(houses ? { houses } : {}) });
+      for (let w = 0; w < k; w++) send(w, { type: "reset", seed: s, ...(houses ? { houses } : {}), ...(blocks ? { blocks } : {}), ...(t ? { town: t } : {}) });
     },
     dispose() {
       for (const w of workers) w.terminate();

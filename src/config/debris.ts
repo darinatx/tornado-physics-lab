@@ -20,6 +20,9 @@ export interface DebrisKindDef {
   cla: number;
   /** Autorotation: ω = spinRate · |v_rel| / L. */
   spinRate: number;
+  /** A box as thick as it is wide: as a rigid body the wind presses on all its faces, not just
+   *  its broad one (Spec 22: a rolled mobile home, a spire). */
+  bulky?: true;
 }
 
 export const sheet = (label: string, L: number, W: number, T: number, mass: number): DebrisKindDef => ({
@@ -81,6 +84,31 @@ export const DEBRIS_KINDS = {
    *  the tree; drawn by the tree layer). Length, crown width, stem diameter. */
   treeTop: compact("Tree top", 8, 8, 0.3, 600),
   fallenTree: compact("Fallen tree", 14, 10, 0.45, 1500),
+  /** A broken power pole (Spec 23): a tree body without a crown, sized from the pole; drawn by the pole layer. */
+  utilityPole: compact("Power pole", 10.4, 0.26, 0.26, 370),
+  // Typed buildings (Spec 22): sizes and masses are one real piece's; each stands for its share
+  // of the failed part's mass.
+  /** 22 ga steel deck or 26 ga wall panel, 6 × 0.9 m at ~8 kg/m². */
+  metalSheet: sheet("Steel deck or panel sheet", 6, 0.9, 0.04, 45),
+  /** A bar joist or purlin, ~12 kg/m; its open web catches wind as a 0.2 m deep solid bar. */
+  joist: rod("Steel joist", 8, 0.2, 0.1, 96),
+  /** 200 × 200 × 400 mm hollow concrete block. */
+  block: compact("Concrete block", 0.4, 0.2, 0.2, 16),
+  /** A 1.2 × 2.4 m, 50 mm roof insulation board with its membrane. */
+  insulationBoard: sheet("Roof insulation board", 2.4, 1.2, 0.05, 12),
+  /** 3 m of roof-edge metal and its cleat. */
+  flashing: sheet("Roof edge metal", 3, 0.3, 0.02, 6),
+  /** Component-shaped: mass from the building's own unit. */
+  rooftopUnit: compact("Rooftop unit", 2.2, 1.4, 1.2, 600),
+  /** Component-shaped: a bay of covered walkway. */
+  canopy: sheet("Covered walkway section", 6, 3, 0.2, 630),
+  /** Component-shaped, sizes and masses from the building: a mobile home rolled off its piers,
+   *  what is left of one as it comes apart, a church's spire. */
+  mobileHome: { ...compact("Mobile home", 20, 4.3, 2.6, 8000), bulky: true },
+  floorSection: sheet("Floor section", 5, 4, 0.3, 1500),
+  spire: { ...compact("Spire", 8, 2.3, 2.3, 1500), bulky: true },
+  /** Half a wood roof truss with its share of the ceiling (2×4 chords and webs, ~9 kg/m). */
+  truss: rod("Roof truss", 7, 0.6, 0.04, 63),
   // Light debris (Spec 04 v3.2): tracers from the house to wherever they end up.
   /** A letter sheet: 0.28 × 0.22 m, 80 g/m² (5 g); falls at ~1.4 m/s. */
   paper: sheet("Paper", 0.28, 0.22, 0.0001, 0.005),
@@ -92,9 +120,12 @@ export type DebrisKind = keyof typeof DEBRIS_KINDS;
 
 /** Full-size component pieces: never drawn enlarged (they're already big and visible). */
 /** Tree bodies: drawn by the tree layer (Spec 15), not as boxes. */
-export const TREE_BODY_KINDS: ReadonlySet<DebrisKind> = new Set(["treeTop", "fallenTree"]);
+export const TREE_BODY_KINDS: ReadonlySet<DebrisKind> = new Set(["treeTop", "fallenTree", "utilityPole"]);
 
-export const COMPONENT_KINDS: ReadonlySet<DebrisKind> = new Set(["wallPanel", "roofPanel", "deckSheet", "garageDoor", "porchRoof", "cabinet", "appliance", "furniture", "mattress", "fixture"]);
+export const COMPONENT_KINDS: ReadonlySet<DebrisKind> = new Set(["wallPanel", "roofPanel", "deckSheet", "garageDoor", "porchRoof", "cabinet", "appliance", "furniture", "mattress", "fixture", "metalSheet", "joist", "rooftopUnit", "canopy", "mobileHome", "floorSection", "spire", "truss"]);
+
+/** Drawn with the typed buildings (Spec 22), not as boxes. */
+export const BLOCK_BODY_KINDS: ReadonlySet<DebrisKind> = new Set(["mobileHome", "spire"]);
 
 /**
  * Representative pieces released per failure (Spec 04 v1.4). Component-shaped pieces (wall
@@ -121,6 +152,8 @@ export const SPAWN_TABLE: Record<Part, [DebrisKind, number][]> = {
   fence: [["fencePanel", 3]],
   // Each group's pieces are sized from the house's inventory by the debris field (Spec 14 v1.3).
   contents: [],
+  // A two-story home's upper floor, in sections the debris field sizes from the house (Spec 22).
+  floor: [],
 };
 
 export const DEBRIS = {
@@ -272,6 +305,9 @@ export const TURBULENCE = {
   verticalRatio: 0.5,
   /** Gust correlation time (s). */
   timeScale: 2,
+  /** The most wind a piece feels, gust and all, over the field's wind there. The field's is a 3-s gust already (Spec 01),
+   *  so only shorter ones exceed it: by 1.1–1.2 over open land (Durst's curve, ASCE 7-22 C26.5); more among buildings. */
+  most: 1.5,
   /** Tumbling sheets' lift is rolled up to ± this angle (rad) about the relative wind. */
   maxLiftRoll: Math.PI / 2,
 } as const;
@@ -309,6 +345,16 @@ export const DEBRIS_COLORS: Partial<Record<DebrisKind, number>> = {
   branch: 0x6b543f,
   treeTop: 0x5b4636,
   fallenTree: 0x5b4636,
+  utilityPole: 0x6f5a44,
+  metalSheet: 0xa9b0b5,
+  joist: 0x7a4b3a,
+  block: 0x9d9a93,
+  insulationBoard: 0xd9c9a0,
+  flashing: 0xc7ccd0,
+  rooftopUnit: 0xc4c8c4,
+  canopy: 0xb7b9b6,
+  floorSection: 0x9a7b55,
+  truss: 0xc9a36b,
 };
 
 /**
@@ -335,11 +381,20 @@ export const HEAVY = {
   softCcd: 0.5,
   /** …and at least this many times how far the body can move in a step (as the detail zone). */
   ccdMargin: 2,
+  /** m/s: beside a typed building, with no house in reach, a slower body is swept by soft CCD alone: 0.25 m a step,
+   *  half of `softCcd`, and its center's path is checked there every step (Spec 22 BLDG-12; cost: BL-088). */
+  fullCcdBlocks: 15,
   /** Contact solver iterations (Rapier's default). Thin sheets landing hard sank a few cm until
    *  full CCD went on for bodies moving more than half their thickness a step; 8 didn't help. */
   solverIterations: 4,
   /** m: a body's lowest corner sunk more than this into the ground or a slab is set back on it. */
   sinkTolerance: 0.005,
+  /** m: a tree's stem point that crossed a building's surface is set back this far clear of it
+   *  (Spec 15 decision 28: only so that rounding can't leave it on the wrong side). */
+  holdGap: 0.001,
+  /** m: …and it is checked against the buildings within this much of its stem's reach (more than
+   *  half a wall's thickness, and than a point gets past a surface in a step). */
+  holdReach: 1,
   /** m: houses within this distance of a moving body (beyond its footprint) are built as
    *  colliders; a sleeping body keeps only those within restReach (what it lies on or against). */
   houseReach: 10,
@@ -356,6 +411,15 @@ export const HEAVY = {
   /** A hinged tree at rest wakes when the wind's moment about its hinge, beyond its weight's,
    *  grows by this fraction over what it was when it came to rest (Spec 15 v1.2). */
   hingeWake: 0.1,
+  /** A still body at a typed building with its lowest point more than `heldUpM` (m) over any floor (Spec
+   *  04 v3.10): it isn't retired while the wind's force on it is over `heldShare` of its weight; with no
+   *  floor under its middle, gusts pull it off the wall with `gustShare` of its weight, for `gustS` (s)
+   *  after that, before it may rest there. (Engineering estimates: suction on a wall swings by more than its
+   *  mean, and the wind here is the mean one.) */
+  heldUpM: 0.5,
+  heldShare: 0.25,
+  gustShare: 0.3,
+  gustS: 3,
   /** A sleeping body is checked against the wind every this many debris steps (and the houses
    *  around the bodies are updated every step). */
   wakeEvery: 6,
@@ -363,12 +427,19 @@ export const HEAVY = {
    *  retireRmax·R_max), is retired to the permanent debris field: the wind behind the core
    *  falls off, and a heavy piece that settled there stays (cost: Phase 6 profile). */
   retireAfterS: 2,
+  /** …and looked at every this many debris steps: piles whole, so that none is woken by a part of it going. */
+  retireEvery: 8,
   retireRmax: 1.5,
   /** Most bodies in the world at once: past this the longest-resting sleepers are retired,
    *  then the slowest pieces creeping on the ground (below creepSpeed m/s, under creepY m). */
   maxBodies: 400,
   creepSpeed: 3,
   creepY: 1,
+  /** A flat piece (its thickness under `thinShare` of its width and length) whose face leans more than
+   *  acos(`flatUp`) = 6° from level isn't at rest until something other than the ground props it (Spec 04
+   *  v3.11, DEB-51). */
+  thinShare: 0.35,
+  flatUp: 0.995,
   /** Debris steps after its step that the heavy-debris engine's results are applied (Spec 04
    *  v2.1): 0.13 s, room for 4× sim speed at 60 frames a second. (It steps at the debris
    *  rate, 60 Hz: at 30 Hz contacts went soft and thin sheets sank 2–40 cm into the ground.) */

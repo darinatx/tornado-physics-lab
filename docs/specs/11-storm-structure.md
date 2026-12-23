@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v2.4) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are
+Status: Approved (v2.5) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are
 made below (CLAUDE.md rule 1). v2.0 (Phase 12): the storm steers the tornado, and its winds reach
 the ground and carry the debris aloft.
 
@@ -595,6 +595,10 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 
 ## Changelog
 
+- v2.5 (2026-12-21, Phase 13 slice A): small things in the air lose their pale halo. The sim's scene is
+  cleared to nothing, not to the fog color, and a pixel an object only partly covers is filled with the
+  sky and cloud behind it. The storm view hides only the sim's dust, not the flying leaves (Spec 15
+  v1.13). Render only. Approved.
 - v2.4 (2026-12-21, Phase 12 slice E, measured): STORM-27 says how "outside the EF0 swath" and
   "EF1-level damage" are read (Decisions). Measured (`tests/validation/storm-winds.test.ts`, the
   EF3 pass 900 m north of the town's middle; EF2 and EF4-typical passes the same way): 783–791

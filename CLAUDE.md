@@ -69,6 +69,27 @@ This project uses **spec-driven, phase-gated development**. Read this file befor
    Realism still comes first (rule 1), but at the lowest cost that keeps it. See Phase loop
    steps 3–4.
 
+## Building a slice
+
+The order and the checks that would have saved most of Phase 13's rework (the user, 2026-12-23).
+
+1. **Show a small piece first.** Build one street, lot or building of the new thing and show the user, before
+   filling the town, calibrating or measuring its cost. Ask then what they expect to see it do.
+2. **Then the layout, then calibration, then cost, then figures in the docs.** Each undoes the ones
+   after it when it changes.
+3. **Test where two things meet.** Most late bugs were a new thing meeting an existing one, each
+   right by itself. The new thing's spec lists what it can meet (ground, slabs, standing walls, sliding and rolled
+   buildings, trees, heavy and light debris, its own kind, the detail zone, a full engine, saved reports), and
+   each pair that can happen gets a direct test of about a second.
+4. **Every shortcut gets a wake-up test.** For whatever is asleep, parked, not built, frozen or retired to save
+   time: what can reach it, and does it wake for that?
+5. **Every test run that crosses a town carries the alarm for impossible values** (`tests/harness/sanity.ts`, Spec 08 SIM-18). It
+   fails the run; don't loosen a limit to pass it. A known problem gets a backlog item and is counted.
+6. **Long checks once, at the end.** While building, run only the small tests that cover the change. Look in the app
+   before the final storm validation, not after: what it turns up makes the validation stale.
+7. **A limit in ms means nothing on a busy machine.** Check the load first. If it's busy, compare old and
+   new code run side by side and say so.
+
 ## Phase loop
 
 1. **Spec**: draft or refine the specs the phase touches, resolve open questions toward
@@ -195,3 +216,5 @@ branches are squash-merged.
   baseline (only for an accepted, explained slowdown).
 - `npm run bench:ab -- <ref>`: the same scenes at `<ref>` (default: the parent commit) and at the
   working tree, interleaved on this machine, minimum of runs; the fair measure of one change's cost.
+- `npm run bench:heavy -- <ref>`: a change to the heavy-debris engine alone, on one pass's recorded input, against
+  `<ref>` (same default), and whether the results are the same. A minute or two. For trying optimizations; a slice's cost is still `bench:ab`'s (Spec 18).

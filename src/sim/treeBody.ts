@@ -2,7 +2,7 @@
  * A fallen tree or tree top as a Rapier body (Spec 15 v1.2–v1.5): built the same way in the
  * heavy-debris world and in a detail zone's structure world.
  */
-import RAPIER from "@dimforge/rapier3d-simd-compat";
+import RAPIER from "./rapier";
 import type { Vec3 } from "../core/math/vec";
 import { bodyMass, crownHull, crownVolume, stemBox } from "../core/trees/debris";
 import type { TreeBody } from "../core/trees/debris";

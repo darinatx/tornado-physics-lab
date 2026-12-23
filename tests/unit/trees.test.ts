@@ -28,6 +28,7 @@ import type { Building } from "../../src/core/damage/types";
 import { solidOf } from "../geometry";
 import { MS_PER_MPH } from "../../src/config/units";
 import { IMPACT } from "../../src/config/impacts";
+import { clipEnvelope } from "../../src/core/impact/envelope";
 import { DebrisField } from "../../src/core/debris/field";
 import type { Piece } from "../../src/core/debris/piece";
 import type { Vec3 } from "../../src/core/math/vec";
@@ -41,7 +42,10 @@ import { lotTrees, TreeStand, townTrees } from "../../src/sim/trees";
 import type { TreeHit } from "../../src/sim/trees";
 import { TREE_POSE_STRIDE } from "../../src/sim/detailZone";
 import type { DetailTree } from "../../src/sim/detailZone";
-import { exactHouse } from "../houseHelpers";
+import { createBlockBuilding } from "../../src/core/blocks/damage";
+import { randomBlockSpec } from "../../src/core/blocks/layout";
+import { throwTop } from "../harness/throwTop";
+import { exactHouse, rec } from "../houseHelpers";
 import { LEAVES } from "../../src/config/trees";
 import { leafMedian, leavesLeftAt } from "../../src/core/trees/leaves";
 
@@ -615,6 +619,64 @@ describe("Spec 15 v1.2 — tree debris", () => {
     heavy.dispose();
   });
 
+  // Throws that got through before v1.15 (found by throwing 70,000 tops at a house): a stem end
+  // through the roof beside an open end wall, and one through a wall of an undamaged house.
+  const THROWS = [
+    { openEnd: true, pos: {x: 1.1008147964424624, y: 6.811059021525488, z: 21.894425000031532}, q: [0, -0.3682859283532841, -0.2927256089506476, 0.8824268767673795], vel: {x: -6.10825078281814, y: 5.471757260694929, z: -30.144636661364544}, angVel: {x: 1.5946861431002617, y: 2.710504913702607, z: -0.297604076564312}, wind: {u10: 59.93974056094885, dirDeg: 77.30399011867125, w: 10.270188715076074, deficit: 0}, tree: {tree: 0, stemLen: 7.011212958707475, stemDia: 0.16916283580423044, stemMass: 74.84909668844874, crownFrom: 0, crownLen: 7.011212958707475, crownWidth: 7.991505685495213, crownMass: 121.93085246753007, crownCda: 6.421194618481007, pine: false} },
+    { openEnd: false, pos: {x: 29.705632247604104, y: 8.497429001205038, z: -12.481483373986205}, q: [0, -0.2808416807023859, -0.9346012684204899, 0.2182851791741039], vel: {x: -25.538310555809623, y: -2.5304930077088588, z: 17.563708486598706}, angVel: {x: 3.0680397376418114, y: -1.1065467912703753, z: 1.9108778685331345}, wind: {u10: 60.22735173813999, dirDeg: -122.5683263759129, w: 4.9954970623366535, deficit: 0}, tree: {tree: 0, stemLen: 9.146642580847256, stemDia: 0.23502072040728436, stemMass: 188.47662918591942, crownFrom: 0, crownLen: 9.146642580847256, crownWidth: 7.491599457571283, crownMass: 254.3840403499616, crownCda: 7.8529045712081444, pine: false} },
+  ];
+  test.each(THROWS.map((o, i) => [i, o] as const))("TREE-08: a top caught by two surfaces at once doesn't put a stem end through a wall or roof (throw %i)", (_, o) => {
+    const house = exactHouse();
+    if (o.openEnd) house.panels.find((p) => p.face === 0)!.failed = rec("wallPanel");
+    const wind: TornadoState = { ...air(0), tunnel: o.wind };
+    const heavy = new HeavyDebris([house], () => [house], DT);
+    const p = { id: 1, kind: "treeTop", def: { mass: bodyMass(o.tree), area: 1 }, pos: { ...o.pos }, q: [...o.q], vel: { ...o.vel }, angVel: o.angVel, tree: o.tree, restedAt: Infinity, resting: false, grounded: false, rigid: true } as unknown as Piece;
+    heavy.take(p, { id: -1 }, 0);
+    const mon = new PassThroughMonitor([house]);
+    let was = probes(p);
+    let time = 0;
+    let fastest = 0;
+    let near = false;
+    const crossed: string[] = [];
+    for (let k = 0; k < 90; k++) {
+      heavy.step(wind, "open", (time += DT));
+      const now = probes(p);
+      now.forEach((x, i) => {
+        const c = clipEnvelope(house, was[i]!, x);
+        if (c && c.surface.kind !== "opening") crossed.push(`${c.surface.kind} point ${i} step ${k}`);
+        near ||= Math.abs(x.x) < 8 && Math.abs(x.z) < 6.5;
+      });
+      mon.observe(time, now.map((pos, j) => ({ key: `t${j}`, source: "debris", label: "Tree top", pos })));
+      fastest = Math.max(fastest, Math.hypot(p.vel.x, p.vel.y, p.vel.z));
+      was = now;
+    }
+    heavy.dispose();
+    expect(near).toBe(true);
+    expect(crossed).toEqual([]);
+    expect(mon.violations).toEqual([]);
+    // Held, not flung: never faster than the wind on it.
+    expect(fastest).toBeLessThan(o.wind.u10 * 1.3);
+  });
+
+  // Throws (of 1,200 to 1,800 at each type) that put a stem end across a standing part before v1.15.
+  test.each([
+    ["stripMall", [31, 257, 269, 377, 1788]],
+    ["bigBox", [267, 396, 925]],
+    ["warehouse", [8, 157, 396, 412, 784]],
+    ["metalBuilding", [40, 110, 511, 543]],
+    ["singleWide", [557, 621, 1184]],
+    ["apartments", [800]],
+    ["schoolWing", [54, 154, 157, 176, 289, 404]],
+    ["schoolGym", [149, 396, 851]],
+    ["churchNave", [164, 1090]],
+    ["churchSteeple", [1063]],
+  ] as const)("TREE-08: …nor through a standing part of a %s", (type, seeds) => {
+    for (const seed of seeds) {
+      const b = createBlockBuilding({ ...randomBlockSpec(type, 100_000 + seed, createRng(seed), 0, 0, 0) });
+      expect(throwTop(b, seed, air(0)), `throw ${seed}`).toEqual([]);
+    }
+  });
+
   test("TREE-12 / TREE-08: a tree falling onto a detailed house is a body in its world: its weight on the roof fails connections the roof holds without it, nothing passes through, and it is laid where it lies when the house freezes", async () => {
     const { DetailEngine } = await import("../../src/sim/detailZone");
     const { SLAB_TOP } = await import("../../src/config/structure");
@@ -1002,16 +1064,38 @@ describe("Spec 15 v1.8 — drawing damage", () => {
     console.log(`trees: ${(high / 1e6).toFixed(2)} M vertices at High, ${(fresh.vertices() / 1e6).toFixed(2)} M at Low`);
   });
 
+  test("TREE-17: a leaf cluster seen small still draws: its cut-out is below its average cover", async () => {
+    const { LEAF_COVER, LEAF_CUT } = await import("../../src/render/leaves");
+    expect(LEAF_COVER).toBeCloseTo(0.186, 2);
+    // Room for the averaging's rounding (8 bits a level, six levels).
+    expect(LEAF_CUT).toBeLessThan(0.8 * LEAF_COVER);
+    expect(LEAF_CUT).toBeGreaterThan(0.05);
+  });
+
+  test("TREE-17: the storm view hides the sim's dust, not the flying leaves", async () => {
+    const THREE = await import("three");
+    const { DUST_LAYER } = await import("../../src/render/dust");
+    const { createLeafLayer } = await import("../../src/render/leaves");
+    const { hideSimClouds } = await import("../../src/render/storm/stormLayer");
+    const scene = new THREE.Scene();
+    const dust = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial());
+    dust.name = DUST_LAYER;
+    const leaves = createLeafLayer(10);
+    scene.add(dust, leaves.points);
+    hideSimClouds(scene, true);
+    expect([dust.visible, leaves.points.visible]).toEqual([false, true]);
+  });
+
   test("TREE-17: stripped leaves leave the crown in proportion to the area stripped, ride the wind settling at 1 m/s, lie where they land, reuse the oldest landed at the cap, and repeat for the same seed", async () => {
     const { LeafField } = await import("../../src/render/leaves");
     const { baseState } = await import("../helpers");
     const { windAt } = await import("../../src/core/wind/windField");
     const loss = { x: 100, y: 12, z: 50, rw: 4, rh: 3, area: 30, pine: false };
     const f = new LeafField(100, 7);
-    f.emit(loss);
+    f.release([loss]);
     // 0.4 per m²: 12 tracers, then 4 more for 10 m², in the crown's ellipsoid.
     expect(f.flying).toBe(Math.floor(30 * LEAVES.tracersPerM2));
-    f.emit({ ...loss, area: 10 });
+    f.release([{ ...loss, area: 10 }]);
     expect(f.flying).toBe(Math.floor(40 * LEAVES.tracersPerM2));
     for (let i = 0; i < 16; i++) {
       const [x, y, z] = [f.positions[i * 3]! - 100, f.positions[i * 3 + 1]! - 12, f.positions[i * 3 + 2]! - 50];
@@ -1020,9 +1104,9 @@ describe("Spec 15 v1.8 — drawing damage", () => {
     // Small losses add up: 0.22 of a tracer four times is 0.88, five times 1.1.
     const g = new LeafField(10, 7);
     const small = { ...loss, area: 0.22 / LEAVES.tracersPerM2 };
-    for (let k = 0; k < 4; k++) g.emit(small);
+    for (let k = 0; k < 4; k++) g.release([small]);
     expect(g.flying).toBe(0);
-    g.emit(small);
+    g.release([small]);
     expect(g.flying).toBe(1);
     // Still air far from the core: straight down at the settling speed, then rest on the ground.
     const calm = baseState({ center: { x: 7000, z: 50 }, vMax: 0.01 });
@@ -1037,25 +1121,33 @@ describe("Spec 15 v1.8 — drawing damage", () => {
     // In the vortex: one step moves a leaf by the wind plus the settling speed.
     const s = baseState({ center: { x: 120, z: 50 } });
     const h = new LeafField(10, 3);
-    h.emit({ ...loss, area: 2 / LEAVES.tracersPerM2 });
+    h.release([{ ...loss, area: 2 / LEAVES.tracersPerM2 }]);
     const p = { x: h.positions[0]!, y: h.positions[1]!, z: h.positions[2]! };
     const w = windAt(p, s, "suburban");
     h.update(0.02, s, "suburban", 5000);
     expect(h.positions[0]!).toBeCloseTo(p.x + 0.02 * w.x, 5);
     expect(h.positions[1]!).toBeCloseTo(p.y + 0.02 * (w.y - 1), 5);
-    // The cap: the oldest tracer is reused, landed or flying. 16 landed, then 84 more fill it;
-    // 5 more replace the 5 oldest (landed); 50 more the other 11 landed and 39 flying.
-    const fill = (n: number) => f.emit({ ...loss, area: n / LEAVES.tracersPerM2 });
+    // The cap: landed tracers are reused, oldest first, never flying ones. 16 landed, then 84 more
+    // fill it; 5 more replace 5 landed; of 50 more only 11 find room.
+    const fill = (n: number) => f.release([{ ...loss, area: n / LEAVES.tracersPerM2 }]);
     fill(84);
     expect([f.flying, f.landedCount]).toEqual([84, 16]);
     fill(5);
     expect([f.flying, f.landedCount]).toEqual([89, 11]);
     fill(50);
     expect([f.flying, f.landedCount]).toEqual([100, 0]);
+    const aloft = Array.from(f.positions);
+    fill(50);
+    expect(Array.from(f.positions)).toEqual(aloft);
+    // Too many at once: thinned alike at every tree.
+    const e = new LeafField(20, 5);
+    e.release([{ ...loss, area: 250 }, { ...loss, x: 900, area: 250 }]);
+    expect(e.flying).toBe(20);
+    expect(Array.from({ length: 20 }, (_, i) => e.positions[i * 3]! > 500).filter(Boolean).length).toBe(10);
     // The same seed and run, the same leaves.
     const run = () => {
       const a = new LeafField(50, 11);
-      a.emit(loss);
+      a.release([loss]);
       for (let k = 0; k < 20; k++) a.update(0.1, s, "suburban", 5000);
       return Array.from(a.positions);
     };

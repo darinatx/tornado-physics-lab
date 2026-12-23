@@ -1,6 +1,6 @@
 # Spec 16 — Storm Report
 
-Status: Approved (v1.17) — Phase 8; v1.12–v1.17 Phase 12. Requested by the user 2026-11-26.
+Status: Approved (v1.19) — Phase 8; v1.12–v1.17 Phase 12; v1.18–v1.19 Phase 13. Requested by the user 2026-11-26.
 
 ## Purpose
 
@@ -313,6 +313,15 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
   many were wet (holding at least a tenth of their own mass in water, at their most: they don't
   dry), how many soaked (holding all they can) and the water they carried (kg); each equals the
   sum over the pieces (±1e-9 relative).
+- **REP-26** *(v1.18)*: Every building type (Spec 22) is surveyed on its own damage indicator: its
+  points carry its DI, DOD, that table's text and speeds, and count for the rating as houses do. DOD
+  counts, map colors and "destroyed" use the DI 2-equivalent DOD (destroyed: 8 or more), and a table
+  gives each kind's number, damaged, destroyed and worst DOD. In a town of houses only, the record,
+  survey and CSV are as before, so saved reports still open.
+- **REP-27** *(v1.19)*: The report's "Power poles and vehicles" section counts the poles at each DOD of DI 24, with that
+  table's speeds and what broke them, and each kind of vehicle by what became of it (stood, slid, tipped,
+  lofted) with the farthest. They count neither for the rating nor among the buildings (Spec 23, decision 9). A town
+  without them has no such section.
 - **REP-23** *(v1.15)*: Widths read as surveys give them: yards (to the nearest 10, with thousands
   separators) with metres, and from half a mile also miles and kilometres to two decimals; the
   summary block and the narrative give the same text.
@@ -345,7 +354,7 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
   7) survey ÷ true width is −4 to +8% (EF2), +13 to +24% (EF3), +12 to +17% (EF4), 0 to +5%
   (EF5). Requiring a second damaged house within 100 m barely changes it (EF4 seed 1: 1,846 →
   1,786 m, true 1,578 m).
-- No saved-run library or replay from the report (Phase 17).
+- No saved-run library or replay from the report (Phase 20).
 - The track is sampled once a second; the timeline charts show those samples.
 - The true wind is sampled, not integrated: a peak can be missed by up to 0.5% between samples
   (the sampling bound), and houses are sampled at their center only. *(v1.14)* With suction
@@ -435,6 +444,9 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 
 ## Changelog
 
+- v1.19 (2026-12-22, Phase 13 slice D): power poles and vehicles (REP-27). Approved.
+- v1.18 (2026-12-21, Phase 13 slice A): more than one damage indicator (REP-26); the text says
+  "buildings" where it said "houses". Approved.
 - v1.17 (2026-12-21, Phase 12 slice D3): wet paper and insulation in the engineering assessment
   (REP-25), since the radar's debris signature depends on it. Approved.
 - v1.16 (2026-12-20, Phase 12 slice D2): paper and insulation tallied apart (REP-24), since a

@@ -1,6 +1,6 @@
 # Spec 10 — Debris Impacts
 
-Status: Approved (v0.20) — Phase 6 slice A (impact physics and component houses) and the first
+Status: Approved (v0.25) — Phase 6 slice A (impact physics and component houses) and the first
 part of slice B (detail-zone pieces hit the houses around them). The rest of slice B is outlined
 at the end.
 
@@ -28,6 +28,9 @@ overhang isn't part of the solid. The surface is divided into what stands there:
 | Garage door | 4.9 × 2.2 m in its panel | the garage door |
 | Gable | end walls above y_eave | the end wall's panel at that position (no windows) |
 | Roof plane | front and back slopes | the roof section at that column, slope and row |
+
+A two-story home (Spec 22) is the same solid, taller: each wall point belongs to the panel of its own
+story, and its upper floor is one more surface, hit from above and below and at its rim, while it stands.
 
 **Openings** are where the surface is gone: a failed wall panel (and the gable above it), a
 broken pane, a failed garage door, a roof section whose deck or bay has failed. A swept house
@@ -76,7 +79,9 @@ tips over; lying flat, half of it would be inside the slab's overhang).
 Nothing stays inside a slab: a piece whose box ends a step overlapping one (after a bounce at
 a wall's base, tumbling, or spawning) is pushed out the shortest way, up onto the top or out
 past the nearest side, and loses its speed into the slab; a piece whose center is off the slab
-always goes out past the side (it can't hang half on the slab). A box within 1 cm of the top
+always goes out past the side (it can't hang half on the slab). Neither goes out through a standing wall
+of the house (v0.23): it goes up instead, and in a house shifted off its slab the slab's height is its
+floor while it lies across the slab's edge inside the walls. A box within 1 cm of the top
 counts as resting on it, but a center below the top never does (v0.19: a sheet thinner than
 2 cm landing fast from beside the slab ended with its center just inside it). This is checked after the
 piece has moved, bounced and snagged. A piece that snags while sliding on a slab is laid flat
@@ -231,9 +236,15 @@ it again every step:
   without rebound.
 - Rigid bodies (detail-zone chunks and the heavy-debris world, Spec 04 v2.0) report a contact
   force every step they touch a stand-in or a house; the equivalent speed F·Δt / m of a body
-  held there by the wind is the same a·Δt artifact. Only the first step of each episode
-  (per body, house and plane, the same 0.1 s gap) is reported as a hit; the solver's own
-  contact response is unchanged.
+  held there by the wind is the same a·Δt artifact. Each episode (per body, house and plane, the
+  same 0.1 s gap) is reported as one hit; the solver's own contact response is unchanged.
+- *(v0.25)* **How hard a heavy body hits** (the heavy-debris world, vehicles included). The solver spreads an arrival over
+  up to three steps, and a step's impulse can hold the last one's again. So the hit is the sum of that surface's impulses on it
+  over the episode's first three steps, per mass, but **at most the change of the body's own velocity** over those steps in
+  the direction the surface pushed it: v_n = min(ΣJ / m, Δv·n). What is left under the contact threshold
+  (`HEAVY.hitWeights` times its weight for a step, about 0.5 m/s) isn't an impact. A body jammed in a wreck is pushed hard by
+  its other contacts, and the wind pins one to a wall, while it hardly moves: those are loads, not arrivals.
+  The hit is reported at the end of its third step (0.05 s), within the impact's own duration τ.
 
 Decisions:
 - Why: at a 60 Hz step the wind re-accelerates a light piece pinned on a wall by a·Δt each
@@ -246,8 +257,7 @@ Decisions:
   piece covers the patch of wall the wind would have pushed on, so the wall's wind load already
   includes it (to within the piece's drag coefficient; the cheaper, equally realistic choice).
   A heavy piece leaning on a wall under its own weight does add load, but little: a 100 kg panel
-  leaning at 30° pushes about 280 N, against the several kN of wind on a wall panel. Rapier
-  resolves a rigid impact's impulse in its first contact step, so that step's force measures it.
+  leaning at 30° pushes about 280 N, against the several kN of wind on a wall panel.
 - The gap is the impact contact time τ = 0.1 s: two contacts closer than one impact's own
   duration are one contact. It also spans a far piece stepped every other step (Spec 04 v2.2).
   A piece that leaves and comes back within it returns at most at its own rebound speed (e·v,
@@ -395,7 +405,11 @@ Values live in `src/config/impacts.ts`.
   not one per step.
 - **IMP-26**: The same in the detail zone and for rigid bodies: a light piece held against a
   town house's stand-in reports one hit on arrival, not one per step; a rigid body's contact
-  force on a stand-in or house plane is reported only in the first step of its episode.
+  force on a stand-in or house plane is reported once per episode.
+- **IMP-30** *(v0.25)*: A heavy piece's hit on a building is what it lost there: over 60 throws of a panel at a wall at 8 to
+  40 m/s, turned every way, the median hit is within 5% of the momentum it lost toward the wall in the three steps of the hit, nine in ten are
+  over 0.85 of it, and none is over 1.05 times it. A piece jammed against a wall makes no hit harder than it moves, however
+  hard it is pushed; one that touches two surfaces in turn makes a hit per arrival at each (three at most in a throw), not one at every change.
 - **IMP-09**: Representative copies: a piece standing for N objects produces up to min(N, 64)
   impact evaluations scattered around its hit point by the specified σ; only its own impulse
   loads the component.
@@ -418,6 +432,10 @@ Values live in `src/config/impacts.ts`.
 - **IMP-27**: A piece sliding off a slab's edge falls from it (v0.19): it is never set down on
   the ground beyond the edge in the step it leaves, even where every slide snags, and inside a
   house shifted off its slab its path doesn't cross the floor.
+- **IMP-29** *(v0.23)*: The slab never puts a piece out through a standing wall of its house: one lying
+  across the slab's edge inside a shifted house, or that runs into the slab's side, comes to rest at the
+  slab's height; with that wall down it goes out past the side. In a house on its slab, a long piece against
+  a wall from inside, dipping into the slab, goes up.
 - **IMP-28**: A piece that lands on a slab at a wall's foot in the step it reaches the wall
   stops at the wall, from outside or inside, though the landing took its speed into the wall
   (v0.19).
@@ -455,7 +473,8 @@ Values live in `src/config/impacts.ts`.
 
 - Hits between town debris and detailed houses, and detail pieces and town houses, take
   effect up to 0.25 s after they happen (the fixed lag that keeps runs deterministic).
-
+- *(v0.25)* A heavy piece at rest against a wall that another body knocks into it makes a hit only of the speed it gains
+  and loses there within three steps; the rest of the push reaches the wall as a load, which the wall doesn't feel.
 - Pieces don't hit each other.
 - Partly stripped siding and partly torn-off shingles on component houses aren't drawn until the
   component fails (drawn marks were tried in v0.17 and removed at the user's request).
@@ -507,6 +526,26 @@ n + lead, which they are certain to have reached):
   frame or two (Rapier contact softness; doubling the solver iterations didn't remove it).
 
 ## Changelog
+
+- v0.25 (2026-12-23, Phase 13, BL-082 and BL-087): a heavy piece's hit, a vehicle's too, is its first three steps' impulse, at most
+  what its own speed changed by (IMP-30). Over 337 throws at a wall: a tenth of them under 0.93 of the momentum lost. Before, only the
+  first step's impulse was read (a tenth under 0.24, a third under 0.6). The largest step's alone, v0.24's rule for vehicles, leaves a tenth under 0.74. And a piece touching two surfaces in turn began a new arrival at every change (one throw: 99 hits): in EF3 and EF4 passes 27 to 37% of the hits recorded were harder than the piece moved, now none.
+  Hits per pass 7,600–17,700 before, 970–1,840 now; the houses break as before (mean DOD 7.55 → 7.47, 8.20 → 8.16, 6.03 → 6.09 and
+  8.83 → 8.83 in four EF3–EF4 passes). Approved.
+- v0.24 (2026-12-22, Phase 13 slice D): vehicles and broken poles hit buildings as heavy pieces do, with their own
+  mass (Spec 23, VEH-04). A vehicle's hit is summed over the two or three steps the solver spreads it
+  over; other heavy pieces' still aren't (BL-082). Approved.
+- v0.23 (2026-12-22, Phase 13, BL-032): the rule for a piece across the slab's edge inside a shifted
+  two-story home holds for every house, shifted or not, for pieces stopped by the slab's side too, and gives
+  it a floor to rest on (IMP-29). A moving wall hits a piece at the speed between them (Spec 04 v3.9). The
+  pass-through checker allows its 2 cm at the slab's top edge too, as it does everywhere else. Approved.
+- v0.22 (2026-12-22, Phase 13 slice B): two-story homes (Spec 22): walls by story, and the upper floor as
+  a surface that bounces pieces, holds what lands on it and drops it when it falls. For these homes a
+  piece overlapping the slab inside a shifted house goes up onto it, not out through the standing wall, and
+  a corner that sweeps past a piece as the house shifts carries it along. Approved.
+- v0.21 (2026-12-21, Phase 13 slice A): typed buildings (Spec 22, Debris) are hit by these rules on
+  their own solid, and the pass-through checker watches them with geometry of its own (BLDG-12).
+  Approved.
 
 - v0.20 (2026-12-14, Phase 11 slice D): the pass-through checker judges a move relative to the
   house as it stood at each end: a house that shifted off its foundation between two looks

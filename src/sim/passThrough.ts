@@ -12,9 +12,15 @@
  * section it crosses still stands (a broken pane, failed garage door, failed wall panel, failed
  * deck or bay is an opening anywhere on that panel or section). Detailed houses are judged
  * only while intact (DOD ≤ 2), where nothing is open.
+ *
+ * A two-story home (Spec 22) is the same box, its walls in two rows: windows, panels and the
+ * garage door open only their own story, and its upper floor is a surface of its own, crossed
+ * from above or below, with a rim round it that stands while it does.
  */
-import { overSlab, slabHalf } from "../core/impact/envelope";
-import { LAYOUT } from "../config/buildings";
+import { slabHalf } from "../core/impact/envelope";
+import { BLOCK_TYPES, GLASS_SILL } from "../config/blockTypes";
+import { LAYOUT, TWO_STORY } from "../config/buildings";
+import type { BlockBuilding } from "../core/blocks/types";
 import { SLAB_TOP } from "../config/structure";
 import type { Building } from "../core/damage/types";
 import type { Vec3 } from "../core/math/vec";
@@ -24,7 +30,7 @@ import type { Vec3 } from "../core/math/vec";
 /** Tolerances (m): a piece resting on a surface sits at most this far into it. */
 const TOL = 0.02;
 
-export type ViolationKind = "through wall" | "through roof" | "out through wall" | "out through roof" | "inside slab" | "below ground";
+export type ViolationKind = "through wall" | "through roof" | "out through wall" | "out through roof" | "through floor" | "inside slab" | "below ground";
 
 export interface Violation {
   kind: ViolationKind;
@@ -145,6 +151,19 @@ function clip(f: ReturnType<typeof frameOf>, a: Vec3, b: Vec3): { tIn: number; t
 
 /** Is the surface at local point l on plane `tag` still standing (no opening there)? */
 function standing(b: Building, tag: PlaneTag, l: Vec3, eave: number): boolean {
+  if (b.floor && "face" in tag) {
+    // Near a story's edge, either reading being open counts (never a false alarm).
+    for (const dy of [-EDGE, 0, EDGE]) if (!wallStands(b, tag, { ...l, y: l.y + dy }, eave)) return false;
+    return true;
+  }
+  return wallStands(b, tag, l, eave);
+}
+
+/** The upper floor's top and underside, above the ground (m). */
+const FLOOR_TOP = SLAB_TOP + TWO_STORY.storyHeight;
+const FLOOR_UNDER = FLOOR_TOP - TWO_STORY.floorDepth;
+
+function wallStands(b: Building, tag: PlaneTag, l: Vec3, eave: number): boolean {
   if ("floor" in tag) return true;
   if ("roof" in tag) {
     const oh = LAYOUT.overhang;
@@ -158,9 +177,11 @@ function standing(b: Building, tag: PlaneTag, l: Vec3, eave: number): boolean {
   // Walls (and gables above the eaves on end faces): the panel at this position along the
   // face, whichever way `u` runs (an opening under either reading counts: never a false alarm).
   const u = tag.face === 0 || tag.face === 2 ? l.z : l.x;
+  const low = !!b.floor && l.y < FLOOR_TOP;
+  if (low && l.y > FLOOR_UNDER) return !b.floor!.failed;
   const near = b.panels
     .map((p, i) => ({ p, i }))
-    .filter(({ p }) => p.face === tag.face && (Math.abs(u - p.u) <= p.len / 2 + 1e-6 || Math.abs(-u - p.u) <= p.len / 2 + 1e-6));
+    .filter(({ p }) => p.face === tag.face && !!p.ground === low && (Math.abs(u - p.u) <= p.len / 2 + 1e-6 || Math.abs(-u - p.u) <= p.len / 2 + 1e-6));
   if (!near.length) return false; // can't place it: don't accuse
   // A gable (above the eaves on an end face) goes with its end roof bay and stands on the whole
   // end wall: it's gone once the bay or any panel on that face has fallen (as drawn, Spec 10).
@@ -184,6 +205,112 @@ function standing(b: Building, tag: PlaneTag, l: Vec3, eave: number): boolean {
   return true;
 }
 
+/** How far outside an opening a piece's center may pass and still be going through it (m): the
+ *  physics judges the opening where the piece touches the wall, a step's drift before its center. */
+const EDGE = 0.05;
+/** A spire is a solid 3.4 m across, not a plate: a body whose middle gets this deep into it (m) went
+ *  through. A fast thin sheet can sink up to 16 cm into its sharp edge before the contact pushes it back
+ *  out the way it came. */
+const SPIRE_DEEP = 0.2;
+
+/** The part of a typed building (Spec 22) that a move from `a` to `c` (its local frame) went
+ *  through while it stood, or null. Every flat part is tested by itself: the four walls (their
+ *  openings left out) story by story, parapets, roof cells (a gable's slopes and its ends), floors,
+ *  the walls between shops, a spire, and the piers and floor of a mobile home. */
+function crossesBlock(b: BlockBuilding, a: Vec3, c: Vec3): { kind: ViolationKind; at: Vec3; detail: string } | null {
+  const T = BLOCK_TYPES[b.type];
+  const top = b.height + T.parapet;
+  if (b.rolledAt >= 0 || Math.min(a.y, c.y) > Math.max(top, b.height + b.rise, b.height + (T.spire?.height ?? 0))) return null;
+  const pieces: { kind: ViolationKind; at: Vec3; detail: string }[] = [];
+  /** Where the move crosses `axis` = `at`, if it gets more than TOL past it on both sides. */
+  const cross = (axis: "x" | "y" | "z", at: number): Vec3 | null => {
+    const p = a[axis] - at;
+    const q = c[axis] - at;
+    if (p * q >= 0 || Math.abs(p) <= TOL || Math.abs(q) <= TOL) return null;
+    const u = p / (p - q);
+    return { x: a.x + (c.x - a.x) * u, y: a.y + (c.y - a.y) * u, z: a.z + (c.z - a.z) * u };
+  };
+  const open = (i: number, bit: number, surface: string) => (b.bayState[i]! & bit) !== 0 || b.impacts.some((m) => m.surface === surface && m.index === i && m.broke);
+  for (const [face, axis, at] of [[0, "x", b.width / 2], [1, "z", b.depth / 2], [2, "x", -b.width / 2], [3, "z", -b.depth / 2]] as const) {
+    const l = cross(axis, at);
+    if (!l || l.y < 0) continue;
+    const kind = Math.abs(a[axis]) > Math.abs(at) ? "through wall" : "out through wall";
+    if (T.onRoof && l.y < b.floorY) continue; // the building under it answers for that
+    if (l.y < b.floorY - TOL) {
+      if (Math.abs(axis === "x" ? l.z : l.x) < (axis === "x" ? b.depth : b.width) / 2) pieces.push({ kind, at: l, detail: `piers on face ${face}` });
+      continue;
+    }
+    if (b.rise > 0 && l.y > b.height) {
+      // A gable's end, under its slopes.
+      if (axis !== "x" || l.y > b.height + b.rise * (1 - Math.abs(l.z) / (b.depth / 2)) - TOL) continue;
+      const cell = b.cells.findIndex((k) => k.story === 0 && k.ix === (at > 0 ? b.nx - 1 : 0) && k.z * l.z >= 0);
+      if (cell >= 0 && !(b.cellState[cell]! & 8)) pieces.push({ kind, at: l, detail: `gable on face ${face}` });
+      continue;
+    }
+    if (l.y > top) continue;
+    // Along the face: its bays run toward +z on 0, −x on 1, −z on 2, +x on 3.
+    const u = face === 0 ? l.z : face === 1 ? -l.x : face === 2 ? -l.z : l.x;
+    const i = b.bays.findIndex((w) => w.face === face && Math.abs(u - w.u) <= w.len / 2 && (l.y < w.y0 + b.storyHeight || w.story === 0) && l.y >= w.y0 - TOL);
+    if (i < 0) continue;
+    const w = b.bays[i]!;
+    const st = b.bayState[i]!;
+    // Over the wall's (or its parapet's) top edge, a piece on it at most TOL into it: not through it.
+    if (l.y > (st & 8 ? b.height : top) - TOL) continue;
+    // Through its own opening only: not beside, over or under it.
+    const inside = (half: number, y0: number, y1: number) => Math.abs(u - w.u) <= half + EDGE && l.y >= y0 - EDGE && l.y <= y1 + EDGE;
+    const pane = T.shopFront && face === 3 && w.story === b.stories - 1 ? T.shopFront : T.glass;
+    const opening =
+      (w.glass && open(i, 2, "glass") && inside(w.glassArea / pane.height / 2, w.y0 + (pane.sill ?? GLASS_SILL), w.y0 + (pane.sill ?? GLASS_SILL) + pane.height)) ||
+      (w.door && open(i, 4, "door") && inside(T.door.width / 2, w.y0, w.y0 + T.door.height));
+    const stands = !(st & 1) && (l.y > b.height ? !(st & 8) : !opening);
+    if (stands) pieces.push({ kind, at: l, detail: l.y > b.height ? "parapet" : `wall on face ${face}` });
+  }
+  // The flat roof, and each floor (its top, and its underside 0.3 m down: either is a crossing).
+  const flat = (y: number, story: number, gone: number, what: string) => {
+    const r = cross("y", y);
+    if (!r || Math.abs(r.x) >= b.width / 2 || Math.abs(r.z) >= b.depth / 2) return;
+    const cell = b.cells.findIndex((k) => k.story === story && Math.abs(r.x - k.x) <= b.width / b.nx / 2 && Math.abs(r.z - k.z) <= b.depth / b.nz / 2);
+    if (cell >= 0 && !(b.cellState[cell]! & gone)) pieces.push({ kind: a.y > c.y ? "through roof" : "out through roof", at: r, detail: `${what} cell ${cell}` });
+  };
+  if (!b.rise) flat(b.height, 0, 2 | 8, "roof");
+  for (let story = 1; story < b.stories; story++) flat(b.floorY + (b.stories - story) * b.storyHeight, story, 8, "floor");
+  if (b.floorY > 0 && !T.onRoof) {
+    const r = a.y > c.y ? cross("y", b.floorY) : null;
+    if (r && Math.abs(r.x) < b.width / 2 && Math.abs(r.z) < b.depth / 2) pieces.push({ kind: "through roof", at: r, detail: "mobile home floor" });
+  }
+  if (b.rise > 0) {
+    const k = b.rise / (b.depth / 2);
+    const m = Math.hypot(1, k);
+    for (const side of [1, -1]) {
+      const over = (p: Vec3) => (p.y + side * k * p.z - b.height - b.rise) / m;
+      const p = over(a);
+      const q = over(c);
+      if (p * q >= 0 || Math.abs(p) <= TOL || Math.abs(q) <= TOL) continue;
+      const u = p / (p - q);
+      const r = { x: a.x + (c.x - a.x) * u, y: a.y + (c.y - a.y) * u, z: a.z + (c.z - a.z) * u };
+      if (r.z * side < 0 || Math.abs(r.z) >= b.depth / 2 || Math.abs(r.x) >= b.width / 2) continue;
+      const cell = b.cells.findIndex((e) => e.story === 0 && Math.abs(r.x - e.x) <= b.width / b.nx / 2 && e.z * side > 0);
+      if (cell >= 0 && !(b.cellState[cell]! & (2 | 8))) pieces.push({ kind: p > 0 ? "through roof" : "out through roof", at: r, detail: `roof slope cell ${cell}` });
+    }
+  }
+  if (T.spire && !b.spireDown) {
+    // A square pyramid: inside where it is within its half width at that height.
+    const s = T.spire;
+    const depth = (p: Vec3) => Math.min(p.y - b.height, (s.width / 2) * (1 - (p.y - b.height) / s.height) - Math.max(Math.abs(p.x), Math.abs(p.z)));
+    for (let k = 1; k < 40; k++) {
+      const p = { x: a.x + ((c.x - a.x) * k) / 40, y: a.y + ((c.y - a.y) * k) / 40, z: a.z + ((c.z - a.z) * k) / 40 };
+      if (depth(p) <= SPIRE_DEEP || depth(a) > 0) continue;
+      pieces.push({ kind: "through wall", at: p, detail: "spire" });
+      break;
+    }
+  }
+  b.crossWalls.forEach((w, i) => {
+    const l = b.crossDown[i] ? null : cross("x", w.x);
+    if (l && l.y > w.y0 && l.y < w.y0 + b.storyHeight && Math.abs(l.z) < b.depth / 2) pieces.push({ kind: "through wall", at: l, detail: `wall between shops ${i}` });
+  });
+  return pieces[0] ?? null;
+}
+
 export class PassThroughMonitor {
   readonly violations: Violation[] = [];
   /** Observations made (piece-steps). */
@@ -191,11 +318,14 @@ export class PassThroughMonitor {
   private readonly last = new Map<string, Vec3 & { t: number }>();
   /** Where each shifted house's frame stood since when (a shift moves the house and what it
    *  carries: a move is judged relative to the house as it stood at each end). */
-  private readonly moves = new Map<Building, { from: number; ox: number; oz: number }[]>();
+  private readonly moves = new Map<Building | BlockBuilding, { from: number; ox: number; oz: number }[]>();
   private readonly grid = new Map<string, Building[]>();
   private readonly cell = 50;
 
-  constructor(private readonly buildings: readonly Building[]) {
+  constructor(
+    private readonly buildings: readonly Building[],
+    private readonly blocks: readonly BlockBuilding[] = [],
+  ) {
     for (const b of buildings) {
       const r = Math.hypot(b.width, b.depth) / 2 + 2;
       for (let i = Math.floor((b.x - r) / this.cell); i <= Math.floor((b.x + r) / this.cell); i++)
@@ -213,7 +343,7 @@ export class PassThroughMonitor {
   /** Judge each piece's move since its last observation. */
   observe(time: number, pieces: readonly Tracked[], opts: { moveChecks?: boolean } = {}): void {
     const moveChecks = opts.moveChecks ?? true;
-    for (const b of this.buildings) {
+    for (const b of [...this.buildings, ...this.blocks]) {
       if (!b.shift && !this.moves.has(b)) continue;
       const ox = b.x + (b.shift?.x ?? 0);
       const oz = b.z + (b.shift?.z ?? 0);
@@ -227,6 +357,20 @@ export class PassThroughMonitor {
       const prev = this.last.get(t.key);
       this.last.set(t.key, { x: p.x, y: p.y, z: p.z, t: time });
       if (p.y < -TOL) this.add("below ground", t, -1, time, p, `${(-p.y).toFixed(2)} m down`);
+      if (prev && moveChecks)
+        for (const b of this.blocks) {
+          const R = Math.hypot(b.width, b.depth) / 2 + 5;
+          if (Math.abs(p.x - b.x) > R || Math.abs(p.z - b.z) > R) continue;
+          const c = Math.cos(b.yaw);
+          const s = Math.sin(b.yaw);
+          const at = (q: Vec3, o: { ox: number; oz: number }): Vec3 => ({ x: (q.x - o.ox) * c - (q.z - o.oz) * s, y: q.y, z: (q.x - o.ox) * s + (q.z - o.oz) * c });
+          const m = this.moves.get(b) ?? [{ from: -Infinity, ox: b.x, oz: b.z }];
+          const now = m[m.length - 1]!;
+          let was = now;
+          for (let k = m.length - 1; k > 0 && m[k]!.from > prev.t; k--) was = m[k - 1]!;
+          const v = crossesBlock(b, at(prev, was), at(p, now));
+          if (v) this.add(v.kind, t, b.id, time, v.at, v.detail);
+        }
       const cands = new Set(this.near(p));
       if (prev && moveChecks) for (const b of this.near(prev)) cands.add(b);
       for (const b of cands) {
@@ -237,6 +381,11 @@ export class PassThroughMonitor {
         // The slab as built: 0.3 m past the walls for component houses, flush with the wall
         // frames for detailed ones (Spec 10 slabHalf).
         const sh = slabHalf(b);
+        /** Is a point of the house's (as `l`) over the slab, by more than TOL? */
+        const onSlab = (l: Vec3) => {
+          const w = local(f, { x: f.ox + l.x * f.c + l.z * f.s, y: l.y, z: f.oz - l.x * f.s + l.z * f.c }, b.x, b.z);
+          return Math.abs(w.x) < sh.x - TOL && Math.abs(w.z) < sh.z - TOL;
+        };
         if (Math.abs(s.x) < sh.x && Math.abs(s.z) < sh.z && p.y < SLAB_TOP - TOL && p.y > -1) {
           this.add("inside slab", t, b.id, time, s, `${(SLAB_TOP - p.y).toFixed(2)} m below the slab top`);
         }
@@ -249,6 +398,12 @@ export class PassThroughMonitor {
         if (m) for (let k = m.length - 1; k >= 0 && m[k]!.from > prev.t; k--) o = m[k - 1] ?? o;
         const a = o ? local(f, prev, o.ox, o.oz) : local(f, prev);
         const c = local(f, p);
+        // A two-story home's upper floor: more than TOL past it on both sides.
+        if (b.floor && !b.floor.failed && Math.min(Math.abs(a.y - FLOOR_TOP), Math.abs(c.y - FLOOR_TOP)) > TOL && a.y > FLOOR_TOP !== c.y > FLOOR_TOP) {
+          const u = (a.y - FLOOR_TOP) / (a.y - c.y);
+          const l = { x: a.x + (c.x - a.x) * u, y: FLOOR_TOP, z: a.z + (c.z - a.z) * u };
+          if (Math.abs(l.x) < f.hw - TOL && Math.abs(l.z) < f.hd - TOL) this.add("through floor", t, b.id, time, l, a.y > c.y ? "down" : "up");
+        }
         const hit = clip(f, a, c);
         if (!hit) continue;
         const at = (u: number) => ({ x: a.x + (c.x - a.x) * u, y: a.y + (c.y - a.y) * u, z: a.z + (c.z - a.z) * u });
@@ -259,7 +414,7 @@ export class PassThroughMonitor {
           const l = at(hit.tIn);
           // Up through the floor only where the slab is (a shifted house stands partly on bare
           // ground), as for leaving below.
-          const bare = "floor" in hit.inTag && !overSlab(b, { x: f.ox + l.x * f.c + l.z * f.s, y: l.y, z: f.oz - l.x * f.s + l.z * f.c });
+          const bare = "floor" in hit.inTag && !onSlab(l);
           if (!bare && standing(b, hit.inTag, l, f.eave)) this.add("roof" in hit.inTag ? "through roof" : "through wall", t, b.id, time, l, describe(hit.inTag));
         }
         // Left through a standing surface (debris inside a house stays in until an opening).
@@ -267,10 +422,7 @@ export class PassThroughMonitor {
           const l = at(hit.tOut);
           // The floor is the slab top only where the slab is: a house shifted off its
           // foundation stands partly on the bare ground (Spec 03 shift, Spec 10 slabs).
-          if ("floor" in hit.outTag) {
-            const w = { x: f.ox + l.x * f.c + l.z * f.s, y: l.y, z: f.oz - l.x * f.s + l.z * f.c };
-            if (!overSlab(b, w)) continue;
-          }
+          if ("floor" in hit.outTag && !onSlab(l)) continue;
           if (standing(b, hit.outTag, l, f.eave)) this.add("roof" in hit.outTag ? "out through roof" : "out through wall", t, b.id, time, l, describe(hit.outTag));
         }
       }

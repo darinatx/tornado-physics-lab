@@ -42,6 +42,7 @@ export interface TrackTile {
   readonly peak: Float32Array;
   /** Direction the wind blew toward at its peak, 0–255 over a full turn from +X toward +Z. */
   readonly dir: Uint8Array;
+  /** Scour dose: how much soil the wind has taken; none on pavement. */
   readonly dose: Float32Array;
   readonly state: Uint8Array;
   /** Debris mark darkness, 0–255. */
@@ -362,7 +363,8 @@ export class GroundTrack {
               t.dir[ci] = Math.round(ang * 256) & 255;
               cell = true;
             }
-            const rate = scourRate(sp, phi);
+            // Pavement has no soil to lose (v1.5).
+            const rate = t.cover[ci] === COVER_CODE.pavement ? 0 : scourRate(sp, phi);
             if (rate > 0) {
               let span = bdt;
               if (stamp) {

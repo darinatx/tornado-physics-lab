@@ -9,6 +9,10 @@ import { RENDER } from "../../src/config/render";
 import { windAt } from "../../src/core/wind/windField";
 import { DOD_COLORS, HOUSE_COLORS, houseInstances, houseSlots } from "../../src/render/houses";
 import { rec as hrec } from "../houseHelpers";
+import { DOOR } from "../../src/config/structure";
+import { doorPanel } from "../../src/core/damage/layout";
+import { toLocal } from "../../src/core/impact/envelope";
+import { generateNeighborhood } from "../../src/sim/city";
 import { debrisInstance } from "../../src/render/debris";
 import { DEBRIS_COLORS, DEBRIS_KINDS } from "../../src/config/debris";
 import { DebrisField } from "../../src/core/debris/field";
@@ -204,6 +208,24 @@ describe("Spec 06 — rendering", () => {
     expect(d0.roof.length).toBe(intact.sections.length);
     expect(d0.panes.length).toBe(intact.panes.length);
     expect(d0.rafters.length).toBe(0);
+    // A front and a back door on the slab, each clear of the windows, gone with the wall they are in.
+    expect(d0.doors.length).toBe(2);
+    for (const seed of [1, 2, 3])
+      for (const h of generateNeighborhood(seed).buildings.slice(0, 200)) {
+        const k = houseInstances(h, false);
+        expect(k.doors.length).toBe(2);
+        const [front, back] = k.doors.map((o) => toLocal(h, { x: o.p[0], y: 0, z: o.p[2] }));
+        expect([front!.z < -h.depth / 2, back!.z > h.depth / 2]).toEqual([true, true]);
+        for (const [door, lz] of [[front!, -1], [back!, 1]] as const) {
+          expect(Math.abs(door.x)).toBeLessThan(h.width / 2 - DOOR.exterior.width / 2);
+          for (const o of [...k.panes.filter((q) => q.p[1] < 2.4), ...(lz < 0 ? k.garage : [])]) {
+            const l = toLocal(h, { x: o.p[0], y: 0, z: o.p[2] });
+            if (Math.abs(l.z - door.z) < 0.05) expect(Math.abs(l.x - door.x)).toBeGreaterThan(o.s[0] / 2 + DOOR.exterior.width / 2);
+          }
+        }
+        h.panels[doorPanel(h, 3)]!.failed = hrec("wallPanel", 0);
+        expect(houseInstances(h, false).doors.length).toBe(1);
+      }
     expect(d0.sills.length).toBe(0);
     expect(d0.bolts.length).toBe(0);
     for (const k of Object.keys(d0) as (keyof typeof d0)[]) expect(d0[k].length).toBeLessThanOrEqual(slots[k]);

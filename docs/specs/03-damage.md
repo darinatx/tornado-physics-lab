@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.13) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.16) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -32,7 +32,8 @@ source document.*
 
 ### House layout (components)
 
-A one-story gable house, ridge along its width. With n_x = max(2, round(W/4)) columns along
+A one-story gable house, ridge along its width (two-story homes put a ground story under it: Spec 22).
+With n_x = max(2, round(W/4)) columns along
 the width and n_e = max(2, round(D/4)) along the depth:
 
 | Component | Count | Notes |
@@ -84,7 +85,10 @@ component scatter ~ lognormal(1, β = 0.18), independent per component
   carry wind on both faces like a free-standing wall (net C_p 1.3, Spec 02).
 - Interior partitions load up only once at least half the exterior panels are down; the
   interior core room only once three quarters are down.
-- The anchorage can fail (the house shifts) while at least half the wall panels stand.
+- The anchorage can fail (the house shifts) while at least half the wall panels stand. The house then
+  slides 2 m downwind in 1.5 s (`SLIDE`, v2.16; what it moves: Spec 04). Some 70 kN of wind at the
+  capacity (1.6 kPa on 42 m² of wall), less friction, on a 15–20 t frame gives 3–4 m/s². Its damage is judged as
+  before while it slides.
 - The slab is swept once every wall panel, partition and the core room are down and the lateral load exceeds
   the sweep capacity.
 - Every failed opening (window, garage door, deck section, wall panel, bay) changes the
@@ -182,7 +186,9 @@ construction quality: weak → lower bound, standard → expected, strong → up
 estimate is the EF of that speed, reported with the DOD's range. **Broken windows (DOD 3) are the
 exception** *(v2.13)*: a strong house's are rated at the expected value, not the upper bound.
 Straps, anchor bolts and strong sheathing raise the wind a wall or roof needs to fail, but flying
-debris breaks nearly all the glass, and that says little about the wind or the framing.
+debris breaks nearly all the glass, and that says little about the wind or the framing. The rule
+belongs to the damage table's row, not to houses *(v2.14)*: a row marked as broken glass is rated this
+way wherever it is read (the inspector, the storm report, a store's own table: Spec 22).
 
 ### Update rate
 
@@ -252,7 +258,8 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
 - **DMG-07**: Same seed → identical layouts, capacities and damage histories.
 - **DMG-08**: The EF estimate uses the lower bound for weak houses, the expected value for
   standard ones and the upper bound for strong ones, with the DOD's range; a strong house's broken
-  windows (DOD 3) use the expected value *(v2.13)*, so they rate EF1, not EF2.
+  windows (DOD 3) use the expected value *(v2.13)*, so they rate EF1, not EF2, in the inspector and
+  in the storm report's survey alike *(v2.14)*.
 - **DMG-09** *(validation)*: In steady wind ramps from all directions, standard houses reach
   each DOD at a median speed (the ramp's local roof-height speed put on the 10 m open basis by
   the calibration stage 1 mean 10 m open ÷ roof-height ratio at first reaching that DOD) inside
@@ -280,7 +287,7 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
 
 ## Simplifications / out of scope
 
-- One-story gable houses only (hip roofs and two stories later).
+- Gable houses only (hip roofs later). Two-story homes are Spec 22's, on this model.
 - Debris impacts (Spec 10) break windows, perforate walls and roofs, strip siding and shingles
   and push on walls and the garage door; impact failures are recorded with cause "debris".
 - Quasi-static: no dynamic shaking or fatigue.
@@ -316,6 +323,16 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
    high-wind-rated siding, architectural shingles and impact glass).
 
 ## Changelog
+
+- v2.16 (2026-12-22, Phase 13, BL-032): the shift off the foundation takes 1.5 s instead of one step
+  (Spec 04 v3.9, DEB-35). Approved.
+- v2.15 (2026-12-22, Phase 13 slice B): two-story homes stand on this model, with a second ring of panels
+  and an upper floor (Spec 22, "Two-story homes"; BLDG-21). One-story houses are unchanged. Approved.
+- v2.14 (2026-12-21, Phase 13 slice A): the broken-window rule is a mark on the damage table's row, so
+  every reader of a table gets it. On the Phase 13 branch the storm report's survey reads the tables
+  directly (Spec 22) and had missed v2.13's rule when `main` was merged: the inspector said EF1 and the
+  report EF2 for the same house. DMG-08 now checks both. Stores' broken windows: Spec 22 v1.4. No
+  run-time cost. Approved.
 
 - v2.13 (2026-12-21, Phase 12's final gate, BL-062): a strong house's broken windows (DOD 3) rate
   at DI 2's expected value, 96 mph (EF1), not its upper bound, 114 (EF2); DMG-08. Measured on

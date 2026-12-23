@@ -43,6 +43,53 @@ export const TERRAIN = {
   coverBlend: 5,
 } as const;
 
+/** The mixed town's streets, curbs and driveways (Spec 05 v1.3). Lengths in m. */
+export const STREETS = {
+  /** Street center line to curb face: 26 ft between curb faces (Oklahoma City's local residential
+   *  typical section; Enid OK's minimum for two-way residential streets). */
+  half: 3.96,
+  /** Corner radius at the curb face: 25 ft (West Sacramento's local residential standard; codes
+   *  run 15–30 ft). */
+  cornerRadius: 7.6,
+  /** Curb width, outside the curb face: 6 in (look only). */
+  curb: 0.15,
+  /** Concrete gutter, inside the curb face: 18 in (look only). */
+  gutter: 0.45,
+  /** A driveway's width beyond its garage door on each side (look only). */
+  driveMargin: 0.3,
+  /** A driveway's widening on each side at the curb, and the length it takes (3 ft over 6 ft; look only). */
+  flare: 0.9,
+  flareLength: 1.8,
+  /** A front walk's half-width, at a house without a garage: 4 ft wide in all (look only). */
+  walkHalf: 0.6,
+  /** A paved lot's entrances: half-width, and which of the block's 8 lots they face (look only). */
+  entranceHalf: 4.5,
+  entranceLots: [2, 5],
+} as const;
+
+/** Downtown's park (Spec 05 v1.7; m, look only): its loop walk's middle from the park's edge (the curbs), the paths'
+ *  half-width, and the round walk in the middle, from and to. */
+export const PARK_PATHS = { edge: 6, half: 1.2, ring: [4, 8] } as const;
+
+/** Painted parking stalls on the mixed town's paved lots (Spec 05 v1.4). Lengths in m. */
+export const PARKING = {
+  /** A 90° stall: 9 × 18 ft (an option in Oklahoma City's zoning code; its basic stall is 8.5 × 18). */
+  width: 2.743,
+  length: 5.486,
+  /** Two-way aisle beside them: 24 ft (Medford WI's code, for 9 × 18 ft stalls at 90°). */
+  aisle: 7.315,
+  /** Line width: 4 in (look only). */
+  line: 0.1,
+  /** Between a storefront and its drive lane: the covered walkway (look only). */
+  walkway: 3,
+  /** Kept between a lot's edge and a row along it (look only). */
+  edge: 0.5,
+  /** Yard kept clear in front of overhead doors before a second row is painted (estimate, look only). */
+  truckYard: 22,
+  /** Kept clear on each side of an entrance's way in, beyond its half-width (look only). */
+  entranceClear: 1.5,
+} as const;
+
 /** Ground damage tracks (Spec 19). */
 export const TRACK = {
   /** Cell and tile size (m); a tile is tile × tile cells. */

@@ -30,8 +30,8 @@ export class LeafField {
   /** Tracers in use at most (a tier's cap; render only). */
   limit: number;
   private readonly rng: () => number;
-  /** The next slot, in release order: at the cap the oldest tracer is reused, flying or landed,
-   *  so the ones shown are the newest (near the tornado). */
+  /** Where the search for the next slot starts: round the slots in order, so the oldest landed
+   *  tracers are reused first. */
   private next = 0;
   /** Fractional tracers owed, carried between losses so small losses add up. */
   private owed = 0;
@@ -71,20 +71,37 @@ export class LeafField {
     return n;
   }
 
-  /** The slot for a new tracer: the next in release order, within the limit. */
+  /** The slot for a new tracer: the next within the limit that isn't flying (−1: all are). */
   private take(): number {
-    if (this.next >= this.limit) this.next = 0;
-    return this.next++;
+    for (let k = 0; k < this.limit; k++) {
+      if (this.next >= this.limit) this.next = 0;
+      const i = this.next++;
+      if (this.state[i] !== FLYING) return i;
+    }
+    return -1;
   }
 
-  /** Release the leaves of one tree's loss: LEAVES.tracersPerM2 per m² stripped, from points
-   *  spread through its crown. */
-  emit(l: LeafLoss): void {
-    this.owed += l.area * LEAVES.tracersPerM2;
+  /** Release one update's losses. A flying leaf is never cut short: with fewer slots than leaves,
+   *  every tree's are thinned alike (each tracer stands for more), so the leaves aloft stay a fair
+   *  sample of the real ones, those carried up the funnel too. */
+  release(losses: readonly LeafLoss[]): void {
+    if (!losses.length) return;
+    let want = 0;
+    for (const l of losses) want += l.area * LEAVES.tracersPerM2;
+    let room = 0;
+    for (let i = 0; i < this.limit; i++) if (this.state[i] !== FLYING) room++;
+    for (const l of losses) this.emit(l, Math.min(1, room / want));
+  }
+
+  /** Release the leaves of one tree's loss: LEAVES.tracersPerM2 per m² stripped, times the share
+   *  there is room for, from points spread through its crown. */
+  private emit(l: LeafLoss, share: number): void {
+    this.owed += l.area * LEAVES.tracersPerM2 * share;
     const n = Math.floor(this.owed);
     this.owed -= n;
     for (let k = 0; k < n; k++) {
       const i = this.take();
+      if (i < 0) return;
       // A point in the crown's ellipsoid.
       let x = 0, y = 0, z = 0;
       do {
@@ -153,26 +170,37 @@ export interface LeafLayer {
   setCap(cap: number): void;
 }
 
-/** A tracer's sprite: a loose cluster of six leaves (white; the tracer's color tints it), cut out
- *  so a near tracer reads as leaves, not a block. Fixed layout (not random): the view's own. */
-function leafSprite(): THREE.Texture | null {
-  if (typeof document === "undefined") return null;
-  const c = document.createElement("canvas");
-  c.width = c.height = 64;
-  const g = c.getContext("2d");
-  if (!g) return null;
-  g.fillStyle = "#fff";
-  const leaves: [number, number, number][] = [
+/** The sprite's layout: its size (px), each leaf's half axes, and their centers and turns. */
+const SPRITE = {
+  size: 64,
+  leaf: [9, 4.5],
+  at: [
     [18, 16, 0.4],
     [44, 12, 2.1],
     [32, 32, 1.2],
     [12, 44, 2.6],
     [48, 40, 0.9],
     [30, 54, 1.8],
-  ];
-  for (const [x, y, a] of leaves) {
+  ],
+} as const;
+/** The share of the sprite its leaves cover. */
+export const LEAF_COVER = (SPRITE.at.length * Math.PI * SPRITE.leaf[0] * SPRITE.leaf[1]) / SPRITE.size ** 2;
+/** Alpha below which a sprite's pixel isn't drawn. Seen small, a sprite's pixels average toward
+ *  LEAF_COVER: a cut above that drops every leaf farther than about 80 m. */
+export const LEAF_CUT = 0.6 * LEAF_COVER;
+
+/** A tracer's sprite: a loose cluster of six leaves (white; the tracer's color tints it), cut out
+ *  so a near tracer reads as leaves, not a block. Fixed layout (not random): the view's own. */
+function leafSprite(): THREE.Texture | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = c.height = SPRITE.size;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  g.fillStyle = "#fff";
+  for (const [x, y, a] of SPRITE.at) {
     g.beginPath();
-    g.ellipse(x, y, 9, 4.5, a, 0, 2 * Math.PI);
+    g.ellipse(x, y, SPRITE.leaf[0], SPRITE.leaf[1], a, 0, 2 * Math.PI);
     g.fill();
   }
   return new THREE.CanvasTexture(c);
@@ -188,7 +216,7 @@ export function createLeafLayer(count: number): LeafLayer {
   geo.setAttribute("position", pos);
   geo.setAttribute("color", col);
   const sprite = leafSprite();
-  const points = new THREE.Points(geo, new THREE.PointsMaterial({ size: LEAVES.size, sizeAttenuation: true, vertexColors: true, map: sprite, alphaTest: sprite ? 0.5 : 0 }));
+  const points = new THREE.Points(geo, new THREE.PointsMaterial({ size: LEAVES.size, sizeAttenuation: true, vertexColors: true, map: sprite, alphaTest: sprite ? LEAF_CUT : 0 }));
   points.frustumCulled = false;
   let last = -Infinity;
   return {
@@ -198,7 +226,7 @@ export function createLeafLayer(count: number): LeafLayer {
       if (t < last) field.clear();
       const dt = Number.isFinite(last) ? Math.max(0, t - last) : 0;
       last = t;
-      for (const l of losses) field.emit(l);
+      field.release(losses);
       field.update(dt, s, terrain, 0.8 * cloudBase);
       geo.setDrawRange(0, field.inUse);
       pos.needsUpdate = true;

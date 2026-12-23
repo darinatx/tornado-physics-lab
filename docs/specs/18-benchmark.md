@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.5) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
+Status: Approved (v1.9) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
 only, an EF4 town pass and the 12-house detail-zone core passage; adding one needs the user's OK.
 
 ## Purpose
@@ -70,6 +70,14 @@ reported too, since timings only compare on one machine.
 
 CLAUDE.md rule 9: run at the end of each slice; a slowdown is fixed in the slice unless the
 user accepts it; update the baseline only for an accepted, explained slowdown.
+
+### The heavy engine by itself (v1.8)
+
+`npm run bench:heavy -- [ref]` times a change to the heavy-debris engine in a minute or two, without running the sim around it. The
+messages the engine got in `ef4-town`'s pass over the mixed town are recorded once at the base commit (kept in the temporary folder,
+some 100 MB) and played through the base's engine and the working tree's, alternating. It reports ms per physics step over the last 6.7 s, in
+all and by part, the minimum over the runs (default 2), and whether both gave the same results. It is for
+trying optimizations; a slice's cost is still measured by the A/B runs below.
 
 ### A/B runs
 
@@ -158,6 +166,8 @@ function budgetUse(r: BenchReport): BudgetUse[];                 // per scene an
 - **BENCH-07**: A/B runs of a scene combine as the minimum per section and are refused if their
   fingerprints differ; the A/B run interleaves the two checkouts, alternating which goes first,
   and compares them like a baseline.
+- **BENCH-08** *(v1.8)*: The messages one pass sends to the heavy engine, recorded once, give the same poses and hits
+  each time they are played through it, with one fingerprint for them all; it differs when the messages do.
 
 *(v1.5, Phase 12)* The two scenes are unchanged (the user fixed them). They keep their straight,
 fixed-start passes (Spec 08, SIM-16) and run with the storm's ground winds and debris lofting on,
@@ -196,8 +206,34 @@ Made by Claude (CLAUDE.md rule 1).
    tsx, 7.06 bundled, same fingerprint. A bench that times the dev runner's overhead points the
    performance work at the wrong code.
 
+8. **Rapier without finalizers (v1.6).** Its glue registers every vector it hands out with the garbage collector, tens of
+   thousands a second; its API frees each at once, so nothing is left to finalize. `src/sim/rapier`
+   loads it with that bookkeeping off. Same results; the only objects left live are the world's own, which
+   `free` frees.
+
+9. **One layout per record (v1.7).** The heavy engine's body records, and its stand-ins for the sim's pieces, are made with
+   every field in place. Fields added as things happened gave them dozens of layouts, and each access in the step
+   had to look its field up. That, one read saved per box and lengths that are only compared taken without `Math.hypot`'s overflow
+   guard: 11% off the heavy step, the same results to the last bit (every pose of 1,620 recorded steps of the
+   mixed town's EF4 pass).
+
+10. **Look before clipping, and reuse what a step already worked out (v1.9).** Results stay the same to the last bit (both
+    towns' EF4 pass, `detail-core`, and the recorded engine input). What changed:
+    - A body that stays beyond one of a building's planes for the whole step, its size included, can't touch the
+      building, so it is turned away before its path is clipped. The planes and the turn of the last house are kept.
+    - A piece of debris has its later fields in place from the start and none is deleted. (Pieces had 11 layouts, and
+      some were in V8's slow dictionary form.)
+    - Lengths that are only compared skip `Math.hypot`; the gust's two factors are worked out once per step length;
+      vehicles are looked up by number rather than by text; the engine's poses are written straight into the array it sends.
+
+    Rejecting early is only safe when it can't lose a contact, so the test errs toward clipping by a small margin.
+
 ## Changelog
 
+- v1.9 (2026-12-23, Phase 13 slice P): cheaper hit tests, debris records and lookups, same results (decision 10). Scenes and budgets unchanged. Approved.
+- v1.8 (2026-12-23, Phase 13): `bench:heavy` (BENCH-08), at the user's request to time the code on recorded input. Scenes and budgets unchanged. Approved.
+- v1.7 (2026-12-23, Phase 13 slice D): the heavy engine's records have one layout (decision 9). Scenes and budgets unchanged. Approved.
+- v1.6 (2026-12-22, Phase 13 slice D): Rapier loaded without finalizers (decision 8). Scenes and budgets unchanged. Approved.
 - v1.5 (2026-12-18, Phase 12): the scenes run with the storm's ground winds and lofting on, straight tracks kept; both scenes' tornadoes are multi-vortex, so the scenes measure its cost.
 
 - v1.4 (2026-12-11): `detail-core` runs the zone's 12 houses (Spec 09 v0.22, the user's choice);

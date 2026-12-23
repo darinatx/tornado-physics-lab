@@ -6,7 +6,9 @@
 import { createLocalBackend } from "../../src/sim/detailBackend";
 import { createSim } from "../../src/sim/loop";
 import type { Piece } from "../../src/core/debris/piece";
+import type { Sim } from "../../src/sim/loop";
 import { initRapier } from "../../src/sim/structureWorld";
+import { SanityMonitor } from "./sanity";
 import { PassThroughMonitor } from "./passthrough";
 import type { Tracked } from "./passthrough";
 import { stemProbes } from "../../src/core/trees/debris";
@@ -21,8 +23,10 @@ export interface PassThroughRun {
   wallS: number;
   /** Most debris pieces in flight or sliding at once. */
   peakPieces: number;
+  /** What the alarm for impossible values found (Spec 08, SIM-18). */
+  alarms: string[];
   /** The sim at the end (diagnostics). */
-  sim: import("../../src/sim/loop").Sim;
+  sim: Sim;
 }
 
 export interface PassThroughOptions {
@@ -36,13 +40,16 @@ export interface PassThroughOptions {
    *  physics per piece. */
   cap?: number;
   rubbleEvery?: number;
+  /** The alarm for impossible values (default on). */
+  alarm?: boolean;
 }
 
 export async function runPassThrough(opts: PassThroughOptions = {}): Promise<PassThroughRun> {
   const seconds = opts.seconds ?? 6;
   const t0 = performance.now();
   await initRapier();
-  const sim = createSim({}, opts.seed ?? 3, QUICK_PASS, opts.detail ? (_s, b) => createLocalBackend(b) : undefined);
+  const alarm = new SanityMonitor(() => sim);
+  const sim: Sim = createSim(opts.alarm === false ? {} : { heavy: alarm.heavy }, opts.seed ?? 3, QUICK_PASS, opts.detail ? (_s, b) => createLocalBackend(b) : undefined);
   if (opts.detail) sim.setDetailFocus({ x: 0, z: 0 });
   // Test-only: a smaller debris pool (the field reads its cap when spawning).
   (sim.debris as { cap: number }).cap = opts.cap ?? 1000;
@@ -76,6 +83,7 @@ export async function runPassThrough(opts: PassThroughOptions = {}): Promise<Pas
       }
     }
     monitor.observe(sim.time, tracked);
+    alarm.step(sim);
     // Rubble lies still: only check where it lies, every so often.
     if (n % rubbleEvery === 0) {
       const rubble: Tracked[] = [];
@@ -86,5 +94,5 @@ export async function runPassThrough(opts: PassThroughOptions = {}): Promise<Pas
       monitor.observe(sim.time, rubble, { moveChecks: false });
     }
   }
-  return { monitor, simS: sim.time, wallS: (performance.now() - t0) / 1000, peakPieces, sim };
+  return { monitor, simS: sim.time, wallS: (performance.now() - t0) / 1000, peakPieces, alarms: alarm.finish(sim), sim };
 }

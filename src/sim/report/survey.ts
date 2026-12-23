@@ -2,11 +2,13 @@
  * The damage survey (Spec 16): the storm rated by the EF method from the damage alone, built from
  * the storm record by pure functions, with the sim's true wind beside it.
  */
-import { DI2_DODS } from "../../config/buildings";
+import { DAMAGE_INDICATORS } from "../../config/damageIndicators";
+import type { DiId } from "../../config/damageIndicators";
+import type { BlockTypeId } from "../../config/blockTypes";
 import type { ConstructionClass } from "../../config/buildings";
 import { COMPASS16, REPORT } from "../../config/report";
 import { MS_PER_MPH } from "../../config/units";
-import { efFromDamage } from "../../core/damage/building";
+import { rowEstimate } from "../../core/damage/building";
 import { efRating } from "../../core/wind/efScale";
 import type { EFRating } from "../../core/wind/efScale";
 import type { StormRecord, TrackSample } from "../stormRecord";
@@ -21,8 +23,10 @@ export interface SurveyPoint {
   /** Along-track distance (m) and signed cross-track offset (m, + to the left of travel). */
   along: number;
   cross: number;
-  /** Damage indicator (DI 2: one- or two-family residences). */
-  di: 2;
+  /** Damage indicator (DI 2: one- or two-family residences), and the building type if not a
+   *  house (Spec 22). */
+  di: DiId;
+  type?: BlockTypeId;
   dod: number;
   description: string;
   cls: ConstructionClass;
@@ -355,8 +359,9 @@ export function buildSurvey(record: StormRecord): Survey {
       if (b.peak10 >= REPORT.threshold) noDamage.push({ index: b.index, x: b.x, z: b.z, true10Mph: mph(b.peak10) });
       continue;
     }
-    const row = DI2_DODS.find((r) => r.dod === b.dod)!;
-    const est = efFromDamage(b.dod, b.cls);
+    const di = b.di ?? 2;
+    const row = DAMAGE_INDICATORS[di].rows[b.dod - 1]!;
+    const est = rowEstimate(row, b.cls);
     const { along, cross } = line.project(b.x, b.z);
     const t10 = mph(b.peak10);
     const first = b.dodHistory.find(([, d]) => d >= 1);
@@ -367,7 +372,8 @@ export function buildSurvey(record: StormRecord): Survey {
       z: b.z,
       along,
       cross,
-      di: 2,
+      di,
+      ...(b.type ? { type: b.type } : {}),
       dod: b.dod,
       description: row.text,
       cls: b.cls,

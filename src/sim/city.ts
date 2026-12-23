@@ -1,11 +1,11 @@
 /**
  * Test neighborhood (Spec 05 v0.5): seeded suburban grid of DI 2 houses.
  */
-import { CLASS_SHARES } from "../config/buildings";
+import { CLASS_SHARES, TWO_STORY } from "../config/buildings";
 import type { ConstructionClass } from "../config/buildings";
 import { createHouse } from "../core/damage/building";
 import type { Building, HouseSpec, Lot } from "../core/damage/types";
-import { DEFAULT_LOT } from "../core/structure/features";
+import { DEFAULT_LOT, rngFor } from "../core/structure/features";
 import { createRng } from "./rng";
 
 export const CITY = {
@@ -17,6 +17,9 @@ export const CITY = {
   lotsPerRow: 8,
   emptyShare: 0.1,
   garageShare: 0.6,
+  /** Two-story homes among the mixed town's houses (Spec 05 v1.6): 2.29 of 10.23 million
+   *  single-family homes in the West South Central states (EIA RECS 2020, table HC2.8). */
+  twoStoryShare: 0.22,
   cell: 50,
 } as const;
 
@@ -70,6 +73,32 @@ export function randomHouseSpec(
     wallColor: pick(WALL_COLORS),
     roofColor: pick(ROOF_COLORS),
   };
+}
+
+/** The two-story home on a house's lot (Spec 22): its lot, place, facing, class, garage and colors,
+ *  on a footprint of its own, all draws from `rng`. */
+export function twoStorySpec(on: HouseSpec, rng: () => number): HouseSpec {
+  const between = ([a, b]: readonly [number, number]) => a + rng() * (b - a);
+  return {
+    id: on.id, x: on.x, z: on.z, yaw: on.yaw, ...(on.lot ? { lot: on.lot } : {}),
+    width: between(TWO_STORY.width),
+    depth: between(TWO_STORY.depth),
+    wallHeight: TWO_STORY.storyHeight + TWO_STORY.upperWall,
+    roofRise: between(TWO_STORY.roofRise),
+    cls: on.cls, frontFace: on.frontFace, hasGarage: on.hasGarage, wallColor: on.wallColor, roofColor: on.roofColor,
+    stories: 2,
+  };
+}
+
+/** The mixed town's houses with its share of two-story homes (CITY-10): each house's draw is its
+ *  own, by the seed and its id, so every other house stays as it was. */
+export function withTwoStoryHomes(seed: number, town: Neighborhood): Neighborhood {
+  return neighborhoodOf(
+    town.buildings.map((b) => {
+      const rng = rngFor((Math.imul(seed ^ 0x3c6ef372, 0x9e3779b1) + b.id) >>> 0);
+      return rng() < CITY.twoStoryShare ? createHouse(twoStorySpec(b, rng), rng) : b;
+    }),
+  );
 }
 
 export interface Neighborhood {

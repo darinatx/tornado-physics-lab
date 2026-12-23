@@ -32,6 +32,9 @@ export interface DustLayer {
   setCap(cap: number): void;
 }
 
+/** The dust points' name: the storm view hides them (its volume draws the dust). */
+export const DUST_LAYER = "dust";
+
 /** Up to `count` tracers drawn `size` metres across; "emission" spreads them over the whole
  *  dust-lifting area with the count following the emission (town), "core" keeps a fixed count
  *  around the core (lab). */
@@ -61,6 +64,7 @@ export function createDustLayer(count: number, size: number, seed = 99, area: Tr
       sizeAttenuation: true,
     }),
   );
+  points.name = DUST_LAYER;
   points.frustumCulled = false;
   let lastTime = 0;
   const mat = points.material as THREE.PointsMaterial;

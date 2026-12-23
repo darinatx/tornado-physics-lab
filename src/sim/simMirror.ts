@@ -5,6 +5,7 @@
  * Worker here (simWorker.ts and the app wire them up), so tests connect them directly.
  */
 import { SIM_DEFAULTS } from "../config/sim";
+import type { BlockBuilding } from "../core/blocks/types";
 import type { Building } from "../core/damage/types";
 import type { Piece } from "../core/debris/piece";
 import type { Framing } from "../core/structure/framing";
@@ -17,6 +18,7 @@ import type { TrackTile } from "./groundTrack";
 import type { Sim } from "./loop";
 import { createWorld } from "./world";
 import type { World } from "./world";
+import type { TownId } from "./mixedTown";
 import type { SimFrame, SimSnapshot, TornadoParams } from "./types";
 
 // ---------------------------------------------------------------------------------------------
@@ -27,7 +29,7 @@ export type ToHost =
   | { type: "advance"; dt: number }
   | { type: "setParams"; seq: number; p: Partial<TornadoParams> }
   | { type: "timeScale"; seq: number; k: number }
-  | { type: "reset"; seq: number; seed?: number }
+  | { type: "reset"; seq: number; seed?: number; town?: TownId }
   | { type: "stop"; seq: number }
   | { type: "focus"; seq: number; p: { x: number; z: number } | null }
   | { type: "autoRepeat"; on: boolean }
@@ -62,6 +64,7 @@ export interface FrameMsg {
   /** Run number: increases at every reset (the mirror rebuilds its town). */
   epoch: number;
   seed: number;
+  town: TownId;
   /** Last command applied. */
   seq: number;
   prev: SnapMsg;
@@ -81,6 +84,9 @@ export interface FrameMsg {
     cap: number;
   };
   buildings: { changed: [number, Building][]; peak: Float64Array; edge: Float64Array; deficit: Float64Array };
+  /** Typed buildings (Spec 22): the state of those that changed, and every one's peak wind and
+   *  closest approach. */
+  blocks: { changed: [number, BlockState][]; peak: Float64Array; edge: Float64Array };
   pieces: { ids: Int32Array; dyn: Float64Array; flags: Uint8Array; added: PieceStatic[] };
   /** Spec 04 v3.0 (Spec 08 v1.15): the aloft pool, when it has stepped since the last frame: ids
    *  and positions in its order, and the pieces new to it (with their orientation). */
@@ -97,6 +103,9 @@ export interface FrameMsg {
   track: { version: number; tiles: TrackTile[] } | null;
   /** Trees whose state changed (Spec 15): indices and TREE_STRIDE floats each. */
   trees: { idx: Int32Array; data: Float32Array } | null;
+  /** Power poles and vehicles whose state changed (Spec 23), the same way. */
+  poles: { idx: Int32Array; data: Float32Array } | null;
+  vehicles: { idx: Int32Array; data: Float32Array } | null;
   /** Debris recordings running: id → pieces recorded. */
   recordings: [number, number][];
   /** The run ended and a report is offered (Spec 16), when that changed. */
@@ -122,7 +131,7 @@ const staticOf = (p: Piece): PieceStatic => {
 
 /** What makes a house's state worth sending again (its drawing and inspector read these). */
 function buildingSig(b: Building): number {
-  let s = b.rev * 1e6 + b.dod * 1e4 + (b.detail ? 7 : 0) + (b.standIn ? 13 * (b.standIn.rev + 1) : 0) + (b.shift ? 1 : 0);
+  let s = b.rev * 1e6 + b.dod * 1e4 + (b.detail ? 7 : 0) + (b.standIn ? 13 * (b.standIn.rev + 1) : 0) + (b.shift ? 1 : 0) + (b.moving ? 2 : 0);
   for (const v of b.sidingLost) s += v * 3.1;
   for (const v of b.coverLost) s += v * 5.3;
   for (const v of b.holes) s += v * 7.7;
@@ -132,6 +141,13 @@ function buildingSig(b: Building): number {
 /** A house's whole state, without its transient impact queue. */
 function buildingMsg(b: Building): Building {
   return { ...b, impacts: [] };
+}
+
+/** What changes in a typed building; its layout is rebuilt from the seed. */
+const BLOCK_STATE = ["bayState", "cellState", "crossDown", "frameDown", "anchorDown", "hanging", "bracingDown", "spireDown", "shift", "rolledAt", "lost", "roofDown", "roofLifted", "log", "dod", "ownDod", "rev", "screen"] as const;
+export type BlockState = Pick<BlockBuilding, (typeof BLOCK_STATE)[number]>;
+function blockState(b: BlockBuilding): BlockState {
+  return structuredClone(Object.fromEntries(BLOCK_STATE.map((k) => [k, b[k]]))) as unknown as BlockState;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -156,6 +172,7 @@ export class SimHost {
   private surface = new SurfaceSender();
   private lastCover: GroundCover | null | undefined = undefined;
   private sigs: number[] = [];
+  private blockRevs: number[] = [];
   private known = new Map<number, Piece["def"]>();
   private aloftKnown = new Map<number, Piece["def"]>();
   private aloftSent = -1;
@@ -184,6 +201,7 @@ export class SimHost {
     this.surface.reset();
     this.lastCover = undefined;
     this.sigs = this.sim.world.buildings.map(buildingSig);
+    this.blockRevs = this.sim.world.blocks.map((b) => b.rev);
     this.known.clear();
     this.aloftKnown.clear();
     this.aloftSent = -1;
@@ -219,7 +237,7 @@ export class SimHost {
         sim.setTimeScale(m.k);
         return null;
       case "reset":
-        sim.reset(m.seed);
+        sim.reset(m.seed, m.town);
         this.services.reset?.();
         if (this.offered) {
           this.offered = false;
@@ -284,6 +302,13 @@ export class SimHost {
         changed.push([i, buildingMsg(b)]);
       }
     }
+    const K = sim.world.blocks;
+    const blocks: FrameMsg["blocks"] = { changed: [], peak: Float64Array.from(K, (b) => b.peakMph), edge: Float64Array.from(K, (b) => b.closestEdge) };
+    K.forEach((b, i) => {
+      if (b.rev === this.blockRevs[i]) return;
+      this.blockRevs[i] = b.rev;
+      blocks.changed.push([i, blockState(b)]);
+    });
     // Pieces in the pool.
     const P = sim.debris.pieces;
     const ids = new Int32Array(P.length);
@@ -398,6 +423,7 @@ export class SimHost {
       type: "frame",
       epoch: this.epoch,
       seed: sim.seed,
+      town: sim.town,
       seq: this.seq,
       prev: this.snap(prev),
       curr: this.snap(curr),
@@ -414,7 +440,10 @@ export class SimHost {
         cap: D.cap,
       },
       buildings: { changed, peak, edge, deficit },
+      blocks,
       trees: sim.world.trees?.drain() ?? null,
+      poles: sim.world.poles?.drain() ?? null,
+      vehicles: sim.world.vehicles?.drain() ?? null,
       pieces: { ids, dyn, flags, added },
       ...(aloft ? { aloft } : {}),
       settled: { dropped: D.settledDropped, added: sAdded, version: D.settledVersion, ...(hidden ? { hidden } : {}) },
@@ -437,10 +466,10 @@ export class SimHost {
 /** The buffers a frame message can hand over instead of copying. */
 export function transferables(m: FromHost): Transferable[] {
   if (m.type !== "frame") return [];
-  const out: ArrayBuffer[] = [m.buildings.peak.buffer, m.buildings.edge.buffer, m.buildings.deficit.buffer, m.pieces.ids.buffer, m.pieces.dyn.buffer, m.pieces.flags.buffer] as ArrayBuffer[];
+  const out: ArrayBuffer[] = [m.buildings.peak.buffer, m.buildings.edge.buffer, m.buildings.deficit.buffer, m.blocks.peak.buffer, m.blocks.edge.buffer, m.pieces.ids.buffer, m.pieces.dyn.buffer, m.pieces.flags.buffer] as ArrayBuffer[];
   if (m.settled.hidden) out.push(m.settled.hidden.buffer as ArrayBuffer);
   if (m.aloft) out.push(m.aloft.ids.buffer as ArrayBuffer, m.aloft.pos.buffer as ArrayBuffer, m.aloft.water.buffer as ArrayBuffer);
-  if (m.trees) out.push(m.trees.idx.buffer as ArrayBuffer, m.trees.data.buffer as ArrayBuffer);
+  for (const t of [m.trees, m.poles, m.vehicles]) if (t) out.push(t.idx.buffer as ArrayBuffer, t.data.buffer as ArrayBuffer);
   for (const [, p, s] of m.detail.poses) out.push(p.buffer as ArrayBuffer, s.buffer as ArrayBuffer);
   for (const t of m.track?.tiles ?? []) for (const a of [t.peak, t.dir, t.dose, t.state, t.mark, t.cover, t.blockMin, t.kv, t.ks]) out.push(a.buffer as ArrayBuffer);
   return out;
@@ -452,7 +481,7 @@ export function transferables(m: FromHost): Transferable[] {
 /** What the app reads of the sim (Spec 08 v1.11): `Sim`'s reading side, and its commands. */
 export type AppSim = Pick<
   Sim,
-  "advance" | "setParams" | "setTimeScale" | "reset" | "stop" | "stopped" | "time" | "params" | "snapshot" | "timeScale" | "world" | "detail" | "detailFocus" | "setDetailFocus" | "detailSpotRadius" | "detailStepMs" | "detailLagging" | "debris" | "dt" | "seed" | "aloftVersion"
+  "advance" | "setParams" | "setTimeScale" | "reset" | "stop" | "stopped" | "time" | "params" | "snapshot" | "timeScale" | "world" | "detail" | "detailFocus" | "setDetailFocus" | "detailSpotRadius" | "detailStepMs" | "detailLagging" | "debris" | "dt" | "seed" | "aloftVersion" | "town"
 >;
 
 type Command = Extract<ToHost, { seq: number }>;
@@ -474,6 +503,7 @@ export class SimMirror implements AppSim {
   private frameNow: SimFrame | null = null;
   private host!: FrameMsg["state"];
   private hostSeed: number;
+  private hostTown: TownId = "mixed";
   private townWorld!: World;
   private readonly byId = new Map<number, Piece>();
   private readonly pool: Piece[] = [];
@@ -524,7 +554,8 @@ export class SimMirror implements AppSim {
       // A new run: the same town, rebuilt from its seed.
       this.epoch = m.epoch;
       this.hostSeed = m.seed;
-      this.townWorld = createWorld(m.seed, true);
+      this.hostTown = m.town;
+      this.townWorld = createWorld(m.seed, true, undefined, undefined, undefined, undefined, m.town);
       this.byId.clear();
       this.pool.length = 0;
       this.aloftById.clear();
@@ -549,6 +580,12 @@ export class SimMirror implements AppSim {
       b.closestEdge = m.buildings.edge[i]!;
       b.deficitIn = m.buildings.deficit[i]!;
     }
+    const K = this.townWorld.blocks;
+    for (const [i, b] of m.blocks.changed) Object.assign(K[i]!, b);
+    K.forEach((b, i) => {
+      b.peakMph = m.blocks.peak[i]!;
+      b.closestEdge = m.blocks.edge[i]!;
+    });
     // Pieces, in the pool's order.
     for (const s of m.pieces.added) {
       const had = this.byId.get(s.id);
@@ -626,6 +663,8 @@ export class SimMirror implements AppSim {
     V.version = d.version;
     // Trees.
     if (m.trees) this.townWorld.trees?.receive(m.trees.idx, m.trees.data);
+    if (m.poles) this.townWorld.poles?.receive(m.poles.idx, m.poles.data);
+    if (m.vehicles) this.townWorld.vehicles?.receive(m.vehicles.idx, m.vehicles.data);
     // Ground track.
     if (m.track) this.track.receive(m.track.tiles, m.track.version);
     for (const [id, count] of m.recordings) {
@@ -673,8 +712,8 @@ export class SimMirror implements AppSim {
   setTimeScale(k: number): void {
     this.command({ type: "timeScale", k });
   }
-  reset(seed?: number): void {
-    this.command(seed === undefined ? { type: "reset" } : { type: "reset", seed });
+  reset(seed?: number, town?: TownId): void {
+    this.command({ type: "reset", ...(seed === undefined ? {} : { seed }), ...(town ? { town } : {}) });
   }
   stop(): void {
     this.command({ type: "stop" });
@@ -754,13 +793,19 @@ export class SimMirror implements AppSim {
   get seed(): number {
     return this.hostSeed;
   }
+  /** The town asked for last (a reset on its way counts). */
+  get town(): TownId {
+    let t = this.hostTown;
+    for (const c of this.sent) if (c.type === "reset" && c.town) t = c.town;
+    return t;
+  }
   get snapshot(): SimSnapshot {
     return this.frameNow!.curr;
   }
   get time(): number {
     return this.frameNow!.curr.time;
   }
-  get world(): Pick<World, "buildings" | "buildingAt" | "near" | "trees"> {
+  get world(): Pick<World, "buildings" | "buildingAt" | "near" | "trees" | "blocks" | "blockAt" | "poles" | "vehicles"> {
     return this.townWorld;
   }
   get detail(): DetailView {

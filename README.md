@@ -4,9 +4,9 @@
 recommended; it runs on your own computer, so a faster one gives a smoother storm)
 
 A physics-based tornado simulator that runs in the browser. A tornado moves through a
-procedural town, and everything that happens to it comes from wind-engineering physics:
-wind loads on each wall and roof, parts failing when the load passes their capacity, the
-broken parts flying as debris, and that debris hitting the next house.
+small city, from mobile homes to a 38-story tower, and everything that happens to it comes from
+wind-engineering physics: wind loads on each wall and roof, parts failing when the load passes
+their capacity, the broken parts flying as debris, and that debris hitting the next building.
 
 The goal is **scientifically grounded and explainable**, not full fluid dynamics. Every broken
 window, lifted roof and flying 2×4 can be traced back to a physical quantity you can inspect
@@ -36,10 +36,27 @@ direction of travel and cloud base yourself.
 
 **The ground.** Ground roughness comes from what's actually there, not one map-wide
 setting. The wind runs faster over open fields and slows over neighborhoods, adjusts as it
-crosses from one into the other, and speeds up again as houses are flattened. The ground
-is drawn to match (fields, lawns, concrete) and keeps damage tracks: lodged crops, scoured
-soil, debris gouges, and the looping streaks of suction vortices. Display → Peak wind colours
-the ground by the strongest wind each spot felt.
+crosses from one into the other, and speeds up again as buildings are flattened. The ground
+is drawn to match (fields, lawns, streets, parking lots) and keeps damage tracks: lodged crops,
+scoured soil, debris gouges, and the looping streaks of suction vortices. Pavement doesn't scour.
+Display → Peak wind colours the ground by the strongest wind each spot felt.
+
+**The town.** The app opens on a hand-planned small city, 2.6 km across: about 3,500 houses, one in
+five with two stories, and 270 other buildings. There is a downtown with two glass towers, a
+hospital, two schools, churches, a shopping mall, stores, warehouses, seven apartment complexes
+and a mobile home park, with streets, curbs, driveways and parking lots between them. **Town**
+switches to the older houses-only town.
+
+**Fifteen kinds of building.** Each fails in its own way, at its own winds, and is rated on its own
+Enhanced Fujita damage indicator (churches on Canada's, since the US scale has none):
+- **Mobile homes** slide off their piers, roll and break up.
+- **Stores, warehouses, schools and churches** lose their roof, then the walls it was holding.
+- **Metal buildings** lose their panels, then their frames, one after another.
+- **Apartments** come down story by story: floors fall with the walls under them.
+- **Offices, towers, the hospital and the mall** lose glass, façade and roof while the frame stands.
+
+Their strengths are calibrated so that each stage of damage comes at about the wind the EF scale
+gives for it.
 
 **Houses and damage.** Houses are built from components: walls, windows, doors, roof
 covering, roof deck and rafters. Each has a capacity and fragility drawn from the Enhanced
@@ -54,10 +71,15 @@ veneer, gutters, an AC condenser, backyard fences, and their contents room by ro
 appliances, cabinets, and boxes of small goods that spill as fine debris). Each has its own
 engineering strength, fails by its own load, and adds to the debris.
 
-Each house gets a survey-style Degree of Damage and EF rating, the way a National Weather
+Each building gets a survey-style Degree of Damage and EF rating, the way a National Weather
 Service damage survey would rate it.
 
-**Trees.** About 22,000 trees stand on the lots, along the streets and in the country around
+**Power poles and vehicles.** Some 660 wood poles carry wires along the streets. A pole breaks in the
+wind, or when a tree or debris hits it or its wires, and then drags on its neighbors, so rows go
+down together. About 7,800 parked cars, SUVs, pickups, minivans, school buses and semi-trailers
+slide, tip, roll or fly as rigid bodies; they dent, lose their windows, pile up and knock into walls.
+
+**Trees.** About 19,000 trees stand on the lots, along the streets and in the country around
 the town: mostly hardwoods with elliptical crowns, sized from Plains urban inventories. Wind
 strips their twigs and branches, then snaps trunks or uproots them on their root plates, by
 crown drag against trunk and root strength (ForestGALES), and the treefall pattern shows the
@@ -72,6 +94,7 @@ connections such as nails, toe-nails, hurricane straps and anchor bolts. Nothing
 scripted: connections break when they're loaded past their strength, and whatever comes
 loose topples, hinges, tumbles and collides on its own. Houses outside the zone use the
 calibrated component model, and each house switches between the two without a visible jump.
+The zone takes one-story houses only; two-story homes and the other buildings break part by part.
 
 **Debris.** Failed parts become flying pieces with real mass, size and aerodynamics. They
 feel drag and lift, tumble and spin, scatter on turbulence, land, slide and get snagged.
@@ -80,7 +103,7 @@ stirred by the turbulence near the ground and soaked by the storm's rain. Debris
 the cloud base rides the storm's updraft to several kilometres and falls out downstream along
 the winds aloft, the lightest farthest. The debris field left behind can be surveyed.
 
-**Impacts.** Debris hits the houses it meets. Damage depends on the impact's momentum and
+**Impacts.** Debris hits the buildings it meets. Damage depends on the impact's momentum and
 energy compared with test values for each kind of surface. Debris can:
 - break windows, which lets the wind in;
 - punch through walls and roofs;
@@ -88,7 +111,8 @@ energy compared with test values for each kind of surface. Debris can:
 - lodge 2×4s in walls;
 - knock walls over (heavy pieces).
 
-Debris never passes through a standing house, and the tests check this.
+Debris isn't allowed to pass through a standing building, and the tests check this. (A few rare
+crossings are still open in the [backlog](docs/backlog.md).)
 
 **The parent storm.** The tornado hangs from a supercell drawn as a volume of cloud and rain:
 the rotating updraft tower and its anvil, the rain-free base, the wall cloud, the tail cloud,
@@ -119,27 +143,30 @@ rear-flank downdraft's surge, whose straight-line winds damage houses beside the
   - your distance from the core.
 - **Pinned probes:** pin up to four spots to graph wind speed and air pressure over the
   whole run, like a barometer as the tornado passes.
-- **Building inspector:** pin a house to see:
-  - its damage rating and wind history;
+- **Building inspector:** pin any building to see:
+  - what it is, its damage rating on its own indicator, and its wind history;
   - every part type that failed, in order, with the wind speed, load and capacity at the
     first failure;
   - for houses in the detail zone, which connections broke and the force in each.
+
+  Pin a power pole to see what broke it, or a vehicle to see how far it went and what set it off.
 - **Storm report:** press **⏹ Stop & Report** (or let the tornado run out) for the report a
   real tornado gets:
   - **Damage survey:** laid out like a National Weather Service one, with a summary block, a
-    narrative, a track map with EF contours, and every damaged house rated by the EF method
-    from its damage alone. The tornado's rating needs two damaged houses within 100 m that
-    both reach it, as surveyors corroborate one structure with its neighbours; a lone house
-    rated higher stays in the table, marked "not corroborated". Houses damaged mainly by the
+    narrative, a track map with EF contours, and every damaged building rated by the EF method
+    from its damage alone, on its own damage indicator. The tornado's rating needs two damaged
+    buildings within 100 m that both reach it, as surveyors corroborate one structure with its
+    neighbours; a lone one rated higher stays in the table, marked "not corroborated". Buildings damaged mainly by the
     storm's straight-line winds are marked "RFD / straight-line" and left out of the rating, as
     surveys do. The narrative follows the storm-steered track: its heading, the left turn as the
     storm occludes, and where it roped out.
   - **True wind:** beside each rating, the peak wind the simulation actually recorded there, so
     you can see where the standard method rates too high or too low.
-  - **Engineering assessment:** the storm's intensity over time, how the worst houses failed
+  - **Engineering assessment:** the storm's intensity over time, how the worst buildings failed
     (each part in order, with load against capacity), where the debris went (what was lofted
     into the storm, how high, what fell back and what was carried off the map, with the paper
-    and insulation and how much of it the rain soaked), and statistics.
+    and insulation and how much of it the rain soaked), and statistics by kind of building, with
+    the power poles and vehicles.
   - **Methods:** how it was rated, the model's simplifications, and enough metadata to rerun
     the storm.
   - **Preview and export:** **📋 Preview report** gives a preliminary one mid-storm. Print the
@@ -160,7 +187,8 @@ rear-flank downdraft's surge, whose straight-line winds damage houses beside the
 - **Structure lab:** a close-up bench for a few houses, using the same physics and renderer
   as the town, with every part and the contents built member by member (the town's detail
   zone keeps the simpler frame-and-envelope houses, for speed). Watch them come apart, inspect
-  any member, set the ground roughness, and fire debris at them with a launcher. Open it from the panel, or with `?lab` in the URL.
+  any member, set the ground roughness, stand any of the other kinds of building beside them, and
+  fire debris at the houses with a launcher. Open it from the panel, or with `?lab` in the URL.
 - **Wind tunnel:** one house in a scripted wind, hit by known debris, using exactly the
   town's code. Runs in seconds from the command line (`npm run tunnel`), so problems can
   be traced to one piece, one surface and one model.
@@ -203,7 +231,7 @@ Report** in the Run folder at any point for the storm report. To watch houses co
 put the structural detail zone there.
 
 ```bash
-npm run verify:fast   # typecheck + unit tests + spec traceability (seconds)
+npm run verify:fast   # typecheck + unit tests + spec traceability (a few minutes)
 npm run test          # adds the validation tests: full tornado runs (several minutes)
 ```
 
@@ -233,7 +261,8 @@ bodies, [Vite](https://vite.dev) for the dev server and build.
 parameters, numbered acceptance criteria and the reasoning behind its modeling choices.
 Every criterion ID (for example `WIND-03`) appears in a test name, and `npm run trace` fails
 if one is missing. Validation tests check results against published references, among them:
-- the EF scale's damage indicators;
+- the EF scale's damage indicators, for every kind of building and for power poles;
+- surveys of parked vehicles after tornadoes (Schmidlin and colleagues);
 - ASCE 7-22 wind loads;
 - ASTM E1996, ICC 500 and FEMA P-361 debris impact tests;
 - the NDS for wood connection strengths;
@@ -241,7 +270,8 @@ if one is missing. Validation tests check results against published references, 
 
 ## Status and roadmap
 
-Development runs in phases, each ending with a demo and a sign-off. Phases 1–12 are done:
+Development runs in phases, each ending with a demo and a sign-off. Phases 1–12 are done, and Phase 13
+is built, with its full validation still to come:
 - the wind field and instruments;
 - houses with loads and damage;
 - flying debris;
@@ -256,11 +286,17 @@ Development runs in phases, each ending with a demo and a sign-off. Phases 1–1
 - richer houses and trees: trusses, porches, chimneys, veneer, fences, room contents, and
   trees that shed, snap and uproot;
 - the storm steering the tornado: its track and life cycle, damaging rear-flank winds,
-  multi-vortex tornadoes, and debris (paper and insulation too) lofted high into the storm.
+  multi-vortex tornadoes, and debris (paper and insulation too) lofted high into the storm;
+- building types (Phase 13): a small city with fifteen kinds of building from mobile homes to
+  skyscrapers, two-story homes, streets, power poles and parked vehicles.
+
+Known gaps in Phase 13: a storm over the city costs 1.44 times what it costs over the houses-only town
+(the goal is 1.10), and near badly damaged houses more parked cars move than surveys found (78%
+against 50%).
 
 Up next:
-- **More building types:** from mobile homes to skyscrapers.
-- **Performance work** (the storm's GPU cost first), **city generation, replay.**
+- **Performance work:** a faster physics engine and a smoother frame rate, the cost above included.
+- **City generation,** then highways and overpasses, more kinds of structures, visual polish, sound and replay.
 
 The full plan is in [docs/phases/ROADMAP.md](docs/phases/ROADMAP.md). The non-obvious design
 choices are recorded in [docs/decisions](docs/decisions).

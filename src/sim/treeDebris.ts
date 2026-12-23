@@ -4,6 +4,8 @@
  * whose fall reaches a house or slab is a hinged body in the heavy-debris world; one whose fall
  * reaches nothing is laid where the view's topple puts it.
  */
+import { nearBlock } from "../core/blocks/contact";
+import type { BlockBuilding } from "../core/blocks/types";
 import { TREE_DEBRIS } from "../config/trees";
 import type { Building } from "../core/damage/types";
 import type { DebrisField } from "../core/debris/field";
@@ -34,7 +36,7 @@ export interface TreeRoute {
 
 /** One tree event's debris. `near` gives the houses near a point (the town's grid); `detail`
  *  sends a body that reaches a detailed house to its structure world. */
-export function shedTreeDebris(field: DebrisField, stand: TreeStand, h: TreeHit, near: (x: number, z: number) => readonly Building[], detail?: TreeRoute): void {
+export function shedTreeDebris(field: DebrisField, stand: TreeStand, h: TreeHit, near: (x: number, z: number) => readonly Building[], detail?: TreeRoute, blocksNear?: (x: number, z: number) => readonly BlockBuilding[]): void {
   const i = h.index;
   const t = stand.specs[i]!;
   const st = stand.states[i]!;
@@ -67,7 +69,7 @@ export function shedTreeDebris(field: DebrisField, stand: TreeStand, h: TreeHit,
   // The hinge axis: up × fall, the body's z.
   const axis = { x: d.z, y: 0, z: -d.x };
   const reached = fallReach(t, st, at, near);
-  if (reached.length) {
+  if (reached.length || (blocksNear && fallReachesBlock(t, st, at, blocksNear))) {
     body.hinge = { at, axis };
     // Tipping over as a wall panel does (Spec 04 v2.4): its top moving at HEAVY.toppleSpeed.
     const w = HEAVY.toppleSpeed / t.height;
@@ -91,6 +93,18 @@ export function shedTreeDebris(field: DebrisField, stand: TreeStand, h: TreeHit,
  */
 export function fallReaches(t: TreeSpec, st: Pick<TreeState, "fallDir">, at: Vec3, near: (x: number, z: number) => readonly Building[]): boolean {
   return fallReach(t, st, at, near, true).length > 0;
+}
+
+/** Whether its fall reaches a typed building (Spec 22), by points a metre apart along it. */
+export function fallReachesBlock(t: TreeSpec, st: Pick<TreeState, "fallDir">, at: Vec3, near: (x: number, z: number) => readonly BlockBuilding[]): boolean {
+  const cb = crownBase(t);
+  for (let s = 0; s <= t.height; s++) {
+    const x = at.x + Math.cos(st.fallDir) * s;
+    const z = at.z + Math.sin(st.fallDir) * s;
+    const r = (s < cb ? t.dbh : t.crownWidth) / 2 + TREE_DEBRIS.reachMargin;
+    for (const b of near(x, z)) if (nearBlock(b, x, 0, z, r)) return true;
+  }
+  return false;
 }
 
 /** The houses an uprooted tree's fall reaches (as `fallReaches`), in the order found; only the
@@ -166,7 +180,7 @@ function rectsOverlap(c1: { x: number; z: number }, u1: { x: number; z: number }
 
 /** A body's piece def: its bounding box (length, crown width, stem diameter), its mass, and for
  *  the point model (no heavy world) its stem's and crown's drag. */
-function bodyDef(label: string, b: TreeBody) {
+export function bodyDef(label: string, b: TreeBody) {
   const def = compact(label, b.stemLen, b.crownWidth, b.stemDia, bodyMass(b));
   return { ...def, cda: b.crownCda + b.stemLen * b.stemDia };
 }
@@ -180,12 +194,12 @@ function randomQ(rng: () => number): Q {
   return [a * Math.sin(2 * Math.PI * u2), a * Math.cos(2 * Math.PI * u2), c * Math.sin(2 * Math.PI * u3), c * Math.cos(2 * Math.PI * u3)];
 }
 
-function axisAngle(a: Vec3, th: number): Q {
+export function axisAngle(a: Vec3, th: number): Q {
   const s = Math.sin(th / 2);
   return [a.x * s, a.y * s, a.z * s, Math.cos(th / 2)];
 }
 
-function mul(a: Q, b: Q): Q {
+export function mul(a: Q, b: Q): Q {
   return [
     a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
     a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],

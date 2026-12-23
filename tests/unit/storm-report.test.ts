@@ -359,6 +359,13 @@ describe("Spec 16 — storm report: record and survey", () => {
     expect(surveyA.rating).toBe(efRating(mphToMs(surveyA.ratingMph)));
   });
 
+  test("DMG-08: the survey rates a strong house's broken windows at the expected value, as the inspector does", () => {
+    const s = buildSurvey(scripted([house(0, 100, 0, 3, { cls: "strong" }), house(1, 400, 0, 3), house(2, 700, 0, 3, { cls: "weak" }), house(3, 1000, 0, 4, { cls: "strong" })]));
+    expect(s.points.map((p) => [p.mph, p.ef])).toEqual([[96, 1], [96, 1], [79, 0], [116, 2]]);
+    expect(s.points.map((p) => p.basis)).toEqual([efFromDamage(3, "strong"), efFromDamage(3), efFromDamage(3, "weak"), efFromDamage(4, "strong")].map((e) => e.basis));
+    expect(s.points[0]!.basis).toContain("debris");
+  });
+
   test("REP-16: the rating speed is the highest that two points within 100 m both reach; a lone point can't set it", () => {
     const strong = { cls: "strong" as const };
     const weak = { cls: "weak" as const };
@@ -983,6 +990,9 @@ describe("Spec 16 v1.12 — lofted debris in the report", () => {
       PASS,
     );
     const rec = new StormRecorder(sim);
+    // The scene's own houses can loft a piece too: counted here apart from the ones launched.
+    const own = new Map<number, number>();
+    sim.observe({ debrisGone: (p, why) => void (why === "lofted" && !p.light && p.sourceId !== -1 && own.set(p.id, p.represents)) });
     while (sim.time < 90 - 1e-9) sim.advance(0.25);
     const record = rec.record();
     const R = buildReport(record, buildSurvey(record), { preliminary: false });
@@ -995,8 +1005,9 @@ describe("Spec 16 v1.12 — lofted debris in the report", () => {
     close(L.returned.mass, led.returned);
     close(L.offMap.mass, led.offMap);
     close(L.all.mass, L.aloft.mass + L.returned.mass + L.offMap.mass);
-    expect(L.all.pieces).toBe(46);
-    expect(L.all.real).toBe(40 * 3 + 6 * 2);
+    expect(L.all.pieces).toBe(46 + own.size);
+    expect(own.size).toBeLessThan(10); // the launched ones are what is tested
+    expect(Math.abs(L.all.real - (40 * 3 + 6 * 2 + [...own.values()].reduce((a, n) => a + n, 0)))).toBeLessThanOrEqual(0.5 * own.size);
     // its highest, what fell back (on the ground: where, the farthest), what left the map by kind
     expect(L.highest.height).toBeGreaterThan(sim.params.cloudBase + 500);
     expect(L.returned.pieces).toBeGreaterThan(0);

@@ -129,11 +129,13 @@ export function rigidAero(s: RigidState, plates: readonly BodyPlate[], wind: (p:
   const k = 0.5 * AIR_DENSITY * PLATE.normalCoeff;
   for (let i = 0; i < plates.length; i++) {
     const pl = plates[i]!;
-    const o = qrot(s.q, pl.pos);
-    const p = { x: s.t.x + o.x, y: s.t.y + o.y, z: s.t.z + o.z };
+    // (A plain box: its plate's middle is its center of mass, so it moves with it and has no lever.)
+    const middle = s.com === s.t && pl.pos.x === 0 && pl.pos.y === 0 && pl.pos.z === 0;
+    const o = middle ? pl.pos : qrot(s.q, pl.pos);
+    const p = middle ? s.t : { x: s.t.x + o.x, y: s.t.y + o.y, z: s.t.z + o.z };
     const n = qrot(s.q, pl.n);
-    const r = { x: p.x - s.com.x, y: p.y - s.com.y, z: p.z - s.com.z };
-    const vp = { x: v.x + (w.y * r.z - w.z * r.y), y: v.y + (w.z * r.x - w.x * r.z), z: v.z + (w.x * r.y - w.y * r.x) };
+    const r = middle ? o : { x: p.x - s.com.x, y: p.y - s.com.y, z: p.z - s.com.z };
+    const vp = middle ? v : { x: v.x + (w.y * r.z - w.z * r.y), y: v.y + (w.z * r.x - w.x * r.z), z: v.z + (w.x * r.y - w.y * r.x) };
     const wnd = oneSample ?? wind(p);
     const f = plateForce(n, pl.area, { x: wnd.x - vp.x, y: wnd.y - vp.y, z: wnd.z - vp.z });
     if (!(Number.isFinite(f.x) && Number.isFinite(f.y) && Number.isFinite(f.z) && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z))) {

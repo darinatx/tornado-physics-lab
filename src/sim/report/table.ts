@@ -2,8 +2,9 @@
  * The damage survey table (Spec 16): one row per survey point, the columns the report page and
  * the CSV export share. Speeds in mph with m/s alongside, as the report shows them.
  */
-import { CLASS_LABEL } from "../../config/buildings";
+import { BLOCK_TYPES } from "../../config/blockTypes";
 import { MS_PER_MPH } from "../../config/units";
+import { classLabel, equivalentHouseDod } from "../../core/blocks/rating";
 import type { EFRating } from "../../core/wind/efScale";
 import type { Survey } from "./survey";
 
@@ -18,6 +19,8 @@ export interface SurveyRow {
   cross: number;
   di: string;
   dod: number;
+  /** The house DOD with the nearest wind (Spec 22): the row's color. Not a column. */
+  houseDod: number;
   description: string;
   construction: string;
   surveyMph: number;
@@ -38,7 +41,8 @@ export interface SurveyRow {
   straightLine: boolean;
 }
 
-export const SURVEY_COLUMNS: readonly (keyof SurveyRow)[] = [
+export type SurveyColumn = Exclude<keyof SurveyRow, "houseDod">;
+export const SURVEY_COLUMNS: readonly SurveyColumn[] = [
   "point", "building", "x", "z", "along", "cross", "di", "dod", "description", "construction",
   "surveyMph", "surveyMs", "ef", "rangeMph", "rangeEf", "true10Mph", "trueRoofMph", "biasMph",
   "outsideBounds", "firstDamagedS", "corroborated", "debrisOnly", "straightLine",
@@ -59,10 +63,11 @@ export function surveyRows(survey: Survey, center = { x: 0, z: 0 }): SurveyRow[]
       z: r1(p.z - center.z),
       along: r1(p.along),
       cross: r1(p.cross),
-      di: "DI 2",
+      di: `DI ${p.di}`,
       dod: p.dod,
-      description: p.description,
-      construction: CLASS_LABEL[p.cls],
+      houseDod: equivalentHouseDod(p.di, p.dod),
+      description: p.type ? `${BLOCK_TYPES[p.type].label}: ${p.description}` : p.description,
+      construction: classLabel(p.cls, p.type),
       surveyMph: p.mph,
       surveyMs: r1(p.mph * MS_PER_MPH),
       ef: efText(p.ef),

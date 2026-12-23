@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.5) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.12) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -64,6 +64,13 @@ correlation time and half the intensity vertically, using the pool's seeded RNG.
 sheets also get a random lift roll of up to ±90° about the relative wind, since their spin
 axis has no preferred orientation, so their lift pushes sideways as well as up. Together these
 fan a house's debris out downwind instead of leaving a thin streak.
+
+*(v3.12, BL-090)* The wind a piece feels, gust and all, is at most **1.5 times** the field's wind there; a draw that would take
+it past that is shrunk to fit. The random process alone has no upper bound: a gust at three times its usual size put twigs at 155 m/s
+and a shingle at 173, where the strongest wind measured near the ground is about 135. The field's wind is a 3-second gust
+already (Spec 01), and only shorter gusts exceed that, by 10–20% over open land and more among buildings, so 1.5 is
+generous. It trims about 1 draw in 100 and leaves the spread of the debris as it was (median and 90th percentile
+distances within 7%, the scatter between runs).
 
 ### Ground
 
@@ -187,26 +194,58 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   and a surface its center comes back toward (2 cm closer than it has been) stops it from then
   on. The rest of its house and its own slab stop it from the start.
 - **Hits:** contact with a house's wall, roof or gable is an impact on that surface (Spec 10),
-  with the body's mass and the normal speed from the contact impulse, ignoring the source house
-  for the first 0.5 s and resting contact.
+  with the body's mass and the normal speed from the contact impulse, at most what its own speed changed by
+  (Spec 10 v0.25), ignoring the source house for the first 0.5 s and resting contact.
 - **Snagging (v2.4):** a body sliding on the ground (not a slab) catches on a fence, tree,
   shrub, curb or other debris as light pieces do: with probability 1 − e^(−d/λ) over a slide of
   d, λ = 30 m open, 15 m suburban, 8 m urban (each body's distances drawn from its own seeded
   stream). A snag stops its horizontal motion into the obstacle and pins it there: it moves
   again only away from it (the wind swung round), or once it is lifted 0.5 m clear (over it).
+- **Poles and vehicles (v3.11, Spec 23):** a broken power pole is a heavy piece like a snapped tree's stem
+  (kind `utilityPole`: a long hinged body, then a loose one). A parked vehicle the wind moves or something
+  hits is a body with its own mass, friction and aerodynamics; parked ones in a moving body's way are solid
+  and asleep. Spec 23 says when each starts and stops.
 - **Rest:** a body still (below 0.1 m/s and 0.1 rad/s) for 0.5 s that the wind can't move is
   put to sleep (the detail zone's rubble rule: the wind would keep nudging it awake). It stays
   put until the wind on it could lift it or push it past friction (μ 0.6), then wakes. A body
   still for 0.5 s where friction alone wouldn't hold it (against a house, on a snag, on a pile)
   is in equilibrium with what holds it: it sleeps too, holding the horizontal wind force it
   came to rest in, and wakes when that force changes by 10% of itself in size or direction, or
-  when a house it rests on changes (v2.15; Spec 15 decision 22). It is
+  when a house it rests on changes (v2.15; Spec 15 decision 22). At a typed building,
+  one with its lowest point more than 0.5 m over any floor retires only once the wind's force on it is
+  under a quarter of its weight: until then the wind may be all that carries it, against a wall
+  or a ceiling. It wakes then, and if its middle is past the building's edge, gusts pull it off with 0.3 of its weight, for 3 s
+  after the wind has dropped (the wind here is the mean one, and a wall's suction swings by more than
+  its mean); what they can't move may rest there (v3.10; Spec 22, BLDG-28). It is
   retired into the permanent debris field where it lies once it has slept 2 s and the tornado
   has passed it (behind the center, beyond 1.5·R_max), or the tornado is beyond
   `settleRangeRmax`·R_max; at most 400 bodies at once (past that the longest-resting sleepers
-  retire). A sleeping body keeps only the houses it lies on or against as colliders.
+  retire, then the slowest pieces on the ground; never a moving vehicle, v3.11, or a piece that touches nothing, v3.12). A flat piece tilted more
+  than 6° with only the ground touching it isn't at rest, however slowly it moves: it is falling over, or
+  leaning on the wind, and retires only once it is flat or propped (v3.11). A sleeping body keeps only the houses it lies on or against as colliders.
+- **Nothing hangs where a house part was** *(v3.8, BL-080; typed buildings: Spec 22, BLDG-23)*: when a
+  house's roof section, wall, garage door, gable or upper floor goes, the sleeping bodies in contact
+  with it wake with their still time at zero (or they would be put back to sleep before they fell).
+  A body retired to the permanent field is noted under every roof section, wall and gable of a house
+  it is on or against (its box within 0.15 m; one lying on other debris over a roof counts as on that
+  roof, and a leaning tree by its stem), and goes back to the heavy world where it lies when one of
+  them fails, or if one failed in the lag while it was being retired. When the house shifts, the notes
+  of what it carries follow, and a retired body that leaned on it and stayed goes back to the heavy
+  world.
+- **Nor where another heavy piece was** *(v3.12, BL-085)*: a body retired off the floor or tilted is noted under each heavy
+  body it lies on or against (their boxes within 0.15 m; a fallen tree by its stem and its crown as drawn), with the place on that one
+  where it lies. Once that place has moved 0.15 m, by a move or a turn, or that body is swept, the retired one goes back to the
+  heavy world where it lies. A body that retires lies still and its notes end; if it is handed back, what lies on it is noted
+  again. A piece caught in the crown of a tree that still stands or leans stays there: the tree holds it. What sleeps against
+  each other retires together, or not yet: one taken alone would leave the rest to fall through where it lay (looked at every
+  8th step; in a full world a sleeper takes its pile along).
+  **Cost:** only a retired body that something holds up is looked for again, in a grid of 16 m cells by how far each reaches; a scan of
+  all of them cost 3 ms a step in the mixed town, the grid 0.1.
 - **Stepping:** Rapier's soft CCD reaches past how far each body can move in a step, spin
-  included (as the detail zone's loose bodies); 8 solver iterations.
+  included (as the detail zone's loose bodies); 8 solver iterations. A body that moves more than half its thickness a step
+  has full CCD too (a sweep to its first contact), except *(v3.12, BL-088)* below 15 m/s where it can touch a typed building and
+  no house: that is 0.25 m a step, half of soft CCD's least look-ahead, and its center's path is checked against that building
+  every step anyway (Spec 22, BLDG-12). By houses, where nothing else checks it, the sweep stays.
 - **Bookkeeping:** it is a piece like any other (mass ledger, rendering, pass-through checks);
   the point model skips it while it is rigid.
 - **Swept slab (v2.3):** when a town house's slab is swept (DOD 10), what lies on it is carried
@@ -310,19 +349,42 @@ plate drag on the stem's faces and three orthogonal crown plates of its porous d
 fallen tree hinged at its root plate. A fallen tree whose fall reaches no house or slab is laid
 straight into the permanent debris field. All count in the mass ledger (DEB-16).
 
-### A house that shifts carries what lies on it (v2.14)
+### A house that shifts slides, and moves what it meets (v2.14; v3.9)
 
-When a house's anchorage fails it shifts 2 m downwind off its foundation (Spec 03, DOD 5) in one
-damage step. The heavy world moves the heavy bodies with it in that same step:
-- **Carried:** bodies resting on it or against it (in contact with its walls or roof).
-- **Pushed:** bodies its moved walls and roof would now overlap.
+When a house's anchorage fails it slides 2 m downwind off its foundation (Spec 03, DOD 5). Until v3.9
+it jumped there in one step, and what lay on it or in its way was moved by a rule. In the heavy world
+the rule was contact, in the sim (for the 8 steps before the engine's poses arrive) geometry; they
+disagreed for trees and for pieces in flight, and a piece then jumped through a wall when the engine's
+pose came in (BL-032).
 
-Each moves by the shift, keeping its velocity, before the house is rebuilt at its new place. A
-torn roof section left on its roof therefore rides along. Before v2.14 the house's colliders
-were rebuilt around such a section, and contact resolution pushed it out through the roof.
+- **The slide:** 2 m in `SLIDE.time` = 1.5 s, half speeding up and half slowing down (3.6 m/s², 2.7 m/s at
+  most). The slab stays.
+- **One clock:** the heavy engine starts the slide in the step it learns of it; the sim's house starts
+  `HEAVY.lagSteps` steps later, as that step's poses arrive. Engine and sim have the house in the same
+  place at every step they compare, so nothing is guessed.
+- **Heavy pieces:** the house's walls, roof and gables (not its slab) ride a kinematic body, so contact
+  carries what lies on the roof (3.6 m/s² is under friction's 0.5 g), pushes what stands in the way and
+  lets go of the rest, and a wall hits at its own speed. A ground snag lets go of a body the house pushes. A
+  heavy piece already in the permanent field that lies on the house, against it or within its path goes
+  back to the heavy world when the anchorage fails, and none retires there while a house slides at it. A
+  piece torn off a sliding house starts where the engine has the house, and the sim's copy goes along
+  with the house until its first pose arrives.
+- **Light pieces** in motion meet the walls at the speed between them. One at rest (settled ones too)
+  that a wall reaches, or that is stuck in the house or lies on its upper floor, rides along with it
+  until it stops; pushed over the slab's edge it drops to the ground, and onto the slab it rises (as does
+  one stuck in a wall from outside, its middle low over the ground).
+- **An uprooted tree** in its way is torn off the last roots its hinge stands for (Spec 15) just before
+  they meet, and is pushed or carried along like any body. A hinge that can't give, against a house that
+  can't stop, threw a stem at 10⁵ m/s and hung the engine.
 
-A hinged tree isn't moved: its root plate stays. The house's moved colliders push its crown out
-like any contact.
+Mobile homes slide 1.2 m off their piers in one step still, by the rule (Spec 22 v1.7): 488 of
+them in eight violent passes over the park moved nothing through a wall.
+
+**Cost.** A moved body per sliding house in the engine, and a scan of the permanent field when an anchorage
+fails, then only of what lies within reach; the colliders are built once per slide, not per step. The
+house is redrawn, and sent to the view (0.07 ms), each step it moves. A house carries its slide's fields from
+the start, empty: adding and deleting them as it slid made its object slow to read everywhere, and the town
+pass 18% slower. Measured in the phase doc.
 
 ### Pieces handed in from the detail zone (v2.12)
 
@@ -742,14 +804,33 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 - **DEB-34**: A piece handed in with its state at an earlier step and the tornado of each
   missed step ends where the same piece launched at that step and stepped by the field reaches
   (identical, with the field otherwise empty); it is caught up before it joins the pool.
-- **DEB-35**: When a house shifts off its foundation, a heavy body resting on its roof moves
-  with it by the shift. A body the moved walls would overlap is pushed ahead by the shift. One
-  clear of the house stays put. None ends inside the moved house, in the engine or in the sim:
-  until the engine's poses that saw the shift arrive (HEAVY.lagSteps later), the sim's copies
-  of its bodies follow the shift by the same rule in geometry (v2.15). The debris field's light
-  pieces, flying, resting and settled, follow it by that rule too. The slab doesn't move: a
-  carried piece moved onto it from the ground rises by its height, and one moved off its edge
-  drops to the ground.
+- **DEB-35** *(v3.9)*: When a house shifts off its foundation it slides: 2 m in 1.5 s, never faster than
+  2.7 m/s, the engine's house and the sim's in the same place at every step whose poses the sim applies.
+  A heavy body on its roof rides along (within 0.3 m); one its walls reach, a pinned one too, is pushed
+  ahead; an uprooted tree in its way comes off its hinge and goes along, no faster than the house and the
+  wind move it; one clear of it stays put; none crosses a wall or roof, in the engine or in the sim. The debris
+  field's light pieces do likewise: resting and settled ones a wall reaches, on the upper floor or stuck
+  in the house ride with it, in sight and with their mass, and one stuck in a part falls free when that
+  part fails; flying ones bounce off the moving wall. The slab doesn't move: a piece pushed onto it from
+  the ground rises by its height, and one pushed off its edge drops to the ground.
+- **DEB-49** *(v3.8)*: Nothing hangs where a house part was: a heavy body asleep on a house's roof falls
+  when the bay under it fails and sleeps on when another part does; one retired to the permanent field
+  on a roof, or leaning on a wall, goes back to the heavy world when that part fails, with its mass,
+  also after the house has shifted with it, and one clear of the house stays; and after a violent pass
+  over houses no heavy piece at rest is left in the air (its lowest point above 0.8 m with no standing
+  house part or other piece at it).
+
+- **DEB-50** *(v3.9)*: A body that snags stops within the step's own path, also where it slid from open
+  ground into denser terrain: the share of its free path used up counts, so a new mean free path never
+  sets it back.
+- **DEB-51** *(v3.11)*: No flat piece is left standing by itself: in a full heavy world, one still tipping
+  over falls flat before it retires; one propped on something keeps its tilt. *(v3.12)* Nor is one laid to rest in the air: one that
+  touches nothing is still falling, however slowly.
+- **DEB-52** *(v3.12)*: The wind a light piece feels, its gust included, never exceeds 1.5 times the field's wind at it, in any wind and terrain;
+  a gust within that is left as drawn, and side gusts still spread the debris.
+- **DEB-53** *(v3.12)*: Nothing hangs where another heavy piece was: a retired body on or against one still in the heavy world, a
+  fallen tree's stem or crown included, goes back there where it lies once that one moves over 0.15 m from under it, turns, or is
+  swept; so too if that one had retired and is handed back. One that stands without it stays. A sleeping pile retires whole.
 
 ## Simplifications / out of scope
 
@@ -782,6 +863,39 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.12 (2026-12-23, Phase 13, BL-085 and BL-090): the wind a light piece feels is at most 1.5 times the field's (DEB-52). And a heavy
+  piece laid to rest for good on another one goes back to the heavy world when that one leaves (DEB-53): one to three a pass
+  were left up to 0.7 m over the ground. A full world also laid a slow piece to rest while it still fell, 0.3 m up (DEB-51). Those reported up to 16 m up were caught in the crowns of trees
+  still standing or leaning (nine of the ten looked at), which hold them: the alarm took them for hanging. In ten passes over 200 to 300 m circles, none
+  of 23,000 at rest is over 0.3 m up with nothing at it; up to 2,600 a pass are handed back. Sleeping piles retire whole. As first built the
+  look-ups cost 3.4 ms a step in the mixed town (43% of the pass); a grid, whole piles, and full CCD at typed buildings only above 15 m/s
+  (BL-088) bought it back. Results change slightly. Approved.
+- v3.11 (2026-12-22, Phase 13 slice D): broken poles and moving vehicles in the heavy world (Spec 23); a full
+  world makes no room by stopping vehicles, which all start slowly and froze where they stood. Rapier asks
+  about a piece's contacts only while the piece overlaps its own house (same results, less cost). In a full
+  world, panels creeping as they tipped over were retired as they stood, 1 to 11 in each EF4 pass over a
+  300 m circle, and stayed on edge with nothing at them (DEB-51). Houses-only results change slightly. Approved.
+- v3.10 (2026-12-22, Phase 13 slice C): a body asleep on more than friction wakes when the wind on it drops, as v2.15 says:
+  the check let it sleep on once the wind was too weak to slide it, so roof sections pressed high on a
+  façade stayed there when the storm had gone. At a typed building, one held up only by the
+  wind may sleep but isn't retired: it wakes when the wind lets go, and gusts pull it off for 3 s (BLDG-28).
+  Houses-only results change slightly. Approved.
+- v3.9 (2026-12-22, Phase 13, BL-032): a house off its foundation slides 2 m in 1.5 s instead of jumping,
+  on one clock for the engine and the sim, and pushes and carries by contact (DEB-35; `LagShifts` is now
+  only mobile homes'). A body that slid from open ground into town, where the mean free path is shorter,
+  snagged up to 18 m back along its path, once into a slab (DEB-50). An uprooted tree in the way comes off
+  its hinge (Spec 15 v1.14). Houses-only results change. Approved.
+- v3.8 (2026-12-22, Phase 13, BL-080): heavy debris no longer hangs in the air where a house's roof or
+  wall was (DEB-49): the heavy world left bodies asleep when the part under them went, and the
+  permanent field didn't know what its pieces lay on. The rule is Spec 22's for typed buildings.
+  Houses-only results change slightly. Approved.
+- v3.7 (2026-12-21, Phase 13 slice A): what a shifting house carried out of the permanent field was
+  copied hidden, so it vanished with its mass (since v2.15); it now stays, and a piece stuck in the
+  house's walls or roof moves with them (DEB-35). Found by BLDG-13's mass check. Approved.
+- v3.6 (2026-12-21, Phase 13 slice A): pieces of typed buildings (Spec 22, Debris): metal sheets,
+  joists, blocks, insulation boards, edge metal, rooftop units and walkway sections fly, land and are
+  carried by the same rules; flat roofs are floors they can rest on (BLDG-12, BLDG-13). Trees that
+  fall toward these buildings are rigid bodies, as toward houses. Approved.
 - v3.5 (2026-12-21, Phase 12 slice E, measured): DEB-40 restated with its measures. Fall-out is
   read over 10 min, not 5: in 5 min only 14 pieces had come down. "Light pieces farthest" is read
   from what leaves the map, since the lightest seldom land on it: over 10 min 99.7% of the paper
