@@ -1,7 +1,7 @@
 # Backlog
 
-Bugs and suggestions found by validation (see CLAUDE.md, Phase loop step 6). Before a phase's
-final gate the user decides each of its items: **fix**, **defer** or **accept** (as a documented
+Bugs and suggestions found by validation (see CLAUDE.md, Phase loop step 6). At a phase's review
+(step 7) the user decides each of its items: **fix**, **defer** or **accept** (as a documented
 limitation). A deferred item stays here, parked: it joins a phase's plan only when the user says
 they're ready to work on it. Fixing one follows the usual rules: spec change first, tests first.
 

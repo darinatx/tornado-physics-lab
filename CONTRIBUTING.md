@@ -92,7 +92,7 @@ Not sure where something fits? Open an issue and ask.
 ## How the project moves
 
 Work is organized into phases ([docs/phases/ROADMAP.md](docs/phases/ROADMAP.md)). Each phase
-ends with a demo and the maintainer's sign-off, tagged `phase-N-prelim` and later
+is validated, shown to the maintainer in a demo and signed off, then merged and tagged
 `phase-N-done`. Problems found by validation are logged in [docs/backlog.md](docs/backlog.md),
 and each gets a decision there: fix, defer to a later phase, or accept as a documented
 limitation. Picking up a backlog item is a great first contribution. Comment on its issue,
