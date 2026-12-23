@@ -543,7 +543,9 @@ VEH-03 moved by 3 points on two figures, within chance for so few cars. Nothing 
 
 **Sliding houses and the cars in their garages** (2026-12-23, found while watching the above; Spec 23 v1.4, VEH-11). A house that slid off its foundation was solid only while a loose
 piece was near: it could slide over its own car, or turn solid around it and hit it at hundreds of m/s, which broke the house too. There since the vehicles came in. In 252 slides with
-a piece flying by late, 106 had such a hit; now none has, and the car goes along at the walls' speed (under 3 m/s). No measurable cost. VEH-03 after it: the table above.
+a piece flying by late, 106 had such a hit; now none has, and the car goes along at the walls' speed (under 3 m/s). VEH-03 after it: the table above.
+*Cost of the dents, the bumpers and this together:* the heavy engine takes 6.82 ms a step against 6.59 before the three, in full EF4 passes run side by side on a busy machine: 3.5% more, so
+an estimated 3.96 ms on a quiet one, where it was 3.82 (budget 4). VEH-05 itself fails on a machine this busy (10.1 ms, everything else slowed as much); slice P measures it on a quiet one.
 
 **Known limits.** Spec 23's simplifications: vehicles are boxes that dent only in how they look and don't break up; light debris breaks no car windows; no traffic; no service drops; standing poles
 and trees don't stop debris.
