@@ -881,7 +881,7 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   slab, in the step after it was handed back, and an air conditioner sliding off a slab's edge (DEB-51); a full piece pool moved a retired body on before its supports were
   noted (DEB-49, DEB-53); and a roof section leaned on the eaves of a house that then slid 2 m (DEB-49). A piece on an upper floor's edge
   was not noted either. **Cost:** the contact points are read only for bodies that lie tilted or off the floor when the full world looks for
-  some to retire, the rest only when a part fails: COST. Results change slightly. Approved.
+  some to retire, the rest only when a part fails: `bench:ab` +0% on the EF4 town pass and +7% on the detail-zone passage, where 9% more of the detailed houses' pieces are moving (the storm unfolds a little differently; the time per moving piece is within 1%). Results change slightly. Approved.
 - v3.12 (2026-12-23, Phase 13, BL-085 and BL-090): the wind a light piece feels is at most 1.5 times the field's (DEB-52). And a heavy
   piece laid to rest for good on another one goes back to the heavy world when that one leaves (DEB-53): one to three a pass
   were left up to 0.7 m over the ground. A full world also laid a slow piece to rest while it still fell, 0.3 m up (DEB-51). Those reported up to 16 m up were caught in the crowns of trees
