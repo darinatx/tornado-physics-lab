@@ -102,6 +102,7 @@ Taken in by the user on 2026-12-23. The slices above say where each goes.
 | Items | What to expect |
 |---|---|
 | BL-002, BL-052, BL-051 | most of the gain: the detail zone and the heavy-debris engine |
+| BL-089 | the mixed town's extra cost, 1.44× against 1.10×: BL-051, BL-015 and BL-019 are estimated to cover part of it, so slice A also asks whether 1.10 is the right target |
 | BL-014, BL-015, BL-018 | smaller speedups, same results |
 | BL-019 | a smaller speedup that may change the last digit, so it gets its own check |
 | BL-034, BL-039 | graphics time against a possible lag in the storm's lighting or stutter in the funnel: the user judges before and after |
@@ -113,7 +114,8 @@ BL-016 (the benchmark ran through `tsx`) appears to be fixed since Spec 18 v1.2 
 ## Stays in Phase 13
 
 Slice P there brought the heavy engine back inside its budget (VEH-05) and measured the mixed town against the
-houses-only town (BLDG-15: 1.43 against 1.10, 1.44 after the four fixes, BL-089). The cheap wins are taken; what needs restructuring comes here.
+houses-only town (BLDG-15: 1.43 against 1.10, 1.44 after the four fixes, BL-089). The cheap wins are taken; the
+user deferred the rest to this phase (2026-12-23), so BLDG-15 fails until then.
 
 ## Exit criteria
 

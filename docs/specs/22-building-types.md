@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.13) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.14) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -711,7 +711,7 @@ houses-only town (BLDG-15). What keeps it there:
   against 5.84, 1.43 times, where the limit is 1.10. The earlier figures were from shorter windows, before poles and vehicles.
   Of the 2.49 ms extra, 1.81 (73%) is the heavy-debris engine, whose cost is mostly Rapier's own contacts; the rest is spread
   thinly over the sim's step. Bringing it down needs fewer awake bodies or cheaper contacts, which is Phase 14's work
-  (BL-051). The limit stands and the test fails until then, unless the user accepts the cost. *(v1.13)* 1.44 times after Phase 13's four fixes
+  (BL-051, BL-089). The limit stands and the test fails until then: deferred to Phase 14 by the user, 2026-12-23 *(v1.14)*. *(v1.13)* 1.44 times after Phase 13's four fixes
   (8.41 against 5.83).
 
 ## Interface
@@ -914,6 +914,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.14 (2026-12-23): the user deferred BLDG-15's cost to Phase 14 (Cost). No change to the model or the limit. Approved.
 - v1.13 (2026-12-23): a mobile home that rolled away while a heavy piece slept beside it had its roof, gables and floor built again in the heavy
   engine every step, and never taken out: some 800 colliders in a second, unseen, which held debris up (BLDG-26). Since v1.7. Found when a
   wall section hung 1.9 m up in the park's test. Heavy pieces at typed buildings: full CCD only above 15 m/s (Spec 04 v3.12). Approved.

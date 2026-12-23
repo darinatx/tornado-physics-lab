@@ -180,7 +180,8 @@ preliminary gate.
       fixes, and VEH-05 since slice P, at 3.97 of 4 ms now. The approval covers the demo only)
 - [ ] BLDG-15 passes; every slice within 10% on both bench scenes and within Spec 18's budgets, or
       the cost accepted by the user. (Measured after the four fixes: BLDG-15 is 1.44 against 1.10, BL-089; over budget are the sim part in the mixed
-      town, 4.44 of 4 ms, and the detail zone. Waiting for the user: accept the cost until Phase 14, or not)
+      town, 4.44 of 4 ms, and the detail zone. The user deferred the mixed town's cost to Phase 14, 2026-12-23; the detail
+      zone, BL-002, was already there. BLDG-15's test keeps its limit and fails until then. Stays open until slice E's cost is measured)
 - [x] Profiling slice done, before/after recorded (2026-12-23)
 - [ ] `npm run verify:fast` passes; README updated; retro and simplifications note written
 - [ ] User's preliminary sign-off; tag `phase-13-prelim`; pull request into `main`
