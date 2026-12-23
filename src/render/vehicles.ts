@@ -1,11 +1,13 @@
 /**
  * Parked and thrown vehicles (Spec 23, REND-36): one shape per kind, instanced, painted per vehicle. Those
  * near the camera are drawn in full (wheels, windows, lights), the rest as a body and a cabin. Each is drawn
- * at its own pose, so a car in a garage shows once the garage is open. Reads the sim's state only.
+ * at its own pose, so a car in a garage shows once the garage is open. One that was hit (VEH-09) is drawn, near
+ * the camera, by a finer mesh that the vertex shader pushes in where the hits were. Reads the sim's state only.
  */
 import * as THREE from "three";
 import { VEHICLES } from "../config/vehicles";
 import type { VehicleKind } from "../config/vehicles";
+import { brokenWindows } from "../core/vehicles/crush";
 import { vehicleFate } from "../sim/vehicles";
 import type { VehicleFate, VehicleYard } from "../sim/vehicles";
 
@@ -25,28 +27,53 @@ const PAINT = -1;
 
 type P3 = readonly [number, number, number];
 
+/** What a triangle is, for the damaged shape: window n is n + 1 (`brokenWindows`' order), with where on it each corner is. */
+const PLAIN = 0;
+const WHEEL = -1;
+const LIGHT = -2;
+const [WINDSHIELD, REAR] = [1, 2];
+type On = readonly [tag: number, u: number, v: number];
+const WHEELS: readonly [On, On, On] = [[WHEEL, 0, 0], [WHEEL, 0, 0], [WHEEL, 0, 0]];
+const mid = <T extends readonly number[]>(a: T, b: T): T => a.map((x, k) => (x + b[k]!) / 2) as unknown as T;
+
 /** Triangles in the vehicle's frame (x to the nose, y up from the ground, z to its right). */
 class Shape {
   private readonly pos: number[] = [];
   private readonly col: number[] = [];
   private readonly paint: number[] = [];
+  private readonly on: number[] = [];
   private readonly c = new THREE.Color();
 
-  tri(a: P3, b: P3, c: P3, color: number): void {
+  /** `edge`: cut into pieces no longer than this (m); wheels stay as they are. */
+  constructor(private readonly edge = Infinity) {}
+
+  tri(a: P3, b: P3, c: P3, color: number, on: readonly [On, On, On] = [[PLAIN, 0, 0], [PLAIN, 0, 0], [PLAIN, 0, 0]]): void {
+    // (Every edge is cut in its middle, whichever triangle it is seen from: no gaps open when the shape bends.)
+    const [ab, bc, ca] = [Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), Math.hypot(b[0] - c[0], b[1] - c[1], b[2] - c[2]), Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2])];
+    const long = Math.max(ab, bc, ca);
+    if (long > this.edge && on[0][0] !== WHEEL) {
+      if (long !== ab && long === bc) return this.tri(b, c, a, color, [on[1], on[2], on[0]]);
+      if (long !== ab) return this.tri(c, a, b, color, [on[2], on[0], on[1]]);
+      const [m, o] = [mid(a, b), mid(on[0], on[1])];
+      this.tri(a, m, c, color, [on[0], o, on[2]]);
+      this.tri(m, b, c, color, [o, on[1], on[2]]);
+      return;
+    }
     this.c.setHex(color === PAINT ? 0xffffff : color);
-    for (const p of [a, b, c]) {
+    for (const [k, p] of [a, b, c].entries()) {
       this.pos.push(...p);
       this.col.push(this.c.r, this.c.g, this.c.b);
       this.paint.push(color === PAINT ? 1 : 0);
+      this.on.push(...on[k]!);
     }
   }
-  quad(a: P3, b: P3, c: P3, d: P3, color: number): void {
-    this.tri(a, b, c, color);
-    this.tri(a, c, d, color);
+  quad(a: P3, b: P3, c: P3, d: P3, color: number, tag = PLAIN): void {
+    this.tri(a, b, c, color, [[tag, 0, 0], [tag, 1, 0], [tag, 1, 1]]);
+    this.tri(a, c, d, color, [[tag, 0, 0], [tag, 1, 1], [tag, 0, 1]]);
   }
   /** A side view (x, y, half-width there; counterclockwise from +z) from side to side. `edges`: each edge's
-   *  color, from its first point; null: open. */
-  hull(outline: readonly (readonly [number, number, number])[], side: number, edges: number | readonly (number | null)[]): void {
+   *  color, from its first point; null: open. `tags`: which of them are windows. */
+  hull(outline: readonly (readonly [number, number, number])[], side: number, edges: number | readonly (number | null)[], tags: readonly number[] = []): void {
     const n = outline.length;
     const flat = outline.map(([x, y]) => new THREE.Vector2(x, y));
     for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(flat, []) as [number, number, number][]) {
@@ -59,23 +86,27 @@ class Shape {
       if (e === null) continue;
       const [x0, y0, w0] = outline[k]!;
       const [x1, y1, w1] = outline[(k + 1) % n]!;
-      this.quad([x0, y0, w0], [x0, y0, -w0], [x1, y1, -w1], [x1, y1, w1], e);
+      // (A window's quad starts at its foot.)
+      if (tags[k] && y1 < y0) this.quad([x1, y1, -w1], [x1, y1, w1], [x0, y0, w0], [x0, y0, -w0], e, tags[k]);
+      else this.quad([x0, y0, w0], [x0, y0, -w0], [x1, y1, -w1], [x1, y1, w1], e, tags[k]);
     }
   }
-  /** Both sides' pane: corners (x, y, half-width) counterclockwise from +z, just off the body. */
-  panes(corners: readonly (readonly [number, number, number])[], color: number): void {
-    const [a, b, c, d] = corners.map(([x, y, w]) => [x, y, w + 0.012] as const) as [P3, P3, P3, P3];
+  /** Both sides' pane: corners (x, y, half-width) counterclockwise from +z, just off the body (farther off one that can
+   *  bend). `right`, `left`: which windows they are. */
+  panes(corners: readonly (readonly [number, number, number])[], color: number, right = PLAIN, left = PLAIN): void {
+    const off = this.edge < Infinity ? 0.03 : 0.012;
+    const [a, b, c, d] = corners.map(([x, y, w]) => [x, y, w + off] as const) as [P3, P3, P3, P3];
     const m = ([x, y, z]: P3): P3 => [x, y, -z];
-    this.quad(a, b, c, d, color);
-    this.quad(m(d), m(c), m(b), m(a), color);
+    this.quad(a, b, c, d, color, right);
+    this.quad(m(b), m(a), m(d), m(c), color, left);
   }
-  box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: number): void {
-    this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], color);
-    this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], color);
-    this.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], color);
-    this.quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], color);
-    this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], color);
-    this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], color);
+  box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: number, tag = PLAIN): void {
+    this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], color, tag);
+    this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], color, tag);
+    this.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], color, tag);
+    this.quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], color, tag);
+    this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], color, tag);
+    this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], color, tag);
   }
   /** A wheel at x, its outer face at ±z. */
   wheels(x: number, r: number, z: number, width: number, sides = 10): void {
@@ -85,9 +116,9 @@ class Shape {
         const out: [P3, P3, P3] = [at(0, z, 0), at(k, z), at(k + 1, z)];
         const hub: [P3, P3, P3] = [at(0, z + 0.01, 0), at(k, z + 0.01, 0.58 * r), at(k + 1, z + 0.01, 0.58 * r)];
         const back: [P3, P3, P3] = [at(0, z - width, 0), at(k + 1, z - width), at(k, z - width)];
-        for (const [t, c] of [[out, TIRE], [hub, HUB], [back, TIRE]] as const) s > 0 ? this.tri(t[0], t[1], t[2], c) : this.tri(t[0], t[2], t[1], c);
+        for (const [t, c] of [[out, TIRE], [hub, HUB], [back, TIRE]] as const) this.tri(t[0], s > 0 ? t[1] : t[2], s > 0 ? t[2] : t[1], c, WHEELS);
         const [a, b, c, d] = [at(k, z), at(k, z - width), at(k + 1, z - width), at(k + 1, z)];
-        s > 0 ? this.quad(a, b, c, d, TIRE) : this.quad(d, c, b, a, TIRE);
+        s > 0 ? this.quad(a, b, c, d, TIRE, WHEEL) : this.quad(d, c, b, a, TIRE, WHEEL);
       }
     }
   }
@@ -100,6 +131,7 @@ class Shape {
     g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3));
     g.setAttribute("aPaint", new THREE.Float32BufferAttribute(this.paint, 1));
+    if (this.edge < Infinity) g.setAttribute("aOn", new THREE.Float32BufferAttribute(this.on, 3));
     g.translate(0, -height / 2, 0);
     g.computeVertexNormals();
     return g;
@@ -133,9 +165,8 @@ const CARS: Partial<Record<VehicleKind, CarLook>> = {
   pickup: { sill: 0.2, nose: 0.55, belt: 0.62, cowl: 0.22, front: 0.12, back: -0.09, foot: -0.12, tail: -0.5, deck: 0.62, roof: 0.8, wheel: 0.39, panes: [[-0.1, 0.02], [0.035, 0.16]] },
 };
 
-function car(kind: VehicleKind, k: CarLook, full: boolean): Shape {
+function car(kind: VehicleKind, k: CarLook, full: boolean, s: Shape): Shape {
   const { length: L, width: W, height: H, wheelbase, track } = VEHICLES[kind];
-  const s = new Shape();
   const w = W / 2;
   const [X, Y] = [(u: number) => u * L, (u: number) => u * H];
   const pickup = kind === "pickup";
@@ -159,17 +190,17 @@ function car(kind: VehicleKind, k: CarLook, full: boolean): Shape {
     [X(k.front), H, r],
     [X(k.back), H, r],
   ];
-  s.hull(cabin, full ? PAINT : GLASS, [null, GLASS, PAINT, GLASS]);
+  s.hull(cabin, full ? PAINT : GLASS, [null, GLASS, PAINT, GLASS], [PLAIN, WINDSHIELD, PLAIN, REAR]);
   if (!full) return s;
   const top = 0.9;
   const side = (y: number) => w * 0.97 + (r - w * 0.97) * ((y - k.belt) / (1 - k.belt));
   // How far the windshield and the rear window lean in at height y (shares).
   const lean = (y: number) => (y - k.belt) / (1 - k.belt);
-  for (const [a, b] of k.panes) {
+  for (const [n, [a, b]] of k.panes.entries()) {
     const y0 = k.belt + 0.03;
     const y1 = k.belt + (1 - k.belt) * top - 0.02;
     const clampX = (x: number, y: number) => Math.min(Math.max(x, k.foot + (k.back - k.foot) * lean(y) + 0.015), k.cowl + (k.front - k.cowl) * lean(y) - 0.015);
-    s.panes([[X(clampX(a, y0)), Y(y0), side(y0)], [X(clampX(b, y0)), Y(y0), side(y0)], [X(clampX(b, y1)), Y(y1), side(y1)], [X(clampX(a, y1)), Y(y1), side(y1)]], GLASS);
+    s.panes([[X(clampX(a, y0)), Y(y0), side(y0)], [X(clampX(b, y0)), Y(y0), side(y0)], [X(clampX(b, y1)), Y(y1), side(y1)], [X(clampX(a, y1)), Y(y1), side(y1)]], GLASS, REAR + 1 + n, REAR + 1 + k.panes.length + n);
   }
   if (pickup) {
     // The bed: walls over its dark floor, and the tailgate.
@@ -178,8 +209,8 @@ function car(kind: VehicleKind, k: CarLook, full: boolean): Shape {
   }
   // Lamps, the grille and bumpers.
   for (const z of [1, -1]) {
-    s.box(X(0.47), X(0.497), Y(k.nose - 0.12), Y(k.nose - 0.03), z * w * 0.72 - 0.16, z * w * 0.72 + 0.16, LAMP);
-    s.box(X(-0.502), X(-0.48), Y(k.deck - 0.17), Y(k.deck - 0.05), z * w * 0.76 - 0.13, z * w * 0.76 + 0.13, TAIL);
+    s.box(X(0.47), X(0.497), Y(k.nose - 0.12), Y(k.nose - 0.03), z * w * 0.72 - 0.16, z * w * 0.72 + 0.16, LAMP, LIGHT);
+    s.box(X(-0.502), X(-0.48), Y(k.deck - 0.17), Y(k.deck - 0.05), z * w * 0.76 - 0.13, z * w * 0.76 + 0.13, TAIL, LIGHT);
   }
   s.box(X(0.47), X(0.499), Y(k.sill + 0.06), Y(k.nose - 0.13), -w * 0.5, w * 0.5, BLACK);
   const rr = k.wheel;
@@ -187,9 +218,8 @@ function car(kind: VehicleKind, k: CarLook, full: boolean): Shape {
   return s;
 }
 
-function bus(full: boolean): Shape {
+function bus(full: boolean, s: Shape): Shape {
   const { length: L, width: W, height: H, wheelbase, track } = VEHICLES.bus;
-  const s = new Shape();
   const w = W / 2;
   const nose = L / 2;
   const cab = nose - 1.35;
@@ -206,25 +236,24 @@ function bus(full: boolean): Shape {
   const pitch = (cab - 0.3 + L / 2 - 0.4) / n;
   for (let i = 0; i < n; i++) {
     const x = -L / 2 + 0.4 + i * pitch;
-    s.panes([[x + 0.05, y0, w], [x + pitch - 0.05, y0, w], [x + pitch - 0.05, y1, w], [x + 0.05, y1, w]], GLASS);
+    s.panes([[x + 0.05, y0, w], [x + pitch - 0.05, y0, w], [x + pitch - 0.05, y1, w], [x + 0.05, y1, w]], GLASS, REAR + 1 + i, REAR + 1 + n + i);
   }
   for (const y of [0.95, 1.3, 1.62]) s.panes([[-L / 2, y, w], [cab, y, w], [cab, y + 0.06, w], [-L / 2, y + 0.06, w]], BLACK);
-  s.box(cab, cab + 0.02, 1.75, 2.75, -w * 0.85, w * 0.85, GLASS);
-  s.box(-L / 2 - 0.02, -L / 2, 1.75, 2.5, -w * 0.7, w * 0.7, GLASS);
+  s.box(cab, cab + 0.02, 1.75, 2.75, -w * 0.85, w * 0.85, GLASS, WINDSHIELD);
+  s.box(-L / 2 - 0.02, -L / 2, 1.75, 2.5, -w * 0.7, w * 0.7, GLASS, REAR);
   s.box(nose, nose + 0.1, 0.45, 0.7, -w * 0.85, w * 0.85, BLACK);
   s.box(nose, nose + 0.02, 0.8, 1.35, -w * 0.4, w * 0.4, BLACK);
   s.box(-L / 2 - 0.1, -L / 2, 0.45, 0.7, -w, w, BLACK);
   for (const z of [1, -1]) {
-    s.box(nose, nose + 0.03, 0.95, 1.2, z * w * 0.6 - 0.12, z * w * 0.6 + 0.12, LAMP);
-    s.box(-L / 2 - 0.03, -L / 2, 1.2, 1.4, z * w * 0.8 - 0.1, z * w * 0.8 + 0.1, TAIL);
+    s.box(nose, nose + 0.03, 0.95, 1.2, z * w * 0.6 - 0.12, z * w * 0.6 + 0.12, LAMP, LIGHT);
+    s.box(-L / 2 - 0.03, -L / 2, 1.2, 1.4, z * w * 0.8 - 0.1, z * w * 0.8 + 0.1, TAIL, LIGHT);
   }
   for (const x of [cab + 0.35, cab + 0.35 - wheelbase]) s.wheels(x, 0.5, track / 2 + 0.17, 0.3);
   return s;
 }
 
-function trailer(full: boolean): Shape {
+function trailer(full: boolean, s: Shape): Shape {
   const { length: L, width: W, height: H, track } = VEHICLES.trailer;
-  const s = new Shape();
   const w = W / 2;
   s.box(-L / 2, L / 2, 1.2, H, -w, w, PAINT);
   if (!full) {
@@ -240,16 +269,90 @@ function trailer(full: boolean): Shape {
     s.box(L / 2 - 2.9, L / 2 - 2.78, 0, 1.2, z - 0.06, z + 0.06, STEEL);
     s.box(L / 2 - 3, L / 2 - 2.68, 0, 0.06, z - 0.16, z + 0.16, STEEL);
   }
-  for (const z of [1, -1]) s.box(-L / 2 - 0.03, -L / 2, 1.22, 1.32, z * w * 0.85 - 0.1, z * w * 0.85 + 0.1, TAIL);
+  for (const z of [1, -1]) s.box(-L / 2 - 0.03, -L / 2, 1.22, 1.32, z * w * 0.85 - 0.1, z * w * 0.85 + 0.1, TAIL, LIGHT);
   s.box(-L / 2 + 0.9, -L / 2 + 3.3, 0.85, 1.2, -0.5, 0.5, UNDER);
   for (const x of [-L / 2 + 1.35, -L / 2 + 2.6]) s.wheels(x, 0.5, track / 2 + 0.2, 0.5);
   return s;
 }
 
 /** A kind's shape, in full or as seen from afar. */
-export function vehicleShape(kind: VehicleKind, full: boolean): Shape {
-  return kind === "bus" ? bus(full) : kind === "trailer" ? trailer(full) : car(kind, CARS[kind]!, full);
+export function vehicleShape(kind: VehicleKind, full: boolean, edge = Infinity): Shape {
+  const s = new Shape(edge);
+  return kind === "bus" ? bus(full, s) : kind === "trailer" ? trailer(full, s) : car(kind, CARS[kind]!, full, s);
 }
+
+/** The damaged shape's longest edge (m). */
+export const HURT_EDGE: Record<VehicleKind, number> = { sedan: 0.6, suv: 0.6, pickup: 0.6, van: 0.6, bus: 1.2, trailer: 1.8 };
+/** Numbers a damaged vehicle: how far in and where along its front, rear, left and right (4 + 4); the roof's; its
+ *  broken windows; a number of its own. */
+const HURT = 12;
+
+/** The dents (VEH-09): each side goes in most where the hits were and less away from it, what is behind it with it, creased
+ *  by how deep it is. `vHurt`: how much there, whether its window is broken, and the vehicle's own number. Every vertex by where it is, so what touches stays together. */
+const CRUSH = /* glsl */ `
+attribute vec3 aOn;
+attribute vec4 iSides;
+attribute vec4 iAlong;
+attribute vec4 iRoof;
+uniform vec3 uHalf;
+varying vec3 vOn;
+varying vec3 vHurt;
+float bump(float x, float w) { return exp(-(x * x) / (w * w)); }
+vec3 crush(vec3 p, out float much) {
+  vec3 h = uHalf;
+  const float ZONE = 1.3;
+  float front = iSides.x * clamp((p.x - h.x) / ZONE + 1.0, 0.0, 1.0) * mix(0.45, 1.0, bump(p.z - iAlong.x * 2.0 * h.z, h.z));
+  float rear = iSides.y * clamp((-p.x - h.x) / ZONE + 1.0, 0.0, 1.0) * mix(0.45, 1.0, bump(p.z - iAlong.y * 2.0 * h.z, h.z));
+  float low = mix(1.0, 0.55, clamp(p.y / h.y, 0.0, 1.0));
+  float left = iSides.z * clamp(-p.z / h.z, 0.0, 1.0) * low * bump(p.x - iAlong.z * 2.0 * h.x, 0.45 * h.x);
+  float right = iSides.w * clamp(p.z / h.z, 0.0, 1.0) * low * bump(p.x - iAlong.w * 2.0 * h.x, 0.45 * h.x);
+  float roof = iRoof.x * clamp(p.y / h.y, 0.0, 1.0) * mix(0.4, 1.0, bump(p.x - iRoof.y * 2.0 * h.x, 0.6 * h.x));
+  much = front + rear + left + right + roof;
+  vec3 d = vec3(rear - front, -roof, left - right);
+  // The hood and the trunk lid fold up as the ends go in.
+  if (p.y > 0.0) d.y += 0.9 * (front * (1.0 - front / max(iSides.x, 0.001)) + rear * (1.0 - rear / max(iSides.y, 0.001)));
+  if (aOn.x > -0.5 || aOn.x < -1.5) {
+    vec3 w = vec3(dot(p, vec3(5.1, 9.7, 7.3)), dot(p, vec3(8.9, 4.3, 6.1)), dot(p, vec3(6.7, 7.9, 4.7))) + iRoof.w * 6.28;
+    d += 0.28 * min(much, 0.35) * (sin(w) * 0.6 + sin(w.yzx * 2.3 + 1.7) * 0.4);
+  }
+  return p + d;
+}
+`;
+/** How far in all of a dented roof is (m): what the car lies lower by, upside down. (CRUSH's roof, at the end of it
+ *  farther from the hit.) */
+export function roofDown(kind: VehicleKind, dent: number, at: number): number {
+  const [from, to] = CARS[kind] ? [CARS[kind]!.back, CARS[kind]!.front] : [-0.5, 0.5];
+  const far = Math.max(Math.abs(from - at), Math.abs(to - at)) * 2;
+  return dent * (0.4 + 0.6 * Math.exp(-((far / 0.6) ** 2)));
+}
+
+/** Broken glass: a windshield stays, white with cracks; the rest is gone but for shards at its rim, and the seats show. */
+const GLASS_GONE = /* glsl */ `
+if (vOn.x > 0.5 && vHurt.y > 0.5) {
+  vec2 u = vOn.yz;
+  if (vOn.x < 1.5) {
+    // A web of cracks round where it took the hit: spokes, and rings between them.
+    vec2 d = (u - vec2(0.25 + 0.5 * vHurt.z, 0.35 + 0.3 * fract(vHurt.z * 7.3))) * vec2(1.5, 0.9);
+    float r = length(d);
+    float a = (atan(d.y, d.x) / 6.2832 + 0.5) * 17.0 + 0.25 * sin(r * 14.0 + vHurt.z * 9.0);
+    float n = fract(sin(floor(a) * 12.99 + vHurt.z * 78.2) * 43758.5);
+    float spoke = (0.5 - abs(fract(a) - 0.5)) * r * 0.37;
+    float ring = (0.5 - abs(fract(r * 9.0 + n) - 0.5)) / 9.0;
+    float crack = smoothstep(0.012, 0.002, min(spoke, ring));
+    float white = smoothstep(0.45, 0.0, r);
+    diffuseColor.rgb = mix(mix(vec3(0.07, 0.085, 0.09), vec3(0.4, 0.44, 0.45), max(white, 0.5 * n)), vec3(0.7, 0.75, 0.76), crack);
+  } else {
+    // (A few uneven teeth, most of the rim clean.)
+    vec2 off = min(u, 1.0 - u);
+    float rim = min(off.x, off.y);
+    float along = (off.x < off.y ? u.y * 4.0 + floor(u.x + 0.5) * 9.0 : u.x * 6.0 + floor(u.y + 0.5) * 17.0) + vOn.x * 1.7;
+    float one = fract(sin(floor(along) * 91.7 + vOn.x) * 437.5);
+    float jag = max(0.0, 1.0 - 2.0 * abs(fract(along) - 0.5) / (0.35 + 0.6 * one)) * step(0.4, one) * one;
+    float seat = step(u.y, 0.52) * step(abs(u.x - 0.45), 0.24);
+    diffuseColor.rgb = rim < 0.24 * jag ? vec3(0.45, 0.54, 0.53) : mix(vec3(0.006), vec3(0.09, 0.085, 0.08), seat);
+  }
+}
+`;
 
 /** Drawn in full within this of the camera (m), by the tier's shape level; looked at again once the camera
  *  has moved this far (m). */
@@ -272,10 +375,35 @@ export function createVehicleLayer(): VehicleLayer {
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aPaint;").replace("#include <color_vertex>", "vColor = color;\n#ifdef USE_INSTANCING_COLOR\nvColor.rgb *= mix(vec3(1.0), instanceColor.rgb, aPaint);\n#endif");
   };
   mat.customProgramCacheKey = () => "vehicle";
+  /** The damaged ones' (one a kind: they differ in size). */
+  const bent = (kind: VehicleKind): THREE.MeshLambertMaterial => {
+    const o = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const { length, height, width } = VEHICLES[kind];
+    const half = { value: new THREE.Vector3(length / 2, height / 2, width / 2) };
+    o.onBeforeCompile = (sh) => {
+      mat.onBeforeCompile(sh, null as unknown as THREE.WebGLRenderer);
+      sh.uniforms.uHalf = half;
+      sh.vertexShader = sh.vertexShader.replace("attribute float aPaint;", `attribute float aPaint;${CRUSH}`).replace(
+        "#include <begin_vertex>",
+        `float much;
+vec3 transformed = crush(position, much);
+vOn = aOn;
+vHurt = vec3(much, aOn.x > 0.5 ? float((uint(iRoof.z + 0.5) >> uint(aOn.x - 0.5)) & 1u) : 0.0, iRoof.w);
+if (aOn.x < -1.5 && much > 0.08) vColor.rgb = vec3(0.02);
+vColor.rgb = mix(vColor.rgb, vec3(0.16), 0.45 * aPaint * smoothstep(0.05, 0.4, much));`,
+      );
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vOn;\nvarying vec3 vHurt;").replace("#include <color_fragment>", `#include <color_fragment>${GLASS_GONE}`);
+    };
+    o.customProgramCacheKey = () => "vehicle-hurt";
+    return o;
+  };
   interface Pair {
     ids: number[];
     full: THREE.InstancedMesh;
     far: THREE.InstancedMesh;
+    /** Those with dents near the camera (made when the first is). */
+    hurt: THREE.InstancedMesh | null;
+    kind: VehicleKind;
   }
   let pairs: Pair[] = [];
   let last: VehicleYard | null = null;
@@ -285,6 +413,7 @@ export function createVehicleLayer(): VehicleLayer {
   let from: { x: number; y: number; z: number } | null = null;
   let mats = new Float32Array(0);
   let cols = new Float32Array(0);
+  let hurts = new Float32Array(0);
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const p = new THREE.Vector3();
@@ -292,12 +421,33 @@ export function createVehicleLayer(): VehicleLayer {
   const c = new THREE.Color();
 
   function clear(): void {
-    for (const k of pairs) for (const o of [k.full, k.far]) {
+    for (const k of pairs) for (const o of [k.full, k.far, k.hurt]) {
+      if (!o) continue;
       group.remove(o);
+      if (o === k.hurt) (o.material as THREE.Material).dispose();
       o.geometry.dispose();
       o.dispose();
     }
     pairs = [];
+  }
+
+  function mesh(g: THREE.BufferGeometry, material: THREE.Material, most: number): THREE.InstancedMesh {
+    const o = new THREE.InstancedMesh(g, material, most);
+    o.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    o.setColorAt(0, c.setHex(0xffffff));
+    o.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+    o.frustumCulled = false;
+    o.count = 0;
+    group.add(o);
+    return o;
+  }
+
+  /** The mesh for a kind's damaged ones. */
+  function hurtMesh(k: Pair): THREE.InstancedMesh {
+    if (k.hurt) return k.hurt;
+    const g = vehicleShape(k.kind, true, HURT_EDGE[k.kind]).geometry(VEHICLES[k.kind].height);
+    for (const name of ["iSides", "iAlong", "iRoof"]) g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(k.ids.length * 4), 4).setUsage(THREE.DynamicDrawUsage));
+    return (k.hurt = mesh(g, bent(k.kind), k.ids.length));
   }
 
   function build(yard: VehicleYard): void {
@@ -305,27 +455,25 @@ export function createVehicleLayer(): VehicleLayer {
     const kinds = new Map<VehicleKind, number[]>();
     yard.specs.forEach((s, i) => (kinds.get(s.kind) ?? kinds.set(s.kind, []).get(s.kind)!).push(i));
     for (const [kind, ids] of kinds) {
-      const mk = (full: boolean) => {
-        const o = new THREE.InstancedMesh(vehicleShape(kind, full).geometry(VEHICLES[kind].height), mat, ids.length);
-        o.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        o.setColorAt(0, c.setHex(0xffffff));
-        o.instanceColor!.setUsage(THREE.DynamicDrawUsage);
-        o.frustumCulled = false;
-        o.count = 0;
-        group.add(o);
-        return o;
-      };
-      pairs.push({ ids, full: mk(true), far: mk(false) });
+      const mk = (full: boolean) => mesh(vehicleShape(kind, full).geometry(VEHICLES[kind].height), mat, ids.length);
+      pairs.push({ ids, kind, full: mk(true), far: mk(false), hurt: null });
     }
     mats = new Float32Array(yard.specs.length * 16);
     cols = new Float32Array(yard.specs.length * 3);
+    hurts = new Float32Array(yard.specs.length * HURT);
   }
 
   function pose(yard: VehicleYard, i: number, damageColors: boolean): void {
     const s = yard.states[i]!;
-    m.compose(p.set(...s.pos), q.set(...s.q), one).toArray(mats, i * 16);
+    p.set(...s.pos);
+    // (Over on a crushed roof it lies that much lower: the sim's box keeps its height.)
+    if (s.dents[4]! > 0) p.y -= Math.max(0, 2 * (s.q[0] * s.q[0] + s.q[2] * s.q[2]) - 1) * roofDown(yard.specs[i]!.kind, s.dents[4]!, s.dentAt[4]!);
+    m.compose(p, q.set(...s.q), one).toArray(mats, i * 16);
     const fate = damageColors ? vehicleFate(s) : "parked";
     c.setHex(fate === "parked" ? yard.specs[i]!.color : FATE_COLORS[fate]).toArray(cols, i * 3);
+    if (!s.dents.some((d) => d > 0)) return;
+    const v = yard.specs[i]!;
+    hurts.set([...s.dents.slice(0, 4), ...s.dentAt.slice(0, 4), s.dents[4], s.dentAt[4], brokenWindows(v.kind, v.id, s.dents, s.dentAt), (v.id * 0.618034) % 1], i * HURT);
   }
 
   return {
@@ -334,7 +482,7 @@ export function createVehicleLayer(): VehicleLayer {
       level = Math.max(0, Math.min(NEAR.length - 1, l));
       from = null;
     },
-    triangles: () => pairs.reduce((n, k) => n + (k.full.count * k.full.geometry.attributes.position!.count + k.far.count * k.far.geometry.attributes.position!.count) / 3, 0),
+    triangles: () => pairs.reduce((n, k) => [k.full, k.far, k.hurt].reduce((m, o) => m + (o ? (o.count * o.geometry.attributes.position!.count) / 3 : 0), n), 0),
     sync(yard, camera, damageColors) {
       if (!yard) {
         if (last) clear();
@@ -356,18 +504,26 @@ export function createVehicleLayer(): VehicleLayer {
       const near = NEAR[level]! ** 2;
       const at = from!;
       for (const k of pairs) {
-        let a = 0;
-        let b = 0;
-        const [A, B] = [k.full.instanceMatrix.array as Float32Array, k.far.instanceMatrix.array as Float32Array];
-        const [Ac, Bc] = [k.full.instanceColor!.array as Float32Array, k.far.instanceColor!.array as Float32Array];
+        let [a, b, h] = [0, 0, 0];
         for (const i of k.ids) {
           const o = i * 16;
           const close = (mats[o + 12]! - at.x) ** 2 + (mats[o + 13]! - at.y) ** 2 + (mats[o + 14]! - at.z) ** 2 < near;
-          const [M, C, n] = close ? [A, Ac, a++] : [B, Bc, b++];
-          for (let j = 0; j < 16; j++) M[n * 16 + j] = mats[o + j]!;
-          for (let j = 0; j < 3; j++) C[n * 3 + j] = cols[i * 3 + j]!;
+          const dented = close && yard.states[i]!.dents.some((d) => d > 0);
+          const to = dented ? hurtMesh(k) : close ? k.full : k.far;
+          const n = dented ? h++ : close ? a++ : b++;
+          (to.instanceMatrix.array as Float32Array).set(mats.subarray(o, o + 16), n * 16);
+          (to.instanceColor!.array as Float32Array).set(cols.subarray(i * 3, i * 3 + 3), n * 3);
+          if (dented) for (const [j, name] of ["iSides", "iAlong", "iRoof"].entries()) (to.geometry.attributes[name]!.array as Float32Array).set(hurts.subarray(i * HURT + j * 4, i * HURT + j * 4 + 4), n * 4);
         }
-        for (const [mesh, n] of [[k.full, a], [k.far, b]] as const) {
+        if (k.hurt)
+          for (const name of ["iSides", "iAlong", "iRoof"]) {
+            const attr = k.hurt.geometry.attributes[name] as THREE.InstancedBufferAttribute;
+            attr.clearUpdateRanges();
+            attr.addUpdateRange(0, h * 4);
+            attr.needsUpdate = h > 0;
+          }
+        for (const [mesh, n] of [[k.full, a], [k.far, b], [k.hurt, h]] as const) {
+          if (!mesh) continue;
           mesh.count = n;
           for (const [attr, size] of [[mesh.instanceMatrix, 16], [mesh.instanceColor!, 3]] as const) {
             attr.clearUpdateRanges();

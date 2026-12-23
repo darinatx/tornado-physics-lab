@@ -1,6 +1,6 @@
 # Spec 23 — Power Poles and Vehicles
 
-Status: Approved (v1.1) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
+Status: Approved (v1.2) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
 sourced and chosen by Claude (CLAUDE.md rule 1).
 
 ## Purpose
@@ -186,11 +186,28 @@ through.) It is drawn where it stands all along.
 VEH-03 holds the sim's town to the first set. (The draft's figure from Haan et al. 2017 couldn't be
 checked and is left out.)
 
-**Where the sim stands (2026-12-22).** Beside EF1–EF2 houses 22% moved and 1% tipped; beside EF3–EF4 houses
-72% and 18%. So VEH-03 **fails on one figure of four**: too many cars move beside the worst houses, by the
+**Where the sim stands (2026-12-23).** Beside EF1–EF2 houses 21% moved and 1% tipped; beside EF3–EF4 houses
+71% and 15%. So VEH-03 **fails on one figure of four**: too many cars move beside the worst houses, by the
 second survey too. About two in three of those were set off by debris, wall
 panels above all, which stay whole here (BL-083). Seeds 3 and 4
 were used to choose the friction and its spread, seeds 1 and 2 for the check.
+
+### Dents and broken windows
+
+What a survey photo shows first, asked for by the user (2026-12-22): seen, not felt. The physics has the hits; the
+damage they leave changes how a vehicle looks, not how it moves.
+
+- **A hit** is a contact in the heavy world that a vehicle takes on a side or its roof: with a building, another vehicle, a
+  piece, a tree or the ground. Its impulse J over its first steps (the largest step's: see decision 12) and the two bodies' reduced mass
+  μ give the closing speed J/μ and the energy J²/2μ it takes up. Under 2.2 m/s (5 mph) nothing stays bent.
+- **How deep:** a side pushed in by C has taken A·C + B·C²/2 per meter of width, A 55.6 kN/m and B 386.6 kN/m² (NHTSA's CRASH3
+  model, a compact car's front; used for all four sides, as no sourced figure for the others was found). The width is the other body's,
+  at most the side's. A roof holds 3 times the vehicle's weight at 127 mm (FMVSS 216a), taken as a spring.
+  Hits add up by their energy, to at most 0.6 m (0.4 m on a side, 0.45 m on the roof), about as far as the drawn shape can go.
+- **Windows** on a side break once it is in by 3 to 12 cm, each at its own depth and those nearest the hit first; the windshield and the
+  rear window, behind a hood and a trunk, at three times that. A roof that comes down breaks any of them (*estimates*). Side and rear windows are tempered: they fall out and leave a dark opening with a few shards at its
+  rim. A windshield is laminated: it stays, white with cracks.
+- Light debris (Spec 04's point model) flies past vehicles without touching them, so windows it would break stay whole.
 
 ## Cost
 
@@ -207,6 +224,8 @@ What stands costs next to nothing; what moves costs what Spec 04's heavy bodies 
 - **Few are bodies.** Creeping isn't one, and a vehicle that has stopped is parked again after 0.04 s
   on its wheels, 0.15 s on its side or roof; a parked one that was nudged sleeps again once it is still.
   Parked neighbors are solid only in the way of something, at its height, and sleep, which Rapier skips.
+- **Dents:** read from contact events the engine already gets, nine numbers a vehicle. Only damaged vehicles near the
+  camera use the finer mesh that can bend (1,100 to 2,400 triangles); whole ones cost what they did.
 - **Drawing:** instanced meshes, one per type, about 150 triangles a car; poles and wires two meshes.
 
 **Where it stands (2026-12-23):** in Spec 18's EF4 pass over the mixed town the heavy engine takes 3.82 ms against its
@@ -217,6 +236,8 @@ notes have the figures.
 ## Interface
 
 - `src/config/poles.ts`, `src/config/vehicles.ts`: the numbers above with units and sources.
+- `src/core/vehicles/crush.ts`: how deep a hit goes and which windows it breaks. `HeavyResult.dents`: the
+  engine's hits on vehicles, applied to `World.vehicles` as they arrive.
 - `src/core/poles/load.ts`: a pole's strength, its load in a wind, its DOD. `src/core/vehicles/aero.ts`:
   a vehicle's wind force and wheel loads, and whether it holds.
 - `src/sim/poles.ts`: `polesOf(plan…)`, `PoleStand` (`World.poles`). `src/sim/vehicles.ts`:
@@ -252,12 +273,17 @@ notes have the figures.
 - **VEH-06**: A car in a garage doesn't move while the garage's door, walls and roof hold.
 - **VEH-07**: Nothing hangs where a vehicle was: what sleeps on or against one, or was retired there, falls
   when the vehicle leaves; what is clear of it stays.
+- **VEH-08** *(v1.2)*: A hit dents the side it landed on, deeper with more energy, by the crush law above; a touch under
+  5 mph, a hit from below and wind alone leave none. A parked vehicle that was hit keeps its dent. No hit
+  changes any body's motion.
+- **VEH-09** *(v1.2)*: Damaged vehicles near the camera are drawn with their dents where they were hit and their broken windows; whole ones
+  as before. The inspector's card says which sides are pushed in and how many windows are broken.
 
 ## Simplifications / out of scope
 
 - Parked vehicles only, no traffic and no people.
-- Vehicles are boxes: no suspension, crushing, broken windows or breaking up. Light debris (under
-  40 kg) doesn't meet them.
+- Vehicles are boxes: no suspension, no breaking up, and dents and broken windows only in how they look
+  (v1.2). Light debris (under 40 kg) doesn't meet them.
 - No steel poles, lattice towers, transformers, substations, service drops or power outage.
 - Wires don't stop or cut debris. When they part, the sudden pull along the line is left out (a
   conductor slips through its ties), and a line's end poles are taken as guyed.
@@ -288,8 +314,17 @@ notes have the figures.
 10. **Not tuned to pass.** More friction or spread would have moved VEH-03's figures without a source for
     either, so the values stay and the miss is recorded.
 
+11. **Dents by energy (v1.2).** A crash model's crush law on the hits the engine already has, instead of random damage: a car that was
+    only turned by the wind stays whole, and the side that met the wall is the one pushed in. The physics' box stays a box:
+    crushing it would cost contact work and change little of where it ends up.
+12. **One hit, one momentum (v1.2).** A vehicle's arrival takes the solver one to three steps, and each step's reported impulse holds the
+    last one's again. v1.1 added them up: over 90 crashes into a house, 1.8 times the momentum the vehicle lost, up to 3. The largest step's is
+    within 4% on average, and is what a building and the dent now get.
+
 ## Changelog
 
+- v1.2 (2026-12-23): dents and broken windows (VEH-08, VEH-09, decision 11), at the user's request. A vehicle's hit on a building is no
+  longer counted twice over (decision 12). Approved.
 - v1.1 (2026-12-22): as built. Tires on wet pavement and on lawns, and their spread; creeping; parked
   again at once; a full heavy world doesn't stop vehicles; the garage's way out; how a piece pushes the
   wires; DOD 1–3's capacities; UTIL-03 says which wind; the park's lane; VEH-05 is a validation check;

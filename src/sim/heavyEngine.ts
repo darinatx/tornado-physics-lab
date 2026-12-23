@@ -71,6 +71,8 @@ export const HEAVY_STRIDE = 12;
 /** Floats per vehicle in `vehicles`: index, x, y, z, qx, qy, qz, qw, on its way (1) or at rest (0), and, the
  *  step it sets off in, the wind on it (mph; 0: something hit it), else −1. */
 export const VEHICLE_POSE = 10;
+/** Floats per hit in `dents`: vehicle, side, energy (J), width (m), where along the side. */
+export const VEHICLE_DENT = 5;
 
 export interface HeavyResult {
   n: number;
@@ -78,6 +80,8 @@ export interface HeavyResult {
   vehicles?: Float32Array;
   /** Pieces whose pose or state changed this step, HEAVY_STRIDE floats each. */
   poses: Float32Array;
+  /** Hits on vehicles that leave a dent (Spec 23 v1.2), VEHICLE_DENT floats each. */
+  dents?: Float32Array;
   hits: TownHit[];
   /** Pieces (keys) that spilled their goods this step (Spec 14 v1.4), in order. */
   spills: number[];
@@ -167,10 +171,11 @@ export class HeavyEngine {
       }
     }
     const vehicles = this.debris.parked ? this.vehicles() : null;
+    const dents = this.debris.dents.length ? new Float32Array(this.debris.dents.splice(0)) : null;
     const hits = this.debris.hits.splice(0);
     const spills = this.debris.spills.splice(0).map((p) => p.id);
     const torn = this.debris.torn.splice(0).map((p) => p.id);
-    return { n: msg.n, poses: new Float32Array(out), ...(vehicles && { vehicles }), hits, spills, torn, ms: performance.now() - t0 };
+    return { n: msg.n, poses: new Float32Array(out), ...(vehicles && { vehicles }), ...(dents && { dents }), hits, spills, torn, ms: performance.now() - t0 };
   }
 
   /** This step's vehicles, or null when none did anything. */

@@ -44,7 +44,7 @@ import { DetailStandIns } from "./detailStandIns";
 import type { HeavyDebris } from "./heavyDebris";
 import { createLocalHeavy, LagBlocks, lagFloors, LagShifts, LagSweeps } from "./heavyBackend";
 import type { HeavyBackend } from "./heavyBackend";
-import { HEAVY_STATE, HEAVY_STRIDE, VEHICLE_POSE } from "./heavyEngine";
+import { HEAVY_STATE, HEAVY_STRIDE, VEHICLE_DENT, VEHICLE_POSE } from "./heavyEngine";
 import { shedTreeDebris } from "./treeDebris";
 import type { TreeRoute } from "./treeDebris";
 import type { HeavyResult, HeavyTake } from "./heavyEngine";
@@ -410,6 +410,7 @@ export function createSim(
           world.vehicles.move(V[o]!, [V[o + 1]!, V[o + 2]!, V[o + 3]!], [V[o + 4]!, V[o + 5]!, V[o + 6]!, V[o + 7]!], V[o + 8]! > 0);
           debris.vehicleMoved(V[o]!, to, curr.time);
         }
+      if (r.dents && world.vehicles) for (let o = 0; o < r.dents.length; o += VEHICLE_DENT) world.vehicles.dent(r.dents[o]!, r.dents[o + 1]!, r.dents[o + 2]!, r.dents[o + 3]!, r.dents[o + 4]!);
       // Storage pieces that spilled their goods (Spec 14 v1.4): the fines, here.
       for (const p of spilled) if (p?.goods) debris.spill(p, curr.time);
       // Its hits on houses, in a fixed order.

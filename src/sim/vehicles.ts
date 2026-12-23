@@ -16,6 +16,7 @@ import { LOCAL_NORMALS } from "../core/damage/layout";
 import { normal } from "../core/trees/tree";
 import { rooms } from "../core/structure/contents";
 import { curbDistance, onDrive, STALL_PITCH } from "../core/terrain/paving";
+import { pushedIn } from "../core/vehicles/crush";
 import type { Paving } from "../core/terrain/paving";
 import { CITY } from "./city";
 import { blockRect, mixedTownPlan } from "./mixedTown";
@@ -282,10 +283,14 @@ export interface VehicleState {
   /** When it first moved (s; Infinity: hasn't) and the wind on it then (mph; 0: something hit it). */
   time: number;
   mph: number;
+  /** How far in each of its `SIDES` is (m), and where along it the hits were (shares of its length from its
+   *  middle, by how deep each went); Spec 23 v1.2. */
+  dents: [number, number, number, number, number];
+  dentAt: [number, number, number, number, number];
 }
 
-/** Floats per vehicle in a drain: position, orientation, moving, moved, rise, tipped, time, wind. */
-export const VEHICLE_STRIDE = 13;
+/** Floats per vehicle in a drain: position, orientation, moving, moved, rise, tipped, time, wind, dents and where. */
+export const VEHICLE_STRIDE = 23;
 
 /** Where a vehicle's middle stands when parked (m above ground). */
 export const parkedY = (s: Pick<VehicleSpec, "kind" | "y">): number => s.y + VEHICLES[s.kind].height / 2;
@@ -319,7 +324,7 @@ export class VehicleYard implements ParkedTown {
     readonly specs: readonly VehicleSpec[],
     readonly paving: Paving | null = null,
   ) {
-    this.states = specs.map((s) => ({ pos: [s.x, parkedY(s), s.z], q: vehicleQ(s.yaw), moving: false, moved: 0, rise: 0, tipped: false, time: Infinity, mph: 0 }));
+    this.states = specs.map((s) => ({ pos: [s.x, parkedY(s), s.z], q: vehicleQ(s.yaw), moving: false, moved: 0, rise: 0, tipped: false, time: Infinity, mph: 0, dents: [0, 0, 0, 0, 0], dentAt: [0, 0, 0, 0, 0] }));
   }
 
   /** A vehicle that began to move at `time`, in a wind of `mph` (0: hit). */
@@ -342,6 +347,17 @@ export class VehicleYard implements ParkedTown {
     st.moved = Math.max(st.moved, Math.hypot(pos[0] - s.x, pos[2] - s.z));
     st.rise = Math.max(st.rise, pos[1] - parkedY(s));
     if (1 - 2 * (q[0] * q[0] + q[2] * q[2]) < VEHICLE_MOTION.tippedUp) st.tipped = true;
+    this.touch(i);
+  }
+
+  /** A hit pushed in one of its `SIDES`: the energy it took up (J), over what width (m), where along it. */
+  dent(i: number, side: number, energy: number, width: number, at: number): void {
+    const st = this.states[i]!;
+    const was = st.dents[side]!;
+    const now = pushedIn(this.specs[i]!.kind, side, was, energy, width);
+    if (!(now > was)) return;
+    st.dentAt[side] = (st.dentAt[side]! * was + at * (now - was)) / now;
+    st.dents[side] = now;
     this.touch(i);
   }
 
@@ -381,7 +397,7 @@ export class VehicleYard implements ParkedTown {
     const data = new Float32Array(idx.length * VEHICLE_STRIDE);
     idx.forEach((i, k) => {
       const s = this.states[i]!;
-      data.set([...s.pos, ...s.q, s.moving ? 1 : 0, s.moved, s.rise, s.tipped ? 1 : 0, s.time, s.mph], k * VEHICLE_STRIDE);
+      data.set([...s.pos, ...s.q, s.moving ? 1 : 0, s.moved, s.rise, s.tipped ? 1 : 0, s.time, s.mph, ...s.dents, ...s.dentAt], k * VEHICLE_STRIDE);
     });
     this.touched.clear();
     return { idx, data };
@@ -399,6 +415,10 @@ export class VehicleYard implements ParkedTown {
       s.tipped = d[10]! > 0;
       s.time = d[11]!;
       s.mph = d[12]!;
+      for (let j = 0; j < 5; j++) {
+        s.dents[j] = d[13 + j]!;
+        s.dentAt[j] = d[18 + j]!;
+      }
       this.view.add(i);
     });
     if (idx.length) this.version++;

@@ -28,7 +28,7 @@ function handle(m: ToHeavyWorker & { epoch: number }): void {
   if (!engine) return;
   try {
     const result = engine.step(m.step);
-    post({ type: "result", result, epoch: m.epoch }, [result.poses.buffer, ...(result.vehicles ? [result.vehicles.buffer] : [])]);
+    post({ type: "result", result, epoch: m.epoch }, [result.poses.buffer, ...(result.vehicles ? [result.vehicles.buffer] : []), ...(result.dents ? [result.dents.buffer] : [])]);
   } catch (e) {
     post({ type: "error", message: (e as Error).message });
   }

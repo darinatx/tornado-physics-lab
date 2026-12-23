@@ -36,9 +36,10 @@ import { tableAt } from "../core/terrain/roughness";
 import { bodyMass as treeBodyMass, bodyPlates as treePlates, crownHull, crownVolume, stemBox, stemProbes } from "../core/trees/debris";
 import type { TreeBody } from "../core/trees/debris";
 import { buildTreeBody, qrotV } from "./treeBody";
-import { VEHICLE_MOTION } from "../config/vehicles";
+import { VEHICLE_DAMAGE, VEHICLE_MOTION } from "../config/vehicles";
 import type { VehicleDef } from "../config/vehicles";
 import { vehicleHolds } from "../core/vehicles/aero";
+import { ROOF, sideHit } from "../core/vehicles/crush";
 import { buildVehicleBody, ParkedVehicles, platesOf, vehicleAero } from "./vehicleBodies";
 import type { ParkedTown } from "./vehicles";
 
@@ -137,7 +138,7 @@ interface Heavy {
   /** A vehicle (Spec 23): its index and what it is. */
   vehicle?: { i: number; d: VehicleDef; grip: number; soft: boolean; holds: boolean; wheels: boolean };
   /** Its hits on buildings under way: since when, last touching when, and whether it was reported. */
-  landing?: { since: number; last: number; sent: boolean; hit: TownHit }[];
+  landing?: { since: number; last: number; now: number; sent: boolean; hit: TownHit }[];
   /** Its collider's friction now. */
   mu?: number;
   /** Rapier's look-ahead for it now (m; as built: HEAVY.softCcd). */
@@ -169,6 +170,23 @@ export const enginePiece = (o: Piece): Piece => ({
   maxWindMet: o.maxWindMet, liftOn: o.liftOn, liftRoll: o.liftRoll, gust: o.gust, rigid: o.rigid, angVel: o.angVel, goods: o.goods,
   tree: o.tree, contact: undefined, grounded: undefined, settleNow: undefined, hidden: undefined, swept: undefined,
 });
+
+/** A hit on a vehicle: what pushed on which side, its impulse (N·s; and this step's), the two bodies' reduced mass (kg), the
+ *  share of the energy that is this vehicle's, how wide it is and where along the side. */
+interface Knock {
+  i: number;
+  side: number;
+  who: string;
+  J: number;
+  now: number;
+  since: number;
+  last: number;
+  sent: boolean;
+  mu: number;
+  share: number;
+  width: number;
+  at: number;
+}
 
 /** A vector's length, where it is only compared (Math.hypot guards against overflow, at several times the cost). */
 const norm = (x: number, y: number, z: number): number => Math.sqrt(x * x + y * y + z * z);
@@ -241,6 +259,12 @@ export class HeavyDebris implements HeavySink {
   /** The parked vehicles (Spec 23), and what moved this step: index, the wind on it (mph; 0: it was hit). */
   readonly parked: ParkedVehicles | null;
   readonly started: { i: number; mph: number }[] = [];
+  /** Hits on vehicles that leave a dent since the last step's call (Spec 23 v1.2), five numbers each: vehicle, side,
+   *  energy (J), width (m), where along the side (shares of its length). */
+  readonly dents: number[] = [];
+  /** Vehicles' hits under way, and the parked ones that are solid, by collider. */
+  private knocks: Knock[] = [];
+  private readonly solidOf = new Map<number, number>();
   private readonly paving: Paving | null;
   private vehicleSteps = 0;
   /** Wall time (ms) by phase, for profiling. */
@@ -384,6 +408,7 @@ export class HeavyDebris implements HeavySink {
     for (const b of this.sliding) P.near(b.x + (b.shift?.x ?? 0), b.z + (b.shift?.z ?? 0), 0, 0, Math.hypot(b.width, b.depth) / 2 + nearM, 0, awake);
     for (const [i, b] of P.standBy)
       if (n > b.until) {
+        this.solidOf.delete(b.collider.handle);
         this.world.removeRigidBody(b.body);
         P.standBy.delete(i);
       }
@@ -401,6 +426,7 @@ export class HeavyDebris implements HeavySink {
     const { body, collider } = buildVehicleBody(this.world, P.defs[i]!, P.pos[i]!, P.q[i]!);
     body.sleep();
     P.standBy.set(i, { body, collider, until });
+    this.solidOf.set(collider.handle, i);
   }
 
   /** Does a vehicle that is a body stand (or lie) by itself in this wind, as a parked one would? */
@@ -450,6 +476,7 @@ export class HeavyDebris implements HeavySink {
     const d = P.defs[i]!;
     const by = P.standBy.get(i);
     P.standBy.delete(i);
+    if (by) this.solidOf.delete(by.collider.handle);
     const { body, collider } = by ?? buildVehicleBody(this.world, d, P.pos[i]!, P.q[i]!);
     body.wakeUp();
     // (One that was hit has its speed from that.)
@@ -1538,6 +1565,7 @@ export class HeavyDebris implements HeavySink {
   private drainHits(): void {
     const dt = this.world.timestep;
     this.events.drainContactForceEvents((e) => {
+      if (this.parked) this.knock(e);
       for (const [mine, other] of [[e.collider1(), e.collider2()], [e.collider2(), e.collider1()]] as const) {
         const h = this.byCollider.get(mine);
         if (!h) continue;
@@ -1549,16 +1577,21 @@ export class HeavyDebris implements HeavySink {
         if (!col) continue;
         // Held against it (Spec 10 v0.18): only the arrival is an impact.
         if (h.vehicle) {
-          // (The solver spreads an arrival over two or three steps: a vehicle's hit is their sum.)
+          // (The solver spreads an arrival over two or three steps, and each step's impulse holds the last one's
+          // again: a vehicle's hit is the largest step's, over all that surface's colliders.)
           const on = (h.landing ??= []).find((l) => l.hit.house === house && l.hit.plane === plane);
+          const vn = (e.totalForceMagnitude() * dt) / h.mass;
           if (on) {
-            if (this.time - on.since < 2.5 * dt) on.hit.vn += (e.totalForceMagnitude() * dt) / h.mass;
+            if (this.time - on.since < 2.5 * dt) {
+              on.now = on.last === this.time ? on.now + vn : vn;
+              on.hit.vn = Math.max(on.hit.vn, on.now);
+            }
             on.last = this.time;
             continue;
           }
           const t = h.body.translation();
           const d = [...h.dims].sort((a, b) => b - a) as [number, number, number];
-          h.landing.push({ since: this.time, last: this.time, sent: false, hit: { house, plane, point: { x: t.x, y: t.y, z: t.z }, mass: h.mass, vn: (e.totalForceMagnitude() * dt) / h.mass, dims: d, family: "compact", label: h.p.def.label } });
+          h.landing.push({ since: this.time, last: this.time, now: vn, sent: false, hit: { house, plane, point: { x: t.x, y: t.y, z: t.z }, mass: h.mass, vn, dims: d, family: "compact", label: h.p.def.label } });
           continue;
         }
         if (h.touch) {
@@ -1590,6 +1623,81 @@ export class HeavyDebris implements HeavySink {
         }
       h.landing = h.landing.filter((l) => !l.sent || this.time - l.last <= IMPACT.episodeGap + 1e-9);
     }
+    if (this.knocks.length) this.dentAll();
+  }
+
+  /** A contact that pushes on a vehicle (Spec 23 v1.2 §Dents): what it adds to the hit on that side by that
+   *  building, body or the ground. */
+  private knock(e: RAPIER.TempContactForceEvent): void {
+    const pair = [e.collider1(), e.collider2()] as const;
+    for (const k of [0, 1] as const) {
+      const mine = pair[k];
+      const h = this.byCollider.get(mine);
+      const i = h ? h.vehicle?.i : this.solidOf.get(mine);
+      if (i === undefined) continue;
+      const other = pair[1 - k]!;
+      const body = h?.body ?? this.parked!.standBy.get(i)!.body;
+      const r = body.rotation();
+      const inv: [number, number, number, number] = [-r.x, -r.y, -r.z, r.w];
+      // (Rapier's force is the one on the second collider.)
+      const f = e.totalForce();
+      const side = sideHit(qrot(inv, k ? f : { x: -f.x, y: -f.y, z: -f.z }));
+      if (side < 0) continue;
+      const o = this.byCollider.get(other);
+      const by = this.solidOf.get(other) ?? o?.vehicle?.i;
+      const house = this.houseOf.get(other);
+      const who = by !== undefined ? `v${by}` : o ? `b${o.k}` : house !== undefined ? `h${house}` : "g";
+      const J = e.totalForceMagnitude() * this.world.timestep;
+      const on = this.knocks.find((n) => n.i === i && n.side === side && n.who === who);
+      if (on) {
+        // (As a vehicle's hit on a building: the largest step's.)
+        if (this.time - on.since < 2.5 * this.world.timestep) {
+          on.now = on.last === this.time ? on.now + J : J;
+          on.J = Math.max(on.J, on.now);
+        }
+        on.last = this.time;
+        continue;
+      }
+      const d = this.parked!.defs[i]!;
+      const long = side < 2 ? d.width : d.length;
+      const t = body.translation();
+      // Where along the side, and how wide the other is there.
+      const axis = side < 2 ? 2 : 0;
+      const along = (p: Vec3): number => {
+        const l = qrot(inv, { x: p.x - t.x, y: p.y - t.y, z: p.z - t.z });
+        return axis ? l.z : l.x;
+      };
+      let [sum, n] = [0, 0];
+      this.world.contactPair(body.collider(0), this.world.getCollider(other), (m) => {
+        for (let c = 0; c < m.numSolverContacts(); c++) {
+          sum += along(m.solverContactPoint(c));
+          n++;
+        }
+      });
+      let width = long;
+      const mass = o?.mass ?? (by !== undefined ? this.parked!.defs[by]!.mass : Infinity);
+      if (o?.p.tree) width = o.p.tree.stemDia;
+      else if (o) {
+        const q = o.body.rotation();
+        width = 0;
+        for (const [j, l] of o.dims.entries()) {
+          const a = qrot(inv, qrot([q.x, q.y, q.z, q.w], { x: +(j === 0), y: +(j === 1), z: +(j === 2) }));
+          width += Math.abs(axis ? a.z : a.x) * l;
+        }
+      }
+      const { mass: m } = d;
+      this.knocks.push({ i, side, who, J, now: J, since: this.time, last: this.time, sent: false, mu: mass < Infinity ? (m * mass) / (m + mass) : m, share: by !== undefined ? 0.5 : 1, width: Math.min(long, Math.max(VEHICLE_DAMAGE.narrow, width)), at: n ? Math.max(-0.5, Math.min(0.5, sum / n / long)) : 0 });
+    }
+  }
+
+  /** Vehicles' hits that are over: those hard enough leave a dent. */
+  private dentAll(): void {
+    for (const n of this.knocks) {
+      if (n.sent || this.time - n.since < 2.5 * this.world.timestep) continue;
+      n.sent = true;
+      if (n.J / n.mu >= VEHICLE_DAMAGE.least) this.dents.push(n.i, n.side, (n.share * n.J * n.J) / (2 * n.mu), n.width, n.at);
+    }
+    this.knocks = this.knocks.filter((n) => !n.sent || this.time - n.last <= IMPACT.episodeGap + 1e-9);
   }
 
   /** Tree bodies: every house surface each is in contact with now continues its episode. */

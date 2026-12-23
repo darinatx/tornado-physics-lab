@@ -107,6 +107,32 @@ export const VEHICLE_MOTION = {
   engineFrom: 15,
 } as const;
 
+/** What a hit leaves on a vehicle (Spec 23 v1.2 §Dents): how it looks, not how it moves. */
+export const VEHICLE_DAMAGE = {
+  /** Under this closing speed nothing stays bent (m/s; 5 mph, the bumper standards' and CRASH3's no-damage speed). */
+  least: 2.2,
+  /** A side in by C (m) has taken A·C + B·C²/2 per meter of width (N/m, N/m²; NHTSA CRASH3, a compact car's front). */
+  a: 55_600,
+  b: 386_600,
+  /** The roof holds `roofLoad` times the vehicle's weight when it is in by `roofAt` m (FMVSS 216a). */
+  roofLoad: 3,
+  roofAt: 0.127,
+  /** Nothing presses on less of a side than this (m; estimate). */
+  narrow: 0.3,
+  /** The deepest dent: front and rear, left and right, roof (m; as far as the drawn shape can go). */
+  most: [0.6, 0.6, 0.4, 0.4, 0.45],
+  /** A window breaks once its side is in by this (m, each its own between the two), this much more for each share of the
+   *  side's length between it and the hit; and once the roof is in by `roofGlass` times its own (estimates). */
+  glass: [0.03, 0.12],
+  /** The windshield and the rear window stand behind a hood and a trunk: this many times that (estimate). */
+  ends: 3,
+  away: 0.2,
+  roofGlass: 1.2,
+} as const;
+
+/** Windows: a windshield, a rear window, and this many on each side. */
+export const VEHICLE_WINDOWS: Record<VehicleKind, readonly [front: number, rear: number, side: number]> = { sedan: [1, 1, 2], suv: [1, 1, 3], pickup: [1, 1, 2], van: [1, 1, 3], bus: [1, 1, 11], trailer: [0, 0, 0] };
+
 /** Where they are parked (Spec 23 §Placement): shares of places taken, estimates between published counts. */
 export const VEHICLE_PLACES = {
   garage: 0.35,

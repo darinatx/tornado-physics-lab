@@ -2,6 +2,7 @@
 import { VEHICLES } from "../config/vehicles";
 import { indicatorName } from "../core/blocks/rating";
 import { poleEstimate } from "../core/poles/rating";
+import { brokenWindows, SIDES, windowCount } from "../core/vehicles/crush";
 import { POLE_DOD_COLORS } from "../render/poles";
 import { FATE_COLORS } from "../render/vehicles";
 import type { PoleStand } from "../sim/poles";
@@ -48,5 +49,9 @@ export function vehicleCard(yard: VehicleYard, i: number): string {
     lines.push(row("First moved", `at ${Math.round(s.time)} s, ${s.mph > 0 ? `in ${Math.round(s.mph)} mph on it` : "when something hit it"}`));
     lines.push(row("Went", `${s.moved < 10 ? s.moved.toFixed(1) : Math.round(s.moved)} m from its place${s.rise > 0.5 ? `, up to ${s.rise.toFixed(1)} m off the ground` : ""}`));
   }
+  const dents = s.dents.flatMap((d, k) => (d >= 0.01 ? [`${SIDES[k]} ${Math.round(d * 100)} cm`] : []));
+  if (dents.length) lines.push(row("Pushed in", dents.join(", ")));
+  const broken = brokenWindows(v.kind, v.id, s.dents, s.dentAt).toString(2).replace(/0/g, "").length;
+  if (broken) lines.push(row("Windows broken", `${broken} of ${windowCount(v.kind)}`));
   return lines.join("");
 }

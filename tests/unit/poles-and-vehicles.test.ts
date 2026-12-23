@@ -5,7 +5,7 @@ import type { PoleSpec } from "../../src/core/poles/load";
 import { PoleStand } from "../../src/sim/poles";
 import * as THREE from "three";
 import { polePose, wireAt, wireRun } from "../../src/render/poles";
-import { createVehicleLayer, vehicleShape } from "../../src/render/vehicles";
+import { createVehicleLayer, HURT_EDGE, vehicleShape } from "../../src/render/vehicles";
 import { poleCard, vehicleCard } from "../../src/ui/streetCards";
 import { VehicleYard } from "../../src/sim/vehicles";
 import { createSim } from "../../src/sim/loop";
@@ -16,7 +16,7 @@ import { renderReport } from "../../src/ui/report/html";
 import { SimHost, SimMirror } from "../../src/sim/simMirror";
 import type { FrameMsg, ToHost } from "../../src/sim/simMirror";
 import { baseState } from "../helpers";
-import { VEHICLES, VEHICLE_MOTION } from "../../src/config/vehicles";
+import { VEHICLES, VEHICLE_DAMAGE, VEHICLE_MOTION } from "../../src/config/vehicles";
 import { HEAVY, sheet } from "../../src/config/debris";
 import { DebrisField } from "../../src/core/debris/field";
 import { touchesVehicle } from "../../src/core/impact/contact";
@@ -26,6 +26,7 @@ import { rootPlate } from "../../src/core/trees/tree";
 import { curbDistance, onDrive, onLot, pavedWithin } from "../../src/core/terrain/paving";
 import { coverAt } from "../../src/core/terrain/roughness";
 import { speedOf, vehicleHolds, vehicleLimits } from "../../src/core/vehicles/aero";
+import { brokenWindows, pushedIn, ROOF, sideHit, windowCount } from "../../src/core/vehicles/crush";
 import { coverOf } from "../../src/sim/mixedTown";
 import { windAt } from "../../src/core/wind/windField";
 import type { TornadoState } from "../../src/core/wind/types";
@@ -414,6 +415,70 @@ describe("Spec 23 — drawn, inspected and reported", () => {
     expect([m.elements[12], m.elements[14]]).toEqual([510, 4]);
   });
 
+  test("VEH-09: a damaged vehicle near the camera is drawn by the mesh that bends, with its dents and broken windows; whole and far ones as before", () => {
+    const yard = new VehicleYard([0, 1, 2, 3].map((i): VehicleSpec => ({ id: i, kind: "suv", place: "curb", x: i < 3 ? 10 * i : 900, z: 0, y: 0, yaw: 0, color: 0x112233, grip: 1 })));
+    const layer = createVehicleLayer();
+    layer.sync(yard, { x: 0, y: 5, z: 0 }, false);
+    // Whole ones need nothing new.
+    expect(layer.group.children.length).toBe(2);
+    yard.dent(1, 3, 60_000, 2, 0.1);
+    yard.dent(3, 0, 60_000, 2, 0);
+    layer.sync(yard, { x: 0, y: 5, z: 0 }, false);
+    const [full, far, hurt] = layer.group.children as THREE.InstancedMesh[];
+    expect([full!.count, far!.count, hurt!.count]).toEqual([2, 1, 1]);
+    const m = new THREE.Matrix4();
+    hurt!.getMatrixAt(0, m);
+    expect(m.elements[12]).toBe(10);
+    const read = (name: string) => [...(hurt!.geometry.attributes[name]!.array as Float32Array).slice(0, 4)];
+    const st = yard.states[1]!;
+    expect(read("iSides")).toEqual(st.dents.slice(0, 4).map(Math.fround));
+    expect(read("iAlong")[3]).toBeCloseTo(0.1, 5);
+    expect(read("iRoof")[2]).toBe(brokenWindows("suv", 1, st.dents, st.dentAt));
+    expect(read("iRoof")[2]).toBeGreaterThan(0);
+    // Upside down on a roof that is pushed in, it lies lower by what all of that roof gave way, and no more.
+    const h = VEHICLES.suv.height / 2;
+    yard.move(1, [10, h, 0], [1, 0, 0, 0], false);
+    Object.assign(yard.states[1]!, { dents: [0, 0, 0, 0, 0.4], dentAt: [0, 0, 0, 0, 0] });
+    layer.sync(yard, { x: 0, y: 5, z: 0 }, false);
+    hurt!.getMatrixAt(0, m);
+    expect(h - m.elements[13]!).toBeGreaterThan(0.15);
+    expect(h - m.elements[13]!).toBeLessThan(0.4);
+    yard.move(1, [10, h, 0], [0, 0, 0, 1], false);
+    layer.sync(yard, { x: 0, y: 5, z: 0 }, false);
+    hurt!.getMatrixAt(0, m);
+    expect(m.elements[13]).toBeCloseTo(h, 5);
+  });
+
+  test("VEH-09: the mesh that bends has every window in its place, no gaps where triangles meet, and few enough of them", () => {
+    for (const kind of Object.keys(VEHICLES) as VehicleKind[]) {
+      const shape = vehicleShape(kind, true, HURT_EDGE[kind]);
+      expect(shape.triangles, kind).toBeLessThan(2500);
+      const g = shape.geometry(VEHICLES[kind].height);
+      const [pos, on] = [g.attributes.position!, g.attributes.aOn!];
+      const seen = new Map<number, { x: number; z: number; n: number }>();
+      for (let i = 0; i < pos.count; i++) {
+        const w = on.getX(i) - 1;
+        if (w < 0) continue;
+        const s = seen.get(w) ?? seen.set(w, { x: 0, z: 0, n: 0 }).get(w)!;
+        s.x += pos.getX(i);
+        s.z += pos.getZ(i);
+        s.n++;
+      }
+      // One tag for each window `brokenWindows` knows, each on its own side.
+      expect([...seen.keys()].sort((a, b) => a - b), kind).toEqual(Array.from({ length: windowCount(kind) }, (_, i) => i));
+      if (!seen.size) continue;
+      const side = (windowCount(kind) - 2) / 2;
+      const at = (w: number) => ({ x: seen.get(w)!.x / seen.get(w)!.n, z: seen.get(w)!.z / seen.get(w)!.n });
+      expect(at(0).x).toBeGreaterThan(at(1).x);
+      for (let k = 0; k < side; k++) {
+        expect(at(2 + k).z).toBeGreaterThan(0.3);
+        expect(at(2 + side + k).z).toBeLessThan(-0.3);
+        // From the rear on.
+        if (k) expect(at(2 + k).x).toBeGreaterThan(at(1 + k).x);
+      }
+    }
+  });
+
   test("INST-25: the inspector's cards say what a pole and a vehicle are, what happened and why", () => {
     const { s } = down(5);
     expect(poleCard(s, 0, 40)).toContain("Intact");
@@ -425,6 +490,11 @@ describe("Spec 23 — drawn, inspected and reported", () => {
     yard.move(0, [14, 0.9, 0], [0.707, 0, 0, 0.707], false);
     const v = vehicleCard(yard, 0);
     for (const t of ["SUV", "Rolled over", "2,100 kg", "in a garage", "when something hit it", "14 m"]) expect(v).toContain(t);
+    expect(v).not.toContain("Pushed in");
+    // (VEH-09) Hit on its right side and roof.
+    Object.assign(yard.states[0]!, { dents: [0, 0, 0, 0.3, 0.2] });
+    const hit = vehicleCard(yard, 0);
+    for (const t of ["Pushed in", "right side 30 cm, roof 20 cm", "Windows broken", "of 8"]) expect(hit).toContain(t);
   });
 
   test("REP-27: the report counts poles by DI 24 and vehicles by what became of them", () => {
@@ -472,6 +542,7 @@ describe("Spec 23 — drawn, inspected and reported", () => {
     for (let k = 0; k < 120; k++) P.update(air(60, -90), "open", (t += 1 / 30), (b) => P.lay(b.index, { x: 1, y: 2, z: 3 }, [0, 0, 0, 1]));
     V.start(5, 1, 0);
     V.move(5, [1, 2, 3], [0, 0, 0, 1], true);
+    V.dent(5, 2, 40_000, 2, 0.2);
     mirror.advance(0);
     const plain = (x: unknown) => JSON.parse(JSON.stringify(x, (_, v) => (typeof v === "number" ? Math.round(v * 1e3) / 1e3 : v)));
     expect(plain(mirror.world.poles!.states)).toEqual(plain(P.states));
@@ -688,6 +759,113 @@ describe("Spec 23 — vehicles as bodies", () => {
       expect(h.hits.some((x) => x.mass === VEHICLES[kind].mass)).toBe(true);
       h.dispose();
     }
+  });
+
+  test("VEH-04: a car's hit on a house is the momentum it lost there, also when the solver spreads it over steps", () => {
+    const house = generateNeighborhood(1).buildings[0]!;
+    for (const speed of [14.5, 20.5, 22, 26.5, 31]) {
+      const h = new HeavyDebris([house], () => [house], DT, [], { specs: [vehicle(0, "sedan", house.x - 25, house.z, 0)], paving: null });
+      (h as unknown as { setOff(i: number, mph: number): void }).setOff(0, 100);
+      const { body } = (h as unknown as { bodies: { body: { setLinvel(v: object, w: boolean): void; linvel(): { x: number; y: number; z: number } } }[] }).bodies[0]!;
+      body.setLinvel({ x: speed, y: 6, z: 0 }, true);
+      const v = [body.linvel()];
+      run(h, air(0), 2, 0, () => v.push(body.linvel()));
+      // (What it lost over the three steps of the hit.)
+      const lost = Math.max(...v.slice(3).map((a, i) => Math.hypot(a.x - v[i]!.x, a.y - v[i]!.y, a.z - v[i]!.z)));
+      const hit = h.hits.find((x) => x.house === 0)!;
+      expect(hit.vn / lost, `${speed} m/s`).toBeGreaterThan(0.75);
+      expect(hit.vn / lost, `${speed} m/s`).toBeLessThan(1.05);
+      h.dispose();
+    }
+  });
+
+  test("VEH-08: a side goes in by the energy it took up over its width, a roof as a spring, and hits add up", () => {
+    // CRASH3 for a compact car: A·C + B·C²/2 per meter; 30 cm over 1.8 m takes 61 kJ.
+    const E = 1.8 * (55_600 * 0.3 + (386_600 * 0.09) / 2);
+    expect(pushedIn("sedan", 0, 0, E, 1.8)).toBeCloseTo(0.3, 6);
+    expect(pushedIn("sedan", 0, pushedIn("sedan", 0, 0, E / 3, 1.8), (2 * E) / 3, 1.8)).toBeCloseTo(0.3, 6);
+    // Narrower: deeper. Never past what the shape can show.
+    expect(pushedIn("sedan", 0, 0, E, 0.6)).toBeGreaterThan(0.5);
+    for (const side of [0, 1, 2, 3, ROOF]) expect(pushedIn("bus", side, 0, 1e9, 1)).toBe(VEHICLE_DAMAGE.most[side]);
+    // The roof holds three times the car's weight at 127 mm.
+    expect(pushedIn("suv", ROOF, 0, (3 * 2100 * 9.80665 * 0.127) / 2, 1)).toBeCloseTo(0.127, 3);
+    // A push along the car's own axes, and from below.
+    expect([{ x: -1, y: 0, z: 0 }, { x: 1, y: 0.2, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 0.3, y: 0, z: -1 }, { x: 0, y: -1, z: 0 }, { x: 0, y: 1, z: 0 }].map(sideHit)).toEqual([0, 1, 2, 3, ROOF, -1]);
+  });
+
+  test("VEH-08: windows break on the side that is pushed in, those by the hit first, and all with a crushed roof", () => {
+    const none = [0, 0, 0, 0, 0];
+    const at = (side: number, depth: number) => none.map((_, i) => (i === side ? depth : 0));
+    expect(brokenWindows("suv", 1, none, none)).toBe(0);
+    // The windshield is window 0, the rear one 1, then the right side's three from the rear on, and the left's.
+    expect(brokenWindows("suv", 1, at(0, 0.4), none)).toBe(1);
+    expect(brokenWindows("suv", 1, at(1, 0.4), none)).toBe(2);
+    expect(brokenWindows("suv", 1, at(3, 0.4), none)).toBe(0b11100);
+    expect(brokenWindows("suv", 1, at(2, 0.4), none)).toBe(0b11100000);
+    expect(brokenWindows("suv", 1, at(ROOF, 0.4), none)).toBe(2 ** windowCount("suv") - 1);
+    expect(brokenWindows("trailer", 1, at(2, 0.4), none)).toBe(0);
+    // A light push at the rear end of the right side: over many cars, more rear windows than front ones.
+    let [rear, front] = [0, 0];
+    for (let id = 0; id < 400; id++) {
+      const b = brokenWindows("suv", id, at(3, 0.09), [0, 0, 0, -0.4, 0]);
+      rear += (b >> 2) & 1;
+      front += (b >> 4) & 1;
+      // Harder never mends one.
+      expect(brokenWindows("suv", id, at(3, 0.15), [0, 0, 0, -0.4, 0]) & b).toBe(b);
+    }
+    expect(rear).toBeGreaterThan(150);
+    expect(front).toBeLessThan(rear / 4);
+  });
+
+  test("VEH-08: the engine's hits dent the side they land on, deeper when faster; a touch and the wind leave none", () => {
+    const go = (speed: number, kind: VehicleKind = "sedan") => {
+      // A car driven nose first into another's left side: it stands across its way.
+      const specs = [vehicle(0, "sedan", 0, 0, 0), vehicle(1, kind, 6, 0, -Math.PI / 2)];
+      const h = new HeavyDebris([], () => [], DT, [], { specs, paving: null });
+      const yard = new VehicleYard(specs);
+      (h as unknown as { setOff(i: number, mph: number): void }).setOff(0, 100);
+      (h as unknown as { bodies: { body: { setLinvel(v: object, w: boolean): void } }[] }).bodies[0]!.body.setLinvel({ x: speed, y: 0, z: 0 }, true);
+      run(h, air(0), 2);
+      for (let o = 0; o < h.dents.length; o += 5) yard.dent(...(h.dents.slice(o, o + 5) as [number, number, number, number, number]));
+      h.dispose();
+      return yard.states.map((s) => s.dents);
+    };
+    const [a, b] = go(14);
+    const hit = b!.findIndex((d) => d > 0);
+    expect([2, 3]).toContain(hit);
+    expect(a!.map((d) => d > 0)).toEqual([true, false, false, false, false]);
+    expect(b!.filter((d) => d > 0).length).toBe(1);
+    expect(a![0]).toBeGreaterThan(0.1);
+    expect(a![0]).toBeLessThan(0.45);
+    expect(go(22)[0]![0]).toBeGreaterThan(a![0]! * 1.2);
+    // Under 5 mph: nothing.
+    expect(go(1.8).flat().every((d) => d === 0)).toBe(true);
+    // Slid by the wind on a street, touching nothing: whole.
+    const h = new HeavyDebris([], () => [], DT, [], { specs: [vehicle(0, "sedan", 0, 0, Math.PI / 2)], paving: null });
+    run(h, air(100), 3);
+    expect(at(h, 0).x).toBeGreaterThan(5);
+    expect(h.dents).toEqual([]);
+    h.dispose();
+  });
+
+  test("VEH-08: a car's nose is pushed in by the house it hits, and a parked one's roof by the slab that lands on it", () => {
+    const house = generateNeighborhood(1).buildings[0]!;
+    const h = new HeavyDebris([house], () => [house], DT, [], { specs: [vehicle(0, "suv", house.x - 25, house.z, 0)], paving: null });
+    (h as unknown as { setOff(i: number, mph: number): void }).setOff(0, 100);
+    (h as unknown as { bodies: { body: { setLinvel(v: object, w: boolean): void } }[] }).bodies[0]!.body.setLinvel({ x: 20, y: 6, z: 0 }, true);
+    run(h, air(0), 2);
+    expect(h.dents.slice(0, 2)).toEqual([0, 0]);
+    expect(h.dents[2]).toBeGreaterThan(20_000);
+    h.dispose();
+    const g = new HeavyDebris([], () => [], DT, [], { specs: [vehicle(0, "suv", 0, 0, 0)], paving: null });
+    const slab = panelAt(1, { x: -0.8, y: 5, z: 0 }, [0, 0, 0, 1]);
+    slab.vel.y = -14;
+    g.take(slab, { id: -1 }, 0);
+    run(g, air(0), 1);
+    expect(g.dents.slice(0, 2)).toEqual([0, ROOF]);
+    // Behind its middle.
+    expect(g.dents[4]).toBeLessThan(0);
+    g.dispose();
   });
 
   test("VEH-06: a car in a garage stands while the garage's door, walls and roof hold, and moves once they don't", () => {
