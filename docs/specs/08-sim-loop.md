@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.19) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13)
+Status: Approved (v1.20) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20: the alarm for impossible values
 
 ## Purpose
 
@@ -182,6 +182,13 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 - **SIM-17** *(v1.19, Phase 13)*: The mirror's poles, wires and vehicles (Spec 23) are the host's: each pole's damage
   and lean, each span's state and each vehicle's pose and what happened to it, sent when they change.
+- **SIM-18** *(v1.20)*: An alarm watches the test runs that cross a town (`tests/harness/sanity.ts`) for values nothing
+  physical explains, and changes nothing in them. It reports: a position or speed that isn't a number, or a speed over
+  150 m/s (the strongest wind measured near the ground is about 135 m/s, Bridge Creek 1999); a hit over
+  200 m/s; a vehicle's hit at more than twice its own speed in the last six steps, and 5 m/s; two vehicles more
+  than 0.25 m into each other; a heavy piece at rest over 1 m up with nothing at it, or more than one in a
+  thousand over 0.3 m up. Two known problems are counted instead: other heavy
+  pieces' hits out of line with their speed (BL-087), and pieces left up beside a tree that came down (BL-085). The passes report nothing else.
 
 ## Simplifications / out of scope
 
@@ -202,6 +209,8 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.20 (2026-12-23, at the user's request): the alarm for impossible values (SIM-18). A "sedan's hit" at 359 m/s had gone unnoticed in
+  the results of a pass until someone read them. Nothing in the sim changes. Approved.
 - v1.19 (2026-12-22, Phase 13 slice D): poles, wires and vehicles in the world, the heavy engine and the
   mirror (SIM-17). Approved.
 - v1.18 (2026-12-21, Phase 13 slice A): typed buildings (Spec 22) in the world, the engines (their

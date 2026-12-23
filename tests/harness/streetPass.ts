@@ -14,16 +14,14 @@ import { efFromDamage } from "../../src/core/damage/building";
 import type { Building } from "../../src/core/damage/types";
 import { stemProbes } from "../../src/core/trees/debris";
 import { windAt } from "../../src/core/wind/windField";
-import { supportHeight } from "../../src/core/debris/piece";
-import type { Piece } from "../../src/core/debris/piece";
-import { touchesVehicle } from "../../src/core/impact/contact";
-import type { VehicleBox } from "../../src/core/impact/envelope";
 import { createSim } from "../../src/sim/loop";
+import type { Sim } from "../../src/sim/loop";
 import { PassThroughMonitor } from "../../src/sim/passThrough";
 import type { Tracked } from "../../src/sim/passThrough";
 import { initRapier } from "../../src/sim/structureWorld";
 import { newStepTiming } from "../../src/sim/types";
 import { vehicleFate } from "../../src/sim/vehicles";
+import { hanging, SanityMonitor } from "./sanity";
 
 export interface StreetPass {
   preset: string;
@@ -41,9 +39,15 @@ export interface StreetResult {
   /** Per pole: highest 10 m open-terrain wind up to each DOD (mph; 0: not reached) and in all, and what broke it. */
   poles: { at: number[]; peak: number; by: string | null }[];
   lofted: number;
-  /** Heavy pieces at rest over 0.3 m up with no building, vehicle or other heavy piece at them: what, how high,
-   *  and how far from a vehicle that moved. */
-  hanging: { what: string; low: number; car: number }[];
+  /** Heavy pieces at rest over 0.3 m up with no building, vehicle or other heavy piece at them. */
+  hanging: number;
+  /** What the alarm for impossible values found (Spec 08, SIM-18). */
+  alarms: string[];
+  /** Hits by heavy pieces, and those out of line with the piece's speed (BL-087). */
+  hits: number;
+  odd: number;
+  /** Pieces left up beside trees that came down (BL-085). */
+  byTrees: number;
   /** Pieces that crossed something standing, by kind. */
   crossed: Record<string, number>;
   /** ms per step of the heavy engine, and in all; most vehicles moving at once. */
@@ -61,8 +65,9 @@ export async function streetPass(pass: StreetPass): Promise<StreetResult> {
   const p = PRESETS.find((q) => q.id === pass.preset)!.params;
   const [rMax, speed] = [p.rMax!, p.translationSpeed!];
   const timing = newStepTiming();
-  const sim = createSim(
-    { town: "mixed", start: { x: pass.x - pass.radius - 3 * rMax, z: pass.z }, stormWinds: true, multiVortex: true, lofting: true, timing, area: { x: pass.x, z: pass.z, radius: pass.radius } },
+  const alarm = new SanityMonitor(() => sim);
+  const sim: Sim = createSim(
+    { town: "mixed", heavy: alarm.heavy, start: { x: pass.x - pass.radius - 3 * rMax, z: pass.z }, stormWinds: true, multiVortex: true, lofting: true, timing, area: { x: pass.x, z: pass.z, radius: pass.radius } },
     pass.seed,
     { ...p, tUp: 1, tMature: 300, heading: 0 },
   );
@@ -92,6 +97,7 @@ export async function streetPass(pass: StreetPass): Promise<StreetResult> {
     });
     moving = Math.max(moving, now);
     monitor.observe(sim.time, tracked);
+    alarm.step(sim);
     if (n % 15) continue;
     const s = sim.snapshot.tornado;
     P.specs.forEach((q, i) => {
@@ -118,18 +124,8 @@ export async function streetPass(pass: StreetPass): Promise<StreetResult> {
     if (V.states[i]!.moved > 1) r.moved++;
     if (V.states[i]!.tipped) r.tipped++;
   });
-  const heavy = [...sim.debris.settled, ...sim.debris.pieces.filter((p) => p.resting)].filter((p) => !p.hidden && !p.tree && p.def.mass >= 40);
-  const low = (p: Piece) => p.pos.y - supportHeight(p);
-  const asBox = (p: Piece): VehicleBox => ({ id: p.id, pos: p.pos, q: p.q, half: { x: p.def.dims[0] / 2, y: p.def.dims[2] / 2, z: p.def.dims[1] / 2 } });
-  const cells = new Map<string, Piece[]>();
-  const cell = (x: number, z: number) => `${Math.floor(x / 15)},${Math.floor(z / 15)}`;
-  for (const p of heavy) cells.set(cell(p.pos.x, p.pos.z), [...(cells.get(cell(p.pos.x, p.pos.z)) ?? []), p]);
-  const hanging = heavy
-    .filter((p) => low(p) > 0.3)
-    .filter((p) => ![...buildings, ...blocks].some((b) => Math.hypot(b.x - p.pos.x, b.z - p.pos.z) < Math.hypot(b.width, b.depth) / 2 + 4))
-    .filter((p) => !V.near(p.pos.x, p.pos.z, 10).some((v) => touchesVehicle(p, v, 0.2)))
-    .filter((p) => ![-15, 0, 15].some((i) => [-15, 0, 15].some((j) => cells.get(cell(p.pos.x + i, p.pos.z + j))?.some((q) => q !== p && touchesVehicle(p, asBox(q), 0.2)))))
-    .map((p) => ({ what: p.def.label, low: low(p), car: Math.min(...V.states.map((s, i) => (s.moved > 0.2 ? Math.min(Math.hypot(V.specs[i]!.x - p.pos.x, V.specs[i]!.z - p.pos.z), Math.hypot(s.pos[0] - p.pos.x, s.pos[2] - p.pos.z)) : Infinity))) }));
+  const alarms = alarm.finish(sim);
+  const { up } = hanging(sim);
   const crossed: Record<string, number> = {};
   for (const [k, n] of Object.entries(monitor.summary(3).pieces)) if (!k.endsWith("below ground")) crossed[k] = n as number;
   return {
@@ -137,7 +133,11 @@ export async function streetPass(pass: StreetPass): Promise<StreetResult> {
     beside,
     poles: poles.map((q, i) => ({ ...q, by: P.states[i]!.dod >= 4 ? P.states[i]!.by : null })),
     lofted: V.states.filter((s) => vehicleFate(s) === "lofted").length,
-    hanging,
+    hanging: up.length,
+    alarms,
+    hits: alarm.hits,
+    odd: alarm.odd,
+    byTrees: alarm.byTrees,
     crossed,
     heavyMs: timing.heavy / timing.steps,
     totalMs: timing.total / timing.steps,

@@ -8,6 +8,12 @@ import { describe, expect, test } from "vitest";
 import { SIM_DEFAULTS } from "../../src/config/sim";
 import { BENCH_BUDGET, BENCH_FLAG, BENCH_SCENES, budgetUse, compareReports, machine, minOfRuns, runScene, SECTIONS } from "../../src/bench/bench";
 import type { BenchReport, SceneResult } from "../../src/bench/bench";
+import { DEBRIS } from "../../src/config/debris";
+import { HeavyEngine } from "../../src/sim/heavyEngine";
+import { createSim } from "../../src/sim/loop";
+import { initRapier } from "../../src/sim/structureWorld";
+import { recordHeavy, replayHeavy } from "../../scripts/heavy-replay";
+import { QUICK_PASS } from "../harness/runPassthrough";
 
 const SHORT = { warmupS: 0.5, measureS: 0.5 };
 const scene = (id: string) => BENCH_SCENES.find((s) => s.id === id)!;
@@ -105,5 +111,24 @@ describe("Spec 18 — benchmark", () => {
     const cli = readFileSync(join(import.meta.dirname, "../../scripts/bench-ab.ts"), "utf8");
     expect(cli).toMatch(/\["b", "a"\]/);
     expect(cli).toMatch(/minOfRuns/);
+  });
+
+  test("BENCH-08: what a pass sends the heavy engine, recorded once, plays back to the same results every time, and to others when it differs", async () => {
+    await initRapier();
+    const { step } = HeavyEngine.prototype;
+    const kit = { HeavyEngine, makeSim: () => createSim({}, 3, QUICK_PASS), every: DEBRIS.stepInterval, dt: SIM_DEFAULTS.dt };
+    const messages = recordHeavy(kit, 3);
+    expect(HeavyEngine.prototype.step).toBe(step); // left as it was
+    const a = replayHeavy(kit, messages, 60);
+    expect(a.messages).toBe(messages.length);
+    expect(a.messages).toBeGreaterThan(60);
+    expect(a.bodies).toBeGreaterThan(20);
+    expect(a.ms).toBeGreaterThan(0);
+    const parts = Object.values(a.parts).reduce((x, y) => x + y, 0);
+    expect(parts).toBeGreaterThan(0.5 * a.ms);
+    expect(parts).toBeLessThanOrEqual(1.01 * a.ms);
+    expect(replayHeavy(kit, messages, 60).fingerprint).toBe(a.fingerprint);
+    // One message short: other results.
+    expect(replayHeavy(kit, messages.slice(0, -1), 60).fingerprint).not.toBe(a.fingerprint);
   });
 });

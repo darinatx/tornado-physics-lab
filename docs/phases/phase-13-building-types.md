@@ -175,8 +175,8 @@ preliminary gate.
 - [x] Slice B: BLDG-17, BLDG-19, BLDG-21, CITY-10, and BLDG-09 for its types pass; demo reviewed
       (user, 2026-12-22)
 - [x] Slice C: BLDG-18, CITY-09 (it needs every type built), and BLDG-09 for its types pass; demo reviewed (the user, 2026-12-22)
-- [ ] Slice D: UTIL-01 to UTIL-05, VEH-01 to VEH-11, DEB-51, REND-36, REND-37, INST-25, SIM-17 and REP-27 pass; demo reviewed. (Built;
-      all pass but one validation check: VEH-03 on one of its four figures, BL-083)
+- [ ] Slice D: UTIL-01 to UTIL-05, VEH-01 to VEH-11, DEB-51, REND-36, REND-37, INST-25, SIM-17, SIM-18, BENCH-08 and REP-27 pass; demo reviewed. (Built;
+      all pass but two validation checks: VEH-03 on one of its four figures, BL-083, and VEH-05, the heavy engine 4% over its budget)
 - [ ] BLDG-15 passes; every slice within 10% on both bench scenes and within Spec 18's budgets, or
       the cost accepted by the user
 - [ ] Profiling slice done, before/after recorded
@@ -545,7 +545,15 @@ VEH-03 moved by 3 points on two figures, within chance for so few cars. Nothing 
 piece was near: it could slide over its own car, or turn solid around it and hit it at hundreds of m/s, which broke the house too. There since the vehicles came in. In 252 slides with
 a piece flying by late, 106 had such a hit; now none has, and the car goes along at the walls' speed (under 3 m/s). VEH-03 after it: the table above.
 *Cost of the dents, the bumpers and this together:* the heavy engine takes 6.82 ms a step against 6.59 before the three, in full EF4 passes run side by side on a busy machine: 3.5% more, so
-an estimated 3.96 ms on a quiet one, where it was 3.82 (budget 4). VEH-05 itself fails on a machine this busy (10.1 ms, everything else slowed as much); slice P measures it on a quiet one.
+an estimated 3.96 ms on a quiet one, where it was 3.82 (budget 4). Measured later on a quieter machine: **4.17 ms, 4% over its budget, so VEH-05 fails**. For slice P.
+
+**Safeguards for the next slices** (2026-12-23, asked for by the user after this slice).
+- *An alarm for impossible values* watches every test run that crosses a town (Spec 08 v1.20, SIM-18): speeds, hits, overlaps and hanging
+  pieces. On its first run it found that wedged pieces' hits are recorded far too hard (BL-087), and that a few pieces stay up to 16 m in the
+  air where a tree that came down had caught them (BL-085).
+- *`npm run bench:heavy`* times the heavy engine alone on one pass's recorded input (Spec 18 v1.8, BENCH-08). Against `5a4e158` (before
+  the dents, the bumpers and the sliding houses): 3.82 against 3.69 ms per step, +3.5%, as the full passes had said.
+- *How a slice is built,* in `CLAUDE.md`: the order of work and the checks that would have saved most of this phase's rework.
 
 **Known limits.** Spec 23's simplifications: vehicles are boxes that dent only in how they look and don't break up; light debris breaks no car windows; no traffic; no service drops; standing poles
 and trees don't stop debris.

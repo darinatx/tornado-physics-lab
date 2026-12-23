@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.7) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
+Status: Approved (v1.8) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
 only, an EF4 town pass and the 12-house detail-zone core passage; adding one needs the user's OK.
 
 ## Purpose
@@ -70,6 +70,14 @@ reported too, since timings only compare on one machine.
 
 CLAUDE.md rule 9: run at the end of each slice; a slowdown is fixed in the slice unless the
 user accepts it; update the baseline only for an accepted, explained slowdown.
+
+### The heavy engine by itself (v1.8)
+
+`npm run bench:heavy -- [ref]` times a change to the heavy-debris engine in a minute or two, without running the sim around it. The
+messages the engine got in `ef4-town`'s pass over the mixed town are recorded once at the base commit (kept in the temporary folder,
+some 100 MB) and played through the base's engine and the working tree's, alternating. It reports ms per physics step over the last 6.7 s, in
+all and by part, the minimum over the runs (default 2), and whether both gave the same results. It is for
+trying optimizations; a slice's cost is still measured by the A/B runs below.
 
 ### A/B runs
 
@@ -158,6 +166,8 @@ function budgetUse(r: BenchReport): BudgetUse[];                 // per scene an
 - **BENCH-07**: A/B runs of a scene combine as the minimum per section and are refused if their
   fingerprints differ; the A/B run interleaves the two checkouts, alternating which goes first,
   and compares them like a baseline.
+- **BENCH-08** *(v1.8)*: The messages one pass sends to the heavy engine, recorded once, give the same poses and hits
+  each time they are played through it, with one fingerprint for them all; it differs when the messages do.
 
 *(v1.5, Phase 12)* The two scenes are unchanged (the user fixed them). They keep their straight,
 fixed-start passes (Spec 08, SIM-16) and run with the storm's ground winds and debris lofting on,
@@ -209,6 +219,7 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.8 (2026-12-23, Phase 13): `bench:heavy` (BENCH-08), at the user's request to time the code on recorded input. Scenes and budgets unchanged. Approved.
 - v1.7 (2026-12-23, Phase 13 slice D): the heavy engine's records have one layout (decision 9). Scenes and budgets unchanged. Approved.
 - v1.6 (2026-12-22, Phase 13 slice D): Rapier loaded without finalizers (decision 8). Scenes and budgets unchanged. Approved.
 - v1.5 (2026-12-18, Phase 12): the scenes run with the storm's ground winds and lofting on, straight tracks kept; both scenes' tornadoes are multi-vortex, so the scenes measure its cost.

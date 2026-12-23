@@ -1,6 +1,9 @@
 import { describe, expect, test } from "vitest";
 import { runPassThrough } from "../harness/runPassthrough";
 import { PassThroughMonitor } from "../harness/passthrough";
+import { SanityMonitor } from "../harness/sanity";
+import type { Mover } from "../harness/sanity";
+import type { Sim } from "../../src/sim/loop";
 import { exactHouse } from "../houseHelpers";
 
 /**
@@ -16,6 +19,46 @@ describe("Spec 10 — debris never passes through houses or foundations", () => 
     const lines = s.examples.map((v) => `${v.source} "${v.label}" ${v.kind} of house #${v.house} at t=${v.time.toFixed(2)} s (${v.detail})`);
     expect(r.peakPieces).toBeGreaterThan(200); // the pass did make debris
     expect(s.pieces, lines.join("\n")).toEqual({});
+    // SIM-18: nor anything impossible.
+    expect(r.alarms).toEqual([]);
+  }, 60000);
+
+  test("SIM-18: the alarm goes off for each impossible value, stays quiet otherwise, and changes nothing in the run", async () => {
+    const at = { x: 0, y: 1, z: 0 };
+    const mover = (o: Partial<Mover> = {}): Mover => ({ label: "Sedan", mass: 1500, at, speed: 10, vehicle: true, ...o });
+    const hit = (vn: number, o: object = {}) => ({ house: 7, plane: 0, point: { x: 0.4, y: 1, z: 0 }, mass: 1500, vn, dims: [4.8, 1.8, 1.45] as [number, number, number], family: "compact" as const, label: "Sedan", ...o });
+    const box = (id: number, x: number) => ({ id, pos: { x, y: 0.7, z: 0 }, q: [0, 0, 0, 1] as const, half: { x: 2.4, y: 0.7, z: 0.9 } });
+    const said = (f: (m: SanityMonitor) => void) => {
+      const m = new SanityMonitor(() => null as unknown as Sim);
+      f(m);
+      return m.report().join("; ");
+    };
+    // The hit that went unnoticed: a car in its garage, "hitting" its wall at 359 m/s while it hardly moved.
+    expect(said((m) => m.hit(hit(359.5), [mover({ speed: 0.4 })], 119.3))).toMatch(/hits building 7 at 360 m\/s at 119.30 s; .*itself moving at 0.4/);
+    expect(said((m) => m.hit(hit(30), [mover({ speed: 3 })], 1))).toMatch(/itself moving at 3.0/);
+    expect(said((m) => m.hit(hit(22), [mover()], 1))).toBe("");
+    // Judged by the one that hit: the same mass and there, not another.
+    expect(said((m) => m.hit(hit(22), [mover({ speed: 0, at: { x: 9, y: 1, z: 0 } }), mover({ speed: 0, mass: 1400 }), mover()], 1))).toBe("");
+    // Another heavy piece's is counted.
+    const m = new SanityMonitor(() => null as unknown as Sim);
+    for (const vn of [60, 5]) m.hit(hit(vn), [mover({ vehicle: false, speed: 0 })], 1);
+    expect([m.report(), m.hits, m.odd]).toEqual([[], 2, 1]);
+    expect(said((q) => q.hit(hit(230), [mover({ vehicle: false, speed: 120 })], 1))).toMatch(/at 230 m\/s/);
+    expect(said((q) => q.hit(hit(230), [], 1))).toMatch(/at 230 m\/s/);
+    expect(said((q) => q.speed("Roof section", 1e5, at, 2))).toMatch(/Roof section at 100000 m\/s/);
+    expect(said((q) => q.speed("Roof section", NaN, at, 2))).toMatch(/isn't a number/);
+    expect(said((q) => q.speed("Siding strip", 122, at, 2))).toBe("");
+    expect(said((q) => q.vehicles(box(1, 0), box(2, 4)))).toMatch(/vehicles 1 and 2/);
+    expect(said((q) => q.vehicles(box(1, 0), box(2, 4.7)))).toBe("");
+    expect(said((q) => q.hangs([{ label: "Roof section", up: 3 }], 5000))).toMatch(/hangs 3.0 m up/);
+    expect(said((q) => q.hangs([{ label: "a", up: 0.5 }, { label: "b", up: 0.5 }], 5000))).toBe("");
+    expect(said((q) => q.hangs(Array.from({ length: 9 }, () => ({ label: "a", up: 0.5 })), 5000))).toMatch(/9 of 5000/);
+    // The same run with it and without.
+    const state = async (alarm: boolean) => {
+      const { sim } = await runPassThrough({ seconds: 3, alarm });
+      return [sim.time, sim.world.buildings.map((b) => b.dod), sim.debris.pieces.map((p) => [p.pos.x, p.pos.y, p.pos.z])];
+    };
+    expect(await state(true)).toEqual(await state(false));
   }, 60000);
 
   test("the checker itself: flags real pass-through, not entries through openings or resting pieces", () => {

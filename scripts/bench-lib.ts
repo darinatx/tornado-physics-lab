@@ -5,21 +5,48 @@
  * app), and each run is its own Node process (no JIT or heap carried from one run to the next).
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SceneResult } from "../src/bench/bench";
 
 const repo = join(import.meta.dirname, "..");
 
+/** The base to measure against: `ref`, or HEAD if src has uncommitted changes, else HEAD~1. Its checkout is a
+ *  detached worktree outside the repo, sharing its node_modules. */
+export function baseCheckout(ref?: string): { dir: string; sha: string; dirty: boolean } {
+  const git = (...a: string[]) => execFileSync("git", a, { cwd: repo, encoding: "utf8" }).trim();
+  const dirty = git("status", "--porcelain", "--", "src") !== "";
+  const sha = git("rev-parse", "--short", ref ?? (dirty ? "HEAD" : "HEAD~1"));
+  const dir = join(tmpdir(), `tornado-bench-ab-${sha}`);
+  // (--force: git may still list one whose folder was cleaned up.)
+  if (!existsSync(dir)) git("worktree", "add", "--force", "--detach", dir, sha);
+  if (!existsSync(join(dir, "node_modules"))) symlinkSync(join(repo, "node_modules"), join(dir, "node_modules"));
+  return { dir, sha, dirty };
+}
+
+/** Bundle `code` (TypeScript that imports the checkout at `root`) as the app is; returns the bundle's path. */
+export function bundle(root: string, code: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "tornado-bench-"));
+  const entry = join(dir, "entry.ts");
+  writeFileSync(entry, code);
+  const out = join(dir, "bench.mjs");
+  execFileSync(join(repo, "node_modules", ".bin", "esbuild"), [entry, "--bundle", "--platform=node", "--format=esm", "--target=es2022", `--outfile=${out}`, "--log-level=error", `--define:__APP_VERSION__="bench"`], { cwd: root });
+  return out;
+}
+
+/** Run a bundle in its own process; returns the last line it prints. */
+export function nodeRun(file: string, args: readonly string[]): string {
+  const r = spawnSync(process.execPath, [file, ...args], { encoding: "utf8", maxBuffer: 1 << 26 });
+  if (r.status !== 0) throw new Error(`${args.join(" ")} failed:\n${r.stderr}`);
+  return r.stdout.trim().split("\n").pop()!;
+}
+
 /** Bundle the bench entry for the checkout at `root`; returns the bundle's path. */
 export function bundleFor(root: string): string {
-  const dir = mkdtempSync(join(tmpdir(), "tornado-bench-"));
-  mkdirSync(dir, { recursive: true });
-  const entry = join(dir, "entry.ts");
   const src = (p: string) => JSON.stringify(join(root, "src", p));
-  writeFileSync(
-    entry,
+  return bundle(
+    root,
     `import { initRapier } from ${src("sim/structureWorld.ts")};
 import { BENCH_SCENES, runScene } from ${src("bench/bench.ts")};
 await initRapier();
@@ -29,14 +56,7 @@ console.log("\\n" + JSON.stringify(runScene(scene)));
 process.exit(0);
 `,
   );
-  const out = join(dir, "bench.mjs");
-  execFileSync(join(repo, "node_modules", ".bin", "esbuild"), [entry, "--bundle", "--platform=node", "--format=esm", "--target=es2022", `--outfile=${out}`, "--log-level=error", `--define:__APP_VERSION__="bench"`], { cwd: root });
-  return out;
 }
 
 /** One run of one scene from a bundle, in its own process. */
-export function runIn(bundle: string, scene: string): SceneResult {
-  const r = spawnSync(process.execPath, [bundle, scene], { encoding: "utf8", maxBuffer: 1 << 26 });
-  if (r.status !== 0) throw new Error(`${scene} failed:\n${r.stderr}`);
-  return JSON.parse(r.stdout.trim().split("\n").pop()!);
-}
+export const runIn = (file: string, scene: string): SceneResult => JSON.parse(nodeRun(file, [scene]));
