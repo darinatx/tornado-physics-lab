@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.30) — Phases 1–4, 9, 10, 12, 13
+Status: Approved (v1.31) — Phases 1–4, 9, 10, 12, 13
 
 ## Purpose
 
@@ -82,8 +82,8 @@ Phase 1 scope:
   left out, and a restart clears the measurement.
 - **EF readout:** the current EF rating and the peak ground-relative speed (mph and m/s),
   computed with `efRating` from Spec 01, plus the vortex structure (one-cell, transitioning,
-  two-cell) and swirl ratio, plus a neighborhood tally: houses damaged (DOD ≥ 1) and destroyed
-  (DOD ≥ 7), and debris stats: pieces airborne and on the ground, pieces lofted into the storm
+  two-cell) and swirl ratio, plus a neighborhood tally: buildings damaged (DOD ≥ 1) and destroyed
+  (*v1.31*: by Spec 22's rule, each on its own damage table; houses from DOD 7), and debris stats: pieces airborne and on the ground, pieces lofted into the storm
   and those still aloft (Spec 04 v3.0), the fastest piece's speed and the highest piece's height,
   pieces aloft included (v1.26), and the paper and insulation in the air (v1.27).
 - **Wind visualization:** a grid of arrows over the ground plane at a chosen height (default
@@ -191,7 +191,9 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
   range from Spec 03, peak wind, and failure groups in order of first failure, with correct
   counts, the first wind-caused failure's load > capacity, and the count of roof bays that fell
   with a bearing wall.
-- **INST-09**: The neighborhood tally equals the count of houses at DOD ≥ 1 and DOD ≥ 7.
+- **INST-09** *(v1.31)*: The neighborhood tally equals the count of buildings at DOD ≥ 1 and of those destroyed on their own
+  damage tables (Spec 22, BLDG-30; a house from DOD 7), at every step, and the storm report made at that moment gives the
+  same two numbers.
 - **INST-03**: The readout's vortex structure label matches the Spec 01 blend: one-cell when
   b < 0.1, two-cell when b > 0.9, transitioning otherwise, and it shows the swirl ratio.
 - **INST-04**: `probeAt` agrees with `windAt` (speed and components), `pressureDeficit` and
@@ -241,8 +243,8 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 - **INST-23** *(v1.28)*: Hovering or pinning a typed building (Spec 22), on its walls or roof too,
   shows its kind, damage indicator, DOD and survey estimate from that indicator's own table, and what
   failed in order: each kind of part, how many of how many, the wind at the first, and whether wind,
-  debris or a falling support did it. The tally counts all buildings, other types at their
-  DI 2-equivalent DOD. The **Town** control switches between the mixed town and houses only (CITY-08).
+  debris or a falling support did it. The tally counts all buildings
+  (INST-09). The **Town** control switches between the mixed town and houses only (CITY-08).
 - **INST-24** *(v1.29)*: Every preset, on the storm's track, starts outside the town (its 2.6 km square)
   at every Direction setting; at the default Direction the EF0–EF2 presets are at full strength before
   their centre enters it.
@@ -314,8 +316,14 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
    to realism: an EF0 now lives 8 minutes over 3.8 km, longer than most; its winds, width and speed are
    unchanged, so what it does to a building is too. EF3 and up already started outside.
 
+8. **"Destroyed" as the storm report counts it (v1.31, BL-094):** the tally had house DOD 7 and up, the report 8 and up, and
+   both went by the wind, so nearly every wrecked mobile home was missed. The rule and its published grounds are Spec 22's (decision 23). The step's
+   snapshot carries the count, since a histogram of house-equal DODs can't tell a wrecked mobile home from a house that lost
+   its roof.
+
 ## Changelog
 
+- v1.31 (2026-12-23): "destroyed" in the tally is Spec 22's one rule, by building (INST-09, INST-23, decision 8; BL-094). Approved.
 - v1.30 (2026-12-22, Phase 13 slice D): cards for power poles and vehicles (INST-25). Approved.
 - v1.29 (2026-12-22, Phase 13): the EF0–EF2 presets stay at full strength longer, so every preset
   starts outside the town (INST-24, decision 7; the user's request). Approved.

@@ -17,10 +17,11 @@ import { createRng } from "./rng";
 import type { Terrain } from "../core/terrain/roughness";
 import { lotTrees, plantedTrees, townTrees, TreeStand } from "./trees";
 import type { TreeSpec } from "../core/trees/tree";
+import type { DiId } from "../config/damageIndicators";
 import { createBlocks, rateBuilding, updateBlockBuilding } from "../core/blocks/damage";
 import { blockGrid } from "../core/blocks/contact";
 import { sampleWinds } from "../core/blocks/passes";
-import { equivalentHouseDod } from "../core/blocks/rating";
+import { equivalentHouseDod, isDestroyed } from "../core/blocks/rating";
 import type { BlockSpec, BlockBuilding, BlockFailure } from "../core/blocks/types";
 import { isLead, worldToBlock } from "../core/blocks/layout";
 import { mixedTownPlan } from "./mixedTown";
@@ -48,6 +49,8 @@ export interface World {
   readonly version: number;
   /** Count of buildings at each DOD 0–10; other types at their DI 2-equivalent (Spec 22). */
   readonly histogram: readonly number[];
+  /** Buildings destroyed, each on its own damage table (Spec 22 v1.15). */
+  readonly destroyed: number;
   /** The trees and their damage (Spec 15); null for explicit layouts and runs without trees. */
   readonly trees: TreeStand | null;
   /** Streets and driveways (Spec 05 v1.3); null in a town without them. */
@@ -126,7 +129,14 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
   const vehicles = plan && paving ? new VehicleYard(parkedVehicles(seed, plan, hood.buildings, blocks, paving).filter(inArea).map((v, id) => (v.id === id ? v : { ...v, id })), paving) : null;
   const histogram = new Array<number>(11).fill(0);
   histogram[0] = hood.buildings.length + blocks.filter(isLead).length;
+  let destroyed = 0;
   let version = 0;
+  /** A building's DOD changed: its place in the histogram, and whether it is destroyed (Spec 22 v1.15). */
+  function recount(di: DiId, before: number, now: number): void {
+    histogram[equivalentHouseDod(di, before)]!--;
+    histogram[equivalentHouseDod(di, now)]!++;
+    destroyed += Number(isDestroyed(di, now)) - Number(isDestroyed(di, before));
+  }
   const p = { x: 0, y: 0, z: 0 };
   const winds = new Float64Array(blocks.reduce((m, b) => Math.max(m, b.samples.length), 0));
 
@@ -144,16 +154,12 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
       if ((!active || (r > range && !hot)) && !b.impacts.length && b.deficitIn.every((d) => d < 1)) continue;
       // A building of several blocks has one rating and counts once (Spec 22 v1.7).
       const lead = b.members?.[0] ?? b;
-      const before = equivalentHouseDod(lead.di, lead.dod);
+      const before = lead.dod;
       sampleWinds(b, s, terrain, winds);
       if (updateBlockBuilding(b, winds, pressureAt(b.x, b.z, s), dt, time, onFail ? (rec) => onFail(b, rec) : undefined)) {
         changed = true;
         if (b.members) rateBuilding(b.members);
-        const now = equivalentHouseDod(lead.di, lead.dod);
-        if (now !== before) {
-          histogram[before]!--;
-          histogram[now]!++;
-        }
+        if (lead.dod !== before) recount(lead.di, before, lead.dod);
       }
     }
     return changed;
@@ -178,14 +184,16 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
       return version;
     },
     histogram,
+    get destroyed() {
+      return destroyed;
+    },
     trees,
     paving,
     poles,
     vehicles,
     setDod(b, dod) {
       if (dod === b.dod) return;
-      histogram[b.dod]!--;
-      histogram[dod]!++;
+      recount(2, b.dod, dod);
       b.dod = dod;
       b.rev++;
       version++;
@@ -224,10 +232,7 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
         const cb = onFail ? (rec: FailureRecord) => onFail(b, rec) : undefined;
         if (updateBuilding(b, windAt(p, s, terrain), pressureAt(b.x, b.z, s), dt, time, cb)) {
           changed = true;
-          if (b.dod !== before) {
-            histogram[before]!--;
-            histogram[b.dod]!++;
-          }
+          if (b.dod !== before) recount(2, before, b.dod);
         }
       }
       if (blocks.length && updateBlocks(dt, s, terrain, time, onBlockFail)) changed = true;
