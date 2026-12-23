@@ -5,7 +5,7 @@
  */
 import { LAYOUT } from "../../config/buildings";
 import { CHIMNEY, CONDENSER, CONNECTION, FENCE, FLOOR_PLAN, GUTTER, LUMBER, PORCH, REST, SHEET, SIDING, SLAB_TOP, STRUCT_CLASS, VENEER } from "../../config/structure";
-import { panelCenter } from "../damage/layout";
+import { doorPanel, panelCenter } from "../damage/layout";
 import type { Building } from "../damage/types";
 import type { Vec3 } from "../math/vec";
 import { lotOf, type HouseFeatures } from "./features";
@@ -249,16 +249,7 @@ function addPorch(ctx: Level2Context): void {
 
 /** Plan x of the front door (Spec 09: the panel next to the garage). */
 export function frontDoorX(b: Building): number {
-  const nx = Math.max(2, Math.round(b.width / LAYOUT.panelTarget));
-  const doorX = -b.width / 2 + 1.5 * (b.width / nx);
-  let best = -1;
-  let bestD = Infinity;
-  b.panels.forEach((p, i) => {
-    if (p.face !== 3 || p.isGarage || (b.floor && !p.ground)) return;
-    const d = Math.abs(panelCenter(b, p, 0).x - doorX);
-    if (d < bestD) [best, bestD] = [i, d];
-  });
-  const p = b.panels[best]!;
+  const p = b.panels[doorPanel(b, 3)]!;
   // Face 3's tangent is +X, so the door's offset along the panel adds to its centre.
   return panelCenter(b, p, 0).x + (p.hasWindow ? p.len / 4 : 0) * 1;
 }

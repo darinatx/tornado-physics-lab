@@ -27,7 +27,7 @@ describe("Spec 05 — the mixed town", () => {
 
   test("CITY-05: the same seed gives the same town, with every built type in its planned number", () => {
     // (A park leaves a tenth of its 104 spaces empty, and about a tenth of its homes are double-wide.)
-    const want: Partial<Record<BlockTypeId, number>> = { stripMall: 4, bigBox: 2, warehouse: 6, metalBuilding: 6, apartments: 40, schoolWing: 2, schoolGym: 1, churchNave: 3, churchSteeple: 3, midRise: 9, highRise: 2, penthouse: 12, hospitalMain: 1, hospitalWing: 2, highWing: 2, highGym: 1, auditorium: 1, mallHall: 1, mallAnchor: 2 };
+    const want: Partial<Record<BlockTypeId, number>> = { stripMall: 4, bigBox: 2, warehouse: 6, metalBuilding: 6, apartments: 40, schoolWing: 2, schoolGym: 1, churchNave: 3, churchSteeple: 3, midRise: 9, highRise: 2, penthouse: 12, hospitalMain: 1, hospitalWing: 2, highWing: 2, highGym: 1, auditorium: 1, mallHall: 3, mallAnchor: 4 };
     for (const seed of [1, 2, 7]) {
       const p = mixedTownPlan(seed);
       expect(mixedTownPlan(seed).blocks).toEqual(p.blocks);
@@ -125,8 +125,9 @@ describe("Spec 05 — the mixed town", () => {
         expect(over(town, r) / over(houses, r)).toBeLessThan(1.25);
       }
       const homes = over(town, blockRect(10, 9));
+      // (Each of the mall's lots is a block or less, so the walls and houses round it count: about half a house block's.)
       for (const p of plan.pavement.filter((q) => q.use === "mall")) {
-        expect(over(town, p)).toBeLessThan(0.5 * homes);
+        expect(over(town, p)).toBeLessThan(0.6 * homes);
         expect(over(town, p)).toBeLessThan(0.4 * downtown);
       }
     }

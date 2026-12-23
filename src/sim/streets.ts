@@ -7,6 +7,7 @@ import { LAYOUT } from "../config/buildings";
 import { BLOCK_TYPES } from "../config/blockTypes";
 import { PARKING, STREETS } from "../config/terrain";
 import type { BlockSpec } from "../core/blocks/types";
+import { townDoorX } from "../core/damage/layout";
 import type { Building } from "../core/damage/types";
 import { ARM, STALL_PITCH } from "../core/terrain/paving";
 import type { Paving } from "../core/terrain/paving";
@@ -52,26 +53,25 @@ export function stallField(lot: Rect, b: BlockSpec): number[] | null {
 
 /** An apartment court's stalls: a row along each side and a double one in the middle, open where the drives
  *  come in from both streets. */
-export function courtStalls(r: Rect & { split?: number }): number[] {
+export function courtStalls(r: Rect): number[] {
   const { width: w, aisle } = PARKING;
   const mx = (r.x0 + r.x1) / 2;
   const mz = (r.z0 + r.z1) / 2;
   const reach = Math.floor(((r.x1 - r.x0) / 2 - aisle) / w) * w;
-  return [mx - reach, mz - STALL_PITCH, mx + reach, mz + STALL_PITCH, 1, mz, -1, Math.ceil((r.split ?? aisle / 2 + PARKING.entranceClear / 2) / w) * w];
+  return [mx - reach, mz - STALL_PITCH, mx + reach, mz + STALL_PITCH, 1, mz, -1, Math.ceil((aisle / 2 + PARKING.entranceClear / 2) / w) * w];
 }
 
-/** One of the mall's two lots: double rows from the street's aisle to the drive lane along its front, over the
- *  whole width, open where the two entrances come in. */
+/** One of the mall's lots: double rows from north to south, side by side from an aisle along the side street in, as
+ *  many as fit; whole stalls from an aisle at the street it lies on, or about its middle where it lies on none. */
 export function mallStalls(r: PavedLot): number[] | null {
   const { width: w, length, aisle, edge } = PARKING;
-  const n = Math.floor((r.reach! - aisle) / w);
-  const rows = Math.floor((r.x1 - r.x0 - 2 * edge - aisle) / STALL_PITCH);
+  const n = Math.floor((r.z1 - r.z0 - (r.inner ? 0 : aisle)) / w);
+  const rows = Math.floor((r.x1 - r.x0 - edge) / STALL_PITCH);
   if (n < 1 || rows < 1) return null;
-  const mid = (r.x0 + r.x1) / 2;
-  const [z0, z1] = r.south ? [r.z1 - aisle - n * w, r.z1 - aisle] : [r.z0 + aisle, r.z0 + aisle + n * w];
-  const spine = mid - ((rows - 1) / 2) * STALL_PITCH;
-  const reach = ((rows - 1) / 2) * STALL_PITCH + length;
-  return [mid - reach, z0, mid + reach, z1, 0, spine, 0, 0];
+  const z0 = r.inner ? (r.z0 + r.z1 - n * w) / 2 : r.south ? r.z1 - aisle - n * w : r.z0 + aisle;
+  const first = r.east ? r.x1 - edge - aisle - length : r.x0 + edge + aisle + length;
+  const last = first + (r.east ? -1 : 1) * (rows - 1) * STALL_PITCH;
+  return [Math.min(first, last) - length, z0, Math.max(first, last) + length, z0 + n * w, 0, first, 0, 0];
 }
 
 /** A lot's stalls beside its building: an aisle along its street, then double rows and a last single one,
@@ -94,7 +94,7 @@ export function lotStalls(r: Rect & { south?: true }): number[] | null {
 const stallsOf = (r: PavedLot, blocks: readonly BlockSpec[]): number[] | null =>
   r.use === "court" ? courtStalls(r) : r.use === "lot" ? lotStalls(r) : r.use === "mall" ? mallStalls(r) : r.use === "lane" || r.block === undefined ? null : stallField(r, blocks[r.block]!);
 
-export function townPaving(plan: Pick<TownPlan, "pavement" | "blocks" | "superblocks">, houses: readonly Building[]): Paving {
+export function townPaving(plan: Pick<TownPlan, "pavement" | "blocks" | "superblocks" | "park">, houses: readonly Building[]): Paving {
   const x0 = -CITY.extent / 2;
   const z0 = x0;
   const nx = Math.floor(CITY.extent / CITY.blockX + 1e-9);
@@ -120,12 +120,14 @@ export function townPaving(plan: Pick<TownPlan, "pavement" | "blocks" | "superbl
   const set = (bi: number, lot: number, row: number, d: readonly [number, number, number, number]) => drives.set(d, 4 * (bi * lots + lot + row * nx * lots));
   for (const b of houses) {
     const g = b.panels.find((p) => p.isGarage);
-    if (!g) continue;
     const c = Math.cos(b.yaw);
     const s = Math.sin(b.yaw);
+    // A garage's driveway, or else the front door's walk.
+    const u = g ? g.u : townDoorX(b, 3);
+    const half = g ? garageDoorWidth(g.len) / 2 + STREETS.driveMargin : STREETS.walkHalf;
     // The door's middle on the front wall, and the street it faces (row 0 north, row 1 south).
-    const x = b.x + g.u * c - (b.depth / 2) * s;
-    const z = b.z - g.u * s - (b.depth / 2) * c;
+    const x = b.x + u * c - (b.depth / 2) * s;
+    const z = b.z - u * s - (b.depth / 2) * c;
     const bi = Math.floor((b.x - x0) / CITY.blockX);
     const bj = Math.floor((b.z - z0) / CITY.blockZ);
     const north = c > 0;
@@ -133,7 +135,7 @@ export function townPaving(plan: Pick<TownPlan, "pavement" | "blocks" | "superbl
     const lot = Math.floor((b.x - x0 - bi * CITY.blockX - lotStart) / CITY.lotWidth);
     const mid = x0 + bi * CITY.blockX + lotStart + (lot + 0.5) * CITY.lotWidth;
     const slope = (north ? -1 : 1) * (s / c);
-    set(bi, lot, north ? 2 * bj : 2 * bj + 1, [x - mid, Math.abs(z - line), garageDoorWidth(g.len) / 2 + STREETS.driveMargin, slope]);
+    set(bi, lot, north ? 2 * bj : 2 * bj + 1, [x - mid, Math.abs(z - line), half, slope]);
   }
   const stalls = new Float32Array(8 * nx * nz);
   const blockLots = new Float32Array(4 * nx * nz);
@@ -155,9 +157,8 @@ export function townPaving(plan: Pick<TownPlan, "pavement" | "blocks" | "superbl
       continue;
     }
     if (r.use === "mall") {
-      // (Its ground is paved as a zone.) One entrance to each of its blocks from the street it lies on.
-      set(i0, STREETS.entranceLots[1], r.south ? last : first, [0, toEdge, E, 0]);
-      set(i1, STREETS.entranceLots[0], r.south ? last : first, [0, toEdge, E, 0]);
+      // (Its ground is paved as a zone.) Two entrances from the street a corner lot lies on.
+      if (!r.inner) for (const lot of STREETS.entranceLots) set(i, lot, r.south ? last : first, [0, toEdge, E, 0]);
       continue;
     }
     blockLots.set([r.x0, r.z0, r.x1, r.z1], 4 * (i + j0 * nx));
@@ -174,5 +175,5 @@ export function townPaving(plan: Pick<TownPlan, "pavement" | "blocks" | "superbl
       for (const lot of [Math.max(0, a), Math.min(lots - 1, b)]) set(i, lot, r.south ? last : first, [0, toEdge, E, 0]);
     }
   }
-  return { x0, z0, blockX: CITY.blockX, blockZ: CITY.blockZ, nx, nz, lotStart, lotWidth: CITY.lotWidth, lots, arms, drives, stalls, blockLots };
+  return { x0, z0, blockX: CITY.blockX, blockZ: CITY.blockZ, nx, nz, lotStart, lotWidth: CITY.lotWidth, lots, arms, drives, stalls, blockLots, ...(plan.park && { park: plan.park }) };
 }

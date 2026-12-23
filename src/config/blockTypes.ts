@@ -29,7 +29,7 @@ export const BUILDING_KINDS = {
   highRise: ["highRise", "penthouse"],
   hospital: ["hospitalMain", "hospitalWing", "hospitalWing", "penthouse"],
   highSchool: ["highWing", "highWing", "highGym", "auditorium"],
-  mall: ["mallHall", "mallAnchor", "mallAnchor"],
+  mall: ["mallHall", "mallAnchor", "mallAnchor", "mallHall", "mallAnchor", "mallHall", "mallAnchor"],
 } as const satisfies Record<string, readonly BlockTypeId[]>;
 export type BuildingKind = keyof typeof BUILDING_KINDS;
 export const BUILDING_KIND_IDS = Object.keys(BUILDING_KINDS) as readonly BuildingKind[];
@@ -329,7 +329,7 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     label: "Big-box store",
     di: 12,
     family: "box",
-    width: [80, 130],
+    width: [145, 165],
     depth: [60, 100],
     height: 7,
     bay: 9,
@@ -1440,7 +1440,7 @@ export const BLOCK_CAPACITY: Record<BlockTypeId, BlockCapacities> = {
     veneer: 1806, // 1.00×
     wall: 2361, // 0.98×
     crossWall: 1800, // 1.50×
-    frame: 3234, // 0.95×
+    frame: 4366, // 1.28×
   },
   mallAnchor: {
     trim: 679, // 0.75×
@@ -1452,7 +1452,7 @@ export const BLOCK_CAPACITY: Record<BlockTypeId, BlockCapacities> = {
     roof: 1097, // 0.65×
     veneer: 1806, // 1.00×
     wall: 2361, // 0.98×
-    frame: 3234, // 0.95×
+    frame: 4366, // 1.28×
   },
   penthouse: {
     trim: 1154, // 1.28×

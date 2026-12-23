@@ -552,7 +552,7 @@ In `src/config/trees.ts`, each with unit and source.
 ## Changelog
 
 - v1.16 (2026-12-22, Phase 13 slice C): the mixed town's downtown is planted (Spec 05 v1.7): street trees in the grass
-  strips, in green pockets, beside the courts' drives and round a green. The same trees by the same model
+  strips, in green pockets, on the plazas' lawn and in the park, never on paving; the hospital and the schools too. The same trees by the same model
   (setting "street"), each redrawn until its crown fits its place, on a stream of their own. Approved.
 - v1.15 (2026-12-22, Phase 13, BL-081): the stem points of free trees and tops are held on their
   side of a building's standing surfaces (TREE-08, decision 28, Cost). Approved.

@@ -25,9 +25,8 @@ import { isLead, worldToBlock } from "../core/blocks/layout";
 import { mixedTownPlan } from "./mixedTown";
 import type { TownId } from "./mixedTown";
 import { townPaving } from "./streets";
-import { curbDistance, onDrive, pavedWithin } from "../core/terrain/paving";
+import { pavedWithin } from "../core/terrain/paving";
 import type { Paving } from "../core/terrain/paving";
-import { STREETS } from "../config/terrain";
 import { TREES } from "../config/trees";
 
 export interface World {
@@ -110,7 +109,7 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
         ? new TreeStand(
             [
               ...clearOfPaving(townTrees(seed, hood.buildings, area ? (t) => Math.hypot(t.x - area.x, t.z - area.z) <= area.radius : undefined), paving),
-              ...(plan ? plantedTrees(seed, plan.planting, (x, z, r) => !!paving && curbDistance(paving, x, z) > STREETS.curb + r && !onDrive(paving, x, z, r)).filter(inArea) : []),
+              ...(plan ? plantedTrees(seed, plan.planting, (x, z, r) => !!paving && !pavedWithin(paving, x, z, r)).filter(inArea) : []),
             ].map((t, id) => (t.id === id ? t : { ...t, id })),
           )
         : null;

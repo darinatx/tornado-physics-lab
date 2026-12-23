@@ -237,7 +237,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 - **REND-08**: `houseInstances(b, damageColors)` shows exactly the standing components:
   failed panels, panes, sections and bays are hidden; a section shows plywood color once its
   covering is gone; rafters show only where the deck is gone and the bay stands; sill plates
-  show once all walls are down; bolts only on a swept slab; shifted houses are offset; DOD
+  show once all walls are down; bolts only on a swept slab; shifted houses are offset; a front and a back door show while
+  the wall they are in stands, clear of its window, where the detailed house has its own *(v1.41)*; DOD
   color tints apply only in damage-color mode.
 - **REND-07**: Tracers are deterministic for a given seed and update sequence, and every live
   tracer stays above the ground, below 0.8·H, and within max(4·R_max, 1.5 × the dust radius)
@@ -337,7 +338,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   course (0.2 m) *(v1.40)*. A framed building's columns, floors and roof beams show wherever its façade or roof is
   gone: they never go *(v1.41)*. Damage color is that of the
   house DOD with the nearest wind (BLDG-20).
-- **REND-35** *(v1.36)*: The mixed town's streets, gutters, curbs, driveways and lot entrances (Spec 05)
+- **REND-35** *(v1.36)*: The mixed town's streets, gutters, curbs, driveways, lot entrances and park walks *(v1.41)* (Spec 05)
   are drawn in the ground's own material, from the same data the sim's cover uses: what is drawn at a
   point is what `surfaceAt` gives there. Edges are sharp at any distance (worked out per pixel, not
   read from the 6 m cover mask) and average out where a street is thinner than a pixel. Debris marks
@@ -598,7 +599,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 ## Changelog
 
 - v1.41 (2026-12-22, Phase 13 slice C): framed buildings (REND-34): columns, one slab a story, roof beams, curtain walls, inside
-  walls; parapets on the top story only. No new draw call. Approved.
+  walls; parapets on the top story only. No new draw call. The park's walks in the ground material (REND-35): no texel read, one
+  short branch per ground pixel in the town. Approved.
 - v1.40 (2026-12-22, Phase 13 slice B): the piers of a home that rolled are knocked down (REND-34); they stood up
   through a floor that came down on its own site. No cost. Approved.
 - v1.39 (2026-12-22, Phase 13 slice B): stories, gables, spires, veneer and mobile homes (REND-34); a paved

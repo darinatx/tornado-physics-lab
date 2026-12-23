@@ -2,7 +2,7 @@
  * Streets, curbs and driveways on a regular block grid (Spec 05 v1.3). One description serves the
  * sim's ground cover, the roughness field and the drawing, each reading it in constant time.
  */
-import { PARKING, STREETS } from "../../config/terrain";
+import { PARK_PATHS, PARKING, STREETS } from "../../config/terrain";
 
 export interface Paving {
   /** The first north–south and east–west center lines (m), the blocks' pitch (m) and their count. */
@@ -37,6 +37,8 @@ export interface Paving {
   /** A paved lot, court or lane on part of a block (Spec 05 v1.6), one per block at most: x0, z0, x1, z1
    *  (m; empty for none), index i + j·nx. Whole paved zones are the cover's (Spec 17). */
   readonly blockLots: Float32Array;
+  /** A park with paths (Spec 05 v1.7): its rectangle out to the curbs (m); none when absent. */
+  readonly park?: { readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number };
 }
 
 /** From one double row's spine to the next: two stalls and an aisle (m). */
@@ -45,7 +47,7 @@ export const STALL_PITCH = 2 * PARKING.length + PARKING.aisle;
 /** Directions a street leaves a crossing in: north −Z, south +Z, east +X, west −X. */
 export const ARM = { north: 1, south: 2, east: 4, west: 8 } as const;
 
-export type Surface = "asphalt" | "gutter" | "curb" | "drive";
+export type Surface = "asphalt" | "gutter" | "curb" | "drive" | "path";
 
 /** Farther from a curb than any point asked about: no street on that side. */
 const NO_STREET = 1e6;
@@ -71,7 +73,10 @@ export function curbDistance(p: Paving, x: number, z: number): number {
   return R - Math.hypot(Math.max(R - u, 0), Math.max(R - v, 0));
 }
 
-/** Is (x, z) on a driveway (from the curb face in), or within `margin` m of one? */
+/** How much a driveway widens at the curb (m); a front walk doesn't. */
+const flareOf = (halfWidth: number): number => (halfWidth < 1 ? 0 : STREETS.flare);
+
+/** Is (x, z) on a driveway or front walk (from the curb face in), or within `margin` m of one? */
 export function onDrive(p: Paving, x: number, z: number, margin = 0): boolean {
   const gx = (x - p.x0) / p.blockX;
   const gz = (z - p.z0) / p.blockZ;
@@ -90,7 +95,7 @@ export function onDrive(p: Paving, x: number, z: number, margin = 0): boolean {
   const off = lx - (lot + 0.5) * p.lotWidth - p.drives[q]!;
   const s = Math.abs(dz);
   if (s < STREETS.half - margin || s > p.drives[q + 1]! + off * p.drives[q + 3]! + margin) return false;
-  const flare = STREETS.flare * Math.min(1, Math.max(0, 1 - (s - STREETS.half) / STREETS.flareLength));
+  const flare = flareOf(hw) * Math.min(1, Math.max(0, 1 - (s - STREETS.half) / STREETS.flareLength));
   return Math.abs(off) <= hw + flare + margin;
 }
 
@@ -104,13 +109,37 @@ export function onLot(p: Paving, x: number, z: number, margin = 0): boolean {
   return r[q + 2]! > r[q]! && x >= r[q]! - margin && x <= r[q + 2]! + margin && z >= r[q + 1]! - margin && z <= r[q + 3]! + margin;
 }
 
+/**
+ * Signed distance from (x, z) to the edge of the park's nearest path (m, negative on one): a loop walk, two
+ * diagonals between its corners, a round walk where they cross, and a way in from the middle of each side.
+ * The ground's shader (src/render/streets.ts) does the same.
+ */
+export function pathDistance(p: Paving, x: number, z: number): number {
+  const r = p.park;
+  if (!r) return NO_STREET;
+  const { edge, half, ring } = PARK_PATHS;
+  const u = Math.abs(x - (r.x0 + r.x1) / 2);
+  const v = Math.abs(z - (r.z0 + r.z1) / 2);
+  const a = (r.x1 - r.x0) / 2 - edge;
+  const b = (r.z1 - r.z0) / 2 - edge;
+  const out = Math.max(u - a, v - b);
+  if (out > edge) return NO_STREET;
+  const middle = Math.hypot(u, v);
+  const loop = Math.abs(out) - half;
+  const round = Math.max(ring[0] - middle, middle - ring[1]);
+  const diagonal = Math.max(Math.abs(u * b - v * a) / Math.hypot(a, b) - half, ring[0] - middle, out);
+  const entry = Math.max(Math.min(u, v) - half, -out);
+  return Math.min(loop, round, diagonal, entry);
+}
+
 /** What is paved at (x, z) by the streets, or null: exactly what is drawn there (REND-35). */
 export function surfaceAt(p: Paving, x: number, z: number): Surface | null {
   const d = curbDistance(p, x, z);
   if (d <= -STREETS.gutter) return "asphalt";
   if (d <= 0) return "gutter";
   if (onDrive(p, x, z)) return "drive";
-  return d <= STREETS.curb ? "curb" : null;
+  if (d <= STREETS.curb) return "curb";
+  return pathDistance(p, x, z) <= 0 ? "path" : null;
 }
 
 /** Is (x, z) on a painted stall line? The ground's shader (src/render/streets.ts) does the same. */
@@ -130,15 +159,15 @@ export function onStallLine(p: Paving, x: number, z: number): boolean {
   return d <= h || (d <= PARKING.length && nearest(s, PARKING.width) <= h);
 }
 
-/** Is any street, curb, driveway or paved lot of a block within `margin` m of (x, z)? */
+/** Is any street, curb, driveway, path or paved lot of a block within `margin` m of (x, z)? */
 export function pavedWithin(p: Paving, x: number, z: number, margin: number): boolean {
-  return curbDistance(p, x, z) <= STREETS.curb + margin || onDrive(p, x, z, margin) || onLot(p, x, z, margin);
+  return curbDistance(p, x, z) <= STREETS.curb + margin || onDrive(p, x, z, margin) || onLot(p, x, z, margin) || pathDistance(p, x, z) <= margin;
 }
 
 /**
  * The paved share of the square cell around each node of a grid (Spec 17 v1.6): streets with their
- * curbs, crossings, driveways and the blocks' own paved lots, by area. Left out: the pavement inside
- * rounded corners.
+ * curbs, crossings, driveways and the blocks' own paved lots, by area, and the park's paths, counted on a
+ * fine grid. Left out: the pavement inside rounded corners.
  */
 export function pavedShare(p: Paving, g: { cell: number; originX: number; originZ: number; nx: number; nz: number }): Float32Array {
   const out = new Float32Array(g.nx * g.nz);
@@ -180,10 +209,15 @@ export function pavedShare(p: Paving, g: { cell: number; originX: number; origin
     const strip = (from: number, to: number, w: number) => add(Math.max(lx, x - w), Math.min(line + s * from, line + s * to), Math.min(lx + p.lotWidth, x + w), Math.max(line + s * from, line + s * to));
     // The flare as a strip of its mean width.
     const f = STREETS.half + STREETS.flareLength;
-    strip(h, f, hw + STREETS.flare / 2);
+    strip(h, f, hw + flareOf(hw) / 2);
     strip(f, p.drives[4 * k + 1]!, hw);
   }
   for (let k = 0; k < p.blockLots.length; k += 4) if (p.blockLots[k + 2]! > p.blockLots[k]!) add(p.blockLots[k]!, p.blockLots[k + 1]!, p.blockLots[k + 2]!, p.blockLots[k + 3]!);
+  if (p.park) {
+    const d = PARK_PATHS.half / 2;
+    for (let x = p.park.x0 + d / 2; x < p.park.x1; x += d)
+      for (let z = p.park.z0 + d / 2; z < p.park.z1; z += d) if (pathDistance(p, x, z) <= 0) add(x - d / 2, z - d / 2, x + d / 2, z + d / 2);
+  }
   for (let q = 0; q < out.length; q++) if (out[q]! > 1) out[q] = 1;
   return out;
 }

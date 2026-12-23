@@ -3,6 +3,7 @@
  * (ridge), Z along the depth, Y up; faces 0:+X, 1:+Z, 2:−X, 3:−Z (front).
  */
 import { AREAL_MASS, LAYOUT, TWO_STORY } from "../../config/buildings";
+import { DOOR } from "../../config/structure";
 import type { Vec2, Vec3 } from "../math/vec";
 import type { Building, HouseSpec, RoofSection, WallPanel } from "./types";
 
@@ -182,4 +183,28 @@ export function interiorWalls(b: Pick<HouseSpec, "width" | "depth">, part: "part
     { x: cx - CORE_ROOM.sx / 2, z: cz, len: CORE_ROOM.sz, alongX: false },
     { x: cx + CORE_ROOM.sx / 2, z: cz, len: CORE_ROOM.sz, alongX: false },
   ];
+}
+
+/** The ground wall panel with the front (face 3) or back (face 1) door (Spec 09: next to the garage's
+ *  column, away from the garage door itself). */
+export function doorPanel(b: Building, face: 1 | 3): number {
+  const nx = Math.max(2, Math.round(b.width / LAYOUT.panelTarget));
+  const doorX = -b.width / 2 + 1.5 * (b.width / nx);
+  let best = -1;
+  let bestD = Infinity;
+  b.panels.forEach((p, i) => {
+    if (p.face !== face || p.isGarage || (b.floor && !p.ground)) return;
+    const d = Math.abs(panelCenter(b, p, 0).x - doorX);
+    if (d < bestD) [best, bestD] = [i, d];
+  });
+  return best;
+}
+
+/** Plan x of a town house's front or back door, clear of the window in its panel (which stands in the panel's
+ *  middle here, where the detailed house moves it aside). */
+export function townDoorX(b: Building, face: 1 | 3): number {
+  const p = b.panels[doorPanel(b, face)]!;
+  const w = DOOR.exterior.width;
+  const off = p.hasWindow ? Math.min(Math.max(p.len / 4, LAYOUT.paneSize / 2 + w / 2 + 0.1), p.len / 2 - w / 2) : 0;
+  return panelCenter(b, p, 0).x + off * faceTangent(face).x;
 }

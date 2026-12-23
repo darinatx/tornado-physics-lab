@@ -132,8 +132,8 @@ preliminary gate.
 
 1. Open the app on the mixed town. Downtown is in the middle: brick buildings of 2–4 stories on every side of the blocks, nine
    mid-rises of 5–14, a 24-story and a 38-story glass tower, a brick church. Parking is in small courts behind them; there are
-   trees along the streets, green pockets between the buildings and a green beside the towers. The hospital
-   stands east of it, the high school west, the shopping mall far to the south-east.
+   trees along the streets, green pockets between the buildings and a park beside the towers. The hospital
+   stands east of it, the high school west, the shopping mall (four department stores round a cross of halls) far to the south-east.
 2. **EF4 through downtown:** **EF4 · Violent wedge**; set **Direction of travel** to 345, click **Restart tornado**, then
    **Spawn tornado**. It passes the high school at about 2¼ minutes, downtown's west side at about 2¾ and the mall at about 4
    (simulated time). (On the default heading of 60° its center passes over the hospital at about 3 minutes, and downtown is
@@ -411,7 +411,23 @@ A's framework with bays and cells carried by a frame, not a second one. Every ty
 - *Walls against a neighbor don't fail* (BLDG-29): 275 of the low-rises' 4,460 bays in the final layout.
 - *Downtown on all four sides of its blocks* (the user's look at the first version, 2026-12-22: the giant parking lots were
   ugly). The same buildings, spread out: ten small courts behind them instead of lots, street trees, green pockets and a
-  green by the towers (Spec 05 decision 11). About 100 low-rises instead of 88.
+  park by the towers (Spec 05 decision 11). About 100 low-rises instead of 88.
+
+**After the user's look at the town** (2026-12-22; Spec 05 decisions 12–14):
+- *The hospital and both schools* each stand on one block with their lot a 3 m walk from the doors. They had two, four and two
+  blocks, mostly lawn. The other blocks have their houses back.
+- *Doors and front walks:* every town house has a front and a back door, drawn while its wall stands (REND-08), and a house without a
+  garage has a walk from its door to the curb (CITY-12). About 40% have no garage, as before.
+- *No tree on paving:* the courts' and plazas' trees are gone or on lawn (CITY-15).
+- *The green is a park* with walks: a loop, two diagonals, a round bed, a way in on each side.
+- *The mall* is seven blocks instead of three (28,000 m² of ground instead of 15,000) on six town blocks instead of eight: about 2,300
+  stalls instead of 4,600.
+- *Big-box stores* are 145–165 m long instead of 80–130, so no bare paving lies beside them.
+- *Both towers* are of standard construction; the 38-story one had drawn weak (Spec 05 decision 15).
+- *Recalibrated* (BLDG-09): the mall's frames, 0.95 to 1.28 of their engineering strength; with seven blocks the first came 12% early.
+- *Debris through the new buildings:* EF4 passes (seed 1, 12 s each) over the mall and a big-box store: 12.9 million piece moves, no crossing.
+- No benchmark was run for these changes (the user's choice): they move buildings and add four blocks far from the benchmarks'
+  houses-only town, and the paths cost one short branch per ground pixel.
 
 **Found on the way.**
 - *Debris hanging on the buildings* (seen in the app): dark panels flat on a tower's side, four floors up. After an EF4, some 450

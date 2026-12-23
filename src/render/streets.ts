@@ -4,7 +4,7 @@
  * them with the same rules as `surfaceAt` and `onStallLine` (src/core/terrain/paving.ts).
  */
 import * as THREE from "three";
-import { PARKING, STREETS } from "../config/terrain";
+import { PARK_PATHS, PARKING, STREETS } from "../config/terrain";
 import { ARM, STALL_PITCH } from "../core/terrain/paving";
 import type { Paving } from "../core/terrain/paving";
 import type { GroundCover } from "../core/terrain/roughness";
@@ -27,7 +27,7 @@ export function streetTexels(p: Paving, zones: GroundCover["rects"] = []): { arm
     const r = zones.find((q) => !q.green && x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1);
     if (r) blocks.set([r.x0, r.z0, r.x1, r.z1], 16 * k + 8);
     // (The one south-east of the middle stands for the four.)
-    const g = zones.find((q) => q.green && q.x0 > x && q.x0 < x + p.blockX / 2 && q.z0 > z && q.z0 < z + p.blockZ / 2);
+    const g = zones.find((q) => q.green && q.x0 >= x && q.x0 < x + p.blockX / 2 && q.z0 >= z && q.z0 < z + p.blockZ / 2);
     if (g) blocks.set([g.x0 - x, g.x1 - x, g.z0 - z, g.z1 - z], 16 * k + 12);
   }
   return {
@@ -63,6 +63,8 @@ export class StreetLayer {
     /** Blocks (x, z), lots per block, where the first lot starts (m). */
     streetSize: { value: new THREE.Vector4(1, 1, 1, 0) },
     streetLot: { value: 1 },
+    /** The park's rectangle: x0, z0, x1, z1 (m; empty for none). */
+    streetPark: { value: new THREE.Vector4(0, 0, 0, 0) },
   };
   private last: Paving | null = null;
   private lastZones = "";
@@ -97,6 +99,8 @@ export class StreetLayer {
     this.uniforms.streetGrid.value.set(p.x0, p.z0, p.blockX, p.blockZ);
     this.uniforms.streetSize.value.set(p.nx, p.nz, p.lots, p.lotStart);
     this.uniforms.streetLot.value = p.lotWidth;
+    const k = p.park;
+    this.uniforms.streetPark.value.set(k?.x0 ?? 0, k?.z0 ?? 0, k?.x1 ?? 0, k?.z1 ?? 0);
   }
 
   /** `streetSurface(w, px, mouth)`: the paved color at world (x, z) and, in alpha, how much of the pixel
@@ -109,6 +113,7 @@ uniform sampler2D streetStalls;
 uniform vec4 streetGrid;
 uniform vec4 streetSize;
 uniform float streetLot;
+uniform vec4 streetPark;
 float streetHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 float streetNoise(vec2 p) {
   vec2 i = floor(p);
@@ -168,6 +173,21 @@ vec4 stallPaint(vec2 w, vec2 px) {
   float worn = 0.82 + 0.18 * streetNoise(w / 1.3);
   return vec4(${vec(STREET_COLOR.paint)}, field * lines * (1.0 - gap) * worn);
 }
+// How much of the pixel at w is on one of the park's paths (pathDistance in paving.ts).
+float parkPath(vec2 w, float p) {
+  if (streetPark.z <= streetPark.x) return 0.0;
+  const float E = ${f(PARK_PATHS.edge)};
+  const float HALF = ${f(PARK_PATHS.half)};
+  vec2 u = abs(w - 0.5 * (streetPark.xy + streetPark.zw));
+  vec2 a = 0.5 * (streetPark.zw - streetPark.xy) - E;
+  float o = max(u.x - a.x, u.y - a.y);
+  if (o > E) return 0.0;
+  float middle = length(u);
+  float round_ = max(${f(PARK_PATHS.ring[0])} - middle, middle - ${f(PARK_PATHS.ring[1])});
+  float diagonal = max(max(abs(u.x * a.y - u.y * a.x) / length(a) - HALF, ${f(PARK_PATHS.ring[0])} - middle), o);
+  float entry = max(min(u.x, u.y) - HALF, -o);
+  return clamp(0.5 - min(min(abs(o) - HALF, round_), min(diagonal, entry)) / p, 0.0, 1.0);
+}
 bool streetArm(int bits, int arm) { return (bits & arm) != 0; }
 vec4 streetSurface(vec2 w, vec2 px, float mouth) {
   vec2 g = (w - streetGrid.xy) / streetGrid.zw;
@@ -200,11 +220,12 @@ vec4 streetSurface(vec2 w, vec2 px, float mouth) {
     vec4 q = texelFetch(streetDrives, ivec2(bi * streetSize.z + lot, row), 0);
     if (q.z > 0.0) {
       float off = lx - (lot + 0.5) * streetLot - q.x;
-      float hw = q.z + ${f(STREETS.flare)} * clamp(1.0 - (a.y - H) / ${f(STREETS.flareLength)}, 0.0, 1.0);
+      float hw = q.z + step(1.0, q.z) * ${f(STREETS.flare)} * clamp(1.0 - (a.y - H) / ${f(STREETS.flareLength)}, 0.0, 1.0);
       drive = streetSpan(off, -hw, hw, px.x) * streetSpan(a.y, H, q.y + off * q.w, px.y);
     }
   }
-  float cover = max(road, drive);
+  float path = parkPath(w, p) * (1.0 - road);
+  float cover = max(max(road, drive), path);
   if (cover <= 0.0) return vec4(0.0);
   float close = 1.0 - smoothstep(0.05, 0.6, p);
   // Asphalt, mottled by wear and patching, and by its grain close up.
@@ -218,7 +239,7 @@ vec4 streetSurface(vec2 w, vec2 px, float mouth) {
   // Driveway joints every 3 m.
   float s = abs(fract((a.y - H) / 3.0 + 0.5) - 0.5) * 3.0;
   concrete *= 1.0 - 0.35 * close * clamp(1.0 - s / 0.03, 0.0, 1.0) * step(0.2, d) * step(0.5, drive);
-  vec3 c = mix(asphalt, concrete, max(rim, drive * step(0.0, d)));
+  vec3 c = mix(asphalt, concrete, max(max(rim, drive * step(0.0, d)), path));
   return vec4(c, cover);
 }`;
 }

@@ -305,7 +305,7 @@ All values go in `src/config/terrain.ts`.
   value (the same tornado state with the open class) whether the core is over farmland, the
   town or scoured ground, while the wind at a point (and so damage) still follows the local
   roughness.
-- **TERR-29** *(v1.6)*: Streets, driveways and blocks' own paved lots *(v1.7)* count as pavement by area: over the mixed town their
+- **TERR-29** *(v1.6)*: Streets, driveways, blocks' own paved lots *(v1.7)* and the park's walks count as pavement by area: over the mixed town their
   share summed over the field's cells equals their area measured point by point (±3%), whichever
   streets fall on grid nodes. Where buildings stand, the field is the buildings' (streets change no
   node whose building roughness exceeds its cover's). A ground track lodges and scours nothing on

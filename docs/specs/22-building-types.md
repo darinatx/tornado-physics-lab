@@ -19,7 +19,7 @@ One-story houses (Spec 03) don't change; two-story homes join them (the user, 20
 | Type | DI | Family | Stories | Plan (m) | Slice |
 |---|---|---|---|---|---|
 | Strip mall | 10 (SM) | box | 1 | 120–170 × 20–26 | A |
-| Big-box store | 12 (LIRB) | box | 1 | 80–130 × 60–100 | A |
+| Big-box store | 12 (LIRB) | box | 1 | 145–165 × 60–100 *(v1.11; was 80–130 long)* | A |
 | Warehouse (tilt-up) | 23 (WHB) | box | 1 | 60–120 × 40–70 | A |
 | Metal building | 21 (MBS) | metal frame | 1 | 60–100 × 30–45 | A |
 | Mobile home, single-wide / double-wide | 3 / 4 (MHSW, MHDW) | manufactured | 1 | 18–23 × 4.3 / 8.5 | B |
@@ -32,7 +32,7 @@ One-story houses (Spec 03) don't change; two-story homes join them (the user, 20
 | High-rise, skyscraper | 19 (HROB) | framed | 24 and 38 | 34–44 × 32–40 | C |
 | Hospital | 20 (IB) | framed, several blocks | 6–8, wings 2–3 | up to 120 × 90 | C |
 | High school | 16 (JHSH) | framed wings, box gym and auditorium | 2, halls 1 (tall) | wings 70–85 × 20 | C |
-| Shopping mall | 11 (LSM) | framed *(v1.11; was box)*, several blocks | 2 | up to 250 × 80 | C |
+| Shopping mall | 11 (LSM) | framed *(v1.11; was box)*, several blocks | 2 | up to 250 × 270: a cross of a hall, two wings and four department stores | C |
 
 A strip mall's floor area, 2,400–4,400 m² *(v1.3; it was 900–2,400)*, runs from the largest strip
 centers to small neighborhood centers in ICSC's US classes (split at 2,800 m², 30,000 sq ft); its
@@ -522,7 +522,7 @@ buildings 900, since few reach their last rows):
 | DI | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
 |---|---|---|---|---|---|---|---|---|---|
 | 10 strip mall | 65/65 | 82/80 | 102/88 | 102/101 | 102/103 | 102/103 | 120/122 | 136/140 | 167/171 |
-| 12 big box | 67/68 | 81/81 | 103/103 | 129/122 | 136/134 | 136/137 | 148/173 | | |
+| 12 big box *(v1.11: 145–165 m long)* | 67/68 | 82/81 | 102/103 | 130/122 | 137/134 | 137/137 | 154/173 | | |
 | 21 metal building | 68/67 | 88/89 | 95/95 | 116/117 | 116/118 | 132/138 | 134/143 | 161/155 | |
 | 23 warehouse | 67/68 | 82/83 | 89/88 | 102/103 | 109/114 | 126/124 | 147/158 | | |
 
@@ -553,7 +553,7 @@ How slice B's parts are set, beyond their own rows:
   apartments' walls and the school's end walls: the scale expects these to last longer than a code-minimum
   estimate says. The lowest, 0.5, is the nave's covering.
 
-A big box is destroyed 14% below the scale's expected wind (just inside its bounds): nothing holds its
+A big box is destroyed 11% below the scale's expected wind (just inside its bounds): nothing holds its
 walls once the roof is off, nor its roof once two sides are down, so the last row follows the roof's
 closely. A strip mall's calibrated roof is now 0.85 of its engineering strength; it had needed 0.5 while
 cells of the same joists could fail apart.
@@ -567,10 +567,11 @@ Slice C's result (2026-12-22, v1.11; 240 passes, whole buildings), median / expe
 | 19 high-rise | 74/70 | 90/86 | 95/93 | 106/101 | 106/104 | 125/129 | 135/143 | 148/145 | 160/159 | 222/228 | |
 | 20 hospital | 71/72 | 84/86 | 94/92 | 107/95 | 114/114 | 121/118 | 136/131 | 139/142 | 139/146 | 152/148 | 202/210 |
 | 16 high school | 67/68 | 79/79 | 95/87 | 95/101 | 95/101 | 111/108 | 111/114 | 126/125 | 138/139 | 159/158 | 184/192 |
-| 11 mall | 70/71 | 85/85 | 95/92 | 95/108 | 112/111 | 129/128 | 153/144 | 159/160 | 190/204 | | |
+| 11 mall | 70/71 | 84/85 | 94/92 | 94/108 | 109/111 | 125/128 | 153/144 | 158/160 | 201/204 | | |
 
 The passes run at the buildings' own sites, so they are of downtown's final layout (Spec 05 decision 11). It changed the wind
 at the low-rises enough to bring their DOD 6 14% late; their walls went from 0.65 to 0.53 of their engineering strength.
+With seven blocks instead of three the mall's first frame went 12% early; its frames went from 0.95 to 1.28.
 
 How slice C's parts are set, beyond their own rows:
 
@@ -907,7 +908,8 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 ## Changelog
 
 - v1.11 (2026-12-22): slice C: framed buildings with their strengths, DOD rules and glass rows; samples by height;
-  penthouses (BLDG-27); the mall framed instead of box (decisions 17–20). Calibrated: rules by small shares of large façades and
+  penthouses (BLDG-27); the mall framed instead of box (decisions 17–20), in seven blocks; big-box stores 145–165 m long (the user: they
+  left bare paving beside them). Calibrated: rules by small shares of large façades and
   roofs, low-rise glass 1,200 Pa, the glass share measured. After watching downtown in the app: walls fit where they fall and
   nothing stays up without support (BLDG-28), for slice A's and B's types too; walls against a neighbor don't fail (BLDG-29);
   no body's center ends a step across a surface (BLDG-12); decisions 21–22. Approved.

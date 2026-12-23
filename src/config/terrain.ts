@@ -60,10 +60,16 @@ export const STREETS = {
   /** A driveway's widening on each side at the curb, and the length it takes (3 ft over 6 ft; look only). */
   flare: 0.9,
   flareLength: 1.8,
+  /** A front walk's half-width, at a house without a garage: 4 ft wide in all (look only). */
+  walkHalf: 0.6,
   /** A paved lot's entrances: half-width, and which of the block's 8 lots they face (look only). */
   entranceHalf: 4.5,
   entranceLots: [2, 5],
 } as const;
+
+/** Downtown's park (Spec 05 v1.7; m, look only): its loop walk's middle from the park's edge (the curbs), the paths'
+ *  half-width, and the round walk in the middle, from and to. */
+export const PARK_PATHS = { edge: 6, half: 1.2, ring: [4, 8] } as const;
 
 /** Painted parking stalls on the mixed town's paved lots (Spec 05 v1.4). Lengths in m. */
 export const PARKING = {

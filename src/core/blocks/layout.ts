@@ -24,6 +24,8 @@ export function randomBlockSpec(type: BlockTypeId, id: number, rng: () => number
 const JOINT = 0.05;
 /** A school's rear wing, behind the front one: shorter, to stay on its plot. */
 const REAR_WING = 0.72;
+/** A mall's side wings, of the main hall's length. */
+const MALL_WING = 0.37;
 
 /** The plan cells a penthouse stands over (Spec 22 v1.11): the middle ones, one or two each way; from
  *  the first to before the last. */
@@ -84,9 +86,16 @@ export function buildingSpecs(kind: BuildingKind, id: number, rng: () => number,
     put(hall, a.width / 2 + hall.width / 2 + JOINT, (hall.depth - a.depth) / 2);
   }
   if (kind === "mall") {
-    // A department store at each end of the hall.
+    // A cross: the hall, a wing out of the middle of each side of it, and a department store at each of the four ends.
     put(b!, -(a.width + b!.width) / 2 - JOINT, 0);
     put(g!, (a.width + g!.width) / 2 + JOINT, 0);
+    for (const [k, side] of [[3, -1], [5, 1]] as const) {
+      const [wing, store] = [list[k]!, list[k + 1]!];
+      wing.width *= MALL_WING;
+      const out = a.depth / 2 + JOINT + wing.width;
+      put(wing, 0, side * (out - wing.width / 2), Math.PI / 2);
+      put(store, 0, side * (out + JOINT + store.width / 2), Math.PI / 2);
+    }
   }
   if (BLOCK_TYPES[list[list.length - 1]!.type].onRoof) crown(list[list.length - 1]!, a);
   if (list.length > 1) for (const s of list) s.group = id;

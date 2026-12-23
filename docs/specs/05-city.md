@@ -34,12 +34,12 @@ south.
 | Zone | Blocks (i, j) | What stands there |
 |---|---|---|
 | Downtown (v1.7) | 5–7, 10–13 | about 100 main-street and office buildings of 2–4 stories and four of 5, 5 mid-rises (6–14 stories), one 24-story and one 38-story tower, a church |
-| Hospital (v1.7) | 8, 10–11 | the hospital and its parking |
-| High school (v1.7) | 3–4, 12–13 | wings, gym, auditorium, field |
+| Hospital (v1.7) | 8, 11 | the hospital and its parking |
+| High school (v1.7) | 3, 12 | wings, gym and auditorium, and their parking |
 | Apartments (v1.5) | seven complexes: 8, 5; 4, 8–9; 1, 12; 8, 12–13; 5, 14; 9, 16; 4, 18–19 | 2–3 story apartment buildings around parking |
 | Shopping strip | 4–7, 15–16 | 4 strip malls and 2 big-box stores behind parking lots |
-| Shopping mall (v1.7) | 10–11, 15–18 | the mall in its parking |
-| Elementary school | 9–10, 5 | wings and gym, playground |
+| Shopping mall (v1.7) | 10–11, 15–17 | the mall in its parking |
+| Elementary school | 9, 5 *(v1.7; was 9–10, 5)* | wings and gym, and their parking |
 | Industrial edge | 0–2, 19–22 | 6 tilt-up warehouses, 6 metal buildings |
 | Mobile home park (v1.6) | 3–4, 20–21 | single- and double-wides on 14 × 30 m spaces |
 | Churches (v1.6) | three house lots each at 2, 7 and 9, 2 | a church and its parking; the rest of the block keeps its houses |
@@ -62,7 +62,7 @@ takes it past the high school, downtown's edge and the mall.
   none. A tree of the houses-only town that would stand on a driveway isn't planted here; the others are the same trees.
 - A zone whose types aren't built yet keeps its houses until they are.
 
-**Slice B's zones** *(v1.6)*. Their streets stay open except the one inside the school's plot.
+**Slice B's zones** *(v1.6)*. Their streets stay open.
 
 - **Apartments:** four buildings on a block, two along each long street with their fronts to it, around a
   paved court with stalls. The outer yards are lawn.
@@ -70,8 +70,8 @@ takes it past the high school, downtown's edge and the mall.
   wide, the unit's end to the lane. One space in ten is empty (as house lots) and one unit in ten is a
   double-wide: between the 3 in 66 surveyed in an Evansville park (Texas Tech, 2006) and the half or so of new
   units nationwide (estimate). About 94 units.
-- **Elementary school:** the wings and gym on the west of the two blocks, a paved lot with stalls east of
-  them, then the playing field (lawn).
+- **Elementary school:** the wings and gym on the west of the block, their lot a 3 m walk east of them, trees round it *(v1.7; it
+  had a second block as a playing field, which read as an empty field)*.
 - **Churches:** the church stands across three lots of the block's north row, its steeple to the street, with
   a paved lot beside it.
 
@@ -82,31 +82,34 @@ change.
   - *The corners* have one wide main-street building or two side by side (a joint apart). Four have a 5-story
     building, which the EF scale counts as a mid-rise, and five a *mid-rise* of 6–14 stories. On most blocks one more building
     stands on each side of the drive, and one in the middle of each side street.
-  - *The two towers* are on neighboring blocks near the zone's middle, behind a 6 m plaza; those two blocks have no
-    parking, and trees in a row through the plaza. The church stands on one of them. Half of the other is a *green*:
-    a lawn with trees round it.
-  - *Parking* is a court in the middle of each of the other ten blocks, out of sight behind the buildings: two small
-    lots, 55 m long, either side of a drive with a row of trees along it.
+  - *The two towers* are on neighboring blocks near the zone's middle, behind a 6 m plaza, both of standard construction; those two blocks have no
+    parking, and a strip of lawn with a row of trees through the middle. The church stands on one of them. Half of the other is
+    the *park*: a lawn out to the curbs with concrete walks 2.4 m wide, a loop 6 m in from its edges, two diagonals between the
+    loop's corners, a round walk where they cross, and a way in from the middle of each side. Trees stand in pairs along the
+    diagonals, one in the round bed, and in clumps on the west and east lawns; the other two lawns are open.
+  - *Parking* is a court in the middle of each of the other ten blocks, out of sight behind the buildings, with
+    stalls on both sides of a drive through it. No tree stands on a lot (the user, 2026-12-22).
   - *Between the buildings* are four green pockets a block, lawn with trees. Four blocks have wider ones in place of the
     buildings by the drives.
   - *Street trees* stand every 15 m in the grass strip along every curb, clear of drives and corners. Each tree
     downtown is a hardwood whose crown fits its place, clear of the walls (8.5 m wide at most on the streets), drawn from a stream of
     its own.
-- **Hospital:** two blocks as one plot. The main building and its two wings on the south block, its lot along the
-  north street.
-- **High school:** four blocks as one plot: two wings, the gym and the auditorium in the northwest, a lot along
-  the north street beside them, the rest a field (lawn).
-- **Mall:** eight blocks as one plot, all paved. The mall lies in the middle, with a lot of about 2,300
-  stalls between it and each long street, two entrances to each.
+- **Hospital:** one block. The two wings stand along the north street, 12 m back, with the main building behind them, and
+  its lot is right beside it, a 3 m walk from the doors. Street trees on all four sides, and trees on the lawns in front and behind.
+- **High school:** one block, laid out the same way: two wings, the gym and the auditorium, their lot a walk's width beside them,
+  trees round it.
+- **Mall:** six blocks as one plot, all paved. The mall lies in the middle: a cross of a long hall, a wing out of each side
+  of it and a department store at each of the four ends, covering about a quarter of the plot. It has six lots, one on each
+  block, with aisles between them; the four at the corners have two entrances each from their street.
 
 **Is that the right number of homes?** Per home, not per building: an apartment building has two units back to
 back for each stretch between its inside walls, on each floor. The table is measured from the built plan (seeds
-1–3: about 3,400 houses *(v1.7: slice C's zones took the place of some 400)*, 900 apartments in 40 buildings, 95
+1–3: about 3,500 houses *(v1.7: slice C's zones took the place of some 300)*, 900 apartments in 40 buildings, 95
 mobile homes).
 
 | Share of homes | This town | West South Central states (RECS 2020) | Enid, OK (city-data.com) |
 |---|---|---|---|
-| Houses | 77% | 70% | 81% |
+| Houses | 78% | 70% | 81% |
 | Apartments, 5 or more units | 20% | 17% | 9% |
 | Buildings of 2–4 units | none | 5% | 7% |
 | Mobile homes | 2% | 8% | 2% |
@@ -124,6 +127,8 @@ blocks; nothing else moves.
 - **Driveways:** every house with a garage door has one: concrete, as wide as the door plus 0.3 m on
   each side, straight out from the garage wall to the curb, flared by 0.9 m on each side at the curb.
   Its place follows from the house's own spec, so it takes no random draw.
+- **Front walks** *(v1.7)*: a house without a garage has no driveway but a concrete walk instead, 1.2 m wide, from its front
+  door straight to the curb. (About four houses in ten: garage share 0.60, below. A garage house's front door is beside its driveway.)
 - **Entrances:** a paved lot has two 9 m entrances through the curb on each street it fronts.
 - **No street markings:** local streets have none. No sidewalks, signs, drains or street lights.
 - **Parking stalls** *(v1.4)* are painted on every paved lot, in the yard in front of its building:
@@ -201,10 +206,11 @@ pages could not be opened. `STREETS` in `src/config/terrain.ts`.
 - **CITY-14** *(v1.6)*: Slice B's zones: seven apartment complexes on ten blocks, each around a paved court with
   whole stalls; every mobile home inside its own space, none on a lane; the school's blocks touch but don't
   overlap; each church inside its three lots, and the block's other houses kept.
-- **CITY-15** *(v1.7)*: Slice C's zones: two towers of 24 and 38 stories, mid-rises of 5–14 and low-rises of 2–4
+- **CITY-15** *(v1.7)*: Slice C's zones: two towers of 24 and 38 stories, both of standard construction, mid-rises of 5–14 and low-rises of 2–4
   downtown, each on its street's sidewalk or plaza and at least a joint from the next, buildings on all four sides of
-  every block with a court; no more than a quarter of downtown is parking; its trees' crowns are clear of its walls; the hospital, the high
-  school and the mall clear of their lots, whose stalls are whole, with an aisle at the street.
+  every block with a court; no more than a quarter of downtown is parking; its trees stand on grass, their crowns clear of its walls; the hospital, the
+  schools and the mall clear of their lots, all but the mall a walk's width beside theirs on one block, whose stalls are whole, with an aisle at the street;
+  the park's walks meet the curb on all four sides and each other, and no tree stands on one.
 - **CITY-09**: The mixed town's roughness follows from what stands there: with every type built,
   downtown reads urban (z₀ ≥ 1 m), house blocks as before, and open parking smoother than either.
 
@@ -212,7 +218,8 @@ pages could not be opened. `STREETS` in `src/config/terrain.ts`.
   superblock, where there is none; no house, typed building or tree trunk stands on a street, curb or
   driveway. The houses-only town has no streets: its cover, trees and roughness are unchanged.
 - **CITY-12**: In the mixed town every house with a garage door has one driveway, reaching from the
-  whole width of its door to the curb without a gap; a house without one has none; each paved lot has
+  whole width of its door to the curb without a gap; a house without one has a front walk from its door to the curb
+  *(v1.7)* and nothing else paved; each paved lot has
   two entrances on each open street it fronts.
 - **CITY-13** *(v1.4)*: Every paved lot has painted stalls in front of its building, all whole and of the
   stated size, on the lot and clear of its building's drive lane or truck yard; none crosses an entrance's
@@ -270,13 +277,22 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
    continuous street fronts of narrow lots with parking behind them.
 11. **Buildings on all four sides, small courts and trees, not rows and open lots** *(v1.7)*. The first layout put the
    same buildings in solid rows, with five half blocks left as parking lots. The user found the lots ugly
-   (2026-12-22) and approved spreading the buildings out, with small courts behind them, planting and a green.
+   (2026-12-22) and approved spreading the buildings out, with small courts behind them, planting and a park.
    The number of buildings stays about the same, so it costs about the same.
+12. **The hospital and the schools on one block each** *(v1.7)*, not two, two and four. Their first plots had the lot apart from
+   the building and a field of lawn between or behind, which the user found weird (2026-12-22). So the schools have no sports field. The other blocks keep their houses.
+13. **The park has walks** *(v1.7)*. A plain lawn with a ring of trees didn't look like a park to the user (2026-12-22). The walks
+   are a rule in x and z, as the streets are: no texture, mesh or draw call, and the sim's ground cover has the same ones.
+14. **A mall of seven parts on six blocks** *(v1.7)*, not three parts on eight. The user found its parking massive and the mall too
+   small (2026-12-22). It had some 14 stalls per 1,000 sq ft of its floors; it now has about 4, in the range
+   malls are planned for (4 to 5, an estimate from common practice). The big-box stores are longer for the same reason (Spec 22): bare paving lay beside them.
+15. **Both towers are of standard construction** *(v1.7)*, not drawn. In the default town the 38-story one had drawn weak, a quarter's
+   chance from shares meant for houses (Spec 03), and the user didn't want it so (2026-12-22). A tower's design is engineered and reviewed.
 
 ## Changelog
 
 - v1.7 (2026-12-22, Phase 13 slice C): downtown, the hospital, the high school and the mall laid out (CITY-15,
-  decisions 10 and 11); with every type built, the town's roughness is checked (CITY-09); homes table updated. Approved.
+  decisions 10 to 15); front walks for the houses without a garage (CITY-12); with every type built, the town's roughness is checked (CITY-09); homes table updated. Approved.
 - v1.6 (2026-12-22): slice B's zones laid out; two-story share sourced (22%); the park moved to the south edge;
   churches on three lots; the share of homes in apartments compared with surveys (decisions 7–9, CITY-14).
   Approved.
