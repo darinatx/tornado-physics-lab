@@ -17,9 +17,10 @@ import { GroundTrack } from "../../src/sim/groundTrack";
 import { createSim } from "../../src/sim/loop";
 import { coverOf, mixedTownPlan } from "../../src/sim/mixedTown";
 import { TownRoughness } from "../../src/sim/terrain";
-import { createWorld } from "../../src/sim/world";
+import { check } from "../helpers";
+import { sharedTown } from "../towns";
 
-const mixed = (seed: number) => createWorld(seed, true, undefined, undefined, undefined, undefined, "mixed");
+const mixed = (seed: number) => sharedTown("mixed", seed);
 const H = CITY.extent / 2;
 const lineX = (i: number) => -H + i * CITY.blockX;
 const lineZ = (j: number) => -H + j * CITY.blockZ;
@@ -87,7 +88,7 @@ describe("Spec 05 — streets and driveways", () => {
           const v = (k / 12 - 0.5) * (b.depth - 0.1);
           for (const [lx, lz] of [[u, -b.depth / 2 + 0.05], [u, b.depth / 2 - 0.05], [-b.width / 2 + 0.05, v], [b.width / 2 - 0.05, v]] as const) {
             const q = toWorld(b, lx, lz);
-            expect(paved(p, q.x, q.z) || onLot(p, q.x, q.z)).toBe(false);
+            check(!paved(p, q.x, q.z) && !onLot(p, q.x, q.z), () => `seed ${seed}: house ${b.id} on pavement at ${q.x}, ${q.z}`);
           }
         }
       for (const b of w.blocks)
@@ -95,18 +96,18 @@ describe("Spec 05 — streets and driveways", () => {
           for (const s of [-1, 1]) {
             const a = blockToWorld(b, (k / 40 - 0.5) * b.width, 0, (s * b.depth) / 2);
             const c = blockToWorld(b, (s * b.width) / 2, 0, (k / 40 - 0.5) * b.depth);
-            expect(paved(p, a.x, a.z) || paved(p, c.x, c.z) || onLot(p, a.x, a.z) || onLot(p, c.x, c.z)).toBe(false);
+            for (const q of [a, c]) check(!paved(p, q.x, q.z) && !onLot(p, q.x, q.z), () => `seed ${seed}: ${b.type} ${b.id} on pavement at ${q.x}, ${q.z}`);
           }
       for (const t of w.trees!.specs)
         for (let a = 0; a < 8; a++) {
           const [x, z] = [t.x + (t.dbh / 2) * Math.cos((a * Math.PI) / 4), t.z + (t.dbh / 2) * Math.sin((a * Math.PI) / 4)];
-          expect(paved(p, x, z) || onLot(p, x, z)).toBe(false);
+          check(!paved(p, x, z) && !onLot(p, x, z), () => `seed ${seed}: tree ${t.id} on pavement at ${x}, ${z}`);
         }
     }
   });
 
   test("CITY-11: the houses-only town has no streets; the mixed town's trees are its trees, less those on driveways, and downtown's", () => {
-    const h = createWorld(1, true);
+    const h = sharedTown("houses");
     expect(h.paving).toBeNull();
     expect(coverOf("houses", 1).paving).toBeUndefined();
     const key = (t: TreeSpec) => JSON.stringify({ ...t, id: 0 }); // place, size and strengths alike
@@ -140,10 +141,10 @@ describe("Spec 05 — streets and driveways", () => {
       if (!g) {
         // The walk, straight out from the front door; nothing else in the yard is paved.
         const door = toWorld(b, townDoorX(b, 3), -b.depth / 2 - 0.05);
-        for (let z = door.z; Math.abs(line - z) > STREETS.half + 0.02; z += toStreet * 0.25) expect(surfaceAt(P, door.x, z)).toBe("drive");
+        for (let z = door.z; Math.abs(line - z) > STREETS.half + 0.02; z += toStreet * 0.25) check(surfaceAt(P, door.x, z) === "drive", () => `house ${b.id}: no walk at ${door.x}, ${z}`);
         for (let k = 0; k <= 20; k++) {
           const x = b.x + (k / 20 - 0.5) * 20;
-          for (const s of [5, 8, 11]) if (Math.abs(x - door.x) > 0.7) expect(paved(P, x, line - toStreet * s)).toBe(false);
+          for (const s of [5, 8, 11]) if (Math.abs(x - door.x) > 0.7) check(!paved(P, x, line - toStreet * s), () => `house ${b.id}: paved yard at ${x}`);
         }
         continue;
       }
@@ -153,7 +154,7 @@ describe("Spec 05 — streets and driveways", () => {
         const q = toWorld(b, g.u + e * w, -b.depth / 2 - 0.05);
         expect(containsPoint(b, q.x, q.z)).toBe(false);
         // From the door straight out: driveway all the way, then the gutter.
-        for (let z = q.z; Math.abs(line - z) > STREETS.half + 0.02; z += toStreet * 0.25) expect(surfaceAt(P, q.x, z)).not.toBeNull();
+        for (let z = q.z; Math.abs(line - z) > STREETS.half + 0.02; z += toStreet * 0.25) check(surfaceAt(P, q.x, z) !== null, () => `house ${b.id}: a gap in the driveway at ${q.x}, ${z}`);
         expect(surfaceAt(P, q.x, line - toStreet * (STREETS.half - 0.2))).not.toBeNull();
       }
       // Not under the house, and not much wider than the door.
@@ -247,10 +248,10 @@ describe("Spec 05 v1.4 — parking stalls", () => {
           const cx = r.x0 - CITY.street / 2 + (CITY.blockX - CITY.lotsPerRow * CITY.lotWidth) / 2 + (lot + 0.5) * CITY.lotWidth;
           expect(surfaceAt(p, cx, street - (north ? 1 : -1) * 3)).toBe("drive");
           for (let dx = -STREETS.entranceHalf; dx <= STREETS.entranceHalf; dx += 0.25)
-            for (let d = 0; d < 20; d += 0.05) if (!store || d < 7) expect(onStallLine(p, cx + dx, street + (north ? d : -d))).toBe(false);
+            for (let d = 0; d < 20; d += 0.05) if (!store || d < 7) check(!onStallLine(p, cx + dx, street + (north ? d : -d)), () => `seed ${seed}: a line across the entrance of ${b.type} ${b.id}, ${dx} m off its middle, ${d} m in`);
         }
         // No line under the building or beside it.
-        for (let x = b.x - b.width / 2; x <= b.x + b.width / 2; x += 0.31) for (const d of [-1, 0, 2, 5]) expect(onStallLine(p, x, wall + (north ? -d : d))).toBe(false);
+        for (let x = b.x - b.width / 2; x <= b.x + b.width / 2; x += 0.31) for (const d of [-1, 0, 2, 5]) check(!onStallLine(p, x, wall + (north ? -d : d)), () => `seed ${seed}: a line ${d} m off the front of ${b.type} ${b.id}`);
       });
       expect(filled).toBeGreaterThan(300);
       expect(twoRows).toBeGreaterThanOrEqual(6); // every metal building's
@@ -314,7 +315,7 @@ describe("Spec 05 v1.4 — parking stalls", () => {
     const bare = { ...cover, paving: { ...P, stalls: new Float32Array(P.stalls.length) } };
     const g = fieldAt(P, plan.blocks[1]!.x, plan.blocks[1]!.z);
     for (let x = g.x0; x < g.x1; x += 1.7) for (let z = g.z0; z < g.z1; z += 0.9) expect(coverAt(cover, x, z)).toBe(coverAt(bare, x, z));
-    expect(createWorld(1, true).paving ?? null).toBeNull();
+    expect(sharedTown("houses").paving ?? null).toBeNull();
   });
 });
 
@@ -346,7 +347,7 @@ describe("Spec 05 v1.6 — slice B's zones", () => {
         expect(n).toBeGreaterThan(30);
         expect(inside(s, r)).toBe(true);
         // The drive from each street comes in through the open middle.
-        for (let d = -PARKING.aisle / 2; d <= PARKING.aisle / 2; d += 0.25) for (let z = r.z0; z <= r.z1; z += 0.3) expect(onStallLine(p, mid.x + d, z)).toBe(false);
+        for (let d = -PARKING.aisle / 2; d <= PARKING.aisle / 2; d += 0.25) for (let z = r.z0; z <= r.z1; z += 0.3) check(!onStallLine(p, mid.x + d, z), () => `seed ${seed}: a line across the court's drive at ${mid.x + d}, ${z}`);
         for (const z of [r.z0 - 0.3, r.z1 + 0.3]) expect(surfaceAt(p, mid.x, z)).toBe("drive");
       }
       // Mobile homes: each on its own 14 m of the lane, beside it.
@@ -469,7 +470,7 @@ describe("Spec 05 v1.6 — slice B's zones", () => {
       const feetOf = plan.blocks.filter((b) => inside(b, zone("downtown")) || ["hospital", "highSchool", "school"].some((id) => inside(b, zone(id)))).map((b) => footprint([b]));
       for (const t of trees) {
         expect(t.crownWidth).toBeLessThanOrEqual(places.get(`${t.x} ${t.z}`)!.crown);
-        for (const f of feetOf) expect(Math.hypot(Math.max(f.x0 - t.x, 0, t.x - f.x1), Math.max(f.z0 - t.z, 0, t.z - f.z1))).toBeGreaterThan(t.crownWidth / 2);
+        for (const f of feetOf) check(Math.hypot(Math.max(f.x0 - t.x, 0, t.x - f.x1), Math.max(f.z0 - t.z, 0, t.z - f.z1)) > t.crownWidth / 2, () => `seed ${seed}: tree ${t.id} against a wall`);
         expect(coverAt(ground, t.x, t.z)).toBe("lawn");
       }
       for (const g of plan.greens) for (const f of feetOf) expect(g.x1 <= f.x0 || g.x0 >= f.x1 || g.z1 <= f.z0 || g.z0 >= f.z1).toBe(true);
@@ -531,7 +532,7 @@ describe("Spec 05 — the park", () => {
       for (let t = 1; t * Math.hypot(a, b) > PARK_PATHS.ring[0]; t -= 0.005) expect(surfaceAt(P, mx + sx * t * a, mz + sz * t * b)).toBe("path");
     expect(surfaceAt(P, mx, mz)).toBeNull();
     // Its trees are clear of the walks by their stems; no walk anywhere else in town.
-    const trees = createWorld(1, true, undefined, undefined, undefined, undefined, "mixed").trees!.specs.filter((t) => t.x > k.x0 && t.x < k.x1 && t.z > k.z0 && t.z < k.z1);
+    const trees = w1.trees!.specs.filter((t) => t.x > k.x0 && t.x < k.x1 && t.z > k.z0 && t.z < k.z1);
     expect(trees.length).toBeGreaterThan(25);
     for (const t of trees) expect(pathDistance(P, t.x, t.z)).toBeGreaterThan(t.dbh / 2);
     expect(pathDistance(P, k.x0 - 0.1, mz)).toBeGreaterThan(1e5);

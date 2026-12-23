@@ -10,6 +10,7 @@ import { createRng } from "../../src/sim/rng";
 import { calibrationTown, townPassSamples } from "../../src/sim/calibrationTown";
 import type { ReachSample } from "../../src/sim/calibrationTown";
 import { exactHouse, randomHouses, rec } from "../houseHelpers";
+import { check } from "../helpers";
 import { DebrisField } from "../../src/core/debris/field";
 
 /** DMG-09 / DMG-16: a lone house (no town flattening) — inside the DI 2 bounds for DOD 1–6,
@@ -29,8 +30,7 @@ describe("Spec 03 — damage (component houses)", () => {
         const st = { ...c.state, velocity: { x: 15, z: 0 }, center: { x, z: 0 } };
         updateBuilding(b, windAt({ x: 0, y: b.roofHeight, z: c.offset }, st, "open"), 0, 1 / 30, t);
         const n = allFailures(b).length;
-        expect(b.dod).toBeGreaterThanOrEqual(lastDod);
-        expect(n).toBeGreaterThanOrEqual(lastN);
+        check(b.dod >= lastDod && n >= lastN, () => `house ${b.id} at ${t} s: DOD ${lastDod} to ${b.dod}, ${lastN} failures to ${n}`);
         lastDod = b.dod;
         lastN = n;
       }

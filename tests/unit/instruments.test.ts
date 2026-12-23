@@ -6,7 +6,7 @@ import { WIND_PARAMS } from "../../src/config/wind";
 import { pressureDeficit } from "../../src/core/wind/pressure";
 import { probeAt } from "../../src/core/wind/probe";
 import { History } from "../../src/ui/history";
-import { baseState } from "../helpers";
+import { baseState, noTrack } from "../helpers";
 import { efRating, msToMph } from "../../src/core/wind/efScale";
 import { carriedFactors, envFactor, twoCellBlend, windAt } from "../../src/core/wind/windField";
 import { createSim } from "../../src/sim/loop";
@@ -31,8 +31,14 @@ describe("Spec 07 — instruments", () => {
       // Outside the core (so α matters) and below z_p (so the profile parameters matter).
       return windAt({ x: c0.x + 300, y: 8, z: c0.z }, snap.tornado, snap.terrain);
     };
-    const control = createSim({ buildings: false });
-    for (let i = 0; i < 400; i++) control.advance(0.25);
+    // (Mature after a second, so that a few seconds bring each run there.)
+    const start = () => {
+      const sim = noTrack(createSim({ buildings: false }, 1, { tUp: 1 }));
+      while (sim.time < 5) sim.advance(0.25);
+      expect(sim.snapshot.phase).toBe("mature");
+      return sim;
+    };
+    const control = start();
     control.advance(1 / 120);
     const controlWind = probe(control.snapshot);
     for (const [key, p] of Object.entries(WIND_PARAMS)) {
@@ -44,8 +50,7 @@ describe("Spec 07 — instruments", () => {
       // Run into the mature phase, then change the parameter and compare the wind at the
       // same tornado-relative point one step later against the unchanged twin (shared: it is
       // the same deterministic run for every parameter).
-      const changed = createSim({ buildings: false });
-      for (let i = 0; i < 400; i++) changed.advance(0.25);
+      const changed = start();
       changed.setParams({ [key]: p.default === p.max ? p.min : p.max });
       changed.advance(1 / 120);
       expect(probe(changed.snapshot), `windAt changes after setting ${key}`).not.toEqual(controlWind);
@@ -53,7 +58,7 @@ describe("Spec 07 — instruments", () => {
   });
 
   test("INST-02: EF readout matches efRating of the peak speed, in mph and m/s", () => {
-    const sim = createSim({ buildings: false });
+    const sim = noTrack(createSim({ buildings: false }));
     for (let i = 0; i < 400; i++) sim.advance(0.25); // into the mature phase
     const r = computeReadout(sim.snapshot);
     expect(sim.snapshot.phase).toBe("mature");
@@ -88,6 +93,21 @@ describe("Spec 07 — instruments", () => {
     expect(probeAt({ x: 0, y: 10, z: 100 }, s, "open").tangential).toBeGreaterThan(0); // cyclonic
   });
 
+  test("INST-05: leaving the ground track out of a run (noTrack, tests/helpers.ts) leaves its tornado as it was", () => {
+    const wedge = { ...PRESETS.find((p) => p.id === "ef4-wedge")!.params, tUp: 1 };
+    const run = (track: boolean) => {
+      const sim = createSim({ buildings: false, track: "storm", stormWinds: true, multiVortex: true }, 1, wedge);
+      if (!track) noTrack(sim);
+      while (sim.time < 4 - 1e-9) sim.advance(0.25);
+      return sim.snapshot;
+    };
+    const [on, off] = [run(true), run(false)];
+    expect(on.groundTrack.list.length).toBeGreaterThan(0);
+    expect(off.groundTrack.list.length).toBe(0);
+    expect(off.tornado).toEqual(on.tornado);
+    expect(computeReadout(off)).toEqual(computeReadout(on));
+  });
+
   test("INST-05: every preset produces its labeled EF rating when mature, run as the app runs it (storm, suction vortices): median in band, peak not past it (v1.24; both EF4s, v1.25)", () => {
     // EF bands on the readout's basis (mph, 3-s gust): each preset's band and the next one's floor
     const floor = [65, 86, 111, 136, 166, 201];
@@ -96,7 +116,7 @@ describe("Spec 07 — instruments", () => {
     for (const p of PRESETS) {
       // the vortices' lives vary with the seed where they set the peak (EF4, EF5)
       for (const seed of p.ef >= 4 && p.id !== "hypothetical-400" ? [1, 2, 3] : [1]) {
-        const sim = createSim({ buildings: false, track: "storm", stormWinds: true, multiVortex: true }, seed, p.params);
+        const sim = noTrack(createSim({ buildings: false, track: "storm", stormWinds: true, multiVortex: true }, seed, p.params));
         const mph: number[] = [];
         const efs: number[] = [];
         // the mature phase's first 120 s at most: about two orbits of the vortices' lives
@@ -149,7 +169,7 @@ describe("Spec 07 — instruments", () => {
         sim.dispose();
       }
       if (p.ef > 2) continue;
-      const sim = createSim(app, 1, p.params);
+      const sim = noTrack(createSim(app, 1, p.params));
       while (sim.time < sim.params.tUp) sim.advance(0.25);
       expect(sim.snapshot.phase).toBe("mature");
       expect(off(sim.snapshot.tornado.center), `${p.name} at full strength`).toBeGreaterThan(half);
@@ -299,7 +319,7 @@ describe("Spec 07 — instruments", () => {
 
   test("INST-11: winds above the measured record are flagged as hypothetical", () => {
     const run = (vPeak: number) => {
-      const sim = createSim({ buildings: false }, 1, { vPeak, rMax: 300, translationSpeed: 15 });
+      const sim = noTrack(createSim({ buildings: false }, 1, { vPeak, rMax: 300, translationSpeed: 15 }));
       while (sim.snapshot.phase !== "mature") sim.advance(0.25);
       return computeReadout(sim.snapshot);
     };
@@ -313,8 +333,9 @@ describe("Spec 07 — instruments", () => {
 
   test("INST-10: debris stats match the pool", () => {
     const ef4 = PRESETS.find((p) => p.id === "ef4-wedge")!;
-    const sim = createSim({}, 2, ef4.params);
-    while (sim.time < 65) sim.advance(0.25); // ~900 airborne by 60 s; later only costs time
+    // Its winds in an 80 m core, mature, over the town from the first step.
+    const sim = createSim({ start: { x: -60, z: 0 } }, 2, { ...ef4.params, rMax: 80, heading: 0, tUp: 0 });
+    while (sim.time < 4) sim.advance(0.25);
     const r = computeReadout(sim.snapshot);
     const live = sim.debris.pieces;
     const air = live.filter((p) => !p.resting);
@@ -330,6 +351,7 @@ describe("Spec 07 — instruments", () => {
     let put = false;
     const sim = createSim(
       {
+        buildings: false, // (the tornado is still outside the town)
         lofting: true,
         inject: {
           debris: (t, f) => {
@@ -359,6 +381,7 @@ describe("Spec 07 — instruments", () => {
     let put = false;
     const sim = createSim(
       {
+        buildings: false, // (the tornado is still outside the town)
         lofting: true,
         inject: {
           debris: (t, f) => {
@@ -395,7 +418,7 @@ describe("Spec 07 — instruments", () => {
       [100, 30, "two-cell"], // S ≈ 3.3
     ];
     for (const [vPeak, updraftMax, expected] of cases) {
-      const sim = createSim({ buildings: false }, 1, { vPeak, updraftMax });
+      const sim = noTrack(createSim({ buildings: false }, 1, { vPeak, updraftMax }));
       for (let i = 0; i < 400; i++) sim.advance(0.25); // mature
       const r = computeReadout(sim.snapshot);
       const b = twoCellBlend(sim.snapshot.tornado);
@@ -412,7 +435,8 @@ describe("Spec 07 — instruments", () => {
     let be: ReturnType<typeof createLocalBackend> | null = null;
     // Without trees: the check is the report against the engine's failures, and the treeless
     // town's wind fails enough detailed houses in 8 s (Spec 15's roughness slows it).
-    const sim = createSim({ trees: false }, 3, { tUp: 5, tMature: 40, tRope: 5, translationSpeed: 20 }, (_s, b) => (be = createLocalBackend(b)));
+    // (Only the houses round the zone, half the usual zone: what is checked is the report of each.)
+    const sim = createSim({ trees: false, area: { x: 0, z: 0, radius: 120 }, detailHouses: 6 }, 3, { tUp: 5, tMature: 40, tRope: 5, translationSpeed: 20 }, (_s, b) => (be = createLocalBackend(b)));
     sim.setDetailFocus({ x: 0, z: 0 });
     for (let n = 0; n < 8 * 60; n++) sim.advance(1 / 60);
     const engine = be!.engines[0]!;

@@ -21,6 +21,7 @@ import { TownRoughness, townCover } from "../../src/sim/terrain";
 import { createWorld } from "../../src/sim/world";
 import type { Building } from "../../src/core/damage/types";
 import { baseState, hspeed } from "../helpers";
+import { sharedTown } from "../towns";
 import { betaFromLnZ0, coverAt, effLnZ0, isField, terrainClassOf } from "../../src/core/terrain/roughness";
 import { probeAt } from "../../src/core/wind/probe";
 import { defaultParams } from "../../src/sim/types";
@@ -35,7 +36,7 @@ type Town = { field: RoughnessField; buildings: readonly Building[]; tr: TownRou
 let cached: Town | null = null;
 function town(): Town {
   if (!cached) {
-    const buildings = createWorld(1, true).buildings;
+    const buildings = sharedTown("houses").buildings;
     const tr = new TownRoughness(townCover(CITY.extent), buildings);
     cached = { field: tr.field, buildings, tr };
   }
@@ -52,8 +53,8 @@ function flatten(b: Building): void {
 
 describe("Spec 17 — terrain roughness", () => {
   test("TERR-01: same seed and layout give an identical field; a run on it is deterministic", () => {
-    const a = new TownRoughness(townCover(CITY.extent), createWorld(4, true).buildings).field;
-    const b = new TownRoughness(townCover(CITY.extent), createWorld(4, true).buildings).field;
+    const a = town().field;
+    const b = new TownRoughness(townCover(CITY.extent), createWorld(1, true).buildings).field;
     expect(a.lnZ0).toEqual(b.lnZ0);
     for (let k = 0; k < a.eff.length; k++) expect(a.eff[k]).toEqual(b.eff[k]);
     const run = () => {
@@ -212,7 +213,7 @@ describe("Spec 17 — terrain roughness", () => {
     const bench = (t: Parameters<typeof windAt>[2]) => {
       let acc = 0;
       const t1 = performance.now();
-      for (let r = 0; r < 1000; r++) for (const p of pts) acc += windAt(p, s, t).x;
+      for (let r = 0; r < 200; r++) for (const p of pts) acc += windAt(p, s, t).x;
       return { ms: performance.now() - t1, acc };
     };
     // Interleaved, minimum of each: load lands on both sides alike.

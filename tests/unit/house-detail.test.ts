@@ -24,7 +24,7 @@ import { houseContents, livingContentsMass, rooms } from "../../src/core/structu
 import { CONTENT_KINDS } from "../../src/core/structure/level2";
 import { floorPlan, qmul, qrot } from "../../src/core/structure/framing";
 import { surveyDetail } from "../../src/core/structure/survey";
-import { baseState } from "../helpers";
+import { baseState, check } from "../helpers";
 
 /** A level 2 house whose drawn parts pass `want` (searching draw seeds from `from`). */
 export function level2House(want: (f: HouseFeatures) => boolean, opts: { cls?: Building["cls"]; from?: number; hasGarage?: boolean } = {}): Building {
@@ -78,11 +78,8 @@ describe("Spec 14 — house detail level 2: components (slice A)", () => {
       for (const m of f.members)
         for (const s of m.collision)
           for (const p of solidOf(m, s).pts) {
-            expect(p.x, `${m.kind} in lot`).toBeGreaterThanOrEqual(lot.x0 - 1e-6);
-            expect(p.x, `${m.kind} in lot`).toBeLessThanOrEqual(lot.x1 + 1e-6);
-            expect(p.z, `${m.kind} in lot`).toBeGreaterThanOrEqual(lot.z0 - 1e-6);
-            expect(p.z, `${m.kind} in lot`).toBeLessThanOrEqual(lot.z1 + 1e-6);
-            expect(p.y, `${m.kind} above ground`).toBeGreaterThanOrEqual(-1e-6);
+            check(p.x >= lot.x0 - 1e-6 && p.x <= lot.x1 + 1e-6 && p.z >= lot.z0 - 1e-6 && p.z <= lot.z1 + 1e-6, () => `${m.kind} out of the lot at ${p.x}, ${p.z}`);
+            check(p.y >= -1e-6, () => `${m.kind} below the ground, ${p.y}`);
           }
       // New parts (and trusses) against everything; the level 1 house's own joints are Spec 09's.
       const isNew = (m: Member) => L2.has(m.kind) || (f.features.truss && m.kind === "rafterPair");

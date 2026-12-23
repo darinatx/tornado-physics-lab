@@ -21,7 +21,7 @@ import { DebrisField } from "../../src/core/debris/field";
 import { DEBRIS_KINDS, LIGHT, WET, type DebrisKind } from "../../src/config/debris";
 import type { AloftStorm } from "../../src/core/storm/aloft";
 import type { TornadoState } from "../../src/core/wind/types";
-import { baseState } from "../helpers";
+import { baseState, check } from "../helpers";
 import { growthSimple, PGRID, precipGrid, PRESETS, RADAR_SITE, sampleGrid, STORM_MOTION, stormAt } from "../../src/core/storm";
 import { createRadarClient, runRadarJob, type RadarJob, type RadarResult, type RadarWorkerLike, type RainGrids } from "../../src/sim/radarClient";
 import { RadarSite } from "../../src/sim/radarSite";
@@ -212,13 +212,13 @@ describe("Spec 20 — radar", () => {
   test("RADAR-07: clear-air echo before the storm, not shaped like it; at the storm's range no voids", () => {
     const young = storm(2);
     const z = values(scanOf(young, "Reflectivity"));
-    for (const q of z) if (!isNaN(q)) expect(q).toBeLessThan(20); // insects and speckle only
+    for (const q of z) if (!isNaN(q)) check(q < 20, () => `${q} dBZ before the storm`); // insects and speckle only
     for (const mode of ["Velocity", "Correlation coefficient"] as RadarMode[]) {
       const v = values(scanOf(young, mode));
       let empty = 0;
       for (const q of v) if (isNaN(q)) empty++;
       expect(empty / v.length).toBeLessThan(0.01); // patchy insects: a few small gaps
-      for (const q of values(scanOf(S60, mode))) expect(isNaN(q)).toBe(false); // the mature storm: none
+      for (const q of values(scanOf(S60, mode))) check(!isNaN(q), () => `${mode}: a void in the mature storm`); // the mature storm: none
     }
   });
 

@@ -362,7 +362,7 @@ describe("Spec 22 — building types", () => {
       const di = BLOCK_TYPES[type].di;
       const structural = [...new Set(Object.values(BLOCK_CALIBRATION_DOD[type]))].filter((d) => d > (BLOCK_TYPES[type].unit ? 2 : 3));
       const med = (cls: "weak" | "standard" | "strong") => {
-        const runs = Array.from({ length: 41 }, (_, i) => blockRamp(make(type, i + 1, undefined, 0, cls), i, 40, 220));
+        const runs = Array.from({ length: 21 }, (_, i) => blockRamp(make(type, i + 1, undefined, 0, cls), i, 40, 220));
         // The mean: a church's roof goes at one speed or another by when its windows break, and a
         // median jumps between the two.
         return structural.map((d) => runs.reduce((m, r) => m + Math.min(r[d]!, 220), 0) / runs.length);

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { SIM_DEFAULTS } from "../../src/config/sim";
 import { BENCH_BUDGET, BENCH_FLAG, BENCH_SCENES, budgetUse, compareReports, machine, minOfRuns, runScene, SECTIONS } from "../../src/bench/bench";
-import type { BenchReport, SceneResult } from "../../src/bench/bench";
+import type { BenchReport, BenchScene, SceneResult } from "../../src/bench/bench";
 import { DEBRIS } from "../../src/config/debris";
 import { HeavyEngine } from "../../src/sim/heavyEngine";
 import { createSim } from "../../src/sim/loop";
@@ -18,21 +18,22 @@ import { QUICK_PASS } from "../harness/runPassthrough";
 
 const SHORT = { warmupS: 0.5, measureS: 0.5 };
 const scene = (id: string) => BENCH_SCENES.find((s) => s.id === id)!;
+/** Each scene's short run with the timing hook, once for the tests that read it. */
+const timed = new Map<string, SceneResult>();
+const timedRun = (s: BenchScene): SceneResult => timed.get(s.id) ?? timed.set(s.id, runScene(s, SHORT)).get(s.id)!;
 
 describe("Spec 18 — benchmark", () => {
-  test("BENCH-01: exactly two seeded scenes; a scene run twice gives the same fingerprint", () => {
+  // Run twice, once with the hook and once without: the same result shows both that a run repeats and that the hook
+  // leaves it alone.
+  test("BENCH-01, BENCH-02: exactly two seeded scenes; a scene run twice gives the same fingerprint, with the timing hook or without", () => {
     expect(BENCH_SCENES.map((s) => s.id)).toEqual(["ef4-town", "detail-core"]);
     for (const s of BENCH_SCENES) expect(Number.isInteger(s.seed)).toBe(true);
-    for (const s of BENCH_SCENES) expect(runScene(s, SHORT).fingerprint).toBe(runScene(s, SHORT).fingerprint);
-  }, 300000);
-
-  test("BENCH-02: the timing hook changes no physics", () => {
-    for (const s of BENCH_SCENES) expect(runScene(s, { ...SHORT, timing: false }).fingerprint).toBe(runScene(s, SHORT).fingerprint);
+    for (const s of BENCH_SCENES) expect(runScene(s, { ...SHORT, timing: false }).fingerprint).toBe(timedRun(s).fingerprint);
   }, 300000);
 
   test("BENCH-03: steps in the window, every section ≥ 0 and summing to the total; detail only in detail-core", () => {
     for (const s of BENCH_SCENES) {
-      const r = runScene(s, SHORT);
+      const r = timedRun(s);
       expect(r.steps).toBe(Math.round(SHORT.measureS / SIM_DEFAULTS.dt));
       for (const k of ["total", ...SECTIONS] as const) expect(r.ms[k]).toBeGreaterThanOrEqual(0);
       const sum = SECTIONS.reduce((a, k) => a + r.ms[k], 0);

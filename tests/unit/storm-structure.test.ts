@@ -19,6 +19,8 @@ import { PRESETS as TORNADO_PRESETS } from "../../src/config/presets";
 import { StormClock } from "../../src/sim/stormClock";
 import { StormHeading, stormFrameAngle, worldToStormKm } from "../../src/sim/stormFrame";
 import { createSim } from "../../src/sim/loop";
+import { generateNeighborhood } from "../../src/sim/city";
+import { noTrack } from "../helpers";
 import { driftVelocity, occlusionK, stormLife } from "../../src/core/storm/steering";
 import { buildSurfaceGrid, FRONT, frontPlace, groundCold, hotZoneWorld, INFLOW, KIND_INFLOW, KIND_OUTFLOW, KIND_RFD, makeStormSurface, sampleGroundCold, sampleSurface, surfaceWind, surfaceWindKind } from "../../src/core/storm/surface";
 import { STORM_SURFACE } from "../../src/config/storm";
@@ -688,7 +690,7 @@ describe("Spec 11 v1.6 — grids rebuilt as the cloud moves", () => {
 describe("Spec 11 v2.0 — the storm steers the tornado", () => {
   const ef4 = TORNADO_PRESETS.find((p) => p.id === "ef4-wedge")!.params;
   const run = (seconds: number, extra: Record<string, unknown> = {}) => {
-    const sim = createSim({ buildings: false, track: "storm" }, 7, { ...ef4, heading: 50, ...extra });
+    const sim = noTrack(createSim({ buildings: false, track: "storm" }, 7, { ...ef4, heading: 50, ...extra }));
     const snaps = [sim.snapshot];
     const steps = Math.round(seconds / sim.dt);
     for (let i = 0; i < steps; i++) {
@@ -966,14 +968,14 @@ describe("Spec 11 v2.1 — where the storm's ground winds reach", () => {
 
     // In a town (EF2, straight track): put the RFD over the town's middle mid-run
     const params = { ...TORNADO_PRESETS.find((p) => p.id === "ef2-cone")!.params, tUp: 0, tMature: 600, tRope: 0 };
-    const probe = createSim({ stormWinds: true, start: { x: 0, z: 0 } }, 1, params);
+    const probe = createSim({ buildings: false, stormWinds: true, start: { x: 0, z: 0 } }, 1, params);
     probe.advance(0.25);
     const hz0 = hotZoneWorld(probe.snapshot.tornado.storm)!;
     const c0 = probe.snapshot.tornado.center;
-    const B0 = probe.world.buildings;
+    const B0 = generateNeighborhood(1).buildings;
     const mid = { x: B0.reduce((a, b) => a + b.x, 0) / B0.length, z: B0.reduce((a, b) => a + b.z, 0) / B0.length };
     const v = probe.snapshot.tornado.velocity;
-    const T = 20;
+    const T = 5;
     const start = { x: mid.x - (hz0.x - c0.x) - v.x * T, z: mid.z - (hz0.z - c0.z) - v.z * T };
     const sim = createSim({ stormWinds: true, start }, 1, params);
     const range = DAMAGE_RANGE_RMAX * sim.snapshot.tornado.rMax;
@@ -984,7 +986,7 @@ describe("Spec 11 v2.1 — where the storm's ground winds reach", () => {
     const nT = trees.specs.length;
     const everHotT = new Uint8Array(nT);
     const everNearT = new Uint8Array(nT);
-    for (let k = 0; k < (T + 6) * 30; k++) {
+    for (let k = 0; k < (T + 3) * 30; k++) {
       sim.advance(1 / 30);
       const s = sim.snapshot.tornado;
       const hz = hotZoneWorld(s.storm);

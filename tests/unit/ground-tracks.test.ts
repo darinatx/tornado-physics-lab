@@ -15,7 +15,7 @@ import { createSim } from "../../src/sim/loop";
 import type { TornadoParams } from "../../src/sim/types";
 import { peakTexels, peakWindAlpha, peakWindColor, PEAK_WIND_SCALE, soilShade, trackTexels, TrackLayer, TRACK_COLOR, SCOUR_STRIPPED } from "../../src/render/groundTrackLayer";
 import { PEAK_LEGEND_MARKS } from "../../src/ui/peakWindLegend";
-import { hspeed } from "../helpers";
+import { check, hspeed, noTrack } from "../helpers";
 
 const FARM = { base: "farmland" as const, rects: [] };
 /** A mature tornado heading +X along z = 0, its core reaching x = 0 at `arrive` s. */
@@ -69,7 +69,8 @@ describe("Spec 19 — ground damage tracks", () => {
           for (let r = from; r <= Math.max(from, sv.orbitRadius + 5 * sv.coreRadius); r += 2)
             for (let k = 0; k < 360; k++) {
               const a = (2 * Math.PI * k) / 360;
-              expect(hspeed(windAt({ x: r * Math.cos(a), y: TRACK.sampleHeight, z: r * Math.sin(a) }, s, "open")), `V ${vMax} R ${rMax} N ${N} r ${r}`).toBeLessThan(umin);
+              const v = hspeed(windAt({ x: r * Math.cos(a), y: TRACK.sampleHeight, z: r * Math.sin(a) }, s, "open"));
+              check(v < umin, () => `V ${vMax} R ${rMax} N ${N} r ${r}: ${v} m/s, over ${umin}`);
             }
         }
     // some reach the threshold only in the vortices' band
@@ -84,23 +85,22 @@ describe("Spec 19 — ground damage tracks", () => {
     const xs = [1, 9];
     const zs: number[] = [];
     for (let z = -419; z < 420; z += 2) zs.push(z);
-    const peak = new Map<string, number>();
-    const dose = new Map<string, number>();
+    const peak = new Float64Array(xs.length * zs.length);
+    const dose = new Float64Array(xs.length * zs.length);
+    // the lattice's wind under them, once a step
+    const [i0, j0] = [Math.floor(xs[0]! / L), Math.floor(zs[0]! / L)];
+    const nj = Math.floor(zs.at(-1)! / L) + 2 - j0;
+    const lat = Array.from({ length: (Math.floor(xs.at(-1)! / L) + 2 - i0) * nj }, () => ({ x: 0, z: 0 }));
     const umin = Math.min(TRACK.cropLodge, TRACK.lawnFlatten);
     while (sim.time < 30 + 450 / 15) {
       sim.advance(sim.dt);
       const s = sim.snapshot.tornado;
       const terrain = sim.snapshot.terrain;
       if (!s.subvortices) continue;
-      const lat = new Map<string, { x: number; z: number }>();
-      const w = (i: number, j: number) => {
-        const k = `${i},${j}`;
-        let v = lat.get(k);
-        if (!v) lat.set(k, (v = windAt({ x: i * L, y: TRACK.sampleHeight, z: j * L }, s, terrain)));
-        return v;
-      };
-      for (const x of xs)
-        for (const z of zs) {
+      lat.forEach((_, n) => (lat[n] = windAt({ x: (i0 + Math.floor(n / nj)) * L, y: TRACK.sampleHeight, z: (j0 + (n % nj)) * L }, s, terrain)));
+      const w = (i: number, j: number) => lat[(i - i0) * nj + j - j0]!;
+      xs.forEach((x, xi) =>
+        zs.forEach((z, zi) => {
           const i = Math.floor(x / L);
           const j = Math.floor(z / L);
           const tx = (x - i * L) / L;
@@ -109,25 +109,25 @@ describe("Spec 19 — ground damage tracks", () => {
           const wx = (1 - tz) * ((1 - tx) * a.x + tx * b.x) + tz * ((1 - tx) * c.x + tx * d.x);
           const wz = (1 - tz) * ((1 - tx) * a.z + tx * b.z) + tz * ((1 - tx) * c.z + tx * d.z);
           const sp = Math.hypot(wx, wz);
-          const k = `${x},${z}`;
-          if (sp > (peak.get(k) ?? 0)) peak.set(k, sp);
-          if (sp >= umin) dose.set(k, (dose.get(k) ?? 0) + scourRate(sp, 0) * sim.dt);
-        }
+          const k = xi * zs.length + zi;
+          if (sp > peak[k]!) peak[k] = sp;
+          if (sp >= umin) dose[k]! += scourRate(sp, 0) * sim.dt;
+        }),
+      );
     }
     const tr = sim.snapshot.groundTrack;
     let compared = 0;
     let worstPeak = 0;
     let doseRef = 0;
     let doseGot = 0;
-    for (const [k, truth] of peak) {
-      if (truth < umin * 1.05) continue;
-      const [x, z] = k.split(",").map(Number) as [number, number];
-      const c = tr.cellAt(x, z)!;
+    peak.forEach((truth, k) => {
+      if (truth < umin * 1.05) return;
+      const c = tr.cellAt(xs[Math.floor(k / zs.length)]!, zs[k % zs.length]!)!;
       worstPeak = Math.max(worstPeak, Math.abs(c.peak - truth) / truth);
-      doseRef += dose.get(k) ?? 0;
+      doseRef += dose[k]!;
       doseGot += c.dose;
       compared++;
-    }
+    });
     expect(compared).toBeGreaterThan(300);
     // 1.0 % measured; 3.8 % without the vortex passes
     expect(worstPeak).toBeLessThan(0.02);
@@ -277,10 +277,11 @@ describe("Spec 19 — ground damage tracks", () => {
   test("TERR-31: the scour dose has no edge at 3·R_max: far cells take their wind's dose (within 25%), pavement none", async () => {
     const { initRapier } = await import("../../src/sim/structureWorld");
     await initRapier();
-    // the one preset whose wind passes the onset beyond 3·R_max beside its path
+    // the one preset whose wind passes the onset beyond 3·R_max beside its path, at half its size (the wind at so many
+    // radii is the same; the cells and the time to cover them go with R_max cubed)
     const pr = PRESETS.find((p) => p.id === "hypothetical-400")!;
-    const R = pr.params.rMax!;
-    const params = { ...pr.params, tUp: 0, tMature: 1e4, tRope: 0, heading: 0, turnRate: 0 };
+    const R = pr.params.rMax! / 2;
+    const params = { ...pr.params, rMax: R, tUp: 0, tMature: 1e4, tRope: 0, heading: 0, turnRate: 0 };
     const cover = { base: "farmland" as const, rects: [{ x0: 0, z0: -4000, x1: 192, z1: 4000, kind: "pavement" as const }] };
     const sim = createSim({ buildings: false, cover, start: { x: -4 * R, z: 0 }, multiVortex: true, stormWinds: true }, 1, params);
     // the far zone's 32 m patches (their centres) on the strong side of the path
@@ -459,7 +460,7 @@ describe("Spec 19 — ground damage tracks", () => {
     const umin = Math.min(TRACK.cropLodge, TRACK.lawnFlatten) * (1 - TRACK.variation.plants);
     for (const id of ["ef2-cone", "ef3-strong", "ef4-wedge"]) {
       const p = PRESETS.find((x) => x.id === id)!;
-      const sim = createSim({ buildings: false, track: "storm", stormWinds: true, multiVortex: true }, 1, p.params);
+      const sim = noTrack(createSim({ buildings: false, track: "storm", stormWinds: true, multiVortex: true }, 1, p.params)); // only the wind is read
       while (sim.time < sim.params.tUp + 60) sim.advance(0.25);
       const s = sim.snapshot.tornado;
       expect(s.storm, id).toBeTruthy();
