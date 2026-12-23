@@ -487,7 +487,7 @@ describe("Spec 15 — cost, with suction vortices (Spec 01 v3.1)", () => {
       stand.everyStep = every;
       // A core with 4 vortices crossing the town's middle, the weight growing in over 10 s (or
       // standing in it at full weight: after the first step only the orbit moves the wind)
-      for (let t = 0; t <= 40; t += 0.16) {
+      for (let t = 0; t <= 26; t += 0.16) {
         const s0 = baseState({ center: { x: (speed > 0 ? -300 : 0) + speed * t, z: 40 }, velocity: { x: speed, z: 0 }, vMax, rMax: 200 });
         const sv = subvortexState(s0, 4, orbitRate(s0) * t, seed)!;
         const s = { ...s0, subvortices: { ...sv, weight: speed > 0 ? Math.min(1, t / 10) : 1 } };

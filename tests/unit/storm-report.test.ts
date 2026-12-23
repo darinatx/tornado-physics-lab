@@ -89,17 +89,47 @@ function runPass(record: boolean, perStep?: (s: Sim) => void): { sim: Sim; rec: 
   return { sim, rec };
 }
 
-/** The pass with lofting on, run once for the tests of paper and insulation: REP-24 reads its record, REP-25 then wets its
- *  pieces by hand and takes another. */
-let light45: { sim: Sim; rec: StormRecorder } | null = null;
-const lightPass = () => {
-  if (!light45) {
-    const sim = createSim({ ...PASS_CFG, lofting: true }, 11, PASS);
-    light45 = { sim, rec: new StormRecorder(sim) };
-    while (sim.time < 45 - 1e-9) sim.advance(0.25);
-  }
-  return light45;
-};
+/** The pass with lofting on and some debris put aloft by hand, run once for the tests that read its record (REP-20 at
+ *  90 s, REP-24 at 45 s) and for REP-25, which wets the pieces still up and takes another. */
+let lofted: ReturnType<typeof runLoftPass> | null = null;
+const loftPass = () => (lofted ??= runLoftPass());
+function runLoftPass() {
+  let put = false;
+  const sim = createSim(
+    {
+      ...PASS_CFG,
+      lofting: true,
+      inject: {
+        debris: (t, f) => {
+          if (put) return;
+          put = true;
+          const cb = sim.params.cloudBase;
+          const c = sim.snapshot.tornado.center;
+          const R = sim.snapshot.tornado.rMax;
+          for (let i = 0; i < 40; i++) {
+            const a = (i / 40) * 2 * Math.PI;
+            // light siding, heavier glass and studs (which fall straight back) on the core's ring,
+            // just under the cloud base, rising
+            const kind = i % 4 === 0 ? "glass" : i % 4 === 1 ? "stud" : "siding";
+            f.launch(kind, { x: c.x + R * Math.cos(a), y: cb - 0.5, z: c.z + R * Math.sin(a) }, { x: 0, y: 40, z: 0 }, [0, 0, 0, 1], t, 3, -1);
+          }
+          // OSB high over the map's corner: carried off it aloft
+          for (let i = 0; i < 6; i++) f.launch("osb", { x: 5990 - i, y: cb + 2500, z: -5990 + i }, { x: 0, y: 0, z: 0 }, [0, 0, 0, 1], t, 2, -1);
+        },
+      },
+    },
+    11,
+    PASS,
+  );
+  const rec = new StormRecorder(sim);
+  // The scene's own houses can loft a piece too: counted here apart from the ones launched.
+  const own = new Map<number, number>();
+  sim.observe({ debrisGone: (p, why) => void (why === "lofted" && !p.light && p.sourceId !== -1 && own.set(p.id, p.represents)) });
+  while (sim.time < 45 - 1e-9) sim.advance(0.25);
+  const at45 = rec.record();
+  while (sim.time < 90 - 1e-9) sim.advance(0.25);
+  return { sim, rec, own, at45, at90: rec.record() };
+}
 
 // ---------------------------------------------------------------------------------------------
 // Scripted records (survey tests): a straight track east from the origin.
@@ -977,39 +1007,7 @@ describe("Spec 16 v1.12 — the storm-steered track", () => {
 
 describe("Spec 16 v1.12 — lofted debris in the report", () => {
   test("REP-20: the engineering assessment tallies the lofted debris (pieces, objects, mass), its highest, what fell back (where, the farthest from its house) and what left the map aloft by kind; it equals Spec 04's ledger", () => {
-    let put = false;
-    const sim = createSim(
-      {
-        ...PASS_CFG,
-        lofting: true,
-        inject: {
-          debris: (t, f) => {
-            if (put) return;
-            put = true;
-            const cb = sim.params.cloudBase;
-            const c = sim.snapshot.tornado.center;
-            const R = sim.snapshot.tornado.rMax;
-            for (let i = 0; i < 40; i++) {
-              const a = (i / 40) * 2 * Math.PI;
-              // light siding, heavier glass and studs (which fall straight back) on the core's ring,
-              // just under the cloud base, rising
-              const kind = i % 4 === 0 ? "glass" : i % 4 === 1 ? "stud" : "siding";
-              f.launch(kind, { x: c.x + R * Math.cos(a), y: cb - 0.5, z: c.z + R * Math.sin(a) }, { x: 0, y: 40, z: 0 }, [0, 0, 0, 1], t, 3, -1);
-            }
-            // OSB high over the map's corner: carried off it aloft
-            for (let i = 0; i < 6; i++) f.launch("osb", { x: 5990 - i, y: cb + 2500, z: -5990 + i }, { x: 0, y: 0, z: 0 }, [0, 0, 0, 1], t, 2, -1);
-          },
-        },
-      },
-      11,
-      PASS,
-    );
-    const rec = new StormRecorder(sim);
-    // The scene's own houses can loft a piece too: counted here apart from the ones launched.
-    const own = new Map<number, number>();
-    sim.observe({ debrisGone: (p, why) => void (why === "lofted" && !p.light && p.sourceId !== -1 && own.set(p.id, p.represents)) });
-    while (sim.time < 90 - 1e-9) sim.advance(0.25);
-    const record = rec.record();
+    const { sim, own, at90: record } = loftPass();
     const R = buildReport(record, buildSurvey(record), { preliminary: false });
     const L = R.debris.lofted!;
     const led = record.debris.ledger!;
@@ -1039,7 +1037,7 @@ describe("Spec 16 v1.12 — lofted debris in the report", () => {
 
 describe("Spec 16 v1.16 — paper and insulation in the report", () => {
   test("REP-24: paper and insulation are tallied apart, by kind: released, lofted and the highest, resting (where, the farthest), held, flying, off the map; each equals Spec 04's light ledger; REP-20's tally leaves them out", () => {
-    const record = lightPass().rec.record();
+    const record = loftPass().at45;
     const R = buildReport(record, buildSurvey(record), { preliminary: false });
     const L = R.debris.light!;
     const led = record.debris.light!;
@@ -1063,7 +1061,7 @@ describe("Spec 16 v1.16 — paper and insulation in the report", () => {
 
 describe("Spec 16 v1.17 — wet paper and insulation in the report", () => {
   test("REP-25: wet paper and insulation by kind: how many wet (a tenth of their mass in water), how many soaked (all they hold), and the water carried; each the sum over the pieces", () => {
-    const { sim, rec } = lightPass();
+    const { sim, rec } = loftPass();
     // the record takes each piece's water from the pool: wet some by hand (this pass has no rain)
     const light = sim.debris.aloft.filter((p) => p.light);
     expect(light.length).toBeGreaterThan(6);

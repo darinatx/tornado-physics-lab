@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.10) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
+Status: Approved (v1.11) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
 only, an EF4 town pass and the 12-house detail-zone core passage; adding one needs the user's OK.
 
 ## Purpose
@@ -120,6 +120,26 @@ npm run queue -- log         # the last 30 runs
 - The line is kept in the repo's shared git folder, so all worktrees of one clone share it.
 
 It can't stop a session that doesn't use it (CLAUDE.md rule 10 asks for it), and it doesn't see a storm open in the browser.
+
+### Unit tests stay short (v1.11)
+
+`verify:fast` runs on every pull request, so what its tests cost is everybody's wait. A unit test proves its criterion with
+the least storm that shows it:
+
+- **A small core over the town from the first step** (80 to 100 m, `tUp: 0`, a start point beside the houses) instead of a preset
+  arriving from outside. What a storm costs goes with the houses in its core: six seconds of the EF4 preset's 300 m core
+  over the town took 36 s of processor time, and of an 80 m one 10 s.
+- **A town that is only read is built once per file** (`sharedTown`, `tests/towns.ts`): building one takes about a second.
+- **One run for the tests that read the same one**, made when the first of them asks.
+- **`noTrack` (`tests/helpers.ts`) where only the wind is read:** without buildings, the ground damage track (Spec 19) is more than
+  half of a run. INST-05 checks that the tornado is the same without it. It isn't for runs with a town, whose
+  roughness reads the track.
+- **`check` instead of `expect` in a loop over a grid.** An `expect` costs about 5 µs whatever it compares; some loops made
+  millions.
+- **Limits in ms or in speed go in `tests/validation`**, which runs alone.
+
+A test that needs more than about 10 s alone on the reference machine goes in `tests/validation` too, if the user agrees:
+pull requests no longer check it there.
 
 ### Budgets
 
@@ -275,6 +295,7 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.11 (2026-12-23): how unit tests stay short, at the user's request. Scenes and budgets unchanged. Approved.
 - v1.10 (2026-12-23): `npm run queue` (BENCH-09): heavy runs of all sessions take turns, at the user's request. Scenes and budgets unchanged. Approved.
 - v1.9 (2026-12-23, Phase 13 slice P): cheaper hit tests, debris records and lookups, same results (decision 10). Scenes and budgets unchanged. Approved.
 - v1.8 (2026-12-23, Phase 13): `bench:heavy` (BENCH-08), at the user's request to time the code on recorded input. Scenes and budgets unchanged. Approved.
