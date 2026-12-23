@@ -14,6 +14,7 @@
  */
 import { readFileSync } from "node:fs";
 import { MS_PER_MPH } from "../src/config/units";
+import { isDestroyed } from "../src/core/blocks/rating";
 import { efRating } from "../src/core/wind/efScale";
 import { buildReport } from "../src/sim/report/report";
 import { reportFromJson } from "../src/sim/report/export";
@@ -113,8 +114,8 @@ add("impacts by house sum to the total", impHouse, imp, impHouse <= imp);
 const dOnly = damaged.filter((b) => b.failures.length && b.failures.every((f) => f.cause === "debris")).length;
 add("damaged by debris alone", report.debris.debrisOnly, dOnly, report.debris.debrisOnly === dOnly);
 add("damaged (DOD ≥ 1)", report.stats.damaged, damaged.length, report.stats.damaged === damaged.length);
-const destroyed = R.buildings.filter((b) => b.dod >= 8).length;
-add("destroyed (DOD ≥ 8)", report.stats.destroyed, destroyed, report.stats.destroyed === destroyed);
+const destroyed = R.buildings.filter((b) => isDestroyed(b.di ?? 2, b.dod)).length;
+add("destroyed (each on its own damage table)", report.stats.destroyed, destroyed, report.stats.destroyed === destroyed);
 add("true swath area (m²)", report.stats.trueArea, cells.length * C * C, report.stats.trueArea === cells.length * C * C);
 add("survey table rows", report.table.length, damaged.length, report.table.length === damaged.length);
 const h = report.summary.headline;

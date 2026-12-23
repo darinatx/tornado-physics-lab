@@ -113,8 +113,12 @@ describe("Spec 08 — simulation loop", () => {
     for (const b of sim.world.buildings) dods[b.dod]++;
     expect([...hist]).toEqual(dods);
     expect(hist[0]).toBeLessThan(n);
+    // INST-09: houses destroyed: DOD 7 and up.
+    expect(sim.snapshot.destroyed).toBe(sim.world.buildings.filter((b) => b.dod >= 7).length);
+    expect(sim.snapshot.destroyed).toBeGreaterThan(0);
 
     sim.reset();
+    expect(sim.snapshot.destroyed).toBe(0);
     expect(sim.snapshot.damageHistogram[0]).toBe(sim.world.buildings.length);
     expect(sim.world.buildings.every((b) => b.dod === 0)).toBe(true);
   }, 60000);
@@ -233,7 +237,7 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     expect(sim.time).toBeGreaterThan(arriveAt + 1);
     const a = sim.snapshot;
     const b = mirror.snapshot;
-    for (const k of ["time", "step", "tornado", "phase", "damageHistogram", "damageVersion", "debris", "cloudBase", "lifetime"] as const) expect(b[k]).toEqual(a[k]);
+    for (const k of ["time", "step", "tornado", "phase", "damageHistogram", "destroyed", "damageVersion", "debris", "cloudBase", "lifetime"] as const) expect(b[k]).toEqual(a[k]);
     expect(b.terrain).toEqual(a.terrain);
     expect(b.groundCover).toEqual(a.groundCover);
     // Houses: every one's damage state (a few dozen were hit).

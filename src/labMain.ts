@@ -14,6 +14,7 @@ import { DEBRIS_KINDS } from "./config/debris";
 import type { DebrisKind } from "./config/debris";
 import { BLOCK_TYPES, BUILDING_KIND_IDS, BUILDING_KINDS } from "./config/blockTypes";
 import { footprint } from "./core/blocks/layout";
+import { isDestroyed } from "./core/blocks/rating";
 import type { BuildingKind } from "./config/blockTypes";
 import { LAB_LAYOUT, REFERENCE_MISSILES } from "./config/lab";
 import { PRESETS } from "./config/presets";
@@ -645,8 +646,14 @@ function frame(now: number): void {
  *  only supply members for the launcher (Spec 13 v0.7). */
 function withoutDonors(snap: SimSnapshot): SimSnapshot {
   const hist = [...snap.damageHistogram];
-  for (const i of [lab.donors.same, lab.donors.other]) if (i !== undefined) hist[lab.sim.world.buildings[i]!.dod]!--;
-  return { ...snap, damageHistogram: hist };
+  let destroyed = snap.destroyed;
+  for (const i of [lab.donors.same, lab.donors.other]) {
+    if (i === undefined) continue;
+    const { dod } = lab.sim.world.buildings[i]!;
+    hist[dod]!--;
+    if (isDestroyed(2, dod)) destroyed--;
+  }
+  return { ...snap, damageHistogram: hist, destroyed };
 }
 
 function updateInfo(): void {
