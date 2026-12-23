@@ -523,34 +523,57 @@ export class HeavyDebris implements HeavySink {
     }
   }
 
-  /** A flat piece on edge or tilted with nothing touching it above its lowest point (the ground, a slab or a floor under
-   *  its edge doesn't prop it: v3.13): still falling over, or leaning on the wind. Retired it would stand like that for
-   *  good (Spec 04 v3.11, DEB-51). */
+  /** Off every face it can lie on (not a plate's edges, or a post's ends), with nothing touching it above its lowest
+   *  point (the ground, a slab or a floor there doesn't prop it: v3.13): still falling over, or leaning on the wind.
+   *  Retired it would stand like that for good (Spec 04 v3.11, DEB-51). */
   private toppling(h: Heavy): boolean {
+    if (h.vehicle || h.p.tree) return false;
     const [L, W, T] = h.dims;
-    if (h.vehicle || h.p.tree || T >= HEAVY.thinShare * Math.min(L, W)) return false;
-    const q = h.p.q;
-    if (Math.abs(1 - 2 * (q[0] * q[0] + q[2] * q[2])) >= HEAVY.flatUp) return false;
+    const [x, y, z, w] = h.p.q;
+    const share = HEAVY.thinShare;
+    if (Math.abs(1 - 2 * (x * x + z * z)) >= HEAVY.flatUp && share * T <= Math.min(L, W)) return false;
+    if (Math.abs(2 * (y * z - w * x)) >= HEAVY.flatUp && share * W <= Math.min(L, T)) return false;
+    if (Math.abs(2 * (x * y + w * z)) >= HEAVY.flatUp && share * L <= Math.min(W, T)) return false;
     return !this.propped(h);
   }
   /** Whether something touches it over HEAVY.propM above its lowest point. */
   private propped(h: Heavy): boolean {
     const low = this.lowest(h, h.body.translation(), h.body.rotation()) + HEAVY.propM;
-    let up = false;
+    return this.touchedAt(h, (at) => at.y > low);
+  }
+  /** Whether `f` holds at any point where something touches it. */
+  private touchedAt(h: Heavy, f: (at: Vec3) => boolean): boolean {
+    let met = false;
     for (const c of h.colliders) {
       const t = c.translation();
-      const r = c.rotation();
+      const { x, y, z, w } = c.rotation();
+      const q: [number, number, number, number] = [x, y, z, w];
       this.world.contactPairsWith(c, (o) => {
-        if (up) return;
+        if (met) return;
         this.world.contactPair(c, o, (m, flipped) => {
-          for (let k = 0; k < m.numContacts() && !up; k++) {
+          for (let k = 0; k < m.numContacts() && !met; k++) {
             const at = m.contactDist(k) <= HEAVY.touchGap && (flipped ? m.localContactPoint2(k) : m.localContactPoint1(k));
-            if (at) up = t.y + 2 * (r.x * r.y + r.w * r.z) * at.x + (1 - 2 * (r.x * r.x + r.z * r.z)) * at.y + 2 * (r.y * r.z - r.w * r.x) * at.z > low;
+            if (!at) continue;
+            const r = qrot(q, at);
+            met = f({ x: t.x + r.x, y: t.y + r.y, z: t.z + r.z });
           }
         });
       });
     }
-    return up;
+    return met;
+  }
+  /** Whether all that touches it is to one side of its middle (nothing at all, too): it tips or slides off that
+   *  (Spec 04 v3.13, DEB-51). */
+  private overbalanced(h: Heavy): boolean {
+    const o = h.body.translation();
+    const P: { x: number; z: number }[] = [];
+    this.touchedAt(h, (at) => (P.push({ x: at.x - o.x, z: at.z - o.z }), false));
+    // Some line through its middle has them all beyond it: the one square to the nearest of them, or along two of them.
+    const beyond = (x: number, z: number): boolean => {
+      const n = Math.hypot(x, z) * HEAVY.balanceM;
+      return n > 0 && P.every((p) => x * p.x + z * p.z > n);
+    };
+    return !P.length || P.some((a, i) => beyond(a.x, a.z) || P.some((b, k) => k > i && (beyond(b.z - a.z, a.x - b.x) || beyond(a.z - b.z, b.x - a.x))));
   }
 
   /** The other bodies that touch it. */
@@ -580,11 +603,11 @@ export class HeavyDebris implements HeavySink {
     return met;
   }
 
-  /** Off the floor with nothing touching it: still falling, however slowly (Spec 04 v3.12, DEB-51). (One of a slow
-   *  heap may go: the whole heap does, and what is under it is noted.) */
+  /** Off the floor with nothing touching it, or only to one side of its middle: still falling, however slowly (Spec 04
+   *  v3.12, v3.13; DEB-51). (One of a slow heap may go: the whole heap does, and what is under it is noted.) */
   private falling(h: Heavy): boolean {
     const [x, y, z, w] = h.p.q;
-    return this.lowest(h, h.p.pos, { x, y, z, w }) > this.floorAt(h.p.pos) + HEAVY.touchGap && !this.meets(h);
+    return this.lowest(h, h.p.pos, { x, y, z, w }) > this.floorAt(h.p.pos) + HEAVY.touchGap && (h.p.tree ? !this.meets(h) : this.overbalanced(h));
   }
 
   /** A vehicle at rest on something other than the ground or a slab: it stays a body, or it would hang there
