@@ -16,7 +16,7 @@ import { initRapier } from "../../src/sim/structureWorld";
 import { recordHeavy, replayHeavy } from "../../scripts/heavy-replay";
 import { QUICK_PASS } from "../harness/runPassthrough";
 
-const SHORT = { warmupS: 0.5, measureS: 0.5 };
+const SHORT = { warmupS: 0.2, measureS: 0.2 }; // (the core stands over houses from the first step: BENCH-03 checks)
 const scene = (id: string) => BENCH_SCENES.find((s) => s.id === id)!;
 /** Each scene's short run with the timing hook, once for the tests that read it. */
 const timed = new Map<string, SceneResult>();
@@ -39,6 +39,7 @@ describe("Spec 18 — benchmark", () => {
       const sum = SECTIONS.reduce((a, k) => a + r.ms[k], 0);
       expect(Math.abs(sum - r.ms.total)).toBeLessThan(1e-9 + r.ms.total * 1e-9);
       expect(r.ms.total).toBeGreaterThan(0);
+      expect(r.counts.damaged).toBeGreaterThan(20);
       if (s.detail) {
         expect(r.counts.detailed).toBeGreaterThan(0);
         expect(r.ms.detail).toBeGreaterThan(0);

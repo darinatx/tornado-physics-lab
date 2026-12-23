@@ -555,14 +555,14 @@ describe("Spec 09 slice B — detail zone", () => {
     const { PRESETS } = await import("../../src/config/presets");
     const { defaultParams } = await import("../../src/sim/types");
     // EF4 winds, mature, passing the town centre at 6 s; a 6-house zone 100 m to its right, under
-    // its strongest winds from the start. (A 100 m core, not the preset's 300: a tenth of the houses.)
+    // its strongest winds from the start. (A 100 m core, not the preset's 300, and only the houses round the zone.)
     const R = 100;
     const ef4 = { ...PRESETS.find((p) => p.id === "ef4-wedge")!.params, rMax: R, tUp: 0, tMature: 600, tRope: 0 };
     const p = { ...defaultParams(), ...ef4 };
     const a = (p.heading * Math.PI) / 180;
     const start = { x: -Math.cos(a) * p.translationSpeed * 6, z: Math.sin(a) * p.translationSpeed * 6 };
     const run = (k: number) => {
-      const sim = createSim({ start, detailHouses: 6 }, 1, ef4, (_s, be) => createLocalBackend(be, k));
+      const sim = createSim({ start, detailHouses: 6, area: { x: Math.sin(a) * R, z: Math.cos(a) * R, radius: 90 } }, 1, ef4, (_s, be) => createLocalBackend(be, k));
       sim.setDetailFocus({ x: Math.sin(a) * R, z: Math.cos(a) * R });
       const firstSeen = new Map<number, number>();
       for (let n = 0; n < 60 * 3; n++) {
