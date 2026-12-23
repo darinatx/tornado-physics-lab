@@ -404,8 +404,13 @@ export class HeavyDebris implements HeavySink {
       } else if (still) P.near(t.x, t.z, 0, 0, h.extent + margin, low, asleep);
       else P.near(t.x, t.z, v.x * ahead, v.z * ahead, h.extent + margin, low, awake);
     }
-    // So does a house that slides.
-    for (const b of this.sliding) P.near(b.x + (b.shift?.x ?? 0), b.z + (b.shift?.z ?? 0), 0, 0, Math.hypot(b.width, b.depth) / 2 + nearM, 0, awake);
+    // So does a house that slides: its walls are there for them, whatever else is near (Spec 23 v1.4).
+    this.pushing.clear();
+    for (const b of this.sliding)
+      P.near(b.x + (b.shift?.x ?? 0), b.z + (b.shift?.z ?? 0), 0, 0, Math.hypot(b.width, b.depth) / 2 + nearM, 0, (i) => {
+        awake(i);
+        this.pushing.add(b);
+      });
     for (const [i, b] of P.standBy)
       if (n > b.until) {
         for (const c of b.colliders) this.solidOf.delete(c.handle);
@@ -603,6 +608,7 @@ export class HeavyDebris implements HeavySink {
   private updateHouses(): void {
     const want = this.want;
     want.clear();
+    for (const b of this.pushing) want.add(this.indexById.get(b.id)!);
     for (const h of this.bodies) {
       // A sleeping body keeps only the house it lies on or against (its slab and walls hold it);
       // the rest come back the step it wakes.
@@ -732,6 +738,8 @@ export class HeavyDebris implements HeavySink {
 
   /** Houses sliding off their foundations (Spec 04 v3.9). */
   private readonly sliding = new Set<Building>();
+  /** Those with a parked vehicle within reach (Spec 23 v1.4). */
+  private readonly pushing = new Set<Building>();
   /** A house that has begun to slide (its copy here: the engine moves it). */
   slides(b: Building): void {
     if (!this.done.has(b)) this.sliding.add(b);
@@ -749,7 +757,7 @@ export class HeavyDebris implements HeavySink {
       if (!built?.carrier) continue;
       const at = { x: b.shift!.x - built.at.x, y: 0, z: b.shift!.z - built.at.z };
       // (With no bodies the world doesn't step: it is there at once, not all in the next step.)
-      if (this.bodies.length) built.carrier.setNextKinematicTranslation(at);
+      if (this.bodies.length || this.pushing.size) built.carrier.setNextKinematicTranslation(at);
       else built.carrier.setTranslation(at, false);
     }
   }
@@ -919,7 +927,7 @@ export class HeavyDebris implements HeavySink {
       this.vehiclesStep(s, terrain);
       this.ms.vehicles += performance.now() - t0;
     }
-    if (!this.bodies.length) return this.slideHouses();
+    if (!this.bodies.length && !this.pushing.size) return this.slideHouses();
     let t0 = performance.now();
     this.updateHouses();
     this.slideHouses();

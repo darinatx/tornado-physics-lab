@@ -175,8 +175,8 @@ preliminary gate.
 - [x] Slice B: BLDG-17, BLDG-19, BLDG-21, CITY-10, and BLDG-09 for its types pass; demo reviewed
       (user, 2026-12-22)
 - [x] Slice C: BLDG-18, CITY-09 (it needs every type built), and BLDG-09 for its types pass; demo reviewed (the user, 2026-12-22)
-- [ ] Slice D: UTIL-01 to UTIL-05, VEH-01 to VEH-10, DEB-51, REND-36, REND-37, INST-25, SIM-17 and REP-27 pass; demo reviewed. (Built;
-      all pass but one validation check: VEH-03 on two of its four figures, BL-083)
+- [ ] Slice D: UTIL-01 to UTIL-05, VEH-01 to VEH-11, DEB-51, REND-36, REND-37, INST-25, SIM-17 and REP-27 pass; demo reviewed. (Built;
+      all pass but one validation check: VEH-03 on one of its four figures, BL-083)
 - [ ] BLDG-15 passes; every slice within 10% on both bench scenes and within Spec 18's budgets, or
       the cost accepted by the user
 - [ ] Profiling slice done, before/after recorded
@@ -518,10 +518,10 @@ damage scale; what holds a car differs by direction, ground and car; poles don't
 | Check | Sim | Published | |
 |---|---|---|---|
 | UTIL-03: median wind at DOD 1–4 of DI 24, across the line | 84, 100, 109, 119 mph | 83, 99, 108, 118 | passes |
-| UTIL-03: the same in town passes | 94, 102, 104, 107 mph | inside the bounds | passes |
+| UTIL-03: the same in town passes | 93, 100, 102, 104 mph | inside the bounds | passes |
 | VEH-02: wind that lifts a wheel, by angle; a trailer overturned | within 5% | wind-tunnel and field tests | passes |
-| VEH-03: beside EF1–EF2 houses, moved / tipped | **18%** / 1% | **28%** / 4% (±10) | **moved fails**, by under a point (BL-083) |
-| VEH-03: beside EF3–EF4 houses, moved / tipped | **74%** / 21% | **50%** / 18% (±10) | **moved fails** (BL-083) |
+| VEH-03: beside EF1–EF2 houses, moved / tipped | 22% / 3% | 28% / 4% (±10) | passes |
+| VEH-03: beside EF3–EF4 houses, moved / tipped | **76%** / 20% | **50%** / 18% (±10) | **moved fails** (BL-083) |
 | VEH-04: vehicles, poles or debris through a building | 0 | 0 | passes |
 
 **Watched in the app** (2026-12-22): the default EF4 to 262 s. 158 poles down, 601 vehicles more than 1 m away or over, the farthest 240 m.
@@ -539,7 +539,11 @@ as before. In the default EF4 at 156 s: 535 damaged (half of them by 18 cm or mo
 **Cars hit house walls** (2026-12-23, asked for by the user; Spec 23 v1.3, VEH-10, BL-086). A car on its wheels stopped at the edge of a house's slab and the wall
 took no hit. Its bumpers now overhang its wheels, as they are drawn: over 100 crashes nose or tail first at 8 to 25 m/s the wall is hit every time, at 0.85 to
 1.08 times the speed lost. Typed buildings were hit already. No cost: 12.7 against 13.0 ms per heavy step on the same input (a busy machine, both alike).
-VEH-03 moved by 3 points on two figures, within chance for so few cars, and now misses a second one by under a point. Nothing passes through a building.
+VEH-03 moved by 3 points on two figures, within chance for so few cars. Nothing passes through a building.
+
+**Sliding houses and the cars in their garages** (2026-12-23, found while watching the above; Spec 23 v1.4, VEH-11). A house that slid off its foundation was solid only while a loose
+piece was near: it could slide over its own car, or turn solid around it and hit it at hundreds of m/s, which broke the house too. There since the vehicles came in. In 252 slides with
+a piece flying by late, 106 had such a hit; now none has, and the car goes along at the walls' speed (under 3 m/s). No measurable cost. VEH-03 after it: the table above.
 
 **Known limits.** Spec 23's simplifications: vehicles are boxes that dent only in how they look and don't break up; light debris breaks no car windows; no traffic; no service drops; standing poles
 and trees don't stop debris.

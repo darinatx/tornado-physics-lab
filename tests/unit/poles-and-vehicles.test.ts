@@ -16,6 +16,7 @@ import { renderReport } from "../../src/ui/report/html";
 import { SimHost, SimMirror } from "../../src/sim/simMirror";
 import type { FrameMsg, ToHost } from "../../src/sim/simMirror";
 import { baseState } from "../helpers";
+import { SLIDE } from "../../src/config/buildings";
 import { VEHICLES, VEHICLE_DAMAGE, VEHICLE_MOTION } from "../../src/config/vehicles";
 import { HEAVY, sheet } from "../../src/config/debris";
 import { DebrisField } from "../../src/core/debris/field";
@@ -26,6 +27,7 @@ import { rootPlate } from "../../src/core/trees/tree";
 import { curbDistance, onDrive, onLot, pavedWithin } from "../../src/core/terrain/paving";
 import { coverAt } from "../../src/core/terrain/roughness";
 import { speedOf, vehicleHolds, vehicleLimits } from "../../src/core/vehicles/aero";
+import { newSlide } from "../../src/core/damage/slide";
 import { brokenWindows, pushedIn, ROOF, sideHit, windowCount } from "../../src/core/vehicles/crush";
 import { coverOf } from "../../src/sim/mixedTown";
 import { windAt } from "../../src/core/wind/windField";
@@ -823,6 +825,41 @@ describe("Spec 23 — vehicles as bodies", () => {
       expect(low.c.x + low.h.x).toBeCloseTo(L / 2 - overhang[0], 6);
       expect(low.c.x - low.h.x).toBeCloseTo(-L / 2 + overhang[1], 6);
     }
+  });
+
+  test("VEH-11: a sliding house pushes the car in its garage along at its walls' speed, whether or not a loose piece is near", () => {
+    const w = mixed(1);
+    const specs = w.vehicles!.specs.filter((s) => s.place === "garage" && w.buildings.some((b) => b.id === s.house)).slice(0, 6);
+    let pushed = 0;
+    for (const s of specs)
+      for (const [dx, dz] of [[1, 0.3], [-1, 0.3], [0.3, 1], [0.3, -1]] as const)
+        for (const piece of [Infinity, 60]) {
+          const b = structuredClone(w.buildings.find((q) => q.id === s.house)!);
+          const h = new HeavyDebris([b], () => [b], DT, [], { specs: [{ ...s, id: 0 }], paving: null });
+          b.slide = newSlide({ x: dx, y: 0, z: dz });
+          h.slides(b);
+          b.rev++;
+          const top = 2 * Math.hypot(b.slide.x, b.slide.z) / SLIDE.time;
+          let fastest = 0;
+          let i = 0;
+          run(h, air(0), 2.2, 0, () => {
+            // One flies up over the house when it is two thirds of the way.
+            if (i++ === piece) h.take(panelAt(1, { x: b.x, y: 9, z: b.z }, [0, 0, 0, 1]), { id: -1 }, 0);
+            const car = (h as unknown as { bodies: { vehicle?: object; p: Piece }[] }).bodies.find((q) => q.vehicle);
+            if (car) fastest = Math.max(fastest, Math.hypot(car.p.vel.x, car.p.vel.y, car.p.vel.z));
+          });
+          const hits = h.hits.filter((x) => x.label === VEHICLES[s.kind].label).map((x) => x.vn);
+          expect(Math.max(0, ...hits), `house ${b.id}`).toBeLessThan(2 * top);
+          expect(fastest, `house ${b.id}`).toBeLessThan(2 * top);
+          // Its middle is still inside the walls, where they are now.
+          const c = at(h, 0);
+          const [x, z] = [c.x - b.x - b.shift!.x, c.z - b.z - b.shift!.z];
+          expect(Math.abs(x * Math.cos(b.yaw) - z * Math.sin(b.yaw)), `house ${b.id}`).toBeLessThan(b.width / 2);
+          expect(Math.abs(x * Math.sin(b.yaw) + z * Math.cos(b.yaw)), `house ${b.id}`).toBeLessThan(b.depth / 2);
+          if (Math.hypot(c.x - s.x, c.z - s.z) > 0.2) pushed++;
+          h.dispose();
+        }
+    expect(pushed).toBeGreaterThan(24);
   });
 
   test("VEH-08: a side goes in by the energy it took up over its width, a roof as a spring, and hits add up", () => {

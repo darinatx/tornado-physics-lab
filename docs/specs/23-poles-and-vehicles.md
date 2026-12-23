@@ -1,6 +1,6 @@
 # Spec 23 — Power Poles and Vehicles
 
-Status: Approved (v1.3) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
+Status: Approved (v1.4) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
 sourced and chosen by Claude (CLAUDE.md rule 1).
 
 ## Purpose
@@ -186,11 +186,11 @@ through.) It is drawn where it stands all along.
 VEH-03 holds the sim's town to the first set. (The draft's figure from Haan et al. 2017 couldn't be
 checked and is left out.)
 
-**Where the sim stands (2026-12-23).** Beside EF1–EF2 houses 18% moved and 1% tipped; beside EF3–EF4 houses
-74% and 21%. So VEH-03 **fails on two figures of four**: too many cars move beside the worst houses, by the
-second survey too, and, by less than a point, too few beside the lightly damaged ones. About two in three of those that moved were set off by debris, wall
-panels above all, which stay whole here (BL-083). Before v1.3 the figures were 21% and 71%; with some 150 to 170 vehicles in each group a change of 3 points
-is within chance. Seeds 3 and 4 were used to choose the friction and its spread, seeds 1 and 2 for the check.
+**Where the sim stands (2026-12-23).** Beside EF1–EF2 houses 22% moved and 3% tipped; beside EF3–EF4 houses
+76% and 20%. So VEH-03 **fails on one figure of four**: too many cars move beside the worst houses, by the
+second survey too. About two in three of those that moved were set off by debris, wall
+panels above all, which stay whole here (BL-083). Before v1.3 the figures that moved were 21% and 71%, with it 18% and 74%; with some 150 to 170 vehicles in each group changes
+of a few points are within chance. Seeds 3 and 4 were used to choose the friction and its spread, seeds 1 and 2 for the check.
 
 ### Dents and broken windows
 
@@ -276,6 +276,8 @@ notes have the figures.
 - **VEH-08** *(v1.2)*: A hit dents the side it landed on, deeper with more energy, by the crush law above; a touch under
   5 mph, a hit from below and wind alone leave none. A parked vehicle that was hit keeps its dent. No hit
   changes any body's motion.
+- **VEH-11** *(v1.4)*: A house that slides off its foundation pushes along the car in its garage and those in its way, about as fast
+  as its walls go. It never slides over one, whatever else is near or not.
 - **VEH-10** *(v1.3)*: A vehicle on its wheels that runs into a house nose or tail first hits the wall, at the speed it has: its
   bumper reaches over the slab's edge. Sideways its wheels meet that edge first. It enters neither the wall nor the slab.
 - **VEH-09** *(v1.2)*: Damaged vehicles near the camera are drawn with their dents where they were hit and their broken windows; whole ones
@@ -331,6 +333,9 @@ notes have the figures.
 
 ## Changelog
 
+- v1.4 (2026-12-23): a sliding house's walls are solid for parked vehicles (VEH-11). They were built only while a loose
+  piece was near: a house could slide over the car in its garage, and one that turned solid around it hit it at
+  hundreds of m/s. Approved.
 - v1.3 (2026-12-23): the overhangs (VEH-10, decision 13; BL-086), at the user's request. Approved.
 - v1.2 (2026-12-23): dents and broken windows (VEH-08, VEH-09, decision 11), at the user's request. A vehicle's hit on a building is no
   longer counted twice over (decision 12). Approved.
