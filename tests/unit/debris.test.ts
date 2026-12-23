@@ -891,6 +891,42 @@ describe("Spec 04 v3.2 — paper and insulation", () => {
     }
   });
 
+  test.each(["near", "past"])("DEB-43: scraps blown over a slab, across it and round its edge never end a step inside it, held at a wall or lying still, with the tornado %s", (where) => {
+    const S = storm();
+    // Within 3·R_max nothing comes to rest on the ground; beyond, it does.
+    const s = torAt(where === "near" ? -30 : 1000, 0);
+    const top = IMPACT.slabTop;
+    const seen = { walls: 0, sides: 0, rested: 0 };
+    for (const [n, gone] of [[], [0], [0, 2], [0, 1, 2, 3]].entries()) {
+      // Turned, with none, one, two or all of its walls' sides open.
+      const b = exactHouse({}, 0.5);
+      b.panels.forEach((p, i) => {
+        if (gone.includes(p.face)) p.failed = hrec("wallPanel", i);
+      });
+      const rng = createRng(n + 1);
+      const f = new DebrisField(n + 1);
+      f.aloftOn = true;
+      for (let i = 0; i < 600; i++) {
+        const at = { x: (rng() - 0.5) * 2 * (b.width / 2 + 5), y: 0, z: (rng() - 0.5) * 2 * (b.depth / 2 + 5) };
+        at.y = (overSlab(b, at) ? top : 0) + LIGHT.ride + rng() ** 2 * 3;
+        f.addLight(i % 2 ? "paper" : "insulation", at, 10, 0);
+      }
+      for (let k = 1; k <= 25; k++) {
+        const a = rng() * 2 * Math.PI;
+        const u = 5 + rng() * 85;
+        f.stepAloft(0.1, S, s, "open", k * 0.1, near(b), uniform({ x: u * Math.cos(a), y: 0, z: u * Math.sin(a) }));
+        const all = [...f.aloft, ...f.settled];
+        const sunk = all.filter((p) => overSlab(b, p.pos) && p.pos.y < top);
+        expect(sunk.map((p) => `${p.kind} ${(top - p.pos.y).toFixed(2)} m down at step ${k}${p.held ? `, held at plane ${p.held.plane}` : ""}`)).toEqual([]);
+        for (const p of f.aloft) if (p.held && p.pos.y < top + 0.1) seen[p.held.slab ? "sides" : "walls"]++;
+      }
+      seen.rested += f.settled.length;
+    }
+    // It did meet them: walls down by the slab, the slab's sides, and (beyond 3·R_max) rest.
+    if (where === "near") expect(Math.min(seen.walls, seen.sides)).toBeGreaterThan(50);
+    else expect(seen.rested).toBeGreaterThan(500);
+  });
+
   test("DEB-44: at the ground light debris moves with the wind within 3·R_max and rests after a seeded slide beyond (at once in a light wind), joining the debris field, as held pieces do; the light ledger balances; the pool holds at most its cap; determinism", () => {
     const S = storm();
     const dt = 0.1;
