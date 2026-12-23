@@ -32,7 +32,7 @@ describe("validation — detail-zone pieces and the houses around them", () => {
     }
     expect(R.some((r) => r.trees > 3)).toBe(true); // trees did fall on detailed houses
     expect(off, off.join("\n")).toEqual([]);
-  }, 900000);
+  }, 900000); // six runs of about 100 s, three at a time
 
   test("IMP-19 (validation): a long town pass: no debris or rubble goes through any house or into any slab", async () => {
     const r = await runPassThrough({ seconds: 20, cap: 3000 });
@@ -41,7 +41,7 @@ describe("validation — detail-zone pieces and the houses around them", () => {
     console.log("IMP-19:", s.pieces);
     expect(bad).toEqual([]);
     expect(r.alarms).toEqual([]); // SIM-18
-  }, 900000); // six runs of about 100 s, three at a time
+  }, 300000);
 
   test("HSE-12 (validation): level 2 parts and contents in the detail zone hit other houses instead of passing through (IMP-17 at level 2; LAB-10 is level 2 already)", async () => {
     const level = DETAIL.level;
