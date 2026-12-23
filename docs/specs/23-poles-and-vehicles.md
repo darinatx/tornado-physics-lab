@@ -1,6 +1,6 @@
 # Spec 23 — Power Poles and Vehicles
 
-Status: Approved (v1.8) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
+Status: Approved (v1.9) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
 sourced and chosen by Claude (CLAUDE.md rule 1).
 
 ## Purpose
@@ -280,6 +280,10 @@ profiling slice (Spec 18 decision 10), 3.97 after the phase's four last fixes. T
   changes any body's motion.
 - **VEH-11** *(v1.4)*: A house that slides off its foundation pushes along the car in its garage and those in its way, about as fast
   as its walls go. It never slides over one, whatever else is near or not.
+- **VEH-12** *(v1.9)*: The validation checks that share storm passes (UTIL-03 in town, VEH-03, VEH-04, SIM-18; VEH-05 and
+  BLDG-15) are never skipped without a word. The passes run once; if they fail or run out of time, each check that needs them
+  fails with a message that names them, and what they started is stopped. Their time limits, 1,800 s for the five passes and
+  1,200 s for the two cost runs, are there to end a hang: several times what a busy machine takes, and no check of speed.
 - **VEH-10** *(v1.3)*: A vehicle on its wheels that runs into a house nose or tail first hits the wall, at the speed it has: its
   bumper reaches over the slab's edge. Sideways its wheels meet that edge first. It enters neither the wall nor the slab.
 - **VEH-09** *(v1.2)*: Damaged vehicles near the camera are drawn with their dents where they were hit and their broken windows; whole ones
@@ -337,6 +341,9 @@ profiling slice (Spec 18 decision 10), 3.97 after the phase's four last fixes. T
 
 ## Changelog
 
+- v1.9 (2026-12-23): six validation checks could be skipped without saying so (VEH-12, BL-101): the storm passes they share ran in a
+  setup step limited to 300 s (the cost runs: 240 s), and on a busy machine a pass took up to 318 s. No change to the model or to any
+  check's limit. Approved.
 - v1.8 (2026-12-23): the user accepted BL-098, two wrecked vehicles in each other, as a limitation (Simplifications). No change to the model. Approved.
 - v1.7 (2026-12-23, Phase 13 slice E): the heavy engine's cost as last measured (Cost), and two signatures in the interface. No change to the model. Approved.
 - v1.6 (2026-12-23): the user deferred VEH-03's failing figure (BL-083). No change to the model or the limit. Approved.
