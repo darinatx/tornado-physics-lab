@@ -463,7 +463,8 @@ export class PassThroughMonitor {
         // Only a real crossing: the path gets more than TOL inside (not a graze along a plane).
         if (depthInside(f, at((hit.tIn + hit.tOut) / 2)) <= TOL) continue;
         // Entered through a standing surface (from outside: the segment starts outside).
-        if (hit.inTag && hit.tIn > 0) {
+        // (Not off the floor it lay on, up to TOL into it, nor down onto it that far.)
+        if (hit.inTag && hit.tIn > 0 && !("floor" in hit.inTag && a.y > SLAB_TOP - TOL)) {
           const l = at(hit.tIn);
           // Up through the floor only where the slab is (a shifted house stands partly on bare
           // ground), as for leaving below.
@@ -471,7 +472,7 @@ export class PassThroughMonitor {
           if (!bare && standing(b, hit.inTag, l, f.eave)) this.add("roof" in hit.inTag ? "through roof" : "through wall", t, b.id, time, l, describe(hit.inTag));
         }
         // Left through a standing surface (debris inside a house stays in until an opening).
-        if (hit.outTag && hit.tOut < 1) {
+        if (hit.outTag && hit.tOut < 1 && !("floor" in hit.outTag && c.y > SLAB_TOP - TOL)) {
           const l = at(hit.tOut);
           // The floor is the slab top only where the slab is: a house shifted off its
           // foundation stands partly on the bare ground (Spec 03 shift, Spec 10 slabs).

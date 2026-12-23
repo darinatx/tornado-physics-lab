@@ -373,7 +373,8 @@ export class StructureWorld {
     const house = this.townHouseOf.get(col.handle);
     const plane = this.townPlaneOf.get(col.handle);
     if (!house || plane === undefined || vn < 1) return;
-    this.townHits.push({ house: house.index, plane, point: { x: point.x, y: point.y, z: point.z }, mass, vn, dims: [dims[0], dims[1], dims[2]], family, label });
+    // (A typed building's walls reach into the ground here; the hit is where they show.)
+    this.townHits.push({ house: house.index, plane, point: { x: point.x, y: house.flat ? Math.max(point.y, 0) : point.y, z: point.z }, mass, vn, dims: [dims[0], dims[1], dims[2]], family, label });
   }
   /** Build stand-ins for the houses around a point that this world doesn't have yet (pieces
    *  can fly farther than the houses built up front); set by the engine. */

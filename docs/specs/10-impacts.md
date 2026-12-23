@@ -353,7 +353,9 @@ bounce, pass through broken windows, or perforate and lodge (below).
   been found clear of everything by is only settled by that rule (5 cm at most).
 - Fixed things (the ground, slabs, standing houses, stand-ins) are one collision group that only
   meets moving pieces, and slab colliders reach 0.5 m into the ground: a sheet sliding flat along
-  the ground otherwise met the slab's bottom edge right at the ground and slipped under it.
+  the ground otherwise met the slab's bottom edge right at the ground and slipped under it. *(v0.26)* So do the lowest walls of
+  the typed buildings (Spec 22) there, and a mobile home's piers: a siding strip sliding at 14 m/s had gone under an
+  apartment building's wall and on inside.
 - Every house in town is sent to the detail engine (pieces can fly far), not just those near
   the zone; stand-ins are built near moving pieces.
 - The town's debris: a piece whose center is over a slab stands on it (nothing gets under a
@@ -453,7 +455,7 @@ Values live in `src/config/impacts.ts`.
 - **IMP-28**: A piece that lands on a slab at a wall's foot in the step it reaches the wall
   stops at the wall, from outside or inside, though the landing took its speed into the wall
   (v0.19).
-- **IMP-17** *(validation)*: Detail-zone pieces hit the houses around them: in the detail
+- **IMP-17** *(validation; a strip under a wall in unit tests)*: Detail-zone pieces hit the houses around them: in the detail
   pass-through check (12 s, 30 detailed houses at the town center), no detail member crosses
   another house's standing wall or roof or ends up inside its slab (about 1,600 before), and
   every house within reach of a physics group has stand-ins that match its state. *(v0.26)* The same in 30 s of an EF4 over
@@ -551,7 +553,8 @@ n + lead, which they are certain to have reached):
   and leave a turning body's corners unseen. Also: a strip passing over a slab's edge is no longer set aside by half its length, and a light body squeezed between two
   things stays where it was. **The checker:** it watches a member by a point that is on it (a plate with a doorway in it had its point up to 2 m
   from anything solid); it allows its 2 cm at a slab's sides as at its top and at every wall (a porch roof leaning on a slab's side, 6 mm in, counted as 0.28 m
-  "below the slab top" for 1,389 steps of LAB-10); and it judges a member against its own house's slab too. IMP-17 runs over three more spots, in both towns.
+  "below the slab top" for 1,389 steps of LAB-10); and it judges a member against its own house's slab too. A piece that comes to lie on the floor inside a house, up to
+  the same 2 cm into it, or lifts off it, hasn't gone through the floor. IMP-17 runs over three more spots, in both towns.
   Approved.
 - v0.25 (2026-12-23, Phase 13, BL-082 and BL-087): a heavy piece's hit, a vehicle's too, is its first three steps' impulse, at most
   what its own speed changed by (IMP-30). Over 337 throws at a wall: a tenth of them under 0.93 of the momentum lost. Before, only the

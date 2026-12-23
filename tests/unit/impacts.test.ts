@@ -784,6 +784,42 @@ describe("Spec 10 v0.26: nothing from a detailed house ends a step sunk into a s
   });
 });
 
+describe("Spec 10 v0.26: typed buildings' walls in the detail zone", () => {
+  test("IMP-17: a strip that slides flat along the ground stops at a typed building's wall instead of slipping under it", async () => {
+    const RAPIER = (await import("@dimforge/rapier3d-simd-compat")).default;
+    const { StructureWorld } = await import("../../src/sim/structureWorld");
+    const { DetailEngine } = await import("../../src/sim/detailZone");
+    const { createBlockBuilding } = await import("../../src/core/blocks/damage");
+    const { randomBlockSpec } = await import("../../src/core/blocks/layout");
+    for (const type of ["apartments", "singleWide"] as const) {
+      const b = createBlockBuilding(randomBlockSpec(type, 0, createRng(1), 0, 0, 0, "standard"));
+      const engine = new DetailEngine([], [b]);
+      const face = -b.depth / 2;
+      const worst: number[] = [];
+      for (const [speed, up] of [[14, 0], [14, 0.004], [30, 0], [6, 0.002]] as const) {
+        const sw = new StructureWorld();
+        (engine as unknown as { attachTown(sw: unknown): void }).attachTown(sw);
+        sw.ensureTown!(0, 0);
+        sw.world.step();
+        // 2.4 × 0.9 m, 6 mm thick, lying on the ground (soft contacts let it sink a few millimetres).
+        const body = sw.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(1, up, face - 1.2).setLinvel(0, 0, speed));
+        sw.world.createCollider(RAPIER.ColliderDesc.cuboid(1.2, 0.003, 0.45).setMass(3), body);
+        sw.lightBodies.set(body.handle, { slabCollider: null } as never);
+        let in_ = -Infinity;
+        for (let i = 0; i < 40; i++) {
+          sw.step({ at: () => ({ x: 0, y: 0, z: 0 }), deficit: () => 0 });
+          const t = body.translation();
+          in_ = Math.max(in_, t.z - face);
+        }
+        worst.push(in_);
+        sw.dispose();
+      }
+      // Its middle never gets past the wall's outside.
+      expect(Math.max(...worst)).toBeLessThan(0);
+    }
+  });
+});
+
 describe("Spec 10 v0.17 — roof and siding hits show", () => {
   beforeAll(async () => {
     await initRapier();

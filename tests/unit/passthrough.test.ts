@@ -165,6 +165,10 @@ describe("Spec 10 — debris never passes through houses or foundations", () => 
     // Leaning on the slab's side (x = 7.3), within the 2 cm every surface allows: fine. 3 cm in: flagged.
     expect(run([{ x: 7.285, y: 0.05, z: 0 }]).m.violations).toEqual([]);
     expect(run([{ x: 7.27, y: 0.05, z: 0 }]).m.violations.map((v) => v.kind)).toEqual(["inside slab"]);
+    // Onto the slab inside, up to 2 cm into it, and off it again: lying on the floor isn't going through it. From deeper it is.
+    expect(run([{ x: 2, y: 0.4, z: 0 }, { x: 2.05, y: 0.294, z: 0 }, { x: 2.1, y: 0.36, z: 0 }]).m.violations).toEqual([]);
+    expect(run([{ x: 2, y: 0.4, z: 0 }, { x: 2.05, y: 0.27, z: 0 }]).m.violations.map((v) => v.kind).sort()).toEqual(["inside slab", "out through wall"]);
+    expect(run([{ x: 2, y: 0.27, z: 0 }, { x: 2.05, y: 0.36, z: 0 }]).m.violations.map((v) => v.kind).sort()).toEqual(["inside slab", "through wall"]);
     // Down through the roof, and in through an open roof section.
     expect(run([{ x: 0, y: 8, z: 2 }, { x: 0, y: 3.5, z: 2 }]).m.violations.map((v) => v.kind)).toEqual(["through roof"]);
     {
