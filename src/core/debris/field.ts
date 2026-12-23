@@ -739,6 +739,12 @@ export class DebrisField {
           p.pos.x = at.x + hold.normal.x * side;
           p.pos.y = at.y + hold.normal.y * side;
           p.pos.z = at.z + hold.normal.z * side;
+          // At a wall over a slab: on the slab, where the step met the wall lower (v3.14).
+          const up = hold.slab ? 0 : floorAt(p.pos.x, p.pos.z) + LIGHT.ride - p.pos.y;
+          if (up > 0) {
+            p.pos.y += up;
+            hold.local.y += up;
+          }
           p.held = hold;
           p.slide = undefined;
           p.wTurb = undefined;
