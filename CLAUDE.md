@@ -32,7 +32,7 @@ This project uses **spec-driven, phase-gated development**. Read this file befor
    the most physically realistic option that still runs well, record it in the spec's
    "Decisions" section with a one-line reason, and approve it. Don't ask the user physics or
    modeling questions. Ask only about what they want to see or do (look, scope, features).
-   The user approves at phase gates by watching the demo.
+   The user approves at the phase's review and sign-off, by watching the demo.
    **Outside contributors:** this delegation is the maintainer's alone. When working for anyone
    else (a fork, a PR from someone other than the maintainer), leave spec changes as
    `Status: Draft` for the maintainer to approve, and follow [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -46,12 +46,10 @@ This project uses **spec-driven, phase-gated development**. Read this file befor
 6. **Determinism.** All randomness goes through a seeded RNG. The same seed and inputs give
    the same run.
 7. **Fixed physics timestep.** Rendering interpolates; physics never uses frame delta directly.
-8. **Phase gates, in two steps.** **Preliminary sign-off** lets phase N+1 start: every
-   preliminary exit criterion checked, the user signs off, tag `phase-N-prelim`, and the phase
-   branch merges into `main` and closes. **Final
-   sign-off** closes phase N: its validation has run and every backlog item from it has a
-   decision from the user (fix, defer, or accept as a documented limitation), with the "fix"
-   items fixed (each on its own short branch); tag `phase-N-done` on `main`. See Phase loop.
+8. **One gate per phase** (the user, 2026-12-23). A phase is built, validated, reviewed with the user (the
+   demo, and a decision on every open item), fixed where the user said "fix", and signed off once. Then
+   it merges into `main` and is tagged `phase-N-done`. **Until the previous phase has that tag, a new
+   phase only plans** (Phase loop, step 1). Why: ADR 0004.
 9. **Performance is measured, not guessed, and it is a top priority** (the user, 2026-12-11).
    The target is 60 fps on a mid-range laptop (Spec 00): a 16.7 ms frame shared by physics, the
    detail zone and rendering. The per-subsystem budgets are in Spec 18.
@@ -67,7 +65,7 @@ This project uses **spec-driven, phase-gated development**. Read this file befor
    - **Measure fairly:** `npm run bench:ab` (same machine, interleaved, minimum of runs) for a
      slice's cost; a plain `npm run bench` on a loaded machine doesn't count.
    Realism still comes first (rule 1), but at the lowest cost that keeps it. See Phase loop
-   steps 3–4.
+   steps 4–5.
 
 ## Building a slice
 
@@ -92,66 +90,73 @@ The order and the checks that would have saved most of Phase 13's rework (the us
 
 ## Phase loop
 
-1. **Spec**: draft or refine the specs the phase touches, resolve open questions toward
+1. **Start: is the previous phase closed?** Check this before anything else, at the start of every session
+   until the answer is yes, and again right before the first code change:
+   `git fetch origin --tags && git merge-base --is-ancestor phase-<N-1>-done origin/main`.
+   If that succeeds, go on. If it fails, the previous phase is still being built, validated or fixed, and
+   its code may change. Tell the user so in one line, and **only plan**:
+   - *Do:* the phase doc (scope, slices, exit criteria) and the phase's row in the roadmap; its own new
+     specs, left at `Status: Draft`; published data and sources; a list of the tests it will need; and,
+     in the phase doc, the changes it wants in existing specs.
+   - *Wait with:* code, config values, test code, edits to existing specs (the previous phase's fixes may
+     edit the same ones), and anything heavy on this machine, such as benchmarks and storm runs, which
+     would spoil validation's timed checks.
+   - *Where:* in its own worktree, so that switching branches never disturbs the previous phase's
+     sessions. The previous phase's work is readable at `origin/phase-<N-1>-<name>`.
+   - *When the tag is there:* merge `main`, read what the previous phase's fixes changed (its phase doc,
+     the changelogs of its specs, its backlog decisions), correct the plan, and go on.
+2. **Spec**: draft or refine the specs the phase touches, resolve open questions toward
    realism, and approve them (see rule 1).
-2. **Plan**: fill in the phase doc (deliverables, exit criteria).
-3. **Build**: tests from acceptance criteria, then implementation. At the end of each slice,
+3. **Plan**: fill in the phase doc (deliverables, exit criteria).
+4. **Build**: tests from acceptance criteria, then implementation. At the end of each slice,
    run `npm run bench:ab` against the slice's start commit and `npm run bench` against the saved
    baseline. Note both in the phase doc's slice notes. A scene more than 10% slower, or a
    section over its Spec 18 budget, is fixed in the slice (rule 9); only the user can accept
    it, and then the baseline is updated with the cause noted.
-4. **Verify and profile**: `npm run verify:fast` (typecheck + unit tests + trace), then run the
+5. **Verify and profile**: `npm run verify:fast` (typecheck + unit tests + trace), then run the
    app and walk the demo checklist. Then the **profiling slice**: profile the benchmark scenes
    (and the browser frame for render work) and list the top hotspots. Give each
    recommendation an estimated gain as a range, then confirm it with the benchmark once it's
    done; estimates from reading code alone don't count. Do the cheap, large wins in the slice.
    Bigger ones go to `docs/backlog.md` (category `perf`) for the user to decide, and the
    structural work goes to the performance phase. Record before/after numbers in the phase
-   doc. This runs before the preliminary gate, so the separate validation session checks the
-   optimized code.
-5. **Preliminary gate**: update specs to match, write the retro and simplifications note,
-   and update the README (what the app simulates, its instruments and controls, Status and
-   roadmap) so it describes `main` once the phase lands →
-   user watches the demo and gives preliminary sign-off → tag `phase-N-prelim` → pull request
-   from the phase branch into `main`, merged when the user says so; the phase branch is then
-   deleted. Unit tests and the trace must pass (`npm run verify:fast`); validation tests don't
-   block (bugs are fixed along the way in the phase's slices). The next phase starts on a new
-   branch from `main`.
-6. **Validate (its own session, alongside the next phase)**: a separate session, on its own
-   short branch from the `phase-N-prelim` tag (`validate-phase-N`), runs the phase's
-   validation against exactly what was signed off: `npm run verify`, the validation tests, the phase's validation slice
-   and any checks it adds against published data. It **records, it doesn't fix**: every bug
-   and suggestion goes in `docs/backlog.md` (ID, phase, what, evidence, severity and why it has that severity, suggested
-   fix). It may add validation tests and measurements; it changes no model code, so it can't
-   collide with the next phase's work. Its branch merges into `main` by pull request when it's
-   done.
-   **Code changes while validation runs.** Before phase N+1 makes its first code change while
-   phase N's validation session is still running (and again before any later change in a
-   riskier category than the last one asked about), stop and ask the user how to handle the
-   in-progress validation: **continue**, **pause** it until the change lands, or **let it finish
-   its current check, then pause**. Name the files the change touches, say whether they're code
-   the validation exercises, and give a recommendation:
-   - *Nothing validation exercises* (docs, specs, new tests, files the validation doesn't
-     run): recommend **continue**.
-   - *Low risk* (additive code behind a new option, UI/render-only changes, new modules not
-     yet wired into the sim): recommend **continue**, and note any check that should be rerun
-     later.
-   - *Changes what validation measures* (`src/core`, `src/sim`, `src/config` values, or
-     anything a validation test or script runs): recommend **pause** (or finish the current
-     check, then pause), and say which checks to rerun once the change lands.
-   If the validation session works in this same folder, edits reach it immediately, so weigh
-   that in the recommendation; if it's in its own worktree, say its results will describe the
-   old code. Don't ask when no validation session is running or the change touches no code.
-7. **Final gate**: the user decides each open backlog item from the phase (fix, defer, or
-   accept as a documented limitation in its spec); "fix" items are fixed (usual rules, each on
-   its own short branch from `main`, merged by pull request), and any unfinished gate work
-   gets its own branch the same way → final sign-off → tag `phase-N-done` on `main` → update
-   the README's Status (phase N done) on a short `docs/` branch, merged by pull request.
+   doc. This runs before validation, so validation checks the optimized code.
+6. **Validate, once (its own session)**: the phase's code is now frozen: no code change on the phase
+   branch and no merge from `main` until validation is done, and nothing else heavy on the machine. A
+   separate session, in its own worktree on `validate-phase-N` from the phase branch, runs
+   `npm run verify`, the phase's validation slice and any checks it adds against published data. It
+   **records, it doesn't fix**: every bug and suggestion goes in `docs/backlog.md` (ID, phase, what,
+   evidence, severity and why it has that severity, suggested fix). It may add validation tests and
+   measurements; it changes no model code. Its branch merges into the phase branch when it's done.
+   Meanwhile the phase's own session writes what the review needs: specs that match the code, the retro
+   and simplifications note, one demo checklist for the whole phase, and the README (what the app
+   simulates, its instruments and controls, Status and roadmap) as it should read on `main` once the
+   phase lands.
+7. **Review with the user, in one sitting**: the demo, and one list of everything still open: failing
+   criteria, budgets missed, the phase's backlog items. Each is in plain words with a recommendation:
+   **fix**, **defer** or **accept**. The user decides every one, and the decisions go in the backlog. With
+   nothing to fix, the user can sign off right there.
+8. **Fix**: the "fix" items, on the phase branch, one commit each, by the usual rules (spec change first,
+   tests first). Rerun only the checks each fix touches, then `npm run verify:fast` and one
+   `npm run bench:ab` for all of them. **This doesn't become another round:** nothing is validated
+   from the start again, what the reruns turn up is logged and put to the user like any other item,
+   and a fix that turns out larger than it looked at the review goes back to the user (go on, or defer).
+9. **Sign-off**: the user looks at what the fixes changed and signs off → pull request from the phase
+   branch into `main`, with the phase summary, the demo the user reviewed, the checks run and the
+   decisions → merged when CI passes and the user says so → tag `phase-N-done` on the merge commit
+   and push the tag → delete the phase branch. The phase is closed. What is found later is an ordinary
+   backlog item and doesn't reopen it.
+
+**Phase 13 still closes the old way** (delete this paragraph once `phase-13-done` is tagged). It had a
+preliminary sign-off and is merged; its tag is `phase-13-prelim`. Its validation runs on
+`validate-phase-13` from that tag and merges into `main` by pull request; the user decides its backlog
+items; each "fix" gets its own short branch from `main`; then come the final sign-off, `phase-13-done`
+on `main` and the README's Status. Step 1 already holds for Phase 14: it only plans until then.
 
 ### Backlog
 
-`docs/backlog.md` holds what validation found. Each item gets the user's decision before its
-phase's final gate: **fix** (before the final gate), **defer** (parked in the
+`docs/backlog.md` holds what validation found. Each item gets the user's decision at its
+phase's review: **fix** (before the sign-off), **defer** (parked in the
 backlog: it joins a phase's plan only when the user says they're ready to work on it, never
 automatically at the next phase), or **accept** (written into the relevant spec's simplifications).
 Fixing one follows the usual rules (spec change first, tests first). Close an item by moving
@@ -164,26 +169,21 @@ only through a pull request with CI (`verify:fast`) passing. Never push to `main
 Work happens on a working branch: a phase branch (e.g. `phase-6-wind-tunnel`) or a short
 branch for one fix.
 
-**A branch per phase, closed at preliminary sign-off.** Each phase is built on its own branch,
-`phase-N-<name>` (e.g. `phase-7-terrain`), and reaches `main` in one pull request at its
-preliminary sign-off. Work after that gets short branches.
-- **Start:** branch from `main`. (The previous phase is already merged: it landed at its
-  preliminary sign-off.)
+**A branch per phase, closed at sign-off.** Each phase is built, validated and fixed on its own branch,
+`phase-N-<name>` (e.g. `phase-7-terrain`), and reaches `main` in one pull request once the user has
+signed off.
+- **Start:** branch from `main`. While the previous phase isn't closed yet, the branch holds only planning
+  (Phase loop step 1).
 - **During the phase:** commit to the phase branch (a session in its own worktree merges its
   branch into the phase branch when its work is done), and push the phase branch to `origin`
   after each commit, so the work is backed up as it goes. The user has approved these pushes;
   don't ask each time.
-- **Preliminary sign-off:** tag `phase-N-prelim` on the phase branch and push the tag; open a
-  pull request into `main` with the phase summary, the demo the user reviewed and the checks
-  run. Merge only when the user says so; then delete the phase branch (locally and on
-  `origin`) and remove its worktree.
-- **After that, short branches from `main`**, each merged by pull request and then deleted:
-  - `validate-phase-N`: phase N's validation (from the `phase-N-prelim` tag, so it measures
-    what was signed off): backlog entries, validation tests, scripts. No model code.
-  - `fix/BL-NNN-<what>`: one backlog item the user has decided to fix (or is ready to work on).
-  - `phase-N-<what>`: gate work phase N still owes (e.g. Phase 6's benchmark slice).
-- **Final gate:** once validation is merged, every backlog item is decided and the "fix" items
-  are merged, tag `phase-N-done` on `main` and push the tag.
+- **Validation:** `validate-phase-N`, from the phase branch and merged back into it: backlog entries,
+  validation tests, scripts. No model code.
+- **Sign-off:** pull request into `main`; merge only when the user says so; tag `phase-N-done` on the merge
+  commit and push the tag; then delete the phase branch (locally and on `origin`) and remove its worktree.
+- **Outside a phase, short branches from `main`**, each merged by pull request and then deleted:
+  `fix/BL-NNN-<what>` for a backlog item the user is ready to work on, `docs/<what>` for documents only.
 - Never force-push.
 
 **Keep the working branch current with `main`.** At the start of every task, and again before
@@ -191,6 +191,7 @@ opening or updating a pull request:
 
 1. `git fetch origin`, then check `git log --oneline HEAD..origin/main`.
 2. If `main` has commits the working branch lacks, merge them in: `git merge origin/main`.
+   (Not on a phase branch while its validation runs: the code is frozen. Merge right after.)
    Merge, never rebase: working branches are pushed and shared.
 3. If uncommitted changes touch the same files as the incoming commits, stop and ask the user
    before merging. Don't stash their work.
@@ -209,7 +210,7 @@ branches are squash-merged.
 - `npm run test:fast`: unit tests only (seconds), for everyday work
 - `npm run trace`: check that every acceptance criterion has a test
 - `npm run verify`: everything, validation tests included (the validation session runs it)
-- `npm run verify:fast`: typecheck + unit tests + trace (must pass at every gate)
+- `npm run verify:fast`: typecheck + unit tests + trace (must pass before every review and pull request)
 - `npm run bench`: two seeded scenes only (an EF4 town pass and the 12-house detail-zone core
   passage, each a short window around the core), ms per physics step by subsystem, compared
   with the saved baseline (end of every slice). Don't add scenes without the user's OK. Spec 18; `-- --save` makes a new

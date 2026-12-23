@@ -1,7 +1,8 @@
 # Phase 14 — Performance
 
 Status: Not started. Scope agreed with the user 2026-12-23; the targets are proposed and settled once slice A has
-measured. Starts after Phase 13's preliminary sign-off.
+measured. Until Phase 13 is closed (tag `phase-13-done`) this phase only
+plans: no code, no test code and no measuring, slice A included (CLAUDE.md, Phase loop step 1).
 
 ## Goal
 

@@ -88,7 +88,7 @@ code. Runs are interleaved and alternate which goes first (A B, B A, …) so dri
 machine's load hits both; each figure is the minimum over the runs (default 3). The report is
 the comparison above with the base in place of the baseline, plus the load average at each
 run's start; when it passed a quarter of the cores the report warns that small changes are
-noise. This is the measure of a slice's cost (CLAUDE.md Phase loop step 3).
+noise. This is the measure of a slice's cost (CLAUDE.md, Phase loop, Build).
 
 ### Budgets
 
@@ -177,7 +177,7 @@ multi-vortex mode's cost too; no extra benchmark is needed.
 
 ## Simplifications / out of scope
 
-- Physics only: rendering is profiled in the browser (Phase loop step 4), not here. The mobile
+- Physics only: rendering is profiled in the browser (Phase loop, Verify and profile), not here. The mobile
   frame (Spec 21) is measured on the device in the browser, not as a bench scene.
 - In-process engines: worker messaging cost isn't measured.
 - Timings compare only on the same machine.
