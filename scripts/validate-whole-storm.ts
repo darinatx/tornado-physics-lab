@@ -152,8 +152,10 @@ same("poles broken, by cause", S.poles.brokenBy.reduce((a, r) => a + r.count, 0)
 for (const f of ["moved", "tipped", "lofted"] as const) same(`vehicles ${f}`, S.vehicles.rows.reduce((a, r) => a + r[f], 0), V.states.filter((x) => vehicleFate(x) === f).length);
 const text = reportJson(record, survey, false);
 same("saved report reloads the same", JSON.stringify(reportFromJson(text)) === JSON.stringify(report), true);
+const tally = computeTally(sim.snapshot);
+same("damaged, by the live tally", report.stats.damaged, tally.damaged);
+same("destroyed, by the live tally", report.stats.destroyed, tally.destroyed);
 console.log("report against the live town:", bad.length ? bad : "agrees");
-const tally = computeTally(sim.snapshot.damageHistogram);
 console.log("live tally", tally, "· report", { total: report.stats.total, damaged: report.stats.damaged, destroyed: report.stats.destroyed }, `· rating EF${report.event.rating} ${report.event.ratingMph} mph`);
 console.table(report.stats.byType.map((t) => ({ kind: t.site, total: t.total, damaged: t.damaged, destroyed: t.destroyed, worst: t.worst, text: t.worstText })));
 console.log("poles", S.poles.rows.map((r) => r.count), S.poles.brokenBy, "vehicles", S.vehicles.rows);

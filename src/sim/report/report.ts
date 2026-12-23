@@ -9,11 +9,11 @@ import { efRating } from "../../core/wind/efScale";
 import type { EFRating } from "../../core/wind/efScale";
 import { BLOCK_TYPES, blockPartLabel, blockTypePlural } from "../../config/blockTypes";
 import type { BlockPart, BlockTypeId } from "../../config/blockTypes";
-import { classLabel, equivalentHouseDod } from "../../core/blocks/rating";
+import { classLabel, destroyedFrom, equivalentHouseDod } from "../../core/blocks/rating";
 import type { BuildingRecord, DebrisRecordEntry, ImpactTally, LightRecordEntry, StormRecord } from "../stormRecord";
 import { compassOf } from "../stormRecord";
 import { mphOf } from "./format";
-import { isDestroyed, narrative, placeOf, summaryNarrative, trackTurn } from "./narrative";
+import { narrative, placeOf, recordDestroyed, summaryNarrative, trackTurn } from "./narrative";
 import { DAMAGE_INDICATORS } from "../../config/damageIndicators";
 import { VEHICLES } from "../../config/vehicles";
 import type { VehicleKind } from "../../config/vehicles";
@@ -208,8 +208,8 @@ export interface StreetFigures {
 
 export interface Statistics {
   total: number;
-  /** Each kind of building (Spec 16 v1.18); empty in a town of houses only. */
-  byType: { site: string; di: string; total: number; damaged: number; destroyed: number; worst: number; worstText: string }[];
+  /** Each kind of building (Spec 16 v1.18), with the DOD it counts as destroyed from (v1.20); empty in a town of houses only. */
+  byType: { site: string; di: string; total: number; damaged: number; destroyed: number; destroyedFrom: number; worst: number; worstText: string }[];
   byDod: number[];
   byEf: { ef: EFRating | null; count: number }[];
   damaged: number;
@@ -648,10 +648,10 @@ function byType(record: StormRecord): Statistics["byType"] {
     const di = b.di ?? 2;
     const site = b.type ? BLOCK_TYPES[b.type].label : "House";
     let t = out.get(site);
-    if (!t) out.set(site, (t = { site, di: `DI ${di}`, total: 0, damaged: 0, destroyed: 0, worst: 0, worstText: "" }));
+    if (!t) out.set(site, (t = { site, di: `DI ${di}`, total: 0, damaged: 0, destroyed: 0, destroyedFrom: destroyedFrom(di)!, worst: 0, worstText: "" }));
     t.total++;
     if (b.dod >= 1) t.damaged++;
-    if (isDestroyed(b)) t.destroyed++;
+    if (recordDestroyed(b)) t.destroyed++;
     if (b.dod > t.worst) Object.assign(t, { worst: b.dod, worstText: DAMAGE_INDICATORS[di].rows[b.dod - 1]!.text });
   }
   return [...out.values()];
@@ -664,7 +664,7 @@ function statistics(record: StormRecord, survey: Survey): Statistics {
   for (const p of survey.points) efs.set(p.ef, (efs.get(p.ef) ?? 0) + 1);
   const byEf = ([null, 0, 1, 2, 3, 4, 5] as (EFRating | null)[]).filter((e) => efs.has(e)).map((ef) => ({ ef, count: efs.get(ef)! }));
   const damaged = survey.points.length;
-  const destroyed = record.buildings.filter(isDestroyed).length;
+  const destroyed = record.buildings.filter(recordDestroyed).length;
   const area = (c: Survey["contours"]["survey"]) => (c.find((x) => x.ef === 0)?.runs ?? []).flat().reduce((s, sec) => s + (sec.hi - sec.lo) * (sec.a1 - sec.a0), 0);
   const trueArea = swathCells(record).length * record.swath.cell * record.swath.cell;
   return { total: record.buildings.length, byType: byType(record), byDod, byEf, damaged, destroyed, destroyedShare: damaged ? destroyed / damaged : 0, damagedArea: area(survey.contours.survey), trueArea, straightLine: survey.straightLine.length, street: streetFigures(record) };

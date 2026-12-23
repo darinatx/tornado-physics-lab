@@ -127,7 +127,7 @@ just before and after, or turn **Dust** off.
 - *Lawns* are scoured to soil; streets, lots and driveways are not.
 - *Click* the hospital, a wrecked mobile home, a pole, a car that moved: each has its card.
 - **Preview report**, section 8: every kind of building on its own damage indicator, then 155 poles by what broke them and 647
-  vehicles by what became of them. (Its "destroyed" counts read oddly for mobile homes, and differ from the live tally's: BL-094.)
+  vehicles by what became of them. Its "destroyed" counts are the live tally's (BL-094).
 
 **5. An EF4 past downtown.** Set **Direction of travel** to 345, **Restart tornado**, **Spawn tornado**. The high school at 2¼ minutes: its gym and auditorium come
 down on their floors. Downtown's south-west side at 2¾: panes first, then brick and panels off the façades, offices open to the wind, street trees

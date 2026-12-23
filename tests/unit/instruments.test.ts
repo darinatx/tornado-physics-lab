@@ -382,9 +382,10 @@ describe("Spec 07 — instruments", () => {
     expect(r.debris.maxHeight).toBeGreaterThan(2500);
   }, 60000);
 
-  test("INST-09: neighborhood tally counts damaged (≥ 1) and destroyed (≥ 7) houses", () => {
-    expect(computeTally([10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])).toEqual({ total: 65, damaged: 55, destroyed: 34 });
-    expect(computeTally([5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).toEqual({ total: 5, damaged: 0, destroyed: 0 });
+  test("INST-09: neighborhood tally counts buildings damaged (≥ 1) and those destroyed on their own tables", () => {
+    // The step's own count of the destroyed: a histogram of house-equal DODs can't tell.
+    expect(computeTally({ damageHistogram: [10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], destroyed: 37 })).toEqual({ total: 65, damaged: 55, destroyed: 37 });
+    expect(computeTally({ damageHistogram: [5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], destroyed: 0 })).toEqual({ total: 5, damaged: 0, destroyed: 0 });
   });
 
   test("INST-03: vortex structure label follows the one-cell/two-cell blend", () => {

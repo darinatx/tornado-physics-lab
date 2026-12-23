@@ -16,6 +16,8 @@ export interface DodRow {
   noSpeed?: true;
   /** Broken glass: a strong building's gets the expected value (Spec 03 v2.14, Spec 22 v1.4). */
   glass?: true;
+  /** A total loss, as FEMA's damage assessments define it: counted as destroyed (Spec 22 v1.15, "Destroyed"). */
+  destroyed?: true;
 }
 
 export type DiId = 2 | 3 | 4 | 5 | 10 | 11 | 12 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 23 | 24 | "C-3";
@@ -28,6 +30,7 @@ export interface DamageIndicator {
 }
 
 const row = (dod: number, expected: number, lower: number, upper: number, text: string): DodRow => ({ dod, lower, expected, upper, text });
+const lost = (r: DodRow): DodRow => ({ ...r, destroyed: true });
 
 export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
   2: { name: "One- or two-family residence", code: "FR12", rows: DI2_DODS },
@@ -38,12 +41,12 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(1, 61, 51, 76, "Threshold of visible damage"),
       row(2, 74, 61, 92, "Loss of shingles or partial uplift of metal roof covering"),
       row(3, 87, 72, 103, "Unit slides off its piers but stays upright"),
-      row(4, 89, 73, 112, "Complete uplift of roof; most walls standing"),
-      row(5, 98, 84, 114, "Unit rolls on its side or upside down, essentially intact"),
-      row(6, 105, 87, 123, "Roof and walls destroyed; floor and undercarriage in place"),
-      row(7, 109, 96, 128, "Unit rolls or vaults; roof and walls separate from floor"),
-      row(8, 118, 101, 136, "Undercarriage separates, rolls and tumbles, badly bent"),
-      row(9, 127, 110, 148, "Complete destruction; debris blown away"),
+      lost(row(4, 89, 73, 112, "Complete uplift of roof; most walls standing")),
+      lost(row(5, 98, 84, 114, "Unit rolls on its side or upside down, essentially intact")),
+      lost(row(6, 105, 87, 123, "Roof and walls destroyed; floor and undercarriage in place")),
+      lost(row(7, 109, 96, 128, "Unit rolls or vaults; roof and walls separate from floor")),
+      lost(row(8, 118, 101, 136, "Undercarriage separates, rolls and tumbles, badly bent")),
+      lost(row(9, 127, 110, 148, "Complete destruction; debris blown away")),
     ],
   },
   4: {
@@ -57,11 +60,11 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(5, 88, 75, 108, "Uplift of roof deck and loss of covering (> 20%)"),
       row(6, 93, 77, 110, "Complete uplift of roof; most walls standing"),
       row(7, 94, 78, 109, "Unit slides off its block piers"),
-      row(8, 97, 80, 117, "Entire roof structure removed; most walls standing"),
-      row(9, 113, 93, 131, "Roof and walls destroyed; undercarriage in place"),
-      row(10, 114, 82, 130, "Unit rolls, displaces or vaults"),
-      row(11, 127, 109, 145, "Undercarriage separates, rolls and tumbles"),
-      row(12, 134, 119, 154, "Complete destruction of unit"),
+      lost(row(8, 97, 80, 117, "Entire roof structure removed; most walls standing")),
+      lost(row(9, 113, 93, 131, "Roof and walls destroyed; undercarriage in place")),
+      lost(row(10, 114, 82, 130, "Unit rolls, displaces or vaults")),
+      lost(row(11, 127, 109, 145, "Undercarriage separates, rolls and tumbles")),
+      lost(row(12, 134, 119, 154, "Complete destruction of unit")),
     ],
   },
   5: {
@@ -73,8 +76,8 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(3, 124, 107, 146, "Uplift of roof deck and loss of covering (> 20%)"),
       row(4, 138, 120, 158, "Uplift or collapse of roof structure; most walls standing"),
       row(5, 158, 138, 184, "Most top-story walls collapsed"),
-      row(6, 180, 155, 205, "Almost total destruction of the top two stories"),
-      { ...row(7, 180, 155, 205, "Total destruction of the building"), noSpeed: true },
+      lost(row(6, 180, 155, 205, "Almost total destruction of the top two stories")),
+      lost({ ...row(7, 180, 155, 205, "Total destruction of the building"), noSpeed: true }),
     ],
   },
   10: {
@@ -88,8 +91,8 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(5, 103, 85, 125, "Failure of façade or parapet walls"),
       row(6, 103, 86, 125, "Covered walkways uplifted or collapsed"),
       row(7, 122, 103, 143, "Uplift or collapse of roof structure"),
-      row(8, 140, 117, 165, "Exterior walls collapsed; interior walls standing"),
-      row(9, 171, 147, 198, "Complete destruction of all or a large section"),
+      lost(row(8, 140, 117, 165, "Exterior walls collapsed; interior walls standing")),
+      lost(row(9, 171, 147, 198, "Complete destruction of all or a large section")),
     ],
   },
   11: {
@@ -104,7 +107,7 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(6, 128, 108, 150, "Uplift or collapse of roof structure"),
       row(7, 144, 124, 166, "Collapse of top-story exterior walls"),
       row(8, 160, 139, 185, "Collapse of top-story interior walls"),
-      row(9, 204, 176, 247, "Complete destruction of all or a large section"),
+      lost(row(9, 204, 176, 247, "Complete destruction of all or a large section")),
     ],
   },
   12: {
@@ -116,8 +119,8 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(3, 103, 87, 123, "Uplift of roof deck, loss of covering (> 20%) and rooftop units"),
       row(4, 122, 103, 144, "Long roof spans collapsed downward"),
       row(5, 134, 114, 157, "Roof structure uplifted and removed"),
-      row(6, 137, 118, 158, "Exterior walls collapsed inward or outward"),
-      row(7, 173, 147, 201, "Complete destruction of all or a large section"),
+      lost(row(6, 137, 118, 158, "Exterior walls collapsed inward or outward")),
+      lost(row(7, 173, 147, 201, "Complete destruction of all or a large section")),
     ],
   },
   15: {
@@ -133,7 +136,7 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(7, 125, 108, 148, "Uplift or collapse of roof structure"),
       row(8, 139, 117, 162, "Collapse of non-bearing walls"),
       row(9, 153, 130, 180, "Collapse of load-bearing walls"),
-      row(10, 176, 152, 203, "Total destruction of a large section or all of the building"),
+      lost(row(10, 176, 152, 203, "Total destruction of a large section or all of the building")),
     ],
   },
   16: {
@@ -150,7 +153,7 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(8, 125, 108, 148, "Uplift or collapse of light steel roof structure"),
       row(9, 139, 121, 153, "Collapse of exterior walls in the top floor"),
       row(10, 158, 133, 186, "Most interior walls of the top floor collapsed"),
-      row(11, 192, 163, 224, "Total destruction of a large section or all of the building"),
+      lost(row(11, 192, 163, 224, "Total destruction of a large section or all of the building")),
     ],
   },
   17: {
@@ -163,7 +166,7 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       { ...row(4, 101, 83, 122, "Broken glass in windows or doors"), glass: true },
       row(5, 133, 114, 157, "Uplift of lightweight roof structure"),
       row(6, 143, 122, 167, "Significant damage to exterior walls and some interior walls"),
-      row(7, 188, 161, 221, "Complete destruction of all or a large section"),
+      lost(row(7, 188, 161, 221, "Complete destruction of all or a large section")),
     ],
   },
   18: {
@@ -179,7 +182,7 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(7, 129, 110, 150, "Curtain-wall panels broken loose at their anchors"),
       row(8, 136, 118, 158, "Uplift or collapse of roof structure"),
       row(9, 145, 120, 167, "Significant damage to curtain walls and interior walls"),
-      row(10, 210, 181, 268, "Permanent structural deformation"),
+      lost(row(10, 210, 181, 268, "Permanent structural deformation")),
     ],
   },
   19: {
@@ -195,7 +198,7 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(7, 143, 115, 165, "Loss of roof covering (> 20%)"),
       row(8, 145, 123, 172, "Significant damage to curtain walls and interior walls"),
       row(9, 159, 123, 183, "Uplift or collapse of roof structure"),
-      row(10, 228, 190, 290, "Significant structural deformation"),
+      lost(row(10, 228, 190, 290, "Significant structural deformation")),
     ],
   },
   20: {
@@ -212,7 +215,7 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(8, 142, 119, 163, "Uplift of precast concrete roof slabs"),
       row(9, 146, 118, 170, "Uplift of metal deck with concrete fill"),
       row(10, 148, 127, 172, "Collapse of some top-story exterior walls"),
-      row(11, 210, 178, 268, "Significant damage to the building envelope"),
+      lost(row(11, 210, 178, 268, "Significant damage to the building envelope")),
     ],
   },
   21: {
@@ -226,7 +229,7 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(5, 118, 95, 138, "Buckling of roof purlins"),
       row(6, 138, 118, 158, "Failure of X-braces in the lateral load system"),
       row(7, 143, 120, 168, "Progressive collapse of rigid frames"),
-      row(8, 155, 132, 178, "Total destruction of the building"),
+      lost(row(8, 155, 132, 178, "Total destruction of the building")),
     ],
   },
   23: {
@@ -239,7 +242,7 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(4, 103, 88, 122, "Uplift of roof deck, loss of covering (> 20%) and rooftop units"),
       row(5, 114, 93, 126, "Collapse of other non-bearing exterior walls"),
       row(6, 124, 102, 144, "Collapse of precast concrete tilt-up panels"),
-      row(7, 158, 131, 186, "Total destruction of a large section or all of the building"),
+      lost(row(7, 158, 131, 186, "Total destruction of a large section or all of the building")),
     ],
   },
   // DOD 5 and 6 are of steel and concrete poles and lattice towers, which the town has none of.
@@ -262,8 +265,8 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(3, 90, 71, 109, "Loss of covering (> 20%); light damage at the bell tower's summit"),
       row(4, 115, 93, 137, "More than half the roof structure removed or the spire down; walls standing"),
       row(5, 140, 118, 162, "Over 80% of the roof structure removed; walls partly collapsed; bell tower damaged"),
-      row(6, 168, 143, 193, "Roof gone, many walls collapsed, bell tower mostly destroyed"),
-      row(7, 196, 171, 221, "Complete destruction"),
+      lost(row(6, 168, 143, 193, "Roof gone, many walls collapsed, bell tower mostly destroyed")),
+      lost(row(7, 196, 171, 221, "Complete destruction")),
     ],
   },
 };

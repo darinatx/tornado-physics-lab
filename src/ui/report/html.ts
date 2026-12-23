@@ -262,7 +262,7 @@ export function summaryBlock(r: Report): string {
 function headline(r: Report): string {
   const h = r.summary.headline;
   const cell = (big: string, small: string, cls = "") => `<div class="rp-num ${cls}"><b>${esc(big)}</b><span>${esc(small)}</span></div>`;
-  return `<div class="rp-nums">${cell(efText(h.rating), "rating", "rp-num-ef")}${cell(h.rating === null ? "—" : `${Math.round(h.peakMph)} mph`, "estimated peak wind")}${cell(n0(h.destroyed), r.stats.byType.length ? "buildings destroyed (house DOD 8+, or its equal)" : "houses destroyed (DOD 8+)")}${cell(`${(h.pathLengthM / M_PER_MI).toFixed(2)} mi`, `path length (${(h.pathLengthM / 1000).toFixed(2)} km)`)}</div>`;
+  return `<div class="rp-nums">${cell(efText(h.rating), "rating", "rp-num-ef")}${cell(h.rating === null ? "—" : `${Math.round(h.peakMph)} mph`, "estimated peak wind")}${cell(n0(h.destroyed), r.stats.byType.length ? "buildings destroyed" : "houses destroyed (DOD 7+)")}${cell(`${(h.pathLengthM / M_PER_MI).toFixed(2)} mi`, `path length (${(h.pathLengthM / 1000).toFixed(2)} km)`)}</div>`;
 }
 
 function summaryPage(r: Report): string {
@@ -419,14 +419,14 @@ function statsHtml(r: Report): string {
   const efRows = s.byEf.map((e) => `<tr><td><i class="rp-sw" style="background:${efColor(e.ef)}"></i>${esc(efText(e.ef))}</td><td>${n0(e.count)}</td></tr>`).join("");
   // Spec 16 v1.18: each kind of building on its own damage indicator.
   const types = s.byType.length
-    ? `<h3>By kind of building</h3><table class="rp-table rp-small"><thead><tr><th>Building</th><th>Rated on</th><th>In town</th><th>Damaged</th><th>Destroyed</th><th>Worst damage</th></tr></thead><tbody>${s.byType
-        .map((t) => `<tr><td>${esc(t.site)}</td><td>${esc(t.di)}</td><td>${n0(t.total)}</td><td>${n0(t.damaged)}</td><td>${n0(t.destroyed)}</td><td>${t.worst ? `DOD ${t.worst}: ${esc(t.worstText)}` : "none"}</td></tr>`)
-        .join("")}</tbody></table><p>The DOD counts above and the map's colors use the house DOD with the nearest wind for the other kinds, so one color means about one wind.</p>`
+    ? `<h3>By kind of building</h3><table class="rp-table rp-small"><thead><tr><th>Building</th><th>Rated on</th><th>In town</th><th>Damaged</th><th>Destroyed</th><th>Destroyed from</th><th>Worst damage</th></tr></thead><tbody>${s.byType
+        .map((t) => `<tr><td>${esc(t.site)}</td><td>${esc(t.di)}</td><td>${n0(t.total)}</td><td>${n0(t.damaged)}</td><td>${n0(t.destroyed)}</td><td>DOD ${t.destroyedFrom}</td><td>${t.worst ? `DOD ${t.worst}: ${esc(t.worstText)}` : "none"}</td></tr>`)
+        .join("")}</tbody></table><p>Destroyed means a total loss, by the test FEMA's damage assessments use for homes: the roof and at least half of the outside walls gone from a large section, or the frame bent; for a mobile home, most of its roof or walls gone. Each kind has its own damage scale, so its own DOD for that.</p><p>The DOD counts above and the map's colors use the house DOD with the nearest wind for the other kinds, so one color means about one wind.</p>`
     : "";
   const facts: [string, string][] = [
     ["Buildings in town", n0(s.total)],
     ["Damaged (DOD 1+)", n0(s.damaged)],
-    ["Destroyed (DOD 8+)", `${n0(s.destroyed)} (${(s.destroyedShare * 100).toFixed(0)}% of damaged)`],
+    [s.byType.length ? "Destroyed (each kind on its own scale, below)" : "Destroyed (DOD 7+)", `${n0(s.destroyed)} (${(s.destroyedShare * 100).toFixed(0)}% of damaged)`],
     ...(s.straightLine ? ([["Damaged by the RFD / straight-line winds (not rated)", n0(s.straightLine)]] as [string, string][]) : []),
     ["Area inside the EF0 survey contour", `${f1(s.damagedArea / 1e6)} km² (${f1(s.damagedArea / (M_PER_MI * M_PER_MI))} mi²)`],
     ["Area of the EF0 true-wind swath", `${f1(s.trueArea / 1e6)} km² (${f1(s.trueArea / (M_PER_MI * M_PER_MI))} mi²)`],

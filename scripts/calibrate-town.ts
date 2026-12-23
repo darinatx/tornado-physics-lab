@@ -108,7 +108,7 @@ async function runOne(preset: string, seed: number, capsFile: string, outFile: s
     biasMean: +(bias.reduce((a, x) => a + x, 0) / Math.max(1, bias.length)).toFixed(1),
     points: bias.length,
     damaged: B.filter((b) => b.dod >= 1).length,
-    destroyed: B.filter((b) => b.dod >= 8).length,
+    destroyed: B.filter((b) => b.dod >= 7).length,
   };
   writeFileSync(outFile.replace(/\.json$/, ".summary.json"), JSON.stringify(summary));
 }
