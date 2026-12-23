@@ -9,7 +9,7 @@ import type { Piece } from "../../src/core/debris/piece";
 import type { Sim } from "../../src/sim/loop";
 import { initRapier } from "../../src/sim/structureWorld";
 import { SanityMonitor } from "./sanity";
-import { PassThroughMonitor } from "./passthrough";
+import { membersAt, PassThroughMonitor } from "./passthrough";
 import type { Tracked } from "./passthrough";
 import { stemProbes } from "../../src/core/trees/debris";
 
@@ -49,7 +49,7 @@ export async function runPassThrough(opts: PassThroughOptions = {}): Promise<Pas
   const t0 = performance.now();
   await initRapier();
   const alarm = new SanityMonitor(() => sim);
-  const sim: Sim = createSim(opts.alarm === false ? {} : { heavy: alarm.heavy }, opts.seed ?? 3, QUICK_PASS, opts.detail ? (_s, b) => createLocalBackend(b) : undefined);
+  const sim: Sim = createSim(opts.alarm === false ? {} : { heavy: alarm.heavy }, opts.seed ?? 3, QUICK_PASS, opts.detail ? (opts.alarm === false ? (_s, b) => createLocalBackend(b) : (s, b, town) => alarm.detail(s, b, town, [])) : undefined);
   if (opts.detail) sim.setDetailFocus({ x: 0, z: 0 });
   // Test-only: a smaller debris pool (the field reads its cap when spawning).
   (sim.debris as { cap: number }).cap = opts.cap ?? 1000;
@@ -72,15 +72,7 @@ export async function runPassThrough(opts: PassThroughOptions = {}): Promise<Pas
     }
     peakPieces = Math.max(peakPieces, tracked.length);
     if (opts.detail) {
-      for (const [i, h] of sim.detail.houses) {
-        const stamps = sim.detail.stamps.get(i)!;
-        for (let m = 0; m < stamps.length; m++) {
-          if (!stamps[m]) continue; // never moved: still where it was built
-          const o = m * 7;
-          if (h.poses[o + 1]! < -1000) continue; // left the area
-          tracked.push({ key: `m${i}:${m}`, source: "member", label: h.framing.members[m]!.kind, own: h.building.id, pos: { x: h.poses[o]!, y: h.poses[o + 1]!, z: h.poses[o + 2]! } });
-        }
-      }
+      for (const [i, h] of sim.detail.houses) for (const t of membersAt(i, h, sim.detail.stamps.get(i)!)) tracked.push(t);
     }
     monitor.observe(sim.time, tracked);
     alarm.step(sim);

@@ -81,6 +81,8 @@ export class BlockColliders {
     readonly b: BlockBuilding,
     private readonly made: (c: RAPIER.Collider, plane: number) => void,
     private readonly gone: (cs: readonly RAPIER.Collider[]) => void,
+    /** How far its lowest walls reach into the ground (m): a thin strip sliding flat on the ground slips under walls that end there (Spec 10 v0.26). */
+    private readonly footing = 0,
   ) {
     this.bay = b.bays.map(() => []);
     this.cell = b.cells.map(() => null);
@@ -110,7 +112,7 @@ export class BlockColliders {
     b.crossWalls.forEach((w, i) => {
       if (!b.crossDown[i]) this.cross[i] = this.box(w.x, w.y0 + h, 0, t, h, b.depth / 2, 0, CROSS_PLANE + i);
     });
-    if (b.floorY > 0 && !T.onRoof) this.base = this.box(0, b.floorY / 2, 0, b.width / 2, b.floorY / 2, b.depth / 2, 0, FLOOR_PLANE);
+    if (b.floorY > 0 && !T.onRoof) this.base = this.box(0, (b.floorY - footing) / 2, 0, b.width / 2, (b.floorY + footing) / 2, b.depth / 2, 0, FLOOR_PLANE);
     if (T.spire && !b.spireDown) {
       const s = T.spire.width / 2;
       this.spire = this.hull([[-s, b.height, -s], [s, b.height, -s], [s, b.height, s], [-s, b.height, s], [0, b.height + T.spire.height, 0]], SPIRE_PLANE);
@@ -192,6 +194,7 @@ export class BlockColliders {
       const turn = Math.atan2(-d.z, d.x);
       const part = (u0: number, u1: number, y0: number, y1: number, plane: number = w.face) => {
         if (u1 - u0 < 0.02 || y1 - y0 < 0.02) return;
+        if (y0 <= 0) y0 = -this.footing;
         const c = bayCenter(b, { face: w.face, u: w.u + (u0 + u1) / 2 }, 0);
         list.push(this.box(c.x, (y0 + y1) / 2, c.z, (u1 - u0) / 2, (y1 - y0) / 2, t, turn, plane));
       };

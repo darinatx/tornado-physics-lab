@@ -13,7 +13,7 @@ import { pressureAt, pressureDeficit } from "../core/wind/pressure";
 import { windAt } from "../core/wind/windField";
 import type { Launched } from "./launcher";
 import type { Sim } from "./loop";
-import { PassThroughMonitor } from "./passThrough";
+import { membersAt, PassThroughMonitor } from "./passThrough";
 import type { Tracked, Violation } from "./passThrough";
 import { stemProbes } from "../core/trees/debris";
 
@@ -165,15 +165,7 @@ export class RunRecorder {
         if (p.tree) stemProbes(p.pos, p.q, p.tree.stemLen).forEach((pos, k) => tracked.push({ key: `${this.keyOf(p)}:${k}`, source: "debris", label: p.def.label, from: p.sourceId, pos }));
         else tracked.push({ key: this.keyOf(p), source: "debris", label: p.def.label, from: p.sourceId, pos: p.pos });
       }
-      for (const [i, h] of sim.detail.houses) {
-        const stamps = sim.detail.stamps.get(i)!;
-        for (let m = 0; m < stamps.length; m++) {
-          if (!stamps[m]) continue; // never moved
-          const o = m * 7;
-          if (h.poses[o + 1]! < -1000) continue; // lost or never built
-          tracked.push({ key: `m${i}:${m}`, source: "member", label: h.framing.members[m]!.kind, own: h.building.id, pos: { x: h.poses[o]!, y: h.poses[o + 1]!, z: h.poses[o + 2]! } });
-        }
-      }
+      for (const [i, h] of sim.detail.houses) for (const t of membersAt(i, h, sim.detail.stamps.get(i)!)) tracked.push(t);
       this.checks.observed += tracked.length;
       this.monitor.observe(sim.time, tracked);
       if (n % TUNNEL.rubbleEvery === TUNNEL.rubbleEvery - 1) {

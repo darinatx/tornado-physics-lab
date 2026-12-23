@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { runPassThrough } from "../harness/runPassthrough";
-import { PassThroughMonitor } from "../harness/passthrough";
+import { membersAt, onSolid, PassThroughMonitor } from "../../src/sim/passThrough";
 import { hanging, SanityMonitor } from "../harness/sanity";
 import type { Mover } from "../harness/sanity";
 import { VEHICLES } from "../../src/config/vehicles";
@@ -10,6 +10,8 @@ import { CELL } from "../../src/core/blocks/types";
 import { createRng } from "../../src/core/math/rng";
 import type { Piece } from "../../src/core/debris/piece";
 import { touchesVehicle } from "../../src/core/impact/contact";
+import type { Building } from "../../src/core/damage/types";
+import { buildFraming, qconj, qrot } from "../../src/core/structure/framing";
 import type { Sim } from "../../src/sim/loop";
 import { exactHouse } from "../houseHelpers";
 
@@ -74,6 +76,12 @@ describe("Spec 10 — debris never passes through houses or foundations", () => 
     expect(said((q) => q.speed("Roof section", 1e5, at, 2))).toMatch(/Roof section at 100000 m\/s/);
     expect(said((q) => q.speed("Roof section", NaN, at, 2))).toMatch(/isn't a number/);
     expect(said((q) => q.speed("Siding strip", 122, at, 2))).toBe("");
+    // The detail engine's (BL-102): a tree that hit a house at 35,113 m/s, and one set 7.9 m aside in one step with no speed to show for it.
+    expect(said((q) => q.hit(hit(35113, { label: "detail tree" }), [], 1))).toMatch(/detail tree hits building 7 at 35113 m\/s/);
+    expect(said((q) => q.jump("detail tree", at, { x: 7.9, y: 1, z: 0 }, 1 / 60, 52.6))).toMatch(/moves 7.9 m in one step at 52.60 s/);
+    expect(said((q) => q.jump("detail tree", at, { x: 1.5, y: 1, z: 0 }, 1 / 60, 1))).toBe("");
+    // A long body is hit at its parts, not only near its middle.
+    expect(said((m) => m.hit(hit(30), [mover({ speed: 3, at: { x: 7, y: 1, z: 0 }, reach: 9 })], 1))).toMatch(/itself moving at 3.0/);
     const car = VEHICLES.sedan;
     expect(said((q) => q.vehicles(box(1, 0), box(2, 4), car, car))).toMatch(/vehicles 1 and 2/);
     expect(said((q) => q.vehicles(box(1, 0), box(2, 4.7), car, car))).toBe("");
@@ -154,6 +162,13 @@ describe("Spec 10 — debris never passes through houses or foundations", () => 
     expect(run([{ x: 9, y: 0.05, z: 0 }, { x: 8.5, y: 0.05, z: 0 }]).m.violations).toEqual([]);
     expect(run([{ x: 9, y: 0.05, z: 0 }, { x: 7.2, y: 0.05, z: 0 }]).m.violations.map((v) => v.kind)).toEqual(["inside slab"]);
     expect(run([{ x: 30, y: -0.5, z: 0 }]).m.violations.map((v) => v.kind)).toEqual(["below ground"]);
+    // Leaning on the slab's side (x = 7.3), within the 2 cm every surface allows: fine. 3 cm in: flagged.
+    expect(run([{ x: 7.285, y: 0.05, z: 0 }]).m.violations).toEqual([]);
+    expect(run([{ x: 7.27, y: 0.05, z: 0 }]).m.violations.map((v) => v.kind)).toEqual(["inside slab"]);
+    // Onto the slab inside, up to 2 cm into it, and off it again: lying on the floor isn't going through it. From deeper it is.
+    expect(run([{ x: 2, y: 0.4, z: 0 }, { x: 2.05, y: 0.294, z: 0 }, { x: 2.1, y: 0.36, z: 0 }]).m.violations).toEqual([]);
+    expect(run([{ x: 2, y: 0.4, z: 0 }, { x: 2.05, y: 0.27, z: 0 }]).m.violations.map((v) => v.kind).sort()).toEqual(["inside slab", "out through wall"]);
+    expect(run([{ x: 2, y: 0.27, z: 0 }, { x: 2.05, y: 0.36, z: 0 }]).m.violations.map((v) => v.kind).sort()).toEqual(["inside slab", "through wall"]);
     // Down through the roof, and in through an open roof section.
     expect(run([{ x: 0, y: 8, z: 2 }, { x: 0, y: 3.5, z: 2 }]).m.violations.map((v) => v.kind)).toEqual(["through roof"]);
     {
@@ -163,5 +178,32 @@ describe("Spec 10 — debris never passes through houses or foundations", () => 
       m.observe(1 / 60, [{ key: "a", source: "debris", label: "t", pos: { x: 0, y: 3.5, z: 2 } }]);
       expect(m.violations).toEqual([]);
     }
+  });
+
+  test("IMP-31: a detailed house's member is watched by a point that is on it, and against its own house's slab too, not its own walls", () => {
+    const b = { ...exactHouse(), detail: true } as Building;
+    const framing = buildFraming(b);
+    // A plate in two parts with a doorway between, or a notched sheet, has its origin in the gap.
+    const off = framing.members.filter((m) => m.collision.length && !onSolid(m, { x: 0, y: 0, z: 0 }));
+    expect(off.length).toBeGreaterThan(5);
+    const poses = new Float32Array(framing.members.length * 7);
+    for (const m of framing.members) poses.set([m.pos.x, m.pos.y, m.pos.z, ...m.q], m.id * 7);
+    const seen = membersAt(3, { building: b, framing, poses }, framing.members.map(() => 1));
+    expect(seen.length).toBe(framing.members.length);
+    for (const m of off) {
+      const at = seen[m.id]!;
+      expect(at.key).toBe(`m3:${m.id}`);
+      expect(onSolid(m, qrot(qconj(m.q), { x: at.pos.x - m.pos.x, y: at.pos.y - m.pos.y, z: at.pos.z - m.pos.z })), `${m.kind} ${m.id}`).toBe(true);
+    }
+    // Where the origin is on the member already, it stays the point.
+    const whole = framing.members.find((m) => m.collision.length && onSolid(m, { x: 0, y: 0, z: 0 }))!;
+    expect(seen[whole.id]!.pos).toEqual({ x: poses[whole.id * 7], y: poses[whole.id * 7 + 1], z: poses[whole.id * 7 + 2] });
+    const own = (path: { x: number; y: number; z: number }[]) => {
+      const m = new PassThroughMonitor([b]);
+      path.forEach((pos, i) => m.observe(i / 60, [{ key: "a", source: "member", label: "siding", own: b.id, pos }]));
+      return m.violations.map((v) => v.kind);
+    };
+    expect(own([{ x: 9, y: 1.5, z: 0 }, { x: 5, y: 1.5, z: 0 }])).toEqual([]);
+    expect(own([{ x: 3, y: 0.31, z: 0 }, { x: 3, y: 0.2, z: 0 }])).toEqual(["inside slab"]);
   });
 });

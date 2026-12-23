@@ -467,6 +467,41 @@ describe("Spec 09 slice B — detail zone", () => {
     expect(hits).toBe(1);
     sw.dispose();
   }, 60000);
+  test("IMP-31: a long light strip that comes down across a slab's edge moves only as fast as it flies, never set aside by half its length", async () => {
+    const { buildTownColliders } = await import("../../src/sim/townColliders");
+    const long = (m: { shapes: { size: number[] }[] }) => Math.max(...m.shapes.map((q) => Math.max(...q.size)));
+    for (const [x, tilt] of [[7.8, 0.15], [7.8, -0.15], [8.5, 0], [7.4, -0.3]] as const) {
+      const sw = new StructureWorld();
+      const h = sw.addHouse(exactHouse());
+      // A swept town house 200 m east: its slab's edge is at x = 207.3.
+      const b = exactHouse();
+      b.x = 200;
+      b.id = 1;
+      b.sweep.failed = {} as never;
+      const cols = buildTownColliders(sw.world, b, sw.townPlaneOf);
+      sw.townColliders.set(1, cols);
+      for (const c of cols) sw.townHouseOf.set(c.handle, { x: b.x, z: b.z, index: 1, b });
+      sw.townNear = () => [b];
+      sw.step(steady(0));
+      const strip = h.framing.members.filter((m) => m.mass < DETAIL.lightKg && m.collision.length).sort((p, q) => long(q) - long(p))[0]!;
+      expect(long(strip)).toBeGreaterThan(6);
+      h.launch([strip.id], { x: 200 + x, y: 8, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: Math.cos(tilt), y: Math.sin(tilt), z: 0 });
+      let was: { x: number; y: number; z: number } | null = null;
+      let far = 0;
+      let low = Infinity;
+      for (let k = 0; k < 180; k++) {
+        sw.step(steady(0));
+        const p = [...h.light.values()].find((l) => l.members.includes(strip.id))?.piece;
+        if (!p) continue;
+        if (was) far = Math.max(far, Math.hypot(p.pos.x - was.x, p.pos.z - was.z)); // (in plan: landing, it is laid flat, Spec 04)
+        was = { ...p.pos };
+        low = Math.min(low, p.pos.y);
+      }
+      expect(low, `from ${x}, tilted ${tilt}`).toBeLessThan(2); // it flew as a light piece, and came down to the slab
+      expect(far, `from ${x}, tilted ${tilt}`).toBeLessThan(0.1);
+      sw.dispose();
+    }
+  }, 60000);
   test("STR-38: a light piece more than 15 m outside its group's houses goes to the town's debris field, one in 8 standing for 8; one within 15 m stays", () => {
     const sw = new StructureWorld();
     sw.handOff = true; // (as the town's detail zone sets it)

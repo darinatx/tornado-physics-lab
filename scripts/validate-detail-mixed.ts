@@ -18,20 +18,14 @@ import type { TreeBody } from "../src/core/trees/debris";
 import { createLocalBackend } from "../src/sim/detailBackend";
 import { createSim } from "../src/sim/loop";
 import type { Sim } from "../src/sim/loop";
-import { PassThroughMonitor } from "../src/sim/passThrough";
+import { membersAt, PassThroughMonitor } from "../src/sim/passThrough";
 import type { Tracked } from "../src/sim/passThrough";
 import { DetailHouse, initRapier, StructureWorld } from "../src/sim/structureWorld";
 import { buildTreeBody } from "../src/sim/treeBody";
+import { DETAIL_SPOTS } from "../tests/harness/detailSpot";
 import { hanging, SanityMonitor } from "../tests/harness/sanity";
 
-/** A detail spot with other kinds of building beside it, and how far north of it the track runs (m; east of the center the wind blows
- *  north, west of it south, south of it east). */
-const SPOTS = {
-  apartments: { x: -1057, z: -10, north: 0 }, // apartments 35 m south
-  shops: { x: -319, z: -130, north: 100 }, // main-street buildings 30 m east, a mid-rise beside them
-  homes: { x: -280, z: 985, north: -100 }, // the mobile home park 34 m west
-} as const;
-const spot = SPOTS[(process.argv[2] ?? "apartments") as keyof typeof SPOTS];
+const spot = DETAIL_SPOTS[(process.argv[2] ?? "apartments") as keyof typeof DETAIL_SPOTS];
 await initRapier();
 
 // BL-091: look over the engine's shoulder. (`recordLightPoses` runs right before each physics step.)
@@ -136,14 +130,10 @@ while (sim.time < until) {
   });
   detailed = Math.max(detailed, sim.detail.houses.size);
   for (const [i, h] of sim.detail.houses) {
-    const stamps = sim.detail.stamps.get(i)!;
-    for (let m = 0; m < stamps.length; m++) {
-      const o = m * 7;
-      if (!stamps[m] || h.poses[o + 1]! < -1000) continue;
-      const key = `m${i}:${m}`;
-      const pos = { x: h.poses[o]!, y: h.poses[o + 1]!, z: h.poses[o + 2]! };
-      const def = h.framing.members[m]!;
-      tracked.push({ key, source: "member", label: def.kind, own: h.building.id, pos });
+    for (const t of membersAt(i, h, sim.detail.stamps.get(i)!)) {
+      const { key, pos } = t;
+      const def = h.framing.members[Number(key.split(":")[1])]!;
+      tracked.push(t);
       const was = lastAt.get(key);
       lastAt.set(key, pos);
       for (const v of V?.near(pos.x, pos.z, 6) ?? []) {

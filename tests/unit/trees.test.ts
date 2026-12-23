@@ -808,6 +808,51 @@ describe("Spec 15 v1.2 — tree debris", () => {
     e.dispose();
   });
 
+  test("TREE-18: trees hinged in one structure world stay on their hinges however many there are: none is set aside when another joins them, and none moves farther in a step than its speed takes it", async () => {
+    const { initRapier, StructureWorld } = await import("../../src/sim/structureWorld");
+    await initRapier();
+    const house = exactHouse();
+    house.detail = true;
+    const sw = new StructureWorld();
+    const h = sw.addHouse(house);
+    // Eight trees falling clear of the house, each its own size and way, one more every 0.25 s.
+    const trees: { at: Vec3; local: Vec3 }[] = [];
+    let worst = { gap: 0, extra: 0, step: -1 };
+    for (let k = 0; k < 8 * 15 + 120; k++) {
+      if (k % 15 === 0 && k < 8 * 15) {
+        const i = k / 15;
+        const t = oak(house.width / 2 + 40 + 25 * i, 10 * i, 0.3 + 0.05 * i);
+        const dir = 0.4 + 0.9 * i;
+        // Leaning 25° about its root plate's lee edge, as it goes over.
+        const axis = { x: Math.sin(dir), y: 0, z: -Math.cos(dir) };
+        const at = { x: t.x + Math.cos(dir) * rootPlate(t), y: 0, z: t.z + Math.sin(dir) * rootPlate(t) };
+        const up: Q4 = [0, 0, Math.SQRT1_2, Math.SQRT1_2];
+        const th = (25 * Math.PI) / 180;
+        const q = mulQ([-axis.x * Math.sin(th / 2), 0, -axis.z * Math.sin(th / 2), Math.cos(th / 2)], up);
+        const body = { ...fallenBody(i, t, { crownLeft: 1 }), hinge: { at, axis } };
+        const pos = { x: t.x, y: 0.3, z: t.z };
+        h.addTree(i, body, { pos, q, vel: { x: 0, y: 0, z: 0 }, angVel: { x: 0, y: 0, z: 0 } });
+        const d = { x: at.x - pos.x, y: at.y - pos.y, z: at.z - pos.z };
+        trees.push({ at, local: rotQ([-q[0], -q[1], -q[2], q[3]], d) });
+      }
+      const recs = [...h.trees.values()];
+      const was = recs.map((r) => ({ c: r.built.body.worldCom(), v: r.built.body.linvel() }));
+      sw.step({ at: () => ({ x: 0, y: 0, z: 0 }), deficit: () => 0 });
+      recs.forEach((r, i) => {
+        const [p, q, c, v] = [r.built.body.translation(), r.built.body.rotation(), r.built.body.worldCom(), r.built.body.linvel()];
+        const foot = rotQ([q.x, q.y, q.z, q.w], trees[i]!.local);
+        const gap = Math.hypot(p.x + foot.x - trees[i]!.at.x, p.y + foot.y - trees[i]!.at.y, p.z + foot.z - trees[i]!.at.z);
+        const speed = Math.max(Math.hypot(v.x, v.y, v.z), Math.hypot(was[i]!.v.x, was[i]!.v.y, was[i]!.v.z));
+        const extra = Math.hypot(c.x - was[i]!.c.x, c.y - was[i]!.c.y, c.z - was[i]!.c.z) - speed * DT;
+        if (gap > worst.gap || extra > worst.extra) worst = { gap: Math.max(gap, worst.gap), extra: Math.max(extra, worst.extra), step: k };
+      });
+    }
+    sw.dispose();
+    expect(trees).toHaveLength(8);
+    expect(worst.gap, `hinge open at step ${worst.step}`).toBeLessThan(0.05);
+    expect(worst.extra, `moved with no speed at step ${worst.step}`).toBeLessThan(0.05);
+  });
+
   test("TREE-07: a snapped top is thrown downwind as a rigid body", () => {
     const t = oak(0, 0);
     const stand = new TreeStand([t]);
