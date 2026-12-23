@@ -159,17 +159,17 @@ export async function townCost(town: "mixed" | "houses"): Promise<TownCost> {
   return { total: (timing.total - before.total) / steps, heavy: (timing.heavy - before.heavy) / steps };
 }
 
-/** Several passes at once, each in its own process. */
-export const streetPasses = (passes: readonly StreetPass[]): Promise<StreetResult[]> => runAll<StreetResult>(passes);
+/** Several passes at once, each in its own process. `stop` ends them all. */
+export const streetPasses = (passes: readonly StreetPass[], stop?: AbortSignal): Promise<StreetResult[]> => runAll<StreetResult>(passes, stop);
 
 /** The cost over each town, one after the other: each in a process of its own with nothing beside it. */
-export async function townCosts(): Promise<Record<"mixed" | "houses", TownCost>> {
-  const mixed = (await runAll<TownCost>(["cost:mixed"]))[0]!;
-  return { mixed, houses: (await runAll<TownCost>(["cost:houses"]))[0]! };
+export async function townCosts(stop?: AbortSignal): Promise<Record<"mixed" | "houses", TownCost>> {
+  const mixed = (await runAll<TownCost>(["cost:mixed"], stop))[0]!;
+  return { mixed, houses: (await runAll<TownCost>(["cost:houses"], stop))[0]! };
 }
 
 /** Bundled as the app is (Spec 18 v1.2). */
-async function runAll<T>(args: readonly unknown[]): Promise<T[]> {
+async function runAll<T>(args: readonly unknown[], stop?: AbortSignal): Promise<T[]> {
   const repo = join(import.meta.dirname, "..", "..");
   const dir = mkdtempSync(join(tmpdir(), "tornado-street-"));
   const out = join(dir, "pass.mjs");
@@ -179,11 +179,12 @@ async function runAll<T>(args: readonly unknown[]): Promise<T[]> {
       args.map(
         (p) =>
           new Promise<T>((done, fail) => {
-            const c = spawn(process.execPath, [out, JSON.stringify(p)]);
+            const c = spawn(process.execPath, [out, JSON.stringify(p)], { signal: stop });
             let text = "";
             let err = "";
             c.stdout.on("data", (d) => (text += d));
             c.stderr.on("data", (d) => (err += d));
+            c.on("error", fail); // stopped, or never started
             c.on("close", (code) => (code === 0 ? done(JSON.parse(text.trim().split("\n").pop()!) as T) : fail(new Error(err || `exit ${code}`))));
           }),
       ),
