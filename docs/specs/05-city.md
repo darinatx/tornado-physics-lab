@@ -1,6 +1,6 @@
 # Spec 05 — City Generation
 
-Status: Approved (v1.8) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
+Status: Approved (v1.9) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
 mixed town (Phase 13). Generated cities arrive in Phase 15.
 
 ## Purpose
@@ -157,7 +157,7 @@ function townPaving(plan: TownPlan, houses: readonly Building[]): Paving;
 // src/sim/city.ts
 function generateNeighborhood(seed: number): Neighborhood;
 // src/sim/mixedTown.ts
-function mixedTownPlan(seed: number): { zones: Zone[]; blocks: BlockSpec[]; pavement: Rect[]; houseAt(x: number, z: number): boolean };
+function mixedTownPlan(seed: number): TownPlan;   // zones, blocks, paved lots, downtown's grounds, greens and park, planting, superblocks, houseAt(x, z)
 SimConfig.town?: "houses" | "mixed";   // default "houses" (tests, benchmark); the app passes "mixed"
 interface Neighborhood {
   buildings: Building[];
@@ -293,6 +293,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.9 (2026-12-23, Phase 13 slice E): the interface names what `mixedTownPlan` returns since slice C (`TownPlan`). No change to the town. Approved.
 - v1.8 (2026-12-22, Phase 13 slice D): power poles and parked vehicles in the mixed town (Spec 23). Approved.
 - v1.7 (2026-12-22, Phase 13 slice C): downtown, the hospital, the high school and the mall laid out (CITY-15,
   decisions 10 to 15); front walks for the houses without a garage (CITY-12); with every type built, the town's roughness is checked (CITY-09); homes table updated. Approved.

@@ -1,6 +1,6 @@
 # Spec 13 — Structure Lab (v2)
 
-Status: Approved (v1.4) — scope approved by the user 2026-11-25. Supersedes Spec 09's
+Status: Approved (v1.5) — scope approved by the user 2026-11-25. Supersedes Spec 09's
 "Structure lab (slice A)" section.
 
 ## Purpose
@@ -269,6 +269,7 @@ interface LabSetup {
   model?: "detail" | "component";       // block model, default detail
   specs?: Partial<HouseSpec>[];         // per-house overrides (tests)
   dispersion?: boolean;                 // default true
+  building?: BuildingKind;              // a typed building (Spec 22) beside the block, default none (v1.3)
 }
 type LabWind =
   | { kind: "steady"; keys: WindKey[] }                 // Spec 12 schedule
@@ -397,6 +398,7 @@ worker backends, as `src/main.ts` uses them.
 
 ## Changelog
 
+- v1.5 (2026-12-23, Phase 13 slice E): the interface shows the building beside the block, there since v1.3. No change to the lab. Approved.
 - v1.4 (2026-12-22, Phase 13 slice B): slice B's types in the building list; a school or church stands with all
   its blocks, 12 m from the lots at its nearest (LAB-22). Approved.
 - v1.3 (2026-12-21, Phase 13 slice A): a typed building beside the block (LAB-22), to watch one of

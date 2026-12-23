@@ -1,6 +1,6 @@
 # Spec 23 — Power Poles and Vehicles
 
-Status: Approved (v1.6) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
+Status: Approved (v1.7) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
 sourced and chosen by Claude (CLAUDE.md rule 1).
 
 ## Purpose
@@ -230,10 +230,10 @@ What stands costs next to nothing; what moves costs what Spec 04's heavy bodies 
   camera use the finer mesh that can bend (1,100 to 2,400 triangles); whole ones cost what they did.
 - **Drawing:** instanced meshes, one per type, about 150 triangles a car; poles and wires two meshes.
 
-**Where it stands (2026-12-23):** in Spec 18's EF4 pass over the mixed town the heavy engine takes 3.82 ms against its
-budget of 4, with some 75 vehicles on the move at a time, and the whole step as long as before poles and vehicles.
-It was 4.30 until its records were given one layout (Spec 18 decision 9, BL-084). The phase doc's slice D
-notes have the figures.
+**Where it stands (2026-12-23):** in Spec 18's EF4 pass over the mixed town the heavy engine takes 3.97 ms against its
+budget of 4 (VEH-05 passes, with 1% to spare), with some 75 vehicles on the move at a time. The way there: 4.30 as first built, 3.82
+with its records in one layout (Spec 18 decision 9, BL-084), 4.17 with dents, bumpers and sliding houses, 3.93 after the
+profiling slice (Spec 18 decision 10), 3.97 after the phase's four last fixes. The phase doc's notes have the figures.
 
 ## Interface
 
@@ -242,8 +242,8 @@ notes have the figures.
   engine's hits on vehicles, applied to `World.vehicles` as they arrive.
 - `src/core/poles/load.ts`: a pole's strength, its load in a wind, its DOD. `src/core/vehicles/aero.ts`:
   a vehicle's wind force and wheel loads, and whether it holds.
-- `src/sim/poles.ts`: `polesOf(plan…)`, `PoleStand` (`World.poles`). `src/sim/vehicles.ts`:
-  `parkedVehicles(plan…)`, `VehicleYard` (`World.vehicles`): every vehicle's pose and what happened to
+- `src/sim/poles.ts`: `polesOf(seed, paving…)`, `PoleStand` (`World.poles`). `src/sim/vehicles.ts`:
+  `parkedVehicles(seed, plan…)`, `VehicleYard` (`World.vehicles`): every vehicle's pose and what happened to
   it. The heavy engine has its own copy and is the only one that moves them.
 - `src/render/poles.ts`, `src/render/vehicles.ts`; the inspector and the storm report read
   `World.poles` and `World.vehicles`.
@@ -335,6 +335,7 @@ notes have the figures.
 
 ## Changelog
 
+- v1.7 (2026-12-23, Phase 13 slice E): the heavy engine's cost as last measured (Cost), and two signatures in the interface. No change to the model. Approved.
 - v1.6 (2026-12-23): the user deferred VEH-03's failing figure (BL-083). No change to the model or the limit. Approved.
 - v1.5 (2026-12-23): a parked vehicle turned in place by a hit has moved (VEH-04): only its middle was looked at, so an SUV turned 8° was still
   shown, and met by the wind, as it had stood, 0.35 m into the car that had turned it. Found by the alarm (SIM-18). VEH-03's figures after

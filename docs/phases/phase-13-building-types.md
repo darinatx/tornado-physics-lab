@@ -1,7 +1,7 @@
 # Phase 13 — Building Types
 
-Status: In progress. Started 2026-12-21 on branch `phase-13-building-types`; Specs 22 and 05
-approved 2026-12-21, Spec 23 on 2026-12-22. Slice A built 2026-12-21, slices B, C and D 2026-12-22.
+Status: Gate review (preliminary). Started 2026-12-21 on branch `phase-13-building-types`; Specs 22 and 05
+approved 2026-12-21, Spec 23 on 2026-12-22. Slice A built 2026-12-21, slices B, C and D 2026-12-22, slices P and E 2026-12-23.
 
 ## Goal
 
@@ -35,24 +35,29 @@ down in rows, and parked vehicles slide, tip and fly.
 
 ## Specs touched
 
-- [22 — Building types](../specs/22-building-types.md) v1.11: new (BLDG-01 to BLDG-29)
-- [23 — Power poles and vehicles](../specs/23-poles-and-vehicles.md) v0.1: new, draft (UTIL-01 to
-  UTIL-04, VEH-01 to VEH-05)
-- [05 — City](../specs/05-city.md) v1.7: the mixed town (CITY-05 to CITY-10), its streets, curbs,
-  driveways and parking (CITY-11 to CITY-13), its share of homes by kind (CITY-14), slice C's zones (CITY-15)
-- Two-story homes: [03 — Damage](../specs/03-damage.md) v2.15,
-  [09 — Structural mechanics](../specs/09-structure.md) v0.25,
-  [10 — Debris impacts](../specs/10-impacts.md) v0.22
-- BL-032: 03 v2.16, [04 — Debris](../specs/04-debris.md) v3.9 (DEB-35, DEB-50), 10 v0.23 (IMP-29), 15 v1.14; BL-081: 15 v1.15 (TREE-08)
-- [13 — Structure lab](../specs/13-structure-lab.md) v1.4 (LAB-22)
-- [06 — Rendering](../specs/06-rendering.md) v1.41 (REND-34, REND-35),
-  [15 — Trees](../specs/15-trees.md) v1.12, [17 — Terrain](../specs/17-terrain.md) v1.8 (TERR-29; no displacement height),
-  [19 — Ground tracks](../specs/19-ground-tracks.md) v1.5 (TERR-30): streets and pavement
-- [04 — Debris](../specs/04-debris.md) v3.8 (DEB-49), v3.10 (nothing held up by the wind alone, slice C), [07 — Instruments](../specs/07-instruments.md) v1.29
-  (INST-24): the user's decisions after slice B
-- To come with the slices that need them: 04 (their debris), 06 (drawing), 07 (town control,
-  inspector), 08 (mirror), 10 (hits on flat-roofed blocks), 13 (lab), 16 (more than one damage
-  indicator), 17 (pavement, displacement height)
+Versions as at the preliminary gate (checked in slice E). Two are new:
+
+- [22 — Building types](../specs/22-building-types.md) v1.14 (BLDG-01 to BLDG-29)
+- [23 — Power poles and vehicles](../specs/23-poles-and-vehicles.md) v1.7 (UTIL-01 to UTIL-05, VEH-01 to VEH-11)
+
+| Spec | Version | What this phase changed |
+|---|---|---|
+| [03 — Damage](../specs/03-damage.md) | v2.16 | two-story homes; a house slides off its foundation instead of jumping (BL-032) |
+| [04 — Debris](../specs/04-debris.md) | v3.12 | the new types' pieces; nothing left hanging, bounded gusts (DEB-35, DEB-49 to DEB-53) |
+| [05 — City](../specs/05-city.md) | v1.9 | the mixed town, its streets, driveways, parking and zones (CITY-05 to CITY-15) |
+| [06 — Rendering](../specs/06-rendering.md) | v1.42 | buildings, streets, poles, vehicles (REND-34 to REND-37) |
+| [07 — Instruments](../specs/07-instruments.md) | v1.30 | cards for all of them, the Town control, weak tornadoes start outside the town (INST-23 to INST-25) |
+| [08 — Sim loop](../specs/08-sim-loop.md) | v1.21 | all of them in the world and its mirror; the alarm for impossible values (SIM-17, SIM-18) |
+| [09 — Structural mechanics](../specs/09-structure.md) | v0.25 | two-story homes stay out of the detail zone |
+| [10 — Debris impacts](../specs/10-impacts.md) | v0.25 | hits on the new types; how hard a heavy piece hits (IMP-29, IMP-30) |
+| [11 — Storm structure](../specs/11-storm-structure.md) | v2.5 | small things in the air lose their pale halo |
+| [13 — Structure lab](../specs/13-structure-lab.md) | v1.5 | a building beside the houses (LAB-22) |
+| [14 — House detail](../specs/14-house-detail.md) | v1.8 | two-story homes have no member-level detail |
+| [15 — Trees](../specs/15-trees.md) | v1.17 | leaves in the air, stems held out of buildings, downtown's trees, trees on power lines (TREE-08, TREE-17) |
+| [16 — Storm report](../specs/16-storm-report.md) | v1.19 | every damage indicator; poles and vehicles (REP-26, REP-27) |
+| [17 — Terrain](../specs/17-terrain.md) | v1.8 | streets and pavement; no displacement height downtown (TERR-29) |
+| [18 — Benchmark](../specs/18-benchmark.md) | v1.9 | `bench:heavy` (BENCH-08); cheaper records and lookups |
+| [19 — Ground tracks](../specs/19-ground-tracks.md) | v1.6 | pavement doesn't scour (TERR-30, its v1.5) |
 
 ## Slices
 
@@ -75,7 +80,8 @@ down in rows, and parked vehicles slide, tip and fly.
 - **D — Poles and vehicles:** Spec 23, its open sources settled first. Demo: poles down along a
   street, cars out of a parking lot.
 - **P — Profiling:** the bench scenes and the mixed-town pass (BLDG-15); before/after below.
-- **E — Validation and demo:** the validation tests, `verify:fast`, the demo checklist.
+- **E — Validation and demo:** `verify:fast`, one demo for the whole phase, README, specs, retro. (The validation tests ran with the four
+  fixes before it.)
 
 Each slice ends with one `npm run bench:ab` against its start commit (CLAUDE.md rule 9). Expected
 costs (to confirm): both bench scenes unchanged, since they stay in the houses-only town; the mixed
@@ -86,83 +92,50 @@ preliminary gate.
 
 ## Demo checklist
 
-### Slice A
+One walk of the whole phase, about a quarter of an hour, in place of the four slices' own (in this file's history up to `651aa86`).
+Walked in the app on 2026-12-23; times are the storm's own clock. Distances are from the town's middle, the green park at the foot
+of the two towers.
 
-1. Open the app: it opens on the mixed town (4,042 buildings). West of the town's middle, the shopping
-   strip has two big-box stores and four strip malls on paved lots; at its south-west corner stand six
-   warehouses and six metal buildings.
-2. Spawn the default EF4. It crosses the shopping strip about two minutes in. On a strip mall, edge
-   trim and roof covering go first, from the windward corners; then storefronts, walkway, roof deck
-   and the walls that lost their roof.
-3. Click a store: its card names its kind and damage indicator, and lists what failed, in order.
-4. **Preview report**, section 8: "By kind of building".
-5. **Town** (under Tornado): switch to houses only and back.
-6. **Structure lab**, "Building beside them": Big-box store; then **Send tornado**.
-7. In the mixed town, fly down to a street corner: asphalt with curbs and rounded corners, a driveway
-   at every garage, two entrances to each parking lot. Houses only: grass strips, as before.
-8. After the EF4 has crossed the strip: the grass is flattened and scoured to soil; the lots, streets
-   and driveways are not, and show only debris scuffs.
-9. The paved lots have parking stalls: rows running up to the stores, and rows along the street in front
-   of the warehouses and metal buildings, open at the entrances.
-10. The strip malls are long (120–170 m, most of a block). Fly to a store or warehouse as it comes
-   apart: what roof is left stands on columns with walls on at least three sides, or it comes down
-   whole; no rooftop unit or roof strip is left in the air.
+**1. The town in calm air.** The app opens above downtown, looking south over the shopping strip. It has 3,780 buildings, 664 power poles
+and 7,771 parked vehicles. Fly round it:
+- *Downtown,* in the middle: brick buildings of 2–4 stories on every side of the blocks, nine mid-rises, a 24-story and a 38-story
+  glass tower, a church, parking courts behind the buildings, and the park.
+- *The shopping strip,* 460 m south: four strip malls and two big-box stores, cars parked thickest near the doors.
+- *South-west corner:* six warehouses, six metal buildings; just east of them the mobile home park, 98 homes along narrow lanes.
+- *East of downtown* the hospital, *west* the high school with its buses, *south-east* the mall (four department stores round a
+  cross of halls), *north-east* the elementary school. Seven apartment complexes; one house in five has two stories.
+- *Down at a street corner:* curbs, a driveway at every garage, a power line behind the curb, cars on driveways and at the curb.
 
-### Slice B
+**2. A weak tornado through the mobile home park.** **EF2 · Cone tornado**, **Spawn tornado**, and fly to the park. The first
+skirting goes at 50 s and the core crosses at about 1 minute. Units slide off their piers, roll and break open; 36 of the 98 roll, while homes a lane away
+keep their roofs.
 
-1. Open the app on the mixed town. On the south edge, just east of the metal buildings, is the mobile home
-   park: about 100 homes along narrow lanes. Seven apartment complexes stand around the town; the school (two
-   classroom wings and a gym) is north-east of the middle; one church stands north-west, one far north-east.
-   About one house in five has two stories.
-2. **EF2 through the park:** Tornado strength **EF2 · Cone tornado**, then **Spawn tornado**, and fly to the
-   park. It arrives about a minute in. Skirting and roof edges go first.
-   Units slide off their piers, then roll; a rolled unit lands, breaks open and leaves its floor or
-   undercarriage. Homes farther from the track keep their roofs and lose only skirting.
-3. **EF4 over the school:** **EF4 · Violent wedge**, the default. Its strongest winds cross the park at about 1½
-   minutes and the school at nearly 4 (simulated time; the app runs at a half to full speed). The school loses
-   windows and roof deck, then the walls the roof was holding; the gym's tall walls go soon after its roof. It
-   ends at DOD 9 of 10. The dust hides the school while the core is over it: look before and after, or
-   turn **Dust** off to see more of its approach.
-4. Click a unit, the school or a church: one card and one rating for the whole building, on its own damage
-   indicator.
-5. **Preview report**, section 8: mobile homes, apartments, the school and churches each have a row.
-6. **Structure lab**, "Building beside them": Apartment building or Church; then **Send tornado**.
+**3. The default EF4.** **EF4 · Violent wedge**, **Spawn tornado**. Set **Speed** to 4× between places. The dust hides what the core is over, so look
+just before and after, or turn **Dust** off.
+- *1 to 2 minutes, the mobile home park:* hardly a home is left whole.
+- *1½ to 2¾, the shopping strip:* edge trim and roof covering first, from the windward corners, then storefronts, roof deck and the
+  walls that lost their roof. What roof is left stands on its columns.
+- *2 to 3, the apartments beside the mall:* roofs, then walls. In the lot's west end, 26 of 79 cars leave their stalls and jam together, dented, windows
+  broken, wall panels over them.
+- *3 minutes, the hospital:* right under the center. Windows, brick, the penthouse's roof; the frame stands.
+- *3¾, the elementary school:* the roof goes, then the walls it was holding.
 
-### Slice C
+**4. What it left.** Set **Speed** to Paused at about 4¾ minutes.
+- *Poles down in a row:* two streets north of the hospital's, from 650 m east to the edge of town, 16 poles in an unbroken run, nine of them pulled
+  over by a broken neighbor on the wires.
+- *Cars:* on their sides and roofs along the wrecked streets, some standing where their garage was. Two of nine trailers have tipped.
+- *Lawns* are scoured to soil; streets, lots and driveways are not.
+- *Click* the hospital, a wrecked mobile home, a pole, a car that moved: each has its card.
+- **Preview report**, section 8: every kind of building on its own damage indicator, then 155 poles by what broke them and 647
+  vehicles by what became of them. (Its "destroyed" counts read oddly for mobile homes, and differ from the live tally's: BL-094.)
 
-1. Open the app on the mixed town. Downtown is in the middle: brick buildings of 2–4 stories on every side of the blocks, nine
-   mid-rises of 5–14, a 24-story and a 38-story glass tower, a brick church. Parking is in small courts behind them; there are
-   trees along the streets, green pockets between the buildings and a park beside the towers. The hospital
-   stands east of it, the high school west, the shopping mall (four department stores round a cross of halls) far to the south-east.
-2. **EF4 through downtown:** **EF4 · Violent wedge**; set **Direction of travel** to 345, click **Restart tornado**, then
-   **Spawn tornado**. It passes the high school at about 2¼ minutes, downtown's west side at about 2¾ and the mall at about 4
-   (simulated time). (On the default heading of 60° its center passes over the hospital at about 3 minutes, and downtown is
-   on its weaker side.) Inside the storm it is dark: fly low, near the ground beside a building, or look before and after.
-3. What to look for: low panes go first, broken by debris; then roof covering and deck from the corners, brick and
-   panels off the façades and into the streets, offices open to the wind. The frames and floors stand.
-4. Look closely at a tower after the pass, **Speed** paused: floors, columns and inside walls behind the lost panels, and nothing
-   left hanging on the outside. While the wind still blows, a piece can be pressed flat against a wall; it drops when
-   the wind does.
-5. Click a tower, a main-street building, the hospital: each has its card on its own damage indicator, and the hospital's
-   blocks share one.
-6. **Preview report**, section 8: low-, mid- and high-rise buildings, the hospital, the high school and the mall have rows.
-7. **Structure lab**, "Building beside them": High-rise building; then **Send tornado**.
+**5. An EF4 past downtown.** Set **Direction of travel** to 345, **Restart tornado**, **Spawn tornado**. The high school at 2¼ minutes: its gym and auditorium come
+down on their floors. Downtown's south-west side at 2¾: panes first, then brick and panels off the façades, offices open to the wind, street trees
+stripped or uprooted. The mall at 4: its roof goes and the frame is left standing over the shops. (A new preset keeps this heading: set 60 again for the default track.)
 
-### Slice D
+**6. Up close.** **Structure lab**, "Building beside them": High-rise tower, or any of the 15 kinds; then **Send tornado**.
 
-1. Open the app on the mixed town. Wood power poles stand behind the curb along the streets, with wires between them; cars, SUVs, pickups
-   and minivans stand in the stalls and on driveways, some stalls empty; school buses line the curb at the elementary school (four)
-   and the high school (six), and semi-trailers stand at the warehouses.
-2. **Poles down along a street:** spawn the default EF4. Between about 1¾ and 3 minutes it takes down 26 poles along the
-   east–west street 785 m south of the town's middle, 20 of them in one unbroken run, 12 of those pulled over by the wind with a broken neighbor on the wires. The
-   poles lie by the curb, the wires along the ground. Click one: its card has its rating on DI 24 and what broke it.
-3. **Cars out of a parking lot:** the lot of the apartment complex 550 m east and 500 m south of the town's middle is hit at 2¼ to 2¾
-   minutes. Cars slide out of their stalls, jam together and stop against each other; wall panels lie over them. A few roll on
-   the lawn, where the tires dig in.
-4. Fly along the wrecked streets afterward: a car stands in the open where its garage was; pickups and sedans lie on their sides
-   beside driveways; two trailers at the warehouses have tipped.
-5. Click a car that moved: how far, when, in what wind.
-6. **Preview report**, the section "Power poles and vehicles": poles by DI 24 and what broke them, vehicles by kind and what became of them.
+**7. The old town.** **Town**: Houses only, and back.
 
 ## Exit criteria
 
@@ -178,12 +151,12 @@ preliminary gate.
 - [x] Slice D: UTIL-01 to UTIL-05, VEH-01 to VEH-11, DEB-51, REND-36, REND-37, INST-25, SIM-17, SIM-18, BENCH-08 and REP-27 pass; demo reviewed (the user, 2026-12-23).
       (All but VEH-03, which fails on one of its four figures: deferred by the user, 2026-12-23, BL-083. SIM-18 passes since the four
       fixes, and VEH-05 since slice P, at 3.97 of 4 ms now)
-- [ ] BLDG-15 passes; every slice within 10% on both bench scenes and within Spec 18's budgets, or
+- [x] BLDG-15 passes; every slice within 10% on both bench scenes and within Spec 18's budgets, or
       the cost accepted by the user. (Measured after the four fixes: BLDG-15 is 1.44 against 1.10, BL-089; over budget are the sim part in the mixed
       town, 4.44 of 4 ms, and the detail zone. The user deferred the mixed town's cost to Phase 14, 2026-12-23; the detail
-      zone, BL-002, was already there. BLDG-15's test keeps its limit and fails until then. Stays open until slice E's cost is measured)
+      zone, BL-002, was already there. BLDG-15's test keeps its limit and fails until then. Closed 2026-12-23 as a cost the user accepted until Phase 14: slice E changed no code, so it has no cost to measure)
 - [x] Profiling slice done, before/after recorded (2026-12-23)
-- [ ] `npm run verify:fast` passes; README updated; retro and simplifications note written
+- [x] `npm run verify:fast` passes; README updated; retro and simplifications note written (2026-12-23)
 - [ ] User's preliminary sign-off; tag `phase-13-prelim`; pull request into `main`
 
 ### Final
@@ -702,3 +675,67 @@ houses, EF2 to EF5, with every heavy piece's path checked (17 million positions)
 Run before the cost was bought back, and not again: DMG-04 (passes); DMG-15 (fails on weak DOD 3 at −6.9%, as before, BL-049); IMP-12 (passes); IMP-13 (passes given
 more than its 300 s, BL-003); the debris field's spread and mass (DEB-12, DEB-16, by script; the test itself runs out of time, BL-056).
 The damage hardly changed since then either: the table above is the final code.
+
+### Slice E — ready for the preliminary gate (2026-12-23)
+
+No model code changed: `src`, `tests` and `scripts` are as in `77d6d2a`, whose validation is the table above. So nothing was validated again, no
+`bench:ab` was run, and the slice costs nothing.
+
+**The demo** is one walk now (Demo checklist), gone through in the app: the default EF4 to 285 s, an EF4 on a heading of 345° to 290 s, an EF2 to
+120 s, the lab and the houses-only town. Nothing hung in the air in the places looked at, and the cards and the report's sections were there. Two things looked wrong and
+weren't: a sedan 1.9 m up had come to rest on a pickup, and small blocks along the mall's walls were cladding that had fallen there.
+- *Corrected:* the shopping strip is south of the middle, not west; 3,780 buildings, not 4,042. The best row of broken poles is now 16 long, two streets
+  north of the hospital's; the street in slice D's step has 21 down and no more than 7 in a row since the four fixes. The EF2 comes first, because a preset keeps the heading set before
+  it: after the 345° pass it misses the park.
+- *Logged:* "destroyed" means two things, and the live tally and the report disagree (1,037 against 686 in one storm); wrecked mobile homes never count (BL-094).
+
+**The final EF4, seed 1, at 285 s:** 2,449 of 3,780 buildings damaged; 155 poles down (6 by the wind, 42 pulled over with a broken neighbor, 42 by trees, 65 by debris); 647
+vehicles more than 1 m away or over, the farthest 300 m.
+
+**Specs** read against the code. Three were behind it and are corrected, with no change to the model: 05 v1.9 and 13 v1.5 (interfaces), 23 v1.7 (the heavy engine's cost).
+
+**Checks.** `verify:fast` passes: 823 of 823 unit tests in 34 files, 503 criteria and none without a test, in about 4 minutes on the M5 with the app closed.
+
+## Retro and simplifications
+
+### Simplifications
+
+What Phase 13 leaves out or approximates (each spec's Simplifications has the detail):
+- **Buildings break part by part, not nail by nail** (Spec 22). Walls are in bays and roofs in cells of 40–80 m²; the detail zone still takes one-story houses only.
+  Blocks are rectangles; interiors are walls and floors, not rooms with contents.
+- **Frames and floors of the framed buildings never fail** (Spec 22). An office, tower or mall can lose everything on its frame, but it doesn't
+  collapse or lean, so the scale's last rows are only what the envelope shows.
+- **Buildings don't change the wind around them** (Spec 22, Spec 01): no channeling between towers, no shelter but for walls against each other. No displacement
+  height downtown (Spec 17, decision 9).
+- **Debris ignores some things:** standing poles and trees, frames and rooftop units don't stop it; block walls fall as slabs and don't break up
+  on landing; block walls aren't punctured (Spec 22, Spec 23).
+- **Vehicles are parked boxes** (Spec 23): no traffic or people, no suspension, no breaking up; dents and broken windows change only their looks.
+  Debris under 40 kg doesn't meet them.
+- **Poles** are wood distribution lines only: no steel towers, transformers, service drops or power outage. The jerk along a line when a wire parts is left out.
+- **The town is planned by hand** on one grid of identical streets (Spec 05); Phase 15 generates cities.
+- **Calibration's exceptions:** broken-glass rows, big-box DOD 7 and mall DOD 4 miss their expected wind by more than the usual tolerance, each stated in Spec 22.
+
+What the gate leaves open:
+- **BLDG-15 fails:** the mixed town costs 1.44 times the houses-only town, limit 1.10 (deferred to Phase 14, BL-089).
+- **VEH-03 fails on one of four figures:** 78% of the cars beside EF3–EF4 houses move, surveys say 50% (deferred, BL-083).
+- **The detail zone is over its budget,** 10.3 of 4 ms, as before the phase (BL-002).
+- **No decision yet,** needed before the final gate: BL-091 (the detail zone's own hits), BL-093 (a few light pieces rest too high), BL-094 ("destroyed").
+
+### Retro
+
+How to build a slice came out of this phase and is in [CLAUDE.md](../../CLAUDE.md), "Building a slice". What it doesn't say:
+
+**Give a criterion its own test in the first slice that touches it.** BLDG-15's limit was set on day one, and slices A to C each read it from a short window of their
+own: −6%, +4.9%, +4.8%, all fine. Its real test came in slice P and said 1.43. By then the town was full and the cost was in how it is built, so the
+only choices left were to accept it or to wait for Phase 14.
+
+**A check can be wrong in the quiet direction.** The pass-through checker let pieces through standing walls when the mirror-image bay was open. The alarm skipped everything near a
+building, wrecked or not, and so missed hundreds of invisible roofs holding debris up. Both had been reporting zero. A checker needs a test that shows it catching the thing it is for.
+
+**Recorded numbers go unread for a long time.** Heavy debris had recorded some hits at a fiftieth of their real momentum since long before this phase, and slice D's vehicles added a "sedan" at 359 m/s. No
+test failed, probably because the errors cancelled in the damage. Comparing one record with what physically happened (momentum lost at the wall) found it at once.
+
+**Fixes have a cost too.** The last four made the pass 43% slower as first built, which was noticed only after they had been validated. Time a fix before validating it.
+
+**Read the result, not the exit code.** In slice E a first `verify:fast` looked passed: its exit code was that of the `tail` after it. The log said 800 of 823, because one test file had lost
+its runner while the app ran a storm on the same machine. Run the suite with the app closed, and read the count.

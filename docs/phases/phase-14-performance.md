@@ -31,7 +31,7 @@ Measured on the reference machine (Apple M5). A mid-range laptop is taken as hal
 | Speed while the core crosses town, 4× asked | 1.3–1.6× | see Targets | Phase 12 demo, houses-only town |
 | Frame, EF4 over the houses-only town | median 8.4–16.6 ms, 90th percentile 33–47 ms | 16.7 ms | Phase 12 demo and slice P |
 | Storm's GPU time at 1080p, High / Medium / Low | 20.1 / 11.1 / 8.3 ms | 8 | Spec 11, STORM-14 |
-| Frame, EF4 over the mixed town (4,042 buildings, 7,771 vehicles, 664 poles) | median 16.5 ms, 95th percentile 42 ms | 16.7 ms | one look, Phase 13 slice P |
+| Frame, EF4 over the mixed town (3,780 buildings, 7,771 vehicles, 664 poles) | median 16.5 ms, 95th percentile 42 ms | 16.7 ms | one look, Phase 13 slice P |
 | Time to load the town, memory | not measured | set in slice A | |
 
 What this says:
