@@ -164,6 +164,8 @@ stripped or uprooted. The mall at 4: its roof goes and the frame is left standin
 - [x] Validation run in its own session (`validate-phase-13`): BLDG-09, BLDG-15, UTIL-03, VEH-03 and
       `npm run verify`; findings in `docs/backlog.md` (2026-12-23, BL-095 to BL-102; BL-053 found in the town)
 - [ ] Every backlog item from the phase decided by the user; "fix" items fixed
+      (decided 2026-12-23: fix BL-053, BL-094, BL-095, BL-096, BL-101, BL-102; defer BL-091, BL-093, BL-097, BL-099, BL-100;
+      accept BL-098, Spec 23 v1.8. The fixes are still to come.)
 - [ ] User's final sign-off; tag `phase-13-done`; README status updated
 
 ## Slice notes

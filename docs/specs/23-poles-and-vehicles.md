@@ -1,6 +1,6 @@
 # Spec 23 — Power Poles and Vehicles
 
-Status: Approved (v1.7) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
+Status: Approved (v1.8) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
 sourced and chosen by Claude (CLAUDE.md rule 1).
 
 ## Purpose
@@ -294,6 +294,8 @@ profiling slice (Spec 18 decision 10), 3.97 after the phase's four last fixes. T
 - Wires don't stop or cut debris. When they part, the sudden pull along the line is left out (a
   conductor slips through its ties), and a line's end poles are taken as guyed.
 - Standing poles, like standing trees, don't stop debris.
+- Two thrown vehicles can end up partly inside each other: one pair of 7,771 vehicles in a whole EF4 storm, over
+  0.25 m deep, both wrecked. It changes no damage *(v1.8, BL-098)*.
 
 ## Decisions
 
@@ -335,6 +337,7 @@ profiling slice (Spec 18 decision 10), 3.97 after the phase's four last fixes. T
 
 ## Changelog
 
+- v1.8 (2026-12-23): the user accepted BL-098, two wrecked vehicles in each other, as a limitation (Simplifications). No change to the model. Approved.
 - v1.7 (2026-12-23, Phase 13 slice E): the heavy engine's cost as last measured (Cost), and two signatures in the interface. No change to the model. Approved.
 - v1.6 (2026-12-23): the user deferred VEH-03's failing figure (BL-083). No change to the model or the limit. Approved.
 - v1.5 (2026-12-23): a parked vehicle turned in place by a hit has moved (VEH-04): only its middle was looked at, so an SUV turned 8° was still
