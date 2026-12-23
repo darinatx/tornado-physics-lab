@@ -66,6 +66,18 @@ This project uses **spec-driven, phase-gated development**. Read this file befor
      slice's cost; a plain `npm run bench` on a loaded machine doesn't count.
    Realism still comes first (rule 1), but at the lowest cost that keeps it. See Phase loop
    steps 4–5.
+10. **Heavy runs take turns** (the user, 2026-12-23). Several sessions share this machine, so everything heavy goes
+    through the queue: two runs at once, a timed one alone (Spec 18, Taking turns):
+    `npm run queue -- --label "<item> <what>" -- <command>`.
+    - **Heavy:** every `bench*`, `verify`, `verify:fast`, `test`, `test:fast`, anything in `tests/validation`, the storm, lab and
+      detail-zone scripts, and anything else over about 30 s of a full core. Not the typecheck, `trace`, one or two small unit test
+      files, or the dev server.
+    - **Add `--timed`** for every `bench*` and any test with a limit in ms or in speed: it then waits for a quiet
+      machine. If it says NOT QUIET, its times prove nothing.
+    - Start it as a background command and don't poll it. At most three untimed runs side by side in one turn, and
+      under about 10 minutes a turn where the work can be split.
+    - While `npm run queue -- status` shows a timed run, hold off on anything over a few seconds of CPU, and close any
+      storm running in the browser.
 
 ## Building a slice
 
@@ -85,8 +97,8 @@ The order and the checks that would have saved most of Phase 13's rework (the us
    fails the run; don't loosen a limit to pass it. A known problem gets a backlog item and is counted.
 6. **Long checks once, at the end.** While building, run only the small tests that cover the change. Look in the app
    before the final storm validation, not after: what it turns up makes the validation stale.
-7. **A limit in ms means nothing on a busy machine.** Check the load first. If it's busy, compare old and
-   new code run side by side and say so.
+7. **A limit in ms means nothing on a busy machine.** Run it through the queue with `--timed` (rule 10). If it's still busy, compare
+   old and new code run side by side and say so.
 
 ## Phase loop
 
@@ -211,6 +223,8 @@ branches are squash-merged.
 - `npm run trace`: check that every acceptance criterion has a test
 - `npm run verify`: everything, validation tests included (the validation session runs it)
 - `npm run verify:fast`: typecheck + unit tests + trace (must pass before every review and pull request)
+- `npm run queue -- [--timed] --label <text> -- <command>`: runs something heavy when it's its turn (rule 10); `-- status` and
+  `-- log` show the line and the last runs. Spec 18.
 - `npm run bench`: two seeded scenes only (an EF4 town pass and the 12-house detail-zone core
   passage, each a short window around the core), ms per physics step by subsystem, compared
   with the saved baseline (end of every slice). Don't add scenes without the user's OK. Spec 18; `-- --save` makes a new
