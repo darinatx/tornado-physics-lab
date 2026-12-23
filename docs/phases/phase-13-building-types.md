@@ -576,6 +576,10 @@ that to be cut (BL-084). One pass's input to the engine was recorded and replaye
 Giving its records one layout took 11% off it with the fingerprint unchanged, so nothing was revalidated; the two houses-only rows are from before that. `ef4-town`'s sim part
 (4.17 of 4 ms) and the detail zone (11.77 of 4) were over before the slice and are a little lower now. Both scenes' results changed with DEB-51.
 
+**First in slice P** (the user, 2026-12-23): the heavy engine back inside its budget. It takes 4.17 ms a step of its 4 in the mixed
+town's EF4 pass (VEH-05). Try changes with `npm run bench:heavy`; the leads are below. The three detail-zone passes in
+`detail-passthrough` (validation) have the alarm (SIM-18) but haven't been run with it yet.
+
 **For slice P.** BLDG-15 asks for the mixed town within 10% of the houses-only town. In the EF4 bench pass it is far from that: +23% before
 this slice (8.74 against 7.08) and about +35% now (8.74 against 6.60, which itself got faster; its engine shares the last cut, so somewhat more).
 Slice C's +4.8% was an 8 s window over downtown. Leads from the heavy engine's cut:
