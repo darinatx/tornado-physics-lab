@@ -1,6 +1,6 @@
 # Phase 13 — Building Types
 
-Status: Gate review (preliminary). Started 2026-12-21 on branch `phase-13-building-types`; Specs 22 and 05
+Status: Preliminary sign-off (2026-12-23); validation and the final gate to come. Started 2026-12-21 on branch `phase-13-building-types`; Specs 22 and 05
 approved 2026-12-21, Spec 23 on 2026-12-22. Slice A built 2026-12-21, slices B, C and D 2026-12-22, slices P and E 2026-12-23.
 
 ## Goal
@@ -157,7 +157,7 @@ stripped or uprooted. The mall at 4: its roof goes and the frame is left standin
       zone, BL-002, was already there. BLDG-15's test keeps its limit and fails until then. Closed 2026-12-23 as a cost the user accepted until Phase 14: slice E changed only which card a click opens, so it has no cost to measure)
 - [x] Profiling slice done, before/after recorded (2026-12-23)
 - [x] `npm run verify:fast` passes; README updated; retro and simplifications note written (2026-12-23)
-- [ ] User's preliminary sign-off; tag `phase-13-prelim`; pull request into `main`
+- [x] User's preliminary sign-off (2026-12-23); tag `phase-13-prelim`; pull request into `main`
 
 ### Final
 
