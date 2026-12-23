@@ -56,6 +56,12 @@ export function polePose(stand: PoleStand, i: number, time: number): PolePose {
   return { foot, rot, falling: s.laid && t < 1 };
 }
 
+/** How far a ray (eye `o`, unit direction `d`) passes from a pole (m); `on` becomes the pole's nearest point. */
+export function poleGap(o: THREE.Vector3, d: THREE.Vector3, foot: THREE.Vector3, top: THREE.Vector3, on: THREE.Vector3): number {
+  // (Dead on, rounding can leave the square a hair below zero.)
+  return Math.sqrt(Math.max(0, new THREE.Ray(o, d).distanceSqToSegment(foot, top, on)));
+}
+
 /** One wire of a span: its ends, and how it runs between them. */
 export interface WireRun {
   a: THREE.Vector3;

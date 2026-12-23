@@ -4,7 +4,7 @@ import { meanStrength, poleLoad, sectionMoment } from "../../src/core/poles/load
 import type { PoleSpec } from "../../src/core/poles/load";
 import { PoleStand } from "../../src/sim/poles";
 import * as THREE from "three";
-import { polePose, wireAt, wireRun } from "../../src/render/poles";
+import { poleGap, polePose, wireAt, wireRun } from "../../src/render/poles";
 import { createVehicleLayer, HURT_EDGE, vehicleShape } from "../../src/render/vehicles";
 import { poleCard, vehicleCard } from "../../src/ui/streetCards";
 import { VehicleYard } from "../../src/sim/vehicles";
@@ -498,6 +498,22 @@ describe("Spec 23 — drawn, inspected and reported", () => {
     Object.assign(yard.states[0]!, { dents: [0, 0, 0, 0.3, 0.2] });
     const hit = vehicleCard(yard, 0);
     for (const t of ["Pushed in", "right side 30 cm, roof 20 cm", "Windows broken", "of 8"]) expect(hit).toContain(t);
+  });
+
+  test("INST-25: a pointer dead on a pole is on it, and one beside it is as far off as it looks", () => {
+    // (Rounding can make the squared distance of a dead-on ray a hair below zero: its root is NaN, and the pole was missed.)
+    const foot = new THREE.Vector3(609, 0, -305);
+    const top = new THREE.Vector3(609, POLES.height, -305);
+    const on = new THREE.Vector3();
+    for (let i = 0; i < 2000; i++) {
+      const a = i * 2.39996;
+      const eye = new THREE.Vector3(609 + (10 + (i % 200)) * Math.cos(a), 3 + (i % 57), -305 + (10 + (i % 200)) * Math.sin(a));
+      const at = new THREE.Vector3(609, (i % 97) / 10, -305);
+      expect(poleGap(eye, at.clone().sub(eye).normalize(), foot, top, on)).toBeLessThan(1e-3);
+      // Half a meter to the side.
+      const beside = at.clone().add(new THREE.Vector3(0.5 * Math.sin(a), 0, -0.5 * Math.cos(a)));
+      expect(poleGap(eye, beside.sub(eye).normalize(), foot, top, on)).toBeCloseTo(0.5, 1);
+    }
   });
 
   test("REP-27: the report counts poles by DI 24 and vehicles by what became of them", () => {

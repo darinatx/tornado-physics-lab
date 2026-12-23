@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { POLES } from "../config/poles";
 import { VEHICLES } from "../config/vehicles";
-import { createPoleLayer, polePose } from "./poles";
+import { createPoleLayer, poleGap, polePose } from "./poles";
 import { createTreeLayer } from "./trees";
 import { createVehicleLayer } from "./vehicles";
 import type { PoleStand } from "../sim/poles";
@@ -455,7 +455,7 @@ export function createRenderer(
       if (foot.distanceToSquared(o) > (best + POLES.height) ** 2) return;
       const top = new THREE.Vector3(0, POLES.height, 0).applyQuaternion(polePose(street.poles!, i, Infinity).rot).add(foot);
       const on = new THREE.Vector3();
-      const gap = Math.sqrt(new THREE.Ray(o, d).distanceSqToSegment(foot, top, on));
+      const gap = poleGap(o, d, foot, top, on);
       const t = on.distanceTo(o);
       // (Thin, so a little forgiving: 4 px or so.)
       if (gap < 0.25 + 0.004 * t && t < best) {

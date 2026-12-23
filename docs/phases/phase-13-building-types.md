@@ -154,7 +154,7 @@ stripped or uprooted. The mall at 4: its roof goes and the frame is left standin
 - [x] BLDG-15 passes; every slice within 10% on both bench scenes and within Spec 18's budgets, or
       the cost accepted by the user. (Measured after the four fixes: BLDG-15 is 1.44 against 1.10, BL-089; over budget are the sim part in the mixed
       town, 4.44 of 4 ms, and the detail zone. The user deferred the mixed town's cost to Phase 14, 2026-12-23; the detail
-      zone, BL-002, was already there. BLDG-15's test keeps its limit and fails until then. Closed 2026-12-23 as a cost the user accepted until Phase 14: slice E changed no code, so it has no cost to measure)
+      zone, BL-002, was already there. BLDG-15's test keeps its limit and fails until then. Closed 2026-12-23 as a cost the user accepted until Phase 14: slice E changed only which card a click opens, so it has no cost to measure)
 - [x] Profiling slice done, before/after recorded (2026-12-23)
 - [x] `npm run verify:fast` passes; README updated; retro and simplifications note written (2026-12-23)
 - [ ] User's preliminary sign-off; tag `phase-13-prelim`; pull request into `main`
@@ -678,11 +678,15 @@ The damage hardly changed since then either: the table above is the final code.
 
 ### Slice E — ready for the preliminary gate (2026-12-23)
 
-No model code changed: `src`, `tests` and `scripts` are as in `77d6d2a`, whose validation is the table above. So nothing was validated again, no
-`bench:ab` was run, and the slice costs nothing.
+No model code changed: `src/core`, `src/sim`, `src/config` and `scripts` are as in `77d6d2a`, whose validation is the table above. So nothing was validated again, no
+`bench:ab` was run, and the slice adds nothing to a step or a frame.
+
+**Fixed: a click dead on a pole could miss it** (INST-25). Rounding can leave the squared distance from such a ray to the pole a hair below zero (−4e-11 m²); its root is
+NaN, the pole was skipped and the ground's card opened. Four in ten dead-on rays missed; one 1 cm to the side never did. `poleGap` (`src/render/poles.ts`) holds it at
+zero, with a test that fails on the old code. Found by opening the pole's card in the app, the last of the cards to be opened.
 
 **The demo** is one walk now (Demo checklist), gone through in the app: the default EF4 to 285 s, an EF4 on a heading of 345° to 290 s, an EF2 to
-120 s, the lab and the houses-only town. Nothing hung in the air in the places looked at, and the cards and the report's sections were there. Two things looked wrong and
+120 s, the lab and the houses-only town. Nothing hung in the air in the places looked at, and the report's sections and the cards (hospital, mobile home, car, pole) were there. Two things looked wrong and
 weren't: a sedan 1.9 m up had come to rest on a pickup, and small blocks along the mall's walls were cladding that had fallen there.
 - *Corrected:* the shopping strip is south of the middle, not west; 3,780 buildings, not 4,042. The best row of broken poles is now 16 long, two streets
   north of the hospital's; the street in slice D's step has 21 down and no more than 7 in a row since the four fixes. The EF2 comes first, because a preset keeps the heading set before
@@ -694,7 +698,7 @@ vehicles more than 1 m away or over, the farthest 300 m.
 
 **Specs** read against the code. Three were behind it and are corrected, with no change to the model: 05 v1.9 and 13 v1.5 (interfaces), 23 v1.7 (the heavy engine's cost).
 
-**Checks.** `verify:fast` passes: 823 of 823 unit tests in 34 files, 503 criteria and none without a test, in about 4 minutes on the M5 with the app closed.
+**Checks.** with the fix in, `verify:fast`'s three parts pass: typecheck, 824 of 824 unit tests in 34 files, and 503 criteria with none without a test, in about 4½ minutes on the M5 with the app closed.
 
 ## Retro and simplifications
 
