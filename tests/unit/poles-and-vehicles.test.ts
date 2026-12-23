@@ -37,7 +37,6 @@ import type { TornadoState } from "../../src/core/wind/types";
 import type { Piece } from "../../src/core/debris/piece";
 import { createBlockBuilding } from "../../src/core/blocks/damage";
 import { randomBlockSpec } from "../../src/core/blocks/layout";
-import { generateNeighborhood } from "../../src/sim/city";
 import { HeavyDebris } from "../../src/sim/heavyDebris";
 import { boxesOf } from "../../src/sim/vehicleBodies";
 import { PassThroughMonitor } from "../../src/sim/passThrough";
@@ -774,7 +773,7 @@ describe("Spec 23 — vehicles as bodies", () => {
   });
 
   test("VEH-04: a car thrown at a house or a store hits it with its momentum and never passes through", () => {
-    const house = generateNeighborhood(1).buildings[0]!;
+    const house = structuredClone(sharedTown("houses").buildings[0]!);
     for (const speed of [10, 20, 30]) {
       const h = new HeavyDebris([house], () => [house], DT, [], { specs: [vehicle(0, "suv", house.x - 25, house.z, 0)], paving: null });
       const mon = new PassThroughMonitor([house]);
@@ -805,7 +804,7 @@ describe("Spec 23 — vehicles as bodies", () => {
   });
 
   test("VEH-04: a car's hit on a house is the momentum it lost there, also when the solver spreads it over steps", () => {
-    const house = generateNeighborhood(1).buildings[0]!;
+    const house = structuredClone(sharedTown("houses").buildings[0]!);
     for (const speed of [14.5, 20.5, 22, 26.5, 31]) {
       const h = new HeavyDebris([house], () => [house], DT, [], { specs: [vehicle(0, "sedan", house.x - 25, house.z, 0)], paving: null });
       (h as unknown as { setOff(i: number, mph: number): void }).setOff(0, 100);
@@ -823,7 +822,7 @@ describe("Spec 23 — vehicles as bodies", () => {
   });
 
   test("VEH-10: a vehicle on its wheels hits a house's wall nose or tail first at its own speed; sideways its wheels meet the slab", () => {
-    const house = generateNeighborhood(1).buildings[0]!;
+    const house = structuredClone(sharedTown("houses").buildings[0]!);
     const go = (kind: VehicleKind, yaw: number, speed: number) => {
       const long = Math.abs(Math.cos(yaw)) > 0.5;
       const reach = (long ? VEHICLES[kind].length : VEHICLES[kind].width) / 2;
@@ -971,7 +970,7 @@ describe("Spec 23 — vehicles as bodies", () => {
   });
 
   test("VEH-08: a car's nose is pushed in by the house it hits, and a parked one's roof by the slab that lands on it", () => {
-    const house = generateNeighborhood(1).buildings[0]!;
+    const house = structuredClone(sharedTown("houses").buildings[0]!);
     const h = new HeavyDebris([house], () => [house], DT, [], { specs: [vehicle(0, "suv", house.x - 25, house.z, 0)], paving: null });
     (h as unknown as { setOff(i: number, mph: number): void }).setOff(0, 100);
     (h as unknown as { bodies: { body: { setLinvel(v: object, w: boolean): void } }[] }).bodies[0]!.body.setLinvel({ x: 20, y: 6, z: 0 }, true);

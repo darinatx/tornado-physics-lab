@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { TERRAIN } from "../../src/config/terrain";
 import { DEBRIS, TURBULENCE } from "../../src/config/debris";
 import {
@@ -233,6 +233,13 @@ describe("Spec 17 — terrain in the sim, the lab and the ground", () => {
   });
   const labSetup = (p: Partial<LabSetup> = {}): LabSetup => ({ houses: 1, cls: "standard", surroundings: "open", seed: 3, donors: false, model: "component", ...p });
   const calm: LabWind = { kind: "steady", keys: [{ t: 0, mph: 0, dirDeg: 0 }] };
+  /** A lab in the neighborhood with its terrain overridden, built once per class: TERR-11 and 12 only read it. */
+  const labs = new Map<string, Awaited<ReturnType<typeof createLab>>>();
+  const overridden = async (terrain: NonNullable<LabSetup["terrain"]>) => {
+    if (!labs.has(terrain)) labs.set(terrain, await createLab(labSetup({ surroundings: "neighborhood", terrain }), calm));
+    return labs.get(terrain)!;
+  };
+  afterAll(() => labs.forEach((l) => l.dispose()));
 
   test("TERR-10: the main sim has no terrain control and runs on the town's field; the probe shows the local terrain", () => {
     expect(defaultParams().terrain).toBe("auto");
@@ -258,11 +265,7 @@ describe("Spec 17 — terrain in the sim, the lab and the ground", () => {
     expect(z0At(hood.sim.snapshot.terrain, 0, 0)).toBeGreaterThan(0.1);
     const field = await createLab(labSetup(), calm);
     expect(terrainClassOf(z0At(field.sim.snapshot.terrain, 0, 0))).toBe("open");
-    for (const cls of ["open", "suburban", "urban"] as const) {
-      const o = await createLab(labSetup({ surroundings: "neighborhood", terrain: cls }), calm);
-      expect(o.sim.snapshot.terrain).toBe(cls);
-      o.dispose();
-    }
+    for (const cls of ["open", "suburban", "urban"] as const) expect((await overridden(cls)).sim.snapshot.terrain).toBe(cls);
     // Record in the neighborhood, replay in the field: the recording's roughness, setting locked.
     const pass: LabWind = { kind: "pass", presetId: "ef2-cone", headingDeg: 0, offset: 0, lifecycle: "mature" };
     const src = await createLab(labSetup({ surroundings: "neighborhood" }), pass);
@@ -290,10 +293,9 @@ describe("Spec 17 — terrain in the sim, the lab and the ground", () => {
     expect(coverAt(c, 0, -EDGE + 500)).toBe("farmland");
     sim.dispose();
     for (const [cls, kind] of [["open", "farmland"], ["suburban", "lawn"], ["urban", "pavement"]] as const) {
-      const lab = await createLab(labSetup({ surroundings: "neighborhood", terrain: cls }), calm);
+      const lab = await overridden(cls);
       expect(coverAt(lab.sim.snapshot.groundCover!, 0, 0)).toBe(kind);
       expect(coverAt(lab.sim.snapshot.groundCover!, 3000, 0)).toBe(kind);
-      lab.dispose();
     }
     // No ground texture draws roads or section lines (the old farmland drew section-line roads).
     const ground = readFileSync(join(import.meta.dirname, "../../src/render/ground.ts"), "utf8");

@@ -1,7 +1,7 @@
 /**
  * Spec 13 v1.3 — a typed building (Spec 22) beside the lab's houses (LAB-22).
  */
-import { beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { BLOCK_TYPES, BUILDING_KIND_IDS, BUILDING_KINDS } from "../../src/config/blockTypes";
 import type { BlockTypeId } from "../../src/config/blockTypes";
 import { LAB_LAYOUT, LAB_PASS_CALM_MPH } from "../../src/config/lab";
@@ -22,10 +22,16 @@ const setup = (p: Partial<LabSetup> = {}): LabSetup => ({ houses: 2, cls: "stand
 const calm: LabWind = { kind: "steady", keys: [{ t: 0, mph: 0, dirDeg: 0 }] };
 
 describe("Spec 13 v1.3: a typed building in the lab", () => {
+  const block4 = setup({ houses: 4, surroundings: "neighborhood", trees: true });
+  /** The lab with no typed building, built once: each kind is compared with it, and nothing changes it. */
+  let plain: Awaited<ReturnType<typeof createLab>>;
+  beforeAll(async () => {
+    plain = await createLab(block4, calm, { passThrough: false });
+  });
+  afterAll(() => plain.dispose());
+
   test.each(BUILDING_KIND_IDS)("LAB-22: a %s stands north of the block, clear of every house and tree", async (building) => {
-    const s = setup({ houses: 4, surroundings: "neighborhood", trees: true });
-    const lab = await createLab({ ...s, building }, calm, { passThrough: false });
-    const plain = await createLab(s, calm, { passThrough: false });
+    const lab = await createLab({ ...block4, building }, calm, { passThrough: false });
     const blocks = lab.sim.world.blocks;
     expect(plain.sim.world.blocks).toEqual([]);
     expect(blocks.map((b) => b.type)).toEqual([...BUILDING_KINDS[building]]);
@@ -47,7 +53,6 @@ describe("Spec 13 v1.3: a typed building in the lab", () => {
     const print = (l: typeof lab) => JSON.stringify(l.block.map((i) => l.sim.world.buildings[i]!).map((h) => [h.x, h.z, h.yaw, h.cls, h.panels.map((p) => p.cap)]));
     expect(print(lab)).toBe(print(plain));
     lab.dispose();
-    plain.dispose();
   });
 
   test("LAB-22: the mature pass starts where its roof is calm too", async () => {
