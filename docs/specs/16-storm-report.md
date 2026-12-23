@@ -354,7 +354,7 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
   7) survey ÷ true width is −4 to +8% (EF2), +13 to +24% (EF3), +12 to +17% (EF4), 0 to +5%
   (EF5). Requiring a second damaged house within 100 m barely changes it (EF4 seed 1: 1,846 →
   1,786 m, true 1,578 m).
-- No saved-run library or replay from the report (Phase 17).
+- No saved-run library or replay from the report (Phase 20).
 - The track is sampled once a second; the timeline charts show those samples.
 - The true wind is sampled, not integrated: a peak can be missed by up to 0.5% between samples
   (the sampling bound), and houses are sampled at their center only. *(v1.14)* With suction

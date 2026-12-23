@@ -260,7 +260,8 @@ Development runs in phases, each ending with a demo and a sign-off. Phases 1–1
 
 Up next:
 - **More building types:** from mobile homes to skyscrapers.
-- **Performance work** (the storm's GPU cost first), **city generation, replay.**
+- **Performance work:** a faster physics engine and a smoother frame rate.
+- **City generation,** then highways and overpasses, more kinds of structures, visual polish, sound and replay.
 
 The full plan is in [docs/phases/ROADMAP.md](docs/phases/ROADMAP.md). The non-obvious design
 choices are recorded in [docs/decisions](docs/decisions).
