@@ -1246,8 +1246,8 @@ export class HeavyDebris implements HeavySink {
           if (this.keepAbove(h, t, r, floor)) {
             const from = t.y;
             t = body.translation();
-            // (Lifted out of a slab: what held it before may not hold it there.)
-            if (t.y - from > HEAVY.touchGap) capped.delete(h);
+            // (Lifted out of a slab: what held it before may not hold it there. Trees aside, as in `falling`.)
+            if (!p.tree && t.y - from > HEAVY.touchGap) capped.delete(h);
             floor = this.floorAt(t);
           }
           // (Not a hinged tree: its joint holds its foot at the root plate, and a pin sliding it

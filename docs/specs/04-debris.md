@@ -221,7 +221,7 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   has passed it (behind the center, beyond 1.5·R_max), or the tornado is beyond
   `settleRangeRmax`·R_max; at most 400 bodies at once (past that the longest-resting sleepers
   retire, then the slowest pieces on the ground; never a moving vehicle, v3.11, or a piece that touches nothing, v3.12, or only things to one side of its middle: it is
-  sliding or tipping off them, v3.13; nor one just lifted out of a slab it was in, in that step, v3.13). A piece tilted more
+  sliding or tipping off them, v3.13; nor one just lifted out of a slab it was in, in that step (trees go as before), v3.13). A piece tilted more
   than 6° off every face it can lie on, with only the ground touching it, isn't at rest, however slowly it moves: it is falling over, or
   leaning on the wind, and retires only once it is flat or propped (v3.11 for flat pieces, v3.13 for all). What props it touches it more than 5 cm above its
   lowest point *(v3.13, BL-096)*: a slab or a floor under its low edge doesn't, no more than the ground does. A sleeping body keeps only the houses it lies on or against as colliders.
