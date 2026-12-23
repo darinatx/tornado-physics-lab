@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""One heavy run at a time on this machine, shared by every worktree (Spec 18, Taking turns).
+"""Heavy runs take turns on this machine, across all worktrees (Spec 18, Taking turns).
 
   npm run queue -- [--timed] --label "BL-053 LAB-10" -- <command> [args...]
   npm run queue -- status      who is running, who is waiting
   npm run queue -- log         the last 30 runs
 
-First come, first served. The command's output and exit code pass through. --timed also waits
-(up to 3 minutes) for the machine to go quiet first. The lock belongs to the process, so a
-crashed or stopped run frees its turn by itself.
+First come, first served, two at once; two full test suites never go together. --timed runs alone
+and waits (up to 3 minutes) for the machine to go quiet first. The command's output and exit code
+pass through. The lock belongs to the process, so a crashed or stopped run frees its turn by itself.
 """
 import fcntl, json, os, re, signal, subprocess, sys, time
 
@@ -24,10 +24,13 @@ def state_dir():
 
 STATE = state_dir()
 TICKETS = os.path.join(STATE, "waiting")
-DOOR, SLOT = os.path.join(STATE, "door.lock"), os.path.join(STATE, "slot.lock")
-HOLDER, LOG = os.path.join(STATE, "running.json"), os.path.join(STATE, "log.txt")
+DOOR, LOG = os.path.join(STATE, "door.lock"), os.path.join(STATE, "log.txt")
+# The two places on the machine, each a lock and a note of who holds it. A timed run takes both.
+SLOTS = [(os.path.join(STATE, "slot.lock"), os.path.join(STATE, "running.json")),
+         (os.path.join(STATE, "slot2.lock"), os.path.join(STATE, "running2.json"))]
+SUITE = re.compile(r"\bnpm (?:run )?(?:-\S+ )*(?:verify|test)(?::fast)?(?:\s|$)")   # a full suite takes every core
 QUIET_IDLE = 75.0      # % CPU idle that counts as quiet
-QUIET_WAIT = 180       # s
+QUIET_WAIT = float(os.environ.get("QUEUE_QUIET_WAIT", 180))   # s; 0 (the tests): don't check
 
 
 def say(text):
@@ -79,17 +82,39 @@ def line(own=None):
 
 
 def running():
-    """The current run's record, or None if the slot is free. Call inside Door."""
-    fd = opened(SLOT)
-    free = try_lock(fd)
-    os.close(fd)
-    if free:
-        return None
-    try:
-        with open(HOLDER) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {"label": "unknown", "pid": 0, "since": time.time(), "folder": "?", "timed": False}
+    """Records of the runs that have the machine: none, one or two. Call inside Door."""
+    now = {}
+    for lock, holder in SLOTS:
+        fd = opened(lock)
+        free = try_lock(fd)
+        os.close(fd)
+        if free:
+            continue
+        try:
+            with open(holder) as f:
+                r = json.load(f)
+        except (OSError, ValueError):
+            r = {"label": "unknown", "pid": 0, "since": time.time(), "folder": "?", "timed": False}
+        now[r["pid"]] = r
+    return sorted(now.values(), key=lambda r: r["since"])
+
+
+def take(me, slots):
+    """Takes this run's place, or both for a timed one, if it may start now. Call inside Door, first in line."""
+    now = running()
+    if any(r["timed"] or me["timed"] or (r.get("suite") and me["suite"]) for r in now):
+        return []
+    got = [i for i, fd in enumerate(slots) if try_lock(fd)]
+    need = len(slots) if me["timed"] else 1
+    keep = got[:need] if len(got) >= need else []
+    for i in got:
+        if i not in keep:
+            fcntl.flock(slots[i], fcntl.LOCK_UN)
+    me["since"] = time.time()
+    for i in keep:
+        with open(SLOTS[i][1], "w") as f:
+            json.dump(me, f)
+    return keep
 
 
 def alive(pid):
@@ -167,7 +192,7 @@ def run(cmd, label, timed):
     if os.environ.get("QUEUE_HELD") == STATE:   # already inside a turn: don't wait for ourselves
         os.execvp(cmd[0], cmd)
     me = {"label": label, "pid": os.getpid(), "folder": os.path.basename(os.getcwd()),
-          "timed": timed, "since": time.time()}
+          "timed": timed, "suite": bool(SUITE.search(" ".join(cmd))), "since": time.time()}
     parent, asked = os.getppid(), time.time()
     for s in STOPS:
         signal.signal(s, on_signal)
@@ -177,30 +202,28 @@ def run(cmd, label, timed):
         ticket = opened(os.path.join(TICKETS, name))
         try_lock(ticket)
         os.write(ticket, json.dumps(me).encode())
-    slot, told = opened(SLOT), None
+    slots, told = [opened(lock) for lock, _ in SLOTS], None
     while True:
         with Door():
             queue = line(name)
             mine = [n for n, _ in queue].index(name)
-            if mine == 0 and try_lock(slot):
-                me["since"] = time.time()
-                with open(HOLDER, "w") as f:
-                    json.dump(me, f)
+            held = take(me, slots) if mine == 0 else []
+            if held:
                 os.unlink(os.path.join(TICKETS, name))
                 os.close(ticket)
                 break
             now = running()
-        state = (now and now["pid"], mine)
+        state = ([r["pid"] for r in now], mine)
         if state != told:
             told = state
-            say("waiting: %s is running, %d ahead in line" % (describe(now) if now else "nothing", mine))
+            say("waiting: running now: %s; %d ahead in line" % (" and ".join(map(describe, now)) or "nothing", mine))
         if parent != 1 and os.getppid() == 1:
             say("the session that asked is gone; leaving the line")
             sys.exit(1)
         time.sleep(min(1, max(0.05, (time.time() - asked) / 10)))   # often at first, then once a second
 
     waited, note = time.time() - asked, ""
-    if timed:
+    if timed and QUIET_WAIT:
         say("my turn; waiting for the machine to go quiet, %s at most" % mins(QUIET_WAIT))
         begin, free = time.time(), idle()
         while free is not None and free < QUIET_IDLE and time.time() - begin < QUIET_WAIT:
@@ -214,8 +237,8 @@ def run(cmd, label, timed):
                 say("the machine is NOT quiet: treat limits in ms as unproven, and say so")
     say("started %s after waiting %s%s" % (describe(me), mins(waited), note))
     begin = time.time()
-    # The run inherits the slot, so if this wrapper is killed outright the turn still lasts until the run ends.
-    child = subprocess.Popen(cmd, pass_fds=(slot,), env=dict(os.environ, QUEUE_HELD=STATE))
+    # The run inherits its place, so if this wrapper is killed outright the turn still lasts until the run ends.
+    child = subprocess.Popen(cmd, pass_fds=[slots[i] for i in held], env=dict(os.environ, QUEUE_HELD=STATE))
     try:
         code = child.wait()
     except Stopped:
@@ -232,10 +255,10 @@ def run(cmd, label, timed):
 def status():
     with Door():
         now, queue = running(), line()
-    if now:
-        left = "" if alive(now["pid"]) else "  <- its wrapper is gone, but something it started still runs"
-        print("running: %s for %s, pid %d%s" % (describe(now), mins(time.time() - now["since"]), now["pid"], left))
-    else:
+    for r in now:
+        left = "" if alive(r["pid"]) else "  <- its wrapper is gone, but something it started still runs"
+        print("running: %s for %s, pid %d%s" % (describe(r), mins(time.time() - r["since"]), r["pid"], left))
+    if not now:
         print("running: nothing")
     for i, (_, r) in enumerate(queue, 1):
         print("  %d. %s, waiting %s" % (i, describe(r), mins(time.time() - r["since"])))

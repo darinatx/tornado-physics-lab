@@ -67,15 +67,15 @@ This project uses **spec-driven, phase-gated development**. Read this file befor
    Realism still comes first (rule 1), but at the lowest cost that keeps it. See Phase loop
    steps 4–5.
 10. **Heavy runs take turns** (the user, 2026-12-23). Several sessions share this machine, so everything heavy goes
-    through the queue, one turn at a time (Spec 18, Taking turns):
+    through the queue: two runs at once, a timed one alone (Spec 18, Taking turns):
     `npm run queue -- --label "<item> <what>" -- <command>`.
     - **Heavy:** every `bench*`, `verify`, `verify:fast`, `test`, `test:fast`, anything in `tests/validation`, the storm, lab and
       detail-zone scripts, and anything else over about 30 s of a full core. Not the typecheck, `trace`, one or two small unit test
       files, or the dev server.
     - **Add `--timed`** for every `bench*` and any test with a limit in ms or in speed: it then waits for a quiet
       machine. If it says NOT QUIET, its times prove nothing.
-    - Start it as a background command and don't poll it. At most four untimed runs side by side in one turn, and under about
-      10 minutes a turn where the work can be split.
+    - Start it as a background command and don't poll it. At most three untimed runs side by side in one turn, and
+      under about 10 minutes a turn where the work can be split.
     - While `npm run queue -- status` shows a timed run, hold off on anything over a few seconds of CPU, and close any
       storm running in the browser.
 
