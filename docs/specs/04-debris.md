@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.12) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.14) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -507,7 +507,8 @@ mostly paper and photographs, much of it found tens to hundreds of kilometres aw
   standing wall. A held piece is released when the surface it lies on opens or its motion turns
   to pull it off (the wind less its fall, `U − f·v_term·ŷ`, pointing away from the surface: on a
   wall the wind alone, on a roof the wind lifting it more than it falls), and moves with the house
-  if the house shifts. It sits 2 cm off the surface, on the side it came from. A slab's side
+  if the house shifts. It sits 2 cm off the surface, on the side it came from, and over a slab never lower than what
+  lies on that slab *(v3.14, BL-095)*: a step from the slab down to the lawn, drawn straight, meets the wall below the slab's top. A slab's side
   holds it like a wall (a slab doesn't open or shift); the slab's top is ground. A detailed house
   holds it on its stand-in (Spec 10 v0.7). Paper and insulation resting on a slab stay when the
   slab is swept (the light ledger keeps them resting).
@@ -690,7 +691,8 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 - **DEB-43** *(v3.2)*: No pass-through: a light piece blown at a standing wall or roof stops at the
   surface on the side it came from and is held there (never inside a house's solid, over
   thousands of steps and pieces); it passes through openings; it is released when its surface
-  opens or when the wind blows away from the surface, and a house that shifts carries it.
+  opens or when the wind blows away from the surface, and a house that shifts carries it. *(v3.14)* Nor does one ever end a step
+  inside a slab, from any side and in any wind, held at a wall or lying still.
 - **DEB-44** *(v3.2)*: Light debris at the ground: within 3·R_max of the tornado it moves along the
   ground with the wind; beyond, it rests after its seeded slide (at once under 3 m/s of wind) and
   joins the permanent field, as does a held piece once the tornado is beyond 3·R_max; the light
@@ -863,6 +865,9 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.14 (2026-12-23, BL-095; v3.13 is BL-096's): after a whole storm 5 of about 120,000 scraps lay 3 to 14 cm inside slabs. All five were held at a house's wall,
+  where a straight step between the slab's top and the ground crosses it: below the slab's top. A scrap held there now sits on the
+  slab (DEB-43). **Cost:** one slab lookup when a scrap is caught: nothing measurable. Approved.
 - v3.12 (2026-12-23, Phase 13, BL-085 and BL-090): the wind a light piece feels is at most 1.5 times the field's (DEB-52). And a heavy
   piece laid to rest for good on another one goes back to the heavy world when that one leaves (DEB-53): one to three a pass
   were left up to 0.7 m over the ground. A full world also laid a slow piece to rest while it still fell, 0.3 m up (DEB-51). Those reported up to 16 m up were caught in the crowns of trees
