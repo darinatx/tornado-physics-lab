@@ -676,7 +676,7 @@ describe("Spec 10 v0.26: nothing from a detailed house ends a step sunk into a s
     sw.world.propagateModifiedBodyPositionsToColliders();
     let deep = 0;
     let most = 0;
-    const hold = (sw as unknown as { slabHold?: { step(): number } }).slabHold;
+    const hold = (sw as unknown as { foundationHold?: { step(): number } }).foundationHold;
     if (hold) {
       const step = hold.step.bind(hold);
       hold.step = () => {

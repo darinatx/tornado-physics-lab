@@ -35,7 +35,7 @@ import { slabHalf } from "../core/impact/envelope";
 import { glassThreshold } from "../core/impact/impact";
 import { nearBlock } from "../core/blocks/contact";
 import type { BlockBuilding } from "../core/blocks/types";
-import { SlabHold } from "./slabHold";
+import { FoundationHold } from "./foundationHold";
 import { FIXED_GROUPS, SLAB_DEPTH } from "./townColliders";
 import { IMPACT } from "../config/impacts";
 import type { Piece } from "../core/debris/piece";
@@ -493,13 +493,13 @@ export class StructureWorld {
   private readonly lightClear = new Map<number, { t: Vec3; r: RAPIER.Rotation }>();
 
   /** Every loose body, whatever its weight, out of every slab after each step (Spec 10 v0.26). */
-  private readonly slabHold: SlabHold;
+  private readonly foundationHold: FoundationHold;
 
   /** After the physics step: every loose body out of the slabs, then the light ones out of everything else fixed. */
   private keepBodiesClear(): void {
     this.pushed.clear();
     this.jammed.clear();
-    this.slabHold.step();
+    this.foundationHold.step();
     this.keepLightBodiesClear();
     // Squeezed between two of them (no push frees it, or pushed out of the one it is in the slab again): it keeps the pose it
     // began the step with, and stops (Spec 10 v0.26).
@@ -507,7 +507,7 @@ export class StructureWorld {
     for (const handle of this.pushed) {
       const body = this.world.getRigidBody(handle);
       const was = this.lightBegan.get(handle);
-      if (!was || !(this.jammed.has(handle) || this.slabHold.sinks(body))) continue;
+      if (!was || !(this.jammed.has(handle) || this.foundationHold.sinks(body))) continue;
       body.setTranslation(was.t, true);
       body.setRotation(was.r, true);
       body.setLinvel({ x: 0, y: 0, z: 0 }, true);
@@ -572,7 +572,7 @@ export class StructureWorld {
           w.broadPhase.raw.intersectionsWithShape(w.narrowPhase.raw, w.bodies.raw, w.colliders.raw, rp, rr, rawShape, (oh: number) => {
             const o = w.getCollider(oh);
             if (oh === mine.handle || o.parent()?.handle === handle) return true;
-            // Its own house (tangled where it tore off), and its own slab (`slabHold` has just seen to
+            // Its own house (tangled where it tore off), and its own slab (`foundationHold` has just seen to
             // that; the trouble left is with other houses' fixed shapes).
             if (this.owner.get(oh)?.house === house || (slab && oh === slab.handle)) return true;
             const c = w.colliders.raw.coContactShape(oh, rawShape, rp, rr, 0);
@@ -724,7 +724,7 @@ export class StructureWorld {
     this.events = new RAPIER.EventQueue(true);
     // Thick ground so fast debris can't cross more than half of it in one step and pop out below.
     this.ground = this.world.createCollider(RAPIER.ColliderDesc.cuboid(GROUND_HALF, 20, GROUND_HALF).setTranslation(0, -20, 0).setFriction(0.8).setCollisionGroups(FIXED_GROUPS));
-    this.slabHold = new SlabHold(this.world, {
+    this.foundationHold = new FoundationHold(this.world, {
       slabs: (each) => {
         for (const h of this.houses) if (h.slabCollider) each(h.slabCollider);
         for (const cols of this.townColliders.values()) each(cols[0]!);
@@ -883,7 +883,7 @@ export class StructureWorld {
   private readonly radii = new Map<number, number>();
   /** A body was removed: its handle may be reused. */
   forgetBody(handle: number): void {
-    this.slabHold.forget(handle);
+    this.foundationHold.forget(handle);
     this.endedClear.delete(handle);
     this.radii.delete(handle);
     this.radiiCount.delete(handle);

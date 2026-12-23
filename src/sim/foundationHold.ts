@@ -84,7 +84,7 @@ function times(a: RAPIER.Rotation, b: RAPIER.Rotation): RAPIER.Rotation {
   };
 }
 
-export class SlabHold {
+export class FoundationHold {
   private readonly bodies = new Map<number, Solids>();
   private readonly plans = new WeakMap<RAPIER.Collider, Slab>();
 
@@ -103,7 +103,8 @@ export class SlabHold {
   /** The world's slabs now. */
   private slabs(): Slab[] {
     const out: Slab[] = [];
-    this.on.slabs((col) => out.push(this.planOf(col)));
+    // (Rapier crashes on a question about a collider that is gone.)
+    this.on.slabs((col) => col.isValid() && out.push(this.planOf(col)));
     return out;
   }
   private around(s: Solids, pose: Pose, all: readonly Slab[]): Slab[] {
