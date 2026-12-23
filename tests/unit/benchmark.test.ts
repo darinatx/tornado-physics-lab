@@ -1,7 +1,8 @@
 /**
  * Spec 18 — benchmark. Short windows keep these fast; the full scenes run in `npm run bench`.
  */
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -131,4 +132,61 @@ describe("Spec 18 — benchmark", () => {
     // One message short: other results.
     expect(replayHeavy(kit, messages.slice(0, -1), 60).fingerprint).not.toBe(a.fingerprint);
   });
+
+  // The queue uses POSIX file locks, so it doesn't run on Windows.
+  test.skipIf(process.platform === "win32")("BENCH-09: queued runs take turns in the order they joined, pass their output and exit code through, and free the turn when killed or stopped", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "queue-"));
+    /** Runs the queue script on a line of its own; `joined` resolves once it is waiting or running. */
+    const queue = (...args: string[]) => {
+      const child = spawn("python3", [join(import.meta.dirname, "../../scripts/queue.py"), ...args], { env: { ...process.env, QUEUE_DIR: dir } });
+      let out = "";
+      let err = "";
+      const joined = new Promise<void>((ok) => {
+        child.stderr.on("data", (d) => { err += d; ok(); });
+        child.on("close", () => ok());
+      });
+      child.stdout.on("data", (d) => (out += d));
+      const done = new Promise<{ code: number | null; out: string; err: string }>((ok) => child.on("close", (code) => ok({ code, out, err })));
+      return { child, joined, done, out: () => out };
+    };
+    // A job that notices company: it makes a folder, and only one at a time can.
+    const job = (name: string, s: number) => ["--label", name, "--", "sh", "-c", `mkdir "$0/in" || touch "$0/overlap"; sleep ${s}; rmdir "$0/in"; echo ${name} >> "$0/order"`, dir];
+    try {
+      // In order, with one waiter killed on the way.
+      const runs = [];
+      for (const [name, s] of [["a", 1], ["b", 0.1], ["killed", 0.1], ["c", 0.1]] as const) {
+        const r = queue(...job(name, s));
+        await r.joined;
+        runs.push({ name, ...r });
+      }
+      expect((await queue("status").done).out).toMatch(/running: a[^]*1\. b[^]*2\. killed[^]*3\. c/);
+      runs[2]!.child.kill("SIGKILL");
+      await Promise.all(runs.map((r) => r.done));
+      expect(readFileSync(join(dir, "order"), "utf8")).toBe("a\nb\nc\n");
+
+      // All at once.
+      const many = await Promise.all([1, 2, 3, 4, 5, 6].map((i) => queue(...job(`m${i}`, 0.05)).done));
+      expect(many.map((r) => r.code)).toEqual([0, 0, 0, 0, 0, 0]);
+      expect(existsSync(join(dir, "overlap"))).toBe(false);
+
+      // Output and exit code; a run inside a run doesn't wait for itself.
+      const script = join(import.meta.dirname, "../../scripts/queue.py");
+      const inner = await queue("--label", "outer", "--", "sh", "-c", `python3 "$0" --label inner -- echo two words; exit 7`, script).done;
+      expect(inner.out).toBe("two words\n");
+      expect(inner.code).toBe(7);
+
+      // Stopped: what it started goes too, and the turn is free.
+      const long = queue("--label", "long", "--", "sh", "-c", "sleep 60 & echo $!; wait");
+      while (!long.out()) await new Promise((ok) => setTimeout(ok, 20));
+      long.child.kill("SIGTERM");
+      expect((await long.done).code).toBe(143);
+      expect(() => process.kill(Number(long.out()), 0)).toThrow();
+      expect((await queue("status").done).out).toBe("running: nothing\nwaiting: nobody\n");
+
+      // A label is required, so that the others can see whose run it is.
+      expect((await queue("--", "true").done).code).not.toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60000);
 });
