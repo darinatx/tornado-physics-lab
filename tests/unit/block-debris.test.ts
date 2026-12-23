@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { GRAVITY } from "../../src/config/atmosphere";
 import { BLOCK_MASS, BLOCK_TYPE_IDS, BLOCK_TYPES } from "../../src/config/blockTypes";
 import type { BlockTypeId } from "../../src/config/blockTypes";
-import { DEBRIS_KINDS, HEAVY } from "../../src/config/debris";
+import { DEBRIS, DEBRIS_KINDS, HEAVY, sheet } from "../../src/config/debris";
 import type { DebrisKind } from "../../src/config/debris";
 import { bayOpening, blockGlassThreshold, blockPartsTouched, blockSurfaceAt, clipBlock, insideBlock, resolveBlockImpact, ROOF_PLANE, floorCellUnder } from "../../src/core/blocks/contact";
 import { createBlockBuilding, createBlocks, updateBlockBuilding } from "../../src/core/blocks/damage";
@@ -14,16 +14,20 @@ import { unitBox, unitWeight, unitWeights } from "../../src/core/blocks/unit";
 import { BAY, BAY_GONE, CELL, CELL_GONE } from "../../src/core/blocks/types";
 import type { BlockBuilding, BlockFailure } from "../../src/core/blocks/types";
 import { DebrisField } from "../../src/core/debris/field";
+import { touchesPiece } from "../../src/core/impact/contact";
 import { windAt } from "../../src/core/wind/windField";
+import { supportHeight } from "../../src/core/debris/piece";
 import type { Piece } from "../../src/core/debris/piece";
 import { createRng } from "../../src/sim/rng";
 import { LagShifts } from "../../src/sim/heavyBackend";
 import { HeavyDebris } from "../../src/sim/heavyDebris";
 import { createSim } from "../../src/sim/loop";
+import type { Sim } from "../../src/sim/loop";
 import { mixedTownPlan } from "../../src/sim/mixedTown";
 import { PassThroughMonitor } from "../../src/sim/passThrough";
 import { initRapier } from "../../src/sim/structureWorld";
 import { baseState } from "../helpers";
+import { hanging } from "../harness/sanity";
 import { exactHouse } from "../houseHelpers";
 
 const DT = 1 / 60;
@@ -814,6 +818,170 @@ describe("Spec 22 — debris and typed buildings", () => {
     run(150);
     expect(late.pos.y).toBeLessThan(0.3);
     h.dispose();
+  });
+
+  test.each((["singleWide", "doubleWide"] as const).flatMap((type) => (["deck", "wall", "roll", "shell", "chassis", "wreck"] as const).flatMap((part) => (["asleep", "laid to rest"] as const).map((how) => [part, type, how] as const))))(
+    "BLDG-26: what lies on a mobile home falls when it loses its %s: %s, the piece %s",
+    (part, type, how) => {
+      const b = make(type, 2, 0.4);
+      const h = new HeavyDebris([], () => [], DT, [b]);
+      const f = new DebrisField(1);
+      f.heavy = { take: (p, s, t) => h.take(p, s, t), drop: (p) => h.drop(p) };
+      const world = { world: { buildings: [], blocks: [b], vehicles: null }, debris: f } as unknown as Sim;
+      // A storm right there but without wind, or gone: what sleeps then goes to the permanent field.
+      const calm = baseState({ vMax: 1, updraftMax: 0, rMax: 1e4, center: { x: 0, z: 0 }, velocity: { x: 0, z: 0 } });
+      let i = 0;
+      const run = (s: number, state = calm) => {
+        for (const end = i + s / DT; i < end; ) {
+          h.step(state, "open", ++i * DT);
+          f.step(DT, state, "open", false, i * DT, Infinity, targets(b));
+        }
+      };
+      const lose = (what: BlockFailure["part"], index = 0) => {
+        if (what === "roll") b.rolledAt = i * DT;
+        else if (what === "deck") b.cellState[index] = CELL_GONE;
+        else if (what === "wall") b.bayState[index] = BAY_GONE;
+        else b.lost[what] = 1;
+        b.rev++;
+        f.spawnFromBlock(b, { part: what, index, time: i * DT, load: 0, capacity: 0, mph: 0, wind: { x: 0, y: 0, z: 0 }, sign: 1 });
+      };
+      const seen = () => [...f.pieces, ...f.settled].filter((p) => !p.hidden);
+      // The body it is by then, at rest.
+      const body = part === "shell" || part === "chassis" || part === "wreck";
+      if (body) {
+        lose("roll");
+        for (const before of ["shell", "chassis"] as const) if (["shell", "chassis", "wreck"].indexOf(part) > ["shell", "chassis"].indexOf(before)) lose(before);
+        run(3);
+        // (What came off it is cleared away, or the piece would lie on that.)
+        for (const q of seen()) {
+          if (q === f.unitBody(b.id)) continue;
+          if (q.rigid) h.drop(q);
+          Object.assign(q, { rigid: false, hidden: true, settleNow: true });
+        }
+        run(1);
+      }
+      // The piece: on its roof, leaning on its long wall, or on the body.
+      const unit = f.unitBody(b.id);
+      expect(!!unit).toBe(body);
+      const cell = b.cells.findIndex((c) => c.ix === 1);
+      const bay = b.bays.findIndex((w) => w.face === 3 && !w.end && !w.door);
+      const def = sheet("Roof section", 2, 1.5, 0.3, 200);
+      // (On the wall: its foot on the ground, 60° up.)
+      const half = (rad: number) => ({ s: Math.sin(rad / 2), c: Math.cos(rad / 2) });
+      const [turn, tilt] = [half(b.yaw), half(part === "wall" ? -Math.PI / 3 : 0)];
+      const top = unit ? unit.pos.y + supportHeight(unit) : 0;
+      const at = unit ? { x: unit.pos.x, y: top + 0.2, z: unit.pos.z } : part === "wall" ? blockToWorld(b, b.bays[bay]!.u, 0.75, -b.depth / 2 - 0.7) : blockToWorld(b, b.cells[cell]!.x, b.top + 0.4, b.cells[cell]!.z);
+      const p = { id: 1e6, kind: "wallPanel", def, pos: at, vel: { x: 0, y: 0, z: 0 }, q: [turn.c * tilt.s, turn.s * tilt.c, -turn.s * tilt.s, turn.c * tilt.c], spin: 1, resting: false, snagged: false, snagDir: null, bornAt: 0, restedAt: Infinity, represents: 1, color: 0, sourceId: -1, maxWindMet: 0, liftOn: false, liftRoll: 0, gust: { x: 0, y: 0, z: 0 }, rigid: true } as unknown as Piece;
+      f.pieces.push(p);
+      h.take(p, { id: -1 }, i * DT);
+      run(3);
+      const mine = () => seen().find((q) => q.def === def)!;
+      /** Off the ground, or tilted. */
+      const held = () => {
+        const { pos, q } = mine();
+        return pos.y - supportHeight(mine()) > 0.1 || Math.abs(1 - 2 * (q[0] ** 2 + q[2] ** 2)) < 0.9;
+      };
+      expect(held()).toBe(true);
+      if (how === "laid to rest") run(1, still);
+      expect([mine().resting, !!mine().rigid]).toEqual([true, how === "asleep"]);
+      expect(hanging(world).up).toEqual([]);
+      const was = mine().pos.y;
+      lose(part, part === "deck" ? cell : part === "wall" ? bay : 0);
+      // Back in the heavy world, whatever takes that part's place under it.
+      expect(!!mine().rigid).toBe(true);
+      run(4);
+      // (Behind the wall it leaned on is the edge of the floor on its piers.)
+      if (part === "wall") expect(was - mine().pos.y).toBeGreaterThan(0.05);
+      expect(hanging(world).up.map((q) => q.def.label)).toEqual([]);
+      // (In a heap it may not sleep yet: then it isn't falling.)
+      expect(Math.hypot(mine().vel.x, mine().vel.y, mine().vel.z)).toBeLessThan(0.1);
+      h.dispose();
+    },
+  );
+
+  test("BLDG-26: a unit that slides takes a pile along as a pile: the upper piece falls with the lower when it rolls, and one left leaning where the pile was falls", () => {
+    const b = make("doubleWide", 2);
+    const f = new DebrisField(1);
+    const taken: Piece[] = [];
+    f.heavy = { take: (p) => void taken.push(p) };
+    // Its roof off: a section flat on its floor, one flat on that; and one on the ground, leaning on the lower one's end through a lost wall.
+    b.cellState.fill(CELL_GONE);
+    b.bayState.fill(BAY_GONE);
+    const def = sheet("Roof section", 3, 2, 0.2, 200);
+    const lay = (x: number, y: number, z: number, q: Piece["q"] = [0, 0, 0, 1]) => {
+      const p = { id: 1e6 + f.pieces.length, kind: "wallPanel", def, pos: { x, y, z }, vel: { x: 0, y: 0, z: 0 }, q, spin: 1, resting: true, snagged: false, snagDir: null, bornAt: 0, restedAt: 0, represents: 1, color: 0, sourceId: -1, maxWindMet: 0, liftOn: false, liftRoll: 0, gust: { x: 0, y: 0, z: 0 }, grounded: true, settleNow: true } as unknown as Piece;
+      f.pieces.push(p);
+      return p;
+    };
+    const y = b.floorY + 0.1;
+    const lower = lay(0, y, b.depth / 2 - 0.9);
+    const upper = lay(0, y + 0.2, b.depth / 2 - 1.4);
+    // (40° up, its low end on the ground outside, its underside at the lower one's end.)
+    const a = (40 * Math.PI) / 180;
+    const rise = Math.sin(a) + 0.1 * Math.cos(a);
+    const leaner = lay(0, rise, b.depth / 2 + 0.12 + (y + 0.1 - rise + 0.1 / Math.cos(a)) / Math.tan(a), [Math.sin(a / 2), 0, 0, Math.cos(a / 2)]);
+    f.step(DT, still, "open", false, 0, Infinity, targets(b));
+    expect(f.settled.length).toBe(3);
+    expect(touchesPiece(leaner, lower, 0.15)).toBe(true);
+    // It slides 1 m along its length.
+    b.shift = { x: 1, z: 0 };
+    b.rev++;
+    f.shiftBuilding(b, null, 0);
+    const now = () => f.settled.filter((p) => !p.hidden);
+    expect(now().map((p) => [p.pos.x, p.pos.y])).toEqual([[1, lower.pos.y], [1, upper.pos.y]]);
+    expect(taken.map((p) => p.pos)).toEqual([leaner.pos]);
+    // It rolls: the lower one goes back to the heavy world, and the upper one once that moves.
+    b.rolledAt = 1;
+    b.rev++;
+    f.spawnFromBlock(b, { part: "roll", index: 0, time: 1, load: 0, capacity: 0, mph: 0, wind: { x: 0, y: 0, z: 0 }, sign: 1 });
+    const fell = taken.find((p) => p.pos.x === 1 && p.pos.y === lower.pos.y)!;
+    expect(!!fell).toBe(true);
+    fell.pos.y -= 0.3;
+    f.step(DT, still, "open", false, 1, Infinity, targets(b));
+    expect(now()).toEqual([]);
+    expect(taken.some((p) => p.pos.y === upper.pos.y)).toBe(true);
+  });
+
+  test.each(["shell", "chassis", "wreck"] as const)("BLDG-26: nor when the rolled unit loses its %s while the engine is handing back what lay on it, at any step", (part) => {
+    const spec = { ...randomBlockSpec("singleWide", 100_001, createRng(1), 0, 0, 0.4) };
+    /** The unit breaks up in step `at` (Infinity: never): when the sim had the piece back, and what hangs in the end. */
+    const go = (at: number) => {
+      // (Out of the tornado's reach for debris, so what sleeps is laid to rest, but not for damage.)
+      const sim = createSim({ houses: [], blocks: [spec], trees: false, start: { x: -450, z: 0 } }, 1, { vPeak: 30, rMax: 100, translationSpeed: 0, tUp: 0.1, tMature: 900 });
+      const b = sim.world.blocks[0]!;
+      const D = sim.debris as unknown as DebrisField;
+      // Loose on its piers, with nothing to hold it down: over it goes.
+      const looked = { inside: 0, outside: 0 };
+      Object.assign(b, { shift: { x: 0, z: 0 }, capTrip: 0, capUnit: { shell: part === "shell" ? Infinity : 0, chassis: part === "wreck" ? 0 : Infinity, wreck: Infinity }, screen: looked });
+      const def = sheet("Roof section", 2, 1.5, 0.3, 200);
+      let [on, back] = [Infinity, Infinity];
+      for (let n = 0; n < 700; n++) {
+        const u = D.unitBody(b.id);
+        // On it as it comes to rest, so they are handed back together.
+        if (on === Infinity && n > 60 && u && Math.hypot(u.vel.x, u.vel.y, u.vel.z) < 0.1) {
+          on = n;
+          // (As far from its site as one that tumbled: what its own parts' failures wake is there.)
+          b.shift = { x: 40, z: 0 };
+          const p = { ...u, id: 1e6, def, unit: undefined, pos: { x: u.pos.x, y: u.pos.y + supportHeight(u) + 0.2, z: u.pos.z }, vel: { x: 0, y: 0, z: 0 }, q: [...u.q], resting: false, rigid: true, settleNow: undefined } as Piece;
+          D.pieces.push(p);
+          D.heavy!.take(p, { id: -1 } as never, sim.time);
+        }
+        if (n === at) Object.assign(b, { capUnit: { ...b.capUnit, [part]: 0 }, screen: looked });
+        sim.advance(1 / 60);
+        if (back === Infinity && D.settled.some((p) => p.def === def)) back = n;
+        if (at === Infinity && back < Infinity) break;
+      }
+      const up = hanging(sim).up.map((p) => p.def.label);
+      const high = [...D.pieces, ...D.settled].find((p) => !p.hidden && p.def === def)!.pos.y;
+      expect(b.lost[part]).toBe(at === Infinity ? 0 : 1);
+      sim.dispose();
+      return { back, up, high };
+    };
+    const { back, high } = go(Infinity);
+    expect(back).toBeLessThan(600);
+    expect(high).toBeGreaterThan(part === "shell" ? 1.5 : 0.4);
+    const lag = HEAVY.lagSteps * DEBRIS.stepInterval;
+    for (let at = back - lag - 4; at <= back + 4; at += DEBRIS.stepInterval) expect(go(at).up, `broken up ${back - at} steps before the sim had it back`).toEqual([]);
   });
 
   test("BLDG-12, BLDG-13, BLDG-26: a tornado through the mobile home park: nothing passes through, nothing hangs, and the mass balances", () => {

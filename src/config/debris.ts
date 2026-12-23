@@ -440,6 +440,9 @@ export const HEAVY = {
    *  v3.11, DEB-51). */
   thinShare: 0.35,
   flatUp: 0.995,
+  /** m: what props it touches it more than this above its lowest point (Spec 04 v3.13; estimate: well over the
+   *  contact's own give, well under a slab's 0.3 m). */
+  propM: 0.05,
   /** Debris steps after its step that the heavy-debris engine's results are applied (Spec 04
    *  v2.1): 0.13 s, room for 4× sim speed at 60 frames a second. (It steps at the debris
    *  rate, 60 Hz: at 30 Hz contacts went soft and thin sheets sank 2–40 cm into the ground.) */

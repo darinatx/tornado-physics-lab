@@ -14,7 +14,7 @@ import { computeHouseLoads } from "../../src/core/damage/loads";
 import type { Building } from "../../src/core/damage/types";
 import { DebrisField } from "../../src/core/debris/field";
 import type { Piece } from "../../src/core/debris/piece";
-import { insideLocal, toLocal } from "../../src/core/impact/envelope";
+import { failedHouseKeys, housePartsTouched, insideLocal, toLocal } from "../../src/core/impact/envelope";
 import type { TornadoState } from "../../src/core/wind/types";
 import { houseInstances } from "../../src/render/houses";
 import { CITY, generateNeighborhood, randomHouseSpec, twoStorySpec } from "../../src/sim/city";
@@ -277,6 +277,26 @@ describe("Spec 22 — two-story homes", () => {
     for (let i = 241; i <= 480; i++) h2.step(air, "open", i / 60);
     expect(drop.pos.y).toBeLessThan(S + 1);
     h2.dispose();
+  });
+
+  test("BLDG-21, DEB-49: a heavy piece laid to rest on the upper floor's edge, its middle outside, falls with the floor", () => {
+    const b = twoStory();
+    const r = { part: "wallPanel" as const, index: 0, time: 0, load: 1, capacity: 1, mph: 100, sign: 1 as const, wind: wind(100) };
+    for (let i = 0; i < upperPanels(b); i++) b.panels[i]!.failed = r;
+    b.bays.forEach((x) => (x.failed = r));
+    const f = new DebrisField(3);
+    const taken: Piece[] = [];
+    f.heavy = { take: (p) => void taken.push(p) };
+    const lay = (y: number, z: number) => piece("wallPanel", { x: 0, y, z }, { x: 0, y: 0, z: 0 }, { def: sheet("Wall panel", 2.4, 1.2, 0.15, 90), resting: true, settleNow: true });
+    const [edge, under, lawn] = [lay(FLOOR + 0.075, b.depth / 2 + 0.1), lay(S + 0.075, 0), lay(0.075, b.depth / 2 + 3)];
+    f.pieces.push(edge, under, lawn);
+    f.step(1 / 60, still, "open", false, 0, Infinity, targets(b));
+    b.floor!.failed = { ...r, part: "floor" };
+    f.spawnFrom(b, b.floor!.failed);
+    expect(taken.filter((p) => p.def.label === "Wall panel").map((p) => p.pos)).toEqual([edge.pos]);
+    // And if it was being handed back as the floor went (`LagBlocks`).
+    expect(housePartsTouched(b, edge.pos, { x: 1.2, y: 0.075, z: 0.6 })).toContain("floor");
+    expect(failedHouseKeys(b, "floor", 0)).toEqual(["floor"]);
   });
 
   test("BLDG-21: the worker's copy follows the upper floor", () => {

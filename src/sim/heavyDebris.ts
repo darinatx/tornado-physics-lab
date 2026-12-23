@@ -523,14 +523,34 @@ export class HeavyDebris implements HeavySink {
     }
   }
 
-  /** A flat piece on edge or tilted with only the ground touching it: still falling over, or leaning on the wind.
-   *  Retired it would stand like that for good (Spec 04 v3.11, DEB-51). */
+  /** A flat piece on edge or tilted with nothing touching it above its lowest point (the ground, a slab or a floor under
+   *  its edge doesn't prop it: v3.13): still falling over, or leaning on the wind. Retired it would stand like that for
+   *  good (Spec 04 v3.11, DEB-51). */
   private toppling(h: Heavy): boolean {
     const [L, W, T] = h.dims;
     if (h.vehicle || h.p.tree || T >= HEAVY.thinShare * Math.min(L, W)) return false;
     const q = h.p.q;
     if (Math.abs(1 - 2 * (q[0] * q[0] + q[2] * q[2])) >= HEAVY.flatUp) return false;
-    return !this.meets(h, false);
+    return !this.propped(h);
+  }
+  /** Whether something touches it over HEAVY.propM above its lowest point. */
+  private propped(h: Heavy): boolean {
+    const low = this.lowest(h, h.body.translation(), h.body.rotation()) + HEAVY.propM;
+    let up = false;
+    for (const c of h.colliders) {
+      const t = c.translation();
+      const r = c.rotation();
+      this.world.contactPairsWith(c, (o) => {
+        if (up) return;
+        this.world.contactPair(c, o, (m, flipped) => {
+          for (let k = 0; k < m.numContacts() && !up; k++) {
+            const at = m.contactDist(k) <= HEAVY.touchGap && (flipped ? m.localContactPoint2(k) : m.localContactPoint1(k));
+            if (at) up = t.y + 2 * (r.x * r.y + r.w * r.z) * at.x + (1 - 2 * (r.x * r.x + r.z * r.z)) * at.y + 2 * (r.y * r.z - r.w * r.x) * at.z > low;
+          }
+        });
+      });
+    }
+    return up;
   }
 
   /** The other bodies that touch it. */
@@ -547,12 +567,12 @@ export class HeavyDebris implements HeavySink {
       });
   }
 
-  /** Whether something touches it: anything, or anything but the ground. */
-  private meets(h: Heavy, ground: boolean): boolean {
+  /** Whether anything touches it. */
+  private meets(h: Heavy): boolean {
     let met = false;
     for (const c of h.colliders)
       this.world.contactPairsWith(c, (o) => {
-        if (met || (!ground && o.handle === this.ground)) return;
+        if (met) return;
         this.world.contactPair(c, o, (m) => {
           for (let k = 0; k < m.numContacts(); k++) if (m.contactDist(k) <= HEAVY.touchGap) met = true;
         });
@@ -564,7 +584,7 @@ export class HeavyDebris implements HeavySink {
    *  heap may go: the whole heap does, and what is under it is noted.) */
   private falling(h: Heavy): boolean {
     const [x, y, z, w] = h.p.q;
-    return this.lowest(h, h.p.pos, { x, y, z, w }) > this.floorAt(h.p.pos) + HEAVY.touchGap && !this.meets(h, true);
+    return this.lowest(h, h.p.pos, { x, y, z, w }) > this.floorAt(h.p.pos) + HEAVY.touchGap && !this.meets(h);
   }
 
   /** A vehicle at rest on something other than the ground or a slab: it stays a body, or it would hang there

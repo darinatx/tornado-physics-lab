@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.12) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.13) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -222,7 +222,8 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   `settleRangeRmax`·R_max; at most 400 bodies at once (past that the longest-resting sleepers
   retire, then the slowest pieces on the ground; never a moving vehicle, v3.11, or a piece that touches nothing, v3.12). A flat piece tilted more
   than 6° with only the ground touching it isn't at rest, however slowly it moves: it is falling over, or
-  leaning on the wind, and retires only once it is flat or propped (v3.11). A sleeping body keeps only the houses it lies on or against as colliders.
+  leaning on the wind, and retires only once it is flat or propped (v3.11). What props it touches it more than 5 cm above its
+  lowest point *(v3.13, BL-096)*: a slab or a floor under its low edge doesn't, no more than the ground does. A sleeping body keeps only the houses it lies on or against as colliders.
 - **Nothing hangs where a house part was** *(v3.8, BL-080; typed buildings: Spec 22, BLDG-23)*: when a
   house's roof section, wall, garage door, gable or upper floor goes, the sleeping bodies in contact
   with it wake with their still time at zero (or they would be put back to sleep before they fell).
@@ -231,14 +232,17 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   roof, and a leaning tree by its stem), and goes back to the heavy world where it lies when one of
   them fails, or if one failed in the lag while it was being retired. When the house shifts, the notes
   of what it carries follow, and a retired body that leaned on it and stayed goes back to the heavy
-  world.
+  world. *(v3.13, BL-096)* A two-story home's upper floor counts for what lies on its edge too, its middle outside; what leans
+  on a house's eaves, clear of its walls, goes back when the house starts to slide; and a body retired into a full pool, moved on at
+  once to make room, is noted like any other.
 - **Nor where another heavy piece was** *(v3.12, BL-085)*: a body retired off the floor or tilted is noted under each heavy
   body it lies on or against (their boxes within 0.15 m; a fallen tree by its stem and its crown as drawn), with the place on that one
   where it lies. Once that place has moved 0.15 m, by a move or a turn, or that body is swept, the retired one goes back to the
   heavy world where it lies. A body that retires lies still and its notes end; if it is handed back, what lies on it is noted
   again. A piece caught in the crown of a tree that still stands or leans stays there: the tree holds it. What sleeps against
   each other retires together, or not yet: one taken alone would leave the rest to fall through where it lay (looked at every
-  8th step; in a full world a sleeper takes its pile along).
+  8th step; in a full world a sleeper takes its pile along). A mobile home's body that breaks up drops what lay on it, and one
+  that slides takes a pile along as a pile (v3.13; Spec 22, BLDG-26).
   **Cost:** only a retired body that something holds up is looked for again, in a grid of 16 m cells by how far each reaches; a scan of
   all of them cost 3 ms a step in the mixed town, the grid 0.1.
 - **Stepping:** Rapier's soft CCD reaches past how far each body can move in a step, spin
@@ -818,14 +822,16 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   on a roof, or leaning on a wall, goes back to the heavy world when that part fails, with its mass,
   also after the house has shifted with it, and one clear of the house stays; and after a violent pass
   over houses no heavy piece at rest is left in the air (its lowest point above 0.8 m with no standing
-  house part or other piece at it).
+  house part or other piece at it). *(v3.13)* So too for a piece on the edge of an upper floor that comes down, for one leaning on
+  the eaves of a house that slides away (in the engine's lag too), and for one that a full pool moved on at once (as in DEB-53).
 
 - **DEB-50** *(v3.9)*: A body that snags stops within the step's own path, also where it slid from open
   ground into denser terrain: the share of its free path used up counts, so a new mean free path never
   sets it back.
 - **DEB-51** *(v3.11)*: No flat piece is left standing by itself: in a full heavy world, one still tipping
   over falls flat before it retires; one propped on something keeps its tilt. *(v3.12)* Nor is one laid to rest in the air: one that
-  touches nothing is still falling, however slowly.
+  touches nothing is still falling, however slowly. *(v3.13)* Nor one that stands on an edge on a slab with nothing higher at it; one
+  lying from the ground up onto the slab's edge keeps its tilt.
 - **DEB-52** *(v3.12)*: The wind a light piece feels, its gust included, never exceeds 1.5 times the field's wind at it, in any wind and terrain;
   a gust within that is left as drawn, and side gusts still spread the debris.
 - **DEB-53** *(v3.12)*: Nothing hangs where another heavy piece was: a retired body on or against one still in the heavy world, a
@@ -863,6 +869,12 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.13 (2026-12-23, BL-096): heavy pieces hung in the air after a whole storm, 6 of 34,828, for five reasons, each traced: a mobile home's body
+  broke up under them, or slid with a pile whose notes were lost (Spec 22 v1.15); a full world retired a plate standing on one edge on a
+  slab, in the step after it was handed back (DEB-51); a full piece pool moved a retired body on before its supports were
+  noted (DEB-49, DEB-53); and a roof section leaned on the eaves of a house that then slid 2 m (DEB-49). A piece on an upper floor's edge
+  was not noted either. **Cost:** the contact heights are read only for tilted flat bodies about to retire, the rest only when a part
+  fails: nothing measurable (`bench:ab`). Results change slightly. Approved.
 - v3.12 (2026-12-23, Phase 13, BL-085 and BL-090): the wind a light piece feels is at most 1.5 times the field's (DEB-52). And a heavy
   piece laid to rest for good on another one goes back to the heavy world when that one leaves (DEB-53): one to three a pass
   were left up to 0.7 m over the ground. A full world also laid a slow piece to rest while it still fell, 0.3 m up (DEB-51). Those reported up to 16 m up were caught in the crowns of trees

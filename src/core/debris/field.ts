@@ -1070,7 +1070,6 @@ export class DebrisField {
         const at = toWorld(b, (i + 0.5 - b.nx / 2) * W, SLAB + TWO_STORY.storyHeight - TWO_STORY.floorDepth / 2, 0);
         out.push({ p: this.makePiece(b, "roofPanel", def, at, quatFromBasis(zw, up, cross(zw, up)), DEBRIS_COLORS.osb!, 1, time), rubble: () => false });
       }
-      this.dropFromFloor(b, time);
     } else if (rec.part === "garage" && b.garage) {
       const panel = b.panels[b.garage.panel]!;
       const n = LOCAL_NORMALS[panel.face]!;
@@ -1197,9 +1196,10 @@ export class DebrisField {
 
   /**
    * Mobile home `b` slid off its piers from `prev` (Spec 22 v1.7): the light pieces it carries move
-   * with it, flying, resting and settled (`blockShiftCarries`). Heavy bodies are the heavy world's.
+   * with it, flying, resting and settled (`blockShiftCarries`). Heavy bodies are the heavy world's. A pile of settled
+   * heavy ones goes along as a pile, and what leaned on one from outside falls (v1.15).
    */
-  carryShift(b: BlockBuilding, prev: { x: number; z: number } | null): Map<Piece, Piece> {
+  carryShift(b: BlockBuilding, prev: { x: number; z: number } | null, time: number): Map<Piece, Piece> {
     /** What it moved: the pieces themselves, or a settled one's copy. */
     const took = new Map<Piece, Piece>();
     const dx = (b.shift?.x ?? 0) - (prev?.x ?? 0);
@@ -1246,6 +1246,8 @@ export class DebrisField {
     if (moved.length) {
       this.settledVersion++;
       for (const p of moved) this.settle(p);
+      if (this.leaning.size) for (const r of took.keys()) if (r.hidden && this.isHeavy(r)) this.dropFromPiece(r, time);
+      for (const p of moved) this.restOnPieces(p);
     }
     return took;
   }
@@ -1295,8 +1297,12 @@ export class DebrisField {
   /** The sliding house a piece the heavy world gives back lies in the way of, if any: it isn't at rest
    *  for good yet. */
   slidingAt(p: Piece): Building | null {
-    for (const s of this.slides.values()) if (this.inReach(s.b, p) && this.inWay(s.b, p)) return s.b;
+    for (const s of this.slides.values()) if (this.inReach(s.b, p) && (this.inWay(s.b, p) || this.propsUp(s.b, p))) return s.b;
     return null;
+  }
+  /** On or against a standing part of the house, its eaves included, which leaves (Spec 04 v3.13). */
+  private propsUp(b: Building, p: Piece): boolean {
+    return this.houseParts(p, [b]).some((h) => h.keys.some((k) => housePartStands(h.b, k)));
   }
 
   /** House `b`'s anchorage has failed: it is about to slide. Heavy pieces lying on it, against it or in
@@ -1309,7 +1315,7 @@ export class DebrisField {
       const p = this.settled[i]!;
       if (p.hidden || !this.inReach(b, p)) continue;
       if (!this.isHeavy(p)) run.near.push(p);
-      else if (this.inWay(b, p)) this.retake(p, b, time);
+      else if (this.inWay(b, p) || this.propsUp(b, p)) this.retake(p, b, time);
     }
   }
 
@@ -1360,7 +1366,7 @@ export class DebrisField {
       else {
         const o = this.pieces[old]!;
         this.pieces[old] = p;
-        this.settle(o);
+        this.layToRest(o);
       }
       run.riders.set(p, { ...r, settles: true });
       this.ride(b, p, r, d);
@@ -1563,7 +1569,7 @@ export class DebrisField {
       this.massSkipped += p.def.mass * p.represents;
       return;
     }
-    this.settle(this.pieces[oldest]!);
+    this.layToRest(this.pieces[oldest]!);
     this.pieces[oldest] = p;
   }
 
@@ -1611,15 +1617,8 @@ export class DebrisField {
       }
       // Retired from it: it stays where it lies, in the permanent debris field.
       if (p.settleNow) {
-        p.settleNow = undefined;
-        if (!p.hidden) {
-          this.settle(p);
-          this.restOnBlocks(p, targets);
-          this.restOnHouses(p, targets);
-          this.restOnVehicles(p, targets);
-          this.restOnFloor(p, targets);
-          this.restOnPieces(p);
-        }
+        if (p.hidden) p.settleNow = undefined;
+        else this.layToRest(p);
         this.pieces[i] = null as unknown as Piece;
         removed = true;
         continue;
@@ -1816,9 +1815,6 @@ export class DebrisField {
   /** A piece at rest on a two-story home's upper floor (Spec 22): it falls with the floor. */
   private restOnFloor(p: Piece, targets: ImpactTargets | undefined): void {
     for (const b of targets?.near(p.pos.x, p.pos.z) ?? []) if (b.floor && overFloor(b, p.pos)) return this.noteRoof(p, `${b.id}:floor`);
-  }
-  private dropFromFloor(b: Building, time: number): void {
-    this.dropFromRoof(`${b.id}:floor`, b, time);
   }
 
   /** A failed component lets the pieces stuck in it fall free. */
@@ -2218,6 +2214,11 @@ export class DebrisField {
         else this.leaning.set(leanKey(a, b), [p]);
       }
   }
+  /** A heavy piece is something else now, wherever it lay (a mobile home in pieces): what is at rest on it or against it
+   *  falls. (`onPiece` knows only what lies on one still in the heavy world.) */
+  private dropFromPiece(on: Piece, time: number): void {
+    this.leaningNear(on, (q) => void (q !== on && touchesPiece(q, on, VEHICLE_REACH) && this.retake(q, NO_SOURCE, time)));
+  }
   /** What rested on a heavy piece that has moved from under it, or is gone, falls. One that is itself in the permanent
    *  field now lies still: `retake` looks again if it leaves. */
   private dropFromPieces(time: number): void {
@@ -2382,6 +2383,7 @@ export class DebrisField {
     body.rigid = false;
     if (this.pieces.includes(body)) body.settleNow = true;
     else this.settledVersion++;
+    this.dropFromPiece(body, time);
     const turn = (v: Vec3): Vec3 => rotate(body.q, v);
     const site = b as unknown as Building;
     for (const o of parts) {
@@ -2407,7 +2409,7 @@ export class DebrisField {
    *  heavy world. */
   shiftBuilding(b: BlockBuilding, prev: { x: number; z: number } | null, time: number): void {
     const own = `${b.id}:`;
-    const moved = this.carryShift(b, prev);
+    const moved = this.carryShift(b, prev, time);
     for (const key of [...this.onRoof.keys()]) {
       if (!key.startsWith(own)) continue;
       const list = this.onRoof.get(key)!;
@@ -2476,6 +2478,20 @@ export class DebrisField {
     return r * Math.cos(2 * Math.PI * u2);
   }
 
+  /** Into the permanent field; one just handed back at rest is noted under what it is on or against, however it gets
+   *  there (making room in a full pool too: Spec 04 v3.13). */
+  private layToRest(p: Piece): void {
+    const retired = p.settleNow;
+    p.settleNow = undefined;
+    this.settle(p);
+    if (!retired || p.hidden) return;
+    const targets = this.targets ?? undefined;
+    this.restOnBlocks(p, targets);
+    this.restOnHouses(p, targets);
+    this.restOnVehicles(p, targets);
+    this.restOnFloor(p, targets);
+    this.restOnPieces(p);
+  }
   private settle(p: Piece): void {
     p.resting = true;
     p.vel.x = p.vel.y = p.vel.z = 0;
