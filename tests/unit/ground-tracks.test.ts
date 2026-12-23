@@ -1,6 +1,6 @@
 /**
  * Spec 19 — ground damage tracks. Small cores and short passes keep these fast; the preset
- * calibration (TERR-19) is in tests/validation/ground-tracks.test.ts.
+ * calibration (TERR-19) is in tests/validation/ground-tracks.test.ts, the cost (TERR-24) in terrain-cost.test.ts there.
  */
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
@@ -476,26 +476,4 @@ describe("Spec 19 — ground damage tracks", () => {
     }
   }, 300000);
 
-  test("TERR-24: the track costs ≤ 3.5% of the physics step (EF4 town scene's window)", async () => {
-    const { BENCH_SCENES, sceneStart } = await import("../../src/bench/bench");
-    const { newStepTiming } = await import("../../src/sim/types");
-    const scene = BENCH_SCENES.find((s) => s.id === "ef4-town")!;
-    const timing = newStepTiming();
-    const sim = createSim({ start: sceneStart(scene), timing }, scene.seed, scene.params);
-    const tr = sim.snapshot.groundTrack;
-    let trackMs = 0;
-    const upd = tr.update.bind(tr);
-    tr.update = (...a: Parameters<GroundTrack["update"]>) => {
-      const t0 = performance.now();
-      upd(...a);
-      trackMs += performance.now() - t0;
-    };
-    while (sim.time < 18) sim.advance(1 / 30);
-    const before = { ...timing };
-    const tb = trackMs;
-    while (sim.time < 26) sim.advance(1 / 30);
-    expect(tr.list.length).toBeGreaterThan(0);
-    expect((trackMs - tb) / (timing.total - before.total)).toBeLessThan(0.035);
-    sim.dispose();
-  }, 300000);
 });

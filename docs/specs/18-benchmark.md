@@ -136,7 +136,8 @@ the least storm that shows it:
   roughness reads the track.
 - **`check` instead of `expect` in a loop over a grid.** An `expect` costs about 5 µs whatever it compares; some loops made
   millions.
-- **Limits in ms or in speed go in `tests/validation`**, which runs alone.
+- **Limits in ms or in speed go in `tests/validation`.** Files running side by side skew them, on GitHub's shared machines most of
+  all. `npm run verify` runs files side by side too, so a failure there counts once the test fails alone (`--timed`).
 
 A test that needs more than about 10 s alone on the reference machine goes in `tests/validation` too, if the user agrees:
 pull requests no longer check it there.
