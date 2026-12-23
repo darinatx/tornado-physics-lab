@@ -40,7 +40,7 @@ import { VEHICLE_DAMAGE, VEHICLE_MOTION } from "../config/vehicles";
 import type { VehicleDef } from "../config/vehicles";
 import { vehicleHolds } from "../core/vehicles/aero";
 import { ROOF, sideHit } from "../core/vehicles/crush";
-import { buildVehicleBody, ParkedVehicles, platesOf, vehicleAero } from "./vehicleBodies";
+import { boxesOf, buildVehicleBody, ParkedVehicles, platesOf, vehicleAero } from "./vehicleBodies";
 import type { ParkedTown } from "./vehicles";
 
 /** The wind's moment about a hinge beyond its weight's (N·m; ≤ 0: its weight alone holds it). */
@@ -408,7 +408,7 @@ export class HeavyDebris implements HeavySink {
     for (const b of this.sliding) P.near(b.x + (b.shift?.x ?? 0), b.z + (b.shift?.z ?? 0), 0, 0, Math.hypot(b.width, b.depth) / 2 + nearM, 0, awake);
     for (const [i, b] of P.standBy)
       if (n > b.until) {
-        this.solidOf.delete(b.collider.handle);
+        for (const c of b.colliders) this.solidOf.delete(c.handle);
         this.world.removeRigidBody(b.body);
         P.standBy.delete(i);
       }
@@ -423,10 +423,10 @@ export class HeavyDebris implements HeavySink {
       had.until = Math.max(had.until, until);
       return;
     }
-    const { body, collider } = buildVehicleBody(this.world, P.defs[i]!, P.pos[i]!, P.q[i]!);
+    const { body, colliders } = buildVehicleBody(this.world, P.defs[i]!, P.pos[i]!, P.q[i]!);
     body.sleep();
-    P.standBy.set(i, { body, collider, until });
-    this.solidOf.set(collider.handle, i);
+    P.standBy.set(i, { body, colliders, until });
+    for (const c of colliders) this.solidOf.set(c.handle, i);
   }
 
   /** Does a vehicle that is a body stand (or lie) by itself in this wind, as a parked one would? */
@@ -476,8 +476,8 @@ export class HeavyDebris implements HeavySink {
     const d = P.defs[i]!;
     const by = P.standBy.get(i);
     P.standBy.delete(i);
-    if (by) this.solidOf.delete(by.collider.handle);
-    const { body, collider } = by ?? buildVehicleBody(this.world, d, P.pos[i]!, P.q[i]!);
+    for (const c of by?.colliders ?? []) this.solidOf.delete(c.handle);
+    const { body, colliders } = by ?? buildVehicleBody(this.world, d, P.pos[i]!, P.q[i]!);
     body.wakeUp();
     // (One that was hit has its speed from that.)
     if (mph > 0) body.setLinvel(vel, true);
@@ -487,9 +487,9 @@ export class HeavyDebris implements HeavySink {
       spin: 1, resting: false, snagged: false, snagDir: null, bornAt: this.time, restedAt: Infinity, represents: 1, color: 0, sourceId: -1, maxWindMet: 0, liftOn: true, liftRoll: 0, gust: { x: 0, y: 0, z: 0 }, rigid: true,
     } as unknown as Piece);
     P.leave(i);
-    const h = heavyOf({ p, body, collider, colliders: [collider], boxes: [{ c: STILL, h: { x: d.length / 2, y: d.height / 2, z: d.width / 2 } }], parts: null, anchor: null, source: -1, bornAt: this.time - HEAVY.separationS, mass: d.mass, plates: platesOf(d), dims: [d.length, d.width, d.height], asleepSince: null, houses: null, stillSince: null, ignore: new Map(), wind: null, ccd: false, k: this.taken++, slid: 0, snags: 0, snagU: 1, pin: null, vehicle: { i, d, grip: P.specs[i]!.grip, soft: false, holds: false, wheels: true } });
+    const h = heavyOf({ p, body, collider: colliders[0]!, colliders, boxes: boxesOf(d), parts: null, anchor: null, source: -1, bornAt: this.time - HEAVY.separationS, mass: d.mass, plates: platesOf(d), dims: [d.length, d.width, d.height], asleepSince: null, houses: null, stillSince: null, ignore: new Map(), wind: null, ccd: false, k: this.taken++, slid: 0, snags: 0, snagU: 1, pin: null, vehicle: { i, d, grip: P.specs[i]!.grip, soft: false, holds: false, wheels: true } });
     this.bodies.push(h);
-    this.byCollider.set(collider.handle, h);
+    for (const c of colliders) this.byCollider.set(c.handle, h);
     this.started.push({ i, mph });
   };
 
@@ -511,7 +511,10 @@ export class HeavyDebris implements HeavySink {
     }
     // (Rapier takes the mean of the two surfaces'.)
     const own = Math.max(0, 2 * mu - HEAVY.friction);
-    if (Math.abs(own - (h.mu ?? -1)) > 0.05) h.collider.setFriction((h.mu = own));
+    if (Math.abs(own - (h.mu ?? -1)) > 0.05) {
+      h.mu = own;
+      for (const c of h.colliders) c.setFriction(own);
+    }
   }
 
   /** A flat piece on edge or tilted with only the ground touching it: still falling over, or leaning on the wind.
@@ -1668,7 +1671,7 @@ export class HeavyDebris implements HeavySink {
         return axis ? l.z : l.x;
       };
       let [sum, n] = [0, 0];
-      this.world.contactPair(body.collider(0), this.world.getCollider(other), (m) => {
+      this.world.contactPair(this.world.getCollider(mine), this.world.getCollider(other), (m) => {
         for (let c = 0; c < m.numSolverContacts(); c++) {
           sum += along(m.solverContactPoint(c));
           n++;

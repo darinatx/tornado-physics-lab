@@ -8,7 +8,7 @@ import { DAMAGE_RANGE_RMAX } from "../config/buildings";
 import { HEAVY } from "../config/debris";
 import { TREES } from "../config/trees";
 import { MS_PER_MPH } from "../config/units";
-import { VEHICLES, VEHICLE_MOTION } from "../config/vehicles";
+import { BUMPER_LOW, VEHICLES, VEHICLE_MOTION } from "../config/vehicles";
 import type { VehicleDef } from "../config/vehicles";
 import type { Vec3 } from "../core/math/vec";
 import { hotZoneWorld } from "../core/storm/surfaceSample";
@@ -75,26 +75,49 @@ export function vehicleAero(s: RigidState, d: VehicleDef, wind: Vec3, forces: Ve
   return { force: F, torque: T };
 }
 
-/** Build a vehicle's body: one box with its center of mass where the vehicle's is. */
-export function buildVehicleBody(world: RAPIER.World, d: VehicleDef, pos: Vec3, q: Q): { body: RAPIER.RigidBody; collider: RAPIER.Collider } {
+const boxes = new Map<VehicleDef, { c: Vec3; h: Vec3 }[]>();
+/** Its solid boxes (middle and half size, from its middle): the body from the bumpers' height up, and below that what
+ *  stands between the outer edges of its tires (Spec 23 v1.3): bumpers reach over a curb or a slab's edge. */
+export function boxesOf(d: VehicleDef): { c: Vec3; h: Vec3 }[] {
+  let b = boxes.get(d);
+  if (b) return b;
+  const { length: L, height: H, width: W, overhang: [front, rear] } = d;
+  const u = BUMPER_LOW;
+  b = front || rear
+    ? [
+        { c: { x: 0, y: u / 2, z: 0 }, h: { x: L / 2, y: (H - u) / 2, z: W / 2 } },
+        { c: { x: (rear - front) / 2, y: (u - H) / 2, z: 0 }, h: { x: (L - front - rear) / 2, y: u / 2, z: W / 2 } },
+      ]
+    : [{ c: O, h: { x: L / 2, y: H / 2, z: W / 2 } }];
+  boxes.set(d, b);
+  return b;
+}
+
+/** Build a vehicle's body: its boxes, with its center of mass where the vehicle's is. */
+export function buildVehicleBody(world: RAPIER.World, d: VehicleDef, pos: Vec3, q: Q): { body: RAPIER.RigidBody; colliders: RAPIER.Collider[] } {
   const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(pos.x, pos.y, pos.z).setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] }).setSoftCcdPrediction(HEAVY.softCcd));
   const { length: L, height: H, width: W, mass: m } = d;
-  const collider = world.createCollider(
-    RAPIER.ColliderDesc.cuboid(L / 2, H / 2, W / 2)
-      .setMassProperties(m, { x: 0, y: d.comY - H / 2, z: 0 }, { x: (m / 12) * (H * H + W * W), y: (m / 12) * (L * L + W * W), z: (m / 12) * (L * L + H * H) }, { x: 0, y: 0, z: 0, w: 1 })
-      .setFriction(M.bodyFriction)
-      .setRestitution(HEAVY.restitution)
-      .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
-      .setContactForceEventThreshold(HEAVY.hitWeights * m * GRAVITY),
-    body,
-  );
-  return { body, collider };
+  const colliders = boxesOf(d).map(({ c, h }, k) => {
+    const desc = RAPIER.ColliderDesc.cuboid(h.x, h.y, h.z).setTranslation(c.x, c.y, c.z);
+    // (All its mass by the first, about the vehicle's own center of mass.)
+    if (k) desc.setDensity(0);
+    else desc.setMassProperties(m, { x: -c.x, y: d.comY - H / 2 - c.y, z: 0 }, { x: (m / 12) * (H * H + W * W), y: (m / 12) * (L * L + W * W), z: (m / 12) * (L * L + H * H) }, { x: 0, y: 0, z: 0, w: 1 });
+    return world.createCollider(
+      desc
+        .setFriction(M.bodyFriction)
+        .setRestitution(HEAVY.restitution)
+        .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+        .setContactForceEventThreshold(HEAVY.hitWeights * m * GRAVITY),
+      body,
+    );
+  });
+  return { body, colliders };
 }
 
 /** A parked vehicle that is solid because something moves nearby: asleep until it is hit. */
 export interface StandBy {
   body: RAPIER.RigidBody;
-  collider: RAPIER.Collider;
+  colliders: RAPIER.Collider[];
   /** The step it is kept until. */
   until: number;
   /** It stood still when last looked at. */

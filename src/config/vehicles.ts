@@ -17,6 +17,9 @@ export interface VehicleDef {
   /** Between a wheel's middle and the one across from it, and from axle to axle (m). */
   track: number;
   wheelbase: number;
+  /** From its front bumper back to the front tires, and from the rear one forward to the rear tires (m): half of
+   *  length less wheelbase, less the tire's radius (the bus and its wheels as drawn; a trailer is taken as a box). */
+  overhang: readonly [front: number, rear: number];
   /** Height of the center of mass (m). */
   comY: number;
   /** Side seen by the wind: area (m²) and the height of its middle (m). */
@@ -46,15 +49,19 @@ const plain = { side: 1.5, axial: 0.9, lift: [0.1, 0.4, 0.1], pitch: [0, 0], win
  * Bus and trailer: a bluff box; a 13,600 kg trailer then overturns at the 33 m/s Saiidi & Maragakis (1995) give.
  */
 export const VEHICLES: Record<VehicleKind, VehicleDef> = {
-  sedan: { label: "Sedan", mass: 1500, length: 4.8, width: 1.8, height: 1.45, track: 1.55, wheelbase: 2.75, comY: 0.55, sideArea: 5.2, sideY: 0.62, frontArea: 2.2, side: 1.15, axial: 0.35, lift: [0.1, 0.18, 0.2], pitch: [0, 0.706], windY: 1 },
-  suv: { label: "SUV", mass: 2100, length: 5, width: 1.95, height: 1.8, track: 1.65, wheelbase: 2.85, comY: 0.69, sideArea: 7.2, sideY: 0.82, frontArea: 2.9, side: 0.75, axial: 0.4, lift: [0.05, 0.07, 0.1], pitch: [1.06, 1.25], windY: 1 },
-  pickup: { label: "Pickup", mass: 2100, length: 5.6, width: 1.95, height: 1.85, track: 1.65, wheelbase: 3.5, comY: 0.69, sideArea: 7.2, sideY: 0.82, frontArea: 2.9, side: 0.71, axial: 0.45, lift: [0.05, 0.07, 0.1], pitch: [1.06, 1.25], windY: 1 },
-  van: { label: "Minivan", mass: 2000, length: 5.1, width: 1.95, height: 1.75, track: 1.65, wheelbase: 3, comY: 0.67, sideArea: 7.2, sideY: 0.8, frontArea: 2.8, side: 0.72, axial: 0.35, lift: [0.05, 0.07, 0.1], pitch: [0.95, 1.13], windY: 1 },
+  sedan: { label: "Sedan", mass: 1500, length: 4.8, width: 1.8, height: 1.45, track: 1.55, wheelbase: 2.75, overhang: [0.7, 0.7], comY: 0.55, sideArea: 5.2, sideY: 0.62, frontArea: 2.2, side: 1.15, axial: 0.35, lift: [0.1, 0.18, 0.2], pitch: [0, 0.706], windY: 1 },
+  suv: { label: "SUV", mass: 2100, length: 5, width: 1.95, height: 1.8, track: 1.65, wheelbase: 2.85, overhang: [0.7, 0.7], comY: 0.69, sideArea: 7.2, sideY: 0.82, frontArea: 2.9, side: 0.75, axial: 0.4, lift: [0.05, 0.07, 0.1], pitch: [1.06, 1.25], windY: 1 },
+  pickup: { label: "Pickup", mass: 2100, length: 5.6, width: 1.95, height: 1.85, track: 1.65, wheelbase: 3.5, overhang: [0.66, 0.66], comY: 0.69, sideArea: 7.2, sideY: 0.82, frontArea: 2.9, side: 0.71, axial: 0.45, lift: [0.05, 0.07, 0.1], pitch: [1.06, 1.25], windY: 1 },
+  van: { label: "Minivan", mass: 2000, length: 5.1, width: 1.95, height: 1.75, track: 1.65, wheelbase: 3, overhang: [0.71, 0.71], comY: 0.67, sideArea: 7.2, sideY: 0.8, frontArea: 2.8, side: 0.72, axial: 0.35, lift: [0.05, 0.07, 0.1], pitch: [0.95, 1.13], windY: 1 },
   // Florida DOE: a 71-passenger Type C Blue Bird, 20,483 lb unladen, 476 in long.
-  bus: { label: "School bus", mass: 9300, length: 12.1, width: 2.44, height: 3.1, track: 2, wheelbase: 7, comY: 1.15, sideArea: 32.7, sideY: 1.75, frontArea: 6.6, ...plain },
+  bus: { label: "School bus", mass: 9300, length: 12.1, width: 2.44, height: 3.1, track: 2, wheelbase: 7, overhang: [0.5, 3.6], comY: 1.15, sideArea: 32.7, sideY: 1.75, frontArea: 6.6, ...plain },
   // Hyundai Translead 53 ft dry van: 13,510 lb, 102.4 in wide, 13 ft 6 in high. On its landing legs in front.
-  trailer: { label: "Semi-trailer", mass: 6130, length: 16.15, width: 2.6, height: 4.11, track: 2.2, wheelbase: 11, comY: 1.7, sideArea: 46.8, sideY: 2.65, frontArea: 7.6, ...plain },
+  trailer: { label: "Semi-trailer", mass: 6130, length: 16.15, width: 2.6, height: 4.11, track: 2.2, wheelbase: 11, overhang: [0, 0], comY: 1.7, sideArea: 46.8, sideY: 2.65, frontArea: 7.6, ...plain },
 };
+
+/** Over its overhangs a vehicle begins this high (m; 16 in, where the bumper zone of 49 CFR 581 begins): what is
+ *  lower there is air and soft skirt. */
+export const BUMPER_LOW = 0.41;
 
 /** How the wind takes hold, and when a vehicle counts as moved. */
 export const VEHICLE_MOTION = {

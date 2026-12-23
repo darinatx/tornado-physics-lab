@@ -35,6 +35,7 @@ import { createBlockBuilding } from "../../src/core/blocks/damage";
 import { randomBlockSpec } from "../../src/core/blocks/layout";
 import { generateNeighborhood } from "../../src/sim/city";
 import { HeavyDebris } from "../../src/sim/heavyDebris";
+import { boxesOf } from "../../src/sim/vehicleBodies";
 import { PassThroughMonitor } from "../../src/sim/passThrough";
 import { createRng } from "../../src/sim/rng";
 import { initRapier } from "../../src/sim/structureWorld";
@@ -744,7 +745,8 @@ describe("Spec 23 — vehicles as bodies", () => {
       if (speed >= 20) {
         expect(hit!.mass).toBe(VEHICLES.suv.mass);
         expect(hit!.vn).toBeGreaterThan(0.3 * speed);
-        expect(hit!.vn).toBeLessThan(1.1 * speed);
+        // (Thrown up at 6 m/s, it is coming down again.)
+        expect(hit!.vn).toBeLessThan(1.1 * Math.hypot(speed, 6));
       }
       h.dispose();
     }
@@ -769,13 +771,57 @@ describe("Spec 23 — vehicles as bodies", () => {
       const { body } = (h as unknown as { bodies: { body: { setLinvel(v: object, w: boolean): void; linvel(): { x: number; y: number; z: number } } }[] }).bodies[0]!;
       body.setLinvel({ x: speed, y: 6, z: 0 }, true);
       const v = [body.linvel()];
-      run(h, air(0), 2, 0, () => v.push(body.linvel()));
+      run(h, air(0), 2, 0, () => void (h.count && v.push(body.linvel())));
       // (What it lost over the three steps of the hit.)
       const lost = Math.max(...v.slice(3).map((a, i) => Math.hypot(a.x - v[i]!.x, a.y - v[i]!.y, a.z - v[i]!.z)));
       const hit = h.hits.find((x) => x.house === 0)!;
       expect(hit.vn / lost, `${speed} m/s`).toBeGreaterThan(0.75);
       expect(hit.vn / lost, `${speed} m/s`).toBeLessThan(1.05);
       h.dispose();
+    }
+  });
+
+  test("VEH-10: a vehicle on its wheels hits a house's wall nose or tail first at its own speed; sideways its wheels meet the slab", () => {
+    const house = generateNeighborhood(1).buildings[0]!;
+    const go = (kind: VehicleKind, yaw: number, speed: number) => {
+      const long = Math.abs(Math.cos(yaw)) > 0.5;
+      const reach = (long ? VEHICLES[kind].length : VEHICLES[kind].width) / 2;
+      const h = new HeavyDebris([house], () => [house], DT, [], { specs: [vehicle(0, kind, house.x - house.width / 2 - 4 - reach, house.z + 2, yaw)], paving: null });
+      (h as unknown as { setOff(i: number, mph: number): void }).setOff(0, 100);
+      const { body } = (h as unknown as { bodies: { body: { setLinvel(v: object, w: boolean): void; linvel(): { x: number } } }[] }).bodies[0]!;
+      body.setLinvel({ x: speed, y: 0, z: 0 }, true);
+      let into = -Infinity;
+      const v = [speed];
+      run(h, air(0), 2, 0, () => {
+        if (!h.hits.length && h.count) v.push(body.linvel().x);
+        // How far its leading side is past the wall's outer face (standing up, not turned by the crash yet).
+        if (h.hits.length === 0) into = Math.max(into, at(h, 0).x + reach - (house.x - house.width / 2));
+      });
+      const hit = h.hits.find((x) => x.house === 0);
+      h.dispose();
+      // (The hit is known three steps after they met.)
+      return { hit: hit ? hit.vn / v.at(-4)! : 0, into };
+    };
+    for (const kind of ["sedan", "suv", "pickup", "van", "bus"] as const)
+      for (const yaw of [0, Math.PI]) {
+        const r = go(kind, yaw, 15);
+        expect(r.hit, kind).toBeGreaterThan(0.75);
+        expect(r.hit, kind).toBeLessThan(1.1);
+        expect(r.into, kind).toBeLessThan(0.05);
+      }
+    expect(go("sedan", Math.PI / 2, 8).hit).toBe(0);
+    // Its boxes make up its size, and leave out what is under its bumpers.
+    for (const kind of Object.keys(VEHICLES) as VehicleKind[]) {
+      const { length: L, height: H, width: W, overhang } = VEHICLES[kind];
+      const b = boxesOf(VEHICLES[kind]);
+      const span = (axis: "x" | "y" | "z") => [Math.min(...b.map((k) => k.c[axis] - k.h[axis])), Math.max(...b.map((k) => k.c[axis] + k.h[axis]))];
+      for (const [axis, size] of [["x", L], ["y", H], ["z", W]] as const) {
+        expect(span(axis)[0]).toBeCloseTo(-size / 2, 6);
+        expect(span(axis)[1]).toBeCloseTo(size / 2, 6);
+      }
+      const low = b.at(-1)!;
+      expect(low.c.x + low.h.x).toBeCloseTo(L / 2 - overhang[0], 6);
+      expect(low.c.x - low.h.x).toBeCloseTo(-L / 2 + overhang[1], 6);
     }
   });
 

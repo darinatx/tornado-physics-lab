@@ -1,6 +1,6 @@
 # Spec 23 — Power Poles and Vehicles
 
-Status: Approved (v1.2) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
+Status: Approved (v1.3) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
 sourced and chosen by Claude (CLAUDE.md rule 1).
 
 ## Purpose
@@ -186,11 +186,11 @@ through.) It is drawn where it stands all along.
 VEH-03 holds the sim's town to the first set. (The draft's figure from Haan et al. 2017 couldn't be
 checked and is left out.)
 
-**Where the sim stands (2026-12-23).** Beside EF1–EF2 houses 21% moved and 1% tipped; beside EF3–EF4 houses
-71% and 15%. So VEH-03 **fails on one figure of four**: too many cars move beside the worst houses, by the
-second survey too. About two in three of those were set off by debris, wall
-panels above all, which stay whole here (BL-083). Seeds 3 and 4
-were used to choose the friction and its spread, seeds 1 and 2 for the check.
+**Where the sim stands (2026-12-23).** Beside EF1–EF2 houses 18% moved and 1% tipped; beside EF3–EF4 houses
+74% and 21%. So VEH-03 **fails on two figures of four**: too many cars move beside the worst houses, by the
+second survey too, and, by less than a point, too few beside the lightly damaged ones. About two in three of those that moved were set off by debris, wall
+panels above all, which stay whole here (BL-083). Before v1.3 the figures were 21% and 71%; with some 150 to 170 vehicles in each group a change of 3 points
+is within chance. Seeds 3 and 4 were used to choose the friction and its spread, seeds 1 and 2 for the check.
 
 ### Dents and broken windows
 
@@ -218,7 +218,7 @@ What stands costs next to nothing; what moves costs what Spec 04's heavy bodies 
   Then one wind sample; the full moment (five samples) only over a pole's lowest possible failure wind.
 - **Vehicles** (about 7,800): the same rule at 15 Hz, one sample against the vehicle's lowest threshold.
   All of it runs in the heavy engine's worker, so the sim's own step only copies poses in.
-- **Moving vehicles** share the heavy world (Spec 18). A car takes one box, six force terms and one wind
+- **Moving vehicles** share the heavy world (Spec 18). A car takes two boxes (v1.3), six force terms and one wind
   sample, as a wall panel does. When that world is full, what sleeps or creeps makes room, never a
   vehicle on its way: they all start slowly, and would be stopped where they stood.
 - **Few are bodies.** Creeping isn't one, and a vehicle that has stopped is parked again after 0.04 s
@@ -276,6 +276,8 @@ notes have the figures.
 - **VEH-08** *(v1.2)*: A hit dents the side it landed on, deeper with more energy, by the crush law above; a touch under
   5 mph, a hit from below and wind alone leave none. A parked vehicle that was hit keeps its dent. No hit
   changes any body's motion.
+- **VEH-10** *(v1.3)*: A vehicle on its wheels that runs into a house nose or tail first hits the wall, at the speed it has: its
+  bumper reaches over the slab's edge. Sideways its wheels meet that edge first. It enters neither the wall nor the slab.
 - **VEH-09** *(v1.2)*: Damaged vehicles near the camera are drawn with their dents where they were hit and their broken windows; whole ones
   as before. The inspector's card says which sides are pushed in and how many windows are broken.
 
@@ -321,8 +323,15 @@ notes have the figures.
     last one's again. v1.1 added them up: over 90 crashes into a house, 1.8 times the momentum the vehicle lost, up to 3. The largest step's is
     within 4% on average, and is what a building and the dent now get.
 
+13. **Bumpers overhang (v1.3).** A house's slab stands 0.3 m high and reaches 0.3 m out past the wall. A vehicle that was one box down to the ground
+    stopped at that edge, and the wall behind it took no hit (BL-086). A real one's bumper is 0.4 m up (49 CFR 581.7 tests bumpers from 16 in)
+    and some 0.7 m ahead of its tires. So the body is two boxes: all of it from 0.41 m up, and below that only from tire to
+    tire. Counting a push on the slab as a hit on the wall was the alternative: it would break walls that nothing touched, and by cars that slide in
+    sideways too.
+
 ## Changelog
 
+- v1.3 (2026-12-23): the overhangs (VEH-10, decision 13; BL-086), at the user's request. Approved.
 - v1.2 (2026-12-23): dents and broken windows (VEH-08, VEH-09, decision 11), at the user's request. A vehicle's hit on a building is no
   longer counted twice over (decision 12). Approved.
 - v1.1 (2026-12-22): as built. Tires on wet pavement and on lawns, and their spread; creeping; parked
