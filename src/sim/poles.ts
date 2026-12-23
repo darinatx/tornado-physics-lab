@@ -319,11 +319,18 @@ export class PoleStand {
     }
   }
 
-  /** A heavy piece (or vehicle) `size` m across that went from `a` to `b` in a step: did it meet a line's wires? */
-  pieceFlies(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }, size: number, mass: number, speed: number, at: number): void {
+  /** Does a step between these heights come by the wires, for a piece of this size (m)? */
+  atWires(y0: number, y1: number, size: number): boolean {
     const lo = POLES.band[0] - size / 2;
     const hi = POLES.band[1] + size / 2;
-    if ((a.y < lo && b.y < lo) || (a.y > hi && b.y > hi) || a.z === b.z) return;
+    return !((y0 < lo && y1 < lo) || (y0 > hi && y1 > hi));
+  }
+
+  /** A heavy piece (or vehicle) `size` m across that went from `a` to `b` in a step: did it meet a line's wires? */
+  pieceFlies(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }, size: number, mass: number, speed: number, at: number): void {
+    if (!this.atWires(a.y, b.y, size) || a.z === b.z) return;
+    const lo = POLES.band[0] - size / 2;
+    const hi = POLES.band[1] + size / 2;
     for (const l of this.lines) {
       const t = (l.z - a.z) / (b.z - a.z);
       if (t < 0 || t >= 1) continue;

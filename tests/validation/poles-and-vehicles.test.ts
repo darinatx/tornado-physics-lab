@@ -8,8 +8,8 @@ import { kmMedian } from "../../src/core/damage/steadyRamp";
 import { createRng } from "../../src/core/math/rng";
 import { makePole, poleLoad, stepPole } from "../../src/core/poles/load";
 import { tunnelWind } from "../../src/core/wind/windField";
-import { mixedTownCost, streetPasses } from "../harness/streetPass";
-import type { StreetResult } from "../harness/streetPass";
+import { streetPasses, townCosts } from "../harness/streetPass";
+import type { StreetResult, TownCost } from "../harness/streetPass";
 
 const DI24 = DAMAGE_INDICATORS[24].rows;
 
@@ -90,9 +90,18 @@ describe("validation — streets in EF2–EF4 passes over the mixed town", () =>
 });
 
 describe("validation — cost", () => {
-  test("VEH-05 (validation): heavy debris stays within Spec 18's budget in an EF4 pass over the mixed town", async () => {
-    const c = await mixedTownCost();
-    console.log("VEH-05: ms per step", c, "heavy budget", BENCH_BUDGET.heavy.ms);
-    expect(c.heavy).toBeLessThanOrEqual(BENCH_BUDGET.heavy.ms);
+  let c: Record<"mixed" | "houses", TownCost>;
+  beforeAll(async () => {
+    c = await townCosts();
   }, 240_000);
+
+  test("VEH-05 (validation): heavy debris stays within Spec 18's budget in an EF4 pass over the mixed town", () => {
+    console.log("VEH-05: ms per step", c.mixed, "heavy budget", BENCH_BUDGET.heavy.ms);
+    expect(c.mixed.heavy).toBeLessThanOrEqual(BENCH_BUDGET.heavy.ms);
+  });
+
+  test("BLDG-15 (validation): an EF4 pass over the mixed town costs at most 1.10 times the same pass over the houses-only town", () => {
+    console.log("BLDG-15: ms per step", c, "ratio", +(c.mixed.total / c.houses.total).toFixed(3));
+    expect(c.mixed.total / c.houses.total).toBeLessThanOrEqual(1.1);
+  });
 });

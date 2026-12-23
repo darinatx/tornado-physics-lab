@@ -310,6 +310,20 @@ export class DebrisField {
       liftRoll: (rng() * 2 - 1) * TURBULENCE.maxLiftRoll,
       gust: { x: 0, y: 0, z: 0 },
       origin: { x: b.x, z: b.z },
+      // One layout for every piece of the pool (Spec 18 v1.9): what may come later has its place from the start.
+      // (Light debris' own fields aside: it isn't stepped here.)
+      grounded: undefined,
+      steppedTo: undefined,
+      contact: undefined,
+      rigid: undefined,
+      hidden: undefined,
+      settleNow: undefined,
+      riding: undefined,
+      goods: undefined,
+      lodgedIn: undefined,
+      angVel: undefined,
+      tree: undefined,
+      swept: undefined,
     };
   }
 
@@ -1253,7 +1267,7 @@ export class DebrisField {
 
   /** Within a sliding house's reach, by the piece's largest extent. */
   private inReach(b: Building, p: Piece): boolean {
-    const r = Math.hypot(b.width, b.depth) / 2 + SLIDE.distance + p.def.dims[0] + 1;
+    const r = Math.sqrt(b.width * b.width + b.depth * b.depth) / 2 + SLIDE.distance + p.def.dims[0] + 1;
     const dx = p.pos.x - b.x;
     const dz = p.pos.z - b.z;
     return dx * dx + dz * dz < r * r;
@@ -1422,10 +1436,8 @@ export class DebrisField {
       ...r, id: this.nextId++, pos: { ...r.pos }, vel: { x: 0, y: 0, z: 0 }, q: [...r.q] as Q, gust: { x: 0, y: 0, z: 0 },
       resting: false, grounded: false, hidden: false, restedAt: Infinity, rigid: true,
     };
-    p.riding = undefined;
-    delete p.settleNow;
-    delete p.swept;
-    delete p.angVel;
+    // (Not `delete`: it would turn the record into a slow one.)
+    p.riding = p.settleNow = p.swept = p.angVel = undefined;
     this.pieces.push(p);
     this.heavy!.take(p, b as Building, time);
     return p;
@@ -1568,6 +1580,15 @@ export class DebrisField {
     let maxSpeed = 0;
     let maxHeight = 0;
     let removed = false;
+    const farM = this.farRmax * s.rMax;
+    // (The fastest by its square; its speed is worked out only when it leads.)
+    let top2 = -1;
+    const faster = (v: Vec3): void => {
+      const v2 = v.x * v.x + v.y * v.y + v.z * v.z;
+      if (v2 <= top2 * (1 - 1e-12)) return;
+      top2 = Math.max(top2, v2);
+      maxSpeed = Math.max(maxSpeed, Math.hypot(v.x, v.y, v.z));
+    };
 
     for (let i = 0; i < this.pieces.length; i++) {
       const p = this.pieces[i]!;
@@ -1577,14 +1598,14 @@ export class DebrisField {
         else {
           airborne++;
           // In the stats as it stands (INST-10), though the heavy engine moves it.
-          maxSpeed = Math.max(maxSpeed, Math.hypot(p.vel.x, p.vel.y, p.vel.z));
+          faster(p.vel);
           maxHeight = Math.max(maxHeight, p.pos.y);
         }
         continue;
       }
       // Retired from it: it stays where it lies, in the permanent debris field.
       if (p.settleNow) {
-        delete p.settleNow;
+        p.settleNow = undefined;
         if (!p.hidden) {
           this.settle(p);
           this.restOnBlocks(p, targets);
@@ -1633,11 +1654,13 @@ export class DebrisField {
       // Far from the core the wind changes slowly: such a piece is advanced every other step,
       // by the time since it last was (Spec 04 v2.2), on alternate steps by its id.
       // (Not beside a sliding house, whose walls move every step: v3.9.)
-      const far = Math.hypot(p.pos.x - s.center.x, p.pos.z - s.center.z) > this.farRmax * s.rMax;
+      const cx = p.pos.x - s.center.x;
+      const cz = p.pos.z - s.center.z;
+      const far = cx * cx + cz * cz > farM * farM;
       if (far && !(this.slides.size && this.bySlide(p)) && (this.stepNo + (p.stepPhase ?? p.id)) % 2 === 1 && p.steppedTo !== undefined && p.steppedTo >= time - 1e-9) {
         airborne++;
         // Not stepped this time, but airborne all the same: in the stats (INST-10).
-        maxSpeed = Math.max(maxSpeed, Math.hypot(p.vel.x, p.vel.y, p.vel.z));
+        faster(p.vel);
         maxHeight = Math.max(maxHeight, p.pos.y);
         continue;
       }
@@ -1654,7 +1677,7 @@ export class DebrisField {
         continue;
       }
       airborne++;
-      maxSpeed = Math.max(maxSpeed, Math.hypot(p.vel.x, p.vel.y, p.vel.z));
+      faster(p.vel);
       maxHeight = Math.max(maxHeight, p.pos.y);
     }
     if (removed) {
@@ -1846,7 +1869,11 @@ export class DebrisField {
       // piece stood on it before it moved.
       const m = b.moving;
       from = m ? { x: start.x + (m.x * dt) / m.dt, y: start.y, z: start.z + (m.z * dt) / m.dt } : start;
-      if (Math.hypot(p.pos.x - b.x, p.pos.z - b.z) > Math.hypot(b.width, b.depth) / 2 + 2.5 + reach) continue;
+      // (Lengths that are only compared: without `Math.hypot`'s guard, several times its speed.)
+      const dx = p.pos.x - b.x;
+      const dz = p.pos.z - b.z;
+      const far = Math.sqrt(b.width * b.width + b.depth * b.depth) / 2 + 2.5 + reach;
+      if (dx * dx + dz * dz > far * far) continue;
       // Every house keeps its slab: its sides stop pieces low on the ground like a curb.
       if (Math.min(p.pos.y, from.y) < IMPACT.slabTop + p.def.dims[0]) {
         const sh = clipSlab(b, start, p.pos, ext);
@@ -2332,12 +2359,22 @@ export class DebrisField {
       return;
     }
     const sigma = tableAt(TURBULENCE.intensity, terrain, p.pos.x, p.pos.z) * Math.hypot(w.x, w.z);
-    const a = Math.exp(-dt / TURBULENCE.timeScale);
-    const b = Math.sqrt(1 - a * a) * sigma;
+    if (dt !== this.gustDt) {
+      this.gustDt = dt;
+      this.gustA = Math.exp(-dt / TURBULENCE.timeScale);
+      this.gustB = Math.sqrt(1 - this.gustA * this.gustA);
+    }
+    const a = this.gustA;
+    const b = this.gustB * sigma;
     p.gust.x = a * p.gust.x + b * this.normal();
     p.gust.y = a * p.gust.y + b * TURBULENCE.verticalRatio * this.normal();
     p.gust.z = a * p.gust.z + b * this.normal();
   }
+
+  /** The step `updateGust` last had (s), and its two factors. */
+  private gustDt = NaN;
+  private gustA = 0;
+  private gustB = 0;
 
   private spare: number | null = null;
   private normal(): number {

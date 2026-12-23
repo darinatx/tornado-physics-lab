@@ -149,8 +149,10 @@ export const holeArea = (b: Building) => b.holes.reduce((a, h) => a + h, 0);
  * component failed.
  */
 export function applyImpacts(b: Building, record: Recorder): boolean {
-  b.impactPa.fill(0);
-  b.impactBy.fill(null);
+  // (Loops: `fill` on arrays this short costs several times as much, for every house each evaluation.)
+  const { impactPa, impactBy } = b;
+  for (let i = 0; i < impactPa.length; i++) impactPa[i] = 0;
+  for (let i = 0; i < impactBy.length; i++) impactBy[i] = null;
   b.garageImpactPa = 0;
   if (!b.impacts.length) return false;
   let failed = false;

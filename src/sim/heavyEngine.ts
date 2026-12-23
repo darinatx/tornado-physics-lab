@@ -98,8 +98,8 @@ export class HeavyEngine {
   readonly debris: HeavyDebris;
   private readonly copies: Building[];
   private readonly grid = new Map<number, Building[]>();
-  private readonly stubs = new Map<number, Piece>();
-  private readonly lastState = new Map<number, number>();
+  /** The engine's pieces by their keys, each with the state last sent (−1: none yet). */
+  private readonly stubs = new Map<number, { p: Piece; sent: number }>();
 
   private readonly blocks: BlockBuilding[];
 
@@ -143,39 +143,49 @@ export class HeavyEngine {
     }
     for (const st of msg.blocks ?? []) applyBlockState(this.blocks[st.index]!, st);
     for (const key of msg.drops ?? []) {
-      const p = this.stubs.get(key);
-      if (!p) continue;
-      this.debris.drop(p);
+      const had = this.stubs.get(key);
+      if (!had) continue;
+      this.debris.drop(had.p);
       this.stubs.delete(key);
-      this.lastState.delete(key);
     }
     for (const t of msg.takes) {
       const p = stub(t);
-      this.stubs.set(t.key, p);
+      this.stubs.set(t.key, { p, sent: -1 });
       this.debris.take(p, t.source < 0 ? NOBODY : (this.copies[t.source] ?? this.blocks[t.source - this.copies.length]!), t.time);
     }
     // Swept this step: what lies on its slab goes with it, its own pieces that failed in this
     // same step included (the sweep's own debris is all light: Spec 04 v2.3).
     for (const i of swept) this.debris.sweep(i);
     this.debris.step(this.surfaces.resolve(msg.tornado), this.terrains.resolve(msg.terrain), msg.time);
-    const out: number[] = [];
-    for (const [key, p] of this.stubs) {
+    const out = new Float32Array(this.stubs.size * HEAVY_STRIDE);
+    let n = 0;
+    for (const [key, had] of this.stubs) {
+      const p = had.p;
       const state = p.settleNow ? (p.swept ? HEAVY_STATE.swept : p.hidden ? HEAVY_STATE.lost : HEAVY_STATE.retired) : p.resting ? HEAVY_STATE.resting : HEAVY_STATE.moving;
       // A resting piece doesn't move: sent once, as it comes to rest.
-      if (state === HEAVY_STATE.resting && this.lastState.get(key) === HEAVY_STATE.resting) continue;
-      this.lastState.set(key, state);
-      out.push(key, p.pos.x, p.pos.y, p.pos.z, p.q[0], p.q[1], p.q[2], p.q[3], p.vel.x, p.vel.y, p.vel.z, state);
-      if (state >= HEAVY_STATE.retired) {
-        this.stubs.delete(key);
-        this.lastState.delete(key);
-      }
+      if (state === HEAVY_STATE.resting && had.sent === HEAVY_STATE.resting) continue;
+      had.sent = state;
+      out[n] = key;
+      out[n + 1] = p.pos.x;
+      out[n + 2] = p.pos.y;
+      out[n + 3] = p.pos.z;
+      out[n + 4] = p.q[0];
+      out[n + 5] = p.q[1];
+      out[n + 6] = p.q[2];
+      out[n + 7] = p.q[3];
+      out[n + 8] = p.vel.x;
+      out[n + 9] = p.vel.y;
+      out[n + 10] = p.vel.z;
+      out[n + 11] = state;
+      n += HEAVY_STRIDE;
+      if (state >= HEAVY_STATE.retired) this.stubs.delete(key);
     }
     const vehicles = this.debris.parked ? this.vehicles() : null;
     const dents = this.debris.dents.length ? new Float32Array(this.debris.dents.splice(0)) : null;
     const hits = this.debris.hits.splice(0);
     const spills = this.debris.spills.splice(0).map((p) => p.id);
     const torn = this.debris.torn.splice(0).map((p) => p.id);
-    return { n: msg.n, poses: new Float32Array(out), ...(vehicles && { vehicles }), ...(dents && { dents }), hits, spills, torn, ms: performance.now() - t0 };
+    return { n: msg.n, poses: n === out.length ? out : out.slice(0, n), ...(vehicles && { vehicles }), ...(dents && { dents }), hits, spills, torn, ms: performance.now() - t0 };
   }
 
   /** This step's vehicles, or null when none did anything. */

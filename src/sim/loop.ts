@@ -343,7 +343,7 @@ export function createSim(
         const p = heavyPieces.get(P[o]!);
         if (!p) continue;
         torn.delete(P[o]!);
-        if (world.poles && !p.tree) world.poles.pieceFlies(p.pos, { x: P[o + 1]!, y: P[o + 2]!, z: P[o + 3]! }, p.def.dims[1], p.def.mass, Math.hypot(P[o + 8]!, P[o + 9]!, P[o + 10]!), curr.time);
+        if (world.poles && !p.tree && world.poles.atWires(p.pos.y, P[o + 2]!, p.def.dims[1])) world.poles.pieceFlies(p.pos, { x: P[o + 1]!, y: P[o + 2]!, z: P[o + 3]! }, p.def.dims[1], p.def.mass, Math.hypot(P[o + 8]!, P[o + 9]!, P[o + 10]!), curr.time);
         p.pos.x = P[o + 1]!;
         p.pos.y = P[o + 2]!;
         p.pos.z = P[o + 3]!;

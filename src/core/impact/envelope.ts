@@ -84,19 +84,28 @@ export function planesOf(b: Building): Plane[] {
   return p;
 }
 
+// The last yaw asked for, its cosine and sine: one building is asked about many times in a row (Spec 18 v1.9).
+const TURN = { yaw: NaN, c: 0, s: 0 };
+const turn = (yaw: number): typeof TURN => {
+  if (yaw !== TURN.yaw) {
+    TURN.yaw = yaw;
+    TURN.c = Math.cos(yaw);
+    TURN.s = Math.sin(yaw);
+  }
+  return TURN;
+};
+
 /** World → house local (applies the shift and inverse yaw). */
 export function toLocal(b: Placed, p: Vec3): Vec3 {
   const dx = p.x - (b.x + (b.shift?.x ?? 0));
   const dz = p.z - (b.z + (b.shift?.z ?? 0));
-  const c = Math.cos(b.yaw);
-  const s = Math.sin(b.yaw);
+  const { c, s } = turn(b.yaw);
   return { x: dx * c - dz * s, y: p.y, z: dx * s + dz * c };
 }
 
 /** House-local direction → world. */
 export function dirToWorld(b: Placed, v: Vec3): Vec3 {
-  const c = Math.cos(b.yaw);
-  const s = Math.sin(b.yaw);
+  const { c, s } = turn(b.yaw);
   return { x: v.x * c + v.z * s, y: v.y, z: -v.x * s + v.z * c };
 }
 
@@ -130,6 +139,20 @@ export function hasEnvelope(b: Building): boolean {
 
 const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
 
+/** Rounding's room in `staysOut` (m). */
+const CLEAR = 1e-6;
+/** Does a body stay beyond one of these planes, size and all, for its whole step (local, `a` to `e`)? Then it meets
+ *  nothing behind it: most steps near a building end here, before the clip and every plane's extent (Spec 18 v1.9).
+ *  `more`: how far things stick out past the plane (m). */
+export function staysOut(b: Placed, planes: readonly Plane[], a: Vec3, e: Vec3, ext: Extent | undefined, more = 0): boolean {
+  for (let i = 0; i < planes.length; i++) {
+    const { n, d } = planes[i]!;
+    const out = Math.min(dot(n, a), dot(n, e)) - d - more - CLEAR;
+    if (i !== 4 && out > 0 && (!ext || out > ext(dirToWorld(b, n)))) return true;
+  }
+  return false;
+}
+
 /** True if a local point is inside (or on) the solid, within `eps`. */
 export function insideLocal(b: Building, l: Vec3, eps = 1e-9, skip = -1): boolean {
   const planes = planesOf(b);
@@ -160,7 +183,7 @@ interface Clip {
  */
 function clipConvex(planes: readonly Plane[], a: Vec3, dir: Vec3, off: readonly number[]): Clip | null {
   let inside = true;
-  for (const { n, d } of planes) if (dot(n, a) > d) inside = false;
+  for (let i = 0; i < planes.length && inside; i++) if (dot(planes[i]!.n, a) > planes[i]!.d) inside = false;
   const sign = inside ? -1 : 1;
   let tIn = 0;
   let tOut = 1;
@@ -275,6 +298,7 @@ function clipFloor(b: Building, from: Vec3, to: Vec3): EnvelopeHit | null {
 export function clipSolid<B extends Placed, S extends { kind: string }>(b: B, planes: readonly Plane[], surfaceOf: (b: B, plane: PlaneId, l: Vec3) => S, from: Vec3, to: Vec3, ext?: Extent): EnvelopeHit<S> | null {
   const a = toLocal(b, from);
   const e = toLocal(b, to);
+  if (staysOut(b, planes, a, e, ext)) return null;
   const dir = { x: e.x - a.x, y: e.y - a.y, z: e.z - a.z };
   const hit = (c: Clip | null): EnvelopeHit<S> | null =>
     !c || c.plane === 4 // the ground is the ground's business
@@ -345,8 +369,7 @@ export function slabHalf(b: Building): { x: number; z: number } {
 function toSlabLocal(b: Building, p: Vec3): Vec3 {
   const dx = p.x - b.x;
   const dz = p.z - b.z;
-  const c = Math.cos(b.yaw);
-  const s = Math.sin(b.yaw);
+  const { c, s } = turn(b.yaw);
   return { x: dx * c - dz * s, y: p.y, z: dx * s + dz * c };
 }
 
@@ -358,10 +381,18 @@ export function lyingOnSlab(b: Building, p: Vec3): boolean {
 }
 
 export function overSlab(b: Building, p: Vec3): boolean {
-  const l = toSlabLocal(b, p);
-  const h = slabHalf(b);
-  return Math.abs(l.x) <= h.x && Math.abs(l.z) <= h.z;
+  const m = b.detail || b.standInFor !== undefined ? IMPACT.detailSlabMargin : IMPACT.slabMargin;
+  const hx = b.width / 2 + m;
+  const hz = b.depth / 2 + m;
+  const dx = p.x - b.x;
+  const dz = p.z - b.z;
+  // (Well outside a circle round it: most of the houses near a piece.)
+  if (dx * dx + dz * dz > (hx + hz) * (hx + hz)) return false;
+  const { c, s } = turn(b.yaw);
+  return Math.abs(dx * c - dz * s) <= hx && Math.abs(dx * s + dz * c) <= hz;
 }
+
+const SIDES: readonly Vec3[] = [{ x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }];
 
 export interface SlabHit {
   entering: boolean;
@@ -377,6 +408,14 @@ export interface SlabHit {
  */
 export function clipSlab(b: Building, from: Vec3, to: Vec3, ext?: Extent): SlabHit | null {
   const h = slabHalf(b);
+  const a = toSlabLocal(b, from);
+  const e = toSlabLocal(b, to);
+  // Over a side for the whole step, by more than its box reaches: it meets none of it (as `staysOut`).
+  for (let i = 0; i < 4; i++) {
+    const n = SIDES[i]!;
+    const out = Math.min(dot(n, a), dot(n, e)) - (i % 2 ? h.z : h.x) - CLEAR;
+    if (out > 0 && (!ext || out > ext(dirToWorld(b, n)))) return null;
+  }
   const planes: Plane[] = [
     { n: { x: 1, y: 0, z: 0 }, d: h.x },
     { n: { x: 0, y: 0, z: 1 }, d: h.z },
@@ -384,8 +423,6 @@ export function clipSlab(b: Building, from: Vec3, to: Vec3, ext?: Extent): SlabH
     { n: { x: 0, y: 0, z: -1 }, d: h.z },
     { n: { x: 0, y: 1, z: 0 }, d: IMPACT.slabTop },
   ];
-  const a = toSlabLocal(b, from);
-  const e = toSlabLocal(b, to);
   const dir = { x: e.x - a.x, y: e.y - a.y, z: e.z - a.z };
   const off = planes.map((p) => (ext ? ext(dirToWorld(b, p.n)) : 0));
   // The ground is the slab's bottom: nothing passes under it.

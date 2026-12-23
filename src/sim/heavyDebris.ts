@@ -27,6 +27,7 @@ import type { BodyPlate } from "../core/structure/aero";
 import type { TornadoState } from "../core/wind/types";
 import { windAt } from "../core/wind/windField";
 import { blockGrid, blockUnder, clipBlock, insideBlock, nearBlock } from "../core/blocks/contact";
+import type { BlockHit } from "../core/blocks/contact";
 import { worldToBlock } from "../core/blocks/layout";
 import type { BlockBuilding } from "../core/blocks/types";
 import { BlockColliders } from "./blockColliders";
@@ -653,7 +654,7 @@ export class HeavyDebris implements HeavySink {
         const c = at ? at[k]! : t;
         if (low <= this.houseY) for (const b of this.near(c.x, c.z)) {
           const u = ss > 0 ? Math.min(1, Math.max(0, ((b.x - t.x) * sx + (b.z - t.z) * sz) / ss)) : 0;
-          if (Math.hypot(b.x - t.x - u * sx, b.z - t.z - u * sz) > Math.hypot(b.width, b.depth) / 2 + reach) continue;
+          if (norm(b.x - t.x - u * sx, 0, b.z - t.z - u * sz) > norm(b.width, 0, b.depth) / 2 + reach) continue;
           const i = this.indexById.get(b.id);
           if (i === undefined || (at && mine?.includes(i)) || (at && !mine && want.has(i))) continue;
           want.add(i);
@@ -951,7 +952,8 @@ export class HeavyDebris implements HeavySink {
       // (A box's center of mass is its origin.)
       const com = h.vehicle || h.p.tree ? body.worldCom() : tr;
       const r = pose?.r ?? body.rotation();
-      const q: [number, number, number, number] = [r.x, r.y, r.z, r.w];
+      // (The pose pass wrote the same turn to the piece.)
+      const q: [number, number, number, number] = pose ? h.p.q : [r.x, r.y, r.z, r.w];
       // Velocities read once per step (each read allocates through Rapier's JS glue) and reused
       // below and in the CCD pass; nothing changes them before world.step (Spec 18 profiling).
       const v = asleep ? STILL : (pose?.v ?? body.linvel());
@@ -1048,8 +1050,8 @@ export class HeavyDebris implements HeavySink {
       const v = h.v ?? h.body.linvel();
       const w = h.av ?? h.body.angvel();
       const radius = (h.radius ??= Math.hypot(h.dims[0], h.dims[1], h.dims[2]) / 2);
-      const speed = Math.hypot(v.x, v.y, v.z);
-      const reach = (speed + Math.hypot(w.x, w.y, w.z) * radius) * dt * HEAVY.ccdMargin;
+      const speed = norm(v.x, v.y, v.z);
+      const reach = (speed + norm(w.x, w.y, w.z) * radius) * dt * HEAVY.ccdMargin;
       const soft = Math.max(HEAVY.softCcd, reach);
       if (soft !== (h.softCcd ?? HEAVY.softCcd)) h.body.setSoftCcdPrediction((h.softCcd = soft));
       // Moving more than half its thickness a step: full (time-of-impact) CCD, or a thin sheet
@@ -1175,14 +1177,18 @@ export class HeavyDebris implements HeavySink {
         p.restedAt = Infinity;
       }
       const t = p.pos;
-      const gone = Math.abs(t.x) > GROUND_HALF - 50 || Math.abs(t.z) > GROUND_HALF - 50 || t.y < -5 || ![t.x, t.y, t.z].every(Number.isFinite);
-      const dx = t.x - s.center.x;
-      const dz = t.z - s.center.z;
-      const behind = sv > 0 && dx * s.velocity.x + dz * s.velocity.z < 0 && norm(dx, 0, dz) > HEAVY.retireRmax * s.rMax;
-      const settled = h.asleepSince !== null && time - h.asleepSince >= HEAVY.retireAfterS;
-      // (A vehicle that stands by itself is parked again at once: it can always set off anew.)
-      const left = (h.vehicle?.holds ?? false) || s.vMax <= 0 || norm(dx, 0, dz) > range || (settled && behind);
-      if (gone || (asleep && !h.held && left && !this.perched(h) && !this.toppling(h) && !(this.sliding.size && this.inSlide(h))) || capped.has(h)) {
+      const gone = Math.abs(t.x) > GROUND_HALF - 50 || Math.abs(t.z) > GROUND_HALF - 50 || t.y < -5 || !Number.isFinite(t.x) || !Number.isFinite(t.y) || !Number.isFinite(t.z);
+      // The tornado has left it behind (only a sleeper is asked).
+      let left = false;
+      if (asleep && !h.held) {
+        const dx = t.x - s.center.x;
+        const dz = t.z - s.center.z;
+        const behind = sv > 0 && dx * s.velocity.x + dz * s.velocity.z < 0 && norm(dx, 0, dz) > HEAVY.retireRmax * s.rMax;
+        const settled = h.asleepSince !== null && time - h.asleepSince >= HEAVY.retireAfterS;
+        // (A vehicle that stands by itself is parked again at once: it can always set off anew.)
+        left = (h.vehicle?.holds ?? false) || s.vMax <= 0 || norm(dx, 0, dz) > range || (settled && behind);
+      }
+      if (gone || (left && !this.perched(h) && !this.toppling(h) && !(this.sliding.size && this.inSlide(h))) || (capped.size > 0 && capped.has(h))) {
         // Retired: the debris field keeps it where it lies (or drops a lost one).
         this.remove(h);
         // (A vehicle stands there from now on, and can move again.)
@@ -1317,8 +1323,14 @@ export class HeavyDebris implements HeavySink {
    */
   private holdCenter(h: Heavy, t: Vec3, r: { x: number; y: number; z: number; w: number }): boolean {
     let blocks: BlockBuilding[] | null = null;
-    for (const b of this.blocksNear!(t.x, t.z)) if (nearBlock(b, t.x, t.y, t.z, HEAVY.holdReach)) (blocks ??= []).push(b);
-    if (!blocks) return false;
+    let crossed = false;
+    for (const b of this.blocksNear!(t.x, t.z))
+      if (nearBlock(b, t.x, t.y, t.z, HEAVY.holdReach)) {
+        (blocks ??= []).push(b);
+        const c: BlockHit | null = crossed ? null : clipBlock(b, h.p.pos, t);
+        crossed ||= !!c && c.surface.kind !== "opening";
+      }
+    if (!blocks || !crossed) return false;
     return this.setBack(h, t, r, NONE, blocks, [h.p.pos], [{ x: t.x, y: t.y, z: t.z }]);
   }
 
@@ -1576,8 +1588,12 @@ export class HeavyDebris implements HeavySink {
   private drainHits(): void {
     const dt = this.world.timestep;
     this.events.drainContactForceEvents((e) => {
-      if (this.parked) this.knock(e);
-      for (const [mine, other] of [[e.collider1(), e.collider2()], [e.collider2(), e.collider1()]] as const) {
+      const c1 = e.collider1();
+      const c2 = e.collider2();
+      if (this.parked) this.knock(e, c1, c2);
+      for (let k = 0; k < 2; k++) {
+        const mine = k ? c2 : c1;
+        const other = k ? c1 : c2;
         const h = this.byCollider.get(mine);
         if (!h) continue;
         const plane = this.planeOf.get(other);
@@ -1639,14 +1655,13 @@ export class HeavyDebris implements HeavySink {
 
   /** A contact that pushes on a vehicle (Spec 23 v1.2 §Dents): what it adds to the hit on that side by that
    *  building, body or the ground. */
-  private knock(e: RAPIER.TempContactForceEvent): void {
-    const pair = [e.collider1(), e.collider2()] as const;
-    for (const k of [0, 1] as const) {
-      const mine = pair[k];
+  private knock(e: RAPIER.TempContactForceEvent, c1: number, c2: number): void {
+    for (let k = 0; k < 2; k++) {
+      const mine = k ? c2 : c1;
       const h = this.byCollider.get(mine);
       const i = h ? h.vehicle?.i : this.solidOf.get(mine);
       if (i === undefined) continue;
-      const other = pair[1 - k]!;
+      const other = k ? c1 : c2;
       const body = h?.body ?? this.parked!.standBy.get(i)!.body;
       const r = body.rotation();
       const inv: [number, number, number, number] = [-r.x, -r.y, -r.z, r.w];

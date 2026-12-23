@@ -305,6 +305,7 @@ export function vehicleFate(s: VehicleState): VehicleFate {
 }
 
 const NEAR_CELL = 20;
+const nearKey = (a: number, b: number): number => (a + 32768) * 65536 + (b + 32768);
 /** Half the longest vehicle's diagonal (m). */
 const LONGEST = Math.max(...Object.values(VEHICLES).map((d) => Math.hypot(d.length, d.width, d.height) / 2));
 
@@ -318,7 +319,7 @@ export class VehicleYard implements ParkedTown {
   private readonly view = new Set<number>();
   /** Those that have moved at all, and the rest by the cell they are parked in. */
   private readonly away = new Set<number>();
-  private home: Map<string, number[]> | null = null;
+  private home: Map<number, number[]> | null = null;
 
   constructor(
     readonly specs: readonly VehicleSpec[],
@@ -366,22 +367,26 @@ export class VehicleYard implements ParkedTown {
     if (!this.home) {
       this.home = new Map();
       this.specs.forEach((s, i) => {
-        const k = `${Math.floor(s.x / NEAR_CELL)},${Math.floor(s.z / NEAR_CELL)}`;
+        const k = nearKey(Math.floor(s.x / NEAR_CELL), Math.floor(s.z / NEAR_CELL));
         const l = this.home!.get(k);
         if (l) l.push(i);
         else this.home!.set(k, [i]);
       });
     }
     const out: VehicleBox[] = [];
-    const look = (i: number) => {
-      const { length, width, height } = VEHICLES[this.specs[i]!.kind];
-      const [px, py, pz] = this.states[i]!.pos;
-      const half = { x: length / 2, y: height / 2, z: width / 2 };
-      if (Math.hypot(px - x, pz - z) < r + Math.hypot(half.x, half.y, half.z)) out.push({ id: i, pos: { x: px, y: py, z: pz }, q: this.states[i]!.q, half });
-    };
     const R = r + LONGEST;
+    const look = (i: number) => {
+      const at = this.states[i]!.pos;
+      const dx = at[0] - x;
+      const dz = at[2] - z;
+      // (Most that have moved are far from here.)
+      if (dx * dx + dz * dz > R * R) return;
+      const { length, width, height } = VEHICLES[this.specs[i]!.kind];
+      const half = { x: length / 2, y: height / 2, z: width / 2 };
+      if (Math.hypot(dx, dz) < r + Math.hypot(half.x, half.y, half.z)) out.push({ id: i, pos: { x: at[0], y: at[1], z: at[2] }, q: this.states[i]!.q, half });
+    };
     for (let a = Math.floor((x - R) / NEAR_CELL); a <= Math.floor((x + R) / NEAR_CELL); a++)
-      for (let b = Math.floor((z - R) / NEAR_CELL); b <= Math.floor((z + R) / NEAR_CELL); b++) for (const i of this.home.get(`${a},${b}`) ?? []) if (!this.away.has(i)) look(i);
+      for (let b = Math.floor((z - R) / NEAR_CELL); b <= Math.floor((z + R) / NEAR_CELL); b++) for (const i of this.home.get(nearKey(a, b)) ?? []) if (!this.away.has(i)) look(i);
     for (const i of this.away) look(i);
     return out;
   };

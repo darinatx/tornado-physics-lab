@@ -8,7 +8,7 @@ import type { BlockPart } from "../../config/blockTypes";
 import { IMPACT } from "../../config/impacts";
 import { faceTangent, LOCAL_NORMALS } from "../damage/layout";
 import { glassOf } from "./layout";
-import { clipSolid, dirToWorld, pointToWorld, toLocal } from "../impact/envelope";
+import { clipSolid, dirToWorld, pointToWorld, staysOut, toLocal } from "../impact/envelope";
 import type { EnvelopeHit, Extent, Plane } from "../impact/envelope";
 import { canPerforate, componentThreshold, drawThreshold, impulseForce } from "../impact/impact";
 import type { Missile } from "../impact/impact";
@@ -58,6 +58,14 @@ export function blockPlanes(b: BlockBuilding): Plane[] {
     ];
     planeCache.set(b, p);
   }
+  return p;
+}
+
+const sidesCache = new WeakMap<BlockBuilding, Plane[]>();
+/** Its four walls' planes. */
+function sidesOf(b: BlockBuilding): Plane[] {
+  let p = sidesCache.get(b);
+  if (!p) sidesCache.set(b, (p = blockPlanes(b).slice(0, 4)));
   return p;
 }
 
@@ -160,11 +168,13 @@ export function blockPlaneOpen(b: BlockBuilding, plane: number, l: Vec3): boolea
 /** The first thin plate (parapet, wall between shops, floor) a step runs into before `tMax`. */
 function clipThin(b: BlockBuilding, from: Vec3, to: Vec3, tMax: number, ext?: Extent): BlockHit | null {
   const t = BLOCK_TYPES[b.type];
+  const lo = Math.min(from.y, to.y);
+  const hi = Math.max(from.y, to.y);
+  // None at this height.
+  if (!(t.parapet > 0 && hi > b.height && lo < b.height + t.parapet) && !(b.crossWalls.length && lo < b.height) && b.stories === 1 && !onPiers(b)) return null;
   const a = toLocal(b, from);
   const e = toLocal(b, to);
   const d = { x: e.x - a.x, y: e.y - a.y, z: e.z - a.z };
-  const lo = Math.min(a.y, e.y);
-  const hi = Math.max(a.y, e.y);
   let best: BlockHit | null = null;
   const half = t.wallThickness / 2;
   // `at`: the wall's plane along local axis `ax`; `stands`: is it there at that point?
@@ -276,12 +286,15 @@ const UP: Vec3 = { x: 0, y: 1, z: 0 };
 /** The first thing a moving body meets on its step past this building, or null. */
 export function clipBlock(b: BlockBuilding, from: Vec3, to: Vec3, ext?: Extent): BlockHit | null {
   if (b.rolledAt >= 0) return null;
+  const spire = b.top > b.height && !b.spireDown && !!BLOCK_TYPES[b.type].spire;
+  // Beside it for the whole step: its thin plates stand within its outline, half a wall's thickness out at most.
+  if (!spire && staysOut(b, sidesOf(b), toLocal(b, from), toLocal(b, to), ext, BLOCK_TYPES[b.type].wallThickness / 2)) return null;
   const h = clipSolid(b, blockPlanes(b), blockSurfaceAt, from, to, ext);
   // A long piece can overlap one wall while moving away from it: not a hit, and it must not hide
   // one on another wall.
   const toward = h && ((to.x - from.x) * h.normal.x + (to.y - from.y) * h.normal.y + (to.z - from.z) * h.normal.z) * (h.entering ? -1 : 1) > 0;
   let solid: BlockHit | null = h && toward && h.surface.kind !== "opening" ? h : null;
-  if (b.top > b.height && !b.spireDown && BLOCK_TYPES[b.type].spire) {
+  if (spire) {
     const s = clipSolid(b, spirePlanes(b), () => SPIRE, from, to, ext);
     if (s && s.entering && (!solid || s.t < solid.t)) solid = { ...s, plane: SPIRE_PLANE + Math.min(s.plane, 3) };
   }
@@ -291,8 +304,14 @@ export function clipBlock(b: BlockBuilding, from: Vec3, to: Vec3, ext?: Extent):
 /** Is a point close enough to this building for a body of `reach` (m) to touch it? */
 export function nearBlock(b: BlockBuilding, x: number, y: number, z: number, reach: number): boolean {
   if (b.rolledAt >= 0 || y - reach > b.top || (b.floorY > 0 && y + reach < b.floorY && onRoof(b))) return false;
+  const hx = b.width / 2 + reach;
+  const hz = b.depth / 2 + reach;
+  const dx = x - (b.x + (b.shift?.x ?? 0));
+  const dz = z - (b.z + (b.shift?.z ?? 0));
+  // (Well outside a circle round it.)
+  if (dx * dx + dz * dz > (hx + hz) * (hx + hz)) return false;
   const l = toLocal(b, { x, y, z });
-  return Math.abs(l.x) <= b.width / 2 + reach && Math.abs(l.z) <= b.depth / 2 + reach;
+  return Math.abs(l.x) <= hx && Math.abs(l.z) <= hz;
 }
 
 /** The standing flat roof or floor a point is over, the highest below it: its cell, `BASE_CELL`
@@ -300,6 +319,10 @@ export function nearBlock(b: BlockBuilding, x: number, y: number, z: number, rea
 export function floorCellUnder(b: BlockBuilding, p: Vec3): number {
   if (b.rolledAt >= 0) return -1;
   if (b.stories === 1 && !b.floorY && (b.rise > 0 || p.y < b.height)) return -1;
+  const dx = p.x - (b.x + (b.shift?.x ?? 0));
+  const dz = p.z - (b.z + (b.shift?.z ?? 0));
+  const round = b.width / 2 + b.depth / 2;
+  if (dx * dx + dz * dz > round * round) return -1;
   const l = toLocal(b, p);
   if (Math.abs(l.x) > b.width / 2 || Math.abs(l.z) > b.depth / 2) return -1;
   const c = planCell(b, l.x, l.z);

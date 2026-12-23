@@ -127,7 +127,8 @@ export function liftForce(p: Piece, rel: Vec3): Vec3 {
   const ly = rel.x * rel.x + rel.z * rel.z;
   const lz = -rel.z * rel.y;
   const lmag = Math.hypot(lx, ly, lz);
-  if (Math.hypot(ax, az) < 1e-9 || lmag < 1e-12) return zero;
+  const am = Math.hypot(ax, az);
+  if (am < 1e-9 || lmag < 1e-12) return zero;
   const relMag2 = rel.x * rel.x + rel.y * rel.y + rel.z * rel.z;
   const f = (p.spin * 0.5 * AIR_DENSITY * k.cla * relMag2) / lmag;
   let ox = lx / lmag;
@@ -135,7 +136,6 @@ export function liftForce(p: Piece, rel: Vec3): Vec3 {
   let oz = lz / lmag;
   if (p.liftRoll) {
     // Rotate the lift direction about the relative wind: mix in the horizontal side axis.
-    const am = Math.hypot(ax, az);
     const c = Math.cos(p.liftRoll);
     const s = Math.sin(p.liftRoll);
     ox = c * ox + (s * ax) / am;
