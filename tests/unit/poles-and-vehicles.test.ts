@@ -16,6 +16,7 @@ import { renderReport } from "../../src/ui/report/html";
 import { SimHost, SimMirror } from "../../src/sim/simMirror";
 import type { FrameMsg, ToHost } from "../../src/sim/simMirror";
 import { baseState } from "../helpers";
+import { sharedSetup } from "../harness/sharedSetup";
 import { SLIDE } from "../../src/config/buildings";
 import { VEHICLES, VEHICLE_DAMAGE, VEHICLE_MOTION } from "../../src/config/vehicles";
 import { HEAVY, sheet } from "../../src/config/debris";
@@ -1012,5 +1013,34 @@ describe("Spec 23 — vehicles as bodies", () => {
       for (const r of c.bays) r.failed = gone;
       for (const d of c.sections) d.deck = gone;
     })).toBe(1);
+  });
+});
+
+describe("Spec 23 — the validation checks' shared storm passes", () => {
+  test("VEH-12: shared passes run once, when first asked for, and every check gets the same result", async () => {
+    let runs = 0;
+    const setup = sharedSetup("two passes", 5, async () => ({ run: ++runs }));
+    expect(runs).toBe(0);
+    const [a, b] = await Promise.all([setup(), setup()]);
+    expect(await setup()).toBe(a);
+    expect(b).toBe(a);
+    expect(runs).toBe(1);
+    // A check outlasts the setup it waits for, so the setup's own message comes first.
+    expect(setup.timeout).toBeGreaterThan(5000);
+  });
+
+  test("VEH-12: passes that run out of time fail every check that needs them by name, and are stopped", async () => {
+    let stopped = false;
+    const setup = sharedSetup("five slow passes", 0.05, (stop) => new Promise<never>(() => stop.addEventListener("abort", () => (stopped = true))));
+    for (const r of await Promise.allSettled([setup(), setup(), setup()])) expect(String((r as PromiseRejectedResult).reason)).toMatch(/"five slow passes" ran out of time \(limit 0\.05 s\)/);
+    expect(stopped).toBe(true);
+    // One that asks later too.
+    await expect(setup()).rejects.toThrow("five slow passes");
+  });
+
+  test("VEH-12: a pass that fails says which setup it belongs to and what went wrong", async () => {
+    const setup = sharedSetup("two costs", 5, () => Promise.reject(new Error("exit 1")));
+    await expect(setup()).rejects.toThrow(/"two costs" failed.*exit 1/);
+    await expect(setup()).rejects.toThrow(/"two costs" failed.*exit 1/);
   });
 });

@@ -1197,7 +1197,7 @@ export class DebrisField {
   /**
    * Mobile home `b` slid off its piers from `prev` (Spec 22 v1.7): the light pieces it carries move
    * with it, flying, resting and settled (`blockShiftCarries`). Heavy bodies are the heavy world's. A pile of settled
-   * heavy ones goes along as a pile, and what leaned on one from outside falls (v1.15).
+   * heavy ones goes along as a pile, and what leaned on one from outside falls (v1.16).
    */
   carryShift(b: BlockBuilding, prev: { x: number; z: number } | null, time: number): Map<Piece, Piece> {
     /** What it moved: the pieces themselves, or a settled one's copy. */

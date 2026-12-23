@@ -1,7 +1,8 @@
 /**
  * Spec 18 — benchmark. Short windows keep these fast; the full scenes run in `npm run bench`.
  */
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -131,4 +132,86 @@ describe("Spec 18 — benchmark", () => {
     // One message short: other results.
     expect(replayHeavy(kit, messages.slice(0, -1), 60).fingerprint).not.toBe(a.fingerprint);
   });
+
+  // The queue uses POSIX file locks, so it doesn't run on Windows.
+  test.skipIf(process.platform === "win32")("BENCH-09: queued runs start in the order they joined, two at once; a timed run goes alone, two full suites never together; output and exit code pass through; a killed or stopped run frees its turn", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "queue-"));
+    const script = join(import.meta.dirname, "../../scripts/queue.py");
+    /** Runs the queue script on a line of its own; `joined` resolves once it is waiting or running. */
+    const queue = (...args: string[]) => {
+      const child = spawn("python3", [script, ...args], { env: { ...process.env, QUEUE_DIR: dir, QUEUE_QUIET_WAIT: "0" } });
+      let out = "";
+      const joined = new Promise<void>((ok) => {
+        child.stderr.on("data", () => ok());
+        child.on("close", () => ok());
+      });
+      child.stdout.on("data", (d) => (out += d));
+      const done = new Promise<{ code: number | null; out: string }>((ok) => child.on("close", (code) => ok({ code, out })));
+      return { child, joined, done, out: () => out };
+    };
+    /** A job that notes when it starts and ends; with a gate, it ends once that file exists. */
+    const job = (name: string, o: { gate?: string; s?: number; as?: string } = {}) => ["--label", name, "--", "sh", "-c",
+      `echo +${name} >> "$0/events"; ${o.gate ? `while [ ! -e "$0/${o.gate}" ]; do sleep 0.05; done` : `sleep ${o.s ?? 0.1}`}; echo -${name} >> "$0/events"`, dir, ...(o.as ?? "").split(" ")];
+    /** What the jobs noted: the starts in order, the most at once, and who ran beside whom. */
+    const events = () => {
+      const now = new Set<string>();
+      const beside = new Set<string>();
+      const starts: string[] = [];
+      let most = 0;
+      for (const e of readFileSync(join(dir, "events"), "utf8").trim().split("\n")) {
+        const name = e.slice(1);
+        if (e[0] === "-") { now.delete(name); continue; }
+        for (const other of now) beside.add(`${other} ${name}`).add(`${name} ${other}`);
+        now.add(name);
+        starts.push(name);
+        most = Math.max(most, now.size);
+      }
+      return { starts, most, beside };
+    };
+    try {
+      // a and b fill the machine; behind them a waiter that gets killed, one more, a timed run, two suites and a last one.
+      const suite = { as: "npm run verify:fast" }; // extra words the job ignores; the queue reads them as the command's
+      const runs = [];
+      for (const args of [job("a", { gate: "go" }), job("b", { gate: "go" }), job("killed"), job("c"), ["--timed", ...job("timed")], job("suite1", suite), job("suite2", suite), job("last")]) {
+        const r = queue(...args);
+        await r.joined;
+        runs.push(r);
+      }
+      const seen = (await queue("status").done).out;
+      expect(seen).toMatch(/^running: a .*\nrunning: b .*\n {2}1\. killed .*\n {2}2\. c .*\n {2}3\. timed .*timed\).*\n {2}4\. suite1 .*\n {2}5\. suite2 .*\n {2}6\. last .*\n$/);
+      runs[2]!.child.kill("SIGKILL");
+      await runs[2]!.done;
+      writeFileSync(join(dir, "go"), "");
+      await Promise.all(runs.map((r) => r.done));
+      const e = events();
+      expect(e.starts.slice(0, 5)).toEqual(["a", "b", "c", "timed", "suite1"]);
+      expect([...e.starts].sort()).toEqual(["a", "b", "c", "last", "suite1", "suite2", "timed"]);
+      expect(e.most).toBe(2);
+      expect(e.beside).toContain("a b");
+      expect([...e.beside].filter((x) => x.includes("timed"))).toEqual([]);
+      expect(e.beside).not.toContain("suite1 suite2");
+
+      // Many joining in the same instant.
+      const many = await Promise.all([1, 2, 3, 4, 5, 6].map((i) => queue(...job(`m${i}`, { s: 0.05 })).done));
+      expect(many.map((r) => r.code)).toEqual([0, 0, 0, 0, 0, 0]);
+      expect(events().most).toBe(2);
+
+      // Output and exit code; a run inside a run doesn't wait for itself.
+      const inner = await queue("--timed", "--label", "outer", "--", "sh", "-c", `python3 "$0" --label inner -- echo two words; exit 7`, script).done;
+      expect(inner).toEqual({ code: 7, out: "two words\n" });
+
+      // Stopped: what it started goes too, and the turn is free.
+      const long = queue("--timed", "--label", "long", "--", "sh", "-c", "sleep 60 & echo $!; wait");
+      while (!long.out()) await new Promise((ok) => setTimeout(ok, 20));
+      long.child.kill("SIGTERM");
+      expect((await long.done).code).toBe(143);
+      expect(() => process.kill(Number(long.out()), 0)).toThrow();
+      expect((await queue("status").done).out).toBe("running: nothing\nwaiting: nobody\n");
+
+      // A label is required, so that the others can see whose run it is.
+      expect((await queue("--", "true").done).code).not.toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60000);
 });

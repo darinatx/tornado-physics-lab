@@ -15,18 +15,16 @@ export interface Tally {
   destroyed: number;
 }
 
-/** Buildings damaged (DOD ≥ 1) and destroyed (DOD ≥ 7) from the DOD histogram (INST-09); other
- *  types than houses count at their DI 2-equivalent (Spec 22). */
-export function computeTally(hist: readonly number[]): Tally {
+/** Buildings damaged (DOD ≥ 1), from the DOD histogram, and destroyed, as the sim counts them on each
+ *  building's own damage table (INST-09, Spec 22 v1.15): the storm report's numbers. */
+export function computeTally(snap: Pick<SimSnapshot, "damageHistogram" | "destroyed">): Tally {
   let total = 0;
   let damaged = 0;
-  let destroyed = 0;
-  hist.forEach((n, dod) => {
+  snap.damageHistogram.forEach((n, dod) => {
     total += n;
     if (dod >= 1) damaged += n;
-    if (dod >= 7) destroyed += n;
   });
-  return { total, damaged, destroyed };
+  return { total, damaged, destroyed: snap.destroyed };
 }
 
 export type CellStructure = "one-cell" | "transitioning" | "two-cell";
@@ -62,7 +60,7 @@ export function computeReadout(snap: SimSnapshot): Readout {
     phase: snap.phase,
     time: snap.time,
     lifetime: snap.lifetime,
-    tally: computeTally(snap.damageHistogram),
+    tally: computeTally(snap),
     // the highest piece, the aloft pool's included (Spec 07 v1.26)
     debris: { ...snap.debris, maxHeight: Math.max(snap.debris.maxHeight, snap.debris.aloftTop ?? 0) },
   };

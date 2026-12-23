@@ -220,9 +220,10 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   retired into the permanent debris field where it lies once it has slept 2 s and the tornado
   has passed it (behind the center, beyond 1.5·R_max), or the tornado is beyond
   `settleRangeRmax`·R_max; at most 400 bodies at once (past that the longest-resting sleepers
-  retire, then the slowest pieces on the ground; never a moving vehicle, v3.11, or a piece that touches nothing, v3.12). A flat piece tilted more
-  than 6° with only the ground touching it isn't at rest, however slowly it moves: it is falling over, or
-  leaning on the wind, and retires only once it is flat or propped (v3.11). What props it touches it more than 5 cm above its
+  retire, then the slowest pieces on the ground; never a moving vehicle, v3.11, or a piece that touches nothing, v3.12, or only things to one side of its middle: it is
+  sliding or tipping off them, v3.13). A piece tilted more
+  than 6° off every face it can lie on, with only the ground touching it, isn't at rest, however slowly it moves: it is falling over, or
+  leaning on the wind, and retires only once it is flat or propped (v3.11 for flat pieces, v3.13 for all). What props it touches it more than 5 cm above its
   lowest point *(v3.13, BL-096)*: a slab or a floor under its low edge doesn't, no more than the ground does. A sleeping body keeps only the houses it lies on or against as colliders.
 - **Nothing hangs where a house part was** *(v3.8, BL-080; typed buildings: Spec 22, BLDG-23)*: when a
   house's roof section, wall, garage door, gable or upper floor goes, the sleeping bodies in contact
@@ -831,7 +832,8 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 - **DEB-51** *(v3.11)*: No flat piece is left standing by itself: in a full heavy world, one still tipping
   over falls flat before it retires; one propped on something keeps its tilt. *(v3.12)* Nor is one laid to rest in the air: one that
   touches nothing is still falling, however slowly. *(v3.13)* Nor one that stands on an edge on a slab with nothing higher at it; one
-  lying from the ground up onto the slab's edge keeps its tilt.
+  lying from the ground up onto the slab's edge keeps its tilt. A box is held to the same, and nothing is laid to rest on a slab's
+  edge with its middle past it.
 - **DEB-52** *(v3.12)*: The wind a light piece feels, its gust included, never exceeds 1.5 times the field's wind at it, in any wind and terrain;
   a gust within that is left as drawn, and side gusts still spread the debris.
 - **DEB-53** *(v3.12)*: Nothing hangs where another heavy piece was: a retired body on or against one still in the heavy world, a
@@ -869,12 +871,12 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
-- v3.13 (2026-12-23, BL-096): heavy pieces hung in the air after a whole storm, 6 of 34,828, for five reasons, each traced: a mobile home's body
-  broke up under them, or slid with a pile whose notes were lost (Spec 22 v1.15); a full world retired a plate standing on one edge on a
-  slab, in the step after it was handed back (DEB-51); a full piece pool moved a retired body on before its supports were
+- v3.13 (2026-12-23, BL-096): heavy pieces hung in the air after a whole storm, 6 of 34,828, for six reasons, each traced: a mobile home's body
+  broke up under them, or slid with a pile whose notes were lost (Spec 22 v1.16); a full world retired a plate standing on one edge on a
+  slab, in the step after it was handed back, and an air conditioner sliding off a slab's edge (DEB-51); a full piece pool moved a retired body on before its supports were
   noted (DEB-49, DEB-53); and a roof section leaned on the eaves of a house that then slid 2 m (DEB-49). A piece on an upper floor's edge
-  was not noted either. **Cost:** the contact heights are read only for tilted flat bodies about to retire, the rest only when a part
-  fails: nothing measurable (`bench:ab`). Results change slightly. Approved.
+  was not noted either. **Cost:** the contact points are read only for bodies that lie tilted or off the floor when the full world looks for
+  some to retire, the rest only when a part fails: COST. Results change slightly. Approved.
 - v3.12 (2026-12-23, Phase 13, BL-085 and BL-090): the wind a light piece feels is at most 1.5 times the field's (DEB-52). And a heavy
   piece laid to rest for good on another one goes back to the heavy world when that one leaves (DEB-53): one to three a pass
   were left up to 0.7 m over the ground. A full world also laid a slow piece to rest while it still fell, 0.3 m up (DEB-51). Those reported up to 16 m up were caught in the crowns of trees

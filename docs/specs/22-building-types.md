@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.15) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.16) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -490,6 +490,42 @@ deck with concrete on it, so its wings have the first kind of roof and its main 
 
 **Trim** is the metal edge flashing, coping and signs along each face: the first visible damage.
 
+### Destroyed *(v1.15)*
+
+The live tally (INST-09) and the storm report (REP-26) count a building as **destroyed** by one rule, on its own
+table: a mark on the rows of each DI from the first that means a total loss. The test is FEMA's, from its
+*Preliminary Damage Assessment Guide* (July 2025), chapter 4 (pp. 40–44) and Tables 29 and 30:
+
+- **A home or apartment building:** "complete failure of two or more major structural components (e.g., collapse of
+  foundation, walls, or roof)". One of them failing, wholly or partly, is only *major* damage: a roof gone with the walls
+  standing, or a house shifted off its foundation.
+- **A manufactured home:** its frame bent or twisted, or most of the framing of its roof or walls gone, exposing the
+  interior. One moved off its piers with other damage is *major*.
+
+FEMA's guide covers homes. For the other kinds the first test is used too (an extension). Read on the rules above, it is met by the first row
+from which every row means that the roof and at least half of the exterior walls are gone over at least a large
+section (a third of the length), or that the frame is bent for good.
+
+| DI | Destroyed from | Because, and why not the row before |
+|---|---|---|
+| 2 house | **DOD 7**, exterior walls collapsed | half of the walls and the roof on them; DOD 6 is the roof, DOD 5 the foundation, alone |
+| 3 single-wide | **DOD 4**, roof gone | most of the roof's framing; DOD 3 slid off its piers. DOD 5, rolled over "essentially intact", isn't in FEMA's list: it counts because the scale ranks it above a home that already does (a judgment) |
+| 4 double-wide | **DOD 8**, entire roof structure gone | DOD 6 is a quarter of the roof here, and DOD 7 a slide off the piers |
+| 5 apartments | **DOD 6**, top two stories | DOD 5 is the top story's walls only |
+| 10 strip mall | **DOD 8**, exterior walls collapsed | DOD 7 is the roof |
+| 11 mall | **DOD 9**, a large section | DOD 7 and 8 are the top story's walls only |
+| 12 big box | **DOD 6**, exterior walls collapsed | DOD 5 is the roof |
+| 15 elementary school | **DOD 10**, a large section | DOD 9 is a quarter of the bearing walls, or the gym alone (decision 15) |
+| 16 high school | **DOD 11**, a large section | DOD 9 and 10 are the top floor's walls |
+| 17 low-rise | **DOD 7**, a large section | DOD 6 is a fifth of the façade |
+| 18 mid-rise, 19 high-rise | **DOD 10**, frame deformed | the rows before are façade and roof, with the frame sound |
+| 20 hospital | **DOD 11**, envelope | half of a block's façade, or the frame; DOD 10 is some top-story walls |
+| 21 metal building | **DOD 8**, total destruction | DOD 7 is a single frame |
+| 23 warehouse | **DOD 7**, a large section | DOD 6 is a quarter of the bearing walls |
+| C-3 church | **DOD 6**, roof gone, many walls collapsed | DOD 5 is the roof and any wall |
+
+The rows after the first are marked too, so a building once destroyed stays so. Poles (DI 24) are not buildings and have no mark.
+
 ### Calibration
 
 As houses' (Spec 03 v2.5): each DOD's median 10 m open-terrain peak at first reaching it is matched
@@ -640,10 +676,10 @@ Slice B's types *(v1.7)*:
   many bricks; a spire is one body, and so are a porch and a rolled mobile home.
 - **A rolled unit that breaks up** becomes its roof sections, wall lengths and floor (with the undercarriage,
   until that tears off), each where it was on the body and moving as it was. Its mass stays the same. What lay on the
-  body or against it falls, asleep or laid to rest for good *(v1.15, BL-096)*.
+  body or against it falls, asleep or laid to rest for good *(v1.16, BL-096)*.
 - **Light rods and compact pieces** stick in wood walls and roofs, by Spec 10's house-wall rule.
 - **A unit that slides** carries what lies on it and pushes what is in its way, in one step (a house that
-  shifts slides over 1.5 s, Spec 04 v3.9). A pile on it stays a pile, and what leaned on that pile from outside falls *(v1.15)*. One that rolls leaves nothing standing: what lay on it or against it falls at once *(v1.8)*.
+  shifts slides over 1.5 s, Spec 04 v3.9). A pile on it stays a pile, and what leaned on that pile from outside falls *(v1.16)*. One that rolls leaves nothing standing: what lay on it or against it falls at once *(v1.8)*.
 - **Floors have edges** *(v1.8)*: where the wall or the floor beside one is gone, a long piece can catch on its
   edge as on a slab's.
 - **Façade** *(v1.11)*. A brick or block bay falls as one slab, as other walls do. A curtain wall's comes off
@@ -785,7 +821,7 @@ its unit and source.
 - **BLDG-26** *(v1.7)*: A rolled unit that breaks up is replaced by its pieces where it lies, with its mass; a
   unit that slides leaves no debris inside its walls that was outside, and none hanging where it stood; when
   several slide in the same step, each carries what is its own, once. *(v1.13)* A unit that has rolled leaves nothing
-  solid where it stood, also while something sleeps beside that place. *(v1.15)* What rests on a unit falls when it loses the part under
+  solid where it stood, also while something sleeps beside that place. *(v1.16)* What rests on a unit falls when it loses the part under
   it, for every way it goes: its roof, a wall, rolling, or the rolled body losing its shell, its undercarriage or the rest; asleep in the
   heavy world, laid to rest for good, or on its way from one to the other; and with a pile, the whole pile.
 - **BLDG-18**: Framed buildings: the envelope of a story fails by the wind at its height; the frame's
@@ -800,6 +836,9 @@ its unit and source.
   BLDG-09's tolerance of the DI 2 speeds *(the last part: validation)*.
 - **BLDG-20**: The equivalent house DOD is the DI 2 row with the nearest expected wind, never
   decreases as a building's own DOD's wind rises, and is what the colors and histogram use.
+
+- **BLDG-30** *(v1.15)*: Each building DI's table marks its rows "destroyed" from the DOD in this spec's table to the last, and
+  no row before; a building counts as destroyed exactly when its own DOD's row is marked, whatever house DOD its wind equals.
 
 - **BLDG-22** *(v1.3)*: No roof stands on nothing: after every evaluation, in ramps from every side and
   for every box type, each connected patch of roof has standing walls on at least three wall lines,
@@ -915,11 +954,21 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
     steady wind. A wall's suction really swings by more than its mean, so a still body with no floor under its middle is
     pulled off with 0.3 of its weight (an estimate).
 
+23. **"Destroyed" from house DOD 7, not 8, and by each kind's own table** *(v1.15, BL-094; the user, 2026-12-23: one rule for
+    both counts)*. The live tally used 7 and the report 8. FEMA calls a home destroyed when two major structural components have
+    failed; at DOD 7 the exterior walls have collapsed and the roof they carried with them, and the rooms still standing at
+    DOD 8 don't make DOD 7 repairable. (Measured in the default EF4: all 337 houses that ended at DOD 7 had lost at least half
+    of their roof bays, the median house all of them.) Turning another kind's DOD into a house's by its wind, as both did, missed nearly
+    every wrecked mobile home: a single-wide's complete destruction has the wind of a house's DOD 6, a double-wide's of DOD 7. House-equal DODs stay for what is about
+    wind: the colors and the DOD histogram (decision 6).
+
 ## Changelog
 
-- v1.15 (2026-12-23, BL-096): roof sections hung up to 3.7 m up where a rolled mobile home had been: they were laid to rest for good on its body, and
+- v1.16 (2026-12-23, BL-096): roof sections hung up to 3.7 m up where a rolled mobile home had been: they were laid to rest for good on its body, and
   nothing looked for them when that broke up. A pile on a unit that slid lost its notes too, so that only its lowest piece fell when the
   unit rolled (BLDG-26). The house cases are in Spec 04 v3.13. Approved.
+- v1.15 (2026-12-23): "destroyed" has one meaning for the tally and the report: a mark on each damage table's rows, from FEMA's
+  definition of a total loss (Destroyed, BLDG-30, decision 23; BL-094). Cost: one count kept when a DOD changes; no change to the model. Approved.
 - v1.14 (2026-12-23): the user deferred BLDG-15's cost to Phase 14 (Cost). No change to the model or the limit. Approved.
 - v1.13 (2026-12-23): a mobile home that rolled away while a heavy piece slept beside it had its roof, gables and floor built again in the heavy
   engine every step, and never taken out: some 800 colliders in a second, unseen, which held debris up (BLDG-26). Since v1.7. Found when a
