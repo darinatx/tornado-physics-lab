@@ -428,6 +428,9 @@ A's framework with bays and cells carried by a frame, not a second one. Every ty
 - *Light debris through a roof:* a hit on the roof was skipped for a piece over any floor, not just the top one.
 - *A parapet on every story* of a framed building; only the top one has it now.
 
+- *A new layout moves the calibration:* the passes run at the buildings' own sites. With downtown rearranged, low-rise DOD 6 came at
+  164 mph against 143 (BLDG-09); their walls are set again.
+
 **Checks for debris through buildings.** EF4 passes on the final code (seed 1, 10 s each) over downtown, the hospital, the mall and
 the high school: 21.8 million piece moves, no crossing; downtown again on its final layout: 5.7 million, no crossing. 600 bodies thrown at each of five
 of the types: none.

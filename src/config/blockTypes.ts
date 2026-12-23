@@ -1342,7 +1342,7 @@ export const BLOCK_CAPACITY: Record<BlockTypeId, BlockCapacities> = {
     parapet: 2800, // 1.00×
     hvac: 3975, // 1.47×
     roof: 2377, // 1.40×
-    wall: 1552, // 0.65×
+    wall: 1270, // 0.53×
     crossWall: 1200, // 1.00×
     frame: 2588, // 0.76×
   },

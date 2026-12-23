@@ -562,18 +562,21 @@ Slice C's result (2026-12-22, v1.11; 240 passes, whole buildings), median / expe
 
 | DI | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 17 low-rise | 68/68 | 79/80 | 97/101 | 115/101 | 139/133 | 156/143 | 188/188 | | | | |
+| 17 low-rise | 68/68 | 79/80 | 96/101 | 110/101 | 140/133 | 151/143 | 188/188 | | | | |
 | 18 mid-rise | 71/70 | 85/83 | 90/92 | 100/99 | 112/101 | 116/119 | 128/129 | 132/136 | 154/145 | 204/210 | |
 | 19 high-rise | 74/70 | 90/86 | 95/93 | 106/101 | 106/104 | 125/129 | 135/143 | 148/145 | 160/159 | 222/228 | |
-| 20 hospital | 71/72 | 85/86 | 94/92 | 107/95 | 114/114 | 121/118 | 136/131 | 139/142 | 139/146 | 152/148 | 204/210 |
-| 16 high school | 67/68 | 79/79 | 95/87 | 95/101 | 95/101 | 111/108 | 111/114 | 126/125 | 136/139 | 159/158 | 189/192 |
-| 11 mall | 70/71 | 85/85 | 95/92 | 95/108 | 112/111 | 128/128 | 153/144 | 159/160 | 206/204 | | |
+| 20 hospital | 71/72 | 84/86 | 94/92 | 107/95 | 114/114 | 121/118 | 136/131 | 139/142 | 139/146 | 152/148 | 202/210 |
+| 16 high school | 67/68 | 79/79 | 95/87 | 95/101 | 95/101 | 111/108 | 111/114 | 126/125 | 138/139 | 159/158 | 184/192 |
+| 11 mall | 70/71 | 85/85 | 95/92 | 95/108 | 112/111 | 129/128 | 153/144 | 159/160 | 190/204 | | |
+
+The passes run at the buildings' own sites, so they are of downtown's final layout (Spec 05 decision 11). It changed the wind
+at the low-rises enough to bring their DOD 6 14% late; their walls went from 0.65 to 0.53 of their engineering strength.
 
 How slice C's parts are set, beyond their own rows:
 
 - **Glass** keeps its engineering strength, as a store's, so its rows come 5–14% late in passes without debris; they are held
   to their bounds only. With debris it breaks sooner. Of the panes lost in full passes over the town, debris broke
-  (first breaks mostly at 43–88 mph):
+  (first breaks mostly at 43–88 mph; downtown's first layout):
 
   | Pass | Low-rise | Mid-rise | High-rise | Hospital |
   |---|---|---|---|---|
