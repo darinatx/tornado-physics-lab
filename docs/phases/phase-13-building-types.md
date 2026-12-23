@@ -170,8 +170,8 @@ preliminary gate.
 
 - [x] Scope agreed (user, 2026-12-21); Specs 22 and 05 approved
 - [x] Spec 23 approved, its open sources settled (2026-12-22)
-- [ ] Slice A: BLDG-01 to BLDG-14, BLDG-16, BLDG-20, BLDG-22, BLDG-23, CITY-05 to CITY-08, CITY-11, CITY-12, TERR-29,
-      TERR-30, REND-34, REND-35, INST-23, REP-26 and LAB-22 pass; demo reviewed
+- [x] Slice A: BLDG-01 to BLDG-14, BLDG-16, BLDG-20, BLDG-22, BLDG-23, CITY-05 to CITY-08, CITY-11, CITY-12, TERR-29,
+      TERR-30, REND-34, REND-35, INST-23, REP-26 and LAB-22 pass; demo reviewed (the user, confirmed 2026-12-23)
 - [x] Slice B: BLDG-17, BLDG-19, BLDG-21, CITY-10, and BLDG-09 for its types pass; demo reviewed
       (user, 2026-12-22)
 - [x] Slice C: BLDG-18, CITY-09 (it needs every type built), and BLDG-09 for its types pass; demo reviewed (the user, 2026-12-22)
