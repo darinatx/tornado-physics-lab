@@ -1,11 +1,13 @@
+import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, test } from "vitest";
 import { BLOCK_CLASS_LABEL, BLOCK_TYPE_IDS, BLOCK_TYPES } from "../../src/config/blockTypes";
 import type { BlockTypeId } from "../../src/config/blockTypes";
 import { DAMAGE_INDICATORS } from "../../src/config/damageIndicators";
+import type { DiId } from "../../src/config/damageIndicators";
 import { createBlockBuilding, updateBlockBuilding } from "../../src/core/blocks/damage";
 import { blockColumns, randomBlockSpec } from "../../src/core/blocks/layout";
 import { uniformWind } from "../../src/core/blocks/passes";
-import { blockReport, equivalentHouseDod, surveyMph } from "../../src/core/blocks/rating";
+import { blockReport, equivalentHouseDod, isDestroyed, surveyMph } from "../../src/core/blocks/rating";
 import { OPEN_JOISTS } from "../../src/core/blocks/pieces";
 import { BAY, BAY_GONE, CELL, CELL_GONE } from "../../src/core/blocks/types";
 import { unitBox } from "../../src/core/blocks/unit";
@@ -19,8 +21,10 @@ import { buildReport } from "../../src/sim/report/report";
 import { buildSurvey } from "../../src/sim/report/survey";
 import { createRng } from "../../src/sim/rng";
 import { StormRecorder } from "../../src/sim/stormRecord";
+import { initRapier } from "../../src/sim/structureWorld";
 import type { StormRecord } from "../../src/sim/stormRecord";
 import { buildingSummary, failureList } from "../../src/ui/probe";
+import { computeReadout } from "../../src/ui/readout";
 import { renderReport } from "../../src/ui/report/html";
 import type { InstancedMesh } from "three";
 
@@ -223,6 +227,45 @@ describe("typed buildings drawn, inspected and reported", () => {
       expect(html).not.toMatch(/undefined|NaN/);
       expect(surveyCsv(survey)).toContain("DI 10");
       expect(reportFromJson(reportJson(rec, survey, false)).stats).toEqual(s);
+    });
+
+    test("INST-09, REP-26: at any moment the live tally and the report count the same buildings damaged and destroyed, wrecked mobile homes too", async () => {
+      await initRapier();
+      // Where the mobile home park meets the houses: some of each kind spared, damaged and destroyed.
+      const town = createSim({ town: "mixed", trees: false, area: { x: -298, z: 1090, radius: 58 }, start: { x: -458, z: 1130 } }, 1, { vPeak: 48, rMax: 45, heading: 0, translationSpeed: 28, tUp: 0.5 });
+      const recorder = new StormRecorder(town, { appVersion: "test" });
+      const seen = new Set<number>();
+      for (let i = 0; i < 50; i++) {
+        town.advance(0.2);
+        const live = computeReadout(town.snapshot).tally;
+        const at = (dod: (b: { di?: DiId; dod: number }) => boolean) => town.world.buildings.filter(dod).length + town.world.blocks.filter(dod).length;
+        expect(live).toEqual({ total: at(() => true), damaged: at((b) => b.dod >= 1), destroyed: at((b) => isDestroyed(b.di ?? 2, b.dod)) });
+        if (seen.has(live.destroyed)) continue;
+        seen.add(live.destroyed);
+        const record = recorder.record();
+        const r = buildReport(record, buildSurvey(record), { preliminary: true });
+        expect({ total: r.stats.total, damaged: r.stats.damaged, destroyed: r.stats.destroyed }).toEqual(live);
+        expect(r.summary.headline.destroyed).toBe(live.destroyed);
+      }
+      expect(seen.size).toBeGreaterThan(3);
+      const homes = town.world.blocks.filter((b) => b.type === "singleWide");
+      expect(homes.some((b) => isDestroyed(3, b.dod))).toBe(true);
+      expect(homes.some((b) => b.dod > 0 && !isDestroyed(3, b.dod))).toBe(true);
+    }, 60_000);
+
+    test("REP-14, REP-26: a report saved before v1.20 still opens, and counts the destroyed by the new rule", () => {
+      // Saved by the code of 2026-12-23 (Spec 16 v1.19), when the live tally said 3 destroyed and the report 2:
+      // houses at DOD 10, 7, 6 and 9, single-wides at 0, 1, 9, 9 and 5.
+      const text = readFileSync(new URL("../fixtures/storm-report-v1.19.json", import.meta.url), "utf8");
+      const saved = JSON.parse(text);
+      const r = reportFromJson(text);
+      expect(r.record).toEqual(saved.record);
+      expect(r.survey).toEqual(saved.survey);
+      expect([r.stats.total, r.stats.damaged, r.stats.destroyed]).toEqual([9, 8, 6]);
+      expect(r.stats.byType.map((t) => [t.site, t.destroyed, t.destroyedFrom])).toEqual([["House", 3, 7], ["Single-wide mobile home", 3, 4]]);
+      expect(renderReport(r)).toContain("<td>3</td><td>DOD 4</td><td>DOD 9: ");
+      // Saved again, it opens the same.
+      expect(reportFromJson(reportJson(r.record, r.survey, r.preliminary)).stats).toEqual(r.stats);
     });
 
     test("BLDG-25: a school is one building in the tally and the report, with all its blocks' losses", () => {

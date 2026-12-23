@@ -10,10 +10,10 @@ export const DI2_DODS = [
   { dod: 4, lower: 81, expected: 97, upper: 116, text: "Roof deck uplifted; garage door collapsed" },
   { dod: 5, lower: 103, expected: 121, upper: 141, text: "Entire house shifted off foundation" },
   { dod: 6, lower: 104, expected: 122, upper: 142, text: "Large sections of roof structure removed" },
-  { dod: 7, lower: 113, expected: 132, upper: 153, text: "Exterior walls collapsed" },
-  { dod: 8, lower: 127, expected: 152, upper: 178, text: "Most walls collapsed except small interior rooms" },
-  { dod: 9, lower: 142, expected: 170, upper: 198, text: "All walls collapsed" },
-  { dod: 10, lower: 165, expected: 200, upper: 220, text: "Slab swept clean" },
+  { dod: 7, lower: 113, expected: 132, upper: 153, text: "Exterior walls collapsed", destroyed: true },
+  { dod: 8, lower: 127, expected: 152, upper: 178, text: "Most walls collapsed except small interior rooms", destroyed: true },
+  { dod: 9, lower: 142, expected: 170, upper: 198, text: "All walls collapsed", destroyed: true },
+  { dod: 10, lower: 165, expected: 200, upper: 220, text: "Slab swept clean", destroyed: true },
 ] as const;
 
 /** External pressure coefficients (ASCE 7 low-rise, approximate). */

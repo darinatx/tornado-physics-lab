@@ -1,6 +1,6 @@
 # Spec 16 — Storm Report
 
-Status: Approved (v1.19) — Phase 8; v1.12–v1.17 Phase 12; v1.18–v1.19 Phase 13. Requested by the user 2026-11-26.
+Status: Approved (v1.20) — Phase 8; v1.12–v1.17 Phase 12; v1.18–v1.20 Phase 13. Requested by the user 2026-11-26.
 
 ## Purpose
 
@@ -155,7 +155,7 @@ In order (the summary page first):
    debris alone. An impact is a piece arriving at a surface, counting its representative
    copies (Spec 10 v0.18): a piece held against a wall by the wind counts once, not once per
    step.
-8. **Statistics:** buildings by DOD, by EF, share destroyed (DOD ≥ 8), damaged area.
+8. **Statistics:** buildings by DOD, by EF, share destroyed (*v1.20*: Spec 22's rule; houses from DOD 7), damaged area.
 9. **Methods and limitations:** how the survey was rated, the true-wind definition, the
    model's simplifications (from each spec's Simplifications section), and the run metadata,
    enough to rerun the same storm.
@@ -315,9 +315,10 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
   sum over the pieces (±1e-9 relative).
 - **REP-26** *(v1.18)*: Every building type (Spec 22) is surveyed on its own damage indicator: its
   points carry its DI, DOD, that table's text and speeds, and count for the rating as houses do. DOD
-  counts, map colors and "destroyed" use the DI 2-equivalent DOD (destroyed: 8 or more), and a table
-  gives each kind's number, damaged, destroyed and worst DOD. In a town of houses only, the record,
-  survey and CSV are as before, so saved reports still open.
+  counts and map colors use the DI 2-equivalent DOD; *(v1.20)* "destroyed" is each building's own table's (Spec 22, BLDG-30), the
+  same number as the live tally's at that moment (INST-09). A table gives each kind's number, damaged, destroyed, the DOD
+  it counts as destroyed from, and worst DOD. In a town of houses only, the record, survey and CSV are as before, so saved reports still open;
+  one saved before v1.20 opens with its record and survey unchanged and "destroyed" counted by the new rule.
 - **REP-27** *(v1.19)*: The report's "Power poles and vehicles" section counts the poles at each DOD of DI 24, with that
   table's speeds and what broke them, and each kind of vehicle by what became of it (stood, slid, tipped,
   lofted) with the farthest. They count neither for the rating nor among the buildings (Spec 23, decision 9). A town
@@ -438,12 +439,18 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
   half a mile, the width adds miles and kilometres; below it, miles would read "0.2 mi" and add
   nothing.
 
+- **"Destroyed" is counted when the report is made, not saved (v1.20, BL-094):** a saved file holds the record and the survey,
+  each building with its own DI and DOD, so an older file needs no conversion and the same storm gives one number whenever
+  its report was saved. The rule is Spec 22's (decision 23).
+
 ## Open questions
 
 - None.
 
 ## Changelog
 
+- v1.20 (2026-12-23): "destroyed" is Spec 22's one rule, by building, shared with the live tally; it was house DOD 8 or its
+  equal in wind (REP-26; BL-094). Approved.
 - v1.19 (2026-12-22, Phase 13 slice D): power poles and vehicles (REP-27). Approved.
 - v1.18 (2026-12-21, Phase 13 slice A): more than one damage indicator (REP-26); the text says
   "buildings" where it said "houses". Approved.
