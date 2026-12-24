@@ -212,8 +212,7 @@ describe("Spec 07 — instruments", () => {
     for (const { b, rng } of randomHouses(20, 3)) {
       const c = samplePassCase(rng);
       tornadoPass(b, c.state, "open", c.offset);
-      b.closestEdge = 12;
-      const r = buildingReport(b);
+      const r = buildingReport(b, 12);
       expect(r.closestEdge).toBe(12);
       const sum = buildingSummary(r, 50, 300);
       expect(sum).toContain(coreDistanceText(300, 12));

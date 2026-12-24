@@ -98,7 +98,7 @@ export interface Sim {
   /** The sim's seeded RNG. Nothing else may use Math.random. */
   readonly rng: () => number;
   /** The neighborhood and its damage state (read-only for callers). */
-  readonly world: Pick<World, "buildings" | "buildingAt" | "near" | "trees" | "blocks" | "blockAt" | "poles" | "vehicles">;
+  readonly world: Pick<World, "buildings" | "buildingAt" | "near" | "trees" | "blocks" | "blockAt" | "poles" | "vehicles" | "changes" | "touch" | "path" | "closestEdge" | "drainPeaks">;
   /** Detailed houses' member poses (Spec 09 slice B; read-only for callers). */
   readonly detail: DetailView;
   /** Detail physics is holding the sim back (it may not run more than 0.25 s ahead). */
@@ -300,6 +300,7 @@ export function createSim(
    *  was at the end of the engine step whose results are applied next. */
   function slideHouses(time: number): void {
     for (const b of sliding) {
+      world.touch(b);
       if (!stepSlide(b, heavyDt)) {
         endSlide(b, time);
         continue;
@@ -318,6 +319,7 @@ export function createSim(
   function endSlide(b: Building, time: number): void {
     sliding.delete(b);
     b.moving = null;
+    world.touch(b);
     debris.endSlide(b, time);
   }
 
@@ -631,6 +633,7 @@ export function createSim(
       const framing = buildFraming(b);
       detailView.add(i, b, framing);
       standIns.add(i, b, framing);
+      world.touch(b);
       const set = detailSet.get(i);
       // A stripped house (the wind tunnel's donors) enters with every member removed.
       const gone = set?.stripped ? framing.members.map(() => true) : removedOnEntry(b, framing);
@@ -737,6 +740,7 @@ export function createSim(
         taps.detailFailure?.(f.house, f, curr.time);
         if (f.con !== undefined) detailView.failed(f.house, f.con, { time: curr.time, mph: f.mph, load: f.load });
         const b = world.buildings[f.house]!;
+        world.touch(b);
         const list = (b.detailFailures ??= []);
         const g = list.find((x) => x.label === f.label);
         if (g) g.count++;
@@ -760,6 +764,7 @@ export function createSim(
           world.buildings[f.index]!.rev++;
           detailView.remove(f.index);
           standIns.remove(f.index, world.buildings[f.index]!);
+          world.touch(world.buildings[f.index]!);
         }
     }
   }
@@ -954,7 +959,7 @@ export function createSim(
     if (stepCount % DEBRIS.stepInterval === 0) {
       // Detailed houses as of the newest detail step whose results are certain to be in.
       const cutoff = detailN - maxLead - 1;
-      standIns.advance(cutoff);
+      for (const i of standIns.advance(cutoff)) world.touch(world.buildings[i]!);
       // Pieces lodged in a detailed house's surfaces that are now gone fall free (Spec 10 v0.12).
       for (const [c, part, index] of standIns.gone) {
         debris.releaseSurface(c, part, index, pre.time);

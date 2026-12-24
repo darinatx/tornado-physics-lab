@@ -148,7 +148,6 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     roofLifted: 0,
     log: [],
     peakMph: 0,
-    closestEdge: Infinity,
     dod: 0,
     ownDod: 0,
     rev: 0,

@@ -110,7 +110,6 @@ export function createHouse(spec: HouseSpec, rng: () => number, base: Record<Cal
     sweep: simple("sweep"),
     deficitIn: 0,
     peakMph: 0,
-    closestEdge: Infinity,
     dod: 0,
     shift: null,
     slide: null,
@@ -923,7 +922,8 @@ export function partTotal(b: Building, part: Part): number {
   }
 }
 
-export function buildingReport(b: Building): BuildingReport {
+/** `closestEdge`: from the storm's path (`World.closestEdge`). */
+export function buildingReport(b: Building, closestEdge = Infinity): BuildingReport {
   const groups = new Map<Part, FailureGroup>();
   for (const r of allFailures(b)) {
     // A roof bay that came down with its bearing wall wasn't overloaded by wind; nor an upper wall
@@ -957,7 +957,7 @@ export function buildingReport(b: Building): BuildingReport {
     description: row ? row.text : "No damage",
     estimate: efFromDamage(b.dod, b.cls),
     peakMph: b.peakMph,
-    closestEdge: b.closestEdge,
+    closestEdge,
     failures: [...groups.values()].sort((a, c) => a.time - c.time),
     detailFailures: b.detailFailures ?? [],
   };

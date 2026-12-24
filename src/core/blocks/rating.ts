@@ -72,7 +72,7 @@ export function buildingLosses(b: BlockBuilding): { type: BlockTypeId; loss: Blo
 
 /** The inspector's report on a typed building, in the houses' form (Spec 07); any of its blocks tells
  *  of the whole building. */
-export function blockReport(block: BlockBuilding): BuildingReport<BlockPart> {
+export function blockReport(block: BlockBuilding, closestEdge = Infinity): BuildingReport<BlockPart> {
   const b = block.members?.[0] ?? block;
   const row = DAMAGE_INDICATORS[b.di].rows[b.dod - 1];
   return {
@@ -85,7 +85,7 @@ export function blockReport(block: BlockBuilding): BuildingReport<BlockPart> {
     description: row ? row.text : "No damage",
     estimate: rowEstimate(row, b.cls),
     peakMph: Math.max(...(b.members ?? [b]).map((m) => m.peakMph)),
-    closestEdge: Math.min(...(b.members ?? [b]).map((m) => m.closestEdge)),
+    closestEdge,
     failures: buildingLosses(b).map(({ type, loss: g, total }) => ({
       part: g.part,
       label: blockPartLabel(type, g.part),

@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.24) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106)
+Status: Approved (v1.25) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
 
 ## Purpose
 
@@ -75,8 +75,10 @@ budget). The heavy-debris and detail-zone engines are workers it starts, as befo
   - every piece's position, orientation and resting/hidden flags (typed arrays), with a new
     piece's fixed fields (kind, shape, color, multiplicity) once;
   - settled pieces once each, and which are hidden when that changes;
-  - each house whose damage changed (its whole state), and every house's peak wind, closest
-    approach and internal deficit;
+  - *(v1.25)* each building that changed: a house's state without its layout and strengths, which both sides build from the seed,
+    and each part's failure once; a detailed house's stand-in (Spec 10) whole the first time, then its new failures;
+  - *(v1.25)* the peak wind of the buildings where it rose, and the tornado's axis and core radius at each damage step, from which a
+    closest approach (DMG-14) is worked out when someone looks at it. The pressure inside isn't sent: nothing on the main thread shows it;
   - detailed houses' framing once and their poses when they moved;
   - ground-track tiles that changed;
   - the roughness field when it changed (`TerrainSender`);
@@ -92,6 +94,21 @@ budget). The heavy-debris and detail-zone engines are workers it starts, as befo
 
 **Cost:** packing a frame (worker) and applying it (main thread), ~0.1–0.5 ms each at the
 EF4 core (3,000 pieces, ~50 changed houses a frame); measured in the browser in slice P.
+*(v1.25)* By then it had grown to about 2 ms a step in the mixed town: every frame walked all 3,800 buildings and copied each changed
+house with its layout. Now it grows with what changed, not with the town.
+
+### What changed (v1.25, Phase 14 slice C)
+
+Several readers keep a copy of the town or of part of it: the main thread's mirror, the heavy-debris and detail engines, the roughness field.
+Each used to walk every building to find what was new.
+
+- **The change log** (`World.changes`): whoever changes a building adds its number: the damage step, a debris hit applied in it, a surveyed DOD, a slide, the
+  detail zone taking a house or giving it back, a stand-in losing a part. Each reader keeps its place in the log and goes through what was added since, each
+  building once and lowest number first, the order of the old walk.
+- **It says where to look, not what changed.** A reader compares as before, so a building logged for nothing costs one comparison and
+  changes nothing. A change that isn't logged would be a bug: SIM-11 walks every building beside the log.
+- **The storm's path** (`World.path`): the tornado's axis and core radius at each damage step, instead of a closest approach kept for each building
+  at each step.
 
 ## Interface
 
@@ -163,6 +180,8 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
   piece released between the pool's steps joins it at its next, so the pool changes only when it
   steps); *(v1.17)* and each aloft piece's water (Spec 04 v3.3), for the radar.
   *(v1.24)* The detailed houses' failed connections (the inspector's list) match at every frame of the run.
+  *(v1.25)* So does every house, walked in full through the run and not only at the end: revision, DOD, failures (its stand-in's too),
+  siding and roofing torn off, holes, shift, peak wind and closest approach.
 - **SIM-12**: The mirror never runs physics and never waits: real time that passes while the host
   works goes with the next advance, clamped to `maxFrameDt`; a host fed the same advances as a
   `Sim` on one thread ends in the same state.
@@ -211,9 +230,13 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 3. **Pace by the host, not by the frame** (v1.11). Sending every frame's time as its own
    message would queue work when the sim is slower than real time; handing over the pending time
    when the host is free keeps one advance in flight, as one thread does.
+4. **Changes are logged where they are made** (v1.25). Comparing revision numbers needs a walk of the town, and some changes don't raise them
+   (siding torn off by a hit). A log costs one entry per change.
 
 ## Changelog
 
+- v1.25 (2026-12-24, Phase 14 slice C): the same run to the last bit for less work. A frame carries only what changed; the change log and the storm's
+  path. Approved.
 - v1.24 (2026-12-23, BL-105 and BL-106): two counts were behind the sim. Fines spilled in a step weren't in its debris counts, and a
   connection that failed in the detail zone didn't send its house to the mirror. Physics unchanged. Approved.
 - v1.23 (2026-12-23, BL-096): a hanging piece fails the three-spot test too: what it explained away is fixed (Spec 04 v3.13). Approved.

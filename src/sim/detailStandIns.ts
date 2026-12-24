@@ -122,9 +122,10 @@ export class DetailStandIns {
   /** Surfaces that went at the last advance: [stand-in, part, index] (their lodged pieces fall free). */
   readonly gone: [Building, FailureRecord["part"], number][] = [];
 
-  /** Apply every first move at or before detail step `cutoff`. */
-  advance(cutoff: number): void {
+  /** Apply every first move at or before detail step `cutoff`. Returns the houses it changed. */
+  advance(cutoff: number): number[] {
     this.gone.length = 0;
+    const moved: number[] = [];
     for (const [index, t] of this.houses) {
       // Hits from the town's debris go to the detail physics (Spec 10 slice B).
       for (const impact of t.copy.impacts) this.forward.push({ index, impact });
@@ -156,8 +157,12 @@ export class DetailStandIns {
           this.gone.push([c, "roofBay", y]);
         }
       }
-      if (changed) t.copy.rev++;
+      if (changed) {
+        t.copy.rev++;
+        moved.push(index);
+      }
     }
+    return moved;
   }
 
   clear(): void {

@@ -6,6 +6,7 @@
  */
 import { SIM_DEFAULTS } from "../config/sim";
 import type { BlockBuilding } from "../core/blocks/types";
+import { applyFailures, countParts, newFailures, type PartFailure } from "../core/damage/parts";
 import type { Building } from "../core/damage/types";
 import type { Piece } from "../core/debris/piece";
 import type { Framing } from "../core/structure/framing";
@@ -83,10 +84,13 @@ export interface FrameMsg {
     mass: { spawned: number; lofted: number; skipped: number; swept: number; leftMap: number; aloft: number; returned: number; offMapAloft: number; untracked: number; light: number; lightSpawned: number; lightLofted: number; lightRested: number; lightOffMap: number; lightUntracked: number };
     cap: number;
   };
-  buildings: { changed: [number, Building][]; peak: Float64Array; edge: Float64Array; deficit: Float64Array };
-  /** Typed buildings (Spec 22): the state of those that changed, and every one's peak wind and
-   *  closest approach. */
-  blocks: { changed: [number, BlockState][]; peak: Float64Array; edge: Float64Array };
+  /** Houses and typed buildings (Spec 22) that changed. */
+  buildings: [number, HouseMsg][];
+  blocks: [number, BlockState][];
+  /** Buildings of either kind whose peak wind rose, by number (houses first), and the peaks (mph). */
+  peaks: { idx: Int32Array; mph: Float64Array };
+  /** The tornado at each damage step since the last frame, for closest approaches (`StormPath`). */
+  path: Float64Array;
   pieces: { ids: Int32Array; dyn: Float64Array; flags: Uint8Array; added: PieceStatic[] };
   /** Spec 04 v3.0 (Spec 08 v1.15): the aloft pool, when it has stepped since the last frame: ids
    *  and positions in its order, and the pieces new to it (with their orientation). */
@@ -140,16 +144,54 @@ function buildingSig(b: Building): number {
   return s;
 }
 
-/** A house's whole state, without its transient impact queue. */
-function buildingMsg(b: Building): Building {
-  return { ...b, impacts: [] };
+/** What changes in a house besides its parts; its layout and capacities are rebuilt from the seed. */
+const HOUSE_STATE = ["dod", "rev", "breached", "shift", "slide", "moving", "sidingLost", "coverLost", "holes", "detail", "detailFailures"] as const;
+export interface HouseMsg extends Pick<Building, (typeof HOUSE_STATE)[number]> {
+  /** Each part's failure, once. */
+  failed: PartFailure[];
+  /** A detailed house's stand-in: whole the first time, then what changes in it; null: it has none any more. */
+  standIn?: Building | { rev: number; failed: PartFailure[] } | null;
+}
+
+/** What the mirror has of a house: which parts' failures, and of which stand-in. */
+interface HouseSent {
+  parts: Uint8Array;
+  standIn?: Building;
+  standInParts?: Uint8Array;
+}
+
+function houseMsg(b: Building, sent: HouseSent): HouseMsg {
+  const m = { failed: newFailures(b, sent.parts) } as HouseMsg;
+  for (const k of HOUSE_STATE) (m as unknown as Record<string, unknown>)[k] = b[k];
+  const s = b.standIn;
+  if (s !== sent.standIn) {
+    sent.standIn = s;
+    if (!s) m.standIn = null;
+    else {
+      newFailures(s, (sent.standInParts = new Uint8Array(countParts(s))));
+      m.standIn = { ...s, impacts: [] };
+    }
+  } else if (s) m.standIn = { rev: s.rev, failed: newFailures(s, sent.standInParts!) };
+  return m;
+}
+
+function applyHouse(b: Building, m: HouseMsg): void {
+  const { failed, standIn, ...state } = m;
+  Object.assign(b, state);
+  applyFailures(b, failed);
+  if (standIn === null) delete b.standIn;
+  else if (standIn && "id" in standIn) b.standIn = standIn;
+  else if (standIn) {
+    b.standIn!.rev = standIn.rev;
+    applyFailures(b.standIn!, standIn.failed);
+  }
 }
 
 /** What changes in a typed building; its layout is rebuilt from the seed. */
 const BLOCK_STATE = ["bayState", "cellState", "crossDown", "frameDown", "anchorDown", "hanging", "bracingDown", "spireDown", "shift", "rolledAt", "lost", "roofDown", "roofLifted", "log", "dod", "ownDod", "rev", "screen"] as const;
 export type BlockState = Pick<BlockBuilding, (typeof BLOCK_STATE)[number]>;
 function blockState(b: BlockBuilding): BlockState {
-  return structuredClone(Object.fromEntries(BLOCK_STATE.map((k) => [k, b[k]]))) as unknown as BlockState;
+  return Object.fromEntries(BLOCK_STATE.map((k) => [k, b[k]])) as unknown as BlockState;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -173,9 +215,17 @@ export class SimHost {
   private terrain = new TerrainSender();
   private surface = new SurfaceSender();
   private lastCover: GroundCover | null | undefined = undefined;
+  /** Each house's signature as last sent, and its parts whose failures the mirror has. */
   private sigs: number[] = [];
+  private housesSent = new Map<number, HouseSent>();
   private blockRevs: number[] = [];
-  private known = new Map<number, Piece["def"]>();
+  /** How far the world's changes and the storm's path have been read. */
+  private changesRead = 0;
+  private pathSent = 0;
+  /** By piece id: the shape the mirror has of it, and the last frame that held it (frames counted from 1). */
+  private known: Piece["def"][] = [];
+  private inFrame: number[] = [];
+  private frameN = 0;
   private aloftKnown = new Map<number, Piece["def"]>();
   private aloftSent = -1;
   private settledSent = 0;
@@ -204,7 +254,11 @@ export class SimHost {
     this.lastCover = undefined;
     this.sigs = this.sim.world.buildings.map(buildingSig);
     this.blockRevs = this.sim.world.blocks.map((b) => b.rev);
-    this.known.clear();
+    this.housesSent.clear();
+    this.changesRead = 0;
+    this.pathSent = 0;
+    this.known = [];
+    this.inFrame = [];
     this.aloftKnown.clear();
     this.aloftSent = -1;
     this.settledSent = 0;
@@ -286,38 +340,38 @@ export class SimHost {
   frame(): FrameMsg {
     const sim = this.sim;
     const { prev, curr, alpha } = this.last;
-    const B = sim.world.buildings;
-    const n = B.length;
-    // Houses.
-    const changed: [number, Building][] = [];
-    const peak = new Float64Array(n);
-    const edge = new Float64Array(n);
-    const deficit = new Float64Array(n);
-    for (let i = 0; i < n; i++) {
-      const b = B[i]!;
-      peak[i] = b.peakMph;
-      edge[i] = b.closestEdge;
-      deficit[i] = b.deficitIn;
-      const g = buildingSig(b);
-      if (g !== this.sigs[i]) {
-        this.sigs[i] = g;
-        changed.push([i, buildingMsg(b)]);
+    const { world } = sim;
+    // Buildings that changed.
+    const nHouses = world.buildings.length;
+    const buildings: FrameMsg["buildings"] = [];
+    const blocks: FrameMsg["blocks"] = [];
+    for (const i of world.changes.since(this.changesRead)) {
+      if (i >= nHouses) {
+        const b = world.blocks[i - nHouses]!;
+        if (b.rev === this.blockRevs[i - nHouses]) continue;
+        this.blockRevs[i - nHouses] = b.rev;
+        blocks.push([i - nHouses, blockState(b)]);
+        continue;
       }
+      const b = world.buildings[i]!;
+      const g = buildingSig(b);
+      if (g === this.sigs[i]) continue;
+      this.sigs[i] = g;
+      let sent = this.housesSent.get(i);
+      if (!sent) this.housesSent.set(i, (sent = { parts: new Uint8Array(countParts(b)) }));
+      buildings.push([i, houseMsg(b, sent)]);
     }
-    const K = sim.world.blocks;
-    const blocks: FrameMsg["blocks"] = { changed: [], peak: Float64Array.from(K, (b) => b.peakMph), edge: Float64Array.from(K, (b) => b.closestEdge) };
-    K.forEach((b, i) => {
-      if (b.rev === this.blockRevs[i]) return;
-      this.blockRevs[i] = b.rev;
-      blocks.changed.push([i, blockState(b)]);
-    });
+    this.changesRead = world.changes.end;
+    const path = world.path.since(this.pathSent);
+    this.pathSent = world.path.length;
     // Pieces in the pool.
     const P = sim.debris.pieces;
     const ids = new Int32Array(P.length);
     const dyn = new Float64Array(P.length * 7);
     const flags = new Uint8Array(P.length);
     const added: PieceStatic[] = [];
-    const seen = new Map<number, Piece["def"]>();
+    const now = ++this.frameN;
+    const { known, inFrame } = this;
     for (let k = 0; k < P.length; k++) {
       const p = P[k]!;
       ids[k] = p.id;
@@ -330,10 +384,13 @@ export class SimHost {
       dyn[o + 5] = p.q[2];
       dyn[o + 6] = p.q[3];
       flags[k] = flagsOf(p);
-      if (this.known.get(p.id) !== p.def) added.push(staticOf(p));
-      seen.set(p.id, p.def);
+      // (The mirror drops a piece that isn't in a frame.)
+      if (inFrame[p.id] !== now - 1 || known[p.id] !== p.def) {
+        known[p.id] = p.def;
+        added.push(staticOf(p));
+      }
+      inFrame[p.id] = now;
     }
-    this.known = seen;
     const D = sim.debris;
     // The aloft pool, when it has stepped (every 0.1 s).
     let aloft: FrameMsg["aloft"];
@@ -441,11 +498,13 @@ export class SimHost {
         mass: { spawned: D.massSpawned, lofted: D.massLofted, skipped: D.massSkipped, swept: D.massSwept, leftMap: D.massLeftMap, aloft: D.massAloft, returned: D.massReturned, offMapAloft: D.massOffMapAloft, untracked: D.massUntracked, light: D.massLight, lightSpawned: D.massLightSpawned, lightLofted: D.massLightLofted, lightRested: D.massLightRested, lightOffMap: D.massLightOffMap, lightUntracked: D.massLightUntracked },
         cap: D.cap,
       },
-      buildings: { changed, peak, edge, deficit },
+      buildings,
       blocks,
-      trees: sim.world.trees?.drain() ?? null,
-      poles: sim.world.poles?.drain() ?? null,
-      vehicles: sim.world.vehicles?.drain() ?? null,
+      peaks: world.drainPeaks(),
+      path,
+      trees: world.trees?.drain() ?? null,
+      poles: world.poles?.drain() ?? null,
+      vehicles: world.vehicles?.drain() ?? null,
       pieces: { ids, dyn, flags, added },
       ...(aloft ? { aloft } : {}),
       settled: { dropped: D.settledDropped, added: sAdded, version: D.settledVersion, ...(hidden ? { hidden } : {}) },
@@ -468,7 +527,7 @@ export class SimHost {
 /** The buffers a frame message can hand over instead of copying. */
 export function transferables(m: FromHost): Transferable[] {
   if (m.type !== "frame") return [];
-  const out: ArrayBuffer[] = [m.buildings.peak.buffer, m.buildings.edge.buffer, m.buildings.deficit.buffer, m.blocks.peak.buffer, m.blocks.edge.buffer, m.pieces.ids.buffer, m.pieces.dyn.buffer, m.pieces.flags.buffer] as ArrayBuffer[];
+  const out: ArrayBuffer[] = [m.peaks.idx.buffer, m.peaks.mph.buffer, m.path.buffer, m.pieces.ids.buffer, m.pieces.dyn.buffer, m.pieces.flags.buffer] as ArrayBuffer[];
   if (m.settled.hidden) out.push(m.settled.hidden.buffer as ArrayBuffer);
   if (m.aloft) out.push(m.aloft.ids.buffer as ArrayBuffer, m.aloft.pos.buffer as ArrayBuffer, m.aloft.water.buffer as ArrayBuffer);
   for (const t of [m.trees, m.poles, m.vehicles]) if (t) out.push(t.idx.buffer as ArrayBuffer, t.data.buffer as ArrayBuffer);
@@ -573,21 +632,12 @@ export class SimMirror implements AppSim {
     this.sent = this.sent.filter((c) => c.seq > m.seq);
     this.host = m.state;
     if (m.cover !== undefined) this.cover = m.cover;
-    const B = this.townWorld.buildings;
-    // Houses.
-    for (const [i, b] of m.buildings.changed) Object.assign(B[i]!, b);
-    for (let i = 0; i < B.length; i++) {
-      const b = B[i]!;
-      b.peakMph = m.buildings.peak[i]!;
-      b.closestEdge = m.buildings.edge[i]!;
-      b.deficitIn = m.buildings.deficit[i]!;
-    }
-    const K = this.townWorld.blocks;
-    for (const [i, b] of m.blocks.changed) Object.assign(K[i]!, b);
-    K.forEach((b, i) => {
-      b.peakMph = m.blocks.peak[i]!;
-      b.closestEdge = m.blocks.edge[i]!;
-    });
+    const { buildings: B, blocks: K, path } = this.townWorld;
+    for (const [i, h] of m.buildings) applyHouse(B[i]!, h);
+    for (const [i, b] of m.blocks) Object.assign(K[i]!, b);
+    const { idx, mph } = m.peaks;
+    for (let k = 0; k < idx.length; k++) (B[idx[k]!] ?? K[idx[k]! - B.length]!).peakMph = mph[k]!;
+    path.receive(m.path);
     // Pieces, in the pool's order.
     for (const s of m.pieces.added) {
       const had = this.byId.get(s.id);
@@ -596,10 +646,10 @@ export class SimMirror implements AppSim {
     }
     const { ids, dyn, flags } = m.pieces;
     this.pool.length = ids.length;
-    const live = new Set<number>();
     for (let k = 0; k < ids.length; k++) {
-      const p = this.byId.get(ids[k]!)!;
-      live.add(p.id);
+      // (Nearly every piece is where it was in the pool.)
+      const at = this.pool[k];
+      const p = at?.id === ids[k] ? at! : this.byId.get(ids[k]!)!;
       const o = k * 7;
       p.pos.x = dyn[o]!;
       p.pos.y = dyn[o + 1]!;
@@ -611,7 +661,10 @@ export class SimMirror implements AppSim {
       setFlags(p, flags[k]!);
       this.pool[k] = p;
     }
-    if (this.byId.size !== live.size) for (const id of [...this.byId.keys()]) if (!live.has(id)) this.byId.delete(id);
+    if (this.byId.size !== ids.length) {
+      const live = new Set(ids);
+      for (const id of [...this.byId.keys()]) if (!live.has(id)) this.byId.delete(id);
+    }
     // The aloft pool, as of its last step.
     if (m.aloft) {
       for (const s of m.aloft.added) {
@@ -807,7 +860,7 @@ export class SimMirror implements AppSim {
   get time(): number {
     return this.frameNow!.curr.time;
   }
-  get world(): Pick<World, "buildings" | "buildingAt" | "near" | "trees" | "blocks" | "blockAt" | "poles" | "vehicles"> {
+  get world(): Sim["world"] {
     return this.townWorld;
   }
   get detail(): DetailView {

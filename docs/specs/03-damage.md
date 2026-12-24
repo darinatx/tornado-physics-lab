@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.16) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.17) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -280,8 +280,8 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
   from random directions, with pressure changes and with each part class's capacities scaled at
   random so that every class is sometimes the weakest; half the houses start with the damage an
   earlier gust from another direction left (roof bays down, panels unbraced).
-- **DMG-14**: Every house records its closest approach to the core edge: the minimum over
-  physics steps with an active tornado of (distance from the house center to the axis − R_max)
+- **DMG-14**: Every house has its closest approach to the core edge: the minimum over
+  damage steps with an active tornado of (distance from the house center to the axis − R_max)
   at that step, in m (negative inside the core; +∞ before any); damaged, destroyed and
   detail-zone houses included.
 
@@ -324,6 +324,8 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
 
 ## Changelog
 
+- v2.17 (2026-12-24, Phase 14 slice C): the closest approach (DMG-14) is worked out from the storm's path when someone looks at it (Spec 08
+  v1.25), with the same value; the criterion says damage steps, as it always was. Approved.
 - v2.16 (2026-12-22, Phase 13, BL-032): the shift off the foundation takes 1.5 s instead of one step
   (Spec 04 v3.9, DEB-35). Approved.
 - v2.15 (2026-12-22, Phase 13 slice B): two-story homes stand on this model, with a second ring of panels

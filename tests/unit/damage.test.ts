@@ -268,13 +268,13 @@ describe("Spec 03 — damage (component houses)", () => {
     const world = createWorld(7);
     const all = world.buildings;
     expect(all.length).toBeGreaterThan(10);
-    for (const b of all) expect(b.closestEdge).toBe(Infinity);
+    for (const b of all) expect(world.closestEdge(b)).toBe(Infinity);
     // A destroyed house still records it.
     const gone = all[0]!;
     world.setDod(gone, 10);
     // Calm: nothing recorded.
     world.update(1 / 30, baseState({ vMax: 0, center: { x: gone.x, z: gone.z } }), "open", 0);
-    expect(gone.closestEdge).toBe(Infinity);
+    expect(world.closestEdge(gone)).toBe(Infinity);
     // The tornado moves and changes size; the record is the minimum of (distance − R_max) at each step.
     const steps = [
       { center: { x: -3000, z: 0 }, rMax: 100 },
@@ -285,9 +285,11 @@ describe("Spec 03 — damage (component houses)", () => {
     steps.forEach((st, k) => {
       world.update(1 / 30, baseState({ vMax: 1, ...st }), "open", k);
       all.forEach((b, i) => (expected[i] = Math.min(expected[i]!, Math.hypot(b.x - st.center.x, b.z - st.center.z) - st.rMax)));
+      // (Worked out from the storm's path when asked for: some after every step, the rest at the end.)
+      for (let i = k; i < all.length; i += 5) expect(world.closestEdge(all[i]!)).toBe(expected[i]);
     });
-    all.forEach((b, i) => expect(b.closestEdge).toBeCloseTo(expected[i]!, 9));
-    expect(all.some((b) => b.closestEdge < 0)).toBe(true); // some were inside the core
+    all.forEach((b, i) => expect(world.closestEdge(b)).toBe(expected[i]));
+    expect(all.some((b) => world.closestEdge(b) < 0)).toBe(true); // some were inside the core
   });
 
   test("DMG-17: the calm screen by part class changes nothing: houses evaluated with it and in full end the same", () => {

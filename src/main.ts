@@ -269,7 +269,7 @@ const probe = createProbeUI(app, view, (x, z) => sim.world.buildingAt(x, z), (p)
     // Recorded in the sim's worker (Spec 08 v1.11), from the track's start as before.
     recorders.set(b, sim.record(sim.world.buildings.indexOf(b), "custom", SIM_DEFAULTS.seed));
   },
-}, undefined, (x, z) => sim.world.blockAt(x, z), () => sim.world);
+}, undefined, (x, z) => sim.world.blockAt(x, z), () => sim.world, (b) => sim.world.closestEdge(b));
 
 /** Seconds to wait after dissipation before repeating. */
 const REPEAT_DELAY = 3;

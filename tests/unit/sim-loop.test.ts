@@ -4,9 +4,11 @@ import { createSim, type Sim } from "../../src/sim/loop";
 import { createRng } from "../../src/sim/rng";
 import { PRESETS } from "../../src/config/presets";
 import { allFailures } from "../../src/core/damage/building";
-import type { Building } from "../../src/core/damage/types";
+import { applyFailures, countParts, eachPart, newFailures } from "../../src/core/damage/parts";
+import type { Building, FailureRecord, QueuedImpact } from "../../src/core/damage/types";
 import { DebrisField } from "../../src/core/debris/field";
 import type { Piece } from "../../src/core/debris/piece";
+import { ChangeLog } from "../../src/sim/changes";
 import { createLocalBackend } from "../../src/sim/detailBackend";
 import { hostServices } from "../../src/sim/simServices";
 import { SimHost, SimMirror } from "../../src/sim/simMirror";
@@ -243,7 +245,8 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     return { sim, host, mirror, toHost, pump, advances };
   };
   const pieceView = (p: Piece) => ({ id: p.id, kind: p.kind, pos: p.pos, q: [...p.q], resting: p.resting, hidden: !!p.hidden });
-  const TRANSIENT = ["impacts", "minCap", "impactPa", "garageImpactPa", "impactBy"] as const;
+  // (The pressure inside is the sim's alone since v1.25: nothing on the main thread shows it.)
+  const TRANSIENT = ["impacts", "minCap", "impactPa", "garageImpactPa", "impactBy", "deficitIn"] as const;
   const houseView = (b: Building) => {
     const o: Record<string, unknown> = { ...b };
     for (const k of TRANSIENT) delete o[k];
@@ -298,18 +301,26 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     // the inspector lists them, in the mirror and in the host (BL-106).
     const failures: { t: number; mirror: number[]; host: number[] }[] = [];
     const failed = (b: Building) => (b.detailFailures ?? []).reduce((n, g) => n + g.count, 0);
+    // And every building walked, as the frame used to, for what only the changed ones are sent of (v1.25).
+    const behind: string[] = [];
+    const shown = (w: Sim["world"], b: Building) => [b.rev, b.dod, !!b.detail, b.standIn?.rev, b.shift, b.moving, b.breached, b.sidingLost, b.coverLost, b.holes, allFailures(b).length, b.standIn && allFailures(b.standIn).length, b.peakMph, w.closestEdge(b)];
     for (let i = 0; i < 200; i++) {
       mirror.advance(i % 3 === 0 ? 1 / 30 : 1 / 60);
       pump();
       const on = [...sim.detail.houses.keys()];
       failures.push({ t: sim.time, mirror: on.map((h) => failed(mirror.world.buildings[h]!)), host: on.map((h) => failed(sim.world.buildings[h]!)) });
+      if (i % 4 === 0)
+        sim.world.buildings.forEach((b, h) => {
+          const [x, y] = [JSON.stringify(shown(mirror.world, mirror.world.buildings[h]!)), JSON.stringify(shown(sim.world, b))];
+          if (x !== y) behind.push(`${sim.time.toFixed(2)} s, house ${h}: ${x} for ${y}`);
+        });
     }
     const one = makeSim();
     one.setDetailFocus({ x: 0, z: 0 });
     const oneServices = hostServices(one);
     const oneRec = oneServices.record!(house, "custom", 1);
     for (const dt of advances) one.advance(dt);
-    return { ...p, failures, rec, inFlight, next, idle, stalled, one, oneServices, oneRec };
+    return { ...p, failures, behind, rec, inFlight, next, idle, stalled, one, oneServices, oneRec };
   };
   let passed: ReturnType<typeof runPass> | null = null;
   const pass = () => (passed ??= runPass());
@@ -321,11 +332,13 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
   });
 
   test("SIM-11: after the EF4 core passes, the mirror shows what the host's sim holds", { timeout: 120_000 }, async () => {
-    const { sim, mirror, failures } = await pass();
+    const { sim, mirror, failures, behind } = await pass();
     expect(sim.time).toBeGreaterThan(arriveAt + 1);
     // Every connection that failed in the detail zone shows in the same frame, not only at the end.
     expect(failures.filter((f) => f.mirror.join() !== f.host.join())).toEqual([]);
     expect(Math.max(...failures.at(-1)!.host)).toBeGreaterThan(5);
+    // So does every building's damage, peak wind and closest approach, in every frame looked at.
+    expect(behind.slice(0, 5)).toEqual([]);
     const a = sim.snapshot;
     const b = mirror.snapshot;
     for (const k of ["time", "step", "tornado", "phase", "damageHistogram", "destroyed", "damageVersion", "debris", "cloudBase", "lifetime"] as const) expect(b[k]).toEqual(a[k]);
@@ -397,6 +410,83 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     expect(sim.debris.aloft.filter((p) => (p.water ?? 0) > 0).length).toBeGreaterThan(0);
     mirror.debris.aloft.forEach((p, k) => expect(p.water ?? 0).toBe(Math.fround(sim.debris.aloft[k]!.water ?? 0)));
     expect(mirror.snapshot.debris).toEqual(sim.snapshot.debris);
+    sim.dispose();
+  });
+
+  test("SIM-11: every part of a house has its own number, and its failure is sent once (v1.25); a reader of the change log gets each building once, lowest first", () => {
+    const area = { x: 0, z: 20, radius: 60 };
+    const [a, b] = [createSim({ area }).world.buildings, createSim({ area }).world.buildings];
+    a.forEach((h, i) => {
+      const sent = new Uint8Array(countParts(h));
+      const parts: number[] = [];
+      eachPart(h, (_at, _field, n) => parts.push(n));
+      expect(parts.length).toBeGreaterThan(50);
+      expect([...new Set(parts)].sort((x, y) => x - y)).toEqual(parts);
+      // Every other part fails, then the rest: each time only the new ones go, and the copy ends as the house.
+      for (const odd of [0, 1]) {
+        eachPart(h, (at, field, n) => {
+          if (n % 2 === odd) (at as Record<string, unknown>)[field] = { index: n } as FailureRecord;
+        });
+        const now = newFailures(h, sent);
+        expect(now.map(([n]) => n)).toEqual(parts.filter((n) => n % 2 === odd));
+        applyFailures(b[i]!, structuredClone(now));
+        expect(allFailures(b[i]!)).toEqual(allFailures(h));
+      }
+      expect(newFailures(h, sent)).toEqual([]);
+    });
+    const log = new ChangeLog();
+    for (const i of [7, 3, 7]) log.add(i);
+    expect(log.since(0)).toEqual([3, 7]);
+    const at = log.end;
+    expect(log.since(at)).toEqual([]);
+    for (const i of [9, 2, 9]) log.add(i);
+    expect(log.since(at)).toEqual([2, 9]);
+    expect(log.since(0)).toEqual([2, 3, 7, 9]);
+  });
+
+  test("SIM-11: what changes without a new revision number reaches the mirror too: siding torn off by a hit far from the storm, a house the detail zone takes and gives back unhurt; and a new town starts afresh (v1.25)", async () => {
+    await initRapier();
+    // Too weak to hurt anything.
+    const weak = { vPeak: 12, rMax: 80, tUp: 0, tMature: 600, tRope: 0 };
+    const make = () => createSim({ start: { x: -100, z: 0 }, detailHouses: 1 }, 1, weak, (_s, b) => createLocalBackend(b, 1));
+    const { sim, mirror, pump } = pair({ make });
+    const frame = () => {
+      mirror.advance(1 / 30);
+      pump();
+    };
+    const taken = () => mirror.world.buildings.flatMap((b, i) => (b.detail ? [i] : []));
+    for (let i = 0; i < 30; i++) frame();
+    const [i] = taken();
+    expect(i).toBeDefined();
+    expect(mirror.world.buildings[i!]!.standIn).toBeDefined();
+    // A hit on another tears some of its siding off, which fails nothing.
+    const far = (i! + 1) % sim.world.buildings.length;
+    const h = sim.world.buildings[far]!;
+    const was = [h.rev, allFailures(h).length];
+    h.impacts.push({
+      surface: "wall", index: 0, face: h.panels[0]!.face, broke: false, perforated: false, sidingTorn: true, coverTorn: false, force: 0,
+      measure: 100, threshold: 15, missile: { label: "Stud (2×4)", mass: 4.5, speed: 6, measure: "energy" },
+    } as QueuedImpact);
+    for (let k = 0; k < 4; k++) frame();
+    expect(h.sidingLost[0]).toBeGreaterThan(0);
+    expect([h.rev, allFailures(h).length]).toEqual(was);
+    expect(mirror.world.buildings[far]!.sidingLost).toEqual(h.sidingLost);
+    // The storm dies: the detail zone gives its house back as it was.
+    mirror.setParams({ vPeak: 0.5 });
+    for (let k = 0; k < 240 && taken().length; k++) frame();
+    expect(sim.world.buildings[i!]!.detail).toBeFalsy();
+    expect(taken()).toEqual([]);
+    expect(mirror.world.buildings[i!]!.standIn).toBeUndefined();
+    // A new run: nothing of the old one's changes comes over, and its own first ones do.
+    mirror.reset();
+    frame();
+    frame();
+    expect(mirror.world.buildings[far]!.sidingLost).toEqual(sim.world.buildings[far]!.sidingLost);
+    expect(mirror.world.buildings[far]!.sidingLost[0]).toBe(0);
+    const hit = sim.world.buildings[far]!;
+    hit.impacts.push(...h.impacts, { surface: "wall", index: 1, face: hit.panels[1]!.face, broke: false, perforated: false, sidingTorn: true, coverTorn: false, force: 0, measure: 100, threshold: 15, missile: { label: "Stud (2×4)", mass: 4.5, speed: 6, measure: "energy" } } as QueuedImpact);
+    for (let k = 0; k < 4; k++) frame();
+    expect(mirror.world.buildings[far]!.sidingLost[1]).toBeGreaterThan(0);
     sim.dispose();
   });
 

@@ -32,6 +32,7 @@ import type { Paving } from "../core/terrain/paving";
 import { TREES } from "../config/trees";
 import { parkedVehicles, VehicleYard } from "./vehicles";
 import { polesOf, PoleStand } from "./poles";
+import { ChangeLog, StormPath } from "./changes";
 
 export interface World {
   readonly buildings: readonly Building[];
@@ -61,6 +62,17 @@ export interface World {
   readonly vehicles: VehicleYard | null;
   /** Set a detailed house's surveyed DOD (Spec 09 slice B). */
   setDod(b: Building, dod: number): void;
+  /** Which buildings changed (Spec 08 v1.25), by their number: the houses, then the typed buildings. */
+  readonly changes: ChangeLog;
+  /** Something of this building changed that someone may keep a copy of. (`update` and `setDod` say so themselves.) */
+  touch(b: Building | BlockBuilding): void;
+  /** Where the tornado has been, for closest approaches. */
+  readonly path: StormPath;
+  /** A building's closest approach to the core's edge so far: the least over the damage steps of (distance to the axis − R_max)
+   *  (m, negative inside the core, +∞ before any; Spec 03 v2.2, DMG-14). For a typed building the least of its blocks', from their outlines. */
+  closestEdge(b: Building | BlockBuilding): number;
+  /** The buildings whose peak wind has risen since the last call: their numbers and peaks (mph), as arrays to send. */
+  drainPeaks(): { idx: Int32Array; mph: Float64Array };
   update(
     dt: number,
     s: TornadoState,
@@ -138,6 +150,19 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
     destroyed += Number(isDestroyed(di, now)) - Number(isDestroyed(di, before));
   }
   const p = { x: 0, y: 0, z: 0 };
+  const changes = new ChangeLog();
+  const path = new StormPath();
+  const all: readonly (Building | BlockBuilding)[] = [...hood.buildings, ...blocks];
+  const numbers = new Map(all.map((b, i) => [b, i]));
+  /** Buildings whose peak wind rose since the frame last took them, and a flag for each. */
+  const peaks: number[] = [];
+  const peaked = new Uint8Array(all.length);
+  const rose = (i: number) => {
+    if (peaked[i]) return;
+    peaked[i] = 1;
+    peaks.push(i);
+  };
+  const reachOf = (b: Building | BlockBuilding) => ("samples" in b ? Math.hypot(b.width, b.depth) / 2 : 0);
   const winds = new Float64Array(blocks.reduce((m, b) => Math.max(m, b.samples.length), 0));
 
   /** The typed buildings' damage step (Spec 22): as the houses', each with its own wind samples. */
@@ -146,21 +171,24 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
     const active = s.vMax > 0;
     const hz = active ? hotZoneWorld(s.storm) : null;
     let changed = false;
-    for (const b of blocks) {
+    for (let j = 0; j < blocks.length; j++) {
+      const b = blocks[j]!;
       const reach = Math.hypot(b.width, b.depth) / 2;
       const r = Math.max(0, Math.hypot(b.x - s.center.x, b.z - s.center.z) - reach);
-      if (active && r - s.rMax < b.closestEdge) b.closestEdge = r - s.rMax;
       const hot = hz !== null && Math.hypot(b.x - hz.x, b.z - hz.z) <= hz.r + reach;
       if ((!active || (r > range && !hot)) && !b.impacts.length && b.deficitIn.every((d) => d < 1)) continue;
       // A building of several blocks has one rating and counts once (Spec 22 v1.7).
       const lead = b.members?.[0] ?? b;
       const before = lead.dod;
+      const peak = b.peakMph;
       sampleWinds(b, s, terrain, winds);
       if (updateBlockBuilding(b, winds, pressureAt(b.x, b.z, s), dt, time, onFail ? (rec) => onFail(b, rec) : undefined)) {
         changed = true;
         if (b.members) rateBuilding(b.members);
+        for (const m of b.members ?? [b]) changes.add(numbers.get(m)!);
         if (lead.dod !== before) recount(lead.di, before, lead.dod);
       }
+      if (b.peakMph !== peak) rose(hood.buildings.length + j);
     }
     return changed;
   }
@@ -197,6 +225,23 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
       b.dod = dod;
       b.rev++;
       version++;
+      this.touch(b);
+    },
+    changes,
+    touch(b) {
+      const i = numbers.get(b);
+      if (i !== undefined) changes.add(i);
+    },
+    path,
+    closestEdge(b) {
+      return Math.min(...(("samples" in b && b.members) || [b]).map((m) => path.edge(m, reachOf(m))));
+    },
+    drainPeaks() {
+      const idx = Int32Array.from(peaks);
+      const mph = Float64Array.from(peaks, (i) => all[i]!.peakMph);
+      for (const i of peaks) peaked[i] = 0;
+      peaks.length = 0;
+      return { idx, mph };
     },
     update(dt, s, terrain, time, onFail, onBlockFail) {
       const range = DAMAGE_RANGE_RMAX * s.rMax;
@@ -205,10 +250,11 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
       const hz = active ? hotZoneWorld(s.storm) : null;
       const hr2 = hz ? hz.r * hz.r : 0;
       let changed = false;
-      for (const b of hood.buildings) {
+      if (active) path.add(s.center.x, s.center.z, s.rMax);
+      const { buildings } = hood;
+      for (let i = 0; i < buildings.length; i++) {
+        const b = buildings[i]!;
         const r = Math.hypot(b.x - s.center.x, b.z - s.center.z);
-        // Closest approach to the core edge, for the inspector (DMG-14).
-        if (active && r - s.rMax < b.closestEdge) b.closestEdge = r - s.rMax;
         if (b.dod >= 10 && !b.detail) continue;
         if (b.detail) {
           // The detail engine owns its damage; the inspector still shows its peak wind.
@@ -217,7 +263,11 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
             p.y = b.roofHeight;
             p.z = b.z;
             const w = windAt(p, s, terrain);
-            b.peakMph = Math.max(b.peakMph, Math.hypot(w.x, w.y, w.z) / MS_PER_MPH);
+            const mph = Math.hypot(w.x, w.y, w.z) / MS_PER_MPH;
+            if (mph > b.peakMph) {
+              b.peakMph = mph;
+              rose(i);
+            }
           }
           continue;
         }
@@ -229,11 +279,16 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
         p.y = b.roofHeight;
         p.z = b.z;
         const before = b.dod;
+        const peak = b.peakMph;
+        // (A hit can take siding or shingles off without anything failing.)
+        const hit = b.impacts.length > 0;
         const cb = onFail ? (rec: FailureRecord) => onFail(b, rec) : undefined;
         if (updateBuilding(b, windAt(p, s, terrain), pressureAt(b.x, b.z, s), dt, time, cb)) {
           changed = true;
           if (b.dod !== before) recount(2, before, b.dod);
-        }
+          changes.add(i);
+        } else if (hit) changes.add(i);
+        if (b.peakMph !== peak) rose(i);
       }
       if (blocks.length && updateBlocks(dt, s, terrain, time, onBlockFail)) changed = true;
       if (changed) version++;
