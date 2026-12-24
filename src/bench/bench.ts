@@ -1,61 +1,53 @@
 /**
- * Benchmark (Spec 18): two seeded scenes, ms per physics step by section, compared with a saved
+ * Benchmark (Spec 18): three seeded scenes, ms per physics step by section, compared with a saved
  * baseline. Physics only; engines in-process.
  */
 import { cpus } from "node:os";
-import { PRESETS } from "../config/presets";
+import { MessageChannel, receiveMessageOnPort } from "node:worker_threads";
 import { SIM_DEFAULTS } from "../config/sim";
 import { createLocalBackend } from "../sim/detailBackend";
 import { createSim } from "../sim/loop";
-import { defaultParams, newStepTiming } from "../sim/types";
-import type { StepTiming, TornadoParams } from "../sim/types";
+import type { Sim } from "../sim/loop";
+import { SimHost, transferables } from "../sim/simMirror";
+import { hostServices } from "../sim/simServices";
+import { newStepTiming } from "../sim/types";
+import type { SimTaps, StepTiming } from "../sim/types";
+import { BENCH_ENGINES, BENCH_FOCUS, BENCH_MEASURE_S, BENCH_SCENES, BENCH_WARMUP_S, sceneStart } from "./scenes";
+import type { BenchScene } from "./scenes";
+
+export * from "./scenes";
 
 /** Errors from shutting a scene's sim down (BL-013), reported, not fatal. */
 export const disposeErrors: string[] = [];
 
-export interface BenchScene {
-  readonly id: string;
-  readonly label: string;
-  readonly seed: number;
-  readonly params: Partial<TornadoParams>;
-  /** Detail zone at the focus (in-process, one engine), or none. */
-  readonly detail: boolean;
-}
-
-/** Core reaches the focus (the town centre) at this sim time (s). */
-export const BENCH_ARRIVE_S = 25;
-export const BENCH_WARMUP_S = 15;
-export const BENCH_MEASURE_S = 20;
-export const BENCH_FOCUS = { x: 0, z: 0 } as const;
 /** Flag thresholds (CLAUDE.md rule 9; noise floor). */
 export const BENCH_FLAG = { fraction: 0.1, ms: 0.05 } as const;
 
-const mature = { tUp: 0, tMature: 600, tRope: 0 };
-
-export const BENCH_SCENES: readonly BenchScene[] = [
-  { id: "ef4-town", label: "EF4 town pass", seed: 1, params: { ...PRESETS.find((p) => p.id === "ef4-wedge")!.params, ...mature }, detail: false },
-  { id: "detail-core", label: "12-house detail-zone core passage", seed: 1, params: { ...mature }, detail: true },
-];
-
 export const SECTIONS = ["damage", "debris", "heavy", "detail", "other"] as const;
 export type Section = (typeof SECTIONS)[number];
+
+/** Beside the sections and outside their sum, ms per physics step (v1.13): the work by the thread that does it in the app. */
+export interface Beside {
+  /** Of `heavy` and `detail`, what the sim's own thread does: looking for changes, making up a step, applying results. */
+  handover: number;
+  /** Of `heavy`, the engine's own time (the rest is handover). */
+  heavyEngine: number;
+  /** The storm recorder, and packing and sending the app's frame. */
+  app: number;
+  /** The slowest of the detail engines, step by step. */
+  slowest: number;
+}
+export const BESIDE = ["handover", "heavyEngine", "app", "slowest"] as const satisfies readonly (keyof Beside)[];
 
 export interface SceneResult {
   id: string;
   steps: number;
   /** ms per physics step. */
   ms: Record<Section | "total", number>;
-  counts: { flying: number; resting: number; heavy: number; damaged: number; detailed: number };
+  /** (Missing in results from before v1.13.) */
+  beside?: Beside;
+  counts: { flying: number; resting: number; heavy: number; damaged: number; detailed: number; typed: number; vehicles: number; poles: number; engines: number };
   fingerprint: string;
-}
-
-/** Where the tornado starts so its core reaches the focus at BENCH_ARRIVE_S. */
-export function sceneStart(scene: BenchScene): { x: number; z: number } {
-  const p = { ...defaultParams(), ...scene.params };
-  const a = (p.heading * Math.PI) / 180;
-  const d = { x: Math.cos(a), z: -Math.sin(a) };
-  const back = p.translationSpeed * BENCH_ARRIVE_S;
-  return { x: BENCH_FOCUS.x - d.x * back, z: BENCH_FOCUS.z - d.z * back };
 }
 
 /** FNV-1a over a string: a short, stable fingerprint. */
@@ -68,30 +60,85 @@ function hash(s: string): string {
   return h.toString(16).padStart(8, "0");
 }
 
-export function runScene(scene: BenchScene, o: { warmupS?: number; measureS?: number; timing?: boolean; multiVortex?: boolean; lofting?: boolean } = {}): SceneResult {
+/** What the app's sim worker runs beside the steps (Spec 08 v1.11): the storm recorder, and the frame packed and sent. */
+function appHost(sim: Sim, timing: StepTiming): { advance(dt: number): void; ms: number } {
+  const { observe } = sim;
+  // The recorder works inside the steps: its time is set aside, so that the sections stay the physics alone.
+  sim.observe = (taps) => {
+    const timed = Object.fromEntries(
+      Object.entries(taps).map(([k, f]) => [
+        k,
+        (...a: unknown[]) => {
+          const t0 = performance.now();
+          (f as (...a: unknown[]) => void)(...a);
+          timing.aside += performance.now() - t0;
+        },
+      ]),
+    );
+    return observe.call(sim, timed as SimTaps);
+  };
+  const host = new SimHost(sim, hostServices(sim));
+  const { port1, port2 } = new MessageChannel();
+  const out = {
+    ms: 0,
+    advance(dt: number) {
+      const steps = timing.total;
+      const t0 = performance.now();
+      const frame = host.handle({ type: "advance", dt })!;
+      port1.postMessage(frame, transferables(frame) as ArrayBuffer[]);
+      out.ms += performance.now() - t0 - (timing.total - steps);
+      // (Reading it is the main thread's work.)
+      receiveMessageOnPort(port2);
+    },
+  };
+  return out;
+}
+
+export interface RunOptions {
+  warmupS?: number;
+  measureS?: number;
+  timing?: boolean;
+  multiVortex?: boolean;
+  lofting?: boolean;
+  /** Detail engines (default BENCH_ENGINES). */
+  engines?: number;
+  /** Run the app's work beside the steps too (default: with the timing hook). */
+  app?: boolean;
+}
+
+export function runScene(scene: BenchScene, o: RunOptions = {}): SceneResult {
   const warm = o.warmupS ?? BENCH_WARMUP_S;
   const meas = o.measureS ?? BENCH_MEASURE_S;
+  const engines = scene.detail ? (o.engines ?? BENCH_ENGINES) : 0;
   const timing = newStepTiming();
   const sim = createSim(
     // Spec 18 v1.5: the storm's ground winds on (Spec 11 v2.0), straight tracks kept
-    { start: sceneStart(scene), stormWinds: true, multiVortex: o.multiVortex ?? true, lofting: o.lofting ?? true, ...(o.timing === false ? {} : { timing }) },
+    { town: scene.town, start: sceneStart(scene), stormWinds: true, multiVortex: o.multiVortex ?? true, lofting: o.lofting ?? true, ...(o.timing === false ? {} : { timing }) },
     scene.seed,
     scene.params,
-    scene.detail ? (_s, b) => createLocalBackend(b, 1) : undefined,
+    engines ? (_s, b) => createLocalBackend(b, engines) : undefined,
   );
+  const app = o.timing !== false && o.app !== false ? appHost(sim, timing) : null;
   if (scene.detail) sim.setDetailFocus(BENCH_FOCUS);
   const chunk = 1 / 60;
   const advanceTo = (t: number) => {
-    while (sim.time < t - 1e-9) sim.advance(Math.min(chunk, t - sim.time));
+    while (sim.time < t - 1e-9) (app ?? sim).advance(Math.min(chunk, t - sim.time));
   };
   advanceTo(warm);
   const before: StepTiming = { ...timing };
+  const appBefore = app?.ms ?? 0;
   advanceTo(warm + meas);
   const steps = timing.steps - before.steps;
   const per = (k: keyof StepTiming) => (steps > 0 ? (timing[k] - before[k]) / steps : 0);
   const sec = { damage: per("damage"), debris: per("debris"), heavy: per("heavy"), detail: per("detail") };
   const total = per("total");
   const other = Math.max(0, total - sec.damage - sec.debris - sec.heavy - sec.detail);
+  const beside: Beside = {
+    handover: Math.max(0, sec.heavy + sec.detail - per("heavyEngine") - per("detailEngine")),
+    heavyEngine: per("heavyEngine"),
+    app: app && steps > 0 ? (app.ms - appBefore) / steps : 0,
+    slowest: per("slowest"),
+  };
   const pieces = sim.debris.pieces;
   const flying = pieces.filter((p) => !p.resting).length;
   const heavyN = pieces.filter((p) => p.rigid).length;
@@ -107,7 +154,18 @@ export function runScene(scene: BenchScene, o: { warmupS?: number; measureS?: nu
     id: scene.id,
     steps: o.timing === false ? Math.round(meas / SIM_DEFAULTS.dt) : steps,
     ms: { total: total, ...sec, other },
-    counts: { flying, resting: pieces.length - flying, heavy: heavyN, damaged: sim.world.buildings.filter((b) => b.dod > 0).length, detailed: sim.detail.houses.size },
+    beside,
+    counts: {
+      flying,
+      resting: pieces.length - flying,
+      heavy: heavyN,
+      damaged: sim.world.buildings.filter((b) => b.dod > 0).length,
+      detailed: sim.detail.houses.size,
+      typed: sim.world.blocks.length,
+      vehicles: sim.world.vehicles?.specs.length ?? 0,
+      poles: sim.world.poles?.specs.length ?? 0,
+      engines,
+    },
     fingerprint,
   };
   try {
@@ -133,11 +191,12 @@ export interface BenchReport {
  *  runs must have the same physics (fingerprint). */
 export function minOfRuns(runs: readonly SceneResult[]): SceneResult {
   if (!runs.length) throw new Error("no runs");
-  const best: SceneResult = { ...runs[0]!, ms: { ...runs[0]!.ms } };
+  const best: SceneResult = { ...runs[0]!, ms: { ...runs[0]!.ms }, ...(runs[0]!.beside ? { beside: { ...runs[0]!.beside } } : {}) };
   for (const res of runs.slice(1)) {
     if (res.id !== best.id) throw new Error(`runs of different scenes: ${best.id}, ${res.id}`);
     if (res.fingerprint !== best.fingerprint) throw new Error(`${best.id}: runs differ (not deterministic)`);
     for (const k of ["total", ...SECTIONS] as const) best.ms[k] = Math.min(best.ms[k], res.ms[k]);
+    if (best.beside && res.beside) for (const k of BESIDE) best.beside[k] = Math.min(best.beside[k], res.beside[k]);
   }
   return best;
 }
@@ -162,19 +221,19 @@ export function runBench(o: { runs?: number; scenes?: readonly string[]; commit?
  * Per-step budgets (ms per 1/120 s physics step, Spec 18 v1.3), on the reference machine (the
  * baseline's, an Apple M5). Spec 00's mid-range laptop is taken as half its speed, so these are
  * half of what that laptop may spend. Budgets are grouped by the thread the work runs on in the
- * app (Spec 08 v1.11): the sim worker (town damage and debris, the loop), the heavy-debris worker
- * and the detail-zone workers. The main thread only draws and applies the sim's frames
- * (measured in the browser, not here).
+ * app (Spec 08 v1.11): the sim worker (town damage and debris, the loop, handing over to the
+ * engines, the app's recorder and frame), the heavy-debris worker and the detail-zone workers.
+ * The main thread only draws and applies the sim's frames (measured in the browser, not here).
+ * `before`: the sections each group counted up to v1.12, shown beside it until Phase 14 is closed.
  */
 export const BENCH_BUDGET = {
   /** Sim worker: real time on the mid-range laptop with half of each step spare → 4 ms here. */
-  sim: { sections: ["damage", "debris", "other"] as const, ms: 4 },
+  sim: { of: (s: SceneResult, b: Beside) => s.ms.damage + s.ms.debris + s.ms.other + b.handover + b.app, before: ["damage", "debris", "other"], ms: 4 },
   /** Heavy-debris worker: the same → 4 ms per step here. */
-  heavy: { sections: ["heavy"] as const, ms: 4 },
-  /** Detail zone (all its houses, one engine in the bench): real time on the mid-range laptop's
-   *  workers → 4 ms per step here (the app spreads it over its workers). */
-  detail: { sections: ["detail"] as const, ms: 4 },
-} as const;
+  heavy: { of: (_: SceneResult, b: Beside) => b.heavyEngine, before: ["heavy"], ms: 4 },
+  /** Detail zone: its engines run side by side and the sim waits for the slowest → 4 ms per step here. */
+  detail: { of: (_: SceneResult, b: Beside) => b.slowest, before: ["detail"], ms: 4 },
+} as const satisfies Record<string, { of: (s: SceneResult, b: Beside) => number; before: readonly Section[]; ms: number }>;
 export type BudgetGroup = keyof typeof BENCH_BUDGET;
 
 export interface BudgetUse {
@@ -185,13 +244,14 @@ export interface BudgetUse {
   over: boolean;
 }
 
-/** Each scene's spend per budget group, and whether it's over. */
-export function budgetUse(r: BenchReport): BudgetUse[] {
+/** Each scene's spend per budget group, and whether it's over. `before`: counted as up to v1.12 (all that a result from then has). */
+export function budgetUse(r: BenchReport, way: "now" | "before" = "now"): BudgetUse[] {
   const out: BudgetUse[] = [];
   for (const s of r.scenes)
     for (const g of Object.keys(BENCH_BUDGET) as BudgetGroup[]) {
       const b = BENCH_BUDGET[g];
-      const ms = b.sections.reduce((a, k) => a + s.ms[k], 0);
+      if (way === "now" && !s.beside) continue;
+      const ms = way === "now" ? b.of(s, s.beside!) : b.before.reduce((a, k) => a + s.ms[k], 0);
       if (g === "detail" && ms === 0) continue;
       out.push({ scene: s.id, group: g, ms, budget: b.ms, over: ms > b.ms });
     }
@@ -205,7 +265,7 @@ export function machine(): BenchReport["machine"] {
 
 export interface Change {
   scene: string;
-  section: Section | "total";
+  section: Section | "total" | keyof Beside;
   base: number;
   now: number;
   deltaMs: number;
@@ -234,11 +294,13 @@ export function compareReports(base: BenchReport, now: BenchReport): Comparison 
       continue;
     }
     if (b.fingerprint !== s.fingerprint) physicsChanged.push(s.id);
-    for (const k of ["total", ...SECTIONS] as const) {
-      const deltaMs = s.ms[k] - b.ms[k];
-      const change = b.ms[k] > 0 ? deltaMs / b.ms[k] : deltaMs > 0 ? Infinity : 0;
-      changes.push({ scene: s.id, section: k, base: b.ms[k], now: s.ms[k], deltaMs, change, flagged: change > BENCH_FLAG.fraction && deltaMs > BENCH_FLAG.ms });
-    }
+    const add = (section: Change["section"], was: number, is: number) => {
+      const deltaMs = is - was;
+      const change = was > 0 ? deltaMs / was : deltaMs > 0 ? Infinity : 0;
+      changes.push({ scene: s.id, section, base: was, now: is, deltaMs, change, flagged: change > BENCH_FLAG.fraction && deltaMs > BENCH_FLAG.ms });
+    };
+    for (const k of ["total", ...SECTIONS] as const) add(k, b.ms[k], s.ms[k]);
+    if (b.beside && s.beside) for (const k of BESIDE) add(k, b.beside[k], s.beside[k]);
   }
   const machineChanged = base.machine.cpu !== now.machine.cpu || base.machine.cores !== now.machine.cores;
   return { changes, flagged: changes.filter((c) => c.flagged), physicsChanged, missing, machineChanged };
@@ -247,19 +309,28 @@ export function compareReports(base: BenchReport, now: BenchReport): Comparison 
 /** A plain-text table of a report, with the comparison when given. */
 export function formatReport(r: BenchReport, cmp?: Comparison): string {
   const lines: string[] = [];
-  const f = (v: number) => v.toFixed(2).padStart(7);
+  /** One row per version, one column per figure. */
+  const table = <K extends Change["section"]>(id: string, cols: readonly K[], now: (k: K) => number, width: number) => {
+    const row = (name: string, cell: (k: K) => string) => lines.push(`  ${name.padEnd(10)} ${cols.map((k) => cell(k).padStart(width)).join(" ")}`);
+    const ch = (k: K) => cmp?.changes.find((c) => c.scene === id && c.section === k);
+    row("ms/step", (k) => k);
+    row("now", (k) => now(k).toFixed(2));
+    if (!cmp) return;
+    row("baseline", (k) => ch(k)?.base.toFixed(2) ?? "–");
+    row("change", (k) => {
+      const c = ch(k);
+      return c ? `${c.change >= 0 ? "+" : ""}${Number.isFinite(c.change) ? (c.change * 100).toFixed(0) : "∞"}%${c.flagged ? "!" : ""}` : "–";
+    });
+  };
   for (const s of r.scenes) {
     const scene = BENCH_SCENES.find((x) => x.id === s.id);
     lines.push(`${s.id} — ${scene?.label ?? ""} (${s.steps} steps, fingerprint ${s.fingerprint})`);
-    lines.push(`  ms/step    ${["total", ...SECTIONS].map((k) => k.padStart(7)).join(" ")}`);
-    lines.push(`  now        ${(["total", ...SECTIONS] as const).map((k) => f(s.ms[k])).join(" ")}`);
-    if (cmp) {
-      const ch = (k: Section | "total") => cmp.changes.find((c) => c.scene === s.id && c.section === k);
-      lines.push(`  baseline   ${(["total", ...SECTIONS] as const).map((k) => { const c = ch(k); return c ? f(c.base) : "      –"; }).join(" ")}`);
-      lines.push(`  change     ${(["total", ...SECTIONS] as const).map((k) => { const c = ch(k); return c ? `${c.change >= 0 ? "+" : ""}${Number.isFinite(c.change) ? (c.change * 100).toFixed(0) : "∞"}%${c.flagged ? "!" : ""}`.padStart(7) : "      –"; }).join(" ")}`);
+    table(s.id, ["total", ...SECTIONS] as const, (k) => s.ms[k], 7);
+    if (s.beside) table(s.id, BESIDE, (k) => s.beside![k], 11);
+    for (const [name, way] of [["budget", "now"], ["as before", "before"]] as const) {
+      const use = budgetUse({ ...r, scenes: [s] }, way);
+      if (use.length) lines.push(`  ${name.padEnd(10)} ${use.map((u) => `${u.group} ${u.ms.toFixed(2)}/${u.budget} ms${u.over ? ` (${(u.ms / u.budget).toFixed(1)}× over)` : ""}`).join(", ")}`);
     }
-    const use = budgetUse({ ...r, scenes: [s] });
-    lines.push(`  budget     ${use.map((u) => `${u.group} ${u.ms.toFixed(2)}/${u.budget} ms${u.over ? ` (${(u.ms / u.budget).toFixed(1)}× over)` : ""}`).join(", ")}`);
     const c = s.counts;
     lines.push(`  end state: ${c.flying} flying, ${c.resting} resting, ${c.heavy} heavy bodies, ${c.damaged} houses damaged, ${c.detailed} detailed`);
   }

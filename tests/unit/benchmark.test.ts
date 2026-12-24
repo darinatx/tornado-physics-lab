@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { SIM_DEFAULTS } from "../../src/config/sim";
-import { BENCH_BUDGET, BENCH_FLAG, BENCH_SCENES, budgetUse, compareReports, machine, minOfRuns, runScene, SECTIONS } from "../../src/bench/bench";
+import { BENCH_BUDGET, BENCH_FLAG, BENCH_SCENES, budgetUse, compareReports, formatReport, machine, minOfRuns, runScene, sceneStart, SECTIONS } from "../../src/bench/bench";
 import type { BenchReport, BenchScene, SceneResult } from "../../src/bench/bench";
 import { DEBRIS } from "../../src/config/debris";
 import { HeavyEngine } from "../../src/sim/heavyEngine";
@@ -23,10 +23,10 @@ const timed = new Map<string, SceneResult>();
 const timedRun = (s: BenchScene): SceneResult => timed.get(s.id) ?? timed.set(s.id, runScene(s, SHORT)).get(s.id)!;
 
 describe("Spec 18 — benchmark", () => {
-  // Run twice, once with the hook and once without: the same result shows both that a run repeats and that the hook
-  // leaves it alone.
-  test("BENCH-01, BENCH-02: exactly two seeded scenes; a scene run twice gives the same fingerprint, with the timing hook or without", () => {
-    expect(BENCH_SCENES.map((s) => s.id)).toEqual(["ef4-town", "detail-core"]);
+  // Run twice, once with the hook and once without: the same result shows that a run repeats, and that neither the hook nor
+  // the app's work beside the sim (recorder and frame, only in the timed run) touches it.
+  test("BENCH-01, BENCH-02: exactly three seeded scenes; a scene run twice gives the same fingerprint, with the timing hook or without", () => {
+    expect(BENCH_SCENES.map((s) => s.id)).toEqual(["ef4-town", "detail-core", "mixed-ef4"]);
     for (const s of BENCH_SCENES) expect(Number.isInteger(s.seed)).toBe(true);
     for (const s of BENCH_SCENES) expect(runScene(s, { ...SHORT, timing: false }).fingerprint).toBe(timedRun(s).fingerprint);
   }, 300000);
@@ -47,11 +47,41 @@ describe("Spec 18 — benchmark", () => {
     }
   }, 300000);
 
-  const result = (id: string, ms: Partial<SceneResult["ms"]>, fingerprint = "aaaa"): SceneResult => ({
+  test("BENCH-10: mixed-ef4 is ef4-town's storm over the mixed town, with typed buildings, vehicles and poles; detail-core gives the same with four engines as with one", () => {
+    const { id: _a, label: _b, town, ...mixed } = scene("mixed-ef4");
+    const { id: _c, label: _d, town: houses, ...plain } = scene("ef4-town");
+    expect([town, houses, scene("detail-core").town]).toEqual(["mixed", "houses", "houses"]);
+    expect(mixed).toEqual(plain);
+    expect(sceneStart(scene("mixed-ef4"))).toEqual(sceneStart(scene("ef4-town")));
+    const { counts } = timedRun(scene("mixed-ef4"));
+    for (const k of ["typed", "vehicles", "poles"] as const) expect(counts[k], k).toBeGreaterThan(0);
+    for (const k of ["typed", "vehicles", "poles"] as const) expect(timedRun(scene("ef4-town")).counts[k], k).toBe(0);
+    const core = timedRun(scene("detail-core"));
+    expect(core.counts.engines).toBe(4);
+    expect(runScene(scene("detail-core"), { ...SHORT, engines: 1 }).fingerprint).toBe(core.fingerprint);
+  }, 300000);
+
+  test("BENCH-12: handover, app and slowest are at least 0 and outside the total; handover at most heavy + detail; slowest at most detail, and 0 without a detail zone", () => {
+    for (const s of BENCH_SCENES) {
+      const { ms, beside } = timedRun(s);
+      for (const [k, v] of Object.entries(beside!)) expect(v, `${s.id} ${k}`).toBeGreaterThanOrEqual(0);
+      expect(beside!.app).toBeGreaterThan(0);
+      expect(beside!.handover).toBeGreaterThan(0);
+      expect(beside!.handover).toBeLessThanOrEqual(ms.heavy + ms.detail);
+      expect(beside!.heavyEngine).toBeLessThanOrEqual(ms.heavy);
+      if (s.detail) expect(beside!.slowest).toBeGreaterThan(0);
+      else expect(beside!.slowest).toBe(0);
+      expect(beside!.slowest).toBeLessThanOrEqual(ms.detail);
+      // (Outside the total: BENCH-03 has the sections alone summing to it.)
+    }
+  }, 300000);
+
+  const result = (id: string, ms: Partial<SceneResult["ms"]>, fingerprint = "aaaa", beside?: SceneResult["beside"]): SceneResult => ({
     id,
     steps: 2400,
     ms: { total: 10, damage: 2, debris: 3, heavy: 1, detail: 3, other: 1, ...ms },
-    counts: { flying: 0, resting: 0, heavy: 0, damaged: 0, detailed: 0 },
+    ...(beside ? { beside } : {}),
+    counts: { flying: 0, resting: 0, heavy: 0, damaged: 0, detailed: 0, typed: 0, vehicles: 0, poles: 0, engines: 0 },
     fingerprint,
   });
   const report = (scenes: SceneResult[], cpu = "cpu"): BenchReport => ({ version: 1, commit: "x", date: "2026-11-26T00:00:00Z", machine: { cpu, cores: 8, node: "v1" }, runs: 2, scenes });
@@ -86,19 +116,33 @@ describe("Spec 18 — benchmark", () => {
     expect(cli).toMatch(/writeFileSync\(baselinePath, JSON\.stringify\(report/);
   });
 
-  test("BENCH-06: budgets per thread group: sim = damage + debris + other, heavy, detail (only where there's a detail zone); over when above", () => {
-    const r = report([result("ef4-town", { damage: 1.5, debris: 1.6, other: 0.3, heavy: 4.5, detail: 0 }), result("detail-core", { damage: 2, debris: 2, other: 0.1, detail: 3 })]);
-    const use = budgetUse(r);
-    const at = (s: string, g: string) => use.find((u) => u.scene === s && u.group === g);
-    expect(at("ef4-town", "sim")!.ms).toBeCloseTo(3.4, 9);
+  test("BENCH-06: budgets per thread group: sim = damage + debris + other + handover + app, heavy less its handover, the slowest detail engine (only where there's a detail zone); over when above", () => {
+    const r = report([
+      result("ef4-town", { damage: 1.5, debris: 1.6, other: 0.3, heavy: 4.5, detail: 0 }, "a", { handover: 0.4, heavyEngine: 4.1, app: 0.1, slowest: 0 }),
+      result("detail-core", { damage: 2, debris: 1, other: 0.1, heavy: 1, detail: 9 }, "a", { handover: 0.5, heavyEngine: 0.8, app: 0.5, slowest: 3.5 }),
+    ]);
+    const at = (s: string, g: string, way?: "before") => budgetUse(r, way).find((u) => u.scene === s && u.group === g);
+    expect(at("ef4-town", "sim")!.ms).toBeCloseTo(3.9, 9);
     expect(at("ef4-town", "sim")!.over).toBe(false);
+    expect(at("ef4-town", "heavy")!.ms).toBeCloseTo(4.1, 9);
     expect(at("ef4-town", "heavy")!.over).toBe(true);
     expect(at("ef4-town", "detail")).toBeUndefined();
     expect(at("detail-core", "sim")!.over).toBe(true);
+    expect(at("detail-core", "detail")!.ms).toBeCloseTo(3.5, 9);
+    expect(at("detail-core", "detail")!.over).toBe(false);
     expect(at("detail-core", "detail")!.budget).toBe(BENCH_BUDGET.detail.ms);
-    // Every section but the total is in exactly one group.
-    const grouped = Object.values(BENCH_BUDGET).flatMap((g) => [...g.sections]).sort();
-    expect(grouped).toEqual([...SECTIONS].sort());
+    // The way it was counted up to v1.12, shown beside it until Phase 14 is closed: every section in exactly one group.
+    expect(at("ef4-town", "sim", "before")!.ms).toBeCloseTo(3.4, 9);
+    expect(at("ef4-town", "heavy", "before")!.ms).toBeCloseTo(4.5, 9);
+    expect(at("detail-core", "detail", "before")!.ms).toBeCloseTo(9, 9);
+    expect(Object.values(BENCH_BUDGET).flatMap((g) => [...g.before]).sort()).toEqual([...SECTIONS].sort());
+    const text = formatReport(r);
+    expect(text).toMatch(/budget +sim 3\.90\/4 ms, heavy 4\.10\/4 ms \(1\.0× over\)/);
+    expect(text).toMatch(/as before +sim 3\.40\/4 ms, heavy 4\.50\/4 ms/);
+    // A result from before v1.13 has only the old way.
+    const old = report([result("ef4-town", {})]);
+    expect(budgetUse(old)).toEqual([]);
+    expect(budgetUse(old, "before")).toHaveLength(3);
   });
 
   test("BENCH-07: A/B runs combine as the minimum per section, refuse runs whose physics differ, and compare like a baseline", () => {
@@ -107,6 +151,13 @@ describe("Spec 18 — benchmark", () => {
     expect(a.ms.damage).toBe(3);
     expect(() => minOfRuns([result("ef4-town", {}), result("ef4-town", {}, "bbbb")])).toThrow(/not deterministic/);
     const b = minOfRuns([result("ef4-town", { total: 9, damage: 2 })]);
+    // The figures beside the sections combine and compare the same way, where both sides have them.
+    const beside = { handover: 0.4, heavyEngine: 0.6, app: 0.5, slowest: 2 };
+    const m = minOfRuns([result("detail-core", {}, "a", beside), result("detail-core", {}, "a", { ...beside, app: 0.3 })]);
+    expect(m.beside).toEqual({ ...beside, app: 0.3 });
+    const appOf = (x: SceneResult, y: SceneResult) => compareReports(report([x]), report([y])).changes.find((q) => q.section === "app");
+    expect(appOf(result("detail-core", {}, "a", beside), m)!.deltaMs).toBeCloseTo(-0.2, 9);
+    expect(appOf(result("detail-core", {}), m)).toBeUndefined();
     const c = compareReports(report([a]), report([b]));
     expect(c.changes.find((x) => x.section === "total")!.deltaMs).toBeCloseTo(-2, 9);
     expect(c.flagged).toEqual([]);

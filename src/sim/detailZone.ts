@@ -203,8 +203,10 @@ export interface DetailResult {
   /** Trees for the heavy world: thrown beyond their house's reach, or sent to a house the
    *  engine no longer simulates. */
   back: TreeBack[];
-  /** Wall-clock time the step took (ms), for the status line (not part of the results). */
+  /** Wall-clock time the step took (ms), for the status line (not part of the results). With several engines: the slowest's. */
   ms: number;
+  /** All engines' time together (ms), where there are several. */
+  allMs?: number;
   /** Wall-clock time of the costliest physics group's step (ms; not part of the results). */
   groupMs: number;
 }

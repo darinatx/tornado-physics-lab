@@ -1,5 +1,5 @@
 /**
- * Benchmark (Spec 18): two seeded scenes, ms per physics step by section, against the baseline.
+ * Benchmark (Spec 18): three seeded scenes, ms per physics step by section, against the baseline.
  *   npm run bench                 run and compare with bench/baseline.json
  *   npm run bench -- --save       run and save as the new baseline
  *   npm run bench -- --runs 3     more runs per scene (each figure is the minimum)

@@ -49,6 +49,10 @@ export function bundleFor(root: string): string {
     root,
     `import { initRapier } from ${src("sim/structureWorld.ts")};
 import { BENCH_SCENES, runScene } from ${src("bench/bench.ts")};
+if (process.argv[2] === "scenes") {
+  console.log("\\n" + JSON.stringify(BENCH_SCENES.map((s) => s.id)));
+  process.exit(0);
+}
 await initRapier();
 const scene = BENCH_SCENES.find((s) => s.id === process.argv[2]);
 if (!scene) throw new Error("no scene " + process.argv[2]);
@@ -57,6 +61,9 @@ process.exit(0);
 `,
   );
 }
+
+/** The scenes a bundle knows. */
+export const scenesIn = (file: string): string[] => JSON.parse(nodeRun(file, ["scenes"]));
 
 /** One run of one scene from a bundle, in its own process. */
 export const runIn = (file: string, scene: string): SceneResult => JSON.parse(nodeRun(file, [scene]));

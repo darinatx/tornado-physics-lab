@@ -324,7 +324,9 @@ export function createSim(
   /** Apply the heavy-debris results up to step `cutoff`, in step order. */
   function applyHeavy(cutoff: number): void {
     if (!heavy) return;
-    heavyResults.push(...heavy.drain());
+    const got = heavy.drain();
+    if (config.timing) for (const r of got) config.timing.heavyEngine += r.ms;
+    heavyResults.push(...got);
     let k = 0;
     while (k < heavyResults.length && heavyResults[k]!.n <= cutoff) k++;
     if (!k) return;
@@ -430,6 +432,8 @@ export function createSim(
   /** Building id → index (impacts on stand-ins name the house by id). */
   let indexById = new Map<number, number>();
   /** Every observer, through one fan-out (Spec 13: the record, a recorder, the tunnel). */
+  /** The timing hook's clock (Spec 18): it stands still during what isn't the step's own work. */
+  const clock = () => performance.now() - (config.timing?.aside ?? 0);
   const observers = new Set<import("./types").SimTaps>(config.taps ? [config.taps] : []);
   const taps: import("./types").SimTaps = {
     impact: (...a) => {
@@ -715,6 +719,10 @@ export function createSim(
   function applyDetail(): void {
     if (!detail) return;
     for (const r of detail.drain()) {
+      if (config.timing) {
+        config.timing.detailEngine += r.allMs ?? r.ms;
+        config.timing.slowest += r.ms;
+      }
       stepMs += (r.ms - stepMs) * 0.05;
       detailView.apply(r.poses, r.n);
       if (r.inspect) for (const x of r.inspect) detailView.inspected(x.house, x.loads, x.attached, r.n);
@@ -889,10 +897,10 @@ export function createSim(
     // and, with suction vortices, round each one as it sweeps by (Spec 19 v1.1)
     else if (multiVortex) track.updateVortices(dt, pre.tornado, pre.terrain, stepCount * dt);
     const T = config.timing;
-    let t0 = T ? performance.now() : 0;
+    let t0 = T ? clock() : 0;
     if (stepCount % DETAIL.stepEvery === 0) detailStep(pre);
     if (T) {
-      const t1 = performance.now();
+      const t1 = clock();
       T.detail += t1 - t0;
       t0 = t1;
     }
@@ -939,7 +947,7 @@ export function createSim(
       debris.endSpawns();
     }
     if (T) {
-      const t1 = performance.now();
+      const t1 = clock();
       T.damage += t1 - t0;
       t0 = t1;
     }
@@ -988,13 +996,13 @@ export function createSim(
       if (!heavy && world.vehicles && pre.tornado.vMax >= VEHICLE_MOTION.engineFrom) makeHeavy();
       // Heavy pieces first, so the debris field's counts see where they are now.
       if (heavy) {
-        const th = T ? performance.now() : 0;
+        const th = T ? clock() : 0;
         heavyStep(pre);
         if (sliding.size) slideHouses(pre.time);
         applyHeavy(heavyN - 1 - HEAVY.lagSteps);
-        if (T) T.heavy += performance.now() - th;
+        if (T) T.heavy += clock() - th;
       } else if (sliding.size) slideHouses(pre.time);
-      const td = T ? performance.now() : 0;
+      const td = T ? clock() : 0;
       debris.step(dt * DEBRIS.stepInterval, pre.tornado, pre.terrain, damageStep, pre.time, pre.cloudBase, world);
       // Spec 04 v3.0: the aloft pool, every 0.1 s, to the end of this debris step
       if (lofting && ++debrisSteps % aloftEvery === 0) {
@@ -1006,7 +1014,7 @@ export function createSim(
         pastSteps.push({ step: stepCount, s: { tornado: pre.tornado, time: pre.time, cloudBase: pre.cloudBase } });
         if (pastSteps.length > 2 * maxLead + 8) pastSteps.shift();
       }
-      if (T) T.debris += performance.now() - td;
+      if (T) T.debris += clock() - td;
       if (observers.size) taps.debrisStep?.(pre.time);
     }
     curr = makeSnapshot();
@@ -1128,16 +1136,16 @@ export function createSim(
           break;
         }
         const T = config.timing;
-        const t0 = T ? performance.now() : 0;
+        const t0 = T ? clock() : 0;
         step();
         acc -= dt;
         if (detail) {
-          const ta = T ? performance.now() : 0;
+          const ta = T ? clock() : 0;
           applyDetail();
-          if (T) T.detail += performance.now() - ta;
+          if (T) T.detail += clock() - ta;
         }
         if (T) {
-          T.total += performance.now() - t0;
+          T.total += clock() - t0;
           T.steps++;
         }
       }
