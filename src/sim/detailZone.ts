@@ -329,11 +329,14 @@ export class DetailEngine {
     let reachFor = -1;
     let reach: number[] = [];
     sw.beforePhysics = () => {
+      const slid: BlockColliders[] = [];
       for (const s of blockSets.values())
         if (s.rev !== s.set.b.rev) {
           s.rev = s.set.b.rev;
-          s.set.sync();
+          if (s.set.behind()) slid.push(s.set);
+          else s.set.sync();
         }
+      if (slid.length) sw.slide(slid);
       if (reachFor !== sw.houses.length) {
         reachFor = sw.houses.length;
         for (const h of sw.houses) for (const b of this.blocks) if (nearBlock(b, h.building.x, 0, h.building.z, DETAIL.townReach)) buildBlock(b);

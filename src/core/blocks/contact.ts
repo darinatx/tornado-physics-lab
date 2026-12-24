@@ -408,8 +408,8 @@ export function insideBlock(b: BlockBuilding, p: Vec3): boolean {
 
 /** Does a mobile home sliding from `before` to `after` carry this body along (Spec 22 v1.7, by Spec
  *  04 v2.15's rule for a shifted house)? What lies on it, what its walls passed over, and what they
- *  now run into. */
-export function blockShiftCarries(before: BlockBuilding, after: BlockBuilding, pos: Vec3, q: readonly number[], half: readonly number[]): boolean {
+ *  now run into. `over`: how high over its top something still lies on it (m). */
+export function blockShiftCarries(before: BlockBuilding, after: BlockBuilding, pos: Vec3, q: readonly number[], half: readonly number[], over = 1.5): boolean {
   const l0 = toLocal(before, pos);
   const la = toLocal(after, pos);
   const r = half[0]! + half[1]! + half[2]!;
@@ -417,13 +417,13 @@ export function blockShiftCarries(before: BlockBuilding, after: BlockBuilding, p
   const Z = before.depth / 2;
   const far = (l: Vec3) => Math.abs(l.x) > X + r || Math.abs(l.z) > Z + r;
   if (far(l0) && far(la)) return false;
-  if (Math.abs(l0.x) <= X && Math.abs(l0.z) <= Z && pos.y >= before.floorY && pos.y <= before.top + 1.5) return true;
+  if (Math.abs(l0.x) <= X && Math.abs(l0.z) <= Z && pos.y >= before.floorY && pos.y <= before.top + over) return true;
   if (insideBlock(before, pos) !== insideBlock(after, pos)) return true;
   return solidOverlaps(after, pos, q, half) && !solidOverlaps(before, pos, q, half);
 }
 
 /** Does a box reach into the building's solid (by the solid's own planes)? */
-function solidOverlaps(b: BlockBuilding, pos: Vec3, q: readonly number[], half: readonly number[]): boolean {
+export function solidOverlaps(b: BlockBuilding, pos: Vec3, q: readonly number[], half: readonly number[]): boolean {
   const l = toLocal(b, pos);
   const [x, y, z, w] = q as [number, number, number, number];
   // The box's axes in the world: X length, Y thickness, Z width.

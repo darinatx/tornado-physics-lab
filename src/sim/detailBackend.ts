@@ -6,9 +6,12 @@
  * many engines there are either.
  */
 import type { TownId } from "./mixedTown";
+import { blockShiftCarries, solidOverlaps } from "../core/blocks/contact";
 import type { BlockBuilding, BlockSpec } from "../core/blocks/types";
 import type { Building, HouseSpec } from "../core/damage/types";
-import type { Framing } from "../core/structure/framing";
+import type { Vec3 } from "../core/math/vec";
+import { qrot, shapePoints } from "../core/structure/framing";
+import type { Framing, Q } from "../core/structure/framing";
 import { streetRowOf } from "./city";
 import { DetailEngine } from "./detailZone";
 import type { DetailResult, DetailStep } from "./detailZone";
@@ -233,6 +236,37 @@ export function createWorkerBackend(seed: number, buildings: readonly Building[]
   };
 }
 
+/** A mobile home's slide that the engine sees from its step `n` on. */
+interface LagSlide {
+  before: BlockBuilding;
+  after: BlockBuilding;
+  by: { x: number; z: number };
+  n: number;
+  /** The members it has taken along (house:member): they go on standing to it as the engine has them, until the engine has seen it. */
+  took: Set<string>;
+}
+/** A member's box in its own frame: its middle, and half its length, width and thickness. */
+interface MemberBox {
+  c: Vec3;
+  half: readonly [number, number, number];
+}
+const memberBoxes = new WeakMap<Framing, Map<number, MemberBox>>();
+function boxOf(f: Framing, member: number): MemberBox {
+  const had = memberBoxes.get(f) ?? memberBoxes.set(f, new Map()).get(f)!;
+  let box = had.get(member);
+  if (!box) {
+    const pts = f.members[member]!.shapes.flatMap(shapePoints);
+    const [x, y, z] = (["x", "y", "z"] as const).map((k) => [Math.min(...pts.map((p) => p[k])), Math.max(...pts.map((p) => p[k]))] as const) as [[number, number], [number, number], [number, number]];
+    box = { c: { x: (x[0] + x[1]) / 2, y: (y[0] + y[1]) / 2, z: (z[0] + z[1]) / 2 }, half: [(x[1] - x[0]) / 2, (z[1] - z[0]) / 2, (y[1] - y[0]) / 2] };
+    had.set(member, box);
+  }
+  return box;
+}
+/** A member at most this high over a unit's top (m) lies on it, or on a pile there; one higher is flying. */
+const LIES_ON = 0.3;
+/** One farther than this outside a unit's corners (m) has nothing to do with it: the longest is 15 m. */
+const SLIDE_REACH = 20;
+
 /** Member poses of the detailed houses, kept in the sim for the renderer (read-only there). */
 export class DetailView {
   /** House index → its framing and current member poses (7 floats each: pos, quat). */
@@ -277,6 +311,7 @@ export class DetailView {
       poses[i * 7 + 6] = aw * bw - ax * bx - ay * by - az * bz;
     });
     this.houses.set(index, { framing, poses, building });
+    this.frozen.delete(index);
     this.houseVersion.set(index, 0);
     this.stamps.set(index, new Uint32Array(framing.members.length));
     this.version++;
@@ -284,6 +319,7 @@ export class DetailView {
 
   remove(index: number): void {
     this.houses.delete(index);
+    this.froze(index);
     this.inspection.delete(index);
     this.failedAt.delete(index);
     this.houseVersion.delete(index);
@@ -291,28 +327,106 @@ export class DetailView {
     this.version++;
   }
 
-  apply(poses: Float32Array): void {
-    const bumped = new Map<number, number>();
+  /** The engine's poses from its step `n`. */
+  apply(poses: Float32Array, n = Infinity): void {
+    const bumped = new Set<number>();
+    const moved = (i: number, member: number) => {
+      if (!bumped.has(i)) this.houseVersion.set(i, (this.houseVersion.get(i) ?? 0) + 1);
+      bumped.add(i);
+      this.stamps.get(i)![member] = this.houseVersion.get(i)!;
+    };
+    // It has seen these slides now: where it has a member counts, also where it moved nothing.
+    if (this.lag.some((s) => s.n <= n)) {
+      this.lag = this.lag.filter((s) => s.n > n);
+      for (const [i, at] of this.engineAt)
+        for (const [member, p] of [...at]) {
+          this.place(i, member, p);
+          moved(i, member);
+        }
+    }
     for (let k = 0; k < poses.length; k += 9) {
       const i = poses[k]!;
       const h = this.houses.get(i);
       if (!h) continue;
-      let v = bumped.get(i);
-      if (v === undefined) {
-        v = (this.houseVersion.get(i) ?? 0) + 1;
-        bumped.set(i, v);
-        this.houseVersion.set(i, v);
-      }
       const member = poses[k + 1]!;
-      this.stamps.get(i)![member] = v;
+      moved(i, member);
       const o = member * 7;
       for (let j = 0; j < 7; j++) h.poses[o + j] = poses[k + 2 + j]!;
+      if (this.lag.length) this.place(i, member, { x: poses[k + 2]!, z: poses[k + 4]! });
     }
-    if (poses.length) this.version++;
+    if (bumped.size) this.version++;
+  }
+
+  /** Mobile homes' slides the engine hasn't seen yet (Spec 22 v1.17). */
+  private lag: LagSlide[] = [];
+  /** Per house: the members shown elsewhere for it, and where the engine has them. */
+  private readonly engineAt = new Map<number, Map<number, { x: number; z: number }>>();
+  /** Houses the engine is done with. */
+  private readonly frozen = new Set<number>();
+
+  /**
+   * A mobile home slid off its piers (BLDG-31). It stands there now, but the engine learns of it in its step `n`, up to 0.25 s from now: until
+   * its poses from then on arrive, the loose members that the unit encloses or has on it are shown going along. Those of a frozen house go for good.
+   */
+  slid(b: BlockBuilding, n: number): void {
+    if (!b.shift || !this.houses.size) return;
+    const s: LagSlide = { before: { ...b, shift: null }, after: { ...b, shift: { ...b.shift } }, by: { ...b.shift }, n, took: new Set() };
+    this.lag.push(s);
+    for (const [i, { poses }] of this.houses) {
+      const stamps = this.stamps.get(i)!;
+      const v = this.houseVersion.get(i)! + 1;
+      stamps.forEach((stamp, m) => {
+        // (Never moved: it stands on its house.)
+        if (!stamp) return;
+        const [x, z] = [poses[m * 7]!, poses[m * 7 + 2]!];
+        if (this.frozen.has(i)) this.along(s, i, m);
+        else this.place(i, m, this.engineAt.get(i)?.get(m) ?? { x, z });
+        if (poses[m * 7] === x && poses[m * 7 + 2] === z) return;
+        stamps[m] = v;
+        this.houseVersion.set(i, v);
+      });
+    }
+    this.version++;
+  }
+  /** Show a member where the engine has it, or along with the slides it hasn't seen. */
+  private place(i: number, member: number, at: { x: number; z: number }): void {
+    const { poses } = this.houses.get(i)!;
+    poses[member * 7] = at.x;
+    poses[member * 7 + 2] = at.z;
+    let went = false;
+    for (const s of this.lag) if (this.along(s, i, member)) went = true;
+    if (went) (this.engineAt.get(i) ?? this.engineAt.set(i, new Map()).get(i)!).set(member, at);
+    else this.engineAt.get(i)?.delete(member);
+  }
+  /** Take a member along with a slide, if it is the unit's to take, by its own box: what the town's engine would carry, and what leaned on it. */
+  private along(s: LagSlide, i: number, member: number): boolean {
+    const { framing, poses } = this.houses.get(i)!;
+    const o = member * 7;
+    const p = { x: poses[o]!, y: poses[o + 1]!, z: poses[o + 2]! };
+    if (!s.took.has(`${i}:${member}`)) {
+      if (Math.hypot(p.x - s.after.x, p.z - s.after.z) > Math.hypot(s.after.width, s.after.depth) / 2 + SLIDE_REACH) return false;
+      const { c, half } = boxOf(framing, member);
+      const q: Q = [poses[o + 3]!, poses[o + 4]!, poses[o + 5]!, poses[o + 6]!];
+      const d = qrot(q, c);
+      const mid = { x: p.x + d.x, y: p.y + d.y, z: p.z + d.z };
+      if (!blockShiftCarries(s.before, s.after, mid, q, half, LIES_ON) && !solidOverlaps(s.before, mid, q, half)) return false;
+      s.took.add(`${i}:${member}`);
+    }
+    poses[o] = p.x + s.by.x;
+    poses[o + 2] = p.z + s.by.z;
+    return true;
+  }
+  /** The engine is done with a house: its pieces stay where they are shown. */
+  froze(index: number): void {
+    this.frozen.add(index);
+    this.engineAt.delete(index);
   }
 
   clear(): void {
     this.houses.clear();
+    this.lag = [];
+    this.engineAt.clear();
+    this.frozen.clear();
     this.houseVersion.clear();
     this.stamps.clear();
     this.inspection.clear();

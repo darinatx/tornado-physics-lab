@@ -167,6 +167,13 @@ export class BlockColliders {
     return c;
   }
 
+  /** How far the building has slid since its colliders were last placed (m); null: it hasn't, or nothing of it stands. */
+  behind(): { x: number; z: number } | null {
+    const { shift, rolledAt } = this.b;
+    const by = { x: (shift?.x ?? 0) - this.at.x, z: (shift?.z ?? 0) - this.at.z };
+    return rolledAt >= 0 || (by.x === 0 && by.z === 0) ? null : by;
+  }
+
   /** Bring the colliders up to the building's state now. */
   sync(): void {
     const b = this.b;

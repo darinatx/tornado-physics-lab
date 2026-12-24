@@ -711,7 +711,7 @@ export function createSim(
     if (!detail) return;
     for (const r of detail.drain()) {
       stepMs += (r.ms - stepMs) * 0.05;
-      detailView.apply(r.poses);
+      detailView.apply(r.poses, r.n);
       if (r.inspect) for (const x of r.inspect) detailView.inspected(x.house, x.loads, x.attached, r.n);
       standIns.record(r.n, r.poses);
       for (const h of r.townHits) townHits.push({ n: r.n, h });
@@ -736,7 +736,10 @@ export function createSim(
           list.push({ label: f.label, count: 1, total: glass ? panes.size : cons.length, unit: glass ? "windows" : "connections", time: curr.time, load: f.load, capacity: f.capacity, mph: f.mph });
         }
       }
-      for (const f of r.frozen) settling.delete(f.index);
+      for (const f of r.frozen) {
+        settling.delete(f.index);
+        detailView.froze(f.index);
+      }
       for (const f of r.frozen)
         if (f.undamaged) {
           // Untouched: back to the component model, which draws it the same.
@@ -889,6 +892,7 @@ export function createSim(
       t0 = t1;
     }
     if (damageStep) {
+      const slid: BlockBuilding[] = [];
       debris.beginSpawns();
       world.update(dt * DAMAGE_STEP_INTERVAL, pre.tornado, pre.terrain, pre.time, (b, rec) => {
         if (heavy && rec.part === "floor") floorsDown.sent(b, heavyN);
@@ -907,9 +911,12 @@ export function createSim(
         if (rec.part === "slide") {
           debris.shiftBuilding(b, null, rec.time);
           if (heavy) lagShifts.slid(b, null, heavyN, heavyPieces.values());
+          slid.push(b);
         }
         debris.spawnFromBlock(b, rec);
       });
+      // (Not one that rolled over at once: nothing of it stands there.)
+      for (const b of slid) if (b.rolledAt < 0) detailView.slid(b, detailN);
       // Trees after the houses (Spec 15), the same step and wind; what they shed and drop goes
       // to the debris field (v1.2).
       const stand = world.trees;

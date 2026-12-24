@@ -1,6 +1,6 @@
 # Spec 10 — Debris Impacts
 
-Status: Approved (v0.28) — Phase 6 slice A (impact physics and component houses) and the first
+Status: Approved (v0.29) — Phase 6 slice A (impact physics and component houses) and the first
 part of slice B (detail-zone pieces hit the houses around them). The rest of slice B is outlined
 at the end.
 
@@ -356,8 +356,8 @@ bounce, pass through broken windows, or perforate and lodge (below).
   before the step (past an edge, along the line between the two then), and what is left of that point's speed into it is taken out as at a slab. One that
   can't be freed, squeezed between two parts or between a part and a slab, goes back to where it was, and stops. A body is looked at only near a
   building, and once a point of it may have moved 1 cm since the last look. Trees are left to their hinge. A standing
-  detailed house's own members aren't covered: Rapier's contacts are all that keeps a heavy body out of those. Nor is a mobile home that
-  slides: it goes 1.2 m in one step, and in the detail zone nothing is carried along yet (backlog BL-111).
+  detailed house's own members aren't covered: Rapier's contacts are all that keeps a heavy body out of those. A mobile home that
+  slides goes 1.2 m in one step, and takes the pieces in its way along (Spec 22 v1.17, BLDG-31) *(v0.29)*.
 - *(v0.26)* The town's slab rule ("out past the side" where a piece's middle is off the slab) takes a piece for its box in plan. An 8 m strip of
   fascia passing over a slab's edge, touching nothing, was set 4 m aside in one step. A light piece that its own shape has just
   been found clear of everything by is only settled by that rule (5 cm at most).
@@ -562,6 +562,8 @@ n + lead, which they are certain to have reached):
 
 ## Changelog
 
+- v0.29 (2026-12-24, BL-111): what a sliding mobile home does to the loose pieces round it in the detail zone is in Spec 22 v1.17 now (BLDG-31); it
+  was left open here. No change to this spec's own rules. Approved.
 - v0.28 (2026-12-24, BL-109): heavy pieces stay out of standing walls, roofs and floors (IMP-33), as v0.26 did for slabs. Thrown in a test they
   ended steps up to 0.23 m in; in the town a 1.2 t chunk pressed a leaning wall section through the middle of a shop's wall. **Cost:** 1.3 to 2.4% of the
   detail step, timed inside eight 30 s storms: 16 to 30 loose bodies are looked at in a step, each with one query, and at most one in 7 steps is set back.
