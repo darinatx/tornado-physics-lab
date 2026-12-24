@@ -79,6 +79,9 @@ export function dustTracerCount(total: number, cap: number = RENDER.tracerCap): 
   return Math.round(Math.min(cap, Math.max(RENDER.tracerMin, total * RENDER.tracersPerEmission)));
 }
 
+/** How long a tracer stays, at the least and most (s). */
+const LIFE = { min: 8, max: 26 } as const;
+
 export class TracerField {
   /** Tracers in use now (the rest stay hidden); follows the emission in "emission" mode. */
   target: number;
@@ -138,7 +141,20 @@ export class TracerField {
     this.positions[i * 3 + 1] = y;
     this.positions[i * 3 + 2] = z;
     this.age[i] = 0;
-    this.life[i] = 8 + this.rng() * 18;
+    this.life[i] = LIFE.min + this.rng() * (LIFE.max - LIFE.min);
+  }
+
+  /** Where dust lifts now and how much, and so how many tracers. */
+  private look(s: TornadoState, terrain: Terrain): void {
+    this.sinceSurvey = 0;
+    this.survey = surveyDust(s, terrain, this.opts.liftSpeed);
+    this.want = Math.min(this.count, dustTracerCount(this.survey.total));
+    this.target = Math.min(this.want, this.limit);
+  }
+
+  /** Farther from the axis than this a tracer is dropped (m). */
+  private reach(s: TornadoState): number {
+    return this.opts.area === "emission" ? Math.max(4 * s.rMax, 1.5 * this.survey.radius) : 4 * s.rMax;
   }
 
   /** Hide every tracer (used on restart). */
@@ -147,6 +163,52 @@ export class TracerField {
     this.sinceSurvey = Infinity;
     if (this.opts.area === "emission") this.target = 0;
     this.highest = 0;
+  }
+
+  /** Start over with the dust that would be in the air at sim time `t` had the tracers been carried all along (REND-41): each lifted some part of
+   *  its life ago and on its way since, in the wind of the tornado as it is now. */
+  fill(t: number, s: TornadoState, terrain: Terrain, cloudBase: number): void {
+    this.clear();
+    if (s.vMax <= 1) return;
+    const emission = this.opts.area === "emission";
+    if (emission) this.look(s, terrain);
+    const maxY = 0.8 * cloudBase;
+    const maxR = this.reach(s);
+    const then = { ...s, center: { ...s.center } };
+    const [p, half] = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
+    const at = (age: number) => {
+      then.center.x = s.center.x - s.velocity.x * age;
+      then.center.z = s.center.z - s.velocity.z * age;
+    };
+    for (let i = 0; i < this.target; i++) {
+      const k = 3 * i;
+      for (let tries = 0; tries < 200 && !this.isAlive(i); tries++) {
+        this.trySpawn(i, s, terrain);
+        if (!this.isAlive(i)) continue;
+        // Lifted this long ago, there as seen from the tornado; and carried since (midpoint steps: at the core half a second is half a turn).
+        // (At any moment the long-lived ones are over-represented, in proportion to their lives.)
+        this.life[i] = Math.sqrt(LIFE.min ** 2 + this.rng() * (LIFE.max ** 2 - LIFE.min ** 2));
+        const age = Math.min(t, this.rng() * this.life[i]!);
+        [p.x, p.y, p.z] = [this.positions[k]! - s.velocity.x * age, this.positions[k + 1]!, this.positions[k + 2]! - s.velocity.z * age];
+        const n = Math.max(1, Math.ceil(age / 0.25));
+        const h = age / n;
+        for (let j = 0; j < n; j++) {
+          at(age - j * h);
+          const a = windAt(p, then, terrain);
+          [half.x, half.y, half.z] = [p.x + (a.x * h) / 2, Math.max(p.y + (a.y * h) / 2, this.opts.minHeight), p.z + (a.z * h) / 2];
+          at(age - (j + 0.5) * h);
+          const b = windAt(half, then, terrain);
+          [p.x, p.y, p.z] = [p.x + b.x * h, Math.max(p.y + b.y * h, this.opts.minHeight), p.z + b.z * h];
+        }
+        if (p.y > maxY || Math.hypot(p.x - s.center.x, p.z - s.center.z) > maxR) {
+          this.hide(i);
+          continue;
+        }
+        [this.positions[k], this.positions[k + 1], this.positions[k + 2]] = [p.x, p.y, p.z];
+        this.age[i] = age;
+        this.highest = i + 1;
+      }
+    }
   }
 
   /** Highest tracer index that may be alive (+1): what needs drawing. */
@@ -162,14 +224,9 @@ export class TracerField {
     // Where dust lifts and how much, 4 times a second (the tornado changes over seconds).
     if (emission) {
       this.sinceSurvey += dt;
-      if (this.sinceSurvey >= RENDER.dustSurveyEvery) {
-        this.sinceSurvey = 0;
-        this.survey = surveyDust(s, terrain, this.opts.liftSpeed);
-        this.want = Math.min(this.count, dustTracerCount(this.survey.total));
-        this.target = Math.min(this.want, this.limit);
-      }
+      if (this.sinceSurvey >= RENDER.dustSurveyEvery) this.look(s, terrain);
     }
-    const maxR = emission ? Math.max(4 * s.rMax, 1.5 * this.survey.radius) : 4 * s.rMax;
+    const maxR = this.reach(s);
     const active = s.vMax > 1;
     const n = Math.max(1, Math.ceil(dt / this.opts.maxSubstep));
     const h = dt / n;

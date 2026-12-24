@@ -15,6 +15,8 @@ import { createDisplaySmoother } from "../../src/render/displaySmoother";
 import { createPieceView } from "../../src/render/pieceView";
 import { createPoleLayer } from "../../src/render/poles";
 import { createTreeLayer } from "../../src/render/trees";
+import { createSmoothScreen } from "../../src/render/smoothScreen";
+import { TracerField } from "../../src/render/tracers";
 import { createVehicleLayer } from "../../src/render/vehicles";
 import { createSim } from "../../src/sim/loop";
 import { PassThroughMonitor } from "../../src/sim/passThrough";
@@ -546,5 +548,64 @@ describe("Spec 06 v1.45 — bodies drawn between the sim's states", () => {
     put(a, 700, 500, 0);
     L.sync([a], 1, 3, 0);
     expect(x(0)).toBe(700);
+  });
+});
+
+describe("Spec 06 v1.46 — nothing done for what isn't seen", () => {
+  test("REND-41: dust shown again after the storm view hid it is what carrying it all along would have left: as many, as high, as far out, ahead of nothing the tornado's age allows", () => {
+    const wind = baseState({ vMax: 70, rMax: 250, velocity: { x: 15, z: 5 } });
+    const at = (t: number) => ({ ...wind, center: { x: 15 * t, z: 5 * t } });
+    const seen = (f: TracerField, t: number) => {
+      const s = at(t);
+      const out: { r: number; y: number }[] = [];
+      for (let i = 0; i < f.inUse; i++) if (f.isAlive(i)) out.push({ r: Math.hypot(f.positions[3 * i]! - s.center.x, f.positions[3 * i + 2]! - s.center.z), y: f.positions[3 * i + 1]! });
+      return out;
+    };
+    const part = (l: { r: number; y: number }[], key: "r" | "y", q: number) => l.map((p) => p[key]).sort((a, b) => a - b)[Math.floor(q * l.length)]!;
+    const carried = new TracerField(8000, 5);
+    for (let t = 0; t < 45; t += 1 / 20) carried.update(1 / 20, at(t), "open", 1200);
+    const filled = new TracerField(8000, 6);
+    filled.fill(45, at(45), "open", 1200);
+    const [a, b] = [seen(carried, 45), seen(filled, 45)];
+    expect(filled.target).toBe(carried.target);
+    expect(b.length / a.length).toBeGreaterThan(0.9);
+    expect(b.length / a.length).toBeLessThan(1.1);
+    for (const key of ["r", "y"] as const) for (const q of [0.25, 0.5, 0.75]) expect(Math.abs(part(b, key, q) / part(a, key, q) - 1), `${key} at ${q}`).toBeLessThan(0.15);
+    // A tornado two seconds old has raised nothing older; one with no wind, nothing.
+    filled.fill(2, at(2), "open", 1200);
+    expect(Math.max(...Array.from(filled.age.slice(0, filled.inUse)))).toBeLessThanOrEqual(2);
+    filled.fill(60, { ...at(60), vMax: 0 }, "open", 1200);
+    expect(filled.inUse).toBe(0);
+  });
+
+  test("REND-42: the plain picture goes through a target with four samples a pixel, colored as the screen is, the buffer's size; nothing else does, and it is given back when the storm view draws", () => {
+    const calls: [THREE.Object3D, THREE.WebGLRenderTarget | null][] = [];
+    let on: THREE.WebGLRenderTarget | null = null;
+    const size = { x: 800, y: 600 };
+    const renderer = {
+      outputColorSpace: THREE.SRGBColorSpace,
+      getDrawingBufferSize: (v: THREE.Vector2) => v.set(size.x, size.y),
+      setRenderTarget: (t: THREE.WebGLRenderTarget | null) => void (on = t),
+      render: (s: THREE.Object3D) => void calls.push([s, on]),
+    } as unknown as THREE.WebGLRenderer;
+    const screen = createSmoothScreen(renderer);
+    const [scene, eye] = [new THREE.Scene(), new THREE.Camera()];
+    screen.release();
+    screen.render(scene, eye);
+    const [[drawn, target], [, page]] = calls as [[THREE.Object3D, THREE.WebGLRenderTarget], [THREE.Object3D, null]];
+    expect([drawn, page]).toEqual([scene, null]);
+    expect([target.samples, target.width, target.height, target.depthBuffer, target.texture.colorSpace]).toEqual([4, 800, 600, true, THREE.SRGBColorSpace]);
+    expect((target as { isXRRenderTarget?: boolean }).isXRRenderTarget).toBe(true);
+    // The same one next time, at the window's new size; another after it was given back.
+    let gone = 0;
+    size.x = 1024;
+    screen.render(scene, eye);
+    target.addEventListener("dispose", () => gone++);
+    expect([calls[2]![1], target.width]).toEqual([target, 1024]);
+    screen.release();
+    screen.release();
+    expect(gone).toBe(1);
+    screen.render(scene, eye);
+    expect(calls[4]![1]).not.toBe(target);
   });
 });

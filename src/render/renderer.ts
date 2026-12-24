@@ -19,6 +19,7 @@ import { createCardName } from "./cardName";
 import { createClearWay } from "./clearWay";
 import { createPoleView, createTreeView, createVehicleView } from "./bodyView";
 import { createPieceView } from "./pieceView";
+import { createSmoothScreen } from "./smoothScreen";
 import { installGpuTally } from "./gpuTally";
 import type { QualitySettings } from "./quality";
 import type { Building } from "../core/damage/types";
@@ -79,8 +80,9 @@ export interface PickPoint extends Vec3 {
 export type ScenePart = "houses" | "buildings" | "trees" | "street" | "debris" | "dust";
 
 export interface SimRenderer {
-  /** Draw each frame through `hook` (null: the plain render). STORM-13. */
-  setRenderHook(hook: RenderHook | null): void;
+  /** Draw each frame through `hook` (null: the plain render). STORM-13. While `covers()`, it draws the funnel and the dust in its own way
+   *  and onto a flat picture: the sim's own aren't brought up to date (REND-41), nor its edges smoothed here (REND-42). */
+  setRenderHook(hook: RenderHook | null, covers?: () => boolean): void;
   draw(prev: SimSnapshot, curr: SimSnapshot, alpha: number): void;
   resize(width: number, height: number): void;
   setFollow(follow: boolean): void;
@@ -184,14 +186,21 @@ export function createRenderer(
   getBlocks: () => readonly BlockBuilding[] = () => [],
   /** Power poles and vehicles (Spec 23), if any. */
   getStreet: () => { poles: PoleStand | null; vehicles: VehicleYard | null } = () => ({ poles: null, vehicles: null }),
+  /** Will a render hook draw most frames? Then the page's own buffer has neither edge smoothing nor depth (REND-42). */
+  hooked = false,
 ): SimRenderer {
   // Logarithmic depth: debris lies millimetres above the ground hundreds of metres away, which a
   // linear 1 m–30 km depth buffer can't separate (pieces flickered in and out as the camera moved).
-  const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: !hooked, depth: !hooked, logarithmicDepthBuffer: true });
   // (counts every texture and render target from here on, three.js's own included)
   const gpuTally = installGpuTally(renderer.getContext() as WebGL2RenderingContext);
   let renderHook: RenderHook | null = null;
-  const plainRender: RenderPass = (s, c) => renderer.render(s, c);
+  let hookCovers = (): boolean => false;
+  const smooth = hooked ? createSmoothScreen(renderer) : null;
+  const plainRender: RenderPass = (s, c) => {
+    if (smooth && s === scene && renderer.getRenderTarget() === null) smooth.render(s, c);
+    else renderer.render(s, c);
+  };
   let pixelRatioCap: number = QUALITY_TIERS.high.pixelRatioCap;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_TIERS.high.pixelRatioCap));
   // A lost WebGL context (Spec 21, MOB-13): the sim runs on, the view waits, then rebuilds.
@@ -613,13 +622,17 @@ export function createRenderer(
         settledLayer.sync(st.pieces, debrisScale, st.dropped, st.version);
       }
 
-      funnel.mesh.visible = layers.funnel && !steady;
-      if (layers.funnel && !steady) funnel.update(s, curr.cloudBase, t, curr.terrain);
+      // (What the storm layer draws in its own way isn't brought up to date, REND-41.)
+      const covered = !!renderHook && hookCovers();
+      if (covered) smooth?.release();
+      funnel.mesh.visible = layers.funnel && !steady && !covered;
+      if (funnel.mesh.visible) funnel.update(s, curr.cloudBase, t, curr.terrain);
 
       // Tracers advance with sim time; a restart (time going backwards) clears them.
       const specks = !skipped.has("dust");
-      if (!steady && specks) dust.update(t, s, curr.terrain, curr.cloudBase);
-      dust.points.visible = layers.tracers && !steady && specks;
+      dust.points.visible = layers.tracers && !steady && specks && !covered;
+      if (dust.points.visible) dust.update(t, s, curr.terrain, curr.cloudBase);
+      else dust.rest();
       if (specks) leaves.update(t, trees.takeLeafLoss(), s, curr.terrain, curr.cloudBase);
       leaves.points.visible = layers.debris && specks;
 
@@ -697,10 +710,11 @@ export function createRenderer(
       if (controls.target.y < 0) controls.target.y = 0;
       if (camera.position.y < CAMERA.minHeight) camera.position.y = CAMERA.minHeight;
       if (renderHook) renderHook({ renderer, scene, camera, snapshot: { ...curr, tornado: s, time: t }, render: plainRender });
-      else renderer.render(scene, camera);
+      else plainRender(scene, camera);
     },
-    setRenderHook(hook) {
+    setRenderHook(hook, covers = () => false) {
       renderHook = hook;
+      hookCovers = covers;
     },
     resize(width, height) {
       if (fixedBuffer) return;

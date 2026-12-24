@@ -291,7 +291,7 @@ export function installStorm(h: StormHost): StormControl {
     }
     layer ??= createLayer(renderer, render);
     layer.render(scene, camera, snapshot);
-  });
+  }, () => stormParams.enabled);
   return control;
 }
 

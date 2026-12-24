@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.45) — Phases 1–4, 9, 10, 12, 13, 14
+Status: Approved (v1.46) — Phases 1–4, 9, 10, 12, 13, 14
 
 ## Purpose
 
@@ -417,6 +417,12 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
     where the sim has it, and is neither placed nor sent again until it moves on.
   - Heavy pieces aloft (REND-21) go on from where they were drawn to their new places over the pool's step, as the puffs of REND-32 do; the puffs,
     leaves, and trees and poles that fall by their own clock follow the drawn moment too.
+- **REND-41** *(v1.46)*: What isn't seen isn't worked on. While the storm view draws the funnel and the dust in its own way (Spec 11), the plain
+  view's funnel isn't rebuilt and its dust tracers aren't carried. Switched to the plain view, the dust is at once what carrying it all along
+  would have left: as many tracers, within 15% as high and as far out, none older than the tornado; the funnel is a function of the moment and needs nothing.
+- **REND-42** *(v1.46)*: Edges are smoothed once. The storm view smooths them where the sim's scene is drawn, four samples a pixel; the page's own buffer, which only
+  gets the finished picture, has one sample and no depth. The plain view in the same page (the storm switched off) is drawn into a target of its own with four
+  samples a pixel, in the screen's colors, and copied: the same picture as before. The lab, which has no storm, smooths on the screen as before.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -648,8 +654,18 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    0.14 ms for writing the slots of those that moved. One that lies still costs nothing at a draw; a first version that placed and wrote every
    piece at every draw took twice that, and in the frame test about 1 ms of the main thread's time a frame. For vehicles, trees and poles only what is on its way.
 
+22. **Hidden dust and funnel left alone (v1.46):** the storm view has hidden the tracers since Spec 11, and they were still carried through the wind at every draw:
+   2.4 ms of the main thread's time a frame for an EF4 (23,800 tracers), and their places sent to the card. Letting the dust build up again when the storm is switched off would show a
+   bare tornado for the first 20 s; instead each tracer is given a moment of its life and carried from where it was lifted, once: 0.2 s for an EF4, at a click that
+   changes the whole picture anyway.
+23. **Edges smoothed once (v1.46):** the page's buffer had four samples a pixel for a flat picture that fills it, so the graphics card kept and merged 8 million equal ones
+   a frame. A browser can't change that while the page is open, so the plain view brings its own target. It is marked as a screen for three.js (r170: `isXRRenderTarget`), which then
+   applies the brightness and color curve as on the page, before the samples are merged. Cost: none in the storm view; in the plain view one copy a frame (under 0.1 ms).
+
 ## Changelog
 
+- v1.46 (2026-12-24, Phase 14 slice B1): the plain view's dust and funnel rest while the storm view hides them (REND-41, decision 22); edges are smoothed once (REND-42,
+  decision 23). Approved.
 - v1.45 (2026-12-24, Phase 14 slice B1): flying debris and moving vehicles, trees and poles are drawn between the sim's states, never through a wall or slab
   (REND-40, decision 21). Approved.
 - v1.44 (2026-12-24, Phase 14 slice B1): the graphics card's name is asked for once per context (REND-39, decision 20). Approved.

@@ -53,6 +53,7 @@ const view = createRenderer(
   () => ({ pieces: sim.debris.aloft, version: sim.aloftVersion }),
   () => sim.world.blocks,
   () => sim.world,
+  true,
 );
 // Touch gestures on the view (Spec 21): pinch, twist, tilt, height, taps.
 bindTouch(app, view);
