@@ -247,8 +247,9 @@ which the old full scan runs beside it and must agree.
 | Only changed buildings are sent | a change that doesn't raise the building's revision number (lost siding may be one); a house handed back by the detail zone; a reset or another town |
 | Only part of the roughness field is rebuilt | a flattened house, fallen trees, scoured ground, and all that lies downwind of them |
 | *(D, built: DMG-19)* A building in town waits until wind and pressure together could break the weakest part it has left | a debris hit; anything of it failing; a window breaking or another opening; a neighbor or tree falling on it; a new roughness field; suction vortices; the storm's rear-flank winds; a slide; a reset |
-| *(D)* A piece high in the air meets nothing | coming down; a taller building ahead; a sideways gust toward one; a tree top or crown reaching below its center; the detail zone taking it |
-| *(D)* A falling tree gets its extra solver rounds late | first touch of anything; the wind swinging it back up; its support going |
+| *(D, built: DEB-54)* The parts of a building that no body can reach are out of the heavy engine's world | a body thrown at it at any speed; one at rest that is hit or wakes; one made beside it; one coming down from high up; **a parked car that may be pushed into it**; the building losing a part and being built anew; its sliding |
+| *(D, built: DEB-55)* A heavy piece below 40 m/s isn't swept to its first contact | its path having crossed a wall, roof or floor (checked after every step, and it is set back); a parked car in its way (swept at any speed) |
+| *(D, built: TREE-22)* A hinged tree gets 6 solver rounds more, not 16, and a stop keeps the ground from throwing it back up | the stop holds it only against what it landed on: wind that lifts it, a blow from a loose piece and its hinge breaking move it as before |
 | A ground tile isn't read again for the roughness | a cell's state changing; the tile being new; wind alone still makes a new field, so what waits for its wind looks again |
 | Vehicles and poles wait for their time | a new roughness field; a neighbor pole; a sliding house; debris; a car pushed by a car |
 | Things behind the camera or far off are drawn simply or not at all | a fast turn, a jump to another view, follow mode, the inspector's highlight, debris thrown toward the camera |
@@ -607,3 +608,30 @@ A building is looked at only when wind and pressure together could break the wea
 - *Found on the way:* the calm screen took a fence as square to the wind whichever way it ran, so 450 houses with one run of fence left were worked out in full at every step (fixed, no result changes).
 - *What wakes them* (DMG-19): the row in the table above, each with its test.
 - *A town of 4 times the area* (SIM-19): a step costs 8% more (9.63 → 10.41 ms with the heavy engine in line), inside the 10% (27% before). A frame costs 13% more (1.30 → 1.47 ms; 36% before): not yet.
+
+### D2: the heavy engine
+
+| ms a physics step, on recorded input | Before | Now |
+|---|---|---|
+| All | 4.81 | 4.05 |
+| 95% of steps under | 5.26 | 4.85 |
+| Worst step | 13.3 | 9.9 |
+| The physics library's own step | 3.37 | 2.41 |
+
+At 1,414 bodies before and 1,474 now: the paths differ, so the numbers do too.
+
+Built:
+- *Falling trees* (Spec 15 v1.22, TREE-22): 6 solver rounds more for a hinged tree instead of 16, and a stop where it lands. With fewer rounds alone the trees shivered and stayed awake.
+- *Building parts out of reach* (Spec 04 v3.16, DEB-54): of about 17,000 wall bays, roof cells and floors built around the pieces, 11,000 can't be reached by any before the next look. They are out of the library's world until one could.
+- *Full sweeps only above 40 m/s* (Spec 04 v3.16, DEB-55), by houses too: 1,600 random throws at up to 120 m/s, none through, with the sweep or without.
+
+What the comparison over seeds caught: the first version moved 5% more parked cars (754 against 718, the limit is 29). Two causes. A parked car didn't count as something that needs the wall beside it, so a hit pushed it into the house (37 cm in the test
+that now covers it). And the wind's push held for a second step moved more of them. The first is fixed, the second is out. Now 731, inside the limit, as is everything else in both scenes.
+
+Tried and dropped, each under 3% of the thread:
+- The wind's push on a flying piece held for a second step: 0.1 ms less in one place, as much more in others.
+- Pieces still in balance on a roof retired early; lists of the buildings round each body; three solver iterations for four (about 2%).
+
+Left out of the plan, after the count:
+- *Pieces high in the air meeting nothing:* 7% of the hits between two pieces happen up there, and only 37 of 1,099 awake bodies are above the tallest building.
+- *A higher weight for what counts as heavy:* hardly any of these pieces is under 80 kg.

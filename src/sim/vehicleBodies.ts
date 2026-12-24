@@ -122,6 +122,8 @@ export interface StandBy {
   until: number;
   /** It stood still when last looked at. */
   still?: boolean;
+  /** The buildings whose parts it could be pushed into, by index (Spec 04 v3.16). */
+  at: number[];
 }
 
 export class ParkedVehicles {

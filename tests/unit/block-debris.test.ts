@@ -287,7 +287,7 @@ describe("Spec 22 — debris and typed buildings", () => {
     }
   });
 
-  test("BLDG-12: a slow heavy piece at a typed building does without the full sweep, and is stopped; a fast one, or one by a house, has it", () => {
+  test("BLDG-12, DEB-55: a slow heavy piece at a typed building or a house does without the full sweep, and is stopped; a fast one has it", () => {
     const b = make("bigBox");
     // Whole sheets, 5 cm and 15 cm thick, straight at the long wall and at the roof, just under and over the limit.
     const fly = (v: number, kind: "deckSheet" | "wallPanel", down: boolean, house: boolean) => {
@@ -311,8 +311,8 @@ describe("Spec 22 — debris and typed buildings", () => {
     };
     for (const kind of ["deckSheet", "wallPanel"] as const) {
       // (Falling, a sheet gains speed: it starts well under.)
-      expect([fly(HEAVY.fullCcdBlocks - 1, kind, false, false), fly(5, kind, true, false)]).toEqual([false, false]);
-      expect([fly(HEAVY.fullCcdBlocks + 10, kind, false, false), fly(HEAVY.fullCcdBlocks - 1, kind, false, true)]).toEqual([true, true]);
+      expect([fly(HEAVY.fullCcd - 1, kind, false, false), fly(5, kind, true, false), fly(HEAVY.fullCcd - 1, kind, false, true)]).toEqual([false, false, false]);
+      expect([fly(HEAVY.fullCcd + 10, kind, false, false), fly(HEAVY.fullCcd + 10, kind, false, true)]).toEqual([true, true]);
     }
   });
 

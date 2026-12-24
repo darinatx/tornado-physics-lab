@@ -31,6 +31,7 @@ import { worldToBlock } from "../core/blocks/layout";
 import type { BlockBuilding } from "../core/blocks/types";
 import { BlockColliders } from "./blockColliders";
 import { stopPoint } from "./stopPoint";
+import { PartsNear } from "./partsNear";
 import { buildTownColliders, FIXED_GROUPS } from "./townColliders";
 import type { TownHit } from "./structureWorld";
 import { tableAt } from "../core/terrain/roughness";
@@ -78,6 +79,7 @@ import type { Paving } from "../core/terrain/paving";
 
 /** Zero velocity (never mutated). */
 const NONE: readonly never[] = Object.freeze([]);
+const NO_HOUSES: number[] = [];
 const STILL: Vec3 = Object.freeze({ x: 0, y: 0, z: 0 });
 /** A vehicle's nose, in its own axes. */
 const NOSE: Vec3 = Object.freeze({ x: 1, y: 0, z: 0 });
@@ -140,6 +142,8 @@ interface Heavy {
   k: number;
   /** Full CCD on (fast). */
   ccd: boolean;
+  /** Fast for soft CCD's look-ahead alone, but not swept: its middle's path is checked after the step (Spec 04 v3.16). */
+  path?: boolean;
   /** Wind at it, as last sampled. */
   wind: Vec3 | null;
   /** Linear and angular velocity read this step, before world.step (null: not read). */
@@ -153,6 +157,11 @@ interface Heavy {
   stillSince: number | null;
   /** Asleep since (s), or null while awake. */
   asleepSince: number | null;
+  /** A parked vehicle is in its way. */
+  atVehicle?: boolean;
+  /** Whether the houses round it have been looked up yet; and how much farther it may go before they must be again (m; Spec 04 v3.16). */
+  looked?: boolean;
+  lead?: number;
   /** Houses around it when it fell asleep (kept built while it sleeps). */
   houses: number[] | null;
   /** The step a sliding house last touched it in (Spec 04 v3.9). */
@@ -184,7 +193,7 @@ interface Heavy {
 const heavyOf = (o: Heavy): Heavy => ({
   p: o.p, body: o.body, collider: o.collider, colliders: o.colliders, boxes: o.boxes, verts: o.verts, touch: o.touch, parts: o.parts,
   anchor: o.anchor, hinge: o.hinge, within: undefined, inTrees: 0, source: o.source, bornAt: o.bornAt, mass: o.mass, plates: o.plates, dims: o.dims, vehicle: o.vehicle,
-  k: o.k, ignore: o.ignore, wind: o.wind, v: o.v, av: o.av, pose: o.pose, push: o.push, extent: undefined, radius: undefined, ccd: o.ccd, softCcd: undefined,
+  k: o.k, ignore: o.ignore, wind: o.wind, v: o.v, av: o.av, path: false, atVehicle: false, looked: false, lead: 0, pose: o.pose, push: o.push, extent: undefined, radius: undefined, ccd: o.ccd, softCcd: undefined,
   mu: undefined, stillSince: o.stillSince, asleepSince: o.asleepSince, houses: o.houses,
   restExcess: undefined, restF: undefined, held: undefined, shake: undefined, shaken: undefined, pushed: undefined, landing: undefined, lift: 0, foot: o.hinge ? norm(o.p.pos.x - o.hinge.at.x, o.p.pos.y - o.hinge.at.y, o.p.pos.z - o.hinge.at.z) : 0,
   slid: o.slid, snags: o.snags, snagU: o.snagU, pin: o.pin,
@@ -258,6 +267,8 @@ export class HeavyDebris implements HeavySink {
   readonly world: RAPIER.World;
   private readonly events: RAPIER.EventQueue;
   private readonly bodies: Heavy[] = [];
+  /** Those with a tree's crown. */
+  private readonly crowned: Heavy[] = [];
   private readonly byCollider = new Map<number, Heavy>();
   /** Houses built as colliders, by index; and each collider's house and envelope plane. */
   private readonly built = new Map<number, BuiltHouse>();
@@ -390,6 +401,7 @@ export class HeavyDebris implements HeavySink {
     const h = heavyOf({ p, body, collider: colliders[0]!, colliders, boxes: [], verts, touch: new Map(), parts, anchor, ...(t.hinge ? { hinge: t.hinge } : {}), source: -1, bornAt: time, mass, plates: treePlates(t), dims: [len, t.crownWidth, t.stemDia], asleepSince: null, houses: null, stillSince: null, ignore: null, wind: null, ccd: false, k: this.taken++, slid: 0, snags: 0, snagU: snagDraw(p.id, 0), pin: null });
     for (const c of colliders) this.byCollider.set(c.handle, h);
     this.bodies.push(h);
+    if (colliders.length > 1) this.crowned.push(h);
     p.q = [p.q[0], p.q[1], p.q[2], p.q[3]];
     p.vel = { x: p.vel.x, y: p.vel.y, z: p.vel.z };
     p.resting = false;
@@ -409,7 +421,7 @@ export class HeavyDebris implements HeavySink {
   private standsIn(h: Heavy): void {
     const tree = h.p.tree;
     if (!tree) {
-      for (const o of this.bodies) if (o !== h && o.p.tree && o.colliders.length > 1) this.inside(o, h);
+      for (const o of this.crowned) this.inside(o, h);
       return;
     }
     if (h.colliders.length < 2) return;
@@ -536,17 +548,23 @@ export class HeavyDebris implements HeavySink {
     // looks round itself every 16th, for what it leans on.
     const { nearM, highest, keepSteps } = VEHICLE_MOTION;
     const ahead = 6 * this.dt;
-    const awake = (i: number): void => this.solid(i, keepSteps[0]);
+    let met = false;
+    const awake = (i: number): void => {
+      met = true;
+      this.solid(i, keepSteps[0]);
+    };
     const asleep = (i: number): void => this.solid(i, keepSteps[1]);
     for (const h of this.bodies) {
       const still = h.asleepSince !== null;
       if ((n + h.k) % (still ? 16 : 4) !== 0) continue;
+      h.atVehicle = false;
       const t = h.pose?.t ?? h.p.pos;
       h.extent ??= this.extentOf(h);
       const v = h.p.vel;
       const low = t.y - h.extent - nearM + Math.min(0, v.y * ahead);
       if (low > highest) continue;
       const margin = still ? 0.1 : nearM;
+      met = false;
       const tree = h.p.tree;
       if (tree) {
         // (Along its stem, from its foot, within its crown's half width and what it moves.)
@@ -554,6 +572,7 @@ export class HeavyDebris implements HeavySink {
         P.near(t.x, t.z, (1 - 2 * (qy * qy + qz * qz)) * tree.stemLen, 2 * (qx * qz - qw * qy) * tree.stemLen, tree.crownWidth / 2 + margin + (still ? 0 : Math.hypot(v.x, v.z) * ahead), low, still ? asleep : awake);
       } else if (still) P.near(t.x, t.z, 0, 0, h.extent + margin, low, asleep);
       else P.near(t.x, t.z, v.x * ahead, v.z * ahead, h.extent + margin, low, awake);
+      h.atVehicle = met;
     }
     // So does a house that slides: its walls are there for them, whatever else is near (Spec 23 v1.4).
     this.pushing.clear();
@@ -581,7 +600,12 @@ export class HeavyDebris implements HeavySink {
     }
     const { body, colliders } = buildVehicleBody(this.world, P.defs[i]!, P.pos[i]!, P.q[i]!);
     body.sleep();
-    P.standBy.set(i, { body, colliders, until });
+    const { x, y, z } = P.pos[i]!;
+    const r = P.defs[i]!.length + HEAVY.partReach;
+    const at: number[] = [];
+    for (const b of this.near(x, z)) if (this.reaches(b, P.pos[i]!, r) && this.indexById.has(b.id)) at.push(this.indexById.get(b.id)!);
+    if (this.blocksNear) for (const b of this.blocksNear(x, z)) if (nearBlock(b, x, y, z, r)) at.push(this.indexById.get(b.id)!);
+    P.standBy.set(i, { body, colliders, until, at });
     for (const c of colliders) this.solidOf.set(c.handle, i);
   }
 
@@ -814,6 +838,7 @@ export class HeavyDebris implements HeavySink {
   /** Take a body out of the world, its colliders and its hinge with it. */
   private remove(h: Heavy): void {
     if (h.within) for (const o of h.within.pieces) o.inTrees!--;
+    if (h.p.tree && h.colliders.length > 1) this.crowned.splice(this.crowned.indexOf(h), 1);
     for (const c of h.colliders) this.byCollider.delete(c.handle);
     this.world.removeRigidBody(h.body);
     if (h.anchor) this.world.removeRigidBody(h.anchor);
@@ -858,23 +883,43 @@ export class HeavyDebris implements HeavySink {
    *  once nothing has wanted them for a while (a body moving in and out would rebuild them). */
   private updateHouses(): void {
     const want = this.want;
-    want.clear();
+    // (Every other step, and at once round a new body.)
+    const all = this.stepCount % HEAVY.houseEvery === 0;
+    if (all) {
+      want.clear();
+      this.partsNear.clear();
+    }
     for (const b of this.pushing) want.add(this.indexById.get(b.id)!);
+    // (A parked vehicle that may be hit needs the walls round it too.)
+    if (all && this.parked)
+      for (const [k, { at }] of this.parked.standBy) {
+        const t = this.parked.pos[k]!;
+        const r = this.parked.defs[k]!.length / 2 + HEAVY.partReach;
+        for (const i of at) this.partsNear.reach(i, t.x - r, t.y - r, t.z - r, t.x + r, t.y + r, t.z + r);
+      }
     for (const h of this.bodies) {
+      if (!all && h.looked) continue;
+      h.looked = true;
       // A sleeping body keeps only the house it lies on or against (its slab and walls hold it);
       // the rest come back the step it wakes.
       const asleep = h.asleepSince !== null;
+      const t = h.pose?.t ?? h.body.translation();
       if (asleep && h.houses) {
-        for (const i of h.houses) want.add(i);
+        const r = (h.extent ??= this.extentOf(h)) + HEAVY.partReach;
+        for (const i of h.houses) {
+          want.add(i);
+          this.partsNear.reach(i, t.x - r, t.y - r, t.z - r, t.x + r, t.y + r, t.z + r);
+        }
         continue;
       }
-      const t = h.pose?.t ?? h.body.translation();
       // High up there's nothing to hit: houses are built as it comes down. (Every point of it
       // above HEAVY.highY: a tree by its crown's lowest point, not its center; a top 14 m long
       // with its center at 11.6 m had its crown on a roof; Spec 15 v1.7.)
       h.extent ??= this.extentOf(h);
+      const none = asleep ? NO_HOUSES : null;
       if (t.y - h.extent > this.highY) {
-        h.houses = null;
+        h.lead = t.y - h.extent - this.highY;
+        h.houses = none;
         continue;
       }
       const tree = h.p.tree;
@@ -884,11 +929,11 @@ export class HeavyDebris implements HeavySink {
         low = Infinity;
         for (const c of at) low = Math.min(low, c.y - tree!.crownWidth / 2);
         if (low > this.highY) {
-          h.houses = null;
+          h.houses = none;
           continue;
         }
       } else if (t.y > this.highY) {
-        h.houses = null;
+        h.houses = none;
         continue;
       }
       let reach = asleep ? HEAVY.restReach : HEAVY.houseReach;
@@ -897,6 +942,13 @@ export class HeavyDebris implements HeavySink {
       // its foot, middle and tip, measured from the nearest point of its stem (Spec 15 v1.2).
       if (tree) reach += tree.crownWidth / 2;
       const tip = at ? at[at.length - 1]! : t;
+      // What it could touch before the next look (its middle and any turn of it; a tree along its stem).
+      const v = h.pose?.v ?? h.p.vel;
+      const w = tree ? (h.av ?? STILL) : STILL;
+      h.lead = HEAVY.partReach + (norm(v.x, v.y, v.z) + (tree ? norm(w.x, w.y, w.z) * tree.stemLen : 0)) * this.dt * (HEAVY.houseEvery + 1);
+      const r = h.lead + (tree ? tree.crownWidth / 2 : h.extent);
+      const x0 = Math.min(t.x, tip.x) - r, y0 = Math.min(t.y, tip.y) - r, z0 = Math.min(t.z, tip.z) - r;
+      const x1 = Math.max(t.x, tip.x) + r, y1 = Math.max(t.y, tip.y) + r, z1 = Math.max(t.z, tip.z) + r;
       const sx = tip.x - t.x;
       const sz = tip.z - t.z;
       const ss = sx * sx + sz * sz;
@@ -906,6 +958,7 @@ export class HeavyDebris implements HeavySink {
           const u = ss > 0 ? Math.min(1, Math.max(0, ((b.x - t.x) * sx + (b.z - t.z) * sz) / ss)) : 0;
           if (norm(b.x - t.x - u * sx, 0, b.z - t.z - u * sz) > norm(b.width, 0, b.depth) / 2 + reach) continue;
           const i = this.indexById.get(b.id);
+          if (i !== undefined) this.partsNear.reach(i, x0, y0, z0, x1, y1, z1);
           if (i === undefined || (at && mine?.includes(i)) || (at && !mine && want.has(i))) continue;
           want.add(i);
           mine?.push(i);
@@ -915,6 +968,7 @@ export class HeavyDebris implements HeavySink {
             if (!nearBlock(b, c.x, c.y, c.z, reach + h.extent)) continue;
             const i = this.indexById.get(b.id)!;
             want.add(i);
+            this.partsNear.reach(i, x0, y0, z0, x1, y1, z1);
             if (mine && !mine.includes(i)) mine.push(i);
           }
       }
@@ -925,6 +979,7 @@ export class HeavyDebris implements HeavySink {
       if (!want.has(i) && this.stepCount - (this.wantedAt.get(i) ?? 0) > HEAVY.keepHouseSteps) {
         this.removeHouse(built);
         this.built.delete(i);
+        this.partsNear.drop(i);
         this.wantedAt.delete(i);
       }
     // (A mobile home that rolled is gone from its piers at once: nothing is near it any more.)
@@ -932,6 +987,7 @@ export class HeavyDebris implements HeavySink {
       if (set.b.rolledAt >= 0 || (!want.has(i) && this.stepCount - (this.wantedAt.get(i) ?? 0) > HEAVY.keepHouseSteps)) {
         set.dispose();
         this.blockBuilt.delete(i);
+        this.partsNear.drop(i);
         this.wantedAt.delete(i);
       }
     // Rebuild what changed (a failed component, a broken window): in index order.
@@ -948,10 +1004,10 @@ export class HeavyDebris implements HeavySink {
     }
     order.sort((a, b) => a - b);
     // A sleeping tree leaning on a house that changed (a roof under it failed) wakes: its support
-    // may be gone (Spec 15 v1.2; a free one too, v1.7).
+    // may be gone (Spec 15 v1.2; a free one too, v1.7). (No houses: it fell asleep since they were last looked up.)
     if (order.length)
       for (const h of this.bodies)
-        if ((h.p.tree || h.restF) && h.houses && h.body.isSleeping() && h.houses.some((i) => order.includes(i))) {
+        if ((h.p.tree || h.restF) && h.body.isSleeping() && (!h.houses || h.houses.some((i) => order.includes(i)))) {
           h.body.wakeUp();
           h.restExcess = undefined;
           h.restF = undefined;
@@ -984,11 +1040,15 @@ export class HeavyDebris implements HeavySink {
       for (const c of colliders) this.houseOf.set(c.handle, i);
       for (const [k, v] of planes) this.planeOf.set(k, v);
       this.built.set(i, { rev: b.rev, from: b, colliders, parts, carrier, at: { x: b.shift?.x ?? 0, z: b.shift?.z ?? 0 } });
+      this.partsNear.set(i, colliders, carrier !== null);
     }
+    this.partsNear.update(this.stepCount, all);
   }
 
   /** Houses sliding off their foundations (Spec 04 v3.9). */
   private readonly sliding = new Set<Building>();
+  /** Which of the built houses' parts are in the world (Spec 04 v3.16). */
+  readonly partsNear = new PartsNear();
   /** Those with a parked vehicle within reach (Spec 23 v1.4). */
   private readonly pushing = new Set<Building>();
   /** A house that has begun to slide (its copy here: the engine moves it). */
@@ -1151,6 +1211,7 @@ export class HeavyDebris implements HeavySink {
         },
       );
       this.blockBuilt.set(i, { rev: b.rev, set, at: { x: b.shift?.x ?? 0, z: b.shift?.z ?? 0 } });
+      this.partsNear.set(i, set.colliders, b.shift !== null);
     } else if (had.rev !== b.rev) {
       had.rev = b.rev;
       const dx = (b.shift?.x ?? 0) - had.at.x;
@@ -1158,6 +1219,7 @@ export class HeavyDebris implements HeavySink {
       const moved = b.rolledAt < 0 && (dx !== 0 || dz !== 0);
       const carried = moved ? this.against(had.set.colliders) : null;
       had.set.sync();
+      this.partsNear.set(i, had.set.colliders, b.shift !== null);
       if (carried) this.carry(b, carried, had.set.colliders, dx, dz);
       had.at = { x: b.shift?.x ?? 0, z: b.shift?.z ?? 0 };
     }
@@ -1373,9 +1435,11 @@ export class HeavyDebris implements HeavySink {
       // stops it; full CCD's sweeps of its large hull cost 8% of the heavy step. Spec 15 v1.3.
       // A spinning top's tip reaching into a slab is held above it point by point instead,
       // `keepAbove`; Spec 15 v1.7.)
-      // (Nor, below `fullCcdBlocks`, one at a typed building and no house: soft CCD stops it there, and `holdCenter`
-      // checks its path besides; Spec 04 v3.12.)
-      const fast = !h.p.tree && clear && speed * dt > h.dims[2] / 2 && !(this.blocksNear && speed < HEAVY.fullCcdBlocks && this.atBlockOnly(h));
+      // (Nor below `fullCcd`: soft CCD stops it, and `holdCenter` checks its path besides; Spec 04 v3.12, v3.16. But at a parked vehicle: pressed into one,
+      // it would push it out.)
+      const quick = !h.p.tree && clear && speed * dt > h.dims[2] / 2;
+      const fast = quick && (speed >= HEAVY.fullCcd || h.atVehicle === true);
+      h.path = quick && !fast;
       if (fast !== h.ccd) {
         h.body.enableCcd(fast);
         h.ccd = fast;
@@ -1469,6 +1533,12 @@ export class HeavyDebris implements HeavySink {
         let t = body.translation();
         let r = body.rotation();
         let v = body.linvel();
+        // Farther than was reckoned with (it was hit): what it could touch now is looked up at once, and its path checked if it got there.
+        const far = norm(v.x, v.y, v.z) * this.dt;
+        if ((h.lead! -= far) < far) {
+          h.looked = false;
+          if (h.lead! < 0) h.path = true;
+        }
         // High enough that no part of it can be below a slab top or snagged (its reach from its
         // origin, whatever its turn): no floor to keep it above, and a pin lets go (Spec 18:
         // most bodies fly, and these checks were a fifth of the pose pass).
@@ -1492,7 +1562,7 @@ export class HeavyDebris implements HeavySink {
             v = body.linvel();
           }
         }
-        if (!h.hinge && (p.tree ? this.holdStem(h, t, r) : this.blocksNear && this.holdCenter(h, t, r))) {
+        if (!h.hinge && (p.tree ? this.holdStem(h, t, r) : (this.blocksNear || h.path) && this.holdCenter(h, t, r))) {
           t = body.translation();
           r = body.rotation();
           v = body.linvel();
@@ -1519,6 +1589,7 @@ export class HeavyDebris implements HeavySink {
         h.asleepSince ??= time;
         p.restedAt = Math.min(p.restedAt, time);
       } else {
+        if (h.asleepSince !== null) h.looked = false;
         h.asleepSince = null;
         p.restedAt = Infinity;
       }
@@ -1690,32 +1761,25 @@ export class HeavyDebris implements HeavySink {
    */
   private holdCenter(h: Heavy, t: Vec3, r: { x: number; y: number; z: number; w: number }): boolean {
     let blocks: BlockBuilding[] | null = null;
+    let houses: Building[] | null = null;
     let crossed = false;
-    for (const b of this.blocksNear!(t.x, t.z))
+    if (h.path && Math.min(t.y, h.p.pos.y) < this.houseY)
+      for (const near of this.near(t.x, t.z)) {
+        const b = this.standing(near);
+        if (b.sweep.failed || !this.reaches(b, t, 0)) continue;
+        (houses ??= []).push(b);
+        const m = b.moving;
+        const c: EnvelopeHit | null = crossed ? null : clipEnvelope(b, m ? { x: h.p.pos.x + m.x, y: h.p.pos.y, z: h.p.pos.z + m.z } : h.p.pos, t);
+        crossed ||= !!c && c.surface.kind !== "opening";
+      }
+    if (this.blocksNear) for (const b of this.blocksNear(t.x, t.z))
       if (nearBlock(b, t.x, t.y, t.z, HEAVY.holdReach)) {
         (blocks ??= []).push(b);
         const c: BlockHit | null = crossed ? null : clipBlock(b, h.p.pos, t);
         crossed ||= !!c && c.surface.kind !== "opening";
       }
-    if (!blocks || !crossed) return false;
-    return this.setBack(h, t, r, NONE, blocks, [h.p.pos], [{ x: t.x, y: t.y, z: t.z }]);
-  }
-
-  /** Can it touch a typed building, and no house (a loose body, before a step)? */
-  private atBlockOnly(h: Heavy): boolean {
-    const { x, y, z } = h.p.pos;
-    const r = h.radius! + HEAVY.holdReach;
-    let at = false;
-    for (const b of this.blocksNear!(x, z)) if (nearBlock(b, x, y, z, r)) at = true;
-    if (!at) return false;
-    for (const near of this.near(x, z)) {
-      const b = this.standing(near);
-      const reach = Math.hypot(b.width, b.depth) / 2 + r;
-      const dx = b.x + (b.shift?.x ?? 0) - x;
-      const dz = b.z + (b.shift?.z ?? 0) - z;
-      if (dx * dx + dz * dz < reach * reach) return false;
-    }
-    return true;
+    if (!crossed) return false;
+    return this.setBack(h, t, r, houses ?? NONE, blocks ?? NONE, [h.p.pos], [{ x: t.x, y: t.y, z: t.z }]);
   }
 
   /** Set a body back by what its points crossed from `was` to `now` (moved along with it). */
@@ -2108,7 +2172,10 @@ export class HeavyDebris implements HeavySink {
   /** A caller that sets a body's pose or velocity itself (a test) calls this before the next
    *  step: the poses the last step read are no longer current. */
   moved(): void {
-    for (const h of this.bodies) h.pose = undefined;
+    for (const h of this.bodies) {
+      h.pose = undefined;
+      h.looked = false;
+    }
   }
 
   dispose(): void {

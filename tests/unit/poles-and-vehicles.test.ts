@@ -17,6 +17,7 @@ import { renderReport } from "../../src/ui/report/html";
 import { SimHost, SimMirror } from "../../src/sim/simMirror";
 import type { FrameMsg, ToHost } from "../../src/sim/simMirror";
 import { baseState } from "../helpers";
+import { exactHouse } from "../houseHelpers";
 import { sharedTown } from "../towns";
 import { sharedSetup } from "../harness/sharedSetup";
 import { SLIDE } from "../../src/config/buildings";
@@ -734,6 +735,23 @@ describe("Spec 23 — vehicles as bodies", () => {
     // Once: each is there one time only.
     go(2);
     expect([taken.length, shown()]).toEqual([2, 3]);
+  });
+
+  test("DEB-54: a parked car about to be hit has the wall behind it: pushed at it, the car stops there", () => {
+    const house = exactHouse({}, 0, false);
+    const face = house.x + house.width / 2;
+    // Its nose 0.3 m from the wall; a panel comes for its tail from 12 m off.
+    const car = vehicle(0, "sedan", face + VEHICLES.sedan.length / 2 + 0.3, 0, 0);
+    const h = new HeavyDebris([house], () => [house], DT, [], { specs: [car], paving: null });
+    const ram = panelAt(1, { x: face + 17, y: 0.7, z: 0 }, [0, 0, 0, 1]);
+    h.take(Object.assign(ram, { def: { ...ram.def, mass: 1500 }, vel: { x: -45, y: 0, z: 0 } }), { id: -1 }, 0);
+    for (let k = 1; k <= 90; k++) {
+      h.step(air(0), "open", k * DT);
+      const p = at(h, 0);
+      expect(p.x - VEHICLES.sedan.length / 2, `step ${k}`).toBeGreaterThan(face - 0.15);
+    }
+    expect(Math.abs(at(h, 0).x - car.x)).toBeGreaterThan(0.1);
+    h.dispose();
   });
 
   test("VEH-07: a panel asleep on a parked car falls to the ground when the car is driven from under it", () => {

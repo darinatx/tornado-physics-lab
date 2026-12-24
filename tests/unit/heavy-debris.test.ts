@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import { DEBRIS_KINDS, HEAVY, sheet } from "../../src/config/debris";
 import { IMPACT } from "../../src/config/impacts";
 import { MS_PER_MPH } from "../../src/config/units";
@@ -23,6 +23,9 @@ import { touchesPiece, touchesTree } from "../../src/core/impact/contact";
 import { newSlide, stepSlide } from "../../src/core/damage/slide";
 import { createLocalHeavy } from "../../src/sim/heavyBackend";
 import { PassThroughMonitor } from "../../src/sim/passThrough";
+import { createBlockBuilding } from "../../src/core/blocks/damage";
+import { randomBlockSpec } from "../../src/core/blocks/layout";
+import type { BlockBuilding } from "../../src/core/blocks/types";
 
 const DT = 1 / 60;
 
@@ -1467,5 +1470,122 @@ describe("Spec 04 v3.12 — nothing hangs where another heavy piece was", () => 
     const across: Piece = { ...tree(90), pos: { x: 6, y: 0.4, z: -5 }, q: turn(-90, "y") };
     expect(touchesPiece(across, tree(90, { crownMass: 0 }), 0.15)).toBe(true);
     expect(touchesPiece({ ...across, pos: { x: 6, y: 8, z: -5 } }, tree(90, { crownMass: 0 }), 0.15)).toBe(false);
+  });
+});
+
+describe("Spec 04 v3.16 — the heavy world leaves out what can't matter", () => {
+  beforeAll(initRapier);
+
+  /** What the heavy world keeps out of itself, for the tests below. */
+  type Inside = { bodies: { p: Piece; collider: Collider; ccd: boolean }[]; partsNear: { off(i: number): Collider[] } };
+  type Collider = { contactCollider(o: Collider, ahead: number): unknown; isEnabled(): boolean };
+  /** Whether any body touches a part that is switched off, in the first building. */
+  const touchesOff = (h: HeavyDebris): boolean => {
+    const { bodies, partsNear } = h as unknown as Inside;
+    const off = partsNear.off(0);
+    return bodies.some((b) => off.some((c) => c.contactCollider(b.collider, 0) !== null));
+  };
+  const typed = (type: "bigBox" | "midRise"): BlockBuilding => createBlockBuilding({ ...randomBlockSpec(type, 100_001, createRng(1), 0, 0, 0.3) });
+  const spun = (p: Piece, rng: () => number): Piece => {
+    const q = [rng() - 0.5, rng() - 0.5, rng() - 0.5, rng() - 0.5];
+    const l = Math.hypot(...q);
+    return { ...p, q: q.map((x) => x / l) as Piece["q"], angVel: { x: 20 * rng() - 10, y: 20 * rng() - 10, z: 20 * rng() - 10 } } as Piece;
+  };
+
+  test.each(["house", "bigBox", "midRise"] as const)("DEB-54, DEB-55: a heavy piece thrown at any speed meets every part of a building in its way, those switched off too, and none gets through: %s", (what) => {
+    const rng = createRng(11);
+    let [most, least] = [0, 1];
+    for (let n = 0; n < 40; n++) {
+      const house = what === "house" ? exactHouse() : null;
+      const block = what === "house" ? null : typed(what);
+      const b = house ?? block!;
+      const R = Math.hypot(b.width, b.depth) / 2 + 4 + 12 * rng();
+      const [turn, up] = [2 * Math.PI * rng(), 1.2 * rng()];
+      const to = { x: b.x + (rng() - 0.5) * 0.8 * b.width, y: 0.5 + 0.9 * rng() * (block?.top ?? 5), z: b.z + (rng() - 0.5) * 0.8 * b.depth };
+      const at = { x: b.x + R * Math.cos(turn) * Math.cos(up), y: Math.max(2.5, to.y + R * Math.sin(up)), z: b.z + R * Math.sin(turn) * Math.cos(up) };
+      const v = 5 + 110 * rng();
+      const d = Math.hypot(to.x - at.x, to.y - at.y, to.z - at.z);
+      const p = spun(panel(at.x, at.y, at.z, { x: ((to.x - at.x) / d) * v, y: ((to.y - at.y) / d) * v, z: ((to.z - at.z) / d) * v }), rng);
+      const h = new HeavyDebris(house ? [house] : [], () => (house ? [house] : []), DT, block ? [block] : []);
+      h.take(p, NOBODY, 0);
+      const mon = new PassThroughMonitor(house ? [house] : [], block ? [block] : []);
+      for (let k = 0; k <= 40; k++) {
+        mon.observe(k * DT, [{ key: "p", source: "debris", label: "p", pos: p.pos }]);
+        h.step(air(0), "open", (k + 1) * DT);
+        expect(touchesOff(h), `${n}, ${v.toFixed(0)} m/s, step ${k}`).toBe(false);
+      }
+      const built = h as unknown as { built: Map<number, { colliders: Collider[] }>; blockBuilt: Map<number, { set: { colliders: Collider[] } }> };
+      const all = built.built.get(0)?.colliders ?? built.blockBuilt.get(0)?.set.colliders ?? [];
+      const share = all.filter((c) => c.isEnabled()).length / Math.max(all.length, 1);
+      [most, least] = [Math.max(most, share), Math.min(least, share)];
+      expect(mon.violations, `${n}, ${v.toFixed(0)} m/s`).toEqual([]);
+      h.dispose();
+    }
+    // (And they are left out: the most a single piece kept in, and the least.)
+    expect(most).toBeLessThan(1);
+    expect(least).toBeLessThan(0.3);
+  });
+
+  test("DEB-54: a part comes back in time for a piece at rest that is hit toward it, one made beside it, one the wind drops there, and in a house rebuilt round it", () => {
+    const house = exactHouse();
+    const wall = house.x + house.width / 2;
+    const h = new HeavyDebris([house], () => [house], DT);
+    const mon = new PassThroughMonitor([house]);
+    // Asleep 5 m from the wall.
+    const still = panel(wall + 7, 0.08, 0);
+    h.take(still, NOBODY, 0);
+    let time = 0;
+    const run = (seconds: number) => {
+      for (let k = 0; k < seconds / DT; k++) {
+        mon.observe(time, [...pieces].map((p) => ({ key: `${p.id}`, source: "debris", label: "p", pos: p.pos })));
+        h.step(air(0), "open", (time += DT));
+        expect(touchesOff(h), `${time.toFixed(2)} s`).toBe(false);
+      }
+    };
+    const pieces = new Set([still]);
+    const { bodies, partsNear } = h as unknown as Inside;
+    run(1.5);
+    expect(still.resting).toBe(true);
+    expect(partsNear.off(0).length).toBeGreaterThan(20);
+    // Hit from behind by a ton at 100 m/s.
+    const ram = panel(wall + 13, 0.1, 0, { x: -100, y: 0, z: 0 });
+    ram.def = { ...ram.def, mass: 3000 };
+    h.take(ram, NOBODY, time);
+    pieces.add(ram);
+    run(0.5);
+    expect(still.pos.x).toBeLessThan(wall + 6);
+    // One made against the far wall, moving into it.
+    const beside = panel(house.x - house.width / 2 - 2.2, 1.5, 1, { x: 60, y: 0, z: 0 });
+    h.take(beside, NOBODY, time);
+    pieces.add(beside);
+    run(0.3);
+    // The house loses a part: all its colliders are made anew, and those at a body are in at once.
+    house.panes[0]!.failed = { time: 0, mph: 0 } as unknown as FailureRecord;
+    house.rev++;
+    const before = bodies.length;
+    run(1);
+    expect(bodies.length).toBe(before);
+    // From high over the roof, where no house is looked for.
+    const above = panel(house.x, 40, 0, { x: 0, y: -90, z: 0 });
+    h.take(above, NOBODY, time);
+    pieces.add(above);
+    run(1);
+    expect(above.pos.y).toBeGreaterThan(2);
+    expect(mon.violations).toEqual([]);
+    h.dispose();
+  });
+
+  test("DEB-54: all of a house or a mobile home that slides stays in the heavy world", () => {
+    const home = createBlockBuilding({ ...randomBlockSpec("singleWide", 100_001, createRng(1), 0, 0, 0) });
+    const h = new HeavyDebris([], () => [], DT, [home]);
+    h.take(panel(home.width / 2 + 4, 0.08, 0), NOBODY, 0);
+    for (let k = 1; k < 40; k++) h.step(air(0), "open", k * DT);
+    const near = (h as unknown as Inside).partsNear;
+    expect(near.off(0).length).toBeGreaterThan(0);
+    home.shift = { x: 0.1, z: 0 };
+    home.rev++;
+    h.step(air(0), "open", 40 * DT);
+    expect(near.off(0)).toEqual([]);
+    h.dispose();
   });
 });
