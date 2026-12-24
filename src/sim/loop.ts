@@ -117,7 +117,7 @@ export interface Sim {
   /** Debris pool (read-only for callers). */
   readonly debris: Pick<
     DebrisField,
-    "pieces" | "stats" | "cap" | "settled" | "settledDropped" | "settledVersion" | "massSpawned" | "massLofted" | "massSkipped" | "massSwept" | "massLeftMap" | "massBySource" | "aloft" | "massAloft" | "massReturned" | "massOffMapAloft" | "massUntracked"
+    "pieces" | "stats" | "cap" | "settled" | "settledDropped" | "settledVersion" | "settledHidden" | "massSpawned" | "massLofted" | "massSkipped" | "massSwept" | "massLeftMap" | "massBySource" | "aloft" | "massAloft" | "massReturned" | "massOffMapAloft" | "massUntracked"
     | "massLight" | "massLightSpawned" | "massLightLofted" | "massLightRested" | "massLightOffMap" | "massLightUntracked"
   >;
   /** Spec 04 v3.0: bumped each time the aloft pool steps (the mirror sends it then). */

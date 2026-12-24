@@ -307,24 +307,49 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     const failed = (b: Building) => (b.detailFailures ?? []).reduce((n, g) => n + g.count, 0);
     // And every building walked, as the frame used to, for what only the changed ones are sent of (v1.25).
     const behind: string[] = [];
+    // Every ground-track tile's age in frames (v1.27), and the settled pieces' hidden flags.
+    const tiles = { late: [] as string[], sent: 0, waited: 0 };
+    const versions = new Map<object, number[]>();
     const shown = (w: Sim["world"], b: Building) => [b.rev, b.dod, !!b.detail, b.standIn?.rev, b.shift, b.moving, b.breached, b.sidingLost, b.coverLost, b.holes, allFailures(b).length, b.standIn && allFailures(b.standIn).length, b.peakMph, w.closestEdge(b)];
     for (let i = 0; i < 200; i++) {
       mirror.advance(i % 3 === 0 ? 1 / 30 : 1 / 60);
       pump();
       const on = [...sim.detail.houses.keys()];
       failures.push({ t: sim.time, mirror: on.map((h) => failed(mirror.world.buildings[h]!)), host: on.map((h) => failed(sim.world.buildings[h]!)) });
+      const T = sim.snapshot.groundTrack;
+      T.list.forEach((t, k) => {
+        const past = versions.get(t) ?? versions.set(t, []).get(t)!;
+        past.push(t.version);
+        const has = mirror.snapshot.groundTrack.list[k];
+        if (has?.ti !== t.ti || has.tj !== t.tj || has.version < (past.at(-SIM_DEFAULTS.trackEvery) ?? 0)) tiles.late.push(`frame ${i}, tile ${k}: ${has?.version} for ${past.slice(-6)}`);
+        if (has?.version !== t.version) tiles.waited++;
+        else tiles.sent++;
+      });
+      const [hid, hidden] = [mirror, sim].map((x) => x.debris.settled.flatMap((q, k) => (q.hidden ? [k] : [])).join());
+      if (hid !== hidden) behind.push(`${sim.time.toFixed(2)} s, hidden settled pieces: ${hid} for ${hidden}`);
       if (i % 4 === 0)
         sim.world.buildings.forEach((b, h) => {
           const [x, y] = [JSON.stringify(shown(mirror.world, mirror.world.buildings[h]!)), JSON.stringify(shown(sim.world, b))];
           if (x !== y) behind.push(`${sim.time.toFixed(2)} s, house ${h}: ${x} for ${y}`);
         });
     }
+    // Paused, the tiles still waiting for their turn arrive.
+    mirror.setTimeScale(0);
+    for (let i = 0; i < SIM_DEFAULTS.trackEvery; i++) {
+      mirror.advance(1 / 60);
+      const m = toHost.map((x) => x.type);
+      expect(m.filter((x) => x !== "timeScale")).toEqual(["advance"]);
+      while (toHost.length) {
+        const r = host.handle(toHost.shift()!);
+        if (r) mirror.receive(structuredClone(r));
+      }
+    }
     const one = makeSim();
     one.setDetailFocus({ x: 0, z: 0 });
     const oneServices = hostServices(one);
     const oneRec = oneServices.record!(house, "custom", 1);
     for (const dt of advances) one.advance(dt);
-    return { ...p, handover, failures, behind, rec, inFlight, next, idle, stalled, one, oneServices, oneRec };
+    return { ...p, handover, failures, behind, tiles, rec, inFlight, next, idle, stalled, one, oneServices, oneRec };
   };
   let passed: ReturnType<typeof runPass> | null = null;
   const pass = () => (passed ??= runPass());
@@ -336,7 +361,7 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
   });
 
   test("SIM-11: after the EF4 core passes, the mirror shows what the host's sim holds", { timeout: 120_000 }, async () => {
-    const { sim, mirror, failures, behind } = await pass();
+    const { sim, mirror, failures, behind, tiles } = await pass();
     expect(sim.time).toBeGreaterThan(arriveAt + 1);
     // Every connection that failed in the detail zone shows in the same frame, not only at the end.
     expect(failures.filter((f) => f.mirror.join() !== f.host.join())).toEqual([]);
@@ -367,8 +392,12 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     // Ground track.
     const T = a.groundTrack;
     expect(T.list.length).toBeGreaterThan(0);
-    expect(b.groundTrack.version).toBe(T.version);
-    expect(b.groundTrack.list.map((t) => [t.ti, t.tj, [...t.state], [...t.peak]])).toEqual(T.list.map((t) => [t.ti, t.tj, [...t.state], [...t.peak]]));
+    const tile = (t: (typeof T.list)[number]) => [t.ti, t.tj, t.version, ...[t.state, t.peak, t.dir, t.dose, t.mark, t.cover, t.kv, t.ks].map((x) => [...x])];
+    expect(b.groundTrack.list.map(tile)).toEqual(T.list.map(tile));
+    // On the way, each at most six frames old (v1.27), and far from all sent in every frame.
+    expect(tiles.late.slice(0, 5)).toEqual([]);
+    expect(tiles.waited).toBeGreaterThan(200);
+    expect(sim.debris.settled.some((q) => q.hidden)).toBe(true);
   });
 
   test("SIM-11: with lofting on, the mirror shows every piece aloft (id, kind, position) in the aloft pool's order, as of its last step (v1.15), and each one's water (v1.17)", { timeout: 120_000 }, async () => {

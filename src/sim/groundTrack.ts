@@ -58,6 +58,30 @@ export interface TrackTile {
   version: number;
 }
 
+/** A tile on its way to a mirror's track (Spec 08 v1.27): what changes in it in one buffer (peak and dose, then direction,
+ *  state and mark), and what never does, the first time. (`blockMin` serves only the update.) */
+export interface TileMsg {
+  ti: number;
+  tj: number;
+  version: number;
+  data: ArrayBuffer;
+  fixed?: { cover: Uint8Array; kv: Float32Array; ks: Float32Array };
+}
+
+/** `whole`: with what never changes, for a mirror that doesn't have the tile yet. */
+export function packTile(t: TrackTile, whole: boolean): TileMsg {
+  const data = new ArrayBuffer(CELLS * 11);
+  const f = new Float32Array(data, 0, CELLS * 2);
+  f.set(t.peak);
+  f.set(t.dose, CELLS);
+  const b = new Uint8Array(data, CELLS * 8);
+  b.set(t.dir);
+  b.set(t.state, CELLS);
+  b.set(t.mark, CELLS * 2);
+  return { ti: t.ti, tj: t.tj, version: t.version, data, ...(whole ? { fixed: { cover: t.cover.slice(), kv: t.kv.slice(), ks: t.ks.slice() } } : {}) };
+}
+const NO_BLOCKS = new Float32Array(0);
+
 const key = (ti: number, tj: number) => (ti + 32768) * 65536 + (tj + 32768);
 
 /** Scour dose rate (per s) at 2 m wind u with debris load φ (kg/m²): Spec 19's aeolian form. */
@@ -166,19 +190,27 @@ export class GroundTrack {
   }
 
   /** A mirror's track (Spec 08 v1.11): take tiles that changed in the worker's track, in place
-   *  where the tile exists (the drawing keeps its texture), and the track's version. */
-  receive(tiles: readonly TrackTile[], version: number): void {
-    for (const t of tiles) {
-      const k = key(t.ti, t.tj);
+   *  where the tile exists (the drawing keeps its texture). Its `version` counts what it received. */
+  receive(tiles: readonly TileMsg[]): void {
+    for (const { ti, tj, version: v, data, fixed } of tiles) {
+      const now = {
+        version: v,
+        peak: new Float32Array(data, 0, CELLS),
+        dose: new Float32Array(data, CELLS * 4, CELLS),
+        dir: new Uint8Array(data, CELLS * 8, CELLS),
+        state: new Uint8Array(data, CELLS * 9, CELLS),
+        mark: new Uint8Array(data, CELLS * 10, CELLS),
+      };
+      const k = key(ti, tj);
       const had = this.map.get(k);
-      if (had) Object.assign(had, t);
+      if (had) Object.assign(had, now, fixed);
       else {
-        const own = { ...t };
+        const own: TrackTile = { ti, tj, ...now, ...fixed!, blockMin: NO_BLOCKS };
         this.map.set(k, own);
         this.list.push(own);
       }
     }
-    this.version = version;
+    this.version++;
   }
 
   private ensure(ti: number, tj: number): TrackTile {

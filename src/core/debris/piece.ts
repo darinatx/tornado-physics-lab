@@ -48,6 +48,8 @@ export interface Piece {
   stepPhase?: number;
   /** Hidden from the debris field (rubble carried off when its slab was swept). */
   hidden?: boolean;
+  /** Its number in the permanent field, counted from the start of the run (Spec 08 v1.27). */
+  settledNo?: number;
   /** A heavy piece moving as a rigid body in the heavy-debris world (Spec 04 v2.0): the point
    *  model leaves it alone while set. */
   rigid?: boolean;

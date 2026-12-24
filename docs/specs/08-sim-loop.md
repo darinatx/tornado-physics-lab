@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.26) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
+Status: Approved (v1.27) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
 
 ## Purpose
 
@@ -74,13 +74,14 @@ budget). The heavy-debris and detail-zone engines are workers it starts, as befo
 - **What a frame carries:**
   - every piece's position, orientation and resting/hidden flags (typed arrays), with a new
     piece's fixed fields (kind, shape, color, multiplicity) once;
-  - settled pieces once each, and which are hidden when that changes;
+  - settled pieces once each, and *(v1.27)* the number of each that is hidden, once;
   - *(v1.25)* each building that changed: a house's state without its layout and strengths, which both sides build from the seed,
     and each part's failure once; a detailed house's stand-in (Spec 10) whole the first time, then its new failures;
   - *(v1.25)* the peak wind of the buildings where it rose, and the tornado's axis and core radius at each damage step, from which a
     closest approach (DMG-14) is worked out when someone looks at it. The pressure inside isn't sent: nothing on the main thread shows it;
   - detailed houses' framing once and their poses when they moved;
-  - ground-track tiles that changed;
+  - ground-track tiles that changed, *(v1.27)* each at most every sixth frame (0.1 s; the tiles take turns): its peaks, directions, doses, states and marks.
+    Its cover and its cells' own strengths never change and go once. The drawing looks for changed tiles four times a second and spreads them over 0.2 s more;
   - the roughness field when it changed (`TerrainSender`);
   - *(v1.13)* the storm's surface-wind grid (Spec 11 v2.0) once per rebuild (`SurfaceSender`), a
     reference to it otherwise; the same to the heavy-debris and detail workers, which keep the
@@ -96,6 +97,8 @@ budget). The heavy-debris and detail-zone engines are workers it starts, as befo
 EF4 core (3,000 pieces, ~50 changed houses a frame); measured in the browser in slice P.
 *(v1.25)* By then it had grown to about 2 ms a step in the mixed town: every frame walked all 3,800 buildings and copied each changed
 house with its layout. Now it grows with what changed, not with the town.
+*(v1.27)* What was left was mostly waste, 100 tiles of 20 kB in every frame and a flag for every settled piece: 60% of the packing, and memory to clear away whose cost follows the size of
+the town (SIM-19).
 
 ### What changed (v1.25, Phase 14 slice C)
 
@@ -187,6 +190,7 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
   *(v1.24)* The detailed houses' failed connections (the inspector's list) match at every frame of the run.
   *(v1.25)* So does every house, walked in full through the run and not only at the end: revision, DOD, failures (its stand-in's too),
   siding and roofing torn off, holes, shift, peak wind and closest approach.
+  *(v1.27)* A ground-track tile is as the sim had it at most six frames before, and as it is once it has stopped changing, paused or not. Every settled piece's hidden flag matches in every frame.
 - **SIM-12**: The mirror never runs physics and never waits: real time that passes while the host
   works goes with the next advance, clamped to `maxFrameDt`; a host fed the same advances as a
   `Sim` on one thread ends in the same state.
@@ -248,9 +252,12 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
    pressure to fall under 1 Pa of the far field, but the tornado's own pressure drop is still 1 Pa at 8 km (the default) to 16 km (the EF4 wedge), so in
    a town it never applies. The highest wind each has seen and the pressure leaking into it both depend on every step, so leaving steps out changes
    last digits. Phase 14's slice D sets the rule by what can break the building instead.
+6. **The ground's marks reach the page a tenth of a second later at most** (v1.27). Nobody reads them faster: the drawing takes up to half a second over them already
+   (Spec 06, REND-43), and the report is built in the worker.
 
 ## Changelog
 
+- v1.27 (2026-12-24, Phase 14 slice D): a frame sends a ground-track tile at most every sixth time and only what can change in it, and each hidden settled piece once (SIM-11). Physics unchanged. Approved.
 - v1.26 (2026-12-24, Phase 14 slice D): a building's log entry ends its wait, and new settings end every wait (Spec 03 v2.18). Approved.
 - v1.25 (2026-12-24, Phase 14 slice C): the same run to the last bit for less work. A frame carries only what changed; the change log and the storm's
   path; the engines' hand-over from the log (SIM-20); the town and the snapshot made once; what a larger town may cost

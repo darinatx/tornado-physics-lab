@@ -249,6 +249,8 @@ export class DebrisField {
   settledDropped = 0;
   /** Bumped when settled pieces are hidden (swept rubble), so renderers rewrite. */
   settledVersion = 0;
+  /** The settled pieces hidden so far, by number (`settledNo`), in the order they were (Spec 08 v1.27). */
+  readonly settledHidden: number[] = [];
   /** Mass bookkeeping (kg, counting `represents`). DEB-16. */
   massSpawned = 0;
   /** Spec 04 v3.1's ledger: lofted (each piece once) = aloft + returned + off the map while aloft
@@ -1137,7 +1139,7 @@ export class DebrisField {
           this.retake(r, b, time);
           return;
         }
-        r.hidden = true;
+        this.hide(r);
         r.swept = true;
         this.massSwept += r.def.mass * r.represents;
       };
@@ -1261,7 +1263,7 @@ export class DebrisField {
    *  wall's failure, its slab's sweep. */
   private replace(r: Piece, at: Vec3, building: number): Piece {
     const p: Piece = { ...r, id: this.nextId++, pos: at, vel: { x: 0, y: 0, z: 0 }, q: [...r.q] as Q, gust: { x: 0, y: 0, z: 0 } };
-    r.hidden = true;
+    this.hide(r);
     for (const list of [r.lodgedIn && this.lodged.get(r.lodgedIn), this.rubbleOf.get(building)]) {
       const k = list ? list.indexOf(r) : -1;
       if (list && k >= 0) list[k] = p;
@@ -1443,7 +1445,7 @@ export class DebrisField {
    * a new one, the same object, takes its place.
    */
   retake(r: Piece, b: { id: number }, time: number): Piece {
-    r.hidden = true;
+    this.hide(r);
     this.settledVersion++;
     const p: Piece = {
       ...r, id: this.nextId++, pos: { ...r.pos }, vel: { x: 0, y: 0, z: 0 }, q: [...r.q] as Q, gust: { x: 0, y: 0, z: 0 },
@@ -1856,7 +1858,7 @@ export class DebrisField {
       this.lodged.delete(k);
       for (const p of list) {
         if (p.hidden) continue;
-        p.hidden = true;
+        this.hide(p);
         this.settledVersion++;
         this.stats.lodged--;
         this.add({
@@ -2290,7 +2292,7 @@ export class DebrisField {
         continue;
       }
       // Already in the permanent field: a new piece, the same object, takes its place.
-      p.hidden = true;
+      this.hide(p);
       this.settledVersion++;
       this.add({ ...p, id: this.nextId++, pos: { ...p.pos }, vel: { x: 0, y: 0, z: 0 }, q: [...p.q] as Q, gust: { x: 0, y: 0, z: 0 }, resting: false, grounded: false, snagged: false, snagDir: null, hidden: false, contact: undefined, restedAt: Infinity });
     }
@@ -2400,7 +2402,7 @@ export class DebrisField {
     const total = parts.reduce((m, o) => m + o.def.mass * o.represents, 0);
     const scale = (body.def.mass * body.represents) / total;
     if (body.rigid) this.heavy?.drop?.(body);
-    body.hidden = true;
+    this.hide(body);
     body.rigid = false;
     if (this.pieces.includes(body)) body.settleNow = true;
     else this.settledVersion++;
@@ -2513,9 +2515,17 @@ export class DebrisField {
     this.restOnFloor(p, targets);
     this.restOnPieces(p);
   }
+  /** Takes a piece out of sight: another takes its place, or its slab was swept. */
+  private hide(p: Piece): void {
+    p.hidden = true;
+    // (A copy of a settled piece has its number, but that one is hidden already.)
+    if (p.settledNo !== undefined) this.settledHidden.push(p.settledNo);
+  }
+
   private settle(p: Piece): void {
     p.resting = true;
     p.vel.x = p.vel.y = p.vel.z = 0;
+    p.settledNo = this.settledDropped + this.settled.length;
     this.settled.push(p);
     for (const s of this.slides.values()) if (!p.hidden && !this.isHeavy(p) && this.inReach(s.b, p)) s.near.push(p);
     if (this.settled.length > this.settledCap) {

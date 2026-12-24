@@ -29,7 +29,7 @@ const of = (...parts: (unknown | ArrayBufferView)[]): string => {
   return h.digest("hex").slice(0, 12);
 };
 
-type Seen = Pick<Sim, "debris" | "detail" | "snapshot" | "world">;
+type Seen = Pick<Mirror, "debris" | "detail" | "snapshot" | "world">;
 type Holder = Record<"failed" | "cover" | "deck", unknown>;
 
 /** What has failed in a list of parts, and where in it. */

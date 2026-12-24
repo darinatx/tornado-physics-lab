@@ -14,8 +14,8 @@ import type { GroundCover, TerrainMsg } from "../core/terrain/roughness";
 import { TerrainCache, TerrainSender } from "../core/terrain/roughness";
 import { SurfaceCache, SurfaceSender } from "../core/storm/surface";
 import { DetailView } from "./detailBackend";
-import { GroundTrack } from "./groundTrack";
-import type { TrackTile } from "./groundTrack";
+import { GroundTrack, packTile } from "./groundTrack";
+import type { TileMsg, TrackTile } from "./groundTrack";
 import type { Sim } from "./loop";
 import { createWorld } from "./world";
 import type { World } from "./world";
@@ -95,7 +95,7 @@ export interface FrameMsg {
   /** Spec 04 v3.0 (Spec 08 v1.15): the aloft pool, when it has stepped since the last frame: ids
    *  and positions in its order, and the pieces new to it (with their orientation). */
   aloft?: { version: number; ids: Int32Array; pos: Float64Array; water: Float32Array; added: (PieceStatic & { q: Piece["q"] })[] };
-  settled: { dropped: number; added: SettledMsg[]; version: number; hidden?: Uint8Array };
+  settled: { dropped: number; added: SettledMsg[]; version: number; hidden?: number[] };
   detail: {
     version: number;
     added: [number, Framing][];
@@ -104,7 +104,8 @@ export interface FrameMsg {
     inspection: [number, { loads: Float32Array; attached: Uint8Array; n: number }][];
     failedAt: [number, [number, { time: number; mph: number; load: number }][]][];
   };
-  track: { version: number; tiles: TrackTile[] } | null;
+  /** Ground-track tiles, each at most every `SIM_DEFAULTS.trackEvery` frames (v1.27). */
+  track: TileMsg[] | null;
   /** Trees whose state changed (Spec 15): indices and TREE_STRIDE floats each. */
   trees: { idx: Int32Array; data: Float32Array } | null;
   /** Power poles and vehicles whose state changed (Spec 23), the same way. */
@@ -229,12 +230,14 @@ export class SimHost {
   private aloftKnown = new Map<number, Piece["def"]>();
   private aloftSent = -1;
   private settledSent = 0;
-  private settledVersion = -1;
+  private hiddenSent = 0;
   private detailSent = new Map<number, number>();
   private inspSent = new Map<number, unknown>();
   private failSent = new Map<number, number>();
   private tileSent = new Map<TrackTile, number>();
   private trackVersion = -1;
+  /** Until this frame, tiles that changed may still wait for their turn. */
+  private trackUntil = 0;
   private track: GroundTrack | null = null;
   private last: SimFrame;
   private readonly recordings = new Map<number, { readonly count: number; stop(): unknown }>();
@@ -262,7 +265,7 @@ export class SimHost {
     this.aloftKnown.clear();
     this.aloftSent = -1;
     this.settledSent = 0;
-    this.settledVersion = -1;
+    this.hiddenSent = 0;
     this.detailSent.clear();
     this.inspSent.clear();
     this.failSent.clear();
@@ -425,12 +428,8 @@ export class SimHost {
       sAdded.push({ ...staticOf(p), pos: { ...p.pos }, q: [...p.q] as Piece["q"], flags: flagsOf(p) });
     }
     this.settledSent = total;
-    let hidden: Uint8Array | undefined;
-    if (D.settledVersion !== this.settledVersion) {
-      this.settledVersion = D.settledVersion;
-      hidden = new Uint8Array(D.settled.length);
-      D.settled.forEach((p, k) => (hidden![k] = p.hidden ? 1 : 0));
-    }
+    const hidden = D.settledHidden.slice(this.hiddenSent);
+    this.hiddenSent += hidden.length;
     // Detailed houses.
     const V = sim.detail;
     const dAdded: [number, Framing][] = [];
@@ -464,19 +463,22 @@ export class SimHost {
         this.failSent.set(i, m.size);
         failedAt.push([i, [...m]]);
       }
-    // Ground track tiles that changed.
+    // Ground track tiles that changed: they take turns, a new one doesn't wait (the mirror's list keeps the order they were made in).
     const T = curr.groundTrack;
     let track: FrameMsg["track"] = null;
-    if (T !== this.track || T.version !== this.trackVersion) {
+    if (T !== this.track || T.version !== this.trackVersion || now < this.trackUntil) {
+      if (T !== this.track || T.version !== this.trackVersion) this.trackUntil = now + SIM_DEFAULTS.trackEvery;
       this.track = T;
       this.trackVersion = T.version;
-      const tiles: TrackTile[] = [];
-      for (const t of T.list)
-        if (this.tileSent.get(t) !== t.version) {
-          this.tileSent.set(t, t.version);
-          tiles.push({ ...t, peak: t.peak.slice(), dir: t.dir.slice(), dose: t.dose.slice(), state: t.state.slice(), mark: t.mark.slice(), cover: t.cover.slice(), blockMin: t.blockMin.slice(), kv: t.kv.slice(), ks: t.ks.slice() });
-        }
-      track = { version: T.version, tiles };
+      const tiles: TileMsg[] = [];
+      for (let k = 0; k < T.list.length; k++) {
+        const t = T.list[k]!;
+        const had = this.tileSent.get(t);
+        if (had !== undefined && ((k + now) % SIM_DEFAULTS.trackEvery !== 0 || had === t.version)) continue;
+        this.tileSent.set(t, t.version);
+        tiles.push(packTile(t, had === undefined));
+      }
+      if (tiles.length) track = tiles;
     }
     const msg: FrameMsg = {
       type: "frame",
@@ -507,7 +509,7 @@ export class SimHost {
       vehicles: world.vehicles?.drain() ?? null,
       pieces: { ids, dyn, flags, added },
       ...(aloft ? { aloft } : {}),
-      settled: { dropped: D.settledDropped, added: sAdded, version: D.settledVersion, ...(hidden ? { hidden } : {}) },
+      settled: { dropped: D.settledDropped, added: sAdded, version: D.settledVersion, ...(hidden.length ? { hidden } : {}) },
       detail: { version: V.version, added: dAdded, removed, poses, inspection, failedAt },
       track,
       recordings: [...this.recordings].map(([id, r]) => [id, r.count]),
@@ -528,11 +530,13 @@ export class SimHost {
 export function transferables(m: FromHost): Transferable[] {
   if (m.type !== "frame") return [];
   const out: ArrayBuffer[] = [m.peaks.idx.buffer, m.peaks.mph.buffer, m.path.buffer, m.pieces.ids.buffer, m.pieces.dyn.buffer, m.pieces.flags.buffer] as ArrayBuffer[];
-  if (m.settled.hidden) out.push(m.settled.hidden.buffer as ArrayBuffer);
   if (m.aloft) out.push(m.aloft.ids.buffer as ArrayBuffer, m.aloft.pos.buffer as ArrayBuffer, m.aloft.water.buffer as ArrayBuffer);
   for (const t of [m.trees, m.poles, m.vehicles]) if (t) out.push(t.idx.buffer as ArrayBuffer, t.data.buffer as ArrayBuffer);
   for (const [, p, s] of m.detail.poses) out.push(p.buffer as ArrayBuffer, s.buffer as ArrayBuffer);
-  for (const t of m.track?.tiles ?? []) for (const a of [t.peak, t.dir, t.dose, t.state, t.mark, t.cover, t.blockMin, t.kv, t.ks]) out.push(a.buffer as ArrayBuffer);
+  for (const t of m.track ?? []) {
+    out.push(t.data);
+    if (t.fixed) out.push(t.fixed.cover.buffer as ArrayBuffer, t.fixed.kv.buffer as ArrayBuffer, t.fixed.ks.buffer as ArrayBuffer);
+  }
   return out;
 }
 
@@ -540,10 +544,10 @@ export function transferables(m: FromHost): Transferable[] {
 // Mirror (main thread)
 
 /** What the app reads of the sim (Spec 08 v1.11): `Sim`'s reading side, and its commands. */
-export type AppSim = Pick<
+export type AppSim = Omit<Pick<
   Sim,
   "advance" | "setParams" | "setTimeScale" | "reset" | "stop" | "stopped" | "time" | "params" | "snapshot" | "timeScale" | "world" | "detail" | "detailFocus" | "setDetailFocus" | "detailSpotRadius" | "detailStepMs" | "detailLagging" | "debris" | "dt" | "seed" | "aloftVersion" | "town"
->;
+>, "debris"> & { readonly debris: Omit<Sim["debris"], "settledHidden"> };
 
 type Command = Extract<ToHost, { seq: number }>;
 type Unsequenced<T> = T extends unknown ? Omit<T, "seq"> : never;
@@ -699,7 +703,7 @@ export class SimMirror implements AppSim {
     const drop = S.dropped - this.settledDroppedN;
     if (drop > 0) this.settledList.splice(0, drop);
     this.settledDroppedN = S.dropped;
-    if (S.hidden) S.hidden.forEach((h, k) => this.settledList[k] && (this.settledList[k]!.hidden = h === 1));
+    for (const n of S.hidden ?? []) if (n >= S.dropped) this.settledList[n - S.dropped]!.hidden = true;
     this.settledVer = S.version;
     // Detailed houses.
     const V = this.view;
@@ -721,7 +725,7 @@ export class SimMirror implements AppSim {
     if (m.poles) this.townWorld.poles?.receive(m.poles.idx, m.poles.data);
     if (m.vehicles) this.townWorld.vehicles?.receive(m.vehicles.idx, m.vehicles.data);
     // Ground track.
-    if (m.track) this.track.receive(m.track.tiles, m.track.version);
+    if (m.track) this.track.receive(m.track);
     for (const [id, count] of m.recordings) {
       const r = this.recs.get(id);
       if (r) r.count = count;
