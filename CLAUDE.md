@@ -171,12 +171,6 @@ The order and the checks that would have saved most of Phase 13's rework (the us
    and push the tag → delete the phase branch. The phase is closed. What is found later is an ordinary
    backlog item and doesn't reopen it.
 
-**Phase 13 still closes the old way** (delete this paragraph once `phase-13-done` is tagged). It had a
-preliminary sign-off and is merged; its tag is `phase-13-prelim`. Its validation runs on
-`validate-phase-13` from that tag and merges into `main` by pull request; the user decides its backlog
-items; each "fix" gets its own short branch from `main`; then come the final sign-off, `phase-13-done`
-on `main` and the README's Status. Step 1 already holds for Phase 14: it only plans until then.
-
 ### Backlog
 
 `docs/backlog.md` holds what validation found. Each item gets the user's decision at its

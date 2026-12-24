@@ -270,8 +270,7 @@ if one is missing. Validation tests check results against published references, 
 
 ## Status and roadmap
 
-Development runs in phases, each ending with a demo and a sign-off. Phases 1–12 are done, and Phase 13
-is built, with its full validation still to come:
+Development runs in phases, each ending with a demo and a sign-off. Phases 1–13 are done:
 - the wind field and instruments;
 - houses with loads and damage;
 - flying debris;
@@ -292,7 +291,8 @@ is built, with its full validation still to come:
 
 Known gaps in Phase 13: a storm over the city costs 1.44 times what it costs over the houses-only town
 (the goal is 1.10), and near badly damaged houses more parked cars move than surveys found (78%
-against 50%).
+against 50%). A few rare debris bugs are known too, such as a board stuck low in a wall that ends up partly
+in the ground. All of them are listed in the [backlog](docs/backlog.md).
 
 Up next:
 - **Performance work:** a faster physics engine and a smoother frame rate, the cost above included.

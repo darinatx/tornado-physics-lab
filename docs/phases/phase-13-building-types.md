@@ -1,6 +1,6 @@
 # Phase 13 — Building Types
 
-Status: Preliminary sign-off (2026-12-23); validation and the final gate to come. Started 2026-12-21 on branch `phase-13-building-types`; Specs 22 and 05
+Status: Done (2026-12-24; preliminary sign-off 2026-12-23). Started 2026-12-21 on branch `phase-13-building-types`; Specs 22 and 05
 approved 2026-12-21, Spec 23 on 2026-12-22. Slice A built 2026-12-21, slices B, C and D 2026-12-22, slices P and E 2026-12-23.
 
 ## Goal
@@ -163,10 +163,13 @@ stripped or uprooted. The mall at 4: its roof goes and the frame is left standin
 
 - [x] Validation run in its own session (`validate-phase-13`): BLDG-09, BLDG-15, UTIL-03, VEH-03 and
       `npm run verify`; findings in `docs/backlog.md` (2026-12-23, BL-095 to BL-102; BL-053 found in the town)
-- [ ] Every backlog item from the phase decided by the user; "fix" items fixed
-      (decided 2026-12-23: fix BL-053, BL-094, BL-095, BL-096, BL-101, BL-102; defer BL-091, BL-093, BL-097, BL-099, BL-100;
-      accept BL-098, Spec 23 v1.8. The fixes are still to come.)
-- [ ] User's final sign-off; tag `phase-13-done`; README status updated
+- [x] Every backlog item from the phase decided by the user; "fix" items fixed (2026-12-24)
+      - Fixed, from the validation: BL-053, BL-094, BL-095, BL-096, BL-101, BL-102. Found while fixing those, and fixed: BL-105 to BL-109, BL-111.
+      - Deferred: BL-083, BL-089, BL-091, BL-093, BL-097, BL-099, BL-100, BL-103, BL-104, BL-110, BL-112 to BL-115.
+      - Accepted: BL-098 (Spec 23 v1.8).
+      - No last full run or full benchmark after the fixes (the user, 2026-12-24): each fix's checks are in its pull request. The whole storm
+        with the alarm and the pass-through check ran before BL-108's last commit, and the three-spot test before BL-108 and BL-111 were together.
+- [x] User's final sign-off, by merging the pull request that closes the phase; tag `phase-13-done` on its merge commit; README status updated
 
 ## Slice notes
 
@@ -744,8 +747,11 @@ What Phase 13 leaves out or approximates (each spec's Simplifications has the de
 What the gate leaves open:
 - **BLDG-15 fails:** the mixed town costs 1.44 times the houses-only town, limit 1.10 (deferred to Phase 14, BL-089).
 - **VEH-03 fails on one of four figures:** 78% of the cars beside EF3–EF4 houses move, surveys say 50% (deferred, BL-083).
+- **VEH-05 failed by under 1% at the validation** (4.03 of 4 ms, deferred to Phase 14, BL-099). BL-108 has since made the heavy engine's step
+  16% longer in the houses-only town; the mixed town wasn't measured again.
 - **The detail zone is over its budget,** 10.3 of 4 ms, as before the phase (BL-002).
-- **No decision yet,** needed before the final gate: BL-091 (the detail zone's own hits), BL-093 (a few light pieces rest too high), BL-094 ("destroyed").
+- **Two known or possible breaks of zero pass-through** (deferred, 2026-12-24): a piece stuck low in a wall can end up partly in the ground (BL-104),
+  and in the detail zone a house that shifts may not push a light piece lying in its way (BL-114, not confirmed).
 
 ### Retro
 
