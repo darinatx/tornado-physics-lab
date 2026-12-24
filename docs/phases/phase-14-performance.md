@@ -352,5 +352,26 @@ Spec 06 v1.48 (REND-44, REND-45, decisions 25 and 26). The user compared old and
   now miss the limit by less than 1 ms instead of by a whole refresh. Street 96% (97–98% before; its frames over 20 ms are as rare, 0.4%), 78 → 82 frames a second. Start 100%.
 - **The picture:** in the Chaser view 800 of 2 million pixels differ by more than 8 of 255 levels (43 flicker anyway). The hardest case, storm off and the camera just past the limit: 25,000 (1.2%), mostly tree
   crowns, at the same overall brightness. Close up, houses in fewer boxes differ in 83 pixels, where surfaces nearly touch.
-- **Still open for Chaser's last point:** the storm's grids less often from afar, then fewer cloud rays. Not started.
+- **Still open for Chaser's last point** (done in step 2): the storm's grids less often from afar, then fewer cloud rays.
 - **The storm keeps its speed:** Chaser and Street at real time, Start 0.98× (0.98–1.00× before), 4× 1.09× (1.08–1.15×). No `bench:*` of the physics: nothing in `src/sim` or `src/core` changed.
+
+### Slice B2, step 2: clouds and tornado recalculated less often (2026-12-24)
+
+Spec 11 v2.8 (STORM-19, STORM-30; BL-034 and BL-039 closed). The user asked for the clouds, and whether anything else was in the way; compared old and new, moving; and kept both changes.
+
+**What the storm costs in Chaser,** by switching one part off at a time (frames drawn back to back, ms of 12.8): the cloud's rays 4.6; the clouds' grids and the tornado's own grid together 4.0. The rays make the picture; the grids mostly
+repeated work on a cloud that had hardly moved. So the grids now wait until the cloud could have moved 8 m instead of 2, and the tornado's until its air could have moved half a cell instead of every frame.
+
+| Frame test, one run each | On time (18 ms) | Frames a second | Frames over 20 ms |
+|---|---|---|---|
+| Chaser | 94.0 → 100% | 75 → 97 | 10 of 1,497 → 0 of 1,948 |
+| Street | 95.7 → 100% | 82 → 107 | 6 of 1,644 → 1 of 2,160 |
+| Start | 99.7 → 100% | 118 → 120 | 0 → 0 |
+| Start, 4× | 99.9 → 100% | 119 → 120 | 0 → 0 |
+
+- **A frame's work:** Chaser 12.8 → 9.4 ms, at 4× 19.5 → 13.1; close to the tornado 12.4 → 8.8.
+- **The picture:** under a dark storm at most 0.01% of the pixels differ visibly. In sunlit cloud close to the tornado up to 0.7% do, as a slight, steady lag that moves as evenly as before; the tornado itself doesn't differ. How that was
+  measured, and what was tried and dropped, is in Spec 11, "Grids rebuilt less often".
+- **Found on the way, not part of this step:** after a lost graphics context the storm comes back looking different (BL-116).
+- **The storm keeps its speed:** 1.00× real time in Start and Chaser, 0.99× in Street; at 4× the physics reaches 1.12× real time (1.09× before), as it is the physics that sets the pace there. No `bench:*` of the physics: nothing in `src/sim` or `src/core` changed.
+- **B2's target is met** (Chaser 95% "with something to spare"), so fewer cloud rays and a painted backdrop are not needed on this machine. They stay in reserve for B3.

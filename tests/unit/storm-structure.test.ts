@@ -11,8 +11,9 @@ import { CHECK_GLSL, halfWidth, isTraced, tracedX } from "../../src/render/storm
 import { createRng } from "../../src/core/math/rng";
 import { BakePacer, BakeWork } from "../../src/render/storm/bakePacing";
 import type { BakeJob } from "../../src/render/storm/bakePacing";
-import { STORM_BAKE } from "../../src/config/render";
-import { resolveFrag, volumeFrag } from "../../src/render/storm/shaders";
+import { STORM_BAKE, TORNADO_BAKE } from "../../src/config/render";
+import { createTornadoBaker } from "../../src/render/storm/torBake";
+import { resolveFrag, TORGRID, volumeFrag } from "../../src/render/storm/shaders";
 import { STORM_FRAME } from "../../src/config/render";
 import { STORM_LOW_MESO } from "../../src/config/storm";
 import type { RenderHook } from "../../src/render/renderer";
@@ -664,24 +665,26 @@ describe("Spec 11 v1.6 — grids rebuilt as the cloud moves", () => {
     for (let f = 0; f < frames; f++) if (p.due(f, stormDt, tierEvery, on)) bakes.push(f);
     return bakes;
   };
-  test("STORM-19: a rebuild once the fastest cloud could have moved 2 m, at most 8 frames apart, never more often than the tier", () => {
+  test("STORM-19: a rebuild once the fastest cloud could have moved 8 m, at most 16 frames apart, never more often than the tier", () => {
     expect(STORM_BAKE.fastestCloud).toBe(40);
-    expect(STORM_BAKE.lag).toBe(2);
+    expect(STORM_BAKE.lag).toBe(8);
     // the first frame always bakes
     expect(run(1, 1 / 60)[0]).toBe(0);
-    // real time at 60 fps: 40 m/s × 1/60 s = 0.67 m a frame, so every 3rd frame
-    const rt = run(60, 1 / 60);
-    for (let i = 1; i < rt.length; i++) expect(rt[i]! - rt[i - 1]!).toBe(3);
-    // at 120 fps every 6th
-    const r120 = run(120, 1 / 120);
-    for (let i = 1; i < r120.length; i++) expect(r120[i]! - r120[i - 1]!).toBe(6);
+    const every = (bakes: number[], n: number) => {
+      expect(bakes.length).toBeGreaterThan(3);
+      for (let i = 1; i < bakes.length; i++) expect(bakes[i]! - bakes[i - 1]!).toBe(n);
+    };
+    // real time at 60 fps: 40 m/s × 1/60 s = 0.67 m a frame, so every 12th frame; at 4× every 3rd
+    every(run(120, 1 / 60), 12);
+    every(run(60, 4 / 60), 3);
+    // at 120 fps 24 frames would pass: no more than 16 do
+    every(run(120, 1 / 120), 16);
     // the time-lapse (storm seconds per frame ≫ 0.05): every frame, or every tier step
     expect(run(30, 0.5)).toHaveLength(30);
     const med = run(30, 0.5, 2);
     for (let i = 1; i < med.length; i++) expect(med[i]! - med[i - 1]!).toBe(2);
-    // slow storm time: at most 8 frames apart
-    const slow = run(80, 1e-4);
-    for (let i = 1; i < slow.length; i++) expect(slow[i]! - slow[i - 1]!).toBe(8);
+    // slow storm time: at most 16 frames apart
+    every(run(80, 1e-4), 16);
     // pacing off: every frame (or every tier step), as before
     expect(run(30, 1 / 60, 1, false)).toHaveLength(30);
     expect(stormParams.bakePacing).toBe(true);
@@ -722,12 +725,12 @@ describe("Spec 11 v1.6 — grids rebuilt as the cloud moves", () => {
         expect(Math.abs(share - 1 / n)).toBeLessThan(0.008);
       }
     };
-    // Real time at 60 and 120 fps, 4x at 60; slow motion and a pause (8 frames); the lower tiers' steps in the time-lapse; pacing off.
-    even(1 / 60, 3);
-    even(1 / 120, 6);
-    even(4 / 60, 1);
-    even(1e-4, 8);
-    even(0, 8);
+    // Real time at 60 and 120 fps, 4x at 60; slow motion and a pause (16 frames); the lower tiers' steps in the time-lapse; pacing off.
+    even(1 / 60, 12);
+    even(1 / 120, 16);
+    even(4 / 60, 3);
+    even(1e-4, 16);
+    even(0, 16);
     even(0.5, 2, 2);
     even(0.5, 3, 3);
     even(1 / 60, 1, 1, false);
@@ -736,7 +739,7 @@ describe("Spec 11 v1.6 — grids rebuilt as the cloud moves", () => {
     // Uneven frames, 8 to 40 ms: a frame does what its own time and the one before it stand for, no more.
     const dts = Array.from({ length: 400 }, () => 0.008 + 0.032 * rng() ** 2);
     spread(dts).forEach((f, i) => {
-      if (i) expect(f.share).toBeLessThan((40 / 2) * (2 * dts[i]! + dts[i - 1]!) + 0.01);
+      if (i) expect(f.share).toBeLessThan(Math.max((40 / 8) * (2 * dts[i]! + dts[i - 1]!), 2 / 16) + 0.01);
     });
     // Dropped (a lost graphics context): nothing of it is done any more.
     const work = new BakeWork();
@@ -746,6 +749,113 @@ describe("Spec 11 v1.6 — grids rebuilt as the cloud moves", () => {
     work.drop();
     work.finish();
     expect([ran, work.left]).toEqual([1, 0]);
+  });
+});
+
+describe("Spec 11 v2.8 — the tornado's own grid rebuilt as its air moves", () => {
+  const { nh } = TORGRID;
+  /** The baker with nothing behind it but a list of the layers drawn: 0 to nh − 1 the density's, nh to 2 nh − 1 the shadow's. */
+  const make = () => {
+    const drawn: number[] = [];
+    const uTorA = new THREE.Vector4(0, 0, 0.45, 0), uTorB = new THREE.Vector4(0.05, 0.15, 1, 1), uTorC = new THREE.Vector4(0.13, 0.2, 1, 0);
+    const uTorGrid = new THREE.Vector4(0, 0, 1, 1);
+    const renderer = {
+      setRenderTarget: (rt: THREE.WebGL3DRenderTarget, k: number) => drawn.push(rt.texture === baker.density ? k : nh + k),
+    } as unknown as THREE.WebGLRenderer;
+    const baker = createTornadoBaker(renderer, () => {}, {}, { uTorA: { value: uTorA }, uTorB: { value: uTorB }, uTorC: { value: uTorC }, uTorGrid: { value: uTorGrid } });
+    /** One frame in which the air moves `v` m/s × `dt`: the layers it drew. */
+    const frame = (v = 54, dt = 1 / 60, tier = 1, on = true): number[] => {
+      drawn.length = 0;
+      baker.bake((v * dt) / 1000, tier, on);
+      return [...drawn];
+    };
+    return { baker, frame, uTorA, uTorB, uTorC, uTorGrid };
+  };
+  const whole = Array.from({ length: 2 * nh }, (_, i) => i);
+  /** From a frame that begins a rebuild: how many frames each rebuild takes, every layer once and in order, and the most drawn in one frame. */
+  const rebuilds = (frame: () => number[], n: number) => {
+    const took: number[] = [];
+    let most = 0, layers: number[] = [], frames = 0;
+    for (let i = 0; i < 1000 && took.length < n; i++) {
+      const d = frame();
+      // (a rebuild begins with the frame that draws layer 0, and only after the last one is whole)
+      if (d.includes(0) && layers.length) {
+        expect(d[0]).toBe(0);
+        expect(layers).toEqual(whole);
+        took.push(frames);
+        layers = [];
+        frames = 0;
+      }
+      layers.push(...d);
+      frames++;
+      most = Math.max(most, d.length);
+    }
+    expect(took).toHaveLength(n);
+    return { took, most };
+  };
+
+  test("STORM-30: rebuilt once the air could have moved half a cell, in even parts, density before shadow; never more often than 2 frames or the tier's step, at least every 16", () => {
+    expect(TORNADO_BAKE).toEqual({ lag: 0.5, minEvery: 2, maxEvery: 16 });
+    const cases: [v: number, dt: number, tier: number, on: boolean, frames: (halfCell: number) => number][] = [
+      [54, 1 / 60, 1, true, (h) => Math.ceil(h / (54 / 60))], // an EF4 at real time
+      [54, 1 / 120, 1, true, (h) => Math.ceil(h / (54 / 120))],
+      [90, 4 / 60, 1, true, () => 2], // farther than half a cell a frame
+      [90, 4 / 60, 3, true, () => 3], // the Low tier
+      [54, 0, 1, true, () => 16], // paused
+      [54, 1 / 60, 1, false, () => 2], // pacing off: density one frame, shadow the next
+    ];
+    for (const [v, dt, tier, on, frames] of cases) {
+      const t = make();
+      expect(t.frame(v, dt, tier, on)).toEqual(whole); // a tornado that has just appeared
+      const halfCellM = (1000 * t.uTorGrid.z) / TORGRID.n;
+      const want = frames(halfCellM);
+      let first = true;
+      const { took, most } = rebuilds(() => {
+        // (the whole first grid stands until the next rebuild: skip to it)
+        let d = t.frame(v, dt, tier, on);
+        for (let i = 0; first && !d.length && i < 20; i++) d = t.frame(v, dt, tier, on);
+        first = false;
+        return d;
+      }, 4);
+      expect(took, `${v} m/s, ${dt} s, tier ${tier}, ${on}`).toEqual([want, want, want, want]);
+      // no frame takes much more than its share
+      expect(most).toBeLessThanOrEqual(Math.ceil((1.35 * 2 * nh) / want) + 1);
+    }
+  });
+
+  test("STORM-30: the grid stays where it was put until the next rebuild; a new tornado, a sudden change and a lost context rebuild all of it at once", () => {
+    const t = make();
+    expect(t.frame()).toEqual(whole);
+    const put = t.uTorGrid.clone();
+    expect(put.z).toBeCloseTo(0.13 * 3.3 + 0.08, 9);
+    // It drifts 5 cm a frame: the grid moves only when it is rebuilt
+    let moves = 0;
+    for (let i = 0; i < 40; i++) {
+      t.uTorA.x += 1e-4;
+      const before = t.uTorGrid.clone();
+      const d = t.frame();
+      if (!t.uTorGrid.equals(before)) {
+        moves++;
+        expect(d[0]).toBe(0);
+        expect(t.uTorGrid.x).toBeCloseTo(t.uTorA.x / 2, 12);
+      }
+      expect(d.length).toBeLessThan(nh);
+    }
+    expect(moves).toBeGreaterThan(4);
+    expect(moves).toBeLessThan(12);
+    // Its size jumps (a slider, a new strength), also while paused
+    t.uTorC.x = 0.3;
+    expect(t.frame(54, 0)).toEqual(whole);
+    expect(t.uTorGrid.z).toBeCloseTo(0.3 * 3.3 + 0.08 + 0.5 * Math.hypot(t.uTorA.x, t.uTorA.y), 9);
+    expect(t.frame(54, 0).length).toBeLessThan(nh);
+    // A lost graphics context, back
+    t.baker.reset();
+    expect(t.frame(54, 0)).toEqual(whole);
+    // Gone and back: nothing while there is none, then all of it
+    t.uTorB.w = 0;
+    for (let i = 0; i < 20; i++) expect(t.frame()).toEqual([]);
+    t.uTorB.w = 1;
+    expect(t.frame()).toEqual(whole);
   });
 });
 

@@ -88,8 +88,8 @@ export const stormParams = {
   /** Trace half the cloud layer's pixels a frame, in an alternating checkerboard, and rebuild the
    *  rest from history (Spec 11 v1.6, STORM-18). Off: the full march (for comparison). */
   checker: true,
-  /** Rebuild the grids as the cloud moves rather than every frame (Spec 11 v1.6, STORM-19). Off:
-   *  every frame (every tier step). */
+  /** Rebuild the grids as the cloud moves rather than every frame (Spec 11 v1.6, STORM-19), and the
+   *  tornado's as its air does (v2.8, STORM-30). Off: every frame (every tier step). */
   bakePacing: true,
 };
 
@@ -876,6 +876,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
   stormParams.restore = () => {
     frame = 0; // full bakes on the next frame
     work.drop();
+    torBaker.reset();
     needWarm = true;
     skyReset = true;
   };
@@ -1271,7 +1272,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       // The storm moves with the tornado, so a cloud point is fixed in the storm frame: map it
       // through LAST frame's storm frame to find where it was on screen.
       (vu.uPrevViewProj!.value as THREE.Matrix4).copy(prevVP).multiply(havePrev ? prevS2W : s2w).multiply(tmp.makeScale(0.001, 0.001, 0.001));
-      if (!stormParams.skip.tornado) prof.gpu("tornado", () => torBaker.bake());
+      if (!stormParams.skip.tornado) prof.gpu("tornado", () => torBaker.bake((tor.vMax * clock.stormDt) / 1000, stormParams.bakeEvery, stormParams.bakePacing));
       vu.tDepPrev!.value = depPrev.texture;
       if (!stormParams.skip.volume)
         prof.gpu("volume", () => {

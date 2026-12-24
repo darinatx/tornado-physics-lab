@@ -3,22 +3,26 @@
  * sunlight and skylight bakes begin once the fastest cloud could have moved STORM_BAKE.lag since the
  * last rebuild began (and at most STORM_BAKE.maxEvery frames apart), never more often than the quality
  * tier's step. Off: every tier step, as before. v2.7: a rebuild is spread over the frames until the next.
+ * v2.8: the tornado's own grid keeps the same kind of pace, by its own wind and cells (torBake.ts, STORM-30).
  */
 import { STORM_BAKE } from "../../config/render";
 
 export class BakePacer {
+  /** What moves how fast (m/s), how far it may before the next rebuild (m), and the most frames between two. */
+  constructor(private rule: { fastestCloud: number; lag: number; maxEvery: number } = STORM_BAKE) {}
+
   private moved = 0; // m the fastest cloud could have moved since the last rebuild
   private since = 0; // frames since the last rebuild
 
   /** Whether frame `frame` begins a rebuild. `stormDt`: storm seconds this frame; `tierEvery`: the tier's
    *  step (frames). Call once per frame. */
   due(frame: number, stormDt: number, tierEvery: number, on: boolean): boolean {
-    this.moved += STORM_BAKE.fastestCloud * Math.max(0, stormDt);
+    this.moved += this.rule.fastestCloud * Math.max(0, stormDt);
     this.since++;
     let bake: boolean;
     if (frame === 0) bake = true;
     else if (!on) bake = frame % tierEvery === 0;
-    else bake = this.since >= tierEvery && (this.moved >= STORM_BAKE.lag - 1e-9 || this.since >= STORM_BAKE.maxEvery);
+    else bake = this.since >= tierEvery && (this.moved >= this.rule.lag - 1e-9 || this.since >= this.rule.maxEvery);
     if (bake) {
       this.moved = 0;
       this.since = 0;
@@ -32,7 +36,7 @@ export class BakePacer {
     const next = this.since + 1;
     const tier = Math.min(1, next / tierEvery);
     if (!on) return tier;
-    return Math.min(tier, Math.max((this.moved + STORM_BAKE.fastestCloud * Math.max(0, stormDt) + 1e-9) / STORM_BAKE.lag, next / STORM_BAKE.maxEvery));
+    return Math.min(tier, Math.max((this.moved + this.rule.fastestCloud * Math.max(0, stormDt) + 1e-9) / this.rule.lag, next / this.rule.maxEvery));
   }
 }
 

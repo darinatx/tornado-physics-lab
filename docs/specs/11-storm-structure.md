@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v2.7) — Phases 9, 12 and 14. Requested by the user 2026-12-09. Technical choices are
+Status: Approved (v2.8) — Phases 9, 12 and 14. Requested by the user 2026-12-09. Technical choices are
 made below (CLAUDE.md rule 1). v2.0 (Phase 12): the storm steers the tornado, and its winds reach
 the ground and carry the debris aloft.
 
@@ -358,14 +358,19 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   layer, reprojected, and held within the range of its traced neighbours (or their mean, with no
   history). Off (`stormParams.checker = false`) is the full march, for comparison.
 - **STORM-19** *(v1.6)* The storm's grids (the parcel splat and the density, sunlight and skylight
-  bakes) are rebuilt when the fastest cloud in the model (40 m/s) could have moved 2 m since the
-  last rebuild, rather than on every frame, and never less often than every 8 frames while the
+  bakes) are rebuilt when the fastest cloud in the model (40 m/s) could have moved 8 m *(v2.8; 2 m before)* since the
+  last rebuild, rather than on every frame, and never less often than every 16 frames *(v2.8; 8 before)* while the
   storm moves, nor more often than the quality tier allows. In the mature storm at real time that
-  is every 3rd frame at 60 fps; the life cycle's time-lapse moves the cloud farther than that each
+  is every 12th frame at 60 fps, and every 3rd at 4×; the life cycle's time-lapse moves the cloud farther than that each
   frame, so it rebuilds every frame as before. Off (`stormParams.bakePacing = false`): every frame.
   *(v2.7)* A rebuild is spread over the frames until the next one: its layers in the same order as before, each once, from the parcels, rain and
   footprint as they were when it began, about the same time's worth in every frame, and the last one done before the next rebuild begins. The first frame, a jump in
   the storm's time, a new storm type and a restored graphics context rebuild everything at once.
+- **STORM-30** *(v2.8, BL-039)* The tornado's own grid (its density, then its shadow on itself) is rebuilt when the tornado's air, at its peak wind, could have moved half
+  of one of the grid's cells since the last rebuild, never more often than every 2 frames or the quality tier's step, nor less often than every 16. A rebuild is spread
+  over the frames until the next one: every layer once, the density's before the shadow's, which reads it, and the last one done before the next rebuild begins. The grid stays where it was put until then.
+  A tornado that has just appeared, one whose grid no longer fits by more than half a cell (its size, place or height changed at once), and a restored graphics context rebuild all of it at once.
+  Off (`stormParams.bakePacing = false`): density and shadow in turn, one each frame.
 - **STORM-17** *(v1.5, BL-033)* The storm's grid bakes rebuild only where the cloud is: in
   each layer, a rectangle covering every parcel splat and all the rain there, merged with the
   last one rebuilt (density); the same, widened by the margins every read of the light grids
@@ -554,7 +559,7 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   model's motions (anvil-level wind 28 m/s, mesocyclone ~28 m/s, updraft 22 m/s; combined ~36).
   A rebuild refreshes part of each grid (as before), so a full refresh of the coarse light takes
   ~12 frames at 60 fps instead of 4: lighting under a storm changes over minutes. The tornado's
-  own grid is baked every frame, as before.
+  own grid is baked every frame, as before (until v2.8).
 
 - **The storm steers the tornado (v2.0).** Tornadoes move with their parent storm; the v1.x sim
   turned the storm to follow a tornado driven by hand. The steering is steady because storm
@@ -602,8 +607,35 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   enough for an even share.
   Cost: none added; the list of layers takes about 0.05 ms a rebuild.
 
+- **Grids rebuilt less often** (v2.8, STORM-19, STORM-30; the user compared old and new and kept both, 2026-12-24). In the Chaser view the graphics card was the limit, with 94% of frames on time.
+  - *What it costs.* The frame of an EF4 storm there, drawn back to back with the storm moving on 1/60 s each (Apple M5, 1920 × 1080, High; the same to ±0.2 ms):
+
+    | | Chaser | Chaser, 4× | 500 m from the tornado |
+    |---|---|---|---|
+    | v2.7 | 12.8 ms | 19.5 | 12.4 |
+    | Clouds after 8 m | 10.2 | – | – |
+    | And the tornado after half a cell | 9.4 | 13.1 | 8.8 |
+    | (no grids rebuilt at all) | 8.8 | 8.7 | 7.9 |
+    | (v2.7 without the cloud's rays) | 8.2 | – | – |
+
+  - *Why 8 m.* It is about one pixel of the cloud layer at 3 km (2.5 mrad a pixel at that size), each pixel is blended over ~7 traced frames, and little cloud moves at 40 m/s. Old and new were drawn from the
+    same moment with the same frame times, and compared. New against old, under a dark storm at most 0.01% of the pixels differ by more than 8 of 255 levels: from the Chaser view, 35 km, 7 km up, 0.5–1.5 km from an EF4 and a six-vortex EF5, at 4×, and
+    with the camera swinging. In the busiest of these the old code differs from itself as much. At 16 m it is 0.2%, for at most 0.6 ms more. The hardest case is sunlit scud by the wall cloud, 1.3 km away: up to 0.7% (the old code
+    from itself 0.02%), since what is drawn is a little further behind the cloud than before. It is a steady lag, not a jerk: from frame to frame that part of the picture changes as evenly as before, at 1× (0.139 ± 0.094 of 255 levels,
+    0.147 ± 0.088 before) and at 4× (0.76 ± 0.20, 0.75 ± 0.18). At 4 m the motion is no smoother.
+  - *Why the tornado's grid can wait.* Its density only marks where the tornado is (the rays draw it from the live function), and its shadow is smooth. With half a cell between rebuilds a layer is at most a cell behind when it is
+    replaced, and reading between cells spreads a cell's content that far. In full sun no pixel is more than 2 of 255 levels off. By the tornado's own wind, because that is what moves in it: an EF4's (54 m/s, cells of about 8 m) is rebuilt every 5 frames, instead of every 2. It frees every tier, not only the lower ones (BL-039).
+  - *The skylight* (BL-034) follows from the first change: it is baked 4 times as rarely as before. A full blend of it takes ~5 s, in which the fastest cloud crosses a fifth of one of its 1 km cells.
+  - *The time-lapse* moves the cloud farther than 8 m a frame, so it still rebuilds on every frame.
+  - *Tried and dropped:* **several layers in one draw** (same picture): with each layer's draw cut to a single pixel, what is left, the most this could save, is ~2 of the 7–9 ms the clouds' grids took in that measurement, and under 1 ms for the tornado's, and the
+    parcels' layers can't be combined. **Longer cloud steps** (× 0.75: 1.0 ms) and **a coarser cloud layer** (0.30 for 0.35: 1.6 ms): more likely to show, as bands or blur, and no longer needed. **Far clouds on a painted
+    backdrop:** not built; it could only save the rays, under 5 ms, and Chaser is on target without it.
+  - Cost: none added.
+
 ## Changelog
 
+- v2.8 (2026-12-24, Phase 14 slice B2): the storm's grids are rebuilt after 8 m of cloud motion instead of 2 (STORM-19), and the tornado's own grid as its air moves instead of on every frame (STORM-30). The user
+  compared old and new. Approved.
 - v2.7 (2026-12-24, Phase 14 slice B1): a rebuild of the storm's grids is spread over the frames until the next one (STORM-19). The grids are the same. Approved.
 - v2.6 (2026-12-24, Phase 14 slice A): STORM-14 is measured by the frame test (Spec 18 v1.13), which replaces v1.6's `frameBench()`: that one paused
   the sim, when the grids aren't rebuilt. No change to what is drawn. Approved.
