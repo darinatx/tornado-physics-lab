@@ -2,7 +2,7 @@
  * Spec 18 — benchmark. Short windows keep these fast; the full scenes run in `npm run bench`.
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -15,6 +15,8 @@ import { createSim } from "../../src/sim/loop";
 import { initRapier } from "../../src/sim/structureWorld";
 import { recordHeavy, replayHeavy } from "../../scripts/heavy-replay";
 import { QUICK_PASS } from "../harness/runPassthrough";
+import plainConfig from "../../vite.config";
+import timingConfig from "../../vitest.timing.config";
 
 const SHORT = { warmupS: 0.2, measureS: 0.2 }; // (the core stands over houses from the first step: BENCH-03 checks)
 const scene = (id: string) => BENCH_SCENES.find((s) => s.id === id)!;
@@ -184,6 +186,31 @@ describe("Spec 18 — benchmark", () => {
     expect(replayHeavy(kit, messages, 60).fingerprint).toBe(a.fingerprint);
     // One message short: other results.
     expect(replayHeavy(kit, messages.slice(0, -1), 60).fingerprint).not.toBe(a.fingerprint);
+  });
+
+  test("BENCH-13: every validation test with a limit in ms or in speed is in a *.timing.test.ts file; `test` runs none of them, `verify` runs them last, one file at a time", () => {
+    const root = join(import.meta.dirname, "../..");
+    const dir = join(root, "tests/validation");
+    const files = readdirSync(dir).filter((f) => f.endsWith(".test.ts"));
+    const timing = files.filter((f) => f.endsWith(".timing.test.ts"));
+    const names = (f: string) => [...readFileSync(join(dir, f), "utf8").matchAll(/^\s*test(?:\.\w+)?\(\s*(["'`])(.*?)\1/gm)].map((m) => m[2]!);
+    const timed = timing.flatMap(names).join("\n");
+    for (const id of ["VEH-05", "BLDG-15", "STR-30", "HSE-13", "LAB-11", "TUN-10", "TERR-13", "TERR-24", "RADAR-11", "REP-15", "IMP-13"]) expect(timed, id).toMatch(new RegExp(`\\b${id}\\b`));
+    // Elsewhere, no name promises a time or a cost, and no expectation compares one with a limit.
+    const limit = /expect\([^;]*\b(\w*Ms|ms|wallS|perf\.speed)\b[^;]*\.toBe(Less|Greater)Than\w*\((?!0\))/;
+    for (const f of files.filter((x) => !timing.includes(x))) {
+      expect(names(f).filter((n) => /\bms\b|real time|\bcosts?\b|\bbudget/.test(n)), f).toEqual([]);
+      expect(readFileSync(join(dir, f), "utf8").split("\n").filter((l) => limit.test(l)), f).toEqual([]);
+    }
+    const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> };
+    expect(scripts.test).toBe("vitest run");
+    expect(scripts["test:timing"]).toBe("vitest run --config vitest.timing.config.ts");
+    expect(scripts.verify!.split("&&").map((x) => x.trim())).toEqual(["npm run typecheck", "npm run test", "npm run trace", "npm run test:timing"]);
+    const pick = (c: { test?: { include?: string[]; exclude?: string[]; fileParallelism?: boolean } }) => c.test!;
+    expect(pick(plainConfig).exclude).toContain("**/*.timing.test.ts");
+    expect(pick(timingConfig).include).toEqual(["tests/validation/*.timing.test.ts"]);
+    expect(pick(timingConfig).exclude).not.toContain("**/*.timing.test.ts");
+    expect(pick(timingConfig).fileParallelism).toBe(false);
   });
 
   // The queue uses POSIX file locks, so it doesn't run on Windows.

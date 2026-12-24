@@ -327,7 +327,7 @@ describe("Spec 20 — radar", () => {
     expect(posted[1]!.scan.echo).toEqual(scan.echo);
     // main-thread cost (binning the debris and posting the scan) against the scan the worker
     // does, medians of 15: ~1% on a laptop. A ratio, so a slow or busy machine doesn't fail it;
-    // the 1 ms wall-clock budget is checked alone in tests/validation/radar-cost.test.ts.
+    // the 1 ms wall-clock budget is checked alone in tests/validation/radar.timing.test.ts.
     const pieces = Array.from({ length: 4000 }, (_, i) => ({ pos: { x: Math.cos(i), y: 400, z: Math.sin(i) }, resting: false, represents: 10, kind: "siding" }));
     const main: number[] = [];
     const full: number[] = [];

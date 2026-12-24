@@ -1,5 +1,5 @@
 import { execSync } from "node:child_process";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 /** The commit the app is built from, for the storm report's run metadata (Spec 16). */
 function appVersion(): string {
@@ -21,6 +21,8 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(appVersion()) },
   test: {
     include: ["tests/**/*.test.ts"],
+    // Tests with a time limit run by themselves: npm run test:timing (Spec 18, BENCH-13).
+    exclude: [...configDefaults.exclude, "**/*.timing.test.ts"],
     environment: "node",
     setupFiles: ["tests/setup.ts"],
   },

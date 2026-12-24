@@ -246,7 +246,7 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
   8% darker.
 - **TERR-24**: Cost: in the `ef4-town` bench scene's approach window the track's updates take
   ≤ 3.5% of the physics step (confirmed with `npm run bench` at the slice's benchmark run).
-  Checked with the validation tests (`tests/validation/terrain-cost.test.ts`), like TERR-13's times.
+  Checked with the validation tests (`tests/validation/terrain.timing.test.ts`), like TERR-13's times.
 - **TERR-26** *(v1.1)*: With suction vortices, each cell's peak is within 2 % of the peak of its
   lattice-interpolated 2 m wind over every physics step (3.8 % without the vortex passes), and
   the dose over the core's swath within 10 % of that wind's integral.

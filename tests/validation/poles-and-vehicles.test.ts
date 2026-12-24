@@ -1,7 +1,6 @@
 /** Spec 23 against published data: DI 24's wind speeds, and what surveys found of vehicles beside damaged houses. */
 import { describe, expect, test } from "vitest";
 import { DAMAGE_INDICATORS } from "../../src/config/damageIndicators";
-import { BENCH_BUDGET } from "../../src/bench/bench";
 import { POLES } from "../../src/config/poles";
 import { MS_PER_MPH } from "../../src/config/units";
 import { kmMedian } from "../../src/core/damage/steadyRamp";
@@ -9,7 +8,7 @@ import { createRng } from "../../src/core/math/rng";
 import { makePole, poleLoad, stepPole } from "../../src/core/poles/load";
 import { tunnelWind } from "../../src/core/wind/windField";
 import { sharedSetup } from "../harness/sharedSetup";
-import { streetPasses, townCosts } from "../harness/streetPass";
+import { streetPasses } from "../harness/streetPass";
 
 const DI24 = DAMAGE_INDICATORS[24].rows;
 
@@ -90,21 +89,5 @@ describe("validation — streets in EF2–EF4 passes over the mixed town", () =>
   test("VEH-04 (validation): no vehicle, pole or piece goes through a standing wall or roof", { timeout: passes.timeout }, async () => {
     const R = await passes();
     expect(R.map((r) => r.crossed)).toEqual(R.map(() => ({})));
-  });
-});
-
-describe("validation — cost", () => {
-  const costs = sharedSetup("the cost of an EF4 pass over each town", 1200, townCosts);
-
-  test("VEH-05 (validation): heavy debris stays within Spec 18's budget in an EF4 pass over the mixed town", { timeout: costs.timeout }, async () => {
-    const c = await costs();
-    console.log("VEH-05: ms per step", c.mixed, "heavy budget", BENCH_BUDGET.heavy.ms);
-    expect(c.mixed.heavy).toBeLessThanOrEqual(BENCH_BUDGET.heavy.ms);
-  });
-
-  test("BLDG-15 (validation): an EF4 pass over the mixed town costs at most 1.10 times the same pass over the houses-only town", { timeout: costs.timeout }, async () => {
-    const c = await costs();
-    console.log("BLDG-15: ms per step", c, "ratio", +(c.mixed.total / c.houses.total).toFixed(3));
-    expect(c.mixed.total / c.houses.total).toBeLessThanOrEqual(1.1);
   });
 });

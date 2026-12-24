@@ -2,7 +2,7 @@
  * What the storm recorder adds to the EF4 town pass's physics step (REP-15), measured side by side:
  * a run with the recorder and one without start together, each in its own process, so other work on
  * the machine slows both alike. (One after the other, it reads as the recorder's cost: BL-069.)
- * Used by tests/validation/storm-report-cost.test.ts and scripts/validate-recorder-cost.ts.
+ * Used by tests/validation/storm-report.timing.test.ts and scripts/validate-recorder-cost.ts.
  */
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";

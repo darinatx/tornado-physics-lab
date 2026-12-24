@@ -191,7 +191,7 @@ for, binned on a 100 m grid round the tornado:
   ~40 dBZ ball at the tornado with no debris, rain-like CC (`tests/validation/storm-radar.test.ts`).
 
 - v1.3 (2026-12-10, Phase 9 pull request): RADAR-11's 1 ms main-thread budget is checked alone
-  in `tests/validation/radar-cost.test.ts` (as TERR-13's budgets are); the unit test checks that
+  in `tests/validation/radar.timing.test.ts` (as TERR-13's budgets are); the unit test checks that
   the main thread's cost is under 5% of the scan the worker does (~1% measured). On the shared
   CI runner the wall-clock check read 1.6 ms. No change to the criterion or the code.
 

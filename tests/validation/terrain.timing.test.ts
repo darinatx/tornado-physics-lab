@@ -1,7 +1,6 @@
 /**
  * Wall-clock budgets of the ground: the roughness field (Spec 17 TERR-13) and the damage track's share of a step (Spec 19
- * TERR-24). Not in the unit tests: files running beside them skew the timings. A failure in `npm run verify`, which runs
- * files side by side too, counts once it fails alone on a quiet machine.
+ * TERR-24). Run by themselves (npm run test:timing): files running beside them skew the timings.
  */
 import { expect, test } from "vitest";
 import { BENCH_SCENES, sceneStart } from "../../src/bench/bench";

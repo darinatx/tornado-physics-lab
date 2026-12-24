@@ -130,8 +130,9 @@ rebuilt, and never cleared its samples between two measurements.
 
 A test that fails when something takes too long is in a file named `*.timing.test.ts` in `tests/validation`. `npm run test:timing` runs those files one at
 a time, with nothing beside them, and through the queue with `--timed`. `npm run test` leaves them out, and `npm run verify` runs them after
-the rest. They were: VEH-05, BLDG-15, STR-30, HSE-13, LAB-11, TUN-10, TERR-13's limits in ms, and the radar's cost. IMP-13 goes with them: it
-runs out of time when others run beside it (BL-003).
+the rest. They are: VEH-05, BLDG-15, STR-30, HSE-13, LAB-11, TUN-10, TERR-13's limits in ms, TERR-24, RADAR-11 and REP-15. IMP-13 goes with them: it
+runs out of time when others run beside it (BL-003). They have their own configuration (`vitest.timing.config.ts`), so one of them alone is
+`npm run test:timing -- tests/validation/<file>.timing.test.ts`.
 
 ### Taking turns (v1.10)
 
@@ -179,8 +180,8 @@ the least storm that shows it:
   roughness reads the track.
 - **`check` instead of `expect` in a loop over a grid.** An `expect` costs about 5 µs whatever it compares; some loops made
   millions.
-- **Limits in ms or in speed go in `tests/validation`.** Files running side by side skew them, on GitHub's shared machines most of
-  all. (TERR-13's ratio stays: it times both sides in turn, five times over.) `npm run verify` runs files side by side too, so a failure there counts once the test fails alone (`--timed`).
+- **Limits in ms or in speed go in a `tests/validation/*.timing.test.ts`** (above). Files running side by side skew them, on GitHub's shared machines most of
+  all. (TERR-13's ratio stays: it times both sides in turn, five times over.)
 
 A test that needs more than about 15 s alone on the reference machine goes in `tests/validation` too, if the user agrees:
 pull requests no longer check it there.
