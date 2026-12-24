@@ -1,0 +1,304 @@
+/**
+ * The frame test (Spec 18 v1.13, BENCH-11): one fixed storm, seen from fixed cameras, and how evenly it is drawn. The schedule
+ * and the statistics here are plain functions; `createFrameTest` runs them in the page, in a build made for it
+ * (scripts/bench-frames.ts), and sends the figures to the server it came from.
+ */
+import { BENCH_MEASURE_S, BENCH_SCENES, BENCH_WARMUP_S, sceneStart } from "../bench/scenes";
+import { FRAME_TEST } from "../config/frameTest";
+import type { ScenePart, SimRenderer } from "../render/renderer";
+import type { stormParams as StormParams } from "../render/storm/stormLayer";
+import { defaultParams } from "../sim/types";
+import type { TornadoParams } from "../sim/types";
+
+// ---------------------------------------------------------------------------------------------
+// The storm and the schedule
+
+const scene = BENCH_SCENES.find((s) => s.id === FRAME_TEST.scene)!;
+
+/** The storm, for the sim's worker, and its window (sim s). */
+export const TEST_RUN: { seed: number; start: { x: number; z: number }; params: TornadoParams; from: number; to: number } = {
+  seed: scene.seed,
+  start: sceneStart(scene),
+  params: { ...defaultParams(), ...scene.params },
+  from: BENCH_WARMUP_S,
+  to: BENCH_WARMUP_S + BENCH_MEASURE_S,
+};
+
+export type TestView = "start" | "chaser" | "street";
+
+/** What `--passes` switches off, one at a time, and from which camera: the storm's own passes from the Start view, the town's
+ *  parts (bringing them up to date and drawing them) from the street. */
+export const FRAME_PASSES = [
+  { id: "storm", view: "start" },
+  { id: "volume", view: "start" },
+  { id: "tornado", view: "start" },
+  { id: "grids", view: "start" },
+  { id: "sky", view: "start" },
+  { id: "precip", view: "start" },
+  { id: "houses", view: "street" },
+  { id: "buildings", view: "street" },
+  { id: "trees", view: "street" },
+  { id: "street", view: "street" },
+  { id: "debris", view: "street" },
+  { id: "dust", view: "street" },
+] as const satisfies readonly { id: string; view: TestView }[];
+export type FramePass = (typeof FRAME_PASSES)[number]["id"];
+
+export interface PlannedRun {
+  view: TestView;
+  /** The reference size, or the window's own. */
+  size: "reference" | "window";
+  /** Speed asked for in the window (×). */
+  speed: number;
+  /** Switched off in every second block. */
+  pass?: FramePass;
+}
+
+export function frameSchedule(passes: boolean): PlannedRun[] {
+  if (passes) return FRAME_PASSES.map((p) => ({ view: p.view, size: "reference", speed: 1, pass: p.id }));
+  return [
+    { view: "start", size: "reference", speed: 1 },
+    { view: "chaser", size: "reference", speed: 1 },
+    { view: "street", size: "reference", speed: 1 },
+    { view: "start", size: "window", speed: 1 },
+    { view: "start", size: "reference", speed: 4 },
+  ];
+}
+
+// ---------------------------------------------------------------------------------------------
+// The figures
+
+export interface FrameRun extends PlannedRun {
+  /** Every frame of the window: when it began (ms of real time into the window), how long after the last one, and the main thread's time for it with the sim's
+   *  messages before it (ms). With a pass, `main` also waits for the graphics card, so that a pass shows its cost in a frame that is on time anyway. */
+  frames: { t: number; interval: number; main: number }[];
+  /** The page was hidden, if only for a moment: the run doesn't count. */
+  hidden: boolean;
+  /** Per frame, on average. */
+  calls: number;
+  triangles: number;
+  /** What the window took, in sim time and in real time (s). */
+  simS: number;
+  realS: number;
+}
+
+export interface FrameStats {
+  frames: number;
+  /** Time between frames (ms). */
+  median: number;
+  p95: number;
+  worst: number;
+  /** Share of frames at most FRAME_TEST.onTimeMs long. */
+  onTime: number;
+  /** The main thread's time per frame (ms): median and 95th percentile. */
+  main: number;
+  mainP95: number;
+  /** Sim seconds per real second. */
+  held: number;
+  calls: number;
+  triangles: number;
+}
+
+const sorted = (xs: readonly number[]) => [...xs].sort((a, b) => a - b);
+const median = (xs: readonly number[]) => {
+  const s = sorted(xs);
+  return (s[(s.length - 1) >> 1]! + s[s.length >> 1]!) / 2;
+};
+/** The smallest value that at least 95% of them don't exceed. */
+const p95 = (xs: readonly number[]) => sorted(xs)[Math.ceil(0.95 * xs.length) - 1]!;
+
+export function frameStats(r: FrameRun): FrameStats | null {
+  if (r.hidden || !r.frames.length) return null;
+  const gaps = r.frames.map((f) => f.interval);
+  const main = r.frames.map((f) => f.main);
+  return {
+    frames: gaps.length,
+    median: median(gaps),
+    p95: p95(gaps),
+    worst: Math.max(...gaps),
+    onTime: gaps.filter((g) => g <= FRAME_TEST.onTimeMs).length / gaps.length,
+    main: median(main),
+    mainP95: p95(main),
+    held: r.simS / r.realS,
+    calls: r.calls,
+    triangles: r.triangles,
+  };
+}
+
+/** Whether a pass is switched off `t` ms into the window: in every second block. */
+const offAt = (t: number) => Math.floor(t / 1000 / FRAME_TEST.blockS) % 2 === 1;
+
+export interface PassCost {
+  /** Mean time of a frame, drawn to the end (ms): with the pass, without it, and the difference. */
+  on: number;
+  off: number;
+  cost: number;
+  /** The same at the 95th percentile: work that comes in bursts. */
+  costP95: number;
+}
+
+export function passCost(r: FrameRun): PassCost | null {
+  if (r.hidden) return null;
+  const kept = r.frames.filter((f) => (f.t / 1000) % FRAME_TEST.blockS >= FRAME_TEST.blockSkipS);
+  const [on, off] = [false, true].map((w) => kept.filter((f) => offAt(f.t) === w).map((f) => f.main)) as [number[], number[]];
+  if (!on.length || !off.length) return null;
+  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  return { on: mean(on), off: mean(off), cost: mean(on) - mean(off), costP95: p95(on) - p95(off) };
+}
+
+/** What a page sends back. */
+export interface FrameReport {
+  gpu: string | null;
+  window: { w: number; h: number; dpr: number };
+  /** From opening the page to the first picture (ms). */
+  loadMs: number;
+  /** Bytes at the end: this thread's heap, all threads' memory (null where the browser doesn't tell), and the graphics card's textures. */
+  memory: { heap: number | null; all: number | null; gpu: number };
+  runs: FrameRun[];
+}
+
+// ---------------------------------------------------------------------------------------------
+// The page
+
+interface Pose {
+  position: { x: number; y: number; z: number };
+  target: { x: number; y: number; z: number };
+}
+
+/** The app, as the test drives it: through the panel's own controls. */
+export interface FrameTestApp {
+  sim: { readonly time: number; readonly resetting: boolean; readonly params: Readonly<TornadoParams>; setParams(p: Partial<TornadoParams>): void };
+  panel: { speed: number; restart(): void; spawn(): void };
+  view: SimRenderer;
+  storm: { readonly params: typeof StormParams; startPose(): Pose | null };
+  /** Draw at the High tier. */
+  high(): void;
+}
+
+export interface FrameTest {
+  /** The storm for the sim's worker. */
+  readonly run: { seed: number; start: { x: number; z: number }; params: TornadoParams };
+  /** Work on this thread between frames (a message from the sim): counted to the next frame. */
+  time(work: () => void): void;
+  /** One animation frame: `draw` is the app's. */
+  frame(now: number, draw: (now: number) => void): void;
+  /** Run the schedule and send the figures. */
+  start(app: FrameTestApp): Promise<void>;
+}
+
+export function createFrameTest(): FrameTest {
+  const passes = new URLSearchParams(location.search).has("passes");
+  let app: FrameTestApp | null = null;
+  let last: number | null = null;
+  let between = 0;
+  let hidden = document.visibilityState === "hidden";
+  let drain = false;
+  let loadMs = 0;
+  let onFrame: ((f: { now: number; interval: number; main: number }) => void) | null = null;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") hidden = true;
+  });
+  const note = document.createElement("div");
+  note.style.cssText = "position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:2000;padding:4px 10px;border-radius:4px;background:#0b0e12;color:#cfd6de;font:12px system-ui";
+
+  /** Resolves at the first frame for which `ready` holds. */
+  const until = (ready: (now: number) => boolean) =>
+    new Promise<number>((done) => {
+      onFrame = ({ now }) => {
+        if (!ready(now)) return;
+        onFrame = null;
+        done(now);
+      };
+    });
+  /** Switch a pass or a part of the town off, and on again. */
+  const setPass = (a: FrameTestApp, id: FramePass, off: boolean) => {
+    const p = a.storm.params;
+    if (id === "storm") p.enabled = !off;
+    else if (id === "volume" || id === "tornado" || id === "grids" || id === "sky" || id === "precip") p.skip[id] = off;
+    else a.view.testing.skip(id satisfies ScenePart, off);
+  };
+
+  const measure = async (a: FrameTestApp, r: PlannedRun): Promise<FrameRun> => {
+    a.view.testing.setBuffer(r.size === "reference" ? FRAME_TEST.size : null);
+    a.panel.speed = FRAME_TEST.warmSpeed;
+    a.panel.restart();
+    a.panel.spawn();
+    await until(() => !a.sim.resetting && a.sim.time >= TEST_RUN.from - FRAME_TEST.settleS && a.sim.time < TEST_RUN.from);
+    a.panel.speed = r.speed;
+    const pose = r.view === "street" ? FRAME_TEST.street : r.view === "chaser" ? a.storm.params.chaserView!() : a.storm.startPose()!;
+    a.view.setView(pose.position, pose.target);
+    drain = !!r.pass;
+    // Once off and on before the window, so that what is built for either is there.
+    if (r.pass) {
+      setPass(a, r.pass, true);
+      await until(() => a.sim.time >= TEST_RUN.from - FRAME_TEST.settleS / 2);
+      setPass(a, r.pass, false);
+    }
+    let t0 = await until(() => a.sim.time >= TEST_RUN.from);
+    const s0 = a.sim.time;
+    a.view.testing.takeDrawStats();
+    hidden = document.visibilityState === "hidden";
+    const frames: FrameRun["frames"] = [];
+    let [calls, triangles, off] = [0, 0, false];
+    const end = await new Promise<number>((done) => {
+      onFrame = ({ now, interval, main }) => {
+        frames.push({ t: now - t0, interval, main });
+        const d = a.view.testing.takeDrawStats();
+        calls += d.calls;
+        triangles += d.triangles;
+        if (r.pass && offAt(now - t0) !== off) setPass(a, r.pass, (off = !off));
+        if (a.sim.time < TEST_RUN.to) return;
+        onFrame = null;
+        done(now);
+      };
+    });
+    if (r.pass) setPass(a, r.pass, false);
+    drain = false;
+    return { ...r, frames, hidden, calls: calls / frames.length, triangles: triangles / frames.length, simS: a.sim.time - s0, realS: (end - t0) / 1000 };
+  };
+
+  const memory = async (view: SimRenderer): Promise<FrameReport["memory"]> => {
+    const p = performance as Performance & { memory?: { usedJSHeapSize: number }; measureUserAgentSpecificMemory?: () => Promise<{ bytes: number }> };
+    const all = await Promise.race([p.measureUserAgentSpecificMemory?.().then((m) => m.bytes).catch(() => null) ?? null, new Promise<null>((r) => setTimeout(() => r(null), 30_000))]);
+    return { heap: p.memory?.usedJSHeapSize ?? null, all, gpu: view.gpuBytes() };
+  };
+
+  return {
+    run: { seed: TEST_RUN.seed, start: TEST_RUN.start, params: TEST_RUN.params },
+    time(work) {
+      const t0 = performance.now();
+      work();
+      between += performance.now() - t0;
+    },
+    frame(now, draw) {
+      const t0 = performance.now();
+      draw(now);
+      if (!loadMs || drain) app?.view.testing.finish();
+      if (!loadMs) loadMs = performance.now();
+      const main = between + performance.now() - t0;
+      between = 0;
+      const interval = last === null ? 0 : now - last;
+      last = now;
+      onFrame?.({ now, interval, main });
+    },
+    async start(a) {
+      app = a;
+      a.high();
+      document.body.append(note);
+      // (The cloud base is the storm's above it, as in the app.)
+      a.sim.setParams({ ...TEST_RUN.params, cloudBase: a.sim.params.cloudBase });
+      const plan = frameSchedule(passes);
+      const runs: FrameRun[] = [];
+      for (const r of plan) {
+        note.textContent = `Frame test, ${runs.length + 1} of ${plan.length}. Please leave this page in view.`;
+        runs.push(await measure(a, r));
+      }
+      a.panel.speed = 0;
+      note.textContent = "Frame test: sending the figures…";
+      const report: FrameReport = { gpu: a.view.gpuName(), window: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, loadMs, memory: await memory(a.view), runs };
+      const { next } = (await (await fetch("/figures", { method: "POST", body: JSON.stringify({ page: location.pathname, report }) })).json()) as { next: string | null };
+      if (next) location.replace(next);
+      else note.textContent = "Frame test done. You can close this page.";
+    },
+  };
+}

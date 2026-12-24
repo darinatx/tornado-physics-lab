@@ -108,10 +108,12 @@ a phase's (CLAUDE.md, rule 9).
 
 `npm run bench:frames [-- ref]` measures how evenly the app draws. It builds the app as it is published, with the test switched on by a build
 flag (the published site doesn't have it), serves it on this machine and prints an address. The page opened there runs by itself, sends its figures back
-and the command ends. With a `ref`, both versions are built and run in turns (A B, B A).
+and the command ends. With a `ref`, both versions are built and run in turns (A B, B A). In Claude Code's browser pane it is started as `frame-test` (or `frame-test-passes`) from
+`.claude/launch.json`: the pane lets a worker start another worker only on servers it started itself, and without the heavy-debris worker the storm stands still.
 
 - **The storm** is `mixed-ef4`'s: seed, tornado, start point and window (t = 15 to 35 s), at 1×, with the mature Classic storm above it. It
-  passes the same way each time because the start is fixed (Spec 08, SIM-16).
+  passes the same way each time because the start is fixed (Spec 08, SIM-16). Up to 3 s before the window it runs at 4×, or as fast as the machine
+  manages; then the camera is set and it goes on at the window's speed. The cloud base is the storm's own, as in the app (1,200 m for Classic).
 - **The picture** is High, 1920 × 1080 pixels whatever the window's size, the panels as the app opens. One more run at the window's own size
   is for information.
 - **Three cameras,** one run each, held still: *Start view* and *Chaser* (Spec 11's two), and *Street*, 12 m over a street 250 m beside the
@@ -121,7 +123,11 @@ and the command ends. With a `ref`, both versions are built and run in turns (A 
 - **A run counts only if the page was in view all along.** Browsers slow hidden pages down. A run that was hidden, even for a moment, is thrown away and says so.
 - **Fast-forward:** one more run of the Start view at 4×, for the speed held.
 - **What a pass costs** (`--passes`): the pass is switched off in alternating blocks of 2 s while the storm runs, and the frames of the two kinds of block are
-  compared. Timing passes one by one isn't used: on a Mac, Chrome charges one pass's work to another (Phase 11).
+  compared. Each frame then waits until the graphics card has drawn it, so that a pass shows its cost in frames that are on time anyway; the figures are
+  the processor's and the card's time together. The storm's passes are measured from the Start view, and from the Street view what the town's parts cost
+  (houses, typed buildings, trees, poles with vehicles, debris, dust): bringing them up to date and drawing them. Timing passes one by one isn't used: on a
+  Mac, Chrome charges one pass's work to another (Phase 11).
+- **Load and memory:** the time from opening the page to its first picture, and the memory of all the page's threads and of its textures at the end.
 
 It goes through the queue with `--timed`. `frameBench()` (Spec 11, STORM-14) is replaced by it: that one paused the sim, when the storm's grids aren't being
 rebuilt, and never cleared its samples between two measurements.
@@ -218,18 +224,22 @@ interface StepTiming { steps; total; damage; debris; heavy; detail: number }   /
 SimConfig.timing?: StepTiming;
 
 // src/bench/bench.ts
-const BENCH_SCENES: readonly BenchScene[];
-function runScene(scene: BenchScene, o?: { warmupS?: number; measureS?: number; timing?: boolean }): SceneResult;
+const BENCH_SCENES: readonly BenchScene[];                       // src/bench/scenes.ts since v1.13: the frame test reads them in the browser
+function runScene(scene: BenchScene, o?: { warmupS?; measureS?; timing?; multiVortex?; lofting?; engines?: number; app?: boolean }): SceneResult;
+interface Beside { handover; heavyEngine; app; slowest: number }  // SceneResult.beside (v1.13): ms per step, outside the total
 function runBench(o?: { runs?: number; scenes?: string[] }): BenchReport;
 function compareReports(base: BenchReport, now: BenchReport): Comparison;
 
 function minOfRuns(runs: SceneResult[]): SceneResult;          // min per section; same fingerprint
-const BENCH_BUDGET: Record<"main" | "heavy" | "detail", { sections; ms }>;
-function budgetUse(r: BenchReport): BudgetUse[];                 // per scene and group: ms, budget, over
+const BENCH_BUDGET: Record<"sim" | "heavy" | "detail", { of(sections, beside): number; before: sections; ms }>;
+function budgetUse(r: BenchReport, way?: "now" | "before"): BudgetUse[];   // per scene and group: ms, budget, over
 
 // src/ui/frameTest.ts (v1.13): the frame test's schedule and statistics (pure), and its page
-interface FrameRun { view; speed: number; frames: { t: number; interval: number; main: number }[]; hidden: boolean; calls; triangles; simS; realS: number }
+interface FrameRun { view; size; speed: number; pass?; frames: { t: number; interval: number; main: number }[]; hidden: boolean; calls; triangles; simS; realS: number }
+function frameSchedule(passes: boolean): PlannedRun[];
 function frameStats(r: FrameRun): FrameStats | null;             // null: the page was hidden, the run doesn't count
+function passCost(r: FrameRun): PassCost | null;                 // --passes: a frame with the pass, without it, and the difference
+// src/render/renderer.ts: SimRenderer.testing (a fixed picture size, draw counts, waiting for the card, leaving a part out), for this test only
 
 // scripts/bench.ts     →  npm run bench [-- --save] [--runs N] [--scene id]
 // scripts/bench-frames.ts → npm run bench:frames [-- ref] [--passes]
@@ -254,7 +264,7 @@ function frameStats(r: FrameRun): FrameStats | null;             // null: the pa
 | detail engines | – | 4 | what a laptop with 8 cores has left beside the page, the sim, heavy debris and the radar |
 | frame test: picture | pixels | 1920 × 1080 | Spec 11's reference size |
 | frame test: on time | ms | 18 | one 60 Hz frame and the timer's jitter |
-| frame test: blocks | s | 2 | `--passes`; Phase 11's length |
+| frame test: blocks | s | 2 | `--passes`; Phase 11's length; the first 0.3 s of each is left out |
 
 ## Acceptance criteria
 

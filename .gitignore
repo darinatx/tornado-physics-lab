@@ -3,6 +3,8 @@ dist/
 .DS_Store
 *.log
 coverage/
+# The frame test's last figures (npm run bench:frames)
+bench/frames*.json
 .vite/
 
 # Claude Code: local session worktrees and personal settings

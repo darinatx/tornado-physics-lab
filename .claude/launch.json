@@ -38,6 +38,47 @@
         "--strictPort"
       ],
       "port": 5190
+    },
+    {
+      "name": "frame-test",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "queue",
+        "--",
+        "--timed",
+        "--label",
+        "frame test",
+        "--",
+        "npm",
+        "run",
+        "bench:frames",
+        "--",
+        "--json",
+        "bench/frames.json"
+      ],
+      "port": 5195
+    },
+    {
+      "name": "frame-test-passes",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "queue",
+        "--",
+        "--timed",
+        "--label",
+        "frame test, passes",
+        "--",
+        "npm",
+        "run",
+        "bench:frames",
+        "--",
+        "--passes",
+        "--json",
+        "bench/frames-passes.json"
+      ],
+      "port": 5195
     }
   ]
 }

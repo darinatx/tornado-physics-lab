@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v2.5) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are
+Status: Approved (v2.6) — Phases 9, 12 and 14. Requested by the user 2026-12-09. Technical choices are
 made below (CLAUDE.md rule 1). v2.0 (Phase 12): the storm steers the tornado, and its winds reach
 the ground and carry the debris aloft.
 
@@ -349,9 +349,8 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   (a 1920 × 1080 drawing buffer, `STORM_FRAME` in `src/config/render.ts`). The frame profile
   (`stormParams.profile`) times each stage on the CPU and the GPU and checks the budget.
   Measured (slice E, below): CPU within budget; GPU over it (backlog BL-033).
-  *(v1.6)* `frameBench()` (console, dev build) measures it repeatably: the sim paused mid-pass,
-  each of those views in turn, the GPU total by draining the queue, and the volume march's share
-  by switching it off; the camera and speed are put back after.
+  *(v2.6)* The frame test measures it repeatably, with the storm running (Spec 18, BENCH-11): both views, and
+  with `--passes` what the whole layer and each of its parts cost.
 - **STORM-18** *(v1.6)* The volume march traces half the cloud layer's pixels each frame, in a
   checkerboard that alternates every frame, so each pixel is traced every second frame and both
   halves together cover every pixel once. A resolve pass rebuilds the whole layer: a traced pixel
@@ -595,6 +594,8 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 
 ## Changelog
 
+- v2.6 (2026-12-24, Phase 14 slice A): STORM-14 is measured by the frame test (Spec 18 v1.13), which replaces v1.6's `frameBench()`: that one paused
+  the sim, when the grids aren't rebuilt. No change to what is drawn. Approved.
 - v2.5 (2026-12-21, Phase 13 slice A): small things in the air lose their pale halo. The sim's scene is
   cleared to nothing, not to the fog color, and a pixel an object only partly covers is filled with the
   sky and cloud behind it. The storm view hides only the sim's dust, not the flying leaves (Spec 15

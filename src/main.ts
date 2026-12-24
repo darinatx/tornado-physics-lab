@@ -7,10 +7,9 @@ import { SimMirror } from "./sim/simMirror";
 import type { SimWorkerInit } from "./sim/simWorker";
 import { createPanel } from "./ui/params";
 import { mountStormPanel } from "./ui/stormPanel";
-import { frameBench } from "./ui/frameBench";
 import { addTouchHelp, installLayout, isCoarse } from "./ui/layoutDom";
 import { FrameClock } from "./ui/frameClock";
-import { installQuality } from "./ui/qualityUi";
+import { applyTier, installQuality } from "./ui/qualityUi";
 import { deviceFromUA, installDiagnostics } from "./ui/diagnostics";
 import { QUALITY } from "./config/render";
 import { exportFile } from "./ui/share";
@@ -35,9 +34,11 @@ const app = document.getElementById("app")!;
 // starts the heavy-debris and detail-zone workers (Spec 04 v2.1, Spec 09).
 const simWorker = new Worker(new URL("./sim/simWorker.ts", import.meta.url), { type: "module" });
 const sim = new SimMirror((m) => simWorker.postMessage(m));
-simWorker.onmessage = (e) => sim.receive(e.data);
+// The frame test (Spec 18, BENCH-11): only in a build made for it.
+const frameTest = __FRAME_TEST__ ? (await import("./ui/frameTest")).createFrameTest() : null;
+simWorker.onmessage = frameTest ? (e) => frameTest.time(() => sim.receive(e.data)) : (e) => sim.receive(e.data);
 simWorker.onerror = (e) => console.error("sim worker:", e.message);
-simWorker.postMessage({ type: "init", specs: SPEC_DOCS, recorder: { appVersion: APP_VERSION, specs: specVersions(SPEC_DOCS) } } satisfies SimWorkerInit);
+simWorker.postMessage({ type: "init", specs: SPEC_DOCS, recorder: { appVersion: APP_VERSION, specs: specVersions(SPEC_DOCS) }, ...(frameTest ? { run: frameTest.run } : {}) } satisfies SimWorkerInit);
 await sim.ready;
 const view = createRenderer(
   app,
@@ -304,7 +305,7 @@ function frame(now: number): void {
   const cost = clock.takeCost();
   if (cost !== null && !reportView?.open) quality.frame(now / 1000, cost);
   if (realDt === null) {
-    requestAnimationFrame(frame);
+    requestAnimationFrame(nextFrame);
     return;
   }
   const f = sim.advance(realDt);
@@ -340,29 +341,23 @@ function frame(now: number): void {
     detailStatus.textContent = parts.join(" · ");
     readoutTimer = 0.1;
   }
-  requestAnimationFrame(frame);
+  requestAnimationFrame(nextFrame);
 }
-requestAnimationFrame(frame);
+const nextFrame = frameTest ? (now: number) => frameTest.frame(now, frame) : frame;
+requestAnimationFrame(nextFrame);
+void frameTest?.start({
+  sim,
+  panel,
+  view,
+  storm,
+  high: () => {
+    quality.controller.set("high");
+    applyTier(view, "high");
+  },
+});
 
 window.addEventListener("resize", () => view.resize(app.clientWidth, app.clientHeight));
 
-if (import.meta.env.DEV) {
+if (import.meta.env.DEV || __FRAME_TEST__) {
   Object.assign(window, { sim, view, reports, stormParams, auditLayout, auditAllStates, quality }); // (console: stormParams.profile, STORM-14; auditLayout(), Spec 21)
-  // Frame benchmark (Spec 11 v1.6): `await frameBench()`, with a run going. It drives the panel's
-  // own Speed and Views menus, so the panel shows what it did.
-  const menu = (has: string) => [...document.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.text === has));
-  const choose = (sel: HTMLSelectElement | undefined, v: string) => {
-    if (!sel) return;
-    sel.value = v;
-    sel.dispatchEvent(new Event("change"));
-  };
-  Object.assign(window, {
-    frameBench: () =>
-      frameBench({
-        view,
-        selectView: (i) => choose(menu("Start view (town)"), String(i)),
-        speed: () => Number(menu("Paused")?.value ?? 1),
-        setSpeed: (k) => choose(menu("Paused"), String(k)),
-      }),
-  });
 }
