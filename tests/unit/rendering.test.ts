@@ -2051,3 +2051,29 @@ describe("Spec 06 v1.43 — only what changed is sent", () => {
     expect(card.stale(leaves.points)).toBe(0);
   });
 });
+
+describe("Spec 06 v1.44 — the graphics card's name", () => {
+  test("REND-39: it is asked for once per graphics context, again after a lost one came back, not while it is lost", async () => {
+    const { createCardName } = await import("../../src/render/cardName");
+    let [asked, lost, card] = [0, false, "Card 1" as string | null];
+    let ext: { UNMASKED_RENDERER_WEBGL: number } | null = { UNMASKED_RENDERER_WEBGL: 7 };
+    const gl = { RENDERER: 3, isContextLost: () => lost, getExtension: () => ext, getParameter: (p: number) => (asked++, lost ? null : p === 7 ? card : "generic") };
+    const name = createCardName(gl as unknown as Parameters<typeof createCardName>[0]);
+    for (let i = 0; i < 5; i++) expect(name.get()).toBe("Card 1");
+    expect(asked).toBe(1);
+    lost = true;
+    name.forget();
+    expect(name.get()).toBeNull();
+    [lost, card] = [false, "Card 2"];
+    for (let i = 0; i < 5; i++) expect(name.get()).toBe("Card 2");
+    expect(asked).toBe(2);
+    // A browser that doesn't give it is asked once too.
+    name.forget();
+    card = null;
+    for (let i = 0; i < 5; i++) expect(name.get()).toBeNull();
+    expect(asked).toBe(3);
+    name.forget();
+    ext = null;
+    expect(name.get()).toBe("generic");
+  });
+});

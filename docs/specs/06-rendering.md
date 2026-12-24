@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.43) — Phases 1–4, 9, 10, 12, 13, 14
+Status: Approved (v1.44) — Phases 1–4, 9, 10, 12, 13, 14
 
 ## Purpose
 
@@ -402,6 +402,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   What is on the card is at every draw what drawing everything afresh would put there, also: when several changes come before
   one draw, after a reset or with another town, with damage colors switched, for a house taken over or handed back by the detail zone,
   when a layer outgrows its buffers, and after a lost graphics context (then everything is sent once).
+- **REND-39** *(v1.44)*: The graphics card's name (Diagnostics, Spec 21 MOB-18; the frame test) is asked for once per graphics context,
+  not at each reading: once more after a lost context comes back, and not while it is lost.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -616,8 +618,13 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    mesh per block of houses, which would also let the ones behind the camera be left out, costs eleven draw calls a block.
    Cost: per changed house about 220 slots, 17 kB; per state of the sim in the EF4 pass a few hundred kB instead of 21 MB and more.
 
+20. **The card's name asked for once (v1.44):** the diagnostics asked for it at each of their two readings a second, open or not, and the
+   browser answers only when the card has caught up with everything it was given: 10–40 ms of a standstill each time (Phase 14's profile).
+   The name can only change with the context. Cost: none.
+
 ## Changelog
 
+- v1.44 (2026-12-24, Phase 14 slice B1): the graphics card's name is asked for once per context (REND-39, decision 20). Approved.
 - v1.43 (2026-12-24, Phase 14 slice B1): only what changed is sent to the graphics card (REND-38, decision 19). The picture is the same. Approved.
 - v1.42 (2026-12-22, Phase 13 slice D): power poles, wires and vehicles (REND-36, REND-37). Approved.
 - v1.41 (2026-12-22, Phase 13 slice C): framed buildings (REND-34): columns, one slab a story, roof beams, curtain walls, inside

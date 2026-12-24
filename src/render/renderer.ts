@@ -15,6 +15,7 @@ import { flyStep, followDelta, isTyping, keyEvent, lookStep, NO_KEYS, aimAtCore,
 import type { FlyKeys, TouchCameraStep, TurnKeys } from "./cameraFly";
 import { CAMERA, QUALITY_TIERS, RENDER, TOUCH } from "../config/render";
 import { ContextGuard } from "./contextGuard";
+import { createCardName } from "./cardName";
 import { installGpuTally } from "./gpuTally";
 import type { QualitySettings } from "./quality";
 import type { Building } from "../core/damage/types";
@@ -197,10 +198,12 @@ export function createRenderer(
   restoring.hidden = true;
   host.appendChild(restoring);
   const restoredCbs: (() => void)[] = [];
+  const cardName = createCardName(renderer.getContext() as WebGL2RenderingContext);
   const guard = new ContextGuard(renderer.domElement, {
     onLost: () => {
       restoring.hidden = false;
       gpuTally.reset();
+      cardName.forget();
     },
     onRestored: () => (restoring.hidden = true),
     rebuild: () => {
@@ -755,12 +758,7 @@ export function createRenderer(
     gpuBytes() {
       return gpuTally.bytes();
     },
-    gpuName() {
-      const gl = renderer.getContext();
-      const ext = gl.getExtension("WEBGL_debug_renderer_info");
-      const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-      return typeof name === "string" && name ? name : null;
-    },
+    gpuName: () => cardName.get(),
     bufferSize() {
       const v = renderer.getDrawingBufferSize(new THREE.Vector2());
       return { w: v.x, h: v.y };
