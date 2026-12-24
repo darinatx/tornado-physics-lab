@@ -245,7 +245,7 @@ export interface BudgetUse {
 }
 
 /** Each scene's spend per budget group, and whether it's over. `before`: counted as up to v1.12 (all that a result from then has). */
-export function budgetUse(r: BenchReport, way: "now" | "before" = "now"): BudgetUse[] {
+export function budgetUse(r: Pick<BenchReport, "scenes">, way: "now" | "before" = "now"): BudgetUse[] {
   const out: BudgetUse[] = [];
   for (const s of r.scenes)
     for (const g of Object.keys(BENCH_BUDGET) as BudgetGroup[]) {

@@ -283,7 +283,7 @@ profiling slice (Spec 18 decision 10), 3.97 after the phase's four last fixes. T
 - **VEH-12** *(v1.9)*: The validation checks that share storm passes (UTIL-03 in town, VEH-03, VEH-04, SIM-18; VEH-05 and
   BLDG-15) are never skipped without a word. The passes run once; if they fail or run out of time, each check that needs them
   fails with a message that names them, and what they started is stopped. Their time limits, 1,800 s for the five passes and
-  1,200 s for the two cost runs, are there to end a hang: several times what a busy machine takes, and no check of speed.
+  1,200 s for the cost run *(one since Spec 22 v1.18)*, are there to end a hang: several times what a busy machine takes, and no check of speed.
 - **VEH-10** *(v1.3)*: A vehicle on its wheels that runs into a house nose or tail first hits the wall, at the speed it has: its
   bumper reaches over the slab's edge. Sideways its wheels meet that edge first. It enters neither the wall nor the slab.
 - **VEH-09** *(v1.2)*: Damaged vehicles near the camera are drawn with their dents where they were hit and their broken windows; whole ones

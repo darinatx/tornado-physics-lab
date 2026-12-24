@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.17) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.18) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -725,8 +725,9 @@ wind is nearest the building's own DOD's. The same color means about the same wi
 
 ## Cost
 
-Budget: an EF4 pass over the mixed town costs no more than 10% over the same pass over the
-houses-only town (BLDG-15). What keeps it there:
+Budget *(v1.18)*: in an EF4 pass over the mixed town every thread stays within its budget of Spec 18 (BLDG-15), and what a step costs
+follows what the storm reaches, not the size of the town (Phase 14's size target, Spec 08). Up to v1.17 it was a ratio: at most 10% over the same pass over the
+houses-only town. What keeps the cost down:
 
 - A building replaces the houses on its plot: a big box takes the place of about 20.
 - State is flat typed arrays, one byte and one capacity per part, not an object per part.
@@ -767,6 +768,8 @@ houses-only town (BLDG-15). What keeps it there:
   thinly over the sim's step. Bringing it down needs fewer awake bodies or cheaper contacts, which is Phase 14's work
   (BL-051, BL-089). The limit stands and the test fails until then: deferred to Phase 14 by the user, 2026-12-23 *(v1.14)*. *(v1.13)* 1.44 times after Phase 13's four fixes
   (8.41 against 5.83).
+- *(v1.18)* **The ratio is replaced** (the user, 2026-12-24). It rose whenever the houses-only town got faster, and said nothing about how fast either town is. At the change it stood at 1.45.
+  Against the budgets of 4 ms a step: the sim's worker 7.06, the heavy-debris engine 5.22 (Spec 18's `mixed-ef4`, quiet M5). So BLDG-15 still fails, until Phase 14's slices C and D bring both down.
 
 ## Interface
 
@@ -826,8 +829,8 @@ its unit and source.
   ledger (DEB-16) balances with these buildings in it.
 - **BLDG-14**: The houses-only town is untouched: both benchmark scenes keep their fingerprints. (A fix to a rule both towns
   share changes them, as Spec 04 v3.10's does; that it alone does is checked by putting the old rule back.)
-- **BLDG-15** *(validation)*: An EF4 pass over the mixed town costs at most 1.10 times the same pass
-  over the houses-only town, per physics step.
+- **BLDG-15** *(validation; v1.18)*: In Spec 18's EF4 pass over the mixed town, each of the app's threads that takes part (the sim's worker, the heavy-debris
+  engine) stays within its budget per physics step.
 - **BLDG-16**: Metal buildings: a frame's load falls as its cladding goes; with the bracing gone, a
   fallen frame weakens its neighbors, and the collapse runs along the building.
 - **BLDG-17**: Mobile homes: a unit slides exactly when drag beats friction and straps, and rolls
@@ -991,6 +994,8 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.18 (2026-12-24, Phase 14 slice A): BLDG-15 is a budget per thread in the mixed town, no longer a ratio to the houses-only town (Cost), as the user decided. No change to
+  the model. Approved.
 - v1.17 (2026-12-24, BL-111): in the detail zone a unit that slid only moved its walls: a wall section 0.1 m ahead of it ended 0.9 m inside, and what lay on
   its roof stayed behind. Its loose pieces go along or are pushed ahead now, as in the heavy engine, and so do the sim's copies of them until the engine has seen
   the slide (BLDG-31, decision 24). **Cost:** one more step's worth in the step of a slide, once per unit, and nothing else (Cost), so no benchmark was needed (CLAUDE.md, rule 9). Approved.

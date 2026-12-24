@@ -1,21 +1,21 @@
-/** What the mixed town costs, in an EF4 pass (Spec 18's scene): the heavy engine (Spec 23), and the whole step (Spec 22). */
+/** What the mixed town costs in Spec 18's EF4 pass: the heavy engine (Spec 23), and every thread (Spec 22). */
 import { describe, expect, test } from "vitest";
-import { BENCH_BUDGET } from "../../src/bench/bench";
 import { sharedSetup } from "../harness/sharedSetup";
-import { townCosts } from "../harness/streetPass";
+import { mixedTownCost } from "../harness/streetPass";
 
 describe("validation — cost", () => {
-  const costs = sharedSetup("the cost of an EF4 pass over each town", 1200, townCosts);
+  const cost = sharedSetup("the cost of an EF4 pass over the mixed town", 1200, mixedTownCost);
 
-  test("VEH-05 (validation): heavy debris stays within Spec 18's budget in an EF4 pass over the mixed town", { timeout: costs.timeout }, async () => {
-    const c = await costs();
-    console.log("VEH-05: ms per step", c.mixed, "heavy budget", BENCH_BUDGET.heavy.ms);
-    expect(c.mixed.heavy).toBeLessThanOrEqual(BENCH_BUDGET.heavy.ms);
+  test("VEH-05 (validation): heavy debris stays within Spec 18's budget in an EF4 pass over the mixed town", { timeout: cost.timeout }, async () => {
+    const heavy = (await cost()).find((u) => u.group === "heavy")!;
+    console.log("VEH-05: ms per step", heavy);
+    expect(heavy.ms).toBeLessThanOrEqual(heavy.budget);
   });
 
-  test("BLDG-15 (validation): an EF4 pass over the mixed town costs at most 1.10 times the same pass over the houses-only town", { timeout: costs.timeout }, async () => {
-    const c = await costs();
-    console.log("BLDG-15: ms per step", c, "ratio", +(c.mixed.total / c.houses.total).toFixed(3));
-    expect(c.mixed.total / c.houses.total).toBeLessThanOrEqual(1.1);
+  test("BLDG-15 (validation): in an EF4 pass over the mixed town each of the app's threads stays within Spec 18's budget", { timeout: cost.timeout }, async () => {
+    const uses = await cost();
+    console.log("BLDG-15: ms per step", uses);
+    expect(uses.map((u) => u.group)).toEqual(["sim", "heavy"]);
+    expect(uses.filter((u) => u.over)).toEqual([]);
   });
 });

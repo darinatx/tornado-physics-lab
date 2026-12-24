@@ -1,8 +1,8 @@
 # Phase 14 — Performance
 
 Status: In progress. Started 2026-12-24 on branch `phase-14-performance`, from `main` at `phase-13-done`. Scope agreed with
-the user 2026-12-23; this plan replaces the draft of that day (what changed is below). Slice A is built and measured (its notes are below); the user has
-still to settle the targets and BLDG-15.
+the user 2026-12-23; this plan replaces the draft of that day (what changed is below). Slice A is done (its notes are below), and the user settled
+the targets and BLDG-15 the same day. Slice B is next, in a session of its own.
 
 ## Goal
 
@@ -59,7 +59,7 @@ processor (Spec 18, decision 5) and 2–4 times slower on graphics (Spec 11). Ne
 | The same without the cloud volume | 95th percentile 17.5 ms | | the same look |
 | Load time, memory | not measured | set after slice A | |
 
-## Targets (proposed; the user confirms them now that slice A is measured)
+## Targets (agreed by the user, 2026-12-24, with slice A's figures)
 
 | | Must | Goal | How likely, after measuring |
 |---|---|---|---|
@@ -69,8 +69,8 @@ processor (Spec 18, decision 5) and 2–4 times slower on graphics (Spec 11). Ne
 | Physics, detail zone | its slowest engine within 4 ms (now 6.1) | | less likely than not |
 | Size | a town of 4 times the area costs at most 10% more per step and per frame for the same tornado | the same for Phase 15's largest city | good |
 
-**BLDG-15** (the mixed town at most 1.10 times the houses-only town, now 1.45) is the wrong yardstick: it gets worse whenever the houses-only town gets faster, and says nothing about
-how fast either one is. **Recommended:** replace it by the budgets above, which now include the mixed town as a scene of its own, and the size target. The user decides.
+**BLDG-15** was a ratio: the mixed town at most 1.10 times the houses-only town, last at 1.45. It got worse whenever the houses-only town got faster, and said nothing about
+how fast either one is. The user replaced it (2026-12-24) by the budgets above in the mixed town (Spec 22 v1.18) and the size target (SIM-19, written in slice C).
 
 ## Rules for the phase
 
@@ -96,12 +96,13 @@ Nothing is optimized. Spec 18 v1.13 has the details.
 - **Measured once:** load time, memory, the 4× speed and what holds it back (lead 8), what the part of the town that the storm never reaches costs, and BL-027 and
   BL-061 again.
 - **A profile** of each thread, and of the graphics by switching passes off, and from it the order of the work in B to E.
-- *Done when:* the table above is filled with today's figures, and the user has seen them and settled the targets and BLDG-15.
+- *Done when:* the table above is filled with today's figures, and the user has seen them and settled the targets and BLDG-15. *Done 2026-12-24.*
 
 ### B — Smooth frames
 
-- **B1, the same picture.** The storm's grids rebuilt a part each frame instead of all every third; edges smoothed once; hidden dust not simulated; only
-  changed houses, vehicles and debris sent to the graphics card; shaders built before they are needed; what is behind the camera not drawn.
+- **B1, the same picture.** In this order, after slice A: only the changed houses sent to the graphics card (most of the stutter), and the same for typed buildings, trees, vehicles and debris;
+  the card's name asked for once; flying debris moved smoothly between two states of the sim, as the tornado is (REND-26); the storm's grids rebuilt a part each frame
+  instead of all every third; edges smoothed once; hidden dust not simulated; shaders built before they are needed; what is behind the camera not drawn.
 - **B2, a cheaper picture the user judges,** only as far as B1 leaves a gap. Candidates, in order: fewer cloud rays a frame; the tornado's and the skylight's grids at lower rates (BL-039, BL-034);
   distant houses, trees and buildings in simpler shapes; far clouds painted on a backdrop and refreshed in slices.
 - **B3, slower laptops.** With a mouse the app always draws at High (the user, 2026-12-14). With the figures in hand the user decides again.
@@ -188,7 +189,7 @@ Reference machine, quiet, everything through the queue. Physics in ms per 1/120 
 - **Load** 2.4–2.7 s to the first picture. **Memory** 1.5 GB for the page with its workers after loading, 3.0 GB after five storms in a row; 250 MB of it on the graphics card.
 
 **Tests with a time limit,** by themselves (`test:timing`, 13.7 minutes): 9 of 11 pass, among them those that used to fail beside others: LAB-11 (1.13× and 0.36×) and IMP-13 (209 s of 300).
-STR-30 passes and HSE-13 too (11.7 and 15.8 of 16 ms). VEH-05 (5.35 of 4 ms) and BLDG-15 (1.45 against 1.10) fail as known.
+STR-30 passes and HSE-13 too (11.7 and 15.8 of 16 ms). VEH-05 (5.35 of 4 ms) and BLDG-15 (1.45 against 1.10, before it was replaced) fail as known.
 
 **Built:** BENCH-10 to BENCH-13. The two older scenes give the same run as at `phase-13-done` (same fingerprint for `ef4-town`), at the same speed (+2%), and the app's work beside the steps
 slows them by 1–3%. No benchmark of the slice's cost was needed beyond that: it adds nothing to the published app.
@@ -265,12 +266,12 @@ BL-016 (the benchmark ran through `tsx`) has been fixed since Spec 18 v1.2; to c
 | [08 — Sim loop](../specs/08-sim-loop.md) | SIM-19, cost and town size; what a frame carries; the hand-over | C |
 | [17 — Terrain](../specs/17-terrain.md) | rebuilding and sending part of the field | C |
 | [04](../specs/04-debris.md), [09](../specs/09-structure.md), [10](../specs/10-impacts.md) | whatever D changes in the engines | D |
-| [22 — Building types](../specs/22-building-types.md) | BLDG-15, as the user decides | A |
+| [22 — Building types](../specs/22-building-types.md) | BLDG-15 as a budget per thread (v1.18) | done, A |
 
 ## Exit criteria (proposed)
 
-- [ ] Slice A: BENCH-10 to BENCH-13 pass (done); figures recorded (done); targets and BLDG-15 settled by the user
-- [ ] Slice B: the picture target; every change of look approved by the user
+- [x] Slice A: BENCH-10 to BENCH-13 pass; figures recorded; targets and BLDG-15 settled by the user (2026-12-24)
+- [ ] Slice B: the picture and movement targets; every change of look approved by the user
 - [ ] Slice C: the size target (SIM-19); all three scenes' fingerprints unchanged by the slice
 - [ ] Slice D: every thread within its budget in all three scenes, or the user's decision on what isn't
 - [ ] Every shortcut's wake-up tests pass
