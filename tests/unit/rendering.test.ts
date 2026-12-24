@@ -17,7 +17,9 @@ import { debrisInstance } from "../../src/render/debris";
 import { DEBRIS_COLORS, DEBRIS_KINDS } from "../../src/config/debris";
 import { DebrisField } from "../../src/core/debris/field";
 import { exactHouse, randomHouses } from "../houseHelpers";
+import type { Piece } from "../../src/core/debris/piece";
 import { Card } from "../card";
+import { sharedTown } from "../towns";
 import { computeArrowField, createArrowField } from "../../src/render/arrowField";
 import { BELOW_EF0_COLOR, EF5_THRESHOLD_MS, EF_COLORS, arrowColor, arrowLength } from "../../src/render/arrowStyle";
 import { interpolateTornado } from "../../src/render/interpolate";
@@ -1744,6 +1746,11 @@ describe("Spec 06 v1.43 — only what changed is sent", () => {
     });
     return out;
   };
+  /** The same instances in any order? (Says how many aren't, and the first, rather than listing thousands.) */
+  const expectSame = (a: string[], b: string[]): void => {
+    const [only, missing] = [[a, new Set(b)], [b, new Set(a)]].map(([x, y]) => (x as string[]).filter((v) => !(y as Set<string>).has(v)));
+    expect([a.length, only!.length, only![0], missing!.length, missing![0]]).toEqual([b.length, 0, undefined, 0, undefined]);
+  };
   /** The shapes' own buffers, sent once whatever changes. */
   const geometryBytes = (o: THREE.Object3D): number => {
     const seen = new Set<THREE.BufferAttribute>();
@@ -1765,7 +1772,7 @@ describe("Spec 06 v1.43 — only what changed is sent", () => {
       expect(card.stale(layer.group)).toBe(0);
       const fresh = createHouseLayer();
       fresh.sync(list, colors);
-      expect(shown(layer.group)).toEqual(shown(fresh.group));
+      expectSame(shown(layer.group), shown(fresh.group));
       return bytes;
     };
     const whole = draw();
@@ -1812,5 +1819,235 @@ describe("Spec 06 v1.43 — only what changed is sent", () => {
     draw();
     hit(3);
     expect(draw()).toBeLessThan(2 * own);
+  });
+
+  /** Runs `steps` one after the other, then two before one draw and one just before the graphics context is lost: at every draw
+   *  the card must hold what a layer drawing everything afresh shows. Returns the bytes each step took. */
+  const follow = (o: { group: THREE.Object3D }, sync: () => void, fresh: () => THREE.Object3D, steps: (() => void)[]) => {
+    const card = new Card();
+    const draw = () => {
+      sync();
+      const { bytes } = card.draw(o.group);
+      expect(card.stale(o.group)).toBe(0);
+      expectSame(shown(o.group), shown(fresh()));
+      return bytes;
+    };
+    const whole = draw();
+    expect(draw()).toBe(0);
+    const took = steps.map((step) => {
+      step();
+      return draw();
+    });
+    // Two changes before one draw.
+    steps[0]!();
+    sync();
+    steps[steps.length - 1]!();
+    draw();
+    steps[0]!();
+    sync();
+    card.lose();
+    expect(draw()).toBeGreaterThan(0.9 * whole);
+    expect(draw()).toBe(0);
+    return { whole, took };
+  };
+  /** Tell the view that thing i changed, as the sim's frame does. */
+  const touch = (stand: unknown, i: number) => {
+    const o = stand as { view: Set<number>; version: number };
+    o.view.add(i);
+    o.version++;
+  };
+
+  test("REND-38: typed buildings, trees, poles and vehicles send what changed, and nothing goes stale", async () => {
+    const { createBlockLayer } = await import("../../src/render/blocks");
+    const { createTreeLayer } = await import("../../src/render/trees");
+    const { createPoleLayer } = await import("../../src/render/poles");
+    const { createVehicleLayer } = await import("../../src/render/vehicles");
+    const { TreeStand } = await import("../../src/sim/trees");
+    const { PoleStand } = await import("../../src/sim/poles");
+    const { VehicleYard } = await import("../../src/sim/vehicles");
+    const { BAY } = await import("../../src/core/blocks/types");
+    const town = sharedTown("mixed");
+    const of = <T extends { group: THREE.Object3D }>(layer: T, sync: (l: T) => void) => {
+      sync(layer);
+      return layer.group;
+    };
+
+    // Typed buildings.
+    const blocks = town.blocks.map((b) => ({ ...b, bayState: b.bayState.slice() }));
+    let colors = false;
+    const layer = createBlockLayer();
+    const open = (i: number) => () => {
+      blocks[i]!.bayState[0]! |= BAY.wall;
+      blocks[i]!.dod = 5;
+      blocks[i]!.rev++;
+    };
+    const B = follow(layer, () => layer.sync(blocks, colors), () => of(createBlockLayer(), (l) => l.sync(blocks, colors)), [open(3), () => (colors = true), open(40)]);
+    expect(B.took[0]).toBeLessThan(0.05 * B.whole);
+
+    // Trees: one leaning, one uprooted (its root plate appears), one snapped (a top appears), and lying.
+    const stand = new TreeStand(town.trees!.specs);
+    const tree = (i: number, to: Partial<(typeof stand.states)[number]>) => () => {
+      Object.assign(stand.states[i]!, to);
+      touch(stand, i);
+    };
+    const wood = createTreeLayer();
+    let time = 10;
+    // (A tree on its way down moves at every draw; long after, it lies.)
+    const T = follow(wood, () => wood.sync(stand, time, false), () => of(createTreeLayer(), (l) => (stand.version++, l.sync(stand, time, false))), [
+      tree(5, { lean: 0.2, leanDir: 1 }),
+      tree(stand.specs.length - 1, { mode: "uprooted", dod: 3, fallDir: 2, failTime: 9.5 }),
+      () => (time = 10.2),
+      () => (time = 60),
+      tree(8, { mode: "snapped", dod: 4, snapZ: 3, failTime: 1, crownLeft: 0.5, leafLeft: 0.3, body: [10, 1, 20, 0, 0, 0, 1] }),
+    ]);
+    // (A tree is in seven meshes at most; between two far apart nothing is sent.)
+    for (const b of T.took) expect(b).toBeLessThan(4000);
+
+    // Poles and their wires: one broken, which brings down the wires on both sides.
+    const line = new PoleStand(town.poles!.specs);
+    const poles = createPoleLayer();
+    const P = follow(poles, () => poles.sync(line, time, colors, 1080), () => of(createPoleLayer(), (l) => l.sync(line, time, colors, 1080)), [
+      () => {
+        Object.assign(line.states[50]!, { dod: 4, brokenAt: 59.9, lean: 0, leanDir: 1 });
+        line.spans[50] = 1;
+        line.lay(50, { x: line.specs[50]!.x, y: 0.13, z: line.specs[50]!.z }, [0, 0, 0, 1]);
+        touch(line, 50);
+      },
+      () => (time += 0.5),
+      () => (time += 30),
+      () => (colors = !colors),
+    ]);
+    for (const b of P.took.slice(0, 3)) expect(b).toBeLessThan(0.3 * P.whole);
+
+    // Vehicles: driven off, dented, seen from elsewhere; one that moved while it was drawn by the other mesh.
+    const yard = new VehicleYard(town.vehicles!.specs);
+    const camera = { x: yard.specs[0]!.x, y: 5, z: yard.specs[0]!.z };
+    const cars = createVehicleLayer();
+    const move = (i: number, dx: number) => () => {
+      const at = yard.specs[i]!;
+      yard.move(i, [at.x + dx, 1, at.z], [0, 0, 0, 1], true);
+    };
+    const away = () => (camera.x += 3000);
+    const back = () => (camera.x -= 3000);
+    const V = follow(cars, () => cars.sync(yard, camera, colors), () => of(createVehicleLayer(), (l) => l.sync(yard, camera, colors)), [move(1, 3), () => yard.dent(0, 2, 60_000, 2, 0.1), away, move(1, 6), back, () => (colors = !colors), move(9, 1)]);
+    expect(V.took[0]).toBeLessThan(0.1 * V.whole);
+    expect(V.took[3]).toBeLessThan(0.1 * V.whole);
+  });
+
+  test("REND-38: flying pieces send the slots in use, and their colors only when one changed", async () => {
+    const { createDebrisLayer } = await import("../../src/render/debris");
+    const layer = createDebrisLayer(3000);
+    const group = new THREE.Group().add(layer.mesh);
+    const some = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: i, kind: "shingle", def: { dims: [1 + i, 0.3, 0.01] }, pos: { x: 7 * i, y: 3, z: i }, q: [0, 0, 0, 1], resting: false, color: 0x100000 * (i % 5) + 0x50, represents: 1,
+      })) as unknown as Piece[];
+    let pieces = some(40);
+    const fresh = () => {
+      const l = createDebrisLayer(3000);
+      l.sync(pieces, 1);
+      return new THREE.Group().add(l.mesh);
+    };
+    const card = new Card();
+    const draw = () => {
+      layer.sync(pieces, 1);
+      const { bytes } = card.draw(group);
+      expect(card.stale(group)).toBe(0);
+      expectSame(shown(group), shown(fresh()));
+      return bytes;
+    };
+    draw();
+    for (const p of pieces) p.pos.x += 1;
+    expect(draw()).toBe(64 * 40);
+    // One lands: the rest move up a slot, with their colors.
+    pieces = pieces.slice(1);
+    expect(draw()).toBeLessThanOrEqual((64 + 12) * 39);
+    // None left, then more than before, twice before a draw, and after a lost context.
+    pieces = [];
+    expect(draw()).toBe(0);
+    pieces = some(120);
+    layer.sync(pieces, 1);
+    pieces = pieces.slice(60).reverse();
+    draw();
+    layer.sync(pieces, 1);
+    card.lose();
+    draw();
+    expect(draw()).toBe(64 * 60);
+  });
+
+  test("REND-38: detailed houses send the parts that moved, also when the layer outgrows its buffers, a house leaves and its slots are used again; leaves send those in use", async () => {
+    const { createDetailLayer } = await import("../../src/render/detailLayer");
+    const { DetailView } = await import("../../src/sim/detailBackend");
+    const { buildFraming } = await import("../../src/core/structure/framing");
+    const houses = [0, 1, 2, 3].map((i) => ({ ...exactHouse(), id: i, x: 30 * i, z: 0 }));
+    const framing = buildFraming(houses[0]!);
+    let view = new DetailView();
+    view.add(0, houses[0]!, framing);
+    const layer = createDetailLayer();
+    let colors = false;
+    const fresh = () => {
+      const l = createDetailLayer();
+      // (A house new to the layer takes its damage color at the next frame.)
+      l.sync(view, colors);
+      l.sync(view, colors);
+      // (Meshes come in the order their first part did: by shape here, wherever.)
+      return l.group;
+    };
+    const card = new Card();
+    const flat = (o: THREE.Object3D) => shown(o).map((v) => v.slice(v.indexOf(" ")));
+    const draw = () => {
+      layer.sync(view, colors);
+      const { bytes } = card.draw(layer.group);
+      expect(card.stale(layer.group)).toBe(0);
+      expectSame(flat(layer.group), flat(fresh()));
+      return bytes;
+    };
+    const whole = draw();
+    expect(draw()).toBe(0);
+    const pose = (house: number, member: number, x: number) => new Float32Array([house, member, x, 2, 3, 0, 0, 0, 1]);
+    view.apply(pose(0, 5, 40));
+    expect(draw()).toBeLessThan(0.02 * whole);
+    // Three more houses: buffers made for one house grow, with what they held.
+    for (const i of [1, 2, 3]) {
+      view.add(i, houses[i]!, framing);
+      if (i < 3) layer.sync(view, colors);
+    }
+    draw();
+    view.apply(pose(2, 7, 41));
+    expect(draw()).toBeLessThan(0.02 * whole);
+    // One leaves with a change waiting, and another takes its slots.
+    view.apply(pose(1, 7, 42));
+    layer.sync(view, colors);
+    view.remove(1);
+    layer.sync(view, colors);
+    view.add(1, houses[1]!, framing);
+    draw();
+    houses[2]!.dod = 6;
+    colors = true;
+    draw();
+    // Another sim's view, and a lost context.
+    view = new DetailView();
+    view.add(3, houses[3]!, framing);
+    draw();
+    card.lose();
+    draw();
+    expect(draw()).toBe(0);
+
+    const { createLeafLayer } = await import("../../src/render/leaves");
+    const leaves = createLeafLayer(1000);
+    const s = baseState();
+    const at = { x: 400, y: 12, z: 50, rw: 4, rh: 3, area: 100, pine: false };
+    leaves.update(0, [], s, "open", 1000);
+    card.draw(leaves.points);
+    leaves.update(0.1, [], s, "open", 1000);
+    expect(card.draw(leaves.points).bytes).toBe(0);
+    leaves.update(0.2, [at], s, "open", 1000);
+    const n = leaves.field.inUse;
+    expect(n).toBeGreaterThan(20);
+    expect(card.draw(leaves.points).bytes).toBe(24 * n);
+    leaves.update(0.3, [], s, "open", 1000);
+    leaves.update(0.4, [], s, "open", 1000);
+    expect(card.draw(leaves.points).bytes).toBe(12 * n);
+    expect(card.stale(leaves.points)).toBe(0);
   });
 });

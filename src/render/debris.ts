@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { BLOCK_BODY_KINDS, COMPONENT_KINDS, SETTLED_COPIES_MAX, TREE_BODY_KINDS } from "../config/debris";
 import type { Piece } from "../core/debris/piece";
+import { markSlots } from "./uploads";
 
 export interface DebrisInstance {
   position: [number, number, number];
@@ -169,11 +170,14 @@ export function createDebrisLayer(capacity: number, skip?: (p: Piece) => boolean
   const scl = new THREE.Vector3();
   const color = new THREE.Color();
   mesh.setColorAt(0, color.setHex(0xffffff));
+  /** The color each slot was given last (REND-38: colors are sent only when one changed). */
+  const colors = new Int32Array(capacity).fill(-1);
 
   return {
     mesh,
     sync(pieces, enlarge) {
       let n = 0;
+      let recolored = 0;
       for (let i = 0; i < pieces.length && n < capacity; i++) {
         const p = pieces[i]!;
         // (Not those other layers draw, as above.)
@@ -184,12 +188,15 @@ export function createDebrisLayer(capacity: number, skip?: (p: Piece) => boolean
         q.set(...d.quaternion);
         scl.set(...d.scale);
         mesh.setMatrixAt(n, m.compose(pos, q, scl));
-        mesh.setColorAt(n, color.setHex(d.color));
         n++;
+        if (colors[n - 1] === d.color) continue;
+        colors[n - 1] = d.color;
+        mesh.setColorAt(n - 1, color.setHex(d.color));
+        recolored = n;
       }
       mesh.count = n;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      markSlots(mesh.instanceMatrix, 0, n);
+      markSlots(mesh.instanceColor!, 0, recolored);
     },
   };
 }

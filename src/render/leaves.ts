@@ -12,6 +12,7 @@ import { LEAVES } from "../config/trees";
 import { createRng } from "../sim/rng";
 import { HIDDEN_Y } from "./tracers";
 import type { LeafLoss } from "./trees";
+import { markSlots } from "./uploads";
 
 const FREE = 0;
 const FLYING = 1;
@@ -229,8 +230,9 @@ export function createLeafLayer(count: number): LeafLayer {
       field.release(losses);
       field.update(dt, s, terrain, 0.8 * cloudBase);
       geo.setDrawRange(0, field.inUse);
-      pos.needsUpdate = true;
-      if (losses.length) col.needsUpdate = true;
+      // (REND-38: the slots in use, and only when there are leaves.)
+      if (dt > 0 || losses.length) markSlots(pos, 0, field.inUse);
+      if (losses.length) markSlots(col, 0, field.inUse);
     },
     setCap(cap) {
       field.limit = Math.max(1, Math.min(cap, field.count));

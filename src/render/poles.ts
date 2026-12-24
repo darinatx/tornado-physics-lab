@@ -8,6 +8,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { POLE_COLORS, POLES } from "../config/poles";
 import { upright } from "../core/trees/debris";
 import type { PoleStand } from "../sim/poles";
+import { ChangedSlots } from "./uploads";
 
 /** DI 24's DODs, in the trees' damage colors. */
 export const POLE_DOD_COLORS = [0, 0xe9cf5b, 0xf08c3a, 0xe05a2e, 0xc42b3a] as const;
@@ -209,6 +210,9 @@ export function createPoleLayer(): PoleLayer {
   let lastVersion = -1;
   let lastColors: boolean | null = null;
   const falling = new Set<number>();
+  /** The poles and the wires written since the last upload (REND-38). */
+  const poleSlots = new ChangedSlots();
+  const wireSlots = new ChangedSlots();
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const off = new THREE.Vector3();
@@ -219,6 +223,7 @@ export function createPoleLayer(): PoleLayer {
     if (parts) for (const o of [parts.pole, parts.arm, parts.wires]) {
       group.remove(o);
       o.geometry.dispose();
+      if (o instanceof THREE.InstancedMesh) o.dispose();
     }
     parts = null;
     falling.clear();
@@ -289,10 +294,12 @@ export function createPoleLayer(): PoleLayer {
         const dc = damageColors && s.dod > 0;
         P.pole.setColorAt(i, c.setHex(dc ? POLE_DOD_COLORS[s.dod]! : POLE_COLORS.pole));
         P.arm.setColorAt(i, c.setHex(dc ? POLE_DOD_COLORS[s.dod]! : 0xffffff));
+        poleSlots.add(i);
         spans.add(i);
         if (stand.next(i, -1) >= 0) spans.add(i - 1);
       }
-      for (const i of spans)
+      for (const i of spans) {
+        wireSlots.add(i * W, W);
         for (let k = 0; k < W; k++) {
           const r = wireRun(stand, i, k, time);
           const n = i * W + k;
@@ -304,7 +311,9 @@ export function createPoleLayer(): PoleLayer {
           P.b.setXYZ(n, r.b.x, r.b.y, r.b.z);
           P.w.setXYZW(n, r.sag, POLES.wires[k]!.d, r.heldA ? 1 : 0, r.heldB ? 1 : 0);
         }
-      for (const a of [P.pole.instanceMatrix, P.arm.instanceMatrix, P.pole.instanceColor!, P.arm.instanceColor!, P.a, P.b, P.w]) a.needsUpdate = true;
+      }
+      poleSlots.mark(P.pole.instanceMatrix, P.arm.instanceMatrix, P.pole.instanceColor, P.arm.instanceColor);
+      wireSlots.mark(P.a, P.b, P.w);
     },
   };
 }

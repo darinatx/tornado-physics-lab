@@ -10,6 +10,7 @@ import type { VehicleKind } from "../config/vehicles";
 import { brokenWindows } from "../core/vehicles/crush";
 import { vehicleFate } from "../sim/vehicles";
 import type { VehicleFate, VehicleYard } from "../sim/vehicles";
+import { ChangedSlots } from "./uploads";
 
 /** With damage colors on: what became of it. */
 export const FATE_COLORS: Record<Exclude<VehicleFate, "parked">, number> = { shifted: 0xe9cf5b, moved: 0xf08c3a, tipped: 0xc42b3a, lofted: 0x7d2a8c };
@@ -404,6 +405,9 @@ vColor.rgb = mix(vColor.rgb, vec3(0.16), 0.45 * aPaint * smoothstep(0.05, 0.4, m
     /** Those with dents near the camera (made when the first is). */
     hurt: THREE.InstancedMesh | null;
     kind: VehicleKind;
+    /** Which vehicle each slot of the three draws (−1: none yet) and its `posed` then, and the slots written since the last
+     *  upload (REND-38). */
+    drawn: Record<"full" | "far" | "hurt", { ids: Int32Array; posed: Int32Array; changed: ChangedSlots }>;
   }
   let pairs: Pair[] = [];
   let last: VehicleYard | null = null;
@@ -414,6 +418,8 @@ vColor.rgb = mix(vColor.rgb, vec3(0.16), 0.45 * aPaint * smoothstep(0.05, 0.4, m
   let mats = new Float32Array(0);
   let cols = new Float32Array(0);
   let hurts = new Float32Array(0);
+  /** How often each vehicle has been posed. */
+  let posed = new Int32Array(0);
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const p = new THREE.Vector3();
@@ -456,15 +462,18 @@ vColor.rgb = mix(vColor.rgb, vec3(0.16), 0.45 * aPaint * smoothstep(0.05, 0.4, m
     yard.specs.forEach((s, i) => (kinds.get(s.kind) ?? kinds.set(s.kind, []).get(s.kind)!).push(i));
     for (const [kind, ids] of kinds) {
       const mk = (full: boolean) => mesh(vehicleShape(kind, full).geometry(VEHICLES[kind].height), mat, ids.length);
-      pairs.push({ ids, kind, full: mk(true), far: mk(false), hurt: null });
+      const none = () => ({ ids: new Int32Array(ids.length).fill(-1), posed: new Int32Array(ids.length), changed: new ChangedSlots() });
+      pairs.push({ ids, kind, full: mk(true), far: mk(false), hurt: null, drawn: { full: none(), far: none(), hurt: none() } });
     }
     mats = new Float32Array(yard.specs.length * 16);
     cols = new Float32Array(yard.specs.length * 3);
     hurts = new Float32Array(yard.specs.length * HURT);
+    posed = new Int32Array(yard.specs.length);
   }
 
   function pose(yard: VehicleYard, i: number, damageColors: boolean): void {
     const s = yard.states[i]!;
+    posed[i]!++;
     p.set(...s.pos);
     // (Over on a crushed roof it lies that much lower: the sim's box keeps its height.)
     if (s.dents[4]! > 0) p.y -= Math.max(0, 2 * (s.q[0] * s.q[0] + s.q[2] * s.q[2]) - 1) * roofDown(yard.specs[i]!.kind, s.dents[4]!, s.dentAt[4]!);
@@ -511,25 +520,22 @@ vColor.rgb = mix(vColor.rgb, vec3(0.16), 0.45 * aPaint * smoothstep(0.05, 0.4, m
           const dented = close && yard.states[i]!.dents.some((d) => d > 0);
           const to = dented ? hurtMesh(k) : close ? k.full : k.far;
           const n = dented ? h++ : close ? a++ : b++;
+          const slots = k.drawn[dented ? "hurt" : close ? "full" : "far"];
+          // (Its slot already draws it as it is.)
+          if (slots.ids[n] === i && slots.posed[n] === posed[i]) continue;
+          slots.ids[n] = i;
+          slots.posed[n] = posed[i]!;
+          slots.changed.add(n);
           (to.instanceMatrix.array as Float32Array).set(mats.subarray(o, o + 16), n * 16);
           (to.instanceColor!.array as Float32Array).set(cols.subarray(i * 3, i * 3 + 3), n * 3);
           if (dented) for (const [j, name] of ["iSides", "iAlong", "iRoof"].entries()) (to.geometry.attributes[name]!.array as Float32Array).set(hurts.subarray(i * HURT + j * 4, i * HURT + j * 4 + 4), n * 4);
         }
-        if (k.hurt)
-          for (const name of ["iSides", "iAlong", "iRoof"]) {
-            const attr = k.hurt.geometry.attributes[name] as THREE.InstancedBufferAttribute;
-            attr.clearUpdateRanges();
-            attr.addUpdateRange(0, h * 4);
-            attr.needsUpdate = h > 0;
-          }
-        for (const [mesh, n] of [[k.full, a], [k.far, b], [k.hurt, h]] as const) {
+        for (const [which, n] of [["full", a], ["far", b], ["hurt", h]] as const) {
+          const mesh = k[which];
           if (!mesh) continue;
           mesh.count = n;
-          for (const [attr, size] of [[mesh.instanceMatrix, 16], [mesh.instanceColor!, 3]] as const) {
-            attr.clearUpdateRanges();
-            attr.addUpdateRange(0, n * size);
-            attr.needsUpdate = n > 0;
-          }
+          const own = which === "hurt" ? ["iSides", "iAlong", "iRoof"].map((name) => mesh.geometry.attributes[name] as THREE.InstancedBufferAttribute) : [];
+          k.drawn[which].changed.mark(mesh.instanceMatrix, mesh.instanceColor, ...own);
         }
       }
     },

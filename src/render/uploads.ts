@@ -16,7 +16,14 @@ function clearMarks(this: BufferAttribute): void {
 export function markSlots(a: BufferAttribute, first: number, count: number): void {
   if (count <= 0) return;
   a.onUpload(clearMarks);
-  a.addUpdateRange(first * a.itemSize, count * a.itemSize);
+  const [from, to] = [first * a.itemSize, (first + count) * a.itemSize];
+  // (The same slots marked again and again while the layer isn't drawn: still one mark.)
+  const last = a.updateRanges[a.updateRanges.length - 1];
+  if (last && from <= last.start + last.count && to >= last.start) {
+    const end = Math.max(to, last.start + last.count);
+    last.start = Math.min(from, last.start);
+    last.count = end - last.start;
+  } else a.addUpdateRange(from, to - from);
   a.needsUpdate = true;
 }
 

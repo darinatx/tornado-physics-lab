@@ -15,6 +15,7 @@ import type { TreeStand } from "../sim/trees";
 import { TREE_SHAPES } from "../config/render";
 import { TREES } from "../config/trees";
 import { crownArea } from "../core/trees/tree";
+import { ChangedSlots } from "./uploads";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 /** DI 27/28 DOD colors (Spec 06 damage colors, the houses' palette by severity). */
@@ -203,8 +204,8 @@ export function createTreeLayer(): TreeLayer {
   const per = <T,>(f: () => T) => Object.fromEntries(KEYS.map((k) => [k, f()])) as Record<MeshKey, T>;
   const slot: Record<MeshKey, Int32Array> = per(() => new Int32Array(0));
   const used: Record<MeshKey, number> = per(() => 0);
-  // The slots changed since the last upload, per mesh.
-  const dirty: Record<MeshKey, { lo: number; hi: number }> = per(() => ({ lo: Infinity, hi: -1 }));
+  // The slots written since the last upload, per mesh (REND-38).
+  const dirty: Record<MeshKey, ChangedSlots> = per(() => new ChangedSlots());
   // Each tree's damage for its crown and limbs (aDmg), per damaged mesh's slots.
   const dmg: Partial<Record<MeshKey, THREE.InstancedBufferAttribute>> = {};
   // Leaves left as last drawn, and the losses since the leaf layer last took them.
@@ -228,8 +229,17 @@ export function createTreeLayer(): TreeLayer {
   const torn = new THREE.Color(TORN);
   const up = new THREE.Vector3(0, 1, 0);
 
+  function clear(): void {
+    if (meshes)
+      for (const k of KEYS) {
+        group.remove(meshes[k]);
+        meshes[k].dispose();
+      }
+    meshes = null;
+  }
+
   function build(stand: TreeStand): void {
-    if (meshes) for (const k of KEYS) group.remove(meshes[k]);
+    clear();
     const n = stand.specs.length;
     leafDrawn = new Float32Array(n).fill(1);
     losses = [];
@@ -276,9 +286,7 @@ export function createTreeLayer(): TreeLayer {
       s = slot[k][i] = used[k]++;
       meshes![k].count = used[k];
     }
-    const d = dirty[k];
-    if (s < d.lo) d.lo = s;
-    if (s > d.hi) d.hi = s;
+    dirty[k].add(s);
     return s;
   }
 
@@ -451,8 +459,7 @@ export function createTreeLayer(): TreeLayer {
     },
     sync(stand, time, damageColors) {
       if (!stand) {
-        if (meshes) for (const k of KEYS) group.remove(meshes[k]);
-        meshes = null;
+        clear();
         last = null;
         return;
       }
@@ -460,7 +467,6 @@ export function createTreeLayer(): TreeLayer {
       if (stand !== last) build(stand);
       if (!all && stand.version === lastVersion && falling.size === 0 && !stand.leanChanged) return;
       const M = meshes!;
-      // Only the changed slots' range goes to the GPU, per mesh (all of it after a rebuild).
       const posed = (i: number) => pose(stand, i, time, damageColors, !all);
       if (all) for (let i = 0; i < stand.specs.length; i++) posed(i);
       else {
@@ -471,27 +477,7 @@ export function createTreeLayer(): TreeLayer {
       last = stand;
       lastVersion = stand.version;
       lastColors = damageColors;
-      for (const k of KEYS) {
-        const { lo, hi } = dirty[k];
-        if (hi < 0) continue;
-        const im = M[k].instanceMatrix;
-        im.clearUpdateRanges();
-        im.addUpdateRange(lo * 16, (hi - lo + 1) * 16);
-        im.needsUpdate = true;
-        const da = dmg[k];
-        if (da) {
-          da.clearUpdateRanges();
-          da.addUpdateRange(lo * 3, (hi - lo + 1) * 3);
-          da.needsUpdate = true;
-        }
-        const ic = M[k].instanceColor;
-        if (ic) {
-          ic.clearUpdateRanges();
-          ic.addUpdateRange(lo * 3, (hi - lo + 1) * 3);
-          ic.needsUpdate = true;
-        }
-        dirty[k] = { lo: Infinity, hi: -1 };
-      }
+      for (const k of KEYS) dirty[k].mark(M[k].instanceMatrix, M[k].instanceColor, dmg[k]);
     },
   };
 }

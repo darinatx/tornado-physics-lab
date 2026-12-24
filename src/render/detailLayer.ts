@@ -7,6 +7,7 @@ import * as THREE from "three";
 import type { MemberKind } from "../core/structure/framing";
 import type { DetailView } from "../sim/detailBackend";
 import { DOD_COLORS } from "./houses";
+import { ChangedSlots } from "./uploads";
 
 type SlotKey = MemberKind | "tri" | "triM" | "triGlass" | "brick";
 /** Masonry (Spec 14): veneer and chimney courses, drawn with a brick pattern. */
@@ -116,6 +117,12 @@ export function createDetailLayer(): DetailLayer {
   const meshes = new Map<SlotKey, THREE.InstancedMesh>();
   const used = new Map<SlotKey, number>();
   const free = new Map<SlotKey, number[]>();
+  /** The slots written since the last upload (REND-38). */
+  const changed = new Map<SlotKey, ChangedSlots>();
+  const touch = (s: Slot): void => (changed.get(s.key) ?? changed.set(s.key, new ChangedSlots()).get(s.key)!).add(s.index);
+  const send = (): void => {
+    for (const [k, c] of changed) c.mark(meshes.get(k)!.instanceMatrix, meshes.get(k)!.instanceColor);
+  };
   /** House → its slots, and the view version its members were last written at. */
   const houses = new Map<number, { slots: Slot[]; seen: number; tint: number }>();
   let lastVersion = -1;
@@ -172,6 +179,7 @@ export function createDetailLayer(): DetailLayer {
   }
 
   function write(view: DetailView, houseIndex: number, s: Slot): void {
+    touch(s);
     const h = view.houses.get(houseIndex)!;
     const mesh = meshes.get(s.key)!;
     const o = s.member * 7;
@@ -198,7 +206,6 @@ export function createDetailLayer(): DetailLayer {
     restyle(view) {
       if (!style && !styled) return;
       styled = !!style;
-      const touched = new Set<SlotKey>();
       for (const [i, mine] of houses) {
         const h = view.houses.get(i);
         if (!h) continue;
@@ -207,14 +214,9 @@ export function createDetailLayer(): DetailLayer {
           const m = h.framing.members[s.member]!;
           const c = style?.(i, s.member)?.color;
           meshes.get(s.key)!.setColorAt(s.index, color.setHex(c ?? (mine.tint >= 0 && TINTED.has(m.kind) ? mine.tint : m.color)));
-          touched.add(s.key);
         }
       }
-      for (const k of touched) {
-        const mesh = meshes.get(k)!;
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      }
+      send();
     },
     memberAt(mesh, instanceId) {
       const key = keyOf.get(mesh);
@@ -228,7 +230,7 @@ export function createDetailLayer(): DetailLayer {
             meshes.get(sl.key)!.setMatrixAt(sl.index, zero);
             (free.get(sl.key) ?? free.set(sl.key, []).get(sl.key)!).push(sl.index);
             owners.get(sl.key)![sl.index] = null;
-            meshes.get(sl.key)!.instanceMatrix.needsUpdate = true;
+            touch(sl);
           }
         houses.clear();
         lastView = view;
@@ -236,7 +238,7 @@ export function createDetailLayer(): DetailLayer {
       }
       const colorsChanged = damageColors !== lastColors;
       lastColors = damageColors;
-      const touched = new Set<SlotKey>();
+      let tinted = false;
       // Damage tint: rewrite a house's finish colors when its tint changes.
       for (const [i, mine] of houses) {
         const h = view.houses.get(i);
@@ -249,10 +251,11 @@ export function createDetailLayer(): DetailLayer {
           const m = h.framing.members[s.member]!;
           if (!TINTED.has(m.kind)) continue;
           meshes.get(s.key)!.setColorAt(s.index, color.setHex(tint >= 0 ? tint : m.color));
-          touched.add(s.key);
+          touch(s);
+          tinted = true;
         }
       }
-      if (view.version === lastVersion && !touched.size) return;
+      if (view.version === lastVersion && !tinted) return;
       lastVersion = view.version;
       // Houses no longer detailed: free their slots.
       for (const [i, h] of houses) {
@@ -261,7 +264,7 @@ export function createDetailLayer(): DetailLayer {
           meshes.get(s.key)!.setMatrixAt(s.index, zero);
           (free.get(s.key) ?? free.set(s.key, []).get(s.key)!).push(s.index);
           owners.get(s.key)![s.index] = null;
-          touched.add(s.key);
+          touch(s);
         }
         houses.delete(i);
       }
@@ -277,7 +280,6 @@ export function createDetailLayer(): DetailLayer {
               meshes.get(key)!.setColorAt(index, color.setHex(m.color));
               (owners.get(key) ?? owners.set(key, []).get(key)!)[index] = { house: i, member: mi };
               slots.push({ key, index, member: mi, shape: si });
-              touched.add(key);
             }),
           );
           mine = { slots, seen: -1, tint: -1 };
@@ -293,15 +295,10 @@ export function createDetailLayer(): DetailLayer {
         for (const s of mine.slots) {
           if (stamp[s.member]! <= mine.seen) continue;
           write(view, i, s);
-          touched.add(s.key);
         }
         mine.seen = v;
       }
-      for (const k of touched) {
-        const mesh = meshes.get(k)!;
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      }
+      send();
     },
   };
 }

@@ -18,6 +18,7 @@ import type { Piece } from "../core/debris/piece";
 import { faceTangent, LOCAL_NORMALS } from "../core/damage/layout";
 import { DOD_COLORS, HOUSE_COLORS } from "./houses";
 import type { Inst as BoxInst } from "./houses";
+import { ChangedSlots } from "./uploads";
 
 /** An instance: a box, a gable end's half (a right triangle standing on its base, the upright side at
  *  local −Z) or a spire (a square pyramid standing on its base). */
@@ -323,7 +324,7 @@ class BlockBodies {
 class ShapeMesh {
   mesh: THREE.InstancedMesh | null = null;
   private offsets: number[] = [];
-  private fresh = true;
+  private readonly changed = new ChangedSlots();
   constructor(
     private readonly geometry: THREE.BufferGeometry,
     private readonly material: THREE.Material,
@@ -342,7 +343,6 @@ class ShapeMesh {
     this.mesh = new THREE.InstancedMesh(this.geometry, this.material, n);
     this.mesh.frustumCulled = false;
     this.mesh.setColorAt(0, color.setHex(0xffffff));
-    this.fresh = true;
     group.add(this.mesh);
   }
   write(i: number, list: readonly Inst[]): void {
@@ -359,14 +359,11 @@ class ShapeMesh {
       mesh.setMatrixAt(k, m.compose(pos.set(...inst.p), quat.set(...inst.q), scl.set(...inst.s)));
       mesh.setColorAt(k, color.setHex(inst.color));
     }
-    // Only what changed is uploaded (a new mesh is, whole).
-    for (const a of [mesh.instanceMatrix, mesh.instanceColor!]) {
-      if (!this.fresh) a.addUpdateRange(k0 * a.itemSize, (k1 - k0) * a.itemSize);
-      a.needsUpdate = true;
-    }
+    this.changed.add(k0, k1 - k0);
   }
+  /** Have what was written sent (REND-38). */
   done(): void {
-    this.fresh = false;
+    if (this.mesh) this.changed.mark(this.mesh.instanceMatrix, this.mesh.instanceColor);
   }
 }
 const m = new THREE.Matrix4();
