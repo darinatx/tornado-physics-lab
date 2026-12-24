@@ -24,7 +24,7 @@ import { houseContents, livingContentsMass, rooms } from "../../src/core/structu
 import { CONTENT_KINDS } from "../../src/core/structure/level2";
 import { floorPlan, qmul, qrot } from "../../src/core/structure/framing";
 import { surveyDetail } from "../../src/core/structure/survey";
-import { baseState } from "../helpers";
+import { baseState, check } from "../helpers";
 
 /** A level 2 house whose drawn parts pass `want` (searching draw seeds from `from`). */
 export function level2House(want: (f: HouseFeatures) => boolean, opts: { cls?: Building["cls"]; from?: number; hasGarage?: boolean } = {}): Building {
@@ -78,11 +78,8 @@ describe("Spec 14 — house detail level 2: components (slice A)", () => {
       for (const m of f.members)
         for (const s of m.collision)
           for (const p of solidOf(m, s).pts) {
-            expect(p.x, `${m.kind} in lot`).toBeGreaterThanOrEqual(lot.x0 - 1e-6);
-            expect(p.x, `${m.kind} in lot`).toBeLessThanOrEqual(lot.x1 + 1e-6);
-            expect(p.z, `${m.kind} in lot`).toBeGreaterThanOrEqual(lot.z0 - 1e-6);
-            expect(p.z, `${m.kind} in lot`).toBeLessThanOrEqual(lot.z1 + 1e-6);
-            expect(p.y, `${m.kind} above ground`).toBeGreaterThanOrEqual(-1e-6);
+            check(p.x >= lot.x0 - 1e-6 && p.x <= lot.x1 + 1e-6 && p.z >= lot.z0 - 1e-6 && p.z <= lot.z1 + 1e-6, () => `${m.kind} out of the lot at ${p.x}, ${p.z}`);
+            check(p.y >= -1e-6, () => `${m.kind} below the ground, ${p.y}`);
           }
       // New parts (and trusses) against everything; the level 1 house's own joints are Spec 09's.
       const isNew = (m: Member) => L2.has(m.kind) || (f.features.truss && m.kind === "rafterPair");
@@ -92,16 +89,12 @@ describe("Spec 14 — house detail level 2: components (slice A)", () => {
   });
 
   test("HSE-01: neighbours' fences never overlap in town", () => {
-    const town = generateNeighborhood(1).buildings.slice(0, 160).map((b) => ({ ...b, detailLevel: 2 as const }));
-    const fences = town
-      .map((b) => ({ b, f: buildFraming(b as Building, { scatter: false }) }))
-      .filter(({ f }) => f.features.fence)
-      .map(({ b, f }) => f.members.filter((m) => m.kind === "fencePost" || m.kind === "fencePanel").map((m) => ({ b, m })));
+    const fenced = generateNeighborhood(1).buildings.slice(0, 160).filter((b) => houseFeatures(b).fence); // (HSE-14: it is built where the features say)
     let pairs = 0;
-    for (let i = 0; i < fences.length; i++)
-      for (let j = i + 1; j < fences.length; j++) {
-        const a = fences[i]![0]!.b;
-        const c = fences[j]![0]!.b;
+    for (let i = 0; i < fenced.length; i++)
+      for (let j = i + 1; j < fenced.length; j++) {
+        const a = fenced[i]!;
+        const c = fenced[j]!;
         if (Math.hypot(a.x - c.x, a.z - c.z) > 60) continue;
         pairs++;
         // Each fence stays inside its own lot, and town lots don't overlap: check the lots.
@@ -140,10 +133,12 @@ describe("Spec 14 — house detail level 2: components (slice A)", () => {
     // The parts come from the house's own seed alone: rebuilding it, or building it from its
     // spec in another context (a worker, the lab, a replay), gives the same parts and members.
     const town = generateNeighborhood(1).buildings.slice(0, 40);
+    const framed = new Map<Building, ReturnType<typeof buildFraming>>();
     for (const b of town) {
       const again = createHouse({ ...b }, createRng(99));
       expect(houseFeatures(again)).toEqual(houseFeatures(b));
       const a = buildFraming({ ...b, detailLevel: 2 } as Building);
+      framed.set(b, a);
       const c = buildFraming({ ...b, detailLevel: 2 } as Building);
       expect(c.members.map((m) => [m.kind, m.mass])).toEqual(a.members.map((m) => [m.kind, m.mass]));
       expect(c.connections.map((k) => k.capacity)).toEqual(a.connections.map((k) => k.capacity));
@@ -155,7 +150,7 @@ describe("Spec 14 — house detail level 2: components (slice A)", () => {
     expect(lab.every((s) => s.detailLevel === 2)).toBe(true);
     // The component model carries the same parts as the detailed house (Spec 03 v2.9).
     for (const b of town) {
-      const f = buildFraming({ ...b, detailLevel: 2 } as Building, { scatter: false });
+      const f = framed.get(b)!;
       const has = (k: string) => f.members.some((m) => m.kind === k);
       const x = b.extras!;
       expect(!!x.veneer, `veneer ${b.id}`).toBe(has("veneer"));

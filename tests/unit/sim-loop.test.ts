@@ -1,10 +1,11 @@
-import { describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test } from "vitest";
 import { SIM_DEFAULTS } from "../../src/config/sim";
 import { createSim, type Sim } from "../../src/sim/loop";
 import { createRng } from "../../src/sim/rng";
 import { PRESETS } from "../../src/config/presets";
 import { allFailures } from "../../src/core/damage/building";
 import type { Building } from "../../src/core/damage/types";
+import { DebrisField } from "../../src/core/debris/field";
 import type { Piece } from "../../src/core/debris/piece";
 import { createLocalBackend } from "../../src/sim/detailBackend";
 import { hostServices } from "../../src/sim/simServices";
@@ -14,6 +15,11 @@ import { initRapier } from "../../src/sim/structureWorld";
 import { defaultParams } from "../../src/sim/types";
 import { stormLife } from "../../src/core/storm/steering";
 import { StormClock } from "../../src/sim/stormClock";
+import { baseState } from "../helpers";
+
+/** An EF4's winds in an 80 m core, mature from the first step, reaching the town's centre at 4 s. */
+const EF4_CORE = { ...PRESETS.find((p) => p.id === "ef4-wedge")!.params, rMax: 80, heading: 0, tUp: 0, tMature: 600, tRope: 0 };
+const EF4_START = { x: -4 * EF4_CORE.translationSpeed!, z: 0 };
 
 describe("Spec 08 — simulation loop", () => {
   test("SIM-01: same state however elapsed time is split", () => {
@@ -28,13 +34,13 @@ describe("Spec 08 — simulation loop", () => {
   });
 
   test("SIM-02: real elapsed time per frame is clamped", () => {
-    const s = createSim();
+    const s = createSim({ buildings: false });
     s.advance(10);
     expect(s.time).toBeCloseTo(SIM_DEFAULTS.maxFrameDt, 9);
   });
 
   test("SIM-03: alpha is always in [0, 1)", () => {
-    const s = createSim();
+    const s = createSim({ buildings: false });
     for (let i = 0; i < 500; i++) {
       const { alpha } = s.advance(((i * 7919) % 97) / 1000);
       expect(alpha).toBeGreaterThanOrEqual(0);
@@ -59,7 +65,7 @@ describe("Spec 08 — simulation loop", () => {
   });
 
   test("SIM-05: setParams takes effect at the next step", () => {
-    const s = createSim();
+    const s = createSim({ buildings: false });
     s.advance(1);
     const before = s.snapshot;
     s.setParams({ alpha: 0.9 });
@@ -69,7 +75,7 @@ describe("Spec 08 — simulation loop", () => {
   });
 
   test("SIM-06: straight path at the translation speed", () => {
-    const s = createSim({}, 1, { translationSpeed: 15, turnRate: 0 });
+    const s = createSim({ buildings: false }, 1, { translationSpeed: 15, turnRate: 0 });
     const start = s.snapshot.tornado.center;
     const pts = [];
     for (let i = 0; i < 40; i++) {
@@ -90,17 +96,15 @@ describe("Spec 08 — simulation loop", () => {
   });
 
   test("SIM-08: world damage version, histogram and reset", () => {
-    const ef4 = PRESETS.find((p) => p.id === "ef4-wedge")!;
-    const sim = createSim({}, 3, ef4.params);
+    const sim = createSim({ start: EF4_START }, 3, EF4_CORE);
     const n = sim.world.buildings.length;
     expect(n).toBeGreaterThan(3000);
     expect(sim.snapshot.damageHistogram[0]).toBe(n);
     let lastVersion = sim.snapshot.damageVersion;
     let sawChange = false;
-    // Damage starts near t = 37 s and ~100 houses are hit by 60 s; running on adds nothing
-    // the assertions check, at ~10 s of wall time per further 10 s of storm.
-    while (sim.time < 65) {
-      sim.advance(0.25);
+    // (Mature over the town, it hits houses from its first second.)
+    while (sim.time < 3) {
+      sim.advance(1 / 30);
       const snap = sim.snapshot;
       expect(snap.damageHistogram.reduce((a, b) => a + b, 0)).toBe(n);
       expect(snap.damageVersion).toBeGreaterThanOrEqual(lastVersion);
@@ -124,10 +128,11 @@ describe("Spec 08 — simulation loop", () => {
   }, 60000);
 
   test("SIM-09: failures spawn debris in the same step; reset empties the pool", () => {
-    const ef4 = PRESETS.find((p) => p.id === "ef4-wedge")!;
-    const sim = createSim({}, 4, ef4.params);
+    const sim = createSim({ start: EF4_START, area: { x: 0, z: 0, radius: 200 } }, 4, EF4_CORE);
     let lastFailures = 0;
-    while (sim.time < 65) { // failures start near t = 37 s (see SIM-08)
+    let fines = 0;
+    // (Long enough for boxes to land and spill their goods as fines, which join the pool at the end of a step: BL-105.)
+    while (sim.time < 4) {
       sim.advance(1 / 30);
       const failures = sim.world.buildings.reduce(
         (a, b) => a + allFailures(b).length,
@@ -141,22 +146,47 @@ describe("Spec 08 — simulation loop", () => {
       lastFailures = failures;
       const live = sim.debris.pieces;
       expect(sim.snapshot.debris.airborne + sim.snapshot.debris.resting).toBe(live.length);
+      fines = Math.max(fines, live.filter((p) => p.kind === "fines").length);
     }
+    expect(fines).toBeGreaterThan(0);
     expect(sim.debris.pieces.length).toBeGreaterThan(0);
     sim.reset();
     expect(sim.debris.pieces.length).toBe(0);
     expect(sim.snapshot.debris.airborne).toBe(0);
   }, 60000);
 
+  test.each([["with room", 100], ["full", 2]] as const)("SIM-09, INST-10: fines spilled in a step are in that step's counts, in a pool %s", (_, cap) => {
+    const field = new DebrisField(1, cap);
+    // (A breeze, close by: a piece at rest stays in the pool.)
+    const s = baseState({ vMax: 1, updraftMax: 0, velocity: { x: 0, z: 0 }, center: { x: 0, z: 0 } });
+    let k = 0;
+    const step = () => {
+      field.step(1 / 60, s, "open", k % 2 === 0, k++ / 60);
+      const flying = field.pieces.filter((p) => !p.resting);
+      expect([field.stats.airborne, field.stats.resting]).toEqual([flying.length, field.pieces.length - flying.length]);
+      expect(field.stats.maxHeight).toBeCloseTo(Math.max(0, ...flying.map((p) => p.pos.y)), 9);
+    };
+    const old = field.launch("furniture", { x: 30, y: 0.5, z: 0 }, { x: 0, y: 0, z: 0 }, [0, 0, 0, 1], 0);
+    while (!old.resting && k < 300) step();
+    expect(old.resting).toBe(true);
+    // A chest that lands hard: its goods go on as fines.
+    const chest = field.launch("furniture", { x: 0, y: 12, z: 0 }, { x: 8, y: 0, z: 0 }, [0, 0, 0, 1], k / 60);
+    chest.goods = 20;
+    while (chest.goods && k < 600) step();
+    expect(chest.goods).toBe(0);
+    expect(field.pieces.map((p) => p.kind).sort()).toEqual(cap > 2 ? ["fines", "furniture", "furniture"] : ["fines", "furniture"]);
+    for (let i = 0; i < 60; i++) step();
+  });
+
   test("SIM-07: time scale 0 pauses, 2 runs twice as fast", () => {
-    const paused = createSim();
+    const paused = createSim({ buildings: false });
     paused.setTimeScale(0);
     const snap = paused.snapshot;
     paused.advance(0.2);
     expect(paused.snapshot).toBe(snap);
 
-    const one = createSim();
-    const two = createSim();
+    const one = createSim({ buildings: false });
+    const two = createSim({ buildings: false });
     two.setTimeScale(2);
     one.advance(0.1);
     two.advance(0.1);
@@ -182,9 +212,10 @@ describe("Spec 08 — simulation loop", () => {
 });
 
 describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
-  // EF4, mature, its core at the town centre at 3 s; a two-house detail zone there.
-  const ef4 = { ...PRESETS.find((p) => p.id === "ef4-wedge")!.params, tUp: 0, tMature: 600, tRope: 0 };
-  const arriveAt = 3;
+  // EF4 winds, mature, the core at the town centre at 2 s; a two-house detail zone there. (The core is 80 m, not the
+  // preset's 300: what it costs goes with the houses inside it, and this one still damages well over a hundred.)
+  const ef4 = { ...PRESETS.find((p) => p.id === "ef4-wedge")!.params, rMax: 80, tUp: 0, tMature: 600, tRope: 0 };
+  const arriveAt = 2;
   const start = () => {
     const p = { ...defaultParams(), ...ef4 };
     const a = (p.heading * Math.PI) / 180;
@@ -226,15 +257,75 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     return o;
   };
 
-  test("SIM-11: after the EF4 core passes, the mirror shows what the host's sim holds", { timeout: 120_000 }, async () => {
+  /** One pass for the tests that read it (SIM-11, 12 and 14): the host with its services and the mirror, a recording of
+   *  one house running, and the advances the host got given to a sim on one thread. */
+  const runPass = async () => {
     await initRapier();
-    const { sim, mirror, pump } = pair();
-    // Frames of uneven length, as a real display gives.
-    for (let i = 0; i < 330; i++) {
+    const p = pair({ services: true });
+    const { sim, host, mirror, toHost, pump, advances } = p;
+    // A house north of the core's crossing that its debris reaches within the run.
+    const at = { x: 12, z: 60 };
+    let house = 0;
+    sim.world.buildings.forEach((b, i) => {
+      const h = sim.world.buildings[house]!;
+      if (Math.hypot(b.x - at.x, b.z - at.z) < Math.hypot(h.x - at.x, h.z - at.z)) house = i;
+    });
+    const rec = mirror.record(house, "custom", 1);
+    pump();
+    // Three frames while the host is busy with the first: one advance in flight.
+    const one1 = () => {
+      const m = toHost.shift()!;
+      if (m.type === "advance") advances.push(m.dt);
+      const r = host.handle(m);
+      if (r) mirror.receive(structuredClone(r));
+    };
+    mirror.advance(1 / 60);
+    mirror.advance(1 / 60);
+    mirror.advance(1 / 60);
+    const inFlight = toHost.map((m) => m.type);
+    one1();
+    // The frame came back: the two frames' time goes at once.
+    const next = toHost.map((m) => (m as { dt: number }).dt);
+    one1();
+    const idle = toHost.length;
+    // A long stall is clamped like one thread's frame (SIM-02).
+    mirror.advance(3);
+    one1();
+    mirror.advance(3);
+    one1();
+    const stalled = advances.slice(-2);
+    // Then frames of uneven length, as a real display gives, to 5 s. At each, the detailed houses' failed connections as
+    // the inspector lists them, in the mirror and in the host (BL-106).
+    const failures: { t: number; mirror: number[]; host: number[] }[] = [];
+    const failed = (b: Building) => (b.detailFailures ?? []).reduce((n, g) => n + g.count, 0);
+    for (let i = 0; i < 200; i++) {
       mirror.advance(i % 3 === 0 ? 1 / 30 : 1 / 60);
       pump();
+      const on = [...sim.detail.houses.keys()];
+      failures.push({ t: sim.time, mirror: on.map((h) => failed(mirror.world.buildings[h]!)), host: on.map((h) => failed(sim.world.buildings[h]!)) });
     }
+    const one = makeSim();
+    one.setDetailFocus({ x: 0, z: 0 });
+    const oneServices = hostServices(one);
+    const oneRec = oneServices.record!(house, "custom", 1);
+    for (const dt of advances) one.advance(dt);
+    return { ...p, failures, rec, inFlight, next, idle, stalled, one, oneServices, oneRec };
+  };
+  let passed: ReturnType<typeof runPass> | null = null;
+  const pass = () => (passed ??= runPass());
+  afterAll(async () => {
+    if (!passed) return;
+    const { sim, one } = await passed;
+    sim.dispose();
+    one.dispose();
+  });
+
+  test("SIM-11: after the EF4 core passes, the mirror shows what the host's sim holds", { timeout: 120_000 }, async () => {
+    const { sim, mirror, failures } = await pass();
     expect(sim.time).toBeGreaterThan(arriveAt + 1);
+    // Every connection that failed in the detail zone shows in the same frame, not only at the end.
+    expect(failures.filter((f) => f.mirror.join() !== f.host.join())).toEqual([]);
+    expect(Math.max(...failures.at(-1)!.host)).toBeGreaterThan(5);
     const a = sim.snapshot;
     const b = mirror.snapshot;
     for (const k of ["time", "step", "tornado", "phase", "damageHistogram", "destroyed", "damageVersion", "debris", "cloudBase", "lifetime"] as const) expect(b[k]).toEqual(a[k]);
@@ -261,7 +352,6 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     expect(T.list.length).toBeGreaterThan(0);
     expect(b.groundTrack.version).toBe(T.version);
     expect(b.groundTrack.list.map((t) => [t.ti, t.tj, [...t.state], [...t.peak]])).toEqual(T.list.map((t) => [t.ti, t.tj, [...t.state], [...t.peak]]));
-    sim.dispose();
   });
 
   test("SIM-11: with lofting on, the mirror shows every piece aloft (id, kind, position) in the aloft pool's order, as of its last step (v1.15), and each one's water (v1.17)", { timeout: 120_000 }, async () => {
@@ -293,7 +383,7 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
       return s;
     };
     const { sim, mirror, pump } = pair({ make });
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 90; i++) {
       mirror.advance(i % 3 === 0 ? 1 / 30 : 1 / 60);
       pump();
     }
@@ -311,49 +401,21 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
   });
 
   test("SIM-12: the mirror never waits; time passing while the host works goes with the next advance, clamped; the host runs as one thread", { timeout: 120_000 }, async () => {
-    await initRapier();
-    const { sim, host, mirror, toHost, pump, advances } = pair();
-    // Three frames while the host is busy with the first: one advance in flight.
-    const one1 = () => {
-      const m = toHost.shift()!;
-      if (m.type === "advance") advances.push(m.dt);
-      const r = host.handle(m);
-      if (r) mirror.receive(structuredClone(r));
-    };
-    mirror.advance(1 / 60);
-    mirror.advance(1 / 60);
-    mirror.advance(1 / 60);
-    expect(toHost.map((m) => m.type)).toEqual(["advance"]);
-    one1();
-    // The frame came back: the two frames' time went at once.
-    expect(toHost.map((m) => (m as { dt: number }).dt)).toEqual([2 / 60]);
-    one1();
-    expect(toHost).toEqual([]);
-    // A long stall is clamped like one thread's frame (SIM-02).
-    mirror.advance(3);
-    one1();
-    mirror.advance(3);
-    one1();
-    expect(advances.slice(-2)).toEqual([SIM_DEFAULTS.maxFrameDt, SIM_DEFAULTS.maxFrameDt]);
-    for (let i = 0; i < 100; i++) {
-      mirror.advance(1 / 60);
-      pump();
-    }
+    const { sim, one, inFlight, next, idle, stalled } = await pass();
+    expect(inFlight).toEqual(["advance"]);
+    expect(next).toEqual([2 / 60]);
+    expect(idle).toBe(0);
+    expect(stalled).toEqual([SIM_DEFAULTS.maxFrameDt, SIM_DEFAULTS.maxFrameDt]);
     // The same advances on one thread give the same run.
-    const one = makeSim();
-    one.setDetailFocus({ x: 0, z: 0 });
-    for (const dt of advances) one.advance(dt);
     expect(one.snapshot.step).toBe(sim.snapshot.step);
     expect(one.snapshot.damageHistogram).toEqual(sim.snapshot.damageHistogram);
     expect(one.debris.pieces.map(pieceView)).toEqual(sim.debris.pieces.map(pieceView));
-    one.dispose();
-    sim.dispose();
   });
 
   test("SIM-13: commands reach the host in order and read back at once; a reset rebuilds the mirror's town", { timeout: 60_000 }, async () => {
     await initRapier();
     const { sim, mirror, pump } = pair();
-    for (let i = 0; i < 260; i++) {
+    for (let i = 0; i < 120; i++) {
       mirror.advance(1 / 60);
       pump();
     }
@@ -391,26 +453,7 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
   });
 
   test("SIM-14: a report and a debris recording made in the host equal those made on one thread", { timeout: 180_000 }, async () => {
-    await initRapier();
-    const { sim, mirror, pump } = pair({ services: true });
-    const one = makeSim();
-    one.setDetailFocus({ x: 0, z: 0 });
-    const oneServices = hostServices(one);
-    // A house north of the core's crossing that its debris reaches within the run.
-    const at = { x: 12, z: 110 };
-    let house = 0;
-    sim.world.buildings.forEach((b, i) => {
-      const h = sim.world.buildings[house]!;
-      if (Math.hypot(b.x - at.x, b.z - at.z) < Math.hypot(h.x - at.x, h.z - at.z)) house = i;
-    });
-    const rec = mirror.record(house, "custom", 1);
-    pump();
-    const oneRec = oneServices.record!(house, "custom", 1);
-    for (let i = 0; i < 300; i++) {
-      mirror.advance(1 / 60);
-      pump();
-      one.advance(1 / 60);
-    }
+    const { mirror, pump, rec, oneRec, oneServices } = await pass();
     expect(rec.count).toBeGreaterThan(0);
     expect(rec.count).toBe(oneRec.count);
     const recording = rec.stop();
@@ -422,8 +465,6 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     const strip = (r: unknown) => JSON.parse(JSON.stringify(r, (k, v) => (k === "generated" || k === "createdAt" ? undefined : v)));
     expect(strip(await report)).toEqual(strip(oneReport));
     expect(mirror.stopped).toBe(true);
-    sim.dispose();
-    one.dispose();
   });
 });
 

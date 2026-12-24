@@ -1,6 +1,6 @@
 # Spec 19 — Ground Damage Tracks
 
-Status: Approved (v1.6) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer); v1.4 Phase 12 (the track's edge at the weakest plants' threshold, the storm's wind in its reach); v1.5 Phase 13 slice A (no scour on pavement); v1.6 Phase 12's final gate (scour calibrated with suction vortices, BL-063 and BL-064). Requested by the user 2026-11-26 (designed in another
+Status: Approved (v1.7) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer); v1.4 Phase 12 (the track's edge at the weakest plants' threshold, the storm's wind in its reach); v1.5 Phase 13 slice A (no scour on pavement); v1.6 Phase 12's final gate (scour calibrated with suction vortices, BL-063 and BL-064). Requested by the user 2026-11-26 (designed in another
 session). Technical choices are made below (CLAUDE.md rule 1). Extends Spec 17: the track is
 part of the ground cover and feeds the roughness field.
 
@@ -246,6 +246,7 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
   8% darker.
 - **TERR-24**: Cost: in the `ef4-town` bench scene's approach window the track's updates take
   ≤ 3.5% of the physics step (confirmed with `npm run bench` at the slice's benchmark run).
+  Checked with the validation tests (`tests/validation/terrain-cost.test.ts`), like TERR-13's times.
 - **TERR-26** *(v1.1)*: With suction vortices, each cell's peak is within 2 % of the peak of its
   lattice-interpolated 2 m wind over every physics step (3.8 % without the vortex passes), and
   the dose over the core's swath within 10 % of that wind's integral.
@@ -385,6 +386,8 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.7 (2026-12-23): TERR-24's test moves from the unit tests to the validation tests (the user): 26 s of the EF4 bench scene, and
+  a share of time that the files running beside it skew. Its limit is unchanged. Approved.
 - v1.6 (2026-12-21, Phase 12's final gate, BL-063 and BL-064): scour onset 50 → 40 m/s at 2 m and
   dose thresholds 0.5 / 1.5 / 8 → 6 / 16 / 50 s, calibrated with suction vortices, so a slower
   storm scours more (TERR-19 restated, decision 10); the far zone adds dose (TERR-31); soil drawn

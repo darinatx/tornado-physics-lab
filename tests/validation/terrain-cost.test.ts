@@ -1,8 +1,13 @@
 /**
- * Spec 17 TERR-13: wall-clock budgets for the roughness field. Run alone (npm run verify), where
- * timings aren't skewed by the unit suite's parallel files.
+ * Wall-clock budgets of the ground: the roughness field (Spec 17 TERR-13) and the damage track's share of a step (Spec 19
+ * TERR-24). Not in the unit tests: files running beside them skew the timings. A failure in `npm run verify`, which runs
+ * files side by side too, counts once it fails alone on a quiet machine.
  */
 import { expect, test } from "vitest";
+import { BENCH_SCENES, sceneStart } from "../../src/bench/bench";
+import type { GroundTrack } from "../../src/sim/groundTrack";
+import { createSim } from "../../src/sim/loop";
+import { newStepTiming } from "../../src/sim/types";
 import { createWorld } from "../../src/sim/world";
 import { CITY } from "../../src/sim/city";
 import { TownRoughness, townCover } from "../../src/sim/terrain";
@@ -49,3 +54,24 @@ test("TERR-13: build ≤ 200 ms, update ≤ 15 ms, layer refresh ≤ 15 ms (medi
   }
   expect(median(ls)).toBeLessThan(BUDGET.layerMs);
 });
+
+test("TERR-24: the track costs ≤ 3.5% of the physics step (EF4 town scene's window)", () => {
+  const scene = BENCH_SCENES.find((s) => s.id === "ef4-town")!;
+  const timing = newStepTiming();
+  const sim = createSim({ start: sceneStart(scene), timing }, scene.seed, scene.params);
+  const tr = sim.snapshot.groundTrack;
+  let trackMs = 0;
+  const upd = tr.update.bind(tr);
+  tr.update = (...a: Parameters<GroundTrack["update"]>) => {
+    const t0 = performance.now();
+    upd(...a);
+    trackMs += performance.now() - t0;
+  };
+  while (sim.time < 18) sim.advance(1 / 30);
+  const before = { ...timing };
+  const tb = trackMs;
+  while (sim.time < 26) sim.advance(1 / 30);
+  expect(tr.list.length).toBeGreaterThan(0);
+  expect((trackMs - tb) / (timing.total - before.total)).toBeLessThan(0.035);
+  sim.dispose();
+}, 300000);

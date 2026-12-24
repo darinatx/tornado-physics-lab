@@ -231,8 +231,8 @@ Report** in the Run folder at any point for the storm report. To watch houses co
 put the structural detail zone there.
 
 ```bash
-npm run verify:fast   # typecheck + unit tests + spec traceability (a few minutes)
-npm run test          # adds the validation tests: full tornado runs (several minutes)
+npm run verify:fast   # typecheck + unit tests + spec traceability (a minute or two)
+npm run test          # adds the validation tests: full tornado runs (about 45 minutes)
 ```
 
 ## How it's built

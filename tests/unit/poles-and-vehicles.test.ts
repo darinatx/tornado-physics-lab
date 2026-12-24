@@ -16,6 +16,7 @@ import { renderReport } from "../../src/ui/report/html";
 import { SimHost, SimMirror } from "../../src/sim/simMirror";
 import type { FrameMsg, ToHost } from "../../src/sim/simMirror";
 import { baseState } from "../helpers";
+import { sharedTown } from "../towns";
 import { sharedSetup } from "../harness/sharedSetup";
 import { SLIDE } from "../../src/config/buildings";
 import { VEHICLES, VEHICLE_DAMAGE, VEHICLE_MOTION } from "../../src/config/vehicles";
@@ -36,7 +37,6 @@ import type { TornadoState } from "../../src/core/wind/types";
 import type { Piece } from "../../src/core/debris/piece";
 import { createBlockBuilding } from "../../src/core/blocks/damage";
 import { randomBlockSpec } from "../../src/core/blocks/layout";
-import { generateNeighborhood } from "../../src/sim/city";
 import { HeavyDebris } from "../../src/sim/heavyDebris";
 import { boxesOf } from "../../src/sim/vehicleBodies";
 import { PassThroughMonitor } from "../../src/sim/passThrough";
@@ -47,6 +47,9 @@ import { createWorld } from "../../src/sim/world";
 import type { World } from "../../src/sim/world";
 
 const mixed = (seed: number) => createWorld(seed, true, undefined, undefined, undefined, undefined, "mixed");
+/** A second build of the same town, to compare with the shared one. */
+const second = new Map<number, World>();
+const again = (seed: number): World => second.get(seed) ?? second.set(seed, mixed(seed)).get(seed)!;
 
 interface Box {
   x: number;
@@ -83,13 +86,13 @@ function byCell<T extends { x: number; z: number }>(list: readonly T[]): (x: num
 describe("Spec 23 — parked vehicles", () => {
   const towns = new Map<number, World>();
   beforeAll(() => {
-    for (const s of [1, 2]) towns.set(s, mixed(s));
+    for (const s of [1, 2]) towns.set(s, sharedTown("mixed", s));
   });
 
   test("VEH-01: vehicles are seeded, and only in the mixed town", () => {
-    expect(mixed(1).vehicles!.specs).toEqual(towns.get(1)!.vehicles!.specs);
+    expect(again(1).vehicles!.specs).toEqual(towns.get(1)!.vehicles!.specs);
     expect(towns.get(2)!.vehicles!.specs).not.toEqual(towns.get(1)!.vehicles!.specs);
-    expect(createWorld(1).vehicles).toBeNull();
+    expect(sharedTown("houses").vehicles).toBeNull();
   });
 
   test("VEH-01: they stand clear of buildings, trees and each other, on pavement", () => {
@@ -140,7 +143,7 @@ describe("Spec 23 — parked vehicles", () => {
   });
 
   test("VEH-01: what holds each on pavement varies as wet pavement and curb weights do", () => {
-    const g = mixed(1).vehicles!.specs.map((v) => v.grip);
+    const g = sharedTown("mixed").vehicles!.specs.map((v) => v.grip);
     const mean = g.reduce((a, b) => a + b, 0) / g.length;
     expect(mean).toBeCloseTo(1, 1);
     expect(Math.sqrt(g.reduce((a, b) => a + (b - mean) ** 2, 0) / g.length)).toBeCloseTo(VEHICLE_MOTION.gripCov, 1);
@@ -203,9 +206,9 @@ describe("Spec 23 — power poles", () => {
 
   test("UTIL-01: poles are seeded, 40–45 m apart along a line, and clear of buildings, streets, driveways and trunks", () => {
     for (const seed of [1, 2]) {
-      const w = mixed(seed);
+      const w = sharedTown("mixed", seed);
       const P = w.poles!.specs;
-      expect(mixed(seed).poles!.specs).toEqual(P);
+      expect(again(seed).poles!.specs).toEqual(P);
       expect(P.length).toBeGreaterThan(400);
       const trees = byCell(w.trees!.specs);
       const feet = [...w.blocks.map((b) => footprint([b])), ...w.buildings.map((b) => footprint([b]))];
@@ -222,7 +225,7 @@ describe("Spec 23 — power poles", () => {
         expect(feet.filter((f) => p.x > f.x0 && p.x < f.x1 && p.z > f.z0 && p.z < f.z1)).toEqual([]);
       });
     }
-    expect(createWorld(1).poles).toBeNull();
+    expect(sharedTown("houses").poles).toBeNull();
   });
 
   test("UTIL-02: the groundline moment is the summed wind on pole and wires; wires feel only the wind across the line", () => {
@@ -315,8 +318,7 @@ describe("Spec 23 — power poles", () => {
 
   test("UTIL-02: poles are looked at only when the wind could have reached their next threshold, with the same result as every step", () => {
     const go = (every: boolean) => {
-      const w = mixed(1);
-      const s = w.poles!;
+      const s = new PoleStand(sharedTown("mixed").poles!.specs);
       s.everyStep = every;
       let t = 0;
       for (let x = -900; x < 900; x += 0.5) s.update(baseState({ vMax: 60, rMax: 150, center: { x, z: -300 }, velocity: { x: 15, z: 0 } }), "suburban", (t += 1 / 30));
@@ -598,7 +600,7 @@ describe("Spec 23 — vehicles as bodies", () => {
   });
 
   test("VEH-04: on pavement a strong wind slides a sedan upright; on a lawn its tires dig in and it rolls, and comes to rest on the ground", () => {
-    const paving = createWorld(1, true, undefined, undefined, undefined, undefined, "mixed").paving!;
+    const paving = sharedTown("mixed").paving!;
     const go = (soft: boolean) => {
       // (Out here, past the town, there is no pavement.)
       const h = new HeavyDebris([], () => [], DT, [], { specs: [vehicle(0, "sedan", 1450, 1450, Math.PI / 2)], paving: soft ? paving : null });
@@ -771,7 +773,7 @@ describe("Spec 23 — vehicles as bodies", () => {
   });
 
   test("VEH-04: a car thrown at a house or a store hits it with its momentum and never passes through", () => {
-    const house = generateNeighborhood(1).buildings[0]!;
+    const house = structuredClone(sharedTown("houses").buildings[0]!);
     for (const speed of [10, 20, 30]) {
       const h = new HeavyDebris([house], () => [house], DT, [], { specs: [vehicle(0, "suv", house.x - 25, house.z, 0)], paving: null });
       const mon = new PassThroughMonitor([house]);
@@ -802,7 +804,7 @@ describe("Spec 23 — vehicles as bodies", () => {
   });
 
   test("VEH-04: a car's hit on a house is the momentum it lost there, also when the solver spreads it over steps", () => {
-    const house = generateNeighborhood(1).buildings[0]!;
+    const house = structuredClone(sharedTown("houses").buildings[0]!);
     for (const speed of [14.5, 20.5, 22, 26.5, 31]) {
       const h = new HeavyDebris([house], () => [house], DT, [], { specs: [vehicle(0, "sedan", house.x - 25, house.z, 0)], paving: null });
       (h as unknown as { setOff(i: number, mph: number): void }).setOff(0, 100);
@@ -820,7 +822,7 @@ describe("Spec 23 — vehicles as bodies", () => {
   });
 
   test("VEH-10: a vehicle on its wheels hits a house's wall nose or tail first at its own speed; sideways its wheels meet the slab", () => {
-    const house = generateNeighborhood(1).buildings[0]!;
+    const house = structuredClone(sharedTown("houses").buildings[0]!);
     const go = (kind: VehicleKind, yaw: number, speed: number) => {
       const long = Math.abs(Math.cos(yaw)) > 0.5;
       const reach = (long ? VEHICLES[kind].length : VEHICLES[kind].width) / 2;
@@ -864,7 +866,7 @@ describe("Spec 23 — vehicles as bodies", () => {
   });
 
   test("VEH-11: a sliding house pushes the car in its garage along at its walls' speed, whether or not a loose piece is near", () => {
-    const w = mixed(1);
+    const w = sharedTown("mixed"); // (its houses are copied before anything is done to them)
     const specs = w.vehicles!.specs.filter((s) => s.place === "garage" && w.buildings.some((b) => b.id === s.house)).slice(0, 6);
     let pushed = 0;
     for (const s of specs)
@@ -968,7 +970,7 @@ describe("Spec 23 — vehicles as bodies", () => {
   });
 
   test("VEH-08: a car's nose is pushed in by the house it hits, and a parked one's roof by the slab that lands on it", () => {
-    const house = generateNeighborhood(1).buildings[0]!;
+    const house = structuredClone(sharedTown("houses").buildings[0]!);
     const h = new HeavyDebris([house], () => [house], DT, [], { specs: [vehicle(0, "suv", house.x - 25, house.z, 0)], paving: null });
     (h as unknown as { setOff(i: number, mph: number): void }).setOff(0, 100);
     (h as unknown as { bodies: { body: { setLinvel(v: object, w: boolean): void } }[] }).bodies[0]!.body.setLinvel({ x: 20, y: 6, z: 0 }, true);
@@ -988,7 +990,7 @@ describe("Spec 23 — vehicles as bodies", () => {
   });
 
   test("VEH-06: a car in a garage stands while the garage's door, walls and roof hold, and moves once they don't", () => {
-    const w = createWorld(1, true, undefined, undefined, undefined, undefined, "mixed");
+    const w = sharedTown("mixed"); // (its house is copied before anything is done to it)
     const spec = w.vehicles!.specs.find((v) => v.place === "garage")!;
     const b = w.buildings.find((h) => h.id === spec.house)!;
     const near = { ...air(140), center: { x: b.x, z: b.z } };

@@ -1477,19 +1477,20 @@ export class DebrisField {
     const m = g * p.represents;
     const pos = { ...p.pos };
     const vel = { x: p.vel.x, y: Math.max(p.vel.y, 0), z: p.vel.z };
-    const make = () => {
+    const make = (): Piece => {
       const f = this.launch("fines", pos, vel, [0, 0, 0, 1], time, m / fines.mass, p.sourceId);
       f.color = DEBRIS_COLORS.fines ?? f.color;
       // Not new mass: it was the piece's.
       this.massSpawned -= m;
       this.massBySource.set(p.sourceId, (this.massBySource.get(p.sourceId) ?? 0) - m);
+      return f;
     };
     // Mid-step the piece list has holes: the fines join at the step's end.
     if (this.stepping) this.spilled.push(make);
     else make();
   }
   private stepping = false;
-  private readonly spilled: (() => void)[] = [];
+  private readonly spilled: (() => Piece)[] = [];
 
   /** Whether wind w can lift a piece or push it past its holding friction. */
   canMove(p: Piece, w: Vec3): boolean {
@@ -1698,8 +1699,17 @@ export class DebrisField {
       this.pieces.length = j;
     }
     this.stepping = false;
-    // Fines spilled this step join once the list is whole again (Spec 14 v1.4).
-    for (const f of this.spilled.splice(0)) f();
+    // Fines spilled this step join once the list is whole again (Spec 14 v1.4), and are in its counts (BL-105).
+    for (const make of this.spilled.splice(0)) {
+      const had = this.pieces.length;
+      const skipped = this.stats.skipped;
+      const p = make();
+      if (this.stats.skipped > skipped) continue;
+      if (this.pieces.length === had) resting--; // a full pool: it took a resting piece's place
+      airborne++;
+      faster(p.vel);
+      maxHeight = Math.max(maxHeight, p.pos.y);
+    }
     Object.assign(this.stats, { airborne, resting, maxSpeed, maxHeight, settled: this.settled.length });
   }
 

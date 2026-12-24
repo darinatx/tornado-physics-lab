@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.23) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values
+Status: Approved (v1.24) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106)
 
 ## Purpose
 
@@ -147,7 +147,7 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 - **SIM-06**: With turnRate = 0 the center moves in a straight line at the translation speed
   (distance after t seconds = speed · t, ±1e-6).
 - **SIM-09**: Every new failure spawns its debris in the same step; reset empties the pool;
-  snapshot debris stats match the pool.
+  snapshot debris stats match the pool, *(v1.24)* at every step, the fines spilled in it included.
 - **SIM-08**: Reset restores the neighborhood to undamaged; the damage version increases
   whenever any house's damage changes; the histogram always sums to the number of houses.
 - **SIM-10**: With an `area`, the world holds exactly the town's houses whose centers lie within
@@ -162,6 +162,7 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
   *(v1.16)* the pool's paper and insulation with them, and the light ledger's masses (a light
   piece released between the pool's steps joins it at its next, so the pool changes only when it
   steps); *(v1.17)* and each aloft piece's water (Spec 04 v3.3), for the radar.
+  *(v1.24)* The detailed houses' failed connections (the inspector's list) match at every frame of the run.
 - **SIM-12**: The mirror never runs physics and never waits: real time that passes while the host
   works goes with the next advance, clamped to `maxFrameDt`; a host fed the same advances as a
   `Sim` on one thread ends in the same state.
@@ -213,6 +214,8 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.24 (2026-12-23, BL-105 and BL-106): two counts were behind the sim. Fines spilled in a step weren't in its debris counts, and a
+  connection that failed in the detail zone didn't send its house to the mirror. Physics unchanged. Approved.
 - v1.23 (2026-12-23, BL-096): a hanging piece fails the three-spot test too: what it explained away is fixed (Spec 04 v3.13). Approved.
 - v1.22 (2026-12-23, BL-102): the alarm watches the detail engine, and jumps. A tree recorded as hitting a house at 35,113 m/s there (BL-053) had
   gone unseen: the alarm followed the heavy engine and the town's debris only. Approved.

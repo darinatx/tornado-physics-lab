@@ -8,7 +8,7 @@ import { defaultParams } from "../../src/sim/types";
 import { peakGroundSpeed } from "../../src/core/wind/peak";
 import { pressureDeficit } from "../../src/core/wind/pressure";
 import { carriedFactors, carriedWeight, envFactor, heightFactor, swirlRatio, twoCellBlend, windAt, windComponents } from "../../src/core/wind/windField";
-import { baseState, hspeed } from "../helpers";
+import { baseState, check, hspeed, noTrack } from "../helpers";
 import { makeStormSurface } from "../../src/core/storm/surfaceSample";
 import { MULTI_VORTEX } from "../../src/config/wind";
 import { multiVortexWeight, orbitRate, subvortexState, vortexCount, widthSwirl } from "../../src/core/wind/subvortex";
@@ -500,7 +500,7 @@ describe("Spec 01 v3.0 — multi-vortex mode", () => {
   test("WIND-27: the suction vortices orbit at k_Ω·V_max/R_max with strengths in 0.5–1; seeded", () => {
     const p = { ...defaultParams(), ...PRESETS.find((x) => x.id === "ef5-extreme")!.params };
     const run = (seed: number, until: number) => {
-      const sim = createSim({ buildings: false, multiVortex: true, start: { x: 0, z: 0 }, maxFrameDt: 10 }, seed, p);
+      const sim = noTrack(createSim({ buildings: false, multiVortex: true, start: { x: 0, z: 0 }, maxFrameDt: 10 }, seed, p));
       const out: { t: number; angle: number[]; strength: number[] }[] = [];
       const dt = SIM_DEFAULTS.dt;
       for (let k = 0; k < Math.round(until / dt); k++) {
@@ -666,15 +666,14 @@ describe("Spec 01 v3.3 — suction vortex lives", () => {
       for (let i = 0; i < N; i++) {
         const want = life(i, theta, 1, N);
         const a = sv.strength[i]!;
-        expect(a).toBeCloseTo(want.a, 12);
-        expect(a).toBeGreaterThanOrEqual(0);
-        expect(a).toBeLessThanOrEqual(1);
+        check(Math.abs(a - want.a) < 0.5e-12, () => `vortex ${i} at ${theta} rad: strength ${a}, not ${want.a}`);
+        check(a >= 0 && a <= 1, () => `vortex ${i} at ${theta} rad: strength ${a}`);
         if (a > 0) {
           alive++;
           living.push(sv.angle[i]!);
           // placed at j_k of its sector, moving with the flow
-          expect(angDiff(sv.angle[i]!, seed.phase + (2 * Math.PI * (i + want.j)) / N - s.rotation * theta)).toBeLessThan(1e-9);
-          if (prev && prev.strength[i]! > 0) expect(angDiff(sv.angle[i]! - prev.angle[i]!, -s.rotation * dTheta)).toBeLessThan(1e-9);
+          check(angDiff(sv.angle[i]!, seed.phase + (2 * Math.PI * (i + want.j)) / N - s.rotation * theta) < 1e-9, () => `vortex ${i} at ${theta} rad: not in its place`);
+          if (prev && prev.strength[i]! > 0) check(angDiff(sv.angle[i]! - prev.angle[i]!, -s.rotation * dTheta) < 1e-9, () => `vortex ${i} at ${theta} rad: not moving with the flow`);
           if (born[i]! === -1) born[i] = theta === 0 ? -2 : theta; // (-2: alive at the start, a part life)
           peaks[i] = Math.max(peaks[i]!, a);
         } else if (born[i]! === -2) {
@@ -689,13 +688,13 @@ describe("Spec 01 v3.3 — suction vortex lives", () => {
           peaks[i] = 0;
         }
         // continuous in θ, within the state's rate bound
-        if (prev) expect(Math.abs(a - prev.strength[i]!)).toBeLessThanOrEqual(sv.strengthRate * dTheta * (1 + 1e-9) + 1e-12);
+        if (prev) check(Math.abs(a - prev!.strength[i]!) <= sv.strengthRate * dTheta * (1 + 1e-9) + 1e-12, () => `vortex ${i} at ${theta} rad: its strength jumps`);
       }
       counts.add(alive);
       // two living vortices never closer than 0.3 of the even spacing
       living.sort((x, y) => x - y);
       for (let p = 0; p < living.length; p++)
-        for (let q = p + 1; q < living.length; q++) expect(angDiff(living[p]!, living[q]!)).toBeGreaterThanOrEqual(MV.lifeSpacing * ((2 * Math.PI) / N) - 1e-9);
+        for (let q = p + 1; q < living.length; q++) check(angDiff(living[p]!, living[q]!) >= MV.lifeSpacing * ((2 * Math.PI) / N) - 1e-9, () => `at ${theta} rad: two living vortices too close`);
       if (alive >= 3) {
         const g = living.map((x) => ((x % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)).sort((x, y) => x - y);
         const gaps = g.map((x, q) => (q + 1 < g.length ? g[q + 1]! - x : g[0]! + 2 * Math.PI - x));
