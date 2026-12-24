@@ -13,8 +13,12 @@ import { blockPartMass, blockPieces, OPEN_JOISTS } from "../../src/core/blocks/p
 import { unitBox, unitWeight, unitWeights } from "../../src/core/blocks/unit";
 import { BAY, BAY_GONE, CELL, CELL_GONE } from "../../src/core/blocks/types";
 import type { BlockBuilding, BlockFailure } from "../../src/core/blocks/types";
+import type { Building } from "../../src/core/damage/types";
 import { DebrisField } from "../../src/core/debris/field";
 import { touchesPiece } from "../../src/core/impact/contact";
+import { fallenBody } from "../../src/core/trees/debris";
+import type { TreeBody } from "../../src/core/trees/debris";
+import { makeTree } from "../../src/core/trees/tree";
 import { windAt } from "../../src/core/wind/windField";
 import { supportHeight } from "../../src/core/debris/piece";
 import type { Piece } from "../../src/core/debris/piece";
@@ -1032,4 +1036,425 @@ describe("Spec 22 — debris and typed buildings", () => {
     expect((held + D.massLofted + D.massLeftMap + D.massSkipped + D.massSwept) / D.massSpawned).toBeCloseTo(1, 6);
     expect(D.massBySource.get(b.id)).toBeGreaterThan(20_000);
   });
+});
+
+describe("Spec 22 v1.17: a mobile home that slides beside a house in detail", () => {
+  beforeAll(async () => {
+    await initRapier();
+  });
+  const calm = { at: () => ({ x: 0, y: 0, z: 0 }), deficit: () => 0 };
+  const SLIDE = 1.2;
+  /** As what a loose piece is there when the unit slides: a body, one that sleeps, resting rubble; under 40 kg, a body in its first half
+   *  second, or a piece on the light model, at rest. */
+  const HEAVIES = ["body", "asleep", "rubble"] as const;
+  const LIGHTS = ["light body", "light piece"] as const;
+  type As = (typeof HEAVIES)[number] | (typeof LIGHTS)[number];
+
+  /** A wall's frame (60 to 80 kg, 3.6 by 3 m) or a sheet of its drywall (0.9 by 2.4 m), and half of how far it reaches across, lying along the wall. */
+  const kindOf = (as: As) => ((HEAVIES as readonly string[]).includes(as) ? "wallFrame" : "drywall");
+  const HALF = { wallFrame: 1.485, drywall: 1.2 } as Record<string, number>;
+
+  /** A house in detail, 22 m from a mobile home it can throw things at, as the town's detail zone sets them up. */
+  async function beside(type: "singleWide" | "doubleWide" = "singleWide", yaw = 0.4, o: { units?: { x: number; z: number }[]; houses?: Building[] } = {}) {
+    const R = (await import("../../src/sim/rapier")).default;
+    const { StructureWorld } = await import("../../src/sim/structureWorld");
+    const { DetailEngine } = await import("../../src/sim/detailZone");
+    const { townState } = await import("../../src/sim/townColliders");
+    const { qconj, qmul, qrot } = await import("../../src/core/structure/framing");
+    type Quat = [number, number, number, number];
+    const units = (o.units ?? [{ x: 0, z: 0 }]).map((at, i) => createBlockBuilding({ ...randomBlockSpec(type, 100_000 + i, createRng(1), at.x, at.z, yaw, "standard"), yaw }));
+    const house = { ...exactHouse(), id: 1, x: 0, z: -22 };
+    const others = o.houses ?? [];
+    const engine = new DetailEngine([house, ...others], units) as unknown as { blocks: BlockBuilding[]; attachTown(sw: unknown): void; applyTown(s: unknown[]): void };
+    engine.applyTown(others.map((h, i) => townState(i + 1, h)));
+    const sw = new StructureWorld();
+    engine.attachTown(sw);
+    sw.handOff = false; // (a light piece this far from the house would go to the town's field as it wakes)
+    const h = sw.addHouse(house);
+    for (let k = 0; k < 2; k++) sw.step(calm);
+    const own = engine.blocks;
+    const b = own[0]!;
+    const turn: Quat = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
+    const FLAT: Quat = [Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+    const kinds = (kind: string) => h.framing.members.filter((m) => m.kind === kind && m.collision.every((c) => !c.tri));
+    const used = new Set<number>();
+    /** Half a member's length, height and thickness as it hangs in a wall (m). */
+    const half = (m: (typeof h.framing.members)[number]) => (["x", "y", "z"] as const).map((k, i) => Math.max(...m.collision.map((c) => Math.abs(c.pos[k]) + c.size[i]! / 2)));
+    /** Put a member of this kind there (the unit's axes, from its middle; `y`: its underside), its length along the unit's: lying flat, or upright. */
+    function put(kind: string, at: Vec, as: As, flat = true): number {
+      const m = kinds(kind).find((k) => !used.has(k.id) && Math.abs(half(k)[1]! - HALF[kind]!) < 0.03)!;
+      used.add(m.id);
+      const c = blockToWorld(b, at.x, at.y + half(m)[flat ? 2 : 1]!, at.z);
+      const q = flat ? qmul(turn, FLAT) : turn;
+      if (as === "light piece") {
+        h.launch([m.id], { x: 0, y: 60 + 3 * used.size, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+        const piece = () => [...h.light.values()].find((l) => l.members.includes(m.id))?.piece;
+        for (let k = 0; k < 5 && !piece(); k++) sw.step(calm);
+        // (Its own axes: length, thickness, width; this one's length is the wall's height.)
+        const [L, , T] = piece()!.def.dims;
+        const along = qmul(turn, L > 2 * half(m)[0]! ? [0, Math.SQRT1_2, 0, Math.SQRT1_2] : [0, 0, 0, 1]);
+        Object.assign(piece()!, { pos: { ...c, y: at.y + T / 2 }, vel: { x: 0, y: 0, z: 0 }, q: along, clearOfHouse: true, resting: true, grounded: true });
+        return m.id;
+      }
+      const body = h.launch([m.id], c, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 })!;
+      sw.bornAt.set(body.handle, as === "light body" ? sw.time : sw.time - 1);
+      const r = qmul(q, qconj(m.q));
+      body.setRotation({ x: r[0], y: r[1], z: r[2], w: r[3] }, true);
+      const mid = qrot(r, m.pos);
+      body.setTranslation({ x: c.x - mid.x, y: c.y - mid.y, z: c.z - mid.z }, true);
+      return m.id;
+    }
+    const bodyOf = (id: number) => {
+      const at = [...h.groupBodies, ...h.rubble].find(([, g]) => g.includes(id));
+      return at ? sw.world.getRigidBody(at[0]) : null;
+    };
+    const parts = () => [...sw.townPlaneOf.keys()].map((c) => sw.world.getCollider(c)!);
+    /** How deep a member is in anything that stands: the town's parts, slabs too. */
+    const deep = (id: number) => {
+      const { pos, q } = h.memberPose(id);
+      let worst = 0;
+      for (const s of h.framing.members[id]!.collision) {
+        const o = qrot(q, s.pos);
+        const r = qmul(q, s.q);
+        const box = new R.Cuboid(s.size[0]! / 2, s.size[1]! / 2, s.size[2]! / 2);
+        const fixed = [...parts(), h.slabCollider!];
+        for (const c of fixed) worst = Math.max(worst, -(c.contactShape(box, { x: pos.x + o.x, y: pos.y + o.y, z: pos.z + o.z }, { x: r[0], y: r[1], z: r[2], w: r[3] }, 0)?.distance ?? 0));
+      }
+      return worst;
+    };
+    /** Wait until everything put down is what it should be. */
+    function settle(ids: readonly number[], as: As): void {
+      if (as === "rubble") for (let k = 0; k < 240 && !ids.every((id) => h.rubbleHandleOf(id) !== null); k++) sw.step(calm);
+      else if (as !== "light piece") for (let k = 0; k < 12; k++) sw.step(calm);
+      if (as === "asleep") for (const id of ids) bodyOf(id)!.sleep();
+      for (const id of ids) {
+        const kind = [...h.light.values()].some((l) => l.members.includes(id)) ? "light piece" : h.rubbleHandleOf(id) !== null ? "rubble" : sw.lightBodies.has(bodyOf(id)!.handle) ? "light body" : bodyOf(id)!.isSleeping() ? "asleep" : "body";
+        expect(kind, `member ${id}`).toBe(as);
+      }
+    }
+    /** The unit slides by 1.2 m along these axes of its own, in the next step. */
+    function slide(x: number, z: number, unit = b): Vec {
+      const to = blockToWorld(unit, SLIDE * x, 0, SLIDE * z);
+      const o = blockToWorld(unit, 0, 0, 0);
+      unit.shift = { x: to.x - o.x, z: to.z - o.z };
+      unit.rev++;
+      return { x: unit.shift.x, y: 0, z: unit.shift.z };
+    }
+    const at = (id: number) => ({ ...h.memberPose(id).pos });
+    return { sw, h, b, own, put, settle, slide, at, deep, bodyOf, step: () => sw.step(calm) };
+  }
+
+  test.each([...HEAVIES, ...LIGHTS])("BLDG-31: a %s in the way of a unit that slides is pushed ahead, never inside it, and one clear of it stays", async (as) => {
+    for (const type of ["singleWide", "doubleWide"] as const)
+      for (const side of [1, -1]) {
+        const s = await beside(type);
+        const kind = kindOf(as);
+        const y = 0.01;
+        const wall = s.b.depth / 2;
+        const lying = (x: number, gap: number, to = side) => s.put(kind, { x, y, z: to * (wall + gap + HALF[kind]!) }, as);
+        const ahead = [lying(-6, 0.02), lying(-2, 0.6), lying(2, 1.1)];
+        const clear = [lying(6, 1.5), lying(-4, 0.4, -side)];
+        s.settle([...ahead, ...clear], as);
+        const was = new Map([...ahead, ...clear].map((id) => [id, s.at(id)]));
+        const by = s.slide(0, side);
+        for (let k = 0; k < 30; k++) {
+          s.step();
+          for (const id of [...ahead, ...clear]) {
+            expect(insideBlock(s.b, s.at(id)), `${type} ${id} at step ${k}`).toBe(false);
+            expect(s.deep(id), `${type} ${id} at step ${k}`).toBeLessThan(0.02);
+          }
+        }
+        for (const id of ahead) {
+          expect(s.at(id).x - was.get(id)!.x).toBeCloseTo(by.x, 1);
+          expect(s.at(id).z - was.get(id)!.z).toBeCloseTo(by.z, 1);
+        }
+        for (const id of clear) expect(Math.hypot(s.at(id).x - was.get(id)!.x, s.at(id).z - was.get(id)!.z)).toBeLessThan(0.02);
+        s.sw.dispose();
+      }
+  }, 60_000);
+
+  test.each([...HEAVIES, ...LIGHTS])("BLDG-31: a %s on the roof of a unit that slides, and one inside on its floor, are where they were on it; a pile stays a pile", async (as) => {
+    const s = await beside();
+    const kind = kindOf(as);
+    const thick = kind === "wallFrame" ? 0.09 : 0.013;
+    // (Placed through an open roof, one lies on the floor.)
+    s.b.cellState.fill(0);
+    const gone = s.b.cells.findIndex((c) => c.x < -s.b.width / 4);
+    s.b.cells.forEach((c, i) => c.x < -s.b.width / 6 && (s.b.cellState[i] = CELL.roof | CELL.deck | CELL.cover));
+    expect(gone).toBeGreaterThanOrEqual(0);
+    s.b.rev++;
+    s.step();
+    const across = as === "light piece" ? 0 : 0.2;
+    const on = [s.put(kind, { x: 5, y: s.b.height + 0.01, z: across }, as)];
+    // (Pieces on the light model don't lie on each other.)
+    if (as !== "light piece") on.push(s.put(kind, { x: 5.3, y: s.b.height + thick + 0.02, z: across }, as));
+    const inside = s.put(kind, { x: -s.b.width / 3, y: s.b.floorY + 0.01, z: 0.1 }, as);
+    s.settle([...on, inside], as);
+    const was = new Map([...on, inside].map((id) => [id, s.at(id)]));
+    expect(insideBlock(s.b, was.get(inside)!)).toBe(true);
+    const by = s.slide(0, 1);
+    for (let k = 0; k < 60; k++) {
+      s.step();
+      for (const id of [...on, inside]) expect(s.deep(id), `${id} at step ${k}`).toBeLessThan(0.02);
+    }
+    for (const [id, p] of was) {
+      expect(Math.hypot(s.at(id).x - p.x - by.x, s.at(id).z - p.z - by.z), `member ${id}`).toBeLessThan(0.06);
+      expect(s.at(id).y, `member ${id}`).toBeCloseTo(p.y, 1);
+    }
+    expect(insideBlock(s.b, s.at(inside))).toBe(true);
+    s.sw.dispose();
+  }, 60_000);
+
+  test("BLDG-31: a wall section standing against it, 0.6 m ahead or beside its end goes along; one flying over its roof doesn't", async () => {
+    for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [Math.SQRT1_2, Math.SQRT1_2]] as const)
+      for (const gap of [0.06, 0.6]) {
+        const s = await beside();
+        const X = s.b.width / 2;
+        const Z = s.b.depth / 2;
+        const id = s.put("wallFrame", dz ? { x: dx * 2, y: 0.01, z: Math.sign(dz) * (Z + gap) } : { x: X + gap + 1.81, y: 0.01, z: 0 }, "body", false);
+        const over = s.put("wallFrame", { x: -3, y: s.b.top + 1.2, z: 0 }, "body");
+        s.step();
+        const [was, up] = [s.at(id), s.at(over)];
+        const by = s.slide(dx, dz);
+        s.step();
+        expect(Math.hypot(s.at(id).x - was.x - by.x, s.at(id).z - was.z - by.z), `${dx}, ${dz}, ${gap}`).toBeLessThan(0.02);
+        expect(Math.hypot(s.at(over).x - up.x, s.at(over).z - up.z)).toBeLessThan(0.02);
+        for (let k = 0; k < 60; k++) {
+          s.step();
+          expect(s.deep(id)).toBeLessThan(0.02);
+          expect(insideBlock(s.b, s.at(id))).toBe(false);
+        }
+        s.sw.dispose();
+      }
+  }, 60_000);
+
+  test("BLDG-31: what a pushed piece runs into is pushed on too, rubble as well; none ends in another, and what loses its support falls", async () => {
+    const s = await beside();
+    const wall = s.b.depth / 2;
+    const first = s.put("wallFrame", { x: 0, y: 0.01, z: wall + 0.3 + 1.485 }, "rubble");
+    const second = s.put("wallFrame", { x: 0.2, y: 0.01, z: wall + 0.3 + 3 * 1.485 + 0.1 }, "rubble");
+    // Lying across the two, its middle over the second.
+    const top = s.put("wallFrame", { x: 0, y: 0.12, z: wall + 0.3 + 3 * 1.485 - 0.3 }, "rubble");
+    s.settle([first, second, top], "rubble");
+    const was = [first, second, top].map((id) => s.at(id));
+    const by = s.slide(0, 1);
+    s.step();
+    for (const [i, id] of [first, second].entries()) expect(Math.hypot(s.at(id).x - was[i]!.x - by.x, s.at(id).z - was[i]!.z - by.z)).toBeLessThan(0.03);
+    let fast = 0;
+    for (let k = 0; k < 240; k++) {
+      s.step();
+      for (const id of [first, second, top]) {
+        const v = s.bodyOf(id)!.linvel();
+        fast = Math.max(fast, Math.hypot(v.x, v.y, v.z));
+      }
+    }
+    expect(fast).toBeLessThan(3); // (none is thrown by the solver)
+    for (const id of [first, second, top]) expect(s.sw.hasSupport(s.bodyOf(id)!)).toBe(true);
+    s.sw.dispose();
+  }, 60_000);
+
+  test("BLDG-31: pushed at a slab, or at a building with no room between, a piece is lifted clear: onto the slab, or over the top", async () => {
+    // A swept house's slab, its edge 1.9 m from the unit's wall; a standing house at the same place; another unit there.
+    for (const what of ["slab", "house", "unit"] as const)
+      for (const as of ["body", "rubble", "light body", "light piece"] as const) {
+        const kind = kindOf(as);
+        const width = 2 * HALF[kind]!;
+        const gap = width + 0.4;
+        const other = { ...exactHouse(), id: 2, x: 0, z: 0 };
+        const edge = 11 / 2 + 0.3;
+        const deepUnit = make("singleWide").depth;
+        other.z = deepUnit / 2 + gap + edge;
+        if (what === "slab") other.sweep.failed = {} as never;
+        const s = await beside("singleWide", 0, what === "unit" ? { units: [{ x: 0, z: 0 }, { x: 0, z: deepUnit + gap }] } : { houses: [other] });
+        const id = s.put(kind, { x: 0, y: 0.01, z: s.b.depth / 2 + 0.2 + HALF[kind]! }, as);
+        s.settle([id], as);
+        s.slide(0, 1);
+        const why = `${as}, ${what}`;
+        for (let k = 0; k < 120; k++) {
+          s.step();
+          expect(s.deep(id), `${why}, step ${k}`).toBeLessThan(0.02);
+          for (const b of s.own) expect(insideBlock(b, s.at(id)), `${why}, step ${k}`).toBe(false);
+        }
+        expect(s.at(id).y, why).toBeGreaterThan(what === "slab" ? 0.25 : 1);
+        s.sw.dispose();
+      }
+  }, 60_000);
+
+  test("BLDG-31: two units that slide in the same step each take what is their own, once, and one follows the other", async () => {
+    const gap = 3.4;
+    const depth = make("singleWide").depth;
+    const s = await beside("singleWide", 0, { units: [{ x: 0, z: 0 }, { x: 0, z: depth + gap }] });
+    const between = s.put("wallFrame", { x: 0, y: 0.01, z: depth / 2 + 0.2 + 1.485 }, "body");
+    const roofs = [0, 1].map((k) => s.put("wallFrame", { x: 4, y: s.b.height + 0.01, z: k * (depth + gap) }, "body"));
+    s.settle([between, ...roofs], "body");
+    const was = [between, ...roofs].map((id) => s.at(id));
+    const by = s.slide(0, 1);
+    s.slide(0, 1, s.own[1]!);
+    s.step();
+    [between, ...roofs].forEach((id, i) => expect(Math.hypot(s.at(id).x - was[i]!.x - by.x, s.at(id).y - was[i]!.y, s.at(id).z - was[i]!.z - by.z)).toBeLessThan(0.02));
+    s.sw.dispose();
+  });
+
+  test("BLDG-31: a slide that reaches no loose piece leaves the run as it was, to the last bit", async () => {
+    const ends = [];
+    for (const looks of [true, false]) {
+      const s = await beside();
+      // (For comparison: its walls move, and nothing looks for pieces.)
+      if (!looks) (s.sw as { slide: (sets: unknown, place: () => void) => void }).slide = (_, place) => place();
+      // Some tumbling, and some that come off in the very step of the slide, one on the other. (The sheets first: a wall's frame takes its own along.)
+      const at = (k: number) => s.put(k % 2 ? "drywall" : "wallFrame", { x: 1.5 * k - 5, y: 0.3 + 0.3 * k, z: -s.b.depth / 2 - 4 - (k % 3) }, k % 2 ? "light body" : "body", k % 3 === 0);
+      const ids = [1, 3, 5, 0, 2].map(at);
+      for (let k = 0; k < 10; k++) s.step();
+      ids.push(...[6, 4].map(at));
+      s.slide(0, 1);
+      for (let k = 0; k < 90; k++) s.step();
+      ends.push(ids.map((id) => s.h.memberPose(id)));
+      s.sw.dispose();
+    }
+    expect(ends[0]).toEqual(ends[1]);
+  });
+
+  test("BLDG-31: a hinged tree stays where its root plate holds it; a tree's top on the ground goes along", async () => {
+    const s = await beside();
+    const wall = s.b.depth / 2;
+    const lay = (x: number, z: number, id: number, hinged: boolean) => {
+      const c = blockToWorld(s.b, x, 0.4, z);
+      // A bare 6 m stem.
+      const body: TreeBody = fallenBody(id, { ...makeTree(0, c.x, c.z, "hardwood", "lot", createRng(7)), dbh: 0.3, height: 6, crownWidth: 1 }, { crownLeft: 0 });
+      if (hinged) body.hinge = { at: { x: c.x, y: 0, z: c.z }, axis: { x: -Math.sin(s.b.yaw), y: 0, z: -Math.cos(s.b.yaw) } };
+      else delete body.hinge;
+      const q = [0, Math.sin(s.b.yaw / 2), 0, Math.cos(s.b.yaw / 2)] as const;
+      s.h.addTree(id, body, { pos: c, q, vel: { x: 0, y: 0, z: 0 }, angVel: { x: 0, y: 0, z: 0 } });
+      return [...s.h.trees.values()].find((r) => r.id === id)!.built.body;
+    };
+    const tied = lay(-7, wall + 0.7, 1, true);
+    const free = lay(1, wall + 0.7, 2, false);
+    for (let k = 0; k < 30; k++) s.step();
+    const [a, b] = [{ ...tied.translation() }, { ...free.translation() }];
+    const by = s.slide(0, 1);
+    s.step();
+    expect(Math.hypot(tied.translation().x - a.x, tied.translation().z - a.z)).toBeLessThan(0.3); // (its hinge gives a little)
+    expect(Math.hypot(free.translation().x - b.x - by.x, free.translation().z - b.z - by.z)).toBeLessThan(0.02);
+    s.sw.dispose();
+  });
+
+  test("BLDG-31: until the engine has seen the slide, its poses are shown going along with the unit; then where it has them", async () => {
+    const { DetailView } = await import("../../src/sim/detailBackend");
+    const { buildFraming } = await import("../../src/core/structure/framing");
+    const b = make("singleWide");
+    const wall = b.depth / 2;
+    const house = { ...exactHouse(), id: 1, x: 0, z: -22 };
+    const framing = buildFraming(house);
+    const sheets = framing.members.filter((m) => m.kind === "wallFrame" && Math.abs(Math.max(...m.collision.map((c) => Math.abs(c.pos.y) + c.size[1] / 2)) - 1.485) < 0.03);
+    const view = new DetailView();
+    view.add(0, house, framing);
+    /** A pose as the engine reports it: a wall's frame lying flat there, its length along the unit's. */
+    const pose = (k: number, x: number, y: number, z: number) => [0, sheets[k]!.id, x, y, z, Math.SQRT1_2, 0, 0, Math.SQRT1_2];
+    const shown = (k: number) => {
+      const [x, y, z] = view.houses.get(0)!.poses.slice(sheets[k]!.id * 7) as unknown as [number, number, number];
+      return { x, y, z };
+    };
+    const stamp = (k: number) => view.stamps.get(0)![sheets[k]!.id]!;
+    // Leaning on the wall by a hair; 0.6 m ahead; clear of it; on the roof; flying over it; behind it.
+    const start: [number, number, number][] = [[-6, 0.06, wall + 1.48], [-2, 0.06, wall + 0.6 + 1.485], [2, 0.06, wall + 1.5 + 1.485], [5, b.height + 0.06, 0], [-5, b.top + 1, 0], [0, 0.06, -wall - 0.4 - 1.485]];
+    const goes = [true, true, false, true, false, false];
+    view.apply(new Float32Array(start.flatMap((p, k) => pose(k, ...p))), 5);
+    const near = (by: number, moved = 0) => start.forEach(([x, y, z], k) => {
+      const p = shown(k);
+      expect(Math.hypot(p.x - x - (k === 3 ? moved : 0), p.y - y, p.z - z - (goes[k] ? by : 0)), `piece ${k}`).toBeLessThan(1e-3);
+    });
+    near(0);
+    b.shift = { x: 0, z: SLIDE };
+    const stamps = start.map((_, k) => stamp(k));
+    view.slid(b, 10);
+    near(SLIDE);
+    // (What went is drawn again; what stayed isn't.)
+    start.forEach((_, k) => expect(stamp(k) > stamps[k]!, `piece ${k}`).toBe(goes[k]));
+    // The engine moves one on, a step before it learns of the slide.
+    view.apply(new Float32Array(pose(3, 5.1, b.height + 0.06, 0)), 9);
+    near(SLIDE, 0.1);
+    // It has seen it, and moved nothing: its word counts.
+    view.apply(new Float32Array(0), 10);
+    near(0, 0.1);
+    // It carries them itself.
+    view.apply(new Float32Array(start.flatMap(([x, y, z], k) => pose(k, x, y, z + (goes[k] ? SLIDE : 0)))), 11);
+    near(SLIDE);
+
+    // A frozen house's pieces: the engine has them no more, so they went for good.
+    b.shift = null;
+    view.apply(new Float32Array(start.flatMap((p, k) => pose(k, ...p))), 12);
+    view.froze(0);
+    b.shift = { x: 0, z: SLIDE };
+    view.slid(b, 20);
+    near(SLIDE);
+    view.apply(new Float32Array(0), 20);
+    near(SLIDE);
+  });
+
+  test.each([0, 8])("BLDG-31: in a run, with the engine %i steps behind, no piece of a house in detail passes through a unit that slides", async (behind) => {
+    const { createLocalBackend } = await import("../../src/sim/detailBackend");
+    const { tunnelFlow } = await import("../../src/sim/tunnelFlow");
+    const { membersAt, PassThroughMonitor } = await import("../../src/sim/passThrough");
+    const house = { ...exactHouse(), id: 0, x: 0, z: -22 };
+    const unit = { ...randomBlockSpec("singleWide", 1, createRng(1), 0, 0, 0, "weak"), yaw: 0 };
+    const rng = createRng(1);
+    const calmTill = 0.9;
+    let sent = false;
+    const sim: Sim = createSim(
+      {
+        houses: [house], blocks: [unit], trees: false, dispersion: false, detailSet: [{ index: 0 }], detailPinned: true,
+        // (−90°: it blows toward +z.)
+        tunnel: (t) => tunnelFlow([{ t: 0, mph: 0, dirDeg: -90 }, { t: calmTill, mph: 0, dirDeg: -90 }, { t: calmTill + 0.02, mph: 60, dirDeg: -90 }], t),
+        inject: {
+          detail: () => {
+            if (sent) return [];
+            sent = true;
+            const b = sim.world.blocks[0]!;
+            const members = sim.detail!.houses.get(0)!.framing.members;
+            const ids = [...members.filter((m) => m.kind === "wallFrame").slice(0, 6), ...members.filter((m) => m.kind === "drywall").slice(0, 8), ...members.filter((m) => m.kind === "roofSheet").slice(0, 6)].map((m) => m.id);
+            // Before its lee wall, from 0.3 to 2.3 m off it.
+            return ids.map((id) => ({ index: 0, members: [id], center: blockToWorld(b, (rng() - 0.5) * 16, 1.6 + rng(), b.depth / 2 + 0.3 + rng() * 2), vel: { x: 0, y: 0, z: 0 }, spin: { x: 0, y: 0, z: 0 } }));
+          },
+        },
+      },
+      1,
+      { terrain: "open" },
+      (_seed, buildings, _town, blocks) => {
+        const local = createLocalBackend(buildings, 1, blocks);
+        const queue: Parameters<typeof local.post>[0][] = [];
+        return {
+          post: (step) => {
+            queue.push(step);
+            if (queue.length > behind) local.post(queue.shift()!);
+          },
+          drain: () => local.drain(),
+          get done() {
+            return local.done;
+          },
+          reset: (...a) => {
+            queue.length = 0;
+            local.reset(...a);
+          },
+          dispose: () => local.dispose(),
+        };
+      },
+    );
+    sim.setDetailFocus({ x: 0, z: 0 });
+    const monitor = new PassThroughMonitor(sim.world.buildings, sim.world.blocks);
+    const b = sim.world.blocks[0]!;
+    let went = 0;
+    while (sim.time < calmTill + 0.4) {
+      const before = new Map(sim.detail!.houses.size ? membersAt(0, sim.detail!.houses.get(0)!, sim.detail!.stamps.get(0)!).map((m) => [m.key, m.pos]) : []);
+      const stood = !b.shift;
+      sim.advance(1 / 60);
+      const members = membersAt(0, sim.detail!.houses.get(0)!, sim.detail!.stamps.get(0)!);
+      monitor.observe(sim.time, members);
+      if (stood && b.shift) for (const m of members) if (before.has(m.key) && m.pos.z - before.get(m.key)!.z > 1) went++;
+      if (b.shift) for (const m of members) expect(insideBlock(b, m.pos), `${m.label} ${m.key} at ${sim.time.toFixed(2)} s`).toBe(false);
+    }
+    expect(b.shift!.z).toBeCloseTo(SLIDE, 3);
+    expect(b.rolledAt).toBeLessThan(0);
+    expect(went).toBeGreaterThan(3); // (the test puts pieces in its way)
+    expect(monitor.violations.filter((v) => v.kind !== "below ground")).toEqual([]);
+  }, 60_000);
 });

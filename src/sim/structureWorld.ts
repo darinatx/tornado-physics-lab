@@ -35,7 +35,10 @@ import { slabHalf } from "../core/impact/envelope";
 import { glassThreshold } from "../core/impact/impact";
 import { nearBlock } from "../core/blocks/contact";
 import type { BlockBuilding } from "../core/blocks/types";
+import type { BlockColliders } from "./blockColliders";
 import { FoundationHold } from "./foundationHold";
+import { colliderSolid, slideUnits, solidOf } from "./unitSlide";
+import type { Loose } from "./unitSlide";
 import { FIXED_GROUPS, SLAB_DEPTH } from "./townColliders";
 import { IMPACT } from "../config/impacts";
 import type { Piece } from "../core/debris/piece";
@@ -175,6 +178,11 @@ const REST_FRICTION = 0.6;
 const IMPACT_DURATION = 0.1;
 /** The most the slab rule moves a light piece that its own shape shows clear of the slab (m; Spec 10 v0.26). */
 const SETTLE = 0.05;
+/** A piece on the light model is held by what is this close to it (m; `lightSupported`). */
+const LIGHT_TOUCH = 0.03;
+/** Pieces with their middle this far outside a mobile home's corners (m) have nothing to do with its slide: 1.2 m, and half the longest
+ *  piece of a house twice over, one pushing the next. */
+const UNIT_REACH = 20;
 /** Soft-CCD look-ahead for loose pieces (m): about one 1/60 s step at 30 m/s. */
 const SOFT_CCD_M = 0.5;
 /** Soft CCD look-ahead as a multiple of the farthest a body's surface can move in one step. */
@@ -981,6 +989,45 @@ export class StructureWorld {
     }
   }
 
+  /**
+   * These mobile homes slid off their piers (Spec 22 v1.17, BLDG-31): their walls go to where they stand now, and the loose pieces they
+   * carry or push go along. Before the physics step. `place` moves the walls. (With no piece to take, the run goes on exactly as it would have.)
+   */
+  slide(sets: readonly BlockColliders[], place: () => void): void {
+    const near = (p: Vec3) => sets.some(({ b }) => Math.hypot(p.x - b.x, p.z - b.z) < Math.hypot(b.width, b.depth) / 2 + UNIT_REACH);
+    const loose: Loose[] = [];
+    this.world.forEachRigidBody((body) => {
+      if (!body.numColliders() || this.trees.get(body.handle)?.tree.hinge || !near(body.worldCom())) return;
+      const house = this.houses.find((h) => h.rubble.has(body.handle) || h.groupBodies.has(body.handle));
+      if (!body.isDynamic() && !house) return;
+      loose.push({
+        at: body.worldCom(),
+        solids: Array.from({ length: body.numColliders() }, (_, i) => colliderSolid(body.collider(i))),
+        touch: HEAVY.touchGap,
+        body: true,
+        wake: () => (house ? house.stir(body.handle) : body.wakeUp()),
+        move: (by) => {
+          const t = body.translation();
+          body.setTranslation({ x: t.x + by.x, y: t.y + by.y, z: t.z + by.z }, true);
+          this.foundationHold.placed(body);
+        },
+      });
+    });
+    for (const house of this.houses)
+      for (const lp of house.light.values()) {
+        const p = lp.piece;
+        if (near(p.pos)) loose.push({ at: p.pos, solids: [solidOf(this.boxOf(p, 0), p.pos, rot(p.q))], touch: LIGHT_TOUCH, body: false, wake: () => house.stirLight(lp), move: (by) => (p.pos = { x: p.pos.x + by.x, y: p.pos.y + by.y, z: p.pos.z + by.z }) });
+      }
+    const own = new Set(sets.flatMap((s) => s.colliders.map((c) => c.handle)));
+    const went = slideUnits(sets, loose, place, (at) => {
+      const out = new Map<number, RAPIER.Collider>();
+      for (const s of at)
+        this.world.intersectionsWithShape(s.t, s.r, s.shape, (c) => (own.has(c.handle) || out.set(c.handle, c), true), RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground);
+      return [...out.values()].map(colliderSolid);
+    });
+    if (went) this.world.propagateModifiedBodyPositionsToColliders();
+  }
+
   dispose(): void {
     // (Rapier's own cleanup is off, `rapier/index.ts`: what this made by hand is freed by hand.)
     for (const r of this.rawShapes.values()) r.free();
@@ -1684,6 +1731,22 @@ export class DetailHouse {
     this.groupBodies.delete(handle);
     this.stillSince.delete(handle);
     this.rubble.set(handle, group);
+  }
+
+  /** Something moved it, or what it lay on: a loose body comes to life, and is still from here on, not since before. */
+  stir(handle: number): void {
+    this.wakeRubble(handle);
+    this.stillSince.delete(handle);
+    this.sw.world.getRigidBody(handle).wakeUp();
+  }
+  /** The same for a light piece, whose pose goes out with this step's. */
+  stirLight(lp: LightPiece): void {
+    Object.assign(lp.piece, { resting: false, grounded: false, snagged: false, snagDir: null });
+    lp.held = false;
+    lp.still = undefined;
+    if (this.lightMoved.includes(lp)) return;
+    this.lightMoved.push(lp);
+    this.lightChanged.push(...lp.members);
   }
 
   /** Bring rubble back to life (at rest), with any rubble touching it (resting or leaning on

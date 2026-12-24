@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.16) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.17) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -680,6 +680,19 @@ Slice B's types *(v1.7)*:
 - **Light rods and compact pieces** stick in wood walls and roofs, by Spec 10's house-wall rule.
 - **A unit that slides** carries what lies on it and pushes what is in its way, in one step (a house that
   shifts slides over 1.5 s, Spec 04 v3.9). A pile on it stays a pile, and what leaned on that pile from outside falls *(v1.16)*. One that rolls leaves nothing standing: what lay on it or against it falls at once *(v1.8)*.
+- **The same beside a house in detail** *(v1.17, BL-111)*. The loose pieces of the detail zone (Spec 09), heavy or light, moving, asleep or at
+  rest as rubble, go the unit's way by its whole slide when they
+  - lie on the unit, inside it or against it, or on a piece over it that goes along (a pile stays a pile);
+  - stand where its walls pass over them or come to stand;
+  - are run into by a piece that is pushed ahead.
+
+  They are awake where they end up, with the speed they had, and fall if nothing is under them. One pushed into something else that stands (another building, a
+  slab) is lifted until it is clear: onto the slab, or over the top. A hinged tree stays: its root plate holds it. With no piece to take, a slide only moves
+  the unit's walls, and the run goes on exactly as it would have.
+- **The sim is ahead of the detail engine** *(v1.17)*, by up to 0.25 s (Spec 09), and moves the unit at once. Until the engine's poses from after the slide
+  arrive, the members that lie on the unit (up to 0.3 m over its top; what is higher is flying), in it, against it or where it now stands are shown going
+  along, each by its own box, and stay with it until then; after that the engine's poses count. Those of a house whose pieces are frozen stay where the slide
+  took them. *Simplification:* chains and lifts wait for the engine, and a fallen tree in the unit's way is shown where it lay until then.
 - **Floors have edges** *(v1.8)*: where the wall or the floor beside one is gone, a long piece can catch on its
   edge as on a slab's.
 - **Façade** *(v1.11)*. A brick or block bay falls as one slab, as other walls do. A curtain wall's comes off
@@ -744,6 +757,10 @@ houses-only town (BLDG-15). What keeps it there:
   one run of each: 8.95 against 9.19 for the houses-only town, so no slower within the noise.)
 - The roof's bracing is checked only in an evaluation that lost a wall or a roof cell (one pass over
   the cells); what bodies touch, once per body let go near one of these buildings *(v1.3)*.
+- *(v1.17)* Pieces of the detail zone at a unit that slides: nothing in a step without a slide. A unit slides once, and that step looks once at what is
+  within reach of it, by exact shapes: 0.7 ms with 53 loose pieces round the unit, 2.1 ms with 275 and 3.2 ms with 330, about as much as one more ordinary step
+  of the same group (0.4, 2.0 and 2.5 ms). The sim's side takes 0.6 to 1.1 ms once, and then one comparison per pose that comes in until the engine has caught up,
+  0.25 s at most (one group alone, on a quiet machine, 2026-12-24).
 - *(v1.12)* **Over its budget.** BLDG-15's own test runs Spec 18's EF4 pass (t = 15 to 35 s) over both towns: 8.33 ms a step
   against 5.84, 1.43 times, where the limit is 1.10. The earlier figures were from shorter windows, before poles and vehicles.
   Of the 2.49 ms extra, 1.81 (73%) is the heavy-debris engine, whose cost is mostly Rapier's own contacts; the rest is spread
@@ -824,6 +841,12 @@ its unit and source.
   solid where it stood, also while something sleeps beside that place. *(v1.16)* What rests on a unit falls when it loses the part under
   it, for every way it goes: its roof, a wall, rolling, or the rolled body losing its shell, its undercarriage or the rest; asleep in the
   heavy world, laid to rest for good, or on its way from one to the other; and with a pile, the whole pile.
+- **BLDG-31** *(v1.17)*: Beside a house in detail, a unit that slides ends no step with a loose piece in it that was outside, heavy, light or at rest as rubble,
+  whether the piece stood against it, 0.6 m or 1.1 m ahead of it, or behind another piece it pushes; none ends more than 2 cm in a
+  wall, roof or slab, of the unit or of what stands beyond it. What lay on its roof or its floor, a pile too, is where it was on the unit. A sleeping
+  piece wakes, and falls if nothing is under it. What is clear of the unit's way stays, and so does a hinged tree; a slide
+  that reaches no piece leaves the run as it was, to the last bit. In the sim, which sees the slide first, no
+  member is shown inside the unit or crossing its walls or roof while the engine is behind.
 - **BLDG-18**: Framed buildings: the envelope of a story fails by the wind at its height; the frame's
   base shear is the sum over its stories; the frame deforms only past its yield. *(v1.11)* A lost façade bay
   takes no other bay, floor or roof with it, floors never go, and an inside wall's load grows with the open share
@@ -962,8 +985,15 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
     every wrecked mobile home: a single-wide's complete destruction has the wind of a house's DOD 6, a double-wide's of DOD 7. House-equal DODs stay for what is about
     wind: the colors and the DOD histogram (decision 6).
 
+24. **Pushed the whole slide, not just clear of the wall** *(v1.17)*. A piece 0.6 m ahead of a unit that goes 1.2 m would really be pushed 0.6 m. The town's
+    engine moves it 1.2 m, and the same rule in both keeps a piece from landing elsewhere for being near a house in detail. The alternative, a slide over
+    1.5 s as a house's (Spec 04 v3.9), would push it exactly, and would be the realistic one for both; it changes the town's results and isn't part of this fix.
+
 ## Changelog
 
+- v1.17 (2026-12-24, BL-111): in the detail zone a unit that slid only moved its walls: a wall section 0.1 m ahead of it ended 0.9 m inside, and what lay on
+  its roof stayed behind. Its loose pieces go along or are pushed ahead now, as in the heavy engine, and so do the sim's copies of them until the engine has seen
+  the slide (BLDG-31, decision 24). **Cost:** one more step's worth in the step of a slide, once per unit, and nothing else (Cost), so no benchmark was needed (CLAUDE.md, rule 9). Approved.
 - v1.16 (2026-12-23, BL-096): roof sections hung up to 3.7 m up where a rolled mobile home had been: they were laid to rest for good on its body, and
   nothing looked for them when that broke up. A pile on a unit that slid lost its notes too, so that only its lowest piece fell when the
   unit rolled (BLDG-26). The house cases are in Spec 04 v3.13. Approved.

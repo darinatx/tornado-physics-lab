@@ -178,6 +178,11 @@ export class FoundationHold {
     this.bodies.delete(handle);
   }
 
+  /** A body was set down somewhere else, clear of everything: which side of a wall it is on counts from there. */
+  placed(body: RAPIER.RigidBody): void {
+    this.solidsOf(body).was = { t: body.translation(), q: body.rotation() };
+  }
+
   /** The world's slabs now. */
   private slabs(): Slab[] {
     const out: Slab[] = [];
