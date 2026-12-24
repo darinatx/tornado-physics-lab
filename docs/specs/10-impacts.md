@@ -1,6 +1,6 @@
 # Spec 10 — Debris Impacts
 
-Status: Approved (v0.26) — Phase 6 slice A (impact physics and component houses) and the first
+Status: Approved (v0.27) — Phase 6 slice A (impact physics and component houses) and the first
 part of slice B (detail-zone pieces hit the houses around them). The rest of slice B is outlined
 at the end.
 
@@ -339,6 +339,9 @@ bounce, pass through broken windows, or perforate and lodge (below).
   light piece on the debris model, which goes back to where it was unless it already overlapped)
   falls back to away from the house the surface belongs to (in a thin layer — siding,
   sheathing, glass — the raw contact normal can point into the house), never downward.
+  *(v0.27)* From a typed building's parts (Spec 22: solid, each its own box) it is the side of the part the piece is on,
+  and that can be down: under a roof, an upper floor or the wall over an opening, whatever hangs clear of the ground. Of a part that
+  reaches the ground, down is never out.
 - Each push moves the body's colliders with it at once, so a body moves out only as far as it
   overlapped (to within the 1 cm step).
 - *(v0.26)* **No loose body ends a step sunk into a slab**, whatever its weight, its own house's slab included. Rapier's contacts
@@ -452,6 +455,9 @@ Values live in `src/config/impacts.ts`.
   included: a rafter thrown down onto one end or flat at 5 to 25 m/s, a wall section, a light strip. One that runs into the slab's side
   goes out past it, one within the walls goes up, and the correction adds no energy. One squeezed between a slab and something fixed
   over it stays where it was. A light strip crossing a slab's edge isn't set aside. The checker's point for a member lies on the member.
+- **IMP-32** *(v0.27)*: A detailed house's loose piece stuck 1 to 10 cm into the underside of a typed building's roof, sloped roof or upper
+  floor comes out under it, never through its top, as a body and as a light piece. One stuck in a part that reaches the ground isn't
+  pushed into the ground.
 - **IMP-28**: A piece that lands on a slab at a wall's foot in the step it reaches the wall
   stops at the wall, from outside or inside, though the landing took its speed into the wall
   (v0.19).
@@ -545,6 +551,9 @@ n + lead, which they are certain to have reached):
 
 ## Changelog
 
+- v0.27 (2026-12-24, BL-107): a piece stuck in a typed building's ceiling is pushed out under it (IMP-32). The rule "never downward" keeps
+  pieces out of the ground; under a flat roof it left only straight up, and a 44 kg chunk of roof 5 cm into a shop's ceiling came out on
+  top in one step. **Cost:** none to measure: it is asked only for a piece already stuck in something. Approved.
 - v0.26 (2026-12-23, BL-053): nothing from a detailed house ends a step sunk into a slab (IMP-31). A contact's points are taken where they are as
   the step begins, so a rafter or a strip that turned while it landed swung a corner in, up to 0.4 m and mostly into its own house's slab, which only
   the light bodies on *other* slabs were corrected for. Heavier bodies weren't at all: loose rafters lay 4 to 18 cm in the next slab for a few steps.
