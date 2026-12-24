@@ -106,9 +106,13 @@ Each used to walk every building to find what was new.
   detail zone taking a house or giving it back, a stand-in losing a part. Each reader keeps its place in the log and goes through what was added since, each
   building once and lowest number first, the order of the old walk.
 - **It says where to look, not what changed.** A reader compares as before, so a building logged for nothing costs one comparison and
-  changes nothing. A change that isn't logged would be a bug: SIM-11 walks every building beside the log.
+  changes nothing. A change that isn't logged would be a bug: SIM-11 and SIM-20 walk every building beside the log.
+- **The engines' hand-over** reads it too. The heavy engine reads from the start of the run when its first piece makes it; the detail engine gets every house
+  with its first step and what changed after that, and nothing is counted as read while there is no spot to send it for.
 - **The storm's path** (`World.path`): the tornado's axis and core radius at each damage step, instead of a closest approach kept for each building
   at each step.
+- **Once, not twice:** the town is built once at startup (it was built and thrown away, then built again by the first reset), and the snapshot a step
+  ends with is the one it began with, its damage and debris counts renewed: nothing else in it changes during a step.
 
 ## Interface
 
@@ -214,6 +218,9 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
   there, a middle that moves farther in a step than 150 m/s takes it (a body set somewhere else shows no speed), and their hits on the
   buildings around by the same two limits.
 
+- **SIM-20** *(v1.25)*: At every step of a pass through each town, the heavy and detail engines are sent exactly the buildings that a full walk of
+  the town finds changed since they were last sent.
+
 ## Simplifications / out of scope
 
 - Path is a simple straight line or arc. Steering by the parent storm is out of scope.
@@ -232,11 +239,15 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
    when the host is free keeps one advance in flight, as one thread does.
 4. **Changes are logged where they are made** (v1.25). Comparing revision numbers needs a walk of the town, and some changes don't raise them
    (siding torn off by a hit). A log costs one entry per change.
+5. **Every standing building is still worked out at every damage step, wherever the storm is** (v1.25). The rule that skips far ones waits for their inside
+   pressure to fall under 1 Pa of the far field, but the tornado's own pressure drop is still 1 Pa at 8 km (the default) to 16 km (the EF4 wedge), so in
+   a town it never applies. The highest wind each has seen and the pressure leaking into it both depend on every step, so leaving steps out changes
+   last digits. Phase 14's slice D sets the rule by what can break the building instead.
 
 ## Changelog
 
 - v1.25 (2026-12-24, Phase 14 slice C): the same run to the last bit for less work. A frame carries only what changed; the change log and the storm's
-  path. Approved.
+  path; the engines' hand-over from the log (SIM-20); the town and the snapshot made once. Approved.
 - v1.24 (2026-12-23, BL-105 and BL-106): two counts were behind the sim. Fines spilled in a step weren't in its debris counts, and a
   connection that failed in the detail zone didn't send its house to the mirror. Physics unchanged. Approved.
 - v1.23 (2026-12-23, BL-096): a hanging piece fails the three-spot test too: what it explained away is fixed (Spec 04 v3.13). Approved.

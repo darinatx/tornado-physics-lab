@@ -148,8 +148,10 @@ and what C leaves of the sim's worker (7.1 before C). Planned in detail on 2026-
 4. *The wind at a loose piece* every other step, as in the heavy engine (it changes over tenths of a second).
 
 **D4, the sim's worker.**
-1. *Houses and typed buildings wait for their wind,* as trees, poles and parked vehicles already do (`WindRateBound`): the next check comes when the wind there could first break the weakest thing left. Today every building within six core
-   radii is checked 30 times a second. C takes the part that changes nothing; what is left touches the peak wind the inspector and the report show and the pressure leaking into a house, so both have to come out the same without the steps between.
+1. *Houses and typed buildings wait for their wind,* as trees, poles and parked vehicles already do (`WindRateBound`): the next check comes when the wind there, with the pressure difference between outside and
+   inside, could first break the weakest thing left in that building. Today all 3,800 are worked out 30 times a second wherever the storm is: the rule that should skip far ones waits for 1 Pa, which reaches 8 to 16 km
+   (found in slice C). The user pointed out (2026-12-24) that pressure that far out breaks nothing, so the building's own strength decides, not a distance or a fixed pressure. The peak wind the inspector and the report show and the
+   pressure leaking into a building have to come out within the tolerances without the steps between.
 2. *Wind shared* between nearby pieces and steps (BL-019).
 
 - **Rules.** Same-result changes before the others. Each is tried on recorded input and dropped if it gains under 3% of its thread. A thread that is inside its budget is left alone. Every shortcut gets its line in the wake-up table.

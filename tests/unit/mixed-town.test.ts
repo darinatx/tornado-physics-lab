@@ -8,7 +8,8 @@ import { BAY_GONE, CELL_GONE } from "../../src/core/blocks/types";
 import type { BlockBuilding } from "../../src/core/blocks/types";
 import { coverAt, z0At } from "../../src/core/terrain/roughness";
 import { CITY, generateNeighborhood } from "../../src/sim/city";
-import { createSim } from "../../src/sim/loop";
+import { createSim, type Sim } from "../../src/sim/loop";
+import { watchHandover } from "../harness/handover";
 import { APP_TOWN, blockRect, coverOf, mixedTownPlan, townHouses } from "../../src/sim/mixedTown";
 import type { Rect } from "../../src/sim/mixedTown";
 import { SimHost, SimMirror } from "../../src/sim/simMirror";
@@ -211,10 +212,12 @@ describe("Spec 05 — the mixed town", () => {
     expect(sim.snapshot.damageHistogram[0]).toBeLessThan(all);
   });
 
-  test("SIM-11: the app's mirror rebuilds the same typed buildings and follows their damage", () => {
+  test("SIM-11, SIM-20: the app's mirror rebuilds the same typed buildings and follows their damage; so do the engines", () => {
     // An EF4 beside a typed building from the first step.
     const at = mixedTownPlan(1).blocks[2]!;
-    const sim = createSim({ town: "mixed", trees: false, start: { x: at.x - 90, z: at.z } }, 1, { vPeak: 90, rMax: 60, heading: 0, translationSpeed: 25, tUp: 0 });
+    let watched!: Sim;
+    const handover = watchHandover(() => watched);
+    const sim = (watched = createSim({ town: "mixed", trees: false, start: { x: at.x - 90, z: at.z }, heavy: handover.heavy }, 1, { vPeak: 90, rMax: 60, heading: 0, translationSpeed: 25, tUp: 0 }));
     const host = new SimHost(sim);
     let mirror!: SimMirror;
     const send = (m: ToHost) => {
@@ -235,6 +238,9 @@ describe("Spec 05 — the mixed town", () => {
     }
     expect(view(mirror.world)).toEqual(view(sim.world));
     expect(sim.world.blocks[2]!.dod).toBeGreaterThan(3);
+    // And the engines got just what a full walk finds (SIM-20).
+    expect(handover.wrong.slice(0, 5)).toEqual([]);
+    expect(handover.seen.blocks).toBeGreaterThan(3);
     mirror.reset(undefined, "houses");
     expect(mirror.town).toBe("houses");
     mirror.advance(0);

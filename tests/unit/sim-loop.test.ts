@@ -17,6 +17,7 @@ import { initRapier } from "../../src/sim/structureWorld";
 import { defaultParams } from "../../src/sim/types";
 import { stormLife } from "../../src/core/storm/steering";
 import { StormClock } from "../../src/sim/stormClock";
+import { watchHandover } from "../harness/handover";
 import { baseState } from "../helpers";
 
 /** An EF4's winds in an 80 m core, mature from the first step, reaching the town's centre at 4 s. */
@@ -264,7 +265,10 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
    *  one house running, and the advances the host got given to a sim on one thread. */
   const runPass = async () => {
     await initRapier();
-    const p = pair({ services: true });
+    // (The town's full walk runs beside the engines' hand-over: SIM-20.)
+    let watched!: Sim;
+    const handover = watchHandover(() => watched);
+    const p = pair({ services: true, make: () => (watched = createSim({ start: start(), detailHouses: 2, heavy: handover.heavy }, 1, ef4, (_s, b) => handover.watchDetail(createLocalBackend(b, 1)))) });
     const { sim, host, mirror, toHost, pump, advances } = p;
     // A house north of the core's crossing that its debris reaches within the run.
     const at = { x: 12, z: 60 };
@@ -320,7 +324,7 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     const oneServices = hostServices(one);
     const oneRec = oneServices.record!(house, "custom", 1);
     for (const dt of advances) one.advance(dt);
-    return { ...p, failures, behind, rec, inFlight, next, idle, stalled, one, oneServices, oneRec };
+    return { ...p, handover, failures, behind, rec, inFlight, next, idle, stalled, one, oneServices, oneRec };
   };
   let passed: ReturnType<typeof runPass> | null = null;
   const pass = () => (passed ??= runPass());
@@ -488,6 +492,14 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     for (let k = 0; k < 4; k++) frame();
     expect(mirror.world.buildings[far]!.sidingLost[1]).toBeGreaterThan(0);
     sim.dispose();
+  });
+
+  test("SIM-20: at every step of the pass the engines get exactly the buildings a full walk of the town finds changed", { timeout: 120_000 }, async () => {
+    const { handover } = await pass();
+    expect(handover.wrong.slice(0, 5)).toEqual([]);
+    expect(handover.seen.heavy).toBeGreaterThan(200);
+    expect(handover.seen.detail).toBeGreaterThan(100);
+    expect(handover.seen.houses).toBeGreaterThan(100);
   });
 
   test("SIM-12: the mirror never waits; time passing while the host works goes with the next advance, clamped; the host runs as one thread", { timeout: 120_000 }, async () => {
