@@ -15,7 +15,7 @@ const scene = BENCH_SCENES.find((s) => s.id === "mixed-ef4")!;
 const run = (intervals: number[], o: Partial<FrameRun> = {}): FrameRun => {
   let t = 0;
   const frames = intervals.map((interval, i) => ({ t: (t += interval), interval, main: i % 2 ? 4 : 6 }));
-  return { view: "start", size: "reference", speed: 1, frames, hidden: false, calls: 900, triangles: 2e6, simS: 20, realS: 25, ...o };
+  return { view: "start", size: "reference", speed: 1, frames, hidden: false, calls: 900, triangles: 2e6, simS: 20, realS: 25, updates: 750, ...o };
 };
 
 describe("Spec 18 — frame test", () => {
@@ -54,7 +54,7 @@ describe("Spec 18 — frame test", () => {
     expect(near(150)).toBeGreaterThan(8);
   });
 
-  test("BENCH-11: median, 95th percentile, worst and share on time from a list of frames, with the speed held; a hidden run gives nothing", () => {
+  test("BENCH-11: median, 95th percentile, worst and share on time from a list of frames, with the speed held and how often the storm moved; a hidden run gives nothing", () => {
     // 100 frames: 90 on time at 16, nine at 30, one at 60.
     const r = run([...Array<number>(90).fill(16), ...Array<number>(9).fill(30), 60]);
     const s = frameStats(r)!;
@@ -66,6 +66,7 @@ describe("Spec 18 — frame test", () => {
     expect(s.main).toBe(5);
     expect(s.mainP95).toBe(6);
     expect(s.held).toBeCloseTo(0.8, 9);
+    expect(s.updates).toBeCloseTo(30, 9);
     expect([s.calls, s.triangles]).toEqual([900, 2e6]);
     // On time: up to 18 ms.
     expect(frameStats(run([18, 18.1]))!.onTime).toBeCloseTo(0.5, 9);

@@ -119,7 +119,9 @@ and the command ends. With a `ref`, both versions are built and run in turns (A 
 - **Three cameras,** one run each, held still: *Start view* and *Chaser* (Spec 11's two), and *Street*, 12 m over a street 250 m beside the
   track, looking across it at the core's passage: the most buildings, vehicles and debris at close range.
 - **What is reported,** per camera: the time between frames (median, 95th percentile, worst, and the share of frames on time, at
-  most 18 ms: 16.7 and the timer's jitter); the main thread's time per frame, with the sim's messages; draw calls and triangles; and the speed the sim held.
+  most 18 ms: 16.7 and the timer's jitter); the main thread's time per frame, with the sim's messages; draw calls and triangles; the speed the sim held; and
+  how many new states of the sim reached the screen per second. The tornado and its dust are smoothed between two of them (Spec 06, REND-26); debris, trees, vehicles and
+  buildings aren't, so that is how often they really move, however many frames are drawn.
 - **A run counts only if the page was in view all along.** Browsers slow hidden pages down. A run that was hidden, even for a moment, is thrown away and says so.
 - **Fast-forward:** one more run of the Start view at 4×, for the speed held.
 - **What a pass costs** (`--passes`): the pass is switched off in alternating blocks of 2 s while the storm runs, and the frames of the two kinds of block are
@@ -235,7 +237,7 @@ const BENCH_BUDGET: Record<"sim" | "heavy" | "detail", { of(sections, beside): n
 function budgetUse(r: BenchReport, way?: "now" | "before"): BudgetUse[];   // per scene and group: ms, budget, over
 
 // src/ui/frameTest.ts (v1.13): the frame test's schedule and statistics (pure), and its page
-interface FrameRun { view; size; speed: number; pass?; frames: { t: number; interval: number; main: number }[]; hidden: boolean; calls; triangles; simS; realS: number }
+interface FrameRun { view; size; speed: number; pass?; frames: { t: number; interval: number; main: number }[]; hidden: boolean; calls; triangles; simS; realS; updates: number }
 function frameSchedule(passes: boolean): PlannedRun[];
 function frameStats(r: FrameRun): FrameStats | null;             // null: the page was hidden, the run doesn't count
 function passCost(r: FrameRun): PassCost | null;                 // --passes: a frame with the pass, without it, and the difference
@@ -296,7 +298,8 @@ function passCost(r: FrameRun): PassCost | null;                 // --passes: a 
   keep their fingerprints, `detail-core` with four engines as with one.
 - **BENCH-11** *(v1.13)*: The frame test's storm is `mixed-ef4`'s, and its cameras, picture size and window are fixed. From a list of frames it gives the median, 95th
   percentile, worst and share on time; a run in which the page was hidden gives nothing. Two runs of one version differ by at most 10% in
-  the median and the 95th percentile (checked on the reference machine when it is built; a wider spread is recorded, and no smaller gain claimed).
+  the median and the 95th percentile (checked on the reference machine when it is built; a wider spread is recorded, and no smaller gain claimed). *Checked 2026-12-24, 80 minutes apart:* within 1%
+  in all five runs, and the main thread's 95th percentile within 4%. The worst frame differs by up to 20%.
 - **BENCH-12** *(v1.13)*: *handover*, *app* and *slowest* are at least 0 and outside the total; *handover* is at most heavy + detail; *slowest* is at most
   *detail*, and 0 without a detail zone.
 - **BENCH-13** *(v1.13)*: Every validation test with a limit in ms or in speed is in a `*.timing.test.ts` file; `npm run test` runs none of them, and `npm run verify` runs
@@ -313,6 +316,8 @@ multi-vortex mode's cost too; no extra benchmark is needed.
 - The scenes are physics only; the picture has its own test *(v1.13)*. The mobile
   frame (Spec 21) is measured on the device in the browser, not as a bench scene.
 - In-process engines: what a message costs to arrive isn't measured. Packing and copying the app's frame is *(v1.13, app)*.
+- In the app every thread is slower than in the benchmark, by about a quarter for the heavy engine in the mixed town (Phase 14, slice A): the other threads and the graphics
+  share the machine's caches and power. The budgets don't include that; the frame test's speed held does.
 - The frame test can't run by itself on a server: it needs a real graphics card and a page in view. It isn't part of `verify`.
 - What the threads cost each other when a machine has fewer cores than the app has threads shows only in the app: the frame test's speed held.
 - Timings compare only on the same machine.
@@ -325,7 +330,7 @@ Made by Claude (CLAUDE.md rule 1).
    sim time before the core reaches town; this keeps the bench to a few minutes while the
    window still has a realistic debris load from the approach.
 2. **Minimum over runs.** Noise is one-sided (other processes only add time).
-3. **In-process, one detail engine.** Comparable across machines with different core counts and
+3. **In-process, one detail engine** (four since v1.13, one after the other: decision 13). Comparable across machines with different core counts and
    matches STR-30's measurement.
 
 4. **Budgets by thread, not by scene total.** What drops frames in the app is the busiest

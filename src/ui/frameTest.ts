@@ -80,6 +80,21 @@ export interface FrameRun extends PlannedRun {
   /** What the window took, in sim time and in real time (s). */
   simS: number;
   realS: number;
+  /** New states of the sim that reached the screen. The tornado and its dust are smoothed between two of them (REND-26); debris, trees and buildings aren't. */
+  updates: number;
+  /** `--profile`: what this thread was doing, sampled. */
+  trace?: CallTrace;
+}
+
+/** Chrome's own sampled call stacks (JS Self-Profiling): a sample without a stack is time outside the page's code. */
+export interface CallTrace {
+  frames: { name: string; line?: number; resourceId?: number }[];
+  stacks: { frameId: number; parentId?: number }[];
+  samples: { timestamp: number; stackId?: number }[];
+}
+declare class Profiler {
+  constructor(o: { sampleInterval: number; maxBufferSize: number });
+  stop(): Promise<CallTrace>;
 }
 
 export interface FrameStats {
@@ -95,6 +110,8 @@ export interface FrameStats {
   mainP95: number;
   /** Sim seconds per real second. */
   held: number;
+  /** New states of the sim per real second. */
+  updates: number;
   calls: number;
   triangles: number;
 }
@@ -120,6 +137,7 @@ export function frameStats(r: FrameRun): FrameStats | null {
     main: median(main),
     mainP95: p95(main),
     held: r.simS / r.realS,
+    updates: r.updates / r.realS,
     calls: r.calls,
     triangles: r.triangles,
   };
@@ -187,12 +205,14 @@ export interface FrameTest {
 }
 
 export function createFrameTest(): FrameTest {
-  const passes = new URLSearchParams(location.search).has("passes");
+  const asked = new URLSearchParams(location.search);
+  const [passes, profile] = [asked.has("passes"), asked.has("profile")];
   let app: FrameTestApp | null = null;
   let last: number | null = null;
   let between = 0;
   let hidden = document.visibilityState === "hidden";
   let drain = false;
+  let over = false;
   let loadMs = 0;
   let onFrame: ((f: { now: number; interval: number; main: number }) => void) | null = null;
   document.addEventListener("visibilitychange", () => {
@@ -234,18 +254,23 @@ export function createFrameTest(): FrameTest {
       await until(() => a.sim.time >= TEST_RUN.from - FRAME_TEST.settleS / 2);
       setPass(a, r.pass, false);
     }
-    let t0 = await until(() => a.sim.time >= TEST_RUN.from);
+    const t0 = await until(() => a.sim.time >= TEST_RUN.from);
     const s0 = a.sim.time;
     a.view.testing.takeDrawStats();
     hidden = document.visibilityState === "hidden";
     const frames: FrameRun["frames"] = [];
-    let [calls, triangles, off] = [0, 0, false];
+    const profiler = profile ? new Profiler({ sampleInterval: 10, maxBufferSize: 20_000 }) : null;
+    let [calls, triangles, off, updates, state] = [0, 0, false, 0, s0];
     const end = await new Promise<number>((done) => {
       onFrame = ({ now, interval, main }) => {
         frames.push({ t: now - t0, interval, main });
         const d = a.view.testing.takeDrawStats();
         calls += d.calls;
         triangles += d.triangles;
+        if (a.sim.time !== state) {
+          state = a.sim.time;
+          updates++;
+        }
         if (r.pass && offAt(now - t0) !== off) setPass(a, r.pass, (off = !off));
         if (a.sim.time < TEST_RUN.to) return;
         onFrame = null;
@@ -254,7 +279,8 @@ export function createFrameTest(): FrameTest {
     });
     if (r.pass) setPass(a, r.pass, false);
     drain = false;
-    return { ...r, frames, hidden, calls: calls / frames.length, triangles: triangles / frames.length, simS: a.sim.time - s0, realS: (end - t0) / 1000 };
+    const trace = profiler ? { trace: await profiler.stop() } : {};
+    return { ...r, ...trace, frames, hidden, calls: calls / frames.length, triangles: triangles / frames.length, simS: a.sim.time - s0, realS: (end - t0) / 1000, updates };
   };
 
   const memory = async (view: SimRenderer): Promise<FrameReport["memory"]> => {
@@ -271,6 +297,8 @@ export function createFrameTest(): FrameTest {
       between += performance.now() - t0;
     },
     frame(now, draw) {
+      // (Finished: nothing more is drawn, so the page is quiet for whatever is measured next.)
+      if (over) return;
       const t0 = performance.now();
       draw(now);
       if (!loadMs || drain) app?.view.testing.finish();
@@ -287,7 +315,7 @@ export function createFrameTest(): FrameTest {
       document.body.append(note);
       // (The cloud base is the storm's above it, as in the app.)
       a.sim.setParams({ ...TEST_RUN.params, cloudBase: a.sim.params.cloudBase });
-      const plan = frameSchedule(passes);
+      const plan = frameSchedule(passes).filter((r) => !profile || (r.size === "reference" && r.speed === 1));
       const runs: FrameRun[] = [];
       for (const r of plan) {
         note.textContent = `Frame test, ${runs.length + 1} of ${plan.length}. Please leave this page in view.`;
@@ -297,6 +325,7 @@ export function createFrameTest(): FrameTest {
       note.textContent = "Frame test: sending the figures…";
       const report: FrameReport = { gpu: a.view.gpuName(), window: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, loadMs, memory: await memory(a.view), runs };
       const { next } = (await (await fetch("/figures", { method: "POST", body: JSON.stringify({ page: location.pathname, report }) })).json()) as { next: string | null };
+      over = true;
       if (next) location.replace(next);
       else note.textContent = "Frame test done. You can close this page.";
     },

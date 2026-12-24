@@ -79,6 +79,27 @@
         "bench/frames-passes.json"
       ],
       "port": 5195
+    },
+    {
+      "name": "frame-test-profile",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "queue",
+        "--",
+        "--timed",
+        "--label",
+        "frame test, profile",
+        "--",
+        "npm",
+        "run",
+        "bench:frames",
+        "--",
+        "--profile",
+        "--json",
+        "bench/frames-profile.json"
+      ],
+      "port": 5195
     }
   ]
 }

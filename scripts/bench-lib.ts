@@ -17,7 +17,7 @@ const repo = join(import.meta.dirname, "..");
 export function baseCheckout(ref?: string): { dir: string; sha: string; dirty: boolean } {
   const git = (...a: string[]) => execFileSync("git", a, { cwd: repo, encoding: "utf8" }).trim();
   const dirty = git("status", "--porcelain", "--", "src") !== "";
-  const sha = git("rev-parse", "--short", ref ?? (dirty ? "HEAD" : "HEAD~1"));
+  const sha = git("rev-parse", "--short", `${ref ?? (dirty ? "HEAD" : "HEAD~1")}^{commit}`);
   const dir = join(tmpdir(), `tornado-bench-ab-${sha}`);
   // (--force: git may still list one whose folder was cleaned up.)
   if (!existsSync(dir)) git("worktree", "add", "--force", "--detach", dir, sha);

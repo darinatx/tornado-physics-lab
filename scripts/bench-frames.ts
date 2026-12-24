@@ -5,6 +5,7 @@
  *   npm run bench:frames -- abc1234         that commit and the working tree, in turns (A B, B A)
  *   npm run bench:frames -- --runs 2        the page this many times (each version, with a commit; default 1, or 2 with a commit)
  *   npm run bench:frames -- --passes        what each pass and each part of the town costs
+ *   npm run bench:frames -- --profile       which functions the main thread's time goes to (unminified build)
  *   npm run bench:frames -- --json out.json also keep every frame's figures
  */
 import { execFileSync } from "node:child_process";
@@ -31,6 +32,7 @@ const json = take("--json");
 const port = Number(take("--port") ?? 5195);
 const wantedRuns = take("--runs");
 const passes = has("--passes");
+const profile = has("--profile");
 const ref = args[0];
 const runs = Math.max(1, Number(wantedRuns ?? (ref ? 2 : 1)));
 
@@ -39,7 +41,7 @@ function build(root: string, id: string): string {
   if (!existsSync(join(root, "src", "ui", "frameTest.ts"))) throw new Error(`${root} is from before the frame test: it can't be measured`);
   const out = mkdtempSync(join(tmpdir(), `tornado-frames-${id}-`));
   console.error(`Building ${id === "a" ? `the base ${ref}` : "the working tree"}…`);
-  execFileSync(join(repo, "node_modules", ".bin", "vite"), ["build", `--base=/${id}/`, `--outDir=${out}`, "--emptyOutDir", "--logLevel=error"], { cwd: root, env: { ...process.env, FRAME_TEST: "1" }, stdio: ["ignore", "ignore", "inherit"] });
+  execFileSync(join(repo, "node_modules", ".bin", "vite"), ["build", `--base=/${id}/`, `--outDir=${out}`, "--emptyOutDir", "--logLevel=error", ...(profile ? ["--minify=false"] : [])], { cwd: root, env: { ...process.env, FRAME_TEST: "1" }, stdio: ["ignore", "ignore", "inherit"] });
   return out;
 }
 
@@ -48,13 +50,13 @@ const dirs: Record<string, string> = { ...(base ? { a: build(base.dir, "a") } : 
 // A B, then B A: alternate which goes first.
 const order = Array.from({ length: runs }, (_, i) => (!base ? ["b"] : i % 2 ? ["b", "a"] : ["a", "b"])).flat();
 const got: { version: string; report: FrameReport }[] = [];
-const address = (k: number) => `/${order[k]}/?run=${k + 1}${passes ? "&passes" : ""}`;
+const address = (k: number) => `/${order[k]}/?run=${k + 1}${passes ? "&passes" : ""}${profile ? "&profile" : ""}`;
 
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".md": "text/plain" };
 const server = createServer((req, res) => {
   const url = new URL(req.url!, "http://localhost");
   // (Isolated, so that the page may measure the memory of all its threads.)
-  const head = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp", "Cache-Control": "no-store" };
+  const head = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp", "Cache-Control": "no-store", ...(profile ? { "Document-Policy": "js-profiling" } : {}) };
   if (req.method === "POST" && url.pathname === "/figures") {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -86,7 +88,34 @@ const label = (v: string) => (v === "a" ? `base ${base!.sha}` : "working tree");
 
 function row(what: string, s: FrameStats | null): string {
   if (!s) return `  ${what.padEnd(32)} the page was hidden: doesn't count`;
-  return `  ${what.padEnd(32)} ${[f1(s.median), f1(s.p95), f1(s.worst), `${Math.round(100 * s.onTime)}%`, f1(s.main), f1(s.mainP95), `${s.held.toFixed(2)}×`, s.calls.toFixed(0), `${(s.triangles / 1e6).toFixed(2)}M`].map((v) => v.padStart(9)).join("")}`;
+  return `  ${what.padEnd(32)} ${[f1(s.median), f1(s.p95), f1(s.worst), `${Math.round(100 * s.onTime)}%`, f1(s.main), f1(s.mainP95), `${s.held.toFixed(2)}×`, s.updates.toFixed(0), s.calls.toFixed(0), `${(s.triangles / 1e6).toFixed(2)}M`].map((v) => v.padStart(9)).join("")}`;
+}
+
+/** The functions the samples of a run were in, ms per frame: by themselves, and with all they call. */
+function profileRows(r: FrameRun): string[] {
+  const { frames, stacks, samples } = r.trace!;
+  const [self, total] = [new Map<string, number>(), new Map<string, number>()];
+  const title = (id: number) => `${frames[id]!.name || "(anonymous)"}${frames[id]!.line ? `:${frames[id]!.line}` : " (browser)"}`;
+  const msPer = (1000 * r.realS) / samples.length / r.frames.length;
+  let inside = 0;
+  for (const s of samples) {
+    if (s.stackId === undefined) continue;
+    inside++;
+    const seen = new Set<string>();
+    for (let k: number | undefined = s.stackId; k !== undefined; k = stacks[k]!.parentId) {
+      const t = title(stacks[k]!.frameId);
+      if (!seen.size) self.set(t, (self.get(t) ?? 0) + msPer);
+      if (!seen.has(t)) total.set(t, (total.get(t) ?? 0) + msPer);
+      seen.add(t);
+    }
+  }
+  const top = (m: Map<string, number>, n: number) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n);
+  const [bySelf, byTotal] = [top(self, 28), top(total, 28)];
+  return [
+    `${name(r)}: ${samples.length} samples, ${Math.round((100 * inside) / samples.length)}% in the page's code; ms per frame`,
+    `  ${"by itself".padEnd(56)}with what it calls`,
+    ...bySelf.map(([t, v], i) => `  ${v.toFixed(2).padStart(5)} ${t.slice(0, 46).padEnd(50)}${byTotal[i] ? `${byTotal[i][1].toFixed(2).padStart(5)} ${byTotal[i][0].slice(0, 60)}` : ""}`),
+  ];
 }
 
 function finish(): void {
@@ -103,7 +132,7 @@ function finish(): void {
         console.log(`  ${`${r.pass} (${r.view})${base ? `, ${label(version)}` : ""}`.padEnd(32)}${c ? [c.on, c.off, c.cost, c.costP95].map((v) => v.toFixed(2).padStart(9)).join("") : "  the page was hidden: doesn't count"}`);
       }
   } else {
-    console.log(`\n  ${"ms".padEnd(32)} ${["median", "p95", "worst", "on time", "main", "main p95", "speed", "calls", "tri."].map((v) => v.padStart(9)).join("")}`);
+    console.log(`\n  ${"ms".padEnd(32)} ${["median", "p95", "worst", "on time", "main", "main p95", "speed", "states/s", "calls", "tri."].map((v) => v.padStart(9)).join("")}`);
     const count = got[0]!.report.runs.length;
     for (let k = 0; k < count; k++) {
       for (const { version, report } of got) console.log(row(`${name(report.runs[k]!)}${got.length > 1 ? `, ${label(version)}` : ""}`, frameStats(report.runs[k]!)));
@@ -116,6 +145,7 @@ function finish(): void {
       console.log(`  ${"".padEnd(32)} median ${change((s) => s.median)}, p95 ${change((s) => s.p95)}, on time ${Math.round(100 * mean("a", (s) => s.onTime))}% → ${Math.round(100 * mean("b", (s) => s.onTime))}%`);
     }
   }
+  if (profile) for (const { report } of got) for (const r of report.runs) if (r.trace) console.log(`\n${profileRows(r).join("\n")}`);
   console.log(`\nLoad and memory:`);
   for (const { version, report: r } of got) console.log(`  ${label(version).padEnd(32)} first picture after ${(r.loadMs / 1000).toFixed(1)} s; all threads ${MB(r.memory.all)}, the page's own ${MB(r.memory.heap)}, graphics ${MB(r.memory.gpu)}`);
   if (json) {
@@ -124,4 +154,4 @@ function finish(): void {
   }
 }
 
-server.listen(port, "127.0.0.1", () => console.error(`\nOpen http://localhost:${port}/ and leave it in view: about ${Math.ceil((order.length * (passes ? 6 : 3.5)))} minutes.`));
+server.listen(port, "127.0.0.1", () => console.error(`\nOpen http://localhost:${port}/ and leave it in view: about ${Math.ceil((order.length * (passes ? 9 : profile ? 3 : 4)))} minutes.`));

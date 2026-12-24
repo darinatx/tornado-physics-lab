@@ -69,7 +69,7 @@ This project uses **spec-driven, phase-gated development**. Read this file befor
      |---|---|
      | Documents, tests, looks, or fixes that add no objects (bodies, colliders, pieces) and no work per step | None |
      | Fixes and slices that add objects or work per step | One short run of only the affected part, once, at the end: `bench:heavy` for the heavy engine (1–2 minutes), else `bench:ab` with `--scene` for the one scene it touches (about 5) |
-     | Phase end, the profiling slice and the performance phase | Full benchmark (`bench:ab`, both scenes) |
+     | Phase end, the profiling slice and the performance phase | Full benchmark (`bench:ab`, all three scenes) |
 
      The short run isn't put off to the performance phase: slowdowns that pile up are hard to trace back to their cause.
      A full one at any other time is the user's call.
@@ -224,19 +224,23 @@ branches are squash-merged.
 ## Commands
 
 - `npm run dev`: start the app
-- `npm run test`: unit and validation tests (about 45 minutes; full tornado runs)
+- `npm run test`: unit and validation tests (about 45 minutes; full tornado runs), without those that have a time limit
+- `npm run test:timing`: the tests with a limit in ms or in speed, one file at a time (about 14 minutes; through the queue with `--timed`).
+  One alone: `npm run test:timing -- tests/validation/<file>.timing.test.ts`
 - `npm run test:fast`: unit tests only (about a minute and a half on a 10-core laptop). While working, run only the files a change touches:
   `npx vitest run tests/unit/<file>.test.ts`. How a unit test stays short: Spec 18
 - `npm run trace`: check that every acceptance criterion has a test
-- `npm run verify`: everything, validation tests included (the validation session runs it)
+- `npm run verify`: everything, validation and timing tests included (the validation session runs it)
 - `npm run verify:fast`: typecheck + unit tests + trace (about a minute and a half too; must pass before every review and pull request)
 - `npm run queue -- [--timed] --label <text> -- <command>`: runs something heavy when it's its turn (rule 10); `-- status` and
   `-- log` show the line and the last runs. Spec 18.
-- `npm run bench`: two seeded scenes only (an EF4 town pass and the 12-house detail-zone core
-  passage, each a short window around the core), ms per physics step by subsystem, compared
+- `npm run bench`: three seeded scenes only (an EF4 pass over the houses-only town, the same over the mixed town, and the 12-house
+  detail-zone core passage, each a short window around the core), ms per physics step by subsystem, compared
   with the saved baseline (when: rule 9). Don't add scenes without the user's OK. Spec 18; `-- --save` makes a new
   baseline (only for an accepted, explained slowdown).
 - `npm run bench:ab -- <ref>`: the same scenes at `<ref>` (default: the parent commit) and at the
-  working tree, interleaved on this machine, minimum of runs; the fair measure of one change's cost. `--scene ef4-town` or `--scene detail-core` runs one alone.
+  working tree, interleaved on this machine, minimum of runs; the fair measure of one change's cost. `--scene ef4-town`, `mixed-ef4` or `detail-core` runs one alone.
+- `npm run bench:frames [-- <ref>]`: how evenly the app draws a fixed EF4 over the mixed town (4 minutes a version; `--passes` for what each part costs,
+  `--profile` for the main thread's functions). It needs its page in view on an otherwise idle machine: in the browser pane start `frame-test` from `.claude/launch.json`. Spec 18.
 - `npm run bench:heavy -- <ref>`: a change to the heavy-debris engine alone, on one pass's recorded input, against
   `<ref>` (same default), and whether the results are the same. A minute or two. For trying optimizations, and for the cost of a change to that engine alone (rule 9, Spec 18).

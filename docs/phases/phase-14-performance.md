@@ -1,7 +1,8 @@
 # Phase 14 — Performance
 
-Status: Spec review. Started 2026-12-24 on branch `phase-14-performance`, from `main` at `phase-13-done`. Scope agreed with
-the user 2026-12-23; this plan replaces the draft of that day (what changed is below). Nothing is built or measured yet.
+Status: In progress. Started 2026-12-24 on branch `phase-14-performance`, from `main` at `phase-13-done`. Scope agreed with
+the user 2026-12-23; this plan replaces the draft of that day (what changed is below). Slice A is built and measured (its notes are below); the user has
+still to settle the targets and BLDG-15.
 
 ## Goal
 
@@ -19,7 +20,7 @@ unpacks, which today carries every building each time.
 
 ## What the code says that the draft didn't
 
-Read in the code on 2026-12-24, nothing run. "Lead" marks what slice A has to confirm by measuring.
+Read in the code on 2026-12-24, nothing run. "Lead" marks what slice A had to confirm by measuring; what it found is in its notes.
 
 1. **The detail zone is nearer 1.2 times over its budget than three times.** The draft set 11.8 ms, all house rows added up on one thread,
    against a budget of 4. The app runs the rows side by side on up to 6 workers and waits for the slowest. The slowest row took 9.8 ms
@@ -43,10 +44,10 @@ Read in the code on 2026-12-24, nothing run. "Lead" marks what slice A has to co
    fast the steps are. *(Lead)*
 9. **BL-108 came after the figures below.** It made the heavy engine 16% slower in the houses-only town; the mixed town wasn't measured since. It was at 4.03 of 4 ms.
 
-## Where it stands
+## Where it stood before slice A
 
 On the reference machine (Apple M5), ms per 1/120 s step unless it says otherwise. A mid-range laptop is taken as half as fast on the
-processor (Spec 18, decision 5) and 2–4 times slower on graphics (Spec 11). Neither has been checked on a real one.
+processor (Spec 18, decision 5) and 2–4 times slower on graphics (Spec 11). Neither has been checked on a real one. Today's figures are in slice A's notes.
 
 | What | Last figure | Target | Source |
 |---|---|---|---|
@@ -58,17 +59,18 @@ processor (Spec 18, decision 5) and 2–4 times slower on graphics (Spec 11). Ne
 | The same without the cloud volume | 95th percentile 17.5 ms | | the same look |
 | Load time, memory | not measured | set after slice A | |
 
-## Targets (proposed; the user confirms them after slice A)
+## Targets (proposed; the user confirms them now that slice A is measured)
 
-| | Must | Goal | How likely, before measuring |
+| | Must | Goal | How likely, after measuring |
 |---|---|---|---|
-| Picture | 95% of frames on time (at most 18 ms: 16.7 and the timer's jitter) on the M5 at High, 1920 × 1080, in each of the frame test's three views | the same on a mid-range laptop at a tier the user finds good enough | must: good; goal: unknown until one is measured |
-| Physics, town | every thread within 4 ms in the mixed town: real time on the laptop, 2× on the M5 | 2 ms: 4× holds through the core on the M5 | must: good; goal: less likely than not |
-| Physics, detail zone | its slowest engine within 4 ms | | fair |
+| Picture | 95% of frames on time (at most 18 ms: 16.7 and the timer's jitter) on the M5 at High, 1920 × 1080, in each of the frame test's three views (now 95, 72 and 77%) | the same on a mid-range laptop at a tier the user finds good enough | must: very good; goal: unknown until one is measured |
+| Movement | *(new)* flying debris moves in every drawn frame at 1× (now 22 times a second) | | good |
+| Physics, town | every thread within 4 ms in the mixed town: real time on the laptop, 2× on the M5 | 2 ms: 4× holds through the core on the M5 | must: sim (now 7.1) good, heavy engine (now 5.2) fair; goal: unlikely |
+| Physics, detail zone | its slowest engine within 4 ms (now 6.1) | | less likely than not |
 | Size | a town of 4 times the area costs at most 10% more per step and per frame for the same tornado | the same for Phase 15's largest city | good |
 
-**BLDG-15** (the mixed town at most 1.10 times the houses-only town, now 1.44) is probably the wrong yardstick: it gets worse whenever the
-houses-only town gets faster. I expect to recommend replacing it by the budgets above and the size target. The user decides at the end of slice A, with the figures.
+**BLDG-15** (the mixed town at most 1.10 times the houses-only town, now 1.45) is the wrong yardstick: it gets worse whenever the houses-only town gets faster, and says nothing about
+how fast either one is. **Recommended:** replace it by the budgets above, which now include the mixed town as a scene of its own, and the size target. The user decides.
 
 ## Rules for the phase
 
@@ -134,6 +136,71 @@ host can't turn on shared memory, so everything has to be copied between threads
 
 Profiling slice, full benchmark, then validation in its own session, the review, the fixes and the sign-off (CLAUDE.md, Phase loop steps 5 to 9).
 The frame test on a real mid-range laptop, if one is available.
+
+## Slice A: what was measured (2026-12-24)
+
+Reference machine, quiet, everything through the queue. Physics in ms per 1/120 s step; 8.33 is real time.
+
+**The picture** (`bench:frames`: EF4 over the mixed town, High, 1920 × 1080, 1×, on the M5's 120 Hz screen):
+
+| View | Between frames: median / 95% / worst | On time (18 ms) | Main thread per frame: median / 95% | New states of the sim |
+|---|---|---|---|---|
+| Start | 8.3 / 17 / 27–33 | 95–96% | 5.4 / 24 | 22 a second |
+| Chaser | 8.4 / 42 / 60–66 | **71–73%** | 5.9 / 48 | 22 a second |
+| Street | 8.3 / 33 / 58–65 | **77%** | 5.7 / 39 | 21 a second |
+| Start, the window's own size (1732 × 1336) | 8.3 / 17 / 35 | 96% | 5.0 / 25 | 22 a second |
+| Start at 4× (it holds 1.10–1.13×) | 8.3 / 25 / 35–42 | 94% | 4.8 / 28 | **9 a second** |
+
+- **Late frames come from the main thread, not the graphics card.** Every 50 ms or so it is busy for 15–50 ms, and nearly all late frames are in or right after
+  such a one (lead 3 has the rhythm right and the cause wrong).
+- **What it does then is resend the town.** When one house changes, `houses.ts` marks its eleven drawing buffers as changed, whole: 282,000 parts, 21 MB, with
+  nearly every new state of the sim. With the rest that is 670–810 MB a second, and it blocks the main thread for 190 ms of every second in the
+  Start view, 420 in Chaser and 360 in Street. Of the main thread's time in the page's code it is half (Start) to three quarters (Chaser).
+- **Debris, trees, vehicles and buildings move only about 22 times a second,** 9 at 4×, however many frames are drawn: that is how often the sim's worker, busy 85% of the time, gets round to sending a
+  new state. The tornado and its dust are smoothed between two states (REND-26); these aren't.
+- **Asking for the graphics card's name** costs 10–40 ms each time, twice a second (`gpuName` in the readout).
+- **What each part costs** (`--passes`, processor and card together, ms of a fully drawn frame of 18 to 22 ms): the storm's layer 6.1 (its grids 3.0, 6.5 at the 95th
+  percentile; the tornado 1.9; the volume 1.1; the sky 1.0; rain nothing measurable). In the street: houses 1.9, dust 1.8, trees 1.5, typed buildings 1.3, debris 1.2, poles and
+  vehicles 1.1. No single one stands out.
+- **Repeatability:** two runs 80 minutes apart agree within 1% on the median and the 95th percentile, and within 4% on the main thread's time.
+
+**The physics** (`bench`, minimum of two runs):
+
+| Thread | Houses-only town, EF4 | Mixed town, EF4 | 12 detailed houses | Budget |
+|---|---|---|---|---|
+| Sim worker, all it does in the app | 5.90 | **7.06** | 5.03 | 4 |
+| – of it the frame for the main thread and the recorder | 1.79 | 2.03 | 1.48 | |
+| Heavy-debris engine | 3.06 | **5.22** | 1.53 | 4 |
+| Detail zone, slowest of four engines | – | – | **6.13** | 4 |
+| All of the step on one thread (the old total) | 7.18 | 10.27 | 17.31 | |
+
+- **The app agrees.** At 1× in the mixed town the sim's worker is busy 83–89% of the time and the heavy engine's 77–86%. The benchmark says 85% and 63%: in the app the
+  engine is about a quarter slower than alone, with the other threads and the graphics beside it.
+- **Real time holds on the M5, just. 4× gives 1.10–1.13×,** because both workers are full (94% and 89%). The hand-over (lead 8) isn't what limits it today; it
+  could be once the steps are twice as fast. On a laptop half as fast the same storm would run at about 0.55×, in slow motion.
+- **BL-108 cost more than was noted.** Of Phase 13's fixes after its validation it alone made the heavy engine slower, 2.33 → 2.91 ms in the houses-only town: 25%, not 16%.
+- **The packed frame is the surprise in the sim's worker:** 19% of its time in the mixed town and 25% in the detail scene, nearly all of it going through every building to see what changed.
+  The recorder is under 1% (REP-15). Then: loose debris 31%, the houses' and buildings' damage 19%, trees 10%.
+- **In the heavy engine** 59% is the physics library's own step (contacts), 41% ours. **In the detail zone** 35% and 65%.
+- **Cost follows the town.** The mixed town cut to what lies within 700, 1,100 and 1,500 m of the passage, and whole: damage and frame together 1.92, 3.00, 3.72 and 3.94 ms, in step
+  with the number of buildings, while debris and the heavy engine hardly change (5.00 → 5.31). A town of 4 times the area would add up to 12 ms at this rate. This storm's winds reach
+  most of the town, so not all of it is wasted.
+- **Load** 2.4–2.7 s to the first picture. **Memory** 1.5 GB for the page with its workers after loading, 3.0 GB after five storms in a row; 250 MB of it on the graphics card.
+
+**Tests with a time limit,** by themselves (`test:timing`, 13.7 minutes): 9 of 11 pass, among them those that used to fail beside others: LAB-11 (1.13× and 0.36×) and IMP-13 (209 s of 300).
+STR-30 passes and HSE-13 too (11.7 and 15.8 of 16 ms). VEH-05 (5.35 of 4 ms) and BLDG-15 (1.45 against 1.10) fail as known.
+
+**Built:** BENCH-10 to BENCH-13. The two older scenes give the same run as at `phase-13-done` (same fingerprint for `ef4-town`), at the same speed (+2%), and the app's work beside the steps
+slows them by 1–3%. No benchmark of the slice's cost was needed beyond that: it adds nothing to the published app.
+
+### What it changes in the plan
+
+1. **B1 starts with sending only the houses that changed.** It is most of the stutter, a small change, and the picture stays the same. Then the card's name asked for once,
+   then the storm's grids rebuilt in parts, which is a third of the graphics time but no longer the main suspect.
+2. **B gets a new item: debris has to move as often as the picture is drawn.** The tornado is already smoothed between two states of the sim; flying debris can be the same way, at the
+   price of showing it one state late, as the tornado is. C's shorter steps then make the states themselves come more often.
+3. **C goes first for the sim's worker:** the frame and the damage checks, which follow the town's size, are 4 of its 7 ms.
+4. **D is mostly the heavy engine, starting with what BL-108 added.**
 
 ## What could reach a shortcut
 
@@ -202,7 +269,7 @@ BL-016 (the benchmark ran through `tsx`) has been fixed since Spec 18 v1.2; to c
 
 ## Exit criteria (proposed)
 
-- [ ] Slice A: BENCH-10 to BENCH-13 pass; figures recorded; targets and BLDG-15 settled by the user
+- [ ] Slice A: BENCH-10 to BENCH-13 pass (done); figures recorded (done); targets and BLDG-15 settled by the user
 - [ ] Slice B: the picture target; every change of look approved by the user
 - [ ] Slice C: the size target (SIM-19); all three scenes' fingerprints unchanged by the slice
 - [ ] Slice D: every thread within its budget in all three scenes, or the user's decision on what isn't
