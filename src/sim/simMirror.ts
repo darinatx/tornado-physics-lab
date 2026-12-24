@@ -135,6 +135,8 @@ function buildingSig(b: Building): number {
   for (const v of b.sidingLost) s += v * 3.1;
   for (const v of b.coverLost) s += v * 5.3;
   for (const v of b.holes) s += v * 7.7;
+  // A connection that fails in the detail zone changes nothing else here (BL-106).
+  if (b.detailFailures) for (const g of b.detailFailures) s += g.count * 11.3;
   return s;
 }
 
