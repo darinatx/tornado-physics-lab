@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v2.6) — Phases 9, 12 and 14. Requested by the user 2026-12-09. Technical choices are
+Status: Approved (v2.7) — Phases 9, 12 and 14. Requested by the user 2026-12-09. Technical choices are
 made below (CLAUDE.md rule 1). v2.0 (Phase 12): the storm steers the tornado, and its winds reach
 the ground and carry the debris aloft.
 
@@ -363,6 +363,9 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   storm moves, nor more often than the quality tier allows. In the mature storm at real time that
   is every 3rd frame at 60 fps; the life cycle's time-lapse moves the cloud farther than that each
   frame, so it rebuilds every frame as before. Off (`stormParams.bakePacing = false`): every frame.
+  *(v2.7)* A rebuild is spread over the frames until the next one: its layers in the same order as before, each once, from the parcels, rain and
+  footprint as they were when it began, about the same time's worth in every frame, and the last one done before the next rebuild begins. The first frame, a jump in
+  the storm's time, a new storm type and a restored graphics context rebuild everything at once.
 - **STORM-17** *(v1.5, BL-033)* The storm's grid bakes rebuild only where the cloud is: in
   each layer, a rectangle covering every parcel splat and all the rain there, merged with the
   last one rebuilt (density); the same, widened by the margins every read of the light grids
@@ -592,8 +595,16 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   The keys are the low-level jet the radar already uses and the anvil-level wind the anvil
   already uses, joined by a typical veering supercell hodograph.
 
+- **A rebuild in parts** (v2.7, STORM-19). A rebuild took one frame in three (one in six on a 120 Hz screen) and all of its 300 or so layers' draws, 3 ms of graphics time a frame on average
+  but 6.5 in the frames that had it (Phase 14, slice A), on top of a frame that already filled its 16.7 ms: that one came late. The same draws in the same order give the same grids, so they
+  are shared out: each frame goes on until as much is done as the cloud has covered of its 2 m to the next rebuild. A grid's last layers are up to one rebuild older than before when
+  they show (2 m of cloud more, 50 ms at 1×), as neighboring layers already were, being rebuilt in halves and quarters. What each layer takes is estimated from its cells; the estimate only has to be good
+  enough for an even share.
+  Cost: none added; the list of layers takes about 0.05 ms a rebuild.
+
 ## Changelog
 
+- v2.7 (2026-12-24, Phase 14 slice B1): a rebuild of the storm's grids is spread over the frames until the next one (STORM-19). The grids are the same. Approved.
 - v2.6 (2026-12-24, Phase 14 slice A): STORM-14 is measured by the frame test (Spec 18 v1.13), which replaces v1.6's `frameBench()`: that one paused
   the sim, when the grids aren't rebuilt. No change to what is drawn. Approved.
 - v2.5 (2026-12-21, Phase 13 slice A): small things in the air lose their pale halo. The sim's scene is

@@ -123,6 +123,10 @@ export const STORM_BAKE = {
   /** Most frames between rebuilds while the storm moves: a rebuild refreshes part of each grid, so
    *  this bounds how stale its lighting gets (~0.13 s at 60 fps). */
   maxEvery: 8,
+  /** What a layer takes, to share a rebuild evenly among frames (µs; v2.7): each layer's own draw, a layer of parcels, and for each
+   *  cell baked. From the bakes timed with one switched off at a time (Spec 11, "Bakes only where the cloud is": skylight 6.4 ms for 0.43
+   *  million cells, density 5.2 for 2.1, sunlight 2.6 for 1.3). Only the evenness depends on them. */
+  cost: { layer: 10, parcels: 30, density: 0.0024, light: 0.002, sky: 0.015 },
 } as const;
 
 /** Phones and tablets (Spec 21): layout modes and touch sizing. */

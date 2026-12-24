@@ -8,7 +8,9 @@ import { createSimpleClouds } from "../../src/render/storm/simpleClouds";
 import { installStorm, stormParams } from "../../src/render/storm/stormLayer";
 import { FrameProfile, stats, summarize } from "../../src/render/storm/frameProfile";
 import { CHECK_GLSL, halfWidth, isTraced, tracedX } from "../../src/render/storm/checker";
-import { BakePacer } from "../../src/render/storm/bakePacing";
+import { createRng } from "../../src/core/math/rng";
+import { BakePacer, BakeWork } from "../../src/render/storm/bakePacing";
+import type { BakeJob } from "../../src/render/storm/bakePacing";
 import { STORM_BAKE } from "../../src/config/render";
 import { resolveFrag, volumeFrag } from "../../src/render/storm/shaders";
 import { STORM_FRAME } from "../../src/config/render";
@@ -683,6 +685,67 @@ describe("Spec 11 v1.6 — grids rebuilt as the cloud moves", () => {
     // pacing off: every frame (or every tier step), as before
     expect(run(30, 1 / 60, 1, false)).toHaveLength(30);
     expect(stormParams.bakePacing).toBe(true);
+  });
+
+  test("STORM-19: a rebuild is spread evenly over the frames until the next one: every layer once, in order, the last before the next begins; at once in the time-lapse, on the first frame and after a jump", () => {
+    const rng = createRng(5);
+    /** Frames of the storm layer's loop: what each did, and what was left over when a rebuild began. */
+    const spread = (dts: number[], tierEvery = 1, on = true) => {
+      const pacer = new BakePacer();
+      const work = new BakeWork();
+      const cost = Array.from({ length: 300 }, () => 10 + 190 * rng());
+      const total = cost.reduce((a, b) => a + b, 0);
+      const order: number[] = [];
+      const frames: { share: number; begins: boolean; left: number }[] = [];
+      let begun = 0;
+      let took = 0;
+      const jobs = (n: number): BakeJob[] => cost.map((c, k) => ({ cost: c, run: () => (order.push(1000 * n + k), (took += c)) }));
+      dts.forEach((dt, f) => {
+        took = 0;
+        const begins = pacer.due(f, dt, tierEvery, on);
+        const { left } = work;
+        if (begins) {
+          work.finish();
+          work.begin(jobs(begun++));
+        }
+        work.run(f === 0 ? 1 : pacer.share(dt, tierEvery, on));
+        frames.push({ share: took / total, begins, left });
+      });
+      work.finish();
+      expect(order).toEqual(Array.from({ length: begun * 300 }, (_, i) => 1000 * Math.floor(i / 300) + (i % 300)));
+      return frames;
+    };
+    const even = (dt: number, n: number, tier = 1, on = true) => {
+      for (const { share, begins, left } of spread(new Array(80).fill(dt), tier, on).slice(1 + n)) {
+        if (begins) expect(left).toBe(0);
+        // (to the nearest layer)
+        expect(Math.abs(share - 1 / n)).toBeLessThan(0.008);
+      }
+    };
+    // Real time at 60 and 120 fps, 4x at 60; slow motion and a pause (8 frames); the lower tiers' steps in the time-lapse; pacing off.
+    even(1 / 60, 3);
+    even(1 / 120, 6);
+    even(4 / 60, 1);
+    even(1e-4, 8);
+    even(0, 8);
+    even(0.5, 2, 2);
+    even(0.5, 3, 3);
+    even(1 / 60, 1, 1, false);
+    // The first frame, and every one of the time-lapse: all of it.
+    for (const dts of [[1 / 60], new Array(20).fill(0.5)]) for (const f of spread(dts)) expect(f.share).toBeCloseTo(1, 9);
+    // Uneven frames, 8 to 40 ms: a frame does what its own time and the one before it stand for, no more.
+    const dts = Array.from({ length: 400 }, () => 0.008 + 0.032 * rng() ** 2);
+    spread(dts).forEach((f, i) => {
+      if (i) expect(f.share).toBeLessThan((40 / 2) * (2 * dts[i]! + dts[i - 1]!) + 0.01);
+    });
+    // Dropped (a lost graphics context): nothing of it is done any more.
+    const work = new BakeWork();
+    let ran = 0;
+    work.begin([1, 1, 1].map((cost) => ({ cost, run: () => ran++ })));
+    work.run(0.4);
+    work.drop();
+    work.finish();
+    expect([ran, work.left]).toEqual([1, 0]);
   });
 });
 
