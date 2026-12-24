@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.14) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.15) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -835,7 +835,9 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   over falls flat before it retires; one propped on something keeps its tilt. *(v3.12)* Nor is one laid to rest in the air: one that
   touches nothing is still falling, however slowly. *(v3.13)* Nor one that stands on an edge on a slab with nothing higher at it; one
   lying from the ground up onto the slab's edge keeps its tilt. A box is held to the same, and nothing is laid to rest on a slab's
-  edge with its middle past it.
+  edge with its middle past it. *(v3.15)* Trees and poles too: a hinged one is laid to rest only once it has been still for
+  `DETAIL.rubbleAfterS` and lies on something past its hinge, on the side it falls to; a free one (or a top) not on end with nothing
+  higher at it, nor with its stem steeper than `HEAVY.steepUp` and its center of mass past all it touches.
 - **DEB-52** *(v3.12)*: The wind a light piece feels, its gust included, never exceeds 1.5 times the field's wind at it, in any wind and terrain;
   a gust within that is left as drawn, and side gusts still spread the debris.
 - **DEB-53** *(v3.12)*: Nothing hangs where another heavy piece was: a retired body on or against one still in the heavy world, a
@@ -873,6 +875,9 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.15 (2026-12-24, BL-108): trees and poles come down before a full world lays them to rest (DEB-51). They start from rest with
+  the foot on the ground, which the cap took for a piece creeping there: of 931 hinged trees at rest after a whole storm, 879 stood
+  upright. They now stay bodies for the 2 s or so that they fall (Spec 15 v1.19, TREE-19 and its Cost). Approved.
 - v3.14 (2026-12-23, BL-095): after a whole storm 5 of about 120,000 scraps lay 3 to 14 cm inside slabs. All five were held at a house's wall,
   where a straight step between the slab's top and the ground crosses it: below the slab's top. A scrap held there now sits on the
   slab (DEB-43). **Cost:** one slab lookup when a scrap is caught: nothing measurable. Approved.

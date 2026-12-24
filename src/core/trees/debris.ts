@@ -8,6 +8,7 @@ import { TREES, TREE_DEBRIS } from "../../config/trees";
 import { rod } from "../../config/debris";
 import type { DebrisKindDef } from "../../config/debris";
 import type { Vec3 } from "../math/vec";
+import { qrot } from "../structure/framing";
 import { crownArea, crownBase, crownLength, stemMass, treeMass } from "./tree";
 import type { TreeSpec } from "./tree";
 import type { TreeState } from "./load";
@@ -73,6 +74,20 @@ export function crownHull(b: TreeBody): Vec3[] {
   const xr = b.pine ? x0 : (x0 + x1) / 2;
   const ring = [{ x: xr, y: r, z: 0 }, { x: xr, y: -r, z: 0 }, { x: xr, y: 0, z: r }, { x: xr, y: 0, z: -r }];
   return b.pine ? [...ring, { x: x1, y: 0, z: 0 }] : [{ x: x0, y: 0, z: 0 }, ...ring, { x: x1, y: 0, z: 0 }];
+}
+
+/** The crown in slices along the stem, world: each one's middle, and the half extents of a box round it in the body's axes
+ *  (what a fallen tree's crown lies on: Spec 15 v1.19, decision 34). */
+export function crownSlices(pos: Vec3, q: [number, number, number, number], b: TreeBody): { at: Vec3; half: Vec3 }[] {
+  if (!(b.crownLen > 0 && b.crownMass > 0)) return [];
+  const n = 6;
+  const wide = (k: number): number => (b.crownWidth / 2) * (b.pine ? 1 - k / n : 1 - Math.abs((2 * k) / n - 1));
+  return Array.from({ length: n }, (_, k) => {
+    const c = qrot(q, { x: b.crownFrom + (b.crownLen * (k + 0.5)) / n, y: 0, z: 0 });
+    // (The ring's corners are on the body's y and z axes. The widest ring is where two slices meet.)
+    const r = Math.max(wide(k), wide(k + 1));
+    return { at: { x: pos.x + c.x, y: pos.y + c.y, z: pos.z + c.z }, half: { x: b.crownLen / n / 2, y: r, z: r } };
+  });
 }
 
 /** The crown hull's volume (m³): an octahedron cl·cw²/6, or a square pyramid cl·cw²/6. */

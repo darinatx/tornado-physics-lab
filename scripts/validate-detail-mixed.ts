@@ -92,7 +92,7 @@ proto.addTree = function (this: unknown, ...a: unknown[]) {
   if (!multibody) return addTree.apply(this, a);
   const [id, tree, pose] = a as [number, TreeBody, Parameters<typeof buildTreeBody>[2]];
   const house = this as Holder;
-  const built = buildTreeBody(house.sw.world, tree, pose, { friction: 0.6, restitution: 0.1, softCcd: 0.5, threshold: 500, hooks: false, joint: "multibody" });
+  const built = buildTreeBody(house.sw.world, tree, pose, { friction: 0.6, restitution: 0.1, softCcd: 0.5, threshold: 500, hooks: false });
   const rec = { id, house, tree, built, plates: bodyPlates(tree), reported: false };
   house.trees.set(built.body.handle, rec);
   house.sw.trees.set(built.body.handle, rec);

@@ -338,6 +338,11 @@ export function createSim(
         p.tree = { ...p.tree };
         delete p.tree.hinge;
       }
+      // Gone over the other way (Spec 15 decision 33): so it does from there, if it goes back.
+      for (const [key, hinge] of r.turned ?? []) {
+        const p = heavyPieces.get(key);
+        if (p?.tree?.hinge) p.tree = { ...p.tree, hinge };
+      }
       const P = r.poses;
       for (let o = 0; o < P.length; o += HEAVY_STRIDE) {
         const p = heavyPieces.get(P[o]!);

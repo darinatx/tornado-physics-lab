@@ -3,6 +3,7 @@ import { POLES } from "../../src/config/poles";
 import { meanStrength, poleLoad, sectionMoment } from "../../src/core/poles/load";
 import type { PoleSpec } from "../../src/core/poles/load";
 import { PoleStand } from "../../src/sim/poles";
+import { shedPole } from "../../src/sim/poleDebris";
 import * as THREE from "three";
 import { poleGap, polePose, wireAt, wireRun } from "../../src/render/poles";
 import { createVehicleLayer, HURT_EDGE, vehicleShape } from "../../src/render/vehicles";
@@ -300,6 +301,32 @@ describe("Spec 23 — power poles", () => {
     };
     expect(hit(9.5)).toBe(true);
     expect(hit(3)).toBe(false);
+  });
+
+  test.each([["with room", 400], ["full", 0]] as const)("TREE-19: a broken pole falls to the ground about its foot, in calm air too (heavy world %s)", (_, room) => {
+    const most = HEAVY.maxBodies;
+    (HEAVY as { maxBodies: number }).maxBodies = room;
+    try {
+      for (const ms of [0, 40]) {
+        const yard = { states: [{ pos: [8, 0, 0] }], specs: [{ kind: "suv" }] } as unknown as VehicleYard;
+        const h = new HeavyDebris([], () => [], DT);
+        const field = new DebrisField(1);
+        field.heavy = h;
+        shedPole(field, lineOf(1), { index: 0, time: 0, dir: 0 }, () => [], yard);
+        const [p] = field.pieces;
+        expect(p!.rigid).toBe(true);
+        run(h, air(ms), 6);
+        expect(h.count).toBe(room ? 1 : 0);
+        expect(p!.resting).toBe(true);
+        // Its stem (box X) level, along +x.
+        const [x, y, z, w] = p!.q;
+        expect(Math.abs(2 * (x * y + w * z)), `${ms} m/s`).toBeLessThan(0.05);
+        expect(1 - 2 * (y * y + z * z)).toBeGreaterThan(0.99);
+        h.dispose();
+      }
+    } finally {
+      (HEAVY as { maxBodies: number }).maxBodies = most;
+    }
   });
 
   test("UTIL-05: a wire hangs between poles that stand, or from one down to the ground; past its fall nothing holds on to a broken pole", () => {
