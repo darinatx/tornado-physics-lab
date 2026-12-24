@@ -2,7 +2,7 @@
 
 Status: In progress. Started 2026-12-24 on branch `phase-14-performance`, from `main` at `phase-13-done`. Scope agreed with
 the user 2026-12-23; this plan replaces the draft of that day (what changed is below). Slice A is done (its notes are below), and the user settled
-the targets and BLDG-15 the same day. Slice B1 is built, and of B2 the simpler far-off houses and trees (notes at the end); the rest of B2 and B3 wait for the user.
+the targets and BLDG-15 the same day. Slice B1 is built, and of B2 the simpler far-off houses and trees (notes at the end); clouds and tornado recalculated less often; B2's target is met. B3 is measured and waits for the user's decision.
 
 ## Goal
 
@@ -375,3 +375,39 @@ repeated work on a cloud that had hardly moved. So the grids now wait until the 
 - **Found on the way, not part of this step:** after a lost graphics context the storm comes back looking different (BL-116).
 - **The storm keeps its speed:** 1.00× real time in Start and Chaser, 0.99× in Street; at 4× the physics reaches 1.12× real time (1.09× before), as it is the physics that sets the pace there. No `bench:*` of the physics: nothing in `src/sim` or `src/core` changed.
 - **B2's target is met** (Chaser 95% "with something to spare"), so fewer cloud rays and a painted backdrop are not needed on this machine. They stay in reserve for B3.
+
+## Slice B3: slower laptops, what was measured (2026-12-24)
+
+Nothing is changed yet: the user decides whether the app may lower the quality by itself with a mouse, as it does on touch devices (Spec 21, decision 15).
+
+**What each level costs** on the M5 at 1920 × 1080, Chaser, EF4 (blocks of frames back to back, processor and card together, two runs; the processor's part is about 2 ms at every level):
+
+| | High | Medium | Low |
+|---|---|---|---|
+| ms a frame | 9.7, 9.2 | 7.5, 7.0 | 6.4, 5.7 |
+| Street | 9.7 | 7.3 | 6.5 |
+| Full screen (3024 × 1700; Medium and Low draw fewer pixels there) | 13.5 | 9.5 | 7.2 |
+| Full screen, 900 m from the tornado | **19.8** | 10.3 | |
+
+- **The levels make only the storm cheaper:** 5.2 ms at High, 2.0 at Low. The town costs the same (1.4 and 1.6), and so does the rest (about 2.5).
+- **On a 1920 × 1080 screen without scaling the levels don't draw fewer pixels** (the cap is on the screen's pixel ratio, which is 1 there). Drawing Low at three quarters of the size would save only 0.6 ms more: not worth the blur.
+- **How it looks:** Medium is hard to tell from High. Low has simpler trees up close and coarser cloud edges.
+
+**Other laptops' graphics,** from one published test (3DMark Steel Nomad Light, Notebookcheck's figures): M5 5,084; Radeon 890M 3,294; Radeon 780M 2,816–3,196; Iris Xe (96 units, in a
+mini PC) 1,283. That is 1.5, 1.6–1.8 and 4.0 times slower, not the 2–4 taken before. Scaled by that, the card's part of a Chaser frame. An estimate: another test's ratio, and no such laptop was measured.
+
+| | High | Medium | Low |
+|---|---|---|---|
+| Radeon 890M, 780M | 11–17 ms: about 60 fps | 8–13 | 6–11 |
+| Iris Xe | 29–38 ms: 26–35 fps | 20–29 ms: 35–49 fps | 17–24 ms: 41–59 fps |
+
+**Quality is only half of it.** In the frame test after B2 a quarter of the frames keep the main thread busy for 11 ms or more: those that take in a new state of the sim. On a processor half as fast they take over 22 ms and are late at any level:
+69–80% of frames would be on time at 1×, however fast the card is. And the physics would run in slow motion there, at about 0.55× (slice A). Both are slice C's and D's work, not the picture's.
+
+**Proposed:** Auto may step down with a mouse too, when the graphics card is what is too slow and never for a slow processor (a lower level would cost looks and gain nothing). A level picked in the menu stays. On the M5 in
+a window nothing changes; full screen close to the tornado it would go to Medium.
+
+- **Found on the way, not part of this step:** white beads along the edges of trees seen through the dust while the camera moves, at every level (BL-117).
+
+Sources: Notebookcheck, [Apple M5 GPU](https://www.notebookcheck.net/Apple-M5-GPU-Benchmarks-and-Specs.1139076.0.html) and
+[Radeon 890M analysis](https://www.notebookcheck.net/AMD-Zen-5-Strix-Point-iGPU-analysis-Radeon-890M-versus-Intel-Arc-Graphics-Apple-M3-and-Qualcomm-Adreno-X1-85.868475.0.html), read 2026-12-24.
