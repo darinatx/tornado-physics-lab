@@ -20,6 +20,7 @@ import { createClearWay } from "./clearWay";
 import { createPoleView, createTreeView, createVehicleView } from "./bodyView";
 import { createPieceView } from "./pieceView";
 import { createSmoothScreen } from "./smoothScreen";
+import { rowSender } from "./uploads";
 import { installGpuTally } from "./gpuTally";
 import type { QualitySettings } from "./quality";
 import type { Building } from "../core/damage/types";
@@ -223,6 +224,7 @@ export function createRenderer(
       dust.points.geometry.attributes.position!.needsUpdate = true;
       leaves.points.geometry.attributes.position!.needsUpdate = true;
       leaves.points.geometry.attributes.color!.needsUpdate = true;
+      env.ground.restored();
       for (const cb of restoredCbs) cb();
     },
   });
@@ -235,7 +237,7 @@ export function createRenderer(
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(50, host.clientWidth / host.clientHeight, 1, 30000);
-  const env = createEnvironment(scene);
+  const env = createEnvironment(scene, rowSender(renderer));
   const baseSky = (scene.background as THREE.Color).clone();
 
   // Wind arrows.

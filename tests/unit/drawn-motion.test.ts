@@ -1,7 +1,7 @@
 /** Bodies drawn between the sim's states (Spec 06 v1.45, REND-40). */
 import * as THREE from "three";
-import { describe, expect, test } from "vitest";
-import { DISPLAY } from "../../src/config/render";
+import { describe, expect, test, vi } from "vitest";
+import { DISPLAY, TRACK_DRAW } from "../../src/config/render";
 import { createRng } from "../../src/core/math/rng";
 import type { Building } from "../../src/core/damage/types";
 import type { Piece } from "../../src/core/debris/piece";
@@ -15,8 +15,11 @@ import { createDisplaySmoother } from "../../src/render/displaySmoother";
 import { createPieceView } from "../../src/render/pieceView";
 import { createPoleLayer } from "../../src/render/poles";
 import { createTreeLayer } from "../../src/render/trees";
+import { peakTexels, TrackLayer, trackTexels } from "../../src/render/groundTrackLayer";
+import type { GroundTrack, TrackTile } from "../../src/sim/groundTrack";
 import { createSmoothScreen } from "../../src/render/smoothScreen";
 import { TracerField } from "../../src/render/tracers";
+import { rowSender } from "../../src/render/uploads";
 import { createVehicleLayer } from "../../src/render/vehicles";
 import { createSim } from "../../src/sim/loop";
 import { PassThroughMonitor } from "../../src/sim/passThrough";
@@ -607,5 +610,161 @@ describe("Spec 06 v1.46 — nothing done for what isn't seen", () => {
     expect(gone).toBe(1);
     screen.render(scene, eye);
     expect(calls[4]![1]).not.toBe(target);
+  });
+});
+
+describe("Spec 06 v1.47 — the ground track sent a part at a time", () => {
+  /** A graphics card that holds what it is sent, as three.js sends it: a new texture whole (unless marked as not ready), then rows. */
+  const card = () => {
+    const held = new Map<THREE.DataTexture, { version: number; data: Uint8Array }>();
+    const most = { rows: 0, whole: 0 };
+    const bind = (t: THREE.DataTexture) => {
+      const had = held.get(t);
+      if (had?.version === t.version) return had.data;
+      const data = had?.data ?? new Uint8Array((t.image.data as Uint8Array).length);
+      if (t.source.dataReady) {
+        data.set(t.image.data as Uint8Array);
+        most.whole = Math.max(most.whole, t.image.height);
+      }
+      held.set(t, { version: t.version, data });
+      return data;
+    };
+    const send = (t: THREE.DataTexture, from: number, to: number) => {
+      const row = t.image.data.length / t.image.height;
+      bind(t).set((t.image.data as Uint8Array).subarray(from * row, to * row), from * row);
+      most.rows = Math.max(most.rows, to - from);
+    };
+    return { bind, send, most, lose: () => held.clear() };
+  };
+  const CELLS = 1024;
+  let serial = 0;
+  const tile = (ti: number, tj: number) => {
+    const k = ++serial;
+    return {
+      ti, tj, version: 1, cover: new Uint8Array(CELLS), kv: new Float32Array(CELLS).fill(1), ks: new Float32Array(CELLS).fill(1), state: new Uint8Array(CELLS),
+      peak: new Float32Array(CELLS).fill(20 + (k % 50)), dir: new Uint8Array(CELLS).fill(k % 256), dose: new Float32Array(CELLS).fill(k % 7), mark: new Uint8Array(CELLS).fill((k * 13) % 256),
+    } as unknown as TrackTile;
+  };
+  /** What the ground's shader reads for a tile: its row of the atlas by way of the index (null: nothing there). */
+  const drawn = (l: TrackLayer, c: ReturnType<typeof card>, t: TrackTile) => {
+    const u = l.uniforms;
+    const [size, off] = [u.trackIdx.value.x, u.trackIdx.value.y];
+    const e = c.bind(u.trackIndex.value).subarray(4 * (t.ti + off + (t.tj + off) * size));
+    if (e[2]! < 128) return null;
+    const s = e[0]! + 256 * e[1]!;
+    return { texels: [...c.bind(u.trackAtlas.value).subarray(4 * CELLS * s, 4 * CELLS * (s + 1))], peaks: [...c.bind(u.trackPeak.value).subarray(CELLS * s, CELLS * (s + 1))] };
+  };
+
+  test("REND-43: every changed tile of the ground track is drawn as it is within half a second, a few rows a draw; so after more tiles than there was room for, another town, a lost graphics context and the peak-wind layer switched on", () => {
+    let clock = 1000;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    try {
+      const c = card();
+      const l = new TrackLayer(c.send);
+      l.setPeakWind(true);
+      const list = Array.from({ length: 50 }, (_, k) => tile((k % 10) - 5, Math.floor(k / 10)));
+      const track = { list, version: 1 };
+      const draw = (n: number, tr = track) => {
+        for (let k = 0; k < n; k++) {
+          clock += 1000 / 60;
+          l.sync(tr as unknown as GroundTrack);
+          for (const t of [l.uniforms.trackAtlas.value, l.uniforms.trackPeak.value, l.uniforms.trackIndex.value]) c.bind(t);
+        }
+      };
+      const check = (of: readonly TrackTile[], peaks = true) => {
+        for (const t of of) {
+          const d = drawn(l, c, t);
+          expect(d?.texels).toEqual([...trackTexels(t)]);
+          if (peaks) expect(d!.peaks).toEqual([...peakTexels(t)]);
+        }
+      };
+      draw(1);
+      expect(list.some((t) => drawn(l, c, t) === null), "not all at once").toBe(true);
+      draw(29);
+      check(list);
+      // Some change, and go on changing at every draw.
+      for (let k = 0; k < 60; k++) {
+        for (const t of list.slice(10, 30)) {
+          t.peak.fill(30 + (k % 40));
+          t.version++;
+        }
+        track.version++;
+        draw(1);
+      }
+      draw(30);
+      check(list);
+      // More than there is room for: the old ones stay drawn all the while, and what has changed since is drawn too.
+      const old = list.slice();
+      const before = new Map(old.map((t) => [t, drawn(l, c, t)!.texels]));
+      for (let k = 0; k < 400; k++) list.push(tile((k % 40) - 20, 10 + Math.floor(k / 40)));
+      track.version++;
+      const atlas = l.uniforms.trackAtlas.value;
+      let steps = 0;
+      while (l.uniforms.trackAtlas.value === atlas && steps++ < 60) {
+        draw(1);
+        for (const t of old.slice(0, 5)) expect(drawn(l, c, t)!.texels).toEqual(before.get(t));
+      }
+      draw(30);
+      check(list);
+      expect(c.most.rows, "rows in one go").toBeLessThanOrEqual(2 * TRACK_DRAW.rows);
+      expect(c.most.whole, "but for the first, small one and the index nothing goes whole").toBeLessThanOrEqual(Math.max(64, l.uniforms.trackIndex.value.image.height));
+      // A lost graphics context: what is in use goes again, whole; one on its way starts over.
+      c.lose();
+      l.restored();
+      draw(1);
+      check(list);
+      for (let k = 0; k < 900; k++) list.push(tile((k % 40) - 20, 20 + Math.floor(k / 40)));
+      track.version++;
+      draw(18);
+      c.lose();
+      l.restored();
+      draw(60);
+      check(list);
+      // The peak-wind layer: not sent while it is off, right at once when it is switched on.
+      l.setPeakWind(false);
+      list[3]!.peak.fill(77);
+      list[3]!.version++;
+      track.version++;
+      draw(30);
+      check(list.slice(0, 5), false);
+      expect(drawn(l, c, list[3]!)!.peaks).not.toEqual([...peakTexels(list[3]!)]);
+      l.setPeakWind(true);
+      draw(1);
+      check(list.slice(0, 5));
+      // Another town, in the middle of a round: nothing of the old one is left at once, and the new one's tiles come.
+      for (const t of list) t.version++;
+      track.version++;
+      draw(16);
+      const other = { list: [tile(0, 0), tile(3, 3)], version: 1 };
+      draw(1, other);
+      expect(drawn(l, c, list[7]!)).toBeNull();
+      draw(30, other);
+      check(other.list);
+      expect(drawn(l, c, list[7]!)).toBeNull();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test("REND-43: the rows are sent as they are, and the graphics card is asked nothing on the way (an answer waits for it to catch up)", () => {
+    const calls: unknown[][] = [];
+    const gl = new Proxy({} as Record<string, unknown>, {
+      get: (_, k: string) => (/^[A-Z]/.test(k) ? k : /^(get|is|check)/.test(k) ? () => expect.unreachable(k) : (...a: unknown[]) => void (k === "texSubImage2D" && calls.push(a))),
+    });
+    const made = new Set<THREE.Texture>();
+    const renderer = {
+      getContext: () => gl,
+      initTexture: (t: THREE.Texture) => made.add(t),
+      properties: { get: (t: THREE.Texture) => (made.has(t) ? { __webglTexture: t } : {}) },
+      state: { bindTexture: () => {}, unbindTexture: () => {} },
+    } as unknown as THREE.WebGLRenderer;
+    const send = rowSender(renderer);
+    const [four, one] = [new THREE.DataTexture(new Uint8Array(4 * 8 * 16), 8, 16, THREE.RGBAFormat), new THREE.DataTexture(new Uint8Array(8 * 16), 8, 16, THREE.RedFormat)];
+    send(four, 3, 5);
+    send(one, 3, 5);
+    expect(calls).toEqual([
+      ["TEXTURE_2D", 0, 0, 3, 8, 2, "RGBA", "UNSIGNED_BYTE", four.image.data, 96],
+      ["TEXTURE_2D", 0, 0, 3, 8, 2, "RED", "UNSIGNED_BYTE", one.image.data, 24],
+    ]);
   });
 });

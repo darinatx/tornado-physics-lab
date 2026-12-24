@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.46) — Phases 1–4, 9, 10, 12, 13, 14
+Status: Approved (v1.47) — Phases 1–4, 9, 10, 12, 13, 14
 
 ## Purpose
 
@@ -423,6 +423,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 - **REND-42** *(v1.46)*: Edges are smoothed once. The storm view smooths them where the sim's scene is drawn, four samples a pixel; the page's own buffer, which only
   gets the finished picture, has one sample and no depth. The plain view in the same page (the storm switched off) is drawn into a target of its own with four
   samples a pixel, in the screen's colors, and copied: the same picture as before. The lab, which has no storm, smooths on the screen as before.
+- **REND-43** *(v1.47)*: The ground damage track (Spec 19) is sent a part at a time. Four times a second the tiles that changed are looked up; they go to the graphics card
+  over the next draws, at most 64 tiles (256 kB) in one, never the whole texture. Every changed tile is drawn as it is within half a second. A larger texture for more tiles is filled the
+  same way while the old one stays drawn. It holds for another town, a lost graphics context and the peak-wind layer switched on.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -662,8 +665,14 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    a frame. A browser can't change that while the page is open, so the plain view brings its own target. It is marked as a screen for three.js (r170: `isXRRenderTarget`), which then
    applies the brightness and color curve as on the page, before the samples are merged. Cost: none in the storm view; in the plain view one copy a frame (under 0.1 ms).
 
+24. **The ground track in rows (v1.47):** the texture has a row a tile and went to the graphics card whole, 4–8 MB up to four times a second, because three.js r170 has no partial
+   update of a texture. The browser makes the page wait until the card has caught up when that much is sent at once: 20–40 ms, in the frame test the cause of nearly every frame over 25 ms, in all
+   three views. three.js can copy a region from one texture to another, and takes the page's own data as the source, which is a partial update. Cost: 0.01 ms a tile, so at most
+   0.6 ms a draw; before, the same work four times a second in one draw each.
+
 ## Changelog
 
+- v1.47 (2026-12-24, Phase 14 slice B1): the ground track is sent a part at a time (REND-43, decision 24). Approved.
 - v1.46 (2026-12-24, Phase 14 slice B1): the plain view's dust and funnel rest while the storm view hides them (REND-41, decision 22); edges are smoothed once (REND-42,
   decision 23). Approved.
 - v1.45 (2026-12-24, Phase 14 slice B1): flying debris and moving vehicles, trees and poles are drawn between the sim's states, never through a wall or slab

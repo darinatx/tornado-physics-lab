@@ -2,7 +2,8 @@
  * Only what changed goes to the graphics card (Spec 06 v1.43, REND-38). A layer writes its instances into its buffers and
  * adds the slots it wrote here; `mark` then has three.js send those runs of slots instead of the whole buffers.
  */
-import type { BufferAttribute } from "three";
+import { RedFormat } from "three";
+import type { BufferAttribute, DataTexture, WebGLRenderer } from "three";
 
 /** Runs of changed slots with at most this many unchanged ones between them are sent as one: a call costs more than 4 kB of matrices. */
 const GAP = 64;
@@ -49,4 +50,29 @@ export class ChangedSlots {
     }
     for (const b of buffers) if (b) for (let i = 0; i <= k; i++) markSlots(b, runs[i]![0], runs[i]![1] - runs[i]![0]);
   }
+}
+
+/** Puts rows `from` to `to` (exclusive) of a texture's data on the graphics card. */
+export type SendRows = (tex: DataTexture, from: number, to: number) => void;
+
+/**
+ * Rows of a texture of bytes (RGBA or one a texel), without the rest (REND-43). three.js r170 sends a texture whole; its `copyTextureToTexture`
+ * could send a part, but asks for five settings first, and each answer waits until the graphics card has caught up.
+ */
+export function rowSender(renderer: WebGLRenderer): SendRows {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  return (tex, from, to) => {
+    // (Makes it if it is new, or sends it whole if it is marked so.)
+    renderer.initTexture(tex);
+    const { __webglTexture } = renderer.properties.get(tex) as { __webglTexture?: WebGLTexture };
+    if (!__webglTexture) return;
+    const { data, width } = tex.image as { data: Uint8Array; width: number };
+    const one = tex.format === RedFormat;
+    renderer.state.bindTexture(gl.TEXTURE_2D, __webglTexture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, from, width, to - from, one ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, data, from * width * (one ? 1 : 4));
+    renderer.state.unbindTexture();
+  };
 }

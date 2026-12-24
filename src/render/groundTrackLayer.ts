@@ -5,10 +5,11 @@
  * the track only.
  */
 import * as THREE from "three";
-import { RENDER } from "../config/render";
+import { RENDER, TRACK_DRAW } from "../config/render";
 import type { GroundTrack, TrackTile } from "../sim/groundTrack";
 import { TRACK_TILE_M } from "../sim/groundTrack";
 import { TRACK } from "../config/terrain";
+import type { SendRows } from "./uploads";
 
 /** How the track is drawn (Spec 19): flattened vegetation lightens and streaks, soil shows
  *  through as the scour dose builds, debris marks darken. All continuous, per cell. */
@@ -116,6 +117,13 @@ export function peakWindAlpha(v: number): number {
 
 const ROW = 1024;
 
+function rowTexture(data: Uint8Array, w: number, h: number, format: THREE.PixelFormat): THREE.DataTexture {
+  const t = new THREE.DataTexture(data, w, h, format);
+  t.magFilter = t.minFilter = THREE.NearestFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
 export class TrackLayer {
   readonly uniforms = {
     trackAtlas: { value: null as unknown as THREE.DataTexture },
@@ -126,10 +134,10 @@ export class TrackLayer {
     trackPeakOn: { value: 0 },
   };
   private rows = 0;
-  private atlasData = new Uint8Array(0);
   private atlas: THREE.DataTexture;
-  private peakData = new Uint8Array(0);
-  private peak: THREE.DataTexture | null = null;
+  private peak: THREE.DataTexture;
+  /** A larger atlas on its way to the graphics card, `sent` of its rows there; the old one is drawn until all are. */
+  private growing: { atlas: THREE.DataTexture; peak: THREE.DataTexture; rows: number; sent: number; keep: number } | null = null;
   private readonly idxSize: number;
   private readonly idxOff: number;
   private readonly idxData: Uint8Array;
@@ -138,101 +146,135 @@ export class TrackLayer {
   private readonly slot = new Map<TrackTile, number>();
   private readonly seen = new Map<TrackTile, number>();
   private seenVersion = -1;
-  private lastSync = -Infinity;
+  private lastRound = -Infinity;
+  /** This round's changed tiles, by row; the first `done` are drawn. */
+  private round: TrackTile[] = [];
+  private done = 0;
+  private readonly texels = new Uint8Array(ROW * 4);
+  private readonly peaks = new Uint8Array(ROW);
 
-  constructor() {
+  /** `send` puts some rows of a texture on the graphics card. Without it a texture goes whole. */
+  constructor(private readonly send: SendRows = (t) => void (t.needsUpdate = true)) {
     this.idxSize = Math.ceil(RENDER.groundSize / TRACK_TILE_M) + 2;
     this.idxOff = Math.floor(this.idxSize / 2);
     this.idxData = new Uint8Array(this.idxSize * this.idxSize * 4);
-    this.index = new THREE.DataTexture(this.idxData, this.idxSize, this.idxSize, THREE.RGBAFormat);
-    this.index.magFilter = this.index.minFilter = THREE.NearestFilter;
-    this.index.needsUpdate = true;
-    this.atlas = this.makeAtlas(64);
+    this.index = rowTexture(this.idxData, this.idxSize, this.idxSize, THREE.RGBAFormat);
     this.uniforms.trackIndex.value = this.index;
     this.uniforms.trackIdx.value.set(this.idxSize, this.idxOff, TRACK_TILE_M);
+    const rows = 64;
+    this.atlas = rowTexture(new Uint8Array(ROW * rows * 4), ROW, rows, THREE.RGBAFormat);
+    this.peak = rowTexture(new Uint8Array(ROW * rows), ROW, rows, THREE.RedFormat);
+    this.use(rows);
   }
 
-  private makeAtlas(rows: number): THREE.DataTexture {
-    const data = new Uint8Array(ROW * rows * 4);
-    data.set(this.atlasData.subarray(0, Math.min(this.atlasData.length, data.length)));
-    this.atlasData = data;
+  private use(rows: number): void {
     this.rows = rows;
-    const t = new THREE.DataTexture(data, ROW, rows, THREE.RGBAFormat);
-    t.magFilter = t.minFilter = THREE.NearestFilter;
-    t.needsUpdate = true;
-    this.atlas?.dispose();
-    this.atlas = t;
-    this.uniforms.trackAtlas.value = t;
+    this.uniforms.trackAtlas.value = this.atlas;
+    this.uniforms.trackPeak.value = this.peak;
     this.uniforms.trackRows.value = rows;
-    // The peak-wind layer's bytes, in the same rows.
-    const pd = new Uint8Array(ROW * rows);
-    pd.set(this.peakData.subarray(0, Math.min(this.peakData.length, pd.length)));
-    this.peakData = pd;
-    const p = new THREE.DataTexture(pd, ROW, rows, THREE.RedFormat);
-    p.magFilter = p.minFilter = THREE.NearestFilter;
-    p.needsUpdate = true;
-    this.peak?.dispose();
-    this.peak = p;
-    this.uniforms.trackPeak.value = p;
-    return t;
   }
 
-  /** Show the peak-wind layer (Spec 19 v1.3); its bytes upload only while it is on. */
+  /** Room for `slots` tiles and some more: the same rows in larger textures, which start empty on the graphics card. */
+  private grow(slots: number): void {
+    let rows = this.rows;
+    while (rows < slots) rows *= 2;
+    const larger = (t: THREE.DataTexture, bytes: number, format: THREE.PixelFormat) => {
+      const data = new Uint8Array(ROW * rows * bytes);
+      data.set(t.image.data as Uint8Array);
+      const o = rowTexture(data, ROW, rows, format);
+      o.source.dataReady = false;
+      return o;
+    };
+    this.growing = { atlas: larger(this.atlas, 4, THREE.RGBAFormat), peak: larger(this.peak, 1, THREE.RedFormat), rows, sent: 0, keep: this.rows };
+  }
+
+  /** Some more rows of the larger atlas; the last ones put it in use. */
+  private fill(g: NonNullable<TrackLayer["growing"]>): void {
+    const to = Math.min(g.keep, g.sent + TRACK_DRAW.rows * 2);
+    this.send(g.atlas, g.sent, to);
+    this.send(g.peak, g.sent, to);
+    g.sent = to;
+    if (to < g.keep) return;
+    // (From here on it can go whole: after a lost graphics context.)
+    g.atlas.source.dataReady = g.peak.source.dataReady = true;
+    this.atlas.dispose();
+    this.peak.dispose();
+    [this.atlas, this.peak, this.growing] = [g.atlas, g.peak, null];
+    this.use(g.rows);
+  }
+
+  /** After a lost graphics context: three.js sends the textures in use again, whole; one still on its way starts over. */
+  restored(): void {
+    if (this.growing) this.growing.sent = 0;
+  }
+
+  /** Show the peak-wind layer (Spec 19 v1.3); its bytes are sent only while it is on. */
   setPeakWind(on: boolean): void {
     const v = on ? 1 : 0;
     if (v === this.uniforms.trackPeakOn.value) return;
     this.uniforms.trackPeakOn.value = v;
-    if (on && this.peak) this.peak.needsUpdate = true;
+    if (on) this.peak.needsUpdate = true;
   }
 
-  /** Bring the textures up to date with the track (cheap when nothing changed). */
+  /** Called at every draw: bring the textures nearer to the track, a part of the changed tiles at a time (Spec 06, REND-43). */
   sync(track: GroundTrack | null): void {
     if (track !== this.track) {
       this.track = track;
       this.slot.clear();
       this.seen.clear();
+      this.round = [];
+      this.done = 0;
       this.seenVersion = -1;
+      this.lastRound = -Infinity;
       this.idxData.fill(0);
       this.index.needsUpdate = true;
     }
-    if (!track || track.version === this.seenVersion) return;
-    // The whole atlas uploads on a change (no partial uploads in three 0.170): at most 4 times a second.
-    const now = performance.now();
-    if (now - this.lastSync < 250 && this.seenVersion >= 0) return;
-    this.lastSync = now;
-    this.seenVersion = track.version;
-    let dirty = false;
-    const buf = new Uint8Array(ROW * 4);
-    const pbuf = new Uint8Array(ROW);
-    for (const t of track.list) {
-      if (this.seen.get(t) === t.version) continue;
+    if (this.growing) return this.fill(this.growing);
+    if (!track) return;
+    if (this.done >= this.round.length) {
+      const now = performance.now();
+      if (track.version === this.seenVersion || now - this.lastRound < TRACK_DRAW.everyMs) return;
+      this.lastRound = now;
+      this.seenVersion = track.version;
+      this.round = track.list.filter((t) => this.seen.get(t) !== t.version);
+      this.done = 0;
+      for (const t of this.round) if (!this.slot.has(t)) this.slot.set(t, this.slot.size);
+      // (New tiles have the last rows, so neighbors in the list are neighbors in the atlas.)
+      this.round.sort((a, b) => this.slot.get(a)! - this.slot.get(b)!);
+      if (this.slot.size > this.rows) return this.grow(this.slot.size);
+    }
+    const to = Math.min(this.round.length, this.done + Math.min(TRACK_DRAW.rows, Math.ceil(this.round.length / TRACK_DRAW.over)));
+    const [atlas, peak] = [this.atlas.image.data as Uint8Array, this.peak.image.data as Uint8Array];
+    let [from, last] = [-1, -1];
+    const put = () => {
+      if (from < 0) return;
+      this.send(this.atlas, from, last + 1);
+      if (this.uniforms.trackPeakOn.value) this.send(this.peak, from, last + 1);
+    };
+    for (; this.done < to; this.done++) {
+      const t = this.round[this.done]!;
+      const s = this.slot.get(t)!;
+      if (!this.seen.has(t)) this.place(t, s);
       this.seen.set(t, t.version);
-      let s = this.slot.get(t);
-      if (s === undefined) {
-        s = this.slot.size;
-        this.slot.set(t, s);
-        if (s >= this.rows) {
-          this.makeAtlas(this.rows * 2);
-        }
-        const ix = t.ti + this.idxOff;
-        const iz = t.tj + this.idxOff;
-        if (ix >= 0 && iz >= 0 && ix < this.idxSize && iz < this.idxSize) {
-          const o = (ix + iz * this.idxSize) * 4;
-          this.idxData[o] = s & 255;
-          this.idxData[o + 1] = (s >> 8) & 255;
-          this.idxData[o + 2] = 255;
-          this.idxData[o + 3] = 255;
-          this.index.needsUpdate = true;
-        }
-      }
-      this.atlasData.set(trackTexels(t, buf), s * ROW * 4);
-      this.peakData.set(peakTexels(t, pbuf), s * ROW);
-      dirty = true;
+      atlas.set(trackTexels(t, this.texels), s * ROW * 4);
+      peak.set(peakTexels(t, this.peaks), s * ROW);
+      // (A few rows between two that changed go along: cheaper than another call.)
+      if (from >= 0 && s - last > 8) {
+        put();
+        from = s;
+      } else if (from < 0) from = s;
+      last = s;
     }
-    if (dirty) {
-      this.atlas.needsUpdate = true;
-      if (this.uniforms.trackPeakOn.value && this.peak) this.peak.needsUpdate = true;
-    }
+    put();
+  }
+
+  /** Tell the ground's shader where in the atlas a tile is. */
+  private place(t: TrackTile, s: number): void {
+    const ix = t.ti + this.idxOff;
+    const iz = t.tj + this.idxOff;
+    if (ix < 0 || iz < 0 || ix >= this.idxSize || iz >= this.idxSize) return;
+    this.idxData.set([s & 255, (s >> 8) & 255, 255, 255], (ix + iz * this.idxSize) * 4);
+    this.index.needsUpdate = true;
   }
 
   /** GLSL for the ground material: tints diffuseColor by the track at world (x, z). */

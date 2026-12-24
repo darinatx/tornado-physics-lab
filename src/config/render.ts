@@ -86,6 +86,16 @@ export const CAMERA = {
   followTurnTime: 0.6,
 } as const;
 
+/** How the ground track's changed tiles go to the graphics card (Spec 06 v1.47, REND-43). */
+export const TRACK_DRAW = {
+  /** Looked for this often (ms). */
+  everyMs: 250,
+  /** At most this many in one draw: 256 kB, and 0.6 ms of work on the M5. */
+  rows: 64,
+  /** Spread over this many draws, if that is enough: 0.2 s at 60 a second. */
+  over: 12,
+} as const;
+
 /** Bodies drawn between the sim's states (Spec 06 v1.45, REND-40). */
 export const DISPLAY = {
   /** States kept to draw between: at 22 a second and the longest lag (0.2 s) about 5 are needed, at one a draw of a 120 Hz screen 24. */
