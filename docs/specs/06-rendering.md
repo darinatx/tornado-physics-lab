@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.47) — Phases 1–4, 9, 10, 12, 13, 14
+Status: Approved (v1.48) — Phases 1–4, 9, 10, 12, 13, 14
 
 ## Purpose
 
@@ -218,6 +218,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 | maxArrowWidth | m | 7 | |
 | arrowRange | m | 1000 | arrows drawn within this half-width of the tornado |
 | camera maxDistance | m | 120000 | v1.20: far enough to watch the whole parent storm grow (was 15000, the town) |
+| FAR_SHAPES size / pixels | m / px | 1.2 / 0.5 | v1.48: houses and trees in simpler shapes from where this size covers less than that (REND-45) |
+| FAR_SHAPES margin / again | – | 0.05 / 0.01 | v1.48: shares of that limit: in full again only this much nearer; looked at again when the camera has moved this much |
+| FAR_SHAPES houses / trees | per draw | 150 / 2000 | v1.48: changed over at most, after a jump to another view |
 
 ## Acceptance criteria
 
@@ -426,6 +429,13 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 - **REND-43** *(v1.47)*: The ground damage track (Spec 19) is sent a part at a time. Four times a second the tiles that changed are looked up; they go to the graphics card
   over the next draws, at most 64 tiles (256 kB) in one, never the whole texture. Every changed tile is drawn as it is within half a second. A larger texture for more tiles is filled the
   same way while the old one stays drawn. It holds for another town, a lost graphics context and the peak-wind layer switched on.
+- **REND-44** *(v1.48)*: A house's wall panels, roof sections and sills that lie flat side by side in one color are drawn as one box: the same solid in the same colors.
+  Only what a house shows takes a place in its buffers (at most 15% more in an intact town), and a house that breaks into more parts finds room for them.
+- **REND-45** *(v1.48)*: Houses and trees are drawn in simpler shapes from where a house window (1.2 m) covers less than half a pixel: 2.8 km in a picture 1080 pixels tall, farther
+  in a taller one. A far house is drawn without its panes, doors, rafters, sills and bolts; if all its walls and roof stand, also without its inside, and with its walls as one block.
+  **Every wall and piece of roof that is gone is gone from afar too**, in the same colors as near. A far tree has its crown in one piece, thinned by its damage as near, and all its limbs
+  once it is damaged. They change over only when the camera is clearly past the limit (5% of it on the way back), the nearest first and at most 150 houses and 2,000 trees a draw.
+  It holds for a jump to another view, a house hit or a tree blown over while far, damage colors, the detail zone, another town and a lost graphics context.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -471,6 +481,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   tracers in an EF4's debris cloud, where neighbouring puffs meet). Dots are squares facing the
   camera (tufts round when large), each lit on one seeded face, without shadows. Paper and
   insulation at rest are still one sheet or tuft per tracer.
+- *(v1.48)* Far houses and trees (REND-45): what is left out covers less than half a pixel, or can't be seen from outside. The crown in one piece covers what the clumps do
+  to 4%, but its faces lie differently to the light, so single pixels of a crown are lighter or darker by a few percent.
 - No buildings in Phase 1.
 - Visual checks (does it look right, frame rate) are demo checklist items, not unit tests.
 - Quality tiers (pixel ratio, cloud resolution and steps, bake rates, particle caps, shadows)
@@ -672,8 +684,20 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    the graphics card for five settings each time; every answer waits for the card too, and the Chaser view fell from 94% of frames on time to 38. So nothing in a draw may ask the card
    anything. Cost: 0.01 ms a tile, at most 0.6 ms a draw; before, the same work four times a second in one draw each.
 
+25. **Fewer shapes for the same houses (v1.48):** the town's 3,510 houses were 3.4 million triangles a frame: a slot for every part a house can ever show, 80 a house, of which half
+   were empty, and four walls drawn as 14 panels. Joined, and with only the slots in use, they are 1.0 million, in two draw calls instead of eleven. In the Chaser view 1.1 ms less
+   for the graphics card, and nothing to see: surfaces that lie centimetres apart (a pane on its wall) are told apart from km away by rounding only, and there the rounding falls differently.
+   Cost: joining takes 3 µs a house, when it changes; 8 MB less in buffers.
+26. **Simpler shapes from afar (v1.48; the user judged old and new side by side and kept it, 2026-12-24):** in the Chaser view the town is 4–10 km away and a pixel covers 3–9 m, so its houses' windows and its trees' clumps
+   can't be seen. Houses 0.23 instead of 1.0 million triangles, trees 0.39 instead of 0.86 million. The limit goes by the pixels, so a larger screen keeps the full shapes farther out. Damage isn't simplified:
+   a far house with a wall or a piece of roof gone is drawn from the parts that stand. Considered and not taken: flat pictures of houses and trees (they turn with the camera, and a damaged house would
+   need its own); leaving far trees' trunks or bare limbs out (stripped trees would vanish). Gain in the Chaser view: 2.3 ms more
+   for the graphics card (25.6 ms a frame before both changes, 22.3 after), 75 instead of 63 frames a second, frames over 20 ms from 4–5% to 0.7%. Cost: nothing while the camera rests; after a jump to another
+   view 5 ms in the first draw and 2 ms in each of the next 23; 3 MB in buffers.
+
 ## Changelog
 
+- v1.48 (2026-12-24, Phase 14 slice B2): houses in fewer boxes (REND-44, decision 25); simpler shapes for houses and trees from afar (REND-45, decision 26). Approved.
 - v1.47 (2026-12-24, Phase 14 slice B1): the ground track is sent a part at a time (REND-43, decision 24). Approved.
 - v1.46 (2026-12-24, Phase 14 slice B1): the plain view's dust and funnel rest while the storm view hides them (REND-41, decision 22); edges are smoothed once (REND-42,
   decision 23). Approved.

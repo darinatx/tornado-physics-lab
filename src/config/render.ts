@@ -236,6 +236,21 @@ export const TREE_SHAPES = [
   { trunkSides: 6, crownDetail: 1, pineSides: 7, plateSides: 8 },
 ] as const;
 
+/** Simpler shapes for houses and trees far from the camera (Spec 06 v1.48, REND-45): drawing choices, no source. */
+export const FAR_SHAPES = {
+  /** A house window (m; LAYOUT.paneSize): the largest thing left out, and about what a tree's one-piece crown is off by. */
+  size: 1.2,
+  /** Simple once that is smaller than this (pixels across): 2.8 km away in a picture 1080 pixels tall. */
+  pixels: 0.5,
+  /** In full again only when nearer than the limit by this share of it. */
+  margin: 0.05,
+  /** Looked at again when the camera has moved by this share of the limit. */
+  again: 0.01,
+  /** Houses and trees changed over in one draw at most: 2 ms of a frame, after a jump to another view. */
+  houses: 150,
+  trees: 2000,
+} as const;
+
 /** The governor and frame test (Spec 21). */
 export const QUALITY = {
   /** Target frame rate (fps): a fine pointer (Spec 00), and touch devices (Spec 21 decision 2). */

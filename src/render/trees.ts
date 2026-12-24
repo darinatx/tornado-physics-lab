@@ -12,10 +12,12 @@ import type { TreeSpec } from "../core/trees/tree";
 import { pressureZ } from "../core/trees/load";
 import { upright } from "../core/trees/debris";
 import type { TreeStand } from "../sim/trees";
-import { TREE_SHAPES } from "../config/render";
+import { FAR_SHAPES, TREE_SHAPES } from "../config/render";
 import { TREES } from "../config/trees";
 import { crownArea } from "../core/trees/tree";
 import type { BodyView } from "./bodyView";
+import { FarList } from "./farShapes";
+import type { Eye } from "./farShapes";
 import { ChangedSlots } from "./uploads";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
@@ -67,8 +69,8 @@ export interface TreeLayer {
   /** The part meshes (tests). */
   readonly meshes: Readonly<Record<MeshKey, THREE.InstancedMesh>> | null;
   /** Redraw the trees whose state changed (all after a new stand or a color change); `time` is
-   *  the sim time, for the ones still falling. */
-  sync(stand: TreeStand | null, time: number, damageColors: boolean, bodies?: BodyView<TreeStand> | null): void;
+   *  the sim time, for the ones still falling; `eye`: those far from it in simpler shapes. */
+  sync(stand: TreeStand | null, time: number, damageColors: boolean, bodies?: BodyView<TreeStand> | null, eye?: Eye | null): void;
   /** Leaves stripped since the last call (TREE-17): where and how much, for the leaf layer. */
   takeLeafLoss(): LeafLoss[];
 }
@@ -85,10 +87,13 @@ export interface LeafLoss {
   pine: boolean;
 }
 
-export type MeshKey = "trunk" | "top" | "hardwood" | "pine" | "plate" | "hlimbs" | "plimbs";
-const KEYS: readonly MeshKey[] = ["trunk", "top", "hardwood", "pine", "plate", "hlimbs", "plimbs"];
+export type MeshKey = "trunk" | "top" | "hardwood" | "pine" | "plate" | "hlimbs" | "plimbs" | "farTrunk" | "farHardwood" | "farPine";
+const KEYS: readonly MeshKey[] = ["trunk", "top", "hardwood", "pine", "plate", "hlimbs", "plimbs", "farTrunk", "farHardwood", "farPine"];
 /** The meshes whose shapes read a tree's damage (aDmg) per part (aPart). */
-const DAMAGED: readonly MeshKey[] = ["hardwood", "pine", "hlimbs", "plimbs"];
+const DAMAGED: readonly MeshKey[] = ["hardwood", "pine", "hlimbs", "plimbs", "farHardwood", "farPine"];
+/** The parts with a simpler shape for far trees (REND-45): a tree is in the one mesh or the other. */
+const FAR = { trunk: "farTrunk", hardwood: "farHardwood", pine: "farPine" } as const;
+type Swapped = keyof typeof FAR;
 
 /** Clumps of a unit crown (one unit wide and tall, centred): centre and size. A hardwood's four
  *  (one on top, three around), a pine's three tiers (radius, height). */
@@ -154,7 +159,7 @@ function limbShapes(): { hard: THREE.BufferGeometry; pine: THREE.BufferGeometry 
  *  to 0.8 H, inside the crown), with its top cap and no bottom (in the ground; a thrown top keeps
  *  both); crowns are clumps (hardwood) and tiers (pine) one unit tall, centred, or at the lowest
  *  level one blob each (v1.8). */
-function shapes(level: number): Record<MeshKey, THREE.BufferGeometry> {
+function nearShapes(level: number): Record<Exclude<MeshKey, (typeof FAR)[Swapped]>, THREE.BufferGeometry> {
   const lv = Math.max(0, Math.min(TREE_SHAPES.length - 1, level));
   const d = TREE_SHAPES[lv]!;
   const top = new THREE.CylinderGeometry(0.1, 0.5, 1, d.trunkSides, 1).translate(0, 0.5, 0);
@@ -171,6 +176,12 @@ function shapes(level: number): Record<MeshKey, THREE.BufferGeometry> {
     : tagged(new THREE.ConeGeometry(0.5, 1, d.pineSides), [0, 0, 0], -1);
   const limbs = limbShapes();
   return { trunk, top, hardwood, pine, plate: new THREE.CylinderGeometry(0.5, 0.42, 1, d.plateSides), hlimbs: limbs.hard, plimbs: limbs.pine };
+}
+
+/** The far trees' shapes are the lowest level's at every level: a crown in one piece covers what the clumps do, to 4% of its outline. */
+function shapes(level: number): Record<MeshKey, THREE.BufferGeometry> {
+  const far = nearShapes(0);
+  return { ...nearShapes(level), farTrunk: far.trunk, farHardwood: far.hardwood, farPine: far.pine };
 }
 
 /** A part's scale from the tree's damage, in the vertex shader (decision 26). aDmg: x the crown
@@ -205,6 +216,9 @@ export function createTreeLayer(): TreeLayer {
   const per = <T,>(f: () => T) => Object.fromEntries(KEYS.map((k) => [k, f()])) as Record<MeshKey, T>;
   const slot: Record<MeshKey, Int32Array> = per(() => new Int32Array(0));
   const used: Record<MeshKey, number> = per(() => 0);
+  /** Which tree each slot of the parts with two shapes draws. */
+  const owner: Record<MeshKey, Int32Array> = per(() => new Int32Array(0));
+  let distance = new FarList(0, () => ({ x: 0, z: 0 }));
   // The slots written since the last upload, per mesh (REND-38).
   const dirty: Record<MeshKey, ChangedSlots> = per(() => new ChangedSlots());
   // Each tree's damage for its crown and limbs (aDmg), per damaged mesh's slots.
@@ -240,19 +254,27 @@ export function createTreeLayer(): TreeLayer {
     meshes = null;
   }
 
-  function build(stand: TreeStand): void {
+  function build(stand: TreeStand, eye: Eye | null): void {
     clear();
     const n = stand.specs.length;
     leafDrawn = new Float32Array(n).fill(1);
     losses = [];
     for (const k of KEYS) {
       slot[k] = new Int32Array(n).fill(-1);
+      owner[k] = new Int32Array(n);
       used[k] = 0;
     }
+    distance = new FarList(n, (i) => stand.specs[i]!);
+    distance.crossed(eye);
+    let pines = 0;
     for (let i = 0; i < n; i++) {
-      slot.trunk[i] = used.trunk++;
       const kind = stand.specs[i]!.kind === "pine" ? "pine" : "hardwood";
-      slot[kind][i] = used[kind]++;
+      if (kind === "pine") pines++;
+      for (const k of ["trunk", kind] as const) {
+        const to = shapeOf(k, i);
+        owner[to][used[to]] = i;
+        slot[to][i] = used[to]++;
+      }
     }
     const mk = (k: MeshKey, c: number, cap: number) => {
       const damaged = DAMAGED.includes(k);
@@ -276,8 +298,11 @@ export function createTreeLayer(): TreeLayer {
       group.add(mesh);
       return mesh;
     };
-    const pines = used.pine;
-    meshes = { trunk: mk("trunk", BARK, n), top: mk("top", BARK, n), hardwood: mk("hardwood", LEAF.hardwood, used.hardwood), pine: mk("pine", LEAF.pine, pines), plate: mk("plate", 0x6b5640, n), hlimbs: mk("hlimbs", BARK, n - pines), plimbs: mk("plimbs", BARK, pines) };
+    meshes = {
+      trunk: mk("trunk", BARK, n), top: mk("top", BARK, n), hardwood: mk("hardwood", LEAF.hardwood, n - pines), pine: mk("pine", LEAF.pine, pines), plate: mk("plate", 0x6b5640, n),
+      hlimbs: mk("hlimbs", BARK, n - pines), plimbs: mk("plimbs", BARK, pines),
+      farTrunk: mk("farTrunk", BARK, n), farHardwood: mk("farHardwood", LEAF.hardwood, n - pines), farPine: mk("farPine", LEAF.pine, pines),
+    };
     falling.clear();
   }
 
@@ -290,6 +315,42 @@ export function createTreeLayer(): TreeLayer {
     }
     dirty[k].add(s);
     return s;
+  }
+
+  /** The mesh that draws part k of tree i. */
+  function shapeOf(k: MeshKey, i: number): MeshKey {
+    return distance.far[i] ? (FAR[k as Swapped] ?? k) : k;
+  }
+
+  /** Slot s of mesh k as slot `at` of mesh `to`. */
+  function copy(k: MeshKey, s: number, to: MeshKey, at: number): void {
+    const [a, b] = [meshes![k], meshes![to]];
+    (b.instanceMatrix.array as Float32Array).set(a.instanceMatrix.array.subarray(16 * s, 16 * s + 16), 16 * at);
+    (b.instanceColor!.array as Float32Array).set(a.instanceColor!.array.subarray(3 * s, 3 * s + 3), 3 * at);
+    if (dmg[k]) (dmg[to]!.array as Float32Array).set(dmg[k].array.subarray(3 * s, 3 * s + 3), 3 * at);
+    dirty[to].add(at);
+  }
+
+  /** Tree i, just become near or far, from the one mesh to the other; the last one left behind takes its slot. */
+  function cross(i: number, kind: "pine" | "hardwood"): void {
+    for (const k of ["trunk", kind] as const) {
+      const [from, to] = distance.far[i] ? [k, FAR[k]] : [FAR[k], k];
+      const s = slot[from][i]!;
+      const at = used[to]++;
+      copy(from, s, to, at);
+      slot[to][i] = at;
+      owner[to][at] = i;
+      const last = --used[from];
+      if (s !== last) {
+        copy(from, last, from, s);
+        const j = owner[from][last]!;
+        slot[from][j] = s;
+        owner[from][s] = j;
+      }
+      slot[from][i] = -1;
+      meshes![from].count = used[from];
+      meshes![to].count = used[to];
+    }
   }
 
   /** Rotation that tips +Y by `angle` toward direction `dir` (rad, from +X toward +Z). */
@@ -358,7 +419,7 @@ export function createTreeLayer(): TreeLayer {
     const s = stand.states[i]!;
     // (On its way between two states, REND-40.)
     const body = s.body && (bodies?.at(i) ?? s.body);
-    const crown: MeshKey = t.kind === "pine" ? "pine" : "hardwood";
+    const crown = shapeOf(t.kind === "pine" ? "pine" : "hardwood", i);
     const limbs: MeshKey = t.kind === "pine" ? "plimbs" : "hlimbs";
     const H = t.height;
     const cl = crownLength(t);
@@ -376,14 +437,14 @@ export function createTreeLayer(): TreeLayer {
     if (s.mode === "standing") {
       pivot.set(t.x, 0, t.z);
       tip(rot, Math.atan2(s.lean, pressureZ(t)), s.leanDir);
-      place("trunk", i, pivot, rot, off.set(0, 0, 0), size.set(t.dbh, 0.8 * H, t.dbh));
+      place(shapeOf("trunk", i), i, pivot, rot, off.set(0, 0, 0), size.set(t.dbh, 0.8 * H, t.dbh));
       placeCrown(crown, limbs, i, pivot, rot, off.set(0, cb + cl / 2, 0), size.set(cw, cl, cw), d);
     } else if (s.mode === "uprooted" && body) {
       // A rigid body in the heavy-debris world (Spec 15 v1.2): drawn at its pose.
       bodyRot(rot, body, s.fallDir);
       pivot.set(body[0], body[1], body[2]);
       const rp = rootPlate(t);
-      place("trunk", i, pivot, rot, off.set(0, 0, 0), size.set(t.dbh, 0.8 * H, t.dbh));
+      place(shapeOf("trunk", i), i, pivot, rot, off.set(0, 0, 0), size.set(t.dbh, 0.8 * H, t.dbh));
       placeCrown(crown, limbs, i, pivot, rot, off.set(0, cb + cl / 2, 0), size.set(cw, cl, cw), d);
       place("plate", i, pivot, rot, off.set(0, -0.3, 0), size.set(2 * rp, 0.6, 2 * rp));
       falling.delete(i);
@@ -395,7 +456,7 @@ export function createTreeLayer(): TreeLayer {
       tip(rot, th, s.fallDir);
       // The trunk's foot relative to the pivot, in the upright tree's frame.
       const base = new THREE.Vector3(-Math.cos(s.fallDir) * rp, 0, -Math.sin(s.fallDir) * rp);
-      place("trunk", i, pivot, rot, off.copy(base), size.set(t.dbh, 0.8 * H, t.dbh));
+      place(shapeOf("trunk", i), i, pivot, rot, off.copy(base), size.set(t.dbh, 0.8 * H, t.dbh));
       placeCrown(crown, limbs, i, pivot, rot, off.copy(base).add(scl.set(0, cb + cl / 2, 0)), size.set(cw, cl, cw), d);
       place("plate", i, pivot, rot, off.copy(base).add(scl.set(0, -0.3, 0)), size.set(2 * rp, 0.6, 2 * rp));
       if (th < (82 * Math.PI) / 180 - 1e-6) falling.add(i);
@@ -405,7 +466,7 @@ export function createTreeLayer(): TreeLayer {
       const z = s.snapZ;
       const L = H - z;
       pivot.set(t.x, 0, t.z);
-      place("trunk", i, pivot, rot.identity(), off.set(0, 0, 0), size.set(t.dbh, z, t.dbh));
+      place(shapeOf("trunk", i), i, pivot, rot.identity(), off.set(0, 0, 0), size.set(t.dbh, z, t.dbh));
       const rest = Math.PI / 2 + Math.asin(Math.min(1, z / Math.max(L, 1e-3)));
       const th = toppleAngle(time - s.failTime, L, rest);
       if (body) {
@@ -426,7 +487,7 @@ export function createTreeLayer(): TreeLayer {
     const dc = damageColors && s.dod > 0 ? TREE_DOD_COLORS[s.dod]! : 0;
     const wood = s.dod >= 5 ? DEBARKED : BARK;
     paint(crown, i, dc || leafColor.setHex(LEAF[t.kind]).lerp(torn, 0.5 * (1 - s.leafLeft)).getHex());
-    paint("trunk", i, dc || wood);
+    paint(shapeOf("trunk", i), i, dc || wood);
     paint("top", i, dc || wood);
     paint(limbs, i, dc || wood);
     // Leaves stripped since last drawn go to the leaf layer (TREE-17), from the crown's centre.
@@ -461,7 +522,7 @@ export function createTreeLayer(): TreeLayer {
       for (const k of KEYS) v += meshes[k].count * geoms[k].attributes.position!.count;
       return v;
     },
-    sync(stand, time, damageColors, view = null) {
+    sync(stand, time, damageColors, view = null, eye = null) {
       bodies = view;
       if (!stand) {
         clear();
@@ -469,8 +530,10 @@ export function createTreeLayer(): TreeLayer {
         return;
       }
       const all = stand !== last || damageColors !== lastColors;
-      if (stand !== last) build(stand);
-      if (!all && stand.version === lastVersion && falling.size === 0 && !bodies?.moving.size && !stand.leanChanged) return;
+      if (stand !== last) build(stand, eye);
+      const crossed = distance.crossed(eye, FAR_SHAPES.trees);
+      for (const i of crossed) cross(i, stand.specs[i]!.kind === "pine" ? "pine" : "hardwood");
+      if (!all && !crossed.length && stand.version === lastVersion && falling.size === 0 && !bodies?.moving.size && !stand.leanChanged) return;
       const M = meshes!;
       const posed = (i: number) => pose(stand, i, time, damageColors, !all);
       if (all) for (let i = 0; i < stand.specs.length; i++) posed(i);

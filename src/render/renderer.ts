@@ -32,6 +32,7 @@ import { computeArrowField, createArrowField } from "./arrowField";
 import { arrowColor, arrowLength } from "./arrowStyle";
 import { createEnvironment } from "./environment";
 import { createFunnel } from "./funnel";
+import { simpleFrom } from "./farShapes";
 import { createHouseLayer } from "./houses";
 import { createBlockLayer } from "./blocks";
 import type { BlockBuilding } from "../core/blocks/types";
@@ -132,6 +133,8 @@ export interface SimRenderer {
     setBuffer(size: { w: number; h: number } | null): void;
     /** Draw calls and triangles since the last call, over all passes. */
     takeDrawStats(): { calls: number; triangles: number };
+    /** Every house and tree in full, also from afar (REND-45): to compare the two. */
+    fullShapes(on: boolean): void;
     /** Wait until the graphics card has drawn everything it was given. */
     finish(): void;
     skip(part: ScenePart, off: boolean): void;
@@ -519,6 +522,7 @@ export function createRenderer(
   let placed = false;
   // The frame test's (Spec 18): the parts left out, and whether the drawing buffer is held at a size of its own.
   const skipped = new Set<ScenePart>();
+  let fullShapes = false;
   let fixedBuffer = false;
   const onePixel = new Uint8Array(4);
   let layers: Layers = { arrows: false, funnel: true, tracers: true, debris: true };
@@ -583,9 +587,11 @@ export function createRenderer(
       env.ground.setRoughness(!!layers.roughness, curr.terrain, curr.tornado, curr.time);
       env.ground.setPeakWind(!!layers.peakWind);
       env.ground.setTrack(curr.groundTrack);
-      if (!skipped.has("houses")) houses.sync(getBuildings(), damageColors);
+      // Houses and trees in simpler shapes from where on it doesn't show (REND-45).
+      const eye = { ...camera.position, far: fullShapes ? Infinity : simpleFrom(camera.fov, renderer.getDrawingBufferSize(bufSize).y) };
+      if (!skipped.has("houses")) houses.sync(getBuildings(), damageColors, eye);
       if (!skipped.has("buildings")) blocks.sync(getBlocks(), damageColors, layers.debris ? inAir : [], layers.debris ? getSettled() : undefined);
-      if (!skipped.has("trees")) trees.sync(getTrees(), t, damageColors, treeBodies);
+      if (!skipped.has("trees")) trees.sync(getTrees(), t, damageColors, treeBodies, eye);
       if (!skipped.has("street")) {
         const street = getStreet();
         poles.sync(street.poles, t, damageColors, renderer.getDrawingBufferSize(bufSize).y, poleBodies);
@@ -824,6 +830,9 @@ export function createRenderer(
         const { calls, triangles } = info.render;
         info.reset();
         return { calls, triangles };
+      },
+      fullShapes(on) {
+        fullShapes = on;
       },
       finish() {
         const gl = renderer.getContext();

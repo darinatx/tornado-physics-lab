@@ -2,7 +2,7 @@
 
 Status: In progress. Started 2026-12-24 on branch `phase-14-performance`, from `main` at `phase-13-done`. Scope agreed with
 the user 2026-12-23; this plan replaces the draft of that day (what changed is below). Slice A is done (its notes are below), and the user settled
-the targets and BLDG-15 the same day. Slice B1 is built (notes at the end); B2 and B3 wait for the user.
+the targets and BLDG-15 the same day. Slice B1 is built, and of B2 the simpler far-off houses and trees (notes at the end); the rest of B2 and B3 wait for the user.
 
 ## Goal
 
@@ -337,3 +337,20 @@ visible of the three.
 
 **Found on the way, not part of this slice:** a tree top that snaps off without becoming a heavy body is stopped at 90° by `toppleAngle` while its resting angle is
 larger, so it hangs level at the height of the break and is placed again at every draw (`src/render/trees.ts`).
+
+### Slice B2, step 1: simpler far-off houses and trees (2026-12-24)
+
+Spec 06 v1.48 (REND-44, REND-45, decisions 25 and 26). The user compared old and new pictures and kept both changes.
+
+| Chaser view, EF4 at 150 s, 1920 × 1080 | Triangles (all passes) | A fully drawn frame: average / median |
+|---|---|---|
+| Before | 7.1 million | 25.6 / 24.2 ms |
+| Houses in fewer boxes (REND-44, same picture) | 4.9 | 24.6 / 23.3 |
+| And far houses and trees in simpler shapes (REND-45) | 3.6 | 22.3 / 21.4 |
+
+- **Frame test** (one run, against B1's two): Chaser 62–63 → 75 frames a second; frames over 20 ms 4–5% → 0.7%; 95th percentile 18–25 → 18.2 ms. **On time (18 ms) stays at 94%:** about 5% of the frames
+  now miss the limit by less than 1 ms instead of by a whole refresh. Street 96% (97–98% before; its frames over 20 ms are as rare, 0.4%), 78 → 82 frames a second. Start 100%.
+- **The picture:** in the Chaser view 800 of 2 million pixels differ by more than 8 of 255 levels (43 flicker anyway). The hardest case, storm off and the camera just past the limit: 25,000 (1.2%), mostly tree
+  crowns, at the same overall brightness. Close up, houses in fewer boxes differ in 83 pixels, where surfaces nearly touch.
+- **Still open for Chaser's last point:** the storm's grids less often from afar, then fewer cloud rays. Not started.
+- **The storm keeps its speed:** Chaser and Street at real time, Start 0.98× (0.98–1.00× before), 4× 1.09× (1.08–1.15×). No `bench:*` of the physics: nothing in `src/sim` or `src/core` changed.

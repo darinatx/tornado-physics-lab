@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.19) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.20) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -513,7 +513,8 @@ In `src/config/trees.ts`, each with unit and source.
     picture; fewer sides and an unsubdivided crown take Low to 20% of before. A far impostor
     (a camera-facing card) would save Low's last ~50 vertices a tree, at the cost of a crown
     texture, a shader and a per-frame near/far split of 22,000 trees on the CPU. Not worth it at
-    that count.
+    that count. *(v1.20)* There is a near/far split now, but no cards: beyond the distance where it can't be seen, High's trees too are
+    drawn in Low's trunk and one-piece crown (Spec 06 REND-45, decision 26). It is looked at only when the camera has moved, and only the trees that cross the limit are written.
 21. **Hardwood crowns are elliptical** (v1.7, slice D validation): the diamond (½ × width ×
     length) fits a pine's cone, but an open-grown hardwood's crown is rounded (i-Tree's crown
     shapes: broadleaves as ellipsoids, conifers as cones; Nowak 1996), 57% more frontal area.
@@ -611,6 +612,7 @@ In `src/config/trees.ts`, each with unit and source.
 
 ## Changelog
 
+- v1.20 (2026-12-24, Phase 14 slice B2): far trees in Low's shapes at every tier (Spec 06 REND-45; note in decision 20). Approved.
 - v1.19 (2026-12-24, BL-108): uprooted trees fall in a full heavy world too (TREE-19, decisions 30 to 34, Spec 04 DEB-51), a crown that
   starts inside a house or a flying piece isn't thrown, one the wind swings back up isn't held upright, and one lying on its crown falls on when what is under it goes. The heavy
   world's hinge is an impulse joint now, as the structure worlds' is: the other threw poles and trees that a wall pushed along the hinge's axis (decision 19). Approved.

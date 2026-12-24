@@ -7,7 +7,7 @@ import { pressureDeficit } from "../../src/core/wind/pressure";
 import { dustEmission, dustTracerCount, HIDDEN_Y, surveyDust, TracerField } from "../../src/render/tracers";
 import { RENDER } from "../../src/config/render";
 import { windAt } from "../../src/core/wind/windField";
-import { DOD_COLORS, HOUSE_COLORS, houseInstances, houseSlots } from "../../src/render/houses";
+import { DOD_COLORS, HOUSE_COLORS, houseInstances, houseParts } from "../../src/render/houses";
 import { rec as hrec } from "../houseHelpers";
 import { DOOR } from "../../src/config/structure";
 import { doorPanel } from "../../src/core/damage/layout";
@@ -206,7 +206,6 @@ describe("Spec 06 — rendering", () => {
   test("REND-08: houses show exactly their standing components", () => {
     const intact = exactHouse();
     const d0 = houseInstances(intact, true);
-    const slots = houseSlots(intact);
     expect(d0.panels.length).toBe(intact.panels.length);
     expect(d0.roof.length).toBe(intact.sections.length);
     expect(d0.panes.length).toBe(intact.panes.length);
@@ -231,7 +230,6 @@ describe("Spec 06 — rendering", () => {
       }
     expect(d0.sills.length).toBe(0);
     expect(d0.bolts.length).toBe(0);
-    for (const k of Object.keys(d0) as (keyof typeof d0)[]) expect(d0[k].length).toBeLessThanOrEqual(slots[k]);
     expect(d0.panels[0]!.color).toBe(intact.wallColor); // DOD 0: no tint
 
     const b = exactHouse();
@@ -1784,10 +1782,14 @@ describe("Spec 06 v1.43 — only what changed is sent", () => {
       b.dod = 6;
       b.rev++;
     };
-    // One house: its slots in the eleven meshes, and no more.
+    // One house: its slots (those it had too, where it needs more of them now), and no more.
+    const parts = () => houseParts(list[7]!, colors).boxes.length;
+    const before = parts();
     hit(7);
-    const own = Object.values(houseSlots(list[7]!)).reduce((a, n) => a + n, 0) * (64 + 12);
-    expect(draw()).toBe(own);
+    const own = (before + parts() + 2 + 2 * 3) * (64 + 12);
+    const sent = draw();
+    expect(sent).toBeGreaterThan(0);
+    expect(sent).toBeLessThanOrEqual(own);
     // Two far apart, changed one after the other before the next draw.
     hit(20);
     layer.sync(list, colors);
@@ -1795,7 +1797,8 @@ describe("Spec 06 v1.43 — only what changed is sent", () => {
     expect(draw()).toBeLessThan(3 * own);
     // Damage colors on: every house; off again before anything was drawn, with one more hit between.
     colors = true;
-    expect(draw()).toBe(whole - geometryBytes(layer.group));
+    const inUse = () => layer.group.children.reduce((n, c) => n + (c as THREE.InstancedMesh).count, 0) * (64 + 12);
+    expect(draw()).toBe(inUse());
     colors = false;
     layer.sync(list, colors);
     hit(5);
