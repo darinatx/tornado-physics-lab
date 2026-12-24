@@ -430,6 +430,27 @@ export class StructureWorld {
     w.broadPhase.raw.intersectionsWithShape(w.narrowPhase.raw, w.bodies.raw, w.colliders.raw, rp, rr, this.rawOf(box), each, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground.handle, undefined, undefined as unknown as Function);
     rr.free();
   }
+  /** Is a building of the town (not one in detail) within `r` of this spot in plan? */
+  private nearBuilding({ x, y, z }: Vec3, r: number): boolean {
+    const hit = (px: number, pz: number) =>
+      (this.townNear?.(px, pz) ?? NO_HOUSES).some((b) => Math.hypot(x - b.x, z - b.z) < r + Math.hypot(b.width, b.depth) / 2 + 1) ||
+      (this.blocksNear?.(px, pz) ?? NO_BLOCKS).some((b) => nearBlock(b, x, y, z, r));
+    // (The town's grid lists a building at the spots within 3 m of it.)
+    return hit(x, z) || (r > 3 && (hit(x - r, z - r) || hit(x + r, z - r) || hit(x - r, z + r) || hit(x + r, z + r)));
+  }
+  /** The standing walls, roofs and floors of the town's buildings that a box touches. */
+  private partsAt(pos: Vec3, q: RAPIER.Rotation, box: RAPIER.Cuboid, each: (col: RAPIER.Collider) => void): void {
+    const rp = this.rawPos;
+    rp.x = pos.x;
+    rp.y = pos.y;
+    rp.z = pos.z;
+    const rr = RAPIER.RotationOps.intoRaw(q);
+    const rb = box.intoRaw();
+    const w = this.world;
+    w.broadPhase.raw.intersectionsWithShape(w.narrowPhase.raw, w.bodies.raw, w.colliders.raw, rp, rr, rb, (h: number) => (this.townPlaneOf.has(h) && each(w.getCollider(h)), true), RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground.handle, undefined, undefined as unknown as Function);
+    rb.free();
+    rr.free();
+  }
   private readonly rawPos = RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 });
   private readonly rawVel = RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 });
   private readonly rawShapes = new Map<RAPIER.Cuboid, ReturnType<RAPIER.Cuboid["intoRaw"]>>();
@@ -492,10 +513,10 @@ export class StructureWorld {
    *  (Spec 10 v0.17). */
   private readonly lightClear = new Map<number, { t: Vec3; r: RAPIER.Rotation }>();
 
-  /** Every loose body, whatever its weight, out of every slab after each step (Spec 10 v0.26). */
+  /** After each step, every loose body out of every slab (Spec 10 v0.26), and the heavy ones out of the town's standing walls, roofs and floors (v0.28). */
   private readonly foundationHold: FoundationHold;
 
-  /** After the physics step: every loose body out of the slabs, then the light ones out of everything else fixed. */
+  /** After the physics step: every loose body out of the slabs, the heavy ones out of the town's buildings, then the light ones out of everything fixed. */
   private keepBodiesClear(): void {
     this.pushed.clear();
     this.jammed.clear();
@@ -724,18 +745,26 @@ export class StructureWorld {
     this.events = new RAPIER.EventQueue(true);
     // Thick ground so fast debris can't cross more than half of it in one step and pop out below.
     this.ground = this.world.createCollider(RAPIER.ColliderDesc.cuboid(GROUND_HALF, 20, GROUND_HALF).setTranslation(0, -20, 0).setFriction(0.8).setCollisionGroups(FIXED_GROUPS));
-    this.foundationHold = new FoundationHold(this.world, {
-      slabs: (each) => {
-        for (const h of this.houses) if (h.slabCollider) each(h.slabCollider);
-        for (const cols of this.townColliders.values()) each(cols[0]!);
+    this.foundationHold = new FoundationHold(
+      this.world,
+      {
+        slabs: (each) => {
+          for (const h of this.houses) if (h.slabCollider) each(h.slabCollider);
+          for (const cols of this.townColliders.values()) each(cols[0]!);
+        },
+        inside: (slab, p) => {
+          const b = this.houses.find((h) => h.slabCollider === slab)?.building ?? this.townHouseOf.get(slab.handle)?.b;
+          return !!b && insideEnvelope(b, p);
+        },
+        skip: (handle) => this.trees.has(handle),
+        moved: (handle) => this.lightBodies.has(handle) && this.pushed.add(handle),
       },
-      inside: (slab, p) => {
-        const b = this.houses.find((h) => h.slabCollider === slab)?.building ?? this.townHouseOf.get(slab.handle)?.b;
-        return !!b && insideEnvelope(b, p);
+      {
+        near: (p, r) => this.nearBuilding(p, r),
+        parts: (pos, q, box, each) => this.partsAt(pos, q, box, each),
+        skip: (handle) => this.lightBodies.has(handle),
       },
-      skip: (handle) => this.trees.has(handle),
-      moved: (handle) => this.lightBodies.has(handle) && this.pushed.add(handle),
-    });
+    );
   }
 
   /** Add a detailed house; `removed` members (already failed in the component model) are left out. */

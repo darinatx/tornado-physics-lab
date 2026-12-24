@@ -1,6 +1,6 @@
 # Spec 10 — Debris Impacts
 
-Status: Approved (v0.27) — Phase 6 slice A (impact physics and component houses) and the first
+Status: Approved (v0.28) — Phase 6 slice A (impact physics and component houses) and the first
 part of slice B (detail-zone pieces hit the houses around them). The rest of slice B is outlined
 at the end.
 
@@ -351,6 +351,13 @@ bounce, pass through broken windows, or perforate and lodge (below).
   inelastic contact: it can turn the body, and adds no energy). A solid whose middle is within the house's walls goes up, never out
   under a wall. Trees are left to their hinge (none sinks). A light body squeezed between a slab and something else (pushed clear of a wreck
   lying over it, it was in the slab again), or that no push frees, keeps the pose it began the step with, and stops.
+- *(v0.28)* **Nor in a standing wall, roof or floor of the town's buildings**, typed or on the component model. Until now only pieces under 40 kg were
+  set back out of those. A heavier body more than 1 cm into one after the physics step goes back out through the face it was wholly outside of
+  before the step (past an edge, along the line between the two then), and what is left of that point's speed into it is taken out as at a slab. One that
+  can't be freed, squeezed between two parts or between a part and a slab, goes back to where it was, and stops. A body is looked at only near a
+  building, and once a point of it may have moved 1 cm since the last look. Trees are left to their hinge. A standing
+  detailed house's own members aren't covered: Rapier's contacts are all that keeps a heavy body out of those. Nor is a mobile home that
+  slides: it goes 1.2 m in one step, and in the detail zone nothing is carried along yet (backlog BL-111).
 - *(v0.26)* The town's slab rule ("out past the side" where a piece's middle is off the slab) takes a piece for its box in plan. An 8 m strip of
   fascia passing over a slab's edge, touching nothing, was set 4 m aside in one step. A light piece that its own shape has just
   been found clear of everything by is only settled by that rule (5 cm at most).
@@ -458,6 +465,10 @@ Values live in `src/config/impacts.ts`.
 - **IMP-32** *(v0.27)*: A detailed house's loose piece stuck 1 to 10 cm into the underside of a typed building's roof, sloped roof or upper
   floor comes out under it, never through its top, as a body and as a light piece. One stuck in a part that reaches the ground isn't
   pushed into the ground.
+- **IMP-33** *(v0.28)*: No body over 40 kg ends a step more than 2 cm inside a standing wall, roof or floor of a typed building or a
+  component house: a rafter pair, a wall section and a piece of roof thrown at 8 and 25 m/s, turning or not, and a wall section leaning on
+  a wall when a piece ten times its weight runs into it at 6 to 30 m/s. That one stays outside, and the heavy piece isn't thrown back faster than it came.
+  The same for the plant room on a tower's roof. A house that shifts off its slab pushes a piece asleep in its way ahead of it.
 - **IMP-28**: A piece that lands on a slab at a wall's foot in the step it reaches the wall
   stops at the wall, from outside or inside, though the landing took its speed into the wall
   (v0.19).
@@ -551,6 +562,10 @@ n + lead, which they are certain to have reached):
 
 ## Changelog
 
+- v0.28 (2026-12-24, BL-109): heavy pieces stay out of standing walls, roofs and floors (IMP-33), as v0.26 did for slabs. Thrown in a test they
+  ended steps up to 0.23 m in; in the town a 1.2 t chunk pressed a leaning wall section through the middle of a shop's wall. **Cost:** 1.3 to 2.4% of the
+  detail step, timed inside eight 30 s storms: 16 to 30 loose bodies are looked at in a step, each with one query, and at most one in 7 steps is set back.
+  `bench:ab` wasn't run (the user, 2026-12-24). Approved.
 - v0.27 (2026-12-24, BL-107): a piece stuck in a typed building's ceiling is pushed out under it (IMP-32). The rule "never downward" keeps
   pieces out of the ground; under a flat roof it left only straight up, and a 44 kg chunk of roof 5 cm into a shop's ceiling came out on
   top in one step. **Cost:** none to measure: it is asked only for a piece already stuck in something. Approved.
