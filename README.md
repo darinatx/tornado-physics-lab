@@ -203,7 +203,8 @@ handle up), with play, spawn, speed and views always in reach; a tablet gets a s
 - **Quality:** Display → Quality is Auto by default: on a touch device it measures the first
   seconds and picks High, Medium or Low, then steps down or up to hold 30 fps. Only the picture
   changes; the physics is the same as on a laptop, and a device too slow for real time runs in
-  slow motion. With a mouse, Auto stays High.
+  slow motion. With a mouse, Auto starts at High and steps down only if the graphics can't hold
+  60 fps; a new storm or a resized window tries one level higher again.
 - **Diagnostics:** Display → Diagnostics shows the device, screen, GPU, frame rate and cost,
   tier, GPU memory and sim rate, with a Copy button.
 - Exports (report PDF, JSON, CSV) go through the device's share sheet. The app survives losing

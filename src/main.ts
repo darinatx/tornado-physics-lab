@@ -36,7 +36,15 @@ const simWorker = new Worker(new URL("./sim/simWorker.ts", import.meta.url), { t
 const sim = new SimMirror((m) => simWorker.postMessage(m));
 // The frame test (Spec 18, BENCH-11): only in a build made for it.
 const frameTest = __FRAME_TEST__ ? (await import("./ui/frameTest")).createFrameTest() : null;
-simWorker.onmessage = frameTest ? (e) => frameTest.time(() => sim.receive(e.data)) : (e) => sim.receive(e.data);
+/** The main thread's time (ms) since the last drawn frame began: that frame, and the sim's messages after it (Spec 21, MOB-20). */
+let busyMs = 0;
+const busy = (work: () => void): void => {
+  const t0 = performance.now();
+  work();
+  busyMs += performance.now() - t0;
+};
+const receive = (e: MessageEvent): void => busy(() => sim.receive(e.data));
+simWorker.onmessage = frameTest ? (e) => frameTest.time(() => receive(e)) : receive;
 simWorker.onerror = (e) => console.error("sim worker:", e.message);
 simWorker.postMessage({ type: "init", specs: SPEC_DOCS, recorder: { appVersion: APP_VERSION, specs: specVersions(SPEC_DOCS) }, ...(frameTest ? { run: frameTest.run } : {}) } satisfies SimWorkerInit);
 await sim.ready;
@@ -267,6 +275,7 @@ const probe = createProbeUI(app, view, (x, z) => sim.world.buildingAt(x, z), (p)
 const REPEAT_DELAY = 3;
 let readoutTimer = 0;
 let autoRepeatSent = false;
+let simTime = 0;
 const simRate = new SimRateMeter();
 // Quality tiers and the frame clock (Spec 21): touch devices redraw at most 30 fps; a hidden
 // page doesn't advance the sim, and coming back doesn't jump it (MOB-14).
@@ -304,13 +313,19 @@ function frame(now: number): void {
   const realDt = clock.tick(now);
   // the last drawn frame's cost, for the frame test and governor (Spec 21)
   const cost = clock.takeCost();
-  if (cost !== null && !reportView?.open) quality.frame(now / 1000, cost);
+  if (cost !== null) {
+    if (!reportView?.open) quality.frame(now / 1000, cost, busyMs);
+    busyMs = 0;
+  }
   if (realDt === null) {
     requestAnimationFrame(nextFrame);
     return;
   }
   const f = sim.advance(realDt);
   simRate.push(realDt, f.curr.time);
+  // (time went back: another storm)
+  if (f.curr.time < simTime) quality.controller.tryHigher();
+  simTime = f.curr.time;
   if (panel.state.autoRepeat && !sim.resetting && f.curr.phase === "dissipated" && f.curr.time > f.curr.lifetime + REPEAT_DELAY) {
     sim.reset();
   }
@@ -344,7 +359,8 @@ function frame(now: number): void {
   }
   requestAnimationFrame(nextFrame);
 }
-const nextFrame = frameTest ? (now: number) => frameTest.frame(now, frame) : frame;
+const timedFrame = (now: number): void => busy(() => frame(now));
+const nextFrame = frameTest ? (now: number) => frameTest.frame(now, timedFrame) : timedFrame;
 requestAnimationFrame(nextFrame);
 void frameTest?.start({
   sim,
@@ -357,7 +373,13 @@ void frameTest?.start({
   },
 });
 
-window.addEventListener("resize", () => view.resize(app.clientWidth, app.clientHeight));
+let resized: number | undefined;
+window.addEventListener("resize", () => {
+  view.resize(app.clientWidth, app.clientHeight);
+  // (once its size stays: dragging an edge is one change)
+  clearTimeout(resized);
+  resized = window.setTimeout(() => quality.controller.tryHigher(), 500);
+});
 
 if (import.meta.env.DEV || __FRAME_TEST__) {
   Object.assign(window, { sim, view, reports, stormParams, auditLayout, auditAllStates, quality }); // (console: stormParams.profile, STORM-14; auditLayout(), Spec 21)

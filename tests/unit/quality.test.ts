@@ -114,13 +114,6 @@ describe("Spec 21 — frame test and governor", () => {
     }
   });
 
-  test("MOB-09: with a fine pointer, Auto stays High", () => {
-    const q = new QualityController({ coarse: false });
-    expect(q.tier).toBe("high");
-    expect(run(q, 60, () => 4 * (1000 / 60))).toEqual([]);
-    expect(q.tier).toBe("high");
-  });
-
   test("MOB-10: the frame test picks the highest tier whose estimate fits; a manual pick turns the governor off", () => {
     // a recorded set with outliers (a hitch, a fast frame); the median is what counts
     const rec = (m: number) => [m, m, m * 0.97, m * 1.03, m, 4 * m, m, m * 0.5, m, m * 1.01, m];
@@ -139,6 +132,151 @@ describe("Spec 21 — frame test and governor", () => {
     expect(run(q, 60, () => 200)).toEqual([]);
     q.set("auto");
     expect(run(q, 20, () => 200).length).toBeGreaterThan(0);
+  });
+});
+
+describe("Spec 21 v1.10 — Auto with a mouse", () => {
+  const T = 1000 / QUALITY.targetFpsFine;
+  const M = QUALITY.mouse;
+  type Frame = { ms: number; main?: number };
+  /** `secs` seconds of frames from `t0` on; returns the changes [time, tier]. */
+  function play(q: QualityController, secs: number, frame: (t: number, tier: TierName, i: number) => Frame, t0 = 0) {
+    const changes: [number, TierName][] = [];
+    let t = t0;
+    for (let i = 0; t < t0 + secs; i++) {
+      const f = frame(t, q.tier, i);
+      t += f.ms / 1000;
+      const c = q.sample(t, f.ms, f.main ?? 4);
+      if (c) changes.push([t, c]);
+    }
+    return { changes, t };
+  }
+  /** A graphics card that needs `high` ms at High, on a 60 Hz screen: each frame waits for a refresh, so some take one and some two. */
+  const card = (high: number) => {
+    let owed = 0;
+    return (_t: number, tier: TierName): Frame => {
+      owed += Math.max(T, high * QUALITY_TIERS[tier].costShare);
+      const ms = Math.max(1, Math.round(owed / T)) * T;
+      owed -= ms;
+      return { ms };
+    };
+  };
+  const mouse = () => new QualityController({ coarse: false });
+
+  test("MOB-20: starts at High and stays there while the graphics keep up, on a 60 or a 120 Hz screen", () => {
+    const q = mouse();
+    expect(q.tier).toBe("high");
+    expect(q.testing).toBe(false);
+    expect(play(q, 60, () => ({ ms: T })).changes).toEqual([]);
+    expect(play(mouse(), 60, () => ({ ms: T / 2 })).changes).toEqual([]);
+    // just inside the limit
+    expect(play(mouse(), 60, card(T * (QUALITY.downOver - 0.02))).changes).toEqual([]);
+  });
+
+  test("MOB-20: goes down after 3 s of frames averaging 15% over the target, though the median frame is on time", () => {
+    // 50 fps on a 60 Hz screen: four frames in five take one refresh
+    const { changes } = play(mouse(), 60, card(20));
+    expect(changes.map((c) => c[1])).toEqual(["medium"]);
+    expect(changes[0]![0]).toBeGreaterThanOrEqual(QUALITY.downWindow);
+    expect(changes[0]![0]).toBeLessThan(QUALITY.downWindow + 2 * M.every);
+    // too slow for Medium too: Low, no sooner than 10 s later
+    const two = play(mouse(), 60, card(45)).changes;
+    expect(two.map((c) => c[1])).toEqual(["medium", "low"]);
+    expect(two[1]![0] - two[0]![0]).toBeGreaterThanOrEqual(QUALITY.minBetween);
+  });
+
+  test("MOB-20: a slow processor changes nothing; a slow card beside it still does", () => {
+    // most frames wait for the main thread: late at any tier
+    expect(play(mouse(), 60, () => ({ ms: 2 * T, main: 1.5 * T })).changes).toEqual([]);
+    expect(play(mouse(), 60, (_t, _q, i) => (i % 5 < 3 ? { ms: 2 * T, main: 1.5 * T } : { ms: 2 * T })).changes).toEqual([]);
+    // a quarter of them do, and the rest are on time (a laptop with a good card and a slow processor)
+    expect(play(mouse(), 60, (_t, _q, i) => (i % 4 ? { ms: T } : { ms: 2 * T, main: 1.5 * T })).changes).toEqual([]);
+    // a quarter of them do, and the card is slow as well
+    const slow = card(30);
+    expect(play(mouse(), 60, (t, tier, i) => (i % 4 ? slow(t, tier) : { ms: 3 * T, main: 2 * T })).changes[0]![1]).toBe("medium");
+  });
+
+  test("MOB-20: a card so slow that the main thread waits for it too is still a slow card", () => {
+    // as measured close to an EF4 at 5400 × 3040 pixels: 56 ms a frame, the main thread 17 to 21 of them
+    const { changes } = play(mouse(), 30, (_t, tier, i) => ({ ms: 56 * QUALITY_TIERS[tier].costShare, main: [15, 17, 18, 21][i % 4]! }));
+    expect(changes.map((c) => c[1])).toEqual(["medium", "low"]);
+    // the main thread's work, however long, ends less than a refresh before the next frame: not the card
+    for (const main of [18, 28, 34, 60]) expect(play(mouse(), 30, () => ({ ms: Math.ceil(main / T) * T, main })).changes).toEqual([]);
+  });
+
+  test("MOB-20: a step down that gains nothing is taken back, and none follows until the next storm", () => {
+    // a browser saving power: 30 frames a second whatever is drawn
+    const q = mouse();
+    const { changes, t } = play(q, 120, () => ({ ms: 2 * T }));
+    expect(changes.map((c) => c[1])).toEqual(["medium", "high"]);
+    expect(changes[1]![0] - changes[0]![0]).toBeLessThanOrEqual(4);
+    q.tryHigher();
+    const next = play(q, 60, () => ({ ms: 2 * T }), t);
+    expect(next.changes.map((c) => c[1])).toEqual(["medium", "high"]);
+  });
+
+  test("MOB-20: a picture that turns slow in the middle of a storm, at once or bit by bit, isn't taken for a step without gain", () => {
+    // from one frame to the next (another view), and over 20 s (the tornado comes closer)
+    for (const ramp of [0.01, 20]) {
+      const q = mouse();
+      let owed = 0;
+      const { changes } = play(q, 90, (t, tier) => {
+        owed += Math.max(T / 2, (9 + 36 * Math.min(1, Math.max(0, (t - 20) / ramp))) * QUALITY_TIERS[tier].costShare);
+        const ms = Math.max(1, Math.round(owed / (T / 2))) * (T / 2);
+        owed -= ms;
+        return { ms };
+      });
+      expect(changes.map((c) => c[1])).toEqual(["medium", "low"]);
+    }
+  });
+
+  test("MOB-20: after a step without gain it goes down when frames become slower still", () => {
+    const q = mouse();
+    const { t } = play(q, 30, () => ({ ms: 2 * T }));
+    expect(q.tier).toBe("high");
+    expect(play(q, 30, card(50), t).changes[0]![1]).toBe("medium");
+  });
+
+  test("MOB-20: never up during a storm; a new storm or a resized window tries one tier higher, once", () => {
+    const q = mouse();
+    const slow = play(q, 60, card(45));
+    expect(q.tier).toBe("low");
+    // far off now, and quick to draw: still Low
+    const quick = play(q, 60, () => ({ ms: T / 2 }), slow.t);
+    expect(quick.changes).toEqual([]);
+    // dragging a window's edge asks many times: one step
+    for (let i = 0; i < 30; i++) q.tryHigher();
+    const up = play(q, 60, () => ({ ms: T }), quick.t);
+    expect(up.changes.map((c) => c[1])).toEqual(["medium"]);
+    // still too slow there: down again after 3 s, and it stays
+    q.tryHigher();
+    const again = play(q, 60, card(45), up.t);
+    expect(again.changes.map((c) => c[1])).toEqual(["high", "medium", "low"]);
+    expect(again.changes[1]![0] - again.changes[0]![0]).toBeLessThan(4);
+    expect(again.changes[2]![0] - again.changes[1]![0]).toBeGreaterThanOrEqual(QUALITY.minBetween);
+    // (at High there is nothing higher)
+    const top = mouse();
+    top.tryHigher();
+    expect(play(top, 20, () => ({ ms: T })).changes).toEqual([]);
+  });
+
+  test("MOB-20: one hitch isn't a slow picture, and frames from before a pause don't count", () => {
+    expect(play(mouse(), 30, (_t, _q, i) => ({ ms: i === 200 ? 800 : T })).changes).toEqual([]);
+    // the report was open for a minute: the first slow frame after it decides nothing
+    const q = mouse();
+    const { t } = play(q, 10, () => ({ ms: T }));
+    expect(play(q, 1, () => ({ ms: 3 * T }), t + 60).changes).toEqual([]);
+  });
+
+  test("MOB-20: a pick in the menu turns it off; back to Auto starts at High", () => {
+    const q = mouse();
+    q.set("medium");
+    q.tryHigher();
+    expect(play(q, 60, () => ({ ms: 5 * T })).changes).toEqual([]);
+    expect(q.tier).toBe("medium");
+    q.set("auto");
+    expect(q.tier).toBe("high");
+    expect(play(q, 5, card(45), 100).changes.map((c) => c[1])).toEqual(["medium"]);
   });
 });
 

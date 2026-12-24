@@ -263,7 +263,7 @@ export const FAR_SHAPES = {
   trees: 2000,
 } as const;
 
-/** The governor and frame test (Spec 21). */
+/** The governors and the frame test (Spec 21). */
 export const QUALITY = {
   /** Target frame rate (fps): a fine pointer (Spec 00), and touch devices (Spec 21 decision 2). */
   targetFpsFine: 60,
@@ -279,6 +279,21 @@ export const QUALITY = {
   /** Frame test: settle this long, then sample this long (s). */
   testSettle: 0.5,
   testLength: 2,
+  /** With a mouse (v1.10, MOB-20; `downOver`, `downWindow` and `minBetween` hold there too). Design choices, like those above. */
+  mouse: {
+    /** After a change, frames don't count for this long (s): its new targets and shapes are being made. */
+    settle: 0.5,
+    /** Share of the frames that must be the graphics card's to judge: with fewer the processor is what is slow. */
+    counted: 0.5,
+    /** A step down must bring the average frame under this share of what it was, or it is taken back. */
+    gain: 0.95,
+    /** What it was: the frames of this long before the step (s). */
+    latest: 1,
+    /** A frame counts for at most this many times the median (one hitch isn't a slow picture). */
+    hitch: 3,
+    /** Looked at this often (s). */
+    every: 0.25,
+  },
 } as const;
 
 /** The scene's lights (Spec 06): a sky/ground hemisphere and a low western sun under the storm.

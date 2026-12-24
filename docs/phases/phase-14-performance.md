@@ -2,8 +2,8 @@
 
 Status: In progress. Started 2026-12-24 on branch `phase-14-performance`, from `main` at `phase-13-done`. Scope agreed with
 the user 2026-12-23; this plan replaces the draft of that day (what changed is below). Slice A is done (its notes are below), and the user settled
-the targets and BLDG-15 the same day. Slices B1 and B2 are built, and
-B2's target is met. B3 is measured and waits for the user's decision (notes at the end).
+the targets and BLDG-15 the same day. Slices B1, B2 and B3 are built, and
+B2's target is met (notes at the end).
 
 ## Goal
 
@@ -377,9 +377,10 @@ repeated work on a cloud that had hardly moved. So the grids now wait until the 
 - **The storm keeps its speed:** 1.00× real time in Start and Chaser, 0.99× in Street; at 4× the physics reaches 1.12× real time (1.09× before), as it is the physics that sets the pace there. No `bench:*` of the physics: nothing in `src/sim` or `src/core` changed.
 - **B2's target is met** (Chaser 95% "with something to spare"), so fewer cloud rays and a painted backdrop are not needed on this machine. They stay in reserve for B3.
 
-## Slice B3: slower laptops, what was measured (2026-12-24)
+## Slice B3: slower laptops (2026-12-24)
 
-Nothing is changed yet: the user decides whether the app may lower the quality by itself with a mouse, as it does on touch devices (Spec 21, decision 15).
+**Decided by the user, 2026-12-24:** with a mouse too, the app may lower the quality by itself. It replaces the decision of 2026-12-14 (Spec 21, decisions 15 and 22). What was measured
+for it comes first, then what was built.
 
 **What each level costs** on the M5 at 1920 × 1080, Chaser, EF4 (blocks of frames back to back, processor and card together, two runs; the processor's part is about 2 ms at every level):
 
@@ -405,8 +406,25 @@ mini PC) 1,283. That is 1.5, 1.6–1.8 and 4.0 times slower, not the 2–4 taken
 **Quality is only half of it.** In the frame test after B2 a quarter of the frames keep the main thread busy for 11 ms or more: those that take in a new state of the sim. On a processor half as fast they take over 22 ms and are late at any level:
 69–80% of frames would be on time at 1×, however fast the card is. And the physics would run in slow motion there, at about 0.55× (slice A). Both are slice C's and D's work, not the picture's.
 
-**Proposed:** Auto may step down with a mouse too, when the graphics card is what is too slow and never for a slow processor (a lower level would cost looks and gain nothing). A level picked in the menu stays. On the M5 in
-a window nothing changes; full screen close to the tornado it would go to Medium.
+**Built:** Spec 21 v1.10, MOB-20. Auto starts at High and steps down when the graphics card is what is too slow, never for a slow processor (a lower level would cost looks and gain nothing). It goes up only for a new storm or a
+resized window. A level picked in the menu stays. The levels themselves are unchanged.
+
+**Tried in the app,** on the M5, with the card overloaded by drawing far more pixels than the screen has:
+
+| Case | Auto | Average frame |
+|---|---|---|
+| Chaser, 1920 × 1080 | stays at High | 8.3 ms |
+| Chaser, 5400 × 3040 | Medium after 3 s, Low 10 s later | 27.5 → 20.3 → 16.0 ms |
+| – then a new storm | tries Medium, back to Low after 4 s | |
+| 900 m from the EF4, 3024 × 1700 (this Mac's full screen) | Medium | 22.4 → 17.4 ms |
+| 900 m from the EF4, 5400 × 3040 (a card about 4 times slower) | Medium, then Low | 54 → 36 → 25 ms |
+| Page held to 30 frames a second, as a browser saving power does | tries Medium, back to High after 4 s | 33.3 ms |
+| 22 ms of extra work on the main thread in every frame | stays at High | 23.3 ms |
+
+- **Trying it found two mistakes the first tests had missed.** It judged a step's gain against an average that reached back to before the picture turned slow, so a good step was taken back. And the main thread's time also holds its
+  waiting for an overloaded card (6 ms at 640 × 360, 17 at 5400 × 3040), so a very slow card passed for a slow processor. Both have a test now.
+- **A change of level costs one frame of about 50 ms.**
+- **No benchmark was needed:** nothing is added to a step, and to a frame two clock readings (Spec 21, Cost).
 
 - **Found on the way, not part of this step:** white beads along the edges of trees seen through the dust while the camera moves, at every level (BL-117).
 

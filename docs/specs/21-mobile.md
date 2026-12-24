@@ -1,6 +1,6 @@
 # Spec 21 — Mobile and touch
 
-Status: Approved (v1.9) — Phase 10. Requested by the user 2026-12-09 (phones and tablets; every
+Status: Approved (v1.10) — Phase 10, Phase 14. Requested by the user 2026-12-09 (phones and tablets; every
 feature reachable, scaled down on weaker devices). Technical choices are made below
 (CLAUDE.md rule 1).
 
@@ -128,8 +128,8 @@ resolution and steps scale them with the cloud. The storm's shadow on the town i
 composite pass, at the volume's resolution (there are no shadow maps). The radar scope is a 2D
 canvas of at most 300 px, not GPU memory, so it is the same at every tier.
 
-- **High is today's picture,** unchanged. With a fine pointer, Auto is High and the governor is
-  off: a laptop keeps today's picture (decided by the user on BL-033, 2026-12-14).
+- **High is today's picture,** unchanged. With a fine pointer, Auto starts at High and leaves it
+  only when the graphics card can't keep up (v1.10, below).
   On touch devices the starting tier comes from a measured frame test.
 - **Frame test:** the first ~2 s after the scene loads (after 0.5 s to settle), the storm drawn
   at High; the median frame interval picks the highest tier whose estimated frame fits the
@@ -140,16 +140,33 @@ canvas of at most 300 px, not GPU memory, so it is the same at every tier.
   holds callbacks back while the GPU is behind, so it reads the frame's real cost down to the
   display's refresh interval, even under the 30 fps cap (where drawn frames are always ~33 ms
   apart and their spacing says nothing about headroom).
-- **Governor:** keeps the target frame rate. If the frame's median over 3 s is more than 15%
+- **Governor (touch devices):** keeps the target frame rate. If the frame's median over 3 s is more than 15%
   over the target, it steps down one tier; if it is under 60% of the target's frame time for
   10 s, it steps up one. At most one change per 10 s, so it doesn't oscillate.
+- **With a mouse (v1.10, the user's decision of 2026-12-24):** Auto goes down one tier after 3 s in which
+  frames took more than 15% over the target on average (more than 19.2 ms: under 52 fps), at most one
+  change per 10 s, and only for a slow graphics card:
+  - *Not for a slow processor.* A frame in which the main thread alone was busy for longer than the
+    target would be late at any tier, so it doesn't count, unless the frame took over one refresh (the target, 16.7 ms) longer
+    than that work: then the card was slower still. If fewer than half the frames are left, nothing changes.
+  - *A step that gains nothing is taken back.* If frames in the 3 s after a step down aren't at least 5% shorter than
+    in the last second before it, the picture wasn't the cause (a browser that saves power draws at most 30 frames a second, however
+    little there is to draw). Auto goes back up, and doesn't try again until the next storm, or until
+    frames take 15% longer than they did then.
+  - *Never up in the middle of a storm.* On a 60 Hz screen a frame takes 16.7 ms however fast the card is,
+    so the room for a better picture can't be seen from the frames, only tried. A new storm (a restart, a
+    new preset or town) and a resized window (once its size stays) each try one tier higher, no sooner than 10 s after the last
+    change; if that is too slow, it goes down again after 3 s.
+  - A frame counts for at most three times the window's median, so that one hitch doesn't weigh as a slow picture.
 - **Target frame rate:** 60 fps in Wide and Medium with a fine pointer (Spec 00); **30 fps** on
   touch devices, with the redraw capped at 30 fps there. Mobile GPUs throttle under sustained
   load and the battery and heat matter on a phone; 30 fps is the usual target for heavy 3D on
   phones. The fixed physics timestep is untouched: the sim advances by real time whatever the
   frame rate (Spec 08).
 - **The user can override:** Quality (Auto, High, Medium, Low) in the Display section. A manual
-  pick turns the governor off.
+  pick turns the governor off, with a mouse too.
+- **Cost:** two clock readings a frame and a few additions; the frames of the last 3 s are looked through four times a second (at most
+  360 of them, under 0.05 ms). Physics and random draws aren't touched.
 - **Reduced drawing is honest:** fewer dust tracers drawn means each drawn one stands for more:
   its opacity, then (once opacity reaches 1) its size, scale so drawn count × opacity × area
   stays High's, and the curtain reads the same density. Never a different storm.
@@ -240,7 +257,7 @@ windows, 10 s between changes), target frame rates (60, 30 fps), the tier table.
   under High, Medium and Low, and a seeded run's storm record (Spec 16) is identical across tiers.
 - **MOB-09**: The governor steps down after 3 s of median frames more than 15% over the target,
   steps up after 10 s under 60% of it, changes at most once per 10 s, and doesn't oscillate on
-  a frame-time trace that sits at the boundary; with a fine pointer Auto stays High.
+  a frame-time trace that sits at the boundary. (With a fine pointer: MOB-20.)
 - **MOB-10**: The frame test picks the highest tier whose estimated frame time fits the target,
   from a recorded set of frame-time samples; a manual Quality pick turns the governor off.
 - **MOB-11**: High's settings equal today's (pixel ratio cap 2, volume scale 0.35, today's step
@@ -264,6 +281,12 @@ windows, 10 s between changes), target frame rates (60, 30 fps), the tier table.
 - **MOB-19** (v1.8): In Medium, the radar card's rectangle is the same with the status line
   hidden and with it showing one line; the bottom column still doesn't overlap the radar.
 
+- **MOB-20** (v1.10): With a fine pointer, Auto starts at High and goes down one tier after 3 s of
+  frames averaging more than 15% over the target, at most once per 10 s (a try higher is given up after 3 s); frames whose main-thread
+  work alone exceeds the target don't count unless they took over a target longer than it, and nothing changes when fewer than half do count.
+  A step down that shortens frames by less than 5% is taken back within 4 s and none follows until the
+  next storm or until frames are 15% longer still. It goes up only for a new storm or a resized window, one tier each. A manual pick turns it off.
+
 Not checked on real devices (v1.5, the user's decision at the preliminary gate): the layout,
 touch and tiers are checked in the browser's device emulation and on this laptop's GPU only.
 See Simplifications.
@@ -274,10 +297,9 @@ See Simplifications.
 - No haptics, no device-motion camera.
 - No separate mobile physics. A device too slow for real time runs in slow motion.
 - No phone-specific redesign of the report's content; it reflows, it isn't shortened.
-- The tiers don't fix the storm's GPU cost on desktop: High stays the default in Wide mode with
-  a fine pointer, and Auto stays High there (the user, 2026-12-14, on BL-033: keep the full
-  picture on a laptop, ~50 fps on an Apple M5 at High after Spec 11 v1.5; Medium and Low remain
-  one choice away in Display).
+- With a mouse, the rule (MOB-20) was tried on an Apple M5 with its card overloaded on purpose, not on a slower laptop. What
+  such laptops would get is estimated from a published graphics test (Phase 14, slice B3).
+- A processor that is too slow isn't helped by the tiers: those frames stay late, and the storm runs in slow motion.
 - The command-line wind tunnel (Spec 12) has no UI, so nothing to adapt.
 - **No real-device checks** (v1.5, the user's decision at the preliminary gate). Everything is
   checked in the browser's device emulation and timed on a laptop GPU at a phone's drawn size.
@@ -332,7 +354,7 @@ Made by Claude (CLAUDE.md rule 1).
 14. **One pin at a time in Compact** (v1.2): a phone has room for one card above the peek bar;
     with more room (tablets) pins add up as on desktop.
 
-15. **Auto is High with a mouse** (v1.3): the governor only runs on touch devices. On a laptop
+15. **Auto is High with a mouse** (v1.3; replaced by decision 22 in v1.10): the governor only runs on touch devices. On a laptop
     it would lower today's picture whenever the storm is heavy. The user kept it so on BL-033
     (2026-12-14).
 16. **Tiers scale what the renderer has** (v1.3): the v1.0 table named rain particles, shadow
@@ -357,9 +379,21 @@ Made by Claude (CLAUDE.md rule 1).
     goes (slow motion, the detail zone, the end of a run), and a card that rides on it moves with
     every change; a fixed slot of one line keeps it still. A status that wraps to more lines
     still pushes it up, rather than covering it.
+22. **With a mouse, Auto may lower the picture** (v1.10, the user, 2026-12-24, with Phase 14's figures: at High an Iris Xe laptop
+    is estimated at 26–35 fps, at Low 41–59). On this Mac nothing changes in a window; full screen (3024 × 1700) close to the tornado High
+    takes 20 ms and Medium 10, so it goes to Medium there.
+23. **The average, not the median, with a mouse** (v1.10): on a 60 Hz screen a frame takes one refresh or two, so at 50 fps the median says 16.7 ms,
+    on time. The average is what the frame rate is made of.
+24. **No separate frame test with a mouse** (v1.10): it runs before there is a tornado, when the picture is cheapest, and a wrong pick would
+    cost a fast laptop its picture. Starting at High costs a slow one a few rough seconds, once.
+25. **Slow graphics told from a slow processor by the main thread's own time** (v1.10): graphics timers would say it outright, but Firefox and Safari
+    don't offer them, and they cost time themselves. That time isn't the processor's alone: the main thread also waits for an overloaded card
+    (900 m from an EF4, 6 ms of it at 640 × 360 and 17 at 5400 × 3040), hence the second half of the test.
 
 ## Changelog
 
+- v1.10 (2026-12-24, Phase 14 slice B3): with a mouse, Auto lowers the picture when the graphics card can't keep up (MOB-20,
+  decisions 22–25), by the user's decision; MOB-09 is about touch devices only. The tiers themselves are unchanged. Approved.
 - v1.9 (2026-12-16, Phase 11 demo): a cap on stripped-leaf tracers per tier (Spec 15 v1.8).
 - v1.8 (2026-12-16, Phase 11 demo): Medium keeps one status line's room under the radar card
   (decision 21, MOB-19); the user saw the card jump up each time the slow-motion line appeared.
