@@ -2680,7 +2680,7 @@ export class DetailHouse {
 
   /** A tree body in this house's world: debris piece `id`, at its pose. */
   addTree(id: number, tree: TreeBody, pose: { pos: Vec3; q: readonly [number, number, number, number]; vel: Vec3; angVel: Vec3 }): void {
-    const built = buildTreeBody(this.sw.world, tree, pose, { friction: REST_FRICTION, restitution: 0.1, softCcd: SOFT_CCD_M, threshold: 500, hooks: false, joint: "impulse" });
+    const built = buildTreeBody(this.sw.world, tree, pose, { friction: REST_FRICTION, restitution: 0.1, softCcd: SOFT_CCD_M, threshold: 500, hooks: false });
     const rec: TreeRec = { id, house: this, tree, built, plates: treePlates(tree), reported: false };
     this.trees.set(built.body.handle, rec);
     this.sw.trees.set(built.body.handle, rec);

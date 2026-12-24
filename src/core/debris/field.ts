@@ -23,7 +23,7 @@ import { CHIMNEY, CONDENSER, CONTENTS, DRYWALL_COLOR, FENCE, GUTTER, PARTITION_A
 import { ALL_HOUSE, clipEnvelope, clipSlab, dirToWorld, failedHouseKeys, housePartsTouched, FLOOR_PLANE, hasEnvelope, insideLocal, lyingOnSlab, overFloor, overSlab, planesOf, pointToWorld, boxOverlaps, eaveY, housePartStands, slabHalf, surfaceAt, toLocal } from "../impact/envelope";
 import type { EnvelopeHit, Extent, ImpactTargets, PlaneId, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
-import { arrives, bounce, floorUnder, halfExtentAlong, nearVehicle, reachOf, touchesPiece, touchesVehicle, unbury, wallBetween } from "../impact/contact";
+import { arrives, bounce, floorUnder, halfExtentAlong, nearVehicle, reachOf, touchesPiece, touchesVehicle, unbury, vehicleTouchesTree, wallBetween } from "../impact/contact";
 import { blockPartsTouched, blockPlaneOpen, blockShiftCarries, blockSurfaceAt, blockUnder, clipBlock, failedPartKey, floorCellUnder, floorY, isRoofPlane, nearBlock, resolveBlockImpact } from "../blocks/contact";
 import type { BlockHit } from "../blocks/contact";
 import { blockToWorld } from "../blocks/layout";
@@ -32,7 +32,7 @@ import { unitBox, unitFloorBox } from "../blocks/unit";
 import type { BlockBuilding, BlockFailure, BlockImpact } from "../blocks/types";
 import type { Missile } from "../impact/impact";
 import type { LightHold, Piece } from "./piece";
-import { stemProbes } from "../trees/debris";
+import { crownSlices, stemProbes } from "../trees/debris";
 import type { TreeBody } from "../trees/debris";
 import { betaFromLnZ0, effLnZ0, isField, tableAt } from "../terrain/roughness";
 import { PROFILE_EPSILON, TERRAIN_BETA } from "../../config/wind";
@@ -2119,17 +2119,24 @@ export class DebrisField {
   blockParts(p: Piece, blocks: readonly BlockBuilding[]): { b: BlockBuilding; keys: string[] }[] {
     const out: { b: BlockBuilding; keys: string[] }[] = [];
     for (const b of blocks) {
-      // A leaning tree: from its foot to its tip. Its crown gives way; the stem is what rests.
-      const stem = p.tree ? stemProbes(p.pos, p.q, p.tree.stemLen) : null;
-      if (stem) {
-        const keys = new Set(stem.flatMap((q) => blockPartsTouched(b, q, STEM_REACH)));
-        if (keys.size) out.push({ b, keys: [...keys] });
-        continue;
-      }
-      const keys = blockPartsTouched(b, p.pos, this.halfAlong(p, b));
+      const keys = p.tree ? this.treeParts(p, b, (at, half) => blockPartsTouched(b, at, half)) : blockPartsTouched(b, p.pos, this.halfAlong(p, b));
       if (keys.length) out.push({ b, keys });
     }
     return out;
+  }
+  /** The parts of a building a fallen tree lies on, from its foot to its tip: its stem's, and its crown's, which is what most of
+   *  them rest on (Spec 15 v1.19, decision 34). */
+  private treeParts(p: Piece, b: Building | BlockBuilding, touched: (at: Vec3, half: Vec3) => string[]): string[] {
+    const keys = new Set(stemProbes(p.pos, p.q, p.tree!.stemLen).flatMap((at) => touched(at, STEM_REACH)));
+    const own = [{ x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 1 }].map((a) => qrot(p.q, a)) as [Vec3, Vec3, Vec3];
+    const axes = [dirToWorld(b, { x: 1, y: 0, z: 0 }), { x: 0, y: 1, z: 0 }, dirToWorld(b, { x: 0, y: 0, z: 1 })] as const;
+    const dot = (u: Vec3, v: Vec3): number => Math.abs(u.x * v.x + u.y * v.y + u.z * v.z);
+    for (const { at, half } of crownSlices(p.pos, p.q, p.tree!)) {
+      // (Across the stem a slice is a square on its corner.)
+      const [x, y, z] = axes.map((n) => half.x * dot(own[0], n) + half.y * Math.max(dot(own[1], n), dot(own[2], n))) as [number, number, number];
+      for (const k of touched(at, { x, y, z })) keys.add(k);
+    }
+    return [...keys];
   }
   /** A heavy piece handed back at rest: noted under what it is on or against (Spec 22 v1.3). */
   private restOnBlocks(p: Piece, targets?: ImpactTargets): void {
@@ -2143,8 +2150,7 @@ export class DebrisField {
     for (const site of houses) {
       const b = site.detail && site.standIn ? site.standIn : site;
       if (b.sweep.failed) continue;
-      const stem = p.tree ? stemProbes(p.pos, p.q, p.tree.stemLen) : null;
-      const keys = stem ? [...new Set(stem.flatMap((q) => housePartsTouched(b, q, STEM_REACH)))] : housePartsTouched(b, p.pos, this.halfAlong(p, b));
+      const keys = p.tree ? this.treeParts(p, b, (at, half) => housePartsTouched(b, at, half)) : housePartsTouched(b, p.pos, this.halfAlong(p, b));
       if (keys.length) out.push({ b, keys });
     }
     return out;
@@ -2157,10 +2163,9 @@ export class DebrisField {
   private readonly onVehicle = new Map<number, { p: Piece; x: number; z: number; at: Vec3 }[]>();
   private restOnVehicles(p: Piece, targets?: ImpactTargets): void {
     if (!targets?.vehiclesNear || !this.isHeavy(p)) return;
-    const mid = p.tree ? stemProbes(p.pos, p.q, p.tree.stemLen) : [p.pos];
-    const r = p.tree ? p.tree.stemLen : Math.hypot(...p.def.dims) / 2;
-    for (const v of targets.vehiclesNear(p.pos.x, p.pos.z, r)) {
-      const on = p.tree ? mid.some((c) => nearVehicle(v, c, STEM_REACH)) : touchesVehicle(p, v, VEHICLE_REACH);
+    const stem = p.tree && stemProbes(p.pos, p.q, p.tree.stemLen);
+    for (const v of targets.vehiclesNear(p.pos.x, p.pos.z, reachOf(p))) {
+      const on = stem ? stem.some((c) => nearVehicle(v, c, STEM_REACH)) || vehicleTouchesTree(v, p, VEHICLE_REACH) : touchesVehicle(p, v, VEHICLE_REACH);
       if (!on) continue;
       const e = { p, x: p.pos.x, z: p.pos.z, at: { ...v.pos } };
       const list = this.onVehicle.get(v.id);
