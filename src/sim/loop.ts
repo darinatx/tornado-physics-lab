@@ -892,6 +892,7 @@ export function createSim(
     const headingChanged = pending.heading !== undefined && pending.heading !== params.heading;
     params = { ...params, ...pending };
     if (headingChanged) headingDeg = params.heading;
+    world.lookAgain();
     pending = null;
   }
 

@@ -246,7 +246,7 @@ which the old full scan runs beside it and must agree.
 | *(D: slice C found no such rule that changes nothing)* A building far from the storm isn't looked at | wind in range; the storm's rear-flank winds, which reach farther; a debris hit; inside pressure still leaking out; a slide; the detail zone taking or giving it back; new tornado settings mid-run; a reset |
 | Only changed buildings are sent | a change that doesn't raise the building's revision number (lost siding may be one); a house handed back by the detail zone; a reset or another town |
 | Only part of the roughness field is rebuilt | a flattened house, fallen trees, scoured ground, and all that lies downwind of them |
-| *(D)* An intact building, in town or in the detail zone, waits until the wind could break something | a debris hit; anything of it failing; a window breaking or another opening; a neighbor or tree falling on it; a new roughness field; suction vortices; the storm's rear-flank winds; a slide; a reset |
+| *(D, built: DMG-19)* A building in town waits until wind and pressure together could break the weakest part it has left | a debris hit; anything of it failing; a window breaking or another opening; a neighbor or tree falling on it; a new roughness field; suction vortices; the storm's rear-flank winds; a slide; a reset |
 | *(D)* A piece high in the air meets nothing | coming down; a taller building ahead; a sideways gust toward one; a tree top or crown reaching below its center; the detail zone taking it |
 | *(D)* A falling tree gets its extra solver rounds late | first touch of anything; the wind swinging it back up; its support going |
 | A ground tile isn't read again for the roughness | a cell's state changing; the tile being new; wind alone still makes a new field, so what waits for its wind looks again |
@@ -589,3 +589,21 @@ clearing 0.51, groups 0.46, results 0.35, events 0.21, the town 0.17.
 | Trees and poles on a hinge | 22, of them 8 touching nothing |
 
 3,349 pairs are checked for contact, and 1,738 of them don't touch. Of the 321 touches between two bodies, 24 (7%) have both above 10 m: not rare, which speaks against D2's second item as planned.
+
+### D4, first item: buildings and trees wait for their wind
+
+A building is looked at only when wind and pressure together could break the weakest part it has left (Spec 03 v2.18, Spec 22 v1.19: the user's rule). Trees wait longer and their full load is worked out far less often (Spec 15 v1.21).
+
+| ms a physics step, EF4 over the mixed town, old and new in turn | Before | Now |
+|---|---|---|
+| Houses and typed buildings | 1.24 | 0.80 |
+| Trees | 0.71 | 0.43 |
+| Poles | 0.05 | 0.04 |
+| Damage in all | 2.00 | 1.27 |
+
+- *Looks at buildings:* 3,800 a damage step before, about 800 now. A third of those left are in the band of the suction vortices, where the wind changes too fast for any wait.
+- *The same storm:* with buildings waiting or not, all 72,663 failures in 35 s of the EF4 pass come at the same steps, in the same order. Peak winds differ by at most 0.23 mph and inside pressures by at most 0.17 Pa. Parked vehicles set off
+  at the same steps too. A run isn't the same to the last bit, since the peaks and pressures differ in the last digits, so it went through the comparison over 8 seeds: inside every limit in both scenes.
+- *Found on the way:* the calm screen took a fence as square to the wind whichever way it ran, so 450 houses with one run of fence left were worked out in full at every step (fixed, no result changes).
+- *What wakes them* (DMG-19): the row in the table above, each with its test.
+- *A town of 4 times the area* (SIM-19): a step costs 8% more (9.63 → 10.41 ms with the heavy engine in line), inside the 10% (27% before). A frame costs 13% more (1.30 → 1.47 ms; 36% before): not yet.

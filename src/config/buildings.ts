@@ -40,6 +40,15 @@ export const APC_TAU = {
   breached: 0.05,
 } as const;
 
+/** How long a building can go unlooked-at (Spec 03 v2.18). */
+export const BUILDING_WAIT = {
+  /** The longest waits tried, in damage steps (1/30 s), the first that leaves the wind room to rise is used: 0.5 s at most, so that the highest
+   *  wind it has seen, and its inside pressure, stay right in between (DMG-18). */
+  tries: [15, 5, 2],
+  /** Added to the rate the wind can rise at (m/s², gust and rounding allowance; as TREES.rateFloor). */
+  rateFloor: 1,
+} as const;
+
 /** Dead loads resisting uplift (Pa). */
 export const DEAD_LOAD = {
   deck: 100,

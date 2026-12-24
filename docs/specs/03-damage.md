@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.17) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.18) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -192,7 +192,7 @@ way wherever it is read (the inspector, the storm report, a store's own table: S
 
 ### Update rate
 
-Damage is evaluated at 30 Hz for houses within 6·R_max of the tornado.
+Damage is evaluated at 30 Hz for houses within 6·R_max of the tornado, and *(v2.18)* a house is looked at only when something of it could fail (Waiting).
 
 *Calm screens.* A house is evaluated in full only when something in it could fail. Two screens
 decide it, and both are exact: a house they pass is one the full evaluation would leave
@@ -213,11 +213,26 @@ unchanged (DMG-17).
    - the lateral parts the full check reaches;
    - veneer, per face;
    - the porch;
-   - the extras whose load is q times a fixed factor.
+   - the extras whose load is q times a fixed factor;
+   - fence runs, each at the wind's angle to it (v2.18).
 
 A house is always evaluated in full when it has queued debris impacts, an unsupported roof bay,
 or a part whose support is gone. The class capacities are rebuilt with the weakest capacity,
 after any failure.
+
+*Waiting (v2.18).* A house, or a typed building (Spec 22), that nothing could break yet isn't looked at at all. The rule isn't a distance and isn't
+a fixed pressure: it waits until wind and pressure together could break the weakest part it has left. Each look works out how long that is.
+1. *The pressure.* The most the outside pressure can change there during the wait: ρ·v²/r at the nearest the core's edge can come, times the
+   way the tornado goes, with its growth. All of it is taken as a difference between inside and outside, on top of today's.
+2. *The wind.* With that pressure, the least rise of the wind, in any direction, that brings any part class to its capacity: the larger of two safe
+   bounds, one for the worst direction, the other with today's face coefficients and how far such a rise can turn the wind.
+3. *The wait.* The steps in which the wind there can't have risen that much (Spec 15's rate, with 25% to spare), for a wait of at most 15 damage
+   steps (0.5 s), then of 5, then of 2. In the band of the suction vortices, and after a step in which anything of it failed, there is no wait.
+
+A look after a wait first lets the inside pressure catch up over the steps missed, with the outside pressure going evenly from what it was to what it is
+(closed form). The peak wind is the highest at a look. Everything ends its wait at once when something could make the reckoning wrong (DMG-19):
+a debris hit; a change by anyone (`World.touch`); the detail zone taking or giving back the house; a new roughness field; a new grid of the storm's wind; new
+tornado settings; the wind anywhere coming to change 25% faster than when the waits were given. In a wind tunnel nothing waits.
 
 ## Interface
 
@@ -280,6 +295,11 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
   from random directions, with pressure changes and with each part class's capacities scaled at
   random so that every class is sometimes the weakest; half the houses start with the damage an
   earlier gust from another direction left (roof bays down, panels unbraced).
+- **DMG-18** *(v2.18)*: Waiting changes no damage: a storm over houses and typed buildings breaks the same parts at the same steps whether they wait or are looked at
+  at every step, with peak winds within 0.25 mph and inside pressures within 1 Pa. Each of its parts is safe by itself: within the rise a house is given
+  nothing fails, whichever way the wind turns; no point's wind or pressure rises faster than a wait allows for, in the core, among its vortices, in the
+  rear-flank winds, or as the tornado grows.
+- **DMG-19** *(v2.18)*: Whatever could make a wait wrong ends it: each cause listed under Waiting is seen at the next damage step.
 - **DMG-14**: Every house has its closest approach to the core edge: the minimum over
   damage steps with an active tornado of (distance from the house center to the axis − R_max)
   at that step, in m (negative inside the core; +∞ before any); damaged, destroyed and
@@ -321,9 +341,23 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
    calibrated part gets a weak and a strong factor (siding, covering and glass vary with
    construction quality as much as framing does: aged vinyl and three-tab shingles against
    high-wind-rated siding, architectural shingles and impact glass).
+6. **Buildings wait for wind and pressure together (v2.18):** the user's rule. A distance or a fixed pressure would be simpler, but a building with a weak part left can fail
+   far out, and an intact one stands in the core's edge without harm. What is given up: a peak wind between two looks (at most 0.23 mph in the EF4 pass over
+   the mixed town), and an inside pressure that follows a straight line between looks (at most 0.17 Pa). No part fails at another step.
+7. **25% to spare on how fast the wind changes (v2.18):** a wait is reckoned from how fast the storm changes now. When it comes to change faster than that spare
+   covers, everything is looked at and waits anew. While the default tornado grows that is a few steps in a hundred.
+
+## Cost
+
+*(v2.18)* In the EF4 pass over the mixed town (3,808 buildings) a look at every one at every damage step is 3,800 looks; with waiting about 800. A wait costs two or three
+evaluations of closed forms at the end of a look, and one compare for each building that waits. What is left is mostly the band of the suction vortices, where the wind
+changes too fast for any wait. Houses and typed buildings: 1.24 → 0.80 ms a physics step.
 
 ## Changelog
 
+- v2.18 (2026-12-24, Phase 14 slice D): the calm screen by part class takes a fence run at the wind's real angle to it, as the full evaluation does. Until now every run counted as square to
+  the wind, so a house whose fence had lost all but the run along the wind was evaluated in full at every step for the rest of the storm: 450 of the 490 full evaluations a step in the EF4 pass over the
+  mixed town. No result changes (DMG-17). Houses wait until wind and pressure together could break something of them (Waiting, DMG-18, DMG-19, Cost, decisions 6 and 7). Approved.
 - v2.17 (2026-12-24, Phase 14 slice C): the closest approach (DMG-14) is worked out from the storm's path when someone looks at it (Spec 08
   v1.25), with the same value; the criterion says damage steps, as it always was. Approved.
 - v2.16 (2026-12-22, Phase 13, BL-032): the shift off the foundation takes 1.5 s instead of one step

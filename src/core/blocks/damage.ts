@@ -8,7 +8,7 @@ import type { CapacityKey, BlockCapacities, BlockPart, DamageMeasure, DamageRule
 import { APC_TAU, CP, CP_FREESTANDING, CPI, FRAGILITY } from "../../config/buildings";
 import { MS_PER_MPH } from "../../config/units";
 import { lognormal } from "../damage/building";
-import { faceCp, faceNormal, velocityPressure } from "../damage/loads";
+import { deficitAfter, faceCp, faceNormal, velocityPressure } from "../damage/loads";
 import { createRng } from "../math/rng";
 import { LOCAL_NORMALS } from "../damage/layout";
 import { bayCenter, blockToWorld, layoutBlock, unbracedRoof, worldToBlock } from "./layout";
@@ -303,6 +303,23 @@ function reserve(samples: number, rooms: number): void {
 
 /** Rounding allowance: below this share of the screen nothing in the full check can exceed. */
 const MARGIN = 1 - 1e-6;
+
+/** How much the wind (m/s) may rise at any of its samples before anything of a typed building could fail with at most `apc` Pa between inside and
+ *  outside (Spec 22 v1.19), from its calm screen, which holds for any direction. */
+export function blockQuietRise(b: BlockBuilding, winds: Float64Array, apc: number): number {
+  const q = Math.min(b.screen.inside - apc / K_WALL, b.screen.outside) * MARGIN;
+  if (!(q > 0)) return 0;
+  let most = 0;
+  for (let i = 0; i < b.samples.length; i += 3) most = Math.max(most, winds[i]! ** 2 + winds[i + 1]! ** 2 + winds[i + 2]! ** 2);
+  return Math.sqrt((2 * q) / AIR_DENSITY) - Math.sqrt(most);
+}
+
+/** Bring its rooms' inside pressures over the `steps` damage steps it wasn't looked at, as `ventHouse`. */
+export function ventBlock(b: BlockBuilding, from: number, to: number, steps: number, dt: number): void {
+  reserve(0, b.rooms);
+  roomOpenings(b, noCp, screenArea, screenCp);
+  for (let r = 0; r < b.rooms; r++) b.deficitIn[r] = deficitAfter(b.deficitIn[r]!, from, to, steps, dt, screenArea[r]! > 0 ? APC_TAU.breached : APC_TAU.sealed);
+}
 
 /**
  * One damage evaluation. `winds`: the wind (m/s) at each of `b.samples`; `deficitOut`: the

@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.20) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.21) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -250,7 +250,7 @@ have reached its next threshold (limbs, branches, its failure bound, or DOD 5 on
 wind at a fixed point rises at most at the field's steepest rate, the core edge's gradient
 √(S² + ir²)·V_max/R_max times the core's speed, doubled for the direction-dependent β, plus the
 life cycle's changes in V_max and R_max and 1 m/s² spare. So a tree m below its threshold waits
-⌊m / (rate · Δt)⌋ steps (at most 8, 1.3 s), and a new roughness field rechecks every tree.
+⌊m / (rate · Δt)⌋ steps (at most 15, 0.5 s; 8 until v1.21), and a new roughness field rechecks every tree.
 The result is the same as checking every tree every step (TREE-10). An EF4 at R_max 300 m has
 ~16,700 trees in range; the skip cut the step from 4.9 to 1.8 ms (one damage step, Apple M5). A tree's DOD 1–2 checks are two compares. The full load
 (closed-form stem moments, the deflection and P-Δ at 1 m steps, σ(z)) runs only when the crown
@@ -284,6 +284,13 @@ outside the band waits no longer than the band takes to reach it (the core's spe
 the change in R_max per step). Everywhere, the rate gains the change in their weight m (the
 ring's weakening and their peak, A·(|Δ(m·V_max)| + V_max·|Δm|)). Same results as checking every
 tree every step, also for a core standing still where only the orbit moves the wind (TREE-10).
+
+*(v1.21, Phase 14 slice D)* **Three things that cost less.** Same trees broken at the same steps (TREE-10).
+- Outside 1.5 R_max the vortex's wind is flatter than at the core's edge, so the rate there is its own slope, (1 + α)·v_t(r)/r, at the nearest the core can come during the
+  wait, doubled as above and with the life cycle's changes scaled by v_t(r)/V_max. Poles and parked vehicles (Spec 23), which use the same rate, wait longer too.
+- The bound on a tree's failure wind has a margin of 1.3 on the load, so in strong wind thousands of trees passed it and had their full load worked out at every
+  look without failing. The first time the wind passes it, the tree's own failure wind is found by halving (about 9 loads, once), for the wind profile worst for it, less 0.5%.
+- A tree that waits costs one compare, before anything else is read. All trees are looked at when the wind anywhere comes to change 25% faster than before.
 
 The town's ~22,000 trees (about 14,800 on lots and streets) are found through a 50 m grid. The
 roughness field re-reads a tree only when its DOD changes. The view gets the trees whose state
@@ -612,6 +619,8 @@ In `src/config/trees.ts`, each with unit and source.
 
 ## Changelog
 
+- v1.21 (2026-12-24, Phase 14 slice D): trees are looked at less often, and their full load is worked out far less often (Cost): 0.71 → 0.43 ms a physics step in the EF4 pass over
+  the mixed town, with the same result (TREE-10). Approved.
 - v1.20 (2026-12-24, Phase 14 slice B2): far trees in Low's shapes at every tier (Spec 06 REND-45; note in decision 20). Approved.
 - v1.19 (2026-12-24, BL-108): uprooted trees fall in a full heavy world too (TREE-19, decisions 30 to 34, Spec 04 DEB-51), a crown that
   starts inside a house or a flying piece isn't thrown, one the wind swings back up isn't held upright, and one lying on its crown falls on when what is under it goes. The heavy

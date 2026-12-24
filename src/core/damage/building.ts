@@ -3,6 +3,8 @@
  * permanent failures, cascades, DOD from what's missing, survey EF estimate.
  */
 import {
+  CPI,
+  APC_TAU,
   BASE_CAPACITY,
   BAY_NEIGHBOR_FACTOR,
   CORNER_BRACING_FACTOR,
@@ -22,15 +24,16 @@ import {
 } from "../../config/buildings";
 import type { CalibratedPart, ConstructionClass, Part } from "../../config/buildings";
 import { MS_PER_MPH } from "../../config/units";
+import { AIR_DENSITY } from "../../config/atmosphere";
 import type { Vec3 } from "../math/vec";
 import { efRating, mphToMs } from "../wind/efScale";
 import type { EFRating } from "../wind/efScale";
 import { layoutPanels, lowerFrom, panelCenter, upperPanels } from "./layout";
-import { bayLoad, computeHouseLoads, coverLoad, deckLoad, faceNormal, internalCp, sidingLoad, updateApc, velocityPressure, wallSigned } from "./loads";
+import { bayLoad, computeHouseLoads, coverLoad, deckLoad, deficitAfter, faceNormal, internalCp, sidingLoad, updateApc, velocityPressure, wallSigned } from "./loads";
 import type { Building, FailureRecord, HouseSpec, MissileInfo, Simple } from "./types";
 import { applyImpacts } from "../impact/impact";
 import type { Recorder } from "../impact/impact";
-import { contentsReach, createExtras, fenceLoad, heightFactor, porchLoad, qAt, veneerLoad } from "./extras";
+import { contentsReach, createExtras, fenceLoad, fenceNormal, heightFactor, porchLoad, qAt, veneerLoad } from "./extras";
 import { CHIMNEY, CONDENSER, FENCE } from "../../config/structure";
 import { newSlide } from "./slide";
 
@@ -206,9 +209,12 @@ interface ClassCaps {
   bay: number;
   /** min over the lateral parts the check reaches of capacity ÷ its share of L.lateral */
   lateral: number;
-  /** Extras loaded as q × a fixed factor (chimney, gutters, condenser, fence, free contents):
+  /** Extras loaded as q × a fixed factor (chimney, gutters, condenser, free contents):
    *  the least q that could fail one (Pa). */
   extrasQ: number;
+  /** Fence runs still up: the q that fails one the wind meets square on (Pa), and its normal (v2.18). A run along the wind
+   *  outlasts any wind that has taken the others. */
+  fence: { q: number; x: number; z: number }[];
   /** Veneer per face (load −q·C_p) and the porch (q·(C_p,front − C_p,roof)). */
   veneer: number[];
   porch: number;
@@ -245,7 +251,7 @@ export function anchoredWall(b: Building): number {
 
 function classCaps(b: Building): ClassCaps {
   const inf = () => [Infinity, Infinity, Infinity, Infinity];
-  const c: ClassCaps = { siding: inf(), pane: inf(), panel: inf(), garage: Infinity, coverEdge: Infinity, coverField: Infinity, deckEdge: Infinity, deckField: Infinity, bay: Infinity, lateral: Infinity, extrasQ: Infinity, veneer: inf(), porch: Infinity, structural: false, open: false };
+  const c: ClassCaps = { siding: inf(), pane: inf(), panel: inf(), garage: Infinity, coverEdge: Infinity, coverField: Infinity, deckEdge: Infinity, deckField: Infinity, bay: Infinity, lateral: Infinity, extrasQ: Infinity, fence: [], veneer: inf(), porch: Infinity, structural: false, open: false };
   const P = b.panels;
   extrasCaps(b, c);
   b.siding.forEach((s, k) => {
@@ -326,8 +332,7 @@ function extrasCaps(b: Building, c: ClassCaps): void {
   });
   const u = x.condenser;
   if (u && !u.failed) q(u.cap, heightFactor(b, CONDENSER.size[1] / 2) * CONDENSER.cd);
-  // a fence run: q·h(z)·C_p,free·|cos| ≤ q·h(z)·C_p,free
-  x.fence?.forEach((r) => !r.failed && q(r.cap, heightFactor(b, FENCE.height / 2) * CP_FREESTANDING));
+  x.fence?.forEach((r) => !r.failed && c.fence.push({ q: r.cap / (heightFactor(b, FENCE.height / 2) * CP_FREESTANDING), ...fenceNormal(b, r) }));
   const down = lowerDown(b);
   if (down > 0) {
     const share = lowerDownShare(b);
@@ -365,6 +370,7 @@ export function calmByClass(b: Building, wind: Vec3, pApc: number): boolean {
   if (q > c.extrasQ * SCREEN_MARGIN) return false;
   // the face pressure coefficients as computeHouseLoads finds them (faceCp)
   const mag = Math.hypot(wind.x, wind.z);
+  for (const r of c.fence) if (q * Math.abs(wind.x * r.x + wind.z * r.z) > r.q * mag * SCREEN_MARGIN) return false;
   for (let f = 0; f < 4; f++) {
     if (mag < 1e-9) {
       CPF[f] = 0;
@@ -403,6 +409,81 @@ export function calmByClass(b: Building, wind: Vec3, pApc: number): boolean {
 }
 
 /** The top plate can't bridge two missing panels in a row, and a gable can't stand on half a wall. */
+/** The velocity pressure (Pa) at which the first class of a house could fail with these pressure coefficients on its faces, this internal one and at
+ *  most `apc` Pa between inside and outside: `calmByClass`' comparisons turned round, but for what depends on the wind's angle to one plane. */
+function classLimit(c: ClassCaps, cpf: readonly number[], hi: number, lo: number, apc: number): number {
+  let q = Math.min(
+    c.extrasQ,
+    c.lateral / (CP.windward - CP.leeward),
+    c.porch / Math.max(cpf[3]! - CP.roofAverage, 1e-9),
+    (c.bay + DEAD_LOAD.roof - apc) / (hi - CP.roofAverage),
+    (c.deckEdge + DEAD_LOAD.deck - apc) / (hi - CP.deckEdge),
+    (c.deckField + DEAD_LOAD.deck - apc) / (hi - CP.deckField),
+    (c.coverEdge - apc) / (hi - CP.coverEdge),
+    (c.coverField - apc) / (hi - CP.coverField),
+  );
+  for (let f = 0; f < 4; f++) {
+    const cp = cpf[f]!;
+    const out = hi - cp;
+    // (Pushed in by the wind, it can still come off by the pressure alone.)
+    q = Math.min(q, out > 0 ? (c.siding[f]! - apc) / out : c.siding[f]! >= apc ? Infinity : 0);
+    q = Math.min(q, (Math.min(c.pane[f]!, c.panel[f]!, f === 3 ? c.garage : Infinity) - apc) / Math.max(cp - lo, out));
+    if (cp < 0) q = Math.min(q, c.veneer[f]! / -cp);
+  }
+  return q;
+}
+const WORST = [0, 0, 0, 0];
+
+/**
+ * How much the wind (m/s) may change, whatever way it turns, before anything of this house could fail with at most `apc` Pa between inside and outside
+ * (Spec 03 v2.18). 0 or less: something could now. The larger of two bounds: with each face's coefficient at its worst over all directions, and with
+ * the coefficients of now, as far as the wind can change without a face going from windward to side or leeward.
+ */
+export function quietRise(b: Building, wind: Vec3, apc: number): number {
+  let c = CLASS_CAPS.get(b);
+  if (!c) CLASS_CAPS.set(b, (c = classCaps(b)));
+  if (c.structural) return 0;
+  const speed = Math.hypot(wind.x, wind.y, wind.z);
+  const level = Math.hypot(wind.x, wind.z);
+  const room = (q: number) => (q > 0 ? Math.sqrt((2 * q * SCREEN_MARGIN) / AIR_DENSITY) - speed : 0);
+  // How far the wind is from the nearest line between two of a face's coefficients, 45° off its normals (m/s)
+  const n = b.normals[0]!;
+  const along = Math.abs(wind.x * n.x + wind.z * n.z);
+  const across = Math.sqrt(Math.max(level * level - along * along, 0));
+  const turn = Math.abs(along - across) * COS45_SCREEN * SCREEN_MARGIN;
+  let rise = 0;
+  if (turn > 0.1) {
+    for (let f = 0; f < 4; f++) {
+      const nv = b.normals[f]!;
+      const cos = -(wind.x * nv.x + wind.z * nv.z) / level;
+      CPF[f] = cos >= COS45_SCREEN ? CP.windward : cos <= -COS45_SCREEN ? CP.leeward : CP.side;
+    }
+    const cpi = internalCp(b, CPF);
+    rise = Math.min(turn, room(classLimit(c, CPF, cpi, cpi, apc)));
+  }
+  if (rise < speed) {
+    // (Windward for what the wind pushes in, side for what it sucks out: two looks at the same classes.)
+    const hi = b.breached ? CPI.dominantOpeningFactor * CP.windward : CPI.enclosed;
+    const lo = b.breached ? CPI.dominantOpeningFactor * CP.roofAverage : CPI.enclosed;
+    const q = Math.min(classLimit(c, WORST.fill(CP.side), hi, lo, apc), classLimit(c, WORST.fill(CP.windward), hi, lo, apc));
+    rise = Math.max(rise, room(q));
+  }
+  // A plane that stands free (a fence run, a wall of an open house): ½ρ·|w|²·|w·n|/|w_h| is at most ½ρ·((|w_h| + δ)·(|w·n| + δ) + w_y²)
+  const free = (q: number, x: number, z: number) => {
+    const at = Math.abs(wind.x * x + wind.z * z);
+    const most = (2 * q * SCREEN_MARGIN) / AIR_DENSITY - wind.y ** 2;
+    rise = Math.min(rise, most > level * at ? (Math.sqrt((level - at) ** 2 + 4 * most) - level - at) / 2 : 0);
+  };
+  for (const r of c.fence) free(r.q, r.x, r.z);
+  if (c.open) for (let f = 0; f < 4; f++) if (c.panel[f]! < Infinity) free(c.panel[f]! / CP_FREESTANDING, b.normals[f]!.x, b.normals[f]!.z);
+  return rise;
+}
+
+/** Bring a house's inside pressure over the `steps` damage steps of `dt` s it wasn't looked at (Spec 03 v2.18), as the outside's went evenly to `to`. */
+export function ventHouse(b: Building, from: number, to: number, steps: number, dt: number): void {
+  b.deficitIn = deficitAfter(b.deficitIn, from, to, steps, dt, b.breached ? APC_TAU.breached : APC_TAU.sealed);
+}
+
 export function bayUnsupported(b: Building, col: number): boolean {
   const w = b.bayWalls[col]!;
   const panels = b.panels;

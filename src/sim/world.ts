@@ -3,7 +3,7 @@
  */
 import { DAMAGE_RANGE_RMAX } from "../config/buildings";
 import { MS_PER_MPH } from "../config/units";
-import { updateBuilding } from "../core/damage/building";
+import { quietRise, updateBuilding, ventHouse } from "../core/damage/building";
 import type { Building, FailureRecord } from "../core/damage/types";
 import { pressureAt } from "../core/wind/pressure";
 import type { TornadoState } from "../core/wind/types";
@@ -19,7 +19,7 @@ import type { Terrain } from "../core/terrain/roughness";
 import { lotTrees, plantedTrees, townTrees, TreeStand } from "./trees";
 import type { TreeSpec } from "../core/trees/tree";
 import type { DiId } from "../config/damageIndicators";
-import { createBlocks, rateBuilding, updateBlockBuilding } from "../core/blocks/damage";
+import { blockQuietRise, createBlocks, rateBuilding, updateBlockBuilding, ventBlock } from "../core/blocks/damage";
 import { blockGrid } from "../core/blocks/contact";
 import { sampleWinds } from "../core/blocks/passes";
 import { equivalentHouseDod, isDestroyed } from "../core/blocks/rating";
@@ -30,12 +30,14 @@ import type { TownId } from "./mixedTown";
 import { townPaving } from "./streets";
 import { pavedWithin } from "../core/terrain/paving";
 import type { Paving } from "../core/terrain/paving";
+import { UNIT } from "../config/blockTypes";
 import { TREES } from "../config/trees";
 import { parkedVehicles, VehicleYard } from "./vehicles";
 import type { VehicleSpec } from "./vehicles";
 import { polesOf, PoleStand } from "./poles";
 import type { PoleSpec } from "../core/poles/load";
 import { ChangeLog, StormPath } from "./changes";
+import { BuildingWait } from "./buildingWait";
 
 export interface World {
   readonly buildings: readonly Building[];
@@ -67,8 +69,12 @@ export interface World {
   setDod(b: Building, dod: number): void;
   /** Which buildings changed (Spec 08 v1.25), by their number: the houses, then the typed buildings. */
   readonly changes: ChangeLog;
-  /** Something of this building changed that someone may keep a copy of. (`update` and `setDod` say so themselves.) */
+  /** Something of this building changed that someone may keep a copy of. (`update` and `setDod` say so themselves.) It is looked at at the next damage step. */
   touch(b: Building | BlockBuilding): void;
+  /** The tornado's settings changed: every building is looked at at the next damage step (Spec 03 v2.18). */
+  lookAgain(): void;
+  /** How often a building has been looked at (a building and damage step each counts one). */
+  readonly looks: number;
   /** Where the tornado has been, for closest approaches. */
   readonly path: StormPath;
   /** A building's closest approach to the core's edge so far: the least over the damage steps of (distance to the axis − R_max)
@@ -177,6 +183,7 @@ export function worldOf(town: TownLayout): World {
   const numbers = new Map(all.map((b, i) => [b, i]));
   /** Buildings whose peak wind rose since the frame last took them, with a flag and that peak (mph) for each: noted
    *  while the building is at hand, so that a frame needn't fetch thousands of them for one number. */
+  const wait = new BuildingWait(all.length);
   const peaks: number[] = [];
   const peaked = new Uint8Array(all.length);
   const peakNow = new Float64Array(all.length);
@@ -197,22 +204,34 @@ export function worldOf(town: TownLayout): World {
     let changed = false;
     for (let j = 0; j < blocks.length; j++) {
       const b = blocks[j]!;
+      const i = hood.buildings.length + j;
+      if (!b.impacts.length && wait.waiting(i)) continue;
       const reach = Math.hypot(b.width, b.depth) / 2;
       const r = Math.max(0, Math.hypot(b.x - s.center.x, b.z - s.center.z) - reach);
       const hot = hz !== null && Math.hypot(b.x - hz.x, b.z - hz.z) <= hz.r + reach;
-      if ((!active || (r > range && !hot)) && !b.impacts.length && b.deficitIn.every((d) => d < 1)) continue;
+      if ((!active || (r > range && !hot)) && !b.impacts.length && b.deficitIn.every((d) => d < 1)) {
+        wait.away(i);
+        continue;
+      }
       // A building of several blocks has one rating and counts once (Spec 22 v1.7).
       const lead = b.members?.[0] ?? b;
       const before = lead.dod;
       const peak = b.peakMph;
       sampleWinds(b, s, terrain, winds);
-      if (updateBlockBuilding(b, winds, pressureAt(b.x, b.z, s), dt, time, onFail ? (rec) => onFail(b, rec) : undefined)) {
+      const deficit = pressureAt(b.x, b.z, s);
+      const missed = wait.missed(i);
+      if (missed) ventBlock(b, wait.from(i), deficit, missed, dt);
+      const failed = updateBlockBuilding(b, winds, deficit, dt, time, onFail ? (rec) => onFail(b, rec) : undefined);
+      // (A mobile home on its side comes apart on a clock of its own.)
+      const busy = failed || (b.rolledAt >= 0 && time - b.rolledAt < UNIT.fallTime + dt);
+      wait.looked(i, b.x, b.z, deficit, b.deficitIn.reduce((m, d) => Math.max(m, Math.abs(deficit - d)), 0), busy ? null : (apc) => blockQuietRise(b, winds, apc), r > range, reach);
+      if (failed) {
         changed = true;
         if (b.members) rateBuilding(b.members);
         for (const m of b.members ?? [b]) changes.add(numbers.get(m)!);
         if (lead.dod !== before) recount(lead.di, before, lead.dod);
       }
-      if (b.peakMph !== peak) rose(hood.buildings.length + j, b.peakMph);
+      if (b.peakMph !== peak) rose(i, b.peakMph);
     }
     return changed;
   }
@@ -254,7 +273,13 @@ export function worldOf(town: TownLayout): World {
     changes,
     touch(b) {
       const i = numbers.get(b);
-      if (i !== undefined) changes.add(i);
+      if (i === undefined) return;
+      changes.add(i);
+      wait.wake(i);
+    },
+    lookAgain: () => wait.wakeAll(),
+    get looks() {
+      return wait.looks;
     },
     path,
     closestEdge(b) {
@@ -279,12 +304,15 @@ export function worldOf(town: TownLayout): World {
       const hr2 = hz ? hz.r * hz.r : 0;
       let changed = false;
       if (active) path.add(s.center.x, s.center.z, s.rMax);
+      wait.begin(s, terrain, time);
       const { buildings } = hood;
       for (let i = 0; i < buildings.length; i++) {
         const b = buildings[i]!;
+        if (!b.impacts.length && wait.waiting(i)) continue;
         const r = Math.hypot(b.x - s.center.x, b.z - s.center.z);
         if (b.dod >= 10 && !b.detail) continue;
         if (b.detail) {
+          wait.away(i);
           // The detail engine owns its damage; the inspector still shows its peak wind.
           if (active && r <= range) {
             p.x = b.x;
@@ -302,7 +330,10 @@ export function worldOf(town: TownLayout): World {
         // Far houses feel only the translation wind; keep updating only while venting.
         // Debris impacts are applied wherever they land.
         const hot = hz !== null && (b.x - hz.x) ** 2 + (b.z - hz.z) ** 2 <= hr2;
-        if ((!active || (r > range && !hot)) && b.deficitIn < 1 && !b.impacts.length) continue;
+        if ((!active || (r > range && !hot)) && b.deficitIn < 1 && !b.impacts.length) {
+          wait.away(i);
+          continue;
+        }
         p.x = b.x;
         p.y = b.roofHeight;
         p.z = b.z;
@@ -311,7 +342,13 @@ export function worldOf(town: TownLayout): World {
         // (A hit can take siding or shingles off without anything failing.)
         const hit = b.impacts.length > 0;
         const cb = onFail ? (rec: FailureRecord) => onFail(b, rec) : undefined;
-        if (updateBuilding(b, windAt(p, s, terrain), pressureAt(b.x, b.z, s), dt, time, cb)) {
+        const wind = windAt(p, s, terrain);
+        const deficit = pressureAt(b.x, b.z, s);
+        const missed = wait.missed(i);
+        if (missed) ventHouse(b, wait.from(i), deficit, missed, dt);
+        const failed = updateBuilding(b, wind, deficit, dt, time, cb);
+        wait.looked(i, b.x, b.z, deficit, Math.abs(deficit - b.deficitIn), failed ? null : (apc) => quietRise(b, wind, apc), r > range);
+        if (failed) {
           changed = true;
           if (b.dod !== before) recount(2, before, b.dod);
           changes.add(i);

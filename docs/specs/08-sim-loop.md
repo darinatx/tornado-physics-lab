@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.25) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
+Status: Approved (v1.26) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
 
 ## Purpose
 
@@ -107,6 +107,7 @@ Each used to walk every building to find what was new.
   building once and lowest number first, the order of the old walk.
 - **It says where to look, not what changed.** A reader compares as before, so a building logged for nothing costs one comparison and
   changes nothing. A change that isn't logged would be a bug: SIM-11 and SIM-20 walk every building beside the log.
+- *(v1.26)* **It wakes the building** too: one that waits for its wind (Spec 03, Waiting) is looked at at the next damage step. New tornado settings wake them all (`World.lookAgain`).
 - **The engines' hand-over** reads it too. The heavy engine reads from the start of the run when its first piece makes it; the detail engine gets every house
   with its first step and what changed after that, and nothing is counted as read while there is no spot to send it for.
 - **The storm's path** (`World.path`): the tornado's axis and core radius at each damage step, instead of a closest approach kept for each building
@@ -250,6 +251,7 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.26 (2026-12-24, Phase 14 slice D): a building's log entry ends its wait, and new settings end every wait (Spec 03 v2.18). Approved.
 - v1.25 (2026-12-24, Phase 14 slice C): the same run to the last bit for less work. A frame carries only what changed; the change log and the storm's
   path; the engines' hand-over from the log (SIM-20); the town and the snapshot made once; what a larger town may cost
   (SIM-19). A sim can be given a ready-made town. Approved.

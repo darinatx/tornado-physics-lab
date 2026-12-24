@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.18) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.19) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -863,6 +863,9 @@ its unit and source.
 - **BLDG-20**: The equivalent house DOD is the DI 2 row with the nearest expected wind, never
   decreases as a building's own DOD's wind rises, and is what the colors and histogram use.
 
+- **BLDG-32** *(v1.19)*: Typed buildings wait for their wind as houses do (Spec 03, Waiting), with the same parts failing at the same steps as when each is looked at
+  at every step. A mobile home that rolled is looked at at every step until it has come to rest.
+
 - **BLDG-30** *(v1.15)*: Each building DI's table marks its rows "destroyed" from the DOD in this spec's table to the last, and
   no row before; a building counts as destroyed exactly when its own DOD's row is marked, whatever house DOD its wind equals.
 
@@ -994,6 +997,8 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.19 (2026-12-24, Phase 14 slice D): typed buildings wait for their wind (BLDG-32, Spec 03 v2.18). The wind is taken at the building's center, and its whole
+  footprint counts as the distance the storm may be nearer. Cost and savings: Spec 03. Approved.
 - v1.18 (2026-12-24, Phase 14 slice A): BLDG-15 is a budget per thread in the mixed town, no longer a ratio to the houses-only town (Cost), as the user decided. No change to
   the model. Approved.
 - v1.17 (2026-12-24, BL-111): in the detail zone a unit that slid only moved its walls: a wall section 0.1 m ahead of it ended 0.9 m inside, and what lay on
