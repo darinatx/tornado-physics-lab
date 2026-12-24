@@ -1,6 +1,6 @@
 # Phase 13 — Building Types
 
-Status: Preliminary sign-off (2026-12-23); validation and the final gate to come. Started 2026-12-21 on branch `phase-13-building-types`; Specs 22 and 05
+Status: Done (2026-12-24; preliminary sign-off 2026-12-23). Started 2026-12-21 on branch `phase-13-building-types`; Specs 22 and 05
 approved 2026-12-21, Spec 23 on 2026-12-22. Slice A built 2026-12-21, slices B, C and D 2026-12-22, slices P and E 2026-12-23.
 
 ## Goal
@@ -169,7 +169,7 @@ stripped or uprooted. The mall at 4: its roof goes and the frame is left standin
       - Accepted: BL-098 (Spec 23 v1.8).
       - No last full run or full benchmark after the fixes (the user, 2026-12-24): each fix's checks are in its pull request. The whole storm
         with the alarm and the pass-through check ran before BL-108's last commit, and the three-spot test before BL-108 and BL-111 were together.
-- [ ] User's final sign-off; tag `phase-13-done`; README status updated
+- [x] User's final sign-off, by merging the pull request that closes the phase; tag `phase-13-done` on its merge commit; README status updated
 
 ## Slice notes
 
