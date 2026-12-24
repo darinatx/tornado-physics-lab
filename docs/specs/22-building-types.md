@@ -687,7 +687,8 @@ Slice B's types *(v1.7)*:
   - are run into by a piece that is pushed ahead.
 
   They are awake where they end up, with the speed they had, and fall if nothing is under them. One pushed into something else that stands (another building, a
-  slab) is lifted until it is clear: onto the slab, or over the top. A hinged tree stays: its root plate holds it.
+  slab) is lifted until it is clear: onto the slab, or over the top. A hinged tree stays: its root plate holds it. With no piece to take, a slide only moves
+  the unit's walls, and the run goes on exactly as it would have.
 - **The sim is ahead of the detail engine** *(v1.17)*, by up to 0.25 s (Spec 09), and moves the unit at once. Until the engine's poses from after the slide
   arrive, the members that lie on the unit (up to 0.3 m over its top; what is higher is flying), in it, against it or where it now stands are shown going
   along, each by its own box, and stay with it until then; after that the engine's poses count. Those of a house whose pieces are frozen stay where the slide
@@ -843,7 +844,8 @@ its unit and source.
 - **BLDG-31** *(v1.17)*: Beside a house in detail, a unit that slides ends no step with a loose piece in it that was outside, heavy, light or at rest as rubble,
   whether the piece stood against it, 0.6 m or 1.1 m ahead of it, or behind another piece it pushes; none ends more than 2 cm in a
   wall, roof or slab, of the unit or of what stands beyond it. What lay on its roof or its floor, a pile too, is where it was on the unit. A sleeping
-  piece wakes, and falls if nothing is under it. What is clear of the unit's way stays, and so does a hinged tree. In the sim, which sees the slide first, no
+  piece wakes, and falls if nothing is under it. What is clear of the unit's way stays, and so does a hinged tree; a slide
+  that reaches no piece leaves the run as it was, to the last bit. In the sim, which sees the slide first, no
   member is shown inside the unit or crossing its walls or roof while the engine is behind.
 - **BLDG-18**: Framed buildings: the envelope of a story fails by the wind at its height; the frame's
   base shear is the sum over its stories; the frame deforms only past its yield. *(v1.11)* A lost façade bay

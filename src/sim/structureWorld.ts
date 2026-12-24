@@ -991,9 +991,9 @@ export class StructureWorld {
 
   /**
    * These mobile homes slid off their piers (Spec 22 v1.17, BLDG-31): their walls go to where they stand now, and the loose pieces they
-   * carry or push go along. Before the physics step.
+   * carry or push go along. Before the physics step. `place` moves the walls. (With no piece to take, the run goes on exactly as it would have.)
    */
-  slide(sets: readonly BlockColliders[]): void {
+  slide(sets: readonly BlockColliders[], place: () => void): void {
     const near = (p: Vec3) => sets.some(({ b }) => Math.hypot(p.x - b.x, p.z - b.z) < Math.hypot(b.width, b.depth) / 2 + UNIT_REACH);
     const loose: Loose[] = [];
     this.world.forEachRigidBody((body) => {
@@ -1019,13 +1019,13 @@ export class StructureWorld {
         if (near(p.pos)) loose.push({ at: p.pos, solids: [solidOf(this.boxOf(p, 0), p.pos, rot(p.q))], touch: LIGHT_TOUCH, body: false, wake: () => house.stirLight(lp), move: (by) => (p.pos = { x: p.pos.x + by.x, y: p.pos.y + by.y, z: p.pos.z + by.z }) });
       }
     const own = new Set(sets.flatMap((s) => s.colliders.map((c) => c.handle)));
-    slideUnits(sets, loose, (at) => {
+    const went = slideUnits(sets, loose, place, (at) => {
       const out = new Map<number, RAPIER.Collider>();
       for (const s of at)
         this.world.intersectionsWithShape(s.t, s.r, s.shape, (c) => (own.has(c.handle) || out.set(c.handle, c), true), RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground);
       return [...out.values()].map(colliderSolid);
     });
-    this.world.propagateModifiedBodyPositionsToColliders();
+    if (went) this.world.propagateModifiedBodyPositionsToColliders();
   }
 
   dispose(): void {

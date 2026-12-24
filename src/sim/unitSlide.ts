@@ -75,10 +75,10 @@ const into = (a: readonly Solid[], b: readonly Solid[]): boolean => a.some((p) =
 const shifted = (s: readonly Solid[], d: Vec3): Solid[] => s.map((p) => ({ ...p, t: { x: p.t.x + d.x, y: p.t.y + d.y, z: p.t.z + d.z } }));
 
 /**
- * Bring these units' walls to where they stand now, with what is theirs of the pieces `loose`. `standing`: what stands, other than these
- * units, where a piece would come to be.
+ * Bring these units' walls to where they stand now (`place`), with what is theirs of the pieces `loose`. `standing`: what stands, other
+ * than these units, where a piece would come to be. Returns whether any piece went.
  */
-export function slideUnits(sets: readonly BlockColliders[], loose: readonly Loose[], standing: (at: readonly Solid[]) => Solid[]): void {
+export function slideUnits(sets: readonly BlockColliders[], loose: readonly Loose[], place: () => void, standing: (at: readonly Solid[]) => Solid[]): boolean {
   const units = sets.map((set) => {
     const { x, z } = set.behind()!;
     const { b } = set;
@@ -96,10 +96,8 @@ export function slideUnits(sets: readonly BlockColliders[], loose: readonly Loos
     });
     for (const [m, w] of goes) if (w === u) for (const l of pile) if (!goes.has(l) && touches(l.solids, m.solids, l.touch)) goes.set(l, u);
   }
-  for (const u of units) {
-    u.set.sync();
-    u.now = u.set.colliders.map(colliderSolid);
-  }
+  place();
+  for (const u of units) u.now = u.set.colliders.map(colliderSolid);
   for (const u of units) for (const l of others()) if (insideBlock(u.b, l.at) !== insideBlock(u.before, l.at) || touches(l.solids, u.now, 0)) goes.set(l, u);
   // (A Map's loop also takes what is added on the way: a row of pieces goes to its end.)
   for (const [l, u] of goes) if (l.body) for (const m of others()) if (m.body && into(shifted(l.solids, u.by), m.solids)) goes.set(m, u);
@@ -117,4 +115,5 @@ export function slideUnits(sets: readonly BlockColliders[], loose: readonly Loos
     }
     l.move(to);
   }
+  return goes.size > 0;
 }

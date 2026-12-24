@@ -1295,6 +1295,25 @@ describe("Spec 22 v1.17: a mobile home that slides beside a house in detail", ()
     s.sw.dispose();
   });
 
+  test("BLDG-31: a slide that reaches no loose piece leaves the run as it was, to the last bit", async () => {
+    const ends = [];
+    for (const looks of [true, false]) {
+      const s = await beside();
+      // (For comparison: its walls move, and nothing looks for pieces.)
+      if (!looks) (s.sw as { slide: (sets: unknown, place: () => void) => void }).slide = (_, place) => place();
+      // Some tumbling, and some that come off in the very step of the slide, one on the other. (The sheets first: a wall's frame takes its own along.)
+      const at = (k: number) => s.put(k % 2 ? "drywall" : "wallFrame", { x: 1.5 * k - 5, y: 0.3 + 0.3 * k, z: -s.b.depth / 2 - 4 - (k % 3) }, k % 2 ? "light body" : "body", k % 3 === 0);
+      const ids = [1, 3, 5, 0, 2].map(at);
+      for (let k = 0; k < 10; k++) s.step();
+      ids.push(...[6, 4].map(at));
+      s.slide(0, 1);
+      for (let k = 0; k < 90; k++) s.step();
+      ends.push(ids.map((id) => s.h.memberPose(id)));
+      s.sw.dispose();
+    }
+    expect(ends[0]).toEqual(ends[1]);
+  });
+
   test("BLDG-31: a hinged tree stays where its root plate holds it; a tree's top on the ground goes along", async () => {
     const s = await beside();
     const wall = s.b.depth / 2;
