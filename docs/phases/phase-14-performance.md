@@ -2,7 +2,7 @@
 
 Status: In progress. Started 2026-12-24 on branch `phase-14-performance`, from `main` at `phase-13-done`. Scope agreed with
 the user 2026-12-23; this plan replaces the draft of that day (what changed is below). Slice A is done (its notes are below), and the user settled
-the targets and BLDG-15 the same day. Slice B is next, in a session of its own.
+the targets and BLDG-15 the same day. Slice B1 is built (notes at the end); B2 and B3 wait for the user.
 
 ## Goal
 
@@ -283,4 +283,57 @@ BL-016 (the benchmark ran through `tsx`) has been fixed since Spec 18 v1.2; to c
 
 ## Slice notes
 
-(None yet.)
+### Slice B1 — smooth frames, the same picture (2026-12-24)
+
+Specs: 06 v1.43–v1.47 (REND-38 to REND-43), 11 v2.7 (STORM-19). Nothing in `src/sim` or `src/core` changed, so no physics benchmark was needed.
+
+**The figures** (`bench:frames -- a62b3cb`: slice A's end against slice B1's, in turns, two runs each, the page in view, the machine otherwise idle; High, 1920 × 1080):
+
+| View | On time (18 ms) | Between frames: median / 95% / worst | Main thread per frame: median / 95% | Frames drawn a second |
+|---|---|---|---|---|
+| Start | 97–98% → **100%** | 8.3 / 16.7 / 25–33 → 8.3 / 10.3 / 19–25 | 5.4 / 23 → 5.7 / 15 | 101 → 115 |
+| Chaser | 72% → **94%** | 8.4 / 42 / 58–60 → 16.7 / 18–25 / 26–33 | 6.1 / 46 → 11.0 / 15 | 59 → 63 |
+| Street | 78% → **97–98%** | 8.3 / 33 / 58 → 16.2 / 17 / 25 | 5.7 / 38 → 6.4 / 15 | 71 → 78 |
+| Start, the window's own size (636 × 1336) | 100% → 100% | 8.3 / 9.7 / 18–25 → 8.3 / 8.4 / 17 | 4.8 / 17 → 5.5 / 14 | 116 → 119 |
+| Start at 4× (it holds 1.12–1.15×) | 94% → **100%** | 8.3 / 25 / 33–35 → 8.3 / 16.7 / 18–25 | 4.8 / 27 → 5.4 / 16 | 102 → 112 |
+
+- **Picture target (95% on time in all three views): met in Start and Street, missed by one point in Chaser** (94% in both runs).
+- **Movement target: met.** Flying debris, moving vehicles, trees and poles move in every drawn frame. The sim's own states still come 24–42 times a second, 11 at 4×; that is slice C's.
+- **More even, not faster on a 120 Hz screen.** Chaser and Street used to draw 51 and 62% of their frames at 120 a second and stall in between; now it is 13 and 42%, and nearly all the others come at 60. The
+  grids' work, which fell on one frame in three, is in every frame, and with it a frame often no longer fits into 8.3 ms. On a 60 Hz screen there is only the gain.
+- Load time (2.4–2.5 s) and graphics memory (249 MB) are unchanged.
+
+**What was built, and what each step gave** (one run of the frame test after each step, with its profile on but for the debris row, so a point or two between rows means nothing):
+
+| Step | Start | Chaser | Street | What it was |
+|---|---|---|---|---|
+| Slice A | 95–96% | 71–73% | 77% | |
+| Only what changed is sent (REND-38), the card's name asked for once (REND-39) | 99% | 80% | 88% | houses, typed buildings, trees, poles, vehicles, detailed houses, flying pieces |
+| Debris and moving bodies in every frame (REND-40) | 98% | 80% | 87% | drawn between the sim's two latest states, one state late, as the tornado is |
+| The storm's grids in parts (STORM-19) | 97% | 91% | 95% | the same layers, spread over the frames until the next rebuild |
+| Lying debris left alone (REND-40), hidden dust and funnel too (REND-41), edges smoothed once (REND-42) | 100% | 94% | 97% | |
+| The ground track in rows (REND-43) | 100% | 93% | 98% | not in the plan: found by looking at what the page did during each long frame. The worst frame fell from 58 ms to 26 |
+
+- **Debris and walls.** Between two states a piece is drawn on the straight way from one to the other. Where that way would lead through a wall, roof or slab, it keeps to one of the sim's own
+  two places instead and changes over at once. In REND-40's test over a town with an EF4 there is no crossing; without the rule there were 239 of a piece's corner. 404 of 404 pieces away from houses move in every frame, 1,187 of 1,317 at one.
+- **Nothing in a draw may ask the graphics card anything.** The first version of the ground track's rows used three.js's own function for it, which asks for five settings each time; every answer
+  waits until the card has caught up. The Chaser view fell to 38%. The card's name (slice A) was the same thing.
+- **Caught by looking in the app, not by a test:** with the storm switched off the screen was black after REND-42. Fixed; the test now checks the cause.
+
+**Not built, and why:**
+
+- **Shaders before they are needed.** Three are made during a whole pass through the town, the longest frame at one of them is 33 ms. Nothing to gain while the storm plays. The first switch from the storm to
+  the plain view takes 0.7 s (19 shaders), once, at a click, as before.
+- **What is behind the camera.** In the Chaser view, the only one below the target, the whole town is in front of the camera, so it would save nothing. In the Street view two thirds of the houses are out of sight, but it is
+  on target, and splitting every layer into parts that can be left out costs draw calls on the main thread in all views. Worth another look in B3, for slow graphics cards.
+
+**What the Chaser view costs now** (each part off and on in the app, ms of a fully drawn frame of about 32): the cloud 6.7, the storm's grids 5.1, the tornado 2.9, trees 2.1, houses 1.8, poles and vehicles 1.1; typed
+buildings and rain nothing measurable. It is the graphics card now, no longer the main thread: of its 117 frames over 18.5 ms in the two runs, 25 came after a busy main thread (of slice
+A's 660, 640). Closing the last point takes a cheaper picture, which is B2's and the user's to judge.
+
+**Recommended for B2,** in this order, until Chaser is at 95% with something to spare: (1) far houses and trees drawn in simpler shapes: beyond a few km a house is 2–3 pixels high and is still drawn with all its parts, inside
+walls and bolts too; a good part of the 3.9 ms the two cost there, and it should hardly show; (2) the storm's grids rebuilt less often in views from far away (part of 5.1 ms); (3) fewer cloud rays (6.7 ms), the most
+visible of the three.
+
+**Found on the way, not part of this slice:** a tree top that snaps off without becoming a heavy body is stopped at 90° by `toppleAngle` while its resting angle is
+larger, so it hangs level at the height of the break and is placed again at every draw (`src/render/trees.ts`).
