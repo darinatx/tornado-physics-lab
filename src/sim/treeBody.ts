@@ -22,23 +22,13 @@ export interface TreePart {
   family: "rod" | "compact";
 }
 
-/**
- * The hinge's formulation (Spec 15 v1.5, decision 19): each world uses the one that holds in it.
- * A multibody (reduced-coordinate) joint is exact, and in the heavy world, where the impulse
- * joint blew up under the crown's contacts with a house's planes. In a structure world the
- * multibody joint blew up instead, against a roof section freed under the crown (pressed between
- * it and the rafters), where the impulse joint holds.
- */
-export type TreeJoint = "multibody" | "impulse";
-
 export interface BuiltTree {
   body: RAPIER.RigidBody;
   colliders: RAPIER.Collider[];
   parts: Map<number, TreePart>;
   /** Stem corners and crown points in the body frame (its lowest point). */
   verts: Vec3[];
-  /** The fixed body its hinge joins (null: free). A multibody's is never removed (Rapier 0.19
-   *  panics removing a multibody's root); an impulse joint's goes with it. */
+  /** The fixed body its hinge joins (null: free), to be removed with it. */
   anchor: RAPIER.RigidBody | null;
   mass: number;
 }
@@ -53,13 +43,14 @@ export interface TreePose {
 /**
  * Build tree body `t` at `pose`: a stem cuboid and the crown's hull at their own densities, or,
  * for a top snapped in its crown, one hull of both with the two parts' mass properties
- * (decision 16); hinged to a fixed anchor by a multibody revolute joint where it has a hinge.
+ * (decision 16); hinged to a fixed anchor by a revolute joint where it has a hinge. An impulse joint, which gives a little every
+ * way: a multibody joint can only turn, and a contact pushing along its axis threw the body (Spec 15 v1.19, decision 19).
  */
 export function buildTreeBody(
   world: RAPIER.World,
   t: TreeBody,
   pose: TreePose,
-  o: { friction: number; restitution: number; softCcd: number; threshold: number; hooks: boolean; joint: TreeJoint },
+  o: { friction: number; restitution: number; softCcd: number; threshold: number; hooks: boolean },
 ): BuiltTree {
   const { pos, q } = pose;
   const body = world.createRigidBody(
@@ -124,12 +115,9 @@ export function buildTreeBody(
     const local = qrotV(inv, { x: t.hinge.at.x - pos.x, y: t.hinge.at.y - pos.y, z: t.hinge.at.z - pos.z });
     const axis = qrotV(inv, t.hinge.axis);
     const data = RAPIER.JointData.revolute({ x: 0, y: 0, z: 0 }, local, axis);
-    if (o.joint === "impulse") {
-      // Limits it never reaches keep it off Rapier 0.19.3's four-at-a-time joint solver, which forgets where a body's center
-      // of mass is and sets four hinged trees metres back in one step (Spec 15, decision 29).
-      (world.createImpulseJoint(data, anchor, body, true) as RAPIER.RevoluteImpulseJoint).setLimits(-Math.PI, Math.PI);
-    }
-    else world.createMultibodyJoint(data, anchor, body, true);
+    // Limits it never reaches keep it off Rapier 0.19.3's four-at-a-time joint solver, which forgets where a body's center
+    // of mass is and sets four hinged trees metres back in one step (Spec 15, decision 29).
+    (world.createImpulseJoint(data, anchor, body, true) as RAPIER.RevoluteImpulseJoint).setLimits(-Math.PI, Math.PI);
   }
   return { body, colliders, parts, verts, anchor, mass };
 }

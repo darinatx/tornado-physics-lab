@@ -87,6 +87,8 @@ export interface HeavyResult {
   spills: number[];
   /** Trees (keys) torn off their hinges this step (Spec 04 v3.9). */
   torn: number[];
+  /** Trees (keys) that went over the other way, and their new hinges (Spec 15 decision 33). */
+  turned?: [number, NonNullable<TreeBody["hinge"]>][];
   /** Wall time of the step (ms; not part of the results). */
   ms: number;
 }
@@ -185,7 +187,8 @@ export class HeavyEngine {
     const hits = this.debris.hits.splice(0);
     const spills = this.debris.spills.splice(0).map((p) => p.id);
     const torn = this.debris.torn.splice(0).map((p) => p.id);
-    return { n: msg.n, poses: n === out.length ? out : out.slice(0, n), ...(vehicles && { vehicles }), ...(dents && { dents }), hits, spills, torn, ms: performance.now() - t0 };
+    const turned = this.debris.turned.splice(0).map((p): [number, NonNullable<TreeBody["hinge"]>] => [p.id, p.tree!.hinge!]);
+    return { n: msg.n, poses: n === out.length ? out : out.slice(0, n), ...(vehicles && { vehicles }), ...(dents && { dents }), hits, spills, torn, ...(turned.length && { turned }), ms: performance.now() - t0 };
   }
 
   /** This step's vehicles, or null when none did anything. */

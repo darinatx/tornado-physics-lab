@@ -4,8 +4,10 @@
  */
 import { describe, expect, test } from "vitest";
 import { AIR_DENSITY } from "../../src/config/atmosphere";
+import { HEAVY } from "../../src/config/debris";
+import { DETAIL } from "../../src/config/structure";
 import { TREES } from "../../src/config/trees";
-import { buildFraming } from "../../src/core/structure/framing";
+import { buildFraming, qmul } from "../../src/core/structure/framing";
 import { crownArea, crownCd, makeTree, rootPlate, stemMass } from "../../src/core/trees/tree";
 import type { TreeSpec } from "../../src/core/trees/tree";
 import {
@@ -33,7 +35,8 @@ import { DebrisField } from "../../src/core/debris/field";
 import type { Piece } from "../../src/core/debris/piece";
 import type { Vec3 } from "../../src/core/math/vec";
 import type { TornadoState } from "../../src/core/wind/types";
-import { bodyMass, fallenBody, shedWood, stubMass, topBody, treeSource } from "../../src/core/trees/debris";
+import { bodyMass, fallenBody, shedWood, stubMass, topBody, treeSource, upright } from "../../src/core/trees/debris";
+import type { TreeBody } from "../../src/core/trees/debris";
 import { crownBase, treeMass } from "../../src/core/trees/tree";
 import { HeavyDebris } from "../../src/sim/heavyDebris";
 import { PassThroughMonitor } from "../../src/sim/passThrough";
@@ -621,6 +624,296 @@ describe("Spec 15 v1.2 — tree debris", () => {
     // Still on its hinge: its foot hasn't left the root plate.
     expect(Math.hypot(p.pos.x - t.x, p.pos.z - t.z)).toBeLessThan(2 * rootPlate(t) + 0.5);
     heavy.dispose();
+  });
+
+  /** Run `f` in heavy worlds with room for `most` bodies: with none, whatever may be laid to rest is, at once. */
+  const withRoom = (most: number, f: () => void): void => {
+    const was = HEAVY.maxBodies;
+    (HEAVY as { maxBodies: number }).maxBodies = most;
+    try {
+      f();
+    } finally {
+      (HEAVY as { maxBodies: number }).maxBodies = was;
+    }
+  };
+  /** Degrees its stem points up. */
+  const stemUp = ({ q: [x, y, z, w] }: Piece): number => (Math.asin(Math.max(-1, Math.min(1, 2 * (x * y + w * z)))) * 180) / Math.PI;
+  /** Uproot `t` toward −X as the sim does, `at` being what its fall reaches. */
+  const uproot = (heavy: HeavyDebris, t: TreeSpec, at: Building): Piece => {
+    const stand = new TreeStand([t]);
+    Object.assign(stand.states[0]!, { mode: "uprooted", dod: 3, fallDir: Math.PI, failTime: 0 });
+    const field = new DebrisField(1);
+    field.heavy = heavy;
+    shedTreeDebris(field, stand, { index: 0, event: "uprooted", time: 0, wx: -40, wz: 0 }, () => [at]);
+    const p = field.pieces.find((q) => q.kind === "fallenTree")!;
+    expect(p.rigid).toBe(true);
+    return p;
+  };
+  let bodies = 1000;
+  const loose = (o: Partial<Piece> & { dims: [number, number, number]; mass: number }): Piece => ({
+    id: ++bodies, kind: "wallPanel", def: { label: "Wall panel", dims: o.dims, mass: o.mass }, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, q: [0, 0, 0, 1], restedAt: Infinity, resting: false, grounded: false, rigid: true, ...o,
+  }) as unknown as Piece;
+  /** A 21 m pine with branches from 2.5 m up and 4 m out, uprooted toward −X. */
+  const PINE: TreeBody = { tree: 0, stemLen: 21, stemDia: 0.5, stemMass: 1900, crownFrom: 2.5, crownLen: 18.5, crownWidth: 8, crownMass: 1800, crownCda: 12, pine: true };
+  const pine = (x: number, z = 0): Piece => {
+    const w = HEAVY.toppleSpeed / PINE.stemLen;
+    return loose({ kind: "fallenTree", dims: [21, 8, 0.5], mass: 3700, pos: { x, y: 0, z }, q: upright(Math.PI), angVel: { x: 0, y: 0, z: w }, tree: { ...PINE, hinge: { at: { x: x - 2, y: 0, z }, axis: { x: 0, y: 0, z: 1 } } } });
+  };
+
+  test("TREE-19, DEB-51: in a full heavy world uprooted trees come down before they are laid to rest: one on a house, one in the open", () => {
+    withRoom(0, () => {
+      const house = exactHouse();
+      const heavy = new HeavyDebris([house], () => [house], DT);
+      const wall = house.width / 2;
+      const onHouse = uproot(heavy, oak(wall + 6, 0), house);
+      const open = uproot(heavy, oak(60, 0), { ...house, x: 50 });
+      let time = 0;
+      for (let k = 0; k < 6 / DT; k++) {
+        heavy.step(air(110, 180), "open", (time += DT));
+        if (k === 2) expect([onHouse.rigid, open.rigid]).toEqual([true, true]);
+      }
+      expect(heavy.count).toBe(0);
+      expect([onHouse.resting, open.resting]).toEqual([true, true]);
+      // On its crown on the ground; against the roof, its far end over the house.
+      expect(stemUp(open)).toBeLessThan(30);
+      expect(stemUp(onHouse)).toBeLessThan(70);
+      expect(probes(onHouse)[8]!.x).toBeLessThan(wall);
+      heavy.dispose();
+    });
+  });
+
+  test("TREE-19, DEB-51: nor in the moment its crown strikes a wall: it is down once it has lain still for as long as anything does before it sleeps", () => {
+    withRoom(0, () => {
+      const house = exactHouse();
+      const heavy = new HeavyDebris([house], () => [house], DT);
+      // Its lowest branches 0.6 m from the end wall.
+      const p = pine(house.width / 2 + 4.6);
+      heavy.take(p, { id: -1 }, 0);
+      let [time, still, moved] = [0, 0, probes(p)[8]!];
+      for (let k = 0; k < 10 / DT && !p.resting; k++) {
+        heavy.step(air(60, 180), "open", (time += DT));
+        const now = probes(p)[8]!;
+        still = Math.hypot(now.x - moved.x, now.y - moved.y, now.z - moved.z) < 0.25 * DT ? still + DT : 0;
+        moved = now;
+      }
+      expect(p.resting).toBe(true);
+      // (Leaning there on its widest branches, which reach the wall 9° over.)
+      expect(stemUp(p)).toBeLessThan(83);
+      expect(still).toBeGreaterThan(DETAIL.rubbleAfterS - 3 * DT);
+      heavy.dispose();
+    });
+  });
+
+  test("TREE-19: a hinged tree starts to tip with its top at the speed given to it", () => {
+    const heavy = new HeavyDebris([], () => [], DT);
+    const p = pine(0);
+    heavy.take(p, { id: -1 }, 0);
+    // (Over the first step it gathers it.)
+    heavy.step(air(0), "open", DT);
+    const from = probes(p)[8]!;
+    heavy.step(air(0), "open", 2 * DT);
+    const to = probes(p)[8]!;
+    expect(Math.hypot(to.x - from.x, to.y - from.y) / DT / HEAVY.toppleSpeed).toBeGreaterThan(0.9);
+    expect(Math.hypot(to.x - from.x, to.y - from.y) / DT / HEAVY.toppleSpeed).toBeLessThan(1.02);
+    expect(to.x).toBeLessThan(from.x);
+    heavy.dispose();
+  });
+
+  test.each([["with room", 400], ["full", 0]] as const)("TREE-19 / TREE-08: a tree whose crown starts inside a standing house falls onto it like any other, its stem stopping on the house (heavy world %s)", (_, room) => {
+    withRoom(room, () => {
+      const house = exactHouse();
+      const wall = house.width / 2;
+      const heavy = new HeavyDebris([house], () => [house], DT);
+      // Its lowest branches reach 1 m in through the end wall.
+      const p = pine(wall + 3);
+      heavy.take(p, { id: -1 }, 0);
+      const mon = new PassThroughMonitor([house]);
+      const crossed: string[] = [];
+      let was = probes(p);
+      let [time, fastest] = [0, 0];
+      for (let k = 0; k < 8 / DT; k++) {
+        heavy.step(air(134, 180), "open", (time += DT));
+        const now = probes(p);
+        now.forEach((x, i) => {
+          const c = clipEnvelope(house, was[i]!, x);
+          if (c && c.surface.kind !== "opening") crossed.push(`${c.surface.kind} point ${i} step ${k}`);
+        });
+        mon.observe(time, now.map((pos, j) => ({ key: `t${j}`, source: "debris", label: "Fallen tree", pos })));
+        fastest = Math.max(fastest, Math.hypot(p.vel.x, p.vel.y, p.vel.z));
+        was = now;
+      }
+      expect(fastest).toBeGreaterThan(3);
+      expect(fastest).toBeLessThan(40);
+      expect(crossed).toEqual([]);
+      expect(mon.violations).toEqual([]);
+      expect(p.resting).toBe(true);
+      expect(heavy.count).toBe(room ? 1 : 0);
+      // Down on the house: its middle no longer over the lawn, and still on its hinge.
+      expect(stemUp(p)).toBeLessThan(75);
+      expect(probes(p)[4]!.x).toBeLessThan(wall);
+      expect(Math.hypot(p.pos.x - (wall + 3), p.pos.z)).toBeLessThan(4);
+      expect(Math.max(...heavy.hits.map((x) => x.vn))).toBeLessThan(40);
+      heavy.dispose();
+    });
+  });
+
+  test("TREE-19: nor does a heavy piece in its crown throw it, or fly off, whichever of them is there first", () => {
+    for (const first of ["the piece", "the tree"]) {
+      const heavy = new HeavyDebris([], () => [], DT);
+      const p = pine(0);
+      const flying = loose({ dims: [4, 2.4, 0.15], mass: 290, pos: { x: 0.8, y: 6, z: 0.5 }, vel: first === "the piece" ? { x: -25, y: 0, z: 0 } : { x: 0, y: 0, z: 0 }, q: [Math.SQRT1_2, 0, 0, Math.SQRT1_2] });
+      let time = 0;
+      const step = (seconds: number) => {
+        let fastest = 0;
+        for (let k = 0; k < seconds / DT; k++) {
+          heavy.step(air(first === "the piece" ? 134 : 0, 180), "open", (time += DT));
+          for (const o of [p, flying]) fastest = Math.max(fastest, Math.hypot(o.vel.x, o.vel.y, o.vel.z));
+        }
+        return fastest;
+      };
+      if (first === "the piece") for (const o of [flying, p]) heavy.take(o, { id: -1 }, 0);
+      else {
+        // Breaking loose inside the crown of one that has stood there for a while.
+        heavy.take(p, { id: -1 }, 0);
+        step(0.2);
+        heavy.take(flying, { id: -1 }, time);
+      }
+      const fastest = step(6);
+      expect(fastest, first).toBeLessThan(60);
+      if (first === "the piece") expect(stemUp(p)).toBeLessThan(45); // (it lies on its lowest branches at 39°)
+      else expect(fastest).toBeLessThan(12);
+      heavy.dispose();
+    }
+  });
+
+  test.each([["with room", 400], ["full", 0]] as const)("TREE-19: a fallen tree the wind swings back up goes over the other way, about its root plate's far edge (heavy world %s)", (_, room) => {
+    withRoom(room, () => {
+      // Lying toward −X, 40° up, its hinge 2 m from its foot, in a wind toward +X.
+      const lying = (): Piece => {
+        const p = pine(0);
+        const { at, axis } = p.tree!.hinge!;
+        const a = (50 * Math.PI) / 360;
+        p.q = qmul([0, 0, axis.z * Math.sin(a), Math.cos(a)], p.q);
+        p.pos = { x: at.x + 2 * Math.cos(2 * a), y: 2 * Math.sin(2 * a), z: 0 };
+        delete p.angVel;
+        return p;
+      };
+      // (180 mph brings it up; 70 mph doesn't.)
+      for (const mph of [70, 190]) {
+        const heavy = new HeavyDebris([], () => [], DT);
+        const p = lying();
+        heavy.take(p, { id: -1 }, 0);
+        const from = stemUp(p);
+        expect(from).toBeCloseTo(40, 0);
+        let [time, most, fastest] = [0, 0, 0];
+        for (let k = 0; k < 14 / DT; k++) {
+          // (The core has passed after 6 s.)
+          heavy.step(air(k < 6 / DT ? mph : 60, 0), "open", (time += DT));
+          most = Math.max(most, stemUp(p));
+          fastest = Math.max(fastest, Math.hypot(p.vel.x, p.vel.y, p.vel.z));
+        }
+        expect(p.resting, `${mph}`).toBe(true);
+        expect(stemUp(p), `${mph}`).toBeLessThan(45);
+        expect(fastest, `${mph}`).toBeLessThan(40);
+        const tip = probes(p)[8]!;
+        if (mph === 70) expect([most < 45, tip.x < -10]).toEqual([true, true]);
+        else {
+          // Over its other edge, 2 m the other side of its foot, which it stood on again on the way.
+          expect(most).toBeGreaterThan(88);
+          expect(tip.x).toBeGreaterThan(10);
+          expect(p.tree!.hinge!.at.x).toBeCloseTo(2, 1);
+          expect(p.tree!.hinge!.axis.z).toBeCloseTo(-1, 5);
+          expect(Math.hypot(p.pos.x - 2, p.pos.y)).toBeCloseTo(2, 1);
+          expect(heavy.turned).toEqual([p]);
+        }
+        heavy.dispose();
+      }
+    });
+  });
+
+  test("TREE-19: a hinged tree lands and lies still: the ground doesn't throw it back up", () => {
+    for (const mph of [60, 100, 130]) {
+      const heavy = new HeavyDebris([], () => [], DT);
+      const p = pine(0);
+      heavy.take(p, { id: -1 }, 0);
+      let [low, back, off, rest] = [90, 0, 0, Infinity];
+      for (let k = 1; k <= 6 / DT; k++) {
+        heavy.step(air(mph, 180), "open", k * DT);
+        low = Math.min(low, stemUp(p));
+        back = Math.max(back, stemUp(p) - low);
+        off = Math.max(off, Math.abs(Math.hypot(p.pos.x + 2, p.pos.y, p.pos.z) - 2));
+        if (p.resting) rest = Math.min(rest, k * DT);
+      }
+      expect(low, `${mph} mph`).toBeLessThan(42);
+      expect(back, `${mph} mph`).toBeLessThan(2.5);
+      expect(off, `${mph} mph`).toBeLessThan(0.02);
+      expect(rest, `${mph} mph`).toBeLessThan(5);
+      heavy.dispose();
+    }
+  });
+
+  test("TREE-19: a hinged tree that fell asleep in the wind that held it up comes down once nothing does", () => {
+    const heavy = new HeavyDebris([], () => [], DT);
+    const p = pine(0);
+    const { at, axis } = p.tree!.hinge!;
+    const a = Math.PI / 6;
+    p.q = qmul([0, 0, axis.z * Math.sin(a / 2), Math.cos(a / 2)], p.q);
+    p.pos = { x: at.x + 2 * Math.cos(a), y: 2 * Math.sin(a), z: 0 };
+    delete p.angVel;
+    heavy.take(p, { id: -1 }, 0);
+    expect(stemUp(p)).toBeCloseTo(60, 0);
+    (heavy as unknown as { bodies: { body: { sleep(): void } }[] }).bodies[0]!.body.sleep();
+    for (let k = 1; k <= 6 / DT; k++) heavy.step(air(0), "open", k * DT);
+    expect(stemUp(p)).toBeLessThan(45);
+    expect(p.resting).toBe(true);
+    heavy.dispose();
+  });
+
+  test("TREE-19: a leaning pole whose tip a wall's end pushes along its hinge's axis isn't thrown", () => {
+    // (On a joint that could only turn, half of these left at up to 777 million m/s, and the search for cars in the way of one never ended.)
+    const house = exactHouse();
+    const [L, r, up] = [10.4, 0.15, (10 * Math.PI) / 180];
+    const R = r + 0.05;
+    for (const deg of [-3, -1, 0.3, 1, 3])
+      for (const into of [0.03, 0.08, 0.15]) {
+        // Leaning 80° over toward −X, turned by `deg`, its tip in the front end corner: 5 cm along the wall, `into` m from its face.
+        const dir = Math.PI + (deg * Math.PI) / 180;
+        const d = { x: Math.cos(dir), z: Math.sin(dir) };
+        const axis = { x: d.z, y: 0, z: -d.x };
+        const from = L * Math.cos(up) - 0.05;
+        const at = { x: house.width / 2 + from + R * d.x, y: 0, z: house.depth / 2 + r - into - d.z * from + R * d.z };
+        const a = Math.PI / 2 - up;
+        const p = loose({
+          kind: "fallenTree", dims: [L, 2 * r, 2 * r], mass: 313,
+          pos: { x: at.x - d.x * R * Math.cos(a), y: R * Math.sin(a), z: at.z - d.z * R * Math.cos(a) },
+          q: qmul([axis.x * Math.sin(a / 2), 0, axis.z * Math.sin(a / 2), Math.cos(a / 2)], upright(dir)),
+          tree: { tree: -1, pole: 0, stemLen: L, stemDia: 2 * r, stemMass: 313, crownFrom: 0, crownLen: 0, crownWidth: 2 * r, crownMass: 0, crownCda: 0, pine: false, hinge: { at, axis } },
+        });
+        const heavy = new HeavyDebris([house], () => [house], DT);
+        heavy.take(p, { id: -1 }, 0);
+        let [time, fastest] = [0, 0];
+        for (let k = 0; k < 2 / DT; k++) {
+          heavy.step(air(60, 180), "open", (time += DT));
+          fastest = Math.max(fastest, Math.hypot(p.vel.x, p.vel.y, p.vel.z));
+        }
+        expect(fastest, `${deg}°, ${into} m in`).toBeLessThan(25);
+        expect(Math.hypot(p.pos.x - at.x, p.pos.y - at.y, p.pos.z - at.z)).toBeCloseTo(R, 1);
+        heavy.dispose();
+      }
+  });
+
+  test("DEB-51: in a full heavy world a tree torn off its hinge, standing on its foot, falls before it is laid to rest", () => {
+    withRoom(0, () => {
+      const heavy = new HeavyDebris([], () => [], DT);
+      const p = pine(0);
+      delete p.tree!.hinge;
+      heavy.take(p, { id: -1 }, 0);
+      let time = 0;
+      for (let k = 0; k < 15 / DT; k++) heavy.step(air(60, 180), "open", (time += DT));
+      expect(heavy.count).toBe(0);
+      expect(Math.abs(stemUp(p))).toBeLessThan(30);
+      heavy.dispose();
+    });
   });
 
   // Throws that got through before v1.15 (found by throwing 70,000 tops at a house): a stem end

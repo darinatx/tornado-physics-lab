@@ -30,7 +30,7 @@ if (multibody) {
   type Sw = { world: Parameters<typeof buildTreeBody>[0]; trees: Map<number, unknown> };
   const proto = DetailHouse.prototype as unknown as { addTree: (id: number, tree: TreeBody, pose: Parameters<typeof buildTreeBody>[2]) => void };
   proto.addTree = function (this: { sw: Sw; trees: Map<number, unknown> }, id, tree, pose) {
-    const built = buildTreeBody(this.sw.world, tree, pose, { friction: 0.6, restitution: 0.1, softCcd: 0.5, threshold: 500, hooks: false, joint: "multibody" });
+    const built = buildTreeBody(this.sw.world, tree, pose, { friction: 0.6, restitution: 0.1, softCcd: 0.5, threshold: 500, hooks: false });
     const rec = { id, house: this, tree, built, plates: bodyPlates(tree), reported: false };
     this.trees.set(built.body.handle, rec);
     this.sw.trees.set(built.body.handle, rec);

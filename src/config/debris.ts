@@ -387,6 +387,9 @@ export const HEAVY = {
   /** Contact solver iterations (Rapier's default). Thin sheets landing hard sank a few cm until
    *  full CCD went on for bodies moving more than half their thickness a step; 8 didn't help. */
   solverIterations: 4,
+  /** Solver rounds more for a hinged tree and what it touches (Spec 15 v1.19, decision 19; measured: with none a 3.7 t pine
+   *  bounces 19° back up off the ground, with 16 about 1°). */
+  hingeIterations: 16,
   /** m: a body's lowest corner sunk more than this into the ground or a slab is set back on it. */
   sinkTolerance: 0.005,
   /** m: a tree's stem point that crossed a building's surface is set back this far clear of it
@@ -443,9 +446,17 @@ export const HEAVY = {
   /** m: what props it touches it more than this above its lowest point (Spec 04 v3.13; estimate: well over the
    *  contact's own give, well under a slab's 0.3 m). */
   propM: 0.05,
+  /** The sine of the angle up to which a loose tree's stem lies on its crown (Spec 04 v3.15; estimate: 45°, where the widest
+   *  crown on the shortest bare stem gives 39°). Steeper, with its weight past all that touches it, it is still falling. */
+  steepUp: 0.7,
   /** m: a piece off the floor whose middle is more than this past all that touches it is still falling off that (Spec
    *  04 v3.13; estimate: a contact point's own error). */
   balanceM: 0.01,
+  /** m: a tree's crown this far into a building or a loose piece when either is made doesn't push on it (Spec 15 v1.19,
+   *  decision 31; estimate: well over what a resting contact gives, well under the 0.4 m that threw a pine). */
+  crownIn: 0.05,
+  /** The sine of the lean up to which a hinged tree stands on its foot (Spec 15 v1.19, decision 33; estimate: 0.6°). */
+  upright: 0.01,
   /** Debris steps after its step that the heavy-debris engine's results are applied (Spec 04
    *  v2.1): 0.13 s, room for 4× sim speed at 60 frames a second. (It steps at the debris
    *  rate, 60 Hz: at 30 Hz contacts went soft and thin sheets sank 2–40 cm into the ground.) */
