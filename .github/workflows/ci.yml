@@ -24,7 +24,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Typecheck, unit tests and spec traceability.
-      - run: npm run verify:fast
+      # What `npm run verify:fast` runs, as steps, each with its own time. The runner has 4 processors, and vitest
+      # leaves one idle unless told otherwise.
+      - run: npm run typecheck
+      - run: npm run test:fast -- --maxWorkers=4 --minWorkers=4
+      - run: npm run trace
       # Make sure the app still bundles.
       - run: npx vite build

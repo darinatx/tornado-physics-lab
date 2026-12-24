@@ -16,8 +16,11 @@ import type { FrameMsg, ToHost } from "../../src/sim/simMirror";
 import { initRapier } from "../../src/sim/structureWorld";
 import { blockObstacle, blockObstacles, TownRoughness, townCover } from "../../src/sim/terrain";
 import { createWorld } from "../../src/sim/world";
+import { sharedTown } from "../towns";
 
-const mixed = (seed: number) => createWorld(seed, true, undefined, undefined, undefined, undefined, "mixed");
+const mixed = (seed: number) => sharedTown("mixed", seed);
+/** One of its own, for a test that changes it. */
+const freshMixed = (seed: number) => createWorld(seed, true, undefined, undefined, undefined, undefined, "mixed");
 /** A footprint's corners in the world, grown by `pad` m. */
 const corners = (b: { x: number; z: number; yaw: number; width: number; depth: number }, pad = 0) =>
   ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([i, k]) => blockToWorld(b, i * (b.width / 2 + pad), 0, k * (b.depth / 2 + pad)));
@@ -50,8 +53,8 @@ describe("Spec 05 — the mixed town", () => {
       }
     }
     expect(mixedTownPlan(2).blocks).not.toEqual(mixedTownPlan(1).blocks);
-    const a = mixed(3).blocks;
-    const b = mixed(3).blocks;
+    const a = mixed(2).blocks;
+    const b = freshMixed(2).blocks;
     expect(a.map((x) => [...x.capRoof])).toEqual(b.map((x) => [...x.capRoof]));
   });
 
@@ -94,19 +97,19 @@ describe("Spec 05 — the mixed town", () => {
   });
 
   test("CITY-07: its houses are the houses-only town's, one for one", () => {
-    const all = new Map(generateNeighborhood(4).buildings.map((b) => [b.id, b]));
-    const kept = mixed(4).buildings;
+    const all = new Map(sharedTown("houses", 2).buildings.map((b) => [b.id, b]));
+    const kept = mixed(2).buildings;
     expect(kept.length).toBeGreaterThan(0.75 * all.size);
     expect(kept.length).toBeLessThan(all.size);
     // (But for the two-story homes, a stream of their own: CITY-10.)
     for (const b of kept) if (!b.stories) expect(b).toEqual(all.get(b.id));
-    expect(townHouses(4, "mixed").buildings.map((b) => b.id)).toEqual(kept.map((b) => b.id));
+    expect(townHouses(2, "mixed").buildings.map((b) => b.id)).toEqual(kept.map((b) => b.id));
   });
 
   test("CITY-09: downtown reads urban, house blocks as in the houses-only town, open parking smoother than either", () => {
     for (const seed of [1, 2]) {
       const w = mixed(seed);
-      const h = createWorld(seed, true);
+      const h = sharedTown("houses", seed);
       const plan = mixedTownPlan(seed);
       const town = new TownRoughness(coverOf("mixed", seed, w.paving), w.buildings, w.trees!.specs, w.blocks).field;
       const houses = new TownRoughness(coverOf("houses", seed), h.buildings, h.trees!.specs).field;
@@ -134,7 +137,7 @@ describe("Spec 05 — the mixed town", () => {
   });
 
   test("CITY-09: a building longer than a grid cell counts over all the cells it covers, a penthouse not at all, and a bare frame keeps its height", () => {
-    const { blocks } = mixed(1);
+    const { blocks } = freshMixed(1);
     const of = (t: BlockTypeId) => blocks.find((b) => b.type === t)!;
     const mall = blockObstacles(of("mallHall"));
     const whole = blockObstacle(of("mallHall"));
@@ -167,7 +170,7 @@ describe("Spec 05 — the mixed town", () => {
   });
 
   test("BLDG-14: the houses-only town is what it was: its houses, cover and roughness", () => {
-    const w = createWorld(1, true);
+    const w = sharedTown("houses");
     expect(w.buildings).toEqual(generateNeighborhood(1).buildings);
     expect(w.histogram[0]).toBe(w.buildings.length);
     expect(coverOf("houses", 1)).toEqual(townCover(CITY.extent));
@@ -177,7 +180,7 @@ describe("Spec 05 — the mixed town", () => {
   });
 
   test("lots are paved, and the roughness follows typed buildings as they fall", () => {
-    const w = mixed(1);
+    const w = freshMixed(1);
     const cover = coverOf("mixed", 1);
     const big = w.blocks.find((b) => b.type === "bigBox")!;
     expect(coverAt(cover, big.x, big.z)).toBe("pavement");

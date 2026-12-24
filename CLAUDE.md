@@ -218,11 +218,12 @@ branches are squash-merged.
 ## Commands
 
 - `npm run dev`: start the app
-- `npm run test`: unit and validation tests (a few minutes; full tornado runs)
-- `npm run test:fast`: unit tests only (seconds), for everyday work
+- `npm run test`: unit and validation tests (about 45 minutes; full tornado runs)
+- `npm run test:fast`: unit tests only (about a minute and a half on a 10-core laptop). While working, run only the files a change touches:
+  `npx vitest run tests/unit/<file>.test.ts`. How a unit test stays short: Spec 18
 - `npm run trace`: check that every acceptance criterion has a test
 - `npm run verify`: everything, validation tests included (the validation session runs it)
-- `npm run verify:fast`: typecheck + unit tests + trace (must pass before every review and pull request)
+- `npm run verify:fast`: typecheck + unit tests + trace (about a minute and a half too; must pass before every review and pull request)
 - `npm run queue -- [--timed] --label <text> -- <command>`: runs something heavy when it's its turn (rule 10); `-- status` and
   `-- log` show the line and the last runs. Spec 18.
 - `npm run bench`: two seeded scenes only (an EF4 town pass and the 12-house detail-zone core

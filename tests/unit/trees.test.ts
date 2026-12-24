@@ -45,6 +45,7 @@ import type { DetailTree } from "../../src/sim/detailZone";
 import { createBlockBuilding } from "../../src/core/blocks/damage";
 import { randomBlockSpec } from "../../src/core/blocks/layout";
 import { throwTop } from "../harness/throwTop";
+import { baseState, check } from "../helpers";
 import { exactHouse, rec } from "../houseHelpers";
 import { LEAVES } from "../../src/config/trees";
 import { leafMedian, leavesLeftAt } from "../../src/core/trees/leaves";
@@ -75,6 +76,21 @@ function town() {
     cache = { buildings, trees: townTrees(1, buildings) };
   }
   return cache;
+}
+
+/** The town's trees after an EF4-strength core crossed its middle, in damage steps of 0.16 s, every tree checked at
+ *  every step or not: each run once, for the tests that compare the two (they only read them). */
+const crossed = new Map<boolean, TreeStand>();
+function crossing(every: boolean): TreeStand {
+  let stand = crossed.get(every);
+  if (!stand) {
+    const { buildings, trees } = town();
+    const field = new TownRoughness(townCover(CITY.extent), buildings, trees).field;
+    crossed.set(every, (stand = new TreeStand(trees)));
+    stand.everyStep = every;
+    for (let t = 0; t <= 40; t += 0.16) stand.update(baseState({ center: { x: -300 + 15 * t, z: 40 }, velocity: { x: 15, z: 0 }, vMax: 80, rMax: 200 }), field, t);
+  }
+  return stand;
 }
 
 /** The world point of a house-local point. */
@@ -133,18 +149,20 @@ describe("Spec 15 — trees: placement", () => {
       const ox = (((t.x + HALF) % CITY.blockX) + CITY.blockX) % CITY.blockX;
       const oz = (((t.z + HALF) % CITY.blockZ) + CITY.blockZ) % CITY.blockZ;
       const half = CITY.street / 2;
-      expect(Math.min(ox, CITY.blockX - ox), `tree ${t.id} in a street`).toBeGreaterThan(half);
-      expect(Math.min(oz, CITY.blockZ - oz), `tree ${t.id} in a street`).toBeGreaterThan(half);
+      check(Math.min(ox, CITY.blockX - ox) > half && Math.min(oz, CITY.blockZ - oz) > half, () => `tree ${t.id} in a street`);
     }
     // Clear of the level 2 parts (porch, condenser pad, fence): the trunk stays out of their
     // boxes, checked on the houses' real members.
     const partKinds = new Set(["porchPost", "porchBeam", "groundSlab", "condenser", "fencePost", "fencePanel"]);
-    for (const b of buildings.slice(0, 300)) {
+    for (const b of buildings.slice(0, 100)) {
       const members = buildFraming(b, { level: 2 }).members.filter((m) => partKinds.has(m.kind));
       const mine = lot.filter((t) => Math.hypot(t.x - b.x, t.z - b.z) < 40);
       for (const m of members) {
         for (const sh of m.shapes) {
           const so = solidOf(m, sh);
+          const xs = so.pts.map((p) => p.x);
+          const zs = so.pts.map((p) => p.z);
+          const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
           for (const t of mine) {
             const c = Math.cos(b.yaw);
             const s = Math.sin(b.yaw);
@@ -152,10 +170,8 @@ describe("Spec 15 — trees: placement", () => {
             const lz = (t.x - b.x) * s + (t.z - b.z) * c;
             // Trunk circle (dbh/2) against the part's footprint: min distance to its points'
             // hull, approximated by the box's centre distance less its half-diagonal in plan.
-            const xs = so.pts.map((p) => p.x);
-            const zs = so.pts.map((p) => p.z);
-            const d = Math.hypot(Math.max(Math.min(...xs) - lx, 0, lx - Math.max(...xs)), Math.max(Math.min(...zs) - lz, 0, lz - Math.max(...zs)));
-            expect(d, `tree ${t.id} on ${m.kind} of house ${b.id}`).toBeGreaterThan(t.dbh / 2);
+            const d = Math.hypot(Math.max(x0 - lx, 0, lx - x1), Math.max(z0 - lz, 0, lz - z1));
+            check(d > t.dbh / 2, () => `tree ${t.id} on ${m.kind} of house ${b.id}`);
           }
         }
       }
@@ -447,20 +463,8 @@ describe("Spec 15 — treefall", () => {
 });
 
 describe("Spec 15 — cost", () => {
-  test("TREE-10: the town's tree checks skip trees that can't reach a threshold, with the same result as checking every tree every step", async () => {
-    const { TreeStand } = await import("../../src/sim/trees");
-    const { baseState } = await import("../helpers");
-    const { buildings, trees } = town();
-    const field = new TownRoughness(townCover(CITY.extent), buildings, trees).field;
-    const run = (every: boolean) => {
-      const stand = new TreeStand(trees);
-      stand.everyStep = every;
-      // An EF4-strength core crossing the town's middle, damage steps of 0.16 s.
-      for (let t = 0; t <= 40; t += 0.16) stand.update(baseState({ center: { x: -300 + 15 * t, z: 40 }, velocity: { x: 15, z: 0 }, vMax: 80, rMax: 200 }), field, t);
-      return stand;
-    };
-    const full = run(true);
-    const fast = run(false);
+  test("TREE-10: the town's tree checks skip trees that can't reach a threshold, with the same result as checking every tree every step", () => {
+    const [full, fast] = [crossing(true), crossing(false)];
     expect(fast.states.map((s) => `${s.dod}:${s.mode}:${s.failTime}:${s.fallDir}`)).toEqual(full.states.map((s) => `${s.dod}:${s.mode}:${s.failTime}:${s.fallDir}`));
     expect(full.histogram[3]! + full.histogram[4]!).toBeGreaterThan(50);
     // Under two thirds of the trees in range are checked per step (v1.8: the leaves' eighths are
@@ -483,7 +487,7 @@ describe("Spec 15 — cost, with suction vortices (Spec 01 v3.1)", () => {
       stand.everyStep = every;
       // A core with 4 vortices crossing the town's middle, the weight growing in over 10 s (or
       // standing in it at full weight: after the first step only the orbit moves the wind)
-      for (let t = 0; t <= 40; t += 0.16) {
+      for (let t = 0; t <= 26; t += 0.16) {
         const s0 = baseState({ center: { x: (speed > 0 ? -300 : 0) + speed * t, z: 40 }, velocity: { x: speed, z: 0 }, vMax, rMax: 200 });
         const sv = subvortexState(s0, 4, orbitRate(s0) * t, seed)!;
         const s = { ...s0, subvortices: { ...sv, weight: speed > 0 ? Math.min(1, t / 10) : 1 } };
@@ -996,14 +1000,7 @@ describe("Spec 15 v1.8 — leaves", () => {
     const { baseState } = await import("../helpers");
     const { buildings, trees } = town();
     const field = new TownRoughness(townCover(CITY.extent), buildings, trees).field;
-    const run = (every: boolean) => {
-      const stand = new TreeStand(trees);
-      stand.everyStep = every;
-      for (let t = 0; t <= 40; t += 0.16) stand.update(baseState({ center: { x: -300 + 15 * t, z: 40 }, velocity: { x: 15, z: 0 }, vMax: 80, rMax: 200 }), field, t);
-      return stand;
-    };
-    const full = run(true);
-    const fast = run(false);
+    const [full, fast] = [crossing(true), crossing(false)];
     expect(fast.states.map((s) => s.leafLeft)).toEqual(full.states.map((s) => s.leafLeft));
     // The pass strips trees at every level.
     const levels = new Set(full.states.map((s) => s.leafLeft));

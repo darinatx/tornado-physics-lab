@@ -1,4 +1,5 @@
 import type { TornadoState } from "../src/core/wind/types";
+import type { SimSnapshot } from "../src/sim/types";
 
 export function baseState(o: Partial<TornadoState> = {}): TornadoState {
   return {
@@ -33,4 +34,23 @@ export async function advanceUntil(sim: { advance(dt: number): unknown }, done: 
       last = performance.now();
     }
   }
+}
+
+/**
+ * Leaves the ground damage track (Spec 19) out of a run: most of the cost of one without buildings, where nothing but the
+ * track itself comes from it (INST-05 checks that). For tests of the wind, the storm and the instruments.
+ */
+export function noTrack<T extends { readonly snapshot: SimSnapshot }>(sim: T): T {
+  const track = sim.snapshot.groundTrack;
+  track.update = track.updateVortices = () => {};
+  return sim;
+}
+
+/**
+ * A check made tens of thousands of times in one test. Vitest's `expect` takes about 5 µs a call whatever it compares,
+ * which was most of the time of the tests that walk a town point by point. A false comparison (or one with NaN) fails
+ * the test as `expect` does, and `what` says what was wrong. Use `expect` everywhere else.
+ */
+export function check(ok: boolean, what: () => string): void {
+  if (!ok) throw new Error(what());
 }
