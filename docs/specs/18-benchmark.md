@@ -1,11 +1,11 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.11) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
+Status: Approved (v1.12) — Phase 6 slice D (CLAUDE.md rule 9). Scenes fixed by the user: two
 only, an EF4 town pass and the 12-house detail-zone core passage; adding one needs the user's OK.
 
 ## Purpose
 
-Measure how fast the physics runs, the same way every time, so each slice can see what it cost
+Measure how fast the physics runs, the same way every time, so a change can see what it cost
 and the profiling pass can confirm its gains. `npm run bench` runs two seeded scenes and reports
 ms per physics step, in total and by subsystem, against a saved baseline.
 
@@ -68,7 +68,7 @@ When the fingerprint differs from the baseline's, the report says the physics ch
 after a model change; the timing still compares the same scene). A different machine is
 reported too, since timings only compare on one machine.
 
-CLAUDE.md rule 9: run at the end of each slice; a slowdown is fixed in the slice unless the
+When to run which: the table in CLAUDE.md, rule 9 (v1.12). A slowdown is fixed in the slice unless the
 user accepts it; update the baseline only for an accepted, explained slowdown.
 
 ### The heavy engine by itself (v1.8)
@@ -77,7 +77,8 @@ user accepts it; update the baseline only for an accepted, explained slowdown.
 messages the engine got in `ef4-town`'s pass over the mixed town are recorded once at the base commit (kept in the temporary folder,
 some 100 MB) and played through the base's engine and the working tree's, alternating. It reports ms per physics step over the last 6.7 s, in
 all and by part, the minimum over the runs (default 2), and whether both gave the same results. It is for
-trying optimizations; a slice's cost is still measured by the A/B runs below.
+trying optimizations, and measures the cost of a change to that engine alone (v1.12). It can't see a change to the sim around it: the
+A/B runs below do.
 
 ### A/B runs
 
@@ -88,7 +89,8 @@ code. Runs are interleaved and alternate which goes first (A B, B A, …) so dri
 machine's load hits both; each figure is the minimum over the runs (default 3). The report is
 the comparison above with the base in place of the baseline, plus the load average at each
 run's start; when it passed a quarter of the cores the report warns that small changes are
-noise. This is the measure of a slice's cost (CLAUDE.md, Phase loop, Build).
+noise. This is the measure of the cost of a change outside the heavy engine, with `--scene` when it touches one scene only, and of
+a phase's (CLAUDE.md, rule 9).
 
 ### Taking turns (v1.10)
 
@@ -296,6 +298,8 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.12 (2026-12-24): which benchmark to run, and when, is a table in CLAUDE.md's rule 9, at the user's request: none for a change that adds no
+  objects or work per step, the shortest run that covers it for one that does, the full one at a phase's end. Scenes and budgets unchanged. Approved.
 - v1.11 (2026-12-23): how unit tests stay short, at the user's request. Scenes and budgets unchanged. Approved.
 - v1.10 (2026-12-23): `npm run queue` (BENCH-09): heavy runs of all sessions take turns, at the user's request. Scenes and budgets unchanged. Approved.
 - v1.9 (2026-12-23, Phase 13 slice P): cheaper hit tests, debris records and lookups, same results (decision 10). Scenes and budgets unchanged. Approved.
