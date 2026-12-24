@@ -33,6 +33,8 @@ export function createSmoothScreen(renderer: THREE.WebGLRenderer): SmoothScreen 
       renderer.getDrawingBufferSize(size);
       if (!target) {
         target = new THREE.WebGLRenderTarget(size.x, size.y, { samples: 4, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, colorSpace: renderer.outputColorSpace });
+        // The bytes as the screen has them. (Left to three.js the picture gets an sRGB format and its samples a plain one: the card refuses to merge them.)
+        target.texture.internalFormat = "RGBA8";
         // (three.js's mark for a target that is a screen: tone mapping, color space and background as on the page.)
         (target as THREE.WebGLRenderTarget & { isXRRenderTarget?: boolean }).isXRRenderTarget = true;
       } else if (target.width !== size.x || target.height !== size.y) target.setSize(size.x, size.y);

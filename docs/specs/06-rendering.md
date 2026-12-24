@@ -663,7 +663,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    changes the whole picture anyway.
 23. **Edges smoothed once (v1.46):** the page's buffer had four samples a pixel for a flat picture that fills it, so the graphics card kept and merged 8 million equal ones
    a frame. A browser can't change that while the page is open, so the plain view brings its own target. It is marked as a screen for three.js (r170: `isXRRenderTarget`), which then
-   applies the brightness and color curve as on the page, before the samples are merged. Cost: none in the storm view; in the plain view one copy a frame (under 0.1 ms).
+   applies the brightness and color curve as on the page, before the samples are merged. The target's picture is told its
+   format (RGBA8): three.js would give the picture an sRGB format and its samples a plain one, which the card refuses to merge, and the screen stays black. Cost: none in the storm view; in the plain view one copy a frame (under 0.1 ms).
 
 24. **The ground track in rows (v1.47):** the texture has a row a tile and went to the graphics card whole, 4–8 MB up to four times a second, because three.js r170 has no partial
    update of a texture. The browser makes the page wait until the card has caught up when that much is sent at once: 20–40 ms, in the frame test the cause of nearly every frame over 25 ms, in all

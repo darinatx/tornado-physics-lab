@@ -599,6 +599,8 @@ describe("Spec 06 v1.46 — nothing done for what isn't seen", () => {
     expect([drawn, page]).toEqual([scene, null]);
     expect([target.samples, target.width, target.height, target.depthBuffer, target.texture.colorSpace]).toEqual([4, 800, 600, true, THREE.SRGBColorSpace]);
     expect((target as { isXRRenderTarget?: boolean }).isXRRenderTarget).toBe(true);
+    // (Its samples and its picture in one format, or the graphics card doesn't merge them and the screen stays black.)
+    expect(target.texture.internalFormat).toBe("RGBA8");
     // The same one next time, at the window's new size; another after it was given back.
     let gone = 0;
     size.x = 1024;
