@@ -16,6 +16,9 @@ import type { FlyKeys, TouchCameraStep, TurnKeys } from "./cameraFly";
 import { CAMERA, QUALITY_TIERS, RENDER, TOUCH } from "../config/render";
 import { ContextGuard } from "./contextGuard";
 import { createCardName } from "./cardName";
+import { createClearWay } from "./clearWay";
+import { createPoleView, createTreeView, createVehicleView } from "./bodyView";
+import { createPieceView } from "./pieceView";
 import { installGpuTally } from "./gpuTally";
 import type { QualitySettings } from "./quality";
 import type { Building } from "../core/damage/types";
@@ -509,6 +512,11 @@ export function createRenderer(
   const onePixel = new Uint8Array(4);
   let layers: Layers = { arrows: false, funnel: true, tracers: true, debris: true };
   const smoother = createDisplaySmoother();
+  // Bodies between the sim's states (REND-40).
+  const way = createClearWay();
+  const flying = createPieceView(way);
+  const [treeBodies, poleBodies, carBodies] = [createTreeView(way), createPoleView(way), createVehicleView(way)];
+  let lastState: SimSnapshot | null = null;
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const pos = new THREE.Vector3();
@@ -525,6 +533,17 @@ export function createRenderer(
       // Steady wind (the lab, Spec 13): no vortex to draw.
       const steady = !!curr.tornado.tunnel;
       const active = s.vMax > 0.5 && !steady;
+      // ...and so are the bodies in its wind (REND-40)
+      if (curr !== lastState) {
+        lastState = curr;
+        way.note(getBuildings(), getBlocks(), curr.time);
+        flying.state(getDebris(), curr.time);
+        treeBodies.state(getTrees(), curr.time);
+        poleBodies.state(getStreet().poles, curr.time);
+        carBodies.state(getStreet().vehicles, curr.time);
+      }
+      const inAir = flying.show(t);
+      for (const b of [treeBodies, poleBodies, carBodies]) b.show(t);
 
       // Arrows.
       arrows.visible = layers.arrows;
@@ -554,12 +573,12 @@ export function createRenderer(
       env.ground.setPeakWind(!!layers.peakWind);
       env.ground.setTrack(curr.groundTrack);
       if (!skipped.has("houses")) houses.sync(getBuildings(), damageColors);
-      if (!skipped.has("buildings")) blocks.sync(getBlocks(), damageColors, layers.debris ? getDebris() : [], layers.debris ? getSettled() : undefined);
-      if (!skipped.has("trees")) trees.sync(getTrees(), curr.time, damageColors);
+      if (!skipped.has("buildings")) blocks.sync(getBlocks(), damageColors, layers.debris ? inAir : [], layers.debris ? getSettled() : undefined);
+      if (!skipped.has("trees")) trees.sync(getTrees(), t, damageColors, treeBodies);
       if (!skipped.has("street")) {
         const street = getStreet();
-        poles.sync(street.poles, curr.time, damageColors, renderer.getDrawingBufferSize(bufSize).y);
-        vehicles.sync(street.vehicles, camera.position, damageColors);
+        poles.sync(street.poles, t, damageColors, renderer.getDrawingBufferSize(bufSize).y, poleBodies);
+        vehicles.sync(street.vehicles, camera.position, damageColors, carBodies);
       }
       const det = getDetail();
       if (det) {
@@ -585,11 +604,11 @@ export function createRenderer(
       aloftLayer.mesh.visible = pieces;
       puffs.points.visible = pieces;
       if (pieces) {
-        debris.sync(getDebris(), debrisScale);
+        debris.sync(inAir, debrisScale);
         const up = getAloft();
-        aloftLayer.sync(up.pieces, up.version, debrisScale);
-        puffs.sync(up.pieces, up.version, debrisScale, curr.time);
-        puffs.update(curr.time, camera, renderer.getDrawingBufferSize(bufSize).y, renderer.getPixelRatio());
+        aloftLayer.sync(up.pieces, up.version, debrisScale, t);
+        puffs.sync(up.pieces, up.version, debrisScale, t);
+        puffs.update(t, camera, renderer.getDrawingBufferSize(bufSize).y, renderer.getPixelRatio());
         const st = getSettled();
         settledLayer.sync(st.pieces, debrisScale, st.dropped, st.version);
       }
@@ -601,7 +620,7 @@ export function createRenderer(
       const specks = !skipped.has("dust");
       if (!steady && specks) dust.update(t, s, curr.terrain, curr.cloudBase);
       dust.points.visible = layers.tracers && !steady && specks;
-      if (specks) leaves.update(curr.time, trees.takeLeafLoss(), s, curr.terrain, curr.cloudBase);
+      if (specks) leaves.update(t, trees.takeLeafLoss(), s, curr.terrain, curr.cloudBase);
       leaves.points.visible = layers.debris && specks;
 
       // Camera.

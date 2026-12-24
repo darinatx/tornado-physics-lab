@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.44) — Phases 1–4, 9, 10, 12, 13, 14
+Status: Approved (v1.45) — Phases 1–4, 9, 10, 12, 13, 14
 
 ## Purpose
 
@@ -404,6 +404,19 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   when a layer outgrows its buffers, and after a lost graphics context (then everything is sent once).
 - **REND-39** *(v1.44)*: The graphics card's name (Diagnostics, Spec 21 MOB-18; the frame test) is asked for once per graphics context,
   not at each reading: once more after a lost context comes back, and not while it is lost.
+- **REND-40** *(v1.45)*: Bodies move at every draw. Flying debris (rolled homes and fallen spires among it), and the vehicles, trees and
+  poles that move as bodies, are drawn at REND-26's drawn moment, between the sim's two states around it: on the straight way from one place to the
+  next, turning the shorter way. With states 11–165 ms apart each draw moves a piece in flight by 0.6–1.4 of its speed.
+  - *Never where the sim couldn't have it.* Where that straight way would take the body, at its size, through a standing wall, roof or
+    floor or into a slab (corners cut, ridges crossed), or is longer than anything flies (150 m/s), it is drawn at the nearer of the two
+    states instead. No corner is drawn in the ground. Over a tornado's pass no piece crosses a wall, roof or slab because of how it is drawn.
+  - *Beside a building that slid* since the drawn moment it is drawn at its newest state, as the building is.
+  - *A new piece* is drawn at once where it appeared; it goes on at half speed until the drawn moment has caught up with it (0.2 s or so),
+    and never back. One that settled, broke, or was taken over by the detail zone is gone at once.
+  - *After a reset, in another town, or after a jump of more than 1 s* the new state is drawn at once. One that has stopped is drawn
+    where the sim has it, and costs nothing from a second later.
+  - Heavy pieces aloft (REND-21) go on from where they were drawn to their new places over the pool's step, as the puffs of REND-32 do; the puffs,
+    leaves, and trees and poles that fall by their own clock follow the drawn moment too.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -621,9 +634,23 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 20. **The card's name asked for once (v1.44):** the diagnostics asked for it at each of their two readings a second, open or not, and the
    browser answers only when the card has caught up with everything it was given: 10–40 ms of a standstill each time (Phase 14's profile).
    The name can only change with the context. Cost: none.
+21. **Bodies between the states (v1.45):** the page gets a new state 22–37 times a second (9 at 4×) and draws up to 120 times, so debris stood
+   still for several draws and then jumped, while the tornado beside it moved smoothly (REND-26). Between two states 45 ms apart a piece at 60 m/s
+   goes 2.7 m on a way that gravity and drag bend by about a centimeter, so the straight one is right within what can be seen. It isn't right where
+   the sim turned the piece at something it hit, and there a straight way can cut a corner of the house: hence the check, made by the sim's own
+   hit tests against the buildings as they are drawn. (They are drawn at the newest state. Walls only go away, so an older place of a piece
+   is never inside one, except where a building slid.) One that fails the check stays at a state the sim had, as all did before: about one draw in ten of
+   the pieces at a house, none of those clear of one. Considered and not taken: going on ahead from the last speed instead of staying behind
+   (it shows pieces inside walls the sim is about to stop them at), and asking the sim for more states (each costs the worker and the page the
+   time this is to save). Parts in the detail zone stay with the states: they touch each other everywhere, and their houses' walls are such
+   parts themselves.
+   Cost, for 3,000 pieces, half of them flying: 0.8 ms per new state (the check; pieces far from every building skip it) and 0.13 ms a draw for the places, and
+   the writing of the pieces' slots, 0.2 ms, at every draw instead of every state. For vehicles, trees and poles only what moved in the last second.
 
 ## Changelog
 
+- v1.45 (2026-12-24, Phase 14 slice B1): flying debris and moving vehicles, trees and poles are drawn between the sim's states, never through a wall or slab
+  (REND-40, decision 21). Approved.
 - v1.44 (2026-12-24, Phase 14 slice B1): the graphics card's name is asked for once per context (REND-39, decision 20). Approved.
 - v1.43 (2026-12-24, Phase 14 slice B1): only what changed is sent to the graphics card (REND-38, decision 19). The picture is the same. Approved.
 - v1.42 (2026-12-22, Phase 13 slice D): power poles, wires and vehicles (REND-36, REND-37). Approved.

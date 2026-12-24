@@ -14,7 +14,7 @@ import { equivalentHouseDod } from "../core/blocks/rating";
 import { BAY, CELL } from "../core/blocks/types";
 import type { BlockBuilding } from "../core/blocks/types";
 import { unitBox } from "../core/blocks/unit";
-import type { Piece } from "../core/debris/piece";
+import type { DrawnPiece as Piece } from "./pieceView";
 import { faceTangent, LOCAL_NORMALS } from "../core/damage/layout";
 import { DOD_COLORS, HOUSE_COLORS } from "./houses";
 import type { Inst as BoxInst } from "./houses";

@@ -15,6 +15,7 @@ import type { TreeStand } from "../sim/trees";
 import { TREE_SHAPES } from "../config/render";
 import { TREES } from "../config/trees";
 import { crownArea } from "../core/trees/tree";
+import type { BodyView } from "./bodyView";
 import { ChangedSlots } from "./uploads";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
@@ -67,7 +68,7 @@ export interface TreeLayer {
   readonly meshes: Readonly<Record<MeshKey, THREE.InstancedMesh>> | null;
   /** Redraw the trees whose state changed (all after a new stand or a color change); `time` is
    *  the sim time, for the ones still falling. */
-  sync(stand: TreeStand | null, time: number, damageColors: boolean): void;
+  sync(stand: TreeStand | null, time: number, damageColors: boolean, bodies?: BodyView<TreeStand> | null): void;
   /** Leaves stripped since the last call (TREE-17): where and how much, for the leaf layer. */
   takeLeafLoss(): LeafLoss[];
 }
@@ -212,6 +213,7 @@ export function createTreeLayer(): TreeLayer {
   let leafDrawn = new Float32Array(0);
   let losses: LeafLoss[] = [];
   let last: TreeStand | null = null;
+  let bodies: BodyView<TreeStand> | null = null;
   let lastVersion = -1;
   let lastColors: boolean | null = null;
   /** Trees still toppling (their pose follows the sim time). */
@@ -354,6 +356,8 @@ export function createTreeLayer(): TreeLayer {
   function pose(stand: TreeStand, i: number, time: number, damageColors: boolean, emit: boolean): void {
     const t = stand.specs[i]!;
     const s = stand.states[i]!;
+    // (On its way between two states, REND-40.)
+    const body = s.body && (bodies?.at(i) ?? s.body);
     const crown: MeshKey = t.kind === "pine" ? "pine" : "hardwood";
     const limbs: MeshKey = t.kind === "pine" ? "plimbs" : "hlimbs";
     const H = t.height;
@@ -374,10 +378,10 @@ export function createTreeLayer(): TreeLayer {
       tip(rot, Math.atan2(s.lean, pressureZ(t)), s.leanDir);
       place("trunk", i, pivot, rot, off.set(0, 0, 0), size.set(t.dbh, 0.8 * H, t.dbh));
       placeCrown(crown, limbs, i, pivot, rot, off.set(0, cb + cl / 2, 0), size.set(cw, cl, cw), d);
-    } else if (s.mode === "uprooted" && s.body) {
+    } else if (s.mode === "uprooted" && body) {
       // A rigid body in the heavy-debris world (Spec 15 v1.2): drawn at its pose.
-      bodyRot(rot, s.body, s.fallDir);
-      pivot.set(s.body[0], s.body[1], s.body[2]);
+      bodyRot(rot, body, s.fallDir);
+      pivot.set(body[0], body[1], body[2]);
       const rp = rootPlate(t);
       place("trunk", i, pivot, rot, off.set(0, 0, 0), size.set(t.dbh, 0.8 * H, t.dbh));
       placeCrown(crown, limbs, i, pivot, rot, off.set(0, cb + cl / 2, 0), size.set(cw, cl, cw), d);
@@ -404,10 +408,10 @@ export function createTreeLayer(): TreeLayer {
       place("trunk", i, pivot, rot.identity(), off.set(0, 0, 0), size.set(t.dbh, z, t.dbh));
       const rest = Math.PI / 2 + Math.asin(Math.min(1, z / Math.max(L, 1e-3)));
       const th = toppleAngle(time - s.failTime, L, rest);
-      if (s.body) {
+      if (body) {
         // Thrown: a rigid body in the heavy-debris world (Spec 15 v1.2), drawn at its pose.
-        pivot.set(s.body[0], s.body[1], s.body[2]);
-        bodyRot(rot, s.body, s.fallDir);
+        pivot.set(body[0], body[1], body[2]);
+        bodyRot(rot, body, s.fallDir);
         falling.delete(i);
       } else {
         pivot.set(t.x, z, t.z);
@@ -457,7 +461,8 @@ export function createTreeLayer(): TreeLayer {
       for (const k of KEYS) v += meshes[k].count * geoms[k].attributes.position!.count;
       return v;
     },
-    sync(stand, time, damageColors) {
+    sync(stand, time, damageColors, view = null) {
+      bodies = view;
       if (!stand) {
         clear();
         last = null;
@@ -465,13 +470,14 @@ export function createTreeLayer(): TreeLayer {
       }
       const all = stand !== last || damageColors !== lastColors;
       if (stand !== last) build(stand);
-      if (!all && stand.version === lastVersion && falling.size === 0 && !stand.leanChanged) return;
+      if (!all && stand.version === lastVersion && falling.size === 0 && !bodies?.moving.size && !stand.leanChanged) return;
       const M = meshes!;
       const posed = (i: number) => pose(stand, i, time, damageColors, !all);
       if (all) for (let i = 0; i < stand.specs.length; i++) posed(i);
       else {
         for (const i of stand.takeViewChanges()) posed(i);
         for (const i of [...falling]) posed(i);
+        if (bodies) for (const i of bodies.moving) posed(i);
       }
       if (all) stand.takeViewChanges();
       last = stand;

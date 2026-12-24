@@ -24,7 +24,7 @@ export interface DisplaySmoother {
 }
 
 /** A jump in sim time drawn at once rather than played through (s): a reset or a skip ahead. */
-const JUMP = 1;
+export const JUMP = 1;
 /** Real time over which the sim's rate is measured (s). */
 const WINDOW = 1;
 /** How long the largest gap between frames is remembered (s of real time). */

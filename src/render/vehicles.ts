@@ -10,6 +10,7 @@ import type { VehicleKind } from "../config/vehicles";
 import { brokenWindows } from "../core/vehicles/crush";
 import { vehicleFate } from "../sim/vehicles";
 import type { VehicleFate, VehicleYard } from "../sim/vehicles";
+import type { BodyView } from "./bodyView";
 import { ChangedSlots } from "./uploads";
 
 /** With damage colors on: what became of it. */
@@ -360,10 +361,12 @@ if (vOn.x > 0.5 && vHurt.y > 0.5) {
 const NEAR = [90, 160, 240] as const;
 const AGAIN = 20;
 
+const MESHES = ["full", "far", "hurt"] as const;
+
 export interface VehicleLayer {
   readonly group: THREE.Group;
   setDetail(level: number): void;
-  sync(yard: VehicleYard | null, camera: { x: number; y: number; z: number }, damageColors: boolean): void;
+  sync(yard: VehicleYard | null, camera: { x: number; y: number; z: number }, damageColors: boolean, bodies?: BodyView<VehicleYard> | null): void;
   /** Triangles drawn now. */
   triangles(): number;
 }
@@ -420,6 +423,11 @@ vColor.rgb = mix(vColor.rgb, vec3(0.16), 0.45 * aPaint * smoothstep(0.05, 0.4, m
   let hurts = new Float32Array(0);
   /** How often each vehicle has been posed. */
   let posed = new Int32Array(0);
+  /** Where each is drawn: its kind's pair, which of its meshes, and the slot there. */
+  let pairOf = new Uint8Array(0);
+  let meshOf = new Uint8Array(0);
+  let slotOf = new Int32Array(0);
+  let bodies: BodyView<VehicleYard> | null = null;
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const p = new THREE.Vector3();
@@ -469,15 +477,32 @@ vColor.rgb = mix(vColor.rgb, vec3(0.16), 0.45 * aPaint * smoothstep(0.05, 0.4, m
     cols = new Float32Array(yard.specs.length * 3);
     hurts = new Float32Array(yard.specs.length * HURT);
     posed = new Int32Array(yard.specs.length);
+    slotOf = new Int32Array(yard.specs.length);
+    meshOf = new Uint8Array(yard.specs.length);
+    pairOf = new Uint8Array(yard.specs.length);
+    pairs.forEach((k, at) => k.ids.forEach((i) => (pairOf[i] = at)));
+  }
+
+  /** Where it is drawn (`p`, `q`): on its way, or as the sim has it. */
+  function place(yard: VehicleYard, i: number): void {
+    const s = yard.states[i]!;
+    const at = bodies?.at(i);
+    if (at) {
+      p.set(at[0], at[1], at[2]);
+      q.set(at[3], at[4], at[5], at[6]);
+      return;
+    }
+    p.set(...s.pos);
+    q.set(...s.q);
   }
 
   function pose(yard: VehicleYard, i: number, damageColors: boolean): void {
     const s = yard.states[i]!;
     posed[i]!++;
-    p.set(...s.pos);
+    place(yard, i);
     // (Over on a crushed roof it lies that much lower: the sim's box keeps its height.)
-    if (s.dents[4]! > 0) p.y -= Math.max(0, 2 * (s.q[0] * s.q[0] + s.q[2] * s.q[2]) - 1) * roofDown(yard.specs[i]!.kind, s.dents[4]!, s.dentAt[4]!);
-    m.compose(p, q.set(...s.q), one).toArray(mats, i * 16);
+    if (s.dents[4]! > 0) p.y -= Math.max(0, 2 * (q.x * q.x + q.z * q.z) - 1) * roofDown(yard.specs[i]!.kind, s.dents[4]!, s.dentAt[4]!);
+    m.compose(p, q, one).toArray(mats, i * 16);
     const fate = damageColors ? vehicleFate(s) : "parked";
     c.setHex(fate === "parked" ? yard.specs[i]!.color : FATE_COLORS[fate]).toArray(cols, i * 3);
     if (!s.dents.some((d) => d > 0)) return;
@@ -492,7 +517,8 @@ vColor.rgb = mix(vColor.rgb, vec3(0.16), 0.45 * aPaint * smoothstep(0.05, 0.4, m
       from = null;
     },
     triangles: () => pairs.reduce((n, k) => [k.full, k.far, k.hurt].reduce((m, o) => m + (o ? (o.count * o.geometry.attributes.position!.count) / 3 : 0), n), 0),
-    sync(yard, camera, damageColors) {
+    sync(yard, camera, damageColors, view = null) {
+      bodies = view;
       if (!yard) {
         if (last) clear();
         last = null;
@@ -502,8 +528,24 @@ vColor.rgb = mix(vColor.rgb, vec3(0.16), 0.45 * aPaint * smoothstep(0.05, 0.4, m
       if (fresh) build(yard);
       const all = fresh || damageColors !== lastColors;
       const moved = !from || Math.hypot(camera.x - from.x, camera.y - from.y, camera.z - from.z) > AGAIN;
-      if (!all && !moved && yard.version === lastVersion) return;
-      const changed = yard.takeViewChanges();
+      if (!all && !moved && yard.version === lastVersion) {
+        // Those on their way, each in the slot it has (REND-40).
+        if (!bodies?.moving.size) return;
+        for (const i of bodies.moving) {
+          pose(yard, i, damageColors);
+          const k = pairs[pairOf[i]!]!;
+          const slots = k.drawn[MESHES[meshOf[i]!]!];
+          const n = slotOf[i]!;
+          if (slots.ids[n] !== i) continue;
+          slots.posed[n] = posed[i]!;
+          slots.changed.add(n);
+          (k[MESHES[meshOf[i]!]!]!.instanceMatrix.array as Float32Array).set(mats.subarray(i * 16, i * 16 + 16), n * 16);
+        }
+        for (const k of pairs) for (const w of MESHES) if (k[w]) k.drawn[w].changed.mark(k[w].instanceMatrix);
+        return;
+      }
+      const changed = new Set(yard.takeViewChanges());
+      if (bodies) for (const i of bodies.moving) changed.add(i);
       if (all) for (let i = 0; i < yard.specs.length; i++) pose(yard, i, damageColors);
       else for (const i of changed) pose(yard, i, damageColors);
       last = yard;
@@ -520,7 +562,10 @@ vColor.rgb = mix(vColor.rgb, vec3(0.16), 0.45 * aPaint * smoothstep(0.05, 0.4, m
           const dented = close && yard.states[i]!.dents.some((d) => d > 0);
           const to = dented ? hurtMesh(k) : close ? k.full : k.far;
           const n = dented ? h++ : close ? a++ : b++;
-          const slots = k.drawn[dented ? "hurt" : close ? "full" : "far"];
+          const which = dented ? 2 : close ? 0 : 1;
+          const slots = k.drawn[MESHES[which]!];
+          meshOf[i] = which;
+          slotOf[i] = n;
           // (Its slot already draws it as it is.)
           if (slots.ids[n] === i && slots.posed[n] === posed[i]) continue;
           slots.ids[n] = i;

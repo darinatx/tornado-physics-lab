@@ -8,6 +8,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { POLE_COLORS, POLES } from "../config/poles";
 import { upright } from "../core/trees/debris";
 import type { PoleStand } from "../sim/poles";
+import type { BodyView } from "./bodyView";
 import { ChangedSlots } from "./uploads";
 
 /** DI 24's DODs, in the trees' damage colors. */
@@ -31,7 +32,8 @@ export interface PolePose {
   falling: boolean;
 }
 
-export function polePose(stand: PoleStand, i: number, time: number): PolePose {
+/** `bodies`: those on their way between two states (REND-40). */
+export function polePose(stand: PoleStand, i: number, time: number, bodies: BodyView<PoleStand> | null = null): PolePose {
   const p = stand.specs[i]!;
   const s = stand.states[i]!;
   const foot = new THREE.Vector3(p.x, 0, p.z);
@@ -46,8 +48,9 @@ export function polePose(stand: PoleStand, i: number, time: number): PolePose {
     foot.lerp(new THREE.Vector3(x, y, z), t);
   } else {
     const u = upright(s.leanDir);
-    foot.set(...s.pos);
-    rot.set(...s.q).multiply(new THREE.Quaternion(u[0], u[1], u[2], u[3]).invert());
+    const b = bodies?.at(i) ?? [...s.pos, ...s.q];
+    foot.set(b[0]!, b[1]!, b[2]!);
+    rot.set(b[3]!, b[4]!, b[5]!, b[6]!).multiply(new THREE.Quaternion(u[0], u[1], u[2], u[3]).invert());
   }
   // As it comes down it turns about itself until its arm lies flat (the hinge's way, whichever end is nearer).
   let a = Math.atan2(axis.x, axis.z);
@@ -87,11 +90,11 @@ function tied(stand: PoleStand, i: number, w: number, pose: PolePose): THREE.Vec
 }
 
 /** Wire w from pole i to the next, or null at a line's end. */
-export function wireRun(stand: PoleStand, i: number, w: number, time: number): WireRun | null {
+export function wireRun(stand: PoleStand, i: number, w: number, time: number, bodies: BodyView<PoleStand> | null = null): WireRun | null {
   const j = stand.next(i);
   if (j < 0) return null;
-  const a = tied(stand, i, w, polePose(stand, i, time));
-  const b = tied(stand, j, w, polePose(stand, j, time));
+  const a = tied(stand, i, w, polePose(stand, i, time, bodies));
+  const b = tied(stand, j, w, polePose(stand, j, time, bodies));
   if (stand.spans[i] === 0) return { a, b, sag: POLES.sag * Math.hypot(b.x - a.x, b.z - a.z), heldA: true, heldB: true };
   const [heldA, heldB] = [stand.stands(i), stand.stands(j)];
   // Lying wires a little apart.
@@ -166,7 +169,7 @@ void main() {
 
 export interface PoleLayer {
   readonly group: THREE.Group;
-  sync(stand: PoleStand | null, time: number, damageColors: boolean, bufferHeight: number): void;
+  sync(stand: PoleStand | null, time: number, damageColors: boolean, bufferHeight: number, bodies?: BodyView<PoleStand> | null): void;
 }
 
 function shapes(): { pole: THREE.BufferGeometry; arm: THREE.BufferGeometry } {
@@ -262,7 +265,7 @@ export function createPoleLayer(): PoleLayer {
 
   return {
     group,
-    sync(stand, time, damageColors, bufferHeight) {
+    sync(stand, time, damageColors, bufferHeight, bodies = null) {
       if (!stand) {
         if (last) clear();
         last = null;
@@ -271,9 +274,10 @@ export function createPoleLayer(): PoleLayer {
       wireMat.uniforms.uHalfH!.value = bufferHeight / 2;
       const all = stand !== last || damageColors !== lastColors;
       if (stand !== last) build(stand);
-      if (!all && stand.version === lastVersion && !falling.size) return;
+      if (!all && stand.version === lastVersion && !falling.size && !bodies?.moving.size) return;
       const changed = new Set(stand.takeViewChanges());
       for (const i of falling) changed.add(i);
+      if (bodies) for (const i of bodies.moving) changed.add(i);
       if (all) for (let i = 0; i < stand.specs.length; i++) changed.add(i);
       last = stand;
       lastVersion = stand.version;
@@ -283,7 +287,7 @@ export function createPoleLayer(): PoleLayer {
       for (const i of changed) {
         const p = stand.specs[i]!;
         const s = stand.states[i]!;
-        const pose = polePose(stand, i, time);
+        const pose = polePose(stand, i, time, bodies);
         if (pose.falling) falling.add(i);
         else falling.delete(i);
         P.pole.setMatrixAt(i, m.compose(pose.foot, pose.rot, size.set(p.ground / Math.PI, 1, p.ground / Math.PI)));
@@ -301,7 +305,7 @@ export function createPoleLayer(): PoleLayer {
       for (const i of spans) {
         wireSlots.add(i * W, W);
         for (let k = 0; k < W; k++) {
-          const r = wireRun(stand, i, k, time);
+          const r = wireRun(stand, i, k, time, bodies);
           const n = i * W + k;
           if (!r) {
             P.w.setXYZW(n, 0, 0, 0, 0);

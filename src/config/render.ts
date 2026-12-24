@@ -86,6 +86,19 @@ export const CAMERA = {
   followTurnTime: 0.6,
 } as const;
 
+/** Bodies drawn between the sim's states (Spec 06 v1.45, REND-40). */
+export const DISPLAY = {
+  /** States kept to draw between: at 22 a second and the longest lag (0.2 s) about 5 are needed, at one a draw of a 120 Hz screen 24. */
+  statesKept: 24,
+  /** A body that moved less than this between two states (m) hasn't gone through anything; also how far into a wall or slab a body
+   *  leaning or lying on it may sit (the pass-through check's tolerance, Spec 10). */
+  still: 0.02,
+  /** Faster than anything flies (m/s; the fastest a piece has gone is 122, Spec 08 SIM-18): such a move is a jump, not a way. */
+  fastest: 150,
+  /** How fast a body ahead of the drawn moment goes on until the moment has caught up with it (× its speed). */
+  catchUp: 0.5,
+} as const;
+
 /** The storm layer's frame budget (Spec 11 STORM-14): its share of the 16.7 ms frame at 60 fps
  *  (Spec 00), measured at the reference drawing-buffer size. */
 export const STORM_FRAME = {

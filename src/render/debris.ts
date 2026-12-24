@@ -2,8 +2,9 @@
  * Flying-debris layer (Spec 06 v1.4, REND-09): one instanced unit box per piece.
  */
 import * as THREE from "three";
-import { BLOCK_BODY_KINDS, COMPONENT_KINDS, SETTLED_COPIES_MAX, TREE_BODY_KINDS } from "../config/debris";
+import { ALOFT, BLOCK_BODY_KINDS, COMPONENT_KINDS, SETTLED_COPIES_MAX, TREE_BODY_KINDS } from "../config/debris";
 import type { Piece } from "../core/debris/piece";
+import type { DrawnPiece } from "./pieceView";
 import { markSlots } from "./uploads";
 
 export interface DebrisInstance {
@@ -18,7 +19,7 @@ export interface DebrisInstance {
  * Pure mapping from a piece to its instance transform. `enlarge` draws pieces bigger than
  * life for visibility at a distance (display only; physics always uses real sizes).
  */
-export function debrisInstance(p: Piece, enlargeSmall = 1): DebrisInstance {
+export function debrisInstance(p: Pick<Piece, "def" | "kind" | "pos" | "q" | "resting" | "color">, enlargeSmall = 1): DebrisInstance {
   const [L, W, T] = p.def.dims;
   // Full-size components (wall panels, roof sections…) are never enlarged.
   const enlarge = COMPONENT_KINDS.has(p.kind) ? 1 : enlargeSmall;
@@ -35,7 +36,7 @@ export function debrisInstance(p: Piece, enlargeSmall = 1): DebrisInstance {
 
 export interface DebrisLayer {
   readonly mesh: THREE.InstancedMesh;
-  sync(pieces: readonly Piece[], enlarge: number): void;
+  sync(pieces: readonly DrawnPiece[], enlarge: number): void;
 }
 
 /** How many copies a settled piece is drawn as: more for pieces standing for many real objects. */
@@ -160,7 +161,7 @@ export function createSettledLayer(capacity: number): SettledLayer {
   };
 }
 
-export function createDebrisLayer(capacity: number, skip?: (p: Piece) => boolean): DebrisLayer {
+export function createDebrisLayer(capacity: number, skip?: (p: DrawnPiece) => boolean): DebrisLayer {
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), capacity);
   mesh.frustumCulled = false;
   mesh.count = 0;
@@ -205,30 +206,86 @@ export interface AloftLayer {
   readonly mesh: THREE.InstancedMesh;
   /** Times the instances were rewritten (tests). */
   readonly writes: number;
-  /** Draw the aloft pool (Spec 06 v1.31, REND-21): rewritten only when its `version` (the sim's
-   *  aloft step) or the enlargement changes. */
-  sync(pieces: readonly Piece[], version: number, enlarge: number): void;
+  /** Draw the aloft pool (Spec 06 v1.31, REND-21) at the drawn moment `t`: rewritten only when its `version` (the sim's aloft
+   *  step) or the enlargement changes. */
+  sync(pieces: readonly Piece[], version: number, enlarge: number, t?: number): void;
+  /** Per frame: the drawn moment (REND-40). */
+  update(t: number): void;
+  /** Where instance i's middle is drawn (m; tests). */
+  centreAt(i: number): [number, number, number];
 }
 
-/** Debris aloft (Spec 04 v3.0): a second flying-debris layer, rewritten 10 times a second. */
+/** Debris aloft (Spec 04 v3.0): a second flying-debris layer, rewritten 10 times a second. In between every piece goes on from
+ *  where it was drawn to its new place over the pool's step, in the vertex shader (REND-40, as REND-32's puffs). */
 export function createAloftLayer(capacity: number): AloftLayer {
   // Paper and insulation are drawn as puffs (Spec 06 v1.33, REND-32: lightPuffs.ts).
+  const boxed = (p: Pick<Piece, "light" | "kind">) => !p.light && !TREE_BODY_KINDS.has(p.kind) && !BLOCK_BODY_KINDS.has(p.kind);
   const layer = createDebrisLayer(capacity, (p) => !!p.light);
+  const { mesh } = layer;
+  /** From an instance's new place back to where it was drawn (m), and how much of that is left. */
+  const back = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+  mesh.geometry.setAttribute("aBack", back);
+  const uBack = { value: 0 };
+  const mat = mesh.material as THREE.MeshLambertMaterial;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uBack = uBack;
+    // (In the piece's own axes, before its instance matrix: that also scales it, so undo both. Its columns are at right angles.)
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec3 aBack;\nuniform float uBack;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+        vec3 c0 = instanceMatrix[0].xyz, c1 = instanceMatrix[1].xyz, c2 = instanceMatrix[2].xyz;
+        transformed += uBack * vec3(dot(aBack, c0) / dot(c0, c0), dot(aBack, c1) / dot(c1, c1), dot(aBack, c2) / dot(c2, c2));`);
+  };
+  mat.customProgramCacheKey = () => "aloft";
   let version = -1;
   let scale = -1;
   let writes = 0;
+  /** Piece → where it is drawn when the pool steps. */
+  let places = new Map<number, [number, number, number]>();
+  let index: number[] = [];
+  let tSync = 0;
+  let span: number = ALOFT.stepS;
+  let lastT = -Infinity;
+  const note = (t: number) => {
+    if (t < lastT) {
+      // A restart: what was drawn is gone.
+      version = -1;
+      index = [];
+    }
+    lastT = t;
+    uBack.value = 1 - Math.min(1, Math.max(0, (t - tSync) / span));
+  };
+  const B = back.array as Float32Array;
+  const M = mesh.instanceMatrix.array as Float32Array;
+  const centreAt = (i: number): [number, number, number] => [0, 1, 2].map((a) => M[16 * i + 12 + a]! + uBack.value * B[3 * i + a]!) as [number, number, number];
   return {
-    mesh: layer.mesh,
+    mesh,
     get writes() {
       return writes;
     },
-    sync(pieces, v, enlarge) {
+    centreAt,
+    sync(pieces, v, enlarge, t = 0) {
+      note(t);
       if (v === version && enlarge === scale) return;
+      places = new Map(index.map((id, i) => [id, centreAt(i)]));
+      if (version >= 0 && v !== version) span = Math.min(1, Math.max(ALOFT.stepS, t - tSync));
       version = v;
       scale = enlarge;
       writes++;
+      tSync = t;
+      uBack.value = 1;
       layer.sync(pieces, enlarge);
+      index = [];
+      for (const p of pieces) {
+        const i = index.length;
+        if (i >= capacity) break;
+        if (!boxed(p)) continue;
+        const was = places.get(p.id);
+        for (let a = 0; a < 3; a++) B[3 * i + a] = was ? was[a]! - M[16 * i + 12 + a]! : 0;
+        index.push(p.id);
+      }
+      markSlots(back, 0, index.length);
     },
+    update: note,
   };
 }
-
