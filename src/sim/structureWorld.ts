@@ -657,8 +657,8 @@ export class StructureWorld {
     const c = o ? { x: o.house.building.x, y: at.y, z: o.house.building.z } : town && !town.flat ? { x: town.x, y: at.y, z: town.z } : col.translation();
     const away = { x: at.x - c.x, y: o || (town && !town.flat) ? 0 : at.y - c.y, z: at.z - c.z };
     const out = n.x * away.x + n.y * away.y + n.z * away.z < 0 ? { x: -n.x, y: -n.y, z: -n.z } : { x: n.x, y: n.y, z: n.z };
-    // Never down: that only leads into the ground.
-    if (out.y < 0) out.y = 0;
+    // Never down: that only leads into the ground. (From under a typed building's ceiling it is the way out: Spec 10 v0.27.)
+    if (out.y < 0 && !(town?.flat && hangs(col))) out.y = 0;
     const l = Math.hypot(out.x, out.y, out.z);
     return l > 1e-6 ? { x: out.x / l, y: out.y / l, z: out.z / l } : { x: 0, y: 1, z: 0 };
   }
@@ -2923,6 +2923,15 @@ function insideEnvelope(b: Building, p: Vec3): boolean {
  *  thickness on its inner side (a 2×4 frame's half depth plus drywall, or half a town house's
  *  0.15 m wall) with margin. */
 const INSIDE_CLEAR = 0.15;
+
+/** Is this fixed box clear of the ground all along its underside? */
+function hangs(col: RAPIER.Collider): boolean {
+  const h = col.halfExtents() as Vec3 | undefined; // (none for a hull: a gable's end, a spire)
+  if (!h) return false;
+  const r = col.rotation();
+  const half = Math.abs(2 * (r.x * r.y + r.w * r.z)) * h.x + Math.abs(1 - 2 * (r.x * r.x + r.z * r.z)) * h.y + Math.abs(2 * (r.y * r.z - r.w * r.x)) * h.z;
+  return col.translation().y - half > 0;
+}
 
 /** A slab collider: a box whose top is the slab top and which reaches below the ground. */
 function isSlabCollider(col: RAPIER.Collider): boolean {
