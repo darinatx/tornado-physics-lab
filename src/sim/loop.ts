@@ -148,6 +148,8 @@ export function createSim(
   let debris!: DebrisField;
   /** The roughness field (Spec 17), built on first use when the terrain is "auto". */
   let roughness: TownRoughness | null = null;
+  /** How far it has read the log of what changed in town (Spec 08 v1.25). */
+  let roughRead = 0;
   /** Ground damage tracks (Spec 19), made at reset. */
   let track!: GroundTrack;
   const trackEvery = Math.max(1, Math.round(TRACK.updateInterval / dt));
@@ -160,7 +162,10 @@ export function createSim(
     if (config.terrainAt) return config.terrainAt(stepCount * dt);
     if (params.terrain !== "auto") return params.terrain;
     if (!withBuildings) return "open";
-    roughness ??= new TownRoughness(config.cover ?? (config.houses ? { base: "farmland", rects: [] } : coverOf(town, currentSeed, world.paving)), world.buildings, world.trees?.specs, world.blocks);
+    if (!roughness) {
+      roughRead = world.changes.end;
+      roughness = new TownRoughness(config.cover ?? (config.houses ? { base: "farmland", rects: [] } : coverOf(town, currentSeed, world.paving)), world.buildings, world.trees?.specs, world.blocks);
+    }
     return roughness.field;
   }
   /** The ground cover to draw (Spec 17): the setting's, memoized so it changes only with it. */
@@ -912,7 +917,10 @@ export function createSim(
     if (multiVortex) orbit += orbitRate(lifecycle(stepCount * dt, params)) * dt;
     if (stormWinds && stepCount % surfaceEvery === 0) rebuildSurface();
     // Roughness follows the buildings as they fail, at fixed sim times (Spec 17).
-    if (roughness && params.terrain === "auto" && stepCount % roughnessEvery === 0) roughness.update(world.buildings, track, world.trees?.specs, world.trees?.states);
+    if (roughness && params.terrain === "auto" && stepCount % roughnessEvery === 0) {
+      roughness.update(world.buildings, track, world.trees?.specs, world.trees?.states, world.changes.since(roughRead));
+      roughRead = world.changes.end;
+    }
     prev = curr;
     const pre = makeSnapshot();
     const damageStep = stepCount % DAMAGE_STEP_INTERVAL === 0;

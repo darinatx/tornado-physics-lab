@@ -135,6 +135,9 @@ const COVER_LN = COVER_OF.map((c) => Math.log(TERRAIN.z0Cover[c]));
 export function cellLnZ0(state: number, cover: number): number {
   return state === TRACK_STATE.standing ? COVER_LN[cover]! : STATE_LN[state]!;
 }
+/** The same by number: state × covers + cover. */
+const COVERS = COVER_LN.length;
+const CELL_LN = Float64Array.from({ length: STATE_LN.length * COVERS }, (_, k) => cellLnZ0(Math.floor(k / COVERS), k % COVERS));
 
 export class GroundTrack {
   private readonly map = new Map<number, TrackTile>();
@@ -142,6 +145,8 @@ export class GroundTrack {
   readonly list: TrackTile[] = [];
   /** Increases whenever any tile changes. */
   version = 0;
+  /** Per tile, how often what the roughness reads of it (its cells' states) changed; 1 when it is made (Spec 17 v1.9). */
+  readonly restated = new Map<TrackTile, number>();
   private lattice: Float64Array = new Float64Array(0);
   private updates = 0;
   /** Spec 19 v1.1: per tile a suction-vortex pass touched, when each cell's dose was last
@@ -196,6 +201,7 @@ export class GroundTrack {
       t = { ti, tj, peak: new Float32Array(CELLS), dir: new Uint8Array(CELLS), dose: new Float32Array(CELLS), state: new Uint8Array(CELLS), mark: new Uint8Array(CELLS), cover, blockMin: new Float32Array(BLOCKS * BLOCKS), kv, ks, version: 0 };
       this.map.set(k, t);
       this.list.push(t);
+      this.restated.set(t, 1);
     }
     return t;
   }
@@ -340,6 +346,7 @@ export class GroundTrack {
     const cx0b = Math.round((bx - t.ti * TILE_M) / TRACK.cell);
     const cz0b = Math.round((bz - t.tj * TILE_M) / TRACK.cell);
     let changed = false;
+    let restated = false;
     let bmin = Infinity;
     for (let v = 0; v < per; v++) {
       const z = bz + (v + 0.5) * TRACK.cell;
@@ -377,7 +384,10 @@ export class GroundTrack {
             }
             if (cell) {
               const st = stateFor(t.cover[ci]!, t.peak[ci]!, t.dose[ci]!, t.kv[ci]!, t.ks[ci]!);
-              if (st > t.state[ci]!) t.state[ci] = st;
+              if (st > t.state[ci]!) {
+                t.state[ci] = st;
+                restated = true;
+              }
               changed = true;
             }
           }
@@ -386,6 +396,7 @@ export class GroundTrack {
       }
     }
     t.blockMin[bi] = bmin;
+    if (restated) this.restated.set(t, this.restated.get(t)! + 1);
     if (changed) {
       t.version++;
       this.version++;
@@ -528,6 +539,7 @@ export class GroundTrack {
     const cz0b = Math.round((bz - tj * TILE_M) / TRACK.cell);
     const stamp = rate > 0 && !Number.isNaN(time) ? this.stamps.get(key(ti, tj)) : undefined;
     let changed = false;
+    let restated = false;
     let bmin = Infinity;
     for (let v = 0; v < PER; v++) {
       for (let u = 0; u < PER; u++) {
@@ -549,13 +561,17 @@ export class GroundTrack {
         }
         if (cell) {
           const st = stateFor(t.cover[ci]!, sp, t.dose[ci]!, t.kv[ci]!, t.ks[ci]!);
-          if (st > t.state[ci]!) t.state[ci] = st;
+          if (st > t.state[ci]!) {
+            t.state[ci] = st;
+            restated = true;
+          }
           changed = true;
         }
         if (t.peak[ci]! < bmin) bmin = t.peak[ci]!;
       }
     }
     t.blockMin[bi] = bmin;
+    if (restated) this.restated.set(t, this.restated.get(t)! + 1);
     if (changed) {
       t.version++;
       this.version++;
@@ -598,26 +614,40 @@ export class GroundTrack {
     }
   }
 
+  /** The tiles across one row of `coverLnZ0`'s square. */
+  private readonly across: (TrackTile | undefined)[] = [];
   /**
    * Mean ln z0 of the ground cover over the square [x0, x1) × [z0, z1), the track's states where
    * it reached and the cover elsewhere; null if the track never reached it (Spec 19 → Spec 17).
    */
   coverLnZ0(x0: number, z0: number, x1: number, z1: number, baseLn: number): number | null {
     const c = TRACK.cell;
+    const gx0 = Math.floor(x0 / c);
+    const gx1 = Math.ceil(x1 / c);
+    const ti0 = Math.floor(gx0 / N);
     let sum = 0;
     let n = 0;
     let any = false;
+    let row = NaN;
     for (let gz = Math.floor(z0 / c); gz < Math.ceil(z1 / c); gz++) {
-      for (let gx = Math.floor(x0 / c); gx < Math.ceil(x1 / c); gx++) {
-        const t = this.tile(Math.floor(gx / N), Math.floor(gz / N));
-        n++;
+      const tj = Math.floor(gz / N);
+      if (tj !== row) {
+        row = tj;
+        this.across.length = 0;
+        for (let ti = ti0; ti * N < gx1; ti++) this.across.push(this.tile(ti, tj));
+      }
+      // (Cell by cell in the same order: the sum's last bits depend on it.)
+      for (let gx = gx0, k = 0; gx < gx1; k++) {
+        const t = this.across[k];
+        const end = Math.min(gx1, (ti0 + k + 1) * N);
+        n += end - gx;
         if (!t) {
-          sum += baseLn;
+          for (; gx < end; gx++) sum += baseLn;
           continue;
         }
         any = true;
-        const ci = gx - t.ti * N + (gz - t.tj * N) * N;
-        sum += cellLnZ0(t.state[ci]!, t.cover[ci]!);
+        const { state, cover } = t;
+        for (let ci = gx - t.ti * N + (gz - tj * N) * N; gx < end; gx++, ci++) sum += CELL_LN[state[ci]! * COVERS + cover[ci]!]!;
       }
     }
     return any && n ? sum / n : null;

@@ -177,12 +177,13 @@ export class TownRoughness {
     return this.builder.field;
   }
 
-  /** Track tile versions already folded into the cover (Spec 19). */
-  private readonly trackSeen = new Map<TrackTile, number>();
+  /** Track tiles as last looked at: their versions, and how often their states had changed (Spec 19). */
+  private readonly trackSeen = new Map<TrackTile, { version: number; restated: number }>();
 
-  /** Re-read every building and the ground track; rebuild if anything changed. Returns whether
-   *  the field changed. */
-  update(buildings: readonly (Building | HouseSpec)[], track?: GroundTrack, trees?: readonly TreeSpec[], treeStates?: readonly TreeState[]): boolean {
+  /** Re-read the buildings and the ground track; rebuild if anything changed. Returns whether the field changed.
+   *  `touched`: the buildings that may have changed since the last update, houses first, lowest first (Spec 08 v1.25);
+   *  without it, all. */
+  update(buildings: readonly (Building | HouseSpec)[], track?: GroundTrack, trees?: readonly TreeSpec[], treeStates?: readonly TreeState[], touched?: readonly number[]): boolean {
     let changed = track ? this.applyTrack(track) : false;
     if (trees && treeStates) {
       for (let i = 0; i < this.treeObs.length; i++) {
@@ -197,28 +198,32 @@ export class TownRoughness {
         changed = true;
       }
     }
-    buildings.forEach((b, i) => {
-      const rev = revOf(b);
-      if (rev === this.revs[i]) return;
-      this.revs[i] = rev;
-      const o = obstacleOf(b);
-      const old = this.obstacles[i];
-      if (old && same(old, o)) return;
-      if (old) this.builder.apply(old, -1);
-      this.builder.apply(o, 1);
-      this.obstacles[i] = o;
-      changed = true;
-    });
-    this.blocks.forEach((b, i) => {
-      if (b.rev === this.blockRevs[i]) return;
-      this.blockRevs[i] = b.rev;
-      const o = blockObstacles(b);
-      if (same(this.blockObs[i]![0]!, o[0]!)) return;
+    for (const n of touched ?? Array.from({ length: buildings.length + this.blocks.length }, (_, k) => k)) {
+      const b = buildings[n];
+      if (b) {
+        const rev = revOf(b);
+        if (rev === this.revs[n]) continue;
+        this.revs[n] = rev;
+        const o = obstacleOf(b);
+        const old = this.obstacles[n];
+        if (old && same(old, o)) continue;
+        if (old) this.builder.apply(old, -1);
+        this.builder.apply(o, 1);
+        this.obstacles[n] = o;
+        changed = true;
+        continue;
+      }
+      const i = n - buildings.length;
+      const k = this.blocks[i];
+      if (!k || k.rev === this.blockRevs[i]) continue;
+      this.blockRevs[i] = k.rev;
+      const o = blockObstacles(k);
+      if (same(this.blockObs[i]![0]!, o[0]!)) continue;
       for (const p of this.blockObs[i]!) this.builder.apply(p, -1);
       for (const p of o) this.builder.apply(p, 1);
       this.blockObs[i] = o;
       changed = true;
-    });
+    }
     if (changed) this.builder.rebuild();
     return changed;
   }
@@ -229,21 +234,26 @@ export class TownRoughness {
     const half = g.cell / 2;
     let changed = false;
     for (const t of track.list) {
-      if (this.trackSeen.get(t) === t.version) continue;
-      this.trackSeen.set(t, t.version);
+      const seen = this.trackSeen.get(t);
+      if (seen?.version === t.version) continue;
+      const restated = track.restated.get(t) ?? t.version;
+      this.trackSeen.set(t, { version: t.version, restated });
       const x0 = t.ti * TRACK_TILE_M;
       const z0 = t.tj * TRACK_TILE_M;
       const i0 = Math.max(0, Math.floor((x0 - half - g.originX) / g.cell));
       const i1 = Math.min(g.nx - 1, Math.ceil((x0 + TRACK_TILE_M + half - g.originX) / g.cell));
       const j0 = Math.max(0, Math.floor((z0 - half - g.originZ) / g.cell));
       const j1 = Math.min(g.nz - 1, Math.ceil((z0 + TRACK_TILE_M + half - g.originZ) / g.cell));
+      // Wind on it makes a new field even where no cell's state changed (what waits for its wind looks again then).
+      changed ||= i0 <= i1 && j0 <= j1;
+      if (seen && seen.restated === restated) continue;
       for (let j = j0; j <= j1; j++) {
         for (let i = i0; i <= i1; i++) {
           const q = i + j * g.nx;
           const x = g.originX + i * g.cell;
           const z = g.originZ + j * g.cell;
           const ln = track.coverLnZ0(x - half, z - half, x + half, z + half, this.builder.baseCover[q]!);
-          if (ln !== null && this.builder.setCover(q, ln)) changed = true;
+          if (ln !== null) this.builder.setCover(q, ln);
         }
       }
     }

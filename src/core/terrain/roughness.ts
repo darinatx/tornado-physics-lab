@@ -308,6 +308,15 @@ export class RoughnessBuilder {
   private readonly rubble: Float64Array;
   private readonly dirs: { ux: number; uz: number }[];
   private readonly half: number;
+  /** Everything is due (at first). */
+  private all = true;
+  /** The first row and column of nodes where a building's sums, or the cover, changed since the last rebuild. */
+  private readonly sumsFrom = { j: Infinity, i: Infinity };
+  private readonly coverFrom = { j: Infinity, i: Infinity };
+  /** Summed-area tables (exclusive) of the per-node sums, kept: rows before the first change stay as they are. */
+  private readonly tables: { foot: Float64Array; front: Float64Array; h: Float64Array; rubble: Float64Array; cover: Float64Array };
+  /** Per row, the first and last column whose value changed: of the local ln z₀, and of the direction being swept. */
+  private readonly spans: { lLo: Int32Array; lHi: Int32Array; eLo: Int32Array; eHi: Int32Array };
 
   constructor(cover: GroundCover, bounds: { x0: number; z0: number; x1: number; z1: number }) {
     const cell = TERRAIN.cell;
@@ -336,6 +345,9 @@ export class RoughnessBuilder {
     this.hFoot = new Float64Array(n);
     this.rubble = new Float64Array(n);
     this.half = Math.floor(TERRAIN.window / cell / 2);
+    const table = () => new Float64Array((nx + 1) * (nz + 1));
+    this.tables = { foot: table(), front: table(), h: table(), rubble: table(), cover: table() };
+    this.spans = { lLo: new Int32Array(nz), lHi: new Int32Array(nz), eLo: new Int32Array(nz), eHi: new Int32Array(nz) };
     this.dirs = Array.from({ length: TERRAIN.directions }, (_, k) => {
       const a = (k / TERRAIN.directions) * TWO_PI;
       return { ux: Math.cos(a), uz: Math.sin(a) };
@@ -363,9 +375,17 @@ export class RoughnessBuilder {
 
   /** Set node q's cover ln z0 (a ground track changed it, Spec 19); returns whether it changed. */
   setCover(q: number, ln: number): boolean {
-    if (this.cover[q] === ln) return false;
+    const was = this.cover[q];
     this.cover[q] = ln;
+    if (this.cover[q] === was) return false;
+    this.note(this.coverFrom, q);
     return true;
+  }
+
+  private note(from: { j: number; i: number }, q: number): void {
+    const i = q % this.geom.nx;
+    from.i = Math.min(from.i, i);
+    from.j = Math.min(from.j, (q - i) / this.geom.nx);
   }
 
   /** Add (sign +1) or remove (−1) an obstacle's sums. */
@@ -376,66 +396,87 @@ export class RoughnessBuilder {
     this.front[q] = this.front[q]! + sign * o.frontal;
     this.hFoot[q] = this.hFoot[q]! + sign * o.height * o.footprint;
     this.rubble[q] = this.rubble[q]! + sign * o.rubble;
+    this.note(this.sumsFrom, q);
   }
 
-  /** Recompute local z₀ everywhere and the fetch fields; bumps the version. */
+  /** A new field from what changed (Spec 17 v1.9): local z₀ where a changed node is in a table's sums, then each
+   *  direction's fetch where something it reads changed. The rest is the last field's, to the bit. */
   rebuild(): void {
-    this.field = this.blank();
-    this.localAll();
+    const { sumsFrom, coverFrom } = this;
+    if (this.all) sumsFrom.i = sumsFrom.j = coverFrom.i = coverFrom.j = 0;
+    const last = this.field;
+    this.field = { ...last, lnZ0: last.lnZ0.slice(), eff: last.eff.map((e) => e.slice()) };
+    this.local(last.lnZ0);
     this.fetch();
     this.field.version = this.nextVersion++;
+    this.all = false;
+    sumsFrom.i = sumsFrom.j = coverFrom.i = coverFrom.j = Infinity;
   }
 
-  private localAll(): void {
+  /** The table's rows from `j0` on, from the per-node sums. */
+  private retable(t: Float64Array, src: Float64Array | Float32Array, j0: number): void {
+    const { nx, nz } = this.geom;
+    const W = nx + 1;
+    for (let j = j0; j < nz; j++) {
+      let row = 0;
+      for (let i = 0, q = j * nx, p = 1 + (j + 1) * W; i < nx; i++, q++, p++) {
+        row += src[q]!;
+        t[p] = t[p - W]! + row;
+      }
+    }
+  }
+
+  private local(was: Float32Array): void {
     const f = this.field;
-    const { nx, nz } = f;
+    const { nx, nz, outsideLn } = f;
     const h = this.half;
     const area = TERRAIN.window * TERRAIN.window;
     const winNodes = (2 * h + 1) * (2 * h + 1);
     const lnRubble = Math.log(TERRAIN.z0Rubble);
-    // Summed-area tables (exclusive) of the per-node sums.
+    const fullRubble = TERRAIN.rubbleFullFraction * area;
     const W = nx + 1;
-    const sat = (src: Float64Array | Float32Array) => {
-      const t = new Float64Array(W * (nz + 1));
-      for (let j = 0; j < nz; j++) {
-        let row = 0;
-        for (let i = 0; i < nx; i++) {
-          row += src[i + j * nx]!;
-          t[i + 1 + (j + 1) * W] = t[i + 1 + j * W]! + row;
-        }
-      }
-      return t;
-    };
-    const sFoot = sat(this.foot);
-    const sFront = sat(this.front);
-    const sH = sat(this.hFoot);
-    const sRub = sat(this.rubble);
-    const sCov = sat(this.cover);
-    const box = (t: Float64Array, i: number, j: number) => {
-      const a = Math.max(i - h, 0);
+    const T = this.tables;
+    const { lLo, lHi } = this.spans;
+    if (this.sumsFrom.j < nz) {
+      this.retable(T.foot, this.foot, this.sumsFrom.j);
+      this.retable(T.front, this.front, this.sumsFrom.j);
+      this.retable(T.h, this.hFoot, this.sumsFrom.j);
+      this.retable(T.rubble, this.rubble, this.sumsFrom.j);
+    }
+    if (this.coverFrom.j < nz) this.retable(T.cover, this.cover, this.coverFrom.j);
+    // Every node whose window ends past the first change: beyond the changed window the true sums are the same,
+    // but a table's rounding isn't.
+    const i0 = Math.max(0, Math.min(this.sumsFrom.i, this.coverFrom.i) - h);
+    const j0 = Math.max(0, Math.min(this.sumsFrom.j, this.coverFrom.j) - h);
+    lLo.fill(nx);
+    lHi.fill(-1);
+    for (let j = j0; j < nz; j++) {
+      // Window nodes past the grid edge count as outside cover with no buildings.
       const b = Math.max(j - h, 0);
-      const c = Math.min(i + h + 1, nx);
       const d = Math.min(j + h + 1, nz);
-      return t[c + d * W]! - t[a + d * W]! - t[c + b * W]! + t[a + b * W]!;
-    };
-    for (let j = 0; j < nz; j++) {
-      for (let i = 0; i < nx; i++) {
-        // Window nodes past the grid edge count as outside cover with no buildings.
+      for (let i = i0; i < nx; i++) {
         const a = Math.max(i - h, 0);
-        const b = Math.max(j - h, 0);
         const c = Math.min(i + h + 1, nx);
-        const d = Math.min(j + h + 1, nz);
+        const cd = c + d * W;
+        const ad = a + d * W;
+        const cb = c + b * W;
+        const ab = a + b * W;
         const inside = (c - a) * (d - b);
-        const lnCover = (box(sCov, i, j) + (winNodes - inside) * f.outsideLn) / winNodes;
-        const foot = box(sFoot, i, j);
-        const rub = box(sRub, i, j);
-        const fr = Math.min(1, Math.max(0, rub) / (TERRAIN.rubbleFullFraction * area));
+        const lnCover = (T.cover[cd]! - T.cover[ad]! - T.cover[cb]! + T.cover[ab]! + (winNodes - inside) * outsideLn) / winNodes;
+        const foot = T.foot[cd]! - T.foot[ad]! - T.foot[cb]! + T.foot[ab]!;
+        const rub = T.rubble[cd]! - T.rubble[ad]! - T.rubble[cb]! + T.rubble[ab]!;
+        const fr = Math.min(1, Math.max(0, rub) / fullRubble);
         let ln = (1 - fr) * lnCover + fr * lnRubble;
         if (foot > 1e-9) {
-          const zb = macdonaldZ0(foot / area, box(sFront, i, j) / area, box(sH, i, j) / foot);
+          const zb = macdonaldZ0(foot / area, (T.front[cd]! - T.front[ad]! - T.front[cb]! + T.front[ab]!) / area, (T.h[cd]! - T.h[ad]! - T.h[cb]! + T.h[ab]!) / foot);
           if (zb > 0) ln = Math.max(ln, Math.log(zb));
         }
-        f.lnZ0[i + j * nx] = ln;
+        const q = i + j * nx;
+        f.lnZ0[q] = ln;
+        if (this.all || f.lnZ0[q] !== was[q]) {
+          if (i < lLo[j]!) lLo[j] = i;
+          lHi[j] = i;
+        }
       }
     }
   }
@@ -444,7 +485,8 @@ export class RoughnessBuilder {
    * Fetch weighting for each direction: E(x) = a·E(x − Δû) + (1 − a)·lnZ0(x), a = exp(−Δ/L),
    * with Δ = √2·cell. The upstream point is at a fixed grid offset, so its bilinear weights are
    * the same everywhere, and sweeping rows and columns from the upwind side reads only nodes
-   * already done (Δ = √2·cell keeps the node itself out of its own stencil).
+   * already done (Δ = √2·cell keeps the node itself out of its own stencil). Only nodes with something
+   * changed in what they read are worked out again: each row's from the changes in it and upwind of it.
    */
   private fetch(): void {
     const f = this.field;
@@ -454,6 +496,7 @@ export class RoughnessBuilder {
     const b1 = 1 - a;
     const g = step / cell;
     const L = f.lnZ0;
+    const { lLo, lHi, eLo, eHi } = this.spans;
     for (let k = 0; k < this.dirs.length; k++) {
       const { ux, uz } = this.dirs[k]!;
       const E = f.eff[k]!;
@@ -470,12 +513,27 @@ export class RoughnessBuilder {
       const iUp = ox <= 0; // sweep i ascending when the upstream point is to the −X side
       const jUp = oz <= 0;
       const at = (i: number, j: number) => (i < 0 || j < 0 || i >= nx || j >= nz ? out : E[i + j * nx]!);
+      const di = iUp ? 1 : -1;
+      eLo.fill(nx);
+      eHi.fill(-1);
       for (let jj = 0; jj < nz; jj++) {
         const j = jUp ? jj : nz - 1 - jj;
         const j0 = j + fj;
         const rowIn = j0 >= 0 && j0 + 1 < nz;
-        for (let ii = 0; ii < nx; ii++) {
-          const i = iUp ? ii : nx - 1 - ii;
+        let lo = lLo[j]!;
+        let hi = lHi[j]!;
+        // (A row not swept yet, this one too, has no changes noted.)
+        for (let r = Math.max(j0, 0); r <= j0 + 1 && r < nz; r++) {
+          if (eHi[r]! < 0) continue;
+          lo = Math.min(lo, eLo[r]! - fi - 1);
+          hi = Math.max(hi, eHi[r]! - fi);
+        }
+        lo = Math.max(lo, 0);
+        hi = Math.min(hi, nx - 1);
+        if (hi < lo) continue;
+        // Along the row a change carries on: a node reads at most two columns upwind.
+        let left = hi - lo;
+        for (let i = iUp ? lo : hi; i >= 0 && i < nx && left >= 0; i += di, left--) {
           const i0 = i + fi;
           const p = i + j * nx;
           let up: number;
@@ -485,7 +543,12 @@ export class RoughnessBuilder {
           } else {
             up = w00 * at(i0, j0) + (w10 && w10 * at(i0 + 1, j0)) + (w01 && w01 * at(i0, j0 + 1)) + (w11 && w11 * at(i0 + 1, j0 + 1));
           }
+          const was = E[p]!;
           E[p] = a * up + b1 * L[p]!;
+          if (E[p] === was) continue;
+          if (left < 2) left = 2;
+          if (i < eLo[j]!) eLo[j] = i;
+          if (i > eHi[j]!) eHi[j] = i;
         }
       }
     }

@@ -25,6 +25,7 @@ import { sharedTown } from "../towns";
 import { betaFromLnZ0, coverAt, effLnZ0, isField, terrainClassOf } from "../../src/core/terrain/roughness";
 import { probeAt } from "../../src/core/wind/probe";
 import { defaultParams } from "../../src/sim/types";
+import { GroundTrack } from "../../src/sim/groundTrack";
 import { createLab } from "../../src/sim/lab";
 import type { LabSetup, LabWind } from "../../src/sim/lab";
 import { initRapier } from "../../src/sim/structureWorld";
@@ -170,7 +171,7 @@ describe("Spec 17 — terrain roughness", () => {
     const before = sim.snapshot.terrain as RoughnessField;
     const z0Before = z0At(before, 0, 0);
     expect(z0Before).toBeGreaterThan(0.1);
-    for (const b of sim.world.buildings) if (Math.abs(b.x) < 300 && Math.abs(b.z) < 300) flatten(b);
+    for (const b of sim.world.buildings) if (Math.abs(b.x) < 300 && Math.abs(b.z) < 300) flatten(b), sim.world.touch(b);
     // Its trees go down too (Spec 15: a fallen tree counts as rubble).
     const T = sim.world.trees!;
     T.specs.forEach((t, i) => {
@@ -204,6 +205,81 @@ describe("Spec 17 — terrain roughness", () => {
     // In town a sliding piece snags sooner than out on the fields.
     expect(tableAt(DEBRIS.snagDistance, town().field, 0, 0)).toBeLessThan(tableAt(DEBRIS.snagDistance, town().field, EDGE - 800, 0));
     expect(effZ0At(town().field, 0, 0, 1)).toBeGreaterThan(0.1);
+  });
+
+  test("TERR-32: rebuilt in parts it is the field rebuilt whole, to the bit: a flattened house, fallen trees, scoured ground and what lies downwind of them", () => {
+    const w = createWorld(3, true, undefined, undefined, true);
+    const cover = townCover(CITY.extent);
+    const trees = w.trees!;
+    const make = () => new TownRoughness(cover, w.buildings, trees.specs, w.blocks);
+    // One reads the log of changes, as the sim does; one walks the town.
+    const read = make();
+    const walk = make();
+    const track = new GroundTrack(cover);
+    let at = w.changes.end;
+    const builder = (tr: TownRoughness) => (tr as unknown as { builder: { all: boolean; rebuild(): void; cover: Float32Array; baseCover: Float32Array; grid: { cell: number; originX: number; originZ: number; nx: number } } }).builder;
+    const bits = (f: RoughnessField) => [f.lnZ0, ...f.eff].map((a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength));
+    const update = () => {
+      const before = read.field;
+      const changed = read.update(w.buildings, track, trees.specs, trees.states, w.changes.since(at));
+      at = w.changes.end;
+      expect(walk.update(w.buildings, track, trees.specs, trees.states)).toBe(changed);
+      const parts = read.field;
+      const b = builder(walk);
+      b.all = true;
+      b.rebuild();
+      bits(parts).forEach((a, k) => expect(a.equals(bits(walk.field)[k]!), `part ${k}`).toBe(true));
+      return { changed, before, after: parts };
+    };
+    const nodes = (a: Float32Array, b: Float32Array) => a.reduce((n, v, q) => n + (v === b[q] ? 0 : 1), 0);
+
+    // One house, in the middle of town.
+    const house = w.buildings.reduce((a, b) => (Math.hypot(b.x, b.z) < Math.hypot(a.x, a.z) ? b : a));
+    flatten(house);
+    w.touch(house);
+    const one = update();
+    expect(one.changed).toBe(true);
+    const read16 = (f: RoughnessField, dx: number) => f.eff[0]![Math.round((house.x + dx - f.originX) / f.cell) + Math.round((house.z - f.originZ) / f.cell) * f.nx]!;
+    // (Direction 0 blows toward +X.) Downwind of it the wind notices, past the window it is averaged over; upwind it doesn't.
+    expect(read16(one.after, 400)).not.toBe(read16(one.before, 400));
+    expect(read16(one.after, -400)).toBe(read16(one.before, -400));
+    expect(nodes(one.after.lnZ0, one.before.lnZ0)).toBeLessThan(one.after.lnZ0.length / 20);
+
+    // Nothing new: the same field stands.
+    const none = update();
+    expect(none.changed).toBe(false);
+    expect(none.after).toBe(none.before);
+
+    // Trees down in two far corners, and more houses with them.
+    trees.specs.forEach((t, i) => {
+      if (Math.min(Math.hypot(t.x - 900, t.z - 900), Math.hypot(t.x + 900, t.z + 700)) > 120) return;
+      trees.states[i]!.mode = "snapped";
+      trees.states[i]!.dod = 3;
+    });
+    for (const b of w.buildings) if (Math.hypot(b.x + 900, b.z + 700) < 150) flatten(b), w.touch(b);
+    expect(update().changed).toBe(true);
+
+    // A tornado scours the ground, on across town and out over the farmland.
+    let scoured = 0;
+    for (let k = 0; k < 4; k++) {
+      const s = baseState({ vMax: 120, rMax: 150, center: { x: 600 + 250 * k, z: -300 }, velocity: { x: 15, z: 0 } });
+      for (let n = 0; n < 4; n++) track.update(0.5, s, read.field, [], 2 * k + n * 0.5);
+      const u = update();
+      expect(u.changed).toBe(true);
+      scoured += nodes(u.after.lnZ0, u.before.lnZ0);
+    }
+    expect(scoured).toBeGreaterThan(200);
+    // No scoured cell was passed over: every node's cover is what the track says there now.
+    const b = builder(read);
+    const { cell, originX, originZ, nx } = b.grid;
+    const now = b.baseCover.slice();
+    for (let q = 0; q < now.length; q++) {
+      const x = originX + (q % nx) * cell;
+      const z = originZ + Math.floor(q / nx) * cell;
+      const ln = track.coverLnZ0(x - cell / 2, z - cell / 2, x + cell / 2, z + cell / 2, b.baseCover[q]!);
+      if (ln !== null) now[q] = ln;
+    }
+    expect(nodes(b.cover, now)).toBe(0);
   });
 
   test("TERR-13: windAt over the field costs at most 1.6× windAt over a class (ratio; the ms budgets are in tests/validation)", () => {
