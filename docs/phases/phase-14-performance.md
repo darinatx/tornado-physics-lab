@@ -2,7 +2,8 @@
 
 Status: In progress. Started 2026-12-24 on branch `phase-14-performance`, from `main` at `phase-13-done`. Scope agreed with
 the user 2026-12-23; this plan replaces the draft of that day (what changed is below). Slice A is done (its notes are below), and the user settled
-the targets and BLDG-15 the same day. Slice B1 is built, and of B2 the simpler far-off houses and trees (notes at the end); clouds and tornado recalculated less often; B2's target is met. B3 is measured and waits for the user's decision.
+the targets and BLDG-15 the same day. Slices B1 and B2 are built, and
+B2's target is met. B3 is measured and waits for the user's decision (notes at the end).
 
 ## Goal
 
