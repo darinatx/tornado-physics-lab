@@ -667,8 +667,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 24. **The ground track in rows (v1.47):** the texture has a row a tile and went to the graphics card whole, 4–8 MB up to four times a second, because three.js r170 has no partial
    update of a texture. The browser makes the page wait until the card has caught up when that much is sent at once: 20–40 ms, in the frame test the cause of nearly every frame over 25 ms, in all
-   three views. three.js can copy a region from one texture to another, and takes the page's own data as the source, which is a partial update. Cost: 0.01 ms a tile, so at most
-   0.6 ms a draw; before, the same work four times a second in one draw each.
+   three views (worst frame 58 ms before, 26 after). The rows are sent with a call of our own. Tried first and dropped: three.js's `copyTextureToTexture`, which can send a part but asks
+   the graphics card for five settings each time; every answer waits for the card too, and the Chaser view fell from 94% of frames on time to 38. So nothing in a draw may ask the card
+   anything. Cost: 0.01 ms a tile, at most 0.6 ms a draw; before, the same work four times a second in one draw each.
 
 ## Changelog
 
