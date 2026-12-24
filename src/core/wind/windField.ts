@@ -72,7 +72,8 @@ export function twoCellBlend(s: TornadoState): number {
 
 /** Radial shape of the vertical velocity, blended between one-cell and two-cell. */
 export function verticalShape(x: number, b: number): number {
-  const oneCell = Math.exp(-x * x);
+  if (b === 0) return Math.exp(-x * x);
+  const oneCell = b === 1 ? 0 : Math.exp(-x * x);
   const ring = x * x * Math.exp(1 - x * x);
   const xd = x / CELL_STRUCTURE.downdraftRadius;
   const twoCell = ring * ring - CELL_STRUCTURE.downdraftRatio * Math.exp(-xd * xd);
@@ -145,13 +146,17 @@ function carriedAt(r: number, px: number, pz: number, s: TornadoState): void {
     carZ = k * s.velocity.z;
     return;
   }
-  const g = carriedWeight(r, s);
+  carriedBy(carriedWeight(r, s), px, pz, s);
+}
+
+/** The same with a storm, the vortex's weight g known. */
+function carriedBy(g: number, px: number, pz: number, s: TornadoState): void {
   if (g >= 1) {
     carX = s.velocity.x;
     carZ = s.velocity.z;
     return;
   }
-  sampleSurfaceInto(s.storm, px, pz);
+  sampleSurfaceInto(s.storm!, px, pz);
   carX = g * s.velocity.x + (1 - g) * SURF.x;
   carZ = g * s.velocity.z + (1 - g) * SURF.z;
 }
@@ -250,6 +255,13 @@ export function windAt(p: Vec3, s: TornadoState, terrain: Terrain): Vec3 {
 let peakZ = NaN;
 let peakDepth = NaN;
 let peakDecay = 0;
+// (and so the vertical wind's blend, and the swirl's shape at r_o)
+let ofV = NaN;
+let ofW = NaN;
+let ofN = NaN;
+let ofAlpha = NaN;
+let cells = 0;
+let atRo = 0;
 
 function windOverField(p: Vec3, s: TornadoState, f: RoughnessField): Vec3 {
   const dx = p.x - s.center.x;
@@ -257,12 +269,36 @@ function windOverField(p: Vec3, s: TornadoState, f: RoughnessField): Vec3 {
   const r = Math.hypot(dx, dz);
   const zz = Math.max(p.y, 0);
   const R = Math.max(s.rMax, 1e-6);
-  const vt = tangentialProfile(r, s.vMax, R, s.alpha, outerReach(s));
+  const n = outerReach(s);
+  if (s.vMax !== ofV || s.updraftMax !== ofW || n !== ofN || s.alpha !== ofAlpha) {
+    ofV = s.vMax;
+    ofW = s.updraftMax;
+    ofN = n;
+    ofAlpha = s.alpha;
+    cells = twoCellBlend(s);
+    atRo = Math.pow(1 / n, s.alpha);
+  }
+  // tangentialProfile(r, …) for the swirl and for the carried wind's weight g, their power worked out once
+  let vt: number;
+  let g = 1;
+  if (r <= R) vt = s.vMax * (r / R);
+  else {
+    const ro = n * R;
+    if (r <= ro) {
+      g = Math.pow(R / r, s.alpha);
+      vt = s.vMax * g;
+    } else {
+      const tail = Math.pow(ro / r, OUTER_DECAY.exponent);
+      g = atRo * tail;
+      vt = s.vMax * atRo * tail;
+    }
+  }
   // overshootFactor(r, s), its exp kept: the ring's ψ = exp(−((r − R)/(0.5·R))²) is its 4th power
   const xo = (r - R) / R;
   const E = Math.exp(-xo * xo);
   const S = 1 + (s.overshoot - 1) * E;
-  carriedAt(r, p.x, p.z, s);
+  if (s.storm && r > s.rMax) carriedBy(g, p.x, p.z, s);
+  else carriedAt(r, p.x, p.z, s);
   const cx = carX;
   const cz = carZ;
   const ux = r > 1e-9 ? dx / r : 0;
@@ -295,7 +331,7 @@ function windOverField(p: Vec3, s: TornadoState, f: RoughnessField): Vec3 {
     tangential *= RING_FROM_OVERSHOOT ? 1 - MULTI_VORTEX.share * sv!.weight * (E2 * E2) * vortexFade(zz, s.zPeak) : ringFactor(r, R, sv!.weight, zz, s.zPeak);
   }
   const radial = -s.inflowRatio * vt * decay;
-  const vertical = s.updraftMax * verticalShape(r / R, twoCellBlend(s)) * (1 - decay);
+  const vertical = s.updraftMax * verticalShape(r / R, cells) * (1 - decay);
   const e = p.y >= ENV_REFERENCE_HEIGHT ? 1 : Math.pow(Math.max(p.y / ENV_REFERENCE_HEIGHT, PROFILE_EPSILON), beta);
   let hx = r > 1e-9 ? tangential * tx + radial * ux : 0;
   let hz = r > 1e-9 ? tangential * tz + radial * uz : 0;

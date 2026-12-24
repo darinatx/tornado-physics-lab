@@ -1,6 +1,6 @@
 # Spec 01 — Wind Field
 
-Status: Approved (v3.7) — v3.0–v3.7: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers; v3.5 the typical EF4 preset; v3.6 WIND-31's measure)
+Status: Approved (v3.8) — v3.0–v3.7: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers; v3.5 the typical EF4 preset; v3.6 WIND-31's measure)
 
 ## Purpose
 
@@ -610,6 +610,8 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v3.8 (2026-12-24, Phase 14 slice C): over a roughness field the swirl and the carried wind's weight share one power, and what depends on the tornado
+  alone is kept from point to point: 12–14% less time, the same wind to the last bit (800,000 points in four storms). No model change. Approved.
 - v3.7 (2026-12-21, Phase 12's final gate, BL-067): cycloidal ground marks cited as Fujita's
   hypothesis, with Wakimoto et al. 2022's alternative beside it, and Bluestein et al. 2018's radar
   vortices added to the sources; WIND-31's measured figures corrected (30%, was recorded as 34%).
