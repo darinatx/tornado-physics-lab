@@ -757,6 +757,44 @@ describe("Spec 15 v1.2 — tree debris", () => {
     });
   });
 
+  test("TREE-22: the stop that keeps the ground from throwing a hinged tree back up doesn't hold it against the wind, or against a loose piece that hits it from below", () => {
+    const set = HEAVY as { backUp: number };
+    const kept = set.backUp;
+    const trace = (what: "wind" | "piece", stop: boolean): number[] => {
+      set.backUp = stop ? kept : 1e9;
+      const heavy = new HeavyDebris([], () => [], DT);
+      try {
+        const p = pine(0);
+        const { at, axis } = p.tree!.hinge!;
+        const a = (50 * Math.PI) / 360;
+        // Lying toward −X, 40° up.
+        p.q = qmul([0, 0, axis.z * Math.sin(a), Math.cos(a)], p.q);
+        p.pos = { x: at.x + 2 * Math.cos(2 * a), y: 2 * Math.sin(2 * a), z: 0 };
+        delete p.angVel;
+        heavy.take(p, { id: -1 }, 0);
+        if (what === "piece") heavy.take(loose({ dims: [3, 3, 0.4], mass: 3000, pos: { x: -14, y: 1.5, z: 0 }, vel: { x: 0, y: 25, z: 0 } }), { id: -1 }, 0);
+        const out: number[] = [];
+        for (let k = 1; k <= 2.5 / DT; k++) {
+          heavy.step(air(what === "wind" ? 190 : 0, 0), "open", k * DT);
+          out.push(stemUp(p));
+        }
+        return out;
+      } finally {
+        set.backUp = kept;
+        heavy.dispose();
+      }
+    };
+    for (const what of ["wind", "piece"] as const) {
+      const [free, held] = [trace(what, false), trace(what, true)];
+      const top = Math.max(...free);
+      expect(top, what).toBeGreaterThan(44);
+      // As high, and there within 0.1 s of when it would be.
+      expect(Math.abs(Math.max(...held) - top), what).toBeLessThan(1);
+      const half = (u: number[]) => u.findIndex((x) => x > (40 + top) / 2) * DT;
+      expect(Math.abs(half(held) - half(free)), what).toBeLessThan(0.1);
+    }
+  });
+
   test("TREE-19: nor does a heavy piece in its crown throw it, or fly off, whichever of them is there first", () => {
     for (const first of ["the piece", "the tree"]) {
       const heavy = new HeavyDebris([], () => [], DT);

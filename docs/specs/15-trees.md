@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.21) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.22) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -381,6 +381,8 @@ In `src/config/trees.ts`, each with unit and source.
   pole whose tip a wall's end pushes along its hinge's axis isn't thrown either (under 25 m/s).
   A tree that lands lies still: it comes back up less than 2.5°, on its hinge within 2 cm, and is at rest within 5 s.
   One that rests on its crown alone goes back to the heavy world, and falls on, when the part of the house or the car under it goes (DEB-49).
+- **TREE-22** *(v1.22)*: What keeps the ground from throwing a hinged tree back up holds it against nothing else: the wind swings one up, and a loose piece that hits it from below
+  throws it, as high (within 1°) and as soon (within 0.1 s) as without it.
 - **TREE-13**: The lab has trees on its lots by the lot rule, seeded like the town's (the same
   seed and layout give the same trees); a setup can turn them off.
 - **TREE-14**: Drawing per tier: each part mesh draws only the trees that have that part (a
@@ -511,7 +513,7 @@ In `src/config/trees.ts`, each with unit and source.
     33 kN·s on a 3.6 t tree in a structure world, thrown back upright (v1.5). At the hinge itself the ground's push held a pole upright for good
     in the same way. An impulse joint gives a little every way, and the contact pushes the body off by its mass. The heavy world had
     the other joint because an impulse joint blew up there (a tree at 108 m/s): decision 29's fault in Rapier, found later. With
-    that avoided it holds, given `HEAVY.hingeIterations` more solver rounds: a crown lands near the hinge with the weight far out, and in the
+    that avoided it holds, given 16 more solver rounds (v1.22: 6, decision 35): a crown lands near the hinge with the weight far out, and in the
     world's 4 rounds the ground gave more than it took to stop the tree, which came 19° back up. They are run for a hinged tree and what
     it touches, and cost nothing that a replay of the town scene could show (it sleeps the sooner). Of 108 poles set with their tips in a wall's end, the multibody joint threw 54, this one none (TREE-19).
 20. **Simpler shapes on the low tiers, no impostors** (v1.6, cost): measured, the town's trees
@@ -617,8 +619,17 @@ In `src/config/trees.ts`, each with unit and source.
     storm 20 or so hung at 45 to 70° over houses that had since come down. The crown counts in six slices, each as the box round it: a little
     more than it touches, so that now and then a tree is looked at again for nothing.
 
+35. **A stop instead of ten solver rounds** (v1.22). The 16 rounds more that keep the ground from throwing a hinged tree back up are run for all the library solves along with
+    it, hundreds of bodies: 25 trees, 2% of the bodies, took a quarter of the solver's time. Rounds only while a tree lands gained little, as in a storm a dozen are always near
+    something. So the heavy world has 6, and after each step says what the joint and the bounce allow: a hinged tree comes back up no faster than its bounce (0.1 of how it came
+    down), what the wind less its weight adds in the step, and 0.02 rad/s; it turns about its hinge only; its foot is on the hinge; and one sunk into the ground turns back out of it
+    about the hinge, not up as a whole. What something loose gives it, it keeps. The 3.7 t pine springs back 0.4 to 0.7° (0.1 to 1.5° with 16 rounds). With 4 rounds trees
+    shivered where they lay, and half as many again stayed awake.
+
 ## Changelog
 
+- v1.22 (2026-12-24, Phase 14 slice D): hinged trees in the heavy world: 6 solver rounds more, not 16, and a stop against being thrown (TREE-22, decision 35). **Cost:** 0.2 ms a physics
+  step less in the EF4 pass over the mixed town; the stop reads 25 bodies' turn once more a step. Approved.
 - v1.21 (2026-12-24, Phase 14 slice D): trees are looked at less often, and their full load is worked out far less often (Cost): 0.71 → 0.43 ms a physics step in the EF4 pass over
   the mixed town, with the same result (TREE-10). Approved.
 - v1.20 (2026-12-24, Phase 14 slice B2): far trees in Low's shapes at every tier (Spec 06 REND-45; note in decision 20). Approved.

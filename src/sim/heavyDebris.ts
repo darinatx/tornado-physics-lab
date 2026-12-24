@@ -166,6 +166,10 @@ interface Heavy {
   mu?: number;
   /** Rapier's look-ahead for it now (m; as built: HEAVY.softCcd). */
   softCcd?: number;
+  /** A hinged tree: how fast the wind, less its weight, turns it back up (rad/s², 0 or more). */
+  lift?: number;
+  /** …and how far its foot is from its hinge (m). */
+  foot?: number;
   /** Snagging (Spec 04 v2.4): ground slid since its last snag (in mean free paths, v3.9), its
    *  snags so far, the draw for the next one (it comes at −ln u), and the obstacle it is pinned
    *  against: the direction it was moving and how far along that it may go. */
@@ -182,7 +186,7 @@ const heavyOf = (o: Heavy): Heavy => ({
   anchor: o.anchor, hinge: o.hinge, within: undefined, inTrees: 0, source: o.source, bornAt: o.bornAt, mass: o.mass, plates: o.plates, dims: o.dims, vehicle: o.vehicle,
   k: o.k, ignore: o.ignore, wind: o.wind, v: o.v, av: o.av, pose: o.pose, push: o.push, extent: undefined, radius: undefined, ccd: o.ccd, softCcd: undefined,
   mu: undefined, stillSince: o.stillSince, asleepSince: o.asleepSince, houses: o.houses,
-  restExcess: undefined, restF: undefined, held: undefined, shake: undefined, shaken: undefined, pushed: undefined, landing: undefined,
+  restExcess: undefined, restF: undefined, held: undefined, shake: undefined, shaken: undefined, pushed: undefined, landing: undefined, lift: 0, foot: o.hinge ? norm(o.p.pos.x - o.hinge.at.x, o.p.pos.y - o.hinge.at.y, o.p.pos.z - o.hinge.at.z) : 0,
   slid: o.slid, snags: o.snags, snagU: o.snagU, pin: o.pin,
 });
 
@@ -450,6 +454,45 @@ export class HeavyDebris implements HeavySink {
   private isSlab(house: number, collider: number): boolean {
     return this.built.get(house)?.parts.get(collider) === "slab";
   }
+  private liftOf(h: Heavy, com: Vec3, F: Vec3, Tq: Vec3, Wt: number): number {
+    const [wind, weight] = hingeMoments(h.hinge!, com, F, Tq, Wt);
+    const { at } = h.hinge!;
+    // (Its inertia about the hinge is more than its mass at its middle's: never too little lift.)
+    return Math.max(0, -(wind + weight)) / Math.max(h.mass * ((com.x - at.x) ** 2 + (com.y - at.y) ** 2 + (com.z - at.z) ** 2), 1);
+  }
+
+  /** After a step: no hinged tree is thrown by what it lands on (Spec 15 v1.22, decision 35). It turns back up no faster than its bounce, and what the
+   *  wind adds in the step; unless something loose touches it, which can push it. And it turns about its hinge: what a blow gave it across that, beyond
+   *  the joint's own give, is gone, and its foot is back where the hinge has it. */
+  private landTrees(): void {
+    for (const h of this.bodies) {
+      const { hinge, av } = h;
+      if (!hinge || !av || av === STILL) continue;
+      const { at, axis } = hinge;
+      const w = h.body.angvel();
+      const now = w.x * axis.x + w.y * axis.y + w.z * axis.z;
+      const o = h.body.translation();
+      const foot = norm(o.x - at.x, o.y - at.y, o.z - at.z);
+      const across = norm(w.x - now * axis.x, w.y - now * axis.y, w.z - now * axis.z);
+      const was = av.x * axis.x + av.y * axis.y + av.z * axis.z;
+      const least = (was > 0 ? -HEAVY.restitution * was : was) - h.lift! * this.world.timestep - HEAVY.backUp;
+      let turn = now;
+      if (now < least) {
+        let pushed = false;
+        // (A blow is dealt before they touch: the library's contacts look a step ahead.)
+        this.touchedBy(h, () => void (pushed = true), HEAVY.softCcd);
+        if (!pushed) turn = least;
+      }
+      const off = Math.abs(foot - h.foot!) > HEAVY.hingeGive[0];
+      if (turn === now && !off && across <= HEAVY.hingeGive[1]) continue;
+      const spin = { x: axis.x * turn, y: axis.y * turn, z: axis.z * turn };
+      h.body.setAngvel(spin, true);
+      const k = h.foot! / Math.max(foot, 1e-6);
+      if (off) h.body.setTranslation({ x: at.x + (o.x - at.x) * k, y: at.y + (o.y - at.y) * k, z: at.z + (o.z - at.z) * k }, true);
+      this.turnAbout(h.body, at, spin);
+    }
+  }
+
   /** After a step: what has come clear of the trees it was in meets them again; so does a building a tree has left. */
   private clearTrees(): void {
     for (const h of this.bodies) {
@@ -702,15 +745,15 @@ export class HeavyDebris implements HeavySink {
     return !P.length || P.some((a, i) => beyond(a.x, a.z) || P.some((b, k) => k > i && (beyond(b.z - a.z, a.x - b.x) || beyond(a.z - b.z, b.x - a.x))));
   }
 
-  /** The other bodies that touch it. */
-  private touchedBy(h: Heavy, f: (o: Heavy) => void): void {
+  /** The other bodies that touch it, or are within `gap` (m) of it. */
+  private touchedBy(h: Heavy, f: (o: Heavy) => void, gap: number = HEAVY.touchGap): void {
     for (const c of h.colliders)
       this.world.contactPairsWith(c, (o) => {
         const b = this.byCollider.get(o.handle);
         if (!b || b === h) return;
         let near = false;
         this.world.contactPair(c, o, (m) => {
-          for (let k = 0; k < m.numContacts(); k++) if (m.contactDist(k) <= HEAVY.touchGap) near = true;
+          for (let k = 0; k < m.numContacts(); k++) if (m.contactDist(k) <= gap) near = true;
         });
         if (near) f(b);
       });
@@ -1249,6 +1292,7 @@ export class HeavyDebris implements HeavySink {
       // supports hold it in the wind it came to rest in. It wakes when the wind's moment beyond
       // its weight's grows by HEAVY.hingeWake over that (or a house it touches is rebuilt).
       const excess = h.hinge ? hingeExcess(h.hinge, com, F, Tq, Wt) : 0;
+      if (h.hinge) h.lift = this.liftOf(h, com, F, Tq, Wt);
       const slides = h.vehicle ? !(h.vehicle.holds = this.stays(h, state, w, F)) : !(F.y < Wt && norm(F.x, 0, F.z) < HEAVY.friction * (Wt - F.y));
       // A body at rest where friction alone wouldn't hold it leans on what does (a house, a
       // snag, another body): as a hinged tree, those hold it in the wind it came to rest in. It
@@ -1338,6 +1382,7 @@ export class HeavyDebris implements HeavySink {
       }
     }
     this.world.step(this.events, this.hooks);
+    this.landTrees();
     this.clearTrees();
     if (this.parked && this.vehicleSteps % 2 === 0) this.shoved();
     // Young bodies: which of their own house's surfaces they still overlap while moving away
@@ -1434,6 +1479,7 @@ export class HeavyDebris implements HeavySink {
           if (this.keepAbove(h, t, r, floor)) {
             const from = t.y;
             t = body.translation();
+            if (h.hinge) r = body.rotation();
             // (Lifted out of a slab: what held it before may not hold it there. Trees aside, as in `falling`.)
             if (!p.tree && t.y - from > HEAVY.touchGap) capped.delete(h);
             floor = this.floorAt(t);
@@ -1578,9 +1624,30 @@ export class HeavyDebris implements HeavySink {
     // stem tip reached into a slab its foot wasn't over; Spec 15 v1.7, TREE-08).
     const sink = h.verts && !h.hinge ? this.sinkOf(h, t, r) : floor - this.lowest(h, t, r);
     if (sink <= HEAVY.sinkTolerance) return false;
+    if (h.hinge && this.turnUp(h, h.hinge, sink, t, r)) return true;
     h.body.setTranslation({ x: t.x, y: t.y + sink, z: t.z }, true);
     const v = h.body.linvel();
     if (v.y < 0) h.body.setLinvel({ x: v.x, y: 0, z: v.z }, true);
+    return true;
+  }
+
+  /** A hinged tree sunk `sink` m comes out by turning back about its hinge, its foot where it is (Spec 15 v1.22). False: its lowest point is at the hinge. */
+  private turnUp(h: Heavy, { at, axis }: Hinge, sink: number, t: Vec3, r: { x: number; y: number; z: number; w: number }): boolean {
+    let [low, lever] = [Infinity, 0];
+    for (const v of h.verts!) {
+      const p = qrot([r.x, r.y, r.z, r.w], v);
+      if (p.y >= low) continue;
+      low = p.y;
+      lever = (t.z + p.z - at.z) * axis.x - (t.x + p.x - at.x) * axis.z;
+    }
+    if (!(lever > 1)) return false;
+    const half = -sink / lever / 2;
+    const s = Math.sin(half);
+    const turn: [number, number, number, number] = [axis.x * s, axis.y * s, axis.z * s, Math.cos(half)];
+    const q = qmul(turn, [r.x, r.y, r.z, r.w]);
+    const o = qrot(turn, { x: t.x - at.x, y: t.y - at.y, z: t.z - at.z });
+    h.body.setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] }, true);
+    h.body.setTranslation({ x: at.x + o.x, y: at.y + o.y, z: at.z + o.z }, true);
     return true;
   }
 

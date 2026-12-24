@@ -387,9 +387,12 @@ export const HEAVY = {
   /** Contact solver iterations (Rapier's default). Thin sheets landing hard sank a few cm until
    *  full CCD went on for bodies moving more than half their thickness a step; 8 didn't help. */
   solverIterations: 4,
-  /** Solver rounds more for a hinged tree and what it touches (Spec 15 v1.19, decision 19; measured: with none a 3.7 t pine
-   *  bounces 19° back up off the ground, with 16 about 1°). */
-  hingeIterations: 16,
+  /** Solver rounds more for a hinged tree and what it touches (Spec 15 v1.22, decisions 19 and 35; with fewer it shivers where it lies, and stays awake). */
+  hingeIterations: 6,
+  /** rad/s: beyond its bounce and what the wind gives it in a step, a hinged tree comes back up off what it fell on no faster than this (Spec 15 v1.22). */
+  backUp: 0.02,
+  /** m, rad/s: how far a blow may pull its foot off the hinge, and how fast turn it across the hinge's axis, before both are set right. */
+  hingeGive: [0.01, 0.2],
   /** m: a body's lowest corner sunk more than this into the ground or a slab is set back on it. */
   sinkTolerance: 0.005,
   /** m: a tree's stem point that crossed a building's surface is set back this far clear of it
