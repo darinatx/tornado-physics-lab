@@ -113,7 +113,7 @@ Nothing is optimized. Spec 18 v1.13 has the details.
 
 Everything here gives the same run to the last bit, checked by fingerprint.
 
-- **Follow the storm, not the town:** buildings, vehicles and recorder sites looked up near the storm; lists of what changed instead of
+- **Follow the storm, not the town:** buildings, vehicles and recorder sites looked up near the storm (houses and typed buildings still have no such rule; trees, poles and parked vehicles do); lists of what changed instead of
   scans; frames that carry changes only; the changed part of the roughness field rebuilt and sent (BL-018).
 - **Not twice:** the town built once at startup, the snapshot made once a step, the detail zone's load scans shared, body state read once
   (what is left of BL-014), hit tests (what is left of BL-015).
@@ -122,10 +122,37 @@ Everything here gives the same run to the last bit, checked by fingerprint.
 
 ### D — Cheaper physics, results within tolerance
 
-- **Heavy engine** (BL-051, BL-089, BL-099): fewer awake bodies, cheaper contacts and sweeps. Phase 13 tried sweeping only bodies that could reach something: no gain, so not again.
-- **Wind** shared between nearby pieces and steps (BL-019).
-- **Detail zone** (BL-002, BL-052, BL-061): light pieces cast only when they could reach something, overlap tests kept for pieces at rest.
-- Each is timed on recorded input before it is kept. `bench:heavy` does this for the heavy engine; the detail zone gets the same at the start of this slice.
+Three threads have to come down to 4 ms a step. From slice A's figures: the heavy engine from 5.2 (a quarter less), the detail zone's slowest engine from 6.1 (a third less),
+and what C leaves of the sim's worker (7.1 before C). Planned in detail on 2026-12-24, with what holds up of an outside review the user brought (table further down). Nothing here is measured yet.
+
+**D1, before any change: tools.**
+- *Recorded input for the detail zone,* as `bench:heavy` has for the heavy engine: one pass recorded, played through old and new code in seconds. Both tools also give the 95th percentile and the worst step, not only the
+  average: a house coming apart is a peak.
+- *One count of what the bodies do:* how many of the heavy engine's 1,000 or so awake bodies fly free, touch something fixed, or touch each other, and which kinds they are. It sets the order in D2.
+- *A fair comparison of results,* which the phase lacked. A change that alters results sets every piece on another path, so piece by piece nothing can be compared. Instead: the same short storm window with several seeds, old and new,
+  compared on buildings by degree of damage, the survey's EF rating, trees and poles down, how far pieces land, and hits on buildings. A change passes if it moves none of them one way beyond what chance explains. Limits go into Spec 18
+  before the first change is tried, so that they aren't fitted to it.
+
+**D2, the heavy engine** (BL-051, BL-089, BL-099). 59% of its time is the physics library's own step, mostly contacts and sweeps, so the aim is fewer bodies and fewer contacts in it. In this order:
+1. *What BL-108 added* (25%). First suspect: a hinged tree gets 16 extra solver rounds all the way down, and so does all it touches. It needs them when it lands, perhaps not while it falls free.
+2. *Pieces high in the air.* Above the tallest thing nearby there is nothing fixed to hit, yet each is still checked for contacts and swept. Leave that out until it comes down again. Two pieces that meet up there would then
+   pass each other: allowed only if the count shows such hits to be rare, and written into Spec 04.
+3. *The limit of 400 bodies doesn't hold.* It retires only sleepers and slow creepers, so a violent core carries over 1,000. Find out what else could leave without being seen to: never a piece still falling or held up by another (BL-108's lesson).
+4. *Full sweeps at typed buildings* only above 15 m/s, where each piece's path is checked anyway (6% in Phase 13's trial, left out then because it changes results).
+
+**D3, the detail zone** (BL-002, BL-052, BL-061). 65% of its time is our own code, so most of it can go without changing a result:
+1. *Read each piece once a step,* and keep its mass, plates and members in one record. The heavy engine got this in Phases 11 and 13 (11% from the records alone); the detail zone still asks the library for each value and looks the rest up in tables.
+2. *An intact house waits until it matters.* Above 55 mph every connection of every house is worked out 30 times a second. Its last result says how far its most loaded connection is from failing, so it needn't be worked out again until the
+   wind or the pressure could have closed that gap. At once after a hit, a failure or a new opening.
+3. *Light pieces* cast only when they could reach something, and overlap tests kept for pieces at rest.
+4. *The wind at a loose piece* every other step, as in the heavy engine (it changes over tenths of a second).
+
+**D4, the sim's worker.**
+1. *Houses and typed buildings wait for their wind,* as trees, poles and parked vehicles already do (`WindRateBound`): the next check comes when the wind there could first break the weakest thing left. Today every building within six core
+   radii is checked 30 times a second. C takes the part that changes nothing; what is left touches the peak wind the inspector and the report show and the pressure leaking into a house, so both have to come out the same without the steps between.
+2. *Wind shared* between nearby pieces and steps (BL-019).
+
+- **Rules.** Same-result changes before the others. Each is tried on recorded input and dropped if it gains under 3% of its thread. A thread that is inside its budget is left alone. Every shortcut gets its line in the wake-up table.
 - *Done when:* every thread is within its budget, or the user has decided what to do about what isn't.
 
 ### E — More cores, only if D leaves a gap
@@ -133,6 +160,7 @@ Everything here gives the same run to the last bit, checked by fingerprint.
 Spec 08 (decision 1) keeps the sim's step on one core, because damage and debris change the same houses in the same step. What can move out with identical
 results: the recorder's wind samples, the roughness field's 16 directions, the houses' damage checks with failures applied in order. The site's
 host can't turn on shared memory, so everything has to be copied between threads, which may eat the gain. Skipped if the targets are met without it.
+In reserve beside it: our own build of the physics library that hands over all bodies' positions in one call instead of one by one. It would have to be maintained, so only if D's profile shows those calls to be a large share.
 
 ### F — Close
 
@@ -214,6 +242,9 @@ which the old full scan runs beside it and must agree.
 | A building far from the storm isn't looked at | wind in range; the storm's rear-flank winds, which reach farther; a debris hit; inside pressure still leaking out; a slide; the detail zone taking or giving it back; new tornado settings mid-run; a reset |
 | Only changed buildings are sent | a change that doesn't raise the building's revision number (lost siding may be one); a house handed back by the detail zone; a reset or another town |
 | Only part of the roughness field is rebuilt | a flattened house, fallen trees, scoured ground, and all that lies downwind of them |
+| *(D)* An intact building, in town or in the detail zone, waits until the wind could break something | a debris hit; anything of it failing; a window breaking or another opening; a neighbor or tree falling on it; a new roughness field; suction vortices; the storm's rear-flank winds; a slide; a reset |
+| *(D)* A piece high in the air meets nothing | coming down; a taller building ahead; a sideways gust toward one; a tree top or crown reaching below its center; the detail zone taking it |
+| *(D)* A falling tree gets its extra solver rounds late | first touch of anything; the wind swinging it back up; its support going |
 | Vehicles and poles wait for their time | a new roughness field; a neighbor pole; a sliding house; debris; a car pushed by a car |
 | Things behind the camera or far off are drawn simply or not at all | a fast turn, a jump to another view, follow mode, the inspector's highlight, debris thrown toward the camera |
 | The storm's grids are rebuilt in parts | the life cycle's time-lapse, 4× speed, a new storm type, a reset, a lost graphics context |
@@ -227,7 +258,7 @@ Kept few on purpose. While building, only the small tests that cover the change 
 | A | the benchmark once (three scenes, two runs), the frame test once, the tests with a time limit once |
 | End of B | the frame test, old against new. No physics benchmark: nothing in the sim changes |
 | End of C, D and E | the shortest benchmark that covers the slice (CLAUDE.md rule 9), old against new, once |
-| D | after its last change, once: the pass-through and calibration checks its changes can touch |
+| D | seconds-long replays while building; after its last change, once: old against new over several seeds (D1), and the pass-through and calibration checks its changes can touch |
 | F | the full benchmark and the full validation, once |
 
 ## Backlog items in this phase
@@ -256,6 +287,31 @@ BL-016 (the benchmark ran through `tsx`) has been fixed since Spec 18 v1.2; to c
   air; the last would make the damage depend on where you look.
 - **WebAssembly or flat arrays for the debris field.** Its own step is about 7% of the pass, so even twice as fast saves little.
 
+## An outside review of the physics (2026-12-24)
+
+The user brought a list of 14 proposals from another AI model and asked what of it belongs in slice D. It read the repository as it was before slice A. Its main idea is right and is this phase's too: work should follow what the storm touches.
+But much of it is built already, and its estimate of 2 to 4 times faster assumes it isn't. Judged from the code; nothing was measured for it.
+
+| Proposal | Verdict | Where it stands |
+|---|---|---|
+| 1. Profiling | done | Slice A. New from it: the worst steps, not only the average (D1) |
+| 2. Levels of physics by exposure | mostly built | far debris every other step, sleeping bodies checked 10 times a second, trees, poles and vehicles waiting. Missing: buildings (C, D4) and pieces high in the air (D2) |
+| 3. Waking things ahead of the storm | **taken** | built for trees, poles, vehicles and the detail zone's entry; extended to buildings (C, D4) |
+| 4. Structure in steps of detail | mostly built | a house is one solid body until a connection fails, and its pieces go back to simple ones at rest or far away. **Taken:** not working out an intact house again until it matters (D3). Not taken: levels by fixed load shares, which would only add steps to what exists |
+| 5. A rate for each process | mostly built | rigid bodies already run at 60 steps a second, not 120. 30 was tried: thin sheets sank 2 to 40 cm into the ground. **Taken:** the wind at the detail zone's pieces (D3) |
+| 6. Reusing the wind | planned | BL-019 (D4). A grid of wind values isn't taken: the formula is direct, and a grid blurs the core's edge, where the damage is |
+| 7. Damage checked by event | **taken** | with 3 and 4: the most useful of the list (D3, D4) |
+| 8. Contacts and sleep | mostly built | **taken:** which contacts are needed at all (D2) |
+| 9. Debris in bulk | built as far as it should go | small pieces already stand for several, and fines are followed by mass. Further would take away pieces that are seen and that hit |
+| 10. Solver effort where needed | partly built | fewer rounds everywhere gained 3% in Phase 13. **Taken:** the hinged trees' extra rounds (D2) |
+| 11. Smaller time steps in places | no | adds work, and fast pieces are already swept along their path |
+| 12. Data laid out for speed | partly built | done for the heavy engine and the debris field. **Taken:** the detail zone (D3) |
+| 13. More WebAssembly | in reserve | see E |
+| 14. More workers, or the graphics card | E, or no | physics on the graphics card would break "same seed, same run" |
+| Its limits for "same results" | **taken as an idea** | a comparison over several seeds (D1), with our own limits |
+| Lower the picture before the physics when overloaded | built | quality steps down first (MOB-20), then slow motion; the physics never changes |
+| Keep the mixed town within 1.10 times the houses-only town | no | the user replaced that on 2026-12-24 (BLDG-15) |
+
 ## Specs this phase touches
 
 | Spec | Change | When |
@@ -266,7 +322,9 @@ BL-016 (the benchmark ran through `tsx`) has been fixed since Spec 18 v1.2; to c
 | [21 — Mobile](../specs/21-mobile.md) | tiers, and Auto with a mouse if the user changes it | B |
 | [08 — Sim loop](../specs/08-sim-loop.md) | SIM-19, cost and town size; what a frame carries; the hand-over | C |
 | [17 — Terrain](../specs/17-terrain.md) | rebuilding and sending part of the field | C |
-| [04](../specs/04-debris.md), [09](../specs/09-structure.md), [10](../specs/10-impacts.md) | whatever D changes in the engines | D |
+| [04](../specs/04-debris.md), [09](../specs/09-structure.md), [10](../specs/10-impacts.md), [15](../specs/15-trees.md) | what D2 and D3 change in the engines | D |
+| [03](../specs/03-damage.md), [22](../specs/22-building-types.md) | when a building's wind is looked at (D4) | C, D |
+| [18 — Benchmark](../specs/18-benchmark.md) | the detail zone's replay, and how results are compared over several seeds (D1) | D |
 | [22 — Building types](../specs/22-building-types.md) | BLDG-15 as a budget per thread (v1.18) | done, A |
 
 ## Exit criteria (proposed)
@@ -274,7 +332,7 @@ BL-016 (the benchmark ran through `tsx`) has been fixed since Spec 18 v1.2; to c
 - [x] Slice A: BENCH-10 to BENCH-13 pass; figures recorded; targets and BLDG-15 settled by the user (2026-12-24)
 - [ ] Slice B: the picture and movement targets; every change of look approved by the user
 - [ ] Slice C: the size target (SIM-19); all three scenes' fingerprints unchanged by the slice
-- [ ] Slice D: every thread within its budget in all three scenes, or the user's decision on what isn't
+- [ ] Slice D: results compared over several seeds inside the limits set beforehand; every thread within its budget in all three scenes, or the user's decision on what isn't
 - [ ] Every shortcut's wake-up tests pass
 - [ ] No new pass-through, and no criterion that passed at `phase-13-done` fails
 - [ ] Every backlog item above closed, or decided by the user
