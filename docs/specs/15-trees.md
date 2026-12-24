@@ -312,7 +312,8 @@ free tree and nearby building, and nine segment-against-envelope clips where the
 reach of the building and below its top. Budget: 1% of a town step.
 
 *(v1.19)* **Trees that fall in a full heavy world** stay about 2 s each: 20 to 25 of them at a time through the core's passage, where the
-heavy world holds 500 to 900 bodies. Budget: 10% of the heavy step. What a crown stands in is looked for once, when the tree is taken, among the buildings
+heavy world holds 500 to 900 bodies, and 11 on average over a whole storm. Measured (`bench:ab`, Apple M5): the heavy step takes 16% more
+(2.27 → 2.63 ms in the town scene, 1.34 → 1.56 in the detail one), inside its 4 ms budget; the scenes as a whole +5% and −6%. What a crown stands in is looked for once, when the tree is taken, among the buildings
 and pieces within its reach; Rapier asks about a crown's contacts only while it stands in something.
 
 ## Parameters
@@ -372,6 +373,7 @@ In `src/config/trees.ts`, each with unit and source.
   A fallen one the wind swings back up to where it stood goes over the other way; it isn't held upright by its hinge. A leaning
   pole whose tip a wall's end pushes along its hinge's axis isn't thrown either (under 25 m/s).
   A tree that lands lies still: it comes back up less than 2.5°, on its hinge within 2 cm, and is at rest within 5 s.
+  One that rests on its crown alone goes back to the heavy world, and falls on, when the part of the house or the car under it goes (DEB-49).
 - **TREE-13**: The lab has trees on its lots by the lot rule, seeded like the town's (the same
   seed and layout give the same trees); a setup can turn them off.
 - **TREE-14**: Drawing per tier: each part mesh draws only the trees that have that part (a
@@ -504,7 +506,7 @@ In `src/config/trees.ts`, each with unit and source.
     the other joint because an impulse joint blew up there (a tree at 108 m/s): decision 29's fault in Rapier, found later. With
     that avoided it holds, given `HEAVY.hingeIterations` more solver rounds: a crown lands near the hinge with the weight far out, and in the
     world's 4 rounds the ground gave more than it took to stop the tree, which came 19° back up. They are run for a hinged tree and what
-    it touches, and cost nothing that could be measured (it sleeps the sooner). Of 108 poles set with their tips in a wall's end, the multibody joint threw 54, this one none (TREE-19).
+    it touches, and cost nothing that a replay of the town scene could show (it sleeps the sooner). Of 108 poles set with their tips in a wall's end, the multibody joint threw 54, this one none (TREE-19).
 20. **Simpler shapes on the low tiers, no impostors** (v1.6, cost): measured, the town's trees
     are within noise of the scene pass on this laptop's GPU, and their cost on a phone is their
     vertex count. Drawing only the parts a tree has halves it at every tier with the same
@@ -602,12 +604,16 @@ In `src/config/trees.ts`, each with unit and source.
     at 9 m/s, and 17 stood like that at the end of a whole storm. An uprooted tree's roots are out of the ground and hold nothing down: it is a
     block rocking on its foot (Housner 1963), which keeps 1 − 2·m·R²/I of its turn as the other edge takes over. It is made a new body
     there, as one torn off its hinge is (Spec 04 v3.9), which costs nothing until it happens.
+34. **A fallen tree is noted under what its crown lies on too** (v1.19). What lies on a house or a car goes back to the heavy world when that
+    goes (Spec 04 DEB-49, Spec 23 VEH-07); for a tree, only what its stem touched counted. Most rest on their crown, so at the end of a
+    storm 20 or so hung at 45 to 70° over houses that had since come down. The crown counts in six slices, each as the box round it: a little
+    more than it touches, so that now and then a tree is looked at again for nothing.
 
 ## Changelog
 
-- v1.19 (2026-12-24, BL-108): uprooted trees fall in a full heavy world too (TREE-19, decisions 30 to 33, Spec 04 DEB-51), a crown that
-  starts inside a house or a flying piece isn't thrown, and one the wind swings back up isn't held upright. The heavy world's hinge is an
-  impulse joint now, as the structure worlds' is: the other threw poles and trees that a wall pushed along the hinge's axis (decision 19). Approved.
+- v1.19 (2026-12-24, BL-108): uprooted trees fall in a full heavy world too (TREE-19, decisions 30 to 34, Spec 04 DEB-51), a crown that
+  starts inside a house or a flying piece isn't thrown, one the wind swings back up isn't held upright, and one lying on its crown falls on when what is under it goes. The heavy
+  world's hinge is an impulse joint now, as the structure worlds' is: the other threw poles and trees that a wall pushed along the hinge's axis (decision 19). Approved.
 - v1.18 (2026-12-23, BL-053): the hinges of trees on detailed houses are solved one at a time (TREE-18, decision 29). From the
   fourth tree on they jumped 6 to 12 m through the houses. Approved.
 - v1.17 (2026-12-22, Phase 13 slice D): a tree that falls across a power line loads its two poles (Spec 23,

@@ -30,12 +30,12 @@ import type { Building } from "../../src/core/damage/types";
 import { solidOf } from "../geometry";
 import { MS_PER_MPH } from "../../src/config/units";
 import { IMPACT } from "../../src/config/impacts";
-import { clipEnvelope } from "../../src/core/impact/envelope";
+import { clipEnvelope, housePartsTouched } from "../../src/core/impact/envelope";
 import { DebrisField } from "../../src/core/debris/field";
 import type { Piece } from "../../src/core/debris/piece";
 import type { Vec3 } from "../../src/core/math/vec";
 import type { TornadoState } from "../../src/core/wind/types";
-import { bodyMass, fallenBody, shedWood, stubMass, topBody, treeSource, upright } from "../../src/core/trees/debris";
+import { bodyMass, fallenBody, shedWood, stemProbes, stubMass, topBody, treeSource, upright } from "../../src/core/trees/debris";
 import type { TreeBody } from "../../src/core/trees/debris";
 import { crownBase, treeMass } from "../../src/core/trees/tree";
 import { HeavyDebris } from "../../src/sim/heavyDebris";
@@ -850,6 +850,41 @@ describe("Spec 15 v1.2 — tree debris", () => {
       expect(rest, `${mph} mph`).toBeLessThan(5);
       heavy.dispose();
     }
+  });
+
+  test.each(["a house", "a car"])("TREE-19, DEB-49: a tree that rests on its crown falls on when what the crown lies on goes: %s", (on) => {
+    // It falls toward −x: along the house's side, its crown on the eave and its stem clear; or over a car, with only its crown down on it.
+    const house = exactHouse();
+    const home = on === "a house";
+    const near = () => (home ? [house] : []);
+    const p = home ? pine(house.width / 2 + 4, house.depth / 2 + 2.4) : pine(9);
+    const car = { id: 7, pos: { x: 0, y: 0.75, z: 0 }, q: [0, 0, 0, 1] as [number, number, number, number], half: { x: 0.9, y: 0.75, z: 2.3 } };
+    if (home) {
+      const heavy = new HeavyDebris([house], near, DT);
+      heavy.take(p, { id: -1 }, 0);
+      for (let k = 1; k <= 8 / DT; k++) heavy.step(air(40, 180), "open", k * DT);
+      heavy.dispose();
+      expect(stemUp(p)).toBeLessThan(75);
+      expect(stemProbes(p.pos, p.q, PINE.stemLen).flatMap((c) => housePartsTouched(house, c, { x: 0.3, y: 0.3, z: 0.3 }))).toEqual([]);
+    } else p.q = qmul([0, 0, Math.sin(Math.PI / 6), Math.cos(Math.PI / 6)], upright(Math.PI)) as Piece["q"];
+    const field = new DebrisField(1);
+    const taken: Piece[] = [];
+    field.heavy = { take: (q) => void taken.push(q) };
+    field.pieces.push(Object.assign(p, { represents: 1, rigid: false, resting: true, settleNow: true }));
+    field.step(DT, air(0, 180), "open", false, 9, Infinity, { near, vehiclesNear: () => (home ? [] : [car]) });
+    expect(taken).toEqual([]);
+    if (home) {
+      const rec = { index: 0, time: 10, load: 0, wind: { x: 0, y: 0, z: 0 } };
+      house.bays.forEach((b, index) => {
+        b.failed = { part: "roofBay", ...rec, index } as never;
+        field.spawnFrom(house, b.failed!);
+      });
+      house.panels.forEach((b, index) => {
+        b.failed = { part: "wallPanel", ...rec, index } as never;
+        field.spawnFrom(house, b.failed!);
+      });
+    } else field.vehicleMoved(7, { x: 0, y: 0.75, z: 6 }, 10);
+    expect(taken.filter((q) => q.kind === "fallenTree").map((q) => q.pos)).toEqual([p.pos]);
   });
 
   test("TREE-19: a hinged tree that fell asleep in the wind that held it up comes down once nothing does", () => {

@@ -97,6 +97,10 @@ export function touchesTree(p: Piece, t: Piece, gap: number): boolean {
   return !AXES.some((a) => edges.some((e) => across(qrot(p.q, a), e)));
 }
 
+/** Whether a vehicle's box and a fallen tree's stem or crown come within `gap` m (Spec 15 v1.19, decision 34). */
+export const vehicleTouchesTree = (v: VehicleBox, t: Piece, gap: number): boolean =>
+  touchesTree({ ...t, tree: undefined, pos: v.pos, q: v.q as Piece["q"], def: { ...t.def, dims: [2 * v.half.x, 2 * v.half.z, 2 * v.half.y] } }, t, gap);
+
 /** How far a heavy piece reaches from its place (m): a tree's is its foot. */
 export const reachOf = (p: Piece): number => (p.tree ? p.tree.stemLen + p.tree.crownWidth / 2 : Math.sqrt(p.def.dims[0] ** 2 + p.def.dims[1] ** 2 + p.def.dims[2] ** 2) / 2);
 
