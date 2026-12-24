@@ -19,8 +19,10 @@
     "tunnel": "tsx scripts/tunnel.ts",
     "bench": "tsx scripts/bench.ts",
     "bench:ab": "tsx scripts/bench-ab.ts",
-    "bench:heavy": "tsx scripts/bench-heavy.ts",
+    "bench:heavy": "tsx scripts/bench-engine.ts heavy",
+    "bench:detail": "tsx scripts/bench-engine.ts detail",
     "same": "tsx scripts/same-run.ts",
+    "compare": "tsx scripts/compare-runs.ts",
     "bench:frames": "tsx scripts/bench-frames.ts",
     "queue": "python3 scripts/queue.py"
   },

@@ -13,6 +13,12 @@ import { DEBRIS } from "../../src/config/debris";
 import { HeavyEngine } from "../../src/sim/heavyEngine";
 import { createSim } from "../../src/sim/loop";
 import { initRapier } from "../../src/sim/structureWorld";
+import { COMPARE, judge } from "../../src/bench/compare";
+import type { Figures } from "../../src/bench/compare";
+import { DETAIL } from "../../src/config/structure";
+import { createLocalBackend } from "../../src/sim/detailBackend";
+import { DetailEngine } from "../../src/sim/detailZone";
+import { recordDetail, replayDetail } from "../../scripts/detail-replay";
 import { recordHeavy, replayHeavy } from "../../scripts/heavy-replay";
 import { checks, look } from "../../scripts/same-run-kit";
 import { SimHost, SimMirror } from "../../src/sim/simMirror";
@@ -188,6 +194,51 @@ describe("Spec 18 — benchmark", () => {
     expect(replayHeavy(kit, messages, 60).fingerprint).toBe(a.fingerprint);
     // One message short: other results.
     expect(replayHeavy(kit, messages.slice(0, -1), 60).fingerprint).not.toBe(a.fingerprint);
+  });
+
+  test("BENCH-15: what a passage sends the detail zone's engines, recorded once, plays back to the same results every time, and to others when it differs", async () => {
+    await initRapier();
+    const { step } = DetailEngine.prototype;
+    const makeSim = () => {
+      const sim = createSim({ area: { x: 0, z: 0, radius: 32 }, start: { x: -60, z: 0 }, trees: false }, 1, { vPeak: 90, rMax: 80, tUp: 0 }, (_, b) => createLocalBackend(b, 2));
+      sim.setDetailFocus({ x: 0, z: 0 });
+      return sim;
+    };
+    const kit = { DetailEngine, makeSim, every: DETAIL.stepEvery };
+    const record = recordDetail(kit, 0.4);
+    expect(DetailEngine.prototype.step).toBe(step); // left as it was
+    expect(record.length).toBeGreaterThan(0);
+    const a = replayDetail(kit, record, 12);
+    expect(a.each).toHaveLength(12);
+    expect(a.ms).toBeGreaterThan(0);
+    expect(a.ms).toBeLessThanOrEqual(1.000001 * a.engines.reduce((x, y) => x + y, 0));
+    expect(Object.values(a.parts).reduce((x, y) => x + y, 0)).toBeGreaterThan(0.5 * a.ms);
+    expect(replayDetail(kit, record, 12).fingerprint).toBe(a.fingerprint);
+    expect(replayDetail(kit, record.map((l) => l.slice(0, -1)), 12).fingerprint).not.toBe(a.fingerprint);
+  }, 60000);
+
+  test("BENCH-16: the comparison over seeds passes what moves less than its limit, says when that is more than chance, fails what moves further, and finds a run the same as itself", () => {
+    const seeds = [0, 1, 2, 3, 4, 5, 6, 7];
+    // (A figure with no limit of its own: the general one.)
+    const base: Figures[] = seeds.map((i) => ({ thing: 100 + 10 * i }));
+    const limit = COMPARE.limit.share * 135;
+    const by = (f: (i: number) => number): Figures[] => base.map((b, i) => ({ thing: b.thing! + f(i) }));
+    const chance = [1, -1, 2, -2, 1.5, -1.5, 0.5, -0.5];
+    const twin = by((i) => chance[i]!);
+    const of = (now: Figures[]) => judge(base, twin, now);
+    expect(of(by((i) => -chance[i]!)).rows[0]).toMatchObject({ before: 135, now: 135, shift: 0, verdict: "same" });
+    const small = of(by(() => 0.8 * limit));
+    expect(small.passed).toBe(true);
+    expect(small.rows[0]).toMatchObject({ verdict: "shifted", limit });
+    const far = of(by(() => -1.2 * limit));
+    expect(far.passed).toBe(false);
+    expect(far.rows[0]!.verdict).toBe("too far");
+    // Held against the mean of the base's two runs, and the same as itself where they agree.
+    expect(judge(base, by(() => 2), base).rows[0]!.shift).toBeCloseTo(-1, 9);
+    expect(judge(base, base, base)).toMatchObject({ passed: true, rows: [{ shift: 0, err: 0, verdict: "same" }] });
+    // Every figure with a limit of its own has one above 0, and both windows of the comparison are set.
+    for (const l of Object.values(COMPARE.of)) expect(Math.max(l.share, l.least)).toBeGreaterThan(0);
+    for (const id of ["mixed-ef4", "detail-core"]) expect(COMPARE.window[id]!.seconds).toBeGreaterThan(0);
   });
 
   test("BENCH-14: the same-run check finds two runs of one seed the same, and one last digit's difference in the part that has it", () => {

@@ -242,5 +242,8 @@ branches are squash-merged.
   working tree, interleaved on this machine, minimum of runs; the fair measure of one change's cost. `--scene ef4-town`, `mixed-ef4` or `detail-core` runs one alone.
 - `npm run bench:frames [-- <ref>]`: how evenly the app draws a fixed EF4 over the mixed town (4 minutes a version; `--passes` for what each part costs,
   `--profile` for the main thread's functions). It needs its page in view on an otherwise idle machine: in the browser pane start `frame-test` from `.claude/launch.json`. Spec 18.
+- `npm run compare -- <ref>`: whether a change that may shift results keeps the storm the same: 8 seeds, old and new, against limits set beforehand (under 2 minutes a scene, both side by side). Spec 18.
+- `npm run same -- <ref>`: whether a change that should change nothing did (about a minute). Spec 18.
+- `npm run bench:detail -- <ref>`: `bench:heavy` for the detail zone's engines.
 - `npm run bench:heavy -- <ref>`: a change to the heavy-debris engine alone, on one pass's recorded input, against
   `<ref>` (same default), and whether the results are the same. A minute or two. For trying optimizations, and for the cost of a change to that engine alone (rule 9, Spec 18).

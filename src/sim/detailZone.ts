@@ -32,7 +32,7 @@ import type { TreeBody } from "../core/trees/debris";
 /** Validation scripts only: give each detailed house its own physics world (no neighbor hits),
  *  to measure how much a street row's shared debris adds to the damage. */
 export const detailOptions = { worldPerHouse: false };
-import { DetailHouse, StructureWorld } from "./structureWorld";
+import { DetailHouse, newDetailMs, StructureWorld } from "./structureWorld";
 import type { HandOff, OpenedBox, TownHit, TreeBack } from "./structureWorld";
 import type { WindSource } from "./structureWorld";
 
@@ -229,6 +229,8 @@ export class DetailEngine {
   private readonly surfaces = new SurfaceCache();
   /** Debug: the phase of the group that ran last (for crash reports). */
   phase = "";
+  /** Wall time (ms) by phase, all its worlds together, for profiling (Spec 18 v1.15). */
+  readonly ms = newDetailMs();
   private readonly wind: WindSource = {
     at: (p: Vec3) => (this.tornado ? windAt(p, this.tornado, this.terrain) : { x: 0, y: 0, z: 0 }),
     deficit: (x: number, z: number) =>
@@ -395,6 +397,7 @@ export class DetailEngine {
       let sw = this.worlds.get(key);
       if (!sw) {
         sw = new StructureWorld();
+        sw.ms = this.ms;
         sw.terrain = this.terrain;
         sw.roofFactor = msg.tornado.tunnel ? 1 : DETAIL.tornadoRoofFactor;
         this.attachTown(sw);
@@ -478,6 +481,7 @@ export class DetailEngine {
       if (!h || h.frozen) back.push({ id: t.id, pos: t.pos, q: t.q, vel: t.vel, angVel: t.angVel });
       else h.addTree(t.id, t.body, t);
     }
+    this.ms.messages += performance.now() - t0;
     let groupMs = 0;
     const townHits: TownHit[] = [];
     const opened: OpenedBox[] = [];
@@ -498,6 +502,7 @@ export class DetailEngine {
       sw.handed.length = 0;
     }
 
+    const t1 = performance.now();
     const dods: number[] = [];
     const failures: number[] = [];
     const trees: number[] = [];
@@ -578,6 +583,7 @@ export class DetailEngine {
       if (!h) continue;
       inspect.push({ house: i, loads: h.conLoad.slice(), attached: Uint8Array.from(h.framing.members, (m) => (h.isAttached(m.id) ? 1 : 0)) });
     }
+    this.ms.results += performance.now() - t1;
     return { n: msg.n, poses: new Float32Array(poses), dods: new Int32Array(dods), frozen, failures: new Int32Array(failures), failLog, townHits, opened, handed, trees: new Float32Array(trees), laid: new Float32Array(laid), back, ms: performance.now() - t0, groupMs, ...(inspect.length ? { inspect } : {}) };
   }
 

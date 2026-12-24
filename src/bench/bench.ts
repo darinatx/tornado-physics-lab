@@ -50,6 +50,12 @@ export interface SceneResult {
   fingerprint: string;
 }
 
+/** The value that a share `q` of a list is under (the 95th percentile: 0.95). */
+export function quantile(list: readonly number[], q: number): number {
+  const s = [...list].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(q * s.length))] ?? 0;
+}
+
 /** FNV-1a over a string: a short, stable fingerprint. */
 function hash(s: string): string {
   let h = 0x811c9dc5;

@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.14) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.14: Phase 14. Scenes fixed by the user: an EF4 pass
+Status: Approved (v1.15) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.15: Phase 14. Scenes fixed by the user: an EF4 pass
 over the houses-only town, the 12-house detail-zone core passage and, since v1.13, the same EF4 pass over the mixed town
 (the user's OK, 2026-12-23); adding one needs the user's OK.
 
@@ -83,7 +83,7 @@ reported too, since timings only compare on one machine.
 When to run which: the table in CLAUDE.md, rule 9 (v1.12). A slowdown is fixed in the slice unless the
 user accepts it; update the baseline only for an accepted, explained slowdown.
 
-### The heavy engine by itself (v1.8)
+### One engine by itself (v1.8, v1.15)
 
 `npm run bench:heavy -- [ref]` times a change to the heavy-debris engine in a minute or two, without running the sim around it. The
 messages the engine got in `ef4-town`'s pass over the mixed town are recorded once at the base commit (kept in the temporary folder,
@@ -91,6 +91,58 @@ some 100 MB) and played through the base's engine and the working tree's, altern
 all and by part, the minimum over the runs (default 2), and whether both gave the same results. It is for
 trying optimizations, and measures the cost of a change to that engine alone (v1.12). It can't see a change to the sim around it: the
 A/B runs below do.
+
+*(v1.15)* `npm run bench:detail -- [ref]` does the same for the detail zone: `detail-core`'s whole window with its four engines, one after the other (some 460 MB). Its figure
+is the slowest engine's of each step, as in the budget, and each engine's own; its parts are all engines' together.
+
+Both also give the time 95% of the steps stay under and the worst step: a building coming apart is a peak that an average hides. Each step counts with its least time over the runs, so what else the machine did
+drops out. `--from <commit>` plays the input recorded at another commit, so that a slice's changes are all tried on the same one.
+
+`npm run bench:heavy -- --count` prints what the awake bodies do instead: how many touch nothing, something fixed, or each other, how high, how slow, and of which kind.
+
+### Results that may shift (v1.15)
+
+A change that alters a result by a hair sends every later piece on another path, so two versions can't be compared piece by piece. `npm run compare -- <ref>` compares what a survey, or someone
+watching, would notice: the same short storms with 8 seeds (2 to 9: not the benchmark's own), at the base and in the working tree.
+
+- **Chance.** The base runs twice, the second time with the tornado started 1 mm aside. Between those two nothing differs but chance. The new code's run is held against the mean of the two, seed by seed, and the scatter
+  of those differences over the seeds says how far chance alone carries their mean (its standard error).
+- **Windows.** `mixed-ef4`: the scene's first 8 s, in which the core goes over the edge of the town. `detail-core`: 10 s, starting 6 s before the core reaches the detailed houses. More seeds say more than longer storms.
+- **The verdict.** Each figure has a limit on how far its mean may move, set before the first change was tried and never loosened to let one through. Beyond it the change fails. A shift that is
+  inside the limit but more than chance (3.5 standard errors) passes, is printed as such, and goes in the phase doc. An impossible value (Spec 08 SIM-18) fails it too, unless the base shows the same kind: that is
+  a bug of its own, for the backlog.
+- **Always against the commit the slice started from,** not the last change, so small shifts can't add up unseen.
+
+The limits (2026-12-24, from the base `5bf07d7` against its twins; each is about three times what chance alone moves the mean):
+
+| Figure | Before, `mixed-ef4` / `detail-core` | Chance alone (standard error) | Limit |
+|---|---|---|---|
+| houses: mean degree of damage | 1.16 / 0.66 | 0.00 / 0.00 | 1%, at least 0.01 |
+| houses: damaged at all | 1,199 / 978 | 1.8 / 2.2 | 1% |
+| houses: roof gone or worse | 235 / 124 | 1.5 / 1.3 | 4% |
+| houses: destroyed | 42 / 18 | 0.26 / 0.24 | 5%, at least 1 |
+| trees down | 952 / 519 | 0.4 / 0.2 | 1% |
+| survey's top speed (mph) | 183 / 170 | 3.2 / 1.5 | 6% |
+| heavy pieces landed | 644 / 340 | 7.4 / 4.3 | 5% |
+| heavy pieces: middle distance (m) | 20.8 / 22.1 | 0.39 / 0.41 | 6% |
+| heavy pieces: far distance (m, 9 of 10 nearer) | 56.6 / 37.1 | 2.4 / 0.86 | 12.5% |
+| light pieces: middle distance (m) | 18.2 / 16.1 | 0.41 / 0.23 | 7% |
+| hits on buildings | 48,521 / 61,615 | 244 / 624 | 3.5% |
+| hits that broke or pierced something | 524 / 699 | 9.8 / 20 | 9% |
+| buildings hit | 700 / 807 | 3.3 / 2.9 | 2% |
+| peak wind at buildings, mean (mph) | 48.9 / 37.8 | 0.00 / 0.00 | 0.5% |
+| pressure inside buildings, mean (Pa) | 408 / 173 | 0.06 / 0.08 | 1% |
+| typed buildings: mean degree of damage | 4.59 / – | 0.02 / – | 2% |
+| typed buildings: damaged at all | 234 / – | 0.4 / – | 1% |
+| poles damaged | 84 / – | 0.7 / – | 4% |
+| vehicles moved | 718 / – | 6.2 / – | 4% |
+| vehicles: mean distance (m) | 2.14 / – | 0.06 / – | 10% |
+| detailed houses: mean degree of damage | – / 3.81 | – / 0.08 | 7% |
+| detailed houses: connections failed | – / 1,889 | – / 77 | 12.5% |
+
+Heavy pieces are those of 40 kg and more. A figure not in the table has 5%.
+
+Three storms run at once. The base's runs are kept, so a later try runs the new code only: under 2 minutes a scene.
 
 ### A/B runs
 
@@ -254,6 +306,10 @@ function passCost(r: FrameRun): PassCost | null;                 // --passes: a 
 // scripts/bench.ts     →  npm run bench [-- --save] [--runs N] [--scene id]
 // scripts/bench-frames.ts → npm run bench:frames [-- ref] [--passes]
 // scripts/bench-ab.ts  →  npm run bench:ab [-- ref] [--runs N] [--scene id]
+// scripts/bench-engine.ts → npm run bench:heavy | bench:detail [-- ref] [--runs N] [--from ref] [--count]
+// src/bench/compare.ts (v1.15): the comparison's windows and limits, and its verdict (pure)
+function judge(base: Figures[], twin: Figures[], now: Figures[]): { rows: CompareRow[]; passed: boolean };   // one entry a seed
+// scripts/compare-runs.ts → npm run compare [-- ref] [--scene id] [--seeds 2-9] [--chance]
 // scripts/same-run.ts  →  npm run same [-- ref] [--scene id] [--seconds N] [--every N]
 // scripts/queue.py     →  npm run queue -- [--timed] --label <text> -- <command> | status | log
 ```
@@ -273,6 +329,9 @@ function passCost(r: FrameRun): PassCost | null;                 // --passes: a 
 | budgets (sim / heavy / detail) | ms per step | 4 / 4 / 4 | reference machine; see Budgets |
 | main thread (browser) | ms per frame | 3 | applying frames and drawing's share; see Budgets |
 | detail engines | – | 4 | what a laptop with 8 cores has left beside the page, the sim, heavy debris and the radar |
+| comparison: seeds | – | 2 to 9 | 8; v1.15 |
+| comparison: windows | s | 8 / 10 | `mixed-ef4` / `detail-core`; v1.15 |
+| comparison: more than chance | standard errors | 3.5 | Student's t, 7 degrees of freedom, 1% two-sided |
 | frame test: picture | pixels | 1920 × 1080 | Spec 11's reference size |
 | frame test: on time | ms | 18 | one 60 Hz frame and the timer's jitter |
 | frame test: blocks | s | 2 | `--passes`; Phase 11's length; the first 0.3 s of each is left out |
@@ -315,6 +374,10 @@ function passCost(r: FrameRun): PassCost | null;                 // --passes: a 
   them last, one file at a time.
 - **BENCH-14** *(v1.14)*: The same-run check finds two runs of one seed the same, and a difference in the last digit of one building's peak wind or inside
   pressure or of one piece's position in the part that has it, and in no other.
+- **BENCH-15** *(v1.15)*: The messages one passage sends to the detail zone's engines, recorded once, give the same poses, failures and hits each time they are played through them, with one fingerprint; it differs when the
+  messages do. The slowest engine of each step is at most all of them together.
+- **BENCH-16** *(v1.15)*: The comparison passes a figure that moves by less than its limit, and says when that is more than chance; it fails one that moves further. The new run is held against the mean of the
+  base's two. A run compared with its own code passes with every figure unchanged.
 
 *(v1.5, Phase 12)* The two scenes are unchanged (the user fixed them). They keep their straight,
 fixed-start passes (Spec 08, SIM-16) and run with the storm's ground winds and debris lofting on,
@@ -392,9 +455,14 @@ Made by Claude (CLAUDE.md rule 1).
     laptop's other cores are busy. Everything new is outside the totals, so older results still compare.
 14. **The frame test runs in a page someone has open** (v1.13), not in a browser started without a window: that one draws without the display's rhythm, and often
     without the real graphics card. Late frames are what is being measured.
+15. **Limits on means over seeds, not on chance alone** (v1.15). "No more than chance explains" would let a large shift through if a figure scatters a lot, and would fail a shift of a thousandth in one that hardly scatters.
+    So the limit is a size that a survey wouldn't notice, and chance only decides how many seeds it takes to see it. With 17 to 20 figures a scene, one false "more than chance" in every few comparisons is expected.
+16. **A twin 1 mm aside** (v1.15). Seeds differ in their towns, so their scatter says nothing about chance in one town. A nudge that means nothing physically gives it directly.
 
 ## Changelog
 
+- v1.15 (2026-12-24, Phase 14 slice D): `npm run bench:detail`, recorded input for the detail zone (BENCH-15); 95% and worst step in both tools; the count of what the heavy engine's bodies do; `npm run compare`
+  and its limits, set before any change that shifts results was tried (BENCH-16, decisions 15 and 16). Scenes and budgets unchanged. Approved.
 - v1.14 (2026-12-24, Phase 14 slice C): `npm run same`, the check that a change leaves a run the same to the last bit (BENCH-14). Scenes and budgets unchanged. Approved.
 - v1.13 (2026-12-24, Phase 14): the mixed town as a third scene (BENCH-10, the user's OK of 2026-12-23); the frame test (BENCH-11), in place of `frameBench()`; budgets on
   what the app's threads do (BENCH-06, BENCH-12, decision 13); tests with a time limit run by themselves (BENCH-13). Budgets' sizes unchanged. Approved.

@@ -302,6 +302,10 @@ function closeToHouse(p: Piece, b: Building): boolean {
   return Math.hypot(p.pos.x - b.x, p.pos.z - b.z) < Math.hypot(b.width, b.depth) / 2 + p.def.dims[0] + 3 && p.pos.y - supportHeightOf(p) < b.wallHeight + b.roofRise + 2;
 }
 
+/** A detail engine's wall time (ms) by phase (Spec 18 v1.15). */
+export const newDetailMs = () => ({ messages: 0, build: 0, loads: 0, groups: 0, aero: 0, light: 0, town: 0, physics: 0, clear: 0, events: 0, results: 0 });
+export type DetailMs = ReturnType<typeof newDetailMs>;
+
 /** The shared physics world. */
 /** A tree going back to the heavy world (Spec 15 v1.5): its piece, pose and velocity. */
 export interface TreeBack {
@@ -746,6 +750,8 @@ export class StructureWorld {
   }
   /** Debug: which phase of the step is running (for crash reports). */
   phase = "";
+  /** Wall time (ms) by phase, for profiling (Spec 18 v1.15); one object for all of an engine's worlds. */
+  ms: DetailMs = newDetailMs();
 
   constructor() {
     this.world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
@@ -801,17 +807,28 @@ export class StructureWorld {
   }
 
   step(wind: WindSource): void {
+    let t0 = performance.now();
+    const took = (k: keyof DetailMs) => {
+      const t1 = performance.now();
+      this.ms[k] += t1 - t0;
+      t0 = t1;
+    };
     this.phase = "build";
     this.buildPending();
     const live = this.houses.filter((h) => !h.frozen && h.complete);
+    took("build");
     this.phase = "loads";
     for (const h of live) h.loads(wind);
+    took("loads");
     this.phase = "groups";
     for (const h of live) h.checkGroups();
+    took("groups");
     this.phase = "aero";
     for (const h of live) h.aero(wind);
     for (const h of live) h.treeAero(wind);
+    took("aero");
     for (const h of live) h.stepLight(wind);
+    took("light");
 
     // Houses around moving pieces: build any this world doesn't have yet (Spec 10 v0.6).
     if (this.ensureTown) this.world.forEachActiveRigidBody((b) => {
@@ -833,10 +850,13 @@ export class StructureWorld {
     // Physics step; collect impact forces for the next step's checks.
     for (const h of live) h.clearContacts();
     this.recordLightPoses();
+    took("town");
     this.phase = "world.step";
     this.world.step(this.events);
+    took("physics");
     this.phase = "keep clear";
     this.keepBodiesClear();
+    took("clear");
     this.phase = "events";
     // Impacts: only between a moving piece and something else, ignoring a piece's first half
     // second (it's separating from where it was attached) and forces near its own weight
@@ -914,6 +934,7 @@ export class StructureWorld {
     if (this.held.size && this.stepCount % 60 === 0) for (const [key, v] of this.held) if (v.step < this.stepCount - 1) this.held.delete(key);
     this.time += STRUCT_DT;
     this.stepCount++;
+    took("events");
   }
 
   /** A body's bounding radius about its origin (m), cached per body (its colliders don't change). */

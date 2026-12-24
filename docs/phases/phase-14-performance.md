@@ -125,6 +125,8 @@ Everything here gives the same run to the last bit, checked by fingerprint.
 Three threads have to come down to 4 ms a step. From slice A's figures: the heavy engine from 5.2 (a quarter less), the detail zone's slowest engine from 6.1 (a third less),
 and what C leaves of the sim's worker (7.1 before C). Planned in detail on 2026-12-24, with what holds up of an outside review the user brought (table further down). Nothing here is measured yet.
 
+**Order** (2026-12-24, at the start of the slice; the user was told): D1, then D4's first item, then D2, D3, and D4's second item as far as the sim's worker still needs it. The waiting buildings come first because SIM-19's size target waits for them.
+
 **D1, before any change: tools.**
 - *Recorded input for the detail zone,* as `bench:heavy` has for the heavy engine: one pass recorded, played through old and new code in seconds. Both tools also give the 95th percentile and the worst step, not only the
   average: a house coming apart is a peak.
@@ -556,3 +558,34 @@ The user's rule for it is written there: a building waits until wind and pressur
 errors. Asked for 4×, it ran at 1.7–2.1× with the core in the mixed town.
 
 **For slice D:** the damage checks (D4) are what the size target waits for, and with loose debris what the sim's worker still has to lose 1.8 ms from. The heavy engine has 1.1 ms to lose.
+
+## Slice D: cheaper physics (from 2026-12-24)
+
+Against `5bf07d7`, always.
+
+### D1: the tools
+
+- *`npm run bench:detail`* (BENCH-15): recorded input for the detail zone, 96 s for old and new code. Both replays also give the 95th percentile and the worst step.
+- *`npm run compare`* (BENCH-16): the same storms with 8 seeds, old against new, with the limits in Spec 18 v1.15. They were set from the old code against itself (the tornado started 1 and 2 mm aside) and committed before the first
+  change was tried. Chance alone passes both scenes. It found two impossible values in the old code: BL-118 and BL-119.
+- *What the heavy engine's bodies do* (`bench:heavy -- --count`), below.
+
+| ms a step, on recorded input | Average | 95% of steps under | Worst step |
+|---|---|---|---|
+| Heavy engine | 5.32 | 6.23 | 14.8 |
+| Detail zone, the slowest engine | 4.75 | 6.03 | 10.3 to 16.3 |
+
+The detail zone's own engines take 4.63, 3.86, 0.62 and 0. Slice A's 6.13 was the same scene inside the whole benchmark. By part, all engines together: the physics library 3.12, light pieces 2.67, wind loads on pieces 0.84, connection loads 0.77,
+clearing 0.51, groups 0.46, results 0.35, events 0.21, the town 0.17.
+
+**What the heavy engine's bodies do** (a step, over 1,200 steps): 1,243 in it, 143 asleep, 1,099 awake.
+
+| Of the awake | Bodies |
+|---|---|
+| Touch nothing | 414, of them 178 above 10 m and 37 above the tallest building |
+| Touch only something fixed / only each other / both | 308 / 137 / 240 |
+| Swept along their path | 359 |
+| Slower than 3 m/s | 507 |
+| Trees and poles on a hinge | 22, of them 8 touching nothing |
+
+3,349 pairs are checked for contact, and 1,738 of them don't touch. Of the 321 touches between two bodies, 24 (7%) have both above 10 m: not rare, which speaks against D2's second item as planned.
