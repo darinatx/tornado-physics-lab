@@ -435,11 +435,17 @@ export const HEAVY = {
   maxBodies: 400,
   creepSpeed: 3,
   creepY: 1,
-  /** A flat piece (its thickness under `thinShare` of its width and length) whose face leans more than
-   *  acos(`flatUp`) = 6° from level isn't at rest until something other than the ground props it (Spec 04
-   *  v3.11, DEB-51). */
+  /** A piece isn't at rest while every face it can lie on leans more than acos(`flatUp`) = 6° from level, until
+   *  something props it. It can't lie with a side upright whose `thinShare` is over the narrower of the other two: a
+   *  plate on edge, a post on end (Spec 04 v3.11, all shapes v3.13; DEB-51). */
   thinShare: 0.35,
   flatUp: 0.995,
+  /** m: what props it touches it more than this above its lowest point (Spec 04 v3.13; estimate: well over the
+   *  contact's own give, well under a slab's 0.3 m). */
+  propM: 0.05,
+  /** m: a piece off the floor whose middle is more than this past all that touches it is still falling off that (Spec
+   *  04 v3.13; estimate: a contact point's own error). */
+  balanceM: 0.01,
   /** Debris steps after its step that the heavy-debris engine's results are applied (Spec 04
    *  v2.1): 0.13 s, room for 4× sim speed at 60 frames a second. (It steps at the debris
    *  rate, 60 Hz: at 30 Hz contacts went soft and thin sheets sank 2–40 cm into the ground.) */

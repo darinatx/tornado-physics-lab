@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.15) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.16) — Phase 13. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -675,10 +675,11 @@ Slice B's types *(v1.7)*:
 - **Floors** come off as sections like a roof's, two to a cell; veneer as a few pieces that each stand for
   many bricks; a spire is one body, and so are a porch and a rolled mobile home.
 - **A rolled unit that breaks up** becomes its roof sections, wall lengths and floor (with the undercarriage,
-  until that tears off), each where it was on the body and moving as it was. Its mass stays the same.
+  until that tears off), each where it was on the body and moving as it was. Its mass stays the same. What lay on the
+  body or against it falls, asleep or laid to rest for good *(v1.16, BL-096)*.
 - **Light rods and compact pieces** stick in wood walls and roofs, by Spec 10's house-wall rule.
 - **A unit that slides** carries what lies on it and pushes what is in its way, in one step (a house that
-  shifts slides over 1.5 s, Spec 04 v3.9). One that rolls leaves nothing standing: what lay on it or against it falls at once *(v1.8)*.
+  shifts slides over 1.5 s, Spec 04 v3.9). A pile on it stays a pile, and what leaned on that pile from outside falls *(v1.16)*. One that rolls leaves nothing standing: what lay on it or against it falls at once *(v1.8)*.
 - **Floors have edges** *(v1.8)*: where the wall or the floor beside one is gone, a long piece can catch on its
   edge as on a slab's.
 - **Façade** *(v1.11)*. A brick or block bay falls as one slab, as other walls do. A curtain wall's comes off
@@ -820,7 +821,9 @@ its unit and source.
 - **BLDG-26** *(v1.7)*: A rolled unit that breaks up is replaced by its pieces where it lies, with its mass; a
   unit that slides leaves no debris inside its walls that was outside, and none hanging where it stood; when
   several slide in the same step, each carries what is its own, once. *(v1.13)* A unit that has rolled leaves nothing
-  solid where it stood, also while something sleeps beside that place.
+  solid where it stood, also while something sleeps beside that place. *(v1.16)* What rests on a unit falls when it loses the part under
+  it, for every way it goes: its roof, a wall, rolling, or the rolled body losing its shell, its undercarriage or the rest; asleep in the
+  heavy world, laid to rest for good, or on its way from one to the other; and with a pile, the whole pile.
 - **BLDG-18**: Framed buildings: the envelope of a story fails by the wind at its height; the frame's
   base shear is the sum over its stories; the frame deforms only past its yield. *(v1.11)* A lost façade bay
   takes no other bay, floor or roof with it, floors never go, and an inside wall's load grows with the open share
@@ -961,6 +964,9 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.16 (2026-12-23, BL-096): roof sections hung up to 3.7 m up where a rolled mobile home had been: they were laid to rest for good on its body, and
+  nothing looked for them when that broke up. A pile on a unit that slid lost its notes too, so that only its lowest piece fell when the
+  unit rolled (BLDG-26). The house cases are in Spec 04 v3.13. Approved.
 - v1.15 (2026-12-23): "destroyed" has one meaning for the tally and the report: a mark on each damage table's rows, from FEMA's
   definition of a total loss (Destroyed, BLDG-30, decision 23; BL-094). Cost: one count kept when a DOD changes; no change to the model. Approved.
 - v1.14 (2026-12-23): the user deferred BLDG-15's cost to Phase 14 (Cost). No change to the model or the limit. Approved.

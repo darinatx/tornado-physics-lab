@@ -246,8 +246,8 @@ export class SanityMonitor {
 
 /** Is an alarm one of the known problems that have a backlog item? They are counted and printed, not judged, until it is fixed: a detailed
  *  house's piece recorded as hitting harder than it moves (BL-091: read from the first step's impulse; over 200 m/s is never that),
- *  heavy pieces of the town left hanging (BL-096), and a rare pair of thrown vehicles come to rest in each other (BL-098, accepted: Spec 23). */
-export const known = (alarm: string): boolean => /^detail .* itself moving at/.test(alarm) || /hangs|hover/.test(alarm) || /^vehicles .* into each other/.test(alarm);
+ *  and a rare pair of thrown vehicles come to rest in each other (BL-098, accepted: Spec 23). */
+export const known = (alarm: string): boolean => /^detail .* itself moving at/.test(alarm) || /^vehicles .* into each other/.test(alarm);
 
 /** What moves in the detail engines, now: by its middle (center of mass). */
 function detailBodies(engines: readonly DetailEngine[]): DetailBody[] {

@@ -513,9 +513,10 @@ const gableBay = (b: Building, face: number): number => (face === 0 ? b.nx - 1 :
 
 /**
  * The parts of this house a resting box is on, against or through, standing or not (Spec 04 v3.8,
- * DEB-49): "r": roof section, "w": wall panel, "d": a garage wall while its door is up, "g": gable.
+ * DEB-49): "r": roof section, "w": wall panel, "d": a garage wall while its door is up, "g": gable, "floor": a two-story
+ * home's upper floor (v3.13).
  * One higher over a roof lies on something that lies there, so it counts as on it too. `half`: the
- * box's half extents along the house's axes. (Its upper floor and slab have their own rules.)
+ * box's half extents along the house's axes. (Its slab has its own rule, and so does what lies over its upper floor.)
  */
 export function housePartsTouched(b: Building, at: Vec3, half: Vec3): string[] {
   const l = toLocal(b, at);
@@ -552,6 +553,9 @@ export function housePartsTouched(b: Building, at: Vec3, half: Vec3): string[] {
       if (p.isGarage && b.garage) out.push(`d:${i}`);
     }
   });
+  // (On the upper floor or its edge, not under it.)
+  const top = IMPACT.slabTop + TWO_STORY.storyHeight;
+  if (b.floor && l.y > top - TWO_STORY.floorDepth && l.y - hy <= top && Math.abs(l.x) - hx <= b.width / 2 + WALL_HALF && Math.abs(l.z) - hz <= b.depth / 2 + WALL_HALF) out.push("floor");
   if (l.y + hy >= eave && l.y - hy <= eave + b.roofRise)
     for (const face of [0, 2]) if (Math.abs((face ? -1 : 1) * l.x - b.width / 2) <= hx + WALL_HALF) out.push(`g:${face}`);
   return out;
@@ -563,6 +567,7 @@ export function failedHouseKeys(b: Building, part: Part, index: number): string[
     case "wallPanel": return [`w:${index}`, `d:${index}`, `g:${b.panels[index]!.face}`];
     case "garage": return b.garage ? [`d:${b.garage.panel}`] : [];
     case "roofDeck": return [`r:${index}`];
+    case "floor": return ["floor"];
     case "roofBay": {
       const out = b.sections.flatMap((s, i) => (s.col === index ? [`r:${i}`] : []));
       for (const f of [0, 2]) if (gableBay(b, f) === index) out.push(`g:${f}`);
