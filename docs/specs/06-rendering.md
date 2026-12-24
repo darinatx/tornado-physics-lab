@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.42) — Phases 1–4, 9, 10, 12, 13
+Status: Approved (v1.43) — Phases 1–4, 9, 10, 12, 13, 14
 
 ## Purpose
 
@@ -396,6 +396,12 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 - **REND-37** *(v1.42)*: Poles and wires (Spec 23) are drawn from their state alone, two meshes: a standing pole at its
   lean, a broken arm hanging, a broken pole over its fall and then flat with its arm. Every wire hangs
   between poles that hold it, or from one down to the ground, or lies there.
+- **REND-38** *(v1.43)*: Only what changed goes to the graphics card. When a house, typed building, tree, pole, vehicle or
+  detailed house's part changes, the layer sends that thing's own slots (and what lies between two changed ones close together,
+  at most 64 slots), not its whole buffers; when nothing changed it sends nothing; flying debris and leaves send the slots in use.
+  What is on the card is at every draw what drawing everything afresh would put there, also: when several changes come before
+  one draw, after a reset or with another town, with damage colors switched, for a house taken over or handed back by the detail zone,
+  when a layer outgrows its buffers, and after a lost graphics context (then everything is sent once).
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -601,9 +607,18 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    last draw and their upload (~0.1 ms for 50); on a hide, a pass over the hidden flags (1.5–3 ms
    at 40,800) and the hidden span's upload (0.6 ms in all for one hide); a full rewrite only when
    the field overflows its 150,000 or the enlargement changes.
+19. **Only the changed houses sent (v1.43):** found by Phase 14's measuring. One house's change marked the houses' eleven meshes as
+   changed, whole: 282,000 parts, 21 MB, with nearly every new state of the sim (22 a second). With the rest that was 670–810 MB a
+   second, and sending it held the main thread 190–420 ms of every second: most of the late frames. three.js (r170) can send parts of a buffer
+   (update ranges); the debris field (decision 18) and the typed buildings already did. Every layer now marks the slots it wrote. Close ones
+   are sent in one piece, because a call costs more than a few kB. A buffer's marks are cleared whenever it is sent, also when it
+   is made anew, so nothing is sent twice after a build or a lost context, and marks that haven't been sent yet are never dropped. Tried in thought only: a
+   mesh per block of houses, which would also let the ones behind the camera be left out, costs eleven draw calls a block.
+   Cost: per changed house about 220 slots, 17 kB; per state of the sim in the EF4 pass a few hundred kB instead of 21 MB and more.
 
 ## Changelog
 
+- v1.43 (2026-12-24, Phase 14 slice B1): only what changed is sent to the graphics card (REND-38, decision 19). The picture is the same. Approved.
 - v1.42 (2026-12-22, Phase 13 slice D): power poles, wires and vehicles (REND-36, REND-37). Approved.
 - v1.41 (2026-12-22, Phase 13 slice C): framed buildings (REND-34): columns, one slab a story, roof beams, curtain walls, inside
   walls; parapets on the top story only. No new draw call. The park's walks in the ground material (REND-35): no texel read, one

@@ -9,6 +9,7 @@ import { IMPACT } from "../config/impacts";
 import { LAYOUT, TWO_STORY } from "../config/buildings";
 import { CORE_ROOM, doorPanel, faceTangent, interiorWalls, LOCAL_NORMALS, lowerWall, panelBase, panelCenter, panelHeight, sectionGeometry, townDoorX, toWorld } from "../core/damage/layout";
 import type { Building } from "../core/damage/types";
+import { ChangedSlots } from "./uploads";
 
 /** DOD color bands: 1–2 yellow, 3–4 orange, 5–6 red-orange, 7–8 red, 9–10 purple. */
 export const DOD_COLORS = [0, 0xe9cf5b, 0xe9cf5b, 0xf08c3a, 0xf08c3a, 0xe05a2e, 0xe05a2e, 0xc42b3a, 0xc42b3a, 0x7d2a8c, 0x7d2a8c] as const;
@@ -225,6 +226,8 @@ export function createHouseLayer(): HouseLayer {
   let lastList: readonly Building[] | null = null;
   let lastColors: boolean | null = null;
   let revs: number[] = [];
+  /** The slots written since the last upload, per mesh (REND-38). */
+  const changed = Object.fromEntries(MESHES.map((k) => [k, new ChangedSlots()])) as Record<MeshName, ChangedSlots>;
   const m = new THREE.Matrix4();
   const pos = new THREE.Vector3();
   const q = new THREE.Quaternion();
@@ -233,7 +236,11 @@ export function createHouseLayer(): HouseLayer {
   const color = new THREE.Color();
 
   function build(buildings: readonly Building[]): void {
-    if (meshes) for (const k of MESHES) group.remove(meshes[k]);
+    if (meshes)
+      for (const k of MESHES) {
+        group.remove(meshes[k]);
+        meshes[k].dispose();
+      }
     const totals = Object.fromEntries(MESHES.map((k) => [k, 0])) as Record<MeshName, number>;
     offsets = [];
     slots = [];
@@ -262,6 +269,7 @@ export function createHouseLayer(): HouseLayer {
       const base = offsets[i]![k];
       const n = slots[i]![k];
       const list = d[k];
+      changed[k].add(base, n);
       for (let j = 0; j < n; j++) {
         const inst = list[j];
         if (!inst) {
@@ -284,19 +292,12 @@ export function createHouseLayer(): HouseLayer {
       const all = buildings !== lastList || damageColors !== lastColors;
       lastList = buildings;
       lastColors = damageColors;
-      let any = false;
       buildings.forEach((b, i) => {
         if (!all && revs[i] === b.rev) return;
         revs[i] = b.rev;
         writeHouse(i, b, damageColors);
-        any = true;
       });
-      if (any && meshes) {
-        for (const k of MESHES) {
-          meshes[k].instanceMatrix.needsUpdate = true;
-          if (meshes[k].instanceColor) meshes[k].instanceColor!.needsUpdate = true;
-        }
-      }
+      for (const k of MESHES) changed[k].mark(meshes![k].instanceMatrix, meshes![k].instanceColor);
     },
   };
 }

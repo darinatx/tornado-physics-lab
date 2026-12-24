@@ -16,7 +16,8 @@ import { generateNeighborhood } from "../../src/sim/city";
 import { debrisInstance } from "../../src/render/debris";
 import { DEBRIS_COLORS, DEBRIS_KINDS } from "../../src/config/debris";
 import { DebrisField } from "../../src/core/debris/field";
-import { exactHouse } from "../houseHelpers";
+import { exactHouse, randomHouses } from "../houseHelpers";
+import { Card } from "../card";
 import { computeArrowField, createArrowField } from "../../src/render/arrowField";
 import { BELOW_EF0_COLOR, EF5_THRESHOLD_MS, EF_COLORS, arrowColor, arrowLength } from "../../src/render/arrowStyle";
 import { interpolateTornado } from "../../src/render/interpolate";
@@ -1726,5 +1727,90 @@ describe("Spec 06 v1.34 — the debris field drawn incrementally", () => {
     expect(q.resting).toBe(true);
     expect(g.settled.at(-1)).toBe(q);
     expect(g.settledVersion).toBe(v0);
+  });
+});
+
+describe("Spec 06 v1.43 — only what changed is sent", () => {
+  /** What a layer's instanced meshes show: every instance with a size, its place and its color. */
+  const shown = (o: THREE.Object3D): string[] => {
+    const out: string[] = [];
+    const m = new THREE.Matrix4();
+    o.children.forEach((c, k) => {
+      const mesh = c as THREE.InstancedMesh;
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m);
+        if (m.elements[0] || m.elements[1] || m.elements[2]) out.push(`${k} ${m.elements.join()} ${mesh.instanceColor!.array.slice(3 * i, 3 * i + 3).join()}`);
+      }
+    });
+    return out;
+  };
+  /** The shapes' own buffers, sent once whatever changes. */
+  const geometryBytes = (o: THREE.Object3D): number => {
+    const seen = new Set<THREE.BufferAttribute>();
+    for (const c of o.children) for (const a of Object.values((c as THREE.Mesh).geometry.attributes)) seen.add(a as THREE.BufferAttribute);
+    return [...seen].reduce((n, a) => n + a.array.byteLength, 0);
+  };
+
+  test("REND-38: one changed house sends its own slots; the card holds what a fresh drawing would, after several changes, other colors, a reset, the detail zone and a lost context", async () => {
+    const { createHouseLayer } = await import("../../src/render/houses");
+    const town = (seed: number) => randomHouses(300, seed).map(({ b }, i) => Object.assign(b, { x: 30 * (i % 20), z: 30 * Math.floor(i / 20) }));
+    let list = town(1);
+    let colors = false;
+    const layer = createHouseLayer();
+    const card = new Card();
+    /** Draw, and check that the card holds the houses as they are; returns the bytes sent. */
+    const draw = () => {
+      layer.sync(list, colors);
+      const { bytes } = card.draw(layer.group);
+      expect(card.stale(layer.group)).toBe(0);
+      const fresh = createHouseLayer();
+      fresh.sync(list, colors);
+      expect(shown(layer.group)).toEqual(shown(fresh.group));
+      return bytes;
+    };
+    const whole = draw();
+    expect(draw()).toBe(0);
+    const hit = (i: number, w = 0) => {
+      const b = list[i]!;
+      b.panels[w]!.failed = hrec("wallPanel", w);
+      b.sections[w]!.deck = hrec("roofDeck", w);
+      b.dod = 6;
+      b.rev++;
+    };
+    // One house: its slots in the eleven meshes, and no more.
+    hit(7);
+    const own = Object.values(houseSlots(list[7]!)).reduce((a, n) => a + n, 0) * (64 + 12);
+    expect(draw()).toBe(own);
+    // Two far apart, changed one after the other before the next draw.
+    hit(20);
+    layer.sync(list, colors);
+    hit(280, 1);
+    expect(draw()).toBeLessThan(3 * own);
+    // Damage colors on: every house; off again before anything was drawn, with one more hit between.
+    colors = true;
+    expect(draw()).toBe(whole - geometryBytes(layer.group));
+    colors = false;
+    layer.sync(list, colors);
+    hit(5);
+    colors = true;
+    layer.sync(list, colors);
+    draw();
+    // The detail zone takes a house over (its slab stays) and hands it back.
+    for (const detail of [true, false]) {
+      list[9]!.detail = detail;
+      list[9]!.rev++;
+      expect(draw()).toBeLessThan(2 * own);
+    }
+    // The context is lost with a change waiting: everything once, and then nothing twice.
+    hit(100);
+    layer.sync(list, colors);
+    card.lose();
+    expect(draw()).toBe(whole);
+    expect(draw()).toBe(0);
+    // Another town, with fewer houses; the old one's buffers are gone from the card.
+    list = town(2).slice(0, 120);
+    draw();
+    hit(3);
+    expect(draw()).toBeLessThan(2 * own);
   });
 });
