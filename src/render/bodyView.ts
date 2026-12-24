@@ -1,14 +1,13 @@
 /** Vehicles, trees and broken poles that move as bodies, as drawn (Spec 06 v1.45, REND-40): by their number in their stand. */
-import { DISPLAY } from "../config/render";
 import { POLES } from "../config/poles";
 import { VEHICLES } from "../config/vehicles";
-import { halfExtentAlong } from "../core/impact/contact";
 import type { Piece } from "../core/debris/piece";
 import type { Vec3 } from "../core/math/vec";
 import { stemProbes } from "../core/trees/debris";
 import type { PoleStand } from "../sim/poles";
 import type { TreeStand } from "../sim/trees";
 import type { VehicleYard } from "../sim/vehicles";
+import { boxOffGround } from "./clearWay";
 import type { ClearWay } from "./clearWay";
 import { JUMP } from "./displaySmoother";
 import { Playback } from "./playback";
@@ -33,8 +32,6 @@ interface Kind<S> {
   /** Its place and turn (new arrays whenever it moved), or null for one that isn't a body. */
   read(stand: S, i: number): { pos: readonly number[]; q: readonly number[] } | null;
   way(stand: () => S): Way<number>;
-  /** Raise a pose off the ground. */
-  settle?(stand: S, i: number, pos: Vec3, q: Piece["q"]): void;
 }
 
 function createBodyView<S extends { version: number }>(kind: Kind<S>): BodyView<S> {
@@ -45,6 +42,8 @@ function createBodyView<S extends { version: number }>(kind: Kind<S>): BodyView<
   const since = new Map<number, number>();
   let ids: number[] = [];
   const moving = new Set<number>();
+  /** Those drawn where they are now, once. */
+  const arrived = new Set<number>();
   const play = new Playback<number>(kind.way(() => stand!));
   const pos: Vec3 = { x: 0, y: 0, z: 0 };
   const q: Piece["q"] = [0, 0, 0, 1];
@@ -58,6 +57,7 @@ function createBodyView<S extends { version: number }>(kind: Kind<S>): BodyView<
         last = [];
         since.clear();
         moving.clear();
+        arrived.clear();
         play.clear();
       }
       if (!s) return;
@@ -67,16 +67,15 @@ function createBodyView<S extends { version: number }>(kind: Kind<S>): BodyView<
           const at = kind.read(s, i)?.pos ?? null;
           if (at === last[i]) continue;
           // (As the town was built, or as this view first saw it: at rest.)
-          if (!fresh && at) since.set(i, t);
+          if (!fresh && at) {
+            since.set(i, t);
+            moving.add(i);
+            arrived.delete(i);
+          }
           last[i] = at;
         }
       }
-      moving.clear();
-      // (One that has arrived, or was cut short by a jump, is drawn once more: where the sim has it.)
-      for (const [i, at] of since) {
-        moving.add(i);
-        if (t < at || t > at + JUMP || !last[i]) since.delete(i);
-      }
+      for (const [i, at] of since) if (t < at || t > at + JUMP || !last[i]) since.delete(i);
       ids = [...since.keys()];
       play.state(t, ids, (i, P, o) => {
         const b = kind.read(s, i)!;
@@ -85,17 +84,21 @@ function createBodyView<S extends { version: number }>(kind: Kind<S>): BodyView<
       });
     },
     show(t) {
-      if (ids.length) play.show(t);
+      if (!moving.size) return;
+      play.show(t);
+      // (One that has arrived, or was cut short by a jump, is drawn there once and then left alone.)
+      for (const i of moving) {
+        if (!play.settled(i)) arrived.delete(i);
+        else if (arrived.delete(i)) moving.delete(i);
+        else arrived.add(i);
+      }
     },
     at(i) {
       if (!moving.has(i) || !play.at(i, pos, q)) return null;
-      kind.settle?.(stand!, i, pos, q);
       return [pos.x, pos.y, pos.z, q[0], q[1], q[2], q[3]];
     },
   };
 }
-
-const UP: Vec3 = { x: 0, y: 1, z: 0 };
 
 export function createVehicleView(way: ClearWay): BodyView<VehicleYard> {
   const dims = (y: VehicleYard, i: number): [number, number, number] => {
@@ -107,11 +110,10 @@ export function createVehicleView(way: ClearWay): BodyView<VehicleYard> {
     read: (y, i) => y.states[i]!,
     way: (y) => ({
       clear: (i, P, a, b) => way.clear(dims(y(), i), P, a, b),
+      stirred: way.stirred,
       beside: (i, P, o, t) => way.beside(Math.hypot(...dims(y(), i)) / 2, P, o, t),
+      offGround: (i, P, a, b, out, o) => boxOffGround(dims(y(), i), P, a, b, out, o),
     }),
-    settle(y, i, pos, q) {
-      pos.y = Math.max(pos.y, halfExtentAlong({ q, def: { dims: dims(y, i) } } as unknown as Piece, UP) - DISPLAY.still / 2);
-    },
   });
 }
 
@@ -135,6 +137,7 @@ function stemWay(way: ClearWay, length: (i: number) => number): Way<number> {
         return way.clear([0, 0, 0], P, 0, 7);
       });
     },
+    stirred: way.stirred,
     beside: (i, S, o, t) => way.beside(length(i), S, o, t),
   };
 }

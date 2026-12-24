@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { ALOFT, BLOCK_BODY_KINDS, COMPONENT_KINDS, SETTLED_COPIES_MAX, TREE_BODY_KINDS } from "../config/debris";
 import type { Piece } from "../core/debris/piece";
 import type { DrawnPiece } from "./pieceView";
-import { markSlots } from "./uploads";
+import { ChangedSlots, markSlots } from "./uploads";
 
 export interface DebrisInstance {
   position: [number, number, number];
@@ -173,6 +173,12 @@ export function createDebrisLayer(capacity: number, skip?: (p: DrawnPiece) => bo
   mesh.setColorAt(0, color.setHex(0xffffff));
   /** The color each slot was given last (REND-38: colors are sent only when one changed). */
   const colors = new Int32Array(capacity).fill(-1);
+  /** What each slot was written for (REND-40: a piece that hasn't moved since isn't written again). */
+  const moves = new Float64Array(capacity).fill(-1);
+  const lying = new Uint8Array(capacity);
+  const defs: (Piece["def"] | undefined)[] = [];
+  let size = 0;
+  const changed = new ChangedSlots();
 
   return {
     mesh,
@@ -184,6 +190,14 @@ export function createDebrisLayer(capacity: number, skip?: (p: DrawnPiece) => bo
         // (Not those other layers draw, as above.)
         if (TREE_BODY_KINDS.has(p.kind) || BLOCK_BODY_KINDS.has(p.kind)) continue;
         if (skip?.(p)) continue;
+        if (p.moves !== undefined && size === enlarge && moves[n] === p.moves && lying[n] === +p.resting && defs[n] === p.def && colors[n] === p.color) {
+          n++;
+          continue;
+        }
+        moves[n] = p.moves ?? -1;
+        lying[n] = +p.resting;
+        defs[n] = p.def;
+        changed.add(n);
         const d = debrisInstance(p, enlarge);
         pos.set(...d.position);
         q.set(...d.quaternion);
@@ -196,7 +210,8 @@ export function createDebrisLayer(capacity: number, skip?: (p: DrawnPiece) => bo
         recolored = n;
       }
       mesh.count = n;
-      markSlots(mesh.instanceMatrix, 0, n);
+      size = enlarge;
+      changed.mark(mesh.instanceMatrix);
       markSlots(mesh.instanceColor!, 0, recolored);
     },
   };

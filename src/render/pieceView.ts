@@ -1,18 +1,30 @@
 /** Flying pieces as drawn (Spec 06 v1.45, REND-40): the sim's own, each at its place for the drawn moment. */
 import type { Piece } from "../core/debris/piece";
 import type { Vec3 } from "../core/math/vec";
-import { DISPLAY } from "../config/render";
-import { halfExtentAlong } from "../core/impact/contact";
+import { boxOffGround } from "./clearWay";
 import type { ClearWay } from "./clearWay";
 import { Playback } from "./playback";
 
 /** What the debris and building layers read of a piece. */
-export type DrawnPiece = Pick<Piece, "id" | "kind" | "def" | "pos" | "q" | "resting" | "hidden" | "color" | "sourceId" | "represents" | "light">;
+export type DrawnPiece = Pick<Piece, "id" | "kind" | "def" | "pos" | "q" | "resting" | "hidden" | "color" | "sourceId" | "represents" | "light"> & {
+  /** Another number, never used before, whenever it is drawn somewhere else (undefined: not known). */
+  readonly moves?: number;
+};
 
+let steps = 0;
 class Shown implements DrawnPiece {
   readonly pos: Vec3 = { x: 0, y: 0, z: 0 };
   readonly q: Piece["q"] = [0, 0, 0, 1];
+  moves = 0;
+  private drawnAt = -1;
   constructor(readonly piece: Piece) {}
+  /** Is it drawn elsewhere than at the last draw? (`moved`: Playback's.) */
+  stale(moved: number): boolean {
+    if (moved === this.drawnAt) return false;
+    this.drawnAt = moved;
+    this.moves = ++steps;
+    return true;
+  }
   get id() { return this.piece.id; }
   get kind() { return this.piece.kind; }
   get def() { return this.piece.def; }
@@ -24,9 +36,6 @@ class Shown implements DrawnPiece {
   get light() { return this.piece.light; }
 }
 
-const UP: Vec3 = { x: 0, y: 1, z: 0 };
-/** Nothing drawn here reaches farther than this from its middle (m). */
-const REACH_MOST = 20;
 const reachOf = (p: Piece) => Math.sqrt(p.def.dims[0] ** 2 + p.def.dims[1] ** 2 + p.def.dims[2] ** 2) / 2;
 const read = (p: Piece, P: Float64Array, o: number) => {
   P[o] = p.pos.x;
@@ -45,7 +54,9 @@ export interface PieceView {
 export function createPieceView(way: ClearWay): PieceView {
   const play = new Playback<Piece>({
     clear: (p, P, a, b) => way.clear(p.def.dims, P, a, b),
+    stirred: way.stirred,
     beside: (p, P, o, t) => way.beside(reachOf(p), P, o, t),
+    offGround: (p, P, a, b, out, o) => boxOffGround(p.def.dims, P, a, b, out, o),
   });
   let views = new Map<Piece, Shown>();
   const list: Shown[] = [];
@@ -64,10 +75,8 @@ export function createPieceView(way: ClearWay): PieceView {
     show(t) {
       play.show(t);
       for (const s of list) {
+        if (!s.stale(play.moved(s.piece))) continue;
         play.at(s.piece, s.pos, s.q);
-        // Turning over between two states it lay in, or came down between, no corner goes into the ground.
-        if (s.pos.y > REACH_MOST || s.pos.y > reachOf(s.piece)) continue;
-        s.pos.y = Math.max(s.pos.y, halfExtentAlong(s as unknown as Piece, UP) - DISPLAY.still / 2);
       }
       return list;
     },

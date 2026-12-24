@@ -33,11 +33,29 @@ interface Site {
   slid: number;
 }
 
+const UP: Vec3 = { x: 0, y: 1, z: 0 };
+const corner = { q: [0, 0, 0, 1], def: { dims: [0, 0, 0] } } as unknown as Piece;
+/** `Way.offGround` for a box with its middle at the pose. */
+export function boxOffGround(dims: readonly [number, number, number], P: Float64Array, a: number, b: number, out: Float64Array, o: number): void {
+  const reach = Math.sqrt(dims[0] ** 2 + dims[1] ** 2 + dims[2] ** 2) / 2;
+  if (out[o + 1]! > reach) return;
+  for (let i = 0; i < 3; i++) (corner.def.dims as unknown as number[])[i] = dims[i]!;
+  const low = (S: Float64Array, at: number) => {
+    for (let i = 0; i < 4; i++) corner.q[i] = S[at + 3 + i]!;
+    return S[at + 1]! - halfExtentAlong(corner, UP);
+  };
+  const now = low(out, o);
+  if (now >= 0) return;
+  out[o + 1]! += Math.max(0, Math.min(0, low(P, a), low(P, b)) - now);
+}
+
 export interface ClearWay {
   /** The buildings of the newest state, at sim time `t`: call it before the bodies' states are taken. */
   note(houses: readonly Building[], blocks: readonly BlockBuilding[], t: number): void;
   /** May a box (length, width, thickness) be drawn anywhere on its way from the pose at `a` to that at `b`? */
   clear(dims: readonly [number, number, number], P: Float64Array, a: number, b: number): boolean;
+  /** Has any building slid after sim time `t`? */
+  stirred(t: number): boolean;
   /** Does a body reaching `reach` m from the pose at `o` come near a building that slid after sim time `t`? */
   beside(reach: number, P: Float64Array, o: number, t: number): boolean;
 }
@@ -147,6 +165,7 @@ export function createClearWay(): ClearWay {
       }
       return true;
     },
+    stirred: (t) => sliding.some((s) => s.slidAt > t),
     beside(r, poses, o, t) {
       for (const s of sliding) {
         if (s.slidAt <= t || poses[o + 1]! - r > s.top) continue;

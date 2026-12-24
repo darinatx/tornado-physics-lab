@@ -398,7 +398,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   between poles that hold it, or from one down to the ground, or lies there.
 - **REND-38** *(v1.43)*: Only what changed goes to the graphics card. When a house, typed building, tree, pole, vehicle or
   detailed house's part changes, the layer sends that thing's own slots (and what lies between two changed ones close together,
-  at most 64 slots), not its whole buffers; when nothing changed it sends nothing; flying debris and leaves send the slots in use.
+  at most 64 slots), not its whole buffers; when nothing changed it sends nothing; flying debris sends the pieces drawn elsewhere than before, leaves the slots in use.
   What is on the card is at every draw what drawing everything afresh would put there, also: when several changes come before
   one draw, after a reset or with another town, with damage colors switched, for a house taken over or handed back by the detail zone,
   when a layer outgrows its buffers, and after a lost graphics context (then everything is sent once).
@@ -409,12 +409,12 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   next, turning the shorter way. With states 11–165 ms apart each draw moves a piece in flight by 0.6–1.4 of its speed.
   - *Never where the sim couldn't have it.* Where that straight way would take the body, at its size, through a standing wall, roof or
     floor or into a slab (corners cut, ridges crossed), or is longer than anything flies (150 m/s), it is drawn at the nearer of the two
-    states instead. No corner is drawn in the ground. Over a tornado's pass no piece crosses a wall, roof or slab because of how it is drawn.
+    states instead. No corner is drawn deeper in the ground than the sim has it at either. Over a tornado's pass no piece crosses a wall, roof or slab because of how it is drawn.
   - *Beside a building that slid* since the drawn moment it is drawn at its newest state, as the building is.
   - *A new piece* is drawn at once where it appeared; it goes on at half speed until the drawn moment has caught up with it (0.2 s or so),
     and never back. One that settled, broke, or was taken over by the detail zone is gone at once.
   - *After a reset, in another town, or after a jump of more than 1 s* the new state is drawn at once. One that has stopped is drawn
-    where the sim has it, and costs nothing from a second later.
+    where the sim has it, and is neither placed nor sent again until it moves on.
   - Heavy pieces aloft (REND-21) go on from where they were drawn to their new places over the pool's step, as the puffs of REND-32 do; the puffs,
     leaves, and trees and poles that fall by their own clock follow the drawn moment too.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
@@ -644,8 +644,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    (it shows pieces inside walls the sim is about to stop them at), and asking the sim for more states (each costs the worker and the page the
    time this is to save). Parts in the detail zone stay with the states: they touch each other everywhere, and their houses' walls are such
    parts themselves.
-   Cost, for 3,000 pieces, half of them flying: 0.8 ms per new state (the check; pieces far from every building skip it) and 0.13 ms a draw for the places, and
-   the writing of the pieces' slots, 0.2 ms, at every draw instead of every state. For vehicles, trees and poles only what moved in the last second.
+   Cost, for 3,000 pieces, half of them flying: 0.65 ms per new state (the check; pieces far from every building skip it) and at every draw 0.07 ms for the places and
+   0.14 ms for writing the slots of those that moved. One that lies still costs nothing at a draw; a first version that placed and wrote every
+   piece at every draw took twice that, and in the frame test about 1 ms of the main thread's time a frame. For vehicles, trees and poles only what is on its way.
 
 ## Changelog
 

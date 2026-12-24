@@ -10,7 +10,7 @@ import type { Vec3 } from "../../src/core/math/vec";
 import { createPoleView, createTreeView, createVehicleView } from "../../src/render/bodyView";
 import type { BodyView } from "../../src/render/bodyView";
 import { createClearWay } from "../../src/render/clearWay";
-import { createAloftLayer } from "../../src/render/debris";
+import { createAloftLayer, createDebrisLayer } from "../../src/render/debris";
 import { createDisplaySmoother } from "../../src/render/displaySmoother";
 import { createPieceView } from "../../src/render/pieceView";
 import { createPoleLayer } from "../../src/render/poles";
@@ -233,7 +233,7 @@ describe("Spec 06 v1.45 — bodies drawn between the sim's states", () => {
     // With the rule and without it: what it is there for must happen in this run.
     const looks = [true, false].map((careful) => ({
       careful,
-      pieces: createPieceView(careful ? way : { ...way, clear: () => true, beside: () => false }),
+      pieces: createPieceView(careful ? way : { ...way, clear: () => true, stirred: () => false }),
       drawn: new PassThroughMonitor(buildings),
       last: new Map<number, Vec3>(),
       between: 0,
@@ -358,8 +358,8 @@ describe("Spec 06 v1.45 — bodies drawn between the sim's states", () => {
       }
       for (let i = at.length - 40; i < at.length; i++) expect(at[i]! - at[i - 1]!).toBeCloseTo(0.1, 6);
       fresh(0.06);
-      // It has stopped: drawn where the sim has it, and after a second no longer at all until it moves again.
-      for (let k = 0; k < 24; k++) step(null), draw(0.1);
+      // It has stopped: drawn where the sim has it, and from then on no more until it moves again.
+      for (let k = 0; k < 5; k++) step(null), draw(0.1);
       expect(view.moving.size).toBe(0);
       fresh(0.1, false);
       // On again, and in the middle of it a long jump ahead without another change.
@@ -369,6 +369,7 @@ describe("Spec 06 v1.45 — bodies drawn between the sim's states", () => {
       draw(0);
       fresh(0, false);
       step(null);
+      draw(0);
       expect(view.moving.size).toBe(0);
       // Moving, and then another run's.
       for (let k = 19; k <= 22; k++) step(k), draw(0.1);
@@ -459,7 +460,7 @@ describe("Spec 06 v1.45 — bodies drawn between the sim's states", () => {
       stand.moveBody(0, { x, y: 1, z }, [0, 0, 0, 1]);
       way.note([house], [], t);
       trees.state(stand, t);
-      return [t - 0.07, t - 0.03].map((k) => (trees.show(k), trees.at(0)![2]));
+      return [t - 0.07, t - 0.03].map((k) => (trees.show(k), (trees.at(0) ?? stand.states[0]!.body!)[2]));
     };
     // Its foot at the pose, its stem along x: behind the house; then to the front of it, its foot clear of the end wall but its stem not.
     lie(-9, 9, 1.4);
@@ -467,6 +468,54 @@ describe("Spec 06 v1.45 — bodies drawn between the sim's states", () => {
     expect(a!).toBeCloseTo(8.7, 6);
     expect(b!).toBeCloseTo(8.3, 6);
     expect(lie(-9, -8, 1.6)).toEqual([expect.closeTo(8, 6), expect.closeTo(-8, 6)]);
+  });
+
+  test("REND-40, REND-38: a piece that lies still is neither placed nor sent again; it is when it moves on, is enlarged, another takes its slot, or a new run has one of the same number", () => {
+    const way = createClearWay();
+    const pieces = createPieceView(way);
+    const layer = createDebrisLayer(64);
+    const card = new Card();
+    const group = new THREE.Group().add(layer.mesh);
+    const list = Array.from({ length: 40 }, (_, i) => piece([3 * i, 5, 0]));
+    let [t, size] = [1, 1];
+    /** A new state and a draw 0.1 s behind it: the bytes sent; and what is drawn is what a new layer would show. */
+    const draw = (now: Piece[], dt = 0.05) => {
+      t += dt;
+      way.note([], [], t);
+      pieces.state(now, t);
+      const shown = pieces.show(t - 0.1);
+      layer.sync(shown, size);
+      const { bytes } = card.draw(group);
+      expect(card.stale(group)).toBe(0);
+      const fresh = createDebrisLayer(64);
+      fresh.sync(shown.map((p) => ({ ...p, id: p.id, kind: p.kind, def: p.def, pos: p.pos, q: p.q, resting: p.resting, color: p.color, moves: undefined }) as never), size);
+      expect(layer.mesh.count).toBe(fresh.mesh.count);
+      expect(layer.mesh.instanceMatrix.array.slice(0, 16 * fresh.mesh.count)).toEqual(fresh.mesh.instanceMatrix.array.slice(0, 16 * fresh.mesh.count));
+      return bytes;
+    };
+    draw(list);
+    for (let k = 0; k < 3; k++) draw(list);
+    expect(draw(list)).toBe(0);
+    // One moves on: drawn on its way for as long as the drawn moment is behind.
+    put(list[20]!, 63, 5, 0);
+    const sent = [draw(list), draw(list), draw(list), draw(list), draw(list)];
+    expect(Math.max(...sent)).toBeGreaterThan(0);
+    expect(Math.max(...sent)).toBeLessThan(40 * 64);
+    expect(sent[4]).toBe(0);
+    expect(pieces.show(t)[20]!.pos.x).toBe(63);
+    size = 3;
+    expect(draw(list)).toBeGreaterThanOrEqual(40 * 64);
+    list[5]!.resting = true;
+    expect(draw(list)).toBeGreaterThan(0);
+    // Another in its slot, and all after it one slot on.
+    list.splice(5, 1);
+    expect(draw(list)).toBeGreaterThan(30 * 64);
+    expect(draw(list)).toBe(0);
+    // Another run: the same numbers elsewhere.
+    t = 0;
+    const again = list.map((p, i) => piece([3 * i, 50, 7], undefined, { id: p.id }));
+    draw(again, 0);
+    expect(pieces.show(0)[3]!.pos).toEqual({ x: 9, y: 50, z: 7 });
   });
 
   test("REND-40: heavy pieces aloft go on from where they were drawn to their new places over the pool's step; a new one is drawn at its place, and a restart begins anew", () => {
