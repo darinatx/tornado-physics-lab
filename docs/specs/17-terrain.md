@@ -399,7 +399,7 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 ## Changelog
 
 - v1.9 (2026-12-24, Phase 14 slice C, BL-018): an update works out only what a change can reach (decision 10, TERR-32), from the log of changes
-  (Spec 08 v1.25). In a mixed-town EF4 pass it takes about 10 ms, 60 before: reading the ground's scars was most of it, not the rebuild. The same
+  (Spec 08 v1.25). It takes about 10 ms once the code is warm, 60 before: reading the ground's scars was most of it, not the rebuild. The same
   field to the last bit. Approved.
 - v1.8 (2026-12-22, Phase 13 slice C): no displacement height downtown, decided on measurements (decision 9). Typed
   buildings longer than a cell are shared out over the cells they cover (Spec 22 v1.11). Approved.

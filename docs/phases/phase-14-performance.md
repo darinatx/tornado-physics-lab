@@ -3,7 +3,7 @@
 Status: In progress. Started 2026-12-24 on branch `phase-14-performance`, from `main` at `phase-13-done`. Scope agreed with
 the user 2026-12-23; this plan replaces the draft of that day (what changed is below). Slice A is done (its notes are below), and the user settled
 the targets and BLDG-15 the same day. Slices B1, B2 and B3 are built, and
-B2's target is met (notes at the end).
+B2's target is met. Slice C is built: the same runs to the last bit, the sim's worker 15% faster, the size target not met (notes at the end).
 
 ## Goal
 
@@ -274,8 +274,8 @@ Taken in by the user on 2026-12-23.
 | BL-027, BL-061 | A, D | old or busy-machine figures, measured again first. BL-061 passed twice alone in Phase 13's validation (13.7 and 13.8 of 16 ms), so it may simply close |
 | BL-089, BL-099 | A, C, D | the mixed town's extra cost, and the heavy engine at its limit |
 | BL-034, BL-039 | B | graphics time against a possible lag in the storm's light or stutter in the funnel: the user judges |
-| BL-014, BL-015 | C | both partly done in Phase 13; what is left is small |
-| BL-018 | C | the rebuild, and the copying, which the item doesn't mention |
+| BL-014, BL-015 | C | both partly done in Phase 13; what is left is small. *Closed 2026-12-24* |
+| BL-018 | C | the rebuild, and the copying, which the item doesn't mention. *Closed 2026-12-24* |
 | BL-051 | D | the heavy engine's contacts: the largest single cost |
 | BL-019 | D | a smaller speedup that may change the last digit |
 | BL-002, BL-052 | D | the detail zone; BL-002's own test passes on a quiet M5 (9.8 of 16 ms), but that is real time on the M5, not on a laptop |
@@ -334,7 +334,7 @@ But much of it is built already, and its estimate of 2 to 4 times faster assumes
 
 - [x] Slice A: BENCH-10 to BENCH-13 pass; figures recorded; targets and BLDG-15 settled by the user (2026-12-24)
 - [ ] Slice B: the picture and movement targets; every change of look approved by the user
-- [ ] Slice C: the size target (SIM-19); all three scenes' fingerprints unchanged by the slice
+- [ ] Slice C: the size target (SIM-19): not met, waits for D4. All three scenes' fingerprints unchanged by the slice: done 2026-12-24
 - [ ] Slice D: results compared over several seeds inside the limits set beforehand; every thread within its budget in all three scenes, or the user's decision on what isn't
 - [ ] Every shortcut's wake-up tests pass
 - [ ] No new pass-through, and no criterion that passed at `phase-13-done` fails
@@ -491,3 +491,68 @@ resized window. A level picked in the menu stays. The levels themselves are unch
 
 Sources: Notebookcheck, [Apple M5 GPU](https://www.notebookcheck.net/Apple-M5-GPU-Benchmarks-and-Specs.1139076.0.html) and
 [Radeon 890M analysis](https://www.notebookcheck.net/AMD-Zen-5-Strix-Point-iGPU-analysis-Radeon-890M-versus-Intel-Arc-Graphics-Apple-M3-and-Qualcomm-Adreno-X1-85.868475.0.html), read 2026-12-24.
+
+## Slice C: less work, same results (2026-12-24)
+
+Specs: 08 v1.25 (what a frame carries, the change log, SIM-19, SIM-20, SIM-11 extended), 17 v1.9 (TERR-32), 01 v3.8, 03 v2.17, 18 v1.14 (BENCH-14).
+
+**The same run to the last bit:** all three scenes against `9f99440` (`npm run same`, new in this slice: two versions side by side, everything the sim holds and all that the mirror shows,
+about a minute): `mixed-ef4` 12 s, `ef4-town` 16 s, `detail-core` 18 s.
+
+**The figures** (`bench:ab -- 9f99440 --scene mixed-ef4`, two runs each, in turns):
+
+| ms a step | Before | After | Budget |
+|---|---|---|---|
+| **Sim worker, all it does in the app** | 6.87 | **5.82** (−15%) | 4 |
+| – the frame for the main thread and the recorder | 1.97 | 1.16 (−41%) | |
+| – loose debris | 2.23 | 2.11 | |
+| – damage (houses, typed buildings, trees, poles) | 1.96 | 2.03 | |
+| – the rest (tracks, roughness, snapshot, hand-over) | 0.71 | 0.52 | |
+| **Heavy-debris engine** | 5.11 | 5.14 | 4 |
+
+Both threads are still over. All this slice had for the heavy engine was its repeated reads (below), which weren't worth a change. The detail zone wasn't timed: nothing of it was changed but the wind formula and what it is sent.
+
+**What was built,** in order of what it saves:
+
+- **A frame for the main thread carries only what changed** (SIM-11). It used to go through every part of every building to see. A log of changes says which buildings to look at, and every part has its own number.
+  A closest approach is worked out when someone asks, from the storm's path.
+- **The roughness field is updated only where a change can reach** (TERR-32, BL-018), once in 2 s of an EF4 pass: 60 → 10 ms once the code is warm, 55 → 30 for a run's first few. More than half of it was the ground's scars, read again whenever wind touched a tile; now only when
+  a cell's state changes.
+- **The wind over the field** takes one power instead of two: 12–14% less time a call, on every thread.
+- **Not twice:** the town was built twice at startup (0.3–0.5 s) and the snapshot twice a step. The engines' hand-over reads the same log of changes (SIM-20); houses near a point are found by number, not by a text key.
+
+**A town of 4 times the area** (SIM-19; four mixed towns side by side, the default tornado through one of them, ms a step):
+
+| | One town | Four | |
+|---|---|---|---|
+| Step, all on one thread | 11.55 | 14.68 | **+27%**, target 10% |
+| – damage | 2.40 | 5.12 | twice |
+| – loose debris | 1.51 | 1.61 | |
+| – heavy engine | 7.15 | 7.30 | |
+| Frame, packed, copied and received | 1.29 | 1.75 | **+36%**, target 10% |
+
+Neither is met. (These run through the test runner, slower than the benchmark: only the ratios count.) Loose debris and the heavy engine follow the storm. The damage checks don't: every building is worked out at every damage step, wherever the storm is. The rule meant to skip far ones waits for 1 Pa of
+pressure drop, and this tornado still has that 8 km out (the EF4 wedge 16 km). Skipping them changes last digits (the highest wind each has seen, the pressure leaking in), so it is D4's first item.
+The user's rule for it is written there: a building waits until wind and pressure together could break its weakest part.
+**The frame's part isn't explained.** It carries only what changed, and left without the peak winds, the one thing in it that grows with the town, it costs no less. Runs differ by 0.5 ms a frame. Cold memory after a walk over
+15,000 buildings is a guess; D4 takes that walk away, so measure it again then.
+
+**Tried or measured, and not built:**
+
+| What | Why not |
+|---|---|
+| Looking up only the buildings near the storm | no rule that changes nothing exists (above) |
+| Looking up only the recorder's sites near the storm | its walks cost 0.01 ms a step |
+| A typed building's openings worked out only when something may fail | 0.02 ms a step |
+| Sending only the changed part of the roughness field | the whole field copies in 0.9 ms, once in 2 s, and 35–47% of it changes each time |
+| Reading each body once in the heavy engine (BL-014) | all such reads are 2.2% of the pass, those made twice under 1% |
+| Sharing the scans between the two load solves of a detailed house | the whole load check is 4.9% of that scene, sharing would save under 1%. The records of D3 are the way |
+| Fast-forward's hand-over (lead 8) | slice A found both workers full at 4×, and both are still over their budget. Not measured again |
+
+- **The first four-town test was wrong, not the sim:** the copies' typed buildings kept the places their wind is sampled at, so all four towns were damaged alike and the heavy engine tripled. The test now fails if
+  anything in the other three is hurt.
+
+**In the app** (`tornado-sim-alt`, the default EF4): over the mixed town, restarted, over the houses-only town, and over the mixed town again. Damage, debris and the inspector as before, a restart leaves nothing of the last storm, no console
+errors. Asked for 4×, it ran at 1.7–2.1× with the core in the mixed town.
+
+**For slice D:** the damage checks (D4) are what the size target waits for, and with loose debris what the sim's worker still has to lose 1.8 ms from. The heavy engine has 1.1 ms to lose.

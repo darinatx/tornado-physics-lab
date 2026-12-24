@@ -220,8 +220,8 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 - **SIM-19** *(v1.25, validation)*: A town of 4 times the area costs at most 10% more per step and per frame for the same tornado. Measured with the default tornado
   through the middle of the mixed town, by itself and with three more of it beside it (`tests/harness/four-towns.ts`), in turns on a quiet machine; nothing in the
-  other three may be hurt. The cost of drawing a larger town isn't in it. *Not met yet:* loose debris, the heavy engine and the frame cost the same in both, but every
-  building is worked out at every damage step (decision 5); the figures are in Phase 14's notes, the rest is its slice D.
+  other three may be hurt. The cost of drawing a larger town isn't in it. *Not met yet:* loose debris and the heavy engine cost the same in both, but every building
+  is worked out at every damage step (decision 5), and a frame takes a third longer; the figures are in Phase 14's notes, the rest is its slice D.
 - **SIM-20** *(v1.25)*: At every step of a pass through each town, the heavy and detail engines are sent exactly the buildings that a full walk of
   the town finds changed since they were last sent.
 

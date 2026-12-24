@@ -356,6 +356,7 @@ describe("Spec 22 — two-story homes", () => {
     expect(mirror.world.buildings[k]).toEqual(b);
     for (let i = 0; i < 40 && !b.floor!.failed; i++) updateBuilding(b, wind(100 + 5 * i), 0, 1, i);
     expect(b.floor!.failed).toBeTruthy();
+    sim.world.touch(b); // (as the sim's own damage step does)
     mirror.receive(structuredClone(host.frame()));
     expect(mirror.world.buildings[k]!.floor!.failed).toBeTruthy();
     expect(mirror.world.buildings[k]!.dod).toBe(b.dod);
