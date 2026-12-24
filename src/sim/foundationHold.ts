@@ -1,11 +1,12 @@
 /**
- * No loose body of the detail physics ends a step sunk into a slab (Spec 10 v0.26, IMP-31). Rapier takes a contact's points where they
+ * No loose body of the detail physics ends a step sunk into a slab (Spec 10 v0.26, IMP-31), nor a heavy one into a standing wall, roof or
+ * floor of the town's buildings (v0.28, IMP-33). Rapier takes a contact's points where they
  * are as the step begins, so a piece that turns while it lands swings another corner in, up to 0.4 m, and its soft contacts
- * let it out again only over the next steps. After each step, a solid more than `REST` in is set back to the slab's
- * surface, and what is left of that point's speed into the slab is taken out there.
+ * let it out again only over the next steps. After each step, a solid more than `REST` in is set back to the
+ * surface, and what is left of that point's speed into it is taken out there.
  *
  * Kept cheap: a body's solids are kept in its own frame, so most bodies cost one pose read and a height; only a solid
- * that overlaps a slab's five faces is put to Rapier's exact query.
+ * that overlaps a slab's five faces is put to Rapier's exact query. At the buildings, only a body near one that has moved since the last look.
  */
 import RAPIER from "./rapier";
 import { SLAB_TOP } from "../config/structure";
@@ -17,6 +18,11 @@ const REST = 0.01;
 /** Tries per body and step: one push can leave another of its solids in (a corner, a second slab). */
 const TRIES = 4;
 
+/** A body is looked at again near a building once a point of it may have moved this far (m). */
+const MOVED = 0.01;
+/** How far off (m) a solid's side of a wall is still told by its last pose. */
+const SIDE = 3;
+
 /** One of a body's solids in the body's frame: its box's center, half axes and turn. */
 interface Solid {
   col: RAPIER.Collider;
@@ -26,11 +32,30 @@ interface Solid {
   o: Vec3;
   q: RAPIER.Rotation;
   r: number;
+  /** A prism's corners. */
+  pts: Vec3[] | null;
 }
 interface Solids {
   list: Solid[];
   c: Vec3;
   r: number;
+  /** Its box in its own frame: center and shape. */
+  mid: Vec3;
+  box: RAPIER.Cuboid;
+  /** Its farthest point from its origin (m). */
+  reach: number;
+  /** Its pose when it was last looked at, or away from every building. */
+  was: { t: Vec3; q: RAPIER.Rotation } | null;
+}
+/** A box or a hull in the world: its center and half axes, or its corners. */
+interface Shape {
+  c: Vec3;
+  a: Vec3[] | null;
+  pts: Vec3[] | null;
+}
+/** A standing part of a building. */
+interface Part extends Shape {
+  col: RAPIER.Collider;
 }
 /** A slab in plan: its center, half sizes, and turn. */
 interface Slab {
@@ -63,6 +88,9 @@ class Pose {
     this.y = { x: 2 * (x * y + w * z), y: 1 - 2 * (x * x + z * z), z: 2 * (y * z - w * x) };
     this.z = { x: 2 * (x * z - w * y), y: 2 * (y * z + w * x), z: 1 - 2 * (x * x + y * y) };
   }
+  turn(p: Vec3): Vec3 {
+    return { x: dot(this.x, p), y: dot(this.y, p), z: dot(this.z, p) };
+  }
   at(p: Vec3): Vec3 {
     return { x: this.t.x + dot(this.x, p), y: this.t.y + dot(this.y, p), z: this.t.z + dot(this.z, p) };
   }
@@ -75,6 +103,16 @@ function lowest(s: Solid, pose: Pose): number {
   return y - Math.abs(dot(pose.y, s.a[0])) - Math.abs(dot(pose.y, s.a[1])) - Math.abs(dot(pose.y, s.a[2]));
 }
 
+/** How far a box or a hull reaches along `n`. */
+function along(n: Vec3, { c, a, pts }: Shape): number {
+  if (a) return dot(n, c) + Math.abs(dot(n, a[0]!)) + Math.abs(dot(n, a[1]!)) + Math.abs(dot(n, a[2]!));
+  let most = -Infinity;
+  for (const q of pts!) most = Math.max(most, dot(n, q));
+  return most;
+}
+/** How far `b` would have to go along `n` to be clear of `a` that way (m). */
+const into = (n: Vec3, a: Shape, b: Shape): number => along(n, a) + along({ x: -n.x, y: -n.y, z: -n.z }, b);
+
 function times(a: RAPIER.Rotation, b: RAPIER.Rotation): RAPIER.Rotation {
   return {
     x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
@@ -82,6 +120,39 @@ function times(a: RAPIER.Rotation, b: RAPIER.Rotation): RAPIER.Rotation {
     z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
     w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
   };
+}
+
+/** One of a body's solids with the body at this pose. */
+const placed = (s: Solid, pose: Pose): Shape => ({ c: pose.at(s.c), a: s.pts ? null : s.a.map((v) => pose.turn(v)), pts: s.pts && s.pts.map((v) => pose.at(v)) });
+
+/** The point of a box or a hull farthest along `n`; of a flat side or an edge square to it, its middle. */
+function tip(n: Vec3, s: Shape): Vec3 {
+  const { c, a, pts } = s;
+  const out = { x: 0, y: 0, z: 0 };
+  if (a) {
+    Object.assign(out, c);
+    for (const v of a) {
+      const d = dot(n, v);
+      const s = Math.abs(d) < 0.002 ? 0 : Math.sign(d);
+      (out.x += s * v.x), (out.y += s * v.y), (out.z += s * v.z);
+    }
+    return out;
+  }
+  const most = along(n, s) - 0.002;
+  const top = pts!.filter((q) => dot(n, q) >= most);
+  for (const q of top) (out.x += q.x / top.length), (out.y += q.y / top.length), (out.z += q.z / top.length);
+  return out;
+}
+
+/** A fixed collider's box or hull, as it stands now. */
+function partOf(col: RAPIER.Collider): Part {
+  const pose = new Pose(col.translation(), col.rotation());
+  const h = (col.shape as RAPIER.Cuboid).halfExtents;
+  if (h) return { col, c: pose.t, a: [pose.turn({ x: h.x, y: 0, z: 0 }), pose.turn({ x: 0, y: h.y, z: 0 }), pose.turn({ x: 0, y: 0, z: h.z })], pts: null };
+  const v = (col.shape as RAPIER.ConvexPolyhedron).vertices;
+  const pts: Vec3[] = [];
+  for (let k = 0; k < v.length; k += 3) pts.push(pose.at({ x: v[k]!, y: v[k + 1]!, z: v[k + 2]! }));
+  return { col, c: pose.t, a: null, pts };
 }
 
 export class FoundationHold {
@@ -93,6 +164,13 @@ export class FoundationHold {
   constructor(
     private readonly world: RAPIER.World,
     private readonly on: { slabs(each: (col: RAPIER.Collider) => void): void; inside(slab: RAPIER.Collider, p: Vec3): boolean; skip(handle: number): boolean; moved(handle: number): void },
+    /** The buildings' standing parts (Spec 10 v0.28): is a building within `r` of here; each part a box touches; the bodies kept out of
+     *  them another way (the light ones). */
+    private readonly walls: {
+      near(p: Vec3, r: number): boolean;
+      parts(pos: Vec3, q: RAPIER.Rotation, box: RAPIER.Cuboid, each: (col: RAPIER.Collider) => void): void;
+      skip(handle: number): boolean;
+    },
   ) {}
 
   /** A body was removed: its handle may be used again. */
@@ -124,12 +202,21 @@ export class FoundationHold {
   /** After the physics step. Returns how many bodies it set back. */
   step(): number {
     const low: { body: RAPIER.RigidBody; pose: Pose }[] = [];
+    const by: { body: RAPIER.RigidBody; s: Solids }[] = [];
     this.world.forEachActiveRigidBody((body) => {
       if (this.on.skip(body.handle)) return;
       const s = this.solidsOf(body);
       const t = body.translation();
       const q = body.rotation();
       const { x, y, z, w } = q;
+      if (!this.walls.skip(body.handle)) {
+        const p = s.was;
+        const gone = p ? Math.hypot(t.x - p.t.x, t.y - p.t.y, t.z - p.t.z) + 2 * s.reach * Math.hypot(x - p.q.x, y - p.q.y, z - p.q.z, w - p.q.w) : Infinity;
+        if (gone > MOVED) {
+          if (this.walls.near(t, s.reach)) by.push({ body, s });
+          else s.was = { t, q };
+        }
+      }
       const up = t.y + 2 * (x * y + w * z) * s.c.x + (1 - 2 * (x * x + z * z)) * s.c.y + 2 * (y * z - w * x) * s.c.z;
       if (up - s.r > SLAB_TOP - REST) return;
       // (Most of what is that low lies on a slab or on the ground: only one with a solid under a slab's top is looked at.)
@@ -140,10 +227,12 @@ export class FoundationHold {
           return;
         }
     });
-    if (!low.length) return 0;
-    const slabs = this.slabs();
     let n = 0;
-    for (const { body, pose } of low) if (this.hold(body, pose, slabs)) n++;
+    if (low.length) {
+      const slabs = this.slabs();
+      for (const { body, pose } of low) if (this.hold(body, pose, slabs)) n++;
+    }
+    for (const { body, s } of by) if (body.isDynamic() && this.holdOut(body, s)) n++;
     // (Colliders follow their body only at the next step: the checks after this one need them now.)
     if (n) this.world.propagateModifiedBodyPositionsToColliders();
     return n;
@@ -170,6 +259,78 @@ export class FoundationHold {
     }
     if (moved) this.on.moved(body.handle);
     return moved;
+  }
+
+  /**
+   * Set a body back out of the walls, roofs and floors it went into this step, toward the side each of its solids was on before it. One that
+   * can't be freed (squeezed between two of them, or a wall and a slab) goes back to where it was, and stops.
+   */
+  private holdOut(body: RAPIER.RigidBody, s: Solids): boolean {
+    let pose = new Pose(body.translation(), body.rotation());
+    const was = s.was && new Pose(s.was.t, s.was.q);
+    let most = this.deepest(s, pose, was);
+    if (!most) {
+      s.was = { t: pose.t, q: pose.q };
+      return false;
+    }
+    for (let k = 0; most && k < TRIES; k++) {
+      const { depth, n, at }: Sunk = most;
+      const t = { x: pose.t.x + n.x * depth, y: pose.t.y + n.y * depth, z: pose.t.z + n.z * depth };
+      body.setTranslation(t, true);
+      stopPoint(body, body.mass(), n, { x: at.x + n.x * depth, y: at.y + n.y * depth, z: at.z + n.z * depth });
+      pose = new Pose(t, pose.q);
+      most = this.deepest(s, pose, was);
+    }
+    if (was && (most || this.sinks(body))) {
+      body.setTranslation(was.t, true);
+      body.setRotation(was.q, true);
+      body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      pose = was;
+    }
+    s.was = { t: pose.t, q: pose.q };
+    this.on.moved(body.handle);
+    return true;
+  }
+
+  /** The solid of a body that is deepest in a standing part, by more than it may rest, and its way out. */
+  private deepest(s: Solids, pose: Pose, was: Pose | null): Sunk | null {
+    const parts: Part[] = [];
+    this.walls.parts(pose.at(s.mid), pose.q, s.box, (col) => parts.push(partOf(col)));
+    let most: Sunk | null = null;
+    if (!parts.length) return most;
+    for (const solid of s.list) {
+      const now = placed(solid, pose);
+      let then: Shape | null = null;
+      for (const part of parts) {
+        if (part.a && part.a.some((a) => Math.abs(dot(a, now.c) - dot(a, part.c)) > dot(a, a) + (solid.r - REST) * Math.sqrt(dot(a, a)))) continue;
+        const hit = part.col.contactShape(solid.col.shape, pose.at(solid.o), times(pose.q, solid.q), 0);
+        if (!hit || hit.distance > -REST) continue;
+        // Out is through the face it was wholly outside of before the step, the nearest of them now.
+        let n: Vec3 = hit.normal1;
+        let depth = Infinity;
+        if (was) {
+          then ??= placed(solid, was);
+          for (const a of part.a ?? []) {
+            const l = Math.sqrt(dot(a, a));
+            for (const d of [1 / l, -1 / l]) {
+              const face = { x: a.x * d, y: a.y * d, z: a.z * d };
+              const deep = into(face, part, now);
+              if (deep < depth && into(face, part, then) <= REST) (n = face), (depth = deep);
+            }
+          }
+          // Past an edge or a corner, or a hull (a gable's end): along the line between the two then.
+          if (depth === Infinity) {
+            const from = part.col.contactShape(solid.col.shape, was.at(solid.o), times(was.q, solid.q), SIDE);
+            if (from && from.distance > -REST) n = from.normal1;
+          }
+        }
+        if (depth === Infinity) depth = into(n, part, now);
+        if (depth <= REST || (most && most.depth >= depth)) continue;
+        most = { depth, n: { x: n.x, y: n.y, z: n.z }, at: tip({ x: -n.x, y: -n.y, z: -n.z }, now) };
+      }
+    }
+    return most;
   }
 
   /** How a solid is sunk into the slab it is deepest in, if by more than it may rest. */
@@ -216,22 +377,34 @@ export class FoundationHold {
       const q = col.rotationWrtParent()!;
       const pose = new Pose(o, q);
       let mid = { x: 0, y: 0, z: 0 };
+      let pts: Vec3[] | null = null;
       let h = (col.shape as RAPIER.Cuboid).halfExtents;
       if (!h) {
         const v = (col.shape as RAPIER.ConvexPolyhedron).vertices;
         const lo = [Infinity, Infinity, Infinity];
         const hi = [-Infinity, -Infinity, -Infinity];
         v.forEach((e, k) => ((lo[k % 3] = Math.min(lo[k % 3]!, e)), (hi[k % 3] = Math.max(hi[k % 3]!, e))));
+        pts = [];
+        for (let k = 0; k < v.length; k += 3) pts.push(pose.at({ x: v[k]!, y: v[k + 1]!, z: v[k + 2]! }));
         mid = { x: (lo[0]! + hi[0]!) / 2, y: (lo[1]! + hi[1]!) / 2, z: (lo[2]! + hi[2]!) / 2 };
         h = { x: hi[0]! - mid.x, y: hi[1]! - mid.y, z: hi[2]! - mid.z } as RAPIER.Vector3;
       }
       const axis = (k: "x" | "y" | "z"): Vec3 => ({ x: pose.x[k] * h[k], y: pose.y[k] * h[k], z: pose.z[k] * h[k] });
-      list.push({ col, c: pose.at(mid), a: [axis("x"), axis("y"), axis("z")], o: { x: o.x, y: o.y, z: o.z }, q: { x: q.x, y: q.y, z: q.z, w: q.w } as RAPIER.Rotation, r: Math.hypot(h.x, h.y, h.z) });
+      list.push({ col, c: pose.at(mid), a: [axis("x"), axis("y"), axis("z")], o: { x: o.x, y: o.y, z: o.z }, q: { x: q.x, y: q.y, z: q.z, w: q.w } as RAPIER.Rotation, r: Math.hypot(h.x, h.y, h.z), pts });
     }
     const c = { x: 0, y: 0, z: 0 };
     for (const s of list) (c.x += s.c.x / list.length), (c.y += s.c.y / list.length), (c.z += s.c.z / list.length);
     const r = list.reduce((m, s) => Math.max(m, Math.hypot(s.c.x - c.x, s.c.y - c.y, s.c.z - c.z) + s.r), 0);
-    const out = { list, c, r };
+    const lo = { x: Infinity, y: Infinity, z: Infinity };
+    const hi = { x: -Infinity, y: -Infinity, z: -Infinity };
+    for (const s of list)
+      for (const k of ["x", "y", "z"] as const) {
+        const half = Math.abs(s.a[0][k]) + Math.abs(s.a[1][k]) + Math.abs(s.a[2][k]);
+        lo[k] = Math.min(lo[k], s.c[k] - half);
+        hi[k] = Math.max(hi[k], s.c[k] + half);
+      }
+    const mid = { x: (lo.x + hi.x) / 2, y: (lo.y + hi.y) / 2, z: (lo.z + hi.z) / 2 };
+    const out: Solids = { list, c, r, mid, box: new RAPIER.Cuboid((hi.x - lo.x) / 2, (hi.y - lo.y) / 2, (hi.z - lo.z) / 2), reach: Math.hypot(c.x, c.y, c.z) + r, was: null };
     this.bodies.set(body.handle, out);
     return out;
   }

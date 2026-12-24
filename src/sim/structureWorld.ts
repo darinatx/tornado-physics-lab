@@ -430,6 +430,27 @@ export class StructureWorld {
     w.broadPhase.raw.intersectionsWithShape(w.narrowPhase.raw, w.bodies.raw, w.colliders.raw, rp, rr, this.rawOf(box), each, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground.handle, undefined, undefined as unknown as Function);
     rr.free();
   }
+  /** Is a building of the town (not one in detail) within `r` of this spot in plan? */
+  private nearBuilding({ x, y, z }: Vec3, r: number): boolean {
+    const hit = (px: number, pz: number) =>
+      (this.townNear?.(px, pz) ?? NO_HOUSES).some((b) => Math.hypot(x - b.x, z - b.z) < r + Math.hypot(b.width, b.depth) / 2 + 1) ||
+      (this.blocksNear?.(px, pz) ?? NO_BLOCKS).some((b) => nearBlock(b, x, y, z, r));
+    // (The town's grid lists a building at the spots within 3 m of it.)
+    return hit(x, z) || (r > 3 && (hit(x - r, z - r) || hit(x + r, z - r) || hit(x - r, z + r) || hit(x + r, z + r)));
+  }
+  /** The standing walls, roofs and floors of the town's buildings that a box touches. */
+  private partsAt(pos: Vec3, q: RAPIER.Rotation, box: RAPIER.Cuboid, each: (col: RAPIER.Collider) => void): void {
+    const rp = this.rawPos;
+    rp.x = pos.x;
+    rp.y = pos.y;
+    rp.z = pos.z;
+    const rr = RAPIER.RotationOps.intoRaw(q);
+    const rb = box.intoRaw();
+    const w = this.world;
+    w.broadPhase.raw.intersectionsWithShape(w.narrowPhase.raw, w.bodies.raw, w.colliders.raw, rp, rr, rb, (h: number) => (this.townPlaneOf.has(h) && each(w.getCollider(h)), true), RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, undefined, this.ground.handle, undefined, undefined as unknown as Function);
+    rb.free();
+    rr.free();
+  }
   private readonly rawPos = RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 });
   private readonly rawVel = RAPIER.VectorOps.intoRaw({ x: 0, y: 0, z: 0 });
   private readonly rawShapes = new Map<RAPIER.Cuboid, ReturnType<RAPIER.Cuboid["intoRaw"]>>();
@@ -492,10 +513,10 @@ export class StructureWorld {
    *  (Spec 10 v0.17). */
   private readonly lightClear = new Map<number, { t: Vec3; r: RAPIER.Rotation }>();
 
-  /** Every loose body, whatever its weight, out of every slab after each step (Spec 10 v0.26). */
+  /** After each step, every loose body out of every slab (Spec 10 v0.26), and the heavy ones out of the town's standing walls, roofs and floors (v0.28). */
   private readonly foundationHold: FoundationHold;
 
-  /** After the physics step: every loose body out of the slabs, then the light ones out of everything else fixed. */
+  /** After the physics step: every loose body out of the slabs, the heavy ones out of the town's buildings, then the light ones out of everything fixed. */
   private keepBodiesClear(): void {
     this.pushed.clear();
     this.jammed.clear();
@@ -657,8 +678,8 @@ export class StructureWorld {
     const c = o ? { x: o.house.building.x, y: at.y, z: o.house.building.z } : town && !town.flat ? { x: town.x, y: at.y, z: town.z } : col.translation();
     const away = { x: at.x - c.x, y: o || (town && !town.flat) ? 0 : at.y - c.y, z: at.z - c.z };
     const out = n.x * away.x + n.y * away.y + n.z * away.z < 0 ? { x: -n.x, y: -n.y, z: -n.z } : { x: n.x, y: n.y, z: n.z };
-    // Never down: that only leads into the ground.
-    if (out.y < 0) out.y = 0;
+    // Never down: that only leads into the ground. (From under a typed building's ceiling it is the way out: Spec 10 v0.27.)
+    if (out.y < 0 && !(town?.flat && hangs(col))) out.y = 0;
     const l = Math.hypot(out.x, out.y, out.z);
     return l > 1e-6 ? { x: out.x / l, y: out.y / l, z: out.z / l } : { x: 0, y: 1, z: 0 };
   }
@@ -724,18 +745,26 @@ export class StructureWorld {
     this.events = new RAPIER.EventQueue(true);
     // Thick ground so fast debris can't cross more than half of it in one step and pop out below.
     this.ground = this.world.createCollider(RAPIER.ColliderDesc.cuboid(GROUND_HALF, 20, GROUND_HALF).setTranslation(0, -20, 0).setFriction(0.8).setCollisionGroups(FIXED_GROUPS));
-    this.foundationHold = new FoundationHold(this.world, {
-      slabs: (each) => {
-        for (const h of this.houses) if (h.slabCollider) each(h.slabCollider);
-        for (const cols of this.townColliders.values()) each(cols[0]!);
+    this.foundationHold = new FoundationHold(
+      this.world,
+      {
+        slabs: (each) => {
+          for (const h of this.houses) if (h.slabCollider) each(h.slabCollider);
+          for (const cols of this.townColliders.values()) each(cols[0]!);
+        },
+        inside: (slab, p) => {
+          const b = this.houses.find((h) => h.slabCollider === slab)?.building ?? this.townHouseOf.get(slab.handle)?.b;
+          return !!b && insideEnvelope(b, p);
+        },
+        skip: (handle) => this.trees.has(handle),
+        moved: (handle) => this.lightBodies.has(handle) && this.pushed.add(handle),
       },
-      inside: (slab, p) => {
-        const b = this.houses.find((h) => h.slabCollider === slab)?.building ?? this.townHouseOf.get(slab.handle)?.b;
-        return !!b && insideEnvelope(b, p);
+      {
+        near: (p, r) => this.nearBuilding(p, r),
+        parts: (pos, q, box, each) => this.partsAt(pos, q, box, each),
+        skip: (handle) => this.lightBodies.has(handle),
       },
-      skip: (handle) => this.trees.has(handle),
-      moved: (handle) => this.lightBodies.has(handle) && this.pushed.add(handle),
-    });
+    );
   }
 
   /** Add a detailed house; `removed` members (already failed in the component model) are left out. */
@@ -2923,6 +2952,15 @@ function insideEnvelope(b: Building, p: Vec3): boolean {
  *  thickness on its inner side (a 2×4 frame's half depth plus drywall, or half a town house's
  *  0.15 m wall) with margin. */
 const INSIDE_CLEAR = 0.15;
+
+/** Is this fixed box clear of the ground all along its underside? */
+function hangs(col: RAPIER.Collider): boolean {
+  const h = col.halfExtents() as Vec3 | undefined; // (none for a hull: a gable's end, a spire)
+  if (!h) return false;
+  const r = col.rotation();
+  const half = Math.abs(2 * (r.x * r.y + r.w * r.z)) * h.x + Math.abs(1 - 2 * (r.x * r.x + r.z * r.z)) * h.y + Math.abs(2 * (r.y * r.z - r.w * r.x)) * h.z;
+  return col.translation().y - half > 0;
+}
 
 /** A slab collider: a box whose top is the slab top and which reaches below the ground. */
 function isSlabCollider(col: RAPIER.Collider): boolean {

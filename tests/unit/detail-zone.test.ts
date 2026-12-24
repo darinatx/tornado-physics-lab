@@ -1,16 +1,25 @@
 import { beforeAll, describe, expect, test } from "vitest";
+import type { BlockTypeId } from "../../src/config/blockTypes";
 import { DETAIL } from "../../src/config/structure";
 import type { ConstructionClass } from "../../src/config/buildings";
+import { FLOOR_PLANE, ROOF_PLANE } from "../../src/core/blocks/contact";
+import { createBlockBuilding } from "../../src/core/blocks/damage";
+import { randomBlockSpec } from "../../src/core/blocks/layout";
+import type { BlockBuilding } from "../../src/core/blocks/types";
 import type { Building } from "../../src/core/damage/types";
 import { buildFraming, floorPlan } from "../../src/core/structure/framing";
 import { solveLoadPath } from "../../src/core/structure/loadpath";
 import { removedOnEntry, roofSectionOf, surveyDetail } from "../../src/core/structure/survey";
+import type { Vec3 } from "../../src/core/math/vec";
 import type { TornadoState } from "../../src/core/wind/types";
 import { mphToMs } from "../../src/core/wind/efScale";
 import { ZoneSelector } from "../../src/sim/detailZone";
 import { initRapier, StructureWorld } from "../../src/sim/structureWorld";
 import type { WindSource } from "../../src/sim/structureWorld";
 import { exactHouse } from "../houseHelpers";
+import type RAPIER from "../../src/sim/rapier";
+import { createRng } from "../../src/sim/rng";
+import { SLAB_DEPTH } from "../../src/sim/townColliders";
 
 const fail = {} as never; // a failure record: only its presence matters here
 
@@ -326,7 +335,6 @@ describe("Spec 09 slice B — detail zone", () => {
     const { DetailEngine } = await import("../../src/sim/detailZone");
     const { DetailStandIns } = await import("../../src/sim/detailStandIns");
     const { resolveImpact } = await import("../../src/core/impact/impact");
-    const { createRng } = await import("../../src/sim/rng");
     const b = exactHouse();
     b.detail = true;
     // Town debris hits the detailed house's stand-in: the hit is queued there and forwarded.
@@ -502,6 +510,98 @@ describe("Spec 09 slice B — detail zone", () => {
       sw.dispose();
     }
   }, 60000);
+  describe("IMP-32", () => {
+    /** A detailed house, and a typed building 200 m east of it as the town's detail zone sets it up. */
+    async function beside(type: BlockTypeId) {
+      const { BlockColliders } = await import("../../src/sim/blockColliders");
+      const sw = new StructureWorld();
+      const h = sw.addHouse(exactHouse());
+      const b = createBlockBuilding({ ...randomBlockSpec(type, 100_001, createRng(1), 0, 0, 0.4), x: 200, z: 0 });
+      const planes = new Map<number, RAPIER.Collider>();
+      const made = (c: RAPIER.Collider, plane: number) => {
+        sw.townHouseOf.set(c.handle, { x: b.x, z: b.z, index: 1, flat: true });
+        sw.townPlaneOf.set(c.handle, plane);
+        planes.set(c.handle, c);
+      };
+      new BlockColliders(sw.world, b, made, (cs) => sw.removeTownColliders(cs), SLAB_DEPTH);
+      sw.blocksNear = () => [b];
+      sw.step(steady(0));
+      return { sw, h, b, planes };
+    }
+    /** Middles of its ceilings' undersides, the way out of each, and how it is turned. */
+    function undersides(b: BlockBuilding, sw: StructureWorld, cols: Iterable<RAPIER.Collider>) {
+      const out: { what: string; at: Vec3; down: Vec3; r: RAPIER.Rotation }[] = [];
+      for (const c of cols) {
+        const plane = sw.townPlaneOf.get(c.handle)!;
+        const floor = plane === FLOOR_PLANE;
+        if (!floor && plane !== ROOF_PLANE && plane !== ROOF_PLANE + 1) continue;
+        const h = c.halfExtents();
+        const o = c.translation();
+        if (!h || o.y - h.y < 1) continue; // (a mobile home's piers and floor stand on the ground)
+        const r = c.rotation();
+        // Its own up, in the world.
+        const up = { x: 2 * (r.x * r.y - r.w * r.z), y: 1 - 2 * (r.x * r.x + r.z * r.z), z: 2 * (r.y * r.z + r.w * r.x) };
+        out.push({ what: `${b.type} ${floor ? "floor" : "roof"} at ${o.y.toFixed(1)} m`, at: { x: o.x - up.x * h.y, y: o.y - up.y * h.y, z: o.z - up.z * h.y }, down: { x: -up.x, y: -up.y, z: -up.z }, r });
+      }
+      // One of each kind and height is enough.
+      return [...new Map(out.map((u) => [u.what, u])).values()];
+    }
+    const below = (p: Vec3, u: { at: Vec3; down: Vec3 }) => (p.x - u.at.x) * u.down.x + (p.y - u.at.y) * u.down.y + (p.z - u.at.z) * u.down.z;
+
+    test.each(["stripMall", "apartments", "singleWide"] as const)("IMP-32: a loose piece stuck in the underside of a %s's roof or upper floor comes out under it, as a body and as a light piece", async (type) => {
+      for (const as of ["body", "light"] as const)
+        for (const deep of [0.01, 0.05, 0.1]) {
+          const { sw, h, b, planes } = await beside(type);
+          const at = undersides(b, sw, planes.values());
+          expect(at.length).toBeGreaterThan(0);
+          const sheets = h.framing.members.filter((m) => m.kind === "ceiling");
+          for (const [i, u] of at.entries()) {
+            const id = sheets[i]!.id;
+            // A sheet of drywall flat against it, its top `deep` m in, going up at 3 m/s.
+            const k0 = deep - sheets[i]!.shapes[0]!.size[1]! / 2;
+            const spot = { x: u.at.x - u.down.x * k0, y: u.at.y - u.down.y * k0, z: u.at.z - u.down.z * k0 };
+            const piece = () => [...h.light.values()].find((l) => l.members.includes(id))?.piece;
+            if (as === "body") {
+              const body = h.launch([id], spot, { x: 0, y: 3, z: 0 }, { x: 0, y: 0, z: 0 })!;
+              sw.bornAt.set(body.handle, sw.time); // (just torn loose: it stays a body for its first half second)
+              body.setRotation(u.r, true);
+              const o = h.memberPose(id).pos;
+              const t = body.translation();
+              body.setTranslation({ x: t.x + spot.x - o.x, y: t.y + spot.y - o.y, z: t.z + spot.z - o.z }, true);
+            } else {
+              h.launch([id], { x: 100 + i * 5, y: 40, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+              for (let k = 0; k < 90 && !piece(); k++) sw.step(steady(0));
+              Object.assign(piece()!, { pos: { ...spot }, vel: { x: 0, y: 3, z: 0 }, q: [u.r.x, u.r.y, u.r.z, u.r.w], clearOfHouse: true });
+            }
+            expect(below(h.memberPose(id).pos, u)).toBeCloseTo(-k0, 4);
+            let high = Infinity;
+            let last = -Infinity;
+            for (let k = 0; k < 20; k++) {
+              sw.step(steady(0));
+              last = below(h.memberPose(id).pos, u);
+              if (k) high = Math.min(high, last);
+            }
+            expect(high, `${u.what}, ${deep} m in, as a ${as}`).toBeGreaterThan(-0.02);
+            expect(last, `${u.what}, ${deep} m in, as a ${as}`).toBeGreaterThan(0.1); // it falls
+          }
+          sw.dispose();
+        }
+    }, 60000);
+
+    test.each(["stripMall", "singleWide"] as const)("IMP-32: a %s's parts that reach the ground push nothing down into it", async (type) => {
+      const { sw, planes } = await beside(type);
+      let low = 0;
+      for (const c of planes.values()) {
+        const h = c.halfExtents();
+        const o = c.translation();
+        if (!h || o.y - h.y > 0) continue;
+        low++;
+        for (const n of [{ x: 0, y: -1, z: 0 }, { x: 0.6, y: -0.8, z: 0 }, { x: 0, y: 1, z: 0 }]) expect(sw.outward(c, n, { x: o.x, y: 0.02, z: o.z }).y).toBeGreaterThanOrEqual(0);
+      }
+      expect(low).toBeGreaterThan(0);
+      sw.dispose();
+    });
+  });
   test("STR-38: a light piece more than 15 m outside its group's houses goes to the town's debris field, one in 8 standing for 8; one within 15 m stays", () => {
     const sw = new StructureWorld();
     sw.handOff = true; // (as the town's detail zone sets it)
