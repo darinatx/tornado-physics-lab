@@ -62,8 +62,19 @@ This project uses **spec-driven, phase-gated development**. Read this file befor
      cheapest. A cheaper model that changes results slightly is allowed only when the change is
      measured and inside the tolerances the tests set, and the spec records it.
    - **Optimizations keep determinism** and change no physics results unless the spec says so.
-   - **Measure fairly:** `npm run bench:ab` (same machine, interleaved, minimum of runs) for a
-     slice's cost; a plain `npm run bench` on a loaded machine doesn't count.
+   - **Benchmark on purpose** (the user, 2026-12-24). Benchmarks run alone and hold up every session, so run the
+     shortest one that covers what could have become slower, and say in a line why it is needed, or why none is:
+
+     | Change | Benchmark |
+     |---|---|
+     | Documents, tests, looks, or fixes that add no objects (bodies, colliders, pieces) and no work per step | None |
+     | Fixes and slices that add objects or work per step | One short run of only the affected part, once, at the end: `bench:heavy` for the heavy engine (1–2 minutes), else `bench:ab` with `--scene` for the one scene it touches (about 5) |
+     | Phase end, the profiling slice and the performance phase | Full benchmark (`bench:ab`, both scenes) |
+
+     The short run isn't put off to the performance phase: slowdowns that pile up are hard to trace back to their cause.
+     A full one at any other time is the user's call.
+   - **Measure fairly:** `bench:heavy` and `bench:ab` time old and new code side by side (same machine, interleaved,
+     minimum of runs); a plain `npm run bench` on a loaded machine doesn't count.
    Realism still comes first (rule 1), but at the lowest cost that keeps it. See Phase loop
    steps 4–5.
 10. **Heavy runs take turns** (the user, 2026-12-23). Several sessions share this machine, so everything heavy goes
@@ -121,12 +132,13 @@ The order and the checks that would have saved most of Phase 13's rework (the us
    realism, and approve them (see rule 1).
 3. **Plan**: fill in the phase doc (deliverables, exit criteria).
 4. **Build**: tests from acceptance criteria, then implementation. At the end of each slice,
-   run `npm run bench:ab` against the slice's start commit and `npm run bench` against the saved
-   baseline. Note both in the phase doc's slice notes. A scene more than 10% slower, or a
+   run the benchmark rule 9's table asks for, against the slice's start commit. Note its figures, or why none was
+   needed, in the phase doc's slice notes. A scene (or the part measured) more than 10% slower, or a
    section over its Spec 18 budget, is fixed in the slice (rule 9); only the user can accept
    it, and then the baseline is updated with the cause noted.
 5. **Verify and profile**: `npm run verify:fast` (typecheck + unit tests + trace), then run the
-   app and walk the demo checklist. Then the **profiling slice**: profile the benchmark scenes
+   app and walk the demo checklist. Then the **profiling slice**: run the full benchmark once, `npm run bench:ab`
+   against the phase's start and `npm run bench` against the saved baseline; profile the benchmark scenes
    (and the browser frame for render work) and list the top hotspots. Give each
    recommendation an estimated gain as a range, then confirm it with the benchmark once it's
    done; estimates from reading code alone don't count. Do the cheap, large wins in the slice.
@@ -149,8 +161,8 @@ The order and the checks that would have saved most of Phase 13's rework (the us
    **fix**, **defer** or **accept**. The user decides every one, and the decisions go in the backlog. With
    nothing to fix, the user can sign off right there.
 8. **Fix**: the "fix" items, on the phase branch, one commit each, by the usual rules (spec change first,
-   tests first). Rerun only the checks each fix touches, then `npm run verify:fast` and one
-   `npm run bench:ab` for all of them. **This doesn't become another round:** nothing is validated
+   tests first). Rerun only the checks each fix touches, then `npm run verify:fast` and, if
+   rule 9's table asks for a benchmark, one for all of them. **This doesn't become another round:** nothing is validated
    from the start again, what the reruns turn up is logged and put to the user like any other item,
    and a fix that turns out larger than it looked at the review goes back to the user (go on, or defer).
 9. **Sign-off**: the user looks at what the fixes changed and signs off → pull request from the phase
@@ -228,9 +240,9 @@ branches are squash-merged.
   `-- log` show the line and the last runs. Spec 18.
 - `npm run bench`: two seeded scenes only (an EF4 town pass and the 12-house detail-zone core
   passage, each a short window around the core), ms per physics step by subsystem, compared
-  with the saved baseline (end of every slice). Don't add scenes without the user's OK. Spec 18; `-- --save` makes a new
+  with the saved baseline (when: rule 9). Don't add scenes without the user's OK. Spec 18; `-- --save` makes a new
   baseline (only for an accepted, explained slowdown).
 - `npm run bench:ab -- <ref>`: the same scenes at `<ref>` (default: the parent commit) and at the
-  working tree, interleaved on this machine, minimum of runs; the fair measure of one change's cost.
+  working tree, interleaved on this machine, minimum of runs; the fair measure of one change's cost. `--scene ef4-town` or `--scene detail-core` runs one alone.
 - `npm run bench:heavy -- <ref>`: a change to the heavy-debris engine alone, on one pass's recorded input, against
-  `<ref>` (same default), and whether the results are the same. A minute or two. For trying optimizations; a slice's cost is still `bench:ab`'s (Spec 18).
+  `<ref>` (same default), and whether the results are the same. A minute or two. For trying optimizations, and for the cost of a change to that engine alone (rule 9, Spec 18).
