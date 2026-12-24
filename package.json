@@ -20,6 +20,7 @@
     "bench": "tsx scripts/bench.ts",
     "bench:ab": "tsx scripts/bench-ab.ts",
     "bench:heavy": "tsx scripts/bench-heavy.ts",
+    "same": "tsx scripts/same-run.ts",
     "bench:frames": "tsx scripts/bench-frames.ts",
     "queue": "python3 scripts/queue.py"
   },

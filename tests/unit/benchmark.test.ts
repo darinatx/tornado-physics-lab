@@ -14,6 +14,8 @@ import { HeavyEngine } from "../../src/sim/heavyEngine";
 import { createSim } from "../../src/sim/loop";
 import { initRapier } from "../../src/sim/structureWorld";
 import { recordHeavy, replayHeavy } from "../../scripts/heavy-replay";
+import { checks, look } from "../../scripts/same-run-kit";
+import { SimHost, SimMirror } from "../../src/sim/simMirror";
 import { QUICK_PASS } from "../harness/runPassthrough";
 import plainConfig from "../../vite.config";
 import timingConfig from "../../vitest.timing.config";
@@ -188,6 +190,27 @@ describe("Spec 18 — benchmark", () => {
     expect(replayHeavy(kit, messages.slice(0, -1), 60).fingerprint).not.toBe(a.fingerprint);
   });
 
+  test("BENCH-14: the same-run check finds two runs of one seed the same, and one last digit's difference in the part that has it", () => {
+    const makeSim = () => createSim({ area: { x: 0, z: 0, radius: 150 }, start: { x: -40, z: 0 } }, 1, { vPeak: 90, rMax: 80, tUp: 0 });
+    const [a, b] = [0, 1].map(() => checks({ SimHost, SimMirror, makeSim }, 1, 0.5));
+    expect(a!.length).toBe(2);
+    expect(b).toEqual(a);
+    const sim = makeSim();
+    for (let i = 0; i < 30; i++) sim.advance(1 / 30);
+    expect(sim.debris.pieces.length).toBeGreaterThan(0);
+    const differ = (change: () => void, mirror = false) => {
+      const was = look(sim, mirror);
+      expect(look(sim, mirror)).toEqual(was);
+      change();
+      const now = look(sim, mirror);
+      return Object.keys(was).filter((k) => was[k] !== now[k]);
+    };
+    const up = (v: number) => v * (1 + Number.EPSILON);
+    expect(differ(() => (sim.world.buildings[3]!.peakMph = up(sim.world.buildings[3]!.peakMph)))).toEqual(["peaks"]);
+    expect(differ(() => (sim.world.buildings[3]!.deficitIn = up(sim.world.buildings[3]!.deficitIn)))).toEqual(["pressures"]);
+    expect(differ(() => (sim.debris.pieces[0]!.pos.y = up(sim.debris.pieces[0]!.pos.y)), true)).toEqual(["pieces"]);
+    sim.dispose();
+  });
   test("BENCH-13: every validation test with a limit in ms or in speed is in a *.timing.test.ts file; `test` runs none of them, `verify` runs them last, one file at a time", () => {
     const root = join(import.meta.dirname, "../..");
     const dir = join(root, "tests/validation");

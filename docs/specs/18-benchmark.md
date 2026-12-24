@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.13) — Phase 6 slice D (CLAUDE.md rule 9); v1.13: Phase 14 slice A. Scenes fixed by the user: an EF4 pass
+Status: Approved (v1.14) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.14: Phase 14. Scenes fixed by the user: an EF4 pass
 over the houses-only town, the 12-house detail-zone core passage and, since v1.13, the same EF4 pass over the mixed town
 (the user's OK, 2026-12-23); adding one needs the user's OK.
 
@@ -103,6 +103,14 @@ the comparison above with the base in place of the baseline, plus the load avera
 run's start; when it passed a quarter of the cores the report warns that small changes are
 noise. This is the measure of the cost of a change outside the heavy engine, with `--scene` when it touches one scene only, and of
 a phase's (CLAUDE.md, rule 9).
+
+### The same run (v1.14)
+
+`npm run same -- [ref]` answers whether a change that should change nothing did: one scene (`--scene`, default `mixed-ef4`) runs through host and mirror at the
+base commit (as for A/B runs) and in the working tree, side by side, and everything the sim holds and the mirror shows is hashed at regular times
+(`--seconds` 12, `--every` 1). It says "the same run, to the last bit" or gives the first time and the parts that differ: buildings, peak winds,
+closest approaches, pressures inside, pieces, trees, poles, vehicles, detailed houses, ground track, roughness. It isn't timed, so it can share the machine. The
+base's hashes are kept, so a second try runs one version only. The benchmark's fingerprint covers less and tells only that something differs.
 
 ### The frame test (v1.13)
 
@@ -246,6 +254,7 @@ function passCost(r: FrameRun): PassCost | null;                 // --passes: a 
 // scripts/bench.ts     →  npm run bench [-- --save] [--runs N] [--scene id]
 // scripts/bench-frames.ts → npm run bench:frames [-- ref] [--passes]
 // scripts/bench-ab.ts  →  npm run bench:ab [-- ref] [--runs N] [--scene id]
+// scripts/same-run.ts  →  npm run same [-- ref] [--scene id] [--seconds N] [--every N]
 // scripts/queue.py     →  npm run queue -- [--timed] --label <text> -- <command> | status | log
 ```
 
@@ -304,6 +313,8 @@ function passCost(r: FrameRun): PassCost | null;                 // --passes: a 
   *detail*, and 0 without a detail zone.
 - **BENCH-13** *(v1.13)*: Every validation test with a limit in ms or in speed is in a `*.timing.test.ts` file; `npm run test` runs none of them, and `npm run verify` runs
   them last, one file at a time.
+- **BENCH-14** *(v1.14)*: The same-run check finds two runs of one seed the same, and a difference in the last digit of one building's peak wind or inside
+  pressure or of one piece's position in the part that has it, and in no other.
 
 *(v1.5, Phase 12)* The two scenes are unchanged (the user fixed them). They keep their straight,
 fixed-start passes (Spec 08, SIM-16) and run with the storm's ground winds and debris lofting on,
@@ -384,6 +395,7 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.14 (2026-12-24, Phase 14 slice C): `npm run same`, the check that a change leaves a run the same to the last bit (BENCH-14). Scenes and budgets unchanged. Approved.
 - v1.13 (2026-12-24, Phase 14): the mixed town as a third scene (BENCH-10, the user's OK of 2026-12-23); the frame test (BENCH-11), in place of `frameBench()`; budgets on
   what the app's threads do (BENCH-06, BENCH-12, decision 13); tests with a time limit run by themselves (BENCH-13). Budgets' sizes unchanged. Approved.
 - v1.12 (2026-12-24): which benchmark to run, and when, is a table in CLAUDE.md's rule 9, at the user's request: none for a change that adds no

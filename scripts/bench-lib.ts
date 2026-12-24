@@ -4,7 +4,7 @@
  * closure created in a hot loop in a `__name` call, which cost ~25% of a step and isn't in the
  * app), and each run is its own Node process (no JIT or heap carried from one run to the next).
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,6 +41,12 @@ export function nodeRun(file: string, args: readonly string[]): string {
   if (r.status !== 0) throw new Error(`${args.join(" ")} failed:\n${r.stderr}`);
   return r.stdout.trim().split("\n").pop()!;
 }
+
+/** The same without waiting, so that two versions can run side by side (what is timed runs alone: `nodeRun`). */
+export const nodeRunBeside = (file: string, args: readonly string[]): Promise<string> =>
+  new Promise((done, fail) =>
+    execFile(process.execPath, [file, ...args], { encoding: "utf8", maxBuffer: 1 << 26 }, (e, out, err) => (e ? fail(new Error(`${args.join(" ")} failed:\n${err}`)) : done(out.trim().split("\n").pop()!))),
+  );
 
 /** Bundle the bench entry for the checkout at `root`; returns the bundle's path. */
 export function bundleFor(root: string): string {
