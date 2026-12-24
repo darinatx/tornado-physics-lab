@@ -993,7 +993,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 - v1.17 (2026-12-24, BL-111): in the detail zone a unit that slid only moved its walls: a wall section 0.1 m ahead of it ended 0.9 m inside, and what lay on
   its roof stayed behind. Its loose pieces go along or are pushed ahead now, as in the heavy engine, and so do the sim's copies of them until the engine has seen
-  the slide (BLDG-31, decision 24). **Cost:** one more step's worth in the step of a slide, once per unit, and nothing else (Cost); `bench:ab` wasn't run. Approved.
+  the slide (BLDG-31, decision 24). **Cost:** one more step's worth in the step of a slide, once per unit, and nothing else (Cost), so no benchmark was needed (CLAUDE.md, rule 9). Approved.
 - v1.16 (2026-12-23, BL-096): roof sections hung up to 3.7 m up where a rolled mobile home had been: they were laid to rest for good on its body, and
   nothing looked for them when that broke up. A pile on a unit that slid lost its notes too, so that only its lowest piece fell when the
   unit rolled (BLDG-26). The house cases are in Spec 04 v3.13. Approved.
