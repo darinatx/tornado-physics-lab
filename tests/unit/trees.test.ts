@@ -1105,8 +1105,9 @@ describe("Spec 15 v1.2 — tree debris", () => {
       const failures = h.failures.length;
       const end = p ? probes(p) : null;
       // The house leaves the zone and freezes: the tree is laid where it lies.
-      step({ exit: [0] });
-      let laid: Float32Array | null = null;
+      // (In that very step, if all its pieces lie still already.)
+      const last = step({ exit: [0] });
+      let laid: Float32Array | null = last.laid.length ? last.laid : null;
       for (let k = 0; k < 3000 && !h.frozen; k++) {
         const r = step();
         if (r.laid.length) laid = r.laid;

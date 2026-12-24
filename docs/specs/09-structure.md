@@ -1,6 +1,6 @@
 # Spec 09 — Structural Physics (Detail Zone)
 
-Status: Approved (v0.25) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
+Status: Approved (v0.26) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
 
 ## Purpose
 
@@ -182,6 +182,19 @@ duration (framing crushes and flexes; a one-step spike overstates the peak sever
 are added to the hit member's load when well above its own weight (resting contact).
 A tree body's contact held past that duration loads at its full force (v0.23, Spec 15 v1.5): a
 lying tree's weight is a sustained load.
+
+**A loose chunk's boxes (v0.26).** A torn-off piece of roof is some rafters, a dozen sheets of sheathing and up to fifty shingle patches: 43 boxes and more. The physics library pays for
+pairs of boxes near each other: in the core's passage 200 moving bodies had 2,600 boxes and 20,000 pairs, 1,000 of them touching. So when a chunk of several members comes loose (and again
+when it splits), its boxes are put together:
+- Boxes of one orientation that share a whole side, to within 2 cm, are one box: sheets that tile a wall or a roof slope, shingles that tile a sheet.
+- A layer up to 2.5 cm thick that lies flat on a box, within its edges, is part of it: shingles on sheathing, siding, drywall on a wall frame. The box grows by the layer if that covers over half of its side.
+- A window's shards are one box while all are there. Glass is joined to nothing else.
+- A gable end's frame is a solid triangle to the touch (two, one each side of the ridge), standing or loose, as wall frames always were, not 25 separate studs.
+
+The shape stays the same to within those 2 to 2.5 cm; the mass, its center and its inertia are the members' own. The wind works on the members as before, and a hit still loads the member it struck: the one nearest
+to where the two bodies touch. A standing house keeps a box per member.
+
+**Cost:** putting the boxes together happens only when a chunk forms; asking where a hit landed, only for contacts above the impact threshold.
 
 ### Stud bending (v0.18)
 
@@ -395,6 +408,11 @@ Decisions (v0.15):
   rubble, only push-back. Waking reuses Spec 04's snag rule (pinned while the wind still blows
   within 90° of its direction at rest), so held detail pieces and snagged town pieces behave
   alike.
+- Stuck pieces (v0.26). In strong wind the lift on a shingle exceeds its weight wherever it lies, so one held by a wall was let go at every check, pressed for another 0.5 s without moving at all, and was put to rest again. Half of all moving light pieces
+  were doing that at any time. Of those that do get away 83% do so within 5 steps. So one that something stopped at 6 steps in a row, and that hasn't moved (1 mm) or turned (0.1°) at all, is at rest at once; if that happens to it again and again
+  it is let go half as often each time, down to once a second. Its support going still frees it within a quarter of a second, and pressing on is still the one contact it was (Spec 10 v0.18).
+- Hanging pieces (v0.26). A light piece whose turning ran into something was put back whole, step after step, though nothing was in the way of its fall: it hung in the air, and its house never came to rest. One stopped so for 6 steps with
+  nothing within reach loses its speed, and goes on without turning until it has got away from there.
 - No hard cap on settling: a piece the storm's updraft holds aloft keeps its house simulating
   (cheap: light pieces only, the rest is fixed rubble) until it lands or leaves the area.
 - Zone exit stays at 6·R_max behind (profiled, v0.15): behind the core 57% (EF4) / 48% (EF5) of
@@ -445,6 +463,12 @@ weight keeps loading the structure (Rapier has no contact between two fixed bodi
   removed: a roof or wall gone, a slab swept), rubble and sleeping pieces touching the old
   stand-in wake at once, before it is removed.
 Moving pieces still hit and pile onto rubble, and impacts on it are reported as before.
+
+**A house waits until something in it could fail (v0.26).** Its loads are worked out 30 times a second above the calm wind, though between two of those the wind there changes by under 1% and most houses are far from their next failure.
+The last result says how near the most loaded part (fastener, stud, joint) was to its strength. Loads go with the wind's pressure and with the pressure difference between outside and inside, less the house's own weight, which is under twice any
+part's strength; so to close a gap g (as a share of the strength), the two pressures together must change by at least g/3 of the wind's. The house is worked out again when they have changed by half of that (g/6), when the wind has turned by 8° times g, or
+after a quarter of a second. At once when something hits it, when anything in it fails or a hole is made in it, and as before when a part is at its strength already or feels the wind where it stands (porch, fence, chimney).
+**Cost:** a comparison of four numbers a step; it saves two in three of the zone's load solutions in the core's passage. The results are the same to the last bit.
 
 **Entry without a stall.** Building a house's colliders (~1,150) takes ~30 ms. Entering
 houses are built over several steps, at most 400 colliders per step in total, in entry order
@@ -603,6 +627,12 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
 - **STR-35**: A light piece held still by something other than the ground (lying on rubble,
   pressed against a wall by the wind) comes to rest within 0.5 s of stopping and stays where it
   lies; it wakes when the wind turns away from the wall, and when its support is removed.
+- **STR-41** *(v0.26)*: A loose chunk's boxes fill the space its members' boxes fill, to within 2.5 cm both ways, whole windows included, with the same mass, center of mass and inertia; a hit on one loads the member it struck; a chunk that splits has
+  its own boxes again on both sides.
+- **STR-42** *(v0.26)*: A light piece that something stops at 6 steps in a row without its moving is at rest at once; let go by the wind and stopped again, it is tried less often, down to once a second, and that is no new hit; its
+  support going frees it as before. One whose turning alone is stopped falls on without turning.
+- **STR-43** *(v0.26)*: Houses that wait fail in the same parts at the same steps as houses worked out every time, in wind that rises, gusts and turns and as the pressure falls; a hit, a hole, a failure, a jump of the wind or the pressure and a turn of the wind
+  each end the wait at once.
 - **STR-24** *(validation)*: Standard detailed houses on the EF scale's basis, in Spec 03's
   calibration stage 1 cases (random sites of the default town in its roughness with its
   trees, a random EF1–EF5 preset at its mature strength, the house within ±4·R_max of the
@@ -679,6 +709,8 @@ unchanged.
 
 ## Changelog
 
+- v0.26 (2026-12-24, Phase 14 slice D): a loose chunk's boxes are put together (STR-41); a light piece that can't move rests at once, and none hangs in the air (STR-42);
+  a house waits until something in it could fail (STR-43). Approved.
 - v0.25 (2026-12-22, Phase 13 slice B): two-story homes stay out of the zone (the member model has one
   story): it takes the nearest one-story houses, and a two-story one among them fails part by part
   (Spec 22; BLDG-21). Approved.

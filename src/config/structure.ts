@@ -169,6 +169,9 @@ export const LAB = {
   maxHouses: 12,
 };
 
+/** The boxes of a loose chunk (Spec 09 v0.26): boxes meeting within `gap` (m) at a whole side are one, and a layer up to `layer` (m) thick lying on one is part of it. */
+export const CHUNK = { gap: 0.02, layer: 0.025 } as const;
+
 /**
  * Variability of a detailed house's connections (Spec 09 v0.7), lognormal β: most of it is
  * shared by the whole house (one builder, one age); individual connections scatter less.
@@ -238,6 +241,12 @@ export const DETAIL = {
   heldDrift: 0.03,
   heldTurnDeg: 2,
   heldAfterS: 0.5,
+  /** …or at once, after this many steps in a row that something stopped it at and it didn't move (m) or turn (°) at all. */
+  stuckSteps: 6,
+  stuckDrift: 0.001,
+  stuckTurnDeg: 0.1,
+  /** One held so time and again without getting away is let go in the wind half as often each time, down to 1/2^this of the usual 4 times a second. */
+  stuckTries: 2,
   /** Calm skip: no load solve below this roof-height wind (mph) and APC push (Pa). Nothing can
    *  fail below 64 mph in any class or direction (first: aged shingles on a weak house at
    *  66 mph); 55 mph leaves ~30% margin on load. */
@@ -277,6 +286,10 @@ export const DETAIL = {
   interiorBoxShare: 0.3,
   /** Intact structure is checked at 30 Hz (houses alternate steps); every step after an impact. */
   solveEvery: 2,
+  /** …and an unhurt one not before the wind there could have closed the gap between its most loaded part and that part's strength (Spec 09 v0.26):
+   *  at most this many detail steps later, and this many degrees of turning wind times the gap (as a share of the strength). */
+  waitSteps: 15,
+  waitDeg: 8,
   /** The sim may run at most this far ahead of the detail physics (s). */
   maxLeadS: 0.25,
   /** Detail steps run every N sim steps (60 Hz at the 120 Hz sim step). */

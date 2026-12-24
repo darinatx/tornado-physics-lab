@@ -250,6 +250,9 @@ which the old full scan runs beside it and must agree.
 | *(D, built: DEB-54)* The parts of a building that no body can reach are out of the heavy engine's world | a body thrown at it at any speed; one at rest that is hit or wakes; one made beside it; one coming down from high up; **a parked car that may be pushed into it**; the building losing a part and being built anew; its sliding |
 | *(D, built: DEB-55)* A heavy piece below 40 m/s isn't swept to its first contact | its path having crossed a wall, roof or floor (checked after every step, and it is set back); a parked car in its way (swept at any speed) |
 | *(D, built: TREE-22)* A hinged tree gets 6 solver rounds more, not 16, and a stop keeps the ground from throwing it back up | the stop holds it only against what it landed on: wind that lifts it, a blow from a loose piece and its hinge breaking move it as before |
+| *(D, built: STR-41)* A loose chunk's boxes are put together in the detail zone | a part of it breaking off (both sides get boxes of their own); a hit on one part (the member struck is found from where the two touch); one shard leaving a whole window |
+| *(D, built: STR-42)* A light piece that can't move is at rest after 6 steps, and is tried less and less often | the wall it leans on going or changing (4 looks a second whatever the wind does); the wind letting it go, once a second at least; a blow or a new body beside it; nothing within reach: then it doesn't rest, it goes on without turning |
+| *(D, built: STR-43)* A detailed house's loads aren't worked out again until something in it could fail | wind or pressure changed by a sixth of the gap to its next failure, wind turned, a quarter of a second gone; a hit, a hole, a failure, a part coming loose: at once; parts that feel the wind where they stand: it doesn't wait at all |
 | A ground tile isn't read again for the roughness | a cell's state changing; the tile being new; wind alone still makes a new field, so what waits for its wind looks again |
 | Vehicles and poles wait for their time | a new roughness field; a neighbor pole; a sliding house; debris; a car pushed by a car |
 | Things behind the camera or far off are drawn simply or not at all | a fast turn, a jump to another view, follow mode, the inspector's highlight, debris thrown toward the camera |
@@ -635,3 +638,25 @@ Tried and dropped, each under 3% of the thread:
 Left out of the plan, after the count:
 - *Pieces high in the air meeting nothing:* 7% of the hits between two pieces happen up there, and only 37 of 1,099 awake bodies are above the tallest building.
 - *A higher weight for what counts as heavy:* hardly any of these pieces is under 80 kg.
+
+### D3: the detail zone
+
+| ms a physics step, the slowest engine | Before | Now |
+|---|---|---|
+| On recorded input | 4.76 | 3.06 |
+| In the whole benchmark, before houses waited for their loads | 5.87 | 4.05 |
+| The physics library's own step, on recorded input | 1.45 | 0.87 |
+| Light pieces, on recorded input | 1.81 | 1.03 |
+
+Built (Spec 09 v0.26):
+- *A loose chunk is a few boxes, not fifty* (STR-41): sheets that tile a roof slope are one box, and so are the shingles on them, a whole window's shards, and a gable's frame. Loose boxes went from 2,600 to about 1,400. The library had checked 18,600 pairs
+  of boxes to find 1,070 that touch, most of them parts of the same chunk. The shape is the same to 2.5 cm, the mass the same, and a hit still loads the part it struck.
+- *A light piece that can't move is at rest* (STR-42): of 885 moving light pieces 457 were stopped at every step, and 96% of those didn't move at all: shingles pressed to a wall by the wind.
+- *A house's loads wait until something in it could fail* (STR-43): the same results to the last bit, two in three load solutions saved.
+
+Found on the way and fixed: a quarter of the stuck pieces hung in the air. Their turning ran into something, and the whole step was taken back, fall included, for good.
+
+*The same storm:* inside every limit over 8 seeds in both scenes. The calibration of the detailed houses (STR-24, 20 minutes) passes at all ten damage levels, the highest too, which failed before (250 mph; 258 before; the limit is 253: BL-050).
+Level 2 houses, which only the lab uses, still miss that one level (260 mph, as before), and STR-14 still stops at its outdated precondition (BL-055).
+
+Tried and dropped: building parts out of reach, as in the heavy engine (6% of the library's step at best); looking for what is in a light piece's way only when something is near (3%). Not needed: the wind on pieces every other step.

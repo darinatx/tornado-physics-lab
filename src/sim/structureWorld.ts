@@ -20,8 +20,10 @@ import { studCapacity, studMoment } from "../core/structure/studs";
 import type { Building } from "../core/damage/types";
 import { bodyPlates, plateExtent, pressureForce, rigidAero } from "../core/structure/aero";
 import type { BodyPlate } from "../core/structure/aero";
+import { chunkBoxes, partAt } from "../core/structure/chunkBoxes";
+import type { ChunkBox } from "../core/structure/chunkBoxes";
 import { buildFraming, floorPlan, qconj, qmul, qrot, shapePoints, shapeVolume } from "../core/structure/framing";
-import type { Framing, Q } from "../core/structure/framing";
+import type { Framing, Member, Q, Shape } from "../core/structure/framing";
 import { inertialRelief } from "../core/structure/inertia";
 import { attachedToSlab, groupsOf, solveLoadPath } from "../core/structure/loadpath";
 import type { Vec3 } from "../core/math/vec";
@@ -336,7 +338,27 @@ export class StructureWorld {
   /** A tree's contact with a member, held since (s) and last seen (step), by "body:collider". */
   private readonly held = new Map<string, { since: number; step: number }>();
   /** Collider handle → owning house and member. */
-  readonly owner = new Map<number, { house: DetailHouse; id: number }>();
+  readonly owner = new Map<number, Owner>();
+  /** The member a contact between two colliders is at: a loose chunk's box can be several (Spec 09 v0.26). */
+  private memberAt(o: Owner, own: RAPIER.Collider | null, other: RAPIER.Collider | null): number {
+    if (!o.box || !own || !other) return o.id;
+    let [x, y, z, n] = [0, 0, 0, 0];
+    this.world.contactPair(own, other, (m) => {
+      for (let i = 0; i < m.numSolverContacts(); i++) {
+        const p = m.solverContactPoint(i);
+        if (!p) continue;
+        x += p.x;
+        y += p.y;
+        z += p.z;
+        n++;
+      }
+    });
+    const b = own.parent();
+    if (!n || !b) return o.id;
+    const t = b.translation();
+    const r = b.rotation();
+    return partAt(o.box, qrot([-r.x, -r.y, -r.z, r.w], { x: x / n - t.x, y: y / n - t.y, z: z / n - t.z }));
+  }
   /** Body handle → creation time (impacts are ignored while a piece separates). */
   readonly bornAt = new Map<number, number>();
   time = 0;
@@ -892,7 +914,8 @@ export class StructureWorld {
         const d = part ? [...part.dims].sort((a, b) => b - a) : he ? [he.x * 2, he.y * 2, he.z * 2].sort((a, b) => b - a) : [1, 0.1, 0.05];
         const thin = d[2]! < 0.02;
         const o = this.owner.get(other);
-        this.recordTownHit(this.world.getCollider(h), oc.translation(), m, (e.totalForceMagnitude() * STRUCT_DT) / Math.max(m, 1e-6), d as [number, number, number], part ? part.family : thin ? "sheet" : d[0]! > 4 * d[1]! ? "rod" : "compact", o ? o.house.framing.members[o.id]!.kind : part ? "tree" : "debris");
+        const oid = o ? this.memberAt(o, oc, this.world.getCollider(h)) : -1;
+        this.recordTownHit(this.world.getCollider(h), oc.translation(), m, (e.totalForceMagnitude() * STRUCT_DT) / Math.max(m, 1e-6), d as [number, number, number], part ? part.family : thin ? "sheet" : d[0]! > 4 * d[1]! ? "rod" : "compact", o ? o.house.framing.members[oid]!.kind : part ? "tree" : "debris");
       }
       // A tree's contact held past the impact loads at its full force (Spec 09 v0.23): its
       // resting weight is a sustained load, not an impulse.
@@ -900,7 +923,8 @@ export class StructureWorld {
       for (const [h, sign] of pairs) {
         const o = this.owner.get(h);
         if (!o) continue;
-        const m = o.house.framing.members[o.id]!;
+        const id = o.box ? this.memberAt(o, this.world.getCollider(h), this.world.getCollider(h === e.collider1() ? e.collider2() : e.collider1())) : o.id;
+        const m = o.house.framing.members[id]!;
         let k = 1;
         if (tree) {
           const key = `${tree.handle}:${h}`;
@@ -910,16 +934,16 @@ export class StructureWorld {
           if (this.time - since >= IMPACT_DURATION - 1e-9) k = 1 / soften;
         }
         // Glass breaks by the hit's momentum (Spec 10 IMP-21): J = F·dt, p = J / (1 + e).
-        if (m.kind === "pane" && o.house.isAttached(o.id)) {
+        if (m.kind === "pane" && o.house.isAttached(id)) {
           const other = this.world.getCollider(h === e.collider1() ? e.collider2() : e.collider1());
           const ob = other?.parent();
-          if (ob && ob.isDynamic()) glassHits.push([o.house, o.id, (e.totalForceMagnitude() * STRUCT_DT) / 1.1, other!]);
+          if (ob && ob.isDynamic()) glassHits.push([o.house, id, (e.totalForceMagnitude() * STRUCT_DT) / 1.1, other!]);
         }
         if (mag * k < 5 * m.mass * GRAVITY) continue;
         // A hit on resting rubble brings it back to life (a tree's held weight isn't a hit).
-        const r = o.house.rubbleHandleOf(o.id);
+        const r = o.house.rubbleHandleOf(id);
         if (r !== null && k === 1) hitRubble.push([o.house, r]);
-        o.house.addContact(o.id, sign * k * dir.x, sign * k * dir.y, sign * k * dir.z);
+        o.house.addContact(id, sign * k * dir.x, sign * k * dir.y, sign * k * dir.z);
       }
     });
     for (const [h, r] of hitRubble) h.wakeRubble(r);
@@ -928,13 +952,20 @@ export class StructureWorld {
       // else hits with an edge, corner or end.
       const o = this.owner.get(other.handle);
       const om = o ? o.house.framing.members[o.id]! : null;
-      const thin = om ? Math.min(...om.shapes.map((sh) => Math.min(...sh.size))) < 0.02 && (other.parent()?.numColliders() ?? 1) <= 3 : false;
+      const thin = om ? Math.min(...om.shapes.map((sh) => Math.min(...sh.size))) < 0.02 && this.shapesOf(other.parent()) <= 3 : false;
       h.hitGlass(id, p, thin ? "sheet" : "compact");
     }
     if (this.held.size && this.stepCount % 60 === 0) for (const [key, v] of this.held) if (v.step < this.stepCount - 1) this.held.delete(key);
     this.time += STRUCT_DT;
     this.stepCount++;
     took("events");
+  }
+
+  /** How many shapes a body's parts have. */
+  private shapesOf(b: RAPIER.RigidBody | null): number {
+    let n = 0;
+    for (let i = 0; b && i < b.numColliders(); i++) n += this.owner.get(b.collider(i).handle)?.box?.parts.length ?? 1;
+    return n || 1;
   }
 
   /** A body's bounding radius about its origin (m), cached per body (its colliders don't change). */
@@ -1197,42 +1228,60 @@ export class DetailHouse {
     // Each collider gets its share of the member's real mass (set directly: the colliders are
     // slightly shrunk for clearance, so a density would understate thin parts' mass).
     const vol = m.collision.reduce((a, s) => a + shapeVolume(s), 0);
-    const dynamic = body.isDynamic();
-    for (const s of m.collision) {
-      const p = qrot(m.q, s.pos);
-      const q = qmul(m.q, s.q);
-      // 5 mm clearance so neighboring parts don't overlap once one of them comes loose; only
-      // 1 mm through a thin part's thickness, or sheets and glass collide paper-thin and jitter.
-      const he = (v: number) => (v < 0.05 ? Math.max(v / 2 - 0.0005, 0.002) : Math.max(v / 2 - 0.005, 0.002));
-      let desc: RAPIER.ColliderDesc;
-      if (s.tri) {
-        // Triangular prism: convex hull of its corners, in body-local coordinates.
-        const pts = shapePoints({
-          ...s,
-          pos: { x: 0, y: 0, z: 0 },
-          q: [0, 0, 0, 1],
-        });
-        const kz = he(s.size[2]) / (s.size[2] / 2);
-        const flat = new Float32Array(pts.flatMap((v) => [v.x * 0.995, v.y * 0.995, v.z * kz]));
-        desc = RAPIER.ColliderDesc.convexHull(flat) ?? RAPIER.ColliderDesc.cuboid(he(s.size[0]), he(s.size[1]), he(s.size[2]));
-      } else {
-        desc = RAPIER.ColliderDesc.cuboid(he(s.size[0]), he(s.size[1]), he(s.size[2]));
-      }
-      desc
-        .setTranslation(m.pos.x + p.x, m.pos.y + p.y, m.pos.z + p.z)
-        .setRotation(rot(q))
-        .setMass((m.mass * shapeVolume(s)) / vol)
-        .setFriction(REST_FRICTION)
-        .setRestitution(0.1);
-      // Impact reporting only on moving pieces (a pair reports if either collider asks).
-      if (dynamic) desc.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(500);
-      // The standing house never moves: it only meets moving pieces (no pairs with the ground,
-      // its slab or other fixed things).
-      else if (body === this.body) desc.setCollisionGroups(FIXED_GROUPS);
-      const col = this.sw.world.createCollider(desc, body);
-      this.sw.owner.set(col.handle, { house: this, id });
-    }
+    for (const s of m.collision) this.addShape(m, s, (m.mass * shapeVolume(s)) / vol, body);
     this.bodyOf[id] = body;
+  }
+
+  private addShape(m: Member, s: Shape, mass: number, body: RAPIER.RigidBody): void {
+    const p = qrot(m.q, s.pos);
+    const q = qmul(m.q, s.q);
+    let desc: RAPIER.ColliderDesc;
+    if (s.tri) {
+      // Triangular prism: convex hull of its corners, in body-local coordinates.
+      const pts = shapePoints({
+        ...s,
+        pos: { x: 0, y: 0, z: 0 },
+        q: [0, 0, 0, 1],
+      });
+      const kz = clear(s.size[2]) / (s.size[2] / 2);
+      const flat = new Float32Array(pts.flatMap((v) => [v.x * 0.995, v.y * 0.995, v.z * kz]));
+      desc = RAPIER.ColliderDesc.convexHull(flat) ?? RAPIER.ColliderDesc.cuboid(clear(s.size[0]), clear(s.size[1]), clear(s.size[2]));
+    } else {
+      desc = RAPIER.ColliderDesc.cuboid(clear(s.size[0]), clear(s.size[1]), clear(s.size[2]));
+    }
+    this.addCollider(desc.setMass(mass), { x: m.pos.x + p.x, y: m.pos.y + p.y, z: m.pos.z + p.z }, q, body, { house: this, id: m.id });
+  }
+
+  private addCollider(desc: RAPIER.ColliderDesc, pos: Vec3, q: Q, body: RAPIER.RigidBody, owner: Owner): void {
+    desc.setTranslation(pos.x, pos.y, pos.z).setRotation(rot(q)).setFriction(REST_FRICTION).setRestitution(0.1);
+    // Impact reporting only on moving pieces (a pair reports if either collider asks).
+    if (body.isDynamic()) desc.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(500);
+    // The standing house never moves: it only meets moving pieces (no pairs with the ground,
+    // its slab or other fixed things).
+    else if (body === this.body) desc.setCollisionGroups(FIXED_GROUPS);
+    this.sw.owner.set(this.sw.world.createCollider(desc, body).handle, owner);
+  }
+
+  /** The shapes of a loose chunk (Spec 09 v0.26): boxes that fill one larger box are one collider, with its parts' mass where they are. */
+  private addChunk(group: readonly number[], body: RAPIER.RigidBody): void {
+    const { boxes, rest } = chunkBoxes(group.map((id) => this.framing.members[id]!));
+    for (const box of boxes) {
+      const { pos, q, size, parts } = box;
+      const desc = RAPIER.ColliderDesc.cuboid(clear(size[0]), clear(size[1]), clear(size[2]));
+      const mid = qrot(qconj(q), pos);
+      const mass = parts.reduce((a, p) => a + p.mass, 0);
+      if (parts.length > 1) {
+        const at = (k: 0 | 1 | 2, o: number) => parts.reduce((a, p) => a + p.mass * ((p.lo[k] + p.hi[k]) / 2 - o), 0) / mass;
+        const com = [at(0, mid.x), at(1, mid.y), at(2, mid.z)];
+        const m = [mid.x + com[0]!, mid.y + com[1]!, mid.z + com[2]!];
+        // About the common center, along the box's axes.
+        const s = ([0, 1, 2] as const).map((k) => parts.reduce((a, p) => a + p.mass * ((p.hi[k] - p.lo[k]) ** 2 / 12 + ((p.lo[k] + p.hi[k]) / 2 - m[k]!) ** 2), 0));
+        desc.setMassProperties(mass, { x: com[0]!, y: com[1]!, z: com[2]! }, { x: s[1]! + s[2]!, y: s[0]! + s[2]!, z: s[0]! + s[1]! }, { x: 0, y: 0, z: 0, w: 1 });
+      } else desc.setMass(mass);
+      this.addCollider(desc, pos, q, body, { house: this, id: parts[0]!.id, ...(parts.length > 1 ? { box } : {}) });
+    }
+    for (const { m, shape } of rest) this.addShape(m, shape, (m.mass * shapeVolume(shape)) / m.collision.reduce((a, s) => a + shapeVolume(s), 0), body);
+    for (const id of group) this.bodyOf[id] = body;
   }
 
   /** World pose of a member (for rendering); lost members are parked far below ground. */
@@ -1303,6 +1352,7 @@ export class DetailHouse {
   addHole(face: number): void {
     if (face < 0 || face > 4) return;
     this.holes[face]! += IMPACT.holeArea;
+    this.solved = null;
     if (this.holes.reduce((a, h) => a + h, 0) >= IMPACT.breachArea - 1e-9) this.wasBreached = true;
   }
 
@@ -1527,6 +1577,7 @@ export class DetailHouse {
     const con = this.framing.connections[c]!;
     if (!this.intact[c]) return;
     this.intact[c] = false;
+    this.solved = null;
     // Glass: once any part of a pane cracks, the whole pane breaks into its shards.
     const pane = this.framing.members[con.from]!.pane;
     if (pane !== undefined)
@@ -1579,16 +1630,17 @@ export class DetailHouse {
     const loose = this.framing.members.filter((m) => this.attached[m.id] && !att[m.id] && !this.lost[m.id]).map((m) => m.id);
     for (const m of this.framing.members) if (this.lost[m.id]) att[m.id] = false;
     this.attached = att;
+    this.solved = null;
     if (!loose.length) return;
     for (const g of groupsOf(this.framing, this.intact, loose)) this.makeBody(g, this.body);
   }
 
   private makeBody(group: number[], from: RAPIER.RigidBody): void {
-    // Remove the group's colliders from their current body (collect first: removing while
-    // iterating isn't safe).
+    // Remove the group's colliders from the standing house (collect first: removing while
+    // iterating isn't safe). A chunk coming apart goes whole, once its parts have bodies.
     const inGroup = new Set(group);
     const doomed: RAPIER.Collider[] = [];
-    for (let i = 0; i < from.numColliders(); i++) {
+    for (let i = 0; !from.isDynamic() && i < from.numColliders(); i++) {
       const c = from.collider(i);
       const o = this.sw.owner.get(c.handle);
       if (o && o.house === this && inGroup.has(o.id)) doomed.push(c);
@@ -1615,7 +1667,8 @@ export class DetailHouse {
     }
     const body = this.sw.world.createRigidBody(desc);
     if (light) this.sw.lightBodies.set(body.handle, this);
-    for (const id of group) this.addColliders(id, body);
+    if (group.length > 1) this.addChunk(group, body);
+    else this.addColliders(group[0]!, body);
     this.groupBodies.set(body.handle, group);
     this.sw.bornAt.set(body.handle, this.sw.time);
     for (const [h, handle] of supported) h.wakeRubble(handle);
@@ -1765,6 +1818,7 @@ export class DetailHouse {
     Object.assign(lp.piece, { resting: false, grounded: false, snagged: false, snagDir: null });
     lp.held = false;
     lp.still = undefined;
+    lp.stuck = lp.tries = 0;
     if (this.lightMoved.includes(lp)) return;
     this.lightMoved.push(lp);
     this.lightChanged.push(...lp.members);
@@ -1822,6 +1876,8 @@ export class DetailHouse {
     const calm = DETAIL.calmMph * Math.sqrt(Math.min(1, this.framing.weakest));
     this.calmSkipped = this.refMph < calm && !impact && Math.abs(this.apc) < DETAIL.calmApcPa * this.framing.weakest;
     if (this.calmSkipped) return;
+    // Nothing in it could have come to its strength since its loads were last worked out (v0.26).
+    if (!impact && this.waits(w10)) return;
     // 30 Hz like the component model (wind loads change over tenths of a second), houses on
     // alternate steps; at once when something hits it (an impact lasts one step).
     if (!impact && (this.sw.stepCount + this.building.id) % DETAIL.solveEvery !== 0) return;
@@ -1856,7 +1912,8 @@ export class DetailHouse {
     ];
     // Studs broken in bending (STR-36): the frame lets go of the sill and of what bears on its
     // top plate at once, and blows in as a panel.
-    const broken = this.studCheck(w10, this.apc).filter((s) => s.M > s.cap);
+    const studs = this.studCheck(w10, this.apc);
+    const broken = studs.filter((s) => s.M > s.cap);
     for (const s of broken) {
       const as = { label: "Studs (bending)", capacity: s.cap };
       for (const c of this.framing.supportsOf[s.id]!) if (this.intact[c]) this.fail(c, s.M, as);
@@ -1871,7 +1928,34 @@ export class DetailHouse {
       for (const [c, load] of failed) this.fail(c, load);
       for (const [c, load, cap] of pried) this.fail(c, load, { label: "Porch ledger (prying)", capacity: cap });
       this.detach();
+    } else if (!impact && !windAt) {
+      let most = 0;
+      for (const s of studs) most = Math.max(most, s.M / s.cap);
+      for (const c of this.framing.connections) if (this.intact[c.id] && this.attached[c.from]) most = Math.max(most, this.conLoad[c.id]! / c.capacity);
+      this.solved = { most, w: { ...w10 }, apc: this.apc, step: this.sw.stepCount };
     }
+  }
+
+  /** What its loads were last worked out from, and how near the most loaded part of it was to its strength (null: work them out). */
+  private solved: { most: number; w: Vec3; apc: number; step: number } | null = null;
+
+  /**
+   * Can nothing in the house fail yet (Spec 09 v0.26)? Its loads grow with the wind's pressure and with the pressure
+   * difference, less its own weight, which is under twice any part's strength: the share by which they may have grown is
+   * half of what would close the gap. The wind's direction may turn by a few degrees.
+   */
+  private waits(w: Vec3): boolean {
+    const s = this.solved;
+    if (!s || DETAIL.waitSteps <= this.sw.stepCount - s.step) return false;
+    const room = 1 - s.most;
+    if (room <= 0) return false;
+    const was = s.w.x * s.w.x + s.w.z * s.w.z;
+    const now = w.x * w.x + w.z * w.z;
+    const q = (0.5 * AIR_DENSITY * was * room) / 6;
+    if (Math.abs(now - was) * 0.5 * AIR_DENSITY + Math.abs(this.apc - s.apc) > q) return false;
+    // (cos of the angle between them, against that of `waitDeg` times the gap.)
+    const dot = (w.x * s.w.x + w.z * s.w.z) / Math.sqrt(was * now);
+    return dot >= Math.cos((DETAIL.waitDeg * room * Math.PI) / 180);
   }
 
   /**
@@ -2512,7 +2596,9 @@ export class DetailHouse {
           p.grounded = false;
           p.snagged = false;
           p.snagDir = null;
-        } else if (!wakeIfForced(p, wind.at({ x: p.pos.x, y: 1, z: p.pos.z }))) continue;
+        } else if ((lp.tries && (this.lightTick + key * 15) % (15 << lp.tries) >= 15) || !wakeIfForced(p, wind.at({ x: p.pos.x, y: 1, z: p.pos.z }))) continue;
+        // (Held against something all that time: pressed to it again, it hasn't arrived anew; Spec 10 v0.18.)
+        if (lp.held && p.contact) p.contact.t = this.sw.time;
         lp.held = false;
         lp.still = undefined;
       }
@@ -2531,6 +2617,7 @@ export class DetailHouse {
       p.pos.y -= floor;
       // On the ground it feels the wind just above it (Spec 04 v1.6).
       stepPiece(p, wind.at({ x: p.pos.x, y: (p.grounded ? Math.max(p.pos.y, DEBRIS_REST_SAMPLE) : p.pos.y) + floor, z: p.pos.z }), STRUCT_DT);
+      if (lp.stiff) p.q = [qFrom[0], qFrom[1], qFrom[2], qFrom[3]];
       // A box of small contents that lands hard opens: its contents go on as fines in the
       // town's debris field (Spec 14 v1.3), and the box is gone from this house.
       if (holds && !wasGrounded && p.grounded && v0 > CONTENTS.box.openSpeed) {
@@ -2641,10 +2728,31 @@ export class DetailHouse {
     const t = this.sw.time;
     const turned = s ? 2 * Math.acos(Math.min(1, Math.abs(s.q[0] * p.q[0] + s.q[1] * p.q[1] + s.q[2] * p.q[2] + s.q[3] * p.q[3]))) * (180 / Math.PI) : Infinity;
     if (!s || Math.hypot(p.pos.x - s.pos.x, p.pos.y - s.pos.y, p.pos.z - s.pos.z) > DETAIL.heldDrift || turned > DETAIL.heldTurnDeg) {
+      // (Woken where it was held, it hasn't got away until it has moved from there.)
+      if (s) {
+        lp.tries = 0;
+        lp.stiff = false;
+      }
       lp.still = { pos: { ...p.pos }, q: [p.q[0], p.q[1], p.q[2], p.q[3]], t };
+      lp.stuck = 0;
       return;
     }
-    if (t - s.t < DETAIL.heldAfterS - 1e-9 || !(p.grounded || this.sw.lightSupported(p))) return;
+    // Stopped at every step and not moved at all: there is nothing to wait for (v0.26).
+    const stuck = !!p.blocked && Math.abs(p.pos.x - s.pos.x) + Math.abs(p.pos.y - s.pos.y) + Math.abs(p.pos.z - s.pos.z) < DETAIL.stuckDrift && turned < DETAIL.stuckTurnDeg;
+    lp.stuck = stuck ? (lp.stuck ?? 0) + 1 : 0;
+    const done = lp.stuck >= DETAIL.stuckSteps;
+    if (!done && t - s.t < DETAIL.heldAfterS - 1e-9) return;
+    if (!(p.grounded || this.sw.lightSupported(p))) {
+      // Stopped short of what is in its way, over and over: it was its turning that ran into something. The speed it had
+      // is gone, and it goes on without turning until it has got away from there (it hung in the air for good).
+      if (done) {
+        p.vel = { x: 0, y: 0, z: 0 };
+        lp.stuck = 0;
+        lp.stiff = true;
+      }
+      return;
+    }
+    lp.tries = done ? Math.min((lp.tries ?? 0) + 1, DETAIL.stuckTries) : 0;
     const w = wind.at({ x: p.pos.x, y: 1, z: p.pos.z });
     const wh = Math.hypot(w.x, w.z);
     p.resting = true;
@@ -2654,6 +2762,7 @@ export class DetailHouse {
     p.restedAt = Math.min(p.restedAt, t);
     lp.held = true;
     lp.still = undefined;
+    lp.stuck = 0;
   }
 
   /** Stop a light piece where its box first meets something fixed, and bounce it off. Returns whether it ends clear of everything
@@ -2894,10 +3003,26 @@ export class DetailHouse {
 }
 
 /** A light group flying on the Spec 04 debris model. */
+/** 5 mm clearance so neighboring parts don't overlap once one of them comes loose; only
+ *  1 mm through a thin part's thickness, or sheets and glass collide paper-thin and jitter. */
+const clear = (v: number) => (v < 0.05 ? Math.max(v / 2 - 0.0005, 0.002) : Math.max(v / 2 - 0.005, 0.002));
+
+/** Whose a collider is: a member's, or a loose chunk's box of several, of which `id` is the first. */
+export interface Owner {
+  house: DetailHouse;
+  id: number;
+  box?: ChunkBox;
+}
+
 interface LightPiece {
   piece: Piece;
   /** Where it was when it last moved more than DETAIL.heldDrift / heldTurnDeg, and when. */
   still?: { pos: Vec3; q: Q; t: number };
+  /** Steps in a row that it was stopped and didn't move at all, and how often in a row it was held for that (Spec 09 v0.26). */
+  stuck?: number;
+  tries?: number;
+  /** It keeps its turn: turning, it ran into something and could do nothing else. */
+  stiff?: boolean;
   /** At rest held by something other than the floor (Spec 09 v0.16): wakes if that goes. */
   held?: boolean;
   /** Rotation from house-local axes (the group's frame) to the piece's axes. */
