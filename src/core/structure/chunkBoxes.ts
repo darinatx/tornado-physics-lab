@@ -177,3 +177,29 @@ export function partAt(box: ChunkBox, at: Vec3): number {
   }
   return id;
 }
+
+/** How far past the outermost points a contact is taken to reach (m), and into the box. */
+const PATCH = 0.01;
+/**
+ * The parts of a chunk box under a contact's points (house axes) and their shares of its force, the largest first: by how much
+ * of the area the points span each covers. A chunk landing flat loads all it lands on, one that lands on a corner what is there.
+ */
+export function partsAt(box: ChunkBox, points: readonly Vec3[]): [id: number, share: number][] {
+  const inv = qconj(box.q);
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (const at of points) {
+    const p = qrot(inv, at);
+    [p.x, p.y, p.z].forEach((v, k) => ((lo[k] = Math.min(lo[k]!, v - PATCH)), (hi[k] = Math.max(hi[k]!, v + PATCH))));
+  }
+  const share = new Map<number, number>();
+  let sum = 0;
+  for (const o of box.parts) {
+    let w = 1;
+    for (let k = 0; k < 3; k++) w *= Math.max(0, Math.min(hi[k]!, o.hi[k]!) - Math.max(lo[k]!, o.lo[k]!));
+    if (w > 0) share.set(o.id, (share.get(o.id) ?? 0) + w);
+    sum += w;
+  }
+  if (!(sum > 0)) return [[partAt(box, qrot(box.q, { x: (lo[0]! + hi[0]!) / 2, y: (lo[1]! + hi[1]!) / 2, z: (lo[2]! + hi[2]!) / 2 })), 1]];
+  return [...share].map(([id, w]): [number, number] => [id, w / sum]).sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+}

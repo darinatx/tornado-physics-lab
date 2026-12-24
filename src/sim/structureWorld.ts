@@ -20,7 +20,7 @@ import { studCapacity, studMoment } from "../core/structure/studs";
 import type { Building } from "../core/damage/types";
 import { bodyPlates, plateExtent, pressureForce, rigidAero } from "../core/structure/aero";
 import type { BodyPlate } from "../core/structure/aero";
-import { chunkBoxes, partAt } from "../core/structure/chunkBoxes";
+import { chunkBoxes, partsAt } from "../core/structure/chunkBoxes";
 import type { ChunkBox } from "../core/structure/chunkBoxes";
 import { buildFraming, floorPlan, qconj, qmul, qrot, shapePoints, shapeVolume } from "../core/structure/framing";
 import type { Framing, Member, Q, Shape } from "../core/structure/framing";
@@ -339,25 +339,22 @@ export class StructureWorld {
   private readonly held = new Map<string, { since: number; step: number }>();
   /** Collider handle → owning house and member. */
   readonly owner = new Map<number, Owner>();
-  /** The member a contact between two colliders is at: a loose chunk's box can be several (Spec 09 v0.26). */
-  private memberAt(o: Owner, own: RAPIER.Collider | null, other: RAPIER.Collider | null): number {
-    if (!o.box || !own || !other) return o.id;
-    let [x, y, z, n] = [0, 0, 0, 0];
+  /** The members a contact between two colliders is at, and their shares of its force, the largest first: a loose chunk's box
+   *  can be several (Spec 09 v0.26). */
+  private membersAt(o: Owner, own: RAPIER.Collider | null, other: RAPIER.Collider | null): [id: number, share: number][] {
+    const b = own?.parent();
+    if (!o.box || !own || !other || !b) return [[o.id, 1]];
+    const t = b.translation();
+    const r = b.rotation();
+    const at: Vec3[] = [];
     this.world.contactPair(own, other, (m) => {
       for (let i = 0; i < m.numSolverContacts(); i++) {
         const p = m.solverContactPoint(i);
         if (!p) continue;
-        x += p.x;
-        y += p.y;
-        z += p.z;
-        n++;
+        at.push(qrot([-r.x, -r.y, -r.z, r.w], { x: p.x - t.x, y: p.y - t.y, z: p.z - t.z }));
       }
     });
-    const b = own.parent();
-    if (!n || !b) return o.id;
-    const t = b.translation();
-    const r = b.rotation();
-    return partAt(o.box, qrot([-r.x, -r.y, -r.z, r.w], { x: x / n - t.x, y: y / n - t.y, z: z / n - t.z }));
+    return at.length ? partsAt(o.box, at) : [[o.id, 1]];
   }
   /** Body handle → creation time (impacts are ignored while a piece separates). */
   readonly bornAt = new Map<number, number>();
@@ -914,7 +911,7 @@ export class StructureWorld {
         const d = part ? [...part.dims].sort((a, b) => b - a) : he ? [he.x * 2, he.y * 2, he.z * 2].sort((a, b) => b - a) : [1, 0.1, 0.05];
         const thin = d[2]! < 0.02;
         const o = this.owner.get(other);
-        const oid = o ? this.memberAt(o, oc, this.world.getCollider(h)) : -1;
+        const oid = o ? this.membersAt(o, oc, this.world.getCollider(h))[0]![0] : -1;
         this.recordTownHit(this.world.getCollider(h), oc.translation(), m, (e.totalForceMagnitude() * STRUCT_DT) / Math.max(m, 1e-6), d as [number, number, number], part ? part.family : thin ? "sheet" : d[0]! > 4 * d[1]! ? "rod" : "compact", o ? o.house.framing.members[oid]!.kind : part ? "tree" : "debris");
       }
       // A tree's contact held past the impact loads at its full force (Spec 09 v0.23): its
@@ -923,8 +920,6 @@ export class StructureWorld {
       for (const [h, sign] of pairs) {
         const o = this.owner.get(h);
         if (!o) continue;
-        const id = o.box ? this.memberAt(o, this.world.getCollider(h), this.world.getCollider(h === e.collider1() ? e.collider2() : e.collider1())) : o.id;
-        const m = o.house.framing.members[id]!;
         let k = 1;
         if (tree) {
           const key = `${tree.handle}:${h}`;
@@ -933,17 +928,22 @@ export class StructureWorld {
           this.held.set(key, { since, step: this.stepCount });
           if (this.time - since >= IMPACT_DURATION - 1e-9) k = 1 / soften;
         }
+        const hit = o.box ? this.membersAt(o, this.world.getCollider(h), this.world.getCollider(h === e.collider1() ? e.collider2() : e.collider1())) : ([[o.id, 1]] as [number, number][]);
         // Glass breaks by the hit's momentum (Spec 10 IMP-21): J = F·dt, p = J / (1 + e).
-        if (m.kind === "pane" && o.house.isAttached(id)) {
+        const id = hit[0]![0];
+        if (o.house.framing.members[id]!.kind === "pane" && o.house.isAttached(id)) {
           const other = this.world.getCollider(h === e.collider1() ? e.collider2() : e.collider1());
           const ob = other?.parent();
           if (ob && ob.isDynamic()) glassHits.push([o.house, id, (e.totalForceMagnitude() * STRUCT_DT) / 1.1, other!]);
         }
-        if (mag * k < 5 * m.mass * GRAVITY) continue;
-        // A hit on resting rubble brings it back to life (a tree's held weight isn't a hit).
-        const r = o.house.rubbleHandleOf(id);
-        if (r !== null && k === 1) hitRubble.push([o.house, r]);
-        o.house.addContact(id, sign * k * dir.x, sign * k * dir.y, sign * k * dir.z);
+        for (const [id, share] of hit) {
+          const f = k * share;
+          if (mag * f < 5 * o.house.framing.members[id]!.mass * GRAVITY) continue;
+          // A hit on resting rubble brings it back to life (a tree's held weight isn't a hit).
+          const r = o.house.rubbleHandleOf(id);
+          if (r !== null && k === 1) hitRubble.push([o.house, r]);
+          o.house.addContact(id, sign * f * dir.x, sign * f * dir.y, sign * f * dir.z);
+        }
       }
     });
     for (const [h, r] of hitRubble) h.wakeRubble(r);

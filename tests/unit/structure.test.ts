@@ -662,7 +662,7 @@ describe("Spec 09 — detail zone performance", () => {
   type Hit = { addContact(id: number, x: number, y: number, z: number): void };
 
   test("STR-41: a loose chunk's boxes fill the space its members' boxes fill, to 2.5 cm both ways, and each knows its parts", async () => {
-    const { chunkBoxes, partAt } = await import("../../src/core/structure/chunkBoxes");
+    const { chunkBoxes, partAt, partsAt } = await import("../../src/core/structure/chunkBoxes");
     const { qconj, qmul, qrot } = await import("../../src/core/structure/framing");
     const { CHUNK } = await import("../../src/config/structure");
     const f = buildFraming(house());
@@ -707,6 +707,23 @@ describe("Spec 09 — detail zone performance", () => {
         const mid = qrot(b.q, { x: (p.lo[0] + p.hi[0]) / 2, y: (p.lo[1] + p.hi[1]) / 2, z: (p.lo[2] + p.hi[2]) / 2 });
         const got = f.members[partAt(b, mid)]!;
         expect(got.id === p.id || got.pane !== undefined).toBe(true);
+      }
+      // Lying flat on its largest side, all of the force lands on what is at that side, by area; on a corner, on what is there.
+      for (const b of boxes) {
+        const thin = b.size.indexOf(Math.min(...b.size));
+        const corner = (i: number) => {
+          const at = [0, 1, 2].map((k) => (k === thin ? 0.5 : ((k > thin ? i >> 1 : i) & 1) - 0.5) * b.size[k]!);
+          const r = qrot(b.q, { x: at[0]!, y: at[1]!, z: at[2]! });
+          return { x: b.pos.x + r.x, y: b.pos.y + r.y, z: b.pos.z + r.z };
+        };
+        const flat = partsAt(b, [0, 1, 2, 3].map(corner));
+        expect(flat.reduce((a, [, w]) => a + w, 0)).toBeCloseTo(1, 9);
+        const at = qrot(qconj(b.q), corner(0));
+        const plane = [at.x, at.y, at.z][thin]!;
+        const face = [...new Set(b.parts.filter((p) => Math.abs(p.hi[thin]! - plane) < 0.005).map((p) => p.id))];
+        expect(face.length).toBeGreaterThan(0);
+        for (const id of face) expect(flat.some(([k]) => k === id), f.members[id]!.kind).toBe(true);
+        for (const [id] of partsAt(b, [corner(0)])) expect(b.parts.some((p) => p.id === id && [at.x, at.y, at.z].every((v, k) => v > p.lo[k]! - 0.026 && v < p.hi[k]! + 0.026))).toBe(true);
       }
     }
   });
@@ -771,8 +788,9 @@ describe("Spec 09 — detail zone performance", () => {
     // Let go of its sheathing, it is two or more bodies, and each has just the boxes of its own members.
     for (const id of on(frame.id)) for (const k of f.supportsOf[id]!) h.intact[k] = false;
     const again = h as unknown as { groupBodies: Map<number, number[]>; addContact: Hit["addContact"] };
+    const outer = on(frame.id).flatMap(on)[0]!; // (a chunk looks at itself when something in it gives: here, its siding)
     for (let k = 0; k < 40; k++) {
-      real(frame.id, 0, 1e5, 0);
+      real(outer, 0, 1e5, 0);
       sw.step(calm);
     }
     expect(again.groupBodies.size).toBeGreaterThan(1);

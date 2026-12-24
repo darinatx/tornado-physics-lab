@@ -1,6 +1,6 @@
 # Spec 09 — Structural Physics (Detail Zone)
 
-Status: Approved (v0.26) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
+Status: Approved (v0.27) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
 
 ## Purpose
 
@@ -191,8 +191,8 @@ when it splits), its boxes are put together:
 - A window's shards are one box while all are there. Glass is joined to nothing else.
 - A gable end's frame is a solid triangle to the touch (two, one each side of the ridge), standing or loose, as wall frames always were, not 25 separate studs.
 
-The shape stays the same to within those 2 to 2.5 cm; the mass, its center and its inertia are the members' own. The wind works on the members as before, and a hit still loads the member it struck: the one nearest
-to where the two bodies touch. A standing house keeps a box per member.
+The shape stays the same to within those 2 to 2.5 cm; the mass, its center and its inertia are the members' own. The wind works on the members as before, and a hit still loads what it struck: the members under
+the area where the two bodies touch, each by its share of that area, so a piece of roof that lands flat loads all it lands on and one that lands on a corner what is there. A standing house keeps a box per member.
 
 **Cost:** putting the boxes together happens only when a chunk forms; asking where a hit landed, only for contacts above the impact threshold.
 
@@ -627,7 +627,7 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
 - **STR-35**: A light piece held still by something other than the ground (lying on rubble,
   pressed against a wall by the wind) comes to rest within 0.5 s of stopping and stays where it
   lies; it wakes when the wind turns away from the wall, and when its support is removed.
-- **STR-41** *(v0.26)*: A loose chunk's boxes fill the space its members' boxes fill, to within 2.5 cm both ways, whole windows included, with the same mass, center of mass and inertia; a hit on one loads the member it struck; a chunk that splits has
+- **STR-41** *(v0.26)*: A loose chunk's boxes fill the space its members' boxes fill, to within 2.5 cm both ways, whole windows included, with the same mass, center of mass and inertia; a hit on one loads the members it struck, by their shares of the area it touches; a chunk that splits has
   its own boxes again on both sides.
 - **STR-42** *(v0.26)*: A light piece that something stops at 6 steps in a row without its moving is at rest at once; let go by the wind and stopped again, it is tried less often, down to once a second, and that is no new hit; its
   support going frees it as before. One whose turning alone is stopped falls on without turning.
@@ -709,6 +709,8 @@ unchanged.
 
 ## Changelog
 
+- v0.27 (2026-12-24, Phase 14 slice D): a hit on a loose chunk's box loads every member under the area where the two touch, by its share, not only the one nearest its middle (STR-41): a chunk landing flat put its whole weight on one shingle,
+  and the detailed houses lost 9% fewer connections over 16 seeds (5% now; chance is about 4%). Approved.
 - v0.26 (2026-12-24, Phase 14 slice D): a loose chunk's boxes are put together (STR-41); a light piece that can't move rests at once, and none hangs in the air (STR-42);
   a house waits until something in it could fail (STR-43). Approved.
 - v0.25 (2026-12-22, Phase 13 slice B): two-story homes stay out of the zone (the member model has one
