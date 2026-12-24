@@ -1,3 +1,4 @@
+import type RAPIER from "@dimforge/rapier3d-simd-compat";
 import { beforeAll, describe, expect, test } from "vitest";
 import { createTunnel } from "../../src/sim/tunnel";
 import type { Tunnel, TunnelScenario } from "../../src/sim/tunnel";
@@ -816,6 +817,144 @@ describe("Spec 10 v0.26: typed buildings' walls in the detail zone", () => {
       }
       // Its middle never gets past the wall's outside.
       expect(Math.max(...worst)).toBeLessThan(0);
+    }
+  });
+});
+
+describe("Spec 10 v0.28: heavy pieces and standing walls, roofs and floors", () => {
+  beforeAll(async () => {
+    await initRapier();
+  });
+  type V3 = { x: number; y: number; z: number };
+  type Thing = { h: V3; mass: number };
+  const things: Record<string, Thing> = {
+    rafters: { h: { x: 2.4, y: 0.07, z: 0.019 }, mass: 99 },
+    wall: { h: { x: 1.8, y: 1.2, z: 0.06 }, mass: 220 },
+    roof: { h: { x: 1.2, y: 0.1, z: 1.2 }, mass: 160 },
+  };
+  /** One building as the town's detail zone sets it up: a typed one, or a house on the component model. */
+  const standing = async (type: "stripMall" | "apartments" | "singleWide" | "house") => {
+    const { StructureWorld } = await import("../../src/sim/structureWorld");
+    const { DetailEngine } = await import("../../src/sim/detailZone");
+    const { createBlockBuilding } = await import("../../src/core/blocks/damage");
+    const { randomBlockSpec } = await import("../../src/core/blocks/layout");
+    const { townState } = await import("../../src/sim/townColliders");
+    const b = type === "house" ? null : createBlockBuilding(randomBlockSpec(type, 0, createRng(1), 0, 0, 0, "standard"));
+    const house = b ? null : exactHouse();
+    const engine = new DetailEngine(house ? [house] : [], b ? [b] : []);
+    const sw = new StructureWorld();
+    const priv = engine as unknown as { attachTown(sw: unknown): void; applyTown(s: unknown[]): void };
+    if (house) priv.applyTown([townState(0, house)]);
+    priv.attachTown(sw);
+    sw.ensureTown!(0, 0);
+    sw.world.step();
+    const parts = [...sw.townPlaneOf.keys()].map((h) => sw.world.getCollider(h)!);
+    expect(parts.length).toBeGreaterThan(4);
+    return { sw, parts, slideTo: (x: number, z: number) => ((house!.shift = { x, z }), priv.applyTown([townState(0, house!)])), top: b ? b.top : house!.wallHeight + house!.roofRise + 0.3, half: { x: (b ?? house!).width / 2, z: (b ?? house!).depth / 2 } };
+  };
+  const loose = async (sw: { world: RAPIER.World }, o: Thing & { pos: V3; vel: V3; spin?: V3; q?: { x: number; y: number; z: number; w: number } }) => {
+    const R = (await import("@dimforge/rapier3d-simd-compat")).default;
+    const body = sw.world.createRigidBody(
+      R.RigidBodyDesc.dynamic().setTranslation(o.pos.x, o.pos.y, o.pos.z).setRotation(o.q ?? { x: 0, y: 0, z: 0, w: 1 }).setLinvel(o.vel.x, o.vel.y, o.vel.z).setAngvel(o.spin ?? { x: 0, y: 0, z: 0 }).setAngularDamping(0.3).setSoftCcdPrediction(0.5),
+    );
+    const col = sw.world.createCollider(R.ColliderDesc.cuboid(o.h.x, o.h.y, o.h.z).setMass(o.mass).setFriction(0.6).setRestitution(0.1), body);
+    sw.world.propagateModifiedBodyPositionsToColliders();
+    return { body, col };
+  };
+  const calm = { at: () => ({ x: 0, y: 0, z: 0 }), deficit: () => 0 };
+  const into = (parts: readonly RAPIER.Collider[], o: { body: RAPIER.RigidBody; col: RAPIER.Collider }) => {
+    let deep = 0;
+    for (const p of parts) deep = Math.max(deep, -(p.contactShape(o.col.shape, o.body.translation(), o.body.rotation(), 0)?.distance ?? 0));
+    return deep;
+  };
+
+  test.each(["stripMall", "apartments", "singleWide", "house"] as const)("IMP-33: a rafter pair, a wall section and a piece of roof thrown at a %s, turning, are never more than 2 cm in its walls, roof or floors", async (type) => {
+    const deep: string[] = [];
+    for (const [name, thing] of Object.entries(things))
+      for (const v of [8, 25])
+        for (const w of [0, 14])
+          for (const [where, over] of [["wall", false], ["roof", true]] as const) {
+            const { sw, parts, top, half } = await standing(type);
+            const pos = over ? { x: 1, y: top + 2.8, z: half.z * 0.4 } : { x: 1.3, y: Math.min(2.6, top * 0.6), z: -half.z - 3 };
+            const vel = over ? { x: 2, y: -v, z: 1 } : { x: 2, y: 1, z: v };
+            const o = await loose(sw, { ...thing, pos, vel, spin: { x: w * 0.6, y: w * 0.3, z: w * 0.74 }, q: { x: Math.sin(0.2), y: 0, z: 0, w: Math.cos(0.2) } });
+            let worst = 0;
+            for (let k = 0; k < 60; k++) {
+              sw.step(calm);
+              worst = Math.max(worst, into(parts, o));
+            }
+            if (worst > 0.02) deep.push(`${name} at ${v} m/s, spin ${w}, at the ${where}: ${worst.toFixed(3)} m`);
+            sw.dispose();
+          }
+    expect(deep).toEqual([]);
+  });
+
+  test("IMP-33: the same thrown at the plant room on a tower's roof", async () => {
+    const { StructureWorld } = await import("../../src/sim/structureWorld");
+    const { DetailEngine } = await import("../../src/sim/detailZone");
+    const { createBlockBuilding } = await import("../../src/core/blocks/damage");
+    const { buildingSpecs } = await import("../../src/core/blocks/layout");
+    const deep: string[] = [];
+    for (const [name, thing] of Object.entries(things))
+      for (const v of [8, 25]) {
+        const blocks = buildingSpecs("midRise", 0, createRng(1)).map((s) => createBlockBuilding(s));
+        const room = blocks[1]!;
+        const sw = new StructureWorld();
+        (new DetailEngine([], blocks) as unknown as { attachTown(sw: unknown): void }).attachTown(sw);
+        sw.ensureTown!(room.x, room.z);
+        sw.world.step();
+        const parts = [...sw.townPlaneOf.keys()].map((h) => sw.world.getCollider(h)!);
+        const o = await loose(sw, { ...thing, pos: { x: room.x + 0.4, y: room.floorY + 2.2, z: room.z - room.depth / 2 - 3 }, vel: { x: 1, y: 1, z: v }, spin: { x: 8, y: 4, z: 10 } });
+        let worst = 0;
+        let hit = false;
+        for (let k = 0; k < 60; k++) {
+          sw.step(calm);
+          worst = Math.max(worst, into(parts, o));
+          hit ||= o.body.linvel().z < v / 2;
+        }
+        expect(hit, name).toBe(true);
+        if (worst > 0.02) deep.push(`${name} at ${v} m/s: ${worst.toFixed(3)} m`);
+        sw.dispose();
+      }
+    expect(deep).toEqual([]);
+  });
+
+  test("IMP-33: a house that shifts off its slab pushes a piece lying in its way, asleep, ahead of it", async () => {
+    const { sw, half, slideTo } = await standing("house");
+    const o = await loose(sw, { h: { x: 1.8, y: 0.4, z: 0.6 }, mass: 220, pos: { x: 0.7, y: 0.41, z: half.z + 0.7 }, vel: { x: 0, y: 0, z: 0 } });
+    for (let k = 0; k < 120; k++) sw.step(calm);
+    o.body.sleep();
+    let worst = 0;
+    for (let k = 1; k <= 90; k++) {
+      slideTo(0, k / 75);
+      sw.step(calm);
+      worst = Math.max(worst, into([...sw.townPlaneOf.keys()].map((h) => sw.world.getCollider(h)!), o));
+    }
+    expect(worst).toBeLessThan(0.02);
+    expect(o.body.translation().z).toBeGreaterThan(half.z + 1.7);
+    // (Not closed: a world that lost walls beside a sleeping body can't be, BL-100.)
+  });
+
+  test("IMP-33: a wall section leaning on a wall, run into by a piece ten times its weight, is squeezed, not pressed into the wall", async () => {
+    for (const v of [6, 15, 30]) {
+      const { sw, parts, half } = await standing("stripMall");
+      const face = -half.z;
+      const leaning = await loose(sw, { h: { x: 1.4, y: 1.2, z: 0.05 }, mass: 123, pos: { x: 1.3, y: 1.21, z: face - 0.055 }, vel: { x: 0, y: 0, z: 0 } });
+      for (let k = 0; k < 30; k++) sw.step(calm);
+      expect(into(parts, leaning)).toBeLessThan(0.02);
+      const chunk = await loose(sw, { h: { x: 2, y: 1, z: 0.4 }, mass: 1240, pos: { x: 1.8, y: 1.4, z: face - 1.6 }, vel: { x: 0, y: 0, z: v }, spin: { x: 0.5, y: 1, z: 0 } });
+      let worst = 0;
+      let back = 0;
+      for (let k = 0; k < 60; k++) {
+        sw.step(calm);
+        worst = Math.max(worst, into(parts, leaning), into(parts, chunk));
+        const u = chunk.body.linvel();
+        back = Math.max(back, -u.z);
+      }
+      expect(worst, `at ${v} m/s`).toBeLessThan(0.02);
+      expect(leaning.body.translation().z, `at ${v} m/s`).toBeLessThan(face); // still outside
+      expect(back, `at ${v} m/s`).toBeLessThan(v); // the chunk isn't thrown back faster than it came
+      sw.dispose();
     }
   });
 });
