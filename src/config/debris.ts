@@ -199,6 +199,8 @@ export const DEBRIS = {
   /** Flying pieces beyond this many core radii from the center are advanced every other
    *  debris step (30 Hz; Spec 04 v2.2): the wind out there changes over seconds. */
   farStepRmax: 1.5,
+  /** …and nearer ones slower than this (m/s): 0.25 m in two steps (Spec 04 v3.17). */
+  slowStep: 7.5,
   /** Bounce restitution on landing (only above minBounceSpeed). */
   restitution: 0.2,
   minBounceSpeed: 2,

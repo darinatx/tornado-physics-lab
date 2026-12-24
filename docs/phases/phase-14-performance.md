@@ -250,9 +250,11 @@ which the old full scan runs beside it and must agree.
 | *(D, built: DEB-54)* The parts of a building that no body can reach are out of the heavy engine's world | a body thrown at it at any speed; one at rest that is hit or wakes; one made beside it; one coming down from high up; **a parked car that may be pushed into it**; the building losing a part and being built anew; its sliding |
 | *(D, built: DEB-55)* A heavy piece below 40 m/s isn't swept to its first contact | its path having crossed a wall, roof or floor (checked after every step, and it is set back); a parked car in its way (swept at any speed) |
 | *(D, built: TREE-22)* A hinged tree gets 6 solver rounds more, not 16, and a stop keeps the ground from throwing it back up | the stop holds it only against what it landed on: wind that lifts it, a blow from a loose piece and its hinge breaking move it as before |
-| *(D, built: STR-41)* A loose chunk's boxes are put together in the detail zone | a part of it breaking off (both sides get boxes of their own); a hit on one part (the member struck is found from where the two touch); one shard leaving a whole window |
+| *(D, built: STR-41)* A loose chunk's boxes are put together in the detail zone | a part of it breaking off (both sides get boxes of their own); a hit on one part (the members struck are found from the area where the two touch); one shard leaving a whole window |
 | *(D, built: STR-42)* A light piece that can't move is at rest after 6 steps, and is tried less and less often | the wall it leans on going or changing (4 looks a second whatever the wind does); the wind letting it go, once a second at least; a blow or a new body beside it; nothing within reach: then it doesn't rest, it goes on without turning |
 | *(D, built: STR-43)* A detailed house's loads aren't worked out again until something in it could fail | wind or pressure changed by a sixth of the gap to its next failure, wind turned, a quarter of a second gone; a hit, a hole, a failure, a part coming loose: at once; parts that feel the wind where they stand: it doesn't wait at all |
+| *(D, built: SIM-11)* A changed ground tile goes to the page at most every sixth frame, and a hidden settled piece once | a new tile (at once); a tile that has stopped changing, or a paused sim: all of them are there after six more frames; a piece hidden, let go and settled again (it gets a new number); a restart |
+| *(D, built: DEB-56)* A loose piece slower than 7.5 m/s is stepped every other step, near the core too | the wind taking hold of it (every step again as soon as it is faster); a wall in its way, a house sliding at it (its path is checked over the whole double step); one pinned to a wall still makes one hit |
 | A ground tile isn't read again for the roughness | a cell's state changing; the tile being new; wind alone still makes a new field, so what waits for its wind looks again |
 | Vehicles and poles wait for their time | a new roughness field; a neighbor pole; a sliding house; debris; a car pushed by a car |
 | Things behind the camera or far off are drawn simply or not at all | a fast turn, a jump to another view, follow mode, the inspector's highlight, debris thrown toward the camera |
@@ -648,9 +650,10 @@ Left out of the plan, after the count:
 | The physics library's own step, on recorded input | 1.45 | 0.87 |
 | Light pieces, on recorded input | 1.81 | 1.03 |
 
-Built (Spec 09 v0.26):
+Built (Spec 09 v0.26 and v0.27):
 - *A loose chunk is a few boxes, not fifty* (STR-41): sheets that tile a roof slope are one box, and so are the shingles on them, a whole window's shards, and a gable's frame. Loose boxes went from 2,600 to about 1,400. The library had checked 18,600 pairs
-  of boxes to find 1,070 that touch, most of them parts of the same chunk. The shape is the same to 2.5 cm, the mass the same, and a hit still loads the part it struck.
+  of boxes to find 1,070 that touch, most of them parts of the same chunk. The shape is the same to 2.5 cm, the mass the same, and a hit still loads the parts it struck.
+  The first version put a whole landing on the one part nearest its middle; over 16 seeds the detailed houses then lost 9% fewer connections. Shared out by area (v0.27) it is 5%, of which chance is about 4.
 - *A light piece that can't move is at rest* (STR-42): of 885 moving light pieces 457 were stopped at every step, and 96% of those didn't move at all: shingles pressed to a wall by the wind.
 - *A house's loads wait until something in it could fail* (STR-43): the same results to the last bit, two in three load solutions saved.
 
@@ -660,3 +663,27 @@ Found on the way and fixed: a quarter of the stuck pieces hung in the air. Their
 Level 2 houses, which only the lab uses, still miss that one level (260 mph, as before), and STR-14 still stops at its outdated precondition (BL-055).
 
 Tried and dropped: building parts out of reach, as in the heavy engine (6% of the library's step at best); looking for what is in a light piece's way only when something is near (3%). Not needed: the wind on pieces every other step.
+
+### D4, second item: the rest of the sim's worker
+
+| ms a physics step, EF4 over the mixed town, by itself on a quiet machine | Slice C's end | After D4's first item | Now |
+|---|---|---|---|
+| Damage | 2.03 | 1.2 | 1.21 |
+| Loose debris | 2.11 | 1.97 | 1.69 |
+| Frame and recorder | 1.16 | about 1 | 0.66 |
+| The rest | 0.52 | 0.32 | 0.32 |
+| **Sim's worker** | **5.82** | about 4.5 | **3.89** |
+
+Built:
+- *A leaner frame* (Spec 08 v1.27, SIM-11): about 100 ground tiles of 20 kB went to the page in every frame, and a flag for every settled piece. Now each tile goes at most every sixth time and each flag once. The storm is the same to the last bit.
+- *Slow loose pieces every other step* (Spec 04 v3.17, DEB-56), as those far from the core already were: half of the loose pieces near the core move slower than 7.5 m/s. 0.3 ms a step.
+- *Loose pieces lying on heavy ones* are looked up once a step, not for each piece: the same results.
+
+**A town of 4 times the area** (SIM-19) now passes: a step costs 7% more (8.83 → 9.48 ms with the heavy engine in line), a frame 5% less (0.59 → 0.56 ms), against 10%.
+
+*The same storm:* inside every limit in both scenes, over 16 seeds each.
+
+Tried or measured, and not built:
+- *Shared wind for loose pieces* (BL-019, what this item was meant to be): the wind at loose pieces is 2–3% of this thread now, so sharing it could save less than the 3% a change must gain.
+- *A piece with room round it not looking at buildings until it could reach one:* the same results, but it saved 38% of the looks for 18% more of another kind: about 3%.
+- *Friction of a slow sliding piece worked out in two halves:* no nearer to stepping it every time (12 seeds, three kinds of piece, three winds).

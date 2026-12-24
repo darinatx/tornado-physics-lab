@@ -411,6 +411,7 @@ describe("Spec 04 v2.2 — far pieces at 30 Hz", () => {
     const flight = (farRmax: number) => {
       const field = new DebrisField(5);
       field.farRmax = farRmax;
+      field.slowStep = 0;
       // The tornado 2 km away; the pieces sit in a uniform 40 m/s wind (the tunnel flow).
       const s = { ...air(90), center: { x: -2000, z: 0 }, rMax: 300 };
       for (let i = 0; i < 200; i++) field.launch("stud", { x: i * 0.5, y: 30, z: 0 }, { x: 0, y: 0, z: 0 }, [0, 0, 0, 1], 0);
@@ -433,6 +434,57 @@ describe("Spec 04 v2.2 — far pieces at 30 Hz", () => {
     expect(Math.abs(half.y - every.y)).toBeLessThan(0.02 * travelled);
     expect(every.share).toBeCloseTo(1, 1);
     expect(half.share).toBeCloseTo(0.5, 1);
+  });
+
+  test("DEB-56: near the core slow pieces are stepped every other step until they are fast, end up where they do stepped every step, and none goes through a wall", async () => {
+    const { DEBRIS } = await import("../../src/config/debris");
+    const { overSlab: over } = await import("../../src/core/impact/envelope");
+    const house = exactHouse();
+    // 400 pieces in the core's reach: shingles and studs let go 20 m up in 90 mph, or blown by 40 mph against a house's west wall.
+    const flight = (slowStep: number, wind: number, at: (i: number) => { x: number; y: number; z: number }, walls: boolean) => {
+      const field = new DebrisField(5);
+      field.slowStep = slowStep;
+      field.dispersion = false;
+      const s = { ...air(wind), center: { x: 0, z: 0 }, rMax: 300 };
+      for (let i = 0; i < 400; i++) field.launch(i % 2 ? "stud" : "shingle", at(i), { x: 0, y: 0, z: 0 }, [0, 0, 0, 1], 0);
+      const start = field.pieces.map((p) => ({ ...p.pos }));
+      const dt = DEBRIS.stepInterval / 120;
+      const share = { slow: [0, 0], fast: [0, 0] };
+      const all = [...field.pieces];
+      for (let n = 0; n < 90; n++) {
+        const before = all.map((p) => ({ x: p.pos.x, y: p.pos.y, v: Math.hypot(p.vel.x, p.vel.y, p.vel.z) }));
+        field.step(dt, s, "open", false, n * dt, Infinity, walls ? { near: () => [house] } : undefined);
+        all.forEach((p, i) => {
+          if (p.resting || n === 0) return;
+          const c = share[before[i]!.v < DEBRIS.slowStep ? "slow" : "fast"];
+          c[0]! += +(p.pos.x !== before[i]!.x || p.pos.y !== before[i]!.y);
+          c[1]!++;
+        });
+      }
+      const mean = (f: (i: number) => number) => all.reduce((a, _, i) => a + f(i), 0) / all.length;
+      return { x: mean((i) => all[i]!.pos.x - start[i]!.x), y: mean((i) => all[i]!.pos.y - start[i]!.y), slow: share.slow[0]! / share.slow[1]!, fast: share.fast[0]! / share.fast[1]!, inside: all.filter((p) => over(house, p.pos) && Math.abs(p.pos.x) < house.width / 2 - 0.3 && p.pos.y < 2).length, against: all.filter((p) => p.pos.x < 0 && p.pos.x > -house.width / 2 - 1).length };
+    };
+    const aloft = (i: number) => ({ x: i * 0.5, y: 20, z: 0 });
+    const every = flight(0, 90, aloft, false);
+    const half = flight(DEBRIS.slowStep, 90, aloft, false);
+    const travelled = Math.hypot(every.x, every.y);
+    expect(travelled).toBeGreaterThan(15);
+    expect(Math.hypot(half.x - every.x, half.y - every.y)).toBeLessThan(0.02 * travelled);
+    expect(every.slow).toBeCloseTo(1, 1);
+    expect(half.slow).toBeCloseTo(0.5, 1);
+    expect(half.fast).toBeCloseTo(1, 1);
+    // Sliding over the ground, as far too (where each catches on something is chance, a few percent).
+    const lying = (i: number) => ({ x: i * 0.5, y: 0.03, z: 0 });
+    const slid = [0, DEBRIS.slowStep].map((v) => flight(v, 60, lying, false));
+    expect(slid[0]!.x).toBeGreaterThan(1);
+    expect(Math.abs(slid[1]!.x / slid[0]!.x - 1)).toBeLessThan(0.05);
+    // (Where that wall has no window: glass they may break.)
+    const wall = (i: number) => ({ x: -house.width / 2 - 1.5 - (i % 7) * 0.13, y: 0.6 + (i % 12) * 0.07, z: (i % 2 ? 1 : -1) * (1.3 + (i % 5) * 0.25) });
+    for (const slow of [0, DEBRIS.slowStep]) {
+      const f = flight(slow, 40, wall, true);
+      expect(f.against, `${slow} m/s`).toBeGreaterThan(100);
+      expect(f.inside, `${slow} m/s`).toBe(0);
+    }
   });
 });
 

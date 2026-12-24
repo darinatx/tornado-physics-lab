@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.16) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.17) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -170,6 +170,11 @@ that comes nearer is stepped every step again.
 
 Decision: at the light-debris peak of an EF5 (~3,000 flying pieces, 83% of the sim's compute),
 96% of the flying pieces are beyond 1.5 core radii.
+
+*(v3.17)* **A slow one near the core too:** below `slowStep` (7.5 m/s) a loose piece moves at most 0.25 m in two steps, wherever it is, less than the size of what it could meet, and its path is
+checked against buildings as one stretch as always. In an EF4 over the mixed town half of the loose pieces are that slow: sliding, stopped by a wall, or just let go. Once it is
+faster it is stepped every step again, a 1/30 s later at most. Heavy pieces aren't in this: their engine has its own steps.
+**Cost:** one comparison a piece; it saves about 15% of the loose pieces' steps in that scene.
 
 ### Heavy pieces are rigid bodies (v2.0)
 
@@ -804,6 +809,8 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 - **DEB-27**: Flying pieces beyond 1.5 core radii are advanced every other step by twice the
   step: a cloud of pieces far from the core ends up where it does stepped every step (mean
   position within 2% of the distance travelled), and each piece is stepped on half the steps.
+- **DEB-56** *(v3.17)*: Near the core a loose piece slower than 7.5 m/s is advanced every other step by twice the step, and every step once it is faster: let go in the core's wind, or falling, a cloud of pieces
+  ends up where it does stepped every step (mean position within 2% of the distance travelled; sliding over the ground within 5%, since where a piece catches on something is chance), and none goes through a wall that way.
 - **DEB-29**: A heavy wall panel that fails starts upright where it stood and tips about its
   base edge in its fall direction, coming to rest flat on the slab (fell in) or leaning off its
   edge (fell out) with no jump between steps of more than its speed allows.
@@ -885,6 +892,8 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.17 (2026-12-24, Phase 14 slice D): slow loose pieces are advanced at 30 Hz near the core too (DEB-56). Tried and not kept: a piece with room round it not looking at buildings until it could be
+  at one (the same results, but only 38% of the looks saved for 18% more of another kind: about 3%). Approved.
 - v3.16 (2026-12-24, Phase 14 slice D): the heavy world leaves out what can't matter: building parts no body can reach (DEB-54) and full sweeps below 40 m/s (DEB-55).
   Tried and dropped, as they gained nothing in the replay: the wind's push on a flying piece held for a second step (it also moved more parked vehicles), retiring what lies still in balance on a roof, smaller or larger solver islands, and
   lists of the buildings round each body. A higher weight limit wouldn't help either: hardly any heavy piece is under 80 kg. Approved.

@@ -1026,7 +1026,9 @@ describe("Spec 10 v0.17 — roof and siding hits show", () => {
 
 describe("Spec 10 v0.18 — impacts on arrival, presses in a sustained contact (BL-031)", () => {
   // exactHouse's west wall (face 2, plane −x) is at x = −7; a shingle 1.5 m up, driven at it.
-  const pinned = (b: Building, p: Piece, steps: number, t0 = 0, f = fieldWith(b, p)) => {
+  // (Stepped every step, as these tests drive it by hand: a slow piece otherwise is every other step, Spec 04 v3.17.)
+  const everyStep = (b: Building, p: Piece) => Object.assign(fieldWith(b, p), { slowStep: 0 });
+  const pinned = (b: Building, p: Piece, steps: number, t0 = 0, f = everyStep(b, p)) => {
     for (let i = 0; i < steps; i++) {
       // The wind holds it to the wall: each step it is driven back at 5 m/s, as a 60 Hz step
       // re-accelerates a pinned piece (a·Δt).
@@ -1048,6 +1050,10 @@ describe("Spec 10 v0.18 — impacts on arrival, presses in a sustained contact (
     // Every later contact was a press: it stays outside the wall with no rebound.
     expect(p.pos.x).toBeLessThan(-b.width / 2);
     expect(p.vel.x).toBeCloseTo(0, 9);
+    // The same stepped every other step.
+    const [b2, p2] = [exactHouse(), piece("shingle", { x: -7.55, y: 1.5, z: 0 }, { x: 5, y: 0, z: 1 })];
+    expect(pinned(b2, p2, 60, 0, fieldWith(b2, p2)).stats.impacts).toBe(1);
+    expect(p2.pos.x).toBeLessThan(-b2.width / 2);
   });
 
   test("IMP-25: a press zeroes the normal speed, doesn't speed it up along the wall, and loads nothing", () => {
