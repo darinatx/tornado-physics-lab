@@ -172,28 +172,35 @@ export function generateNeighborhood(seed: number, keep?: (b: Building) => boole
 
 /** Lookups over a given list of houses (the town's, or an explicit layout: Spec 08 v1.5). */
 export function neighborhoodOf(buildings: Building[]): Neighborhood {
-  // Spatial grid for lookups.
-  const grid = new Map<string, Building[]>();
-  const key = (i: number, j: number) => `${i},${j}`;
-  for (const b of buildings) {
+  // Spatial grid for lookups: a list for each cell of the square the buildings take up (by number, not by a text key:
+  // each flying piece asks several times a step).
+  const cellOf = (v: number) => Math.floor(v / CITY.cell);
+  const cells = buildings.map((b) => {
     const r = Math.hypot(b.width, b.depth) / 2 + 3;
-    for (let i = Math.floor((b.x - r) / CITY.cell); i <= Math.floor((b.x + r) / CITY.cell); i++)
-      for (let j = Math.floor((b.z - r) / CITY.cell); j <= Math.floor((b.z + r) / CITY.cell); j++) {
-        const k = key(i, j);
-        const list = grid.get(k);
-        if (list) list.push(b);
-        else grid.set(k, [b]);
+    return { b, i0: cellOf(b.x - r), i1: cellOf(b.x + r), j0: cellOf(b.z - r), j1: cellOf(b.z + r) };
+  });
+  const least = (f: (c: (typeof cells)[number]) => number) => cells.reduce((m, c) => Math.min(m, f(c)), Infinity);
+  const i0 = least((c) => c.i0);
+  const j0 = least((c) => c.j0);
+  const ni = cells.length ? 1 - least((c) => -c.i1) - i0 : 0;
+  const nj = cells.length ? 1 - least((c) => -c.j1) - j0 : 0;
+  const grid = new Array<Building[]>(ni * nj).fill(NONE as Building[]);
+  for (const c of cells)
+    for (let i = c.i0; i <= c.i1; i++)
+      for (let j = c.j0; j <= c.j1; j++) {
+        const k = (i - i0) * nj + j - j0;
+        if (grid[k] === NONE) grid[k] = [c.b];
+        else grid[k]!.push(c.b);
       }
-  }
+  const near = (x: number, z: number): readonly Building[] => {
+    const i = cellOf(x) - i0;
+    const j = cellOf(z) - j0;
+    return i >= 0 && j >= 0 && i < ni && j < nj ? grid[i * nj + j]! : NONE;
+  };
 
   return {
     buildings,
-    buildingAt(x, z) {
-      const list = grid.get(key(Math.floor(x / CITY.cell), Math.floor(z / CITY.cell)));
-      return list?.find((b) => containsPoint(b, x, z)) ?? null;
-    },
-    near(x, z) {
-      return grid.get(key(Math.floor(x / CITY.cell), Math.floor(z / CITY.cell))) ?? NONE;
-    },
+    buildingAt: (x, z) => near(x, z).find((b) => containsPoint(b, x, z)) ?? null,
+    near,
   };
 }
