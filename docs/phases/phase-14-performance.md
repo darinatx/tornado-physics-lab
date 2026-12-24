@@ -241,12 +241,13 @@ which the old full scan runs beside it and must agree.
 
 | Shortcut | What must wake it |
 |---|---|
-| A building far from the storm isn't looked at | wind in range; the storm's rear-flank winds, which reach farther; a debris hit; inside pressure still leaking out; a slide; the detail zone taking or giving it back; new tornado settings mid-run; a reset |
+| *(D: slice C found no such rule that changes nothing)* A building far from the storm isn't looked at | wind in range; the storm's rear-flank winds, which reach farther; a debris hit; inside pressure still leaking out; a slide; the detail zone taking or giving it back; new tornado settings mid-run; a reset |
 | Only changed buildings are sent | a change that doesn't raise the building's revision number (lost siding may be one); a house handed back by the detail zone; a reset or another town |
 | Only part of the roughness field is rebuilt | a flattened house, fallen trees, scoured ground, and all that lies downwind of them |
 | *(D)* An intact building, in town or in the detail zone, waits until the wind could break something | a debris hit; anything of it failing; a window breaking or another opening; a neighbor or tree falling on it; a new roughness field; suction vortices; the storm's rear-flank winds; a slide; a reset |
 | *(D)* A piece high in the air meets nothing | coming down; a taller building ahead; a sideways gust toward one; a tree top or crown reaching below its center; the detail zone taking it |
 | *(D)* A falling tree gets its extra solver rounds late | first touch of anything; the wind swinging it back up; its support going |
+| A ground tile isn't read again for the roughness | a cell's state changing; the tile being new; wind alone still makes a new field, so what waits for its wind looks again |
 | Vehicles and poles wait for their time | a new roughness field; a neighbor pole; a sliding house; debris; a car pushed by a car |
 | Things behind the camera or far off are drawn simply or not at all | a fast turn, a jump to another view, follow mode, the inspector's highlight, debris thrown toward the camera |
 | The storm's grids are rebuilt in parts | the life cycle's time-lapse, 4× speed, a new storm type, a reset, a lost graphics context |

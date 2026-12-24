@@ -218,6 +218,10 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
   there, a middle that moves farther in a step than 150 m/s takes it (a body set somewhere else shows no speed), and their hits on the
   buildings around by the same two limits.
 
+- **SIM-19** *(v1.25, validation)*: A town of 4 times the area costs at most 10% more per step and per frame for the same tornado. Measured with the default tornado
+  through the middle of the mixed town, by itself and with three more of it beside it (`tests/harness/four-towns.ts`), in turns on a quiet machine; nothing in the
+  other three may be hurt. The cost of drawing a larger town isn't in it. *Not met yet:* loose debris, the heavy engine and the frame cost the same in both, but every
+  building is worked out at every damage step (decision 5); the figures are in Phase 14's notes, the rest is its slice D.
 - **SIM-20** *(v1.25)*: At every step of a pass through each town, the heavy and detail engines are sent exactly the buildings that a full walk of
   the town finds changed since they were last sent.
 
@@ -247,7 +251,8 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 ## Changelog
 
 - v1.25 (2026-12-24, Phase 14 slice C): the same run to the last bit for less work. A frame carries only what changed; the change log and the storm's
-  path; the engines' hand-over from the log (SIM-20); the town and the snapshot made once. Approved.
+  path; the engines' hand-over from the log (SIM-20); the town and the snapshot made once; what a larger town may cost
+  (SIM-19). A sim can be given a ready-made town. Approved.
 - v1.24 (2026-12-23, BL-105 and BL-106): two counts were behind the sim. Fines spilled in a step weren't in its debris counts, and a
   connection that failed in the detail zone didn't send its house to the mirror. Physics unchanged. Approved.
 - v1.23 (2026-12-23, BL-096): a hanging piece fails the three-spot test too: what it explained away is fixed (Spec 04 v3.13). Approved.

@@ -142,6 +142,8 @@ export interface SimConfig {
   detailHouses?: number;
   /** Wind tunnel (Spec 12): these houses instead of the generated town. */
   houses?: readonly HouseSpec[];
+  /** A town of the caller's own, made at each reset, instead of the generated one (SIM-19: a larger town). */
+  world?: () => import("./world").World;
   /** Typed buildings (Spec 22) beside explicit `houses` (the lab, Spec 13 v1.3). */
   blocks?: readonly import("../core/blocks/types").BlockSpec[];
   /** Ground cover for the roughness field (Spec 17). Default: the town's (lawn over the

@@ -1061,7 +1061,7 @@ export function createSim(
     // The mixed town's plan (and so its paved lots) follows the seed.
     coverMemo = null;
     rng = createRng(currentSeed);
-    world = createWorld(currentSeed, withBuildings, config.area, config.houses, config.trees, config.treeLots, town, config.blocks);
+    world = config.world?.() ?? createWorld(currentSeed, withBuildings, config.area, config.houses, config.trees, config.treeLots, town, config.blocks);
     debris = new DebrisField(currentSeed);
     roughness = null;
     track = new GroundTrack(coverNow());

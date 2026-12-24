@@ -11,6 +11,7 @@ import type { VehicleBox } from "../core/impact/envelope";
 import { windAt } from "../core/wind/windField";
 import { hotZoneWorld } from "../core/storm/surfaceSample";
 import { generateNeighborhood, neighborhoodOf, withTwoStoryHomes } from "./city";
+import type { Neighborhood } from "./city";
 import type { HouseSpec } from "../core/damage/types";
 import { createHouse } from "../core/damage/building";
 import { createRng } from "./rng";
@@ -31,7 +32,9 @@ import { pavedWithin } from "../core/terrain/paving";
 import type { Paving } from "../core/terrain/paving";
 import { TREES } from "../config/trees";
 import { parkedVehicles, VehicleYard } from "./vehicles";
+import type { VehicleSpec } from "./vehicles";
 import { polesOf, PoleStand } from "./poles";
+import type { PoleSpec } from "../core/poles/load";
 import { ChangeLog, StormPath } from "./changes";
 
 export interface World {
@@ -107,7 +110,19 @@ function clearOfPaving(trees: TreeSpec[], paving: Paving | null): TreeSpec[] {
   return trees.filter((t) => !pavedWithin(paving, t.x, t.z, t.dbh / 2 + TREES.partClear)).map((t, id) => ({ ...t, id }));
 }
 
-export function createWorld(seed: number, withBuildings = true, area?: { x: number; z: number; radius: number }, houses?: readonly HouseSpec[], withTrees?: boolean, treeLots?: readonly number[], town: TownId = "houses", blockSpecs: readonly BlockSpec[] = []): World {
+/** What stands in a town and where, before anything happens to it. */
+export interface TownLayout {
+  hood: Neighborhood;
+  blocks: BlockBuilding[];
+  paving: Paving | null;
+  trees: TreeSpec[] | null;
+  poles: PoleSpec[] | null;
+  vehicles: VehicleSpec[] | null;
+}
+
+export const createWorld = (...town: Parameters<typeof layTown>): World => worldOf(layTown(...town));
+
+export function layTown(seed: number, withBuildings = true, area?: { x: number; z: number; radius: number }, houses?: readonly HouseSpec[], withTrees?: boolean, treeLots?: readonly number[], town: TownId = "houses", blockSpecs: readonly BlockSpec[] = []): TownLayout {
   const plan = withBuildings && !houses && town === "mixed" ? mixedTownPlan(seed) : null;
   const inArea = (b: { x: number; z: number }) => !area || Math.hypot(b.x - area.x, b.z - area.z) <= area.radius;
   const keep = area || plan ? (b: Building) => inArea(b) && (!plan || plan.houseAt(b.x, b.z)) : undefined;
@@ -127,18 +142,24 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
     ? null
     : houses
       ? withTrees === true
-        ? new TreeStand(clearOfBlocks(lotTrees(seed, treeLots ? treeLots.map((i) => hood.buildings[i]!) : hood.buildings), blocks))
+        ? clearOfBlocks(lotTrees(seed, treeLots ? treeLots.map((i) => hood.buildings[i]!) : hood.buildings), blocks)
         : null
       : withTrees !== false
-        ? new TreeStand(
-            [
-              ...clearOfPaving(townTrees(seed, hood.buildings, area ? (t) => Math.hypot(t.x - area.x, t.z - area.z) <= area.radius : undefined), paving),
-              ...(plan ? plantedTrees(seed, plan.planting, (x, z, r) => !!paving && !pavedWithin(paving, x, z, r)).filter(inArea) : []),
-            ].map((t, id) => (t.id === id ? t : { ...t, id })),
-          )
+        ? [
+            ...clearOfPaving(townTrees(seed, hood.buildings, area ? (t) => Math.hypot(t.x - area.x, t.z - area.z) <= area.radius : undefined), paving),
+            ...(plan ? plantedTrees(seed, plan.planting, (x, z, r) => !!paving && !pavedWithin(paving, x, z, r)).filter(inArea) : []),
+          ].map((t, id) => (t.id === id ? t : { ...t, id }))
         : null;
-  const poles = plan && paving ? new PoleStand(polesOf(seed, paving, hood.buildings, blocks, trees?.specs ?? []).filter(inArea).map((p, id) => (p.id === id ? p : { ...p, id }))) : null;
-  const vehicles = plan && paving ? new VehicleYard(parkedVehicles(seed, plan, hood.buildings, blocks, paving).filter(inArea).map((v, id) => (v.id === id ? v : { ...v, id })), paving) : null;
+  const poles = plan && paving ? polesOf(seed, paving, hood.buildings, blocks, trees ?? []).filter(inArea).map((p, id) => (p.id === id ? p : { ...p, id })) : null;
+  const vehicles = plan && paving ? parkedVehicles(seed, plan, hood.buildings, blocks, paving).filter(inArea).map((v, id) => (v.id === id ? v : { ...v, id })) : null;
+  return { hood, blocks, paving, trees, poles, vehicles };
+}
+
+export function worldOf(town: TownLayout): World {
+  const { hood, blocks, paving } = town;
+  const trees = town.trees && new TreeStand(town.trees);
+  const poles = town.poles && new PoleStand(town.poles);
+  const vehicles = town.vehicles && new VehicleYard(town.vehicles, paving);
   const histogram = new Array<number>(11).fill(0);
   histogram[0] = hood.buildings.length + blocks.filter(isLead).length;
   let destroyed = 0;
@@ -154,10 +175,13 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
   const path = new StormPath();
   const all: readonly (Building | BlockBuilding)[] = [...hood.buildings, ...blocks];
   const numbers = new Map(all.map((b, i) => [b, i]));
-  /** Buildings whose peak wind rose since the frame last took them, and a flag for each. */
+  /** Buildings whose peak wind rose since the frame last took them, with a flag and that peak (mph) for each: noted
+   *  while the building is at hand, so that a frame needn't fetch thousands of them for one number. */
   const peaks: number[] = [];
   const peaked = new Uint8Array(all.length);
-  const rose = (i: number) => {
+  const peakNow = new Float64Array(all.length);
+  const rose = (i: number, mph: number) => {
+    peakNow[i] = mph;
     if (peaked[i]) return;
     peaked[i] = 1;
     peaks.push(i);
@@ -188,7 +212,7 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
         for (const m of b.members ?? [b]) changes.add(numbers.get(m)!);
         if (lead.dod !== before) recount(lead.di, before, lead.dod);
       }
-      if (b.peakMph !== peak) rose(hood.buildings.length + j);
+      if (b.peakMph !== peak) rose(hood.buildings.length + j, b.peakMph);
     }
     return changed;
   }
@@ -237,9 +261,13 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
       return Math.min(...(("samples" in b && b.members) || [b]).map((m) => path.edge(m, reachOf(m))));
     },
     drainPeaks() {
-      const idx = Int32Array.from(peaks);
-      const mph = Float64Array.from(peaks, (i) => all[i]!.peakMph);
-      for (const i of peaks) peaked[i] = 0;
+      const idx = new Int32Array(peaks.length);
+      const mph = new Float64Array(peaks.length);
+      for (let k = 0; k < idx.length; k++) {
+        const i = (idx[k] = peaks[k]!);
+        mph[k] = peakNow[i]!;
+        peaked[i] = 0;
+      }
       peaks.length = 0;
       return { idx, mph };
     },
@@ -266,7 +294,7 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
             const mph = Math.hypot(w.x, w.y, w.z) / MS_PER_MPH;
             if (mph > b.peakMph) {
               b.peakMph = mph;
-              rose(i);
+              rose(i, b.peakMph);
             }
           }
           continue;
@@ -288,7 +316,7 @@ export function createWorld(seed: number, withBuildings = true, area?: { x: numb
           if (b.dod !== before) recount(2, before, b.dod);
           changes.add(i);
         } else if (hit) changes.add(i);
-        if (b.peakMph !== peak) rose(i);
+        if (b.peakMph !== peak) rose(i, b.peakMph);
       }
       if (blocks.length && updateBlocks(dt, s, terrain, time, onBlockFail)) changed = true;
       if (changed) version++;

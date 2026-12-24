@@ -218,7 +218,7 @@ describe("Spec 18 — benchmark", () => {
     const timing = files.filter((f) => f.endsWith(".timing.test.ts"));
     const names = (f: string) => [...readFileSync(join(dir, f), "utf8").matchAll(/^\s*test(?:\.\w+)?\(\s*(["'`])(.*?)\1/gm)].map((m) => m[2]!);
     const timed = timing.flatMap(names).join("\n");
-    for (const id of ["VEH-05", "BLDG-15", "STR-30", "HSE-13", "LAB-11", "TUN-10", "TERR-13", "TERR-24", "RADAR-11", "REP-15", "IMP-13"]) expect(timed, id).toMatch(new RegExp(`\\b${id}\\b`));
+    for (const id of ["VEH-05", "BLDG-15", "STR-30", "HSE-13", "LAB-11", "TUN-10", "TERR-13", "TERR-24", "RADAR-11", "REP-15", "IMP-13", "SIM-19"]) expect(timed, id).toMatch(new RegExp(`\\b${id}\\b`));
     // Elsewhere, no name promises a time or a cost, and no expectation compares one with a limit.
     const limit = /expect\([^;]*\b(\w*Ms|ms|wallS|perf\.speed)\b[^;]*\.toBe(Less|Greater)Than\w*\((?!0\))/;
     for (const f of files.filter((x) => !timing.includes(x))) {
