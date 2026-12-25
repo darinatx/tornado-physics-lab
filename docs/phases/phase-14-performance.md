@@ -3,7 +3,8 @@
 Status: In progress. Started 2026-12-24 on branch `phase-14-performance`, from `main` at `phase-13-done`. Scope agreed with
 the user 2026-12-23; this plan replaces the draft of that day (what changed is below). Slice A is done (its notes are below), and the user settled
 the targets and BLDG-15 the same day. Slices B1, B2 and B3 are built, and
-B2's target is met. Slice C is built: the same runs to the last bit, the sim's worker 15% faster, the size target not met (notes at the end).
+B2's target is met. Slice C is built: the same runs to the last bit, the sim's worker 15% faster. Slice D is built: every physics thread inside its 4 ms in all three
+scenes, the size target met, results inside the limits set beforehand (notes at the end). Next: the profiling slice (F); slice E isn't needed for the targets.
 
 ## Goal
 
@@ -279,14 +280,14 @@ Taken in by the user on 2026-12-23.
 | Items | Slice | What to expect |
 |---|---|---|
 | BL-012 | A | speed tests that fail when the machine is busy |
-| BL-027, BL-061 | A, D | old or busy-machine figures, measured again first. BL-061 passed twice alone in Phase 13's validation (13.7 and 13.8 of 16 ms), so it may simply close |
-| BL-089, BL-099 | A, C, D | the mixed town's extra cost, and the heavy engine at its limit |
+| BL-027, BL-061 | A, D | old or busy-machine figures, measured again first. BL-061 passed twice alone in Phase 13's validation (13.7 and 13.8 of 16 ms), so it may simply close. *BL-061 closed 2026-12-24* |
+| BL-089, BL-099 | A, C, D | the mixed town's extra cost, and the heavy engine at its limit. *Closed 2026-12-24* |
 | BL-034, BL-039 | B | graphics time against a possible lag in the storm's light or stutter in the funnel: the user judges |
 | BL-014, BL-015 | C | both partly done in Phase 13; what is left is small. *Closed 2026-12-24* |
 | BL-018 | C | the rebuild, and the copying, which the item doesn't mention. *Closed 2026-12-24* |
-| BL-051 | D | the heavy engine's contacts: the largest single cost |
-| BL-019 | D | a smaller speedup that may change the last digit |
-| BL-002, BL-052 | D | the detail zone; BL-002's own test passes on a quiet M5 (9.8 of 16 ms), but that is real time on the M5, not on a laptop |
+| BL-051 | D | the heavy engine's contacts: the largest single cost. *Closed 2026-12-24* |
+| BL-019 | D | a smaller speedup that may change the last digit. *Closed 2026-12-24: too small now* |
+| BL-002, BL-052 | D | the detail zone; BL-002's own test passes on a quiet M5 (9.8 of 16 ms), but that is real time on the M5, not on a laptop. *Closed 2026-12-24* |
 
 BL-016 (the benchmark ran through `tsx`) has been fixed since Spec 18 v1.2; to close at the review. All other open items stay parked.
 
@@ -342,9 +343,9 @@ But much of it is built already, and its estimate of 2 to 4 times faster assumes
 
 - [x] Slice A: BENCH-10 to BENCH-13 pass; figures recorded; targets and BLDG-15 settled by the user (2026-12-24)
 - [ ] Slice B: the picture and movement targets; every change of look approved by the user
-- [ ] Slice C: the size target (SIM-19): not met, waits for D4. All three scenes' fingerprints unchanged by the slice: done 2026-12-24
-- [ ] Slice D: results compared over several seeds inside the limits set beforehand; every thread within its budget in all three scenes, or the user's decision on what isn't
-- [ ] Every shortcut's wake-up tests pass
+- [x] Slice C: the size target (SIM-19): met with slice D (2026-12-24). All three scenes' fingerprints unchanged by the slice: done 2026-12-24
+- [x] Slice D: results compared over several seeds inside the limits set beforehand; every thread within its budget in all three scenes (2026-12-24)
+- [x] Every shortcut's wake-up tests pass (slices C and D, 2026-12-24)
 - [ ] No new pass-through, and no criterion that passed at `phase-13-done` fails
 - [ ] Every backlog item above closed, or decided by the user
 - [ ] Profiling slice done; before and after for every row of "Where it stands"
@@ -569,6 +570,29 @@ errors. Asked for 4×, it ran at 1.7–2.1× with the core in the mixed town.
 
 Against `5bf07d7`, always.
 
+**Where it ended** (`bench:ab` against `5bf07d7`, three runs each in turns, 2026-12-24; ms a 1/120 s step on the M5, each thread's budget 4):
+
+| Scene | Sim's worker | Heavy engine | Slowest detail engine |
+|---|---|---|---|
+| EF4 over the mixed town | 5.55 → **3.86** | 4.85 → **3.80** | |
+| Detail zone, core passage | 3.72 → **2.65** | 1.46 → **1.13** | 5.86 → **3.75** |
+| EF4 over the houses-only town (new code only, two runs) | **2.95** | **2.08** | |
+
+Every thread is inside its budget in every scene, by 3 to 6% where it is tightest. The whole step: 9.29 → 7.17 ms in the mixed town (−23%), 16.29 → 10.73 in the detail zone's scene (−34%).
+The tests with a time limit pass: VEH-05 (3.87 of 4 ms) and BLDG-15 (sim 3.89, heavy 3.87), which failed at slice A, STR-30 (7.2 of 16) and HSE-13 (11.7 of 16).
+
+**The same storm** (`compare`, 16 seeds in each scene, the final code): inside every limit. One figure moved by more than chance: the mean peak wind at buildings in the detail zone's scene, by 0.02 mph of 38 (limit 0.19), because a waiting
+building's peak is filled in at its next look. The largest shifts after it: the detailed houses lose 5% fewer connections (limit 12.5%, chance about 4%), and light pieces lie 0.1 to 0.8 m nearer of 16 to 18 (limit 1.1 to 1.3).
+
+**Checked once at the end:** the fast suite (1,000 tests) and the trace; nothing through a building or a slab in 30 s of an EF4 over three detail spots in both towns, in a 20 s town pass, and with level 2 houses (IMP-17, IMP-19, IMP-31, HSE-12);
+the detailed houses' calibration (STR-24, all ten degrees); poles, vehicles and trees against their published data (UTIL-03, VEH-04, SIM-18, TREE-04, DEB-24, IMP-20). What still fails failed before: VEH-03 (BL-083), TREE-05 (BL-045), HSE-09 at DOD 10 (BL-050), STR-14 (BL-055).
+- *VEH-03 misses a second figure now:* 18% of vehicles moved beside EF1–2 houses on its two seeds, 23% before, 28% surveyed. Over the 16 seeds above as many vehicles move as before, so most likely chance (BL-083).
+- *IMP-31's check was wrong once, not the sim:* the library gave 2.3 cm for a panel 0.9 cm into a slab's edge, and either answer when the panel moved by a micrometer. The check asks again now (Spec 10 v0.30).
+
+**In the app** (`tornado-sim-alt`, the default EF4 over the mixed town, then over the houses-only town): damage, debris, readout and radar as before, no console errors. Asked for 4×, it ran at 1.6–2.2× with the core in the mixed town and 1.3–1.9× in the
+houses-only one: no faster than slice C's look, though the threads take a third less. The Claude window was covered, and macOS holds a covered page back (it drew one frame a second until that was worked around), so this isn't a
+measurement. **For the profiling slice:** the speed held at 4× with the window in view, and if it is still under 2×, what the threads wait for.
+
 ### D1: the tools
 
 - *`npm run bench:detail`* (BENCH-15): recorded input for the detail zone, 96 s for old and new code. Both replays also give the 95th percentile and the worst step.
@@ -618,7 +642,7 @@ A building is looked at only when wind and pressure together could break the wea
 
 | ms a physics step, on recorded input | Before | Now |
 |---|---|---|
-| All | 4.81 | 4.05 |
+| All (in the whole benchmark: 4.85 → 3.80) | 4.81 | 4.05 |
 | 95% of steps under | 5.26 | 4.85 |
 | Worst step | 13.3 | 9.9 |
 | The physics library's own step | 3.37 | 2.41 |
@@ -646,7 +670,7 @@ Left out of the plan, after the count:
 | ms a physics step, the slowest engine | Before | Now |
 |---|---|---|
 | On recorded input | 4.76 | 3.06 |
-| In the whole benchmark, before houses waited for their loads | 5.87 | 4.05 |
+| In the whole benchmark | 5.86 | 3.75 |
 | The physics library's own step, on recorded input | 1.45 | 0.87 |
 | Light pieces, on recorded input | 1.81 | 1.03 |
 
@@ -672,7 +696,7 @@ Tried and dropped: building parts out of reach, as in the heavy engine (6% of th
 | Loose debris | 2.11 | 1.97 | 1.69 |
 | Frame and recorder | 1.16 | about 1 | 0.66 |
 | The rest | 0.52 | 0.32 | 0.32 |
-| **Sim's worker** | **5.82** | about 4.5 | **3.89** |
+| **Sim's worker** | **5.82** | about 4.5 | **3.89** (3.86 in the final benchmark) |
 
 Built:
 - *A leaner frame* (Spec 08 v1.27, SIM-11): about 100 ground tiles of 20 kB went to the page in every frame, and a flag for every settled piece. Now each tile goes at most every sixth time and each flag once. The storm is the same to the last bit.

@@ -769,7 +769,7 @@ houses-only town. What keeps the cost down:
   (BL-051, BL-089). The limit stands and the test fails until then: deferred to Phase 14 by the user, 2026-12-23 *(v1.14)*. *(v1.13)* 1.44 times after Phase 13's four fixes
   (8.41 against 5.83).
 - *(v1.18)* **The ratio is replaced** (the user, 2026-12-24). It rose whenever the houses-only town got faster, and said nothing about how fast either town is. At the change it stood at 1.45.
-  Against the budgets of 4 ms a step: the sim's worker 7.06, the heavy-debris engine 5.22 (Spec 18's `mixed-ef4`, quiet M5). So BLDG-15 still fails, until Phase 14's slices C and D bring both down.
+  Against the budgets of 4 ms a step: the sim's worker 7.06, the heavy-debris engine 5.22 (Spec 18's `mixed-ef4`, quiet M5). So BLDG-15 failed until Phase 14's slices C and D brought both down: 3.86 and 3.80 (2026-12-24), and it passes.
 
 ## Interface
 
