@@ -15,6 +15,7 @@ import { createSim } from "../../src/sim/loop";
 import type { Sim } from "../../src/sim/loop";
 import { membersAt, PassThroughMonitor } from "../../src/sim/passThrough";
 import type { Tracked, Violation } from "../../src/sim/passThrough";
+import type RAPIER from "../../src/sim/rapier";
 import { initRapier } from "../../src/sim/structureWorld";
 import { SanityMonitor } from "./sanity";
 
@@ -41,6 +42,8 @@ export interface SpotResult {
   under: Record<string, number>;
   /** Loose bodies of the detail engine with a solid over `SUNK` m into a slab, their own house's too (IMP-31): body-steps, and the deepest. */
   sunk: { steps: number; worst: number; what: string };
+  /** Steps a tree on its hinge was over 2 cm into a slab: not a house's piece, so not IMP-31's (BL-110). */
+  treesIn: number;
   /** The first few, for a failure's message. */
   examples: string[];
   alarms: string[];
@@ -60,6 +63,16 @@ export const UNDER = 0.3;
 /** A solid this far into a slab (m) isn't lying on it. */
 export const SUNK = 0.02;
 
+/** How far a solid is in a slab (m): the shortest way out Rapier finds. Its answer for a thin panel on a slab's edge jumps between two ways
+ *  out (0.9 and 2.3 cm) when the panel moves by a micrometer, so where it says too deep it is asked again a hair to each side. */
+export function depthIn(slab: RAPIER.Collider, c: RAPIER.Collider): number {
+  const t = c.translation();
+  const at = (x: number, y: number, z: number) => -(slab.contactShape(c.shape, { x: t.x + x, y: t.y + y, z: t.z + z }, c.rotation(), 0)?.distance ?? 0);
+  let d = at(0, 0, 0);
+  for (const e of [1e-6, -1e-6, 1e-5, -1e-5, 1e-4, -1e-4]) if (d > SUNK) d = Math.min(d, at(e, 0, 0), at(0, e, 0), at(0, 0, e));
+  return d;
+}
+
 /** Every loose body's solids against every slab of its world, by Rapier's own pairs and contacts: each body's deepest, if over `SUNK`. */
 export function sunkInSlabs(engines: readonly DetailEngine[]): { what: string; depth: number }[] {
   const out: { what: string; depth: number }[] = [];
@@ -71,8 +84,8 @@ export function sunkInSlabs(engines: readonly DetailEngine[]): { what: string; d
         sw.world.contactPairsWith(slab, (c) => {
           const b = c.parent();
           if (!b || !b.isDynamic()) return;
-          const hit = slab.contactShape(c.shape, c.translation(), c.rotation(), 0);
-          if (hit && -hit.distance > Math.max(SUNK, deep.get(b.handle) ?? 0)) deep.set(b.handle, -hit.distance);
+          const d = depthIn(slab, c);
+          if (d > Math.max(SUNK, deep.get(b.handle) ?? 0)) deep.set(b.handle, d);
         });
       for (const [handle, depth] of deep) {
         const h = sw.houses.find((q) => q.groupBodies.has(handle));
@@ -120,12 +133,17 @@ export async function detailSpot(run: SpotRun): Promise<SpotResult> {
   const monitor = new PassThroughMonitor(sim.world.buildings, sim.world.blocks);
   let houses = 0;
   const sunk = { steps: 0, worst: 0, what: "" };
+  let treesIn = 0;
   while (sim.time < (3.2 * rMax) / speed) {
     sim.advance(1 / 60);
     monitor.observe(sim.time, movingThings(sim));
     alarm.step(sim);
     houses = Math.max(houses, sim.detail.houses.size);
     for (const b of sunkInSlabs(engines)) {
+      if (b.what === "tree") {
+        treesIn++;
+        continue;
+      }
       sunk.steps++;
       if (b.depth > sunk.worst) Object.assign(sunk, { worst: b.depth, what: `${b.what}, ${b.depth.toFixed(3)} m at ${sim.time.toFixed(2)} s` });
     }
@@ -154,6 +172,7 @@ export async function detailSpot(run: SpotRun): Promise<SpotResult> {
     crossed,
     under: Object.fromEntries([...down].map(([k, s]) => [k, s.size])),
     sunk,
+    treesIn,
     examples: [...first.values()].slice(0, 12).map(said),
     alarms: alarm.finish(sim),
     houses,

@@ -180,6 +180,29 @@ describe("Spec 10 — debris never passes through houses or foundations", () => 
     }
   });
 
+  test("IMP-31: how deep a solid is in a slab is the shortest way out, also where the library's query gives a longer one", async () => {
+    const R = (await import("../../src/sim/rapier")).default;
+    const { initRapier } = await import("../../src/sim/structureWorld");
+    const { depthIn, SUNK } = await import("../harness/detailSpot");
+    await initRapier();
+    const world = new R.World({ x: 0, y: 0, z: 0 });
+    const slab = world.createCollider(R.ColliderDesc.cuboid(5.898751924121752, 0.4, 6.337562066577375).setTranslation(-411.5, -0.1, -110.5).setRotation({ x: 0, y: 0.9999467134475708, z: 0, w: -0.010323013179004192 }));
+    // A gable's sheathing on the slab's edge, as it was in an EF4 (seed 1, 2.35 s): 0.9 cm in, and the query says 2.3.
+    const panel = world.createCollider(
+      R.ColliderDesc.cuboid(1.9747506413739178, 0.2856328704673795, 0.007).setTranslation(-406.28759765625, 0.4749445915222168, -106.37142181396484).setRotation({ x: -0.07005536556243896, y: 0.6975566148757935, z: 0.676033616065979, w: 0.22690434753894806 }),
+    );
+    const d = depthIn(slab, panel);
+    expect(d).toBeGreaterThan(0.005);
+    expect(d).toBeLessThan(0.01);
+    // One that is in deep is still found, as deep as it is.
+    for (const y of [0.021, 0.05, 0.2]) {
+      const flat = world.createCollider(R.ColliderDesc.cuboid(0.5, 0.3, 0.5).setTranslation(-411, 0.6 - y, -110));
+      expect(depthIn(slab, flat)).toBeCloseTo(y, 3);
+      expect(depthIn(slab, flat)).toBeGreaterThan(SUNK);
+    }
+    world.free();
+  });
+
   test("IMP-31: a detailed house's member is watched by a point that is on it, and against its own house's slab too, not its own walls", () => {
     const b = { ...exactHouse(), detail: true } as Building;
     const framing = buildFraming(b);

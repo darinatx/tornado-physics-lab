@@ -1,6 +1,6 @@
 # Spec 10 — Debris Impacts
 
-Status: Approved (v0.29) — Phase 6 slice A (impact physics and component houses) and the first
+Status: Approved (v0.30) — Phase 6 slice A (impact physics and component houses) and the first
 part of slice B (detail-zone pieces hit the houses around them). The rest of slice B is outlined
 at the end.
 
@@ -562,6 +562,8 @@ n + lead, which they are certain to have reached):
 
 ## Changelog
 
+- v0.30 (2026-12-24, Phase 14 slice D): how IMP-31's long check measures: how deep a solid is in a slab is the shortest way out. The library's query can give a longer one (2.3 cm for 0.9), so it is asked again
+  a hair to each side where it says too deep. Trees on their hinge, which IMP-31 leaves out, are counted apart (BL-110). The rule itself is unchanged. Approved.
 - v0.29 (2026-12-24, BL-111): what a sliding mobile home does to the loose pieces round it in the detail zone is in Spec 22 v1.17 now (BLDG-31); it
   was left open here. No change to this spec's own rules. Approved.
 - v0.28 (2026-12-24, BL-109): heavy pieces stay out of standing walls, roofs and floors (IMP-33), as v0.26 did for slabs. Thrown in a test they
