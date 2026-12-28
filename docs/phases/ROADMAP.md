@@ -114,8 +114,10 @@ Collected before their specs are written.
 
 ### Phase 17 — highways and overpasses
 
-- **What Phase 16 hands over** (the user's decision, 2026-12-28): every crossing flat but in its final layout, with its place, angle, widths and which road passes over. A junction of two freeways is a cloverleaf with a single
-  crossing, so this phase lifts one road and adds one bridge there; no ramp has to move.
+- **What Phase 16 hands over** (the user's decision, 2026-12-28): every crossing flat but in its final layout, with its place, angle, widths and which road passes over. Where two freeways cross, a cloverleaf needs one
+  bridge. Where one ends at another, a wide split needs three: two ramps over the freeway and one over the other ramp. A main road that passes near a junction runs under
+  a bridge wide enough for the freeway and a ramp beside it. That makes some 15 such bridges in a large metro and 45 to 50 in a major one *(from the mock-up)*, besides the
+  plain crossings; no ramp has to move. The two ramps of a split that climb are about 800 m long, and cross the freeway at a slant of 19–40°, on bridges of 65–130 m.
 - **Why its own phase, after 16:** an overpass needs a highway to cross, and today every street is the same local street on flat
   ground. The wind under a bridge is also a model of its own: the sim's wind has no speed-up or shelter around any single
   structure (Spec 01).

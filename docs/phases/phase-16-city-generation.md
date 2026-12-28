@@ -20,6 +20,9 @@ as sound for the physics as today's mixed town.
 | Where a storm crosses a big city | A small map of the town, on which the path can be dragged. It opens with a good path set |
 | How long the path can be | **As long as real ones:** either end can be pulled, up to about 50 km. The simulated map moves with the storm |
 | Where highways cross other roads | **Flat for now.** Junctions get their final layout in this phase; Phase 17 lifts one road at each |
+| Streets near freeways | Dead ends only where they are worth having, and no streets round a ramp to avoid one. Main roads go straight on where they can. Two streets that nearly face each other across a main road become one. Checked on a sketch first, then **in every type of town** |
+| A freeway that ends at another | **A wide split with every turn,** the two left turns on bridges. Not a trumpet: "looks weird" |
+| Parking | **Planned with the buildings:** apartments, shops, offices, industry and the rest (Spec 24, Parking). The mock-up doesn't draw it yet |
 
 Agreed earlier: barns, outbuildings and grain silos come with the rural settlements (2026-12-23); highways are laid here and their crossings marked, and Phase 17 raises them.
 
@@ -61,14 +64,20 @@ Before any slice, at the user's wish: a page with maps from a throwaway version 
 - **A highway that ends at a street looks wrong at once** (the user, on a large metro). My check for loose ends had missed them: it read some coordinates wrongly and let state highways end on any mile road. Counted properly, 38 of 134 ends in large metros and 103 of 118 in medium cities touched no other highway; now none does,
   and each end at a freeway has its exit. A check has to be shown to fail on a known bad case before its zero counts.
 - **Counting ramps isn't testing them** (the user: junctions that don't connect). The check asked only whether each junction had eight ramps. In 39 large metros 830 of 3,408 ramp ends lay on no freeway and 1,304 pairs of ramps crossed. Redrawn, none of 9,056 ends in 86 metros is loose and no two ramps cross; 12 still join at an
-  angle, and at a few sharp junctions the loops are as tight as 25 m, against 56 m elsewhere. Main roads ran through the ramps of 56 of 86 junctions; now they stop on either side, and none does.
+  angle, and at a few sharp junctions the loops are as tight as 25 m, against 56 m elsewhere. Main roads ran through the ramps of 56 of 86 junctions; after that they stopped on either side, and now those clear of the loops go straight on (below).
 - **Streets have to be followed, not only laid** (the user: apartment streets that touch no road, gaps beside a freeway). In 49 towns 5,409 of 75,233 streets stopped short and 1,972 led to no main road. Apartments and mobile home parks had rows of streets that only touched each other; the street beside a freeway was built tile by
-  tile and stopped up to 25 m before each edge. With layouts of their own, exact edges and a last step that joins up what is loose, 6 of 204,493 streets in 244 towns stop short (beside junctions, at tile edges) and none is cut off. TOWN-38 asks for zero. Finding loose ends made a tile's streets several times as slow to lay out, still well under a
+  tile and stopped up to 25 m before each edge. Layouts of their own, exact edges and a last step that joins up what is loose were to end that. *(This said that 6 of 204,493 streets still stopped short. The check missed streets that another copy lay on top of; looked at again, about 170 of 72,600 did. In the version after, below, 1 of some 108,000.)* TOWN-38 asks for zero. Finding loose ends made a tile's streets several times as slow to lay out, still well under a
   millisecond in the mock-up; to be watched in slice A.
 - **Connected isn't enough either: the way out has to be the right one** (the user: a mobile home park with its only entrance through a neighborhood). In 59 small towns 29 of 85 parks touched no main road and 42 were joined to a neighborhood's streets. Now every one of 396 parks in 79 towns comes out on a main road; one is still
   joined to a neighborhood's street as well, and so are one of 819 apartment courts and three of 625 industrial pieces.
 - **On the map a drag must only drag** (the user). Slight pinches in a two-finger slide, a second quick drag and a lost release each zoomed it. Now two fingers slide the map, and only the buttons, the plus and minus keys or a clear pinch zoom.
 - **Freeways cross on the ground until Phase 17** (the user's decision), but are laid out as they will be with bridges: one bridge for each junction, nothing to move later. The map shows the bridge already.
+- **Correct isn't yet natural** (the user, on a junction in a large metro). Everything connected, and it still looked wrong: main roads that stopped on both sides of a junction, dead ends in a row, streets side by side, cross streets a few meters out of line, grass cut into slivers. My first answer, streets led round every ramp, was worse; leaving dead ends out was
+  better. The rules were settled on one drawn sketch before any town was changed, which saved a round. Now, in towns of all five types: 1 of some 108,000 streets stops short and none is cut off; no two turning circles are within 45 m (before, 298 pairs in 1,204 tiles of large metros); 234 main roads in 33 metros go straight on at a junction, none through a loop;
+  of the streets that meet a main road in medium cities 0.2% have one opposite less than 60 m off, before 6%; homes are 3 m apart or more.
+- **Ask whether one can make the turn, not whether a ramp is there** (the user: no way from 294 north to 191 west). Where a freeway ended at another, its branches joined only the near side, in every metro, and the check that counted branches passed. The new one drives every turn on the right-hand side: 1,996 turns at 274 junctions in 33 metros, none missing. All 98 places where a left turn
+  passes over a freeway and all 215 where a main road passes a ramp have a bridge.
+- **Still open in the mock-up,** for slice B: old grids have no dead ends at all and the suburbs of the 1970s to 1990s 40%, against 13–15% and 25–28% in Boeing's figures; in cities it draws 1.3 to 2 times as many homes as it states; the longest straight in a major metro is 14 km; one pair of freeways there runs side by side for 21 km; 2% of shop strips have no shop.
 - **Names have to be dealt out, not drawn** (the user: a metro with two Thorn Cities). 14 of 399 large and 32 of 59 major metros had two towns of one name. Now each name is given once; none of 199 large and 59 major metros has a repeat, among towns, main roads or highways.
 
 ## Rules for the phase
@@ -95,7 +104,7 @@ Two unknowns can sink the plan, so they come first.
 
 ### B — Roads and neighborhoods
 
-- The plan of a whole town (section lines, highways with their loops, cleared land and interchanges, centers, growth of the outline), and its tiles: local streets by age, lots, houses at any angle, driveways, poles, trees and cars along any street. Tiles that meet at their edges, in any order.
+- The plan of a whole town (section lines, highways with their loops, cleared land and interchanges, centers, growth of the outline), and its tiles: local streets by age, lots, houses at any angle, driveways, poles, trees and cars along any street. The last streets are laid by the rules the user approved on the sketch (Spec 24, step 6). Tiles that meet at their edges, in any order.
 - The mixed town moves onto the new road description only if its three fingerprints stay the same; otherwise its own stays beside the new one.
 - *Shown first:* one square mile of each age side by side. *Then:* 20 outlines of each type as a contact sheet, all drawn to one scale.
 
@@ -110,6 +119,7 @@ Two unknowns can sink the plan, so they come first.
 ### D — Small town and countryside
 
 - The whole small town: main street on the highway, church, school, a few shops, mobile homes at the edge, farms round it. The rural map: country roads, farmsteads, the hamlet. Barns and bins stand as plain shapes until E.
+- **Parking, first piece:** one shop with its field, one apartment court and one shed with a truck court, at an angle, shown before any town is filled. Then the small town's: at the curb and behind its main street, at the school and the church.
 - Names, the town picker with New town and the number, the tornado's start outside the outline, street names in the storm report.
 
 ### E — Farm buildings
@@ -118,7 +128,7 @@ Two unknowns can sink the plan, so they come first.
 
 ### F — Medium city, the new opening view
 
-- Downtown, shops along arterials, industry, apartments, mall, hospital and schools placed by rule, with the mixed town's layouts turned to their streets. The whole city, 10–14 km across.
+- Downtown, shops along arterials, industry, apartments, mall, hospital and schools placed by rule, with the mixed town's layouts turned to their streets, **each with its parking** (Spec 24, TOWN-43 to 45). The pass that is timed for cost runs along a road lined with shops, where most cars stand. The whole city, 10–14 km across.
 - **The town's map,** with the path to drag and to pull longer. It comes here because this is the first town larger than a path is long. *Shown first:* the map by itself, beside the picture of the city it stands for.
 - The app opens on it. *The user chooses which one:* a sheet of ten, and its number becomes the default.
 
@@ -163,7 +173,7 @@ Two unknowns can sink the plan, so they come first.
 | Roughness (Spec 17) | the paved share of slanted roads; the uneven outline; a city's roughness from tiles that are laid out but not built |
 | Trees (Spec 15) | shelterbelts and groves stay outside an uneven outline, off roads and yards; the edge of town isn't a square any more |
 | Poles and wires (Spec 23) | lines that bend: a pole at a bend carries a sideways pull even in calm air, which the model doesn't have yet |
-| Parked vehicles | stalls, curbs and driveways at any angle; none on a highway |
+| Parked vehicles and their lots | stalls, curbs and driveways at any angle; none on a highway. A lot against its building, a neighbor's lot, a tree, a pole and a tile's edge; debris that lands on a full lot; trucks at their docks |
 | Buildings that wait for their wind, the frame's change log, the heavy engine's and the page's copies of the town | lists that grow during a run; numbers already given stay |
 | Barns without a slab, bins that roll | debris landing in and under them, a loose bin against houses, trees, cars, poles and other bins |
 | The storm's track (Spec 11), its start (INST-24) | outside the outline for every preset, heading and type; the storm's rear downdraft reaches houses the tornado doesn't |
@@ -181,7 +191,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 | 00 Overview | specs 24 and 25 in the list |
 | 01 Wind field | time at full strength up to an hour (today 15 minutes); what the storm does over its life, stretched with it |
 | 04 Debris | a piece that comes down far away has its tile built first; the map's edges move with the storm, and behind it wait for what is in the air |
-| 05 City | its Phase 16 notes point to Spec 24: the mixed town stays a choice and isn't replaced; the sim still defaults to houses-only |
+| 05 City | its rules for stalls and lots, written for one grid, move to any angle; its Phase 16 notes point to Spec 24: the mixed town stays a choice and isn't replaced; the sim still defaults to houses-only |
 | 06 Rendering | what is out of view isn't drawn, by tile; far tiles in one piece; the ground out to the haze, following the camera; roads as lines and arcs in its shader (REND-35); barns, bins, silos; highway lines |
 | 07 Instruments | the Town control, New town, name and number; the town's map with the path; INST-24 for generated towns; the tally in a city that isn't built whole |
 | 08 Sim loop | the town's own number beside the seed; tiles that join a running sim, on every thread; the size target measured on the largest generated town (SIM-19) |
@@ -193,13 +203,13 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 | 19 Ground tracks | a track up to 50 km long on a map that moves; country roads and fields lined up with section lines |
 | 21 Mobile | the opening town on a phone |
 | 22 Building types | farm buildings share its framework; parking and layouts at any angle; the size limits per type; heights without a gap: mid-rises have 5–14 stories and towers 24–38 today, and downtowns need everything from 12 to 72 |
-| 23 Poles and vehicles | lines along any street, the pull at a bend; the farmstead's vehicles |
+| 23 Poles and vehicles | shares of taken stalls for offices; trailers in truck courts; lines along any street, the pull at a bend; the farmstead's vehicles |
 
 ## Tests it will need
 
 | File | What |
 |---|---|
-| `tests/unit/generated-towns.test.ts` | TOWN-01 to 08, 12 to 14, 31 to 33, 38 and 39: layout rules on 20 towns of each type. To stay short, most run on the plan alone, without building the houses |
+| `tests/unit/generated-towns.test.ts` | TOWN-01 to 08, 12 to 14, 31 to 35 and 37 to 45: layout rules on 20 towns of each type. To stay short, most run on the plan alone, without building the houses |
 | `tests/unit/roads.test.ts` | TOWN-09 and 10: lookup against the exact distance; paved area; bends, joints, corners at odd angles |
 | `tests/unit/town-tiles.test.ts` | TOWN-21 to 23 and 25 to 29: tiles in any order, edges that meet, built as it comes against built beforehand, nothing reached unbuilt, what is in view, the path moved and pulled on the map, a map that moves, tiles left behind |
 | `tests/unit/farm-buildings.test.ts` | FARM-01 to 07 |
@@ -217,18 +227,19 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 4. **An hour-long run is a new kind of run.** The presets last 5 to 8 minutes and the app's control ends at 15 of full strength; since Phase 15 the app then waits up to 20 more for the last debris. Whatever grows slowly shows only then: memory, the report, debris that never settles. TOWN-30 is run once, at the end; before that, a 15 km path is the test.
 5. **A dense downtown may go over the physics budget,** and there is nothing to spare. A large metro has 18–42 high-rises on about 1 km², where the mixed town has two; a major one's first downtown about 120. Then towers stand farther apart, or it goes to the user with its figure.
 6. **It is a bigger phase than first planned.** After slice F the app has whole cities up to 14 km and everything but the metros, so it could be closed there and the metros made a phase of their own, if the user prefers.
-7. **Generated towns can look generated.** The contact sheet and the user's eye after every slice are the check; the figures alone aren't.
+7. **Shops with full lots put thousands of cars side by side** in the wind's way: as many a km² as the mixed town on average, but far more along a main road. Slice F times it.
+8. **Generated towns can look generated.** The contact sheet and the user's eye after every slice are the check; the figures alone aren't.
 
 ## Left out
 
-- Overpasses and ramps above ground (Phase 17). Gas stations, fast food, motels, parking garages, water towers, substations, center pivots, a grain elevator (Phase 18's list; the last is a new suggestion for it).
+- Overpasses and ramps above ground (Phase 17). Gas stations, fast food, motels, parking garages (so downtown's cars stand on lots), water towers, substations, center pivots, a grain elevator (Phase 18's list; the last is a new suggestion for it).
 - Moving traffic, rivers, lakes, railways, hills, sidewalks, real places, and the sliders the user didn't want.
 - Rowhouses and two-to-four-flat buildings, so the major metro is modelled on Dallas and not on Chicago.
 - Deferred backlog items stay parked.
 
 ## Exit criteria (proposed)
 
-1. TOWN-01 to 39 and FARM-01 to 10 pass.
+1. TOWN-01 to 45 and FARM-01 to 10 pass.
 2. The mixed and the houses-only town are unchanged: same fingerprints, and no scene more than 10% slower.
 3. The targets above are met in the largest town, or the user has accepted the figure.
 4. The user has seen the contact sheet of each type, has picked the opening town, and signs off.

@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.12) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
+Status: Draft (v0.13) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
 the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -95,7 +95,7 @@ Each step uses only land that the ones before it left free: nothing is laid over
    edge; apartments near arterials; schools, churches and a hospital by the number of residents; a mall only from the medium city up; parks. Downtown, the
    hospital, the schools, the mall and the apartment courts reuse the mixed town's layouts (Spec 05 v1.5 to v1.7), turned to their street.
    - *Land is set aside before any street is laid.* Shops get strips along the main roads they face, 46 m deep in parts from before 1950 (half a block) and in small towns, 118 m elsewhere *(estimates)*; at a crossing, along both roads. Shops stand on a main road or nowhere.
-   - *On a strip:* in old parts a row of shops close to the road; elsewhere large stores at the back, small ones by the road and the car park between. No house stands there, and the only local streets are the neighborhood's ways out to the main road, with the shops placed between them.
+   - *On a strip:* in old parts a row of shops close to the road; elsewhere large stores at the back, small ones by the road and the car park between (Parking). No house stands there, and the only local streets are the neighborhood's ways out to the main road, with the shops placed between them.
    - *Downtown is land of its own kind* (the user, 2026-12-28), in medium cities and metros only, and means high-rises: nowhere else does a building have 12 stories or more. It is one connected piece round the center, half a square kilometer or less in a medium city, about 1 km² in a large metro, 3 and 2 km² in a major
      one's two; every 400 m piece of it has a high-rise (in a medium city, a building of 7 stories or more). The tallest stand near the middle, at most one to a block, with buildings of 2–11 stories between them.
    - *How many and how tall* follows real skylines ("Published data"): the *i*-th tallest of *N* has *low* + (*top* − *low*) · *i*^−*p* · (1 − *i*/(*N* + 1)) stories, with *low* 12 and *p* 0.47 in a large metro and 0.2 in a major one, 7 and 0.5 in a medium city *(fitted by eye)*. Town, number and skyline go together: the plan fixes them, so the map can show them.
@@ -108,6 +108,10 @@ Each step uses only land that the ones before it left free: nothing is laid over
    - *Each has a way out of its own* (the user, 2026-12-28: a park one could only reach through a neighborhood). Mobile home parks, newer apartments and industry lie on a main road and come out on it, or on the street alongside where a freeway cuts them off. Land chosen for one that touches no main road changes places with the nearest homes that do.
      Their lanes are no way through: no street of a neighborhood joins them. A school may lie on a neighborhood's streets.
    - *The last step joins up what is loose* (the user, 2026-12-28: streets that didn't connect to any road). Each end that touches nothing runs on to the next street or road, or gets a turning circle; each group of streets without a way to a main road gets one, by the shortest line that crosses no freeway land.
+   - *Dead ends only where they are worth having* (the user, 2026-12-28: rather leave some out than lead them round a ramp). A street ends in a turning circle only if it is at least 90 m long, has homes on both sides and no other circle within 128 m. Otherwise it is left out, or joined to the next street where that is close.
+     The circle sits back from the end of the land, so that up to three homes can face it. No two streets run side by side without homes between them, and every bend is a curve a car can follow.
+   - *Two streets that meet a main road from opposite sides* less than 60 m apart become one that crosses it. Farther apart they may stay as they are (the user, 2026-12-28).
+   - *What stays free becomes grass,* with straight property lines and no slivers. Homes stand at least 3 m apart.
 7. **Lots and buildings.** Lots along each street, with the house facing it at any angle. The share of two-story homes follows age, and its mean over the town stays the sourced 22%.
    Construction classes keep Spec 03's shares everywhere: no source was found for how they vary with age.
 8. **Driveways, walks, parking, trees, poles and vehicles** by the rules of Specs 05, 15 and 23, along streets in any direction.
@@ -142,16 +146,44 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
   same time in any town. The ground's shader reads the same lists near the camera and follows the same rule: what is drawn is what the sim uses (REND-35). Farther off, where a local
   street is thinner than a pixel, the ground takes the tile's mean color, with the wide roads drawn.
 - **Access.** No street, driveway or lot touches a freeway or a bypass. Along it lies cleared land, 68 m from its middle to the nearest street on either side (a bypass: 50 m) *(estimate)*. Old streets that it cut end on a street alongside, as frontage roads
-  do in Oklahoma and Texas; suburbs built after it keep their backs to it, and their streets run along it rather than into it. Main roads cross it; about half of the collectors do too, the others end there. The same holds where a state highway leaves its mile road among houses.
-- **No road just stops.** A main road that reaches the edge of what is built runs on to the next main road. One that a freeway or a junction cuts ends on the street alongside, or in a turning circle. The street alongside a freeway goes on from tile to tile without a gap, and ends on another street or in a turning circle.
+  do in Oklahoma and Texas, but only where that street joins two or more of them; elsewhere they follow the rule for dead ends (step 6); suburbs built after it keep their backs to it, and their streets run along it rather than into it. Main roads cross it; about half of the collectors do too, the others end there. The same holds where a state highway leaves its mile road among houses.
+- **No road just stops.** A main road that reaches the edge of what is built runs on to the next main road. The street alongside a freeway goes on from tile to tile without a gap, and ends on another street.
+- **Main roads at a junction of freeways** (the user, 2026-12-28). One that crosses a single freeway clear of the loops goes straight on; the freeway, with the ramp that runs beside it there, will pass over it on one wide bridge. One that would run through the loops ends before the junction, at a street it can turn onto;
+  what is left of it beyond that, if it leads nowhere, isn't built.
 - **Interchanges** are the only way on and off a freeway. With main roads: four ramps, at least a mile apart in town. In the country there are only a few, every 5–8 km or so, state highways first, and only at roads that go on both ways; the other country
   roads just cross. A bypass meets main roads at plain crossings.
 - **Where freeways meet, every turn has its way** (the user, 2026-12-28: one ran into another and stopped there, without ramps; later, ramps that didn't connect). Two that cross make a full cloverleaf: in each quarter a loop for the left turns and, outside it, a slip road for the right ones. Each of
-  the eight leaves the outer lane of one freeway along it and joins the outer lane of the other along it. No ramp crosses another ramp or either freeway, and no main road or street runs through the junction, so **the only crossing in it is the two freeways themselves: one bridge is enough**. One that ends at another splits
-  about 500 m before it into two branches, one for each direction; where it comes in at a slant, as where two join outside a metro, only the branch that goes on ahead. Such junctions are at least 2.2 km apart, and no exit to another road is within 1.3 km of one.
+  the eight leaves the outer lane of one freeway along it and joins the outer lane of the other along it. No ramp crosses another ramp or either freeway, so **the only crossing in it is the two freeways themselves: one bridge is enough**.
+  - *One that ends at another splits wide* (the user, 2026-12-28: its two branches had joined only the near side, so there was no way from 294 north to 191 west; then a trumpet, one bridge and a loop, looked weird). Four ramps, some 800 m long, two for each direction of the other freeway, their curves mostly 240 m in radius and nowhere under 80 m (a cloverleaf's loop: 56 m). The two right turns stay on the near side. The two left turns
+    leave the road's end, cross each other in the middle, swing over the other freeway and join its far lanes, all in wide S-curves. **Three bridges:** one for each left turn over the freeway, at a slant of 19–40° and so 65–130 m long, and one where they cross.
+  - *None meets another at a sharp angle:* where two would meet at less than about 60°, the last 1.7 km of the one that ends swings round to come in more squarely.
+  - *Room:* junctions of two freeways are at least 2.2 km apart, and no exit to another road is within 1.3 km of one.
 - **Main roads** have few side streets too: from the 1950s on, one or two for each quarter mile, and the houses behind stand along a street of their own. Old grids and small towns open onto theirs at every block.
 - **Crossings for Phase 17.** Where a highway crosses another road the town records it: place, both roads, angle, widths and which of the two will pass over. In this phase they cross at ground level, by the user's decision (2026-12-28). The layout is already the final one: ramps lie on the ground now and stay where they are when Phase 17 lifts one of the two roads. The town's map draws the upper road over the lower one, with a bridge's edges, from the start.
+  A large metro has about five full cloverleafs, one or two splits and six main roads under a freeway near a junction, a major one about 15, six and 14 (mock-up), besides every plain crossing.
 - **Flat, no traffic.** As now: curbs have no height in the physics, and vehicles are parked.
+
+### Parking
+
+The user asked for it on 2026-12-28: apartments, shops, offices, industry and the rest need places for their cars. **Room for cars is part of the lot:** it is set aside together with the building, before either is placed, so a car park is never what happens to be left over.
+Stalls and aisles are Spec 05's: 2.74 × 5.49 m off 7.32 m aisles, so two rows and their aisle are 18.3 m deep, and a car takes about 28 m² of the lot with the ends of its rows. How many of them are taken, by what, is Spec 23's.
+
+| | Stalls | Where |
+|---|---|---|
+| Shops since 1950 | 4.3 per 100 m² of floor; supermarkets and large stores 5.1 | **between the shop and the main road:** one double row in front of a row of shops, two before a store 30 m deep, three or four before a large one. A lane and a walk run along the doors; small shops at the road stand in the same field |
+| Old main streets, shops from before 1950 | none of their own, or a small lot behind, off the alley | at the curb |
+| Offices | 3.7 per 100 m² (3.0 in large ones) | at the side and behind, all round a larger one; its front keeps a lawn |
+| Newer apartments | 1.5 a home | rows on both sides of the drive that goes round, between drive and buildings, and none farther than 60 m from its building |
+| Apartments on old blocks | 1.5 a home, at most what fits | behind the buildings, with one drive in |
+| Mobile homes | a car's place beside each home | on its lane, as now |
+| Industry | 1 per 93 m² for the first 1,900 m², then 1 per 460; works that make things 2 and 1 per 93 | cars in front or at one side, by the street. **Trucks have a court of their own** behind or at the other side: 40 m clear before the docks, 56 m with a row of parked trailers, one dock per 930 m² |
+| Schools | 1 for every 10 seats, 1 for every 4 in a high school | beside the building, on the drive; buses at their own curb |
+| Hospital, mall, churches | as in the mixed town (Spec 05) | the same |
+| Downtown | what fits in 15–25% of its land | in the middle of blocks behind the buildings, as in the mixed town, and a few whole small lots toward its edge. **No fields of cars.** High-rises' own garages come with that building type (Phase 18's list) |
+
+- **Every lot can be driven.** Each stall lies on an aisle and each aisle leads to the lot's way in from its street. On a main road neighbors share ways in, no two within 60 m* of each other; none opens on a freeway or its ramps, and a shop's not on a neighborhood's street.
+- **At any angle.** A lot lies square to its building and its stalls are whole, wherever the street points. A strip of lawn, 3 m or wider, stays between it and the street. No tree stands on it (the user, 2026-12-22).
+- **What it does in the storm** is what lots do now: smoother ground than any building's (Spec 17), and parked vehicles that can be moved (Spec 23). A shop's field is open to the wind on the main road's side.
 
 ### Beyond the outline
 
@@ -257,8 +289,15 @@ excerpt, table 1 still to be read).
 **Farms:** 804 acres on average in Kansas and 467 in Oklahoma (USDA Census of Agriculture 2022, state profiles; search excerpt), so a farm for every 3.3 and 1.9 km².
 **Freeways:** [FHWA](https://www.fhwa.dot.gov/programadmin/interstate.cfm) (search excerpt). Interchanges at least 1 mile apart in cities and 2 in the country, a rule of thumb of AASHTO's design guide ([FHWA's study of interchange spacing](https://www.fhwa.dot.gov/publications/research/safety/07031/), search excerpt).
 
+**Parking** (read 2026-12-28 unless marked)
+- Cars at the busiest hour, ULI's *Shared Parking* (3rd ed., 2020), figure 2-2, in [a report of the city of Greenfield CA](https://www.greenfieldca.gov/DocumentCenter/View/3481): rows of shops 4.0 per 1,000 sq ft, supermarkets and superstores 4.75, offices 3.8 small to 2.8 large, apartments 1.05, 1.8 and 2.65 for one, two and three bedrooms.
+  Figure 2-4, share present at 5 pm, 7 pm, 9 pm and midnight: shops 85, 80, 45 and 0%; office workers 60, 15, 3 and 0%; apartment residents 50, 70, 85 and 100%. The sim keeps Spec 23's weekday afternoon.
+- Industry and schools: Oklahoma City's zoning code, § 59-10250 *(through a summary)*. Trucks' courts of 130 ft, 185 ft with a row of trailers *(through a summary)*, and a dock per 10,000 sq ft, First Industrial and ULI's guide.
+- How much of a lot is building: shops 28% (floor to land, median), industry 32%, offices with surface lots 25% (Metropolitan Council, 2016); warehouses cover about half of their lots. Parking takes 20–35% of a garden apartment's land *(worked out: 19–25 homes an acre, 28 m² a car)*.
+- Downtown: surface lots cover 31.7% of the lots' land within 1 km of the center in Tulsa, 20.5 in Dallas, 19.9 in Indianapolis, 17.7 in Memphis, 14.1 in Minneapolis and 2.9 in Chicago ([Qiam and Lehe 2025](https://findingspress.org/article/145256), *through a summary*). 15–25% is the lower half of that, because the user found the mixed town's lots ugly (Spec 05).
+
 **Still to find (slice A):** the smallest curve of a freeway at city speeds and the usual width of its land; how a city's land divides into homes, shops, industry, parks and open ground; how much of a town was built in each era (Census table B25034); schools, churches and hospitals per resident; shop and office floor area per resident; setbacks and lot sizes by decade; the cul-de-sac's circle; collector and arterial
-sections from a named city; two-story share by decade; how tall downtowns are by city size.
+sections from a named city; two-story share by decade; how far apart ways in on a main road are; stalls for semi-trailers; how much of a city of 50,000's downtown is parking; how tall downtowns are by city size.
 
 ## Acceptance criteria
 
@@ -272,7 +311,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
   to town, and where it meets the fields no straight run is longer than 800 m*.
 - **TOWN-06**: A town has its real size: homes in all and built-up area lie within its type's range, homes per km² within ±20%* and homes by kind within ±5 points* of its reference places. Checked on the plan for whole cities and on 200 laid-out
   tiles of each type.
-- **TOWN-07**: Four-way crossings and dead ends in the cells of each age are within ±6 points* of Boeing's shares; segment lengths within ±20%*.
+- **TOWN-07**: Four-way crossings in the cells of each age are within ±6 points* of Boeing's shares, dead ends at most 6 points* above them (fewer are fine, by the user's wish); segment lengths within ±20%*.
 - **TOWN-08**: Houses face every way: in suburbs from after 1960 no 45° sector holds more than a quarter* of the fronts.
 - **TOWN-09**: `surfaceAt` agrees with the analytic distance to every road piece on random points (±1 mm), and the drawn surface with `surfaceAt` (pixel test, as REND-35).
 - **TOWN-10**: The paved share of the roughness field's cells equals the area measured point by point (±3%, as TERR-29), for streets at any angle.
@@ -305,8 +344,9 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
   phase doc's target.
 - **TOWN-31**: No local street, driveway, building or lot lies on a freeway's or bypass's cleared land, and none joins one: in 20 towns of each type every connection to a freeway is a ramp, and interchanges are at least 1,300 m* apart (a mile, less what a slanted
   crossing takes off). In the country exits are at least 3 km* apart, no stretch is longer than 17 km* without one, and each is at a road that goes on both ways.
-- **TOWN-32**: No highway stops in between: each end lies beyond the map or on another highway, within 5 m of its middle line, and at a freeway within 450 m* of an exit; none ends at a street; a loop is whole or runs from interchange to interchange; none crosses itself; no freeway curve is tighter than 900 m*, and none runs straight for more than 10 km* in town.
-- **TOWN-33**: Where two freeways meet, one can get from each onto the other: in 20 large and 10 major metros every crossing has its eight ramps, and every end at another freeway its two branches (one, where it comes in at a slant). Each ramp and branch starts and ends in a freeway's outer lane, running along it (within 10°*); none crosses another, and no other road runs through them. No two highways run within 6 km* of each
+- **TOWN-32**: No highway stops in between: each end lies beyond the map or on another highway, within 5 m of its middle line, and at a freeway within 450 m* of an exit; none ends at a street; a loop is whole or runs from interchange to interchange; none crosses itself; no freeway curve is tighter than 900 m*, or 600 m* on the last 1.7 km before it ends at another, and none runs straight for more than 10 km* in town.
+- **TOWN-33**: Where two freeways meet, every turn has its way: in 20 large and 10 major metros one can drive, on the right-hand side, from each direction of each freeway to both directions of the other, at every crossing and every end. Each ramp starts and ends in a freeway's outer lane, running along it (within 10°*). Wherever a ramp
+  crosses a freeway, another ramp or a main road, a bridge is recorded; no road runs through a loop. No two highways run within 6 km* of each
   other, the same way, for more than 18 km*.
 - **TOWN-34**: Every shop stands on land set aside for shops and faces the main road; no house stands there, no local street runs there but the ways out to the main road, and at least 95%* of the strips have a shop.
 - **TOWN-35**: No land with a purpose is empty: in 20 towns of each type every block or strip zoned for homes, apartments, mobile homes, shops, offices or industry has a building, or is grass because a freeway left no room.
@@ -315,6 +355,12 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
   high-rise in the plan is built. Small and rural towns have none. The map shows it in a color of its own with outline and sign.
 - **TOWN-38**: No road stops short: in 20 towns of each type every end of every street and main road lies on another road (within 0.5 m*), in a turning circle or beyond the map. Where a check like this counts zero, it is first shown to find a gap put there on purpose.
 - **TOWN-39**: In 20 towns of each type every mobile home park, newer apartment court and industrial piece has a way out straight onto a main road or the street beside a freeway, none is joined to a neighborhood's streets, and a park's lanes keep at least 40 m* from the middle of the roads around it.
+- **TOWN-40**: Dead ends are worth having: in 20 towns of each type every turning circle ends a street of at least 90 m* with homes on both sides, no two circles are within 45 m* of each other, no street alongside a freeway joins fewer than two others, and no two streets run side by side with nothing between.
+- **TOWN-41**: At most 1%* of the streets that meet a main road have one opposite less than 60 m* off their own line.
+- **TOWN-42**: Every main road that crosses one freeway clear of a junction's loops goes straight on across it; the others end at a street they can turn onto.
+- **TOWN-43**: Everyone has a place to park: in 20 towns of each type the stalls of shops since 1950, offices, newer apartments, industry and schools are within ±15%* of the table's figure for their floor, homes or seats.
+- **TOWN-44**: Every lot can be used: all stalls whole and on an aisle, every aisle joined to the lot's way in and that to its street, and no stall, aisle or way in on a building, a tree, another lot or a road, at any angle.
+- **TOWN-45**: Lots are where they belong: a shop's between it and the main road, an apartment's within 60 m* of its building, trucks apart from cars with 40 m* clear before every dock, and downtown 15–25%* of the land, no lot there larger than half a block*.
 
 ## Cost
 
@@ -322,6 +368,8 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
 
 - **Per step:** nothing new for the storm's part of the city, and nothing at all for the rest. Today some work still goes through every building of the town (the list of waiting buildings, the typed ones, the parked vehicles); with tiles it goes
   through the built ones only. What a step costs follows what stands under the core (SIM-19), so density sets the price, and TOWN-18 watches it.
+- **Parked cars:** a shop strip holds some 6,400 vehicles a km² in the afternoon *(estimate: 40% of its land in stalls, 45% of them taken)*, a neighborhood about 650. With shops on 8% of the land an EF4 wedge's 10 km² hold 11,000 to 12,000, as many a km² as the mixed town's 7,800 on 6.8 km². A parked one costs a step nothing until the wind or a
+  piece reaches it. A path along a road lined with shops has more of them under the core than any path in the mixed town, so TOWN-18 looks there too.
 - **Building ahead of the storm:** today's town takes 1.5 s for 6.8 km² in a cold test process (3,510 houses, 298 typed buildings, 18,854 trees, 664 poles, 7,771 vehicles, 78 MB), 0.23 s a km². An EF5 needs 0.07 km² a second: 1.6% of one
   thread, 6.5% at 4×; an EF4 wedge three quarters of that. The first 10–14 km² at the start would take 2.3–3.2 s on one thread, so they are shared out, or built nearest first while the tornado forms.
 - **A long path** costs no more per step, only more steps: 50 km at 15 m/s are 56 minutes. What grows with it is memory (Tiles left behind) and the report. A reduced building needs its damage, causes and missing parts, about 0.3 kB *(estimate)*: 30 MB for
@@ -340,6 +388,7 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
 - No overpasses until Phase 17: a freeway crosses other roads at ground level, and its ramps lie flat. Bridges need a second level of ground, wind under a deck and debris that hits it from below, which is Phase 17's whole work.
 - No two-to-four-flat buildings, rowhouses or residential towers: apartments stand for all homes in shared buildings.
 - The damage tally counts the homes the storm could reach, not those of the whole city; the city's own number comes from its plan.
+- Parking garages aren't built; downtown's lots hold what its garages would not. Cars don't come and go: it is always a weekday afternoon (Spec 23).
 - One region: the central Plains' survey grid, densities and house types, whatever the town's name.
 - Construction classes don't vary with a neighborhood's age.
 
@@ -357,10 +406,14 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 8. **Longer life, not higher speed, for a longer path:** forward speed changes the winds on the storm's two sides (Spec 01), so it would be another tornado.
 9. **Freeways keep to the line between two mile roads:** there they cut the fewest streets, meet the main roads that run across them squarely and once a mile, which is how far apart interchanges should be, and leave most neighborhoods whole.
 10. **The survey's mile roads come before the freeways,** though highways come first in importance: on the Plains the roads were there first and the freeways were cut through them, which is why streets end at a freeway and main roads cross it.
-11. **Crossings stay flat, but in their final layout,** by the user's decision: a cloverleaf needs one bridge and no ramp has to move, so Phase 17 lifts one road at each junction and lays nothing out again.
+11. **Crossings stay flat, but in their final layout,** by the user's decision: a cloverleaf needs one bridge, a split three, and no ramp has to move, so Phase 17 lifts roads and ramps and lays nothing out again.
+12. **A wide split with three bridges where a freeway ends at another,** not a trumpet with one: the user found the trumpet weird, and the split is how large cities build it. It costs Phase 17 two more bridges for each, one or two in a large metro.
+13. **Parking by floor, homes and seats, not by what is left over:** published rates give how many, and the lot is planned with its building. Otherwise big stores end up without cars and small ones in the middle of a field.
 
 ## Changelog
 
+- v0.13 (2026-12-28, the user on the mock-ups' streets near freeways, on a junction without a way from one road to the other, and on parking): dead ends only where they are worth having, opposite streets joined, straight property lines (step 6); streets alongside freeways only where they join others (Access); main roads that go straight on at a junction (Roads); a freeway that ends
+  at another splits wide, with every turn and three bridges (Interchanges, decision 12); parking (Parking, Published data, Cost, decision 13); TOWN-07 and 32 changed, TOWN-33 rewritten around the turns one can make, TOWN-40 to 45 new.
 - v0.12 (2026-12-28): the user decided that highway crossings stay flat until Phase 17, in their final layout (Crossings for Phase 17, decision 11).
 - v0.11 (2026-12-28, the user on the mock-ups: ramps and streets that didn't connect, awkward apartment blocks, a mobile home park reached through a neighborhood, two towns of one name): a freeway junction as a full cloverleaf that needs one bridge, no main road through it, which road passes over is recorded (Roads); layouts of apartments, mobile home parks, industry and schools, and a last step that joins up loose
   streets (step 6); no road just stops (Access); each name once (Names); dragging never zooms the map; TOWN-04, 13, 14, 27 and 33 widened, TOWN-38 and 39 new.
