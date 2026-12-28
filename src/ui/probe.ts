@@ -247,7 +247,7 @@ export function createProbeUI(
   canvasHost: HTMLElement,
   view: SimRenderer,
   buildingAt: (x: number, z: number) => Building | null,
-  /** A click goes here first; return true if it was used (e.g. placing the detail spot). */
+  /** A click goes here first; return true if it was used (e.g. aiming the lab's launcher). */
   interceptClick: (p: Vec3) => boolean = () => false,
   /** Where the pin dock and the key hint go (layout columns, Spec 07 v1.10). */
   hosts: { dock: HTMLElement; hint: HTMLElement } = { dock: document.body, hint: document.body },

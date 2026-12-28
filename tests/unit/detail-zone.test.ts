@@ -757,6 +757,20 @@ describe("Spec 09 slice B — detail zone", () => {
     lab.dispose();
   }, 60000);
 
+  test("STR-45: a sim without a detail engine, as the app's storm, takes no house into detail, and a spot changes nothing", async () => {
+    const { createSim } = await import("../../src/sim/loop");
+    const run = (spot: boolean) => {
+      const sim = createSim({ start: { x: -60, z: 0 }, area: { x: 0, z: 0, radius: 60 }, trees: false }, 1, { vPeak: 90, rMax: 80, tUp: 0 });
+      if (spot) sim.setDetailFocus({ x: 0, z: 0 });
+      for (let i = 0; i < 240; i++) sim.advance(1 / 60);
+      return { detailed: sim.detail.houses.size + sim.world.buildings.filter((b) => b.detail).length, damage: sim.world.buildings.map((b) => [b.rev, b.dod]), pieces: sim.debris.pieces.map((p) => [p.pos.x, p.pos.y, p.pos.z]) };
+    };
+    const [plain, asked] = [run(false), run(true)];
+    expect(asked.detailed).toBe(0);
+    expect(asked).toEqual(plain);
+    expect(plain.damage.some(([, dod]) => dod! > 0)).toBe(true); // (houses were hit)
+  });
+
   test("STR-39: handed-off pieces join the town's field caught up through the lead, and the run is the same with 1 or 3 detail workers", async () => {
     const { createSim } = await import("../../src/sim/loop");
     const { createLocalBackend } = await import("../../src/sim/detailBackend");

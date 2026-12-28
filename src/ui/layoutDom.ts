@@ -308,7 +308,7 @@ export function installLayout(h: LayoutHosts): Layout {
   };
   /** The bottom column's height with its status line showing at least one line (Spec 21 v1.8). */
   const slotHeight = (): number => {
-    const st = h.bottom.querySelector<HTMLElement>(".detail-status");
+    const st = h.bottom.querySelector<HTMLElement>(".run-status");
     if (!st || !st.hidden) return natural(h.bottom);
     const text = st.textContent;
     st.hidden = false;

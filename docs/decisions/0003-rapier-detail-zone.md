@@ -40,3 +40,7 @@ The SIMD build (`@dimforge/rapier3d-simd-compat`, same version) replaced the pla
 faster solver at the same behaviour. A world of intact houses still costs ~3.5 ms per step for
 ~35,000 fixed colliders (Rapier keeps broad-phase pairs between colliders of the same fixed
 body); one world per street row on several workers keeps that, and everything else, parallel.
+
+## Update (2026-12-28)
+
+The user took the detail zone out of the app's storm: member-level houses live in the structure lab and the wind tunnel (Spec 09 v0.32).

@@ -192,7 +192,7 @@ export interface TouchView {
   setTouchPanLocked(locked: boolean): void;
 }
 
-/** The event a touch tap sends on the view's host, for the probe, the detail spot and the lab. */
+/** The event a touch tap sends on the view's host, for the probe and the lab. */
 export const TAP_EVENT = "sim-tap";
 export type TapDetail = { clientX: number; clientY: number };
 

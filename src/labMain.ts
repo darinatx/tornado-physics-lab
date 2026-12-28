@@ -172,10 +172,10 @@ roughLegend = mountRoughnessLegend(leftCol);
 /** Each lab house's connection failures, newest first (shown in its component details). */
 const failLog = new Map<number, string[]>();
 const status = document.createElement("div");
-status.className = "detail-status";
+status.className = "run-status";
 bottomCol.appendChild(status);
 const aimHint = document.createElement("div");
-aimHint.className = "probe-hint spot-hint";
+aimHint.className = "probe-hint aim-hint";
 aimHint.textContent = "Click a lab house's wall, window or roof to aim";
 aimHint.hidden = true;
 document.body.appendChild(aimHint);

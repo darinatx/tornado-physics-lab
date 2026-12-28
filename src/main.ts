@@ -31,7 +31,7 @@ import { radarDebris } from "./core/radar/debris";
 
 const app = document.getElementById("app")!;
 // The whole sim runs in a worker (Spec 08 v1.11); this thread draws from its mirror. The worker
-// starts the heavy-debris and detail-zone workers (Spec 04 v2.1, Spec 09).
+// starts the heavy-debris worker (Spec 04 v2.1).
 const simWorker = new Worker(new URL("./sim/simWorker.ts", import.meta.url), { type: "module" });
 const sim = new SimMirror((m) => simWorker.postMessage(m));
 // The frame test (Spec 18, BENCH-11): only in a build made for it.
@@ -53,10 +53,7 @@ const view = createRenderer(
   () => sim.world.buildings,
   () => sim.debris.pieces,
   () => ({ pieces: sim.debris.settled, dropped: sim.debris.settledDropped, version: sim.debris.settledVersion }),
-  () => {
-    const f = sim.detailFocus;
-    return { view: sim.detail, spot: f ? { ...f, r: sim.detailSpotRadius } : null };
-  },
+  () => null, // (no detailed houses in the storm: Spec 09 v0.32)
   () => sim.world.trees,
   () => ({ pieces: sim.debris.aloft, version: sim.aloftVersion }),
   () => sim.world.blocks,
@@ -84,17 +81,10 @@ document.body.appendChild(leftCol);
 const bottomCol = document.createElement("div");
 bottomCol.className = "bottom-col";
 document.body.appendChild(bottomCol);
-// Placing the detail spot: the next click on the ground.
-let pickingSpot = false;
-const spotHint = document.createElement("div");
-spotHint.className = "probe-hint spot-hint";
-spotHint.textContent = "Click the ground to place the detail spot";
-spotHint.hidden = true;
-document.body.appendChild(spotHint);
-const detailStatus = document.createElement("div");
-detailStatus.className = "detail-status";
-detailStatus.hidden = true;
-bottomCol.appendChild(detailStatus);
+const runStatus = document.createElement("div");
+runStatus.className = "run-status";
+runStatus.hidden = true;
+bottomCol.appendChild(runStatus);
 let roughLegend: ReturnType<typeof mountRoughnessLegend> | null = null;
 let peakLegend: ReturnType<typeof mountPeakWindLegend> | null = null;
 // Storm report (Spec 16): made once the panel exists (it reads the repeat setting).
@@ -117,16 +107,6 @@ const panel = createPanel(sim, (state) => {
   view.setInflow(state.inflowDpd);
   stormParams.inflowDpd = state.inflowDpd;
 }, {
-  pickDetailSpot: () => {
-    pickingSpot = true;
-    spotHint.hidden = false;
-  },
-  viewDetailSpot: () => {
-    const f = sim.detailFocus;
-    if (!f) return;
-    panel.state.follow = false;
-    view.lookAt(f.x, f.z, Math.max(120, sim.detailSpotRadius * 2.2));
-  },
   stopAndReport: () => {
     if (!reports || panel.waiting) return;
     openReport(reports.stopAndReport());
@@ -247,13 +227,7 @@ roughLegend.setVisible(panel.state.roughness);
 peakLegend = mountPeakWindLegend(leftCol);
 peakLegend.setVisible(panel.state.peakWind);
 const recorders = new Map<Building, ReturnType<SimMirror["record"]>>();
-const probe = createProbeUI(app, view, (x, z) => sim.world.buildingAt(x, z), (p) => {
-  if (!pickingSpot) return false;
-  pickingSpot = false;
-  spotHint.hidden = true;
-  sim.setDetailFocus({ x: p.x, z: p.z });
-  return true;
-}, { dock: leftCol, hint: bottomCol }, {
+const probe = createProbeUI(app, view, (x, z) => sim.world.buildingAt(x, z), undefined, { dock: leftCol, hint: bottomCol }, {
   // Record the debris reaching a pinned house, for replay in the structure lab (Spec 13).
   label: (b) => {
     const r = recorders.get(b);
@@ -345,16 +319,14 @@ function frame(now: number): void {
   readoutTimer -= realDt;
   if (readoutTimer <= 0) {
     readout.update(computeReadout(f.curr));
-    const n = sim.detail.houses.size;
     const slow = simRate.isSlow(sim.timeScale);
     const parts: string[] = [];
-    if (n > 0) parts.push(`${n} house${n === 1 ? "" : "s"} in full structural detail`);
     // (in the storm's life cycle the Spawn button is hidden: the storm spawns its own tornado)
     if (panel.waiting) parts.push(storm.params.lifecycle.on ? "The tornado forms at the storm's tornado stage · ▶ Play" : "Press 🌪 Spawn tornado to start");
     else if (sim.stopped) parts.push("Run ended · 📄 Open report in the Run panel, or ↻ Restart");
-    else if (slow) parts.push(`slow motion${n > 0 ? " while they come apart" : ""} · ${rateText(simRate.rate!)}`);
-    detailStatus.hidden = parts.length === 0;
-    detailStatus.textContent = parts.join(" · ");
+    else if (slow) parts.push(`slow motion · ${rateText(simRate.rate!)}`);
+    runStatus.hidden = parts.length === 0;
+    runStatus.textContent = parts.join(" · ");
     readoutTimer = 0.1;
   }
   requestAnimationFrame(nextFrame);
