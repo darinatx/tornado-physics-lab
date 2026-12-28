@@ -1,7 +1,7 @@
 # Phase 15 — Wind balance
 
-Status: In progress since 2026-12-28 (`phase-14-done` is on `main`; merged at `c9f0a5d`, the "before" of every comparison here). Slices A to C are built; what each found is
-under "Slice notes". The model as built is Spec 01 v4.0; the trial below is what it grew from. Detailed (member-by-member) houses left the storm just before (Spec 09 v0.32), so this
+Status: In progress since 2026-12-28 (`phase-14-done` is on `main`; merged at `c9f0a5d`, the "before" of every comparison here). Slices A to D are built; what each found is
+under "Slice notes". Open: the full benchmark (slice E), the user's look at the demo, then validation, review and sign-off. The model as built is Spec 01 v4.0; the trial below is what it grew from. Detailed (member-by-member) houses left the storm just before (Spec 09 v0.32), so this
 phase meets them only in the structure lab.
 
 ## Goal
@@ -273,13 +273,14 @@ Same seeds on the code before the phase (`c9f0a5d`) and on the new wind.
   tree the user parked on 2026-12-27.
 - **Speed.** A wind lookup takes 8% less to 1% less time than before in an EF4 (EF1: 11% less to 5% more). EF4 town pass, the phase against its start: 4.54 → 4.68 ms a step (+3%); the sim's worker 2.99 and the heavy engine 2.17 of
   their 4 ms. The floor fix costs nothing measurable (heavy engine alone, −0.6%).
+- **In the app** (old and new built side by side, same storm times and cameras, wide EF4 and EF1): funnel, dust and cloud look almost the same, as they should. What differs is where debris goes (checklist, 1 and 2).
 
 ## Demo checklist
 
 About ten minutes. The storm is on as usual; Restart between storms.
 
-1. **EF1 · Small tornado.** Follow it. Dust runs in from all sides along the ground and rises in the middle, all the way to the axis.
-2. **EF4 · Violent wedge**, from inside its path. At the ground the air blows inward to about half the core radius; inside that, air comes down in the eye and spreads out to meet it. Dust and light debris gather in a ring there and rise.
+1. **EF1 · Small tornado.** Follow it to the first houses. Loose siding on the lawn is swept in toward the middle; before, it mostly stayed by the houses.
+2. **EF4 · Violent wedge.** From outside it looks as it did. Fewer heavy specks circle its base; from inside its path, the wind at the ground blows inward to about half the core radius and outward from the eye within that.
 3. **Look at what flies high** in the same storm: paper and insulation, hardly a gutter or fence panel.
 4. **Damage** in the wide EF4: about as many houses ruined as before, a few more trees down.
 5. **Radar**: the debris ball is there, about the same size.
