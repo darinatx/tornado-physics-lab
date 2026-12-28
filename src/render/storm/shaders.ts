@@ -13,6 +13,7 @@
 
 import { BAND_CURL, BAND_R0 } from "../../core/storm";
 import { CHECK_GLSL } from "./checker";
+import { HISTORY_GLSL } from "./reproject";
 import { TUBE_LEVELS, TUBE_MAX } from "./subvortexTubes";
 import { RENDER } from "../../config/render";
 
@@ -627,7 +628,7 @@ export const volumeFrag = /* glsl */ `
   uniform vec3 uCamPos;   // km
   // Temporal accumulation: last frame's result, reprojected with last frame's camera.
   uniform sampler2D tHist;
-  uniform mat4 uPrevViewProj;
+  uniform mat4 uPrevViewProj, uPrevViewProjG; // cloud (moves with the storm), what stands on the ground (STORM-31)
   uniform float uHistW, uFrame;
   uniform sampler2D tDepPrev; // last frame's scene distance (km) per low-res pixel (depthKmFrag)
   uniform float uDepPrevOn;
@@ -641,6 +642,7 @@ export const volumeFrag = /* glsl */ `
   varying vec2 vUv;
   const float SIG_C = 22.0; // 1/km, eroded cloud
   ${CHECK_GLSL}
+  ${HISTORY_GLSL}
 
   ${TOR_FUNCS}
   // ray interval through the tornado's bounding cylinder (t0 > t1 if missed)
@@ -991,18 +993,21 @@ export const volumeFrag = /* glsl */ `
     T = T < 0.02 ? 0.0 : T;
     vec4 cur = vec4(col, T);
     // Reproject the point this pixel mostly shows into last frame's view and blend.
-    float D = wSum > 0.02 ? dSum / wSum : min(tEnd, 150.0);
-    vec4 pc = uPrevViewProj * vec4((ro + rd * D) * 1000.0, 1.0);
+    // (A pixel that mostly shows the town goes by the town, which doesn't move with the storm.)
+    bool onScene = sceneT < 1e8 && wSum < 0.5;
+    float D = onScene ? sceneT : wSum > 0.02 ? dSum / wSum : min(tEnd, 150.0);
+    vec4 pc = (onScene ? uPrevViewProjG : uPrevViewProj) * vec4((ro + rd * D) * 1000.0, 1.0);
     vec2 puv = pc.xy / pc.w * 0.5 + 0.5;
     float w = uHistW * (1.0 - 0.7 * clamp(torSeen * 2.0, 0.0, 1.0));
     if (pc.w <= 0.0 || any(lessThan(puv, vec2(0.0))) || any(greaterThan(puv, vec2(1.0)))) w = 0.0;
     // no history where what the ray stops at changed (a debris piece flew in or out of this
     // pixel): blended, the hole it cut in the cloud last frame lingered as a trail behind it
-    if (uDepPrevOn > 0.5) {
-      float pd = texture(tDepPrev, puv).r, cd = min(sceneT, 1e4);
-      if (abs(pd - cd) > 0.08 * min(pd, cd) + 0.01) w = 0.0;
+    vec4 hist = cur;
+    if (w > 0.0 && uDepPrevOn > 0.5) {
+      float seen;
+      hist = historyAt(tHist, tDepPrev, puv, min(sceneT, 1e4), seen);
+      if (seen <= 0.0) w = 0.0;
     }
-    vec4 hist = texture(tHist, puv);
     // limit how far history may differ (keeps moving edges from ghosting)
     hist = clamp(hist, cur - vec4(0.2, 0.2, 0.2, 0.15), cur + vec4(0.2, 0.2, 0.2, 0.15));
     gl_FragColor = mix(cur, hist, w);
@@ -1012,48 +1017,62 @@ export const volumeFrag = /* glsl */ `
 /** The checkerboard's resolve (Spec 11 v1.6, STORM-18): the whole cloud layer from the march's
  *  half-width target. A traced pixel is taken as the march left it (already blended with its
  *  history); an untraced one from last frame's layer, reprojected, and held within the range of its
- *  traced neighbours (their mean where there is no history). The reprojection distance is the
+ *  traced neighbours (their mean where there is no history). Only pixels that saw the same thing count,
+ *  by their distance (STORM-31). The reprojection distance is the
  *  scene's where the ray hits it, else 50 km: a turn reprojects exactly at any distance, and the
  *  camera's own motion moves far cloud by a fraction of a pixel; the clamp catches the rest. */
 export const resolveFrag = /* glsl */ `
-  uniform sampler2D tHalf, tHist, tDepth;
+  uniform sampler2D tHalf, tHist, tDepth, tDepPrev;
   uniform vec4 uCheck; // x on, y parity, zw the layer's size (pixels)
-  uniform mat4 uInvProj, uCamWorld, uPrevViewProj;
+  uniform mat4 uInvProj, uCamWorld, uPrevViewProj, uPrevViewProjG;
   uniform vec3 uCamPos; // km, storm frame
   uniform float uLogFar, uHistOn;
   varying vec2 vUv;
   ${CHECK_GLSL}
+  ${HISTORY_GLSL}
+  // the ray through the layer's pixel p, and the distance to what it hits (km; 1e4: the sky), as in depthKmFrag
+  float sceneKm(ivec2 p, out vec3 rd) {
+    vec2 uv = (vec2(p) + 0.5) / uCheck.zw;
+    vec4 vp = uInvProj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+    vec3 vd = normalize(vp.xyz / vp.w);
+    rd = normalize(mat3(uCamWorld) * vd);
+    float dpt = texture(tDepth, uv).x;
+    float d = 1e4;
+    if (dpt < 1.0) d = (exp2(dpt * uLogFar) - 1.0) / max(-vd.z, 1e-4) / 1000.0;
+    else if (rd.y < 0.0) d = -uCamPos.y / rd.y;
+    return min(d, 1e4);
+  }
   vec4 traced(ivec2 p) { return texelFetch(tHalf, ivec2(p.x >> 1, p.y), 0); }
   void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     int par = int(uCheck.y);
     if (ckIsTraced(p, par)) { gl_FragColor = traced(p); return; }
     ivec2 size = ivec2(uCheck.zw);
-    vec4 mn = vec4(1e9), mx = vec4(-1e9), sum = vec4(0.0);
-    float n = 0.0;
+    vec3 rd, rq;
+    float d = sceneKm(p, rd);
+    vec4 mn = vec4(1e9), mx = vec4(-1e9), sum = vec4(0.0), nearest = vec4(0.0, 0.0, 0.0, 1.0);
+    float n = 0.0, off = 1e9;
     for (int k = 0; k < 4; k++) {
       ivec2 q = p + (k == 0 ? ivec2(-1, 0) : k == 1 ? ivec2(1, 0) : k == 2 ? ivec2(0, -1) : ivec2(0, 1));
       if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) continue;
       vec4 v = traced(q);
+      float dq = sceneKm(q, rq);
+      if (abs(dq - d) < off) { off = abs(dq - d); nearest = v; }
+      if (!sameDepth(dq, d)) continue;
       mn = min(mn, v);
       mx = max(mx, v);
       sum += v;
       n += 1.0;
     }
-    vec4 avg = n > 0.0 ? sum / n : vec4(0.0, 0.0, 0.0, 1.0);
-    if (uHistOn < 0.5 || n == 0.0) { gl_FragColor = avg; return; }
-    vec2 uv = (vec2(p) + 0.5) / uCheck.zw;
-    vec4 vp = uInvProj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
-    vec3 vd = normalize(vp.xyz / vp.w);
-    vec3 rd = normalize(mat3(uCamWorld) * vd);
-    float D = 50.0;
-    float dpt = texture(tDepth, uv).x;
-    if (dpt < 1.0 && uLogFar > 0.0) D = min(D, (exp2(dpt * uLogFar) - 1.0) / max(-vd.z, 1e-4) / 1000.0);
-    else if (dpt >= 1.0 && rd.y < 0.0) D = min(D, -uCamPos.y / rd.y);
-    vec4 pc = uPrevViewProj * vec4((uCamPos + rd * D) * 1000.0, 1.0);
+    vec4 avg = n > 0.0 ? sum / n : nearest;
+    if (uHistOn < 0.5) { gl_FragColor = avg; return; }
+    vec4 pc = d < 1e4 ? uPrevViewProjG * vec4((uCamPos + rd * d) * 1000.0, 1.0) : uPrevViewProj * vec4((uCamPos + rd * 50.0) * 1000.0, 1.0);
     vec2 puv = pc.xy / pc.w * 0.5 + 0.5;
     if (pc.w <= 0.0 || any(lessThan(puv, vec2(0.0))) || any(greaterThan(puv, vec2(1.0)))) { gl_FragColor = avg; return; }
-    gl_FragColor = clamp(texture(tHist, puv), mn, mx);
+    float seen;
+    vec4 hist = historyAt(tHist, tDepPrev, puv, d, seen);
+    // (no neighbour that saw the same: it was traced itself last frame, so its history is right)
+    gl_FragColor = seen <= 0.0 ? avg : n > 0.0 ? clamp(hist, mn, mx) : hist;
   }
 `;
 

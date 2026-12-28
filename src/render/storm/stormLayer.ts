@@ -20,6 +20,7 @@ import type { Piece } from "../../core/debris/piece";
 import type { RenderPass, SimRenderer } from "../renderer";
 import { PGRID, precipGrid, PRESETS, RADAR_SITE, STORM_MOTION, stormState, type PresetName, type StormState } from "../../core/storm";
 import { halfWidth } from "./checker";
+import { historyMaps } from "./reproject";
 import { BakePacer, BakeWork } from "./bakePacing";
 import type { BakeJob } from "./bakePacing";
 import { bakeDensityFrag, bakeLightFrag, bakeSkyFrag, COMMON, depthKmFrag, FINE, fullscreenVert, GRID, resolveFrag, volumeFrag } from "./shaders";
@@ -156,7 +157,18 @@ const compositeFrag = /* glsl */ `
       ws += wgt;
       if (e < bestE) { bestE = e; best = v; }
     }
-    return ws > 1e-4 ? acc / ws : best;
+    if (ws > 1e-4) return acc / ws;
+    // None of the four saw it (a gap or a corner between near things): the next ring out, the closest in depth
+    // (STORM-31). Without it the clear sky behind the storm showed there as a pale dot.
+    for (int j = -1; j < 3; j++) for (int i = -1; i < 3; i++) {
+      if (bestE < 0.1) break;
+      vec2 u = (b + vec2(float(i), float(j)) + 0.5) / uVolSize;
+      float di = texture(tDepth, u).x;
+      float zi = di >= 1.0 ? 1e7 : exp2(di * uLogFar) - 1.0;
+      float e = abs(zi - z) / max(min(zi, z), 1.0);
+      if (e < bestE) { bestE = e; best = texture(tVol, u); }
+    }
+    return best;
   }
   void main() {
     vec2 ndc = vUv * 2.0 - 1.0;
@@ -743,6 +755,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       uFogVol: { value: new THREE.Color() },
       uFogVolKm: { value: new THREE.Vector2() },
       uPrevViewProj: { value: new THREE.Matrix4() },
+      uPrevViewProjG: { value: new THREE.Matrix4() },
       uHistW: { value: 0 },
       tDepPrev: { value: null },
       uDepPrevOn: { value: 0 },
@@ -766,6 +779,8 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       uCamPos: volMat.uniforms.uCamPos!,
       uLogFar: volMat.uniforms.uLogFar!,
       uPrevViewProj: volMat.uniforms.uPrevViewProj!,
+      uPrevViewProjG: volMat.uniforms.uPrevViewProjG!,
+      tDepPrev: volMat.uniforms.tDepPrev!,
       uHistOn: { value: 0 },
     },
   });
@@ -1270,8 +1285,9 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       (vu.uCheck!.value as THREE.Vector4).set(check ? 1 : 0, (vu.uFrame!.value as number) & 1, volRT.width, volRT.height);
       // history reprojection: storm-frame metres → world → last frame's clip space
       // The storm moves with the tornado, so a cloud point is fixed in the storm frame: map it
-      // through LAST frame's storm frame to find where it was on screen.
-      (vu.uPrevViewProj!.value as THREE.Matrix4).copy(prevVP).multiply(havePrev ? prevS2W : s2w).multiply(tmp.makeScale(0.001, 0.001, 0.001));
+      // through LAST frame's storm frame to find where it was on screen. The town stands on the
+      // ground instead (STORM-31).
+      historyMaps(prevVP, havePrev ? prevS2W : s2w, s2w, vu.uPrevViewProj!.value as THREE.Matrix4, vu.uPrevViewProjG!.value as THREE.Matrix4);
       if (!stormParams.skip.tornado) prof.gpu("tornado", () => torBaker.bake((tor.vMax * clock.stormDt) / 1000, stormParams.bakeEvery, stormParams.bakePacing));
       vu.tDepPrev!.value = depPrev.texture;
       if (!stormParams.skip.volume)

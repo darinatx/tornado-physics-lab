@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v2.9) — Phases 9, 12 and 14. Requested by the user 2026-12-09. Technical choices are
+Status: Approved (v2.10) — Phases 9, 12 and 14. Requested by the user 2026-12-09. Technical choices are
 made below (CLAUDE.md rule 1). v2.0 (Phase 12): the storm steers the tornado, and its winds reach
 the ground and carry the debris aloft.
 
@@ -371,6 +371,10 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   over the frames until the next one: every layer once, the density's before the shadow's, which reads it, and the last one done before the next rebuild begins. The grid stays where it was put until then.
   A tornado that has just appeared, one whose grid no longer fits by more than half a cell (its size, place or height changed at once), and a restored graphics context rebuild all of it at once.
   Off (`stormParams.bakePacing = false`): density and shadow in turn, one each frame.
+- **STORM-31** *(v2.10)* The cloud layer's history follows what each pixel shows. Cloud is looked up through last frame's storm frame; a pixel that mostly shows the
+  town, through the ground's, which doesn't move with the storm. A point on the ground lands on last frame's screen where that frame's camera saw it, however fast
+  the storm moves. History and neighbours count only where they saw the same thing, by distance (within 8% and 10 m), in the march, the resolve and the
+  composite, so no sky gets onto a tree or a wall, nor the other way round.
 - **STORM-17** *(v1.5, BL-033)* The storm's grid bakes rebuild only where the cloud is: in
   each layer, a rectangle covering every parcel splat and all the rain there, merged with the
   last one rebuilt (density); the same, widened by the margins every read of the light grids
@@ -635,6 +639,8 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 
 ## Changelog
 
+- v2.10 (2026-12-28, found by the user): near trees and walls wore pale streaks and outlines while the storm moved (STORM-31). The cloud layer's history took them as moving with the storm, so a tree 10 m
+  away was looked for some 20 pixels from where it was, and what it picked up there spread from frame to frame. **Cost:** about 0.3 ms of the graphics card's time a frame at 2048 × 1536 (9.2 → 9.5 for the storm's passes, on an M5). Render only. Approved.
 - v2.9 (2026-12-27, Phase 14): decision text on rebuilds in parts brought up to v2.8, whose lag is listed under Simplifications. Text only: no rule, limit or code changed. Approved.
 - v2.8 (2026-12-24, Phase 14 slice B2): the storm's grids are rebuilt after 8 m of cloud motion instead of 2 (STORM-19), and the tornado's own grid as its air moves instead of on every frame (STORM-30). The user
   compared old and new. Approved.
