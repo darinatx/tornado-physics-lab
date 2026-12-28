@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.32) — Phases 1–4, 9, 10, 12, 13
+Status: Approved (v1.33) — Phases 1–4, 9, 10, 12, 13, 15
 
 ## Purpose
 
@@ -239,7 +239,8 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
   its own straight-track controls.
 - **INST-22** *(v1.22)*: The probe shows the suction vortices' number and orbit period when they
   are on (none otherwise), and the storm's wind at the point with its kind (inflow, forward-flank
-  outflow, rear-flank downdraft (RFD), spelled out), matching Spec 11's surface field (±0.1 m/s).
+  outflow, rear-flank downdraft (RFD), spelled out), matching Spec 11's surface field (±0.1 m/s). *(v1.33)* Its swirl and radial flow are the
+  tornado's own there: the slow inflow outside the core with the weight the storm's wind leaves it (Spec 01 WIND-39).
 - **INST-23** *(v1.28)*: Hovering or pinning a typed building (Spec 22), on its walls or roof too,
   shows its kind, damage indicator, DOD and survey estimate from that indicator's own table, and what
   failed in order: each kind of part, how many of how many, the wind at the first, and whether wind,
@@ -321,8 +322,21 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
    snapshot carries the count, since a histogram of house-equal DODs can't tell a wrecked mobile home from a house that lost
    its roof.
 
+9. **The presets keep their rated wind (v1.33):** with Spec 01 v4.0 a small core's inflow is weaker at 10 m, and at the old settings every preset read 1.5–4% lower; the wide EF4's
+   median fell under 166 mph in two of four runs. V_peak goes up by the least whole m/s that brings each preset's median back within 1.6% of what it was: EF0 20 → 21, EF1 26 → 27, EF2 34 → 35,
+   EF3 42 → 43, EF4 typical 54 → 56, wide EF4 59 → 60, EF5 78 → 79 m/s. The hypothetical one stays at the setting's maximum (128).
+
+   | Preset | Median before | After |
+   |---|---|---|
+   | EF0, EF1, EF2 | 74.8, 96.3, 123.6 mph | 74.5, 95.8, 123.3 |
+   | EF3 | 144.8 | 144.0 |
+   | EF4 typical | 180.9 | 178.1 |
+   | EF4 wide (seeds 1–4) | 167.3, 176.8, 178.7, 169.2 | 166.2, 174.1, 176.1, 167.5 |
+   | EF5 (seeds 1–4) | 223.0, 230.5, 232.9, 225.1 | 221.9, 228.6, 230.8, 226.3 |
+
 ## Changelog
 
+- v1.33 (2026-12-28, Phase 15): the presets' V_peak for Spec 01 v4.0 (INST-05, decision 9); "Inflow layer depth" is a share of the core radius; the probe's radial flow with a storm (INST-22). Approved.
 - v1.32 (2026-12-28, the user's decision): the storm has no detailed houses (Spec 09 v0.32), so the panel has no detail spot and the status line doesn't count them. Approved.
 - v1.31 (2026-12-23): "destroyed" in the tally is Spec 22's one rule, by building (INST-09, INST-23, decision 8; BL-094). Approved.
 - v1.30 (2026-12-22, Phase 13 slice D): cards for power poles and vehicles (INST-25). Approved.

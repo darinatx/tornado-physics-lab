@@ -1,6 +1,6 @@
 # Spec 01 — Wind Field
 
-Status: Approved (v3.8) — v3.0–v3.7: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers; v3.5 the typical EF4 preset; v3.6 WIND-31's measure)
+Status: Approved (v4.0) — v4.0: Phase 15 (wind balance: inflow and updraft from one mass flow); v3.0–v3.7: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers; v3.5 the typical EF4 preset; v3.6 WIND-31's measure)
 
 ## Purpose
 
@@ -45,7 +45,7 @@ The horizontal (tangential) speed is multiplied by a height factor h(r, z):
 S(r)    = 1 + (S_peak - 1) · exp(-((r - R_max) / R_max)²)     overshoot, strongest near R_max
 
 h(r, z) = S(r) · max(z / z_p, ε)^β                              for z < z_p   (friction layer)
-h(r, z) = 1 + (S(r) - 1) · exp(-(z - z_p) / δ)                 for z ≥ z_p   (decays to 1 aloft)
+h(r, z) = 1 + (S(r) - 1) · exp(-(z - z_p) / H_a)               for z ≥ z_p   (decays to 1 aloft; H_a = 50 m)
 ```
 
 The two pieces meet at z = z_p with value S(r), so the profile is continuous. `β` depends on
@@ -55,44 +55,67 @@ horizontal wind at z_p there (above the friction layer, where roughness doesn't 
 speed nonzero at z = 0 for numerical stability. Far from the core, S → 1 and the profile is
 an ordinary rise to full speed at z_p.
 
-### Radial inflow (boundary layer)
+### Inflow and updraft: one mass flow *(v4.0)*
+
+The air going into the tornado has to match the air going up. So both come from one function: the air carried up through height z inside a
+circle of radius r (per radian and per unit density, m³/s):
 
 ```
-v_r(r, z) = -k_r · v_t(r) · exp(-z / δ)       (negative = inward)
+M(r, z) = Φ_s(r) · (1 − e^(−z/d)) · (1 − ζ)  +  Φ_b(r) · ζ            ζ = min(z / D, 1)
+
+v_r = −(1/r) ∂M/∂z          v_z = (1/r) ∂M/∂r
 ```
 
-Because v_t is linear in r inside the core, inflow automatically tapers to zero at the axis.
-Air turns upward there, which is what's observed.
+Whatever the two Φ are, the inflow through the side of any cylinder standing on the ground equals the air rising through its top, exactly.
 
-### Vertical velocity: one-cell and two-cell structure
+- **Φ_s: the shallow layer near the ground.** Friction slows the swirl there, so the pressure drives air inward, hard and in a thin layer. Its
+  depth is λ·R_max (λ = 0.2); d is half of it, so 86% of the inflow is below λ·R_max.
+- **Φ_b: the air the storm's updraft draws in over the depth D** = min(cloud base, 500 m), slow and the same at every height below D. At D the
+  core's updraft reaches W_max times its shape, and holds it to the cloud base, where the storm takes over (Spec 11).
+- The factor (1 − ζ): what the shallow layer lifts goes over into the core's updraft on the way up.
 
-Weak tornadoes are **one-celled**: air rises up the middle. Intense tornadoes are usually
-**two-celled**: strong rotation drops the pressure aloft on the axis so much that air is drawn
-*down* the center, while the updraft moves out into a ring near the core radius. Lab vortex
-chambers show the switch is controlled by the **swirl ratio** (rotation relative to updraft),
-and mobile radar shows the central downdraft and debris-free "eye" in intense tornadoes.
-
-Swirl ratio (simplified, using the core radius as the updraft radius):
+With x = r / R_max, u = x² and q = e^(−u) (the shapes' only exponential):
 
 ```
-S = V_max / W_max
+Φ_s = k_r · V_max · R_max · d · F(x)          Φ_b = W · R_max² · G(x)          W = W_max · min(1, V_max / V_w)
+
+one cell:  F₁ = 1 − q⁴                        f₁ = q                            G₁ = ½(1 − q)
+two cells: F₂ = 1 − q³·(1 + 4u)               f₂ = (u·e^(1−u))² − k_d·q⁴        G₂ = ½e²·(¼ − q²(½u² + ½u + ¼)) − k_d/8·(1 − q⁴)
+blend:     F = (1 − b)F₁ + b·F₂, and f and G alike                              G = ∫₀ˣ f·x′ dx′
 ```
 
-Blend from one-cell to two-cell between thresholds S₁ and S₂:
+which gives, with H = F′(x)/x (H₁ = 8q⁴, H₂ = 2q³(12u − 1)):
 
 ```
-b = smoothstep((S - S₁) / (S₂ - S₁))          0 = one-cell, 1 = two-cell
-x = r / R_max
-
-one-cell shape:  f₁(x) = exp(-x²)                              updraft on the axis
-two-cell shape:  f₂(x) = (x² · exp(1 - x²))² - k_d · exp(-(x / x_d)²)
-                         └─ annular updraft, peak 1 at r = R_max   └─ central downdraft
-
-v_z(r, z) = W_max · [(1 - b) · f₁(x) + b · f₂(x)] · (1 - exp(-z / δ))
+v_r = −k_r·V_max·(F/x)·[ e^(−z/d)·(1 − ζ) − (d/D)·(1 − e^(−z/d)) ]  −  W·R_max·(G/x) / D         (z < D; 0 above)
+v_z =  k_r·V_max·(d/R_max)·H·(1 − e^(−z/d))·(1 − ζ)  +  W·f·ζ
 ```
 
-Because S uses the current V_max, a tornado starts one-celled while spinning up and can turn
-two-celled as it intensifies, then reverts while roping out. Real tornadoes do this too.
+F → 1 outside the core, so there the shallow inflow is k_r·V_max·R_max/r: a free vortex's, lifting no air on its way in. k_r is the inflow over
+the swirl at the core's edge, at the ground.
+
+**One cell and two cells.** Weak tornadoes are **one-celled**: air rises up the middle. Near the ground the inflow overshoots into the core and
+turns up in a jet on the axis, half the core's radius wide. In simulations low-swirl tornadoes have the strongest updrafts near the ground, 8–20 m up,
+and lift large debris most readily (Nolan 2025, citing Baker & Sterling 2017 and Miller et al. 2024). Intense tornadoes are usually **two-celled**:
+strong rotation drops the pressure aloft on the axis so much that air is drawn *down* the center, while the updraft moves out into a ring near the
+core radius. The sinking air reaches the ground, spreads **outward** along it, meets the inflow at about 0.43 R_max and turns up in the ring. Lab vortex
+chambers show the switch is controlled by the **swirl ratio** (rotation relative to updraft), and mobile radar shows the central downdraft, the
+outflow under it and the debris-free "eye" in intense tornadoes.
+
+```
+S = V_max / W_max                             swirl ratio (simplified: the core radius as the updraft radius)
+b = smoothstep((S − S₁) / (S₂ − S₁))          0 = one-cell, 1 = two-cell
+```
+
+Because S uses the current V_max, a tornado starts one-celled while spinning up and can turn two-celled as it intensifies, then reverts while
+roping out. Real tornadoes do this too. The depth λ·R_max follows the current core radius, so the balance holds at every moment. W fades with the
+vortex below V_w = 10 m/s: without a vortex there is no core updraft, and no inflow to feed it.
+
+**With a storm** the slow inflow (the terms in 1/D) carries the vortex's weight g (Translation, below): it is whole inside R_max and gives way outside to
+the storm's own ground wind, which converges on the tornado by itself. Without a storm it stands alone at every radius.
+
+**Cost** *(v4.0)*. Worked out for every building, tree and piece of debris, so it may not take longer than v3.8's. One exponential for the shapes
+instead of up to three (none beyond 4.5 R_max), one for the layer (none above 12 d), and what depends on the tornado alone kept from point to point.
 
 ### Translation
 
@@ -142,16 +165,17 @@ violent tornado lies in narrow, curving streaks inside a broader, weaker swath.
 What decides it is the swirl, and the swirl that matters here includes the vortex's **width**.
 In vortex chambers the swirl ratio is S = tan θ / (2a), where θ is the inflow's turning angle
 (≈ V/W) and a = h / r₀ the aspect ratio of the inflow layer's depth to the updraft's radius: at
-the same speeds, a wider vortex over the same shallow inflow layer has more swirl. Observed
+the same speeds, a wider vortex over the same inflow has more swirl. Observed
 tornadoes agree: wide wedges are usually multi-vortex, thin ropes almost never, and broad but
 fairly weak tornadoes (EF1–EF2) are sometimes seen with suction vortices too. So the
-multi-vortex swirl is S (above) scaled by the core's width over the inflow depth δ:
+multi-vortex swirl is S (above) scaled by the core's width over a fixed depth H_c = 50 m (v4.0; the calibration's, WIND-28, no longer the
+inflow layer's own depth, which now grows with the core):
 
 ```
-S_v    = (V_max / W_max) · (R_max / (2δ))                 width-aware swirl (the chamber's 1/a)
+S_v    = (V_max / W_max) · (R_max / (2H_c))               width-aware swirl (the chamber's 1/a)
 m      = smoothstep((S_v − S_m1) / (S_m2 − S_m1))        multi-vortex weight
 N      = clamp(round(S_v,peak / 1.2), 2, 6)               suction vortices, from the peak swirl
-                                                           S_v,peak = (V_peak / W_max)·(R_max / (2δ))
+                                                           S_v,peak = (V_peak / W_max)·(R_max / (2H_c))
                                                            at the mature core radius (held for the run)
 parent swirl × (1 − A·m·ψ(r)·fade(z)),  ψ(r) = exp(−((r − R_max) / (0.5·R_max))²)
                                                            the parent's mean swirl weakens on the
@@ -329,7 +353,8 @@ interface TornadoState {
   alpha: number;         // outer decay exponent
   outerReach?: number;   // n_o = r_o / R_max (default 1.5 when absent)
   inflowRatio: number;   // k_r
-  inflowDepth: number;   // δ, m
+  inflowDepth: number;   // λ·R_max, m: the shallow inflow layer's depth now (v4.0; d is half of it)
+  updraftDepth?: number; // D, m: where the core updraft reaches W_max (v4.0; 500 when absent)
   updraftMax: number;    // W_max, m/s
   overshoot: number;     // S_peak
   zPeak: number;         // z_p, m
@@ -391,16 +416,19 @@ what's in `TornadoState`.
 | α | – | 0.6 | 0.5–1.0 | 1.0 = classic Rankine; radar-observed tornadoes typically 0.5–0.8 |
 | n_o (outer reach) | – | 1.5 | 1–4 | r_o / R_max, where the decay turns to a free vortex. Calibrated, not measured: 1.5 puts the presets' EF0 path widths at the top of surveyed maximum widths (WIND-24); larger values give wider outer winds |
 | α_o | – | 1 | — | free-vortex decay beyond r_o (angular momentum conserved by the inflow) |
-| k_r | – | 0.5 | 0.0–1.0 | inflow / tangential ratio near the surface |
-| δ | m | 50 | 10–200 | inflow-layer depth; observed corner-flow depths are tens of meters |
-| W_max | m/s | 30 | 0–80 | core updraft; radar-observed updrafts reach 30–80 m/s |
+| k_r | – | 0.5 | 0.0–1.0 | inflow over swirl at the core's edge, at the ground. Radar finds from about 0.2 (Russell 2012, low because of debris) to nearly 1 (LaGrange 2009, at 3.5 m: Wurman et al. 2013); fallen trees at Joplin 2011 read both 0.3–0.5 (NIST) and 2 (Godfrey et al. 2020). Nothing found justifies another single value |
+| λ | × R_max | 0.2 | 0.05–1 | *(v4.0)* depth of the shallow inflow layer. Lewellen et al. 2000 (simulations) about 0.2; Rozel 2013, R_max 350–400 m: about 70 m (Cermak et al. 2013); Russell 2012, R_max 50–70 m: 10–14 m (Kosiba & Wurman 2013); LaGrange 2009 consistent (Metzger 2011, cited by Cermak) |
+| D | m | min(cloud base, 500) | — | *(v4.0)* depth of the slow inflow, and the height at which the core updraft reaches W_max. Radar: 250 m near Rozel, 0.6–1 km at Mulhall 1999 (Lee & Wurman) |
+| V_w | m/s | 10 | — | *(v4.0)* swirl below which the core updraft fades out; half the weakest preset's |
+| H_a / H_c | m | 50 / 50 | — | *(v4.0)* fade of the overshoot above z_p (as the ASCE 7-22 tornado profile), and the depth in the suction vortices' swirl (WIND-28's calibration). Both were δ, one 50 m depth for everything, until v3.8 |
+| W_max | m/s | 30 | 0–80 | core updraft at the height D and at the cloud base; radar-observed updrafts reach 30–80 m/s |
 | S_peak | – | 1.3 | 1.0–1.6 | near-ground overshoot; lab and LES studies find ~1.2–1.6 |
 | z_p | m | 20 | 5–60 | height of peak winds; observed ~10–50 m |
 | β (open / suburban / urban) | – | 0.11 / 0.22 / 0.33 | — | standard power-law exponents; over a roughness field, β(z₀) through these values (Spec 17) |
 | ε | – | 0.005 | — | numerical floor for z / z_p (0.1 m at the default z_p) |
 | S₁ / S₂ | – | 1.1 / 1.7 | — | swirl thresholds for one-cell → two-cell; calibrated so at default W_max EF0–2 are one-celled, EF3 transitional and EF4–5 two-celled, matching radar observations |
-| k_d | – | 0.5 | — | central downdraft strength / W_max; observed downdrafts are weaker than the annular updraft |
-| x_d | – | 0.5 | — | downdraft radius / R_max |
+| k_d | – | 0.5 | — | central downdraft strength / W_max at the height D; observed downdrafts are weaker than the annular updraft |
+| x_d | – | 0.5 | — | downdraft radius / R_max (fixed: the closed forms above rest on it) |
 | ρ | kg/m³ | 1.2 | — | near-surface air density in a warm, humid storm environment |
 | \|V_trans\| | m/s | 12 | 0–30 | typical forward speeds 10–20 m/s |
 | T_up / T_mature / T_rope | s | 60 / 180 / 90 | — | gameplay-scaled; real lifetimes vary from minutes to over an hour |
@@ -419,8 +447,8 @@ All values live in `src/config/wind.ts`.
   at 8 evenly spaced angles for any fixed r, z).
 - **WIND-03**: With translation V_trans, at z = 300 m (above the inflow layer), the
   ground-relative speed at r = R_max on the right of the path exceeds the left by 2·|V_trans| (±1%).
-- **WIND-04**: Radial inflow at z = 4δ is < 5% of its z = 0 value at the same r.
-- **WIND-05**: The radial component is inward (toward the axis) near the ground for all r > 0.
+- **WIND-04** *(v4.0)*: The shallow layer alone (W_max = 0): at two layer depths (z = 2λ·R_max) the radial wind is < 5% of its z = 0 value at the same r.
+- **WIND-05** *(v4.0)*: In a one-cell vortex the radial component is inward (toward the axis) near the ground for all r > 0.
 - **WIND-06**: In a one-cell vortex (S ≤ S₁) the vertical component is positive (up) in the
   core. In every regime |v_z| at r = 2·R_max is < 5% of W_max.
 - **WIND-07**: At z = 300 m, between R_max and r_o, v_t decays as r^(−α) (fitted exponent within ±2%).
@@ -436,12 +464,12 @@ All values live in `src/config/wind.ts`.
   *(v3.2)* The core's radius is 0.35·R_max at t = 0, R_max·(0.35 + 0.65·W(t)) until rope-out
   (non-decreasing, R_max from 1.5·T_up), and continuous into rope-out.
 - **WIND-13**: At r = R_max the storm-relative tangential speed peaks at z = z_p, where it equals
-  S_peak · V_max (±1%), and approaches V_max aloft (within 1% at z = z_p + 5δ).
+  S_peak · V_max (±1%), and approaches V_max aloft (within 1% at z = z_p + 5H_a).
 - **WIND-14**: Near the ground (z = 5 m), urban terrain gives lower horizontal speed than
   open terrain at the same point.
 - **WIND-15**: The horizontal speed profile is continuous in z at z = z_p (jump < 1e-6 relative).
-- **WIND-16**: For S ≥ S₂ (two-cell), the flow on the axis is downward and the flow at
-  r = R_max is upward, with the updraft peaking at R_max (±2%).
+- **WIND-16** *(v4.0)*: For S ≥ S₂ (two-cell), the flow on the axis is downward and the flow at
+  r = R_max is upward, at every height; the updraft peaks at R_max (±2%) from the height D up, and between 0.6 and 1 R_max below it.
 - **WIND-18**: The center pressure deficit equals ρ·V_max²·((1 − m)/(2α) + m/(2α_o) + ½) with
   m = n_o^(−2α) (±1e-9 relative); with α = α_o it is the single-power-law ρ·V_max²·(1/(2α) + ½).
 - **WIND-19**: The pressure deficit is continuous at R_max and r_o, decreases monotonically with r, and
@@ -462,8 +490,9 @@ All values live in `src/config/wind.ts`.
   for EF5. These are maximum widths, as surveys report them: EF4 Tuscaloosa–Birmingham 2011 up
   to 2.4 km (1.5 mi), EF5 Joplin 2011 ~1.65 km, Moore 2013 1.7–2.1 km (typical width ~1 km),
   Greensburg 2007 ~2.7 km; the record is El Reno 2013, 4.2 km. A larger outer reach gives a wider path (monotonic).
-- **WIND-25** *(v3.0)*: With no subvortex state, or m = 0, and no storm, `windAt` equals the v2.1
-  field exactly (bitwise) everywhere.
+  *v4.0*: measured as the app runs a tornado, in its storm's wind (10 m/s here): EF5 2.60 km (v3.9: 2.61). With no storm at all nothing takes over
+  from the slow inflow outside the core and the widest grow: the EF5 2.65 → 2.9 km, the EF4 wedge 1.75 → 1.84 km.
+- **WIND-25** *(v3.0; v4.0)*: With no subvortex state, or m = 0, `windAt` gives the single vortex's field exactly (bitwise) everywhere.
 - **WIND-26** *(v3.0, v3.1)*: Multi-vortex, no translation: round the circle r = R_max at z = z_p the
   horizontal speed has N maxima, at the suction vortices' angles (±2°); the highest equals the
   single-vortex peak at the same V_max (±3 %), and so does the highest anywhere; the azimuthal
@@ -482,7 +511,7 @@ All values live in `src/config/wind.ts`.
   formation or at the end of the rope-out).
 - **WIND-29** *(v3.0)*: The field stays finite and continuous in space with suction vortices
   (at their centres and at the edge of their reach, jump < 1e-6 relative).
-- **WIND-30** *(v3.0)*: With a storm, the carried wind at 10 m is g·V_trans + (1 − g)·V_storm
+- **WIND-30** *(v3.0; v4.0: beside the slow inflow's own weight, WIND-39)*: With a storm, the carried wind at 10 m is g·V_trans + (1 − g)·V_storm
   (±1e-9 relative): the full translation at r ≤ R_max, the storm's 10 m wind far away; below
   10 m it slows by the terrain's power law (as WIND-20).
 - **WIND-31** *(v3.0, validation; v3.6)*: Damage streaks: in an EF5 preset pass over open ground, the
@@ -504,19 +533,34 @@ All values live in `src/config/wind.ts`.
   single vortex's 3·H_s above it; each vortex adds ρ·v_i²·D(ρ/r_c) (±0.5 %), continuous at 4·r_c
   and nothing beyond; round the orbit the deficit peaks at each vortex (N peaks, ±1°); with
   m = 0 both functions give v2.1's deficit exactly.
-- **WIND-17**: The axis vertical velocity decreases monotonically as S rises from S₁ to S₂,
-  with no jumps (one-cell and two-cell blend smoothly).
+- **WIND-17** *(v4.0)*: From the height D up the axis vertical velocity decreases monotonically as S rises from S₁ to S₂, and at every height with no
+  jumps (one-cell and two-cell blend smoothly). Nearer the ground the lift grows with the swirl (v4.0), so it first rises a little (0.1% at 100 m).
+- **WIND-34** *(v4.0)*: The air flowing in through the side of a cylinder on the axis equals the air rising through its top within 1%, for every
+  preset, at its peak and while the core grows and shrinks, at radii from 0.2 to 3 R_max and heights from 2 m to the cloud base, and for the settings'
+  extremes (no updraft, W_max 80 m/s, no inflow, k_r 1, R_max 20 and 800 m, λ 0.05 and 1, cloud base 250 m and 2.5 km). With a storm it holds inside R_max.
+- **WIND-35** *(v4.0)*: At λ·R_max above the ground the shallow layer's inflow is under 15% of its value at the ground.
+- **WIND-36** *(v4.0)*: In a two-celled tornado (S ≥ S₂) the wind 1 m up blows outward in the eye, inside 0.3 R_max, and inward from 0.6 R_max out; the
+  outflow stays below the inflow at the core's edge.
+- **WIND-37** *(v4.0)*: From the height D up the vertical wind is W_max·f(x) (±1e-9) and the air no longer flows in; at the cloud base it is what the storm
+  takes over (STORM-26), in one- and two-celled tornadoes and with a cloud base from 250 m to 2.5 km. The field is continuous at D in v_z.
+- **WIND-38** *(v4.0, validation)*: Russell, KS 2012 (V 40 m/s, R_max 60 m): the inflow at the core's edge at 5, 8 and 14 m is within 3 m/s of the radar's 7, 5 and 1 m/s.
+- **WIND-39** *(v4.0)*: With a storm, the slow inflow is whole inside R_max and carries the weight g beyond, so far out only the storm's wind is left.
+- **WIND-40** *(v4.0)*: `inflowBound` and the rate bound hold: no point's radial wind is above the bound, and what waits for the wind (buildings, trees, poles,
+  vehicles) is looked at before its wind has risen by its margin, one- and two-celled, as the tornado forms, passes and ropes out.
 
 ## Simplifications / out of scope
 
-- An analytic vortex instead of a solved flow. Mass continuity is not strictly enforced
-  between the inflow, updraft and swirl components.
+- An analytic vortex instead of a solved flow. *(v4.0)* Inflow and updraft balance in mass (WIND-34); their strengths are still set, not solved from the
+  pressure and the friction.
+- *(v4.0)* The storm's own rising air along its gust fronts isn't balanced, and outside R_max the storm's ground wind stands in for the slow inflow without
+  being made to match it (measured in the phase doc).
+- *(v4.0)* The jet on a weak tornado's axis is a mean over its width: 0.4·V_max just above the layer. Simulations show momentary updrafts of 1.5–2 times the
+  swirl there (Rotunno et al. 2016; Nolan 2025), in cores narrower than the sim's.
+- *(v4.0)* The eye's outflow follows from the balance and the shapes; radar shows it but gives few numbers.
 - No local speed-up between buildings. Over a roughness field β varies with place and wind
   direction (Spec 17), but within a query it is one value for the whole friction layer.
 - No short-period turbulence. Speeds represent 3-second gusts. A seeded gust-noise layer may
   be added later with its own criteria.
-- In a two-cell vortex the central downdraft doesn't spread outward along the ground (the
-  real near-surface outflow from the eye is not modeled); inflow is unchanged.
 - The swirl ratio uses the core radius as the updraft radius; lab definitions vary, so the
   thresholds are calibrated to observed tornado behavior rather than lab values.
 - *(v3.0)* Suction vortices are prescribed (count, orbit, size, strength) from the swirl, not
@@ -544,8 +588,8 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 2. **Near-ground overshoot:** included in v1 (S_peak = 1.3 at z_p = 20 m). It's one of the
    most important real features for damage, because peak winds sit at rooftop and treetop
    height, not aloft.
-3. **Inflow inside the core:** inflow follows v_t, so it tapers linearly to zero at the axis
-   with no extra rule.
+3. **Inflow inside the core:** *(until v3.8)* inflow followed v_t, so it tapered linearly to zero at the axis. Since v4.0 it follows from the mass flow
+   (decision 12).
 4. **Two-cell structure:** added in v1.2. Intense tornadoes have a central downdraft and an
    annular updraft; a single central updraft is only right for weak ones.
 5. **Far-field wind (v1.8):** the translation velocity is carried with the vortex (weight
@@ -608,7 +652,29 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    checks (WIND-26, WIND-32) that need every vortex at full strength. Cost: a hash of three
    integers three times per vortex per step, and dead vortices are skipped in `windAt`.
 
+12. **One mass flow for inflow and updraft (v4.0).** They were separate settings, and air in over air up came to 1.18 for the EF0 preset, 0.44 for the typical
+   EF4 and 0.19 for the EF5. Now both are slopes of one function, so they balance whatever the settings, at no extra cost. Choices made:
+   - **Depth: a fifth of the core radius,** the firmest result in the data (four sources, cores from 50 to 400 m). It follows the current radius.
+   - **Where the layer's air rises.** Spread evenly over the core (the first draft) it gave an EF1 3–4 m/s at 30 m, against simulations where low-swirl
+     tornadoes have the strongest updrafts near the ground. So it rises in a jet of half the core's radius when one-celled (the radius the eye has when
+     two-celled) and in a ring peaking at 0.65 R_max when two-celled.
+   - **The eye's outflow:** F₂ is the simplest shape with sinking air on the axis and a ring inside the core's edge that needs only powers of q. It puts the
+     strongest outflow at about a tenth of the swirl, near 0.2 R_max.
+   - **The slow inflow is spread over 500 m** at most, not up to a high cloud base: radar puts such inflow at 250 m to 1 km. Spread over a Classic storm's
+     1.2 km it would leave almost no updraft in the lowest 100 m.
+   - **It gives way to the storm's wind** outside the core by the weight g that already blends the carried wind. In a Classic storm that wind converges on
+     the tornado by 1.5 to 6.9 m/s at the core's edge, as much as the slow inflow needs, so the air isn't counted twice.
+   - **W_max keeps its place** as the updraft at the cloud base, so the swirl ratio, the switch to two cells, the suction vortices and the presets keep their
+     calibration.
+13. **The height of the strongest wind stays at 20 m (v4.0).** Kosiba & Wurman (2023) find the strongest winds within about 15 m of the ground, but those are
+   momentary winds, as they and Nolan (2025) say: in the same simulations the mean wind peaks at 30–70 m, and the fastest 3-second gusts at 10 m are on
+   average 10–25% above the mean wind aloft. The sim's winds are 3-second gusts, and its 10 m wind over open ground is 20% above V_max.
+
 ## Changelog
+
+- v4.0 (2026-12-28, Phase 15): inflow and updraft from one mass flow (WIND-34 to WIND-40; WIND-04, WIND-05, WIND-16 and WIND-25 restated; decisions 12 and 13).
+  The inflow layer's depth is a share of the core radius (λ = 0.2) instead of 50 m; the 50 m stays for the overshoot's fade and the suction vortices' swirl. In a
+  two-celled tornado the air in the eye flows outward along the ground. Two simplifications gone: no mass balance, and no outflow from the eye. Approved.
 
 - v3.8 (2026-12-24, Phase 14 slice C): over a roughness field the swirl and the carried wind's weight share one power, and what depends on the tornado
   alone is kept from point to point: 12–14% less time, the same wind to the last bit (800,000 points in four storms). No model change. Approved.

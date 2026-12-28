@@ -52,13 +52,13 @@ const UI: Partial<Record<keyof TornadoParams, { label: string; group: ControlGro
     label: "Inflow strength", group: "Advanced",
     help: "How strongly air rushes inward along the ground into the tornado.",
   },
-  inflowDepth: {
+  inflowLayer: {
     label: "Inflow layer depth", group: "Advanced",
-    help: "How deep the layer of inward-rushing air near the ground is.",
+    help: "How deep the layer of inward-rushing air near the ground is, as a share of the core radius. All of it turns upward in the core, so a deeper layer lifts more near the ground.",
   },
   updraftMax: {
     label: "Core updraft", group: "Advanced",
-    help: "Speed of the rising air. Strong rotation with a weak updraft turns the tornado two-celled: air sinks in the center and rises in a ring.",
+    help: "Speed of the rising air at the cloud base. Nearer the ground it is slower: only the air that flows in there can rise. Strong rotation with a weak updraft turns the tornado two-celled: air sinks in the center and rises in a ring.",
   },
   overshoot: {
     label: "Near-ground boost", group: "Advanced",

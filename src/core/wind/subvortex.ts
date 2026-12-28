@@ -70,7 +70,6 @@ export interface SwirlInputs {
   readonly vMax: number;
   readonly rMax: number;
   readonly updraftMax: number;
-  readonly inflowDepth: number;
 }
 
 /** What `subvortexState` needs: the swirl's inputs, the rotation and the swirl's radial shape. */
@@ -80,11 +79,11 @@ export interface SubvortexInputs extends SwirlInputs {
   readonly outerReach?: number;
 }
 
-/** S_v = (V_max / W_max)·(R_max / (2δ)): the swirl ratio with the vortex chamber's aspect ratio. */
+/** S_v = (V_max / W_max)·(R_max / (2H_c)): the swirl ratio with the vortex chamber's aspect ratio. */
 export function widthSwirl(s: SwirlInputs): number {
   if (!(s.vMax > 0)) return 0;
   if (!(s.updraftMax > 0)) return Infinity;
-  return (s.vMax / s.updraftMax) * (s.rMax / (2 * Math.max(s.inflowDepth, 1e-6)));
+  return (s.vMax / s.updraftMax) * (s.rMax / (2 * MV.swirlDepth));
 }
 
 /** m = smoothstep((S_v − S_m1) / (S_m2 − S_m1)). */

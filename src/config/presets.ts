@@ -24,28 +24,28 @@ export const PRESETS: Preset[] = [
     name: "EF0 · Weak rope",
     ef: 0,
     description: "A thin rope tornado. Breaks branches and peels shingles.",
-    params: { vPeak: 20, rMax: 40, translationSpeed: 8, updraftMax: 25, cloudBase: 550, tUp: 20, tMature: 420, tRope: 40 },
+    params: { vPeak: 21, rMax: 40, translationSpeed: 8, updraftMax: 25, cloudBase: 550, tUp: 20, tMature: 420, tRope: 40 },
   },
   {
     id: "ef1-small",
     name: "EF1 · Small tornado",
     ef: 1,
     description: "A narrow funnel. Rips off roof coverings and pushes mobile homes off foundations.",
-    params: { vPeak: 26, rMax: 70, translationSpeed: 10, updraftMax: 30, cloudBase: 500, tUp: 30, tMature: 310, tRope: 50 },
+    params: { vPeak: 27, rMax: 70, translationSpeed: 10, updraftMax: 30, cloudBase: 500, tUp: 30, tMature: 310, tRope: 50 },
   },
   {
     id: "ef2-cone",
     name: "EF2 · Cone tornado",
     ef: 2,
     description: "A classic cone. Tears off well-built roofs and snaps large trees.",
-    params: { vPeak: 34, rMax: 110, translationSpeed: 12, updraftMax: 34, cloudBase: 450, tUp: 40, tMature: 240, tRope: 60 },
+    params: { vPeak: 35, rMax: 110, translationSpeed: 12, updraftMax: 34, cloudBase: 450, tUp: 40, tMature: 240, tRope: 60 },
   },
   {
     id: "ef3-strong",
     name: "EF3 · Strong tornado",
     ef: 3,
     description: "A thick, strong funnel. Destroys entire stories of well-built homes.",
-    params: { vPeak: 42, rMax: 170, translationSpeed: 13, updraftMax: 32, cloudBase: 450, tUp: 50, tMature: 180, tRope: 80 },
+    params: { vPeak: 43, rMax: 170, translationSpeed: 13, updraftMax: 32, cloudBase: 450, tUp: 50, tMature: 180, tRope: 80 },
   },
   {
     id: "ef4-typical",
@@ -54,7 +54,7 @@ export const PRESETS: Preset[] = [
     description: "A violent tornado of the usual size: a thick funnel with a damage path about half a mile wide. Levels well-built houses.",
     // Spec 07 v1.25, decision 6: an EF0 path of 690 m on open ground (EF-era EF4s survey ~650–800 m);
     // readout 181 mph median, 185 peak (seeds 1–3); barely multi-vortex (m 0.08, N = 2).
-    params: { vPeak: 54, rMax: 130, translationSpeed: 14, updraftMax: 32, cloudBase: 450, tUp: 50, tMature: 200, tRope: 80 },
+    params: { vPeak: 56, rMax: 130, translationSpeed: 14, updraftMax: 32, cloudBase: 450, tUp: 50, tMature: 200, tRope: 80 },
   },
   {
     id: "ef4-wedge",
@@ -62,14 +62,14 @@ export const PRESETS: Preset[] = [
     ef: 4,
     description: "A wide wedge, often wrapped in debris. Levels well-built houses.",
     // 52 → 59 m/s (Spec 07 v1.24): with vortices, 52 gave a median of 149 mph (EF3), peak 175.
-    params: { vPeak: 59, rMax: 300, translationSpeed: 15, updraftMax: 30, cloudBase: 400, tUp: 60, tMature: 220, tRope: 90 },
+    params: { vPeak: 60, rMax: 300, translationSpeed: 15, updraftMax: 30, cloudBase: 400, tUp: 60, tMature: 220, tRope: 90 },
   },
   {
     id: "ef5-extreme",
     name: "EF5 · Extreme",
     ef: 5,
     description: "The rarest and strongest. Sweeps houses off their foundations.",
-    params: { vPeak: 78, rMax: 350, translationSpeed: 17, updraftMax: 40, cloudBase: 400, tUp: 60, tMature: 240, tRope: 90 },
+    params: { vPeak: 79, rMax: 350, translationSpeed: 17, updraftMax: 40, cloudBase: 400, tUp: 60, tMature: 240, tRope: 90 },
   },
 ];
 

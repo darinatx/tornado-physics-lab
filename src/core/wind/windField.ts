@@ -1,11 +1,11 @@
 /**
  * Tornado wind field (Spec 01): modified Rankine swirl, near-ground overshoot profile,
- * boundary-layer inflow, core updraft, and translation.
+ * inflow and core updraft from one mass flow (v4.0), and translation.
  *
  * World frame: Y up, ground plane X–Z. Cyclonic rotation is positive rotation about +Y
  * (counter-clockwise viewed from above).
  */
-import { CELL_STRUCTURE, ENV_REFERENCE_HEIGHT, ENV_SURFACE_WIND, MULTI_VORTEX, OUTER_DECAY, PROFILE_EPSILON, TERRAIN_BETA, WIND_PARAMS } from "../../config/wind";
+import { CELL_STRUCTURE, ENV_REFERENCE_HEIGHT, ENV_SURFACE_WIND, INFLOW, MULTI_VORTEX, OUTER_DECAY, PROFILE_EPSILON, SWIRL_PROFILE, TERRAIN_BETA, WIND_PARAMS } from "../../config/wind";
 import type { Vec3 } from "../math/vec";
 import type { TerrainClass, TornadoState, TunnelFlow } from "./types";
 import { TUNNEL } from "../../config/tunnel";
@@ -54,7 +54,7 @@ export function heightFactor(r: number, z: number, s: TornadoState, terrain: Ter
   if (z < s.zPeak) {
     return S * Math.pow(Math.max(z / s.zPeak, PROFILE_EPSILON), typeof terrain === "number" ? terrain : TERRAIN_BETA[terrain]);
   }
-  return 1 + (S - 1) * Math.exp(-(z - s.zPeak) / s.inflowDepth);
+  return 1 + (S - 1) * Math.exp(-(z - s.zPeak) / SWIRL_PROFILE.fade);
 }
 
 /** Simplified swirl ratio S = V_max / W_max (rotation relative to updraft). */
@@ -70,14 +70,166 @@ export function twoCellBlend(s: TornadoState): number {
   return u * u * (3 - 2 * u);
 }
 
-/** Radial shape of the vertical velocity, blended between one-cell and two-cell. */
+/** f(x): the core updraft's shape at the height D and above, blended between one-cell and two-cell. */
 export function verticalShape(x: number, b: number): number {
-  if (b === 0) return Math.exp(-x * x);
-  const oneCell = b === 1 ? 0 : Math.exp(-x * x);
-  const ring = x * x * Math.exp(1 - x * x);
-  const xd = x / CELL_STRUCTURE.downdraftRadius;
-  const twoCell = ring * ring - CELL_STRUCTURE.downdraftRatio * Math.exp(-xd * xd);
-  return (1 - b) * oneCell + b * twoCell;
+  const u = x * x;
+  const q = Math.exp(-u);
+  const q2 = q * q;
+  return (1 - b) * q + b * (E2 * u * u * q2 - CELL_STRUCTURE.downdraftRatio * q2 * q2);
+}
+
+const E2 = Math.exp(2);
+/** k_d/8: the two-celled downdraft's share of G (Spec 01 v4.0; its radius is ½·R_max, x_d). */
+const DOWN = CELL_STRUCTURE.downdraftRatio / 8;
+
+// What the mass flow needs of the tornado alone (Spec 01 v4.0), kept while its numbers stay the same: the wind is worked out for
+// every building, tree and piece of debris, millions of times a second.
+let mV = NaN;
+let mR = NaN;
+let mW = NaN;
+let mK = NaN;
+let mL = NaN;
+let mD = NaN;
+let mZ = NaN;
+/** b, and 1 − b. */
+let cell2 = 0;
+let cell1 = 1;
+/** d (m) and D (m). */
+let layer = 1;
+let depth = 1;
+/** k_r·V_max; times d/D; times d/R_max. */
+let push = 0;
+let pushBack = 0;
+let lift = 0;
+/** W·R_max/D, W. */
+let slow = 0;
+let core = 0;
+/** G far out. */
+let gOut = 0;
+/** The radial wind at z_p: what F/x and G/x are multiplied by there. */
+let peakF = 0;
+let peakFSlow = 0;
+
+/** D for a cloud base (m): where the core updraft reaches W_max, and how deep the slow inflow is. */
+export const updraftDepthFor = (cloudBase: number): number => Math.min(cloudBase, INFLOW.updraftDepth);
+
+/** W: the core updraft at the height D and above (m/s): W_max, fading with a vortex weaker than V_w. */
+export const coreUpdraft = (s: { readonly updraftMax: number; readonly vMax: number }): number => s.updraftMax * Math.min(1, Math.max(s.vMax, 0) / INFLOW.updraftSwirl);
+
+function flowOf(s: TornadoState): void {
+  const D = s.updraftDepth ?? INFLOW.updraftDepth;
+  if (s.vMax === mV && s.rMax === mR && s.updraftMax === mW && s.inflowRatio === mK && s.inflowDepth === mL && D === mD && s.zPeak === mZ) return;
+  mV = s.vMax;
+  mR = s.rMax;
+  mW = s.updraftMax;
+  mK = s.inflowRatio;
+  mL = s.inflowDepth;
+  mD = D;
+  mZ = s.zPeak;
+  const R = Math.max(s.rMax, 1e-6);
+  cell2 = twoCellBlend(s);
+  cell1 = 1 - cell2;
+  layer = Math.max(s.inflowDepth / 2, 1e-6);
+  depth = Math.max(D, 1e-6);
+  push = s.inflowRatio * s.vMax;
+  pushBack = (push * layer) / depth;
+  lift = (push * layer) / R;
+  core = coreUpdraft(s);
+  slow = (core * R) / depth;
+  gOut = cell1 * 0.5 + cell2 * (E2 / 8 - DOWN);
+  if (s.zPeak < depth) {
+    const e = Math.exp(-s.zPeak / layer);
+    peakF = push * e * (1 - s.zPeak / depth);
+    peakFSlow = pushBack * (1 - e);
+  } else peakF = peakFSlow = NaN;
+}
+
+// The shapes at x, set by `shapesAt`: F(x)/x and G(x)/x, H = F′(x)/x and f(x).
+let shF = 0;
+let shG = 0;
+let shH = 0;
+let shf = 0;
+function shapesAt(x: number): void {
+  if (x > INFLOW.shapeReach) {
+    shF = 1 / x;
+    shG = gOut / x;
+    shH = 0;
+    shf = 0;
+    return;
+  }
+  const u = x * x;
+  const q = Math.exp(-u);
+  const q2 = q * q;
+  const q4 = q2 * q2;
+  const inv = x > 1e-9 ? 1 / x : 0;
+  if (cell2 === 0) {
+    shF = (1 - q4) * inv;
+    shG = 0.5 * (1 - q) * inv;
+    shH = 8 * q4;
+    shf = q;
+    return;
+  }
+  const q3 = q2 * q;
+  shF = (cell1 * (1 - q4) + cell2 * (1 - q3 * (1 + 4 * u))) * inv;
+  shG = (cell1 * 0.5 * (1 - q) + cell2 * (E2 * 0.5 * (0.25 - q2 * (0.5 * u * u + 0.5 * u + 0.25)) - DOWN * (1 - q4))) * inv;
+  shH = cell1 * 8 * q4 + cell2 * 2 * q3 * (12 * u - 1);
+  shf = cell1 * q + cell2 * (E2 * u * u * q2 - CELL_STRUCTURE.downdraftRatio * q4);
+}
+
+// The radial and vertical wind (m/s), set by `flowAt` from the shapes at the point. `g`: the slow inflow's weight.
+let floR = 0;
+let floW = 0;
+function flowAt(z: number, g: number): void {
+  if (z >= depth) {
+    floR = 0;
+    floW = core * shf;
+    return;
+  }
+  const e = z < INFLOW.layerReach * layer ? Math.exp(-z / layer) : 0;
+  const up = z / depth;
+  floR = -push * shF * e * (1 - up) + g * (pushBack * shF * (1 - e) - slow * shG);
+  floW = lift * shH * (1 - e) * (1 - up) + core * shf * up;
+}
+
+/** The radial wind at z_p over the point whose shapes are set. */
+function radialAtPeak(g: number): number {
+  return peakF === peakF ? -peakF * shF + g * (peakFSlow * shF - slow * shG) : 0;
+}
+
+/** The largest F/x and G/x can be anywhere (–): one-celled 1.28 and 0.32, two-celled 0.77 and 0.48. */
+const F_MOST = 1.28;
+const G_MOST = 0.48;
+/**
+ * No height has a radial wind above this at radius r (m/s; WIND-40); it falls away from the core. For whoever must know how strong the
+ * wind can be without looking at every height. The slow inflow is taken whole.
+ */
+export function inflowBound(r: number, s: TornadoState): number {
+  flowOf(s);
+  const x = r / Math.max(s.rMax, 1e-6);
+  const inv = x > 0 ? 1 / x : Infinity;
+  // the layer's inflow at the ground, or what it gives back above itself: never both in full; the slow inflow beside it
+  return Math.max(push, pushBack) * Math.min(F_MOST, inv) + slow * Math.min(G_MOST, 0.8612 * inv);
+}
+
+/** The slow inflow outside the core, as a share of the swirl's V_max (–; for `WindRateBound`): at most this over x. */
+export function slowInflowShare(s: TornadoState): number {
+  flowOf(s);
+  return (slow * 0.8612) / Math.max(s.vMax, 1e-6);
+}
+
+/** How much the radial wind can change per m/s of V_max (–; for `WindRateBound`): the layer's with V_max, the slow inflow's only while the core updraft
+ *  still grows with it. */
+export function inflowPerSwirl(s: TornadoState): number {
+  const D = s.updraftDepth ?? INFLOW.updraftDepth;
+  const back = Math.max(1, s.inflowDepth / 2 / D);
+  return s.inflowRatio * back * F_MOST + (s.vMax < 1.5 * INFLOW.updraftSwirl ? (s.updraftMax * s.rMax * G_MOST) / (D * INFLOW.updraftSwirl) : 0);
+}
+
+/** How steeply the radial wind can change along the ground, times R_max (m/s; for `WindRateBound`): the largest slopes of F/x and G/x
+ *  are 4 and 0.5 one-celled, 1.79 and 0.77 two-celled, and never more than their blend. */
+export function inflowSteepness(s: TornadoState): number {
+  flowOf(s);
+  return Math.max(push, pushBack) * (4 * cell1 + 1.79 * cell2) + slow * (0.5 * cell1 + 0.77 * cell2);
 }
 
 export interface WindComponents {
@@ -89,23 +241,27 @@ export interface WindComponents {
   vertical: number;
 }
 
-/** Storm-relative cylindrical components at radius r and height z (terrain: a class or β). */
+/** Storm-relative cylindrical components at radius r and height z (terrain: a class or β). `slowWeight`: the slow inflow's weight,
+ *  g where the storm's own wind takes over outside the core (Spec 01 v4.0). */
 export function windComponents(
   r: number,
   z: number,
   s: TornadoState,
   terrain: TerrainClass | number,
+  slowWeight = 1,
 ): WindComponents {
   const zz = Math.max(z, 0);
   const R = Math.max(s.rMax, 1e-6);
   const vt = tangentialProfile(r, s.vMax, R, s.alpha, outerReach(s));
-  const decay = Math.exp(-zz / s.inflowDepth);
+  flowOf(s);
+  shapesAt(r / R);
+  flowAt(zz, slowWeight);
   const sv = s.subvortices;
   return {
     // v3.0: the parent's mean swirl weakens on the ring by what the suction vortices carry
     tangential: sv && sv.weight > 0 ? vt * heightFactor(r, zz, s, terrain) * ringFactor(r, R, sv.weight, zz, s.zPeak) : vt * heightFactor(r, zz, s, terrain),
-    radial: -s.inflowRatio * vt * decay,
-    vertical: s.updraftMax * verticalShape(r / R, twoCellBlend(s)) * (1 - decay),
+    radial: floR,
+    vertical: floW,
   };
 }
 
@@ -182,7 +338,9 @@ function windDirAtPeak(s: TornadoState, r: number, dx: number, dz: number): numb
   if (r > 1e-9) {
     const R = Math.max(s.rMax, 1e-6);
     const vt = tangentialProfile(r, s.vMax, R, s.alpha, outerReach(s)) * overshootFactor(r, s);
-    const vr = -s.inflowRatio * tangentialProfile(r, s.vMax, R, s.alpha, outerReach(s)) * Math.exp(-s.zPeak / s.inflowDepth);
+    flowOf(s);
+    shapesAt(r / R);
+    const vr = radialAtPeak(s.storm ? carriedWeight(r, s) : 1);
     const ux = dx / r;
     const uz = dz / r;
     hx = vt * s.rotation * uz + vr * ux;
@@ -217,7 +375,7 @@ export function windAt(p: Vec3, s: TornadoState, terrain: Terrain): Vec3 {
   const dx = p.x - s.center.x;
   const dz = p.z - s.center.z;
   const r = Math.hypot(dx, dz);
-  const c = windComponents(r, p.y, s, terrain);
+  const c = windComponents(r, p.y, s, terrain, s.storm ? carriedWeight(r, s) : 1);
 
   let hx = 0;
   let hz = 0;
@@ -250,17 +408,9 @@ export function windAt(p: Vec3, s: TornadoState, terrain: Terrain): Vec3 {
  * for the direction of the wind at z_p over p (above the friction layer, where roughness doesn't
  * turn it), each shared factor computed once.
  */
-// exp(−z_p / inflow depth) depends only on the state: kept while both numbers stay the same
-// (the same value, computed once; windAt over a field runs millions of times a second, BL-025)
-let peakZ = NaN;
-let peakDepth = NaN;
-let peakDecay = 0;
-// (and so the vertical wind's blend, and the swirl's shape at r_o)
-let ofV = NaN;
-let ofW = NaN;
+// the swirl's shape at r_o depends only on the state: kept while its numbers stay the same (BL-025)
 let ofN = NaN;
 let ofAlpha = NaN;
-let cells = 0;
 let atRo = 0;
 
 function windOverField(p: Vec3, s: TornadoState, f: RoughnessField): Vec3 {
@@ -270,14 +420,13 @@ function windOverField(p: Vec3, s: TornadoState, f: RoughnessField): Vec3 {
   const zz = Math.max(p.y, 0);
   const R = Math.max(s.rMax, 1e-6);
   const n = outerReach(s);
-  if (s.vMax !== ofV || s.updraftMax !== ofW || n !== ofN || s.alpha !== ofAlpha) {
-    ofV = s.vMax;
-    ofW = s.updraftMax;
+  if (n !== ofN || s.alpha !== ofAlpha) {
     ofN = n;
     ofAlpha = s.alpha;
-    cells = twoCellBlend(s);
     atRo = Math.pow(1 / n, s.alpha);
   }
+  flowOf(s);
+  shapesAt(r / R);
   // tangentialProfile(r, …) for the swirl and for the carried wind's weight g, their power worked out once
   let vt: number;
   let g = 1;
@@ -301,6 +450,8 @@ function windOverField(p: Vec3, s: TornadoState, f: RoughnessField): Vec3 {
   else carriedAt(r, p.x, p.z, s);
   const cx = carX;
   const cz = carZ;
+  // the slow inflow gives way to the storm's own wind as the carried wind does
+  const gs = s.storm ? g : 1;
   const ux = r > 1e-9 ? dx / r : 0;
   const uz = r > 1e-9 ? dz / r : 0;
   const tx = s.rotation * uz;
@@ -309,20 +460,17 @@ function windOverField(p: Vec3, s: TornadoState, f: RoughnessField): Vec3 {
   let beta = 0;
   if (zz < s.zPeak || zz < ENV_REFERENCE_HEIGHT) {
     const vtp = vt * S;
-    if (s.zPeak !== peakZ || s.inflowDepth !== peakDepth) {
-      peakZ = s.zPeak;
-      peakDepth = s.inflowDepth;
-      peakDecay = Math.exp(-s.zPeak / s.inflowDepth);
-    }
-    const vrp = -s.inflowRatio * vt * peakDecay;
+    const vrp = radialAtPeak(gs);
     const hx = vtp * tx + vrp * ux + cx;
     const hz = vtp * tz + vrp * uz + cz;
     beta = betaAt(f, p.x, p.z, Math.atan2(hz, hx));
   }
   // the profile's height part, shared with the suction vortices' h(R_max, z)
-  const shape = zz < s.zPeak ? Math.pow(Math.max(zz / s.zPeak, PROFILE_EPSILON), beta) : Math.exp(-(zz - s.zPeak) / s.inflowDepth);
+  const shape = zz < s.zPeak ? Math.pow(Math.max(zz / s.zPeak, PROFILE_EPSILON), beta) : Math.exp(-(zz - s.zPeak) / SWIRL_PROFILE.fade);
   const h = zz < s.zPeak ? S * shape : 1 + (S - 1) * shape;
-  const decay = Math.exp(-zz / s.inflowDepth);
+  flowAt(zz, gs);
+  const radial = floR;
+  const vertical = floW;
   const sv = s.subvortices;
   const multi = !!sv && sv.weight > 0;
   let tangential = vt * h;
@@ -330,8 +478,6 @@ function windOverField(p: Vec3, s: TornadoState, f: RoughnessField): Vec3 {
     const E2 = E * E;
     tangential *= RING_FROM_OVERSHOOT ? 1 - MULTI_VORTEX.share * sv!.weight * (E2 * E2) * vortexFade(zz, s.zPeak) : ringFactor(r, R, sv!.weight, zz, s.zPeak);
   }
-  const radial = -s.inflowRatio * vt * decay;
-  const vertical = s.updraftMax * verticalShape(r / R, cells) * (1 - decay);
   const e = p.y >= ENV_REFERENCE_HEIGHT ? 1 : Math.pow(Math.max(p.y / ENV_REFERENCE_HEIGHT, PROFILE_EPSILON), beta);
   let hx = r > 1e-9 ? tangential * tx + radial * ux : 0;
   let hz = r > 1e-9 ? tangential * tz + radial * uz : 0;

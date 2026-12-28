@@ -54,7 +54,7 @@ export function tunnelState(f: TunnelFlow, p: Partial<TornadoParams> = {}): Torn
     alpha: d.alpha,
     outerReach: d.outerReach,
     inflowRatio: d.inflowRatio,
-    inflowDepth: d.inflowDepth,
+    inflowDepth: d.inflowLayer * TUNNEL.inRange,
     updraftMax: d.updraftMax,
     overshoot: d.overshoot,
     zPeak: d.zPeak,

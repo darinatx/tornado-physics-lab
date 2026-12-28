@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.20) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.21) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -997,6 +997,8 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.21 (2026-12-28, Phase 15): a light piece under a steeple's roof could leave through the wall: its box overlapped the foot of the spire above, and that counted as the first thing it met though it was
+  falling away from it, which hid the wall (BLDG-12). As with walls, a spire is only met by what moves into it. There since the steeple: 1 in 116,000 pieces thrown at all types, with the old wind and the new; none now. Approved.
 - v1.20 (2026-12-27): the test of the threads' budgets in the mixed town allows 10% over them, for the spread between runs (BLDG-15; Spec 18 v1.18; BL-134, accepted by the user). Approved.
 - v1.19 (2026-12-24, Phase 14 slice D): typed buildings wait for their wind (BLDG-32, Spec 03 v2.18). The wind is taken at the building's center, and its whole
   footprint counts as the distance the storm may be nearer. Cost and savings: Spec 03. Approved.

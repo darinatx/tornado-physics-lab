@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.50) — Phases 1–4, 9, 10, 12, 13, 14
+Status: Approved (v1.51) — Phases 1–4, 9, 10, 12–15
 
 ## Purpose
 
@@ -445,9 +445,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   F(u) = u·(u² − u_t²) for u > u_t (the saltation flux law), for the wind at 3 m with the
   tornado's translation and the storm's wind (the wind that scours, Spec 07), without the
   suction vortices' (their whirls carry those): 0 under u_t, at least 0.5 wherever that wind
-  reaches 50 m/s, 1 from 60 m/s. It is read from a table of that wind at 8
+  reaches 50 m/s, 1 from 60 m/s. It is read from a table of that wind at 10 *(v1.51)*
   radii (0 to 3·R_max) and 12 bearings, to within 0.1 of the rule between them, and stands
-  the inflow depth δ high, thinning upward and broken by the debris cloud's billows; it ends
+  the inflow layer's depth λ·R_max high (Spec 01 v4.0), thinning upward and broken by the debris cloud's billows; it ends
   by 3.2·R_max (the tornado grid's edge).
 - **REND-25** *(v1.24)*: Each suction vortex's tube trails its foot: at height z its centre is
   the foot's position turned back about the axis by Ω·z / W_max (the updraft carries the tube up
@@ -704,9 +704,15 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    39,000 of them for the few homes and spires, and each instance made temporary objects. Now a draw goes through the bodies in the sim's order by their row, a state's poses lie together, the layer is worked out once,
    only newly settled pieces are looked at, and instances are written straight into the buffer. The picture is the same to the last digit (a pass's 288 draws compared). Found on the way and fixed: with the debris field
    full, a home that settled while others dropped out could be missed until the next change. Considered and dropped: a circle round the sliding buildings before their boxes are tested (no gain that could be measured).
+28. **The suction vortices' tubes keep their lean (v1.51):** with Spec 01 v4.0 the updraft near the ground is a fraction of W_max, and by the time air needs to
+   climb there each tube would be wound some 200° round the tornado between ground and cloud. Nobody sees that, and a vortex isn't a parcel climbing from its
+   foot: in the shear between core and ring its lines lean by the ratio of the two winds' changes, about 45° for these tornadoes, which Ω·z / W_max already
+   gives (76° round the ring over 400 m for the wide EF4). So REND-25 stays as it is. Considered: turning them by the updraft at each height (the winding above).
 
 ## Changelog
 
+- v1.51 (2026-12-28, Phase 15): the ground dust layer is as deep as Spec 01 v4.0's inflow layer, λ·R_max: 60 m for the wide EF4 (was 50 for all), 14 m for a small EF1. Its table has 10 distances instead of 8,
+  one of them on R_max: the wind now turns outward under an eye, and 8 missed the rule by 0.11 there (REND-31). The tubes' lean is unchanged (decision 28). **Cost:** 24 more looks at the wind a frame, about 0.01 ms. Approved.
 - v1.50 (2026-12-27, Phase 14): how late and how straight moving bodies are drawn is listed under Simplifications. Text only: no rule, limit or code changed. Approved.
 - v1.49 (2026-12-27, Phase 14 slice F): what moving bodies cost a draw (REND-46, decision 27). Same picture. **Cost:** a draw of 3,500 flying pieces and what goes with them, 2.7 ms before and 1.9 now, replayed without a picture; with the leaves (Spec 15 v1.23) the main thread's
   work in a frame at 4× goes from 7.6 to 6.6 ms in the app. Approved.
