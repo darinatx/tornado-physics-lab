@@ -310,8 +310,9 @@ Development runs in phases, each ending with a demo and a sign-off. Phases 1–1
   that follows the storm and not the size of the town.
 
 Known gaps: fast-forward falls short of the 2× aimed at with a violent tornado in the mixed town, and
-near badly damaged houses more parked cars move than surveys found (79% against 50%). A few rare
-debris bugs are known too: a board stuck low in a wall that ends up partly in the ground, rubble that a
+near badly damaged houses more parked cars move than surveys found (79% against 50%). Most light pieces
+of the houses in full detail vanish about 15 m away from them (being fixed next). A few rare debris bugs
+are known too: a board stuck low in a wall that ends up partly in the ground, rubble that a
 falling tree pushes into the ground, or a strip of siding that goes through a wall beside a detailed
 house (about 1 light piece in 16,000).
 All of them are listed in the [backlog](docs/backlog.md).

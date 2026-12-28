@@ -1,11 +1,9 @@
 # Phase 14 — Performance
 
-Status: In progress. Started 2026-12-24 on branch `phase-14-performance`, from `main` at `phase-13-done`. Scope agreed with
-the user 2026-12-23; this plan replaces the draft of that day (what changed is below). Slice A is done (its notes are below), and the user settled
-the targets and BLDG-15 the same day. Slices B1, B2 and B3 are built, and
-B2's target is met. Slice C is built: the same runs to the last bit, the sim's worker 15% faster. Slice D is built: every physics thread inside its 4 ms in all three
-scenes, the size target met, results inside the limits set beforehand (notes at the end). The profiling slice (F) is done: one must target is missed, 2× in fast-forward with the core in the mixed town
-(1.5–1.7×), which the user accepted the same day; the other must targets are met. Validation is done (2026-12-27), the user decided every open item the same day, and the two fixes chosen are in (notes at the end). Claude's walk of the demo turned up three more items: the user had the first fixed (sheets hanging on walls, BL-136). The other two (BL-137, BL-138) and one the fix's checks turned up (a tree pushes rubble into the ground, BL-139) are deferred. The user's demo and the sign-off are left. Slice E isn't needed.
+Status: Done (signed off by the user 2026-12-28). Started 2026-12-24 on branch `phase-14-performance`, from `main` at `phase-13-done`. Scope agreed with
+the user 2026-12-23; this plan replaces the draft of that day (what changed is below). Built in slices A (measuring), B1 to B3 (the picture), C (the same runs with less work), D (the physics threads) and F (profiling);
+slice E wasn't needed. Every physics thread is inside its 4 ms in all three scenes, and every must target is met but one: 2× in fast-forward with the core in the mixed town (1.5–1.7×), accepted by the user 2026-12-27.
+Validated 2026-12-27; every open item has the user's decision. At the user's demo the detailed houses' light pieces were seen to vanish (BL-140, older than this phase): fixed next, outside it.
 
 ## Goal
 
@@ -357,7 +355,7 @@ But much of it is built already, and its estimate of 2 to 4 times faster assumes
 
 ## Demo checklist
 
-One walk of the whole phase, about a quarter of an hour. **Walked by Claude 2026-12-27** at `2d99543` (what it showed is under "The demo walk" at the end); the user's own walk is still to come. The times
+One walk of the whole phase, about a quarter of an hour. **Walked by Claude 2026-12-27** at `2d99543` (what it showed is under "The demo walk" at the end); the user looked at the detailed houses 2026-12-28 and signed off. The times
 in step 4 are from Phase 13's walk (2026-12-23), on the storm's own clock; the physics has shifted slightly since.
 
 Until this phase lands, [the public site](https://darinatx.github.io/tornado-physics-lab/) still runs Phase 13: open it beside this version for a before and after, one at a time. Keep the window in view with nothing over it, as a covered page is slowed
@@ -398,8 +396,8 @@ now worked out less often. You approved both looks on 2026-12-24.
 - [x] No new pass-through, and no criterion that passed at `phase-13-done` fails (2026-12-27: TERR-24 did, by a share of a cheaper step; the user accepted a limit in ms, which it meets)
 - [x] Every backlog item above closed, or decided by the user (2026-12-27)
 - [x] Profiling slice done; before and after for every row of "Where it stands" (2026-12-27). One must target is missed, 2× in the mixed town: accepted by the user, 2026-12-27 (BL-121)
-- [ ] `npm run verify:fast` passes; README, specs, retro and simplifications written (the documents: 2026-12-27; `verify:fast` runs once more after the review's fixes)
-- [ ] Validation done, every item decided and the fixes in (2026-12-27); the demo walk's findings decided (BL-136 fixed; BL-137, BL-138 and BL-139, which the fix's checks turned up, deferred, 2026-12-28); demo with the user; sign-off; `phase-14-done`
+- [x] `npm run verify:fast` passes (2026-12-28, after the last fix); README, specs, retro and simplifications written
+- [x] Validation done, every item decided and the fixes in (2026-12-27); the demo walk's findings decided (BL-136 fixed; BL-137, BL-138 and BL-139, which the fix's checks turned up, deferred, 2026-12-28); demo with the user (2026-12-28: the detailed houses; BL-140); sign-off (2026-12-28); `phase-14-done`
 
 ## Retro and simplifications
 
