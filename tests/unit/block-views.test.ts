@@ -55,7 +55,8 @@ describe("typed buildings drawn, inspected and reported", () => {
     const g = b.bays.findIndex((w) => w.glass);
     if (g >= 0) {
       b.bayState[g]! |= BAY.glass;
-      expect(blockInstances(b, false).length).toBe(whole.length - 1);
+      // (A window leaves its frame, REND-47; a belfry's louvers nothing.)
+      expect(blockInstances(b, false).length).toBe(whole.length - (t.glassTop ? 1 : 0));
       b.bayState[g] = 0;
     }
     // (Every bay of an office building may be glazed: then one with its glass.)
@@ -140,7 +141,7 @@ describe("typed buildings drawn, inspected and reported", () => {
     const list = BLOCK_TYPE_IDS.map((t, i) => make(t, i + 1));
     const layer = createBlockLayer();
     layer.sync(list, true);
-    expect(layer.group.children.length).toBe(3); // boxes, gable ends, spires
+    expect(layer.group.children.length).toBe(4); // boxes, gable ends, spires, windows
     const mesh = layer.group.children[0] as InstancedMesh;
     expect(mesh.count).toBe(list.reduce((n, b) => n + blockSlots(b), 0));
     const v = mesh.instanceMatrix.version;
@@ -157,7 +158,10 @@ describe("typed buildings drawn, inspected and reported", () => {
     }
     const flat = createBlockLayer();
     flat.sync([make("stripMall")], true);
-    expect(flat.group.children.length).toBe(1);
+    expect(flat.group.children.length).toBe(2); // (its storefronts are windows)
+    const plain = createBlockLayer();
+    plain.sync([make("warehouse")], true);
+    expect(plain.group.children.length).toBe(1);
     layer.sync([], true);
     expect(layer.group.children.length).toBe(0);
   });

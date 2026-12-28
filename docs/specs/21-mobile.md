@@ -1,6 +1,6 @@
 # Spec 21 — Mobile and touch
 
-Status: Approved (v1.11) — Phase 10, Phase 14. Requested by the user 2026-12-09 (phones and tablets; every
+Status: Approved (v1.12) — Phase 10, Phase 14. Requested by the user 2026-12-09 (phones and tablets; every
 feature reachable, scaled down on weaker devices). Technical choices are made below
 (CLAUDE.md rule 1).
 
@@ -121,6 +121,7 @@ feature (no feature is switched off): they draw it at lower resolution or with f
 | Dust tracers drawn (cap) | 40,000 | 20,000 | 10,000 |
 | Tree shapes (Spec 15 v1.6) | today's | fewer sides | fewer sides, plain crowns |
 | Stripped-leaf tracers (cap, Spec 15 v1.8) | 6,000 | 3,000 | 1,500 |
+| Glass shards (cap, Spec 06 v1.52) | 4,000 | 4,000 | 2,500 |
 
 Rain and hail are drawn inside the cloud march (there are no rain particles), so the march's
 resolution and steps scale them with the cloud. The storm's shadow on the town is part of the
@@ -390,6 +391,8 @@ Made by Claude (CLAUDE.md rule 1).
     (900 m from an EF4, 6 ms of it at 640 × 360 and 17 at 5400 × 3040), hence the second half of the test.
 
 ## Changelog
+
+- v1.12 (2026-12-28): a cap on flying glass shards per tier (Spec 06 v1.52, REND-48). Approved.
 
 - v1.11 (2026-12-28, the user's decision): no detail spot to place in the storm (Spec 09 v0.32); its tap leaves the table and MOB-06. Approved.
 - v1.10 (2026-12-24, Phase 14 slice B3): with a mouse, Auto lowers the picture when the graphics card can't keep up (MOB-20,
