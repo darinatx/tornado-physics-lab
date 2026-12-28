@@ -5,7 +5,7 @@ the user 2026-12-23; this plan replaces the draft of that day (what changed is b
 the targets and BLDG-15 the same day. Slices B1, B2 and B3 are built, and
 B2's target is met. Slice C is built: the same runs to the last bit, the sim's worker 15% faster. Slice D is built: every physics thread inside its 4 ms in all three
 scenes, the size target met, results inside the limits set beforehand (notes at the end). The profiling slice (F) is done: one must target is missed, 2× in fast-forward with the core in the mixed town
-(1.5–1.7×), which the user accepted the same day; the other must targets are met. Validation is done (2026-12-27), the user decided every open item the same day, and the two fixes chosen are in (notes at the end); the demo and the sign-off are left. Slice E isn't needed.
+(1.5–1.7×), which the user accepted the same day; the other must targets are met. Validation is done (2026-12-27), the user decided every open item the same day, and the two fixes chosen are in (notes at the end). Claude's walk of the demo turned up three more items for the user to decide (BL-136 to BL-138); those, the user's demo and the sign-off are left. Slice E isn't needed.
 
 ## Goal
 
@@ -357,14 +357,14 @@ But much of it is built already, and its estimate of 2 to 4 times faster assumes
 
 ## Demo checklist
 
-One walk of the whole phase, about a quarter of an hour. **Not walked yet:** a storm in the browser would spoil validation's timed tests, so that waits until they are done. The places and times
+One walk of the whole phase, about a quarter of an hour. **Walked by Claude 2026-12-27** at `2d99543` (what it showed is under "The demo walk" at the end); the user's own walk is still to come. The times
 in step 4 are from Phase 13's walk (2026-12-23), on the storm's own clock; the physics has shifted slightly since.
 
 Until this phase lands, [the public site](https://darinatx.github.io/tornado-physics-lab/) still runs Phase 13: open it beside this version for a before and after, one at a time. Keep the window in view with nothing over it, as a covered page is slowed
 down. **Display → Diagnostics** shows the frame rate and the speed held.
 
 **1. Smooth frames.** **EF4 · Violent wedge**, **🌪 Spawn tornado**. Watch from *Start view (town)*, then *Chaser (wall cloud)* (**📷 Views…**), then fly down to a street beside the track.
-- The picture shouldn't hitch while houses come apart. Before, 72 to 95% of frames were on time in these three views, now 100%.
+- The picture shouldn't hitch while houses come apart. Before, 72 to 95% of frames were on time in these three views early in the storm, now 100%. Two minutes in, with the core among houses, a street view still misses 7 to 14% (BL-137).
 - Flying debris, cars and falling trees move in every frame; before, about 22 times a second.
 
 **2. Fast-forward.** **Sim speed** 4×. The line at the bottom says "slow motion" and the speed held when it can't keep up. On this Mac: 1.5–1.7× with the core in the mixed town (1.1× before; accepted, BL-121), and 2.5–2.6× with
@@ -377,7 +377,8 @@ now worked out less often. You approved both looks on 2026-12-24.
 **Sim speed** to Paused afterwards and click a wrecked house, one far from the track, a pole and a moved car: each has its card, with peak wind and what failed. Then **📋 Preview report**.
 
 **5. Detailed houses,** where the physics changed most. **📍 Pick detail spot** on a street the tornado will cross, spawn it, **🎥 View detail spot**. Roofs come off in larger pieces that are now a few boxes each.
-- Look for: pieces that lie on what they hit; nothing hanging in the air, nothing through a floor or a slab. (Very rarely a strip of siding still goes through a wall: BL-132.)
+- Look for: pieces that lie on what they hit; nothing through a floor or a slab. (Very rarely a light piece still goes through a wall: BL-132.)
+- **Known fault:** light sheets stay up against the side of a wall after the wind has gone (BL-136, the user to decide).
 
 **6. Trees and heavy pieces coming to rest.** In a street just after the core: fallen trees lie still and don't bounce or shiver; pieces against a wall stay there until the wind lets go.
 
@@ -398,7 +399,7 @@ now worked out less often. You approved both looks on 2026-12-24.
 - [x] Every backlog item above closed, or decided by the user (2026-12-27)
 - [x] Profiling slice done; before and after for every row of "Where it stands" (2026-12-27). One must target is missed, 2× in the mixed town: accepted by the user, 2026-12-27 (BL-121)
 - [ ] `npm run verify:fast` passes; README, specs, retro and simplifications written (the documents: 2026-12-27; `verify:fast` runs once more after the review's fixes)
-- [ ] Validation done, every item decided and the fixes in (2026-12-27); demo with the user; sign-off; `phase-14-done`
+- [ ] Validation done, every item decided and the fixes in (2026-12-27); the demo walk's three findings decided (BL-136 to BL-138); demo with the user; sign-off; `phase-14-done`
 
 ## Retro and simplifications
 
@@ -921,3 +922,26 @@ The user decided on BL-132 twice that evening: "defer" in validation's session, 
 - **The snapped tree top (BL-126):** `df4865e`, Spec 15 v1.24, TREE-23. Drawing only, so no benchmark. It hardly ever showed: every top broken in an EF4 pass over the town is heavy enough for a body.
 - **Accepted items written into the specs:** `98cf311`. The three speed tests that failed pass with the accepted limits: the ground track 0.264 ms a step of 0.37, the sim's worker 4.22 and the heavy engine 4.18 of 4.4 (budget 4).
 - **Found on the way:** what probably takes pieces through walls, noted at BL-132: a piece stuck in a wall is pushed up to 40 cm outward in one step, whichever side it came from. Deferred with it.
+
+## The demo walk (2026-12-27)
+
+Claude, in the app's browser pane on the M5, at `2d99543`: the default EF4 over the mixed town from start to rope-out, once more over a detail spot, then an EF2 and the houses-only town. No page errors.
+
+| Step | Result |
+|---|---|
+| 1. Smooth frames | Start view 99.1–99.8% on time, Chaser 99.9%, a street beside the core two minutes in 86–93% (BL-137). Real time held in all three |
+| 2. Fast-forward | 4× while the storm spins up, 2.4–3.1× as it reaches the town, 1.64–1.65× with the core in the mixed town. The slow-motion line shows. The houses-only town was only run at the start of a storm |
+| 3. From afar | From high over the town's edge with the storm off, and from the Chaser: as approved |
+| 4. The same storm | Mobile home park, shopping strip, hospital and elementary school looked at once the storm was over: damage as in Phase 13's demo. The cards of a wrecked house, one far off, a car and a pole open; the pole's says "peak 0 mph" (BL-138). The report opens: EF4, 200 mph |
+| 5. Detailed houses | Nothing through a floor seen, and pieces on the ground and on roofs lie flat. **Light sheets hang on walls after the wind has gone (BL-136)** |
+| 6. Trees and heavy pieces | Lie still |
+| 7. Again | Restart, another strength, the other town and back: no damage, debris or moved cars left over |
+
+**The hanging sheets, measured** (30 s of an EF4 over a spot, then 6 s without wind; one seed): light pieces over 0.3 m up that only something at their side holds.
+
+| Spot | `phase-13-done` | Now |
+|---|---|---|
+| Beside the mobile home park | 164 of 588 | 331 of 743 |
+| Beside the shops | 1 of 18 | 122 of 201 |
+
+So the fault is older than this phase, and slice D's rule that a stuck piece rests at once (STR-42) made it much more common. Validation's check took a wall at a piece's side for something that holds it.
