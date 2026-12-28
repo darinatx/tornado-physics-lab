@@ -1,7 +1,7 @@
 # Phase 15 — Wind balance
 
-Status: In progress since 2026-12-28 (`phase-14-done` is on `main`; merged at `c9f0a5d`, the "before" of every comparison here). All slices are built; what each found is
-under "Slice notes". Validated on 2026-12-28; the user has decided every item it found, and none is to be fixed first. Open: the user's look at the demo and the sign-off. The model as built is Spec 01 v4.0; the trial below is what it grew from. Detailed (member-by-member) houses left the storm just before (Spec 09 v0.32), so this
+Status: Done (signed off by the user 2026-12-28). Started 2026-12-28 (from `phase-14-done`, merged at `c9f0a5d`, the "before" of every comparison here). All slices are built; what each found is
+under "Slice notes". Validated on 2026-12-28; the user has decided every item it found, and none is to be fixed first. The model as built is Spec 01 v4.0; the trial below is what it grew from. Detailed (member-by-member) houses left the storm just before (Spec 09 v0.32), so this
 phase meets them only in the structure lab.
 
 ## Goal
@@ -239,7 +239,7 @@ the wind peaks at 30 to 70 m up, and the fastest 3-second gusts at 10 m average 
 | The storm's hand-over at the cloud base | no jump, base 250 m to 2.5 km, weak to EF5 (new test) |
 | Buildings, trees, poles, cars waiting for their wind | the bound covers the new inflow: every preset passing, growing and roping out, 1 to 40 m up (new test); whole storms break the same parts at the same steps, waiting or not (existing test) |
 | The ceilings the ground track and the storm report use | above the wind everywhere (WIND-40; their own tests pass) |
-| Ground scour (TERR-19) | still on target without retuning: the wide EF4's core 78% stripped and 21% bare at its old V_peak, the EF5's all bare, the EF2 none |
+| Ground scour (TERR-19) | still on target without retuning: the wide EF4's core 78% stripped and 21% bare at its old V_peak, the EF5's all bare, the EF2 none. *Not so once slice B's higher V_peak was in: the EF2 thins 1% of its core (validation, BL-143, deferred)* |
 | Dust layer | λ·R_max deep; its table needed two more distances under the eye (REND-31) |
 | Saved storm reports | open as before; the inflow depth is now listed as a share of the core radius under a new name, so an old "50" can't be misread |
 | Wind tunnel, structure lab | the tunnel is unchanged; the lab's control is the new one |
@@ -286,7 +286,7 @@ At `5770e44` against the phase's start, three runs each in turns on a quiet mach
 | EF4 over the mixed town | 7.21 | 7.48 | +4% | **4.09**, 3.98 |
 
 - No scene is more than 10% slower. Against the saved baseline (`46168ce`): +3%, −6% and −3%, with the mixed town's sim worker at 3.96 ms.
-- The mixed town's sim worker stands at its budget: 4.09 and 3.96 ms in two measurements, about 0.2 ms more than before (BL-142, for the review).
+- The mixed town's sim worker stands at its budget: 4.09 and 3.96 ms in two measurements, about 0.2 ms more than before (BL-142, accepted by the user, 2026-12-28).
 - **Where it goes** (the same 20 s counted and profiled on both versions): 17% more loose pieces fly below 10 m, because the lift near the ground is weaker, so more of them meet buildings. The check of those
   meetings is most of the difference; the wind's own lookups are not. No cheap saving found, none taken.
 - The heavy engine and the packing of the app's frame (+0.07 to 0.09 ms) grow with the number of pieces too.
@@ -306,7 +306,7 @@ and whether anything that waits for its wind breaks late.
 | 3. The wind from 10 to 100 m follows ASCE 7-22 as closely as before | **Yes, more closely:** 3.8 to 5.9% off (rms) by preset, before 5.2 to 6.3%. |
 | 4. Lofting, the debris signature and the fallen trees in their published ranges | **Yes.** Debris tops 4.6 and 5.3 km in the two EF4s (observed 2 to 8 km), least radar correlation 0.31 as before; trees fell in wind turned inward by 16 to 36° (Joplin 2011: 17 to 63°). |
 | 5. The lookup takes no longer, no scene more than 10% slower | **Nearly.** Scenes +8%, −7% and +4%. A lookup takes less time or the same but near a small EF1's core, up to 5% more (BL-148). |
-| 6. The user has seen the EF4 and the EF1, and signs off | Open: the review. |
+| 6. The user has seen the EF4 and the EF1, and signs off | **Yes:** before-and-after pictures from the app were shown on 2026-12-28, and the user signed off the same day. |
 
 | | Result |
 |---|---|
@@ -329,6 +329,31 @@ and whether anything that waits for its wind breaks late.
 
 **New in the backlog:** BL-143 to BL-149, all decided by the user on 2026-12-28, with BL-142 from slice E. Accepted, and written into the specs the same day: BL-142 (Spec 18 v1.19), BL-144 and BL-148 (Spec 01 v4.1) and BL-149 (Spec 08 v1.31: SIM-19's
 limit for a step is now 1 ms more for four towns; rerun at 0.92 ms, passes). Deferred: BL-143, BL-145, BL-146 and BL-147. Nothing found here is to be fixed before the sign-off. Until the parked items are taken up, TERR-19 fails, and a heavy piece on a house's roof can still be pressed through it.
+
+## Retro and simplifications
+
+### Simplifications
+
+- **The wind is still a formula, not a solved flow** (Spec 01). Air in equals air up inside the core at every height; how strong the two are is set from measurements, not worked out from pressure and friction.
+- **Outside the core the storm's own wind takes over** without being made to match: fair in Classic and HP storms, up to a fifth too little air in an LP storm (accepted, BL-144).
+- **The jet on a weak tornado's axis is a mean over its width;** simulations show momentary updrafts of 1.5 to 2 times the swirl in cores narrower than the sim's.
+- **The strongest wind stays 20 m up.** The sim's winds are 3-second gusts, and the lower peaks radar finds are momentary ones (Spec 01, decision 13).
+
+What the phase leaves open:
+- **A heavy piece on a house's roof or against its wall can be pressed through it** when something heavier hits it: 44 in 7,500 thrown hits, none in sixteen town passes and a whole storm. As common before the phase (BL-145). The checker the tests use can't see it (BL-146); the two belong together. Deferred.
+- **A glass shard went through an office building's parapet,** once in 242 million positions (BL-147, deferred), by code this phase didn't change.
+- **The EF2 thins the soil in 1% of its core,** so TERR-19 fails until it is retuned (BL-143, deferred).
+- **No room to spare:** the sim's worker takes its whole 4 ms in the mixed town, and a town of four times the area adds 0.7 to 0.9 ms of the 1 ms it may. Phase 16's larger towns have to buy back what they add.
+
+### Retro
+
+**A trial and the literature before the build.** A throwaway script settled the shape of the flow, and holding it against published simulations showed its one fault (too weak a lift near the ground in a weak tornado) before anything was built in the sim.
+
+**A small change of the wind reaches everything tuned to it.** The balance itself took one slice; the presets' speeds, the house and mobile home strengths and one lofting yardstick had to follow. The ground scour was checked before the presets went up and not after, so its failure waited for validation: recheck what was already checked when an input to it moves.
+
+**"Nothing goes through" is only as good as the checker.** Every earlier result meant nothing fast. Hitting pieces that lie still, thousands of times, found what no storm had shown, and showed that slice D's fix for upper floors was only part of the answer.
+
+**A limit as a share moves with the rest.** The larger-town target failed largely because one town got cheaper. Like the ground track's in Phase 14, it is in ms now.
 
 ## Demo checklist
 

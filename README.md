@@ -312,7 +312,8 @@ Development runs in phases, each ending with a demo and a sign-off. Phases 1–1
 
 Known gaps: fast-forward falls short of the 2× aimed at with a violent tornado in the mixed town, and
 near badly damaged houses more parked cars move than surveys found (75% against 50%). Now and
-then a board stuck low in a wall ends up partly in the ground. In the structure lab and the wind tunnel most light
+then a board stuck low in a wall ends up partly in the ground, and a heavy piece lying on a roof can be
+pressed through it when something heavier lands on it. In the structure lab and the wind tunnel most light
 pieces vanish about 15 m away from the houses, and a falling tree can push rubble into the ground.
 All of them are listed in the [backlog](docs/backlog.md).
 
