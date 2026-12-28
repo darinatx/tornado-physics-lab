@@ -287,7 +287,7 @@ if one is missing. Validation tests check results against published references, 
 
 ## Status and roadmap
 
-Development runs in phases, each ending with a demo and a sign-off. Phases 1–14 are done:
+Development runs in phases, each ending with a demo and a sign-off. Phases 1–15 are done:
 - the wind field and instruments;
 - houses with loads and damage;
 - flying debris;
@@ -306,17 +306,18 @@ Development runs in phases, each ending with a demo and a sign-off. Phases 1–1
 - building types: a small city with fifteen kinds of building from mobile homes to
   skyscrapers, two-story homes, streets, power poles and parked vehicles;
 - performance (Phase 14): smooth frames, a quarter to nearly a half less work in each physics thread, and a cost
-  that follows the storm and not the size of the town.
+  that follows the storm and not the size of the town;
+- wind balance (Phase 15): the air flowing into the tornado is the air that goes up in it, at every height, with an
+  inflow as deep and as strong as radar measures and an eye that flows outward along the ground.
 
 Known gaps: fast-forward falls short of the 2× aimed at with a violent tornado in the mixed town, and
-near badly damaged houses more parked cars move than surveys found (79% against 50%). Now and
+near badly damaged houses more parked cars move than surveys found (75% against 50%). Now and
 then a board stuck low in a wall ends up partly in the ground. In the structure lab and the wind tunnel most light
 pieces vanish about 15 m away from the houses, and a falling tree can push rubble into the ground.
 All of them are listed in the [backlog](docs/backlog.md).
 
 Up next:
-- **Wind balance** (the air flowing into the tornado matches the air going up), then city generation, highways and
-  overpasses, more kinds of structures, visual polish, sound and replay.
+- City generation, highways and overpasses, more kinds of structures, visual polish, sound and replay.
 
 The full plan is in [docs/phases/ROADMAP.md](docs/phases/ROADMAP.md). The non-obvious design
 choices are recorded in [docs/decisions](docs/decisions).

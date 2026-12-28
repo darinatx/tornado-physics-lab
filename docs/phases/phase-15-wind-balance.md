@@ -1,7 +1,7 @@
 # Phase 15 — Wind balance
 
-Status: In progress since 2026-12-28 (`phase-14-done` is on `main`; merged at `c9f0a5d`, the "before" of every comparison here). Slices A to D are built; what each found is
-under "Slice notes". Open: the full benchmark (slice E), the user's look at the demo, then validation, review and sign-off. The model as built is Spec 01 v4.0; the trial below is what it grew from. Detailed (member-by-member) houses left the storm just before (Spec 09 v0.32), so this
+Status: In progress since 2026-12-28 (`phase-14-done` is on `main`; merged at `c9f0a5d`, the "before" of every comparison here). All slices are built; what each found is
+under "Slice notes". The code is frozen for validation (branch `validate-phase-15`). Open: validation, then the review with the user and the sign-off. The model as built is Spec 01 v4.0; the trial below is what it grew from. Detailed (member-by-member) houses left the storm just before (Spec 09 v0.32), so this
 phase meets them only in the structure lab.
 
 ## Goal
@@ -274,6 +274,22 @@ Same seeds on the code before the phase (`c9f0a5d`) and on the new wind.
 - **Speed.** A wind lookup takes 8% less to 1% less time than before in an EF4 (EF1: 11% less to 5% more). EF4 town pass, the phase against its start: 4.54 → 4.68 ms a step (+3%); the sim's worker 2.99 and the heavy engine 2.17 of
   their 4 ms. The floor fix costs nothing measurable (heavy engine alone, −0.6%).
 - **In the app** (old and new built side by side, same storm times and cameras, wide EF4 and EF1): funnel, dust and cloud look almost the same, as they should. What differs is where debris goes (checklist, 1 and 2).
+
+### E — The full benchmark (2026-12-28)
+
+At `5770e44` against the phase's start, three runs each in turns on a quiet machine; ms a 1/120 s step.
+
+| Scene | Before | Now | Change | Sim's worker, heavy engine, slowest detail engine (budget 4 each) |
+|---|---|---|---|---|
+| EF4 over the houses-only town | 4.52 | 4.88 | +8% | 3.12, 2.27 |
+| Detail zone in the core's passage | 11.08 | 10.31 | −7% | 2.48, 1.16, 3.49 |
+| EF4 over the mixed town | 7.21 | 7.48 | +4% | **4.09**, 3.98 |
+
+- No scene is more than 10% slower. Against the saved baseline (`46168ce`): +3%, −6% and −3%, with the mixed town's sim worker at 3.96 ms.
+- The mixed town's sim worker stands at its budget: 4.09 and 3.96 ms in two measurements, about 0.2 ms more than before (BL-142, for the review).
+- **Where it goes** (the same 20 s counted and profiled on both versions): 17% more loose pieces fly below 10 m, because the lift near the ground is weaker, so more of them meet buildings. The check of those
+  meetings is most of the difference; the wind's own lookups are not. No cheap saving found, none taken.
+- The heavy engine and the packing of the app's frame (+0.07 to 0.09 ms) grow with the number of pieces too.
 
 ## Demo checklist
 
