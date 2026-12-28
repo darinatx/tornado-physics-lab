@@ -811,3 +811,33 @@ Larger ones are in the backlog with their estimates, all deferred by the user (2
   such a run doesn't count any more. The rule is built on what was seen; no covered run was recorded to try it on.
 - **The browser's sampled profile misses most of the page's time:** 3.0 of 7.8 ms a frame, where timers and the system's own sampler found about 90%. The figures above are from timers. *Since
   BL-125 the report says how much it found:* 37 to 48% in this phase's fifteen profiles.
+
+## Validation
+
+2026-12-27, once, at `a128365`, on branch `validate-phase-14`; nothing in `src` changed. Every check with its reason and figures: `docs/backlog.md`, "Phase 14 validation run".
+
+**What ran:** all four parts of `npm run verify`; slice D's comparison again with eight new seeds; eleven storms with every wait against looking at every step, and how late a wait makes a failure, exactly; a whole storm with a new seed, watched and
+through the page's mirror; three detail spots with seeds 2 to 5, here and at `phase-13-done`; two more town passes; the lab's replay over 24 seeds on both versions.
+
+| | Result |
+|---|---|
+| **No new pass-through** | **Yes.** In the town nothing goes through a building. In the detail zone light pieces do, as often as at `phase-13-done`: 12 pieces in 12 runs of 30 s, there 11 (BL-132, high; the tests run seed 1 only, which is clean). |
+| **No criterion that passed at `phase-13-done` fails** | **No: one does.** TERR-24, the ground track's share of the physics step: 3.77 and 3.99% of 3.5%, there 2.59%. The track costs the same as before (0.29 ms a step, there 0.28); the step got a third cheaper (BL-135). |
+| `typecheck`, `trace` | Pass; 543 criteria, none without a test. |
+| `test` | 1,068 of 1,078 pass. |
+| `test:timing` | 9 of 12 pass. |
+| The same storms as before slice D | Yes, every figure within the limits set beforehand; heavy pieces' far distance is 7% shorter, a small real effect. One impossible hit in 16 passes (BL-130). |
+| Waiting | A few failures come 1/30 s late, in detailed houses up to 0.1 s; no building ends up different in an ordinary storm (BL-127, BL-131). After a change of settings in mid-storm trees and poles can be late by more (BL-128). |
+| A whole storm | Nothing through a building, nothing heavy hanging, mass 100.000%, no alarm; the same run twice, and the page shows what the sim holds. |
+
+**What still fails, and since when:**
+
+| Test | Since |
+|---|---|
+| TUN-06, TUN-08 (BL-054), DMG-15 (BL-049), HSE-09 at DOD 10 (BL-050), STR-14 (BL-055), TREE-05 (BL-045), DEB-12/16's time limit (BL-056) | before Phase 13 |
+| VEH-03 (BL-083) | Phase 13 |
+| LAB-14 (BL-022) | Phase 13's last fixes: it passed at that phase's validation and fails at `phase-13-done` |
+| VEH-05 and BLDG-15 (BL-134) | Phase 13; now 4.20 to 4.38 and 4.13 to 4.35 of 4 ms (5.22 and 7.06 at the phase's start). Slice F measured them just under |
+| **TERR-24 (BL-135)** | **Phase 14** |
+
+**New in the backlog:** BL-127 to BL-135. Decided by the user on 2026-12-27: accept BL-127 and BL-129 (a sentence each in Specs 03 and 17), defer BL-128 and BL-130. Open: BL-131 to BL-135.

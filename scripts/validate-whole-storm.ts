@@ -8,7 +8,9 @@
  *             and the saved report's reload. Prints a hash of how it all ended.
  *   --plain   the same storm with nothing watching, in frames of uneven length: the hash must be the same. Then what lies where it
  *             can't, piece by piece: inside a slab, hanging, or a vehicle in another.
- *   npx tsx scripts/validate-whole-storm.ts [--plain] [--until=s] [--save=file.json]
+ *   --plain --mirror   (Phase 14) the plain storm through the host and the main thread's mirror, as the app has it; every 30 s, and at the end once a pause has let
+ *             the ground tiles catch up (Spec 08 SIM-11), what the mirror shows is held against what the sim holds.
+ *   npx tsx scripts/validate-whole-storm.ts [--plain [--mirror]] [--seed=1] [--until=s] [--save=file.json]
  */
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -22,19 +24,23 @@ import type { Tracked } from "../src/sim/passThrough";
 import { reportFromJson, reportJson } from "../src/sim/report/export";
 import { buildReport } from "../src/sim/report/report";
 import { buildSurvey } from "../src/sim/report/survey";
+import { SimHost, SimMirror } from "../src/sim/simMirror";
+import type { FromHost } from "../src/sim/simMirror";
 import { StormRecorder } from "../src/sim/stormRecord";
 import { initRapier } from "../src/sim/structureWorld";
 import { vehicleFate } from "../src/sim/vehicles";
 import { computeTally } from "../src/ui/readout";
 import { hanging, SanityMonitor } from "../tests/harness/sanity";
+import { look } from "./same-run-kit";
 
 const args = process.argv.slice(2);
 const opt = (k: string) => args.find((a) => a.startsWith(`--${k}=`))?.split("=")[1];
 const plain = args.includes("--plain");
+const seed = Number(opt("seed") ?? 1);
 await initRapier();
 const alarm = new SanityMonitor(() => sim);
 const params = PRESETS.find((p) => p.id === "ef4-wedge")!.params;
-const sim: Sim = createSim({ town: "mixed", ...(plain ? {} : { heavy: alarm.heavy }), track: "storm", stormWinds: true, multiVortex: true, lofting: true }, 1, params);
+const sim: Sim = createSim({ town: "mixed", ...(plain ? {} : { heavy: alarm.heavy }), track: "storm", stormWinds: true, multiVortex: true, lofting: true }, seed, params);
 const recorder = new StormRecorder(sim);
 const { buildings, blocks } = sim.world;
 const V = sim.world.vehicles!;
@@ -56,10 +62,48 @@ const track = (list: readonly Piece[], source: string, still: boolean): Tracked[
   return out;
 };
 
+// The main thread's side (--mirror): messages copied as a worker's are, one frame behind the call.
+const back: FromHost[] = [];
+const host = args.includes("--mirror") ? new SimHost(sim) : null;
+const mirror = host && new SimMirror((m) => {
+  const r = host.handle(m);
+  if (r) back.push(structuredClone(r));
+}, seed);
+const take = () => {
+  for (const r of back.splice(0)) mirror!.receive(r);
+};
+if (host) mirror!.receive(structuredClone(host.frame()));
+/** What differs between the sim and its mirror, by part (numbers that cross as 32 bits are compared as such). */
+const behind = (tiles: boolean): string[] => {
+  const f = (o: object) => JSON.stringify(o, (_, v) => (typeof v === "number" ? (Number.isFinite(v) ? Math.fround(v) : String(v)) : v));
+  const [a, b] = [look(sim, true), look(mirror!, true)];
+  const out = Object.keys(a).filter((k) => a[k] !== b[k] && (tiles || k !== "track"));
+  const M = mirror!.world;
+  const each = (what: string, x: readonly object[], y: readonly object[], of: (o: never) => object) => {
+    const n = x.filter((o, i) => f(of(o as never)) !== f(of(y[i] as never))).length;
+    if (n) out.push(`${what}: ${n} of ${x.length}`);
+  };
+  each("vehicles in full", V.states, M.vehicles!.states, (s: (typeof V.states)[number]) => [s.pos, s.q, s.moving, s.moved, s.rise, s.tipped, s.dents, s.dentAt]);
+  each("poles in full", P.states, M.poles!.states, (s: (typeof P.states)[number]) => [s.dod, s.lean, s.leanDir, s.by, s.pos, s.q]);
+  each("trees in full", sim.world.trees!.states, M.trees!.states, (s: NonNullable<typeof sim.world.trees>["states"][number]) => [s.dod, s.mode, s.crownLeft, s.fallDir, s.snapZ, s.body ?? null]);
+  return out;
+};
+const mirrored: string[] = [];
+let nextLook = 30;
+
 const frames = [1 / 60, 1 / 30, 1 / 45, 1 / 144, 1 / 20];
 for (let n = 0; sim.time < until; n++) {
   if (plain) {
-    sim.advance(Math.min(frames[n % frames.length]!, until - sim.time + 1e-9));
+    const dt = Math.min(frames[n % frames.length]!, until - sim.time + 1e-9);
+    if (mirror) {
+      mirror.advance(dt);
+      take();
+      if (sim.time >= nextLook) {
+        nextLook += 30;
+        const d = behind(false);
+        mirrored.push(`${sim.time.toFixed(0)} s: ${d.length ? d.join(", ") : "the same"}`);
+      }
+    } else sim.advance(dt);
     continue;
   }
   sim.advance(1 / 60);
@@ -84,7 +128,17 @@ for (const s of V.states) put(...s.pos, s.moved, s.rise, s.time);
 for (const s of P.states) put(s.dod, s.by, s.mph);
 for (const p of [...sim.debris.pieces, ...sim.debris.settled]) put(p.id, p.pos.x, p.pos.y, p.pos.z);
 const hash = h.digest("hex").slice(0, 16);
-console.log(`\n${plain ? "plain" : "watched"}: ${sim.time.toFixed(2)} s of storm, step ${sim.snapshot.step}, in ${((performance.now() - t0) / 1000).toFixed(0)} s · end state ${hash}`);
+console.log(`\n${plain ? "plain" : "watched"}, seed ${seed}: ${sim.time.toFixed(2)} s of storm, step ${sim.snapshot.step}, in ${((performance.now() - t0) / 1000).toFixed(0)} s · end state ${hash}`);
+
+if (mirror) {
+  mirror.setTimeScale(0);
+  for (let i = 0; i < 8; i++) {
+    mirror.advance(1 / 60);
+    take();
+  }
+  const d = behind(true);
+  console.log(`the mirror against the sim: ${mirrored.join(" · ")} · at the end, paused: ${d.length ? `DIFFERENT in ${d.join(", ")}` : `all the same (${Object.keys(look(sim, true)).join(", ")}, and trees, poles and vehicles in full)`}`);
+}
 
 // The mass ledger.
 const D = sim.debris;
