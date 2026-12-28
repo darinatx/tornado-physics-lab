@@ -5,7 +5,7 @@ the user 2026-12-23; this plan replaces the draft of that day (what changed is b
 the targets and BLDG-15 the same day. Slices B1, B2 and B3 are built, and
 B2's target is met. Slice C is built: the same runs to the last bit, the sim's worker 15% faster. Slice D is built: every physics thread inside its 4 ms in all three
 scenes, the size target met, results inside the limits set beforehand (notes at the end). The profiling slice (F) is done: one must target is missed, 2× in fast-forward with the core in the mixed town
-(1.5–1.7×), which the user accepted the same day; the other must targets are met. Validation runs in its own session since 2026-12-27; the demo checklist, the look back and the README are written, and the demo is walked once it is done. Slice E isn't needed.
+(1.5–1.7×), which the user accepted the same day; the other must targets are met. Validation is done (2026-12-27), the user decided every open item the same day, and the two fixes chosen are in (notes at the end); the demo and the sign-off are left. Slice E isn't needed.
 
 ## Goal
 
@@ -377,7 +377,7 @@ now worked out less often. You approved both looks on 2026-12-24.
 **Sim speed** to Paused afterwards and click a wrecked house, one far from the track, a pole and a moved car: each has its card, with peak wind and what failed. Then **📋 Preview report**.
 
 **5. Detailed houses,** where the physics changed most. **📍 Pick detail spot** on a street the tornado will cross, spawn it, **🎥 View detail spot**. Roofs come off in larger pieces that are now a few boxes each.
-- Look for: pieces that lie on what they hit; nothing hanging in the air, nothing through a wall or a slab.
+- Look for: pieces that lie on what they hit; nothing hanging in the air, nothing through a floor or a slab. (Very rarely a strip of siding still goes through a wall: BL-132.)
 
 **6. Trees and heavy pieces coming to rest.** In a street just after the core: fallen trees lie still and don't bounce or shiver; pieces against a wall stay there until the wind lets go.
 
@@ -385,7 +385,7 @@ now worked out less often. You approved both looks on 2026-12-24.
 
 **8. If a mid-range laptop is at hand:** none has been measured. **Display → Quality** on Auto starts at High and steps down if the graphics can't hold 60 fps. **Copy** in Diagnostics gives the figures to send.
 
-**What you may notice that is known:** white beads along the edges of trees seen through dust while the camera moves (BL-117); a snapped tree top that hangs level at the height of its break (slice B1's notes; being logged with validation's findings).
+**What you may notice that is known:** white beads along the edges of trees seen through dust while the camera moves (BL-117); after a lost graphics context the storm looks a little different (BL-116).
 
 ## Exit criteria (proposed)
 
@@ -394,11 +394,11 @@ now worked out less often. You approved both looks on 2026-12-24.
 - [x] Slice C: the size target (SIM-19): met with slice D (2026-12-24). All three scenes' fingerprints unchanged by the slice: done 2026-12-24
 - [x] Slice D: results compared over several seeds inside the limits set beforehand; every thread within its budget in all three scenes (2026-12-24)
 - [x] Every shortcut's wake-up tests pass (slices C and D, 2026-12-24)
-- [ ] No new pass-through, and no criterion that passed at `phase-13-done` fails
-- [ ] Every backlog item above closed, or decided by the user
+- [x] No new pass-through, and no criterion that passed at `phase-13-done` fails (2026-12-27: TERR-24 did, by a share of a cheaper step; the user accepted a limit in ms, which it meets)
+- [x] Every backlog item above closed, or decided by the user (2026-12-27)
 - [x] Profiling slice done; before and after for every row of "Where it stands" (2026-12-27). One must target is missed, 2× in the mixed town: accepted by the user, 2026-12-27 (BL-121)
 - [ ] `npm run verify:fast` passes; README, specs, retro and simplifications written (the documents: 2026-12-27; `verify:fast` runs once more after the review's fixes)
-- [ ] Validation done; review with the user; fixes; sign-off; `phase-14-done`
+- [ ] Validation done, every item decided and the fixes in (2026-12-27); demo with the user; sign-off; `phase-14-done`
 
 ## Retro and simplifications
 
@@ -414,10 +414,13 @@ What this phase leaves out or approximates to be fast. Each spec's Simplificatio
 
 What the phase leaves open:
 - **Fast-forward misses its target:** 1.5–1.7× with the core in the mixed town, 2× agreed (accepted by the user, 2026-12-27, BL-121).
-- **There is no room to spare.** The sim's worker and the heavy engine take 3.8 to 4.0 of their 4 ms in the mixed town. Whatever Phases 15 (wind balance) and 16 (city generation) add has to buy its cost back.
+- **There is no room to spare.** The sim's worker and the heavy engine take 3.8 to 4.4 ms in the mixed town from one run of the same code to the next, against a budget of 4 (accepted by the user, 2026-12-27, BL-134). Whatever Phases 15 (wind balance) and 16 (city generation) add has to buy its cost back.
 - **No mid-range laptop and no phone has been measured.** What this phase says about them is worked out from the M5 and published graphics tests.
-- **Four criteria still fail, as before the phase:** VEH-03 (BL-083, now two of its four figures), TREE-05 (BL-045), HSE-09 at DOD 10 (BL-050), STR-14 (BL-055). As of slice D; validation will confirm or correct this.
-- **For the review:** BL-116 to BL-120, and what validation adds. BL-012, BL-016 and BL-027 are dealt with and only need closing. Ideas for more speed are deferred: BL-122 to BL-124.
+- **Ten tests still fail, all of them before this phase too:** the wind tunnel's window shots from a detailed house (TUN-06 on two paths, TUN-08: BL-054), the median tree failure wind's spread (TREE-05, BL-045), two of four parked-vehicle figures
+  (VEH-03, BL-083), a test that asks for more than 20 detailed houses where the zone now holds 12 (STR-14, BL-055), the wind that sweeps a detailed house's slab clean (HSE-09 at DOD 10, BL-050), the wind that breaks a weak house's windows (DMG-15, BL-049), a run's 600 s limit (DEB-12/16, BL-056) and the lab's replay of recorded debris
+  (LAB-14, BL-022). Slice D's notes named four of them. The three speed tests that failed at validation have the limits the user accepted (BL-134, BL-135).
+- **Light pieces still go through walls near the detailed houses,** about one in 16,000 (BL-132, deferred by the user). Up and down through the upper floors of two-story homes is fixed.
+- **Parked by the user:** BL-116 to BL-120, BL-128, BL-130 and BL-133, and the ideas for more speed, BL-122 to BL-124.
 
 ### Retro
 
@@ -908,3 +911,13 @@ through the page's mirror; three detail spots with seeds 2 to 5, here and at `ph
 
 **New in the backlog:** BL-127 to BL-135, all decided by the user on 2026-12-27. Accepted, each still to be written into its spec: BL-127 (Spec 03), BL-129 (Spec 17), BL-131 (Spec 09), BL-134 (Spec 18) and BL-135 (Spec 19, TERR-24's limit
 in ms). Deferred: BL-128, BL-130, BL-132 and BL-133. Nothing found here is to be fixed before the sign-off; BL-126, from slice B1, is.
+
+## After validation: the fixes (2026-12-27)
+
+The user decided on BL-132 twice that evening: "defer" in validation's session, then here, a minute later, to fix the floors now and leave the walls. The later one holds.
+
+- **Pieces through the upper floors of two-story homes (BL-132, its floors):** `9b71c63`, Spec 10 v0.31, IMP-34. The 12 storms validation ran (three spots, seeds 2 to 5) again: nothing through a floor, 4 light pieces through a wall. The four pass-through
+  tests pass (IMP-17, IMP-19, IMP-31, HSE-12). No benchmark: no objects and no work per step added.
+- **The snapped tree top (BL-126):** `df4865e`, Spec 15 v1.24, TREE-23. Drawing only, so no benchmark. It hardly ever showed: every top broken in an EF4 pass over the town is heavy enough for a body.
+- **Accepted items written into the specs:** `98cf311`. The three speed tests that failed pass with the accepted limits: the ground track 0.264 ms a step of 0.37, the sim's worker 4.22 and the heavy engine 4.18 of 4.4 (budget 4).
+- **Found on the way:** what probably takes pieces through walls, noted at BL-132: a piece stuck in a wall is pushed up to 40 cm outward in one step, whichever side it came from. Deferred with it.
