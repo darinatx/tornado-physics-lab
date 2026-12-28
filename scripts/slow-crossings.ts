@@ -1,7 +1,7 @@
 /**
  * Phase 15 validation: crossings the pass-through checker can't see. `PassThroughMonitor` judges each step's move by itself and lets one pass that gets less than
  * 2 cm past a surface at its middle, so a piece pressed slowly through a standing roof or wall is never reported. Here every piece's middle is followed at the
- * surfaces of the houses near it: where it crossed a surface is kept, and once it is clear on the other side (6 cm in, or 2 cm out) the checker is asked about a
+ * surfaces of the houses near it: where it crossed a surface, and which, is kept, and once it is clear on the other side (6 cm in, or 2 cm out) the checker is asked about a
  * straight move through that very place: does a standing part close it? Houses only: typed buildings' surfaces are held against slow pushes (Spec 22 v1.11).
  */
 import { TWO_STORY } from "../src/config/buildings";
@@ -43,17 +43,29 @@ export class SlowCrossings {
     }
   }
 
-  /** Into the house (m, minus outside), and the way out through the surface nearest to that. */
-  private static depth(b: Building, l: P): { d: number; n: P } {
+  /** Into each of the house's five surfaces (m, minus outside), with the way out through it. */
+  private static depths(b: Building, l: P): { d: number; n: P }[] {
     const k = b.roofRise / (b.depth / 2);
     const m = Math.hypot(1, k);
-    const all: [number, P][] = [
-      [b.width / 2 - Math.abs(l.x), { x: Math.sign(l.x) || 1, y: 0, z: 0 }],
-      [b.depth / 2 - Math.abs(l.z), { x: 0, y: 0, z: Math.sign(l.z) || 1 }],
-      [(SLAB_TOP + b.wallHeight + b.roofRise - k * Math.abs(l.z) - l.y) / m, { x: 0, y: 1 / m, z: ((Math.sign(l.z) || 1) * k) / m }],
+    return [
+      ...[1, -1].map((e) => ({ d: b.width / 2 - e * l.x, n: { x: e, y: 0, z: 0 } })),
+      ...[1, -1].map((e) => ({ d: b.depth / 2 - e * l.z, n: { x: 0, y: 0, z: e } })),
+      ...[1, -1].map((e) => ({ d: (SLAB_TOP + b.wallHeight + b.roofRise - k * e * l.z - l.y) / m, n: { x: 0, y: 1 / m, z: (e * k) / m } })),
     ];
-    const [d, n] = all.reduce((p, q) => (q[0] < p[0] ? q : p));
-    return { d, n };
+  }
+
+  /** Where a step goes in (the last surface it comes in by) or out (the first it leaves by), and that surface's way out. */
+  private static through(b: Building, p: P, q: P, inward: boolean): { l: P; n: P } {
+    const [from, to] = [SlowCrossings.depths(b, p), SlowCrossings.depths(b, q)];
+    let best = { u: inward ? -1 : 2, n: from[0]!.n };
+    from.forEach(({ d, n }, i) => {
+      const e = to[i]!.d;
+      if (d > 0 === e > 0 || e > 0 !== inward) return;
+      const u = d / (d - e);
+      if (inward ? u > best.u : u < best.u) best = { u, n };
+    });
+    const u = Math.min(Math.max(best.u, 0), 1);
+    return { l: { x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u, z: p.z + (q.z - p.z) * u }, n: best.n };
   }
 
   /** The checker on a straight move of 20 cm through `l` along `n`. */
@@ -82,7 +94,7 @@ export class SlowCrossings {
           continue;
         }
         const l = { x: dx * Math.cos(b.yaw) - dz * Math.sin(b.yaw), y: t.pos.y, z: dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw) };
-        const { d } = SlowCrossings.depth(b, l);
+        const d = Math.min(...SlowCrossings.depths(b, l).map((q) => q.d));
         let w = this.ways.get(key);
         if (!w) {
           w = { side: d >= IN ? "in" : d <= OUT ? "out" : null, floor: null, last: l, d, cross: null, floorAt: null, path: [] };
@@ -91,9 +103,7 @@ export class SlowCrossings {
         w.path.push(`${time.toFixed(3)} (${l.x.toFixed(3)}, ${l.y.toFixed(3)}, ${l.z.toFixed(3)}) ${(100 * d).toFixed(1)} cm`);
         if (w.path.length > 24) w.path.shift();
         if (d > 0 !== w.d > 0) {
-          const u = w.d / (w.d - d);
-          const at = { x: w.last.x + (l.x - w.last.x) * u, y: w.last.y + (l.y - w.last.y) * u, z: w.last.z + (l.z - w.last.z) * u };
-          w.cross = { l: at, n: SlowCrossings.depth(b, at).n };
+          w.cross = SlowCrossings.through(b, w.last, l, d > 0);
         }
         const side = d >= IN ? "in" : d <= OUT ? "out" : w.side;
         if (side !== w.side) {

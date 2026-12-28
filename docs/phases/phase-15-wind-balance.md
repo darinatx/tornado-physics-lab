@@ -301,7 +301,7 @@ and whether anything that waits for its wind breaks late.
 
 | Exit criterion | Met? |
 |---|---|
-| 1. WIND-34 to WIND-38, and every restated criterion | **Yes.** All pass, WIND-39 and 40 and DEB-40 too. One criterion this phase didn't mean to touch fails because of it: TERR-19, the ground scour (BL-143). |
+| 1. WIND-34 to WIND-38, and every restated criterion | **Yes.** All pass, WIND-39 and 40 and DEB-40 too. One criterion this phase didn't mean to touch fails because of it: TERR-19, the ground scour (BL-143). (So does the timing test SIM-19, BL-149.) |
 | 2. Every preset keeps its EF rating, its EF0 path width in WIND-24's range | **Yes**, on seeds 11 to 14: EF0 74.5 mph, EF1 95.8, EF2 123.3, EF3 144.0, typical EF4 178.1, wide EF4 166.3 to 177.0, EF5 227.1 to 236.8; paths 50 m to 2.76 km. The wide EF4's lowest is 0.3 mph over the EF4 line. |
 | 3. The wind from 10 to 100 m follows ASCE 7-22 as closely as before | **Yes, more closely:** 3.8 to 5.9% off (rms) by preset, before 5.2 to 6.3%. |
 | 4. Lofting, the debris signature and the fallen trees in their published ranges | **Yes.** Debris tops 4.6 and 5.3 km in the two EF4s (observed 2 to 8 km), least radar correlation 0.31 as before; trees fell in wind turned inward by 16 to 36° (Joplin 2011: 17 to 63°). |
@@ -312,7 +312,7 @@ and whether anything that waits for its wind breaks late.
 |---|---|
 | `typecheck`, `trace` | Pass; 555 criteria, none without a test. |
 | Tests | All 1,035 unit tests and 58 of 70 validation tests pass; of the 12 that fail one is new (TERR-19). |
-| `test:timing` | @TIMING@ |
+| `test:timing` | 11 of 12 pass, TERR-24, VEH-05 and BLDG-15 among them. SIM-19 fails: four towns cost 11 to 13% more a step than one, limit 10% (BL-149). |
 | **No new pass-through** | @PT@ |
 | Heavy pieces at rest, hit by heavier ones | **44 in 7,500 hits were pressed through a house's roof or wall, and most stayed inside** (BL-145, high). As many before the phase; the project's checker can't see it (BL-146). |
 | Waiting | As in Phase 14: about 15 of 294,000 failures 1/30 to 1/15 s late, nothing ends up different in an ordinary storm. |
@@ -325,9 +325,9 @@ and whether anything that waits for its wind breaks late.
 | TUN-06, TUN-08 (BL-054), DMG-15 (BL-049), HSE-09 at DOD 10 (BL-050), STR-14 (BL-055), TREE-05 (BL-045), DEB-12/16, which crashes on tree debris (BL-056; measured by its script every figure passes) | before Phase 13 |
 | VEH-03 (BL-083), LAB-14 (BL-022) | Phase 13 |
 | IMP-17, IMP-31 and SIM-18 over a detail spot (BL-139, deferred on 2026-12-28) | Phase 14 or before |
-| **TERR-19 (BL-143)** | **Phase 15** |
+| **TERR-19 (BL-143), SIM-19 (BL-149)** | **Phase 15** |
 
-**New in the backlog, for the user to decide:** BL-143 to BL-148; BL-142 from slice E is open too.
+**New in the backlog, for the user to decide:** BL-143 to BL-149; BL-142 from slice E is open too.
 
 ## Demo checklist
 
