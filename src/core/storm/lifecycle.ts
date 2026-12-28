@@ -3,6 +3,7 @@
  * reads, so the storm grows and decays as one. Moved from the storm POC (lifecycle.ts: the parcel
  * renderer's life cycle `growthSimple` and the mature storm `MATURE`) unchanged.
  */
+import { lifeAfter } from "./steering";
 
 export interface Growth {
   min: number;
@@ -106,7 +107,7 @@ export function growthSimple(min: number, torMin: number, torLife: number | null
   else if (t < LCS.wallStart) life = 0;
   else if (t < LCS.torStart) life = 0.22 * smooth(LCS.wallStart, LCS.torStart, t);
   else if (t < torEnd) life = 0.22 + 0.68 * ((t - LCS.torStart) / torMin);
-  else life = 0.9 + 0.07 * smooth(torEnd, torEnd + 10, t);
+  else life = lifeAfter((t - torEnd) * 60);
 
   let stage = "Towering cumulus: the updraft building";
   if (t >= 6) stage = "Inflow feeding the storm along its forward flank";

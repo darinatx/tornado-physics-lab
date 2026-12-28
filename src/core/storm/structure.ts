@@ -3,6 +3,8 @@
  * y north, origin at the low-level mesocyclone (Spec 11 Decisions: km inside the storm module, SI
  * at its boundary). Moved from the storm POC (model.ts) with its algorithms and constants unchanged.
  */
+import { STORM_LIFE } from "../../config/storm";
+
 export type PresetName = "LP" | "Classic" | "HP";
 
 export interface Preset {
@@ -162,7 +164,7 @@ export function tornadoStage(life: number): string {
   if (life > 0.36) stage = "Mature";
   if (life > 0.62) stage = "Occlusion: RFD wrapping around"; // the rope-out starts here (Spec 11 v2.0)
   if (life > 0.8) stage = "Rope-out";
-  if (life > 0.95) stage = "Dissipated";
+  if (life >= STORM_LIFE.end) stage = "Dissipated"; // (STORM-32)
   return stage;
 }
 
