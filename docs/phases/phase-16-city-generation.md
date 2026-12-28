@@ -47,6 +47,9 @@ Before any slice, at the user's wish: a page with maps from a throwaway version 
 - **What needed correcting in Spec 24:** small towns were planned twice too wide, half of a city's land isn't homes, and one ring road with dead ends for each half mile looked unnatural.
 - **Highways need rules of their own** (the user's three points): they were too straight, every street they crossed joined them, and loops stopped in odd places. The second version lays them as Spec 24 now says, before any street. In 59 medium cities, 59 large and 8 major metros
   no street or house lay on a freeway's land, no highway stopped in between or crossed itself, and no freeway or bypass curve was tighter than 1,080 m. The longest straight in town was still 16 km, on a loop; TOWN-32 asks for 10.
+- **Highways also have to work as a network** (three more points of the user's): a freeway ended on another without ramps, which the first check missed because it only asked whether the ends touched; country exits couldn't be seen from far off; and two freeways ran side by side across a
+  whole major metro. The third version has the junctions, exits and spacing Spec 24 now says. In 60 large and 12 major metros every two freeways that meet are joined by ramps, junctions are 2.3 km or more apart, and country exits 3.3 km or more. Still open: in two of the 12 major metros a pair
+  of highways ran side by side for 21–26 km (TOWN-33 asks for 18 at most), and the longest straight was 17.7 km.
 
 ## Rules for the phase
 
@@ -205,7 +208,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 
 ## Exit criteria (proposed)
 
-1. TOWN-01 to 32 and FARM-01 to 10 pass.
+1. TOWN-01 to 33 and FARM-01 to 10 pass.
 2. The mixed and the houses-only town are unchanged: same fingerprints, and no scene more than 10% slower.
 3. The targets above are met in the largest town, or the user has accepted the figure.
 4. The user has seen the contact sheet of each type, has picked the opening town, and signs off.

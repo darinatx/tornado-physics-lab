@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.6) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
+Status: Draft (v0.7) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
 the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -76,8 +76,10 @@ In this order, each step from a random stream of its own, so that a change in a 
 1. **Section lines.** The Plains were surveyed in square miles, and roads follow the lines: a road every 1,609 m, arterials in the city and country
    roads outside it. Their position on the map is drawn, so the center isn't always at a crossing.
 2. **Highways.** By type, as in the table, and each kind laid out as real ones are (the user, 2026-12-28: the first mock-up's were too straight, joined by every street, and its loops stopped in odd places):
-   - *Freeways* come after the grid and go their own way: straights of 1.5–5 km joined by long curves, mostly on the line halfway between two mile roads, now and then over to the next such line. At most one crosses the city at an angle.
-   - *Loops* go round a metro with sides that step in and out and wide, cut corners. Most are whole. One that isn't runs from an interchange with a freeway to another; none stops in between.
+   - *Freeways* come after the grid and go their own way: straights of 1.5–5 km joined by long curves, mostly on the line halfway between two mile roads, now and then over to the next such line. At most one crosses the city at an angle. In the country the straights are 8–17 km and turn only a little.
+   - *No two run side by side* (the user, 2026-12-28: two crossed a whole major metro a few km apart). Freeways that go the same way through a metro keep about 12 km between them; outside it they join, as I-35E and I-35W do north and south of Dallas–Fort Worth, or draw apart.
+     A state highway that would keep to a freeway's side ends at the last one it meets.
+   - *Loops* go round a metro with sides that step in and out and wide, cut corners. Most are whole. One that isn't runs from an interchange with a freeway to another; none stops in between. In a major metro a through freeway may be one side of a city's loop.
    - *State and US highways* follow the mile roads and turn at their crossings, or step over to the next one on a curve in open country. A small town's is its main street and lines up with the town's grid, whatever its angle outside.
    - *A medium city's bypass* leaves the main highway before the city, goes round one side in a few bends and comes back to it.
    - No highway crosses itself, and every one goes on across the country or ends at another road.
@@ -125,7 +127,10 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
   street is thinner than a pixel, the ground takes the tile's mean color, with the wide roads drawn.
 - **Access.** No street, driveway or lot touches a freeway or a bypass. Along it lies cleared land, 68 m from its middle to the nearest street on either side (a bypass: 50 m) *(estimate)*. Old streets that it cut end on a street alongside, as frontage roads
   do in Oklahoma and Texas; suburbs built after it keep their backs to it, and their streets run along it rather than into it. Main roads cross it; about half of the collectors do too, the others end there. The same holds where a state highway leaves its mile road among houses.
-- **Interchanges** are the only way on and off a freeway: with every other freeway, and with main roads at least a mile apart in town and two in the country. Four ramps each. A bypass meets main roads at plain crossings.
+- **Interchanges** are the only way on and off a freeway. With main roads: four ramps, at least a mile apart in town. In the country there are only a few, every 5–8 km or so, state highways first, and only at roads that go on both ways; the other country
+  roads just cross. A bypass meets main roads at plain crossings.
+- **Where freeways meet, every turn has its way** (the user, 2026-12-28: one ran into another and stopped there, without ramps). Two that cross get a slip road in each quarter for the right turns and a loop in each for the left ones. One that ends at another splits
+  about 500 m before it into two branches, one for each direction; where it comes in at a slant, as where two join outside a metro, only the branch that goes on ahead. Such junctions are at least 2.2 km apart, and no exit to another road is within 1.3 km of one.
 - **Main roads** have few side streets too: from the 1950s on, one or two for each quarter mile, and the houses behind stand along a street of their own. Old grids and small towns open onto theirs at every block.
 - **Crossings for Phase 17.** Where a highway crosses another road the town records it: place, both roads, angle and widths. In this phase they cross at ground level.
 - **Flat, no traffic.** As now: curbs have no height in the physics, and vehicles are parked.
@@ -273,8 +278,10 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-30** *(validation, timed)*: An EF4 wedge along 50 km through a major metro runs to its end: nothing impossible on the way (SIM-18), a step in the last kilometer costs at most 10%* more than one in the first over like ground, and memory stays within the
   phase doc's target.
 - **TOWN-31**: No local street, driveway, building or lot lies on a freeway's or bypass's cleared land, and none joins one: in 20 towns of each type every connection to a freeway is a ramp, and interchanges are at least 1,300 m* apart (a mile, less what a slanted
-  crossing takes off).
+  crossing takes off). In the country exits are at least 3 km* apart, no stretch is longer than 17 km* without one, and each is at a road that goes on both ways.
 - **TOWN-32**: No highway stops in between: each end lies beyond the map, at another freeway or on a main road; a loop is whole or runs from interchange to interchange; none crosses itself; no freeway curve is tighter than 900 m*, and none runs straight for more than 10 km* in town.
+- **TOWN-33**: Where two freeways meet, one can get from each onto the other: in 20 large and 10 major metros every crossing has its eight ramps, and every end at another freeway its two branches (one, where it comes in at a slant). No two highways run within 6 km* of each
+  other, the same way, for more than 18 km*.
 
 ## Cost
 
@@ -319,6 +326,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.7 (2026-12-28, the user on the mock-ups again): what a junction of two freeways looks like, a few exits in the country, and no freeways side by side (step 2, Interchanges); TOWN-31 widened, TOWN-33 new.
 - v0.6 (2026-12-28, the user on the mock-ups): how highways run, their loops, the cleared land beside them and where one gets on and off (step 2, Access, Interchanges); fewer streets onto main roads; TOWN-31 and TOWN-32 new.
 - v0.5 (2026-12-28): paths as long as real ones, by the user's decision: either end can be pulled, up to 50 km or an hour; the simulated map moves with the storm; tiles left behind keep only their result; TOWN-27 widened, TOWN-28 to 30 new.
 - v0.4 (2026-12-28): what the map mock-ups showed: small towns are 1.5–2.3 km across, not 3–4 (their published density is that of the city limits, fields included); homes fill about half of a city's land; suburbs of the 1970s to 1990s in 40-acre pieces.
