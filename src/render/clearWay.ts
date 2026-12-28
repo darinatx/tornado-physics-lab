@@ -16,6 +16,8 @@ import type { Vec3 } from "../core/math/vec";
 /** Cells of the town's grid (m), and how far from a building a body's middle may be to reach it. */
 const CELL = 40;
 const MARGIN = 25;
+/** More than a standing wall's or parapet's plate reaches out of its building's outline (m). */
+const PLATE = 0.5;
 const key = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096);
 
 interface Site {
@@ -56,11 +58,24 @@ export function boxOffGround(dims: readonly [number, number, number], P: Float64
   out[o + 1]! += Math.max(0, Math.min(0, low(P, a), low(P, b)) - now);
 }
 
+/** What a point meets on its way (REND-48). */
+export interface WayHit {
+  /** Fraction of the way (0–1), and where (m). */
+  t: number;
+  point: Vec3;
+  /** Which way the surface it met faces, against its way. */
+  normal: Vec3;
+  /** The building it met. */
+  site: Building | BlockBuilding;
+}
+
 export interface ClearWay {
   /** The buildings of the newest state, at sim time `t`: call it before the bodies' states are taken. */
   note(houses: readonly Building[], blocks: readonly BlockBuilding[], t: number): void;
   /** May a box (length, width, thickness) be drawn anywhere on its way from the pose at `a` to that at `b`? */
   clear(dims: readonly [number, number, number], P: Float64Array, a: number, b: number): boolean;
+  /** The first standing wall, roof, floor or slab a point meets from `a` to `b` (at most 2·MARGIN m apart), by the same tests; null: none. */
+  hit(a: Vec3, b: Vec3): WayHit | null;
   /** Has any building slid after sim time `t`? */
   stirred(t: number): boolean;
   /** Does a body reaching `reach` m from the pose at `o` come near a building that slid after sim time `t`? */
@@ -175,6 +190,41 @@ export function createClearWay(): ClearWay {
         }
       }
       return true;
+    },
+    hit(a, b) {
+      const x = (a.x + b.x) / 2;
+      const z = (a.z + b.z) / 2;
+      const near = grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+      const low = Math.min(a.y, b.y);
+      if (!near || low > near.top) return null;
+      const half = Math.hypot(b.x - a.x, b.z - a.z) / 2;
+      let best: WayHit | null = null;
+      const take = (h: { t: number; point: Vec3; normal: Vec3 }, site: Building | BlockBuilding) => {
+        if (best && best.t <= h.t) return;
+        const n = h.normal;
+        // (A wall met from inside faces in.)
+        const f = (b.x - a.x) * n.x + (b.y - a.y) * n.y + (b.z - a.z) * n.z > 0 ? -1 : 1;
+        best = { t: h.t, point: h.point, normal: { x: f * n.x, y: f * n.y, z: f * n.z }, site };
+      };
+      for (const s of near.sites) {
+        if (low > s.top) continue;
+        const R = s.r + half;
+        const [dx, dz] = [x - s.x - s.sx, z - s.z - s.sz];
+        const [ex, ez] = [x - s.x, z - s.z];
+        if (dx * dx + dz * dz > R * R && ex * ex + ez * ez > R * R) continue;
+        if (s.house) {
+          const slab = clipSlab(s.house, a, b);
+          const long = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+          if (slab) take({ ...slab, t: long > 0 ? Math.hypot(slab.point.x - a.x, slab.point.y - a.y, slab.point.z - a.z) / long : 0 }, s.house);
+          const e = s.house.detail ? s.house.standIn : s.house;
+          const h = e && hasEnvelope(e) ? clipEnvelope(e, a, b) : null;
+          if (h && h.surface.kind !== "opening") take(h, s.house);
+        } else if (nearBlock(s.block!, x, low, z, half + PLATE)) {
+          const h = clipBlock(s.block!, a, b);
+          if (h) take(h, s.block!);
+        }
+      }
+      return best;
     },
     stirred: (t) => sliding.some((s) => s.slidAt > t),
     beside(r, poses, o, t) {
