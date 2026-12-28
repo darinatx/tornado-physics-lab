@@ -41,7 +41,7 @@ import type { BlockColliders } from "./blockColliders";
 import { FoundationHold } from "./foundationHold";
 import { colliderSolid, slideUnits, solidOf } from "./unitSlide";
 import type { Loose } from "./unitSlide";
-import { FIXED_GROUPS, SLAB_DEPTH } from "./townColliders";
+import { buildTownColliders, FIXED_GROUPS, SLAB_DEPTH } from "./townColliders";
 import { IMPACT } from "../config/impacts";
 import type { Piece } from "../core/debris/piece";
 import type { HandIn } from "../core/debris/field";
@@ -367,8 +367,9 @@ export class StructureWorld {
   townNear: ((x: number, z: number) => readonly Building[]) | null = null;
   /** Static colliders standing for those houses in this world, by house index. */
   readonly townColliders = new Map<number, RAPIER.Collider[]>();
-  /** Stand-in collider handle → the house it stands for (index and center, for "out of it"). */
-  readonly townHouseOf = new Map<number, { x: number; z: number; index: number; b?: Building; flat?: boolean }>();
+  /** Stand-in collider handle → the house it stands for (index and center, for "out of it"). `flat`: a typed building's part;
+   *  `floor`: a two-story home's upper floor or its rim (Spec 10 v0.31). */
+  readonly townHouseOf = new Map<number, { x: number; z: number; index: number; b?: Building; flat?: boolean; floor?: boolean }>();
   /** Typed buildings near a point (Spec 22), set by the engine where there are any. */
   blocksNear: ((x: number, z: number) => readonly BlockBuilding[]) | null = null;
   /** Stand-in collider handle → its envelope plane (0–3 walls, 5/6 roof slopes). */
@@ -695,6 +696,9 @@ export class StructureWorld {
   outward(col: RAPIER.Collider, n: Vec3, at: Vec3): Vec3 {
     const o = this.owner.get(col.handle);
     const town = this.townHouseOf.get(col.handle);
+    // A two-story home's upper floor has the house's rooms on both sides of it: out is the side the piece's middle is on, up or down
+    // (Spec 10 v0.31), but for a piece against its rim from outside.
+    if (town?.floor && (Math.abs(n.y) > 0.7 || withinWalls(town.b!, at))) return { x: 0, y: at.y < col.translation().y ? -1 : 1, z: 0 };
     // Inside the house's envelope (in through an opening), out of one of its shapes is toward
     // the inside: away from the house would be through its wall (Spec 13 LAB-10).
     const hb = o ? o.house.building : town?.b;
@@ -1018,6 +1022,16 @@ export class StructureWorld {
       });
     }
     return out;
+  }
+
+  /** Stand-ins for a house around the zone, in place of the ones it had. */
+  addTownHouse(index: number, b: Building): void {
+    const old = this.townColliders.get(index);
+    if (old) this.removeTownColliders(old);
+    const parts = new Map<number, string>();
+    const cols = buildTownColliders(this.world, b, this.townPlaneOf, parts);
+    for (const c of cols) this.townHouseOf.set(c.handle, { x: b.x, z: b.z, index, b, floor: parts.get(c.handle) === "floor" });
+    this.townColliders.set(index, cols);
   }
 
   /** Remove stand-in colliders of a house around the zone (its state changed, or one of this
@@ -3162,6 +3176,14 @@ function insideEnvelope(b: Building, p: Vec3): boolean {
  *  thickness on its inner side (a 2×4 frame's half depth plus drywall, or half a town house's
  *  0.15 m wall) with margin. */
 const INSIDE_CLEAR = 0.15;
+
+/** Is a point within a house's walls in plan, whatever its height? */
+function withinWalls(b: Building, p: Vec3): boolean {
+  const dx = p.x - (b.x + (b.shift?.x ?? 0));
+  const dz = p.z - (b.z + (b.shift?.z ?? 0));
+  const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+  return Math.abs(dx * c - dz * s) < b.width / 2 && Math.abs(dx * s + dz * c) < b.depth / 2;
+}
 
 /** Is this fixed box clear of the ground all along its underside? */
 function hangs(col: RAPIER.Collider): boolean {

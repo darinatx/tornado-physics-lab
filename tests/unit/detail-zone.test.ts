@@ -1,11 +1,14 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import type { BlockTypeId } from "../../src/config/blockTypes";
 import { DETAIL } from "../../src/config/structure";
+import { TWO_STORY } from "../../src/config/buildings";
 import type { ConstructionClass } from "../../src/config/buildings";
+import { IMPACT } from "../../src/config/impacts";
 import { FLOOR_PLANE, ROOF_PLANE } from "../../src/core/blocks/contact";
 import { createBlockBuilding } from "../../src/core/blocks/damage";
 import { randomBlockSpec } from "../../src/core/blocks/layout";
 import type { BlockBuilding } from "../../src/core/blocks/types";
+import { createHouse } from "../../src/core/damage/building";
 import type { Building } from "../../src/core/damage/types";
 import { buildFraming, floorPlan } from "../../src/core/structure/framing";
 import { solveLoadPath } from "../../src/core/structure/loadpath";
@@ -13,6 +16,7 @@ import { removedOnEntry, roofSectionOf, surveyDetail } from "../../src/core/stru
 import type { Vec3 } from "../../src/core/math/vec";
 import type { TornadoState } from "../../src/core/wind/types";
 import { mphToMs } from "../../src/core/wind/efScale";
+import { randomHouseSpec, twoStorySpec } from "../../src/sim/city";
 import { ZoneSelector } from "../../src/sim/detailZone";
 import { initRapier, StructureWorld } from "../../src/sim/structureWorld";
 import type { WindSource } from "../../src/sim/structureWorld";
@@ -599,6 +603,108 @@ describe("Spec 09 slice B — detail zone", () => {
         for (const n of [{ x: 0, y: -1, z: 0 }, { x: 0.6, y: -0.8, z: 0 }, { x: 0, y: 1, z: 0 }]) expect(sw.outward(c, n, { x: o.x, y: 0.02, z: o.z }).y).toBeGreaterThanOrEqual(0);
       }
       expect(low).toBeGreaterThan(0);
+      sw.dispose();
+    });
+  });
+  describe("IMP-34", () => {
+    const UNDER = IMPACT.slabTop + TWO_STORY.storyHeight - TWO_STORY.floorDepth;
+    const TOP = IMPACT.slabTop + TWO_STORY.storyHeight;
+    /** A detailed house, and a two-story home 200 m east of it as the town's detail zone sets it up. */
+    function beside() {
+      const sw = new StructureWorld();
+      const h = sw.addHouse(exactHouse());
+      const rng = createRng(3);
+      const b = createHouse({ ...twoStorySpec({ ...randomHouseSpec(1, rng, 0, 0, 0, "standard"), yaw: 0, hasGarage: true }, rng), x: 200, z: 0 }, rng);
+      expect(b.floor).toBeTruthy();
+      sw.addTownHouse(1, b);
+      sw.townNear = () => [b];
+      sw.step(steady(0));
+      return { sw, h, b };
+    }
+    /** Put a sheet of drywall at `at`, turned by `q`, as a body just torn loose or as a light piece; how high it got and how low, over 20 steps. */
+    function put(as: "body" | "light", at: (b: Building, thick: number) => Vec3, q: [number, number, number, number], vy: number) {
+      const { sw, h, b } = beside();
+      const sheet = h.framing.members.find((m) => m.kind === "ceiling")!;
+      const id = sheet.id;
+      const spot = at(b, sheet.shapes[0]!.size[1]!);
+      const piece = () => [...h.light.values()].find((l) => l.members.includes(id))?.piece;
+      if (as === "body") {
+        const body = h.launch([id], spot, { x: 0, y: vy, z: 0 }, { x: 0, y: 0, z: 0 })!;
+        sw.bornAt.set(body.handle, sw.time); // (just torn loose: it stays a body for its first half second)
+        body.setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] }, true);
+        const o = h.memberPose(id).pos;
+        const t = body.translation();
+        body.setTranslation({ x: t.x + spot.x - o.x, y: t.y + spot.y - o.y, z: t.z + spot.z - o.z }, true);
+      } else {
+        h.launch([id], { x: 100, y: 40, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+        for (let k = 0; k < 90 && !piece(); k++) sw.step(steady(0));
+        Object.assign(piece()!, { pos: { ...spot }, vel: { x: 0, y: vy, z: 0 }, q, clearOfHouse: true });
+      }
+      let high = -Infinity;
+      let low = Infinity;
+      for (let k = 0; k < 20; k++) {
+        sw.step(steady(0));
+        const y = h.memberPose(id).pos.y;
+        high = Math.max(high, y);
+        low = Math.min(low, y);
+      }
+      const last = h.memberPose(id).pos.y;
+      sw.dispose();
+      return { high, low, last };
+    }
+    // In the middle of the floor; up against the end wall, where the pieces that went through were (the sheet is 2.33 m long); and stuck in that wall too.
+    const places = [["the middle", () => 0], ["the end wall", (b: Building) => b.width / 2 - 1.27], ["both floor and wall", (b: Building) => b.width / 2 - 1]] as const;
+    // Lying flat, or standing on edge (1.1 m high): then its middle is well clear of the floor, as with most that went through.
+    const ways = [["flat", [0, 0, 0, 1], 0], ["on edge", [Math.SQRT1_2, 0, 0, Math.SQRT1_2], 0.55]] as [string, [number, number, number, number], number][];
+
+    test.each(["body", "light"] as const)("IMP-34: a loose piece stuck in the underside of a two-story home's upper floor comes out under it, as a %s", (as) => {
+      for (const [where, x] of places)
+        for (const [way, q, half] of ways)
+          for (const deep of [0.01, 0.05, 0.1]) {
+            const what = `${way}, at ${where}, ${deep} m in`;
+            const r = put(as, (b, t) => ({ x: b.x + x(b), y: UNDER + deep - (half || t / 2), z: 0 }), q, 3);
+            expect(r.high, what).toBeLessThan(UNDER + 0.12 - half);
+            if (where !== "both floor and wall") expect(r.last, what).toBeLessThan(UNDER - 0.1 - half); // it falls
+          }
+    }, 60000);
+
+    test.each(["body", "light"] as const)("IMP-34: one stuck in the floor's top comes out on it, as a %s", (as) => {
+      for (const [where, x] of places)
+        for (const [way, q, half] of ways)
+          for (const deep of [0.01, 0.05, 0.1]) {
+            const what = `${way}, at ${where}, ${deep} m in`;
+            const r = put(as, (b, t) => ({ x: b.x + x(b), y: TOP - deep + (half || t / 2), z: 0 }), q, -3);
+            expect(r.low, what).toBeGreaterThan(TOP - 0.12);
+            if (where !== "both floor and wall") expect(r.last, what).toBeGreaterThan(TOP - 0.01); // it stays on it
+          }
+    }, 60000);
+
+    test("IMP-34: the way out of the floor is the side the piece's middle is on, however the contact is turned; from outside the walls it is outward", () => {
+      const { sw, b } = beside();
+      const floors = sw.townColliders.get(1)!.filter((c) => sw.townHouseOf.get(c.handle)!.floor);
+      expect(floors.length).toBeGreaterThan(1); // the floor and its rim
+      for (const c of floors)
+        for (const x of [0, b.width / 2 - 0.3, b.width / 2 - 0.05])
+          for (const n of [{ x: 0, y: 1, z: 0 }, { x: 0, y: -1, z: 0 }, { x: 0.3, y: -0.95, z: 0 }, { x: -0.3, y: -0.95, z: 0 }, { x: 1, y: 0, z: 0 }]) {
+            expect(sw.outward(c, n, { x: b.x + x, y: UNDER + 0.05, z: 0 }).y, `under it at ${x}, ${JSON.stringify(n)}`).toBeLessThan(-0.9);
+            expect(sw.outward(c, n, { x: b.x + x, y: TOP - 0.05, z: 0 }).y, `on it at ${x}, ${JSON.stringify(n)}`).toBeGreaterThan(0.9);
+          }
+      const out = sw.outward(floors[0]!, { x: -1, y: 0, z: 0 }, { x: b.x + b.width / 2 + 0.05, y: UNDER + 0.05, z: 0 });
+      expect(out.x).toBeCloseTo(1, 6);
+      // A piece reaching in under the floor, over a ground wall that is gone, goes down too, not up past the rim.
+      expect(sw.outward(floors[0]!, { x: 0, y: 1, z: 0 }, { x: b.x + b.width / 2 + 0.05, y: UNDER - 0.05, z: 0 }).y).toBeLessThan(-0.9);
+      sw.dispose();
+    });
+
+    test("IMP-34: nothing else of the house pushes a piece down into the ground", () => {
+      const { sw, b } = beside();
+      let n = 0;
+      for (const c of sw.townColliders.get(1)!) {
+        if (sw.townHouseOf.get(c.handle)!.floor) continue;
+        n++;
+        for (const k of [{ x: 0, y: -1, z: 0 }, { x: 0.6, y: -0.8, z: 0 }]) expect(sw.outward(c, k, { x: b.x + b.width / 2 + 0.2, y: 0.02, z: 0 }).y).toBeGreaterThanOrEqual(0);
+      }
+      expect(n).toBeGreaterThan(4);
       sw.dispose();
     });
   });

@@ -25,7 +25,7 @@ import { blockGrid, nearBlock } from "../core/blocks/contact";
 import type { BlockBuilding } from "../core/blocks/types";
 import { applyBlockState, blockCopies, BlockColliders } from "./blockColliders";
 import type { BlockTownState } from "./blockColliders";
-import { buildTownColliders, SLAB_DEPTH, townCopy } from "./townColliders";
+import { SLAB_DEPTH, townCopy } from "./townColliders";
 import type { TownState } from "./townColliders";
 import type { TreeBody } from "../core/trees/debris";
 
@@ -290,11 +290,7 @@ export class DetailEngine {
     sw.townNear = this.townNear;
     sw.handOff = true;
     const build = (i: number, c: Building) => {
-      const old = sw.townColliders.get(i);
-      if (old) sw.removeTownColliders(old);
-      const cols = buildTownColliders(sw.world, c, sw.townPlaneOf);
-      for (const col of cols) sw.townHouseOf.set(col.handle, { x: c.x, z: c.z, index: i, b: c });
-      sw.townColliders.set(i, cols);
+      sw.addTownHouse(i, c);
       built.set(i, this.townVersion.get(i) ?? 0);
     };
     const nB = this.buildings.length;
