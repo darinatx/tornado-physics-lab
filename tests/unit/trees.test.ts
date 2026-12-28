@@ -1104,12 +1104,13 @@ describe("Spec 15 v1.2 — tree debris", () => {
       }
       const failures = h.failures.length;
       const end = p ? probes(p) : null;
-      // The house leaves the zone and freezes: the tree is laid where it lies.
+      // The house leaves the zone, the wind drops (while it presses siding to a wall the house stays: Spec 09 v0.31), and it freezes: the tree is laid where it lies.
       // (In that very step, if all its pieces lie still already.)
-      const last = step({ exit: [0] });
+      const calm = air(0, 180);
+      const last = step({ exit: [0], tornado: calm });
       let laid: Float32Array | null = last.laid.length ? last.laid : null;
       for (let k = 0; k < 3000 && !h.frozen; k++) {
-        const r = step();
+        const r = step({ tornado: calm });
         if (r.laid.length) laid = r.laid;
       }
       e.dispose();

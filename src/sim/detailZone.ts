@@ -561,7 +561,7 @@ export class DetailEngine {
         else h.creepSince ??= sw.time;
         creeping = h.creepSince !== null && sw.time - h.creepSince >= DETAIL.creepForS - 1e-9;
       }
-      if (h.releasedAt !== null && (!moved || creeping)) {
+      if (h.releasedAt !== null && ((!moved && !h.windHolds) || creeping)) {
         h.freeze();
         frozen.push({ index: i, undamaged: h.failures.length === 0 && !h.lost.some(Boolean) });
         laid.push(...h.laid.splice(0));

@@ -247,6 +247,11 @@ export const DETAIL = {
   stuckTurnDeg: 0.1,
   /** One held so time and again without getting away is let go in the wind half as often each time, down to 1/2^this of the usual 4 times a second. */
   stuckTries: 2,
+  /** A surface that a light piece touches carries it if its normal leans up more than this; steeper than about 75° it is a wall's side, and only the wind's push against it
+   *  times IMPACT.friction holds the piece up (Spec 09 v0.31). */
+  wallNormalY: 0.25,
+  /** One that doesn't slide down a wall although friction carries less than this share of its weight is caught there by something else. */
+  caughtShare: 0.5,
   /** Calm skip: no load solve below this roof-height wind (mph) and APC push (Pa). Nothing can
    *  fail below 64 mph in any class or direction (first: aged shingles on a weak house at
    *  66 mph); 55 mph leaves ~30% margin on load. */

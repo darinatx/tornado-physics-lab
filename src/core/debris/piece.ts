@@ -230,6 +230,13 @@ export function flatten(p: Piece): void {
   p.grounded = true;
 }
 
+/** The air's force (N) on a piece held still off the ground in wind w: the drag and lift it would fly on (Spec 04). */
+export function heldForce(p: Piece, w: Vec3): Vec3 {
+  const kd = 0.5 * AIR_DENSITY * p.def.cda * Math.hypot(w.x, w.y, w.z);
+  const L = liftForce(p, w);
+  return { x: L.x + kd * w.x, y: L.y + kd * w.y, z: L.z + kd * w.z };
+}
+
 /** Try to wake a resting piece. Returns true if it starts moving. */
 export function wakeIfForced(p: Piece, w: Vec3): boolean {
   const f = restingForces(p, w);

@@ -1,6 +1,6 @@
 # Spec 09 — Structural Physics (Detail Zone)
 
-Status: Approved (v0.30) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
+Status: Approved (v0.31) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
 
 ## Purpose
 
@@ -326,7 +326,13 @@ touching something (lying on rubble, leaning on a wall, pressed against one by t
 held there, exactly as it lies. Over that half second the wind already failed to move it, so
 it stays until the wind changes: it wakes when the wind could lift it, when the wind turns
 more than 90° from the way it blew when the piece came to rest (Spec 04 snag rule), or when
-nothing is under or beside it any more (checked 4 times a second, as for other resting pieces).
+nothing holds it up any more (checked 4 times a second, as for other resting pieces).
+**What holds it up** *(v0.31)*: something under it (a contact whose normal leans up, n_y > 0.25; a steeper surface is a
+wall), or the wind pressing it against a wall: μ·N ≥ W − F_y, with F the air's force on the piece at rest (Spec 04's drag and lift, in the wind where it is), N the part of F into the wall and μ = 0.5
+(Spec 10's friction on a house). A wall at its side is not support by itself. Where the wind's push doesn't carry it, it
+slides down the wall, without turning, until it is clear of it or something under it stops it; one that can't slide
+either is caught there (in a slot that narrows) and rests. A house with a piece that
+only the wind holds up doesn't freeze: the wind goes on being looked at, and the piece comes down when it drops.
 Before, such pieces were pushed back out of what they touched every step and never counted as
 resting: ~140 per torn-apart house jittered in place, stepped at 60 Hz, 2–4·R_max behind an
 EF4.
@@ -413,6 +419,9 @@ Decisions (v0.15):
   it is let go half as often each time, down to once a second. Its support going still frees it within a quarter of a second, and pressing on is still the one contact it was (Spec 10 v0.18).
 - Hanging pieces (v0.26). A light piece whose turning ran into something was put back whole, step after step, though nothing was in the way of its fall: it hung in the air, and its house never came to rest. One stopped so for 6 steps with
   nothing within reach loses its speed, and goes on without turning until it has got away from there.
+- Pinned pieces (v0.31, BL-136). v0.16 took any contact for support, a wall's side too, and let a held piece go only when that contact went, or the wind lifted it or pulled it back. So a sheet pressed on a wall stayed there when the wind
+  dropped, for good; v0.26 put more of them to rest there. It also couldn't have slid: a piece touching a wall lost its whole step, its fall included. A force balance against the wall replaces the evidence that it didn't move, because that evidence
+  holds only for the wind it was gathered in. Only the balance up and down is looked at: sideways along the wall a pressed piece stays put as before (siding laps, trim and frames catch it), which also keeps the strong-wind cost where v0.26 put it.
 - No hard cap on settling: a piece the storm's updraft holds aloft keeps its house simulating
   (cheap: light pieces only, the rest is fixed rubble) until it lands or leaves the area.
 - Zone exit stays at 6·R_max behind (profiled, v0.15): behind the core 57% (EF4) / 48% (EF5) of
@@ -631,6 +640,8 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
 - **STR-35**: A light piece held still by something other than the ground (lying on rubble,
   pressed against a wall by the wind) comes to rest within 0.5 s of stopping and stays where it
   lies; it wakes when the wind turns away from the wall, and when its support is removed.
+- **STR-44** *(v0.31)*: A light piece that only a wall's side holds stays up while the wind's push times friction carries its weight, slides down to the ground when the wind drops below that, and doesn't come to rest there in wind too weak for it.
+  One lying on something, or caught in a slot that narrows, stays. A house that has left the zone doesn't freeze while the wind alone holds a piece up; once it has frozen, none is left up a wall.
 - **STR-41** *(v0.26)*: A loose chunk's boxes fill the space its members' boxes fill, to within 2.5 cm both ways, whole windows included, with the same mass, center of mass and inertia; a hit on one loads the members it struck, by their shares of the area it touches; a chunk that splits has
   its own boxes again on both sides.
 - **STR-42** *(v0.26)*: A light piece that something stops at 6 steps in a row without its moving is at rest at once; let go by the wind and stopped again, it is tried less often, down to once a second, and that is no new hit; its
@@ -687,7 +698,7 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
   the other changes of Phase 14's slice D; chance alone gives about 4%.
 - *(v0.30)* Accepted (2026-12-27, the user; BL-131): a connection of a house that waits for its wind can fail late: 2 of 4,404 did in the storm looked at, siding nails, by 0.1 s. A wait
   lasts 0.25 s at most. Why the wait doesn't see them coming isn't known.
-- *(v0.26)* A light piece the wind presses against something rests there, and is tried again one to four times a second, not at every step (STR-42).
+- *(v0.26)* A light piece the wind presses against something rests there, and is tried again one to four times a second, not at every step (STR-42). *(v0.31)* Wind along the wall doesn't slide it sideways, only too little push lets it down (STR-44).
 - DOD 5 (house shifted off its foundation) isn't represented: the wall frames aren't tied into
   one box that could slide.
 - Rigid pieces don't hit houses or pieces in other street rows (separate physics groups)
@@ -718,6 +729,7 @@ unchanged.
 
 ## Changelog
 
+- v0.31 (2026-12-28, BL-136): a light piece against a wall's side stays up only while the wind's push carries it, and slides down when it doesn't (STR-44); before, sheets hung on walls for good once the wind had gone. **Cost:** the zone's engines 7.6% slower in the core's passage (`bench:detail`, 4.32 → 4.65 ms the slowest engine of a step, both on a busy machine), all of it in the light pieces: about a tenth more of them move, because they slide down where they used to hang, and a sliding one is swept twice a step. After the storm no difference (2.5 minutes, 12 houses: all still active either way). Looking first at what was under a piece the last time saved nothing. Approved.
 - v0.30 (2026-12-27, BL-131): the rare connection that fails late while its house waits is written down as accepted. Text only: no rule, limit or figure changed. Approved.
 - v0.29 (2026-12-27, Phase 14): v0.26's shortcuts are listed under Simplifications. Text only: no rule, limit or code changed. Approved.
 - v0.28 (2026-12-27, Phase 14 slice F): a loose chunk's check asks the load-path solver only for what fails, and the solver keeps its working lists (STR-04). Same results. **Cost:** the zone's engines 4.8% faster. Approved.

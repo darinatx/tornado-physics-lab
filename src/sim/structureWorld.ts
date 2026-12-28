@@ -31,7 +31,7 @@ import { msToMph } from "../core/wind/efScale";
 import { createRng } from "../core/math/rng";
 import { DEBRIS, HEAVY, sheet } from "../config/debris";
 const DEBRIS_REST_SAMPLE = DEBRIS.restSampleHeight;
-import { bumpKick, flatten as flattenPiece, isSliding, stepPiece, supportHeight as supportHeightOf, wakeIfForced } from "../core/debris/piece";
+import { bumpKick, flatten as flattenPiece, heldForce, isSliding, stepPiece, supportHeight as supportHeightOf, wakeIfForced } from "../core/debris/piece";
 import { arrives, floorUnder, unbury } from "../core/impact/contact";
 import { slabHalf } from "../core/impact/envelope";
 import { glassThreshold } from "../core/impact/impact";
@@ -182,6 +182,10 @@ const IMPACT_DURATION = 0.1;
 const SETTLE = 0.05;
 /** A piece on the light model is held by what is this close to it (m; `lightSupported`). */
 const LIGHT_TOUCH = 0.03;
+/** …so its box comes within this of it (m): lowered 3 cm and 2 cm larger all round. */
+const LIGHT_REACH = 0.07;
+/** A light piece sliding down a wall keeps this far off it (m). */
+const SLIDE_GAP = 0.001;
 /** Pieces with their middle this far outside a mobile home's corners (m) have nothing to do with its slide: 1.2 m, and half the longest
  *  piece of a house twice over, one pushing the next. */
 const UNIT_REACH = 20;
@@ -521,16 +525,34 @@ export class StructureWorld {
     return under;
   }
 
-  /** Is a light piece resting or leaning on something: the ground (within 3 cm), or any fixed
-   *  collider (its own house included) within 2 cm of its box, lowered 3 cm? */
+  /** Is a light piece lying or leaning on something: the ground (within 3 cm), or any fixed collider (its own house included) within 2 cm of its box, lowered 3 cm, that
+   *  isn't a wall at its side? */
   lightSupported(p: Piece): boolean {
-    if (p.pos.y - supportHeightOf(p) < 0.03) return true;
-    let hit = false;
-    this.fixedAt({ x: p.pos.x, y: p.pos.y - 0.03, z: p.pos.z }, p.q, this.boxOf(p, -0.02), () => {
-      hit = true;
-      return false;
-    });
-    return hit;
+    return this.lightHold(p, null) === Infinity;
+  }
+
+  private readonly touching: number[] = [];
+  /** How much of a light piece's weight is held up where it is (Spec 09 v0.31): Infinity by something under it; else the share that friction carries where the wind w presses it
+   *  against a wall at its side (1 or more: it stays up; 0 in calm air); −1 with nothing at it at all. */
+  lightHold(p: Piece, wind: WindSource | null): number {
+    if (p.pos.y - supportHeightOf(p) < 0.03) return Infinity;
+    const near = this.touching;
+    near.length = 0;
+    this.fixedAt({ x: p.pos.x, y: p.pos.y - 0.03, z: p.pos.z }, p.q, this.boxOf(p, -0.02), (h) => near.push(h) > 0);
+    if (!near.length) return -1;
+    const walls: Vec3[] = [];
+    for (const h of near) {
+      const n = this.normalAt(h, p, LIGHT_REACH);
+      // (No normal to be had: too close to call, as something under it.)
+      if (!n || n.y > DETAIL.wallNormalY) return Infinity;
+      walls.push(n);
+    }
+    if (!wind) return 0;
+    const F = heldForce(p, wind.at(p.pos));
+    let push = 0;
+    for (const n of walls) push = Math.max(push, -(F.x * n.x + F.y * n.y + F.z * n.z));
+    const weight = p.def.mass * GRAVITY - F.y;
+    return weight > 0 ? (IMPACT.friction * push) / weight : 1;
   }
 
   /** Light pieces still on Rapier (their first half second): body handle → house. */
@@ -725,12 +747,16 @@ export class StructureWorld {
   /** The contact normal (on `col`, toward the piece) between a fixed collider and a light
    *  piece's full box where it is now, or null: Collider.contactShape on the raw interface. */
   lightContactNormal(col: RAPIER.Collider, p: Piece): Vec3 | null {
+    return this.normalAt(col.handle, p, 0);
+  }
+  /** The same by handle, for a collider up to `reach` (m) away. */
+  private normalAt(handle: number, p: Piece, reach: number): Vec3 | null {
     const rp = this.rawPos;
     rp.x = p.pos.x;
     rp.y = p.pos.y;
     rp.z = p.pos.z;
     const rr = RAPIER.RotationOps.intoRaw(rot(p.q));
-    const c = this.world.colliders.raw.coContactShape(col.handle, this.rawOf(this.boxOf(p, 0)), rp, rr, 0);
+    const c = this.world.colliders.raw.coContactShape(handle, this.rawOf(this.boxOf(p, 0)), rp, rr, reach);
     rr.free();
     if (!c) return null;
     const n = c.normal1();
@@ -2604,9 +2630,12 @@ export class DetailHouse {
       const p = lp.piece;
       if (p.resting) {
         if (!checkResting) continue;
-        // Held by something other than the floor: it falls once nothing is under or beside it.
-        const unheld = lp.held && !this.sw.lightSupported(p);
-        if (unheld) {
+        // Held by something other than the floor: it falls once nothing is under it and the wind doesn't press it against a wall hard enough (Spec 09 v0.31).
+        const hold = lp.held ? this.sw.lightHold(p, wind) : Infinity;
+        lp.pinned = hold >= 1 && hold < Infinity;
+        if (hold < 0 || (hold < 1 && !lp.caught)) {
+          lp.slides = lp.stiff = hold >= 0;
+          lp.touched = lp.caught = false;
           p.resting = false;
           p.grounded = false;
           p.snagged = false;
@@ -2632,7 +2661,8 @@ export class DetailHouse {
       p.pos.y -= floor;
       // On the ground it feels the wind just above it (Spec 04 v1.6).
       stepPiece(p, wind.at({ x: p.pos.x, y: (p.grounded ? Math.max(p.pos.y, DEBRIS_REST_SAMPLE) : p.pos.y) + floor, z: p.pos.z }), STRUCT_DT);
-      if (lp.stiff) p.q = [qFrom[0], qFrom[1], qFrom[2], qFrom[3]];
+      // (On the ground it lies down as any piece does: kept on end at the height of a flat one, half of it was in the ground.)
+      if (lp.stiff && !p.grounded) p.q = [qFrom[0], qFrom[1], qFrom[2], qFrom[3]];
       // A box of small contents that lands hard opens: its contents go on as fines in the
       // town's debris field (Spec 14 v1.3), and the box is gone from this house.
       if (holds && !wasGrounded && p.grounded && v0 > CONTENTS.box.openSpeed) {
@@ -2656,7 +2686,7 @@ export class DetailHouse {
       for (let i = 0; !close && i < near.length; i++) close = closeToHouse(p, near[i]!);
       const blocks = this.sw.blocksNear?.(p.pos.x, p.pos.z) ?? NO_BLOCKS;
       for (let i = 0; !close && i < blocks.length; i++) close = nearBlock(blocks[i]!, p.pos.x, p.pos.y, p.pos.z, p.def.dims[0] + 3);
-      const clear = close && this.blockLight(p, from, qFrom);
+      const clear = close && this.blockLight(p, from, qFrom, !!lp.slides);
       // (Found clear of everything by its own shape, the slab rule may only settle it: it goes by the piece's box in plan, and set
       // an 8 m strip passing over a slab's edge 4 m aside; Spec 10 v0.26.)
       if (near.length) unbury(p, targets, clear ? SETTLE : Infinity);
@@ -2742,11 +2772,13 @@ export class DetailHouse {
     const s = lp.still;
     const t = this.sw.time;
     const turned = s ? 2 * Math.acos(Math.min(1, Math.abs(s.q[0] * p.q[0] + s.q[1] * p.q[1] + s.q[2] * p.q[2] + s.q[3] * p.q[3]))) * (180 / Math.PI) : Infinity;
+    lp.touched ||= !!p.blocked;
     if (!s || Math.hypot(p.pos.x - s.pos.x, p.pos.y - s.pos.y, p.pos.z - s.pos.z) > DETAIL.heldDrift || turned > DETAIL.heldTurnDeg) {
-      // (Woken where it was held, it hasn't got away until it has moved from there.)
+      // (Woken where it was held, it hasn't got away until it has moved from there; and one sliding down a wall, until nothing stopped it on the way.)
       if (s) {
         lp.tries = 0;
-        lp.stiff = false;
+        if (!lp.slides || !lp.touched) lp.stiff = lp.slides = false;
+        lp.touched = false;
       }
       lp.still = { pos: { ...p.pos }, q: [p.q[0], p.q[1], p.q[2], p.q[3]], t };
       lp.stuck = 0;
@@ -2757,16 +2789,24 @@ export class DetailHouse {
     lp.stuck = stuck ? (lp.stuck ?? 0) + 1 : 0;
     const done = lp.stuck >= DETAIL.stuckSteps;
     if (!done && t - s.t < DETAIL.heldAfterS - 1e-9) return;
-    if (!(p.grounded || this.sw.lightSupported(p))) {
+    const hold = p.grounded ? Infinity : this.sw.lightHold(p, wind);
+    // (Sliding, it didn't get on either, though the wind hardly holds it: caught there.)
+    const caught = hold >= 0 && hold < DETAIL.caughtShare && !!lp.slides;
+    if (hold < 1 && !caught) {
       // Stopped short of what is in its way, over and over: it was its turning that ran into something. The speed it had
-      // is gone, and it goes on without turning until it has got away from there (it hung in the air for good).
-      if (done) {
+      // is gone, and it goes on without turning until it has got away from there (it hung in the air for good). At a wall's side it slides down (v0.31).
+      if (done || (hold >= 0 && !lp.slides)) {
         p.vel = { x: 0, y: 0, z: 0 };
-        lp.stuck = 0;
         lp.stiff = true;
+        lp.slides = hold >= 0;
       }
+      lp.still = { pos: { ...p.pos }, q: [p.q[0], p.q[1], p.q[2], p.q[3]], t };
+      lp.stuck = 0;
       return;
     }
+    lp.pinned = hold < Infinity && !caught;
+    lp.caught = caught;
+    lp.slides = false;
     lp.tries = done ? Math.min((lp.tries ?? 0) + 1, DETAIL.stuckTries) : 0;
     const w = wind.at({ x: p.pos.x, y: 1, z: p.pos.z });
     const wh = Math.hypot(w.x, w.z);
@@ -2781,8 +2821,8 @@ export class DetailHouse {
   }
 
   /** Stop a light piece where its box first meets something fixed, and bounce it off. Returns whether it ends clear of everything
-   *  fixed (not known while it is tangled in its own house). */
-  private blockLight(p: Piece, from: Vec3, qFrom: Q): boolean {
+   *  fixed (not known while it is tangled in its own house). One that slides down a wall goes the rest of its step along it (Spec 09 v0.31). */
+  private blockLight(p: Piece, from: Vec3, qFrom: Q, slides: boolean): boolean {
     p.blocked = false;
     // Still tangled in its own house where it tore off (a shard in its window frame, drywall
     // between studs): let it work itself free rather than pin it there. Once clear, it stays
@@ -2813,6 +2853,17 @@ export class DetailHouse {
       const t = Math.max(hit.time_of_impact - 0.02, 0);
       p.pos = { x: from.x + (p.pos.x - from.x) * t, y: from.y + (p.pos.y - from.y) * t, z: from.z + (p.pos.z - from.z) * t };
       this.bounceLight(p, n, arrival ? IMPACT.restitution : 0);
+      if (slides) {
+        // (A hair off the wall: pressed to it, the sweep takes going along it for going into it.)
+        const at = { x: p.pos.x + n.x * SLIDE_GAP, y: p.pos.y + n.y * SLIDE_GAP, z: p.pos.z + n.z * SLIDE_GAP };
+        const left = (1 - t) * STRUCT_DT;
+        p.pos = { x: at.x + p.vel.x * left, y: at.y + p.vel.y * left, z: at.z + p.vel.z * left };
+        const next = this.sw.castLight(p, at);
+        if (next && next.time_of_impact < 1) {
+          const s = Math.max(next.time_of_impact - 0.02, 0) * left;
+          p.pos = { x: at.x + p.vel.x * s, y: at.y + p.vel.y * s, z: at.z + p.vel.z * s };
+        }
+      }
     }
     // Wherever it ended up, never inside anything fixed (a sweep misses a piece that turns
     // into a surface, or one that slips across the middle of a thin sheet it already touched).
@@ -2977,11 +3028,18 @@ export class DetailHouse {
     return n;
   }
 
+  /** Does the wind alone hold a light piece up a wall (Spec 09 v0.31)? It comes down when the wind drops, so its house doesn't freeze yet. */
+  get windHolds(): boolean {
+    for (const lp of this.light.values()) if (lp.pinned && lp.piece.resting) return true;
+    return false;
+  }
+
   /** Is any loose piece still falling, toppling or flying (Spec 09 v0.15)? A piece counts as
    *  settled enough to freeze when it creeps (under DETAIL.creepSpeed and creepSpin) while
    *  supported: a rigid piece with something under it (its colliders, lowered 5 cm, touch
-   *  something else), a light piece on the ground or resting or leaning on anything fixed. */
+   *  something else), a light piece on the ground or lying or leaning on anything fixed. One the wind holds up isn't settled. */
   unsettled(): boolean {
+    if (this.windHolds) return true;
     const world = this.sw.world;
     for (const { piece } of this.light.values()) {
       if (piece.resting) continue;
@@ -3040,6 +3098,12 @@ interface LightPiece {
   stiff?: boolean;
   /** At rest held by something other than the floor (Spec 09 v0.16): wakes if that goes. */
   held?: boolean;
+  /** Held up by the wind's push against a wall alone (Spec 09 v0.31), or caught where it couldn't slide down. */
+  pinned?: boolean;
+  caught?: boolean;
+  /** It slides down a wall; and whether anything stopped it since it last got 3 cm on. */
+  slides?: boolean;
+  touched?: boolean;
   /** Rotation from house-local axes (the group's frame) to the piece's axes. */
   r: Q;
   /** Center of the group's box, house-local. */
