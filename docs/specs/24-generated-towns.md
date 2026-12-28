@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.15) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
+Status: Draft (v0.16) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
 the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -175,18 +175,18 @@ Stalls and aisles are Spec 05's: 2.74 × 5.49 m off 7.32 m aisles, so two rows a
 
 | | Stalls | Where |
 |---|---|---|
-| Shops since 1950 | 4.3 per 100 m² of floor; supermarkets and large stores 5.1 | **between the shop and the main road:** one double row in front of a row of shops, two before a store 30 m deep, three or four before a large one. A lane and a walk run along the doors; small shops at the road stand in the same field |
-| Old main streets, shops from before 1950 | none of their own, or a small lot behind, off the alley | at the curb |
-| Offices | 3.7 per 100 m² (3.0 in large ones) | at the side and behind, all round a larger one; its front keeps a lawn |
+| Shops since 1950 | 4.3 per 100 m² of floor; supermarkets and large stores 5.1 | **between the shop and the main road,** in rows that lead to the doors, between a lane along the doors and one by the road. The strip is 118 m deep, so a large store's lot grows sideways: it's wider than the store, with rows beside it too. Small shops at the road stand in the same field |
+| Old main streets, shops from before 1950 | the 4.3, less the 45 or so that stand at the curb round a block, at least a dozen; never more than one double row a block. About 16 beside a row of old shops | in the middle of the block behind the shops, from one street in as far as they need, or **beside the first shop of a row.** The shops come first, then the lot: **no old shop stands alone on empty land, and none beside a car park made for ten** (the user, 2026-12-28) |
+| Offices | 3.7 per 100 m² (3.0 in large ones) | behind, in rows across the building's whole width, with the drive past one side; its front keeps a lawn |
 | Newer apartments | 1.5 a home | rows on both sides of the drive that goes round, between drive and buildings, and none farther than 60 m from its building |
 | Apartments on old blocks | 1.5 a home, at most what fits | behind the buildings, with one drive in |
 | Mobile homes | a car's place beside each home | on its lane, as now |
 | Industry | 1 per 93 m² for the first 1,900 m², then 1 per 460; works that make things 2 and 1 per 93 | cars in front or at one side, by the street. **Trucks have a court of their own** behind or at the other side: 40 m clear before the docks, 56 m with a row of parked trailers, one dock per 930 m² |
-| Schools | 1 for every 10 seats, 1 for every 4 in a high school | beside the building, on the drive; buses at their own curb |
+| Schools | 1 for every 10 seats, 1 for every 4 in a high school | **at the building, never out by the road** (the user, 2026-12-28): both sides of the drive's end, in front of the doors; without a drive, along the building from the nearest street. No school stands where no street reaches |
 | Hospital, mall, churches | as in the mixed town (Spec 05) | the same |
 | Downtown | what fits in 15–25% of its land | in the middle of blocks behind the buildings, as in the mixed town, and a few whole small lots toward its edge. **No fields of cars.** High-rises' own garages come with that building type (Phase 18's list) |
 
-- **Every lot can be driven.** Each stall lies on an aisle and each aisle leads to the lot's way in from its street. On a main road neighbors share ways in, no two within 60 m* of each other; none opens on a freeway or its ramps, and a shop's not on a neighborhood's street.
+- **Every lot can be driven.** Each stall lies on an aisle and each aisle leads to the lot's way in from its street. On a main road, no two ways in are within 60 m* of each other, except along strips from before 1950: lots at least 66 m wide have one each, narrower neighbors share. None opens on a freeway or its ramps, and a shop's not on a neighborhood's street.
 - **At any angle.** A lot lies square to its building and its stalls are whole, wherever the street points. A strip of lawn, 3 m or wider, stays between it and the street. No tree stands on it (the user, 2026-12-22).
 - **What it does in the storm** is what lots do now: smoother ground than any building's (Spec 17), and parked vehicles that can be moved (Spec 23). A shop's field is open to the wind on the main road's side.
 
@@ -365,7 +365,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-42**: Every main road that crosses one freeway clear of a junction's loops goes straight on across it; the others end at a street they can turn onto.
 - **TOWN-43**: Everyone has a place to park: in 20 towns of each type the stalls of shops since 1950, offices, newer apartments, industry and schools are within ±15%* of the table's figure for their floor, homes or seats.
 - **TOWN-44**: Every lot can be used: all stalls whole and on an aisle, every aisle joined to the lot's way in and that to its street, and no stall, aisle or way in on a building, a tree, another lot or a road, at any angle.
-- **TOWN-45**: Lots are where they belong: a shop's between it and the main road, an apartment's within 60 m* of its building, trucks apart from cars with 40 m* clear before every dock, and downtown 15–25%* of the land, no lot there larger than half a block*.
+- **TOWN-45**: Lots are where they belong: a shop's between it and the main road, an apartment's within 60 m* of its building, trucks apart from cars with 40 m* clear before every dock, and downtown 15–25%* of the land, no lot there larger than half a block*. A school's nearest spaces are within 45 m* of its building, and no block of shops, old or new, is without a lot unless its shops fill it.
 
 ## Cost
 
@@ -417,6 +417,8 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.16 (2026-12-28, the user on the mock-ups with parking on every map: a school's lot out by the road, old shops alone on empty land, then one or two of them beside a lot far too large): large stores' lots grow sideways, offices park behind, schools at the building, a small lot for every old row of shops, on main-street blocks sized to their shops,
+  ways in for lots of 66 m and more (Parking); TOWN-45 widened.
 - v0.15 (2026-12-28, the user on the mock-ups: streets that ran into an exit's ramps): an exit's ramps belong to one road, on cleared land of their own (Interchanges); TOWN-31 widened.
 - v0.14 (2026-12-28, the user on the mock-ups): no street that only cuts off a sliver of land (step 6, TOWN-40); newer apartments always on a main road, also beside a freeway, older ones on their grid's streets as they are (step 6).
 - v0.13 (2026-12-28, the user on the mock-ups' streets near freeways, on a junction without a way from one road to the other, and on parking): dead ends only where they are worth having, opposite streets joined, straight property lines (step 6); streets alongside freeways only where they join others (Access); main roads that go straight on at a junction (Roads); a freeway that ends
