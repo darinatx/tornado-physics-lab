@@ -5,7 +5,7 @@ the user 2026-12-23; this plan replaces the draft of that day (what changed is b
 the targets and BLDG-15 the same day. Slices B1, B2 and B3 are built, and
 B2's target is met. Slice C is built: the same runs to the last bit, the sim's worker 15% faster. Slice D is built: every physics thread inside its 4 ms in all three
 scenes, the size target met, results inside the limits set beforehand (notes at the end). The profiling slice (F) is done: one must target is missed, 2× in fast-forward with the core in the mixed town
-(1.5–1.7×); the rest are met. Next: validation, in its own session. Slice E isn't needed.
+(1.5–1.7×), which the user accepted the same day; the other must targets are met. Next: validation, in its own session. Slice E isn't needed.
 
 ## Goal
 
@@ -84,7 +84,7 @@ how fast either one is. The user replaced it (2026-12-24) by the budgets above i
 | Picture, goal | **Open:** no mid-range laptop has been measured |
 | Movement, must | **Met** since B1: every flying piece moves in every drawn frame at 1× |
 | Physics, town: every thread within 4 ms | **Met:** sim 3.86–3.99 ms, heavy engine 3.80–3.97 (slice D's run and this one, the same code): inside, with nothing to spare |
-| – 2× on the M5 | **Missed:** 1.5–1.7× with the core in the mixed town. The houses-only town: 2.5–2.6×. Why, and what would close it: slice F's notes, BL-121 |
+| – 2× on the M5 | **Missed:** 1.5–1.7× with the core in the mixed town. The houses-only town: 2.5–2.6×. **Accepted by the user, 2026-12-27** (Spec 08 v1.28). Why, and what would close it: slice F's notes, BL-121 |
 | Physics, town, goal of 2 ms | **Not met,** as expected |
 | Physics, detail zone: slowest engine within 4 ms | **Met:** 3.69 ms |
 | Size | **Met** in slice D: a step 7% dearer in a town of 4 times the area, a frame 5% cheaper |
@@ -364,7 +364,7 @@ But much of it is built already, and its estimate of 2 to 4 times faster assumes
 - [x] Every shortcut's wake-up tests pass (slices C and D, 2026-12-24)
 - [ ] No new pass-through, and no criterion that passed at `phase-13-done` fails
 - [ ] Every backlog item above closed, or decided by the user
-- [x] Profiling slice done; before and after for every row of "Where it stands" (2026-12-27). One must target is missed, 2× in the mixed town: the user decides at the review (BL-121)
+- [x] Profiling slice done; before and after for every row of "Where it stands" (2026-12-27). One must target is missed, 2× in the mixed town: accepted by the user, 2026-12-27 (BL-121)
 - [ ] `npm run verify:fast` passes; README, specs, retro and simplifications written
 - [ ] Validation done; review with the user; fixes; sign-off; `phase-14-done`
 
@@ -773,7 +773,7 @@ With timers in every thread of the app (a copy of it; the published code has non
 - **It is a quarter to a third slower in the app than alone:** 5.0 ms a step against 3.8–4.0. This Mac has four fast cores, and at 4× the page, the heavy engine, the sim, the radar, the browser's drawing and the screen's together want 4.1 to 4.3.
 - **It goes by how much is drawn:** nothing drawn 2.42× (the engine then needs 3.35 ms), 60 frames a second 1.79–1.86×, the usual 120 frames 1.6–1.7×. Without the radar 1.68×: nothing.
 - **Slice E wouldn't help:** what it would move to other cores is the sim's worker's, which isn't what lags, and there is no fast core to move it to.
-- What would: 60 frames a second while the storm can't keep up (visible on a 120 Hz screen, so the user's decision: BL-121), a heavy engine 16% cheaper (nothing cheap found), or a heavy engine on two cores (BL-123).
+- What would: 60 frames a second while the storm can't keep up (visible on a 120 Hz screen, so it was the user's decision, and they kept the smooth picture: BL-121), a heavy engine 16% cheaper (nothing cheap found), or a heavy engine on two cores (BL-123).
 
 ### Hotspots
 

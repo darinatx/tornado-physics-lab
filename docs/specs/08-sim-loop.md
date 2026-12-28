@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.27) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
+Status: Approved (v1.28) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
 
 ## Purpose
 
@@ -233,6 +233,9 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 ## Simplifications / out of scope
 
 - Path is a simple straight line or arc. Steering by the parent storm is out of scope.
+- **Fast-forward runs as fast as the machine can, which may be less than asked (v1.28; accepted by the user, 2026-12-27, BL-121).** Asked for 4×, an Apple M5 holds 1.5–1.7× with a violent tornado's core in the mixed town and
+  2.5–2.6× over the houses-only one; Phase 14 aimed at 2×. The heavy-debris engine sets the pace, and the picture competes with it for the fast cores. The storm is the same, only slower to watch, and the app shows the speed it holds. Considered
+  and not taken: drawing at most 60 frames a second while the storm can't keep up (1.8–1.9×), which would show on a 120 Hz screen.
 
 ## Decisions
 
@@ -257,6 +260,7 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.28 (2026-12-27, Phase 14 slice F): the speed fast-forward holds, accepted by the user as a limitation (BL-121). No change to the code. Approved.
 - v1.27 (2026-12-24, Phase 14 slice D): a frame sends a ground-track tile at most every sixth time and only what can change in it, and each hidden settled piece once (SIM-11). Physics unchanged. Approved.
 - v1.26 (2026-12-24, Phase 14 slice D): a building's log entry ends its wait, and new settings end every wait (Spec 03 v2.18). Approved.
 - v1.25 (2026-12-24, Phase 14 slice C): the same run to the last bit for less work. A frame carries only what changed; the change log and the storm's
