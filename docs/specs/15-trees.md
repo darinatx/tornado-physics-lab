@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.23) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.24) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -383,6 +383,8 @@ In `src/config/trees.ts`, each with unit and source.
   One that rests on its crown alone goes back to the heavy world, and falls on, when the part of the house or the car under it goes (DEB-49).
 - **TREE-22** *(v1.22)*: What keeps the ground from throwing a hinged tree back up holds it against nothing else: the wind swings one up, and a loose piece that hits it from below
   throws it, as high (within 1°) and as soon (within 0.1 s) as without it.
+- **TREE-23** *(v1.24)*: A snapped top without a body is drawn coming down about the break along the fall direction, never going up, until its tip is on
+  the ground (within 1 cm), or it hangs down a stub longer than itself. Then it isn't placed again.
 - **TREE-13**: The lab has trees on its lots by the lot rule, seeded like the town's (the same
   seed and layout give the same trees); a setup can turn them off.
 - **TREE-14**: Drawing per tier: each part mesh draws only the trees that have that part (a
@@ -470,6 +472,8 @@ In `src/config/trees.ts`, each with unit and source.
     is toppled by the view as a rigid rod about its root plate's lee edge under gravity,
     θ'' = (3g/2L)·sin θ, from its failure time, in the sim's fall direction. A tree or top that
     is a rigid body is drawn at the body's pose.
+    *(v1.24)* So is a snapped top that got no body (a full heavy world, or none), about the break: past level, until its tip is
+    on the ground, or until it hangs down the stub where the stub is the longer of the two.
 11. **Debris with the tree's wood** (v1.2): twigs, branches, top and fallen tree carry the
     tree's mass (TREE-07, DEB-16), one representative piece each for twigs and branches (the
     pool is shared with the houses' debris; v1.0's 3–5 branch pieces per tree would fill it from
@@ -630,6 +634,9 @@ In `src/config/trees.ts`, each with unit and source.
 
 ## Changelog
 
+- v1.24 (2026-12-27, BL-126): a snapped top that got no body is drawn down to the ground (TREE-23). The table of its fall ended at 90°, so it stayed level in the
+  air at the height of the break and was placed again at every draw. Rare: in an EF4 pass over the town all 356 tops are heavy enough for a body, so it takes a
+  heavy world that is full or off. **Cost:** none added; such a top is now left alone once it is down. Approved.
 - v1.23 (2026-12-27, Phase 14 slice F): a flying leaf's wind is looked up every 0.05 s, not at every draw (TREE-17, note in decision 27). **Cost:** 6,000 flying leaves 0.81 ms a draw before, 0.32 now. Approved.
 - v1.22 (2026-12-24, Phase 14 slice D): hinged trees in the heavy world: 6 solver rounds more, not 16, and a stop against being thrown (TREE-22, decision 35). **Cost:** 0.2 ms a physics
   step less in the EF4 pass over the mixed town; the stop reads 25 bodies' turn once more a step. Approved.

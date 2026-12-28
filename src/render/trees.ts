@@ -34,20 +34,21 @@ const G = 9.81;
 
 /**
  * A rigid rod toppling about its foot from near upright: θ'' = (3g / 2L) sin θ. Tabulated in the
- * dimensionless time τ = t·√(3g/2L) from θ₀ = 0.05 rad (the lean at failure, about), to π/2.
+ * dimensionless time τ = t·√(3g/2L) from θ₀ = 0.05 rad (the lean at failure, about), to π: a top
+ * turns about the break, above the ground, and goes on past level (Spec 15 v1.24).
  */
 const TOPPLE: number[] = (() => {
   const out: number[] = [];
   let th = 0.05;
   let w = 0;
   const dtau = 0.01;
-  while (th < Math.PI / 2) {
+  while (th < Math.PI) {
     out.push(th);
     // Semi-implicit Euler, fine at this step for the view.
     w += Math.sin(th) * dtau;
     th += w * dtau;
   }
-  out.push(Math.PI / 2);
+  out.push(Math.PI);
   return out;
 })();
 
@@ -56,7 +57,7 @@ export function toppleAngle(t: number, L: number, rest: number): number {
   if (t <= 0) return 0.05;
   const tau = t * Math.sqrt((3 * G) / (2 * Math.max(L, 0.5)));
   const k = tau / 0.01;
-  const th = k >= TOPPLE.length - 1 ? Math.PI / 2 : TOPPLE[Math.floor(k)]! + (TOPPLE[Math.floor(k) + 1]! - TOPPLE[Math.floor(k)]!) * (k - Math.floor(k));
+  const th = k >= TOPPLE.length - 1 ? Math.PI : TOPPLE[Math.floor(k)]! + (TOPPLE[Math.floor(k) + 1]! - TOPPLE[Math.floor(k)]!) * (k - Math.floor(k));
   return Math.min(th, rest);
 }
 
@@ -462,7 +463,7 @@ export function createTreeLayer(): TreeLayer {
       if (th < (82 * Math.PI) / 180 - 1e-6) falling.add(i);
       else falling.delete(i);
     } else {
-      // The stub stays; the top falls about the break until it lies on the ground.
+      // The stub stays; the top falls about the break until its tip is on the ground, or it hangs down the stub if it is shorter than that.
       const z = s.snapZ;
       const L = H - z;
       pivot.set(t.x, 0, t.z);

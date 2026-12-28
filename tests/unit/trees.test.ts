@@ -1309,6 +1309,47 @@ describe("Spec 15 v1.6 — drawing per tier", () => {
     layer.sync(stand, 10, true);
     expect([M.top.count, M.plate.count, M.trunk.count]).toEqual([1, 1, n]);
   });
+
+  test("TREE-23: a snapped top without a body is drawn coming down about the break till its tip is on the ground, or till it hangs down the stub where it is shorter than that, and is then left alone", async () => {
+    const { createTreeLayer, toppleAngle } = await import("../../src/render/trees");
+    const { trees } = town();
+    for (const [i, share] of [[0, 0.1], [1, 0.3], [2, 0.45], [3, 0.7]] as const) {
+      const t = trees[i]!;
+      const stand = new TreeStand([t]);
+      const layer = createTreeLayer();
+      const z = share * t.height;
+      const L = t.height - z;
+      Object.assign(stand.states[0]!, { mode: "snapped", dod: 4, snapZ: z, failTime: 0, fallDir: 0.7 });
+      layer.sync(stand, 0, false);
+      const top = layer.meshes!.top;
+      /** Where the top's tip is drawn (the mesh is the lower 0.8 of it, one unit long). */
+      const tip = () => {
+        const e = top.instanceMatrix.array as Float32Array;
+        return { x: e[12]! + 1.25 * e[4]!, y: e[13]! + 1.25 * e[5]!, z: e[14]! + 1.25 * e[6]! };
+      };
+      let was = Infinity;
+      for (let time = 0; time <= 12; time += 0.1) {
+        layer.sync(stand, time, false);
+        const y = tip().y;
+        expect(y, `broken at ${share} of its height, ${time.toFixed(1)} s`).toBeLessThanOrEqual(was + 1e-4); // it only goes down
+        expect(y).toBeGreaterThan(-0.01);
+        was = y;
+      }
+      expect(was, `broken at ${share} of its height`).toBeCloseTo(Math.max(0, z - L), 2);
+      // Down along the wind, but for one that hangs straight down.
+      if (z < L) expect(Math.atan2(tip().z - t.z, tip().x - t.x)).toBeCloseTo(0.7, 3);
+      const drawn = top.instanceMatrix.version;
+      layer.sync(stand, 13, false);
+      layer.sync(stand, 14, false);
+      expect(top.instanceMatrix.version).toBe(drawn);
+    }
+    // The rod's own swing: past level it is still speeding up, and it passes no angle it may not.
+    const L = 10;
+    const level = Array.from({ length: 2000 }, (_, k) => k * 0.005).find((t) => toppleAngle(t, L, Math.PI) >= Math.PI / 2)!;
+    expect(toppleAngle(level + 0.1, L, Math.PI) - toppleAngle(level, L, Math.PI)).toBeGreaterThan(toppleAngle(level, L, Math.PI) - toppleAngle(level - 0.1, L, Math.PI));
+    expect(toppleAngle(1e3, L, 2)).toBe(2);
+    expect(toppleAngle(1e3, L, Math.PI)).toBe(Math.PI);
+  });
 });
 
 /** Standard normal CDF (Abramowitz & Stegun 7.1.26 erf, |error| < 1.5e-7). */
