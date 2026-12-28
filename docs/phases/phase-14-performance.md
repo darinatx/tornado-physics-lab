@@ -5,7 +5,7 @@ the user 2026-12-23; this plan replaces the draft of that day (what changed is b
 the targets and BLDG-15 the same day. Slices B1, B2 and B3 are built, and
 B2's target is met. Slice C is built: the same runs to the last bit, the sim's worker 15% faster. Slice D is built: every physics thread inside its 4 ms in all three
 scenes, the size target met, results inside the limits set beforehand (notes at the end). The profiling slice (F) is done: one must target is missed, 2× in fast-forward with the core in the mixed town
-(1.5–1.7×), which the user accepted the same day; the other must targets are met. Validation is done (2026-12-27), the user decided every open item the same day, and the two fixes chosen are in (notes at the end). Claude's walk of the demo turned up three more items for the user to decide (BL-136 to BL-138); those, the user's demo and the sign-off are left. Slice E isn't needed.
+(1.5–1.7×), which the user accepted the same day; the other must targets are met. Validation is done (2026-12-27), the user decided every open item the same day, and the two fixes chosen are in (notes at the end). Claude's walk of the demo turned up three more items: the user had the first fixed (sheets hanging on walls, BL-136). The other two (BL-137, BL-138), one the fix's checks turned up (a tree pushes rubble into the ground, BL-139), the user's demo and the sign-off are left. Slice E isn't needed.
 
 ## Goal
 
@@ -267,7 +267,7 @@ which the old full scan runs beside it and must agree.
 | *(D, built: DEB-55)* A heavy piece below 40 m/s isn't swept to its first contact | its path having crossed a wall, roof or floor (checked after every step, and it is set back); a parked car in its way (swept at any speed) |
 | *(D, built: TREE-22)* A hinged tree gets 6 solver rounds more, not 16, and a stop keeps the ground from throwing it back up | the stop holds it only against what it landed on: wind that lifts it, a blow from a loose piece and its hinge breaking move it as before |
 | *(D, built: STR-41)* A loose chunk's boxes are put together in the detail zone | a part of it breaking off (both sides get boxes of their own); a hit on one part (the members struck are found from the area where the two touch); one shard leaving a whole window |
-| *(D, built: STR-42)* A light piece that can't move is at rest after 6 steps, and is tried less and less often | the wall it leans on going or changing (4 looks a second whatever the wind does); the wind letting it go, once a second at least; a blow or a new body beside it; nothing within reach: then it doesn't rest, it goes on without turning |
+| *(D, built: STR-42)* A light piece that can't move is at rest after 6 steps, and is tried less and less often | the wall it leans on going or changing (4 looks a second whatever the wind does); the wind no longer strong enough to hold it up a wall (the same looks; STR-44, 2026-12-28); the wind letting it go, once a second at least; a blow or a new body beside it; nothing within reach: then it doesn't rest, it goes on without turning |
 | *(D, built: STR-43)* A detailed house's loads aren't worked out again until something in it could fail | wind or pressure changed by a sixth of the gap to its next failure, wind turned, a quarter of a second gone; a hit, a hole, a failure, a part coming loose: at once; parts that feel the wind where they stand: it doesn't wait at all |
 | *(D, built: SIM-11)* A changed ground tile goes to the page at most every sixth frame, and a hidden settled piece once | a new tile (at once); a tile that has stopped changing, or a paused sim: all of them are there after six more frames; a piece hidden, let go and settled again (it gets a new number); a restart |
 | *(D, built: DEB-56)* A loose piece slower than 7.5 m/s is stepped every other step, near the core too | the wind taking hold of it (every step again as soon as it is faster); a wall in its way, a house sliding at it (its path is checked over the whole double step); one pinned to a wall still makes one hit |
@@ -378,7 +378,7 @@ now worked out less often. You approved both looks on 2026-12-24.
 
 **5. Detailed houses,** where the physics changed most. **📍 Pick detail spot** on a street the tornado will cross, spawn it, **🎥 View detail spot**. Roofs come off in larger pieces that are now a few boxes each.
 - Look for: pieces that lie on what they hit; nothing through a floor or a slab. (Very rarely a light piece still goes through a wall: BL-132.)
-- **Known fault:** light sheets stay up against the side of a wall after the wind has gone (BL-136, the user to decide).
+- Sheets the wind presses against a wall slide down as it drops (BL-136, fixed 2026-12-28).
 
 **6. Trees and heavy pieces coming to rest.** In a street just after the core: fallen trees lie still and don't bounce or shiver; pieces against a wall stay there until the wind lets go.
 
@@ -399,7 +399,7 @@ now worked out less often. You approved both looks on 2026-12-24.
 - [x] Every backlog item above closed, or decided by the user (2026-12-27)
 - [x] Profiling slice done; before and after for every row of "Where it stands" (2026-12-27). One must target is missed, 2× in the mixed town: accepted by the user, 2026-12-27 (BL-121)
 - [ ] `npm run verify:fast` passes; README, specs, retro and simplifications written (the documents: 2026-12-27; `verify:fast` runs once more after the review's fixes)
-- [ ] Validation done, every item decided and the fixes in (2026-12-27); the demo walk's three findings decided (BL-136 to BL-138); demo with the user; sign-off; `phase-14-done`
+- [ ] Validation done, every item decided and the fixes in (2026-12-27); the demo walk's findings decided (BL-136 fixed; BL-137 and BL-138 open, and BL-139, which the fix's checks turned up); demo with the user; sign-off; `phase-14-done`
 
 ## Retro and simplifications
 
@@ -407,7 +407,7 @@ now worked out less often. You approved both looks on 2026-12-24.
 
 What this phase leaves out or approximates to be fast. Each spec's Simplifications has the detail.
 - **Buildings wait for their wind** (Spec 03, Spec 22): one that nothing could break isn't looked at for up to 0.5 s. In the storm where every step was checked, all 72,663 failures came at the same steps; the peak wind shown may be off by up to 0.25 mph.
-- **Loose chunks of a detailed house are a few boxes** (Spec 09), up to 2.5 cm off their members' shape, and light pieces pressed to a wall rest there. Detailed houses lose about 5% fewer connections, where chance alone gives about 4%.
+- **Loose chunks of a detailed house are a few boxes** (Spec 09), up to 2.5 cm off their members' shape, and light pieces pressed to a wall rest there as long as the wind holds them. Detailed houses lose about 5% fewer connections, where chance alone gives about 4%.
 - **Slow loose pieces move 30 times a second, not 60,** near the core too (Spec 04). Heavy pieces below 40 m/s have no full sweep along their path: the library's look-ahead and a check of the path keep them out of walls.
 - **Falling trees get 6 extra solver rounds instead of 16,** and a stop that keeps the ground from throwing them back up (Spec 15).
 - **What moves is drawn one state of the sim late,** at most 0.2 s, and straight between two states (Spec 06).
@@ -939,9 +939,17 @@ Claude, in the app's browser pane on the M5, at `2d99543`: the default EF4 over 
 
 **The hanging sheets, measured** (30 s of an EF4 over a spot, then 6 s without wind; one seed): light pieces over 0.3 m up that only something at their side holds.
 
-| Spot | `phase-13-done` | Now |
-|---|---|---|
-| Beside the mobile home park | 164 of 588 | 331 of 743 |
-| Beside the shops | 1 of 18 | 122 of 201 |
+| Spot | `phase-13-done` | At the walk (`2d99543`) | Fixed |
+|---|---|---|---|
+| Beside the mobile home park | 164 of 588 | 331 of 743 | 0 of 734 |
+| Beside the shops | 1 of 18 | 122 of 201 | 0 of 11 |
 
 So the fault is older than this phase, and slice D's rule that a stuck piece rests at once (STR-42) made it much more common. Validation's check took a wall at a piece's side for something that holds it.
+
+**The fix** (BL-136, the user's choice, 2026-12-27; built 2026-12-28; Spec 09 v0.31, STR-44). A wall at a piece's side holds it up only while the wind's push times friction carries its weight; otherwise it slides down. It took three changes: the look
+at a resting piece weighs the wind's push; a piece that slides goes the rest of its step along the wall (before, touching one lost it the whole step, its fall too); and a house isn't frozen while the wind alone holds one of its pieces up.
+- Ten more storms over the mixed town (three spots, seeds 2 to 5): 0 to 5 pieces left at a wall's side each; five over the houses-only town: 3 to 9. Nearly all of them are caught in something.
+- Through walls and roofs: 1 of the 12 mixed storms has any, and 1 of the 5 houses-only ones (before: 3 of 12, and 2 of 5). None of the pieces was sliding (BL-132, parked).
+- **One validation test fails with it** (IMP-17, IMP-31, SIM-18: `homes`, houses-only town, seed 1): a falling tree pushes a pile of rubble into the ground. That fault is older, and the same at the commit before in a direct test; this storm now runs into it. It is
+  the user's to decide (BL-139).
+- Cost: the detail engines 7.6% slower in the core's passage (`bench:detail`; limit 10%), because more pieces move; no difference in the two minutes after it.
