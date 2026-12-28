@@ -124,8 +124,21 @@ const median = (xs: readonly number[]) => {
 /** The smallest value that at least 95% of them don't exceed. */
 const p95 = (xs: readonly number[]) => sorted(xs)[Math.ceil(0.95 * xs.length) - 1]!;
 
+/** Did the browser hold the page back, as it does behind another window, though it calls it visible? Then frames are far apart for a while and this thread has
+ *  nothing to do in between. One long frame is a stutter, and a slow machine's thread is busy: both count. */
+function heldBack(frames: FrameRun["frames"]): boolean {
+  let [idle, before] = [0, 0];
+  for (const f of frames) {
+    // (A gap is filled by the frame before it and by the messages since, which are in this one's time.)
+    idle = f.interval >= FRAME_TEST.heldGapMs && before + f.main < f.interval / 2 ? idle + f.interval : 0;
+    if (idle >= 1000 * FRAME_TEST.heldS) return true;
+    before = f.main;
+  }
+  return false;
+}
+
 export function frameStats(r: FrameRun): FrameStats | null {
-  if (r.hidden || !r.frames.length) return null;
+  if (r.hidden || !r.frames.length || heldBack(r.frames)) return null;
   const gaps = r.frames.map((f) => f.interval);
   const main = r.frames.map((f) => f.main);
   return {
@@ -156,12 +169,19 @@ export interface PassCost {
 }
 
 export function passCost(r: FrameRun): PassCost | null {
-  if (r.hidden) return null;
+  if (r.hidden || heldBack(r.frames)) return null;
   const kept = r.frames.filter((f) => (f.t / 1000) % FRAME_TEST.blockS >= FRAME_TEST.blockSkipS);
   const [on, off] = [false, true].map((w) => kept.filter((f) => offAt(f.t) === w).map((f) => f.main)) as [number[], number[]];
   if (!on.length || !off.length) return null;
   const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
   return { on: mean(on), off: mean(off), cost: mean(on) - mean(off), costP95: p95(on) - p95(off) };
+}
+
+/** How much of this thread's time a profile found: ms a frame in the page's code by its samples, and by the test's own timers. */
+export function traceShare(r: FrameRun): { found: number; timed: number } | null {
+  if (!r.trace?.samples.length || !r.frames.length) return null;
+  const inside = r.trace.samples.filter((s) => s.stackId !== undefined).length / r.trace.samples.length;
+  return { found: (inside * 1000 * r.realS) / r.frames.length, timed: r.frames.reduce((a, f) => a + f.main, 0) / r.frames.length };
 }
 
 /** What a page sends back. */

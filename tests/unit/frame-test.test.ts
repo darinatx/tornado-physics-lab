@@ -7,7 +7,7 @@ import plainConfig from "../../vite.config";
 import { BENCH_MEASURE_S, BENCH_SCENES, BENCH_WARMUP_S, sceneStart } from "../../src/bench/scenes";
 import { FRAME_TEST } from "../../src/config/frameTest";
 import { defaultParams } from "../../src/sim/types";
-import { FRAME_PASSES, frameSchedule, frameStats, passCost, TEST_RUN } from "../../src/ui/frameTest";
+import { FRAME_PASSES, frameSchedule, frameStats, passCost, TEST_RUN, traceShare } from "../../src/ui/frameTest";
 import type { FrameRun } from "../../src/ui/frameTest";
 import { sharedTown } from "../towns";
 
@@ -72,6 +72,34 @@ describe("Spec 18 — frame test", () => {
     expect(frameStats(run([18, 18.1]))!.onTime).toBeCloseTo(0.5, 9);
     expect(frameStats({ ...r, hidden: true })).toBeNull();
     expect(frameStats(run([]))).toBeNull();
+  });
+
+  test("BENCH-11: a run held back behind another window gives nothing, though the page calls itself visible; stutters and a busy thread count", () => {
+    const smooth = Array<number>(600).fill(8.3);
+    const at = (gaps: number[]) => run([...smooth, ...gaps, ...smooth]);
+    // As seen: 3.5 frames a second, or nothing for minutes.
+    expect(frameStats(at(Array<number>(4).fill(286)))).toBeNull();
+    expect(frameStats(at([180_000]))).toBeNull();
+    expect(frameStats(run(Array<number>(60).fill(1000)))).toBeNull();
+    expect(passCost({ ...at([180_000]), pass: "volume" })).toBeNull();
+    // Stutters: one long frame, some apart, or a second of merely slow ones.
+    for (const gaps of [[600], [400, 8, 400, 8, 400, 8], Array<number>(20).fill(100)]) expect(frameStats(at(gaps))!.worst).toBe(Math.max(...gaps));
+    // A slow machine: the thread was busy all along, in the frame before the gap or with a message in it.
+    for (const late of [0, 1]) {
+      const r = at(Array<number>(10).fill(300));
+      const frames = r.frames.map((f, i) => ((late ? f : (r.frames[i + 1] ?? f)).interval === 300 ? { ...f, main: 280 } : f));
+      expect(frameStats({ ...r, frames })!.worst).toBe(300);
+    }
+  });
+
+  test("BENCH-11: a profile says how much of the thread's time it found", () => {
+    // 100 frames of 10 ms, 5 ms of them worked; 100 samples, 20 of them in the page's code: 2 ms a frame.
+    const samples = Array.from({ length: 100 }, (_, i) => ({ timestamp: i * 10, ...(i % 5 ? {} : { stackId: 0 }) }));
+    const r = run(Array<number>(100).fill(10), { realS: 1, trace: { frames: [{ name: "draw" }], stacks: [{ frameId: 0 }], samples } });
+    const s = traceShare(r)!;
+    expect(s.found).toBeCloseTo(2, 9);
+    expect(s.timed).toBeCloseTo(5, 9);
+    expect(traceShare(run([10]))).toBeNull();
   });
 
   test("BENCH-11: a pass's cost is the difference between blocks with it and without, without the frames right after a switch", () => {

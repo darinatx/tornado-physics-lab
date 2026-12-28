@@ -803,9 +803,11 @@ the first 12 s of all three scenes the same to the last bit; the detail zone's w
 - *The recorder's wind samples:* 4.5% of the sim's worker, within REP-15's 5% and already thinned out.
 - *A circle round sliding buildings before their boxes are tested* when a piece is drawn: no gain that could be measured.
 
-Larger ones are in the backlog with their estimates: BL-122 (our own build of the library), BL-123 (the heavy engine on two cores), BL-124 (placing flying pieces on the graphics card).
+Larger ones are in the backlog with their estimates, all deferred by the user (2026-12-27): BL-122 (our own build of the library), BL-123 (the heavy engine on two cores), BL-124 (placing flying pieces on the graphics card, if a mid-range laptop falls short).
 
 ### Two traps in measuring
 
-- **A covered page calls itself visible.** The browser drew 3 to 4 frames a second, or held the page back for minutes, and the frame test's guard didn't notice (BL-125). Look at the storm's time and the frames a second before believing a run.
-- **The browser's sampled profile misses most of the page's time:** 3.0 of 7.8 ms a frame, where timers and the system's own sampler found about 90%. The figures above are from timers.
+- **A covered page calls itself visible.** The browser drew 3 to 4 frames a second, or held the page back for minutes, and the frame test's guard didn't notice. *Fixed 2026-12-27 (BL-125, Spec 18 v1.17):*
+  such a run doesn't count any more. The rule is built on what was seen; no covered run was recorded to try it on.
+- **The browser's sampled profile misses most of the page's time:** 3.0 of 7.8 ms a frame, where timers and the system's own sampler found about 90%. The figures above are from timers. *Since
+  BL-125 the report says how much it found:* 37 to 48% in this phase's fifteen profiles.

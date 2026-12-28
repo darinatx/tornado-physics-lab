@@ -14,7 +14,7 @@ import { createServer } from "node:http";
 import { cpus, loadavg, tmpdir } from "node:os";
 import { extname, join, normalize, sep } from "node:path";
 import { FRAME_TEST } from "../src/config/frameTest";
-import { frameStats, passCost } from "../src/ui/frameTest";
+import { frameStats, passCost, traceShare } from "../src/ui/frameTest";
 import type { FrameReport, FrameRun, FrameStats } from "../src/ui/frameTest";
 import { baseCheckout } from "./bench-lib";
 
@@ -87,13 +87,14 @@ const name = (r: FrameRun) => `${r.view}${r.size === "window" ? ", window" : ""}
 const label = (v: string) => (v === "a" ? `base ${base!.sha}` : "working tree");
 
 function row(what: string, s: FrameStats | null): string {
-  if (!s) return `  ${what.padEnd(32)} the page was hidden: doesn't count`;
+  if (!s) return `  ${what.padEnd(32)} the page was hidden or covered: doesn't count`;
   return `  ${what.padEnd(32)} ${[f1(s.median), f1(s.p95), f1(s.worst), `${Math.round(100 * s.onTime)}%`, f1(s.main), f1(s.mainP95), `${s.held.toFixed(2)}×`, s.updates.toFixed(0), s.calls.toFixed(0), `${(s.triangles / 1e6).toFixed(2)}M`].map((v) => v.padStart(9)).join("")}`;
 }
 
 /** The functions the samples of a run were in, ms per frame: by themselves, and with all they call. */
 function profileRows(r: FrameRun): string[] {
   const { frames, stacks, samples } = r.trace!;
+  const share = traceShare(r)!;
   const [self, total] = [new Map<string, number>(), new Map<string, number>()];
   const title = (id: number) => `${frames[id]!.name || "(anonymous)"}${frames[id]!.line ? `:${frames[id]!.line}` : " (browser)"}`;
   const msPer = (1000 * r.realS) / samples.length / r.frames.length;
@@ -113,6 +114,7 @@ function profileRows(r: FrameRun): string[] {
   const [bySelf, byTotal] = [top(self, 28), top(total, 28)];
   return [
     `${name(r)}: ${samples.length} samples, ${Math.round((100 * inside) / samples.length)}% in the page's code; ms per frame`,
+    `  The samples found ${share.found.toFixed(1)} of the ${share.timed.toFixed(1)} ms a frame that this thread worked by the test's own timers${share.found < 0.8 * share.timed ? ": take what follows as a hint only" : ""}.`,
     `  ${"by itself".padEnd(56)}with what it calls`,
     ...bySelf.map(([t, v], i) => `  ${v.toFixed(2).padStart(5)} ${t.slice(0, 46).padEnd(50)}${byTotal[i] ? `${byTotal[i][1].toFixed(2).padStart(5)} ${byTotal[i][0].slice(0, 60)}` : ""}`),
   ];
@@ -129,7 +131,7 @@ function finish(): void {
     for (const { version, report } of got)
       for (const r of report.runs) {
         const c = passCost(r);
-        console.log(`  ${`${r.pass} (${r.view})${base ? `, ${label(version)}` : ""}`.padEnd(32)}${c ? [c.on, c.off, c.cost, c.costP95].map((v) => v.toFixed(2).padStart(9)).join("") : "  the page was hidden: doesn't count"}`);
+        console.log(`  ${`${r.pass} (${r.view})${base ? `, ${label(version)}` : ""}`.padEnd(32)}${c ? [c.on, c.off, c.cost, c.costP95].map((v) => v.toFixed(2).padStart(9)).join("") : "  the page was hidden or covered: doesn't count"}`);
       }
   } else {
     console.log(`\n  ${"ms".padEnd(32)} ${["median", "p95", "worst", "on time", "main", "main p95", "speed", "states/s", "calls", "tri."].map((v) => v.padStart(9)).join("")}`);

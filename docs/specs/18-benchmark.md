@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.16) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.16: Phase 14. Scenes fixed by the user: an EF4 pass
+Status: Approved (v1.17) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.17: Phase 14. Scenes fixed by the user: an EF4 pass
 over the houses-only town, the 12-house detail-zone core passage and, since v1.13, the same EF4 pass over the mixed town
 (the user's OK, 2026-12-23); adding one needs the user's OK.
 
@@ -184,8 +184,10 @@ and the command ends. With a `ref`, both versions are built and run in turns (A 
   how many new states of the sim reached the screen per second. The tornado and its dust are smoothed between two of them (Spec 06, REND-26); debris, trees, vehicles and
   buildings aren't, so that is how often they really move, however many frames are drawn.
 - **A run counts only if the page was in view all along.** Browsers slow hidden pages down. A run that was hidden, even for a moment, is thrown away and says so.
-  *(v1.16)* A page behind another window may still call itself visible: check that the storm's time moves and that far more than 20 frames a second are drawn before believing a run (BL-125).
-- *(v1.16)* **What `--profile` finds is a hint, not a measure.** The browser's sampler found 3.0 of the 7.8 ms a frame that timers found in the page's code (Phase 14 slice F).
+  *(v1.17)* A page behind another window may still call itself visible while the browser holds its frames back, so a run is thrown away too when that shows: frames 0.2 s or more apart with the page's own thread idle for over half of each gap,
+  for 1 s or more on end. One long frame is a stutter and counts, and so do long frames in which the thread was working (a slow machine). It can't tell a covered page from a graphics card that draws fewer than 5 frames a second.
+- **`--profile` says how much it missed** *(v1.17)*: beside the browser's samples it prints the time a frame that the test's own timers found on that thread. The sampler can miss most of it (it found 37 to 48% in
+  Phase 14's fifteen profiles), and then its list is a hint, not a measure.
 - **Fast-forward:** one more run of the Start view at 4×, for the speed held.
 - **What a pass costs** (`--passes`): the pass is switched off in alternating blocks of 2 s while the storm runs, and the frames of the two kinds of block are
   compared. Each frame then waits until the graphics card has drawn it, so that a pass shows its cost in frames that are on time anyway; the figures are
@@ -368,7 +370,8 @@ function judge(base: Figures[], twin: Figures[], now: Figures[]): { rows: Compar
 - **BENCH-10** *(v1.13)*: `mixed-ef4` runs `ef4-town`'s storm over the mixed town, with typed buildings, vehicles and poles in it. The other two scenes
   keep their fingerprints, `detail-core` with four engines as with one.
 - **BENCH-11** *(v1.13)*: The frame test's storm is `mixed-ef4`'s, and its cameras, picture size and window are fixed. From a list of frames it gives the median, 95th
-  percentile, worst and share on time; a run in which the page was hidden gives nothing. Two runs of one version differ by at most 10% in
+  percentile, worst and share on time; a run in which the page was hidden, or its frames held back as behind another window *(v1.17)*, gives nothing, and one with stutters or a busy thread
+  gives its figures. A profile gives the share of the thread's time it found *(v1.17)*. Two runs of one version differ by at most 10% in
   the median and the 95th percentile (checked on the reference machine when it is built; a wider spread is recorded, and no smaller gain claimed). *Checked 2026-12-24, 80 minutes apart:* within 1%
   in all five runs, and the main thread's 95th percentile within 4%. The worst frame differs by up to 20%.
 - **BENCH-12** *(v1.13)*: *handover*, *app* and *slowest* are at least 0 and outside the total; *handover* is at most heavy + detail; *slowest* is at most
@@ -464,6 +467,8 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.17 (2026-12-27, Phase 14, BL-125): the frame test throws away a run whose frames the browser held back, though it called the page visible, and `--profile` prints how much of the thread's time it found (BENCH-11). **Cost:** none, it is worked
+  out after a run from what was recorded. Approved.
 - v1.16 (2026-12-27, Phase 14 slice F): a new baseline at the end of a phase's profiling slice, the first with the mixed town, because everything got faster in Phase 14; two traps of the frame test. No change to scenes, budgets or
   tools. Approved.
 - v1.15 (2026-12-24, Phase 14 slice D): `npm run bench:detail`, recorded input for the detail zone (BENCH-15); 95% and worst step in both tools; the count of what the heavy engine's bodies do; `npm run compare`

@@ -6,6 +6,10 @@ export const FRAME_TEST = {
   size: { w: 1920, h: 1080 },
   /** A frame at most this long (ms) is on time: one 60 Hz frame (16.7) and the timer's jitter. */
   onTimeMs: 18,
+  /** Frames this far apart (ms) or more, for this long (s) on end, with the thread idle: the browser holds the page back. Seen behind another window: 3.5 frames
+   *  a second (286 ms), and none for minutes (Phase 14 slice F). */
+  heldGapMs: 200,
+  heldS: 1,
   /** Up to the last `settleS` before the window the storm runs at this speed (×), to save time: the same run, sooner. */
   warmSpeed: 4,
   /** Sim time (s) at the run's own speed, with the camera in place, before the window opens. */
