@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.9) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
+Status: Draft (v0.10) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
 the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -33,7 +33,7 @@ report follow from what is generated, as they do now.
 | Homes per km² of it | 2–8 | 420–560 *(estimate)* | 260–330 | 370–400 | about 510 |
 | Homes in all, about | – | 900–1,800 | 23,000–40,000 | 220,000–435,000 | 2.3 million |
 | Centers | none | one | one | one, and the towns it has grown over | two, and many such towns |
-| Tallest | grain bins | 2–3 stories | one or two towers | a downtown of towers | two of them |
+| Tallest | grain bins | 2–3 stories | 12–18 stories, 4–7 buildings of 7 or more | 28–52 stories, 18–42 high-rises | 56–72 and 34–44 stories, about 120 and 50 high-rises |
 | Highway | two-lane | two-lane, its main street | divided highway past the edge | freeways through it and round it | a network of them |
 
 The figures for cities are those of their whole *urban area* (Census Bureau), suburbs included and farmland left out; they are under "Published data". For small towns there are only figures for the city limits, 140–180 homes per km², and
@@ -84,7 +84,8 @@ Each step uses only land that the ones before it left free: nothing is laid over
    - *Loops* go round a metro with sides that step in and out and wide, cut corners. Most are whole. One that isn't runs from an interchange with a freeway to another; none stops in between. In a major metro a through freeway may be one side of a city's loop.
    - *State and US highways* follow the mile roads and turn at their crossings, or step over to the next one on a curve in open country. A small town's is its main street and lines up with the town's grid, whatever its angle outside.
    - *A medium city's bypass* leaves the main highway before the city, goes round one side in a few bends and comes back to it.
-   - No highway crosses itself, and every one goes on across the country or ends at another road.
+   - *No highway stops at a street* (the user, 2026-12-28: one ended in the middle of a large metro). Every one goes on across the country or ends at another highway; at a freeway only where an exit has room, at least 1.4 km from the next junction or exit. One that comes in to a center goes on
+     through it to the nearest such place. Where there is none, that highway is left out. None crosses itself.
 3. **Center and outline.** The town grows from its center in cells of about 400 m (a sixteenth of a section, 40 acres, the unit land is sold and built up in).
    The next cell is the one with the best score: near the center *along the roads*, beside the highway or an arterial, next to what is built, plus a
    random part. Growth stops when the town has its number of homes, drawn within the type's range. This gives what real towns have: a small town strung along its road, subdivisions
@@ -95,7 +96,11 @@ Each step uses only land that the ones before it left free: nothing is laid over
    hospital, the schools, the mall and the apartment courts reuse the mixed town's layouts (Spec 05 v1.5 to v1.7), turned to their street.
    - *Land is set aside before any street is laid.* Shops get strips along the main roads they face, 46 m deep in parts from before 1950 (half a block) and in small towns, 118 m elsewhere *(estimates)*; at a crossing, along both roads. Shops stand on a main road or nowhere.
    - *On a strip:* in old parts a row of shops close to the road; elsewhere large stores at the back, small ones by the road and the car park between. No house stands there, and the only local streets are the neighborhood's ways out to the main road, with the shops placed between them.
-   - *Downtown,* by its own blocks, whatever their size: along the main street, shops wall to wall that face it, looser behind an alley; in blocks farther back a few buildings on lots of their own; in the middle of a bigger city two to four large buildings a block *(shares are estimates)*.
+   - *Downtown is land of its own kind* (the user, 2026-12-28), in medium cities and metros only, and means high-rises: nowhere else does a building have 12 stories or more. It is one connected piece round the center, half a square kilometer or less in a medium city, about 1 km² in a large metro, 3 and 2 km² in a major
+     one's two; every 400 m piece of it has a high-rise (in a medium city, a building of 7 stories or more). The tallest stand near the middle, at most one to a block, with buildings of 2–11 stories between them.
+   - *How many and how tall* follows real skylines ("Published data"): the *i*-th tallest of *N* has *low* + (*top* − *low*) · *i*^−*p* · (1 − *i*/(*N* + 1)) stories, with *low* 12 and *p* 0.47 in a large metro and 0.2 in a major one, 7 and 0.5 in a medium city *(fitted by eye)*. Town, number and skyline go together: the plan fixes them, so the map can show them.
+   - *Old main streets* are not downtowns: a small town's center, the centers of towns a metro has grown over and a ring round each downtown have shops and offices of 1–4 stories, the ring apartments too. Blocks are filled by their own size: along the main street, shops wall to wall that face it,
+     looser behind an alley; in blocks farther back a few buildings on lots of their own *(shares are estimates)*. A downtown's street grid isn't squeezed by a freeway; it stops at it.
    - *No land with a purpose stays empty* (the user, 2026-12-28). Each block or strip meant for homes, shops, offices or industry gets at least one building. What a freeway leaves too small to build on becomes grass and is drawn as such.
 6. **Local streets** in each tile, on the land that is left, by its cells' ages (below), kept off freeways and bypasses (Roads, Access). From here on a tile at a time; everything before is the plan.
 7. **Lots and buildings.** Lots along each street, with the house facing it at any angle. The share of two-story homes follows age, and its mean over the town stays the sourced 22%.
@@ -169,8 +174,9 @@ First, Fourth; Main is seventh). Highway numbers are ones no real road of that k
   - *It may lie anywhere,* fields included. The map names the districts it crosses and the number of homes in its way, from the plan.
   - *Letting go starts the storm over at the new place.* While a storm runs, the map shows where it is.
   - A saved storm keeps the place with the town's type and number. Moving the path changes nothing in the town: every tile is as it was, only its distance from the world's origin differs.
-- **The map's colors** (the user, 2026-12-28: too many were alike). Six kinds of land, not more: homes (mobile homes among them), apartments, shops and offices, industry, park or school, open land. Every pair differs by at least 13 in OKLab (×100), and by 8 as color-blind readers
+- **The map's colors** (the user, 2026-12-28: too many were alike). Seven kinds of land, not more: homes (mobile homes among them), apartments, downtown, shops and low offices, industry, park or school, open land. Every pair differs by at least 13 in OKLab (×100), and by 8 as color-blind readers
   see it; the key marks the kind under the pointer. Highways are blue and dark gray, so no line has the color of the land it crosses.
+- **Downtown stands out** (the user, 2026-12-28: "very clear where the heavy downtown area will be"): the darkest color, an outline, and a sign beside it, clear of the path, with its name, how many high-rises it has and how tall they are. The sign and outline stay in every coloring. Close up each building shows its stories.
 
 ## Interface
 
@@ -233,6 +239,8 @@ comes to them, so numbers already given never change. The same tile goes to ever
 
 **Streets:** Boeing 2020, "Off the Grid… and Back Again?" (arXiv 2010.04771), table A3 and section 4.2 (read). Boeing 2017, "A Multi-Scale Analysis of 27,000 Urban Street Networks"
 (arXiv 1705.02198), table 3: US cities and towns have a median of 25 crossings per km² and segments of 145 m (read).
+**Skylines** (search excerpts of Wikipedia's lists and the Skyscraper Center, read 2026-12-28): Oklahoma City's tallest has 50 stories, with over 40 high-rises, 26 of 61 m or more and 7 over 91 m; Wichita's 22, with at least 19 buildings over 30 m; Dallas's 72, with 58 over 100 m and about 20 over 150 m;
+Fort Worth's 40, with 11 over 91 m; Abilene's 20; Enid's 14 or 15. Counts are for whole cities, not downtown alone.
 **Section lines:** "most of our major through streets are on a grid of section lines" (Oklahoma City's plan, planokc.org; search excerpt).
 **Path lengths:** the mean rises from a little over 1 km for F0 to over 50 km for F5, about doubling with each step from F1 to F4 (Brooks 2004, "On the Relationship of Tornado Path Length and Width to Intensity", Weather and Forecasting 19; search
 excerpt, table 1 still to be read).
@@ -287,12 +295,14 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
   phase doc's target.
 - **TOWN-31**: No local street, driveway, building or lot lies on a freeway's or bypass's cleared land, and none joins one: in 20 towns of each type every connection to a freeway is a ramp, and interchanges are at least 1,300 m* apart (a mile, less what a slanted
   crossing takes off). In the country exits are at least 3 km* apart, no stretch is longer than 17 km* without one, and each is at a road that goes on both ways.
-- **TOWN-32**: No highway stops in between: each end lies beyond the map, at another freeway or on a main road; a loop is whole or runs from interchange to interchange; none crosses itself; no freeway curve is tighter than 900 m*, and none runs straight for more than 10 km* in town.
+- **TOWN-32**: No highway stops in between: each end lies beyond the map or on another highway, within 5 m of its middle line, and at a freeway within 450 m* of an exit; none ends at a street; a loop is whole or runs from interchange to interchange; none crosses itself; no freeway curve is tighter than 900 m*, and none runs straight for more than 10 km* in town.
 - **TOWN-33**: Where two freeways meet, one can get from each onto the other: in 20 large and 10 major metros every crossing has its eight ramps, and every end at another freeway its two branches (one, where it comes in at a slant). No two highways run within 6 km* of each
   other, the same way, for more than 18 km*.
 - **TOWN-34**: Every shop stands on land set aside for shops and faces the main road; no house stands there, no local street runs there but the ways out to the main road, and at least 95%* of the strips have a shop.
 - **TOWN-35**: No land with a purpose is empty: in 20 towns of each type every block or strip zoned for homes, apartments, mobile homes, shops, offices or industry has a building, or is grass because a freeway left no room.
 - **TOWN-36**: On the town's map every two kinds of land differ by at least 13* in OKLab (×100), and by 8* in simulated red-green and blue-yellow color blindness.
+- **TOWN-37**: Medium cities and metros have a downtown, and one can tell it from other shops and offices: in 20 cities of each type it is one connected piece round each main center, every 400 m piece of it has a building of 12 stories or more (medium: 7), no building outside has 12, the counts and heights lie in the table's ranges, and every
+  high-rise in the plan is built. Small and rural towns have none. The map shows it in a color of its own with outline and sign.
 
 ## Cost
 
@@ -338,6 +348,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.10 (2026-12-28, the user on the mock-ups: downtowns have to stand out and have high-rises; a highway stopped in the middle of a metro): downtown as land of its own kind, its skyline by city size, old main streets apart from it (step 5), its color, outline and sign on the map; highways end only at highways, with an exit (step 2); TOWN-32 widened, TOWN-37 new.
 - v0.9 (2026-12-28, the user on the mock-ups: empty blocks downtown, colors too alike): how downtown blocks are filled, no zoned land left empty (step 5), the map's six colors; TOWN-35 and TOWN-36 new.
 - v0.8 (2026-12-28, the user on the mock-ups: shops lay on top of streets and houses): land for shops set aside before the streets, what stands on it, and the order of the steps as a rule (How a town is made, step 5); TOWN-34 new.
 - v0.7 (2026-12-28, the user on the mock-ups again): what a junction of two freeways looks like, a few exits in the country, and no freeways side by side (step 2, Interchanges); TOWN-31 widened, TOWN-33 new.

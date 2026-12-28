@@ -55,6 +55,10 @@ Before any slice, at the user's wish: a page with maps from a throwaway version 
   number of homes it gives for a medium city, so lot sizes and densities have to be fitted together (TOWN-06).
 - **A check for overlaps isn't enough: empty land needs one too** (the user saw downtown blocks without a building). A third of the downtown blocks of small towns were empty: their buildings were placed for blocks of another size and then dropped for standing on streets. Now each block is filled by
   its own size; in 91 towns of all five types (a sample of tiles in the larger ones) no zoned block was empty, apart from pieces that freeways left too small. The first color key was hard to read too: its closest pair differed by 3 in OKLab (×100), the new one's by 13.
+- **Downtown is a kind of land of its own** (the user: it has to be very clear where it is, and has to have high-rises). It had the color of any row of shops, and no building had a height. Now each city's skyline is part of the plan, sized by real ones. In 229 cities each downtown was one piece, all 6,042 planned
+  high-rises were built and none stood outside.
+- **A highway that ends at a street looks wrong at once** (the user, on a large metro). My check for loose ends had missed them: it read some coordinates wrongly and let state highways end on any mile road. Counted properly, 38 of 134 ends in large metros and 103 of 118 in medium cities touched no other highway; now none does,
+  and each end at a freeway has its exit. A check has to be shown to fail on a known bad case before its zero counts.
 
 ## Rules for the phase
 
@@ -177,7 +181,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 | 18 Benchmark | the timed test of the generated towns; budgets unchanged |
 | 19 Ground tracks | a track up to 50 km long on a map that moves; country roads and fields lined up with section lines |
 | 21 Mobile | the opening town on a phone |
-| 22 Building types | farm buildings share its framework; parking and layouts at any angle; the size limits per type |
+| 22 Building types | farm buildings share its framework; parking and layouts at any angle; the size limits per type; heights without a gap: mid-rises have 5–14 stories and towers 24–38 today, and downtowns need everything from 12 to 72 |
 | 23 Poles and vehicles | lines along any street, the pull at a bend; the farmstead's vehicles |
 
 ## Tests it will need
@@ -200,7 +204,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 2. **Winding suburbs are the largest single piece** (the user chose them knowing that). If lots along curves come out badly, bent parallel streets and cul-de-sacs off a grid give most of the look; that would be put to the user.
 3. **Tiles touch every part of the app** (sim, engines, page, picture, report), and what is built late or left undrawn is where bugs hide. Hence a slice of its own before the towns, with its wake-up tests written first.
 4. **An hour-long run is a new kind of run.** The presets last 5 to 8 minutes and the app's control ends at 15 of full strength; since Phase 15 the app then waits up to 20 more for the last debris. Whatever grows slowly shows only then: memory, the report, debris that never settles. TOWN-30 is run once, at the end; before that, a 15 km path is the test.
-5. **A dense downtown may go over the physics budget,** and there is nothing to spare. Then towers stand farther apart, or it goes to the user with its figure.
+5. **A dense downtown may go over the physics budget,** and there is nothing to spare. A large metro has 18–42 high-rises on about 1 km², where the mixed town has two; a major one's first downtown about 120. Then towers stand farther apart, or it goes to the user with its figure.
 6. **It is a bigger phase than first planned.** After slice F the app has whole cities up to 14 km and everything but the metros, so it could be closed there and the metros made a phase of their own, if the user prefers.
 7. **Generated towns can look generated.** The contact sheet and the user's eye after every slice are the check; the figures alone aren't.
 
@@ -213,7 +217,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 
 ## Exit criteria (proposed)
 
-1. TOWN-01 to 36 and FARM-01 to 10 pass.
+1. TOWN-01 to 37 and FARM-01 to 10 pass.
 2. The mixed and the houses-only town are unchanged: same fingerprints, and no scene more than 10% slower.
 3. The targets above are met in the largest town, or the user has accepted the figure.
 4. The user has seen the contact sheet of each type, has picked the opening town, and signs off.
