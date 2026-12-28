@@ -13,6 +13,7 @@
 
 import { BAND_CURL, BAND_R0 } from "../../core/storm";
 import { CHECK_GLSL } from "./checker";
+import { EDGE_GLSL } from "./cloudEdge";
 import { HISTORY_GLSL } from "./reproject";
 import { TUBE_LEVELS, TUBE_MAX } from "./subvortexTubes";
 import { RENDER } from "../../config/render";
@@ -643,6 +644,7 @@ export const volumeFrag = /* glsl */ `
   const float SIG_C = 22.0; // 1/km, eroded cloud
   ${CHECK_GLSL}
   ${HISTORY_GLSL}
+  ${EDGE_GLSL}
 
   ${TOR_FUNCS}
   // ray interval through the tornado's bounding cylinder (t0 > t1 if missed)
@@ -722,6 +724,7 @@ export const volumeFrag = /* glsl */ `
       float dt = clamp(0.008 * t, 0.03, 0.5);
       t += dt * jitter;
       float lastSig = 0.0, stepSig = 0.0;
+      float skip = 0.0; // the last step's length, if it went through clear air (STORM-33)
       vec3 lastL = vec3(0.0);
       for (int i = 0; i < 320; i++) {
         if (t > tEnd || T < 0.01) break;
@@ -794,8 +797,16 @@ export const volumeFrag = /* glsl */ `
           if (!inTor) step *= 0.5 + fract(jitter + float(i) * 0.6180339);
           if (t < th.x && t + step > th.x) step = th.x - t + 1e-4; // don't jump over the tornado
           t += step;
+          skip = step;
           continue;
         }
+        // out of a long skip through clear air: back to the cloud's edge, to start there (STORM-33)
+        if (skip > 0.1 && !inTor) {
+          t = cloudEdge(ro, rd, t, skip);
+          skip = 0.0;
+          continue;
+        }
+        skip = 0.0;
         float mott = 1.0;
         if (cloud > 0.0) {
           float cov0 = cloud;
@@ -968,6 +979,7 @@ export const volumeFrag = /* glsl */ `
           // at the same distance fade together (otherwise they separate into hard layers)
           if (uFogVolKm.y > 0.0) L = mix(L, uFogVol, clamp((t - uFogVolKm.x) / (uFogVolKm.y - uFogVolKm.x), 0.0, 1.0));
           else L = mix(L, vec3(0.55, 0.60, 0.66), 1.0 - exp(-t / 180.0));
+          if (!inTor) dt = cappedStep(dt, sig); // (the first step in cloud too, STORM-33)
           float a = exp(-sig * dt);
           lastSig = sig;
           stepSig = sig;
