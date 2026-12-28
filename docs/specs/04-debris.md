@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.19) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.20) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -860,6 +860,7 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 - **DEB-54** *(v3.16)*: No heavy body ever touches a building's part that is out of the heavy world, at any speed up to 115 m/s, at a house or a typed building: one thrown, one
   hit at rest, one just made, one from above, and in a building that changed or slides.
 - **DEB-55** *(v3.16)*: A heavy piece below `HEAVY.fullCcd` does without the full sweep, by a house as at a typed building, and none gets through a standing part at any speed.
+  *(v3.20)* Nor is one that lies still driven into a part when another heavy piece comes down on it: its middle stays outside.
 
 ## Simplifications / out of scope
 
@@ -894,6 +895,9 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.20 (2026-12-28, Phase 15 slice D): a heavy piece's middle is checked for having crossed a standing part whenever it moved more than half its thickness in a step, not only when it was already that fast as the step began (DEB-55). Hit
+  by a falling roof section, a wall panel lying on a two-story home's upper floor went 10 cm into it for a tenth of a second and came out the same side: one piece in five validation storms (VEH-04, which allows none). The gap was there before the new
+  wind. Costs one comparison per awake body. Approved.
 - v3.19 (2026-12-28, Phase 15 slice D): DEB-40 compares the pieces that rise highest with the lofted pieces other than paper and insulation, not with all of them. The balanced wind (Spec 01 v4.0) has a
   weaker updraft low down, so fewer heavy pieces and more paper reach the storm: in the EF4 pass the median lofted piece now falls at 2.4 m/s instead of 5.4, a light piece itself, and half of that no
   longer tells light from heavy. The other figures of DEB-40 pass as they stood: rank correlation of height with fall speed −0.82, top tenth's median fall speed 1.2 m/s against the others' 8.4, every landed

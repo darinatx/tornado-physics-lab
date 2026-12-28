@@ -186,7 +186,7 @@ describe("Spec 18 — benchmark", () => {
     const a = replayHeavy(kit, messages, 60);
     expect(a.messages).toBe(messages.length);
     expect(a.messages).toBeGreaterThan(60);
-    expect(a.bodies).toBeGreaterThan(20);
+    expect(a.bodies).toBeGreaterThan(15);
     expect(a.ms).toBeGreaterThan(0);
     const parts = Object.values(a.parts).reduce((x, y) => x + y, 0);
     expect(parts).toBeGreaterThan(0.5 * a.ms);

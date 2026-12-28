@@ -245,3 +245,42 @@ the wind peaks at 30 to 70 m up, and the fastest 3-second gusts at 10 m average 
 | Wind tunnel, structure lab | the tunnel is unchanged; the lab's control is the new one |
 
 **Found on the way, older than this phase, and fixed:** a light piece under a steeple's roof could leave through the wall (Spec 22 v1.21): 1 in 116,000 thrown pieces, with the old wind and the new. None now.
+
+### D — Rechecks (2026-12-28)
+
+Same seeds on the code before the phase (`c9f0a5d`) and on the new wind.
+
+| What | Before | Now |
+|---|---|---|
+| Lofted pieces, EF1 | 69 | 16 |
+| Lofted, typical EF4: paper; 5–9 m/s; 9–15 m/s (by fall speed) | 316; 1,454; 9 | 1,051; 625; 0 |
+| Lofted, wide EF4: paper; 5–9 m/s; 9–15 m/s | 1,728; 1,791; 53 | 2,296; 1,070; 7 |
+| Radar debris signature, typical EF4: lofted; area at 50 km | 52 t; 2.17 km² | 29 t; 2.27 km² |
+| Rows of flattened crop, EF2 and wide EF4 (convergence line, in core radii) | 0.92, 0.90 | 0.90, 0.92 |
+| Wide EF4 over the whole mixed town: houses' mean DOD; roof gone; destroyed (of 3,503) | 3.47; 982; 268 | 3.44; 1,056; 278 |
+| … trees down; vehicles moved; survey's top speed | 3,766; 2,166; 200 mph | 3,969; 2,316; 200 mph |
+
+(Whole-town rows: house strengths refitted, below. Lofting and radar rows were measured before the refit.)
+
+- **Less heavy debris reaches the storm.** The strongest updraft is now near the ground and the axis, and weaker over the rest of the core. Gutters, fence panels and furniture mostly stay down; paper and
+  insulation rise more. DEB-40 passes, one yardstick of it restated (Spec 04 v3.19): it compared the highest pieces with a median that is itself light now.
+- **House strengths refitted** (Spec 03 v2.21). With the inflow close to the ground a roof and walls feel more wind for the same speed at 10 m, and standard houses lost their roof cover and
+  windows at 91.1 mph instead of 96 (limit ±5%). One calibration round, base strengths only. On storms it hadn't seen, every step is within 3% of the scale's speed. Mobile homes the same way (Spec 22 v1.22).
+- **More trees down (+5%) and cars moved (+7%)** over the whole town, from the same wind near the ground. Not retuned: TREE-04 passes as before and TREE-05 fails by exactly as much (0.162 against 0.15, BL-045). Beside
+  heavily damaged houses 75% of the cars move, 78% before, 50% surveyed (BL-083, deferred).
+- **Found and fixed:** a wall panel lying on a two-story home's upper floor went 10 cm into it for a tenth of a second when a roof section came down on it. The guard judged a piece by its speed as the step began (Spec 04 v3.20). None in the five street storms now.
+- **Found, older, left parked (BL-118):** a snapped tree top pinched between a house and a heavy piece can be flung out at about 200 m/s in one step. One in twenty 8-second storms before the phase, two now; the same fault as the fallen
+  tree the user parked on 2026-12-27.
+- **Speed.** A wind lookup takes 8% less to 1% less time than before in an EF4 (EF1: 11% less to 5% more). EF4 town pass, the phase against its start: 4.54 → 4.68 ms a step (+3%); the sim's worker 2.99 and the heavy engine 2.17 of
+  their 4 ms. The floor fix costs nothing measurable (heavy engine alone, −0.6%).
+
+## Demo checklist
+
+About ten minutes. The storm is on as usual; Restart between storms.
+
+1. **EF1 · Small tornado.** Follow it. Dust runs in from all sides along the ground and rises in the middle, all the way to the axis.
+2. **EF4 · Violent wedge**, from inside its path. At the ground the air blows inward to about half the core radius; inside that, air comes down in the eye and spreads out to meet it. Dust and light debris gather in a ring there and rise.
+3. **Look at what flies high** in the same storm: paper and insulation, hardly a gutter or fence panel.
+4. **Damage** in the wide EF4: about as many houses ruined as before, a few more trees down.
+5. **Radar**: the debris ball is there, about the same size.
+6. **To decide:** the height of the strongest wind (slice A's note: leave it).
