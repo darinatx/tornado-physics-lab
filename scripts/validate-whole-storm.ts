@@ -28,6 +28,7 @@ import { buildSurvey } from "../src/sim/report/survey";
 import { SimHost, SimMirror } from "../src/sim/simMirror";
 import type { FromHost } from "../src/sim/simMirror";
 import { StormRecorder } from "../src/sim/stormRecord";
+import { SlowCrossings } from "./slow-crossings";
 import { defaultParams } from "../src/sim/types";
 import { initRapier } from "../src/sim/structureWorld";
 import { vehicleFate } from "../src/sim/vehicles";
@@ -53,6 +54,7 @@ const { buildings, blocks } = sim.world;
 const V = sim.world.vehicles!;
 const P = sim.world.poles!;
 const monitor = new PassThroughMonitor(buildings, blocks);
+const slow = new SlowCrossings(buildings);
 const until = Number(opt("until") ?? (pass || sim.snapshot.lifetime + 3));
 const t0 = performance.now();
 let peak = 0;
@@ -120,6 +122,7 @@ for (let n = 0; sim.time < until; n++) {
   });
   peak = Math.max(peak, moving.length);
   monitor.observe(sim.time, moving);
+  slow.observe(sim.time, moving);
   alarm.step(sim);
   if (n % 60 === 0) monitor.observe(sim.time, track(sim.debris.settled, "rubble", true), { moveChecks: false });
   if (n % 1800 === 0) console.log(`${sim.time.toFixed(0)} s: ${sim.debris.pieces.length} pieces active, ${sim.debris.settled.length} settled, ${moving.length} tracked · ${((performance.now() - t0) / 1000).toFixed(0)} s wall`);
@@ -182,6 +185,12 @@ if (plain) {
 }
 
 const s = monitor.summary(12);
+{
+  const own = new Set(monitor.violations.map((v) => v.key));
+  const by = new Map(slow.found.map((v) => [v.key.split("#")[0]!, v]));
+  console.log(`crossings too slow for the checker (slow-crossings.ts): ${[...by.keys()].filter((k) => !own.has(k)).length} pieces`);
+  for (const [k, v] of by) console.log(`  ${k} ${v.label} ${v.kind} (${v.detail}) of house ${v.house} at ${v.time.toFixed(2)} s, house frame ${v.at.x.toFixed(2)},${v.at.y.toFixed(2)},${v.at.z.toFixed(2)}, shed by ${v.from ?? "?"}${own.has(k) ? "; the checker has it too" : ""}`);
+}
 console.log(`pass-through: ${monitor.checked.toLocaleString()} positions, up to ${peak} things moving`);
 for (const k of Object.keys(s.counts).sort()) console.log(`  ${k}: ${s.pieces[k]} pieces (${s.counts[k]} steps)`);
 if (!Object.keys(s.counts).length) console.log("  none");

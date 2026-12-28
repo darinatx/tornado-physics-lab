@@ -24,6 +24,7 @@ import { randomHouseSpec, twoStorySpec } from "../src/sim/city";
 import { HeavyDebris } from "../src/sim/heavyDebris";
 import { PassThroughMonitor } from "../src/sim/passThrough";
 import { initRapier } from "../src/sim/structureWorld";
+import { SlowCrossings } from "./slow-crossings";
 
 type V = { x: number; y: number; z: number };
 type Q = [number, number, number, number];
@@ -62,6 +63,8 @@ for (const what of cases.split(",")) {
   let kept = 0;
   let deepest = 0;
   let struck = 0;
+  let slowly = 0;
+  const sunk: [number, number, number][] = [];
   for (let k = 0; k < n; k++) {
     const yaw = rng() * 2 * Math.PI;
     let house: Building | null = null;
@@ -129,11 +132,14 @@ for (const what of cases.split(",")) {
     const p = piece(def, lies, world(at.x, at.y, at.z), { x: 0, y: 0, z: 0 }, mul(turn, q));
     h.take(p, NOBODY, 0);
     const mon = new PassThroughMonitor(house ? [house] : [], block ? [block] : []);
+    const slow = new SlowCrossings(house ? [house] : []);
     let time = 0;
     const all: Piece[] = [p];
     const step = () => {
       h.step(air, "open", (time += DT));
-      mon.observe(time, all.map((o) => ({ key: `${o.id}`, source: "debris", label: o.def.label, pos: o.pos })));
+      const things = all.map((o) => ({ key: `${o.id}`, source: "debris", label: o.def.label, pos: { ...o.pos } }));
+      mon.observe(time, things);
+      slow.observe(time, things);
     };
     mon.observe(0, [{ key: `${p.id}`, source: "debris", label: p.def.label, pos: p.pos }]);
     for (let i = 0; i < 75; i++) step();
@@ -165,17 +171,42 @@ for (const what of cases.split(",")) {
     mon.observe(time, [{ key: `${hit.id}`, source: "debris", label: hit.def.label, pos: hit.pos }]);
     const was = { ...p.pos };
     let moved = 0;
+    let under = 0; // how far its middle gets past the floor's or the roof's surface (a house's), and for how many steps
+    let below = 0;
+    let last = 0;
+    /** How far a middle is past the part it lay on, m: into a closed building (its roof and walls all stand), or under the upper floor. */
+    const past = (o: V): number => {
+      const x = Math.abs(o.x * Math.cos(yaw) - o.z * Math.sin(yaw));
+      const z = Math.abs(o.x * Math.sin(yaw) + o.z * Math.cos(yaw));
+      const side = Math.min(b.width / 2 - x, b.depth / 2 - z);
+      if (side <= 0 || what === "inside" || what === "typed-floor") return 0;
+      if (what === "floor") return Math.max(0, IMPACT.slabTop + TWO_STORY.storyHeight - o.y);
+      const [eave, rise] = house ? [IMPACT.slabTop + house.wallHeight, house.roofRise] : [block!.height, block!.rise];
+      const k2 = rise / (b.depth / 2);
+      return Math.max(0, Math.min(side, (eave + rise - k2 * z - o.y) / Math.hypot(1, k2)));
+    };
     const path: string[] = []; // its middle, height by step: `trace=<k>`
     for (let i = 0; i < 75; i++) {
       step();
       if (k === trace) path.push(`${i}: ${p.pos.x.toFixed(3)},${p.pos.y.toFixed(3)},${p.pos.z.toFixed(3)} at ${Math.hypot(p.vel.x, p.vel.y, p.vel.z).toFixed(2)} m/s`);
+      const d = past(p.pos);
+      if (d > 0) {
+        under = Math.max(under, d);
+        below++;
+      }
+      last = d;
       moved = Math.max(moved, Math.hypot(p.pos.x - was.x, p.pos.y - was.y, p.pos.z - was.z));
     }
     if (moved > 0.02) struck++;
+    if (under > 0.02) {
+      sunk.push([under, below, last]);
+      if (trace === -2) console.log(`   #${k}: ${(100 * under).toFixed(0)} cm at most, ${(100 * last).toFixed(0)} cm at the end, ${lies} under ${name} at ${v.toFixed(1)} m/s; the checker reported ${mon.violations.length}${block ? `; ${block.type}` : ""}`);
+    }
     if (k === trace) console.log(`#${k}, yaw ${yaw}: from ${was.x.toFixed(3)},${was.y.toFixed(3)},${was.z.toFixed(3)}\n${path.join("\n")}`);
     const mine = mon.violations.filter((x) => x.key === `${p.id}` && x.kind !== "below ground");
     const its = mon.violations.filter((x) => x.key === `${hit.id}` && x.kind !== "below ground");
     if (mine.length) bad++;
+    if (slow.found.length) slowly++;
     if (its.length) badHit++;
     for (const x of mon.violations) if (x.kind === "below ground") deepest = Math.max(deepest, parseFloat(x.detail));
     for (const [who, list] of [["the piece that lay there", mine], ["what hit it", its]] as const)
@@ -183,7 +214,8 @@ for (const what of cases.split(",")) {
     h.dispose();
   }
   // (how far off its middle a rest piece is from where the checker calls it through is not told: only crossings by more than 2 cm on both sides)
-  console.log(`${what}: ${kept} of ${n} settled, ${struck} of them moved by the hit; went through: ${bad} that lay there, ${badHit} that hit; deepest under bare ground ${deepest.toFixed(2)} m (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
+  console.log(`${what}: ${kept} of ${n} settled, ${struck} of them moved by the hit; went through: ${bad} that lay there, ${badHit} that hit; by the check for slow crossings ${slowly} of the hits; deepest under bare ground ${deepest.toFixed(2)} m (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
+  if (sunk.length) console.log(`   by this script's own geometry: ${sunk.length} got more than 2 cm past the surface with their middle, by ${(100 * sunk.map((q) => q[0]).sort((a, b) => a - b)[sunk.length >> 1]!).toFixed(0)} cm (median) to ${(100 * Math.max(...sunk.map((q) => q[0]))).toFixed(0)} cm; still there at the end, 1.2 s later: ${sunk.filter((q) => q[2] > 0.02).length}`);
   for (const f of found.slice(0, 12)) console.log(`   ${f}`);
 }
 process.exit(0);
