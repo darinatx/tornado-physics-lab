@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.14) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
+Status: Draft (v0.15) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
 the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -154,6 +154,9 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
   what is left of it beyond that, if it leads nowhere, isn't built.
 - **Interchanges** are the only way on and off a freeway. With main roads: four ramps, at least a mile apart in town. In the country there are only a few, every 5–8 km or so, state highways first, and only at roads that go on both ways; the other country
   roads just cross. A bypass meets main roads at plain crossings.
+  - *An exit's ramps belong to one road* (the user, 2026-12-28: small streets ran into the ramps of an exit). They leave the freeway and end on the main road the exit is for, and nothing else touches them. The land within 40 m* of a ramp's middle line is cleared like the freeway's own, before any street is laid: streets end or turn before it,
+    and none joins the main road where the ramps end. An exit is only placed where no second main road comes within 36 m* of its ramps. They are 330 m long along the freeway, or 270 or 220 where that keeps them clear of one; otherwise the exit moves to the next main road that has room. Where a highway ends at a freeway and must have its exit,
+    the other road stops short of the ramps, at a street.
 - **Where freeways meet, every turn has its way** (the user, 2026-12-28: one ran into another and stopped there, without ramps; later, ramps that didn't connect). Two that cross make a full cloverleaf: in each quarter a loop for the left turns and, outside it, a slip road for the right ones. Each of
   the eight leaves the outer lane of one freeway along it and joins the outer lane of the other along it. No ramp crosses another ramp or either freeway, so **the only crossing in it is the two freeways themselves: one bridge is enough**.
   - *One that ends at another splits wide* (the user, 2026-12-28: its two branches had joined only the near side, so there was no way from 294 north to 191 west; then a trumpet, one bridge and a loop, looked weird). Four ramps, some 800 m long, two for each direction of the other freeway, their curves mostly 240 m in radius and nowhere under 80 m (a cloverleaf's loop: 56 m). The two right turns stay on the near side. The two left turns
@@ -344,7 +347,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-29**: A tile left behind keeps its result: damage, causes, picture, inspector and report are the same before and after it is reduced. If the storm returns or a piece comes down there, it goes on from that state. The same run with nothing reduced ends the same.
 - **TOWN-30** *(validation, timed)*: An EF4 wedge along 50 km through a major metro runs to its end: nothing impossible on the way (SIM-18), a step in the last kilometer costs at most 10%* more than one in the first over like ground, and memory stays within the
   phase doc's target.
-- **TOWN-31**: No local street, driveway, building or lot lies on a freeway's or bypass's cleared land, and none joins one: in 20 towns of each type every connection to a freeway is a ramp, and interchanges are at least 1,300 m* apart (a mile, less what a slanted
+- **TOWN-31**: No local street, driveway, building or lot lies on a freeway's or bypass's cleared land, and none joins one: in 20 towns of each type every connection to a freeway is a ramp, no street comes within 34 m* of an exit's ramp and no main road but the exit's own does, and interchanges are at least 1,300 m* apart (a mile, less what a slanted
   crossing takes off). In the country exits are at least 3 km* apart, no stretch is longer than 17 km* without one, and each is at a road that goes on both ways.
 - **TOWN-32**: No highway stops in between: each end lies beyond the map or on another highway, within 5 m of its middle line, and at a freeway within 450 m* of an exit; none ends at a street; a loop is whole or runs from interchange to interchange; none crosses itself; no freeway curve is tighter than 900 m*, or 600 m* on the last 1.7 km before it ends at another, and none runs straight for more than 10 km* in town.
 - **TOWN-33**: Where two freeways meet, every turn has its way: in 20 large and 10 major metros one can drive, on the right-hand side, from each direction of each freeway to both directions of the other, at every crossing and every end. Each ramp starts and ends in a freeway's outer lane, running along it (within 10°*). Wherever a ramp
@@ -414,6 +417,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.15 (2026-12-28, the user on the mock-ups: streets that ran into an exit's ramps): an exit's ramps belong to one road, on cleared land of their own (Interchanges); TOWN-31 widened.
 - v0.14 (2026-12-28, the user on the mock-ups): no street that only cuts off a sliver of land (step 6, TOWN-40); newer apartments always on a main road, also beside a freeway, older ones on their grid's streets as they are (step 6).
 - v0.13 (2026-12-28, the user on the mock-ups' streets near freeways, on a junction without a way from one road to the other, and on parking): dead ends only where they are worth having, opposite streets joined, straight property lines (step 6); streets alongside freeways only where they join others (Access); main roads that go straight on at a junction (Roads); a freeway that ends
   at another splits wide, with every turn and three bridges (Interchanges, decision 12); parking (Parking, Published data, Cost, decision 13); TOWN-07 and 32 changed, TOWN-33 rewritten around the turns one can make, TOWN-40 to 45 new.
