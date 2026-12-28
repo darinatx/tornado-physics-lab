@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.33) — Phases 1–4, 9, 10, 12, 13, 15
+Status: Approved (v1.34) — Phases 1–4, 9, 10, 12, 13, 15
 
 ## Purpose
 
@@ -80,6 +80,8 @@ Phase 1 scope:
   significant figures). It counts as slow once at least 0.5 s has been measured and the rate is
   below 95% of the speed setting. Frames longer than 1 s (a tab coming back from hidden) are
   left out, and a restart clears the measurement.
+- **After the tornado** *(v1.34)*: while the run waits for its debris to come down (Spec 16 v1.21), the status line says how many pieces are still
+  on the move and that Stop & Report ends the run now, and the readout gives the seconds since the tornado died in place of its clock.
 - **EF readout:** the current EF rating and the peak ground-relative speed (mph and m/s),
   computed with `efRating` from Spec 01, plus the vortex structure (one-cell, transitioning,
   two-cell) and swirl ratio, plus a neighborhood tally: buildings damaged (DOD ≥ 1) and destroyed
@@ -336,6 +338,7 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 
 ## Changelog
 
+- v1.34 (2026-12-28, the user's request): what the status line and the readout say while a run waits for its debris (Spec 16 v1.21, REP-28). Approved.
 - v1.33 (2026-12-28, Phase 15): the presets' V_peak for Spec 01 v4.0 (INST-05, decision 9); "Inflow layer depth" is a share of the core radius; the probe's radial flow with a storm (INST-22). Approved.
 - v1.32 (2026-12-28, the user's decision): the storm has no detailed houses (Spec 09 v0.32), so the panel has no detail spot and the status line doesn't count them. Approved.
 - v1.31 (2026-12-23): "destroyed" in the tally is Spec 22's one rule, by building (INST-09, INST-23, decision 8; BL-094). Approved.

@@ -73,6 +73,16 @@ const PHASE_LABEL: Record<Phase, string> = {
   dissipated: "Dissipated",
 };
 
+/** The tornado's phase and clock; once it has died, how long ago that was. */
+export const phaseText = (r: Pick<Readout, "phase" | "time" | "lifetime">): string =>
+  `${PHASE_LABEL[r.phase]} · ${r.phase === "dissipated" ? `${Math.floor(r.time - r.lifetime)} s ago` : `${Math.floor(r.time)} s / ${Math.round(r.lifetime)} s`}`;
+
+/** The status line while a run waits for its debris to come down (Spec 16 v1.21). */
+export const settlingText = (n: number): string =>
+  n > 0
+    ? `Tornado over · ${n.toLocaleString("en-US")} ${n === 1 ? "piece" : "pieces"} of debris still coming down · ⏹ Stop & Report ends the run now`
+    : "Tornado over · the debris is down, the report is next";
+
 const CELL_LABEL: Record<CellStructure, string> = {
   "one-cell": "One-cell (updraft in center)",
   transitioning: "Transitioning to two-cell",
@@ -126,7 +136,7 @@ export function mountReadout(host: HTMLElement): { update(r: Readout): void } {
             (d.light ? ` · paper and insulation: ${d.light.toLocaleString()} in the air` : "") +
             (d.airborne || d.aloft || d.light ? `<br><span>fastest ${Math.round(msToMph(d.maxSpeed))} mph · highest ${Math.round(d.maxHeight).toLocaleString()} m</span>` : "")
           : "";
-      phase.textContent = `${PHASE_LABEL[r.phase]} · ${Math.floor(r.time)} s / ${Math.round(r.lifetime)} s`;
+      phase.textContent = phaseText(r);
     },
   };
 }

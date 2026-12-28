@@ -1,6 +1,6 @@
 # Spec 16 — Storm Report
 
-Status: Approved (v1.20) — Phase 8; v1.12–v1.17 Phase 12; v1.18–v1.20 Phase 13. Requested by the user 2026-11-26.
+Status: Approved (v1.21) — Phase 8; v1.12–v1.17 Phase 12; v1.18–v1.20 Phase 13; v1.21: the run goes on until its debris is down. Requested by the user 2026-11-26.
 
 ## Purpose
 
@@ -20,9 +20,19 @@ user can see where the standard method rates too high or too low.
 
 - A **Stop & Report** control in the Run panel. It stops the sim (no more physics steps), keeps
   the frozen scene viewable (camera, inspector and probe still work) and opens the report.
-- When the tornado's lifecycle ends (Spec 08), the run stops by itself 3 s of sim time later
-  (the same wait as repeat, so the last debris lands) and the report is offered (an Open
-  report button, not a pop-up). Repeat mode (Spec 07) skips the offer.
+- When the tornado's lifecycle ends (Spec 08), the run goes on until its debris is down, then stops by itself and
+  the report is offered (an Open report button, not a pop-up). Repeat mode (Spec 07) skips both: the next
+  tornado starts 3 s after the last one died.
+- **Debris is down** *(v1.21)* when, for 5 s of sim time, nothing has been in the air above the town (the aloft pool, paper and
+  insulation included, Spec 04), no loose piece or vehicle has got more than 0.5 m from where it was, and no building's damage has
+  changed. It is looked at once a second of sim time. What only twitches in place doesn't hold the run up. The run stops
+  3 s after the tornado's end at the soonest and 20 min after it at the latest; what is in the air then is
+  counted as still in the air.
+- *(v1.21)* While it waits, the status line says how many pieces are still on the move, and that Stop & Report ends the run now.
+- *(v1.21)* **Lying still counts as landed:** when a run ends this way, a piece that never came fully to rest (a heavy one twitching in
+  a pile) is recorded as landed where it lies. Otherwise it would be missing from the landing points and the travel distances.
+- *(v1.21)* **In the app only.** The rule is the app's (`hostServices` with `untilSettled`), not the sim's: the sim runs until it is told to
+  stop, as before. The benchmark, the validation storms, the lab, the frame test and the tests end their runs as they did.
 - **Restart** after a report starts a new run; the report stays open until closed, and can be
   saved first.
 - The report can also be built mid-run without stopping (**Preview report**), labeled
@@ -220,6 +230,9 @@ function renderReport(report: Report): string;                      // HTML with
 function showReport(report: Report, opts?: { onClose?: () => void }): { readonly open: boolean; close(): void };
 function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: SpecDoc[] }): ReportControl;
 //   stopAndReport(), preview(), current(), tick() (stops the run when the lifecycle ends), reset()
+
+// src/sim/settling.ts — is the debris down? (v1.21; read by hostServices with `untilSettled`)
+class SettleWatch { look(sim: Sim): boolean; readonly moving: number; readonly twitching: readonly Piece[]; reset(): void }
 ```
 
 ## Parameters
@@ -234,6 +247,9 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 | Survey section length | 50 | m | about two lots along the track |
 | Corroboration radius | 100 | m | a block (about four lots): neighbours a surveyor compares one structure with, and inside the peak-wind core of an EF2 or stronger tornado (R_max ≥ 110 m in the presets) |
 | Houses in failure sequences | 10 | — | keeps the section readable |
+| Debris is down: still for | 5 | s | long enough for a piece at the top of a bounce, or creeping at 0.1 m/s (half the speed at which a held piece comes to rest, Spec 04), to show |
+| Debris is down: moved | 0.5 | m | above what a piece twitches in place, below any travel the report shows |
+| Longest wait for it | 1200 | s | twice what the default EF4 takes (about 610 s, v1.21) |
 
 ## Acceptance criteria
 
@@ -323,6 +339,10 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
   table's speeds and what broke them, and each kind of vehicle by what became of it (stood, slid, tipped,
   lofted) with the farthest. They count neither for the rating nor among the buildings (Spec 23, decision 9). A town
   without them has no such section.
+- **REP-28** *(v1.21)*: In the app a run ends once its debris is down: not while a piece is aloft, paper is in the air, a loose piece
+  or vehicle moves or damage changes, and 5 s after the last of them; a piece that only twitches in place doesn't hold it up, and is
+  recorded as landed where it lies; with no debris it ends 3 s after the tornado, and it never waits over 20 min. The number still on the
+  move reaches the page. Without the app's option a run ends 3 s after the tornado, as before v1.21.
 - **REP-23** *(v1.15)*: Widths read as surveys give them: yards (to the nearest 10, with thousands
   separators) with metres, and from half a mile also miles and kilometres to two decimals; the
   summary block and the narrative give the same text.
@@ -369,6 +389,8 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
 - Impact counts are every contact the impact model resolves, including glancing and repeated
   ones (Spec 10), so they run far above the number of pieces.
 - The report page is built for a desktop browser and US Letter paper.
+- *(v1.21)* In the full life cycle (Spec 11) the storm's time-lapse resumes when the tornado dies, as before, while the debris comes
+  down in the sim's own time: the storm on screen ages faster than the one that carries the debris.
 
 ## Decisions
 
@@ -443,12 +465,21 @@ function createReportControl(sim: Sim, o: { autoRepeat: () => boolean; specs?: S
   each building with its own DI and DOD, so an older file needs no conversion and the same storm gives one number whenever
   its report was saved. The rule is Spec 22's (decision 23).
 
+- **The run waits for its debris (v1.21, the user, 2026-12-28):** 3 s was meant to let the last debris land, but it dates from before
+  debris was carried by the storm (Spec 04 v3.0). Measured in the mixed town: 3 s after the default EF4 (seed 1), 1,429 pieces were aloft, 1,893
+  bundles of paper and insulation in the air and 110 pieces flying near the ground; the last came down, or left the map, about 610 s after the tornado.
+  After a short EF2 (seed 3) it was 380 s. Those steps cost 0.3 to 0.8 ms each, a tenth of the core's.
+- **Judged by distance moved, not by being at rest (v1.21):** 29 to 33 heavy pieces of those storms never came to rest in the engine: they twitched in place for the 20 minutes and more
+  they were watched. Waiting for all to rest would never end.
+
 ## Open questions
 
 - None.
 
 ## Changelog
 
+- v1.21 (2026-12-28, the user's request): in the app a run goes on after the tornado until its debris is down, 20 min at most, instead of 3 s;
+  what only twitches in place is recorded as landed (REP-28). Runs outside the app end as before. Approved.
 - v1.20 (2026-12-23): "destroyed" is Spec 22's one rule, by building, shared with the live tally; it was house DOD 8 or its
   equal in wind (REP-26; BL-094). Approved.
 - v1.19 (2026-12-22, Phase 13 slice D): power poles and vehicles (REP-27). Approved.

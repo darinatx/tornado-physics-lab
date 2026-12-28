@@ -807,6 +807,24 @@ export class StormRecorder {
     };
   }
 
+  /**
+   * The run ends with its debris down (Spec 16 v1.21): pieces that never came to rest but lie where they are, each
+   * since a time (s), have landed there. So has any the scan missed, laid to rest between two of its looks.
+   */
+  lieStill(lying: readonly { piece: Piece; since: number }[]): void {
+    const land = (p: Piece, t: number) => {
+      const e = p.light ? undefined : this.pieces[p.id];
+      if (!e || e.fate !== "flying") return;
+      e.fate = p.hidden ? "removed" : "landed";
+      e.endX = p.pos.x;
+      e.endZ = p.pos.z;
+      e.endT = t;
+    };
+    for (const { piece, since } of lying) land(piece, since);
+    const { time } = this.sim.snapshot;
+    for (const p of [...this.sim.debris.settled, ...this.sim.debris.pieces.filter((q) => q.resting)]) land(p, Math.min(p.restedAt, time));
+  }
+
   /** A snapshot of the record, safe mid-run (plain data: JSON round-trips it). */
   record(): StormRecord {
     const sim = this.sim;
