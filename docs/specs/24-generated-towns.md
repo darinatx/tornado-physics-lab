@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.3) — Phase 16. Written while Phase 15 was in validation, so nothing here is built or approved. What the user decided is marked;
+Status: Draft (v0.4) — Phase 16. Written while Phase 15 was in validation, so nothing here is built or approved. What the user decided is marked;
 the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -27,15 +27,17 @@ report follow from what is generated, as they do now.
 |---|---|---|---|---|---|
 | Stands for | farmland and a crossroads hamlet | 2,000–5,000 people | 50,000–90,000 | half a million to a million | several million |
 | Modelled on | Adair Co. IA, Kingfisher and Grady Co. OK | Sulphur OK, Grundy Center IA, Greensburg KS | Enid OK, Joplin MO, Lawton OK | Wichita KS, Oklahoma City OK | Dallas–Fort Worth TX |
-| Built-up area | – | 6–12 km² | 76–157 km² | 590–1,090 km² | about 4,500 km² |
-| Across, if it were round | – | 3–4 km | 10–14 km | 27–37 km | 76 km |
-| Homes per km² | 2–8 | 140–180 | 260–330 | 370–400 | about 510 |
+| Built-up area | – | 2–4 km² | 76–157 km² | 590–1,090 km² | about 4,500 km² |
+| Across, if it were round | – | 1.5–2.3 km | 10–14 km | 27–37 km | 76 km |
+| Homes per km² of it | 2–8 | 420–560 *(estimate)* | 260–330 | 370–400 | about 510 |
 | Homes in all, about | – | 900–1,800 | 23,000–40,000 | 220,000–435,000 | 2.3 million |
 | Centers | none | one | one | one, and the towns it has grown over | two, and many such towns |
 | Tallest | grain bins | 2–3 stories | one or two towers | a downtown of towers | two of them |
 | Highway | two-lane | two-lane, its main street | divided highway past the edge | freeways through it and round it | a network of them |
 
-The figures for cities are those of their whole *urban area* (Census Bureau), suburbs included and farmland left out; they are under "Published data". Fields go on beyond every outline as far as one can see.
+The figures for cities are those of their whole *urban area* (Census Bureau), suburbs included and farmland left out; they are under "Published data". For small towns there are only figures for the city limits, 140–180 homes per km², and
+those take in fields: streets with lots as wide as Spec 05's hold three times as many. Their built-up area is worked out from the lots instead, to be checked against aerial pictures of the reference towns.
+**Homes fill only about half of a city's land.** Full residential streets hold 600–750 homes per km², a whole city 260–510. The rest is shops, industry, parks, schools, open ground and large lots at the edge, and a town without them looks wrong and comes out too small. Fields go on beyond every outline as far as one can see.
 
 **The major metro is a Sun Belt one.** The city of Chicago's homes are 27% in buildings of two to four flats, and the sim has no such building (nor rowhouses). Dallas needs only types that exist.
 
@@ -53,8 +55,8 @@ A metro of 2.3 million homes can't be built house by house, and needn't be. It e
   they were made. Where a street crosses into the next tile is drawn from a random stream that belongs to their common edge, so both sides agree.
 - **What is in view.** Nothing is drawn behind the camera or beyond the haze, which hides everything 12 km away (Spec 06). A picture takes in 22% of the circle round the camera, about 100 km² of the 450. Today every layer is
   drawn whole, always. Far tiles are drawn as simple shapes (REND-45) in one piece, near ones house by house.
-- **What the storm can reach** is the damage range of 6 radii of maximum wind (at most 2.4 km, for the EF5), the storm's own strongest gusts, and wherever a flying piece comes down. A standing EF4 or EF5 reaches 14–18 km², without those gusts (slice C measures them); moving, it adds about
-  0.07 km² a second. So a tile is built well before anything gets to it, on a thread that has time, and joins the sim at a step set by the storm's place, never by the clock on the wall.
+- **What the storm can reach** is the damage range of 6 radii of maximum wind (1.8 km for the EF4 wedge, 2.1 for the EF5, 2.4 for the 400 mph what-if), the storm's own strongest gusts, and wherever a flying piece comes down. A standing EF4 wedge reaches 10 km² and an EF5 14, without those gusts (slice C measures them);
+  moving, they add 0.05 and 0.07 km² a second. So a tile is built well before anything gets to it, on a thread that has time, and joins the sim at a step set by the storm's place, never by the clock on the wall.
 - **Nothing is false.** A house in view is the house the storm would hit. Until something reaches it, a building has no effect on the storm but its roughness, which comes from the layout. So the moment it is built can't change the run, and a
   test checks that it doesn't (TOWN-22).
 - **Steering stays free.** The storm's direction can be changed while it runs; since tiles are built round the storm and not along a path planned beforehand, it may go wherever its lifetime takes it.
@@ -88,7 +90,7 @@ In this order, each step from a random stream of its own, so that a change in a 
 |---|---|---|---|
 | before 1950 | grid, alleys left out | 32% | 13–15% |
 | 1950s–1960s | bent, roughly parallel streets | 19–24% | 16–20% |
-| 1970s–1990s | loops and cul-de-sacs, few ways in | 12–15% | 25–28% |
+| 1970s–1990s | in pieces of 40 acres: a winding way in, cul-de-sacs and short loops off it | 12–15% | 25–28% |
 | since 2000 | winding but connected | 14–21% | 18–25% |
 
 Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decade). Blocks: an urban street segment averages about 125 m in tracts from before 1940 and 150 m in those of the
@@ -130,7 +132,7 @@ First, Fourth; Main is seventh). Highway numbers are ones no real road of that k
 - **The town has its own number,** apart from the storm's seed. The same storm can cross many towns, and many storms the same town. A type and a number give the same town on every machine.
 - **Small town and medium city: the tornado starts in the fields,** just outside the outline, and heads across the town. Today the middle of its path lies on the town's center (INST-24). New rule: the path's line still
   passes through the town's middle, but if half its length is less than the distance from there to the outline, the start moves back to just outside it. A weak tornado then dies in the suburbs, as most do.
-- **Metros: it touches down inside.** An EF4's path is 5.5 km long and the city is 27–76 km across, so a storm crosses only a small part of it, as real ones do. Unless told otherwise it goes from the suburbs toward a denser part.
+- **Metros: it touches down inside.** An EF4 wedge's path is 5.6 km long and the city is 27–76 km across, so a storm crosses only a small part of it, as real ones do. Unless told otherwise it goes from the suburbs toward a denser part.
 - **Choosing where: a small map of the town** (the user's decision), opened from the Town control. It is drawn from the plan alone, so it shows a whole metro at once: outline, density, highways and main roads, centers and district names, and a
   scale bar. The tornado's path lies on it at its true length and damage width for the preset, speed and direction set.
   - *Dragging the path moves it.* Its direction stays with the Direction control, and the line on the map turns with that. On a phone it works by touch.
@@ -204,7 +206,7 @@ comes to them, so numbers already given never change. The same tile goes to ever
 **Farms:** 804 acres on average in Kansas and 467 in Oklahoma (USDA Census of Agriculture 2022, state profiles; search excerpt), so a farm for every 3.3 and 1.9 km².
 **Freeways:** [FHWA](https://www.fhwa.dot.gov/programadmin/interstate.cfm) (search excerpt).
 
-**Still to find (slice A):** schools, churches and hospitals per resident; shop and office floor area per resident; setbacks and lot sizes by decade; the cul-de-sac's circle; collector and arterial
+**Still to find (slice A):** how a city's land divides into homes, shops, industry, parks and open ground; how much of a town was built in each era (Census table B25034); schools, churches and hospitals per resident; shop and office floor area per resident; setbacks and lot sizes by decade; the cul-de-sac's circle; collector and arterial
 sections from a named city; two-story share by decade; how tall downtowns are by city size.
 
 ## Acceptance criteria
@@ -252,8 +254,8 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
 
 - **Per step:** nothing new for the storm's part of the city, and nothing at all for the rest. Today some work still goes through every building of the town (the list of waiting buildings, the typed ones, the parked vehicles); with tiles it goes
   through the built ones only. What a step costs follows what stands under the core (SIM-19), so density sets the price, and TOWN-18 watches it.
-- **Building ahead of the storm:** today's town takes 1.5 s for 6.8 km² in a cold test process (3,510 houses, 298 typed buildings, 18,854 trees, 664 poles, 7,771 vehicles, 78 MB), 0.23 s a km². An EF4 needs 0.07 km² a second: 1.6% of one
-  thread, 6.5% at 4×. The first 14 km² at the start would take 3.2 s on one thread, so they are shared out, or built nearest first while the tornado forms.
+- **Building ahead of the storm:** today's town takes 1.5 s for 6.8 km² in a cold test process (3,510 houses, 298 typed buildings, 18,854 trees, 664 poles, 7,771 vehicles, 78 MB), 0.23 s a km². An EF5 needs 0.07 km² a second: 1.6% of one
+  thread, 6.5% at 4×; an EF4 wedge three quarters of that. The first 10–14 km² at the start would take 2.3–3.2 s on one thread, so they are shared out, or built nearest first while the tornado forms.
 - **Layout to the haze's end:** 450 km² round the camera, 100 of them in view. At today's 0.23 s a km² that would take minutes, so a layout may hold only places and sizes: at most 10 ms a km² *(target)*, in view first.
 - **Drawing:** in a major metro about 2,700 homes are in view within 2.8 km, where houses are drawn in full; the mixed town draws all of its 3,510 always. Beyond, up to 47,000 more homes as simple shapes, more than half of them past 8 km
   in haze that covers more than half of them. The first is no more than today; the second is the new cost, and slice A measures it.
@@ -285,6 +287,8 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.4 (2026-12-28): what the map mock-ups showed: small towns are 1.5–2.3 km across, not 3–4 (their published density is that of the city limits, fields included); homes fill about half of a city's land; suburbs of the 1970s to 1990s in 40-acre pieces.
+  Corrected: the storm's reach was worked out with the 400 mph what-if's width instead of the EF5's, and the EF5's instead of the EF4's.
 - v0.3 (2026-12-28): the user chose a small map of the town to drag the path on; what it shows and does, and TOWN-27.
 - v0.2 (2026-12-28): the user wants cities at their real size, whole. A city now has a plan for all of it, a layout for what is in view and buildings where the storm is; the map limit and the cut sides of metros are gone; sizes and housing
   come from whole urban areas; metros have several centers; the storm's place in a big city is open; TOWN-05, 06, 11 and 12 changed, TOWN-21 to 26 new.

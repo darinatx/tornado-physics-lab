@@ -27,7 +27,7 @@ Agreed earlier: barns, outbuildings and grain silos come with the rural settleme
   is what makes lookups fast, and it can't describe a curve or a diagonal.
 - **Buildings can already stand at any angle.** Hit tests, heavy debris and drawing turn with each building. Only the planning assumes the grid.
 - **House damage may depend on it.** With all fronts facing two ways, one storm heading always meets the same walls. Streets in every direction even that out (TOWN-20 checks it).
-- **Physics cost follows the storm, not the city:** four times the area costs 7% more a step (Phase 14, SIM-19). A standing EF4 or EF5 reaches 14–18 km², a moving one 0.07 km² more a second (the gusts of the storm around it, which reach farther, not counted). Building that ahead of it takes under 2% of a
+- **Physics cost follows the storm, not the city:** four times the area costs 7% more a step (Phase 14, SIM-19). A standing EF4 wedge reaches 10 km² and an EF5 14; moving, they add 0.05 and 0.07 km² a second (the gusts of the storm around it, which reach farther, not counted). Building that ahead of it takes under 2% of a
   thread at today's speed (0.23 s a km²), so the size of the city needn't matter to the physics at all.
 - **Everything is drawn, always.** Every layer of the town is one mesh that is never left out, in view or not. Phase 14 looked at that and left it: in the Chaser view the whole small town is in front of the camera. In a city that goes on all
   round, 78% is out of view.
@@ -35,6 +35,15 @@ Agreed earlier: barns, outbuildings and grain silos come with the rural settleme
 - **What it costs to lay out, hold in memory and draw that was never measured.** The city's size doesn't enter; the haze's distance does.
 - **There is no room per step.** The mixed town's sim worker is at 4.09 of its 4 ms (Phase 15's full benchmark; BL-142). A town denser under the core than the mixed town goes over.
 - **Weak tornadoes are short.** An EF0's path is 3.8 km. Centered on a town 5 km wide, it would touch down among the houses.
+
+## Map mock-ups (2026-12-28)
+
+Before any slice, at the user's wish: a page with maps from a throwaway version of the growth rules, all five types, with streets, houses and the path to drag. It isn't the sim's code and isn't in the repository. What it showed:
+
+- **The growth rule works.** Five kinds of town come out of one rule. Large metros are 39–51 km end to end (Wichita and Oklahoma City 42–55), the major metro 118–146 × 74–82 km (Dallas–Fort Worth 120 × 95). Outlines fill 40–65% of the box round
+  them, real ones 32–40%, so medium cities in particular should be more uneven.
+- **A whole metro's plan takes about 0.1 s,** and the streets and houses of a whole medium city about 0.05 s, as plain places and sizes in one thread. The layout target of 10 ms a km² is well within reach; trees, poles and cars weren't in it.
+- **What needed correcting in Spec 24:** small towns were planned twice too wide, half of a city's land isn't homes, and one ring road with dead ends for each half mile looked unnatural.
 
 ## Rules for the phase
 
@@ -51,7 +60,7 @@ Two unknowns can sink the plan, so they come first.
 
 1. **The picture.** Today's houses and trees repeated in tiles out to the haze, for a look only: tiles out of view left out, far ones as simple shapes in one piece. Frames on time in the frame test's three views and from 100 m above a
    metro, memory, graphics memory, a quick turn, a jump to another view.
-2. **The physics.** The test town of four mixed towns side by side, which exists, put in the app: load time and memory. It is about three quarters of what an EF4 reaches in its whole life (37 km²).
+2. **The physics.** The test town of four mixed towns side by side, which exists, put in the app: load time and memory. It is nine tenths of what an EF4 wedge reaches in its whole life (30 km²).
 3. **Roads that aren't a grid.** The new road description, its lookup and its drawing, on one piece: a bent street with a cul-de-sac, some 20 houses with driveways and walks, trees, poles and cars.
 4. **The rest of the sources** (Spec 24 and 25, Still to find).
 - *Shown to the user:* the view over a city that goes on to the horizon, the street, and the figures. *If the picture costs too much, the user chooses here:* simpler shapes sooner, or a haze that ends nearer (at 8 km there is
