@@ -1,9 +1,8 @@
 # Phase 15 — Wind balance
 
-Status: Planning. Drafted 2026-12-27 on branch `phase-15-wind-balance`. Phase 14 isn't closed, so this is a plan only: no code, no config
-values, no tests, and no edits to existing specs (what they need is listed below). When `phase-14-done` is there: merge `main`, read what
-Phase 14's fixes changed, correct this plan, then start slice A. The phase's roadmap row and notes are on Phase 14's branch (`a86e3ed`) and
-arrive with it.
+Status: In progress since 2026-12-28 (`phase-14-done` is on `main`; merged at `c9f0a5d`, the "before" of every comparison here). Slices A to C are built; what each found is
+under "Slice notes". The model as built is Spec 01 v4.0; the trial below is what it grew from. Detailed (member-by-member) houses left the storm just before (Spec 09 v0.32), so this
+phase meets them only in the structure lab.
 
 ## Goal
 
@@ -61,7 +60,7 @@ Russell against the sim, for a core of 60 m and a swirl of 40 m/s (inflow, m/s):
 | 8 m | 5 | 17 | 5 |
 | 14 m | 1 | 15 | 2 |
 
-## Proposed model
+## Proposed model (superseded by Spec 01 v4.0)
 
 Tried in a throwaway script outside the project on 2026-12-27. The exact form is settled in Spec 01, before any code.
 
@@ -106,7 +105,7 @@ as much as the slow inflow needs in the five presets measured, so that inflow ne
   EF4, EF5). The small tornadoes may need a slightly higher peak speed to keep their rating.
 - **At 100 m the updraft falls by a third to two thirds.** This is the change most likely to be seen: heavier debris should stay lower.
 
-## To settle in the spec
+## To settle in the spec (settled: Spec 01 v4.0, decisions 12 and 13; see slice A below)
 
 Physics choices, made by Claude after slice A (CLAUDE.md, rule 1):
 
@@ -156,7 +155,7 @@ holds up, it becomes a phase of its own, because its cost is in the damage calib
 | Ground tracks and fallen trees (`groundTrack.ts`; TREE-06, TERR-16) | the ceiling on the 2 m wind still lies above the wind; rows still converge on one line; the inflow angle is compared with Joplin |
 | Roughness by direction (Spec 17) | it is read for the wind's direction at 20 m, which turns less inward than today |
 | The storm report (`stormRecord.ts`) | winds agree with the field; reports saved before this phase still open, with the old depth setting read sensibly |
-| Dust layer and suction vortex tubes (REND-31, REND-25) | the dust is as deep as the new inflow; the tubes lean by the updraft at their height, not by W_max all the way up |
+| Dust layer and suction vortex tubes (REND-31, REND-25) | the dust is as deep as the new inflow; the tubes keep their lean (Spec 06 decision 28: by the updraft at each height they would wind 200° round) |
 | Radar (RADAR-04, 09, 13, 14) | the tornado's winds are the sim's; the debris signature is recomputed, not adjusted |
 | Wind tunnel and structure lab | the tunnel is unchanged; the lab's inflow depth control becomes the new one |
 | Settings changed in mid-run, a reset, the life cycle | the balance holds at every moment, also with a core still growing |
@@ -209,3 +208,40 @@ three are at or near their 4 ms budget (3.7 to 4.4 ms a step). So the limit is f
 4. Lofting, the debris signature and the fallen trees are measured before and after. Each stays in its published range, or the user decides.
 5. The wind lookup takes no longer than at the phase's start, and no benchmark scene is more than 10% slower.
 6. The user has seen the EF4 and the EF1 before and after, and signs off.
+
+## Slice notes
+
+### A — Evidence and a "before"
+
+Read: Rotunno et al. 2016 and Nolan 2025 with Kosiba and Wurman's reply (the comment on their 2023 paper). Not opened: the 2023 paper itself, Refan 2017 and Nolan 2013 (their servers refused).
+
+1. **Where the shallow layer's air rises:** low down and near the axis in a one-celled tornado. Low-swirl simulations have their strongest updrafts 8 to 20 m up, about twice the swirl, so the
+   trial's even spread (3 to 4 m/s at 30 m) was too weak. As built, an EF1's axis has 12 m/s at 30 m.
+2. **The storm's wind beside the slow inflow:** the slow inflow is whole inside R_max and beyond it gives way to the storm's own wind by the weight the forward motion already uses (WIND-39).
+3. **The eye's outflow** follows from the balance: the air the two-celled downdraft brings to the ground. 4 to 7 m/s at 1 m for the EF4s and the EF5, inside 0.45 R_max.
+4. **The depth** follows the core's radius of the moment, so the balance holds while it grows and shrinks.
+5. **Settings outside the presets** balance as well (WIND-34's extremes). The core updraft fades with a swirl under 10 m/s, so none stands without a vortex.
+
+**The height of the strongest wind: leave it (the user decides).** Kosiba and Wurman's finding is about momentary winds: in their radar cases the fastest are often under 15 m. Averaged over time
+the wind peaks at 30 to 70 m up, and the fastest 3-second gusts at 10 m average 10 to 25% over the wind aloft. The sim works in 3-second gusts, and its 10 m gusts are 20% over the wind aloft: inside that range.
+
+### B — The wind
+
+- Spec 01 v4.0: WIND-04, 05, 16, 17, 24, 25 and 30 restated, WIND-34 to 40 new. One function gives inflow and updraft; they balance to a few millionths.
+- **The presets keep their rated wind:** a small core's inflow is weaker at 10 m, so all read 1.5 to 4% lower and the wide EF4 slipped under the EF4 line in two of four runs. V_peak goes up by
+  1 m/s (2 for the typical EF4), which brings each back within 1.6% (Spec 07 decision 9).
+- **Paths:** in its storm the EF5's is 2.60 km as before. With no storm at all the widest grow by 5 to 10% (WIND-24).
+
+### C — Where it meets the rest
+
+| Where | Outcome |
+|---|---|
+| The storm's hand-over at the cloud base | no jump, base 250 m to 2.5 km, weak to EF5 (new test) |
+| Buildings, trees, poles, cars waiting for their wind | the bound covers the new inflow: every preset passing, growing and roping out, 1 to 40 m up (new test); whole storms break the same parts at the same steps, waiting or not (existing test) |
+| The ceilings the ground track and the storm report use | above the wind everywhere (WIND-40; their own tests pass) |
+| Ground scour (TERR-19) | still on target without retuning: the wide EF4's core 78% stripped and 21% bare at its old V_peak, the EF5's all bare, the EF2 none |
+| Dust layer | λ·R_max deep; its table needed two more distances under the eye (REND-31) |
+| Saved storm reports | open as before; the inflow depth is now listed as a share of the core radius under a new name, so an old "50" can't be misread |
+| Wind tunnel, structure lab | the tunnel is unchanged; the lab's control is the new one |
+
+**Found on the way, older than this phase, and fixed:** a light piece under a steeple's roof could leave through the wall (Spec 22 v1.21): 1 in 116,000 thrown pieces, with the old wind and the new. None now.

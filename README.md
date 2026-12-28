@@ -17,8 +17,10 @@ window, lifted roof and flying 2×4 can be traced back to a physical quantity yo
 **The tornado.** A parametric 3D wind field covering EF0 to EF5:
 - **Rotation:** a modified Rankine vortex, with swirl speeds peaking near the ground where
   the inflow turns upward.
-- **Air flow:** inflow in the boundary layer, and one-cell or two-cell updrafts depending on
-  the swirl ratio.
+- **Air flow:** the air rushing in along the ground is the air that rises in the core, at every
+  height. The inflow layer is about a fifth of the core's radius deep, as radar measures it.
+  Depending on the swirl ratio the core has one cell, rising all through, or two: a ring of
+  rising air round an eye where air sinks and spreads outward along the ground.
 - **Motion:** forward motion that makes one side of the path stronger than the other.
 - **Pressure:** a pressure drop at the center from cyclostrophic balance.
 - **Lifecycle:** the tornado forms, matures and dissipates. Wind speeds are 3-second gusts,
