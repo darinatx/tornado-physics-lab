@@ -248,6 +248,8 @@ export interface CityView {
   readonly side: { color: THREE.Color; cover: number };
   /** Before each picture: make and show what it needs. `height`: the picture's (pixels). */
   update(camera: THREE.PerspectiveCamera, eye: Eye, height: number): void;
+  /** After a lost graphics context: all of it is made again. */
+  restored(): void;
   stats(): { tiles: number; full: number; drawn: number; drawnFull: number; bytes: number; madeMs: number };
   dispose(): void;
 }
@@ -352,24 +354,22 @@ export function createCityView(seed: number): CityView {
       return a;
     };
     for (const p of k.parts) {
-      let geo = p.geometry;
-      if (p.more.length || !p.matrices) {
-        geo = p.matrices ? new THREE.BufferGeometry() : new THREE.InstancedBufferGeometry();
-        geo.index = p.geometry.index;
-        for (const [name, a] of Object.entries(p.geometry.attributes)) if (!p.more.some((m) => m.name === name)) geo.setAttribute(name, a);
-        for (const m of p.more) {
-          const data = m.data.slice();
-          // (The wires' shader takes places in the world.)
-          if (m.place)
-            for (let i = 0; i < data.length; i += 3) {
-              data[i]! += at.x;
-              data[i + 2]! += at.z;
-            }
-          geo.setAttribute(m.name, own(data, m.size));
-        }
-        if (!p.matrices) (geo as THREE.InstancedBufferGeometry).instanceCount = p.n;
+      // (A geometry of its own, though its shape is shared: else every tile's draw would bind all buffers anew.)
+      const geo = p.matrices ? new THREE.BufferGeometry() : new THREE.InstancedBufferGeometry();
+      geo.index = p.geometry.index;
+      for (const [name, a] of Object.entries(p.geometry.attributes)) if (!p.more.some((m) => m.name === name)) geo.setAttribute(name, a);
+      for (const m of p.more) {
+        const data = m.data.slice();
+        // (The wires' shader takes places in the world.)
+        if (m.place)
+          for (let i = 0; i < data.length; i += 3) {
+            data[i]! += at.x;
+            data[i + 2]! += at.z;
+          }
+        geo.setAttribute(m.name, own(data, m.size));
       }
       if (!p.matrices) {
+        (geo as THREE.InstancedBufferGeometry).instanceCount = p.n;
         g.add(new THREE.Mesh(geo, p.material));
         continue;
       }
@@ -390,14 +390,22 @@ export function createCityView(seed: number): CityView {
     if (!o || !g) return;
     group.remove(g);
     for (const c of g.children as THREE.Mesh[]) {
-      // (What belongs to every tile stays: only this one's buffers go.)
       if (c instanceof THREE.InstancedMesh) c.dispose();
-      const shared = kinds[slotOf(t.ix, t.iz)]!.parts.some((p) => p.geometry === c.geometry);
-      if (!shared) c.geometry.dispose();
+      // (What belongs to every tile stays: only this one's buffers go.)
+      c.geometry.index = null;
+      for (const [name, a] of Object.entries(c.geometry.attributes)) if (!(a as THREE.InstancedBufferAttribute).isInstancedBufferAttribute && !(a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) c.geometry.deleteAttribute(name);
+      c.geometry.dispose();
     }
     delete o[what];
     bytes -= what === "full" ? o.bytes : o.simpleBytes;
     if (!o.simple && !o.full) made.delete(t);
+  }
+
+  function clear(): void {
+    for (const t of [...made.keys()]) {
+      drop(t, "simple");
+      drop(t, "full");
+    }
   }
 
   const frustum = new THREE.Frustum();
@@ -440,11 +448,12 @@ export function createCityView(seed: number): CityView {
       }
       return { tiles: field.tiles.size, full: n, drawn, drawnFull, bytes, madeMs };
     },
+    restored() {
+      clear();
+      field.forget();
+    },
     dispose() {
-      for (const t of [...made.keys()]) {
-        drop(t, "simple");
-        drop(t, "full");
-      }
+      clear();
       group.removeFromParent();
     },
   };

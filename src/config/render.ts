@@ -274,8 +274,9 @@ export const CITY_VIEW = {
   reach: 12_000,
   /** From this share of the reach on the ground takes that color. */
   blend: 0.85,
-  /** Tiles kept beyond the reach before they are given up (m). */
+  /** Tiles kept beyond the reach before they are given up (m); the tiles round the camera are listed anew when it has moved `step` (m). */
   keep: 900,
+  step: 100,
   /** Made in one draw at most, beside those in view, which all are: tiles of simple shapes; and tiles in full, those in view included. */
   simple: 12,
   full: 2,

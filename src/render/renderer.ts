@@ -236,6 +236,7 @@ export function createRenderer(
       leaves.points.geometry.attributes.position!.needsUpdate = true;
       leaves.points.geometry.attributes.color!.needsUpdate = true;
       env.ground.restored();
+      city?.view.restored();
       for (const cb of restoredCbs) cb();
     },
   });

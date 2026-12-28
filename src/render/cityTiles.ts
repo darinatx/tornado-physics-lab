@@ -48,11 +48,19 @@ const MARGIN = 0.05;
 
 export class TileField {
   readonly tiles = new Map<string, Tile>();
+  /** Where the camera was when the tiles round it were last listed. */
+  private at: TileEye | null = null;
+
+  /** Nothing is made any more: a lost graphics context. */
+  forget(): void {
+    this.tiles.clear();
+    this.at = null;
+  }
 
   /** The tiles round this eye: every one in view within reach has at least its simple shapes made in this draw; others follow, nearest first. */
   update(eye: TileEye, inView: InView): TileWork {
     const { tiles } = this;
-    const { reach, keep } = CITY_VIEW;
+    const { reach, keep, step } = CITY_VIEW;
     const work: TileWork = { simple: [], full: [], dropSimple: [], dropFull: [] };
     const away = (ix: number, iz: number) => {
       const m = middleOf(ix, iz);
@@ -67,17 +75,19 @@ export class TileField {
       if (t.full) work.dropFull.push(t);
       tiles.delete(key);
     }
-    const [nx, nz] = [Math.ceil(reach / TILE.x) + 1, Math.ceil(reach / TILE.z) + 1];
-    const [cx, cz] = [Math.round((eye.x - TILE.cx) / TILE.x), Math.round((eye.z - TILE.cz) / TILE.z)];
-    for (let iz = cz - nz; iz <= cz + nz; iz++)
-      for (let ix = cx - nx; ix <= cx + nx; ix++) {
-        // (The town itself is the sim's.)
-        if (Math.abs(ix) <= 1 && Math.abs(iz) <= 1) continue;
-        const d = away(ix, iz);
-        if (d > reach) continue;
-        const key = `${ix},${iz}`;
-        if (!tiles.has(key)) tiles.set(key, { ix, iz, simple: false, full: false, d, seen: false, draw: "none" });
-      }
+    if (!this.at || Math.hypot(eye.x - this.at.x, eye.y - this.at.y, eye.z - this.at.z) > step) {
+      this.at = { ...eye };
+      const [nx, nz] = [Math.ceil((reach + step) / TILE.x) + 1, Math.ceil((reach + step) / TILE.z) + 1];
+      const [cx, cz] = [Math.round((eye.x - TILE.cx) / TILE.x), Math.round((eye.z - TILE.cz) / TILE.z)];
+      for (let iz = cz - nz; iz <= cz + nz; iz++)
+        for (let ix = cx - nx; ix <= cx + nx; ix++) {
+          // (The town itself is the sim's.)
+          if (Math.abs(ix) <= 1 && Math.abs(iz) <= 1) continue;
+          const d = away(ix, iz);
+          const key = `${ix},${iz}`;
+          if (d <= reach + step && !tiles.has(key)) tiles.set(key, { ix, iz, simple: false, full: false, d, seen: false, draw: "none" });
+        }
+    }
     const wait: Tile[] = [];
     const near: Tile[] = [];
     for (const t of tiles.values()) {

@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.52) — Phases 1–4, 9, 10, 12–15
+Status: Approved (v1.53) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -221,6 +221,10 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 | FAR_SHAPES size / pixels | m / px | 1.2 / 0.5 | v1.48: houses and trees in simpler shapes from where this size covers less than that (REND-45) |
 | FAR_SHAPES margin / again | – | 0.05 / 0.01 | v1.48: shares of that limit: in full again only this much nearer; looked at again when the camera has moved this much |
 | FAR_SHAPES houses / trees | per draw | 150 / 2000 | v1.48: changed over at most, after a jump to another view |
+| CITY_VIEW reach / blend | m / – | 12000 / 0.85 | v1.53: shapes are drawn this far out: a house (12 m) is one pixel wide there in a picture 1080 tall; from this share of it on the ground takes the city's color |
+| CITY_VIEW split / keep / step | – / m / m | 3 / 900 / 100 | v1.53: tiles to a side of the town; kept this far beyond the reach; listed anew when the camera has moved this far |
+| CITY_VIEW simple / full | per draw | 12 / 2 | v1.53: tiles made ahead of need, besides those in view; tiles made in full |
+| CITY_VIEW map / mapFrom | texels / m | 1024 / 2–5 | v1.53: the town's ground from above, once, and the pixel sizes over which it takes over from the exact drawing |
 | GLASS pane / frame | m | 1.6 / 0.04 | v1.52: a window's panes at about this width; half a frame member (typical curtain wall and storefront; estimates) |
 | GLASS spread / fall | s | 0.3 / 0.3 | v1.52: over which a bay's panes break, and one falls out (estimates: cracks run at 1,500 m/s, so what takes time is the falling: 0.44 m in 0.3 s) |
 | GLASS teeth / corner | m | 0.5, 0.26, 0.16 / 0.8 | v1.52: the longest glass left at a pane's foot, sides and head, and the largest piece left in a corner (estimates) |
@@ -460,6 +464,13 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   a little, loses speed to friction, and falls. In front of the wall it hit, the wind towards that wall fades to nothing at it (over the last 5 m: air can't blow through), so glass falls along a wall and isn't pinned there. They lie where they land, and fall on when what they lie on goes. At the tier's cap (4,000 / 4,000 / 2,500) the oldest lying ones
   are used again and new ones thinned evenly, each then standing for more; none flying is cut short. The same seed and run give the same shards. Seen small, a shard is a dot
   that covers what the glass it stands for would (REND-32's rule); each turns as it flies and flashes when it mirrors the sun or the bright sky.
+- **REND-49** *(v1.53)*: Roads that aren't a grid (Spec 24, lines and arcs) are drawn in the ground's own material as the grid's streets are (REND-35): from the very lists the sim looks them up in,
+  so that what is drawn at a point is what `surfaceAt` gives there, with edges sharp at any distance. A lawn beside such roads has no lot pattern, since it isn't cut into the grid's lots.
+- **REND-50** *(v1.53, for Spec 24's look-only city)*: With "City all round" on, the mixed town is repeated on every side of itself, by whole blocks (2,600 × 2,530 m), so that each town's last street is the
+  next one's first. It is cut into tiles, nine a town. **Every tile that is in view and nearer than 12 km is drawn in the same picture,** after a quick turn or a jump to another view too, and no other is. Within the distance of
+  REND-45 it is drawn as the town is; until that is made, and beyond, as one piece of simple shapes, in which every building and tree has its own place, size, angle, height and color. None stands
+  on the town itself, whose own things are drawn as ever. Past 12 km the ground has the color of what stands there, seen as flat as one looks. The switch works with the mixed town only, changes nothing in the sim,
+  and with it off the picture is the one from before. It holds for another seed or town, the storm on and off, and a lost graphics context.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -737,8 +748,17 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    the glass is drawn as the leaves are (Spec 15, decision 27): particles of the view's own in the same wind. Unlike leaves they are looked at from close by beside walls, so they meet buildings, by the sim's own tests. Considered:
    shards spread round the two pieces, as paper round its tracer (REND-32): cheaper, but the cloud would start round two points instead of over the window, and its shards would pass through walls.
 
+30. **Roads as lines and arcs, and a city to the horizon (v1.53, Phase 16 slice A):** the roads' lists go to the shader as they are, in one texture, with the 2 m cells' short lists the sim uses (Spec 24, Lookup): one way to work out a
+   distance, in two languages. The city is a trial of what drawing a metro costs, before the generator exists. *Haze can't hide a city's edge:* it is complete at 12 km only with the storm off; with the
+   storm on it runs from 6 to 150 km, because a storm is watched from far away. So the last shapes are at the distance where a house is one pixel wide, and beyond them the ground takes their mean color, lit as walls, roofs and crowns
+   are, by as much of the line of sight as they would block: 1 − exp(−c·d/h) for a camera h above the ground looking d away, c the outline there is to a square metre of ground (about 0.1).
+   Far tiles are two draws each: 32 bytes a building, 16 a tree, whole numbers unpacked in the shader. Each tile has its own copy, as a city without repeats would need. Considered and not taken: one copy drawn many times (it would hide
+   what memory costs); pictures of far tiles (they turn with the camera).
+
 ## Changelog
 
+- v1.53 (2026-12-28, Phase 16 slice A): roads as lines and arcs in the ground's material (REND-49); the look-only city to the horizon (REND-50, decision 30). **Cost:** none in the physics step; none in the picture with the switch off and a town on the grid.
+  With the city on: Spec 24, Cost. Approved.
 - v1.52 (2026-12-28): typed buildings' windows break into shards that fly, and leave their frame with teeth of glass in it (REND-47, REND-48, decision 29; REND-34). Found by the user. **Cost:** the main thread's, none while no glass flies; with 4,000 shards in the air (the cap, glass breaking all over downtown in a violent EF4's wind) 0.23 ms a draw at 1×, 0.8 ms at 4× (1.4 ms drawn at 30 fps). A tower redrawn as its parts go: 0.43 → 0.52 ms. No work in the physics step. Approved.
 - v1.51 (2026-12-28, Phase 15): the ground dust layer is as deep as Spec 01 v4.0's inflow layer, λ·R_max: 60 m for the wide EF4 (was 50 for all), 14 m for a small EF1. Its table has 10 distances instead of 8,
   one of them on R_max: the wind now turns outward under an eye, and 8 missed the rule by 0.11 there (REND-31). The tubes' lean is unchanged (decision 28). **Cost:** 24 more looks at the wind a frame, about 0.01 ms. Approved.

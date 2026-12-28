@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.17) — Phase 16. **Approved so far: slice A's part,** that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews.
+Status: Draft (v0.18) — Phase 16. **Approved so far: slice A's part,** that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -49,13 +49,13 @@ A metro of 2.3 million homes can't be built house by house, and needn't be. It e
 | Level | What it holds | For which part | When |
 |---|---|---|---|
 | **Plan** | outline, centers, highways, section roads, each 400 m cell's age, density and use, names | the whole city: about 28,000 cells for the largest | once, at the start |
-| **Layout** | every street, lot, footprint, tree, pole and parked car: place, size, color | what is in view up to the haze, and round the storm as far as the wind's fetch | as the camera and the storm move, nearest first |
+| **Layout** | every street, lot, footprint, tree, pole and parked car: place, size, color | what is in view up to 12 km, and round the storm as far as the wind's fetch | as the camera and the storm move, nearest first |
 | **Built** | what the physics needs: roofs, walls, windows, trunks, cars that can move | what the storm can reach | before it gets there |
 | **Left behind** | what happened: each building's damage and cause, what is missing from it, where its debris, trees and cars lie | what the storm has passed | once it is out of reach and nothing there gets anywhere any more |
 
 - **Tiles.** Layout is made a quarter section at a time (805 m square, 0.65 km², bounded by section and half-section roads). A tile depends only on the plan and its own number, never on which others exist or in what order
   they were made. Where a street crosses into the next tile is drawn from a random stream that belongs to their common edge, so both sides agree.
-- **What is in view.** Nothing is drawn behind the camera or beyond the haze, which hides everything 12 km away (Spec 06). A picture takes in 22% of the circle round the camera, about 100 km² of the 450. Today every layer is
+- **What is in view.** Nothing is drawn behind the camera or beyond 12 km, where a house is one pixel wide; from there on the ground has the city's color (Spec 06, REND-50). *(v0.18: haze doesn't hide what is there while a storm is on.)* A picture takes in 22% of the circle round the camera, about 100 km² of the 450. Today every layer is
   drawn whole, always. Far tiles are drawn as simple shapes (REND-45) in one piece, near ones house by house.
 - **What the storm can reach** is the damage range of 6 radii of maximum wind (1.8 km for the EF4 wedge, 2.1 for the EF5, 2.4 for the 400 mph what-if), the storm's own strongest gusts, and wherever a flying piece comes down. A standing EF4 wedge reaches 10 km² and an EF5 14, without those gusts (slice C measures them);
   moving, they add 0.05 and 0.07 km² a second. So a tile is built well before anything gets to it, on a thread that has time, and joins the sim at a step set by the storm's place, never by the clock on the wall.
@@ -179,8 +179,9 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
 - Each house comes from today's house generator (`randomHouseSpec`, `twoStorySpec`): same sizes, classes, shares and colors. Garages, driveways, walks, trees, poles and parked cars follow the rules of Specs 05, 15 and 23, turned to the street.
 - Everything in it is real: the storm crosses it, houses come apart, poles and trees fall, cars move. It stands on lawn, with farmland round it.
 
-**A city to the horizon** (a switch beside it, look only). The mixed town is repeated on every side of itself, out to the haze's end, for as far as the ground is drawn round the camera. It has the density of a major metro (519 homes a km²; Dallas–Fort Worth has 513), so what it costs to draw is what the largest type will cost.
-- It is cut into tiles of a third of the town (867 m; the real ones will be 805 m). A tile is drawn only where it is in view and nearer than the haze's end. Tiles near the camera are drawn as the town itself is; beyond the distance at which the town takes its simple shapes (REND-45) a tile is one piece of simple shapes.
+**A city to the horizon** ("City all round (look only)" under Display). The mixed town is repeated on every side of itself, out to 12 km round the camera: there a house is one pixel wide. Beyond, the ground has the city's color (REND-50).
+**Haze doesn't end it** *(found in slice A; this spec had counted on it)*: haze is complete at 12 km only with the storm off. With the storm on, which is how the app opens, it runs from 6 to 150 km. It has the density of a major metro (519 homes a km²; Dallas–Fort Worth has 513), so what it costs to draw is what the largest type will cost.
+- It repeats by whole blocks, 2,600 m west to east and 2,530 m north to south, so that streets meet, and is cut into tiles of a third of that (867 × 843 m; the real ones will be 805 m). A tile is drawn only where it is in view and nearer than those 12 km. Tiles near the camera are drawn as the town itself is; beyond the distance at which the town takes its simple shapes (REND-45) a tile is one piece of simple shapes.
 - Each tile holds its own data, though they repeat, so that memory is measured as a city without repeats would need it.
 - The storm doesn't touch it: it has no physics, no damage and no effect on the wind, and the panel says so.
 
@@ -354,8 +355,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-23**: Nothing is reached before it is built: over every preset, at 1× and 4×, with the direction changed on the way, no damaging wind, gust, falling tree or piece of debris gets to a tile that isn't. A piece that comes down kilometres
   away finds the houses there.
 - **TOWN-24** *(validation, timed)*: The same storm over the same neighborhood costs at most 5%* more a step in a major metro than in a town that ends where the storm's reach does.
-- **TOWN-25**: Only tiles that are in view and nearer than the haze's end are drawn, and all of those are: after a quick turn or a jump to another view none is missing for longer than one frame*, and none appears out of nothing where the haze
-  covers less than half*.
+- **TOWN-25**: Only tiles that are in view and nearer than 12 km are drawn, and all of those are: after a quick turn or a jump to another view none is missing for longer than one frame*, and none appears out of nothing that is larger than a pixel*.
 - **TOWN-26**: What is drawn is what is there: every building in view has the place, size, angle, height and color of the one the sim builds.
 
 - **TOWN-27**: The town's map shows the path where the storm then goes: start, end and damage width within 50 m* of the run's own, at every length from 2 km to the longest. Dragging it moves the storm by the same distance, and pulling an end changes only the time at full strength and the direction; every tile of the town stays as it was; no drag or slide changes the zoom; Reset brings back the first
@@ -397,9 +397,9 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
   thread, 6.5% at 4×; an EF4 wedge three quarters of that. The first 10–14 km² at the start would take 2.3–3.2 s on one thread, so they are shared out, or built nearest first while the tornado forms.
 - **A long path** costs no more per step, only more steps: 50 km at 15 m/s are 56 minutes. What grows with it is memory (Tiles left behind) and the report. A reduced building needs its damage, causes and missing parts, about 0.3 kB *(estimate)*: 30 MB for
   100,000 homes.
-- **Layout to the haze's end:** 450 km² round the camera, 100 of them in view. At today's 0.23 s a km² that would take minutes, so a layout may hold only places and sizes: at most 10 ms a km² *(target)*, in view first.
-- **Drawing:** in a major metro about 2,700 homes are in view within 2.8 km, where houses are drawn in full; the mixed town draws all of its 3,510 always. Beyond, up to 47,000 more homes as simple shapes, more than half of them past 8 km
-  in haze that covers more than half of them. The first is no more than today; the second is the new cost, and slice A measures it.
+- **Layout out to 12 km:** 450 km² round the camera, 100 of them in view. At today's 0.23 s a km² that would take minutes, so a layout may hold only places and sizes: at most 10 ms a km² *(target)*, in view first.
+- **Drawing:** in a major metro about 2,700 homes are in view within 2.8 km, where houses are drawn in full; the mixed town draws all of its 3,510 always. Beyond, up to 47,000 more homes as simple shapes, more than half of them past 8 km,
+  where a house is under two pixels wide. The first is no more than today; the second is the new cost, and slice A measures it.
 - **Memory:** simple shapes for 450 km² of metro (230,000 homes, 765,000 trees at the mixed town's density) take about 100 MB *(estimate)*; tiles left behind are given back.
 - **Draw calls:** a call for every tile and layer would be too many (Phase 14, slice B1). Far tiles are drawn in larger groups, four or sixteen to a piece.
 - **Roughness field:** a window on the storm's map, filled as tiles are laid out: at today's spacing the whole 12 km map would take 23 MB instead of 5. Only what changed is rebuilt (TERR-32).
@@ -438,6 +438,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.18 (2026-12-28, slice A): haze doesn't end the picture while the storm is on: shapes go out to 12 km, and beyond that the ground has the city's color; TOWN-25 says so. The look-only city repeats by whole blocks.
 - v0.17 (2026-12-28, slice A): slice A's part approved: how roads are described, looked up and drawn (Shape, Corners, Driveways and walks, Lookup), the turning circle's size, and two previews in the app, a winding street and a look-only city to the horizon. TOWN-09 says out to where the distance is exact. Everything else stays a draft.
 - v0.16 (2026-12-28, the user on the mock-ups with parking on every map: a school's lot out by the road, old shops alone on empty land, then one or two of them beside a lot far too large): large stores' lots grow sideways, offices park behind, schools at the building, a small lot for every old row of shops, on main-street blocks sized to their shops,
   ways in for lots of 66 m and more (Parking); TOWN-45 widened.

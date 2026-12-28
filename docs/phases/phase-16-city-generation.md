@@ -36,8 +36,8 @@ Agreed earlier: barns, outbuildings and grain silos come with the rural settleme
   thread at today's speed (0.23 s a km²), so the size of the city needn't matter to the physics at all.
 - **Everything is drawn, always.** Every layer of the town is one mesh that is never left out, in view or not. Phase 14 looked at that and left it: in the Chaser view the whole small town is in front of the camera. In a city that goes on all
   round, 78% is out of view.
-- **The haze hides everything past 12 km,** and half of what is 7 km away. In a metro about 50,000 homes lie in view up to there, 2,700 of them near enough to be drawn in full; the mixed town draws its 3,510 in full today.
-- **What it costs to lay out, hold in memory and draw that was never measured.** The city's size doesn't enter; the haze's distance does.
+- **Drawing can stop at 12 km,** where a house is one pixel wide. *(Corrected in slice A: haze hides what lies past that only with the storm off; with it on, haze runs from 6 to 150 km. From there on the ground takes the city's color instead.)* In a metro about 50,000 homes lie in view up to there, 2,700 of them near enough to be drawn in full; the mixed town draws its 3,510 in full today.
+- **What it costs to lay out, hold in memory and draw that was never measured.** The city's size doesn't enter; how far out things are drawn does.
 - **There is no room per step.** The mixed town's sim worker is at 4.09 of its 4 ms (Phase 15's full benchmark; BL-142). A town denser under the core than the mixed town goes over.
 - **Weak tornadoes are short.** An EF0's path is 3.8 km. Centered on a town 5 km wide, it would touch down among the houses.
 

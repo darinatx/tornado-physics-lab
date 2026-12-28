@@ -4,9 +4,10 @@ import { ROAD_CLASSES, ROADS } from "../../src/config/roads";
 import { STREETS } from "../../src/config/terrain";
 import { ARM, curbDistance, isRoads, pavedShare, pavedWithin, surfaceAt } from "../../src/core/terrain/paving";
 import type { Paving } from "../../src/core/terrain/paving";
-import { alongLine, cornerOf, DRIVE, layLine, lineLength, nearestOn, roadNet, roadSurface } from "../../src/core/terrain/roads";
+import { alongLine, cornerOf, DRIVE, layLine, lineLength, nearestOn, PIECE, roadNet, roadSurface } from "../../src/core/terrain/roads";
 import type { Curve, DriveLine, Point, RoadNet, Step, Stretch } from "../../src/core/terrain/roads";
 import { createRng } from "../../src/sim/rng";
+import { RoadLayer, roadTexels } from "../../src/render/roads";
 
 const RAD = Math.PI / 180;
 const STEPS: Step[] = [{ ahead: 55 }, { turn: -50 * RAD, radius: 60 }, { ahead: 35 }, { turn: 75 * RAD, radius: 45 }, { ahead: 60 }];
@@ -213,5 +214,27 @@ describe("Spec 24 — roads as lines and arcs", () => {
     expect(pavedWithin(net, -60 + 2.9, 27, 1)).toBe(true);
     expect(pavedWithin(net, -60 + 3.1, 27, 1)).toBe(false);
     expect(pavedWithin(net, 5000, 5000, 3)).toBe(false);
+  });
+});
+
+describe("Spec 06 — drawing roads as lines and arcs", () => {
+  test("REND-49: the ground material reads the very lists the sim looks roads up in, and its shader has the same numbers", () => {
+    const { net } = piece(0, [{ x: -60, z: 25, dx: 0, dz: 1, half: 2 }]);
+    const t = roadTexels(net);
+    const curbs = Object.values(ROAD_CLASSES).map((c) => (c.curb ? 1 : 0));
+    // Its pieces as they are, but for the class, of which the shader needs only whether it has a curb.
+    expect(t.pieces.length).toBe(net.pieces.length);
+    net.pieces.forEach((v, q) => expect(t.pieces[q]).toBe(q % PIECE === 1 ? curbs[v] : Math.fround(v)));
+    expect([...t.drives]).toEqual([...Float32Array.from(net.drives)]);
+    for (let k = 0; k < net.nx * net.nz; k++) expect([...t.cells.subarray(4 * k, 4 * k + 3)]).toEqual([...net.cells.subarray(3 * k, 3 * k + 3)]);
+    expect([...t.list.subarray(0, net.list.length)]).toEqual([...net.list]);
+    // A texture's entries stay whole: no list is longer than a 32-bit number counts exactly.
+    expect(net.list.length).toBeLessThan(2 ** 24);
+    const layer = new RoadLayer();
+    layer.set(net);
+    expect(layer.uniforms.roadOn.value).toBe(1);
+    expect(layer.uniforms.roadGrid.value.toArray()).toEqual([net.x0, net.z0, net.nx, net.nz]);
+    layer.set(null);
+    expect(layer.uniforms.roadOn.value).toBe(0);
   });
 });
