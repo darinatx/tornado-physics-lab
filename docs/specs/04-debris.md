@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.15) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.18) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -171,6 +171,11 @@ that comes nearer is stepped every step again.
 Decision: at the light-debris peak of an EF5 (~3,000 flying pieces, 83% of the sim's compute),
 96% of the flying pieces are beyond 1.5 core radii.
 
+*(v3.17)* **A slow one near the core too:** below `slowStep` (7.5 m/s) a loose piece moves at most 0.25 m in two steps, wherever it is, less than the size of what it could meet, and its path is
+checked against buildings as one stretch as always. In an EF4 over the mixed town half of the loose pieces are that slow: sliding, stopped by a wall, or just let go. Once it is
+faster it is stepped every step again, a 1/30 s later at most. Heavy pieces aren't in this: their engine has its own steps.
+**Cost:** one comparison a piece; it saves about 15% of the loose pieces' steps in that scene.
+
 ### Heavy pieces are rigid bodies (v2.0)
 
 A piece of at least **40 kg** that stands for one real object (a wall panel, roof section, deck
@@ -247,10 +252,17 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   **Cost:** only a retired body that something holds up is looked for again, in a grid of 16 m cells by how far each reaches; a scan of
   all of them cost 3 ms a step in the mixed town, the grid 0.1.
 - **Stepping:** Rapier's soft CCD reaches past how far each body can move in a step, spin
-  included (as the detail zone's loose bodies); 8 solver iterations. A body that moves more than half its thickness a step
-  has full CCD too (a sweep to its first contact), except *(v3.12, BL-088)* below 15 m/s where it can touch a typed building and
-  no house: that is 0.25 m a step, half of soft CCD's least look-ahead, and its center's path is checked against that building
-  every step anyway (Spec 22, BLDG-12). By houses, where nothing else checks it, the sweep stays.
+  included (as the detail zone's loose bodies); 4 solver iterations. A body that moves more than half its thickness a step
+  has full CCD too (a sweep to its first contact), *(v3.16)* from 40 m/s. Below that soft CCD, which looks at least twice as far ahead as
+  the body moves, stops it, and its center's path is checked at every building after the step (at typed ones since v3.12, BL-088, below 15 m/s;
+  Spec 22, BLDG-12): one that got across is set back. By a parked vehicle the sweep stays at any speed: a piece pressed into one would push it out.
+- **What is in the world** *(v3.16)*: a building is up to several hundred colliders, one per wall bay, roof cell and floor, and the library pays for each
+  every step, near anything or not. A part is in the world only while a body could reach it before the next look: every second step, and at once for
+  a new body, one that woke, and one that was hit and may go farther than was reckoned with. A body's reach is its farthest point, any way it turns (a tree: its
+  stem's box and half its crown), 1 m, and three steps at its speed. A part goes out again 20 steps after the last body near it. All of a building that slides stays in.
+  A parked vehicle that may be hit counts as a body here: with the wall beside it missing it was pushed on instead of held.
+  **Cost** (with the sweeps above, the EF4 pass over the mixed town): the engine's step 4.95 → 4.2 ms, at about the same number of bodies. Of some 17,000 colliders 11,000 are out at a time;
+  finding out which costs 0.1 ms.
 - **Bookkeeping:** it is a piece like any other (mass ledger, rendering, pass-through checks);
   the point model skips it while it is rigid.
 - **Swept slab (v2.3):** when a town house's slab is swept (DOD 10), what lies on it is carried
@@ -797,6 +809,8 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 - **DEB-27**: Flying pieces beyond 1.5 core radii are advanced every other step by twice the
   step: a cloud of pieces far from the core ends up where it does stepped every step (mean
   position within 2% of the distance travelled), and each piece is stepped on half the steps.
+- **DEB-56** *(v3.17)*: Near the core a loose piece slower than 7.5 m/s is advanced every other step by twice the step, and every step once it is faster: let go in the core's wind, or falling, a cloud of pieces
+  ends up where it does stepped every step (mean position within 2% of the distance travelled; sliding over the ground within 5%, since where a piece catches on something is chance), and none goes through a wall that way.
 - **DEB-29**: A heavy wall panel that fails starts upright where it stood and tips about its
   base edge in its fall direction, coming to rest flat on the slab (fell in) or leaning off its
   edge (fell out) with no jump between steps of more than its speed allows.
@@ -843,6 +857,9 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 - **DEB-53** *(v3.12)*: Nothing hangs where another heavy piece was: a retired body on or against one still in the heavy world, a
   fallen tree's stem or crown included, goes back there where it lies once that one moves over 0.15 m from under it, turns, or is
   swept; so too if that one had retired and is handed back. One that stands without it stays. A sleeping pile retires whole.
+- **DEB-54** *(v3.16)*: No heavy body ever touches a building's part that is out of the heavy world, at any speed up to 115 m/s, at a house or a typed building: one thrown, one
+  hit at rest, one just made, one from above, and in a building that changed or slides.
+- **DEB-55** *(v3.16)*: A heavy piece below `HEAVY.fullCcd` does without the full sweep, by a house as at a typed building, and none gets through a standing part at any speed.
 
 ## Simplifications / out of scope
 
@@ -852,6 +869,8 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   coefficients (standard for debris-flight models).
 - Pieces are rigid and don't break further.
 - Only a representative sample of real pieces is simulated (see `represents`).
+- *(v3.17)* A loose piece slower than 7.5 m/s is advanced 30 times a second, not 60, near the core too (DEB-56), as those far from it have been since v2.2.
+- *(v3.16)* A heavy piece slower than 40 m/s has no full sweep to its first contact (DEB-55): the library's look-ahead and the check of its center's path keep it out of walls.
 - *(v3.0)* Aloft, pieces are tracers: no inertia, lift, rotation or icing, and they don't
   break up; precipitation doesn't wet or load them (v3.3: paper and insulation excepted).
 - *(v3.3)* Only paper and insulation get wet: boards, shingles and siding would carry a film of
@@ -875,6 +894,12 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.18 (2026-12-27, Phase 14): v3.16's and v3.17's shortcuts are listed under Simplifications. Text only: no rule, limit or code changed. Approved.
+- v3.17 (2026-12-24, Phase 14 slice D): slow loose pieces are advanced at 30 Hz near the core too (DEB-56). Tried and not kept: a piece with room round it not looking at buildings until it could be
+  at one (the same results, but only 38% of the looks saved for 18% more of another kind: about 3%). Approved.
+- v3.16 (2026-12-24, Phase 14 slice D): the heavy world leaves out what can't matter: building parts no body can reach (DEB-54) and full sweeps below 40 m/s (DEB-55).
+  Tried and dropped, as they gained nothing in the replay: the wind's push on a flying piece held for a second step (it also moved more parked vehicles), retiring what lies still in balance on a roof, smaller or larger solver islands, and
+  lists of the buildings round each body. A higher weight limit wouldn't help either: hardly any heavy piece is under 80 kg. Approved.
 - v3.15 (2026-12-24, BL-108): trees and poles come down before a full world lays them to rest (DEB-51). They start from rest with
   the foot on the ground, which the cap took for a piece creeping there: of 931 hinged trees at rest after a whole storm, 879 stood
   upright. They now stay bodies for the 2 s or so that they fall (Spec 15 v1.19, TREE-19 and its Cost). Approved.

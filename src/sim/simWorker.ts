@@ -14,11 +14,14 @@ import type { FromHost, ToHost } from "./simMirror";
 import { hostServices } from "./simServices";
 import type { RecorderOptions } from "./stormRecord";
 import { initRapier } from "./structureWorld";
+import type { TornadoParams } from "./types";
 
 export interface SimWorkerInit {
   type: "init";
   specs: readonly SpecDoc[];
   recorder: RecorderOptions;
+  /** The frame test's storm (Spec 18, BENCH-11): this seed and tornado from this point on a straight track, as in the benchmark. */
+  run?: { seed: number; start: { x: number; z: number }; params: Partial<TornadoParams> };
 }
 
 let host: SimHost | null = null;
@@ -39,7 +42,13 @@ self.onmessage = async (e: MessageEvent<ToHost | SimWorkerInit>) => {
   const m = e.data;
   if (m.type === "init") {
     await initRapier();
-    const sim = createSim({ town: APP_TOWN, heavy: (seed, _buildings, dt, town) => createWorkerHeavy(seed, dt, undefined, town), track: "storm", stormWinds: true, multiVortex: true, lofting: true }, undefined, {}, (seed, buildings, town) => createWorkerBackend(seed, buildings, undefined, undefined, town));
+    const { run } = m;
+    const sim = createSim(
+      { town: APP_TOWN, heavy: (seed, _buildings, dt, town) => createWorkerHeavy(seed, dt, undefined, town), ...(run ? { track: "straight", start: run.start } : { track: "storm" }), stormWinds: true, multiVortex: true, lofting: true },
+      run?.seed,
+      run?.params ?? {},
+      (seed, buildings, town) => createWorkerBackend(seed, buildings, undefined, undefined, town),
+    );
     host = new SimHost(sim, hostServices(sim, { specs: m.specs, recorder: m.recorder }));
     post(host.frame());
     for (const q of queue.splice(0)) handle(q);

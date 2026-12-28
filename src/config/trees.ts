@@ -102,8 +102,8 @@ export const TREES = {
   // ---- Cost (Spec 15 §Cost) ----
   /** A tree whose wind is below its next threshold waits until the wind could have risen to it
    *  at the field's steepest rate (the core's edge gradient times its speed, ×2, plus the life
-   *  cycle's changes), at most this many damage steps (8: 1.3 s). */
-  maxSkip: 8,
+   *  cycle's changes), at most this many damage steps (15: 0.5 s). */
+  maxSkip: 15,
   /** Added to that rate (m/s², gust and rounding allowance). */
   rateFloor: 1,
 

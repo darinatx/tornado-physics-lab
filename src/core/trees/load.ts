@@ -295,6 +295,31 @@ export type TreeEvent = "limbs" | "branches" | "uprooted" | "snapped" | "debarke
  * One damage step for a standing (or failed, for DOD 5) tree: crown wind w (m/s, horizontal
  * components), stem exponent β, the tree's precomputed bound. Returns the events, in order.
  */
+/**
+ * The crown wind at which this tree fails mechanically with its whole crown (m/s), 0.5% on the safe side, for the wind profile most severe for it (v1.21).
+ * `from`: a wind that can't break it (`failBound`). Its load is convex in β, so one end of β's range is the worst.
+ */
+export function failWind(t: TreeSpec, from: number): number {
+  const up = uprootCapacity(t);
+  const snap = snapCapacity(t);
+  const holds = (u: number) =>
+    [0, FAIL_BETA].every((beta) => {
+      const L = treeLoad(t, u, beta);
+      return L.baseMoment <= up && L.peakStress <= snap;
+    });
+  let lo = from;
+  let hi = 2 * from;
+  if (holds(hi)) return hi;
+  while (hi - lo > 0.002 * from) {
+    const m = (lo + hi) / 2;
+    if (holds(m)) lo = m;
+    else hi = m;
+  }
+  return Math.max(from, 0.995 * lo);
+}
+/** Steeper than any wind profile near the ground (–; Spec 17's β stays below it). */
+const FAIL_BETA = 0.6;
+
 export function stepTree(t: TreeSpec, s: TreeState, wx: number, wz: number, beta: number, bound: number, time: number, out: TreeEvent[], compliance = 0): void {
   const u = Math.hypot(wx, wz);
   if (u > s.peakWind) s.peakWind = u;

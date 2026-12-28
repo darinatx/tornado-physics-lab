@@ -1,11 +1,15 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import type { BlockTypeId } from "../../src/config/blockTypes";
+import { AIR_DENSITY, GRAVITY } from "../../src/config/atmosphere";
 import { DETAIL } from "../../src/config/structure";
+import { TWO_STORY } from "../../src/config/buildings";
 import type { ConstructionClass } from "../../src/config/buildings";
+import { IMPACT } from "../../src/config/impacts";
 import { FLOOR_PLANE, ROOF_PLANE } from "../../src/core/blocks/contact";
 import { createBlockBuilding } from "../../src/core/blocks/damage";
 import { randomBlockSpec } from "../../src/core/blocks/layout";
 import type { BlockBuilding } from "../../src/core/blocks/types";
+import { createHouse } from "../../src/core/damage/building";
 import type { Building } from "../../src/core/damage/types";
 import { buildFraming, floorPlan } from "../../src/core/structure/framing";
 import { solveLoadPath } from "../../src/core/structure/loadpath";
@@ -13,6 +17,7 @@ import { removedOnEntry, roofSectionOf, surveyDetail } from "../../src/core/stru
 import type { Vec3 } from "../../src/core/math/vec";
 import type { TornadoState } from "../../src/core/wind/types";
 import { mphToMs } from "../../src/core/wind/efScale";
+import { randomHouseSpec, twoStorySpec } from "../../src/sim/city";
 import { ZoneSelector } from "../../src/sim/detailZone";
 import { initRapier, StructureWorld } from "../../src/sim/structureWorld";
 import type { WindSource } from "../../src/sim/structureWorld";
@@ -20,6 +25,7 @@ import { exactHouse } from "../houseHelpers";
 import type RAPIER from "../../src/sim/rapier";
 import { createRng } from "../../src/sim/rng";
 import { SLAB_DEPTH } from "../../src/sim/townColliders";
+import { supportHeight } from "../../src/core/debris/piece";
 
 const fail = {} as never; // a failure record: only its presence matters here
 
@@ -602,6 +608,108 @@ describe("Spec 09 slice B — detail zone", () => {
       sw.dispose();
     });
   });
+  describe("IMP-34", () => {
+    const UNDER = IMPACT.slabTop + TWO_STORY.storyHeight - TWO_STORY.floorDepth;
+    const TOP = IMPACT.slabTop + TWO_STORY.storyHeight;
+    /** A detailed house, and a two-story home 200 m east of it as the town's detail zone sets it up. */
+    function beside() {
+      const sw = new StructureWorld();
+      const h = sw.addHouse(exactHouse());
+      const rng = createRng(3);
+      const b = createHouse({ ...twoStorySpec({ ...randomHouseSpec(1, rng, 0, 0, 0, "standard"), yaw: 0, hasGarage: true }, rng), x: 200, z: 0 }, rng);
+      expect(b.floor).toBeTruthy();
+      sw.addTownHouse(1, b);
+      sw.townNear = () => [b];
+      sw.step(steady(0));
+      return { sw, h, b };
+    }
+    /** Put a sheet of drywall at `at`, turned by `q`, as a body just torn loose or as a light piece; how high it got and how low, over 20 steps. */
+    function put(as: "body" | "light", at: (b: Building, thick: number) => Vec3, q: [number, number, number, number], vy: number) {
+      const { sw, h, b } = beside();
+      const sheet = h.framing.members.find((m) => m.kind === "ceiling")!;
+      const id = sheet.id;
+      const spot = at(b, sheet.shapes[0]!.size[1]!);
+      const piece = () => [...h.light.values()].find((l) => l.members.includes(id))?.piece;
+      if (as === "body") {
+        const body = h.launch([id], spot, { x: 0, y: vy, z: 0 }, { x: 0, y: 0, z: 0 })!;
+        sw.bornAt.set(body.handle, sw.time); // (just torn loose: it stays a body for its first half second)
+        body.setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] }, true);
+        const o = h.memberPose(id).pos;
+        const t = body.translation();
+        body.setTranslation({ x: t.x + spot.x - o.x, y: t.y + spot.y - o.y, z: t.z + spot.z - o.z }, true);
+      } else {
+        h.launch([id], { x: 100, y: 40, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+        for (let k = 0; k < 90 && !piece(); k++) sw.step(steady(0));
+        Object.assign(piece()!, { pos: { ...spot }, vel: { x: 0, y: vy, z: 0 }, q, clearOfHouse: true });
+      }
+      let high = -Infinity;
+      let low = Infinity;
+      for (let k = 0; k < 20; k++) {
+        sw.step(steady(0));
+        const y = h.memberPose(id).pos.y;
+        high = Math.max(high, y);
+        low = Math.min(low, y);
+      }
+      const last = h.memberPose(id).pos.y;
+      sw.dispose();
+      return { high, low, last };
+    }
+    // In the middle of the floor; up against the end wall, where the pieces that went through were (the sheet is 2.33 m long); and stuck in that wall too.
+    const places = [["the middle", () => 0], ["the end wall", (b: Building) => b.width / 2 - 1.27], ["both floor and wall", (b: Building) => b.width / 2 - 1]] as const;
+    // Lying flat, or standing on edge (1.1 m high): then its middle is well clear of the floor, as with most that went through.
+    const ways = [["flat", [0, 0, 0, 1], 0], ["on edge", [Math.SQRT1_2, 0, 0, Math.SQRT1_2], 0.55]] as [string, [number, number, number, number], number][];
+
+    test.each(["body", "light"] as const)("IMP-34: a loose piece stuck in the underside of a two-story home's upper floor comes out under it, as a %s", (as) => {
+      for (const [where, x] of places)
+        for (const [way, q, half] of ways)
+          for (const deep of [0.01, 0.05, 0.1]) {
+            const what = `${way}, at ${where}, ${deep} m in`;
+            const r = put(as, (b, t) => ({ x: b.x + x(b), y: UNDER + deep - (half || t / 2), z: 0 }), q, 3);
+            expect(r.high, what).toBeLessThan(UNDER + 0.12 - half);
+            if (where !== "both floor and wall") expect(r.last, what).toBeLessThan(UNDER - 0.1 - half); // it falls
+          }
+    }, 60000);
+
+    test.each(["body", "light"] as const)("IMP-34: one stuck in the floor's top comes out on it, as a %s", (as) => {
+      for (const [where, x] of places)
+        for (const [way, q, half] of ways)
+          for (const deep of [0.01, 0.05, 0.1]) {
+            const what = `${way}, at ${where}, ${deep} m in`;
+            const r = put(as, (b, t) => ({ x: b.x + x(b), y: TOP - deep + (half || t / 2), z: 0 }), q, -3);
+            expect(r.low, what).toBeGreaterThan(TOP - 0.12);
+            if (where !== "both floor and wall") expect(r.last, what).toBeGreaterThan(TOP - 0.01); // it stays on it
+          }
+    }, 60000);
+
+    test("IMP-34: the way out of the floor is the side the piece's middle is on, however the contact is turned; from outside the walls it is outward", () => {
+      const { sw, b } = beside();
+      const floors = sw.townColliders.get(1)!.filter((c) => sw.townHouseOf.get(c.handle)!.floor);
+      expect(floors.length).toBeGreaterThan(1); // the floor and its rim
+      for (const c of floors)
+        for (const x of [0, b.width / 2 - 0.3, b.width / 2 - 0.05])
+          for (const n of [{ x: 0, y: 1, z: 0 }, { x: 0, y: -1, z: 0 }, { x: 0.3, y: -0.95, z: 0 }, { x: -0.3, y: -0.95, z: 0 }, { x: 1, y: 0, z: 0 }]) {
+            expect(sw.outward(c, n, { x: b.x + x, y: UNDER + 0.05, z: 0 }).y, `under it at ${x}, ${JSON.stringify(n)}`).toBeLessThan(-0.9);
+            expect(sw.outward(c, n, { x: b.x + x, y: TOP - 0.05, z: 0 }).y, `on it at ${x}, ${JSON.stringify(n)}`).toBeGreaterThan(0.9);
+          }
+      const out = sw.outward(floors[0]!, { x: -1, y: 0, z: 0 }, { x: b.x + b.width / 2 + 0.05, y: UNDER + 0.05, z: 0 });
+      expect(out.x).toBeCloseTo(1, 6);
+      // A piece reaching in under the floor, over a ground wall that is gone, goes down too, not up past the rim.
+      expect(sw.outward(floors[0]!, { x: 0, y: 1, z: 0 }, { x: b.x + b.width / 2 + 0.05, y: UNDER - 0.05, z: 0 }).y).toBeLessThan(-0.9);
+      sw.dispose();
+    });
+
+    test("IMP-34: nothing else of the house pushes a piece down into the ground", () => {
+      const { sw, b } = beside();
+      let n = 0;
+      for (const c of sw.townColliders.get(1)!) {
+        if (sw.townHouseOf.get(c.handle)!.floor) continue;
+        n++;
+        for (const k of [{ x: 0, y: -1, z: 0 }, { x: 0.6, y: -0.8, z: 0 }]) expect(sw.outward(c, k, { x: b.x + b.width / 2 + 0.2, y: 0.02, z: 0 }).y).toBeGreaterThanOrEqual(0);
+      }
+      expect(n).toBeGreaterThan(4);
+      sw.dispose();
+    });
+  });
   test("STR-38: a light piece more than 15 m outside its group's houses goes to the town's debris field, one in 8 standing for 8; one within 15 m stays", () => {
     const sw = new StructureWorld();
     sw.handOff = true; // (as the town's detail zone sets it)
@@ -712,12 +820,12 @@ describe("Spec 09 slice B — detail zone", () => {
     const box = sw.world.createCollider(RAPIER.ColliderDesc.cuboid(0.6, 0.3, 0.6).setTranslation(9, 0.3, 4));
     const shards = h.framing.members.filter((m) => m.kind === "pane");
     sw.step(steady(0));
-    // One shard on the ground against B's wall, one on top of the box; 30 mph wind from the
+    // One shard on the ground against B's wall, one on top of the box; 45 mph wind from the
     // west presses the first into the wall.
     h.launch([shards[0]!.id], { x: 12.65, y: 0.3, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
     h.launch([shards[1]!.id], { x: 9, y: 1, z: 4 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
     const piece = (id: number) => [...h.light.values()].find((l) => l.members.includes(id))?.piece;
-    for (let k = 0; k < 60 * 1.5; k++) sw.step(steady(30));
+    for (let k = 0; k < 60 * 1.5; k++) sw.step(steady(45));
     const wall = piece(shards[0]!.id)!;
     const onBox = piece(shards[1]!.id)!;
     expect(wall.resting).toBe(true);
@@ -725,17 +833,251 @@ describe("Spec 09 slice B — detail zone", () => {
     expect(onBox.pos.y).toBeGreaterThan(0.6); // still on the box
     // At rest it stays exactly where it lies (no phantom speed, no drift).
     const at = [{ ...wall.pos }, { ...onBox.pos }];
-    for (let k = 0; k < 60 * 2; k++) sw.step(steady(30));
+    for (let k = 0; k < 60 * 2; k++) sw.step(steady(45));
     expect(wall.pos).toEqual(at[0]);
     expect(onBox.pos).toEqual(at[1]);
     expect(Math.hypot(wall.vel.x, wall.vel.y, wall.vel.z)).toBe(0);
     // The box goes: the piece on it falls.
     sw.world.removeCollider(box, false);
-    for (let k = 0; k < 60; k++) sw.step(steady(30));
+    for (let k = 0; k < 60; k++) sw.step(steady(45));
     expect(onBox.pos.y).toBeLessThan(at[1]!.y - 0.3);
     // The wind turns to blow from the east, away from the wall: the piece pressed there moves off.
-    for (let k = 0; k < 60 * 2; k++) sw.step(steady(30, 180));
+    for (let k = 0; k < 60 * 2; k++) sw.step(steady(45, 180));
     expect(wall.pos.x).toBeLessThan(at[0]!.x - 0.1);
     sw.dispose();
+  }, 60000);
+
+  test("STR-42: a light piece pressed against a wall in a storm rests at once, is tried less and less often without a new hit, and falls when the wall goes", async () => {
+    const RAPIER = (await import("../../src/sim/rapier")).default;
+    const { DETAIL } = await import("../../src/config/structure");
+    const sw = new StructureWorld();
+    const h = sw.addHouse(exactHouse());
+    // A niche in a house's wall, open to the west: back, sides, top and bottom.
+    const b = exactHouse();
+    Object.assign(b, { x: 30, id: 1 });
+    const face = 20;
+    const cols = ([[0.1, 1.5, 1.5, 0.1, 0], [-0.8, 1.5, 0.1, 0.8, 1.4], [-0.8, 1.5, 0.1, 0.8, -1.4], [-0.8, 0.1, 1.5, 0.8, 0], [-0.8, 0.1, 1.5, 0.8, 0]] as const).map(([x, hy, hz, hx, z], i) =>
+      sw.world.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(face + x, i === 3 ? 0.4 : i === 4 ? 2.6 : 1.5, z)),
+    );
+    for (const c of cols) {
+      sw.townPlaneOf.set(c.handle, 1);
+      sw.townHouseOf.set(c.handle, { index: 1, b } as never);
+    }
+    sw.townNear = () => [b];
+    sw.step(steady(0));
+    const shard = h.framing.members.find((m) => m.kind === "roofShingle")!;
+    // Blown in there by 120 mph from the west.
+    h.launch([shard.id], { x: face - 0.7, y: 1.5, z: 0 }, { x: 10, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+    // (Only there, not at the house it came from.)
+    const there = (mph: number) => ({ ...steady(0), at: (p: { x: number; y: number; z: number }) => (p.x > 15 ? steady(mph).at(p) : { x: 0, y: 0, z: 0 }) });
+    let rests = 0;
+    let presses = 0;
+    let was = false;
+    const p = () => [...h.light.values()].find((l) => l.members.includes(shard.id))?.piece;
+    let from: number | null = null;
+    for (let k = 0; k < 60 * 8; k++) {
+      sw.step(there(120));
+      const q = p();
+      if (!q || Math.abs(q.pos.x - face) > 1.5) continue;
+      from ??= k;
+      presses += +!q.resting;
+      if (q.resting && !was) rests++;
+      was = q.resting;
+    }
+    const q = p()!;
+    expect(from).not.toBeNull();
+    expect(Math.abs(q.pos.x - face)).toBeLessThan(1.5);
+    expect(rests).toBeGreaterThan(2);
+    // (Before: 30 steps of pressing for each quarter of a second's rest.)
+    expect(presses / (60 * 8 - from!)).toBeLessThan(0.35);
+    expect(sw.townHits.length).toBe(1);
+    // The wall goes: it falls or flies on within a quarter of a second and a bit.
+    for (let k = 0; k < 60 && !q.resting; k++) sw.step(there(120));
+    const at = { ...q.pos };
+    for (const c of cols) sw.world.removeCollider(c, false);
+    for (let k = 0; k < 30; k++) sw.step(there(20));
+    expect(Math.hypot(q.pos.x - at.x, q.pos.y - at.y, q.pos.z - at.z)).toBeGreaterThan(0.1);
+    expect(DETAIL.stuckSteps).toBeLessThan(DETAIL.heldAfterS * 60);
+    sw.dispose();
+  }, 60000);
+
+  test("STR-42: a light piece whose turning alone is stopped goes on without turning: it doesn't hang in the air", async () => {
+    const RAPIER = (await import("../../src/sim/rapier")).default;
+    const sw = new StructureWorld();
+    const h = sw.addHouse(exactHouse());
+    // (Wind only out there, not at the house.)
+    const wind: WindSource = { at: (p) => ({ x: p.x > 8 ? 40 : 0, y: 0, z: 0 }), deficit: () => 0 };
+    sw.step(wind);
+    // A sheet of drywall between two slabs 14 cm apart, 3 m up, the wind along them: room to slide, none to tumble.
+    const gap = 0.07;
+    for (const s of [-1, 1]) sw.world.createCollider(RAPIER.ColliderDesc.cuboid(2, 0.05, 1).setTranslation(12, 3 + s * (gap + 0.05), 4));
+    const sheet = h.framing.members.find((m) => m.kind === "drywall")!;
+    h.launch([sheet.id], { x: 12, y: 9, z: 4 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+    const light = () => [...h.light.values()].find((l) => l.members.includes(sheet.id));
+    for (let k = 0; k < 10 && !light(); k++) sw.step(wind);
+    const piece = light()!.piece;
+    Object.assign(piece, { pos: { x: 12, y: 3, z: 4 }, vel: { x: 0, y: 0, z: 0 }, q: [0, 0, 0, 1], resting: false, grounded: false, clearOfHouse: true });
+    for (let k = 0; k < 60 * 6; k++) sw.step(wind);
+    // (Before: 12.00 for good.)
+    expect(piece.pos.x).toBeGreaterThan(12.5);
+    sw.dispose();
+  }, 60000);
+
+  /** A window pane on the light model, flat on the west wall (x = 13) of a town house 20 m east of the detailed one it came from, 2 m up; and the wind square to that wall
+   *  (m/s) whose push times friction just carries it. The wind blows only out there. */
+  async function paneOnWall() {
+    const sw = new StructureWorld();
+    const h = sw.addHouse(exactHouse());
+    const b = exactHouse();
+    Object.assign(b, { x: 20, id: 1 });
+    sw.addTownHouse(1, b);
+    sw.townNear = () => [b];
+    const wind = { u: 0, w: 0 };
+    const source: WindSource = { at: (p) => (p.x > 8 ? { x: wind.u, y: 0, z: wind.w } : { x: 0, y: 0, z: 0 }), deficit: () => 0 };
+    sw.step(source);
+    const pane = h.framing.members.find((m) => m.kind === "pane")!;
+    h.launch([pane.id], { x: 11, y: 9, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+    const light = () => [...h.light.values()].find((l) => l.members.includes(pane.id));
+    for (let k = 0; k < 10 && !light(); k++) sw.step(source);
+    const p = light()!.piece;
+    const s = Math.SQRT1_2;
+    const put = (x: number, y: number, q: [number, number, number, number] = [0, 0, s, s]) =>
+      Object.assign(p, { pos: { x, y, z: 0 }, vel: { x: 0, y: 0, z: 0 }, q, resting: false, grounded: false, clearOfHouse: true, liftOn: false });
+    const carries = Math.sqrt((p.def.mass * GRAVITY) / (IMPACT.friction * 0.5 * AIR_DENSITY * p.def.cda));
+    return { sw, h, p, wind, source, put, carries, face: 13 - p.def.dims[2] / 2 - 0.002, run: (secs: number) => { for (let k = 0; k < secs * 60; k++) sw.step(source); } };
+  }
+
+  test("STR-44: a light piece only a wall's side holds stays up while the wind's push carries it, and slides down to the ground when the wind drops", async () => {
+    const { sw, p, wind, put, carries, face, run } = await paneOnWall();
+    // A wind the push of which carries it with a tenth to spare: it comes to rest where it is, and stays.
+    wind.u = carries * 1.05;
+    put(face, 2);
+    run(4);
+    expect(p.resting).toBe(true);
+    expect(p.pos.y).toBeGreaterThan(1.9);
+    // A tenth too little, still from the same side: down it comes, to the wall's foot (the ground, or the rim of the slab, 0.3 m up), and rests.
+    wind.u = carries * 0.95;
+    run(6);
+    expect(p.pos.y - supportHeight(p)).toBeLessThan(0.35);
+    expect(p.resting).toBe(true);
+    // Pressed there again and left in calm air: the same (before, it hung at 2 m for good).
+    wind.u = carries * 1.5;
+    put(face, 2);
+    run(2);
+    expect(p.pos.y).toBeGreaterThan(1.9);
+    wind.u = 0;
+    run(2);
+    expect(p.pos.y - supportHeight(p)).toBeLessThan(0.35);
+    sw.dispose();
+  }, 60000);
+
+  test("STR-44: in wind too weak to carry it a light piece doesn't come to rest on a wall's side: it slides down without going through anything", async () => {
+    const { sw, p, wind, source, put, carries, face } = await paneOnWall();
+    // Square to the wall, and at 45° to it, where less of the push is into the wall.
+    for (const [share, turn] of [[0.7, 0], [0.9, Math.PI / 4]] as const) {
+      Object.assign(wind, { u: carries * share * Math.cos(turn), w: carries * share * Math.sin(turn) });
+      put(face, 2);
+      let deepest = -Infinity;
+      for (let k = 0; k < 60 * 6; k++) {
+        sw.step(source);
+        if (p.resting) expect(p.pos.y - supportHeight(p)).toBeLessThan(0.35);
+        if (Math.abs(p.pos.z) < 3) deepest = Math.max(deepest, p.pos.x);
+      }
+      // (At 45° the wind may go on pushing it along the wall's foot.)
+      expect(p.pos.y - supportHeight(p)).toBeLessThan(0.35);
+      expect(deepest).toBeLessThan(13);
+    }
+    sw.dispose();
+  }, 60000);
+
+  test("STR-44: a sheet standing on end that slides down a wall to bare ground never goes into the ground", async () => {
+    const RAPIER = (await import("../../src/sim/rapier")).default;
+    const sw = new StructureWorld();
+    const h = sw.addHouse(exactHouse());
+    let u = 0;
+    const wind: WindSource = { at: (q) => ({ x: q.x > 8 ? u : 0, y: 0, z: 0 }), deficit: () => 0 };
+    sw.step(wind);
+    sw.world.createCollider(RAPIER.ColliderDesc.cuboid(0.1, 3, 3).setTranslation(13.1, 3, 0));
+    const sheet = h.framing.members.find((m) => m.kind === "drywall")!;
+    h.launch([sheet.id], { x: 11, y: 9, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+    const light = () => [...h.light.values()].find((l) => l.members.includes(sheet.id));
+    for (let k = 0; k < 10 && !light(); k++) sw.step(wind);
+    const p = light()!.piece;
+    const [L, , T] = p.def.dims;
+    expect(L).toBeGreaterThan(1);
+    Object.assign(p, { pos: { x: 13 - T / 2 - 0.002, y: 3, z: 0 }, vel: { x: 0, y: 0, z: 0 }, q: [0, 0, Math.SQRT1_2, Math.SQRT1_2], resting: false, grounded: false, clearOfHouse: true, liftOn: false });
+    // Pressed there, then let down slowly by half the push that carries it.
+    u = 1.5 * Math.sqrt((p.def.mass * GRAVITY) / (IMPACT.friction * 0.5 * AIR_DENSITY * p.def.cda));
+    for (let k = 0; k < 60; k++) sw.step(wind);
+    expect(p.resting).toBe(true);
+    u /= 1.5 * Math.SQRT2;
+    for (let k = 0; k < 60 * 6; k++) {
+      sw.step(wind);
+      expect(p.pos.y - supportHeight(p)).toBeGreaterThan(-0.01);
+    }
+    expect(p.pos.y - supportHeight(p)).toBeLessThan(0.05);
+    expect(p.resting).toBe(true);
+    sw.dispose();
+  }, 60000);
+
+  test("STR-44: a light piece lying on something stays there in calm air, and so does one caught in a slot that narrows", async () => {
+    const RAPIER = (await import("../../src/sim/rapier")).default;
+    const { sw, p, put, run } = await paneOnWall();
+    const [L, , T] = p.def.dims;
+    // On a box.
+    const box = sw.world.createCollider(RAPIER.ColliderDesc.cuboid(0.6, 0.5, 0.6).setTranslation(10, 0.5, 0));
+    put(10, 1 + T / 2 + 0.002, [0, 0, 0, 1]);
+    run(3);
+    expect(p.resting).toBe(true);
+    expect(p.pos.y).toBeGreaterThan(1);
+    sw.world.removeCollider(box, false);
+    // Level in a slot whose walls lean 10° from upright, as wide as the piece is long 2 m up: each a wall by its slope, together they stop it.
+    const lean = (10 * Math.PI) / 180;
+    for (const side of [-1, 1]) {
+      const half = 0.1;
+      const x = side * (L / 2 + half / Math.cos(lean));
+      const turn = -side * lean;
+      sw.world.createCollider(RAPIER.ColliderDesc.cuboid(half, 3, 2).setTranslation(10 + x, 2, 0).setRotation({ x: 0, y: 0, z: Math.sin(turn / 2), w: Math.cos(turn / 2) }));
+    }
+    put(10, 2.3, [0, 0, 0, 1]);
+    run(4);
+    expect(p.pos.y).toBeGreaterThan(1.8);
+    expect(p.resting).toBe(true);
+    sw.dispose();
+  }, 60000);
+
+  test("STR-44: a house that left the zone doesn't freeze while the wind alone holds one of its pieces up a wall", async () => {
+    const { DetailEngine } = await import("../../src/sim/detailZone");
+    const { townState } = await import("../../src/sim/townColliders");
+    const a = exactHouse();
+    const b = exactHouse();
+    Object.assign(b, { x: 20, id: 1 });
+    const e = new DetailEngine([a, b]);
+    let u = 0;
+    Object.assign(e, { wind: { at: (q: Vec3) => ({ x: q.x > 8 ? u : 0, y: 0, z: 0 }), deficit: () => 0 } satisfies WindSource });
+    let n = 0;
+    const step = (exit: number[] = [], town?: ReturnType<typeof townState>[]) => e.step({ enter: n === 0 ? [{ index: 0, removed: [] }] : [], n: n++, tornado: tornado(-5000, 1), terrain: "open", exit, town });
+    step([], [townState(1, b)]);
+    const h = e.houses.get(0)!;
+    while (!h.complete) step();
+    const pane = h.framing.members.find((m) => m.kind === "pane")!;
+    h.launch([pane.id], { x: 11, y: 9, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 });
+    const light = () => [...h.light.values()].find((l) => l.members.includes(pane.id));
+    for (let k = 0; k < 10 && !light(); k++) step();
+    const p = light()!.piece;
+    Object.assign(p, { pos: { x: 13 - p.def.dims[2] / 2 - 0.002, y: 2, z: 0 }, vel: { x: 0, y: 0, z: 0 }, q: [0, 0, Math.SQRT1_2, Math.SQRT1_2], resting: false, grounded: false, clearOfHouse: true, liftOn: false });
+    u = 1.5 * Math.sqrt((p.def.mass * GRAVITY) / (IMPACT.friction * 0.5 * AIR_DENSITY * p.def.cda));
+    step([0]);
+    h.releasedAt = -DETAIL.settleTimeout - 1;
+    for (let k = 0; k < 60 * 5; k++) step();
+    expect(p.resting).toBe(true);
+    expect(p.pos.y).toBeGreaterThan(1.9);
+    expect(h.frozen).toBe(false);
+    // The wind drops: down it comes, and only then the house freezes.
+    u = 0;
+    for (let k = 0; k < 60 * 5 && !h.frozen; k++) step();
+    expect(h.frozen).toBe(true);
+    expect(h.memberPose(pane.id).pos.y).toBeLessThan(1);
+    e.dispose();
   }, 60000);
 });

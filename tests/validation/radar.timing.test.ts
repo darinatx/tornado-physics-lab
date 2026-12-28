@@ -1,6 +1,6 @@
 /**
- * Spec 20 RADAR-11: the main thread's wall-clock budget per radar update. Run alone (npm run
- * verify), where timings aren't skewed by the unit suite's parallel files.
+ * Spec 20 RADAR-11: the main thread's wall-clock budget per radar update. Run by itself (npm run
+ * test:timing), where timings aren't skewed by files beside it.
  */
 import { expect, test } from "vitest";
 import { debrisEcho, type RadarScan } from "../../src/core/radar";

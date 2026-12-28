@@ -11,7 +11,7 @@ import { loadavg } from "node:os";
 import { join } from "node:path";
 import { BENCH_SCENES, budgetUse, compareReports, formatReport, machine, minOfRuns } from "../src/bench/bench";
 import type { BenchReport, SceneResult } from "../src/bench/bench";
-import { baseCheckout, bundleFor, runIn } from "./bench-lib";
+import { baseCheckout, bundleFor, runIn, scenesIn } from "./bench-lib";
 
 const repo = join(import.meta.dirname, "..");
 const args = process.argv.slice(2);
@@ -23,9 +23,12 @@ const positional = args.filter((a, i) => !a.startsWith("--") && !(i > 0 && args[
 const { dir: baseDir, sha: baseSha, dirty } = baseCheckout(positional[0]);
 const headSha = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
 const runs = Math.max(1, Number(opt("--runs") ?? 3));
-const scenes = BENCH_SCENES.filter((s) => !opt("--scene") || s.id === opt("--scene")).map((s) => s.id);
-
 const bundles = { a: bundleFor(baseDir), b: bundleFor(repo) };
+// (A base from before a scene was added can't run it.)
+const known = scenesIn(bundles.a);
+const wanted = BENCH_SCENES.filter((s) => !opt("--scene") || s.id === opt("--scene")).map((s) => s.id);
+const scenes = wanted.filter((s) => known.includes(s));
+for (const s of wanted) if (!known.includes(s)) console.error(`${s}: not in the base ${baseSha}, left out`);
 
 const loads: number[] = [];
 const got: Record<"a" | "b", Record<string, SceneResult[]>> = { a: {}, b: {} };

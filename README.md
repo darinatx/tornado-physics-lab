@@ -203,7 +203,8 @@ handle up), with play, spawn, speed and views always in reach; a tablet gets a s
 - **Quality:** Display → Quality is Auto by default: on a touch device it measures the first
   seconds and picks High, Medium or Low, then steps down or up to hold 30 fps. Only the picture
   changes; the physics is the same as on a laptop, and a device too slow for real time runs in
-  slow motion. With a mouse, Auto stays High.
+  slow motion. With a mouse, Auto starts at High and steps down only if the graphics can't hold
+  60 fps; a new storm or a resized window tries one level higher again.
 - **Diagnostics:** Display → Diagnostics shows the device, screen, GPU, frame rate and cost,
   tier, GPU memory and sim rate, with a Copy button.
 - Exports (report PDF, JSON, CSV) go through the device's share sheet. The app survives losing
@@ -233,7 +234,19 @@ put the structural detail zone there.
 ```bash
 npm run verify:fast   # typecheck + unit tests + spec traceability (a minute or two)
 npm run test          # adds the validation tests: full tornado runs (about 45 minutes)
+npm run bench         # what a physics step costs, by subsystem, in three fixed storms
 ```
+
+### How fast it runs
+
+On an Apple M5 laptop, with a violent EF4 over the mixed town at 1920 × 1080:
+- **Picture:** every frame on time for 60 a second, in all three of the test's camera views.
+- **Physics:** real time with room to spare. Set to 4×, it holds about 1.5–1.7× while the core is in the
+  town, and about 2.5× over the houses-only town. When it can't keep up, the storm runs in slow
+  motion and the app says how fast it is going. The storm itself is the same at any speed.
+
+Slower laptops haven't been measured. There the picture steps down by itself (Display → Quality), and
+the worst minutes of a violent storm may run in slow motion.
 
 ## How it's built
 
@@ -245,7 +258,7 @@ bodies, [Vite](https://vite.dev) for the dev server and build.
 | Folder | What's in it |
 |---|---|
 | `src/core` | Pure physics: wind, loads, damage, debris, impacts, terrain. No Three.js, no DOM. |
-| `src/sim` | World state, the fixed-timestep loop, entity storage, the detail-zone workers |
+| `src/sim` | World state, the fixed-timestep loop, entity storage, the physics workers |
 | `src/render` | Three.js. Reads the sim state, never writes it. |
 | `src/ui` | Panels, sliders, probes, graphs |
 | `src/config` | Every tunable constant, with its unit and source |
@@ -256,6 +269,11 @@ bodies, [Vite](https://vite.dev) for the dev server and build.
   steps.
 - **Deterministic:** all randomness is seeded, so the same seed and settings give the same
   run.
+- **Work follows the storm:** the physics runs in background threads, and what nothing can
+  change yet waits. A building is looked at again only when wind and pressure together could break
+  its weakest remaining part, so a town of four times the area costs 7% more a step.
+- **Speed is tested like physics:** each physics thread has a budget of 4 ms per 1/120 s step, and a
+  change that shifts results has to stay inside limits set beforehand, compared over several storms.
 
 **Spec-driven.** Each subsystem has a spec in [docs/specs](docs/specs) with its equations,
 parameters, numbered acceptance criteria and the reasoning behind its modeling choices.
@@ -270,7 +288,7 @@ if one is missing. Validation tests check results against published references, 
 
 ## Status and roadmap
 
-Development runs in phases, each ending with a demo and a sign-off. Phases 1–13 are done:
+Development runs in phases, each ending with a demo and a sign-off. Phases 1–14 are done:
 - the wind field and instruments;
 - houses with loads and damage;
 - flying debris;
@@ -286,17 +304,22 @@ Development runs in phases, each ending with a demo and a sign-off. Phases 1–1
   trees that shed, snap and uproot;
 - the storm steering the tornado: its track and life cycle, damaging rear-flank winds,
   multi-vortex tornadoes, and debris (paper and insulation too) lofted high into the storm;
-- building types (Phase 13): a small city with fifteen kinds of building from mobile homes to
-  skyscrapers, two-story homes, streets, power poles and parked vehicles.
+- building types: a small city with fifteen kinds of building from mobile homes to
+  skyscrapers, two-story homes, streets, power poles and parked vehicles;
+- performance (Phase 14): smooth frames, a quarter to nearly a half less work in each physics thread, and a cost
+  that follows the storm and not the size of the town.
 
-Known gaps in Phase 13: a storm over the city costs 1.44 times what it costs over the houses-only town
-(the goal is 1.10), and near badly damaged houses more parked cars move than surveys found (78%
-against 50%). A few rare debris bugs are known too, such as a board stuck low in a wall that ends up partly
-in the ground. All of them are listed in the [backlog](docs/backlog.md).
+Known gaps: fast-forward falls short of the 2× aimed at with a violent tornado in the mixed town, and
+near badly damaged houses more parked cars move than surveys found (79% against 50%). Most light pieces
+of the houses in full detail vanish about 15 m away from them (being fixed next). A few rare debris bugs
+are known too: a board stuck low in a wall that ends up partly in the ground, rubble that a
+falling tree pushes into the ground, or a strip of siding that goes through a wall beside a detailed
+house (about 1 light piece in 16,000).
+All of them are listed in the [backlog](docs/backlog.md).
 
 Up next:
-- **Performance work:** a faster physics engine and a smoother frame rate, the cost above included.
-- **City generation,** then highways and overpasses, more kinds of structures, visual polish, sound and replay.
+- **Wind balance** (the air flowing into the tornado matches the air going up), then city generation, highways and
+  overpasses, more kinds of structures, visual polish, sound and replay.
 
 The full plan is in [docs/phases/ROADMAP.md](docs/phases/ROADMAP.md). The non-obvious design
 choices are recorded in [docs/decisions](docs/decisions).

@@ -195,16 +195,20 @@ export const porchLoad = (L: HouseLoads) => L.q * (L.cpFace[3]! - CP.roofAverage
 /** Velocity pressure on a part at height z (Pa). */
 export const qAt = (b: Building, L: HouseLoads, z: number) => L.q * heightFactor(b, z);
 
-/** Net pressure on a fence run (Pa): a free-standing wall, by the wind's angle to it. */
-export function fenceLoad(b: Building, L: HouseLoads, run: FenceRun, wind: { x: number; z: number }): number {
+/** A fence run's normal, in the world. */
+export function fenceNormal(b: Pick<Building, "yaw">, run: FenceRun): { x: number; z: number } {
   const dx = run.b.x - run.a.x;
   const dz = run.b.z - run.a.z;
   const len = Math.hypot(dx, dz) || 1;
-  // Run normal (house-local) → world, against the wind's direction.
   const c = Math.cos(b.yaw);
   const s = Math.sin(b.yaw);
   const nl = { x: -dz / len, z: dx / len };
-  const nw = { x: nl.x * c + nl.z * s, z: -nl.x * s + nl.z * c };
+  return { x: nl.x * c + nl.z * s, z: -nl.x * s + nl.z * c };
+}
+
+/** Net pressure on a fence run (Pa): a free-standing wall, by the wind's angle to it. */
+export function fenceLoad(b: Building, L: HouseLoads, run: FenceRun, wind: { x: number; z: number }): number {
+  const nw = fenceNormal(b, run);
   const wh = Math.hypot(wind.x, wind.z);
   if (wh < 1e-9) return 0;
   return qAt(b, L, FENCE.height / 2) * CP_FREESTANDING * Math.abs((wind.x * nw.x + wind.z * nw.z) / wh);

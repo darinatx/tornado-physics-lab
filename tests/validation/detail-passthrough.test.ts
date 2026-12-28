@@ -23,7 +23,7 @@ describe("validation — detail-zone pieces and the houses around them", () => {
     for (const r of R) {
       const name = `${r.run.spot}, ${r.run.town} town`;
       const alarms = r.alarms.filter((a) => !known(a));
-      console.log(`IMP-17 ${name}: ${r.houses} houses, ${r.trees} trees handed in, ${r.checked.toLocaleString()} positions, ${r.members.toLocaleString()} detail bodies, ${r.wallS.toFixed(0)} s, digest ${r.digest}`, JSON.stringify({ crossed: r.crossed, under: r.under, sunk: r.sunk, alarms, known: r.alarms.filter(known) }));
+      console.log(`IMP-17 ${name}: ${r.houses} houses, ${r.trees} trees handed in, ${r.checked.toLocaleString()} positions, ${r.members.toLocaleString()} detail bodies, ${r.wallS.toFixed(0)} s, digest ${r.digest}`, JSON.stringify({ crossed: r.crossed, under: r.under, sunk: r.sunk, treesIn: r.treesIn, alarms, known: r.alarms.filter(known) }));
       expect(r.houses, name).toBe(DETAIL.maxHouses);
       expect(r.members, name).toBeGreaterThan(10_000);
       if (Object.keys(r.crossed).length || Object.keys(r.under).length) off.push(`${name}: ${JSON.stringify(r.crossed)}, underground ${JSON.stringify(r.under)}`, ...r.examples.map((e) => `  ${e}`));

@@ -757,6 +757,44 @@ describe("Spec 15 v1.2 — tree debris", () => {
     });
   });
 
+  test("TREE-22: the stop that keeps the ground from throwing a hinged tree back up doesn't hold it against the wind, or against a loose piece that hits it from below", () => {
+    const set = HEAVY as { backUp: number };
+    const kept = set.backUp;
+    const trace = (what: "wind" | "piece", stop: boolean): number[] => {
+      set.backUp = stop ? kept : 1e9;
+      const heavy = new HeavyDebris([], () => [], DT);
+      try {
+        const p = pine(0);
+        const { at, axis } = p.tree!.hinge!;
+        const a = (50 * Math.PI) / 360;
+        // Lying toward −X, 40° up.
+        p.q = qmul([0, 0, axis.z * Math.sin(a), Math.cos(a)], p.q);
+        p.pos = { x: at.x + 2 * Math.cos(2 * a), y: 2 * Math.sin(2 * a), z: 0 };
+        delete p.angVel;
+        heavy.take(p, { id: -1 }, 0);
+        if (what === "piece") heavy.take(loose({ dims: [3, 3, 0.4], mass: 3000, pos: { x: -14, y: 1.5, z: 0 }, vel: { x: 0, y: 25, z: 0 } }), { id: -1 }, 0);
+        const out: number[] = [];
+        for (let k = 1; k <= 2.5 / DT; k++) {
+          heavy.step(air(what === "wind" ? 190 : 0, 0), "open", k * DT);
+          out.push(stemUp(p));
+        }
+        return out;
+      } finally {
+        set.backUp = kept;
+        heavy.dispose();
+      }
+    };
+    for (const what of ["wind", "piece"] as const) {
+      const [free, held] = [trace(what, false), trace(what, true)];
+      const top = Math.max(...free);
+      expect(top, what).toBeGreaterThan(44);
+      // As high, and there within 0.1 s of when it would be.
+      expect(Math.abs(Math.max(...held) - top), what).toBeLessThan(1);
+      const half = (u: number[]) => u.findIndex((x) => x > (40 + top) / 2) * DT;
+      expect(Math.abs(half(held) - half(free)), what).toBeLessThan(0.1);
+    }
+  });
+
   test("TREE-19: nor does a heavy piece in its crown throw it, or fly off, whichever of them is there first", () => {
     for (const first of ["the piece", "the tree"]) {
       const heavy = new HeavyDebris([], () => [], DT);
@@ -1066,11 +1104,13 @@ describe("Spec 15 v1.2 — tree debris", () => {
       }
       const failures = h.failures.length;
       const end = p ? probes(p) : null;
-      // The house leaves the zone and freezes: the tree is laid where it lies.
-      step({ exit: [0] });
-      let laid: Float32Array | null = null;
+      // The house leaves the zone, the wind drops (while it presses siding to a wall the house stays: Spec 09 v0.31), and it freezes: the tree is laid where it lies.
+      // (In that very step, if all its pieces lie still already.)
+      const calm = air(0, 180);
+      const last = step({ exit: [0], tornado: calm });
+      let laid: Float32Array | null = last.laid.length ? last.laid : null;
       for (let k = 0; k < 3000 && !h.frozen; k++) {
-        const r = step();
+        const r = step({ tornado: calm });
         if (r.laid.length) laid = r.laid;
       }
       e.dispose();
@@ -1269,6 +1309,47 @@ describe("Spec 15 v1.6 — drawing per tier", () => {
     Object.assign(stand.states[1]!, { mode: "uprooted", dod: 3, failTime: 0, fallDir: 1 });
     layer.sync(stand, 10, true);
     expect([M.top.count, M.plate.count, M.trunk.count]).toEqual([1, 1, n]);
+  });
+
+  test("TREE-23: a snapped top without a body is drawn coming down about the break till its tip is on the ground, or till it hangs down the stub where it is shorter than that, and is then left alone", async () => {
+    const { createTreeLayer, toppleAngle } = await import("../../src/render/trees");
+    const { trees } = town();
+    for (const [i, share] of [[0, 0.1], [1, 0.3], [2, 0.45], [3, 0.7]] as const) {
+      const t = trees[i]!;
+      const stand = new TreeStand([t]);
+      const layer = createTreeLayer();
+      const z = share * t.height;
+      const L = t.height - z;
+      Object.assign(stand.states[0]!, { mode: "snapped", dod: 4, snapZ: z, failTime: 0, fallDir: 0.7 });
+      layer.sync(stand, 0, false);
+      const top = layer.meshes!.top;
+      /** Where the top's tip is drawn (the mesh is the lower 0.8 of it, one unit long). */
+      const tip = () => {
+        const e = top.instanceMatrix.array as Float32Array;
+        return { x: e[12]! + 1.25 * e[4]!, y: e[13]! + 1.25 * e[5]!, z: e[14]! + 1.25 * e[6]! };
+      };
+      let was = Infinity;
+      for (let time = 0; time <= 12; time += 0.1) {
+        layer.sync(stand, time, false);
+        const y = tip().y;
+        expect(y, `broken at ${share} of its height, ${time.toFixed(1)} s`).toBeLessThanOrEqual(was + 1e-4); // it only goes down
+        expect(y).toBeGreaterThan(-0.01);
+        was = y;
+      }
+      expect(was, `broken at ${share} of its height`).toBeCloseTo(Math.max(0, z - L), 2);
+      // Down along the wind, but for one that hangs straight down.
+      if (z < L) expect(Math.atan2(tip().z - t.z, tip().x - t.x)).toBeCloseTo(0.7, 3);
+      const drawn = top.instanceMatrix.version;
+      layer.sync(stand, 13, false);
+      layer.sync(stand, 14, false);
+      expect(top.instanceMatrix.version).toBe(drawn);
+    }
+    // The rod's own swing: past level it is still speeding up, and it passes no angle it may not.
+    const L = 10;
+    const level = Array.from({ length: 2000 }, (_, k) => k * 0.005).find((t) => toppleAngle(t, L, Math.PI) >= Math.PI / 2)!;
+    expect(toppleAngle(level + 0.1, L, Math.PI) - toppleAngle(level, L, Math.PI)).toBeGreaterThan(toppleAngle(level, L, Math.PI) - toppleAngle(level - 0.1, L, Math.PI));
+    expect(toppleAngle(1e3, L, 2)).toBe(2);
+    expect(toppleAngle(1e3, L, Math.PI)).toBe(Math.PI);
   });
 });
 
@@ -1522,5 +1603,46 @@ describe("Spec 15 v1.8 — drawing damage", () => {
       return Array.from(a.positions);
     };
     expect(run()).toEqual(run());
+  });
+
+  test("TREE-17: a leaf's wind is looked up every 0.05 s of its flight however often it is drawn, each draw doing its share, and it flies as it would with a lookup at every draw", async () => {
+    const { LeafField } = await import("../../src/render/leaves");
+    const { baseState } = await import("../helpers");
+    const { windAt } = await import("../../src/core/wind/windField");
+    const s = baseState();
+    const loss = { x: s.center.x + 1.5 * s.rMax, y: 12, z: s.center.z, rw: 4, rh: 3, area: 640 / LEAVES.tracersPerM2, pine: false };
+    for (const [dt, share] of [[1 / 120, 1 / 6], [1 / 60, 1 / 3], [0.05, 1], [0.1, 2]] as const) {
+      const f = new LeafField(640, 9);
+      f.release([loss]);
+      const exact = Array.from({ length: 640 }, (_, i) => ({ x: f.positions[3 * i]!, y: f.positions[3 * i + 1]!, z: f.positions[3 * i + 2]! }));
+      const way = new Float64Array(640);
+      // (All are new at the first draw.)
+      f.update(dt, s, "suburban", 5000);
+      expect(f.lookups).toBe(640 * Math.max(1, Math.ceil(dt / 0.05)));
+      let most = 0;
+      const n = Math.round(2 / dt);
+      for (let k = 0; k < n; k++) {
+        if (k) {
+          const before = f.lookups;
+          f.update(dt, s, "suburban", 5000);
+          most = Math.max(most, f.lookups - before);
+        }
+        const [parts, h] = [Math.ceil(dt / 0.05 - 1e-9), dt / Math.ceil(dt / 0.05 - 1e-9)];
+        exact.forEach((p, i) => {
+          for (let j = 0; j < parts; j++) {
+            const w = windAt(p, s, "suburban");
+            p.x += w.x * h;
+            p.y = Math.max(0.05, p.y + (w.y - LEAVES.fallSpeed) * h);
+            p.z += w.z * h;
+            way[i]! += Math.hypot(w.x, w.y - LEAVES.fallSpeed, w.z) * h;
+          }
+        });
+      }
+      expect(most).toBeLessThanOrEqual(640 * share * 1.25);
+      expect(f.lookups).toBeLessThan(640 * (Math.ceil(dt / 0.05 - 1e-9) + (n - 1) * share * 1.1));
+      const off = exact.map((p, i) => Math.hypot(f.positions[3 * i]! - p.x, f.positions[3 * i + 1]! - p.y, f.positions[3 * i + 2]! - p.z) / way[i]!).sort((a, b) => a - b);
+      expect(off[320]!).toBeLessThan(0.02);
+      expect(off[608]!).toBeLessThan(0.05);
+    }
   });
 });

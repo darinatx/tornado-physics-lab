@@ -22,8 +22,8 @@ export function applyTier(view: SimRenderer, tier: TierName): void {
 
 export interface QualityUi {
   readonly controller: QualityController;
-  /** A drawn frame of `ms`, ending at `t` (s): feeds the frame test and the governor. */
-  frame(t: number, ms: number): void;
+  /** A drawn frame of `ms`, ending at `t` (s), the main thread busy for `main` ms of it: feeds the frame test and the governors. */
+  frame(t: number, ms: number, main: number): void;
   /** Over the last 2 s: drawn frames per second and the median frame cost (Diagnostics). */
   stats(): { fps: number | null; frameMs: number | null };
 }
@@ -40,7 +40,7 @@ export function installQuality(view: SimRenderer, display: GUI, coarse: boolean)
     });
   ctl.domElement.setAttribute(
     "title",
-    "How finely the scene is drawn: resolution, cloud detail and dust. Never changes the simulation. Auto keeps the frame rate on phones and tablets; with a mouse it stays High.",
+    "How finely the scene is drawn: resolution, cloud detail and dust. Never changes the simulation. Auto starts at High on a computer and steps down only if the graphics can't keep up; on phones and tablets it picks what holds the frame rate.",
   );
   const label = () => ctl.name(pick.quality === "auto" ? `Quality (now ${LABEL[controller.tier]})` : "Quality");
   label();
@@ -54,10 +54,10 @@ export function installQuality(view: SimRenderer, display: GUI, coarse: boolean)
       if (recent.length < 2) return { fps: null, frameMs: null };
       return { fps: recent.length / 2, frameMs: median(recent.map((r) => r.ms)) };
     },
-    frame(t, ms) {
+    frame(t, ms, main) {
       recent.push({ t, ms });
       if (recent.length > 600) recent.shift();
-      const c = controller.sample(t, ms);
+      const c = controller.sample(t, ms, main);
       if (c) {
         applyTier(view, c);
         label();

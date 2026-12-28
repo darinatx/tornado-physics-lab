@@ -242,7 +242,6 @@ export interface BlockBuilding extends BlockSpec {
   log: BlockLoss[];
 
   peakMph: number;
-  closestEdge: number;
   /** Its DOD: with several blocks, the building's (the highest of theirs), and its own. */
   dod: number;
   ownDod: number;

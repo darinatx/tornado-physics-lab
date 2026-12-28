@@ -13,6 +13,7 @@ import { makeTree, rootPlate } from "../core/trees/tree";
 import {
   compliance,
   failBound,
+  failWind,
   newTreeState,
   pressureZ,
   stepTree,
@@ -400,8 +401,9 @@ export interface TreeHit {
 export class TreeStand {
   readonly specs: readonly TreeSpec[];
   readonly states: TreeState[];
-  /** Each tree's lower bound on its mechanical failure wind (m/s), from failBound. */
+  /** Each tree's lower bound on its mechanical failure wind (m/s), from failBound; from failWind once the wind has reached that (`sharp`). */
   private readonly bounds: Float32Array;
+  private readonly sharp: Uint8Array;
   /** Each tree's lean per newton of crown drag (m/N), for the view. */
   private readonly comply: Float32Array;
   private readonly grid = new Map<number, number[]>();
@@ -450,6 +452,7 @@ export class TreeStand {
     this.states = specs.map(() => newTreeState());
     // Computed on a tree's first visit (most trees are never in range).
     this.bounds = new Float32Array(specs.length).fill(NaN);
+    this.sharp = new Uint8Array(specs.length);
     this.comply = new Float32Array(specs.length);
     this.histogram[0] = specs.length;
     this.leanSent = new Float32Array(specs.length);
@@ -528,7 +531,8 @@ export class TreeStand {
     const range = DAMAGE_RANGE_RMAX * s.rMax;
     const n = this.n++;
     // A new roughness field may change β anywhere: every tree is checked again.
-    if (!this.bound.begin(s, terrain, time)) this.due.fill(0);
+    // (And when the wind comes to change faster than the waits were reckoned with.)
+    if (!this.bound.begin(s, terrain, time) || this.bound.jumped) this.due.fill(0);
     const skip = !this.everyStep && this.bound.known;
     let changed = false;
     const p = this.p;
@@ -545,10 +549,11 @@ export class TreeStand {
     const ja = Math.max(this.j0, Math.floor((cz - range) / c));
     const jb = Math.min(this.j1, Math.floor((cz + range) / c));
     const visit = (i: number, far = false): void => {
-      this.inRange++;
-      if (skip && due[i]! > n) return;
       const st = this.states[i]!;
-      if (st.dod >= 5) return;
+      if (st.dod >= 5) {
+        due[i] = n + 100; // nothing more can happen to it
+        return;
+      }
       this.checks++;
       const t = this.specs[i]!;
       p.x = t.x;
@@ -560,6 +565,11 @@ export class TreeStand {
       if (Number.isNaN(bound)) {
         bound = this.bounds[i] = failBound(t);
         this.comply[i] = compliance(t);
+      }
+      // The first wind over that bound: the tree's own failure wind, once, instead of its full load at every look (v1.21)
+      if (u >= bound && !this.sharp[i] && st.mode === "standing") {
+        this.sharp[i] = 1;
+        bound = this.bounds[i] = Math.max(bound, failWind(t, bound));
       }
       // β only matters once the full load is computed.
       const beta =
@@ -612,7 +622,8 @@ export class TreeStand {
           const dx = X[i]! - cx;
           const dz = Z[i]! - cz;
           if (dx * dx + dz * dz > r2) continue;
-          visit(i);
+          this.inRange++;
+          if (!skip || due[i]! <= n) visit(i);
         }
       }
     // Spec 11 v2.1: the storm's hot zone (its RFD) reaches trees beyond the damage range
@@ -626,7 +637,8 @@ export class TreeStand {
         const dz = Z[i]! - cz;
         if (dx * dx + dz * dz <= r2) continue; // visited above
         if ((X[i]! - hz.x) ** 2 + (Z[i]! - hz.z) ** 2 > h2) continue;
-        visit(i, true);
+        this.inRange++;
+        if (!skip || due[i]! <= n) visit(i, true);
       }
     }
     if (changed) this.version++;

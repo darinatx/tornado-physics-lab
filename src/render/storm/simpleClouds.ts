@@ -773,13 +773,14 @@ export function createSimpleClouds() {
   splatScene.add(splatMesh);
   const splatCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const clearSave = new THREE.Color();
-  /** Splat the parcels (after draw()) into rt: grid origin/size en (km), layer heights. */
+  /** Splat the parcels (after draw()) into rt: grid origin/size en (km), layer heights; layer `l` only. */
   function splat(
     renderer: THREE.WebGLRenderer,
     render: (s: THREE.Object3D, c: THREE.Camera) => void,
     rt: THREE.WebGL3DRenderTarget,
     en: [number, number, number, number],
     layerH: (l: number) => number,
+    l: number,
   ): void {
     splatGeo.instanceCount = drawn;
     (splatMat.uniforms.uEN!.value as THREE.Vector4).set(...en);
@@ -787,12 +788,10 @@ export function createSimpleClouds() {
     renderer.getClearColor(clearSave);
     const alpha = renderer.getClearAlpha();
     renderer.setClearColor(0x000000, 0);
-    for (let l = 0; l < rt.depth; l++) {
-      splatMat.uniforms.uLayerH!.value = layerH(l);
-      renderer.setRenderTarget(rt, l);
-      renderer.clear();
-      render(splatScene, splatCam);
-    }
+    splatMat.uniforms.uLayerH!.value = layerH(l);
+    renderer.setRenderTarget(rt, l);
+    renderer.clear();
+    render(splatScene, splatCam);
     renderer.setClearColor(clearSave, alpha);
   }
 

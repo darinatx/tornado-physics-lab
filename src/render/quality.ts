@@ -1,5 +1,5 @@
 /**
- * Render quality tiers (Spec 21 v1.3, MOB-08 to MOB-12). Pure: the frame test, the governor
+ * Render quality tiers (Spec 21 v1.3, MOB-08 to MOB-12, MOB-20). Pure: the frame test, the governors
  * and the dust's draw scaling. Tiers change only how the picture is drawn; nothing in
  * src/core or src/sim reads them.
  */
@@ -74,9 +74,94 @@ export class Governor {
 }
 
 /**
- * Quality: Auto or a fixed tier (MOB-09, MOB-10). With a mouse Auto is High and nothing
- * changes it (Spec 21 decision 15); on touch, Auto runs the frame test and then the governor.
- * A manual pick turns both off.
+ * Auto with a mouse (Spec 21 v1.10, MOB-20): from High one tier down when the graphics card can't keep up, and never for a slow
+ * processor. It can't see from the frames whether there is room for more, so it goes up only when asked to try (`tryHigher`).
+ */
+export class MouseGovernor {
+  tier: TierName = "high";
+  private frames: { t: number; ms: number; counts: boolean }[] = [];
+  /** Frames count from here on (s). */
+  private from: number | null = null;
+  private last = -Infinity;
+  private look = 0;
+  private lastChange = -Infinity;
+  private lastDown = -Infinity;
+  /** The average frame in the last second before a step down, until its gain is judged. */
+  private before: number | null = null;
+  /** A step down gained nothing at this average frame: none until the next try, or until frames are slower still. */
+  private held: number | null = null;
+  private asked = false;
+  private trying = false;
+
+  constructor(private readonly targetMs: number) {}
+
+  /** A new storm or another window: try one tier higher when it's time. */
+  tryHigher(): void {
+    this.asked = true;
+  }
+
+  /** A frame of `ms` ending at time `t` (s), `main` ms of which the main thread was busy. Returns the new tier when it changes. */
+  sample(t: number, ms: number, main: number): TierName | null {
+    const M = QUALITY.mouse;
+    // (nothing was drawn for a while: what was measured before it is over)
+    if (this.from === null || t - this.last > QUALITY.downWindow) this.restart(t);
+    this.last = t;
+    if (this.asked && t - this.lastChange >= QUALITY.minBetween) {
+      this.asked = false;
+      this.held = this.before = null;
+      if (this.tier !== "high") {
+        this.trying = true;
+        return this.change(-1, t);
+      }
+    }
+    if (t < this.from!) return null;
+    // (late for the main thread's work alone, which ends less than a refresh before the next frame: late at any tier)
+    this.frames.push({ t, ms, counts: main <= this.targetMs || ms > main + this.targetMs });
+    if (t < this.look) return null;
+    this.look = t + M.every;
+    this.frames = this.frames.filter((f) => f.t > t - QUALITY.downWindow);
+    if (t - this.from! < QUALITY.downWindow) return null;
+    const own = this.frames.filter((f) => f.counts);
+    if (own.length < M.counted * this.frames.length) return null;
+    const most = M.hitch * median(own.map((f) => f.ms));
+    const average = (of: typeof own) => of.reduce((s, f) => s + Math.min(f.ms, most), 0) / of.length;
+    const mean = average(own);
+    if (this.before !== null) {
+      const gained = mean < M.gain * this.before;
+      this.before = null;
+      if (!gained) {
+        this.held = mean;
+        return this.change(-1, t);
+      }
+    }
+    const slow = mean > this.targetMs * QUALITY.downOver;
+    if (!slow) this.trying = false;
+    if (this.held !== null && mean > QUALITY.downOver * this.held) this.held = null;
+    if (!slow || this.held !== null || this.tier === "low" || (!this.trying && t - this.lastDown < QUALITY.minBetween)) return null;
+    this.trying = false;
+    // (the window may reach back to before the picture turned slow)
+    const latest = own.filter((f) => f.t > t - M.latest);
+    this.before = latest.length ? average(latest) : mean;
+    this.lastDown = t;
+    return this.change(1, t);
+  }
+
+  private restart(from: number): void {
+    this.from = from;
+    this.frames = [];
+  }
+
+  private change(by: 1 | -1, t: number): TierName {
+    this.tier = TIER_ORDER[TIER_ORDER.indexOf(this.tier) + by]!;
+    this.lastChange = t;
+    this.restart(t + QUALITY.mouse.settle);
+    return this.tier;
+  }
+}
+
+/**
+ * Quality: Auto or a fixed tier (MOB-09, MOB-10, MOB-20). On touch, Auto runs the frame test and then the
+ * governor; with a mouse it starts at High and has a governor of its own. A manual pick turns them off.
  */
 export class QualityController {
   mode: "auto" | TierName = "auto";
@@ -85,6 +170,7 @@ export class QualityController {
   readonly targetMs: number;
   private readonly coarse: boolean;
   private gov: Governor;
+  private mouse: MouseGovernor;
   private testStart: number | null = null;
   private testFrames: number[] = [];
 
@@ -93,11 +179,21 @@ export class QualityController {
     this.targetMs = 1000 / (o.coarse ? QUALITY.targetFpsTouch : QUALITY.targetFpsFine);
     this.testing = o.coarse;
     this.gov = new Governor(this.targetMs, "high");
+    this.mouse = new MouseGovernor(this.targetMs);
   }
 
-  /** A frame of `ms` ending at time `t` (s). Returns the new tier when it changes. */
-  sample(t: number, ms: number): TierName | null {
-    if (this.mode !== "auto" || !this.coarse) return null;
+  /** A new storm, or the window has another size: with a mouse, Auto tries one tier higher (MOB-20). */
+  tryHigher(): void {
+    this.mouse.tryHigher();
+  }
+
+  /** A frame of `ms` ending at time `t` (s), the main thread busy for `main` ms of it. Returns the new tier when it changes. */
+  sample(t: number, ms: number, main = 0): TierName | null {
+    if (this.mode !== "auto") return null;
+    if (!this.coarse) {
+      const c = this.mouse.sample(t, ms, main);
+      return c ? this.set_(c) : null;
+    }
     if (this.testing) {
       if (this.testStart === null) this.testStart = t;
       const e = t - this.testStart;
@@ -116,7 +212,10 @@ export class QualityController {
   set(m: "auto" | TierName): void {
     this.mode = m;
     if (m !== "auto") this.tier = m;
-    else if (!this.coarse) this.tier = "high";
+    else if (!this.coarse) {
+      this.mouse = new MouseGovernor(this.targetMs);
+      this.tier = "high";
+    }
     else if (!this.testing) this.gov = new Governor(this.targetMs, this.tier);
   }
 

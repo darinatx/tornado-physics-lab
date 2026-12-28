@@ -261,6 +261,8 @@ export function createProbeUI(
   blockAt: (x: number, z: number) => BlockBuilding | null = () => null,
   /** Power poles and vehicles (Spec 23). */
   street: () => Pick<World, "poles" | "vehicles"> = () => ({ poles: null, vehicles: null }),
+  /** How near the core's edge has come to a building (m, Spec 03 DMG-14). */
+  closestEdge: (b: Building | BlockBuilding) => number = () => Infinity,
 ): ProbeUI {
   /** A picked pole or vehicle: its card, and where it is now (a pin goes with it). */
   const onStreet = (p: PickPoint, snap: SimSnapshot): { html: string; at: Vec3 } | null => {
@@ -421,10 +423,10 @@ export function createProbeUI(
           tooltip.innerHTML = on.html + `<div class="p-row p-dim">click to pin it</div>`;
         } else if (block) {
           const w = probeAt({ x: hover.x, y: block.height, z: hover.z }, s, snap.terrain);
-          tooltip.innerHTML = buildingSummary(blockReport(block), w.mph, edgeAt(block.x, block.z, snap)) + `<div class="p-row p-dim">click to pin for its history and what failed</div>`;
+          tooltip.innerHTML = buildingSummary(blockReport(block, closestEdge(block)), w.mph, edgeAt(block.x, block.z, snap)) + `<div class="p-row p-dim">click to pin for its history and what failed</div>`;
         } else if (house) {
           const w = probeAt({ x: house.x, y: house.roofHeight, z: house.z }, s, snap.terrain);
-          tooltip.innerHTML = buildingSummary(buildingReport(house), w.mph, edgeAt(house.x, house.z, snap)) + `<div class="p-row p-dim">click to pin for its history and what failed</div>`;
+          tooltip.innerHTML = buildingSummary(buildingReport(house, closestEdge(house)), w.mph, edgeAt(house.x, house.z, snap)) + `<div class="p-row p-dim">click to pin for its history and what failed</div>`;
         } else {
           const r = probeAt({ x: hover.x, y: probeHeight, z: hover.z }, s, snap.terrain);
           tooltip.innerHTML = fmt(r) + `<div class="p-row p-dim">at ${probeHeight} m above ground · click to pin</div>`;
@@ -454,11 +456,11 @@ export function createProbeUI(
           setHtml(pin.body, on.html);
           setHtml(pin.fails, "");
         } else if (house) {
-          const rep = buildingReport(house);
+          const rep = buildingReport(house, closestEdge(house));
           setHtml(pin.body, buildingSummary(rep, r.mph, edgeAt(house.x, house.z, snap)));
           setHtml(pin.fails, failureList(rep));
         } else if (block) {
-          const rep = blockReport(block);
+          const rep = blockReport(block, closestEdge(block));
           setHtml(pin.body, buildingSummary(rep, r.mph, edgeAt(block.x, block.z, snap)));
           setHtml(pin.fails, failureList(rep));
         } else {

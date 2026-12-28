@@ -249,7 +249,7 @@ const probe = createProbeUI(app, view, (x, z) => lab?.sim.world.buildingAt(x, z)
   return `<div class="p-row p-dim">Members colored by their most loaded connection: green unloaded, yellow half, red failing. Click a member for its connections.</div>
     <div class="p-row"><b>Connection failures</b> (${rows.length ? "newest first" : "none yet"})</div>
     <div class="pin-log">${rows.map((r) => `<div class="p-row">${esc(r)}</div>`).join("")}</div>`;
-}, (x, z) => lab?.sim.world.blockAt(x, z) ?? null);
+}, (x, z) => lab?.sim.world.blockAt(x, z) ?? null, undefined, (b) => lab?.sim.world.closestEdge(b) ?? Infinity);
 
 /** Fire the chosen missile at a lab house (reference missiles at their standard's speed; town
  *  pieces at 25 m/s), in square to the surface at a clicked point. */

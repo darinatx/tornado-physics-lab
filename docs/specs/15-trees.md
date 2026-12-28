@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.19) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.24) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -250,7 +250,7 @@ have reached its next threshold (limbs, branches, its failure bound, or DOD 5 on
 wind at a fixed point rises at most at the field's steepest rate, the core edge's gradient
 √(S² + ir²)·V_max/R_max times the core's speed, doubled for the direction-dependent β, plus the
 life cycle's changes in V_max and R_max and 1 m/s² spare. So a tree m below its threshold waits
-⌊m / (rate · Δt)⌋ steps (at most 8, 1.3 s), and a new roughness field rechecks every tree.
+⌊m / (rate · Δt)⌋ steps (at most 15, 0.5 s; 8 until v1.21), and a new roughness field rechecks every tree.
 The result is the same as checking every tree every step (TREE-10). An EF4 at R_max 300 m has
 ~16,700 trees in range; the skip cut the step from 4.9 to 1.8 ms (one damage step, Apple M5). A tree's DOD 1–2 checks are two compares. The full load
 (closed-form stem moments, the deflection and P-Δ at 1 m steps, σ(z)) runs only when the crown
@@ -284,6 +284,13 @@ outside the band waits no longer than the band takes to reach it (the core's spe
 the change in R_max per step). Everywhere, the rate gains the change in their weight m (the
 ring's weakening and their peak, A·(|Δ(m·V_max)| + V_max·|Δm|)). Same results as checking every
 tree every step, also for a core standing still where only the orbit moves the wind (TREE-10).
+
+*(v1.21, Phase 14 slice D)* **Three things that cost less.** Same trees broken at the same steps (TREE-10).
+- Outside 1.5 R_max the vortex's wind is flatter than at the core's edge, so the rate there is its own slope, (1 + α)·v_t(r)/r, at the nearest the core can come during the
+  wait, doubled as above and with the life cycle's changes scaled by v_t(r)/V_max. Poles and parked vehicles (Spec 23), which use the same rate, wait longer too.
+- The bound on a tree's failure wind has a margin of 1.3 on the load, so in strong wind thousands of trees passed it and had their full load worked out at every
+  look without failing. The first time the wind passes it, the tree's own failure wind is found by halving (about 9 loads, once), for the wind profile worst for it, less 0.5%.
+- A tree that waits costs one compare, before anything else is read. All trees are looked at when the wind anywhere comes to change 25% faster than before.
 
 The town's ~22,000 trees (about 14,800 on lots and streets) are found through a 50 m grid. The
 roughness field re-reads a tree only when its DOD changes. The view gets the trees whose state
@@ -374,6 +381,10 @@ In `src/config/trees.ts`, each with unit and source.
   pole whose tip a wall's end pushes along its hinge's axis isn't thrown either (under 25 m/s).
   A tree that lands lies still: it comes back up less than 2.5°, on its hinge within 2 cm, and is at rest within 5 s.
   One that rests on its crown alone goes back to the heavy world, and falls on, when the part of the house or the car under it goes (DEB-49).
+- **TREE-22** *(v1.22)*: What keeps the ground from throwing a hinged tree back up holds it against nothing else: the wind swings one up, and a loose piece that hits it from below
+  throws it, as high (within 1°) and as soon (within 0.1 s) as without it.
+- **TREE-23** *(v1.24)*: A snapped top without a body is drawn coming down about the break along the fall direction, never going up, until its tip is on
+  the ground (within 1 cm), or it hangs down a stub longer than itself. Then it isn't placed again.
 - **TREE-13**: The lab has trees on its lots by the lot rule, seeded like the town's (the same
   seed and layout give the same trees); a setup can turn them off.
 - **TREE-14**: Drawing per tier: each part mesh draws only the trees that have that part (a
@@ -395,7 +406,8 @@ In `src/config/trees.ts`, each with unit and source.
   1 m/s, lying where they land; at the tier's cap the oldest landed are reused and new ones thinned evenly, never cutting a flight short (v1.13); the same seed and run
   give the same leaves. A cluster still draws when it is seen small (v1.13): its cut-out threshold is
   below the share of the sprite its leaves cover; and the storm view, which hides the sim's own dust,
-  leaves them showing (v1.13).
+  leaves them showing (v1.13). The wind that carries a leaf is looked up every 0.05 s of its flight, however many draws that
+  is, the leaves in turn, so that every draw does its share (v1.23).
 
 ## Simplifications / out of scope
 
@@ -460,6 +472,8 @@ In `src/config/trees.ts`, each with unit and source.
     is toppled by the view as a rigid rod about its root plate's lee edge under gravity,
     θ'' = (3g/2L)·sin θ, from its failure time, in the sim's fall direction. A tree or top that
     is a rigid body is drawn at the body's pose.
+    *(v1.24)* So is a snapped top that got no body (a full heavy world, or none), about the break: past level, until its tip is
+    on the ground, or until it hangs down the stub where the stub is the longer of the two.
 11. **Debris with the tree's wood** (v1.2): twigs, branches, top and fallen tree carry the
     tree's mass (TREE-07, DEB-16), one representative piece each for twigs and branches (the
     pool is shared with the houses' debris; v1.0's 3–5 branch pieces per tree would fill it from
@@ -504,7 +518,7 @@ In `src/config/trees.ts`, each with unit and source.
     33 kN·s on a 3.6 t tree in a structure world, thrown back upright (v1.5). At the hinge itself the ground's push held a pole upright for good
     in the same way. An impulse joint gives a little every way, and the contact pushes the body off by its mass. The heavy world had
     the other joint because an impulse joint blew up there (a tree at 108 m/s): decision 29's fault in Rapier, found later. With
-    that avoided it holds, given `HEAVY.hingeIterations` more solver rounds: a crown lands near the hinge with the weight far out, and in the
+    that avoided it holds, given 16 more solver rounds (v1.22: 6, decision 35): a crown lands near the hinge with the weight far out, and in the
     world's 4 rounds the ground gave more than it took to stop the tree, which came 19° back up. They are run for a hinged tree and what
     it touches, and cost nothing that a replay of the town scene could show (it sleeps the sooner). Of 108 poles set with their tips in a wall's end, the multibody joint threw 54, this one none (TREE-19).
 20. **Simpler shapes on the low tiers, no impostors** (v1.6, cost): measured, the town's trees
@@ -513,7 +527,8 @@ In `src/config/trees.ts`, each with unit and source.
     picture; fewer sides and an unsubdivided crown take Low to 20% of before. A far impostor
     (a camera-facing card) would save Low's last ~50 vertices a tree, at the cost of a crown
     texture, a shader and a per-frame near/far split of 22,000 trees on the CPU. Not worth it at
-    that count.
+    that count. *(v1.20)* There is a near/far split now, but no cards: beyond the distance where it can't be seen, High's trees too are
+    drawn in Low's trunk and one-piece crown (Spec 06 REND-45, decision 26). It is looked at only when the camera has moved, and only the trees that cross the limit are written.
 21. **Hardwood crowns are elliptical** (v1.7, slice D validation): the diamond (½ × width ×
     length) fits a pine's cone, but an open-grown hardwood's crown is rounded (i-Tree's crown
     shapes: broadleaves as ellipsoids, conifers as cones; Nowak 1996), 57% more frontal area.
@@ -562,7 +577,8 @@ In `src/config/trees.ts`, each with unit and source.
     which pays for the pines' tiers.
 27. **Leaf tracers on the view's side** (v1.8): like the dust, the flying leaves are for the eye,
     carry no load and hit nothing; the view seeds them, so the sim pays nothing and its results
-    don't depend on them.
+    don't depend on them. (v1.23: a leaf moves at every draw, but its wind is looked up every 0.05 s, the step
+    that was the limit all along at slow draws; at 120 draws a second it was looked up six times as often, for 6,000 leaves.)
 28. **Stem points held on their side of a building's surfaces** (v1.15, BL-081). A top is metres
     long and light at its ends. Caught by two surfaces in one step (a slab stops its crown, the wind
     drives on its butt) it spins, and the contact solver, which sees each contact as it was when the
@@ -609,8 +625,24 @@ In `src/config/trees.ts`, each with unit and source.
     storm 20 or so hung at 45 to 70° over houses that had since come down. The crown counts in six slices, each as the box round it: a little
     more than it touches, so that now and then a tree is looked at again for nothing.
 
+35. **A stop instead of ten solver rounds** (v1.22). The 16 rounds more that keep the ground from throwing a hinged tree back up are run for all the library solves along with
+    it, hundreds of bodies: 25 trees, 2% of the bodies, took a quarter of the solver's time. Rounds only while a tree lands gained little, as in a storm a dozen are always near
+    something. So the heavy world has 6, and after each step says what the joint and the bounce allow: a hinged tree comes back up no faster than its bounce (0.1 of how it came
+    down), what the wind less its weight adds in the step, and 0.02 rad/s; it turns about its hinge only; its foot is on the hinge; and one sunk into the ground turns back out of it
+    about the hinge, not up as a whole. What something loose gives it, it keeps. The 3.7 t pine springs back 0.4 to 0.7° (0.1 to 1.5° with 16 rounds). With 4 rounds trees
+    shivered where they lay, and half as many again stayed awake.
+
 ## Changelog
 
+- v1.24 (2026-12-27, BL-126): a snapped top that got no body is drawn down to the ground (TREE-23). The table of its fall ended at 90°, so it stayed level in the
+  air at the height of the break and was placed again at every draw. Rare: in an EF4 pass over the town all 356 tops are heavy enough for a body, so it takes a
+  heavy world that is full or off. **Cost:** none added; such a top is now left alone once it is down. Approved.
+- v1.23 (2026-12-27, Phase 14 slice F): a flying leaf's wind is looked up every 0.05 s, not at every draw (TREE-17, note in decision 27). **Cost:** 6,000 flying leaves 0.81 ms a draw before, 0.32 now. Approved.
+- v1.22 (2026-12-24, Phase 14 slice D): hinged trees in the heavy world: 6 solver rounds more, not 16, and a stop against being thrown (TREE-22, decision 35). **Cost:** 0.2 ms a physics
+  step less in the EF4 pass over the mixed town; the stop reads 25 bodies' turn once more a step. Approved.
+- v1.21 (2026-12-24, Phase 14 slice D): trees are looked at less often, and their full load is worked out far less often (Cost): 0.71 → 0.43 ms a physics step in the EF4 pass over
+  the mixed town, with the same result (TREE-10). Approved.
+- v1.20 (2026-12-24, Phase 14 slice B2): far trees in Low's shapes at every tier (Spec 06 REND-45; note in decision 20). Approved.
 - v1.19 (2026-12-24, BL-108): uprooted trees fall in a full heavy world too (TREE-19, decisions 30 to 34, Spec 04 DEB-51), a crown that
   starts inside a house or a flying piece isn't thrown, one the wind swings back up isn't held upright, and one lying on its crown falls on when what is under it goes. The heavy
   world's hinge is an impulse joint now, as the structure worlds' is: the other threw poles and trees that a wall pushed along the hinge's axis (decision 19). Approved.

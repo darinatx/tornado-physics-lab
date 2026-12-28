@@ -1,6 +1,6 @@
 /**
  * Spec 19 — ground damage tracks. Small cores and short passes keep these fast; the preset
- * calibration (TERR-19) is in tests/validation/ground-tracks.test.ts, the cost (TERR-24) in terrain-cost.test.ts there.
+ * calibration (TERR-19) is in tests/validation/ground-tracks.test.ts, the cost (TERR-24) in terrain.timing.test.ts there.
  */
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";

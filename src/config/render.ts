@@ -86,6 +86,29 @@ export const CAMERA = {
   followTurnTime: 0.6,
 } as const;
 
+/** How the ground track's changed tiles go to the graphics card (Spec 06 v1.47, REND-43). */
+export const TRACK_DRAW = {
+  /** Looked for this often (ms). */
+  everyMs: 250,
+  /** At most this many in one draw: 256 kB, and 0.6 ms of work on the M5. */
+  rows: 64,
+  /** Spread over this many draws, if that is enough: 0.2 s at 60 a second. */
+  over: 12,
+} as const;
+
+/** Bodies drawn between the sim's states (Spec 06 v1.45, REND-40). */
+export const DISPLAY = {
+  /** States kept to draw between: at 22 a second and the longest lag (0.2 s) about 5 are needed, at one a draw of a 120 Hz screen 24. */
+  statesKept: 24,
+  /** A body that moved less than this between two states (m) hasn't gone through anything; also how far into a wall or slab a body
+   *  leaning or lying on it may sit (the pass-through check's tolerance, Spec 10). */
+  still: 0.02,
+  /** Faster than anything flies (m/s; the fastest a piece has gone is 122, Spec 08 SIM-18): such a move is a jump, not a way. */
+  fastest: 150,
+  /** How fast a body ahead of the drawn moment goes on until the moment has caught up with it (× its speed). */
+  catchUp: 0.5,
+} as const;
+
 /** The storm layer's frame budget (Spec 11 STORM-14): its share of the 16.7 ms frame at 60 fps
  *  (Spec 00), measured at the reference drawing-buffer size. */
 export const STORM_FRAME = {
@@ -104,12 +127,28 @@ export const STORM_BAKE = {
   /** Fastest cloud motion in the storm model (m/s): anvil-level wind 28 m/s, mesocyclone ~28 m/s
    *  and updraft 22 m/s (render/storm/simpleClouds.ts), ~36 m/s combined, rounded up. */
   fastestCloud: 40,
-  /** Largest shift a grid may lag its parcels by (m): under half a cloud-layer pixel at the nearest
-   *  cloud of the chaser view (~1.5 mrad a pixel at 2–5 km: 3–7 m). */
-  lag: 2,
+  /** How far it may go between two rebuilds (m; v2.8, 2 before): about one cloud-layer pixel at 3 km (2.5 mrad a pixel at High on a
+   *  1920 × 1080 buffer), blended over ~7 traced frames. Chosen by comparing pictures and motion drawn from the same moment
+   *  (Spec 11, "Grids rebuilt less often"). */
+  lag: 8,
   /** Most frames between rebuilds while the storm moves: a rebuild refreshes part of each grid, so
-   *  this bounds how stale its lighting gets (~0.13 s at 60 fps). */
-  maxEvery: 8,
+   *  this bounds how stale its lighting gets (~0.27 s at 60 fps; v2.8, 8 before). */
+  maxEvery: 16,
+  /** What a layer takes, to share a rebuild evenly among frames (µs; v2.7): each layer's own draw, a layer of parcels, and for each
+   *  cell baked. From the bakes timed with one switched off at a time (Spec 11, "Bakes only where the cloud is": skylight 6.4 ms for 0.43
+   *  million cells, density 5.2 for 2.1, sunlight 2.6 for 1.3). Only the evenness depends on them. */
+  cost: { layer: 10, parcels: 30, density: 0.0024, light: 0.002, sky: 0.015 },
+} as const;
+
+/** When the tornado's own grid is rebuilt (Spec 11 v2.8, STORM-30). */
+export const TORNADO_BAKE = {
+  /** How far its air, at its peak wind, may move between two rebuilds (of one of the grid's cells). A layer is then at most one cell
+   *  behind when it is replaced, which is as far as reading the grid between its cells spreads what a cell holds. */
+  lag: 0.5,
+  /** Fewest frames between rebuilds: density and shadow take a frame's worth each, as when they took turns every frame. */
+  minEvery: 2,
+  /** Most frames between rebuilds (as the storm's grids). */
+  maxEvery: 16,
 } as const;
 
 /** Phones and tablets (Spec 21): layout modes and touch sizing. */
@@ -209,7 +248,22 @@ export const TREE_SHAPES = [
   { trunkSides: 6, crownDetail: 1, pineSides: 7, plateSides: 8 },
 ] as const;
 
-/** The governor and frame test (Spec 21). */
+/** Simpler shapes for houses and trees far from the camera (Spec 06 v1.48, REND-45): drawing choices, no source. */
+export const FAR_SHAPES = {
+  /** A house window (m; LAYOUT.paneSize): the largest thing left out, and about what a tree's one-piece crown is off by. */
+  size: 1.2,
+  /** Simple once that is smaller than this (pixels across): 2.8 km away in a picture 1080 pixels tall. */
+  pixels: 0.5,
+  /** In full again only when nearer than the limit by this share of it. */
+  margin: 0.05,
+  /** Looked at again when the camera has moved by this share of the limit. */
+  again: 0.01,
+  /** Houses and trees changed over in one draw at most: 2 ms of a frame, after a jump to another view. */
+  houses: 150,
+  trees: 2000,
+} as const;
+
+/** The governors and the frame test (Spec 21). */
 export const QUALITY = {
   /** Target frame rate (fps): a fine pointer (Spec 00), and touch devices (Spec 21 decision 2). */
   targetFpsFine: 60,
@@ -225,6 +279,21 @@ export const QUALITY = {
   /** Frame test: settle this long, then sample this long (s). */
   testSettle: 0.5,
   testLength: 2,
+  /** With a mouse (v1.10, MOB-20; `downOver`, `downWindow` and `minBetween` hold there too). Design choices, like those above. */
+  mouse: {
+    /** After a change, frames don't count for this long (s): its new targets and shapes are being made. */
+    settle: 0.5,
+    /** Share of the frames that must be the graphics card's to judge: with fewer the processor is what is slow. */
+    counted: 0.5,
+    /** A step down must bring the average frame under this share of what it was, or it is taken back. */
+    gain: 0.95,
+    /** What it was: the frames of this long before the step (s). */
+    latest: 1,
+    /** A frame counts for at most this many times the median (one hitch isn't a slow picture). */
+    hitch: 3,
+    /** Looked at this often (s). */
+    every: 0.25,
+  },
 } as const;
 
 /** The scene's lights (Spec 06): a sky/ground hemisphere and a low western sun under the storm.

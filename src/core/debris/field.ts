@@ -249,6 +249,8 @@ export class DebrisField {
   settledDropped = 0;
   /** Bumped when settled pieces are hidden (swept rubble), so renderers rewrite. */
   settledVersion = 0;
+  /** The settled pieces hidden so far, by number (`settledNo`), in the order they were (Spec 08 v1.27). */
+  readonly settledHidden: number[] = [];
   /** Mass bookkeeping (kg, counting `represents`). DEB-16. */
   massSpawned = 0;
   /** Spec 04 v3.1's ledger: lofted (each piece once) = aloft + returned + off the map while aloft
@@ -1137,7 +1139,7 @@ export class DebrisField {
           this.retake(r, b, time);
           return;
         }
-        r.hidden = true;
+        this.hide(r);
         r.swept = true;
         this.massSwept += r.def.mass * r.represents;
       };
@@ -1261,7 +1263,7 @@ export class DebrisField {
    *  wall's failure, its slab's sweep. */
   private replace(r: Piece, at: Vec3, building: number): Piece {
     const p: Piece = { ...r, id: this.nextId++, pos: at, vel: { x: 0, y: 0, z: 0 }, q: [...r.q] as Q, gust: { x: 0, y: 0, z: 0 } };
-    r.hidden = true;
+    this.hide(r);
     for (const list of [r.lodgedIn && this.lodged.get(r.lodgedIn), this.rubbleOf.get(building)]) {
       const k = list ? list.indexOf(r) : -1;
       if (list && k >= 0) list[k] = p;
@@ -1443,7 +1445,7 @@ export class DebrisField {
    * a new one, the same object, takes its place.
    */
   retake(r: Piece, b: { id: number }, time: number): Piece {
-    r.hidden = true;
+    this.hide(r);
     this.settledVersion++;
     const p: Piece = {
       ...r, id: this.nextId++, pos: { ...r.pos }, vel: { x: 0, y: 0, z: 0 }, q: [...r.q] as Q, gust: { x: 0, y: 0, z: 0 },
@@ -1454,7 +1456,7 @@ export class DebrisField {
     this.pieces.push(p);
     this.heavy!.take(p, b as Building, time);
     // What lies on it in the permanent field falls once it moves.
-    this.rigidNow?.push({ q: p, r: reachOf(p) });
+    if (this.rigidNow) this.noteRigid(p);
     this.leaningNear(p, (q) => void (q !== r && this.noteOn(q, p)));
     return p;
   }
@@ -1583,6 +1585,7 @@ export class DebrisField {
   /** Advance all airborne pieces; re-check resting ones near the tornado when asked. */
   /** Pieces beyond this many core radii are advanced every other step (Spec 04 v2.2). */
   farRmax: number = DEBRIS.farStepRmax;
+  slowStep: number = DEBRIS.slowStep;
   private stepNo = 0;
 
   step(dt: number, s: TornadoState, terrain: Terrain, checkResting: boolean, time = 0, cloudBase = Infinity, targets?: ImpactTargets): void {
@@ -1598,6 +1601,7 @@ export class DebrisField {
     let maxHeight = 0;
     let removed = false;
     const farM = this.farRmax * s.rMax;
+    const slow2 = this.slowStep * this.slowStep;
     // (The fastest by its square; its speed is worked out only when it leads.)
     let top2 = -1;
     const faster = (v: Vec3): void => {
@@ -1666,10 +1670,11 @@ export class DebrisField {
       }
       // Far from the core the wind changes slowly: such a piece is advanced every other step,
       // by the time since it last was (Spec 04 v2.2), on alternate steps by its id.
-      // (Not beside a sliding house, whose walls move every step: v3.9.)
+      // (Not beside a sliding house, whose walls move every step: v3.9.) So is a slow one anywhere (v3.17).
       const cx = p.pos.x - s.center.x;
       const cz = p.pos.z - s.center.z;
-      const far = cx * cx + cz * cz > farM * farM;
+      const v = p.vel;
+      const far = cx * cx + cz * cz > farM * farM || v.x * v.x + v.y * v.y + v.z * v.z < slow2;
       if (far && !(this.slides.size && this.bySlide(p)) && (this.stepNo + (p.stepPhase ?? p.id)) % 2 === 1 && p.steppedTo !== undefined && p.steppedTo >= time - 1e-9) {
         airborne++;
         // Not stepped this time, but airborne all the same: in the stats (INST-10).
@@ -1856,7 +1861,7 @@ export class DebrisField {
       this.lodged.delete(k);
       for (const p of list) {
         if (p.hidden) continue;
-        p.hidden = true;
+        this.hide(p);
         this.settledVersion++;
         this.stats.lodged--;
         this.add({
@@ -2189,7 +2194,11 @@ export class DebrisField {
   /** The heavy ones of `settled` that something holds up, by the cells (`LEAN_CELL`) each reaches into. */
   private readonly leaning = new Map<number, Piece[]>();
   /** This step's pieces in the heavy world and how far each reaches, once someone asks. */
-  private rigidNow: { q: Piece; r: number }[] | null = null;
+  private rigidNow: { q: Piece[]; at: number[] } | null = null;
+  private noteRigid(r: Piece): void {
+    this.rigidNow!.q.push(r);
+    this.rigidNow!.at.push(r.pos.x, r.pos.z, reachOf(r));
+  }
   private leaningNear(p: Piece, f: (q: Piece) => void): void {
     const [a0, a1, b0, b1] = leanCells(p);
     for (let a = a0; a <= a1; a++)
@@ -2220,12 +2229,19 @@ export class DebrisField {
   }
   private restOnPieces(p: Piece): void {
     if (!this.isHeavy(p) || !this.needsProp(p, this.targets)) return;
-    this.rigidNow ??= this.pieces.filter((q) => q?.rigid).map((q) => ({ q, r: reachOf(q) }));
+    // (Where they are and how far they reach as plain numbers: a dozen pieces a step look through 1,900.)
+    if (!this.rigidNow) {
+      this.rigidNow = { q: [], at: [] };
+      for (const r of this.pieces) if (r?.rigid) this.noteRigid(r);
+    }
+    const { q: Q, at } = this.rigidNow;
     const own = reachOf(p) + VEHICLE_REACH;
-    for (const { q, r } of this.rigidNow) {
-      const dx = q.pos.x - p.pos.x;
-      const dz = q.pos.z - p.pos.z;
-      if (dx * dx + dz * dz <= (own + r) * (own + r) && q.rigid && !q.hidden) this.noteOn(p, q);
+    const { x: px, z: pz } = p.pos;
+    for (let k = 0, n = Q.length; k < n; k++) {
+      const dx = at[3 * k]! - px;
+      const dz = at[3 * k + 1]! - pz;
+      const far = own + at[3 * k + 2]!;
+      if (dx * dx + dz * dz <= far * far && Q[k]!.rigid && !Q[k]!.hidden) this.noteOn(p, Q[k]!);
     }
     const [a0, a1, b0, b1] = leanCells(p);
     for (let a = a0; a <= a1; a++)
@@ -2290,7 +2306,7 @@ export class DebrisField {
         continue;
       }
       // Already in the permanent field: a new piece, the same object, takes its place.
-      p.hidden = true;
+      this.hide(p);
       this.settledVersion++;
       this.add({ ...p, id: this.nextId++, pos: { ...p.pos }, vel: { x: 0, y: 0, z: 0 }, q: [...p.q] as Q, gust: { x: 0, y: 0, z: 0 }, resting: false, grounded: false, snagged: false, snagDir: null, hidden: false, contact: undefined, restedAt: Infinity });
     }
@@ -2400,7 +2416,7 @@ export class DebrisField {
     const total = parts.reduce((m, o) => m + o.def.mass * o.represents, 0);
     const scale = (body.def.mass * body.represents) / total;
     if (body.rigid) this.heavy?.drop?.(body);
-    body.hidden = true;
+    this.hide(body);
     body.rigid = false;
     if (this.pieces.includes(body)) body.settleNow = true;
     else this.settledVersion++;
@@ -2513,9 +2529,17 @@ export class DebrisField {
     this.restOnFloor(p, targets);
     this.restOnPieces(p);
   }
+  /** Takes a piece out of sight: another takes its place, or its slab was swept. */
+  private hide(p: Piece): void {
+    p.hidden = true;
+    // (A copy of a settled piece has its number, but that one is hidden already.)
+    if (p.settledNo !== undefined) this.settledHidden.push(p.settledNo);
+  }
+
   private settle(p: Piece): void {
     p.resting = true;
     p.vel.x = p.vel.y = p.vel.z = 0;
+    p.settledNo = this.settledDropped + this.settled.length;
     this.settled.push(p);
     for (const s of this.slides.values()) if (!p.hidden && !this.isHeavy(p) && this.inReach(s.b, p)) s.near.push(p);
     if (this.settled.length > this.settledCap) {

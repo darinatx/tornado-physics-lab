@@ -1,6 +1,6 @@
 # Spec 23 — Power Poles and Vehicles
 
-Status: Approved (v1.9) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
+Status: Approved (v1.10) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
 sourced and chosen by Claude (CLAUDE.md rule 1).
 
 ## Purpose
@@ -271,7 +271,7 @@ profiling slice (Spec 18 decision 10), 3.97 after the phase's four last fixes. T
   momentum (Spec 10), parked vehicles in its way stop it or are pushed, and none passes through a
   building.
 - **VEH-05** *(validation)*: Heavy debris stays within Spec 18's budget in Spec 18's EF4 pass run over the mixed
-  town, on the reference machine.
+  town, on the reference machine (with the 10% Spec 18 v1.18 allows for the spread between runs).
 - **VEH-06**: A car in a garage doesn't move while the garage's door, walls and roof hold.
 - **VEH-07**: Nothing hangs where a vehicle was: what sleeps on or against one, or was retired there, falls
   when the vehicle leaves; what is clear of it stays.
@@ -283,7 +283,7 @@ profiling slice (Spec 18 decision 10), 3.97 after the phase's four last fixes. T
 - **VEH-12** *(v1.9)*: The validation checks that share storm passes (UTIL-03 in town, VEH-03, VEH-04, SIM-18; VEH-05 and
   BLDG-15) are never skipped without a word. The passes run once; if they fail or run out of time, each check that needs them
   fails with a message that names them, and what they started is stopped. Their time limits, 1,800 s for the five passes and
-  1,200 s for the two cost runs, are there to end a hang: several times what a busy machine takes, and no check of speed.
+  1,200 s for the cost run *(one since Spec 22 v1.18)*, are there to end a hang: several times what a busy machine takes, and no check of speed.
 - **VEH-10** *(v1.3)*: A vehicle on its wheels that runs into a house nose or tail first hits the wall, at the speed it has: its
   bumper reaches over the slab's edge. Sideways its wheels meet that edge first. It enters neither the wall nor the slab.
 - **VEH-09** *(v1.2)*: Damaged vehicles near the camera are drawn with their dents where they were hit and their broken windows; whole ones
@@ -341,6 +341,7 @@ profiling slice (Spec 18 decision 10), 3.97 after the phase's four last fixes. T
 
 ## Changelog
 
+- v1.10 (2026-12-27): the test of the threads' budgets in the mixed town allows 10% over them, for the spread between runs (VEH-05; Spec 18 v1.18; BL-134, accepted by the user). Approved.
 - v1.9 (2026-12-23): six validation checks could be skipped without saying so (VEH-12, BL-101): the storm passes they share ran in a
   setup step limited to 300 s (the cost runs: 240 s), and on a busy machine a pass took up to 318 s. No change to the model or to any
   check's limit. Approved.
