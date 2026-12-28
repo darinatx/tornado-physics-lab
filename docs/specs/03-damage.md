@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.18) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.19) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -312,6 +312,8 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
   and push on walls and the garage door; impact failures are recorded with cause "debris".
 - Quasi-static: no dynamic shaking or fatigue.
 - Components are rigid; a failing panel detaches whole.
+- *(v2.18)* A building nothing could break isn't looked at for up to 0.5 s. It breaks at the same step as if it were, but the peak wind it shows may be off by up to
+  0.25 mph and its inside pressure by up to 1 Pa (DMG-18).
 
 ## Decisions
 
@@ -355,6 +357,7 @@ changes too fast for any wait. Houses and typed buildings: 1.24 → 0.80 ms a ph
 
 ## Changelog
 
+- v2.19 (2026-12-27, Phase 14): what waiting costs in accuracy is listed under Simplifications. Text only: no rule, limit or code changed. Approved.
 - v2.18 (2026-12-24, Phase 14 slice D): the calm screen by part class takes a fence run at the wind's real angle to it, as the full evaluation does. Until now every run counted as square to
   the wind, so a house whose fence had lost all but the run along the wind was evaluated in full at every step for the rest of the storm: 450 of the 490 full evaluations a step in the EF4 pass over the
   mixed town. No result changes (DMG-17). Houses wait until wind and pressure together could break something of them (Waiting, DMG-18, DMG-19, Cost, decisions 6 and 7). Approved.

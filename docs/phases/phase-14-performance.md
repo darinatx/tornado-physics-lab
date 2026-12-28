@@ -5,7 +5,7 @@ the user 2026-12-23; this plan replaces the draft of that day (what changed is b
 the targets and BLDG-15 the same day. Slices B1, B2 and B3 are built, and
 B2's target is met. Slice C is built: the same runs to the last bit, the sim's worker 15% faster. Slice D is built: every physics thread inside its 4 ms in all three
 scenes, the size target met, results inside the limits set beforehand (notes at the end). The profiling slice (F) is done: one must target is missed, 2× in fast-forward with the core in the mixed town
-(1.5–1.7×), which the user accepted the same day; the other must targets are met. Next: validation, in its own session. Slice E isn't needed.
+(1.5–1.7×), which the user accepted the same day; the other must targets are met. Validation runs in its own session since 2026-12-27; the demo checklist, the look back and the README are written, and the demo is walked once it is done. Slice E isn't needed.
 
 ## Goal
 
@@ -355,6 +355,38 @@ But much of it is built already, and its estimate of 2 to 4 times faster assumes
 | [18 — Benchmark](../specs/18-benchmark.md) | the detail zone's replay, and how results are compared over several seeds (D1) | D |
 | [22 — Building types](../specs/22-building-types.md) | BLDG-15 as a budget per thread (v1.18) | done, A |
 
+## Demo checklist
+
+One walk of the whole phase, about a quarter of an hour. **Not walked yet:** a storm in the browser would spoil validation's timed tests, so that waits until they are done. The places and times
+in step 4 are from Phase 13's walk (2026-12-23), on the storm's own clock; the physics has shifted slightly since.
+
+Until this phase lands, [the public site](https://darinatx.github.io/tornado-physics-lab/) still runs Phase 13: open it beside this version for a before and after, one at a time. Keep the window in view with nothing over it, as a covered page is slowed
+down. **Display → Diagnostics** shows the frame rate and the speed held.
+
+**1. Smooth frames.** **EF4 · Violent wedge**, **🌪 Spawn tornado**. Watch from *Start view (town)*, then *Chaser (wall cloud)* (**📷 Views…**), then fly down to a street beside the track.
+- The picture shouldn't hitch while houses come apart. Before, 72 to 95% of frames were on time in these three views, now 100%.
+- Flying debris, cars and falling trees move in every frame; before, about 22 times a second.
+
+**2. Fast-forward.** **Sim speed** 4×. The line at the bottom says "slow motion" and the speed held when it can't keep up. On this Mac: 1.5–1.7× with the core in the mixed town (1.1× before; accepted, BL-121), and 2.5–2.6× with
+**Town** set to houses only.
+
+**3. The view from afar.** From the Chaser view, and from high over the edge of town with the storm switched off: houses and trees beyond about 3 km are drawn in simpler shapes. Then look at sunlit cloud close to the tornado, whose grids are
+now worked out less often. You approved both looks on 2026-12-24.
+
+**4. The same storm.** The default EF4 again, stopping where Phase 13's demo did: the mobile home park (1 to 2 minutes), the shopping strip (1½ to 2¾), the hospital (3), the elementary school (3¾). Damage should look as it did. Set
+**Sim speed** to Paused afterwards and click a wrecked house, one far from the track, a pole and a moved car: each has its card, with peak wind and what failed. Then **📋 Preview report**.
+
+**5. Detailed houses,** where the physics changed most. **📍 Pick detail spot** on a street the tornado will cross, spawn it, **🎥 View detail spot**. Roofs come off in larger pieces that are now a few boxes each.
+- Look for: pieces that lie on what they hit; nothing hanging in the air, nothing through a wall or a slab.
+
+**6. Trees and heavy pieces coming to rest.** In a street just after the core: fallen trees lie still and don't bounce or shiver; pieces against a wall stay there until the wind lets go.
+
+**7. Again.** **↻ Restart tornado** in the middle of a storm, change **Tornado strength**, spawn; then the other town and back. Nothing of the last storm is left.
+
+**8. If a mid-range laptop is at hand:** none has been measured. **Display → Quality** on Auto starts at High and steps down if the graphics can't hold 60 fps. **Copy** in Diagnostics gives the figures to send.
+
+**What you may notice that is known:** white beads along the edges of trees seen through dust while the camera moves (BL-117); a snapped tree top that hangs level at the height of its break (slice B1's notes; being logged with validation's findings).
+
 ## Exit criteria (proposed)
 
 - [x] Slice A: BENCH-10 to BENCH-13 pass; figures recorded; targets and BLDG-15 settled by the user (2026-12-24)
@@ -365,8 +397,42 @@ But much of it is built already, and its estimate of 2 to 4 times faster assumes
 - [ ] No new pass-through, and no criterion that passed at `phase-13-done` fails
 - [ ] Every backlog item above closed, or decided by the user
 - [x] Profiling slice done; before and after for every row of "Where it stands" (2026-12-27). One must target is missed, 2× in the mixed town: accepted by the user, 2026-12-27 (BL-121)
-- [ ] `npm run verify:fast` passes; README, specs, retro and simplifications written
+- [ ] `npm run verify:fast` passes; README, specs, retro and simplifications written (the documents: 2026-12-27; `verify:fast` runs once more after the review's fixes)
 - [ ] Validation done; review with the user; fixes; sign-off; `phase-14-done`
+
+## Retro and simplifications
+
+### Simplifications
+
+What this phase leaves out or approximates to be fast. Each spec's Simplifications has the detail.
+- **Buildings wait for their wind** (Spec 03, Spec 22): one that nothing could break isn't looked at for up to 0.5 s. In the storm where every step was checked, all 72,663 failures came at the same steps; the peak wind shown may be off by up to 0.25 mph.
+- **Loose chunks of a detailed house are a few boxes** (Spec 09), up to 2.5 cm off their members' shape, and light pieces pressed to a wall rest there. Detailed houses lose about 5% fewer connections, where chance alone gives about 4%.
+- **Slow loose pieces move 30 times a second, not 60,** near the core too (Spec 04). Heavy pieces below 40 m/s have no full sweep along their path: the library's look-ahead and a check of the path keep them out of walls.
+- **Falling trees get 6 extra solver rounds instead of 16,** and a stop that keeps the ground from throwing them back up (Spec 15).
+- **What moves is drawn one state of the sim late,** at most 0.2 s, and straight between two states (Spec 06).
+- **Far houses and trees are simpler shapes, and the cloud's grids are rebuilt less often** (Spec 06, Spec 11). The user compared both with the old picture and kept them.
+
+What the phase leaves open:
+- **Fast-forward misses its target:** 1.5–1.7× with the core in the mixed town, 2× agreed (accepted by the user, 2026-12-27, BL-121).
+- **There is no room to spare.** The sim's worker and the heavy engine take 3.8 to 4.0 of their 4 ms in the mixed town. Whatever Phase 15 adds has to buy its cost back.
+- **No mid-range laptop and no phone has been measured.** What this phase says about them is worked out from the M5 and published graphics tests.
+- **Four criteria still fail, as before the phase:** VEH-03 (BL-083, now two of its four figures), TREE-05 (BL-045), HSE-09 at DOD 10 (BL-050), STR-14 (BL-055). As of slice D; validation will confirm or correct this.
+- **For the review:** BL-116 to BL-120, and what validation adds. BL-012, BL-016 and BL-027 are dealt with and only need closing. Ideas for more speed are deferred: BL-122 to BL-124.
+
+### Retro
+
+**Measuring first turned the plan round.** The plan put the slow frames down to the storm's grids on the graphics card. The frame test showed the main thread sending the whole town again whenever one house changed: a small fix, and the largest single step in two of the three views. In the sim, a fifth of the time went into
+packing the frame, which nobody had suspected.
+
+**Counting beat guessing.** The large wins came from counts, not from the list of ideas: half of the moving light pieces were stuck at every step, 11,000 of 17,000 building parts could be reached by nothing, and of 20,000 pairs of boxes 1,000 touched. The same counts struck out ideas that
+had sounded good, such as leaving pieces high in the air out of the contacts.
+
+**Set the limits before the first try.** Slice D fixed how far each result may shift, from what chance alone does, before any change was made. It caught a version that moved 5% more parked cars, and behind it a real mistake: a car could be pushed into a house, because the wall beside it wasn't in the engine's world.
+
+**A thread alone isn't the app.** The heavy engine takes 3.8 to 4.0 ms by itself and 5.0 in the app at 4×, where the other threads want the same fast cores. So a third less work in the threads gave less speed than hoped, and a page saving put at 30 to 45% came to 13%. Measure in the app before promising a speed.
+
+**Measuring tools were wrong as often as the code.** A covered page called itself visible, the browser's profiler found under half of the page's time, a check read 2.3 cm where there were 0.9, and the first test of four towns damaged all four alike. Each looked like a result. Ask what a tool would show if it were
+wrong, and test that.
 
 ## Slice notes
 

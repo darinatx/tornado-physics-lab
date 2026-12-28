@@ -1,6 +1,6 @@
 # Spec 09 — Structural Physics (Detail Zone)
 
-Status: Approved (v0.28) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
+Status: Approved (v0.29) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
 
 ## Purpose
 
@@ -683,6 +683,9 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
   colliding (debris impacts are Phase 6).
 - A house that was shifted off its foundation in the component model enters unshifted.
 - Wall frames are one group per panel; studs don't break individually.
+- *(v0.26)* A loose chunk meets the world as a few boxes, up to 2.5 cm off its members' own shape (STR-41). Over 16 storms the detailed houses lost 5% fewer connections with this and
+  the other changes of Phase 14's slice D; chance alone gives about 4%.
+- *(v0.26)* A light piece the wind presses against something rests there, and is tried again one to four times a second, not at every step (STR-42).
 - DOD 5 (house shifted off its foundation) isn't represented: the wall frames aren't tied into
   one box that could slide.
 - Rigid pieces don't hit houses or pieces in other street rows (separate physics groups)
@@ -713,6 +716,7 @@ unchanged.
 
 ## Changelog
 
+- v0.29 (2026-12-27, Phase 14): v0.26's shortcuts are listed under Simplifications. Text only: no rule, limit or code changed. Approved.
 - v0.28 (2026-12-27, Phase 14 slice F): a loose chunk's check asks the load-path solver only for what fails, and the solver keeps its working lists (STR-04). Same results. **Cost:** the zone's engines 4.8% faster. Approved.
 - v0.27 (2026-12-24, Phase 14 slice D): a hit on a loose chunk's box loads every member under the area where the two touch, by its share, not only the one nearest its middle (STR-41): a chunk landing flat put its whole weight on one shingle,
   and the detailed houses lost 9% fewer connections over 16 seeds (5% now; chance is about 4%). Approved.

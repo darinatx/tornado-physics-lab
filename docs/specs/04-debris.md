@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.17) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.18) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -869,6 +869,8 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   coefficients (standard for debris-flight models).
 - Pieces are rigid and don't break further.
 - Only a representative sample of real pieces is simulated (see `represents`).
+- *(v3.17)* A loose piece slower than 7.5 m/s is advanced 30 times a second, not 60, near the core too (DEB-56), as those far from it have been since v2.2.
+- *(v3.16)* A heavy piece slower than 40 m/s has no full sweep to its first contact (DEB-55): the library's look-ahead and the check of its center's path keep it out of walls.
 - *(v3.0)* Aloft, pieces are tracers: no inertia, lift, rotation or icing, and they don't
   break up; precipitation doesn't wet or load them (v3.3: paper and insulation excepted).
 - *(v3.3)* Only paper and insulation get wet: boards, shingles and siding would carry a film of
@@ -892,6 +894,7 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.18 (2026-12-27, Phase 14): v3.16's and v3.17's shortcuts are listed under Simplifications. Text only: no rule, limit or code changed. Approved.
 - v3.17 (2026-12-24, Phase 14 slice D): slow loose pieces are advanced at 30 Hz near the core too (DEB-56). Tried and not kept: a piece with room round it not looking at buildings until it could be
   at one (the same results, but only 38% of the looks saved for 18% more of another kind: about 3%). Approved.
 - v3.16 (2026-12-24, Phase 14 slice D): the heavy world leaves out what can't matter: building parts no body can reach (DEB-54) and full sweeps below 40 m/s (DEB-55).

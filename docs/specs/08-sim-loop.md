@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.28) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
+Status: Approved (v1.29) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
 
 ## Purpose
 
@@ -251,15 +251,16 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
    when the host is free keeps one advance in flight, as one thread does.
 4. **Changes are logged where they are made** (v1.25). Comparing revision numbers needs a walk of the town, and some changes don't raise them
    (siding torn off by a hit). A log costs one entry per change.
-5. **Every standing building is still worked out at every damage step, wherever the storm is** (v1.25). The rule that skips far ones waits for their inside
+5. **Every standing building is still worked out at every damage step, wherever the storm is** (v1.25; *replaced in v1.26:* buildings wait for their wind, Spec 03 v2.18, and SIM-19 is met). The rule that skips far ones waits for their inside
    pressure to fall under 1 Pa of the far field, but the tornado's own pressure drop is still 1 Pa at 8 km (the default) to 16 km (the EF4 wedge), so in
    a town it never applies. The highest wind each has seen and the pressure leaking into it both depend on every step, so leaving steps out changes
-   last digits. Phase 14's slice D sets the rule by what can break the building instead.
+   last digits. That is why the rule went by what can break the building instead, and was compared over several storms (Spec 18, BENCH-16).
 6. **The ground's marks reach the page a tenth of a second later at most** (v1.27). Nobody reads them faster: the drawing takes up to half a second over them already
    (Spec 06, REND-43), and the report is built in the worker.
 
 ## Changelog
 
+- v1.29 (2026-12-27, Phase 14): decision 5 says that it has been replaced. Text only: no rule, limit or code changed. Approved.
 - v1.28 (2026-12-27, Phase 14 slice F): the speed fast-forward holds, accepted by the user as a limitation (BL-121). No change to the code. Approved.
 - v1.27 (2026-12-24, Phase 14 slice D): a frame sends a ground-track tile at most every sixth time and only what can change in it, and each hidden settled piece once (SIM-11). Physics unchanged. Approved.
 - v1.26 (2026-12-24, Phase 14 slice D): a building's log entry ends its wait, and new settings end every wait (Spec 03 v2.18). Approved.

@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v2.8) — Phases 9, 12 and 14. Requested by the user 2026-12-09. Technical choices are
+Status: Approved (v2.9) — Phases 9, 12 and 14. Requested by the user 2026-12-09. Technical choices are
 made below (CLAUDE.md rule 1). v2.0 (Phase 12): the storm steers the tornado, and its winds reach
 the ground and carry the debris aloft.
 
@@ -433,6 +433,7 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 - Kinematic: no cloud microphysics or dynamics; the structure is prescribed, not simulated.
 - One storm; no mergers, no cyclic mesocyclones.
 - No lightning.
+- *(v2.8)* The cloud's grids are up to 8 m of cloud motion old, and the tornado's own up to half a cell of its air's (STORM-19, STORM-30): in sunlit cloud close to the tornado a slight, steady lag.
 - The rain field is two-dimensional (low level); the precipitation aloft follows it.
 - *(v2.0)* The storm's motion is steady; no deviant (right-moving) motion change, storm splits
   or cyclic tornado production (one tornado per storm).
@@ -602,8 +603,8 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 
 - **A rebuild in parts** (v2.7, STORM-19). A rebuild took one frame in three (one in six on a 120 Hz screen) and all of its 300 or so layers' draws, 3 ms of graphics time a frame on average
   but 6.5 in the frames that had it (Phase 14, slice A), on top of a frame that already filled its 16.7 ms: that one came late. The same draws in the same order give the same grids, so they
-  are shared out: each frame goes on until as much is done as the cloud has covered of its 2 m to the next rebuild. A grid's last layers are up to one rebuild older than before when
-  they show (2 m of cloud more, 50 ms at 1×), as neighboring layers already were, being rebuilt in halves and quarters. What each layer takes is estimated from its cells; the estimate only has to be good
+  are shared out: each frame goes on until as much is done as the cloud has covered of its way to the next rebuild (2 m then, 8 m since v2.8). A grid's last layers are up to one rebuild older than before when
+  they show (one such way more; at 2 m that was 50 ms at 1×), as neighboring layers already were, being rebuilt in halves and quarters. What each layer takes is estimated from its cells; the estimate only has to be good
   enough for an even share.
   Cost: none added; the list of layers takes about 0.05 ms a rebuild.
 
@@ -634,6 +635,7 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 
 ## Changelog
 
+- v2.9 (2026-12-27, Phase 14): decision text on rebuilds in parts brought up to v2.8, whose lag is listed under Simplifications. Text only: no rule, limit or code changed. Approved.
 - v2.8 (2026-12-24, Phase 14 slice B2): the storm's grids are rebuilt after 8 m of cloud motion instead of 2 (STORM-19), and the tornado's own grid as its air moves instead of on every frame (STORM-30). The user
   compared old and new. Approved.
 - v2.7 (2026-12-24, Phase 14 slice B1): a rebuild of the storm's grids is spread over the frames until the next one (STORM-19). The grids are the same. Approved.

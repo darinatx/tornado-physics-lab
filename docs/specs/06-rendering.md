@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.49) — Phases 1–4, 9, 10, 12, 13, 14
+Status: Approved (v1.50) — Phases 1–4, 9, 10, 12, 13, 14
 
 ## Purpose
 
@@ -486,6 +486,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   insulation at rest are still one sheet or tuft per tracer.
 - *(v1.48)* Far houses and trees (REND-45): what is left out covers less than half a pixel, or can't be seen from outside. The crown in one piece covers what the clumps do
   to 4%, but its faces lie differently to the light, so single pixels of a crown are lighter or darker by a few percent.
+- *(v1.45)* What moves is drawn one state of the sim late, 0.2 s at most (REND-40, as the tornado since REND-26), and on the straight way between two states. Where that way would lead
+  through a wall or slab it changes places at once instead.
 - No buildings in Phase 1.
 - Visual checks (does it look right, frame rate) are demo checklist items, not unit tests.
 - Quality tiers (pixel ratio, cloud resolution and steps, bake rates, particle caps, shadows)
@@ -705,6 +707,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.50 (2026-12-27, Phase 14): how late and how straight moving bodies are drawn is listed under Simplifications. Text only: no rule, limit or code changed. Approved.
 - v1.49 (2026-12-27, Phase 14 slice F): what moving bodies cost a draw (REND-46, decision 27). Same picture. **Cost:** a draw of 3,500 flying pieces and what goes with them, 2.7 ms before and 1.9 now, replayed without a picture; with the leaves (Spec 15 v1.23) the main thread's
   work in a frame at 4× goes from 7.6 to 6.6 ms in the app. Approved.
 - v1.48 (2026-12-24, Phase 14 slice B2): houses in fewer boxes (REND-44, decision 25); simpler shapes for houses and trees from afar (REND-45, decision 26). Approved.
