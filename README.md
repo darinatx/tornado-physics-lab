@@ -315,7 +315,8 @@ debris bugs are known too, such as a board stuck low in a wall that ends up part
 All of them are listed in the [backlog](docs/backlog.md).
 
 Up next:
-- **City generation,** then highways and overpasses, more kinds of structures, visual polish, sound and replay.
+- **Wind balance** (the air flowing into the tornado matches the air going up), then city generation, highways and
+  overpasses, more kinds of structures, visual polish, sound and replay.
 
 The full plan is in [docs/phases/ROADMAP.md](docs/phases/ROADMAP.md). The non-obvious design
 choices are recorded in [docs/decisions](docs/decisions).

@@ -13,7 +13,7 @@ down in rows, and parked vehicles slide, tip and fly.
 ## Scope decisions (user, 2026-12-21)
 
 - **Town:** the app opens on a mixed town, planned by hand. The houses-only town stays selectable,
-  so the benchmark and the house calibration stay comparable. Generated cities come in Phase 15.
+  so the benchmark and the house calibration stay comparable. Generated cities come in Phase 16.
 - **Skyline:** a small city. A few blocks of 2–5 story buildings, a few mid-rises, and one or two
   towers over 20 stories.
 - **Detail:** houses only. The new types break part by part, not nail by nail; a detail spot there
@@ -71,7 +71,7 @@ Versions as at the preliminary gate (checked in slice E). Two are new:
   - A4: drawing, inspector, report and lab (REND-34, INST-23, REP-26, LAB-22)
   - A5 (added by the user, 2026-12-21): streets, curbs and driveways in the mixed town, and pavement
     that doesn't scour (CITY-11 to CITY-13, TERR-29, TERR-30, REND-35). Road networks and street names
-    stay in Phase 15.
+    stay in Phase 16.
   - Demo: an EF3 and an EF4 over the shopping strip and the industrial edge; a big box in the lab.
 - **B — Light and masonry types:** mobile homes, two-story homes, apartments, the elementary school,
   churches (BLDG-17, BLDG-19, BLDG-21, CITY-10). Demo: an EF2 through the mobile home park, an EF4 over the school.
@@ -741,7 +741,7 @@ What Phase 13 leaves out or approximates (each spec's Simplifications has the de
 - **Vehicles are parked boxes** (Spec 23): no traffic or people, no suspension, no breaking up; dents and broken windows change only their looks.
   Debris under 40 kg doesn't meet them.
 - **Poles** are wood distribution lines only: no steel towers, transformers, service drops or power outage. The jerk along a line when a wire parts is left out.
-- **The town is planned by hand** on one grid of identical streets (Spec 05); Phase 15 generates cities.
+- **The town is planned by hand** on one grid of identical streets (Spec 05); Phase 16 generates cities.
 - **Calibration's exceptions:** broken-glass rows, big-box DOD 7 and mall DOD 4 miss their expected wind by more than the usual tolerance, each stated in Spec 22.
 
 What the gate leaves open:

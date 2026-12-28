@@ -18,14 +18,15 @@ next phase only plans. See [CLAUDE.md](../../CLAUDE.md) for the loop, and [ADR 0
 | 10 | **Mobile friendly:** the whole app on phones and tablets, portrait and landscape: layouts that fit small screens (drawers or a bottom sheet on phones), touch for the camera, probe, detail spot, lab and report; quality tiers chosen by a measured frame test and held by a frame-time governor (rendering scales first; any setting that changes the simulation is visible and recorded in the report); mobile memory limits. Checked in device emulation (real-device checks dropped by the user) | 00, 06, 07, 13, 16, 18, 20, 21 | Done (2026-12-17) |
 | 11 | **Richer houses and trees:** detail level 2 houses (truss roofs, porches, chimneys, brick veneer, gutters, fences, HVAC condensers) and room-by-room contents (cabinets, appliances, furniture, mattresses), with matching debris and ambient small missiles in the component model; trees on every lot that lose limbs, snap and uproot, fall on houses and record the wind in their fall pattern; validated against DI 2 and DI 27/28; trees in the open country too, and trees as ground roughness | 03, 04, 05, 06, 09, 14, 15, 17, 21 | Done (2026-12-17) |
 | 12 | **Storm-driven tornado:** the storm steers the tornado (track and life cycle from the storm: formation, mature, rope-out on occlusion), damaging RFD winds near the ground, multi-vortex mode (suction vortices orbiting the core at high swirl ratio), and debris lofting: the storm's winds carry the debris up into the storm and downstream instead of removing it at the cloud base (replaces DEB-09), so a large tornado's debris signature on the radar grows and spreads as real ones do (BL-038) | 01, 04, 06, 07, 08, 11, 16, 18, 19, 20 | Done (2026-12-21) |
-| 13 | **Building types** from the EF scale's damage indicators: apartments, mobile homes, schools, strip malls, big-box stores, shopping malls, low/mid/high-rise offices and skyscrapers, hospitals, churches, warehouses, metal buildings, each failing in its own way and rated on its own indicator; power poles and parked vehicles; a mixed town (a small city with all of them, with streets, curbs and driveways) as the app's default until Phase 15 generates cities. The detail zone stays houses-only | 02, 03, 04, 05, 06, 07, 10, 13, 15, 16, 17, 19, 22, 23 | Done |
-| 14 | **Performance**, in two halves of equal weight ([plan](phase-14-performance.md)). *Physics engine:* the sim, heavy-debris and detail-zone threads each inside their budget in the mixed town, so the core passage runs at real time on a mid-range laptop and fast-forward holds on a better one. *Frame rate:* 60 fps without stutter (the slow frames, not the average), the storm's GPU cost, level of detail for distant buildings, vehicles and debris. First a repeatable frame test and a mixed-town benchmark; last, proof that cost follows what the storm touches and not the size of the town, for Phase 15 (a town of 4 times the area costs 7% more a step). Fast-forward holds 1.5–1.7× in the mixed town instead of 2× (accepted by the user, 2026-12-27) | all | Validation |
-| 15 | City generation by settlement type (rural, small town, medium city, large metro, major metro): road networks with seeded town and street names (used by the storm report), zoning, building mix and density; terrain roughness follows from the generated layout (Phase 7). The networks include highways, and mark where they cross other roads so that Phase 16 can raise them. Rural settlements get barns and outbuildings (DI 1) and grain silos, built in this phase | 05, 22 | Not started |
-| 16 | **Highways and overpasses:** overpasses where Phase 15's highways cross other roads (deck, girders, piers, abutments), cars stopped under and around them, and the wind there, from published measurements; debris that flies through and piles up. One overpass in the structure lab first (notes below) | new; 01, 04, 05, 06, 10, 13, 16, 23 | Not started |
-| 17 | **More buildings and structures:** the add-ons the user picks from the list below, each failing in its own way and rated on its own damage indicator where the EF scale has one, placed by the city generator | 05, 06, 16, 22, 23 | Not started |
-| 18 | Visual polish: camera modes (chase, street level), damage-path map, more instruments; trees, wires, signs and fences that sway in the wind (notes below) | 06, 07, 15 | Not started |
-| 19 | **Sound:** the tornado's roar, wind, debris hits, breaking glass and wood, thunder, rain and hail, sirens, each driven by what the sim computes and heard from where the camera is (notes below) | new; 07, 21 | Not started |
-| 20 | Saved runs and replay, scenario presets | 07, 08 | Not started |
+| 13 | **Building types** from the EF scale's damage indicators: apartments, mobile homes, schools, strip malls, big-box stores, shopping malls, low/mid/high-rise offices and skyscrapers, hospitals, churches, warehouses, metal buildings, each failing in its own way and rated on its own indicator; power poles and parked vehicles; a mixed town (a small city with all of them, with streets, curbs and driveways) as the app's default until Phase 16 generates cities. The detail zone stays houses-only | 02, 03, 04, 05, 06, 07, 10, 13, 15, 16, 17, 19, 22, 23 | Done |
+| 14 | **Performance**, in two halves of equal weight ([plan](phase-14-performance.md)). *Physics engine:* the sim, heavy-debris and detail-zone threads each inside their budget in the mixed town, so the core passage runs at real time on a mid-range laptop and fast-forward holds on a better one. *Frame rate:* 60 fps without stutter (the slow frames, not the average), the storm's GPU cost, level of detail for distant buildings, vehicles and debris. First a repeatable frame test and a mixed-town benchmark; last, proof that cost follows what the storm touches and not the size of the town, for Phase 16 (a town of 4 times the area costs 7% more a step). Fast-forward holds 1.5–1.7× in the mixed town instead of 2× (accepted by the user, 2026-12-27) | all | Validation |
+| 15 | **Wind balance:** the air flowing into the tornado matches the air going up. Inflow strength and depth from published measurements, the updraft calculated from the inflow, air flowing outward in the eye, and checks of the wind profile, inflow and pressure against published data. Debris lofting, the radar signature and damage rechecked. The new wind costs no more per step than the old (notes below) | 01, 04, 06, 07, 11, 18, 20 | Not started |
+| 16 | City generation by settlement type (rural, small town, medium city, large metro, major metro): road networks with seeded town and street names (used by the storm report), zoning, building mix and density; terrain roughness follows from the generated layout (Phase 7). The networks include highways, and mark where they cross other roads so that Phase 17 can raise them. Rural settlements get barns and outbuildings (DI 1) and grain silos, built in this phase | 05, 22 | Not started |
+| 17 | **Highways and overpasses:** overpasses where Phase 16's highways cross other roads (deck, girders, piers, abutments), cars stopped under and around them, and the wind there, from published measurements; debris that flies through and piles up. One overpass in the structure lab first (notes below) | new; 01, 04, 05, 06, 10, 13, 16, 23 | Not started |
+| 18 | **More buildings and structures:** the add-ons the user picks from the list below, each failing in its own way and rated on its own damage indicator where the EF scale has one, placed by the city generator | 05, 06, 16, 22, 23 | Not started |
+| 19 | Visual polish: camera modes (chase, street level), damage-path map, more instruments; trees, wires, signs and fences that sway in the wind (notes below) | 06, 07, 15 | Not started |
+| 20 | **Sound:** the tornado's roar, wind, debris hits, breaking glass and wood, thunder, rain and hail, sirens, each driven by what the sim computes and heard from where the camera is (notes below) | new; 07, 21 | Not started |
+| 21 | Saved runs and replay, scenario presets | 07, 08 | Not started |
 
 Status values: Not started → Planning (the phase before it isn't closed) → Spec review → Ready to build → In progress → Validation →
 Gate review (the review, the fixes) → Done. Phases up to 13 also had a preliminary sign-off.
@@ -78,13 +79,40 @@ a draft plan. New phases: highways and overpasses (16, after the city generator 
 structures (17) and sound (19, after the camera modes that decide where it is heard from). Swaying trees and objects join
 visual polish; barns and silos are built with the rural settlements in Phase 15. Later phases renumbered (visual polish is now Phase 18, saved runs 20).
 
+Roadmap revised 2026-12-27 at the user's request: a wind balance phase added as Phase 15, directly after performance, so that
+the city generator's barns, silos and larger towns, and the overpasses after them, are built on the corrected wind and calibrated
+once. Later phases renumbered (city generation is now Phase 16, highways and overpasses 17, more buildings and structures 18,
+visual polish 19, sound 20, saved runs 21). The notes above keep the numbers of their own dates.
+
 ## Notes for later phases
 
 Collected before their specs are written.
 
-### Phase 16 — highways and overpasses
+### Phase 15 — wind balance
 
-- **Why its own phase, after 15:** an overpass needs a highway to cross, and today every street is the same local street on flat
+- **What is wrong.** The inflow and the updraft are set separately (Spec 01, Simplifications), so the air going in and the air going
+  up don't match. Air in divided by air up, within three core radii, should be 1. For the presets, as a single vortex over open
+  ground, it is EF0 1.18, EF1 0.73, EF2 0.53, EF3 0.38, EF4 0.44, the wide EF4 0.22 and EF5 0.19 (measured 2026-12-27). The wide,
+  violent tornadoes are the furthest off, because the updraft's flow grows with the square of the core radius and the inflow's only
+  with the radius. In a two-celled tornado the air sinking in the eye has nowhere to go: at the ground the wind still blows inward
+  there.
+- **What it affects:** debris lofting, the eye and the radar signature. Wind damage to houses hardly depends on it, since the
+  vertical wind at roof height is only 1 to 4 m/s in the EF presets.
+- **The inflow's strength and depth have no cited source** (half the swirl, fading over 50 m). Those come first, from published
+  measurements: the updraft follows from them.
+- **Order:** the inflow figures; tests for air in against air up, the wind profile and the pressure; the updraft calculated from the
+  inflow, with outflow in the eye, in the wind field and where the storm takes over at the cloud base together; then lofting, the radar
+  signature and damage rechecked, with an EF4 before and after as the demo.
+- **To settle in the spec:** the core updraft setting also decides when a tornado turns two-celled or splits into suction vortices
+  (the swirl ratio), so it needs a new meaning once the updraft is calculated.
+- **What already fits and should stay:** the wind's change with height near the ground agrees with the radar-based tornado profile
+  in ASCE 7-22, and the 3-second gust basis is what the EF scale is calibrated to.
+- **Cost:** the wind is looked up for every building, tree and piece of debris, and Phase 14 left almost no room: the sim's worker and
+  the heavy engine take 3.8 to 4.0 of their 4 ms in the mixed town.
+
+### Phase 17 — highways and overpasses
+
+- **Why its own phase, after 16:** an overpass needs a highway to cross, and today every street is the same local street on flat
   ground. The wind under a bridge is also a model of its own: the sim's wind has no speed-up or shelter around any single
   structure (Spec 01).
 - **The "wind tunnel effect" is disputed.** The NWS says the narrow passage *might* speed the wind up, and that how much isn't
@@ -99,27 +127,27 @@ Collected before their specs are written.
   underneath that block the road (the last three from the NWS page).
 - Cars are parked or stopped, as now (Spec 23); moving traffic would be a separate decision.
 
-### Phase 17 — add-ons to pick from
+### Phase 18 — add-ons to pick from
 
 DI is the EF scale's damage indicator number. The sim has none of these yet.
 
 | Group | Candidates |
 |---|---|
 | Roadside | gas stations with canopies (DI 22), fast food and small shops (DI 8), small offices and bank branches (DI 9), motels (DI 6, 7), car dealers and repair shops (DI 13, 14), light poles and flagpoles (DI 26), billboards |
-| Farm | center-pivot irrigation (barns and silos are in Phase 15) |
+| Farm | center-pivot irrigation (barns and silos are in Phase 16) |
 | Utilities | radio and cell towers (DI 25), steel transmission towers (DI 24's upper rows), water towers, substations and the power outage that follows |
 | Large structures | parking garages, stadium, trains and rail yards |
 
-The roadside group comes first, since it goes with Phase 16's highways. Barns and grain silos moved to Phase 15, whose rural
+The roadside group comes first, since it goes with Phase 17's highways. Barns and grain silos moved to Phase 16, whose rural
 settlements need them (both agreed with the user, 2026-12-23).
 
-### Phase 18 — sway
+### Phase 19 — sway
 
 The user is happy with a visual effect here, not strictly physics (2026-12-23). Trees already lean by the deflection the sim
 computes (Spec 15). The sim's wind is a 3-second gust with no faster turbulence (Spec 01), so the lean stays the
 computed one and the flutter on top is added for looks, scaled by that wind. It is drawn only, on the GPU, and changes no damage.
 
-### Phase 19 — sound
+### Phase 20 — sound
 
 Loudness and timing come from the sim: distance and wind for the roar, the recorded hits for impacts and glass, lightning for thunder, with the
 delay of sound over distance. Needs a mute and a volume control, off until the user turns it on (browsers

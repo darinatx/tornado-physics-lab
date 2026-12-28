@@ -328,7 +328,7 @@ All values go in `src/config/terrain.ts`.
 - No trees until Phase 11; they will add to z₀ through the same model (trees are the main reason
   real suburbs reach 0.3–0.5 m).
 - No water, woods or terrain height (hills, valleys); road networks and zoning come with city
-  generation (Phase 15). Rounded street corners are left out of the area share (about 1% of it).
+  generation (Phase 16). Rounded street corners are left out of the area share (about 1% of it).
 
 ## Validation note
 

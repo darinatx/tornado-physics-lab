@@ -15,7 +15,7 @@ Two things, with equal weight:
 2. **A faster physics engine:** real time through the core passage on a mid-range laptop, and fast-forward that really runs fast
    on a better machine.
 
-Both must also hold for the larger cities of Phase 15.
+Both must also hold for the larger cities of Phase 16.
 
 These are mostly separate problems. The physics runs in workers and the picture on the main thread and the graphics card, so a slow physics
 step shows as slow motion and a slow frame as stutter. They meet in one place: the frame the sim's worker packs and the main thread
@@ -71,7 +71,7 @@ processor (Spec 18, decision 5) and 2–4 times slower on graphics (Spec 11). Ne
 | Movement | *(new)* flying debris moves in every drawn frame at 1× (now 22 times a second) | | good |
 | Physics, town | every thread within 4 ms in the mixed town: real time on the laptop, 2× on the M5 | 2 ms: 4× holds through the core on the M5 | must: sim (now 7.1) good, heavy engine (now 5.2) fair; goal: unlikely |
 | Physics, detail zone | its slowest engine within 4 ms (now 6.1) | | less likely than not |
-| Size | a town of 4 times the area costs at most 10% more per step and per frame for the same tornado | the same for Phase 15's largest city | good |
+| Size | a town of 4 times the area costs at most 10% more per step and per frame for the same tornado | the same for Phase 16's largest city | good |
 
 **BLDG-15** was a ratio: the mixed town at most 1.10 times the houses-only town, last at 1.45. It got worse whenever the houses-only town got faster, and said nothing about
 how fast either one is. The user replaced it (2026-12-24) by the budgets above in the mixed town (Spec 22 v1.18) and the size target (SIM-19, written in slice C).
@@ -310,7 +310,7 @@ BL-016 (the benchmark ran through `tsx`) has been fixed since Spec 18 v1.2; to c
 ## Left out, and why
 
 - **Computing the storm ahead of what is shown,** like a video buffer. It would hide slow physics instead of speeding it up, needs save points and
-  much memory, and belongs with Phase 20's replays. It is the fallback if slice D can't bring the detail zone or 4× within reach; the user decides then.
+  much memory, and belongs with Phase 21's replays. It is the fallback if slice D can't bring the detail zone or 4× within reach; the user decides then.
 - **Coarser time steps, freezing moving debris, simpler physics where the camera isn't looking.** The first two were tried and left pieces in the ground and in the
   air; the last would make the damage depend on where you look.
 - **WebAssembly or flat arrays for the debris field.** Its own step is about 7% of the pass, so even twice as fast saves little.
@@ -414,7 +414,7 @@ What this phase leaves out or approximates to be fast. Each spec's Simplificatio
 
 What the phase leaves open:
 - **Fast-forward misses its target:** 1.5–1.7× with the core in the mixed town, 2× agreed (accepted by the user, 2026-12-27, BL-121).
-- **There is no room to spare.** The sim's worker and the heavy engine take 3.8 to 4.0 of their 4 ms in the mixed town. Whatever Phase 15 adds has to buy its cost back.
+- **There is no room to spare.** The sim's worker and the heavy engine take 3.8 to 4.0 of their 4 ms in the mixed town. Whatever Phases 15 (wind balance) and 16 (city generation) add has to buy its cost back.
 - **No mid-range laptop and no phone has been measured.** What this phase says about them is worked out from the M5 and published graphics tests.
 - **Four criteria still fail, as before the phase:** VEH-03 (BL-083, now two of its four figures), TREE-05 (BL-045), HSE-09 at DOD 10 (BL-050), STR-14 (BL-055). As of slice D; validation will confirm or correct this.
 - **For the review:** BL-116 to BL-120, and what validation adds. BL-012, BL-016 and BL-027 are dealt with and only need closing. Ideas for more speed are deferred: BL-122 to BL-124.
