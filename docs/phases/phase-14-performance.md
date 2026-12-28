@@ -840,4 +840,5 @@ through the page's mirror; three detail spots with seeds 2 to 5, here and at `ph
 | VEH-05 and BLDG-15 (BL-134) | Phase 13; now 4.20 to 4.38 and 4.13 to 4.35 of 4 ms (5.22 and 7.06 at the phase's start). Slice F measured them just under |
 | **TERR-24 (BL-135)** | **Phase 14** |
 
-**New in the backlog:** BL-127 to BL-135. Decided by the user on 2026-12-27: accept BL-127 and BL-129 (a sentence each in Specs 03 and 17), defer BL-128 and BL-130. Open: BL-131 to BL-135.
+**New in the backlog:** BL-127 to BL-135, all decided by the user on 2026-12-27. Accepted, each still to be written into its spec: BL-127 (Spec 03), BL-129 (Spec 17), BL-131 (Spec 09), BL-134 (Spec 18) and BL-135 (Spec 19, TERR-24's limit
+in ms). Deferred: BL-128, BL-130, BL-132 and BL-133. Nothing found here is to be fixed before the sign-off; BL-126, from slice B1, is.
