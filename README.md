@@ -151,8 +151,8 @@ rear-flank downdraft's surge, whose straight-line winds damage houses beside the
   - for the lab's houses, which connections broke and the force in each.
 
   Pin a power pole to see what broke it, or a vehicle to see how far it went and what set it off.
-- **Storm report:** press **⏹ Stop & Report** (or let the tornado run out) for the report a
-  real tornado gets:
+- **Storm report:** press **⏹ Stop & Report**, or let the storm run until its debris has come down (about ten minutes after a violent
+  tornado, less at 4×), for the report a real tornado gets:
   - **Damage survey:** laid out like a National Weather Service one, with a summary block, a
     narrative, a track map with EF contours, and every damaged building rated by the EF method
     from its damage alone, on its own damage indicator. The tornado's rating needs two damaged

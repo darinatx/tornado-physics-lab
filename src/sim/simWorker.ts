@@ -48,7 +48,7 @@ self.onmessage = async (e: MessageEvent<ToHost | SimWorkerInit>) => {
       run?.seed,
       run?.params ?? {},
     );
-    host = new SimHost(sim, hostServices(sim, { specs: m.specs, recorder: m.recorder }));
+    host = new SimHost(sim, hostServices(sim, { specs: m.specs, recorder: m.recorder, untilSettled: !run }));
     post(host.frame());
     for (const q of queue.splice(0)) handle(q);
     return;

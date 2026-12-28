@@ -42,9 +42,13 @@ export const REPORT = {
   /** Contour margin (m) around the outermost points of a section, so every point lies strictly
    *  inside its contour (half a swath cell). */
   contourMargin: 5,
-  /** After the lifecycle ends, the run stops this long later (s, sim time), so the last debris
-   *  lands first: the same wait as repeat (Spec 07). */
+  /** After the lifecycle ends, the run stops this long later at the soonest (s, sim time): the same
+   *  wait as repeat (Spec 07). In the app it also waits for its debris (`settle`). */
   endDelay: 3,
+  /** Is the debris down? (Spec 16 v1.21): looked at this often, down once nothing has moved farther
+   *  than `moved` for `quiet`, and waited for no longer than `longest` after the tornado (s, m of sim
+   *  time and place). The default EF4's takes about 610 s. */
+  settle: { every: 1, quiet: 5, moved: 0.5, longest: 1200 },
 } as const;
 
 /** Compass points for positions from the town center. */

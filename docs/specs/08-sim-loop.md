@@ -36,7 +36,7 @@ and provide deterministic, replayable runs.
   time scale, and the last snapshot stays current, so the scene, camera, inspector and probe
   keep working on the frozen state. Only `reset` leaves it. Observers (`observe`) also get a
   `step` call after every physics step, once its snapshot is made (Spec 16's recorder). When
-  the lifecycle ends, the app stops the run (Spec 07) unless repeat is on; the loop itself only
+  the lifecycle ends, the app stops the run once its debris is down (Spec 16 v1.21) unless repeat is on; the loop itself only
   provides `stop`, so it stays free of UI settings.
 
 - **Test area (validation):** a sim can be limited to the houses within a radius of a point
