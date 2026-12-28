@@ -1136,6 +1136,7 @@ export class DetailHouse {
   private frozenPose: MemberPose[] | null = null;
   /** Scratch force array for in-flight checks (indexed by member id; only a group's entries are used). */
   private readonly groupForces: Vec3[] = [];
+  private groupLoads?: Float64Array;
   /** Resting rubble: fixed-in-place loose groups (body handle → members), and since when each
    *  moving group has been still (Spec 09 performance). */
   readonly rubble = new Map<number, number[]>();
@@ -2197,7 +2198,7 @@ export class DetailHouse {
    * connections to a wall fail when the mean demand/capacity of it and its neighbors (still
    * holding, on the same wall) exceeds 1.
    */
-  private sharedRafterFailures(loads: number[], hd: { byWall: Map<number, number[][]> }): (readonly [number, number])[] {
+  private sharedRafterFailures(loads: ArrayLike<number>, hd: { byWall: Map<number, number[][]> }): (readonly [number, number])[] {
     const out: (readonly [number, number])[] = [];
     const k = DETAIL.rafterSharing;
     for (const list of hd.byWall.values()) {
@@ -2264,7 +2265,7 @@ export class DetailHouse {
         // Into the body's own axes (its colliders use house-local geometry).
         all[id] = qrot(inv, { x: f.x + c.x, y: f.y + c.y, z: f.z + c.z });
       });
-      const res = solveLoadPath(this.framing, all, this.intact, group, false);
+      const res = solveLoadPath(this.framing, all, this.intact, group, false, undefined, (this.groupLoads ??= new Float64Array(this.framing.connections.length)));
       if (!res.failed.length) continue;
       for (const c of res.failed) this.fail(c, res.loads[c]!);
       const parts = groupsOf(this.framing, this.intact, group);

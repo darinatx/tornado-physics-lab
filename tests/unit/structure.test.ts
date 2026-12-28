@@ -10,6 +10,7 @@ import { PRESETS } from "../../src/config/presets";
 import { mphToMs } from "../../src/core/wind/efScale";
 import { pressureDeficit } from "../../src/core/wind/pressure";
 import { windAt } from "../../src/core/wind/windField";
+import { createRng } from "../../src/sim/rng";
 import { exactHouse } from "../houseHelpers";
 
 const house = () => exactHouse();
@@ -142,7 +143,33 @@ describe("Spec 09 — structural physics", () => {
     forces[sheet.id] = { x: 0, y: 900, z: 0 };
     const res = solveLoadPath(f, forces, f.connections.map(() => true));
     const sup = f.supportsOf[sheet.id]!;
-    for (const c of sup) expect(res.vectors[c]!.y).toBeCloseTo(900 / sup.length, 9);
+    for (const c of sup) expect(res.loads[c]!).toBeCloseTo(900 / sup.length, 9);
+  });
+
+  test("STR-04: asked only for what fails, the solver names the same connections with the same loads, for loose groups and the whole house, whatever it solved before", () => {
+    const f = buildFraming(house());
+    const rnd = createRng(7);
+    const into = new Float64Array(f.connections.length);
+    let failed = 0;
+    let whole = 0;
+    for (let k = 0; k < 400; k++) {
+      const intact = f.connections.map(() => rnd() > 0.2);
+      const from = Math.floor(rnd() * f.members.length);
+      const group = k % 4 ? f.members.slice(from, from + 1 + Math.floor(rnd() * (k % 4 === 1 ? 5 : 60))).map((m) => m.id) : undefined;
+      // (Many of them close to what the connections hold.)
+      const push = 10 ** (2 + 3 * rnd());
+      const forces = f.members.map(() => ({ x: (rnd() - 0.5) * push, y: (rnd() - 0.5) * push, z: (rnd() - 0.5) * push }));
+      const full = solveLoadPath(f, forces, intact, group, !group);
+      const lean = solveLoadPath(f, forces, intact, group, !group, undefined, into);
+      expect(lean.failed).toEqual(full.failed);
+      expect(lean.toRoots).toEqual(full.toRoots);
+      expect(full.failed).toEqual(full.failed.filter((c) => full.loads[c]! > f.connections[c]!.capacity));
+      for (const c of full.failed) expect(into[c]).toBe(full.loads[c]);
+      failed += full.failed.length;
+      whole += group ? 0 : 1;
+    }
+    expect(failed).toBeGreaterThan(500);
+    expect(whole).toBe(100);
   });
 
   test("STR-05: failures detach exactly the members that lose every path to the slab", () => {

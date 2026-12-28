@@ -6,10 +6,8 @@ import type { Vec3 } from "../math/vec";
 import type { Framing } from "./framing";
 
 export interface LoadPathResult {
-  /** Load magnitude on each connection (N), tension/shear only. */
-  loads: number[];
-  /** Load vector delivered to each connection's support. */
-  vectors: Vec3[];
+  /** Load magnitude on each connection (N), tension/shear only (of the failed ones alone where the caller gave the list). */
+  loads: Float64Array;
   /** Connections whose load exceeds capacity. */
   failed: number[];
   /** Total force delivered to the slab (or to group roots when solving a subset). */
@@ -30,14 +28,16 @@ export function solveLoadPath(
   /** Optional: adjust a member's accumulated load before it goes to its supports (e.g. the
    *  share a braced wall sends into the roof diaphragm instead). Returns the load it keeps. */
   relieve?: (id: number, t: Vec3) => Vec3,
+  /** Optional, for who asks only what fails: a list of all connections in which the failed ones' loads are written, the others left as they were. */
+  failedInto?: Float64Array,
 ): LoadPathResult {
   const n = f.members.length;
-  const inSet = new Uint8Array(n);
-  if (subset) for (const id of subset) inSet[id] = 1;
-  else inSet.fill(1);
-  // Running totals per member (x, y, z), seeded with its own external force.
-  const T = new Float64Array(3 * n);
   const order = levelOrder(f);
+  // Running totals per member (x, y, z), seeded with its own external force; and who is in the set: those marked with this call's number.
+  const { T, mark: inSet } = order;
+  const now = ++order.calls;
+  if (subset) for (const id of subset) inSet[id] = now;
+  else inSet.fill(now);
   // A subset (a loose group of a few members) is walked alone, in the same level order the
   // whole house would be (so its sums are the same, term for term): no pass over every member.
   let ids: readonly number[] = order.desc;
@@ -46,24 +46,23 @@ export function solveLoadPath(
     ids = sorted.filter((id, i) => i === 0 || id !== sorted[i - 1]);
   }
   for (const id of ids) {
-    if (!inSet[id]) continue;
+    if (inSet[id] !== now) continue;
     const F = forces[id]!;
     T[3 * id] = F.x;
     T[3 * id + 1] = F.y;
     T[3 * id + 2] = F.z;
   }
-  const loads = new Array<number>(f.connections.length).fill(0);
-  const vectors: Vec3[] = new Array(f.connections.length);
+  const loads = failedInto ?? new Float64Array(f.connections.length);
   const failed: number[] = [];
   const toRoots: Vec3 = { x: 0, y: 0, z: 0 };
   const sup: number[] = [];
   // Highest level first: supports always sit at a lower level.
   for (const id of ids) {
-    if (!inSet[id]) continue;
+    if (inSet[id] !== now) continue;
     sup.length = 0;
     for (const c of f.supportsOf[id]!) {
       const to = f.connections[c]!.to;
-      if (intact[c] && (to === -1 ? slabIsSupport : inSet[to] === 1)) sup.push(c);
+      if (intact[c] && (to === -1 ? slabIsSupport : inSet[to] === now)) sup.push(c);
     }
     let tx = T[3 * id]!;
     let ty = T[3 * id + 1]!;
@@ -89,13 +88,18 @@ export function solveLoadPath(
     const sz = tz * k;
     for (const c of sup) {
       const con = f.connections[c]!;
-      vectors[c] = { x: sx, y: sy, z: sz };
       // Compression into the support is carried by bearing, not by the fasteners.
       const along = sx * con.axis.x + sy * con.axis.y + sz * con.axis.z;
       const comp = along < 0 ? along : 0;
-      const l = Math.hypot(sx - comp * con.axis.x, sy - comp * con.axis.y, sz - comp * con.axis.z);
-      loads[c] = l;
-      if (l > con.capacity) failed.push(c);
+      const lx = sx - comp * con.axis.x;
+      const ly = sy - comp * con.axis.y;
+      const lz = sz - comp * con.axis.z;
+      // (Far from failing, by more than any rounding: `hypot` is the dear part.)
+      if (!failedInto || !(lx * lx + ly * ly + lz * lz < 0.999 * con.capacity * con.capacity)) {
+        const l = Math.hypot(lx, ly, lz);
+        if (l > con.capacity) failed.push(c);
+        if (!failedInto || l > con.capacity) loads[c] = l;
+      }
       if (con.to === -1) {
         toRoots.x += sx;
         toRoots.y += sy;
@@ -108,24 +112,29 @@ export function solveLoadPath(
       }
     }
   }
-  // Connections that carried nothing share one frozen zero (no object per connection per solve).
-  for (let c = 0; c < vectors.length; c++) vectors[c] ??= NO_LOAD;
-  return { loads, vectors, failed, toRoots };
+  return { loads, failed, toRoots };
 }
 
-const NO_LOAD: Vec3 = Object.freeze({ x: 0, y: 0, z: 0 });
-
-const orders = new WeakMap<Framing, { asc: number[]; desc: number[]; rank: Int32Array }>();
-/** Member ids by load-path level (cached per framing: the graph never changes), and each
- *  member's place in the descending order. */
-function levelOrder(f: Framing): { asc: number[]; desc: number[]; rank: Int32Array } {
+interface Order {
+  /** Member ids by load-path level, and each member's place in the descending order. */
+  asc: number[];
+  desc: number[];
+  rank: Int32Array;
+  /** The solver's working lists: a running total (x, y, z) and a mark per member, and how often it has run. */
+  T: Float64Array;
+  mark: Float64Array;
+  calls: number;
+}
+const orders = new WeakMap<Framing, Order>();
+/** Cached per framing: the graph never changes. */
+function levelOrder(f: Framing): Order {
   let o = orders.get(f);
   if (!o) {
     const asc = f.members.map((m) => m.id).sort((a, b) => f.members[a]!.level - f.members[b]!.level || a - b);
     const desc = [...asc].reverse();
     const rank = new Int32Array(f.members.length);
     desc.forEach((id, i) => (rank[id] = i));
-    o = { asc, desc, rank };
+    o = { asc, desc, rank, T: new Float64Array(3 * asc.length), mark: new Float64Array(asc.length), calls: 0 };
     orders.set(f, o);
   }
   return o;

@@ -1,6 +1,6 @@
 # Spec 09 — Structural Physics (Detail Zone)
 
-Status: Approved (v0.27) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
+Status: Approved (v0.28) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
 
 ## Purpose
 
@@ -470,6 +470,9 @@ part's strength; so to close a gap g (as a share of the strength), the two press
 after a quarter of a second. At once when something hits it, when anything in it fails or a hole is made in it, and as before when a part is at its strength already or feels the wind where it stands (porch, fence, chimney).
 **Cost:** a comparison of four numbers a step; it saves two in three of the zone's load solutions in the core's passage. The results are the same to the last bit.
 
+**A loose chunk's check asks only what fails (v0.28).** Every chunk that is hit or in flight is solved for its own few members, but each time the solver made lists for all of the house's connections and members. It now keeps its working lists per
+framing, and works a load out exactly only where it comes within a thousandth of what the connection holds or beyond. The results are the same to the last bit. **Cost:** saves half of these checks' time, 5% of the zone's engines; about 50 kB a framing.
+
 **Entry without a stall.** Building a house's colliders (~1,150) takes ~30 ms. Entering
 houses are built over several steps, at most 400 colliders per step in total, in entry order
 (a count, not a time budget, so runs stay deterministic). A house is loaded and can fail only
@@ -557,7 +560,8 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
 - **STR-02**: The connection graph is acyclic, and every member has a path to the slab.
 - **STR-03**: Load-path equilibrium: with no failures, the sum of loads delivered to the slab
   equals the sum of external forces on the house (±1e-6 relative).
-- **STR-04**: Equal sharing: a member with n intact supports passes 1/n of its load to each.
+- **STR-04**: Equal sharing: a member with n intact supports passes 1/n of its load to each. Asked only for what fails (v0.28), the solver names the same
+  connections with the same loads as when asked for all.
 - **STR-05**: A connection loaded past its capacity fails, and exactly the members that lose
   every path to the slab are detached, grouped by their remaining connections.
 - **STR-06**: Plate aerodynamics: the normal force is zero for a plate edge-on to the wind,
@@ -709,6 +713,7 @@ unchanged.
 
 ## Changelog
 
+- v0.28 (2026-12-27, Phase 14 slice F): a loose chunk's check asks the load-path solver only for what fails, and the solver keeps its working lists (STR-04). Same results. **Cost:** the zone's engines 4.8% faster. Approved.
 - v0.27 (2026-12-24, Phase 14 slice D): a hit on a loose chunk's box loads every member under the area where the two touch, by its share, not only the one nearest its middle (STR-41): a chunk landing flat put its whole weight on one shingle,
   and the detailed houses lost 9% fewer connections over 16 seeds (5% now; chance is about 4%). Approved.
 - v0.26 (2026-12-24, Phase 14 slice D): a loose chunk's boxes are put together (STR-41); a light piece that can't move rests at once, and none hangs in the air (STR-42);
