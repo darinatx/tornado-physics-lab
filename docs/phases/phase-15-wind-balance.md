@@ -313,7 +313,7 @@ and whether anything that waits for its wind breaks late.
 | `typecheck`, `trace` | Pass; 555 criteria, none without a test. |
 | Tests | All 1,035 unit tests and 58 of 70 validation tests pass; of the 12 that fail one is new (TERR-19). |
 | `test:timing` | @TIMING@ |
-| **No new pass-through** | @PT@ |
+| **No new pass-through** | **One light piece** in sixteen passes and a whole storm, 242 million positions: a glass shard through an office building's parapet (BL-147), by code this phase didn't change. No heavy piece went through, fast or slowly, and none hangs. |
 | Heavy pieces at rest, hit by heavier ones | **44 in 7,500 hits were pressed through a house's roof or wall, and most stayed inside** (BL-145, high). As many before the phase; the project's checker can't see it (BL-146). |
 | Waiting | As in Phase 14: about 15 of 294,000 failures 1/30 to 1/15 s late, nothing ends up different in an ordinary storm. |
 | House strengths, held-out town | Standard houses within 2.8% of the scale's speeds. |
