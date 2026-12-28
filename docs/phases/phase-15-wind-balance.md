@@ -291,6 +291,39 @@ At `5770e44` against the phase's start, three runs each in turns on a quiet mach
   meetings is most of the difference; the wind's own lookups are not. No cheap saving found, none taken.
 - The heavy engine and the packing of the app's frame (+0.07 to 0.09 ms) grow with the number of pieces too.
 
+## Validation
+
+2026-12-28, once, at `ccb68d5`, on branch `validate-phase-15`; nothing in `src` changed. Every check with its reason and figures: `docs/backlog.md`, "Phase 15 validation run".
+
+**What ran:** all parts of `npm run verify`; air in against air up for 4,000 random settings, whole life cycles and all three storm types; every preset's rating and path width on four unused seeds, before and after; the wind's profile and the inflow layer against
+published data; fallen trees; 17,500 hits on heavy pieces at rest; sixteen 20 s passes over the mixed town (EF3 to EF5, four seeds) and a whole EF4 storm, every piece watched; house strengths on a held-out town; lofting and radar with a new seed, before and after;
+and whether anything that waits for its wind breaks late.
+
+| Exit criterion | Met? |
+|---|---|
+| 1. WIND-34 to WIND-38, and every restated criterion | **Yes.** All pass, WIND-39 and 40 and DEB-40 too. One criterion this phase didn't mean to touch fails because of it: TERR-19, the ground scour (BL-143). |
+| 2. Every preset keeps its EF rating, its EF0 path width in WIND-24's range | **Yes**, on seeds 11 to 14: EF0 74.5 mph, EF1 95.8, EF2 123.3, EF3 144.0, typical EF4 178.1, wide EF4 166.3 to 177.0, EF5 227.1 to 236.8; paths 50 m to 2.76 km. The wide EF4's lowest is 0.3 mph over the EF4 line. |
+| 3. The wind from 10 to 100 m follows ASCE 7-22 as closely as before | **Yes, more closely:** 3.8 to 5.9% off (rms) by preset, before 5.2 to 6.3%. |
+| 4. Lofting, the debris signature and the fallen trees in their published ranges | **Yes.** Debris tops 4.6 and 5.3 km in the two EF4s (observed 2 to 8 km), least radar correlation 0.31 as before; trees fell in wind turned inward by 16 to 36° (Joplin 2011: 17 to 63°). |
+| 5. The lookup takes no longer, no scene more than 10% slower | **Nearly.** Scenes +8%, −7% and +4%. A lookup takes less time or the same but near a small EF1's core, up to 5% more (BL-148). |
+| 6. The user has seen the EF4 and the EF1, and signs off | Open: the review. |
+
+| | Result |
+|---|---|
+| `typecheck`, `trace` | Pass; 555 criteria, none without a test. |
+| Tests | All 1,035 unit tests and 58 of 70 validation tests pass; of the 12 that fail one is new (TERR-19). |
+| `test:timing` | @TIMING@ |
+| **No new pass-through** | @PT@ |
+| Heavy pieces at rest, hit by heavier ones | **44 in 7,500 hits were pressed through a house's roof or wall, and most stayed inside** (BL-145, high). As many before the phase; the project's checker can't see it (BL-146). |
+| Waiting | As in Phase 14: about 15 of 294,000 failures 1/30 to 1/15 s late, nothing ends up different in an ordinary storm. |
+| House strengths, held-out town | Standard houses within 2.8% of the scale's speeds. |
+
+**What still fails, and since when:**
+
+@FAILS@
+
+**New in the backlog, for the user to decide:** BL-143 to BL-148; BL-142 from slice E is open too.
+
 ## Demo checklist
 
 About ten minutes. The storm is on as usual; Restart between storms.
