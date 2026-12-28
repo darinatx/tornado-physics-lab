@@ -348,6 +348,7 @@ void frameTest?.start({
     quality.controller.set("high");
     applyTier(view, "high");
   },
+  city: () => (cityRound = true),
 });
 
 let resized: number | undefined;

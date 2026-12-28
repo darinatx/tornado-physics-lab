@@ -14,6 +14,7 @@ import type { FromHost, ToHost } from "./simMirror";
 import { hostServices } from "./simServices";
 import type { RecorderOptions } from "./stormRecord";
 import { initRapier } from "./structureWorld";
+import type { TownId } from "./mixedTown";
 import type { TornadoParams } from "./types";
 
 export interface SimWorkerInit {
@@ -21,7 +22,7 @@ export interface SimWorkerInit {
   specs: readonly SpecDoc[];
   recorder: RecorderOptions;
   /** The frame test's storm (Spec 18, BENCH-11): this seed and tornado from this point on a straight track, as in the benchmark. */
-  run?: { seed: number; start: { x: number; z: number }; params: Partial<TornadoParams> };
+  run?: { seed: number; start: { x: number; z: number }; params: Partial<TornadoParams>; town?: TownId };
 }
 
 let host: SimHost | null = null;
@@ -44,7 +45,7 @@ self.onmessage = async (e: MessageEvent<ToHost | SimWorkerInit>) => {
     await initRapier();
     const { run } = m;
     const sim = createSim(
-      { town: APP_TOWN, heavy: (seed, _buildings, dt, town) => createWorkerHeavy(seed, dt, undefined, town), ...(run ? { track: "straight", start: run.start } : { track: "storm" }), stormWinds: true, multiVortex: true, lofting: true },
+      { town: run?.town ?? APP_TOWN, heavy: (seed, _buildings, dt, town) => createWorkerHeavy(seed, dt, undefined, town), ...(run ? { track: "straight", start: run.start } : { track: "storm" }), stormWinds: true, multiVortex: true, lofting: true },
       run?.seed,
       run?.params ?? {},
     );

@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.19) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.18: Phase 14; v1.19: Phase 15. Scenes fixed by the user: an EF4 pass
+Status: Approved (v1.20) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.18: Phase 14; v1.19: Phase 15; v1.20: Phase 16. Scenes fixed by the user: an EF4 pass
 over the houses-only town, the 12-house detail-zone core passage and, since v1.13, the same EF4 pass over the mixed town
 (the user's OK, 2026-12-23); adding one needs the user's OK.
 
@@ -195,6 +195,10 @@ and the command ends. With a `ref`, both versions are built and run in turns (A 
   (houses, typed buildings, trees, poles with vehicles, debris, dust): bringing them up to date and drawing them. Timing passes one by one isn't used: on a
   Mac, Chrome charges one pass's work to another (Phase 11).
 - **Load and memory:** the time from opening the page to its first picture, and the memory of all the page's threads and of its textures at the end.
+- **A city all round** (`--city`, v1.20): the same storm with the look-only city on (Spec 06, REND-50), from the three cameras and two more: *Above*, 100 m over the city 3 km south of the town's middle, looking across it at the storm and on to the
+  horizon; and *Moves*, which stands there, turns by 120° in a quarter of a second once a second, and every third time is at another place kilometres away instead. It shows what a turn or a jump costs, in the worst frame and the share on time. It
+  also prints how many tiles are held and what their buffers take.
+- **Another town** (`--town four`, v1.20): load time and memory with the four mixed towns side by side (Spec 24), the Start view only.
 
 It goes through the queue with `--timed`. `frameBench()` (Spec 11, STORM-14) is replaced by it: that one paused the sim, when the storm's grids aren't being
 rebuilt, and never cleared its samples between two measurements.
@@ -369,7 +373,7 @@ function judge(base: Figures[], twin: Figures[], now: Figures[]): { rows: Compar
 
 - **BENCH-10** *(v1.13)*: `mixed-ef4` runs `ef4-town`'s storm over the mixed town, with typed buildings, vehicles and poles in it. The other two scenes
   keep their fingerprints, `detail-core` with four engines as with one.
-- **BENCH-11** *(v1.13)*: The frame test's storm is `mixed-ef4`'s, and its cameras, picture size and window are fixed. From a list of frames it gives the median, 95th
+- **BENCH-11** *(v1.13)*: The frame test's storm is `mixed-ef4`'s, and its cameras (the moving one's way too, *v1.20*), picture size and window are fixed. From a list of frames it gives the median, 95th
   percentile, worst and share on time; a run in which the page was hidden, or its frames held back as behind another window *(v1.17)*, gives nothing, and one with stutters or a busy thread
   gives its figures. A profile gives the share of the thread's time it found *(v1.17)*. Two runs of one version differ by at most 10% in
   the median and the 95th percentile (checked on the reference machine when it is built; a wider spread is recorded, and no smaller gain claimed). *Checked 2026-12-24, 80 minutes apart:* within 1%
@@ -471,6 +475,7 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.20 (2026-12-28, Phase 16 slice A): the frame test can run with the look-only city all round, from two cameras more, and with another town (BENCH-11). The plain test is unchanged, so its figures stay comparable. **Cost:** none in the app. Approved.
 - v1.19 (2026-12-28, BL-142, accepted by the user): the sim's worker stands at its budget in the mixed town with the balanced wind (Simplifications). Text only: budgets, scenes and tests' limits unchanged. Approved.
 - v1.18 (2026-12-27, BL-134, accepted by the user): the two tests of the threads' budgets in the mixed town allow 10% over 4 ms (Simplifications). Budgets and scenes unchanged. Approved.
 - v1.17 (2026-12-27, Phase 14, BL-125): the frame test throws away a run whose frames the browser held back, though it called the page visible, and `--profile` prints how much of the thread's time it found (BENCH-11). **Cost:** none, it is worked

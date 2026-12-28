@@ -7,7 +7,7 @@ import plainConfig from "../../vite.config";
 import { BENCH_MEASURE_S, BENCH_SCENES, BENCH_WARMUP_S, sceneStart } from "../../src/bench/scenes";
 import { FRAME_TEST } from "../../src/config/frameTest";
 import { defaultParams } from "../../src/sim/types";
-import { FRAME_PASSES, frameSchedule, frameStats, passCost, TEST_RUN, traceShare } from "../../src/ui/frameTest";
+import { FRAME_PASSES, frameSchedule, frameStats, movesPose, passCost, TEST_RUN, traceShare } from "../../src/ui/frameTest";
 import type { FrameRun } from "../../src/ui/frameTest";
 import { sharedTown } from "../towns";
 
@@ -29,6 +29,30 @@ describe("Spec 18 — frame test", () => {
     const passes = frameSchedule(true);
     expect(passes.map((r) => r.pass)).toEqual(FRAME_PASSES.map((p) => p.id));
     for (const r of passes) expect([r.size, r.speed]).toEqual(["reference", 1]);
+    // With the look-only city all round: the same three, 100 m above it, and quick turns and jumps. Another town: the Start view.
+    expect(frameSchedule(false, true).map((r) => `${r.view} ${r.size} ${r.speed}`)).toEqual(["start", "chaser", "street", "above", "moves"].map((v) => `${v} reference 1`));
+    expect(frameSchedule(false, false, true).map((r) => r.view)).toEqual(["start"]);
+  });
+
+  test("BENCH-11: the Moves camera stands, turns by 120° within a quarter of a second, and jumps every third second", () => {
+    const at = (t: number) => {
+      const { position: p, target: q } = movesPose(t);
+      return { x: p.x, z: p.z, a: (Math.atan2(q.x - p.x, p.z - q.z) * 180) / Math.PI };
+    };
+    const turned = (a: number, b: number) => (((b - a) % 360) + 360) % 360;
+    expect(movesPose(0)).toEqual(FRAME_TEST.above);
+    for (let k = 1; k < BENCH_MEASURE_S; k++) {
+      const [before, start, half, after, stays] = [k - 0.001, k + 1e-6, k + 0.125, k + 0.26, k + 0.9].map(at) as [ReturnType<typeof at>, ReturnType<typeof at>, ReturnType<typeof at>, ReturnType<typeof at>, ReturnType<typeof at>];
+      const moved = Math.hypot(after.x - before.x, after.z - before.z);
+      if (k % 3 === 0) expect(moved).toBeGreaterThan(3000);
+      else {
+        expect(moved).toBe(0);
+        expect(turned(before.a, start.a)).toBeLessThan(0.1);
+        expect(turned(before.a, half.a)).toBeCloseTo(60, 6);
+        expect(turned(before.a, after.a)).toBeCloseTo(120, 6);
+      }
+      expect(stays).toEqual(after);
+    }
   });
 
   test("BENCH-11: the Street camera stands 12 m over a street 250 m beside the track, looking across it at the core's passage", () => {

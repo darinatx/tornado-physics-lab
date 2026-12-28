@@ -8,6 +8,7 @@ import { FRAME_TEST } from "../config/frameTest";
 import type { ScenePart, SimRenderer } from "../render/renderer";
 import type { stormParams as StormParams } from "../render/storm/stormLayer";
 import { defaultParams } from "../sim/types";
+import type { TownId } from "../sim/mixedTown";
 import type { TornadoParams } from "../sim/types";
 
 // ---------------------------------------------------------------------------------------------
@@ -24,7 +25,7 @@ export const TEST_RUN: { seed: number; start: { x: number; z: number }; params: 
   to: BENCH_WARMUP_S + BENCH_MEASURE_S,
 };
 
-export type TestView = "start" | "chaser" | "street";
+export type TestView = "start" | "chaser" | "street" | "above" | "moves";
 
 /** What `--passes` switches off, one at a time, and from which camera: the storm's own passes from the Start view, the town's
  *  parts (bringing them up to date and drawing them) from the street. */
@@ -54,7 +55,10 @@ export interface PlannedRun {
   pass?: FramePass;
 }
 
-export function frameSchedule(passes: boolean): PlannedRun[] {
+/** What is asked of a page: `passes`; `city`: the look-only city all round (REND-50), with two cameras more; `town`: another town, from the Start view only. */
+export function frameSchedule(passes: boolean, city = false, town = false): PlannedRun[] {
+  if (town) return [{ view: "start", size: "reference", speed: 1 }];
+  if (city) return (["start", "chaser", "street", "above", "moves"] as const).map((view) => ({ view, size: "reference", speed: 1 }));
   if (passes) return FRAME_PASSES.map((p) => ({ view: p.view, size: "reference", speed: 1, pass: p.id }));
   return [
     { view: "start", size: "reference", speed: 1 },
@@ -63,6 +67,26 @@ export function frameSchedule(passes: boolean): PlannedRun[] {
     { view: "start", size: "window", speed: 1 },
     { view: "start", size: "reference", speed: 4 },
   ];
+}
+
+interface Pose {
+  position: { x: number; y: number; z: number };
+  target: { x: number; y: number; z: number };
+}
+
+/** Where the Moves camera is `t` s into the window: it stands, turns quickly, stands again, and now and then is somewhere else at once. */
+export function movesPose(t: number): Pose {
+  const { everyS, turnS, turn, jumpEvery, places } = FRAME_TEST.moves;
+  const k = Math.max(0, Math.floor(t / everyS));
+  const jumps = Math.floor(k / jumpEvery);
+  const turned = k - jumps;
+  const jump = k > 0 && k % jumpEvery === 0;
+  const now = k === 0 || jump ? turned : turned - 1 + Math.min(1, (t - k * everyS) / turnS);
+  const [x, z] = places[jumps % places.length]!;
+  const a = (now * turn * Math.PI) / 180;
+  const { position, target } = FRAME_TEST.above;
+  const far = position.z - target.z;
+  return { position: { x, y: position.y, z }, target: { x: x + far * Math.sin(a), y: target.y, z: z - far * Math.cos(a) } };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -192,16 +216,13 @@ export interface FrameReport {
   loadMs: number;
   /** Bytes at the end: this thread's heap, all threads' memory (null where the browser doesn't tell), and the graphics card's textures. */
   memory: { heap: number | null; all: number | null; gpu: number };
+  /** The look-only city's tiles and their buffers. */
+  city: ReturnType<SimRenderer["testing"]["cityStats"]>;
   runs: FrameRun[];
 }
 
 // ---------------------------------------------------------------------------------------------
 // The page
-
-interface Pose {
-  position: { x: number; y: number; z: number };
-  target: { x: number; y: number; z: number };
-}
 
 /** The app, as the test drives it: through the panel's own controls. */
 export interface FrameTestApp {
@@ -211,11 +232,13 @@ export interface FrameTestApp {
   storm: { readonly params: typeof StormParams; startPose(): Pose | null };
   /** Draw at the High tier. */
   high(): void;
+  /** The look-only city all round. */
+  city(): void;
 }
 
 export interface FrameTest {
   /** The storm for the sim's worker. */
-  readonly run: { seed: number; start: { x: number; z: number }; params: TornadoParams };
+  readonly run: { seed: number; start: { x: number; z: number }; params: TornadoParams; town?: TownId };
   /** Work on this thread between frames (a message from the sim): counted to the next frame. */
   time(work: () => void): void;
   /** One animation frame: `draw` is the app's. */
@@ -226,7 +249,8 @@ export interface FrameTest {
 
 export function createFrameTest(): FrameTest {
   const asked = new URLSearchParams(location.search);
-  const [passes, profile] = [asked.has("passes"), asked.has("profile")];
+  const [passes, profile, city] = [asked.has("passes"), asked.has("profile"), asked.has("city")];
+  const town = (asked.get("town") as TownId | null) ?? undefined;
   let app: FrameTestApp | null = null;
   let last: number | null = null;
   let between = 0;
@@ -265,7 +289,7 @@ export function createFrameTest(): FrameTest {
     a.panel.spawn();
     await until(() => !a.sim.resetting && a.sim.time >= TEST_RUN.from - FRAME_TEST.settleS && a.sim.time < TEST_RUN.from);
     a.panel.speed = r.speed;
-    const pose = r.view === "street" ? FRAME_TEST.street : r.view === "chaser" ? a.storm.params.chaserView!() : a.storm.startPose()!;
+    const pose = r.view === "street" || r.view === "above" ? FRAME_TEST[r.view] : r.view === "moves" ? movesPose(0) : r.view === "chaser" ? a.storm.params.chaserView!() : a.storm.startPose()!;
     a.view.setView(pose.position, pose.target);
     drain = !!r.pass;
     // Once off and on before the window, so that what is built for either is there.
@@ -291,6 +315,10 @@ export function createFrameTest(): FrameTest {
           state = a.sim.time;
           updates++;
         }
+        if (r.view === "moves") {
+          const p = movesPose((now - t0) / 1000);
+          a.view.setView(p.position, p.target);
+        }
         if (r.pass && offAt(now - t0) !== off) setPass(a, r.pass, (off = !off));
         if (a.sim.time < TEST_RUN.to) return;
         onFrame = null;
@@ -310,7 +338,7 @@ export function createFrameTest(): FrameTest {
   };
 
   return {
-    run: { seed: TEST_RUN.seed, start: TEST_RUN.start, params: TEST_RUN.params },
+    run: { seed: TEST_RUN.seed, start: TEST_RUN.start, params: TEST_RUN.params, ...(town ? { town } : {}) },
     time(work) {
       const t0 = performance.now();
       work();
@@ -332,10 +360,11 @@ export function createFrameTest(): FrameTest {
     async start(a) {
       app = a;
       a.high();
+      if (city) a.city();
       document.body.append(note);
       // (The cloud base is the storm's above it, as in the app.)
       a.sim.setParams({ ...TEST_RUN.params, cloudBase: a.sim.params.cloudBase });
-      const plan = frameSchedule(passes).filter((r) => !profile || (r.size === "reference" && r.speed === 1));
+      const plan = frameSchedule(passes, city, !!town).filter((r) => !profile || (r.size === "reference" && r.speed === 1));
       const runs: FrameRun[] = [];
       for (const r of plan) {
         note.textContent = `Frame test, ${runs.length + 1} of ${plan.length}. Please leave this page in view.`;
@@ -343,7 +372,7 @@ export function createFrameTest(): FrameTest {
       }
       a.panel.speed = 0;
       note.textContent = "Frame test: sending the figures…";
-      const report: FrameReport = { gpu: a.view.gpuName(), window: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, loadMs, memory: await memory(a.view), runs };
+      const report: FrameReport = { gpu: a.view.gpuName(), window: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, loadMs, memory: await memory(a.view), city: a.view.testing.cityStats(), runs };
       const { next } = (await (await fetch("/figures", { method: "POST", body: JSON.stringify({ page: location.pathname, report }) })).json()) as { next: string | null };
       over = true;
       if (next) location.replace(next);

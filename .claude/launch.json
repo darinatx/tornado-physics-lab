@@ -121,6 +121,49 @@
         "bench/frames-ab.json"
       ],
       "port": 5195
+    },
+    {
+      "name": "frame-test-city",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "queue",
+        "--",
+        "--timed",
+        "--label",
+        "frame test, city all round",
+        "--",
+        "npm",
+        "run",
+        "bench:frames",
+        "--",
+        "--city",
+        "--json",
+        "bench/frames-city.json"
+      ],
+      "port": 5195
+    },
+    {
+      "name": "frame-test-four",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "queue",
+        "--",
+        "--timed",
+        "--label",
+        "frame test, four towns",
+        "--",
+        "npm",
+        "run",
+        "bench:frames",
+        "--",
+        "--town",
+        "four",
+        "--json",
+        "bench/frames-four.json"
+      ],
+      "port": 5195
     }
   ]
 }
