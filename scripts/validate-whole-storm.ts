@@ -189,7 +189,7 @@ const s = monitor.summary(12);
   const own = new Set(monitor.violations.map((v) => v.key));
   const by = new Map(slow.found.map((v) => [v.key.split("#")[0]!, v]));
   console.log(`crossings too slow for the checker (slow-crossings.ts): ${[...by.keys()].filter((k) => !own.has(k)).length} pieces`);
-  for (const [k, v] of by) console.log(`  ${k} ${v.label} ${v.kind} (${v.detail}) of house ${v.house} at ${v.time.toFixed(2)} s, house frame ${v.at.x.toFixed(2)},${v.at.y.toFixed(2)},${v.at.z.toFixed(2)}, shed by ${v.from ?? "?"}${own.has(k) ? "; the checker has it too" : ""}`);
+  for (const [k, v] of by) console.log(`  ${k} ${v.label} ${v.kind} (${v.detail}) of house ${v.house} at ${v.time.toFixed(2)} s, house frame ${v.at.x.toFixed(2)},${v.at.y.toFixed(2)},${v.at.z.toFixed(2)}, shed by ${v.from ?? "?"}${own.has(k) ? "; the checker has it too" : ""}\n      ${(slow.paths.get(v.key) ?? []).slice(-14).join("\n      ")}`);
 }
 console.log(`pass-through: ${monitor.checked.toLocaleString()} positions, up to ${peak} things moving`);
 for (const k of Object.keys(s.counts).sort()) console.log(`  ${k}: ${s.pieces[k]} pieces (${s.counts[k]} steps)`);
