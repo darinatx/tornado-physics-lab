@@ -8,6 +8,7 @@ import { createSimpleClouds } from "../../src/render/storm/simpleClouds";
 import { installStorm, stormParams } from "../../src/render/storm/stormLayer";
 import { FrameProfile, stats, summarize } from "../../src/render/storm/frameProfile";
 import { CHECK_GLSL, halfWidth, isTraced, tracedX } from "../../src/render/storm/checker";
+import { HISTORY_GLSL, historyMaps, sameDepth } from "../../src/render/storm/reproject";
 import { createRng } from "../../src/core/math/rng";
 import { BakePacer, BakeWork } from "../../src/render/storm/bakePacing";
 import type { BakeJob } from "../../src/render/storm/bakePacing";
@@ -655,6 +656,46 @@ describe("Spec 11 v1.6 — half the volume's rays a frame", () => {
     expect(volumeFrag).toContain(CHECK_GLSL);
     expect(resolveFrag).toContain(CHECK_GLSL);
     expect(stormParams.checker).toBe(true);
+  });
+});
+
+describe("Spec 11 v2.10 — the cloud layer's history follows what a pixel shows", () => {
+  test("STORM-31: a point on the ground is looked for where last frame's camera saw it while the storm moves; a point of cloud where the cloud was", () => {
+    // The storm frame (km) → world (m): turned, and moved 15 m/s along its track between two frames.
+    const frameAt = (t: number) => new THREE.Matrix4().makeTranslation(900 + 15 * t, 0, -400).multiply(new THREE.Matrix4().makeRotationY(0.7)).multiply(new THREE.Matrix4().makeScale(1000, 1000, 1000));
+    const dt = 1 / 60;
+    const [prev, now] = [frameAt(0), frameAt(dt)];
+    const cam = new THREE.PerspectiveCamera(55, 16 / 9, 0.5, 60_000);
+    cam.position.set(1000, 3, -400);
+    cam.lookAt(1100, 10, -400);
+    cam.updateMatrixWorld();
+    const prevVP = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    const [cloud, ground] = [new THREE.Matrix4(), new THREE.Matrix4()];
+    historyMaps(prevVP, prev, now, cloud, ground);
+    // (the shaders pass metres in the storm frame: km × 1000)
+    const px = (v: THREE.Vector3) => [((v.x + 1) / 2) * 1920, ((v.y + 1) / 2) * 1080] as const;
+    const look = (m: THREE.Matrix4, kmNow: THREE.Vector3) => px(kmNow.clone().multiplyScalar(1000).applyMatrix4(m));
+    const off = (a: readonly [number, number], b: readonly [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const tree = new THREE.Vector3(1010, 8, -396); // world, 11 m from the camera
+    const treeKm = tree.clone().applyMatrix4(now.clone().invert());
+    const seen = px(tree.clone().applyMatrix4(prevVP));
+    expect(off(look(ground, treeKm), seen)).toBeLessThan(0.01);
+    expect(off(look(cloud, treeKm), seen)).toBeGreaterThan(5); // (what drew the streaks)
+    const puffKm = new THREE.Vector3(0.9, 1.1, -0.2); // fixed in the storm's frame
+    const was = px(puffKm.clone().applyMatrix4(prev).applyMatrix4(prevVP));
+    expect(off(look(cloud, puffKm), was)).toBeLessThan(0.01);
+  });
+
+  test("STORM-31: history and neighbours count only where they saw the same thing, by one rule in every pass", () => {
+    expect(sameDepth(0.03, 0.033)).toBe(true); // one tree
+    expect(sameDepth(0.03, 0.12)).toBe(false); // a tree, and a wall far behind it
+    expect(sameDepth(0.03, 1e4)).toBe(false); // a tree, and the sky
+    expect(sameDepth(1e4, 1e4)).toBe(true); // sky and sky
+    for (const s of [volumeFrag, resolveFrag]) {
+      expect(s).toContain(HISTORY_GLSL);
+      expect(s).toMatch(/\? uPrevViewProjG/);
+      expect(s).not.toMatch(/texture\(tHist/); // (read plainly, it mixes across an outline)
+    }
   });
 });
 
