@@ -71,6 +71,7 @@ test("TERR-24: the track costs ≤ 3.5% of the physics step (EF4 town scene's wi
   const tb = trackMs;
   while (sim.time < 26) sim.advance(1 / 30);
   expect(tr.list.length).toBeGreaterThan(0);
+  console.log(`TERR-24: track ${(trackMs - tb).toFixed(0)} of ${(timing.total - before.total).toFixed(0)} ms of physics (${((100 * (trackMs - tb)) / (timing.total - before.total)).toFixed(2)}%)`);
   expect((trackMs - tb) / (timing.total - before.total)).toBeLessThan(0.035);
   sim.dispose();
 }, 300000);
