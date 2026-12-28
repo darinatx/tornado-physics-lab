@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.8) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
+Status: Draft (v0.9) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
 the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -95,6 +95,8 @@ Each step uses only land that the ones before it left free: nothing is laid over
    hospital, the schools, the mall and the apartment courts reuse the mixed town's layouts (Spec 05 v1.5 to v1.7), turned to their street.
    - *Land is set aside before any street is laid.* Shops get strips along the main roads they face, 46 m deep in parts from before 1950 (half a block) and in small towns, 118 m elsewhere *(estimates)*; at a crossing, along both roads. Shops stand on a main road or nowhere.
    - *On a strip:* in old parts a row of shops close to the road; elsewhere large stores at the back, small ones by the road and the car park between. No house stands there, and the only local streets are the neighborhood's ways out to the main road, with the shops placed between them.
+   - *Downtown,* by its own blocks, whatever their size: along the main street, shops wall to wall that face it, looser behind an alley; in blocks farther back a few buildings on lots of their own; in the middle of a bigger city two to four large buildings a block *(shares are estimates)*.
+   - *No land with a purpose stays empty* (the user, 2026-12-28). Each block or strip meant for homes, shops, offices or industry gets at least one building. What a freeway leaves too small to build on becomes grass and is drawn as such.
 6. **Local streets** in each tile, on the land that is left, by its cells' ages (below), kept off freeways and bypasses (Roads, Access). From here on a tile at a time; everything before is the plan.
 7. **Lots and buildings.** Lots along each street, with the house facing it at any angle. The share of two-story homes follows age, and its mean over the town stays the sourced 22%.
    Construction classes keep Spec 03's shares everywhere: no source was found for how they vary with age.
@@ -167,6 +169,8 @@ First, Fourth; Main is seventh). Highway numbers are ones no real road of that k
   - *It may lie anywhere,* fields included. The map names the districts it crosses and the number of homes in its way, from the plan.
   - *Letting go starts the storm over at the new place.* While a storm runs, the map shows where it is.
   - A saved storm keeps the place with the town's type and number. Moving the path changes nothing in the town: every tile is as it was, only its distance from the world's origin differs.
+- **The map's colors** (the user, 2026-12-28: too many were alike). Six kinds of land, not more: homes (mobile homes among them), apartments, shops and offices, industry, park or school, open land. Every pair differs by at least 13 in OKLab (×100), and by 8 as color-blind readers
+  see it; the key marks the kind under the pointer. Highways are blue and dark gray, so no line has the color of the land it crosses.
 
 ## Interface
 
@@ -287,6 +291,8 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-33**: Where two freeways meet, one can get from each onto the other: in 20 large and 10 major metros every crossing has its eight ramps, and every end at another freeway its two branches (one, where it comes in at a slant). No two highways run within 6 km* of each
   other, the same way, for more than 18 km*.
 - **TOWN-34**: Every shop stands on land set aside for shops and faces the main road; no house stands there, no local street runs there but the ways out to the main road, and at least 95%* of the strips have a shop.
+- **TOWN-35**: No land with a purpose is empty: in 20 towns of each type every block or strip zoned for homes, apartments, mobile homes, shops, offices or industry has a building, or is grass because a freeway left no room.
+- **TOWN-36**: On the town's map every two kinds of land differ by at least 13* in OKLab (×100), and by 8* in simulated red-green and blue-yellow color blindness.
 
 ## Cost
 
@@ -332,6 +338,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.9 (2026-12-28, the user on the mock-ups: empty blocks downtown, colors too alike): how downtown blocks are filled, no zoned land left empty (step 5), the map's six colors; TOWN-35 and TOWN-36 new.
 - v0.8 (2026-12-28, the user on the mock-ups: shops lay on top of streets and houses): land for shops set aside before the streets, what stands on it, and the order of the steps as a rule (How a town is made, step 5); TOWN-34 new.
 - v0.7 (2026-12-28, the user on the mock-ups again): what a junction of two freeways looks like, a few exits in the country, and no freeways side by side (step 2, Interchanges); TOWN-31 widened, TOWN-33 new.
 - v0.6 (2026-12-28, the user on the mock-ups): how highways run, their loops, the cleared land beside them and where one gets on and off (step 2, Access, Interchanges); fewer streets onto main roads; TOWN-31 and TOWN-32 new.

@@ -53,6 +53,8 @@ Before any slice, at the user's wish: a page with maps from a throwaway version 
 - **Land has to be set aside before streets are laid** (the user saw shops on top of streets and houses). Shops were placed last, on blocks already full of streets: more than half of them stood on one. The fourth version gives them their strips first. Measured by true outlines, with a sample of tiles in the
   larger types: in 52 towns of four types (about a million houses) no building stood on a road or on another. The check that found it, every outline against every road and every other outline, is the one TOWN-02 needs from slice A on. Still open: the page draws about 30% more houses than the
   number of homes it gives for a medium city, so lot sizes and densities have to be fitted together (TOWN-06).
+- **A check for overlaps isn't enough: empty land needs one too** (the user saw downtown blocks without a building). A third of the downtown blocks of small towns were empty: their buildings were placed for blocks of another size and then dropped for standing on streets. Now each block is filled by
+  its own size; in 91 towns of all five types (a sample of tiles in the larger ones) no zoned block was empty, apart from pieces that freeways left too small. The first color key was hard to read too: its closest pair differed by 3 in OKLab (×100), the new one's by 13.
 
 ## Rules for the phase
 
@@ -211,7 +213,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 
 ## Exit criteria (proposed)
 
-1. TOWN-01 to 34 and FARM-01 to 10 pass.
+1. TOWN-01 to 36 and FARM-01 to 10 pass.
 2. The mixed and the houses-only town are unchanged: same fingerprints, and no scene more than 10% slower.
 3. The targets above are met in the largest town, or the user has accepted the figure.
 4. The user has seen the contact sheet of each type, has picked the opening town, and signs off.
