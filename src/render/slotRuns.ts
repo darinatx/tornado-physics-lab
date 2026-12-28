@@ -1,0 +1,57 @@
+/**
+ * Slots of one instanced mesh for things whose number of parts changes (Spec 06 v1.48, REND-44): each thing has a run of slots with some
+ * room to spare and moves to another when it outgrows it; a run left behind is used again.
+ */
+const STEP = 4;
+/** Slots a run for `n` parts gets. */
+export const roomFor = (n: number): number => Math.ceil(n / STEP) * STEP;
+
+export class SlotRuns {
+  private readonly at: Int32Array;
+  private readonly has: Int32Array;
+  private readonly free = new Map<number, number[]>();
+  /** Slots from the first to the end of the last run. */
+  end = 0;
+  /** Slots in the runs in use. */
+  held = 0;
+
+  constructor(things: number) {
+    this.at = new Int32Array(things).fill(-1);
+    this.has = new Int32Array(things);
+  }
+
+  start(i: number): number {
+    return this.at[i]!;
+  }
+
+  room(i: number): number {
+    return this.has[i]!;
+  }
+
+  /** Room for `n` parts of thing `i` (and no more than that, if `tight`). Returns the start of the run it left behind (with the room it had),
+   *  or null if it stays where it is. */
+  fit(i: number, n: number, tight = false): { start: number; room: number } | null {
+    const [start, room] = [this.at[i]!, this.has[i]!];
+    const need = Math.max(STEP, roomFor(n));
+    if (start >= 0 && n <= room && !(tight && need < room)) return null;
+    this.held += need - room;
+    const again = this.free.get(need)?.pop();
+    this.at[i] = again ?? this.end;
+    this.has[i] = need;
+    if (again === undefined) this.end += need;
+    if (start < 0) return null;
+    (this.free.get(room) ?? this.free.set(room, []).get(room)!).push(start);
+    return { start, room };
+  }
+
+  /** All runs one after the other again, without the ones left behind. `move(from, to, room)` is called for each, in the order of the things. */
+  pack(move: (from: number, to: number, room: number) => void): void {
+    this.free.clear();
+    this.end = 0;
+    for (let i = 0; i < this.at.length; i++) {
+      move(this.at[i]!, this.end, this.has[i]!);
+      this.at[i] = this.end;
+      this.end += this.has[i]!;
+    }
+  }
+}

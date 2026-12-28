@@ -99,6 +99,7 @@ export function mergeResults(rs: readonly DetailResult[]): DetailResult {
     opened: rs.flatMap((r) => r.opened),
     handed: rs.flatMap((r) => r.handed),
     ms: Math.max(...rs.map((r) => r.ms)),
+    allMs: rs.reduce((a, r) => a + r.ms, 0),
     groupMs: Math.max(...rs.map((r) => r.groupMs)),
   };
 }

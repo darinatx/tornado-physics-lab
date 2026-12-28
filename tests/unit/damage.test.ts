@@ -3,6 +3,7 @@ import { DI2_DODS, ROOF_BRACING_FACTOR } from "../../src/config/buildings";
 import { allFailures, CALM_SCREEN, calmByClass, createHouse, degreeOfDamage, efFromDamage, updateBuilding } from "../../src/core/damage/building";
 import { kmMedian, samplePassCase, steadyRamp, tornadoPass } from "../../src/core/damage/steadyRamp";
 import type { Building } from "../../src/core/damage/types";
+import { fenceNormal } from "../../src/core/damage/extras";
 import { efRating, mphToMs } from "../../src/core/wind/efScale";
 import { windAt } from "../../src/core/wind/windField";
 import { randomHouseSpec } from "../../src/sim/city";
@@ -268,13 +269,13 @@ describe("Spec 03 — damage (component houses)", () => {
     const world = createWorld(7);
     const all = world.buildings;
     expect(all.length).toBeGreaterThan(10);
-    for (const b of all) expect(b.closestEdge).toBe(Infinity);
+    for (const b of all) expect(world.closestEdge(b)).toBe(Infinity);
     // A destroyed house still records it.
     const gone = all[0]!;
     world.setDod(gone, 10);
     // Calm: nothing recorded.
     world.update(1 / 30, baseState({ vMax: 0, center: { x: gone.x, z: gone.z } }), "open", 0);
-    expect(gone.closestEdge).toBe(Infinity);
+    expect(world.closestEdge(gone)).toBe(Infinity);
     // The tornado moves and changes size; the record is the minimum of (distance − R_max) at each step.
     const steps = [
       { center: { x: -3000, z: 0 }, rMax: 100 },
@@ -285,9 +286,11 @@ describe("Spec 03 — damage (component houses)", () => {
     steps.forEach((st, k) => {
       world.update(1 / 30, baseState({ vMax: 1, ...st }), "open", k);
       all.forEach((b, i) => (expected[i] = Math.min(expected[i]!, Math.hypot(b.x - st.center.x, b.z - st.center.z) - st.rMax)));
+      // (Worked out from the storm's path when asked for: some after every step, the rest at the end.)
+      for (let i = k; i < all.length; i += 5) expect(world.closestEdge(all[i]!)).toBe(expected[i]);
     });
-    all.forEach((b, i) => expect(b.closestEdge).toBeCloseTo(expected[i]!, 9));
-    expect(all.some((b) => b.closestEdge < 0)).toBe(true); // some were inside the core
+    all.forEach((b, i) => expect(world.closestEdge(b)).toBe(expected[i]));
+    expect(all.some((b) => world.closestEdge(b) < 0)).toBe(true); // some were inside the core
   });
 
   test("DMG-17: the calm screen by part class changes nothing: houses evaluated with it and in full end the same", () => {
@@ -369,5 +372,24 @@ describe("Spec 03 — damage (component houses)", () => {
     }
     // the screen was exercised (not only the global bound)
     expect(passed).toBeGreaterThan(calls / 20);
+  });
+
+  test("DMG-17: a house whose last fence run lies along the wind is calm: it isn't evaluated in full at every step (v2.18)", () => {
+    const rng = createRng(3);
+    const b = Array.from({ length: 40 }, (_, id) => createHouse(randomHouseSpec(id, rng, 0, 0, 0.4), rng)).find((h) => h.extras?.fence)!;
+    const [first, side, last] = b.extras!.fence!;
+    // Everything strong but the fence, of which only the run on one side is left.
+    const strong = (o: { cap: number }) => (o.cap = 1e6);
+    for (const l of [b.siding, b.panes, b.panels, b.bays, b.partitions, b.extras!.veneer ?? [], b.extras!.gutters ?? [], b.extras!.contents]) l.forEach(strong);
+    b.sections.forEach((x) => (x.coverCap = x.deckCap = 1e6));
+    for (const o of [b.coreRoom, b.anchorage, b.sweep, b.garage, b.extras!.porch, b.extras!.chimney, b.extras!.condenser]) if (o) strong(o);
+    first!.failed = last!.failed = { part: "fence" } as never;
+    const n = fenceNormal(b, side!);
+    const wind = (along: number, across: number) => ({ x: 40 * (-n.z * along + n.x * across), y: 0, z: 40 * (n.x * along + n.z * across) });
+    expect(calmByClass(b, wind(1, 0.02), 0)).toBe(true);
+    expect(calmByClass(b, wind(0, 1), 0)).toBe(false);
+    expect(updateBuilding(b, wind(1, 0.02), 0, 1 / 30, 0)).toBe(false);
+    expect(updateBuilding(b, wind(0, 1), 0, 1 / 30, 1)).toBe(true);
+    expect(side!.failed).toMatchObject({ part: "fence" });
   });
 });

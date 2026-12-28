@@ -1,6 +1,6 @@
 # Spec 10 — Debris Impacts
 
-Status: Approved (v0.29) — Phase 6 slice A (impact physics and component houses) and the first
+Status: Approved (v0.31) — Phase 6 slice A (impact physics and component houses) and the first
 part of slice B (detail-zone pieces hit the houses around them). The rest of slice B is outlined
 at the end.
 
@@ -342,6 +342,8 @@ bounce, pass through broken windows, or perforate and lodge (below).
   *(v0.27)* From a typed building's parts (Spec 22: solid, each its own box) it is the side of the part the piece is on,
   and that can be down: under a roof, an upper floor or the wall over an opening, whatever hangs clear of the ground. Of a part that
   reaches the ground, down is never out.
+  *(v0.31)* A two-story home's upper floor has the home's rooms on both sides of it, so out is up or down, toward the side the piece's middle is on.
+  Only a piece against the floor's rim from outside the walls goes outward, as from a wall.
 - Each push moves the body's colliders with it at once, so a body moves out only as far as it
   overlapped (to within the 1 cm step).
 - *(v0.26)* **No loose body ends a step sunk into a slab**, whatever its weight, its own house's slab included. Rapier's contacts
@@ -469,6 +471,9 @@ Values live in `src/config/impacts.ts`.
   component house: a rafter pair, a wall section and a piece of roof thrown at 8 and 25 m/s, turning or not, and a wall section leaning on
   a wall when a piece ten times its weight runs into it at 6 to 30 m/s. That one stays outside, and the heavy piece isn't thrown back faster than it came.
   The same for the plant room on a tower's roof. A house that shifts off its slab pushes a piece asleep in its way ahead of it.
+- **IMP-34** *(v0.31)*: A detailed house's loose piece stuck 1 to 10 cm into the upper floor of a two-story home around the zone comes out on the side
+  its middle is on: under it from its underside, on it from its top, in the middle of the floor and near a wall, as a body and as a light piece. No other
+  part of the home pushes a piece down into the ground.
 - **IMP-28**: A piece that lands on a slab at a wall's foot in the step it reaches the wall
   stops at the wall, from outside or inside, though the landing took its speed into the wall
   (v0.19).
@@ -562,6 +567,13 @@ n + lead, which they are certain to have reached):
 
 ## Changelog
 
+- v0.31 (2026-12-27, BL-132, its floors): a piece stuck in a two-story home's upper floor comes out on the side it is on (IMP-34). Out of a home's part was
+  toward the middle of the home, which in a two-story one lies 3.0 m up, at the floor's underside: a piece under the floor was pushed up into it and one on it
+  down through it. Near a wall it was always up. One storm took 8 pieces through one floor 29 times. The pieces that go through walls are another fault,
+  still open (BL-132, deferred). In 12 storms of 30 s (three spots, seeds 2 to 5): nothing through a floor; before, 9 of the 13 pieces found going through something. **Cost:** none to
+  measure: it is asked only for a piece already stuck in something. Approved.
+- v0.30 (2026-12-24, Phase 14 slice D): how IMP-31's long check measures: how deep a solid is in a slab is the shortest way out. The library's query can give a longer one (2.3 cm for 0.9), so it is asked again
+  a hair to each side where it says too deep. Trees on their hinge, which IMP-31 leaves out, are counted apart (BL-110). The rule itself is unchanged. Approved.
 - v0.29 (2026-12-24, BL-111): what a sliding mobile home does to the loose pieces round it in the detail zone is in Spec 22 v1.17 now (BLDG-31); it
   was left open here. No change to this spec's own rules. Approved.
 - v0.28 (2026-12-24, BL-109): heavy pieces stay out of standing walls, roofs and floors (IMP-33), as v0.26 did for slabs. Thrown in a test they

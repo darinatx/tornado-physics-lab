@@ -14,6 +14,7 @@ import { fetchDirection } from "../core/wind/windField";
 import { createRng } from "../sim/rng";
 import { CITY } from "../sim/city";
 import { TrackLayer } from "./groundTrackLayer";
+import type { SendRows } from "./uploads";
 import { LOT_SHADE, splitCover, StreetLayer } from "./streets";
 import type { GroundTrack } from "../sim/groundTrack";
 
@@ -232,11 +233,13 @@ export interface Ground {
   setTrack(track: GroundTrack | null): void;
   /** Show the peak-wind layer over the track (Spec 19 v1.3). */
   setPeakWind(on: boolean): void;
+  /** After a lost graphics context. */
+  restored(): void;
 }
 
 const MASK = 2048;
 
-export function createGround(scene: THREE.Scene): Ground {
+export function createGround(scene: THREE.Scene, send?: SendRows): Ground {
   const size = RENDER.groundSize;
   const farm = farmlandTexture(7);
   farm.repeat.set(size / 1000, size / 1000);
@@ -265,7 +268,7 @@ export function createGround(scene: THREE.Scene): Ground {
     roughRect: { value: new THREE.Vector4(0, 0, 1, 1) },
     groundSize: { value: size },
   };
-  const trackLayer = new TrackLayer();
+  const trackLayer = new TrackLayer(send);
   const streets = new StreetLayer();
   Object.assign(uniforms, trackLayer.uniforms, streets.uniforms);
   const material = new THREE.MeshLambertMaterial({ map: farm, color: 0xb4b8ae });
@@ -341,6 +344,9 @@ ${StreetLayer.glslHead}`,
     },
     setPeakWind(on) {
       trackLayer.setPeakWind(on);
+    },
+    restored() {
+      trackLayer.restored();
     },
     setCover(c) {
       if (c === cover) return;

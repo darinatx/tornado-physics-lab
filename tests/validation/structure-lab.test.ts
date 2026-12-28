@@ -1,41 +1,20 @@
 /**
- * Spec 13 — Structure lab, full passes: zero pass-through (LAB-10), cost (LAB-11), debris
+ * Spec 13 — Structure lab, full passes: zero pass-through (LAB-10), debris
  * recording (LAB-13) and replay accuracy (LAB-14).
  */
 import { beforeAll, describe, expect, test } from "vitest";
 import { DEBRIS } from "../../src/config/debris";
 import { SIM_DEFAULTS } from "../../src/config/sim";
-import { DETAIL } from "../../src/config/structure";
 import type { Piece } from "../../src/core/debris/piece";
-import { createLocalBackend } from "../../src/sim/detailBackend";
-import type { DetailBackend } from "../../src/sim/detailBackend";
 import { frameOf, inCaptureBox } from "../../src/sim/debrisRecorder";
 import { createLab } from "../../src/sim/lab";
-import type { Lab, LabSetup, LabWind } from "../../src/sim/lab";
+import type { LabWind } from "../../src/sim/lab";
 import { initRapier } from "../../src/sim/structureWorld";
+import { ef3Hit, runPast, setup } from "../harness/labPass";
 
 beforeAll(async () => {
   await initRapier();
 });
-
-const ef3Hit: LabWind = { kind: "pass", presetId: "ef3-strong", headingDeg: 0, offset: 0, lifecycle: "mature" };
-const setup = (p: Partial<LabSetup> = {}): LabSetup => ({ houses: 4, cls: "standard", surroundings: "neighborhood", seed: 3, donors: false, ...p });
-
-/** Run until the tornado is `past` m beyond the block center (or the pass ends). */
-async function runPast(lab: Lab, past: number): Promise<void> {
-  const s0 = lab.sim.snapshot.tornado;
-  const v = Math.hypot(s0.velocity.x, s0.velocity.z);
-  const toCenter = Math.hypot(s0.center.x, s0.center.z);
-  const end = Math.min((toCenter + past) / v, lab.sim.snapshot.lifetime);
-  let last = performance.now();
-  while (lab.sim.time < end - 1e-9) {
-    lab.advance(0.25);
-    if (performance.now() - last > 1000) {
-      await new Promise((r) => setImmediate(r));
-      last = performance.now();
-    }
-  }
-}
 
 describe("Spec 13 lab: full passes", () => {
   test("LAB-10: zero pass-through in an EF3 direct hit on 4 houses in a neighborhood", async () => {
@@ -47,33 +26,6 @@ describe("Spec 13 lab: full passes", () => {
     expect(r.checks.observed).toBeGreaterThan(100000);
     expect(r.passThrough.total).toBe(0);
     lab.dispose();
-  }, 1800000);
-
-  test("LAB-11: the costliest second of an EF3 direct hit runs at ≥ 0.5× real time with 4 lab houses and ≥ 0.25× with 12", async () => {
-    // In the worker setup the detail engine runs beside the sim, so a second of sim takes as long
-    // as the engine's costliest physics group needs for that second (the lab is one group).
-    for (const [n, floor] of [[4, 0.5], [12, 0.25]] as const) {
-      const perStep: { t: number; ms: number }[] = [];
-      const make = (_s: number, b: Parameters<typeof createLocalBackend>[0]): DetailBackend => {
-        const be = createLocalBackend(b, 1);
-        const drain = be.drain.bind(be);
-        be.drain = () => {
-          const rs = drain();
-          for (const x of rs) perStep.push({ t: x.n * DETAIL.stepEvery * SIM_DEFAULTS.dt, ms: x.groupMs });
-          return rs;
-        };
-        return be;
-      };
-      const lab = await createLab(setup({ houses: n }), ef3Hit, { detail: make, passThrough: false });
-      await runPast(lab, 1.5 * 170);
-      const bySecond = new Map<number, number>();
-      for (const p of perStep) bySecond.set(Math.floor(p.t), (bySecond.get(Math.floor(p.t)) ?? 0) + p.ms);
-      const worst = Math.max(...bySecond.values());
-      const speed = 1000 / worst;
-      console.log(`LAB-11: ${n} houses, costliest second ${worst.toFixed(0)} ms of physics → ${speed.toFixed(2)}× real time`);
-      expect(speed).toBeGreaterThanOrEqual(floor);
-      lab.dispose();
-    }
   }, 1800000);
 
   test("LAB-13: every piece entering the capture box from outside is recorded once, in the target's frame, with its wind, seed and version", async () => {

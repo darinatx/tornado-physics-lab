@@ -5,6 +5,7 @@
  * life cycle's change in V_max and R_max since the last step; the suction vortices' orbit (Spec 01 v3.1); and
  * the storm's wind moving past (Spec 11 v2.1).
  */
+import { AIR_DENSITY } from "../../config/atmosphere";
 import { MULTI_VORTEX } from "../../config/wind";
 import { isField } from "../terrain/roughness";
 import type { Terrain } from "../terrain/roughness";
@@ -19,6 +20,11 @@ import { carriedWeight, outerReach, tangentialProfile } from "./windField";
  *  adds ≤ ~5 m/s. Scaled by the storm's weight at the point (1 − g). The grid's own changes come in
  *  steps at its rebuilds; what skips sees one late by at most its longest wait. */
 const STORM_RATE = { grad: 0.025, drift: 5 } as const;
+
+/** Beyond this many R_max the local slope is used: the overshoot's own slope, largest at 1.7 R_max, is then well inside the factor 2. */
+const NEAR_EDGE = 1.5;
+/** How much faster than now the wind may come to change while something waits (–): see `jumped`. */
+export const SPARE_RATE = 1.25;
 
 export class WindRateBound {
   /** `floor`: added to the rate (m/s², gust and rounding allowance). */
@@ -37,6 +43,13 @@ export class WindRateBound {
   private dt = 0;
   private speed = 0;
   private rate = Infinity;
+  /** Beyond the core's edge, per step: the vortex's own terms, to be scaled by its flow there. */
+  private amp = 0;
+  private dV = 0;
+  private dR = 0;
+  private everywhere = 0;
+  /** The least rate since `jumped` was last true. */
+  private lowest = Infinity;
   private stormRate = 0;
   private orbitRateHere = 0;
   private bandR = 0;
@@ -78,10 +91,38 @@ export class WindRateBound {
         this.floor * dt
       : Infinity;
     // the storm's wind moving past (per point: × its weight there, 1 − g)
+    this.amp = 2 * Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio);
+    this.dV = L ? Math.abs(s.vMax - L.vMax) : 0;
+    this.dR = L ? Math.abs(s.rMax - L.rMax) : 0;
+    this.everywhere = weightRate + this.floor * dt;
     this.stormRate = s.storm && L ? STORM_RATE.grad * (speed + STORM_RATE.drift) * dt : 0;
+    this.jumped = this.rate > this.lowest * SPARE_RATE;
+    this.lowest = this.jumped ? this.rate : Math.min(this.lowest, this.rate);
     this.last = { vMax: s.vMax, rMax: s.rMax, time, field: fieldV, weight: m };
     return !!L && L.field === fieldV;
   }
+
+  /** How near the axis can have come to (x, z) in `steps` steps, the core's growth taken off as well (m). */
+  closest(x: number, z: number, steps: number): number {
+    return Math.hypot(x - this.s.center.x, z - this.s.center.z) - (this.speed * this.dt + this.dR) * steps;
+  }
+
+  /** The most the outside pressure at (x, z) can change in each of the next `steps` steps (Pa; Spec 03 v2.18): dp/dr = ρ·v_t²/r where the
+   *  core's edge can have come to by then, times the way it goes in a step, the life cycle's change in the deficit there now, and `floor` Pa/s
+   *  to spare. Infinite where a suction vortex can come by. */
+  pressureStep(x: number, z: number, deficit: number, steps: number, reach = 0): number {
+    const { s } = this;
+    if (this.orbitRateHere > 0 && Math.abs(Math.hypot(x - s.center.x, z - s.center.z) - this.bandR) - this.bandHalf - reach <= this.bandStep * steps) return Infinity;
+    const r = Math.max(this.closest(x, z, steps) - reach, s.rMax);
+    const v = tangentialProfile(r, s.vMax, s.rMax, s.alpha, outerReach(s));
+    // (Both grow with V_max² and the core's size, compounded over the wait.)
+    const grow = ((1 + (this.dV / Math.max(s.vMax, 1e-6)) * steps) * (1 + (this.dR / Math.max(s.rMax, 1e-6)) * steps)) ** 2;
+    return ((AIR_DENSITY * v * v) / Math.max(r, 1)) * this.speed * this.dt * grow + (deficit * (grow - 1)) / steps + this.floor * this.dt;
+  }
+
+  /** The state changes `SPARE_RATE` times as fast as at some step since this was last true, or more: the tornado is growing, or its settings changed. Who
+   *  looks at everything then, and divides its margins by `SPARE_RATE`, never waits too long (poles and vehicles don't: their waits are short). */
+  jumped = false;
 
   /** Whether a wait can be given this step (not the first). */
   get known(): boolean {
@@ -89,8 +130,8 @@ export class WindRateBound {
   }
 
   /** Steps the point (x, z) can wait before its wind could be `margin` m/s higher, 1 to `maxSkip`. `far`:
-   *  it is beyond the damage range. */
-  wait(x: number, z: number, margin: number, maxSkip: number, far = false): number {
+   *  it is beyond the damage range. `reach`: the point stands for all within this distance of it (m). */
+  wait(x: number, z: number, margin: number, maxSkip: number, far = false, reach = 0): number {
     const { s, L, dt, speed, stormRate, orbitRateHere } = this;
     const cx = s.center.x;
     const cz = s.center.z;
@@ -107,9 +148,19 @@ export class WindRateBound {
       }
       rateHere += stormRate * (1 - carriedWeight(r, s));
     }
+    // Outside the core the swirl is flatter than at its edge (Spec 15 v1.21): |∇v| ≤ (1 + α)·v_t(r)/r, taken where the core's edge can have come to by
+    // the end of the longest wait, with the same factor 2 and the overshoot
+    const close = this.closest(x, z, maxSkip) - reach;
+    if (!far && close > s.rMax * NEAR_EDGE) {
+      const vt = tangentialProfile(close, s.vMax, s.rMax, s.alpha, outerReach(s));
+      // (and the carried wind takes over from the vortex as its weight g = v_t/V_max falls)
+      const carried = s.storm ? s.storm.grid.nearMax : speed;
+      const here = this.amp * vt * (((1 + s.alpha) * (1 + carried / Math.max(s.vMax, 1)) * speed * dt) / close + this.dR / s.rMax + this.dV / Math.max(s.vMax, 1e-6)) + this.everywhere;
+      rateHere = Math.min(rateHere, here + (stormRate > 0 ? stormRate * (1 - carriedWeight(close + 2 * (Math.hypot(x - cx, z - cz) - close), s)) : 0));
+    }
     let kMax = maxSkip;
     if (orbitRateHere > 0) {
-      const gap = Math.abs(Math.hypot(x - cx, z - cz) - this.bandR) - this.bandHalf;
+      const gap = Math.abs(Math.hypot(x - cx, z - cz) - this.bandR) - this.bandHalf - reach;
       if (gap <= 0) rateHere += orbitRateHere;
       else kMax = Math.min(kMax, Math.floor(gap / this.bandStep));
     }

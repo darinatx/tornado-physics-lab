@@ -773,8 +773,10 @@ export function buildFraming(b: Building, opts: { scatter?: boolean; level?: 1 |
       const h = height(u) - tw;
       if (h > 0.1) shapes.push({ size: [tw, h, td], pos: { x: u, y: tw + h / 2, z: 0 }, q: ident });
     }
+    // (Solid to the touch, as the wall frames are: a triangle each side of the ridge.)
+    const collision: Shape[] = [false, true].map((mirror) => ({ size: [b.depth / 2, rise, td], pos: { x: 0, y: 0, z: 0 }, q: ident, tri: { mirror } }));
     const gable = add({
-      kind: "gableFrame", pos: { x: x0, y: base, z: 0 }, q, shapes,
+      kind: "gableFrame", pos: { x: x0, y: base, z: 0 }, q, shapes, collision,
       mass: shapes.reduce((a, s) => a + boxMass(s.size, LUMBER.density), 0),
       area: 0, normal: { x: n.x, y: 0, z: n.z }, face, edge: false, level: 3, color: 0xc9a36b,
     });

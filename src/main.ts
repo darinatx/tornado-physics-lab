@@ -7,10 +7,9 @@ import { SimMirror } from "./sim/simMirror";
 import type { SimWorkerInit } from "./sim/simWorker";
 import { createPanel } from "./ui/params";
 import { mountStormPanel } from "./ui/stormPanel";
-import { frameBench } from "./ui/frameBench";
 import { addTouchHelp, installLayout, isCoarse } from "./ui/layoutDom";
 import { FrameClock } from "./ui/frameClock";
-import { installQuality } from "./ui/qualityUi";
+import { applyTier, installQuality } from "./ui/qualityUi";
 import { deviceFromUA, installDiagnostics } from "./ui/diagnostics";
 import { QUALITY } from "./config/render";
 import { exportFile } from "./ui/share";
@@ -32,26 +31,34 @@ import { radarDebris } from "./core/radar/debris";
 
 const app = document.getElementById("app")!;
 // The whole sim runs in a worker (Spec 08 v1.11); this thread draws from its mirror. The worker
-// starts the heavy-debris and detail-zone workers (Spec 04 v2.1, Spec 09).
+// starts the heavy-debris worker (Spec 04 v2.1).
 const simWorker = new Worker(new URL("./sim/simWorker.ts", import.meta.url), { type: "module" });
 const sim = new SimMirror((m) => simWorker.postMessage(m));
-simWorker.onmessage = (e) => sim.receive(e.data);
+// The frame test (Spec 18, BENCH-11): only in a build made for it.
+const frameTest = __FRAME_TEST__ ? (await import("./ui/frameTest")).createFrameTest() : null;
+/** The main thread's time (ms) since the last drawn frame began: that frame, and the sim's messages after it (Spec 21, MOB-20). */
+let busyMs = 0;
+const busy = (work: () => void): void => {
+  const t0 = performance.now();
+  work();
+  busyMs += performance.now() - t0;
+};
+const receive = (e: MessageEvent): void => busy(() => sim.receive(e.data));
+simWorker.onmessage = frameTest ? (e) => frameTest.time(() => receive(e)) : receive;
 simWorker.onerror = (e) => console.error("sim worker:", e.message);
-simWorker.postMessage({ type: "init", specs: SPEC_DOCS, recorder: { appVersion: APP_VERSION, specs: specVersions(SPEC_DOCS) } } satisfies SimWorkerInit);
+simWorker.postMessage({ type: "init", specs: SPEC_DOCS, recorder: { appVersion: APP_VERSION, specs: specVersions(SPEC_DOCS) }, ...(frameTest ? { run: frameTest.run } : {}) } satisfies SimWorkerInit);
 await sim.ready;
 const view = createRenderer(
   app,
   () => sim.world.buildings,
   () => sim.debris.pieces,
   () => ({ pieces: sim.debris.settled, dropped: sim.debris.settledDropped, version: sim.debris.settledVersion }),
-  () => {
-    const f = sim.detailFocus;
-    return { view: sim.detail, spot: f ? { ...f, r: sim.detailSpotRadius } : null };
-  },
+  () => null, // (no detailed houses in the storm: Spec 09 v0.32)
   () => sim.world.trees,
   () => ({ pieces: sim.debris.aloft, version: sim.aloftVersion }),
   () => sim.world.blocks,
   () => sim.world,
+  true,
 );
 // Touch gestures on the view (Spec 21): pinch, twist, tilt, height, taps.
 bindTouch(app, view);
@@ -74,17 +81,10 @@ document.body.appendChild(leftCol);
 const bottomCol = document.createElement("div");
 bottomCol.className = "bottom-col";
 document.body.appendChild(bottomCol);
-// Placing the detail spot: the next click on the ground.
-let pickingSpot = false;
-const spotHint = document.createElement("div");
-spotHint.className = "probe-hint spot-hint";
-spotHint.textContent = "Click the ground to place the detail spot";
-spotHint.hidden = true;
-document.body.appendChild(spotHint);
-const detailStatus = document.createElement("div");
-detailStatus.className = "detail-status";
-detailStatus.hidden = true;
-bottomCol.appendChild(detailStatus);
+const runStatus = document.createElement("div");
+runStatus.className = "run-status";
+runStatus.hidden = true;
+bottomCol.appendChild(runStatus);
 let roughLegend: ReturnType<typeof mountRoughnessLegend> | null = null;
 let peakLegend: ReturnType<typeof mountPeakWindLegend> | null = null;
 // Storm report (Spec 16): made once the panel exists (it reads the repeat setting).
@@ -107,16 +107,6 @@ const panel = createPanel(sim, (state) => {
   view.setInflow(state.inflowDpd);
   stormParams.inflowDpd = state.inflowDpd;
 }, {
-  pickDetailSpot: () => {
-    pickingSpot = true;
-    spotHint.hidden = false;
-  },
-  viewDetailSpot: () => {
-    const f = sim.detailFocus;
-    if (!f) return;
-    panel.state.follow = false;
-    view.lookAt(f.x, f.z, Math.max(120, sim.detailSpotRadius * 2.2));
-  },
   stopAndReport: () => {
     if (!reports || panel.waiting) return;
     openReport(reports.stopAndReport());
@@ -237,13 +227,7 @@ roughLegend.setVisible(panel.state.roughness);
 peakLegend = mountPeakWindLegend(leftCol);
 peakLegend.setVisible(panel.state.peakWind);
 const recorders = new Map<Building, ReturnType<SimMirror["record"]>>();
-const probe = createProbeUI(app, view, (x, z) => sim.world.buildingAt(x, z), (p) => {
-  if (!pickingSpot) return false;
-  pickingSpot = false;
-  spotHint.hidden = true;
-  sim.setDetailFocus({ x: p.x, z: p.z });
-  return true;
-}, { dock: leftCol, hint: bottomCol }, {
+const probe = createProbeUI(app, view, (x, z) => sim.world.buildingAt(x, z), undefined, { dock: leftCol, hint: bottomCol }, {
   // Record the debris reaching a pinned house, for replay in the structure lab (Spec 13).
   label: (b) => {
     const r = recorders.get(b);
@@ -259,12 +243,13 @@ const probe = createProbeUI(app, view, (x, z) => sim.world.buildingAt(x, z), (p)
     // Recorded in the sim's worker (Spec 08 v1.11), from the track's start as before.
     recorders.set(b, sim.record(sim.world.buildings.indexOf(b), "custom", SIM_DEFAULTS.seed));
   },
-}, undefined, (x, z) => sim.world.blockAt(x, z), () => sim.world);
+}, undefined, (x, z) => sim.world.blockAt(x, z), () => sim.world, (b) => sim.world.closestEdge(b));
 
 /** Seconds to wait after dissipation before repeating. */
 const REPEAT_DELAY = 3;
 let readoutTimer = 0;
 let autoRepeatSent = false;
+let simTime = 0;
 const simRate = new SimRateMeter();
 // Quality tiers and the frame clock (Spec 21): touch devices redraw at most 30 fps; a hidden
 // page doesn't advance the sim, and coming back doesn't jump it (MOB-14).
@@ -302,13 +287,19 @@ function frame(now: number): void {
   const realDt = clock.tick(now);
   // the last drawn frame's cost, for the frame test and governor (Spec 21)
   const cost = clock.takeCost();
-  if (cost !== null && !reportView?.open) quality.frame(now / 1000, cost);
+  if (cost !== null) {
+    if (!reportView?.open) quality.frame(now / 1000, cost, busyMs);
+    busyMs = 0;
+  }
   if (realDt === null) {
-    requestAnimationFrame(frame);
+    requestAnimationFrame(nextFrame);
     return;
   }
   const f = sim.advance(realDt);
   simRate.push(realDt, f.curr.time);
+  // (time went back: another storm)
+  if (f.curr.time < simTime) quality.controller.tryHigher();
+  simTime = f.curr.time;
   if (panel.state.autoRepeat && !sim.resetting && f.curr.phase === "dissipated" && f.curr.time > f.curr.lifetime + REPEAT_DELAY) {
     sim.reset();
   }
@@ -328,41 +319,40 @@ function frame(now: number): void {
   readoutTimer -= realDt;
   if (readoutTimer <= 0) {
     readout.update(computeReadout(f.curr));
-    const n = sim.detail.houses.size;
     const slow = simRate.isSlow(sim.timeScale);
     const parts: string[] = [];
-    if (n > 0) parts.push(`${n} house${n === 1 ? "" : "s"} in full structural detail`);
     // (in the storm's life cycle the Spawn button is hidden: the storm spawns its own tornado)
     if (panel.waiting) parts.push(storm.params.lifecycle.on ? "The tornado forms at the storm's tornado stage · ▶ Play" : "Press 🌪 Spawn tornado to start");
     else if (sim.stopped) parts.push("Run ended · 📄 Open report in the Run panel, or ↻ Restart");
-    else if (slow) parts.push(`slow motion${n > 0 ? " while they come apart" : ""} · ${rateText(simRate.rate!)}`);
-    detailStatus.hidden = parts.length === 0;
-    detailStatus.textContent = parts.join(" · ");
+    else if (slow) parts.push(`slow motion · ${rateText(simRate.rate!)}`);
+    runStatus.hidden = parts.length === 0;
+    runStatus.textContent = parts.join(" · ");
     readoutTimer = 0.1;
   }
-  requestAnimationFrame(frame);
+  requestAnimationFrame(nextFrame);
 }
-requestAnimationFrame(frame);
+const timedFrame = (now: number): void => busy(() => frame(now));
+const nextFrame = frameTest ? (now: number) => frameTest.frame(now, timedFrame) : timedFrame;
+requestAnimationFrame(nextFrame);
+void frameTest?.start({
+  sim,
+  panel,
+  view,
+  storm,
+  high: () => {
+    quality.controller.set("high");
+    applyTier(view, "high");
+  },
+});
 
-window.addEventListener("resize", () => view.resize(app.clientWidth, app.clientHeight));
+let resized: number | undefined;
+window.addEventListener("resize", () => {
+  view.resize(app.clientWidth, app.clientHeight);
+  // (once its size stays: dragging an edge is one change)
+  clearTimeout(resized);
+  resized = window.setTimeout(() => quality.controller.tryHigher(), 500);
+});
 
-if (import.meta.env.DEV) {
+if (import.meta.env.DEV || __FRAME_TEST__) {
   Object.assign(window, { sim, view, reports, stormParams, auditLayout, auditAllStates, quality }); // (console: stormParams.profile, STORM-14; auditLayout(), Spec 21)
-  // Frame benchmark (Spec 11 v1.6): `await frameBench()`, with a run going. It drives the panel's
-  // own Speed and Views menus, so the panel shows what it did.
-  const menu = (has: string) => [...document.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.text === has));
-  const choose = (sel: HTMLSelectElement | undefined, v: string) => {
-    if (!sel) return;
-    sel.value = v;
-    sel.dispatchEvent(new Event("change"));
-  };
-  Object.assign(window, {
-    frameBench: () =>
-      frameBench({
-        view,
-        selectView: (i) => choose(menu("Start view (town)"), String(i)),
-        speed: () => Number(menu("Paused")?.value ?? 1),
-        setSpeed: (k) => choose(menu("Paused"), String(k)),
-      }),
-  });
 }

@@ -48,6 +48,8 @@ export interface Piece {
   stepPhase?: number;
   /** Hidden from the debris field (rubble carried off when its slab was swept). */
   hidden?: boolean;
+  /** Its number in the permanent field, counted from the start of the run (Spec 08 v1.27). */
+  settledNo?: number;
   /** A heavy piece moving as a rigid body in the heavy-debris world (Spec 04 v2.0): the point
    *  model leaves it alone while set. */
   rigid?: boolean;
@@ -226,6 +228,13 @@ export function flatten(p: Piece): void {
   p.q = faceDown ? quatMul(yaw, [1, 0, 0, 0]) : yaw;
   p.pos.y = p.def.dims[2] / 2;
   p.grounded = true;
+}
+
+/** The air's force (N) on a piece held still off the ground in wind w: the drag and lift it would fly on (Spec 04). */
+export function heldForce(p: Piece, w: Vec3): Vec3 {
+  const kd = 0.5 * AIR_DENSITY * p.def.cda * Math.hypot(w.x, w.y, w.z);
+  const L = liftForce(p, w);
+  return { x: L.x + kd * w.x, y: L.y + kd * w.y, z: L.z + kd * w.z };
 }
 
 /** Try to wake a resting piece. Returns true if it starts moving. */

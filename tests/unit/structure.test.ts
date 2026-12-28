@@ -10,6 +10,7 @@ import { PRESETS } from "../../src/config/presets";
 import { mphToMs } from "../../src/core/wind/efScale";
 import { pressureDeficit } from "../../src/core/wind/pressure";
 import { windAt } from "../../src/core/wind/windField";
+import { createRng } from "../../src/sim/rng";
 import { exactHouse } from "../houseHelpers";
 
 const house = () => exactHouse();
@@ -142,7 +143,33 @@ describe("Spec 09 — structural physics", () => {
     forces[sheet.id] = { x: 0, y: 900, z: 0 };
     const res = solveLoadPath(f, forces, f.connections.map(() => true));
     const sup = f.supportsOf[sheet.id]!;
-    for (const c of sup) expect(res.vectors[c]!.y).toBeCloseTo(900 / sup.length, 9);
+    for (const c of sup) expect(res.loads[c]!).toBeCloseTo(900 / sup.length, 9);
+  });
+
+  test("STR-04: asked only for what fails, the solver names the same connections with the same loads, for loose groups and the whole house, whatever it solved before", () => {
+    const f = buildFraming(house());
+    const rnd = createRng(7);
+    const into = new Float64Array(f.connections.length);
+    let failed = 0;
+    let whole = 0;
+    for (let k = 0; k < 400; k++) {
+      const intact = f.connections.map(() => rnd() > 0.2);
+      const from = Math.floor(rnd() * f.members.length);
+      const group = k % 4 ? f.members.slice(from, from + 1 + Math.floor(rnd() * (k % 4 === 1 ? 5 : 60))).map((m) => m.id) : undefined;
+      // (Many of them close to what the connections hold.)
+      const push = 10 ** (2 + 3 * rnd());
+      const forces = f.members.map(() => ({ x: (rnd() - 0.5) * push, y: (rnd() - 0.5) * push, z: (rnd() - 0.5) * push }));
+      const full = solveLoadPath(f, forces, intact, group, !group);
+      const lean = solveLoadPath(f, forces, intact, group, !group, undefined, into);
+      expect(lean.failed).toEqual(full.failed);
+      expect(lean.toRoots).toEqual(full.toRoots);
+      expect(full.failed).toEqual(full.failed.filter((c) => full.loads[c]! > f.connections[c]!.capacity));
+      for (const c of full.failed) expect(into[c]).toBe(full.loads[c]);
+      failed += full.failed.length;
+      whole += group ? 0 : 1;
+    }
+    expect(failed).toBeGreaterThan(500);
+    expect(whole).toBe(100);
   });
 
   test("STR-05: failures detach exactly the members that lose every path to the slab", () => {
@@ -619,7 +646,12 @@ describe("Spec 09 — detail zone performance", () => {
     const storm = { at: () => ({ x: 120, y: 0, z: 0 }), deficit: () => 8000 };
     const sw = new StructureWorld();
     const hs = bs.map((b) => sw.addHouse(b, undefined, true));
-    const count = () => sw.world.colliders.len();
+    // (Of what stands: a loose chunk that comes apart has more boxes than it had whole, STR-41.)
+    const count = () => {
+      let n = 0;
+      sw.world.forEachCollider((c) => void (n += +!c.parent()?.isDynamic()));
+      return n;
+    };
     let prev = count();
     let steps = 0;
     while (!hs.every((h) => h.complete)) {
@@ -653,6 +685,227 @@ describe("Spec 09 — detail zone performance", () => {
     sw2.dispose();
     ref.dispose();
   });
+  /** The world's own view of a house's insides, for STR-41 and STR-42. */
+  type Hit = { addContact(id: number, x: number, y: number, z: number): void };
+
+  test("STR-41: a loose chunk's boxes fill the space its members' boxes fill, to 2.5 cm both ways, and each knows its parts", async () => {
+    const { chunkBoxes, partAt, partsAt } = await import("../../src/core/structure/chunkBoxes");
+    const { qconj, qmul, qrot } = await import("../../src/core/structure/framing");
+    const { CHUNK } = await import("../../src/config/structure");
+    const f = buildFraming(house());
+    type Box = { pos: { x: number; y: number; z: number }; q: [number, number, number, number]; size: readonly number[] };
+    const out = (b: Box, p: { x: number; y: number; z: number }) => {
+      const v = qrot(qconj(b.q), { x: p.x - b.pos.x, y: p.y - b.pos.y, z: p.z - b.pos.z });
+      return Math.hypot(...[v.x, v.y, v.z].map((x, k) => Math.max(Math.abs(x) - b.size[k]! / 2, 0)));
+    };
+    const spots = (b: Box, n: number) =>
+      Array.from({ length: n ** 3 }, (_, i) => {
+        const at = [i % n, Math.floor(i / n) % n, Math.floor(i / n ** 2)].map((k, a) => (k / (n - 1) - 0.5) * b.size[a]!);
+        const r = qrot(b.q, { x: at[0]!, y: at[1]!, z: at[2]! });
+        return { x: b.pos.x + r.x, y: b.pos.y + r.y, z: b.pos.z + r.z };
+      });
+    // The whole roof, a quarter of it with every third shingle gone, and all the walls with their windows.
+    const roof = f.members.filter((m) => ["rafterPair", "roofSheet", "roofShingle", "ceiling"].includes(m.kind));
+    const walls = f.members.filter((m) => ["wallFrame", "wallSheet", "siding", "drywall", "pane", "trim", "door"].includes(m.kind));
+    const chunks = [roof, roof.filter((m, i) => m.pos.x < -3 && !(m.kind === "roofShingle" && i % 3 === 0)), walls];
+    for (const group of chunks) {
+      const shapes = group.reduce((a, m) => a + m.collision.length, 0);
+      const { boxes, rest } = chunkBoxes(group);
+      // (Left as they are: the triangles of sheathing and siding at the gable ends.)
+      expect(rest.every(({ m, shape }) => shape.tri && ["wallSheet", "siding"].includes(m.kind))).toBe(true);
+      expect(boxes.length).toBeLessThan(0.45 * shapes);
+      const own = group.flatMap((m) => m.collision.filter((s) => !s.tri).map((s): Box & { id: number } => {
+        const p = qrot(m.q, s.pos);
+        return { id: m.id, pos: { x: m.pos.x + p.x, y: m.pos.y + p.y, z: m.pos.z + p.z }, q: qmul(m.q, s.q) as Box["q"], size: s.size };
+      }));
+      const glass = boxes.filter((b) => f.members[b.parts[0]!.id]!.kind === "pane");
+      const tol = CHUNK.layer + CHUNK.gap / 2;
+      for (const o of own) for (const p of spots(o, 2)) expect(Math.min(...boxes.map((b) => out(b, p))), f.members[o.id]!.kind).toBeLessThan(tol);
+      for (const b of boxes) if (!glass.includes(b)) for (const p of spots(b, 5)) expect(Math.min(...own.map((o) => out(o, p))), f.members[b.parts[0]!.id]!.kind).toBeLessThan(tol);
+      // Each window one box, of nothing but its own glass.
+      const panes = new Set(group.filter((m) => m.kind === "pane").map((m) => m.pane));
+      expect(glass.length).toBe(panes.size);
+      for (const g of glass) expect(new Set(g.parts.map((p) => f.members[p.id]!.pane)).size).toBe(1);
+      // Every member once for each of its shapes, all its mass; a spot on it is its own.
+      const mass = new Map<number, number>();
+      for (const b of boxes) for (const p of b.parts) mass.set(p.id, (mass.get(p.id) ?? 0) + p.mass);
+      for (const m of group) if (!rest.some((r) => r.m === m)) expect(mass.get(m.id)).toBeCloseTo(m.mass, 6);
+      for (const b of boxes) for (const p of b.parts) {
+        const mid = qrot(b.q, { x: (p.lo[0] + p.hi[0]) / 2, y: (p.lo[1] + p.hi[1]) / 2, z: (p.lo[2] + p.hi[2]) / 2 });
+        const got = f.members[partAt(b, mid)]!;
+        expect(got.id === p.id || got.pane !== undefined).toBe(true);
+      }
+      // Lying flat on its largest side, all of the force lands on what is at that side, by area; on a corner, on what is there.
+      for (const b of boxes) {
+        const thin = b.size.indexOf(Math.min(...b.size));
+        const corner = (i: number) => {
+          const at = [0, 1, 2].map((k) => (k === thin ? 0.5 : ((k > thin ? i >> 1 : i) & 1) - 0.5) * b.size[k]!);
+          const r = qrot(b.q, { x: at[0]!, y: at[1]!, z: at[2]! });
+          return { x: b.pos.x + r.x, y: b.pos.y + r.y, z: b.pos.z + r.z };
+        };
+        const flat = partsAt(b, [0, 1, 2, 3].map(corner));
+        expect(flat.reduce((a, [, w]) => a + w, 0)).toBeCloseTo(1, 9);
+        const at = qrot(qconj(b.q), corner(0));
+        const plane = [at.x, at.y, at.z][thin]!;
+        const face = [...new Set(b.parts.filter((p) => Math.abs(p.hi[thin]! - plane) < 0.005).map((p) => p.id))];
+        expect(face.length).toBeGreaterThan(0);
+        for (const id of face) expect(flat.some(([k]) => k === id), f.members[id]!.kind).toBe(true);
+        for (const [id] of partsAt(b, [corner(0)])) expect(b.parts.some((p) => p.id === id && [at.x, at.y, at.z].every((v, k) => v > p.lo[k]! - 0.026 && v < p.hi[k]! + 0.026))).toBe(true);
+      }
+    }
+  });
+
+  test("STR-41: a chunk keeps its members' mass, center and inertia, comes apart into chunks of its own, and a hit loads the member it struck", async () => {
+    const { StructureWorld } = await import("../../src/sim/structureWorld");
+    const calm = { at: () => ({ x: 0, y: 0, z: 0 }), deficit: () => 0 };
+    const sw = new StructureWorld();
+    const h = sw.addHouse(house());
+    sw.step(calm);
+    const f = h.framing;
+    const frame = f.members.find((m) => m.kind === "wallFrame" && m.face === 1)!;
+    const on = (id: number): number[] => f.carriesOf[id]!.map((c) => f.connections[c]!.from).filter((k) => ["wallSheet", "drywall", "siding"].includes(f.members[k]!.kind));
+    const ids = [...new Set([frame.id, ...on(frame.id), ...on(frame.id).flatMap(on)])];
+    expect(ids.length).toBeGreaterThan(5);
+    const zero = { x: 0, y: 0, z: 0 };
+    const body = h.launch(ids, { x: 40, y: 12, z: 0 }, zero, zero)!;
+    const shapes = ids.reduce((a, id) => a + f.members[id]!.collision.length, 0);
+    expect(body.numColliders()).toBeLessThan(0.6 * shapes);
+    // Its members one by one, for comparison: mass, center and the sum of the inertias about it.
+    const parts = ids.flatMap((id) => {
+      const m = f.members[id]!;
+      const vol = m.collision.reduce((a, s) => a + s.size[0] * s.size[1] * s.size[2], 0);
+      return m.collision.map((s) => {
+        const [x, y, z, w] = m.q;
+        const t = { x: 2 * (y * s.pos.z - z * s.pos.y), y: 2 * (z * s.pos.x - x * s.pos.z), z: 2 * (x * s.pos.y - y * s.pos.x) };
+        return { mass: (m.mass * s.size[0] * s.size[1] * s.size[2]) / vol, size: s.size, x: m.pos.x + s.pos.x + w * t.x + y * t.z - z * t.y, y: m.pos.y + s.pos.y + w * t.y + z * t.x - x * t.z, z: m.pos.z + s.pos.z + w * t.z + x * t.y - y * t.x };
+      });
+    });
+    const M = parts.reduce((a, p) => a + p.mass, 0);
+    const c = (["x", "y", "z"] as const).map((k) => parts.reduce((a, p) => a + p.mass * p[k], 0) / M);
+    const sum = parts.reduce((a, p) => a + p.mass * ((p.size[0] ** 2 + p.size[1] ** 2 + p.size[2] ** 2) / 6 + 2 * ((p.x - c[0]!) ** 2 + (p.y - c[1]!) ** 2 + (p.z - c[2]!) ** 2)), 0);
+    expect(body.mass()).toBeCloseTo(M, 2);
+    const com = body.localCom();
+    expect(Math.hypot(com.x - c[0]!, com.y - c[1]!, com.z - c[2]!)).toBeLessThan(0.002);
+    const I = body.principalInertia();
+    expect((I.x + I.y + I.z) / sum).toBeCloseTo(1, 2);
+
+    // Lying flat 1 m up, it falls on a post under one end: what is struck is there, not at the other end.
+    const q = [Math.SQRT1_2, 0, 0, Math.SQRT1_2] as const;
+    const RAPIER = (await import("../../src/sim/rapier")).default;
+    body.setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] }, true);
+    const place = body.worldCom();
+    body.setTranslation({ x: body.translation().x + 40 - place.x, y: body.translation().y + 2 - place.y, z: body.translation().z - place.z }, true);
+    body.setLinvel({ x: 0, y: -8, z: 0 }, true);
+    const len = Math.max(...frame.collision.map((s) => s.pos.x + s.size[0] / 2)) - Math.min(...frame.collision.map((s) => s.pos.x - s.size[0] / 2));
+    sw.world.createCollider(RAPIER.ColliderDesc.cuboid(0.1, 0.5, 2).setTranslation(40 + 0.4 * len, 0.5, 0));
+    const hits: number[] = [];
+    const real = (h as unknown as Hit).addContact.bind(h);
+    (h as unknown as Hit).addContact = (id, x, y, z) => (hits.push(id), real(id, x, y, z));
+    for (let k = 0; k < 12 && !hits.length; k++) sw.step(calm);
+    expect(hits.length).toBeGreaterThan(0);
+    const [t, r] = [body.translation(), body.rotation()];
+    for (const id of new Set(hits)) {
+      const m = f.members[id]!;
+      const near = Math.min(...m.collision.map((s) => {
+        const p = h.memberPose(id).pos;
+        return Math.abs(p.x - (40 + 0.4 * len)) - s.size[0] / 2 - Math.abs(s.pos.x);
+      }));
+      expect(near, `${m.kind} ${id}, body at ${t.x.toFixed(2)} ${r.w.toFixed(2)}`).toBeLessThan(0.3);
+    }
+    // Let go of its sheathing, it is two or more bodies, and each has just the boxes of its own members.
+    for (const id of on(frame.id)) for (const k of f.supportsOf[id]!) h.intact[k] = false;
+    const again = h as unknown as { groupBodies: Map<number, number[]>; addContact: Hit["addContact"] };
+    const outer = on(frame.id).flatMap(on)[0]!; // (a chunk looks at itself when something in it gives: here, its siding)
+    for (let k = 0; k < 40; k++) {
+      real(outer, 0, 1e5, 0);
+      sw.step(calm);
+    }
+    expect(again.groupBodies.size).toBeGreaterThan(1);
+    for (const [handle, group] of again.groupBodies) {
+      const b = sw.world.getRigidBody(handle);
+      const seen = new Set<number>();
+      for (let i = 0; i < b.numColliders(); i++) {
+        const o = sw.owner.get(b.collider(i).handle)!;
+        for (const id of o.box ? o.box.parts.map((p) => p.id) : [o.id]) seen.add(id);
+      }
+      expect([...seen].sort((a, z) => a - z)).toEqual([...group].sort((a, z) => a - z));
+    }
+    sw.dispose();
+  });
+
+  test("STR-43: houses that wait fail in the same parts at the same steps as houses worked out every time", async () => {
+    const { StructureWorld } = await import("../../src/sim/structureWorld");
+    const { DETAIL } = await import("../../src/config/structure");
+    const set = DETAIL as { waitSteps: number };
+    const kept = set.waitSteps;
+    // 8 s: rising to 140 mph with gusts of ±8%, turning through 40°, while the pressure outside falls by 5 kPa.
+    const pass = (waitSteps: number) => {
+      set.waitSteps = waitSteps;
+      try {
+        const sw = new StructureWorld();
+        const h = sw.addHouse(house());
+        let solved = 0;
+        const real = h.studCheck.bind(h);
+        h.studCheck = (...a) => (solved++, real(...a));
+        for (let k = 0; k < 60 * 8; k++) {
+          const t = k / 60;
+          const v = mphToMs(60 + 10 * t) * (1 + 0.05 * Math.sin(2.1 * t) + 0.03 * Math.sin(7.3 * t));
+          const a = 0.09 * t + 0.1 * Math.sin(1.3 * t);
+          sw.step({ at: () => ({ x: v * Math.cos(a), y: 0, z: v * Math.sin(a) }), deficit: () => 5000 / (1 + Math.exp(8 - 2 * t)) });
+        }
+        const out = { solved, failures: h.failures.map((f) => [f.con, f.time, f.load]) };
+        sw.dispose();
+        return out;
+      } finally {
+        set.waitSteps = kept;
+      }
+    };
+    const every = pass(0);
+    const waits = pass(kept);
+    expect(every.failures.length).toBeGreaterThan(50);
+    expect(waits.failures).toEqual(every.failures);
+    // (In wind this rough it seldom waits; in the core's passage it saves two in three.)
+    expect(waits.solved).toBeLessThan(0.9 * every.solved);
+  }, 60000);
+
+  test("STR-43: a hit, a hole, a failure, a jump of the wind or the pressure and a turn of the wind each end a house's wait at once", async () => {
+    const { StructureWorld } = await import("../../src/sim/structureWorld");
+    type Inside = Hit & { touched: boolean; fail(c: number, load: number): void };
+    const after = (what: (h: Inside, set: { mph: number; deg: number; pa: number }) => void) => {
+      const sw = new StructureWorld();
+      const h = sw.addHouse(house());
+      const now = { mph: 70, deg: 0, pa: 0 };
+      const wind = { at: () => ({ x: mphToMs(now.mph) * Math.cos((now.deg * Math.PI) / 180), y: 0, z: mphToMs(now.mph) * Math.sin((now.deg * Math.PI) / 180) }), deficit: () => now.pa };
+      let solved = 0;
+      const real = h.studCheck.bind(h);
+      h.studCheck = (...a) => (solved++, real(...a));
+      // (Its weakest siding goes first.)
+      for (let k = 0; k < 6; k++) sw.step(wind);
+      const first = solved;
+      for (let k = 0; k < 6; k++) sw.step(wind);
+      expect(solved).toBe(first);
+      // Two steps later at most: houses take turns.
+      what(h as unknown as Inside, now);
+      sw.step(wind);
+      sw.step(wind);
+      sw.dispose();
+      return solved - first;
+    };
+    expect(after(() => {})).toBe(0);
+    const { connections, members } = buildFraming(house());
+    const cladding = connections.findIndex((c) => members[c.from]!.kind === "roofShingle");
+    for (const [name, what] of Object.entries<(h: Inside, set: { mph: number; deg: number; pa: number }) => void>({
+      hit: (h) => h.addContact(members.findIndex((m) => m.kind === "wallFrame"), 5000, 0, 0),
+      hole: (h) => (h as unknown as { addHole(f: number): void }).addHole(0),
+      failure: (h) => h.fail(cladding, 1),
+      wind: (_h, s) => (s.mph = 85),
+      "wind falling": (_h, s) => (s.mph = 60),
+      pressure: (_h, s) => (s.pa = 1500),
+      turn: (_h, s) => (s.deg = 15),
+    }))
+      expect(after(what), name).toBeGreaterThan(0);
+  });
+
   test("STR-31: once part of a roof is gone, the rest follows: suction is measured from the standing roof's windward edge", async () => {
     const { windwardEdgeDistance } = await import("../../src/sim/structureWorld");
     // Rafters every 0.6 m on a 12 m roof, wind toward +x: the windward end is x = −6.

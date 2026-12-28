@@ -828,6 +828,7 @@ export class StormRecorder {
       }));
       for (const f of this.detailFails[i] ?? []) failures.push({ ...f });
       failures.sort((a, c) => a.time - c.time);
+      const edge = sim.world.closestEdge(b);
       return {
         index: i,
         id: b.id,
@@ -837,7 +838,7 @@ export class StormRecorder {
         peak10: this.peak10[i]!,
         peakRoof: b.peakMph * MS_PER_MPH,
         ...(Number.isNaN(this.share[i]!) ? {} : { stormShare: this.share[i]! }),
-        closestEdge: Number.isFinite(b.closestEdge) ? b.closestEdge : null,
+        closestEdge: Number.isFinite(edge) ? edge : null,
         dod: b.dod,
         dodHistory: this.dodHistory[i]!.map(([t, d]) => [t, d] as [number, number]),
         firstFail: failures.length ? failures[0]!.time : null,
@@ -852,7 +853,7 @@ export class StormRecorder {
       const all = b.members ?? [b];
       // Its blocks follow each other; the one with the strongest wind tells the building's.
       const k = all.reduce((m, _, n) => (this.peak10[i + n]! > this.peak10[i + m]! ? n : m), 0);
-      const edge = Math.min(...all.map((m) => m.closestEdge));
+      const edge = sim.world.closestEdge(b);
       const failures: FailureEntry[] = buildingLosses(b).map(({ type, loss: g, total }) => ({
         time: g.time,
         part: g.part,

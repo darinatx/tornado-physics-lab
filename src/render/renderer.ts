@@ -15,6 +15,12 @@ import { flyStep, followDelta, isTyping, keyEvent, lookStep, NO_KEYS, aimAtCore,
 import type { FlyKeys, TouchCameraStep, TurnKeys } from "./cameraFly";
 import { CAMERA, QUALITY_TIERS, RENDER, TOUCH } from "../config/render";
 import { ContextGuard } from "./contextGuard";
+import { createCardName } from "./cardName";
+import { createClearWay } from "./clearWay";
+import { createPoleView, createTreeView, createVehicleView } from "./bodyView";
+import { createPieceView } from "./pieceView";
+import { createSmoothScreen } from "./smoothScreen";
+import { rowSender } from "./uploads";
 import { installGpuTally } from "./gpuTally";
 import type { QualitySettings } from "./quality";
 import type { Building } from "../core/damage/types";
@@ -26,6 +32,7 @@ import { computeArrowField, createArrowField } from "./arrowField";
 import { arrowColor, arrowLength } from "./arrowStyle";
 import { createEnvironment } from "./environment";
 import { createFunnel } from "./funnel";
+import { simpleFrom } from "./farShapes";
 import { createHouseLayer } from "./houses";
 import { createBlockLayer } from "./blocks";
 import type { BlockBuilding } from "../core/blocks/types";
@@ -71,9 +78,13 @@ export interface PickPoint extends Vec3 {
   vehicle?: number;
 }
 
+/** A part of the town the frame test can leave out: neither brought up to date nor drawn. */
+export type ScenePart = "houses" | "buildings" | "trees" | "street" | "debris" | "dust";
+
 export interface SimRenderer {
-  /** Draw each frame through `hook` (null: the plain render). STORM-13. */
-  setRenderHook(hook: RenderHook | null): void;
+  /** Draw each frame through `hook` (null: the plain render). STORM-13. While `covers()`, it draws the funnel and the dust in its own way
+   *  and onto a flat picture: the sim's own aren't brought up to date (REND-41), nor its edges smoothed here (REND-42). */
+  setRenderHook(hook: RenderHook | null, covers?: () => boolean): void;
   draw(prev: SimSnapshot, curr: SimSnapshot, alpha: number): void;
   resize(width: number, height: number): void;
   setFollow(follow: boolean): void;
@@ -116,6 +127,18 @@ export interface SimRenderer {
   onCameraMoved(cb: () => void): void;
   /** Where the camera is and the point it looks at (read-only). */
   cameraPose(): { position: Vec3; target: Vec3 };
+  /** For the frame test only (Spec 18, BENCH-11). */
+  readonly testing: {
+    /** A drawing buffer of this size whatever the window's (null: the window's again). */
+    setBuffer(size: { w: number; h: number } | null): void;
+    /** Draw calls and triangles since the last call, over all passes. */
+    takeDrawStats(): { calls: number; triangles: number };
+    /** Every house and tree in full, also from afar (REND-45): to compare the two. */
+    fullShapes(on: boolean): void;
+    /** Wait until the graphics card has drawn everything it was given. */
+    finish(): void;
+    skip(part: ScenePart, off: boolean): void;
+  };
   dispose(): void;
 }
 
@@ -167,14 +190,21 @@ export function createRenderer(
   getBlocks: () => readonly BlockBuilding[] = () => [],
   /** Power poles and vehicles (Spec 23), if any. */
   getStreet: () => { poles: PoleStand | null; vehicles: VehicleYard | null } = () => ({ poles: null, vehicles: null }),
+  /** Will a render hook draw most frames? Then the page's own buffer has neither edge smoothing nor depth (REND-42). */
+  hooked = false,
 ): SimRenderer {
   // Logarithmic depth: debris lies millimetres above the ground hundreds of metres away, which a
   // linear 1 m–30 km depth buffer can't separate (pieces flickered in and out as the camera moved).
-  const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: !hooked, depth: !hooked, logarithmicDepthBuffer: true });
   // (counts every texture and render target from here on, three.js's own included)
   const gpuTally = installGpuTally(renderer.getContext() as WebGL2RenderingContext);
   let renderHook: RenderHook | null = null;
-  const plainRender: RenderPass = (s, c) => renderer.render(s, c);
+  let hookCovers = (): boolean => false;
+  const smooth = hooked ? createSmoothScreen(renderer) : null;
+  const plainRender: RenderPass = (s, c) => {
+    if (smooth && s === scene && renderer.getRenderTarget() === null) smooth.render(s, c);
+    else renderer.render(s, c);
+  };
   let pixelRatioCap: number = QUALITY_TIERS.high.pixelRatioCap;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY_TIERS.high.pixelRatioCap));
   // A lost WebGL context (Spec 21, MOB-13): the sim runs on, the view waits, then rebuilds.
@@ -184,10 +214,12 @@ export function createRenderer(
   restoring.hidden = true;
   host.appendChild(restoring);
   const restoredCbs: (() => void)[] = [];
+  const cardName = createCardName(renderer.getContext() as WebGL2RenderingContext);
   const guard = new ContextGuard(renderer.domElement, {
     onLost: () => {
       restoring.hidden = false;
       gpuTally.reset();
+      cardName.forget();
     },
     onRestored: () => (restoring.hidden = true),
     rebuild: () => {
@@ -195,6 +227,7 @@ export function createRenderer(
       dust.points.geometry.attributes.position!.needsUpdate = true;
       leaves.points.geometry.attributes.position!.needsUpdate = true;
       leaves.points.geometry.attributes.color!.needsUpdate = true;
+      env.ground.restored();
       for (const cb of restoredCbs) cb();
     },
   });
@@ -207,7 +240,7 @@ export function createRenderer(
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(50, host.clientWidth / host.clientHeight, 1, 30000);
-  const env = createEnvironment(scene);
+  const env = createEnvironment(scene, rowSender(renderer));
   const baseSky = (scene.background as THREE.Color).clone();
 
   // Wind arrows.
@@ -487,8 +520,18 @@ export function createRenderer(
   let followTurnFrom: { x: number; y: number; z: number } | null = null;
   let turnStart = 0;
   let placed = false;
+  // The frame test's (Spec 18): the parts left out, and whether the drawing buffer is held at a size of its own.
+  const skipped = new Set<ScenePart>();
+  let fullShapes = false;
+  let fixedBuffer = false;
+  const onePixel = new Uint8Array(4);
   let layers: Layers = { arrows: false, funnel: true, tracers: true, debris: true };
   const smoother = createDisplaySmoother();
+  // Bodies between the sim's states (REND-40).
+  const way = createClearWay();
+  const flying = createPieceView(way);
+  const [treeBodies, poleBodies, carBodies] = [createTreeView(way), createPoleView(way), createVehicleView(way)];
+  let lastState: SimSnapshot | null = null;
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const pos = new THREE.Vector3();
@@ -505,6 +548,17 @@ export function createRenderer(
       // Steady wind (the lab, Spec 13): no vortex to draw.
       const steady = !!curr.tornado.tunnel;
       const active = s.vMax > 0.5 && !steady;
+      // ...and so are the bodies in its wind (REND-40)
+      if (curr !== lastState) {
+        lastState = curr;
+        way.note(getBuildings(), getBlocks(), curr.time);
+        flying.state(getDebris(), curr.time);
+        treeBodies.state(getTrees(), curr.time);
+        poleBodies.state(getStreet().poles, curr.time);
+        carBodies.state(getStreet().vehicles, curr.time);
+      }
+      const inAir = flying.show(t);
+      for (const b of [treeBodies, poleBodies, carBodies]) b.show(t);
 
       // Arrows.
       arrows.visible = layers.arrows;
@@ -533,12 +587,16 @@ export function createRenderer(
       env.ground.setRoughness(!!layers.roughness, curr.terrain, curr.tornado, curr.time);
       env.ground.setPeakWind(!!layers.peakWind);
       env.ground.setTrack(curr.groundTrack);
-      houses.sync(getBuildings(), damageColors);
-      blocks.sync(getBlocks(), damageColors, layers.debris ? getDebris() : [], layers.debris ? getSettled() : undefined);
-      trees.sync(getTrees(), curr.time, damageColors);
-      const street = getStreet();
-      poles.sync(street.poles, curr.time, damageColors, renderer.getDrawingBufferSize(bufSize).y);
-      vehicles.sync(street.vehicles, camera.position, damageColors);
+      // Houses and trees in simpler shapes from where on it doesn't show (REND-45).
+      const eye = { ...camera.position, far: fullShapes ? Infinity : simpleFrom(camera.fov, renderer.getDrawingBufferSize(bufSize).y) };
+      if (!skipped.has("houses")) houses.sync(getBuildings(), damageColors, eye);
+      if (!skipped.has("buildings")) blocks.sync(getBlocks(), damageColors, layers.debris ? inAir : [], layers.debris ? getSettled() : undefined);
+      if (!skipped.has("trees")) trees.sync(getTrees(), t, damageColors, treeBodies, eye);
+      if (!skipped.has("street")) {
+        const street = getStreet();
+        poles.sync(street.poles, t, damageColors, renderer.getDrawingBufferSize(bufSize).y, poleBodies);
+        vehicles.sync(street.vehicles, camera.position, damageColors, carBodies);
+      }
       const det = getDetail();
       if (det) {
         detail.sync(det.view, damageColors);
@@ -557,28 +615,34 @@ export function createRenderer(
         spotRing.scale.set(r, 1, r);
         spotRing.position.set(det.spot.x, 1.5, det.spot.z);
       }
-      debris.mesh.visible = layers.debris;
-      settledLayer.mesh.visible = layers.debris;
-      aloftLayer.mesh.visible = layers.debris;
-      puffs.points.visible = layers.debris;
-      if (layers.debris) {
-        debris.sync(getDebris(), debrisScale);
+      const pieces = layers.debris && !skipped.has("debris");
+      debris.mesh.visible = pieces;
+      settledLayer.mesh.visible = pieces;
+      aloftLayer.mesh.visible = pieces;
+      puffs.points.visible = pieces;
+      if (pieces) {
+        debris.sync(inAir, debrisScale);
         const up = getAloft();
-        aloftLayer.sync(up.pieces, up.version, debrisScale);
-        puffs.sync(up.pieces, up.version, debrisScale, curr.time);
-        puffs.update(curr.time, camera, renderer.getDrawingBufferSize(bufSize).y, renderer.getPixelRatio());
+        aloftLayer.sync(up.pieces, up.version, debrisScale, t);
+        puffs.sync(up.pieces, up.version, debrisScale, t);
+        puffs.update(t, camera, renderer.getDrawingBufferSize(bufSize).y, renderer.getPixelRatio());
         const st = getSettled();
         settledLayer.sync(st.pieces, debrisScale, st.dropped, st.version);
       }
 
-      funnel.mesh.visible = layers.funnel && !steady;
-      if (layers.funnel && !steady) funnel.update(s, curr.cloudBase, t, curr.terrain);
+      // (What the storm layer draws in its own way isn't brought up to date, REND-41.)
+      const covered = !!renderHook && hookCovers();
+      if (covered) smooth?.release();
+      funnel.mesh.visible = layers.funnel && !steady && !covered;
+      if (funnel.mesh.visible) funnel.update(s, curr.cloudBase, t, curr.terrain);
 
       // Tracers advance with sim time; a restart (time going backwards) clears them.
-      if (!steady) dust.update(t, s, curr.terrain, curr.cloudBase);
-      dust.points.visible = layers.tracers && !steady;
-      leaves.update(curr.time, trees.takeLeafLoss(), s, curr.terrain, curr.cloudBase);
-      leaves.points.visible = layers.debris;
+      const specks = !skipped.has("dust");
+      dust.points.visible = layers.tracers && !steady && specks && !covered;
+      if (dust.points.visible) dust.update(t, s, curr.terrain, curr.cloudBase);
+      else dust.rest();
+      if (specks) leaves.update(t, trees.takeLeafLoss(), s, curr.terrain, curr.cloudBase);
+      leaves.points.visible = layers.debris && specks;
 
       // Camera.
       if (!placed) {
@@ -654,12 +718,14 @@ export function createRenderer(
       if (controls.target.y < 0) controls.target.y = 0;
       if (camera.position.y < CAMERA.minHeight) camera.position.y = CAMERA.minHeight;
       if (renderHook) renderHook({ renderer, scene, camera, snapshot: { ...curr, tornado: s, time: t }, render: plainRender });
-      else renderer.render(scene, camera);
+      else plainRender(scene, camera);
     },
-    setRenderHook(hook) {
+    setRenderHook(hook, covers = () => false) {
       renderHook = hook;
+      hookCovers = covers;
     },
     resize(width, height) {
+      if (fixedBuffer) return;
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height);
@@ -720,7 +786,7 @@ export function createRenderer(
       controls.enablePan = !locked;
     },
     setQuality(q) {
-      if (q.pixelRatioCap !== pixelRatioCap) {
+      if (q.pixelRatioCap !== pixelRatioCap && !fixedBuffer) {
         pixelRatioCap = q.pixelRatioCap;
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelRatioCap));
         renderer.setSize(host.clientWidth, host.clientHeight);
@@ -733,12 +799,7 @@ export function createRenderer(
     gpuBytes() {
       return gpuTally.bytes();
     },
-    gpuName() {
-      const gl = renderer.getContext();
-      const ext = gl.getExtension("WEBGL_debug_renderer_info");
-      const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-      return typeof name === "string" && name ? name : null;
-    },
+    gpuName: () => cardName.get(),
     bufferSize() {
       const v = renderer.getDrawingBufferSize(new THREE.Vector2());
       return { w: v.x, h: v.y };
@@ -752,6 +813,39 @@ export function createRenderer(
       controls.target.set(target.x, target.y, target.z);
       camera.position.set(position.x, position.y, position.z);
       controls.update();
+    },
+    testing: {
+      setBuffer(size) {
+        fixedBuffer = !!size;
+        const { w, h } = size ?? { w: host.clientWidth, h: host.clientHeight };
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(size ? 1 : Math.min(window.devicePixelRatio, pixelRatioCap));
+        // (Its place on the page stays the window's.)
+        renderer.setSize(w, h, !size);
+      },
+      takeDrawStats() {
+        const { info } = renderer;
+        info.autoReset = false;
+        const { calls, triangles } = info.render;
+        info.reset();
+        return { calls, triangles };
+      },
+      fullShapes(on) {
+        fullShapes = on;
+      },
+      finish() {
+        const gl = renderer.getContext();
+        renderer.setRenderTarget(null);
+        // (Reading a pixel back waits for all queued work; Chrome's gl.finish returns at once.)
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, onePixel);
+      },
+      skip(part, off) {
+        if (off) skipped.add(part);
+        else skipped.delete(part);
+        const groups: Partial<Record<ScenePart, THREE.Object3D[]>> = { houses: [houses.group], buildings: [blocks.group], trees: [trees.group], street: [poles.group, vehicles.group] };
+        for (const g of groups[part] ?? []) g.visible = !off;
+      },
     },
     setArrowCenter(c) {
       arrowCenter = c ? { x: c.x, z: c.z } : null;

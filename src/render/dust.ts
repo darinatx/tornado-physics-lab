@@ -28,6 +28,8 @@ export interface DustLayer {
   /** Advance to sim time t (s); time going backwards (a restart) clears the dust. */
   update(t: number, s: TornadoState, terrain: Terrain, cloudBase: number): void;
   clear(): void;
+  /** Not drawn in this frame, so not carried on (REND-41): when it is again it is what the wind of the time before would have left. */
+  rest(): void;
   /** A quality tier's cap on tracers in use (Spec 21 MOB-12): fewer drawn, each standing for more. */
   setCap(cap: number): void;
 }
@@ -67,6 +69,7 @@ export function createDustLayer(count: number, size: number, seed = 99, area: Tr
   points.name = DUST_LAYER;
   points.frustumCulled = false;
   let lastTime = 0;
+  let rested = false;
   const mat = points.material as THREE.PointsMaterial;
   const base = { opacity: mat.opacity, size: mat.size };
   return {
@@ -77,6 +80,8 @@ export function createDustLayer(count: number, size: number, seed = 99, area: Tr
     update(t, s, terrain, cloudBase) {
       const dt = t - lastTime;
       if (dt < 0) tracers.clear();
+      if (rested) tracers.fill(t, s, terrain, cloudBase);
+      rested = false;
       tracers.update(Math.min(Math.max(dt, 0), 0.5), s, terrain, cloudBase);
       lastTime = t;
       // Only the tracers in use are uploaded and drawn.
@@ -89,6 +94,9 @@ export function createDustLayer(count: number, size: number, seed = 99, area: Tr
       attr.clearUpdateRanges();
       attr.addUpdateRange(0, tracers.inUse * 3);
       attr.needsUpdate = true;
+    },
+    rest() {
+      rested = true;
     },
     clear() {
       tracers.clear();

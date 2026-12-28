@@ -70,6 +70,15 @@ export function updateApc(b: Building, deficitOut: number, dt: number): number {
   return deficitOut - b.deficitIn;
 }
 
+/** The inside deficit after `steps` more steps of `dt` s in which the outside one went evenly from `from` to `to`, over steps + 1 of them (Pa; Spec 03
+ *  v2.18): what as many calls of the lag above would give. */
+export function deficitAfter(inside: number, from: number, to: number, steps: number, dt: number, tau: number): number {
+  const a = Math.exp(-dt / tau);
+  const d = (to - from) / (steps + 1);
+  const an = Math.pow(a, steps);
+  return from + d * steps + (inside - from) * an - (d * a * (1 - an)) / (1 - a);
+}
+
 export interface HouseLoads {
   q: number;
   cpi: number;

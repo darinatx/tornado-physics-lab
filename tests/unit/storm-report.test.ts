@@ -73,7 +73,7 @@ function stepPrint(sim: Sim): string {
 
 function fullPrint(sim: Sim): string {
   return JSON.stringify([
-    sim.world.buildings.map((b) => [b.dod, b.peakMph, b.closestEdge, b.deficitIn]),
+    sim.world.buildings.map((b) => [b.dod, b.peakMph, sim.world.closestEdge(b), b.deficitIn]),
     sim.debris.pieces.map((p) => [p.id, p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.y, p.vel.z, p.resting]),
     sim.debris.massSpawned,
   ]);

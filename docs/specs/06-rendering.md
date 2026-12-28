@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.42) — Phases 1–4, 9, 10, 12, 13
+Status: Approved (v1.50) — Phases 1–4, 9, 10, 12, 13, 14
 
 ## Purpose
 
@@ -218,6 +218,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 | maxArrowWidth | m | 7 | |
 | arrowRange | m | 1000 | arrows drawn within this half-width of the tornado |
 | camera maxDistance | m | 120000 | v1.20: far enough to watch the whole parent storm grow (was 15000, the town) |
+| FAR_SHAPES size / pixels | m / px | 1.2 / 0.5 | v1.48: houses and trees in simpler shapes from where this size covers less than that (REND-45) |
+| FAR_SHAPES margin / again | – | 0.05 / 0.01 | v1.48: shares of that limit: in full again only this much nearer; looked at again when the camera has moved this much |
+| FAR_SHAPES houses / trees | per draw | 150 / 2000 | v1.48: changed over at most, after a jump to another view |
 
 ## Acceptance criteria
 
@@ -396,6 +399,46 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 - **REND-37** *(v1.42)*: Poles and wires (Spec 23) are drawn from their state alone, two meshes: a standing pole at its
   lean, a broken arm hanging, a broken pole over its fall and then flat with its arm. Every wire hangs
   between poles that hold it, or from one down to the ground, or lies there.
+- **REND-38** *(v1.43)*: Only what changed goes to the graphics card. When a house, typed building, tree, pole, vehicle or
+  detailed house's part changes, the layer sends that thing's own slots (and what lies between two changed ones close together,
+  at most 64 slots), not its whole buffers; when nothing changed it sends nothing; flying debris sends the pieces drawn elsewhere than before, leaves the slots in use.
+  What is on the card is at every draw what drawing everything afresh would put there, also: when several changes come before
+  one draw, after a reset or with another town, with damage colors switched, for a house taken over or handed back by the detail zone,
+  when a layer outgrows its buffers, and after a lost graphics context (then everything is sent once).
+- **REND-39** *(v1.44)*: The graphics card's name (Diagnostics, Spec 21 MOB-18; the frame test) is asked for once per graphics context,
+  not at each reading: once more after a lost context comes back, and not while it is lost.
+- **REND-40** *(v1.45)*: Bodies move at every draw. Flying debris (rolled homes and fallen spires among it), and the vehicles, trees and
+  poles that move as bodies, are drawn at REND-26's drawn moment, between the sim's two states around it: on the straight way from one place to the
+  next, turning the shorter way. With states 11–165 ms apart each draw moves a piece in flight by 0.6–1.4 of its speed.
+  - *Never where the sim couldn't have it.* Where that straight way would take the body, at its size, through a standing wall, roof or
+    floor or into a slab (corners cut, ridges crossed), or is longer than anything flies (150 m/s), it is drawn at the nearer of the two
+    states instead. No corner is drawn deeper in the ground than the sim has it at either. Over a tornado's pass no piece crosses a wall, roof or slab because of how it is drawn.
+  - *Beside a building that slid* since the drawn moment it is drawn at its newest state, as the building is.
+  - *A new piece* is drawn at once where it appeared; it goes on at half speed until the drawn moment has caught up with it (0.2 s or so),
+    and never back. One that settled, broke, or was taken over by the detail zone is gone at once.
+  - *After a reset, in another town, or after a jump of more than 1 s* the new state is drawn at once. One that has stopped is drawn
+    where the sim has it, and is neither placed nor sent again until it moves on.
+  - Heavy pieces aloft (REND-21) go on from where they were drawn to their new places over the pool's step, as the puffs of REND-32 do; the puffs,
+    leaves, and trees and poles that fall by their own clock follow the drawn moment too.
+- **REND-41** *(v1.46)*: What isn't seen isn't worked on. While the storm view draws the funnel and the dust in its own way (Spec 11), the plain
+  view's funnel isn't rebuilt and its dust tracers aren't carried. Switched to the plain view, the dust is at once what carrying it all along
+  would have left: as many tracers, within 15% as high and as far out, none older than the tornado; the funnel is a function of the moment and needs nothing.
+- **REND-42** *(v1.46)*: Edges are smoothed once. The storm view smooths them where the sim's scene is drawn, four samples a pixel; the page's own buffer, which only
+  gets the finished picture, has one sample and no depth. The plain view in the same page (the storm switched off) is drawn into a target of its own with four
+  samples a pixel, in the screen's colors, and copied: the same picture as before. The lab, which has no storm, smooths on the screen as before.
+- **REND-43** *(v1.47)*: The ground damage track (Spec 19) is sent a part at a time. Four times a second the tiles that changed are looked up; they go to the graphics card
+  over the next draws, at most 64 tiles (256 kB) in one, never the whole texture. Every changed tile is drawn as it is within half a second. A larger texture for more tiles is filled the
+  same way while the old one stays drawn. It holds for another town, a lost graphics context and the peak-wind layer switched on.
+- **REND-44** *(v1.48)*: A house's wall panels, roof sections and sills that lie flat side by side in one color are drawn as one box: the same solid in the same colors.
+  Only what a house shows takes a place in its buffers (at most 15% more in an intact town), and a house that breaks into more parts finds room for them.
+- **REND-45** *(v1.48)*: Houses and trees are drawn in simpler shapes from where a house window (1.2 m) covers less than half a pixel: 2.8 km in a picture 1080 pixels tall, farther
+  in a taller one. A far house is drawn without its panes, doors, rafters, sills and bolts; if all its walls and roof stand, also without its inside, and with its walls as one block.
+  **Every wall and piece of roof that is gone is gone from afar too**, in the same colors as near. A far tree has its crown in one piece, thinned by its damage as near, and all its limbs
+  once it is damaged. They change over only when the camera is clearly past the limit (5% of it on the way back), the nearest first and at most 150 houses and 2,000 trees a draw.
+  It holds for a jump to another view, a house hit or a tree blown over while far, damage colors, the detail zone, another town and a lost graphics context.
+- **REND-46** *(v1.49)*: Where a body is drawn depends on its own states alone, not on the list it comes in. Pieces that join, leave, come back or change
+  places in the sim's list are each drawn, at every draw, exactly where they would be with no others there, and their instances are to the last digit
+  what composing them one by one gives. A rolled home or fallen spire is found, or gone, in the very state in which it settles, is hidden or drops out of the debris field.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -441,6 +484,10 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   tracers in an EF4's debris cloud, where neighbouring puffs meet). Dots are squares facing the
   camera (tufts round when large), each lit on one seeded face, without shadows. Paper and
   insulation at rest are still one sheet or tuft per tracer.
+- *(v1.48)* Far houses and trees (REND-45): what is left out covers less than half a pixel, or can't be seen from outside. The crown in one piece covers what the clumps do
+  to 4%, but its faces lie differently to the light, so single pixels of a crown are lighter or darker by a few percent.
+- *(v1.45)* What moves is drawn one state of the sim late, 0.2 s at most (REND-40, as the tornado since REND-26), and on the straight way between two states. Where that way would lead
+  through a wall or slab it changes places at once instead.
 - No buildings in Phase 1.
 - Visual checks (does it look right, frame rate) are demo checklist items, not unit tests.
 - Quality tiers (pixel ratio, cloud resolution and steps, bake rates, particle caps, shadows)
@@ -601,9 +648,76 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    last draw and their upload (~0.1 ms for 50); on a hide, a pass over the hidden flags (1.5–3 ms
    at 40,800) and the hidden span's upload (0.6 ms in all for one hide); a full rewrite only when
    the field overflows its 150,000 or the enlargement changes.
+19. **Only the changed houses sent (v1.43):** found by Phase 14's measuring. One house's change marked the houses' eleven meshes as
+   changed, whole: 282,000 parts, 21 MB, with nearly every new state of the sim (22 a second). With the rest that was 670–810 MB a
+   second, and sending it held the main thread 190–420 ms of every second: most of the late frames. three.js (r170) can send parts of a buffer
+   (update ranges); the debris field (decision 18) and the typed buildings already did. Every layer now marks the slots it wrote. Close ones
+   are sent in one piece, because a call costs more than a few kB. A buffer's marks are cleared whenever it is sent, also when it
+   is made anew, so nothing is sent twice after a build or a lost context, and marks that haven't been sent yet are never dropped. Tried in thought only: a
+   mesh per block of houses, which would also let the ones behind the camera be left out, costs eleven draw calls a block.
+   Cost: per changed house about 220 slots, 17 kB; per state of the sim in the EF4 pass a few hundred kB instead of 21 MB and more.
+
+20. **The card's name asked for once (v1.44):** the diagnostics asked for it at each of their two readings a second, open or not, and the
+   browser answers only when the card has caught up with everything it was given: 10–40 ms of a standstill each time (Phase 14's profile).
+   The name can only change with the context. Cost: none.
+21. **Bodies between the states (v1.45):** the page gets a new state 22–37 times a second (9 at 4×) and draws up to 120 times, so debris stood
+   still for several draws and then jumped, while the tornado beside it moved smoothly (REND-26). Between two states 45 ms apart a piece at 60 m/s
+   goes 2.7 m on a way that gravity and drag bend by about a centimeter, so the straight one is right within what can be seen. It isn't right where
+   the sim turned the piece at something it hit, and there a straight way can cut a corner of the house: hence the check, made by the sim's own
+   hit tests against the buildings as they are drawn. (They are drawn at the newest state. Walls only go away, so an older place of a piece
+   is never inside one, except where a building slid.) One that fails the check stays at a state the sim had, as all did before: about one draw in ten of
+   the pieces at a house, none of those clear of one. Considered and not taken: going on ahead from the last speed instead of staying behind
+   (it shows pieces inside walls the sim is about to stop them at), and asking the sim for more states (each costs the worker and the page the
+   time this is to save). Parts in the detail zone stay with the states: they touch each other everywhere, and their houses' walls are such
+   parts themselves.
+   Cost, for 3,000 pieces, half of them flying: 0.65 ms per new state (the check; pieces far from every building skip it) and at every draw 0.07 ms for the places and
+   0.14 ms for writing the slots of those that moved. One that lies still costs nothing at a draw; a first version that placed and wrote every
+   piece at every draw took twice that, and in the frame test about 1 ms of the main thread's time a frame. For vehicles, trees and poles only what is on its way.
+
+22. **Hidden dust and funnel left alone (v1.46):** the storm view has hidden the tracers since Spec 11, and they were still carried through the wind at every draw:
+   2.4 ms of the main thread's time a frame for an EF4 (23,800 tracers), and their places sent to the card. Letting the dust build up again when the storm is switched off would show a
+   bare tornado for the first 20 s; instead each tracer is given a moment of its life and carried from where it was lifted, once: 0.2 s for an EF4, at a click that
+   changes the whole picture anyway.
+23. **Edges smoothed once (v1.46):** the page's buffer had four samples a pixel for a flat picture that fills it, so the graphics card kept and merged 8 million equal ones
+   a frame. A browser can't change that while the page is open, so the plain view brings its own target. It is marked as a screen for three.js (r170: `isXRRenderTarget`), which then
+   applies the brightness and color curve as on the page, before the samples are merged. The target's picture is told its
+   format (RGBA8): three.js would give the picture an sRGB format and its samples a plain one, which the card refuses to merge, and the screen stays black. Cost: none in the storm view; in the plain view one copy a frame (under 0.1 ms).
+
+24. **The ground track in rows (v1.47):** the texture has a row a tile and went to the graphics card whole, 4–8 MB up to four times a second, because three.js r170 has no partial
+   update of a texture. The browser makes the page wait until the card has caught up when that much is sent at once: 20–40 ms, in the frame test the cause of nearly every frame over 25 ms, in all
+   three views (worst frame 58 ms before, 26 after). The rows are sent with a call of our own. Tried first and dropped: three.js's `copyTextureToTexture`, which can send a part but asks
+   the graphics card for five settings each time; every answer waits for the card too, and the Chaser view fell from 94% of frames on time to 38. So nothing in a draw may ask the card
+   anything. Cost: 0.01 ms a tile, at most 0.6 ms a draw; before, the same work four times a second in one draw each.
+
+25. **Fewer shapes for the same houses (v1.48):** the town's 3,510 houses were 3.4 million triangles a frame: a slot for every part a house can ever show, 80 a house, of which half
+   were empty, and four walls drawn as 14 panels. Joined, and with only the slots in use, they are 1.0 million, in two draw calls instead of eleven. In the Chaser view 1.1 ms less
+   for the graphics card, and nothing to see: surfaces that lie centimetres apart (a pane on its wall) are told apart from km away by rounding only, and there the rounding falls differently.
+   Cost: joining takes 3 µs a house, when it changes; 8 MB less in buffers.
+26. **Simpler shapes from afar (v1.48; the user judged old and new side by side and kept it, 2026-12-24):** in the Chaser view the town is 4–10 km away and a pixel covers 3–9 m, so its houses' windows and its trees' clumps
+   can't be seen. Houses 0.23 instead of 1.0 million triangles, trees 0.39 instead of 0.86 million. The limit goes by the pixels, so a larger screen keeps the full shapes farther out. Damage isn't simplified:
+   a far house with a wall or a piece of roof gone is drawn from the parts that stand. Considered and not taken: flat pictures of houses and trees (they turn with the camera, and a damaged house would
+   need its own); leaving far trees' trunks or bare limbs out (stripped trees would vanish). Gain in the Chaser view: 2.3 ms more
+   for the graphics card (25.6 ms a frame before both changes, 22.3 after), 75 instead of 63 frames a second, frames over 20 ms from 4–5% to 0.7%. Cost: nothing while the camera rests; after a jump to another
+   view 5 ms in the first draw and 2 ms in each of the next 23; 3 MB in buffers.
+27. **What moving bodies cost a draw (v1.49):** since REND-40 every draw works out where some 3,500 flying pieces are, and at 4× that was the largest part of the main thread. None of it was the interpolation itself:
+   each piece was looked up by hash several times a draw, its poses in the last states lay far apart in memory, its kind was looked up to find its layer, every change of the settled pieces' version went through all
+   39,000 of them for the few homes and spires, and each instance made temporary objects. Now a draw goes through the bodies in the sim's order by their row, a state's poses lie together, the layer is worked out once,
+   only newly settled pieces are looked at, and instances are written straight into the buffer. The picture is the same to the last digit (a pass's 288 draws compared). Found on the way and fixed: with the debris field
+   full, a home that settled while others dropped out could be missed until the next change. Considered and dropped: a circle round the sliding buildings before their boxes are tested (no gain that could be measured).
 
 ## Changelog
 
+- v1.50 (2026-12-27, Phase 14): how late and how straight moving bodies are drawn is listed under Simplifications. Text only: no rule, limit or code changed. Approved.
+- v1.49 (2026-12-27, Phase 14 slice F): what moving bodies cost a draw (REND-46, decision 27). Same picture. **Cost:** a draw of 3,500 flying pieces and what goes with them, 2.7 ms before and 1.9 now, replayed without a picture; with the leaves (Spec 15 v1.23) the main thread's
+  work in a frame at 4× goes from 7.6 to 6.6 ms in the app. Approved.
+- v1.48 (2026-12-24, Phase 14 slice B2): houses in fewer boxes (REND-44, decision 25); simpler shapes for houses and trees from afar (REND-45, decision 26). Approved.
+- v1.47 (2026-12-24, Phase 14 slice B1): the ground track is sent a part at a time (REND-43, decision 24). Approved.
+- v1.46 (2026-12-24, Phase 14 slice B1): the plain view's dust and funnel rest while the storm view hides them (REND-41, decision 22); edges are smoothed once (REND-42,
+  decision 23). Approved.
+- v1.45 (2026-12-24, Phase 14 slice B1): flying debris and moving vehicles, trees and poles are drawn between the sim's states, never through a wall or slab
+  (REND-40, decision 21). Approved.
+- v1.44 (2026-12-24, Phase 14 slice B1): the graphics card's name is asked for once per context (REND-39, decision 20). Approved.
+- v1.43 (2026-12-24, Phase 14 slice B1): only what changed is sent to the graphics card (REND-38, decision 19). The picture is the same. Approved.
 - v1.42 (2026-12-22, Phase 13 slice D): power poles, wires and vehicles (REND-36, REND-37). Approved.
 - v1.41 (2026-12-22, Phase 13 slice C): framed buildings (REND-34): columns, one slab a story, roof beams, curtain walls, inside
   walls; parapets on the top story only. No new draw call. The park's walks in the ground material (REND-35): no texel read, one

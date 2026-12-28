@@ -4,6 +4,7 @@ import { RENDER, SCENE_LIGHTS } from "../config/render";
 import { createRng } from "../sim/rng";
 import { createGround } from "./ground";
 import type { Ground } from "./ground";
+import type { SendRows } from "./uploads";
 
 function cloudTexture(seed: number): THREE.CanvasTexture {
   const rng = createRng(seed);
@@ -55,7 +56,7 @@ export interface Environment {
   readonly ground: Ground;
 }
 
-export function createEnvironment(scene: THREE.Scene): Environment {
+export function createEnvironment(scene: THREE.Scene, sendRows?: SendRows): Environment {
   const sky = new THREE.Color(0x8793a0);
   scene.background = sky;
   scene.fog = new THREE.Fog(sky, 2500, 12000);
@@ -67,7 +68,7 @@ export function createEnvironment(scene: THREE.Scene): Environment {
   scene.add(sun);
 
   // Ground by cover, with the roughness layer (Spec 17).
-  const ground = createGround(scene);
+  const ground = createGround(scene, sendRows);
 
   // Cloud deck: a plane facing down, so it's visible from below only.
   const cloudTex = cloudTexture(11);

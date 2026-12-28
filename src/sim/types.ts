@@ -142,6 +142,8 @@ export interface SimConfig {
   detailHouses?: number;
   /** Wind tunnel (Spec 12): these houses instead of the generated town. */
   houses?: readonly HouseSpec[];
+  /** A town of the caller's own, made at each reset, instead of the generated one (SIM-19: a larger town). */
+  world?: () => import("./world").World;
   /** Typed buildings (Spec 22) beside explicit `houses` (the lab, Spec 13 v1.3). */
   blocks?: readonly import("../core/blocks/types").BlockSpec[];
   /** Ground cover for the roughness field (Spec 17). Default: the town's (lawn over the
@@ -184,10 +186,19 @@ export interface StepTiming {
   debris: number;
   heavy: number;
   detail: number;
+  /** Within `heavy` and `detail`, the engines' own time (all detail engines together): the rest of the two is what
+   *  the sim's thread does to hand over the work (Spec 18 v1.13). */
+  heavyEngine: number;
+  detailEngine: number;
+  /** The slowest detail engine of each step, summed over the steps. */
+  slowest: number;
+  /** Time spent during a step on what isn't the step's (the app's recorder): whoever spends it adds it here, and it is
+   *  left out of every figure above. */
+  aside: number;
 }
 
 export function newStepTiming(): StepTiming {
-  return { steps: 0, total: 0, damage: 0, debris: 0, heavy: 0, detail: 0 };
+  return { steps: 0, total: 0, damage: 0, debris: 0, heavy: 0, detail: 0, heavyEngine: 0, detailEngine: 0, slowest: 0, aside: 0 };
 }
 
 /** Observers: they see what happens and must not change it. */

@@ -1,7 +1,7 @@
 # Spec 05 — City Generation
 
 Status: Approved (v1.9) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
-mixed town (Phase 13). Generated cities arrive in Phase 15.
+mixed town (Phase 13). Generated cities arrive in Phase 16.
 
 ## Purpose
 
@@ -238,7 +238,7 @@ when it is built. Nothing is added per physics step. Drawing: Spec 06 REND-35.
 - Every street is the same local street: no wider arterials, and no road leaves the town. Curbs have no
   height in the physics (15 cm in reality), so nothing trips on them.
 - Both towns are planned by hand on one street grid; road networks, names, zoning rules and
-  settlement types come with city generation (Phase 15), which replaces the mixed town.
+  settlement types come with city generation (Phase 16), which replaces the mixed town.
 - Power poles and vehicles: Spec 23.
 - Ground cover (Spec 17) of the houses-only town: lawn over the neighborhood's square, lots and streets
   alike, farmland around it. In both towns the terrain roughness is worked out from the buildings and this
@@ -256,7 +256,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 4. **Streets now, in the mixed town only** (the user asked for streets, 2026-12-21; keeping them out of
    the houses-only town is Claude's choice): that town is the reference for calibration and benchmark.
-   Road networks and street names stay in Phase 15.
+   Road networks and street names stay in Phase 16.
 5. **26 ft between curbs, not the whole 15 m strip:** the strip is a right-of-way, and the two Plains
    standards found agree on 26 ft for local streets.
 6. **Apartments in seven complexes, not one district** (the user, 2026-12-22: complexes "are generally
@@ -270,7 +270,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
    parks are often zoned next to industry, and the default storm's track crosses it, where the east side is
    about 1 km from it. Proposed to the user with slice B's demo; moving it is one line.
 8. **Two-story homes at the regional share, 22%** *(v1.6)*, the same for every block. Real towns cluster them
-   by age of neighborhood; the generated cities (Phase 15) can.
+   by age of neighborhood; the generated cities (Phase 16) can.
 9. **Ten apartment blocks fit** *(v1.6)*: the share of homes in apartments matches the region's 17% for
    buildings of five or more units, though it is about twice what a city like Enid has. The town stands for one
    with more offices than Enid, so the plan stays as the user asked for it.

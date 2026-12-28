@@ -4,7 +4,7 @@
  * closure created in a hot loop in a `__name` call, which cost ~25% of a step and isn't in the
  * app), and each run is its own Node process (no JIT or heap carried from one run to the next).
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +17,7 @@ const repo = join(import.meta.dirname, "..");
 export function baseCheckout(ref?: string): { dir: string; sha: string; dirty: boolean } {
   const git = (...a: string[]) => execFileSync("git", a, { cwd: repo, encoding: "utf8" }).trim();
   const dirty = git("status", "--porcelain", "--", "src") !== "";
-  const sha = git("rev-parse", "--short", ref ?? (dirty ? "HEAD" : "HEAD~1"));
+  const sha = git("rev-parse", "--short", `${ref ?? (dirty ? "HEAD" : "HEAD~1")}^{commit}`);
   const dir = join(tmpdir(), `tornado-bench-ab-${sha}`);
   // (--force: git may still list one whose folder was cleaned up.)
   if (!existsSync(dir)) git("worktree", "add", "--force", "--detach", dir, sha);
@@ -42,6 +42,12 @@ export function nodeRun(file: string, args: readonly string[]): string {
   return r.stdout.trim().split("\n").pop()!;
 }
 
+/** The same without waiting, so that two versions can run side by side (what is timed runs alone: `nodeRun`). */
+export const nodeRunBeside = (file: string, args: readonly string[]): Promise<string> =>
+  new Promise((done, fail) =>
+    execFile(process.execPath, [file, ...args], { encoding: "utf8", maxBuffer: 1 << 26 }, (e, out, err) => (e ? fail(new Error(`${args.join(" ")} failed:\n${err}`)) : done(out.trim().split("\n").pop()!))),
+  );
+
 /** Bundle the bench entry for the checkout at `root`; returns the bundle's path. */
 export function bundleFor(root: string): string {
   const src = (p: string) => JSON.stringify(join(root, "src", p));
@@ -49,6 +55,10 @@ export function bundleFor(root: string): string {
     root,
     `import { initRapier } from ${src("sim/structureWorld.ts")};
 import { BENCH_SCENES, runScene } from ${src("bench/bench.ts")};
+if (process.argv[2] === "scenes") {
+  console.log("\\n" + JSON.stringify(BENCH_SCENES.map((s) => s.id)));
+  process.exit(0);
+}
 await initRapier();
 const scene = BENCH_SCENES.find((s) => s.id === process.argv[2]);
 if (!scene) throw new Error("no scene " + process.argv[2]);
@@ -57,6 +67,9 @@ process.exit(0);
 `,
   );
 }
+
+/** The scenes a bundle knows. */
+export const scenesIn = (file: string): string[] => JSON.parse(nodeRun(file, ["scenes"]));
 
 /** One run of one scene from a bundle, in its own process. */
 export const runIn = (file: string, scene: string): SceneResult => JSON.parse(nodeRun(file, [scene]));

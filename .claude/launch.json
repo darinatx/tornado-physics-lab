@@ -38,6 +38,89 @@
         "--strictPort"
       ],
       "port": 5190
+    },
+    {
+      "name": "frame-test",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "queue",
+        "--",
+        "--timed",
+        "--label",
+        "frame test",
+        "--",
+        "npm",
+        "run",
+        "bench:frames",
+        "--",
+        "--json",
+        "bench/frames.json"
+      ],
+      "port": 5195
+    },
+    {
+      "name": "frame-test-passes",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "queue",
+        "--",
+        "--timed",
+        "--label",
+        "frame test, passes",
+        "--",
+        "npm",
+        "run",
+        "bench:frames",
+        "--",
+        "--passes",
+        "--json",
+        "bench/frames-passes.json"
+      ],
+      "port": 5195
+    },
+    {
+      "name": "frame-test-profile",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "queue",
+        "--",
+        "--timed",
+        "--label",
+        "frame test, profile",
+        "--",
+        "npm",
+        "run",
+        "bench:frames",
+        "--",
+        "--profile",
+        "--json",
+        "bench/frames-profile.json"
+      ],
+      "port": 5195
+    },
+    {
+      "name": "frame-test-ab",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "queue",
+        "--",
+        "--timed",
+        "--label",
+        "frame test, slice B1 against slice A",
+        "--",
+        "npm",
+        "run",
+        "bench:frames",
+        "--",
+        "a62b3cb",
+        "--json",
+        "bench/frames-ab.json"
+      ],
+      "port": 5195
     }
   ]
 }

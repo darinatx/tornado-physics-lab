@@ -1,6 +1,6 @@
 # Spec 17 — Terrain Roughness and Ground Cover
 
-Status: Approved (v1.8) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
+Status: Approved (v1.10) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
 and recorded below (CLAUDE.md rule 1).
 
 ## Purpose
@@ -301,6 +301,9 @@ All values go in `src/config/terrain.ts`.
   measured ~1.4× (v1.3): the direction, the two sector reads sharing one grid position, and the
   shared factors); a roughness-layer
   refresh takes ≤ 15 ms (measured 6–10 ms).
+- **TERR-32** *(v1.9)*: An update in parts gives the field that a whole rebuild gives, bit for bit at every node and in every direction: after a
+  house is flattened, trees fall and a tornado scours the ground, and downwind of them. An update from the log of changes gives the same field
+  as one that walks the town. (Not after a mobile home slides: Simplifications, *v1.10*.)
 - **TERR-25**: The EF readout is on the EF scale's basis: its peak speed equals the open-terrain
   value (the same tornado state with the open class) whether the core is over farmland, the
   town or scoured ground, while the wind at a point (and so damage) still follows the local
@@ -317,6 +320,8 @@ All values go in `src/config/terrain.ts`.
   arriving at a point actually came round a spiral, so the fetch there is approximate.
 - One fetch length for every height in the friction layer (real adjustment is faster near the
   ground and slower higher up).
+- *(v1.10)* Accepted (2026-12-27, the user; BL-129): a mobile home that slides 1.2 m off its piers still counts where it stood. Where that crosses the edge of a 20 m square, z₀ is
+  off by up to 2.9% at a point and the wind 10 m up by up to 0.44%. In five storms 3 of 160,109 failures came one step (1/30 s) earlier or later.
 - No displacement height: the profile starts at the ground, not at d (decision 9). For one-story houses d is
   about 1 m, in downtown's low-rise blocks 5–7 m.
 - Frontal density is averaged over wind directions rather than taken for each one.
@@ -325,7 +330,7 @@ All values go in `src/config/terrain.ts`.
 - No trees until Phase 11; they will add to z₀ through the same model (trees are the main reason
   real suburbs reach 0.3–0.5 m).
 - No water, woods or terrain height (hills, valleys); road networks and zoning come with city
-  generation (Phase 15). Rounded street corners are left out of the area share (about 1% of it).
+  generation (Phase 16). Rounded street corners are left out of the area share (about 1% of it).
 
 ## Validation note
 
@@ -372,6 +377,11 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    (Those numbers are from downtown's first layout. In the one that was built, with its buildings on all sides of the blocks
    and greens between them, single blocks have λp 0.12–0.32 and λf 0.11–0.49, the median z₀ is 1.2 m with 6–7 m beside the
    towers, and d would be 5–7 m in the low-rise blocks: the same picture.)
+10. **An update works out only what a change can reach** (v1.9). The tables of sums are kept, and redone from the first changed row on; local z₀ is redone
+    from the first changed row and column (beyond a change's window the true sums are the same, but their rounding isn't); a direction's fetch only where
+    something a node reads changed, which one flattened house does for a few km downwind. A ground tile is read again only when a cell's state
+    changed, not for wind alone. In a pass 10–25% of the nodes' own z₀ and 35–47% of the fetch values change at an update.
+    **Not built:** sending only the changed part to the other threads. The whole field (5.4 MB) takes 0.9 ms to copy, once in 2 s, and half of it changes.
 
 ## Changes to other specs (made with v1.0)
 
@@ -390,6 +400,10 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.10 (2026-12-27, BL-129): what a mobile home that slides leaves in the roughness is written down as accepted. Text only: no rule, limit or figure changed. Approved.
+- v1.9 (2026-12-24, Phase 14 slice C, BL-018): an update works out only what a change can reach (decision 10, TERR-32), from the log of changes
+  (Spec 08 v1.25). It takes about 10 ms once the code is warm, 60 before: reading the ground's scars was most of it, not the rebuild. The same
+  field to the last bit. Approved.
 - v1.8 (2026-12-22, Phase 13 slice C): no displacement height downtown, decided on measurements (decision 9). Typed
   buildings longer than a cell are shared out over the cells they cover (Spec 22 v1.11). Approved.
 - v1.7 (2026-12-22, Phase 13 slice B): a block's own paved lot, court or lane (Spec 05 v1.6) counts by its area

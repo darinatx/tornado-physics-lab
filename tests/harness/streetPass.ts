@@ -7,7 +7,8 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BENCH_MEASURE_S, BENCH_SCENES, BENCH_WARMUP_S, sceneStart } from "../../src/bench/bench";
+import { BENCH_SCENES, budgetUse, runScene } from "../../src/bench/bench";
+import type { BudgetUse } from "../../src/bench/bench";
 import { PRESETS } from "../../src/config/presets";
 import { MS_PER_MPH } from "../../src/config/units";
 import { efFromDamage } from "../../src/core/damage/building";
@@ -141,32 +142,17 @@ export async function streetPass(pass: StreetPass): Promise<StreetResult> {
   };
 }
 
-/** ms per physics step of Spec 18's EF4 town pass over a town: in all (BLDG-15), and the heavy engine's (VEH-05). */
-export interface TownCost {
-  total: number;
-  heavy: number;
-}
-
-export async function townCost(town: "mixed" | "houses"): Promise<TownCost> {
+/** What each of the app's threads spends per physics step in Spec 18's EF4 pass over the mixed town, against its budget (BLDG-15, VEH-05). */
+export async function townCost(): Promise<BudgetUse[]> {
   await initRapier();
-  const scene = BENCH_SCENES.find((s) => s.id === "ef4-town")!;
-  const timing = newStepTiming();
-  const sim = createSim({ town, start: sceneStart(scene), stormWinds: true, multiVortex: true, lofting: true, timing }, scene.seed, scene.params);
-  while (sim.time < BENCH_WARMUP_S) sim.advance(1 / 60);
-  const before = { ...timing };
-  while (sim.time < BENCH_WARMUP_S + BENCH_MEASURE_S) sim.advance(1 / 60);
-  const steps = timing.steps - before.steps;
-  return { total: (timing.total - before.total) / steps, heavy: (timing.heavy - before.heavy) / steps };
+  return budgetUse({ scenes: [runScene(BENCH_SCENES.find((s) => s.id === "mixed-ef4")!)] });
 }
 
 /** Several passes at once, each in its own process. `stop` ends them all. */
 export const streetPasses = (passes: readonly StreetPass[], stop?: AbortSignal): Promise<StreetResult[]> => runAll<StreetResult>(passes, stop);
 
-/** The cost over each town, one after the other: each in a process of its own with nothing beside it. */
-export async function townCosts(stop?: AbortSignal): Promise<Record<"mixed" | "houses", TownCost>> {
-  const mixed = (await runAll<TownCost>(["cost:mixed"], stop))[0]!;
-  return { mixed, houses: (await runAll<TownCost>(["cost:houses"], stop))[0]! };
-}
+/** The same in a process of its own. */
+export const mixedTownCost = async (stop?: AbortSignal): Promise<BudgetUse[]> => (await runAll<BudgetUse[]>(["cost"], stop))[0]!;
 
 /** Bundled as the app is (Spec 18 v1.2). */
 async function runAll<T>(args: readonly unknown[], stop?: AbortSignal): Promise<T[]> {

@@ -8,7 +8,8 @@ import { BAY_GONE, CELL_GONE } from "../../src/core/blocks/types";
 import type { BlockBuilding } from "../../src/core/blocks/types";
 import { coverAt, z0At } from "../../src/core/terrain/roughness";
 import { CITY, generateNeighborhood } from "../../src/sim/city";
-import { createSim } from "../../src/sim/loop";
+import { createSim, type Sim } from "../../src/sim/loop";
+import { watchHandover } from "../harness/handover";
 import { APP_TOWN, blockRect, coverOf, mixedTownPlan, townHouses } from "../../src/sim/mixedTown";
 import type { Rect } from "../../src/sim/mixedTown";
 import { SimHost, SimMirror } from "../../src/sim/simMirror";
@@ -211,8 +212,12 @@ describe("Spec 05 — the mixed town", () => {
     expect(sim.snapshot.damageHistogram[0]).toBeLessThan(all);
   });
 
-  test("SIM-11: the app's mirror rebuilds the same typed buildings and follows their damage", () => {
-    const sim = createSim({ town: "mixed", trees: false }, 1);
+  test("SIM-11, SIM-20: the app's mirror rebuilds the same typed buildings and follows their damage; so do the engines", () => {
+    // An EF4 beside a typed building from the first step.
+    const at = mixedTownPlan(1).blocks[2]!;
+    let watched!: Sim;
+    const handover = watchHandover(() => watched);
+    const sim = (watched = createSim({ town: "mixed", trees: false, start: { x: at.x - 90, z: at.z }, heavy: handover.heavy }, 1, { vPeak: 90, rMax: 60, heading: 0, translationSpeed: 25, tUp: 0 }));
     const host = new SimHost(sim);
     let mirror!: SimMirror;
     const send = (m: ToHost) => {
@@ -222,13 +227,20 @@ describe("Spec 05 — the mixed town", () => {
     mirror = new SimMirror(send);
     mirror.receive(structuredClone(host.frame()));
     expect(mirror.town).toBe("mixed");
-    const strip = (b: BlockBuilding) => ({ ...b });
-    expect(mirror.world.blocks.map(strip)).toEqual(sim.world.blocks.map(strip));
-    const hit = sim.world.blocks[2]!;
-    updateBlockBuilding(hit, uniformWind(hit, 60, 1), 0, 1, 1);
-    expect(hit.dod).toBeGreaterThan(3);
-    mirror.advance(0);
-    expect(mirror.world.blocks.map(strip)).toEqual(sim.world.blocks.map(strip));
+    // (The pressures inside are the sim's alone since Spec 08 v1.25, and a building's hits wait in the sim.)
+    const view = (w: SimMirror["world"]) => w.blocks.map((b: BlockBuilding) => ({ ...b, members: b.members?.length, deficitIn: 0, impacts: 0, edge: w.closestEdge(b) }));
+    expect(view(mirror.world)).toEqual(view(sim.world));
+    for (let i = 0; i < 24; i++) {
+      mirror.advance(1 / 15);
+      // (Every building in every tenth frame, and what is hit first in each.)
+      const shown = (w: SimMirror["world"]) => (i % 10 ? [w.blocks[2]!.rev, w.blocks[2]!.dod, w.blocks[2]!.peakMph, w.closestEdge(w.blocks[2]!)] : view(w));
+      expect(shown(mirror.world)).toEqual(shown(sim.world));
+    }
+    expect(view(mirror.world)).toEqual(view(sim.world));
+    expect(sim.world.blocks[2]!.dod).toBeGreaterThan(3);
+    // And the engines got just what a full walk finds (SIM-20).
+    expect(handover.wrong.slice(0, 5)).toEqual([]);
+    expect(handover.seen.blocks).toBeGreaterThan(3);
     mirror.reset(undefined, "houses");
     expect(mirror.town).toBe("houses");
     mirror.advance(0);

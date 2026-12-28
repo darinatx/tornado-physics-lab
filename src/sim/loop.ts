@@ -98,7 +98,7 @@ export interface Sim {
   /** The sim's seeded RNG. Nothing else may use Math.random. */
   readonly rng: () => number;
   /** The neighborhood and its damage state (read-only for callers). */
-  readonly world: Pick<World, "buildings" | "buildingAt" | "near" | "trees" | "blocks" | "blockAt" | "poles" | "vehicles">;
+  readonly world: Pick<World, "buildings" | "buildingAt" | "near" | "trees" | "blocks" | "blockAt" | "poles" | "vehicles" | "changes" | "touch" | "path" | "closestEdge" | "drainPeaks">;
   /** Detailed houses' member poses (Spec 09 slice B; read-only for callers). */
   readonly detail: DetailView;
   /** Detail physics is holding the sim back (it may not run more than 0.25 s ahead). */
@@ -117,7 +117,7 @@ export interface Sim {
   /** Debris pool (read-only for callers). */
   readonly debris: Pick<
     DebrisField,
-    "pieces" | "stats" | "cap" | "settled" | "settledDropped" | "settledVersion" | "massSpawned" | "massLofted" | "massSkipped" | "massSwept" | "massLeftMap" | "massBySource" | "aloft" | "massAloft" | "massReturned" | "massOffMapAloft" | "massUntracked"
+    "pieces" | "stats" | "cap" | "settled" | "settledDropped" | "settledVersion" | "settledHidden" | "massSpawned" | "massLofted" | "massSkipped" | "massSwept" | "massLeftMap" | "massBySource" | "aloft" | "massAloft" | "massReturned" | "massOffMapAloft" | "massUntracked"
     | "massLight" | "massLightSpawned" | "massLightLofted" | "massLightRested" | "massLightOffMap" | "massLightUntracked"
   >;
   /** Spec 04 v3.0: bumped each time the aloft pool steps (the mirror sends it then). */
@@ -143,10 +143,13 @@ export function createSim(
   const maxFrameDt = config.maxFrameDt ?? SIM_DEFAULTS.maxFrameDt;
   const withBuildings = config.buildings ?? true;
   let town: TownId = config.town ?? "houses";
-  let world: World = createWorld(seed, withBuildings, config.area, config.houses, config.trees, config.treeLots, town, config.blocks);
-  let debris = new DebrisField(seed);
+  /** The town and its debris, made at reset. */
+  let world!: World;
+  let debris!: DebrisField;
   /** The roughness field (Spec 17), built on first use when the terrain is "auto". */
   let roughness: TownRoughness | null = null;
+  /** How far it has read the log of what changed in town (Spec 08 v1.25). */
+  let roughRead = 0;
   /** Ground damage tracks (Spec 19), made at reset. */
   let track!: GroundTrack;
   const trackEvery = Math.max(1, Math.round(TRACK.updateInterval / dt));
@@ -159,7 +162,10 @@ export function createSim(
     if (config.terrainAt) return config.terrainAt(stepCount * dt);
     if (params.terrain !== "auto") return params.terrain;
     if (!withBuildings) return "open";
-    roughness ??= new TownRoughness(config.cover ?? (config.houses ? { base: "farmland", rects: [] } : coverOf(town, currentSeed, world.paving)), world.buildings, world.trees?.specs, world.blocks);
+    if (!roughness) {
+      roughRead = world.changes.end;
+      roughness = new TownRoughness(config.cover ?? (config.houses ? { base: "farmland", rects: [] } : coverOf(town, currentSeed, world.paving)), world.buildings, world.trees?.specs, world.blocks);
+    }
     return roughness.field;
   }
   /** The ground cover to draw (Spec 17): the setting's, memoized so it changes only with it. */
@@ -217,6 +223,7 @@ export function createSim(
     }
     heavySent = world.buildings.map(() => 0);
     heavyBlockSent = [];
+    heavyRead = 0;
     heavyTerrain.reset();
     heavySurface.reset();
   }
@@ -256,15 +263,16 @@ export function createSim(
       },
     };
   };
-  attachHeavy();
 
-  /** Typed buildings (Spec 22) whose state an engine doesn't have yet: `sent` holds the revision
-   *  it has of each (0: as built). */
-  function blockChanges(sent: number[]): BlockTownState[] {
+  /** Typed buildings (Spec 22) among those that changed whose state an engine doesn't have yet: `sent` holds the
+   *  revision it has of each (0: as built). */
+  function blockChanges(changed: readonly number[], sent: number[]): BlockTownState[] {
     const out: BlockTownState[] = [];
-    for (let j = 0; j < world.blocks.length; j++) {
-      const b = world.blocks[j]!;
-      if ((sent[j] ?? 0) === b.rev) continue;
+    const houses = world.buildings.length;
+    for (const i of changed) {
+      const j = i - houses;
+      const b = world.blocks[j];
+      if (!b || (sent[j] ?? 0) === b.rev) continue;
       sent[j] = b.rev;
       out.push(blockTownState(j, b));
     }
@@ -272,12 +280,20 @@ export function createSim(
   }
   let heavyBlockSent: number[] = [];
   let detailBlockSent: number[] = [];
+  /** How far each engine has read the log of what changed in town (Spec 08 v1.25). */
+  let heavyRead = 0;
+  let detailRead = 0;
+  let detailBlockRead = 0;
 
   /** One heavy-debris step: the houses changed since last sent, the new pieces. */
   function heavyStep(pre: SimSnapshot): void {
     if (!heavy) return;
     const town: TownState[] = [];
-    world.buildings.forEach((b, i) => {
+    const changed = world.changes.since(heavyRead);
+    heavyRead = world.changes.end;
+    for (const i of changed) {
+      const b = world.buildings[i];
+      if (!b) break; // (typed buildings follow the houses)
       // (Not each step of its slide: the engine moves it by itself.)
       const k = revKey(b) - (b.detail ? 0 : (b.slide?.steps ?? 0));
       if (heavySent[i] !== k) {
@@ -289,8 +305,8 @@ export function createSim(
           lagSweeps.sent(b, heavyN);
         }
       }
-    });
-    const blocks = blockChanges(heavyBlockSent);
+    }
+    const blocks = blockChanges(changed, heavyBlockSent);
     heavy.post({ n: heavyN++, tornado: heavySurface.pack(pre.tornado), terrain: heavyTerrain.pack(pre.terrain), time: pre.time, takes: heavyTakes, town, ...(blocks.length ? { blocks } : {}), ...(heavyDrops.length ? { drops: heavyDrops } : {}) });
     heavyTakes = [];
     heavyDrops = [];
@@ -300,6 +316,7 @@ export function createSim(
    *  was at the end of the engine step whose results are applied next. */
   function slideHouses(time: number): void {
     for (const b of sliding) {
+      world.touch(b);
       if (!stepSlide(b, heavyDt)) {
         endSlide(b, time);
         continue;
@@ -318,13 +335,16 @@ export function createSim(
   function endSlide(b: Building, time: number): void {
     sliding.delete(b);
     b.moving = null;
+    world.touch(b);
     debris.endSlide(b, time);
   }
 
   /** Apply the heavy-debris results up to step `cutoff`, in step order. */
   function applyHeavy(cutoff: number): void {
     if (!heavy) return;
-    heavyResults.push(...heavy.drain());
+    const got = heavy.drain();
+    if (config.timing) for (const r of got) config.timing.heavyEngine += r.ms;
+    heavyResults.push(...got);
     let k = 0;
     while (k < heavyResults.length && heavyResults[k]!.n <= cutoff) k++;
     if (!k) return;
@@ -430,6 +450,8 @@ export function createSim(
   /** Building id → index (impacts on stand-ins name the house by id). */
   let indexById = new Map<number, number>();
   /** Every observer, through one fan-out (Spec 13: the record, a recorder, the tunnel). */
+  /** The timing hook's clock (Spec 18): it stands still during what isn't the step's own work. */
+  const clock = () => performance.now() - (config.timing?.aside ?? 0);
   const observers = new Set<import("./types").SimTaps>(config.taps ? [config.taps] : []);
   const taps: import("./types").SimTaps = {
     impact: (...a) => {
@@ -616,6 +638,10 @@ export function createSim(
       pendingFocus = undefined;
     }
     const ops = zone.update(pre.tornado, world.buildings, focus);
+    // Nothing in the zone, nothing settling and nothing changing: don't make the sim wait on an
+    // empty step. (Houses that left keep getting steps until they freeze, Spec 09 v0.15: before,
+    // the last ones to leave were never stepped again, their pieces hanging wherever they were.)
+    if (!ops.enter.length && !ops.exit.length && zone.active.size === 0 && settling.size === 0) return;
     const town = townChanges();
     const enter = ops.enter.map((i) => {
       const b = world.buildings[i]!;
@@ -627,16 +653,13 @@ export function createSim(
       const framing = buildFraming(b);
       detailView.add(i, b, framing);
       standIns.add(i, b, framing);
+      world.touch(b);
       const set = detailSet.get(i);
       // A stripped house (the wind tunnel's donors) enters with every member removed.
       const gone = set?.stripped ? framing.members.map(() => true) : removedOnEntry(b, framing);
       return { index: i, removed: gone.flatMap((g, id) => (g ? [id] : [])), ...(set?.group !== undefined ? { group: set.group } : {}) };
     });
     for (const i of ops.exit) settling.add(i);
-    // Nothing in the zone, nothing settling and nothing changing: don't make the sim wait on an
-    // empty step. (Houses that left keep getting steps until they freeze, Spec 09 v0.15: before,
-    // the last ones to leave were never stepped again, their pieces hanging wherever they were.)
-    if (!enter.length && !ops.exit.length && zone.active.size === 0 && settling.size === 0) return;
     // Sent: these states are now what the engine has.
     for (const st of town) sentRev.set(st.index, revKey(world.buildings[st.index]!));
     // The town's debris hits on detailed houses since the last step (Spec 10 slice B).
@@ -646,7 +669,8 @@ export function createSim(
     postedAt.delete(detailN - 4 * maxLead - 8);
     const trees = detailTrees;
     detailTrees = [];
-    const blocks = blockChanges(detailBlockSent);
+    const blocks = blockChanges(world.changes.since(detailBlockRead), detailBlockSent);
+    detailBlockRead = world.changes.end;
     detail.post({ ...(blocks.length ? { blocks } : {}), n: detailN++, tornado: detailSurface.pack(pre.tornado), terrain: detailTerrain.pack(pre.terrain), enter, exit: ops.exit, town, debrisHits, ...(launches?.length ? { launches } : {}), ...(trees.length ? { trees } : {}), ...(config.inspect?.length ? { inspect: config.inspect } : {}) });
   }
 
@@ -659,11 +683,15 @@ export function createSim(
   /** A house's state version: its revision, or (detailed) minus its stand-in's revision. */
   const revKey = (b: Building) => (b.detail && b.standIn ? -1 - b.standIn.rev : b.rev);
   function townChanges(): TownState[] {
-    if (!focus) return [];
+    if (!focus) return []; // (what changes meanwhile stays unread)
+    const changed = sentRev.size ? world.changes.since(detailRead) : world.buildings.keys();
+    detailRead = world.changes.end;
     const out: TownState[] = [];
-    world.buildings.forEach((b, i) => {
+    for (const i of changed) {
+      const b = world.buildings[i];
+      if (!b) break; // (typed buildings follow the houses)
       if (sentRev.get(i) !== revKey(b)) out.push(townState(i, b));
-    });
+    }
     return out;
   }
 
@@ -715,6 +743,10 @@ export function createSim(
   function applyDetail(): void {
     if (!detail) return;
     for (const r of detail.drain()) {
+      if (config.timing) {
+        config.timing.detailEngine += r.allMs ?? r.ms;
+        config.timing.slowest += r.ms;
+      }
       stepMs += (r.ms - stepMs) * 0.05;
       detailView.apply(r.poses, r.n);
       if (r.inspect) for (const x of r.inspect) detailView.inspected(x.house, x.loads, x.attached, r.n);
@@ -729,6 +761,7 @@ export function createSim(
         taps.detailFailure?.(f.house, f, curr.time);
         if (f.con !== undefined) detailView.failed(f.house, f.con, { time: curr.time, mph: f.mph, load: f.load });
         const b = world.buildings[f.house]!;
+        world.touch(b);
         const list = (b.detailFailures ??= []);
         const g = list.find((x) => x.label === f.label);
         if (g) g.count++;
@@ -752,6 +785,7 @@ export function createSim(
           world.buildings[f.index]!.rev++;
           detailView.remove(f.index);
           standIns.remove(f.index, world.buildings[f.index]!);
+          world.touch(world.buildings[f.index]!);
         }
     }
   }
@@ -791,6 +825,12 @@ export function createSim(
     return { x: d.x * params.translationSpeed, z: d.z * params.translationSpeed };
   }
 
+  const countsNow = () => ({
+    damageVersion: world.version,
+    damageHistogram: Object.freeze([...world.histogram]),
+    destroyed: world.destroyed,
+    debris: Object.freeze({ ...debris.stats }),
+  });
   function makeSnapshot(): SimSnapshot {
     const t = stepCount * dt;
     const lc = lifecycle(t, params);
@@ -841,10 +881,7 @@ export function createSim(
       cloudBase: params.cloudBase,
       phase: lc.phase,
       lifetime: lifetime(params),
-      damageVersion: world.version,
-      damageHistogram: Object.freeze([...world.histogram]),
-      destroyed: world.destroyed,
-      debris: Object.freeze({ ...debris.stats }),
+      ...countsNow(),
       tornado,
       ...(stormTrack ? { storm: Object.freeze({ meso: Object.freeze({ ...meso }), vel: Object.freeze(sv), offset: Object.freeze({ ...offset }), life: stormLife(t, params) }) } : {}),
     });
@@ -855,6 +892,7 @@ export function createSim(
     const headingChanged = pending.heading !== undefined && pending.heading !== params.heading;
     params = { ...params, ...pending };
     if (headingChanged) headingDeg = params.heading;
+    world.lookAgain();
     pending = null;
   }
 
@@ -880,7 +918,10 @@ export function createSim(
     if (multiVortex) orbit += orbitRate(lifecycle(stepCount * dt, params)) * dt;
     if (stormWinds && stepCount % surfaceEvery === 0) rebuildSurface();
     // Roughness follows the buildings as they fail, at fixed sim times (Spec 17).
-    if (roughness && params.terrain === "auto" && stepCount % roughnessEvery === 0) roughness.update(world.buildings, track, world.trees?.specs, world.trees?.states);
+    if (roughness && params.terrain === "auto" && stepCount % roughnessEvery === 0) {
+      roughness.update(world.buildings, track, world.trees?.specs, world.trees?.states, world.changes.since(roughRead));
+      roughRead = world.changes.end;
+    }
     prev = curr;
     const pre = makeSnapshot();
     const damageStep = stepCount % DAMAGE_STEP_INTERVAL === 0;
@@ -889,10 +930,10 @@ export function createSim(
     // and, with suction vortices, round each one as it sweeps by (Spec 19 v1.1)
     else if (multiVortex) track.updateVortices(dt, pre.tornado, pre.terrain, stepCount * dt);
     const T = config.timing;
-    let t0 = T ? performance.now() : 0;
+    let t0 = T ? clock() : 0;
     if (stepCount % DETAIL.stepEvery === 0) detailStep(pre);
     if (T) {
-      const t1 = performance.now();
+      const t1 = clock();
       T.detail += t1 - t0;
       t0 = t1;
     }
@@ -939,14 +980,14 @@ export function createSim(
       debris.endSpawns();
     }
     if (T) {
-      const t1 = performance.now();
+      const t1 = clock();
       T.damage += t1 - t0;
       t0 = t1;
     }
     if (stepCount % DEBRIS.stepInterval === 0) {
       // Detailed houses as of the newest detail step whose results are certain to be in.
       const cutoff = detailN - maxLead - 1;
-      standIns.advance(cutoff);
+      for (const i of standIns.advance(cutoff)) world.touch(world.buildings[i]!);
       // Pieces lodged in a detailed house's surfaces that are now gone fall free (Spec 10 v0.12).
       for (const [c, part, index] of standIns.gone) {
         debris.releaseSurface(c, part, index, pre.time);
@@ -988,13 +1029,13 @@ export function createSim(
       if (!heavy && world.vehicles && pre.tornado.vMax >= VEHICLE_MOTION.engineFrom) makeHeavy();
       // Heavy pieces first, so the debris field's counts see where they are now.
       if (heavy) {
-        const th = T ? performance.now() : 0;
+        const th = T ? clock() : 0;
         heavyStep(pre);
         if (sliding.size) slideHouses(pre.time);
         applyHeavy(heavyN - 1 - HEAVY.lagSteps);
-        if (T) T.heavy += performance.now() - th;
+        if (T) T.heavy += clock() - th;
       } else if (sliding.size) slideHouses(pre.time);
-      const td = T ? performance.now() : 0;
+      const td = T ? clock() : 0;
       debris.step(dt * DEBRIS.stepInterval, pre.tornado, pre.terrain, damageStep, pre.time, pre.cloudBase, world);
       // Spec 04 v3.0: the aloft pool, every 0.1 s, to the end of this debris step
       if (lofting && ++debrisSteps % aloftEvery === 0) {
@@ -1006,10 +1047,11 @@ export function createSim(
         pastSteps.push({ step: stepCount, s: { tornado: pre.tornado, time: pre.time, cloudBase: pre.cloudBase } });
         if (pastSteps.length > 2 * maxLead + 8) pastSteps.shift();
       }
-      if (T) T.debris += performance.now() - td;
+      if (T) T.debris += clock() - td;
       if (observers.size) taps.debrisStep?.(pre.time);
     }
-    curr = makeSnapshot();
+    // (Of what a snapshot holds, a step changes only these.)
+    curr = Object.freeze({ ...pre, ...countsNow() });
     if (observers.size) taps.step?.();
   }
 
@@ -1020,7 +1062,7 @@ export function createSim(
     // The mixed town's plan (and so its paved lots) follows the seed.
     coverMemo = null;
     rng = createRng(currentSeed);
-    world = createWorld(currentSeed, withBuildings, config.area, config.houses, config.trees, config.treeLots, town, config.blocks);
+    world = config.world?.() ?? createWorld(currentSeed, withBuildings, config.area, config.houses, config.trees, config.treeLots, town, config.blocks);
     debris = new DebrisField(currentSeed);
     roughness = null;
     track = new GroundTrack(coverNow());
@@ -1077,6 +1119,7 @@ export function createSim(
     detailTreePieces.clear();
     sentRev.clear();
     detailBlockSent = [];
+    detailBlockRead = 0;
     if (makeDetail && withBuildings) {
       if (detail) detail.reset(currentSeed, world.buildings, town, world.blocks);
       else detail = makeDetail(currentSeed, world.buildings, town, world.blocks);
@@ -1128,16 +1171,16 @@ export function createSim(
           break;
         }
         const T = config.timing;
-        const t0 = T ? performance.now() : 0;
+        const t0 = T ? clock() : 0;
         step();
         acc -= dt;
         if (detail) {
-          const ta = T ? performance.now() : 0;
+          const ta = T ? clock() : 0;
           applyDetail();
-          if (T) T.detail += performance.now() - ta;
+          if (T) T.detail += clock() - ta;
         }
         if (T) {
-          T.total += performance.now() - t0;
+          T.total += clock() - t0;
           T.steps++;
         }
       }

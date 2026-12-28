@@ -199,6 +199,8 @@ export const DEBRIS = {
   /** Flying pieces beyond this many core radii from the center are advanced every other
    *  debris step (30 Hz; Spec 04 v2.2): the wind out there changes over seconds. */
   farStepRmax: 1.5,
+  /** …and nearer ones slower than this (m/s): 0.25 m in two steps (Spec 04 v3.17). */
+  slowStep: 7.5,
   /** Bounce restitution on landing (only above minBounceSpeed). */
   restitution: 0.2,
   minBounceSpeed: 2,
@@ -381,15 +383,19 @@ export const HEAVY = {
   softCcd: 0.5,
   /** …and at least this many times how far the body can move in a step (as the detail zone). */
   ccdMargin: 2,
-  /** m/s: beside a typed building, with no house in reach, a slower body is swept by soft CCD alone: 0.25 m a step,
-   *  half of `softCcd`, and its center's path is checked there every step (Spec 22 BLDG-12; cost: BL-088). */
-  fullCcdBlocks: 15,
+  /** m/s: a slower body is swept by soft CCD alone, which looks at least twice as far ahead as it moves in a step, and its center's path is
+   *  checked at every building besides (Spec 04 v3.16; at typed ones since v3.12, BL-088). Of 1,600 throws at up to 120 m/s none got through with no full
+   *  sweep at all; above this it still keeps the odd corner out. */
+  fullCcd: 40,
   /** Contact solver iterations (Rapier's default). Thin sheets landing hard sank a few cm until
    *  full CCD went on for bodies moving more than half their thickness a step; 8 didn't help. */
   solverIterations: 4,
-  /** Solver rounds more for a hinged tree and what it touches (Spec 15 v1.19, decision 19; measured: with none a 3.7 t pine
-   *  bounces 19° back up off the ground, with 16 about 1°). */
-  hingeIterations: 16,
+  /** Solver rounds more for a hinged tree and what it touches (Spec 15 v1.22, decisions 19 and 35; with fewer it shivers where it lies, and stays awake). */
+  hingeIterations: 6,
+  /** rad/s: beyond its bounce and what the wind gives it in a step, a hinged tree comes back up off what it fell on no faster than this (Spec 15 v1.22). */
+  backUp: 0.02,
+  /** m, rad/s: how far a blow may pull its foot off the hinge, and how fast turn it across the hinge's axis, before both are set right. */
+  hingeGive: [0.01, 0.2],
   /** m: a body's lowest corner sunk more than this into the ground or a slab is set back on it. */
   sinkTolerance: 0.005,
   /** m: a tree's stem point that crossed a building's surface is set back this far clear of it
@@ -404,6 +410,12 @@ export const HEAVY = {
   restReach: 2,
   /** m: above this a body meets no house (roofs are below ~7 m): none are built for it. */
   highY: 10,
+  /** Which houses are within reach is looked up every this many debris steps (Spec 04 v3.16: at 100 m/s that is 3.3 m of the 10). */
+  houseEvery: 2,
+  /** A building's part is in the physics world while a body could come within this of it (m) before the next look, going on as it does; and for this
+   *  many debris steps after (Spec 04 v3.16). One that was hit and goes farther is looked at again at once. */
+  partReach: 1,
+  partKeep: 20,
   /** Debris steps a built house is kept after nothing wants it (moving in and out rebuilt it). */
   keepHouseSteps: 60,
   /** Hits below this many times the body's weight are resting contact, not impacts. */
@@ -423,8 +435,7 @@ export const HEAVY = {
   heldShare: 0.25,
   gustShare: 0.3,
   gustS: 3,
-  /** A sleeping body is checked against the wind every this many debris steps (and the houses
-   *  around the bodies are updated every step). */
+  /** A sleeping body is checked against the wind every this many debris steps. */
   wakeEvery: 6,
   /** s: a body asleep this long, once the tornado has passed it (behind its center, beyond
    *  retireRmax·R_max), is retired to the permanent debris field: the wind behind the core
