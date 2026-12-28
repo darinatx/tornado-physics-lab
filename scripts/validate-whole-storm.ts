@@ -10,7 +10,8 @@
  *             can't, piece by piece: inside a slab, hanging, or a vehicle in another.
  *   --plain --mirror   (Phase 14) the plain storm through the host and the main thread's mirror, as the app has it; every 30 s, and at the end once a pause has let
  *             the ground tiles catch up (Spec 08 SIM-11), what the mirror shows is held against what the sim holds.
- *   npx tsx scripts/validate-whole-storm.ts [--plain [--mirror]] [--seed=1] [--until=s] [--save=file.json]
+ *   npx tsx scripts/validate-whole-storm.ts [--plain [--mirror]] [--seed=1] [--until=s] [--save=file.json] [--preset=ef4-wedge] [--pass=s]
+ *   --pass=60   (Phase 15) a short pass instead: mature from the start, straight over the town, its core over the middle halfway; many of them side by side.
  */
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -27,6 +28,7 @@ import { buildSurvey } from "../src/sim/report/survey";
 import { SimHost, SimMirror } from "../src/sim/simMirror";
 import type { FromHost } from "../src/sim/simMirror";
 import { StormRecorder } from "../src/sim/stormRecord";
+import { defaultParams } from "../src/sim/types";
 import { initRapier } from "../src/sim/structureWorld";
 import { vehicleFate } from "../src/sim/vehicles";
 import { computeTally } from "../src/ui/readout";
@@ -39,14 +41,19 @@ const plain = args.includes("--plain");
 const seed = Number(opt("seed") ?? 1);
 await initRapier();
 const alarm = new SanityMonitor(() => sim);
-const params = PRESETS.find((p) => p.id === "ef4-wedge")!.params;
-const sim: Sim = createSim({ town: "mixed", ...(plain ? {} : { heavy: alarm.heavy }), track: "storm", stormWinds: true, multiVortex: true, lofting: true }, seed, params);
+const presetId = opt("preset") ?? "ef4-wedge";
+const pass = Number(opt("pass") ?? 0);
+const params = { ...PRESETS.find((p) => p.id === presetId)!.params, ...(pass ? { tUp: 0, tMature: 600, tRope: 0 } : {}) };
+const way = ((defaultParams().heading) * Math.PI) / 180;
+const upwind = (params.translationSpeed! * pass) / 2;
+const course = pass ? { start: { x: -Math.cos(way) * upwind, z: Math.sin(way) * upwind } } : { track: "storm" as const };
+const sim: Sim = createSim({ town: "mixed", ...(plain ? {} : { heavy: alarm.heavy }), ...course, stormWinds: true, multiVortex: true, lofting: true }, seed, params);
 const recorder = new StormRecorder(sim);
 const { buildings, blocks } = sim.world;
 const V = sim.world.vehicles!;
 const P = sim.world.poles!;
 const monitor = new PassThroughMonitor(buildings, blocks);
-const until = Number(opt("until") ?? sim.snapshot.lifetime + 3);
+const until = Number(opt("until") ?? (pass || sim.snapshot.lifetime + 3));
 const t0 = performance.now();
 let peak = 0;
 let hung = 0;
@@ -128,7 +135,7 @@ for (const s of V.states) put(...s.pos, s.moved, s.rise, s.time);
 for (const s of P.states) put(s.dod, s.by, s.mph);
 for (const p of [...sim.debris.pieces, ...sim.debris.settled]) put(p.id, p.pos.x, p.pos.y, p.pos.z);
 const hash = h.digest("hex").slice(0, 16);
-console.log(`\n${plain ? "plain" : "watched"}, seed ${seed}: ${sim.time.toFixed(2)} s of storm, step ${sim.snapshot.step}, in ${((performance.now() - t0) / 1000).toFixed(0)} s · end state ${hash}`);
+console.log(`\n${plain ? "plain" : "watched"}, ${presetId}, seed ${seed}: ${sim.time.toFixed(2)} s of storm, step ${sim.snapshot.step}, in ${((performance.now() - t0) / 1000).toFixed(0)} s · end state ${hash}`);
 
 if (mirror) {
   mirror.setTimeScale(0);
@@ -187,7 +194,7 @@ console.log(`alarm (${alarm.hits} hits looked at):`, alarm.finish(sim));
 
 // The report against the live town.
 const record = recorder.record();
-record.meta.preset = "ef4-wedge";
+record.meta.preset = presetId;
 const survey = buildSurvey(record);
 const report = buildReport(record, survey, { preliminary: false });
 const bad: string[] = [];
