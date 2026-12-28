@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.2) — Phase 16. Written while Phase 15 was in validation, so nothing here is built or approved. What the user decided is marked;
+Status: Draft (v0.3) — Phase 16. Written while Phase 15 was in validation, so nothing here is built or approved. What the user decided is marked;
 the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -17,6 +17,7 @@ report follow from what is generated, as they do now.
 3. The app opens on a generated medium city. The mixed town (Spec 05) stays in the list, and stays the reference for speed and damage checks.
 4. The controls are the type and a **New town** button. Each town has a name and a number that brings the same town back.
 5. **Towns aren't squares.** Each town has an outline of its own, with fields beyond it.
+6. **A small map of the town, on which the tornado's path can be dragged.** It opens with a good path set.
 
 ## Model
 
@@ -130,7 +131,13 @@ First, Fourth; Main is seventh). Highway numbers are ones no real road of that k
 - **Small town and medium city: the tornado starts in the fields,** just outside the outline, and heads across the town. Today the middle of its path lies on the town's center (INST-24). New rule: the path's line still
   passes through the town's middle, but if half its length is less than the distance from there to the outline, the start moves back to just outside it. A weak tornado then dies in the suburbs, as most do.
 - **Metros: it touches down inside.** An EF4's path is 5.5 km long and the city is 27–76 km across, so a storm crosses only a small part of it, as real ones do. Unless told otherwise it goes from the suburbs toward a denser part.
-- **Choosing where** *(the user's decision, open)*: proposed is a small map of the town, opened from the Town control, on which the path can be moved. A saved storm keeps the place with the town's type and number.
+- **Choosing where: a small map of the town** (the user's decision), opened from the Town control. It is drawn from the plan alone, so it shows a whole metro at once: outline, density, highways and main roads, centers and district names, and a
+  scale bar. The tornado's path lies on it at its true length and damage width for the preset, speed and direction set.
+  - *Dragging the path moves it.* Its direction stays with the Direction control, and the line on the map turns with that. On a phone it works by touch.
+  - *It opens with a good path set:* in the fields and across the town for small towns and medium cities, from the suburbs toward a denser part for metros. **Reset** brings that one back.
+  - *It may lie anywhere,* fields included. The map names the districts it crosses and the number of homes in its way, from the plan.
+  - *Letting go starts the storm over at the new place.* While a storm runs, the map shows where it is.
+  - A saved storm keeps the place with the town's type and number. Moving the path changes nothing in the town: every tile is as it was, only its distance from the world's origin differs.
 
 ## Interface
 
@@ -217,7 +224,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-09**: `surfaceAt` agrees with the analytic distance to every road piece on random points (±1 mm), and the drawn surface with `surfaceAt` (pixel test, as REND-35).
 - **TOWN-10**: The paved share of the roughness field's cells equals the area measured point by point (±3%, as TERR-29), for streets at any angle.
 - **TOWN-11**: Roughness follows: fields read open, suburbs suburban, downtown urban, also where the wind comes from parts that are laid out but not built.
-- **TOWN-12**: In small towns and medium cities every preset at every Direction starts outside the outline and reaches the town; in metros it runs over built-up land for its whole path (replaces INST-24 for them).
+- **TOWN-12**: In small towns and medium cities every preset at every Direction starts outside the outline and reaches the town; in metros it runs over built-up land for its whole path (replaces INST-24 for them). This is for the path a town opens with; one that was moved lies where it was put.
 - **TOWN-13**: Every highway crossing is recorded with its place, roads, angle and widths, and none is missing.
 - **TOWN-14**: Every road has a name, no two different roads of a town share one, and the report names the streets nearest its rating point, start and end.
 - **TOWN-15**: The mixed and the houses-only town are as before: all three benchmark scenes keep their fingerprints.
@@ -236,6 +243,9 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
   covers less than half*.
 - **TOWN-26**: What is drawn is what is there: every building in view has the place, size, angle, height and color of the one the sim builds.
 
+- **TOWN-27**: The town's map shows the path where the storm then goes: start, end and damage width within 50 m* of the run's own. Dragging it moves the storm by the same distance and leaves every tile of the town as it was; Reset brings back the first
+  path; the place is kept in a saved storm; it works by mouse and by touch.
+
 ## Cost
 
 Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures the rest in the app.
@@ -250,6 +260,7 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
 - **Memory:** simple shapes for 450 km² of metro (230,000 homes, 765,000 trees at the mixed town's density) take about 100 MB *(estimate)*; tiles left behind are given back.
 - **Draw calls:** a call for every tile and layer would be too many (Phase 14, slice B1). Far tiles are drawn in larger groups, four or sixteen to a piece.
 - **Roughness field:** a window on the storm's map, filled as tiles are laid out: at today's spacing the whole 12 km map would take 23 MB instead of 5. Only what changed is rebuilt (TERR-32).
+- **The town's map:** one small picture, drawn from the plan when the town is made, and a line over it. Nothing per step.
 
 ## Simplifications / out of scope
 
@@ -274,6 +285,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.3 (2026-12-28): the user chose a small map of the town to drag the path on; what it shows and does, and TOWN-27.
 - v0.2 (2026-12-28): the user wants cities at their real size, whole. A city now has a plan for all of it, a layout for what is in view and buildings where the storm is; the map limit and the cut sides of metros are gone; sizes and housing
   come from whole urban areas; metros have several centers; the storm's place in a big city is open; TOWN-05, 06, 11 and 12 changed, TOWN-21 to 26 new.
 - v0.1 (2026-12-28): first draft, with the user's five decisions of that day.

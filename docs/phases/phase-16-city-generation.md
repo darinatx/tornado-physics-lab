@@ -17,7 +17,7 @@ as sound for the physics as today's mixed town.
 | The mixed town | Stays in the list and as the reference for speed and damage. The app opens on a generated medium city |
 | Controls | The type and a New town button; a name, and a number that brings the town back. No sliders |
 | Shape | **Not squares.** Each town grows an outline of its own, with fields beyond |
-| Where a storm crosses a big city | *Open:* a small map of the town to move the path on (proposed), a choice of district, or the app decides |
+| Where a storm crosses a big city | A small map of the town, on which the path can be dragged. It opens with a good path set |
 
 Agreed earlier: barns, outbuildings and grain silos come with the rural settlements (2026-12-23); highways are laid here and their crossings marked, and Phase 17 raises them.
 
@@ -83,11 +83,12 @@ Two unknowns can sink the plan, so they come first.
 ### F — Medium city, the new opening view
 
 - Downtown, shops along arterials, industry, apartments, mall, hospital and schools placed by rule, with the mixed town's layouts turned to their streets. The whole city, 10–14 km across.
+- **The town's map,** with the path to drag. It comes here because this is the first town larger than a path is long. *Shown first:* the map by itself, beside the picture of the city it stands for.
 - The app opens on it. *The user chooses which one:* a sheet of ten, and its number becomes the default.
 
 ### G — Large and major metro
 
-- Several centers, suburbs in rings of age, a downtown of towers, freeways and their recorded crossings, and the way to choose where the storm crosses.
+- Several centers, suburbs in rings of age, a downtown of towers, freeways and their recorded crossings, and district names on the map.
 - Cost: the EF4 through the densest downtown, before the rest is filled in.
 
 ### H — Profile and close
@@ -115,6 +116,7 @@ Two unknowns can sink the plan, so they come first.
 | Tiles not built yet: the wind, the storm's strongest gusts, a piece coming down kilometres away, a falling tree at a tile's edge, a rolled building, a rolling car or bin, the inspector's click, the storm report, a change of direction, 4× | **wake-up tests:** built before anything reaches it (TOWN-23), the same run as with everything built (TOWN-22) |
 | Tiles not drawn: a quick turn, a jump to another view, follow mode, the inspector's highlight, debris thrown out of a tile that isn't in view | no hole in the picture, nothing popping up nearby (TOWN-25) |
 | Two tiles side by side | streets, curbs, wires, fences and tree spacing across the edge, whichever is made first (TOWN-21) |
+| The path moved on the town's map: while a storm runs, into the fields, to the far side of a metro, then Direction or the preset changed | the storm starts over there, the town is as it was, tiles and picture follow, nothing stays from the old place (TOWN-27) |
 | Far from the origin | no shaking or gaps in the picture 90 km out; the physics stays within its 12 km map |
 | Houses, typed buildings, debris at every angle | hits, resting, sliding and pass-through as at 0° and 180°: one direct test at 0°, 30°, 45°, 90° and 137° for each kind of pair |
 | The ground's surfaces (`paving.ts`, `streets.ts`, `ground.ts`) | drawn and simulated surface agree at curves, joints, corners at odd angles, cul-de-sacs and where a highway crosses |
@@ -129,7 +131,7 @@ Two unknowns can sink the plan, so they come first.
 | The storm report (Spec 16) | a village and a metro; farm buildings as survey points far apart (an uncorroborated rating); reports saved before this phase still open |
 | Seeds, share and save | a report and a CSV name the town's type and number |
 | Structure lab, wind tunnel, radar | unchanged: the lab keeps its own surroundings; the radar's debris signature over a bigger town |
-| Phones (Spec 21) | memory; a town picker reachable by touch |
+| Phones (Spec 21) | memory; a town picker reachable by touch, and a path that can be dragged with a finger without moving the page |
 
 ## Changes wanted in existing specs
 
@@ -141,7 +143,7 @@ They wait for `phase-15-done`; Phase 15's fixes may still edit the same files.
 | 04 Debris | a piece that comes down far away has its tile built first |
 | 05 City | its Phase 16 notes point to Spec 24: the mixed town stays a choice and isn't replaced; the sim still defaults to houses-only |
 | 06 Rendering | what is out of view isn't drawn, by tile; far tiles in one piece; the ground out to the haze, following the camera; roads as lines and arcs in its shader (REND-35); barns, bins, silos; highway lines |
-| 07 Instruments | the Town control, New town, name and number; where the storm crosses; INST-24 for generated towns; the tally in a city that isn't built whole |
+| 07 Instruments | the Town control, New town, name and number; the town's map with the path; INST-24 for generated towns; the tally in a city that isn't built whole |
 | 08 Sim loop | the town's own number beside the seed; tiles that join a running sim, on every thread; the size target measured on the largest generated town (SIM-19) |
 | 11 Storm structure | where the path lies on a town with an outline |
 | 15 Trees | country trees round any outline; street trees along any road |
@@ -159,7 +161,7 @@ They wait for `phase-15-done`; Phase 15's fixes may still edit the same files.
 |---|---|
 | `tests/unit/generated-towns.test.ts` | TOWN-01 to 08, 12 to 14: layout rules on 20 towns of each type. To stay short, most run on the plan alone, without building the houses |
 | `tests/unit/roads.test.ts` | TOWN-09 and 10: lookup against the exact distance; paved area; bends, joints, corners at odd angles |
-| `tests/unit/town-tiles.test.ts` | TOWN-21 to 23, 25 and 26: tiles in any order, edges that meet, built as it comes against built beforehand, nothing reached unbuilt, what is in view |
+| `tests/unit/town-tiles.test.ts` | TOWN-21 to 23 and 25 to 27: tiles in any order, edges that meet, built as it comes against built beforehand, nothing reached unbuilt, what is in view, the path moved on the map |
 | `tests/unit/farm-buildings.test.ts` | FARM-01 to 07 |
 | existing unit files | TOWN-11 (terrain), 15 (benchmark fingerprints), 16 (instruments); one test for each pair in "What it can meet" |
 | `tests/validation/generated-towns.test.ts` | TOWN-17 and 20: an EF4 over a town of each type, with the alarm for impossible values and the pass-through check |
@@ -185,7 +187,7 @@ They wait for `phase-15-done`; Phase 15's fixes may still edit the same files.
 
 ## Exit criteria (proposed)
 
-1. TOWN-01 to 26 and FARM-01 to 10 pass.
+1. TOWN-01 to 27 and FARM-01 to 10 pass.
 2. The mixed and the houses-only town are unchanged: same fingerprints, and no scene more than 10% slower.
 3. The targets above are met in the largest town, or the user has accepted the figure.
 4. The user has seen the contact sheet of each type, has picked the opening town, and signs off.
