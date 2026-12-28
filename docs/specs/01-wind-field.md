@@ -1,6 +1,6 @@
 # Spec 01 — Wind Field
 
-Status: Approved (v4.0) — v4.0: Phase 15 (wind balance: inflow and updraft from one mass flow); v3.0–v3.7: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers; v3.5 the typical EF4 preset; v3.6 WIND-31's measure)
+Status: Approved (v4.1) — v4.0–v4.1: Phase 15 (wind balance: inflow and updraft from one mass flow); v3.0–v3.7: Phase 12 (multi-vortex mode, the storm's surface wind as the far field; v3.1 the suction vortices' orbit, phase and pressure as built; v3.2 the core broadens as it matures; v3.3 each suction vortex lives and dies; v3.4 the recalibrated EF4 preset's numbers; v3.5 the typical EF4 preset; v3.6 WIND-31's measure)
 
 ## Purpose
 
@@ -119,6 +119,8 @@ instead of up to three (none beyond 4.5 R_max), one for the layer (none above 12
 Measured over a roughness field with a storm, old and new side by side: the wide EF4 125 → 124 ns near the core and low, 143 → 133 ns out to 6 R_max, the small
 EF1 98 → 103 and 121 → 127 ns, both 8 to 12% less up to 500 m. As first written it took 12 to 33% longer: numbers handed over through plain module variables
 are a new object at each write (now in typed arrays), and `Math.hypot` is several times slower than the root it stands for.
+*(v4.1)* Accepted (2026-12-28, the user; BL-148): near the core of the small EF1 a lookup takes 5 to 6 ns more than v3.8's, about 5%. At every other preset and
+place measured it takes the same or less, and no benchmark scene is more than 10% slower.
 
 ### Translation
 
@@ -557,6 +559,9 @@ All values live in `src/config/wind.ts`.
   pressure and the friction.
 - *(v4.0)* The storm's own rising air along its gust fronts isn't balanced, and outside R_max the storm's ground wind stands in for the slow inflow without
   being made to match it (measured in the phase doc).
+- *(v4.1)* Accepted (2026-12-28, the user; BL-144): that stand-in is a fair match in Classic and HP storms and a loose one in **LP storms**, whose own wind blows
+  toward the tornado at only 0.74 (EF1), 1.3, 2.8 and 3.15 m/s (EF5) at the core's edge, against 1.2, 1.9, 4.6 and 7.1 needed. So between 1.5 and 4 R_max from an EF5 in an
+  LP storm, 0.78 to 0.88 times as much air comes in as goes up (a Classic storm: 0.93 to 1.53). Inside R_max the balance is exact in every storm type (WIND-34).
 - *(v4.0)* The jet on a weak tornado's axis is a mean over its width: 0.4·V_max just above the layer. Simulations show momentary updrafts of 1.5–2 times the
   swirl there (Rotunno et al. 2016; Nolan 2025), in cores narrower than the sim's.
 - *(v4.0)* The eye's outflow follows from the balance and the shapes; radar shows it but gives few numbers.
@@ -666,7 +671,8 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    - **The slow inflow is spread over 500 m** at most, not up to a high cloud base: radar puts such inflow at 250 m to 1 km. Spread over a Classic storm's
      1.2 km it would leave almost no updraft in the lowest 100 m.
    - **It gives way to the storm's wind** outside the core by the weight g that already blends the carried wind. In a Classic storm that wind converges on
-     the tornado by 1.5 to 6.9 m/s at the core's edge, as much as the slow inflow needs, so the air isn't counted twice.
+     the tornado by 1.5 to 6.9 m/s at the core's edge, about as much as the slow inflow needs, so the air isn't counted twice. *(v4.1)* This holds for
+     Classic and HP storms; an LP storm's wind brings about half to two thirds of it (Simplifications).
    - **W_max keeps its place** as the updraft at the cloud base, so the swirl ratio, the switch to two cells, the suction vortices and the presets keep their
      calibration.
 13. **The height of the strongest wind stays at 20 m (v4.0).** Kosiba & Wurman (2023) find the strongest winds within about 15 m of the ground, but those are
@@ -675,6 +681,8 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v4.1 (2026-12-28, Phase 15's validation; accepted by the user): two limits written down, the looser balance outside the core in LP storms (BL-144; decision 12, Simplifications) and
+  the lookup's 5% near a small EF1's core (BL-148; Cost). Text only: no formula, criterion or code changed. Approved.
 - v4.0 (2026-12-28, Phase 15): inflow and updraft from one mass flow (WIND-34 to WIND-40; WIND-04, WIND-05, WIND-16 and WIND-25 restated; decisions 12 and 13).
   The inflow layer's depth is a share of the core radius (λ = 0.2) instead of 50 m; the 50 m stays for the overshoot's fade and the suction vortices' swirl. In a
   two-celled tornado the air in the eye flows outward along the ground. Two simplifications gone: no mass balance, and no outflow from the eye. Approved.

@@ -11,6 +11,8 @@ import { fourTowns } from "../harness/four-towns";
 const WARMUP_S = 3;
 const MEASURE_S = 4;
 const SPEED = 15;
+/** What the other three towns may add to a step, ms (Spec 08 v1.31; accepted by the user, 2026-12-28). */
+const MAX_EXTRA_STEP_MS = 1;
 
 /** The default tornado through the middle of the first town, the same path in both: ms per step and part. */
 function cost(world: World): Record<string, number> {
@@ -47,7 +49,7 @@ function cost(world: World): Record<string, number> {
 describe("validation — cost by town size", () => {
   beforeAll(initRapier);
 
-  test("SIM-19 (validation): a town of 4 times the area costs at most 10% more per step and per frame for the same tornado", { timeout: 600_000 }, () => {
+  test("SIM-19 (validation): a town of 4 times the area costs at most 1 ms more a step and 10% more a frame for the same tornado", { timeout: 600_000 }, () => {
     const least = (a: Record<string, number> | null, b: Record<string, number>) => (a ? Object.fromEntries(Object.keys(b).map((k) => [k, Math.min(a[k]!, b[k]!)])) : b);
     let one: Record<string, number> | null = null;
     let four: Record<string, number> | null = null;
@@ -58,7 +60,7 @@ describe("validation — cost by town size", () => {
     }
     const text = Object.keys(one!).map((k) => `${k} ${one![k]!.toFixed(2)} → ${four![k]!.toFixed(2)}`);
     console.log("SIM-19: ms per step, one town → four:", text.join(", "));
-    expect(four!.step! / one!.step!).toBeLessThanOrEqual(1.1);
+    expect(four!.step! - one!.step!).toBeLessThanOrEqual(MAX_EXTRA_STEP_MS);
     expect(four!.frame! / one!.frame!).toBeLessThanOrEqual(1.1);
   });
 });

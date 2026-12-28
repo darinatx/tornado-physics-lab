@@ -1,7 +1,7 @@
 # Phase 15 — Wind balance
 
 Status: In progress since 2026-12-28 (`phase-14-done` is on `main`; merged at `c9f0a5d`, the "before" of every comparison here). All slices are built; what each found is
-under "Slice notes". The code is frozen for validation (branch `validate-phase-15`). Open: validation, then the review with the user and the sign-off. The model as built is Spec 01 v4.0; the trial below is what it grew from. Detailed (member-by-member) houses left the storm just before (Spec 09 v0.32), so this
+under "Slice notes". Validated on 2026-12-28; the user has decided every item it found, and none is to be fixed first. Open: the user's look at the demo and the sign-off. The model as built is Spec 01 v4.0; the trial below is what it grew from. Detailed (member-by-member) houses left the storm just before (Spec 09 v0.32), so this
 phase meets them only in the structure lab.
 
 ## Goal
@@ -327,8 +327,8 @@ and whether anything that waits for its wind breaks late.
 | IMP-17, IMP-31 and SIM-18 over a detail spot (BL-139, deferred on 2026-12-28) | Phase 14 or before |
 | **TERR-19 (BL-143), SIM-19 (BL-149)** | **Phase 15** |
 
-**New in the backlog:** BL-143 to BL-149, all decided by the user on 2026-12-28, with BL-142 from slice E. Accepted, each still to be written into its spec: BL-142 (Spec 18), BL-144 and BL-148 (Spec 01) and BL-149 (Spec 08, SIM-19's limit in ms and its
-test). Deferred: BL-143, BL-145, BL-146 and BL-147. Nothing found here is to be fixed before the sign-off. Until the parked items are taken up, TERR-19 fails, and a heavy piece on a house's roof can still be pressed through it.
+**New in the backlog:** BL-143 to BL-149, all decided by the user on 2026-12-28, with BL-142 from slice E. Accepted, and written into the specs the same day: BL-142 (Spec 18 v1.19), BL-144 and BL-148 (Spec 01 v4.1) and BL-149 (Spec 08 v1.31: SIM-19's
+limit for a step is now 1 ms more for four towns; rerun at 0.92 ms, passes). Deferred: BL-143, BL-145, BL-146 and BL-147. Nothing found here is to be fixed before the sign-off. Until the parked items are taken up, TERR-19 fails, and a heavy piece on a house's roof can still be pressed through it.
 
 ## Demo checklist
 

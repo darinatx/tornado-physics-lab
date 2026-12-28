@@ -270,7 +270,7 @@ bodies, [Vite](https://vite.dev) for the dev server and build.
   run.
 - **Work follows the storm:** the physics runs in background threads, and what nothing can
   change yet waits. A building is looked at again only when wind and pressure together could break
-  its weakest remaining part, so a town of four times the area costs 7% more a step.
+  its weakest remaining part, so a town of four times the area adds less than 1 ms to a step.
 - **Speed is tested like physics:** each physics thread has a budget of 4 ms per 1/120 s step, and a
   change that shifts results has to stay inside limits set beforehand, compared over several storms.
 
