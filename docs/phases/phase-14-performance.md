@@ -5,7 +5,7 @@ the user 2026-12-23; this plan replaces the draft of that day (what changed is b
 the targets and BLDG-15 the same day. Slices B1, B2 and B3 are built, and
 B2's target is met. Slice C is built: the same runs to the last bit, the sim's worker 15% faster. Slice D is built: every physics thread inside its 4 ms in all three
 scenes, the size target met, results inside the limits set beforehand (notes at the end). The profiling slice (F) is done: one must target is missed, 2× in fast-forward with the core in the mixed town
-(1.5–1.7×), which the user accepted the same day; the other must targets are met. Validation is done (2026-12-27), the user decided every open item the same day, and the two fixes chosen are in (notes at the end). Claude's walk of the demo turned up three more items: the user had the first fixed (sheets hanging on walls, BL-136). The other two (BL-137, BL-138), one the fix's checks turned up (a tree pushes rubble into the ground, BL-139), the user's demo and the sign-off are left. Slice E isn't needed.
+(1.5–1.7×), which the user accepted the same day; the other must targets are met. Validation is done (2026-12-27), the user decided every open item the same day, and the two fixes chosen are in (notes at the end). Claude's walk of the demo turned up three more items: the user had the first fixed (sheets hanging on walls, BL-136). One the fix's checks turned up (a tree pushes rubble into the ground, BL-139) is deferred. The other two (BL-137, BL-138), the user's demo and the sign-off are left. Slice E isn't needed.
 
 ## Goal
 
@@ -399,7 +399,7 @@ now worked out less often. You approved both looks on 2026-12-24.
 - [x] Every backlog item above closed, or decided by the user (2026-12-27)
 - [x] Profiling slice done; before and after for every row of "Where it stands" (2026-12-27). One must target is missed, 2× in the mixed town: accepted by the user, 2026-12-27 (BL-121)
 - [ ] `npm run verify:fast` passes; README, specs, retro and simplifications written (the documents: 2026-12-27; `verify:fast` runs once more after the review's fixes)
-- [ ] Validation done, every item decided and the fixes in (2026-12-27); the demo walk's findings decided (BL-136 fixed; BL-137 and BL-138 open, and BL-139, which the fix's checks turned up); demo with the user; sign-off; `phase-14-done`
+- [ ] Validation done, every item decided and the fixes in (2026-12-27); the demo walk's findings decided (BL-136 fixed; BL-139, which the fix's checks turned up, deferred; BL-137 and BL-138 open); demo with the user; sign-off; `phase-14-done`
 
 ## Retro and simplifications
 
@@ -950,6 +950,6 @@ So the fault is older than this phase, and slice D's rule that a stuck piece res
 at a resting piece weighs the wind's push; a piece that slides goes the rest of its step along the wall (before, touching one lost it the whole step, its fall too); and a house isn't frozen while the wind alone holds one of its pieces up.
 - Ten more storms over the mixed town (three spots, seeds 2 to 5): 0 to 5 pieces left at a wall's side each; five over the houses-only town: 3 to 9. Nearly all of them are caught in something.
 - Through walls and roofs: 1 of the 12 mixed storms has any, and 1 of the 5 houses-only ones (before: 3 of 12, and 2 of 5). The two light ones in the mixed storm weren't sliding: `keepClear` pushed them through (BL-132, parked). The one in the houses-only storm wasn't traced.
-- **One validation test fails with it** (IMP-17, IMP-31, SIM-18: `homes`, houses-only town, seed 1): a falling tree pushes a pile of rubble into the ground. That fault is older, and the same at the commit before in a direct test; this storm now runs into it. It is
-  the user's to decide (BL-139).
+- **One validation test fails with it** (IMP-17, IMP-31, SIM-18: `homes`, houses-only town, seed 1): a falling tree pushes a pile of rubble into the ground. That fault is older, and the same at the commit before in a direct test; this storm now runs into it.
+  Deferred by the user (2026-12-28, BL-139), so the full `npm run verify` fails on this one test until it is fixed.
 - Cost: the detail engines 7.6% slower in the core's passage (`bench:detail`; limit 10%), because more pieces move; no difference in the two minutes after it.
