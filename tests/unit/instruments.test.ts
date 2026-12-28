@@ -8,7 +8,7 @@ import { probeAt } from "../../src/core/wind/probe";
 import { History } from "../../src/ui/history";
 import { baseState, noTrack } from "../helpers";
 import { efRating, msToMph } from "../../src/core/wind/efScale";
-import { carriedFactors, envFactor, twoCellBlend, windAt } from "../../src/core/wind/windField";
+import { carriedFactors, carriedWeight, envFactor, twoCellBlend, windAt, windComponents } from "../../src/core/wind/windField";
 import { createSim } from "../../src/sim/loop";
 import { defaultParams } from "../../src/sim/types";
 import { buildControlDefs } from "../../src/ui/controls";
@@ -354,7 +354,8 @@ describe("Spec 07 — instruments", () => {
         lofting: true,
         inject: {
           debris: (t, f) => {
-            if (put) return;
+            // (once the core has its updraft: Spec 01 v4.0, V_w)
+            if (put || sim.snapshot.tornado.vMax < 10) return;
             put = true;
             const c = sim.snapshot.tornado.center;
             for (let i = 0; i < 12; i++) f.launch("siding", { x: c.x + 20 * i, y: sim.params.cloudBase + 5, z: c.z }, { x: 0, y: 10, z: 0 }, [0, 0, 0, 1], t, 1, -1);
@@ -364,7 +365,9 @@ describe("Spec 07 — instruments", () => {
       2,
       ef4.params,
     );
-    while (sim.time < 8) sim.advance(0.25);
+    while (!put) sim.advance(0.25);
+    const until = sim.time + 7;
+    while (sim.time < until) sim.advance(0.25);
     const r = computeReadout(sim.snapshot);
     const A = sim.debris.aloft;
     const air = sim.debris.pieces.filter((p) => !p.resting);
@@ -578,7 +581,9 @@ describe("Spec 07 v1.22 — the probe reads the storm's wind", () => {
       // the swirl and radial flow are the vortex's: the same as without the storm
       const r0 = probeAt(p, s0, "open");
       expect(r.tangential).toBeCloseTo(r0.tangential, 6);
-      expect(r.radial).toBeCloseTo(r0.radial, 6);
+      // (v1.33: the slow inflow gives way to the storm's wind outside the core, Spec 01 WIND-39)
+      const from = Math.hypot(p.x - s0.center.x, p.z - s0.center.z);
+      expect(r.radial).toBeCloseTo(windComponents(from, p.y, s0, "open", carriedWeight(from, s0)).radial, 6);
     }
     expect([...kinds].sort()).toEqual(["rear-flank downdraft (RFD)", "forward-flank outflow", "inflow"].sort());
     expect(probeAt({ x: 100, y: 10, z: 0 }, s0, "open").storm).toBeUndefined();

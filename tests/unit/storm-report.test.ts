@@ -347,7 +347,7 @@ describe("Spec 16 — storm report: record and survey", () => {
         for (const orbit of [0, 4.1]) {
           const seed = { phase: 0.3 * N, period: new Float64Array([0.7, 0.9, 1.1, 1.3, 0.8, 1.2]), strengthPhase: new Float64Array([1.57, 0.2, 3, 4.5, 1.57, 2.2]) };
           const s0 = baseState({ vMax, rMax, updraftMax: W, velocity: { x: 15, z: 4 } });
-          const sv = subvortexState({ ...s0, inflowDepth: 30 }, N, orbit, seed);
+          const sv = subvortexState({ ...s0, updraftMax: W * 0.6 }, N, orbit, seed);
           if (!sv) continue;
           const s = { ...s0, subvortices: sv };
           const rc = sv.coreRadius;

@@ -9,6 +9,7 @@ import { installStorm, stormParams } from "../../src/render/storm/stormLayer";
 import { FrameProfile, stats, summarize } from "../../src/render/storm/frameProfile";
 import { CHECK_GLSL, halfWidth, isTraced, tracedX } from "../../src/render/storm/checker";
 import { HISTORY_GLSL, historyMaps, sameDepth } from "../../src/render/storm/reproject";
+import { cappedStep, cloudEdge, EDGE_GLSL } from "../../src/render/storm/cloudEdge";
 import { createRng } from "../../src/core/math/rng";
 import { BakePacer, BakeWork } from "../../src/render/storm/bakePacing";
 import type { BakeJob } from "../../src/render/storm/bakePacing";
@@ -24,7 +25,7 @@ import { StormClock } from "../../src/sim/stormClock";
 import { StormHeading, stormFrameAngle, worldToStormKm } from "../../src/sim/stormFrame";
 import { createSim } from "../../src/sim/loop";
 import { noTrack } from "../helpers";
-import { driftVelocity, occlusionK, stormLife } from "../../src/core/storm/steering";
+import { driftTotal, driftVelocity, occlusionK, stormLife } from "../../src/core/storm/steering";
 import { buildSurfaceGrid, FRONT, frontPlace, groundCold, hotZoneWorld, INFLOW, KIND_INFLOW, KIND_OUTFLOW, KIND_RFD, makeStormSurface, sampleGroundCold, sampleSurface, surfaceWind, surfaceWindKind } from "../../src/core/storm/surface";
 import { STORM_SURFACE } from "../../src/config/storm";
 import { airDensity, hodographAt, windAloft, type AloftStorm } from "../../src/core/storm/aloft";
@@ -659,6 +660,36 @@ describe("Spec 11 v1.6 — half the volume's rays a frame", () => {
   });
 });
 
+describe("Spec 11 v2.12 — far cloud", () => {
+  test("STORM-33: a ray out of clear air starts at the cloud's edge, wherever in the cloud its skip landed", () => {
+    const rnd = createRng(5);
+    for (let i = 0; i < 500; i++) {
+      const edge = 20 + 8 * rnd();
+      const skip = 0.1 + 0.7 * rnd();
+      const t = edge + skip * rnd(); // where the skip landed: in the cloud, its start still in clear air
+      const found = cloudEdge((s) => s >= edge, t, skip);
+      expect(found).toBeGreaterThanOrEqual(edge);
+      expect(found - edge).toBeLessThanOrEqual(skip / 16 + 1e-9);
+    }
+  });
+
+  test("STORM-33: no step in cloud takes more than 0.6 of optical depth (or it is 20 m long)", () => {
+    for (const sig of [0.001, 0.5, 3, 20, 100])
+      for (const dt of [0.03, 0.2, 0.5]) {
+        const d = cappedStep(dt, sig);
+        expect(d).toBeLessThanOrEqual(dt);
+        expect(d * sig <= 0.6 + 1e-9 || d === 0.02).toBe(true);
+      }
+    // from 26 km away the first step's light comes from the cloud's edge, not from 200 m of it at once
+    expect(1 - Math.exp(-20 * 0.2)).toBeGreaterThan(0.98);
+    expect(1 - Math.exp(-20 * cappedStep(0.2, 20))).toBeLessThan(0.46);
+    // the march uses the same rules
+    expect(volumeFrag).toContain(EDGE_GLSL);
+    expect(volumeFrag).toContain("cloudEdge(ro, rd, t, skip)");
+    expect(volumeFrag).toContain("dt = cappedStep(dt, sig)");
+  });
+});
+
 describe("Spec 11 v2.10 — the cloud layer's history follows what a pixel shows", () => {
   test("STORM-31: a point on the ground is looked for where last frame's camera saw it while the storm moves; a point of cloud where the cloud was", () => {
     // The storm frame (km) → world (m): turned, and moved 15 m/s along its track between two frames.
@@ -977,7 +1008,7 @@ describe("Spec 11 v2.0 — the storm steers the tornado", () => {
     expect(stormLife(0, timing)).toBe(0.22);
     expect(stormLife(timing.tUp + timing.tMature, timing)).toBeCloseTo(0.62, 12);
     expect(stormLife(life, timing)).toBeCloseTo(0.9, 12);
-    expect(stormLife(life + 100, timing)).toBe(0.9);
+    expect(stormLife(life, timing)).toBe(0.9); // (after it: STORM-32)
     // monotonic through the tornado
     let last = -1;
     for (let t = 0; t <= life; t += 1) {
@@ -997,6 +1028,83 @@ describe("Spec 11 v2.0 — the storm steers the tornado", () => {
     // and the structure's wall cloud follows it (skeleton takes the sim's offset)
     expect(stormState(0.8, PRESETS.Classic, km).torPos).toEqual(km);
     expect(stormState(0.8, PRESETS.Classic, km).sk.wall[0]).toBeCloseTo(0.7 + km[0], 12);
+  });
+
+  test("STORM-32: after the tornado its drift eases out and ends; from then on it stays where it is in the storm", () => {
+    // (a short-lived tornado, so that the sim gets well past its end)
+    const short = { tUp: 2, tMature: 2, tRope: 10 };
+    const end = 14;
+    const ease = 0.2 * short.tRope;
+    const { snaps } = run(end + 20, short);
+    const V = ef4.translationSpeed!;
+    for (let i = 1; i < snaps.length; i++) {
+      const a = snaps[i - 1]!.tornado.velocity;
+      const b = snaps[i]!.tornado.velocity;
+      expect(Math.hypot(b.x - a.x, b.z - a.z)).toBeLessThan(0.1); // no jump, at its end or after
+    }
+    const at = (t: number) => snaps.find((s) => s.time >= t - 1e-6)!;
+    const dead = at(end).storm!.offset;
+    const rest = at(end + ease + 0.1).storm!.offset;
+    expect(Math.hypot(rest.x - dead.x, rest.z - dead.z)).toBeLessThan(0.75 * V * ease * 0.51);
+    for (const s of snaps.filter((q) => q.time > end + ease + 0.1)) {
+      expect(s.storm!.offset).toEqual(rest);
+      expect(s.tornado.velocity.x).toBeCloseTo(s.storm!.vel.x, 12);
+      expect(s.tornado.velocity.z).toBeCloseTo(s.storm!.vel.z, 12);
+    }
+    // while there is a tornado the drift is what it was: its whole displacement over a life
+    const d = { x: 1, z: 0 };
+    const tot = driftTotal(timing, d, V);
+    let x = 0;
+    for (let i = 0; i < life * 100; i++) x += driftVelocity((i + 0.5) / 100, timing, d, V).x / 100;
+    expect(x).toBeCloseTo(tot.x, 1);
+  });
+
+  test("STORM-32: the storm keeps its shape after the tornado: no hook drawn out to where a dead tornado would have got to", () => {
+    // every strength preset that has a rope-out, in the wide EF4's storm and the others'
+    for (const p of TORNADO_PRESETS) {
+      const t = { tUp: p.params.tUp!, tMature: p.params.tMature!, tRope: p.params.tRope! };
+      const V = p.params.translationSpeed!;
+      const L = t.tUp + t.tMature + t.tRope;
+      const angle = stormFrameAngle({ x: V, z: 0 });
+      const stateAt = (T: number) => {
+        let x = 0;
+        let z = 0;
+        for (let s = 0; s < T; s += 0.1) {
+          const v = driftVelocity(s, t, { x: 1, z: 0 }, V);
+          x += v.x * 0.1;
+          z += v.z * 0.1;
+        }
+        const l = stormLife(T, t);
+        return stormAt(growthSimple(LCS.torStart + Math.min(T, L) / 60, L / 60, l), l, PRESETS.Classic, 1.2, p.params.rMax!, worldToStormKm(x, z, angle)).st;
+      };
+      /** How far to the storm's rear (west, km) there is rain of 20 dBZ or more, south of its core. */
+      const rear = (st: StormState): number => {
+        for (let x = -24; x < 0; x += 0.5) for (let y = -12; y < 4; y += 0.5) if (dbz(precipFields(x, y, st, 0)[0]) >= 20) return -x;
+        return 0;
+      };
+      const dead = stateAt(L);
+      for (const after of [600, 1200]) {
+        const later = stateAt(L + after);
+        expect(Math.hypot(later.torPos[0] - dead.torPos[0], later.torPos[1] - dead.torPos[1])).toBeLessThan(1.5);
+        expect(rear(later)).toBeLessThanOrEqual(rear(dead) + 0.5);
+      }
+    }
+  });
+
+  test("STORM-32: the storm's life goes on after the tornado, by one rule in both modes, and says the tornado is gone", () => {
+    expect(stormLife(life + 1e-3, timing)).toBeCloseTo(0.9, 6);
+    expect(stormLife(life + 300, timing)).toBeCloseTo(0.935, 6);
+    expect(stormLife(life + 600, timing)).toBeCloseTo(0.97, 12);
+    expect(stormLife(life + 1200, timing)).toBeCloseTo(0.97, 12);
+    for (const after of [1, 120, 300, 600, 1200]) {
+      const cycle = growthSimple(LCS.torStart + (life + after) / 60, life / 60, null).life;
+      expect(stormLife(life + after, timing)).toBeCloseTo(cycle, 9);
+    }
+    expect(stormState(stormLife(life - 1, timing), PRESETS.Classic).stage).toBe("Rope-out");
+    for (const after of [0, 1, 120, 1200]) expect(stormState(stormLife(life + after, timing), PRESETS.Classic).stage).toBe("Dissipated");
+    // the mature storm's clock takes it from the sim
+    const clock = new StormClock();
+    expect(clock.step(life + 600, life, 1 / 60, () => {}, stormLife(life + 600, timing)).life).toBeCloseTo(0.97, 12);
   });
 
   test("STORM-23: the storm's track is computed in the sim on its fixed step: the same in any frame chunks", () => {
@@ -1316,5 +1424,23 @@ describe("Spec 11 v2.3 — storm winds aloft", () => {
     // ρ(z)
     expect(airDensity(0)).toBeCloseTo(1.2, 12);
     expect(airDensity(8500)).toBeCloseTo(1.2 / Math.E, 12);
+  });
+
+  test("STORM-26, WIND-37: at the cloud base the tornado hands its updraft over without a jump, one- and two-celled, weak and strong, base 250 m to 2.5 km (v2.11)", async () => {
+    const { coreUpdraft, twoCellBlend, updraftDepthFor, windAt } = await import("../../src/core/wind/windField");
+    const { baseState } = await import("../helpers");
+    const out = { x: 0, y: 0, z: 0 };
+    for (const zb of [250, 400, 500, 1200, 2500])
+      for (const [vMax, rMax] of [[6, 40], [27, 70], [44, 170], [60, 300], [79, 350]] as const) {
+        const s = baseState({ vMax, rMax, updraftMax: 30, center: { x: 500, z: -300 }, velocity: { x: 3, z: -11 }, updraftDepth: updraftDepthFor(zb) });
+        const T: AloftStorm = { ...S, zb, tx: 500, tz: -300, tvx: 3, tvz: -11, rMax, wCore: coreUpdraft(s), b: twoCellBlend(s) };
+        const none: AloftStorm = { ...T, wCore: 0 };
+        for (const x of [0, 0.4, 0.8, 1, 1.5, 2]) {
+          const px = 500 + x * rMax;
+          const below = windAt({ x: px, y: zb - 1e-6, z: -300 }, s, "open");
+          const above = windAloft(T, px, zb, -300, out).y - windAloft(none, px, zb, -300, out).y;
+          expect(Math.abs(above - below.y), `${zb} m, V ${vMax}, x ${x}`).toBeLessThan(1e-5);
+        }
+      }
   });
 });

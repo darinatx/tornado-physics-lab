@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.5) — Phase 16. Written while Phase 15 was in validation, so nothing here is built or approved. What the user decided is marked;
+Status: Draft (v0.5) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
 the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -51,7 +51,7 @@ A metro of 2.3 million homes can't be built house by house, and needn't be. It e
 | **Plan** | outline, centers, highways, section roads, each 400 m cell's age, density and use, names | the whole city: about 28,000 cells for the largest | once, at the start |
 | **Layout** | every street, lot, footprint, tree, pole and parked car: place, size, color | what is in view up to the haze, and round the storm as far as the wind's fetch | as the camera and the storm move, nearest first |
 | **Built** | what the physics needs: roofs, walls, windows, trunks, cars that can move | what the storm can reach | before it gets there |
-| **Left behind** | what happened: each building's damage and cause, what is missing from it, where its debris, trees and cars lie | what the storm has passed | once it is out of reach and everything there lies still |
+| **Left behind** | what happened: each building's damage and cause, what is missing from it, where its debris, trees and cars lie | what the storm has passed | once it is out of reach and nothing there gets anywhere any more |
 
 - **Tiles.** Layout is made a quarter section at a time (805 m square, 0.65 km², bounded by section and half-section roads). A tile depends only on the plan and its own number, never on which others exist or in what order
   they were made. Where a street crosses into the next tile is drawn from a random stream that belongs to their common edge, so both sides agree.
@@ -63,9 +63,9 @@ A metro of 2.3 million homes can't be built house by house, and needn't be. It e
   test checks that it doesn't (TOWN-22).
 - **Steering stays free.** The storm's direction can be changed while it runs; since tiles are built round the storm and not along a path planned beforehand, it may go wherever its lifetime takes it.
 - **The storm's map moves with it.** Today the simulated map is 12 km wide and fixed: debris that crosses its edge leaves the sim (Spec 04, Off the map), and the ground's tracks end there (Spec 19). It keeps that size but follows the storm, in whole
-  tiles, at steps set by the storm's place. A piece still in the air at its edge counts as carried off, as now. On a path of up to about 8 km it needn't move at all, so an ordinary run is as it was.
+  tiles, at steps set by the storm's place. A piece in the air that crosses its edge ahead or to the side counts as carried off, as now. Behind the storm the map waits: debris takes up to 10 minutes to come down (Spec 16, REP-28), in which an EF4 wedge goes 9 km, so tiles stay on it while anything is in the air over them. On a path of up to about 8 km it needn't move at all, so an ordinary run is as it was.
 - **Tiles left behind keep their result, not their physics.** Along 50 km through a metro, 94,000 homes (EF4 wedge) to 111,000 (EF5) come within reach. At today's 22 kB each, with their trees and cars, that is 2.1–2.4 GB for each of the three copies the app
-  keeps (sim, heavy engine, page). So a tile that the storm has passed, and where nothing moves any more, is reduced to what the picture, the inspector and the report need. If the storm turns back, or a piece comes down there, the tile is built again as it was left.
+  keeps (sim, heavy engine, page). So a tile that the storm has passed, and where nothing gets anywhere any more (judged by distance moved, as in REP-28, since some heavy pieces twitch in place for good), is reduced to what the picture, the inspector and the report need. If the storm turns back, or a piece comes down there, the tile is built again as it was left.
 - **The path's middle stays at the world's origin,** as now, and the city lies round it. The ends of a 50 km path are then 25 km out, where a single-precision number moves in steps of 2 mm. Whether resting pieces and thin gaps bear that is checked in
   slice C; if not, positions are counted from the moving map's own middle.
 
@@ -143,7 +143,8 @@ First, Fourth; Main is seventh). Highway numbers are ones no real road of that k
   scale bar. The tornado's path lies on it at its true length and damage width for the preset, speed and direction set.
   - *Dragging the path moves it. Pulling an end makes it longer or shorter,* and turns it; the other end stays where it is, and the Direction control follows. On a phone it works by touch.
   - *A longer path is a longer life at full strength.* Forward speed, forming and dying stay the preset's, so the storm is as strong as before and only goes on for longer. The limit is 50 km or an hour on the ground, whichever comes first: an EF0 at 8 m/s
-    reaches 28.8 km, an EF4 wedge or an EF5 50 km in 56 and 49 minutes. The map shows the length and the time. At 4× the longest run takes 15 minutes.
+    reaches 28.8 km, an EF4 wedge or an EF5 50 km in 56 and 49 minutes. The map shows the length and the time. Fast-forward
+    asked for 4× holds 1.5–1.7× with a violent tornado's core in the mixed town (Spec 08 v1.28), so the longest run takes about 35 minutes across a dense city, less over open country, and then the last debris comes down.
   - *It opens with a good path set:* in the fields and across the town for small towns and medium cities, from the suburbs toward a denser part for metros. Its length is the preset's own (3.8–6.6 km), so that nobody waits an hour without choosing to. **Reset** brings that path back.
   - *It may lie anywhere,* fields included. The map names the districts it crosses and the number of homes in its way, from the plan.
   - *Letting go starts the storm over at the new place.* While a storm runs, the map shows where it is.

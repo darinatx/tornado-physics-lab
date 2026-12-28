@@ -115,6 +115,8 @@ export interface FrameMsg {
   recordings: [number, number][];
   /** The run ended and a report is offered (Spec 16), when that changed. */
   offered?: boolean;
+  /** The tornado is over and the run waits for its debris (Spec 16 v1.21): how much is on the move. */
+  settling?: number;
 }
 
 export type FromHost =
@@ -203,6 +205,8 @@ export interface HostServices {
   report?: (kind: "stop" | "preview" | "current", preset: string | null) => unknown;
   /** Each frame: the run may end by itself (the lifecycle); returns whether a report is offered. */
   tick?: (autoRepeat: boolean) => boolean;
+  /** Debris the run waits for after the tornado (Spec 16 v1.21), or null when it doesn't. */
+  settling?: () => number | null;
   /** Reset: nothing offered. */
   reset?: () => void;
   record?: (index: number, presetId: string, seed: number) => { readonly count: number; stop(): unknown };
@@ -522,6 +526,8 @@ export class SimHost {
       this.offerChanged = false;
       msg.offered = this.offered;
     }
+    const settling = this.autoRepeat ? null : (this.services.settling?.() ?? null);
+    if (settling !== null) msg.settling = settling;
     return msg;
   }
 }
@@ -587,6 +593,8 @@ export class SimMirror implements AppSim {
   private resolveReady!: () => void;
   /** Called when the host offers a report (the run ended), or withdraws it. */
   onOffer: ((on: boolean) => void) | null = null;
+  /** After the tornado: how much debris the run still waits for (Spec 16 v1.21), else null. */
+  settling: number | null = null;
 
   constructor(
     private readonly post: (m: ToHost) => void,
@@ -731,6 +739,7 @@ export class SimMirror implements AppSim {
       if (r) r.count = count;
     }
     if (m.offered !== undefined) this.onOffer?.(m.offered);
+    this.settling = m.settling ?? null;
     // Snapshots.
     const snap = (s: SnapMsg): SimSnapshot =>
       Object.freeze({ ...s, tornado: this.surface.resolve(s.tornado), terrain: this.terrain.resolve(s.terrain), groundCover: this.cover, groundTrack: this.track });

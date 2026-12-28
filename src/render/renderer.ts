@@ -42,6 +42,7 @@ import type { MemberStyle } from "./detailLayer";
 import type { DetailView } from "../sim/detailBackend";
 import { createAloftLayer, createDebrisLayer, createSettledLayer } from "./debris";
 import { createLightPuffLayer } from "./lightPuffs";
+import { createShardLayer } from "./shards";
 import { createDisplaySmoother } from "./displaySmoother";
 import { createDustLayer } from "./dust";
 import { createLeafLayer } from "./leaves";
@@ -281,6 +282,9 @@ export function createRenderer(
   // Paper and insulation in the air as puffs of what each tracer stands for (Spec 06 v1.33).
   const puffs = createLightPuffLayer(LIGHT.cap);
   scene.add(puffs.points);
+  // The glass of broken windows (Spec 06 v1.52).
+  const shards = createShardLayer(QUALITY_TIERS.high.shardCap);
+  scene.add(shards.mesh);
   const bufSize = new THREE.Vector2();
 
   // R_max ring.
@@ -590,7 +594,7 @@ export function createRenderer(
       // Houses and trees in simpler shapes from where on it doesn't show (REND-45).
       const eye = { ...camera.position, far: fullShapes ? Infinity : simpleFrom(camera.fov, renderer.getDrawingBufferSize(bufSize).y) };
       if (!skipped.has("houses")) houses.sync(getBuildings(), damageColors, eye);
-      if (!skipped.has("buildings")) blocks.sync(getBlocks(), damageColors, layers.debris ? inAir : [], layers.debris ? getSettled() : undefined);
+      if (!skipped.has("buildings")) blocks.sync(getBlocks(), damageColors, layers.debris ? inAir : [], layers.debris ? getSettled() : undefined, t);
       if (!skipped.has("trees")) trees.sync(getTrees(), t, damageColors, treeBodies, eye);
       if (!skipped.has("street")) {
         const street = getStreet();
@@ -620,6 +624,9 @@ export function createRenderer(
       settledLayer.mesh.visible = pieces;
       aloftLayer.mesh.visible = pieces;
       puffs.points.visible = pieces;
+      shards.mesh.visible = pieces;
+      shards.update(t, blocks.takeBroken(), s, curr.terrain, curr.cloudBase, way);
+      shards.look(camera, renderer.getDrawingBufferSize(bufSize).y, renderer.getPixelRatio());
       if (pieces) {
         debris.sync(inAir, debrisScale);
         const up = getAloft();
@@ -793,6 +800,7 @@ export function createRenderer(
       }
       dust.setCap(q.dustCap);
       leaves.setCap(q.leafCap);
+      shards.setCap(q.shardCap);
       trees.setDetail(q.treeDetail);
       vehicles.setDetail(q.treeDetail);
     },

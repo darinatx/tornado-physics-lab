@@ -11,11 +11,15 @@ import { buildReport } from "./report/report";
 import type { SpecDoc } from "./report/specDocs";
 import { buildSurvey } from "./report/survey";
 import type { HostServices } from "./simMirror";
+import { SettleWatch } from "./settling";
 import { StormRecorder } from "./stormRecord";
 import type { RecorderOptions } from "./stormRecord";
 
-export function hostServices(sim: Sim, o: { specs?: readonly SpecDoc[]; recorder?: RecorderOptions } = {}): HostServices {
+/** `untilSettled` (the app's own runs, Spec 16 v1.21): after the tornado the run goes on until its debris is down;
+ *  without it, it ends 3 s after the tornado. */
+export function hostServices(sim: Sim, o: { specs?: readonly SpecDoc[]; recorder?: RecorderOptions; untilSettled?: boolean } = {}): HostServices {
   const recorder = new StormRecorder(sim, o.recorder ?? {});
+  const watch = o.untilSettled ? new SettleWatch() : null;
   let offered = false;
   return {
     report(kind, preset) {
@@ -30,15 +34,18 @@ export function hostServices(sim: Sim, o: { specs?: readonly SpecDoc[]; recorder
     tick(autoRepeat) {
       if (!sim.stopped && !autoRepeat) {
         const s = sim.snapshot;
-        if (s.phase === "dissipated" && s.time > s.lifetime + REPORT.endDelay) {
+        if (watch ? watch.look(sim) : s.phase === "dissipated" && s.time > s.lifetime + REPORT.endDelay) {
+          if (watch) recorder.lieStill(watch.lying(sim));
           sim.stop();
           offered = true;
         }
       }
       return offered;
     },
+    settling: () => (watch && !sim.stopped && sim.snapshot.phase === "dissipated" ? watch.moving : null),
     reset() {
       offered = false;
+      watch?.reset();
     },
     record(index, presetId, seed) {
       const b = sim.world.buildings[index]!;

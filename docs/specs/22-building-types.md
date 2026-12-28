@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.20) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.22) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -566,8 +566,8 @@ Slice B's result (2026-12-22, v1.8; 240 passes, whole buildings), median / expec
 
 | DI | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 3 single-wide | 62/61 | 77/74 | 88/87 | 97/89 | 97/98 | 107/105 | 107/109 | 113/118 | 123/127 | | | |
-| 4 double-wide | 62/61 | 80/76 | 82/78 | 82/83 | 82/88 | 98/93 | 98/94 | 99/97 | 112/113 | 112/114 | 124/127 | 130/134 |
+| 3 single-wide *(v1.22)* | 61/61 | 75/74 | 85/87 | 97/89 | 97/98 | 107/105 | 107/109 | 114/118 | 125/127 | | | |
+| 4 double-wide *(v1.22)* | 62/61 | 80/76 | 81/78 | 81/83 | 81/88 | 96/93 | 96/94 | 97/97 | 110/113 | 110/114 | 123/127 | 134/134 |
 | 5 apartments | 77/76 | 100/99 | 115/124 | 143/138 | 145/158 | 183/180 | after 6 | | | | | |
 | 15 school | 65/65 | 78/79 | 98/87 | 98/99 | 98/101 | 107/108 | 127/125 | 134/139 | 149/153 | 180/176 | | |
 | C-3 church | 56/56 | 72/71 | 83/90 | 111/115 | 144/140 | 157/168 | 207/196 | | | | | |
@@ -997,6 +997,13 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.22 (2026-12-28, Phase 15 slice D): the building types measured again on the balanced wind (Spec 01 v4.0), whose inflow hugs the ground. Low
+  buildings feel a little more wind for the same speed at 10 m, tall ones a little less. Thirteen of the fifteen kinds moved by about 3% or less on average
+  and stay inside the limits, so their strengths stay. Mobile homes, the lowest, moved most (−3 and −4%; a double-wide's DOD 5 fell 10.3% short of its
+  speed, limit 10%): the fitted strengths of a single-wide go up 6%, a double-wide's 8%, except its deck and windows, already at twice their
+  engineering value. Both are back within 10% on every row (BLDG-09). Approved.
+- v1.21 (2026-12-28, Phase 15): a light piece under a steeple's roof could leave through the wall: its box overlapped the foot of the spire above, and that counted as the first thing it met though it was
+  falling away from it, which hid the wall (BLDG-12). As with walls, a spire is only met by what moves into it. There since the steeple: 1 in 116,000 pieces thrown at all types, with the old wind and the new; none now. Approved.
 - v1.20 (2026-12-27): the test of the threads' budgets in the mixed town allows 10% over them, for the spread between runs (BLDG-15; Spec 18 v1.18; BL-134, accepted by the user). Approved.
 - v1.19 (2026-12-24, Phase 14 slice D): typed buildings wait for their wind (BLDG-32, Spec 03 v2.18). The wind is taken at the building's center, and its whole
   footprint counts as the distance the storm may be nearer. Cost and savings: Spec 03. Approved.

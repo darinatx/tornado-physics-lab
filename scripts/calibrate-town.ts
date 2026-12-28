@@ -10,6 +10,7 @@
  *
  *   npx tsx scripts/calibrate-town.ts driver [--rounds 3] [--seeds 1,2] [--out dir] [--caps start.json]
  *   npx tsx scripts/calibrate-town.ts check --seeds 3,7 [--caps caps.json]   (one pass, no update)
+ *   (--jobs 4: how many storms at once)
  *   npx tsx scripts/calibrate-town.ts run <preset> <seed> <caps.json> <out.json>   (one storm)
  */
 import { spawn } from "node:child_process";
@@ -47,6 +48,9 @@ const opt = (n: string) => {
   const i = args.indexOf(n);
   return i >= 0 ? args[i + 1] : undefined;
 };
+
+/** Storms run side by side. */
+const AT_ONCE = Number(opt("--jobs") ?? 4);
 
 interface HouseOut {
   cls: string;
@@ -113,17 +117,20 @@ async function runOne(preset: string, seed: number, capsFile: string, outFile: s
   writeFileSync(outFile.replace(/\.json$/, ".summary.json"), JSON.stringify(summary));
 }
 
-function runAll(seeds: number[], capsFile: string, dir: string, tag: string): Promise<HouseOut[][]> {
+async function runAll(seeds: number[], capsFile: string, dir: string, tag: string): Promise<HouseOut[][]> {
   const jobs = PRESET_IDS.flatMap((p) => seeds.map((s) => ({ p, s, out: join(dir, `${tag}-${p}-${s}.json`) })));
-  return Promise.all(
-    jobs.map(
-      (j) =>
-        new Promise<HouseOut[]>((resolve, reject) => {
-          const c = spawn("npx", ["tsx", "scripts/calibrate-town.ts", "run", j.p, String(j.s), capsFile, j.out], { stdio: ["ignore", "ignore", "inherit"] });
-          c.on("exit", (code) => (code === 0 ? resolve(JSON.parse(readFileSync(j.out, "utf8")) as HouseOut[]) : reject(new Error(`${j.p} seed ${j.s}: exit ${code}`))));
-        }),
-    ),
-  );
+  const one = (j: (typeof jobs)[number]) =>
+    new Promise<HouseOut[]>((resolve, reject) => {
+      const c = spawn("npx", ["tsx", "scripts/calibrate-town.ts", "run", j.p, String(j.s), capsFile, j.out], { stdio: ["ignore", "ignore", "inherit"] });
+      c.on("exit", (code) => (code === 0 ? resolve(JSON.parse(readFileSync(j.out, "utf8")) as HouseOut[]) : reject(new Error(`${j.p} seed ${j.s}: exit ${code}`))));
+    });
+  const out: HouseOut[][] = [];
+  let next = 0;
+  const worker = async () => {
+    for (let k = next++; k < jobs.length; k = next++) out[k] = await one(jobs[k]!);
+  };
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, jobs.length) }, worker));
+  return out;
 }
 
 /** KM medians per DOD over houses of one class (censored at their 10 m peak). */

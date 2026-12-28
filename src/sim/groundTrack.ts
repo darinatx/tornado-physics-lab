@@ -9,7 +9,7 @@ import { coverAt } from "../core/terrain/roughness";
 import type { GroundCover, Terrain } from "../core/terrain/roughness";
 import type { Piece } from "../core/debris/piece";
 import type { TornadoState } from "../core/wind/types";
-import { carriedFactors, carriedWeight, outerReach, overshootFactor, tangentialProfile, windAt } from "../core/wind/windField";
+import { carriedFactors, carriedWeight, inflowBound, outerReach, overshootFactor, tangentialProfile, windAt } from "../core/wind/windField";
 import { ENV_REFERENCE_HEIGHT } from "../config/wind";
 import { vortexSpeedBound } from "../core/wind/subvortex";
 
@@ -276,7 +276,7 @@ export class GroundTrack {
     };
     const bound = (r: number) => {
       const vt = tangentialProfile(r, s.vMax, R, s.alpha, outerReach(s));
-      return Math.hypot(vt * overshootFactor(r, s) * hf, s.inflowRatio * vt) + carried(r) + (vortex > 0 ? vortex * vortexSpeedBound(r, sv!) : 0);
+      return Math.hypot(vt * overshootFactor(r, s) * hf, inflowBound(r, s)) + carried(r) + (vortex > 0 ? vortex * vortexSpeedBound(r, sv!) : 0);
     };
     if (bound(R) < umin) return 0;
     // the farthest crossing: with a storm the carried part grows outward, so the bound need not fall

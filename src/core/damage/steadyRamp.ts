@@ -9,6 +9,7 @@ import { MS_PER_MPH } from "../../config/units";
 import { pressureDeficit } from "../wind/pressure";
 import type { TornadoState } from "../wind/types";
 import { windAt } from "../wind/windField";
+import { WIND_PARAMS } from "../../config/wind";
 import { mphToMs } from "../wind/efScale";
 import { updateBuilding } from "./building";
 import type { Building } from "./types";
@@ -100,7 +101,7 @@ export function samplePassCase(rng: () => number): { state: TornadoState; offset
       rMax,
       alpha: 0.6,
       inflowRatio: 0.5,
-      inflowDepth: 50,
+      inflowDepth: WIND_PARAMS.inflowLayer.default * rMax,
       updraftMax: 30,
       overshoot: 1.3,
       zPeak: 20,

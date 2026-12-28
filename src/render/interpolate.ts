@@ -12,6 +12,7 @@ export function interpolateTornado(prev: TornadoState, curr: TornadoState, alpha
     center: { x: lerp(prev.center.x, curr.center.x, alpha), z: lerp(prev.center.z, curr.center.z, alpha) },
     vMax: lerp(prev.vMax, curr.vMax, alpha),
     rMax: lerp(prev.rMax, curr.rMax, alpha),
+    inflowDepth: lerp(prev.inflowDepth, curr.inflowDepth, alpha),
     ...(curr.subvortices ? { subvortices: interpolateSubvortices(prev.subvortices, curr.subvortices, alpha) } : {}),
   };
 }

@@ -1,6 +1,6 @@
 # Phase 16 — City generation
 
-Status: Planning (since 2026-12-28). Phase 15 isn't closed (`phase-15-done` isn't on `main`), so this branch holds documents only: no code, no config values, no edits to existing specs. Branch
+Status: Planning (since 2026-12-28), nothing built. Phase 15 closed on 2026-12-28 and `main` is merged in at `289207f`, so slice A can start once the user says so. Until then this branch holds documents only. Branch
 `phase-16-city-generation`, from `main` at `aab8692`. Draft specs: [24 Generated towns](../specs/24-generated-towns.md), [25 Farm buildings](../specs/25-farm-buildings.md).
 
 ## Goal
@@ -28,7 +28,7 @@ Agreed earlier: barns, outbuildings and grain silos come with the rural settleme
   is what makes lookups fast, and it can't describe a curve or a diagonal.
 - **Buildings can already stand at any angle.** Hit tests, heavy debris and drawing turn with each building. Only the planning assumes the grid.
 - **House damage may depend on it.** With all fronts facing two ways, one storm heading always meets the same walls. Streets in every direction even that out (TOWN-20 checks it).
-- **Physics cost follows the storm, not the city:** four times the area costs 7% more a step (Phase 14, SIM-19). A standing EF4 wedge reaches 10 km² and an EF5 14; moving, they add 0.05 and 0.07 km² a second (the gusts of the storm around it, which reach farther, not counted). Building that ahead of it takes under 2% of a
+- **Physics cost follows the storm, not the city:** four times the area costs 0.7 to 0.9 ms more a step, 10 to 13% (SIM-19; its limit is 1 ms since Phase 15). A standing EF4 wedge reaches 10 km² and an EF5 14; moving, they add 0.05 and 0.07 km² a second (the gusts of the storm around it, which reach farther, not counted). Building that ahead of it takes under 2% of a
   thread at today's speed (0.23 s a km²), so the size of the city needn't matter to the physics at all.
 - **Everything is drawn, always.** Every layer of the town is one mesh that is never left out, in view or not. Phase 14 looked at that and left it: in the Chaser view the whole small town is in front of the camera. In a city that goes on all
   round, 78% is out of view.
@@ -149,20 +149,20 @@ Two unknowns can sink the plan, so they come first.
 
 ## Changes wanted in existing specs
 
-They wait for `phase-15-done`; Phase 15's fixes may still edit the same files.
+Phase 15 is closed, so they can be made, each with the slice that needs it.
 
 | Spec | Change |
 |---|---|
 | 00 Overview | specs 24 and 25 in the list |
 | 01 Wind field | time at full strength up to an hour (today 15 minutes); what the storm does over its life, stretched with it |
-| 04 Debris | a piece that comes down far away has its tile built first; the map's edge moves with the storm |
+| 04 Debris | a piece that comes down far away has its tile built first; the map's edges move with the storm, and behind it wait for what is in the air |
 | 05 City | its Phase 16 notes point to Spec 24: the mixed town stays a choice and isn't replaced; the sim still defaults to houses-only |
 | 06 Rendering | what is out of view isn't drawn, by tile; far tiles in one piece; the ground out to the haze, following the camera; roads as lines and arcs in its shader (REND-35); barns, bins, silos; highway lines |
 | 07 Instruments | the Town control, New town, name and number; the town's map with the path; INST-24 for generated towns; the tally in a city that isn't built whole |
 | 08 Sim loop | the town's own number beside the seed; tiles that join a running sim, on every thread; the size target measured on the largest generated town (SIM-19) |
 | 11 Storm structure | where the path lies on a town with an outline |
 | 15 Trees | country trees round any outline; street trees along any road |
-| 16 Storm report | town and street names; "no real places" reworded; farm indicators |
+| 16 Storm report | the wait for the last debris (REP-28) and the record on an hour-long path; town and street names; "no real places" reworded; farm indicators |
 | 17 Terrain | cover by parcel instead of rectangles; slanted roads' paved share (TERR-29); filled tile by tile; its note on road networks |
 | 18 Benchmark | the timed test of the generated towns; budgets unchanged |
 | 19 Ground tracks | a track up to 50 km long on a map that moves; country roads and fields lined up with section lines |
@@ -189,7 +189,7 @@ They wait for `phase-15-done`; Phase 15's fixes may still edit the same files.
 1. **A city to the horizon may be too heavy to draw or to lay out.** Nobody has measured it. Slice A does, before any generator exists. There are two ways out that keep the city's size: simpler shapes sooner, and a nearer haze.
 2. **Winding suburbs are the largest single piece** (the user chose them knowing that). If lots along curves come out badly, bent parallel streets and cul-de-sacs off a grid give most of the look; that would be put to the user.
 3. **Tiles touch every part of the app** (sim, engines, page, picture, report), and what is built late or left undrawn is where bugs hide. Hence a slice of its own before the towns, with its wake-up tests written first.
-4. **An hour-long run is a new kind of run.** The presets last 5 to 8 minutes and the app's control ends at 15 of full strength, and whatever grows slowly shows only then: memory, the report, debris that never settles. TOWN-30 is run once, at the end; before that, a 15 km path is the test.
+4. **An hour-long run is a new kind of run.** The presets last 5 to 8 minutes and the app's control ends at 15 of full strength; since Phase 15 the app then waits up to 20 more for the last debris. Whatever grows slowly shows only then: memory, the report, debris that never settles. TOWN-30 is run once, at the end; before that, a 15 km path is the test.
 5. **A dense downtown may go over the physics budget,** and there is nothing to spare. Then towers stand farther apart, or it goes to the user with its figure.
 6. **It is a bigger phase than first planned.** After slice F the app has whole cities up to 14 km and everything but the metros, so it could be closed there and the metros made a phase of their own, if the user prefers.
 7. **Generated towns can look generated.** The contact sheet and the user's eye after every slice are the check; the figures alone aren't.
@@ -208,8 +208,15 @@ They wait for `phase-15-done`; Phase 15's fixes may still edit the same files.
 3. The targets above are met in the largest town, or the user has accepted the figure.
 4. The user has seen the contact sheet of each type, has picked the opening town, and signs off.
 
-## When Phase 15 closes
+## What Phase 15 and the fixes after it changed here (2026-12-28)
 
-1. Check for the tag, merge `main`, and expect one conflict in the roadmap's table (rows 15 and 16 lie side by side).
-2. Read what its fixes changed: Specs 01, 03, 04 and 22, and its decision on the mixed town's budget (BL-142), which sets how much room there is.
-3. Correct this plan, make the changes above in the existing specs, approve slice A's part of Spec 24, and start.
+- **The presets kept their widths, speeds and times,** so the storm's reach and the path lengths stand. House and mobile home strengths were refitted to the balanced wind; generated towns use them as they are.
+- **No room per step is confirmed:** the sim's worker at 4.09 and 3.96 of its 4 ms in the mixed town, accepted by the user (BL-142).
+- **In the app a run goes on until its debris is down** (Spec 16 v1.21, REP-28), up to about 10 minutes after a violent tornado. An EF4 wedge goes 9 km in that time, farther than the map's half width, so the map keeps the tiles behind the storm while anything is in the air over them.
+- **29 to 33 heavy pieces of a storm never lie quite still.** A tile can't wait for that; REP-28 judges by distance moved, and so do tiles left behind.
+- **Three known ways through a building are parked** (BL-145 to 147: slow presses through roofs and walls, the checker missing slow crossings, a glass shard through a parapet). TOWN-17 will meet them; what it finds is held against these before it counts as new.
+
+## Before slice A
+
+1. The user's word to start.
+2. Make the changes slice A needs in the existing specs, and approve slice A's part of Spec 24.

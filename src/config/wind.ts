@@ -38,15 +38,17 @@ export const WIND_PARAMS = {
   },
   inflowRatio: {
     label: "Inflow ratio (k_r)", unit: "–", default: 0.5, min: 0, max: 1, step: 0.01,
-    source: "Near-surface radial / tangential ratio",
+    source: "Inflow over swirl at the core's edge, at the ground; radar 0.2 (Russell 2012) to nearly 1 (LaGrange 2009)",
   },
-  inflowDepth: {
-    label: "Inflow depth (δ)", unit: "m", default: 50, min: 10, max: 200, step: 1,
-    source: "Observed corner-flow depths are tens of meters",
+  inflowLayer: {
+    label: "Inflow depth (λ)", unit: "× R_max", default: 0.2, min: 0.05, max: 1, step: 0.01,
+    source:
+      "Depth of the shallow inflow layer (86% of its inflow is below it): simulations about 0.2 (Lewellen et al. 2000); radar " +
+      "70 m at R_max 350–400 m (Rozel 2013, Cermak et al. 2013), 10–14 m at 50–70 m (Russell 2012, Kosiba & Wurman 2013)",
   },
   updraftMax: {
     label: "Core updraft (W_max)", unit: "m/s", default: 30, min: 0, max: 80, step: 1,
-    source: "Radar-observed updrafts 30–80 m/s",
+    source: "Its speed at the cloud base (Spec 01 v4.0); radar-observed updrafts 30–80 m/s",
   },
   overshoot: {
     label: "Near-ground overshoot (S_peak)", unit: "–", default: 1.3, min: 1.0, max: 1.6, step: 0.01,
@@ -71,6 +73,25 @@ export type WindParamKey = keyof typeof WIND_PARAMS;
 export const OUTER_DECAY = {
   /** α_o, free-vortex decay exponent beyond r_o (–). */
   exponent: 1,
+} as const;
+
+/** The swirl above its peak (Spec 01). */
+export const SWIRL_PROFILE = {
+  /** H_a: how the near-ground overshoot fades above z_p (m, e-folding); with it the profile agrees with ASCE 7-22's for tornadoes. */
+  fade: 50,
+} as const;
+
+/** The mass flow through the core (Spec 01 v4.0). */
+export const INFLOW = {
+  /** D: how deep the slow inflow under the storm's updraft is, at most (m; the cloud base when lower), and so where the core
+   *  updraft reaches W_max. Radar: 250 m near Rozel 2013 (Cermak et al. 2013), 0.6–1 km at Mulhall 1999 (Lee & Wurman). */
+  updraftDepth: 500,
+  /** V_w: the swirl below which the core updraft fades out with the vortex (m/s); half the weakest preset's. */
+  updraftSwirl: 10,
+  /** Beyond this many e-foldings of the layer (z / d) its inflow is left out (–): under 1e-5 of the ground's. */
+  layerReach: 12,
+  /** Beyond this many R_max the core's shapes are left out (–): e^(−x²) under 2e-9. */
+  shapeReach: 4.5,
 } as const;
 
 /** Power-law exponent β by terrain roughness (standard wind-engineering values). */
@@ -137,6 +158,9 @@ export const LIFECYCLE_DEFAULTS = {
  * disputed (Spec 01 v3.7).
  */
 export const MULTI_VORTEX = {
+  /** H_c: the depth in the width-aware swirl S_v = (V_max / W_max)·(R_max / 2H_c) (m): the calibration's (Spec 01 v4.0), not the
+   *  inflow layer's own, which grows with the core. */
+  swirlDepth: 50,
   /** S_m1 / S_m2: width-aware swirl S_v where suction vortices start / are fully developed (–).
    *  Calibrated against observed structure (WIND-28): EF0–EF2 presets single, EF3 borderline,
    *  the EF4 wedge and EF5 fully multi-vortex. */

@@ -146,7 +146,7 @@ export class BenchHouse {
       rMax: par.rMax,
       alpha: par.alpha,
       inflowRatio: par.inflowRatio,
-      inflowDepth: par.inflowDepth,
+      inflowDepth: par.inflowLayer * par.rMax,
       updraftMax: par.updraftMax,
       overshoot: par.overshoot,
       zPeak: par.zPeak,

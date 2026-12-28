@@ -39,7 +39,7 @@ export const RENDER = {
   /** REND-31 (Spec 06 v1.28): the storm view's ground dust layer, read from a table of the ground
    *  wind at `radii` distances from the axis (0 to `reach`·R_max, evenly) and `bearings` bearings;
    *  it thins out from `fadeStart`·R_max to `fadeEnd`·R_max, inside the tornado grid's 3.3·R_max. */
-  groundDust: { radii: 8, bearings: 12, reach: 3, fadeStart: 2.5, fadeEnd: 3.2, share: 0.35 },
+  groundDust: { radii: 10, bearings: 12, reach: 3, fadeStart: 2.5, fadeEnd: 3.2, share: 0.35 },
   // (share: the layer's density at full flux, as a share of the debris column's: spread through
   //  the inflow layer rather than converged into the core, the same flux is more dilute)
   /** The softness of the condensation funnel's edge, as a share of its radius (REND-20, v1.26). */
@@ -228,13 +228,15 @@ export const QUALITY_TIERS = {
     treeDetail: 2,
     /** Stripped-leaf tracers at most (Spec 15 v1.8, TREE-17). */
     leafCap: 6000,
+    /** Flying glass shards at most (Spec 06 v1.52, REND-48). */
+    shardCap: 4000,
     /** Frame cost as a share of High's, for the frame test: the storm's GPU time per frame
      *  measured at a phone's size (750 × 1624 drawn at High) on a laptop GPU, Phase 10's
      *  profiling slice (High 19.9 ms, Medium 12.7, Low 9.9). Not measured on a phone. */
     costShare: 1,
   },
-  medium: { pixelRatioCap: 1.5, volumeScale: 0.25, marchSteps: 0.75, bakeEvery: 2, dustCap: 20_000, treeDetail: 1, leafCap: 3000, costShare: 0.64 },
-  low: { pixelRatioCap: 1, volumeScale: 0.18, marchSteps: 0.5, bakeEvery: 3, dustCap: 10_000, treeDetail: 0, leafCap: 1500, costShare: 0.5 },
+  medium: { pixelRatioCap: 1.5, volumeScale: 0.25, marchSteps: 0.75, bakeEvery: 2, dustCap: 20_000, treeDetail: 1, leafCap: 3000, shardCap: 4000, costShare: 0.64 },
+  low: { pixelRatioCap: 1, volumeScale: 0.18, marchSteps: 0.5, bakeEvery: 3, dustCap: 10_000, treeDetail: 0, leafCap: 1500, shardCap: 2500, costShare: 0.5 },
 } as const;
 
 /**
@@ -330,4 +332,44 @@ export const PUFF = {
   minDotCss: 1.5,
   /** Largest dot drawn (drawing-buffer px): an object almost at the camera. */
   maxDotPx: 256,
+} as const;
+
+/** Typed buildings' windows (Spec 06 v1.52, REND-47): how their panes are framed and how they break. */
+export const GLASS = {
+  /** A bay's glass is panes of about this width side by side (m), and half the frame's member between
+   *  them (m): common curtain wall and storefront sizes (estimates). */
+  pane: 1.6,
+  frame: 0.04,
+  /** Over how long a bay's panes break, one after another, and one falls out of its frame (sim s). Cracks run at
+   *  about 1,500 m/s; what takes time is the falling (0.44 m in 0.3 s). Estimates. */
+  spread: 0.3,
+  fall: 0.3,
+  /** The longest tooth left at a pane's foot, sides and head (m): glass over an opening falls (estimates). */
+  teeth: [0.5, 0.26, 0.16] as const,
+  /** The largest piece left in a pane's corner (m along each side; estimate). */
+  corner: 0.8,
+} as const;
+
+/** Flying glass (Spec 06 v1.52, REND-48). */
+export const SHARDS = {
+  /** Shards drawn a square metre of broken glass, before a tier's cap thins them. */
+  perM2: 4,
+  /** Smallest and largest across (m): a hand to an arm (annealed and heat-strengthened glass; estimate). */
+  size: [0.08, 0.5] as const,
+  /** Over how much of its way out the pressure pushes a shard (m), as a torn-off roof's (Spec 04). */
+  push: 0.5,
+  /** Speed even in no wind (m/s): what broke the window kicks it. Estimate. */
+  kick: 1.5,
+  /** The share of shards that leave the other way than the pressure pushes (estimate). */
+  back: 0.15,
+  /** What is left of its speed into a surface after it hits, and the friction of its hit along it (estimates; glass on masonry). */
+  bounce: 0.15,
+  rub: 0.3,
+  /** How far off a wall it hit the wind towards that wall starts to slow, to nothing at the wall: air can't blow through it (m; estimate: a story and a half). */
+  still: 5,
+  /** One step of a flight (sim s; ½·g·(step/2)² = 1.2 cm off a smooth path at most), and the longest one, where the picture's own steps are longer. */
+  step: 0.1,
+  maxStep: 0.2,
+  /** Smallest dot drawn (CSS px), as the puffs'. */
+  minDotCss: 1.5,
 } as const;

@@ -17,8 +17,10 @@ window, lifted roof and flying 2×4 can be traced back to a physical quantity yo
 **The tornado.** A parametric 3D wind field covering EF0 to EF5:
 - **Rotation:** a modified Rankine vortex, with swirl speeds peaking near the ground where
   the inflow turns upward.
-- **Air flow:** inflow in the boundary layer, and one-cell or two-cell updrafts depending on
-  the swirl ratio.
+- **Air flow:** the air rushing in along the ground is the air that rises in the core, at every
+  height. The inflow layer is about a fifth of the core's radius deep, as radar measures it.
+  Depending on the swirl ratio the core has one cell, rising all through, or two: a ring of
+  rising air round an eye where air sinks and spreads outward along the ground.
 - **Motion:** forward motion that makes one side of the path stronger than the other.
 - **Pressure:** a pressure drop at the center from cyclostrophic balance.
 - **Lifecycle:** the tornado forms, matures and dissipates. Wind speeds are 3-second gusts,
@@ -54,6 +56,7 @@ Enhanced Fujita damage indicator (churches on Canada's, since the US scale has n
 - **Metal buildings** lose their panels, then their frames, one after another.
 - **Apartments** come down story by story: floors fall with the walls under them.
 - **Offices, towers, the hospital and the mall** lose glass, façade and roof while the frame stands.
+  Windows crack, fall out of their frames and fly off as shards that the wind carries.
 
 Their strengths are calibrated so that each stage of damage comes at about the wind the EF scale
 gives for it.
@@ -149,8 +152,8 @@ rear-flank downdraft's surge, whose straight-line winds damage houses beside the
   - for the lab's houses, which connections broke and the force in each.
 
   Pin a power pole to see what broke it, or a vehicle to see how far it went and what set it off.
-- **Storm report:** press **⏹ Stop & Report** (or let the tornado run out) for the report a
-  real tornado gets:
+- **Storm report:** press **⏹ Stop & Report**, or let the storm run until its debris has come down (about ten minutes after a violent
+  tornado, less at 4×), for the report a real tornado gets:
   - **Damage survey:** laid out like a National Weather Service one, with a summary block, a
     narrative, a track map with EF contours, and every damaged building rated by the EF method
     from its damage alone, on its own damage indicator. The tornado's rating needs two damaged
@@ -268,7 +271,7 @@ bodies, [Vite](https://vite.dev) for the dev server and build.
   run.
 - **Work follows the storm:** the physics runs in background threads, and what nothing can
   change yet waits. A building is looked at again only when wind and pressure together could break
-  its weakest remaining part, so a town of four times the area costs 7% more a step.
+  its weakest remaining part, so a town of four times the area adds less than 1 ms to a step.
 - **Speed is tested like physics:** each physics thread has a budget of 4 ms per 1/120 s step, and a
   change that shifts results has to stay inside limits set beforehand, compared over several storms.
 
@@ -285,7 +288,7 @@ if one is missing. Validation tests check results against published references, 
 
 ## Status and roadmap
 
-Development runs in phases, each ending with a demo and a sign-off. Phases 1–14 are done:
+Development runs in phases, each ending with a demo and a sign-off. Phases 1–15 are done:
 - the wind field and instruments;
 - houses with loads and damage;
 - flying debris;
@@ -304,17 +307,19 @@ Development runs in phases, each ending with a demo and a sign-off. Phases 1–1
 - building types: a small city with fifteen kinds of building from mobile homes to
   skyscrapers, two-story homes, streets, power poles and parked vehicles;
 - performance (Phase 14): smooth frames, a quarter to nearly a half less work in each physics thread, and a cost
-  that follows the storm and not the size of the town.
+  that follows the storm and not the size of the town;
+- wind balance (Phase 15): the air flowing into the tornado is the air that goes up in it, at every height, with an
+  inflow as deep and as strong as radar measures and an eye that flows outward along the ground.
 
 Known gaps: fast-forward falls short of the 2× aimed at with a violent tornado in the mixed town, and
-near badly damaged houses more parked cars move than surveys found (79% against 50%). Now and
-then a board stuck low in a wall ends up partly in the ground. In the structure lab and the wind tunnel most light
+near badly damaged houses more parked cars move than surveys found (75% against 50%). Now and
+then a board stuck low in a wall ends up partly in the ground, and a heavy piece lying on a roof can be
+pressed through it when something heavier lands on it. In the structure lab and the wind tunnel most light
 pieces vanish about 15 m away from the houses, and a falling tree can push rubble into the ground.
 All of them are listed in the [backlog](docs/backlog.md).
 
 Up next:
-- **Wind balance** (the air flowing into the tornado matches the air going up), then city generation, highways and
-  overpasses, more kinds of structures, visual polish, sound and replay.
+- City generation, highways and overpasses, more kinds of structures, visual polish, sound and replay.
 
 The full plan is in [docs/phases/ROADMAP.md](docs/phases/ROADMAP.md). The non-obvious design
 choices are recorded in [docs/decisions](docs/decisions).

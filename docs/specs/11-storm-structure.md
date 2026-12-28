@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v2.10) — Phases 9, 12 and 14. Requested by the user 2026-12-09. Technical choices are
+Status: Approved (v2.12) — Phases 9, 12, 14 and 15. Requested by the user 2026-12-09. Technical choices are
 made below (CLAUDE.md rule 1). v2.0 (Phase 12): the storm steers the tornado, and its winds reach
 the ground and carry the debris aloft.
 
@@ -148,6 +148,11 @@ damage all see the same storm.
   (smooth 0.62 → 0.9 of `life`) therefore spans the rope-out exactly: the tornado ropes out as
   the storm occludes, and the wall cloud, the clear slot and the hook wrap with it. The storm's
   drawn tornado position (`torPos`) is the sim's offset o, not a separate curve.
+- **After the tornado (v2.12):** the drift ends with the tornado. k eases from 1 back to 0 over the same fifth of the rope-out,
+  and from then on what is left of the old circulation moves with the storm. The hook, the wall cloud and the clear slot are
+  placed on it, so they stay where the tornado died in the storm. The storm's `life` goes on from 0.9 to 0.97 over the 10
+  minutes after the tornado (smoothstep), in the Mature storm as in the full life cycle, and its stage reads "Dissipated"
+  from the moment the tornado is gone.
 - **Full life cycle:** the storm moves for its whole life; it is placed so the tornado forms
   where the sim's start position puts it (the path centred on the map, as before).
 
@@ -248,7 +253,7 @@ What carries lofted debris above the cloud base (Spec 04 v3.0), ground-relative,
   storm is drawn), R_u = 3 km × the preset's updraft scale (× the life cycle's width), W_u =
   40 m/s at maturity (supercell updrafts are observed at 30–60 m/s) × the life cycle's updraft.
   That gives 10–20 m/s at 1–2 km, as dual-Doppler analyses of tornadic supercells find. The
-  tornado's own core updraft (Spec 01: W_max times its radial shape, at the cloud base) continues
+  tornado's own core updraft (Spec 01: W_max times its radial shape, which it has reached by 500 m up; *v2.11*: fading with a vortex under 10 m/s) continues
   above the cloud base and fades into it over 2 km (e-folding), so what the tornado lifts enters
   the storm's updraft.
 - **Air moves with the columns** *(v2.3)*: inside the updraft, air rises along its tilted axis, so
@@ -432,6 +437,13 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   with no tornado under 20 m/s, the range of non-tornadic circulations; growing with the tornado
   presets in EF order; an EF4 over 30 m/s, where almost all EF3+ tornadoes are.
 
+- **STORM-32** *(v2.12)* After the tornado its drift ends: k falls from 1 to 0 over the time it took to rise, without a jump, and from then on the
+  tornado's offset from the storm stays as it is. Ten minutes later (and at the longest run's end, 20) the hook ends within 1.5 km of where it did when the tornado died, and there is no rain echo
+  further to the storm's rear than then. `life` goes on without a jump, 0.9 to 0.97 in 10 min, by the same rule in both modes; the stage reads "Dissipated" as soon as
+  the tornado is gone.
+- **STORM-33** *(v2.12)* A ray that comes out of clear air into cloud starts at the cloud's edge: found within 1/16 of the skip that led into it (50 m from 26 km away),
+  wherever in the cloud the skip had landed. No single step in cloud, the first included, takes an optical depth over 0.6 (or it is 20 m long).
+
 ## Simplifications
 
 - Kinematic: no cloud microphysics or dynamics; the structure is prescribed, not simulated.
@@ -453,6 +465,9 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   the coarse model's DOD stands for them.
 - *(v2.0)* The tornado's life is the preset's (gameplay-scaled, minutes); real occlusions take
   5–15 min, so the late left turn is compressed into the preset's rope-out.
+
+- *(v2.12)* The storm outlives its tornado as the same mature storm: the old hook weakens with `life` but isn't replaced by a new one (no cyclic mesocyclones, above), and the Mature storm
+  doesn't decay within a run, whose longest is 20 min after the tornado (Spec 16). In the full life cycle the decay starts 34 min or so after it.
 
 ## Decisions
 
@@ -637,8 +652,20 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
     backdrop:** not built; it could only save the rays, under 5 ms, and Chaser is on target without it.
   - Cost: none added.
 
+- **The drift ends with the tornado (v2.12).** Found by the user: ten minutes after the tornado the radar showed a ring of rain 15 km across and the storm's rear was torn open. The drift had no end. That never showed while a run
+  stopped 3 s after the tornado; since runs go on until the debris is down (Spec 16 v1.21), the spot the hook, the wall cloud and the clear slot hang on went on at 0.75 of the storm's speed, 7.6 km out after 592 s for the wide EF4.
+  An occluded mesocyclone is cut off from its inflow and dies within minutes, inside the storm; it doesn't travel on its own. Eased out rather than cut, since a jump in velocity is what STORM-21 rules out.
+  Considered: letting it drift on while the hook fades (the clouds are placed on it too), and a storm that decays right after its tornado (supercells usually outlive theirs, often by an hour).
+- **The rays find the cloud's edge (v2.12, STORM-33).** Seen from far above, shaded cloud was full of white dots, before, during and after the tornado. In clear air a ray skips up to 0.8 km from 26 km away, and it took the cloud's color from wherever
+  it landed, in one step of optical depth 4: sunlit at the edge, dark inside. The blend over frames, which allows a change of 0.2, let such swings through. Four halvings of the last skip find the edge. Considered: shorter
+  skips (dearer all along the ray, for something only its first step in cloud needs) and a wider limit on the blend (it would smear what moves). Not perfect yet: a faint pale grain
+  is left on sunlit tops seen from far above (backlog BL-152).
+
 ## Changelog
 
+- v2.12 (2026-12-28, found by the user): after the tornado the storm keeps its shape: the drift ends with it, and the storm's life goes on (STORM-32, STORM-22). Far cloud loses its white dots (STORM-33). Nothing changes while there is a tornado, in the
+  physics or its results. **Cost:** none in the physics. In the graphics card's time −0.1 to +0.3 ms a frame (the storm's passes, 6 to 11 ms at 1536 × 1152 on an M5; Start view, Chaser, Reference and from 26 km up, both rules switched in turn in one page): within the noise. Approved.
+- v2.11 (2026-12-28, Phase 15): the tornado hands over W_max times its shape at the cloud base (STORM-26), not 99.9% of it: Spec 01 v4.0's updraft is whole from 500 m up. Approved.
 - v2.10 (2026-12-28, found by the user): near trees and walls wore pale streaks and outlines while the storm moved (STORM-31). The cloud layer's history took them as moving with the storm, so a tree 10 m
   away was looked for some 20 pixels from where it was, and what it picked up there spread from frame to frame. **Cost:** about 0.3 ms of the graphics card's time a frame at 2048 × 1536 (9.2 → 9.5 for the storm's passes, on an M5). Render only. Approved.
 - v2.9 (2026-12-27, Phase 14): decision text on rebuilds in parts brought up to v2.8, whose lag is listed under Simplifications. Text only: no rule, limit or code changed. Approved.

@@ -25,7 +25,7 @@ import { efRating } from "../core/wind/efScale";
 import type { EFRating } from "../core/wind/efScale";
 import { peakGroundSpeed } from "../core/wind/peak";
 import type { TornadoState } from "../core/wind/types";
-import { carriedFactors, carriedWeight, outerReach, overshootFactor, tangentialProfile, windAt } from "../core/wind/windField";
+import { carriedFactors, carriedWeight, inflowBound, outerReach, overshootFactor, tangentialProfile, windAt } from "../core/wind/windField";
 import { vortexFade, vortexSpeedBound } from "../core/wind/subvortex";
 import type { Subvortices } from "../core/wind/subvortex";
 import { hotZoneWorld, sampleSurface } from "../core/storm/surfaceSample";
@@ -246,7 +246,7 @@ export function windBound(r: number, s: TornadoState, z: number = REPORT.height,
   const vt = tangentialProfile(r, s.vMax, R, s.alpha, outerReach(s));
   const S = overshootFactor(r, s);
   const hf = z < s.zPeak ? S * Math.pow(Math.max(z / s.zPeak, 1e-6), REPORT.betaMin) : Math.max(S, 1);
-  let swirl = Math.hypot(vt * hf, s.inflowRatio * vt);
+  let swirl = Math.hypot(vt * hf, inflowBound(r, s));
   // Spec 01 v3.1: the suction vortices (the parent's weakening on the ring left out, so the bound
   // still falls away from R_max), on the parent's height profile at R_max
   const sv = s.subvortices;
@@ -805,6 +805,24 @@ export class StormRecorder {
       offMap: d.massLightOffMap,
       untracked: d.massLightUntracked,
     };
+  }
+
+  /**
+   * The run ends with its debris down (Spec 16 v1.21): pieces that never came to rest but lie where they are, each
+   * since a time (s), have landed there. So has any the scan missed, laid to rest between two of its looks.
+   */
+  lieStill(lying: readonly { piece: Piece; since: number }[]): void {
+    const land = (p: Piece, t: number) => {
+      const e = p.light ? undefined : this.pieces[p.id];
+      if (!e || e.fate !== "flying") return;
+      e.fate = p.hidden ? "removed" : "landed";
+      e.endX = p.pos.x;
+      e.endZ = p.pos.z;
+      e.endT = t;
+    };
+    for (const { piece, since } of lying) land(piece, since);
+    const { time } = this.sim.snapshot;
+    for (const p of [...this.sim.debris.settled, ...this.sim.debris.pieces.filter((q) => q.resting)]) land(p, Math.min(p.restedAt, time));
   }
 
   /** A snapshot of the record, safe mid-run (plain data: JSON round-trips it). */

@@ -37,12 +37,14 @@ export interface TornadoState {
   readonly alpha: number;
   /** n_o = r_o / R_max, where the decay turns to a free vortex (Spec 01 v1.11); default when absent. */
   readonly outerReach?: number;
-  /** k_r: near-surface inflow / tangential ratio. */
+  /** k_r: inflow over swirl at the core's edge, at the ground. */
   readonly inflowRatio: number;
-  /** δ: inflow-layer depth (m). */
+  /** λ·R_max: the shallow inflow layer's depth now (m; Spec 01 v4.0). */
   readonly inflowDepth: number;
-  /** W_max: core updraft (m/s). */
+  /** W_max: core updraft at the height D and the cloud base (m/s). */
   readonly updraftMax: number;
+  /** D: where the core updraft reaches W_max, and how deep the slow inflow that feeds it is (m; INFLOW.updraftDepth when absent). */
+  readonly updraftDepth?: number;
   /** S_peak: near-ground overshoot factor. */
   readonly overshoot: number;
   /** z_p: height of peak winds (m). */

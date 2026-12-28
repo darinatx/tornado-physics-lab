@@ -18,7 +18,8 @@ export interface TornadoParams {
   alpha: number;
   outerReach: number;
   inflowRatio: number;
-  inflowDepth: number;
+  /** λ: the shallow inflow layer's depth over R_max (Spec 01 v4.0). */
+  inflowLayer: number;
   updraftMax: number;
   overshoot: number;
   zPeak: number;
@@ -49,7 +50,7 @@ export function defaultParams(): TornadoParams {
     alpha: w.alpha.default,
     outerReach: w.outerReach.default,
     inflowRatio: w.inflowRatio.default,
-    inflowDepth: w.inflowDepth.default,
+    inflowLayer: w.inflowLayer.default,
     updraftMax: w.updraftMax.default,
     overshoot: w.overshoot.default,
     zPeak: w.zPeak.default,

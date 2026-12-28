@@ -14,8 +14,9 @@ export const STORM_LOW_MESO = 0.5;
  * every storm feature reads) at formation, at the start of the rope-out (the occlusion's onset)
  * and at the end of the rope-out. Source: the storm model's own stages (structure.ts: the funnel
  * descends from 0.2, occlusion runs 0.62 → 0.9); Spec 11 v2.0 ties them to the tornado's life.
+ * v2.12: after the tornado it goes on to `after` within `afterS` seconds (the full life cycle's own values, from the POC).
  */
-export const STORM_LIFE = { formation: 0.22, occlusion: 0.62, end: 0.9 } as const;
+export const STORM_LIFE = { formation: 0.22, occlusion: 0.62, end: 0.9, after: 0.97, afterS: 600 } as const;
 
 /**
  * Spec 11 v2.0: the occlusion drift. During the rope-out the tornado moves rearward and to the

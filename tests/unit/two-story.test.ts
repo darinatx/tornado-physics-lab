@@ -279,6 +279,30 @@ describe("Spec 22 — two-story homes", () => {
     h2.dispose();
   });
 
+  test("BLDG-21, DEB-55: a panel lying on the upper floor isn't driven into it by a roof section that comes down on it", () => {
+    const b = twoStory();
+    const r = { part: "wallPanel" as const, index: 0, time: 0, load: 1, capacity: 1, mph: 100, sign: 1 as const, wind: wind(100) };
+    for (let i = 0; i < upperPanels(b); i++) b.panels[i]!.failed = r;
+    b.bays.forEach((x) => (x.failed = r));
+    const air: TornadoState = { ...still, center: { x: 0, z: 0 }, vMax: 1, rMax: 1e6, inflowRatio: 0, updraftMax: 0, overshoot: 1, tunnel: { u10: 0, dirDeg: 0, w: 0, deficit: 0 } };
+    const sunk: string[] = [];
+    for (const speed of [4, 8, 12, 16])
+      for (const [dx, tilt] of [[0, 0.1], [0.9, 0.4], [-1.1, 0.8]] as const) {
+        const h = new HeavyDebris([b], () => [b], 1 / 60);
+        const lies = piece("wallPanel", { x: 0, y: FLOOR + 0.08, z: 0 }, { x: 0, y: 0, z: 0 }, { def: sheet("Wall panel", 2.4, 1.2, 0.15, 90), rigid: true });
+        const falls = piece("roofPanel", { x: dx, y: FLOOR + 1.6, z: 0.2 }, { x: 0, y: -speed, z: 0 }, { def: sheet("Roof section", 3.6, 2.4, 0.3, 330), rigid: true, q: [0, 0, Math.sin(tilt / 2), Math.cos(tilt / 2)] });
+        for (const p of [lies, falls]) h.take(p, { id: -1, x: 0, z: 0 } as Building, 0);
+        let low = Infinity;
+        for (let i = 1; i <= 60; i++) {
+          h.step(air, "open", i / 60);
+          low = Math.min(low, lies.pos.y);
+        }
+        if (low < FLOOR) sunk.push(`${speed} m/s, ${dx} m, ${tilt}: its middle ${((FLOOR - low) * 100).toFixed(1)} cm in`);
+        h.dispose();
+      }
+    expect(sunk).toEqual([]);
+  });
+
   test("BLDG-21, DEB-49: a heavy piece laid to rest on the upper floor's edge, its middle outside, falls with the floor", () => {
     const b = twoStory();
     const r = { part: "wallPanel" as const, index: 0, time: 0, load: 1, capacity: 1, mph: 100, sign: 1 as const, wind: wind(100) };

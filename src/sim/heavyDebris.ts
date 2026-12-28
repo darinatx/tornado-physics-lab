@@ -144,6 +144,8 @@ interface Heavy {
   ccd: boolean;
   /** Fast for soft CCD's look-ahead alone, but not swept: its middle's path is checked after the step (Spec 04 v3.16). */
   path?: boolean;
+  /** No tree, and clear of the house it tore off: its middle's path may be checked. */
+  free?: boolean;
   /** Wind at it, as last sampled. */
   wind: Vec3 | null;
   /** Linear and angular velocity read this step, before world.step (null: not read). */
@@ -193,7 +195,7 @@ interface Heavy {
 const heavyOf = (o: Heavy): Heavy => ({
   p: o.p, body: o.body, collider: o.collider, colliders: o.colliders, boxes: o.boxes, verts: o.verts, touch: o.touch, parts: o.parts,
   anchor: o.anchor, hinge: o.hinge, within: undefined, inTrees: 0, source: o.source, bornAt: o.bornAt, mass: o.mass, plates: o.plates, dims: o.dims, vehicle: o.vehicle,
-  k: o.k, ignore: o.ignore, wind: o.wind, v: o.v, av: o.av, path: false, atVehicle: false, looked: false, lead: 0, pose: o.pose, push: o.push, extent: undefined, radius: undefined, ccd: o.ccd, softCcd: undefined,
+  k: o.k, ignore: o.ignore, wind: o.wind, v: o.v, av: o.av, path: false, free: false, atVehicle: false, looked: false, lead: 0, pose: o.pose, push: o.push, extent: undefined, radius: undefined, ccd: o.ccd, softCcd: undefined,
   mu: undefined, stillSince: o.stillSince, asleepSince: o.asleepSince, houses: o.houses,
   restExcess: undefined, restF: undefined, held: undefined, shake: undefined, shaken: undefined, pushed: undefined, landing: undefined, lift: 0, foot: o.hinge ? norm(o.p.pos.x - o.hinge.at.x, o.p.pos.y - o.hinge.at.y, o.p.pos.z - o.hinge.at.z) : 0,
   slid: o.slid, snags: o.snags, snagU: o.snagU, pin: o.pin,
@@ -1437,7 +1439,8 @@ export class HeavyDebris implements HeavySink {
       // `keepAbove`; Spec 15 v1.7.)
       // (Nor below `fullCcd`: soft CCD stops it, and `holdCenter` checks its path besides; Spec 04 v3.12, v3.16. But at a parked vehicle: pressed into one,
       // it would push it out.)
-      const quick = !h.p.tree && clear && speed * dt > h.dims[2] / 2;
+      h.free = !h.p.tree && clear;
+      const quick = h.free && speed * dt > h.dims[2] / 2;
       const fast = quick && (speed >= HEAVY.fullCcd || h.atVehicle === true);
       h.path = quick && !fast;
       if (fast !== h.ccd) {
@@ -1539,6 +1542,8 @@ export class HeavyDebris implements HeavySink {
           h.looked = false;
           if (h.lead! < 0) h.path = true;
         }
+        // Hit during the step, it can move as far as a quick one: its path is checked too (Spec 04 v3.20).
+        if (h.free && !h.ccd && far > h.dims[2] / 2) h.path = true;
         // High enough that no part of it can be below a slab top or snagged (its reach from its
         // origin, whatever its turn): no floor to keep it above, and a pin lets go (Spec 18:
         // most bodies fly, and these checks were a fifth of the pose pass).

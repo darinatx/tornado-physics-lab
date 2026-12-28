@@ -16,7 +16,7 @@ import { exportFile } from "./ui/share";
 import { bindTouch } from "./ui/touch";
 import { auditAllStates, auditLayout } from "./ui/layoutAudit";
 import { createProbeUI } from "./ui/probe";
-import { computeReadout, mountReadout } from "./ui/readout";
+import { computeReadout, mountReadout, settlingText } from "./ui/readout";
 import "./style.css";
 import { mountRoughnessLegend } from "./ui/roughnessLegend";
 import { mountPeakWindLegend } from "./ui/peakWindLegend";
@@ -303,7 +303,7 @@ function frame(now: number): void {
   if (panel.state.autoRepeat && !sim.resetting && f.curr.phase === "dissipated" && f.curr.time > f.curr.lifetime + REPEAT_DELAY) {
     sim.reset();
   }
-  // The end of the lifecycle stops the run and offers the report (Spec 16), unless repeat is on:
+  // After the tornado, the run stops once its debris is down and offers the report (Spec 16), unless repeat is on:
   // the worker checks it after each advance.
   if (panel.state.autoRepeat !== autoRepeatSent) {
     autoRepeatSent = panel.state.autoRepeat;
@@ -324,7 +324,8 @@ function frame(now: number): void {
     // (in the storm's life cycle the Spawn button is hidden: the storm spawns its own tornado)
     if (panel.waiting) parts.push(storm.params.lifecycle.on ? "The tornado forms at the storm's tornado stage · ▶ Play" : "Press 🌪 Spawn tornado to start");
     else if (sim.stopped) parts.push("Run ended · 📄 Open report in the Run panel, or ↻ Restart");
-    else if (slow) parts.push(`slow motion · ${rateText(simRate.rate!)}`);
+    else if (sim.settling !== null) parts.push(settlingText(sim.settling));
+    if (!panel.waiting && !sim.stopped && slow) parts.push(`slow motion · ${rateText(simRate.rate!)}`);
     runStatus.hidden = parts.length === 0;
     runStatus.textContent = parts.join(" · ");
     readoutTimer = 0.1;

@@ -19,21 +19,26 @@ const smoothstep = (x: number): number => {
   return u * u * (3 - 2 * u);
 };
 
+/** The storm's `life` `s` seconds after its tornado has gone (STORM-32), in the mature storm and the full life cycle. */
+export const lifeAfter = (s: number): number => STORM_LIFE.end + (STORM_LIFE.after - STORM_LIFE.end) * smoothstep(s / STORM_LIFE.afterS);
+
 /** The storm's `life` at tornado time t (s): formation → occlusion onset over spin-up and mature,
- *  occlusion onset → end over the rope-out (STORM-22). */
+ *  occlusion onset → end over the rope-out (STORM-22), and on from there after the tornado. */
 export function stormLife(t: number, p: SteerTiming): number {
   const { formation: F, occlusion: O, end: E } = STORM_LIFE;
   const a = p.tUp + p.tMature;
+  if (t >= a + p.tRope) return lifeAfter(t - a - p.tRope);
   if (t < a) return F + (O - F) * clamp01(t / a);
-  if (p.tRope <= 0) return t > a ? E : O;
   return O + (E - O) * clamp01((t - a) / p.tRope);
 }
 
-/** The occlusion drift's ramp k(t), 0 → 1 over the first fifth of the rope-out (STORM-21). */
+/** The occlusion drift's ramp k(t), 0 → 1 over the first fifth of the rope-out (STORM-21), and back to 0 over as long once the
+ *  tornado has gone (STORM-32): what is left of the old circulation stays where it is in the storm. */
 export function occlusionK(t: number, p: SteerTiming): number {
   if (p.tRope <= 0) return 0;
   const a = p.tUp + p.tMature;
-  return smoothstep((t - a) / (STORM_OCCLUSION.ramp * p.tRope));
+  const ramp = STORM_OCCLUSION.ramp * p.tRope;
+  return smoothstep((t - a) / ramp) * (1 - smoothstep((t - a - p.tRope) / ramp));
 }
 
 /** The drift direction in the storm's motion frame: its components along the motion and to its left. */

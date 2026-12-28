@@ -227,6 +227,22 @@ describe("Spec 22 — debris and typed buildings", () => {
     expect(n).toBeGreaterThan(30);
   });
 
+  test("BLDG-12: under a steeple's roof a piece that overlaps the spire's foot and falls away from it still meets the wall", () => {
+    for (let yaw = 0; yaw < 6; yaw += 0.7) {
+      const b = make("churchSteeple", 1, yaw);
+      const at = (x: number, y: number, z: number) => blockToWorld(b, x, y, z);
+      // 0.19 m under the roof, its box reaching 0.2 m: out through each wall in a step, falling, level or rising
+      for (const [x, z] of [[-1.6, 0.8], [1.6, -0.8], [0.8, 1.6], [-0.8, -1.6]] as const)
+        for (const dy of [-0.07, 0]) {
+          const from = at(x, b.height - 0.19, z);
+          const to = at(Math.abs(x) > 1 ? x * 1.6 : x, b.height - 0.19 + dy, Math.abs(z) > 1 ? z * 1.6 : z);
+          expect(clipBlock(b, from, to, () => 0.2)).toMatchObject({ entering: false, surface: { kind: "wall" } });
+        }
+      // Onto the spire from outside: still a hit on it.
+      expect(clipBlock(b, at(4, b.height + 1, 0), at(0, b.height + 1, 0), () => 0.2)).toMatchObject({ entering: true, surface: { kind: "spire" } });
+    }
+  });
+
   test.each(BLOCK_TYPE_IDS)("BLDG-12: no light debris passes through a standing part of a %s", (type) => {
     const rng = createRng(11);
     let checked = 0;

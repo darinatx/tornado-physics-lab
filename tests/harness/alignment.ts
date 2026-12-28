@@ -74,7 +74,7 @@ export function patchTornado(spec: PatchSpec): { p: TornadoParams; start: { x: n
   const state = (cx: number, cz: number): TornadoState => ({
     center: { x: cx, z: cz },
     velocity: { x: d.x * p.translationSpeed, z: d.z * p.translationSpeed },
-    vMax: p.vPeak, rMax: p.rMax, alpha: p.alpha, inflowRatio: p.inflowRatio, inflowDepth: p.inflowDepth,
+    vMax: p.vPeak, rMax: p.rMax, alpha: p.alpha, inflowRatio: p.inflowRatio, inflowDepth: p.inflowLayer * p.rMax,
     updraftMax: p.updraftMax, overshoot: p.overshoot, zPeak: p.zPeak, rotation: p.rotation,
   });
   let back = 2 * p.rMax;
