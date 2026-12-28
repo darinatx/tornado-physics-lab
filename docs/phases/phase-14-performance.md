@@ -393,7 +393,7 @@ now worked out less often. You approved both looks on 2026-12-24.
 - [x] Slice C: the size target (SIM-19): met with slice D (2026-12-24). All three scenes' fingerprints unchanged by the slice: done 2026-12-24
 - [x] Slice D: results compared over several seeds inside the limits set beforehand; every thread within its budget in all three scenes (2026-12-24)
 - [x] Every shortcut's wake-up tests pass (slices C and D, 2026-12-24)
-- [x] No new pass-through, and no criterion that passed at `phase-13-done` fails (2026-12-27: TERR-24 did, by a share of a cheaper step; the user accepted a limit in ms, which it meets)
+- [x] No new pass-through, and no criterion that passed at `phase-13-done` fails (2026-12-27: TERR-24 did, by a share of a cheaper step; the user accepted a limit in ms, which it meets; since the last fix, 2026-12-28, the three-spot test fails in one storm on an older fault, a tree that pushes rubble into the ground: deferred by the user, BL-139)
 - [x] Every backlog item above closed, or decided by the user (2026-12-27)
 - [x] Profiling slice done; before and after for every row of "Where it stands" (2026-12-27). One must target is missed, 2× in the mixed town: accepted by the user, 2026-12-27 (BL-121)
 - [x] `npm run verify:fast` passes (2026-12-28, after the last fix); README, specs, retro and simplifications written
