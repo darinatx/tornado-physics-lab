@@ -27,9 +27,10 @@ import type { BlockSpec, BlockBuilding, BlockFailure } from "../core/blocks/type
 import { isLead, worldToBlock } from "../core/blocks/layout";
 import { mixedTownPlan } from "./mixedTown";
 import type { TownId } from "./mixedTown";
+import { isPreview, previewTown } from "./previewTowns";
 import { townPaving } from "./streets";
 import { pavedWithin } from "../core/terrain/paving";
-import type { Paving } from "../core/terrain/paving";
+import type { Paved } from "../core/terrain/paving";
 import { UNIT } from "../config/blockTypes";
 import { TREES } from "../config/trees";
 import { parkedVehicles, VehicleYard } from "./vehicles";
@@ -60,7 +61,7 @@ export interface World {
   /** The trees and their damage (Spec 15); null for explicit layouts and runs without trees. */
   readonly trees: TreeStand | null;
   /** Streets and driveways (Spec 05 v1.3); null in a town without them. */
-  readonly paving: Paving | null;
+  readonly paving: Paved | null;
   /** The power lines (Spec 23); null but in the mixed town. */
   readonly poles: PoleStand | null;
   /** Parked vehicles and what became of them (Spec 23); null but in the mixed town. */
@@ -111,7 +112,7 @@ function clearOfBlocks(trees: TreeSpec[], blocks: readonly BlockBuilding[]): Tre
 }
 
 /** Trees whose trunks keep clear of streets and driveways (Spec 15 v1.12), renumbered. */
-function clearOfPaving(trees: TreeSpec[], paving: Paving | null): TreeSpec[] {
+function clearOfPaving(trees: TreeSpec[], paving: Paved | null): TreeSpec[] {
   if (!paving) return trees;
   return trees.filter((t) => !pavedWithin(paving, t.x, t.z, t.dbh / 2 + TREES.partClear)).map((t, id) => ({ ...t, id }));
 }
@@ -120,7 +121,7 @@ function clearOfPaving(trees: TreeSpec[], paving: Paving | null): TreeSpec[] {
 export interface TownLayout {
   hood: Neighborhood;
   blocks: BlockBuilding[];
-  paving: Paving | null;
+  paving: Paved | null;
   trees: TreeSpec[] | null;
   poles: PoleSpec[] | null;
   vehicles: VehicleSpec[] | null;
@@ -129,6 +130,7 @@ export interface TownLayout {
 export const createWorld = (...town: Parameters<typeof layTown>): World => worldOf(layTown(...town));
 
 export function layTown(seed: number, withBuildings = true, area?: { x: number; z: number; radius: number }, houses?: readonly HouseSpec[], withTrees?: boolean, treeLots?: readonly number[], town: TownId = "houses", blockSpecs: readonly BlockSpec[] = []): TownLayout {
+  if (withBuildings && !houses && isPreview(town)) return previewTown(seed, town, (s) => layTown(s, true, undefined, undefined, undefined, undefined, "mixed"), withTrees !== false);
   const plan = withBuildings && !houses && town === "mixed" ? mixedTownPlan(seed) : null;
   const inArea = (b: { x: number; z: number }) => !area || Math.hypot(b.x - area.x, b.z - area.z) <= area.radius;
   const keep = area || plan ? (b: Building) => inArea(b) && (!plan || plan.houseAt(b.x, b.z)) : undefined;

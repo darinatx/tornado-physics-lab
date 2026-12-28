@@ -5,8 +5,10 @@
  */
 import { workerBlocks } from "./blockColliders";
 import { townHouses } from "./mixedTown";
+import type { HandTownId } from "./mixedTown";
+import { isPreview } from "./previewTowns";
 import { townVehicles } from "./vehicles";
-import { layoutHouses } from "./world";
+import { layoutHouses, layTown } from "./world";
 import type { FromHeavyWorker, ToHeavyWorker } from "./heavyBackend";
 import { HeavyEngine } from "./heavyEngine";
 import { initRapier } from "./structureWorld";
@@ -20,9 +22,16 @@ const post = (m: FromHeavyWorker & { epoch?: number }, transfer: Transferable[] 
 function handle(m: ToHeavyWorker & { epoch: number }): void {
   if (m.type === "reset") {
     engine?.dispose();
-    const houses = m.houses ? layoutHouses(m.seed, m.houses) : townHouses(m.seed, m.town).buildings;
-    const blocks = workerBlocks(m);
-    engine = new HeavyEngine(houses, m.dt, blocks, m.houses ? null : townVehicles(m.seed, m.town, houses, blocks));
+    const { town } = m;
+    if (!m.houses && isPreview(town)) {
+      const t = layTown(m.seed, true, undefined, undefined, undefined, undefined, town);
+      engine = new HeavyEngine(t.hood.buildings, m.dt, t.blocks, t.vehicles && { specs: t.vehicles, paving: t.paving });
+      return;
+    }
+    const hand = town as HandTownId | undefined;
+    const houses = m.houses ? layoutHouses(m.seed, m.houses) : townHouses(m.seed, hand).buildings;
+    const blocks = workerBlocks({ ...m, town: hand });
+    engine = new HeavyEngine(houses, m.dt, blocks, m.houses ? null : townVehicles(m.seed, hand, houses, blocks));
     return;
   }
   if (!engine) return;

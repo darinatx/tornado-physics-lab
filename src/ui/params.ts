@@ -96,14 +96,14 @@ export function createPanel(
   const townChoice = { town: sim.town };
   tip(
     gui
-      .add(townChoice, "town", { "Mixed town": "mixed", "Houses only": "houses" } satisfies Record<string, TownId>)
+      .add(townChoice, "town", { "Mixed town": "mixed", "Houses only": "houses", "Winding street (preview)": "winding", "Four mixed towns (preview)": "four" } satisfies Record<string, TownId>)
       .name("Town")
       .onChange((town: TownId) => {
         sim.reset(undefined, town);
         gate.wait();
         actions.onRestart?.();
       }),
-    "What stands in the tornado's way. Mixed town: houses around a shopping strip and an industrial edge, each kind of building failing in its own way. Houses only: homes everywhere. Switching rebuilds the town and keeps your tornado settings.",
+    "What stands in the tornado's way. Mixed town: houses around a shopping strip and an industrial edge, each kind of building failing in its own way. Houses only: homes everywhere. The previews try out parts of the generated cities still being built: one winding street, and a town four times as large. Switching rebuilds the town and keeps your tornado settings.",
   );
   const presetCtl = tip(
     gui.add(presetChoice, "preset", presetOptions).name("Tornado strength"),

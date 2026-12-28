@@ -1,6 +1,6 @@
 /**
  * One wood pole (Spec 23): what it is made of, what the wind on it and its wires puts on it, and which part
- * gives way. Lines run along the world's x. Pure: no Three.js, no shared random stream.
+ * gives way. Lines run along the world's x unless a pole says otherwise (`way`). Pure: no Three.js, no shared random stream.
  */
 import { AIR_DENSITY, GRAVITY } from "../../config/atmosphere";
 import { POLES } from "../../config/poles";
@@ -29,6 +29,10 @@ export interface PoleSpec {
   soil: number;
   /** Which of its conductors comes off first (0 or 2: the arm's ends). */
   loose: 0 | 2;
+  /** The way its line runs, where that isn't along x: from the pole before it and on to the next (unit vectors x, z; x, z). */
+  way?: readonly [number, number, number, number];
+  /** What holds it against its wires' steady pull at a bend or an end: a guy to this spot, or a brace pole standing there. */
+  stay?: { readonly x: number; readonly z: number; readonly brace: boolean };
 }
 
 /** Mean bending strength (Pa) of sound poles this big around at the groundline (m). */
@@ -41,7 +45,7 @@ export const sectionMoment = (sigma: number, c: number): number => (sigma * c * 
 export const decayChance = (t: number): number => Math.min(1, POLES.decay.p[0] * Math.pow(t, POLES.decay.p[1]));
 export const decayLoss = (t: number): number => Math.max(0, POLES.decay.loss[0] * t - POLES.decay.loss[1]);
 
-export function makePole(at: Pick<PoleSpec, "id" | "line" | "k" | "x" | "z" | "cls">, rng: () => number): PoleSpec {
+export function makePole(at: Pick<PoleSpec, "id" | "line" | "k" | "x" | "z" | "cls" | "way" | "stay">, rng: () => number): PoleSpec {
   const g = POLES.girth[at.cls];
   const ground = g.ground[0] + rng() * (g.ground[1] - g.ground[0]);
   const { cov } = POLES.strength;
@@ -85,9 +89,10 @@ const AT = POLES.wires.map((w) => POLES.heights.reduce((b, h, i) => (Math.abs(h 
 
 /**
  * The wind's load on a pole that holds `held` m of its wires (half of each span), from the wind (x, z; m/s) at
- * POLES.heights. Only the wind across the line loads the wires. `armDown`: its arm's conductors hang lower.
+ * POLES.heights. Only the wind across the line loads the wires. `armDown`: its arm's conductors hang lower. `after`:
+ * how much of what it holds runs on to the next pole (m), where its line has a `way` of its own.
  */
-export function poleLoad(p: Pick<PoleSpec, "ground" | "top">, wind: ArrayLike<number>, held: number, armDown = false, out: PoleLoad = { mx: 0, mz: 0, conductor: 0 }): PoleLoad {
+export function poleLoad(p: Pick<PoleSpec, "ground" | "top" | "way">, wind: ArrayLike<number>, held: number, armDown = false, out: PoleLoad = { mx: 0, mz: 0, conductor: 0 }, after = held / 2): PoleLoad {
   const q = 0.5 * AIR_DENSITY;
   let mx = 0;
   let mz = 0;
@@ -99,6 +104,26 @@ export function poleLoad(p: Pick<PoleSpec, "ground" | "top">, wind: ArrayLike<nu
     mz += f * w;
   });
   out.conductor = 0;
+  if (p.way) {
+    // Each half span by the wind across it. (The wires' steady pull at a bend is its guy's: Spec 23.)
+    const [ax, az, bx, bz] = p.way;
+    POLES.wires.forEach((c, k) => {
+      const [u, w] = [wind[2 * AT[k]!]!, wind[2 * AT[k]! + 1]!];
+      const force = (tx: number, tz: number, l: number) => {
+        const v = tx * w - tz * u;
+        return q * POLES.wireCd * c.d * l * v * Math.abs(v);
+      };
+      const [f, g] = [force(ax, az, held - after), force(bx, bz, after)];
+      const [fx, fz] = [-f * az - g * bz, f * ax + g * bx];
+      if (c.id === "b") out.conductor = Math.hypot(fx, fz);
+      const y = armDown && c.arm ? POLES.dropped : c.y;
+      mx += fx * y;
+      mz += fz * y;
+    });
+    out.mx = mx;
+    out.mz = mz;
+    return out;
+  }
   POLES.wires.forEach((c, k) => {
     const w = wind[2 * AT[k]! + 1]!;
     const f = q * POLES.wireCd * c.d * held * w * Math.abs(w);
@@ -150,9 +175,9 @@ export function stepPole(p: PoleSpec, s: PoleState, load: PoleLoad, extra: { x: 
 }
 
 /** Per (m/s)² of a wind the same at every height: the largest groundline moment (across the line; N·m), and one
- *  conductor's force (N). */
+ *  conductor's force (N). (At a bend no wind is across both halves, so it is at most this.) */
 export function loadPerSpeed(p: Pick<PoleSpec, "ground" | "top">, held: number): { m: number; c: number } {
-  const L = poleLoad(p, Float64Array.from({ length: 2 * POLES.heights.length }, (_, i) => i % 2), held);
+  const L = poleLoad({ ground: p.ground, top: p.top }, Float64Array.from({ length: 2 * POLES.heights.length }, (_, i) => i % 2), held);
   return { m: L.mz, c: L.conductor };
 }
 

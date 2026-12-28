@@ -53,6 +53,61 @@ export function polesOf(seed: number, paving: Paving, houses: readonly Building[
   return out;
 }
 
+/** One line along any streets (Spec 24): from its corner's pole along two runs (points by distance), each pole the farthest on that is free and
+ *  keeps the wires near the row. Its poles in order from the first run's far end to the second's. */
+export function polesAlong(seed: number, corner: { x: number; z: number }, runs: readonly [Run, Run], free: (p: { x: number; z: number }) => boolean): PoleSpec[] {
+  const rng = createRng((seed ^ 0x510e527f) >>> 0);
+  const cls: PoleClass = rng() < POLES.class4 ? 4 : 5;
+  const [back, on] = runs.map(({ at, length }) => {
+    const place = (s: number) => (s > 0 ? at(s) : corner);
+    const long: number = POLES.spacing[1];
+    // (On the outside of a bend the row is longer than the street.)
+    const spans = (s: number, l: number) => {
+      const [p, m, e] = [place(s), at(s + l / 2), at(s + l)];
+      return Math.hypot(e.x - p.x, e.z - p.z) <= long && Math.hypot(m.x - (p.x + e.x) / 2, m.z - (p.z + e.z) / 2) <= POLES.bow && free(e);
+    };
+    // Where the farthest place leads nowhere, a nearer one: back to where the line can go on.
+    let best: number[] = [];
+    const row: number[] = [];
+    const dead = new Set<number>();
+    const go = (s: number): boolean => {
+      if (s > (best[best.length - 1] ?? 0)) best = [...row];
+      for (let l = long; l >= POLES.shortest; l -= POLES.step) {
+        if (s + l > length || dead.has(s + l) || !spans(s, l)) continue;
+        row.push(s + l);
+        if (go(s + l)) return true;
+        row.pop();
+        dead.add(s + l);
+      }
+      return s + long > length;
+    };
+    go(0);
+    return best.map(at);
+  }) as [{ x: number; z: number }[], { x: number; z: number }[]];
+  const row = [...back.reverse(), corner, ...on];
+  const toward = (k: number): [number, number] => {
+    const [a, b] = [row[k]!, row[k + 1]!];
+    const l = Math.hypot(b.x - a.x, b.z - a.z);
+    return [(b.x - a.x) / l, (b.z - a.z) / l];
+  };
+  return row.map((p, k) => {
+    const way: [number, number, number, number] = [...toward(Math.max(0, k - 1)), ...toward(Math.min(row.length - 2, k))];
+    // The way its wires pull: into the bend, or back along the line from its end.
+    let [px, pz] = k === 0 ? [way[0], way[1]] : k === row.length - 1 ? [-way[0], -way[1]] : [way[2] - way[0], way[3] - way[1]];
+    const l = Math.hypot(px, pz);
+    if (l < POLES.guy.from) return makePole({ id: k, line: 0, k, ...p, cls, way }, rng);
+    [px, pz] = [px / l, pz / l];
+    // A guy, or where a street or drive is in its way a steeper one, or a brace. (Else the pole stands by itself, set deeper.)
+    const at = ([out, brace]: readonly [number, boolean]) => ({ x: p.x - out * px, z: p.z - out * pz, brace });
+    const stay = ([[POLES.guy.out, false], [POLES.guy.steep, false], [-POLES.guy.brace, true], [-POLES.guy.steep, true]] as const).map(at).find(free);
+    return makePole({ id: k, line: 0, k, ...p, cls, way, ...(stay && { stay }) }, rng);
+  });
+}
+interface Run {
+  at: (s: number) => { x: number; z: number };
+  length: number;
+}
+
 /** Runs of places 40–45 m apart among those free: as few runs, and as many poles in them, as the places allow. */
 function chains(ok: readonly boolean[], rng: () => number): number[][] {
   const [a, b] = [Math.round(POLES.spacing[0] / POLES.step), Math.round(POLES.spacing[1] / POLES.step)];
@@ -109,6 +164,12 @@ export const SPAN = { strung: 0, down: 1 } as const;
 export const POLE_STRIDE = 16;
 const BY = ["wind", "row", "tree", "debris"] as const;
 
+/** What a piece flying into `met` wires pushes the line with (N), as a steady push that bends the poles as much. */
+function flight(speed: number, mass: number, met: number): number {
+  const brief = Math.min(1, (4 * 2 * POLES.give) / (Math.max(speed, 1) * POLES.sway));
+  return brief * Math.min((mass * speed * speed) / (2 * POLES.give), met * POLES.stops);
+}
+
 export interface PoleBreak {
   index: number;
   time: number;
@@ -133,6 +194,8 @@ export class PoleStand {
   private pulls: { at: number; index: number; x: number; z: number; by: "tree" | "debris" }[] = [];
   private readonly touched = new Set<number>();
   private readonly view = new Set<number>();
+  /** The spans of lines that don't run along x, by their first pole. (A town of them will need them by place.) */
+  private readonly loose: number[] = [];
   /** Lines by their z, for what flies through. */
   private readonly lines: { z: number; x0: number; x1: number; first: number; last: number }[] = [];
   private readonly per: { m: number; c: number }[];
@@ -146,12 +209,24 @@ export class PoleStand {
     this.per = specs.map((p) => loadPerSpeed(p, 1));
     specs.forEach((p, i) => {
       if (this.next(i) < 0) this.spans[i] = SPAN.down;
+      if (p.way) {
+        if (this.next(i) >= 0) this.loose.push(i);
+        return;
+      }
       const l = this.lines[this.lines.length - 1];
       if (l && specs[l.first]!.line === p.line) {
         l.x1 = p.x;
         l.last = i;
       } else this.lines.push({ z: p.z, x0: p.x, x1: p.x, first: i, last: i });
     });
+  }
+
+  /** From one pole of a line to another: the way (unit x, z) and how far (m). */
+  private between(a: number, b: number): { tx: number; tz: number; gap: number } {
+    const [p, q] = [this.specs[a]!, this.specs[b]!];
+    if (!p.way) return { tx: 1, tz: 0, gap: Math.abs(q.x - p.x) };
+    const gap = Math.hypot(q.x - p.x, q.z - p.z);
+    return { tx: gap ? (q.x - p.x) / gap : 1, tz: gap ? (q.z - p.z) / gap : 0, gap };
   }
 
   /** The next pole in its line (+1 east, −1 west), or −1. */
@@ -176,7 +251,7 @@ export class PoleStand {
       if (!this.hanging.has(k)) break;
       mass += poleMass(this.specs[k]!);
     }
-    return { gap: Math.abs(this.specs[k]!.x - this.specs[i]!.x), mass };
+    return { gap: this.between(i, k).gap, mass };
   }
 
   /** Wire it holds now (m): half of what is on each side. */
@@ -214,7 +289,8 @@ export class PoleStand {
       while (this.strung(b, 1) && (b === i || this.hanging.has(b))) b++;
       const p = this.specs[i]!;
       const w = windAt({ x: p.x, y: POLES.arm.y, z: p.z }, s, terrain);
-      if (wiresPart(this.specs[b]!.x - this.specs[a]!.x, w.z)) for (let k = a; k < b; k++) this.spanDown(k);
+      const g = this.between(a, b);
+      if (wiresPart(g.gap, g.tx * w.z - g.tz * w.x)) for (let k = a; k < b; k++) this.spanDown(k);
     }
     const pulled = new Map<number, { x: number; z: number; by: "tree" | "debris" }>();
     if (this.pulls.length) {
@@ -258,7 +334,7 @@ export class PoleStand {
       const pole = loadPerSpeed(p, 0).m;
       const next = nextWind(p, st, held, { m: pole + (per.m - pole) * held, c: per.c * held });
       const extra = pulled.get(i);
-      const mass = e.mass - o.mass;
+      const mass = p.way ? e.mass + o.mass : e.mass - o.mass;
       // (Below there the wind is no stronger; 3% for the wires just above.)
       if (u < 0.97 * next && !extra && !mass) {
         if (skip) this.due[i] = n + this.bound.wait(p.x, p.z, 0.97 * next - u, POLES.maxSkip, far);
@@ -272,7 +348,14 @@ export class PoleStand {
       const before = st.dod;
       const lean = st.lean;
       const pull = { x: hangingPull(mass) + (extra?.x ?? 0), z: extra?.z ?? 0 };
-      if (stepPole(p, st, poleLoad(p, this.wind, held, st.dod >= 2, this.load), pull)) {
+      if (p.way) {
+        // What hangs on either side pulls along that side.
+        const [ax, az, bx, bz] = p.way;
+        const h = hangingPull(1);
+        pull.x = h * (e.mass * bx - o.mass * ax) + (extra?.x ?? 0);
+        pull.z = h * (e.mass * bz - o.mass * az) + (extra?.z ?? 0);
+      }
+      if (stepPole(p, st, poleLoad(p, this.wind, held, st.dod >= 2, this.load, e.gap / 2), pull)) {
         st.brokenAt = time;
         st.mph = u / MS_PER_MPH;
         st.by = extra ? extra.by : e.mass || o.mass ? "row" : "wind";
@@ -294,13 +377,19 @@ export class PoleStand {
     while (this.next(i) >= 0 && this.specs[i + 1]!.x < x) i++;
     if (this.next(i) < 0 || this.spans[i] !== SPAN.strung) return;
     const [a, b] = [this.specs[i]!, this.specs[i + 1]!];
-    const share = (x - a.x) / (b.x - a.x);
+    this.strikeAt(i, (x - a.x) / (b.x - a.x), force, at, by);
+  }
+
+  /** The same `share` of the way from pole i to the next. */
+  private strikeAt(i: number, share: number, force: number, at: number, by: "tree" | "debris"): void {
+    if (this.spans[i] !== SPAN.strung) return;
+    const { tx, tz } = this.between(i, i + 1);
     // A tree hangs on the wires and draws its two poles together; a piece pushes them the way it flies.
     const f = force * POLES.arm.y;
-    if (by === "debris") this.pulls.push({ at, index: i, x: 0, z: f * (1 - share), by }, { at, index: i + 1, x: 0, z: f * share, by });
+    if (by === "debris") this.pulls.push({ at, index: i, x: -tz * f * (1 - share), z: tx * f * (1 - share), by }, { at, index: i + 1, x: -tz * f * share, z: tx * f * share, by });
     else {
       const t = Math.min(f, WIRES_HOLD * POLES.arm.y);
-      this.pulls.push({ at, index: i, x: t * (1 - share), z: 0, by }, { at, index: i + 1, x: -t * share, z: 0, by });
+      this.pulls.push({ at, index: i, x: tx * t * (1 - share), z: tz * t * (1 - share), by }, { at, index: i + 1, x: -tx * t * share, z: -tz * t * share, by });
       if (force > WIRES_HOLD) this.spanDown(i);
     }
   }
@@ -309,6 +398,10 @@ export class PoleStand {
    *  from the ground to its tip, `mass` kg, at time `at`. */
   treeFalls(x: number, z: number, dir: number, height: number, mass: number, at: number): void {
     const [dx, dz] = [Math.cos(dir), Math.sin(dir)];
+    for (const i of this.loose) {
+      const c = this.cross(i, x, z, dx, dz);
+      if (c && Math.hypot(c.s, POLES.band[0]) <= height) this.strikeAt(i, c.share, mass * 9.81, at, "tree");
+    }
     if (Math.abs(dz) < 1e-3) return;
     for (const l of this.lines) {
       const s = (l.z - z) / dz;
@@ -317,6 +410,17 @@ export class PoleStand {
       const at_ = x + s * dx;
       if (at_ > l.x0 && at_ < l.x1) this.strike(l.first, at_, mass * 9.81, at, "tree");
     }
+  }
+
+  /** Where the way from (x, z) along (dx, dz) crosses the span from pole i: how many times (dx, dz) on, and the share of the span. */
+  private cross(i: number, x: number, z: number, dx: number, dz: number): { s: number; share: number } | null {
+    const [a, b] = [this.specs[i]!, this.specs[i + 1]!];
+    const [ex, ez] = [b.x - a.x, b.z - a.z];
+    const det = dx * ez - dz * ex;
+    if (Math.abs(det) < 1e-9) return null;
+    const s = ((a.x - x) * ez - (a.z - z) * ex) / det;
+    const share = ((a.x - x) * dz - (a.z - z) * dx) / det;
+    return s >= 0 && share > 0 && share < 1 ? { s, share } : null;
   }
 
   /** Does a step between these heights come by the wires, for a piece of this size (m)? */
@@ -328,9 +432,19 @@ export class PoleStand {
 
   /** A heavy piece (or vehicle) `size` m across that went from `a` to `b` in a step: did it meet a line's wires? */
   pieceFlies(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }, size: number, mass: number, speed: number, at: number): void {
-    if (!this.atWires(a.y, b.y, size) || a.z === b.z) return;
+    if (!this.atWires(a.y, b.y, size)) return;
     const lo = POLES.band[0] - size / 2;
     const hi = POLES.band[1] + size / 2;
+    for (const i of this.loose) {
+      const c = this.cross(i, a.x, a.z, b.x - a.x, b.z - a.z);
+      if (!c || c.s >= 1) continue;
+      const y = a.y + c.s * (b.y - a.y);
+      const met = y < lo || y > hi ? 0 : POLES.wires.filter((w) => Math.abs(w.y - y) < size / 2).length;
+      if (!met) continue;
+      const { tx, tz } = this.between(i, i + 1);
+      this.strikeAt(i, c.share, Math.sign(tx * (b.z - a.z) - tz * (b.x - a.x)) * flight(speed, mass, met), at, "debris");
+    }
+    if (a.z === b.z) return;
     for (const l of this.lines) {
       const t = (l.z - a.z) / (b.z - a.z);
       if (t < 0 || t >= 1) continue;
@@ -339,8 +453,7 @@ export class PoleStand {
       if (y < lo || y > hi || x <= l.x0 || x >= l.x1) continue;
       const met = POLES.wires.filter((w) => Math.abs(w.y - y) < size / 2).length;
       if (!met) continue;
-      const brief = Math.min(1, (4 * 2 * POLES.give) / (Math.max(speed, 1) * POLES.sway));
-      this.strike(l.first, x, Math.sign(b.z - a.z) * brief * Math.min((mass * speed * speed) / (2 * POLES.give), met * POLES.stops), at, "debris");
+      this.strike(l.first, x, Math.sign(b.z - a.z) * flight(speed, mass, met), at, "debris");
     }
   }
 

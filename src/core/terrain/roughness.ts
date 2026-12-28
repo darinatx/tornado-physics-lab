@@ -8,7 +8,7 @@ import type { CoverKind } from "../../config/terrain";
 import { TERRAIN_BETA } from "../../config/wind";
 import type { TerrainClass } from "../wind/types";
 import { onLot, pavedShare, surfaceAt } from "./paving";
-import type { Paving } from "./paving";
+import type { Paved } from "./paving";
 
 /**
  * A roughness map (read-only data, safe to post to a worker). Values are natural logs of z₀
@@ -275,7 +275,7 @@ export interface GroundCover {
   /** Area the grid must cover (before its margin); default the rects and the buildings. */
   bounds?: { x0: number; z0: number; x1: number; z1: number };
   /** Streets and driveways over all of it (Spec 05 v1.3): pavement. */
-  paving?: Paving;
+  paving?: Paved;
 }
 
 export function coverAt(c: GroundCover, x: number, z: number): CoverKind {

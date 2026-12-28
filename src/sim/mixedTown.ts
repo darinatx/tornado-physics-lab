@@ -8,7 +8,7 @@ import { PARK_PATHS, PARKING, STREETS } from "../config/terrain";
 import { buildingSpecs, footprint, isLead, randomBlockSpec } from "../core/blocks/layout";
 import type { BlockSpec } from "../core/blocks/types";
 import { STALL_PITCH } from "../core/terrain/paving";
-import type { Paving } from "../core/terrain/paving";
+import type { Paved } from "../core/terrain/paving";
 import type { GroundCover } from "../core/terrain/roughness";
 import { CITY, generateNeighborhood, pickClass, withTwoStoryHomes } from "./city";
 import type { Neighborhood } from "./city";
@@ -16,7 +16,9 @@ import { createRng } from "./rng";
 import { townPaving } from "./streets";
 import { townCover } from "./terrain";
 
-export type TownId = "houses" | "mixed";
+/** The two hand-planned towns (Spec 05), and the previews of generated ones (Spec 24; `previewTowns.ts`). */
+export type HandTownId = "houses" | "mixed";
+export type TownId = HandTownId | "winding" | "four";
 
 /** The town the app opens on (the user's choice, 2026-12-21); the sim itself defaults to houses. */
 export const APP_TOWN: TownId = "mixed";
@@ -476,7 +478,7 @@ export function mixedTownPlan(seed: number): TownPlan {
 
 /** A town's houses. The mixed town keeps the houses-only town's outside its zones: the same
  *  houses, with the same ids and draws (CITY-07), but for its two-story homes (CITY-10). */
-export function townHouses(seed: number, town: TownId = "houses"): Neighborhood {
+export function townHouses(seed: number, town: HandTownId = "houses"): Neighborhood {
   if (town === "houses") return generateNeighborhood(seed);
   const plan = mixedTownPlan(seed);
   return withTwoStoryHomes(seed, generateNeighborhood(seed, (b) => plan.houseAt(b.x, b.z)));
@@ -487,7 +489,7 @@ const PAVED_ZONES: ReadonlySet<Zone["id"]> = new Set(["shopping", "industrial", 
 
 /** A town's ground cover (Spec 17): lawn over its square and farmland around; in the mixed town the
  *  shopping and industrial zones, the mall's and downtown's plots are paved but for its green pockets, courts, lots and lanes too (`Paving.blockLots`), and its streets and driveways laid (`paving`: the world's, when there is one). */
-export function coverOf(town: TownId, seed: number, paving?: Paving | null): GroundCover {
+export function coverOf(town: HandTownId, seed: number, paving?: Paved | null): GroundCover {
   const base = townCover(CITY.extent);
   if (town === "houses") return base;
   const plan = mixedTownPlan(seed);

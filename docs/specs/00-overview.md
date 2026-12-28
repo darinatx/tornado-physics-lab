@@ -1,6 +1,6 @@
 # Spec 00 — Overview
 
-Status: Draft (v0.2)
+Status: Draft (v0.3)
 
 ## Vision
 
@@ -43,6 +43,8 @@ explainable**, not CFD-accurate: every damage outcome can be traced to a physica
 | 10 | Debris impacts | core |
 | 16 | Storm report | sim + ui |
 | 21 | Mobile and touch | render + ui |
+| 24 | Generated towns (Phase 16, draft) | sim + core + render |
+| 25 | Farm buildings (Phase 16, draft) | core + sim |
 
 ## Conventions
 
@@ -52,7 +54,7 @@ explainable**, not CFD-accurate: every damage outcome can be traced to a physica
 - **Rotation:** cyclonic (counter-clockwise viewed from above), the Northern Hemisphere norm.
   An anticyclonic toggle may be added later.
 - **Acceptance criterion IDs:** `PREFIX-NN`, unique across all specs. Prefixes: WIND, LOAD,
-  DMG, DEB, CITY, REND, INST, SIM, STR, IMP, REP.
+  DMG, DEB, CITY, REND, INST, SIM, STR, IMP, REP, TOWN, FARM.
 
 ## Spec template
 
@@ -70,5 +72,6 @@ criteria, Simplifications / out of scope, Open questions, Changelog.
 
 ## Changelog
 
+- v0.3 (2026-12-28): specs 24 and 25 in the list.
 - v0.2 (2026-12-09): mobile goal added (Spec 21, Phase 10).
 - v0.1: initial draft.

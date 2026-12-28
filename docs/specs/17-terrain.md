@@ -1,6 +1,6 @@
 # Spec 17 — Terrain Roughness and Ground Cover
 
-Status: Approved (v1.10) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
+Status: Approved (v1.11) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
 and recorded below (CLAUDE.md rule 1).
 
 ## Purpose
@@ -312,7 +312,8 @@ All values go in `src/config/terrain.ts`.
   share summed over the field's cells equals their area measured point by point (±3%), whichever
   streets fall on grid nodes. Where buildings stand, the field is the buildings' (streets change no
   node whose building roughness exceeds its cover's). A ground track lodges and scours nothing on
-  them, and a cover without streets gives the same field as before.
+  them, and a cover without streets gives the same field as before. *(v1.11: the same for streets at any angle, bends and turning circles,
+  Spec 24's roads; there each cell's share is sampled, not added up from rectangles.)*
 
 ## Simplifications / out of scope
 
@@ -400,6 +401,7 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.11 (2026-12-28, Phase 16 slice A): TERR-29 holds for streets at any angle too (Spec 24, TOWN-10). The two towns' fields are unchanged. Approved.
 - v1.10 (2026-12-27, BL-129): what a mobile home that slides leaves in the roughness is written down as accepted. Text only: no rule, limit or figure changed. Approved.
 - v1.9 (2026-12-24, Phase 14 slice C, BL-018): an update works out only what a change can reach (decision 10, TERR-32), from the log of changes
   (Spec 08 v1.25). It takes about 10 ms once the code is warm, 60 before: reading the ground's scars was most of it, not the rebuild. The same

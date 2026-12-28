@@ -1,0 +1,164 @@
+/**
+ * Roads as lines and arcs in the ground material (Spec 24, Spec 06 REND-49): the lookup's lists (src/core/terrain/roads.ts) as four small
+ * textures, and the shader that works out each pixel from them with the same rules as `roadSurface`. Painted as the grid's streets are.
+ */
+import * as THREE from "three";
+import { ROAD_CLASSES, ROADS } from "../config/roads";
+import { STREETS } from "../config/terrain";
+import { DRIVE, PIECE } from "../core/terrain/roads";
+import type { RoadNet } from "../core/terrain/roads";
+
+const f = (v: number) => v.toFixed(4);
+/** Entries of the list in a row of its texture. */
+const ROW = 1024;
+
+export interface RoadTexels {
+  pieces: Float32Array;
+  drives: Float32Array;
+  cells: Float32Array;
+  list: Float32Array;
+}
+
+/** The lists as the shader reads them: three texels a piece (its first with whether it has a curb in place of its class), two a drive,
+ *  one a cell, and the entries one after the other. */
+export function roadTexels(n: RoadNet): RoadTexels {
+  const pieces = Float32Array.from(n.pieces);
+  const curbs = Object.values(ROAD_CLASSES).map((c) => (c.curb ? 1 : 0));
+  for (let q = 0; q < pieces.length; q += PIECE) pieces[q + 1] = curbs[pieces[q + 1]!]!;
+  const count = n.nx * n.nz;
+  const cells = new Float32Array(4 * count);
+  for (let k = 0; k < count; k++) cells.set([n.cells[3 * k]!, n.cells[3 * k + 1]!, n.cells[3 * k + 2]!], 4 * k);
+  const list = new Float32Array(ROW * Math.max(1, Math.ceil(n.list.length / ROW)));
+  list.set(n.list);
+  return { pieces, drives: n.drives.length ? Float32Array.from(n.drives) : new Float32Array(DRIVE), cells, list };
+}
+
+export class RoadLayer {
+  readonly uniforms = {
+    roadOn: { value: 0 },
+    roadPieces: { value: null as THREE.Texture | null },
+    roadDrives: { value: null as THREE.Texture | null },
+    roadCells: { value: null as THREE.Texture | null },
+    roadList: { value: null as THREE.Texture | null },
+    /** The lookup's first corner (x, z) and its cells (x, z). */
+    roadGrid: { value: new THREE.Vector4(0, 0, 1, 1) },
+  };
+  private last: RoadNet | null = null;
+
+  constructor() {
+    this.fill({ pieces: new Float32Array(PIECE), drives: new Float32Array(DRIVE), cells: new Float32Array(4), list: new Float32Array(ROW) }, 1, 1);
+  }
+
+  private fill(t: RoadTexels, nx: number, nz: number): void {
+    const u = this.uniforms;
+    const make = (slot: { value: THREE.Texture | null }, data: Float32Array, w: number, h: number, format: THREE.PixelFormat) => {
+      slot.value?.dispose();
+      const tex = new THREE.DataTexture(data, w, h, format, THREE.FloatType);
+      tex.minFilter = tex.magFilter = THREE.NearestFilter;
+      tex.needsUpdate = true;
+      slot.value = tex;
+    };
+    make(u.roadPieces, t.pieces, PIECE / 4, t.pieces.length / PIECE, THREE.RGBAFormat);
+    make(u.roadDrives, t.drives, DRIVE / 4, t.drives.length / DRIVE, THREE.RGBAFormat);
+    make(u.roadCells, t.cells, nx, nz, THREE.RGBAFormat);
+    make(u.roadList, t.list, ROW, t.list.length / ROW, THREE.RedFormat);
+  }
+
+  /** Draw these roads (null: none). */
+  set(n: RoadNet | null): void {
+    if (n === this.last) return;
+    this.last = n;
+    this.uniforms.roadOn.value = n ? 1 : 0;
+    if (!n) return;
+    this.fill(roadTexels(n), n.nx, n.nz);
+    this.uniforms.roadGrid.value.set(n.x0, n.z0, n.nx, n.nz);
+  }
+
+  /** `roadSurface(w, px)`: the paved color at world (x, z) and, in alpha, how much of the pixel (`px` m across in x and z) it covers. After
+   *  StreetLayer.glslHead, whose paint it uses. */
+  static readonly glslHead = `
+uniform float roadOn;
+uniform sampler2D roadPieces;
+uniform sampler2D roadDrives;
+uniform sampler2D roadCells;
+uniform sampler2D roadList;
+uniform vec4 roadGrid;
+int roadEntry(int k) { return int(texelFetch(roadList, ivec2(k % ${ROW}, k / ${ROW}), 0).r + 0.5); }
+vec4 roadSurface(vec2 w, vec2 px) {
+  vec2 at = floor((w - roadGrid.xy) / ${f(ROADS.cell)});
+  if (at.x < 0.0 || at.y < 0.0 || at.x >= roadGrid.z || at.y >= roadGrid.w) return vec4(0.0);
+  vec4 cell = texelFetch(roadCells, ivec2(at), 0);
+  if (cell.y + cell.z < 0.5) return vec4(0.0);
+  int from = int(cell.x + 0.5);
+  int np = int(cell.y + 0.5);
+  int nd = int(cell.z + 0.5);
+  float p = max(px.x, px.y);
+  // Far away a road is thinner than a pixel: its share of the pixel instead of its edge.
+  float afar = smoothstep(1.0, 4.0, p);
+  float d = 1e6;
+  float curb = 1.0;
+  float half_ = 1.0;
+  float bare = 1.0;
+  // The distance to the nearest edge (pieceDistance in roads.ts).
+  for (int k = 0; k < np; k++) {
+    int q = roadEntry(from + k);
+    vec4 a = texelFetch(roadPieces, ivec2(0, q), 0);
+    vec4 b = texelFetch(roadPieces, ivec2(1, q), 0);
+    float e;
+    vec2 off = vec2(0.0);
+    if (a.x < 0.5) {
+      vec2 r = b.zw - b.xy;
+      float l2 = dot(r, r);
+      off = w - b.xy - (l2 > 0.0 ? clamp(dot(w - b.xy, r) / l2, 0.0, 1.0) : 0.0) * r;
+      e = length(off) - a.z;
+    } else {
+      vec4 c = texelFetch(roadPieces, ivec2(2, q), 0);
+      vec2 u = w - b.xy;
+      float l = length(u);
+      float on = dot(u, b.zw);
+      float side = abs(u.y * b.z - u.x * b.w);
+      if (a.x > 1.5) e = on >= l * c.x && on * c.x + side * c.y <= c.z ? a.w - l : 1e6;
+      else if (on >= l * c.x) {
+        off = u * (1.0 - a.w / max(l, 1e-3));
+        e = abs(l - a.w) - a.z;
+      } else {
+        off = vec2(on - a.w * c.x, side - a.w * c.y);
+        e = length(off) - a.z;
+      }
+    }
+    if (e < d) {
+      d = e;
+      curb = a.y;
+      half_ = max(a.z, 1.0);
+    }
+    if (afar > 0.0 && a.x < 1.5) {
+      float away = length(off);
+      vec2 n = away > 1e-3 ? abs(off) / away : vec2(0.7071);
+      float edge = a.z + a.y * ${f(STREETS.curb)};
+      bare *= 1.0 - streetSpan(away, -edge, edge, max(dot(n, px), 1e-3));
+    }
+  }
+  float road = mix(clamp(0.5 - (d - curb * ${f(STREETS.curb)}) / p, 0.0, 1.0), 1.0 - bare, afar);
+  // The driveways and walks (onDriveIn in roads.ts).
+  float drive = 0.0;
+  float along = 0.0;
+  float flare = ${f(STREETS.flare)} * clamp(1.0 - d / ${f(STREETS.flareLength)}, 0.0, 1.0);
+  for (int k = 0; k < nd; k++) {
+    int q = roadEntry(from + np + k);
+    vec4 a = texelFetch(roadDrives, ivec2(0, q), 0);
+    vec4 b = texelFetch(roadDrives, ivec2(1, q), 0);
+    vec2 u = w - a.xy;
+    float s = dot(u, a.zw);
+    float v = u.x * a.w - u.y * a.z;
+    float hw = b.y + step(1.0, b.y) * flare;
+    vec2 m = abs(a.zw);
+    float c = streetSpan(s, 0.0, b.x, max(dot(m, px), 1e-4)) * streetSpan(v, -hw, hw, max(dot(m.yx, px), 1e-4));
+    if (c > drive) {
+      drive = c;
+      along = b.x - s;
+    }
+  }
+  float rim = curb * ${f(STREETS.gutter + STREETS.curb)} / (half_ + ${f(STREETS.curb)});
+  return streetPaint(w, p, d, road, drive, 0.0, along, 0.0, afar, curb * ${f(STREETS.gutter)}, rim, curb);
+}`;
+}

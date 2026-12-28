@@ -16,7 +16,7 @@ import { BAY, CELL } from "../core/blocks/types";
 import type { BlockBuilding, BlockSpec } from "../core/blocks/types";
 import { faceTangent } from "../core/damage/layout";
 import { mixedTownPlan } from "./mixedTown";
-import type { TownId } from "./mixedTown";
+import type { HandTownId } from "./mixedTown";
 import { FIXED_GROUPS } from "./townColliders";
 
 /** What a rigid-body engine needs to know of a typed building: what is gone. */
@@ -48,10 +48,10 @@ export function applyBlockState(b: BlockBuilding, st: BlockTownState): void {
 }
 
 /** A generated town's typed buildings, for a worker to rebuild. */
-export const townBlocks = (seed: number, town: TownId = "houses"): BlockBuilding[] => (town === "mixed" ? createBlocks(mixedTownPlan(seed).blocks) : []);
+export const townBlocks = (seed: number, town: HandTownId = "houses"): BlockBuilding[] => (town === "mixed" ? createBlocks(mixedTownPlan(seed).blocks) : []);
 
 /** A worker's typed buildings: an explicit layout's own (the lab), or the town's. */
-export const workerBlocks = (m: { seed: number; houses?: readonly unknown[]; blocks?: readonly BlockSpec[]; town?: TownId }): BlockBuilding[] =>
+export const workerBlocks = (m: { seed: number; houses?: readonly unknown[]; blocks?: readonly BlockSpec[]; town?: HandTownId }): BlockBuilding[] =>
   m.houses ? createBlocks(m.blocks ?? []) : townBlocks(m.seed, m.town);
 
 const FRICTION = 0.6;

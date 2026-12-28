@@ -195,6 +195,8 @@ export function lotTrees(
   seed: number,
   buildings: readonly Building[],
   out: TreeSpec[] = [],
+  /** Street trees too, along world x. (Along any other street: `rowTrees`.) */
+  alongStreet = true,
 ): TreeSpec[] {
   for (const b of buildings) {
     const rng = rngFor(
@@ -224,7 +226,7 @@ export function lotTrees(
     // Street trees: every 15 m along the street on half the street sides (per side, from its
     // key), at one phase along the whole side.
     const h = hash(`${seed}:${streetRowOf(b)}`);
-    if ((h % 1000) / 1000 < TREES.streetShare) {
+    if (alongStreet && (h % 1000) / 1000 < TREES.streetShare) {
       const phase = (((h >>> 10) % 1000) / 1000) * TREES.streetSpacing;
       const lz = lot.z0 + TREES.streetSetback;
       // Along the street: world x (the town's rows run along x).
@@ -354,6 +356,12 @@ export function countryTrees(
     }
   }
   return out;
+}
+
+/** Street trees at these places along any street (Spec 24), numbered from 0. */
+export function rowTrees(seed: number, places: readonly { x: number; z: number }[]): TreeSpec[] {
+  const rng = createRng((seed ^ 0x3c2a91b5) >>> 0);
+  return places.map((p, id) => makeTree(id, p.x, p.z, pickKind(rng, TREES.hardwoodShare), "street", rng));
 }
 
 /** The town's trees (Spec 15): lots and streets, then the open country, ids in that order;

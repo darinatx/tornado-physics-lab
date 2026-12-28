@@ -3,6 +3,8 @@
  * sim's ground cover, the roughness field and the drawing, each reading it in constant time.
  */
 import { PARK_PATHS, PARKING, STREETS } from "../../config/terrain";
+import { onRoadDrive, roadDistance, roadShare, roadSurface, roadWithin } from "./roads";
+import type { RoadNet } from "./roads";
 
 export interface Paving {
   /** The first north–south and east–west center lines (m), the blocks' pitch (m) and their count. */
@@ -41,6 +43,10 @@ export interface Paving {
   readonly park?: { readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number };
 }
 
+/** A town's streets: a block grid's, or roads as lines and arcs (Spec 24). Each lookup below answers for both. */
+export type Paved = Paving | RoadNet;
+export const isRoads = (p: Paved): p is RoadNet => "cells" in p;
+
 /** From one double row's spine to the next: two stalls and an aisle (m). */
 export const STALL_PITCH = 2 * PARKING.length + PARKING.aisle;
 
@@ -56,7 +62,8 @@ const NO_STREET = 1e6;
  * Signed distance from (x, z) to the nearest curb face (m, negative on the street). Streets meet in
  * arcs of the corner radius. The ground's shader (src/render/streets.ts) does the same.
  */
-export function curbDistance(p: Paving, x: number, z: number): number {
+export function curbDistance(p: Paved, x: number, z: number): number {
+  if (isRoads(p)) return roadDistance(p, x, z);
   const gx = (x - p.x0) / p.blockX;
   const gz = (z - p.z0) / p.blockZ;
   const i = Math.round(gx);
@@ -77,7 +84,8 @@ export function curbDistance(p: Paving, x: number, z: number): number {
 const flareOf = (halfWidth: number): number => (halfWidth < 1 ? 0 : STREETS.flare);
 
 /** Is (x, z) on a driveway or front walk (from the curb face in), or within `margin` m of one? */
-export function onDrive(p: Paving, x: number, z: number, margin = 0): boolean {
+export function onDrive(p: Paved, x: number, z: number, margin = 0): boolean {
+  if (isRoads(p)) return onRoadDrive(p, x, z, margin);
   const gx = (x - p.x0) / p.blockX;
   const gz = (z - p.z0) / p.blockZ;
   const bi = Math.floor(gx);
@@ -100,7 +108,8 @@ export function onDrive(p: Paving, x: number, z: number, margin = 0): boolean {
 }
 
 /** Is (x, z) on a block's own paved lot, or within `margin` m of it? */
-export function onLot(p: Paving, x: number, z: number, margin = 0): boolean {
+export function onLot(p: Paved, x: number, z: number, margin = 0): boolean {
+  if (isRoads(p)) return false;
   const bi = Math.floor((x - p.x0) / p.blockX);
   const bj = Math.floor((z - p.z0) / p.blockZ);
   if (bi < 0 || bj < 0 || bi >= p.nx || bj >= p.nz) return false;
@@ -133,7 +142,8 @@ export function pathDistance(p: Paving, x: number, z: number): number {
 }
 
 /** What is paved at (x, z) by the streets, or null: exactly what is drawn there (REND-35). */
-export function surfaceAt(p: Paving, x: number, z: number): Surface | null {
+export function surfaceAt(p: Paved, x: number, z: number): Surface | null {
+  if (isRoads(p)) return roadSurface(p, x, z);
   const d = curbDistance(p, x, z);
   if (d <= -STREETS.gutter) return "asphalt";
   if (d <= 0) return "gutter";
@@ -160,7 +170,8 @@ export function onStallLine(p: Paving, x: number, z: number): boolean {
 }
 
 /** Is any street, curb, driveway, path or paved lot of a block within `margin` m of (x, z)? */
-export function pavedWithin(p: Paving, x: number, z: number, margin: number): boolean {
+export function pavedWithin(p: Paved, x: number, z: number, margin: number): boolean {
+  if (isRoads(p)) return roadWithin(p, x, z, margin);
   return curbDistance(p, x, z) <= STREETS.curb + margin || onDrive(p, x, z, margin) || onLot(p, x, z, margin) || pathDistance(p, x, z) <= margin;
 }
 
@@ -169,7 +180,8 @@ export function pavedWithin(p: Paving, x: number, z: number, margin: number): bo
  * curbs, crossings, driveways and the blocks' own paved lots, by area, and the park's paths, counted on a
  * fine grid. Left out: the pavement inside rounded corners.
  */
-export function pavedShare(p: Paving, g: { cell: number; originX: number; originZ: number; nx: number; nz: number }): Float32Array {
+export function pavedShare(p: Paved, g: { cell: number; originX: number; originZ: number; nx: number; nz: number }): Float32Array {
+  if (isRoads(p)) return roadShare(p, g);
   const out = new Float32Array(g.nx * g.nz);
   const add = (x0: number, z0: number, x1: number, z1: number) => {
     const edge = (o: number, k: number) => o + (k - 0.5) * g.cell;

@@ -68,7 +68,7 @@ import { TerrainSender } from "../core/terrain/roughness";
 import type { GroundCover, Terrain } from "../core/terrain/roughness";
 import type { TerrainClass } from "../core/wind/types";
 import { TownRoughness } from "./terrain";
-import { coverOf } from "./mixedTown";
+import { townCoverOf } from "./previewTowns";
 import type { TownId } from "./mixedTown";
 import { GroundTrack } from "./groundTrack";
 import { TRACK } from "../config/terrain";
@@ -164,7 +164,7 @@ export function createSim(
     if (!withBuildings) return "open";
     if (!roughness) {
       roughRead = world.changes.end;
-      roughness = new TownRoughness(config.cover ?? (config.houses ? { base: "farmland", rects: [] } : coverOf(town, currentSeed, world.paving)), world.buildings, world.trees?.specs, world.blocks);
+      roughness = new TownRoughness(config.cover ?? (config.houses ? { base: "farmland", rects: [] } : townCoverOf(town, currentSeed, world.paving)), world.buildings, world.trees?.specs, world.blocks);
     }
     return roughness.field;
   }
@@ -173,7 +173,7 @@ export function createSim(
   function coverNow(): GroundCover {
     const key = `${config.terrainAt || params.terrain === "auto" ? "auto" : params.terrain}`;
     if (coverMemo?.key !== key) {
-      const base: GroundCover = config.cover ?? (config.houses ? { base: "farmland", rects: [] } : coverOf(town, currentSeed, world.paving));
+      const base: GroundCover = config.cover ?? (config.houses ? { base: "farmland", rects: [] } : townCoverOf(town, currentSeed, world.paving));
       const kind = ({ open: "farmland", suburban: "lawn", urban: "pavement" } as const)[key as TerrainClass];
       coverMemo = { key, cover: key === "auto" ? base : { base: kind, rects: [], ...(base.bounds ? { bounds: base.bounds } : {}) } };
     }

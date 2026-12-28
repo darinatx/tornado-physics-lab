@@ -1,7 +1,7 @@
 # Spec 05 — City Generation
 
-Status: Approved (v1.9) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
-mixed town (Phase 13). Generated cities arrive in Phase 16.
+Status: Approved (v1.10) — two hand-planned towns: the houses-only neighborhood (Phase 2) and the
+mixed town (Phase 13). Generated towns are [Spec 24](24-generated-towns.md) (Phase 16).
 
 ## Purpose
 
@@ -238,7 +238,8 @@ when it is built. Nothing is added per physics step. Drawing: Spec 06 REND-35.
 - Every street is the same local street: no wider arterials, and no road leaves the town. Curbs have no
   height in the physics (15 cm in reality), so nothing trips on them.
 - Both towns are planned by hand on one street grid; road networks, names, zoning rules and
-  settlement types come with city generation (Phase 16), which replaces the mixed town.
+  settlement types come with generated towns (Spec 24, Phase 16). The mixed town stays a choice beside them, and the reference for
+  speed and damage (the user, 2026-12-28).
 - Power poles and vehicles: Spec 23.
 - Ground cover (Spec 17) of the houses-only town: lawn over the neighborhood's square, lots and streets
   alike, farmland around it. In both towns the terrain roughness is worked out from the buildings and this
@@ -293,6 +294,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.10 (2026-12-28, Phase 16 slice A): generated towns have a spec of their own and don't replace the mixed town. Neither town changes. Approved.
 - v1.9 (2026-12-23, Phase 13 slice E): the interface names what `mixedTownPlan` returns since slice C (`TownPlan`). No change to the town. Approved.
 - v1.8 (2026-12-22, Phase 13 slice D): power poles and parked vehicles in the mixed town (Spec 23). Approved.
 - v1.7 (2026-12-22, Phase 13 slice C): downtown, the hospital, the high school and the mall laid out (CITY-15,

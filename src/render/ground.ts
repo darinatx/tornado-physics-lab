@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { RENDER } from "../config/render";
 import { TERRAIN } from "../config/terrain";
 import type { CoverKind } from "../config/terrain";
+import { isRoads } from "../core/terrain/paving";
 import { groundAt, isField } from "../core/terrain/roughness";
 import type { GroundCover, Terrain } from "../core/terrain/roughness";
 import type { TornadoState } from "../core/wind/types";
@@ -14,6 +15,7 @@ import { fetchDirection } from "../core/wind/windField";
 import { createRng } from "../sim/rng";
 import { CITY } from "../sim/city";
 import { TrackLayer } from "./groundTrackLayer";
+import { RoadLayer } from "./roads";
 import type { SendRows } from "./uploads";
 import { LOT_SHADE, splitCover, StreetLayer } from "./streets";
 import type { GroundTrack } from "../sim/groundTrack";
@@ -270,7 +272,8 @@ export function createGround(scene: THREE.Scene, send?: SendRows): Ground {
   };
   const trackLayer = new TrackLayer(send);
   const streets = new StreetLayer();
-  Object.assign(uniforms, trackLayer.uniforms, streets.uniforms);
+  const roads = new RoadLayer();
+  Object.assign(uniforms, trackLayer.uniforms, streets.uniforms, roads.uniforms);
   const material = new THREE.MeshLambertMaterial({ map: farm, color: 0xb4b8ae });
   material.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
@@ -292,7 +295,8 @@ uniform float groundSize;
 uniform mat3 lawnXf;
 uniform mat3 paveXf;
 ${TrackLayer.glslHead}
-${StreetLayer.glslHead}`,
+${StreetLayer.glslHead}
+${RoadLayer.glslHead}`,
       )
       .replace(
         "#include <map_fragment>",
@@ -302,6 +306,8 @@ ${StreetLayer.glslHead}`,
   vec2 wxz = vec2(vGroundUv.x - 0.5, 0.5 - vGroundUv.y) * groundSize;
   vec4 lawnC = texture2D(lawnMap, (lawnXf * vec3(vGroundUv, 1.0)).xy);
   vec4 paveC = texture2D(paveMap, (paveXf * vec3(vGroundUv, 1.0)).xy);
+  // (The lawn's lots are the grid's; where roads run any way, its mean shade, watered here more than there.)
+  if (roadOn > 0.5) lawnC.rgb = textureLod(lawnMap, vec2(0.5), 9.0).rgb * (0.93 + 0.14 * streetNoise(wxz / 11.0));
   diffuseColor.rgb = mix(diffuseColor.rgb, lawnC.rgb * 1.25, m.r);
   vec2 wpx = max(fwidth(wxz), vec2(1e-4));
   vec4 street = vec4(0.0);
@@ -314,7 +320,7 @@ ${StreetLayer.glslHead}`,
     street = streetSurface(wxz, wpx, ground.y);
     if (lot > 0.0) paint = stallPaint(wxz, wpx);
     slab = max(slab, lot);
-  }
+  } else if (roadOn > 0.5) street = roadSurface(wxz, wpx);
   diffuseColor.rgb = mix(diffuseColor.rgb, paveC.rgb * mix(1.1, ${(1.1 * LOT_SHADE).toFixed(3)}, lot), slab);
   diffuseColor.rgb = mix(diffuseColor.rgb, paint.rgb, paint.a);
   diffuseColor.rgb = mix(diffuseColor.rgb, street.rgb, street.a);
@@ -352,7 +358,10 @@ ${StreetLayer.glslHead}`,
       if (c === cover) return;
       cover = c;
       const split = c && splitCover(c);
-      streets.set(c?.paving ?? null, split ? split.lots : []);
+      const paving = c?.paving ?? null;
+      const net = paving && isRoads(paving) ? paving : null;
+      streets.set(paving && !isRoads(paving) ? paving : null, split ? split.lots : []);
+      roads.set(net);
       const base = split && split.rest;
       const px = size / MASK;
       // Feather each texel over the blend width by supersampling its footprint.

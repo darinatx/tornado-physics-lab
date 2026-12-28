@@ -19,6 +19,13 @@ export const POLES = {
   paveClear: 0.4,
   trunkClear: 1.5,
   wallClear: 1,
+  /** Along a street that bends: how far the wires may leave the poles' row in the middle of a span, and the shortest span (m). */
+  bow: 2,
+  shortest: 18,
+  /** A guy at a bend or an end: from this height, its foot this far out (m), and the least bend that has one (rad); its diameter (3/8 in
+   *  strand; look). Where a street is in its way, one with its foot at `steep`; else a
+   *  brace pole on the other side, its foot this far in. */
+  guy: { y: 8.4, out: 4.5, steep: 2.4, from: 0.06, d: 0.0095, brace: 3.2 },
   /** Fewest poles in a line. */
   least: 3,
 

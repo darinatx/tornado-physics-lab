@@ -17,10 +17,10 @@ import { normal } from "../core/trees/tree";
 import { rooms } from "../core/structure/contents";
 import { curbDistance, onDrive, STALL_PITCH } from "../core/terrain/paving";
 import { pushedIn } from "../core/vehicles/crush";
-import type { Paving } from "../core/terrain/paving";
+import type { Paved, Paving } from "../core/terrain/paving";
 import { CITY } from "./city";
 import { blockRect, mixedTownPlan } from "./mixedTown";
-import type { PavedLot, Rect, TownId, TownPlan } from "./mixedTown";
+import type { HandTownId, PavedLot, Rect, TownPlan } from "./mixedTown";
 import { createRng } from "./rng";
 import { garageDoorWidth, townPaving } from "./streets";
 
@@ -85,6 +85,74 @@ export function stallsIn(f: ArrayLike<number>): Stall[] {
 
 /** The turn of a nose pointing along (dx, dz). */
 const noseYaw = (dx: number, dz: number): number => Math.atan2(-dz, dx);
+
+/** The car in a house's garage, nose in: the first of these kinds that fits with room to open the door, if any does. */
+function garaged(b: Building, kind: VehicleKind): { kind: VehicleKind; x: number; z: number; yaw: number } | null {
+  const room = rooms({ width: b.width, depth: b.depth, hasGarage: true }).find((r) => r.name === "garage")!.rects[0]!;
+  const fits = [kind, "sedan" as const].find((k) => VEHICLES[k].length < room.z1 - room.z0 - 0.3 && VEHICLES[k].width < room.x1 - room.x0 - 1);
+  if (!fits) return null;
+  const l = { x: (room.x0 + room.x1) / 2, z: room.z0 + 0.2 + VEHICLES[fits].length / 2 };
+  const co = Math.cos(b.yaw);
+  const si = Math.sin(b.yaw);
+  // Nose in: along the house's +Z.
+  return { kind: fits, x: b.x + l.x * co + l.z * si, z: b.z - l.x * si + l.z * co, yaw: noseYaw(si, co) };
+}
+
+/** Every vehicle's own hold on pavement, on a stream that places nothing. */
+function gripped(seed: number, out: VehicleSpec[]): VehicleSpec[] {
+  const own = createRng((seed ^ 0xbb67ae85) >>> 0);
+  const [least, most] = VEHICLE_MOTION.gripRange;
+  for (const v of out) v.grip = Math.min(most, Math.max(least, 1 + VEHICLE_MOTION.gripCov * normal(own)));
+  return out;
+}
+
+/** The vehicles of houses along any street (Spec 24), by the mixed town's rules: in the garage, on the driveway, or at the curb in front.
+ *  `curb`: the point `ds` m along the street from house i and `in_` m inside the curb face, and the way a car there points (rad, from +x toward
+ *  +z); null where nobody parks. */
+export function roadVehicles(seed: number, houses: readonly Building[], paving: Paved, curb: (i: number, ds: number, in_: number) => { x: number; z: number; heading: number } | null): VehicleSpec[] {
+  const rng = createRng((seed ^ 0x6a09e667) >>> 0);
+  const P = VEHICLE_PLACES;
+  const out: VehicleSpec[] = [];
+  const jitter = () => (rng() - 0.5) * 2;
+  const add = (kind: VehicleKind, place: VehiclePlace, x: number, z: number, yaw: number, y = 0, house?: number) =>
+    out.push({ id: out.length, kind, place, x, z, y, yaw, color: pick(CAR_COLORS, rng()), grip: 1, ...(house !== undefined && { house }) });
+  houses.forEach((b, i) => {
+    const [ug, ud, uc, a, c, back] = [rng(), rng(), rng(), jitter(), jitter(), rng()];
+    const [k1, k2] = [pick(CARS, rng()), pick(CARS, rng())];
+    const d = VEHICLES[k2];
+    const g = b.panels.find((p) => p.isGarage);
+    if (g) {
+      const inside = garaged(b, k1);
+      if (inside && ug < P.garage) add(inside.kind, "garage", inside.x, inside.z, inside.yaw, IMPACT.slabTop, b.id);
+      if (ud >= P.driveway) return;
+      // On the drive's middle line (a wide one's left or right half), its nose a step from the door.
+      const [co, si] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+      const half = garageDoorWidth(g.len) / 2 + STREETS.driveMargin;
+      const u = g.u + Math.max(0, half - d.width / 2 - 0.35) * (c < 0 ? -1 : 1) * Math.min(1, Math.abs(c) * 2);
+      const v = -b.depth / 2 - (1.2 + 1.2 * Math.abs(a) + d.length / 2);
+      const way = back < P.backedIn ? -1 : 1;
+      add(k2, "driveway", b.x + u * co + v * si, b.z - u * si + v * co, noseYaw(way * si, way * co) + P.crooked * a);
+      return;
+    }
+    if (uc >= P.curb) return;
+    for (const ds of [6 * a, 6, -6, 8, -8]) {
+      const p = curb(i, ds, P.fromCurb + d.width / 2);
+      if (!p) return;
+      // Its length of curb, with room at both ends, clear of corners, of whatever crosses it and of the neighbors' cars.
+      let ok = out.every((o) => o.place !== "curb" || Math.hypot(o.x - p.x, o.z - p.z) > (VEHICLES[o.kind].length + d.length) / 2 + P.curbClear);
+      for (let k = -4; ok && k <= 4; k++) {
+        const s = ds + (k / 8) * (d.length + 2 * P.curbClear);
+        const [in_, over] = [curb(i, s, 0.05)!, curb(i, s, -0.05)!];
+        const e = curbDistance(paving, in_.x, in_.z);
+        ok = e <= 0 && e > -0.3 && !onDrive(paving, over.x, over.z);
+      }
+      if (!ok) continue;
+      add(k2, "curb", p.x, p.z, -p.heading);
+      return;
+    }
+  });
+  return gripped(seed, out);
+}
 
 export function parkedVehicles(seed: number, plan: TownPlan, houses: readonly Building[], blocks: readonly BlockBuilding[], paving: Paving): VehicleSpec[] {
   const rng = createRng((seed ^ 0x6a09e667) >>> 0);
@@ -165,16 +233,8 @@ export function parkedVehicles(seed: number, plan: TownPlan, houses: readonly Bu
     const g = b.panels.find((p) => p.isGarage);
     const { line, side } = streetOf(b);
     if (g) {
-      const room = rooms({ width: b.width, depth: b.depth, hasGarage: true }).find((r) => r.name === "garage")!.rects[0]!;
-      // The first kind that fits with room to open the door, if any does.
-      const fits = [k1, "sedan" as const].find((k) => VEHICLES[k].length < room.z1 - room.z0 - 0.3 && VEHICLES[k].width < room.x1 - room.x0 - 1);
-      if (fits && ug < P.garage) {
-        const l = { x: (room.x0 + room.x1) / 2, z: room.z0 + 0.2 + VEHICLES[fits].length / 2 };
-        const co = Math.cos(b.yaw);
-        const si = Math.sin(b.yaw);
-        // Nose in: along the house's +Z.
-        add(fits, "garage", b.x + l.x * co + l.z * si, b.z - l.x * si + l.z * co, noseYaw(si, co), IMPACT.slabTop, b.id);
-      }
+      const inside = garaged(b, k1);
+      if (inside && ug < P.garage) add(inside.kind, "garage", inside.x, inside.z, inside.yaw, IMPACT.slabTop, b.id);
       if (ud < P.driveway) {
         // On the drive's middle line (a wide one's left or right half), its nose a step from the door.
         const u = g.u;
@@ -247,21 +307,17 @@ export function parkedVehicles(seed: number, plan: TownPlan, houses: readonly Bu
         const kind = car();
         if (u < P.parkLane) add(kind, "lane", x + a, r.z0 + 0.15 + VEHICLES[kind].width / 2, Math.PI);
       }
-  // (On a stream of its own: it places nothing.)
-  const own = createRng((seed ^ 0xbb67ae85) >>> 0);
-  const [least, most] = VEHICLE_MOTION.gripRange;
-  for (const v of out) v.grip = Math.min(most, Math.max(least, 1 + VEHICLE_MOTION.gripCov * normal(own)));
-  return out;
+  return gripped(seed, out);
 }
 
 /** Parked vehicles and the pavement they stand on (null: paved all over). */
 export interface ParkedTown {
   readonly specs: readonly VehicleSpec[];
-  readonly paving: Paving | null;
+  readonly paving: Paved | null;
 }
 
-/** A town's parked vehicles, rebuilt from its seed (an engine's worker): none but in the mixed town. */
-export function townVehicles(seed: number, town: TownId = "houses", houses: readonly Building[], blocks: readonly BlockBuilding[]): ParkedTown | null {
+/** A town's parked vehicles, rebuilt from its seed (an engine's worker): none in the houses-only town. */
+export function townVehicles(seed: number, town: HandTownId = "houses", houses: readonly Building[], blocks: readonly BlockBuilding[]): ParkedTown | null {
   if (town !== "mixed") return null;
   const plan = mixedTownPlan(seed);
   const paving = townPaving(plan, houses);
@@ -323,7 +379,7 @@ export class VehicleYard implements ParkedTown {
 
   constructor(
     readonly specs: readonly VehicleSpec[],
-    readonly paving: Paving | null = null,
+    readonly paving: Paved | null = null,
   ) {
     this.states = specs.map((s) => ({ pos: [s.x, parkedY(s), s.z], q: vehicleQ(s.yaw), moving: false, moved: 0, rise: 0, tipped: false, time: Infinity, mph: 0, dents: [0, 0, 0, 0, 0], dentAt: [0, 0, 0, 0, 0] }));
   }

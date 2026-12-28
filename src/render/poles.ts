@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { POLE_COLORS, POLES } from "../config/poles";
 import { upright } from "../core/trees/debris";
+import type { PoleSpec } from "../core/poles/load";
 import type { PoleStand } from "../sim/poles";
 import type { BodyView } from "./bodyView";
 import { ChangedSlots } from "./uploads";
@@ -32,6 +33,11 @@ export interface PolePose {
   falling: boolean;
 }
 
+/** How a pole stands turned about itself: its arm across its line, halfway between the two at a bend (0: a line along x). */
+export function poleTurn(p: Pick<PoleSpec, "way">): number {
+  return p.way ? Math.atan2(-(p.way[1] + p.way[3]), p.way[0] + p.way[2]) : 0;
+}
+
 /** `bodies`: those on their way between two states (REND-40). */
 export function polePose(stand: PoleStand, i: number, time: number, bodies: BodyView<PoleStand> | null = null): PolePose {
   const p = stand.specs[i]!;
@@ -40,7 +46,11 @@ export function polePose(stand: PoleStand, i: number, time: number, bodies: Body
   const rot = new THREE.Quaternion();
   // Tipping +y toward dir.
   const axis = new THREE.Vector3(Math.sin(s.leanDir), 0, -Math.cos(s.leanDir));
-  if (s.dod < 4) return { foot, rot: s.lean > 0 ? rot.setFromAxisAngle(axis, s.lean) : rot, falling: false };
+  const turn = poleTurn(p);
+  if (s.dod < 4) {
+    if (s.lean > 0) rot.setFromAxisAngle(axis, s.lean);
+    return { foot, rot: turn ? rot.multiply(new THREE.Quaternion().setFromAxisAngle(Y, turn)) : rot, falling: false };
+  }
   const t = Math.min(1, Math.max(0, (time - s.brokenAt) / POLES.hang));
   if (s.laid) {
     rot.setFromAxisAngle(axis, (Math.PI / 2) * t * t);
@@ -53,10 +63,10 @@ export function polePose(stand: PoleStand, i: number, time: number, bodies: Body
     rot.set(b[3]!, b[4]!, b[5]!, b[6]!).multiply(new THREE.Quaternion(u[0], u[1], u[2], u[3]).invert());
   }
   // As it comes down it turns about itself until its arm lies flat (the hinge's way, whichever end is nearer).
-  let a = Math.atan2(axis.x, axis.z);
-  if (a > Math.PI / 2) a -= Math.PI;
-  if (a < -Math.PI / 2) a += Math.PI;
-  rot.multiply(new THREE.Quaternion().setFromAxisAngle(Y, a * t));
+  let a = Math.atan2(axis.x, axis.z) - turn;
+  while (a > Math.PI / 2) a -= Math.PI;
+  while (a < -Math.PI / 2) a += Math.PI;
+  rot.multiply(new THREE.Quaternion().setFromAxisAngle(Y, turn + a * t));
   return { foot, rot, falling: s.laid && t < 1 };
 }
 
@@ -99,9 +109,19 @@ export function wireRun(stand: PoleStand, i: number, w: number, time: number, bo
   const [heldA, heldB] = [stand.stands(i), stand.stands(j)];
   // Lying wires a little apart.
   const aside = (w - 2.5) * 0.35;
-  if (!heldA) a.set(a.x, LIES, a.z + aside);
-  if (!heldB) b.set(b.x, LIES, b.z + aside);
+  const w4 = stand.specs[i]!.way;
+  const [nx, nz] = w4 ? [-w4[3] * aside, w4[2] * aside] : [0, aside];
+  if (!heldA) a.set(a.x + nx, LIES, a.z + nz);
+  if (!heldB) b.set(b.x + nx, LIES, b.z + nz);
   return { a, b, sag: -1, heldA, heldB };
+}
+
+/** A pole's guy: gone once the pole breaks. */
+export function guyRun(stand: PoleStand, i: number, time: number, bodies: BodyView<PoleStand> | null = null): WireRun | null {
+  const { stay } = stand.specs[i]!;
+  if (!stay || stay.brace || stand.states[i]!.dod >= 4) return null;
+  const pose = polePose(stand, i, time, bodies);
+  return { a: new THREE.Vector3(0, POLES.guy.y, 0).applyQuaternion(pose.rot).add(pose.foot), b: new THREE.Vector3(stay.x, 0, stay.z), sag: 0, heldA: true, heldB: true };
 }
 
 /** The wire at share t of its way: what the vertex shader draws. */
@@ -198,7 +218,8 @@ function shapes(): { pole: THREE.BufferGeometry; arm: THREE.BufferGeometry } {
 
 export function createPoleLayer(): PoleLayer {
   const group = new THREE.Group();
-  const W = POLES.wires.length;
+  /** Ribbons a pole: the wires to the next one, and its guy. */
+  const W = POLES.wires.length + 1;
   const wireMat = new THREE.ShaderMaterial({
     vertexShader: VERT,
     fragmentShader: FRAG,
@@ -208,7 +229,9 @@ export function createPoleLayer(): PoleLayer {
     side: THREE.DoubleSide,
     fog: true,
   });
-  let parts: { pole: THREE.InstancedMesh; arm: THREE.InstancedMesh; wires: THREE.Mesh; a: THREE.InstancedBufferAttribute; b: THREE.InstancedBufferAttribute; w: THREE.InstancedBufferAttribute } | null = null;
+  /** The poles that have a brace. */
+  let braces: number[] = [];
+  let parts: { pole: THREE.InstancedMesh; arm: THREE.InstancedMesh; brace: THREE.InstancedMesh; wires: THREE.Mesh; a: THREE.InstancedBufferAttribute; b: THREE.InstancedBufferAttribute; w: THREE.InstancedBufferAttribute } | null = null;
   let last: PoleStand | null = null;
   let lastVersion = -1;
   let lastColors: boolean | null = null;
@@ -223,7 +246,7 @@ export function createPoleLayer(): PoleLayer {
   const c = new THREE.Color();
 
   function clear(): void {
-    if (parts) for (const o of [parts.pole, parts.arm, parts.wires]) {
+    if (parts) for (const o of [parts.pole, parts.arm, parts.brace, parts.wires]) {
       group.remove(o);
       o.geometry.dispose();
       if (o instanceof THREE.InstancedMesh) o.dispose();
@@ -236,7 +259,8 @@ export function createPoleLayer(): PoleLayer {
     clear();
     const n = stand.specs.length;
     const g = shapes();
-    const mk = (geo: THREE.BufferGeometry) => {
+    braces = stand.specs.flatMap((p, i) => (p.stay?.brace ? [i] : []));
+    const mk = (geo: THREE.BufferGeometry, n = stand.specs.length) => {
       const o = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), Math.max(n, 1));
       o.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       o.frustumCulled = false;
@@ -260,7 +284,7 @@ export function createPoleLayer(): PoleLayer {
     const wires = new THREE.Mesh(geo, wireMat);
     wires.frustumCulled = false;
     group.add(wires);
-    parts = { pole: mk(g.pole), arm: mk(g.arm), wires, a, b, w };
+    parts = { pole: mk(g.pole), arm: mk(g.arm), brace: mk(g.pole.clone(), braces.length), wires, a, b, w };
   }
 
   return {
@@ -295,6 +319,17 @@ export function createPoleLayer(): PoleLayer {
         q.copy(pose.rot);
         if (s.dod >= 2 && s.dod < 4) q.multiply(new THREE.Quaternion().setFromAxisAngle(X, HANGS * (p.loose ? 1 : -1)));
         P.arm.setMatrixAt(i, m.compose(off, q, size.set(1, 1, 1)));
+        // A brace pole leans on it while it stands, and lies where it stood once it has gone.
+        const { stay } = p;
+        if (stay?.brace) {
+          const k = braces.indexOf(i);
+          const to = new THREE.Vector3(p.x - stay.x, s.dod < 4 ? POLES.guy.y : 0.3, p.z - stay.z);
+          const l = to.length();
+          P.brace.setMatrixAt(k, m.compose(off.set(stay.x, 0, stay.z), q.setFromUnitVectors(Y, to.divideScalar(l)), size.set(p.ground / Math.PI, (s.dod < 4 ? l : Math.hypot(POLES.guy.y, POLES.guy.brace)) / POLES.height, p.ground / Math.PI)));
+          P.brace.setColorAt(k, c.setHex(POLE_COLORS.pole));
+          P.brace.instanceMatrix.needsUpdate = true;
+          P.brace.instanceColor!.needsUpdate = true;
+        }
         const dc = damageColors && s.dod > 0;
         P.pole.setColorAt(i, c.setHex(dc ? POLE_DOD_COLORS[s.dod]! : POLE_COLORS.pole));
         P.arm.setColorAt(i, c.setHex(dc ? POLE_DOD_COLORS[s.dod]! : 0xffffff));
@@ -305,7 +340,8 @@ export function createPoleLayer(): PoleLayer {
       for (const i of spans) {
         wireSlots.add(i * W, W);
         for (let k = 0; k < W; k++) {
-          const r = wireRun(stand, i, k, time, bodies);
+          const guy = k === W - 1;
+          const r = guy ? guyRun(stand, i, time, bodies) : wireRun(stand, i, k, time, bodies);
           const n = i * W + k;
           if (!r) {
             P.w.setXYZW(n, 0, 0, 0, 0);
@@ -313,7 +349,7 @@ export function createPoleLayer(): PoleLayer {
           }
           P.a.setXYZ(n, r.a.x, r.a.y, r.a.z);
           P.b.setXYZ(n, r.b.x, r.b.y, r.b.z);
-          P.w.setXYZW(n, r.sag, POLES.wires[k]!.d, r.heldA ? 1 : 0, r.heldB ? 1 : 0);
+          P.w.setXYZW(n, r.sag, guy ? POLES.guy.d : POLES.wires[k]!.d, r.heldA ? 1 : 0, r.heldB ? 1 : 0);
         }
       }
       poleSlots.mark(P.pole.instanceMatrix, P.arm.instanceMatrix, P.pole.instanceColor, P.arm.instanceColor);

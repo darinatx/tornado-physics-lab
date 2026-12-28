@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.24) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.25) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -29,7 +29,8 @@ trees are the same whichever houses a run keeps.
   Kansas residential land holds 81 trees/ha, two thirds of them under 0.15 m DBH, so ~27/ha
   of this size: ~2.7 on the default lot (Nowak et al. 2012, USDA FS RB-NRS-71).
 - **Streets:** street trees every 15 m on half the streets (Plains city codes set 12–18 m for
-  large trees; the share of streets is a look choice).
+  large trees; the share of streets is a look choice). *(v1.25)* Along a street that isn't one of the grid's they follow its line, at the
+  same distance and setback (Spec 24).
 - **Open country** (within Spec 17's 1.5 km margin): field **shelterbelts**, a single row of
   trees at 6 m spacing along a tenth of the ground's 125 m field edges (v1.1; a quarter in
   v1.0), about one belt every 600 m, the spacing of Plains quarter-section fields, and
@@ -634,6 +635,7 @@ In `src/config/trees.ts`, each with unit and source.
 
 ## Changelog
 
+- v1.25 (2026-12-28, Phase 16 slice A): street trees along any road. No tree of the two towns moves. Approved.
 - v1.24 (2026-12-27, BL-126): a snapped top that got no body is drawn down to the ground (TREE-23). The table of its fall ended at 90°, so it stayed level in the
   air at the height of the break and was placed again at every draw. Rare: in an EF4 pass over the town all 356 tops are heavy enough for a body, so it takes a
   heavy world that is full or off. **Cost:** none added; such a top is now left alone once it is down. Approved.

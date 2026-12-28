@@ -1,6 +1,6 @@
 # Spec 23 — Power Poles and Vehicles
 
-Status: Approved (v1.10) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
+Status: Approved (v1.11) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
 sourced and chosen by Claude (CLAUDE.md rule 1).
 
 ## Purpose
@@ -297,6 +297,9 @@ profiling slice (Spec 18 decision 10), 3.97 after the phase's four last fixes. T
 - No steel poles, lattice towers, transformers, substations, service drops or power outage.
 - Wires don't stop or cut debris. When they part, the sudden pull along the line is left out (a
   conductor slips through its ties), and a line's end poles are taken as guyed.
+- *(v1.11)* A pole where the line bends is guyed too, as utilities do: the guy carries the wires' steady pull to the inside, so the pole
+  itself carries only the wind, on each half span by the wind across that half. The guy is drawn; once the pole breaks it is gone. Where a street or drive is in its way, a brace pole stands on the inside of the bend instead, and
+  where neither has room (small bends only) the pole is taken as set deep enough to hold by itself.
 - Standing poles, like standing trees, don't stop debris.
 - Two thrown vehicles can end up partly inside each other: one pair of 7,771 vehicles in a whole EF4 storm, over
   0.25 m deep, both wrecked. It changes no damage *(v1.8, BL-098)*.
@@ -341,6 +344,7 @@ profiling slice (Spec 18 decision 10), 3.97 after the phase's four last fixes. T
 
 ## Changelog
 
+- v1.11 (2026-12-28, Phase 16 slice A): lines along any street (Spec 24): the wind across each half span, spans shortened in bends so the wires stay within 2 m of the verge, guys at bends. Lines along x are as before, to the bit. Approved.
 - v1.10 (2026-12-27): the test of the threads' budgets in the mixed town allows 10% over them, for the spread between runs (VEH-05; Spec 18 v1.18; BL-134, accepted by the user). Approved.
 - v1.9 (2026-12-23): six validation checks could be skipped without saying so (VEH-12, BL-101): the storm passes they share ran in a
   setup step limited to 300 s (the cost runs: 240 s), and on a busy machine a pass took up to 318 s. No change to the model or to any

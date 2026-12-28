@@ -1,0 +1,217 @@
+/** Roads as lines and arcs (Spec 24, slice A): the lookup, corners, turning circles, driveways and the paved share. */
+import { describe, expect, test } from "vitest";
+import { ROAD_CLASSES, ROADS } from "../../src/config/roads";
+import { STREETS } from "../../src/config/terrain";
+import { ARM, curbDistance, isRoads, pavedShare, pavedWithin, surfaceAt } from "../../src/core/terrain/paving";
+import type { Paving } from "../../src/core/terrain/paving";
+import { alongLine, cornerOf, DRIVE, layLine, lineLength, nearestOn, roadNet, roadSurface } from "../../src/core/terrain/roads";
+import type { Curve, DriveLine, Point, RoadNet, Step, Stretch } from "../../src/core/terrain/roads";
+import { createRng } from "../../src/sim/rng";
+
+const RAD = Math.PI / 180;
+const STEPS: Step[] = [{ ahead: 55 }, { turn: -50 * RAD, radius: 60 }, { ahead: 35 }, { turn: 75 * RAD, radius: 45 }, { ahead: 60 }];
+const FROM = { x: -120, z: 40 };
+
+/** A road with a bent street off it at `angle` (rad) that ends in a turning circle, and some driveways. */
+function piece(angle = 0, drives: DriveLine[] = []): { net: RoadNet; stretches: Stretch[]; corners: NonNullable<ReturnType<typeof cornerOf>>[]; end: Point } {
+  const main: Stretch = { curve: { kind: "line", a: { x: FROM.x, z: -300 }, b: { x: FROM.x, z: 300 } }, cls: "collector" };
+  const street: Stretch[] = layLine(FROM, angle, STEPS).map((curve) => ({ curve, cls: "local" }));
+  const e = alongLine(FROM, angle, STEPS, lineLength(STEPS));
+  const circle: Stretch = { curve: { kind: "line", a: e, b: e }, cls: "local", half: ROADS.circle };
+  const near = (s: number, side: number) => {
+    const p = alongLine(FROM, angle, STEPS, s);
+    return { x: p.x - side * 11 * Math.sin(p.heading), z: p.z + side * 11 * Math.cos(p.heading) };
+  };
+  const L = lineLength(STEPS);
+  const corners = [
+    ...([1, -1] as const).map((s) => cornerOf(main, street[0]!, STREETS.cornerRadius, near(14, s))!),
+    ...([1, -1] as const).map((s) => cornerOf(circle, street[street.length - 1]!, ROADS.circleCorner, near(L - 20, s))!),
+  ];
+  const stretches = [main, ...street, circle];
+  return { net: roadNet(stretches, corners, drives), stretches, corners, end: e };
+}
+
+/** Points of a curve 1 cm apart: another way to a distance than the lookup's. */
+function points(c: Curve, step = 0.01): Point[] {
+  if (c.kind === "line") {
+    const n = Math.max(1, Math.ceil(Math.hypot(c.b.x - c.a.x, c.b.z - c.a.z) / step));
+    return Array.from({ length: n + 1 }, (_, k) => ({ x: c.a.x + ((c.b.x - c.a.x) * k) / n, z: c.a.z + ((c.b.z - c.a.z) * k) / n }));
+  }
+  const n = Math.ceil((2 * c.sweep * c.r) / step);
+  const m = Math.atan2(c.mid.z, c.mid.x);
+  return Array.from({ length: n + 1 }, (_, k) => ({ x: c.c.x + c.r * Math.cos(m + c.sweep * ((2 * k) / n - 1)), z: c.c.z + c.r * Math.sin(m + c.sweep * ((2 * k) / n - 1)) }));
+}
+const least = (l: readonly Point[], p: Point) => l.reduce((m, q) => Math.min(m, (q.x - p.x) ** 2 + (q.z - p.z) ** 2), Infinity) ** 0.5;
+
+describe("Spec 24 — roads as lines and arcs", () => {
+  test("TOWN-09: the pieces of a laid line touch in one direction, and a point along it lies on it", () => {
+    const line = layLine(FROM, 0.3, STEPS);
+    for (let s = 0; s <= lineLength(STEPS); s += 1.7) {
+      const p = alongLine(FROM, 0.3, STEPS, s);
+      expect(Math.min(...line.map((c) => Math.hypot(nearestOn(c, p).x - p.x, nearestOn(c, p).z - p.z)))).toBeLessThan(1e-9);
+      const q = alongLine(FROM, 0.3, STEPS, s + 0.001);
+      expect(Math.atan2(q.z - p.z, q.x - p.x)).toBeCloseTo(p.heading, 3);
+    }
+    // (A turn is positive from +x toward +z.)
+    expect(alongLine(FROM, 0, STEPS, 1e4).heading).toBeCloseTo(25 * RAD, 9);
+  });
+
+  test("TOWN-09: the lookup agrees with the exact distance to every piece, at bends, joints, slanted corners and the turning circle", () => {
+    for (const angle of [0, 35 * RAD, -28 * RAD]) {
+      const { net, stretches, corners, end } = piece(angle);
+      const lines = stretches.map((s) => ({ pts: points(s.curve, 0.02), half: s.half ?? ROAD_CLASSES[s.cls].half }));
+      const arcs = corners.map((c) => points({ kind: "arc", c: c.c, r: c.r, mid: c.mid, sweep: c.sweep }, 0.02));
+      const rng = createRng(5);
+      const seen = { near: 0, corner: 0, circle: 0, on: 0 };
+      for (let k = 0; k < 2500; k++) {
+        // Half of them round the corners and the circle.
+        const c = corners[k % corners.length]!.c;
+        const p = k % 2 ? { x: c.x + (rng() - 0.5) * 24, z: c.z + (rng() - 0.5) * 24 } : { x: FROM.x + (rng() - 0.15) * 300, z: FROM.z + (rng() - 0.5) * 300 };
+        const strips = Math.min(...lines.map((l) => least(l.pts, p) - l.half));
+        const arc = Math.min(...arcs.map((a) => least(a, p)));
+        const d = curbDistance(net, p.x, p.z);
+        // Is it on the ground a corner fills: past its arc, seen from its middle, and not on a street yet?
+        const filled = corners.some((q) => {
+          const [ux, uz] = [p.x - q.c.x, p.z - q.c.z];
+          const l = Math.hypot(ux, uz);
+          const [on, side] = [ux * q.mid.x + uz * q.mid.z, Math.abs(uz * q.mid.x - ux * q.mid.z)];
+          return l > q.r && on > l * Math.cos(q.sweep) && on * Math.cos(q.sweep) + side * Math.sin(q.sweep) < q.r + 1; // (A circle's curb bends away.)
+        });
+        if (strips > 0 && !filled) {
+          const exact = Math.min(strips, arc);
+          if (exact > ROADS.reach) {
+            expect(d).toBeGreaterThan(ROADS.reach);
+            continue;
+          }
+          expect(Math.abs(d - exact)).toBeLessThan(1e-3);
+          seen.near++;
+          if (arc < strips - 0.01) seen.corner++;
+          if (Math.hypot(p.x - end.x, p.z - end.z) < ROADS.circle + 5) seen.circle++;
+        } else {
+          expect(d).toBeLessThanOrEqual(1e-3);
+          if (filled && strips > 0) expect(Math.abs(d + arc)).toBeLessThan(1e-3);
+          seen.on++;
+        }
+      }
+      expect(seen.near).toBeGreaterThan(600);
+      expect(seen.corner).toBeGreaterThan(40);
+      expect(seen.circle).toBeGreaterThan(40);
+      expect(seen.on).toBeGreaterThan(300);
+    }
+  });
+
+  test("TOWN-09: no gutter or curb runs across a street where roads meet", () => {
+    const { net, end } = piece(35 * RAD);
+    // Down the middle and a meter and a half beside it, from the main road's far lane to the circle's middle: asphalt all the way.
+    for (const off of [-1.5, 0, 1.5])
+      for (let s = -3; s < lineLength(STEPS); s += 0.1) {
+        const p = alongLine(FROM, 35 * RAD, STEPS, s);
+        expect(roadSurface(net, p.x - off * Math.sin(p.heading), p.z + off * Math.cos(p.heading))).toBe("asphalt");
+      }
+    expect(roadSurface(net, end.x, end.z)).toBe("asphalt");
+    // Along each corner, 2 m inside its arc, too.
+    for (let z = -300; z < 300; z += 0.1) expect(roadSurface(net, FROM.x + 4, z)).toBe("asphalt");
+  });
+
+  test("TOWN-09: at a right angle it is today's grid, to the surface", () => {
+    const [bx, bz] = [200, 110];
+    const arms = new Uint8Array(9);
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) arms[i + 3 * j] = (j > 0 ? ARM.north : 0) | (j < 2 ? ARM.south : 0) | (i < 2 ? ARM.east : 0) | (i > 0 ? ARM.west : 0);
+    const grid: Paving = { x0: -bx, z0: -bz, blockX: bx, blockZ: bz, nx: 2, nz: 2, lotStart: 8, lotWidth: 23, lots: 8, arms, drives: new Float32Array(4 * 2 * 8 * 4), stalls: new Float32Array(32), blockLots: new Float32Array(16) };
+    const ns: Stretch = { curve: { kind: "line", a: { x: 0, z: -bz }, b: { x: 0, z: bz } }, cls: "local" };
+    const ew: Stretch = { curve: { kind: "line", a: { x: -bx, z: 0 }, b: { x: bx, z: 0 } }, cls: "local" };
+    const net = roadNet([ns, ew], [1, -1].flatMap((a) => [1, -1].map((b) => cornerOf(ns, ew, STREETS.cornerRadius, { x: 12 * a, z: 12 * b })!)), []);
+    expect(isRoads(net)).toBe(true);
+    expect(isRoads(grid)).toBe(false);
+    let n = 0;
+    for (let x = -40; x <= 40; x += 0.37)
+      for (let z = -40; z <= 40; z += 0.37) {
+        const d = curbDistance(grid, x, z);
+        expect(surfaceAt(net, x, z)).toBe(surfaceAt(grid, x, z));
+        // (The grid's distance stops at the corner radius.)
+        if (d < -STREETS.gutter || d >= STREETS.cornerRadius) continue;
+        expect(curbDistance(net, x, z)).toBeCloseTo(d, 9);
+        n++;
+      }
+    expect(n).toBeGreaterThan(5000);
+  });
+
+  test("TOWN-03: a driveway runs from its whole door to the curb at any angle, on a bend and at the circle", () => {
+    const street = (s: number, side: number, out: number, turn: number): DriveLine => {
+      const p = alongLine(FROM, 0, STEPS, s);
+      const n = { x: -side * Math.sin(p.heading), z: side * Math.cos(p.heading) };
+      const [co, si] = [Math.cos(turn), Math.sin(turn)];
+      return { x: p.x + out * n.x, z: p.z + out * n.z, dx: -(n.x * co - n.z * si), dz: -(n.x * si + n.z * co), half: 2.7 };
+    };
+    const L = lineLength(STEPS);
+    const lines = [street(30, 1, 15, 0), street(80, 1, 15, 0.05), street(80, -1, 15, -0.05), street(150, 1, 16, 0.4), street(190, -1, 15, 0), street(L + 26, 1, 0, -Math.PI / 2 + 0.05), { ...street(60, -1, 14, 0), half: 0.6 }];
+    const { net } = piece(0, lines);
+    lines.forEach((v, k) => {
+      const len = net.drives[DRIVE * k + 4]!;
+      const flare = v.half < 1 ? 0 : STREETS.flare;
+      for (const e of [-1, -0.5, 0, 0.5, 1]) {
+        // From the door on it is paved without a gap, until the street.
+        let last = "drive";
+        for (let s = 0.01; s < len; s += 0.05) {
+          const w = e * (v.half - 0.01);
+          const t = surfaceAt(net, v.x + s * v.dx - w * v.dz, v.z + s * v.dz + w * v.dx);
+          expect(["drive", "gutter", "asphalt"]).toContain(t);
+          if (last !== "drive") expect(t).not.toBe("drive");
+          last = t!;
+        }
+        expect(last).not.toBe("drive");
+      }
+      // It widens at the curb, whichever way that runs, and not at the door; a walk doesn't.
+      const at = (s: number, w: number) => surfaceAt(net, v.x + s * v.dx - w * v.dz, v.z + s * v.dz + w * v.dx);
+      expect(at(1, v.half + 0.1)).toBeNull();
+      expect(at(-0.1, 0)).toBeNull();
+      for (const side of [-1, 1]) {
+        let s = 1;
+        while (curbDistance(net, v.x + s * v.dx - side * v.half * v.dz, v.z + s * v.dz + side * v.half * v.dx) > 0.2) s += 0.01;
+        expect(at(s, side * (v.half + 0.6 * flare))).toBe("drive");
+        expect(at(s, side * (v.half + flare + 0.15))).not.toBe("drive");
+      }
+    });
+  });
+
+  test("TOWN-10: the paved share of the roughness field's cells is the area counted point by point, at any angle", () => {
+    for (const angle of [0, 35 * RAD, -28 * RAD]) {
+      const drives = [20, 60, 100, 140].flatMap((s) =>
+        [1, -1].map((side): DriveLine => {
+          const p = alongLine(FROM, angle, STEPS, s);
+          const n = { x: -side * Math.sin(p.heading), z: side * Math.cos(p.heading) };
+          return { x: p.x + 15 * n.x, z: p.z + 15 * n.z, dx: -n.x, dz: -n.z, half: 2.7 };
+        }),
+      );
+      const { net } = piece(angle, drives);
+      for (const [cell, off] of [[25, 0], [50, 13]] as const) {
+        const g = { cell, originX: -400 + off, originZ: -400 + off, nx: 800 / cell, nz: 800 / cell };
+        const share = pavedShare(net, g);
+        const sum = share.reduce((a, v) => a + v, 0) * cell * cell;
+        let area = 0;
+        const counted = new Float64Array(share.length);
+        const h = 0.5;
+        for (let x = g.originX - cell / 2 + h / 2; x < g.originX + (g.nx - 0.5) * cell; x += h)
+          for (let z = g.originZ - cell / 2 + h / 2; z < g.originZ + (g.nz - 0.5) * cell; z += h)
+            if (surfaceAt(net, x, z)) {
+              area += h * h;
+              counted[Math.round((x - g.originX) / cell) + Math.round((z - g.originZ) / cell) * g.nx]! += (h * h) / (cell * cell);
+            }
+        expect(area).toBeGreaterThan(8000);
+        expect(Math.abs(sum / area - 1)).toBeLessThan(0.03);
+        share.forEach((v, q) => expect(Math.abs(v - counted[q]!)).toBeLessThan(0.03));
+      }
+    }
+  });
+
+  test("TOWN-09: what stands clear of the pavement is told by a margin", () => {
+    const { net } = piece(0, [{ x: -60, z: 25, dx: 0, dz: 1, half: 2 }]);
+    const p = alongLine(FROM, 0, STEPS, 40);
+    const edge = STREETS.half + STREETS.curb;
+    expect(pavedWithin(net, p.x, p.z + edge + 0.99, 1)).toBe(true);
+    expect(pavedWithin(net, p.x, p.z + edge + 1.01, 1)).toBe(false);
+    expect(pavedWithin(net, -60 + 2.9, 27, 1)).toBe(true);
+    expect(pavedWithin(net, -60 + 3.1, 27, 1)).toBe(false);
+    expect(pavedWithin(net, 5000, 5000, 3)).toBe(false);
+  });
+});

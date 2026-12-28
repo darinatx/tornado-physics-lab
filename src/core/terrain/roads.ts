@@ -1,0 +1,419 @@
+/**
+ * Roads as chains of straight lines and circular arcs (Spec 24, Roads): how far a point is from the curb and what is paved there, from
+ * short lists by map cell. The ground's shader (src/render/roads.ts) reads the same lists and follows the same rules. Pure.
+ */
+import { ROAD_CLASSES, ROADS } from "../../config/roads";
+import type { RoadClassId } from "../../config/roads";
+import { STREETS } from "../../config/terrain";
+import type { Surface } from "./paving";
+
+export interface Point {
+  x: number;
+  z: number;
+}
+
+/** A straight piece of a middle line (of no length: a disc's middle), or an arc: its center, radius, the way from the center to its
+ *  middle, and half its sweep (rad). */
+export type Curve = { readonly kind: "line"; readonly a: Point; readonly b: Point } | { readonly kind: "arc"; readonly c: Point; readonly r: number; readonly mid: Point; readonly sweep: number };
+
+/** A stretch of road: a piece of middle line and its width. */
+export interface Stretch {
+  readonly curve: Curve;
+  readonly cls: RoadClassId;
+  /** Half its width (m) where it isn't its class's: a turning circle's radius. */
+  readonly half?: number;
+}
+
+/** A driveway or a front walk: from the middle of its door straight out along (dx, dz), half its width (m). */
+export interface DriveLine {
+  readonly x: number;
+  readonly z: number;
+  readonly dx: number;
+  readonly dz: number;
+  readonly half: number;
+}
+
+const CLASS_IDS = Object.keys(ROAD_CLASSES) as RoadClassId[];
+const KIND = { line: 0, arc: 1, corner: 2 } as const;
+/** Numbers a piece and a drive take: three texels and two. */
+export const PIECE = 12;
+export const DRIVE = 8;
+/** Farther from a curb than any point asked about. */
+const NO_STREET = 1e6;
+
+export interface RoadNet {
+  /**
+   * The pieces, 12 numbers each: kind (0 line, 1 arc, 2 corner), class, half-width, radius; then a line's ends, or the center and the unit
+   * way to the middle of an arc's sweep or of a corner's wedge; then the cosine and sine of half that angle, and how far from its center
+   * toward either curb a corner reaches (m).
+   */
+  readonly pieces: Float64Array;
+  /** The driveways and walks, 8 numbers each: the door's middle, the way out, length, half-width, two free. */
+  readonly drives: Float64Array;
+  /** The lookup's first corner (m) and its cells. */
+  readonly x0: number;
+  readonly z0: number;
+  readonly nx: number;
+  readonly nz: number;
+  /** Per cell: where its list starts, how many pieces it has and then how many drives. */
+  readonly cells: Int32Array;
+  readonly list: Int32Array;
+}
+
+const halfOf = (s: Stretch): number => s.half ?? ROAD_CLASSES[s.cls].half;
+
+/** The end of an arc turned by ±its half sweep from its middle. */
+function arcEnd(c: Curve & { kind: "arc" }, side: 1 | -1): Point {
+  const [co, si] = [Math.cos(c.sweep), side * Math.sin(c.sweep)];
+  return { x: c.c.x + c.r * (c.mid.x * co - c.mid.z * si), z: c.c.z + c.r * (c.mid.x * si + c.mid.z * co) };
+}
+
+/** The point of a curve nearest to p. */
+export function nearestOn(c: Curve, p: Point): Point {
+  if (c.kind === "line") {
+    const [dx, dz] = [c.b.x - c.a.x, c.b.z - c.a.z];
+    const l2 = dx * dx + dz * dz;
+    const t = l2 > 0 ? Math.min(1, Math.max(0, ((p.x - c.a.x) * dx + (p.z - c.a.z) * dz) / l2)) : 0;
+    return { x: c.a.x + t * dx, z: c.a.z + t * dz };
+  }
+  const [ux, uz] = [p.x - c.c.x, p.z - c.c.z];
+  const l = Math.hypot(ux, uz);
+  if (l > 0 && ux * c.mid.x + uz * c.mid.z >= l * Math.cos(c.sweep)) return { x: c.c.x + (c.r * ux) / l, z: c.c.z + (c.r * uz) / l };
+  const [a, b] = [arcEnd(c, 1), arcEnd(c, -1)];
+  return Math.hypot(a.x - p.x, a.z - p.z) < Math.hypot(b.x - p.x, b.z - p.z) ? a : b;
+}
+
+// ---- Laying a middle line ----
+
+/** A step of a middle line: so far ahead (m), or a turn by an angle (rad, positive toward +z from +x) on a radius (m). */
+export type Step = { ahead: number } | { turn: number; radius: number };
+
+/** The chain from a point along a heading (rad, from +x toward +z), each piece touching the next in one direction. */
+export function layLine(from: Point, heading: number, steps: readonly Step[]): Curve[] {
+  const out: Curve[] = [];
+  let [p, h] = [from, heading];
+  for (const s of steps) {
+    if ("ahead" in s) {
+      const b = { x: p.x + s.ahead * Math.cos(h), z: p.z + s.ahead * Math.sin(h) };
+      out.push({ kind: "line", a: p, b });
+      p = b;
+      continue;
+    }
+    const side = Math.sign(s.turn);
+    // The center lies to the side it turns to; the way back from it to the line is the normal.
+    const c = { x: p.x - side * s.radius * Math.sin(h), z: p.z + side * s.radius * Math.cos(h) };
+    const way = (a: number) => ({ x: side * Math.sin(a), z: -side * Math.cos(a) });
+    out.push({ kind: "arc", c, r: s.radius, mid: way(h + s.turn / 2), sweep: Math.abs(s.turn) / 2 });
+    h += s.turn;
+    const e = way(h);
+    p = { x: c.x + s.radius * e.x, z: c.z + s.radius * e.z };
+  }
+  return out;
+}
+
+const lengthOf = (s: Step): number => ("ahead" in s ? s.ahead : Math.abs(s.turn) * s.radius);
+export const lineLength = (steps: readonly Step[]): number => steps.reduce((a, s) => a + lengthOf(s), 0);
+
+/** Where a laid line is after s m, and its heading there; before its start and past its end straight on. */
+export function alongLine(from: Point, heading: number, steps: readonly Step[], s: number): Point & { heading: number } {
+  let [p, h, left] = [from, heading, s];
+  if (left > 0)
+    for (const q of steps) {
+      const l = lengthOf(q);
+      const t = Math.min(left, l);
+      if ("ahead" in q) p = { x: p.x + t * Math.cos(h), z: p.z + t * Math.sin(h) };
+      else {
+        const side = Math.sign(q.turn);
+        const c = { x: p.x - side * q.radius * Math.sin(h), z: p.z + side * q.radius * Math.cos(h) };
+        h += (side * t) / q.radius;
+        p = { x: c.x + side * q.radius * Math.sin(h), z: c.z - side * q.radius * Math.cos(h) };
+      }
+      left -= t;
+      if (left <= 0) break;
+    }
+  return { x: p.x + left * Math.cos(h), z: p.z + left * Math.sin(h), heading: h };
+}
+
+// ---- Corners ----
+
+export interface Corner {
+  c: Point;
+  r: number;
+  mid: Point;
+  sweep: number;
+  limit: number;
+  cls: RoadClassId;
+}
+
+/** The point `da` m from one middle line and `db` from another, found from a guess on the right side of both. */
+function between(a: Curve, da: number, b: Curve, db: number, guess: Point): Point | null {
+  let p = guess;
+  for (let k = 0; k < 40; k++) {
+    const [fa, fb] = [nearestOn(a, p), nearestOn(b, p)];
+    const [la, lb] = [Math.hypot(p.x - fa.x, p.z - fa.z), Math.hypot(p.x - fb.x, p.z - fb.z)];
+    const [ax, az, bx, bz] = [(p.x - fa.x) / la, (p.z - fa.z) / la, (p.x - fb.x) / lb, (p.z - fb.z) / lb];
+    const det = ax * bz - az * bx;
+    if (!(Math.abs(det) > 1e-6)) return null;
+    const [ea, eb] = [da - la, db - lb];
+    p = { x: p.x + (ea * bz - eb * az) / det, z: p.z + (ax * eb - bx * ea) / det };
+    if (Math.hypot(ea, eb) < 1e-10) return p;
+  }
+  return null;
+}
+
+/** The corner between two stretches on the side of `toward`, an arc of radius r that touches both curbs; null where none fits. */
+export function cornerOf(a: Stretch, b: Stretch, r: number, toward: Point): Corner | null {
+  const [ha, hb] = [halfOf(a), halfOf(b)];
+  const c = between(a.curve, ha + r, b.curve, hb + r, toward);
+  if (!c) return null;
+  const way = (s: Curve) => {
+    const f = nearestOn(s, c);
+    const l = Math.hypot(f.x - c.x, f.z - c.z);
+    return { x: (f.x - c.x) / l, z: (f.z - c.z) / l };
+  };
+  const [u, v] = [way(a.curve), way(b.curve)];
+  const m = Math.hypot(u.x + v.x, u.z + v.z);
+  if (m < 1e-6) return null;
+  const mid = { x: (u.x + v.x) / m, z: (u.z + v.z) / m };
+  // It fills the ground between its arc and the two curbs, and on into both streets to the middle of the narrower one, past where a gutter
+  // could show.
+  return { c, r, mid, sweep: Math.acos(Math.min(1, u.x * v.x + u.z * v.z)) / 2, limit: r + Math.min(ha, hb), cls: b.cls };
+}
+
+// ---- Looking up ----
+
+/** Distance from (x, z) to piece q's edge (m, negative on it). */
+function pieceDistance(P: Float64Array, q: number, x: number, z: number): number {
+  const kind = P[q]!;
+  if (kind === KIND.line) {
+    const [ax, az] = [P[q + 4]!, P[q + 5]!];
+    const [dx, dz] = [P[q + 6]! - ax, P[q + 7]! - az];
+    const l2 = dx * dx + dz * dz;
+    const t = l2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
+    return Math.hypot(x - ax - t * dx, z - az - t * dz) - P[q + 2]!;
+  }
+  const [ux, uz] = [x - P[q + 4]!, z - P[q + 5]!];
+  const [mx, mz] = [P[q + 6]!, P[q + 7]!];
+  const [co, si] = [P[q + 8]!, P[q + 9]!];
+  const l = Math.hypot(ux, uz);
+  const on = ux * mx + uz * mz;
+  const r = P[q + 3]!;
+  const side = Math.abs(uz * mx - ux * mz);
+  // (How far it is toward the nearer of a corner's two curbs.)
+  if (kind === KIND.corner) return on >= l * co && on * co + side * si <= P[q + 10]! ? r - l : NO_STREET;
+  if (on >= l * co) return Math.abs(l - r) - P[q + 2]!;
+  // Past its end: the end on that side.
+  return Math.hypot(on - r * co, side - r * si) - P[q + 2]!;
+}
+
+/** The cell of (x, z) as its place in `cells`, or −1. */
+function cellAt(n: RoadNet, x: number, z: number): number {
+  const i = Math.floor((x - n.x0) / ROADS.cell);
+  const j = Math.floor((z - n.z0) / ROADS.cell);
+  return i < 0 || j < 0 || i >= n.nx || j >= n.nz ? -1 : 3 * (i + j * n.nx);
+}
+
+/** The class of the last road found: `nearest` answers often, and without making an object each time. */
+let found = 0;
+
+function nearest(n: RoadNet, c: number, x: number, z: number): number {
+  const from = n.cells[c]!;
+  const to = from + n.cells[c + 1]!;
+  let d = NO_STREET;
+  for (let k = from; k < to; k++) {
+    const q = n.list[k]! * PIECE;
+    const e = pieceDistance(n.pieces, q, x, z);
+    if (e < d) {
+      d = e;
+      found = n.pieces[q + 1]!;
+    }
+  }
+  return d <= ROADS.reach ? d : NO_STREET;
+}
+
+/** Signed distance from (x, z) to the nearest curb face (m, negative on the street); beyond `ROADS.reach` a number larger than any. */
+export function roadDistance(n: RoadNet, x: number, z: number): number {
+  const c = cellAt(n, x, z);
+  return c < 0 ? NO_STREET : nearest(n, c, x, z);
+}
+
+/** How much a driveway is wider on each side this far from the curb (m); a front walk isn't. */
+export const flareAt = (half: number, d: number): number => (half < 1 ? 0 : STREETS.flare * Math.min(1, Math.max(0, 1 - d / STREETS.flareLength)));
+
+function onDriveIn(n: RoadNet, c: number, x: number, z: number, d: number, margin: number): boolean {
+  if (d < -margin) return false;
+  const from = n.cells[c]! + n.cells[c + 1]!;
+  const to = from + n.cells[c + 2]!;
+  for (let k = from; k < to; k++) {
+    const q = n.list[k]! * DRIVE;
+    const [dx, dz] = [n.drives[q + 2]!, n.drives[q + 3]!];
+    const [ux, uz] = [x - n.drives[q]!, z - n.drives[q + 1]!];
+    const s = ux * dx + uz * dz;
+    if (s < -margin || s > n.drives[q + 4]! + margin) continue;
+    const half = n.drives[q + 5]!;
+    if (Math.abs(ux * dz - uz * dx) <= half + flareAt(half, d) + margin) return true;
+  }
+  return false;
+}
+
+/** Is (x, z) on a driveway or front walk (from the curb face in), or within `margin` m of one? */
+export function onRoadDrive(n: RoadNet, x: number, z: number, margin = 0): boolean {
+  const c = cellAt(n, x, z);
+  return c >= 0 && onDriveIn(n, c, x, z, nearest(n, c, x, z), margin);
+}
+
+/** What is paved at (x, z), or null: exactly what is drawn there. */
+export function roadSurface(n: RoadNet, x: number, z: number): Surface | null {
+  const c = cellAt(n, x, z);
+  if (c < 0) return null;
+  const d = nearest(n, c, x, z);
+  const curb = d < NO_STREET && ROAD_CLASSES[CLASS_IDS[found]!].curb;
+  if (d <= (curb ? -STREETS.gutter : 0)) return "asphalt";
+  if (d <= 0) return "gutter";
+  if (onDriveIn(n, c, x, z, d, 0)) return "drive";
+  return curb && d <= STREETS.curb ? "curb" : null;
+}
+
+/** Is any road, curb, driveway or walk within `margin` m (at most `ROADS.reach` less a curb) of (x, z)? */
+export function roadWithin(n: RoadNet, x: number, z: number, margin: number): boolean {
+  const c = cellAt(n, x, z);
+  if (c < 0) return false;
+  const d = nearest(n, c, x, z);
+  return d <= STREETS.curb + margin || onDriveIn(n, c, x, z, d, margin);
+}
+
+/** The paved share of the square cell around each node of a grid (Spec 17): counted at points `ROADS.shareStep` apart, each by how much of the
+ *  square round it is paved. */
+export function roadShare(n: RoadNet, g: { cell: number; originX: number; originZ: number; nx: number; nz: number }): Float32Array {
+  const out = new Float32Array(g.nx * g.nz);
+  const m = Math.max(1, Math.round(g.cell / ROADS.shareStep));
+  const h = g.cell / m;
+  const cover = (d: number) => Math.min(1, Math.max(0, 0.5 - d / h));
+  const at = (x: number, z: number): number => {
+    const c = cellAt(n, x, z);
+    if (c < 0 || !(n.cells[c + 1]! + n.cells[c + 2]!)) return 0;
+    const d = nearest(n, c, x, z);
+    const road = d < NO_STREET ? cover(d - (ROAD_CLASSES[CLASS_IDS[found]!].curb ? STREETS.curb : 0)) : 0;
+    let drive = 0;
+    const from = n.cells[c]! + n.cells[c + 1]!;
+    for (let k = from; k < from + n.cells[c + 2]!; k++) {
+      const q = n.list[k]! * DRIVE;
+      const [dx, dz] = [n.drives[q + 2]!, n.drives[q + 3]!];
+      const [ux, uz] = [x - n.drives[q]!, z - n.drives[q + 1]!];
+      const s = ux * dx + uz * dz;
+      const half = n.drives[q + 5]!;
+      const w = half + flareAt(half, d);
+      const v = Math.abs(ux * dz - uz * dx);
+      const span = (a: number, lo: number, hi: number) => Math.max(0, Math.min(a + h / 2, hi) - Math.max(a - h / 2, lo)) / h;
+      drive = Math.max(drive, span(s, 0, n.drives[q + 4]!) * span(v, -w, w));
+    }
+    return Math.min(1, road + drive * (1 - road));
+  };
+  // (Only the grid's cells that a cell of the lookup with something in it touches.)
+  const due = new Uint8Array(out.length);
+  for (let j = 0; j < n.nz; j++)
+    for (let i = 0; i < n.nx; i++) {
+      const c = 3 * (i + j * n.nx);
+      if (!(n.cells[c + 1]! + n.cells[c + 2]!)) continue;
+      const node = (v: number, o: number, most: number) => Math.min(most - 1, Math.max(0, Math.round((v - o) / g.cell)));
+      const [x, z] = [n.x0 + i * ROADS.cell, n.z0 + j * ROADS.cell];
+      for (let b = node(z, g.originZ, g.nz); b <= node(z + ROADS.cell, g.originZ, g.nz); b++)
+        for (let a = node(x, g.originX, g.nx); a <= node(x + ROADS.cell, g.originX, g.nx); a++) due[a + b * g.nx] = 1;
+    }
+  for (let b = 0; b < g.nz; b++)
+    for (let a = 0; a < g.nx; a++) {
+      if (!due[a + b * g.nx]) continue;
+      let sum = 0;
+      for (let q = 0; q < m; q++) for (let p = 0; p < m; p++) sum += at(g.originX + (a - 0.5) * g.cell + (p + 0.5) * h, g.originZ + (b - 0.5) * g.cell + (q + 0.5) * h);
+      out[a + b * g.nx] = sum / (m * m);
+    }
+  return out;
+}
+
+// ---- Building a net ----
+
+/**
+ * The lookup over these roads, their corners and what leads to them. A drive's length follows from the streets: straight out from its door
+ * until its whole width is past the curb.
+ */
+export function roadNet(stretches: readonly Stretch[], corners: readonly Corner[], drives: readonly DriveLine[]): RoadNet {
+  const pieces = new Float64Array(PIECE * (stretches.length + corners.length));
+  stretches.forEach((s, k) => {
+    const c = s.curve;
+    const cls = CLASS_IDS.indexOf(s.cls);
+    pieces.set(
+      c.kind === "line" ? [KIND.line, cls, halfOf(s), 0, c.a.x, c.a.z, c.b.x, c.b.z, 1, 0, 0, 0] : [KIND.arc, cls, halfOf(s), c.r, c.c.x, c.c.z, c.mid.x, c.mid.z, Math.cos(c.sweep), Math.sin(c.sweep), 0, 0],
+      k * PIECE,
+    );
+  });
+  corners.forEach((c, k) => pieces.set([KIND.corner, CLASS_IDS.indexOf(c.cls), 0, c.r, c.c.x, c.c.z, c.mid.x, c.mid.z, Math.cos(c.sweep), Math.sin(c.sweep), c.limit, 0], (stretches.length + k) * PIECE));
+  const bare = gridded(pieces, new Float64Array(0));
+  const lines = new Float64Array(DRIVE * drives.length);
+  drives.forEach((v, k) => {
+    const flare = v.half < 1 ? 0 : STREETS.flare;
+    let length = 0;
+    const past = (s: number) => [-1, 0, 1].every((e) => roadDistance(bare, v.x + s * v.dx - e * (v.half + flare) * v.dz, v.z + s * v.dz + e * (v.half + flare) * v.dx) <= -ROADS.driveOver);
+    while (length < ROADS.driveMost && !past(length)) length += 0.05;
+    if (length >= ROADS.driveMost) throw new Error(`driveway ${k} at (${v.x.toFixed(1)}, ${v.z.toFixed(1)}) reaches no street`);
+    lines.set([v.x, v.z, v.dx, v.dz, length, v.half, 0, 0], k * DRIVE);
+  });
+  return drives.length ? gridded(pieces, lines) : bare;
+}
+
+function gridded(pieces: Float64Array, drives: Float64Array): RoadNet {
+  const { cell, reach } = ROADS;
+  /** Rough boxes round each piece's middle line, and what has to be added to them. */
+  const boxes: { x0: number; z0: number; x1: number; z1: number }[] = [];
+  const box = (xs: number[], zs: number[], pad: number) => boxes.push({ x0: Math.min(...xs) - pad, z0: Math.min(...zs) - pad, x1: Math.max(...xs) + pad, z1: Math.max(...zs) + pad });
+  const P = pieces;
+  for (let q = 0; q < P.length; q += PIECE) {
+    if (P[q] === KIND.line) box([P[q + 4]!, P[q + 6]!], [P[q + 5]!, P[q + 7]!], P[q + 2]! + reach);
+    else if (P[q] === KIND.corner) box([P[q + 4]!], [P[q + 5]!], P[q + 10]! / P[q + 8]!);
+    else box([P[q + 4]!], [P[q + 5]!], P[q + 3]! + P[q + 2]! + reach);
+  }
+  const D = drives;
+  for (let q = 0; q < D.length; q += DRIVE) {
+    const l = D[q + 4]!;
+    box([D[q]!, D[q]! + l * D[q + 2]!], [D[q + 1]!, D[q + 1]! + l * D[q + 3]!], D[q + 5]! + STREETS.flare + reach);
+  }
+  const x0 = Math.floor(Math.min(...boxes.map((b) => b.x0)) / cell) * cell;
+  const z0 = Math.floor(Math.min(...boxes.map((b) => b.z0)) / cell) * cell;
+  const nx = Math.ceil((Math.max(...boxes.map((b) => b.x1)) - x0) / cell);
+  const nz = Math.ceil((Math.max(...boxes.map((b) => b.z1)) - z0) / cell);
+  const np = P.length / PIECE;
+  const lists: { p: number[]; d: number[] }[] = Array.from({ length: nx * nz }, () => ({ p: [], d: [] }));
+  // Whether it comes within reach of a cell: looked at on points 4 m apart, with their distance to spare.
+  const n = 8;
+  const spare = (cell / n) * Math.SQRT1_2;
+  const nearCell = (i: number, j: number, dist: (x: number, z: number) => number, within: number) => {
+    const [x, z] = [x0 + i * cell, z0 + j * cell];
+    if (dist(x + cell / 2, z + cell / 2) > within + cell * Math.SQRT1_2) return false;
+    for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) if (dist(x + ((a + 0.5) * cell) / n, z + ((b + 0.5) * cell) / n) <= within + spare) return true;
+    return false;
+  };
+  boxes.forEach((b, k) => {
+    const q = k < np ? k * PIECE : (k - np) * DRIVE;
+    // (A corner by its disc: it says how far a point is only inside its wedge.)
+    const dist =
+      k >= np
+        ? (x: number, z: number) => {
+            const s = (x - D[q]!) * D[q + 2]! + (z - D[q + 1]!) * D[q + 3]!;
+            const v = Math.abs((x - D[q]!) * D[q + 3]! - (z - D[q + 1]!) * D[q + 2]!);
+            return Math.hypot(Math.max(0, -s, s - D[q + 4]!), Math.max(0, v - D[q + 5]! - STREETS.flare));
+          }
+        : P[q] === KIND.corner
+          ? (x: number, z: number) => Math.hypot(x - P[q + 4]!, z - P[q + 5]!) - P[q + 10]! / P[q + 8]!
+          : (x: number, z: number) => pieceDistance(P, q, x, z);
+    const within = k < np && P[q] === KIND.corner ? 0 : reach;
+    for (let j = Math.max(0, Math.floor((b.z0 - z0) / cell)); j <= Math.min(nz - 1, Math.floor((b.z1 - z0) / cell)); j++)
+      for (let i = Math.max(0, Math.floor((b.x0 - x0) / cell)); i <= Math.min(nx - 1, Math.floor((b.x1 - x0) / cell)); i++)
+        if (nearCell(i, j, dist, within)) lists[i + j * nx]![k < np ? "p" : "d"].push(k < np ? k : k - np);
+  });
+  const cells = new Int32Array(3 * nx * nz);
+  const list: number[] = [];
+  lists.forEach((l, k) => {
+    cells.set([list.length, l.p.length, l.d.length], 3 * k);
+    list.push(...l.p, ...l.d);
+  });
+  return { pieces, drives, x0, z0, nx, nz, cells, list: Int32Array.from(list) };
+}

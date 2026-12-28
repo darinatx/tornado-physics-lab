@@ -39,7 +39,7 @@ const toWorld = (b: { x: number; z: number; yaw: number }, lx: number, lz: numbe
 };
 const paved = (p: Paving, x: number, z: number) => surfaceAt(p, x, z) !== null;
 const w1 = mixed(1);
-const P = w1.paving!;
+const P = w1.paving as Paving;
 
 describe("Spec 05 — streets and driveways", () => {
   test("CITY-11: a street along every block edge, closed inside a superblock, 7.92 m between its curbs", () => {
@@ -80,7 +80,7 @@ describe("Spec 05 — streets and driveways", () => {
   test("CITY-11: nothing stands on a street or driveway", () => {
     for (const seed of [1, 2, 7]) {
       const w = seed === 1 ? w1 : mixed(seed);
-      const p = w.paving!;
+      const p = w.paving as Paving;
       for (const b of w.buildings)
         for (let k = 0; k <= 12; k++) {
           // Just inside the walls, all round.
@@ -207,7 +207,7 @@ describe("Spec 05 v1.4 — parking stalls", () => {
     expect([PARKING.width, PARKING.length, PARKING.aisle].map((m) => +(m / 0.3048).toFixed(1))).toEqual([9, 18, 24]);
     for (const seed of [1, 2, 3, 7, 11, 12]) {
       const plan = mixedTownPlan(seed);
-      const p = seed === 1 ? P : mixed(seed).paving!;
+      const p = seed === 1 ? P : (mixed(seed).paving as Paving);
       let filled = 0;
       let twoRows = 0;
       plan.pavement.forEach((r) => {
@@ -323,7 +323,7 @@ describe("Spec 05 v1.6 — slice B's zones", () => {
   test("CITY-14: apartments around courts, mobile homes in their spaces, the school's blocks touching, churches on three lots", () => {
     for (const seed of [1, 2, 7]) {
       const plan = mixedTownPlan(seed);
-      const p = seed === 1 ? P : mixed(seed).paving!;
+      const p = seed === 1 ? P : (mixed(seed).paving as Paving);
       const inside = (f: { x0: number; z0: number; x1: number; z1: number }, r: { x0: number; z0: number; x1: number; z1: number }) => f.x0 >= r.x0 - 1e-6 && f.x1 <= r.x1 + 1e-6 && f.z0 >= r.z0 - 1e-6 && f.z1 <= r.z1 + 1e-6;
       const feet = new Map(plan.blocks.map((b) => [b, footprint([b])]));
       const of = (...types: string[]) => plan.blocks.filter((b) => types.includes(b.type));
@@ -412,7 +412,7 @@ describe("Spec 05 v1.6 — slice B's zones", () => {
   test("CITY-15: downtown's rows face their streets side by side, its towers are as planned; the hospital, high school and mall stand clear of their lots", () => {
     for (const seed of [1, 2, 7]) {
       const plan = mixedTownPlan(seed);
-      const p = seed === 1 ? P : mixed(seed).paving!;
+      const p = seed === 1 ? P : (mixed(seed).paving as Paving);
       const zone = (id: string) => plan.zones.find((z) => z.id === id)!;
       const inside = (b: { x: number; z: number }, r: { x0: number; z0: number; x1: number; z1: number }) => b.x > r.x0 && b.x < r.x1 && b.z > r.z0 && b.z < r.z1;
       const core = plan.blocks.filter((b) => inside(b, zone("downtown")));

@@ -1,7 +1,7 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.16) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
-the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
+Status: Draft (v0.17) — Phase 16. **Approved so far: slice A's part,** that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews.
+What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
 
@@ -136,17 +136,19 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
 | Class | Width | Source |
 |---|---|---|
 | Local | 7.92 m between curbs, 15 m strip | Spec 05 |
-| Cul-de-sac | the same, ending in a paved circle | *to source: the usual fire-code turnaround* |
+| Cul-de-sac | the same, ending in a paved circle of 14.6 m radius (96 ft across), 8.5 m (28 ft) corners where it opens | International Fire Code, appendix D, figure D103.1 |
 | Collector | 11 m between curbs, 18 m strip | an Oklahoma city's code (36 ft and 60 ft); *which city to be confirmed* |
 | Arterial | four lanes and a turning lane, 18 m; 36.6 m strip | the same code (120 ft); lanes *estimate* |
 | Country road | two lanes, no curb; every other one gravel | *estimate* |
 | Two-lane highway | two 3.66 m lanes and paved shoulders | *to source* |
 | Freeway | 3.66 m lanes, 3.05 m right and 1.22 m left shoulders, a 15–18 m median | FHWA's summary of the Interstate standards; median from a secondary source, *to confirm* |
 
-- **Shape.** Every centerline is a chain of straight lines and circular arcs, as roads are laid out. Curbs run at a fixed distance from it, and corners are rounded as now.
-- **Lookup.** The map is cut into cells of about 32 m, each with the short list of road pieces near it. "What is paved here?" looks only at that list, so it takes the
-  same time in any town. The ground's shader reads the same lists near the camera and follows the same rule: what is drawn is what the sim uses (REND-35). Farther off, where a local
-  street is thinner than a pixel, the ground takes the tile's mean color, with the wide roads drawn.
+- **Shape** *(approved, slice A)*. Every centerline is a chain of straight lines and circular arcs, as roads are laid out, each piece with its class (half-width, and whether it has a curb and gutter). A turning circle is a disc. The distance to the curb is
+  the least, over the pieces, of the distance to the middle line less the half-width.
+- **Corners** *(approved, slice A)*. Where two curbs meet at any angle, straight or curved, the corner is an arc of the corner radius that touches both. It is a piece of its own: the arc's middle and the wedge it fills. On two straight streets at a right angle this gives today's corner to the millimeter.
+- **Driveways and walks** *(approved, slice A)* run straight out from the door along the house's own facing, at any angle, until their whole width is past the curb. A driveway widens over its last 1.8 m before the curb, measured from the curb itself, so it does so on a bend and at a turning circle too.
+- **Lookup** *(approved, slice A)*. The map is cut into cells of 32 m, each with the short list of road pieces, driveways and walks within 12 m of it. "What is paved here?" looks only at that list, so it takes the
+  same time in any town. The ground's shader reads the same lists near the camera and follows the same rule: what is drawn is what the sim uses (REND-35). A street thinner than a pixel is drawn by its share of it. *(Slice C: farther off the ground takes the tile's mean color, with the wide roads drawn.)*
 - **Access.** No street, driveway or lot touches a freeway or a bypass. Along it lies cleared land, 68 m from its middle to the nearest street on either side (a bypass: 50 m) *(estimate)*. Old streets that it cut end on a street alongside, as frontage roads
   do in Oklahoma and Texas, but only where that street joins two or more of them; elsewhere they follow the rule for dead ends (step 6); suburbs built after it keep their backs to it, and their streets run along it rather than into it. Main roads cross it; about half of the collectors do too, the others end there. The same holds where a state highway leaves its mile road among houses.
 - **No road just stops.** A main road that reaches the edge of what is built runs on to the next main road. The street alongside a freeway goes on from tile to tile without a gap, and ends on another street.
@@ -167,6 +169,20 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
 - **Crossings for Phase 17.** Where a highway crosses another road the town records it: place, both roads, angle, widths and which of the two will pass over. In this phase they cross at ground level, by the user's decision (2026-12-28). The layout is already the final one: ramps lie on the ground now and stay where they are when Phase 17 lifts one of the two roads. The town's map draws the upper road over the lower one, with a bridge's edges, from the start.
   A large metro has about five full cloverleafs, one or two splits and six main roads under a freeway near a junction, a major one about 15, six and 14 (mock-up), besides every plain crossing.
 - **Flat, no traffic.** As now: curbs have no height in the physics, and vehicles are parked.
+
+### Slice A's two previews
+
+*Approved, slice A.* Both answer a question before the generator exists, and both go again when slices B and C bring the real thing.
+
+**A winding street** ("Winding street" in the Town control). A country road runs north to south to the haze; along the neighborhood it is a collector with curbs. A local street leaves it, bends twice one way and the other, and ends in a turning circle.
+- About 30 houses stand along it as lots do in suburbs since the 1970s: their middle 20.5 m from the street's, as in the mixed town, facing it within the few degrees houses are turned there, no wall nearer than 7.5 m to a curb (a car's room on every drive), and at least 4.6 m between two houses *(estimate: two side yards of 7.5 ft)*. Lots on the outside of a bend and round the circle widen toward the back.
+- Each house comes from today's house generator (`randomHouseSpec`, `twoStorySpec`): same sizes, classes, shares and colors. Garages, driveways, walks, trees, poles and parked cars follow the rules of Specs 05, 15 and 23, turned to the street.
+- Everything in it is real: the storm crosses it, houses come apart, poles and trees fall, cars move. It stands on lawn, with farmland round it.
+
+**A city to the horizon** (a switch beside it, look only). The mixed town is repeated on every side of itself, out to the haze's end, for as far as the ground is drawn round the camera. It has the density of a major metro (519 homes a km²; Dallas–Fort Worth has 513), so what it costs to draw is what the largest type will cost.
+- It is cut into tiles of a third of the town (867 m; the real ones will be 805 m). A tile is drawn only where it is in view and nearer than the haze's end. Tiles near the camera are drawn as the town itself is; beyond the distance at which the town takes its simple shapes (REND-45) a tile is one piece of simple shapes.
+- Each tile holds its own data, though they repeat, so that memory is measured as a city without repeats would need it.
+- The storm doesn't touch it: it has no physics, no damage and no effect on the wind, and the panel says so.
 
 ### Parking
 
@@ -301,7 +317,9 @@ excerpt, table 1 still to be read).
 - How much of a lot is building: shops 28% (floor to land, median), industry 32%, offices with surface lots 25% (Metropolitan Council, 2016); warehouses cover about half of their lots. Parking takes 20–35% of a garden apartment's land *(worked out: 19–25 homes an acre, 28 m² a car)*.
 - Downtown: surface lots cover 31.7% of the lots' land within 1 km of the center in Tulsa, 20.5 in Dallas, 19.9 in Indianapolis, 17.7 in Memphis, 14.1 in Minneapolis and 2.9 in Chicago ([Qiam and Lehe 2025](https://findingspress.org/article/145256), *through a summary*). 15–25% is the lower half of that, because the user found the mixed town's lots ugly (Spec 05).
 
-**Still to find (slice A):** the smallest curve of a freeway at city speeds and the usual width of its land; how a city's land divides into homes, shops, industry, parks and open ground; how much of a town was built in each era (Census table B25034); schools, churches and hospitals per resident; shop and office floor area per resident; setbacks and lot sizes by decade; the cul-de-sac's circle; collector and arterial
+**Turning circles:** International Fire Code, appendix D, section D103 and figure D103.1.
+
+**Still to find (slice A):** the smallest curve of a freeway at city speeds and the usual width of its land; how a city's land divides into homes, shops, industry, parks and open ground; how much of a town was built in each era (Census table B25034); schools, churches and hospitals per resident; shop and office floor area per resident; setbacks and lot sizes by decade; collector and arterial
 sections from a named city; two-story share by decade; how far apart ways in on a main road are; stalls for semi-trailers; how much of a city of 50,000's downtown is parking; how tall downtowns are by city size.
 
 ## Acceptance criteria
@@ -318,7 +336,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
   tiles of each type.
 - **TOWN-07**: Four-way crossings in the cells of each age are within ±6 points* of Boeing's shares, dead ends at most 6 points* above them (fewer are fine, by the user's wish); segment lengths within ±20%*.
 - **TOWN-08**: Houses face every way: in suburbs from after 1960 no 45° sector holds more than a quarter* of the fronts.
-- **TOWN-09**: `surfaceAt` agrees with the analytic distance to every road piece on random points (±1 mm), and the drawn surface with `surfaceAt` (pixel test, as REND-35).
+- **TOWN-09**: `surfaceAt` agrees with the analytic distance to every road piece on random points (±1 mm, within 12 m of a curb), at bends, joints, corners at odd angles and turning circles; at a right angle it agrees with today's grid; and the drawn surface agrees with `surfaceAt` (as REND-35).
 - **TOWN-10**: The paved share of the roughness field's cells equals the area measured point by point (±3%, as TERR-29), for streets at any angle.
 - **TOWN-11**: Roughness follows: fields read open, suburbs suburban, downtown urban, also where the wind comes from parts that are laid out but not built.
 - **TOWN-12**: In small towns and medium cities every preset at every Direction starts outside the outline and reaches the town; in metros it runs over built-up land for its whole path (replaces INST-24 for them). This is for the path a town opens with; one that was moved lies where it was put.
@@ -414,9 +432,13 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 11. **Crossings stay flat, but in their final layout,** by the user's decision: a cloverleaf needs one bridge, a split three, and no ramp has to move, so Phase 17 lifts roads and ramps and lays nothing out again.
 12. **A wide split with three bridges where a freeway ends at another,** not a trumpet with one: the user found the trumpet weird, and the split is how large cities build it. It costs Phase 17 two more bridges for each, one or two in a large metro.
 13. **Parking by floor, homes and seats, not by what is left over:** published rates give how many, and the lot is planned with its building. Otherwise big stores end up without cars and small ones in the middle of a field.
+14. **Corners as pieces of their own,** not worked out from the two streets at each lookup: the lists then hold everything a point needs, and streets, bends and circles meet by one rule at any angle.
+15. **The grid's own paving stays beside the new roads** in the two hand-made towns, so they stay as they are to the last bit (TOWN-15).
+16. **The look-only city repeats the mixed town,** not a made-up filler: same houses, typed buildings, trees and streets as today, at a major metro's density.
 
 ## Changelog
 
+- v0.17 (2026-12-28, slice A): slice A's part approved: how roads are described, looked up and drawn (Shape, Corners, Driveways and walks, Lookup), the turning circle's size, and two previews in the app, a winding street and a look-only city to the horizon. TOWN-09 says out to where the distance is exact. Everything else stays a draft.
 - v0.16 (2026-12-28, the user on the mock-ups with parking on every map: a school's lot out by the road, old shops alone on empty land, then one or two of them beside a lot far too large): large stores' lots grow sideways, offices park behind, schools at the building, a small lot for every old row of shops, on main-street blocks sized to their shops,
   ways in for lots of 66 m and more (Parking); TOWN-45 widened.
 - v0.15 (2026-12-28, the user on the mock-ups: streets that ran into an exit's ramps): an exit's ramps belong to one road, on cleared land of their own (Interchanges); TOWN-31 widened.

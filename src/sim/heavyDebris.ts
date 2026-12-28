@@ -75,7 +75,7 @@ function leanOf({ axis }: Hinge, q: Piece["q"]): number {
 import type { Terrain } from "../core/terrain/roughness";
 import { qmul, qrot } from "../core/structure/framing";
 import { pavedWithin } from "../core/terrain/paving";
-import type { Paving } from "../core/terrain/paving";
+import type { Paved } from "../core/terrain/paving";
 
 /** Zero velocity (never mutated). */
 const NONE: readonly never[] = Object.freeze([]);
@@ -307,7 +307,7 @@ export class HeavyDebris implements HeavySink {
   /** Vehicles' hits under way, and the parked ones that are solid, by collider. */
   private knocks: Knock[] = [];
   private readonly solidOf = new Map<number, number>();
-  private readonly paving: Paving | null;
+  private readonly paving: Paved | null;
   private vehicleSteps = 0;
   /** Wall time (ms) by phase, for profiling. */
   readonly ms = { vehicles: 0, houses: 0, aero: 0, physics: 0, poses: 0 };
