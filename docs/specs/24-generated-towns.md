@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.4) — Phase 16. Written while Phase 15 was in validation, so nothing here is built or approved. What the user decided is marked;
+Status: Draft (v0.5) — Phase 16. Written while Phase 15 was in validation, so nothing here is built or approved. What the user decided is marked;
 the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -18,6 +18,7 @@ report follow from what is generated, as they do now.
 4. The controls are the type and a **New town** button. Each town has a name and a number that brings the same town back.
 5. **Towns aren't squares.** Each town has an outline of its own, with fields beyond it.
 6. **A small map of the town, on which the tornado's path can be dragged.** It opens with a good path set.
+7. **Paths as long as real ones.** Either end can be pulled, up to about 50 km, and the simulated map moves with the storm.
 
 ## Model
 
@@ -50,6 +51,7 @@ A metro of 2.3 million homes can't be built house by house, and needn't be. It e
 | **Plan** | outline, centers, highways, section roads, each 400 m cell's age, density and use, names | the whole city: about 28,000 cells for the largest | once, at the start |
 | **Layout** | every street, lot, footprint, tree, pole and parked car: place, size, color | what is in view up to the haze, and round the storm as far as the wind's fetch | as the camera and the storm move, nearest first |
 | **Built** | what the physics needs: roofs, walls, windows, trunks, cars that can move | what the storm can reach | before it gets there |
+| **Left behind** | what happened: each building's damage and cause, what is missing from it, where its debris, trees and cars lie | what the storm has passed | once it is out of reach and everything there lies still |
 
 - **Tiles.** Layout is made a quarter section at a time (805 m square, 0.65 km², bounded by section and half-section roads). A tile depends only on the plan and its own number, never on which others exist or in what order
   they were made. Where a street crosses into the next tile is drawn from a random stream that belongs to their common edge, so both sides agree.
@@ -60,8 +62,12 @@ A metro of 2.3 million homes can't be built house by house, and needn't be. It e
 - **Nothing is false.** A house in view is the house the storm would hit. Until something reaches it, a building has no effect on the storm but its roughness, which comes from the layout. So the moment it is built can't change the run, and a
   test checks that it doesn't (TOWN-22).
 - **Steering stays free.** The storm's direction can be changed while it runs; since tiles are built round the storm and not along a path planned beforehand, it may go wherever its lifetime takes it.
-- **The path's middle stays at the world's origin,** as now, and the city lies round it. The physics keeps its small coordinates: 40 km from the origin a single-precision number moves in steps of 4 mm.
-- **The storm's map** stays 12 km wide round the origin (Spec 04, Off the map; Spec 19).
+- **The storm's map moves with it.** Today the simulated map is 12 km wide and fixed: debris that crosses its edge leaves the sim (Spec 04, Off the map), and the ground's tracks end there (Spec 19). It keeps that size but follows the storm, in whole
+  tiles, at steps set by the storm's place. A piece still in the air at its edge counts as carried off, as now. On a path of up to about 8 km it needn't move at all, so an ordinary run is as it was.
+- **Tiles left behind keep their result, not their physics.** Along 50 km through a metro, 94,000 homes (EF4 wedge) to 111,000 (EF5) come within reach. At today's 22 kB each, with their trees and cars, that is 2.1–2.4 GB for each of the three copies the app
+  keeps (sim, heavy engine, page). So a tile that the storm has passed, and where nothing moves any more, is reduced to what the picture, the inspector and the report need. If the storm turns back, or a piece comes down there, the tile is built again as it was left.
+- **The path's middle stays at the world's origin,** as now, and the city lies round it. The ends of a 50 km path are then 25 km out, where a single-precision number moves in steps of 2 mm. Whether resting pieces and thin gaps bear that is checked in
+  slice C; if not, positions are counted from the moving map's own middle.
 
 ### How a town is made
 
@@ -135,8 +141,10 @@ First, Fourth; Main is seventh). Highway numbers are ones no real road of that k
 - **Metros: it touches down inside.** An EF4 wedge's path is 5.6 km long and the city is 27–76 km across, so a storm crosses only a small part of it, as real ones do. Unless told otherwise it goes from the suburbs toward a denser part.
 - **Choosing where: a small map of the town** (the user's decision), opened from the Town control. It is drawn from the plan alone, so it shows a whole metro at once: outline, density, highways and main roads, centers and district names, and a
   scale bar. The tornado's path lies on it at its true length and damage width for the preset, speed and direction set.
-  - *Dragging the path moves it.* Its direction stays with the Direction control, and the line on the map turns with that. On a phone it works by touch.
-  - *It opens with a good path set:* in the fields and across the town for small towns and medium cities, from the suburbs toward a denser part for metros. **Reset** brings that one back.
+  - *Dragging the path moves it. Pulling an end makes it longer or shorter,* and turns it; the other end stays where it is, and the Direction control follows. On a phone it works by touch.
+  - *A longer path is a longer life at full strength.* Forward speed, forming and dying stay the preset's, so the storm is as strong as before and only goes on for longer. The limit is 50 km or an hour on the ground, whichever comes first: an EF0 at 8 m/s
+    reaches 28.8 km, an EF4 wedge or an EF5 50 km in 56 and 49 minutes. The map shows the length and the time. At 4× the longest run takes 15 minutes.
+  - *It opens with a good path set:* in the fields and across the town for small towns and medium cities, from the suburbs toward a denser part for metros. Its length is the preset's own (3.8–6.6 km), so that nobody waits an hour without choosing to. **Reset** brings that path back.
   - *It may lie anywhere,* fields included. The map names the districts it crosses and the number of homes in its way, from the plan.
   - *Letting go starts the storm over at the new place.* While a storm runs, the map shows where it is.
   - A saved storm keeps the place with the town's type and number. Moving the path changes nothing in the town: every tile is as it was, only its distance from the world's origin differs.
@@ -203,6 +211,8 @@ comes to them, so numbers already given never change. The same tile goes to ever
 **Streets:** Boeing 2020, "Off the Grid… and Back Again?" (arXiv 2010.04771), table A3 and section 4.2 (read). Boeing 2017, "A Multi-Scale Analysis of 27,000 Urban Street Networks"
 (arXiv 1705.02198), table 3: US cities and towns have a median of 25 crossings per km² and segments of 145 m (read).
 **Section lines:** "most of our major through streets are on a grid of section lines" (Oklahoma City's plan, planokc.org; search excerpt).
+**Path lengths:** the mean rises from a little over 1 km for F0 to over 50 km for F5, about doubling with each step from F1 to F4 (Brooks 2004, "On the Relationship of Tornado Path Length and Width to Intensity", Weather and Forecasting 19; search
+excerpt, table 1 still to be read).
 **Farms:** 804 acres on average in Kansas and 467 in Oklahoma (USDA Census of Agriculture 2022, state profiles; search excerpt), so a farm for every 3.3 and 1.9 km².
 **Freeways:** [FHWA](https://www.fhwa.dot.gov/programadmin/interstate.cfm) (search excerpt).
 
@@ -245,8 +255,13 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
   covers less than half*.
 - **TOWN-26**: What is drawn is what is there: every building in view has the place, size, angle, height and color of the one the sim builds.
 
-- **TOWN-27**: The town's map shows the path where the storm then goes: start, end and damage width within 50 m* of the run's own. Dragging it moves the storm by the same distance and leaves every tile of the town as it was; Reset brings back the first
+- **TOWN-27**: The town's map shows the path where the storm then goes: start, end and damage width within 50 m* of the run's own, at every length from 2 km to the longest. Dragging it moves the storm by the same distance, and pulling an end changes only the time at full strength and the direction; every tile of the town stays as it was; Reset brings back the first
   path; the place is kept in a saved storm; it works by mouse and by touch.
+- **TOWN-28**: A map that moves changes nothing: a storm on a path short enough for a fixed map gives the same run with the map held still and with it moved along, to the last bit or, if positions are counted from the map's middle, within the limits of
+  `npm run compare` (Spec 18).
+- **TOWN-29**: A tile left behind keeps its result: damage, causes, picture, inspector and report are the same before and after it is reduced. If the storm returns or a piece comes down there, it goes on from that state. The same run with nothing reduced ends the same.
+- **TOWN-30** *(validation, timed)*: An EF4 wedge along 50 km through a major metro runs to its end: nothing impossible on the way (SIM-18), a step in the last kilometer costs at most 10%* more than one in the first over like ground, and memory stays within the
+  phase doc's target.
 
 ## Cost
 
@@ -256,6 +271,8 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
   through the built ones only. What a step costs follows what stands under the core (SIM-19), so density sets the price, and TOWN-18 watches it.
 - **Building ahead of the storm:** today's town takes 1.5 s for 6.8 km² in a cold test process (3,510 houses, 298 typed buildings, 18,854 trees, 664 poles, 7,771 vehicles, 78 MB), 0.23 s a km². An EF5 needs 0.07 km² a second: 1.6% of one
   thread, 6.5% at 4×; an EF4 wedge three quarters of that. The first 10–14 km² at the start would take 2.3–3.2 s on one thread, so they are shared out, or built nearest first while the tornado forms.
+- **A long path** costs no more per step, only more steps: 50 km at 15 m/s are 56 minutes. What grows with it is memory (Tiles left behind) and the report. A reduced building needs its damage, causes and missing parts, about 0.3 kB *(estimate)*: 30 MB for
+  100,000 homes.
 - **Layout to the haze's end:** 450 km² round the camera, 100 of them in view. At today's 0.23 s a km² that would take minutes, so a layout may hold only places and sizes: at most 10 ms a km² *(target)*, in view first.
 - **Drawing:** in a major metro about 2,700 homes are in view within 2.8 km, where houses are drawn in full; the mixed town draws all of its 3,510 always. Beyond, up to 47,000 more homes as simple shapes, more than half of them past 8 km
   in haze that covers more than half of them. The first is no more than today; the second is the new cost, and slice A measures it.
@@ -284,9 +301,11 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 5. **Reference places are Plains cities with surveyed tornadoes** where the figures exist (Greensburg, Joplin, Moore, Mayfield), so the sim's towns are ones such storms really hit.
 6. **Tiles built round the storm, not along its path:** the direction can be changed on the way, and it is the smaller amount at any moment.
 7. **Quarter sections as tiles:** real subdivisions fill them and main roads run along their edges, so few streets have to match across an edge.
+8. **Longer life, not higher speed, for a longer path:** forward speed changes the winds on the storm's two sides (Spec 01), so it would be another tornado.
 
 ## Changelog
 
+- v0.5 (2026-12-28): paths as long as real ones, by the user's decision: either end can be pulled, up to 50 km or an hour; the simulated map moves with the storm; tiles left behind keep only their result; TOWN-27 widened, TOWN-28 to 30 new.
 - v0.4 (2026-12-28): what the map mock-ups showed: small towns are 1.5–2.3 km across, not 3–4 (their published density is that of the city limits, fields included); homes fill about half of a city's land; suburbs of the 1970s to 1990s in 40-acre pieces.
   Corrected: the storm's reach was worked out with the 400 mph what-if's width instead of the EF5's, and the EF5's instead of the EF4's.
 - v0.3 (2026-12-28): the user chose a small map of the town to drag the path on; what it shows and does, and TOWN-27.

@@ -84,7 +84,7 @@ the city generator's barns, silos and larger towns, and the overpasses after the
 once. Later phases renumbered (city generation is now Phase 16, highways and overpasses 17, more buildings and structures 18,
 visual polish 19, sound 20, saved runs 21). The notes above keep the numbers of their own dates.
 
-Phase 16's scope settled with the user on 2026-12-28: every town whole and at its real size (not a piece of it, as first planned), winding suburbs, outlines that aren't squares, a type and a New town button, a small map of the town to drag the tornado's path on, and the mixed town kept.
+Phase 16's scope settled with the user on 2026-12-28: every town whole and at its real size (not a piece of it, as first planned), winding suburbs, outlines that aren't squares, a type and a New town button, a small map of the town to drag the tornado's path on, paths of up to 50 km, and the mixed town kept.
 
 ## Notes for later phases
 
