@@ -320,7 +320,12 @@ and whether anything that waits for its wind breaks late.
 
 **What still fails, and since when:**
 
-@FAILS@
+| Test | Since |
+|---|---|
+| TUN-06, TUN-08 (BL-054), DMG-15 (BL-049), HSE-09 at DOD 10 (BL-050), STR-14 (BL-055), TREE-05 (BL-045), DEB-12/16, which crashes on tree debris (BL-056; measured by its script every figure passes) | before Phase 13 |
+| VEH-03 (BL-083), LAB-14 (BL-022) | Phase 13 |
+| IMP-17, IMP-31 and SIM-18 over a detail spot (BL-139, deferred on 2026-12-28) | Phase 14 or before |
+| **TERR-19 (BL-143)** | **Phase 15** |
 
 **New in the backlog, for the user to decide:** BL-143 to BL-148; BL-142 from slice E is open too.
 
