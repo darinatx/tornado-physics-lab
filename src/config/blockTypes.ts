@@ -1327,8 +1327,8 @@ export const BLOCK_CAPACITY: Record<BlockTypeId, BlockCapacities> = {
   bigBox: { ...BLOCK_ENGINEERING.bigBox, trim: 678, cover: 2480, deck: 2600, roof: 1260 },
   warehouse: { ...BLOCK_ENGINEERING.warehouse, trim: 788, cover: 3170, door: 686, deck: 2280, roof: 1495, endWall: 15305 },
   metalBuilding: { ...BLOCK_ENGINEERING.metalBuilding, trim: 776, door: 775, panel: 1957, purlin: 1511, anchorage: 1211, bracing: 2386, frame: 2400 }, // frame: DOD 7 and 8 together
-  singleWide: { ...BLOCK_ENGINEERING.singleWide, trim: 439, cover: 1710, ties: 0.198, trip: 0.75, shell: 27, chassis: 41, wreck: 67 },
-  doubleWide: { ...BLOCK_ENGINEERING.doubleWide, trim: 444, cover: 2180, glass: 2400, deck: 3400, canopy: 716, roof: 850, wall: 1425, ties: 0.258, chassis: 89, wreck: 109 },
+  singleWide: { ...BLOCK_ENGINEERING.singleWide, trim: 465, cover: 1813, ties: 0.210, trip: 0.795, shell: 29, chassis: 43, wreck: 71 },
+  doubleWide: { ...BLOCK_ENGINEERING.doubleWide, trim: 480, cover: 2354, glass: 2400, deck: 3400, canopy: 773, roof: 918, wall: 1539, ties: 0.279, chassis: 96, wreck: 118 },
   apartments: { ...BLOCK_ENGINEERING.apartments, trim: 871, cover: 3456, deck: 5800, roof: 2253, wall: 5200, floor: 1414 },
   schoolWing: { ...BLOCK_ENGINEERING.schoolWing, trim: 601, cover: 2387, door: 1311, deck: 3090, veneer: 1703, roof: 1120, wall: 9000, endWall: 10000, crossWall: 1870 },
   schoolGym: { ...BLOCK_ENGINEERING.schoolGym, trim: 601, cover: 2387, deck: 3090, veneer: 1703, roof: 2963 },

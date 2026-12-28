@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.18) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.19) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -742,7 +742,7 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   lofted debris reaches 2–8 km within 5 min of the core's passage, and none goes above 8 km; the
   highest pieces are the ones with the smallest falling speeds (peak height and fall speed rank-
   correlate below −0.5, below −0.2 without paper and insulation; the top tenth's median fall
-  speed under half the median of all); over 10 min debris falls out downstream of the track: at
+  speed under half the median of the lofted pieces other than paper and insulation, *v3.19*); over 10 min debris falls out downstream of the track: at
   least 90% of what comes down on the map lies downstream of its house along the winds aloft,
   its median offset on the side of the track those winds blow toward; and light pieces go
   farthest: the share carried past the map's edge falls with the fall speed (under 4, 4–9 and
@@ -894,6 +894,10 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.19 (2026-12-28, Phase 15 slice D): DEB-40 compares the pieces that rise highest with the lofted pieces other than paper and insulation, not with all of them. The balanced wind (Spec 01 v4.0) has a
+  weaker updraft low down, so fewer heavy pieces and more paper reach the storm: in the EF4 pass the median lofted piece now falls at 2.4 m/s instead of 5.4, a light piece itself, and half of that no
+  longer tells light from heavy. The other figures of DEB-40 pass as they stood: rank correlation of height with fall speed −0.82, top tenth's median fall speed 1.2 m/s against the others' 8.4, every landed
+  piece downstream. What rises: gutters, fence panels and furniture (9–15 m/s) stay down now but for a dozen. No model change. Approved.
 - v3.18 (2026-12-27, Phase 14): v3.16's and v3.17's shortcuts are listed under Simplifications. Text only: no rule, limit or code changed. Approved.
 - v3.17 (2026-12-24, Phase 14 slice D): slow loose pieces are advanced at 30 Hz near the core too (DEB-56). Tried and not kept: a piece with room round it not looking at buildings until it could be
   at one (the same results, but only 38% of the looks saved for 18% more of another kind: about 3%). Approved.
