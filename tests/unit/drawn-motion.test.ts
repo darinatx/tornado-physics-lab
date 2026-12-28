@@ -10,7 +10,7 @@ import type { Vec3 } from "../../src/core/math/vec";
 import { createPoleView, createTreeView, createVehicleView } from "../../src/render/bodyView";
 import type { BodyView } from "../../src/render/bodyView";
 import { createClearWay } from "../../src/render/clearWay";
-import { createAloftLayer, createDebrisLayer } from "../../src/render/debris";
+import { createAloftLayer, createDebrisLayer, debrisInstance } from "../../src/render/debris";
 import { createDisplaySmoother } from "../../src/render/displaySmoother";
 import { createPieceView } from "../../src/render/pieceView";
 import { createPoleLayer } from "../../src/render/poles";
@@ -164,6 +164,91 @@ describe("Spec 06 v1.45 — bodies drawn between the sim's states", () => {
     put(c, 731, 3, 0);
     v.state([c], 5.1);
     expect(v.at(5.1).x).toBe(731);
+  });
+
+  test("REND-46: in a list whose pieces join, leave, come back and change places, each is drawn exactly as it would be with no others there", () => {
+    const rng = createRng(46);
+    const house: Building = { ...exactHouse(), id: 1, x: 0, z: 0, yaw: 0 };
+    type Mover = { p: Piece; v: [number, number, number]; in: boolean; own: ReturnType<typeof view> };
+    const all: Mover[] = Array.from({ length: 150 }, () => ({
+      p: piece([60 * rng() - 30, 12 * rng(), 60 * rng() - 30], [3 * rng() + 0.1, 1.5 * rng() + 0.1, 0.1]),
+      v: [60 * rng() - 30, 6 * rng() - 3, rng() < 0.2 ? 0 : 60 * rng() - 30],
+      in: rng() < 0.7,
+      own: view([house]),
+    }));
+    const crowd = view([house]);
+    let order = all.filter((m) => m.in);
+    let [met, came, back] = [0, 0, 0];
+    const gone = new Set<Mover>();
+    for (let n = 1; n <= 60; n++) {
+      const t = n * 0.05;
+      for (const m of all) {
+        // (Some stand still for a while.)
+        if ((n + m.p.id) % 20 < 6) continue;
+        put(m.p, m.p.pos.x + 0.05 * m.v[0], Math.abs(m.p.pos.y + 0.05 * m.v[1]), m.p.pos.z + 0.05 * m.v[2]);
+        const a = 2 * t + m.p.id;
+        m.p.q = [Math.sin(a / 2) * 0.6, Math.sin(a / 2) * 0.8, 0, Math.cos(a / 2)];
+      }
+      for (const m of all) {
+        if (m.in && rng() < 0.04) {
+          m.in = false;
+          gone.add(m);
+          // (Alone again from its next state on, as one that is new.)
+          m.own = view([house]);
+          order = order.filter((o) => o !== m);
+        } else if (!m.in && rng() < 0.1) {
+          m.in = true;
+          came++;
+          if (gone.has(m)) back++;
+          order.splice(Math.floor(rng() * (order.length + 1)), 0, m);
+        }
+      }
+      if (n % 9 === 0) for (let k = 0; k < 20; k++) {
+        const [i, j] = [Math.floor(rng() * order.length), Math.floor(rng() * order.length)];
+        [order[i], order[j]] = [order[j]!, order[i]!];
+      }
+      if (n % 25 === 0) order.reverse();
+      crowd.state(order.map((m) => m.p), t);
+      for (const m of order) m.own.state([m.p], t);
+      for (const s of [-0.09, -0.075, -0.06]) {
+        const drawn = crowd.show(t + s);
+        expect(drawn.length).toBe(order.length);
+        order.forEach((m, i) => {
+          const [d, e] = [drawn[i]!, m.own.show(t + s)[0]!];
+          if (d.id !== m.p.id || d.pos.x !== e.pos.x || d.pos.y !== e.pos.y || d.pos.z !== e.pos.z || d.q.some((v, k) => v !== e.q[k])) throw new Error(`state ${n}: piece ${m.p.id} is drawn elsewhere than alone`);
+          met++;
+        });
+      }
+    }
+    expect(met).toBeGreaterThan(10_000);
+    expect(came).toBeGreaterThan(100);
+    expect(back).toBeGreaterThan(50);
+  });
+
+  test("REND-46: the instances written are to the last digit what composing them one by one gives, also enlarged, lying and recolored", () => {
+    const rng = createRng(47);
+    const kinds = ["shingle", "stud", "wallPanel", "roofSection", "treeTop", "mobileHome"];
+    const list = Array.from({ length: 80 }, (_, i) => {
+      const q = [rng() - 0.5, rng() - 0.5, rng() - 0.5, rng() - 0.5] as Piece["q"];
+      const f = 1 / Math.hypot(...q);
+      return piece([900 * rng(), 50 * rng(), 900 * rng()], [3 * rng() + 0.1, rng() + 0.1, 0.1 * rng() + 0.01], { kind: kinds[i % kinds.length], color: Math.floor(0xffffff * rng()), resting: rng() < 0.3, q: q.map((v) => v * f) });
+    });
+    const layer = createDebrisLayer(100);
+    const m = new THREE.Matrix4();
+    const c = new THREE.Color();
+    for (const enlarge of [1, 3, 1]) {
+      list[7]!.color ^= 0xff;
+      list[8]!.resting = !list[8]!.resting;
+      layer.sync(list, enlarge);
+      const own = list.filter((p) => p.kind !== "treeTop" && (p.kind as string) !== "mobileHome");
+      expect(layer.mesh.count).toBe(own.length);
+      own.forEach((p, i) => {
+        const d = debrisInstance(p, enlarge);
+        m.compose(new THREE.Vector3(...d.position), new THREE.Quaternion(...d.quaternion), new THREE.Vector3(...d.scale));
+        expect(Array.from(layer.mesh.instanceMatrix.array.slice(16 * i, 16 * i + 16))).toEqual(m.elements.map(Math.fround));
+        expect(Array.from(layer.mesh.instanceColor!.array.slice(3 * i, 3 * i + 3))).toEqual(c.setHex(d.color).toArray().map(Math.fround));
+      });
+    }
   });
 
   test("REND-40: no piece is drawn on a way through a standing wall, roof or slab: round a corner, onto the slab and past an open wall", () => {

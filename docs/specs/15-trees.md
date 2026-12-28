@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.22) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.23) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -404,7 +404,8 @@ In `src/config/trees.ts`, each with unit and source.
   1 m/s, lying where they land; at the tier's cap the oldest landed are reused and new ones thinned evenly, never cutting a flight short (v1.13); the same seed and run
   give the same leaves. A cluster still draws when it is seen small (v1.13): its cut-out threshold is
   below the share of the sprite its leaves cover; and the storm view, which hides the sim's own dust,
-  leaves them showing (v1.13).
+  leaves them showing (v1.13). The wind that carries a leaf is looked up every 0.05 s of its flight, however many draws that
+  is, the leaves in turn, so that every draw does its share (v1.23).
 
 ## Simplifications / out of scope
 
@@ -572,7 +573,8 @@ In `src/config/trees.ts`, each with unit and source.
     which pays for the pines' tiers.
 27. **Leaf tracers on the view's side** (v1.8): like the dust, the flying leaves are for the eye,
     carry no load and hit nothing; the view seeds them, so the sim pays nothing and its results
-    don't depend on them.
+    don't depend on them. (v1.23: a leaf moves at every draw, but its wind is looked up every 0.05 s, the step
+    that was the limit all along at slow draws; at 120 draws a second it was looked up six times as often, for 6,000 leaves.)
 28. **Stem points held on their side of a building's surfaces** (v1.15, BL-081). A top is metres
     long and light at its ends. Caught by two surfaces in one step (a slab stops its crown, the wind
     drives on its butt) it spins, and the contact solver, which sees each contact as it was when the
@@ -628,6 +630,7 @@ In `src/config/trees.ts`, each with unit and source.
 
 ## Changelog
 
+- v1.23 (2026-12-27, Phase 14 slice F): a flying leaf's wind is looked up every 0.05 s, not at every draw (TREE-17, note in decision 27). **Cost:** 6,000 flying leaves 0.81 ms a draw before, 0.32 now. Approved.
 - v1.22 (2026-12-24, Phase 14 slice D): hinged trees in the heavy world: 6 solver rounds more, not 16, and a stop against being thrown (TREE-22, decision 35). **Cost:** 0.2 ms a physics
   step less in the EF4 pass over the mixed town; the stop reads 25 bodies' turn once more a step. Approved.
 - v1.21 (2026-12-24, Phase 14 slice D): trees are looked at less often, and their full load is worked out far less often (Cost): 0.71 → 0.43 ms a physics step in the EF4 pass over

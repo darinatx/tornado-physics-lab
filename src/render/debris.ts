@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { ALOFT, BLOCK_BODY_KINDS, COMPONENT_KINDS, SETTLED_COPIES_MAX, TREE_BODY_KINDS } from "../config/debris";
 import type { Piece } from "../core/debris/piece";
+import { layerOf } from "./pieceView";
 import type { DrawnPiece } from "./pieceView";
 import { ChangedSlots, markSlots } from "./uploads";
 
@@ -32,6 +33,33 @@ export function debrisInstance(p: Pick<Piece, "def" | "kind" | "pos" | "q" | "re
     scale: [L * enlarge, T * enlarge, W * enlarge],
     color: p.color,
   };
+}
+
+/** The matrix of `debrisInstance`, as three.js composes it, written straight into a buffer: some thousand pieces a draw (REND-46). */
+function writeInstance(M: Float32Array, o: number, p: Pick<Piece, "def" | "kind" | "pos" | "q" | "resting">, enlargeSmall: number): void {
+  const { dims } = p.def;
+  const enlarge = enlargeSmall === 1 || COMPONENT_KINDS.has(p.kind) ? 1 : enlargeSmall;
+  const [sx, sy, sz] = [dims[0] * enlarge, dims[2] * enlarge, dims[1] * enlarge];
+  const { pos, q } = p;
+  const [x, y, z, w] = [q[0], q[1], q[2], q[3]];
+  const [x2, y2, z2] = [x + x, y + y, z + z];
+  const [xx, xy, xz, yy, yz, zz, wx, wy, wz] = [x * x2, x * y2, x * z2, y * y2, y * z2, z * z2, w * x2, w * y2, w * z2];
+  M[o] = (1 - (yy + zz)) * sx;
+  M[o + 1] = (xy + wz) * sx;
+  M[o + 2] = (xz - wy) * sx;
+  M[o + 3] = 0;
+  M[o + 4] = (xy - wz) * sy;
+  M[o + 5] = (1 - (xx + zz)) * sy;
+  M[o + 6] = (yz + wx) * sy;
+  M[o + 7] = 0;
+  M[o + 8] = (xz + wy) * sz;
+  M[o + 9] = (yz - wx) * sz;
+  M[o + 10] = (1 - (xx + yy)) * sz;
+  M[o + 11] = 0;
+  M[o + 12] = pos.x;
+  M[o + 13] = pos.y + (p.resting ? ((enlarge - 1) * dims[2]) / 2 : 0);
+  M[o + 14] = pos.z;
+  M[o + 15] = 1;
 }
 
 export interface DebrisLayer {
@@ -165,10 +193,6 @@ export function createDebrisLayer(capacity: number, skip?: (p: DrawnPiece) => bo
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), capacity);
   mesh.frustumCulled = false;
   mesh.count = 0;
-  const m = new THREE.Matrix4();
-  const pos = new THREE.Vector3();
-  const q = new THREE.Quaternion();
-  const scl = new THREE.Vector3();
   const color = new THREE.Color();
   mesh.setColorAt(0, color.setHex(0xffffff));
   /** The color each slot was given last (REND-38: colors are sent only when one changed). */
@@ -188,8 +212,7 @@ export function createDebrisLayer(capacity: number, skip?: (p: DrawnPiece) => bo
       for (let i = 0; i < pieces.length && n < capacity; i++) {
         const p = pieces[i]!;
         // (Not those other layers draw, as above.)
-        if (TREE_BODY_KINDS.has(p.kind) || BLOCK_BODY_KINDS.has(p.kind)) continue;
-        if (skip?.(p)) continue;
+        if (layerOf(p) !== "debris" || skip?.(p)) continue;
         if (p.moves !== undefined && size === enlarge && moves[n] === p.moves && lying[n] === +p.resting && defs[n] === p.def && colors[n] === p.color) {
           n++;
           continue;
@@ -198,15 +221,11 @@ export function createDebrisLayer(capacity: number, skip?: (p: DrawnPiece) => bo
         lying[n] = +p.resting;
         defs[n] = p.def;
         changed.add(n);
-        const d = debrisInstance(p, enlarge);
-        pos.set(...d.position);
-        q.set(...d.quaternion);
-        scl.set(...d.scale);
-        mesh.setMatrixAt(n, m.compose(pos, q, scl));
+        writeInstance(mesh.instanceMatrix.array as Float32Array, 16 * n, p, enlarge);
         n++;
-        if (colors[n - 1] === d.color) continue;
-        colors[n - 1] = d.color;
-        mesh.setColorAt(n - 1, color.setHex(d.color));
+        if (colors[n - 1] === p.color) continue;
+        colors[n - 1] = p.color;
+        mesh.setColorAt(n - 1, color.setHex(p.color));
         recolored = n;
       }
       mesh.count = n;

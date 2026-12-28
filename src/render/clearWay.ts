@@ -33,12 +33,19 @@ interface Site {
   slid: number;
 }
 
+/** The buildings a body in a cell of the grid may reach, and the top of the tallest (m). */
+interface Cell {
+  sites: Site[];
+  top: number;
+}
+
 const UP: Vec3 = { x: 0, y: 1, z: 0 };
 const corner = { q: [0, 0, 0, 1], def: { dims: [0, 0, 0] } } as unknown as Piece;
 /** `Way.offGround` for a box with its middle at the pose. */
 export function boxOffGround(dims: readonly [number, number, number], P: Float64Array, a: number, b: number, out: Float64Array, o: number): void {
-  const reach = Math.sqrt(dims[0] ** 2 + dims[1] ** 2 + dims[2] ** 2) / 2;
-  if (out[o + 1]! > reach) return;
+  // (Higher than its half diagonal.)
+  const y = out[o + 1]!;
+  if (y > 0 && 4 * y * y > dims[0] * dims[0] + dims[1] * dims[1] + dims[2] * dims[2]) return;
   for (let i = 0; i < 3; i++) (corner.def.dims as unknown as number[])[i] = dims[i]!;
   const low = (S: Float64Array, at: number) => {
     for (let i = 0; i < 4; i++) corner.q[i] = S[at + 3 + i]!;
@@ -64,10 +71,9 @@ export function createClearWay(): ClearWay {
   let houses: readonly Building[] | null = null;
   let blocks: readonly BlockBuilding[] | null = null;
   let sites: Site[] = [];
-  let grid = new Map<number, Site[]>();
+  let grid = new Map<number, Cell>();
   let sliding: Site[] = [];
   let lastT = -Infinity;
-  const NONE: Site[] = [];
   const from: Vec3 = { x: 0, y: 0, z: 0 };
   const to: Vec3 = { x: 0, y: 0, z: 0 };
   // The box as the hit tests see it at either end; in between it reaches no farther than it can turn.
@@ -98,8 +104,10 @@ export function createClearWay(): ClearWay {
         for (let j = Math.floor((s.z - R) / CELL); j <= Math.floor((s.z + R) / CELL); j++) {
           const k = key(i, j);
           const l = grid.get(k);
-          if (l) l.push(s);
-          else grid.set(k, [s]);
+          if (l) {
+            l.sites.push(s);
+            l.top = Math.max(l.top, s.top);
+          } else grid.set(k, { sites: [s], top: s.top });
         }
     }
   }
@@ -130,14 +138,17 @@ export function createClearWay(): ClearWay {
       to.x = P[b]!;
       to.y = P[b + 1]!;
       to.z = P[b + 2]!;
+      const x = (from.x + to.x) / 2;
+      const z = (from.z + to.z) / 2;
+      const near = grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+      if (!near) return true;
       const half = Math.sqrt((to.x - from.x) ** 2 + (to.z - from.z) ** 2) / 2;
       reach = Math.sqrt(dims[0] ** 2 + dims[1] ** 2 + dims[2] ** 2) / 2;
       const low = Math.min(from.y, to.y) - reach;
-      const x = (from.x + to.x) / 2;
-      const z = (from.z + to.z) / 2;
-      const near = grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NONE;
+      // (Above all of them.)
+      if (low > near.top) return true;
       let ready = false;
-      for (const s of near) {
+      for (const s of near.sites) {
         if (low > s.top) continue;
         const R = s.r + reach + half;
         const [dx, dz] = [x - s.x - s.sx, z - s.z - s.sz];

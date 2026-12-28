@@ -1562,4 +1562,45 @@ describe("Spec 15 v1.8 — drawing damage", () => {
     };
     expect(run()).toEqual(run());
   });
+
+  test("TREE-17: a leaf's wind is looked up every 0.05 s of its flight however often it is drawn, each draw doing its share, and it flies as it would with a lookup at every draw", async () => {
+    const { LeafField } = await import("../../src/render/leaves");
+    const { baseState } = await import("../helpers");
+    const { windAt } = await import("../../src/core/wind/windField");
+    const s = baseState();
+    const loss = { x: s.center.x + 1.5 * s.rMax, y: 12, z: s.center.z, rw: 4, rh: 3, area: 640 / LEAVES.tracersPerM2, pine: false };
+    for (const [dt, share] of [[1 / 120, 1 / 6], [1 / 60, 1 / 3], [0.05, 1], [0.1, 2]] as const) {
+      const f = new LeafField(640, 9);
+      f.release([loss]);
+      const exact = Array.from({ length: 640 }, (_, i) => ({ x: f.positions[3 * i]!, y: f.positions[3 * i + 1]!, z: f.positions[3 * i + 2]! }));
+      const way = new Float64Array(640);
+      // (All are new at the first draw.)
+      f.update(dt, s, "suburban", 5000);
+      expect(f.lookups).toBe(640 * Math.max(1, Math.ceil(dt / 0.05)));
+      let most = 0;
+      const n = Math.round(2 / dt);
+      for (let k = 0; k < n; k++) {
+        if (k) {
+          const before = f.lookups;
+          f.update(dt, s, "suburban", 5000);
+          most = Math.max(most, f.lookups - before);
+        }
+        const [parts, h] = [Math.ceil(dt / 0.05 - 1e-9), dt / Math.ceil(dt / 0.05 - 1e-9)];
+        exact.forEach((p, i) => {
+          for (let j = 0; j < parts; j++) {
+            const w = windAt(p, s, "suburban");
+            p.x += w.x * h;
+            p.y = Math.max(0.05, p.y + (w.y - LEAVES.fallSpeed) * h);
+            p.z += w.z * h;
+            way[i]! += Math.hypot(w.x, w.y - LEAVES.fallSpeed, w.z) * h;
+          }
+        });
+      }
+      expect(most).toBeLessThanOrEqual(640 * share * 1.25);
+      expect(f.lookups).toBeLessThan(640 * (Math.ceil(dt / 0.05 - 1e-9) + (n - 1) * share * 1.1));
+      const off = exact.map((p, i) => Math.hypot(f.positions[3 * i]! - p.x, f.positions[3 * i + 1]! - p.y, f.positions[3 * i + 2]! - p.z) / way[i]!).sort((a, b) => a - b);
+      expect(off[320]!).toBeLessThan(0.02);
+      expect(off[608]!).toBeLessThan(0.05);
+    }
+  });
 });

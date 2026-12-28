@@ -21,8 +21,10 @@ const LANDED = 2;
 const REST_Y = 0.05;
 /** A flying leaf farther than this from the core (m) has left the scene. */
 const FAR = 8000;
-/** Advection substep at most (s), as the dust's. */
+/** Advection substep at most (s), as the dust's; and how long a leaf goes on in the wind it was given (Spec 15 v1.23). */
 const MAX_SUBSTEP = 0.05;
+/** The leaves are given theirs in this many turns, spread over that time. */
+const TURNS = 64;
 
 export class LeafField {
   readonly positions: Float32Array;
@@ -38,6 +40,12 @@ export class LeafField {
   private owed = 0;
   /** Highest slot in use (+1): what needs drawing. */
   inUse = 0;
+  /** The wind each flying leaf is in (m/s; not a number for one that is new). */
+  private readonly wind: Float32Array;
+  /** Sim time flown since the start (s). */
+  private flown = 0;
+  /** Times the wind was looked up (tests). */
+  lookups = 0;
 
   constructor(
     readonly count: number,
@@ -46,6 +54,7 @@ export class LeafField {
     this.positions = new Float32Array(count * 3);
     this.colors = new Float32Array(count * 3);
     this.state = new Uint8Array(count);
+    this.wind = new Float32Array(count * 3);
     this.limit = count;
     this.rng = createRng(seed);
     this.clear();
@@ -57,6 +66,7 @@ export class LeafField {
     this.next = 0;
     this.owed = 0;
     this.inUse = 0;
+    this.flown = 0;
   }
 
   /** Flying tracers now. */
@@ -121,6 +131,7 @@ export class LeafField {
       else if (this.rng() < 0.4) this.colors.set([0.3 + 0.12 * v, 0.4 + 0.1 * v, 0.17 + 0.06 * v], o);
       else this.colors.set([0.14 + 0.16 * v * v, 0.3 + 0.12 * v, 0.05 + 0.03 * v], o);
       this.state[i] = FLYING;
+      this.wind[o] = NaN;
       if (i + 1 > this.inUse) this.inUse = i + 1;
     }
   }
@@ -131,7 +142,12 @@ export class LeafField {
     const n = Math.max(1, Math.ceil(dt / MAX_SUBSTEP));
     const h = dt / n;
     const p = { x: 0, y: 0, z: 0 };
-    const P = this.positions;
+    const { positions: P, wind: W } = this;
+    // Whose turn it is: those for which a multiple of MAX_SUBSTEP lies in this part of their flight.
+    const from = this.flown;
+    this.flown += dt;
+    const turn = (j: number, k: number) => Math.floor((j === n ? this.flown : from + j * h) / MAX_SUBSTEP + k / TURNS);
+    const turns = Array.from({ length: n }, (_, j) => Uint8Array.from({ length: TURNS }, (_, k) => +(turn(j + 1, k) > turn(j, k))));
     for (let i = 0; i < this.inUse; i++) {
       if (this.state[i] !== FLYING) continue;
       const o = i * 3;
@@ -140,10 +156,16 @@ export class LeafField {
       p.z = P[o + 2]!;
       let landed = false;
       for (let j = 0; j < n; j++) {
-        const w = windAt(p, s, terrain);
-        p.x += w.x * h;
-        p.y += (w.y - LEAVES.fallSpeed) * h;
-        p.z += w.z * h;
+        if (turns[j]![i % TURNS] || W[o] !== W[o]) {
+          const w = windAt(p, s, terrain);
+          W[o] = w.x;
+          W[o + 1] = w.y;
+          W[o + 2] = w.z;
+          this.lookups++;
+        }
+        p.x += W[o]! * h;
+        p.y += (W[o + 1]! - LEAVES.fallSpeed) * h;
+        p.z += W[o + 2]! * h;
         if (p.y <= REST_Y) {
           p.y = REST_Y;
           landed = true;

@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.48) — Phases 1–4, 9, 10, 12, 13, 14
+Status: Approved (v1.49) — Phases 1–4, 9, 10, 12, 13, 14
 
 ## Purpose
 
@@ -436,6 +436,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   **Every wall and piece of roof that is gone is gone from afar too**, in the same colors as near. A far tree has its crown in one piece, thinned by its damage as near, and all its limbs
   once it is damaged. They change over only when the camera is clearly past the limit (5% of it on the way back), the nearest first and at most 150 houses and 2,000 trees a draw.
   It holds for a jump to another view, a house hit or a tree blown over while far, damage colors, the detail zone, another town and a lost graphics context.
+- **REND-46** *(v1.49)*: Where a body is drawn depends on its own states alone, not on the list it comes in. Pieces that join, leave, come back or change
+  places in the sim's list are each drawn, at every draw, exactly where they would be with no others there, and their instances are to the last digit
+  what composing them one by one gives. A rolled home or fallen spire is found, or gone, in the very state in which it settles, is hidden or drops out of the debris field.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -694,9 +697,16 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    need its own); leaving far trees' trunks or bare limbs out (stripped trees would vanish). Gain in the Chaser view: 2.3 ms more
    for the graphics card (25.6 ms a frame before both changes, 22.3 after), 75 instead of 63 frames a second, frames over 20 ms from 4–5% to 0.7%. Cost: nothing while the camera rests; after a jump to another
    view 5 ms in the first draw and 2 ms in each of the next 23; 3 MB in buffers.
+27. **What moving bodies cost a draw (v1.49):** since REND-40 every draw works out where some 3,500 flying pieces are, and at 4× that was the largest part of the main thread. None of it was the interpolation itself:
+   each piece was looked up by hash several times a draw, its poses in the last states lay far apart in memory, its kind was looked up to find its layer, every change of the settled pieces' version went through all
+   39,000 of them for the few homes and spires, and each instance made temporary objects. Now a draw goes through the bodies in the sim's order by their row, a state's poses lie together, the layer is worked out once,
+   only newly settled pieces are looked at, and instances are written straight into the buffer. The picture is the same to the last digit (a pass's 288 draws compared). Found on the way and fixed: with the debris field
+   full, a home that settled while others dropped out could be missed until the next change. Considered and dropped: a circle round the sliding buildings before their boxes are tested (no gain that could be measured).
 
 ## Changelog
 
+- v1.49 (2026-12-27, Phase 14 slice F): what moving bodies cost a draw (REND-46, decision 27). Same picture. **Cost:** a draw of 3,500 flying pieces and what goes with them, 2.7 ms before and 1.9 now, replayed without a picture; with the leaves (Spec 15 v1.23) the main thread's
+  work in a frame at 4× goes from 7.6 to 6.6 ms in the app. Approved.
 - v1.48 (2026-12-24, Phase 14 slice B2): houses in fewer boxes (REND-44, decision 25); simpler shapes for houses and trees from afar (REND-45, decision 26). Approved.
 - v1.47 (2026-12-24, Phase 14 slice B1): the ground track is sent a part at a time (REND-43, decision 24). Approved.
 - v1.46 (2026-12-24, Phase 14 slice B1): the plain view's dust and funnel rest while the storm view hides them (REND-41, decision 22); edges are smoothed once (REND-42,

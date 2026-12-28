@@ -13,6 +13,7 @@ import { BAY, BAY_GONE, CELL, CELL_GONE } from "../../src/core/blocks/types";
 import { unitBox } from "../../src/core/blocks/unit";
 import { blockInstances, blockSlots, BLOCK_COLORS, createBlockLayer } from "../../src/render/blocks";
 import { DOD_COLORS, HOUSE_COLORS } from "../../src/render/houses";
+import type { Piece } from "../../src/core/debris/piece";
 import { createSim } from "../../src/sim/loop";
 import type { Sim } from "../../src/sim/loop";
 import { mixedTownPlan } from "../../src/sim/mixedTown";
@@ -159,6 +160,46 @@ describe("typed buildings drawn, inspected and reported", () => {
     expect(flat.group.children.length).toBe(1);
     layer.sync([], true);
     expect(layer.group.children.length).toBe(0);
+  });
+
+  test("REND-46: a rolled home is drawn where its body is in the very state in which it settles, is hidden or drops out of the debris field", () => {
+    const homes = [make("singleWide", 1), make("singleWide", 2)];
+    for (const b of homes) b.rolledAt = 1;
+    const body = (sourceId: number, x: number, kind = "mobileHome") => ({ id: sourceId, kind, pos: { x, y: 1, z: 0 }, q: [0, 0, 0, 1], sourceId, hidden: false }) as unknown as Piece;
+    const layer = createBlockLayer();
+    /** At which of these places (x, m) a home is drawn. */
+    const at = (flying: Piece[], field: { pieces: Piece[]; dropped: number }) => {
+      layer.sync(homes, false, flying, field);
+      const fresh = createBlockLayer();
+      fresh.sync(homes, false, flying, field);
+      const M = (l: typeof layer) => Array.from((l.group.children[0] as InstancedMesh).instanceMatrix.array);
+      expect(M(layer)).toEqual(M(fresh));
+      return [100, 200, 300].filter((x) => M(layer).filter((v, k) => k % 16 === 12 && Math.abs(v - x) < 20).length > 5);
+    };
+    const [a, b] = [body(homes[0]!.id, 100), body(homes[1]!.id, 200)];
+    const field = { pieces: [] as Piece[], dropped: 0 };
+    expect(at([], field)).toEqual([]);
+    expect(at([a, b], field)).toEqual([100, 200]);
+    // The first settles, among other pieces; then the second.
+    field.pieces.push(body(9001, 0, "shingle"), a, body(9002, 0, "shingle"));
+    expect(at([b], field)).toEqual([100, 200]);
+    field.pieces.push(b);
+    expect(at([], field)).toEqual([100, 200]);
+    // Another piece is hidden, then the first home's.
+    field.pieces[0]!.hidden = true;
+    expect(at([], field)).toEqual([100, 200]);
+    a.hidden = true;
+    expect(at([], field)).toEqual([200]);
+    // The field is full: its oldest drop out as others come in, the first home's new body among them.
+    field.pieces.splice(0, 2);
+    field.dropped = 2;
+    field.pieces.push(body(9003, 0, "shingle"), body(homes[0]!.id, 300));
+    expect(at([], field)).toEqual([200, 300]);
+    field.pieces.splice(0, 2);
+    field.dropped = 4;
+    expect(at([], field)).toEqual([300]);
+    // Another run: another field.
+    expect(at([], { pieces: [], dropped: 0 })).toEqual([]);
   });
 
   test.each(BLOCK_TYPE_IDS)("INST-23: the inspector on a %s", (type) => {

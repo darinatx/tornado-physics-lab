@@ -14,6 +14,7 @@ import { equivalentHouseDod } from "../core/blocks/rating";
 import { BAY, CELL } from "../core/blocks/types";
 import type { BlockBuilding } from "../core/blocks/types";
 import { unitBox } from "../core/blocks/unit";
+import { layerOf } from "./pieceView";
 import type { DrawnPiece as Piece } from "./pieceView";
 import { faceTangent, LOCAL_NORMALS } from "../core/damage/layout";
 import { DOD_COLORS, HOUSE_COLORS } from "./houses";
@@ -283,7 +284,13 @@ export interface BlockLayer {
   readonly group: THREE.Group;
   /** Redraw buildings whose damage changed (or all after a reset or a color change), and those whose
    *  body moved: `pieces` flying or lying about, `settled` in the permanent field. */
-  sync(blocks: readonly BlockBuilding[], damageColors: boolean, pieces?: readonly Piece[], settled?: { pieces: readonly Piece[]; version: number }): void;
+  sync(blocks: readonly BlockBuilding[], damageColors: boolean, pieces?: readonly Piece[], settled?: SettledField): void;
+}
+
+/** The permanent debris field: its pieces, and how many older ones it has dropped (Spec 04). */
+export interface SettledField {
+  pieces: readonly Piece[];
+  dropped: number;
 }
 
 /** A unit right-triangle prism: X its thickness (centered), the upright side at z = 0, its base to z = 1. */
@@ -298,24 +305,26 @@ const spireGeometry = (): THREE.BufferGeometry => new THREE.ConeGeometry(Math.SQ
 
 /** The bodies the blocks draw (rolled homes, fallen spires), by the building they came from. */
 class BlockBodies {
-  private readonly settled = new Map<number, Piece>();
+  /** Theirs among the settled pieces, with each one's number in the whole field, and how far that has been read (REND-46: of 40,000 settled
+   *  pieces a few are theirs, and one is hidden in nearly every state). */
+  private own: { p: Piece; no: number }[] = [];
   private seen = 0;
   private list: readonly Piece[] | null = null;
-  private version = -1;
-  at(pieces: readonly Piece[], st: { pieces: readonly Piece[]; version: number }): Map<number, Piece> {
-    // The settled field only grows, but for a version change (a piece hidden or dropped).
-    if (st.pieces !== this.list || st.version !== this.version || st.pieces.length < this.seen) {
-      this.settled.clear();
+  at(pieces: readonly Piece[], st: SettledField): Map<number, Piece> {
+    // The field only grows at its end and loses its oldest; any of it may be hidden.
+    if (st.pieces !== this.list || st.dropped + st.pieces.length < this.seen) {
+      this.own = [];
       this.seen = 0;
       this.list = st.pieces;
-      this.version = st.version;
     }
-    for (; this.seen < st.pieces.length; this.seen++) {
-      const p = st.pieces[this.seen]!;
-      if (BLOCK_BODY_KINDS.has(p.kind) && !p.hidden) this.settled.set(p.sourceId, p);
+    for (this.seen = Math.max(this.seen, st.dropped); this.seen < st.dropped + st.pieces.length; this.seen++) {
+      const p = st.pieces[this.seen - st.dropped]!;
+      if (BLOCK_BODY_KINDS.has(p.kind)) this.own.push({ p, no: this.seen });
     }
-    const out = new Map(this.settled);
-    for (const p of pieces) if (BLOCK_BODY_KINDS.has(p.kind) && !p.hidden) out.set(p.sourceId, p);
+    if (this.own.length && this.own[0]!.no < st.dropped) this.own = this.own.filter((o) => o.no >= st.dropped);
+    const out = new Map<number, Piece>();
+    for (const { p } of this.own) if (!p.hidden) out.set(p.sourceId, p);
+    for (const p of pieces) if (layerOf(p) === "blocks" && !p.hidden) out.set(p.sourceId, p);
     return out;
   }
 }
@@ -373,7 +382,7 @@ const scl = new THREE.Vector3();
 const zero = new THREE.Matrix4().makeScale(0, 0, 0);
 const color = new THREE.Color();
 const NO_PIECES: readonly Piece[] = [];
-const NONE_SETTLED = { pieces: NO_PIECES, version: 0 };
+const NONE_SETTLED = { pieces: NO_PIECES, dropped: 0 };
 
 export function createBlockLayer(): BlockLayer {
   const group = new THREE.Group();
