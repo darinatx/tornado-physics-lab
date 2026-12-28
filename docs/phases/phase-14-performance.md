@@ -4,7 +4,8 @@ Status: In progress. Started 2026-12-24 on branch `phase-14-performance`, from `
 the user 2026-12-23; this plan replaces the draft of that day (what changed is below). Slice A is done (its notes are below), and the user settled
 the targets and BLDG-15 the same day. Slices B1, B2 and B3 are built, and
 B2's target is met. Slice C is built: the same runs to the last bit, the sim's worker 15% faster. Slice D is built: every physics thread inside its 4 ms in all three
-scenes, the size target met, results inside the limits set beforehand (notes at the end). Next: the profiling slice (F); slice E isn't needed for the targets.
+scenes, the size target met, results inside the limits set beforehand (notes at the end). The profiling slice (F) is done: one must target is missed, 2× in fast-forward with the core in the mixed town
+(1.5–1.7×); the rest are met. Next: validation, in its own session. Slice E isn't needed.
 
 ## Goal
 
@@ -51,15 +52,16 @@ Read in the code on 2026-12-24, nothing run. "Lead" marks what slice A had to co
 On the reference machine (Apple M5), ms per 1/120 s step unless it says otherwise. A mid-range laptop is taken as half as fast on the
 processor (Spec 18, decision 5) and 2–4 times slower on graphics (Spec 11). Neither has been checked on a real one. Today's figures are in slice A's notes.
 
-| What | Last figure | Target | Source |
-|---|---|---|---|
-| Sim worker, mixed town EF4 pass | 4.44, plus what isn't measured (2) | 4 | Phase 13, after the four fixes |
-| Heavy-debris engine, mixed town | 4.03, before BL-108 (9) | 4 | Phase 13 validation |
-| Detail zone, slowest row of houses | 4.9 | 4 | STR-30, Phase 13 validation (1) |
-| Speed with the core in town, 4× asked, houses-only town | 1.3–1.8× | see Targets | Phase 12 |
-| Frame, EF4 over the mixed town, 1732 × 1336 pixels, High | median 16.5 ms, 95th percentile 42 ms, worst 50–59 | 16.7 ms | one look, Phase 13 slice P |
-| The same without the cloud volume | 95th percentile 17.5 ms | | the same look |
-| Load time, memory | not measured | set after slice A | |
+| What | Last figure | Target | Source | **Now** (slice F, 2026-12-27) |
+|---|---|---|---|---|
+| Sim worker, mixed town EF4 pass | 4.44, plus what isn't measured (2); slice A, all it does: 7.06 | 4 | Phase 13, after the four fixes | **3.9–4.0** |
+| Heavy-debris engine, mixed town | 4.03, before BL-108 (9); slice A: 5.22 | 4 | Phase 13 validation | **3.8–4.0** |
+| Detail zone, slowest row of houses | 4.9; slice A, slowest engine: 6.13 | 4 | STR-30, Phase 13 validation (1) | **3.7** |
+| Speed with the core in town, 4× asked, houses-only town | 1.3–1.8× | see Targets | Phase 12 | **2.5–2.6×** |
+| The same, mixed town | 1.10–1.13× (slice A) | 2× | slice A | **1.5–1.7×** |
+| Frame, EF4 over the mixed town, High | median 16.5 ms, 95th percentile 42 ms, worst 50–59, at 1732 × 1336 pixels | 16.7 ms | one look, Phase 13 slice P | **8.3, 8.3, 16.7 ms** at 1920 × 1080 (120 Hz screen) |
+| The same without the cloud volume | 95th percentile 17.5 ms | | the same look | not measured again: with the clouds it is 8.3 |
+| Load time, memory | not measured; slice A: 2.4–2.7 s, 1.5 GB after loading, 250 MB of it graphics | set after slice A | | **2.1 s**, graphics 249 MB; the page's own share 0.4–0.7 GB, the workers' not given by this browser |
 
 ## Targets (agreed by the user, 2026-12-24, with slice A's figures)
 
@@ -73,6 +75,19 @@ processor (Spec 18, decision 5) and 2–4 times slower on graphics (Spec 11). Ne
 
 **BLDG-15** was a ratio: the mixed town at most 1.10 times the houses-only town, last at 1.45. It got worse whenever the houses-only town got faster, and said nothing about
 how fast either one is. The user replaced it (2026-12-24) by the budgets above in the mixed town (Spec 22 v1.18) and the size target (SIM-19, written in slice C).
+
+**Verdicts (slice F, 2026-12-27, on the M5):**
+
+| | Verdict |
+|---|---|
+| Picture, must | **Met.** 100% of frames on time in each of the three views (95, 72 and 77% before), worst frame 17.7 ms, 25 at the window's own size |
+| Picture, goal | **Open:** no mid-range laptop has been measured |
+| Movement, must | **Met** since B1: every flying piece moves in every drawn frame at 1× |
+| Physics, town: every thread within 4 ms | **Met:** sim 3.86–3.99 ms, heavy engine 3.80–3.97 (slice D's run and this one, the same code): inside, with nothing to spare |
+| – 2× on the M5 | **Missed:** 1.5–1.7× with the core in the mixed town. The houses-only town: 2.5–2.6×. Why, and what would close it: slice F's notes, BL-121 |
+| Physics, town, goal of 2 ms | **Not met,** as expected |
+| Physics, detail zone: slowest engine within 4 ms | **Met:** 3.69 ms |
+| Size | **Met** in slice D: a step 7% dearer in a town of 4 times the area, a frame 5% cheaper |
 
 ## Rules for the phase
 
@@ -256,6 +271,7 @@ which the old full scan runs beside it and must agree.
 | *(D, built: STR-43)* A detailed house's loads aren't worked out again until something in it could fail | wind or pressure changed by a sixth of the gap to its next failure, wind turned, a quarter of a second gone; a hit, a hole, a failure, a part coming loose: at once; parts that feel the wind where they stand: it doesn't wait at all |
 | *(D, built: SIM-11)* A changed ground tile goes to the page at most every sixth frame, and a hidden settled piece once | a new tile (at once); a tile that has stopped changing, or a paused sim: all of them are there after six more frames; a piece hidden, let go and settled again (it gets a new number); a restart |
 | *(D, built: DEB-56)* A loose piece slower than 7.5 m/s is stepped every other step, near the core too | the wind taking hold of it (every step again as soon as it is faster); a wall in its way, a house sliding at it (its path is checked over the whole double step); one pinned to a wall still makes one hit |
+| *(F, built: TREE-17)* A flying leaf's wind is looked up every 0.05 s, not at every draw | a leaf let loose (at once, whatever its turn); its place taken by a new leaf; a pause, a slow frame or 4× (the turns go by the leaves' own clock, so none waits longer than 0.05 s of flight) |
 | A ground tile isn't read again for the roughness | a cell's state changing; the tile being new; wind alone still makes a new field, so what waits for its wind looks again |
 | Vehicles and poles wait for their time | a new roughness field; a neighbor pole; a sliding house; debris; a car pushed by a car |
 | Things behind the camera or far off are drawn simply or not at all | a fast turn, a jump to another view, follow mode, the inspector's highlight, debris thrown toward the camera |
@@ -342,13 +358,13 @@ But much of it is built already, and its estimate of 2 to 4 times faster assumes
 ## Exit criteria (proposed)
 
 - [x] Slice A: BENCH-10 to BENCH-13 pass; figures recorded; targets and BLDG-15 settled by the user (2026-12-24)
-- [ ] Slice B: the picture and movement targets; every change of look approved by the user
+- [x] Slice B: the picture and movement targets (measured in slice F, 2026-12-27); every change of look approved by the user (2026-12-24)
 - [x] Slice C: the size target (SIM-19): met with slice D (2026-12-24). All three scenes' fingerprints unchanged by the slice: done 2026-12-24
 - [x] Slice D: results compared over several seeds inside the limits set beforehand; every thread within its budget in all three scenes (2026-12-24)
 - [x] Every shortcut's wake-up tests pass (slices C and D, 2026-12-24)
 - [ ] No new pass-through, and no criterion that passed at `phase-13-done` fails
 - [ ] Every backlog item above closed, or decided by the user
-- [ ] Profiling slice done; before and after for every row of "Where it stands"
+- [x] Profiling slice done; before and after for every row of "Where it stands" (2026-12-27). One must target is missed, 2× in the mixed town: the user decides at the review (BL-121)
 - [ ] `npm run verify:fast` passes; README, specs, retro and simplifications written
 - [ ] Validation done; review with the user; fixes; sign-off; `phase-14-done`
 
@@ -711,3 +727,85 @@ Tried or measured, and not built:
 - *Shared wind for loose pieces* (BL-019, what this item was meant to be): the wind at loose pieces is 2–3% of this thread now, so sharing it could save less than the 3% a change must gain.
 - *A piece with room round it not looking at buildings until it could reach one:* the same results, but it saved 38% of the looks for 18% more of another kind: about 3%.
 - *Friction of a slow sliding piece worked out in two halves:* no nearer to stepping it every time (12 seeds, three kinds of piece, three winds).
+
+## Slice F: profiling (2026-12-27)
+
+From `2f69b2c`. All figures on the M5, the machine otherwise idle, the page in view.
+
+### What the phase came to
+
+`bench:ab` against `phase-13-done`, three runs each in turns; ms a 1/120 s step. The old code can't tell its threads apart nor run the mixed town's scene, so its figures by thread are slice A's.
+
+| Scene | What | `phase-13-done` | Now | Change |
+|---|---|---|---|---|
+| EF4 over the mixed town | sim's worker | 7.06 | **3.99** | −43% |
+| | heavy engine | 5.22 | **3.97** | −24% |
+| | all of the step | 10.27 | 7.41 | −28% |
+| Detail zone, core passage | slowest detail engine | 6.13 | **3.69** | −40% |
+| | sim's worker | 5.03 | 2.71 | −46% |
+| | heavy engine | 1.53 | 1.17 | −24% |
+| | all of the step, side by side | 16.92 | 10.67 | −37% |
+| EF4 over the houses-only town | sim's worker | 5.90 | 3.05 | −48% |
+| | heavy engine | 3.06 | 2.17 | −29% |
+| | all of the step, side by side | 6.68 | 4.78 | −28% |
+
+No section of any scene is slower than at the phase's start. The mixed town's two threads are at their limit: slice D's run gave 3.86 and 3.80 for the same code, so the runs differ by up to 4%, and that is all the room there is. **Whatever the next
+phase adds to either has to buy its cost back at once.** `bench/baseline.json` is saved from this code (`46168ce`), the first with the mixed town in it: everything got faster in this phase, and the old one (2026-12-16) would let the next phase lose it again.
+Against that old one a single line is slower, "other" in the houses-only town, 0.24 → 0.32 ms: Phase 13's tracks and terrain, which came after it (0.48 at the phase's start).
+
+**The picture** (`bench:frames`, final code, page in view, 1920 × 1080 at High, 120 Hz screen; ms):
+
+| View | Median | 95% under | Worst | On time | Main thread |
+|---|---|---|---|---|---|
+| Start | 8.3 | 8.3 | 16.7 | 100% | 5.6 |
+| Chaser | 8.3 | 16.7 | 17.7 | 100% | 8.0 |
+| Street | 8.3 | 16.7 | 17.7 | 100% | 7.3 |
+| Start, the window's own size | 8.3 | 9.3 | 25.0 | 100% | 5.7 |
+| Start, 4× asked: held 1.49× (1.57× before this slice) | 8.3 | 9.3 | 16.7 | 100% | 4.5 |
+
+First picture after 2.1 s. The window was covered for the first run's lead-in, before anything was measured.
+
+### What holds 4× back
+
+With timers in every thread of the app (a copy of it; the published code has none):
+
+- **The heavy engine.** It is busy 99% of the time, and 96–100% of the sim's advances end because it lags. The sim's worker is busy 84%, the page 88% before this slice and 79% now.
+- **It is a quarter to a third slower in the app than alone:** 5.0 ms a step against 3.8–4.0. This Mac has four fast cores, and at 4× the page, the heavy engine, the sim, the radar, the browser's drawing and the screen's together want 4.1 to 4.3.
+- **It goes by how much is drawn:** nothing drawn 2.42× (the engine then needs 3.35 ms), 60 frames a second 1.79–1.86×, the usual 120 frames 1.6–1.7×. Without the radar 1.68×: nothing.
+- **Slice E wouldn't help:** what it would move to other cores is the sim's worker's, which isn't what lags, and there is no fast core to move it to.
+- What would: 60 frames a second while the storm can't keep up (visible on a 120 Hz screen, so the user's decision: BL-121), a heavy engine 16% cheaper (nothing cheap found), or a heavy engine on two cores (BL-123).
+
+### Hotspots
+
+| Thread | Largest shares |
+|---|---|
+| Page, 4×, 7.6 ms a frame before this slice | flying pieces kept out of walls 1.9 ms, the storm's layer and passes 1.5, where each body is drawn 1.5, leaves 0.9, pieces' instances 0.8, frames received 0.5, buildings 0.4, trees 0.3 |
+| Heavy engine, mixed town | the library's step 47% (finding contacts 1.0 ms of the 2.2, solving 0.7, sweeps 0.2, islands 0.15), looking for buildings near 10%, our own loop over the bodies 7%, parked vehicles 4%, path checks 4%, wind loads 3% |
+| Sim's worker, mixed town | loose debris 39%, buildings 15%, trees 8%, the frame 5%, ground track 4.5%, clearing memory 4.6%; of all of it 11% is working out the wind |
+| Detail zone, slowest engine | the library's step 28%, light pieces 23%, wind loads 12%, keeping pieces out of walls 7%, loose chunks' checks 7%, houses' loads 7%, contact forces 5% |
+
+### What was built
+
+| | Estimate | Confirmed | Results |
+|---|---|---|---|
+| Moving bodies drawn by their row in the sim's list; a leaf's wind every 0.05 s (`05c3c4d`: REND-46, TREE-17) | page 30–45% less work a frame, 4× 0–8% faster | replayed without a picture 3.5 → 2.2 ms (−36%); **in the app 7.6 → 6.6 ms a frame (−13%), and 4× no faster** (1.66 and 1.68× before, 1.60 and 1.66× after: within what runs differ by) | pieces the same to the last digit; leaves fly within a few cm |
+| A loose chunk's check asks the load-path solver only for what fails (`46168ce`: STR-04) | detail zone 2–4% | **4.8%** on recorded input | the same to the last pose and hit |
+
+The first estimate was too high for the app, probably because the page shares cores and memory with five busy threads there. `npm run same` against `2f69b2c`:
+the first 12 s of all three scenes the same to the last bit; the detail zone's whole core passage is the same in the replay above. `verify:fast` passes (1,006 tests).
+
+### Tried and dropped
+
+- *The heavy engine looking for buildings near every third or fourth step, not every second:* the look got cheaper, but more building parts stayed in the library's world: 0.5 and 1.8% slower.
+- *That look on flat arrays, a tree's box handed in once:* the same results, 0.4%.
+- *The library's bookkeeping of objects switched off:* it already is.
+- *A shorter look-ahead for contacts:* goes by speed already, so its floor of 0.5 m costs nothing.
+- *The recorder's wind samples:* 4.5% of the sim's worker, within REP-15's 5% and already thinned out.
+- *A circle round sliding buildings before their boxes are tested* when a piece is drawn: no gain that could be measured.
+
+Larger ones are in the backlog with their estimates: BL-122 (our own build of the library), BL-123 (the heavy engine on two cores), BL-124 (placing flying pieces on the graphics card).
+
+### Two traps in measuring
+
+- **A covered page calls itself visible.** The browser drew 3 to 4 frames a second, or held the page back for minutes, and the frame test's guard didn't notice (BL-125). Look at the storm's time and the frames a second before believing a run.
+- **The browser's sampled profile misses most of the page's time:** 3.0 of 7.8 ms a frame, where timers and the system's own sampler found about 90%. The figures above are from timers.

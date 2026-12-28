@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.15) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.15: Phase 14. Scenes fixed by the user: an EF4 pass
+Status: Approved (v1.16) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.16: Phase 14. Scenes fixed by the user: an EF4 pass
 over the houses-only town, the 12-house detail-zone core passage and, since v1.13, the same EF4 pass over the mixed town
 (the user's OK, 2026-12-23); adding one needs the user's OK.
 
@@ -81,7 +81,8 @@ after a model change; the timing still compares the same scene). A different mac
 reported too, since timings only compare on one machine.
 
 When to run which: the table in CLAUDE.md, rule 9 (v1.12). A slowdown is fixed in the slice unless the
-user accepts it; update the baseline only for an accepted, explained slowdown.
+user accepts it; update the baseline only for an accepted, explained slowdown, or at the end of a phase's profiling slice (v1.16),
+so that the next phase is held to the speed this one reached.
 
 ### One engine by itself (v1.8, v1.15)
 
@@ -183,6 +184,8 @@ and the command ends. With a `ref`, both versions are built and run in turns (A 
   how many new states of the sim reached the screen per second. The tornado and its dust are smoothed between two of them (Spec 06, REND-26); debris, trees, vehicles and
   buildings aren't, so that is how often they really move, however many frames are drawn.
 - **A run counts only if the page was in view all along.** Browsers slow hidden pages down. A run that was hidden, even for a moment, is thrown away and says so.
+  *(v1.16)* A page behind another window may still call itself visible: check that the storm's time moves and that far more than 20 frames a second are drawn before believing a run (BL-125).
+- *(v1.16)* **What `--profile` finds is a hint, not a measure.** The browser's sampler found 3.0 of the 7.8 ms a frame that timers found in the page's code (Phase 14 slice F).
 - **Fast-forward:** one more run of the Start view at 4×, for the speed held.
 - **What a pass costs** (`--passes`): the pass is switched off in alternating blocks of 2 s while the storm runs, and the frames of the two kinds of block are
   compared. Each frame then waits until the graphics card has drawn it, so that a pass shows its cost in frames that are on time anyway; the figures are
@@ -461,6 +464,8 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.16 (2026-12-27, Phase 14 slice F): a new baseline at the end of a phase's profiling slice, the first with the mixed town, because everything got faster in Phase 14; two traps of the frame test. No change to scenes, budgets or
+  tools. Approved.
 - v1.15 (2026-12-24, Phase 14 slice D): `npm run bench:detail`, recorded input for the detail zone (BENCH-15); 95% and worst step in both tools; the count of what the heavy engine's bodies do; `npm run compare`
   and its limits, set before any change that shifts results was tried (BENCH-16, decisions 15 and 16). Scenes and budgets unchanged. Approved.
 - v1.14 (2026-12-24, Phase 14 slice C): `npm run same`, the check that a change leaves a run the same to the last bit (BENCH-14). Scenes and budgets unchanged. Approved.

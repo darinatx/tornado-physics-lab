@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "commit": "b1a75b3 (with uncommitted src changes)",
-  "date": "2026-12-16T06:04:08.118Z",
+  "commit": "46168ce",
+  "date": "2026-12-28T03:21:36.044Z",
   "machine": {
     "cpu": "Apple M5",
     "cores": 10,
@@ -13,41 +13,91 @@
       "id": "ef4-town",
       "steps": 2400,
       "ms": {
-        "total": 7.40291555458333,
-        "damage": 1.9662291691666207,
-        "debris": 1.9576209745833164,
-        "heavy": 3.238990504166612,
-        "detail": 0.00013033416669562333,
-        "other": 0.23994457250008505
+        "total": 4.717755597083388,
+        "damage": 0.9705596241666793,
+        "debris": 1.1952200870830576,
+        "heavy": 2.2228803908333727,
+        "detail": 0.00012737666662360425,
+        "other": 0.32473138374979504
+      },
+      "beside": {
+        "handover": 0.08581363375010609,
+        "heavyEngine": 2.1372153666666405,
+        "app": 0.4497688908333081,
+        "slowest": 0
       },
       "counts": {
-        "flying": 3038,
-        "resting": 2,
-        "heavy": 733,
-        "damaged": 1836,
-        "detailed": 0
+        "flying": 3200,
+        "resting": 19,
+        "heavy": 949,
+        "damaged": 2357,
+        "detailed": 0,
+        "typed": 0,
+        "vehicles": 0,
+        "poles": 0,
+        "engines": 0
       },
-      "fingerprint": "4e2ad52c"
+      "fingerprint": "7e0d7d12"
     },
     {
       "id": "detail-core",
       "steps": 2400,
       "ms": {
-        "total": 14.74534965874998,
-        "damage": 1.2695232354166455,
-        "debris": 2.077416623333429,
-        "heavy": 1.693482341250043,
-        "detail": 9.569509055833315,
-        "other": 0.13541840291654772
+        "total": 10.703575309166473,
+        "damage": 0.54386779458341,
+        "debris": 1.5173106804166416,
+        "heavy": 1.2396950429167162,
+        "detail": 7.266255447916748,
+        "other": 0.12959946541631062
+      },
+      "beside": {
+        "handover": 0.1519942658335145,
+        "heavyEngine": 1.1678579841666124,
+        "app": 0.37459314791687726,
+        "slowest": 3.70785591624996
       },
       "counts": {
-        "flying": 2994,
-        "resting": 7,
-        "heavy": 418,
-        "damaged": 679,
-        "detailed": 12
+        "flying": 2950,
+        "resting": 50,
+        "heavy": 414,
+        "damaged": 1103,
+        "detailed": 12,
+        "typed": 0,
+        "vehicles": 0,
+        "poles": 0,
+        "engines": 4
       },
-      "fingerprint": "34a45b69"
+      "fingerprint": "ed05a14d"
+    },
+    {
+      "id": "mixed-ef4",
+      "steps": 2400,
+      "ms": {
+        "total": 7.413788640833205,
+        "damage": 1.2252915708332632,
+        "debris": 1.7462254929166616,
+        "heavy": 4.12315980583332,
+        "detail": 0.00015868749993539193,
+        "other": 0.31895308375002485
+      },
+      "beside": {
+        "handover": 0.1564792499998089,
+        "heavyEngine": 3.9668392433334465,
+        "app": 0.5417555666668415,
+        "slowest": 0
+      },
+      "counts": {
+        "flying": 3461,
+        "resting": 176,
+        "heavy": 1472,
+        "damaged": 1661,
+        "detailed": 0,
+        "typed": 298,
+        "vehicles": 7771,
+        "poles": 664,
+        "engines": 0
+      },
+      "fingerprint": "8934774c"
     }
   ]
 }
