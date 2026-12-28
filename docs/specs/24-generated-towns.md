@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.13) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
+Status: Draft (v0.14) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
 the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -105,11 +105,13 @@ Each step uses only land that the ones before it left free: nothing is laid over
 6. **Local streets** in each tile, on the land that is left, by its cells' ages (below), kept off freeways and bypasses (Roads, Access). From here on a tile at a time; everything before is the plan.
    - *Apartments* stand on ordinary blocks where the streets are an old grid, along the streets with the cars behind them. Newer ones are courts of their own, two or so to a 400 m piece: a drive all the way round, buildings outside it and round a lawn inside it, and one way out to the main road, two at a corner.
    - *Mobile home parks* have rows of homes between two lanes that join every row at both ends. The lanes keep 40 m or more from the roads around (the user, 2026-12-28: too close), with a row of homes in that strip. *Industry* has a street in from the main road, sheds on both sides. *Schools* have a drive *(all four layouts are estimates)*.
-   - *Each has a way out of its own* (the user, 2026-12-28: a park one could only reach through a neighborhood). Mobile home parks, newer apartments and industry lie on a main road and come out on it, or on the street alongside where a freeway cuts them off. Land chosen for one that touches no main road changes places with the nearest homes that do.
+   - *Each has a way out of its own* (the user, 2026-12-28: a park one could only reach through a neighborhood). Mobile home parks, newer apartments and industry lie on a main road and come out on it, or on the street alongside where a freeway cuts them off. Land chosen for one that touches no main road, or for newer apartments where a freeway cuts it in two, changes places with the nearest homes that have one.
+     Apartments on an old grid use its streets, a block or two from the main road if need be (the user, 2026-12-28).
      Their lanes are no way through: no street of a neighborhood joins them. A school may lie on a neighborhood's streets.
    - *The last step joins up what is loose* (the user, 2026-12-28: streets that didn't connect to any road). Each end that touches nothing runs on to the next street or road, or gets a turning circle; each group of streets without a way to a main road gets one, by the shortest line that crosses no freeway land.
    - *Dead ends only where they are worth having* (the user, 2026-12-28: rather leave some out than lead them round a ramp). A street ends in a turning circle only if it is at least 90 m long, has homes on both sides and no other circle within 128 m. Otherwise it is left out, or joined to the next street where that is close.
      The circle sits back from the end of the land, so that up to three homes can face it. No two streets run side by side without homes between them, and every bend is a curve a car can follow.
+   - *No street cuts off a sliver* (the user, 2026-12-28: a cross street beside a freeway that left a small empty triangle). One whose block would be too narrow for a home, no more than 18 m from its middle to the middle of the nearest street, isn't built, and its land joins the block beside it.
    - *Two streets that meet a main road from opposite sides* less than 60 m apart become one that crosses it. Farther apart they may stay as they are (the user, 2026-12-28).
    - *What stays free becomes grass,* with straight property lines and no slivers. Homes stand at least 3 m apart.
 7. **Lots and buildings.** Lots along each street, with the house facing it at any angle. The share of two-story homes follows age, and its mean over the town stays the sourced 22%.
@@ -355,7 +357,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
   high-rise in the plan is built. Small and rural towns have none. The map shows it in a color of its own with outline and sign.
 - **TOWN-38**: No road stops short: in 20 towns of each type every end of every street and main road lies on another road (within 0.5 m*), in a turning circle or beyond the map. Where a check like this counts zero, it is first shown to find a gap put there on purpose.
 - **TOWN-39**: In 20 towns of each type every mobile home park, newer apartment court and industrial piece has a way out straight onto a main road or the street beside a freeway, none is joined to a neighborhood's streets, and a park's lanes keep at least 40 m* from the middle of the roads around it.
-- **TOWN-40**: Dead ends are worth having: in 20 towns of each type every turning circle ends a street of at least 90 m* with homes on both sides, no two circles are within 45 m* of each other, no street alongside a freeway joins fewer than two others, and no two streets run side by side with nothing between.
+- **TOWN-40**: Dead ends are worth having: in 20 towns of each type every turning circle ends a street of at least 90 m* with homes on both sides, no two circles are within 45 m* of each other, no street alongside a freeway joins fewer than two others, no two streets run side by side with nothing between, and every block between streets has room for a circle of 18 m* radius, measured from the streets' middle lines (corners rounded off a main road excepted).
 - **TOWN-41**: At most 1%* of the streets that meet a main road have one opposite less than 60 m* off their own line.
 - **TOWN-42**: Every main road that crosses one freeway clear of a junction's loops goes straight on across it; the others end at a street they can turn onto.
 - **TOWN-43**: Everyone has a place to park: in 20 towns of each type the stalls of shops since 1950, offices, newer apartments, industry and schools are within ±15%* of the table's figure for their floor, homes or seats.
@@ -412,6 +414,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.14 (2026-12-28, the user on the mock-ups): no street that only cuts off a sliver of land (step 6, TOWN-40); newer apartments always on a main road, also beside a freeway, older ones on their grid's streets as they are (step 6).
 - v0.13 (2026-12-28, the user on the mock-ups' streets near freeways, on a junction without a way from one road to the other, and on parking): dead ends only where they are worth having, opposite streets joined, straight property lines (step 6); streets alongside freeways only where they join others (Access); main roads that go straight on at a junction (Roads); a freeway that ends
   at another splits wide, with every turn and three bridges (Interchanges, decision 12); parking (Parking, Published data, Cost, decision 13); TOWN-07 and 32 changed, TOWN-33 rewritten around the turns one can make, TOWN-40 to 45 new.
 - v0.12 (2026-12-28): the user decided that highway crossings stay flat until Phase 17, in their final layout (Crossings for Phase 17, decision 11).
