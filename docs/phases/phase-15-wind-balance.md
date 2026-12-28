@@ -1,0 +1,211 @@
+# Phase 15 — Wind balance
+
+Status: Planning. Drafted 2026-12-27 on branch `phase-15-wind-balance`. Phase 14 isn't closed, so this is a plan only: no code, no config
+values, no tests, and no edits to existing specs (what they need is listed below). When `phase-14-done` is there: merge `main`, read what
+Phase 14's fixes changed, correct this plan, then start slice A. The phase's roadmap row and notes are on Phase 14's branch (`a86e3ed`) and
+arrive with it.
+
+## Goal
+
+The air flowing into the tornado matches the air going up, everywhere and at every height, for every tornado the sim can make. The inflow's
+strength and depth come from published measurements, and in a two-celled tornado the air that sinks in the eye flows outward along the ground.
+
+What should be visible: a clearer eye at the ground, updrafts that grow with height instead of reaching almost full strength within 100 m,
+and with them a change in how high and how far debris goes. House damage should hardly change.
+
+## Where it stands
+
+All figures from the wind formulas at `98cf311`, as a single vortex over open ground.
+
+**The balance.** Air in divided by air up, within three core radii, should be 1:
+
+| EF0 | EF1 | EF2 | EF3 | EF4 typical | EF4 wide | EF5 |
+|---|---|---|---|---|---|---|
+| 1.18 | 0.73 | 0.53 | 0.38 | 0.44 | 0.22 | 0.19 |
+
+**Why.** Inflow and updraft are separate settings (Spec 01, Simplifications). The updraft's flow grows with the square of the core radius, the
+inflow's only with the radius. And one depth, 50 m for every tornado, does five jobs: the inflow, the updraft's rise, the swirl's change
+with height above its peak, the swirl ratio for suction vortices, and the drawn dust layer.
+
+**The storm's part.** The storm's own ground wind converges on the tornado, but none of it gets into the core: inside the core radius the wind
+is held to the tornado's forward motion, so the storm's net flow through that circle is zero.
+
+## What the published data says
+
+"Read" means the paper itself was read for this plan; "cited" means another paper reports it.
+
+| Source | Tornado | What it gives |
+|---|---|---|
+| Kosiba & Wurman 2013, Wea. Forecasting 28 (read; values off its charts) | Russell, KS 2012, EF2, core radius 50–70 m | inflow below 10–14 m only; about 7 / 5 / 1 m/s at 5 / 8 / 14 m with a swirl of about 40 m/s; debris makes radar read it low (about 8–12 m/s at 4 m once corrected). Sinking air and outflow inside the core |
+| [Cermak et al. 2013](https://ams.confex.com/ams/36Radar/webprogram/Manuscript/Paper229074/Cermak%20Manuscript.pdf) (read) | Rozel, KS 2013, EF4, core radius 350–400 m | inflow about 70 m deep near the tornado, 250 m farther out |
+| Lewellen et al. 2000 (cited by Cermak) | simulations | the corner flow is about 0.2 core radii deep. Cermak also cites Metzger 2011, who found it reasonable for LaGrange, WY 2009 |
+| Wurman et al. 2013 (cited by Kosiba & Wurman) | LaGrange, WY 2009 | about 40 m/s of inflow at 3.5 m, little or none at 30 m and up |
+| Stauffer et al., paper 13.2 (read) | LaGrange, WY 2009 | strongest updraft about 4 m/s, just above the ground at the funnel's edge; over 24 m/s sinking on the axis; strong outflow under it; shallow inflow outside the core |
+| [Lee & Wurman](https://ams.confex.com/ams/pdfpapers/64498.pdf) (read) | Mulhall, OK 1999, core radius about 900 m | over 20 m/s of inflow at 100 m, 600 m–1 km deep. Kosiba & Wurman think such deep inflow belongs to the larger circulation, not the tornado |
+| [Kosiba, Wurman & Robinson 2012](https://ams.confex.com/ams/26SLS/webprogram/Handout/Paper211752/SLS-LLwinds-2012-1108r.pdf) (read) | Stuttgart, AR 2008 | wind turned inward 40–50° at 1 m, not visibly at 3 m |
+| [Godfrey et al. 2020](https://www.atms.unca.edu/cgodfrey/pubs/2020AMSSLS_Godfrey_etal.pdf); [NIST](https://www.nist.gov/document/ncstacmtgdec2013lombardojoplinpdf) (read) | Joplin, MO 2011, fallen trees | the two disagree: inflow about twice the swirl, against an inflow angle of 15–25° |
+| [Satrio et al. 2018](https://ams.confex.com/ams/29SLS/webprogram/Manuscript/Paper348604/ExtAbstract.pdf) (read) | simulations | inflow strongest near 10 m; in the lowest 100 m a low-swirl vortex has a clearly stronger updraft than a higher-swirl one |
+
+What follows from it:
+
+- **Depth: a fifth of the core radius.** Four sources agree, for core radii from 50 to 400 m. This is the firmest result.
+- **Strength at the ground: keep half the swirl.** Measurements run from about 0.2 (Russell) to nearly equal (LaGrange). Nothing found
+  justifies another single value.
+- **The deeper, slower inflow comes from the storm around the tornado,** not from a second layer of the tornado's own.
+
+Russell against the sim, for a core of 60 m and a swirl of 40 m/s (inflow, m/s):
+
+| Height | Measured | Sim now | A fifth of the radius deep |
+|---|---|---|---|
+| 5 m | 7 | 18 | 9 |
+| 8 m | 5 | 17 | 5 |
+| 14 m | 1 | 15 | 2 |
+
+## Proposed model
+
+Tried in a throwaway script outside the project on 2026-12-27. The exact form is settled in Spec 01, before any code.
+
+One function gives the air carried in below height z through a circle of radius r. Inflow and updraft are both its slopes, so they balance by
+construction, whatever the settings:
+
+```
+M(r, z) = k_r · r · v_t(r) · E(r) · d · (1 − e^(−z/d))   +   W_d · G(r) · z / z_b
+          the shallow layer near the ground                  the slow inflow over the whole depth below the cloud
+
+v_r = −(1/r) ∂M/∂z        w = (1/r) ∂M/∂r
+
+d    = 0.1 · R_max        the layer's e-folding depth: 86% of its inflow is below a fifth of the core radius
+E(r)                      1 in a one-celled tornado; negative inside the eye of a two-celled one (outflow)
+G(r) = ∫ f(r/R_max) r dr  from today's one- and two-cell shapes f; it has a closed form
+z_b                       the cloud base
+W_d                       what the shallow layer leaves of W_max at the cloud base
+```
+
+- **The core updraft setting keeps its place** with a clearer meaning: the updraft at the cloud base. So the swirl ratio, the switch to two
+  cells, the suction vortices and the presets keep their calibration, and the storm still takes over the same updraft there.
+- **Outside 1.5 core radii the swirl is a free vortex** (r·v_t constant), so the shallow layer lifts no air there: it only passes through.
+- **The 50 m stays where it matches data:** the swirl's change with height above its peak (as in ASCE 7-22) and the suction vortices' swirl
+  ratio (calibrated, WIND-28). The inflow gets its own setting, as a share of the core radius.
+
+What the trial gave. It balanced to within 0.02% at four radii and four heights in every preset:
+
+| | Mean core updraft at 30 / 100 m / cloud base, now | In the trial | Slow inflow needed at the core's edge | The storm's own there |
+|---|---|---|---|---|
+| EF0 | 7 / 14 / 16 | 3 / 5 / 17 | 0.5 | not measured |
+| EF1 | 9 / 16 / 19 | 4 / 6 / 20 | 1.2 | 1.5 |
+| EF2 | 10 / 19 / 22 | 5 / 8 / 23 | 2.4 | 2.4 |
+| EF3 | 9 / 16 / 19 | 5 / 8 / 21 | 3.1 | not measured |
+| EF4 typical | 7 / 13 / 15 | 6 / 8 / 18 | 1.8 | 2.8 |
+| EF4 wide | 6 / 12 / 14 | 5 / 8 / 17 | 4.3 | 6.3 |
+| EF5 | 9 / 16 / 19 | 6 / 11 / 23 | 6.7 | 6.9 |
+
+All in m/s. "The storm's own" is the mean inward 10 m wind of a Classic storm, 40 s into one run, as if the tornado didn't hold it out. It is
+as much as the slow inflow needs in the five presets measured, so that inflow needs no invented source.
+
+- **Wind speed at 10 m at the core's edge** changes by −5% (EF0), −4% (EF1), −3% (EF2 and the typical EF4), −1% (EF3) and about +1% (wide
+  EF4, EF5). The small tornadoes may need a slightly higher peak speed to keep their rating.
+- **At 100 m the updraft falls by a third to two thirds.** This is the change most likely to be seen: heavier debris should stay lower.
+
+## To settle in the spec
+
+Physics choices, made by Claude after slice A (CLAUDE.md, rule 1):
+
+1. **Where the shallow layer's air rises.** The trial spreads it evenly over a one-celled core. Simulations find it stronger near the ground
+   in low-swirl tornadoes, so the trial's 3–5 m/s at 30 m may be too weak for EF0 to EF2. This decides how much debris a small tornado lifts.
+2. **The storm's wind beside the slow inflow.** Outside the core both bring air in. One must give way there, or the air is counted twice.
+   Without a storm (the lab, most tests) the slow inflow stands alone.
+3. **The eye's outflow:** its strength and reach. Radar shows it, but gives few numbers.
+4. **The depth while the core grows and shrinks:** follow the current core radius, or the mature one.
+5. **Settings outside the presets:** no core updraft at all, a shallow layer that alone lifts more than W_max, core radii of 20 and 800 m.
+
+## The height of the strongest wind: look, don't change yet
+
+At Russell the strongest wind was about 5 m up, 15% stronger than at 10 m. The sim's is at 20 m, and at 5 m it is 5% weaker than at 10 m over
+open ground. If Russell is typical, wind at house height is about 20% too low there, nearly half as much again in force.
+
+Against changing it now: it is one small, short-lived tornado; radar catches momentary winds, not the 3-second gusts the sim uses; the 36
+profiles behind ASCE 7-22 have a median peak near 50 m, but little data below 10 m; and house damage is tuned to EF-scale speeds at 10 m, so
+all of it would have to be tuned again.
+
+Slice A reads [Kosiba & Wurman 2023](https://www.nature.com/articles/s43247-023-00716-6) ("The strongest winds in tornadoes are very near the
+ground") and the published comment on it; neither could be opened for this plan. **Then the user decides.** The recommendation for now: if it
+holds up, it becomes a phase of its own, because its cost is in the damage calibration and not in the wind.
+
+## Slices
+
+- **A — Evidence and a "before".** No model change.
+  - The papers still missing: Kosiba & Wurman 2023 and its comment, Refan et al. 2017 (five tornadoes, EF0 to EF3), Nolan 2013 (how far
+    updrafts derived from radar can be trusted). Then decide 1 to 5 above.
+  - Today's figures, recorded once with fixed seeds: balance, lofting height and distance by kind of piece, the radar's debris signature,
+    the fallen trees' directions, each preset's EF rating and path width, wind lookups per step and their time.
+- **B — The wind.** Spec 01 first, then tests, then the formula, for one tornado in empty country. **Shown to the user before anything
+  else is built:** a side view of the wide EF4's air, before and after, and the same for the EF1.
+- **C — Where it meets the rest.** Everything in the next section, each with a direct test.
+- **D — Rechecks.** Lofting, radar, EF ratings, path widths, damage and fallen trees against slice A's figures and the published ranges.
+  Peak speeds of the small presets adjusted if a rating slips. Nothing is retuned to hide a change that the data supports.
+- **E — Profile and close:** the full benchmark, the demo checklist, README, simplifications.
+
+## What it can meet
+
+| Where | What must hold |
+|---|---|
+| The storm takes over at the cloud base (`loop.ts`, `aloft.ts`; STORM-26) | updraft and sideways wind have no jump there, in one- and two-celled tornadoes and with a cloud base from 250 m to 2.5 km |
+| Buildings, trees, poles and cars that wait until the wind could reach their limit (`rateBound.ts`; Phase 14) | the bound on how fast the wind can rise covers the slow inflow and the eye's outflow. **Each gets a wake-up test:** a bound too low skips damage without a word |
+| Paper, insulation and other light pieces (DEB-42) | they follow the new air exactly; none settles in the eye because the wind there is nearly still |
+| Lofted debris (DEB-40) | still 2–8 km high within 5 minutes and none above 8 km, or the criterion is reviewed against its source |
+| Ground tracks and fallen trees (`groundTrack.ts`; TREE-06, TERR-16) | the ceiling on the 2 m wind still lies above the wind; rows still converge on one line; the inflow angle is compared with Joplin |
+| Roughness by direction (Spec 17) | it is read for the wind's direction at 20 m, which turns less inward than today |
+| The storm report (`stormRecord.ts`) | winds agree with the field; reports saved before this phase still open, with the old depth setting read sensibly |
+| Dust layer and suction vortex tubes (REND-31, REND-25) | the dust is as deep as the new inflow; the tubes lean by the updraft at their height, not by W_max all the way up |
+| Radar (RADAR-04, 09, 13, 14) | the tornado's winds are the sim's; the debris signature is recomputed, not adjusted |
+| Wind tunnel and structure lab | the tunnel is unchanged; the lab's inflow depth control becomes the new one |
+| Settings changed in mid-run, a reset, the life cycle | the balance holds at every moment, also with a core still growing |
+
+## Specs this phase changes
+
+Edits wait for `phase-14-done`. New criterion numbers are proposals; the last in use is WIND-33.
+
+| Spec | Change |
+|---|---|
+| 01 Wind field | the model above; the inflow depth as a share of the core radius, with its sources. WIND-04 (depth), WIND-05 (inward everywhere: not in an eye), WIND-06, WIND-16 and WIND-17 (updraft shapes) and WIND-25 (equal to the old field) restated. Two simplifications go: no strict mass balance, and no outflow from the eye. New: the storm's rising air along its gust fronts isn't balanced |
+| | **WIND-34** air in equals air up within 1%, for every preset, radius and height and for the settings' extremes |
+| | **WIND-35** the inflow at a fifth of the core radius is under 15% of the shallow layer's at the ground, plus the slow inflow |
+| | **WIND-36** in a two-celled tornado the ground wind blows outward in the eye and inward outside it; in a one-celled one, inward everywhere |
+| | **WIND-37** at the cloud base the core's updraft is W_max times its shape |
+| | **WIND-38** (validation) Russell's inflow at 5, 8 and 14 m within 3 m/s |
+| 04 Debris | lofting figures measured again (DEB-40); what a weaker low-level updraft means for heavy pieces |
+| 06 Rendering | dust depth and the tubes' lean (REND-31, REND-25) |
+| 07 Instruments | the inflow depth control; the presets' readings if a peak speed changes |
+| 11 Storm structure | the hand-over at the cloud base (STORM-26); the storm's wind beside the slow inflow |
+| 13, 15, 19 | the lab's control; fallen-tree and crop-row figures |
+| 18 Benchmark | the wind lookup's own figure, before and after |
+| 20 Radar | the debris signature's figures |
+
+## Cost
+
+Working out the wind is 11% of the sim's worker in the mixed town; wind loads are 12% of the detail zone and about 3% of the heavy engine. All
+three are at or near their 4 ms budget (3.7 to 4.4 ms a step). So the limit is firm: **the new lookup takes no longer than the old one.**
+
+- **Added:** one more exponential near the ground, since the inflow's depth is no longer the swirl's, and the slow inflow's share, which can use
+  the exponentials the updraft already needs.
+- **To buy it back:** the shallow layer is skipped above six depths (4 to 35 m each), where it is under 0.3%; what depends on the tornado
+  alone is worked out once a step, as Phase 14 did.
+- **Benchmarks** (rule 9): a small timing of the lookup alone while building; `bench:ab --scene ef4-town` once at the end of B and C; the full
+  benchmark once, in slice E. If debris stays lower, more of it may be near the ground and awake: that shows in the scene, not in the lookup.
+
+## Left out
+
+- A solved air flow, wind around single buildings, or replaying a simulated tornado: judged not worth their cost when the outside critique
+  of the wind was gone through (2026-12-27).
+- The height of the strongest wind, unless the user takes it in after slice A.
+- Air balance for the storm as a whole, or over ground whose roughness changes from place to place.
+- The backlog's deferred wind items, such as the storm's wind at 2–5 km (BL-065), stay parked.
+
+## Exit criteria (proposed)
+
+1. WIND-34 to WIND-38 pass, and every restated criterion.
+2. Every preset keeps its EF rating, and its EF0 path width stays in WIND-24's range.
+3. The wind between 10 and 100 m still follows the ASCE 7-22 tornado profile as closely as before.
+4. Lofting, the debris signature and the fallen trees are measured before and after. Each stays in its published range, or the user decides.
+5. The wind lookup takes no longer than at the phase's start, and no benchmark scene is more than 10% slower.
+6. The user has seen the EF4 and the EF1 before and after, and signs off.
