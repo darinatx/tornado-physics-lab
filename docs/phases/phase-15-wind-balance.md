@@ -327,7 +327,8 @@ and whether anything that waits for its wind breaks late.
 | IMP-17, IMP-31 and SIM-18 over a detail spot (BL-139, deferred on 2026-12-28) | Phase 14 or before |
 | **TERR-19 (BL-143), SIM-19 (BL-149)** | **Phase 15** |
 
-**New in the backlog, for the user to decide:** BL-143 to BL-149; BL-142 from slice E is open too.
+**New in the backlog:** BL-143 to BL-149, all decided by the user on 2026-12-28, with BL-142 from slice E. Accepted, each still to be written into its spec: BL-142 (Spec 18), BL-144 and BL-148 (Spec 01) and BL-149 (Spec 08, SIM-19's limit in ms and its
+test). Deferred: BL-143, BL-145, BL-146 and BL-147. Nothing found here is to be fixed before the sign-off. Until the parked items are taken up, TERR-19 fails, and a heavy piece on a house's roof can still be pressed through it.
 
 ## Demo checklist
 
