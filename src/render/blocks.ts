@@ -1,7 +1,8 @@
 /**
  * Typed buildings (Spec 22, REND-34): every wall bay, pane, door, roof cell, parapet, sign band,
  * walkway, rooftop unit, floor and frame is its own box, there or gone by that part's state; a
- * gable's end is a wedge and a spire a pyramid. One instanced mesh per shape draws them all. A
+ * gable's end is a wedge and a spire a pyramid. One instanced mesh per shape draws them all. A window that
+ * breaks leaves its frame (REND-47: windows.ts) and is handed on to the flying glass (REND-48). A
  * mobile home that has rolled, and a fallen spire, are drawn where their body is (Spec 04).
  */
 import * as THREE from "three";
@@ -20,11 +21,24 @@ import { faceTangent, LOCAL_NORMALS } from "../core/damage/layout";
 import { DOD_COLORS, HOUSE_COLORS } from "./houses";
 import type { Inst as BoxInst } from "./houses";
 import { ChangedSlots } from "./uploads";
+import { LONG_AGO, paneCount, paneMaterial, paneSeed, WHOLE } from "./windows";
+import type { PaneInfo } from "./windows";
 
 /** An instance: a box, a gable end's half (a right triangle standing on its base, the upright side at
- *  local −Z) or a spire (a square pyramid standing on its base). */
+ *  local −Z), a spire (a square pyramid standing on its base) or a window (a flat rectangle, X along its
+ *  wall and Y up). */
 export interface Inst extends BoxInst {
-  shape?: "wedge" | "spire";
+  shape?: "wedge" | "spire" | "window";
+  pane?: PaneInfo;
+}
+
+/** A window that has just broken (REND-48). */
+export interface Breaking {
+  b: BlockBuilding;
+  bay: number;
+  /** When (sim s), and its own number (`paneSeed`). */
+  at: number;
+  seed: number;
 }
 
 export const BLOCK_COLORS = {
@@ -66,7 +80,7 @@ const OPEN_GIRTS = 2;
 /** Boxes a building can need at most (fixed by its layout). */
 export function blockSlots(b: BlockBuilding): number {
   let n = 1; // floor
-  for (const w of b.bays) n += (w.glass || w.door ? 5 : Math.max(1, b.frames.length ? OPEN_GIRTS : 0)) + 2 + (w.canopy ? 3 : 0);
+  for (const w of b.bays) n += (w.glass ? (windowed(b) ? 4 : 5) : w.door ? 5 : Math.max(1, b.frames.length ? OPEN_GIRTS : 0)) + 2 + (w.canopy ? 3 : 0);
   const lid = b.nx * b.nz;
   // (A framed building's floors are one box each; beams tie its columns together under the roof.)
   n += BLOCK_TYPES[b.type].family === "framed" ? lid * OPEN_JOISTS + b.stories - 1 + b.nx + b.nz + 2 : b.cells.length * OPEN_JOISTS;
@@ -74,6 +88,10 @@ export function blockSlots(b: BlockBuilding): number {
   if (b.floorY > 0) n += 1 + piersOf(b);
   return n + b.crossWalls.length + b.frames.length * 3 + blockColumns(b).length;
 }
+
+/** Is its glass drawn as windows (a belfry's louvers aren't)? */
+const windowed = (b: Pick<BlockBuilding, "type">): boolean => !BLOCK_TYPES[b.type].glassTop;
+export const windowSlots = (b: BlockBuilding): number => (windowed(b) ? b.total.glass : 0);
 
 /** Wedges a building can need at most: a gable's four half ends. */
 export const wedgeSlots = (b: BlockBuilding): number => (b.rise > 0 ? 4 : 0);
@@ -97,10 +115,10 @@ const turn = (q: readonly [number, number, number, number], [x, y, z]: readonly 
 
 /** A mobile home that has rolled, as its body lies: what was still on it when it went, less its
  *  piers and skirting. */
-function rolledInstances(b: BlockBuilding, damageColors: boolean, at: BodyPose): Inst[] {
+function rolledInstances(b: BlockBuilding, damageColors: boolean, at: BodyPose, brokeAt?: ArrayLike<number> | null): Inst[] {
   const still = { ...b, x: 0, z: 0, yaw: 0, shift: null, rolledAt: -1 };
   const mid = unitBox(b).y;
-  return blockInstances(still, damageColors)
+  return blockInstances(still, damageColors, null, brokeAt)
     .filter((i) => i.p[1] > b.floorY - BLOCK_TYPES[b.type].unit!.floorDepth - 0.01)
     .map((i) => {
       const p = turn(at.q, [i.p[0], i.p[1] - mid, i.p[2]]);
@@ -108,8 +126,9 @@ function rolledInstances(b: BlockBuilding, damageColors: boolean, at: BodyPose):
     });
 }
 
-/** Pure: the boxes (wedges, spire) standing now, and a rolled home or a fallen spire at `body`. */
-export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: BodyPose | null): Inst[] {
+/** Pure: the boxes (wedges, spire, windows) standing now, and a rolled home or a fallen spire at `body`. `brokeAt`: when each
+ *  bay's window broke (sim s; none: long ago). */
+export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: BodyPose | null, brokeAt?: ArrayLike<number> | null): Inst[] {
   const t = BLOCK_TYPES[b.type];
   const metal = t.family === "metal";
   const out: Inst[] = [];
@@ -118,6 +137,7 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
   const wall = tint ?? blockWallColor(b);
   const wood = t.walls === "wood" || t.di === "C-3";
   const framed = t.family === "framed";
+  const shop = t.di === 10 || t.di === 12;
   const skin = veneerColor(b);
   const q: Inst["q"] = [0, Math.sin(b.yaw / 2), 0, Math.cos(b.yaw / 2)];
   /** An axis-aligned box in the building's frame. */
@@ -148,7 +168,7 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
     const n = piersOf(b) / 2;
     const low = b.rolledAt >= 0 ? PIERS.course : b.floorY - t.unit.floorDepth;
     for (let k = 0; k < n; k++) for (const s of [-1, 1]) box(((k + 0.5) / n - 0.5) * b.width, low / 2, s * Math.min(t.unit.pierLine, b.depth / 2 - PIERS.size), PIERS.size, low, PIERS.size, BLOCK_COLORS.pier);
-    if (b.rolledAt >= 0) return body && !b.lost.shell ? [...out, ...rolledInstances(b, damageColors, body)] : out;
+    if (b.rolledAt >= 0) return body && !b.lost.shell ? [...out, ...rolledInstances(b, damageColors, body, brokeAt)] : out;
     box(0, b.floorY - t.unit.floorDepth / 2, 0, b.width - 2 * TUCK, t.unit.floorDepth, b.depth - 2 * TUCK, BLOCK_COLORS.floorEdge);
   }
 
@@ -182,7 +202,13 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
         for (const s of [-1, 1]) on(s * (o.half + side / 2), y0 + high / 2, -th / 2, side, high, th, face);
         on(0, (o.y1 + y1) / 2, -th / 2, o.half * 2, y1 - o.y1, th, face);
         if (o.y0 > y0) on(0, (o.y0 + y0) / 2, -th / 2, o.half * 2, o.y0 - y0, th, face);
-        if (!(st & (w.glass ? BAY.glass : BAY.door))) on(0, (o.y0 + o.y1) / 2, -th / 2, o.half * 2, o.y1 - o.y0, T.pane, w.door ? BLOCK_COLORS.door : t.glassTop ? BLOCK_COLORS.louver : HOUSE_COLORS.glass);
+        if (w.glass && !t.glassTop) {
+          // Its glass, or its frame and what is left in it (REND-47).
+          const p = blockToWorld(b, n.x * (half - th / 2) + tan.x * w.u, (o.y0 + o.y1) / 2, n.z * (half - th / 2) + tan.z * w.u);
+          const turnY = b.yaw + Math.atan2(-tan.z, tan.x);
+          const pane: PaneInfo = { seed: paneSeed(b.id, i), at: st & BAY.glass ? brokeAt?.[i] ?? LONG_AGO : WHOLE, panes: paneCount(o.half * 2), white: !framed && !shop };
+          out.push({ shape: "window", p: [p.x, p.y, p.z], q: [0, Math.sin(turnY / 2), 0, Math.cos(turnY / 2)], s: [o.half * 2 + SEAM, o.y1 - o.y0 + SEAM, 1], color: HOUSE_COLORS.glass, pane });
+        } else if (!(st & (w.glass ? BAY.glass : BAY.door))) on(0, (o.y0 + o.y1) / 2, -th / 2, o.half * 2, o.y1 - o.y0, T.pane, w.door ? BLOCK_COLORS.door : t.glassTop ? BLOCK_COLORS.louver : HOUSE_COLORS.glass);
       }
     } else if (metal && frameUp(i)) for (let k = 1; k <= OPEN_GIRTS; k++) on(0, (k * b.height) / (OPEN_GIRTS + 1), -0.15, w.len, T.girt[1], T.girt[0], BLOCK_COLORS.joist);
     const top = b.height + t.parapet;
@@ -192,8 +218,8 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
     } else if (wood || framed || t.veneerWeight) {
       if (!w.story && !(st & (BAY.trim | BAY.wall)) && !(b.rise > 0 && n.x)) on(0, top - T.fascia / 2, T.trim / 2, w.len, T.fascia, T.trim, BLOCK_COLORS.fascia);
     } else if (!(st & (BAY.trim | BAY.wall)) && !(t.parapet > 0 && st & BAY.parapet)) {
-      const shop = BLOCK_COLORS.trim[(b.id + (t.shopBays ? w.room : 0)) % BLOCK_COLORS.trim.length]!;
-      on(0, top - T.trimHigh / 2, T.trim / 2, w.len, T.trimHigh, T.trim, shop);
+      const sign = BLOCK_COLORS.trim[(b.id + (t.shopBays ? w.room : 0)) % BLOCK_COLORS.trim.length]!;
+      on(0, top - T.trimHigh / 2, T.trim / 2, w.len, T.trimHigh, T.trim, sign);
     }
     if (w.canopy && !(st & BAY.canopy)) {
       const y = canopyY(b);
@@ -283,8 +309,10 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
 export interface BlockLayer {
   readonly group: THREE.Group;
   /** Redraw buildings whose damage changed (or all after a reset or a color change), and those whose
-   *  body moved: `pieces` flying or lying about, `settled` in the permanent field. */
-  sync(blocks: readonly BlockBuilding[], damageColors: boolean, pieces?: readonly Piece[], settled?: SettledField): void;
+   *  body moved: `pieces` flying or lying about, `settled` in the permanent field. `t`: the moment drawn (sim s). */
+  sync(blocks: readonly BlockBuilding[], damageColors: boolean, pieces?: readonly Piece[], settled?: SettledField, t?: number): void;
+  /** The windows seen to break since the last call (REND-48). */
+  takeBroken(): Breaking[];
 }
 
 /** The permanent debris field: its pieces, and how many older ones it has dropped (Spec 04). */
@@ -333,11 +361,14 @@ class BlockBodies {
 class ShapeMesh {
   mesh: THREE.InstancedMesh | null = null;
   private offsets: number[] = [];
+  private extra: THREE.InstancedBufferAttribute | null = null;
   private readonly changed = new ChangedSlots();
   constructor(
     private readonly geometry: THREE.BufferGeometry,
     private readonly material: THREE.Material,
     private readonly slots: (b: BlockBuilding) => number,
+    /** Numbers of its own an instance carries besides (the windows'), and the attribute they go in. */
+    private readonly more?: { name: string; size: number; of: (i: Inst) => readonly number[] },
   ) {}
   reset(blocks: readonly BlockBuilding[], group: THREE.Group): void {
     if (this.mesh) {
@@ -352,6 +383,10 @@ class ShapeMesh {
     this.mesh = new THREE.InstancedMesh(this.geometry, this.material, n);
     this.mesh.frustumCulled = false;
     this.mesh.setColorAt(0, color.setHex(0xffffff));
+    if (this.more) {
+      this.extra = new THREE.InstancedBufferAttribute(new Float32Array(n * this.more.size), this.more.size);
+      this.geometry.setAttribute(this.more.name, this.extra);
+    }
     group.add(this.mesh);
   }
   write(i: number, list: readonly Inst[]): void {
@@ -367,12 +402,13 @@ class ShapeMesh {
       }
       mesh.setMatrixAt(k, m.compose(pos.set(...inst.p), quat.set(...inst.q), scl.set(...inst.s)));
       mesh.setColorAt(k, color.setHex(inst.color));
+      if (this.extra) (this.extra.array as Float32Array).set(this.more!.of(inst), k * this.more!.size);
     }
     this.changed.add(k0, k1 - k0);
   }
   /** Have what was written sent (REND-38). */
   done(): void {
-    if (this.mesh) this.changed.mark(this.mesh.instanceMatrix, this.mesh.instanceColor);
+    if (this.mesh) this.changed.mark(this.mesh.instanceMatrix, this.mesh.instanceColor, this.extra);
   }
 }
 const m = new THREE.Matrix4();
@@ -390,7 +426,26 @@ export function createBlockLayer(): BlockLayer {
   const boxes = new ShapeMesh(new THREE.BoxGeometry(1, 1, 1), material, blockSlots);
   const wedges = new ShapeMesh(wedgeGeometry(), material, wedgeSlots);
   const spires = new ShapeMesh(spireGeometry(), new THREE.MeshLambertMaterial({ flatShading: true }), spireSlots);
+  const time = { value: 0 };
+  const windows = new ShapeMesh(new THREE.PlaneGeometry(1, 1), paneMaterial(time), windowSlots, { name: "aPane", size: 4, of: ({ pane: p }) => (p ? [p.seed, p.at, p.panes, +p.white] : [0, WHOLE, 1, 0]) });
+  const shapes = [boxes, wedges, spires, windows];
   const bodies = new BlockBodies();
+  /** When each bay's window was seen to break (sim s; `WHOLE`: it stands), by building; null: it has none. */
+  let brokeAt: (Float64Array | null)[] = [];
+  let broken: Breaking[] = [];
+  /** Note the windows that broke since building i was last drawn (`before`: before anyone looked). */
+  const noteWindows = (b: BlockBuilding, i: number, t: number, before: boolean) => {
+    const at = brokeAt[i];
+    if (!at) return;
+    for (let k = 0; k < at.length; k++) {
+      // (A wall that goes takes its glass with it.)
+      const gone = b.bays[k]!.glass && (b.bayState[k]! & (BAY.glass | BAY.wall)) !== 0;
+      if (gone === at[k]! < WHOLE) continue;
+      at[k] = !gone ? WHOLE : before ? LONG_AGO : t;
+      // (Those of a home that rolled are where its body is: the debris model's to show.)
+      if (gone && !before && b.rolledAt < 0) broken.push({ b, bay: k, at: t, seed: paneSeed(b.id, k) });
+    }
+  };
   let last: readonly BlockBuilding[] | null = null;
   let lastColors: boolean | null = null;
   let revs: number[] = [];
@@ -399,10 +454,13 @@ export function createBlockLayer(): BlockLayer {
   let anyBodies = false;
   return {
     group,
-    sync(blocks, damageColors, pieces = NO_PIECES, settled = NONE_SETTLED) {
+    sync(blocks, damageColors, pieces = NO_PIECES, settled = NONE_SETTLED, t = 0) {
+      time.value = t;
       const fresh = blocks !== last;
       if (fresh) {
-        for (const s of [boxes, wedges, spires]) s.reset(blocks, group);
+        for (const s of shapes) s.reset(blocks, group);
+        brokeAt = blocks.map((b) => (windowSlots(b) ? new Float64Array(b.bays.length).fill(WHOLE) : null));
+        broken = [];
         revs = blocks.map(() => -1);
         drawn = blocks.map(() => null);
         anyBodies = blocks.some((b) => BLOCK_TYPES[b.type].unit || BLOCK_TYPES[b.type].spire);
@@ -419,12 +477,19 @@ export function createBlockLayer(): BlockLayer {
         if (!all && revs[i] === b.rev && drawn[i] === where) continue;
         revs[i] = b.rev;
         drawn[i] = where;
-        const list = blockInstances(b, damageColors, p);
+        noteWindows(b, i, t, fresh);
+        const list = blockInstances(b, damageColors, p, brokeAt[i]);
         boxes.write(i, list.filter((k) => !k.shape));
         wedges.write(i, list.filter((k) => k.shape === "wedge"));
         spires.write(i, list.filter((k) => k.shape === "spire"));
+        windows.write(i, list.filter((k) => k.shape === "window"));
       }
-      for (const s of [boxes, wedges, spires]) s.done();
+      for (const s of shapes) s.done();
+    },
+    takeBroken() {
+      const out = broken;
+      if (out.length) broken = [];
+      return out;
     },
   };
 }

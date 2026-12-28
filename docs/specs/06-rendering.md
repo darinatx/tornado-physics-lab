@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.51) — Phases 1–4, 9, 10, 12–15
+Status: Approved (v1.52) — Phases 1–4, 9, 10, 12–15
 
 ## Purpose
 
@@ -221,6 +221,15 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 | FAR_SHAPES size / pixels | m / px | 1.2 / 0.5 | v1.48: houses and trees in simpler shapes from where this size covers less than that (REND-45) |
 | FAR_SHAPES margin / again | – | 0.05 / 0.01 | v1.48: shares of that limit: in full again only this much nearer; looked at again when the camera has moved this much |
 | FAR_SHAPES houses / trees | per draw | 150 / 2000 | v1.48: changed over at most, after a jump to another view |
+| GLASS pane / frame | m | 1.6 / 0.04 | v1.52: a window's panes at about this width; half a frame member (typical curtain wall and storefront; estimates) |
+| GLASS spread / fall | s | 0.3 / 0.3 | v1.52: over which a bay's panes break, and one falls out (estimates: cracks run at 1,500 m/s, so what takes time is the falling: 0.44 m in 0.3 s) |
+| GLASS teeth / corner | m | 0.5, 0.26, 0.16 / 0.8 | v1.52: the longest glass left at a pane's foot, sides and head, and the largest piece left in a corner (estimates) |
+| SHARDS perM2 | 1/m² | 4 | v1.52: drawn shards a square metre of glass (82 a tower bay), before the cap thins them |
+| SHARDS kick / back / bounce / rub | m/s, – | 1.5 / 0.15 / 0.15 / 0.3 | v1.52: least speed out, share that leaves the other way, what is left of the speed into a surface it hits, and the friction of that hit (estimates; glass on masonry) |
+| SHARDS still | m | 5 | v1.52: how far off a wall a shard hit the wind towards that wall starts to slow, to nothing at the wall (estimate) |
+| SHARDS step / maxStep | s | 0.1 / 0.2 | v1.52: a flight's step (at most 1.2 cm off a smooth path), and the longest, where the picture's own steps are longer |
+| SHARDS size | m | 0.08–0.5 | v1.52: annealed and heat-strengthened glass breaks into shards from a hand to an arm long (estimate) |
+| SHARDS push | m | 0.5 | v1.52: how far the pressure pushes a shard before it is out of the opening (as a torn-off roof's, Spec 04) |
 
 ## Acceptance criteria
 
@@ -333,8 +342,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   and insulation coming to rest are appended like any other piece (the field's version is
   unchanged).
 - **REND-34** *(v1.35)*: Typed buildings (Spec 22) are drawn from their state alone, in one draw
-  call a shape *(v1.39: boxes, a gable's end wedges and spires; three)*: a wall bay, pane, door, parapet, sign band, walkway, rooftop unit, roof cell, wall between
-  shops, frame or column *(v1.37)* shows exactly while it stands. A bay's opening is a real one (a broken storefront
+  call a shape *(v1.39: boxes, a gable's end wedges and spires; v1.52: windows; four)*: a wall bay, pane, door, parapet, sign band, walkway, rooftop unit, roof cell, wall between
+  shops, frame or column *(v1.37)* shows exactly while it stands; a window that breaks leaves its frame *(v1.52, REND-47)*. A bay's opening is a real one (a broken storefront
   can be seen into), and a roof cell without its deck shows the joists. Each story, gable end, brick veneer bay, porch, skirting bay
   and pier shows the same way; a mobile home that has rolled and a spire that fell are drawn where their body
   is, with the damage they left with *(v1.39)*. The dry-laid piers a home rolled off are down to their bottom
@@ -439,6 +448,18 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 - **REND-46** *(v1.49)*: Where a body is drawn depends on its own states alone, not on the list it comes in. Pieces that join, leave, come back or change
   places in the sim's list are each drawn, at every draw, exactly where they would be with no others there, and their instances are to the last digit
   what composing them one by one gives. A rolled home or fallen spire is found, or gone, in the very state in which it settles, is hidden or drops out of the debris field.
+- **REND-47** *(v1.52)*: A typed building's window breaks where one can see it. A bay's glass is drawn as panes about 1.6 m wide side by side in a frame. When
+  the sim breaks it, the panes go one after another within 0.3 s of sim time, each cracking from one point and falling out of its frame within another 0.3 s.
+  What is left until its wall goes is the frame with teeth of glass at each pane's rim, longest at the foot and shortest at the head (glass over an opening
+  falls); the rest is open and can be seen through. The same window always keeps the same teeth. One that was broken before the town was first drawn shows its end
+  state at once, and a run that starts again has its windows whole.
+- **REND-48** *(v1.52)*: The glass that breaks flies. Each window breaking releases shards of 8 to 50 cm from where they were in it, every one standing for the
+  same area of glass (its real ones: that area over its own), leaving when its pane goes at √(2·p·0.5 m / 15 kg/m²), p the outside pressure on that face in the
+  wind there (Spec 02's coefficients): in through a windward face, out of the others, a few the other way. Then drag and gravity move them in the wind field,
+  at the drag of the sim's glass piece (0.8 of their area). **None goes through a standing wall, roof, floor or slab**, by the sim's own hit tests: it bounces
+  a little, loses speed to friction, and falls. In front of the wall it hit, the wind towards that wall fades to nothing at it (over the last 5 m: air can't blow through), so glass falls along a wall and isn't pinned there. They lie where they land, and fall on when what they lie on goes. At the tier's cap (4,000 / 4,000 / 2,500) the oldest lying ones
+  are used again and new ones thinned evenly, each then standing for more; none flying is cut short. The same seed and run give the same shards. Seen small, a shard is a dot
+  that covers what the glass it stands for would (REND-32's rule); each turns as it flies and flashes when it mirrors the sun or the bright sky.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -488,6 +509,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   to 4%, but its faces lie differently to the light, so single pixels of a crown are lighter or darker by a few percent.
 - *(v1.45)* What moves is drawn one state of the sim late, 0.2 s at most (REND-40, as the tornado since REND-26), and on the straight way between two states. Where that way would lead
   through a wall or slab it changes places at once instead.
+- *(v1.52)* Breaking windows (REND-47, REND-48). The physics breaks a bay's glass as one, with one strength (Spec 22); that its panes go one after another within 0.3 s is drawing. The shards are the view's
+  own, like leaves (Spec 15): they hurt nothing, weigh on nothing and aren't in the report; the debris model's two pieces a window still do that and are still drawn. They pass vehicles, trees and other debris, and those lying don't move
+  again in the wind. Near, where a real shard is larger than a dot, each shows as one of the many it stands for. Houses (Spec 03) keep a dark pane for a broken window.
 - No buildings in Phase 1.
 - Visual checks (does it look right, frame rate) are demo checklist items, not unit tests.
 - Quality tiers (pixel ratio, cloud resolution and steps, bake rates, particle caps, shadows)
@@ -708,9 +732,14 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    climb there each tube would be wound some 200° round the tornado between ground and cloud. Nobody sees that, and a vortex isn't a parcel climbing from its
    foot: in the shear between core and ring its lines lean by the ratio of the two winds' changes, about 45° for these tornadoes, which Ω·z / W_max already
    gives (76° round the ring over 400 m for the wide EF4). So REND-25 stays as it is. Considered: turning them by the updraft at each height (the winding above).
+29. **Broken windows leave their frame, and the glass flies (v1.52):** found by the user: a skyscraper's windows "just seem to disappear". They did: a tower bay's 20 m² of glass (300 kg) went in one draw, and all that came
+   out were the debris model's two hand-sized shards that stand for 1,200. More pieces in the debris model would show it too, but that model is full in a downtown pass (3,000 at once, Spec 04), and each costs a step of the physics. So
+   the glass is drawn as the leaves are (Spec 15, decision 27): particles of the view's own in the same wind. Unlike leaves they are looked at from close by beside walls, so they meet buildings, by the sim's own tests. Considered:
+   shards spread round the two pieces, as paper round its tracer (REND-32): cheaper, but the cloud would start round two points instead of over the window, and its shards would pass through walls.
 
 ## Changelog
 
+- v1.52 (2026-12-28): typed buildings' windows break into shards that fly, and leave their frame with teeth of glass in it (REND-47, REND-48, decision 29; REND-34). Found by the user. **Cost:** the main thread's, none while no glass flies; with 4,000 shards in the air (the cap, glass breaking all over downtown in a violent EF4's wind) 0.23 ms a draw at 1×, 0.8 ms at 4× (1.4 ms drawn at 30 fps). A tower redrawn as its parts go: 0.43 → 0.52 ms. No work in the physics step. Approved.
 - v1.51 (2026-12-28, Phase 15): the ground dust layer is as deep as Spec 01 v4.0's inflow layer, λ·R_max: 60 m for the wide EF4 (was 50 for all), 14 m for a small EF1. Its table has 10 distances instead of 8,
   one of them on R_max: the wind now turns outward under an eye, and 8 missed the rule by 0.11 there (REND-31). The tubes' lean is unchanged (decision 28). **Cost:** 24 more looks at the wind a frame, about 0.01 ms. Approved.
 - v1.50 (2026-12-27, Phase 14): how late and how straight moving bodies are drawn is listed under Simplifications. Text only: no rule, limit or code changed. Approved.

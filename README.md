@@ -56,6 +56,7 @@ Enhanced Fujita damage indicator (churches on Canada's, since the US scale has n
 - **Metal buildings** lose their panels, then their frames, one after another.
 - **Apartments** come down story by story: floors fall with the walls under them.
 - **Offices, towers, the hospital and the mall** lose glass, façade and roof while the frame stands.
+  Windows crack, fall out of their frames and fly off as shards that the wind carries.
 
 Their strengths are calibrated so that each stage of damage comes at about the wind the EF scale
 gives for it.
