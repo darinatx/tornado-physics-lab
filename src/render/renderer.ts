@@ -33,6 +33,9 @@ import { arrowColor, arrowLength } from "./arrowStyle";
 import { createEnvironment } from "./environment";
 import { createFunnel } from "./funnel";
 import { simpleFrom } from "./farShapes";
+import { createCityView } from "./cityView";
+import type { CityView } from "./cityView";
+import { PERIOD } from "./cityTiles";
 import { createHouseLayer } from "./houses";
 import { createBlockLayer } from "./blocks";
 import type { BlockBuilding } from "../core/blocks/types";
@@ -119,6 +122,8 @@ export interface SimRenderer {
   setMemberStyle(style: MemberStyle | null): void;
   setProbes(hover: Vec3 | null, pins: { point: Vec3; color: number }[]): void;
   setDamageColors(on: boolean): void;
+  /** The look-only city round the mixed town (REND-50): this town's, or none (null). */
+  setCity(seed: number | null): void;
   setDebrisScale(scale: number): void;
   /** Scene exposure multiplier (1 = default). */
   setBrightness(exposure: number): void;
@@ -136,6 +141,8 @@ export interface SimRenderer {
     takeDrawStats(): { calls: number; triangles: number };
     /** Every house and tree in full, also from afar (REND-45): to compare the two. */
     fullShapes(on: boolean): void;
+    /** The look-only city's tiles: held, in full, drawn, drawn in full; their buffers (bytes); the last making of some (ms). */
+    cityStats(): ReturnType<CityView["stats"]> | null;
     /** Wait until the graphics card has drawn everything it was given. */
     finish(): void;
     skip(part: ScenePart, off: boolean): void;
@@ -269,6 +276,8 @@ export function createRenderer(
   const vehicles = createVehicleLayer();
   scene.add(vehicles.group);
   let damageColors = false;
+  /** The look-only city (REND-50), and whose town it repeats. */
+  let city: { seed: number; view: CityView } | null = null;
 
   // Flying debris.
   const debris = createDebrisLayer(DEBRIS.cap);
@@ -593,6 +602,10 @@ export function createRenderer(
       env.ground.setTrack(curr.groundTrack);
       // Houses and trees in simpler shapes from where on it doesn't show (REND-45).
       const eye = { ...camera.position, far: fullShapes ? Infinity : simpleFrom(camera.fov, renderer.getDrawingBufferSize(bufSize).y) };
+      if (city) {
+        env.ground.bake(renderer);
+        city.view.update(camera, eye, renderer.getDrawingBufferSize(bufSize).y);
+      }
       if (!skipped.has("houses")) houses.sync(getBuildings(), damageColors, eye);
       if (!skipped.has("buildings")) blocks.sync(getBlocks(), damageColors, layers.debris ? inAir : [], layers.debris ? getSettled() : undefined, t);
       if (!skipped.has("trees")) trees.sync(getTrees(), t, damageColors, treeBodies, eye);
@@ -839,6 +852,7 @@ export function createRenderer(
         info.reset();
         return { calls, triangles };
       },
+      cityStats: () => city && city.view.stats(),
       fullShapes(on) {
         fullShapes = on;
       },
@@ -860,6 +874,14 @@ export function createRenderer(
     },
     setLayers(l) {
       layers = { ...l };
+    },
+    setCity(seed) {
+      if ((city?.seed ?? null) === seed) return;
+      city?.view.dispose();
+      city = seed === null ? null : { seed, view: createCityView(seed) };
+      if (city) scene.add(city.view.group);
+      env.ground.setCity(city && city.view.side);
+      trees.setPart(city && PERIOD);
     },
     setDamageColors(on) {
       damageColors = on;

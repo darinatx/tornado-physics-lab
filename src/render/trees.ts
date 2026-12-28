@@ -24,7 +24,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 /** DI 27/28 DOD colors (Spec 06 damage colors, the houses' palette by severity). */
 const TREE_DOD_COLORS = [0, 0xe9cf5b, 0xf08c3a, 0xe05a2e, 0xc42b3a, 0x7d2a8c] as const;
 const BARK = 0x5b4636;
-const LEAF = { hardwood: 0x4d6a30, pine: 0x2f4a2c } as const;
+export const LEAF = { hardwood: 0x4d6a30, pine: 0x2f4a2c } as const;
 /** Wind-torn foliage: pale undersides turned up, bark and twigs showing (the leaves left go
  *  halfway to it at none left). */
 const TORN = 0x7d7a52;
@@ -65,6 +65,8 @@ export interface TreeLayer {
   readonly group: THREE.Group;
   /** Shapes for a quality tier (Spec 15 v1.6): an index into TREE_SHAPES. Poses and colors stay. */
   setDetail(level: number): void;
+  /** Draw only the trees in this part of the town (null: all): round it the look-only city stands. */
+  setPart(part: { x0: number; z0: number; x: number; z: number } | null): void;
   /** Vertices drawn per frame (TREE-14). */
   vertices(): number;
   /** The part meshes (tests). */
@@ -210,6 +212,7 @@ export function createTreeLayer(): TreeLayer {
   const byLevel = new Map<number, Record<MeshKey, THREE.BufferGeometry>>();
   const shapesAt = (level: number) => byLevel.get(level) ?? byLevel.set(level, shapes(level)).get(level)!;
   let level = TREE_SHAPES.length - 1;
+  let part: { x0: number; z0: number; x: number; z: number } | null = null;
   let geoms = shapesAt(level);
   let meshes: Record<MeshKey, THREE.InstancedMesh> | null = null;
   // Each mesh draws only the trees with that part (v1.6): a tree's slot in each mesh (−1: none).
@@ -498,6 +501,7 @@ export function createTreeLayer(): TreeLayer {
       losses.push({ x: e[12]!, y: e[13]!, z: e[14]!, rw: cw / 2, rh: cl / 2, area: (leafDrawn[i]! - s.leafLeft) * crownArea(t), pine: t.kind === "pine" });
     }
     leafDrawn[i] = s.leafLeft;
+    if (part && (t.x < part.x0 || t.z < part.z0 || t.x >= part.x0 + part.x || t.z >= part.z0 + part.z)) for (const k of KEYS) hide(k, i);
   }
 
   return {
@@ -511,6 +515,11 @@ export function createTreeLayer(): TreeLayer {
       geoms = shapesAt(l);
       for (const k of DAMAGED) if (dmg[k]) geoms[k].setAttribute("aDmg", dmg[k]!);
       if (meshes) for (const k of KEYS) meshes[k].geometry = geoms[k];
+    },
+    setPart(p) {
+      if (p === part) return;
+      part = p;
+      lastColors = null;
     },
     takeLeafLoss() {
       const out = losses;

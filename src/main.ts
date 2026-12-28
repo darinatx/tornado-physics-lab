@@ -96,12 +96,15 @@ const openReport = (report: Report | Promise<Report> = reports!.current()) => {
     reportView = showReport(r);
   });
 };
+/** The look-only city is wanted round the mixed town (Spec 24). */
+let cityRound = false;
 const panel = createPanel(sim, (state) => {
   view.setFollow(state.follow);
   view.setLayers({ arrows: state.arrows, funnel: state.funnel, tracers: state.tracers, debris: state.debris, roughness: state.roughness, peakWind: state.peakWind });
   roughLegend?.setVisible(state.roughness);
   peakLegend?.setVisible(state.peakWind);
   view.setDamageColors(state.damageColors);
+  cityRound = state.city;
   view.setDebrisScale(state.enlargeDebris ? 3 : 1);
   view.setBrightness(state.brightness);
   view.setInflow(state.inflowDpd);
@@ -312,6 +315,7 @@ function frame(now: number): void {
   // While a report covers the screen, the scene under it isn't redrawn (the physics runs on, and
   // the scene catches up when the report closes): ~6 ms a frame back for the sim (Phase 8 slice D).
   if (!reportView?.open) {
+    view.setCity(cityRound && sim.town === "mixed" ? sim.seed : null);
     view.draw(f.prev, f.curr, f.alpha);
     probe.update(f.curr, panel.state.probeHeight);
   }

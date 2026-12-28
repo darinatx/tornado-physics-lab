@@ -265,6 +265,27 @@ export const FAR_SHAPES = {
   trees: 2000,
 } as const;
 
+/** The look-only city round the mixed town (Spec 24, Slice A's two previews; REND-50). */
+export const CITY_VIEW = {
+  /** Tiles to a side of the town, which the city repeats. */
+  split: 3,
+  /** Shapes are drawn this far out (m): a house (12 m) is a pixel wide there in a picture 1080 pixels tall. Beyond, the ground has the
+   *  city's color. */
+  reach: 12_000,
+  /** From this share of the reach on the ground takes that color. */
+  blend: 0.85,
+  /** Tiles kept beyond the reach before they are given up (m). */
+  keep: 900,
+  /** Made in one draw at most, beside those in view, which all are: tiles of simple shapes; and tiles in full, those in view included. */
+  simple: 12,
+  full: 2,
+  /** The ground from above, once per tile of the town's: texels a side, and from how large a pixel on it is used (m). */
+  map: 1024,
+  mapFrom: [2, 5],
+  /** The ground reaches this far (m): past the horizon from any height the storm is watched from (as the storm's own ground). */
+  ground: 120_000,
+} as const;
+
 /** The governors and the frame test (Spec 21). */
 export const QUALITY = {
   /** Target frame rate (fps): a fine pointer (Spec 00), and touch devices (Spec 21 decision 2). */

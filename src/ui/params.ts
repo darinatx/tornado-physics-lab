@@ -221,6 +221,10 @@ export function createPanel(
     display.add(state, "damageColors").name("Damage colors").onChange(emit),
     "Tint buildings by damage: yellow (minor) → orange → red → purple (swept away). The same color means about the same wind on every kind of building. Off shows their real colors.",
   );
+  tip(
+    display.add(state, "city").name("City all round (look only)").onChange(emit),
+    "Repeats the mixed town out to the horizon on every side, to try out how a large city looks and what it costs to draw. A picture only: the storm doesn't feel or damage what is out there. Works with the mixed town.",
+  );
   tip(display.add(state, "arrows").name("Wind arrows").onChange(emit), "Arrows showing wind direction and speed at 10 m, colored by EF rating.");
   tip(
     display.add(state, "roughness").name("Ground roughness").onChange(emit),
