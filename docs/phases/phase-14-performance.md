@@ -5,7 +5,7 @@ the user 2026-12-23; this plan replaces the draft of that day (what changed is b
 the targets and BLDG-15 the same day. Slices B1, B2 and B3 are built, and
 B2's target is met. Slice C is built: the same runs to the last bit, the sim's worker 15% faster. Slice D is built: every physics thread inside its 4 ms in all three
 scenes, the size target met, results inside the limits set beforehand (notes at the end). The profiling slice (F) is done: one must target is missed, 2× in fast-forward with the core in the mixed town
-(1.5–1.7×), which the user accepted the same day; the other must targets are met. Validation is done (2026-12-27), the user decided every open item the same day, and the two fixes chosen are in (notes at the end). Claude's walk of the demo turned up three more items: the user had the first fixed (sheets hanging on walls, BL-136). One the fix's checks turned up (a tree pushes rubble into the ground, BL-139) is deferred. The other two (BL-137, BL-138), the user's demo and the sign-off are left. Slice E isn't needed.
+(1.5–1.7×), which the user accepted the same day; the other must targets are met. Validation is done (2026-12-27), the user decided every open item the same day, and the two fixes chosen are in (notes at the end). Claude's walk of the demo turned up three more items: the user had the first fixed (sheets hanging on walls, BL-136). The other two (BL-137, BL-138) and one the fix's checks turned up (a tree pushes rubble into the ground, BL-139) are deferred. The user's demo and the sign-off are left. Slice E isn't needed.
 
 ## Goal
 
@@ -399,7 +399,7 @@ now worked out less often. You approved both looks on 2026-12-24.
 - [x] Every backlog item above closed, or decided by the user (2026-12-27)
 - [x] Profiling slice done; before and after for every row of "Where it stands" (2026-12-27). One must target is missed, 2× in the mixed town: accepted by the user, 2026-12-27 (BL-121)
 - [ ] `npm run verify:fast` passes; README, specs, retro and simplifications written (the documents: 2026-12-27; `verify:fast` runs once more after the review's fixes)
-- [ ] Validation done, every item decided and the fixes in (2026-12-27); the demo walk's findings decided (BL-136 fixed; BL-139, which the fix's checks turned up, deferred; BL-137 and BL-138 open); demo with the user; sign-off; `phase-14-done`
+- [ ] Validation done, every item decided and the fixes in (2026-12-27); the demo walk's findings decided (BL-136 fixed; BL-137, BL-138 and BL-139, which the fix's checks turned up, deferred, 2026-12-28); demo with the user; sign-off; `phase-14-done`
 
 ## Retro and simplifications
 
