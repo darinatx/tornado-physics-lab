@@ -949,7 +949,7 @@ So the fault is older than this phase, and slice D's rule that a stuck piece res
 **The fix** (BL-136, the user's choice, 2026-12-27; built 2026-12-28; Spec 09 v0.31, STR-44). A wall at a piece's side holds it up only while the wind's push times friction carries its weight; otherwise it slides down. It took three changes: the look
 at a resting piece weighs the wind's push; a piece that slides goes the rest of its step along the wall (before, touching one lost it the whole step, its fall too); and a house isn't frozen while the wind alone holds one of its pieces up.
 - Ten more storms over the mixed town (three spots, seeds 2 to 5): 0 to 5 pieces left at a wall's side each; five over the houses-only town: 3 to 9. Nearly all of them are caught in something.
-- Through walls and roofs: 1 of the 12 mixed storms has any, and 1 of the 5 houses-only ones (before: 3 of 12, and 2 of 5). None of the pieces was sliding (BL-132, parked).
+- Through walls and roofs: 1 of the 12 mixed storms has any, and 1 of the 5 houses-only ones (before: 3 of 12, and 2 of 5). The two light ones in the mixed storm weren't sliding: `keepClear` pushed them through (BL-132, parked). The one in the houses-only storm wasn't traced.
 - **One validation test fails with it** (IMP-17, IMP-31, SIM-18: `homes`, houses-only town, seed 1): a falling tree pushes a pile of rubble into the ground. That fault is older, and the same at the commit before in a direct test; this storm now runs into it. It is
   the user's to decide (BL-139).
 - Cost: the detail engines 7.6% slower in the core's passage (`bench:detail`; limit 10%), because more pieces move; no difference in the two minutes after it.
