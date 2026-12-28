@@ -1317,4 +1317,22 @@ describe("Spec 11 v2.3 — storm winds aloft", () => {
     expect(airDensity(0)).toBeCloseTo(1.2, 12);
     expect(airDensity(8500)).toBeCloseTo(1.2 / Math.E, 12);
   });
+
+  test("STORM-26, WIND-37: at the cloud base the tornado hands its updraft over without a jump, one- and two-celled, weak and strong, base 250 m to 2.5 km (v2.11)", async () => {
+    const { coreUpdraft, twoCellBlend, updraftDepthFor, windAt } = await import("../../src/core/wind/windField");
+    const { baseState } = await import("../helpers");
+    const out = { x: 0, y: 0, z: 0 };
+    for (const zb of [250, 400, 500, 1200, 2500])
+      for (const [vMax, rMax] of [[6, 40], [27, 70], [44, 170], [60, 300], [79, 350]] as const) {
+        const s = baseState({ vMax, rMax, updraftMax: 30, center: { x: 500, z: -300 }, velocity: { x: 3, z: -11 }, updraftDepth: updraftDepthFor(zb) });
+        const T: AloftStorm = { ...S, zb, tx: 500, tz: -300, tvx: 3, tvz: -11, rMax, wCore: coreUpdraft(s), b: twoCellBlend(s) };
+        const none: AloftStorm = { ...T, wCore: 0 };
+        for (const x of [0, 0.4, 0.8, 1, 1.5, 2]) {
+          const px = 500 + x * rMax;
+          const below = windAt({ x: px, y: zb - 1e-6, z: -300 }, s, "open");
+          const above = windAloft(T, px, zb, -300, out).y - windAloft(none, px, zb, -300, out).y;
+          expect(Math.abs(above - below.y), `${zb} m, V ${vMax}, x ${x}`).toBeLessThan(1e-5);
+        }
+      }
+  });
 });

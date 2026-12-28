@@ -150,21 +150,23 @@ export const PART_UNIT: Record<Part, string> = {
  * scripts/calibrate-houses.ts against simulated tornado passes over town house sites, on the
  * EF scale's basis: the 10 m open-terrain peak at first reaching each DOD (Spec 03 v2.5, DMG-04).
  * Refitted in the treed town (Spec 03 v2.10, Phase 11 slice D).
+ * Refitted to the balanced wind (Spec 03 v2.21, Phase 15 slice D): its inflow hugs the ground, so a house feels more wind for the
+ * same speed at 10 m.
  */
 export const BASE_CAPACITY: Record<CalibratedPart, number> = {
-  siding: 326,
-  roofCover: 1422,
-  window: 2845,
+  siding: 365,
+  roofCover: 1584,
+  window: 3193,
   /** Fixed, not calibrated: standard non-reinforced garage door, ~27 psf. */
   garage: 1300,
   /** Fixed, not calibrated: 8d nails at typical spacing, ~56 psf. */
   roofDeck: 2700,
-  anchorage: 1642,
-  roofBay: 793,
-  wallPanel: 740,
-  partition: 2057,
-  coreRoom: 3304,
-  sweep: 4822,
+  anchorage: 1814,
+  roofBay: 841,
+  wallPanel: 764,
+  partition: 2148,
+  coreRoom: 3419,
+  sweep: 5016,
 };
 
 /**

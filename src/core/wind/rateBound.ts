@@ -1,7 +1,7 @@
 /**
  * How fast the wind at a fixed point can rise (Spec 15 §Cost): what stands (trees, poles, parked vehicles)
  * is looked at again only when the wind there could have reached its next threshold. The field's steepest
- * gradient (the core's edge) times the core's speed, with a factor 2 for the direction-dependent β, plus the
+ * gradient (the core's edge; its inflow's too, Spec 01 v4.0) times the core's speed, with a factor 2 for the direction-dependent β, plus the
  * life cycle's change in V_max and R_max since the last step; the suction vortices' orbit (Spec 01 v3.1); and
  * the storm's wind moving past (Spec 11 v2.1).
  */
@@ -11,7 +11,7 @@ import { isField } from "../terrain/roughness";
 import type { Terrain } from "../terrain/roughness";
 import { vortexRateBound } from "./subvortex";
 import type { TornadoState } from "./types";
-import { carriedWeight, outerReach, tangentialProfile } from "./windField";
+import { carriedWeight, inflowPerSwirl, inflowSteepness, outerReach, slowInflowShare, tangentialProfile } from "./windField";
 
 /** Spec 15 v1.9 / Spec 11 v2.1: how fast the storm's ground wind changes at a fixed point as the
  *  storm moves past it. The steepest slope is the RFD's edge: its Gaussian (e-folding 1.58 km
@@ -63,9 +63,8 @@ export class WindRateBound {
     const L = (this.L = this.last);
     const dt = (this.dt = L ? Math.max(time - L.time, 1e-6) : 0);
     this.s = s;
-    const grad =
-      (2 * Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio) * s.vMax) /
-      Math.max(s.rMax, 1);
+    const S = Math.max(s.overshoot, 1);
+    const grad = (2 * Math.hypot(S * s.vMax, inflowSteepness(s))) / Math.max(s.rMax, 1);
     const speed = (this.speed = Math.hypot(s.velocity.x, s.velocity.z));
     // Spec 01 v3.1: the suction vortices orbit through a point far faster than the core moves
     // past it; with them, their rate, and the change in their weight m (and the ring's weakening)
@@ -84,14 +83,12 @@ export class WindRateBound {
     this.bandStep = speed * dt + 1.5 * (L ? Math.abs(s.rMax - L.rMax) : 0) + 1e-9;
     this.rate = L
       ? grad * (speed * dt + Math.abs(s.rMax - L.rMax)) +
-        2 *
-          Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio) *
-          Math.abs(s.vMax - L.vMax) +
+        2 * Math.hypot(S, inflowPerSwirl(s)) * Math.abs(s.vMax - L.vMax) +
         weightRate +
         this.floor * dt
       : Infinity;
-    // the storm's wind moving past (per point: × its weight there, 1 − g)
-    this.amp = 2 * Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio);
+    // beyond the core's edge both inflows go as 1/r (Spec 01 v4.0)
+    this.amp = 2 * Math.hypot(S, s.inflowRatio + slowInflowShare(s));
     this.dV = L ? Math.abs(s.vMax - L.vMax) : 0;
     this.dR = L ? Math.abs(s.rMax - L.rMax) : 0;
     this.everywhere = weightRate + this.floor * dt;
@@ -143,8 +140,7 @@ export class WindRateBound {
       // life cycle's change in V_max scaled by v_t(r)/V_max
       if (far) {
         const vt = tangentialProfile(r, s.vMax, s.rMax, s.alpha, outerReach(s));
-        const amp = 2 * Math.hypot(Math.max(s.overshoot, 1), s.inflowRatio);
-        rateHere = amp * ((1 + s.alpha) * (vt / r) * speed * dt + (vt / Math.max(s.vMax, 1e-6)) * Math.abs(s.vMax - L!.vMax)) + this.floor * dt;
+        rateHere = this.amp * ((1 + s.alpha) * (vt / r) * speed * dt + (vt / Math.max(s.vMax, 1e-6)) * Math.abs(s.vMax - L!.vMax)) + this.floor * dt;
       }
       rateHere += stormRate * (1 - carriedWeight(r, s));
     }

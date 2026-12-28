@@ -771,7 +771,7 @@ describe("Spec 04 v2.3–2.4 — a swept slab is clean", () => {
     const engine: { x: number; z: number }[][] = [];
     const sim = createSim(
       {
-        town: "houses", trees: false, area: { x: 0, z: 0, radius: 120 }, start: { x: -230, z: 0 },
+        town: "houses", trees: false, area: { x: 0, z: 0, radius: 150 }, start: { x: -230, z: 0 },
         heavy: (_seed, buildings, dt) => {
           const h = createLocalHeavy(buildings, dt);
           const copies = (h.engine as unknown as { copies: Building[] }).copies;

@@ -25,7 +25,7 @@ import { efRating } from "../core/wind/efScale";
 import type { EFRating } from "../core/wind/efScale";
 import { peakGroundSpeed } from "../core/wind/peak";
 import type { TornadoState } from "../core/wind/types";
-import { carriedFactors, carriedWeight, outerReach, overshootFactor, tangentialProfile, windAt } from "../core/wind/windField";
+import { carriedFactors, carriedWeight, inflowBound, outerReach, overshootFactor, tangentialProfile, windAt } from "../core/wind/windField";
 import { vortexFade, vortexSpeedBound } from "../core/wind/subvortex";
 import type { Subvortices } from "../core/wind/subvortex";
 import { hotZoneWorld, sampleSurface } from "../core/storm/surfaceSample";
@@ -246,7 +246,7 @@ export function windBound(r: number, s: TornadoState, z: number = REPORT.height,
   const vt = tangentialProfile(r, s.vMax, R, s.alpha, outerReach(s));
   const S = overshootFactor(r, s);
   const hf = z < s.zPeak ? S * Math.pow(Math.max(z / s.zPeak, 1e-6), REPORT.betaMin) : Math.max(S, 1);
-  let swirl = Math.hypot(vt * hf, s.inflowRatio * vt);
+  let swirl = Math.hypot(vt * hf, inflowBound(r, s));
   // Spec 01 v3.1: the suction vortices (the parent's weakening on the ring left out, so the bound
   // still falls away from R_max), on the parent's height profile at R_max
   const sv = s.subvortices;

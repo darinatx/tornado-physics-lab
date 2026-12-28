@@ -14,7 +14,7 @@ import { buildSurfaceGrid, groundCold, makeStormSurface, SurfaceSender, type Gro
 import { STORM_ALOFT, STORM_SURFACE } from "../config/storm";
 import { STORM_MOTION } from "../core/storm/structure";
 import type { AloftStorm } from "../core/storm/aloft";
-import { twoCellBlend } from "../core/wind/windField";
+import { coreUpdraft, twoCellBlend, updraftDepthFor } from "../core/wind/windField";
 import { stormFrameAngle, worldToStormKm } from "./stormFrame";
 import { createRng } from "./rng";
 import { orbitRate, seedSubvortices, subvortexState, vortexCount, widthSwirl } from "../core/wind/subvortex";
@@ -557,7 +557,7 @@ export function createSim(
       tvx: s.velocity.x,
       tvz: s.velocity.z,
       rMax: s.rMax,
-      wCore: s.updraftMax * (1 - Math.exp(-zb / s.inflowDepth)),
+      wCore: coreUpdraft(s),
       b: twoCellBlend(s),
       // the rain (Spec 04 v3.3): the storm's low-level echo, as the cold pool samples it
       ...(on && groundColdNow ? { rain: groundColdNow } : {}),
@@ -848,8 +848,8 @@ export function createSim(
     // Spec 01 v3.0: N from the peak swirl (the settings' V_peak at the mature R_max), m from now
     const sub = multiVortex
       ? subvortexState(
-          { vMax: lc.vMax, rMax: lc.rMax, updraftMax: params.updraftMax, inflowDepth: params.inflowDepth, rotation: params.rotation, alpha: params.alpha, outerReach: params.outerReach },
-          vortexCount(widthSwirl({ vMax: params.vPeak, rMax: params.rMax, updraftMax: params.updraftMax, inflowDepth: params.inflowDepth })),
+          { vMax: lc.vMax, rMax: lc.rMax, updraftMax: params.updraftMax, rotation: params.rotation, alpha: params.alpha, outerReach: params.outerReach },
+          vortexCount(widthSwirl({ vMax: params.vPeak, rMax: params.rMax, updraftMax: params.updraftMax })),
           orbit,
           subSeed,
         )
@@ -866,8 +866,9 @@ export function createSim(
           alpha: params.alpha,
           outerReach: params.outerReach,
           inflowRatio: params.inflowRatio,
-          inflowDepth: params.inflowDepth,
+          inflowDepth: params.inflowLayer * lc.rMax,
           updraftMax: params.updraftMax,
+          updraftDepth: updraftDepthFor(params.cloudBase),
           overshoot: params.overshoot,
           zPeak: params.zPeak,
           rotation: params.rotation,

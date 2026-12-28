@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.20) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.21) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -359,6 +359,15 @@ changes too fast for any wait. Houses and typed buildings: 1.24 → 0.80 ms a ph
 
 ## Changelog
 
+- v2.21 (2026-12-28, Phase 15 slice D): house strengths refitted to the balanced wind (Spec 01 v4.0). Its inflow
+  hugs the ground, so for the same speed at 10 m a roof and walls feel more wind, and every class of house reached
+  its steps at lower speeds: standard houses' DOD 3 in the held-out towns fell from 95.7 to 91.1 mph (expected 96,
+  limit ±5%). One round of stage 2 on seeds 1 and 2, base capacities only: the shift is the wind's and the same for
+  all three classes, so the class factors stay, and each part's correction is the middle of what the three classes
+  needed: siding 326 → 365, covering 1422 → 1584, windows 2845 → 3193, anchorage 1642 → 1814, roof bays 793 → 841,
+  wall panels 740 → 764, partitions 2057 → 2148, core room 3304 → 3419, slab sweep 4822 → 5016 Pa. Checked on
+  held-out seed 3: standard medians 65.6, 79.4, 95.5, 99.6, 121.0, 121.8, 135.8, 152.8, 171.2 and 200.8 mph, all
+  within 3% of expected. Weak houses' DOD 3 stays low (−7.2%, −6.8% before; BL-049). Approved.
 - v2.20 (2026-12-27, BL-127): the few parts that break a step late while their house waits are written down as accepted. Text only: no rule, limit or figure changed. Approved.
 - v2.19 (2026-12-27, Phase 14): what waiting costs in accuracy is listed under Simplifications. Text only: no rule, limit or code changed. Approved.
 - v2.18 (2026-12-24, Phase 14 slice D): the calm screen by part class takes a fence run at the wind's real angle to it, as the full evaluation does. Until now every run counted as square to

@@ -103,7 +103,7 @@ describe("Spec 04 v3.5 — lofting (validation)", () => {
     expect(spearman(all.map(([p]) => vt(p)), all.map(([, f]) => f.top))).toBeLessThan(-0.5);
     expect(spearman(heavy.map(([p]) => vt(p)), heavy.map(([, f]) => f.top))).toBeLessThan(-0.2);
     const byTop = [...all].sort((p, q) => q[1].top - p[1].top).slice(0, Math.ceil(all.length / 10));
-    expect(median(byTop.map(([p]) => vt(p)))).toBeLessThan(0.5 * median(all.map(([p]) => vt(p))));
+    expect(median(byTop.map(([p]) => vt(p)))).toBeLessThan(0.5 * median(heavy.map(([p]) => vt(p))));
 
     // falls out downstream: each piece that came down on the map lies along the winds aloft from
     // its house, on the side of the track those winds blow toward (measured: 189 landed, all

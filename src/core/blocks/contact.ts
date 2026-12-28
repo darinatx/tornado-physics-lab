@@ -292,11 +292,12 @@ export function clipBlock(b: BlockBuilding, from: Vec3, to: Vec3, ext?: Extent):
   const h = clipSolid(b, blockPlanes(b), blockSurfaceAt, from, to, ext);
   // A long piece can overlap one wall while moving away from it: not a hit, and it must not hide
   // one on another wall.
-  const toward = h && ((to.x - from.x) * h.normal.x + (to.y - from.y) * h.normal.y + (to.z - from.z) * h.normal.z) * (h.entering ? -1 : 1) > 0;
-  let solid: BlockHit | null = h && toward && h.surface.kind !== "opening" ? h : null;
+  const toward = (h: BlockHit) => ((to.x - from.x) * h.normal.x + (to.y - from.y) * h.normal.y + (to.z - from.z) * h.normal.z) * (h.entering ? -1 : 1) > 0;
+  let solid: BlockHit | null = h && toward(h) && h.surface.kind !== "opening" ? h : null;
   if (spire) {
     const s = clipSolid(b, spirePlanes(b), () => SPIRE, from, to, ext);
-    if (s && s.entering && (!solid || s.t < solid.t)) solid = { ...s, plane: SPIRE_PLANE + Math.min(s.plane, 3) };
+    // (Under the roof a piece can overlap the spire's foot while it falls away from it.)
+    if (s && s.entering && toward(s) && (!solid || s.t < solid.t)) solid = { ...s, plane: SPIRE_PLANE + Math.min(s.plane, 3) };
   }
   return clipThin(b, from, to, solid ? solid.t : Infinity, ext) ?? solid;
 }

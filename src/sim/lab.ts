@@ -26,7 +26,7 @@ import { buildFraming } from "../core/structure/framing";
 import type { MemberKind } from "../core/structure/framing";
 import { mphToMs } from "../core/wind/efScale";
 import type { TerrainClass } from "../core/wind/types";
-import { windAt } from "../core/wind/windField";
+import { updraftDepthFor, windAt } from "../core/wind/windField";
 import { generateNeighborhood, randomHouseSpec } from "./city";
 import { createLocalBackend, createWorkerBackend } from "./detailBackend";
 import { createWorkerHeavy } from "./heavyBackend";
@@ -325,8 +325,9 @@ export function passTrack(w: Extract<LabWind, { kind: "pass" }>, houses: readonl
     alpha: base.alpha,
     outerReach: base.outerReach,
     inflowRatio: base.inflowRatio,
-    inflowDepth: base.inflowDepth,
+    inflowDepth: base.inflowLayer * base.rMax,
     updraftMax: base.updraftMax,
+    updraftDepth: updraftDepthFor(base.cloudBase),
     overshoot: base.overshoot,
     zPeak: base.zPeak,
     rotation: base.rotation,

@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v2.10) — Phases 9, 12 and 14. Requested by the user 2026-12-09. Technical choices are
+Status: Approved (v2.11) — Phases 9, 12, 14 and 15. Requested by the user 2026-12-09. Technical choices are
 made below (CLAUDE.md rule 1). v2.0 (Phase 12): the storm steers the tornado, and its winds reach
 the ground and carry the debris aloft.
 
@@ -248,7 +248,7 @@ What carries lofted debris above the cloud base (Spec 04 v3.0), ground-relative,
   storm is drawn), R_u = 3 km × the preset's updraft scale (× the life cycle's width), W_u =
   40 m/s at maturity (supercell updrafts are observed at 30–60 m/s) × the life cycle's updraft.
   That gives 10–20 m/s at 1–2 km, as dual-Doppler analyses of tornadic supercells find. The
-  tornado's own core updraft (Spec 01: W_max times its radial shape, at the cloud base) continues
+  tornado's own core updraft (Spec 01: W_max times its radial shape, which it has reached by 500 m up; *v2.11*: fading with a vortex under 10 m/s) continues
   above the cloud base and fades into it over 2 km (e-folding), so what the tornado lifts enters
   the storm's updraft.
 - **Air moves with the columns** *(v2.3)*: inside the updraft, air rises along its tilted axis, so
@@ -639,6 +639,7 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 
 ## Changelog
 
+- v2.11 (2026-12-28, Phase 15): the tornado hands over W_max times its shape at the cloud base (STORM-26), not 99.9% of it: Spec 01 v4.0's updraft is whole from 500 m up. Approved.
 - v2.10 (2026-12-28, found by the user): near trees and walls wore pale streaks and outlines while the storm moved (STORM-31). The cloud layer's history took them as moving with the storm, so a tree 10 m
   away was looked for some 20 pixels from where it was, and what it picked up there spread from frame to frame. **Cost:** about 0.3 ms of the graphics card's time a frame at 2048 × 1536 (9.2 → 9.5 for the storm's passes, on an M5). Render only. Approved.
 - v2.9 (2026-12-27, Phase 14): decision text on rebuilds in parts brought up to v2.8, whose lag is listed under Simplifications. Text only: no rule, limit or code changed. Approved.

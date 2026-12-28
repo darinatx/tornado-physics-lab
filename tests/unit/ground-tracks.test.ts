@@ -60,7 +60,7 @@ describe("Spec 19 — ground damage tracks", () => {
         for (const orbit of [0, 0.7, 2.9]) {
           const seed = { phase: 0.2 * N, period: new Float64Array(6).fill(1), strengthPhase: new Float64Array(6).fill(Math.PI / 2) };
           const s0 = baseState({ vMax, rMax });
-          const sv = subvortexState({ ...s0, updraftMax: 3, inflowDepth: 20 }, N, orbit, seed)!;
+          const sv = subvortexState({ ...s0, updraftMax: 1.2 }, N, orbit, seed)!;
           expect(sv.count).toBe(N);
           const s = { ...s0, subvortices: { ...sv, weight: 1 } };
           const R = GroundTrack.activeRadius(s);
@@ -314,7 +314,8 @@ describe("Spec 19 — ground damage tracks", () => {
   }, 120000);
 
   test("TERR-23: drawing reads the track only; marks persist; lodged cells carry their direction; scour shades in stage order", () => {
-    const sim = pass({ vPeak: 60, rMax: 60, translationSpeed: 12 }, 150);
+    // (60 → 70 m/s with Spec 01 v4.0: a core this small has less inflow at 2 m, and bare soil needs more swirl)
+    const sim = pass({ vPeak: 70, rMax: 60, translationSpeed: 12 }, 150);
     const tr = sim.snapshot.groundTrack;
     const t = tr.list[0]!;
     const snap = [...t.state].join(",");

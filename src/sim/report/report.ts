@@ -725,7 +725,7 @@ function methods(record: StormRecord, survey: Survey, event: EventSummary, specs
     "Narrative. The narrative is written by fixed sentence rules from the numbers in this report, with no randomness; every sentence traces to a figure in the tables.",
   ];
   const fmtParams = Object.entries(m.params)
-    .filter(([k]) => ["vPeak", "rMax", "translationSpeed", "heading", "turnRate", "tUp", "tMature", "tRope", "alpha", "inflowRatio", "updraftMax", "overshoot", "zPeak", "cloudBase"].includes(k))
+    .filter(([k]) => ["vPeak", "rMax", "translationSpeed", "heading", "turnRate", "tUp", "tMature", "tRope", "alpha", "inflowRatio", "inflowLayer", "updraftMax", "overshoot", "zPeak", "cloudBase"].includes(k))
     .map(([k, v]) => `${k} ${typeof v === "number" ? Math.round(v * 1000) / 1000 : String(v)}`)
     .join(", ");
   const metadata: [string, string][] = [

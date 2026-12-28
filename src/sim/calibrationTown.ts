@@ -8,6 +8,7 @@ import type { CalibratedPart, ConstructionClass, Part } from "../config/building
 import { createHouse } from "../core/damage/building";
 import { tornadoPass } from "../core/damage/steadyRamp";
 import type { TornadoState } from "../core/wind/types";
+import { updraftDepthFor } from "../core/wind/windField";
 import { PRESETS } from "../config/presets";
 import { defaultParams } from "./types";
 import type { Building } from "../core/damage/types";
@@ -55,8 +56,9 @@ export function sampleTownPassCase(rng: () => number, ids: readonly string[] = C
       alpha: p.alpha,
       outerReach: p.outerReach,
       inflowRatio: p.inflowRatio,
-      inflowDepth: p.inflowDepth,
+      inflowDepth: p.inflowLayer * p.rMax,
       updraftMax: p.updraftMax,
+      updraftDepth: updraftDepthFor(p.cloudBase),
       overshoot: p.overshoot,
       zPeak: p.zPeak,
       rotation: p.rotation,

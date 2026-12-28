@@ -2,18 +2,19 @@ import { describe, expect, test } from "vitest";
 import { efRating, mphToMs, msToMph } from "../../src/core/wind/efScale";
 import { lifecycle } from "../../src/core/wind/lifecycle";
 import { AIR_DENSITY } from "../../src/config/atmosphere";
-import { CELL_STRUCTURE, OUTER_DECAY, WIND_PARAMS } from "../../src/config/wind";
+import { CELL_STRUCTURE, INFLOW, OUTER_DECAY, SWIRL_PROFILE, WIND_PARAMS } from "../../src/config/wind";
 import { PRESETS } from "../../src/config/presets";
 import { defaultParams } from "../../src/sim/types";
 import { peakGroundSpeed } from "../../src/core/wind/peak";
 import { pressureDeficit } from "../../src/core/wind/pressure";
-import { carriedFactors, carriedWeight, envFactor, heightFactor, swirlRatio, twoCellBlend, windAt, windComponents } from "../../src/core/wind/windField";
+import { carriedFactors, carriedWeight, envFactor, heightFactor, inflowBound, swirlRatio, twoCellBlend, updraftDepthFor, verticalShape, windAt, windComponents } from "../../src/core/wind/windField";
 import { baseState, check, hspeed, noTrack } from "../helpers";
 import { makeStormSurface } from "../../src/core/storm/surfaceSample";
 import { MULTI_VORTEX } from "../../src/config/wind";
 import { multiVortexWeight, orbitRate, subvortexState, vortexCount, widthSwirl } from "../../src/core/wind/subvortex";
 import type { SubvortexSeed } from "../../src/core/wind/subvortex";
 import type { TornadoState } from "../../src/core/wind/types";
+import { SPARE_RATE, WindRateBound } from "../../src/core/wind/rateBound";
 import { createSim } from "../../src/sim/loop";
 import { SIM_DEFAULTS } from "../../src/config/sim";
 
@@ -53,17 +54,17 @@ describe("Spec 01 — wind field", () => {
     expect(Math.abs(right - left - 2 * vt) / (2 * vt)).toBeLessThan(0.01);
   });
 
-  test("WIND-04: inflow at 4δ is < 5% of its surface value", () => {
-    const s = baseState();
-    for (const r of [50, 150, 400]) {
+  test("WIND-04: the shallow layer's inflow at two layer depths is < 5% of its surface value (v4.0)", () => {
+    const s = baseState({ updraftMax: 0 });
+    for (const r of [80, 150, 400]) {
       const surface = windComponents(r, 0, s, "open").radial;
-      const aloft = windComponents(r, 4 * s.inflowDepth, s, "open").radial;
+      const aloft = windComponents(r, 2 * s.inflowDepth, s, "open").radial;
       expect(Math.abs(aloft / surface)).toBeLessThan(0.05);
     }
   });
 
-  test("WIND-05: radial flow is inward near the ground", () => {
-    const s = baseState();
+  test("WIND-05: in a one-cell vortex the radial flow is inward near the ground (v4.0)", () => {
+    const s = baseState({ vMax: 30 }); // S = 1 ≤ S₁
     for (let r = 1; r <= 1500; r += 7) {
       const w = windAt({ x: r, y: 2, z: 0 }, s, "open");
       expect(w.x).toBeLessThan(0); // radial direction is +X here
@@ -208,7 +209,7 @@ describe("Spec 01 — wind field", () => {
     }
     expect(Math.abs(bestZ - s.zPeak)).toBeLessThanOrEqual(0.25);
     expect(Math.abs(best - s.overshoot * s.vMax) / (s.overshoot * s.vMax)).toBeLessThan(0.01);
-    const aloft = windComponents(s.rMax, s.zPeak + 5 * s.inflowDepth, s, "open").tangential;
+    const aloft = windComponents(s.rMax, s.zPeak + 5 * SWIRL_PROFILE.fade, s, "open").tangential;
     expect(Math.abs(aloft - s.vMax) / s.vMax).toBeLessThan(0.01);
   });
 
@@ -218,36 +219,44 @@ describe("Spec 01 — wind field", () => {
     expect(hspeed(windAt(p, s, "urban"))).toBeLessThan(hspeed(windAt(p, s, "open")));
   });
 
-  test("WIND-16: two-cell vortex has a central downdraft and an updraft ring at R_max", () => {
+  test("WIND-16: two-cell vortex has a central downdraft and an updraft ring, at R_max from the height D up and inside it below (v4.0)", () => {
     const s = baseState({ vMax: 90, updraftMax: 30 }); // S = 3 ≥ S₂
     expect(twoCellBlend(s)).toBe(1);
-    expect(windAt({ x: 0, y: 100, z: 0 }, s, "open").y).toBeLessThan(0);
-    expect(windAt({ x: s.rMax, y: 100, z: 0 }, s, "open").y).toBeGreaterThan(0);
-    let bestR = 0;
-    let best = -Infinity;
-    for (let r = 0; r <= 3 * s.rMax; r += 0.5) {
-      const w = windAt({ x: r, y: 100, z: 0 }, s, "open").y;
-      if (w > best) {
-        best = w;
-        bestR = r;
+    const ring = (y: number) => {
+      let bestR = 0;
+      let best = -Infinity;
+      for (let r = 0; r <= 3 * s.rMax; r += 0.5) {
+        const w = windAt({ x: r, y, z: 0 }, s, "open").y;
+        if (w > best) (best = w), (bestR = r);
+      }
+      return bestR / s.rMax;
+    };
+    for (const y of [2, 10, 30, 100, 300, 500, 900]) {
+      expect(windAt({ x: 0, y, z: 0 }, s, "open").y).toBeLessThan(0);
+      expect(windAt({ x: s.rMax, y, z: 0 }, s, "open").y).toBeGreaterThan(0);
+      if (y >= 500) expect(Math.abs(ring(y) - 1)).toBeLessThan(0.02);
+      else {
+        expect(ring(y)).toBeGreaterThan(0.6);
+        expect(ring(y)).toBeLessThan(1);
       }
     }
-    expect(Math.abs(bestR - s.rMax) / s.rMax).toBeLessThan(0.02);
   });
 
-  test("WIND-17: axis vertical flow falls smoothly from updraft to downdraft as swirl rises", () => {
+  test("WIND-17: axis vertical flow falls smoothly from updraft to downdraft as swirl rises (v4.0: monotonically from D up)", () => {
     const { swirlOneCell: s1, swirlTwoCell: s2 } = CELL_STRUCTURE;
     const w = 30;
-    let prev = Infinity;
-    for (let i = 0; i <= 300; i++) {
-      const S = s1 + ((s2 - s1) * i) / 300;
-      const v = windAt({ x: 0, y: 100, z: 0 }, baseState({ vMax: S * w, updraftMax: w }), "open").y;
-      expect(v).toBeLessThanOrEqual(prev + 1e-12);
-      if (Number.isFinite(prev)) expect(prev - v).toBeLessThan(0.01 * w); // no jumps
-      prev = v;
+    for (const y of [20, 100, 300, INFLOW.updraftDepth, 1200]) {
+      const at = (S: number) => windAt({ x: 0, y, z: 0 }, baseState({ vMax: S * w, updraftMax: w }), "open").y;
+      let prev = Infinity;
+      for (let i = 0; i <= 300; i++) {
+        const v = at(s1 + ((s2 - s1) * i) / 300);
+        if (y >= INFLOW.updraftDepth) expect(v).toBeLessThanOrEqual(prev + 1e-12);
+        if (Number.isFinite(prev)) expect(Math.abs(prev - v)).toBeLessThan(0.01 * w); // no jumps
+        prev = v;
+      }
+      expect(at(s1)).toBeGreaterThan(0);
+      expect(prev).toBeLessThan(0);
     }
-    expect(windAt({ x: 0, y: 100, z: 0 }, baseState({ vMax: s1 * w, updraftMax: w }), "open").y).toBeGreaterThan(0);
-    expect(prev).toBeLessThan(0);
   });
 
   test("WIND-18: center pressure deficit = ρ·V²·((1 − m)/(2α) + m/(2α_o) + ½)", () => {
@@ -330,12 +339,16 @@ describe("Spec 01 — wind field", () => {
 
   test("WIND-24: preset EF0 path widths match damage surveys (the typical EF4, v3.5)", () => {
     const EF0 = mphToMs(65);
+    // as the app runs it: in its storm's wind, here 10 m/s everywhere (v4.0)
+    const n = 5;
+    const wind = makeStormSurface({ version: 1, x0: -40, y0: -40, d: 20, n, u: new Float32Array(n * n).fill(8), v: new Float32Array(n * n).fill(6), kind: new Uint8Array(n * n), hot: null, nearMax: 10 }, 0, 0, 1, 0);
     const width = (id: string, outerReach?: number) => {
       const q = { ...defaultParams(), ...PRESETS.find((p) => p.id === id)!.params };
       const s = baseState({
         outerReach,
-        vMax: q.vPeak, rMax: q.rMax, alpha: q.alpha, inflowRatio: q.inflowRatio, inflowDepth: q.inflowDepth,
+        vMax: q.vPeak, rMax: q.rMax, alpha: q.alpha, inflowRatio: q.inflowRatio, inflowDepth: q.inflowLayer * q.rMax,
         updraftMax: q.updraftMax, overshoot: q.overshoot, zPeak: q.zPeak, velocity: { x: q.translationSpeed, z: 0 },
+        updraftDepth: updraftDepthFor(q.cloudBase), storm: wind,
       });
       // Peak 10 m wind over the pass at each lateral offset; the EF0 edge on each side.
       const edge = (side: 1 | -1) => {
@@ -396,7 +409,9 @@ describe("Spec 01 v3.0 — the storm's wind as the far field", () => {
       const w1 = windAt(p, s1, "open");
       // the same vortex; only the carried part differs: g·V + (1 − g)·S instead of k·V
       const k = carriedFactors(r, s0);
-      const ex = w0.x - k * V.x + g * V.x + (1 - g) * S.x;
+      // (and the slow inflow, which gives way to the storm's wind as well: v4.0, WIND-39)
+      const slow = windComponents(r, 10, s0, "open", g).radial - windComponents(r, 10, s0, "open").radial;
+      const ex = w0.x - k * V.x + g * V.x + (1 - g) * S.x + slow;
       const ez = w0.z - k * V.z + g * V.z + (1 - g) * S.z;
       expect(Math.abs(w1.x - ex)).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(ex)));
       expect(Math.abs(w1.z - ez)).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(ez)));
@@ -412,8 +427,11 @@ describe("Spec 01 v3.0 — the storm's wind as the far field", () => {
     const hi = windAt({ x: 30000, y: 10, z: 0 }, s1, "urban");
     expect(Math.hypot(lo.x, lo.z)).toBeLessThan(Math.hypot(hi.x, hi.z));
     // the storm's share at 2 m is envFactor(2) of its share at 10 m
-    const d2 = windAt({ x: 30000, y: 2, z: 0 }, s1, "urban").x - windAt({ x: 30000, y: 2, z: 0 }, s0, "urban").x;
-    const d10 = hi.x - windAt({ x: 30000, y: 10, z: 0 }, s0, "urban").x;
+    // (the slow inflow's own change with a storm taken off: v4.0)
+    const g = carriedWeight(30000, s0);
+    const slow = (y: number) => windComponents(30000, y, s0, "urban", g).radial - windComponents(30000, y, s0, "urban").radial;
+    const d2 = windAt({ x: 30000, y: 2, z: 0 }, s1, "urban").x - windAt({ x: 30000, y: 2, z: 0 }, s0, "urban").x - slow(2);
+    const d10 = hi.x - windAt({ x: 30000, y: 10, z: 0 }, s0, "urban").x - slow(10);
     expect(d2 / d10).toBeCloseTo(envFactor(2, "urban"), 9);
   });
 });
@@ -428,7 +446,7 @@ describe("Spec 01 v3.0 — multi-vortex mode", () => {
   };
   const angDiff = (a: number, b: number) => Math.abs(((a - b + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
 
-  test("WIND-25: with no subvortex state, or m = 0, and no storm, windAt equals the v2.1 field exactly", () => {
+  test("WIND-25: with no subvortex state, or m = 0, windAt gives the single vortex's field exactly (v4.0)", () => {
     const { single, multi: m } = multi(5);
     const zero = { ...single, subvortices: { ...m.subvortices, weight: 0 } };
     for (const terrain of ["open", "suburban", "urban"] as const)
@@ -444,7 +462,7 @@ describe("Spec 01 v3.0 — multi-vortex mode", () => {
     // the sim's state has none where the swirl calls for none (the EF0–EF2 presets, all their life)
     for (const id of ["ef0-rope", "ef1-small", "ef2-cone"]) {
       const p = { ...defaultParams(), ...PRESETS.find((x) => x.id === id)!.params };
-      for (let t = 0; t <= p.tUp + p.tMature + p.tRope; t += 0.5) expect(subvortexState({ ...lifecycle(t, p), updraftMax: p.updraftMax, inflowDepth: p.inflowDepth, rotation: 1, alpha: p.alpha }, 2, 0, fullSeed())).toBeUndefined();
+      for (let t = 0; t <= p.tUp + p.tMature + p.tRope; t += 0.5) expect(subvortexState({ ...lifecycle(t, p), updraftMax: p.updraftMax, rotation: 1, alpha: p.alpha }, 2, 0, fullSeed())).toBeUndefined();
     }
   });
 
@@ -543,7 +561,7 @@ describe("Spec 01 v3.0 — multi-vortex mode", () => {
   test("WIND-28: N and m from the width-aware swirl, for the presets (the typical EF4, v3.5), a weak wide tornado and the life cycle", () => {
     const at = (id: string) => {
       const p = { ...defaultParams(), ...PRESETS.find((x) => x.id === id)!.params };
-      const sv = widthSwirl({ vMax: p.vPeak, rMax: p.rMax, updraftMax: p.updraftMax, inflowDepth: p.inflowDepth });
+      const sv = widthSwirl({ vMax: p.vPeak, rMax: p.rMax, updraftMax: p.updraftMax });
       return { m: multiVortexWeight(sv), N: vortexCount(sv), p };
     };
     for (const id of ["ef0-rope", "ef1-small", "ef2-cone"]) expect(at(id).m).toBe(0);
@@ -563,18 +581,18 @@ describe("Spec 01 v3.0 — multi-vortex mode", () => {
     // wider is more: monotonic in R_max at the same V_max and W_max, rising through the transition
     let last = -1;
     for (let R = 20; R <= 800; R += 5) {
-      const m = multiVortexWeight(widthSwirl({ vMax: 42, rMax: R, updraftMax: 32, inflowDepth: 50 }));
+      const m = multiVortexWeight(widthSwirl({ vMax: 42, rMax: R, updraftMax: 32 }));
       expect(m).toBeGreaterThanOrEqual(last);
       if (last > 0 && last < 1) expect(m).toBeGreaterThan(last);
       last = m;
     }
-    const wide = multiVortexWeight(widthSwirl({ vMax: 26, rMax: 300, updraftMax: defaultParams().updraftMax, inflowDepth: defaultParams().inflowDepth }));
+    const wide = multiVortexWeight(widthSwirl({ vMax: 26, rMax: 300, updraftMax: defaultParams().updraftMax }));
     expect(wide).toBeGreaterThan(0.2);
     expect(wide).toBeLessThan(0.5);
     // through the life cycle (EF4 wedge): none at formation, rising through the spin-up, full in the
     // mature stage, falling through the rope-out, none at its end
     const { p } = at("ef4-wedge");
-    const mAt = (t: number) => multiVortexWeight(widthSwirl({ ...lifecycle(t, p), updraftMax: p.updraftMax, inflowDepth: p.inflowDepth }));
+    const mAt = (t: number) => multiVortexWeight(widthSwirl({ ...lifecycle(t, p), updraftMax: p.updraftMax }));
     expect(mAt(0)).toBe(0);
     expect(mAt(p.tUp + p.tMature + p.tRope)).toBe(0);
     expect(mAt(p.tUp + p.tMature / 2)).toBeGreaterThan(0.95);
@@ -850,5 +868,170 @@ describe("Spec 01 v3.1 — pressure with suction vortices", () => {
     for (let k = 0; k < n; k++) if (ring[k]! > ring[(k + n - 1) % n]! && ring[k]! >= ring[(k + 1) % n]! && ring[k]! > pressureDeficit(sv.orbitRadius, s) * 1.01) lows.push((2 * Math.PI * k) / n);
     expect(lows.length).toBe(sv.count);
     for (const a of sv.angle) expect(Math.min(...lows.map((b) => Math.abs(((a - b + 3 * Math.PI) % (2 * Math.PI)) - Math.PI)))).toBeLessThan((2 * Math.PI) / 180);
+  });
+});
+
+describe("Spec 01 v4.0 — the wind balances", () => {
+  /** A preset's state at time t of its life (default: mature). */
+  const at = (id: string, t?: number): TornadoState => {
+    const p = { ...defaultParams(), ...PRESETS.find((x) => x.id === id)!.params };
+    const lc = lifecycle(t ?? p.tUp * 1.5, p);
+    return baseState({ vMax: lc.vMax, rMax: lc.rMax, updraftMax: p.updraftMax, inflowDepth: p.inflowLayer * lc.rMax, updraftDepth: Math.min(p.cloudBase, INFLOW.updraftDepth), velocity: { x: p.translationSpeed, z: 0 } });
+  };
+  /** Air in through the side of the cylinder (r, z) and up through its top (m³/s per radian), Simpson's rule. */
+  const flows = (s: TornadoState, r: number, z: number) => {
+    const simpson = (a: number, b: number, n: number, f: (v: number) => number) => {
+      const h = (b - a) / n;
+      let t = f(a) + f(b);
+      for (let i = 1; i < n; i++) t += (i % 2 ? 4 : 2) * f(a + i * h);
+      return (t * h) / 3;
+    };
+    // (the layer is thin: its own share of the steps)
+    const zd = Math.min(z, 3 * s.inflowDepth);
+    const radial = (y: number) => -windComponents(r, y, s, "open").radial * r;
+    const D = Math.min(s.updraftDepth ?? INFLOW.updraftDepth, z);
+    const air = simpson(0, Math.min(zd, D), 200, radial) + (D > zd ? simpson(zd, D * (1 - 1e-12), 200, radial) : 0);
+    return { air, up: simpson(0, r, 400, (x) => windComponents(x, z, s, "open").vertical * x) };
+  };
+  /** The largest mismatch, as a share of the larger of the core's updraft and the layer's inflow. */
+  const mismatch = (s: TornadoState): number => {
+    const all = Math.max(s.updraftMax * s.rMax ** 2 * 0.3, s.inflowRatio * s.vMax * s.rMax * (s.inflowDepth / 2));
+    let worst = 0;
+    for (const x of [0.2, 0.5, 1, 1.5, 3])
+      for (const z of [2, 10, 50, 150, s.updraftDepth ?? 500, 900]) {
+        const { air, up } = flows(s, x * s.rMax, z);
+        const own = Math.max(Math.abs(air), Math.abs(up));
+        // 1% of what passes there; where next to nothing does (an eye's edge), of the core's flow
+        worst = Math.max(worst, Math.abs(air - up) / Math.max(own, 0.02 * all));
+      }
+    return worst;
+  };
+
+  test("WIND-34: air in equals air up within 1%, for every preset, at its peak and while it grows and shrinks", () => {
+    for (const p of PRESETS) {
+      const q = { ...defaultParams(), ...p.params };
+      for (const t of [0.3 * q.tUp, 0.7 * q.tUp, 1.5 * q.tUp, q.tUp + q.tMature, q.tUp + q.tMature + 0.8 * q.tRope]) expect(mismatch(at(p.id, t)), `${p.id} at ${t} s`).toBeLessThan(0.01);
+    }
+  });
+
+  test("WIND-34: and at the settings' extremes", () => {
+    const base = baseState({ vMax: 60, rMax: 150 });
+    const cases: Partial<TornadoState>[] = [
+      { updraftMax: 0 }, { updraftMax: 80 }, { inflowRatio: 0 }, { inflowRatio: 1 },
+      { rMax: 20, inflowDepth: 4 }, { rMax: 800, inflowDepth: 160 }, { rMax: 800, inflowDepth: 800, updraftDepth: 250 },
+      { inflowDepth: 0.05 * 150 }, { inflowDepth: 150 }, { updraftDepth: 250 }, { updraftDepth: 500, vMax: 128 }, { vMax: 5 }, { alpha: 1, outerReach: 1 }, { outerReach: 4, alpha: 0.5 },
+    ];
+    for (const c of cases) expect(mismatch({ ...base, ...c }), JSON.stringify(c)).toBeLessThan(0.01);
+  });
+
+  test("WIND-34: with a storm it still holds inside R_max, where the slow inflow is whole (and WIND-39: beyond, it gives way by g)", () => {
+    // a storm with a uniform wind: its own part has no net flow through any circle
+    const storm = { sample: () => ({ x: 0, z: 0 }) };
+    const s = at("ef4-wedge");
+    const calm = { ...s, velocity: { x: 0, z: 0 } };
+    const slow = (r: number, withStorm: boolean) => {
+      const w = windComponents(r, 0.4 * s.updraftDepth!, calm, "open", withStorm ? carriedWeight(r, s) : 1).radial;
+      return w;
+    };
+    for (const x of [0.3, 0.7, 1]) expect(slow(x * s.rMax, true)).toBe(slow(x * s.rMax, false));
+    for (const x of [1.5, 3, 10]) expect(slow(x * s.rMax, true) / slow(x * s.rMax, false)).toBeCloseTo(carriedWeight(x * s.rMax, s), 2);
+    void storm;
+  });
+
+  test("WIND-35: a layer's depth above the ground the shallow inflow is under 15% of its value there", () => {
+    for (const p of PRESETS) {
+      const s = { ...at(p.id), updraftMax: 0, updraftDepth: 1e9 };
+      for (const x of [0.8, 1, 2]) {
+        const [low, high] = [0, s.inflowDepth].map((z) => windComponents(x * s.rMax, z, s, "open").radial);
+        expect(high! / low!, p.id).toBeLessThan(0.15);
+        expect(low!).toBeLessThan(0);
+      }
+    }
+  });
+
+  test("WIND-36: under a two-celled tornado's eye the ground wind blows outward, and inward outside it", () => {
+    for (const id of ["ef4-typical", "ef4-wedge", "ef5-extreme"]) {
+      const s = at(id);
+      expect(twoCellBlend(s)).toBeGreaterThan(0.99);
+      const radial = (x: number) => windComponents(x * s.rMax, 1, s, "open").radial;
+      let out = 0;
+      for (let x = 0.02; x <= 0.3; x += 0.02) {
+        expect(radial(x), `${id} at ${x}`).toBeGreaterThan(0);
+        out = Math.max(out, radial(x));
+      }
+      for (let x = 0.6; x <= 5; x += 0.05) expect(radial(x), `${id} at ${x}`).toBeLessThan(0);
+      expect(out).toBeGreaterThan(0.05 * s.vMax);
+      expect(out).toBeLessThan(-radial(1));
+    }
+  });
+
+  test("WIND-37: from the height D up the updraft is W_max times its shape, without inflow, and continuous at D", () => {
+    for (const vMax of [20, 42, 90])
+      for (const D of [250, 400, 500]) {
+        const s = baseState({ vMax, updraftMax: 30, updraftDepth: D });
+        for (const x of [0, 0.3, 0.7, 1, 1.6]) {
+          const want = 30 * verticalShape(x, twoCellBlend(s));
+          for (const z of [D, D + 1, 1000, 2500]) {
+            const c = windComponents(x * s.rMax, z, s, "open");
+            expect(Math.abs(c.vertical - want)).toBeLessThan(1e-9);
+            expect(Math.abs(c.radial)).toBe(0);
+          }
+          expect(Math.abs(windComponents(x * s.rMax, D - 1e-6, s, "open").vertical - want)).toBeLessThan(1e-5);
+        }
+      }
+  });
+
+  test("WIND-38: Russell, KS 2012: the inflow at 5, 8 and 14 m is within 3 m/s of the radar's", () => {
+    // Kosiba & Wurman 2013: core radius 50–70 m, swirl about 40 m/s, about 7, 5 and 1 m/s of inflow
+    const s = baseState({ vMax: 40, rMax: 60, updraftMax: 34, updraftDepth: 450 });
+    for (const [z, v] of [[5, 7], [8, 5], [14, 1]] as const) expect(Math.abs(-windComponents(60, z, s, "open").radial - v), `${z} m`).toBeLessThan(3);
+  });
+
+  test("WIND-40: inflowBound is above the radial wind everywhere, one- and two-celled, and falls away from R_max", () => {
+    for (const vMax of [4, 12, 20, 36, 42, 90])
+      for (const [rMax, updraftMax, D] of [[40, 25, 500], [300, 30, 400], [800, 80, 250], [150, 0, 500]] as const) {
+        const s = baseState({ vMax, rMax, updraftMax, updraftDepth: D });
+        let last = Infinity;
+        for (let x = 0.01; x < 8; x += 0.03) {
+          const b = inflowBound(x * rMax, s);
+          for (const z of [0, 1, 2, 5, 10, 30, 100, 400]) check(Math.abs(windComponents(x * rMax, z, s, "open").radial) <= b * (1 + 1e-9), () => `V ${vMax}, R ${rMax}, x ${x}, z ${z}: over ${b}`);
+          if (x > 1) check(b <= last + 1e-9, () => `rises at ${x}`);
+          last = b;
+        }
+      }
+  });
+
+  test("WIND-40: what waits for the wind never waits too long: every preset passing by, growing and shrinking, from 1 to 40 m up", () => {
+    let waits = 0;
+    let long = 0;
+    for (const p of PRESETS) {
+      const q = { ...defaultParams(), ...p.params };
+      const v = q.translationSpeed;
+      for (const from of [0, 0.4 * q.tUp, q.tUp + q.tMature, q.tUp + q.tMature + 0.6 * q.tRope]) {
+        const state = (i: number) => ({ ...at(p.id, from + i / 30), center: { x: (v * i) / 30, z: 0 } });
+        const bound = new WindRateBound(1);
+        bound.begin(state(0), "open", 0);
+        const s0 = state(1);
+        bound.begin(s0, "open", 1 / 30);
+        const after = Array.from({ length: 16 }, (_, i) => state(1 + i));
+        for (const x of [0, 0.1, 0.25, 0.4, 0.6, 0.8, 0.95, 1.05, 1.3, 1.6, 2.5, 5])
+          for (const a of [0, 0.9, 1.6, 2.4, Math.PI, 4, 4.7, 5.6])
+            for (const y of [1, 4, 12, 40]) {
+              const pt = { x: s0.center.x + x * s0.rMax * Math.cos(a), y, z: x * s0.rMax * Math.sin(a) };
+              const speed = (s: TornadoState) => {
+                const w = windAt(pt, s, "open");
+                return Math.hypot(w.x, w.y, w.z);
+              };
+              const now = speed(s0);
+              for (const margin of [1.5, 6]) {
+                const wait = bound.wait(pt.x, pt.z, margin / SPARE_RATE, 15);
+                waits++;
+                if (wait > 1) long++;
+                for (let i = 1; i < wait; i++) check(speed(after[i]!) - now <= margin, () => `${p.id} from ${from} s, x ${x}, a ${a}, ${y} m: ${speed(after[i]!) - now} over ${margin} at step ${i} of ${wait}`);
+              }
+            }
+      }
+    }
+    expect(long).toBeGreaterThan(waits / 4);
   });
 });

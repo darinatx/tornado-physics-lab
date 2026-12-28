@@ -1,3 +1,4 @@
+import { WIND_PARAMS } from "../src/config/wind";
 import type { TornadoState } from "../src/core/wind/types";
 import type { SimSnapshot } from "../src/sim/types";
 
@@ -9,7 +10,7 @@ export function baseState(o: Partial<TornadoState> = {}): TornadoState {
     rMax: 150,
     alpha: 0.6,
     inflowRatio: 0.5,
-    inflowDepth: 50,
+    inflowDepth: WIND_PARAMS.inflowLayer.default * (o.rMax ?? 150), // λ·R_max (Spec 01 v4.0)
     updraftMax: 30,
     overshoot: 1.3,
     zPeak: 20,
