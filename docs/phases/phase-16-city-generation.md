@@ -19,6 +19,7 @@ as sound for the physics as today's mixed town.
 | Shape | **Not squares.** Each town grows an outline of its own, with fields beyond |
 | Where a storm crosses a big city | A small map of the town, on which the path can be dragged. It opens with a good path set |
 | How long the path can be | **As long as real ones:** either end can be pulled, up to about 50 km. The simulated map moves with the storm |
+| Where highways cross other roads | **Flat for now.** Junctions get their final layout in this phase; Phase 17 lifts one road at each |
 
 Agreed earlier: barns, outbuildings and grain silos come with the rural settlements (2026-12-23); highways are laid here and their crossings marked, and Phase 17 raises them.
 
@@ -67,7 +68,7 @@ Before any slice, at the user's wish: a page with maps from a throwaway version 
 - **Connected isn't enough either: the way out has to be the right one** (the user: a mobile home park with its only entrance through a neighborhood). In 59 small towns 29 of 85 parks touched no main road and 42 were joined to a neighborhood's streets. Now every one of 396 parks in 79 towns comes out on a main road; one is still
   joined to a neighborhood's street as well, and so are one of 819 apartment courts and three of 625 industrial pieces.
 - **On the map a drag must only drag** (the user). Slight pinches in a two-finger slide, a second quick drag and a lost release each zoomed it. Now two fingers slide the map, and only the buttons, the plus and minus keys or a clear pinch zoom.
-- **Freeways cross on the ground until Phase 17,** but are laid out as they will be with bridges: one bridge for each junction, nothing to move later. The map shows the bridge already.
+- **Freeways cross on the ground until Phase 17** (the user's decision), but are laid out as they will be with bridges: one bridge for each junction, nothing to move later. The map shows the bridge already.
 - **Names have to be dealt out, not drawn** (the user: a metro with two Thorn Cities). 14 of 399 large and 32 of 59 major metros had two towns of one name. Now each name is given once; none of 199 large and 59 major metros has a repeat, among towns, main roads or highways.
 
 ## Rules for the phase

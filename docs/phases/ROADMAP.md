@@ -114,6 +114,8 @@ Collected before their specs are written.
 
 ### Phase 17 — highways and overpasses
 
+- **What Phase 16 hands over** (the user's decision, 2026-12-28): every crossing flat but in its final layout, with its place, angle, widths and which road passes over. A junction of two freeways is a cloverleaf with a single
+  crossing, so this phase lifts one road and adds one bridge there; no ramp has to move.
 - **Why its own phase, after 16:** an overpass needs a highway to cross, and today every street is the same local street on flat
   ground. The wind under a bridge is also a model of its own: the sim's wind has no speed-up or shelter around any single
   structure (Spec 01).

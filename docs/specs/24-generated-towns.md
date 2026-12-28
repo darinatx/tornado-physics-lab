@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.11) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
+Status: Draft (v0.12) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
 the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -150,7 +150,7 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
   the eight leaves the outer lane of one freeway along it and joins the outer lane of the other along it. No ramp crosses another ramp or either freeway, and no main road or street runs through the junction, so **the only crossing in it is the two freeways themselves: one bridge is enough**. One that ends at another splits
   about 500 m before it into two branches, one for each direction; where it comes in at a slant, as where two join outside a metro, only the branch that goes on ahead. Such junctions are at least 2.2 km apart, and no exit to another road is within 1.3 km of one.
 - **Main roads** have few side streets too: from the 1950s on, one or two for each quarter mile, and the houses behind stand along a street of their own. Old grids and small towns open onto theirs at every block.
-- **Crossings for Phase 17.** Where a highway crosses another road the town records it: place, both roads, angle, widths and which of the two will pass over. In this phase they cross at ground level. The layout is already the final one: ramps lie on the ground now and stay where they are when Phase 17 lifts one of the two roads. The town's map draws the upper road over the lower one, with a bridge's edges, from the start.
+- **Crossings for Phase 17.** Where a highway crosses another road the town records it: place, both roads, angle, widths and which of the two will pass over. In this phase they cross at ground level, by the user's decision (2026-12-28). The layout is already the final one: ramps lie on the ground now and stay where they are when Phase 17 lifts one of the two roads. The town's map draws the upper road over the lower one, with a bridge's edges, from the start.
 - **Flat, no traffic.** As now: curbs have no height in the physics, and vehicles are parked.
 
 ### Beyond the outline
@@ -357,9 +357,11 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 8. **Longer life, not higher speed, for a longer path:** forward speed changes the winds on the storm's two sides (Spec 01), so it would be another tornado.
 9. **Freeways keep to the line between two mile roads:** there they cut the fewest streets, meet the main roads that run across them squarely and once a mile, which is how far apart interchanges should be, and leave most neighborhoods whole.
 10. **The survey's mile roads come before the freeways,** though highways come first in importance: on the Plains the roads were there first and the freeways were cut through them, which is why streets end at a freeway and main roads cross it.
+11. **Crossings stay flat, but in their final layout,** by the user's decision: a cloverleaf needs one bridge and no ramp has to move, so Phase 17 lifts one road at each junction and lays nothing out again.
 
 ## Changelog
 
+- v0.12 (2026-12-28): the user decided that highway crossings stay flat until Phase 17, in their final layout (Crossings for Phase 17, decision 11).
 - v0.11 (2026-12-28, the user on the mock-ups: ramps and streets that didn't connect, awkward apartment blocks, a mobile home park reached through a neighborhood, two towns of one name): a freeway junction as a full cloverleaf that needs one bridge, no main road through it, which road passes over is recorded (Roads); layouts of apartments, mobile home parks, industry and schools, and a last step that joins up loose
   streets (step 6); no road just stops (Access); each name once (Names); dragging never zooms the map; TOWN-04, 13, 14, 27 and 33 widened, TOWN-38 and 39 new.
 - v0.10 (2026-12-28, the user on the mock-ups: downtowns have to stand out and have high-rises; a highway stopped in the middle of a metro): downtown as land of its own kind, its skyline by city size, old main streets apart from it (step 5), its color, outline and sign on the map; highways end only at highways, with an exit (step 2); TOWN-32 widened, TOWN-37 new.
