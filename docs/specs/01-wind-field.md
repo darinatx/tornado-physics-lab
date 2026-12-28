@@ -116,6 +116,9 @@ the storm's own ground wind, which converges on the tornado by itself. Without a
 
 **Cost** *(v4.0)*. Worked out for every building, tree and piece of debris, so it may not take longer than v3.8's. One exponential for the shapes
 instead of up to three (none beyond 4.5 R_max), one for the layer (none above 12 d), and what depends on the tornado alone kept from point to point.
+Measured over a roughness field with a storm, old and new side by side: the wide EF4 125 → 124 ns near the core and low, 143 → 133 ns out to 6 R_max, the small
+EF1 98 → 103 and 121 → 127 ns, both 8 to 12% less up to 500 m. As first written it took 12 to 33% longer: numbers handed over through plain module variables
+are a new object at each write (now in typed arrays), and `Math.hypot` is several times slower than the root it stands for.
 
 ### Translation
 

@@ -53,7 +53,7 @@ export const PRESETS: Preset[] = [
     ef: 4,
     description: "A violent tornado of the usual size: a thick funnel with a damage path about half a mile wide. Levels well-built houses.",
     // Spec 07 v1.25, decision 6: an EF0 path of 690 m on open ground (EF-era EF4s survey ~650–800 m);
-    // readout 181 mph median, 185 peak (seeds 1–3); barely multi-vortex (m 0.08, N = 2).
+    // readout 178 mph median, 184 peak (seeds 1–4, Spec 01 v4.0); barely multi-vortex (N = 2).
     params: { vPeak: 56, rMax: 130, translationSpeed: 14, updraftMax: 32, cloudBase: 450, tUp: 50, tMature: 200, tRope: 80 },
   },
   {
@@ -61,7 +61,8 @@ export const PRESETS: Preset[] = [
     name: "EF4 · Violent wedge",
     ef: 4,
     description: "A wide wedge, often wrapped in debris. Levels well-built houses.",
-    // 52 → 59 m/s (Spec 07 v1.24): with vortices, 52 gave a median of 149 mph (EF3), peak 175.
+    // 52 → 59 m/s (Spec 07 v1.24): with vortices, 52 gave a median of 149 mph (EF3), peak 175; 59 → 60 with the balanced wind (v1.33):
+    // readout 166–176 mph median by seed, peak 192–199.
     params: { vPeak: 60, rMax: 300, translationSpeed: 15, updraftMax: 30, cloudBase: 400, tUp: 60, tMature: 220, tRope: 90 },
   },
   {
