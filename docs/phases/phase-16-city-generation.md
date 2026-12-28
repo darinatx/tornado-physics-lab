@@ -41,10 +41,12 @@ Agreed earlier: barns, outbuildings and grain silos come with the rural settleme
 
 Before any slice, at the user's wish: a page with maps from a throwaway version of the growth rules, all five types, with streets, houses and the path to drag. It isn't the sim's code and isn't in the repository. What it showed:
 
-- **The growth rule works.** Five kinds of town come out of one rule. Large metros are 39–51 km end to end (Wichita and Oklahoma City 42–55), the major metro 118–146 × 74–82 km (Dallas–Fort Worth 120 × 95). Outlines fill 40–65% of the box round
+- **The growth rule works.** Five kinds of town come out of one rule. Large metros are 39–52 km end to end (Wichita and Oklahoma City 42–55), the major metro 114–129 × 76 km (Dallas–Fort Worth 120 × 95). Outlines fill 33–62% of the box round
   them, real ones 32–40%, so medium cities in particular should be more uneven.
-- **A whole metro's plan takes about 0.1 s,** and the streets and houses of a whole medium city about 0.05 s, as plain places and sizes in one thread. The layout target of 10 ms a km² is well within reach; trees, poles and cars weren't in it.
+- **A whole metro's plan takes about 0.3 s,** and the streets and houses of a whole medium city about 0.05 s, as plain places and sizes in one thread. The layout target of 10 ms a km² is well within reach; trees, poles and cars weren't in it.
 - **What needed correcting in Spec 24:** small towns were planned twice too wide, half of a city's land isn't homes, and one ring road with dead ends for each half mile looked unnatural.
+- **Highways need rules of their own** (the user's three points): they were too straight, every street they crossed joined them, and loops stopped in odd places. The second version lays them as Spec 24 now says, before any street. In 59 medium cities, 59 large and 8 major metros
+  no street or house lay on a freeway's land, no highway stopped in between or crossed itself, and no freeway or bypass curve was tighter than 1,080 m. The longest straight in town was still 16 km, on a loop; TOWN-32 asks for 10.
 
 ## Rules for the phase
 
@@ -70,7 +72,7 @@ Two unknowns can sink the plan, so they come first.
 
 ### B — Roads and neighborhoods
 
-- The plan of a whole town (section lines, highways, centers, growth of the outline), and its tiles: local streets by age, lots, houses at any angle, driveways, poles, trees and cars along any street. Tiles that meet at their edges, in any order.
+- The plan of a whole town (section lines, highways with their loops, cleared land and interchanges, centers, growth of the outline), and its tiles: local streets by age, lots, houses at any angle, driveways, poles, trees and cars along any street. Tiles that meet at their edges, in any order.
 - The mixed town moves onto the new road description only if its three fingerprints stay the same; otherwise its own stays beside the new one.
 - *Shown first:* one square mile of each age side by side. *Then:* 20 outlines of each type as a contact sheet, all drawn to one scale.
 
@@ -174,7 +176,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 
 | File | What |
 |---|---|
-| `tests/unit/generated-towns.test.ts` | TOWN-01 to 08, 12 to 14: layout rules on 20 towns of each type. To stay short, most run on the plan alone, without building the houses |
+| `tests/unit/generated-towns.test.ts` | TOWN-01 to 08, 12 to 14, 31 and 32: layout rules on 20 towns of each type. To stay short, most run on the plan alone, without building the houses |
 | `tests/unit/roads.test.ts` | TOWN-09 and 10: lookup against the exact distance; paved area; bends, joints, corners at odd angles |
 | `tests/unit/town-tiles.test.ts` | TOWN-21 to 23 and 25 to 29: tiles in any order, edges that meet, built as it comes against built beforehand, nothing reached unbuilt, what is in view, the path moved and pulled on the map, a map that moves, tiles left behind |
 | `tests/unit/farm-buildings.test.ts` | FARM-01 to 07 |
@@ -203,7 +205,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 
 ## Exit criteria (proposed)
 
-1. TOWN-01 to 30 and FARM-01 to 10 pass.
+1. TOWN-01 to 32 and FARM-01 to 10 pass.
 2. The mixed and the houses-only town are unchanged: same fingerprints, and no scene more than 10% slower.
 3. The targets above are met in the largest town, or the user has accepted the figure.
 4. The user has seen the contact sheet of each type, has picked the opening town, and signs off.

@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.5) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
+Status: Draft (v0.6) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
 the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -75,7 +75,12 @@ In this order, each step from a random stream of its own, so that a change in a 
 
 1. **Section lines.** The Plains were surveyed in square miles, and roads follow the lines: a road every 1,609 m, arterials in the city and country
    roads outside it. Their position on the map is drawn, so the center isn't always at a crossing.
-2. **Highway.** By type, as in the table. It may run at an angle to the section lines. A small town's is also its main street.
+2. **Highways.** By type, as in the table, and each kind laid out as real ones are (the user, 2026-12-28: the first mock-up's were too straight, joined by every street, and its loops stopped in odd places):
+   - *Freeways* come after the grid and go their own way: straights of 1.5–5 km joined by long curves, mostly on the line halfway between two mile roads, now and then over to the next such line. At most one crosses the city at an angle.
+   - *Loops* go round a metro with sides that step in and out and wide, cut corners. Most are whole. One that isn't runs from an interchange with a freeway to another; none stops in between.
+   - *State and US highways* follow the mile roads and turn at their crossings, or step over to the next one on a curve in open country. A small town's is its main street and lines up with the town's grid, whatever its angle outside.
+   - *A medium city's bypass* leaves the main highway before the city, goes round one side in a few bends and comes back to it.
+   - No highway crosses itself, and every one goes on across the country or ends at another road.
 3. **Center and outline.** The town grows from its center in cells of about 400 m (a sixteenth of a section, 40 acres, the unit land is sold and built up in).
    The next cell is the one with the best score: near the center *along the roads*, beside the highway or an arterial, next to what is built, plus a
    random part. Growth stops when the town has its number of homes, drawn within the type's range. This gives what real towns have: a small town strung along its road, subdivisions
@@ -84,7 +89,7 @@ In this order, each step from a random stream of its own, so that a change in a 
 5. **Land use.** Downtown at the center; shops along arterials and at their crossings; warehouses and metal buildings along the highway; mobile home parks at the
    edge; apartments near arterials; schools, churches and a hospital by the number of residents; a mall only from the medium city up; parks. Downtown, the
    hospital, the schools, the mall and the apartment courts reuse the mixed town's layouts (Spec 05 v1.5 to v1.7), turned to their street.
-6. **Local streets** in each tile, by its cells' ages (below). From here on a tile at a time; everything before is the plan.
+6. **Local streets** in each tile, by its cells' ages (below), kept off freeways and bypasses (Roads, Access). From here on a tile at a time; everything before is the plan.
 7. **Lots and buildings.** Lots along each street, with the house facing it at any angle. The share of two-story homes follows age, and its mean over the town stays the sourced 22%.
    Construction classes keep Spec 03's shares everywhere: no source was found for how they vary with age.
 8. **Driveways, walks, parking, trees, poles and vehicles** by the rules of Specs 05, 15 and 23, along streets in any direction.
@@ -118,6 +123,10 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
 - **Lookup.** The map is cut into cells of about 32 m, each with the short list of road pieces near it. "What is paved here?" looks only at that list, so it takes the
   same time in any town. The ground's shader reads the same lists near the camera and follows the same rule: what is drawn is what the sim uses (REND-35). Farther off, where a local
   street is thinner than a pixel, the ground takes the tile's mean color, with the wide roads drawn.
+- **Access.** No street, driveway or lot touches a freeway or a bypass. Along it lies cleared land, 68 m from its middle to the nearest street on either side (a bypass: 50 m) *(estimate)*. Old streets that it cut end on a street alongside, as frontage roads
+  do in Oklahoma and Texas; suburbs built after it keep their backs to it, and their streets run along it rather than into it. Main roads cross it; about half of the collectors do too, the others end there. The same holds where a state highway leaves its mile road among houses.
+- **Interchanges** are the only way on and off a freeway: with every other freeway, and with main roads at least a mile apart in town and two in the country. Four ramps each. A bypass meets main roads at plain crossings.
+- **Main roads** have few side streets too: from the 1950s on, one or two for each quarter mile, and the houses behind stand along a street of their own. Old grids and small towns open onto theirs at every block.
 - **Crossings for Phase 17.** Where a highway crosses another road the town records it: place, both roads, angle and widths. In this phase they cross at ground level.
 - **Flat, no traffic.** As now: curbs have no height in the physics, and vehicles are parked.
 
@@ -215,9 +224,9 @@ comes to them, so numbers already given never change. The same tile goes to ever
 **Path lengths:** the mean rises from a little over 1 km for F0 to over 50 km for F5, about doubling with each step from F1 to F4 (Brooks 2004, "On the Relationship of Tornado Path Length and Width to Intensity", Weather and Forecasting 19; search
 excerpt, table 1 still to be read).
 **Farms:** 804 acres on average in Kansas and 467 in Oklahoma (USDA Census of Agriculture 2022, state profiles; search excerpt), so a farm for every 3.3 and 1.9 km².
-**Freeways:** [FHWA](https://www.fhwa.dot.gov/programadmin/interstate.cfm) (search excerpt).
+**Freeways:** [FHWA](https://www.fhwa.dot.gov/programadmin/interstate.cfm) (search excerpt). Interchanges at least 1 mile apart in cities and 2 in the country, a rule of thumb of AASHTO's design guide ([FHWA's study of interchange spacing](https://www.fhwa.dot.gov/publications/research/safety/07031/), search excerpt).
 
-**Still to find (slice A):** how a city's land divides into homes, shops, industry, parks and open ground; how much of a town was built in each era (Census table B25034); schools, churches and hospitals per resident; shop and office floor area per resident; setbacks and lot sizes by decade; the cul-de-sac's circle; collector and arterial
+**Still to find (slice A):** the smallest curve of a freeway at city speeds and the usual width of its land; how a city's land divides into homes, shops, industry, parks and open ground; how much of a town was built in each era (Census table B25034); schools, churches and hospitals per resident; shop and office floor area per resident; setbacks and lot sizes by decade; the cul-de-sac's circle; collector and arterial
 sections from a named city; two-story share by decade; how tall downtowns are by city size.
 
 ## Acceptance criteria
@@ -263,6 +272,9 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-29**: A tile left behind keeps its result: damage, causes, picture, inspector and report are the same before and after it is reduced. If the storm returns or a piece comes down there, it goes on from that state. The same run with nothing reduced ends the same.
 - **TOWN-30** *(validation, timed)*: An EF4 wedge along 50 km through a major metro runs to its end: nothing impossible on the way (SIM-18), a step in the last kilometer costs at most 10%* more than one in the first over like ground, and memory stays within the
   phase doc's target.
+- **TOWN-31**: No local street, driveway, building or lot lies on a freeway's or bypass's cleared land, and none joins one: in 20 towns of each type every connection to a freeway is a ramp, and interchanges are at least 1,300 m* apart (a mile, less what a slanted
+  crossing takes off).
+- **TOWN-32**: No highway stops in between: each end lies beyond the map, at another freeway or on a main road; a loop is whole or runs from interchange to interchange; none crosses itself; no freeway curve is tighter than 900 m*, and none runs straight for more than 10 km* in town.
 
 ## Cost
 
@@ -285,7 +297,7 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
 ## Simplifications / out of scope
 
 - Flat ground, no rivers, lakes or railways; no sidewalks, traffic lights, signs or road markings beyond a highway's lines *(to be judged in the app)*.
-- No overpasses until Phase 17: a freeway crosses other roads at ground level.
+- No overpasses until Phase 17: a freeway crosses other roads at ground level, and its ramps lie flat.
 - No two-to-four-flat buildings, rowhouses or residential towers: apartments stand for all homes in shared buildings.
 - The damage tally counts the homes the storm could reach, not those of the whole city; the city's own number comes from its plan.
 - One region: the central Plains' survey grid, densities and house types, whatever the town's name.
@@ -303,9 +315,11 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 6. **Tiles built round the storm, not along its path:** the direction can be changed on the way, and it is the smaller amount at any moment.
 7. **Quarter sections as tiles:** real subdivisions fill them and main roads run along their edges, so few streets have to match across an edge.
 8. **Longer life, not higher speed, for a longer path:** forward speed changes the winds on the storm's two sides (Spec 01), so it would be another tornado.
+9. **Freeways keep to the line between two mile roads:** there they cut the fewest streets, meet the main roads that run across them squarely and once a mile, which is how far apart interchanges should be, and leave most neighborhoods whole.
 
 ## Changelog
 
+- v0.6 (2026-12-28, the user on the mock-ups): how highways run, their loops, the cleared land beside them and where one gets on and off (step 2, Access, Interchanges); fewer streets onto main roads; TOWN-31 and TOWN-32 new.
 - v0.5 (2026-12-28): paths as long as real ones, by the user's decision: either end can be pulled, up to 50 km or an hour; the simulated map moves with the storm; tiles left behind keep only their result; TOWN-27 widened, TOWN-28 to 30 new.
 - v0.4 (2026-12-28): what the map mock-ups showed: small towns are 1.5–2.3 km across, not 3–4 (their published density is that of the city limits, fields included); homes fill about half of a city's land; suburbs of the 1970s to 1990s in 40-acre pieces.
   Corrected: the storm's reach was worked out with the 400 mph what-if's width instead of the EF5's, and the EF5's instead of the EF4's.
