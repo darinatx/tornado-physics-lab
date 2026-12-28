@@ -2,7 +2,7 @@
  * Phase 15 validation: what Spec 04 v3.20's guard doesn't name. A heavy piece lies still on or against a standing part and something heavier comes down on it
  * or into it. Watched by the pass-through checker (its own geometry, IMP-01) at every step: neither may go through. The engine alone, in still air, so no
  * part ever fails: everything stands. Runs on the code of two commits (copy it into the other checkout). Records only.
- *   npx tsx scripts/validate-heavy-rest.ts <case,...> [n=400] [seed=1]
+ *   npx tsx scripts/validate-heavy-rest.ts <case,...> [n=400] [seed=1] [a hit's number: its path, step by step]
  * Cases: wall (leaning on a house's outside), inside (leaning on the inside of its walls, the roof gone), roof (on its slope), floor (a two-story home's upper floor),
  *   typed-wall, typed-roof (flat roofs, mobile homes), typed-floor (a framed building's upper floors, the roof gone); tree: as `wall`, `floor` with a tree top falling on it.
  */
@@ -27,7 +27,8 @@ import { initRapier } from "../src/sim/structureWorld";
 
 type V = { x: number; y: number; z: number };
 type Q = [number, number, number, number];
-const [cases = "wall", count = "400", from = "1"] = process.argv.slice(2);
+const [cases = "wall", count = "400", from = "1", only] = process.argv.slice(2);
+const trace = Number(only ?? -1);
 const DT = 1 / 60;
 const NOBODY = { id: -1, x: 0, z: 0 } as Building;
 const FAIL = { part: "roofBay", index: 0, time: 0, load: 1, capacity: 1, mph: 100, sign: 1, wind: { x: 45, y: 0, z: 0 } } as unknown as FailureRecord;
@@ -164,11 +165,14 @@ for (const what of cases.split(",")) {
     mon.observe(time, [{ key: `${hit.id}`, source: "debris", label: hit.def.label, pos: hit.pos }]);
     const was = { ...p.pos };
     let moved = 0;
+    const path: string[] = []; // its middle, height by step: `trace=<k>`
     for (let i = 0; i < 75; i++) {
       step();
+      if (k === trace) path.push(`${i}: ${p.pos.x.toFixed(3)},${p.pos.y.toFixed(3)},${p.pos.z.toFixed(3)} at ${Math.hypot(p.vel.x, p.vel.y, p.vel.z).toFixed(2)} m/s`);
       moved = Math.max(moved, Math.hypot(p.pos.x - was.x, p.pos.y - was.y, p.pos.z - was.z));
     }
     if (moved > 0.02) struck++;
+    if (k === trace) console.log(`#${k}, yaw ${yaw}: from ${was.x.toFixed(3)},${was.y.toFixed(3)},${was.z.toFixed(3)}\n${path.join("\n")}`);
     const mine = mon.violations.filter((x) => x.key === `${p.id}` && x.kind !== "below ground");
     const its = mon.violations.filter((x) => x.key === `${hit.id}` && x.kind !== "below ground");
     if (mine.length) bad++;
