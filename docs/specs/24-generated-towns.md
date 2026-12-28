@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.1) — Phase 16. Written while Phase 15 was in validation, so nothing here is built or approved. What the user decided is marked;
+Status: Draft (v0.2) — Phase 16. Written while Phase 15 was in validation, so nothing here is built or approved. What the user decided is marked;
 the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -11,11 +11,12 @@ report follow from what is generated, as they do now.
 
 **Decided by the user (2026-12-28):**
 
-1. A map of up to 5.2 km × 5.2 km. Small towns fit on it whole. Medium cities and metros are a piece at true scale and real density, not a miniature.
+1. **Every town has its real size, whole,** medium cities and metros too. *(This replaces the same day's first answer, a true-scale piece of a city on a map of 5.2 km.)* What a city costs should follow the storm
+   and what is in view, not the city's size: parts that aren't in view aren't drawn.
 2. Old centers have grids; newer suburbs have winding streets and cul-de-sacs, with houses facing every way.
 3. The app opens on a generated medium city. The mixed town (Spec 05) stays in the list, and stays the reference for speed and damage checks.
 4. The controls are the type and a **New town** button. Each town has a name and a number that brings the same town back.
-5. **Towns aren't squares.** The square is only the limit of the simulated map; each town has an outline of its own inside it.
+5. **Towns aren't squares.** Each town has an outline of its own, with fields beyond it.
 
 ## Model
 
@@ -23,19 +24,41 @@ report follow from what is generated, as they do now.
 
 | | Rural | Small town | Medium city | Large metro | Major metro |
 |---|---|---|---|---|---|
-| Stands for | farmland and a crossroads hamlet | 2,000–5,000 people | about 50,000 | about a million | several million |
-| Modelled on | Adair Co. IA, Kingfisher and Grady Co. OK | Sulphur OK, Grundy Center IA, Greensburg KS | Enid OK, Joplin MO | Oklahoma City, Moore OK, Wichita KS | Dallas TX |
-| On the map | all of it | the whole town and the farms round it | downtown out to the edge, with fields beyond | downtown's side, suburbs, the edge | downtown and its neighborhoods, one edge |
-| Homes per km² | 2–8, whole map | 140–180 | about 300 | about 440 | about 670 |
-| Homes on the map, about | 60–200 | 900–1,800 | 5,000–6,500 | 9,000–11,000 | 15,000–17,000 |
-| Tallest | grain bins | 2–3 stories | one or two towers | a downtown of towers | a larger one |
-| Highway | two-lane | two-lane, its main street | divided highway at the edge | freeway | two freeways that cross |
+| Stands for | farmland and a crossroads hamlet | 2,000–5,000 people | 50,000–90,000 | half a million to a million | several million |
+| Modelled on | Adair Co. IA, Kingfisher and Grady Co. OK | Sulphur OK, Grundy Center IA, Greensburg KS | Enid OK, Joplin MO, Lawton OK | Wichita KS, Oklahoma City OK | Dallas–Fort Worth TX |
+| Built-up area | – | 6–12 km² | 76–157 km² | 590–1,090 km² | about 4,500 km² |
+| Across, if it were round | – | 3–4 km | 10–14 km | 27–37 km | 76 km |
+| Homes per km² | 2–8 | 140–180 | 260–330 | 370–400 | about 510 |
+| Homes in all, about | – | 900–1,800 | 23,000–40,000 | 220,000–435,000 | 2.3 million |
+| Centers | none | one | one | one, and the towns it has grown over | two, and many such towns |
+| Tallest | grain bins | 2–3 stories | one or two towers | a downtown of towers | two of them |
+| Highway | two-lane | two-lane, its main street | divided highway past the edge | freeways through it and round it | a network of them |
 
-Densities and housing are under "Published data". Homes on the map are the density times the part of the map the town covers. No type may hold more than the
-test town of Spec 08 SIM-19 does (four mixed towns: 14,000 houses, 1,200 typed buildings, 31,000 vehicles, 46,000 trees in town) until slice A has shown what
-the app can carry.
+The figures for cities are those of their whole *urban area* (Census Bureau), suburbs included and farmland left out; they are under "Published data". Fields go on beyond every outline as far as one can see.
 
-**The major metro is a Sun Belt one.** Chicago's homes are 27% in buildings of two to four flats, and the sim has no such building (nor rowhouses). Dallas needs only types that exist.
+**The major metro is a Sun Belt one.** The city of Chicago's homes are 27% in buildings of two to four flats, and the sim has no such building (nor rowhouses). Dallas needs only types that exist.
+
+### A whole city, built where it is needed
+
+A metro of 2.3 million homes can't be built house by house, and needn't be. It exists at three levels, and each follows from the one before, so all of them show the same city:
+
+| Level | What it holds | For which part | When |
+|---|---|---|---|
+| **Plan** | outline, centers, highways, section roads, each 400 m cell's age, density and use, names | the whole city: about 28,000 cells for the largest | once, at the start |
+| **Layout** | every street, lot, footprint, tree, pole and parked car: place, size, color | what is in view up to the haze, and round the storm as far as the wind's fetch | as the camera and the storm move, nearest first |
+| **Built** | what the physics needs: roofs, walls, windows, trunks, cars that can move | what the storm can reach | before it gets there |
+
+- **Tiles.** Layout is made a quarter section at a time (805 m square, 0.65 km², bounded by section and half-section roads). A tile depends only on the plan and its own number, never on which others exist or in what order
+  they were made. Where a street crosses into the next tile is drawn from a random stream that belongs to their common edge, so both sides agree.
+- **What is in view.** Nothing is drawn behind the camera or beyond the haze, which hides everything 12 km away (Spec 06). A picture takes in 22% of the circle round the camera, about 100 km² of the 450. Today every layer is
+  drawn whole, always. Far tiles are drawn as simple shapes (REND-45) in one piece, near ones house by house.
+- **What the storm can reach** is the damage range of 6 radii of maximum wind (at most 2.4 km, for the EF5), the storm's own strongest gusts, and wherever a flying piece comes down. A standing EF4 or EF5 reaches 14–18 km², without those gusts (slice C measures them); moving, it adds about
+  0.07 km² a second. So a tile is built well before anything gets to it, on a thread that has time, and joins the sim at a step set by the storm's place, never by the clock on the wall.
+- **Nothing is false.** A house in view is the house the storm would hit. Until something reaches it, a building has no effect on the storm but its roughness, which comes from the layout. So the moment it is built can't change the run, and a
+  test checks that it doesn't (TOWN-22).
+- **Steering stays free.** The storm's direction can be changed while it runs; since tiles are built round the storm and not along a path planned beforehand, it may go wherever its lifetime takes it.
+- **The path's middle stays at the world's origin,** as now, and the city lies round it. The physics keeps its small coordinates: 40 km from the origin a single-precision number moves in steps of 4 mm.
+- **The storm's map** stays 12 km wide round the origin (Spec 04, Off the map; Spec 19).
 
 ### How a town is made
 
@@ -46,13 +69,13 @@ In this order, each step from a random stream of its own, so that a change in a 
 2. **Highway.** By type, as in the table. It may run at an angle to the section lines. A small town's is also its main street.
 3. **Center and outline.** The town grows from its center in cells of about 400 m (a sixteenth of a section, 40 acres, the unit land is sold and built up in).
    The next cell is the one with the best score: near the center *along the roads*, beside the highway or an arterial, next to what is built, plus a
-   random part. Growth stops when the type's number of homes is reached. This gives what real towns have: a small town strung along its road, subdivisions
+   random part. Growth stops when the town has its number of homes, drawn within the type's range. This gives what real towns have: a small town strung along its road, subdivisions
    that push out and leave farmland between them, and an old middle with newer rings round it. The order of growth is each cell's **age**.
-4. **A metro is off center.** Its center is placed so that growth passes the map's limit on one or two sides and leaves the uneven edge on the side the tornado comes from.
+4. **A metro has several centers.** Its main downtown, and older towns that it grew over: each has a small old grid of its own, shops and a name, with younger suburbs between them.
 5. **Land use.** Downtown at the center; shops along arterials and at their crossings; warehouses and metal buildings along the highway; mobile home parks at the
    edge; apartments near arterials; schools, churches and a hospital by the number of residents; a mall only from the medium city up; parks. Downtown, the
    hospital, the schools, the mall and the apartment courts reuse the mixed town's layouts (Spec 05 v1.5 to v1.7), turned to their street.
-6. **Local streets** in each cell, by its age (below).
+6. **Local streets** in each tile, by its cells' ages (below). From here on a tile at a time; everything before is the plan.
 7. **Lots and buildings.** Lots along each street, with the house facing it at any angle. The share of two-story homes follows age, and its mean over the town stays the sourced 22%.
    Construction classes keep Spec 03's shares everywhere: no source was found for how they vary with age.
 8. **Driveways, walks, parking, trees, poles and vehicles** by the rules of Specs 05, 15 and 23, along streets in any direction.
@@ -84,15 +107,15 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
 
 - **Shape.** Every centerline is a chain of straight lines and circular arcs, as roads are laid out. Curbs run at a fixed distance from it, and corners are rounded as now.
 - **Lookup.** The map is cut into cells of about 32 m, each with the short list of road pieces near it. "What is paved here?" looks only at that list, so it takes the
-  same time in any town. The ground's shader reads the same lists and follows the same rule: what is drawn is what the sim uses (REND-35).
+  same time in any town. The ground's shader reads the same lists near the camera and follows the same rule: what is drawn is what the sim uses (REND-35). Farther off, where a local
+  street is thinner than a pixel, the ground takes the tile's mean color, with the wide roads drawn.
 - **Crossings for Phase 17.** Where a highway crosses another road the town records it: place, both roads, angle and widths. In this phase they cross at ground level.
 - **Flat, no traffic.** As now: curbs have no height in the physics, and vehicles are parked.
 
 ### Beyond the outline
 
 - **Farmland** with country roads, farmsteads (Spec 25), shelterbelts and groves (Spec 15), its fields lined up with the section lines.
-- **Where a metro runs off the map** its ground, streets and roughness go on for the 1.5 km margin the wind needs (Spec 17), so the wind at the limit is a city's, not a
-  field's. No buildings stand there: ones that a tornado could reach without hurting them would be false. How that looks is shown to the user before it is built.
+- **No cut sides.** Every city ends in its own outline, so none is cut off by a map's edge.
 
 ### Names
 
@@ -104,9 +127,10 @@ First, Fourth; Main is seventh). Highway numbers are ones no real road of that k
 ### The town's number, and the storm's path
 
 - **The town has its own number,** apart from the storm's seed. The same storm can cross many towns, and many storms the same town. A type and a number give the same town on every machine.
-- **The tornado starts outside the outline.** Today the middle of its path lies on the town's center (INST-24). A weak preset lives for only about 3.8 km, so in a town 5 km wide it would start
-  among the houses. New rule: the path's line still passes through the town's middle, but if half its length is less than the distance from there to the
-  outline, the start moves back to just outside it. A weak tornado then dies in the suburbs, as most do.
+- **Small town and medium city: the tornado starts in the fields,** just outside the outline, and heads across the town. Today the middle of its path lies on the town's center (INST-24). New rule: the path's line still
+  passes through the town's middle, but if half its length is less than the distance from there to the outline, the start moves back to just outside it. A weak tornado then dies in the suburbs, as most do.
+- **Metros: it touches down inside.** An EF4's path is 5.5 km long and the city is 27–76 km across, so a storm crosses only a small part of it, as real ones do. Unless told otherwise it goes from the suburbs toward a denser part.
+- **Choosing where** *(the user's decision, open)*: proposed is a small map of the town, opened from the Town control, on which the path can be moved. A saved storm keeps the place with the town's type and number.
 
 ## Interface
 
@@ -120,11 +144,14 @@ function surfaceAt(n: RoadNet, x: number, z: number): Surface | null;
 // src/sim/towns/ : one file per step above
 type SettlementId = "rural" | "smallTown" | "mediumCity" | "largeMetro" | "majorMetro";
 function generateTown(type: SettlementId, number: number): TownPlan;
-interface TownPlan { name; population; outline; roads; parcels; blocks; crossings; … }
+interface TownPlan { name; population; outline; centers; cells; mainRoads; crossings; … }   // the whole city
+function layoutTile(plan: TownPlan, i: number, j: number): TileLayout;                       // streets, lots, footprints, trees, poles, cars
+function buildTile(layout: TileLayout): TileBodies;                                          // what world.ts holds today
 type TownId = "houses" | "mixed" | { type: SettlementId; number: number };
 ```
 
-`TownPlan` keeps the parts that `world.ts` reads today, so that trees, poles, vehicles, roughness, tracks and the engines take either kind of town.
+A built tile has the parts that `world.ts` reads today, so that trees, poles, vehicles, roughness, tracks and the engines take either kind of town. New ones go at the end of the world's lists, in the order the storm
+comes to them, so numbers already given never change. The same tile goes to every thread that keeps a copy of the town (the sim, the heavy engine, the page).
 
 ## Published data
 
@@ -148,7 +175,19 @@ type TownId = "houses" | "mixed" | { type: SettlementId; number: number };
 | Dallas TX | 1,307,930 | 671 | 41% | 4% | 7% | 47% | 1% |
 | Chicago IL | 2,711,226 | 2,165 | 26% | 4% | 27% | 43% | 0% |
 
-- City limits can take in a lot of farmland (Enid, Oklahoma City). Enid's *urban area* has 654 people per km² (Census Reporter), so about 300 homes: the medium city's figure.
+**Whole urban areas** (the same tables and release, summary level 400; extents worked out from the TIGER 2024 outlines): the targets for cities, since city limits can take in a lot of farmland (Enid, Oklahoma City).
+
+| | People | Homes | Land, km² | End to end, km | Homes per km² | Detached | Attached | 2–4 units | 5 or more | Mobile |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Enid OK | 49,966 | 22,793 | 76 | 16 × 15 | 298 | 79% | 2% | 7% | 9% | 2% |
+| Joplin MO | 88,662 | 40,574 | 157 | 18 × 22 | 259 | 74% | 2% | 8% | 12% | 3% |
+| Lawton OK | 89,240 | 39,976 | 121 | 20 × 15 | 330 | 69% | 5% | 8% | 16% | 2% |
+| Wichita KS | 504,847 | 218,774 | 588 | 42 × 43 | 372 | 68% | 5% | 8% | 16% | 3% |
+| Oklahoma City OK | 999,441 | 435,522 | 1,092 | 53 × 55 | 399 | 71% | 4% | 6% | 18% | 2% |
+| Dallas–Fort Worth TX | 5,837,940 | 2,319,123 | 4,524 | 120 × 95 | 513 | 59% | 4% | 5% | 31% | 2% |
+| Chicago IL–IN | 8,588,658 | 3,586,137 | 6,055 | 136 × 127 | 592 | 50% | 7% | 14% | 28% | 1% |
+
+- They reach 1.5 to 1.6 times as far as round cities of the same area would, and fill 32–40% of the box round them: how uneven real outlines are (TOWN-05).
 - **By kind of place** (EIA RECS 2020, table HC2.1, millions of homes): urbanized areas 89.24, of them 57% detached and 24% in buildings of 5 or more; towns ("urban clusters") 11.20, 70% and 10%, 7% mobile; rural
   23.09, 79% and 2%, 15% mobile.
 
@@ -169,15 +208,16 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-02**: No two footprints overlap, and no building, trunk, pole or parked vehicle stands on a road, curb or driveway that isn't its own, in 20 towns of each type.
 - **TOWN-03**: Every building's front faces a street it can be reached from, and every house with a garage door has a driveway from the whole door to the curb, at any angle.
 - **TOWN-04**: Every road is connected to the highway: nobody lives on an island.
-- **TOWN-05**: No town is a square: over 20 towns of a type, the built-up area fills at most 80%* of the smallest rectangle round it, the outline differs from town to town, and where it meets the fields no straight run is
-  longer than 800 m*. (Sides cut by the map's limit don't count.)
-- **TOWN-06**: Homes by kind are within ±5 points* of the type's reference places, and homes per km² of built-up area within ±20%*.
+- **TOWN-05**: No town is a square: over 20 towns of a type, the built-up area fills at most 60%* of the smallest rectangle round it (the real urban areas under "Published data" fill 32–40% of the box round them), the outline differs from town
+  to town, and where it meets the fields no straight run is longer than 800 m*.
+- **TOWN-06**: A town has its real size: homes in all and built-up area lie within its type's range, homes per km² within ±20%* and homes by kind within ±5 points* of its reference places. Checked on the plan for whole cities and on 200 laid-out
+  tiles of each type.
 - **TOWN-07**: Four-way crossings and dead ends in the cells of each age are within ±6 points* of Boeing's shares; segment lengths within ±20%*.
 - **TOWN-08**: Houses face every way: in suburbs from after 1960 no 45° sector holds more than a quarter* of the fronts.
 - **TOWN-09**: `surfaceAt` agrees with the analytic distance to every road piece on random points (±1 mm), and the drawn surface with `surfaceAt` (pixel test, as REND-35).
 - **TOWN-10**: The paved share of the roughness field's cells equals the area measured point by point (±3%, as TERR-29), for streets at any angle.
-- **TOWN-11**: Roughness follows: fields read open, suburbs suburban, downtown urban; at a side cut by the map the wind blowing in from it is a city's.
-- **TOWN-12**: Every preset at every Direction starts outside the outline and reaches the town, in towns of every type (replaces INST-24 for them).
+- **TOWN-11**: Roughness follows: fields read open, suburbs suburban, downtown urban, also where the wind comes from parts that are laid out but not built.
+- **TOWN-12**: In small towns and medium cities every preset at every Direction starts outside the outline and reaches the town; in metros it runs over built-up land for its whole path (replaces INST-24 for them).
 - **TOWN-13**: Every highway crossing is recorded with its place, roads, angle and widths, and none is missing.
 - **TOWN-14**: Every road has a name, no two different roads of a town share one, and the report names the streets nearest its rating point, start and end.
 - **TOWN-15**: The mixed and the houses-only town are as before: all three benchmark scenes keep their fingerprints.
@@ -187,21 +227,36 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-19** *(validation, timed)*: Load time, memory and frames on time stay within the phase doc's targets in the largest town.
 - **TOWN-20** *(validation)*: In ten towns of a type, the same EF4 gives houses facing across and along its wind the damage the calibration gives them: turning the streets changes who is hit harder, not the mean DOD
   at a given wind (±0.3 DOD*).
+- **TOWN-21**: A tile is the same whichever tiles were made before it, on any thread, and every street, curb and line of poles that crosses from one tile to the next meets its other half (±1 mm).
+- **TOWN-22**: A storm over a city built as it comes and the same storm with everything in its reach built beforehand give the same run, to the last bit.
+- **TOWN-23**: Nothing is reached before it is built: over every preset, at 1× and 4×, with the direction changed on the way, no damaging wind, gust, falling tree or piece of debris gets to a tile that isn't. A piece that comes down kilometres
+  away finds the houses there.
+- **TOWN-24** *(validation, timed)*: The same storm over the same neighborhood costs at most 5%* more a step in a major metro than in a town that ends where the storm's reach does.
+- **TOWN-25**: Only tiles that are in view and nearer than the haze's end are drawn, and all of those are: after a quick turn or a jump to another view none is missing for longer than one frame*, and none appears out of nothing where the haze
+  covers less than half*.
+- **TOWN-26**: What is drawn is what is there: every building in view has the place, size, angle, height and color of the one the sim builds.
 
 ## Cost
 
-- **Per step:** nothing new. The generator runs once. A lookup of what is paved reads one cell's list, 1 to 6 pieces, against today's one crossing; it is used by the ground track, vehicles and loose debris at rest.
-  What a town costs follows what stands under the core (SIM-19), so density sets the price, and TOWN-18 watches it.
-- **At startup:** the town is built on several threads. Today's takes 1.5 s in a cold test process (measured 2026-12-28: 3,510 houses, 298 typed buildings, 18,854 trees, 664 poles, 7,771 vehicles, 78 MB). Four times
-  that is too long to wait for if it stays in proportion: slice A measures it in the app and finds what can be built when first needed.
-- **Drawing:** the house parts alone are 282,000 today; four times the houses need the simple far shapes (Spec 06) sooner. The road lists are two small textures.
-- **Roughness field:** 411 × 411 nodes instead of 281 × 281, 11 MB instead of 5. Only what changed is rebuilt (TERR-32).
+Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures the rest in the app.
+
+- **Per step:** nothing new for the storm's part of the city, and nothing at all for the rest. Today some work still goes through every building of the town (the list of waiting buildings, the typed ones, the parked vehicles); with tiles it goes
+  through the built ones only. What a step costs follows what stands under the core (SIM-19), so density sets the price, and TOWN-18 watches it.
+- **Building ahead of the storm:** today's town takes 1.5 s for 6.8 km² in a cold test process (3,510 houses, 298 typed buildings, 18,854 trees, 664 poles, 7,771 vehicles, 78 MB), 0.23 s a km². An EF4 needs 0.07 km² a second: 1.6% of one
+  thread, 6.5% at 4×. The first 14 km² at the start would take 3.2 s on one thread, so they are shared out, or built nearest first while the tornado forms.
+- **Layout to the haze's end:** 450 km² round the camera, 100 of them in view. At today's 0.23 s a km² that would take minutes, so a layout may hold only places and sizes: at most 10 ms a km² *(target)*, in view first.
+- **Drawing:** in a major metro about 2,700 homes are in view within 2.8 km, where houses are drawn in full; the mixed town draws all of its 3,510 always. Beyond, up to 47,000 more homes as simple shapes, more than half of them past 8 km
+  in haze that covers more than half of them. The first is no more than today; the second is the new cost, and slice A measures it.
+- **Memory:** simple shapes for 450 km² of metro (230,000 homes, 765,000 trees at the mixed town's density) take about 100 MB *(estimate)*; tiles left behind are given back.
+- **Draw calls:** a call for every tile and layer would be too many (Phase 14, slice B1). Far tiles are drawn in larger groups, four or sixteen to a piece.
+- **Roughness field:** a window on the storm's map, filled as tiles are laid out: at today's spacing the whole 12 km map would take 23 MB instead of 5. Only what changed is rebuilt (TERR-32).
 
 ## Simplifications / out of scope
 
 - Flat ground, no rivers, lakes or railways; no sidewalks, traffic lights, signs or road markings beyond a highway's lines *(to be judged in the app)*.
 - No overpasses until Phase 17: a freeway crosses other roads at ground level.
 - No two-to-four-flat buildings, rowhouses or residential towers: apartments stand for all homes in shared buildings.
+- The damage tally counts the homes the storm could reach, not those of the whole city; the city's own number comes from its plan.
 - One region: the central Plains' survey grid, densities and house types, whatever the town's name.
 - Construction classes don't vary with a neighborhood's age.
 
@@ -210,11 +265,15 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top.
 
 1. **Grown, not drawn.** One rule of growth gives the outline, the age of each part and the density, so they agree with each other. A drawn outline filled with streets would need each of them set by hand.
-2. **Same map limit for every type.** What a step costs follows the storm, not the map (SIM-19), and a small town with real farmland round it shows more than one cut out of it.
-3. **Roads as lines and arcs with short lists by map cell,** not a picture of the distance to the curb: a picture sharp enough for a 15 cm curb over 5.2 km would take tens of MB and still be blurred up close.
+2. **The whole city, built where it is needed,** not a bigger map with everything on it: at today's 22 kB a house and its trees and cars, 2.3 million homes would take some 50 GB. And not a miniature or a piece, by the user's decision.
+3. **Roads as lines and arcs with short lists by map cell,** not a picture of the distance to the curb: a picture sharp enough for a 15 cm curb over the few km in view would take tens of MB and still be blurred up close.
 4. **The town's number is not the storm's seed,** so that a town can be kept while the storm changes, which is how one compares storms.
 5. **Reference places are Plains cities with surveyed tornadoes** where the figures exist (Greensburg, Joplin, Moore, Mayfield), so the sim's towns are ones such storms really hit.
+6. **Tiles built round the storm, not along its path:** the direction can be changed on the way, and it is the smaller amount at any moment.
+7. **Quarter sections as tiles:** real subdivisions fill them and main roads run along their edges, so few streets have to match across an edge.
 
 ## Changelog
 
+- v0.2 (2026-12-28): the user wants cities at their real size, whole. A city now has a plan for all of it, a layout for what is in view and buildings where the storm is; the map limit and the cut sides of metros are gone; sizes and housing
+  come from whole urban areas; metros have several centers; the storm's place in a big city is open; TOWN-05, 06, 11 and 12 changed, TOWN-21 to 26 new.
 - v0.1 (2026-12-28): first draft, with the user's five decisions of that day.

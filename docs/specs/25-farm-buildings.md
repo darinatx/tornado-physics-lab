@@ -105,7 +105,7 @@ A house (Spec 03), one or two barns, none to five bins in a row, a grove on the 
 - Grain spilled from a torn bin isn't debris.
 - A bin buckles in steps (whole, buckled, flattened), not as a deforming shell.
 
-## Still to find (slice D)
+## Still to find (slice E)
 
 - Pressure coefficients round a cylinder this squat, and on its cone roof: Kebeli et al. 2001 (cited by Troulis et al.) and the Eurocode for silos.
 - Bin wall thickness, weights and buckling strength; post-frame design loads and how deep the posts stand; stave silo hoops.
