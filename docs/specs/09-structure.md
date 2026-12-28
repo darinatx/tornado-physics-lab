@@ -1,13 +1,14 @@
 # Spec 09 — Structural Physics (Detail Zone)
 
-Status: Approved (v0.31) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
+Status: Approved (v0.32) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
 
 ## Purpose
 
 Simulate houses at framing-member level, with real connections and rigid-body physics, so
 damage and motion emerge from forces: connections break when loaded past their strength, and
 whatever is no longer connected to the ground moves, topples, tumbles and collides on its own.
-Used for the detail zone (ADR 0003); the Phase 4 component model covers everything else.
+Used in the structure lab and the wind tunnel (ADR 0003); the Phase 4 component model covers everything else,
+the app's whole storm included *(v0.32)*.
 
 ## Model
 
@@ -288,6 +289,11 @@ Decisions:
 
 ### Detail zone in town (slice B)
 
+*(v0.32)* **The app's storm has no detail zone** (the user, 2026-12-28): it starts no detail engine and offers no detail spot,
+so every building in town runs on the component model. Why: no other kind of building has a member model, only 12 one-story houses out of a whole
+town ever got it, and most of the engine's open faults show only among the town's buildings. The rules below hold for the sims that still
+take a detail engine: the lab and the wind tunnel (whose houses are given, `detailSet`), and the benchmark's and the tests' town passes.
+
 **One physics world per street row.** The detailed houses of a street row share one Rapier
 world (ground, each house's slab and fixed body, and every loose piece), so debris from one
 house hits the next house and those impacts load its connections like any other contact.
@@ -505,8 +511,8 @@ the moving ones were far from their own house (median 116 m), still stepped at 6
 by Rapier shape casts against stand-ins of the town's houses: what the town's debris field
 (Spec 04, Spec 10) already does for every other house's debris, at a fifth of the cost.
 
-**Far pieces go to the town's debris field.** In the town (the structure lab and the wind tunnel
-have no town field and keep every piece), a light piece whose center is farther than
+**Far pieces go to the town's debris field.** *(v0.32: the lab and the wind tunnel do it too, through the same engine; before, this
+spec said they keep every piece. Known fault, BL-140 and BL-054.)* A light piece whose center is farther than
 15 m (horizontally) outside every detailed house of its physics group (its distance from the
 house's center, less half the house's diagonal) leaves the detail zone. Out there the detail
 engine knows nothing the town's model doesn't: the only thing it models better is its own
@@ -673,12 +679,14 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
   zone: the first of every 8 of a house's handed-off pieces of one member kind joins the town's
   debris field standing for 8, with its shape, mass, goods, position, velocity, orientation,
   spin sense, gust and lift roll; the other 7 end; their members are lost to the house. A piece
-  within 15 m is never handed off, and outside the town (the lab) none is.
+  within 15 m is never handed off, and a structure world outside a detail engine hands off none.
 - **STR-39**: A handed-off piece joins the town's field where it would be had it been there from
   the step it was handed off: stepped through the missed detail steps with the tornado of each
   (same result as a piece launched at that step and stepped with the field), and the run is the
   same with 1 or 3 detail workers.
 - **STR-40**: The detail zone takes the 12 one-story houses nearest the spot.
+- **STR-45** *(v0.32)*: A sim without a detail engine, as the app's storm, takes no house into member-level detail, whatever spot
+  it is given, and its run is the same as without a spot.
 - **STR-08**: The structure world is deterministic: same houses and wind history → same
   failures.
 
@@ -729,6 +737,7 @@ unchanged.
 
 ## Changelog
 
+- v0.32 (2026-12-28, the user's decision): the app's storm has no detail zone; the lab and the wind tunnel keep the member model (STR-45). STR-38's and the far-piece rule's text corrected: the lab and the wind tunnel do hand far pieces off (BL-140, BL-054, parked). **Cost:** none; the app starts up to six workers fewer. Approved.
 - v0.31 (2026-12-28, BL-136): a light piece against a wall's side stays up only while the wind's push carries it, and slides down when it doesn't (STR-44); before, sheets hung on walls for good once the wind had gone. **Cost:** the zone's engines 7.6% slower in the core's passage (`bench:detail`, 4.32 → 4.65 ms the slowest engine of a step, both on a busy machine), all of it in the light pieces: about a tenth more of them move, because they slide down where they used to hang, and a sliding one is swept twice a step. After the storm no difference (2.5 minutes, 12 houses: all still active either way). Looking first at what was under a piece the last time saved nothing. Approved.
 - v0.30 (2026-12-27, BL-131): the rare connection that fails late while its house waits is written down as accepted. Text only: no rule, limit or figure changed. Approved.
 - v0.29 (2026-12-27, Phase 14): v0.26's shortcuts are listed under Simplifications. Text only: no rule, limit or code changed. Approved.

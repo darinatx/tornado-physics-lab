@@ -203,7 +203,7 @@ body {
 }
 
 .bottom-col .probe-hint,
-.bottom-col .detail-status {
+.bottom-col .run-status {
   position: static;
   transform: none;
   text-align: center;
@@ -354,15 +354,15 @@ body {
   font-size: 12px;
 }
 
-/* Detail spot (Spec 09 slice B) */
-.spot-hint {
+/* The lab's aiming hint (Spec 13), and the run's status line (Spec 07) */
+.aim-hint {
   top: 16px;
   bottom: auto;
   background: rgba(255, 211, 77, 0.92);
   color: #1d1d1d;
   font-weight: 600;
 }
-.detail-status {
+.run-status {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);

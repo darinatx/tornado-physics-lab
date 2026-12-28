@@ -87,14 +87,13 @@ tornado's swirl. Uprooted trees fall onto houses on their root plates, snapped t
 and branches join the debris field, and the stands slow the wind near the ground as real
 neighborhoods do.
 
-**Structural detail zone.** Around a spot you pick, 12 houses are simulated member by member
+**Houses built member by member.** In the structure lab and the wind tunnel, one-story houses are simulated piece by piece
 (studs, plates, rafters, sheathing, siding, windows) in a rigid-body engine
 ([Rapier](https://rapier.rs), running in web workers). They're held together by breakable
 connections such as nails, toe-nails, hurricane straps and anchor bolts. Nothing is
 scripted: connections break when they're loaded past their strength, and whatever comes
-loose topples, hinges, tumbles and collides on its own. Houses outside the zone use the
-calibrated component model, and each house switches between the two without a visible jump.
-The zone takes one-story houses only; two-story homes and the other buildings break part by part.
+loose topples, hinges, tumbles and collides on its own. Two-story homes, the other buildings and
+every building in the storm break part by part, on the calibrated component model.
 
 **Debris.** Failed parts become flying pieces with real mass, size and aerodynamics. They
 feel drag and lift, tumble and spin, scatter on turbulence, land, slide and get snagged.
@@ -147,7 +146,7 @@ rear-flank downdraft's surge, whose straight-line winds damage houses beside the
   - what it is, its damage rating on its own indicator, and its wind history;
   - every part type that failed, in order, with the wind speed, load and capacity at the
     first failure;
-  - for houses in the detail zone, which connections broke and the force in each.
+  - for the lab's houses, which connections broke and the force in each.
 
   Pin a power pole to see what broke it, or a vehicle to see how far it went and what set it off.
 - **Storm report:** press **⏹ Stop & Report** (or let the tornado run out) for the report a
@@ -185,8 +184,7 @@ rear-flank downdraft's surge, whose straight-line winds damage houses beside the
 - **Views:** jump to the Start view over the town, a storm chaser's view of the wall cloud, or
   views around and above the storm. **Hide instruments (H)** clears the screen.
 - **Structure lab:** a close-up bench for a few houses, using the same physics and renderer
-  as the town, with every part and the contents built member by member (the town's detail
-  zone keeps the simpler frame-and-envelope houses, for speed). Watch them come apart, inspect
+  as the town, with every part and the contents built member by member. Watch them come apart, inspect
   any member, set the ground roughness, stand any of the other kinds of building beside them, and
   fire debris at the houses with a launcher. Open it from the panel, or with `?lab` in the URL.
 - **Wind tunnel:** one house in a scripted wind, hit by known debris, using exactly the
@@ -228,8 +226,7 @@ npm run dev -- --host # the same, also on your local network (open it on a phone
 
 The town opens in calm air under a mature supercell. Pick a preset and press **🌪 Spawn
 tornado**, or choose **Full life cycle** and **▶ Play** to watch the storm grow and make its own. Press **⏹ Stop &
-Report** in the Run folder at any point for the storm report. To watch houses come apart member by member, press **📍 Pick detail spot** and click the ground to
-put the structural detail zone there.
+Report** in the Run folder at any point for the storm report. To watch houses come apart member by member, open the **🔬 Structure lab**.
 
 ```bash
 npm run verify:fast   # typecheck + unit tests + spec traceability (a minute or two)
@@ -293,7 +290,7 @@ Development runs in phases, each ending with a demo and a sign-off. Phases 1–1
 - houses with loads and damage;
 - flying debris;
 - component houses;
-- the structural detail zone;
+- houses built member by member (in the storm until Phase 14, now in the lab and the wind tunnel);
 - debris impacts, with the wind tunnel and structure lab;
 - terrain worked out from the town, with ground damage tracks;
 - the storm report: an EF-method damage survey beside the sim's true wind;
@@ -310,11 +307,9 @@ Development runs in phases, each ending with a demo and a sign-off. Phases 1–1
   that follows the storm and not the size of the town.
 
 Known gaps: fast-forward falls short of the 2× aimed at with a violent tornado in the mixed town, and
-near badly damaged houses more parked cars move than surveys found (79% against 50%). Most light pieces
-of the houses in full detail vanish about 15 m away from them (being fixed next). A few rare debris bugs
-are known too: a board stuck low in a wall that ends up partly in the ground, rubble that a
-falling tree pushes into the ground, or a strip of siding that goes through a wall beside a detailed
-house (about 1 light piece in 16,000).
+near badly damaged houses more parked cars move than surveys found (79% against 50%). Now and
+then a board stuck low in a wall ends up partly in the ground. In the structure lab and the wind tunnel most light
+pieces vanish about 15 m away from the houses, and a falling tree can push rubble into the ground.
 All of them are listed in the [backlog](docs/backlog.md).
 
 Up next:

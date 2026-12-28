@@ -3,7 +3,7 @@
 Status: Done (signed off by the user 2026-12-28). Started 2026-12-24 on branch `phase-14-performance`, from `main` at `phase-13-done`. Scope agreed with
 the user 2026-12-23; this plan replaces the draft of that day (what changed is below). Built in slices A (measuring), B1 to B3 (the picture), C (the same runs with less work), D (the physics threads) and F (profiling);
 slice E wasn't needed. Every physics thread is inside its 4 ms in all three scenes, and every must target is met but one: 2× in fast-forward with the core in the mixed town (1.5–1.7×), accepted by the user 2026-12-27.
-Validated 2026-12-27; every open item has the user's decision. At the user's demo the detailed houses' light pieces were seen to vanish (BL-140, older than this phase): fixed next, outside it.
+Validated 2026-12-27; every open item has the user's decision. At the user's demo the detailed houses' light pieces were seen to vanish (BL-140, older than this phase). The same day, after the phase was closed, the user took the detailed houses out of the storm (Spec 09 v0.32); the lab and the wind tunnel keep them.
 
 ## Goal
 

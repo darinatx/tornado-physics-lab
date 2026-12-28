@@ -56,8 +56,6 @@ export function createPanel(
   sim: AppSim,
   onChange: (state: PanelState) => void,
   actions: {
-    pickDetailSpot?: () => void;
-    viewDetailSpot?: () => void;
     /** Storm report (Spec 16). */
     stopAndReport?: () => void;
     previewReport?: () => void;
@@ -149,13 +147,6 @@ export function createPanel(
     gui.add({ restart }, "restart").name("↻ Restart tornado"),
     "Start this tornado over from the beginning. It waits until you spawn it.",
   );
-  if (actions.pickDetailSpot)
-    tip(
-      gui.add({ spot: actions.pickDetailSpot }, "spot").name("📍 Pick detail spot"),
-      "Click the ground to choose where houses get full structural detail: the ~30 houses there are built from real framing and torn apart by the physics as the tornado passes. The sim slows down while they're coming apart.",
-    );
-  if (actions.viewDetailSpot)
-    tip(gui.add({ view: actions.viewDetailSpot }, "view").name("🎥 View detail spot"), "Move the camera close to the detail spot (turns off camera follow).");
   tip(
     gui.add({ lab: () => (location.search = "?lab") }, "lab").name("🔬 Structure lab"),
     "Open one house built from real framing (studs, rafters, sheathing, windows) with breakable connections and full rigid-body physics.",

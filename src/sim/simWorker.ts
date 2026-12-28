@@ -1,10 +1,10 @@
 /// <reference lib="webworker" />
 /**
  * Web Worker running the whole sim (Spec 08 v1.11): the loop, damage and light debris here; the
- * heavy-debris and detail-zone engines in workers it starts, as the main thread used to. Posts
+ * heavy-debris engine in a worker it starts, as the main thread used to. No detail engine: the
+ * storm's houses all run on the component model (Spec 09 v0.32). Posts
  * a frame after every advance for the main thread's mirror (simMirror.ts).
  */
-import { createWorkerBackend } from "./detailBackend";
 import { createWorkerHeavy } from "./heavyBackend";
 import { createSim } from "./loop";
 import { APP_TOWN } from "./mixedTown";
@@ -47,7 +47,6 @@ self.onmessage = async (e: MessageEvent<ToHost | SimWorkerInit>) => {
       { town: APP_TOWN, heavy: (seed, _buildings, dt, town) => createWorkerHeavy(seed, dt, undefined, town), ...(run ? { track: "straight", start: run.start } : { track: "storm" }), stormWinds: true, multiVortex: true, lofting: true },
       run?.seed,
       run?.params ?? {},
-      (seed, buildings, town) => createWorkerBackend(seed, buildings, undefined, undefined, town),
     );
     host = new SimHost(sim, hostServices(sim, { specs: m.specs, recorder: m.recorder }));
     post(host.frame());

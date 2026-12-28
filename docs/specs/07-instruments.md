@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.31) — Phases 1–4, 9, 10, 12, 13
+Status: Approved (v1.32) — Phases 1–4, 9, 10, 12, 13
 
 ## Purpose
 
@@ -70,12 +70,12 @@ Phase 1 scope:
   Pins can be removed individually or all at once.
 - **Layout:** panels never cover each other at any window size. The EF readout and the pinned
   probes share the left column (the pins below the readout, scrolling in the space left); the
-  camera-key hint and the detail-zone status share the bottom-center column (the status above
+  camera-key hint and the status line share the bottom-center column (the status above
   the hint).
-- **Slow-motion status:** while houses are in structural detail, a line says how many. Whenever
-  the sim runs slower than its speed setting, whatever the cause (detail or heavy-debris
-  physics holding it back, Spec 09 and Spec 04, or frames too slow to keep up, SIM-02), the
-  line shows, with or without detail houses, and gives the measured sim rate: "slow motion ·
+- **Slow-motion status:** whenever
+  the sim runs slower than its speed setting, whatever the cause (heavy-debris
+  physics holding it back, Spec 04, or frames too slow to keep up, SIM-02), the
+  status line shows it and gives the measured sim rate: "slow motion ·
   0.42× real time", sim seconds advanced per real second over the last second of frames (two
   significant figures). It counts as slow once at least 0.5 s has been measured and the rate is
   below 95% of the speed setting. Frames longer than 1 s (a tab coming back from hidden) are
@@ -219,7 +219,7 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 - **INST-16**: The sim rate is sim time advanced ÷ real time over the last 1 s of frames,
   ignoring frames longer than 1 s and clearing when sim time goes backwards; the sim counts as
   slow once ≥ 0.5 s is measured and the rate is below 95% of the speed setting (never when
-  paused); the slow-motion status shows whenever it's slow, with or without detail houses, as
+  paused); the slow-motion status shows whenever it's slow, as
   "N× real time" to two significant figures.
 - **INST-17**: The tornado waits to be spawned: at start, and after Restart or a new preset,
   the sim doesn't advance (time stays 0, no wind); Spawn starts it at the chosen speed, and a
@@ -323,6 +323,7 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 
 ## Changelog
 
+- v1.32 (2026-12-28, the user's decision): the storm has no detailed houses (Spec 09 v0.32), so the panel has no detail spot and the status line doesn't count them. Approved.
 - v1.31 (2026-12-23): "destroyed" in the tally is Spec 22's one rule, by building (INST-09, INST-23, decision 8; BL-094). Approved.
 - v1.30 (2026-12-22, Phase 13 slice D): cards for power poles and vehicles (INST-25). Approved.
 - v1.29 (2026-12-22, Phase 13): the EF0–EF2 presets stay at full strength longer, so every preset

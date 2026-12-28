@@ -1,6 +1,6 @@
 # Spec 21 — Mobile and touch
 
-Status: Approved (v1.10) — Phase 10, Phase 14. Requested by the user 2026-12-09 (phones and tablets; every
+Status: Approved (v1.11) — Phase 10, Phase 14. Requested by the user 2026-12-09 (phones and tablets; every
 feature reachable, scaled down on weaker devices). Technical choices are made below
 (CLAUDE.md rule 1).
 
@@ -76,7 +76,6 @@ sheet, drawer and report, the browser scrolls as usual.
 | Two-finger drag up/down (fingers moving together) | tilt the view (pitch): up looks up | right-drag up/down, Q/E |
 | Three-finger drag up/down | camera height: up rises | ↑/↓ |
 | Tap | inspect and pin (probe, house inspector) | hover + click |
-| Tap after 📍 Pick detail spot | place the detail spot | click |
 | Tap in the lab after 🎯 fire | fire the launcher at that surface | click |
 | Double-tap | fly the camera halfway to the tapped point (ground or house), looking at it | — |
 
@@ -174,9 +173,9 @@ canvas of at most 300 px, not GPU memory, so it is the same at every tier.
 
 ### Simulation cost on slower devices
 
-The physics runs as it does on desktop (main thread, workers for heavy debris, the detail zone
+The physics runs as it does on desktop (main thread, workers for heavy debris
 and the radar). When a device can't keep real time, the sim slows down as it does today, and the
-existing sim-rate readout says so. The detail zone only runs where the user places it, as now.
+existing sim-rate readout says so.
 Whether a real phone holds real time in the default EF4 town pass is not measured (v1.5, see
 Simplifications); on a phone that can't, the sim runs in slow motion and the sim-rate readout
 shows it.
@@ -249,7 +248,7 @@ windows, 10 s between changes), target frame rates (60, 30 fps), the tier table.
   recorded synthetic gestures of each kind classify correctly, and a pinch with a few degrees of
   incidental rotation does not turn the camera.
 - **MOB-06**: A touch under 8 px of movement and 300 ms is a tap and pins; any longer or larger
-  touch is a drag and never pins or places the detail spot; a double tap flies to the point.
+  touch is a drag and never pins; a double tap flies to the point.
 - **MOB-07**: Every keyboard-only camera action (turn, tilt, height) has a touch gesture that
   produces the same camera change as the key for the same amount of input (a twist of θ turns
   by the same yaw as the turn keys over the matching time).
@@ -392,6 +391,7 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.11 (2026-12-28, the user's decision): no detail spot to place in the storm (Spec 09 v0.32); its tap leaves the table and MOB-06. Approved.
 - v1.10 (2026-12-24, Phase 14 slice B3): with a mouse, Auto lowers the picture when the graphics card can't keep up (MOB-20,
   decisions 22–25), by the user's decision; MOB-09 is about touch devices only. The tiers themselves are unchanged. Approved.
 - v1.9 (2026-12-16, Phase 11 demo): a cap on stripped-leaf tracers per tier (Spec 15 v1.8).

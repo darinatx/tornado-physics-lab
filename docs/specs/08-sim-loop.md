@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.29) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
+Status: Approved (v1.30) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
 
 ## Purpose
 
@@ -55,7 +55,8 @@ and provide deterministic, replayable runs.
 ### The sim in a worker (v1.11, Phase 11 slice P)
 
 In the app the whole sim runs in a worker, so the main thread only draws (Spec 18's main-thread
-budget). The heavy-debris and detail-zone engines are workers it starts, as before.
+budget). The heavy-debris engine is a worker it starts, as before. *(v1.30)* The app's storm starts no detail engine (Spec 09 v0.32); what is said
+of one below holds for a sim that is given one.
 
 - **Host (worker):** owns the `Sim`, the storm recorder (Spec 16) and debris recorders
   (Spec 13). It runs the sim's `advance` for the real time the main thread sends, then posts a
@@ -260,6 +261,7 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.30 (2026-12-28, the user's decision): the app's worker starts no detail engine (Spec 09 v0.32). The host, the mirror and their messages are unchanged. Approved.
 - v1.29 (2026-12-27, Phase 14): decision 5 says that it has been replaced. Text only: no rule, limit or code changed. Approved.
 - v1.28 (2026-12-27, Phase 14 slice F): the speed fast-forward holds, accepted by the user as a limitation (BL-121). No change to the code. Approved.
 - v1.27 (2026-12-24, Phase 14 slice D): a frame sends a ground-track tile at most every sixth time and only what can change in it, and each hidden settled piece once (SIM-11). Physics unchanged. Approved.
