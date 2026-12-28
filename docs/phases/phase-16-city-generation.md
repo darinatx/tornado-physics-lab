@@ -59,6 +59,16 @@ Before any slice, at the user's wish: a page with maps from a throwaway version 
   high-rises were built and none stood outside.
 - **A highway that ends at a street looks wrong at once** (the user, on a large metro). My check for loose ends had missed them: it read some coordinates wrongly and let state highways end on any mile road. Counted properly, 38 of 134 ends in large metros and 103 of 118 in medium cities touched no other highway; now none does,
   and each end at a freeway has its exit. A check has to be shown to fail on a known bad case before its zero counts.
+- **Counting ramps isn't testing them** (the user: junctions that don't connect). The check asked only whether each junction had eight ramps. In 39 large metros 830 of 3,408 ramp ends lay on no freeway and 1,304 pairs of ramps crossed. Redrawn, none of 9,056 ends in 86 metros is loose and no two ramps cross; 12 still join at an
+  angle, and at a few sharp junctions the loops are as tight as 25 m, against 56 m elsewhere. Main roads ran through the ramps of 56 of 86 junctions; now they stop on either side, and none does.
+- **Streets have to be followed, not only laid** (the user: apartment streets that touch no road, gaps beside a freeway). In 49 towns 5,409 of 75,233 streets stopped short and 1,972 led to no main road. Apartments and mobile home parks had rows of streets that only touched each other; the street beside a freeway was built tile by
+  tile and stopped up to 25 m before each edge. With layouts of their own, exact edges and a last step that joins up what is loose, 6 of 204,493 streets in 244 towns stop short (beside junctions, at tile edges) and none is cut off. TOWN-38 asks for zero. Finding loose ends made a tile's streets several times as slow to lay out, still well under a
+  millisecond in the mock-up; to be watched in slice A.
+- **Connected isn't enough either: the way out has to be the right one** (the user: a mobile home park with its only entrance through a neighborhood). In 59 small towns 29 of 85 parks touched no main road and 42 were joined to a neighborhood's streets. Now every one of 396 parks in 79 towns comes out on a main road; one is still
+  joined to a neighborhood's street as well, and so are one of 819 apartment courts and three of 625 industrial pieces.
+- **On the map a drag must only drag** (the user). Slight pinches in a two-finger slide, a second quick drag and a lost release each zoomed it. Now two fingers slide the map, and only the buttons, the plus and minus keys or a clear pinch zoom.
+- **Freeways cross on the ground until Phase 17,** but are laid out as they will be with bridges: one bridge for each junction, nothing to move later. The map shows the bridge already.
+- **Names have to be dealt out, not drawn** (the user: a metro with two Thorn Cities). 14 of 399 large and 32 of 59 major metros had two towns of one name. Now each name is given once; none of 199 large and 59 major metros has a repeat, among towns, main roads or highways.
 
 ## Rules for the phase
 
@@ -188,7 +198,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 
 | File | What |
 |---|---|
-| `tests/unit/generated-towns.test.ts` | TOWN-01 to 08, 12 to 14, 31 and 32: layout rules on 20 towns of each type. To stay short, most run on the plan alone, without building the houses |
+| `tests/unit/generated-towns.test.ts` | TOWN-01 to 08, 12 to 14, 31 to 33, 38 and 39: layout rules on 20 towns of each type. To stay short, most run on the plan alone, without building the houses |
 | `tests/unit/roads.test.ts` | TOWN-09 and 10: lookup against the exact distance; paved area; bends, joints, corners at odd angles |
 | `tests/unit/town-tiles.test.ts` | TOWN-21 to 23 and 25 to 29: tiles in any order, edges that meet, built as it comes against built beforehand, nothing reached unbuilt, what is in view, the path moved and pulled on the map, a map that moves, tiles left behind |
 | `tests/unit/farm-buildings.test.ts` | FARM-01 to 07 |
@@ -217,7 +227,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 
 ## Exit criteria (proposed)
 
-1. TOWN-01 to 37 and FARM-01 to 10 pass.
+1. TOWN-01 to 39 and FARM-01 to 10 pass.
 2. The mixed and the houses-only town are unchanged: same fingerprints, and no scene more than 10% slower.
 3. The targets above are met in the largest town, or the user has accepted the figure.
 4. The user has seen the contact sheet of each type, has picked the opening town, and signs off.
