@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.7) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
+Status: Draft (v0.8) — Phase 16. Nothing here is built or approved yet. What the user decided is marked;
 the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -71,7 +71,9 @@ A metro of 2.3 million homes can't be built house by house, and needn't be. It e
 
 ### How a town is made
 
-In this order, each step from a random stream of its own, so that a change in a later step leaves the earlier ones as they were:
+In this order (the user, 2026-12-28: highways, then main roads, then what each piece of land is for, and only then streets and buildings), each step from a random stream of its own, so that a change in a later step leaves the earlier ones as they were.
+Each step uses only land that the ones before it left free: nothing is laid over what is already there.
+
 
 1. **Section lines.** The Plains were surveyed in square miles, and roads follow the lines: a road every 1,609 m, arterials in the city and country
    roads outside it. Their position on the map is drawn, so the center isn't always at a crossing.
@@ -91,7 +93,9 @@ In this order, each step from a random stream of its own, so that a change in a 
 5. **Land use.** Downtown at the center; shops along arterials and at their crossings; warehouses and metal buildings along the highway; mobile home parks at the
    edge; apartments near arterials; schools, churches and a hospital by the number of residents; a mall only from the medium city up; parks. Downtown, the
    hospital, the schools, the mall and the apartment courts reuse the mixed town's layouts (Spec 05 v1.5 to v1.7), turned to their street.
-6. **Local streets** in each tile, by its cells' ages (below), kept off freeways and bypasses (Roads, Access). From here on a tile at a time; everything before is the plan.
+   - *Land is set aside before any street is laid.* Shops get strips along the main roads they face, 46 m deep in parts from before 1950 (half a block) and in small towns, 118 m elsewhere *(estimates)*; at a crossing, along both roads. Shops stand on a main road or nowhere.
+   - *On a strip:* in old parts a row of shops close to the road; elsewhere large stores at the back, small ones by the road and the car park between. No house stands there, and the only local streets are the neighborhood's ways out to the main road, with the shops placed between them.
+6. **Local streets** in each tile, on the land that is left, by its cells' ages (below), kept off freeways and bypasses (Roads, Access). From here on a tile at a time; everything before is the plan.
 7. **Lots and buildings.** Lots along each street, with the house facing it at any angle. The share of two-story homes follows age, and its mean over the town stays the sourced 22%.
    Construction classes keep Spec 03's shares everywhere: no source was found for how they vary with age.
 8. **Driveways, walks, parking, trees, poles and vehicles** by the rules of Specs 05, 15 and 23, along streets in any direction.
@@ -282,6 +286,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-32**: No highway stops in between: each end lies beyond the map, at another freeway or on a main road; a loop is whole or runs from interchange to interchange; none crosses itself; no freeway curve is tighter than 900 m*, and none runs straight for more than 10 km* in town.
 - **TOWN-33**: Where two freeways meet, one can get from each onto the other: in 20 large and 10 major metros every crossing has its eight ramps, and every end at another freeway its two branches (one, where it comes in at a slant). No two highways run within 6 km* of each
   other, the same way, for more than 18 km*.
+- **TOWN-34**: Every shop stands on land set aside for shops and faces the main road; no house stands there, no local street runs there but the ways out to the main road, and at least 95%* of the strips have a shop.
 
 ## Cost
 
@@ -323,9 +328,11 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 7. **Quarter sections as tiles:** real subdivisions fill them and main roads run along their edges, so few streets have to match across an edge.
 8. **Longer life, not higher speed, for a longer path:** forward speed changes the winds on the storm's two sides (Spec 01), so it would be another tornado.
 9. **Freeways keep to the line between two mile roads:** there they cut the fewest streets, meet the main roads that run across them squarely and once a mile, which is how far apart interchanges should be, and leave most neighborhoods whole.
+10. **The survey's mile roads come before the freeways,** though highways come first in importance: on the Plains the roads were there first and the freeways were cut through them, which is why streets end at a freeway and main roads cross it.
 
 ## Changelog
 
+- v0.8 (2026-12-28, the user on the mock-ups: shops lay on top of streets and houses): land for shops set aside before the streets, what stands on it, and the order of the steps as a rule (How a town is made, step 5); TOWN-34 new.
 - v0.7 (2026-12-28, the user on the mock-ups again): what a junction of two freeways looks like, a few exits in the country, and no freeways side by side (step 2, Interchanges); TOWN-31 widened, TOWN-33 new.
 - v0.6 (2026-12-28, the user on the mock-ups): how highways run, their loops, the cleared land beside them and where one gets on and off (step 2, Access, Interchanges); fewer streets onto main roads; TOWN-31 and TOWN-32 new.
 - v0.5 (2026-12-28): paths as long as real ones, by the user's decision: either end can be pulled, up to 50 km or an hour; the simulated map moves with the storm; tiles left behind keep only their result; TOWN-27 widened, TOWN-28 to 30 new.
