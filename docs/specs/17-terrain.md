@@ -1,6 +1,6 @@
 # Spec 17 — Terrain Roughness and Ground Cover
 
-Status: Approved (v1.9) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
+Status: Approved (v1.10) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
 and recorded below (CLAUDE.md rule 1).
 
 ## Purpose
@@ -303,7 +303,7 @@ All values go in `src/config/terrain.ts`.
   refresh takes ≤ 15 ms (measured 6–10 ms).
 - **TERR-32** *(v1.9)*: An update in parts gives the field that a whole rebuild gives, bit for bit at every node and in every direction: after a
   house is flattened, trees fall and a tornado scours the ground, and downwind of them. An update from the log of changes gives the same field
-  as one that walks the town.
+  as one that walks the town. (Not after a mobile home slides: Simplifications, *v1.10*.)
 - **TERR-25**: The EF readout is on the EF scale's basis: its peak speed equals the open-terrain
   value (the same tornado state with the open class) whether the core is over farmland, the
   town or scoured ground, while the wind at a point (and so damage) still follows the local
@@ -320,6 +320,8 @@ All values go in `src/config/terrain.ts`.
   arriving at a point actually came round a spiral, so the fetch there is approximate.
 - One fetch length for every height in the friction layer (real adjustment is faster near the
   ground and slower higher up).
+- *(v1.10)* Accepted (2026-12-27, the user; BL-129): a mobile home that slides 1.2 m off its piers still counts where it stood. Where that crosses the edge of a 20 m square, z₀ is
+  off by up to 2.9% at a point and the wind 10 m up by up to 0.44%. In five storms 3 of 160,109 failures came one step (1/30 s) earlier or later.
 - No displacement height: the profile starts at the ground, not at d (decision 9). For one-story houses d is
   about 1 m, in downtown's low-rise blocks 5–7 m.
 - Frontal density is averaged over wind directions rather than taken for each one.
@@ -398,6 +400,7 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.10 (2026-12-27, BL-129): what a mobile home that slides leaves in the roughness is written down as accepted. Text only: no rule, limit or figure changed. Approved.
 - v1.9 (2026-12-24, Phase 14 slice C, BL-018): an update works out only what a change can reach (decision 10, TERR-32), from the log of changes
   (Spec 08 v1.25). It takes about 10 ms once the code is warm, 60 before: reading the ground's scars was most of it, not the rebuild. The same
   field to the last bit. Approved.

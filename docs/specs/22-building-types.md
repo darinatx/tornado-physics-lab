@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.19) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.20) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -830,7 +830,7 @@ its unit and source.
 - **BLDG-14**: The houses-only town is untouched: both benchmark scenes keep their fingerprints. (A fix to a rule both towns
   share changes them, as Spec 04 v3.10's does; that it alone does is checked by putting the old rule back.)
 - **BLDG-15** *(validation; v1.18)*: In Spec 18's EF4 pass over the mixed town, each of the app's threads that takes part (the sim's worker, the heavy-debris
-  engine) stays within its budget per physics step.
+  engine) stays within its budget per physics step (with the 10% Spec 18 v1.18 allows for the spread between runs).
 - **BLDG-16**: Metal buildings: a frame's load falls as its cladding goes; with the bracing gone, a
   fallen frame weakens its neighbors, and the collapse runs along the building.
 - **BLDG-17**: Mobile homes: a unit slides exactly when drag beats friction and straps, and rolls
@@ -997,6 +997,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.20 (2026-12-27): the test of the threads' budgets in the mixed town allows 10% over them, for the spread between runs (BLDG-15; Spec 18 v1.18; BL-134, accepted by the user). Approved.
 - v1.19 (2026-12-24, Phase 14 slice D): typed buildings wait for their wind (BLDG-32, Spec 03 v2.18). The wind is taken at the building's center, and its whole
   footprint counts as the distance the storm may be nearer. Cost and savings: Spec 03. Approved.
 - v1.18 (2026-12-24, Phase 14 slice A): BLDG-15 is a budget per thread in the mixed town, no longer a ratio to the houses-only town (Cost), as the user decided. No change to

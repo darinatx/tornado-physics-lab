@@ -54,7 +54,7 @@ test("TERR-13: build ≤ 200 ms, update ≤ 15 ms, layer refresh ≤ 15 ms (medi
   expect(median(ls)).toBeLessThan(BUDGET.layerMs);
 });
 
-test("TERR-24: the track costs ≤ 3.5% of the physics step (EF4 town scene's window)", () => {
+test("TERR-24: the track costs ≤ 0.37 ms a physics step (EF4 town scene's window)", () => {
   const scene = BENCH_SCENES.find((s) => s.id === "ef4-town")!;
   const timing = newStepTiming();
   const sim = createSim({ start: sceneStart(scene), timing }, scene.seed, scene.params);
@@ -71,7 +71,7 @@ test("TERR-24: the track costs ≤ 3.5% of the physics step (EF4 town scene's wi
   const tb = trackMs;
   while (sim.time < 26) sim.advance(1 / 30);
   expect(tr.list.length).toBeGreaterThan(0);
-  console.log(`TERR-24: track ${(trackMs - tb).toFixed(0)} of ${(timing.total - before.total).toFixed(0)} ms of physics (${((100 * (trackMs - tb)) / (timing.total - before.total)).toFixed(2)}%)`);
-  expect((trackMs - tb) / (timing.total - before.total)).toBeLessThan(0.035);
+  console.log(`TERR-24: track ${(trackMs - tb).toFixed(0)} of ${(timing.total - before.total).toFixed(0)} ms of physics (${((100 * (trackMs - tb)) / (timing.total - before.total)).toFixed(2)}%), ${((trackMs - tb) / (timing.steps - before.steps)).toFixed(3)} ms a step`);
+  expect((trackMs - tb) / (timing.steps - before.steps)).toBeLessThan(0.37);
   sim.dispose();
 }, 300000);

@@ -1,6 +1,6 @@
 # Spec 19 — Ground Damage Tracks
 
-Status: Approved (v1.7) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer); v1.4 Phase 12 (the track's edge at the weakest plants' threshold, the storm's wind in its reach); v1.5 Phase 13 slice A (no scour on pavement); v1.6 Phase 12's final gate (scour calibrated with suction vortices, BL-063 and BL-064). Requested by the user 2026-11-26 (designed in another
+Status: Approved (v1.8) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer); v1.4 Phase 12 (the track's edge at the weakest plants' threshold, the storm's wind in its reach); v1.5 Phase 13 slice A (no scour on pavement); v1.6 Phase 12's final gate (scour calibrated with suction vortices, BL-063 and BL-064). Requested by the user 2026-11-26 (designed in another
 session). Technical choices are made below (CLAUDE.md rule 1). Extends Spec 17: the track is
 part of the ground cover and feeds the roughness field.
 
@@ -245,7 +245,7 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
   vortex's loop in an EF4 path (dose 31 against 24 beside it, as measured, *v1.6*) draws at least
   8% darker.
 - **TERR-24**: Cost: in the `ef4-town` bench scene's approach window the track's updates take
-  ≤ 3.5% of the physics step (confirmed with `npm run bench` at the slice's benchmark run).
+  ≤ 0.37 ms a physics step on the reference machine *(v1.8)*.
   Checked with the validation tests (`tests/validation/terrain.timing.test.ts`), like TERR-13's times.
 - **TERR-26** *(v1.1)*: With suction vortices, each cell's peak is within 2 % of the peak of its
   lattice-interpolated 2 m wind over every physics step (3.8 % without the vortex passes), and
@@ -303,7 +303,7 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
    matters more than the peak.
 3. **2 m cells, sparse tiles, 0.5 s updates, skipped blocks, a slower outer ring.** Fine enough
    for gouges and lodging rows. The first version (0.25 s, every cell each pass) cost 12.5% of
-   the EF4 step; these bring it to ~3% (TERR-24's budget: 3.5%) without changing the calibrated
+   the EF4 step; these bring it to ~3% (TERR-24's budget: 3.5%, given in ms since v1.8) without changing the calibrated
    result.
 4. **Marks from debris events, not drawn decorations.** Every mark has a piece behind it.
 5. **Lodging thresholds on the gust basis.** The published failure speeds are for sustained
@@ -386,6 +386,8 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.8 (2026-12-27, BL-135, accepted by the user): TERR-24's limit is in ms, 0.37 a step, which is what 3.5% of the step was before Phase 14 (10.6 ms). As a share it failed (3.8 to 4.0%)
+  because the rest of the step got a third cheaper; the track costs what it did, 0.28 ms a step then and 0.29 now. No code changed. Approved.
 - v1.7 (2026-12-23): TERR-24's test moves from the unit tests to the validation tests (the user): 26 s of the EF4 bench scene, and
   a share of time that the files running beside it skew. Its limit is unchanged. Approved.
 - v1.6 (2026-12-21, Phase 12's final gate, BL-063 and BL-064): scour onset 50 → 40 m/s at 2 m and

@@ -1,6 +1,6 @@
 # Spec 09 — Structural Physics (Detail Zone)
 
-Status: Approved (v0.29) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
+Status: Approved (v0.30) — Phase 5 slices A (structure lab), B (detail zone in town) and C (validation)
 
 ## Purpose
 
@@ -636,7 +636,7 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
 - **STR-42** *(v0.26)*: A light piece that something stops at 6 steps in a row without its moving is at rest at once; let go by the wind and stopped again, it is tried less often, down to once a second, and that is no new hit; its
   support going frees it as before. One whose turning alone is stopped falls on without turning.
 - **STR-43** *(v0.26)*: Houses that wait fail in the same parts at the same steps as houses worked out every time, in wind that rises, gusts and turns and as the pressure falls; a hit, a hole, a failure, a jump of the wind or the pressure and a turn of the wind
-  each end the wait at once.
+  each end the wait at once. (A rare connection fails up to 0.1 s late: Simplifications, *v0.30*.)
 - **STR-24** *(validation)*: Standard detailed houses on the EF scale's basis, in Spec 03's
   calibration stage 1 cases (random sites of the default town in its roughness with its
   trees, a random EF1–EF5 preset at its mature strength, the house within ±4·R_max of the
@@ -685,6 +685,8 @@ class StructureLab { step(): void; setWind(mph, dirDeg): void; startTornado(pass
 - Wall frames are one group per panel; studs don't break individually.
 - *(v0.26)* A loose chunk meets the world as a few boxes, up to 2.5 cm off its members' own shape (STR-41). Over 16 storms the detailed houses lost 5% fewer connections with this and
   the other changes of Phase 14's slice D; chance alone gives about 4%.
+- *(v0.30)* Accepted (2026-12-27, the user; BL-131): a connection of a house that waits for its wind can fail late: 2 of 4,404 did in the storm looked at, siding nails, by 0.1 s. A wait
+  lasts 0.25 s at most. Why the wait doesn't see them coming isn't known.
 - *(v0.26)* A light piece the wind presses against something rests there, and is tried again one to four times a second, not at every step (STR-42).
 - DOD 5 (house shifted off its foundation) isn't represented: the wall frames aren't tied into
   one box that could slide.
@@ -716,6 +718,7 @@ unchanged.
 
 ## Changelog
 
+- v0.30 (2026-12-27, BL-131): the rare connection that fails late while its house waits is written down as accepted. Text only: no rule, limit or figure changed. Approved.
 - v0.29 (2026-12-27, Phase 14): v0.26's shortcuts are listed under Simplifications. Text only: no rule, limit or code changed. Approved.
 - v0.28 (2026-12-27, Phase 14 slice F): a loose chunk's check asks the load-path solver only for what fails, and the solver keeps its working lists (STR-04). Same results. **Cost:** the zone's engines 4.8% faster. Approved.
 - v0.27 (2026-12-24, Phase 14 slice D): a hit on a loose chunk's box loads every member under the area where the two touch, by its share, not only the one nearest its middle (STR-41): a chunk landing flat put its whole weight on one shingle,

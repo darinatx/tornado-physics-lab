@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.19) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.20) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -296,7 +296,7 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
   random so that every class is sometimes the weakest; half the houses start with the damage an
   earlier gust from another direction left (roof bays down, panels unbraced).
 - **DMG-18** *(v2.18)*: Waiting changes no damage: a storm over houses and typed buildings breaks the same parts at the same steps whether they wait or are looked at
-  at every step, with peak winds within 0.25 mph and inside pressures within 1 Pa. Each of its parts is safe by itself: within the rise a house is given
+  at every step (but for the few parts a step late under Simplifications, *v2.20*), with peak winds within 0.25 mph and inside pressures within 1 Pa. Each of its parts is safe by itself: within the rise a house is given
   nothing fails, whichever way the wind turns; no point's wind or pressure rises faster than a wait allows for, in the core, among its vortices, in the
   rear-flank winds, or as the tornado grows.
 - **DMG-19** *(v2.18)*: Whatever could make a wait wrong ends it: each cause listed under Waiting is seen at the next damage step.
@@ -314,6 +314,8 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
 - Components are rigid; a failing panel detaches whole.
 - *(v2.18)* A building nothing could break isn't looked at for up to 0.5 s. It breaks at the same step as if it were, but the peak wind it shows may be off by up to
   0.25 mph and its inside pressure by up to 1 Pa (DMG-18).
+- *(v2.20)* Accepted (2026-12-27, the user; BL-127): about 1 house part in 12,000, siding and roof covering, breaks one damage step (1/30 s) late because its house was
+  waiting. No building ended up differently in four ordinary storms. When the settings are changed in mid-storm, or the storm grows within seconds, more parts can be late, and by more (BL-128, deferred).
 
 ## Decisions
 
@@ -357,6 +359,7 @@ changes too fast for any wait. Houses and typed buildings: 1.24 → 0.80 ms a ph
 
 ## Changelog
 
+- v2.20 (2026-12-27, BL-127): the few parts that break a step late while their house waits are written down as accepted. Text only: no rule, limit or figure changed. Approved.
 - v2.19 (2026-12-27, Phase 14): what waiting costs in accuracy is listed under Simplifications. Text only: no rule, limit or code changed. Approved.
 - v2.18 (2026-12-24, Phase 14 slice D): the calm screen by part class takes a fence run at the wind's real angle to it, as the full evaluation does. Until now every run counted as square to
   the wind, so a house whose fence had lost all but the run along the wind was evaluated in full at every step for the rest of the storm: 450 of the 490 full evaluations a step in the EF4 pass over the

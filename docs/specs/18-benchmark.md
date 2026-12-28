@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.17) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.17: Phase 14. Scenes fixed by the user: an EF4 pass
+Status: Approved (v1.18) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.18: Phase 14. Scenes fixed by the user: an EF4 pass
 over the houses-only town, the 12-house detail-zone core passage and, since v1.13, the same EF4 pass over the mixed town
 (the user's OK, 2026-12-23); adding one needs the user's OK.
 
@@ -401,6 +401,8 @@ multi-vortex mode's cost too; no extra benchmark is needed.
 - The frame test can't run by itself on a server: it needs a real graphics card and a page in view. It isn't part of `verify`.
 - What the threads cost each other when a machine has fewer cores than the app has threads shows only in the app: the frame test's speed held.
 - Timings compare only on the same machine.
+- *(v1.18)* Accepted (2026-12-27, the user; BL-134): in the EF4 pass over the mixed town the sim's worker and the heavy engine sit at their 4 ms, not below it: 3.80 to 4.38 ms from one run of
+  the same code to the next. The budget stays 4 ms; the tests that watch it (VEH-05, BLDG-15) allow 10% over, 4.4 ms, for that spread. The larger ways to get under it are parked (BL-122, BL-123).
 
 ## Decisions
 
@@ -467,6 +469,7 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.18 (2026-12-27, BL-134, accepted by the user): the two tests of the threads' budgets in the mixed town allow 10% over 4 ms (Simplifications). Budgets and scenes unchanged. Approved.
 - v1.17 (2026-12-27, Phase 14, BL-125): the frame test throws away a run whose frames the browser held back, though it called the page visible, and `--profile` prints how much of the thread's time it found (BENCH-11). **Cost:** none, it is worked
   out after a run from what was recorded. Approved.
 - v1.16 (2026-12-27, Phase 14 slice F): a new baseline at the end of a phase's profiling slice, the first with the mixed town, because everything got faster in Phase 14; two traps of the frame test. No change to scenes, budgets or
