@@ -111,20 +111,43 @@ export const TOWN_STREETS = {
   sweep: 160,
   /** A dead end is at least this long, no other circle within this, and its circle's middle this far from a road's strip or another's lots. */
   endLeast: 90,
+  /** What another street leaves of a dead end is at least this long, or goes too. */
+  stub: 60,
   endsApart: 128,
   endBack: 52,
   /** In suburbs of the 1970s to 90s: chance that two side streets are joined to a loop, and that one alone between two ways out turns into one of them
    *  (always, beside a dead end; estimates, for fewer dead ends than Boeing's shares, by the user's wish). */
   loops: 0.55,
   turnsIn: 0.6,
+  /** Where streets were cut: two that leave a crossing at less than this (rad), or a crossing this near to another street, are mended by leaving one out, at most
+   *  so much street (m); no bend is left tighter than this radius. */
+  sharp: 0.95,
+  passBy: 30,
+  mendMost: 420,
+  bendLeast: 14,
+  /** Two streets run side by side only this far apart (m; a home needs 28 m from a street's middle to its back wall and 7.5 to the next curb), and none turns back along itself
+   *  nearer than this. */
+  beside: 36,
+  tongue: 44,
+  loopLeast: 190,
+  /** A block between streets has room for a circle of this radius (TOWN-40). */
+  blockLeast: 18,
+  /** Land for homes farther than this from any street gets one of its own (m). */
+  reachLeast: 140,
+  /** No street comes in this near to the end of a side whose first street bends there (m). */
+  corners: 105,
+  /** Half-acre lots: their streets and blocks are this much larger. */
+  roomy: 1.5,
   /** Two streets that meet a third from opposite sides are one, or this far apart. */
   jog: 45,
+  /** The same on a main road. */
+  opposite: 60,
 } as const;
 
 /** Roads of a town. */
 export const TOWN_ROADS = {
   /** Width of the strip a road lies in (Spec 24, Roads). */
-  strip: { local: 15, collector: 18.3, arterial: 36.6, country: 18.3, highway: 36.6 },
+  strip: { local: 15, collector: 18.3, arterial: 36.6, country: 18.3, highway: 36.6, freeway: 92, divided: 60, ramp: 30 },
   /** Corner radius where two main roads cross (35 ft; estimate: common for turning trucks). */
   corner: 10.7,
   /** The shortest street with a line of poles, and how far a main road's stands behind its curb. */
@@ -140,6 +163,8 @@ export const TOWN_LOTS = {
   front: 13,
   /** Clear ground between two homes: least and most, by age (Wichita's lots by decade: 650 m² before 1940, 750 in the 1950s, 870–990 to the 1990s, 980–1,060 since; at 43 and 36 m deep). */
   gap: [[3.6, 6], [4.6, 8], [7, 12], [7.5, 13]],
+  /** The same on half-acre lots. */
+  gapRoomy: [24, 44],
   /** Never less than this between two homes, nor from a home's wall to a curb it doesn't face, nor to the one it faces. */
   apart: 3.5,
   sideCurb: 6,

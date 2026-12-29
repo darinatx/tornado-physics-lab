@@ -237,6 +237,17 @@ export function throughPoints(points: readonly (Point & { r?: number })[], r: nu
   return out;
 }
 
+/** The path `off` m to the right of another (left where negative): straights and arcs again. Where an arc's inside is narrower than that, nothing. */
+export function offsetPath(path: Path, off: number): Path {
+  const out: Piece[] = [];
+  for (const p of path) {
+    const f = 1 - p.k * off;
+    if (f < 0.05) continue;
+    out.push({ x: p.x - off * Math.sin(p.h), z: p.z + off * Math.cos(p.h), h: p.h, k: p.k / f, l: p.l * f });
+  }
+  return out;
+}
+
 /** The arc that joins the end of one path to the start of another where they meet at an angle, of radius r or as wide as `most` m of each
  *  allow; the two paths shortened, with it between them. */
 export function joinPaths(a: Path, b: Path, r: number, mostA: number, mostB: number): Path {

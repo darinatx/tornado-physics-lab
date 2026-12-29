@@ -3,9 +3,10 @@
  * have an exit, which main roads can cross, and the land all of it needs. Part of the plan: before any street is laid.
  */
 import { FREEWAYS as F, TILE } from "../../config/towns";
-import { biarc, crossPaths, nearestOnPath, nearestS, pathAt, pathBox, pathEnd, pathLength, pathStart, reversePath, throughPoints, turnOf } from "../../core/terrain/paths";
+import { biarc, crossPaths, cutPath, nearestOnPath, nearestS, pathAt, pathBox, pathEnd, pathLength, pathStart, reversePath, throughPoints, turnOf } from "../../core/terrain/paths";
 import type { Along, Path, Piece } from "../../core/terrain/paths";
 import type { Point } from "../../core/terrain/roads";
+import type { RoadClassId } from "../../config/roads";
 import type { Highway } from "./highways";
 
 /** One way, in the direction one drives it. `exit`: to or from a main road; `loop`, `slip`: in a cloverleaf; `split`: where a freeway ends at another. */
@@ -39,49 +40,94 @@ export interface Overpass extends Point {
   angle: number;
 }
 
-/** The land that no street enters. */
-export class Cleared {
-  private readonly lists = new Map<number, { p: Piece; half: number }[]>();
+/** Paths by the tiles they come near, cut into pieces of 300 m at most. */
+class ByTile<T> {
+  private readonly lists = new Map<number, { p: Piece; way: number; no: number }[]>();
+  readonly ways: T[] = [];
   constructor(
     private readonly x0: number,
     private readonly z0: number,
     private readonly n: number,
   ) {}
-  /** Farther than this from it, how far no longer matters (m). */
-  static readonly MOST = 90;
-  add(path: Path, half: number): void {
+  /** `pad`: how near a tile it counts (m). */
+  add(path: Path, pad: number, about: T): void {
+    const way = this.ways.push(about) - 1;
+    let no = 0;
     for (const q of path) {
       const parts = Math.max(1, Math.ceil(q.l / 300));
-      for (let k = 0; k < parts; k++) {
+      for (let k = 0; k < parts; k++, no++) {
         const p: Piece = { ...pathAt([q], (k * q.l) / parts), k: q.k, l: q.l / parts };
         const b = pathBox([p]);
-        const r = half + Cleared.MOST;
-        const to = (v: number, o: number) => Math.min(this.n - 1, Math.max(0, Math.floor((v - o) / TILE)));
-        for (let j = to(b.z0 - r, this.z0); j <= to(b.z1 + r, this.z0); j++)
-          for (let i = to(b.x0 - r, this.x0); i <= to(b.x1 + r, this.x0); i++) {
+        const to = (v: number, o: number) => Math.floor((v - o) / TILE);
+        for (let j = Math.max(0, to(b.z0 - pad, this.z0)); j <= Math.min(this.n - 1, to(b.z1 + pad, this.z0)); j++)
+          for (let i = Math.max(0, to(b.x0 - pad, this.x0)); i <= Math.min(this.n - 1, to(b.x1 + pad, this.x0)); i++) {
             const l = this.lists.get(j * this.n + i);
-            if (l) l.push({ p, half });
-            else this.lists.set(j * this.n + i, [{ p, half }]);
+            if (l) l.push({ p, way, no });
+            else this.lists.set(j * this.n + i, [{ p, way, no }]);
           }
       }
     }
   }
+  near(i: number, j: number): readonly { p: Piece; way: number; no: number }[] {
+    return this.lists.get(j * this.n + i) ?? [];
+  }
+  /** The stretches of each way near a tile, whole. */
+  paths(i: number, j: number): { path: Piece[]; about: T }[] {
+    const out: { path: Piece[]; about: T }[] = [];
+    let [way, no] = [-1, -1];
+    for (const q of this.near(i, j)) {
+      const last = out[out.length - 1];
+      if (last && q.way === way && q.no === no + 1) {
+        const e = last.path[last.path.length - 1]!;
+        // (Pieces of one arc or straight are one again.)
+        if (e.k === q.p.k && Math.abs(turnOf(e.h + e.k * e.l - q.p.h)) < 1e-9) last.path[last.path.length - 1] = { ...e, l: e.l + q.p.l };
+        else last.path.push(q.p);
+      } else out.push({ path: [q.p], about: this.ways[q.way]! });
+      [way, no] = [q.way, q.no];
+    }
+    return out;
+  }
+}
+
+/** The land that no street enters. */
+export class Cleared {
+  private readonly tiles: ByTile<{ half: number; edge: boolean }>;
+  constructor(
+    private readonly x0: number,
+    private readonly z0: number,
+    n: number,
+  ) {
+    this.tiles = new ByTile(x0, z0, n);
+  }
+  /** Farther than this from it, how far no longer matters (m). */
+  static readonly MOST = 90;
+  /** `edge`: a street may run along it. */
+  add(path: Path, half: number, edge: boolean): void {
+    this.tiles.add(path, half + Cleared.MOST, { half, edge });
+  }
   /** Whether any of it lies in or near a tile. */
   near(i: number, j: number): boolean {
-    return this.lists.has(j * this.n + i);
+    return this.tiles.near(i, j).length > 0;
+  }
+  /** The strips near a tile that streets may run along. */
+  strips(i: number, j: number): { path: Path; half: number }[] {
+    return this.tiles.paths(i, j).flatMap((o) => (o.about.edge ? [{ path: o.path, half: o.about.half }] : []));
   }
   /** How far a point is from it (m, negative inside; no more than MOST). */
   at(x: number, z: number): number {
-    const l = this.lists.get(Math.floor((z - this.z0) / TILE) * this.n + Math.floor((x - this.x0) / TILE));
+    const l = this.tiles.near(Math.floor((x - this.x0) / TILE), Math.floor((z - this.z0) / TILE));
     let d: number = Cleared.MOST;
-    if (l) for (const { p, half } of l) {
+    for (let k = 0; k < l.length; k++) {
+      const { p, way } = l[k]!;
       const q = pathAt([p], nearestS(p, x, z));
-      d = Math.min(d, Math.hypot(q.x - x, q.z - z) - half);
+      d = Math.min(d, Math.hypot(q.x - x, q.z - z) - this.tiles.ways[way]!.half);
     }
     return d;
   }
 }
 
+/** Roads this near to a tile count for what is paved in it (m). */
+const PAVED = 40;
 const unit = (a: Point, b: Point): Point => {
   const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
   return { x: (b.x - a.x) / l, z: (b.z - a.z) / l };
@@ -99,6 +145,7 @@ export class Access {
   readonly exits: Exit[] = [];
   readonly overpasses: Overpass[] = [];
   readonly cleared: Cleared;
+  private readonly paved: ByTile<RoadClassId>;
   /** The part of each highway that is built as such (m along): a freeway that ends at another goes over into ramps before it. */
   readonly built: [number, number][];
   private readonly lens: number[];
@@ -115,16 +162,30 @@ export class Access {
     this.cleared = new Cleared(x0, z0, n);
     this.lens = highways.map((h) => pathLength(h.path));
     this.built = this.lens.map((l) => [0, l]);
+    this.paved = new ByTile(x0, z0, n);
     this.meet();
     for (const [k, h] of highways.entries()) {
-      if (h.kind === "highway") {
-        // Only where it has left its mile road.
-        for (let s = 0; s < this.lens[k]!; s += 50) {
-          const p = pathAt(h.path, s);
-          if (!onGrid(k, s + 25)) this.cleared.add([{ ...p, k: 0, l: Math.min(50, this.lens[k]! - s) }], F.landHighway);
+      this.paved.add(cutPath(h.path, ...this.built[k]!), PAVED, h.kind);
+      if (h.kind !== "highway") {
+        this.cleared.add(h.path, h.kind === "freeway" ? F.land : F.landDivided, true);
+        continue;
+      }
+      // Only where it has left its mile road.
+      const L = this.lens[k]!;
+      let from = -1;
+      for (let s = 0; s < L + 50; s += 50) {
+        const off = s < L && !onGrid(k, s + 25);
+        if (off && from < 0) from = s;
+        if (!off && from >= 0) {
+          this.cleared.add(cutPath(h.path, from, Math.min(s, L)), F.landHighway, true);
+          from = -1;
         }
-      } else this.cleared.add(h.path, h.kind === "freeway" ? F.land : F.landDivided);
+      }
     }
+  }
+  /** What is paved for highways and ramps in a tile and close round it. */
+  paving(i: number, j: number): { path: Path; cls: RoadClassId }[] {
+    return this.paved.paths(i, j).map((o) => ({ path: o.path, cls: o.about }));
   }
 
   /** A place on a highway, `off` m to its right, looking the way it goes (`way` 1) or back. */
@@ -176,9 +237,10 @@ export class Access {
 
   private ramp(kind: Ramp["kind"], path: Path, of: number, from: Point | null): void {
     this.ramps.push({ kind, path, of });
-    this.cleared.add(path, kind === "exit" ? F.landRamp : F.landJunction);
+    this.cleared.add(path, kind === "exit" ? F.landRamp : F.landJunction, kind !== "loop");
+    this.paved.add(path, PAVED, "ramp");
     // (And what lies between it and the middle of the junction.)
-    if (from) for (let s = 0, L = pathLength(path); s <= L; s += 70) this.cleared.add([{ ...from, h: headOf(unit(from, pathAt(path, s))), k: 0, l: Math.hypot(pathAt(path, s).x - from.x, pathAt(path, s).z - from.z) }], F.landJunction);
+    if (from) for (let s = 0, L = pathLength(path); s <= L; s += 70) this.cleared.add([{ ...from, h: headOf(unit(from, pathAt(path, s))), k: 0, l: Math.hypot(pathAt(path, s).x - from.x, pathAt(path, s).z - from.z) }], F.landJunction, false);
   }
 
   /** Two that cross: in each quarter a loop for the left turn and, outside it, a slip road for the right one. */
@@ -217,7 +279,7 @@ export class Access {
         const mid: Along = { x: j.x + m.x * D, z: j.z + m.z * D, h: headOf(m) - Math.PI / 2 };
         this.ramp("slip", [...biarc(arm(w, j.reach, F.outer, false), mid), ...biarc(mid, arm(u, j.reach, F.outer, true))], of, j);
       }
-    this.cleared.add([{ x: j.x, z: j.z, h: 0, k: 0, l: 0 }], F.landCross);
+    this.cleared.add([{ x: j.x, z: j.z, h: 0, k: 0, l: 0 }], F.landCross, false);
   }
 
   /** One that ends at another: two right turns on the near side; two left turns that cross each other and swing over the other freeway. */

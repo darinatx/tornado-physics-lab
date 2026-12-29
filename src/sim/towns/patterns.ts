@@ -18,7 +18,14 @@ export interface Side {
   doors: readonly number[];
   road: boolean;
   line?: boolean;
+  /** Where streets come out on the main road from its other side: one from here right across from it, or well away. */
+  across?: readonly number[];
+  /** Where else one may come out: other places than the tile across the road takes for its own, so that the two never come out a few steps apart. */
+  spare?: readonly number[];
 }
+/** Whether a street may come out here for those of the other side. */
+export const facing = (side: Side, d: number): boolean => (side.across ?? []).every((o) => Math.abs(o - d) < 0.5 || Math.abs(o - d) >= T.opposite);
+
 /** A piece of land: its first corner, its size, its sides west, east, north and south. */
 export interface Land extends Point {
   w: number;

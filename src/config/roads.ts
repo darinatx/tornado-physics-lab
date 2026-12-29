@@ -13,6 +13,12 @@ export const ROAD_CLASSES = {
   country: { half: 3.35, curb: false },
   /** Two 12 ft lanes and 8 ft paved shoulders, no curb (TxDOT). */
   highway: { half: 6.1, curb: false },
+  /** Six 3.66 m lanes, 3.05 m right and 1.22 m left shoulders, a 7.3 m median, all paved (FHWA's Interstate standards; the median TxDOT's in town). */
+  freeway: { half: 18.9, curb: false },
+  /** A bypass: four such lanes, a flush median of 4.9 m, right shoulders of 3.05 m (TxDOT). */
+  divided: { half: 12.8, curb: false },
+  /** One lane of 4.3 m, shoulders of 1.2 and 2.4 m (TxDOT). */
+  ramp: { half: 3.95, curb: false },
 } as const;
 export type RoadClassId = keyof typeof ROAD_CLASSES;
 

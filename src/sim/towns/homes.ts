@@ -143,11 +143,18 @@ export interface HomeStreet {
 
 const OUT = L.setback - STREETS.half;
 
-/** The homes of a tile. `free`: whether a home may stand with its middle here (its land's use). */
-export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point & { h: number })[], curbs: CurbIndex, age: Age, r: Draws, id0: number, frontOf: (b: HouseSpec) => Front, free: (x: number, z: number) => boolean = () => true): Home[] {
+/** Where homes may stand on a town's plan. */
+export interface Ground {
+  /** Clear ground between two homes here: least and most (m); null: none stands here. */
+  gap(x: number, z: number): readonly [number, number] | null;
+  /** How far from what highways keep clear (m, negative on it). */
+  clear(x: number, z: number): number;
+}
+
+/** The homes of a tile. `ground`: the plan's land, where there is one. */
+export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point & { h: number })[], curbs: CurbIndex, age: Age, r: Draws, id0: number, frontOf: (b: HouseSpec) => Front, ground?: Ground): Home[] {
   const out: Home[] = [];
   const placed = new Places<Home>(40);
-  const [g0, g1] = L.gap[age]!;
   // (Every home has a garage: the user's decision, Spec 24.)
   const draw = (): HouseSpec => {
     const one = { ...randomHouseSpec(id0 + out.length, r), hasGarage: true };
@@ -156,11 +163,14 @@ export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point
   const stand = (b: HouseSpec, x: number, z: number, toX: number, toZ: number): HouseSpec => ({ ...b, x, z, yaw: b.yaw + Math.atan2(-toX, -toZ) });
   let [drawn, front]: [number, Front] = [-1, { u: 0, half: 0, door: 0, straight: false }];
   const put = (b: HouseSpec, street: number, s: number, side: Home["side"], out_ = OUT): boolean => {
-    if (!free(b.x, b.z)) return false;
+    if (ground && !ground.gap(b.x, b.z)) return false;
     const [w, d] = [b.width / 2, b.depth / 2];
     const [c, n] = [Math.cos(b.yaw), Math.sin(b.yaw)];
     // Its corners, front ones first, clear of every curb.
-    for (const [u, v, least] of [[-w, -d, L.frontCurb], [w, -d, L.frontCurb], [-w, d, L.sideCurb], [w, d, L.sideCurb], [-w, 0, L.sideCurb], [w, 0, L.sideCurb]] as const) if (curbs.at(b.x + u * c + v * n, b.z - u * n + v * c) < least) return false;
+    for (const [u, v, least] of [[-w, -d, L.frontCurb], [w, -d, L.frontCurb], [-w, d, L.sideCurb], [w, d, L.sideCurb], [-w, 0, L.sideCurb], [w, 0, L.sideCurb]] as const) {
+      const [x, z] = [b.x + u * c + v * n, b.z - u * n + v * c];
+      if (curbs.at(x, z) < least || (ground && ground.clear(x, z) < L.apart)) return false;
+    }
     const own = slab(b, -w - L.apart / 2, w + L.apart / 2, -d - L.apart / 2, d + L.yard);
     if (!placed.every(b.x, b.z, 46, (o) => parted(own, o.own, 0))) return false;
     // Drives and walks cross no home and no other drive or walk: only where the two don't stand side by side.
@@ -201,18 +211,19 @@ export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point
           continue;
         }
         const was = b.width;
+        const [g0, g1] = ground?.gap(p.x + nx * setback, p.z + nz * setback) ?? L.gap[age]!;
         b = draw();
         s += (was + b.width) / 2 + r.in(g0, g1);
         if (r.is(L.empty)) s += b.width + g0;
       }
     }
   }
-  lotsOf(out, placed, curbs);
+  lotsOf(out, placed, curbs, ground);
   return out;
 }
 
 /** The lots: to the sides half the way to the homes there, behind half the way to whatever stands or runs there. */
-function lotsOf(homes: Home[], placed: Places<Home>, curbs: CurbIndex): void {
+function lotsOf(homes: Home[], placed: Places<Home>, curbs: CurbIndex, ground?: Ground): void {
   for (const h of homes) {
     const b = h.spec;
     const [w, d] = [b.width / 2, b.depth / 2];
@@ -235,7 +246,10 @@ function lotsOf(homes: Home[], placed: Places<Home>, curbs: CurbIndex): void {
     });
     // No farther than the strip of a road behind or beside it.
     const strip = L.setback - 13 - STREETS.half;
-    const clear = (u: number, v: number) => curbs.at(b.x + u * c + v * n, b.z - u * n + v * c) >= strip;
+    const clear = (u: number, v: number) => {
+      const [x, z] = [b.x + u * c + v * n, b.z - u * n + v * c];
+      return curbs.at(x, z) >= strip && (!ground || ground.clear(x, z) >= 0);
+    };
     for (const k of [0.25, 0.5, 0.75, 1]) {
       while (lot.z1 > d + 1 && !clear(0, d + (lot.z1 - d) * k)) lot.z1 -= 1;
       while (lot.x1 > w + 0.5 && !clear(w + (lot.x1 - w) * k, 0)) lot.x1 -= 0.5;
