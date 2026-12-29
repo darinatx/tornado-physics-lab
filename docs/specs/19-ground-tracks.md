@@ -1,6 +1,6 @@
 # Spec 19 — Ground Damage Tracks
 
-Status: Approved (v1.8) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer); v1.4 Phase 12 (the track's edge at the weakest plants' threshold, the storm's wind in its reach); v1.5 Phase 13 slice A (no scour on pavement); v1.6 Phase 12's final gate (scour calibrated with suction vortices, BL-063 and BL-064). Requested by the user 2026-11-26 (designed in another
+Status: Approved (v1.9) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer); v1.4 Phase 12 (the track's edge at the weakest plants' threshold, the storm's wind in its reach); v1.5 Phase 13 slice A (no scour on pavement); v1.6 Phase 12's final gate (scour calibrated with suction vortices, BL-063 and BL-064). Requested by the user 2026-11-26 (designed in another
 session). Technical choices are made below (CLAUDE.md rule 1). Extends Spec 17: the track is
 part of the ground cover and feeds the roughness field.
 
@@ -386,6 +386,7 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.9 (2026-12-29, Phase 16 slice C): in a generated town the track has no edge but the moving map's, and tiles of it far behind the storm keep peaks, dose and state only; what can be worked out again is dropped and made anew when asked for (Spec 24, TOWN-29). Nothing changes in the hand-made towns. Approved.
 - v1.8 (2026-12-27, BL-135, accepted by the user): TERR-24's limit is in ms, 0.37 a step, which is what 3.5% of the step was before Phase 14 (10.6 ms). As a share it failed (3.8 to 4.0%)
   because the rest of the step got a third cheaper; the track costs what it did, 0.28 ms a step then and 0.29 now. No code changed. Approved.
 - v1.7 (2026-12-23): TERR-24's test moves from the unit tests to the validation tests (the user): 26 s of the EF4 bench scene, and

@@ -1,6 +1,6 @@
 # Spec 17 — Terrain Roughness and Ground Cover
 
-Status: Approved (v1.11) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
+Status: Approved (v1.12) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
 and recorded below (CLAUDE.md rule 1).
 
 ## Purpose
@@ -119,6 +119,11 @@ side (the upstream point is at a fixed grid offset, so every node it reads is al
 The cost is proportional to cells × directions, not × fetch length. Each update makes a new,
 immutable field with the next version number; workers (Spec 04's heavy debris, Spec 09's
 detail zone) receive a field once and then only its version.
+
+### A window that follows the storm (v1.12, Phase 16 slice C)
+
+A generated town (Spec 24) is too large for one field. Its field covers a window of whole tiles round the storm's tile, reaching the damage range and 1 km of fetch beyond it. Cells keep their places whichever window they are in, and what stands in each is worked out from the tiles' layout, built or not. Beyond the window the ground counts as the town's mean ln z₀ over its built-up land, or as farmland where
+the plan has none. When the storm enters the next tile the window moves with it; the new one is made ready over the steps before.
 
 ### Where it applies
 
@@ -401,6 +406,7 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.12 (2026-12-29, Phase 16 slice C): in a generated town the field is a window that follows the storm (Spec 24, TOWN-28). The two hand-made towns' fields are unchanged. **Cost:** 131,000 nodes for 9 × 9 tiles where the mixed town has 78,000, made anew once per tile of the storm's way, spread over steps. Approved.
 - v1.11 (2026-12-28, Phase 16 slice A): TERR-29 holds for streets at any angle too (Spec 24, TOWN-10). The two towns' fields are unchanged. Approved.
 - v1.10 (2026-12-27, BL-129): what a mobile home that slides leaves in the roughness is written down as accepted. Text only: no rule, limit or figure changed. Approved.
 - v1.9 (2026-12-24, Phase 14 slice C, BL-018): an update works out only what a change can reach (decision 10, TERR-32), from the log of changes

@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.20) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.21) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -458,7 +458,7 @@ No collisions aloft (nothing to hit).
   freezes its oldest resting piece; with every piece airborne it is skipped and counted).
   *(v3.0 rejoined every piece at the cloud base and landed tracers when the pool was full.)*
 - **Off the map:** a piece carried past the 12 km map's edge leaves the sim, counted as carried
-  off the map (with its mass and kind) for the report (Spec 16 v1.12).
+  off the map (with its mass and kind) for the report (Spec 16 v1.12). In a generated town the map follows the storm in whole tiles, and behind it waits for what is in the air (Spec 24, Slice C); a piece on its way down finds the homes under it, since their tile joins first (TOWN-23).
 - **Budget:** the aloft pool holds up to 4,000 pieces, stepped every 0.1 s (a tracer's step in
   winds that vary over hundreds of metres; every sixth debris step); a piece lofted into a full
   pool is counted as lofted and untracked (the v2 behaviour), with its mass.
@@ -895,6 +895,7 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.21 (2026-12-29, Phase 16 slice C): in a generated town the map's edge moves with the storm. **Cost:** none for the hand-made towns; one comparison for each low piece at a damage step in a generated one. Approved.
 - v3.20 (2026-12-28, Phase 15 slice D): a heavy piece's middle is checked for having crossed a standing part whenever it moved more than half its thickness in a step, not only when it was already that fast as the step began (DEB-55). Hit
   by a falling roof section, a wall panel lying on a two-story home's upper floor went 10 cm into it for a tenth of a second and came out the same side: one piece in five validation storms (VEH-04, which allows none). The gap was there before the new
   wind. Costs one comparison per awake body. Approved.

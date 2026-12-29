@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.32) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
+Status: Approved (v1.33) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
 
 ## Purpose
 
@@ -119,6 +119,11 @@ Each used to walk every building to find what was new.
 - **Once, not twice:** the town is built once at startup (it was built and thrown away, then built again by the first reset), and the snapshot a step
   ends with is the one it began with, its damage and debris counts renewed: nothing else in it changes during a step.
 
+### Towns that grow while the sim runs (v1.33, Phase 16 slice C)
+
+A generated town (Spec 24) has a number of its own beside the run's seed, and is named by both, as `medium:12`. Its homes, trees, poles and cars join the world tile by tile as the storm comes near. The lists only ever grow, at their end: a number once given stays. Which tile joins is decided at damage steps from the storm's place and what flies, so runs repeat (rule 6), whatever
+the frame rate or the threads' load. The frame message and the heavy engine's step each carry the tiles that joined since the last one, and each thread lays them out itself before it reads anything else of that message. Spec 24's Slice C has the rules.
+
 ## Interface
 
 ```ts
@@ -229,6 +234,7 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
   other three may be hurt. The cost of drawing a larger town isn't in it. *Met since Phase 14's slice D* (2026-12-24: a step 7% more, a frame 5% less;
   27% and 36% more before it): buildings wait for their wind (Spec 03 v2.18) and a frame leaves out what nobody has changed (v1.27).
   *v1.31*: 0.7 to 0.9 ms a step more (7.01 → 7.71, 7.25 → 8.05, 7.15 → 8.05 and 7.29 → 8.21), a frame the same but for chance.
+- *(v1.33)* Tiles of a generated town join a running sim on every thread, and are left behind: TOWN-22, 23, 28 and 29 (Spec 24).
 - **SIM-20** *(v1.25)*: At every step of a pass through each town, the heavy and detail engines are sent exactly the buildings that a full walk of
   the town finds changed since they were last sent.
 
@@ -262,6 +268,7 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.33 (2026-12-29, Phase 16 slice C): tiles that join a running sim, on every thread. The hand-made towns are unchanged. **Cost** (Spec 24): a tile's layout, 6 ms on each of three threads, 0.08 tiles a second at an EF4's speed. Approved.
 - v1.32 (2026-12-28, Phase 16 slice A): SIM-19's town of four mixed towns can be chosen in the app, so that its loading and memory can be measured there; its layout moved from the test harness into the sim (`src/sim/previewTowns.ts`). Only the first of the four has its streets laid. No model code changed. **Cost:** none in the other towns. Approved.
 - v1.31 (2026-12-28, BL-149, accepted by the user): SIM-19's limit for a step is in ms, 1 ms more for four towns, about what 10% of a step was during Phase 14 (0.9 to 1.2 ms of 8.8 to 11.6). As a share it
   failed after Phase 15 (10 to 13%). One town's step got a fifth cheaper with this tornado (9.03 → 7.25 ms), so the same extra counts for more: the damage checks of the other three towns take
