@@ -126,6 +126,9 @@ export class WindRateBound {
     return Number.isFinite(this.rate);
   }
 
+  /** The most the wind can rise in each step (m/s) where `wait` was last asked. */
+  rise = 0;
+
   /** Steps the point (x, z) can wait before its wind could be `margin` m/s higher, 1 to `maxSkip`. `far`:
    *  it is beyond the damage range. `reach`: the point stands for all within this distance of it (m). */
   wait(x: number, z: number, margin: number, maxSkip: number, far = false, reach = 0): number {
@@ -160,6 +163,7 @@ export class WindRateBound {
       if (gap <= 0) rateHere += orbitRateHere;
       else kMax = Math.min(kMax, Math.floor(gap / this.bandStep));
     }
+    this.rise = rateHere;
     return Math.max(1, Math.min(Math.floor(margin / Math.max(rateHere, 1e-9)), kMax));
   }
 }

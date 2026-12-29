@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.21) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.22) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -234,6 +234,12 @@ A look after a wait first lets the inside pressure catch up over the steps misse
 a debris hit; a change by anyone (`World.touch`); the detail zone taking or giving back the house; a new roughness field; a new grid of the storm's wind; new
 tornado settings; the wind anywhere coming to change 25% faster than when the waits were given. In a wind tunnel nothing waits.
 
+*A generated town's homes (v2.22, Spec 24).* There are thousands, most of them far from the core, and a new grid of the storm's wind comes every second. It
+and a new roughness field end only the waits they could make wrong. Each look keeps how much more the wind may rise during the wait than the wait allows for; a
+new grid takes from it what it changes at the home, and the wait ends when nothing is left. New ground ends the waits of the homes next to a node that
+changed. The first full wait after a look is shortened to the home's own step of the fifteen (by its number), so that thousands don't all come due in one step
+again. In the hand-made towns every home is looked at again, as before.
+
 ## Interface
 
 ```ts
@@ -300,6 +306,8 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
   nothing fails, whichever way the wind turns; no point's wind or pressure rises faster than a wait allows for, in the core, among its vortices, in the
   rear-flank winds, or as the tornado grows.
 - **DMG-19** *(v2.18)*: Whatever could make a wait wrong ends it: each cause listed under Waiting is seen at the next damage step.
+- **DMG-20** *(v2.22)*: In a generated town no wait is wrong either when the storm's wind grid or the ground is renewed, and a storm breaks the same parts at the same
+  steps, waiting or not, within DMG-18's tolerances. A renewal wakes fewer than half of the homes, and no step has more than three times the mean number of looks.
 - **DMG-14**: Every house has its closest approach to the core edge: the minimum over
   damage steps with an active tornado of (distance from the house center to the axis − R_max)
   at that step, in m (negative inside the core; +∞ before any); damaged, destroyed and
@@ -359,6 +367,9 @@ changes too fast for any wait. Houses and typed buildings: 1.24 → 0.80 ms a ph
 
 ## Changelog
 
+- v2.22 (2026-12-29, Phase 16 slice C): a generated town's homes aren't all looked at again with each new grid of the storm's wind (Waiting, DMG-20). All 19,000
+  near the storm came due in the same step twice a second, 25 ms and more each time, seven steps' worth. **Cost:** less; two reads of the wind grid for each home a second.
+  The hand-made towns are unchanged. Approved.
 - v2.21 (2026-12-28, Phase 15 slice D): house strengths refitted to the balanced wind (Spec 01 v4.0). Its inflow
   hugs the ground, so for the same speed at 10 m a roof and walls feel more wind, and every class of house reached
   its steps at lower speeds: standard houses' DOD 3 in the held-out towns fell from 95.7 to 91.1 mph (expected 96,

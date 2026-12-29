@@ -234,7 +234,7 @@ export function worldOf(town: TownLayout): World {
   let awake: (readonly [number, number])[] = [[0, hood.buildings.length]];
   /** Buildings whose peak wind rose since the frame last took them, with a flag and that peak (mph) for each: noted
    *  while the building is at hand, so that a frame needn't fetch thousands of them for one number. */
-  const wait = new BuildingWait(all.length);
+  const wait = new BuildingWait(all.length, hood instanceof HomeGrid);
   const peaks: number[] = [];
   let peaked = new Uint8Array(all.length);
   let peakNow = new Float64Array(all.length);
@@ -460,7 +460,7 @@ export function worldOf(town: TownLayout): World {
         const home = b instanceof TownHome ? b : null;
         const was = !home || home.open;
         const failed = !(!was && calmFromCaps(b, wind, deficit, dt)) && updateBuilding(b, wind, deficit, dt, time, cb);
-        wait.looked(i, b.x, b.z, deficit, Math.abs(deficit - b.deficitIn), failed ? null : (apc) => quietRise(b, wind, apc), r > range);
+        wait.looked(i, b.x, b.z, deficit, Math.abs(deficit - b.deficitIn), failed ? null : (apc) => quietRise(b, wind, apc), r > range, 0, b.id);
         if (home && !failed && !hit && wait.long(i)) home.rest(was);
         if (failed) {
           changed = true;

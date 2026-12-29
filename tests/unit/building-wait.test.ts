@@ -10,12 +10,14 @@ import { SPARE_RATE, WindRateBound } from "../../src/core/wind/rateBound";
 import { pressureAt } from "../../src/core/wind/pressure";
 import { windAt } from "../../src/core/wind/windField";
 import { resolveImpact } from "../../src/core/impact/impact";
-import { uniformField } from "../../src/core/terrain/roughness";
+import { isField, uniformField } from "../../src/core/terrain/roughness";
+import type { RoughnessField } from "../../src/core/terrain/roughness";
 import { randomHouseSpec } from "../../src/sim/city";
-import { WAITING } from "../../src/sim/buildingWait";
+import { BuildingWait, WAITING } from "../../src/sim/buildingWait";
 import { createSim } from "../../src/sim/loop";
 import { createRng } from "../../src/sim/rng";
 import type { SimFrame, TornadoParams } from "../../src/sim/types";
+import { wholeTown } from "../../src/sim/towns/whole";
 import { createWorld } from "../../src/sim/world";
 import type { World } from "../../src/sim/world";
 import { baseState } from "../helpers";
@@ -128,6 +130,114 @@ describe("Spec 03, Spec 22 — buildings wait for their wind", () => {
       expect(Math.abs(inside(b[i]!) - inside(x)), `pressure in ${i}`).toBeLessThan(1);
     });
     expect(waited.w.looks).toBeLessThan(0.65 * full.w.looks);
+  });
+
+  describe("a generated town's homes, thousands of them", () => {
+    /** A storm over open ground whose roughness changes in one place, 200 m across, every second. */
+    const ground = (n: number): RoughnessField => {
+      const [cell, nx] = [50, 81];
+      const eff = Array.from({ length: 16 }, () => new Float32Array(nx * nx).fill(Math.log(0.3)));
+      for (const e of eff) for (let j = 58; j < 62; j++) for (let i = 58; i < 62; i++) e[i + j * nx] = Math.log(0.3 - 0.02 * Math.floor(n / 30));
+      return { kind: "field", version: 1 + Math.floor(n / 30), cell, nx, nz: nx, originX: -2000, originZ: -2000, lnZ0: eff[0]!, eff, outsideLn: Math.log(0.3) };
+    };
+    const fields = new Map<number, RoughnessField>();
+    const at = (n: number) => fields.get(Math.floor(n / 30)) ?? fields.set(Math.floor(n / 30), ground(n)).get(Math.floor(n / 30))!;
+
+    test("DMG-20: no wait is wrong when the storm's wind grid or the ground is renewed, few are ended by it, and homes looked at together don't stay together", () => {
+      const rng = createRng(6);
+      const N = 1500;
+      const homes = Array.from({ length: N }, () => ({ x: 3600 * rng() - 1800, z: 3600 * rng() - 1800, margin: 1 + 20 * rng() ** 2, wind: 0 }));
+      const wait = new BuildingWait(0, true);
+      wait.grow(N);
+      let renewals = 0;
+      let most = 0;
+      let late = 0;
+      const looks: number[] = [];
+      for (let n = 0; n < PASS.length; n++) {
+        const s = PASS[n]!;
+        wait.begin(s.tornado, at(n), s.time);
+        const renewed = n > 0 && (s.tornado.storm!.grid !== PASS[n - 1]!.tornado.storm!.grid || at(n) !== at(n - 1));
+        let looked = 0;
+        for (const [i, h] of homes.entries()) {
+          const wind = windAt({ x: h.x, y: 5, z: h.z }, s.tornado, at(n));
+          const speed = Math.hypot(wind.x, wind.z);
+          if (wait.waiting(i)) {
+            if (speed - h.wind > h.margin) late++;
+            continue;
+          }
+          looked++;
+          h.wind = speed;
+          wait.missed(i);
+          wait.looked(i, h.x, h.z, pressureAt(h.x, h.z, s.tornado), 0, () => h.margin, Math.hypot(h.x - s.tornado.center.x, h.z - s.tornado.center.z) > 540, 0, 7919 * i);
+        }
+        looks.push(looked);
+        if (renewed && n > 60) {
+          renewals++;
+          most = Math.max(most, looked);
+        }
+      }
+      expect(late).toBe(0);
+      expect(renewals).toBeGreaterThan(8);
+      // (All of them at every one before.)
+      expect(most).toBeLessThan(0.5 * N);
+      const mean = looks.slice(60).reduce((a, b) => a + b, 0) / (looks.length - 60);
+      expect(Math.max(...looks.slice(60))).toBeLessThan(3 * mean);
+    });
+
+    test("DMG-20: ground that changed wakes the homes on it, and only them; a field that covers other ground wakes all", () => {
+      const s = PASS[100]!;
+      const wait = new BuildingWait(0, true);
+      wait.grow(3);
+      const places = [[950, 950], [-1500, 900], [900, -1500]] as const;
+      const look = () => places.forEach(([x, z], i) => (wait.missed(i), wait.looked(i, x, z, 0, 0, () => 200, true, 0, 15 * i + 14 - 0)));
+      const f = at(0);
+      const go = (field: RoughnessField, k: number) => {
+        wait.begin(s.tornado, field, s.time + k * DT);
+        return places.map((_, i) => wait.waiting(i));
+      };
+      go(f, 0);
+      go(f, 1);
+      look();
+      const waiting = go(f, 2);
+      expect(waiting.filter(Boolean).length).toBeGreaterThan(1);
+      const other = { ...ground(60), version: 9 };
+      expect(isField(other)).toBe(true);
+      const now = go(other, 3);
+      expect(now[0]).toBe(false);
+      expect(now.slice(1).some(Boolean)).toBe(true);
+      expect(go({ ...other, version: 10, originX: -1950 }, 4)).toEqual([false, false, false]);
+    });
+
+    test("DMG-20: a storm over a generated town breaks the same parts at the same steps, waiting or not", () => {
+      const whole = wholeTown("small:1");
+      const pass = (on: boolean) => {
+        WAITING.on = on;
+        const w = createWorld(4, true, undefined, undefined, false, undefined, "small:1");
+        for (const i of [13, 14]) for (const j of [11, 12]) w.join(whole.tile(i, j));
+        const log: string[] = [];
+        for (const [n, s] of PASS.entries()) {
+          // (All of them at the last step, so that both end at the same moment.)
+          if (n === PASS.length - 1) w.lookAgain();
+          step(w, s, (id, part, index) => log.push(`${n} ${id} ${part} ${index}`));
+        }
+        return { w, log };
+      };
+      const [full, waited] = [pass(false), pass(true)];
+      expect(full.w.buildings.length).toBeGreaterThan(200);
+      expect(full.log.length).toBeGreaterThan(300);
+      // (But for the few a step late that Spec 03 accepts: 2 of 7,561 here, as when all were looked at again with every new wind grid.)
+      const when = (log: string[]) => new Map(log.map((l) => [l.slice(l.indexOf(" ") + 1), Number(l.split(" ")[0])] as const));
+      const [a, b] = [when(full.log), when(waited.log)];
+      expect([...b.keys()].sort()).toEqual([...a.keys()].sort());
+      const late = [...a].filter(([part, n]) => b.get(part) !== n).map(([part, n]) => b.get(part)! - n);
+      expect(late.length).toBeLessThanOrEqual(3);
+      expect(late.every((n) => n === 1)).toBe(true);
+      full.w.buildings.forEach((b, i) => {
+        expect(Math.abs(waited.w.buildings[i]!.peakMph - b.peakMph), `peak wind of ${i}`).toBeLessThan(0.25);
+        expect(Math.abs(waited.w.buildings[i]!.deficitIn - b.deficitIn), `pressure in ${i}`).toBeLessThan(1);
+      });
+      expect(waited.w.looks).toBeLessThan(0.65 * full.w.looks);
+    });
   });
 
   describe("what wakes a waiting building", () => {
