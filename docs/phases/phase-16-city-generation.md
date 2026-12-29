@@ -161,7 +161,7 @@ Two unknowns can sink the plan, so they come first.
 | Page memory after loading | 1.4 GB, 35 s into an EF4 | at most 2.5 GB | 2.1 GB with that city, 3.5 GB with four mixed towns built. A metro: about 2.5 to 2.9 GB *(estimate)* |
 | Page memory after a 50 km path through it | 3.0 GB after five ordinary storms in a row | at most 3.0 GB | needs slice C |
 | Graphics memory | 249 MB | at most 500 MB | 257 MB and some 80 MB of buffers with that city |
-| The three benchmark scenes | | within 10% of the phase's start, same fingerprints | @same |
+| The three benchmark scenes | | within 10% of the phase's start, same fingerprints | the same run to the last bit in the two town scenes; heavy engine 0.8% faster, within the noise |
 
 **Benchmark scenes:** none is added; that needs the user's OK. The generated towns' passes are timed by a validation test, as the four-town size target is. Phones get a type they can carry as their opening town; slice A's figures say which.
 
@@ -266,3 +266,54 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 
 1. The user's word to start.
 2. Make the changes slice A needs in the existing specs, and approve slice A's part of Spec 24.
+
+## Slice notes
+
+### A — A city to the horizon, and one winding street (2026-12-28)
+
+**In the app:** "Winding street (preview)" and "Four mixed towns (preview)" in the Town list, and "City all round (look only)" under Display, for the mixed town. All three go again when slices B and C bring the real thing.
+
+**The street.** Roads are lines and arcs with short lists by 32 m cell; the sim and the ground's shader read the same lists. Compared pixel by pixel in the app, the drawn surface and the simulated one differed at none of some 178,500 points, looked at down to 8 cm. The hand-made towns keep their own lookup.
+
+**The picture.** Haze doesn't end it, as the plan had assumed: with the storm on it runs from 6 to 150 km. So shapes are drawn to 12 km, where a house is a pixel wide, and beyond that the ground has the city's color.
+The first version missed the target by far (first line below). What helped, with the same picture (Spec 06, decision 31): far shapes in one buffer a town with their depth worked out at the corners; near tiles drawn by cells; hidden insides left out and flush boxes joined.
+
+| On time, High, 1920 × 1080, Apple M5 | Start | Chaser | Street | 100 m above | Quick turns and jumps |
+|---|---|---|---|---|---|
+| Today, without the city | 100% | 100% | 100% | – | – |
+| First version | 100% | 55% | 88% | 71% | 88% |
+| Far shapes in one piece | 100% | 90% | 99% | 88% | 94% |
+| **As it is now** | 100% | 95.7% | 99.7% | 99.3% | 99.3% |
+
+One run each, with an EF4 going over the town. The chaser's view has little to spare. The worst picture took 33 ms, on a jump to another place kilometres away; 1 of 335 pictures during quick turns was late, 5 of 155 after jumps. From the chaser's view the late ones wait for the graphics card (48 of 53 had the main thread done within 14 ms); of the 10 late ones in the moves, the main thread took too long for 4.
+Variants taken in turns in one run put the city at 1.2 ms a picture from the chaser's view and 1.6 ms from 100 m up.
+
+**Load and memory**, whole page with all its threads, read from its process at the end of 35 s of an EF4:
+
+| | First picture | Page memory | Most it ever took | Graphics memory |
+|---|---|---|---|---|
+| Mixed town | 1.9 s | 1.4 GB | 2.1 GB | 249 MB |
+| With the city all round | 2.5 s | 2.1 GB | 2.5 GB | 257 MB of pictures, and some 80 MB of buffers |
+| Four mixed towns (26 km², 14,040 houses) | 4.6 s | 3.5 GB | 4.4 GB | 249 MB |
+
+- The full frame tests with the city read 4.8 and 6.0 s to the first picture. In the second the page was loading behind another tab for its first seconds; why the first took longer isn't known. Three other runs took 2.3 to 2.5 s.
+- **What is built costs memory: some 0.1 GB a km²,** since every thread keeps its own copy of the town. Four towns built at once are over the 2.5 GB proposed. A metro won't build 26 km² at once but the 10 to 14 round the storm (Spec 24, Cost); with the city round it that comes to about 2.5 to 2.9 GB *(estimate from the figures above)*.
+  So slice C has to watch memory as closely as time.
+
+**What it taught for slice C**
+- Readings one after another mislead: the graphics card changes its speed with the load, and the same scene read 18.0 and then 13.4 ms. Variants have to take turns in one run; what counts is the frame test.
+- Cells have to know how far their buildings reach out of them, or a long building's end vanishes at the picture's edge. There is a test for it.
+- Period: 2,600 m isn't a whole number of 110 m blocks, so repeating the town by its size left an empty strip. Tiles that meet need whole blocks.
+
+**Four towns in the app:** load and memory above; 100% of frames on time from the opening view, at full speed. Only the first town has its streets laid.
+
+**Sources:** [phase-16-sources.md](phase-16-sources.md); what they changed is in Spec 24 v0.19 and Spec 25 v0.2.
+
+**Benchmark:** `bench:heavy` against `fbf49f9`, the slice's start: 3.73 ms a step against 3.77, the same results to the last pose and hit. Only this one, because the hand-made towns gained no objects and no work per step, just one question at each ground lookup, which the heavy engine asks most.
+`npm run same` against `fbf49f9`: the mixed town and the houses-only town run the same to the last bit over the 12 s it compares.
+
+**Checks:** `npm run verify:fast` passes.
+
+**Noticed on the way, not part of this slice:**
+- The storm's long haze stays after the storm is switched off.
+- The real town could be drawn with joined boxes and without hidden insides too, as its copies are, while a building is undamaged. Not measured.
