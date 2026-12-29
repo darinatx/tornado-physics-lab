@@ -4,7 +4,7 @@
  */
 import { ROAD_CLASSES, ROADS } from "../../config/roads";
 import type { RoadClassId } from "../../config/roads";
-import { STREETS } from "../../config/terrain";
+import { PARKING, STREETS } from "../../config/terrain";
 import type { Surface } from "./paving";
 
 export interface Point {
@@ -36,6 +36,26 @@ export interface DriveLine {
   readonly walk?: { readonly off: number; readonly straight: boolean };
 }
 
+/** A straight strip of a lot (Spec 24, Slice D): from the middle of one end along (dx, dz), so long and half as wide (m). Plain ones of a lot don't
+ *  overlap; stalls and islands lie on them. */
+export interface Pad {
+  readonly x: number;
+  readonly z: number;
+  readonly dx: number;
+  readonly dz: number;
+  readonly length: number;
+  readonly half: number;
+  readonly kind: PadKind;
+  /** Stalls: the width of each along the strip, and how far left of its middle the line lies that they face (none: open at both ends). */
+  readonly stall?: number;
+  readonly spine?: number;
+}
+export type PadKind = "asphalt" | "concrete" | "island" | "stalls";
+/** What stands in a strip's place for the kind; a positive number there is its stalls' width. */
+const PAD = { asphalt: 0, concrete: -1, island: -2 } as const;
+/** No line that the stalls face. */
+const OPEN = 1e3;
+
 const CLASS_IDS = Object.keys(ROAD_CLASSES) as RoadClassId[];
 export const KIND = { line: 0, arc: 1, corner: 2 } as const;
 /** Numbers a piece and a drive take: three texels and two. */
@@ -52,7 +72,8 @@ export interface RoadNet {
    */
   readonly pieces: Float64Array;
   /** The driveways, 8 numbers each: the door's middle, the way out, length, half-width; then its walk: how far left of it the front door is
-   *  (0: no walk), and the walk's length to the street (0: it runs to the drive). */
+   *  (0: no walk), and the walk's length to the street (0: it runs to the drive). Before them the strips of lots: the same first five, half the
+   *  width with a minus, what it is (`PAD`), and where the line lies that its stalls face; plain ones first. */
   readonly drives: Float64Array;
   /** The lookup's first corner (m) and its cells. */
   readonly x0: number;
@@ -255,12 +276,63 @@ function onWalk(n: RoadNet, q: number, s: number, v: number, margin: number): bo
   return !length && s >= ROADS.walkBed - margin && v >= Math.min(0, off) - margin && v <= Math.max(0, off) + margin;
 }
 
+/** Is (x, z) on a strip of a lot, within `margin` m? */
+function onPad(D: Float64Array, q: number, x: number, z: number, margin: number): boolean {
+  const [dx, dz] = [D[q + 2]!, D[q + 3]!];
+  const [ux, uz] = [x - D[q]!, z - D[q + 1]!];
+  const s = ux * dx + uz * dz;
+  return s >= -margin && s <= D[q + 4]! + margin && Math.abs(ux * dz - uz * dx) <= margin - D[q + 5]!;
+}
+
+/** The strip of a lot at (x, z) that counts there: an island before the pavement round it. "stalls" are only paint. */
+function padIn(n: RoadNet, c: number, x: number, z: number, margin: number): Exclude<PadKind, "stalls"> | null {
+  const from = n.cells[c]! + n.cells[c + 1]!;
+  const to = from + n.cells[c + 2]!;
+  let on: Exclude<PadKind, "stalls"> | null = null;
+  for (let k = from; k < to; k++) {
+    const q = n.list[k]! * DRIVE;
+    if (n.drives[q + 5]! >= 0) break;
+    const kind = n.drives[q + 6]!;
+    if (kind > 0 || !onPad(n.drives, q, x, z, kind === PAD.island ? -margin : margin)) continue;
+    if (kind === PAD.island) return "island";
+    on = kind === PAD.concrete ? "concrete" : "asphalt";
+  }
+  return on;
+}
+
+/** Is (x, z) on a lot, within `margin` m? */
+export function onRoadLot(n: RoadNet, x: number, z: number, margin = 0): boolean {
+  const c = cellAt(n, x, z);
+  const on = c < 0 ? null : padIn(n, c, x, z, margin);
+  return on === "asphalt" || on === "concrete";
+}
+
+/** Is (x, z) on a painted stall line of a lot? */
+export function onRoadStall(n: RoadNet, x: number, z: number): boolean {
+  const c = cellAt(n, x, z);
+  if (c < 0) return false;
+  const from = n.cells[c]! + n.cells[c + 1]!;
+  const h = PARKING.line / 2;
+  for (let k = from; k < from + n.cells[c + 2]!; k++) {
+    const q = n.list[k]! * DRIVE;
+    if (n.drives[q + 5]! >= 0) break;
+    const w = n.drives[q + 6]!;
+    if (w <= 0 || !onPad(n.drives, q, x, z, h)) continue;
+    const [ux, uz] = [x - n.drives[q]!, z - n.drives[q + 1]!];
+    const s = ux * n.drives[q + 2]! + uz * n.drives[q + 3]!;
+    const v = ux * n.drives[q + 3]! - uz * n.drives[q + 2]!;
+    if (Math.abs(s - w * Math.round(s / w)) <= h || Math.abs(v - n.drives[q + 7]!) <= h) return true;
+  }
+  return false;
+}
+
 function onDriveIn(n: RoadNet, c: number, x: number, z: number, d: number, margin: number): boolean {
   if (d < -margin) return false;
   const from = n.cells[c]! + n.cells[c + 1]!;
   const to = from + n.cells[c + 2]!;
   for (let k = from; k < to; k++) {
     const q = n.list[k]! * DRIVE;
+    if (n.drives[q + 5]! < 0) continue;
     const [dx, dz] = [n.drives[q + 2]!, n.drives[q + 3]!];
     const [ux, uz] = [x - n.drives[q]!, z - n.drives[q + 1]!];
     const s = ux * dx + uz * dz;
@@ -287,6 +359,8 @@ export function roadSurface(n: RoadNet, x: number, z: number): Surface | null {
   if (d <= (curb ? -STREETS.gutter : 0)) return "asphalt";
   if (d <= 0) return "gutter";
   if (onDriveIn(n, c, x, z, d, 0)) return "drive";
+  const lot = padIn(n, c, x, z, 0);
+  if (lot && lot !== "island") return lot === "asphalt" ? "lot" : "drive";
   return curb && d <= STREETS.curb ? "curb" : null;
 }
 
@@ -295,7 +369,9 @@ export function roadWithin(n: RoadNet, x: number, z: number, margin: number): bo
   const c = cellAt(n, x, z);
   if (c < 0) return false;
   const d = nearest(n, c, x, z);
-  return d <= STREETS.curb + margin || onDriveIn(n, c, x, z, d, margin);
+  if (d <= STREETS.curb + margin || onDriveIn(n, c, x, z, d, margin)) return true;
+  const lot = padIn(n, c, x, z, margin);
+  return lot === "asphalt" || lot === "concrete";
 }
 
 /** The paved share of the square cell around each node of a grid (Spec 17): counted at points `ROADS.shareStep` apart, each by how much of the
@@ -312,6 +388,7 @@ export function roadShare(n: RoadNet, g: { cell: number; originX: number; origin
     const d = nearest(n, c, x, z);
     const road = d < NO_STREET ? cover(d - (ROAD_CLASSES[CLASS_IDS[found]!].curb ? STREETS.curb : 0)) : 0;
     let drive = 0;
+    let lot = 0;
     const from = n.cells[c]! + n.cells[c + 1]!;
     for (let k = from; k < from + n.cells[c + 2]!; k++) {
       const q = n.list[k]! * DRIVE;
@@ -319,9 +396,14 @@ export function roadShare(n: RoadNet, g: { cell: number; originX: number; origin
       const [ux, uz] = [x - n.drives[q]!, z - n.drives[q + 1]!];
       const s = ux * dx + uz * dz;
       const half = n.drives[q + 5]!;
-      const w = half + flareAt(half, d);
       const v = ux * dz - uz * dx;
       const span = (a: number, lo: number, hi: number) => Math.max(0, Math.min(a + h / 2, hi) - Math.max(a - h / 2, lo)) / h;
+      if (half < 0) {
+        const kind = n.drives[q + 6]!;
+        if (kind <= 0) lot += (kind === PAD.island ? -1 : 1) * span(s, 0, n.drives[q + 4]!) * span(v, half, -half);
+        continue;
+      }
+      const w = half + flareAt(half, d);
       let own = span(s, 0, n.drives[q + 4]!) * span(v, -w, w);
       const [off, length] = [n.drives[q + 6]!, n.drives[q + 7]!];
       if (off !== 0) {
@@ -332,7 +414,7 @@ export function roadShare(n: RoadNet, g: { cell: number; originX: number; origin
       }
       drive = Math.max(drive, own);
     }
-    return Math.min(1, road + drive * (1 - road));
+    return Math.min(1, road + Math.max(drive, Math.min(1, lot)) * (1 - road));
   };
   // (Only the grid's cells that a cell of the lookup with something in it touches.)
   const due = new Uint8Array(out.length);
@@ -361,7 +443,7 @@ export function roadShare(n: RoadNet, g: { cell: number; originX: number; origin
  * The lookup over these roads, their corners and what leads to them. A drive's length follows from the streets: straight out from its door
  * until its whole width is past the curb.
  */
-export function roadNet(stretches: readonly Stretch[], corners: readonly Corner[], drives: readonly DriveLine[]): RoadNet {
+export function roadNet(stretches: readonly Stretch[], corners: readonly Corner[], drives: readonly DriveLine[], pads: readonly Pad[] = []): RoadNet {
   const pieces = new Float64Array(PIECE * (stretches.length + corners.length));
   stretches.forEach((s, k) => {
     const c = s.curve;
@@ -373,7 +455,12 @@ export function roadNet(stretches: readonly Stretch[], corners: readonly Corner[
   });
   corners.forEach((c, k) => pieces.set([KIND.corner, CLASS_IDS.indexOf(c.cls), 0, c.r, c.c.x, c.c.z, c.mid.x, c.mid.z, Math.cos(c.sweep), Math.sin(c.sweep), c.limit, 0], (stretches.length + k) * PIECE));
   const bare = gridded(pieces, new Float64Array(0));
-  const lines = new Float64Array(DRIVE * drives.length);
+  const lines = new Float64Array(DRIVE * (pads.length + drives.length));
+  // (Whoever only wants the pavement stops at the first that isn't plain.)
+  const plain = (p: Pad) => p.kind === "asphalt" || p.kind === "concrete";
+  [...pads.filter(plain), ...pads.filter((p) => p.kind === "island"), ...pads.filter((p) => p.kind === "stalls")].forEach((p, k) =>
+    lines.set([p.x, p.z, p.dx, p.dz, p.length, -p.half, p.kind === "stalls" ? p.stall! : PAD[p.kind], p.kind === "stalls" ? (p.spine ?? OPEN) : 0], k * DRIVE),
+  );
   /** From (x, z) straight out until this much on either side is past the curb. */
   const out = (v: DriveLine, k: number, x: number, z: number, half: number): number => {
     // (In steps of 5 cm, over as many at once as its farthest edge still is from being past.)
@@ -389,9 +476,9 @@ export function roadNet(stretches: readonly Stretch[], corners: readonly Corner[
   };
   drives.forEach((v, k) => {
     const w = v.walk;
-    lines.set([v.x, v.z, v.dx, v.dz, out(v, k, v.x, v.z, v.half + (v.half < 1 ? 0 : STREETS.flare)), v.half, w?.off ?? 0, w?.straight ? out(v, k, v.x + w.off * v.dz, v.z - w.off * v.dx, STREETS.walkHalf) : 0], k * DRIVE);
+    lines.set([v.x, v.z, v.dx, v.dz, out(v, k, v.x, v.z, v.half + (v.half < 1 ? 0 : STREETS.flare)), v.half, w?.off ?? 0, w?.straight ? out(v, k, v.x + w.off * v.dz, v.z - w.off * v.dx, STREETS.walkHalf) : 0], (pads.length + k) * DRIVE);
   });
-  return drives.length ? gridded(pieces, lines, bare) : bare;
+  return lines.length ? gridded(pieces, lines, bare) : bare;
 }
 
 /** `bare`: the same roads without their drives, if they are laid out already. */
@@ -417,6 +504,10 @@ function gridded(pieces: Float64Array, drives: Float64Array, bare?: RoadNet): Ro
   }
   const D = drives;
   for (let q = 0; q < D.length; q += DRIVE) {
+    if (D[q + 5]! < 0) {
+      box([D[q]!, D[q]! + D[q + 4]! * D[q + 2]!], [D[q + 1]!, D[q + 1]! + D[q + 4]! * D[q + 3]!], (D[q + 6]! === PAD.island || D[q + 6]! > 0 ? 1 : reach) - D[q + 5]!);
+      continue;
+    }
     const l = Math.max(D[q + 4]!, D[q + 7]!);
     box([D[q]!, D[q]! + l * D[q + 2]!], [D[q + 1]!, D[q + 1]! + l * D[q + 3]!], Math.max(D[q + 5]! + STREETS.flare, Math.abs(D[q + 6]!) + STREETS.walkHalf) + reach);
   }
@@ -452,6 +543,7 @@ function gridded(pieces: Float64Array, drives: Float64Array, bare?: RoadNet): Ro
         ? (x: number, z: number) => {
             const s = (x - D[q]!) * D[q + 2]! + (z - D[q + 1]!) * D[q + 3]!;
             const v = (x - D[q]!) * D[q + 3]! - (z - D[q + 1]!) * D[q + 2]!;
+            if (D[q + 5]! < 0) return Math.hypot(Math.max(0, -s, s - D[q + 4]!), Math.max(0, Math.abs(v) + D[q + 5]!));
             const drive = Math.hypot(Math.max(0, -s, s - D[q + 4]!), Math.max(0, Math.abs(v) - D[q + 5]! - STREETS.flare));
             const [off, length] = [D[q + 6]!, D[q + 7]!];
             return off === 0 ? drive : Math.min(drive, Math.hypot(Math.max(0, -s, s - (length || WALK_OUT)), Math.max(0, Math.abs(v - off) - STREETS.walkHalf)));
@@ -459,7 +551,8 @@ function gridded(pieces: Float64Array, drives: Float64Array, bare?: RoadNet): Ro
         : P[q] === KIND.corner
           ? (x: number, z: number) => Math.hypot(x - P[q + 4]!, z - P[q + 5]!) - P[q + 10]! / P[q + 8]!
           : (x: number, z: number) => pieceDistance(P, q, x, z);
-    const within = k < np && P[q] === KIND.corner ? 0 : reach;
+    // (Paint and islands are only looked at where they lie.)
+    const within = k < np ? (P[q] === KIND.corner ? 0 : reach) : D[q + 5]! < 0 && (D[q + 6]! > 0 || D[q + 6]! === PAD.island) ? 1 : reach;
     for (let j = Math.max(0, Math.floor((b.z0 - z0) / cell)); j <= Math.min(nz - 1, Math.floor((b.z1 - z0) / cell)); j++)
       for (let i = Math.max(0, Math.floor((b.x0 - x0) / cell)); i <= Math.min(nx - 1, Math.floor((b.x1 - x0) / cell)); i++)
         if (comes(x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell, cell / 2, dist, within)) {

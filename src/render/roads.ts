@@ -5,11 +5,15 @@
 import * as THREE from "three";
 import { TOWN_VIEW } from "../config/render";
 import { ROAD_CLASSES, ROADS } from "../config/roads";
-import { STREETS } from "../config/terrain";
+import { PARKING, STREETS } from "../config/terrain";
 import { DRIVE, PIECE } from "../core/terrain/roads";
 import type { RoadNet } from "../core/terrain/roads";
+import { STREET_COLOR } from "./streets";
 
 const f = (v: number) => v.toFixed(4);
+const vec = (c: readonly number[]) => `vec3(${c.map(f).join(", ")})`;
+/** A parking lot's asphalt: grayer than a street's, as in the mixed town (linear). */
+const LOT_COLOR = STREET_COLOR.asphalt.map((v, k) => v + 0.18 * (STREET_COLOR.concrete[k]! - v));
 /** Entries of the list, pieces and drives in a row of their textures: a large town has more pieces than a texture has rows. */
 const ROW = 1024;
 const PIECES = 256;
@@ -49,6 +53,18 @@ export function roadTexels(n: RoadNet): RoadTexels {
  */
 export const ROAD_IN = `
 float roadWide(vec2 n, mat2 foot) { return max(abs(dot(n, foot[0])) + abs(dot(n, foot[1])), 1e-3); }
+// A lot's color at w and how much of the pixel (p m across) it covers: its asphalt, its concrete, the paint on them, and islands with and without
+// their curbs (padIn and onRoadStall in core/terrain/roads.ts).
+vec4 lotPaint(vec2 w, float p, float plain, float black, float pale, float lines, float isle, float green) {
+  float paved = min(black + pale, 1.0);
+  float cover = max(paved - green, 0.0);
+  if (cover <= 0.0) return vec4(0.0);
+  float close = 1.0 - smoothstep(0.05, 0.6, p);
+  vec3 asphalt = ${vec(LOT_COLOR)} * (0.88 + 0.24 * mix(streetNoise(w / 7.0), 0.5, plain)) * (1.0 + 0.2 * close * (streetHash(floor(w * 12.0)) - 0.5));
+  vec3 concrete = ${vec(STREET_COLOR.concrete)} * (0.84 + 0.2 * mix(streetNoise(w / 2.6), 0.5, plain));
+  vec3 c = mix(asphalt, ${vec(STREET_COLOR.paint)}, lines * (0.82 + 0.18 * streetNoise(w / 1.3)));
+  return vec4(mix(c, concrete, clamp((pale + isle - green) / cover, 0.0, 1.0)), cover);
+}
 vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
   drawn = 0.0;
   if (cell.y + cell.z < 0.5) return vec4(0.0);
@@ -129,6 +145,12 @@ vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
   // (In a town they are part of the ground's paved share from there on.)
   float near = fade ? 1.0 - smoothstep(${f(TOWN_VIEW.roads[0])}, ${f(1.5 * TOWN_VIEW.roads[0])}, p) : 1.0;
   if (near <= 0.0) nd = 0;
+  // A lot's strips: asphalt, concrete, paint, islands, and islands inside their curbs.
+  float black = 0.0;
+  float pale_ = 0.0;
+  float lines = 0.0;
+  float isle = 0.0;
+  float green = 0.0;
   for (int k = 0; k < nd; k++) {
     int q = roadEntry(from + np + k);
     vec4 a = roadDrive(q, 0);
@@ -136,6 +158,24 @@ vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
     vec2 u = w - a.xy;
     float s = dot(u, a.zw);
     float v = u.x * a.w - u.y * a.z;
+    if (b.y < 0.0) {
+      float along_ = max(dot(abs(a.zw), px), 1e-4);
+      float over = max(dot(abs(a.wz), px), 1e-4);
+      if (b.z > 0.0) {
+        const float LINE = ${f(PARKING.line / 2)};
+        float field = streetSpan(s, -LINE, b.x + LINE, along_) * streetSpan(v, b.y - LINE, LINE - b.y, over);
+        lines = max(lines, field * max(stallLines(s, b.z, along_), streetSpan(v - b.w, -LINE, LINE, over)));
+        continue;
+      }
+      float c = streetSpan(s, 0.0, b.x, along_) * streetSpan(v, b.y, -b.y, over);
+      if (b.z > -0.5) black += c;
+      else if (b.z > -1.5) pale_ += c;
+      else {
+        isle += c;
+        green += streetSpan(s, ${f(STREETS.curb)}, b.x - ${f(STREETS.curb)}, along_) * streetSpan(v, b.y + ${f(STREETS.curb)}, -b.y - ${f(STREETS.curb)}, over);
+      }
+      continue;
+    }
     float hw = b.y + step(1.0, b.y) * flare;
     vec2 m = abs(a.zw);
     float c = streetSpan(s, 0.0, b.x, max(dot(m, px), 1e-4)) * streetSpan(v, -hw, hw, max(dot(m.yx, px), 1e-4));
@@ -164,7 +204,11 @@ vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
   }
   // (Of what is road in the pixel, what isn't asphalt is gutter and curb: at a crossing, where one road's middle hides the other's gutter, none.)
   float rim = clamp(1.0 - (1.0 - pale) / max(1.0 - bare, 1e-4), 0.0, 1.0);
-  return streetPaint(at, p, edge, smoothstep(2.0, 8.0, p), d, road, drive * near, 0.0, along, 0.0, afar, curb * ${f(STREETS.gutter)}, rim, curb);
+  vec4 street = streetPaint(at, p, edge, smoothstep(2.0, 8.0, p), d, road, drive * near, 0.0, along, 0.0, afar, curb * ${f(STREETS.gutter)}, rim, curb);
+  if (black + pale_ <= 0.0) return street;
+  vec4 lot = lotPaint(at, p, smoothstep(2.0, 8.0, p), black, pale_, lines, isle, green) * vec4(1.0, 1.0, 1.0, near);
+  float cover = street.a + lot.a * (1.0 - street.a);
+  return vec4(mix(lot.rgb, street.rgb, street.a / max(cover, 1e-4)), cover);
 }`;
 
 export class RoadLayer {

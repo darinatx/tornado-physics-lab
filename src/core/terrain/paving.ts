@@ -3,7 +3,7 @@
  * sim's ground cover, the roughness field and the drawing, each reading it in constant time.
  */
 import { PARK_PATHS, PARKING, STREETS } from "../../config/terrain";
-import { onRoadDrive, roadDistance, roadShare, roadSurface, roadWithin } from "./roads";
+import { onRoadDrive, onRoadLot, onRoadStall, roadDistance, roadShare, roadSurface, roadWithin } from "./roads";
 import type { RoadNet } from "./roads";
 
 export interface Paving {
@@ -64,7 +64,7 @@ export const STALL_PITCH = 2 * PARKING.length + PARKING.aisle;
 /** Directions a street leaves a crossing in: north −Z, south +Z, east +X, west −X. */
 export const ARM = { north: 1, south: 2, east: 4, west: 8 } as const;
 
-export type Surface = "asphalt" | "gutter" | "curb" | "drive" | "path";
+export type Surface = "asphalt" | "gutter" | "curb" | "drive" | "path" | "lot";
 
 /** Farther from a curb than any point asked about: no street on that side. */
 const NO_STREET = 1e6;
@@ -128,7 +128,11 @@ export function onDrive(p: Paved, x: number, z: number, margin = 0): boolean {
 
 /** Is (x, z) on a block's own paved lot, or within `margin` m of it? */
 export function onLot(p: Paved, x: number, z: number, margin = 0): boolean {
-  if (isRoads(p) || isRoadMap(p)) return false;
+  if (isRoads(p)) return onRoadLot(p, x, z, margin);
+  if (isRoadMap(p)) {
+    const n = p.netAt(x, z);
+    return !!n && onRoadLot(n, x + p.dx, z + p.dz, margin);
+  }
   const bi = Math.floor((x - p.x0) / p.blockX);
   const bj = Math.floor((z - p.z0) / p.blockZ);
   if (bi < 0 || bj < 0 || bi >= p.nx || bj >= p.nz) return false;
@@ -176,7 +180,12 @@ export function surfaceAt(p: Paved, x: number, z: number): Surface | null {
 }
 
 /** Is (x, z) on a painted stall line? The ground's shader (src/render/streets.ts) does the same. */
-export function onStallLine(p: Paving, x: number, z: number): boolean {
+export function onStallLine(p: Paved, x: number, z: number): boolean {
+  if (isRoads(p)) return onRoadStall(p, x, z);
+  if (isRoadMap(p)) {
+    const n = p.netAt(x, z);
+    return !!n && onRoadStall(n, x + p.dx, z + p.dz);
+  }
   const bi = Math.floor((x - p.x0) / p.blockX);
   const bj = Math.floor((z - p.z0) / p.blockZ);
   if (bi < 0 || bj < 0 || bi >= p.nx || bj >= p.nz) return false;

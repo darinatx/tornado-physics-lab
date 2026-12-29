@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.33) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
+Status: Approved (v1.34) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
 
 ## Purpose
 
@@ -268,6 +268,7 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.34 (2026-12-29, Phase 16 slice D): typed buildings have numbers of their own, from 2²⁰ on (`FIRST_BLOCK`), so homes and typed buildings can both join a running sim and none is ever renumbered; homes still come first wherever numbers are sorted. They join, leave and come back with their tile (Spec 24, TOWN-51). The hand-made towns run as before, to the last bit. **Cost:** none in the step. Approved.
 - v1.33 (2026-12-29, Phase 16 slice C): tiles that join a running sim, on every thread. The hand-made towns are unchanged. **Cost** (Spec 24): a tile's layout, 6 ms on each of three threads, 0.08 tiles a second at an EF4's speed. Approved.
 - v1.32 (2026-12-28, Phase 16 slice A): SIM-19's town of four mixed towns can be chosen in the app, so that its loading and memory can be measured there; its layout moved from the test harness into the sim (`src/sim/previewTowns.ts`). Only the first of the four has its streets laid. No model code changed. **Cost:** none in the other towns. Approved.
 - v1.31 (2026-12-28, BL-149, accepted by the user): SIM-19's limit for a step is in ms, 1 ms more for four towns, about what 10% of a step was during Phase 14 (0.9 to 1.2 ms of 8.8 to 11.6). As a share it

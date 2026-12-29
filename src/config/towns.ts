@@ -226,6 +226,39 @@ export const TOWN_LOTS = {
   wide: 15,
 } as const;
 
+/** Sites and their lots (Spec 24, Slice D and Parking). Lengths in m; estimates and look only unless a source is named. */
+export const LOTS = {
+  /** Land set aside for shops along a main road: half a square kilometer's deep strip, and in small towns half an old block. */
+  strip: 118,
+  shallow: 46,
+  /** Lawn between a lot and its road, and clear ground along a site's other sides. */
+  lawn: 3,
+  side: 3,
+  /** Half a way in's width before it flares (two 12 ft lanes), and the least distance between two of one lot (TxDOT, 40 mph). */
+  wayHalf: 3.66,
+  waysApart: 61,
+  /** Stalls in a row before an island, how long one is, and the shortest worth having. */
+  run: 14,
+  island: 1.83,
+  leastIsland: 0.6,
+  /** Walk along a large store's front, and round small shops and sheds. */
+  walkway: 4,
+  shopWalk: 1.8,
+  storeDepth: [30, 42],
+  storeLeast: 30,
+  smallShop: { width: [16, 20], depth: [12, 16] },
+  /** Stalls by floor, homes and seats (Spec 24, Parking): shops and large stores a m², apartments a home, sheds one for so many m² up to the first ones and then for so many more. */
+  rate: { shop: 0.043, store: 0.051, flat: 1.5, shed: 93, shedMore: 460, shedFirst: 1900 },
+  /** Floor for each apartment, stairs and walls with it (m²). */
+  homeFloor: 90,
+  /** Shares of stalls taken, at the building's end and at the far one (Spec 23, as in the mixed town). */
+  taken: { shops: [0.75, 0.15], flats: [0.4, 0.4], yards: [0.35, 0.35], trailers: [0.5, 0.5] },
+  /** Apartment courts: from the land's edge to a building, a building's depth, from it to the stalls, its width by plan and at least, between two, and the green inside. */
+  flats: { edge: 6, depth: [12.5, 14.5], walk: 5, width: 46, least: 20, gap: 9, green: 16 },
+  /** A truck court: from the docks to the far side with its row of trailers (56 with, 40 clear without); a trailer's place; half its way in's width. */
+  court: { deep: 56.5, clear: 40, trailer: 4, trailerLong: 16.2, wayHalf: 5.5 },
+} as const;
+
 /** Tiles of a generated town that is built as the storm comes (Spec 24, Slice C). Lengths in m. */
 export const TOWN_TILES = {
   /** Built when the storm's reach is this near, folded up again once it is this far past. */

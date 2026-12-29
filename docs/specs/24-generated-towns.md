@@ -1,8 +1,9 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.38) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.39) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
-and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29, 49 and 50.
+and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29, 49 and 50;
+and slice D's part, that is *How a town is made* → steps 5 and 6 for shops, apartments, mobile homes, industry, schools and churches in small towns and the country, *Slice D: sites, lots, the small town and the country*, *Parking* for what stands in those, *Names*, the first two points of *The town's number, and the storm's path*, TOWN-12, 14, 17, 18, 20, 24, 34, 39, 43 to 45 for small and rural towns, TOWN-16 without the opening view (slice F), and TOWN-51 to 53.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -297,6 +298,22 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
 - Each tile holds its own data, though they repeat, so that memory is measured as a city without repeats would need it.
 - The storm doesn't touch it: it has no physics, no damage and no effect on the wind, and the panel says so.
 
+### Slice D: sites, lots, the small town and the country
+
+*Approved, slice D.* What stands on land that isn't for homes, and how it reaches the storm.
+
+- **A site is planned whole:** one piece of land with its buildings, its lot, its ways in and its lawn, as a rectangle with its front to a road. The order is building → floor area → stalls → land, so a lot is never what was left over. A site is laid out on paper first, along straight axes of its own, and then turned to its road; nothing in it knows the angle.
+  Kinds: large store, small shops, a block of old main street, apartment court, shed with a truck court, church, school, mobile home park, farmstead.
+- **Sites come before homes.** They are placed along their road, longest wish first, each where its whole rectangle is clear of roads, land highways keep clear and other sites; homes, trees, poles and driveways keep off them. A site that fits nowhere at its size tries the next smaller one, so that no zoned land stays empty (TOWN-35).
+- **A lot is made of straight strips** (pads): plain asphalt or concrete, painted stalls, and islands, each a rectangle at any angle. They are entries of the list that driveways are in, eight numbers each, told apart by a negative half-width. So the lookup, the paved share of the ground, the sending to other threads and the shader's textures stay as they are, and what is drawn is what the sim uses (TOWN-52).
+  *Plain strips of one lot don't overlap*, so their shares add up; stalls and islands lie on top of them. A row of stalls is one entry, however long: its lines are every 2.74 m along it.
+- **Ways in** are wide driveways, 7.3 m and flared, from the lot's edge to the curb, square to the road.
+- **Typed buildings join and leave with their tile,** as homes do, but are built at once when it joins: there are at most a few dozen to a tile, and a storm breaks most of those it reaches. They stay open when the tile is left behind. Their numbers have a range of their own (Spec 08), so homes that join later move none.
+- **Their roughness is there before they are,** like the homes': a tile's sums count them as laid out, and what the storm did to them is laid over that (Spec 17).
+- **The small town.** Its highway is its main street. *Old middle:* shops wall to wall along both sides, facing the highway at the edge of the walk, their lots behind them off the side street. *Farther out along it:* shops of the years since on strips 46 m deep, each with a lane and two rows of stalls between it and the road. *Behind:* one school with its field, a church or more on corners of the old grid, one or two courts of apartments, a sheds' yard by the highway at the edge of town, and a mobile home park on the edge.
+  About one church to 500 people and one school to a town of this size *(estimate: Oklahoma's towns of 1,000 to 5,000 people mostly have one school site with all grades, or two, and more churches than that)*.
+- **The country.** One quarter section in four has a farmstead on a country road (Spec 25), and the hamlet at the crossing has its homes, a church and a shop or two. Barns and bins are plain shapes until slice E, with no damage of their own, and the app says so.
+
 ### Parking
 
 The user asked for it on 2026-12-28: apartments, shops, offices, industry and the rest need places for their cars. **Room for cars is part of the lot:** it is set aside together with the building, before either is placed, so a car park is never what happens to be left over.
@@ -465,7 +482,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-13**: Every highway crossing is recorded with its place, roads, angle, widths and which road will pass over, and none is missing.
 - **TOWN-14**: Every road has a name, no two different roads of a town share one, no two main roads or highways of a metro and no two of its towns do either (100 large and 50 major metros), and the report names the streets nearest its rating point, start and end.
 - **TOWN-15**: The mixed and the houses-only town are as before: all three benchmark scenes keep their fingerprints.
-- **TOWN-16**: The app opens on a generated medium city; the Town control lists the five types and the mixed town; New town changes the number, and typing a number back brings its town back.
+- **TOWN-16**: The app opens on a generated medium city (from slice F on; until then on the mixed town); the Town control lists the five types and the mixed town; New town changes the number, and typing a number back brings its town back.
 - **TOWN-17** *(validation)*: Nothing goes through a building or a slab, and nothing impossible happens (SIM-18), in an EF4 pass over a town of each type.
 - **TOWN-18** *(validation, timed)*: In the default EF4 wedge's pass through each type's densest stretch, every one of the app's threads stays within its budget (Spec 18, with BLDG-15's 10% for spread).
 - **TOWN-19** *(validation, timed)*: Load time, memory and frames on time stay within the phase doc's targets in the largest town.
@@ -505,6 +522,9 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-42**: Every main road that comes onto a freeway's land goes straight on across it, squarely enough (29°* or more) and clear of a junction's loops; the others end at another main road before it. None stops on that land. None lies on a highway that follows its line for part of a tile edge.
 - **TOWN-43**: Everyone has a place to park: in 20 towns of each type the stalls of shops since 1950, offices, newer apartments, industry and schools are within ±15%* of the table's figure for their floor, homes or seats.
 - **TOWN-44**: Every lot can be used: all stalls whole and on an aisle, every aisle joined to the lot's way in and that to its street, and no stall, aisle or way in on a building, a tree, another lot or a road, at any angle.
+- **TOWN-51**: Typed buildings join a running storm with their tile: each keeps the number it got, whatever joins later, every thread has the same ones under the same numbers, and the ground's roughness is the same just before a tile joins and just after.
+- **TOWN-52**: A lot is drawn as the sim has it: at any angle, from any height and distance, the shader's text and the lookup agree on lot, concrete, island, stall line and way in, and the paved share of a cell is what is paved in it.
+- **TOWN-53**: Parked vehicles stand whole in a stall, at a dock or in the trailers' row, nose or tail to the line they face, at any angle, as many as Spec 23's shares give, and none on another, a building or an island.
 - **TOWN-45**: Lots are where they belong: a shop's between it and the main road, an apartment's within 60 m* of its building, trucks apart from cars with 40 m* clear before every dock, and downtown 15–25%* of the land, no lot there larger than half a block*. A school's nearest spaces are within 45 m* of its building, and no block of shops, old or new, is without a lot unless its shops fill it.
 - **TOWN-47**: Neighborhoods vary: in 20 towns no two neighborhoods of one age that share more than 40 m of a side have the same layout in the same direction, every layout of the 1950s–60s and of the time since 2000 comes in at least one neighborhood in fifteen*, and at most one quarter in ten* of these ages has a street along all four sides (before: 98–100%). The two can be told apart from the air: the later one has more than twice* the share of dead ends.
 - **TOWN-48**: Two rows of homes fit between streets: in 20 towns, in each age from the 1950s on, at most 1%* of homes stand alone between the street they face and another within 72 m that runs the same way, and at most 1.5%* of the land is farther than 32 m* from every home and street.
@@ -525,6 +545,7 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
 - **A long path** costs no more per step, only more steps: 20 km at 15 m/s are 22 minutes. What grows with it is memory (Tiles left behind) and the report. A reduced building needs its damage, causes and missing parts, about 0.3 kB *(estimate)*: 13 MB for
   44,000 homes. *Measured in slice C* along 16 km of a major metro, all of the page's threads: 0.84 GB after 1.2 km, 1.42 after 6, 2.10 after 12, 2.35 after 15.6, and at the end 50 to 80 MB more a km, which makes about 2.6 to 2.7 GB after 20 km *(estimate)*, within the target of 3.0, and would have made 4 to 5 after 50. It isn't the reduced homes: it is the records of
   everything on the tiles passed (trees, cars, poles, name plates and their state, on three threads) and the page's drawing buffers for them. For paths longer than 20 km a tile left behind would have to go out of the lists themselves, with one packed block kept of it. The buildings, cars and trees that slices D to G add take from the same room, so TOWN-30 measures it again.
+- **Sites and lots** (slice D, *targets*): laying a tile's sites out at most 1 ms on top of its 6.5; a lot 10 to 40 entries of eight numbers, as much as 10 to 40 driveways; the ground's shader at most 0.1 ms more of a picture with a lot filling it. Per step nothing but what stands under the core: a typed building there costs what one does in the mixed town (Spec 22), a parked car what it does there (Spec 23).
 - **Layout out to 12 km:** 450 km² round the camera, 100 of them in view. At today's 0.23 s a km² that would take minutes, so a layout may hold only places and sizes: at most 10 ms a km² *(target)*, in view first.
   *Measured in slice B* on an Apple M5, one thread, 365 tiles of all five types with their trees, poles and cars: 6.3 ms a tile on average (large metros 7.1, major 6.7, the slowest 34), 14.4 before it was made faster with the same result. So 450 km² take 4.4 s of one thread, the 100 in view 1 s. With one to four neighborhoods a tile and room for two rows (v0.28) it stays the same: 5.8–6.2 ms against 5.9–6.0 for the version before, measured by turns.
 - **The plan of a whole town** *(measured)*: 14 to 20 ms for the three small types, 0.16 s for a large metro and 0.9 s for a major one, once when the town is made.
@@ -606,9 +627,13 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 35. **Folded by difference, not by summary** (slice C): the difference from a new home is as small as a summary and loses nothing, so a storm that turns back needs no rule of its own.
 36. **Homes drawn by themselves only once something happened to them** (slice C): most homes in the storm's reach never lose a shingle, and as part of the tile's finished buffer they cost the page nothing. Trees, poles and cars sway, bend or move all round the storm, so they are drawn live as soon as their tile joins.
 37. **A thread that lays out ahead, and no waiting for it** (slice C): laying out a tile in the step that needs it held the sim up for 10 to 30 ms, and a new roughness window for longer. Waiting for a thread would make a run depend on the clock. So its work is only taken if it is there, and the result is the same either way.
+38. **Lots inside the driveways' entries** (slice D), as walks are (decision 21): no new list, texture or message, and one more branch in the shader where a lot is. Lists of their own would have needed a place in each of the six things that carry a tile's roads.
+39. **Typed buildings built as their tile joins,** not on demand like homes (slice D): a tile has 0 to 40 of them against 180 homes, and what the storm reaches it mostly breaks. *(Revisit with downtowns, slice F.)*
+40. **Sites turned as a whole** (slice D): the mock-up laid stalls out beside their road and had them cut by it at an angle. On straight axes of its own a lot can be checked once, and is as right at 137° as at 0°.
 
 ## Changelog
 
+- v0.39 (2026-12-29, slice D): sites, lots, the small town and the country (new section; decisions 38 to 40); TOWN-51 to 53 new; TOWN-16's opening view waits for slice F. Slice D's part approved. **Cost:** under Cost.
 - v0.38 (2026-12-29, slice C): a home opened again in a tile that was left is put away at the tile's next turn (Left behind; TOWN-29). Nothing did, so it stayed open, 22 kB, until the storm or something fast came back; found on the 15 km path. No result changes. **Cost:** one look at each home of a left tile every 6 s.
 - v0.37 (2026-12-29, slice C, the user): the longest path is 20 km instead of 50 (Decided by the user, 7; the town's map; TOWN-30; Cost).
 - v0.36 (2026-12-29, slice C, the user): no half-mile roads that only cross open land (How a town is made, step 5; TOWN-50).

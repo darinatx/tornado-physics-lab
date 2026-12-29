@@ -7,8 +7,8 @@ import { IMPACT } from "../config/impacts";
 import { PARKING, STREETS } from "../config/terrain";
 import { BUS_COLOR, CAR_COLORS, TRAILER_COLOR, VEHICLES, VEHICLE_MOTION, VEHICLE_PLACES } from "../config/vehicles";
 import type { VehicleKind } from "../config/vehicles";
-import { bayCenter, blockToWorld, footprint } from "../core/blocks/layout";
-import type { BlockBuilding } from "../core/blocks/types";
+import { bayCenter, blockToWorld, footprint, layoutBlock } from "../core/blocks/layout";
+import type { BlockBuilding, BlockSpec } from "../core/blocks/types";
 import type { Building, WallPanel } from "../core/damage/types";
 import { dirToWorld } from "../core/impact/envelope";
 import type { VehicleBox } from "../core/impact/envelope";
@@ -18,6 +18,8 @@ import { rooms } from "../core/structure/contents";
 import { curbDistance, onDrive, STALL_PITCH } from "../core/terrain/paving";
 import { pushedIn } from "../core/vehicles/crush";
 import type { Paved, Paving } from "../core/terrain/paving";
+import type { Pad } from "../core/terrain/roads";
+import type { LotPad } from "./towns/sites";
 import { CITY } from "./city";
 import { blockRect, mixedTownPlan } from "./mixedTown";
 import type { HandTownId, PavedLot, Rect, TownPlan } from "./mixedTown";
@@ -155,6 +157,60 @@ export function roadVehicles(seed: number, houses: readonly (Pick<Building, "id"
       return;
     }
   });
+  return gripped(seed, out);
+}
+
+/** The places of a strip of stalls at any angle (Spec 24): each middle, and the way to the line it faces. */
+export function stallsOf(p: Pad): Stall[] {
+  if (p.kind !== "stalls") return [];
+  const out: Stall[] = [];
+  const n = Math.round(p.length / p.stall!);
+  const spine = p.spine!;
+  // (Left of the way along: (dz, −dx).)
+  const rows = Math.abs(spine) < 1e-6 ? [[p.half / 2, -1], [-p.half / 2, 1]] : [[0, Math.sign(spine)]];
+  for (const [mid, to] of rows as [number, number][])
+    for (let k = 0; k < n; k++) {
+      const s = (k + 0.5) * p.stall!;
+      out.push({ x: p.x + s * p.dx + mid * p.dz, z: p.z + s * p.dz - mid * p.dx, dx: to * p.dz, dz: -to * p.dx });
+    }
+  return out;
+}
+
+/** The vehicles on a site's lot, by the mixed town's rules (Spec 23): shoppers near the doors, trailers backed up to docks and in their row. */
+export function lotVehicles(seed: number, site: { readonly blocks: readonly BlockSpec[]; readonly pads: readonly LotPad[] }): VehicleSpec[] {
+  const rng = createRng(seed);
+  const P = VEHICLE_PLACES;
+  const out: VehicleSpec[] = [];
+  const jitter = () => (rng() - 0.5) * 2;
+  const add = (kind: VehicleKind, place: VehiclePlace, x: number, z: number, yaw: number) =>
+    out.push({ id: out.length, kind, place, x, z, y: 0, yaw, color: kind === "trailer" ? TRAILER_COLOR : pick(CAR_COLORS, rng()), grip: 1 });
+  for (const b of site.blocks) {
+    if (b.type !== "warehouse") continue;
+    for (const w of layoutBlock(b, createRng(b.seed)).bays) {
+      if (!w.door || rng() >= P.trailers) continue;
+      const c = bayCenter(b, w, 0);
+      const n = LOCAL_NORMALS[w.face]!;
+      const reach = VEHICLES.trailer.length / 2 + 0.6;
+      const at = blockToWorld(b, c.x + n.x * reach, 0, c.z + n.z * reach);
+      const d = dirToWorld(b, { ...n, y: 0 });
+      add("trailer", "dock", at.x, at.z, noseYaw(d.x, d.z));
+    }
+  }
+  const fields = site.pads.filter((p) => p.taken).map((p) => ({ p, stalls: stallsOf(p) }));
+  const near = (s: Stall) => Math.min(...site.blocks.map((b) => Math.hypot(s.x - b.x, s.z - b.z)));
+  const away = fields.filter((f) => f.p.taken![0] !== f.p.taken![1]).flatMap((f) => f.stalls.map(near));
+  const [lo, hi] = [Math.min(...away), Math.max(...away)];
+  for (const { p, stalls } of fields)
+    for (const s of stalls) {
+      const [u, back, a, b, c] = [rng(), rng(), jitter(), jitter(), jitter()];
+      const kind = p.trailers ? "trailer" : pick(CARS, rng());
+      const [first, last] = p.taken!;
+      if (u >= (first === last ? first : first + ((last - first) * (near(s) - lo)) / Math.max(hi - lo, 1))) continue;
+      const slack = (p.half * (Math.abs(p.spine!) < 1e-6 ? 1 : 2)) / 2 - 0.3 - VEHICLES[kind].length / 2 + 0.1 * a;
+      const way = back < P.backedIn ? -1 : 1;
+      const side = P.off * b;
+      add(kind, "stall", s.x + s.dx * slack - s.dz * side, s.z + s.dz * slack + s.dx * side, noseYaw(way * s.dx, way * s.dz) + P.crooked * c);
+    }
   return gripped(seed, out);
 }
 

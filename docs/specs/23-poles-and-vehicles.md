@@ -1,6 +1,6 @@
 # Spec 23 — Power Poles and Vehicles
 
-Status: Approved (v1.13) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
+Status: Approved (v1.14) — Phase 13 slice D. Scope agreed with the user 2026-12-21; technical values
 sourced and chosen by Claude (CLAUDE.md rule 1).
 
 ## Purpose
@@ -345,6 +345,7 @@ profiling slice (Spec 18 decision 10), 3.97 after the phase's four last fixes. T
 
 ## Changelog
 
+- v1.14 (2026-12-29, Phase 16 slice D): vehicles on lots at any angle (Spec 24, TOWN-53): the mixed town's shares by use, crooked and off the middle as there; trailers at the docks of a truck court and in the row opposite. The two hand-made towns are unchanged. **Cost:** none per vehicle beyond today's. Approved.
 - v1.13 (2026-12-29, Phase 16 slice C): main roads carry a line of poles on one side, laid by the tile edge it belongs to, so both neighbors have the same (Spec 24, TOWN-21); a car in a garage joins the storm with its home. The two hand-made towns are unchanged. Approved.
 - v1.12 (2026-12-28, Phase 16 slice B): lines along generated streets run along every other one that is long enough, from its first free place on, and begin anew where a drive or a crossing leaves no place within a span (UTIL-01). In a generated town every home has a garage (Spec 24), and cars stand at the curb there too, as many per home as in the mixed town (0.45 of the 0.4 without a garage). The two hand-made towns are unchanged. Approved.
 - v1.11 (2026-12-28, Phase 16 slice A): lines along any street (Spec 24): the wind across each half span, spans shortened in bends so the wires stay within 2 m of the verge, guys at bends. Lines along x are as before, to the bit. Approved.

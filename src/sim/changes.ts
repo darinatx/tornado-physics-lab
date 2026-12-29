@@ -5,7 +5,7 @@
 
 const NONE: readonly number[] = [];
 
-/** Typed buildings are numbered from here on, homes from 0 (Spec 08 v1.35): homes that join while the storm runs move none of their numbers. Far more
+/** Typed buildings are numbered from here on, homes from 0 (Spec 08 v1.34): homes that join while the storm runs move none of their numbers. Far more
  *  than a run can ever have homes. */
 export const FIRST_BLOCK = 2 ** 20;
 

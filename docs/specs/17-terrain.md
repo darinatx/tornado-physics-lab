@@ -1,6 +1,6 @@
 # Spec 17 — Terrain Roughness and Ground Cover
 
-Status: Approved (v1.13) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
+Status: Approved (v1.14) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
 and recorded below (CLAUDE.md rule 1).
 
 ## Purpose
@@ -406,6 +406,7 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.14 (2026-12-29, Phase 16 slice D): in a generated town typed buildings count in a tile's sums as laid out, before and after they join, and what the storm did to them is laid over that; lots at any angle count as paved, less their islands (Spec 24, TOWN-51, TOWN-52). The two hand-made towns' fields are unchanged. **Cost:** one entry for each 20 m cell a typed building covers, once a tile. Approved.
 - v1.13 (2026-12-29, Phase 16 slice C): the window as built: it goes by what the storm can damage, the ground beyond it is its own edge's, and it is made in parts ahead of time. The two hand-made towns' fields are unchanged to the last bit. Approved.
 - v1.12 (2026-12-29, Phase 16 slice C): in a generated town the field is a window that follows the storm (Spec 24, TOWN-28). The two hand-made towns' fields are unchanged. **Cost:** 131,000 nodes for 9 × 9 tiles where the mixed town has 78,000, made anew once per tile of the storm's way, spread over steps. Approved.
 - v1.11 (2026-12-28, Phase 16 slice A): TERR-29 holds for streets at any angle too (Spec 24, TOWN-10). The two towns' fields are unchanged. Approved.
