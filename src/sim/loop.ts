@@ -62,6 +62,7 @@ import { blockSurfaceAt, failedPartKey, resolveBlockImpact } from "../core/block
 import type { BlockBuilding } from "../core/blocks/types";
 import { blockTownState } from "./blockColliders";
 import type { BlockTownState } from "./blockColliders";
+import { FIRST_BLOCK } from "./changes";
 import type { TownState } from "./townColliders";
 import { TERRAIN } from "../config/terrain";
 import { TerrainSender } from "../core/terrain/roughness";
@@ -286,9 +287,8 @@ export function createSim(
    *  revision it has of each (0: as built). */
   function blockChanges(changed: readonly number[], sent: number[]): BlockTownState[] {
     const out: BlockTownState[] = [];
-    const houses = world.buildings.length;
     for (const i of changed) {
-      const j = i - houses;
+      const j = i - FIRST_BLOCK;
       const b = world.blocks[j];
       if (!b || (sent[j] ?? 0) === b.rev) continue;
       sent[j] = b.rev;
@@ -479,8 +479,9 @@ export function createSim(
       lagShifts.applied(r.n);
     }
   }
-  /** Building id → index (impacts on stand-ins name the house by id). */
+  /** Building id → number (impacts on stand-ins name the house by id), and how many of each kind have one. */
   let indexById = new Map<number, number>();
+  let numbered = { homes: 0, blocks: 0 };
   /** Every observer, through one fan-out (Spec 13: the record, a recorder, the tunnel). */
   /** The timing hook's clock (Spec 18): it stands still during what isn't the step's own work. */
   const clock = () => performance.now() - (config.timing?.aside ?? 0);
@@ -621,7 +622,7 @@ export function createSim(
   /** Draws for those hits' fragility (perforation), deterministic in hit order. */
   let hitRng = createRng(seed ^ 0x2c1b3c6d);
   function applyTownHit(h: TownHit, path: "detail" | "heavy" = "detail"): void {
-    const block = world.blocks[h.house - world.buildings.length];
+    const block = world.blocks[h.house - FIRST_BLOCK];
     if (block) {
       if (h.plane > 3 || h.vn <= 0) return;
       const m = { label: h.label, family: h.family, mass: h.mass, dims: h.dims };
@@ -928,12 +929,16 @@ export function createSim(
     if (!coming) return;
     if (!config.stillMap) debris.followStorm(s.center.x, s.center.z);
     coming.step(s, terrainNow(), debris, now);
-    // (No typed buildings yet: every number is a home's.)
-    for (let i = indexById.size; i < world.buildings.length; i++) {
-      const b = world.buildings[i]!;
-      indexById.set(b.id, i);
+    for (; numbered.homes < world.buildings.length; numbered.homes++) {
+      const b = world.buildings[numbered.homes]!;
+      indexById.set(b.id, numbered.homes);
       // (Its inside pressure has followed the outside's until now.)
       if (!config.tunnel) b.deficitIn = pressureAt(b.x, b.z, s);
+    }
+    for (; numbered.blocks < world.blocks.length; numbered.blocks++) {
+      const b = world.blocks[numbered.blocks]!;
+      indexById.set(b.id, FIRST_BLOCK + numbered.blocks);
+      if (!config.tunnel) b.deficitIn.fill(pressureAt(b.x, b.z, s));
     }
   }
 
@@ -1153,7 +1158,8 @@ export function createSim(
     sliding.clear();
     torn.clear();
     attachHeavy();
-    indexById = new Map([...world.buildings, ...world.blocks].map((b, i) => [b.id, i]));
+    indexById = new Map([...world.buildings.map((b, i) => [b.id, i] as const), ...world.blocks.map((b, j) => [b.id, FIRST_BLOCK + j] as const)]);
+    numbered = { homes: world.buildings.length, blocks: world.blocks.length };
     debris.onImpact = (b, q, p) => {
       if (observers.size) taps.impact?.(indexById.get(b.standInFor ?? b.id) ?? -1, q, "debris", p, stepCount * dt);
     };

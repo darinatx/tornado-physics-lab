@@ -5,7 +5,11 @@
 
 const NONE: readonly number[] = [];
 
-/** The buildings that changed, in the order they did (houses first, then typed buildings, as impacts number them).
+/** Typed buildings are numbered from here on, homes from 0 (Spec 08 v1.35): homes that join while the storm runs move none of their numbers. Far more
+ *  than a run can ever have homes. */
+export const FIRST_BLOCK = 2 ** 20;
+
+/** The buildings that changed, in the order they did, by their numbers (typed buildings' from `FIRST_BLOCK` on, as impacts number them).
  *  Each reader keeps its own place and may find one that is as it last saw it: it compares. */
 export class ChangeLog {
   private readonly log: number[] = [];

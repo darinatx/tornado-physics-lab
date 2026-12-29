@@ -31,6 +31,7 @@ import { fitTo } from "./land";
 import type { TileLand } from "./land";
 import { hoodsOf } from "./hoods";
 import { layPattern } from "./patterns";
+import type { Site } from "./sites";
 import { layPlots } from "./plots";
 import type { Plot } from "./plots";
 import type { Side } from "./rows";
@@ -235,6 +236,8 @@ export interface Tile {
   stretches: Stretch[];
   corners: Corner[];
   homes: TileHome[];
+  /** Buildings other than homes, each with its land, its lot and its ways in. */
+  sites: Site[];
   /** What is paved in it and round it. */
   net: RoadNet;
   trees: TreeSpec[];
@@ -308,7 +311,7 @@ export function layTile(p: TilePlan, i: number, j: number): Tile {
   const walls = new Places<TileHome>(30);
   for (const h of homes) walls.add(h);
   const trees = treesOf(p, i, j, streets, homes, walls, net);
-  return { i, j, graph, streets, stretches, corners, homes, net, trees, poles: polesIn(p, i, j, streets, walls, trees, net), cars: carsOf(p, i, j, streets, homes, net) };
+  return { i, j, graph, streets, stretches, corners, homes, sites: [], net, trees, poles: polesIn(p, i, j, streets, walls, trees, net), cars: carsOf(p, i, j, streets, homes, net) };
 }
 
 function circleCorners(c: Point, out: Path): Corner[] {

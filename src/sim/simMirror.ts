@@ -17,6 +17,7 @@ import { SurfaceCache, SurfaceSender } from "../core/storm/surface";
 import { DetailView } from "./detailBackend";
 import { GroundTrack, packTile } from "./groundTrack";
 import type { TileMsg } from "./groundTrack";
+import { FIRST_BLOCK } from "./changes";
 import type { Sim } from "./loop";
 import { TownHome, isUntouched } from "./towns/home";
 import { isGenerated } from "./towns/townId";
@@ -93,7 +94,7 @@ export interface FrameMsg {
   /** Houses and typed buildings (Spec 22) that changed. */
   buildings: [number, HouseMsg][];
   blocks: [number, BlockState][];
-  /** Buildings of either kind whose peak wind rose, by number (houses first), and the peaks (mph). */
+  /** Buildings of either kind whose peak wind rose, by number, and the peaks (mph). */
   peaks: { idx: Int32Array; mph: Float64Array };
   /** The tornado at each damage step since the last frame, for closest approaches (`StormPath`). */
   path: Float64Array;
@@ -370,20 +371,20 @@ export class SimHost {
     const { world } = sim;
     const { town } = sim;
     const tiles = isGenerated(town) ? world.tiles.slice(this.tilesSent).map(({ i, j }): TileThings => {
-      const { homes, trees, poles, cars } = wholeTown(town).tile(i, j);
-      return { i, j, homes, trees, poles, cars };
+      const { homes, blocks, trees, poles, cars } = wholeTown(town).tile(i, j);
+      return { i, j, homes, blocks, trees, poles, cars };
     }) : [];
     this.tilesSent = world.tiles.length;
     // Buildings that changed.
-    const nHouses = world.buildings.length;
     const buildings: FrameMsg["buildings"] = [];
     const blocks: FrameMsg["blocks"] = [];
     for (const i of world.changes.since(this.changesRead)) {
-      if (i >= nHouses) {
-        const b = world.blocks[i - nHouses]!;
-        if (b.rev === this.blockRevs[i - nHouses]) continue;
-        this.blockRevs[i - nHouses] = b.rev;
-        blocks.push([i - nHouses, blockState(b)]);
+      if (i >= FIRST_BLOCK) {
+        const j = i - FIRST_BLOCK;
+        const b = world.blocks[j]!;
+        if (b.rev === (this.blockRevs[j] ?? 0)) continue;
+        this.blockRevs[j] = b.rev;
+        blocks.push([j, blockState(b)]);
         continue;
       }
       const b = world.buildings[i]!;
@@ -706,7 +707,7 @@ export class SimMirror implements AppSim {
     this.putAway();
     for (const [i, b] of m.blocks) Object.assign(K[i]!, b);
     const { idx, mph } = m.peaks;
-    for (let k = 0; k < idx.length; k++) (B[idx[k]!] ?? K[idx[k]! - B.length]!).peakMph = mph[k]!;
+    for (let k = 0; k < idx.length; k++) (B[idx[k]!] ?? K[idx[k]! - FIRST_BLOCK]!).peakMph = mph[k]!;
     path.receive(m.path);
     // Pieces, in the pool's order.
     for (const s of m.pieces.added) {

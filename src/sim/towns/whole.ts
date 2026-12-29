@@ -4,6 +4,7 @@
  */
 import { TILE, TOWN_TILES, TOWN_TYPES, USE } from "../../config/towns";
 import type { TownType } from "../../config/towns";
+import type { BlockSpec } from "../../core/blocks/types";
 import type { HouseSpec } from "../../core/damage/types";
 import type { PoleSpec } from "../../core/poles/load";
 import type { RoadMap } from "../../core/terrain/paving";
@@ -24,6 +25,8 @@ export interface TownTile {
   i: number;
   j: number;
   homes: HouseSpec[];
+  /** Typed buildings (Spec 22). */
+  blocks: BlockSpec[];
   trees: TreeSpec[];
   poles: PoleSpec[];
   cars: VehicleSpec[];
@@ -65,6 +68,7 @@ export class WholeTown implements RoadMap {
   /** The world's origin in the plan's coordinates. */
   readonly dx: number;
   readonly dz: number;
+  readonly top: number;
   /** The first tile's corner in the world. */
   readonly x0: number;
   readonly z0: number;
@@ -76,6 +80,7 @@ export class WholeTown implements RoadMap {
     const [type, number] = id.split(":") as [TownType, string];
     this.plan = planTown(type, Number(number));
     this.tiles = townTiles(this.plan);
+    this.top = TOWN_TYPES[type].tallest;
     this.n = this.plan.n / this.plan.q;
     const at = openingPlace(this.plan);
     [this.dx, this.dz] = [at.x, at.z];
@@ -136,6 +141,7 @@ export class WholeTown implements RoadMap {
       i,
       j,
       homes: t.homes.map((h) => move(h.spec)),
+      blocks: t.sites.flatMap((s) => s.blocks).map(move),
       trees: t.trees.map(move),
       poles: t.poles.map((p) => (p.stay ? { ...move(p), stay: { ...p.stay, x: p.stay.x - dx, z: p.stay.z - dz } } : move(p))),
       cars: t.cars.map(move),

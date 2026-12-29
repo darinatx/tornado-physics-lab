@@ -9,7 +9,7 @@ import { RoughnessBuilder } from "../core/terrain/roughness";
 import type { GroundCover, Obstacle, RoughnessField } from "../core/terrain/roughness";
 import type { Building, HouseSpec } from "../core/damage/types";
 import { blockToWorld } from "../core/blocks/layout";
-import type { BlockBuilding } from "../core/blocks/types";
+import type { BlockBuilding, BlockSpec } from "../core/blocks/types";
 import { panelHeight } from "../core/damage/layout";
 import { BAY, CELL } from "../core/blocks/types";
 import { TRACK_TILE_M } from "./groundTrack";
@@ -18,6 +18,7 @@ import type { TreeSpec } from "../core/trees/tree";
 import type { TreeState } from "../core/trees/load";
 import type { GroundTrack, TrackTile } from "./groundTrack";
 import { isUntouched } from "./towns/home";
+import { FIRST_BLOCK } from "./changes";
 
 /** What a house adds to the roughness as it stands now (Spec 17). A detailed house reads its stand-in. */
 export function obstacleOf(bIn: Building | HouseSpec): Obstacle {
@@ -80,7 +81,20 @@ export function blockObstacle(b: BlockBuilding): Obstacle {
 /** A typed building's obstacle, shared out over the grid cells it covers (Spec 22 v1.11): a mall is longer
  *  than the window buildings are averaged over. */
 export function blockObstacles(b: BlockBuilding): Obstacle[] {
-  const o = blockObstacle(b);
+  return shared(b, blockObstacle(b));
+}
+
+/** The same before anything has happened to it, from its specification alone. */
+export function blockAsBuilt(b: BlockSpec): Obstacle[] {
+  const T = BLOCK_TYPES[b.type];
+  if (T.onRoof) return [];
+  const footprint = b.width * b.depth;
+  const height = (b.elevation ?? T.unit?.floor ?? 0) + (b.stories ?? 1) * T.height;
+  const mid = height + (T.pitch ? (T.pitch * b.depth) / 4 : 0);
+  return shared(b, { x: b.x, z: b.z, footprint, frontal: (2 / Math.PI) * (b.width + b.depth) * (T.family === "framed" ? height : mid), height: T.family === "framed" ? height : mid, rubble: 0 });
+}
+
+function shared(b: Pick<BlockSpec, "x" | "z" | "yaw" | "width" | "depth">, o: Obstacle): Obstacle[] {
   const nx = Math.ceil(b.width / TERRAIN.cell);
   const nz = Math.ceil(b.depth / TERRAIN.cell);
   const n = nx * nz;
@@ -236,7 +250,7 @@ export class TownRoughness {
         changed = true;
       }
     }
-    for (const n of touched ?? Array.from({ length: buildings.length + this.blocks.length }, (_, k) => k)) {
+    for (const n of touched ?? [...buildings.keys(), ...this.blocks.map((_, j) => FIRST_BLOCK + j)]) {
       const b = buildings[n];
       if (b) {
         const rev = revOf(b);
@@ -251,7 +265,7 @@ export class TownRoughness {
         changed = true;
         continue;
       }
-      const i = n - buildings.length;
+      const i = n - FIRST_BLOCK;
       const k = this.blocks[i];
       if (!k || k.rev === this.blockRevs[i]) continue;
       this.blockRevs[i] = k.rev;

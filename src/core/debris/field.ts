@@ -761,7 +761,7 @@ export class DebrisField {
         return false;
       }
       // Houses: the first standing surface the step crosses stops it (no pass-through).
-      if (targets && (targets.blocksNear || Math.min(from.y, to.y) < LIGHT.houseTop)) {
+      if (targets && Math.min(from.y, to.y) < Math.max(LIGHT.houseTop, targets.blocksNear ? (targets.blockTop ?? Infinity) : 0)) {
         const hold = this.lightHit(from, to, targets);
         if (hold) {
           const side = hold.out ? LIGHT.standoff : -LIGHT.standoff;

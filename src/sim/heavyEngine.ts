@@ -17,9 +17,11 @@ import type { TerrainMsg } from "../core/terrain/roughness";
 import { CITY } from "./city";
 import { enginePiece, HeavyDebris } from "./heavyDebris";
 import type { TownHit } from "./structureWorld";
+import { createBlocks } from "../core/blocks/damage";
 import type { BlockBuilding } from "../core/blocks/types";
 import { applyBlockState, blockCopies } from "./blockColliders";
 import type { BlockTownState } from "./blockColliders";
+import { FIRST_BLOCK } from "./changes";
 import { townCopy } from "./townColliders";
 import { TownHome } from "./towns/home";
 import { HomeGrid } from "./towns/homeGrid";
@@ -40,7 +42,7 @@ export interface HeavyTake {
   vel: Vec3;
   /** rad/s, if it starts spinning (a wall tipping over). */
   angVel?: Vec3;
-  /** Index of the house it came from (typed buildings on from the houses; −1: none). */
+  /** Number of the building it came from (−1: none). */
   source: number;
   time: number;
   /** Small goods each object holds (kg, Spec 14 v1.4): spilled on a hard impact. */
@@ -153,7 +155,10 @@ export class HeavyEngine {
     const from = this.copies.length;
     this.homes!.join(i, j, homes);
     this.tiles.push([from, this.copies.length]);
-    this.debris.join(homes, from, t.cars);
+    const first = this.blocks.length;
+    const typed = createBlocks(t.blocks);
+    this.blocks.push(...typed);
+    this.debris.join(homes, from, typed, first, t.cars);
   }
 
   /** A generated town's homes whose parts were asked for a while ago are folded up again, but for those that stand in the physics world: a share of all
@@ -196,7 +201,7 @@ export class HeavyEngine {
     for (const t of msg.takes) {
       const p = stub(t);
       this.stubs.set(t.key, { p, sent: -1 });
-      this.debris.take(p, t.source < 0 ? NOBODY : (this.copies[t.source] ?? this.blocks[t.source - this.copies.length]!), t.time);
+      this.debris.take(p, t.source < 0 ? NOBODY : (this.copies[t.source] ?? this.blocks[t.source - FIRST_BLOCK]!), t.time);
     }
     // Swept this step: what lies on its slab goes with it, its own pieces that failed in this
     // same step included (the sweep's own debris is all light: Spec 04 v2.3).

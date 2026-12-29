@@ -121,6 +121,8 @@ export interface ImpactTargets {
   near(x: number, z: number, y?: number): readonly Building[];
   /** Typed buildings near a point (Spec 22); absent where there are none. */
   blocksNear?(x: number, z: number): readonly BlockBuilding[];
+  /** None of them reaches higher (m; absent: not known). */
+  readonly blockTop?: number;
   /** Vehicles whose middle may be within `r` m of a point, plus their own reach (Spec 23); absent where there are none. */
   vehiclesNear?(x: number, z: number, r: number): readonly VehicleBox[];
 }

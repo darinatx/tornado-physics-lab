@@ -25,6 +25,7 @@ import { blockGrid, nearBlock } from "../core/blocks/contact";
 import type { BlockBuilding } from "../core/blocks/types";
 import { applyBlockState, blockCopies, BlockColliders } from "./blockColliders";
 import type { BlockTownState } from "./blockColliders";
+import { FIRST_BLOCK } from "./changes";
 import { SLAB_DEPTH, townCopy } from "./townColliders";
 import type { TownState } from "./townColliders";
 import type { TreeBody } from "../core/trees/debris";
@@ -293,11 +294,10 @@ export class DetailEngine {
       sw.addTownHouse(i, c);
       built.set(i, this.townVersion.get(i) ?? 0);
     };
-    const nB = this.buildings.length;
     const blockSets = new Map<BlockBuilding, { rev: number; set: BlockColliders }>();
     const buildBlock = (b: BlockBuilding) => {
       if (blockSets.has(b)) return;
-      const index = nB + this.blocks.indexOf(b);
+      const index = FIRST_BLOCK + this.blocks.indexOf(b);
       const set = new BlockColliders(
         sw.world,
         b,

@@ -465,12 +465,15 @@ const GRID_MARGIN = 20;
 const NO_BLOCKS: readonly BlockBuilding[] = [];
 const gridKey = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096);
 
-/** A grid of typed buildings for `ImpactTargets.blocksNear`; undefined for none, so a town
- *  without them runs none of this. */
-export function blockGrid(blocks: readonly BlockBuilding[]): ((x: number, z: number) => readonly BlockBuilding[]) | undefined {
-  if (!blocks.length) return undefined;
-  const grid = new Map<number, BlockBuilding[]>();
-  for (const b of blocks) {
+/** Typed buildings by place, for `ImpactTargets.blocksNear`. */
+export class BlockGrid {
+  private readonly grid = new Map<number, BlockBuilding[]>();
+  /** Nothing of them stands higher (m). */
+  top = 0;
+
+  add(b: BlockBuilding): void {
+    const { grid } = this;
+    this.top = Math.max(this.top, b.top + 1);
     const c = Math.abs(Math.cos(b.yaw));
     const s = Math.abs(Math.sin(b.yaw));
     const hx = (c * b.width + s * b.depth) / 2 + GRID_MARGIN;
@@ -483,7 +486,16 @@ export function blockGrid(blocks: readonly BlockBuilding[]): ((x: number, z: num
         else grid.set(k, [b]);
       }
   }
-  return (x, z) => grid.get(gridKey(Math.floor(x / GRID), Math.floor(z / GRID))) ?? NO_BLOCKS;
+
+  readonly near = (x: number, z: number): readonly BlockBuilding[] => this.grid.get(gridKey(Math.floor(x / GRID), Math.floor(z / GRID))) ?? NO_BLOCKS;
+}
+
+/** The same for a list that stays as it is; undefined for none, so a town without them runs none of this. */
+export function blockGrid(blocks: readonly BlockBuilding[]): ((x: number, z: number) => readonly BlockBuilding[]) | undefined {
+  if (!blocks.length) return undefined;
+  const g = new BlockGrid();
+  for (const b of blocks) g.add(b);
+  return g.near;
 }
 
 const GLASS_SALT = { compact: 101, sheet: 102, rod: 105 } as const;

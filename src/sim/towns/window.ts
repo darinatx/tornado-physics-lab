@@ -10,7 +10,8 @@ import type { GroundCover, Obstacle, RoughnessField } from "../../core/terrain/r
 import { roadShare } from "../../core/terrain/roads";
 import type { TornadoState } from "../../core/wind/types";
 import type { GroundTrack } from "../groundTrack";
-import { obstacleOf, TrackOnGround, treeObstacle } from "../terrain";
+import { FIRST_BLOCK } from "../changes";
+import { blockAsBuilt, blockObstacles, obstacleOf, TrackOnGround, treeObstacle } from "../terrain";
 import type { World } from "../world";
 import { reachOf } from "./coming";
 import { isUntouched } from "./home";
@@ -82,6 +83,7 @@ export function sumsOfTile(town: WholeTown, i: number, j: number): TileSums {
     all.hFoot += o.height * o.footprint;
   };
   for (const h of t.homes) add(obstacleOf(h));
+  for (const b of t.blocks) for (const o of blockAsBuilt(b)) add(o);
   for (const w of t.trees) add(treeObstacle(w));
   // (Its roads are kept in the plan's coordinates.)
   const own = { x0: x0 + town.dx, z0: z0 + town.dz, x1: x0 + town.dx + TILE, z1: z0 + town.dz + TILE };
@@ -97,6 +99,7 @@ export class TownWindow {
   private readonly sums = new Map<number, TileSums>();
   /** What homes and trees that aren't as laid out any more add now, by their number in the world. */
   private readonly homes = new Map<number, Obstacle>();
+  private readonly blocks = new Map<number, Obstacle[]>();
   private readonly trees = new Map<number, { dod: number; o: Obstacle }>();
   readonly cover: GroundCover;
 
@@ -207,6 +210,7 @@ export class TownWindow {
     const builder = new RoughnessBuilder(this.cover, bounds, { outsideLn: ln / rim, share });
     for (const s of tiles) builder.addSums(s.i - oi, s.j - oj, s.nx, s);
     for (const [n, o] of this.homes) swap(builder, this.intact(n), o);
+    for (const [n, l] of this.blocks) blockAsBuilt(world.blocks[n - FIRST_BLOCK]!).forEach((o, k) => swap(builder, o, l[k]!));
     for (const [n, { o }] of this.trees) swap(builder, treeObstacle(world.trees!.specs[n]!), o);
     const ground = new TrackOnGround();
     if (track) ground.apply(builder, track);
@@ -252,6 +256,14 @@ export class TownWindow {
       }
     }
     for (const n of touched) {
+      if (n >= FIRST_BLOCK) {
+        const b = world.blocks[n - FIRST_BLOCK]!;
+        const [old, l] = [this.blocks.get(n) ?? blockAsBuilt(b), blockObstacles(b)];
+        if (!old.length || (old[0]!.footprint === l[0]!.footprint && old[0]!.frontal === l[0]!.frontal && old[0]!.height === l[0]!.height && old[0]!.rubble === l[0]!.rubble)) continue;
+        old.forEach((o, k) => put(o, l[k]!));
+        this.blocks.set(n, l);
+        continue;
+      }
       const b = world.buildings[n]!;
       if (isUntouched(b)) continue;
       const o = obstacleOf(b);

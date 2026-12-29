@@ -25,11 +25,12 @@ import { CONTENTS } from "../config/structure";
 import type { BodyPlate } from "../core/structure/aero";
 import type { TornadoState } from "../core/wind/types";
 import { windAt } from "../core/wind/windField";
-import { blockGrid, blockUnder, clipBlock, insideBlock, nearBlock } from "../core/blocks/contact";
+import { BlockGrid, blockUnder, clipBlock, insideBlock, nearBlock } from "../core/blocks/contact";
 import type { BlockHit } from "../core/blocks/contact";
 import { worldToBlock } from "../core/blocks/layout";
 import type { BlockBuilding } from "../core/blocks/types";
 import { BlockColliders } from "./blockColliders";
+import { FIRST_BLOCK } from "./changes";
 import { stopPoint } from "./stopPoint";
 import { PartsNear } from "./partsNear";
 import { buildTownColliders, FIXED_GROUPS } from "./townColliders";
@@ -281,7 +282,9 @@ export class HeavyDebris implements HeavySink {
   private readonly houseOf = new Map<number, number>();
   private readonly planeOf = new Map<number, number>();
   private readonly indexById: Map<number, number>;
-  private readonly blocksNear: ReturnType<typeof blockGrid>;
+  /** Typed buildings by place: always there in a generated town, whichever have joined. */
+  private readonly typed: BlockGrid | null;
+  private readonly blocksNear: BlockGrid["near"] | undefined;
   /** The ground's collider. */
   private readonly ground: number;
   private readonly blockBuilt = new Map<number, { rev: number; set: BlockColliders; at: { x: number; z: number } }>();
@@ -341,18 +344,25 @@ export class HeavyDebris implements HeavySink {
     this.world.integrationParameters.numSolverIterations = HEAVY.solverIterations;
     this.events = new RAPIER.EventQueue(true);
     this.ground = this.world.createCollider(RAPIER.ColliderDesc.cuboid(this.groundHalf, 20, this.groundHalf).setTranslation(0, -20, 0).setFriction(HEAVY.friction).setCollisionGroups(FIXED_GROUPS)).handle;
-    this.indexById = new Map([...buildings, ...blocks].map((b, i) => [b.id, i]));
-    this.blocksNear = blockGrid(blocks);
+    this.indexById = new Map([...buildings.map((b, i) => [b.id, i] as const), ...blocks.map((b, j) => [b.id, FIRST_BLOCK + j] as const)]);
+    this.typed = blocks.length || later ? new BlockGrid() : null;
+    for (const b of blocks) this.typed!.add(b);
+    this.blocksNear = this.typed?.near;
     // (A tower mustn't have every piece over the town look for houses under it.)
     this.houseY = buildings.reduce<number>((m, b) => Math.max(m, eaveY(b) + b.roofRise + 1), HEAVY.highY);
     // (A generated town's homes come later: it goes by the tallest there can be, whichever have come.)
     if (later) this.houseY = LIGHT.houseTop;
-    this.highY = Math.max(this.houseY, ...blocks.map((b) => b.top + 1));
+    this.highY = Math.max(this.houseY, this.paving && isRoadMap(this.paving) ? this.paving.top : 0, ...blocks.map((b) => b.top + 1));
   }
 
-  /** A tile's homes (from this number on in the list of buildings, which has them) and vehicles join (Spec 24). */
-  join(homes: readonly Building[], from: number, cars: readonly VehicleSpec[]): void {
+  /** A tile's homes and typed buildings (from these places on in their lists, which have them) and vehicles join (Spec 24). */
+  join(homes: readonly Building[], from: number, blocks: readonly BlockBuilding[], first: number, cars: readonly VehicleSpec[]): void {
     homes.forEach((b, k) => this.indexById.set(b.id, from + k));
+    blocks.forEach((b, j) => {
+      this.indexById.set(b.id, FIRST_BLOCK + first + j);
+      this.typed!.add(b);
+    });
+    if (this.typed!.top > this.highY) throw new Error(`a building ${this.typed!.top - 1} m high in a town of at most ${this.highY - 1}`);
     this.parked!.join(cars);
   }
 
@@ -540,7 +550,7 @@ export class HeavyDebris implements HeavySink {
       if (w.houses.size && this.stepCount % HEAVY.wakeEvery === 0) {
         const { c, r } = this.crownReach(h);
         for (const i of w.houses) {
-          const block = this.blocks[i - this.buildings.length];
+          const block = this.blocks[i - FIRST_BLOCK];
           if (block ? !nearBlock(block, c.x, c.y, c.z, r) : !this.reaches(this.standing(this.buildings[i]!), c, r)) w.houses.delete(i);
         }
       }
@@ -1028,7 +1038,7 @@ export class HeavyDebris implements HeavySink {
     const order = this.order;
     order.length = 0;
     for (const i of want) {
-      if (i >= this.buildings.length) {
+      if (i >= FIRST_BLOCK) {
         this.buildBlock(i);
         continue;
       }
@@ -1215,7 +1225,7 @@ export class HeavyDebris implements HeavySink {
 
   /** Build a typed building's colliders, or drop those of what has fallen since. */
   private buildBlock(i: number): void {
-    const b = this.blocks[i - this.buildings.length]!;
+    const b = this.blocks[i - FIRST_BLOCK]!;
     const had = this.blockBuilt.get(i);
     if (!had) {
       // (A sleeper beside a mobile home that rolled still names it.)

@@ -30,6 +30,7 @@ import { vortexFade, vortexSpeedBound } from "../core/wind/subvortex";
 import type { Subvortices } from "../core/wind/subvortex";
 import { hotZoneWorld, sampleSurface } from "../core/storm/surfaceSample";
 import { isField } from "../core/terrain/roughness";
+import { FIRST_BLOCK } from "./changes";
 import type { Sim } from "./loop";
 import type { World } from "./world";
 import { grown } from "../core/math/grow";
@@ -306,8 +307,12 @@ export class StormRecorder {
   private track: TrackSample[] = [];
   private tiles = new Map<number, Float32Array>();
   private tileOrder: number[] = [];
-  /** The houses, then the other building types (Spec 22): the record's building order. */
+  /** The houses, then the other building types (Spec 22); a generated town's tile by tile as they join. */
   private sites: { x: number; z: number; dod: number }[] = [];
+  /** Where each house and each typed building is among them, and each joined tile's, from and up to. */
+  private homeAt: number[] = [];
+  private blockAt: number[] = [];
+  private places: (readonly [number, number])[] = [];
   /** The runs of them looked at, from and up to: all, or those in the tiles of a generated town that the storm hasn't left behind. */
   private live: (readonly [number, number])[] = [];
   private peak10: Float64Array = new Float64Array(0);
@@ -397,9 +402,13 @@ export class StormRecorder {
   }
 
   private clear(): void {
-    this.sites = [...this.sim.world.buildings, ...this.sim.world.blocks];
+    const { buildings: B, blocks: K } = this.sim.world;
+    this.sites = [...B, ...K];
+    this.homeAt = Array.from(B, (_, i) => i);
+    this.blockAt = Array.from(K, (_, j) => B.length + j);
     const n = this.sites.length;
     this.live = [[0, n]];
+    this.places = [];
     this.track = [];
     this.tiles.clear();
     this.tileOrder = [];
@@ -418,7 +427,7 @@ export class StormRecorder {
     this.wasResting.fill(0);
     this.tick = 0;
     let entries = 0;
-    this.entry = this.sites.map((b) => ("bays" in b && !isLead(b as unknown as BlockBuilding) ? entries - 1 : entries++));
+    this.entry = this.sites.map((b) => ("cells" in b && !isLead(b as unknown as BlockBuilding) ? entries - 1 : entries++));
     this.impacts = emptyImpacts(entries);
     this.pass = 0;
     this.sampleTrack(this.sim.snapshot);
@@ -426,23 +435,34 @@ export class StormRecorder {
 
   /** A generated town's tiles: the homes of those that joined since are recorded from here on, and those left behind aren't looked at. */
   private follow(): void {
-    const { tiles, buildings } = this.sim.world;
+    const { tiles, buildings, blocks } = this.sim.world;
     if (!tiles.length) return;
-    const had = this.sites.length;
-    if (buildings.length > had) {
-      const n = buildings.length;
-      this.peak10 = grown(this.peak10, n);
-      this.share = grown(this.share, n, NaN);
-      this.lastDod = grown(this.lastDod, n);
-      for (let i = had; i < n; i++) {
-        this.sites.push(buildings[i]!);
-        this.dodHistory.push([]);
-        this.entry.push(this.impacts.byHouse.length);
-        this.impacts.byHouse.push(0);
-        this.impacts.firstAt.push(null);
+    // (A tile's homes, then its typed buildings; one of several blocks counts once.)
+    const add = (b: Building | BlockBuilding, own: boolean) => {
+      this.sites.push(b);
+      this.dodHistory.push([]);
+      this.entry.push(this.impacts.byHouse.length - (own ? 0 : 1));
+      if (!own) return;
+      this.impacts.byHouse.push(0);
+      this.impacts.firstAt.push(null);
+    };
+    for (const t of tiles.slice(this.places.length)) {
+      const from = this.sites.length;
+      for (let i = t.homes[0]; i < t.homes[1]; i++) {
+        this.homeAt[i] = this.sites.length;
+        add(buildings[i]!, true);
       }
+      for (let j = t.blocks[0]; j < t.blocks[1]; j++) {
+        this.blockAt[j] = this.sites.length;
+        add(blocks[j]!, isLead(blocks[j]!));
+      }
+      this.places.push([from, this.sites.length]);
     }
-    this.live = tiles.filter((t) => !t.left).map((t) => t.homes);
+    const n = this.sites.length;
+    this.peak10 = grown(this.peak10, n);
+    this.share = grown(this.share, n, NaN);
+    this.lastDod = grown(this.lastDod, n);
+    this.live = this.places.filter((_, k) => !tiles[k]!.left);
   }
 
   /** After each physics step (the sim calls it through its taps). */
@@ -789,7 +809,8 @@ export class StormRecorder {
     if (q.perforated) t.perforated++;
     if (q.sidingTorn) t.sidingTorn++;
     if (q.coverTorn) t.coverTorn++;
-    const e = this.entry[house];
+    const at = house < FIRST_BLOCK ? this.homeAt[house] : this.blockAt[house - FIRST_BLOCK];
+    const e = at === undefined ? undefined : this.entry[at];
     if (e !== undefined) {
       I.byHouse[e]!++;
       if (I.firstAt[e] === null) I.firstAt[e] = time;
@@ -846,7 +867,11 @@ export class StormRecorder {
       .map((k) => ({ k, ti: Math.floor(k / 65536) - 32768, tj: (k % 65536) - 32768 }))
       .sort((a, b) => a.tj - b.tj || a.ti - b.ti)
       .map(({ k, ti, tj }) => ({ ti, tj, peak: Array.from(this.tiles.get(k)!, (v) => v) }));
-    const buildings: BuildingRecord[] = sim.world.buildings.map((b, i) => {
+    // The record lists homes first, then typed buildings, whichever joined first: hits by the record's order.
+    const order: number[] = [];
+    const buildings: BuildingRecord[] = sim.world.buildings.map((b, n) => {
+      const i = this.homeAt[n] ?? this.sites.length;
+      order.push(this.entry[i] ?? -1);
       const failures: FailureEntry[] = failuresOf(b).map((f) => ({
         time: f.time,
         part: f.part,
@@ -857,21 +882,21 @@ export class StormRecorder {
         cause: f.cause === "debris" ? "debris" : f.part === "roofBay" && f.sign === -1 ? "collapse" : "wind",
         ...(f.missile ? { missile: { ...f.missile } } : {}),
       }));
-      for (const f of this.detailFails[i] ?? []) failures.push({ ...f });
+      for (const f of this.detailFails[n] ?? []) failures.push({ ...f });
       failures.sort((a, c) => a.time - c.time);
       const edge = sim.world.closestEdge(b);
       return {
-        index: i,
+        index: n,
         id: b.id,
         x: b.x,
         z: b.z,
         cls: b.cls,
-        peak10: this.peak10[i]!,
+        peak10: this.peak10[i] ?? 0,
         peakRoof: b.peakMph * MS_PER_MPH,
-        ...(Number.isNaN(this.share[i]!) ? {} : { stormShare: this.share[i]! }),
+        ...(Number.isNaN(this.share[i] ?? NaN) ? {} : { stormShare: this.share[i]! }),
         closestEdge: Number.isFinite(edge) ? edge : null,
         dod: b.dod,
-        dodHistory: this.dodHistory[i]!.map(([t, d]) => [t, d] as [number, number]),
+        dodHistory: (this.dodHistory[i] ?? []).map(([t, d]) => [t, d] as [number, number]),
         firstFail: failures.length ? failures[0]!.time : null,
         lastFail: failures.length ? failures[failures.length - 1]!.time : null,
         failures,
@@ -880,7 +905,8 @@ export class StormRecorder {
     sim.world.blocks.forEach((b, j) => {
       // One entry per building, with all its blocks' losses (Spec 22 v1.7).
       if (!isLead(b)) return;
-      const i = sim.world.buildings.length + j;
+      const i = this.blockAt[j] ?? this.sites.length;
+      order.push(this.entry[i] ?? -1);
       const all = b.members ?? [b];
       // Its blocks follow each other; the one with the strongest wind tells the building's.
       const k = all.reduce((m, _, n) => (this.peak10[i + n]! > this.peak10[i + m]! ? n : m), 0);
@@ -906,12 +932,12 @@ export class StormRecorder {
         x: b.x,
         z: b.z,
         cls: b.cls,
-        peak10: this.peak10[i + k]!,
+        peak10: this.peak10[i + k] ?? 0,
         peakRoof: Math.max(...all.map((m) => m.peakMph)) * MS_PER_MPH,
-        ...(Number.isNaN(this.share[i + k]!) ? {} : { stormShare: this.share[i + k]! }),
+        ...(Number.isNaN(this.share[i + k] ?? NaN) ? {} : { stormShare: this.share[i + k]! }),
         closestEdge: Number.isFinite(edge) ? edge : null,
         dod: b.dod,
-        dodHistory: this.dodHistory[i]!.map(([t, d]) => [t, d] as [number, number]),
+        dodHistory: (this.dodHistory[i] ?? []).map(([t, d]) => [t, d] as [number, number]),
         firstFail: failures.length ? failures[0]!.time : null,
         lastFail: failures.length ? failures[failures.length - 1]!.time : null,
         failures,
@@ -939,7 +965,7 @@ export class StormRecorder {
       ...streetRecord(sim.world),
       debris: {
         pieces,
-        impacts: copyImpacts(this.impacts),
+        impacts: { ...copyImpacts(this.impacts), byHouse: order.map((e) => this.impacts.byHouse[e] ?? 0), firstAt: order.map((e) => this.impacts.firstAt[e] ?? null) },
         massSpawned: sim.debris.massSpawned,
         massLofted: sim.debris.massLofted,
         ledger: { aloft: sim.debris.massAloft, returned: sim.debris.massReturned, offMap: sim.debris.massOffMapAloft, untracked: sim.debris.massUntracked },

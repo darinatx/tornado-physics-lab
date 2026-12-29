@@ -48,6 +48,8 @@ export interface Paving {
 export interface RoadMap {
   readonly dx: number;
   readonly dz: number;
+  /** Nothing built in the town stands higher (m). */
+  readonly top: number;
   netAt(x: number, z: number): RoadNet | null;
 }
 
