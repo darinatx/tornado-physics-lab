@@ -39,6 +39,7 @@ import { addBox, clearRects, coverage, dilate, emptyRects, fillLayer, isEmpty, u
 import type { GridLayout } from "./footprint";
 import { createSimpleClouds, debugKinds, type CloudEnv } from "./simpleClouds";
 import { FrameProfile } from "./frameProfile";
+import { Turning } from "../turning";
 
 export const stormParams = {
   enabled: true,
@@ -826,6 +827,9 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
 
   // Storm frame: origin O (world m) and heading φ, from the sim's tornado.
   const stormHeading = new StormHeading();
+  // how far the funnel and the updraft's bands have turned (Spec 06 REND-70)
+  const funnelTurn = new Turning();
+  const mesoTurn = new Turning();
   // The radar stands on the ground: put down once, ~50 km SW of the storm (model.ts RADAR_SITE), it
   // stays there (world metres) while the storm moves past and turns with its track; it was carried
   // along at a fixed offset in the storm's frame.
@@ -1050,7 +1054,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       // LCL is ~125 m lower per °C less dew-point depression, typically 2-3 °C → ~45 % of the base
       // height, at most 500 m (500 m under the 1.2 km base): 0.5·wallGrow km below it.
       const wallGrow = st.wallGrow * Math.min(1, 0.9 * st.preset.baseH) * (1 - Math.min(1, g.decay * 2)); // gone in decay
-      U.uMesoAng.value = (clock.animT * st.mesoV * g.mesoK) / 1500;
+      U.uMesoAng.value = mesoTurn.to(clock.animT, (st.mesoV * g.mesoK) / 1500);
       U.uMesoV.value = st.mesoV * g.mesoK;
       U.uTorVm.value = tor.vMax;
       U.uTorRk.value = Math.max(tor.rMax, 1) / 1000;
@@ -1126,7 +1130,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       for (let i = 0; i < TUBE_MAX; i++) TOR.uSub.value[i]!.fromArray(tubes.sub, 4 * i);
       for (let i = 0; i < TOR.uSubR4.value.length; i++) TOR.uSubR4.value[i]!.fromArray(tubes.radius, 4 * i);
       for (let i = 0; i < TOR.uSubE4.value.length; i++) TOR.uSubE4.value[i]!.fromArray(tubes.scale, 4 * i);
-      TOR.uSpin.value = (tor.rotation * tor.vMax) / R;
+      TOR.uSpin.value = funnelTurn.to(clock.animT, (tor.rotation * tor.vMax) / R);
       funnelInfo = `funnel tip ${Math.round(bottom)} m · Δp ${(centralDeficit({ ...tor, vMax: tor.vMax * tor.overshoot }) / 1000).toFixed(1)} kPa · inflow condenses ${Math.round(air.lcl)} m · base ${Math.round(H)} m`;
 
       // Precip grid + radar, a few times a second.

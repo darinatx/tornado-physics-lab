@@ -419,7 +419,7 @@ const TOR_FUNCS = /* glsl */ `
     int c = j - 4 * (j / 4);
     return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
   }
-  uniform float uSpin;  // rad per storm second
+  uniform float uSpin;  // rad, how far the funnel has turned (Spec 06 REND-70)
   uniform float uFunMode; // 1: radius profile from the sim's condensation physics (uFunR)
   uniform float uFunR[24]; // km, at heights z0 + (z1 − z0)·(i / 23)² (REND-29)
   uniform vec3 uFunZ; // the profile's lowest tip z0, its top z1 (the condensation level H), and where the funnel ends in the cloud (km)
@@ -455,8 +455,7 @@ const TOR_FUNCS = /* glsl */ `
     vec2 ax = torAxis(y);
     vec2 rel = en - ax;
     float d = length(rel);
-    float spin = uTime * uSpin;
-    float cs = cos(spin), sn = sin(spin);
+    float cs = cos(uSpin), sn = sin(uSpin);
     vec2 relr = mat2(cs, -sn, sn, cs) * rel; // sample backwards: the texture turns counter-clockwise
     // Cloud-like texture, the same recipe as the storm's clouds: a soft coverage field eroded by
     // billows (~80 m) and wisps (~25 m), turning with the vortex and rising with its updraft.
