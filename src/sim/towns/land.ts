@@ -7,8 +7,8 @@ import { biarc, boxesMeet, cutPath, nearestOnPath, offsetPath, pathAt, pathBox, 
 import type { Along, Path } from "../../core/terrain/paths";
 import type { Point } from "../../core/terrain/roads";
 import type { Cleared } from "./access";
-import { facing } from "./patterns";
-import type { Side } from "./patterns";
+import { facing } from "./rows";
+import type { Side } from "./rows";
 import type { Laid } from "./streetGraph";
 
 /** A square piece of land that isn't for homes: its first corner and its side. */

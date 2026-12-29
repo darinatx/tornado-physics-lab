@@ -29,10 +29,11 @@ import { CurbIndex, homesOf, Places } from "./homes";
 import type { Front, Ground, Home, HomeStreet, Paved } from "./homes";
 import { fitTo } from "./land";
 import type { TileLand } from "./land";
+import { hoodsOf } from "./hoods";
 import { layPattern } from "./patterns";
 import { layPlots } from "./plots";
 import type { Plot } from "./plots";
-import type { Side } from "./patterns";
+import type { Side } from "./rows";
 import { outOf, StreetGraph, waysOut } from "./streetGraph";
 import type { Laid } from "./streetGraph";
 
@@ -111,9 +112,8 @@ export function tileStreets(p: TilePlan, i: number, j: number): StreetGraph {
   };
   const sides = [side(true, i, j, "after"), side(true, i + 1, j, "before"), side(false, i, j, "after"), side(false, i, j + 1, "before")] as const;
   const r = draws(p.number, FOR.tile, i, j);
-  const plots = p.plotsOf?.(i, j) ?? null;
   // (An old grid runs through the whole tile and stops where other land begins; newer neighborhoods are laid out each on its own land.)
-  let laid = age === null ? [] : age && plots ? layPlots(age, plots, x, z, sides, r, p.turned) : layPattern(age, { x, z, w: TILE, h: TILE, sides }, r, p.turned);
+  let laid = age === null ? [] : age ? layPlots(age, hoodsOf(p, i, j), x, z, sides, r) : layPattern(age, { x, z, w: TILE, h: TILE, sides }, r, { layout: 0, turned: p.turned });
   const land = age === null ? null : (p.landOf?.(i, j) ?? null);
   if (land) laid = fitTo(laid, land);
   const on = (n: Point) => (sides[0].road && Math.abs(n.x - x) < 0.05) || (sides[1].road && Math.abs(n.x - x - TILE) < 0.05) || (sides[2].road && Math.abs(n.z - z) < 0.05) || (sides[3].road && Math.abs(n.z - z - TILE) < 0.05);
@@ -139,6 +139,8 @@ export function tileStreets(p: TilePlan, i: number, j: number): StreetGraph {
       g.mend();
       g.smooth();
     }
+    // (What the last of these cut off from every main road goes: its land gets a street of its own below.)
+    g.prune();
     g.ease();
     return g;
   };

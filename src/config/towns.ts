@@ -85,6 +85,17 @@ export const HIGHWAYS = {
 /** When a neighborhood was built: before 1950, 1950s–60s, 1970s–90s, since 2000. */
 export type Age = 0 | 1 | 2 | 3;
 
+/** Neighborhoods from the 1950s on: subdivisions of 20 to 160 acres, as they were bought and built (estimates; the planning mock-up's were 40). */
+export const TOWN_HOODS = {
+  /** Shares of the quarter sections that are one neighborhood, two, three; the rest are four. */
+  whole: 0.14,
+  two: 0.32,
+  three: 0.28,
+  /** The least width of one (m), and how far a property line lies off the place where the streets would fit exactly (m). */
+  least: 340,
+  off: 7,
+} as const;
+
 export const TOWN_STREETS = {
   /** An old grid's blocks: a sixteenth and a twelfth of a mile (330 × 440 ft; plats of the Plains run 300–400 ft; estimate). */
   blockShort: TILE / 8,
@@ -92,9 +103,10 @@ export const TOWN_STREETS = {
   /** Share of an old grid's inner street pieces left out, and of its tiles in which a row of blocks stands half a block out of line (estimates, for Boeing's share of four-way crossings). */
   skipped: 0.14,
   shifted: 0.85,
-  /** Streets with a row of homes on each side stand this far apart, and never nearer than this. */
+  /** Streets with a row of homes on each side stand this far apart, never nearer than this, and in small neighborhoods no farther than this. */
   rows: 86,
   rowsLeast: 64,
+  rowsMost: 116,
   /** From a main road's middle to the first street behind it, whose homes back onto the road: half the road's strip, a lot and half a street. */
   behindArterial: 63,
   behindCollector: 55,
@@ -114,10 +126,19 @@ export const TOWN_STREETS = {
   /** What another street leaves of a dead end is at least this long, or goes too. */
   stub: 60,
   endsApart: 128,
+  /** A corner of a loop is cut by no more than the first of these (m), or by at least the second: then a dead end leads into the land outside. */
+  cornerDeep: [140, 190],
+  /** A street that stops in a circle before the one it would end on leaves this much for the homes of both. */
+  shortBy: 86,
   endBack: 52,
   /** In suburbs of the 1970s to 90s: chance that two side streets are joined to a loop, and that one alone between two ways out turns into one of them
-   *  (always, beside a dead end; estimates, for fewer dead ends than Boeing's shares, by the user's wish). */
+   *  (always, beside a dead end), and that on short land one side has a street fewer than the other, not each across from one (estimates, for fewer dead ends than Boeing's shares, by the user's wish). */
   loops: 0.55,
+  fewer: 0.85,
+  /** Those of the side with one fewer begin and end this much farther in (m). */
+  fewerIn: 40,
+  /** On short land with as many on either side, the first leaves its way right across from one, and the next this far from it (m). */
+  asideBy: 52,
   turnsIn: 0.6,
   /** Where streets were cut: two that leave a crossing at less than this (rad), or a crossing this near to another street, are mended by leaving one out, at most
    *  so much street (m); no bend is left tighter than this radius. */

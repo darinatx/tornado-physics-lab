@@ -370,14 +370,16 @@ export class StreetGraph {
   smooth(): void {
     // (As much of each as leaves room for the corner at its other end.)
     const most = (len: number) => Math.max(0.45 * len, Math.min(0.75 * len, len - 16));
-    for (const n of [...this.nodes]) {
-      if (n.edges.length !== 2 || n.road) continue;
+    const bendAt = (n: Node): number => Math.abs(turnOf(pathStart(outOf(n.edges[0]!, n)).h - pathStart(outOf(n.edges[1]!, n)).h - Math.PI));
+    const two = this.nodes.filter((n) => n.edges.length === 2 && !n.road && n.edges[0] !== n.edges[1]);
+    // (Where they run nearly straight on first: a corner then has all of the street's length to round it with.)
+    for (const n of [...two.filter((o) => bendAt(o) < 0.3), ...two.filter((o) => bendAt(o) >= 0.3)]) {
       const [e, f] = n.edges as [Edge, Edge];
       if (e === f) continue;
       const [a, b] = [other(e, n), other(f, n)];
       const into = reversePath(outOf(e, n));
       const out = outOf(f, n);
-      const bend = Math.abs(turnOf(pathStart(out).h - pathEnd(into).h));
+      const bend = bendAt(n);
       const path = bend < 0.01 ? [...into, ...out] : joinPaths(into, out, T.corner, most(e.len), most(f.len));
       this.remove(e);
       this.remove(f);

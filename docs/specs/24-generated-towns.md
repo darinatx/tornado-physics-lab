@@ -1,7 +1,7 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.26) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
-and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 for homes, streets and the plan.
+Status: Draft (v0.27) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42, 46 and 47 for homes, streets and the plan.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -131,9 +131,9 @@ Each step uses only land that the ones before it left free: nothing is laid over
 | Built | Pattern | 4-way crossings | Dead ends |
 |---|---|---|---|
 | before 1950 | grid, alleys left out | 32% | 13–15% |
-| 1950s–1960s | bent, roughly parallel streets | 19–24% | 16–20% |
+| 1950s–1960s | bent, roughly parallel streets, in six layouts (Slice B) | 19–24% | 16–20% |
 | 1970s–1990s | in pieces of 40 acres: a winding way in, cul-de-sacs and short loops off it | 12–15% | 25–28% |
-| since 2000 | winding but connected | 14–21% | 18–25% |
+| since 2000 | winding but connected, in six layouts (Slice B) | 14–21% | 18–25% |
 
 Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decade). Blocks: an urban street segment averages about 125 m in tracts from before 1940 and 150 m in those of the
 1990s (worked out from the paper's "20% greater … a 25-meter increase").
@@ -190,10 +190,24 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
 - **Every middle line is made of straights and arcs that run into each other,** at least 25 m in radius *(estimate: a car at walking speed takes 12)*, and a side street leaves within 30° of square.
 - **By age,** from before 1950 to since 2000:
   - *Grid:* blocks of 100.6 × 134.1 m (a sixteenth and a twelfth of a mile). Now and then a street skips a block, and a row of blocks stands half a block out of line, as where two old additions meet. A street is left out only where both its ends keep three others, so no dead end comes of it.
-  - *Bent rows:* long streets 80 to 90 m apart that bow together, a street behind the main road at either end, short cross streets.
+  - *Bent rows, 1950s and 60s:* long, nearly straight streets 80 to 90 m apart that bow together, short straight streets across, hardly a dead end. What they end on differs: a street behind the main road for all of them, for some, or none, where they are joined two by two on a bend or come out themselves. Six layouts:
+    - *rows* with a street behind them at one end at least;
+    - *open rows*, joined two by two or in small groups at both ends;
+    - *two ways*: a street from one side to the other, rows that end on it on one side and rows along it on the other;
+    - *cross street*: rows on both sides of such a street;
+    - *corner*: streets that go round a corner of the land one inside the other;
+    - *horseshoe*: the same round the middle of one side, out and back.
   - *Ways through with loops and dead ends:* two winding streets from one side of the tile to the other, and off them on both sides streets of about 130 m that lean and bend. About six in ten pairs are joined to a loop, some run on to the other way through or out to the main road,
     a single one between two ways out mostly turns into one of them, and the rest end in circles, never two side by side. Streets on the two sides of a way through leave it by turns, so three meet there and not four.
-  - *Loop:* one street that goes round the tile, winding rows inside it that end on it, cross streets between them; about three rows in ten stop short in a circle.
+  - *Winding, since 2000:* no street is straight for long, some end in circles. Six layouts:
+    - *loop*: one street round the land, but not along its edges: every corner cut differently, one or two of them so widely that a dead end may reach into the corner outside; winding rows inside;
+    - *spine*: a winding street from one side to the other, and on both sides of it loops of different size with a street or two inside;
+    - *two loops*: one on either side of such a street, of different size;
+    - *bends*: winding rows without a loop, joined two by two or in small groups, some ending in circles;
+    - *crescent* and *long crescent*: winding streets round a corner, or the middle of a side, one inside the other.
+- **A quarter is one to four neighborhoods** (the user, 2026-12-29: more variation; in the planning mock-ups "every little neighborhood … within each square was unique"). There each 40 acres had streets of their own; slice B had first given a whole quarter one pattern, and all eight quarters of two ages the same rounded ring round their edge.
+  From the 1950s on a quarter is now cut in two, three or four by property lines, not always in the middle, or left whole: subdivisions of 20 to 160 acres. Each has its own layout, direction, sides, sizes and bends from its own stream, and its own way out, and is joined to the next by a street where they lie side by side.
+  *No two that share a side have the same layout in the same direction* (one age; pieces of land too small for a layout get the simplest that fits). The kinds are those Southworth and Owens (1993) found in American suburbs (fragmented and warped parallels, loops and lollipops); how often each comes is an estimate.
 - **Homes** are placed along both sides of each street, longest streets first, each as soon as it has room: before 1950 also along the main roads, since then with their backs to them; a front yard's depth behind the curb, at least 3.5 m from the next home and 6 m from any other curb, its lot over no other lot, and no drive over another drive or lot. Lots follow Wichita's: 43 m deep in old grids, about 36 later; by age the gap between two homes grows from 4 to 9 m.
   One lot in ten is empty, as in the mixed town.
 - **Every home has a garage and a driveway** (the user, 2026-12-28), one- and two-story, of every age. (The two hand-made towns keep their garage share of 0.60, Spec 05.) A garage door is among the first parts to fail (Spec 03), so
@@ -442,6 +456,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-43**: Everyone has a place to park: in 20 towns of each type the stalls of shops since 1950, offices, newer apartments, industry and schools are within ±15%* of the table's figure for their floor, homes or seats.
 - **TOWN-44**: Every lot can be used: all stalls whole and on an aisle, every aisle joined to the lot's way in and that to its street, and no stall, aisle or way in on a building, a tree, another lot or a road, at any angle.
 - **TOWN-45**: Lots are where they belong: a shop's between it and the main road, an apartment's within 60 m* of its building, trucks apart from cars with 40 m* clear before every dock, and downtown 15–25%* of the land, no lot there larger than half a block*. A school's nearest spaces are within 45 m* of its building, and no block of shops, old or new, is without a lot unless its shops fill it.
+- **TOWN-47**: Neighborhoods vary: in 20 towns no two neighborhoods of one age that share a side have the same layout in the same direction, every layout of an age comes in at least one neighborhood in fifteen*, and at most three quarters in ten* from the 1950s on have a street along all four sides (before: all from two of the ages). The 1950s–60s and the time since 2000 can be told apart from the air: the later streets turn at least half as much again* per kilometer and have more dead ends.
 - **TOWN-46**: Every home has a walk from its front door to its own driveway or to the street, at any angle; it crosses no other home, drive or walk.
 
 ## Cost
@@ -513,9 +528,11 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 26. **Cleared land as strips along each highway and ramp,** looked up by tile, not as a drawn area: a point's distance to it is exact, so streets can be cut at it to the centimeter and run along it.
 27. **Newer neighborhoods laid to the shape of their land, old grids cut to it** (slice B). Winding streets cut by a highway left ends and slivers everywhere, and joining them up again looked like it. Subdivisions really are laid out on the piece that was bought, while the old grids were there before the freeway.
 28. **Shares, not zero, for streets that crowd each other** (slice B): the last ones come of land so awkward that taking a street out leaves a neighborhood without its way out. No street that stops short, is cut off or lies on a highway's land is allowed at all.
+29. **Neighborhoods smaller than a tile, each with a layout of its own** (slice B, the user's wish): what made the mock-up's squares unique were its 40-acre pieces. The age stays that of the quarter (decision 23), so counts and looks of the homes don't change. Neighboring quarters agree without asking all round: every other quarter, as on a chessboard, chooses freely, and those between them avoid what their neighbors have.
 
 ## Changelog
 
+- v0.27 (2026-12-29, the user: "I actually do want more variation", and that in the mock-ups every little neighborhood was unique): a quarter from the 1950s on is one to four neighborhoods, each with one of its age's layouts, direction and size (Slice B, TOWN-47, decision 29), in place of one pattern, which for two ages was the same ring round every quarter.
 - v0.26 (2026-12-28, slice B): tiles on a town's plan as built (A tile on a town's plan, decisions 27 and 28); limits for what is left over (TOWN-06, 35, 40); a highway along a mile road for only part of a tile has its own cleared land, and no main road is laid on it (TOWN-42); the layout's and the plan's measured cost; why the mixed town keeps its own streets (decision 15); no medians (Simplifications).
 
 - v0.25 (2026-12-28, slice B): exits, junctions and cleared land as built: main roads cross whole or aren't there (Access, TOWN-42, decisions 25 and 26); state highways keep off junctions.

@@ -4,12 +4,14 @@
  */
 import { TILE, TOWN_STREETS as T } from "../../config/towns";
 import type { Age } from "../../config/towns";
-import { crossPaths, cutPath, pathEnd, pathLength, pathStart } from "../../core/terrain/paths";
+import { crossPaths, cutPath, joinPaths, nearestOnPath, pathAt, pathEnd, pathLength, pathStart, reversePath } from "../../core/terrain/paths";
 import type { Path } from "../../core/terrain/paths";
 import type { Point } from "../../core/terrain/roads";
 import type { Draws } from "./draws";
-import { facing, layPattern } from "./patterns";
-import type { Side } from "./patterns";
+import type { Hood } from "./hoods";
+import { layPattern } from "./patterns";
+import { facing } from "./rows";
+import type { Side } from "./rows";
 import type { Laid } from "./streetGraph";
 
 /** A rectangle of land for homes; `roomy`: mostly half-acre lots. */
@@ -60,7 +62,7 @@ const sideOf = (p: Plot, k: number): { x: number; z: number; h: number; along: n
   ][k]!;
 
 /** The streets of a tile's plots. `sides`: the tile's own, west, east, north, south. */
-export function layPlots(age: Age, plots: readonly Plot[], x0: number, z0: number, sides: readonly [Side, Side, Side, Side], r: Draws, turned: boolean): Laid[] {
+export function layPlots(age: Age, plots: readonly Hood[], x0: number, z0: number, sides: readonly [Side, Side, Side, Side], r: Draws): Laid[] {
   const out: Laid[] = [];
   /** Which of the tile's sides a plot's side lies on, or −1. */
   const onTile = (p: Plot, k: number): boolean => [Math.abs(p.x - x0), Math.abs(p.x + p.w - x0 - TILE), Math.abs(p.z - z0), Math.abs(p.z + p.h - z0 - TILE)][k]! < 1;
@@ -73,7 +75,10 @@ export function layPlots(age: Age, plots: readonly Plot[], x0: number, z0: numbe
         if (!beside) continue;
         const [u, v] = k === 1 ? [Math.max(p.z, o.z), Math.min(p.z + p.h, o.z + o.h)] : [Math.max(p.x, o.x), Math.min(p.x + p.w, o.x + o.w)];
         if (v - u < 150) continue;
-        const m = (u + v) / 2;
+        // (Near the middle, where a street of either's would run: they all stand in line with the tile's own sides.)
+        const from = (k === 1 ? z0 : x0) + sides[k === 1 ? 2 : 0]!.inset;
+        const at = from + Math.round(((u + v) / 2 - from) / T.rows) * T.rows;
+        const m = at > u + 100 && at < v - 100 ? at : (u + v) / 2;
         shared.push({ a, b, ka: k, at: k === 1 ? { x: o.x, z: m } : { x: m, z: o.z }, h: k === 1 ? 0 : Math.PI / 2 });
       }
     }),
@@ -84,7 +89,7 @@ export function layPlots(age: Age, plots: readonly Plot[], x0: number, z0: numbe
     const f = p.roomy && Math.min(w, h) > 210 * T.roomy ? T.roomy : 1;
     // (A small piece has room for one street round it and little else, whatever its age. None comes out where that street bends.)
     const small = Math.min(w, h) / f < 300;
-    const ends = small || age === 3 || age === 1 ? T.corners : 0;
+    const ends = age === 2 && !small ? 0 : T.corners;
     const land = [0, 1, 2, 3].map((k): Side => {
       const s = sideOf(p, k);
       const doors = shared.flatMap((o) => (o.a === n && o.ka === k) || (o.b === n && o.ka - 1 === k) ? [k < 2 ? o.at.z - p.z : o.at.x - p.x] : []);
@@ -94,7 +99,7 @@ export function layPlots(age: Age, plots: readonly Plot[], x0: number, z0: numbe
       }
       return { inset: T.behindLots, road: false, doors: doors.map((d) => d / f) };
     }) as [Side, Side, Side, Side];
-    const laid = layPattern(small ? 3 : age, { x: p.x, z: p.z, w: w / f, h: h / f, sides: land }, r, turned);
+    const laid = layPattern(small ? 3 : age, { x: p.x, z: p.z, w: w / f, h: h / f, sides: land }, r, small ? { layout: 0, turned: h > w } : p.look);
     return f === 1 ? laid : laid.map((l) => ({ ...l, path: l.path.map((q) => ({ x: p.x + (q.x - p.x) * f, z: p.z + (q.z - p.z) * f, h: q.h, k: q.k / f, l: q.l * f })) }));
   });
   for (const l of own) out.push(...l);
@@ -103,8 +108,19 @@ export function layPlots(age: Age, plots: readonly Plot[], x0: number, z0: numbe
   const reach = (n: number, at: Point, h: number, least = 0.95): Path | null => {
     const line: Path = [{ x: at.x, z: at.z, h, k: 0, l: 240 }];
     let best: { s: number } | null = null;
-    for (const l of own[n]!) for (const c of crossPaths(line, l.path)) if (!best || c.s < best.s) best = c.angle > least ? c : { s: Infinity };
-    return best && Number.isFinite(best.s) && best.s > 5 ? cutPath(line, 0, best.s) : null;
+    // (Squarely, not on the bend where a street goes on as another, and not close before its own circle.)
+    const fair = (l: Laid, c: { t: number; angle: number }) => {
+      const left = pathLength(l.path) - c.t;
+      return c.angle > least && c.t > 24 && left > 24 && (!l.circle || (l.circle === "end" ? left : c.t) > T.endLeast);
+    };
+    for (const l of own[n]!) for (const c of crossPaths(line, l.path)) if (!best || c.s < best.s) best = fair(l, c) ? c : { s: Infinity };
+    if (!best || !Number.isFinite(best.s) || best.s <= 5) return null;
+    // (Not along another street with no room for homes between.)
+    for (let s = 12; s < best.s - 38; s += 13) {
+      const q = pathAt(line, s);
+      if (own[n]!.some((l) => nearestOnPath(l.path, q.x, q.z).d < T.beside)) return null;
+    }
+    return cutPath(line, 0, best.s);
   };
   const ends = (n: number, ok: (q: Point) => boolean) => own[n]!.some((l) => ok(pathStart(l.path)) || ok(pathEnd(l.path)));
   const up = plots.map((_, k) => k);
@@ -118,6 +134,7 @@ export function layPlots(age: Age, plots: readonly Plot[], x0: number, z0: numbe
     if (!ends(o.a, near(o.at))) more.push(...[reach(o.a, o.at, o.h + Math.PI)].flatMap((path) => (path ? [{ path }] : [])));
     if (!ends(o.b, near(o.at))) more.push(...[reach(o.b, o.at, o.h)].flatMap((path) => (path ? [{ path }] : [])));
     if (more.length || (ends(o.a, near(o.at)) && ends(o.b, near(o.at)))) up[root(o.a)] = root(o.b);
+    else stop(ends(o.a, near(o.at)) ? o.a : o.b, o.at);
     out.push(...more);
   }
   // Each group without a way out gets one: to its own main road, to its neighbor, or over other land.
@@ -129,6 +146,40 @@ export function layPlots(age: Age, plots: readonly Plot[], x0: number, z0: numbe
   }
   return out;
 
+  /** A street that comes out where no other can meet it stops in a circle short of there if that is worth having, or turns into the street beside it. */
+  function stop(n: number, at: Point): void {
+    const k = own[n]!.findIndex((l) => !l.circle && (near(at)(pathStart(l.path)) || near(at)(pathEnd(l.path))));
+    if (k < 0) return;
+    const l = own[n]![k]!;
+    // (From where it leaves its street to where it comes out.)
+    const path = near(at)(pathStart(l.path)) ? reversePath(l.path) : l.path;
+    const L = pathLength(path);
+    const others = own[n]!.filter((o) => o !== l);
+    const met = others.flatMap((o) => [...crossPaths(path, o.path).map((c) => c.s), ...[pathStart(o.path), pathEnd(o.path)].map((q) => nearestOnPath(path, q.x, q.z)).filter((q) => q.d < 1).map((q) => q.s)]);
+    const last = Math.max(0, ...met);
+    const instead = (now: Laid) => {
+      own[n]![k] = now;
+      out[out.indexOf(l)] = now;
+    };
+    const tip = pathAt(path, Math.max(0, L - T.endBack));
+    const middle = (o: Laid) => pathAt(o.path, o.circle === "end" ? pathLength(o.path) : 0);
+    if (L - T.endBack - last >= T.endLeast && !own.flat().some((o) => o.circle && Math.hypot(middle(o).x - tip.x, middle(o).z - tip.z) < T.endsApart)) return instead({ path: cutPath(path, 0, L - T.endBack), circle: "end" });
+    const from = L - T.behindLots;
+    if (from - last < 60) return;
+    const p = pathAt(path, from);
+    let best: Path | null = null;
+    for (const h of [p.h + Math.PI / 2, p.h - Math.PI / 2]) {
+      const ray: Path = [{ x: p.x, z: p.z, h, k: 0, l: 135 }];
+      let first: { s: number; ok: boolean } | null = null;
+      for (const o of others)
+        for (const c of crossPaths(ray, o.path)) {
+          const left = pathLength(o.path) - c.t;
+          if (!first || c.s < first.s) first = { s: c.s, ok: c.s > 55 && c.angle > 0.95 && Math.min(c.t, left) > 24 && (!o.circle || (o.circle === "end" ? left : c.t) > T.endLeast) };
+        }
+      if (first?.ok && (!best || first.s < pathLength(best))) best = cutPath(ray, 0, first.s);
+    }
+    if (best) instead({ path: joinPaths(cutPath(path, 0, from), best, T.corner, 0.9 * (from - last), 0.9 * pathLength(best)) });
+  }
   /** Where a street may come out on a road along `l` m of a tile's side from `from` on: right across from the other side's, or well away from them. */
   function places(k: number, from: number, l: number): number[] {
     const end = Math.min(T.corners, 0.3 * l);
@@ -146,13 +197,23 @@ export function layPlots(age: Age, plots: readonly Plot[], x0: number, z0: numbe
         const from = k < 2 ? p.z - z0 : p.x - x0;
         // (At one of the road's own openings if one lies here.)
         const end = Math.min(T.corners, 0.3 * s.l);
-        const own = sides[k]!.doors.map((d) => d - from).filter((d) => d > end && d < s.l - end);
-        for (const d of [...own, ...places(k, from, s.l)]) {
+        const gates = sides[k]!.doors.map((d) => d - from).filter((d) => d > end && d < s.l - end);
+        for (const d of [...gates, ...places(k, from, s.l)]) {
           const path = reach(n, { x: s.x + d * Math.cos(s.along), z: s.z + d * Math.sin(s.along) }, s.h);
           if (!path) continue;
           out.push({ path });
           return (open[n] = true);
         }
+        // Or one that ends facing the road goes on to it.
+        for (const l of own[n]!)
+          for (const q of l.circle ? [] : [pathEnd(l.path), { ...pathStart(l.path), h: pathStart(l.path).h + Math.PI }]) {
+            const square = -Math.cos(q.h - s.h);
+            const far = ((q.x - s.x) * Math.cos(s.h) + (q.z - s.z) * Math.sin(s.h)) / square;
+            const d = (q.x + far * Math.cos(q.h) - s.x) * Math.cos(s.along) + (q.z + far * Math.sin(q.h) - s.z) * Math.sin(s.along);
+            if (square < 0.9 || far < 5 || far > 150 || d < 60 || d > s.l - 60 || !facing(sides[k]!, d + from)) continue;
+            out.push({ path: [{ x: q.x, z: q.z, h: q.h, k: 0, l: far }] });
+            return (open[n] = true);
+          }
       }
     return false;
   }
