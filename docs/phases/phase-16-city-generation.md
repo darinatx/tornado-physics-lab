@@ -156,7 +156,7 @@ Two unknowns can sink the plan, so they come first.
 |---|---|---|---|
 | Each physics thread, EF4 wedge over the densest stretch | 4.09 ms of 4 (sim worker), 3.98 (heavy engine) | 4 ms; tests allow 4.4 for spread, as BLDG-15 does | nothing that adds to it was built; first timed in slice D |
 | The same storm over the same neighborhood, in a metro against a town that ends where its reach does | | at most 5% more a step | needs slice C |
-| Frames on time on the M5, High, 1920 × 1080 | 100% in the three views | at least 95% | with a city as dense as a major metro all round: 95.7% (chaser) to 100% |
+| Frames on time on the M5, High, 1920 × 1080 | 100% in the three views | at least 95% | with a city as dense as a major metro all round, drawn only: 95.7% (chaser) to 100%. **Missed with four real mixed towns:** some 75% in the app with an EF4 running (Slice notes) |
 | Load to the first picture on the M5 | 1.9 s | at most 5 s | 2.5 s with that city, 4.6 s with four mixed towns built |
 | Page memory after loading | 1.4 GB, 35 s into an EF4 | at most 2.5 GB | 2.1 GB with that city, 3.5 GB with four mixed towns built. A metro: about 2.5 to 2.9 GB *(estimate)* |
 | Page memory after a 50 km path through it | 3.0 GB after five ordinary storms in a row | at most 3.0 GB | needs slice C |
@@ -230,7 +230,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 
 ## Risks
 
-1. **A city to the horizon may be too heavy to draw or to lay out.** *Drawing: settled in slice A, 95.7 to 100% on time.* If later towns go under the target, two ways out keep the city's size: simpler shapes sooner, and shapes that end nearer. Laying it out is still open (10 ms a km²).
+1. **A city to the horizon may be too heavy to draw or to lay out.** *Drawing the copied city: settled in slice A, 95.7 to 100% on time. Drawing the simulated town isn't: it is drawn whole, whichever way one looks, and four of them miss the target.* If later towns go under the target, two ways out keep the city's size: simpler shapes sooner, and shapes that end nearer. Laying it out is still open (10 ms a km²).
 2. **Winding suburbs are the largest single piece** (the user chose them knowing that). If lots along curves come out badly, bent parallel streets and cul-de-sacs off a grid give most of the look; that would be put to the user.
 3. **Tiles touch every part of the app** (sim, engines, page, picture, report), and what is built late or left undrawn is where bugs hide. Hence a slice of its own before the towns, with its wake-up tests written first.
 4. **An hour-long run is a new kind of run.** The presets last 5 to 8 minutes and the app's control ends at 15 of full strength; since Phase 15 the app then waits up to 20 more for the last debris. Whatever grows slowly shows only then: memory, the report, debris that never settles. TOWN-30 is run once, at the end; before that, a 15 km path is the test.
@@ -305,7 +305,20 @@ Variants taken in turns in one run put the city at 1.2 ms a picture from the cha
 - Cells have to know how far their buildings reach out of them, or a long building's end vanishes at the picture's edge. There is a test for it.
 - Period: 2,600 m isn't a whole number of 110 m blocks, so repeating the town by its size left an empty strip. Tiles that meet need whole blocks.
 
-**Four towns in the app:** load and memory above; 100% of frames on time from the opening view, at full speed. Only the first town has its streets laid.
+**Four towns in the app:** load and memory above. Only the first town has its streets laid.
+*Corrected on the user's remark that they are choppy:* the frame test had looked at them from the opening view only, where 100% of frames are on time. Measured again in the app with an EF4 over them, by hand-made mouse, wheel and key input as well:
+
+| Frames late | Four towns | Mixed town |
+|---|---|---|
+| Normal speed, standing still | 23% | 5% |
+| Normal speed, flying | 22 to 24% | 1% |
+| 4×, standing still | 15 to 58%, with hitches up to 0.17 s | 15%, one hitch of 0.08 s |
+
+The four towns had even dropped to Medium by themselves; the mixed town ran at 1920 × 1080. Each is one run.
+- **Cause:** the simulated town is drawn whole, whichever way one looks. Only its copies are cut into tiles and cells. With the sim paused, at 1920 × 1080, a frame takes 16.4 ms with the town and 8.3 ms without it: houses, typed buildings and trees some 2.5 ms each, cars and poles 1.7.
+- **While the storm runs** the main thread needs 10.8 ms a frame with four towns where the mixed town needs 4.6 to 4.7; paused, it needs 5.9.
+- **What it takes:** the simulated town drawn by the same cells as its copies (the first half of slice C's first item). A whole copied city out to 12 km costs 1.2 to 1.6 ms that way.
+- The frame test needs the other cameras for `--town` too.
 
 **Sources:** [phase-16-sources.md](phase-16-sources.md); what they changed is in Spec 24 v0.19 and Spec 25 v0.2.
 
