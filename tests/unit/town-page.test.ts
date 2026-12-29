@@ -5,16 +5,20 @@ import * as THREE from "three";
 import { beforeAll, describe, expect, test } from "vitest";
 import { allFailures } from "../../src/core/damage/building";
 import type { Sim } from "../../src/sim/loop";
+import type { Report } from "../../src/sim/report/report";
 import { SimHost, SimMirror } from "../../src/sim/simMirror";
+import { hostServices } from "../../src/sim/simServices";
 import { initRapier } from "../../src/sim/structureWorld";
 import type { TownHome } from "../../src/sim/towns/home";
 import { camera, check, frustum, holds, look, makeLayers } from "../harness/in-view";
 import type { Layers } from "../harness/in-view";
 import { SECONDS, storm } from "../harness/town-storm";
 import type { Run } from "../harness/town-storm";
+import { renderReport } from "../../src/ui/report/html";
 
 describe("the page's copy of a storm over a town built as it comes", () => {
   let run: Run;
+  let services: ReturnType<typeof hostServices>;
   let mirror: SimMirror;
   /** Its homes with parts as the storm ends and a while later; and how many tiles each message brought. */
   let open = 0;
@@ -74,7 +78,8 @@ describe("the page's copy of a storm over a town built as it comes", () => {
     };
     run = storm({}, (sim: Sim) => {
       if (host) return void show();
-      host = new SimHost(sim);
+      services = hostServices(sim);
+      host = new SimHost(sim, services);
       mirror = new SimMirror(() => {});
       show();
     }, SECONDS);
@@ -116,6 +121,31 @@ describe("the page's copy of a storm over a town built as it comes", () => {
     expect(compared.flatMap((c) => c.differ)).toEqual([]);
     expect(compared.at(-1)!.homes).toBeGreaterThan(20);
     for (const c of compared.slice(1)) expect(c.seen).toBeGreaterThan(100);
+  });
+
+  test("REP-30: the storm report has every home that joined, with its wind, damage history and failures, and says that it counts those near the storm", () => {
+    const { buildings } = run.sim.world;
+    const open = () => buildings.map((b) => (b as TownHome).open);
+    const were = open();
+    const report = services.report!("preview", null) as Report;
+    expect(open()).toEqual(were);
+    const { record } = report;
+    expect(record.buildings.map((b) => b.id)).toEqual(buildings.map((b) => b.id));
+    const hurt = record.buildings.filter((b) => b.dod > 0);
+    expect(hurt.length).toBeGreaterThan(20);
+    // Some of them in tiles that joined later on.
+    expect(hurt.some((b) => b.index >= run.sim.world.tiles[4]!.homes[0])).toBe(true);
+    for (const b of hurt) {
+      const h = buildings[b.index]!;
+      expect([b.dod, b.dodHistory.at(-1)![1]]).toEqual([h.dod, h.dod]);
+      expect(b.failures.length).toBe(allFailures(h).length);
+      expect(b.failures.length).toBeGreaterThan(0);
+      expect(b.peak10).toBeGreaterThan(0);
+      expect(b.closestEdge).not.toBeNull();
+    }
+    expect(record.debris.impacts.byHouse.length).toBe(buildings.length);
+    expect(report.stats.total).toBe(buildings.length);
+    expect(renderReport(report)).toContain(`of the ${buildings.length} buildings the storm came near were damaged`);
   });
 
   test("TOWN-26: the homes to draw by themselves are those something has happened to, each once, and their parts are put away again", () => {

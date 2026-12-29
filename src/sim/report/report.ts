@@ -208,6 +208,8 @@ export interface StreetFigures {
 
 export interface Statistics {
   total: number;
+  /** Spec 16 v1.23: of a generated town only what stands where the storm came near is counted. */
+  near?: true;
   /** Each kind of building (Spec 16 v1.18), with the DOD it counts as destroyed from (v1.20); empty in a town of houses only. */
   byType: { site: string; di: string; total: number; damaged: number; destroyed: number; destroyedFrom: number; worst: number; worstText: string }[];
   byDod: number[];
@@ -667,7 +669,7 @@ function statistics(record: StormRecord, survey: Survey): Statistics {
   const destroyed = record.buildings.filter(recordDestroyed).length;
   const area = (c: Survey["contours"]["survey"]) => (c.find((x) => x.ef === 0)?.runs ?? []).flat().reduce((s, sec) => s + (sec.hi - sec.lo) * (sec.a1 - sec.a0), 0);
   const trueArea = swathCells(record).length * record.swath.cell * record.swath.cell;
-  return { total: record.buildings.length, byType: byType(record), byDod, byEf, damaged, destroyed, destroyedShare: damaged ? destroyed / damaged : 0, damagedArea: area(survey.contours.survey), trueArea, straightLine: survey.straightLine.length, street: streetFigures(record) };
+  return { total: record.buildings.length, ...(record.near ? { near: true as const } : {}), byType: byType(record), byDod, byEf, damaged, destroyed, destroyedShare: damaged ? destroyed / damaged : 0, damagedArea: area(survey.contours.survey), trueArea, straightLine: survey.straightLine.length, street: streetFigures(record) };
 }
 
 const BROKEN_BY: Record<string, string> = { wind: "the wind", row: "the wind with a broken neighbor on the wires", tree: "a falling tree", debris: "flying debris" };

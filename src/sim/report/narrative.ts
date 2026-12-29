@@ -105,7 +105,7 @@ function sentences(record: StormRecord, survey: Survey): Record<string, string> 
         : `The worst damage was ${where}; no building there was destroyed outright.`;
     const damaged = survey.points.length;
     const destroyedAll = record.buildings.filter(recordDestroyed).length;
-    out.town = `In all, ${damaged} of the ${record.buildings.length} buildings in town were damaged and ${destroyedAll} destroyed.`;
+    out.town = `In all, ${damaged} of the ${record.buildings.length} buildings ${record.near ? "the storm came near" : "in town"} were damaged and ${destroyedAll} destroyed.`;
   }
   if (survey.truePeak) {
     const t = survey.truePeak;

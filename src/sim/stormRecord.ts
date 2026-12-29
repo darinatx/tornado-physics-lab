@@ -16,7 +16,7 @@ import type { BlockTypeId } from "../config/blockTypes";
 import type { DiId } from "../config/damageIndicators";
 import { MS_PER_MPH } from "../config/units";
 import { allFailures } from "../core/damage/building";
-import type { MissileInfo, QueuedImpact, SurfaceKind } from "../core/damage/types";
+import type { Building, MissileInfo, QueuedImpact, SurfaceKind } from "../core/damage/types";
 import { isLead } from "../core/blocks/layout";
 import { buildingLosses } from "../core/blocks/rating";
 import type { BlockBuilding } from "../core/blocks/types";
@@ -32,6 +32,8 @@ import { hotZoneWorld, sampleSurface } from "../core/storm/surfaceSample";
 import { isField } from "../core/terrain/roughness";
 import type { Sim } from "./loop";
 import type { World } from "./world";
+import { grown } from "../core/math/grow";
+import { TownHome } from "./towns/home";
 import { vehicleFate } from "./vehicles";
 import type { SimSnapshot, TornadoParams } from "./types";
 import { waterCapacity } from "../core/debris/wet";
@@ -212,6 +214,8 @@ export interface StormRecord {
   track: TrackSample[];
   swath: { cell: number; tile: number; tiles: SwathTile[] };
   buildings: BuildingRecord[];
+  /** Spec 16 v1.23: a generated town's: `buildings` are those in the tiles the storm came near, not all the town's. */
+  near?: true;
   /** The mixed town's. */
   street?: StreetRecord;
   debris: {
@@ -301,7 +305,9 @@ export class StormRecorder {
   private tiles = new Map<number, Float32Array>();
   private tileOrder: number[] = [];
   /** The houses, then the other building types (Spec 22): the record's building order. */
-  private sites: readonly { x: number; z: number; dod: number }[] = [];
+  private sites: { x: number; z: number; dod: number }[] = [];
+  /** The runs of them looked at, from and up to: all, or those in the tiles of a generated town that the storm hasn't left behind. */
+  private live: (readonly [number, number])[] = [];
   private peak10: Float64Array = new Float64Array(0);
   /** Spec 16 v1.13: the storm's share at each building's peak (NaN: no storm wind recorded). */
   private share: Float64Array = new Float64Array(0);
@@ -399,6 +405,7 @@ export class StormRecorder {
   private clear(): void {
     this.sites = [...this.sim.world.buildings, ...this.sim.world.blocks];
     const n = this.sites.length;
+    this.live = [[0, n]];
     this.track = [];
     this.tiles.clear();
     this.tileOrder = [];
@@ -423,9 +430,31 @@ export class StormRecorder {
     this.sampleTrack(this.sim.snapshot);
   }
 
+  /** A generated town's tiles: the homes of those that joined since are recorded from here on, and those left behind aren't looked at. */
+  private follow(): void {
+    const { tiles, buildings } = this.sim.world;
+    if (!tiles.length) return;
+    const had = this.sites.length;
+    if (buildings.length > had) {
+      const n = buildings.length;
+      this.peak10 = grown(this.peak10, n);
+      this.share = grown(this.share, n, NaN);
+      this.lastDod = grown(this.lastDod, n);
+      for (let i = had; i < n; i++) {
+        this.sites.push(buildings[i]!);
+        this.dodHistory.push([]);
+        this.entry.push(this.impacts.byHouse.length);
+        this.impacts.byHouse.push(0);
+        this.impacts.firstAt.push(null);
+      }
+    }
+    this.live = tiles.filter((t) => !t.left).map((t) => t.homes);
+  }
+
   /** After each physics step (the sim calls it through its taps). */
   step(): void {
     const snap = this.sim.snapshot;
+    if (snap.step % REPORT.sampleEvery === 0) this.follow();
     if (snap.step % this.trackEvery === 0) this.sampleTrack(snap);
     if (snap.step % REPORT.sampleEvery === 0) {
       this.sampleWind(snap);
@@ -553,7 +582,7 @@ export class StormRecorder {
     const rb2 = reachB * reachB;
     const hz = hotZoneWorld(s.storm);
     const hr2 = hz ? hz.r * hz.r : 0;
-    for (let i = 0; i < B.length; i++) {
+    for (const [from, to] of this.live) for (let i = from; i < to; i++) {
       const b = B[i]!;
       const dx = b.x - s.center.x;
       const dz = b.z - s.center.z;
@@ -657,7 +686,7 @@ export class StormRecorder {
     const B = this.sites;
     const ann0 = lo * lo;
     const ann1 = hi * hi;
-    for (let k = 0; k < B.length; k++) {
+    for (const [from, to] of this.live) for (let k = from; k < to; k++) {
       const b = B[k]!;
       const dx = b.x - cx;
       const dz = b.z - cz;
@@ -684,7 +713,7 @@ export class StormRecorder {
     if (version === this.lastVersion) return;
     this.lastVersion = version;
     const B = this.sites;
-    for (let i = 0; i < B.length; i++) {
+    for (const [from, to] of this.live) for (let i = from; i < to; i++) {
       const d = B[i]!.dod;
       if (d !== this.lastDod[i]) {
         this.lastDod[i] = d;
@@ -830,7 +859,7 @@ export class StormRecorder {
       .sort((a, b) => a.tj - b.tj || a.ti - b.ti)
       .map(({ k, ti, tj }) => ({ ti, tj, peak: Array.from(this.tiles.get(k)!, (v) => v) }));
     const buildings: BuildingRecord[] = sim.world.buildings.map((b, i) => {
-      const failures: FailureEntry[] = allFailures(b).map((f) => ({
+      const failures: FailureEntry[] = failuresOf(b).map((f) => ({
         time: f.time,
         part: f.part,
         index: f.index,
@@ -918,6 +947,7 @@ export class StormRecorder {
       track: this.track.map((t) => ({ ...t })),
       swath: { cell: REPORT.cell, tile: REPORT.tile, tiles },
       buildings,
+      ...(sim.world.tiles.length ? { near: true as const } : {}),
       ...streetRecord(sim.world),
       debris: {
         pieces,
@@ -929,6 +959,16 @@ export class StormRecorder {
       },
     };
   }
+}
+
+/** What failed of a house. (A generated town's home is opened only if something did, and closed again.) */
+function failuresOf(b: Building): ReturnType<typeof allFailures> {
+  if (!(b instanceof TownHome)) return allFailures(b);
+  if (b.untouched) return [];
+  const was = b.open;
+  const all = allFailures(b);
+  if (!was) b.close();
+  return all;
 }
 
 function streetRecord(w: Pick<World, "poles" | "vehicles">): { street?: StreetRecord } {

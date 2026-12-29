@@ -1,6 +1,6 @@
 # Spec 16 — Storm Report
 
-Status: Approved (v1.22) — Phase 8; v1.12–v1.17 Phase 12; v1.18–v1.20 Phase 13; v1.21: the run goes on until its debris is down; v1.22 Phase 16. Requested by the user 2026-11-26.
+Status: Approved (v1.23) — Phase 8; v1.12–v1.17 Phase 12; v1.18–v1.20 Phase 13; v1.21: the run goes on until its debris is down; v1.22–v1.23 Phase 16. Requested by the user 2026-11-26.
 
 ## Purpose
 
@@ -345,6 +345,9 @@ class SettleWatch { look(sim: Sim): boolean; readonly moving: number; readonly t
   move reaches the page. Without the app's option a run ends 3 s after the tornado, as before v1.21.
 - **REP-29** *(v1.22)*: The report is of the run and the town on screen, whichever town was there before and however often the run was begun again, also when the storm had not started yet: the same record as that of a sim
   that began with that town and seed. A report that can't be built says so on the page and why; the button never just does nothing.
+- **REP-30** *(v1.23)*: Over a generated town (Spec 24) the record grows with it: a home is in it from the step its tile joins the storm, with
+  its peak wind, its damage history and its failures, as a home of any other town. The report then says how many buildings stood where the storm
+  came near, not in the whole town: most of it is never laid out.
 - **REP-23** *(v1.15)*: Widths read as surveys give them: yards (to the nearest 10, with thousands
   separators) with metres, and from half a mile also miles and kilometres to two decimals; the
   summary block and the narrative give the same text.
@@ -480,6 +483,9 @@ class SettleWatch { look(sim: Sim): boolean; readonly moving: number; readonly t
 
 ## Changelog
 
+- v1.23 (2026-12-29, Phase 16): over a generated town the record grows as tiles join, and the report counts what stood near the storm
+  (REP-30). **Cost:** the tiles left behind aren't looked at, so a step costs by what is near, not by the length of the path; at the end only
+  homes that something happened to are opened. Approved.
 - v1.22 (2026-12-28, Phase 16; found by the user in the four towns): the record begins anew with every run and town (REP-29). It had told a new run by the sim's clock going back, which it doesn't when a run is begun again before its storm has started: after a change of town
   the report couldn't be built and nothing showed, or it was of the town before; in the same town it lacked when each building was damaged. **Cost:** none in a step. Approved.
 - v1.21 (2026-12-28, the user's request): in the app a run goes on after the tornado until its debris is down, 20 min at most, instead of 3 s;

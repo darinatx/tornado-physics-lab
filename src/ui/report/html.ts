@@ -389,23 +389,23 @@ function debrisHtml(r: Report): string {
 }
 
 /** Spec 16 v1.19: power poles and vehicles. */
-function streetHtml(s: Report["stats"]["street"]): string {
-  if (!s) return "";
-  const P = s.poles;
-  const V = s.vehicles;
+function streetHtml(s: Report["stats"]): string {
+  if (!s.street) return "";
+  const P = s.street.poles;
+  const V = s.street.vehicles;
   const sum = (k: "shifted" | "moved" | "tipped" | "lofted") => V.rows.reduce((a, r) => a + r[k], 0);
   const poles = `<table class="rp-table rp-small"><thead><tr><th>DOD</th><th>Power poles (DI 24)</th><th>Poles</th><th>Survey estimate</th></tr></thead><tbody>${P.rows
     .map((d) => `<tr><td>${d.dod}</td><td>${esc(d.text)}</td><td>${n0(d.count)}</td><td>${n0(d.mph)} mph, ${esc(efText(d.ef))}</td></tr>`)
     .join("")}</tbody></table>`;
-  const cars = `<table class="rp-table rp-small"><thead><tr><th>Vehicle</th><th>In town</th><th>Shifted</th><th>Moved over 1 m</th><th>Rolled over</th><th>Carried through the air</th></tr></thead><tbody>${V.rows
+  const cars = `<table class="rp-table rp-small"><thead><tr><th>Vehicle</th><th>${s.near ? "Near the storm" : "In town"}</th><th>Shifted</th><th>Moved over 1 m</th><th>Rolled over</th><th>Carried through the air</th></tr></thead><tbody>${V.rows
     .map((v) => `<tr><td>${esc(v.kind)}</td><td>${n0(v.total)}</td><td>${n0(v.shifted)}</td><td>${n0(v.moved)}</td><td>${n0(v.tipped)}</td><td>${n0(v.lofted)}</td></tr>`)
     .join("")}</tbody></table>`;
   // ("SUV" keeps its capitals.)
   const midText = (k: string) => (k === k.toUpperCase() ? k : k.toLowerCase());
   const broken = P.brokenBy.reduce((a, b) => a + b.count, 0);
   const facts: string[] = [
-    `${n0(P.total)} poles stood in town. ${broken ? `${n0(broken)} broke: ${P.brokenBy.map((b) => `${n0(b.count)} by ${b.by}`).join(", ")}.` : "None broke."} They are rated here but don't set the tornado's rating.`,
-    `${n0(V.total)} vehicles were parked in town; ${n0(sum("moved") + sum("tipped") + sum("lofted"))} ended up more than 1 m away or over.${V.farthest ? ` The farthest went ${distText(V.farthest.moved)} (${midText(V.farthest.kind)})` : ""}${V.highest ? `${V.farthest ? "; the" : " The"} highest rose ${f1(V.highest.rise)} m (${midText(V.highest.kind)})` : ""}${V.farthest || V.highest ? "." : ""}`,
+    `${n0(P.total)} poles stood ${s.near ? "where the storm came near" : "in town"}. ${broken ? `${n0(broken)} broke: ${P.brokenBy.map((b) => `${n0(b.count)} by ${b.by}`).join(", ")}.` : "None broke."} They are rated here but don't set the tornado's rating.`,
+    `${n0(V.total)} vehicles were parked ${s.near ? "there" : "in town"}; ${n0(sum("moved") + sum("tipped") + sum("lofted"))} ended up more than 1 m away or over.${V.farthest ? ` The farthest went ${distText(V.farthest.moved)} (${midText(V.farthest.kind)})` : ""}${V.highest ? `${V.farthest ? "; the" : " The"} highest rose ${f1(V.highest.rise)} m (${midText(V.highest.kind)})` : ""}${V.farthest || V.highest ? "." : ""}`,
   ];
   return `<h3>Power poles and vehicles</h3>${facts.map((t) => `<p>${esc(t)}</p>`).join("")}<div class="rp-two">${poles}${cars}</div>`;
 }
@@ -419,19 +419,19 @@ function statsHtml(r: Report): string {
   const efRows = s.byEf.map((e) => `<tr><td><i class="rp-sw" style="background:${efColor(e.ef)}"></i>${esc(efText(e.ef))}</td><td>${n0(e.count)}</td></tr>`).join("");
   // Spec 16 v1.18: each kind of building on its own damage indicator.
   const types = s.byType.length
-    ? `<h3>By kind of building</h3><table class="rp-table rp-small"><thead><tr><th>Building</th><th>Rated on</th><th>In town</th><th>Damaged</th><th>Destroyed</th><th>Destroyed from</th><th>Worst damage</th></tr></thead><tbody>${s.byType
+    ? `<h3>By kind of building</h3><table class="rp-table rp-small"><thead><tr><th>Building</th><th>Rated on</th><th>${s.near ? "Near the storm" : "In town"}</th><th>Damaged</th><th>Destroyed</th><th>Destroyed from</th><th>Worst damage</th></tr></thead><tbody>${s.byType
         .map((t) => `<tr><td>${esc(t.site)}</td><td>${esc(t.di)}</td><td>${n0(t.total)}</td><td>${n0(t.damaged)}</td><td>${n0(t.destroyed)}</td><td>DOD ${t.destroyedFrom}</td><td>${t.worst ? `DOD ${t.worst}: ${esc(t.worstText)}` : "none"}</td></tr>`)
         .join("")}</tbody></table><p>Destroyed means a total loss, by the test FEMA's damage assessments use for homes: the roof and at least half of the outside walls gone from a large section, or the frame bent; for a mobile home, most of its roof or walls gone. Each kind has its own damage scale, so its own DOD for that.</p><p>The DOD counts above and the map's colors use the house DOD with the nearest wind for the other kinds, so one color means about one wind.</p>`
     : "";
   const facts: [string, string][] = [
-    ["Buildings in town", n0(s.total)],
+    [s.near ? "Buildings the storm came near" : "Buildings in town", n0(s.total)],
     ["Damaged (DOD 1+)", n0(s.damaged)],
     [s.byType.length ? "Destroyed (each kind on its own scale, below)" : "Destroyed (DOD 7+)", `${n0(s.destroyed)} (${(s.destroyedShare * 100).toFixed(0)}% of damaged)`],
     ...(s.straightLine ? ([["Damaged by the RFD / straight-line winds (not rated)", n0(s.straightLine)]] as [string, string][]) : []),
     ["Area inside the EF0 survey contour", `${f1(s.damagedArea / 1e6)} km² (${f1(s.damagedArea / (M_PER_MI * M_PER_MI))} mi²)`],
     ["Area of the EF0 true-wind swath", `${f1(s.trueArea / 1e6)} km² (${f1(s.trueArea / (M_PER_MI * M_PER_MI))} mi²)`],
   ];
-  return `<dl class="rp-block rp-block-tight">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl><div class="rp-two"><table class="rp-table rp-small"><thead><tr><th>DOD</th><th>Damage</th><th>Buildings</th><th></th></tr></thead><tbody>${dodRows}</tbody></table><table class="rp-table rp-small"><thead><tr><th>Survey EF</th><th>Buildings</th></tr></thead><tbody>${efRows}</tbody></table></div>${types}${streetHtml(s.street)}`;
+  return `<dl class="rp-block rp-block-tight">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl><div class="rp-two"><table class="rp-table rp-small"><thead><tr><th>DOD</th><th>Damage</th><th>Buildings</th><th></th></tr></thead><tbody>${dodRows}</tbody></table><table class="rp-table rp-small"><thead><tr><th>Survey EF</th><th>Buildings</th></tr></thead><tbody>${efRows}</tbody></table></div>${types}${streetHtml(s)}`;
 }
 
 function methodsHtml(r: Report): string {
