@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.23) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.24) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 for homes, streets and the plan.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
@@ -90,11 +90,17 @@ Each step uses only land that the ones before it left free: nothing is laid over
 3. **Center and outline.** The town grows from its center in cells of about 400 m (a sixteenth of a section, 40 acres, the unit land is sold and built up in).
    The next cell is the one with the best score: near the center *along the roads*, beside the highway or an arterial, next to what is built, plus a
    random part. Growth stops when the town has its number of homes, drawn within the type's range. This gives what real towns have: a small town strung along its road, subdivisions
-   that push out and leave farmland between them, and an old middle with newer rings round it. The order of growth is each cell's **age**.
+   that push out and leave farmland between them, and an old middle with newer rings round it. The order of growth gives the **age**, by quarter section: subdivisions were laid out in one go, and each tile gets one street pattern. One side of a town grows faster than the other, drawn by town. Where the outline would be straight for more than 800 m it gets a notch or a piece more; where the town
+   fills more than 60% of the box round it, it is grown again from another draw; one or two pieces alone in the fields are not town.
 4. **A metro has several centers.** Its main downtown, and older towns that it grew over: each has a small old grid of its own, shops and a name, with younger suburbs between them.
 5. **Land use.** Downtown at the center; shops along arterials and at their crossings; warehouses and metal buildings along the highway; mobile home parks at the
-   edge; apartments near arterials; schools, churches and a hospital by the number of residents; a mall only from the medium city up; parks. Downtown, the
+   edge; apartments near arterials; schools, churches and a hospital by the number of residents; a mall only from the medium city up; parks. Each use has its share (step 5 as built, below).  Downtown, the
    hospital, the schools, the mall and the apartment courts reuse the mixed town's layouts (Spec 05 v1.5 to v1.7), turned to their street.
+   - *As built (slice B):* each use gets its share and takes the pieces of land that suit it best, in this order: downtown and old main streets, industry (6–10% of the land *(estimate)*, in clumps, liking highways), shops (3–7% *(estimate)*, on section lines, liking
+     crossings and the highway), mobile homes and flats (their share of the homes under "Published data", less the flats over old shops), parks (5–6% *(estimate)*). What is left is neighborhoods, and as many of them turn to open land along creeks and at the edge or to half-acre lots as it takes for the
+     town to have the homes it says it has. How many homes a piece holds comes from the tiles (950, 890, 710 and 780 a km² by age).
+   - *Main roads as built:* tile edge by tile edge. On section lines an arterial where the town is on either side and a country road elsewhere, one mile in eight never built, always a whole mile; halfway between them a collector where the town lies along half of the edge or more. One that would end on
+     nothing goes on to the next, and a part that doesn't hang together with the rest gets the missing miles.
    - *Land is set aside before any street is laid.* Shops get strips along the main roads they face, 46 m deep in parts from before 1950 (half a block) and in small towns, 118 m elsewhere *(estimates)*; at a crossing, along both roads. Shops stand on a main road or nowhere.
    - *On a strip:* in old parts a row of shops close to the road; elsewhere large stores at the back, small ones by the road and the car park between (Parking). No house stands there, and the only local streets are the neighborhood's ways out to the main road, with the shops placed between them.
    - *Downtown is land of its own kind* (the user, 2026-12-28), in medium cities and metros only, and means high-rises: nowhere else does a building have 12 stories or more. It is one connected piece round the center, half a square kilometer or less in a medium city, about 1 km² in a large metro, 3 and 2 km² in a major
@@ -405,7 +411,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
   crossing takes off). In the country exits are at least 3 km* apart, no stretch is longer than 17 km* without one, and each is at a road that goes on both ways.
 - **TOWN-32**: No highway stops in between: each end lies beyond the map or on another highway, within 5 m of its middle line, and at a freeway within 450 m* of an exit; none ends at a street; a loop is whole or runs from interchange to interchange; none crosses itself; no freeway curve is tighter than 900 m*, or 600 m* on the last 1.7 km before it ends at another, and none runs straight for more than 10 km* in town.
 - **TOWN-33**: Where two freeways meet, every turn has its way: in 20 large and 10 major metros one can drive, on the right-hand side, from each direction of each freeway to both directions of the other, at every crossing and every end. Each ramp starts and ends in a freeway's outer lane, running along it (within 10°*). Wherever a ramp
-  crosses a freeway, another ramp or a main road, a bridge is recorded; no road runs through a loop. No two highways run within 6 km* of each
+  crosses a freeway, another ramp or a main road, a bridge is recorded; no road runs through a loop. No two highways (but a bypass and the road it goes round) run within 6 km* of each
   other, the same way, for more than 18 km*.
 - **TOWN-34**: Every shop stands on land set aside for shops and faces the main road; no house stands there, no local street runs there but the ways out to the main road, and at least 95%* of the strips have a shop.
 - **TOWN-35**: No land with a purpose is empty: in 20 towns of each type every block or strip zoned for homes, apartments, mobile homes, shops, offices or industry has a building, or is grass because a freeway left no room.
@@ -479,9 +485,13 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 19. **No two dead ends side by side** (slice B, for the user's wish for fewer): where openings on a main road alternate with single side streets, each of these could only end in a circle, five in a row at worst. Turned into the street beside it, it is a way through instead.
 20. **A garage and a driveway at every home,** by the user's decision, also where many had none in reality: before 1950 a garage often stood apart in the backyard. An attached one is what the house model has.
 21. **Walks inside the driveways' entries,** not as strips of their own: as many entries to look through and to keep on every thread as before.
+22. **Land by shares, homes by what the land holds** (slice B). The mock-up gave out land by chance and spread the stated homes over it, so its cities held 1.3–2 times what they said. Shares taken from the census make the homes by kind right by construction, and the count is what the land holds.
+23. **Age by quarter section, not by 400 m piece** (slice B): real subdivisions are that large, and one tile with one street pattern has no joints inside it.
+24. **Highways drawn again until every rule holds** (slice B): up to 80 tries for each freeway and 12 for the whole network. It costs about a second at the start of the largest metro and nothing afterwards, and leaves none of the mock-up's leftovers (a straight of 14 km, two freeways side by side for 21).
 
 ## Changelog
 
+- v0.24 (2026-12-28, slice B): the plan of whole towns as built: land by shares, main roads by tile edge, age by quarter section, outlines broken up (steps 3 and 5, decisions 22 to 24); TOWN-33 leaves a bypass and its own highway out.
 - v0.23 (2026-12-28, the user on the four square miles): every home has a garage and a driveway (TOWN-03, decision 20) and a walk to its front door (TOWN-46, decision 21); cars at the curb there too.
 - v0.22 (2026-12-28, slice B): what building the tiles changed: homes from before 1950 also face the main roads; side streets of the 1970s to 90s leave a way through by turns, single ones turn into the street beside them and no two dead ends stand side by side (decision 19); drives keep off each other.
 - v0.21 (2026-12-28, slice B): slice B's part approved: openings, streets as a graph, patterns and lots by age, two-story homes by age, the preview of four square miles; TOWN-07's range for four-way crossings (decision 18).

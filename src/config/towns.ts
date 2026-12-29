@@ -5,6 +5,53 @@ export const SECTION = 1609.344;
 /** A tile: a quarter section. */
 export const TILE = SECTION / 2;
 
+export type TownType = "rural" | "small" | "medium" | "large" | "major";
+/** What a type's towns are drawn from (Spec 24, Types and Published data: whole urban areas, US Census Bureau). */
+export const TOWN_TYPES = {
+  /** Homes in all; homes a km² of the built-up area; the side of a piece of land that is built up at once; how far the plan reaches from the middle (m). */
+  rural: { homes: [24, 60], density: [200, 200], cell: SECTION / 8, half: 14000 },
+  small: { homes: [900, 1800], density: [420, 560], cell: SECTION / 8, half: 9656 },
+  medium: { homes: [23000, 40000], density: [260, 330], cell: SECTION / 4, half: 17000 },
+  large: { homes: [220000, 435000], density: [370, 400], cell: SECTION / 4, half: 43000 },
+  major: { homes: [2100000, 2500000], density: [490, 530], cell: SECTION / 4, half: 86000 },
+} as const;
+
+/** The outline (TOWN-05): it fills no more than this much of the box round it, and no edge toward the fields is straight for longer (m; estimates). */
+export const OUTLINE = { fill: 0.6, straight: SECTION / 2 } as const;
+
+/** What a piece of a town's land is for (Spec 24, How a town is made, step 5). */
+export const USE = { none: 0, homes: 1, downtown: 2, shops: 3, industry: 4, flats: 5, park: 6, mobile: 7, roomy: 8, open: 9, main: 10 } as const;
+export type Use = (typeof USE)[keyof typeof USE];
+
+/** How a type's land is shared out. `ages`: the share of its land built up by the end of each age; `flats`, `mobile`: shares of its homes (Published data:
+ *  buildings of 2 homes or more, mobile homes); `shops`, `industry`, `park`: shares of its land; `downtown`, `ring`: out to so far from a city's
+ *  middle (m) there is downtown, then old main streets and flats. Shares of land and the two distances are estimates. */
+export const LAND = {
+  rural: { ages: [0.7, 0.9, 1, 1], flats: 0, mobile: 0, shops: 0, industry: 0, park: 0, downtown: 0, ring: 0 },
+  small: { ages: [0.5, 0.76, 0.93, 1], flats: 0.08, mobile: 0.05, shops: 0.03, industry: 0.05, park: 0.05, downtown: 0, ring: 260 },
+  medium: { ages: [0.2, 0.46, 0.76, 1], flats: 0.21, mobile: 0.025, shops: 0.06, industry: 0.09, park: 0.05, downtown: 400, ring: 900 },
+  large: { ages: [0.12, 0.34, 0.68, 1], flats: 0.24, mobile: 0.025, shops: 0.06, industry: 0.09, park: 0.06, downtown: 620, ring: 1400 },
+  major: { ages: [0.07, 0.24, 0.62, 1], flats: 0.36, mobile: 0.02, shops: 0.07, industry: 0.1, park: 0.06, downtown: 1000, ring: 2000 },
+} as const;
+/** Homes a km² on land of each kind: neighborhoods by age as the tiles come out (a test holds the two together), the rest estimates (half-acre lots;
+ *  courts of two- and three-story flats; flats over and behind old shops). */
+export const HOMES_PER_KM2 = { homes: [950, 890, 710, 780], roomy: 200, flats: 2200, mobile: 1000, main: 450, downtown: 800 } as const;
+
+/** Highways (Spec 24, How a town is made, step 2). Lengths in m; estimates from maps of the reference cities unless said otherwise. */
+export const HIGHWAYS = {
+  /** No freeway bends tighter (TOWN-32; the published least at 70 mph is 622), and none runs straight for longer in town. */
+  bend: 900,
+  straight: 9000,
+  /** Two that cross each other or a third keep this far apart along it; they cross at no sharper angle (rad). */
+  apart: 2400,
+  angle: 0.67,
+  /** Two that go the same way (within some 17°) and this near run side by side; for no longer than this. */
+  beside: 6000,
+  besideMost: 13500,
+  /** An exit or a junction needs this much room on a freeway where another highway ends. */
+  room: 1600,
+} as const;
+
 /** When a neighborhood was built: before 1950, 1950s–60s, 1970s–90s, since 2000. */
 export type Age = 0 | 1 | 2 | 3;
 
