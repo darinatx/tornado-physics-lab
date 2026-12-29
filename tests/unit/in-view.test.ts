@@ -6,6 +6,7 @@ import type { Piece } from "../../src/core/debris/piece";
 import { createRng } from "../../src/core/math/rng";
 import { createBlockLayer } from "../../src/render/blocks";
 import { CellDraws, drawnRuns, inCells } from "../../src/render/cellDraws";
+import { ChangedSlots } from "../../src/render/uploads";
 import { createHouseLayer } from "../../src/render/houses";
 import { createPoleLayer } from "../../src/render/poles";
 import { createTreeLayer } from "../../src/render/trees";
@@ -136,6 +137,67 @@ describe("Spec 06 v1.54 — only what is in view of the town", () => {
     // As good as if it had never held another: no more is drawn than by new layers.
     const fresh = makeLayers();
     expect(s.drawn).toBeLessThanOrEqual(1.02 * check(fresh, draw(fresh, next, look([0, 60, 0], [500, 0, 300]))).drawn);
+  });
+
+  test("REND-54: a layer's numbers are on the graphics card in small blocks: a change sends to its own block only, and what is drawn is what was written", () => {
+    const n = 3 * TOWN_CELLS.block + 500;
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial(), n);
+    new THREE.Group().add(mesh);
+    const rng = createRng(3);
+    const put = (i: number, y = 1) => (mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(20 + (i % 100), y, i / 1000)), mesh.setColorAt(i, new THREE.Color(rng(), rng(), rng())));
+    for (let i = 0; i < n; i++) put(i);
+    const cells = new CellDraws(mesh, Array.from({ length: Math.ceil(n / 1000) + 1 }, (_, k) => Math.min(1000 * k, n)));
+    const changed = new ChangedSlots();
+    const planes = look([0, 1, 0], [100, 1, 0]);
+    expect(planes.length).toBe(5);
+    /** The card: a copy of each buffer drawn from, brought up to date as three.js does it. Returns the numbers sent to each it had. */
+    const card = new Map<THREE.InterleavedBuffer, { has: Float32Array; version: number }>();
+    const send = () => {
+      const sent: number[] = [];
+      for (const o of mesh.parent!.children as THREE.InstancedMesh[]) {
+        if (!o.visible) continue;
+        for (const a of [o.instanceMatrix, o.instanceColor!] as unknown as THREE.InterleavedBufferAttribute[]) {
+          const { data } = a;
+          const c = card.get(data);
+          if (!c) card.set(data, { has: data.array.slice() as Float32Array, version: data.version });
+          else if (c.version < data.version) {
+            expect(data.updateRanges.length).toBe(1);
+            for (const { start, count } of data.updateRanges) c.has.set(data.array.subarray(start, start + count), start);
+            sent.push(data.updateRanges[0]!.count);
+            data.clearUpdateRanges();
+            c.version = data.version;
+          }
+          const now = card.get(data)!.has;
+          const { from, count } = slotsOf(o);
+          const all = (a.itemSize === 16 ? mesh.instanceMatrix : mesh.instanceColor!).array;
+          expect(now.slice(a.offset, a.offset + count * a.itemSize)).toEqual(all.slice(from * a.itemSize, (from + count) * a.itemSize));
+        }
+      }
+      return sent;
+    };
+    const step = (...slots: number[]) => {
+      for (const i of slots) changed.add(i);
+      cells.wrote(changed.mark(mesh.instanceMatrix, mesh.instanceColor));
+      cells.show(frustum);
+      return send();
+    };
+    step();
+    // Places and colors, four blocks each, none larger than a block.
+    expect(card.size).toBe(8);
+    for (const b of card.keys()) expect(b.count).toBeLessThanOrEqual(TOWN_CELLS.block);
+    put(5000);
+    expect(step(5000)).toEqual([16, 3]);
+    // Two of one block in one go, with what is between; one on each side of a border.
+    [100, 900].forEach((i) => put(i));
+    expect(step(100, 900)).toEqual([801 * 16, 801 * 3]);
+    [TOWN_CELLS.block - 1, TOWN_CELLS.block].forEach((i) => put(i));
+    expect(step(TOWN_CELLS.block - 1, TOWN_CELLS.block)).toEqual([16, 3, 16, 3]);
+    expect(step()).toEqual([]);
+    // Written again and again while nobody looks: sent once, when they are drawn again.
+    look([0, 1, 0], [-100, 1, 0]);
+    for (let k = 0; k < 50; k++) (put(9000, 1 + k), expect(step(9000)).toEqual([]));
+    look([0, 1, 0], [100, 1, 0]);
+    expect(step()).toEqual([16, 3]);
   });
 
   test("REND-51: bounds grow at once and shrink again soon; slots made later are drawn too", () => {

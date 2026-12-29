@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.57) — Phases 1–4, 9, 10, 12–16
+Status: Approved (v1.58) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -223,7 +223,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 | FAR_SHAPES houses / trees | per draw | 150 / 2000 | v1.48: changed over at most, after a jump to another view |
 | CITY_VIEW reach / blend | m / – | 12000 / 0.85 | v1.53: shapes are drawn this far out: a house (12 m) is one pixel wide there in a picture 1080 tall; from this share of it on the ground takes the city's color |
 | CITY_VIEW split / cells / keep / step | – / – / m / m | 3 / 3 / 900 / 100 | v1.53: tiles to a side of the town, and cells to a side of a tile; kept this far beyond the reach; listed anew when the camera has moved this far |
-| TOWN_CELLS size / gap / tail | m / triangles / – | 290 / 15,000 / 256 | v1.54: the side of the cells the simulated town is drawn by (REND-51); hidden things up to this much between two runs are drawn along, which costs less than one more draw; slots made later are looked at this many at a time |
+| TOWN_CELLS size / gap / block / tail | m / triangles / – / – | 290 / 15,000 / 4,096 / 256 | v1.54: the side of the cells the simulated town is drawn by (REND-51); hidden things up to this much between two runs are drawn along, which costs less than one more draw; slots made later are looked at this many at a time |
 | CITY_VIEW simple / full | per draw | 2 / 2 | v1.53: towns of simple shapes made ahead of need, besides those in view; tiles made in full |
 | CITY_VIEW map / mapFrom | texels / m | 1024 / 2–5 | v1.53: the town's ground from above, once, and the pixel sizes over which it takes over from the exact drawing |
 | GLASS pane / frame | m | 1.6 / 0.04 | v1.52: a window's panes at about this width; half a frame member (typical curtain wall and storefront; estimates) |
@@ -478,6 +478,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 - **REND-53** *(v1.57)*: A tree is redrawn when one can see that it moved: its top by half a pixel or more since it was last drawn, or its leaves, damage or
   fall. Within 800 m of the eye that is at once, farther off in one picture of six, at most 1,000 trees then. One whose move doesn't show stays as
   it is until it does, because it sways on or the camera comes.
+- **REND-54** *(v1.58)*: The numbers of what stands in the simulated town (houses, typed buildings, trees, poles and wires, vehicles far off) are on the graphics
+  card in blocks of 4,096 slots with a buffer each. A change is sent to its own block only, in one piece, when the block is drawn next; a draw reads one
+  block, and what is drawn is what the layer wrote.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -783,6 +786,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.58 (2026-12-29, Phase 16 slice C): what stands in the town is on the graphics card in small blocks (REND-54). Over a large city the layers' buffers had grown
+  to 25 MB, and nearly all of them were touched in every picture, each at the cost of a whole copy. **Cost:** none in the physics step; some more draws in the
+  picture, and far fewer bytes copied. Figures in the phase doc's slice notes. Approved.
 - v1.57 (2026-12-29, Phase 16 slice C): debris at rest in blocks, kept after the sim has dropped it (REND-33), and trees redrawn when their move shows (REND-53).
   Two thirds of the page's work over a large city was sending buffers to the graphics card: when a part of one changes while a picture is being drawn
   from it, the card gets a new copy of the whole, 0.2 ms a MB (Apple M5). The debris field was one buffer of 19 MB, and once the sim's list was full it was

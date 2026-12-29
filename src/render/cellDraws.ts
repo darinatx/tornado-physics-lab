@@ -45,11 +45,46 @@ export function drawnRuns(ranges: number, start: (r: number) => number, seen: (r
   return out;
 }
 
-/** One buffer's numbers from this slot on, for another mesh to draw. three.js can't begin an instanced draw at an instance, but an interleaved
- *  buffer's attribute has an offset, and all it asks of its buffer are these two more fields. */
-function fromSlot(a: THREE.InstancedBufferAttribute, slot: number): THREE.InterleavedBufferAttribute {
-  const buffer = Object.assign(a, { isInstancedInterleavedBuffer: true, stride: a.itemSize }) as unknown as THREE.InterleavedBuffer;
-  return new THREE.InterleavedBufferAttribute(buffer, a.itemSize, slot * a.itemSize, a.normalized);
+/** Which numbers a block holds: those of `of`, from slot `first` on. */
+export interface BlockOf {
+  of: THREE.InstancedBufferAttribute;
+  first: number;
+}
+
+/**
+ * A layer's numbers on the graphics card, in blocks of TOWN_CELLS.block slots with a buffer each (REND-54). The card is given a copy of a whole buffer
+ * when a part of it changes while a picture is still being drawn from it: so the buffers are small. Here they are one array still.
+ */
+class Blocks {
+  private readonly blocks: (THREE.InstancedInterleavedBuffer & BlockOf)[] = [];
+  constructor(private readonly of: THREE.InstancedBufferAttribute) {
+    const [n, S] = [TOWN_CELLS.block, of.itemSize];
+    for (let first = 0; first < of.count; first += n) {
+      const part = (of.array as Float32Array).subarray(first * S, Math.min(first + n, of.count) * S);
+      this.blocks.push(Object.assign(new THREE.InstancedInterleavedBuffer(part, S).setUsage(of.usage) as THREE.InstancedInterleavedBuffer, { of, first }));
+    }
+  }
+  /** The numbers from this slot on, to the end of its block. three.js can't begin an instanced draw at an instance, but an interleaved buffer's
+   *  attribute has an offset. */
+  from(slot: number): THREE.InterleavedBufferAttribute {
+    const b = this.blocks[Math.floor(slot / TOWN_CELLS.block)]!;
+    return new THREE.InterleavedBufferAttribute(b, this.of.itemSize, (slot - b.first) * this.of.itemSize, this.of.normalized);
+  }
+  /** Slots [a, b) were written: have them sent when their blocks are drawn next, all from the first to the last of a block in one go. */
+  wrote(a: number, b: number): void {
+    const [n, S] = [TOWN_CELLS.block, this.of.itemSize];
+    // (Nobody sends the whole.)
+    this.of.clearUpdateRanges();
+    for (let k = Math.floor(a / n); k * n < b && k < this.blocks.length; k++) {
+      const block = this.blocks[k]!;
+      const last = block.updateRanges[0];
+      const lo = Math.min(Math.max(a - k * n, 0) * S, last?.start ?? Infinity);
+      const hi = Math.max(Math.min(b - k * n, n) * S, last ? last.start + last.count : 0);
+      block.clearUpdateRanges();
+      block.addUpdateRange(lo, hi - lo);
+      block.needsUpdate = true;
+    }
+  }
 }
 const instanced = (a: unknown): a is THREE.InstancedBufferAttribute => (a as THREE.InstancedBufferAttribute).isInstancedBufferAttribute === true;
 
@@ -86,6 +121,8 @@ export class CellDraws {
   /** The meshes that draw from each slot on. */
   private readonly views = new Map<number, THREE.Mesh>();
   private shown: THREE.Mesh[] = [];
+  /** The numbers on the graphics card, by the attribute they are. */
+  private readonly blocks = new Map<THREE.InstancedBufferAttribute, Blocks>();
   private shape: THREE.BufferGeometry | null = null;
   private color: THREE.InstancedBufferAttribute | null = null;
   /** The shape's middle and half size, and its triangles. */
@@ -126,6 +163,7 @@ export class CellDraws {
 
   /** These runs of slots [from, to) were written. */
   wrote(runs: readonly (readonly [number, number])[]): void {
+    for (const o of this.blocks.values()) for (const [a, b] of runs) o.wrote(a, b);
     if (!this.measured) return;
     for (const [a, b] of runs) {
       this.grow(b);
@@ -160,15 +198,19 @@ export class CellDraws {
       return true;
     };
     for (const v of this.shown) v.visible = false;
-    this.shown = drawnRuns(ranges, (r) => this.from[r]!, seen, TOWN_CELLS.gap / this.triangles).map(([a, b]) => {
-      const start = this.from[a]!;
-      const v = this.views.get(start) ?? this.make(start);
-      const count = Math.min(n, this.from[b]!) - start;
-      if (v instanceof THREE.InstancedMesh) v.count = count;
-      else (v.geometry as THREE.InstancedBufferGeometry).instanceCount = count;
-      v.visible = true;
-      return v;
-    });
+    this.shown = [];
+    for (const [a, b] of drawnRuns(ranges, (r) => this.from[r]!, seen, TOWN_CELLS.gap / this.triangles)) {
+      const end = Math.min(n, this.from[b]!);
+      // (A draw reads one block.)
+      for (let start = this.from[a]!, next = 0; start < end; start = next) {
+        next = Math.min(end, (Math.floor(start / TOWN_CELLS.block) + 1) * TOWN_CELLS.block);
+        const v = this.views.get(start) ?? this.make(start);
+        if (v instanceof THREE.InstancedMesh) v.count = next - start;
+        else (v.geometry as THREE.InstancedBufferGeometry).instanceCount = next - start;
+        v.visible = true;
+        this.shown.push(v);
+      }
+    }
   }
 
   /** Take it all away, the mesh too: its numbers off the graphics card, and its shape with them unless other meshes use it. */
@@ -190,6 +232,14 @@ export class CellDraws {
     }
     this.views.clear();
     this.shown = [];
+    if (numbers) this.blocks.clear();
+  }
+
+  /** An attribute's numbers from this slot on. */
+  private numbers(a: THREE.InstancedBufferAttribute, slot: number): THREE.InterleavedBufferAttribute {
+    const o = this.blocks.get(a) ?? new Blocks(a);
+    this.blocks.set(a, o);
+    return o.from(slot);
   }
 
   private make(slot: number): THREE.Mesh {
@@ -198,11 +248,11 @@ export class CellDraws {
     // (A geometry of its own, though the shape is shared: else each draw would bind all buffers anew.)
     const g = whole ? new THREE.BufferGeometry() : new THREE.InstancedBufferGeometry();
     g.index = mesh.geometry.index;
-    for (const [name, a] of Object.entries(mesh.geometry.attributes)) g.setAttribute(name, instanced(a) ? fromSlot(a, slot) : a);
+    for (const [name, a] of Object.entries(mesh.geometry.attributes)) g.setAttribute(name, instanced(a) ? this.numbers(a, slot) : a);
     const v = whole ? new THREE.InstancedMesh(g, mesh.material, 0) : new THREE.Mesh(g, mesh.material);
     if (v instanceof THREE.InstancedMesh) {
-      v.instanceMatrix = fromSlot(whole!.instanceMatrix, slot) as unknown as THREE.InstancedBufferAttribute;
-      if (whole!.instanceColor) v.instanceColor = fromSlot(whole!.instanceColor, slot) as unknown as THREE.InstancedBufferAttribute;
+      v.instanceMatrix = this.numbers(whole!.instanceMatrix, slot) as unknown as THREE.InstancedBufferAttribute;
+      if (whole!.instanceColor) v.instanceColor = this.numbers(whole!.instanceColor, slot) as unknown as THREE.InstancedBufferAttribute;
       // (For the order things are drawn in; three.js would look at every instance.)
       v.boundingSphere = new THREE.Sphere();
     } else {

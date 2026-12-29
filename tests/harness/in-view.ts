@@ -6,6 +6,7 @@ import { createHouseLayer } from "../../src/render/houses";
 import { createPoleLayer } from "../../src/render/poles";
 import { createTreeLayer } from "../../src/render/trees";
 import { createVehicleLayer } from "../../src/render/vehicles";
+import type { BlockOf } from "../../src/render/cellDraws";
 
 export type Layers = ReturnType<typeof makeLayers>;
 export const makeLayers = () => ({ houses: createHouseLayer(), blocks: createBlockLayer(), trees: createTreeLayer(), poles: createPoleLayer(), vehicles: createVehicleLayer() });
@@ -35,7 +36,11 @@ export function slotsOf(o: THREE.Mesh): { key: object; from: number; count: numb
     const v = a as unknown as THREE.InterleavedBufferAttribute;
     // (As the graphics card is told: this many numbers a thing, beginning at this one.)
     expect([v.data.stride, v.offset % v.itemSize]).toEqual([v.itemSize, 0]);
-    return { key: v.data as object, from: v.offset / v.data.stride };
+    // (A block of the layer's numbers: none is drawn from past its end.)
+    const { of, first } = v.data as THREE.InterleavedBuffer & Partial<BlockOf>;
+    const n = o instanceof THREE.InstancedMesh ? o.count : (o.geometry as THREE.InstancedBufferGeometry).instanceCount;
+    expect(v.offset / v.data.stride + n).toBeLessThanOrEqual(v.data.count);
+    return { key: (of ?? v.data) as object, from: (first ?? 0) + v.offset / v.data.stride };
   });
   // Place, color and the rest are all of the same thing.
   for (const a of all) expect(a.from).toBe(all[0]!.from);

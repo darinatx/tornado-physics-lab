@@ -217,6 +217,9 @@ export const TOWN_CELLS = {
   /** Hidden things between two runs of cells are drawn along if they have at most this many triangles: some 0.01 ms of the graphics card's time, as
    *  much as one more draw takes of the main thread's (M5, Phase 16 slice A). */
   gap: 15_000,
+  /** Slots to a buffer on the graphics card (REND-54): 0.3 MB of places. Changing a part of a buffer in use costs what copying all of it does, 0.2 ms a MB
+   *  (Apple M5); each block more is one more draw. */
+  block: 4096,
   /** Slots made later (a damaged house's new parts, broken tops) are looked at this many at a time. */
   tail: 256,
 } as const;
