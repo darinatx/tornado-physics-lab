@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.18) — Phase 16. **Approved so far: slice A's part,** that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews.
+Status: Draft (v0.19) — Phase 16. **Approved so far: slice A's part,** that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -33,7 +33,7 @@ report follow from what is generated, as they do now.
 | Homes per km² of it | 2–8 | 420–560 *(estimate)* | 260–330 | 370–400 | about 510 |
 | Homes in all, about | – | 900–1,800 | 23,000–40,000 | 220,000–435,000 | 2.3 million |
 | Centers | none | one | one | one, and the towns it has grown over | two, and many such towns |
-| Tallest | grain bins | 2–3 stories | 12–18 stories, 4–7 buildings of 7 or more | 28–52 stories, 18–42 high-rises | 56–72 and 34–44 stories, about 120 and 50 high-rises |
+| Tallest | grain bins | 2–3 stories | 12–18 stories, 4–7 buildings of 7 or more | 26–52 stories, 8–42 high-rises | 56–72 and 34–44 stories, about 120 and 50 high-rises |
 | Highway | two-lane | two-lane, its main street | divided highway past the edge | freeways through it and round it | a network of them |
 
 The figures for cities are those of their whole *urban area* (Census Bureau), suburbs included and farmland left out; they are under "Published data". For small towns there are only figures for the city limits, 140–180 homes per km², and
@@ -137,11 +137,11 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
 |---|---|---|
 | Local | 7.92 m between curbs, 15 m strip | Spec 05 |
 | Cul-de-sac | the same, ending in a paved circle of 14.6 m radius (96 ft across), 8.5 m (28 ft) corners where it opens | International Fire Code, appendix D, figure D103.1 |
-| Collector | 11 m between curbs, 18 m strip | an Oklahoma city's code (36 ft and 60 ft); *which city to be confirmed* |
-| Arterial | four lanes and a turning lane, 18 m; 36.6 m strip | the same code (120 ft); lanes *estimate* |
-| Country road | two lanes, no curb; every other one gravel | *estimate* |
-| Two-lane highway | two 3.66 m lanes and paved shoulders | *to source* |
-| Freeway | 3.66 m lanes, 3.05 m right and 1.22 m left shoulders, a 15–18 m median | FHWA's summary of the Interstate standards; median from a secondary source, *to confirm* |
+| Collector | 9.75 m between curbs, 18.3 m strip | McAlester's and Oklahoma City's codes (32 ft), Ada's (60 ft); Okmulgee's has 36 ft (11 m) |
+| Arterial | four lanes and a turning lane, 18 m; 36.6 m strip | Ada's code: 120 ft with a median, 100 (30.5 m) without. Codes ask for at least 48 ft (14.6 m) of paving, four lanes; the fifth is 3.7–4.3 m (TxDOT) |
+| Country road | 6.1–7.3 m, two lanes, no curb, shoulders of 0.6–1.8 m; every other one gravel | Oklahoma's County Road Design Guidelines 2022, table 6-1; gravel: two official figures, 66% and 30% *(excerpts)* |
+| Two-lane highway | two 3.66 m lanes and paved shoulders of 2.4 m, 12.2 m in all | TxDOT (shoulders 1.8 m at least, 2.4–3.0 preferred) |
+| Freeway | 3.66 m lanes, 3.05 m right and 1.22 m left shoulders. Median 7.3 m with a barrier in town, 15–18 m of grass in the country. No curve under 405 m in town, 622 m outside | FHWA's summary of the Interstate standards; median and curves (at 60 and 70 mph, banked 6%): TxDOT's Roadway Design Manual |
 
 - **Shape** *(approved, slice A)*. Every centerline is a chain of straight lines and circular arcs, as roads are laid out, each piece with its class (half-width, and whether it has a curb and gutter). A turning circle is a disc. The distance to the curb is
   the least, over the pieces, of the distance to the middle line less the half-width.
@@ -149,7 +149,7 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
 - **Driveways and walks** *(approved, slice A)* run straight out from the door along the house's own facing, at any angle, until their whole width is past the curb. A driveway widens over its last 1.8 m before the curb, measured from the curb itself, so it does so on a bend and at a turning circle too.
 - **Lookup** *(approved, slice A)*. The map is cut into cells of 32 m, each with the short list of road pieces, driveways and walks within 12 m of it. "What is paved here?" looks only at that list, so it takes the
   same time in any town. The ground's shader reads the same lists near the camera and follows the same rule: what is drawn is what the sim uses (REND-35). A street thinner than a pixel is drawn by its share of it. *(Slice C: farther off the ground takes the tile's mean color, with the wide roads drawn.)*
-- **Access.** No street, driveway or lot touches a freeway or a bypass. Along it lies cleared land, 68 m from its middle to the nearest street on either side (a bypass: 50 m) *(estimate)*. Old streets that it cut end on a street alongside, as frontage roads
+- **Access.** No street, driveway or lot touches a freeway or a bypass. Along it lies cleared land, 68 m from its middle to the nearest street on either side (a bypass: 50 m) *(estimate: an Interstate's own land is some 92 m wide on average, 46 to over 91; the rest is the street alongside and its lots)*. Old streets that it cut end on a street alongside, as frontage roads
   do in Oklahoma and Texas, but only where that street joins two or more of them; elsewhere they follow the rule for dead ends (step 6); suburbs built after it keep their backs to it, and their streets run along it rather than into it. Main roads cross it; about half of the collectors do too, the others end there. The same holds where a state highway leaves its mile road among houses.
 - **No road just stops.** A main road that reaches the edge of what is built runs on to the next main road. The street alongside a freeway goes on from tile to tile without a gap, and ends on another street.
 - **Main roads at a junction of freeways** (the user, 2026-12-28). One that crosses a single freeway clear of the loops goes straight on; the freeway, with the ramp that runs beside it there, will pass over it on one wide bridge. One that would run through the loops ends before the junction, at a street it can turn onto;
@@ -181,7 +181,7 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
 
 **A city to the horizon** ("City all round (look only)" under Display). The mixed town is repeated on every side of itself, out to 12 km round the camera: there a house is one pixel wide. Beyond, the ground has the city's color (REND-50).
 **Haze doesn't end it** *(found in slice A; this spec had counted on it)*: haze is complete at 12 km only with the storm off. With the storm on, which is how the app opens, it runs from 6 to 150 km. It has the density of a major metro (519 homes a km²; Dallas–Fort Worth has 513), so what it costs to draw is what the largest type will cost.
-- It repeats by whole blocks, 2,600 m west to east and 2,530 m north to south, so that streets meet, and is cut into tiles of a third of that (867 × 843 m; the real ones will be 805 m). A tile is drawn only where it is in view and nearer than those 12 km. Tiles near the camera are drawn as the town itself is; beyond the distance at which the town takes its simple shapes (REND-45) a tile is one piece of simple shapes.
+- It repeats by whole blocks, 2,600 m west to east and 2,530 m north to south, so that streets meet, and is cut into tiles of a third of that (867 × 843 m; the real ones will be 805 m). A tile is drawn only where it is in view and nearer than those 12 km. Tiles near the camera are drawn as the town itself is, by cells of a third of a tile, so that what is out of view or far enough for simple shapes isn't drawn in full; parked cars have their simple shape throughout. Beyond the distance at which the town takes its simple shapes (REND-45), 2.8 km at 1080 pixels, everything is a simple shape, nine tiles in one piece (Spec 06, decision 31).
 - Each tile holds its own data, though they repeat, so that memory is measured as a city without repeats would need it.
 - The storm doesn't touch it: it has no physics, no damage and no effect on the wind, and the panel says so.
 
@@ -203,7 +203,7 @@ Stalls and aisles are Spec 05's: 2.74 × 5.49 m off 7.32 m aisles, so two rows a
 | Hospital, mall, churches | as in the mixed town (Spec 05) | the same |
 | Downtown | what fits in 15–25% of its land | in the middle of blocks behind the buildings, as in the mixed town, and a few whole small lots toward its edge. **No fields of cars.** High-rises' own garages come with that building type (Phase 18's list) |
 
-- **Every lot can be driven.** Each stall lies on an aisle and each aisle leads to the lot's way in from its street. On a main road, no two ways in are within 60 m* of each other, except along strips from before 1950: lots at least 66 m wide have one each, narrower neighbors share. None opens on a freeway or its ramps, and a shop's not on a neighborhood's street.
+- **Every lot can be driven.** Each stall lies on an aisle and each aisle leads to the lot's way in from its street. On a main road, no two ways in are nearer each other than TxDOT allows, 61 m at 30 mph, 93 at 40, 110 at 45 and 130 at 50 or more, except along strips from before 1950: lots at least 66 m wide have one each, narrower neighbors share. None opens on a freeway or its ramps, and a shop's not on a neighborhood's street.
 - **At any angle.** A lot lies square to its building and its stalls are whole, wherever the street points. A strip of lawn, 3 m or wider, stays between it and the street. No tree stands on it (the user, 2026-12-22).
 - **What it does in the storm** is what lots do now: smoother ground than any building's (Spec 17), and parked vehicles that can be moved (Spec 23). A shop's field is open to the wind on the main road's side.
 
@@ -303,7 +303,7 @@ comes to them, so numbers already given never change. The same tile goes to ever
 
 **Streets:** Boeing 2020, "Off the Grid… and Back Again?" (arXiv 2010.04771), table A3 and section 4.2 (read). Boeing 2017, "A Multi-Scale Analysis of 27,000 Urban Street Networks"
 (arXiv 1705.02198), table 3: US cities and towns have a median of 25 crossings per km² and segments of 145 m (read).
-**Skylines** (search excerpts of Wikipedia's lists and the Skyscraper Center, read 2026-12-28): Oklahoma City's tallest has 50 stories, with over 40 high-rises, 26 of 61 m or more and 7 over 91 m; Wichita's 22, with at least 19 buildings over 30 m; Dallas's 72, with 58 over 100 m and about 20 over 150 m;
+**Skylines** (search excerpts of Wikipedia's lists and the Skyscraper Center, read 2026-12-28): Oklahoma City's tallest has 52 stories, with over 40 high-rises, 26 of 61 m or more and 7 over 91 m; Wichita's 22 (98 m), another there has 26, and 8 have 12 or more; Tulsa's 60, with 28 of 61 m or more; Dallas's 72, with 58 over 100 m and about 20 over 150 m;
 Fort Worth's 40, with 11 over 91 m; Abilene's 20; Enid's 14 or 15. Counts are for whole cities, not downtown alone.
 **Section lines:** "most of our major through streets are on a grid of section lines" (Oklahoma City's plan, planokc.org; search excerpt).
 **Path lengths:** the mean rises from a little over 1 km for F0 to over 50 km for F5, about doubling with each step from F1 to F4 (Brooks 2004, "On the Relationship of Tornado Path Length and Width to Intensity", Weather and Forecasting 19; search
@@ -320,8 +320,17 @@ excerpt, table 1 still to be read).
 
 **Turning circles:** International Fire Code, appendix D, section D103 and figure D103.1.
 
-**Still to find (slice A):** the smallest curve of a freeway at city speeds and the usual width of its land; how a city's land divides into homes, shops, industry, parks and open ground; how much of a town was built in each era (Census table B25034); schools, churches and hospitals per resident; shop and office floor area per resident; setbacks and lot sizes by decade; collector and arterial
-sections from a named city; two-story share by decade; how far apart ways in on a main road are; stalls for semi-trailers; how much of a city of 50,000's downtown is parking; how tall downtowns are by city size.
+**Found in slice A** (2026-12-28; every figure with its source and how it was seen, in [Phase 16's sources](../phases/phase-16-sources.md)):
+- **Homes by age** (Census, table B25034, urban areas; before 1950, 1950–69, 1970–99, since 2000, in %): Enid 23, 29, 38, 10; Lawton 12, 31, 42, 16; Joplin 16, 16, 34, 34; Wichita 16, 25, 37, 22; Oklahoma City 10, 22, 39, 29; Dallas–Fort Worth 5, 16, 44, 34. Small towns: Sulphur 15, 29, 43, 14; Grundy Center 32, 21, 38, 9.
+- **What a city's land is used for** (Wichita's own map of 2025, 600 km², without its streets): homes 36%, shops and offices 10, industry 9, airports and military 4, parks and open ground 11, farmed or empty 30. Of the built-up part homes are 51%, which agrees with "about half" under Types.
+- **Schools, churches, hospitals:** a public school for every 2,200–3,500 residents (elementary schools on 5.8 ha, high schools on 19 ha in Wichita's county); a church for every 190–400 in small towns, 580 in medium cities, 800–1,150 in large ones; a county seat has one small hospital, a medium city one general hospital for 25,000–45,000 people.
+- **Floor area per resident:** shops 3.1–4.2 m², offices 4.3–6.0, warehouses 4.7–7.4 (US survey CBECS 2018; Wichita's county). Around Wichita less of a lot is building than in Minnesota (below under Parking): shops 19–25%, light industry 15–24, medical offices 24.
+- **Lots by decade** (120,057 detached houses in Wichita, median): 650 m² before 1940, 680 in the 1940s, 750 in the 1950s, 870–990 from the 1960s to the 1990s, 980–1,060 since 2000. Houses of two or more stories there: 9–16% before 1930, under 1% in the 1940s and 50s, 9–11% in the 1980s and 90s, 1–3% since; household surveys find about 20% in Oklahoma and Kansas over all decades.
+- **Trucks:** a stall for a parked trailer 3.7–4.3 × 16.8 m, for tractor and trailer 3.0 × 24.4 m; dock bays 4.6–6.1 m wide (FHWA's handbook on truck parking).
+- **Setbacks today:** 7.6 m in front, 1.5–1.8 m at the side, 3.0–7.6 m behind (Oklahoma City, Wichita).
+- **Turning circles** in Ada's and McAlester's codes are smaller than the fire code's: 12.2 m at the curb. Slice A keeps the fire code's 14.6 m; slice B may give older streets the smaller one.
+
+**Not found:** setbacks by decade; how much of a downtown is parking in a city of 50,000 (Wichita's: lots alone 11% of the land, garages 2%, lots beside buildings not counted); how tall Joplin and Lawton are; how Enid's and Lawton's land divides.
 
 ## Acceptance criteria
 
@@ -398,10 +407,12 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
 - **A long path** costs no more per step, only more steps: 50 km at 15 m/s are 56 minutes. What grows with it is memory (Tiles left behind) and the report. A reduced building needs its damage, causes and missing parts, about 0.3 kB *(estimate)*: 30 MB for
   100,000 homes.
 - **Layout out to 12 km:** 450 km² round the camera, 100 of them in view. At today's 0.23 s a km² that would take minutes, so a layout may hold only places and sizes: at most 10 ms a km² *(target)*, in view first.
-- **Drawing:** in a major metro about 2,700 homes are in view within 2.8 km, where houses are drawn in full; the mixed town draws all of its 3,510 always. Beyond, up to 47,000 more homes as simple shapes, more than half of them past 8 km,
-  where a house is under two pixels wide. The first is no more than today; the second is the new cost, and slice A measures it.
-- **Memory:** simple shapes for 450 km² of metro (230,000 homes, 765,000 trees at the mixed town's density) take about 100 MB *(estimate)*; tiles left behind are given back.
-- **Draw calls:** a call for every tile and layer would be too many (Phase 14, slice B1). Far tiles are drawn in larger groups, four or sixteen to a piece.
+- **Drawing** *(measured in slice A with the look-only city, which is as dense as a major metro)*: 160 of 712 tiles are in view, 15 of them near enough to be drawn in full, in part. On an Apple M5 at High, 1920 × 1080, with an EF4 running, 96% of frames are on time from the chaser's view,
+  99 to 100% from the street, from 100 m above and with a quick turn every second and a jump every third; 100% without the city. Taken in turns in one run, the city costs a picture 1.2 to 1.6 ms. It takes some 400 more draw calls and 4 to 5 ms more on the main thread than the opening view, storm view included.
+  How it got there from 55%: Spec 06, decision 31.
+- **Memory of what is built** *(measured)*: some 0.1 GB a km² for the whole page, since every thread lays out its own copy: 1.4 GB with the mixed town, 3.5 GB with four of them (26 km²), 35 s into an EF4. With 10 to 14 km² built and a city drawn round it that makes 2.5 to 2.9 GB *(estimate)*.
+- **Memory of what is only drawn** *(measured)*: 0.7 GB more for the page with the look-only city. 80 MB of it are buffers on the graphics card, for 712 tiles within 12 km, 45 of them held in full as well: about 1 MB for a full tile (390 homes with their trees, cars and poles), 0.4 MB for the simple shapes of a whole town of 6.6 km².
+- **Draw calls:** far tiles are drawn in runs through a town's one buffer, near ones in runs of cells.
 - **Roughness field:** a window on the storm's map, filled as tiles are laid out: at today's spacing the whole 12 km map would take 23 MB instead of 5. Only what changed is rebuilt (TERR-32).
 - **The town's map:** one small picture, drawn from the plan when the town is made, and a line over it. Nothing per step.
 
@@ -438,6 +449,8 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.19 (2026-12-28, slice A): what drawing a city costs is measured (Cost). "Still to find" is replaced by what was found, and the draft corrected where a source says otherwise: a city freeway's median 7.3 m, not 15–18; no freeway curve under 405 m in town and 622 m outside; collectors 9.75 m between curbs, not 11; ways in on main roads 61 to 130 m apart by the road's speed, not 60 everywhere;
+  large metros' tallest from 26 stories (Wichita), not 28; the two-lane highway's and the country road's widths.
 - v0.18 (2026-12-28, slice A): haze doesn't end the picture while the storm is on: shapes go out to 12 km, and beyond that the ground has the city's color; TOWN-25 says so. The look-only city repeats by whole blocks.
 - v0.17 (2026-12-28, slice A): slice A's part approved: how roads are described, looked up and drawn (Shape, Corners, Driveways and walks, Lookup), the turning circle's size, and two previews in the app, a winding street and a look-only city to the horizon. TOWN-09 says out to where the distance is exact. Everything else stays a draft.
 - v0.16 (2026-12-28, the user on the mock-ups with parking on every map: a school's lot out by the road, old shops alone on empty land, then one or two of them beside a lot far too large): large stores' lots grow sideways, offices park behind, schools at the building, a small lot for every old row of shops, on main-street blocks sized to their shops,

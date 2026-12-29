@@ -23,7 +23,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 
 /** DI 27/28 DOD colors (Spec 06 damage colors, the houses' palette by severity). */
 const TREE_DOD_COLORS = [0, 0xe9cf5b, 0xf08c3a, 0xe05a2e, 0xc42b3a, 0x7d2a8c] as const;
-const BARK = 0x5b4636;
+export const BARK = 0x5b4636;
 export const LEAF = { hardwood: 0x4d6a30, pine: 0x2f4a2c } as const;
 /** Wind-torn foliage: pale undersides turned up, bark and twigs showing (the leaves left go
  *  halfway to it at none left). */

@@ -1,6 +1,6 @@
 # Spec 25 — Farm Buildings
 
-Status: Draft (v0.1) — Phase 16. Nothing here is built or approved. The user agreed on 2026-12-23 that barns and grain silos are built with the rural settlements ([roadmap](../phases/ROADMAP.md)).
+Status: Draft (v0.2) — Phase 16. Nothing here is built or approved. The user agreed on 2026-12-23 that barns and grain silos are built with the rural settlements ([roadmap](../phases/ROADMAP.md)).
 
 ## Purpose
 
@@ -105,12 +105,22 @@ A house (Spec 03), one or two barns, none to five bins in a row, a grove on the 
 - Grain spilled from a torn bin isn't debris.
 - A bin buckles in steps (whole, buckled, flattened), not as a deforming shell.
 
-## Still to find (slice E)
+## Published figures
 
-- Pressure coefficients round a cylinder this squat, and on its cone roof: Kebeli et al. 2001 (cited by Troulis et al.) and the Eurocode for silos.
-- Bin wall thickness, weights and buckling strength; post-frame design loads and how deep the posts stand; stave silo hoops.
-- How far bins have been carried in surveyed tornadoes.
-- How full bins are in spring, when most tornadoes come.
+Read for slice A; all of them, with how each was seen, in [Phase 16's sources](../phases/phase-16-sources.md).
+
+- **Wind on a round wall:** the Eurocode for silos, EN 1993-4-1, annex C, equation C.1. The pressure coefficient round the wall from the windward side, C<sub>p</sub>(θ), is a sum of cosines that depends on height over diameter: for a bin as tall as it is wide +1.00 in front,
+  −1.35 at most near 85° and −0.26 behind, which makes a drag of 0.50 on the bin's outline *(worked out)*. A wind tunnel test of a squatter tank (Portela & Godoy 2005) agrees: 0.90, −0.81, −0.25, 0.46. ASCE 7-16's force coefficient for a bin on the ground is 0.63, a code's safe side.
+- **Without its roof** a bin has suction inside as well (annex C: 0.6 more pressure inward, all round), and its wall keeps 60% of its strength against buckling (§ 5.3.2.5, table 5.2).
+- **Weights**, wall and roof, stiffened tanks (Chief CHT06): 4.6 m across and 5.3 m tall 1.6 t, 7.3 × 7.5 m 3.1 t, 9.1 × 7.5 m 4.2 t, 9.1 × 10.7 m 6.3 t. The roof alone 0.26 t at 4.6 m and 0.9 at 9.1. Farm bins have no stiffeners and weigh less: 0.95 t for one 4.5 m across.
+- **Walls:** 18 gauge in every ring of the small tanks; 14 gauge at the top to 9 at the foot of a 27 m commercial bin, with stiffeners. Steel of 275–340 MPa yield.
+- **How far bins went:** seven surveyed cases, 37 to 457 m, most 180–460 m, in EF0 to EF2 winds (36–49 m/s where one was given). Surveys tell of the notable ones, so the usual distance is shorter. None found for EF3 and up.
+- **How full in spring:** farms in Iowa, Kansas and Missouri held 39–46% of their capacity on 1 March 2025 and 20–28% on 1 June (USDA). As farmers empty one bin after another, many are empty then and some are full *(inferred)*.
+- **Barns:** posts of 6 × 6 in or three plies, 2.44 m apart, 1.07–1.22 m in the ground with a concrete collar against uplift (Portage MI's standard; NFBA's worked example). 29-gauge roofing 2.8 kg/m², allowed 2.7 kPa of uplift with its screws on purlins 0.61 m apart, 4.5 with more screws. Designed for 40–47 m/s.
+- **Stave silos:** staves of 762 × 254 × 64 mm, so an empty wall of about 150 kg/m² *(worked out)*. One hoop a stave (0.76 m) in the upper 6–8 m, two below, three at the foot; rods of 14–17 mm (Minnesota 1937, silos of 11–15 m).
+
+**Not found, to decide in slice E:** pressures on a bin's cone roof; the buckling pressure of a corrugated wall without stiffeners, and what such a bin weighs; the strength of a barn's tie from truss to post and of its door; wind bracing of stave silos, and hoops for those of 20–50 m; how full single bins are.
+Two papers that may have them have to be fetched by hand: Ruder's thesis on wind damage to bins (University of Nebraska, 2022) and the Natural Resources Conservation Service's design guide PA-12 for post-frame buildings.
 
 ## Sources
 
@@ -123,4 +133,5 @@ Read for this draft: the parts used of the two scales, the case study whole, and
 
 ## Changelog
 
+- v0.2 (2026-12-28, Phase 16 slice A): "Still to find" is replaced by what was found, and by what wasn't. Nothing in the model changed; a bin that has lost its roof now has figures for how much sooner its wall gives. Still a draft.
 - v0.1 (2026-12-28): first draft.

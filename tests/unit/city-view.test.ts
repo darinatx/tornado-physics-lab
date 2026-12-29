@@ -3,10 +3,12 @@ import { describe, expect, test } from "vitest";
 import { CITY_VIEW } from "../../src/config/render";
 import { CITY } from "../../src/sim/city";
 import { createWorld } from "../../src/sim/world";
-import { middleOf, PERIOD, TILE, TileField } from "../../src/render/cityTiles";
+import { FULL, middleOf, PERIOD, TILE, TileField } from "../../src/render/cityTiles";
 import type { Tile, TileEye } from "../../src/render/cityTiles";
 import { createCityView } from "../../src/render/cityView";
+import { wholeBoxes } from "../../src/render/blocks";
 import { simpleFrom } from "../../src/render/farShapes";
+import { BARK } from "../../src/render/trees";
 
 const FAR = simpleFrom(50, 1080);
 const camera = (at: [number, number, number], to: [number, number, number]) => {
@@ -17,50 +19,109 @@ const camera = (at: [number, number, number], to: [number, number, number]) => {
   return c;
 };
 const eyeOf = (c: THREE.Camera): TileEye => ({ x: c.position.x, y: c.position.y, z: c.position.z, far: FAR });
-/** Is any of a tile's ground in the picture? By points on it, apart from how the view itself decides. */
-function onScreen(c: THREE.PerspectiveCamera, ix: number, iz: number): boolean {
-  const m = middleOf(ix, iz);
-  const p = new THREE.Vector3();
-  for (let i = 0; i <= 12; i++)
-    for (let k = 0; k <= 12; k++) {
-      p.set(m.x + (i / 12 - 0.5) * TILE.x, 0, m.z + (k / 12 - 0.5) * TILE.z);
-      if (p.distanceTo(c.position) > CITY_VIEW.reach) continue;
-      p.project(c);
-      if (Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && p.z > -1 && p.z < 1) return true;
-    }
-  return false;
-}
-const town = (t: { ix: number; iz: number }) => Math.abs(t.ix) <= 1 && Math.abs(t.iz) <= 1;
 
 describe("Spec 06 — a city to the horizon, for the look", () => {
   const W = createWorld(1, true, undefined, undefined, undefined, undefined, "mixed");
   const view = createCityView(1);
-  const shown = () => {
-    const out = new Map<string, "simple" | "full">();
+  type At = { x: number; z: number };
+  const bark = new THREE.Color(BARK).toArray();
+  /** What is drawn now, as the graphics card reads it: each mesh's own range of its buffer. Simple shapes: buildings and trees. In full: the middles of all
+   *  boxes (a building is there if one lies at its own middle, or, where its floor is hidden, where the first of its boxes belongs) and the trunks. */
+  const drawn = () => {
+    const out = { simple: [] as (At & { w: number; d: number })[], crowns: [] as At[], boxes: [] as At[], trunks: [] as At[], draws: 0 };
     for (const g of view.group.children as THREE.Group[]) {
       if (!g.visible) continue;
-      const key = `${Math.round((g.position.x - TILE.cx) / TILE.x)},${Math.round((g.position.z - TILE.cz) / TILE.z)}`;
-      expect(out.has(key), `${key} drawn once`).toBe(false);
-      out.set(key, g.children.some((o) => (o as THREE.InstancedMesh).isInstancedMesh) ? "full" : "simple");
+      for (const o of g.children as THREE.Mesh[]) {
+        if (!o.visible) continue;
+        out.draws++;
+        const packed = (o.geometry.attributes.aBox ?? o.geometry.attributes.aTree) as THREE.InterleavedBufferAttribute | undefined;
+        if (packed) {
+          const [u, step] = [packed.data.array as Uint32Array, packed.data.stride];
+          const n = (o.geometry as THREE.InstancedBufferGeometry).instanceCount;
+          expect(packed.offset + (n - 1) * step).toBeLessThan(u.length);
+          for (let i = packed.offset, k = 0; k < n; k++, i += step) {
+            const [x, z] = [(u[i]! | 0) / 100 + g.position.x, (u[i + 1]! | 0) / 100 + g.position.z];
+            if (step === 8) out.simple.push({ x, z, w: (u[i + 2]! & 0xffff) / 100, d: (u[i + 2]! >>> 16) / 100 });
+            else out.crowns.push({ x, z });
+          }
+          continue;
+        }
+        const mesh = o as THREE.InstancedMesh;
+        if (!mesh.isInstancedMesh) continue;
+        const e = mesh.instanceMatrix as unknown as THREE.InterleavedBufferAttribute;
+        const hue = mesh.instanceColor as unknown as THREE.InterleavedBufferAttribute | null;
+        const list = o.geometry.attributes.position!.count === 24 && !o.geometry.attributes.color ? out.boxes : hue && bark.every((v, i) => Math.abs(hue.data.array[hue.offset + i]! - v) < 1e-6) ? out.trunks : null;
+        for (let k = 0; list && k < mesh.count; k++) list.push({ x: e.data.array[e.offset + 16 * k + 12]! + g.position.x, z: e.data.array[e.offset + 16 * k + 14]! + g.position.z });
+      }
     }
     return out;
   };
-  /** Everything on the screen within reach is drawn, in this very picture. */
-  const complete = (c: THREE.PerspectiveCamera) => {
-    view.update(c, eyeOf(c), 1080);
-    const now = shown();
-    const [cx, cz] = [Math.round((c.position.x - TILE.cx) / TILE.x), Math.round((c.position.z - TILE.cz) / TILE.z)];
-    let n = 0;
-    for (let iz = cz - 16; iz <= cz + 16; iz++)
-      for (let ix = cx - 16; ix <= cx + 16; ix++) {
-        const key = `${ix},${iz}`;
-        if (town({ ix, iz })) expect(now.has(key), "the town itself is the sim's").toBe(false);
-        else if (onScreen(c, ix, iz)) {
-          expect(now.has(key), `${key} from ${c.position.toArray()}`).toBe(true);
-          n++;
-        }
+  /** A place to 5 cm, as one number. */
+  const key = (o: At) => (Math.round(o.x * 20) + 2 ** 21) * 2 ** 22 + Math.round(o.z * 20) + 2 ** 21;
+  const placeOf = (k: number): At => ({ x: (Math.floor(k / 2 ** 22) - 2 ** 21) / 20, z: ((k % 2 ** 22) - 2 ** 21) / 20 });
+  /** Is it in there? (Rounding may fall either way.) */
+  const isIn = (set: ReadonlySet<number>, o: At) => {
+    if (set.has(key(o))) return true;
+    for (let k = 0; k < 9; k++) if (set.has(key({ x: o.x + ((k % 3) - 1) * 0.05, z: o.z + (Math.floor(k / 3) - 1) * 0.05 }))) return true;
+    return false;
+  };
+  const all = [...W.buildings, ...W.blocks];
+  /** (Some stand on another's middle: a tower's penthouse.) */
+  const places = new Set(all.map(key)).size / all.length;
+  /** Where the first of its boxes stands. */
+  const firstBox = (b: (typeof W.blocks)[number], o: At): At => {
+    const box = wholeBoxes(b)[0]!;
+    return { x: box.p[0] - b.x + o.x, z: box.p[2] - b.z + o.z };
+  };
+  const p = new THREE.Vector3();
+  /** Is any of this building's outline in the picture, on the ground or at its eaves? */
+  const onScreen = (c: THREE.PerspectiveCamera, b: (typeof all)[number], x: number, z: number) => {
+    const [co, si] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    const high = "height" in b ? b.height : b.wallHeight;
+    for (const [i, k] of [[0, 0], [-1, -1], [1, -1], [1, 1], [-1, 1]] as const)
+      for (const y of [0, high]) {
+        const [u, v] = [(i * b.width) / 2, (k * b.depth) / 2];
+        p.set(x + u * co + v * si, y, z - u * si + v * co).project(c);
+        if (Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && p.z > -1 && p.z < 1) return true;
       }
-    return { now, n };
+    return false;
+  };
+  /** Everything on the screen within reach is drawn, in this very picture, and once. `list`: say how each is drawn, those off the screen too. */
+  const complete = (c: THREE.PerspectiveCamera, list = false) => {
+    view.update(c, eyeOf(c), 1080);
+    const now = drawn();
+    const simple = new Set(now.simple.map(key));
+    expect(simple.size / now.simple.length, "each once").toBeGreaterThan(places - 0.001);
+    const full = new Set(now.boxes.map(key));
+    const how = new Map<number, "simple" | "full">();
+    const ahead = c.getWorldDirection(new THREE.Vector3());
+    let [n, missing, twice] = [0, 0, 0];
+    const [tx, tz] = [Math.round(c.position.x / PERIOD.x), Math.round(c.position.z / PERIOD.z)];
+    for (let iz = tz - 6; iz <= tz + 6; iz++)
+      for (let ix = tx - 6; ix <= tx + 6; ix++)
+        for (const b of all) {
+          const o = { x: b.x + ix * PERIOD.x, z: b.z + iz * PERIOD.z };
+          const d = Math.hypot(o.x - c.position.x, c.position.y, o.z - c.position.z);
+          if (d > CITY_VIEW.reach + 1300) continue;
+          // (Far outside the picture, 43° from its middle to a corner, there is nothing to ask.)
+          const along = (o.x - c.position.x) * ahead.x + (0 - c.position.y) * ahead.y + (o.z - c.position.z) * ahead.z;
+          if (along < 0.6 * d - 400) continue;
+          const asked = d < CITY_VIEW.reach - 10 && onScreen(c, b, o.x, o.z);
+          if (!asked && !list && (ix || iz)) continue;
+          const s = isIn(simple, o);
+          const f = isIn(full, o) || (!s && d < FAR + 500 && "type" in b && isIn(full, firstBox(b, o)));
+          if (ix === 0 && iz === 0) {
+            if (s || f) throw new Error(`the town itself is the sim's: ${b.id}`);
+            continue;
+          }
+          if (s && f) twice++;
+          if (s || f) how.set(key(o), f ? "full" : "simple");
+          if (!asked) continue;
+          n++;
+          if (!s && !f) missing++;
+        }
+    expect({ missing, twice }, `from ${c.position.toArray()}`).toEqual({ missing: 0, twice: 0 });
+    return { now, n, how };
   };
 
   test("REND-50: the town repeats by whole blocks, and nothing of it stands outside what is repeated", () => {
@@ -88,30 +149,57 @@ describe("Spec 06 — a city to the horizon, for the look", () => {
       const c = camera(at, to);
       const { now, n } = complete(c);
       expect(n).toBeGreaterThan(0);
-      // Out of view nothing is drawn: a tile whose bounds lie wholly behind the camera.
+      // Out of view nothing is drawn: no more than a tile's width behind the camera.
       const ahead = c.getWorldDirection(new THREE.Vector3());
-      for (const key of now.keys()) {
-        const m = middleOf(...(key.split(",").map(Number) as [number, number]));
-        const corners = [-1, 1].flatMap((i) => [-1, 1].flatMap((k) => [0, 250].map((y) => new THREE.Vector3(m.x + (i * TILE.x) / 2, y, m.z + (k * TILE.z) / 2).sub(c.position).dot(ahead))));
-        expect(Math.max(...corners)).toBeGreaterThan(0);
-      }
-      expect(now.size).toBeLessThan(330);
+      const behind = [...now.simple, ...now.boxes].map((o) => new THREE.Vector3(o.x, 0, o.z).sub(c.position).dot(ahead));
+      expect(behind.reduce((a, b) => Math.min(a, b), 0)).toBeGreaterThan(-Math.hypot(TILE.x, TILE.z) - 250);
+      expect(now.draws).toBeLessThan(500);
     }
+  });
+
+  test("REND-50: a building that reaches out of its cell is drawn when only its far end is in the picture", () => {
+    // How far each typed building reaches east out of the cell (a third of a tile) its middle stands in.
+    const cell = TILE.x / CITY_VIEW.cells;
+    const out = W.blocks
+      .map((b) => {
+        const east = PERIOD.x0 + (Math.floor((b.x - PERIOD.x0) / cell) + 1) * cell;
+        const half = (Math.abs(Math.cos(b.yaw)) * b.width + Math.abs(Math.sin(b.yaw)) * b.depth) / 2;
+        return { b, east, over: b.x + half - east };
+      })
+      .sort((a, b) => b.over - a.over)[0]!;
+    expect(out.over).toBeGreaterThan(20);
+    // In the town next door: the left edge of the picture runs along the cell's edge, halfway out to the building's end.
+    const [x, z] = [out.east + out.over / 2 + 2 * PERIOD.x, out.b.z + 150];
+    const c = camera([x, 8, z], [x, 8, z - 100]);
+    c.rotateY(-Math.atan(Math.tan((25 * Math.PI) / 180) * (16 / 9)));
+    c.updateMatrixWorld();
+    for (let k = 0; k < 60; k++) view.update(c, eyeOf(c), 1080);
+    const at = { x: out.b.x + 2 * PERIOD.x, z: out.b.z };
+    expect(onScreen(c, out.b, at.x, at.z)).toBe(true);
+    expect(complete(c, true).how.get(key(at))).toBe("full");
   });
 
   test("REND-50: near tiles come in full within a second, and are simple shapes until then and beyond", () => {
     const c = camera([20000, 100, 20000], [20000, 0, 17000]);
-    const first = complete(c).now;
-    expect([...first.values()].filter((v) => v === "full").length).toBeLessThanOrEqual(CITY_VIEW.full);
+    const first = complete(c, true).how;
+    const near = (k: number) => {
+      const { x, z } = placeOf(k);
+      return Math.hypot(x - 20000, 100, z - 20000);
+    };
+    const waiting = [...first].filter(([k, h]) => h === "simple" && near(k) < 0.94 * FAR).length;
     for (let k = 0; k < 60; k++) view.update(c, eyeOf(c), 1080);
-    const now = complete(c).now;
-    for (const [key, how] of now) {
-      const m = middleOf(...(key.split(",").map(Number) as [number, number]));
-      const d = Math.hypot(Math.max(0, Math.abs(m.x - 20000) - TILE.x / 2), 100, Math.max(0, Math.abs(m.z - 20000) - TILE.z / 2));
-      if (d < 0.94 * FAR) expect(how, key).toBe("full");
-      if (d > FAR) expect(how, key).toBe("simple");
+    const { how, now } = complete(c, true);
+    for (const [k, h] of how) {
+      if (near(k) < 0.94 * FAR) expect(h, `${k}`).toBe("full");
+      // (A cell is drawn as one, up to 410 m across.)
+      if (near(k) > FAR + 410) expect(h, `${k}`).toBe("simple");
     }
-    expect([...now.values()].filter((v) => v === "full").length).toBeGreaterThan(5);
+    expect(waiting).toBeGreaterThan(1000);
+    expect([...how.values()].filter((v) => v === "full").length).toBeGreaterThan(2000);
+    // Trees go with them, once each.
+    const [crowns, trunks] = [new Set(now.crowns.map(key)), new Set(now.trunks.map(key))];
+    expect(trunks.size).toBeGreaterThan(5000);
+    expect([...trunks].filter((k) => crowns.has(k)).length).toBeLessThan(5);
     // What was left behind is given up: no more is held after a long way than at its start.
     const held = view.stats().bytes;
     for (let k = 1; k <= 40; k++) view.update(camera([20000 + 1000 * k, 100, 20000], [20000 + 1000 * k, 0, 17000]), { x: 20000 + 1000 * k, y: 100, z: 20000, far: FAR }, 1080);
@@ -125,24 +213,13 @@ describe("Spec 06 — a city to the horizon, for the look", () => {
     view.update(c, { ...eyeOf(c), far: 0 }, 1080);
     // Nine tiles side by side are one town.
     const [seen, trees] = [new Set<string>(), new Set<string>()];
+    const south = (o: At) => Math.abs(middleOf(0, 3).x - o.x) < 1.5 * TILE.x && Math.abs(middleOf(0, 3).z - o.z) < 1.5 * TILE.z;
     const key = (x: number, z: number, ...v: number[]) => [x, z, ...v].map((n) => Math.round(n * 50)).join(",");
-    for (let iz = 2; iz <= 4; iz++)
-      for (let ix = -1; ix <= 1; ix++) {
-        const m = middleOf(ix, iz);
-        const g = view.group.children.find((o) => o.visible && Math.abs(o.position.x - m.x) < 1 && Math.abs(o.position.z - m.z) < 1)!;
-        for (const o of g.children as THREE.Mesh[]) {
-          const box = (o.geometry.attributes.aBox ?? o.geometry.attributes.aTree) as THREE.InterleavedBufferAttribute;
-          const d = box.data.array as Uint32Array;
-          const n = box.data.stride;
-          const v = new Int32Array(d.buffer);
-          for (let i = 0; i < d.length; i += n) {
-            // Back to the town it repeats: three tiles south.
-            const [x, z] = [v[i]! / 100 + g.position.x, v[i + 1]! / 100 + g.position.z - PERIOD.z];
-            if (n === 8) seen.add(key(x, z, (d[i + 2]! & 0xffff) / 100, (d[i + 2]! >>> 16) / 100));
-            else trees.add(key(x, z));
-          }
-        }
-      }
+    // (Back to the town it repeats: three tiles south.)
+    const now = drawn();
+    for (const b of now.simple.filter(south)) seen.add(key(b.x, b.z - PERIOD.z, b.w, b.d));
+    for (const t of now.crowns.filter(south)) trees.add(key(t.x, t.z - PERIOD.z));
+    expect(now.simple.filter(south).length).toBe(all.length);
     const near = (set: Set<string>, x: number, z: number, ...rest: number[]) => {
       // (A centimetre's rounding may fall either way.)
       const [a, b, ...r] = [x, z, ...rest].map((n) => Math.round(n * 50));
@@ -185,7 +262,6 @@ describe("Spec 06 — a city to the horizon, for the look", () => {
     let made = 0;
     for (let k = 0; k < 200; k++) made += f.update(at(edge + (k % 2 ? 20 : -20)), all).full.length;
     expect(made).toBeLessThanOrEqual(2);
-    const drawn = [...f.tiles.values()].filter((t: Tile) => t.draw === "full").length;
-    expect(drawn).toBeGreaterThan(20);
+    expect([...f.tiles.values()].filter((t: Tile) => t.draw.includes(FULL)).length).toBeGreaterThan(20);
   });
 });

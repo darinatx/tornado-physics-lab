@@ -1,7 +1,7 @@
 # Phase 16 — City generation
 
-Status: Planning (since 2026-12-28), nothing built. Phase 15 closed on 2026-12-28 and `main` is merged in at `289207f`, so slice A can start once the user says so. Until then this branch holds documents only. Branch
-`phase-16-city-generation`, from `main` at `aab8692`. Draft specs: [24 Generated towns](../specs/24-generated-towns.md), [25 Farm buildings](../specs/25-farm-buildings.md).
+Status: Building (since 2026-12-28). Slice A is built and measured (its notes are below); the rest is planned. Phase 15 closed on 2026-12-28. Branch `phase-16-city-generation`, from `main` at `aab8692`, with `main` merged in at `289207f`.
+Draft specs: [24 Generated towns](../specs/24-generated-towns.md) (slice A's part is approved), [25 Farm buildings](../specs/25-farm-buildings.md). Published figures: [sources](phase-16-sources.md).
 
 ## Goal
 
@@ -152,16 +152,16 @@ Two unknowns can sink the plan, so they come first.
 
 ## Targets (proposed; settled with the user after slice A)
 
-| | Today, mixed town | Largest town |
-|---|---|---|
-| Each physics thread, EF4 wedge over the densest stretch | 4.09 ms of 4 (sim worker), 3.98 (heavy engine) | 4 ms; tests allow 4.4 for spread, as BLDG-15 does |
-| The same storm over the same neighborhood, in a metro against a town that ends where its reach does | | at most 5% more a step |
-| Frames on time on the M5, High, 1920 × 1080 | 100% in the three views | at least 95% |
-| Load to the first picture on the M5 | 2.1 s | at most 5 s |
-| Page memory after loading | 1.5 GB (Phase 14, slice A) | at most 2.5 GB |
-| Page memory after a 50 km path through it | 3.0 GB after five ordinary storms in a row | at most 3.0 GB |
-| Graphics memory | 249 MB | at most 500 MB |
-| The three benchmark scenes | | within 10% of the phase's start, same fingerprints |
+| | Today, mixed town | Largest town, target | Measured in slice A |
+|---|---|---|---|
+| Each physics thread, EF4 wedge over the densest stretch | 4.09 ms of 4 (sim worker), 3.98 (heavy engine) | 4 ms; tests allow 4.4 for spread, as BLDG-15 does | nothing that adds to it was built; first timed in slice D |
+| The same storm over the same neighborhood, in a metro against a town that ends where its reach does | | at most 5% more a step | needs slice C |
+| Frames on time on the M5, High, 1920 × 1080 | 100% in the three views | at least 95% | with a city as dense as a major metro all round: 95.7% (chaser) to 100% |
+| Load to the first picture on the M5 | 1.9 s | at most 5 s | 2.5 s with that city, 4.6 s with four mixed towns built |
+| Page memory after loading | 1.4 GB, 35 s into an EF4 | at most 2.5 GB | 2.1 GB with that city, 3.5 GB with four mixed towns built. A metro: about 2.5 to 2.9 GB *(estimate)* |
+| Page memory after a 50 km path through it | 3.0 GB after five ordinary storms in a row | at most 3.0 GB | needs slice C |
+| Graphics memory | 249 MB | at most 500 MB | 257 MB and some 80 MB of buffers with that city |
+| The three benchmark scenes | | within 10% of the phase's start, same fingerprints | @same |
 
 **Benchmark scenes:** none is added; that needs the user's OK. The generated towns' passes are timed by a validation test, as the four-town size target is. Phones get a type they can carry as their opening town; slice A's figures say which.
 
@@ -230,7 +230,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 
 ## Risks
 
-1. **A city to the horizon may be too heavy to draw or to lay out.** Nobody has measured it. Slice A does, before any generator exists. There are two ways out that keep the city's size: simpler shapes sooner, and a nearer haze.
+1. **A city to the horizon may be too heavy to draw or to lay out.** *Drawing: settled in slice A, 95.7 to 100% on time.* If later towns go under the target, two ways out keep the city's size: simpler shapes sooner, and shapes that end nearer. Laying it out is still open (10 ms a km²).
 2. **Winding suburbs are the largest single piece** (the user chose them knowing that). If lots along curves come out badly, bent parallel streets and cul-de-sacs off a grid give most of the look; that would be put to the user.
 3. **Tiles touch every part of the app** (sim, engines, page, picture, report), and what is built late or left undrawn is where bugs hide. Hence a slice of its own before the towns, with its wake-up tests written first.
 4. **An hour-long run is a new kind of run.** The presets last 5 to 8 minutes and the app's control ends at 15 of full strength; since Phase 15 the app then waits up to 20 more for the last debris. Whatever grows slowly shows only then: memory, the report, debris that never settles. TOWN-30 is run once, at the end; before that, a 15 km path is the test.
@@ -238,6 +238,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 6. **It is a bigger phase than first planned.** After slice F the app has whole cities up to 14 km and everything but the metros, so it could be closed there and the metros made a phase of their own, if the user prefers.
 7. **Shops with full lots put thousands of cars side by side** in the wind's way: as many a km² as the mixed town on average, but far more along a main road. Slice F times it.
 8. **Generated towns can look generated.** The contact sheet and the user's eye after every slice are the check; the figures alone aren't.
+9. **Memory** *(new, slice A)*. A built km² takes some 0.1 GB, because every thread keeps a copy of the town; a metro may come to 2.5 to 2.9 GB *(estimate)* where 2.5 is the target. Slice C can bring it down: the heavy engine and the detail zone need only what stands near the storm.
 
 ## Left out
 

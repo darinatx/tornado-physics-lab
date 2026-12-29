@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.34) — Phases 1–4, 9, 10, 12, 13, 15
+Status: Approved (v1.35) — Phases 1–4, 9, 10, 12, 13, 15
 
 ## Purpose
 
@@ -247,7 +247,8 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
   shows its kind, damage indicator, DOD and survey estimate from that indicator's own table, and what
   failed in order: each kind of part, how many of how many, the wind at the first, and whether wind,
   debris or a falling support did it. The tally counts all buildings
-  (INST-09). The **Town** control switches between the mixed town and houses only (CITY-08).
+  (INST-09). The **Town** control switches between the mixed town and houses only (CITY-08), and *(v1.35, until Phase 16's towns replace them)* two previews: a winding street, and four mixed towns side by side. "City all round (look only)" under
+  Display draws the mixed town again and again to the horizon (Spec 24, Slice A's two previews; REND-50).
 - **INST-24** *(v1.29)*: Every preset, on the storm's track, starts outside the town (its 2.6 km square)
   at every Direction setting; at the default Direction the EF0–EF2 presets are at full strength before
   their centre enters it.
@@ -338,6 +339,7 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 
 ## Changelog
 
+- v1.35 (2026-12-28, Phase 16 slice A): two preview towns in the Town list and the look-only city under Display (INST-23). Approved.
 - v1.34 (2026-12-28, the user's request): what the status line and the readout say while a run waits for its debris (Spec 16 v1.21, REP-28). Approved.
 - v1.33 (2026-12-28, Phase 15): the presets' V_peak for Spec 01 v4.0 (INST-05, decision 9); "Inflow layer depth" is a share of the core radius; the probe's radial flow with a storm (INST-22). Approved.
 - v1.32 (2026-12-28, the user's decision): the storm has no detailed houses (Spec 09 v0.32), so the panel has no detail spot and the status line doesn't count them. Approved.

@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.31) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
+Status: Approved (v1.32) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
 
 ## Purpose
 
@@ -225,7 +225,7 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
   buildings around by the same two limits.
 
 - **SIM-19** *(v1.25, validation; v1.31: the step's limit in ms)*: For the same tornado, a town of 4 times the area costs at most 1 ms more a step on the reference machine, and at most 10% more a frame. Measured with the default tornado
-  through the middle of the mixed town, by itself and with three more of it beside it (`tests/harness/four-towns.ts`), in turns on a quiet machine; nothing in the
+  through the middle of the mixed town, by itself and with three more of it beside it ("Four mixed towns (preview)" in the app's Town list, v1.32), in turns on a quiet machine; nothing in the
   other three may be hurt. The cost of drawing a larger town isn't in it. *Met since Phase 14's slice D* (2026-12-24: a step 7% more, a frame 5% less;
   27% and 36% more before it): buildings wait for their wind (Spec 03 v2.18) and a frame leaves out what nobody has changed (v1.27).
   *v1.31*: 0.7 to 0.9 ms a step more (7.01 → 7.71, 7.25 → 8.05, 7.15 → 8.05 and 7.29 → 8.21), a frame the same but for chance.
@@ -262,6 +262,7 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.32 (2026-12-28, Phase 16 slice A): SIM-19's town of four mixed towns can be chosen in the app, so that its loading and memory can be measured there; its layout moved from the test harness into the sim (`src/sim/previewTowns.ts`). Only the first of the four has its streets laid. No model code changed. **Cost:** none in the other towns. Approved.
 - v1.31 (2026-12-28, BL-149, accepted by the user): SIM-19's limit for a step is in ms, 1 ms more for four towns, about what 10% of a step was during Phase 14 (0.9 to 1.2 ms of 8.8 to 11.6). As a share it
   failed after Phase 15 (10 to 13%). One town's step got a fifth cheaper with this tornado (9.03 → 7.25 ms), so the same extra counts for more: the damage checks of the other three towns take
   0.54 ms, as before. New is 0.2 to 0.3 ms spread over loose debris and the heavy engine, not traced. The frame's limit stays 10%. No model code changed. Approved.

@@ -18,7 +18,7 @@ import { unitBox } from "../core/blocks/unit";
 import { layerOf } from "./pieceView";
 import type { DrawnPiece as Piece } from "./pieceView";
 import { faceTangent, LOCAL_NORMALS } from "../core/damage/layout";
-import { DOD_COLORS, HOUSE_COLORS } from "./houses";
+import { DOD_COLORS, HOUSE_COLORS, joined } from "./houses";
 import type { Inst as BoxInst } from "./houses";
 import { ChangedSlots } from "./uploads";
 import { LONG_AGO, paneCount, paneMaterial, paneSeed, WHOLE } from "./windows";
@@ -124,6 +124,17 @@ function rolledInstances(b: BlockBuilding, damageColors: boolean, at: BodyPose, 
       const p = turn(at.q, [i.p[0], i.p[1] - mid, i.p[2]]);
       return { ...i, p: [at.pos.x + p[0], at.pos.y + p[1], at.pos.z + p[2]] as Inst["p"], q: qMul(at.q, i.q) };
     });
+}
+
+/** The boxes of a building without damage as few as they can be, for a copy that never gets any (Spec 24, the look-only city): without what lies wholly
+ *  inside, and flush neighbors of one color as one. From outside it is the same picture. */
+export function wholeBoxes(b: BlockBuilding): Inst[] {
+  const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+  const hidden = (i: Inst) => {
+    const [dx, dz] = [i.p[0] - b.x, i.p[2] - b.z];
+    return Math.abs(dx * c - dz * s) + i.s[0] / 2 < b.width / 2 - SEAM && Math.abs(dx * s + dz * c) + i.s[2] / 2 < b.depth / 2 - SEAM && i.p[1] + i.s[1] / 2 < b.height - SEAM;
+  };
+  return joined(blockInstances(b, false).filter((i) => !i.shape && !hidden(i)), SEAM) as Inst[];
 }
 
 /** Pure: the boxes (wedges, spire, windows) standing now, and a rolled home or a fallen spire at `body`. `brokeAt`: when each

@@ -164,6 +164,30 @@
         "bench/frames-four.json"
       ],
       "port": 5195
+    },
+    {
+      "name": "frame-test-try",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "queue",
+        "--",
+        "--timed",
+        "--label",
+        "frame test, city from two cameras",
+        "--",
+        "npm",
+        "run",
+        "bench:frames",
+        "--",
+        "--city",
+        "--passes",
+        "--views",
+        "chaser,above",
+        "--json",
+        "bench/frames-try.json"
+      ],
+      "port": 5195
     }
   ]
 }

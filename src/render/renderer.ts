@@ -83,7 +83,7 @@ export interface PickPoint extends Vec3 {
 }
 
 /** A part of the town the frame test can leave out: neither brought up to date nor drawn. */
-export type ScenePart = "houses" | "buildings" | "trees" | "street" | "debris" | "dust";
+export type ScenePart = "houses" | "buildings" | "trees" | "street" | "debris" | "dust" | "city";
 
 export interface SimRenderer {
   /** Draw each frame through `hook` (null: the plain render). STORM-13. While `covers()`, it draws the funnel and the dust in its own way
@@ -605,7 +605,7 @@ export function createRenderer(
       const eye = { ...camera.position, far: fullShapes ? Infinity : simpleFrom(camera.fov, renderer.getDrawingBufferSize(bufSize).y) };
       if (city) {
         env.ground.bake(renderer);
-        city.view.update(camera, eye, renderer.getDrawingBufferSize(bufSize).y);
+        if (!skipped.has("city")) city.view.update(camera, eye, renderer.getDrawingBufferSize(bufSize).y);
       }
       if (!skipped.has("houses")) houses.sync(getBuildings(), damageColors, eye);
       if (!skipped.has("buildings")) blocks.sync(getBlocks(), damageColors, layers.debris ? inAir : [], layers.debris ? getSettled() : undefined, t);
@@ -866,7 +866,7 @@ export function createRenderer(
       skip(part, off) {
         if (off) skipped.add(part);
         else skipped.delete(part);
-        const groups: Partial<Record<ScenePart, THREE.Object3D[]>> = { houses: [houses.group], buildings: [blocks.group], trees: [trees.group], street: [poles.group, vehicles.group] };
+        const groups: Partial<Record<ScenePart, THREE.Object3D[]>> = { houses: [houses.group], buildings: [blocks.group], trees: [trees.group], street: [poles.group, vehicles.group], city: city ? [city.view.group] : [] };
         for (const g of groups[part] ?? []) g.visible = !off;
       },
     },

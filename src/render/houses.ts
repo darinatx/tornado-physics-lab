@@ -192,9 +192,10 @@ const SAME = 1e-6;
 
 /**
  * Boxes that share a whole side, turned alike and in one color, as one box (REND-44): together they are that box, so the picture is the same.
- * An intact wall is one box instead of three to five, an intact roof slope one instead of six or eight.
+ * An intact wall is one box instead of three to five, an intact roof slope one instead of six or eight. `seam`: how far neighbors reach into each
+ * other (m).
  */
-export function joined(list: readonly Inst[]): Inst[] {
+export function joined(list: readonly Inst[], seam = 0): Inst[] {
   const out: Inst[] = list.map((i) => ({ p: [...i.p], q: i.q, s: [...i.s], color: i.color }));
   // (Along the wall or the eave, then up the slope, then a story onto the one below.)
   for (const axis of [0, 2, 1] as const) {
@@ -213,12 +214,12 @@ export function joined(list: readonly Inst[]): Inst[] {
         if (b.q.some((c, k) => Math.abs(c - a.q[k]!) > SAME)) continue;
         const d = [b.p[0] - a.p[0], b.p[1] - a.p[1], b.p[2] - a.p[2]] as const;
         const along = d[0] * dir[0]! + d[1] * dir[1]! + d[2] * dir[2]!;
-        if (Math.abs(Math.abs(along) - (a.s[axis] + b.s[axis]) / 2) > SAME) continue;
+        if (Math.abs(Math.abs(along) - (a.s[axis] + b.s[axis]) / 2 + seam) > SAME) continue;
         if (Math.hypot(d[0] - along * dir[0]!, d[1] - along * dir[1]!, d[2] - along * dir[2]!) > SAME) continue;
         // The middle of the two together, from a's end away from b.
-        const by = (Math.sign(along) * b.s[axis]) / 2;
+        const by = (Math.sign(along) * (b.s[axis] - seam)) / 2;
         for (const k of [0, 1, 2] as const) a.p[k] += by * dir[k]!;
-        a.s[axis] += b.s[axis];
+        a.s[axis] += b.s[axis] - seam;
         out.splice(j, 1);
         j = i;
       }
@@ -236,18 +237,19 @@ const closed = (b: Building): boolean =>
 
 /**
  * A house as it goes to the graphics card (REND-44): boxes about their middle, and the gables. A far one (REND-45) without its small parts;
- * where it is whole, also without its inside, and with its walls as one block. Every wall and piece of roof that is gone is gone there too.
+ * where it is whole, also with its walls as one block. Every wall and piece of roof that is gone is gone there too. `inside`: with what stands
+ * within, though nothing is open.
  */
-export function houseParts(b: Building, damageColors: boolean, far = false): { boxes: Inst[]; gables: Inst[] } {
+export function houseParts(b: Building, damageColors: boolean, far = false, inside = !far): { boxes: Inst[]; gables: Inst[] } {
   const d = houseInstances(b, damageColors);
   // (The slab is given by its underside.)
   for (const s of d.slab) s.p[1] += s.s[1] / 2;
   let { gables } = d;
   const lists = Object.fromEntries(BOXES.map((k) => [k, FLAT.has(k) ? joined(d[k]) : d[k]])) as Record<(typeof BOXES)[number], Inst[]>;
+  if (!inside && closed(b)) lists.partitions = [];
   if (far) {
     for (const k of BOXES) if (SMALL.has(k)) lists[k] = [];
     if (closed(b)) {
-      lists.partitions = [];
       const walls = lists.panels;
       if (walls.length === 4 && walls.every((w) => w.color === walls[0]!.color)) {
         const { p, s, color } = walls[0]!;

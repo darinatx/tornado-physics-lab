@@ -43,7 +43,7 @@ export const FRAME_PASSES = [
   { id: "debris", view: "street" },
   { id: "dust", view: "street" },
 ] as const satisfies readonly { id: string; view: TestView }[];
-export type FramePass = (typeof FRAME_PASSES)[number]["id"];
+export type FramePass = (typeof FRAME_PASSES)[number]["id"] | "city";
 
 export interface PlannedRun {
   view: TestView;
@@ -55,10 +55,12 @@ export interface PlannedRun {
   pass?: FramePass;
 }
 
-/** What is asked of a page: `passes`; `city`: the look-only city all round (REND-50), with two cameras more; `town`: another town, from the Start view only. */
-export function frameSchedule(passes: boolean, city = false, town = false): PlannedRun[] {
+/** What is asked of a page: `passes`; `city`: the look-only city all round (REND-50), with two cameras more; `town`: another town, from the Start view only;
+ *  `views`: only these cameras (while trying things out). With the city and `passes`, what the city costs from each camera. */
+export function frameSchedule(passes: boolean, city = false, town = false, views: readonly string[] = []): PlannedRun[] {
+  if (views.length) return frameSchedule(passes, city, town).filter((r) => views.includes(r.view) && r.size === "reference" && r.speed === 1);
   if (town) return [{ view: "start", size: "reference", speed: 1 }];
-  if (city) return (["start", "chaser", "street", "above", "moves"] as const).map((view) => ({ view, size: "reference", speed: 1 }));
+  if (city) return (["start", "chaser", "street", "above", "moves"] as const).map((view) => ({ view, size: "reference", speed: 1, ...(passes ? { pass: "city" as const } : {}) }));
   if (passes) return FRAME_PASSES.map((p) => ({ view: p.view, size: "reference", speed: 1, pass: p.id }));
   return [
     { view: "start", size: "reference", speed: 1 },
@@ -364,7 +366,7 @@ export function createFrameTest(): FrameTest {
       document.body.append(note);
       // (The cloud base is the storm's above it, as in the app.)
       a.sim.setParams({ ...TEST_RUN.params, cloudBase: a.sim.params.cloudBase });
-      const plan = frameSchedule(passes, city, !!town).filter((r) => !profile || (r.size === "reference" && r.speed === 1));
+      const plan = frameSchedule(passes, city, !!town, asked.get("views")?.split(",") ?? []).filter((r) => !profile || (r.size === "reference" && r.speed === 1));
       const runs: FrameRun[] = [];
       for (const r of plan) {
         note.textContent = `Frame test, ${runs.length + 1} of ${plan.length}. Please leave this page in view.`;

@@ -1,7 +1,7 @@
 /**
  * A city to the horizon, for the look only (Spec 24, Slice A's two previews; REND-50): the mixed town again and again on every side of itself.
- * Near tiles are drawn as the town itself is, far ones as one piece of simple shapes, and only those in view. Each tile has buffers of its own,
- * so that what it takes is what a city without repeats would. The storm knows nothing of it.
+ * Near tiles are drawn as the town itself is, far ones as simple shapes, a town's in one piece, and only those in view. Each has buffers of its
+ * own, so that what it takes is what a city without repeats would. The storm knows nothing of it.
  */
 import * as THREE from "three";
 import { BLOCK_TYPES } from "../config/blockTypes";
@@ -13,24 +13,32 @@ import type { Building } from "../core/damage/types";
 import { crownBase, crownLength } from "../core/trees/tree";
 import type { TreeSpec } from "../core/trees/tree";
 import { createWorld } from "../sim/world";
-import { blockInstances, createBlockLayer } from "./blocks";
-import { middleOf, PERIOD, TILE, TileField } from "./cityTiles";
-import type { Tile } from "./cityTiles";
+import { blockInstances, createBlockLayer, wholeBoxes } from "./blocks";
+import { cellOf, CELLS, FULL, middleOf, NOT, PERIOD, runsOf, SIMPLE, TILE, TileField, townOf } from "./cityTiles";
+import type { Tile, Town } from "./cityTiles";
 import type { Eye } from "./farShapes";
-import { createHouseLayer, HOUSE_COLORS } from "./houses";
+import { createHouseLayer, HOUSE_COLORS, houseParts } from "./houses";
+import type { Inst } from "./houses";
 import { createPoleLayer } from "./poles";
 import { createTreeLayer, LEAF } from "./trees";
 import { createVehicleLayer } from "./vehicles";
 
 /** Which of the town's tiles stands at this place of the city's. */
-const kindOf = (i: number) => (((i + 1) % CITY_VIEW.split) + CITY_VIEW.split) % CITY_VIEW.split;
-const slotOf = (ix: number, iz: number) => kindOf(ix) + CITY_VIEW.split * kindOf(iz);
+const slotOf = (ix: number, iz: number) => townOf(ix, iz).slot;
 
-/** Instances of one mesh in one tile, about the tile's middle. */
+/** The town as simple shapes: buildings (8 numbers each) and trees (4), places in cm from the town's middle, cell by cell, and where each
+ *  cell's begin (instances; one more at the end). */
+interface Simple {
+  data: Uint32Array;
+  size: number;
+  from: number[];
+}
+/** Instances of one mesh in one tile, cell by cell, about the tile's middle. */
 interface Part {
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
-  n: number;
+  /** Where each cell's begin; one more at the end. */
+  from: number[];
   /** Matrices and colors; for wires neither. */
   matrices: Float32Array | null;
   colors: Float32Array | null;
@@ -40,11 +48,10 @@ interface Part {
 /** One of the town's tiles. */
 interface Kind {
   parts: Part[];
-  /** Buildings (8 numbers each) and trees (4), packed for the simple shapes, places in cm from the tile's middle. */
-  boxes: Uint32Array;
-  trees: Uint32Array;
   /** Its tallest thing (m). */
   top: number;
+  /** How far what stands in each of its cells reaches out of the cell, and at last out of the tile (m). */
+  over: number[];
 }
 
 const color = new THREE.Color();
@@ -77,14 +84,56 @@ function tileAt(x: number, z: number): number {
   const [i, k] = [Math.floor((x - PERIOD.x0) / TILE.x), Math.floor((z - PERIOD.z0) / TILE.z)];
   return i >= 0 && k >= 0 && i < CITY_VIEW.split && k < CITY_VIEW.split ? i + CITY_VIEW.split * k : -1;
 }
-/** What a layer draws, by tile: each instance where its own place is. `all`: everything into this tile. */
+/** The order of these places by cell of a tile (given from its middle), and where each cell's begin. */
+function byCell(n: number, place: (i: number) => [number, number]): { order: number[]; from: number[] } {
+  const cells: number[][] = Array.from({ length: CELLS }, () => []);
+  for (let i = 0; i < n; i++) cells[cellOf(...place(i))]!.push(i);
+  const from = [0];
+  for (const c of cells) from.push(from.at(-1)! + c.length);
+  return { order: cells.flat(), from };
+}
+/** The unit box, and what boxes are made of. */
+const BOX = new THREE.BoxGeometry(1, 1, 1);
+/** Boxes that stand in one tile, as one mesh. `home`: the place of the building each belongs to. */
+function boxesOf(list: { i: Inst; home: { x: number; z: number } }[], c: { x: number; z: number }, material: THREE.Material): Part {
+  const { order, from } = byCell(list.length, (k) => [list[k]!.home.x - c.x, list[k]!.home.z - c.z]);
+  const matrices = new Float32Array(16 * list.length);
+  const colors = new Float32Array(3 * list.length);
+  const m = new THREE.Matrix4();
+  order.forEach((k, j) => {
+    const { p, q, s } = list[k]!.i;
+    m.compose(new THREE.Vector3(p[0] - c.x, p[1], p[2] - c.z), new THREE.Quaternion(...q), new THREE.Vector3(...s)).toArray(matrices, 16 * j);
+    color.setHex(list[k]!.i.color).toArray(colors, 3 * j);
+  });
+  return { geometry: BOX, material, from, matrices, colors, more: [] };
+}
+/** How far a roof, a canopy or a shop's sign reaches past its building's outline at most (m). */
+const EAVES = 4;
+/** How far these things (`r` their radius) reach out of the cells they stand in, and out of this tile. */
+function overOf(k: number, list: { x: number; z: number; r: number }[]): number[] {
+  const over = Array<number>(CELLS + 1).fill(0);
+  const c = middle(k);
+  const n = CITY_VIEW.cells;
+  const out = (d: number, r: number, size: number) => Math.abs(d) + r - size / 2;
+  for (const { x, z, r } of list) {
+    const [dx, dz] = [x - c.x, z - c.z];
+    const i = cellOf(dx, dz);
+    const [mx, mz] = [((i % n) + 0.5) * (TILE.x / n) - TILE.x / 2, (Math.floor(i / n) + 0.5) * (TILE.z / n) - TILE.z / 2];
+    over[i] = Math.max(over[i]!, out(dx - mx, r, TILE.x / n), out(dz - mz, r, TILE.z / n));
+    over[CELLS] = Math.max(over[CELLS]!, out(dx, r, TILE.x), out(dz, r, TILE.z));
+  }
+  return over;
+}
+/** What a layer draws, by tile: each instance where its own place is. `all`: everything into this tile, its boxes left out. */
 function partsOf(group: THREE.Group, into: Kind[], all = -1): void {
   for (const o of group.children as THREE.Mesh[]) {
+    if (all >= 0 && o.geometry instanceof THREE.BoxGeometry) continue;
     const mesh = o as THREE.InstancedMesh;
     const inst = Object.entries(o.geometry.attributes).filter(([, a]) => (a as THREE.InstancedBufferAttribute).isInstancedBufferAttribute) as [string, THREE.InstancedBufferAttribute][];
     const wires = !mesh.isInstancedMesh;
     const count = wires ? (o.geometry as THREE.InstancedBufferGeometry).instanceCount : mesh.count;
     const at: number[][] = into.map(() => []);
+    const places: [number, number][] = [];
     for (let i = 0; i < count; i++) {
       let [x, z] = [0, 0];
       if (wires) {
@@ -97,10 +146,14 @@ function partsOf(group: THREE.Group, into: Kind[], all = -1): void {
         [x, z] = [e[16 * i + 12]!, e[16 * i + 14]!];
       }
       const k = all >= 0 ? all : tileAt(x, z);
+      places[i] = [x, z];
       if (k >= 0) at[k]!.push(i);
     }
-    at.forEach((list, k) => {
-      if (!list.length) return;
+    at.forEach((all, k) => {
+      if (!all.length) return;
+      const mid = middle(k);
+      const { order, from } = byCell(all.length, (j) => [places[all[j]!]![0] - mid.x, places[all[j]!]![1] - mid.z]);
+      const list = order.map((j) => all[j]!);
       const pick = (a: ArrayLike<number>, size: number) => {
         const out = new Float32Array(size * list.length);
         list.forEach((i, j) => {
@@ -125,7 +178,7 @@ function partsOf(group: THREE.Group, into: Kind[], all = -1): void {
           }
         return { name, size: a.itemSize, place, data };
       });
-      into[k]!.parts.push({ geometry: o.geometry, material: o.material as THREE.Material, n: list.length, matrices, colors: !wires && mesh.instanceColor ? pick(mesh.instanceColor.array, 3) : null, more });
+      into[k]!.parts.push({ geometry: o.geometry, material: o.material as THREE.Material, from, matrices, colors: !wires && mesh.instanceColor ? pick(mesh.instanceColor.array, 3) : null, more });
     });
   }
 }
@@ -173,7 +226,8 @@ vec3 packedColor(uint v) {
   return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
 }
 `;
-/** The simple shapes, lit and hazed as everything else is. */
+/** The simple shapes, lit and hazed as everything else is. Their depth is worked out at the corners and carried between them (decision 31): the
+ *  renderer's own is written pixel by pixel, so that the card has to work out every pixel, hidden or not. */
 function simpleMaterial(trees: boolean): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   const lin = (hex: number) => {
@@ -202,7 +256,10 @@ float turn = float(aBox2.z) / 65535.0 * 6.2831853;
 float co = cos(turn), si = sin(turn);
 vec3 transformed = vec3(plan.x * co + plan.y * si, y, plan.y * co - plan.x * si);
 transformed.xz += cmPlace(aBox);`,
-      );
+      )
+      .replace("#include <common>", "#include <common>\nuniform float logDepthBufFC;")
+      .replace("#include <logdepthbuf_vertex>", "gl_Position.z = (log2(max(1e-6, 1.0 + gl_Position.w)) * logDepthBufFC - 1.0) * gl_Position.w;");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <logdepthbuf_fragment>", "");
   };
   m.customProgramCacheKey = () => (trees ? "city-trees" : "city-boxes");
   return m;
@@ -258,16 +315,29 @@ export function createCityView(seed: number): CityView {
   const group = new THREE.Group();
   const W = createWorld(seed, true, undefined, undefined, undefined, undefined, "mixed");
   const trees = W.trees!.specs.filter((t) => tileAt(t.x, t.z) >= 0);
-  const kinds: Kind[] = Array.from({ length: CITY_VIEW.split ** 2 }, () => ({ parts: [], boxes: new Uint32Array(0), trees: new Uint32Array(0), top: 0 }));
+  const kinds: Kind[] = Array.from({ length: CITY_VIEW.split ** 2 }, () => ({ parts: [], top: 0, over: [] }));
+  const [boxes, crowns]: number[][][] = [[], []];
   const poleLayer = createPoleLayer();
+  const boxMaterial = new THREE.MeshLambertMaterial();
   {
     const by = <T extends { x: number; z: number }>(list: readonly T[], k: number) => list.filter((o) => tileAt(o.x, o.z) === k);
     kinds.forEach((kind, k) => {
-      const { x: cx, z: cz } = middle(k);
       const [H, B, T] = [by(W.buildings, k), by(W.blocks, k), by(trees, k)];
-      kind.boxes = Uint32Array.from([...H.flatMap((b) => packHouse(b, cx, cz)), ...B.flatMap((b) => packBlock(b, cx, cz))]);
-      kind.trees = Uint32Array.from(T.flatMap((t) => packTree(t, cx, cz)));
+      const c = middle(k);
+      const cell = (o: { x: number; z: number }) => cellOf(o.x - c.x, o.z - c.z);
+      for (let i = 0; i < CELLS; i++) {
+        boxes!.push([...H.filter((b) => cell(b) === i).flatMap((b) => packHouse(b, TILE.cx, TILE.cz)), ...B.filter((b) => cell(b) === i).flatMap((b) => packBlock(b, TILE.cx, TILE.cz))]);
+        crowns!.push(T.filter((t) => cell(t) === i).flatMap((t) => packTree(t, TILE.cx, TILE.cz)));
+      }
+      kind.over = overOf(k, [...[...H, ...B].map((b) => ({ x: b.x, z: b.z, r: Math.hypot(b.width, b.depth) / 2 + EAVES })), ...T.map((t) => ({ x: t.x, z: t.z, r: t.crownWidth / 2 }))]);
       kind.top = Math.max(10, ...H.map((b) => b.wallHeight + b.roofRise + 1), ...B.map((b) => b.height + b.rise + 15), ...T.map((t) => t.height));
+      kind.parts.push(
+        boxesOf(
+          [...H.flatMap((home) => houseParts(home, false, false, false).boxes.map((i) => ({ i, home }))), ...B.flatMap((home) => wholeBoxes(home).map((i) => ({ i, home })))],
+          c,
+          boxMaterial,
+        ),
+      );
       const houses = createHouseLayer();
       houses.sync(H, false);
       partsOf(houses.group, kinds, k);
@@ -286,79 +356,119 @@ export function createCityView(seed: number): CityView {
   }
   const side = sideOf(W.buildings, W.blocks, trees);
 
+  const pack = (list: number[][], size: number): Simple => {
+    const from = [0];
+    for (const l of list) from.push(from.at(-1)! + l.length / size);
+    return { data: Uint32Array.from(list.flat()), size, from };
+  };
+  const simples = { boxes: pack(boxes!, 8), trees: pack(crowns!, 4) };
+
   const field = new TileField();
   const shapes = { boxes: houseShape(), trees: crownShape() };
   const looks = { boxes: simpleMaterial(false), trees: simpleMaterial(true) };
-  const made = new Map<Tile, { simple?: THREE.Group; full?: THREE.Group; bytes: number; simpleBytes: number }>();
+  interface Full {
+    group: THREE.Group;
+    /** Its buffers, a part each: the matrices, the colors and the rest by name. */
+    parts: { part: Part; matrices: THREE.InstancedInterleavedBuffer | null; colors: THREE.InstancedInterleavedBuffer | null; more: { name: string; buffer: THREE.InstancedInterleavedBuffer }[] }[];
+    /** The meshes that draw from each cell on. */
+    from: Map<number, { mesh: THREE.Mesh; of: Part }[]>;
+    bytes: number;
+  }
+  const inFull = new Map<Tile, Full>();
+  interface Piece {
+    group: THREE.Group;
+    /** The meshes that draw from each cell on. */
+    from: Map<number, { mesh: THREE.Mesh; of: Simple }[]>;
+    buffers: { of: Simple; buffer: THREE.InstancedInterleavedBuffer; shape: THREE.BufferGeometry; look: THREE.Material; names: string[] }[];
+  }
+  const pieces = new Map<Town, Piece>();
+  const pieceBytes = simples.boxes.data.byteLength + simples.trees.data.byteLength;
   let bytes = 0;
   let madeMs = 0;
 
-  /** A tile's bounds, about its middle. */
+  /** A tile's bounds, about its middle, and about its town's by slot. */
   const around = new THREE.Sphere(new THREE.Vector3(), Math.hypot(TILE.x, TILE.z) / 2);
+  const aroundSlot = kinds.map((_, k) => new THREE.Sphere(new THREE.Vector3(middle(k).x - TILE.cx, 0, middle(k).z - TILE.cz), around.radius));
 
-  function put(t: Tile, g: THREE.Group): THREE.Group {
-    const at = middleOf(t.ix, t.iz);
+  function put(at: { x: number; z: number }): THREE.Group {
+    const g = new THREE.Group();
     g.position.set(at.x, 0, at.z);
     g.matrixAutoUpdate = false;
     g.updateMatrix();
-    for (const o of g.children as THREE.Mesh[]) {
-      o.frustumCulled = false;
-      o.matrixAutoUpdate = false;
-      // (For the order things are drawn in: three.js would work it out from numbers that are no longer here.)
-      if (o instanceof THREE.InstancedMesh) o.boundingSphere = around;
-      else o.geometry.boundingSphere = around;
-    }
     g.visible = false;
     group.add(g);
     g.updateMatrixWorld(true);
     return g;
   }
-  function simple(t: Tile): void {
-    const k = kinds[slotOf(t.ix, t.iz)]!;
-    const g = new THREE.Group();
-    const add = (shape: THREE.BufferGeometry, look: THREE.Material, data: Uint32Array, size: number, names: string[]) => {
-      if (!data.length) return;
+  function add(g: THREE.Group, mesh: THREE.Mesh, bounds: THREE.Sphere): THREE.Mesh {
+    mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
+    // (For the order things are drawn in: three.js would work it out from numbers that are no longer here.)
+    if (mesh instanceof THREE.InstancedMesh) mesh.boundingSphere = bounds;
+    else mesh.geometry.boundingSphere = bounds;
+    g.add(mesh);
+    mesh.updateMatrixWorld(true);
+    return mesh;
+  }
+  function simple(t: Town): void {
+    const buffers = (
+      [
+        [simples.boxes, shapes.boxes, looks.boxes, ["aBox", "aBox2"]],
+        [simples.trees, shapes.trees, looks.trees, ["aTree"]],
+      ] as const
+    ).map(([of, shape, look, names]) => ({ of, shape, look, names: [...names], buffer: new THREE.InstancedInterleavedBuffer(of.data.slice(), of.size) }));
+    pieces.set(t, { group: put({ x: TILE.cx + t.ix * PERIOD.x, z: TILE.cz + t.iz * PERIOD.z }), from: new Map(), buffers });
+    bytes += pieceBytes;
+  }
+  /** The meshes that draw a town's simple shapes from this cell on. */
+  function simpleFromCell(p: Piece, cell: number): { mesh: THREE.Mesh; of: Simple }[] {
+    return p.buffers.map(({ of, buffer, shape, look, names }) => {
       const geo = new THREE.InstancedBufferGeometry();
       geo.index = shape.index;
       Object.assign(geo.attributes, shape.attributes);
-      const buffer = new THREE.InstancedInterleavedBuffer(data.slice(), size);
       names.forEach((n, i) => {
-        const a = new THREE.InterleavedBufferAttribute(buffer, 4, 4 * i);
+        const a = new THREE.InterleavedBufferAttribute(buffer, 4, of.from[cell]! * of.size + 4 * i);
         // (Whole numbers stay whole on their way to the shader.)
         (a as unknown as { gpuType: number }).gpuType = THREE.IntType;
         geo.setAttribute(n, a);
       });
-      geo.instanceCount = data.length / size;
-      g.add(new THREE.Mesh(geo, look));
-    };
-    add(shapes.boxes, looks.boxes, k.boxes, 8, ["aBox", "aBox2"]);
-    add(shapes.trees, looks.trees, k.trees, 4, ["aTree"]);
-    const own = made.get(t) ?? made.set(t, { bytes: 0, simpleBytes: 0 }).get(t)!;
-    own.simple = put(t, g);
-    own.simpleBytes = k.boxes.byteLength + k.trees.byteLength;
-    bytes += own.simpleBytes;
+      return { mesh: add(p.group, new THREE.Mesh(geo, look), aroundSlot[Math.floor(cell / CELLS)]!), of };
+    });
+  }
+  /** Show these runs of cells, each a draw of every mesh that has something there. */
+  function show<T extends { from: number[] }>(p: { group: THREE.Group; from: Map<number, { mesh: THREE.Mesh; of: T }[]> }, runs: [number, number][], make: (cell: number) => { mesh: THREE.Mesh; of: T }[]): void {
+    p.group.visible = runs.length > 0;
+    if (!runs.length) return;
+    for (const c of p.group.children) c.visible = false;
+    for (const [a, b] of runs) {
+      if (!p.from.has(a)) p.from.set(a, make(a));
+      for (const { mesh, of } of p.from.get(a)!) {
+        const n = of.from[b]! - of.from[a]!;
+        if (mesh instanceof THREE.InstancedMesh) mesh.count = n;
+        else (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = n;
+        mesh.visible = n > 0;
+      }
+    }
   }
   /** The numbers go to the graphics card, and not to be kept here. */
-  function gone(this: THREE.BufferAttribute): void {
+  function gone(this: THREE.InterleavedBuffer): void {
     (this as { array: unknown }).array = null;
   }
   function full(t: Tile): void {
-    const k = kinds[slotOf(t.ix, t.iz)]!;
-    const g = new THREE.Group();
-    let size = 0;
     const at = middleOf(t.ix, t.iz);
+    let size = 0;
     const own = (data: Float32Array, n: number) => {
       size += data.byteLength;
-      const a = new THREE.InstancedBufferAttribute(data, n);
-      a.onUpload(gone);
+      const a = new THREE.InstancedInterleavedBuffer(data, n);
+      // (Left out of three.js's types.)
+      (a as unknown as { onUpload(f: () => void): void }).onUpload(gone);
       return a;
     };
-    for (const p of k.parts) {
-      // (A geometry of its own, though its shape is shared: else every tile's draw would bind all buffers anew.)
-      const geo = p.matrices ? new THREE.BufferGeometry() : new THREE.InstancedBufferGeometry();
-      geo.index = p.geometry.index;
-      for (const [name, a] of Object.entries(p.geometry.attributes)) if (!p.more.some((m) => m.name === name)) geo.setAttribute(name, a);
-      for (const m of p.more) {
+    const parts = kinds[slotOf(t.ix, t.iz)]!.parts.map((p) => ({
+      part: p,
+      matrices: p.matrices && own(p.matrices.slice(), 16),
+      colors: p.colors && own(p.colors.slice(), 3),
+      more: p.more.map((m) => {
         const data = m.data.slice();
         // (The wires' shader takes places in the world.)
         if (m.place)
@@ -366,52 +476,62 @@ export function createCityView(seed: number): CityView {
             data[i]! += at.x;
             data[i + 2]! += at.z;
           }
-        geo.setAttribute(m.name, own(data, m.size));
-      }
-      if (!p.matrices) {
-        (geo as THREE.InstancedBufferGeometry).instanceCount = p.n;
-        g.add(new THREE.Mesh(geo, p.material));
-        continue;
-      }
-      const mesh = new THREE.InstancedMesh(geo, p.material, 0);
-      mesh.instanceMatrix = own(p.matrices.slice(), 16);
-      if (p.colors) mesh.instanceColor = own(p.colors.slice(), 3);
-      mesh.count = p.n;
-      g.add(mesh);
-    }
-    const o = made.get(t) ?? made.set(t, { bytes: 0, simpleBytes: 0 }).get(t)!;
-    o.full = put(t, g);
-    o.bytes = size;
+        return { name: m.name, buffer: own(data, m.size) };
+      }),
+    }));
+    inFull.set(t, { group: put(at), parts, from: new Map(), bytes: size });
     bytes += size;
   }
-  function drop(t: Tile, what: "simple" | "full"): void {
-    const o = made.get(t);
-    const g = o?.[what];
-    if (!o || !g) return;
+  /** The meshes that draw a tile in full from this cell on. */
+  function fullFromCell(o: Full, cell: number): { mesh: THREE.Mesh; of: Part }[] {
+    return o.parts.map(({ part: p, matrices, colors, more }) => {
+      const from = (b: THREE.InstancedInterleavedBuffer) => new THREE.InterleavedBufferAttribute(b, b.stride, p.from[cell]! * b.stride);
+      // (A geometry of its own, though its shape is shared: else every tile's draw would bind all buffers anew.)
+      const geo = matrices ? new THREE.BufferGeometry() : new THREE.InstancedBufferGeometry();
+      geo.index = p.geometry.index;
+      for (const [name, a] of Object.entries(p.geometry.attributes)) if (!more.some((m) => m.name === name)) geo.setAttribute(name, a);
+      for (const m of more) geo.setAttribute(m.name, from(m.buffer));
+      if (!matrices) return { mesh: add(o.group, new THREE.Mesh(geo, p.material), around), of: p };
+      const mesh = new THREE.InstancedMesh(geo, p.material, 0);
+      mesh.instanceMatrix = from(matrices) as unknown as THREE.InstancedBufferAttribute;
+      if (colors) mesh.instanceColor = from(colors) as unknown as THREE.InstancedBufferAttribute;
+      return { mesh: add(o.group, mesh, around), of: p };
+    });
+  }
+  /** Take a group away with its own buffers; what belongs to every tile stays. */
+  function drop(g: THREE.Group): void {
     group.remove(g);
     for (const c of g.children as THREE.Mesh[]) {
       if (c instanceof THREE.InstancedMesh) c.dispose();
-      // (What belongs to every tile stays: only this one's buffers go.)
       c.geometry.index = null;
       for (const [name, a] of Object.entries(c.geometry.attributes)) if (!(a as THREE.InstancedBufferAttribute).isInstancedBufferAttribute && !(a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) c.geometry.deleteAttribute(name);
       c.geometry.dispose();
     }
-    delete o[what];
-    bytes -= what === "full" ? o.bytes : o.simpleBytes;
-    if (!o.simple && !o.full) made.delete(t);
+  }
+  function dropFull(t: Tile): void {
+    const o = inFull.get(t);
+    if (!o) return;
+    drop(o.group);
+    bytes -= o.bytes;
+    inFull.delete(t);
+  }
+  function dropSimple(t: Town): void {
+    const p = pieces.get(t);
+    if (!p) return;
+    // (A piece never drawn has nothing on the graphics card.)
+    drop(p.group);
+    bytes -= pieceBytes;
+    pieces.delete(t);
   }
 
   function clear(): void {
-    for (const t of [...made.keys()]) {
-      drop(t, "simple");
-      drop(t, "full");
-    }
+    for (const t of [...inFull.keys()]) dropFull(t);
+    for (const t of [...pieces.keys()]) dropSimple(t);
   }
 
   const frustum = new THREE.Frustum();
   const both = new THREE.Matrix4();
   const box = new THREE.Box3();
-  const top = Math.max(...kinds.map((k) => k.top));
   return {
     group,
     side,
@@ -419,14 +539,16 @@ export function createCityView(seed: number): CityView {
       camera.updateMatrixWorld();
       // (As far as the storm's own picture reaches; the tiles have their own limit.)
       frustum.setFromProjectionMatrix(both.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-      const work = field.update(eye, (x0, z0, x1, z1) => {
-        box.min.set(x0, 0, z0);
-        box.max.set(x1, top, z1);
+      const work = field.update(eye, (x0, z0, x1, z1, slot, cell = CELLS) => {
+        const { over, top } = kinds[slot]!;
+        const o = over[cell]!;
+        box.min.set(x0 - o, 0, z0 - o);
+        box.max.set(x1 + o, top, z1 + o);
         return frustum.intersectsBox(box);
       });
       const t0 = performance.now();
-      for (const t of work.dropSimple) drop(t, "simple");
-      for (const t of work.dropFull) drop(t, "full");
+      for (const t of work.dropSimple) dropSimple(t);
+      for (const t of work.dropFull) dropFull(t);
       for (const t of work.simple) simple(t);
       for (const t of work.full) full(t);
       if (work.simple.length || work.full.length) madeMs = performance.now() - t0;
@@ -434,17 +556,15 @@ export function createCityView(seed: number): CityView {
         const u = (o.material as THREE.ShaderMaterial).uniforms;
         if (u?.uHalfH) u.uHalfH.value = height / 2;
       }
-      for (const [t, o] of made) {
-        if (o.simple) o.simple.visible = t.draw === "simple";
-        if (o.full) o.full.visible = t.draw === "full";
-      }
+      for (const [t, o] of inFull) show(o, runsOf([t], FULL), (cell) => fullFromCell(o, cell));
+      for (const [t, p] of pieces) show(p, runsOf(t.tiles, SIMPLE), (cell) => simpleFromCell(p, cell));
     },
     stats() {
       let [n, drawn, drawnFull] = [0, 0, 0];
       for (const t of field.tiles.values()) {
         if (t.full) n++;
-        if (t.draw !== "none") drawn++;
-        if (t.draw === "full") drawnFull++;
+        if (t.draw.some((d) => d !== NOT)) drawn++;
+        if (t.draw.includes(FULL)) drawnFull++;
       }
       return { tiles: field.tiles.size, full: n, drawn, drawnFull, bytes, madeMs };
     },

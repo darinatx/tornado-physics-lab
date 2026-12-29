@@ -267,8 +267,10 @@ export const FAR_SHAPES = {
 
 /** The look-only city round the mixed town (Spec 24, Slice A's two previews; REND-50). */
 export const CITY_VIEW = {
-  /** Tiles to a side of the town, which the city repeats. */
+  /** Tiles to a side of the town, which the city repeats, and cells to a side of a tile: of a near one only the cells in view are drawn, and in
+   *  full only the near ones. */
   split: 3,
+  cells: 3,
   /** Shapes are drawn this far out (m): a house (12 m) is a pixel wide there in a picture 1080 pixels tall. Beyond, the ground has the
    *  city's color. */
   reach: 12_000,
@@ -277,8 +279,8 @@ export const CITY_VIEW = {
   /** Tiles kept beyond the reach before they are given up (m); the tiles round the camera are listed anew when it has moved `step` (m). */
   keep: 900,
   step: 100,
-  /** Made in one draw at most, beside those in view, which all are: tiles of simple shapes; and tiles in full, those in view included. */
-  simple: 12,
+  /** Made in one draw at most, beside those in view, which all are: towns of simple shapes; and tiles in full, those in view included. */
+  simple: 2,
   full: 2,
   /** The ground from above, once per tile of the town's: texels a side, and from how large a pixel on it is used (m). */
   map: 1024,

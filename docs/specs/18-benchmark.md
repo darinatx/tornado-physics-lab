@@ -198,6 +198,7 @@ and the command ends. With a `ref`, both versions are built and run in turns (A 
 - **A city all round** (`--city`, v1.20): the same storm with the look-only city on (Spec 06, REND-50), from the three cameras and two more: *Above*, 100 m over the city 3 km south of the town's middle, looking across it at the storm and on to the
   horizon; and *Moves*, which stands there, turns by 120° in a quarter of a second once a second, and every third time is at another place kilometres away instead. It shows what a turn or a jump costs, in the worst frame and the share on time. It
   also prints how many tiles are held and what their buffers take.
+- **Some cameras only** (`--views chaser,above`, v1.20), for trying things out in under a minute a camera; `--city --passes` switches the city off in every second block, so what it costs is measured in one run.
 - **Another town** (`--town four`, v1.20): load time and memory with the four mixed towns side by side (Spec 24), the Start view only.
 
 It goes through the queue with `--timed`. `frameBench()` (Spec 11, STORM-14) is replaced by it: that one paused the sim, when the storm's grids aren't being
