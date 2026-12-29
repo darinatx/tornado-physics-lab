@@ -71,6 +71,8 @@ import { TownRoughness } from "./terrain";
 import { townCoverOf } from "./previewTowns";
 import type { TownId } from "./mixedTown";
 import { TilesComing } from "./towns/coming";
+import type { Laying } from "./towns/laying";
+import type { GeneratedId } from "./towns/townId";
 import { TownWindow } from "./towns/window";
 import { isGenerated } from "./towns/townId";
 import { wholeTown } from "./towns/whole";
@@ -300,6 +302,8 @@ export function createSim(
   let heavyTiles: boolean[] = [];
   /** Which of its tiles the storm needs (Spec 24); null in a hand-made town. */
   let coming: TilesComing | null = null;
+  /** Another thread that lays out tiles, and for which town. */
+  let laying: (Laying & { readonly town: GeneratedId }) | null = null;
   const wholeNow = () => (withBuildings && !config.houses && !config.world && isGenerated(town) ? wholeTown(town) : null);
   /** How far each engine has read the log of what changed in town (Spec 08 v1.25). */
   let heavyRead = 0;
@@ -981,7 +985,11 @@ export function createSim(
     if (coming && (damageStep || changedSettings)) {
       const had = world.tiles.length;
       tilesNow(pre.tornado, changedSettings);
-      if (world.tiles.length === had && !coming.prepare(pre.tornado)) roughWindow?.prepare(pre.tornado);
+      for (let t = laying?.take(); t; t = laying?.take()) {
+        wholeNow()!.give(t.key, t.tile);
+        roughWindow?.give(t.key, t.sums);
+      }
+      if (world.tiles.length === had && !coming.prepare(pre.tornado, laying?.ask)) roughWindow?.prepare(pre.tornado, laying?.ask);
     }
     // Ground damage tracks (Spec 19), at fixed sim times.
     if (stepCount % trackEvery === 0) track.update(trackEvery * dt, pre.tornado, pre.terrain, debris.pieces, stepCount * dt);
@@ -1206,6 +1214,11 @@ export function createSim(
     // A generated town: what the storm reaches from where it starts (Spec 24).
     const whole = wholeNow();
     coming = whole && new TilesComing(whole, world, config.keepTiles);
+    if (laying && laying.town !== whole?.id) {
+      laying.dispose();
+      laying = null;
+    }
+    if (whole && !laying && config.laying) laying = { ...config.laying(whole.id), town: whole.id };
     if (coming && config.tilesFirst) coming.beforehand(config.tilesFirst, curr.tornado);
     tilesNow(curr.tornado, true);
     taps.reset?.();
@@ -1302,6 +1315,7 @@ export function createSim(
     },
     dispose() {
       heavy?.dispose();
+      laying?.dispose();
       heavy = null;
       detail?.dispose();
       detail = null;

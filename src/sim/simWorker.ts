@@ -15,6 +15,7 @@ import { hostServices } from "./simServices";
 import type { RecorderOptions } from "./stormRecord";
 import { initRapier } from "./structureWorld";
 import type { TownId } from "./mixedTown";
+import { threadLaying } from "./towns/laying";
 import type { TornadoParams } from "./types";
 
 export interface SimWorkerInit {
@@ -45,7 +46,7 @@ self.onmessage = async (e: MessageEvent<ToHost | SimWorkerInit>) => {
     await initRapier();
     const { run } = m;
     const sim = createSim(
-      { town: run?.town ?? APP_TOWN, heavy: (seed, _buildings, dt, town) => createWorkerHeavy(seed, dt, undefined, town), ...(run ? { track: "straight", start: run.start } : { track: "storm" }), stormWinds: true, multiVortex: true, lofting: true },
+      { town: run?.town ?? APP_TOWN, heavy: (seed, _buildings, dt, town) => createWorkerHeavy(seed, dt, undefined, town), laying: (town) => threadLaying(town), ...(run ? { track: "straight", start: run.start } : { track: "storm" }), stormWinds: true, multiVortex: true, lofting: true },
       run?.seed,
       run?.params ?? {},
     );

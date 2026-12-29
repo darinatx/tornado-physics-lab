@@ -124,6 +124,8 @@ export interface SimConfig {
   town?: import("./mixedTown").TownId;
   /** A generated town's tiles (i, j) that join at the start, in this order (tests; Spec 24, TOWN-22). */
   tilesFirst?: readonly (readonly [number, number])[];
+  /** A thread that lays out a generated town's tiles ahead of the storm (the app's; default: this one does). It changes no result. */
+  laying?: (town: import("./towns/townId").GeneratedId) => import("./towns/laying").Laying;
   /** Tests (TOWN-29): what the storm leaves behind of a generated town keeps all its parts at hand ("parts"), or nothing is left behind at all ("all"). */
   keepTiles?: "parts" | "all";
   /** Tests (TOWN-28): a generated town's debris map stays where it is. */

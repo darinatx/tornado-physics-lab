@@ -111,6 +111,12 @@ export class WholeTown implements RoadMap {
 
   /** What stands in tile (i, j). The last ones asked for are kept. */
   tile(i: number, j: number): TownTile {
+    // (Nearly always the one asked for last: whoever asks for the ground under something asks again beside it.)
+    if (this.latest?.i === i && this.latest.j === j) return this.latest;
+    return (this.latest = this.find(i, j));
+  }
+  private latest: TownTile | null = null;
+  private find(i: number, j: number): TownTile {
     const key = this.key(i, j);
     const had = this.laid.get(key);
     if (had) {
@@ -131,9 +137,14 @@ export class WholeTown implements RoadMap {
       cars: t.cars.map(move),
       net: t.net,
     };
+    this.give(key, tile);
+    return tile;
+  }
+
+  /** Keep a tile that was laid out here or by another thread. */
+  give(key: number, tile: TownTile): void {
     this.laid.set(key, tile);
     if (this.laid.size > TOWN_TILES.keep) this.laid.delete(this.laid.keys().next().value!);
-    return tile;
   }
 
   /** The stream a home is made from. */

@@ -17,7 +17,7 @@ import { isUntouched } from "./home";
 import type { WholeTown } from "./whole";
 
 /** What a tile as laid out adds to the nodes from (i, j) on, counted from the world's origin in cells. */
-interface TileSums {
+export interface TileSums {
   i: number;
   j: number;
   nx: number;
@@ -61,6 +61,35 @@ interface Pane {
 
 const holds = (w: TileBox, b: TileBox): boolean => b.i0 >= w.i0 && b.j0 >= w.j0 && b.i1 <= w.i1 && b.j1 <= w.j1;
 
+/** What tile (i, j) adds to the roughness as laid out. */
+export function sumsOfTile(town: WholeTown, i: number, j: number): TileSums {
+  const x0 = town.x0 + i * TILE;
+  const z0 = town.z0 + j * TILE;
+  const at = { i: Math.floor(x0 / cell), j: Math.floor(z0 / cell) };
+  const nx = Math.ceil((x0 + TILE) / cell) - at.i + 1;
+  const nz = Math.ceil((z0 + TILE) / cell) - at.j + 1;
+  const field = () => new Float64Array(nx * nz);
+  const s: TileSums = { ...at, nx, nz, foot: field(), front: field(), hFoot: field(), rubble: field(), share: new Float32Array(nx * nz), ln: FARMLAND };
+  const t = town.tile(i, j);
+  const all = { foot: 0, front: 0, hFoot: 0 };
+  const add = (o: Obstacle) => {
+    const q = Math.round(o.x / cell) - at.i + (Math.round(o.z / cell) - at.j) * nx;
+    s.foot[q]! += o.footprint;
+    s.front[q]! += o.frontal;
+    s.hFoot[q]! += o.height * o.footprint;
+    all.foot += o.footprint;
+    all.front += o.frontal;
+    all.hFoot += o.height * o.footprint;
+  };
+  for (const h of t.homes) add(obstacleOf(h));
+  for (const w of t.trees) add(treeObstacle(w));
+  // (Its roads are kept in the plan's coordinates.)
+  const own = { x0: x0 + town.dx, z0: z0 + town.dz, x1: x0 + town.dx + TILE, z1: z0 + town.dz + TILE };
+  s.share = roadShare(t.net, { cell, originX: at.i * cell + town.dx, originZ: at.j * cell + town.dz, nx, nz }, TOWN_TILES.shareStep, own);
+  if (all.foot > 0) s.ln = Math.max(FARMLAND, Math.log(macdonaldZ0(all.foot / TILE ** 2, all.front / TILE ** 2, all.hFoot / all.foot)));
+  return s;
+}
+
 export class TownWindow {
   private now!: Pane;
   /** The next one, made a part at a time before it is needed. */
@@ -87,39 +116,19 @@ export class TownWindow {
 
   /** What tile (i, j) adds as laid out; null past the plan's edge. */
   private sumsOf(i: number, j: number): TileSums | null {
-    const { town } = this;
-    const k = town.key(i, j);
+    const k = this.town.key(i, j);
     if (k < 0) return null;
     const had = this.sums.get(k);
     if (had) return had;
-    const x0 = town.x0 + i * TILE;
-    const z0 = town.z0 + j * TILE;
-    const at = { i: Math.floor(x0 / cell), j: Math.floor(z0 / cell) };
-    const nx = Math.ceil((x0 + TILE) / cell) - at.i + 1;
-    const nz = Math.ceil((z0 + TILE) / cell) - at.j + 1;
-    const field = () => new Float64Array(nx * nz);
-    const s: TileSums = { ...at, nx, nz, foot: field(), front: field(), hFoot: field(), rubble: field(), share: new Float32Array(nx * nz), ln: FARMLAND };
-    const t = town.tile(i, j);
-    const all = { foot: 0, front: 0, hFoot: 0 };
-    const add = (o: Obstacle) => {
-      const q = Math.round(o.x / cell) - at.i + (Math.round(o.z / cell) - at.j) * nx;
-      s.foot[q]! += o.footprint;
-      s.front[q]! += o.frontal;
-      s.hFoot[q]! += o.height * o.footprint;
-      all.foot += o.footprint;
-      all.front += o.frontal;
-      all.hFoot += o.height * o.footprint;
-    };
-    for (const h of t.homes) add(obstacleOf(h));
-    for (const w of t.trees) add(treeObstacle(w));
-    // (Its roads are kept in the plan's coordinates.)
-    const own = { x0: x0 + town.dx, z0: z0 + town.dz, x1: x0 + town.dx + TILE, z1: z0 + town.dz + TILE };
-    s.share = roadShare(t.net, { cell, originX: at.i * cell + town.dx, originZ: at.j * cell + town.dz, nx, nz }, TOWN_TILES.shareStep, own);
-    if (all.foot > 0) s.ln = Math.max(FARMLAND, Math.log(macdonaldZ0(all.foot / TILE ** 2, all.front / TILE ** 2, all.hFoot / all.foot)));
+    const s = sumsOfTile(this.town, i, j);
     this.sums.set(k, s);
     return s;
   }
 
+  /** Another thread worked it out. */
+  give(k: number, s: TileSums): void {
+    if (!this.sums.has(k)) this.sums.set(k, s);
+  }
   /** The tiles within `more` m of what the storm can damage, as a rectangle. */
   private boxOf(s: TornadoState, more: number): TileBox {
     const { town } = this;
@@ -153,14 +162,15 @@ export class TownWindow {
     this.next = null;
   }
 
-  /** Work out one more tile that the next window will hold, if there is one to do. */
-  prepare(s: TornadoState): boolean {
+  /** Work out one more tile that the next window will hold, if there is one to do (or have `ask` do it). */
+  prepare(s: TornadoState, ask?: (key: number) => void): boolean {
     const b = this.boxOf(s, this.fetch + TOWN_TILES.spare + TOWN_TILES.prepare);
     for (let j = b.j0; j <= b.j1; j++)
       for (let i = b.i0; i <= b.i1; i++) {
         const k = this.town.key(i, j);
         if (k < 0 || this.sums.has(k)) continue;
-        this.sumsOf(i, j);
+        if (ask) ask(k);
+        else this.sumsOf(i, j);
         return true;
       }
     return false;

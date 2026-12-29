@@ -11,8 +11,11 @@ import { windAt } from "../../src/core/wind/windField";
 import { createSim } from "../../src/sim/loop";
 import { initRapier } from "../../src/sim/structureWorld";
 import { reachOf } from "../../src/sim/towns/coming";
-import { wholeTown } from "../../src/sim/towns/whole";
-import { TownWindow } from "../../src/sim/towns/window";
+import type { Laying } from "../../src/sim/towns/laying";
+import type { GeneratedId } from "../../src/sim/towns/townId";
+import { WholeTown, wholeTown } from "../../src/sim/towns/whole";
+import { sumsOfTile, TownWindow } from "../../src/sim/towns/window";
+import type { SimConfig } from "../../src/sim/types";
 import type { World } from "../../src/sim/world";
 import { firstDifference, storm } from "../harness/town-storm";
 import type { Run } from "../harness/town-storm";
@@ -74,10 +77,29 @@ describe("a map that moves", () => {
     expect(worst).toBeLessThan(0.01);
   });
 
-  test("TOWN-28: a run is the same, to the last bit, whichever parts of the next window were made ahead of time", () => {
-    // (The second run finds most tiles laid out already.)
-    const auto = () => storm({}, undefined, 12, { terrain: "auto", translationSpeed: 30 });
-    const [a, b] = [auto(), auto()];
+  test("TOWN-22, TOWN-28: a run is the same, to the last bit, whoever laid out the tiles and the next window's parts, and whenever they were ready", () => {
+    const auto = (config: Partial<SimConfig> = {}) => storm(config, undefined, 12, { terrain: "auto", translationSpeed: 30 });
+    /** Another thread that answers after a while, now sooner, now later. */
+    let given = 0;
+    const laying = (id: GeneratedId): Laying => {
+      const town = new WholeTown(id);
+      const asked: { key: number; wait: number }[] = [];
+      return {
+        ask: (key) => void (asked.length < 4 && !asked.some((o) => o.key === key) && asked.push({ key, wait: (key * 7) % 23 })),
+        take() {
+          if (!asked.length || asked[0]!.wait-- > 0) return undefined;
+          const { key } = asked.shift()!;
+          const [i, j] = [key % town.n, Math.floor(key / town.n)];
+          given++;
+          return structuredClone({ key, tile: town.tile(i, j), sums: sumsOfTile(town, i, j) });
+        },
+        dispose() {},
+      };
+    };
+    const a = auto({ laying });
+    expect(given).toBeGreaterThan(5);
+    // (This run finds most tiles laid out already.)
+    const b = auto();
     expect((a.sim.snapshot.terrain as RoughnessField).version).toBeGreaterThan(2);
     expect(firstDifference(a.print, b.print)).toBe("");
   });

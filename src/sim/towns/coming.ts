@@ -112,8 +112,9 @@ export class TilesComing {
     for (const h of t.homes.slice(homes.length, homes.length + most)) homes.push(new TownHome(h, this.town.plan.number).ready());
   }
 
-  /** Lay out a tile the storm will soon reach, or make some of its homes; false if there is none to do. (Whether it is done early changes nothing.) */
-  prepare(s: TornadoState): boolean {
+  /** Lay out a tile the storm will soon reach (or have `ask` do it), or make some of its homes; false if there is none to do. (Whether it is done
+   *  early changes nothing.) */
+  prepare(s: TornadoState, ask?: (key: number) => void): boolean {
     let best = -1;
     let least = Infinity;
     for (const k of this.reached(s, TOWN_TILES.ahead + TOWN_TILES.prepare)) {
@@ -126,6 +127,10 @@ export class TilesComing {
     }
     if (best < 0) return false;
     const laid = this.town.has(best);
+    if (!laid && ask) {
+      ask(best);
+      return false;
+    }
     const t = this.town.tile(best % this.town.n, Math.floor(best / this.town.n));
     let homes = this.ready.get(best);
     if (!homes) this.ready.set(best, (homes = []));
