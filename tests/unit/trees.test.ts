@@ -1239,6 +1239,38 @@ describe("Spec 15 v1.2 — tree debris", () => {
     heavy.dispose();
   });
 
+  test("TREE-07, TREE-08: a young tree's top is a body too, however light: dragged flat along the ground at a bare slab, its stem never lies in it", () => {
+    // (One tree in 500 has a top this light. As a light piece, 3.4 m of one's stem slid through a slab; Spec 15 v1.26.)
+    const t = { ...oak(0, 0), dbh: 0.12, height: 5.5, crownWidth: 3 };
+    const stand = new TreeStand([t]);
+    Object.assign(stand.states[0]!, { mode: "snapped", dod: 4, fallDir: 0, failTime: 0, snapZ: 2.2, crownLeft: 1 - TREES.branchLoss });
+    const house = exactHouse();
+    house.sweep.failed = rec("sweep");
+    const heavy = new HeavyDebris([house], () => [house], DT);
+    const field = new DebrisField(1);
+    field.heavy = heavy;
+    shedTreeDebris(field, stand, { index: 0, event: "snapped", time: 0, wx: 60, wz: 0 }, () => [house]);
+    const p = field.pieces.find((q) => q.kind === "treeTop")!;
+    expect(p.def.mass).toBeLessThan(HEAVY.minKg);
+    expect(p.rigid).toBe(true);
+    heavy.dispose();
+    // Its stem along the slab's side, its foot past the slab's end: only the stem meets it.
+    const h = new HeavyDebris([house], () => [house], DT);
+    const q = { ...p, pos: { x: house.width / 2 + 1, y: 0.6, z: -house.depth / 2 - 4 }, q: [0, 1, 0, 0] as Q4, vel: { x: 0, y: 0, z: 9 }, angVel: { x: 0, y: 0, z: 0 } } as Piece;
+    h.take(q, { id: -1 }, 0);
+    const mon = new PassThroughMonitor([house]);
+    let time = 0;
+    let past = false;
+    for (let k = 0; k < Math.round(4 / DT); k++) {
+      h.step(air(67, 270), "open", (time += DT));
+      mon.observe(time, probes(q).map((pos, j) => ({ key: `t${j}`, source: "debris", label: "Tree top", pos })));
+      past ||= probes(q).some((o) => Math.abs(o.x) < house.width / 2 && Math.abs(o.z) < house.depth / 2);
+    }
+    expect(past).toBe(true);
+    expect(mon.violations).toEqual([]);
+    h.dispose();
+  });
+
   test("TREE-07: a top snapped in its crown is one hull with its stem's and crown's mass and center of mass, and is thrown downwind", () => {
     const t = oak(0, 0);
     const stand = new TreeStand([t]);

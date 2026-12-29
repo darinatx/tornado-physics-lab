@@ -260,7 +260,8 @@ describe("Spec 23 — lines along any street", () => {
       const pull = first ? [ax, az] : n ? [bx - ax, bz - az] : [-ax, -az];
       expect(Math.sign((p.stay.x - p.x) * pull[0]! + (p.stay.z - p.z) * pull[1]!)).toBe(p.stay.brace ? 1 : -1);
     }
-    expect(bent).toBeGreaterThan(200);
+    // (Side streets have poles only in the older half: TOWN-49.)
+    expect(bent).toBeGreaterThan(100);
     // (A street on one side and a drive on the other leave some without.)
     expect(held.reduce((a, v) => a + v, 0) / held.length).toBeGreaterThan(0.7);
   });
@@ -270,13 +271,13 @@ describe("Spec 24 — a storm over generated streets", () => {
   beforeAll(() => initRapier());
 
   /** Where along the edge between two tiles most poles stand within `r` m, away from their corners: a place given beforehand may have hardly any. */
-  const poled = (x: number, r: number): number => {
+  const poled = (x: number, r: number, side: 1 | -1): number => {
     const poles = agesTown(1).poles!;
-    const at = Array.from({ length: 9 }, (_, k) => TILE * (0.3 + 0.05 * k));
+    const at = Array.from({ length: 9 }, (_, k) => side * TILE * (0.3 + 0.05 * k));
     const count = (z: number) => poles.filter((o) => Math.hypot(o.x - x, o.z - z) <= r).length;
     return at.reduce((a, b) => (count(b) > count(a) ? b : a));
   };
-  /** The newer half of the four square miles by age, cut to `r` m round a point where two tiles meet. */
+  /** The four square miles by age, cut to `r` m round a point where two tiles meet. */
   const part = (x: number, z: number, r: number) => {
     const near = <T extends { x: number; z: number }>(l: readonly T[]) => l.filter((o) => Math.hypot(o.x - x, o.z - z) <= r);
     const all = <T extends { id: number; x: number; z: number }>(l: readonly T[]) => near(l).map((o, id) => ({ ...o, id }));
@@ -287,10 +288,9 @@ describe("Spec 24 — a storm over generated streets", () => {
     return worldOf({ ...t, hood: neighborhoodOf(buildings), trees: all(t.trees!), poles: all(t.poles!), vehicles: all(t.vehicles!.filter((v) => v.house === undefined || home.has(v.house))) });
   };
 
-  // The edge between two tiles of the 1970s to 90s, and between two since 2000.
-  test.each([["1970s to 90s", -TILE], ["since 2000", TILE]])("TOWN-02, SIM-18: over two tiles side by side (%s) homes, trees, poles and cars all take part, nothing goes through and nothing impossible happens", (_name, x) => {
-    const R = 120;
-    const z = poled(x, R);
+  // The edge between two tiles from before 1950, of the 1970s to 90s, and since 2000. (The last two have no poles along their side streets: TOWN-49.)
+  test.each([["before 1950", -TILE, -1, 80], ["1970s to 90s", -TILE, 1, 120], ["since 2000", TILE, 1, 120]] as const)("TOWN-02, SIM-18: over two tiles side by side (%s) homes, trees, poles and cars all take part, nothing goes through and nothing impossible happens", (_name, x, side, R) => {
+    const z = poled(x, R, side);
     const alarm = new SanityMonitor(() => sim);
     const sim = createSim({ world: () => part(x, z, R), cover: agesCover(1), heavy: alarm.heavy, start: { x: x - R - 60, z }, stormWinds: true, lofting: true }, 1, { vPeak: 62, rMax: 90, translationSpeed: 18, heading: 0, tUp: 0, tMature: 300 });
     const w = sim.world;
@@ -313,7 +313,8 @@ describe("Spec 24 — a storm over generated streets", () => {
     expect(Object.fromEntries(Object.entries(mon.summary(3).pieces).filter(([k]) => !k.endsWith("below ground")))).toEqual({});
     expect(w.buildings.filter((b) => b.dod >= 6).length).toBeGreaterThan(8);
     expect(w.trees!.states.filter((s) => s.dod > 0).length).toBeGreaterThan(20);
-    expect(w.poles!.states.filter((s) => s.dod >= 4).length).toBeGreaterThan(2);
+    if (side < 0) expect(w.poles!.states.filter((s) => s.dod >= 4).length).toBeGreaterThan(2);
+    else expect(w.poles!.states).toEqual([]);
     expect(w.vehicles!.states.filter((s) => s.time !== Infinity).length).toBeGreaterThan(5);
   }, 60_000);
 });

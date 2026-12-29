@@ -1461,9 +1461,10 @@ export class DebrisField {
     p.pos.y = floorUnder(p, targets) + Math.max(up, 0) + supportHeight(p);
   }
 
-  /** A heavy piece: a rigid body in the heavy-debris world, when there is one (Spec 04 v2.0). */
+  /** A heavy piece: a rigid body in the heavy-debris world, when there is one (Spec 04 v2.0). A tree or its top is one at any weight: it is metres long,
+   *  and a light piece meets a slab only where its middle is, which for a tree is its foot (Spec 15 v1.26). */
   private isHeavy(p: Piece): boolean {
-    return !!this.heavy && p.represents === 1 && p.def.mass >= HEAVY.minKg;
+    return !!this.heavy && p.represents === 1 && (p.def.mass >= HEAVY.minKg || !!p.tree);
   }
 
   /**

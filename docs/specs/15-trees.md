@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.25) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.26) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -487,7 +487,7 @@ In `src/config/trees.ts`, each with unit and source.
     hinged tree whose fall reaches no house or slab ends where the analytic topple puts it, so
     simulating it buys nothing; ~2,500 uprooted trees in the EF4 town pass would otherwise
     triple the heavy world's bodies. Snapped tops are always bodies (thrown: a big crown's drag
-    at failure is twice the top's weight).
+    at failure is twice the top's weight), at any weight (v1.26).
 14. **The crown as three orthogonal plates** of its ForestGALES drag area (v1.2): a porous crown
     drags about the same whichever way it faces; a solid box face would give it 5× too much.
 
@@ -635,6 +635,9 @@ In `src/config/trees.ts`, each with unit and source.
 
 ## Changelog
 
+- v1.26 (2026-12-29, Phase 16 slice C): a snapped top is a body however light it is (decision 13 said so; the code left those under 40 kg to the light model). A light piece
+  meets a slab only where its middle is, for a tree its foot, so a 23 kg top's stem slid through a swept slab for 0.9 s (TREE-08; found by the storm over generated streets). One
+  tree in 500 has such a top, in the hand-made towns and the generated ones alike. **Cost:** at that share, under one body more in an EF4 pass over the mixed town. Approved.
 - v1.25 (2026-12-28, Phase 16 slice A): street trees along any road. No tree of the two towns moves. Approved.
 - v1.24 (2026-12-27, BL-126): a snapped top that got no body is drawn down to the ground (TREE-23). The table of its fall ended at 90°, so it stayed level in the
   air at the height of the break and was placed again at every draw. Rare: in an EF4 pass over the town all 356 tops are heavy enough for a body, so it takes a
