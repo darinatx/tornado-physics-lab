@@ -255,7 +255,12 @@ function lotsOf(homes: Home[], placed: Places<Home>, curbs: CurbIndex, ground?: 
       while (lot.x1 > w + 0.5 && !clear(w + (lot.x1 - w) * k, 0)) lot.x1 -= 0.5;
       while (lot.x0 < -w - 0.5 && !clear(-w + (lot.x0 + w) * k, 0)) lot.x0 += 0.5;
     }
-    for (const [u, v] of [[0, 1], [1, 1]] as const) while (lot.z1 > d + 1 && !clear(u ? lot.x1 : lot.x0, lot.z1 * v)) lot.z1 -= 1;
+    // (Its front corners to the side, its rear ones forward.)
+    while (lot.x1 > w + 0.5 && !clear(lot.x1, -d)) lot.x1 -= 0.5;
+    while (lot.x0 < -w - 0.5 && !clear(lot.x0, -d)) lot.x0 += 0.5;
+    for (const u of ["x0", "x1"] as const) while (lot.z1 > d + 1 && !clear(lot[u], lot.z1)) lot.z1 -= 1;
+    while (lot.x1 > w + 0.5 && !clear(lot.x1, lot.z1)) lot.x1 -= 0.5;
+    while (lot.x0 < -w - 0.5 && !clear(lot.x0, lot.z1)) lot.x0 += 0.5;
     h.spec = { ...b, lot };
   }
 }

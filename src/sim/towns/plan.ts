@@ -450,6 +450,8 @@ class MainRoads {
     // (Round a corner of the grid: on it before and after.)
     const all = on.map((o, k) => o || ([1, 2, 3, 4].some((e) => on[k - e]) && [1, 2, 3, 4].some((e) => on[k + e])));
     const had = [new Uint8Array(this.W * this.W), new Uint8Array(this.W * this.W)];
+    /** Which edge each stretch lies along; none right at a corner. */
+    const edge: ([number, number] | null)[] = all.map(() => null);
     all.forEach((o, k) => {
       if (!o) return;
       const q = pathAt(h.path, Math.min(k * 25, L));
@@ -457,10 +459,24 @@ class MainRoads {
       const [i, j] = v ? [Math.round((q.x - x0) / TILE), Math.floor((q.z - z0) / TILE)] : [Math.floor((q.x - x0) / TILE), Math.round((q.z - z0) / TILE)];
       if (i < 0 || j < 0 || i >= this.W || j >= this.W) return;
       if (++had[v]![j * this.W + i]! >= 28) this.along[v]![j * this.W + i] = no;
+      edge[k] = [v, j * this.W + i];
       const [a, b] = [Math.round((q.x - x0) / TILE), Math.round((q.z - z0) / TILE)];
-      if (a >= 0 && b >= 0 && a < this.W && b < this.W && Math.hypot(q.x - x0 - a * TILE, q.z - z0 - b * TILE) < 40) this.corner[b * this.W + a] = no;
+      if (a >= 0 && b >= 0 && a < this.W && b < this.W && Math.hypot(q.x - x0 - a * TILE, q.z - z0 - b * TILE) < 40) {
+        this.corner[b * this.W + a] = no;
+        edge[k] = null;
+      }
     });
-    return (s) => all[Math.round(s / 25)] ?? false;
+    // At a corner the edge nearer along it counts.
+    const nearest = edge.map((e, k) => {
+      for (let d = 0; !e && d < 6; d++) e = edge[k - d] ?? edge[k + d] ?? null;
+      return e;
+    });
+    // (Along an edge for only part of its length it isn't that edge's road: it has its own land there, as off the grid.)
+    return (s) => {
+      const k = Math.round(s / 25);
+      const e = nearest[k];
+      return (all[k] ?? false) && (!e || this.along[e[0]]![e[1]] === no);
+    };
   }
 
   /** A highway that ends at a freeway has its exit there, before any main road is laid. */

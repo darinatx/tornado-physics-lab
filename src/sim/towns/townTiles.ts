@@ -41,7 +41,7 @@ export function townTiles(p: TownPlan): TilePlan {
     ground: {
       gap: (x, z) => {
         const k = cellAt(x, z);
-        return p.use[k] === USE.homes ? L.gap[p.age[k]!]! : p.use[k] === USE.roomy ? L.gapRoomy : null;
+        return p.use[k] === USE.homes ? L.gap[p.age[k]!]! : p.use[k] === USE.roomy ? (c < 300 ? L.gapRoomySmall : L.gapRoomy) : null;
       },
       clear: (x, z) => access.cleared.at(x, z),
     },

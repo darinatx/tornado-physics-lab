@@ -2,20 +2,19 @@
 import { describe, expect, test } from "vitest";
 import { ROADS } from "../../src/config/roads";
 import { STREETS } from "../../src/config/terrain";
-import { TILE, TOWN_LOTS } from "../../src/config/towns";
+import { TILE } from "../../src/config/towns";
 import type { Age } from "../../src/config/towns";
-import { VEHICLES } from "../../src/config/vehicles";
-import { nearestOnPath, pathAt, pathEnd, pathStart, throughPoints, turnOf } from "../../src/core/terrain/paths";
-import { DRIVE, onRoadDrive, roadDistance, roadSurface, roadWithin } from "../../src/core/terrain/roads";
+import { nearestOnPath, pathAt, throughPoints } from "../../src/core/terrain/paths";
+import { DRIVE, roadDistance, roadSurface } from "../../src/core/terrain/roads";
 import { createHouse } from "../../src/core/damage/building";
 import { townDoorX } from "../../src/core/damage/layout";
 import { garageDoorWidth } from "../../src/sim/streets";
 import { agesPlan } from "../../src/sim/towns/ages";
-import { parted, Places, slab } from "../../src/sim/towns/homes";
-import type { Slab } from "../../src/sim/towns/homes";
-import { other, outOf, StreetGraph } from "../../src/sim/towns/streetGraph";
+import { Places } from "../../src/sim/towns/homes";
+import { outOf, StreetGraph } from "../../src/sim/towns/streetGraph";
 import { homeRng, layTile, openingsOf, tileStreets, wallDistance } from "../../src/sim/towns/tile";
 import type { Tile, TilePlan } from "../../src/sim/towns/tile";
+import { clashes, faultsOf } from "../harness/towns";
 
 const AGE_NAMES = ["before 1950", "1950s and 60s", "1970s to 90s", "since 2000"];
 /** The four tiles of each age in a town of the preview. */
@@ -29,34 +28,6 @@ const tile = (n: number, i: number, j: number): Tile => {
 };
 const TOWNS = [1, 2, 3, 4, 5];
 const MANY = Array.from({ length: 20 }, (_, k) => k + 1);
-
-/** What is wrong with a tile's streets, in words: nothing, if all is well. */
-function faultsOf(g: StreetGraph, onRoad: (x: number, z: number) => boolean): string[] {
-  const out: string[] = [];
-  const at = (p: { x: number; z: number }) => `(${p.x.toFixed(0)}, ${p.z.toFixed(0)})`;
-  for (const n of g.nodes) {
-    if (n.road !== onRoad(n.x, n.z)) out.push(`main road ${at(n)}`);
-    if (n.edges.length === 1 && !n.circle && !n.road) out.push(`stops short ${at(n)}`);
-    if (n.circle && n.edges[0]!.len < 60) out.push(`short dead end ${at(n)}`);
-    if (n.circle) for (const o of g.nodes) if (o !== n && o.circle && Math.hypot(o.x - n.x, o.z - n.z) < 45) out.push(`circles together ${at(n)}`);
-    const ways = n.edges.map((e) => pathStart(outOf(e, n)).h);
-    ways.forEach((a, i) => ways.slice(0, i).forEach((b) => Math.abs(turnOf(a - b)) < 0.9 && out.push(`sharp corner ${at(n)}`)));
-    for (const e of g.edges) if (e.a !== n && e.b !== n && nearestOnPath(e.path, n.x, n.z).d < 28) out.push(`a street just past another's end ${at(n)}`);
-  }
-  for (const e of g.edges) {
-    for (const [n, p] of [[e.a, pathStart(e.path)], [e.b, pathEnd(e.path)]] as const) if (Math.hypot(n.x - p.x, n.z - p.z) > 0.61) out.push(`gap ${at(p)}`);
-    for (let k = 1; k < e.path.length; k++) {
-      const [p, q] = [pathEnd([e.path[k - 1]!]), pathStart([e.path[k]!])];
-      if (Math.hypot(p.x - q.x, p.z - q.z) > 0.01 || Math.abs(turnOf(p.h - q.h)) > 0.02) out.push(`kink ${at(q)}`);
-    }
-    for (const p of e.path) if (Math.abs(p.k) > 1 / 12 && p.l > 0.5) out.push(`tight bend ${at(p)}`);
-  }
-  // From any street to a main road.
-  const seen = new Set(g.nodes.filter((n) => n.road));
-  for (const n of seen) for (const e of n.edges) seen.add(other(e, n));
-  for (const n of g.nodes) if (!seen.has(n)) out.push(`island ${at(n)}`);
-  return out;
-}
 
 describe("Spec 24 — the streets of a tile", () => {
   test("TOWN-04, TOWN-38: a loose end, a kink, an island, two circles together put there on purpose are all found", () => {
@@ -144,62 +115,23 @@ describe("Spec 24 — the streets of a tile", () => {
 
 describe("Spec 24 — homes along a tile's streets", () => {
   const all = <T>(f: (t: Tile, name: string) => T): T[] => TOWNS.flatMap((n) => Array.from({ length: 16 }, (_, k) => f(tile(n, k % 4, k >> 2), `town ${n}, tile ${k % 4}, ${k >> 2}`)));
-  const walls = (b: Tile["homes"][number]["spec"]): Slab => slab(b, -b.width / 2, b.width / 2, -b.depth / 2, b.depth / 2);
-  /** Each home's drive, and its walk (as far out as it runs, from the drive's middle to the door's far side). */
-  const strips = (t: Tile): [Slab, Slab][] =>
-    t.homes.map((h, k) => {
-      const [length, half, off, walk] = [4, 5, 6, 7].map((q) => t.net.drives[DRIVE * k + q]!) as [number, number, number, number];
-      const d = h.drive;
-      const box = (a: number, b: number, out: number): Slab => {
-        const v = (a + b) / 2;
-        return { x: d.x + (d.dx * out) / 2 + v * d.dz, z: d.z + (d.dz * out) / 2 - v * d.dx, c: Math.cos(h.spec.yaw), s: Math.sin(h.spec.yaw), w: Math.abs(b - a) / 2, d: out / 2 };
-      };
-      return [box(-half, half, length), box(0, off + Math.sign(off) * STREETS.walkHalf, walk || 2.4)];
-    });
+  test("TOWN-02: a home, a tree, a pole and a car moved onto something else on purpose are all found", () => {
+    const t = tile(1, 0, 0);
+    const [a, b] = [t.homes[10]!, t.homes[11]!];
+    const moved = (h: Tile["homes"][number], x: number, z: number) => ({ ...h, x: h.x + x, z: h.z + z, spec: { ...h.spec, x: h.spec.x + x, z: h.spec.z + z } });
+    const curb = t.streets[0]!.path[0]!;
+    const cars = t.cars.filter((v) => v.place !== "garage");
+    expect(() => clashes(t, "as laid")).not.toThrow();
+    expect(() => clashes({ ...t, homes: t.homes.map((h) => (h === b ? moved(b, a.x - b.x + 6, a.z - b.z) : h)) }, "")).toThrow(/home/);
+    expect(() => clashes({ ...t, trees: [{ ...t.trees[0]!, x: curb.x, z: curb.z }] }, "")).toThrow(/tree/);
+    expect(() => clashes({ ...t, trees: [{ ...t.trees[0]!, x: a.x, z: a.z }] }, "")).toThrow(/tree/);
+    expect(() => clashes({ ...t, poles: [{ ...t.poles[0]!, x: a.x, z: a.z }] }, "")).toThrow(/pole/);
+    expect(() => clashes({ ...t, cars: [{ ...cars[0]!, x: a.x, z: a.z }] }, "")).toThrow(/car 0 in a home/);
+    expect(() => clashes({ ...t, cars: [cars[0]!, { ...cars[1]!, x: cars[0]!.x + 0.5, z: cars[0]!.z }] }, "")).toThrow(/cars 0, 1/);
+  });
 
   test("TOWN-02: no home, drive, lot, tree, pole or car lies on another, or on pavement that isn't its own", () => {
-    all((t, name) => {
-      const n = t.net;
-      const near = new Places<{ x: number; z: number; i: number; walls: Slab; strips: [Slab, Slab] }>(40);
-      const strip = strips(t);
-      const items = t.homes.map((h, i) => ({ x: h.x, z: h.z, i, walls: walls(h.spec), strips: strip[i]! }));
-      for (const o of items) {
-        near.every(o.x, o.z, 60, (q) => {
-          if (!parted(o.walls, q.walls, TOWN_LOTS.apart - 0.01)) throw new Error(`${name}: homes ${q.i}, ${o.i} at (${o.x.toFixed(0)}, ${o.z.toFixed(0)})`);
-          if (o.strips.some((p) => !parted(p, q.walls, 0.5)) || q.strips.some((p) => !parted(p, o.walls, 0.5))) throw new Error(`${name}: a drive or walk and home ${q.i}, ${o.i} at (${o.x.toFixed(0)}, ${o.z.toFixed(0)})`);
-          if (o.strips.some((p) => q.strips.some((p2) => !parted(p, p2, 0.2)))) throw new Error(`${name}: drives or walks ${q.i}, ${o.i} at (${o.x.toFixed(0)}, ${o.z.toFixed(0)})`);
-          return true;
-        });
-        near.add(o);
-        const b = t.homes[o.i]!.spec;
-        const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
-        for (const [u, v] of [[-0.5, 0.5], [0.5, 0.5], [0, 0.5], [-0.5, 0], [0.5, 0], [-0.5, -0.5], [0.5, -0.5]] as const) {
-          const [x, z] = [b.x + u * b.width * c + v * b.depth * s, b.z - u * b.width * s + v * b.depth * c];
-          if (roadDistance(n, x, z) < TOWN_LOTS.sideCurb - 0.05) throw new Error(`${name}: home ${o.i} by a curb`);
-        }
-        const l = b.lot!;
-        if (l.x0 > -b.width / 2 || l.x1 < b.width / 2 || l.z1 < b.depth / 2) throw new Error(`${name}: home ${o.i} over its lot`);
-      }
-      for (const q of t.trees) if (roadWithin(n, q.x, q.z, q.dbh / 2) || !near.every(q.x, q.z, 20, (o) => wallDistance(t.homes[o.i]!.spec, q.x, q.z) > 1)) throw new Error(`${name}: tree ${q.id}`);
-      for (const q of t.poles)
-        for (const at of [q, ...(q.stay ? [q.stay] : [])]) if (roadWithin(n, at.x, at.z, 0.1) || !near.every(at.x, at.z, 20, (o) => wallDistance(t.homes[o.i]!.spec, at.x, at.z) > 0.5)) throw new Error(`${name}: pole ${q.id}`);
-      const cars = new Places<{ x: number; z: number; box: Slab; k: number }>(20);
-      t.cars.forEach((v, k) => {
-        const [c, s] = [Math.cos(v.yaw), Math.sin(v.yaw)];
-        const box: Slab = { x: v.x, z: v.z, c, s, w: VEHICLES[v.kind].length / 2, d: VEHICLES[v.kind].width / 2 };
-        cars.every(v.x, v.z, 12, (o) => {
-          if (!parted(o.box, box, 0.2)) throw new Error(`${name}: cars ${o.k}, ${k}`);
-          return true;
-        });
-        cars.add({ x: v.x, z: v.z, box, k });
-        if (v.place === "garage") return;
-        if (!near.every(v.x, v.z, 25, (o) => parted(o.walls, box, 0.4))) throw new Error(`${name}: car ${k} in a home`);
-        for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-          const [x, z] = [v.x + p * box.w * c + q * box.d * s, v.z - p * box.w * s + q * box.d * c];
-          if (roadDistance(n, x, z) > 0.01 && !(v.place === "driveway" && onRoadDrive(n, x, z, 0.35))) throw new Error(`${name}: car ${k} off the pavement`);
-        }
-      });
-    });
+    all(clashes);
   });
 
   test("TOWN-03: every home faces its street and has a garage, with a drive from the whole door to the curb", () => {

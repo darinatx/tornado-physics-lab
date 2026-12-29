@@ -61,7 +61,7 @@ export const LAND = {
 } as const;
 /** Homes a km² on land of each kind: neighborhoods by age as the tiles come out (a test holds the two together), the rest estimates (half-acre lots;
  *  courts of two- and three-story flats; flats over and behind old shops). */
-export const HOMES_PER_KM2 = { homes: [950, 890, 710, 780], roomy: 200, flats: 2200, mobile: 1000, main: 450, downtown: 800 } as const;
+export const HOMES_PER_KM2 = { homes: [950, 890, 710, 780], roomy: 300, flats: 2200, mobile: 1000, main: 450, downtown: 800 } as const;
 
 /** Highways (Spec 24, How a town is made, step 2). Lengths in m; estimates from maps of the reference cities unless said otherwise. */
 export const HIGHWAYS = {
@@ -165,6 +165,8 @@ export const TOWN_LOTS = {
   gap: [[3.6, 6], [4.6, 8], [7, 12], [7.5, 13]],
   /** The same on half-acre lots. */
   gapRoomy: [24, 44],
+  /** And where the piece of land is too small for streets farther apart: wider lots instead of deeper ones. */
+  gapRoomySmall: [44, 72],
   /** Never less than this between two homes, nor from a home's wall to a curb it doesn't face, nor to the one it faces. */
   apart: 3.5,
   sideCurb: 6,
