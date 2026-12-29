@@ -125,7 +125,8 @@ export class HeavyEngine {
 
   /** `whole`: a generated town, whose tiles join as the steps say (Spec 24); it begins empty. */
   constructor(buildings: readonly Building[], dt: number, blocks: readonly BlockBuilding[] = [], vehicles: ParkedTown | null = null, private readonly whole: WholeTown | null = null) {
-    this.blocks = blockCopies(blocks);
+    // (Its typed buildings come with their tiles, whichever have joined by now.)
+    this.blocks = whole ? [] : blockCopies(blocks);
     if (whole) {
       this.homes = new HomeGrid(whole);
       this.copies = this.homes.buildings;

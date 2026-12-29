@@ -82,10 +82,12 @@ class Draft {
     const spare = (b - a - n * STALL - (runs - 1) * isle) / 2;
     const island = (from: number, to: number) => {
       if (to - from < LOTS.leastIsland) return;
-      if (alongX) this.fill("island", from, mid - half, to, mid + half);
-      else this.fill("island", mid - half, from, mid + half, to);
+      // (By the lawn, beside the row or at its end, it reaches past the pavement: grass to grass, no curb between.)
+      const [lo, hi] = [mid - half - (faces < 0 ? LOTS.islandPast : 0), mid + half + (faces > 0 ? LOTS.islandPast : 0)];
+      if (alongX) this.fill("island", from, lo, to, hi);
+      else this.fill("island", lo, from, hi, to);
     };
-    if (ends) island(a, a + spare);
+    if (ends && spare >= LOTS.leastIsland) island(a - LOTS.islandPast, a + spare);
     let at = a + spare;
     for (let k = 0, left = n; k < runs; k++) {
       const own = Math.ceil(left / (runs - k));
@@ -97,7 +99,7 @@ class Draft {
       at += own * STALL;
       if (k < runs - 1) island(at, (at += isle));
     }
-    if (ends) island(at, b);
+    if (ends && spare >= LOTS.leastIsland) island(at, b + LOTS.islandPast);
     return n * (faces ? 1 : 2);
   }
 

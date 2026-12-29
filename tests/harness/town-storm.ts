@@ -24,6 +24,7 @@ function printOf(sim: Sim): string[] {
   const w = sim.world;
   return [
     ...w.buildings.map((b) => `home ${b.id} ${b.dod} ${b.peakMph} ${b.deficitIn} ${b.breached}`),
+    ...w.blocks.map((b) => `typed ${b.id} ${b.x} ${b.z} ${b.dod} ${b.peakMph} ${b.bayState.join("")} ${b.cellState.join("")} ${b.spireDown}`),
     ...sim.debris.pieces.map((p) => `piece ${p.def.label} ${p.pos.x} ${p.pos.y} ${p.pos.z}`),
     ...sim.debris.settled.map((p) => `settled ${p.def.label} ${p.pos.x} ${p.pos.y} ${p.pos.z}`),
     `aloft ${sim.debris.aloft.length}`,

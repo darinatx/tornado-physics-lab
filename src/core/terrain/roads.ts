@@ -321,7 +321,11 @@ export function onRoadStall(n: RoadNet, x: number, z: number): boolean {
     const [ux, uz] = [x - n.drives[q]!, z - n.drives[q + 1]!];
     const s = ux * n.drives[q + 2]! + uz * n.drives[q + 3]!;
     const v = ux * n.drives[q + 3]! - uz * n.drives[q + 2]!;
-    if (Math.abs(s - w * Math.round(s / w)) <= h || Math.abs(v - n.drives[q + 7]!) <= h) return true;
+    if (Math.abs(s - w * Math.round(s / w)) <= h || Math.abs(v - n.drives[q + 7]!) <= h) {
+      // (Half of a line at the lot's edge would lie on the grass.)
+      const on = padIn(n, c, x, z, 0);
+      return on !== null && on !== "island";
+    }
   }
   return false;
 }

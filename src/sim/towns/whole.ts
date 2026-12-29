@@ -84,7 +84,7 @@ export class WholeTown implements RoadMap {
     this.tiles = made?.tiles ?? townTiles(this.plan);
     this.top = TOWN_TYPES[type].tallest;
     this.n = this.plan.n / this.plan.q;
-    const at = openingPlace(this.plan);
+    const at = made?.at ?? openingPlace(this.plan);
     [this.dx, this.dz] = [at.x, at.z];
     [this.x0, this.z0] = [this.plan.x0 - this.dx, this.plan.z0 - this.dz];
     const { n, c, use } = this.plan;

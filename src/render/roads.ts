@@ -62,8 +62,8 @@ vec4 lotPaint(vec2 w, float p, float plain, float black, float pale, float lines
   float close = 1.0 - smoothstep(0.05, 0.6, p);
   vec3 asphalt = ${vec(LOT_COLOR)} * (0.88 + 0.24 * mix(streetNoise(w / 7.0), 0.5, plain)) * (1.0 + 0.2 * close * (streetHash(floor(w * 12.0)) - 0.5));
   vec3 concrete = ${vec(STREET_COLOR.concrete)} * (0.84 + 0.2 * mix(streetNoise(w / 2.6), 0.5, plain));
-  vec3 c = mix(asphalt, ${vec(STREET_COLOR.paint)}, lines * (0.82 + 0.18 * streetNoise(w / 1.3)));
-  return vec4(mix(c, concrete, clamp((pale + isle - green) / cover, 0.0, 1.0)), cover);
+  vec3 c = mix(asphalt, concrete, clamp((pale + isle - green) / cover, 0.0, 1.0));
+  return vec4(mix(c, ${vec(STREET_COLOR.paint)}, lines * (0.82 + 0.18 * streetNoise(w / 1.3))), cover);
 }
 vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
   drawn = 0.0;

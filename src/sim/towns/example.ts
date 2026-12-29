@@ -15,7 +15,7 @@ import type { TilePlan } from "./tile";
 /** The way the road runs (rad, from +x toward +z). */
 export const EXAMPLE_WAY = (28 * Math.PI) / 180;
 
-export function example(): { plan: TownPlan; tiles: TilePlan } {
+export function example(): { plan: TownPlan; tiles: TilePlan; at: { x: number; z: number } } {
   const own = planTown("small", 0);
   const plan: TownPlan = { ...own, use: own.use.map(() => USE.none) as TownPlan["use"], number: 0 };
   const main = plan.centers.find((c) => c.main) ?? plan.centers[0]!;
@@ -41,6 +41,7 @@ export function example(): { plan: TownPlan; tiles: TilePlan } {
   const N = plan.n / plan.q;
   return {
     plan,
+    at: mid,
     tiles: {
       number: 0,
       x0: plan.x0,

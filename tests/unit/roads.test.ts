@@ -8,10 +8,11 @@ import { alongLine, cornerOf, DRIVE, layLine, lineLength, nearestOn, PIECE, road
 import type { Curve, DriveLine, Point, RoadNet, Step, Stretch } from "../../src/core/terrain/roads";
 import { createRng } from "../../src/sim/rng";
 import { RoadLayer, roadTexels } from "../../src/render/roads";
-import { STREET_COLOR, StreetLayer } from "../../src/render/streets";
-import { TownRoads, tileRoads } from "../../src/render/townRoads";
+import { STREET_COLOR } from "../../src/render/streets";
+
 import { TILE } from "../../src/config/towns";
-import { glsl } from "../harness/glsl";
+import { roadPicture, seen } from "../harness/ground";
+import type { Foot } from "../harness/ground";
 
 const RAD = Math.PI / 180;
 const STEPS: Step[] = [{ ahead: 55 }, { turn: -50 * RAD, radius: 60 }, { ahead: 35 }, { turn: 75 * RAD, radius: 45 }, { ahead: 60 }];
@@ -278,30 +279,7 @@ describe("Spec 06 — drawing roads as lines and arcs", () => {
     const country: Stretch = { curve: { kind: "line", a: { x: 250, z: -40 }, b: { x: 250, z: TILE + 40 } }, cls: "country" };
     const corners = [-1, 1].flatMap((i) => [-1, 1].map((j) => cornerOf(road, across, STREETS.cornerRadius, { x: 500 + 12 * i, z: Z + 16 * j })!));
     const net = roadNet([road, across, country], corners, []);
-    const draw = (() => {
-      const tables = { tileTable: { w: 1, data: new Float32Array(0) }, tileRows: { w: 1, data: new Float32Array(0) } };
-      const roads = new TownRoads({ x0: 0, z0: 0, n: 1 }, (tex, x, y, w, _h, data) => {
-        const { width } = tex.image as { width: number };
-        const t = tex === roads.uniforms.tileTable.value ? tables.tileTable : tables.tileRows;
-        t.w = width;
-        if (t.data.length < 4 * (y * width + x) + data.length) t.data = Float32Array.from({ length: 4 * (y * width + x) + data.length }, (_, k) => t.data[k] ?? 0);
-        for (let k = 0; k < data.length / 4; k++) t.data.set(data.subarray(4 * k, 4 * k + 4), 4 * ((y + Math.floor(k / w)) * width + x + (k % w)));
-      });
-      roads.put(0, 0, tileRoads(net, 0, 0));
-      const shader = glsl(StreetLayer.glslHead + TownRoads.glslHead, {
-        values: { tileTable: "tileTable" as never, tileRows: "tileRows" as never, tileGrid: [0, 0, 1], streetGrid: [0, 0, 1, 1], streetSize: [1, 1, 1, 0], streetLot: 1, streetPark: [0, 0, 0, 0], streetArms: 0, streetDrives: 0, streetStalls: 0 },
-        texelFetch: (t, [x, y]) => { const { w, data } = tables[t as never as "tileRows"]; const k = 4 * (y! * w + x!); return [...data.subarray(k, k + 4)]; },
-      });
-      return (x: number, z: number, foot: Foot) => shader("tileSurface", [x, z], foot, 0) as number[];
-    })();
-    type Foot = [[number, number], [number, number]];
-    /** A pixel's two sides on the ground, `h` m below the eye and `far` m ahead of it along `way` (rad from +x), in a picture of 1080 lines. */
-    const seen = (h: number, far: number, way: number): Foot => {
-      const a = (50 * RAD) / 1080;
-      const [c, s] = [Math.cos(way), Math.sin(way)];
-      const [side, long] = [a * Math.hypot(h, far), (a * (h * h + far * far)) / h];
-      return [[-side * s, side * c], [long * c, long * s]];
-    };
+    const draw = roadPicture(net);
     /** What there really is in the pixel: how much of it is paved, and how much of that is concrete. */
     const truth = (x: number, z: number, [u, v]: Foot) => {
       let [paved, pale] = [0, 0];

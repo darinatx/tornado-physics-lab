@@ -240,6 +240,8 @@ export const LOTS = {
   /** Stalls in a row before an island, how long one is, and the shortest worth having. */
   run: 14,
   island: 1.83,
+  /** Past the pavement on the lawn's side. */
+  islandPast: 0.3,
   leastIsland: 0.6,
   /** Walk along a large store's front, and round small shops and sheds. */
   walkway: 4,
