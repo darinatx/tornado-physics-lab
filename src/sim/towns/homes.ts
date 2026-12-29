@@ -176,7 +176,7 @@ export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point
     const [w, d] = [b.width / 2, b.depth / 2];
     const [c, n] = [Math.cos(b.yaw), Math.sin(b.yaw)];
     // Its corners, front ones first, clear of every curb.
-    for (const [u, v, least] of [[-w, -d, L.frontCurb], [w, -d, L.frontCurb], [-w, d, L.sideCurb], [w, d, L.sideCurb], [-w, 0, L.sideCurb], [w, 0, L.sideCurb]] as const) {
+    for (const [u, v, least] of [[-w, -d, L.frontCurb], [w, -d, L.frontCurb], [-w, d, L.sideCurb], [0, d, L.sideCurb], [w, d, L.sideCurb], [-w, 0, L.sideCurb], [w, 0, L.sideCurb]] as const) {
       const [x, z] = [b.x + u * c + v * n, b.z - u * n + v * c];
       miss = Math.max(least - curbs.at(x, z), ground ? L.apart - ground.clear(x, z) : 0);
       if (miss > 0) return false;

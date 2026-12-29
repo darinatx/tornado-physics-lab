@@ -105,8 +105,13 @@ export const TOWN_STREETS = {
   shifted: 0.85,
   /** Streets with a row of homes on each side stand this far apart, never nearer than this, and in small neighborhoods no farther than this. */
   rows: 86,
-  rowsLeast: 64,
+  rowsLeast: 78,
+  /** Two streets need this much between their middle lines for a row of homes along each, back to back (m; measured on laid out tiles: at 66 m half of
+   *  the homes had no other behind them, from 72 on one in thirty). */
+  rowsTwo: 72,
   rowsMost: 116,
+  /** So much farther in than its lots need may the outermost of them lie, to come out at an opening (m). */
+  rowsIn: 24,
   /** From a main road's middle to the first street behind it, whose homes back onto the road: half the road's strip, a lot and half a street. */
   behindArterial: 63,
   behindCollector: 55,
@@ -120,6 +125,8 @@ export const TOWN_STREETS = {
   /** Least radius of a bend, and what a bend is given where there is room. */
   bend: 25,
   corner: 38,
+  /** Never tighter than this where a street has little room to turn (m). */
+  cornerLeast: 18,
   sweep: 160,
   /** A dead end is at least this long, no other circle within this, and its circle's middle this far from a road's strip or another's lots. */
   endLeast: 90,
@@ -128,6 +135,8 @@ export const TOWN_STREETS = {
   endsApart: 128,
   /** A corner of a loop is cut by no more than the first of these (m), or by at least the second: then a dead end leads into the land outside. */
   cornerDeep: [140, 190],
+  /** Nor wider than this where neighborhoods meet away from the main roads: their corners would leave land between them that no street reaches (m). */
+  cornerIn: 90,
   /** A street that stops in a circle before the one it would end on leaves this much for the homes of both. */
   shortBy: 86,
   endBack: 52,
@@ -136,9 +145,11 @@ export const TOWN_STREETS = {
   loops: 0.55,
   fewer: 0.85,
   /** Those of the side with one fewer begin and end this much farther in (m). */
-  fewerIn: 40,
-  /** On short land with as many on either side, the first leaves its way right across from one, and the next this far from it (m). */
-  asideBy: 52,
+  fewerIn: 12,
+  /** What it counts for a side street to leave its way right across from another, and closer to the next than homes on both sides need, against
+   *  leaning over by a lot's depth to a place of its own. */
+  crossCost: 1.2,
+  startsNear: 6,
   turnsIn: 0.6,
   /** Where streets were cut: two that leave a crossing at less than this (rad), or a crossing this near to another street, are mended by leaving one out, at most
    *  so much street (m); no bend is left tighter than this radius. */

@@ -9,7 +9,7 @@ import type { Path } from "../../core/terrain/paths";
 import type { Point } from "../../core/terrain/roads";
 import type { Draws } from "./draws";
 import { ease, fitting, frame, rowsOf, spread } from "./rows";
-import type { Frame, Land, Side } from "./rows";
+import type { Frame, Land, Row, Side } from "./rows";
 import { onto } from "./streetGraph";
 import type { Laid } from "./streetGraph";
 
@@ -50,11 +50,23 @@ interface Own extends Side {
 }
 
 const flip = (s: Side, L: number): Side => ({ ...s, doors: s.doors.map((d) => L - d).sort((a, b) => a - b) });
-const swap = (f: Frame): Frame => ({ W: f.H, H: f.W, sides: [f.sides[2], f.sides[3], f.sides[0], f.sides[1]], at: (u, v) => f.at(v, u) });
+const swap = (f: Frame): Frame => ({ ...f, W: f.H, H: f.W, sides: [f.sides[2], f.sides[3], f.sides[0], f.sides[1]], at: (u, v) => f.at(v, u) });
 const mirror = (f: Frame): Frame => ({ ...f, sides: [f.sides[1], f.sides[0], flip(f.sides[2], f.W), flip(f.sides[3], f.W)], at: (u, v) => f.at(f.W - u, v) });
 const upturn = (f: Frame): Frame => swap(mirror(swap(f)));
-/** Everything in it shifted by a smooth field that is nothing at its edges. */
-const warp = (f: Frame, du: (u: number, v: number) => number, dv: (u: number, v: number) => number): Frame => ({ ...f, at: (u, v) => f.at(u + du(u, v), v + dv(u, v)) });
+/** Everything in it shifted by a field that is nothing at its edges. `slope`: by how much of their distance that brings two streets closer at most. It
+ *  is lessened (`keep`, before anything is laid) until streets this far apart by plan still have room for homes on both sides between them. */
+const warp = (f: Frame, du: (u: number, v: number) => number, dv: (u: number, v: number) => number, slope: number): Frame => {
+  let m = 1;
+  return { ...f, at: (u, v) => f.at(u + m * du(u, v), v + m * dv(u, v)), keep: (gap) => void (m = Math.min(m, Math.max(0, (1 - T.rowsTwo / gap) / slope))) };
+};
+/** 0 along both edges of 0 to L, to where homes back onto them, then evenly up to 1 in the middle. */
+const ramp = (x: number, L: number): number => Math.max(0, (Math.min(x, L - x) - T.behindLots) / (L / 2 - T.behindLots));
+/** The least distance between two of these places. */
+const least = (l: readonly number[]): number => l.slice(1).reduce((m, v, k) => Math.min(m, Math.abs(v - l[k]!)), Infinity);
+/** How widely a street may turn round the corner between two sides: away from the main roads others' corners may meet there, and beside a street of the
+ *  neighborhood itself that street may end before it. */
+const cornerOf = (a: Own, b: Own): number => (a.road || b.road ? Infinity : a.on || b.on ? T.corner : T.cornerIn);
+const leastOf = (l: readonly Row[]): number => Math.min(least(l.map((o) => o.a)), least(l.map((o) => o.b)));
 /** 0 at both ends of 0 to L, 1 from `far` m on. */
 const inner = (x: number, L: number, far: number): number => ease((Math.min(x, L - x) - 18) / far);
 
@@ -236,7 +248,7 @@ function rungs(j: Job, pairs: readonly (readonly [Line, Line])[], gaps: Map<Line
         if (s - lo < end || hi - s < end) return false;
         const p = pathAt(a.laid.path, s);
         const q = nearestOnPath(b.laid.path, p.x, p.z);
-        if (q.d < 45 || q.d > (tight ? 200 : 150) || q.s < b.from + end - 15 || q.s > b.to - end + 15) return false;
+        if (q.d < 45 || q.d > (tight ? 200 : 150) || q.s < b.from + T.corner + 6 || q.s > b.to - T.corner - 6) return false;
         const h = Math.atan2(q.z - p.z, q.x - p.x);
         if (Math.abs(Math.sin(h - p.h)) < square || Math.abs(Math.sin(h - q.h)) < square) return false;
         const to = placeOn(b, q.s, tight ? 1 : 0);
@@ -321,6 +333,8 @@ function between(j: Job, f: Frame, side: 0 | 1 | 2 | 3, lines: readonly Line[], 
     } else enter(j, p, i, lines, beyond(own), 1.75);
   }
 }
+/** Whether a street turns a corner here: a street that met it there would leave the corner no room. */
+const bends = (path: Path, s: number): boolean => Math.abs(turnOf(pathAt(path, s + T.corner / 3).h - pathAt(path, s - T.corner / 3).h)) > 0.35;
 /** A way in that turns to meet the nearest street squarely. */
 function enter(j: Job, p: Point, i: Point, lines: readonly Line[], on: Laid | null, most = 1.3): boolean {
   let best: { l: Line; q: ReturnType<typeof nearestOnPath> } | null = null;
@@ -332,8 +346,9 @@ function enter(j: Job, p: Point, i: Point, lines: readonly Line[], on: Laid | nu
   const { l, q: near } = best;
   // Right across from a street that ends there, if one does, or else well beside it: squarely either way.
   const by = l.met.find((o) => Math.abs(o - near.s) < T.jog + 8);
-  for (const s of by === undefined ? [near.s] : [by, ...(near.s < by ? [-1, 1] : [1, -1]).map((d) => by + d * (T.jog + 9))]) {
-    if (s < l.from + 20 || s > l.to - 20 || (s !== by && l.met.some((o) => Math.abs(o - s) < T.jog + 8))) continue;
+  for (const s of by === undefined ? [near.s, ...[16, 32, 48].flatMap((d) => [near.s - d, near.s + d])] : [by, ...(near.s < by ? [-1, 1] : [1, -1]).map((d) => by + d * (T.jog + 9))]) {
+    // (A street's corner at its end needs its length.)
+    if (s < l.from + T.corner + 6 || s > l.to - T.corner - 6 || (s !== by && (bends(l.laid.path, s) || l.met.some((o) => Math.abs(o - s) < T.jog + 8)))) continue;
     const q = s === near.s ? near : pathAt(l.laid.path, s);
     const h = Math.atan2(q.z - i.z, q.x - i.x);
     const bend = Math.abs(turnOf(h - Math.atan2(i.z - p.z, i.x - p.x)));
@@ -368,11 +383,16 @@ function pairsOf(lines: readonly Line[]): [Line, Line][] {
 /** The openings on a side that streets across it can come out at without leaving land between two of them that neither reaches. */
 const s0 = (s: Own, lo: number, hi: number): readonly number[] => (s.every ? s.doors : fitting(lo, hi, s.doors));
 
-/** Streets across the land from its first side to its second. Where each ends on the second. */
-function rows(j: Job, f: Frame, how: How, pitch?: number): { lines: Line[]; b: number[] } {
+/** Where streets across the land from its first side to its second lie. */
+function rowsIn(f: Frame): Row[] {
   const [A, B, N, S] = f.sides as readonly [Own, Own, Side, Side];
   const [lo, hi] = [N.inset, f.H - S.inset];
-  const list = rowsOf(lo, hi, s0(A, lo, hi), s0(B, lo, hi), undefined, undefined, pitch);
+  return rowsOf(lo, hi, s0(A, lo, hi), s0(B, lo, hi));
+}
+/** These streets. */
+function rows(j: Job, f: Frame, how: How, list: readonly Row[] = rowsIn(f)): void {
+  const [A, B] = f.sides as readonly [Own, Own, Side, Side];
+  f.keep?.(leastOf(list));
   const [uA, uB] = [A.inset, f.W - B.inset];
   const end = (s: Own, w: 0 | 1): Ends => ({
     at: list.map((o) => (w ? [uB, o.b] : [uA, o.a])),
@@ -389,7 +409,6 @@ function rows(j: Job, f: Frame, how: How, pitch?: number): { lines: Line[]; b: n
   between(j, f, 0, lines, list.filter((o) => o.outA).map((o) => o.a));
   between(j, f, 1, lines, list.filter((o) => o.outB).map((o) => o.b));
   finish(j, f, lines, how, [[2, lines], [3, [...lines].reverse()]]);
-  return { lines, b: list.map((o) => o.b) };
 }
 function finish(j: Job, f: Frame, lines: readonly Line[], how: How, sides: readonly (readonly [0 | 1 | 2 | 3, readonly Line[]])[]): void {
   const gaps = new Map<Line, number[]>();
@@ -418,7 +437,8 @@ function corner(j: Job, f: Frame, how: How, sweep: number): void {
   const pitch = Math.max(T.rows, (T.rowsLeast * Math.max(a1 - a0, b1 - b0)) / Math.min(a1 - a0, b1 - b0));
   const list = a1 - a0 >= b1 - b0 ? rowsOf(a0, a1, byN, byA, b0, b1, pitch) : rowsOf(b0, b1, byA, byN, a0, a1, pitch).map((o) => ({ a: o.b, b: o.a, outA: o.outB, outB: o.outA }));
   const n = list.length;
-  const wide = (k: number) => Math.max(T.corner, Math.min(sweep - (n - 1 - k) * T.rows, list[k]!.a - A.inset - 38, list[k]!.b - N.inset - 38));
+  f.keep?.(leastOf(list));
+  const wide = (k: number) => Math.max(T.corner, Math.min(sweep - (n - 1 - k) * T.rows, k === n - 1 ? cornerOf(B, S) : Infinity, list[k]!.a - A.inset - 38, list[k]!.b - N.inset - 38));
   const more = { alone: how.alone, short: how.short, dead: how.dead };
   // (The one in the corner lies along both sides, and is no longer than its bend.)
   const [e, bend] = [T.rows / 2 + 2, j.r.in(T.corner, 1.6 * T.corner)];
@@ -439,6 +459,7 @@ function horseshoe(j: Job, f: Frame, how: How, sweep: number): void {
   const doors = fitting(lo, hi, N.doors);
   let at = spread(lo, hi, doors);
   for (const p of [96, 78, 110]) if (at.length % 2) at = spread(lo, hi, doors, p);
+  f.keep?.(least(at));
   // (Of an odd number the middle one comes from the innermost street's far end.)
   const mid = at.length % 2 ? at[at.length >> 1]! : null;
   if (mid !== null) at = at.filter((u) => u !== mid);
@@ -449,8 +470,8 @@ function horseshoe(j: Job, f: Frame, how: How, sweep: number): void {
   const door = (u: number): Vert | null => (doors.some((d) => Math.abs(d - u) < 0.01) ? [u, 0] : null);
   const more = { alone: how.alone, short: how.short, dead: how.dead };
   const side = (w: 0 | 1): Ends => ({ at: legs.map((l) => [l[w], N.inset]), door: legs.map((l) => door(l[w])), tip: legs.map((l) => [l[w], tipIn(N)]), most: how.most[w], to: beyond(N), ...more });
-  const wide = (k: number) => Math.max(T.corner, Math.min(sweep - k * T.rows, (legs[k]![1] - legs[k]![0]) / 2 - 14, legs[k]![2] - N.inset - 38));
-  const lines = bundle(j, f, legs.map(([a, b, v], k): Vert[] => [[a, v, wide(k)], [b, v, wide(k)]]), [side(0), side(1)]);
+  const wide = (k: number, by: Side) => Math.max(T.corner, Math.min(sweep - k * T.rows, k ? Infinity : cornerOf(by, S), (legs[k]![1] - legs[k]![0]) / 2 - 14, legs[k]![2] - N.inset - 38));
+  const lines = bundle(j, f, legs.map(([a, b, v], k): Vert[] => [[a, v, wide(k, A)], [b, v, wide(k, B)]]), [side(0), side(1)]);
   if (mid !== null) {
     const l = lines[m - 1]!;
     const out = door(mid) !== null;
@@ -468,8 +489,13 @@ function horseshoe(j: Job, f: Frame, how: How, sweep: number): void {
   finish(j, f, lines, how, [[0, lines], [1, lines], [3, lines]]);
 }
 
+/** Where the streets across the inside of a loop lie, with its own two sides. */
+function across(f: Frame): Row[] {
+  const [A, B, N, S] = f.sides as readonly [Own, Own, Own, Own];
+  return rowsOf(N.inset, f.H - S.inset, A.every ? [] : A.doors, B.every ? [] : B.doors);
+}
 /** One street round the land, its corners cut each in its own way, and streets across inside it. */
-function loop(j: Job, f: Frame, how: How): void {
+function loop(j: Job, f: Frame, how: How, list: readonly Row[] = across(f)): void {
   const { r, out } = j;
   const [A, B, N, S] = f.sides as readonly [Own, Own, Own, Own];
   const [x0, x1, z0, z1] = [A.inset, f.W - B.inset, N.inset, f.H - S.inset];
@@ -494,7 +520,14 @@ function loop(j: Job, f: Frame, how: How): void {
     if (over > 0) cut[more] = Math.max(T.corner, cut[more]! - over);
   }
   // (Between these two the land outside a corner is too deep for the homes along the street, and too shallow for a street of its own.)
-  for (const k of [0, 1, 2, 3]) if (cut[k]! > T.cornerDeep[0] && cut[k]! < T.cornerDeep[1]) cut[k] = T.cornerDeep[0];
+  for (const k of [0, 1, 2, 3]) {
+    if (cut[k]! > T.cornerDeep[0] && cut[k]! < T.cornerDeep[1]) cut[k] = T.cornerDeep[0];
+    if (cut[k]! <= T.cornerDeep[0]) cut[k] = Math.min(cut[k]!, cornerOf(k % 3 ? B : A, k < 2 ? N : S));
+  }
+  // (The two that run along the streets inside come no closer to them than half of what there is to spare; what is left the bends may have.)
+  // (With no street inside there is any amount.)
+  const spare = Math.min(small, Math.max(0, 0.5 * (leastOf(list) - T.rowsTwo)));
+  f.keep?.(leastOf(list) - spare);
   const c: [number, number][] = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
   const into: [number, number][] = [[0, 1], [-1, 0], [0, -1], [1, 0]];
   const verts: Vert[] = [];
@@ -503,7 +536,7 @@ function loop(j: Job, f: Frame, how: How): void {
     const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const [lo, hi] = [cut[k]! + 25, L - cut[(k + 1) % 4]! - 25];
     const m = hi - lo > 60 ? Math.max(1, Math.round((hi - lo) / 130)) : 0;
-    const pull = r.in(0, 0.07 * small);
+    const pull = Math.min(r.in(0, 0.07 * small), k % 2 ? Infinity : spare);
     verts.push([a[0], a[1], cut[k]!]);
     for (let e = 0; e <= m; e++) {
       const s = m ? lo + ((hi - lo) * e) / m : (lo + hi) / 2;
@@ -535,10 +568,9 @@ function loop(j: Job, f: Frame, how: How): void {
     corners.push({ laid: l, from: 0, to: q.d, met: [] });
   });
   // Streets across, from one side of it to the other.
-  const list = rowsOf(z0, z1, A.every ? [] : A.doors, B.every ? [] : B.doors).slice(1, -1);
   const lines: Line[] = [];
   const used = new Set<string>();
-  for (const o of list) {
+  for (const o of list.slice(1, -1)) {
     const verts: Vert[] = [[past(A) + (o.outA ? 0 : x0 - 40), o.a], [x0 + 0.3 * w, o.a + (o.b - o.a) * 0.22], [x0 + 0.7 * w, o.a + (o.b - o.a) * 0.78], [o.outB ? f.W - past(B) : x1 + 40, o.b]];
     let path = throughPoints(trail(f, verts), T.sweep);
     let hits = crossPaths(path, ring.path);
@@ -610,7 +642,7 @@ function tie(j: Job): void {
           if (rootOf(j, b) === rootOf(j, a) || pathLength(b.path) < 90) continue;
           const q = nearestOnPath(b.path, p.x, p.z);
           if (q.d < 45 || q.d > 200 || (best && q.d >= best.d) || q.s < 45 || q.s > pathLength(b.path) - 45) continue;
-          if (Math.abs(Math.sin(Math.atan2(q.z - p.z, q.x - p.x) - p.h)) < 0.84) continue;
+          if (Math.abs(Math.sin(Math.atan2(q.z - p.z, q.x - p.x) - p.h)) < 0.84 || bends(a.path, s) || bends(b.path, q.s)) continue;
           best = { p, q, d: q.d, a, b };
         }
       }
@@ -622,7 +654,7 @@ function tie(j: Job): void {
 }
 
 /** A street from the third side to the fourth; the land on its first side as a frame of its own, with the street along its second. */
-function split(j: Job, f: Frame, sway: number, tips = false): { lay(): void; half(mirrored: boolean, side: Partial<Own>): Frame } {
+function split(j: Job, f: Frame, sway: number, tips = false): { draw(): void; lay(): void; half(mirrored: boolean, side: Partial<Own>): Frame; narrow(mirrored: boolean): number; ends(v: number): boolean } {
   const { r } = j;
   const [, , N, S] = f.sides;
   const near = (s: Side) => s.doors.filter((d) => d > 0.36 * f.W && d < 0.64 * f.W);
@@ -635,9 +667,14 @@ function split(j: Job, f: Frame, sway: number, tips = false): { lay(): void; hal
   // (A little past the outermost streets that end on it: what is left over goes.)
   const [v0, v1] = [dN === undefined ? (tips ? tipIn(N) : N.inset - 8) : 0, dS === undefined ? f.H - (tips ? tipIn(S) : S.inset - 8) : f.H];
   const n = Math.max(3, Math.round((v1 - v0) / 78));
-  const laid: Laid = { path: throughPoints(Array.from({ length: n + 1 }, (_, e) => v0 + ((v1 - v0) * e) / n).map((v) => f.at(at(v), v)), T.sweep) };
-  const L = pathLength(laid.path);
-  if (tips) for (const [d, at] of [[dN, 0], [dS, L]] as const) if (d === undefined) j.circles.push(pathAt(laid.path, at));
+  const laid: Laid = { path: [] };
+  let L = 0;
+  /** Its course, once it is settled how much the land may bend. */
+  const draw = () => {
+    laid.path = throughPoints(Array.from({ length: n + 1 }, (_, e) => v0 + ((v1 - v0) * e) / n).map((v) => f.at(at(v), v)), T.sweep);
+    L = pathLength(laid.path);
+    if (tips) for (const [d, at] of [[dN, 0], [dS, L]] as const) if (d === undefined) j.circles.push(pathAt(laid.path, at));
+  };
   /** Lays it once both sides are: where it doesn't come out it ends in a circle, if that is worth having. */
   const lay = () => {
     if (!tips) return void j.out.push(laid);
@@ -660,21 +697,20 @@ function split(j: Job, f: Frame, sway: number, tips = false): { lay(): void; hal
     const line = (v: number) => (mirrored ? f.W - at(v) : at(v));
     const W = (line(0) + line(f.H)) / 2;
     // (Its far side is the street, bend for bend; toward the other it straightens.)
-    const shift = (u: number, v: number) => u + (line(v) - W) * ease(u / W);
-    const back = (d: number, v: number) => {
-      let [lo, hi] = [0, W];
-      for (let k = 0; k < 30; k++) {
-        const c = (lo + hi) / 2;
-        if (shift(c, v) < d) lo = c;
-        else hi = c;
-      }
-      return (lo + hi) / 2;
-    };
+    const shift = (u: number, v: number) => (u * line(v)) / W;
+    const back = (d: number, v: number) => (d * W) / line(v);
     const own = (s: Side, v: number): Side => ({ ...s, doors: s.doors.filter((d) => d < line(v) - T.opposite).map((d) => back(d, v)) });
     const last: Own = { inset: T.rows, road: false, doors: [], on: laid, ...side };
-    return { W, H: f.H, sides: [m.sides[0], last, own(m.sides[2], 0), own(m.sides[3], f.H)], at: (u, v) => m.at(u > W ? line(v) + u - W : shift(u, v), v) };
+    return { ...m, W, H: f.H, sides: [m.sides[0], last, own(m.sides[2], 0), own(m.sides[3], f.H)], at: (u, v) => m.at(u > W ? line(v) + u - W : shift(u, v), v) };
   };
-  return { lay, half };
+  /** Where one side is narrowest, as a part of its width: so much closer streets along this one come there. */
+  const narrow = (mirrored: boolean): number => {
+    const line = Array.from({ length: 17 }, (_, e) => at((f.H * e) / 16)).map((u) => (mirrored ? f.W - u : u));
+    return Math.min(...line) / ((line[0]! + line[16]!) / 2);
+  };
+  /** Whether a street that meets this one here leaves it, at an end where it doesn't come out, the length of a dead end or nothing. */
+  const ends = (v: number): boolean => (dN !== undefined || v - v0 > T.endLeast + 5) && (dS !== undefined || v1 - v > T.endLeast + 5);
+  return { draw, lay, half, narrow, ends };
 }
 /** Two or three places on a street for the ways in of its other side: at some of these, or halfway between two. */
 function placesBy(r: Draws, at: readonly number[], H: number): number[] {
@@ -703,35 +739,26 @@ const often = (r: Draws, list: readonly (readonly [number, number])[]): [number,
 const EARLY = { short: 0.04, dead: 0.35, block: 290, cross: 0.3, deep: 4 };
 const LATE = { short: 0.42, dead: 0.85, block: 330, cross: 0.12, deep: 1 };
 
-/** Over how far (m) a bend of `A` m fades toward the edges, and the most there is room for: the streets keep two thirds of their distance. */
-const fade = (A: number, L: number, least: number): [far: number, most: number] => {
-  const far = Math.min(L / 2 - 18, Math.max(least, Math.abs(A) * 4.5));
-  return [far, far / 4.5];
-};
 /** Streets that bow together, a little. */
 function bowed(f: Frame, r: Draws, most: number): Frame {
   const [A, B, C] = [r.in(0.35, 1) * most * (r.is(0.5) ? 1 : -1), r.in(-0.45, 0.45) * most, r.in(-0.4, 0.4) * most];
   const size = Math.min(1, f.W / 700) * Math.min(1, f.H / 500);
-  const [far, top] = fade(size * (Math.abs(A) + Math.abs(B)), f.H, 130);
-  const m = Math.min(size, top / (Math.abs(A) + Math.abs(B)));
   return warp(
     f,
-    (u, v) => size * C * inner(u, f.W, 110) * inner(v, f.H, 90) * Math.sin((Math.PI * v) / f.H),
-    (u, v) => m * inner(v, f.H, far) * inner(u, f.W, 60) * (A * Math.sin((Math.PI * u) / f.W) + B * Math.sin((2 * Math.PI * u) / f.W)),
+    (u, v) => size * C * ramp(u, f.W) * inner(v, f.H, 90) * Math.sin((Math.PI * v) / f.H),
+    (u, v) => size * ramp(v, f.H) * inner(u, f.W, 60) * (A * Math.sin((Math.PI * u) / f.W) + B * Math.sin((2 * Math.PI * u) / f.W)),
+    size * Math.max((Math.abs(A) + Math.abs(B)) / (f.H / 2 - T.behindLots), Math.abs(C) / (f.W / 2 - T.behindLots)),
   );
 }
 /** Streets that wind together: never straight for long. */
 function wound(f: Frame, r: Draws, most: number): Frame {
-  const wave = (L: number, across: number) => {
-    const A = r.in(0.65, 1) * most * Math.min(1, L / 520);
-    const [far, top] = fade(A, across, 120);
-    return { A: Math.min(A, top), far, k: (2 * Math.PI) / r.in(430, 640), ph: r.in(0, 6.3), lean: r.in(-0.0016, 0.0016) };
-  };
-  const [a, b] = [wave(f.W, f.H), wave(f.H, f.W)];
+  const wave = (L: number) => ({ A: r.in(0.65, 1) * most * Math.min(1, L / 520), k: (2 * Math.PI) / r.in(430, 640), ph: r.in(0, 6.3), lean: r.in(-0.0016, 0.0016) });
+  const [a, b] = [wave(f.W), wave(f.H)];
   return warp(
     f,
-    (u, v) => 0.6 * inner(u, f.W, b.far) * inner(v, f.H, 90) * b.A * Math.sin(b.k * v + b.ph + b.lean * u),
-    (u, v) => inner(v, f.H, a.far) * inner(u, f.W, 90) * a.A * Math.sin(a.k * u + a.ph + a.lean * v),
+    (u, v) => 0.6 * ramp(u, f.W) * inner(v, f.H, 90) * b.A * Math.sin(b.k * v + b.ph + b.lean * u),
+    (u, v) => ramp(v, f.H) * inner(u, f.W, 90) * a.A * Math.sin(a.k * u + a.ph + a.lean * v),
+    Math.max(a.A * (1 / (f.H / 2 - T.behindLots) + Math.abs(a.lean)), 0.6 * b.A * (1 / (f.W / 2 - T.behindLots) + Math.abs(b.lean))),
   );
 }
 
@@ -739,7 +766,7 @@ export const LAYOUTS: Record<1 | 3, readonly Layout[]> = {
   1: [
     { name: "rows", least: [290, 200], lay: (j, f) => void rows(j, bowed(f, j.r, 34), { ...EARLY, most: often(j.r, [[99, 2], [99, 3], [99, 4], [99, 99]]), alone: 0.5 }) },
     { name: "two ways", least: [560, 300], lay: twoWays },
-    { name: "corner", least: [330, 330], flat: 130, lay: (j, f) => corner(j, bowed(f, j.r, 14), { ...EARLY, most: often(j.r, [[2, 3], [2, 2], [99, 2], [3, 4]]), alone: 0.7 }, j.r.is(0.4) ? T.corner : j.r.in(0.15, 0.4) * Math.min(f.W, f.H)) },
+    { name: "corner", least: [330, 330], flat: 45, lay: (j, f) => corner(j, bowed(f, j.r, 14), { ...EARLY, most: often(j.r, [[2, 3], [2, 2], [99, 2], [3, 4]]), alone: 0.7 }, j.r.is(0.4) ? T.corner : j.r.in(0.15, 0.4) * Math.min(f.W, f.H)) },
     { name: "open rows", least: [290, 200], lay: (j, f) => void rows(j, bowed(f, j.r, 58), { ...EARLY, most: often(j.r, [[2, 2], [2, 3], [2, 4], [3, 3]]), alone: 0.9 }) },
     { name: "horseshoe", least: [340, 300], flat: 130, lay: (j, f) => horseshoe(j, bowed(f, j.r, 12), { ...EARLY, most: often(j.r, [[2, 2], [2, 3], [99, 2]]), alone: 0.8 }, j.r.is(0.35) ? 60 : j.r.in(120, 300)) },
     { name: "cross street", least: [560, 300], lay: (j, f) => ladder(j, bowed(f, j.r, 30), { ...EARLY, most: often(j.r, [[2, 2], [2, 3], [2, 5], [3, 4]]), alone: 0.6 }, j.r.in(0, 12)) },
@@ -747,7 +774,7 @@ export const LAYOUTS: Record<1 | 3, readonly Layout[]> = {
   3: [
     { name: "loop", least: [300, 300], lay: (j, f) => loop(j, wound(f, j.r, 30), { ...LATE, most: [99, 99], alone: 0 }) },
     { name: "spine", least: [520, 300], lay: (j, f) => ladder(j, wound(f, j.r, 28), { ...LATE, most: often(j.r, [[2, 3], [3, 4], [2, 4]]), alone: 0.8 }, j.r.in(22, 38)) },
-    { name: "crescent", least: [330, 330], flat: 130, lay: (j, f) => corner(j, wound(f, j.r, 26), { ...LATE, most: often(j.r, [[2, 3], [2, 2], [3, 4]]), alone: 0.8 }, j.r.in(0.3, 0.55) * Math.min(f.W, f.H, 600)) },
+    { name: "crescent", least: [330, 330], flat: 45, lay: (j, f) => corner(j, wound(f, j.r, 26), { ...LATE, most: often(j.r, [[2, 3], [2, 2], [3, 4]]), alone: 0.8 }, j.r.in(0.3, 0.55) * Math.min(f.W, f.H, 600)) },
     { name: "bends", least: [290, 200], lay: (j, f) => void rows(j, wound(f, j.r, 42), { ...LATE, most: often(j.r, [[2, 2], [2, 3], [3, 4], [99, 2]]), alone: 0.9 }) },
     { name: "two loops", least: [620, 330], lay: twoLoops },
     { name: "long crescent", least: [340, 300], flat: 130, lay: (j, f) => horseshoe(j, wound(f, j.r, 24), { ...LATE, most: often(j.r, [[2, 2], [2, 3]]), alone: 0.8 }, j.r.in(0.3, 0.55) * Math.min(f.W, f.H, 600)) },
@@ -758,29 +785,52 @@ export const LAYOUTS: Record<1 | 3, readonly Layout[]> = {
 function twoWays(j: Job, f: Frame): void {
   const { r } = j;
   const g = bowed(f, r, 26);
-  const { half, lay } = split(j, g, r.in(0, 14));
+  const { draw, half, lay, narrow } = split(j, g, r.in(0, 14));
   const how = { ...EARLY, alone: 0.6 };
-  const { b } = rows(j, half(false, { every: true }), { ...how, most: r.of([[2, 99], [3, 99], [99, 99]] as [number, number][]) });
-  rows(j, swap(half(true, { doors: placesBy(r, b.slice(1, -1), f.H) })), { ...how, most: often(r, [[2, 2], [2, 3], [99, 2]]) });
+  const one = half(false, { every: true });
+  const a = rowsIn(one);
+  const other = swap(half(true, { doors: placesBy(r, a.map((o) => o.b).slice(1, -1), f.H) }));
+  const b = rowsIn(other);
+  g.keep?.(Math.min(leastOf(a), leastOf(b) * narrow(true)));
+  draw();
+  rows(j, one, { ...how, most: r.of([[2, 99], [3, 99], [99, 99]] as [number, number][]) }, a);
+  rows(j, other, { ...how, most: often(r, [[2, 2], [2, 3], [99, 2]]) }, b);
   lay();
 }
 /** Rows on both sides of a street. */
 function ladder(j: Job, f: Frame, how: How, sway: number): void {
-  const { half, lay } = split(j, f, sway);
-  const { b } = rows(j, half(false, { every: true }), { ...how, most: [how.most[0], 99] });
-  rows(j, half(true, { every: true, doors: b }), { ...how, most: [how.most[1], 99] });
+  const { draw, half, lay } = split(j, f, sway);
+  const one = half(false, { every: true });
+  const a = rowsIn(one);
+  const other = half(true, { every: true, doors: a.map((o) => o.b) });
+  const b = rowsIn(other);
+  f.keep?.(Math.min(leastOf(a), leastOf(b)));
+  draw();
+  rows(j, one, { ...how, most: [how.most[0], 99] }, a);
+  rows(j, other, { ...how, most: [how.most[1], 99] }, b);
   lay();
 }
 /** A loop on either side of a street. */
 function twoLoops(j: Job, f: Frame): void {
   const { r } = j;
   const g = wound(f, r, 24);
-  const { half, lay } = split(j, g, r.in(20, 36), true);
+  const { draw, ends, half, lay, narrow } = split(j, g, r.in(20, 36), true);
   const how = { ...LATE, most: [99, 99] as [number, number], alone: 0 };
   const places = f.H > 620 ? [0.3, 0.7] : [0.5];
-  const at = places.map((p) => p * f.H + r.in(-40, 40));
-  loop(j, half(false, { doors: at }), how);
-  loop(j, swap(half(true, { doors: at.map((v) => (r.is(0.4) ? v : v + (r.is(0.5) ? 1 : -1) * r.in(65, 85))) })), how);
+  /** The first of these that leaves the ends of the street between long enough, else the first. */
+  const fit = (l: readonly number[]): number => l.find(ends) ?? l[0]!;
+  const at = places.map((p) => fit([p * f.H + r.in(-40, 40), p * f.H]));
+  const one = half(false, { doors: at });
+  const other = swap(half(true, { doors: at.map((v) => {
+        const by = (r.is(0.5) ? 1 : -1) * r.in(65, 85);
+        return r.is(0.4) ? v : fit([v + by, v - by, v]);
+      }),
+     }));
+  const [a, b] = [across(one), across(other)];
+  g.keep?.(Math.min(leastOf(a), leastOf(b) * narrow(true)));
+  draw();
+  loop(j, one, how, a);
+  loop(j, other, how, b);
   lay();
 }
 

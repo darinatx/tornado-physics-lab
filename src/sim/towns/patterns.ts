@@ -114,16 +114,10 @@ function winding(f: Frame, r: Draws, out: Laid[]): void {
         if (less[0]! < lo + T.fewerIn + 1 && less[less.length - 1]! > hi - T.fewerIn - 1 && less.every((v, k) => k === 0 || v - less[k - 1]! <= T.rowsMost)) all = less;
       }
       // The second side's leave halfway between the first's: three ways meet there, not four. (One that finds no place on the way isn't laid.)
-      const aside = r.is(T.fewer) ? (r.is(0.5) ? 1 : -1) : 0;
-      let from = had.length ? between(all, had, lo, hi, aside) : all;
-      // (Counted from the other end where that leaves one without.)
-      if (!from.every(Number.isFinite)) {
-        const back = between(all.map((v) => -v).reverse(), had.map((v) => -v).reverse(), -hi, -lo, -aside).map((v) => -v).reverse();
-        if (back.every(Number.isFinite)) from = back;
-      }
+      const from = had.length ? starts(all, had, lo, hi, r.is(T.fewer) ? T.crossCost : 0) : all;
       const tips = all.filter((_, k) => Number.isFinite(from[k]));
-      const starts = from.filter(Number.isFinite);
-      had = starts;
+      const leaves = from.filter(Number.isFinite);
+      had = leaves;
       const loopAt = line - d * (side ? side.inset : T.behindLots);
       const tipAt = line - d * (side ? side.inset - 7.5 - 34 + T.endBack - 1 : T.endBack);
       const tip = (k: number, v: number): Point => f.at(tips[k]! + lean(tips[k]!), v);
@@ -135,7 +129,7 @@ function winding(f: Frame, r: Draws, out: Laid[]): void {
         own[k] = l;
       };
       const dead = (k: number): boolean => {
-        const [a, u] = [start(starts[k]!), starts[k]!];
+        const [a, u] = [start(leaves[k]!), leaves[k]!];
         for (const less of [0, 22, 44]) {
           const v = tipAt - d * less;
           const end = tip(k, v);
@@ -154,7 +148,7 @@ function winding(f: Frame, r: Draws, out: Laid[]): void {
       tips.forEach((t, k) => {
         if (taken.has(k)) return;
         taken.add(k);
-        const u = starts[k]!;
+        const u = leaves[k]!;
         if (doors.includes(t)) return lay(k, { path: throughPoints([...off(u, f.at(t, line - d * 40)), f.at(t, line - d * 40), f.at(t, line)], 90) });
         const go = through.find((o) => o.u === t);
         if (go) {
@@ -169,7 +163,7 @@ function winding(f: Frame, r: Draws, out: Laid[]): void {
         const loop = (a = k, b = next) => {
           taken.add(b);
           ended = false;
-          lay(a, { path: throughPoints([...off(starts[a]!, tip(a, loopAt)), tip(a, loopAt), tip(b, loopAt), ...off(starts[b]!, tip(b, loopAt)).reverse()], T.corner) });
+          lay(a, { path: throughPoints([...off(leaves[a]!, tip(a, loopAt)), tip(a, loopAt), tip(b, loopAt), ...off(leaves[b]!, tip(b, loopAt)).reverse()], T.corner) });
           own[b] = own[a];
         };
         const by = (q: number) => own[q] ?? through.find((o) => o.u === tips[q])?.laid;
@@ -202,7 +196,9 @@ function winding(f: Frame, r: Draws, out: Laid[]): void {
     if (!ends[0]) continue;
     const end = met.find((q) => Math.hypot(q.x - ends[0]!.x, q.z - ends[0]!.z) < T.jog) ?? ends[0];
     met.push(end);
-    out.push({ path: throughPoints([...leave(l.from, l.tip), l.tip, end], T.corner) });
+    // (Straight to its corner where a square start would leave it no room to turn.)
+    const ways = [leave(l.from, l.tip), [l.from]].map((o) => throughPoints([...o, l.tip, end], T.corner));
+    out.push({ path: ways.find((q) => q.every((o) => Math.abs(o.k) * T.cornerLeast <= 1)) ?? ways[1]! });
   }
 }
 
@@ -218,24 +214,42 @@ function leave(from: Point & { h: number }, to: Point): Point[] {
   return [from, { x: from.x + 30 * Math.cos(h), z: from.z + 30 * Math.sin(h) }];
 }
 
-/** For each place the nearest one halfway between two others', in order and apart; where none is left, right across from one: never a few
- *  steps beside it. NaN: no place up to `hi`. (Also at `lo` and `hi` themselves, where the others
- *  begin and end farther in.) `aside`: for as many as the others, whether only the first (1) or the last (−1) lies across. */
-function between(tips: readonly number[], others: readonly number[], lo: number, hi: number, aside: number): number[] {
-  const mids = [...(others[0]! - lo >= T.fewerIn - 1 ? [lo] : []), ...others.slice(1).map((o, i) => (o + others[i]!) / 2), ...(hi - others[others.length - 1]! >= T.fewerIn - 1 ? [hi] : [])];
-  // (On short land as many on either side: right across from each other, or only the first or the last of them.)
-  if (tips.length === others.length && mids.length < tips.length) {
-    if (!aside || mids.some((_, i) => others[i + 1]! - others[i]! < T.rowsLeast + 14)) return [...others];
-    return aside > 0 ? [others[0]!, others[0]! + T.asideBy, ...mids.slice(1)] : [...mids.slice(0, -1), others[others.length - 1]! - T.asideBy, others[others.length - 1]!];
+/** Where streets to these places leave their way, on which others leave to the far side at `others`: in order, as far apart as homes on both sides of
+ *  each need, near what they lead to, and each either right across from one of the others (at a cost of `cross`) or well away from all. NaN: no place. */
+function starts(tips: readonly number[], others: readonly number[], lo: number, hi: number, cross: number): number[] {
+  const at: { u: number; own: number }[] = others.map((u) => ({ u, own: cross }));
+  // (Halfway between two of them is well away.)
+  others.slice(1).forEach((u, k) => u - others[k]! > T.rowsTwo && at.push({ u: (u + others[k]!) / 2, own: 0 }));
+  const n = Math.max(1, Math.round((hi - lo) / 6));
+  for (let k = 0; k <= n; k++) {
+    const u = lo + ((hi - lo) * k) / n;
+    if (others.every((o) => Math.abs(o - u) >= T.jog)) at.push({ u, own: 0 });
   }
-  let last = -Infinity;
-  return tips.map((t) => {
-    const pick = (l: readonly number[], least: number) => l.filter((m) => m - last >= least).reduce((a, m) => (Math.abs(m - t) < Math.abs(a - t) ? m : a), Infinity);
-    const [m, o] = [pick(mids, T.rowsLeast - 8), pick(others, 30)];
-    const v = Math.abs(m - t) < 62 || Math.abs(m - t) < Math.abs(o - t) ? m : Number.isFinite(o) ? o : Math.max(t, last + T.jog);
-    if (v > hi) return NaN;
-    return (last = v);
-  });
+  at.sort((a, b) => a.u - b.u);
+  const cost = (u: number, t: number) => Math.abs(u - t) / T.behindLots;
+  let sums = at.map((c) => c.own + cost(c.u, tips[0]!));
+  const from: number[][] = [];
+  for (let k = 1; k < tips.length; k++) {
+    const by: number[] = [];
+    const next = at.map((c, i) => {
+      let [best, m] = [Infinity, -1];
+      for (let e = i - 1; e >= 0; e--) {
+        const gap = c.u - at[e]!.u;
+        if (gap < T.jog) continue;
+        const v = sums[e]! + (gap < T.rowsTwo ? T.startsNear * (1 - gap / T.rowsTwo) : 0);
+        if (v < best) [best, m] = [v, e];
+      }
+      by.push(m);
+      return best + c.own + cost(c.u, tips[k]!);
+    });
+    from.push(by);
+    sums = next;
+  }
+  let i = sums.indexOf(Math.min(...sums));
+  if (!Number.isFinite(sums[i]!)) return tips.map(() => NaN);
+  const out = [at[i]!.u];
+  for (let k = from.length - 1; k >= 0; k--) out.unshift(at[(i = from[k]![i]!)]!.u);
+  return out;
 }
 
 /** The streets of a piece of land from this age, in this layout. */

@@ -30,6 +30,8 @@ export interface Frame {
   /** At u = 0, u = W, v = 0, v = H. */
   sides: readonly [Side, Side, Side, Side];
   at(u: number, v: number): Point;
+  /** Told the least distance of two streets on it before any is laid: it bends no more than leaves room between them for homes on both sides. */
+  keep?(gap: number): void;
 }
 export function frame(l: Land, turned: boolean): Frame {
   const [w, e, n, s] = l.sides;
@@ -63,7 +65,12 @@ export function spread(lo: number, hi: number, fixed: readonly number[], pitch: 
 
 /** Those of these places that leave no two streets farther apart than homes on both can use: all of them, or as many as do. */
 export function fitting(lo: number, hi: number, doors: readonly number[]): readonly number[] {
-  const wide = (l: readonly number[]) => spread(lo, hi, l).reduce((m, v, k, all) => (k ? Math.max(m, v - all[k - 1]!) : 0), 0);
+  const wide = (l: readonly number[]) => {
+    const at = spread(lo, hi, l);
+    // (Nor any land behind the first or the last that is much deeper than their lots.)
+    const over = Math.max(at[0]! - lo, hi - at[at.length - 1]!) - T.rowsIn;
+    return at.reduce((m, v, k) => (k ? Math.max(m, v - at[k - 1]!) : m), over > 0 ? T.rowsMost + over : 0);
+  };
   let own = doors;
   while (own.length && wide(own) > T.rowsMost) {
     let best = own.slice(1);

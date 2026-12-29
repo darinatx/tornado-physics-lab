@@ -161,24 +161,31 @@ export function layPlots(age: Age, plots: readonly Hood[], x0: number, z0: numbe
       own[n]![k] = now;
       out[out.indexOf(l)] = now;
     };
-    const tip = pathAt(path, Math.max(0, L - T.endBack));
     const middle = (o: Laid) => pathAt(o.path, o.circle === "end" ? pathLength(o.path) : 0);
-    if (L - T.endBack - last >= T.endLeast && !own.flat().some((o) => o.circle && Math.hypot(middle(o).x - tip.x, middle(o).z - tip.z) < T.endsApart)) return instead({ path: cutPath(path, 0, L - T.endBack), circle: "end" });
-    const from = L - T.behindLots;
-    if (from - last < 60) return;
-    const p = pathAt(path, from);
-    let best: Path | null = null;
-    for (const h of [p.h + Math.PI / 2, p.h - Math.PI / 2]) {
-      const ray: Path = [{ x: p.x, z: p.z, h, k: 0, l: 135 }];
-      let first: { s: number; ok: boolean } | null = null;
-      for (const o of others)
-        for (const c of crossPaths(ray, o.path)) {
-          const left = pathLength(o.path) - c.t;
-          if (!first || c.s < first.s) first = { s: c.s, ok: c.s > 55 && c.angle > 0.95 && Math.min(c.t, left) > 24 && (!o.circle || (o.circle === "end" ? left : c.t) > T.endLeast) };
-        }
-      if (first?.ok && (!best || first.s < pathLength(best))) best = cutPath(ray, 0, first.s);
+    for (const back of [T.endBack, T.endBack + 22, T.endBack + 44]) {
+      const tip = pathAt(path, Math.max(0, L - back));
+      if (L - back - last >= T.endLeast && !own.flat().some((o) => o.circle && Math.hypot(middle(o).x - tip.x, middle(o).z - tip.z) < T.endsApart)) return instead({ path: cutPath(path, 0, L - back), circle: "end" });
     }
-    if (best) instead({ path: joinPaths(cutPath(path, 0, from), best, T.corner, 0.9 * (from - last), 0.9 * pathLength(best)) });
+    // (Where the one beside it bends just there, a little before.)
+    for (const from of [0, 24, 48].map((less) => L - T.behindLots - less)) if (into(from)) return;
+    function into(from: number): boolean {
+      if (from - last < 60) return false;
+      const p = pathAt(path, from);
+      let best: Path | null = null;
+      for (const h of [p.h + Math.PI / 2, p.h - Math.PI / 2]) {
+        const ray: Path = [{ x: p.x, z: p.z, h, k: 0, l: 135 }];
+        let first: { s: number; ok: boolean } | null = null;
+        for (const o of others)
+          for (const c of crossPaths(ray, o.path)) {
+            const left = pathLength(o.path) - c.t;
+            if (!first || c.s < first.s) first = { s: c.s, ok: c.s > 55 && c.angle > 0.95 && Math.min(c.t, left) > 24 && (!o.circle || (o.circle === "end" ? left : c.t) > T.endLeast) };
+          }
+        if (first?.ok && (!best || first.s < pathLength(best))) best = cutPath(ray, 0, first.s);
+      }
+      if (!best) return false;
+      instead({ path: joinPaths(cutPath(path, 0, from), best, T.corner, 0.9 * (from - last), 0.9 * pathLength(best)) });
+      return true;
+    }
   }
   /** Where a street may come out on a road along `l` m of a tile's side from `from` on: right across from the other side's, or well away from them. */
   function places(k: number, from: number, l: number): number[] {
