@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.62) — Phases 1–4, 9, 10, 12–16
+Status: Approved (v1.63) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -44,7 +44,7 @@ Phase 1 scope:
   tornadoes or high cloud bases give a funnel that doesn't reach the ground, as in real life.
   The radius is capped at 1.6·R_max, where it blends into the wall cloud. It's drawn as a
   deforming lathe mesh with a shader that streaks and rotates at the real angular rate
-  V_max / R_max.
+  V_max / R_max, added up as it turns *(v1.53, REND-70)*.
   *(v1.24)* **The inflow's condensation level.** The air the tornado draws in near the ground
   is rain-cooled and nearly saturated, so it condenses lower than the cloud base: its lifting
   condensation level is H_f = min(H, 125 m/°C × DPD) (Espy's rule), where DPD is that air's
@@ -494,6 +494,10 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 - **REND-56** *(v1.60)*: The ground track of a long path is drawn round the camera, wherever on the map that is: the 16,384 tiles nearest to it have a row in the texture (some 18 km of
   a violent tornado's path; the ground is out of sight by 12 km), and the others are drawn again when the camera comes back.
 - **REND-57** *(v1.61)*: Once none of its homes was drawn anew for 10 s, a square of a generated town's damaged homes has no more room than they take (within 10%), one square a picture; what is drawn stays the same, and a home hit later is drawn as it is.
+- **REND-70** *(v1.63)*: What is drawn turning turns the way it should, at its own rate, all its life. The angle of the funnel and its dust is V_max / R_max added up over
+  the drawn time, in both views, so while the tornado widens, weakens and ropes out it slows down but never stops or turns back. The same holds for the bands of the storm view's
+  updraft, at the mesocyclone's rate. Drawn at 5 or 60 frames a second it has turned as far, to 1%. When the drawn time starts again, so does
+  the angle, so a run looks the same each time; in the whole storm's life cycle that time runs on, and so does the turning.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -796,9 +800,14 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
     - *No two colors in one plane.* A flat roof's edge and the floor lay in the very plane of the walls' faces, so which of the two showed depended on rounding: gray strips on some walls. They now end 6 cm behind it, and a pitched roof goes 1 cm past its gable.
     - *Joined in one sorted pass,* not pair by pair: four towns' typed buildings take 0.11 s at the start instead of 0.9, a high-rise 2 ms instead of 90 (as when the camera leaves one).
     - *Simplification:* where parts are drawn one by one, faint dotted lines show at their seams. A whole building no longer has them; one gets them with its first damage.
+34. **The turning is added up (v1.63):** found by the user: the tornado looked as if it spun the wrong way. The angle was the time times the rate now, which is right only while the rate stays the same. When it falls by dΩ/dt, that angle
+   changes by Ω + t·dΩ/dt, and t grows all through the run: the default tornado's funnel (60 m/s, 300 m, 370 s) turned back for 71 s of its life, at 58–70 s while it widened and at 297–354 s as it roped out (up to 90° a second; read in the app as the angle reached the graphics card, and never with the fix, in either view). Only the
+   drawing was wrong: the wind, and the suction vortices, whose orbit the sim adds up. The view adds up the rate itself, as the mean of the rates at two draws, since only the picture needs the angle. Considered: the angle from the sim, as the
+   vortices' (it would have to travel in every state for a texture's sake); the exact integral of the life cycle (it would tie the picture to one formula for the tornado's strength).
 
 ## Changelog
 
+- v1.63 (2026-12-29, from `main`, where it was v1.53 and decision 30): the funnel, its dust and the updraft's bands no longer turn backwards while the tornado widens or weakens (REND-70, decision 34). Found by the user. **Cost:** none to speak of, a few additions a draw; no work in the physics step. Approved.
 - v1.62 (2026-12-29, Phase 16 slice C, the user): roads seen from street level (REND-49). Two faults: a road some hundred meters ahead was blended into the grass, since a pixel counted as wide as it is long; and the small corner pieces of a crossing were given the concrete share of a road 2 m wide, so that crossings had gray patches, from the air too.
   The tests now run the shader's own text on the processor and compare it with the roads that are there (`tests/harness/glsl.ts`). The streets of the towns on a grid are drawn as they were. **Cost:** none in the physics step; the ground takes at most 0.1 ms more of a picture (from 1.5 km up; 0.8 ms in all), and no more from the street. Approved.
 - v1.61 (2026-12-29, Phase 16 slice C): what a picture in the middle of a city costs the page. Debris at rest that is hidden since is found by its number, not by looking through all there is (REND-33: 0.9 ms a picture); a small piece looks only

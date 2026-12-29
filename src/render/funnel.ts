@@ -11,6 +11,7 @@ import type { Terrain } from "../core/terrain/roughness";
 import type { TornadoState } from "../core/wind/types";
 import { debrisRadius, debrisTop, dustStrength, funnelAir, funnelFlare, groundWindPeak, trailAngle, vortexDust } from "./funnelAir";
 import type { FunnelAir } from "./funnelAir";
+import { Turning } from "./turning";
 
 const NZ = 64; // rings
 const NA = 72; // segments around
@@ -172,6 +173,7 @@ const WZ = 8; // a vortex's dust whirl
 const WA = 16;
 
 export function createFunnel(): Funnel {
+  const turning = new Turning();
   const verts = NZ * (NA + 1);
   const geo = new THREE.BufferGeometry();
   const pos = new Float32Array(verts * 3);
@@ -255,6 +257,8 @@ export function createFunnel(): Funnel {
       dpd = v;
     },
     update(s, cloudBase, time, terrain = "open") {
+      // solid-body rotation of the core, added up (REND-70); in turns
+      const spin = turning.to(time, (s.rotation * s.vMax) / Math.max(s.rMax, 1)) / (2 * Math.PI);
       const air = funnelAir(s, cloudBase, dpd);
       const bottom = funnelBottom(air.parent, air.level);
       if (s.vMax < 1) {
@@ -303,7 +307,7 @@ export function createFunnel(): Funnel {
         w.mesh.geometry.computeVertexNormals();
       });
       dustMat.uniforms.uOpacity!.value = 0.85 * k;
-      dustMat.uniforms.uSpin!.value = (s.rotation * (s.vMax / R) * time) / (2 * Math.PI);
+      dustMat.uniforms.uSpin!.value = spin;
       dustMat.uniforms.uRise!.value = time * 0.15;
       if (!funnelOn) return;
       for (let k = 0; k < NZ; k++) {
@@ -326,8 +330,7 @@ export function createFunnel(): Funnel {
       }
       geo.attributes.position!.needsUpdate = true;
       geo.computeVertexNormals();
-      const omega = s.vMax / R; // rad/s, solid-body rotation of the core
-      material.uniforms.uSpin!.value = (s.rotation * omega * time) / (2 * Math.PI);
+      material.uniforms.uSpin!.value = spin;
     },
   };
 }
