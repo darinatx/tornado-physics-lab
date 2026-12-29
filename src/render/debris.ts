@@ -3,8 +3,10 @@
  */
 import * as THREE from "three";
 import { ALOFT, BLOCK_BODY_KINDS, COMPONENT_KINDS, SETTLED_COPIES_MAX, TREE_BODY_KINDS } from "../config/debris";
-import { SETTLED_BLOCKS } from "../config/render";
+import { FAR_SHAPES, SETTLED_BLOCKS } from "../config/render";
 import type { Piece } from "../core/debris/piece";
+import { flatBox } from "./farShapes";
+import type { Eye } from "./farShapes";
 import { layerOf } from "./pieceView";
 import type { DrawnPiece } from "./pieceView";
 import { ChangedSlots, markSlots } from "./uploads";
@@ -83,30 +85,34 @@ function copyJitter(p: Piece, k: number): { dx: number; dz: number; yaw: number 
 }
 
 /**
- * The permanent debris field (Spec 04 v1.4), drawn with multiplicity. What came to rest is appended, block after block: a small buffer each, because
- * the graphics card is given a copy of a whole buffer whenever a part of it changes while a picture is still being drawn from it. A block out of
- * view isn't drawn. Pieces the sim has dropped from the front of its list, to make room, stay where they lie. After a reset or a size change
- * everything is written afresh.
+ * The permanent debris field (Spec 04 v1.4), drawn with multiplicity. What came to rest is appended to the open block of the square it lies in: a small
+ * buffer each, because the graphics card is given a copy of a whole buffer whenever a part of it changes while a picture is still being drawn from it.
+ * A block out of view isn't drawn, and one far off without the edges of thin pieces (REND-55). Pieces the sim has dropped from the front of its list, to
+ * make room, stay where they lie. After a reset or a size change everything is written afresh.
  */
 export interface SettledLayer {
   readonly group: THREE.Group;
   /** The blocks in use, the oldest first. */
   readonly blocks: readonly THREE.InstancedMesh[];
-  sync(settled: readonly Piece[], enlarge: number, dropped: number, version: number): void;
+  sync(settled: readonly Piece[], enlarge: number, dropped: number, version: number, eye?: Eye | null): void;
 }
 
-/** A block: its mesh, the box round what is in it, the number (since the start) of its first piece, and each one's first instance (−1: none). */
+/** A block: its mesh, the box round what is in it, the square it belongs to (`thin`: of pieces that lose their edges from afar), and for each piece in
+ *  it the number since the start and the first instance (−1: hidden since). */
 interface SettledBlock {
   mesh: THREE.InstancedMesh;
   box: THREE.Box3;
-  from: number;
+  key: string;
+  thin: boolean;
+  ids: number[];
   slots: number[];
 }
 
-/** `capacity`: instances drawn at most; then the oldest block goes. `size`: a block's. */
+/** `capacity`: instances there is room for at most; then the oldest block goes. `size`: a block's. */
 export function createSettledLayer(capacity: number = SETTLED_BLOCKS.most, size: number = SETTLED_BLOCKS.size): SettledLayer {
   const group = new THREE.Group();
   const shape = new THREE.BoxGeometry(1, 1, 1);
+  const flat = flatBox(shape);
   const material = new THREE.MeshLambertMaterial();
   const m = new THREE.Matrix4();
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -117,12 +123,15 @@ export function createSettledLayer(capacity: number = SETTLED_BLOCKS.most, size:
   const scl = new THREE.Vector3();
   const color = new THREE.Color();
   let blocks: SettledBlock[] = [];
+  /** The block of each square that has room. */
+  const filling = new Map<string, SettledBlock>();
   /** Pieces written so far. */
   let written = 0;
   let last = { list: null as readonly Piece[] | null, enlarge: -1, version: -1 };
 
-  function open(): SettledBlock {
+  function open(key: string, thin: boolean): SettledBlock {
     const old = (blocks.length + 1) * size > capacity ? blocks.shift() : undefined;
+    if (old && filling.get(old.key) === old) filling.delete(old.key);
     const mesh = old?.mesh ?? new THREE.InstancedMesh(shape, material, size);
     if (!old) {
       mesh.setColorAt(0, color.setHex(0xffffff));
@@ -130,8 +139,9 @@ export function createSettledLayer(capacity: number = SETTLED_BLOCKS.most, size:
       group.add(mesh);
     }
     mesh.count = 0;
-    const b = { mesh, box: new THREE.Box3().makeEmpty(), from: written, slots: [] };
+    const b = { mesh, box: new THREE.Box3().makeEmpty(), key, thin, ids: [], slots: [] };
     blocks.push(b);
+    filling.set(key, b);
     return b;
   }
   function clear(): void {
@@ -140,14 +150,15 @@ export function createSettledLayer(capacity: number = SETTLED_BLOCKS.most, size:
       mesh.dispose();
     }
     blocks = [];
+    filling.clear();
   }
   /** REND-33: a piece hidden since (swept rubble, one a shifting house moved) shrinks to nothing where it is drawn. */
   function shrink(settled: readonly Piece[], dropped: number): void {
-    for (const { mesh, from, slots } of blocks) {
+    for (const { mesh, ids, slots } of blocks) {
       const runs = new ChangedSlots();
-      for (let k = Math.max(0, dropped - from); k < slots.length; k++) {
-        if (slots[k]! < 0 || !settled[from + k - dropped]!.hidden) continue;
-        const n = settledCopies(settled[from + k - dropped]!);
+      for (let k = ids.length - 1; k >= 0 && ids[k]! >= dropped; k--) {
+        if (slots[k]! < 0 || !settled[ids[k]! - dropped]!.hidden) continue;
+        const n = settledCopies(settled[ids[k]! - dropped]!);
         for (let c = 0; c < n; c++) mesh.setMatrixAt(slots[k]! + c, zero);
         runs.add(slots[k]!, n);
         slots[k] = -1;
@@ -161,7 +172,7 @@ export function createSettledLayer(capacity: number = SETTLED_BLOCKS.most, size:
     get blocks() {
       return blocks.map((b) => b.mesh);
     },
-    sync(settled, enlarge, dropped, version) {
+    sync(settled, enlarge, dropped, version, eye = null) {
       const total = dropped + settled.length;
       if (settled !== last.list || enlarge !== last.enlarge || total < written) {
         clear();
@@ -172,14 +183,17 @@ export function createSettledLayer(capacity: number = SETTLED_BLOCKS.most, size:
       for (written = Math.max(written, dropped); written < total; written++) {
         const p = settled[written - dropped]!;
         // Fallen trees and tops are drawn by the tree layer (Spec 15), a rolled mobile home and a spire by the buildings' (Spec 22).
-        const copies = p.hidden || TREE_BODY_KINDS.has(p.kind) || BLOCK_BODY_KINDS.has(p.kind) ? 0 : settledCopies(p);
-        let b = blocks[blocks.length - 1];
-        if (!b || b.mesh.count + copies > size || written !== b.from + b.slots.length) b = open();
+        if (p.hidden || TREE_BODY_KINDS.has(p.kind) || BLOCK_BODY_KINDS.has(p.kind)) continue;
+        const copies = settledCopies(p);
+        const d = debrisInstance(p, enlarge);
+        const thin = d.scale[1] <= SETTLED_BLOCKS.flat;
+        const key = `${Math.floor(p.pos.x / SETTLED_BLOCKS.cell)} ${Math.floor(p.pos.z / SETTLED_BLOCKS.cell)} ${thin}`;
+        let b = filling.get(key);
+        if (!b || b.mesh.count + copies > size) b = open(key, thin);
         const { mesh, box } = b;
         if (!fresh.has(b)) fresh.set(b, mesh.count);
-        b.slots.push(copies ? mesh.count : -1);
-        if (!copies) continue;
-        const d = debrisInstance(p, enlarge);
+        b.ids.push(written);
+        b.slots.push(mesh.count);
         const reach = Math.hypot(...d.scale) / 2;
         for (let k = 0; k < copies; k++) {
           const j = copyJitter(p, k);
@@ -197,6 +211,8 @@ export function createSettledLayer(capacity: number = SETTLED_BLOCKS.most, size:
         box.getBoundingSphere(mesh.boundingSphere!);
         for (const a of [mesh.instanceMatrix, mesh.instanceColor!]) markSlots(a, from, mesh.count - from);
       }
+      const from = eye ? (eye.far * SETTLED_BLOCKS.flat) / FAR_SHAPES.size : Infinity;
+      for (const { mesh, box, thin } of blocks) mesh.geometry = thin && eye && box.distanceToPoint(scl.set(eye.x, eye.y, eye.z)) > from ? flat : shape;
       last = { list: settled, enlarge, version };
     },
   };

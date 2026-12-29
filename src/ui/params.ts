@@ -143,6 +143,7 @@ export function createPanel(
     gate.wait();
     actions.onRestart?.();
   };
+  gate.onPath = restart;
   const restartCtl = tip(
     gui.add({ restart }, "restart").name("↻ Restart tornado"),
     "Start this tornado over from the beginning. It waits until you spawn it.",
@@ -164,7 +165,8 @@ export function createPanel(
       .onChange((v: number) => {
         sim.setParams({ [d.key]: v });
         markCustom();
-      });
+      })
+      .onFinishChange(() => gate.changed(d.key));
     controllers.push(tip(c, d.help));
   }
   controllers.push(
@@ -189,7 +191,7 @@ export function createPanel(
         advanced.add(values, key, 5, max, 5).name(label).onChange((v: number) => {
           sim.setParams({ [key]: v });
           markCustom();
-        }),
+        }).onFinishChange(() => gate.changed(key)),
         help,
       ),
     );

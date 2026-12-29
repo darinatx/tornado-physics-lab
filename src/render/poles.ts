@@ -11,6 +11,7 @@ import { grown } from "../core/math/grow";
 import type { PoleSpec } from "../core/poles/load";
 import type { PoleStand } from "../sim/poles";
 import type { BodyView } from "./bodyView";
+import { FAR_SHAPES } from "../config/render";
 import { CellDraws, inCells, makeRoom, roomier } from "./cellDraws";
 import type { SlotReach } from "./cellDraws";
 import { ChangedSlots } from "./uploads";
@@ -140,6 +141,8 @@ export function wireAt(r: WireRun, t: number): THREE.Vector3 {
 
 /** Steps along a wire. */
 const STEPS = 10;
+/** A wire is drawn 1.2 pixels wide at least, and as faint as what it covers of that; under this share it isn't there at all. */
+const [WIRE_WIDE, WIRE_BOLD, WIRE_LEAST] = [1.2, 1.6, 0.03];
 const VERT = /* glsl */ `
 #include <common>
 #include <fog_pars_vertex>
@@ -168,8 +171,8 @@ void main() {
   vec3 side = normalize(cross(along, mvPosition.xyz));
   // At least a pixel wide, and then as faint as the share of it the wire covers.
   float px = -mvPosition.z / (projectionMatrix[1][1] * uHalfH);
-  float width = max(aW.y, 1.2 * px);
-  vShare = clamp(1.6 * aW.y / width, 0.0, 1.0);
+  float width = max(aW.y, ${WIRE_WIDE.toFixed(1)} * px);
+  vShare = clamp(${WIRE_BOLD.toFixed(1)} * aW.y / width, 0.0, 1.0);
   mvPosition.xyz += side * position.y * width;
   gl_Position = projectionMatrix * mvPosition;
   #include <logdepthbuf_vertex>
@@ -183,7 +186,7 @@ uniform vec3 uColor;
 varying float vShare;
 void main() {
   #include <logdepthbuf_fragment>
-  if (vShare < 0.03) discard;
+  if (vShare < ${WIRE_LEAST.toFixed(2)}) discard;
   gl_FragColor = vec4(uColor, vShare);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -193,11 +196,14 @@ void main() {
 export interface PoleLayer {
   readonly group: THREE.Group;
   sync(stand: PoleStand | null, time: number, damageColors: boolean, bufferHeight: number, bodies?: BodyView<PoleStand> | null): void;
-  /** Draw those in view only (REND-51); until then all are drawn. */
-  show(frustum: THREE.Frustum): void;
+  /** Draw those in view only (REND-51), and what of them can be seen from there (REND-55; `far`: Eye.far); until then all are drawn. */
+  show(frustum: THREE.Frustum, far?: number): void;
 }
 
-function shapes(): { pole: THREE.BufferGeometry; arm: THREE.BufferGeometry } {
+/** What a pole's simple shape leaves out: its insulators, and how far four sides are from eight (m). */
+const LEFT_OUT = 0.2;
+/** The shapes; `far`: those of a pole and an arm seen from afar (REND-55). */
+function shapes(): { pole: THREE.BufferGeometry; arm: THREE.BufferGeometry; far: { pole: THREE.BufferGeometry; arm: THREE.BufferGeometry } } {
   const paint = (g: THREE.BufferGeometry, hex: number) => {
     const c = new THREE.Color(hex);
     const n = g.attributes.position!.count;
@@ -211,14 +217,17 @@ function shapes(): { pole: THREE.BufferGeometry; arm: THREE.BufferGeometry } {
   // The arm about its bolt: the beam, two braces, two insulators, and the pole-top one drawn with it.
   const { length, depth, y } = POLES.arm;
   const brace = (s: number) => paint(new THREE.BoxGeometry(0.03, 0.95, 0.04).rotateX(s * 0.95).translate(0.13, -0.28, s * 0.4), POLE_COLORS.insulator);
+  const beam = paint(new THREE.BoxGeometry(depth * 0.85, depth, length).translate(0.14, 0, 0), POLE_COLORS.arm);
   const arm = mergeGeometries([
-    paint(new THREE.BoxGeometry(depth * 0.85, depth, length).translate(0.14, 0, 0), POLE_COLORS.arm),
+    beam,
     brace(1),
     brace(-1),
     insulator(0.14, POLES.wires[0].y - y - 0.02, POLES.wires[0].off),
     insulator(0.14, POLES.wires[2].y - y - 0.02, POLES.wires[2].off),
   ])!;
-  return { pole, arm };
+  // (Four sides as wide on average as the eight.)
+  const four = paint(new THREE.CylinderGeometry((1.08 * taper) / 2, 1.08 * 0.5, POLES.height, 4, 1, true).translate(0, POLES.height / 2, 0), 0xffffff);
+  return { pole, arm, far: { pole: four, arm: beam } };
 }
 
 export function createPoleLayer(): PoleLayer {
@@ -307,7 +316,15 @@ export function createPoleLayer(): PoleLayer {
       point(b.getX(s), b.getY(s) - w.getX(s) - 0.1, b.getZ(s));
       point(b.getX(s), b.getY(s) + 0.1, b.getZ(s));
     };
-    cells = [new CellDraws(parts.pole, [0]), new CellDraws(parts.arm, [0]), new CellDraws(parts.brace, [0]), new CellDraws(wires, [0], reach)];
+    // (From where the thickest wire is too faint to be drawn, they needn't be sent through the graphics card to find that out.)
+    const thickest = Math.max(POLES.guy.d, ...POLES.wires.map((w) => w.d));
+    const gone = (FAR_SHAPES.pixels * WIRE_BOLD * thickest) / (WIRE_LEAST * WIRE_WIDE);
+    cells = [
+      new CellDraws(parts.pole, [0], null, { shape: g.far.pole, size: LEFT_OUT }),
+      new CellDraws(parts.arm, [0], null, { shape: g.far.arm, size: LEFT_OUT }),
+      new CellDraws(parts.brace, [0]),
+      new CellDraws(wires, [0], reach, { shape: null, size: gone }),
+    ];
     extend(stand);
   }
 
@@ -414,8 +431,8 @@ export function createPoleLayer(): PoleLayer {
       brace!.wrote(braceSlots.mark(P.brace.instanceMatrix, P.brace.instanceColor));
       wires!.wrote(wireSlots.mark(P.a, P.b, P.w));
     },
-    show(frustum) {
-      for (const o of cells) o.show(frustum);
+    show(frustum, far) {
+      for (const o of cells) o.show(frustum, far);
     },
   };
 }

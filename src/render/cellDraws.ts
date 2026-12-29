@@ -4,7 +4,7 @@
  * storm has put it.
  */
 import * as THREE from "three";
-import { TOWN_CELLS } from "../config/render";
+import { FAR_SHAPES, TOWN_CELLS } from "../config/render";
 
 /** Things in the order of the cells they stand in, row by row (north to south, each west to east): `order[rank]` is the thing. `from`: the
  *  rank at which each cell with something in it begins, and one more at the end. */
@@ -33,16 +33,28 @@ export function inCells(n: number, place: (i: number) => { x: number; z: number 
   return { order, from };
 }
 
-/** The runs [first range, end) of ranges to draw: those in view, and what is hidden between two of them where that costs less than one more draw. */
-export function drawnRuns(ranges: number, start: (r: number) => number, seen: (r: number) => boolean, gap: number): [number, number][] {
-  const out: [number, number][] = [];
+/** How a range of slots is drawn: not at all, in full, or in the simple shape of what is far off. */
+export type Drawn = 0 | 1 | 2;
+
+/** The runs [first range, end, how] of ranges to draw: those in view, and what is hidden between two of a kind where that costs less than one more
+ *  draw (`gap`: slots). */
+export function drawnRuns(ranges: number, start: (r: number) => number, how: (r: number) => Drawn, gap: (how: Drawn) => number): [number, number, Drawn][] {
+  const out: [number, number, Drawn][] = [];
   for (let r = 0; r < ranges; r++) {
-    if (!seen(r)) continue;
+    const h = how(r);
+    if (!h) continue;
     const last = out[out.length - 1];
-    if (last && start(r) - start(last[1]) <= gap) last[1] = r + 1;
-    else out.push([r, r + 1]);
+    if (last && last[2] === h && start(r) - start(last[1]) <= gap(h)) last[1] = r + 1;
+    else out.push([r, r + 1, h]);
   }
   return out;
+}
+
+/** The shape of a thing from where on `size` (m), the largest part of it that this shape leaves out, covers less than FAR_SHAPES.pixels (REND-55);
+ *  null: nothing of it shows from there on. */
+export interface Simple {
+  readonly shape: THREE.BufferGeometry | null;
+  readonly size: number;
 }
 
 /** Which numbers a block holds: those of `of`, from slot `first` on. */
@@ -118,7 +130,7 @@ export class CellDraws {
   private measured = false;
   /** Ranges written since they were measured: their bounds may be too wide by now. */
   private readonly stale = new Set<number>();
-  /** The meshes that draw from each slot on. */
+  /** The meshes that draw from each slot on: in full under twice its number, simple under the next. */
   private readonly views = new Map<number, THREE.Mesh>();
   private shown: THREE.Mesh[] = [];
   /** The numbers on the graphics card, by the attribute they are. */
@@ -129,13 +141,17 @@ export class CellDraws {
   private readonly mid = new THREE.Vector3();
   private readonly half = new THREE.Vector3();
   private triangles = 1;
+  /** Things whose simple shape differs by `Simple.size` m or less change over from so many meters on, over that of FAR_SHAPES.size. */
+  private readonly share: number;
 
   /** `from`: the slot at which each cell's begin, and one more at the end. Slots past it (made later) are taken `TOWN_CELLS.tail` at a time. */
   constructor(
     readonly mesh: THREE.InstancedMesh | THREE.Mesh<THREE.InstancedBufferGeometry>,
     from: readonly number[],
     private readonly reach: SlotReach | null = null,
+    private readonly simple: Simple | null = null,
   ) {
+    this.share = simple ? simple.size / FAR_SHAPES.size : Infinity;
     this.reset(from);
   }
 
@@ -176,8 +192,8 @@ export class CellDraws {
     }
   }
 
-  /** Draw what is in view. */
-  show(frustum: THREE.Frustum): void {
+  /** Draw what is in view. `far`: from how far on shapes are simple (m, Eye.far); without it all are in full. */
+  show(frustum: THREE.Frustum, far = Infinity): void {
     const { mesh } = this;
     this.refresh();
     mesh.visible = false;
@@ -185,26 +201,33 @@ export class CellDraws {
     let ranges = this.from.length - 1;
     while (ranges > 0 && this.from[ranges - 1]! >= n) ranges--;
     const P = frustum.planes;
-    const seen = (r: number): boolean => {
+    const simpleFrom = this.simple ? far * this.share : Infinity;
+    const how = (r: number): Drawn => {
       const [o, B] = [6 * r, this.box];
-      if (B[o]! > B[o + 3]!) return false;
+      if (B[o]! > B[o + 3]!) return 0;
       for (let k = 0; k < 6; k++) {
         // (Not the far side: the storm's picture reaches farther than the camera does here.)
         if (k === 4) continue;
         const { normal: v, constant } = P[k]!;
         // (Its corner farthest along the plane's normal.)
-        if (v.x * B[v.x > 0 ? o + 3 : o]! + v.y * B[v.y > 0 ? o + 4 : o + 1]! + v.z * B[v.z > 0 ? o + 5 : o + 2]! + constant < 0) return false;
+        if (v.x * B[v.x > 0 ? o + 3 : o]! + v.y * B[v.y > 0 ? o + 4 : o + 1]! + v.z * B[v.z > 0 ? o + 5 : o + 2]! + constant < 0) return 0;
       }
-      return true;
+      if (simpleFrom === Infinity) return 1;
+      // (How deep in the picture its nearest corner is: its size there goes by that.)
+      const { normal: v, constant } = P[5]!;
+      const deep = v.x * B[v.x > 0 ? o : o + 3]! + v.y * B[v.y > 0 ? o + 1 : o + 4]! + v.z * B[v.z > 0 ? o + 2 : o + 5]! + constant;
+      return deep < simpleFrom ? 1 : this.simple!.shape ? 2 : 0;
     };
+    const { shape } = this.simple ?? { shape: null };
+    const few = shape ? (shape.index ?? shape.attributes.position!).count / 3 : 1;
     for (const v of this.shown) v.visible = false;
     this.shown = [];
-    for (const [a, b] of drawnRuns(ranges, (r) => this.from[r]!, seen, TOWN_CELLS.gap / this.triangles)) {
+    for (const [a, b, kind] of drawnRuns(ranges, (r) => this.from[r]!, how, (h) => TOWN_CELLS.gap / (h === 2 ? few : this.triangles))) {
       const end = Math.min(n, this.from[b]!);
       // (A draw reads one block.)
       for (let start = this.from[a]!, next = 0; start < end; start = next) {
         next = Math.min(end, (Math.floor(start / TOWN_CELLS.block) + 1) * TOWN_CELLS.block);
-        const v = this.views.get(start) ?? this.make(start);
+        const v = this.views.get(2 * start + kind - 1) ?? this.make(start, kind === 2 ? shape! : mesh.geometry, 2 * start + kind - 1);
         if (v instanceof THREE.InstancedMesh) v.count = next - start;
         else (v.geometry as THREE.InstancedBufferGeometry).instanceCount = next - start;
         v.visible = true;
@@ -242,13 +265,14 @@ export class CellDraws {
     return o.from(slot);
   }
 
-  private make(slot: number): THREE.Mesh {
+  /** `shape`: with what a thing has of its own if it isn't the mesh's own geometry. */
+  private make(slot: number, shape: THREE.BufferGeometry, key: number): THREE.Mesh {
     const { mesh } = this;
     const whole = mesh instanceof THREE.InstancedMesh ? mesh : null;
     // (A geometry of its own, though the shape is shared: else each draw would bind all buffers anew.)
     const g = whole ? new THREE.BufferGeometry() : new THREE.InstancedBufferGeometry();
-    g.index = mesh.geometry.index;
-    for (const [name, a] of Object.entries(mesh.geometry.attributes)) g.setAttribute(name, instanced(a) ? this.numbers(a, slot) : a);
+    g.index = shape.index;
+    for (const [name, a] of Object.entries(shape.attributes)) g.setAttribute(name, instanced(a) ? this.numbers(a, slot) : a);
     const v = whole ? new THREE.InstancedMesh(g, mesh.material, 0) : new THREE.Mesh(g, mesh.material);
     if (v instanceof THREE.InstancedMesh) {
       v.instanceMatrix = this.numbers(whole!.instanceMatrix, slot) as unknown as THREE.InstancedBufferAttribute;
@@ -264,7 +288,7 @@ export class CellDraws {
     v.matrixAutoUpdate = false;
     v.renderOrder = mesh.renderOrder;
     mesh.parent!.add(v);
-    this.views.set(slot, v);
+    this.views.set(key, v);
     return v;
   }
 

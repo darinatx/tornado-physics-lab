@@ -1635,7 +1635,8 @@ describe("Spec 06 v1.34 — the debris field drawn incrementally", () => {
     const f = new DebrisField(33);
     for (let k = 0; f.pieces.length < 60; k++) f.spawnFrom(exactHouse(), hrec("roofCover", k % 8, { x: 1, y: 0, z: 0 }, 1000));
     const all = f.pieces.slice(0, 60);
-    all.forEach((p, i) => (p.pos = { x: 3 * i, y: 0, z: -2 * i }));
+    // (All in one square of the ground.)
+    all.forEach((p, i) => (p.pos = { x: 3 * i, y: 0, z: 200 - 2 * i }));
     const L = createSettledLayer(40, 8);
     type Layer = typeof L;
     const counts = () => L.blocks.map((b) => b.count);
@@ -1714,6 +1715,21 @@ describe("Spec 06 v1.34 — the debris field drawn incrementally", () => {
     expect(shown(L)).toEqual(afresh(all.slice(50)));
     L.sync(all.slice(0, 5), 1, 0, 0);
     expect(shown(L)).toEqual(afresh(all.slice(0, 5)));
+    // REND-55: thin pieces far off are drawn without their edges, near ones and thick ones whole; and whole again once one is near.
+    const near = { x: 0, y: 2, z: 200, far: 2800 };
+    const away = { ...near, x: -2000 };
+    const sides = (eye: typeof near) => (L.sync(all.slice(0, 5), 1, 0, 0, eye), L.blocks.map((b) => (b.geometry.index ?? b.geometry.attributes.position!).count / 6));
+    expect([sides(near), sides(away), sides(near)]).toEqual([[6], [2], [6]]);
+    const { min, max } = new THREE.Box3().setFromBufferAttribute(L.blocks[0]!.geometry.attributes.position as THREE.BufferAttribute);
+    expect([...min.toArray(), ...max.toArray()]).toEqual([-0.5, -0.5, -0.5, 0.5, 0.5, 0.5]);
+    const chunk = { ...all[5]!, def: { ...all[5]!.def, dims: [1, 1, 0.5] as [number, number, number] } } as Piece;
+    const M = createSettledLayer(40, 8);
+    M.sync([all[0]!, chunk], 1, 0, 0, away);
+    expect(M.blocks.map((b) => (b.geometry.index ?? b.geometry.attributes.position!).count / 6)).toEqual([2, 6]);
+    // Pieces in another square of the ground have a block of their own.
+    const other = { ...all[6]!, pos: { x: 1500, y: 0, z: 200 } } as Piece;
+    M.sync([all[0]!, other, all[1]!], 1, 0, 0);
+    expect(M.blocks.map((b) => b.count)).toEqual([2, 1]);
     // paper and insulation coming to rest append to the field: its version unchanged
     const S = { mx: 0, mz: 0, c: 1, s: 0, vx: 0, vz: 0, k: 1, meso: 0, wu: 0, ru: 3000, ue: 1600, un: -500, te: 0.29, tn: 0.13, zb: 1000, tx: 0, tz: 0, tvx: 0, tvz: 0, rMax: 100, wCore: 0, b: 0 };
     const far = { ...baseState({ vMax: 50, rMax: 100, updraftMax: 30 }), center: { x: 50000, z: 0 } };

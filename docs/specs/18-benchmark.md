@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.21) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.18: Phase 14; v1.19: Phase 15; v1.20 and v1.21: Phase 16. Scenes fixed by the user: an EF4 pass
+Status: Approved (v1.22) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.18: Phase 14; v1.19: Phase 15; v1.20 and v1.21: Phase 16. Scenes fixed by the user: an EF4 pass
 over the houses-only town, the 12-house detail-zone core passage and, since v1.13, the same EF4 pass over the mixed town
 (the user's OK, 2026-12-23); adding one needs the user's OK.
 
@@ -195,11 +195,10 @@ and the command ends. With a `ref`, both versions are built and run in turns (A 
   (houses, typed buildings, trees, poles with vehicles, debris, dust): bringing them up to date and drawing them. Timing passes one by one isn't used: on a
   Mac, Chrome charges one pass's work to another (Phase 11).
 - **Load and memory:** the time from opening the page to its first picture, and the memory of all the page's threads and of its textures at the end.
-- **A city all round** (`--city`, v1.20): the same storm with the look-only city on (Spec 06, REND-50), from the three cameras and two more: *Above*, 100 m over the city 3 km south of the town's middle, looking across it at the storm and on to the
+- **Another town** (`--town large:1`, v1.22): the same storm over a generated town (Spec 24), from the three cameras and two more: *Above*, 100 m over the city 3 km south of the town's middle, looking across it at the storm and on to the
   horizon; and *Moves*, which stands there, turns by 120° in a quarter of a second once a second, and every third time is at another place kilometres away instead. It shows what a turn or a jump costs, in the worst frame and the share on time. It
   also prints how many tiles are held and what their buffers take.
-- **Some cameras only** (`--views chaser,above`, v1.20), for trying things out in under a minute a camera; `--city --passes` switches the city off in every second block, so what it costs is measured in one run.
-- **Another town** (`--town four`, v1.20): load time and memory with the four mixed towns side by side (Spec 24), and its frames from the same five cameras (v1.21; v1.20 had the Start view only, which hid that moving around was choppy).
+- **Some cameras only** (`--views chaser,above`, v1.20), for trying things out in under a minute a camera; `--town large:1 --passes` switches the town's tiles off in every second block, so what they cost is measured in one run.
 
 It goes through the queue with `--timed`. `frameBench()` (Spec 11, STORM-14) is replaced by it: that one paused the sim, when the storm's grids aren't being
 rebuilt, and never cleared its samples between two measurements.
@@ -476,6 +475,7 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.22 (2026-12-29, Phase 16 slice C): the frame test's city is a generated town (`--town large:1`); the look-only city and the four mixed towns have left the app. **Cost:** none. Approved.
 - v1.21 (2026-12-28, Phase 16 slice A): another town is measured from all five cameras, moving too (BENCH-11). **Cost:** none in the app; that run takes 4 minutes instead of 1. Approved.
 - v1.20 (2026-12-28, Phase 16 slice A): the frame test can run with the look-only city all round, from two cameras more, and with another town (BENCH-11). The plain test is unchanged, so its figures stay comparable. **Cost:** none in the app. Approved.
 - v1.19 (2026-12-28, BL-142, accepted by the user): the sim's worker stands at its budget in the mixed town with the balanced wind (Simplifications). Text only: budgets, scenes and tests' limits unchanged. Approved.

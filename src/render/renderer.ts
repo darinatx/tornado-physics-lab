@@ -704,7 +704,8 @@ export function createRenderer(
       // Of all that, only what can be in the picture is drawn (REND-51).
       camera.updateMatrixWorld();
       inView.setFromProjectionMatrix(seen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-      for (const layer of [houses, blocks, trees, poles, vehicles]) layer.show(inView);
+      for (const layer of [blocks, trees, vehicles]) layer.show(inView);
+      for (const layer of [houses, poles]) layer.show(inView, eye.far);
       const det = getDetail();
       if (det) {
         detail.sync(det.view, damageColors);
@@ -738,7 +739,7 @@ export function createRenderer(
         puffs.sync(up.pieces, up.version, debrisScale, t);
         puffs.update(t, camera, renderer.getDrawingBufferSize(bufSize).y, renderer.getPixelRatio());
         const st = getSettled();
-        settledLayer.sync(st.pieces, debrisScale, st.dropped, st.version);
+        settledLayer.sync(st.pieces, debrisScale, st.dropped, st.version, eye);
       }
 
       // (What the storm layer draws in its own way isn't brought up to date, REND-41.)

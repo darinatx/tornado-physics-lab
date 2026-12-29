@@ -1,6 +1,6 @@
 # Spec 07 — Instruments & UI
 
-Status: Approved (v1.36) — Phases 1–4, 9, 10, 12, 13, 15
+Status: Approved (v1.37) — Phases 1–4, 9, 10, 12, 13, 15
 
 ## Purpose
 
@@ -247,11 +247,11 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
   shows its kind, damage indicator, DOD and survey estimate from that indicator's own table, and what
   failed in order: each kind of part, how many of how many, the wind at the first, and whether wind,
   debris or a falling support did it. The tally counts all buildings
-  (INST-09). The **Town** control switches between the mixed town and houses only (CITY-08), and *(v1.35, until Phase 16's towns replace them)* two previews: four square miles of homes, each of another age *(v1.36; before, a winding street)*, and four mixed towns side by side. "City all round (look only)" under
-  Display draws the mixed town again and again to the horizon (Spec 24, Slice A's two previews; REND-50).
+  (INST-09). The **Town** control switches between the mixed town and houses only (CITY-08), and *(v1.37)* one generated town of each type, from a farm town to a major metro, marked as previews until Phase 16's town picker takes their place (Spec 24).
 - **INST-24** *(v1.29)*: Every preset, on the storm's track, starts outside the town (its 2.6 km square)
   at every Direction setting; at the default Direction the EF0–EF2 presets are at full strength before
-  their centre enters it.
+  their centre enters it. *(v1.37)* A Direction, speed or time that is changed while the tornado waits to be spawned sets its start anew, so that the
+  path's middle still lies in the town's middle, however long it is; once it runs, it goes on from where it is.
 - **INST-25** *(v1.30)*: Clicking a pole or a vehicle (Spec 23) shows its card: what it is; a pole's damage on DI 24 and
   what broke it (wind, a falling neighbor, a tree, debris); whether a vehicle stands, slid, tipped or
   flew, how far it went, and what set it off, with the wind there.
@@ -339,6 +339,7 @@ function mountReadout(host: HTMLElement): { update(r: Readout): void };
 
 ## Changelog
 
+- v1.37 (2026-12-29, Phase 16 slice C): five generated towns in the Town list in place of the two previews, and the look-only city under Display is gone (INST-09); a path changed before the spawn starts anew (INST-24). Approved.
 - v1.36 (2026-12-28, Phase 16 slice B): the winding street's place in the Town list goes to four square miles of homes by age (INST-23). Approved.
 - v1.35 (2026-12-28, Phase 16 slice A): two preview towns in the Town list and the look-only city under Display (INST-23). Approved.
 - v1.34 (2026-12-28, the user's request): what the status line and the readout say while a run waits for its debris (Spec 16 v1.21, REP-28). Approved.

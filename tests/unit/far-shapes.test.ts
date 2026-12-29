@@ -7,7 +7,7 @@ import { panelBase, panelCenter, panelHeight, sectionGeometry, toWorld } from ".
 import type { Building } from "../../src/core/damage/types";
 import { FarList, simpleFrom } from "../../src/render/farShapes";
 import type { Eye } from "../../src/render/farShapes";
-import { createHouseLayer, houseInstances, houseParts, joined } from "../../src/render/houses";
+import { createHouseLayer, flatwise, houseInstances, houseParts, joined } from "../../src/render/houses";
 import type { Inst } from "../../src/render/houses";
 import { createTreeLayer } from "../../src/render/trees";
 import { twoStorySpec } from "../../src/sim/city";
@@ -223,6 +223,51 @@ describe("Spec 06 v1.48 — simpler shapes from afar", () => {
   const A: Eye = { x: 0, y: 5, z: 0, far: 2000 };
   const B: Eye = { x: 5000, y: 5, z: 0, far: 2000 };
   const OFF: Eye = { x: 2500, y: 20, z: 9000, far: 2000 };
+
+  test("REND-55: a generated town's damaged homes are drawn by squares; from afar their thin parts lose only their edges, thick ones nothing", () => {
+    const thin = FAR_SHAPES.thin;
+    // The same box, its thinnest side up.
+    const list = damaged(60, 17).map((b, i) => Object.assign(b, { x: 4000 * (i % 2) + 10 * i }));
+    for (const b of list)
+      for (const part of houseParts(b, false).boxes) {
+        const turned = flatwise(part);
+        expect(turned.s[1]).toBe(Math.min(...part.s));
+        expect(volume([turned])).toBeCloseTo(volume([part]), 9);
+        for (const [x, y, z] of corners(turned)) expect(inside(part, x, y, z)).toBe(true);
+      }
+    const homes: Building[] = [];
+    const layer = createHouseLayer();
+    const frustum = new THREE.Frustum(...Array.from({ length: 6 }, () => new THREE.Plane(new THREE.Vector3(1, 0, 0), 1e6)));
+    // (How deep in the picture something is: from the first homes on, toward the second ones.)
+    const eye = { x: 0, y: 10, z: 0, far: 6000 };
+    [frustum.planes[5]!.normal.x, frustum.planes[5]!.constant] = [1, 100];
+    layer.sync(homes, false, eye);
+    for (let n = 0; n < list.length; n += 7) {
+      homes.push(...list.slice(n, n + 7));
+      layer.sync(homes, false, eye);
+    }
+    layer.show(frustum, eye.far);
+    const drawn = (layer.group.children as THREE.InstancedMesh[]).filter((o) => o.visible && o.geometry.type !== "gable");
+    const m = new THREE.Matrix4();
+    const [size, q, p] = [new THREE.Vector3(), new THREE.Quaternion(), new THREE.Vector3()];
+    const seen = { near: 0, far: 0, thick: 0 };
+    for (const o of drawn) {
+      const a = o.instanceMatrix as unknown as THREE.InterleavedBufferAttribute;
+      const tri = o.geometry.index!.count / 3;
+      if (tri === 8) continue;
+      for (let k = 0; k < o.count; k++) {
+        const at = a.offset + 16 * k;
+        m.fromArray(a.data.array, at).decompose(p, q, size);
+        if (!m.elements.slice(0, 3).some(Boolean)) continue;
+        const far = p.x > 3000;
+        const flat = Math.min(size.x, size.y, size.z) <= thin + 1e-5;
+        expect(tri).toBe(far && flat ? 4 : 12);
+        if (far && flat) expect(size.y).toBeLessThanOrEqual(thin + 1e-5);
+        seen[!flat ? "thick" : far ? "far" : "near"]++;
+      }
+    }
+    expect(Math.min(...Object.values(seen))).toBeGreaterThan(20);
+  });
 
   test("REND-45: houses follow the camera: jumps, a hit from afar, damage colors on the way, the detail zone, another town, a lost context", () => {
     const town = (seed: number) => damaged(400, seed).map((b, i) => Object.assign(b, { x: (i % 2 ? 5000 : 0) + 20 * (i % 20), z: 30 * Math.floor(i / 20) }));

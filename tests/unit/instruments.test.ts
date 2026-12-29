@@ -10,6 +10,7 @@ import { baseState, noTrack } from "../helpers";
 import { efRating, msToMph } from "../../src/core/wind/efScale";
 import { carriedFactors, carriedWeight, envFactor, twoCellBlend, windAt, windComponents } from "../../src/core/wind/windField";
 import { createSim } from "../../src/sim/loop";
+import type { TornadoParams } from "../../src/sim/types";
 import { defaultParams } from "../../src/sim/types";
 import { buildControlDefs } from "../../src/ui/controls";
 import { computeReadout, computeTally } from "../../src/ui/readout";
@@ -484,6 +485,29 @@ describe("Spec 07 — spawning", () => {
     sim.advance(0.5);
     expect(sim.time).toBe(0);
     expect(gate.waiting).toBe(true);
+  });
+
+  test("INST-24: a path made longer, faster or turned while the tornado waits has its middle in the town's middle again; once it runs it goes on from where it is", async () => {
+    const { createSpawnGate } = await import("../../src/ui/spawnGate");
+    const sim = createSim({ buildings: false, track: "straight" }, 1);
+    const gate = createSpawnGate(sim, 1);
+    let placed = 0;
+    gate.onPath = () => (placed++, sim.reset(), gate.wait());
+    const set = (p: Partial<TornadoParams>) => (sim.setParams(p), Object.keys(p).forEach((k) => gate.changed(k)));
+    const start = () => sim.snapshot.tornado.center;
+    for (const [k, p] of [{ tMature: 700 }, { translationSpeed: 20 }, { heading: 120 }].entries()) {
+      set(p);
+      expect(placed).toBe(k + 1);
+      const { translationSpeed: v, tUp, tMature, tRope } = sim.params;
+      expect(Math.hypot(start().x, start().z)).toBeCloseTo((v * (tUp + tMature + tRope)) / 2, 6);
+    }
+    set({ vPeak: 70 });
+    expect(placed).toBe(3);
+    gate.spawn();
+    sim.advance(0.1);
+    set({ tMature: 100 });
+    expect(placed).toBe(3);
+    expect(sim.time).toBeGreaterThan(0);
   });
 });
 

@@ -270,6 +270,10 @@ export const FAR_SHAPES = {
   size: 1.2,
   /** Simple once that is smaller than this (pixels across): 2.8 km away in a picture 1080 pixels tall. */
   pixels: 0.5,
+  /** A board, wall or roof at most this thick (m) is drawn without its edges from where they cover less than that (REND-55): 0.5 km. */
+  thin: 0.2,
+  /** Damaged homes of a generated town are kept, looked at and drawn by squares this large (m). */
+  square: 1600,
   /** In full again only when nearer than the limit by this share of it. */
   margin: 0.05,
   /** Looked at again when the camera has moved by this share of the limit. */
@@ -280,8 +284,10 @@ export const FAR_SHAPES = {
 } as const;
 
 /** Debris at rest is drawn by blocks of `size` instances (0.3 MB; sending one piece costs what its whole buffer does: 0.2 ms a MB, measured on an Apple
- *  M5), at most this many instances in all, 38 MB on the graphics card (REND-33). */
-export const SETTLED_BLOCKS = { size: 4096, most: 500_000 } as const;
+ *  M5), at most this many instances in all, 46 MB on the graphics card (REND-33). A block holds what lies in one square of `cell` m a side; one whose
+ *  nearest corner is so far off that `flat` m cover less than FAR_SHAPES.pixels (0.7 km in a picture 1080 pixels tall) is drawn without the edges of
+ *  what is thinner than that (REND-55). */
+export const SETTLED_BLOCKS = { size: 4096, most: 600_000, cell: 1000, flat: 0.3 } as const;
 
 /**
  * When a tree that moved is drawn anew (REND-53). One within `near` m that moved by `pixels` across or more in the picture, or lost something, at once.

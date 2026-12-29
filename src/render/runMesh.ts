@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { grown } from "../core/math/grow";
 import { CellDraws } from "./cellDraws";
-import type { inCells } from "./cellDraws";
+import type { inCells, Simple } from "./cellDraws";
 import { SlotRuns } from "./slotRuns";
 import { ChangedSlots } from "./uploads";
 
@@ -47,6 +47,8 @@ export class RunMesh {
     private readonly material: THREE.Material,
     /** Slots a thing gets at a time. */
     private readonly step?: number,
+    /** What is drawn of a part far off. */
+    private readonly simple: Simple | null = null,
   ) {}
 
   /** All things afresh: `lists[i]` are thing i's parts; with room for twice as many, or twice `least`. (None: no mesh.) */
@@ -110,8 +112,15 @@ export class RunMesh {
     cells!.wrote(this.changed.mark(mesh.instanceMatrix, mesh.instanceColor));
   }
 
-  show(frustum: THREE.Frustum): void {
-    this.cells?.show(frustum);
+  /** Take its meshes away. */
+  dispose(): void {
+    this.cells?.dispose();
+    this.mesh = this.cells = null;
+    this.things = 0;
+  }
+
+  show(frustum: THREE.Frustum, far?: number): void {
+    this.cells?.show(frustum, far);
   }
 
   private numbers(): [Float32Array, Float32Array] {
@@ -126,7 +135,7 @@ export class RunMesh {
     this.group.add(mesh);
     this.mesh = mesh;
     this.changed = new ChangedSlots();
-    this.cells = new CellDraws(mesh, this.starts());
+    this.cells = new CellDraws(mesh, this.starts(), null, this.simple);
   }
 
   /** The slot at which each cell's begin (as built or closed up). */

@@ -11,7 +11,8 @@ import { LAYOUT, TWO_STORY } from "../config/buildings";
 import { CORE_ROOM, doorPanel, faceTangent, interiorWalls, LOCAL_NORMALS, lowerWall, panelBase, panelCenter, panelHeight, sectionGeometry, townDoorX, toWorld } from "../core/damage/layout";
 import type { Building } from "../core/damage/types";
 import { inCells } from "./cellDraws";
-import { FarList } from "./farShapes";
+import type { Simple } from "./cellDraws";
+import { FarList, flatBox } from "./farShapes";
 import type { Eye } from "./farShapes";
 import { RunMesh } from "./runMesh";
 
@@ -324,23 +325,68 @@ export interface HouseLayer {
   readonly group: THREE.Group;
   /** Rebuild houses whose damage changed (or everything after a reset / color change), and those that became near or far for `eye`. */
   sync(buildings: readonly Building[], damageColors: boolean, eye?: Eye | null): void;
-  /** Draw those in view only (REND-51); until then all are drawn. */
-  show(frustum: THREE.Frustum): void;
+  /** Draw those in view only (REND-51); until then all are drawn. `far`: from how far on shapes are simple (m, Eye.far). */
+  show(frustum: THREE.Frustum, far?: number): void;
 }
 
 const MOST_GABLES = 2;
+
+const HALF = Math.SQRT1_2;
+/** The same box, with its thinnest side as its local Y. */
+export function flatwise({ p, q, s, color }: Inst): Inst {
+  if (s[1] <= s[0] && s[1] <= s[2]) return { p, q, s, color };
+  return s[2] <= s[0] ? { p, q: mul(q, [HALF, 0, 0, HALF]), s: [s[0], s[2], s[1]], color } : { p, q: mul(q, [0, 0, -HALF, HALF]), s: [s[1], s[0], s[2]], color };
+}
+
+/** Homes drawn together: all of a hand-made town, or those of a generated one that the storm has changed in one square of the ground (its own small
+ *  buffers, so that more of them never have the whole layer sent anew). */
+interface Square {
+  boxes: RunMesh;
+  /** What is thicker than FAR_SHAPES.thin: whole also from afar. */
+  solid: RunMesh | null;
+  gables: RunMesh;
+  homes: number;
+}
 
 export function createHouseLayer(): HouseLayer {
   const group = new THREE.Group();
   const [box, gable] = [new THREE.BoxGeometry(1, 1, 1), gableGeometry()];
   // (By these names a generated town's tiles find the shapes: townView.ts.)
   [box.name, gable.name] = ["box", "gable"];
-  const boxes = new RunMesh(group, box, new THREE.MeshLambertMaterial());
-  const gables = new RunMesh(group, gable, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), MOST_GABLES);
+  const [plain, twoSided] = [new THREE.MeshLambertMaterial(), new THREE.MeshLambertMaterial({ side: THREE.DoubleSide })];
+  const flat = { shape: flatBox(box), size: FAR_SHAPES.thin };
+  const mesh = (g: THREE.BufferGeometry, step?: number, simple: Simple | null = null) => new RunMesh(group, g, g === gable ? twoSided : plain, step, simple);
+  const squares: Square[] = [{ boxes: mesh(box), solid: null, gables: mesh(gable, MOST_GABLES), homes: 0 }];
+  const bySquare = new Map<string, Square>();
+  /** Each home's square, and its number there. */
+  let at: { o: Square; k: number }[] = [];
   let distance = new FarList(0, () => ({ x: 0, z: 0 }));
   let lastList: readonly Building[] | null = null;
   let lastColors: boolean | null = null;
   let revs: number[] = [];
+  const thick = (b: Inst): boolean => Math.min(...b.s) > FAR_SHAPES.thin;
+
+  /** More homes, each in its square, in the order they come. */
+  function append(more: readonly Building[], parts: readonly ReturnType<typeof houseParts>[]): void {
+    const lists = new Map<Square, ReturnType<typeof houseParts>[]>();
+    more.forEach((b, k) => {
+      const key = `${Math.floor(b.x / FAR_SHAPES.square)} ${Math.floor(b.z / FAR_SHAPES.square)}`;
+      let o = bySquare.get(key);
+      if (!o) {
+        bySquare.set(key, (o = { boxes: mesh(box, undefined, flat), solid: mesh(box, 1), gables: mesh(gable, MOST_GABLES), homes: 0 }));
+        squares.push(o);
+      }
+      at.push({ o, k: o.homes++ });
+      if (!lists.has(o)) lists.set(o, []);
+      lists.get(o)!.push(parts[k]!);
+    });
+    for (const [o, l] of lists) {
+      o.boxes.append(l.map((h) => h.boxes.filter((b) => !thick(b)).map(flatwise)));
+      o.solid!.append(l.map((h) => h.boxes.filter(thick)));
+      o.gables.append(l.map((h) => h.gables));
+    }
+  }
+
   return {
     group,
     sync(buildings, damageColors, eye = null) {
@@ -349,18 +395,21 @@ export function createHouseLayer(): HouseLayer {
         distance.crossed(eye);
         const all = buildings.map((b, i) => houseParts(b, damageColors, !!distance.far[i]));
         const cells = inCells(buildings.length, (i) => buildings[i]!);
-        boxes.build(all.map((h) => h.boxes), cells, INTACT * buildings.length);
-        gables.build(all.map((h) => h.gables), cells);
+        for (const o of squares.splice(1)) for (const r of [o.boxes, o.solid!, o.gables]) r.dispose();
+        bySquare.clear();
+        const [first] = squares as [Square];
+        first.boxes.build(all.map((h) => h.boxes), cells, INTACT * buildings.length);
+        first.gables.build(all.map((h) => h.gables), cells);
+        at = buildings.map((_, k) => ({ o: first, k }));
         revs = buildings.map((b) => b.rev);
       } else {
         // (A generated town's list grows: the homes something has happened to.)
         const n = revs.length;
         if (buildings.length > n) {
           distance.grow(buildings.length, eye);
-          const more = buildings.slice(n).map((b, k) => houseParts(b, damageColors, !!distance.far[n + k]));
-          boxes.append(more.map((h) => h.boxes));
-          gables.append(more.map((h) => h.gables));
-          for (const b of buildings.slice(n)) revs.push(b.rev);
+          const more = buildings.slice(n);
+          append(more, more.map((b, k) => houseParts(b, damageColors, !!distance.far[n + k])));
+          for (const b of more) revs.push(b.rev);
         }
         const crossed = new Set(distance.crossed(eye, FAR_SHAPES.houses));
         for (let i = 0; i < n; i++) {
@@ -368,18 +417,20 @@ export function createHouseLayer(): HouseLayer {
           if (damageColors === lastColors && revs[i] === b.rev && !crossed.has(i)) continue;
           revs[i] = b.rev;
           const h = houseParts(b, damageColors, !!distance.far[i]);
-          boxes.write(i, h.boxes, crossed.has(i));
-          gables.write(i, h.gables);
+          const { o, k } = at[i]!;
+          if (o.solid) {
+            o.boxes.write(k, h.boxes.filter((b) => !thick(b)).map(flatwise), crossed.has(i));
+            o.solid.write(k, h.boxes.filter(thick), crossed.has(i));
+          } else o.boxes.write(k, h.boxes, crossed.has(i));
+          o.gables.write(k, h.gables);
         }
       }
       lastList = buildings;
       lastColors = damageColors;
-      boxes.done();
-      gables.done();
+      for (const o of squares) for (const r of [o.boxes, o.solid, o.gables]) r?.done();
     },
-    show(frustum) {
-      boxes.show(frustum);
-      gables.show(frustum);
+    show(frustum, far) {
+      for (const o of squares) for (const r of [o.boxes, o.solid, o.gables]) r?.show(frustum, far);
     },
   };
 }

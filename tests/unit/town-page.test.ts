@@ -35,6 +35,16 @@ describe("the page's copy of a storm over a town built as it comes", () => {
     L.vehicles.sync(w.vehicles, eye, false);
     for (const l of Object.values(L)) l.show(frustum);
   };
+  /** A box by its middle, its three sides whichever way round they are listed, and its color. */
+  const boxOf = (v: number[]): string => {
+    const text = (a: number[]) => a.map((x) => (Math.abs(x) < 5e-4 ? 0 : x).toFixed(3)).join(" ");
+    const sides = [0, 4, 8].map((k) => {
+      const a = v.slice(k, k + 3);
+      const first = a.find((x) => Math.abs(x) >= 5e-4) ?? 0;
+      return text(a.map((x) => (first < 0 ? -x : x)));
+    });
+    return [text(v.slice(12, 15)), ...sides.sort(), text(v.slice(16))].join(" | ");
+  };
   /** Every shape there is, by mesh: place, turn, size and color, or a wire's ends. */
   const shapes = (L: Layers) => {
     const out = new Map<string, string[]>();
@@ -47,9 +57,11 @@ describe("the page's copy of a storm over a town built as it comes", () => {
         for (let k = 0; k < n; k++) {
           const v = of.flatMap((a) => (a ? Array.from(a.array.slice(k * a.itemSize, (k + 1) * a.itemSize)) : []));
           // (A part or a wire that isn't there has no size, or no thickness.)
-          if (o instanceof THREE.InstancedMesh ? v.slice(0, 3).some(Boolean) : v[7]) list.push(v.map((x) => x.toFixed(4)).join(" "));
+          if (o instanceof THREE.InstancedMesh ? v.slice(0, 3).some(Boolean) : v[7]) list.push(name === "houses" && o.name === "box" ? boxOf(v) : v.map((x) => x.toFixed(4)).join(" "));
         }
-        if (list.length) out.set(`${name} ${o.name || out.size}`, list.sort());
+        // (Homes that changed are in several meshes, by squares of the ground.)
+        const key = `${name} ${o.name || out.size}`;
+        if (list.length) out.set(key, [...(out.get(key) ?? []), ...list].sort());
       }
     return out;
   };

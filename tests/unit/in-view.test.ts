@@ -1,11 +1,12 @@
 /** Of the simulated town only what is in view is drawn (Spec 06 v1.54, REND-51). */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { TOWN_CELLS } from "../../src/config/render";
+import { FAR_SHAPES, TOWN_CELLS } from "../../src/config/render";
 import type { Piece } from "../../src/core/debris/piece";
 import { createRng } from "../../src/core/math/rng";
 import { createBlockLayer } from "../../src/render/blocks";
 import { CellDraws, drawnRuns, inCells } from "../../src/render/cellDraws";
+import { simpleFrom } from "../../src/render/farShapes";
 import { ChangedSlots } from "../../src/render/uploads";
 import { createHouseLayer } from "../../src/render/houses";
 import { createPoleLayer } from "../../src/render/poles";
@@ -16,7 +17,7 @@ import type { World } from "../../src/sim/world";
 import { Card } from "../card";
 import { sharedAges } from "../harness/ages";
 import { fourTowns } from "../harness/four-towns";
-import { camera, check, frustum, look, makeLayers, slotsOf } from "../harness/in-view";
+import { camera, check, frustum, holds, look, makeLayers, slotsOf } from "../harness/in-view";
 import type { Layers } from "../harness/in-view";
 import { rec } from "../houseHelpers";
 import { sharedTown } from "../towns";
@@ -37,7 +38,7 @@ describe("Spec 06 v1.54 — only what is in view of the town", () => {
   test("REND-51: runs of cells in view, with little hidden in between", () => {
     const starts = [0, 10, 20, 30, 100, 110];
     const seen = (l: number[]) => (r: number) => l.includes(r);
-    const runs = (l: number[], gap: number) => drawnRuns(5, (r) => starts[r]!, seen(l), gap);
+    const runs = (l: number[], gap: number) => drawnRuns(5, (r) => starts[r]!, (r) => (seen(l)(r) ? 1 : 0), () => gap).map(([a, b]) => [a, b]);
     expect(runs([0, 1, 2, 3, 4], 0)).toEqual([[0, 5]]);
     expect(runs([], 50)).toEqual([]);
     expect(runs([0, 2, 4], 0)).toEqual([[0, 1], [2, 3], [4, 5]]);
@@ -198,6 +199,80 @@ describe("Spec 06 v1.54 — only what is in view of the town", () => {
     for (let k = 0; k < 50; k++) (put(9000, 1 + k), expect(step(9000)).toEqual([]));
     look([0, 1, 0], [100, 1, 0]);
     expect(step()).toEqual([16, 3]);
+  });
+
+  test("REND-55: from where on what it leaves out is too small to see, a thing takes its simple shape, or isn't drawn where nothing of it shows", () => {
+    const n = 400;
+    const [full, simple] = [new THREE.BoxGeometry(2, 2, 2, 3, 3, 3), new THREE.BoxGeometry(2, 2, 2)];
+    const run = (shape: THREE.BufferGeometry | null, far?: number) => {
+      const mesh = new THREE.InstancedMesh(full, new THREE.MeshBasicMaterial(), n);
+      new THREE.Group().add(mesh);
+      // (One every 10 m into the picture, each a range by itself; every other one left of the picture.)
+      for (let i = 0; i < n; i++) mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(10 * i + 20, 1, i % 2 ? -50 - 20 * i : 0));
+      const cells = new CellDraws(mesh, Array.from({ length: n + 1 }, (_, k) => k), null, { shape, size: FAR_SHAPES.size / 4 });
+      look([0, 1, 0], [100, 1, 0]);
+      cells.show(frustum, far);
+      const how = new Map<number, number>();
+      for (const o of mesh.parent!.children as THREE.InstancedMesh[]) {
+        if (!o.visible) continue;
+        const { from, count } = slotsOf(o);
+        for (let s = from; s < from + count; s++) {
+          expect(how.has(s)).toBe(false);
+          how.set(s, o.geometry.index!.count / 3);
+        }
+      }
+      return how;
+    };
+    // At a quarter of the distance that goes for four times the size; how deep in the picture counts, from the near side on.
+    const far = 6000;
+    const limit = (i: number) => 10 * i + 20 - 1 - camera.near >= far / 4;
+    for (const shape of [simple, null]) {
+      const how = run(shape, far);
+      for (let i = 0; i < n; i += 2) expect(how.get(i), `thing ${i}`).toBe(limit(i) ? (shape ? 12 : undefined) : 108);
+      expect([...how.values()].filter((t) => t !== 108).length > 50).toBe(shape !== null);
+    }
+    // Without a limit everything is there in full.
+    expect(new Set(run(simple).values())).toEqual(new Set([108]));
+    expect(run(null).size).toBeGreaterThanOrEqual(n / 2);
+  });
+
+  test("REND-55: a wire is left out only where it would be too faint to be drawn at all; poles and arms only change shape", () => {
+    const w = sharedTown("mixed");
+    const L = createPoleLayer();
+    L.sync(w.poles!, 0, false, 1080);
+    const all = L.group.children.filter((o) => holds(o as THREE.Mesh)) as THREE.Mesh[];
+    const [pole, , , wires] = ["pole", "arm", "brace", "wires"].map((k) => all.find((o) => o.name === k)!);
+    look([-2700, 40, 0], [0, 0, 0]);
+    const far = simpleFrom(camera.fov, 1080);
+    const drawn = (key: object) => {
+      const out = new Map<number, number>();
+      for (const o of L.group.children as THREE.Mesh[]) {
+        if (!o.visible || slotsOf(o).key !== key) continue;
+        const { from, count } = slotsOf(o);
+        for (let s = from; s < from + count; s++) out.set(s, (o.geometry.index ?? o.geometry.attributes.position!).count / 3);
+      }
+      return out;
+    };
+    const keys = [slotsOf(pole!).key, slotsOf(wires!).key];
+    L.show(frustum);
+    const [poles, lines] = keys.map(drawn);
+    L.show(frustum, far);
+    const [poles2, lines2] = keys.map(drawn);
+    expect([...poles2!.keys()]).toEqual([...poles!.keys()]);
+    expect(Math.max(...poles2!.values())).toBeLessThan(Math.min(...poles!.values()));
+    expect(lines2!.size).toBeLessThan(lines!.size);
+    // The share a wire covers of the least width it is drawn at, at its nearest end (the shader's vShare).
+    const { aA, aB, aW } = wires!.geometry.attributes;
+    const pixel = (2 * Math.tan((camera.fov * Math.PI) / 360)) / 1080;
+    const p = new THREE.Vector3();
+    let most = 0;
+    for (const s of lines!.keys()) {
+      if (lines2!.has(s) || !(aW!.getY(s) > 0)) continue;
+      const deep = Math.min(...[aA!, aB!].map((a) => -p.fromBufferAttribute(a, s).applyMatrix4(camera.matrixWorldInverse).z));
+      most = Math.max(most, (1.6 * aW!.getY(s)) / (1.2 * pixel * deep));
+    }
+    expect(most).toBeGreaterThan(0.02);
+    expect(most).toBeLessThan(0.03);
   });
 
   test("REND-51: bounds grow at once and shrink again soon; slots made later are drawn too", () => {

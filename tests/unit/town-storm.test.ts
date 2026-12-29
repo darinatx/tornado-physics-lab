@@ -7,7 +7,12 @@ import { createSim } from "../../src/sim/loop";
 import { initRapier } from "../../src/sim/structureWorld";
 import { TownHome } from "../../src/sim/towns/home";
 import { wholeTown } from "../../src/sim/towns/whole";
+import { MS_PER_MPH } from "../../src/config/units";
+import { PRESETS } from "../../src/config/presets";
+import { TOWN_TILES } from "../../src/config/towns";
 import type { Building } from "../../src/core/damage/types";
+import { windAt } from "../../src/core/wind/windField";
+import { reachOf } from "../../src/sim/towns/coming";
 import { firstDifference, STORM, storm } from "../harness/town-storm";
 import type { Run } from "../harness/town-storm";
 
@@ -40,6 +45,26 @@ describe("a storm over a town built as it comes", () => {
     expect(turned).toBeGreaterThan(2);
     expect(run.alarms).toEqual([]);
     expect(run.tiles).not.toEqual(asItComes.tiles);
+  });
+
+  test.each(PRESETS)("TOWN-23: $name: outside the tiles that are there no wind reaches the EF scale", ({ params }) => {
+    // (The tornado and its parent storm alone, three moments of it at full strength.)
+    const sim = createSim({ buildings: false, multiVortex: true, stormWinds: true, track: "storm" }, 1, { ...params, tUp: 10, terrain: "suburban" });
+    let wind = 0;
+    for (const when of [11, 17, 23]) {
+      while (sim.time < when) sim.advance(1 / 30);
+      const s = sim.snapshot.tornado;
+      const reach = reachOf(s);
+      for (let x = s.center.x - 9000; x <= s.center.x + 9000; x += 120)
+        for (let z = s.center.z - 9000; z <= s.center.z + 9000; z += 120) {
+          if (reach.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + TOWN_TILES.ahead)) continue;
+          const w = windAt({ x, y: 6, z }, s, sim.snapshot.terrain);
+          wind = Math.max(wind, Math.hypot(w.x, w.y, w.z));
+        }
+    }
+    expect(wind).toBeGreaterThan(5);
+    // (Where it begins. That a home is looked at only within the damage range is Spec 03's rule for every town.)
+    expect(wind).toBeLessThan(65 * MS_PER_MPH);
   });
 
   test("TOWN-23: a question about a tile that hasn't joined is counted", () => {

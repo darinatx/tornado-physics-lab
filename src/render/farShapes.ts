@@ -2,6 +2,7 @@
  * Which houses and trees are far enough from the camera for a simpler shape (Spec 06 v1.48, REND-45): those where `FAR_SHAPES.size` covers
  * less than `FAR_SHAPES.pixels` of the picture.
  */
+import * as THREE from "three";
 import { FAR_SHAPES } from "../config/render";
 import { grown } from "../core/math/grow";
 
@@ -17,6 +18,14 @@ export interface Eye {
 export function simpleFrom(fov: number, height: number): number {
   const pixel = (2 * Math.tan((fov * Math.PI) / 360)) / Math.max(height, 1);
   return FAR_SHAPES.size / (FAR_SHAPES.pixels * pixel);
+}
+
+/** A unit box without its edges: the two sides across its thickness (local Y), a third of its triangles (REND-55). */
+export function flatBox(box: THREE.BoxGeometry): THREE.BufferGeometry {
+  const g = box.clone().toNonIndexed();
+  const N = g.attributes.normal!;
+  g.setIndex(Array.from({ length: N.count }, (_, k) => k).filter((k) => Math.abs(N.getY(k)) > 0.5));
+  return g;
 }
 
 /** The near and the far ones of `n` things that keep their places, as the camera moves. */

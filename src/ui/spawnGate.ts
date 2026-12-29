@@ -3,6 +3,9 @@
  * lifecycle's zero strength: no funnel, no wind) until Spawn; Restart and choosing a preset
  * return to waiting. The chosen sim speed applies once it runs.
  */
+/** Settings that a path's length or direction follows from: its middle lies in the town's middle, so its start goes by them. */
+const PATH_SETTINGS: ReadonlySet<string> = new Set(["heading", "translationSpeed", "tUp", "tMature", "tRope"]);
+
 export interface SpawnGate {
   readonly waiting: boolean;
   /** Start the run at the chosen speed. */
@@ -11,6 +14,10 @@ export interface SpawnGate {
   wait(): void;
   /** The speed chosen in the panel; applied now if running, else on spawn. */
   setSpeed(k: number): void;
+  /** This setting has a new value (a slider was let go of). */
+  changed(setting: string): void;
+  /** Called when the path has changed while the tornado waits: it has to start somewhere else. */
+  onPath?: () => void;
   /** Called whenever `waiting` changes. */
   onChange?: (waiting: boolean) => void;
 }
@@ -32,6 +39,9 @@ export function createSpawnGate(sim: { setTimeScale(k: number): void }, speed = 
       waiting = true;
       sim.setTimeScale(0);
       gate.onChange?.(waiting);
+    },
+    changed(setting) {
+      if (waiting && PATH_SETTINGS.has(setting)) gate.onPath?.();
     },
     setSpeed(s) {
       k = s;

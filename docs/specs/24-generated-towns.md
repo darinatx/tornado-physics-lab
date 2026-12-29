@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.31) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.32) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
 and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28 and 29.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
@@ -73,15 +73,16 @@ A metro of 2.3 million homes can't be built house by house, and needn't be. It e
 
 ### Slice C: tiles drawn, built and left behind
 
-**One city, three makers.** A town's plan and tiles are pure functions of its type and number, so no layout is ever sent from one thread to another. The sim's worker, the heavy engine's worker and a worker that lays out for the picture each make the plan (0.9 s for the largest, at the same time) and the
-tiles they need. The page itself makes neither. A message says which tile, not what is in it.
+**One city, many makers.** A town's plan and tiles are pure functions of its type and number. So the sim's worker and the heavy engine's each make the plan (0.9 s for the largest, at the same time) and the tiles they need, and so do the workers that lay out for the picture (up to three), and none has to ask another.
+- *Ahead of the storm* a worker of its own lays out the sim's next tiles and the sums of the next roughness window, asked for as the storm nears them. If one isn't ready at the step that needs it, the sim makes it there and then. It is the same tile, so the run is the same to the last bit whoever was faster (TOWN-22, TOWN-28).
+- *The page makes neither plan nor tiles.* When a tile joins, the message of that step brings what is on it: the name plates of its homes, its trees, poles and cars. The picture's finished buffers come from its own workers. The two show the same city because both follow from the same number (TOWN-26).
 
 **Joining.** At every damage step the sim asks which tiles the storm could reach before the next one, and those join the world, by the storm's place and nothing else:
 - every tile that touches the damage range (6 radii of maximum wind) of the storm's place, or its hot zone, widened by `TOWN_TILES.ahead` = 120 m: seconds of the storm's way, the tilt of a tall building's edge, and the lag of the heavy engine;
 - every tile under a flying piece that is low enough to come down before the next look: its height over its fastest fall, and as far to each side as it can fly in that time, but at least 60 m;
 - a setting changed on the way (radius, speed, direction) is looked at the same way at the next damage step, before anything uses it.
 
-What joins goes to the end of the world's lists of homes, trees, poles and cars, tile by tile in the order of the tiles' numbers. Numbers already given never change. The heavy engine and the page are told in the same message as everything else of that step, so they join it at the same place in the order of events.
+What joins goes to the end of the world's lists of homes, trees, poles and cars, tile by tile in the order of the tiles' numbers. Numbers already given never change. The heavy engine is told which tile, the page what is on it, each in the same message as everything else of that step, so they join it at the same place in the order of events.
 Asking for a place that hasn't joined is an error that the alarm for impossible values counts (SIM-18): no wind, piece, tree or car may do it.
 
 **A home is a name plate until something happens to it.** Of a joined home the world holds its place, size, look and results (0.4 kB). Its walls, roof, windows and strengths (22 kB) are made when the wind that could break something, a piece of debris or the inspector asks for them, from a random stream of its own number, so when that happens can't change
@@ -104,12 +105,12 @@ Heavy pieces have to come to rest for that. A roof section trembling under a fal
 - *The map's edge for debris* (12 km square, Spec 04): once the storm is half way from its middle to its edge (3 km), its middle comes to the storm. A side behind the storm waits where it is as long as anything is in the air out there. On an ordinary path it never moves.
 - *The ground's tracks* are made tile by tile where the wind is, as now, and have no edge any more but the map's.
 
-**Drawn.** All tiles whose nearest point is within 12 km of the camera are laid out by the view's worker, in view first and nearest first, and kept until they are 13.5 km away. Each is handed over once, as finished buffers: simple shapes for every tile, and everything in full for those within the reach of *full* (Spec 06). A tile in which something has changed is drawn from the world's own homes, trees, poles and cars instead, as the hand-made towns are.
+**Drawn.** All tiles whose nearest point is within 12 km of the camera are laid out by the view's worker, in view first and nearest first, and kept until they are 13.5 km away. Each is handed over once, as finished buffers: simple shapes for every tile, and everything in full for those within the reach of *full* (Spec 06). Once a tile has joined, its trees, poles and cars are drawn from the world's own instead, as the hand-made towns' are; its homes stay in the finished buffer, and each is taken out of it and drawn part by part from the moment something happens to it.
 Until its tile is there, the ground shows the city's color.
 
 **Roads.** One lookup serves a whole town: it asks the tile a point lies in, whose own list already holds the main roads and corners round it. Main roads carry a pole line on one side, each line drawn by the tile edge it belongs to, so both neighbors have the same poles. A car in a garage comes with its home.
 
-**In the app until slice D brings the picker:** one town of each type in the Town list, marked as a preview, with the path over homes, since the land for shops, downtown, apartments and industry is still grass. The three look-only previews of slices A and B (four mixed towns, the city all round, four square miles by age) go.
+**In the app until slice D brings the picker:** one town of each type in the Town list, marked as a preview, with the path over homes, since the land for shops, downtown, apartments and industry is still grass. The look-only previews of slices A and B are gone from the app. Four square miles by age stay as a town for tests, and so do four mixed towns side by side.
 
 ### How a town is made
 
@@ -275,11 +276,11 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
 - **Half-acre lots** are 24–44 m apart along streets half as far apart again as others; in small towns and the country, whose pieces are too small for that, 44–72 m apart along ordinary ones *(estimates, for the plan's 300 homes a km²)*.
 - **What is left over:** in a tile in fifty at most two streets still come closer to each other than they should, or one bends too sharply, where a highway cuts the tile badly; and a piece of land in a hundred that no road reaches stays grass (TOWN-35, TOWN-40).
 
-**Slice B's preview,** "Four square miles by age" in the Town control: one square mile of each age, two by two, main roads round and between them. It takes the winding street's place, and goes when slice D brings the first whole town.
+**Slice B's preview,** four square miles by age, was in the app until slice C: one square mile of each age, two by two, main roads round and between them. It is a town for tests now.
 
 ### Slice A's two previews
 
-*Approved, slice A.* Both answer a question before the generator exists, and both go again when slices B and C bring the real thing.
+*Slice A; both have left the app since (slices B and C).* Both answered a question before the generator existed. What they showed is kept here, since later decisions rest on it.
 
 **A winding street** ("Winding street" in the Town control). A country road runs north to south to the haze; along the neighborhood it is a collector with curbs. A local street leaves it, bends twice one way and the other, and ends in a turning circle.
 - About 30 houses stand along it as lots do in suburbs since the 1970s: their middle 20.5 m from the street's, as in the mixed town, facing it within the few degrees houses are turned there, no wall nearer than 7.5 m to a curb (a car's room on every drive), and at least 4.6 m between two houses *(estimate: two side yards of 7.5 ft)*. Lots on the outside of a bend and round the circle widen toward the back.
@@ -468,7 +469,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
   at a given wind (±0.3 DOD*).
 - **TOWN-21**: A tile is the same whichever tiles were made before it, on any thread, and every street, curb and line of poles that crosses from one tile to the next meets its other half (±1 mm).
 - **TOWN-22**: A storm over a city built as it comes and the same storm with everything in its reach built beforehand (the same tiles, in the same order) give the same run, to the last bit.
-- **TOWN-23**: Nothing is reached before it is built: over every preset, at 1× and 4×, with the direction changed on the way, no damaging wind, gust, falling tree or piece of debris gets to a tile that isn't. A piece that comes down kilometres
+- **TOWN-23**: Nothing is reached before it is built: for every preset, and with the direction changed on the way, no damaging wind, gust, falling tree or piece of debris gets to a tile that isn't. (How fast it is watched doesn't matter: tiles join by the storm's place.) A piece that comes down kilometres
   away finds the houses there.
 - **TOWN-24** *(validation, timed)*: The same storm over the same neighborhood costs at most 5%* more a step in a major metro than in a town that ends where the storm's reach does.
 - **TOWN-25**: Only tiles that are in view and nearer than 12 km are drawn, and all of those are: once the town is loaded, after a quick turn or a jump to another view inside the circle none is missing for longer than one frame*, and none appears out of nothing that is larger than a pixel*. A jump
@@ -592,14 +593,16 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 29. **Neighborhoods smaller than a tile, each with a layout of its own** (slice B, the user's wish): what made the mock-up's squares unique were its 40-acre pieces. The age stays that of the quarter (decision 23), so counts and looks of the homes don't change. Neighboring quarters agree without asking all round: every other quarter, as on a chessboard, chooses freely, and those between them avoid what their neighbors have.
 30. **Bend the streets less rather than space them wider** (slice B, the user's finding): wider spacing alone emptied land where two streets no longer fitted into 150 m. Land now bends by as much as its own streets have to spare, so narrow neighborhoods are straighter and wide ones wind more.
 31. **Positions count from the path's middle, always** (slice C). Moving the origin with the map would shift every number on every thread at the same step, for at most 10% of the heavy engine's time at 25 km, and only there.
-32. **Every thread lays out its own tiles** (slice C): the same numbers come out, and a tile's layout (homes, 2,000 trees, lists) takes longer to copy between threads than to make.
+32. **The threads that compute lay out their own tiles, the page is told** (slice C): the same numbers come out, and laying a tile out takes the sim and the heavy engine no longer than copying it between them. The page would need the plan for that (0.9 s and its memory) and has no time to spare; for it the name plates, trees, poles and cars of a tile are sent once.
 33. **Joining by the storm's place, not by free time** (slice C). A tile that joined when a thread happened to be idle would give each run numbers of its own.
 34. **Homes made on demand, one by one** (slice C), not tile by tile: a piece that comes down 5 km away opens the few homes it can hit, not 700, and the homes at the edge of the reach, whose wind never breaks a shingle, are never opened at all. That is most of the memory the target needs.
 35. **Folded by difference, not by summary** (slice C): the difference from a new home is as small as a summary and loses nothing, so a storm that turns back needs no rule of its own.
-36. **Live layers only where something changed** (slice C): a tile the storm hasn't touched is the picture's own copy, so the page needs no homes, trees or cars of it.
+36. **Homes drawn by themselves only once something happened to them** (slice C): most homes in the storm's reach never lose a shingle, and as part of the tile's finished buffer they cost the page nothing. Trees, poles and cars sway, bend or move all round the storm, so they are drawn live as soon as their tile joins.
+37. **A thread that lays out ahead, and no waiting for it** (slice C): laying out a tile in the step that needs it held the sim up for 10 to 30 ms, and a new roughness window for longer. Waiting for a thread would make a run depend on the clock. So its work is only taken if it is there, and the result is the same either way.
 
 ## Changelog
 
+- v0.32 (2026-12-29, slice C): who makes what, as built: a thread lays out ahead of the storm, and the page is told what is on a joined tile (One city, many makers; Drawn; decisions 32, 36 and 37). The previews of slices A and B have left the app.
 - v0.31 (2026-12-29, slice C): the map that moves as built: the roughness window goes by what the storm can damage and is made ahead of time, the debris map's middle comes along every 3 km; TOWN-28 compares the wind at a roof, since the logarithm of a roughness length near 1 m says nothing.
 - v0.30 (2026-12-29, slice C): when a tile is left and when it comes back, as built and tested: by what still moves in earnest and by how much more wind its homes would stand; inside pressure on joining and coming back is the outside's.
 - v0.29 (2026-12-29, slice C): slice C's part approved: how tiles are drawn, join the sim, are left behind and how the map moves (Slice C, decisions 31 to 36); positions 25 km out checked (Cost); TOWN-25 and TOWN-28 say what can be measured.

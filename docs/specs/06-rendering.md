@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.58) — Phases 1–4, 9, 10, 12–16
+Status: Approved (v1.59) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -220,6 +220,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 | camera maxDistance | m | 120000 | v1.20: far enough to watch the whole parent storm grow (was 15000, the town) |
 | FAR_SHAPES size / pixels | m / px | 1.2 / 0.5 | v1.48: houses and trees in simpler shapes from where this size covers less than that (REND-45) |
 | FAR_SHAPES margin / again | – | 0.05 / 0.01 | v1.48: shares of that limit: in full again only this much nearer; looked at again when the camera has moved this much |
+| FAR_SHAPES thin / square | m | 0.2 / 1600 | v1.59: a damaged home's parts up to this thick lose their edges from afar; the squares damaged homes are drawn by (REND-55) |
+| SETTLED_BLOCKS size / most / cell / flat | – / – / m / m | 4,096 / 600,000 / 1000 / 0.3 | v1.57, v1.59: debris at rest: instances to a block and in all, the square a block covers, and how thick a piece may be to lose its edges from afar (REND-33, REND-55) |
 | FAR_SHAPES houses / trees | per draw | 150 / 2000 | v1.48: changed over at most, after a jump to another view |
 | CITY_VIEW reach / blend | m / – | 12000 / 0.85 | v1.53: shapes are drawn this far out: a house (12 m) is one pixel wide there in a picture 1080 tall; from this share of it on the ground takes the city's color |
 | CITY_VIEW split / cells / keep / step | – / – / m / m | 3 / 3 / 900 / 100 | v1.53: tiles to a side of the town, and cells to a side of a tile; kept this far beyond the reach; listed anew when the camera has moved this far |
@@ -338,11 +340,11 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   drawn to its new place over the pool's step (no jumps 10 times a second). Off-white and pink,
   lit as the boxes are (sky light and sun on a seeded face), depth-tested and depth-written in
   the scene's logarithmic depth; one draw for all of them. Heavy pieces aloft stay boxes.
-- **REND-33** *(v1.34, v1.57)*: The permanent debris field (Spec 04's settled pieces) is drawn incrementally, in blocks of 4,096 instances with a small buffer
-  each: pieces that came to rest since the last draw are appended, and only their instances are uploaded; a piece hidden since (swept rubble, one a
+- **REND-33** *(v1.34, v1.57, v1.59)*: The permanent debris field (Spec 04's settled pieces) is drawn incrementally, in blocks of 4,096 instances with a small buffer
+  each, every block with what lies in one square kilometer of the ground: pieces that came to rest since the last draw are appended, and only their instances are uploaded; a piece hidden since (swept rubble, one a
   shifting house moved) is shrunk to nothing where it is drawn, uploading only the span of the hidden ones; the whole field is rewritten only when the
   enlargement changes. A block out of view isn't drawn. The sim keeps the last 150,000 pieces; those it has dropped to make room stay drawn where they
-  lie, up to 500,000 instances in all, so that a long path keeps its debris. What shows is otherwise the same as drawing the field in one go. Paper
+  lie, up to 600,000 instances in all, so that a long path keeps its debris. What shows is otherwise the same as drawing the field in one go. Paper
   and insulation coming to rest are appended like any other piece (the field's version is unchanged).
 - **REND-34** *(v1.35)*: Typed buildings (Spec 22) are drawn from their state alone, in one draw
   call a shape *(v1.39: boxes, a gable's end wedges and spires; v1.52: windows; four)*: a wall bay, pane, door, parapet, sign band, walkway, rooftop unit, roof cell, wall between
@@ -465,11 +467,11 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   that covers what the glass it stands for would (REND-32's rule); each turns as it flies and flashes when it mirrors the sun or the bright sky.
 - **REND-49** *(v1.53)*: Roads that aren't a grid (Spec 24, lines and arcs) are drawn in the ground's own material as the grid's streets are (REND-35): from the very lists the sim looks them up in,
   so that what is drawn at a point is what `surfaceAt` gives there, with edges sharp at any distance; front walks too *(v1.55)*. A lawn beside such roads has no lot pattern, since it isn't cut into the grid's lots.
-- **REND-50** *(v1.53, for Spec 24's look-only city)*: With "City all round" on, the mixed town is repeated on every side of itself, by whole blocks (2,600 × 2,530 m), so that each town's last street is the
-  next one's first. It is cut into tiles, nine a town. **Every tile that is in view and nearer than 12 km is drawn in the same picture,** after a quick turn or a jump to another view too, and no other is. Within the distance of
-  REND-45 it is drawn as the town is, by cells of a third of a tile (parked cars in their simple shape throughout), also where a building only reaches into the picture from a cell outside it; until that is made, and beyond, as simple shapes, in which every building and tree has its own place, size, angle, height and color. None stands
-  on the town itself, whose own things are drawn as ever. Past 12 km the ground has the color of what stands there, seen as flat as one looks. The switch works with the mixed town only, changes nothing in the sim,
-  and with it off the picture is the one from before. It holds for another seed or town, the storm on and off, and a lost graphics context.
+- **REND-50** *(v1.53; v1.58: for generated towns, Spec 24)*: A generated town is drawn whole, in tiles of a quarter section. **Once it is loaded, every tile that is in view and nearer than 12 km is drawn in the same
+  picture,** after a quick turn or a jump to another view too, and no other is. Within the distance of REND-45 it is drawn in full, by cells of a third of a tile (parked cars with wheels and windows within 200 m), also where a
+  building only reaches into the picture from a cell outside it; until that is made, and beyond, as simple shapes, in which every building and tree has its own place, size, angle, height and color. A home that the storm changed is
+  taken out of its tile and drawn by itself; the trees, poles and cars of a tile that joined the sim are drawn by their own layers: everything once. Past 12 km the ground has the color of what stands there, seen as flat as one
+  looks. It holds for another town, the storm on and off, and a lost graphics context.
 - **REND-51** *(v1.54)*: Of the simulated town itself only what can be in the picture is drawn: its houses, typed buildings, trees, poles with their wires, and vehicles, by cells of 290 m. **Every one of which any part is in view is drawn, in the picture as it was,**
   at every step of a storm and whichever way the camera turns or jumps: also what reaches into the picture from a cell outside it, what the storm has carried or rolled out of its cell, and what was damaged, felled or parked differently while it was out of view.
   What is wholly out of view may be drawn or not; looking at one corner of the four towns, at most a third of what they hold is.
@@ -481,6 +483,13 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 - **REND-54** *(v1.58)*: The numbers of what stands in the simulated town (houses, typed buildings, trees, poles and wires, vehicles far off) are on the graphics
   card in blocks of 4,096 slots with a buffer each. A change is sent to its own block only, in one piece, when the block is drawn next; a draw reads one
   block, and what is drawn is what the layer wrote.
+- **REND-55** *(v1.59)*: What is too small to see from afar isn't drawn there, by REND-45's measure: from where on it covers less than half a pixel.
+  - *Edges:* debris at rest that is at most 0.3 m thick (from 0.7 km on in a picture 1080 pixels tall), and in a generated town the walls, roofs, panes and boards of damaged homes that are at most 0.2 m
+    thick (from 0.5 km on), are drawn as their two sides, without the edges between them. Anything thicker stays whole.
+  - *Poles:* from 0.5 km on a pole has four sides instead of eight, and its crossarm neither insulators nor braces.
+  - *Wires* are left out from where even the thickest would be too faint to be drawn (2 km): the picture is the same.
+  - The distance is how deep in the picture the nearest thing of its cell or square lies, so nothing changes too early. Everything else about them is as near: place, turn, size and color.
+  - The damaged homes of a generated town are kept and drawn by squares of 1,600 m, each with buffers of its own: only squares in view are drawn, and more of them never have the others sent anew.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -786,9 +795,11 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.59 (2026-12-29, Phase 16 slice C): what is too small to see from afar isn't drawn (REND-55), debris at rest and damaged homes are drawn by squares of the ground (REND-33). On a path of 15 km through a large city a picture had
+  grown to 19 million triangles, all debris and all damaged homes of the way among them. **Cost:** none in the physics step. Approved.
 - v1.58 (2026-12-29, Phase 16 slice C): what stands in the town is on the graphics card in small blocks (REND-54). Over a large city the layers' buffers had grown
   to 25 MB, and nearly all of them were touched in every picture, each at the cost of a whole copy. **Cost:** none in the physics step; some more draws in the
-  picture, and far fewer bytes copied. Figures in the phase doc's slice notes. Approved.
+  picture, and far fewer bytes copied. Figures in the phase doc's slice notes. REND-50 is about the generated towns, which took the place of the look-only city. Approved.
 - v1.57 (2026-12-29, Phase 16 slice C): debris at rest in blocks, kept after the sim has dropped it (REND-33), and trees redrawn when their move shows (REND-53).
   Two thirds of the page's work over a large city was sending buffers to the graphics card: when a part of one changes while a picture is being drawn
   from it, the card gets a new copy of the whole, 0.2 ms a MB (Apple M5). The debris field was one buffer of 19 MB, and once the sim's list was full it was
