@@ -166,6 +166,19 @@ describe("a storm that leaves and comes back", () => {
       expect([b.sidingLost, b.coverLost, b.holes, b.breached, b.dod]).toEqual([k.sidingLost, k.coverLost, k.holes, k.breached, k.dod]);
     });
   });
+
+  // (Last: it goes on with the run.)
+  test("TOWN-29: a home that something creeping past opened again after its tile was left is put away at the tile's next turn", () => {
+    const { sim } = folded;
+    const t = sim.world.tiles.find((o) => o.left && o.homes[1] > o.homes[0])!;
+    const h = sim.world.buildings[t.homes[0]] as TownHome;
+    expect(h.panels.length).toBeGreaterThan(0);
+    expect(h.open).toBe(true);
+    const until = sim.time + 7;
+    while (sim.time < until) sim.advance(1 / 60);
+    expect(t.left).toBe(true);
+    expect(h.open).toBe(false);
+  });
 });
 
 test("TOWN-29: a home's failures, put away, are the same to the last bit when they are asked for", () => {

@@ -83,7 +83,8 @@ export class TilesComing {
     const near = this.reached(s, TOWN_TILES.behind);
     this.world.tiles.forEach((t, n) => {
       const k = this.town.key(t.i, t.j);
-      if (!t.left && k % TOWN_TILES.leaveEvery === turn && !near.has(k) && !low.quick.has(k) && this.world.quiet(n, s, terrain)) this.world.leave(n, !this.keep);
+      if (k % TOWN_TILES.leaveEvery !== turn) return;
+      if (t.left || (!near.has(k) && !low.quick.has(k) && this.world.quiet(n, s, terrain))) this.world.leave(n, !this.keep);
     });
   }
 

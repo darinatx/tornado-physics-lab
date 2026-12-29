@@ -1,7 +1,7 @@
 # Phase 16 — City generation
 
-Status: Building (since 2026-12-28). Slices A and B are done (their notes are below) and the targets are agreed; the rest is planned. Phase 15 closed on 2026-12-28. Branch `phase-16-city-generation`, from `main` at `aab8692`, with `main` merged in at `289207f`.
-Draft specs: [24 Generated towns](../specs/24-generated-towns.md) (slice A's part is approved), [25 Farm buildings](../specs/25-farm-buildings.md). Published figures: [sources](phase-16-sources.md).
+Status: Building (since 2026-12-28). Slices A, B and C are done (their notes are below) and the targets are agreed; the rest is planned. Phase 15 closed on 2026-12-28. Branch `phase-16-city-generation`, from `main` at `aab8692`, with `main` merged in at `289207f`.
+Draft specs: [24 Generated towns](../specs/24-generated-towns.md) (the parts of slices A to C are approved), [25 Farm buildings](../specs/25-farm-buildings.md). Published figures: [sources](phase-16-sources.md).
 
 ## Goal
 
@@ -496,9 +496,16 @@ From 330 s on the storm goes past the camera at the city's middle. In this run t
 - *The mixed town, before the slice and now, side by side:* 100% of frames on time in both, the page's work at the 95th percentile 5 to 12% less, first picture after 1.8 s against 2.1, 550 MB against 615. Fast-forwarded over the whole town, its slowest stretch ran at 1.64 times real time then and 1.67 now.
 
 
-**Tests:** TOWN-21, 22, 23, 25, 26, 28 and 29, with REND-50, 51 and 53 to 57, DMG-20 and 21, DEB-57, TERR-33, INST-24, REP-20 and REP-30. `tests/validation/town-long-path.test.ts` takes a small, fast storm along 15 km of a large city with the alarm for impossible values on. The hand-made towns run as before to the last bit (`npm run same` against `73f04a4`, the slice's start).
+**Shown to the user:** the large city from the air and its map, and an EF4 wedge through it, once on its usual path (5.4 km) and once on a long one (15.5 km). "Looks right" (2026-12-29), with three wishes, all built: no poles on newer side streets, no half-mile roads
+that only cross open land, and 20 km as the longest path. The open land near downtown stays for now, and so does the slower storm over the densest homes, which slice H takes on.
+
+**Tests:** TOWN-21, 22, 23, 25, 26, 28, 29, 49 and 50, with REND-50, 51 and 53 to 57, DMG-20 and 21, DEB-57, TERR-33, INST-24, REP-20 and REP-30. `tests/validation/town-long-path.test.ts` takes a small, fast storm along 15 km of a large city with the alarm for impossible values on. The hand-made towns run as before to the last bit (`npm run same` against `73f04a4`, the slice's start).
+
+*At the end (2026-12-29):* `verify:fast` passes (1,243 tests), and the long path. The timed check of town sizes (SIM-19) passed in the morning on a quiet machine. In the afternoon, with the machine busier, it failed; in turns with the slice's start, a town of four times the area added
+1.21 and 1.11 ms a step with the old code and 0.88 and 1.14 with the new (limit 1), so it is the machine and not the slice.
 
 **What it taught**
+- *Rerun every test file that reads what a change takes away.* The poles went from newer streets and the streets' own tests passed; another file that counts poles along streets failed only in the full run, and behind it the storm there had found the tree top.
 - *Measure what the graphics card's driver does with a change, not only how much is sent.* Sending 0.1 MB cost as much as copying the 20 MB buffer it belongs to, and it showed up as a wait somewhere else in the picture.
 - *A list of everything near the storm is fine; one of everything the storm has seen isn't.* Each loop over all homes, trees, poles or pieces was harmless in a town of 3,510 homes and grows without end along a path.
 - *Stopping a tornado at once isn't a neutral way to end a comparison:* it changed 15 parts that would have stayed as they were.
@@ -510,6 +517,7 @@ From 330 s on the storm goes past the camera at the city's middle. In this run t
 - **No poles on newer side streets** (the user, 2026-12-29): in neighborhoods built since the 1970s the lines lie underground (TOWN-49), 28% fewer poles in the large city. No benchmark: it only takes objects away.
 - **A snapped tree top is a body however light it is** (Spec 15 v1.26). With the poles gone, the storm over streets since 2000 took another course and dragged a 23 kg top's stem through a swept slab: tops under 40 kg
   were left to the light model, which looks only at their foot. One tree in 500, in every town alike. The hand-made towns' runs stay the same to the last bit. No benchmark: under one body more in a pass.
+- **A home opened again on a tile that was left is put away again** (Spec 24 v0.38). Nothing did that: a scrap creeping back over such a tile left the homes beside it open, 22 kB each, until the storm or something fast came back. No result changes.
 - **No half-mile roads that only cross open land** (the user, 2026-12-29; TOWN-50). In 20 large cities 82% of those with nothing but open land, parks or fields on both sides are gone; the rest keep another road from stopping short. Large city 1: every home stays where it was in 995 of 1,002 quarter sections; in 7, whose streets led out to such a road, the streets are laid anew. The plan takes 11 ms longer (113 to 124), once at the start. No benchmark: it only takes objects away.
 - **Open land near downtown stays as it is for now** (the user, 2026-12-29, on a stretch 3 km south of the large city's downtown where more than half the squares are open land, against 16% in the oldest part as a whole). Look at it again with the user once the apartments stand (slice F). If it is still too empty, the plan's rule puts open land mostly toward the city's edge, which redraws the generated towns.
 - Drawing that could still be saved, if a denser town needs it: trunks and limbs under leaves beyond 2.8 km, far cars as boxes.

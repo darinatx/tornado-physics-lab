@@ -92,7 +92,8 @@ export interface World {
   readonly altered: { readonly homes: Building[]; readonly at: number[] };
   /** A tile joins: what stands in it goes to the end of the lists. `homes`: its homes, if they have been made already. */
   join(t: TileThings, homes?: readonly TownHome[]): void;
-  /** The storm has left the k-th joined tile behind: its homes keep what became of them, and nobody looks at them any more. */
+  /** The storm has left the k-th joined tile behind: its homes keep what became of them, and nobody looks at them any more. Said again of one that was left
+   *  already, it puts away homes that something creeping past has opened since. */
   leave(k: number, put?: boolean): void;
   /** Something comes back to it. */
   back(k: number, s: TornadoState): void;
@@ -315,13 +316,14 @@ export function worldOf(town: TownLayout): World {
       awaken(tiles.length - 1, false);
     },
     leave(k, put = true) {
-      if (tiles[k]!.left) return;
+      const again = tiles[k]!.left;
       const [from, to] = tiles[k]!.homes;
       for (let i = from; i < to; i++) {
-        if (put) (hood.buildings[i] as TownHome).fold();
-        wait.away(i);
+        const h = hood.buildings[i] as TownHome;
+        if (put && (!again || h.open)) h.fold();
+        if (!again) wait.away(i);
       }
-      awaken(k, true);
+      if (!again) awaken(k, true);
     },
     back(k, s) {
       if (!tiles[k]!.left) return;

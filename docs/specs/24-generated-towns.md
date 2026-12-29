@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.37) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.38) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
 and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29, 49 and 50.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
@@ -93,7 +93,7 @@ the home. Before its tile joins each home's parts are made once, a few homes a s
 - no piece faster than `slow` = 1 m/s is over it below 60 m, and no car on it moves (debris pinned to a wall creeps down it for half a minute, and hurts nothing),
 - and no home on it would lose anything if the wind there were `calm` = 3 m/s stronger, from whatever side.
 
-Each tile is asked every 6 s, in its turn by its own number, so that it doesn't matter which others are there. From then on its homes aren't looked at, and their parts are folded up: kept is only what differs from a new home (what failed, when and by what, the holes, how far it slid), and it is laid over a new home when anyone asks again, bit by bit the same.
+Each tile is asked every 6 s, in its turn by its own number, so that it doesn't matter which others are there. From then on its homes aren't looked at, and their parts are folded up: kept is only what differs from a new home (what failed, when and by what, the holes, how far it slid), and it is laid over a new home when anyone asks again, bit by bit the same. A home that a scrap creeping past opens after that is folded up again at its tile's next turn *(v0.38)*.
 It comes back by the rule for joining, or when a home on it is hit. Inside a home that joins or comes back the pressure is the outside's: it follows that within seconds (Spec 03), and was away for longer.
 What failed is kept as one row of numbers a home, about 25 bytes a failure in place of 150, and opened again exactly. Trees, poles and cars keep their numbers, which are small. The ground's tracks keep their peaks and drop what can be worked out again (Spec 19, TERR-33). What is folded and unfolded can't be told from the outside; a test runs the same storm with the parts put away and with them kept at hand.
 The heavy engine doesn't wait for the storm to leave: each change of a home opens its copy there, but only homes near a heavy piece stand in its physics world, about 500 over the densest homes, where 6,600 lay open. It looks at every home once a second and folds up those nothing has been near for 8 s *(v0.33)*.
@@ -609,6 +609,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.38 (2026-12-29, slice C): a home opened again in a tile that was left is put away at the tile's next turn (Left behind; TOWN-29). Nothing did, so it stayed open, 22 kB, until the storm or something fast came back; found on the 15 km path. No result changes. **Cost:** one look at each home of a left tile every 6 s.
 - v0.37 (2026-12-29, slice C, the user): the longest path is 20 km instead of 50 (Decided by the user, 7; the town's map; TOWN-30; Cost).
 - v0.36 (2026-12-29, slice C, the user): no half-mile roads that only cross open land (How a town is made, step 5; TOWN-50).
 - v0.35 (2026-12-29, slice C, the user): no poles on the side streets of neighborhoods built since the 1970s (How a town is made, step 8; TOWN-49).

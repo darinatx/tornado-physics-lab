@@ -1,6 +1,6 @@
 /**
  * Spec 24, slice C: a path of 15 km through a large city. A small tornado at more than twice the speed of a real fast one, so that it takes about a minute:
- * the way is what is tested here, not the damage. (50 km through a major metro: TOWN-30.)
+ * the way is what is tested here, not the damage. (20 km through a major metro: TOWN-30.)
  */
 import { beforeAll, describe, expect, test } from "vitest";
 import { DEBRIS } from "../../src/config/debris";
@@ -19,7 +19,7 @@ describe("a path of 15 km through a large city", () => {
   let run: Run;
   const way: { x: number; z: number }[] = [];
   /** Every 25 s: homes with their parts at hand, those of them in tiles that were put away, tiles there, tiles put away. */
-  const seen: { open: number; astray: number; tiles: number; left: number }[] = [];
+  const seen: { open: number; astray: TownHome[]; tiles: number; left: number }[] = [];
   beforeAll(async () => {
     await initRapier();
     run = storm(
@@ -29,9 +29,9 @@ describe("a path of 15 km through a large city", () => {
         way.push({ x: c.x, z: c.z });
         if (sim.time < seen.length * 25) return;
         const w = sim.world;
-        const open = (a: number, b: number) => w.buildings.slice(a, b).filter((h) => (h as TownHome).open).length;
+        const open = (a: number, b: number) => (w.buildings.slice(a, b) as TownHome[]).filter((h) => h.open);
         const put = w.tiles.filter((t) => t.left);
-        seen.push({ open: open(0, w.buildings.length), astray: put.reduce((n, t) => n + open(...t.homes), 0), tiles: w.tiles.length, left: put.length });
+        seen.push({ open: open(0, w.buildings.length).length, astray: put.flatMap((t) => open(...t.homes)), tiles: w.tiles.length, left: put.length });
       },
       SECONDS,
       { vPeak: PEAK, rMax: 50, translationSpeed: SPEED },
@@ -59,7 +59,9 @@ describe("a path of 15 km through a large city", () => {
     expect(late.at(-1)!.left / late.at(-1)!.tiles).toBeGreaterThan(0.5);
     expect(Math.max(...late.map((s) => s.tiles - s.left))).toBeLessThan(60);
     // (How many are open round the storm goes by how densely the city is built there.)
-    expect(seen.map((s) => s.astray)).toEqual(seen.map(() => 0));
+    // In tiles it has left none stays open: a scrap that drifts back over one opens a home or two, until the tile's next turn (6 s).
+    expect(Math.max(...seen.map((s) => s.astray.length))).toBeLessThan(10);
+    expect(seen.flatMap((s, k) => s.astray.filter((h) => seen[k - 1]?.astray.includes(h)))).toEqual([]);
     console.info(seen.map((s, i) => `${i * 25} s: ${s.open} homes open, ${s.tiles} tiles, ${s.left} left`).join("\n"));
   });
 });
