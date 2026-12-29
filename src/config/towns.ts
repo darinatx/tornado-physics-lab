@@ -255,6 +255,10 @@ export const LOTS = {
   taken: { shops: [0.75, 0.15], flats: [0.4, 0.4], yards: [0.35, 0.35], trailers: [0.5, 0.5] },
   /** Apartment courts: from the land's edge to a building, a building's depth, from it to the stalls, its width by plan and at least, between two, and the green inside. */
   flats: { edge: 6, depth: [12.5, 14.5], walk: 5, width: 46, least: 20, gap: 9, green: 16 },
+  /** A clubhouse on a court's lawn, one story: its width. On a site's lawns a tree about every so many m, and none nearer to a wall. */
+  clubhouse: 18,
+  greenTrees: 13,
+  greenClear: 5,
   /** A truck court: from the docks to the far side with its row of trailers (56 with, 40 clear without); a trailer's place; half its way in's width. */
   court: { deep: 56.5, clear: 40, trailer: 4, trailerLong: 16.2, wayHalf: 5.5 },
 } as const;

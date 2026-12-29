@@ -39,7 +39,7 @@ import { createTownView } from "./townView";
 import type { Joined, TownView } from "./townView";
 import type { GeneratedId } from "../sim/towns/townId";
 import { createHouseLayer } from "./houses";
-import { createBlockLayer } from "./blocks";
+import { createBlockLayers } from "./blocks";
 import type { BlockBuilding } from "../core/blocks/types";
 import { worldToBlock } from "../core/blocks/layout";
 import { createDetailLayer } from "./detailLayer";
@@ -272,7 +272,7 @@ export function createRenderer(
   // Houses.
   const houses = createHouseLayer();
   scene.add(houses.group);
-  const blocks = createBlockLayer();
+  const blocks = createBlockLayers();
   scene.add(blocks.group);
   const trees = createTreeLayer();
   scene.add(trees.group);

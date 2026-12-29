@@ -425,6 +425,7 @@ class ShapeMesh {
     starts.push(n);
     if (!n) return;
     this.mesh = new THREE.InstancedMesh(this.geometry, this.material, n);
+    this.mesh.name = this.geometry.name;
     this.mesh.frustumCulled = false;
     this.mesh.setColorAt(0, color.setHex(0xffffff));
     if (this.more) {
@@ -469,14 +470,51 @@ const color = new THREE.Color();
 const NO_PIECES: readonly Piece[] = [];
 const NONE_SETTLED = { pieces: NO_PIECES, dropped: 0 };
 
+/** A shape by the name its meshes go by. */
+const named = <T extends THREE.BufferGeometry>(name: string, g: T): T => Object.assign(g, { name });
+
+/**
+ * The typed buildings of a town that joins tile by tile (Spec 24, Slice D): those that come together are a layer of their own, built once, so that
+ * the next tile's cost those before it nothing. In a town that is all there from the start: one layer.
+ */
+export function createBlockLayers(): BlockLayer {
+  const group = new THREE.Group();
+  const parts: { layer: BlockLayer; own: BlockBuilding[] }[] = [];
+  let last: readonly BlockBuilding[] | null = null;
+  let had = 0;
+  const add = (own: BlockBuilding[]) => {
+    const layer = createBlockLayer();
+    group.add(layer.group);
+    parts.push({ layer, own });
+  };
+  return {
+    group,
+    sync(blocks, ...rest) {
+      if (blocks !== last || blocks.length < had) {
+        for (const { layer } of parts.splice(0)) {
+          layer.sync([], false);
+          group.remove(layer.group);
+        }
+        last = blocks;
+        had = 0;
+      }
+      if (blocks.length > had) add(blocks.slice(had));
+      had = blocks.length;
+      for (const { layer, own } of parts) layer.sync(own, ...rest);
+    },
+    show: (frustum) => parts.forEach(({ layer }) => layer.show(frustum)),
+    takeBroken: () => parts.flatMap(({ layer }) => layer.takeBroken()),
+  };
+}
+
 export function createBlockLayer(): BlockLayer {
   const group = new THREE.Group();
   const material = new THREE.MeshLambertMaterial();
-  const boxes = new RunMesh(group, new THREE.BoxGeometry(1, 1, 1), material);
-  const wedges = new ShapeMesh(wedgeGeometry(), material, wedgeSlots);
-  const spires = new ShapeMesh(spireGeometry(), new THREE.MeshLambertMaterial({ flatShading: true }), spireSlots);
+  const boxes = new RunMesh(group, named("typed", new THREE.BoxGeometry(1, 1, 1)), material);
+  const wedges = new ShapeMesh(named("typed-wedge", wedgeGeometry()), material, wedgeSlots);
+  const spires = new ShapeMesh(named("typed-spire", spireGeometry()), new THREE.MeshLambertMaterial({ flatShading: true }), spireSlots);
   const time = { value: 0 };
-  const windows = new ShapeMesh(new THREE.PlaneGeometry(1, 1), paneMaterial(time), windowSlots, { name: "aPane", size: 4, of: ({ pane: p }) => (p ? [p.seed, p.at, p.panes, +p.white] : [0, WHOLE, 1, 0]) });
+  const windows = new ShapeMesh(named("typed-window", new THREE.PlaneGeometry(1, 1)), paneMaterial(time), windowSlots, { name: "aPane", size: 4, of: ({ pane: p }) => (p ? [p.seed, p.at, p.panes, +p.white] : [0, WHOLE, 1, 0]) });
   const shapes = [wedges, spires, windows];
   const bodies = new BlockBodies();
   /** When each bay's window was seen to break (sim s; `WHOLE`: it stands), by building; null: it has none. */

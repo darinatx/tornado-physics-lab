@@ -33,6 +33,8 @@ export interface Site {
   pads: LotPad[];
   /** Ways in, from the lot's edge toward the road. */
   ways: DriveLine[];
+  /** Where trees stand on its lawns: never in a lot. */
+  trees: { x: number; z: number }[];
   /** Homes in it, and the stalls it needs by the table in Spec 24. */
   homes: number;
   needs: number;
@@ -48,6 +50,7 @@ class Draft {
   readonly blocks: BlockSpec[] = [];
   readonly pads: LotPad[] = [];
   readonly ways: DriveLine[] = [];
+  readonly trees: { x: number; z: number }[] = [];
   constructor(
     readonly w: number,
     readonly d: number,
@@ -106,6 +109,21 @@ class Draft {
     return list[0]!;
   }
 
+  /** Trees here and there on a lawn, clear of the buildings there are by now. */
+  lawn(r: Draws, x0: number, z0: number, x1: number, z1: number): void {
+    const { greenTrees: step, greenClear: clear } = LOTS;
+    const [nx, nz] = [Math.floor((x1 - x0) / step), Math.floor((z1 - z0) / step)];
+    for (let j = 0; j < nz; j++)
+      for (let i = 0; i < nx; i++) {
+        const [x, z, on] = [x0 + ((i + r.in(0.2, 0.8)) * (x1 - x0)) / nx, z0 + ((j + r.in(0.2, 0.8)) * (z1 - z0)) / nz, r.is(0.6)];
+        const away = (b: BlockSpec) => {
+          const [c, s] = [Math.abs(Math.cos(b.yaw)), Math.abs(Math.sin(b.yaw))];
+          return Math.max(Math.abs(x - b.x) - (b.width * c + b.depth * s) / 2, Math.abs(z - b.z) - (b.width * s + b.depth * c) / 2);
+        };
+        if (on && this.blocks.every((b) => away(b) > clear)) this.trees.push({ x, z });
+      }
+  }
+
   /** A way in at x, from the lot's edge `from` m behind the front line. */
   way(x: number, from: number): void {
     this.ways.push({ x, z: from, dx: 0, dz: -1, half: LOTS.wayHalf });
@@ -119,7 +137,7 @@ class Draft {
       return { ...o, x: p.x, z: p.z };
     };
     const turn = <T extends { x: number; z: number; dx: number; dz: number }>(o: T): T => ({ ...put(o), dx: o.dx * c + o.dz * s, dz: -o.dx * s + o.dz * c });
-    return { kind, x, z, yaw, w: this.w, d: this.d, blocks: this.blocks.map((b) => ({ ...put(b), yaw: b.yaw + yaw })), pads: this.pads.map(turn), ways: this.ways.map(turn), homes, needs };
+    return { kind, x, z, yaw, w: this.w, d: this.d, blocks: this.blocks.map((b) => ({ ...put(b), yaw: b.yaw + yaw })), pads: this.pads.map(turn), ways: this.ways.map(turn), trees: this.trees.map(put), homes, needs };
   }
 }
 
@@ -263,6 +281,9 @@ export function courtSite(r: Draws, p: Place, w: number, d: number): Site {
     s.stand("apartments", r, p.id + k, q.x, q.z, q.turn, { width: q.width, depth: deep, stories });
     homes += Math.round((q.width * deep * stories) / L.homeFloor);
   });
+  // The lawn inside: a clubhouse where there are no homes, and trees.
+  if (walls.length === outside && i1 - i0 > 2 * L.clubhouse && j1 - j0 > 2 * deep) s.stand("apartments", r, p.id + walls.length, 0, (j0 + j1) / 2, 0, { width: L.clubhouse, depth: deep, stories: 1 });
+  s.lawn(r, i0 - L.flats.walk, j0 - L.flats.walk, i1 + L.flats.walk, j1 + L.flats.walk);
   return s.at("court", p.x, p.z, p.yaw, homes, Math.round(homes * L.rate.flat));
 }
 

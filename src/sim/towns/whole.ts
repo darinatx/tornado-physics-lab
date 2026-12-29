@@ -12,6 +12,7 @@ import type { RoadNet } from "../../core/terrain/roads";
 import type { GroundCover } from "../../core/terrain/roughness";
 import type { TreeSpec } from "../../core/trees/tree";
 import type { VehicleSpec } from "../vehicles";
+import { example } from "./example";
 import type { GeneratedId } from "./townId";
 import { planTown } from "./plan";
 import type { TownPlan } from "./plan";
@@ -78,8 +79,9 @@ export class WholeTown implements RoadMap {
 
   constructor(readonly id: GeneratedId) {
     const [type, number] = id.split(":") as [TownType, string];
-    this.plan = planTown(type, Number(number));
-    this.tiles = townTiles(this.plan);
+    const made = type === "small" && number === "0" ? example() : null;
+    this.plan = made?.plan ?? planTown(type, Number(number));
+    this.tiles = made?.tiles ?? townTiles(this.plan);
     this.top = TOWN_TYPES[type].tallest;
     this.n = this.plan.n / this.plan.q;
     const at = openingPlace(this.plan);

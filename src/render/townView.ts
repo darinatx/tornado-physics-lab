@@ -9,6 +9,8 @@ import { TOWN_VIEW } from "../config/render";
 import { TILE } from "../config/towns";
 import { VEHICLES } from "../config/vehicles";
 import type { VehicleKind } from "../config/vehicles";
+import { createBlocks } from "../core/blocks/damage";
+import { buildingSpecs } from "../core/blocks/layout";
 import { createHouse } from "../core/damage/building";
 import { makePole } from "../core/poles/load";
 import { makeTree } from "../core/trees/tree";
@@ -18,6 +20,7 @@ import { TreeStand } from "../sim/trees";
 import { VehicleYard } from "../sim/vehicles";
 import type { World } from "../sim/world";
 import type { Eye } from "./farShapes";
+import { createBlockLayer } from "./blocks";
 import { createHouseLayer } from "./houses";
 import { createPoleLayer } from "./poles";
 import { CELLS, FULL, NEAR, NOT, READY, runsOf, SIMPLE, TileField } from "./tileField";
@@ -123,8 +126,11 @@ function prototypes(): Map<string, { geometry: THREE.BufferGeometry; material: T
   poles.sync(new PoleStand([makePole({ id: 0, line: 0, k: 0, x: 0, z: 0, cls: 5, way: [1, 0, 0, 0] }, rng)]), 0, false, 1080);
   const cars = createVehicleLayer();
   const kinds = Object.keys(VEHICLES) as VehicleKind[];
+  // (A church has every shape there is.)
+  const typed = createBlockLayer();
+  typed.sync(createBlocks(buildingSpecs("church", 0, rng)), false);
   cars.sync(new VehicleYard(kinds.map((kind, id) => ({ id, kind, place: "curb", x: 0, z: 0, y: 0, yaw: 0, color: 0, grip: 0 })), null), { x: 1e6, y: 0, z: 1e6 }, false);
-  return new Map([houses, trees, poles, cars].flatMap((l) => (l.group.children as THREE.Mesh[]).map((o) => [o.name, { geometry: o.geometry, material: o.material as THREE.Material }] as const)));
+  return new Map([houses, trees, poles, cars, typed].flatMap((l) => (l.group.children as THREE.Mesh[]).map((o) => [o.name, { geometry: o.geometry, material: o.material as THREE.Material }] as const)));
 }
 
 export interface TownViewStats {
@@ -225,7 +231,7 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
   /** The storm's world, and how far its lists of tiles and altered homes have been read. */
   let world: Joined | null = null;
   let [tilesRead, homesRead] = [0, 0];
-  /** The tiles that have joined, by place, with those of their homes that are drawn by themselves (in the order of the tile's homes). */
+  /** The tiles that have joined, by place, with those of their buildings that are drawn by themselves (in the order of `TileMeta.slots`). */
   const joined = new Map<number, number[]>();
   const keyOf = (i: number, j: number) => i + j * grid.n;
   let bytes = 0;
@@ -287,7 +293,7 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
   }
   const takeSimple = (p: Piece, m: TileMeta, q: number) => takeOut(p.taken, p.boxes.buffer, m.slots[q]!, 1);
   function takeWhole(o: Whole, q: number): void {
-    for (const { of, matrices } of o.parts) if (of.homes) takeOut(o.taken, matrices!, of.homes[2 * q]!, of.homes[2 * q + 1]!);
+    for (const { of, matrices } of o.parts) if (of.homes && 2 * q < of.homes.length) takeOut(o.taken, matrices!, of.homes[2 * q]!, of.homes[2 * q + 1]!);
   }
   /** What has joined, and which homes are drawn by themselves by now. */
   function follow(w: Joined | null): void {
@@ -304,7 +310,15 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
       tilesRead = homesRead = 0;
     }
     if (!w) return;
-    for (; tilesRead < w.tiles.length; tilesRead++) joined.set(keyOf(w.tiles[tilesRead]!.i, w.tiles[tilesRead]!.j), []);
+    for (; tilesRead < w.tiles.length; tilesRead++) {
+      // Its typed buildings are drawn with the storm's own from now on.
+      const { i, j, homes, blocks } = w.tiles[tilesRead]!;
+      const typed = Array.from({ length: blocks[1] - blocks[0] }, (_, k) => homes[1] - homes[0] + k);
+      joined.set(keyOf(i, j), typed);
+      const p = typed.length ? field.tileAt(i, j) && pieces.get(field.tileAt(i, j)!.block) : null;
+      const m = p?.pack.tiles.find((o) => o.i === i && o.j === j);
+      if (p && m) for (const q of typed) takeSimple(p, m, q);
+    }
     for (; homesRead < w.altered.at.length; homesRead++) {
       const n = w.altered.at[homesRead]!;
       // (The last tile whose homes begin at or before it.)

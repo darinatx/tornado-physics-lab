@@ -5,6 +5,10 @@
 import * as THREE from "three";
 import { SCENE_LIGHTS, TOWN_VIEW } from "../config/render";
 import { TILE } from "../config/towns";
+import { BLOCK_TYPES } from "../config/blockTypes";
+import { createBlocks } from "../core/blocks/damage";
+import { BLOCK_ROOF_COLOR, blockWallColor } from "../core/blocks/pieces";
+import type { BlockSpec } from "../core/blocks/types";
 import { createHouse } from "../core/damage/building";
 import type { Building, HouseSpec } from "../core/damage/types";
 import { crownBase, crownLength } from "../core/trees/tree";
@@ -13,6 +17,7 @@ import { PoleStand } from "../sim/poles";
 import type { TownTile, WholeTown } from "../sim/towns/whole";
 import { TreeStand } from "../sim/trees";
 import { VehicleYard } from "../sim/vehicles";
+import { createBlockLayer } from "./blocks";
 import { houseParts } from "./houses";
 import { createPoleLayer } from "./poles";
 import { cellMiddle, cellOf, CELLS } from "./tileField";
@@ -34,7 +39,7 @@ export interface TileMeta {
   top: number;
   /** How far what stands in each of its cells reaches out of the cell, and at last out of the tile (m). */
   over: number[];
-  /** Each home's place among the block's boxes, in the order of the tile's homes. */
+  /** Each home's place among the block's boxes, in the order of the tile's homes, and then each typed building's. */
   slots: Uint32Array;
 }
 export interface BlockPack {
@@ -92,6 +97,14 @@ export function packHouse(b: HouseSpec, cx: number, cz: number): number[] {
   const top = 0.1 + b.wallHeight + 0.12;
   return [signed(b.x - cx), signed(b.z - cz), pair(b.width + 0.15, b.depth + 0.15), pair(top, b.roofRise), b.wallColor, (b.roofColor | (1 << 24)) >>> 0, turnOf(b.yaw), 0];
 }
+/** A typed building as a plain box, with its gable or its spire as a roof (Spec 22). */
+export function packTyped(b: BlockSpec, cx: number, cz: number): number[] {
+  const t = BLOCK_TYPES[b.type];
+  const top = heightOf(b);
+  const rise = Math.max(((t.pitch ?? 0) * b.depth) / 2, t.spire?.height ?? 0);
+  return [signed(b.x - cx), signed(b.z - cz), pair(b.width, b.depth), pair(top, rise), blockWallColor(b), BLOCK_ROOF_COLOR[b.type], turnOf(b.yaw), 0];
+}
+const heightOf = (b: BlockSpec): number => (b.elevation ?? BLOCK_TYPES[b.type].unit?.floor ?? 0) + (b.stories ?? 1) * BLOCK_TYPES[b.type].height;
 export function packTree(t: TreeSpec, cx: number, cz: number): number[] {
   return [signed(t.x - cx), signed(t.z - cz), pair(t.crownWidth, crownLength(t)), (cm(crownBase(t)) | (t.kind === "pine" ? 1 << 16 : 0)) >>> 0];
 }
@@ -129,6 +142,7 @@ function reachOf(t: TownTile, c: { x: number; z: number }): { over: number[]; to
     top = Math.max(top, h);
   };
   for (const b of t.homes) add(b.x, b.z, Math.hypot(b.width, b.depth) / 2 + EAVES, b.wallHeight + b.roofRise + 1);
+  for (const b of t.blocks) add(b.x, b.z, Math.hypot(b.width, b.depth) / 2 + 4, heightOf(b) + Math.max(BLOCK_TYPES[b.type].spire?.height ?? 0, ((BLOCK_TYPES[b.type].pitch ?? 0) * b.depth) / 2) + 2);
   for (const o of t.trees) add(o.x, o.z, o.crownWidth / 2, o.height);
   // (A wire hangs from its pole to the next one, wherever that is.)
   for (const p of t.poles) add(p.x, p.z, 55, 12);
@@ -148,17 +162,19 @@ export function packBlock(w: WholeTown, bi: number, bj: number): BlockPack {
     const [i, j] = [bi * B + (k % B), bj * B + Math.floor(k / B)];
     const t = w.key(i, j) < 0 ? null : w.tile(i, j);
     const c = middle(w, i, j);
-    const homes = byCell(t ? t.homes.length : 0, (q) => [t!.homes[q]!.x - c.x, t!.homes[q]!.z - c.z]);
+    // (Homes, then typed buildings, in one list.)
+    const built = t ? [...t.homes, ...t.blocks] : [];
+    const homes = byCell(built.length, (q) => [built[q]!.x - c.x, built[q]!.z - c.z]);
     const trees = byCell(t ? t.trees.length : 0, (q) => [t!.trees[q]!.x - c.x, t!.trees[q]!.z - c.z]);
     for (let q = 0; q < CELLS; q++) {
       boxesFrom[k * CELLS + q] = boxes.length / BOX_SIZE + homes.from[q]!;
       crownsFrom[k * CELLS + q] = crowns.length / CROWN_SIZE + trees.from[q]!;
     }
     if (!t) continue;
-    const slots = new Uint32Array(t.homes.length);
+    const slots = new Uint32Array(built.length);
     for (const q of homes.order) {
       slots[q] = boxes.length / BOX_SIZE;
-      boxes.push(...packHouse(t.homes[q]!, mid.x, mid.z));
+      boxes.push(...(q < t.homes.length ? packHouse(t.homes[q]!, mid.x, mid.z) : packTyped(t.blocks[q - t.homes.length]!, mid.x, mid.z)));
     }
     for (const q of trees.order) crowns.push(...packTree(t.trees[q]!, mid.x, mid.z));
     tiles.push({ i, j, roads: tileRoads(t.net, w.tiles.x0 + i * TILE, w.tiles.z0 + j * TILE), ...reachOf(t, c), slots });
@@ -253,6 +269,11 @@ export class TilePacker {
     const c = middle(town, i, j);
     const parts: PartPack[] = [];
     if (t.homes.length) parts.push(...homeParts(t.homes.map((h) => createHouse(h, town.rngOf(h.id))), c));
+    if (t.blocks.length) {
+      const typed = createBlockLayer();
+      typed.sync(createBlocks(t.blocks), false);
+      parts.push(...partsOf(typed.group, c));
+    }
     this.trees.sync(new TreeStand(t.trees), 0, false);
     parts.push(...partsOf(this.trees.group, c));
     this.poles.sync(new PoleStand(t.poles), 0, false, 1080);
