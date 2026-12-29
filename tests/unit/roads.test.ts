@@ -8,6 +8,10 @@ import { alongLine, cornerOf, DRIVE, layLine, lineLength, nearestOn, PIECE, road
 import type { Curve, DriveLine, Point, RoadNet, Step, Stretch } from "../../src/core/terrain/roads";
 import { createRng } from "../../src/sim/rng";
 import { RoadLayer, roadTexels } from "../../src/render/roads";
+import { STREET_COLOR, StreetLayer } from "../../src/render/streets";
+import { TownRoads, tileRoads } from "../../src/render/townRoads";
+import { TILE } from "../../src/config/towns";
+import { glsl } from "../harness/glsl";
 
 const RAD = Math.PI / 180;
 const STEPS: Step[] = [{ ahead: 55 }, { turn: -50 * RAD, radius: 60 }, { ahead: 35 }, { turn: 75 * RAD, radius: 45 }, { ahead: 60 }];
@@ -263,5 +267,95 @@ describe("Spec 06 — drawing roads as lines and arcs", () => {
     expect(layer.uniforms.roadGrid.value.toArray()).toEqual([net.x0, net.z0, net.nx, net.nz]);
     layer.set(null);
     expect(layer.uniforms.roadOn.value).toBe(0);
+  });
+
+  describe("from any height and distance", () => {
+    /** One tile (its first corner at 0, 0): a main road along x, a street that bends into it, and a country road across it, as the graphics card has them. */
+    const main = { id: "arterial", half: ROAD_CLASSES.arterial.half } as const;
+    const Z = 401;
+    const across: Stretch = { curve: { kind: "line", a: { x: 500, z: -40 }, b: { x: 500, z: TILE + 40 } }, cls: "local" };
+    const road: Stretch = { curve: { kind: "line", a: { x: -40, z: Z }, b: { x: TILE + 40, z: Z } }, cls: main.id };
+    const country: Stretch = { curve: { kind: "line", a: { x: 250, z: -40 }, b: { x: 250, z: TILE + 40 } }, cls: "country" };
+    const corners = [-1, 1].flatMap((i) => [-1, 1].map((j) => cornerOf(road, across, STREETS.cornerRadius, { x: 500 + 12 * i, z: Z + 16 * j })!));
+    const net = roadNet([road, across, country], corners, []);
+    const draw = (() => {
+      const tables = { tileTable: { w: 1, data: new Float32Array(0) }, tileRows: { w: 1, data: new Float32Array(0) } };
+      const roads = new TownRoads({ x0: 0, z0: 0, n: 1 }, (tex, x, y, w, _h, data) => {
+        const { width } = tex.image as { width: number };
+        const t = tex === roads.uniforms.tileTable.value ? tables.tileTable : tables.tileRows;
+        t.w = width;
+        if (t.data.length < 4 * (y * width + x) + data.length) t.data = Float32Array.from({ length: 4 * (y * width + x) + data.length }, (_, k) => t.data[k] ?? 0);
+        for (let k = 0; k < data.length / 4; k++) t.data.set(data.subarray(4 * k, 4 * k + 4), 4 * ((y + Math.floor(k / w)) * width + x + (k % w)));
+      });
+      roads.put(0, 0, tileRoads(net, 0, 0));
+      const shader = glsl(StreetLayer.glslHead + TownRoads.glslHead, {
+        values: { tileTable: "tileTable" as never, tileRows: "tileRows" as never, tileGrid: [0, 0, 1], streetGrid: [0, 0, 1, 1], streetSize: [1, 1, 1, 0], streetLot: 1, streetPark: [0, 0, 0, 0], streetArms: 0, streetDrives: 0, streetStalls: 0 },
+        texelFetch: (t, [x, y]) => { const { w, data } = tables[t as never as "tileRows"]; const k = 4 * (y! * w + x!); return [...data.subarray(k, k + 4)]; },
+      });
+      return (x: number, z: number, foot: Foot) => shader("tileSurface", [x, z], foot, 0) as number[];
+    })();
+    type Foot = [[number, number], [number, number]];
+    /** A pixel's two sides on the ground, `h` m below the eye and `far` m ahead of it along `way` (rad from +x), in a picture of 1080 lines. */
+    const seen = (h: number, far: number, way: number): Foot => {
+      const a = (50 * RAD) / 1080;
+      const [c, s] = [Math.cos(way), Math.sin(way)];
+      const [side, long] = [a * Math.hypot(h, far), (a * (h * h + far * far)) / h];
+      return [[-side * s, side * c], [long * c, long * s]];
+    };
+    /** What there really is in the pixel: how much of it is paved, and how much of that is concrete. */
+    const truth = (x: number, z: number, [u, v]: Foot) => {
+      let [paved, pale] = [0, 0];
+      const N = 24;
+      for (let i = 0; i < N; i++)
+        for (let j = 0; j < N; j++) {
+          const [a, b] = [(i + 0.5) / N - 0.5, (j + 0.5) / N - 0.5];
+          const s = roadSurface(net, x + a * u[0] + b * v[0], z + a * u[1] + b * v[1]);
+          if (s) paved++;
+          if (s && s !== "asphalt") pale++;
+        }
+      return { paved: paved / N ** 2, pale: paved ? pale / paved : 0 };
+    };
+
+    test("REND-49: looking along a road from 5 m up, it is a road as far as one sees, and its edge as sharp", () => {
+      for (const far of [30, 100, 300, 1000, 3000]) {
+        const foot = seen(5, far, 0);
+        for (const [x, off] of [[100, 0], [400, 5], [650, -5]] as const) expect(draw(x, Z + off, foot)[3]).toBeGreaterThan(0.97);
+        // (Two meters and a pixel off its curb it is grass, but for what crosses it.)
+        for (const side of [-1, 1]) expect(draw(120, Z + side * (main.half + 2 + 2 * foot[0][1]), foot)[3]).toBeLessThan(0.05);
+      }
+    });
+
+    test("REND-49: a crossing has the road's asphalt all over, from near and far", () => {
+      const grey = (c: number[]) => (c[0]! - STREET_COLOR.asphalt[0]) / (STREET_COLOR.concrete[0] - STREET_COLOR.asphalt[0]);
+      for (const [h, far] of [[5, 40], [5, 120], [5, 250], [5, 600], [60, 400], [1500, 1500]] as const)
+        for (const way of [0, 90 * RAD, 30 * RAD])
+          for (const [dx, dz] of [[0, 0], [3, 7], [-3, -7], [6, 7.5], [-6, -7.5]] as const) {
+            const foot = seen(h, far, way);
+            const t = truth(500 + dx, Z + dz, foot);
+            const c = draw(500 + dx, Z + dz, foot);
+            // (0.35: the shade of roads too far away to be told apart.)
+            if (t.paved > 0.5) expect(grey(c), `${h} m up, ${far} m off, ${way.toFixed(1)}, at ${dx}, ${dz}`).toBeLessThan(Math.max(t.pale + 0.2, 0.36));
+          }
+    });
+
+    test("REND-49: what is drawn covers a pixel as much as the roads in it do", () => {
+      const rng = createRng(5);
+      const off: number[] = [];
+      const lean: number[] = [];
+      for (let k = 0; k < 600; k++) {
+        const h = 3 * 300 ** rng();
+        const foot = seen(h, h * 60 ** rng(), Math.floor(4 * rng()) * 90 * RAD + (k % 2 ? 0 : 0.3));
+        // (Near the roads, where there is something to see; away from the tile's edges, since this town has one tile.)
+        const [x, z] = k % 3 ? [150 + 500 * rng(), Z + 40 * (rng() - 0.5)] : [500 + 40 * (rng() - 0.5), 150 + 500 * rng()];
+        const d = draw(x, z, foot)[3]! - truth(x, z, foot).paved;
+        off.push(Math.abs(d));
+        lean.push(d);
+      }
+      off.sort((a, b) => a - b);
+      const mean = (l: number[]) => l.reduce((s, v) => s + v, 0) / l.length;
+      expect(mean(off)).toBeLessThan(0.05);
+      expect(off[540]).toBeLessThan(0.15);
+      expect(Math.abs(mean(lean))).toBeLessThan(0.02);
+    });
   });
 });

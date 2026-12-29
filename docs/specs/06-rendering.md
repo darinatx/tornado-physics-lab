@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.61) — Phases 1–4, 9, 10, 12–16
+Status: Approved (v1.62) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -466,7 +466,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   are used again and new ones thinned evenly, each then standing for more; none flying is cut short. The same seed and run give the same shards. Seen small, a shard is a dot
   that covers what the glass it stands for would (REND-32's rule); each turns as it flies and flashes when it mirrors the sun or the bright sky.
 - **REND-49** *(v1.53)*: Roads that aren't a grid (Spec 24, lines and arcs) are drawn in the ground's own material as the grid's streets are (REND-35): from the very lists the sim looks them up in,
-  so that what is drawn at a point is what `surfaceAt` gives there, with edges sharp at any distance; front walks too *(v1.55)*. A lawn beside such roads has no lot pattern, since it isn't cut into the grid's lots.
+  so that what is drawn at a point is what `surfaceAt` gives there, with edges sharp at any distance; front walks too *(v1.55)*. *(v1.62)* **Seen from street level a road is a road as far as one sees**, with its curbs, and a crossing has the asphalt of the roads that meet there, with no concrete on it but the gutters round its corners: every edge goes by the pixel's size across that edge, not by its longest side, which a few meters above the ground is a hundred times its width. Only a road narrower than the pixel across it gives way to the paved share of the ground there. A lawn beside such roads has no lot pattern, since it isn't cut into the grid's lots.
 - **REND-50** *(v1.53; v1.58: for generated towns, Spec 24)*: A generated town is drawn whole, in tiles of a quarter section. **Once it is loaded, every tile that is in view and nearer than 12 km is drawn in the same
   picture,** after a quick turn or a jump to another view too, and no other is. Within the distance of REND-45 it is drawn in full, by cells of a third of a tile (parked cars with wheels and windows within 200 m), also where a
   building only reaches into the picture from a cell outside it; until that is made, and beyond, as simple shapes, in which every building and tree has its own place, size, angle, height and color. A home that the storm changed is
@@ -799,6 +799,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.62 (2026-12-29, Phase 16 slice C, the user): roads seen from street level (REND-49). Two faults: a road some hundred meters ahead was blended into the grass, since a pixel counted as wide as it is long; and the small corner pieces of a crossing were given the concrete share of a road 2 m wide, so that crossings had gray patches, from the air too.
+  The tests now run the shader's own text on the processor and compare it with the roads that are there (`tests/harness/glsl.ts`). The streets of the towns on a grid are drawn as they were. **Cost:** none in the physics step; the ground takes at most 0.1 ms more of a picture (from 1.5 km up; 0.8 ms in all), and no more from the street. Approved.
 - v1.61 (2026-12-29, Phase 16 slice C): what a picture in the middle of a city costs the page. Debris at rest that is hidden since is found by its number, not by looking through all there is (REND-33: 0.9 ms a picture); a small piece looks only
   at the sliding homes near it (REND-40: 0.4 ms); a square of damaged homes the storm has left is cut to what it holds (REND-57). **Cost:** none in the physics step. Approved.
 - v1.60 (2026-12-29, Phase 16 slice C): ground marks on long paths (REND-56): those farther than 6 km from the middle of the map weren't drawn, and a texture has no room for those of a 50 km path. Trees that moved

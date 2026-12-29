@@ -190,17 +190,18 @@ float parkPath(vec2 w, float p) {
 }
 // The color of what is paved in a pixel p m across at w: d m from the curb face, how much of it is road, driveway and path, how far
 // along its driveway from the street, the gutter's width and, from afar, the share of the road that is concrete; curb 0: it has none.
-vec4 streetPaint(vec2 w, float p, float d, float road, float drive, float path, float along, float mouth, float afar, float gutter, float share, float curb) {
+// edge: the pixel's size across the nearest edge; plain: 0 to 1, how far the mottling is lost in the pixel.
+vec4 streetPaint(vec2 w, float p, float edge, float plain, float d, float road, float drive, float path, float along, float mouth, float afar, float gutter, float share, float curb) {
   float cover = max(max(road, drive), path);
   if (cover <= 0.0) return vec4(0.0);
   float close = 1.0 - smoothstep(0.05, 0.6, p);
   // Asphalt, mottled by wear and patching, and by its grain close up.
-  vec3 asphalt = ${vec(STREET_COLOR.asphalt)} * (0.86 + 0.28 * streetNoise(w / 5.0)) * (1.0 + 0.25 * close * (streetHash(floor(w * 12.0)) - 0.5));
-  vec3 concrete = ${vec(STREET_COLOR.concrete)} * (0.9 + 0.2 * streetNoise(w / 1.7));
+  vec3 asphalt = ${vec(STREET_COLOR.asphalt)} * (0.86 + 0.28 * mix(streetNoise(w / 5.0), 0.5, plain)) * (1.0 + 0.25 * close * (streetHash(floor(w * 12.0)) - 0.5));
+  vec3 concrete = ${vec(STREET_COLOR.concrete)} * (0.9 + 0.2 * mix(streetNoise(w / 1.7), 0.5, plain));
   // Concrete from the gutter's edge out; from afar off, its share of the street.
-  float rim = curb * mix(clamp(0.5 + (d + gutter) / p, 0.0, 1.0), share, afar);
+  float rim = curb * mix(clamp(0.5 + (d + gutter) / edge, 0.0, 1.0), share, afar);
   // The curb: a dark line along its foot, where no driveway cuts it, and a lighter top.
-  float foot = curb * clamp(0.5 + d / p, 0.0, 1.0) * clamp(0.5 - (d - 0.05) / p, 0.0, 1.0);
+  float foot = curb * clamp(0.5 + d / edge, 0.0, 1.0) * clamp(0.5 - (d - 0.05) / edge, 0.0, 1.0);
   concrete *= 1.0 - 0.45 * foot * (1.0 - drive) * (1.0 - mouth) * (1.0 - afar);
   // Driveway joints every 3 m.
   float s = abs(fract(along / 3.0 + 0.5) - 0.5) * 3.0;
@@ -245,6 +246,6 @@ vec4 streetSurface(vec2 w, vec2 px, float mouth) {
     }
   }
   float path = parkPath(w, p) * (1.0 - road);
-  return streetPaint(w, p, d, road, drive, path, a.y - H, mouth, afar, ${f(STREETS.gutter)}, ${f((STREETS.gutter + STREETS.curb) / (STREETS.half + STREETS.curb))}, 1.0);
+  return streetPaint(w, p, p, 0.0, d, road, drive, path, a.y - H, mouth, afar, ${f(STREETS.gutter)}, ${f((STREETS.gutter + STREETS.curb) / (STREETS.half + STREETS.curb))}, 1.0);
 }`;
 }

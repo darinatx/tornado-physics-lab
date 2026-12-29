@@ -263,7 +263,7 @@ const WHOLE = `{
   diffuseColor.rgb *= texture2D(map, (wxz - wholeRect.xy) / ${SECTION.toFixed(3)}).rgb;
   vec3 lawnC = textureLod(lawnMap, vec2(0.5), 9.0).rgb * mix(0.93 + 0.14 * streetNoise(wxz / 11.0), 1.0, smoothstep(4.0, 16.0, size));
   diffuseColor.rgb = mix(diffuseColor.rgb, lawnC * 1.25, lawn);
-  vec4 street = tileSurface(wxz, wpx, lawn);
+  vec4 street = tileSurface(wxz, mat2(dFdx(wxz), dFdy(wxz)), lawn);
   diffuseColor.rgb = mix(diffuseColor.rgb, street.rgb, street.a);
   diffuseColor.rgb = trackTint(diffuseColor.rgb, wxz, lawn, street.a);
   // Beyond the last shapes: what stands there hides the more of the ground the flatter one looks at it.
@@ -370,7 +370,7 @@ ${whole ? TownRoads.glslHead : RoadLayer.glslHead}`,
     street = streetSurface(wxz, wpx, ground.y);
     if (lot > 0.0) paint = stallPaint(wxz, wpx);
     slab = max(slab, lot);
-  } else if (roadOn > 0.5) street = roadSurface(wxz, wpx);
+  } else if (roadOn > 0.5) street = roadSurface(wxz, mat2(dFdx(wxz), dFdy(wxz)));
   diffuseColor.rgb = mix(diffuseColor.rgb, paveC.rgb * mix(1.1, ${(1.1 * LOT_SHADE).toFixed(3)}, lot), slab);
   diffuseColor.rgb = mix(diffuseColor.rgb, paint.rgb, paint.a);
   diffuseColor.rgb = mix(diffuseColor.rgb, street.rgb, street.a);

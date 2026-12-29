@@ -154,7 +154,7 @@ export class TownRoads {
     this.rows.dispose();
   }
 
-  /** `tileSurface(w, px, lawn)`: as `roadSurface`, for the whole town; `lawn`: whether the place is built up, for tiles not laid out. After
+  /** `tileSurface(w, foot, lawn)`: as `roadSurface`, for the whole town; `lawn`: whether the place is built up, for tiles not laid out. After
    *  StreetLayer.glslHead, whose paint it uses. */
   static readonly glslHead = `
 uniform sampler2D tileTable;
@@ -167,22 +167,27 @@ vec4 roadPiece(int q, int k) { return tileTexel(tileIs.y + ${PIECE / 4} * q + k)
 vec4 roadDrive(int q, int k) { return tileTexel(tileIs.z + ${DRIVE / 4} * q + k); }
 int roadEntry(int k) { return int(tileTexel(tileIs.w + (k >> 2))[k & 3] + 0.5); }
 ${ROAD_IN}
-vec4 tileSurface(vec2 w, vec2 px, float lawn) {
+vec4 tileSurface(vec2 w, mat2 foot, float lawn) {
   vec2 ij = floor((w - tileGrid.xy) / ${f(TILE)});
   if (ij.x < 0.0 || ij.y < 0.0 || ij.x >= tileGrid.z || ij.y >= tileGrid.z) return vec4(0.0);
   vec4 a = texelFetch(tileTable, ivec2(${T} * int(ij.x), int(ij.y)), 0);
   const vec3 AFAR = mix(${vec(STREET_COLOR.asphalt)}, ${vec(STREET_COLOR.concrete)}, 0.35);
+  // The pixel's longest side, and how thin it is across that.
+  vec2 px = abs(foot[0]) + abs(foot[1]);
   float p = max(px.x, px.y);
+  float thin = abs(determinant(foot)) / max(max(length(foot[0]), length(foot[1])), 1e-6);
   if (a.x < 0.0) return vec4(AFAR, a.w > 0.0 ? a.w : 0.2 * lawn);
   vec4 b = texelFetch(tileTable, ivec2(${T} * int(ij.x) + 1, int(ij.y)), 0);
   tileIs = ivec4(int(a.x), int(b.z), int(b.w), int(texelFetch(tileTable, ivec2(${T} * int(ij.x) + 2, int(ij.y)), 0).x));
   vec2 rel = w - tileGrid.xy - ij * ${f(TILE)};
   vec2 c = (rel - b.xy) / ${f(ROADS.cell)};
-  float afar = smoothstep(${f(TOWN_VIEW.roads[0])}, ${f(TOWN_VIEW.roads[1])}, p);
+  // The roads themselves as far as any can be told from the ground beside it; then the paved share of what isn't drawn.
+  float afar = smoothstep(${f(TOWN_VIEW.roads[0])}, ${f(1.5 * TOWN_VIEW.roads[0])}, p);
   vec4 road = vec4(0.0);
-  if (afar < 1.0) {
+  float drawn = 0.0;
+  if (thin < ${f(TOWN_VIEW.roads[1])}) {
     vec2 at = floor(c);
-    if (at.x >= 0.0 && at.y >= 0.0 && at.x < a.y && at.y < a.z) road = roadIn(rel, px, tileTexel(int(at.x) + int(at.y) * int(a.y)), w);
+    if (at.x >= 0.0 && at.y >= 0.0 && at.x < a.y && at.y < a.z) road = roadIn(rel, foot, tileTexel(int(at.x) + int(at.y) * int(a.y)), w, true, drawn);
   }
   if (afar <= 0.0) return road;
   float share = a.w;
@@ -190,12 +195,14 @@ vec4 tileSurface(vec2 w, vec2 px, float lawn) {
   if (whole < 1.0) {
     vec2 o = clamp(c - 0.5, vec2(0.0), a.yz - 1.0001);
     ivec2 k = ivec2(o);
+    // (Blended only the way the pixel is long: across a road that is drawn, its share would spill over its edge.)
     vec2 u = fract(o);
+    u = mix(step(0.5, u), u, smoothstep(${f(TOWN_VIEW.roads[0])}, ${f(TOWN_VIEW.roads[1])}, px));
     ivec2 k1 = min(k + 1, ivec2(a.yz) - 1);
     int nx = int(a.y);
     share = mix(mix(mix(tileTexel(k.x + k.y * nx).w, tileTexel(k1.x + k.y * nx).w, u.x), mix(tileTexel(k.x + k1.y * nx).w, tileTexel(k1.x + k1.y * nx).w, u.x), u.y), share, whole);
   }
-  float cover = mix(road.a, share, afar);
-  return vec4(mix(road.rgb * road.a, AFAR * share, afar) / max(cover, 1e-4), cover);
+  float cover = 1.0 - (1.0 - road.a) * (1.0 - afar * max(share - drawn, 0.0));
+  return vec4(mix(AFAR, road.rgb, road.a / max(cover, 1e-4)), cover);
 }`;
 }

@@ -3,6 +3,7 @@
  * textures, and the shader that works out each pixel from them with the same rules as `roadSurface`. Painted as the grid's streets are.
  */
 import * as THREE from "three";
+import { TOWN_VIEW } from "../config/render";
 import { ROAD_CLASSES, ROADS } from "../config/roads";
 import { STREETS } from "../config/terrain";
 import { DRIVE, PIECE } from "../core/terrain/roads";
@@ -39,64 +40,95 @@ export function roadTexels(n: RoadNet): RoadTexels {
   return { pieces, drives, cells, list };
 }
 
-/** The paved color at `w` from what its lookup cell lists, by `roadPiece`, `roadDrive` and `roadEntry`; `at`: the same place for the paint. */
+/**
+ * The paved color at `w` from what its lookup cell lists, by `roadPiece`, `roadDrive` and `roadEntry`; `at`: the same place for the paint.
+ *
+ * `foot`: the pixel's two sides on the ground (m). Looking along a street from a few meters up they are a hand wide and a hundred meters long, so
+ * each edge goes by the pixel's size across it (`roadWide`), never by its longest side. `fade` (a generated town): a road narrower than such a
+ * pixel gives way to the paved share of the ground round it; `drawn`: how much of that share the roads drawn here are.
+ */
 export const ROAD_IN = `
-vec4 roadIn(vec2 w, vec2 px, vec4 cell, vec2 at) {
+float roadWide(vec2 n, mat2 foot) { return max(abs(dot(n, foot[0])) + abs(dot(n, foot[1])), 1e-3); }
+vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
+  drawn = 0.0;
   if (cell.y + cell.z < 0.5) return vec4(0.0);
   int from = int(cell.x + 0.5);
   int np = int(cell.y + 0.5);
   int nd = int(cell.z + 0.5);
+  vec2 px = max(abs(foot[0]) + abs(foot[1]), vec2(1e-4));
   float p = max(px.x, px.y);
   // Far away a road is thinner than a pixel: its share of the pixel instead of its edge.
   float afar = smoothstep(1.0, 4.0, p);
   float d = 1e6;
   float curb = 1.0;
-  float half_ = 1.0;
+  float edge = p;
+  // What no road covers of the pixel, and what no asphalt does.
   float bare = 1.0;
+  float pale = 1.0;
   // The distance to the nearest edge (pieceDistance in roads.ts).
   for (int k = 0; k < np; k++) {
     int q = roadEntry(from + k);
     vec4 a = roadPiece(q, 0);
     vec4 b = roadPiece(q, 1);
     float e;
-    vec2 off = vec2(0.0);
+    float away;
+    vec2 n;
     if (a.x < 0.5) {
       vec2 r = b.zw - b.xy;
       float l2 = dot(r, r);
-      off = w - b.xy - (l2 > 0.0 ? clamp(dot(w - b.xy, r) / l2, 0.0, 1.0) : 0.0) * r;
-      e = length(off) - a.z;
+      vec2 off = w - b.xy - (l2 > 0.0 ? clamp(dot(w - b.xy, r) / l2, 0.0, 1.0) : 0.0) * r;
+      away = length(off);
+      n = away > 1e-3 ? off / away : l2 > 0.0 ? vec2(-r.y, r.x) / sqrt(l2) : vec2(1.0, 0.0);
+      e = away - a.z;
     } else {
       vec4 c = roadPiece(q, 2);
       vec2 u = w - b.xy;
       float l = length(u);
       float on = dot(u, b.zw);
-      float side = abs(u.y * b.z - u.x * b.w);
+      float turn = u.y * b.z - u.x * b.w;
+      float side = abs(turn);
+      n = u / max(l, 1e-3);
       if (a.x > 1.5) e = on >= l * c.x && on * c.x + side * c.y <= c.z ? a.w - l : 1e6;
       else if (on >= l * c.x) {
-        off = u * (1.0 - a.w / max(l, 1e-3));
-        e = abs(l - a.w) - a.z;
+        away = abs(l - a.w);
+        e = away - a.z;
       } else {
-        off = vec2(on - a.w * c.x, side - a.w * c.y);
-        e = length(off) - a.z;
+        vec2 off = vec2(on - a.w * c.x, side - a.w * c.y);
+        away = length(off);
+        if (away > 1e-3) n = (off.x * b.zw + (turn < 0.0 ? -off.y : off.y) * vec2(-b.w, b.z)) / away;
+        e = away - a.z;
       }
     }
+    float wide = roadWide(n, foot);
     if (e < d) {
       d = e;
       curb = a.y;
-      half_ = max(a.z, 1.0);
+      edge = wide;
     }
-    if (afar > 0.0 && a.x < 1.5) {
-      float away = length(off);
-      vec2 n = away > 1e-3 ? abs(off) / away : vec2(0.7071);
-      float edge = a.z + a.y * ${f(STREETS.curb)};
-      bare *= 1.0 - streetSpan(away, -edge, edge, max(dot(n, px), 1e-3));
+    if (afar > 0.0 && e < 1e5) {
+      float outer = a.y * ${f(STREETS.curb)};
+      float inner = a.y * ${f(STREETS.gutter)};
+      if (a.x > 1.5) {
+        // (A corner is only as wide as its street: gone where the pixel is.)
+        float seen = 1.0 - smoothstep(1.0, 4.0, wide);
+        bare *= 1.0 - seen * clamp(0.5 - (e - outer) / wide, 0.0, 1.0);
+        pale *= 1.0 - seen * clamp(0.5 - (e + inner) / wide, 0.0, 1.0);
+      } else {
+        float seen = fade ? 1.0 - smoothstep(${f(TOWN_VIEW.roads[0])}, ${f(TOWN_VIEW.roads[1])}, wide) : 1.0;
+        bare *= 1.0 - seen * streetSpan(away, -a.z - outer, a.z + outer, wide);
+        pale *= 1.0 - seen * streetSpan(away, -a.z + inner, a.z - inner, wide);
+        drawn += seen * 2.0 * (a.z + outer) / ${f(ROADS.cell)};
+      }
     }
   }
-  float road = mix(clamp(0.5 - (d - curb * ${f(STREETS.curb)}) / p, 0.0, 1.0), 1.0 - bare, afar);
+  float road = mix(clamp(0.5 - (d - curb * ${f(STREETS.curb)}) / edge, 0.0, 1.0), 1.0 - bare, afar);
   // The driveways and walks (onDriveIn and onWalk in roads.ts).
   float drive = 0.0;
   float along = 0.0;
   float flare = ${f(STREETS.flare)} * clamp(1.0 - d / ${f(STREETS.flareLength)}, 0.0, 1.0);
+  // (In a town they are part of the ground's paved share from there on.)
+  float near = fade ? 1.0 - smoothstep(${f(TOWN_VIEW.roads[0])}, ${f(1.5 * TOWN_VIEW.roads[0])}, p) : 1.0;
+  if (near <= 0.0) nd = 0;
   for (int k = 0; k < nd; k++) {
     int q = roadEntry(from + np + k);
     vec4 a = roadDrive(q, 0);
@@ -130,8 +162,9 @@ vec4 roadIn(vec2 w, vec2 px, vec4 cell, vec2 at) {
       }
     }
   }
-  float rim = curb * ${f(STREETS.gutter + STREETS.curb)} / (half_ + ${f(STREETS.curb)});
-  return streetPaint(at, p, d, road, drive, 0.0, along, 0.0, afar, curb * ${f(STREETS.gutter)}, rim, curb);
+  // (Of what is road in the pixel, what isn't asphalt is gutter and curb: at a crossing, where one road's middle hides the other's gutter, none.)
+  float rim = clamp(1.0 - (1.0 - pale) / max(1.0 - bare, 1e-4), 0.0, 1.0);
+  return streetPaint(at, p, edge, smoothstep(2.0, 8.0, p), d, road, drive * near, 0.0, along, 0.0, afar, curb * ${f(STREETS.gutter)}, rim, curb);
 }`;
 
 export class RoadLayer {
@@ -175,7 +208,7 @@ export class RoadLayer {
     this.uniforms.roadGrid.value.set(n.x0, n.z0, n.nx, n.nz);
   }
 
-  /** `roadSurface(w, px)`: the paved color at world (x, z) and, in alpha, how much of the pixel (`px` m across in x and z) it covers. After
+  /** `roadSurface(w, foot)`: the paved color at world (x, z) and, in alpha, how much of the pixel (`foot`: its two sides, m) it covers. After
    *  StreetLayer.glslHead, whose paint it uses. */
   static readonly glslHead = `
 uniform float roadOn;
@@ -188,9 +221,10 @@ vec4 roadPiece(int q, int k) { return texelFetch(roadPieces, ivec2((q % ${PIECES
 vec4 roadDrive(int q, int k) { return texelFetch(roadDrives, ivec2((q % ${DRIVES}) * ${DRIVE / 4} + k, q / ${DRIVES}), 0); }
 int roadEntry(int k) { return int(texelFetch(roadList, ivec2(k % ${ROW}, k / ${ROW}), 0).r + 0.5); }
 ${ROAD_IN}
-vec4 roadSurface(vec2 w, vec2 px) {
+vec4 roadSurface(vec2 w, mat2 foot) {
   vec2 at = floor((w - roadGrid.xy) / ${f(ROADS.cell)});
   if (at.x < 0.0 || at.y < 0.0 || at.x >= roadGrid.z || at.y >= roadGrid.w) return vec4(0.0);
-  return roadIn(w, px, texelFetch(roadCells, ivec2(at), 0), w);
+  float drawn;
+  return roadIn(w, foot, texelFetch(roadCells, ivec2(at), 0), w, false, drawn);
 }`;
 }

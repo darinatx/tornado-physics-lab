@@ -329,8 +329,8 @@ export const TOWN_VIEW = {
   fullAfter: 1500,
   /** The ground reaches this far (m): past the horizon from any height the storm is watched from (as the storm's own ground). */
   ground: 120_000,
-  /** Roads are drawn line by line up to pixels of the first size on the ground (m), as each lookup cell's paved share from the second on, and as
-   *  their tile's from the last two on. */
+  /** A road is drawn itself up to pixels of the first size across it (m on the ground), as its lookup cell's paved share from the second on; that
+   *  share is the tile's from pixels as long as the last two on. */
   roads: [8, 24, 60, 200],
   /** Rows of 1024 numbers fours kept for the tiles' roads on the graphics card: three or four a tile (64 MB). */
   rows: 4096,
