@@ -243,7 +243,7 @@ describe("Spec 24 — a generated town as it is drawn", () => {
     /** Every third home of the second tile that joined. */
     const at = list[1]!.flatMap((_, q) => (q % 3 ? [] : [first + q]));
     const homes = [...list[0]!, ...list[1]!].map((h) => createHouse(h, town.rngOf(h.id)));
-    const span = (a: number, b: number) => ({ homes: [a, b], trees: [0, 0], poles: [0, 0], cars: [0, 0] });
+    const span = (a: number, b: number) => ({ homes: [a, b], trees: [0, 0], poles: [0, 0], cars: [0, 0], blocks: [0, 0] });
     const tiles = [{ ...other, ...span(0, first) }, { ...own, ...span(first, homes.length) }] as unknown as Joined["tiles"];
     const altered = { homes: at.map((n) => homes[n]!), at };
     const gone = new Set(altered.homes.map((h) => h.id));
@@ -327,5 +327,59 @@ describe("Spec 24 — a generated town as it is drawn", () => {
     for (let k = 0; k < 200; k++) step(edge + (k % 2 ? 20 : -20));
     expect(made).toBeLessThanOrEqual(2);
     expect([...f.tiles.values()].filter((o) => o.draw.some((d) => d === FULL || d === NEAR)).length).toBeGreaterThan(20);
+  });
+});
+
+describe("Spec 24 — the typed buildings of a generated town as they are drawn", () => {
+  test("TOWN-51, TOWN-26: each stands once, from near in all its parts and from far as a box of its size, and is left to the storm's own layer once its tile has joined", () => {
+    const town = wholeTown("small:0");
+    const source = directSource("small:0");
+    const view = createTownView(source, source.head!, () => {});
+    const { i, j } = town.at(-116, 52);
+    const typed = town.tile(i, j).blocks;
+    expect(typed.length).toBe(13);
+    const span = { homes: [0, 0], trees: [0, 0], poles: [0, 0], cars: [0, 0], blocks: [0, typed.length] };
+    const world = { tiles: [{ i, j, ...span }], altered: { homes: [], at: [] } } as unknown as Joined;
+    const look = (c: THREE.PerspectiveCamera, far: number, w: Joined | null) => {
+      for (let k = 0; k < 2000; k++) {
+        view.update(c, { ...eyeOf(c), far }, 1080, w);
+        if (view.complete && !view.stats().waiting && (!far || view.stats().full)) break;
+      }
+      const [boxes, parts]: [number[][], number[][]] = [[], []];
+      for (const g of view.group.children as THREE.Group[])
+        for (const o of g.children as THREE.Mesh[]) {
+          if (!g.visible || !o.visible) continue;
+          const packed = o.geometry.attributes.aBox as THREE.InterleavedBufferAttribute | undefined;
+          if (packed) {
+            const u = packed.data.array as Uint32Array;
+            for (let k = 0, q = packed.offset; k < (o.geometry as THREE.InstancedBufferGeometry).instanceCount; k++, q += 8)
+              if (u[q + 2]) boxes.push([(u[q]! | 0) / 100 + g.position.x, (u[q + 1]! | 0) / 100 + g.position.z, (u[q + 2]! & 0xffff) / 100, (u[q + 2]! >>> 16) / 100]);
+          } else if ((o as THREE.InstancedMesh).isInstancedMesh && (o.geometry as THREE.BufferGeometry).attributes.position!.count === 24) {
+            const e = (o as THREE.InstancedMesh).instanceMatrix as unknown as THREE.InterleavedBufferAttribute;
+            for (let k = 0; k < (o as THREE.InstancedMesh).count; k++) parts.push([e.data.array[e.offset + 16 * k + 12]! + g.position.x, e.data.array[e.offset + 16 * k + 14]! + g.position.z]);
+          }
+        }
+      return { boxes, parts };
+    };
+    const c = camera([-60, 300, 300], [-60, 0, 0]);
+    const far = look(c, 0, null).boxes;
+    expect(far.length).toBe(typed.length);
+    for (const b of typed) {
+      const own = far.filter(([x, z]) => Math.hypot(x! - b.x, z! - b.z) < 0.03);
+      expect(own.length, `${b.type} ${b.id}`).toBe(1);
+      expect(Math.abs(own[0]![2]! - b.width) + Math.abs(own[0]![3]! - b.depth)).toBeLessThan(0.03);
+    }
+    const within = (b: (typeof typed)[number], [x, z]: number[]) => {
+      const [co, si, dx, dz] = [Math.cos(b.yaw), Math.sin(b.yaw), x! - b.x, z! - b.z];
+      return Math.abs(dx * co - dz * si) < b.width / 2 + 1 && Math.abs(dx * si + dz * co) < b.depth / 2 + 1;
+    };
+    const near = look(c, FAR, null);
+    expect(near.boxes.length).toBe(0);
+    for (const b of typed) expect(near.parts.filter((p) => within(b, p)).length, `${b.type} ${b.id}`).toBeGreaterThan(10);
+    // Joined: gone from both; and there again for the next storm.
+    expect(look(c, 0, world).boxes.length).toBe(0);
+    expect(look(c, FAR, world).parts.filter((p) => typed.some((b) => within(b, p))).length).toBe(0);
+    expect(look(c, 0, null).boxes.length).toBe(typed.length);
+    view.dispose();
   });
 });
