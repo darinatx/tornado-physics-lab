@@ -304,7 +304,8 @@ export function groundAt(c: GroundCover, x: number, z: number): CoverKind {
 export class RoughnessBuilder {
   /** The current field. Each rebuild makes a new one (versions are immutable). */
   field: RoughnessField;
-  private nextVersion = 1;
+  /** The next field's version. */
+  nextVersion = 1;
   private readonly geom: { cell: number; originX: number; originZ: number; nx: number; nz: number; outsideLn: number };
   private readonly cover: Float32Array;
   /** The cover's own ln z0 per node, before any ground track (Spec 19). */
@@ -325,24 +326,25 @@ export class RoughnessBuilder {
   /** Per row, the first and last column whose value changed: of the local ln z₀, and of the direction being swept. */
   private readonly spans: { lLo: Int32Array; lHi: Int32Array; eLo: Int32Array; eHi: Int32Array };
 
-  constructor(cover: GroundCover, bounds: { x0: number; z0: number; x1: number; z1: number }) {
+  /** `part`: a window of a larger town (Spec 24): the ground goes on beyond it at `outsideLn` and `share` gives the paved share of each cell. */
+  constructor(cover: GroundCover, bounds: { x0: number; z0: number; x1: number; z1: number }, part?: { outsideLn: number; share: Float32Array }) {
     const cell = TERRAIN.cell;
-    const m = TERRAIN.margin;
+    const m = part ? 0 : TERRAIN.margin;
     const originX = Math.floor((bounds.x0 - m) / cell) * cell;
     const originZ = Math.floor((bounds.z0 - m) / cell) * cell;
     const nx = Math.ceil((bounds.x1 + m - originX) / cell) + 1;
     const nz = Math.ceil((bounds.z1 + m - originZ) / cell) + 1;
     const n = nx * nz;
-    const outsideLn = Math.log(TERRAIN.z0Cover[cover.base]);
+    const outsideLn = part?.outsideLn ?? Math.log(TERRAIN.z0Cover[cover.base]);
     this.geom = { cell, originX, originZ, nx, nz, outsideLn };
     this.field = this.blank();
     this.cover = new Float32Array(n);
     for (let j = 0; j < nz; j++) {
       for (let i = 0; i < nx; i++) this.cover[i + j * nx] = Math.log(TERRAIN.z0Cover[groundAt(cover, originX + i * cell, originZ + j * cell)]);
     }
-    if (cover.paving) {
+    const share = part?.share ?? (cover.paving && pavedShare(cover.paving, this.geom));
+    if (share) {
       // Streets by their share of each cell's area (Spec 17 v1.6), not by what the node falls on.
-      const share = pavedShare(cover.paving, this.geom);
       const ln = Math.log(TERRAIN.z0Cover.pavement);
       for (let q = 0; q < n; q++) if (share[q]! > 0) this.cover[q] = this.cover[q]! + share[q]! * (ln - this.cover[q]!);
     }
@@ -406,18 +408,42 @@ export class RoughnessBuilder {
     this.note(this.sumsFrom, q);
   }
 
+  /** Add a tile's sums, worked out beforehand, at the nodes from (i0, j0) on (Spec 24). */
+  addSums(i0: number, j0: number, nx: number, sums: { foot: Float64Array; front: Float64Array; hFoot: Float64Array; rubble: Float64Array }): void {
+    const { foot } = sums;
+    for (let k = 0; k < foot.length; k++) {
+      const i = i0 + (k % nx);
+      const j = j0 + Math.floor(k / nx);
+      if (i < 0 || j < 0 || i >= this.geom.nx || j >= this.geom.nz) continue;
+      const q = i + j * this.geom.nx;
+      this.foot[q] = this.foot[q]! + foot[k]!;
+      this.front[q] = this.front[q]! + sums.front[k]!;
+      this.hFoot[q] = this.hFoot[q]! + sums.hFoot[k]!;
+      this.rubble[q] = this.rubble[q]! + sums.rubble[k]!;
+    }
+  }
+
   /** A new field from what changed (Spec 17 v1.9): local z₀ where a changed node is in a table's sums, then each
    *  direction's fetch where something it reads changed. The rest is the last field's, to the bit. */
   rebuild(): void {
+    for (const _ of this.rebuilding()) void _;
+  }
+
+  /** The same in parts of a few ms, a yield after each (Spec 24): the field is whole once it is done. What changes in the meantime is the next
+   *  rebuild's. */
+  *rebuilding(): Generator<void> {
     const { sumsFrom, coverFrom } = this;
     if (this.all) sumsFrom.i = sumsFrom.j = coverFrom.i = coverFrom.j = 0;
     const last = this.field;
     this.field = { ...last, lnZ0: last.lnZ0.slice(), eff: last.eff.map((e) => e.slice()) };
     this.local(last.lnZ0);
-    this.fetch();
-    this.field.version = this.nextVersion++;
     this.all = false;
     sumsFrom.i = sumsFrom.j = coverFrom.i = coverFrom.j = Infinity;
+    for (let k = 0; k < this.dirs.length; k++) {
+      if (k % 4 === 0) yield;
+      this.fetch(k);
+    }
+    this.field.version = this.nextVersion++;
   }
 
   /** The table's rows from `j0` on, from the per-node sums. */
@@ -489,13 +515,13 @@ export class RoughnessBuilder {
   }
 
   /**
-   * Fetch weighting for each direction: E(x) = a·E(x − Δû) + (1 − a)·lnZ0(x), a = exp(−Δ/L),
+   * Fetch weighting for direction k: E(x) = a·E(x − Δû) + (1 − a)·lnZ0(x), a = exp(−Δ/L),
    * with Δ = √2·cell. The upstream point is at a fixed grid offset, so its bilinear weights are
    * the same everywhere, and sweeping rows and columns from the upwind side reads only nodes
    * already done (Δ = √2·cell keeps the node itself out of its own stencil). Only nodes with something
    * changed in what they read are worked out again: each row's from the changes in it and upwind of it.
    */
-  private fetch(): void {
+  private fetch(k: number): void {
     const f = this.field;
     const { nx, nz, cell, outsideLn: out } = f;
     const step = Math.SQRT2 * cell;
@@ -504,59 +530,57 @@ export class RoughnessBuilder {
     const g = step / cell;
     const L = f.lnZ0;
     const { lLo, lHi, eLo, eHi } = this.spans;
-    for (let k = 0; k < this.dirs.length; k++) {
-      const { ux, uz } = this.dirs[k]!;
-      const E = f.eff[k]!;
-      const ox = -ux * g;
-      const oz = -uz * g;
-      const fi = Math.floor(ox + 1e-9);
-      const fj = Math.floor(oz + 1e-9);
-      const tx = Math.max(0, ox - fi);
-      const tz = Math.max(0, oz - fj);
-      const w00 = (1 - tx) * (1 - tz);
-      const w10 = tx > 1e-12 ? tx * (1 - tz) : 0;
-      const w01 = tz > 1e-12 ? (1 - tx) * tz : 0;
-      const w11 = tx > 1e-12 && tz > 1e-12 ? tx * tz : 0;
-      const iUp = ox <= 0; // sweep i ascending when the upstream point is to the −X side
-      const jUp = oz <= 0;
-      const at = (i: number, j: number) => (i < 0 || j < 0 || i >= nx || j >= nz ? out : E[i + j * nx]!);
-      const di = iUp ? 1 : -1;
-      eLo.fill(nx);
-      eHi.fill(-1);
-      for (let jj = 0; jj < nz; jj++) {
-        const j = jUp ? jj : nz - 1 - jj;
-        const j0 = j + fj;
-        const rowIn = j0 >= 0 && j0 + 1 < nz;
-        let lo = lLo[j]!;
-        let hi = lHi[j]!;
-        // (A row not swept yet, this one too, has no changes noted.)
-        for (let r = Math.max(j0, 0); r <= j0 + 1 && r < nz; r++) {
-          if (eHi[r]! < 0) continue;
-          lo = Math.min(lo, eLo[r]! - fi - 1);
-          hi = Math.max(hi, eHi[r]! - fi);
+    const { ux, uz } = this.dirs[k]!;
+    const E = f.eff[k]!;
+    const ox = -ux * g;
+    const oz = -uz * g;
+    const fi = Math.floor(ox + 1e-9);
+    const fj = Math.floor(oz + 1e-9);
+    const tx = Math.max(0, ox - fi);
+    const tz = Math.max(0, oz - fj);
+    const w00 = (1 - tx) * (1 - tz);
+    const w10 = tx > 1e-12 ? tx * (1 - tz) : 0;
+    const w01 = tz > 1e-12 ? (1 - tx) * tz : 0;
+    const w11 = tx > 1e-12 && tz > 1e-12 ? tx * tz : 0;
+    const iUp = ox <= 0; // sweep i ascending when the upstream point is to the −X side
+    const jUp = oz <= 0;
+    const at = (i: number, j: number) => (i < 0 || j < 0 || i >= nx || j >= nz ? out : E[i + j * nx]!);
+    const di = iUp ? 1 : -1;
+    eLo.fill(nx);
+    eHi.fill(-1);
+    for (let jj = 0; jj < nz; jj++) {
+      const j = jUp ? jj : nz - 1 - jj;
+      const j0 = j + fj;
+      const rowIn = j0 >= 0 && j0 + 1 < nz;
+      let lo = lLo[j]!;
+      let hi = lHi[j]!;
+      // (A row not swept yet, this one too, has no changes noted.)
+      for (let r = Math.max(j0, 0); r <= j0 + 1 && r < nz; r++) {
+        if (eHi[r]! < 0) continue;
+        lo = Math.min(lo, eLo[r]! - fi - 1);
+        hi = Math.max(hi, eHi[r]! - fi);
+      }
+      lo = Math.max(lo, 0);
+      hi = Math.min(hi, nx - 1);
+      if (hi < lo) continue;
+      // Along the row a change carries on: a node reads at most two columns upwind.
+      let left = hi - lo;
+      for (let i = iUp ? lo : hi; i >= 0 && i < nx && left >= 0; i += di, left--) {
+        const i0 = i + fi;
+        const p = i + j * nx;
+        let up: number;
+        if (rowIn && i0 >= 0 && i0 + 1 < nx) {
+          const q = i0 + j0 * nx;
+          up = w00 * E[q]! + w10 * E[q + 1]! + w01 * E[q + nx]! + w11 * E[q + nx + 1]!;
+        } else {
+          up = w00 * at(i0, j0) + (w10 && w10 * at(i0 + 1, j0)) + (w01 && w01 * at(i0, j0 + 1)) + (w11 && w11 * at(i0 + 1, j0 + 1));
         }
-        lo = Math.max(lo, 0);
-        hi = Math.min(hi, nx - 1);
-        if (hi < lo) continue;
-        // Along the row a change carries on: a node reads at most two columns upwind.
-        let left = hi - lo;
-        for (let i = iUp ? lo : hi; i >= 0 && i < nx && left >= 0; i += di, left--) {
-          const i0 = i + fi;
-          const p = i + j * nx;
-          let up: number;
-          if (rowIn && i0 >= 0 && i0 + 1 < nx) {
-            const q = i0 + j0 * nx;
-            up = w00 * E[q]! + w10 * E[q + 1]! + w01 * E[q + nx]! + w11 * E[q + nx + 1]!;
-          } else {
-            up = w00 * at(i0, j0) + (w10 && w10 * at(i0 + 1, j0)) + (w01 && w01 * at(i0, j0 + 1)) + (w11 && w11 * at(i0 + 1, j0 + 1));
-          }
-          const was = E[p]!;
-          E[p] = a * up + b1 * L[p]!;
-          if (E[p] === was) continue;
-          if (left < 2) left = 2;
-          if (i < eLo[j]!) eLo[j] = i;
-          if (i > eHi[j]!) eHi[j] = i;
-        }
+        const was = E[p]!;
+        E[p] = a * up + b1 * L[p]!;
+        if (E[p] === was) continue;
+        if (left < 2) left = 2;
+        if (i < eLo[j]!) eLo[j] = i;
+        if (i > eHi[j]!) eHi[j] = i;
       }
     }
   }

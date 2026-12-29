@@ -299,13 +299,14 @@ export function roadWithin(n: RoadNet, x: number, z: number, margin: number): bo
 }
 
 /** The paved share of the square cell around each node of a grid (Spec 17): counted at points `ROADS.shareStep` apart, each by how much of the
- *  square round it is paved. */
-export function roadShare(n: RoadNet, g: { cell: number; originX: number; originZ: number; nx: number; nz: number }, step: number = ROADS.shareStep): Float32Array {
+ *  square round it is paved. `within`: only the points in this rectangle count (a tile's own ground, Spec 24). */
+export function roadShare(n: RoadNet, g: { cell: number; originX: number; originZ: number; nx: number; nz: number }, step: number = ROADS.shareStep, within?: { x0: number; z0: number; x1: number; z1: number }): Float32Array {
   const out = new Float32Array(g.nx * g.nz);
   const m = Math.max(1, Math.round(g.cell / step));
   const h = g.cell / m;
   const cover = (d: number) => Math.min(1, Math.max(0, 0.5 - d / h));
   const at = (x: number, z: number): number => {
+    if (within && !(x >= within.x0 && x < within.x1 && z >= within.z0 && z < within.z1)) return 0;
     const c = cellAt(n, x, z);
     if (c < 0 || !(n.cells[c + 1]! + n.cells[c + 2]!)) return 0;
     const d = nearest(n, c, x, z);

@@ -17,6 +17,7 @@ import { crownPlan, treeFrontal } from "../core/trees/tree";
 import type { TreeSpec } from "../core/trees/tree";
 import type { TreeState } from "../core/trees/load";
 import type { GroundTrack, TrackTile } from "./groundTrack";
+import { isUntouched } from "./towns/home";
 
 /** What a house adds to the roughness as it stands now (Spec 17). A detailed house reads its stand-in. */
 export function obstacleOf(bIn: Building | HouseSpec): Obstacle {
@@ -24,8 +25,8 @@ export function obstacleOf(bIn: Building | HouseSpec): Obstacle {
   const fullH = bIn.wallHeight + bIn.roofRise / 2;
   // Mean projected width of a w × d rectangle over all wind directions: (2/π)(w + d).
   const projW = (2 / Math.PI) * (bIn.width + bIn.depth);
-  // A spec (not yet built) stands intact.
-  if (!("panels" in bIn)) return { x: bIn.x, z: bIn.z, footprint, frontal: projW * fullH, height: fullH, rubble: 0 };
+  // A spec (not yet built), or a home nothing has happened to, stands intact.
+  if (!("panels" in bIn) || isUntouched(bIn)) return { x: bIn.x, z: bIn.z, footprint, frontal: projW * fullH, height: fullH, rubble: 0 };
   const b = bIn.detail && bIn.standIn ? bIn.standIn : bIn;
   if (b.sweep.failed) return { x: bIn.x, z: bIn.z, footprint: 0, frontal: 0, height: 0, rubble: 0 };
   let wl = 0;
@@ -128,6 +129,44 @@ const revOf = (b: Building | HouseSpec): number => ("panels" in b ? (b.detail &&
 
 const same = (a: Obstacle, b: Obstacle) => a.footprint === b.footprint && a.frontal === b.frontal && a.height === b.height && a.rubble === b.rubble;
 
+/** The ground's tracks as part of a roughness field (Spec 19 → Spec 17). */
+export class TrackOnGround {
+  /** Track tiles as last looked at: their versions, and how often their states had changed (Spec 19). */
+  private readonly seen = new Map<TrackTile, { version: number; restated: number }>();
+
+  /** Fold changed track tiles into the nodes' cover roughness (Spec 19 → Spec 17). */
+  apply(builder: RoughnessBuilder, track: GroundTrack): boolean {
+    const g = builder.grid;
+    const half = g.cell / 2;
+    let changed = false;
+    for (const t of track.list) {
+      const seen = this.seen.get(t);
+      if (seen?.version === t.version) continue;
+      const restated = track.restated.get(t) ?? t.version;
+      this.seen.set(t, { version: t.version, restated });
+      const x0 = t.ti * TRACK_TILE_M;
+      const z0 = t.tj * TRACK_TILE_M;
+      const i0 = Math.max(0, Math.floor((x0 - half - g.originX) / g.cell));
+      const i1 = Math.min(g.nx - 1, Math.ceil((x0 + TRACK_TILE_M + half - g.originX) / g.cell));
+      const j0 = Math.max(0, Math.floor((z0 - half - g.originZ) / g.cell));
+      const j1 = Math.min(g.nz - 1, Math.ceil((z0 + TRACK_TILE_M + half - g.originZ) / g.cell));
+      // Wind on it makes a new field even where no cell's state changed (what waits for its wind looks again then).
+      changed ||= i0 <= i1 && j0 <= j1;
+      if (seen && seen.restated === restated) continue;
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const q = i + j * g.nx;
+          const x = g.originX + i * g.cell;
+          const z = g.originZ + j * g.cell;
+          const ln = track.coverLnZ0(x - half, z - half, x + half, z + half, builder.baseCover[q]!);
+          if (ln !== null) builder.setCover(q, ln);
+        }
+      }
+    }
+    return changed;
+  }
+}
+
 export class TownRoughness {
   private readonly builder: RoughnessBuilder;
   private readonly obstacles: (Obstacle | null)[];
@@ -177,14 +216,13 @@ export class TownRoughness {
     return this.builder.field;
   }
 
-  /** Track tiles as last looked at: their versions, and how often their states had changed (Spec 19). */
-  private readonly trackSeen = new Map<TrackTile, { version: number; restated: number }>();
+  private readonly ground = new TrackOnGround();
 
   /** Re-read the buildings and the ground track; rebuild if anything changed. Returns whether the field changed.
    *  `touched`: the buildings that may have changed since the last update, houses first, lowest first (Spec 08 v1.25);
    *  without it, all. */
   update(buildings: readonly (Building | HouseSpec)[], track?: GroundTrack, trees?: readonly TreeSpec[], treeStates?: readonly TreeState[], touched?: readonly number[]): boolean {
-    let changed = track ? this.applyTrack(track) : false;
+    let changed = track ? this.ground.apply(this.builder, track) : false;
     if (trees && treeStates) {
       for (let i = 0; i < this.treeObs.length; i++) {
         const st = treeStates[i]!;
@@ -225,38 +263,6 @@ export class TownRoughness {
       changed = true;
     }
     if (changed) this.builder.rebuild();
-    return changed;
-  }
-
-  /** Fold changed track tiles into the nodes' cover roughness (Spec 19 → Spec 17). */
-  private applyTrack(track: GroundTrack): boolean {
-    const g = this.builder.grid;
-    const half = g.cell / 2;
-    let changed = false;
-    for (const t of track.list) {
-      const seen = this.trackSeen.get(t);
-      if (seen?.version === t.version) continue;
-      const restated = track.restated.get(t) ?? t.version;
-      this.trackSeen.set(t, { version: t.version, restated });
-      const x0 = t.ti * TRACK_TILE_M;
-      const z0 = t.tj * TRACK_TILE_M;
-      const i0 = Math.max(0, Math.floor((x0 - half - g.originX) / g.cell));
-      const i1 = Math.min(g.nx - 1, Math.ceil((x0 + TRACK_TILE_M + half - g.originX) / g.cell));
-      const j0 = Math.max(0, Math.floor((z0 - half - g.originZ) / g.cell));
-      const j1 = Math.min(g.nz - 1, Math.ceil((z0 + TRACK_TILE_M + half - g.originZ) / g.cell));
-      // Wind on it makes a new field even where no cell's state changed (what waits for its wind looks again then).
-      changed ||= i0 <= i1 && j0 <= j1;
-      if (seen && seen.restated === restated) continue;
-      for (let j = j0; j <= j1; j++) {
-        for (let i = i0; i <= i1; i++) {
-          const q = i + j * g.nx;
-          const x = g.originX + i * g.cell;
-          const z = g.originZ + j * g.cell;
-          const ln = track.coverLnZ0(x - half, z - half, x + half, z + half, this.builder.baseCover[q]!);
-          if (ln !== null) this.builder.setCover(q, ln);
-        }
-      }
-    }
     return changed;
   }
 }

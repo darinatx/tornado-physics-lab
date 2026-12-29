@@ -271,6 +271,33 @@ export class DebrisField {
   private readonly rng: () => number;
   private readonly rubbleOf = new Map<number, Piece[]>();
 
+  /** The map's edge (m): what goes past it leaves the sim. */
+  private readonly map: { x0: number; z0: number; x1: number; z1: number } = { x0: -DEBRIS.mapHalf, z0: -DEBRIS.mapHalf, x1: DEBRIS.mapHalf, z1: DEBRIS.mapHalf };
+  private readonly middle = { x: 0, z: 0 };
+  private readonly offMap = ({ x, z }: { x: number; z: number }): boolean => x > this.map.x1 || x < this.map.x0 || z > this.map.z1 || z < this.map.z0;
+
+  /**
+   * The storm is at (x, z) (a generated town's; Spec 24, The map that moves): once it is half way from the map's middle to its edge, the middle
+   * comes to it. A side behind the storm waits as long as anything is in the air out there.
+   */
+  followStorm(x: number, z: number): void {
+    const { map, middle } = this;
+    const half = DEBRIS.mapHalf;
+    if (Math.max(Math.abs(x - middle.x), Math.abs(z - middle.z)) > half / 2) Object.assign(middle, { x, z });
+    const to = { x0: middle.x - half, z0: middle.z - half, x1: middle.x + half, z1: middle.z + half };
+    if (map.x0 === to.x0 && map.z0 === to.z0 && map.x1 === to.x1 && map.z1 === to.z1) return;
+    const was = { ...map };
+    Object.assign(map, to);
+    const wait = ({ pos }: Piece) => {
+      if (pos.x < to.x0) map.x0 = Math.min(was.x0, to.x0);
+      if (pos.z < to.z0) map.z0 = Math.min(was.z0, to.z0);
+      if (pos.x > to.x1) map.x1 = Math.max(was.x1, to.x1);
+      if (pos.z > to.z1) map.z1 = Math.max(was.z1, to.z1);
+    };
+    for (const p of this.pieces) if (!p.resting) wait(p);
+    for (const p of this.aloft) wait(p);
+  }
+
   constructor(
     seed: number,
     readonly cap: number = DEBRIS.cap,
@@ -543,7 +570,7 @@ export class DebrisField {
       p.pos.x += p.vel.x * dt;
       p.pos.y += p.vel.y * dt;
       p.pos.z += p.vel.z * dt;
-      if (Math.abs(p.pos.x) > DEBRIS.mapHalf || Math.abs(p.pos.z) > DEBRIS.mapHalf) {
+      if (this.offMap(p.pos)) {
         this.massOffMapAloft += p.def.mass * p.represents;
         this.onAloft?.(p, "leftMap");
         continue;
@@ -728,7 +755,7 @@ export class DebrisField {
           }
         }
       }
-      if (Math.abs(to.x) > DEBRIS.mapHalf || Math.abs(to.z) > DEBRIS.mapHalf) {
+      if (this.offMap(to)) {
         this.massLightOffMap += m;
         this.onLight?.(p, "leftMap");
         return false;
@@ -1769,7 +1796,7 @@ export class DebrisField {
     // Nothing stays buried in a slab (a bounce at a wall's base, tumbling, snagging, spawning).
     if (targets) unbury(p, targets);
     const lofted = p.pos.y > cloudBase;
-    if (lofted || Math.abs(p.pos.x) > DEBRIS.mapHalf || Math.abs(p.pos.z) > DEBRIS.mapHalf) {
+    if (lofted || this.offMap(p.pos)) {
       // Into the storm (Spec 04 v3.0: the aloft pool, or untracked as in v2), or off the map.
       if (lofted) this.loft(p);
       else {

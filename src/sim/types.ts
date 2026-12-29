@@ -126,6 +126,10 @@ export interface SimConfig {
   tilesFirst?: readonly (readonly [number, number])[];
   /** Tests (TOWN-29): what the storm leaves behind of a generated town keeps all its parts at hand ("parts"), or nothing is left behind at all ("all"). */
   keepTiles?: "parts" | "all";
+  /** Tests (TOWN-28): a generated town's debris map stays where it is. */
+  stillMap?: boolean;
+  /** Tests (TOWN-28): how far a generated town's roughness window reaches beyond what the storm can damage (m). */
+  fetch?: number;
   /** Validation runs: only the houses within this circle (SIM-10). */
   area?: { x: number; z: number; radius: number };
   /** Validation runs: where the tornado starts (default: its path centered on the origin). */

@@ -242,6 +242,14 @@ export const TOWN_TILES = {
   calm: 3,
   /** What moves slower than this (m/s) neither keeps a tile nor brings one back: debris creeps along a wall for half a minute after the storm. */
   slow: 1,
+  /** The roughness window reaches this far (m) beyond what the storm can damage, upwind: the wind at a roof is then within 0.02% of what a window
+   *  reaching 3 km farther gives (TOWN-28). A new one reaches `spare` m farther still, so that it holds for a while. */
+  fetch: 600,
+  spare: 400,
+  /** The next one is begun this much sooner (m): several times the steps it takes, at the fastest storm. */
+  early: 100,
+  /** Its paved shares are counted at points this far apart (m). */
+  shareStep: 5,
   /** Laid-out tiles a thread keeps for the next time they are asked for. */
   keep: 72,
 } as const;

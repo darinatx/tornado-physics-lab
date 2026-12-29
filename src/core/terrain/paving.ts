@@ -207,7 +207,7 @@ export function pavedWithin(p: Paved, x: number, z: number, margin: number): boo
  */
 export function pavedShare(p: Paved, g: { cell: number; originX: number; originZ: number; nx: number; nz: number }): Float32Array {
   if (isRoads(p)) return roadShare(p, g);
-  // (A whole town's is worked out tile by tile: src/sim/townWindow.ts.)
+  // (A whole town's is worked out tile by tile: src/sim/towns/window.ts.)
   if (isRoadMap(p)) throw new Error("a whole town has no single field");
   const out = new Float32Array(g.nx * g.nz);
   const add = (x0: number, z0: number, x1: number, z1: number) => {

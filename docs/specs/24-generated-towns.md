@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.30) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.31) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
 and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28 and 29.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
@@ -99,9 +99,9 @@ Trees, poles and cars keep their numbers, which are small. The ground's tracks k
 Heavy pieces have to come to rest for that. A roof section trembling under a fallen tree kept a whole pile awake for good, so in a generated town a heavy piece that got no farther than 0.5 m in 10 s, with the tornado 3 radii away, is laid to rest where it is, as a sleeping one is (Spec 04 v3.22).
 
 **The map that moves.** Three windows go with the storm in whole tiles, at damage steps:
-- *Roughness:* (2k + 1)² tiles round the storm's tile, with k so that they reach the damage range and 1 km of fetch beyond it (9 × 9 for every preset, 11 × 11 for the 400 mph what-if). Its cells are where they always were, whichever window they are in. Outside it the ground counts as the town's mean, or as farmland round the types that have an outline within reach. Each window is made ready a few directions
-  at a time over the steps before it is needed, so that no single step waits for it.
-- *The map's edge for debris* (12 km square, Spec 04): moves when the storm is more than a tile from its middle, but not over anything still in the air behind.
+- *Roughness:* all tiles within `fetch` = 600 m of what the storm can damage (the damage range and its hot zone, which reaches 3.7 km behind and beside it), as a rectangle: 9 × 11 tiles for the EF4 wedge. A new one reaches 400 m farther, so that it holds for a while. Its cells are where they always were, whichever window they are in, and
+  what a tile adds comes from its layout, whether it has joined or not; what the storm did to it is laid over that. Beyond the window the ground goes on as it is along the window's edge, on average. The next window is begun 100 m before it is needed and worked out a part at a time (40 ms in all), so that no single step waits for it.
+- *The map's edge for debris* (12 km square, Spec 04): once the storm is half way from its middle to its edge (3 km), its middle comes to the storm. A side behind the storm waits where it is as long as anything is in the air out there. On an ordinary path it never moves.
 - *The ground's tracks* are made tile by tile where the wind is, as now, and have no edge any more but the map's.
 
 **Drawn.** All tiles whose nearest point is within 12 km of the camera are laid out by the view's worker, in view first and nearest first, and kept until they are 13.5 km away. Each is handed over once, as finished buffers: simple shapes for every tile, and everything in full for those within the reach of *full* (Spec 06). A tile in which something has changed is drawn from the world's own homes, trees, poles and cars instead, as the hand-made towns are.
@@ -477,8 +477,8 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 
 - **TOWN-27**: The town's map shows the path where the storm then goes: start, end and damage width within 50 m* of the run's own, at every length from 2 km to the longest. Dragging it moves the storm by the same distance, and pulling an end changes only the time at full strength and the direction; every tile of the town stays as it was; no drag or slide changes the zoom; Reset brings back the first
   path; the place is kept in a saved storm; it works by mouse and by touch.
-- **TOWN-28**: A map that moves changes nothing: a storm on a path short enough for a fixed map gives the same run with the map held still and with it moved along, to the last bit. The roughness window is the exception, since it cuts off how far upwind the ground is known: where the storm's wind can do damage, a node's roughness differs
-  by at most 1%* of its logarithm between the smallest window and one twice as wide.
+- **TOWN-28**: A map that moves changes nothing: a storm on a path short enough for a fixed map gives the same run with the map held still and with it moved along, to the last bit. The roughness window is the exception, since it cuts off how far upwind the ground is known: where the storm can do damage, the wind at a roof (5 m)
+  differs by at most 1%* between the smallest window and one that reaches 3 km farther.
 - **TOWN-29**: A tile left behind keeps its result: damage, causes, picture, inspector and report are the same before and after it is reduced. If the storm returns or a piece comes down there, it goes on from that state. The same run with nothing reduced ends the same.
 - **TOWN-30** *(validation, timed)*: An EF4 wedge along 50 km through a major metro runs to its end: nothing impossible on the way (SIM-18), a step in the last kilometer costs at most 10%* more than one in the first over like ground, and memory stays within the
   phase doc's target.
@@ -600,6 +600,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.31 (2026-12-29, slice C): the map that moves as built: the roughness window goes by what the storm can damage and is made ahead of time, the debris map's middle comes along every 3 km; TOWN-28 compares the wind at a roof, since the logarithm of a roughness length near 1 m says nothing.
 - v0.30 (2026-12-29, slice C): when a tile is left and when it comes back, as built and tested: by what still moves in earnest and by how much more wind its homes would stand; inside pressure on joining and coming back is the outside's.
 - v0.29 (2026-12-29, slice C): slice C's part approved: how tiles are drawn, join the sim, are left behind and how the map moves (Slice C, decisions 31 to 36); positions 25 km out checked (Cost); TOWN-25 and TOWN-28 say what can be measured.
 - v0.28 (2026-12-29, the user, who saw a single row of homes between two streets in two ages): streets side by side leave room for two rows of homes (Slice B, TOWN-48, decision 30); TOWN-47 names what can be measured: turns per kilometer turned out alike in the two ages, dead ends and streets all round did not.

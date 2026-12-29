@@ -1,0 +1,256 @@
+/**
+ * The roughness of a generated town round the storm (Spec 24, The map that moves; Spec 17): a window of whole tiles that reaches everything the
+ * storm's wind can damage and the fetch upwind of it, and moves with the storm. What stands in a tile comes from its layout, whether it has joined
+ * the world or not, so that nothing changes when it does; what the storm did to it is laid over that.
+ */
+import { TERRAIN } from "../../config/terrain";
+import { TILE, TOWN_TILES } from "../../config/towns";
+import { macdonaldZ0, RoughnessBuilder } from "../../core/terrain/roughness";
+import type { GroundCover, Obstacle, RoughnessField } from "../../core/terrain/roughness";
+import { roadShare } from "../../core/terrain/roads";
+import type { TornadoState } from "../../core/wind/types";
+import type { GroundTrack } from "../groundTrack";
+import { obstacleOf, TrackOnGround, treeObstacle } from "../terrain";
+import type { World } from "../world";
+import { reachOf } from "./coming";
+import { isUntouched } from "./home";
+import type { WholeTown } from "./whole";
+
+/** What a tile as laid out adds to the nodes from (i, j) on, counted from the world's origin in cells. */
+interface TileSums {
+  i: number;
+  j: number;
+  nx: number;
+  nz: number;
+  foot: Float64Array;
+  front: Float64Array;
+  hFoot: Float64Array;
+  rubble: Float64Array;
+  /** The paved share of each node's cell that is this tile's. */
+  share: Float32Array;
+  /** ln z₀ of the tile as a whole. */
+  ln: number;
+}
+
+/** Tiles from (i0, j0) to (i1, j1), both counted in. */
+interface TileBox {
+  i0: number;
+  j0: number;
+  i1: number;
+  j1: number;
+}
+
+const { cell } = TERRAIN;
+const FARMLAND = Math.log(TERRAIN.z0Cover.farmland);
+
+function swap(b: RoughnessBuilder, from: Obstacle, to: Obstacle): void {
+  b.apply(from, -1);
+  b.apply(to, 1);
+}
+
+/** One place of the window: its tiles, and the field over them. */
+interface Pane {
+  box: TileBox;
+  builder: RoughnessBuilder;
+  ground: TrackOnGround;
+  /** What is left to do of its field (null: nothing). */
+  work: Generator<void> | null;
+  /** Something changed since its field was begun. */
+  stale: boolean;
+}
+
+const holds = (w: TileBox, b: TileBox): boolean => b.i0 >= w.i0 && b.j0 >= w.j0 && b.i1 <= w.i1 && b.j1 <= w.j1;
+
+export class TownWindow {
+  private now!: Pane;
+  /** The next one, made a part at a time before it is needed. */
+  private next: Pane | null = null;
+  private readonly sums = new Map<number, TileSums>();
+  /** What homes and trees that aren't as laid out any more add now, by their number in the world. */
+  private readonly homes = new Map<number, Obstacle>();
+  private readonly trees = new Map<number, { dod: number; o: Obstacle }>();
+  readonly cover: GroundCover;
+
+  constructor(
+    private readonly town: WholeTown,
+    private readonly world: World,
+    /** How far beyond the storm's reach it goes (m; tests: farther). */
+    private readonly fetch: number = TOWN_TILES.fetch,
+  ) {
+    // (Who draws the ground asks the tiles for their roads.)
+    this.cover = { ...town.cover, paving: undefined };
+  }
+
+  get field(): RoughnessField {
+    return this.now.builder.field;
+  }
+
+  /** What tile (i, j) adds as laid out; null past the plan's edge. */
+  private sumsOf(i: number, j: number): TileSums | null {
+    const { town } = this;
+    const k = town.key(i, j);
+    if (k < 0) return null;
+    const had = this.sums.get(k);
+    if (had) return had;
+    const x0 = town.x0 + i * TILE;
+    const z0 = town.z0 + j * TILE;
+    const at = { i: Math.floor(x0 / cell), j: Math.floor(z0 / cell) };
+    const nx = Math.ceil((x0 + TILE) / cell) - at.i + 1;
+    const nz = Math.ceil((z0 + TILE) / cell) - at.j + 1;
+    const field = () => new Float64Array(nx * nz);
+    const s: TileSums = { ...at, nx, nz, foot: field(), front: field(), hFoot: field(), rubble: field(), share: new Float32Array(nx * nz), ln: FARMLAND };
+    const t = town.tile(i, j);
+    const all = { foot: 0, front: 0, hFoot: 0 };
+    const add = (o: Obstacle) => {
+      const q = Math.round(o.x / cell) - at.i + (Math.round(o.z / cell) - at.j) * nx;
+      s.foot[q]! += o.footprint;
+      s.front[q]! += o.frontal;
+      s.hFoot[q]! += o.height * o.footprint;
+      all.foot += o.footprint;
+      all.front += o.frontal;
+      all.hFoot += o.height * o.footprint;
+    };
+    for (const h of t.homes) add(obstacleOf(h));
+    for (const w of t.trees) add(treeObstacle(w));
+    // (Its roads are kept in the plan's coordinates.)
+    const own = { x0: x0 + town.dx, z0: z0 + town.dz, x1: x0 + town.dx + TILE, z1: z0 + town.dz + TILE };
+    s.share = roadShare(t.net, { cell, originX: at.i * cell + town.dx, originZ: at.j * cell + town.dz, nx, nz }, TOWN_TILES.shareStep, own);
+    if (all.foot > 0) s.ln = Math.max(FARMLAND, Math.log(macdonaldZ0(all.foot / TILE ** 2, all.front / TILE ** 2, all.hFoot / all.foot)));
+    this.sums.set(k, s);
+    return s;
+  }
+
+  /** The tiles within `more` m of what the storm can damage, as a rectangle. */
+  private boxOf(s: TornadoState, more: number): TileBox {
+    const { town } = this;
+    const c = reachOf(s);
+    const least = (f: (o: { x: number; z: number; r: number }) => number) => Math.min(...c.map(f)) - more;
+    const most = (f: (o: { x: number; z: number; r: number }) => number) => Math.max(...c.map(f)) + more;
+    const a = town.at(least((o) => o.x - o.r), least((o) => o.z - o.r));
+    const b = town.at(most((o) => o.x + o.r), most((o) => o.z + o.r));
+    return { i0: a.i, j0: a.j, i1: b.i, j1: b.j };
+  }
+
+  /**
+   * The storm is here now: go over to the next window if this one no longer reaches far enough. The next is begun `TOWN_TILES.early` m sooner, with
+   * all there is to know then, and a part of its field is worked out at each call; when each happens depends on the storm's place alone.
+   */
+  follow(s: TornadoState, track?: GroundTrack): void {
+    const first = !this.now;
+    const need = this.boxOf(s, this.fetch);
+    if (first || (!this.next && !holds(this.now.box, this.boxOf(s, this.fetch + TOWN_TILES.early)))) this.next = this.pane(this.boxOf(s, this.fetch + TOWN_TILES.spare), track);
+    if (this.next?.work?.next().done) this.next.work = null;
+    if (!first && holds(this.now.box, need)) return;
+    // (It turned another way meanwhile.)
+    if (!this.next || !holds(this.next.box, need)) this.next = this.pane(this.boxOf(s, this.fetch + TOWN_TILES.spare), track);
+    const { builder, work, stale } = this.next;
+    if (work) for (const _ of work) void _;
+    if (stale) builder.rebuild();
+    // (Each window's versions go on from the last one's.)
+    builder.field.version = builder.nextVersion = first ? 1 : this.now.builder.nextVersion;
+    builder.nextVersion++;
+    this.now = { ...this.next, work: null, stale: false };
+    this.next = null;
+  }
+
+  /** Work out one more tile that the next window will hold, if there is one to do. */
+  prepare(s: TornadoState): boolean {
+    const b = this.boxOf(s, this.fetch + TOWN_TILES.spare + TOWN_TILES.prepare);
+    for (let j = b.j0; j <= b.j1; j++)
+      for (let i = b.i0; i <= b.i1; i++) {
+        const k = this.town.key(i, j);
+        if (k < 0 || this.sums.has(k)) continue;
+        this.sumsOf(i, j);
+        return true;
+      }
+    return false;
+  }
+
+  /** A window of these tiles, with what stands in them now; its field is yet to be worked out. */
+  private pane(b: TileBox, track?: GroundTrack): Pane {
+    const { town, world } = this;
+    const tiles: TileSums[] = [];
+    let ln = 0;
+    let rim = 0;
+    for (let j = b.j0; j <= b.j1; j++)
+      for (let i = b.i0; i <= b.i1; i++) {
+        const s = this.sumsOf(i, j);
+        const edge = i === b.i0 || i === b.i1 || j === b.j0 || j === b.j1;
+        if (edge) {
+          ln += s?.ln ?? FARMLAND;
+          rim++;
+        }
+        if (s) tiles.push(s);
+      }
+    const bounds = { x0: town.x0 + b.i0 * TILE, z0: town.z0 + b.j0 * TILE, x1: town.x0 + (b.i1 + 1) * TILE, z1: town.z0 + (b.j1 + 1) * TILE };
+    const [oi, oj] = [Math.floor(bounds.x0 / cell), Math.floor(bounds.z0 / cell)];
+    const nx = Math.ceil((bounds.x1 - oi * cell) / cell) + 1;
+    const nz = Math.ceil((bounds.z1 - oj * cell) / cell) + 1;
+    const share = new Float32Array(nx * nz);
+    for (const s of tiles)
+      for (let k = 0; k < s.share.length; k++) {
+        if (!s.share[k]) continue;
+        const [i, j] = [s.i - oi + (k % s.nx), s.j - oj + Math.floor(k / s.nx)];
+        if (i < nx && j < nz) share[i + j * nx]! += s.share[k]!;
+      }
+    // (Beyond the window the ground goes on as it is along its edge.)
+    const builder = new RoughnessBuilder(this.cover, bounds, { outsideLn: ln / rim, share });
+    for (const s of tiles) builder.addSums(s.i - oi, s.j - oj, s.nx, s);
+    for (const [n, o] of this.homes) swap(builder, this.intact(n), o);
+    for (const [n, { o }] of this.trees) swap(builder, treeObstacle(world.trees!.specs[n]!), o);
+    const ground = new TrackOnGround();
+    if (track) ground.apply(builder, track);
+    // What it has left far behind can be worked out again.
+    if (this.sums.size > 2 * tiles.length) {
+      const near = new Set(tiles);
+      for (const [k, s] of this.sums) if (!near.has(s)) this.sums.delete(k);
+    }
+    return { box: b, builder, ground, work: builder.rebuilding(), stale: false };
+  }
+
+  /** What a home added before anything happened to it. */
+  private intact(n: number): Obstacle {
+    const { x, z, width, depth, wallHeight, roofRise } = this.world.buildings[n]!;
+    return obstacleOf({ x, z, width, depth, wallHeight, roofRise } as Parameters<typeof obstacleOf>[0]);
+  }
+
+  /** What has changed since the last update: `touched` homes, trees of tiles the storm hasn't left, and the ground's tracks. Whether the field did. */
+  update(track: GroundTrack | undefined, touched: readonly number[]): boolean {
+    const { world, now, next } = this;
+    let changed = track ? now.ground.apply(now.builder, track) : false;
+    if (track && next?.ground.apply(next.builder, track)) next.stale = true;
+    const put = (from: Obstacle, to: Obstacle) => {
+      swap(now.builder, from, to);
+      if (next) {
+        swap(next.builder, from, to);
+        next.stale = true;
+      }
+      changed = true;
+    };
+    if (world.trees) {
+      const { specs, states } = world.trees;
+      for (const t of world.tiles) {
+        if (t.left) continue;
+        for (let n = t.trees[0]; n < t.trees[1]; n++) {
+          const { dod } = states[n]!;
+          const had = this.trees.get(n);
+          if (dod === (had?.dod ?? 0)) continue;
+          const o = treeObstacle(specs[n]!, states[n]!);
+          put(had?.o ?? treeObstacle(specs[n]!), o);
+          this.trees.set(n, { dod, o });
+        }
+      }
+    }
+    for (const n of touched) {
+      const b = world.buildings[n]!;
+      if (isUntouched(b)) continue;
+      const o = obstacleOf(b);
+      const old = this.homes.get(n) ?? this.intact(n);
+      if (old.footprint === o.footprint && old.frontal === o.frontal && old.height === o.height && old.rubble === o.rubble) continue;
+      put(old, o);
+      this.homes.set(n, o);
+    }
+    if (changed) now.builder.rebuild();
+    return changed;
+  }
+}

@@ -12,6 +12,12 @@ import type { World } from "../world";
 import { TownHome } from "./home";
 import type { TownTile, WholeTown } from "./whole";
 
+/** What the storm's wind can damage, as circles: the damage range, and its hot zone if it has one. */
+export function reachOf(s: TornadoState): { x: number; z: number; r: number }[] {
+  const hot = hotZoneWorld(s.storm);
+  return [{ ...s.center, r: DAMAGE_RANGE_RMAX * s.rMax }, ...(hot ? [hot] : [])];
+}
+
 export class TilesComing {
   /** The number in the list of joined tiles, by tile key. */
   private readonly at = new Map<number, number>();
@@ -44,9 +50,7 @@ export class TilesComing {
 
   /** The tiles within `more` m of what the storm's wind reaches. */
   private reached(s: TornadoState, more: number, out = new Set<number>()): Set<number> {
-    this.touch(s.center.x, s.center.z, DAMAGE_RANGE_RMAX * s.rMax + more, out);
-    const hot = hotZoneWorld(s.storm);
-    if (hot) this.touch(hot.x, hot.z, hot.r + more, out);
+    for (const c of reachOf(s)) this.touch(c.x, c.z, c.r + more, out);
     return out;
   }
 
@@ -108,8 +112,8 @@ export class TilesComing {
     for (const h of t.homes.slice(homes.length, homes.length + most)) homes.push(new TownHome(h, this.town.plan.number).ready());
   }
 
-  /** Lay out a tile the storm will soon reach, or make some of its homes, if there is one to do. (Whether it is done early changes nothing.) */
-  prepare(s: TornadoState): void {
+  /** Lay out a tile the storm will soon reach, or make some of its homes; false if there is none to do. (Whether it is done early changes nothing.) */
+  prepare(s: TornadoState): boolean {
     let best = -1;
     let least = Infinity;
     for (const k of this.reached(s, TOWN_TILES.ahead + TOWN_TILES.prepare)) {
@@ -120,12 +124,13 @@ export class TilesComing {
       const d = dx * dx + dz * dz;
       if (d < least) [least, best] = [d, k];
     }
-    if (best < 0) return;
+    if (best < 0) return false;
     const laid = this.town.has(best);
     const t = this.town.tile(best % this.town.n, Math.floor(best / this.town.n));
     let homes = this.ready.get(best);
     if (!homes) this.ready.set(best, (homes = []));
     // (Laying it out was enough for one step.)
     if (laid) this.make(t, homes, TOWN_TILES.homes);
+    return true;
   }
 }

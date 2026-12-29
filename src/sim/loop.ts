@@ -71,6 +71,7 @@ import { TownRoughness } from "./terrain";
 import { townCoverOf } from "./previewTowns";
 import type { TownId } from "./mixedTown";
 import { TilesComing } from "./towns/coming";
+import { TownWindow } from "./towns/window";
 import { isGenerated } from "./towns/townId";
 import { wholeTown } from "./towns/whole";
 import { GroundTrack } from "./groundTrack";
@@ -151,6 +152,8 @@ export function createSim(
   let debris!: DebrisField;
   /** The roughness field (Spec 17), built on first use when the terrain is "auto". */
   let roughness: TownRoughness | null = null;
+  /** The same for a generated town: a window that goes with the storm (Spec 24). */
+  let roughWindow: TownWindow | null = null;
   /** How far it has read the log of what changed in town (Spec 08 v1.25). */
   let roughRead = 0;
   /** Ground damage tracks (Spec 19), made at reset. */
@@ -161,10 +164,19 @@ export function createSim(
   const heavySurface = new SurfaceSender();
   const detailSurface = new SurfaceSender();
   const roughnessEvery = Math.max(1, Math.round(TERRAIN.updateInterval / dt));
-  function terrainNow(): Terrain {
+  function terrainNow(s?: TornadoState): Terrain {
     if (config.terrainAt) return config.terrainAt(stepCount * dt);
     if (params.terrain !== "auto") return params.terrain;
     if (!withBuildings) return "open";
+    const whole = wholeNow();
+    if (whole) {
+      if (!roughWindow) {
+        roughRead = world.changes.end;
+        roughWindow = new TownWindow(whole, world, config.fetch);
+        roughWindow.follow(s ?? curr.tornado, track);
+      } else if (s && (changedSettings || stepCount % DAMAGE_STEP_INTERVAL === 0)) roughWindow.follow(s, track);
+      return roughWindow.field;
+    }
     if (!roughness) {
       roughRead = world.changes.end;
       roughness = new TownRoughness(config.cover ?? (config.houses ? { base: "farmland", rects: [] } : townCoverOf(town, currentSeed, world.paving)), world.buildings, world.trees?.specs, world.blocks);
@@ -895,7 +907,7 @@ export function createSim(
     return Object.freeze({
       time: t,
       step: stepCount,
-      terrain: terrainNow(),
+      terrain: terrainNow(tornado),
       groundCover: coverNow(),
       groundTrack: track,
       cloudBase: params.cloudBase,
@@ -910,6 +922,7 @@ export function createSim(
   /** Tiles of a generated town that the storm needs from now on join, and those it has left are put away (Spec 24). */
   function tilesNow(s: TornadoState, now = false): void {
     if (!coming) return;
+    if (!config.stillMap) debris.followStorm(s.center.x, s.center.z);
     coming.step(s, terrainNow(), debris, now);
     // (No typed buildings yet: every number is a home's.)
     for (let i = indexById.size; i < world.buildings.length; i++) {
@@ -958,13 +971,17 @@ export function createSim(
       roughness.update(world.buildings, track, world.trees?.specs, world.trees?.states, world.changes.since(roughRead));
       roughRead = world.changes.end;
     }
+    if (roughWindow && params.terrain === "auto" && stepCount % roughnessEvery === 0) {
+      roughWindow.update(track, world.changes.since(roughRead));
+      roughRead = world.changes.end;
+    }
     prev = curr;
     const pre = makeSnapshot();
     const damageStep = stepCount % DAMAGE_STEP_INTERVAL === 0;
     if (coming && (damageStep || changedSettings)) {
       const had = world.tiles.length;
       tilesNow(pre.tornado, changedSettings);
-      if (world.tiles.length === had) coming.prepare(pre.tornado);
+      if (world.tiles.length === had && !coming.prepare(pre.tornado)) roughWindow?.prepare(pre.tornado);
     }
     // Ground damage tracks (Spec 19), at fixed sim times.
     if (stepCount % trackEvery === 0) track.update(trackEvery * dt, pre.tornado, pre.terrain, debris.pieces, stepCount * dt);
@@ -1106,6 +1123,7 @@ export function createSim(
     world = config.world?.() ?? createWorld(currentSeed, withBuildings, config.area, config.houses, config.trees, config.treeLots, town, config.blocks);
     debris = new DebrisField(currentSeed);
     roughness = null;
+    roughWindow = null;
     track = new GroundTrack(coverNow());
     debris.marks = track;
     heavyTerrain.reset();

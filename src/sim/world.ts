@@ -53,6 +53,7 @@ export interface JoinedTile {
   readonly i: number;
   readonly j: number;
   readonly homes: readonly [number, number];
+  readonly trees: readonly [number, number];
   readonly poles: readonly [number, number];
   readonly cars: readonly [number, number];
   /** The storm has left it behind: its homes are folded up and nobody looks at them. */
@@ -305,11 +306,11 @@ export function worldOf(town: TownLayout): World {
       peakNow = grown(peakNow, n);
       for (let k = from; k < n; k++) numbers.set(hood.buildings[k]!, k);
       histogram[0]! += homes.length;
-      const [p, v] = [poles.specs.length, vehicles.specs.length];
+      const [w, p, v] = [trees?.specs.length ?? 0, poles.specs.length, vehicles.specs.length];
       trees?.join(more);
       poles.join(lines);
       vehicles.join(cars);
-      tiles.push({ i, j, homes: [from, n], poles: [p, poles.specs.length], cars: [v, vehicles.specs.length], left: false });
+      tiles.push({ i, j, homes: [from, n], trees: [w, trees?.specs.length ?? 0], poles: [p, poles.specs.length], cars: [v, vehicles.specs.length], left: false });
       awaken(tiles.length - 1, false);
     },
     leave(k, put = true) {
