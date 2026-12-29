@@ -36,6 +36,10 @@ export const TOWN_STREETS = {
   endLeast: 90,
   endsApart: 128,
   endBack: 52,
+  /** In suburbs of the 1970s to 90s: chance that two side streets are joined to a loop, and that one alone between two ways out turns into one of them
+   *  (always, beside a dead end; estimates, for fewer dead ends than Boeing's shares, by the user's wish). */
+  loops: 0.55,
+  turnsIn: 0.6,
   /** Two streets that meet a third from opposite sides are one, or this far apart. */
   jog: 45,
 } as const;

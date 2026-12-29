@@ -260,7 +260,7 @@ function winding(f: Frame, r: Draws, out: Laid[]): void {
   /** Streets that go on from one way to the next: where they cross the line between, and where they leave the first. */
   const on: { u: number; from: Point & { h: number }; laid?: Laid }[][] = Array.from({ length: n }, () => []);
   for (let s = 0; s + 1 < n; s++) on[s]!.push({ u: lo + (hi - lo) * r.in(0.3, 0.7), from: { x: NaN, z: NaN, h: 0 } });
-  /** Side streets that found no room for an end of their own: from their way to this point, and on to the street beside them once all are laid. */
+  /** Side streets that turn into the one beside them, or found no room for an end of their own: from their way to this point, and on to the street beside them once all are laid. */
   const loose: { from: Point & { h: number }; tip: Point; beside: () => (Laid | undefined)[] }[] = [];
   ways.forEach((way, s) => {
     const start = (u: number) => onto(way.laid, f.at(u, way.V(u)));
@@ -305,6 +305,10 @@ function winding(f: Frame, r: Draws, out: Laid[]): void {
         }
         return false;
       };
+      /** Whether the last one laid that isn't a way out is a dead end: two never stand side by side. */
+      let ended = false;
+      /** Ways out and through that a street beside them turns into: one each, so that none meet a few steps apart. */
+      const joined = new Set<number>();
       tips.forEach((t, k) => {
         if (taken.has(k)) return;
         taken.add(k);
@@ -322,11 +326,20 @@ function winding(f: Frame, r: Draws, out: Laid[]): void {
         const pair = next < tips.length && !fixed.includes(tips[next]!);
         const loop = (a = k, b = next) => {
           taken.add(b);
+          ended = false;
           lay(a, { path: throughPoints([...off(starts[a]!, tip(a, loopAt)), tip(a, loopAt), tip(b, loopAt), ...off(starts[b]!, tip(b, loopAt)).reverse()], T.corner) });
           own[b] = own[a];
         };
-        if (pair && r.is(0.55)) return loop();
-        if (dead(k)) return;
+        const by = (q: number) => own[q] ?? through.find((o) => o.u === tips[q])?.laid;
+        if (pair && (ended || r.is(T.loops))) return loop();
+        const into = pair ? undefined : [k - 1, k + 1].find((q) => fixed.includes(tips[q]!) && !joined.has(q));
+        if (into !== undefined && (ended || r.is(T.turnsIn))) {
+          joined.add(into);
+          ended = false;
+          loose.push({ from: start(u), tip: tip(k, loopAt), beside: () => [by(into)] });
+          return;
+        }
+        if (dead(k)) return void (ended = true);
         if (pair) return loop();
         // One with the dead end before it, or joined to a street beside it.
         const was = own[k - 1];
@@ -336,14 +349,18 @@ function winding(f: Frame, r: Draws, out: Laid[]): void {
           circles.splice(circles.findIndex((c) => Math.hypot(c.x - end.x, c.z - end.z) < 1), 1);
           return loop(k - 1, k);
         }
-        const by = (q: number) => own[q] ?? through.find((o) => o.u === tips[q])?.laid;
         loose.push({ from: start(u), tip: tip(k, loopAt), beside: () => [by(k - 1), by(k + 1)] });
       });
     }
   });
+  /** Where they meet the streets beside them: two on one street a few steps apart share a point. */
+  const met: Point[] = [];
   for (const l of loose) {
     const ends = l.beside().flatMap((o) => (o ? [onto(o, l.tip)] : [])).sort((a, b) => Math.hypot(a.x - l.tip.x, a.z - l.tip.z) - Math.hypot(b.x - l.tip.x, b.z - l.tip.z));
-    if (ends[0]) out.push({ path: throughPoints([...leave(l.from, l.tip), l.tip, ends[0]], T.corner) });
+    if (!ends[0]) continue;
+    const end = met.find((q) => Math.hypot(q.x - ends[0]!.x, q.z - ends[0]!.z) < T.jog) ?? ends[0];
+    met.push(end);
+    out.push({ path: throughPoints([...leave(l.from, l.tip), l.tip, end], T.corner) });
   }
 }
 
