@@ -271,6 +271,13 @@ describe("Spec 23 — lines along any street", () => {
 describe("Spec 24 — a storm over generated streets", () => {
   beforeAll(() => initRapier());
 
+  /** Where along the edge between two tiles most poles stand within `r` m, away from their corners: a place given beforehand may have hardly any. */
+  const poled = (x: number, r: number): number => {
+    const poles = layTown(1, true, undefined, undefined, undefined, undefined, "ages").poles!;
+    const at = Array.from({ length: 9 }, (_, k) => TILE * (0.3 + 0.05 * k));
+    const count = (z: number) => poles.filter((o) => Math.hypot(o.x - x, o.z - z) <= r).length;
+    return at.reduce((a, b) => (count(b) > count(a) ? b : a));
+  };
   /** The newer half of the four square miles by age, cut to `r` m round a point where two tiles meet. */
   const part = (x: number, z: number, r: number) => {
     const near = <T extends { x: number; z: number }>(l: readonly T[]) => l.filter((o) => Math.hypot(o.x - x, o.z - z) <= r);
@@ -283,8 +290,9 @@ describe("Spec 24 — a storm over generated streets", () => {
   };
 
   // The edge between two tiles of the 1970s to 90s, and between two since 2000.
-  test.each([["1970s to 90s", -TILE, TILE / 2], ["since 2000", TILE, TILE / 2]])("TOWN-02, SIM-18: over two tiles side by side (%s) homes, trees, poles and cars all take part, nothing goes through and nothing impossible happens", (_name, x, z) => {
+  test.each([["1970s to 90s", -TILE], ["since 2000", TILE]])("TOWN-02, SIM-18: over two tiles side by side (%s) homes, trees, poles and cars all take part, nothing goes through and nothing impossible happens", (_name, x) => {
     const R = 120;
+    const z = poled(x, R);
     const alarm = new SanityMonitor(() => sim);
     const sim = createSim({ world: () => part(x, z, R), town: "ages", heavy: alarm.heavy, start: { x: x - R - 60, z }, stormWinds: true, lofting: true }, 1, { vPeak: 62, rMax: 90, translationSpeed: 18, heading: 0, tUp: 0, tMature: 300 });
     const w = sim.world;

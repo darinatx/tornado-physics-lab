@@ -223,7 +223,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 | `tests/unit/town-plan.test.ts`, `town-streets.test.ts` *(slice B)* | TOWN-01 to 08, 13, 31 to 33, 35, 38 to 42: the plan, and the tiles, of 20 towns of each type. To stay short, nothing is built. TOWN-12, 14, 34, 37, 39 and 43 to 45 join them with their slices |
 | `tests/unit/any-street.test.ts` *(slice B)* | each pair in "What it can meet" at 0°, 30°, 45°, 90° and 137°, lines of poles along any street, and a storm over two tiles side by side |
 | `tests/unit/roads.test.ts` | TOWN-09 and 10: lookup against the exact distance; paved area; bends, joints, corners at odd angles |
-| `tests/unit/town-tiles.test.ts` | *(slice B)* one tile of each age by itself, TOWN-46. *(Slice C)* TOWN-21 to 23 and 25 to 29: tiles in any order, edges that meet, built as it comes against built beforehand, nothing reached unbuilt, what is in view, the path moved and pulled on the map, a map that moves, tiles left behind |
+| `tests/unit/town-tiles.test.ts` | *(slice B)* one tile of each age by itself, TOWN-46 to 48. *(Slice C)* TOWN-21 to 23 and 25 to 29: tiles in any order, edges that meet, built as it comes against built beforehand, nothing reached unbuilt, what is in view, the path moved and pulled on the map, a map that moves, tiles left behind |
 | `tests/unit/farm-buildings.test.ts` | FARM-01 to 07 |
 | existing unit files | TOWN-11 (terrain), 15 (benchmark fingerprints), 16 (instruments); one test for each pair in "What it can meet" |
 | `tests/validation/generated-towns.test.ts` | TOWN-17, 20 and 30: an EF4 over a town of each type, with the alarm for impossible values and the pass-through check |
@@ -394,3 +394,30 @@ Main roads now cross a freeway's land whole or aren't built, which took away mos
 - A major metro's plan takes 0.9 s, a third of it for growing the outline: worth moving off the page's own thread.
 
 **Checks:** `npm run verify:fast` passes: 1,190 tests in 49 files, in 2.8 minutes with the app open beside it. The town tests' five files are about a tenth of its computing time; the longest, any-street and town-plan, take 21 to 26 s alone.
+
+#### B, continued — Varied neighborhoods (2026-12-29)
+
+The user, on the four square miles: "I actually do want more variation"; in the planning mock-ups "every little neighborhood … within each square was unique". All eight quarters of the 1950s–60s and of the time since 2000 had the same rounded ring round their edge.
+A quarter from the 1950s on is now one to four neighborhoods, each with one of six layouts of its age (the 1970s to 90s keep their winding ways, by neighborhood), its own direction, sides and bends (Spec 24, Slice B, TOWN-47).
+
+**Shown to the user:** 16 quarters of each of the two ages side by side, as they fall, and the four square miles again. The user found single rows of homes with a street in front and another behind, in both ages. With that mended ("They look right"), they were approved.
+
+| | Before | Now |
+|---|---|---|
+| Quarters with a street along all four sides, 1950s–60s and since 2000 | 100% and 98% | 0% and 1% |
+| Homes alone between two streets less than 72 m apart, 1950s–60s, 1970s–90s, since 2000 *(before: the version the user saw, first age only)* | 1.6% | 0.1%, 0.7%, 0.1% |
+| Tiles with a flaw one could see, of 2,811 | 12 | 11 |
+| Homes a square mile in the preview, 1950s–60s, 1970s–90s, since 2000 | 2,333, 1,838, 2,005 | 2,214, 1,832, 1,894 |
+| Homes laid against homes planned, rural, small, medium, large, major | 1.10, 0.95, 0.98, 0.99, 0.98 | 1.14, 0.95, 0.95, 0.95, 0.95 |
+| A tile, taken by turns on one machine | 5.9–6.0 ms | 5.8–6.2 ms (target 6.5) |
+
+Rural towns come close to TOWN-06's limit of 1.15: their few, small pieces of land take a little more than the plan counts.
+
+**What it taught**
+- *Look for the opposite flaw.* Spacing the streets wider mended the single rows and left empty land in the middle of loops, which no test saw. Now one test measures both (TOWN-48).
+- *A test needs to fail once.* TOWN-48 was run on the version the user saw, and fails there.
+- *A test shouldn't depend on what happens to stand somewhere.* The storm over two tiles of the 1970s to 90s wants at least 3 poles broken within 120 m; with the new streets only 5 stood there, 11 before, and 2 broke. It now looks along the same edge for the place with most poles. Its limits are the same.
+
+**Benchmark:** none was needed: no object and no work per step is added, and the hand-made towns' layouts keep their fingerprints (TOWN-15).
+
+**Checks:** `npm run verify:fast` once: 1,191 of 1,192 tests in 49 files passed in 2.7 minutes. The one that didn't is the storm just named; with its new place all 10 tests of its file pass. No code outside the tests changed after the full run.
