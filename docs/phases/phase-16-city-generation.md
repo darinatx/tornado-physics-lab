@@ -154,16 +154,16 @@ Two unknowns can sink the plan, so they come first.
 
 The user accepted the figures for frames, loading, memory and graphics memory and the 4 ms a step as they were proposed. The limit of 5% for a metro against a smaller town is a technical one, set by Claude; the benchmark scenes' 10% is CLAUDE.md's rule 9.
 
-| | Today, mixed town | Largest town, target | Measured in slice A |
-|---|---|---|---|
-| Each physics thread, EF4 wedge over the densest stretch | 4.09 ms of 4 (sim worker), 3.98 (heavy engine) | 4 ms; tests allow 4.4 for spread, as BLDG-15 does | nothing that adds to it was built; first timed in slice D |
-| The same storm over the same neighborhood, in a metro against a town that ends where its reach does | | at most 5% more a step | needs slice C |
-| Frames on time on the M5, High, 1920 × 1080 | 100% in the three views | at least 95% | with a city as dense as a major metro all round, drawn only: 99.2% (chaser) to 100%. With four real mixed towns: 98.3% (quick turns and jumps) to 100%, after the fix in the slice notes |
-| Load to the first picture on the M5 | 1.9 s | at most 5 s | 2.5 s with that city, 4.6 to 6.0 s with four mixed towns built, before their boxes were joined faster |
-| Page memory after loading | 1.4 GB, 35 s into an EF4 | at most 2.5 GB | 2.1 GB with that city, 3.5 GB with four mixed towns built. A metro: about 2.5 to 2.9 GB *(estimate)* |
-| Page memory after a 50 km path through it | 3.0 GB after five ordinary storms in a row | at most 3.0 GB | needs slice C |
-| Graphics memory | 249 MB | at most 500 MB | 257 MB and some 80 MB of buffers with that city |
-| The three benchmark scenes | | within 10% of the phase's start, same fingerprints | the same run to the last bit in the two town scenes; heavy engine 0.8% faster, within the noise |
+| | Today, mixed town | Largest town, target | Measured in slice A | Measured in slice C, homes and streets only |
+|---|---|---|---|---|
+| Each physics thread, EF4 wedge over the densest stretch | 4.09 ms of 4 (sim worker), 3.98 (heavy engine) | 4 ms; tests allow 4.4 for spread, as BLDG-15 does | nothing that adds to it was built; first timed in slice D | **missed** over the densest homes of a large city: 5.3 to 6.0 ms (heavy engine), 6.2 to 6.6 (sim worker) |
+| The same storm over the same neighborhood, in a metro against a town that ends where its reach does | | at most 5% more a step | needs slice C | slice D times it (TOWN-24) |
+| Frames on time on the M5, High, 1920 × 1080 | 100% in the three views | at least 95% | with a city as dense as a major metro all round, drawn only: 99.2% (chaser) to 100%. With four real mixed towns: 98.3% (quick turns and jumps) to 100%, after the fix in the slice notes | met: 98 to 100% from five cameras in a major metro, 99 to 100 in a large city. As a storm on a long path passes the camera, 0 to 2% late in a close look, 6 to 15% in a run that also measured memory |
+| Load to the first picture on the M5 | 1.9 s | at most 5 s | 2.5 s with that city, 4.6 to 6.0 s with four mixed towns built, before their boxes were joined faster | met: 4.5 s in a major metro, 3.9 in a large city |
+| Page memory after loading | 1.4 GB, 35 s into an EF4 | at most 2.5 GB | 2.1 GB with that city, 3.5 GB with four mixed towns built. A metro: about 2.5 to 2.9 GB *(estimate)* | met: 1.0 GB in a major metro, 0.8 in a large city |
+| Page memory after a 50 km path through it | 3.0 GB after five ordinary storms in a row | at most 3.0 GB | needs slice C | **would be missed:** 2.35 GB after 15.6 km through a major metro, 4 to 5 GB after 50 km *(estimate)* |
+| Graphics memory | 249 MB | at most 500 MB | 257 MB and some 80 MB of buffers with that city | met: 317 MB in a major metro, 405 at most along 16 km |
+| The three benchmark scenes | | within 10% of the phase's start, same fingerprints | the same run to the last bit in the two town scenes; heavy engine 0.8% faster, within the noise | met: the mixed town the same run to the last bit, +0% a step |
 
 **Benchmark scenes:** none is added; that needs the user's OK. The generated towns' passes are timed by a validation test, as the four-town size target is. Phones get a type they can carry as their opening town; slice A's figures say which.
 
@@ -421,3 +421,88 @@ Rural towns come close to TOWN-06's limit of 1.15: their few, small pieces of la
 **Benchmark:** none was needed: no object and no work per step is added, and the hand-made towns' layouts keep their fingerprints (TOWN-15).
 
 **Checks:** `npm run verify:fast` once: 1,191 of 1,192 tests in 49 files passed in 2.7 minutes. The one that didn't is the storm just named; with its new place all 10 tests of its file pass. No code outside the tests changed after the full run.
+
+### C — Drawn where one looks, built where the storm goes (2026-12-29)
+
+**In the app:** one whole town of each type in the Town list, marked as a preview, from a farm town to a major metro. They have homes, streets, trees, poles and cars; the land for shops, downtown, apartments, industry, schools and mobile homes is grass until slices D to G. The two old previews and the look-only city are gone from the app.
+
+**How it works** (Spec 24, Slice C):
+- *Drawn.* Workers lay out every quarter section within 12 km of the camera, in view first and nearest first: in full near by, as simple shapes in one piece farther off. The page makes neither plan nor tiles.
+- *Built.* Tiles join the storm by its place and never by the clock, on every thread at the same step. A thread of its own lays them out ahead; the run is the same to the last bit whether it was in time or not. A home is a name plate of 0.4 kB until the wind or a piece could break something on it.
+- *Left behind.* What the storm has passed is folded up to its difference from a new home, and laid open again if the storm or a piece comes back.
+- *The map moves* with the storm: ground roughness in a window of tiles, the edge for debris in steps of 3 km. Positions keep counting from the path's middle, which was checked out to 25 km first (Spec 24, Cost).
+
+**What it cost, and how that came down.** Each figure is from the app on an Apple M5 at 1920 × 1080, High, large city, EF4 wedge.
+
+| | First version | Now |
+|---|---|---|
+| Pictures late, 110–139 s into the storm | 5% | 1% |
+| 160–192 s | 30% | 3% |
+| 198–255 s | 33% | 4% |
+| Page time spent sending data to the graphics card, in 9 s | 3.9 s | 0.9 s, before the small blocks below |
+| Longest step of the sim when a tile or a new roughness window came | 10–30 ms more | nothing measurable |
+
+(The screen was off for these, so a 60 Hz screen was simulated in the page. The frame test further down ran in a browser window of its own at 60 Hz, not on the screen.)
+
+What did it, in order of size:
+- *Small blocks on the graphics card* (Spec 06 v1.58, REND-54). Changing one number of a buffer that a picture in progress uses makes the browser copy the whole buffer, about 0.2 ms a MB. A city's layers are large, and some 24 MB of them were touched in every picture. They are now held in blocks of 4,096 things.
+- *Debris at rest in blocks* (v1.57, REND-33), which also stays drawn along the whole of a long path, up to 600,000 pieces; the oldest go first.
+- *Trees redrawn when it shows* (REND-53): within 800 m at once if it moved by half a pixel, farther off a share at a time.
+- *Homes not all looked at again with each new wind grid* (Spec 03 v2.22, DMG-20): in a generated town each waiting home has its own of fifteen steps for it.
+- *What is too small to see from afar left out* (v1.59, REND-55), for the long path: the edges of thin boards and debris, wires, the far poles' small parts. Damaged homes and debris at rest are drawn by squares of the ground, so that what lies out of view isn't drawn.
+- *Ground marks only round the camera* (v1.60, REND-56), *trees looked at once a turn, and debris at rest found by number and by place* (v1.61, REND-57; Spec 04 v3.23, DEB-57), so that neither the page nor the sim goes over all 150,000 pieces at rest.
+
+What a long path keeps, and how it was cut:
+- *Homes fold up between looks,* in the heavy engine too once no piece is near (Spec 24 v0.33, TOWN-29), and damaged ones as well, with a list of their openings (Spec 03 v2.23, DMG-21). Before, every damaged home within 4 km of the storm stayed laid out at 22 kB, on two threads.
+- *The storm's record* takes half the room a piece in a generated town (Spec 16 v1.25, REP-20), *the ground marks* less (Spec 19 v1.10, TERR-33), and a put-away home keeps its failures packed.
+
+**The long path.** An EF4 wedge at 20 m/s along 15 km of a large city, and along 16 km of a major metro, in the app:
+
+| Large city, at normal speed: seconds into the storm | 30–240 | 270 | 300 | 330 | 360 | 390 | 420 |
+|---|---|---|---|---|---|---|---|
+| Speed against real time | 0.90–1.00 | 0.83 | 0.70 | 0.78 | 0.94 | 0.90 | 0.71 |
+| Pictures late | 0–1% | 2% | 1% | 2% | 7% | 15% | 6% |
+
+From 330 s on the storm goes past the camera at the city's middle. In this run the memory was also measured at 360 s, which stops the page for a moment. A closer look at 352 to 396 s, fast-forwarded up to there and with nothing measured but the pictures, found 0 to 2% late. The page then works 11 of the 16.7 ms, 10 to 30% of the pictures take it more than 14, and no one thing stands out (the storm's own picture 2.5 ms, debris in the air 3.2, debris at rest 0.9, ground marks 0.9, trees 0.8). So there is little room left on that stretch for what slices D to G add.
+
+
+*Memory* (all of the page's threads; the metro run holds the sim at 4× to save time):
+
+| Path gone | 1.2 km | 3.6 | 6 | 9.6 | 12 | 14.4 | 15.6 |
+|---|---|---|---|---|---|---|---|
+| Major metro | 0.84 GB | 1.17 | 1.42 | 1.80 | 2.10 | 2.29 | 2.35 |
+
+- What doesn't grow without end has reached its limit by about 12 km: 150,000 pieces of debris at rest, the ground marks' picture, the open homes and tiles in reach.
+- *What still grows is 50 to 80 MB a km, so 50 km would end at 4 to 5 GB, not 3.* No item stands out. About a quarter are records of what stands on tiles already passed (each tree, car and home an object of its own, in the sim, the heavy engine and the page), a quarter their state, a third the page's drawing buffers, the rest ground marks and the storm's record.
+- Folding homes and packing records can't close that gap. What can: a tile left behind goes out of the lists of all threads, and only one packed block stays of it, for the picture, the inspector and the report. The lists then have holes, which every loop over homes, trees, poles and cars must know of.
+
+
+**Against the targets** (Apple M5, 1920 × 1080, High; no such city could be opened before this slice):
+
+| | Target | Large city | Major metro | |
+|---|---|---|---|---|
+| Frames on time (frame test: opening, chaser, street, 100 m above, quick turns and jumps) | at least 95% | 100, 100, 100, 100, 99% | 100, 100, 100, 100, 98% | met |
+| Load to the first picture | at most 5 s | 3.9 s | 4.5 s | met |
+| Memory after loading | at most 2.5 GB | 0.77 GB | 1.0 GB | met |
+| Graphics memory | at most 500 MB | 315 MB, 363 along the long path | 317 MB, 405 along the path | met |
+| Memory after a 50 km path | at most 3.0 GB | 1.65 GB after 10 km | 2.35 GB after 15.6 km; 4 to 5 GB after 50 *(estimate)* | **missed** |
+| Each physics thread over the densest homes, EF4 wedge | 4 ms a step (tests 4.4) | 5.3 to 6.0 ms (heavy engine), 6.2 to 6.6 (sim), in Node | not timed alone | **missed** |
+| The same storm in a metro against a small town (TOWN-24) | at most 5% more | | | slice D times it |
+| Hand-made towns | same run, within 10% | the same run to the last bit (mixed town); a step 7.87 ms against 7.84 (+0%, `bench:ab` against `73f04a4`) | | met |
+
+- *The densest homes.* Twice as many heavy pieces are moving at once there as in the mixed town (1,250 to 1,580 against 700 to 890), nearly all of them less than 30 s old: it is what an EF4 breaks, not what it drags along. In the app the storm falls to 0.70 to 0.83 of real time over them, since three busy threads also share the machine's memory. Tried and left out: laying slow pieces that lie higher than 1 m to rest once the core is past saves 23% of the heavy engine, but 4% fewer homes collapse and pieces are laid down and lifted again.
+- *The mixed town, before the slice and now, side by side:* 100% of frames on time in both, the page's work at the 95th percentile 5 to 12% less, first picture after 1.8 s against 2.1, 550 MB against 615. Fast-forwarded over the whole town, its slowest stretch ran at 1.64 times real time then and 1.67 now.
+
+
+**Tests:** TOWN-21, 22, 23, 25, 26, 28 and 29, with REND-50, 51 and 53 to 57, DMG-20 and 21, DEB-57, TERR-33, INST-24, REP-20 and REP-30. `tests/validation/town-long-path.test.ts` takes a small, fast storm along 15 km of a large city with the alarm for impossible values on. The hand-made towns run as before to the last bit (`npm run same` against `73f04a4`, the slice's start).
+
+**What it taught**
+- *Measure what the graphics card's driver does with a change, not only how much is sent.* Sending 0.1 MB cost as much as copying the 20 MB buffer it belongs to, and it showed up as a wait somewhere else in the picture.
+- *A list of everything near the storm is fine; one of everything the storm has seen isn't.* Each loop over all homes, trees, poles or pieces was harmless in a town of 3,510 homes and grows without end along a path.
+- *Stopping a tornado at once isn't a neutral way to end a comparison:* it changed 15 parts that would have stayed as they were.
+
+**For the next slices**
+- Buildings of other types need a first number that doesn't depend on how many homes there are: homes are added while the storm runs, and today a typed building's number is its place after the last home (sim loop, heavy debris, storm record).
+- Loops that go over everything joined, to watch on 50 km: poles' and parked cars' updates, the yard of moved cars, the nearest-street lookup for names, the watch on settling pieces, the report's streets.
+- Clicking a home whose tile the storm hasn't reached shows nothing in the inspector. It must not make the tile join, since that would change the run.
+- Drawing that could still be saved, if a denser town needs it: trunks and limbs under leaves beyond 2.8 km, far cars as boxes.

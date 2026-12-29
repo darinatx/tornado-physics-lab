@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.33) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.34) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
 and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28 and 29.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
@@ -518,7 +518,8 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
 - **Building ahead of the storm:** today's town takes 1.5 s for 6.8 km² in a cold test process (3,510 houses, 298 typed buildings, 18,854 trees, 664 poles, 7,771 vehicles, 78 MB), 0.23 s a km². An EF5 needs 0.07 km² a second: 1.6% of one
   thread, 6.5% at 4×; an EF4 wedge three quarters of that. The first 10–14 km² at the start would take 2.3–3.2 s on one thread, so they are shared out, or built nearest first while the tornado forms.
 - **A long path** costs no more per step, only more steps: 50 km at 15 m/s are 56 minutes. What grows with it is memory (Tiles left behind) and the report. A reduced building needs its damage, causes and missing parts, about 0.3 kB *(estimate)*: 30 MB for
-  100,000 homes.
+  100,000 homes. *Measured in slice C* along 16 km of a major metro, all of the page's threads: 0.84 GB after 1.2 km, 1.42 after 6, 2.10 after 12, 2.35 after 15.6, and at the end 50 to 80 MB more a km, which would make 4 to 5 GB after 50 km. It isn't the reduced homes: it is the records of
+  everything on the tiles passed (trees, cars, poles, name plates and their state, on three threads) and the page's drawing buffers for them. Before the 50 km run (TOWN-30) a tile left behind has to go out of the lists themselves, with one packed block kept of it.
 - **Layout out to 12 km:** 450 km² round the camera, 100 of them in view. At today's 0.23 s a km² that would take minutes, so a layout may hold only places and sizes: at most 10 ms a km² *(target)*, in view first.
   *Measured in slice B* on an Apple M5, one thread, 365 tiles of all five types with their trees, poles and cars: 6.3 ms a tile on average (large metros 7.1, major 6.7, the slowest 34), 14.4 before it was made faster with the same result. So 450 km² take 4.4 s of one thread, the 100 in view 1 s. With one to four neighborhoods a tile and room for two rows (v0.28) it stays the same: 5.8–6.2 ms against 5.9–6.0 for the version before, measured by turns.
 - **The plan of a whole town** *(measured)*: 14 to 20 ms for the three small types, 0.16 s for a large metro and 0.9 s for a major one, once when the town is made.
@@ -603,6 +604,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.34 (2026-12-29, slice C): memory along a long path as measured, and what it takes for 50 km (Cost).
 - v0.33 (2026-12-29, slice C): the heavy engine folds up its copies of homes that no heavy piece is near, without waiting for the storm to leave (Left behind).
 - v0.32 (2026-12-29, slice C): who makes what, as built: a thread lays out ahead of the storm, and the page is told what is on a joined tile (One city, many makers; Drawn; decisions 32, 36 and 37). The previews of slices A and B have left the app.
 - v0.31 (2026-12-29, slice C): the map that moves as built: the roughness window goes by what the storm can damage and is made ahead of time, the debris map's middle comes along every 3 km; TOWN-28 compares the wind at a roof, since the logarithm of a roughness length near 1 m says nothing.
