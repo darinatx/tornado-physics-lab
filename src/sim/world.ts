@@ -89,6 +89,8 @@ export interface World {
   readonly vehicles: VehicleYard | null;
   /** A generated town's tiles that have joined, in the order they did (Spec 24); none in a hand-made town. */
   readonly tiles: readonly JoinedTile[];
+  /** Homes of a generated town that something has happened to, in that order, and their numbers: the page's copy keeps them, for the drawing. */
+  readonly altered: { readonly homes: Building[]; readonly at: number[] };
   /** A tile joins: what stands in it goes to the end of the lists. `homes`: its homes, if they have been made already. */
   join(t: TileThings, homes?: readonly TownHome[]): void;
   /** The storm has left the k-th joined tile behind: its homes keep what became of them, and nobody looks at them any more. */
@@ -296,6 +298,7 @@ export function worldOf(town: TownLayout): World {
     buildings: hood.buildings,
     blocks,
     tiles,
+    altered: { homes: [], at: [] },
     join({ i, j, homes, trees: more, poles: lines, cars }, made = homes.map((h) => new TownHome(h, town.number!))) {
       if (!(hood instanceof HomeGrid) || !poles || !vehicles) throw new Error("only a generated town's tiles join");
       const from = hood.buildings.length;

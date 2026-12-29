@@ -3,6 +3,7 @@
  * less than `FAR_SHAPES.pixels` of the picture.
  */
 import { FAR_SHAPES } from "../config/render";
+import { grown } from "../core/math/grow";
 
 /** Where the picture is taken from (world, m), and from how far on shapes are simple there (m). */
 export interface Eye {
@@ -21,16 +22,26 @@ export function simpleFrom(fov: number, height: number): number {
 /** The near and the far ones of `n` things that keep their places, as the camera moves. */
 export class FarList {
   /** 1: far. */
-  readonly far: Uint8Array;
+  far: Uint8Array;
   private seen: Eye | null = null;
   /** Some were left for the next draw. */
   private more = false;
 
   constructor(
-    private readonly n: number,
+    private n: number,
     private readonly place: (i: number) => { x: number; z: number },
   ) {
     this.far = new Uint8Array(n);
+  }
+
+  /** There are `n` things now; the new ones are as this eye sees them. */
+  grow(n: number, eye: Eye | null): void {
+    this.far = grown(this.far, n);
+    for (let i = this.n; i < n && eye; i++) {
+      const p = this.place(i);
+      this.far[i] = Number((p.x - eye.x) ** 2 + eye.y ** 2 + (p.z - eye.z) ** 2 > eye.far ** 2);
+    }
+    this.n = n;
   }
 
   /** The things that became near or far, the nearest first and at most `most`: the rest come at the next draws. */

@@ -102,7 +102,7 @@ export interface Sim {
   /** The sim's seeded RNG. Nothing else may use Math.random. */
   readonly rng: () => number;
   /** The neighborhood and its damage state (read-only for callers). */
-  readonly world: Pick<World, "buildings" | "buildingAt" | "near" | "trees" | "blocks" | "blockAt" | "poles" | "vehicles" | "changes" | "touch" | "path" | "closestEdge" | "drainPeaks" | "tiles" | "missed">;
+  readonly world: Pick<World, "buildings" | "buildingAt" | "near" | "trees" | "blocks" | "blockAt" | "poles" | "vehicles" | "changes" | "touch" | "path" | "closestEdge" | "drainPeaks" | "tiles" | "altered" | "missed">;
   /** Detailed houses' member poses (Spec 09 slice B; read-only for callers). */
   readonly detail: DetailView;
   /** Detail physics is holding the sim back (it may not run more than 0.25 s ahead). */

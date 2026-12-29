@@ -41,7 +41,7 @@ export interface Tile {
   /** Its nearest point's distance from the camera (m), and whether it's in view. */
   d: number;
   seen: boolean;
-  /** Drawn by the sim's own layers: nothing of it is drawn here. */
+  /** It has joined the sim, whose own layers draw its trees, poles and cars, and the homes something has happened to. */
   live: boolean;
   /** As what each of its cells is drawn now, row by row. */
   draw: Uint8Array;
@@ -157,9 +157,9 @@ export class TileField {
         gone.full.push(t);
       }
       const simple = t.block.simple === READY ? SIMPLE : NOT;
-      t.draw.fill(!t.seen || t.live ? NOT : simple);
+      t.draw.fill(!t.seen ? NOT : simple);
       // (A far tile is drawn whole: its shapes cost less than one more draw.)
-      if (!t.seen || t.live || t.full !== READY) continue;
+      if (!t.seen || t.full !== READY) continue;
       for (let c = 0; c < CELLS; c++) {
         const m = cellMiddle(c);
         const [x, z] = [x0 + TILE / 2 + m.x - CELL / 2, z0 + TILE / 2 + m.z - CELL / 2];
@@ -188,7 +188,7 @@ export class TileField {
       }
       look({ kind: "block", block: b }, seen ? d : 1e6 + d);
     }
-    for (const t of this.tiles.values()) if (t.full === NONE && !t.live && t.d < (1 - MARGIN) * eye.far) look({ kind: "full", tile: t }, (t.seen ? 0 : 1e6) + t.d + TOWN_VIEW.fullAfter);
+    for (const t of this.tiles.values()) if (t.full === NONE && t.d < (1 - MARGIN) * eye.far) look({ kind: "full", tile: t }, (t.seen ? 0 : 1e6) + t.d + TOWN_VIEW.fullAfter);
     const w = best as Want | null;
     if (w?.kind === "block") w.block.simple = ASKED;
     else if (w) w.tile.full = ASKED;

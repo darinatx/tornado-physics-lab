@@ -36,7 +36,7 @@ import { simpleFrom } from "./farShapes";
 import { threadSource } from "./tileSource";
 import type { TileSource } from "./tileSource";
 import { createTownView } from "./townView";
-import type { TownView } from "./townView";
+import type { Joined, TownView } from "./townView";
 import type { GeneratedId } from "../sim/towns/townId";
 import { createHouseLayer } from "./houses";
 import { createBlockLayer } from "./blocks";
@@ -198,8 +198,8 @@ export function createRenderer(
    *  up the core is wider than it will be. Defaults to the current radius. */
   /** The other building types (Spec 22), if any. */
   getBlocks: () => readonly BlockBuilding[] = () => [],
-  /** Power poles and vehicles (Spec 23), if any. */
-  getStreet: () => { poles: PoleStand | null; vehicles: VehicleYard | null } = () => ({ poles: null, vehicles: null }),
+  /** Power poles and vehicles (Spec 23), if any; and of a generated town what has joined the storm (Spec 24). */
+  getStreet: () => { poles: PoleStand | null; vehicles: VehicleYard | null } & Partial<Joined> = () => ({ poles: null, vehicles: null }),
   /** Will a render hook draw most frames? Then the page's own buffer has neither edge smoothing nor depth (REND-42). */
   hooked = false,
 ): SimRenderer {
@@ -569,7 +569,7 @@ export function createRenderer(
       // ...and so are the bodies in its wind (REND-40)
       if (curr !== lastState) {
         lastState = curr;
-        way.note(getBuildings(), getBlocks(), curr.time);
+        way.note(getBuildings(), getBlocks(), curr.time, town ? getStreet().altered?.at : undefined);
         flying.state(getDebris(), curr.time);
         treeBodies.state(getTrees(), curr.time);
         poleBodies.state(getStreet().poles, curr.time);
@@ -681,6 +681,9 @@ export function createRenderer(
       env.ground.setTrack(curr.groundTrack);
       // Houses and trees in simpler shapes from where on it doesn't show (REND-45).
       const eye = { ...camera.position, far: fullShapes ? Infinity : simpleFrom(camera.fov, renderer.getDrawingBufferSize(bufSize).y) };
+      // (What has joined the storm. A town's other homes are drawn with their tiles.)
+      const { tiles, altered } = getStreet();
+      const joined = town && tiles && altered ? { tiles, altered } : null;
       if (town) {
         if (!town.view && town.source.head) {
           town.view = createTownView(town.source, town.source.head, texelSender(renderer));
@@ -688,9 +691,9 @@ export function createRenderer(
           env.ground.setTown(town.view);
         }
         env.ground.follow(camera.position.x, camera.position.z);
-        if (town.view && !skipped.has("tiles")) town.view.update(camera, eye, renderer.getDrawingBufferSize(bufSize).y);
+        if (town.view && !skipped.has("tiles")) town.view.update(camera, eye, renderer.getDrawingBufferSize(bufSize).y, joined);
       }
-      if (!skipped.has("houses")) houses.sync(getBuildings(), damageColors, eye);
+      if (!skipped.has("houses")) houses.sync(joined ? joined.altered.homes : getBuildings(), damageColors, eye);
       if (!skipped.has("buildings")) blocks.sync(getBlocks(), damageColors, layers.debris ? inAir : [], layers.debris ? getSettled() : undefined, t, eye);
       if (!skipped.has("trees")) trees.sync(getTrees(), t, damageColors, treeBodies, eye);
       if (!skipped.has("street")) {

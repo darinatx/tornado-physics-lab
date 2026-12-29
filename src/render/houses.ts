@@ -353,8 +353,17 @@ export function createHouseLayer(): HouseLayer {
         gables.build(all.map((h) => h.gables), cells);
         revs = buildings.map((b) => b.rev);
       } else {
+        // (A generated town's list grows: the homes something has happened to.)
+        const n = revs.length;
+        if (buildings.length > n) {
+          distance.grow(buildings.length, eye);
+          const more = buildings.slice(n).map((b, k) => houseParts(b, damageColors, !!distance.far[n + k]));
+          boxes.append(more.map((h) => h.boxes));
+          gables.append(more.map((h) => h.gables));
+          for (const b of buildings.slice(n)) revs.push(b.rev);
+        }
         const crossed = new Set(distance.crossed(eye, FAR_SHAPES.houses));
-        for (let i = 0; i < buildings.length; i++) {
+        for (let i = 0; i < n; i++) {
           const b = buildings[i]!;
           if (damageColors === lastColors && revs[i] === b.rev && !crossed.has(i)) continue;
           revs[i] = b.rev;

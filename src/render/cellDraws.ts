@@ -57,6 +57,23 @@ const instanced = (a: unknown): a is THREE.InstancedBufferAttribute => (a as THR
 export type SlotReach = (slot: number, point: (x: number, y: number, z: number) => void) => void;
 const countOf = (o: THREE.Mesh): number => (o instanceof THREE.InstancedMesh ? o.count : (o.geometry as THREE.InstancedBufferGeometry).instanceCount);
 
+/** Room for `n` instances at least in a mesh drawn by cells; those there are stay. Returns whether its buffers are new ones. */
+export function makeRoom(mesh: THREE.InstancedMesh, n: number, cells: CellDraws | null = null): boolean {
+  if (n <= mesh.instanceMatrix.count) return false;
+  // (The old ones off the graphics card.)
+  mesh.dispose();
+  mesh.instanceMatrix = roomier(mesh.instanceMatrix, n);
+  if (mesh.instanceColor) mesh.instanceColor = roomier(mesh.instanceColor, n);
+  cells?.regrown();
+  return true;
+}
+/** A copy with room for half as many again as `n`. */
+export function roomier(a: THREE.InstancedBufferAttribute, n: number): THREE.InstancedBufferAttribute {
+  const all = new Float32Array(Math.ceil(1.5 * n) * a.itemSize);
+  all.set(a.array);
+  return new THREE.InstancedBufferAttribute(all, a.itemSize).setUsage(a.usage) as THREE.InstancedBufferAttribute;
+}
+
 /** Draws an instanced mesh by ranges of its slots. The mesh itself holds the numbers and is no longer drawn once `show` has been called. */
 export class CellDraws {
   /** The slot at which each range begins, and one more at the end. */
@@ -91,6 +108,20 @@ export class CellDraws {
     this.measured = false;
     this.stale.clear();
     this.clear();
+  }
+
+  /** More cells after those there are: the slots at which they begin, and one more at the end. */
+  add(from: readonly number[]): void {
+    const had = this.from.length - 1;
+    this.from.pop();
+    this.from.push(...from);
+    if (this.measured) this.fresh(had);
+  }
+
+  /** The mesh has larger buffers now, with the same numbers in them. */
+  regrown(): void {
+    this.clear(true);
+    if (this.mesh instanceof THREE.InstancedMesh) this.color = this.mesh.instanceColor;
   }
 
   /** These runs of slots [from, to) were written. */
@@ -258,6 +289,11 @@ export class CellDraws {
   private grow(n: number): void {
     const had = this.from.length - 1;
     while (this.from[this.from.length - 1]! < n) this.from.push(this.from[this.from.length - 1]! + TOWN_CELLS.tail);
+    this.fresh(had);
+  }
+
+  /** Nothing is known of the ranges from this one on. */
+  private fresh(had: number): void {
     const now = this.from.length - 1;
     if (6 * now > this.box.length) {
       const box = new Float64Array(6 * 2 * now);

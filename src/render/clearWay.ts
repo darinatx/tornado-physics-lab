@@ -70,8 +70,9 @@ export interface WayHit {
 }
 
 export interface ClearWay {
-  /** The buildings of the newest state, at sim time `t`: call it before the bodies' states are taken. */
-  note(houses: readonly Building[], blocks: readonly BlockBuilding[], t: number): void;
+  /** The buildings of the newest state, at sim time `t`: call it before the bodies' states are taken. `touched`: the houses that may have
+   *  slid, by number, where it is known (a generated town, whose list also grows). */
+  note(houses: readonly Building[], blocks: readonly BlockBuilding[], t: number, touched?: readonly number[]): void;
   /** May a box (length, width, thickness) be drawn anywhere on its way from the pose at `a` to that at `b`? */
   clear(dims: readonly [number, number, number], P: Float64Array, a: number, b: number): boolean;
   /** The first standing wall, roof, floor or slab a point meets from `a` to `b` (at most 2·MARGIN m apart), by the same tests; null: none. */
@@ -85,7 +86,9 @@ export interface ClearWay {
 export function createClearWay(): ClearWay {
   let houses: readonly Building[] | null = null;
   let blocks: readonly BlockBuilding[] | null = null;
+  /** The houses' in their order, and the blocks'. */
   let sites: Site[] = [];
+  let others: Site[] = [];
   let grid = new Map<number, Cell>();
   let sliding: Site[] = [];
   let lastT = -Infinity;
@@ -106,14 +109,20 @@ export function createClearWay(): ClearWay {
 
   function build(h: readonly Building[], b: readonly BlockBuilding[]): void {
     [houses, blocks] = [h, b];
+    [sites, others] = [[], []];
+    grid = new Map();
+    sliding = [];
+    add(h, b);
+  }
+  function add(h: readonly Building[], b: readonly BlockBuilding[]): void {
     const site = (house: Building | null, block: BlockBuilding | null, top: number): Site => {
       const at = (house ?? block)!;
       return { house, block, x: at.x, z: at.z, r: Math.hypot(at.width, at.depth) / 2 + IMPACT.slabMargin, top, sx: at.shift?.x ?? 0, sz: at.shift?.z ?? 0, slidAt: -Infinity, slid: 0 };
     };
-    sites = [...h.map((k) => site(k, null, IMPACT.slabTop + k.wallHeight + k.roofRise)), ...b.map((k) => site(null, k, k.top))];
-    grid = new Map();
-    sliding = [];
-    for (const s of sites) {
+    const [own, other] = [h.map((k) => site(k, null, IMPACT.slabTop + k.wallHeight + k.roofRise)), b.map((k) => site(null, k, k.top))];
+    for (const s of own) sites.push(s);
+    others.push(...other);
+    for (const s of [...own, ...other]) {
       const R = s.r + MARGIN;
       for (let i = Math.floor((s.x - R) / CELL); i <= Math.floor((s.x + R) / CELL); i++)
         for (let j = Math.floor((s.z - R) / CELL); j <= Math.floor((s.z + R) / CELL); j++) {
@@ -128,21 +137,25 @@ export function createClearWay(): ClearWay {
   }
 
   return {
-    note(h, b, t) {
+    note(h, b, t, touched) {
       // (A view without buildings may hand over a new empty list each time.)
       if ((h !== houses && (h.length || houses?.length !== 0)) || (b !== blocks && (b.length || blocks?.length !== 0)) || t < lastT) build(h, b);
+      else if (h.length > sites.length) add(h.slice(sites.length), []);
       lastT = t;
       if (sliding.length) sliding = sliding.filter((s) => s.slidAt > t - 1);
-      for (const s of sites) {
+      const look = (s: Site): void => {
         const shift = (s.house ?? s.block)!.shift;
-        if (!shift || (shift.x === s.sx && shift.z === s.sz)) continue;
+        if (!shift || (shift.x === s.sx && shift.z === s.sz)) return;
         if (!sliding.includes(s)) {
           sliding.push(s);
           s.slid = 0;
         }
         s.slid += Math.hypot(shift.x - s.sx, shift.z - s.sz);
         [s.sx, s.sz, s.slidAt] = [shift.x, shift.z, t];
-      }
+      };
+      if (touched) for (const i of touched) look(sites[i]!);
+      else sites.forEach(look);
+      others.forEach(look);
     },
     clear(dims, poses, a, b) {
       P = poses;

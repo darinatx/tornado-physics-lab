@@ -6,14 +6,14 @@ import * as THREE from "three";
 import { SCENE_LIGHTS, TOWN_VIEW } from "../config/render";
 import { TILE } from "../config/towns";
 import { createHouse } from "../core/damage/building";
-import type { HouseSpec } from "../core/damage/types";
+import type { Building, HouseSpec } from "../core/damage/types";
 import { crownBase, crownLength } from "../core/trees/tree";
 import type { TreeSpec } from "../core/trees/tree";
 import { PoleStand } from "../sim/poles";
 import type { TownTile, WholeTown } from "../sim/towns/whole";
 import { TreeStand } from "../sim/trees";
 import { VehicleYard } from "../sim/vehicles";
-import { createHouseLayer } from "./houses";
+import { houseParts } from "./houses";
 import { createPoleLayer } from "./poles";
 import { cellMiddle, cellOf, CELLS } from "./tileField";
 import { tileRoads } from "./townRoads";
@@ -34,6 +34,8 @@ export interface TileMeta {
   top: number;
   /** How far what stands in each of its cells reaches out of the cell, and at last out of the tile (m). */
   over: number[];
+  /** Each home's place among the block's boxes, in the order of the tile's homes. */
+  slots: Uint32Array;
 }
 export interface BlockPack {
   kind: "block";
@@ -57,6 +59,8 @@ export interface PartPack {
   colors: Float32Array | null;
   /** Its other numbers an instance, by name (the wires' ends in the world). */
   more: { name: string; size: number; data: Float32Array }[];
+  /** For parts of homes: where each home's begin and how many they are, in the order of the tile's homes. */
+  homes?: Uint32Array;
 }
 export interface FullPack {
   kind: "full";
@@ -151,13 +155,41 @@ export function packBlock(w: WholeTown, bi: number, bj: number): BlockPack {
       crownsFrom[k * CELLS + q] = crowns.length / CROWN_SIZE + trees.from[q]!;
     }
     if (!t) continue;
-    for (const q of homes.order) boxes.push(...packHouse(t.homes[q]!, mid.x, mid.z));
+    const slots = new Uint32Array(t.homes.length);
+    for (const q of homes.order) {
+      slots[q] = boxes.length / BOX_SIZE;
+      boxes.push(...packHouse(t.homes[q]!, mid.x, mid.z));
+    }
     for (const q of trees.order) crowns.push(...packTree(t.trees[q]!, mid.x, mid.z));
-    tiles.push({ i, j, roads: tileRoads(t.net, w.tiles.x0 + i * TILE, w.tiles.z0 + j * TILE), ...reachOf(t, c) });
+    tiles.push({ i, j, roads: tileRoads(t.net, w.tiles.x0 + i * TILE, w.tiles.z0 + j * TILE), ...reachOf(t, c), slots });
   }
   boxesFrom[CELLS * B * B] = boxes.length / BOX_SIZE;
   crownsFrom[CELLS * B * B] = crowns.length / CROWN_SIZE;
   return { kind: "block", bi, bj, boxes: Uint32Array.from(boxes), boxesFrom, crowns: Uint32Array.from(crowns), crownsFrom, tiles };
+}
+
+const at = new THREE.Matrix4();
+/** The homes of a tile as their layer draws them, home by home, so that one can be taken out. */
+function homeParts(homes: readonly Building[], c: { x: number; z: number }): PartPack[] {
+  const { order, from } = byCell(homes.length, (q) => [homes[q]!.x - c.x, homes[q]!.z - c.z]);
+  const all = homes.map((h) => houseParts(h, false));
+  return ([["box", "boxes"], ["gable", "gables"]] as const).map(([name, kind]) => {
+    const own = new Uint32Array(2 * homes.length);
+    const begins = new Uint32Array(CELLS + 1);
+    const n = all.reduce((m, h) => m + h[kind].length, 0);
+    const [matrices, colors] = [new Float32Array(16 * n), new Float32Array(3 * n)];
+    let [k, cell] = [0, 0];
+    order.forEach((q, r) => {
+      while (from[cell]! <= r) begins[cell++] = k;
+      own.set([k, all[q]![kind].length], 2 * q);
+      for (const { p, q: turn, s, color: hue } of all[q]![kind]) {
+        at.compose(new THREE.Vector3(p[0] - c.x, p[1], p[2] - c.z), new THREE.Quaternion(...turn), new THREE.Vector3(...s)).toArray(matrices, 16 * k);
+        color.setHex(hue).toArray(colors, 3 * k++);
+      }
+    });
+    begins.fill(k, cell);
+    return { name, from: begins, matrices, colors, more: [], homes: own };
+  });
 }
 
 /** What the layers have in this tile, each instance by its own place. */
@@ -220,12 +252,7 @@ export class TilePacker {
     const t = town.tile(i, j);
     const c = middle(town, i, j);
     const parts: PartPack[] = [];
-    if (t.homes.length) {
-      const houses = createHouseLayer();
-      houses.sync(t.homes.map((h) => createHouse(h, town.rngOf(h.id))), false);
-      // (Each part where it is itself: a house on a cell's edge is drawn in two, as the cells are.)
-      parts.push(...partsOf(houses.group, c));
-    }
+    if (t.homes.length) parts.push(...homeParts(t.homes.map((h) => createHouse(h, town.rngOf(h.id))), c));
     this.trees.sync(new TreeStand(t.trees), 0, false);
     parts.push(...partsOf(this.trees.group, c));
     this.poles.sync(new PoleStand(t.poles), 0, false, 1080);
@@ -245,7 +272,7 @@ export class TilePacker {
 
 /** The buffers a pack can hand over without a copy. */
 export function buffersOf(p: Pack): ArrayBuffer[] {
-  const all = p.kind === "block" ? [p.boxes, p.boxesFrom, p.crowns, p.crownsFrom, ...p.tiles.map((t) => t.roads.texels)] : p.parts.flatMap((q) => [q.from, q.matrices, q.colors, ...q.more.map((m) => m.data)]);
+  const all = p.kind === "block" ? [p.boxes, p.boxesFrom, p.crowns, p.crownsFrom, ...p.tiles.flatMap((t) => [t.roads.texels, t.slots])] : p.parts.flatMap((q) => [q.from, q.homes ?? null, q.matrices, q.colors, ...q.more.map((m) => m.data)]);
   return all.filter((a) => a !== null).map((a) => a.buffer as ArrayBuffer);
 }
 

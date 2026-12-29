@@ -69,6 +69,8 @@ export class TownHome implements Building {
   detailFailures: Building["detailFailures"] = undefined;
   private parts: Building | null = null;
   private kept: Kept | null = null;
+  /** In the page's copy: something has happened to it, so it is drawn by itself. */
+  altered = false;
   /** Looks in a row at which it was open and far from failing. */
   private calm = 0;
 
@@ -116,7 +118,7 @@ export class TownHome implements Building {
   }
 
   /** Its parts away, what became of them kept. */
-  private close(): void {
+  close(): void {
     const h = this.parts;
     if (!h) return;
     const failed = newFailures(h, new Uint8Array(countParts(h)));
@@ -130,6 +132,11 @@ export class TownHome implements Building {
     // (Both are worked out again from its parts.)
     this.minCap = 0;
     forgetCaps(this);
+  }
+
+  /** The page looked at it: its parts go a while after they were made. */
+  idle(): void {
+    if (this.parts && ++this.calm > REST_LOOKS) this.fold();
   }
 
   /** Ahead of the storm: what the calm screens need, worked out from its parts, which are put away again. */

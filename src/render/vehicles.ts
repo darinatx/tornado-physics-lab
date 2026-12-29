@@ -11,7 +11,8 @@ import { brokenWindows } from "../core/vehicles/crush";
 import { vehicleFate } from "../sim/vehicles";
 import type { VehicleFate, VehicleYard } from "../sim/vehicles";
 import type { BodyView } from "./bodyView";
-import { CellDraws, inCells } from "./cellDraws";
+import { CellDraws, inCells, makeRoom, roomier } from "./cellDraws";
+import { grown } from "../core/math/grow";
 import { ChangedSlots } from "./uploads";
 
 /** With damage colors on: what became of it. */
@@ -427,6 +428,8 @@ vColor.rgb = mix(vColor.rgb, vec3(0.16), 0.45 * aPaint * smoothstep(0.05, 0.4, m
   let lastColors: boolean | null = null;
   let level = NEAR.length - 1;
   let from: { x: number; y: number; z: number } | null = null;
+  /** Vehicles that have their slots. */
+  let known = 0;
   let mats = new Float32Array(0);
   let cols = new Float32Array(0);
   let hurts = new Float32Array(0);
@@ -477,38 +480,61 @@ vColor.rgb = mix(vColor.rgb, vec3(0.16), 0.45 * aPaint * smoothstep(0.05, 0.4, m
 
   function build(yard: VehicleYard): void {
     clear();
+    known = 0;
+    [mats, cols, hurts] = [new Float32Array(0), new Float32Array(0), new Float32Array(0)];
+    [slotOf, farSlot, meshOf, pairOf] = [new Int32Array(0), new Int32Array(0), new Uint8Array(0), new Uint8Array(0)];
+    extend(yard);
+  }
+
+  /** The vehicles from number `known` on get their slots: all at first, later those of a generated town's tiles that joined. */
+  function extend(yard: VehicleYard): void {
     const n = yard.specs.length;
-    mats = new Float32Array(n * 16);
-    cols = new Float32Array(n * 3);
-    hurts = new Float32Array(n * HURT);
-    slotOf = new Int32Array(n);
-    farSlot = new Int32Array(n);
-    meshOf = new Uint8Array(n).fill(FAR);
-    pairOf = new Uint8Array(n);
-    const { order, from } = inCells(n, (i) => yard.specs[i]!);
-    const cellOf = new Int32Array(n);
+    mats = grown(mats, n * 16);
+    cols = grown(cols, n * 3);
+    hurts = grown(hurts, n * HURT);
+    slotOf = grown(slotOf, n);
+    farSlot = grown(farSlot, n);
+    meshOf = grown(meshOf, n);
+    meshOf.fill(FAR, known, n);
+    pairOf = grown(pairOf, n);
+    const { order, from } = inCells(n - known, (i) => yard.specs[known + i]!);
+    const cellOf = new Int32Array(n - known);
     from.slice(0, -1).forEach((r, k) => {
       for (let s = r; s < from[k + 1]!; s++) cellOf[order[s]!] = k;
     });
     const kinds = new Map<VehicleKind, number[]>();
-    for (const i of order) (kinds.get(yard.specs[i]!.kind) ?? kinds.set(yard.specs[i]!.kind, []).get(yard.specs[i]!.kind)!).push(i);
-    for (const [kind, ids] of kinds) {
-      const mk = (full: boolean) => {
-        const o = mesh(vehicleShape(kind, full).geometry(VEHICLES[kind].height), mat, ids.length);
-        o.name = `${kind}-${full ? "near" : "far"}`;
-        return o;
-      };
-      const starts: number[] = [];
-      ids.forEach((i, s) => {
-        pairOf[i] = pairs.length;
-        slotOf[i] = farSlot[i] = s;
-        if (!s || cellOf[i] !== cellOf[ids[s - 1]!]) starts.push(s);
-      });
-      const [full, far] = [mk(true), mk(false)];
-      far.count = ids.length;
-      const changed = { full: new ChangedSlots(), far: new ChangedSlots(), hurt: new ChangedSlots() };
-      pairs.push({ ids, kind, full, far, hurt: null, cells: new CellDraws(far, [...starts, ids.length]), near: { full: [], hurt: [] }, changed });
+    for (const o of order) {
+      const { kind } = yard.specs[known + o]!;
+      (kinds.get(kind) ?? kinds.set(kind, []).get(kind)!).push(known + o);
     }
+    for (const [kind, more] of kinds) {
+      let p = pairs.findIndex((k) => k.kind === kind);
+      if (p < 0) {
+        const mk = (full: boolean) => {
+          const o = mesh(vehicleShape(kind, full).geometry(VEHICLES[kind].height), mat, more.length);
+          o.name = `${kind}-${full ? "near" : "far"}`;
+          return o;
+        };
+        const [full, far] = [mk(true), mk(false)];
+        p = pairs.push({ ids: [], kind, full, far, hurt: null, cells: new CellDraws(far, [0]), near: { full: [], hurt: [] }, changed: { full: new ChangedSlots(), far: new ChangedSlots(), hurt: new ChangedSlots() } }) - 1;
+      }
+      const k = pairs[p]!;
+      const had = k.ids.length;
+      const starts: number[] = [];
+      more.forEach((i, s) => {
+        pairOf[i] = p;
+        slotOf[i] = farSlot[i] = had + s;
+        if (!s || cellOf[i - known] !== cellOf[more[s - 1]! - known]) starts.push(had + s);
+        k.ids.push(i);
+      });
+      const all = k.ids.length;
+      makeRoom(k.far, all, k.cells);
+      makeRoom(k.full, all);
+      if (k.hurt && makeRoom(k.hurt, all)) for (const name of DENTS) k.hurt.geometry.setAttribute(name, roomier(k.hurt.geometry.attributes[name] as THREE.InstancedBufferAttribute, all));
+      k.far.count = all;
+      k.cells.add([...starts, all]);
+    }
+    known = n;
   }
 
   /** Where it is drawn (`p`, `q`): on its way, or as the sim has it. */
@@ -604,11 +630,14 @@ vColor.rgb = mix(vColor.rgb, vec3(0.16), 0.45 * aPaint * smoothstep(0.05, 0.4, m
       }
       const fresh = yard !== last;
       if (fresh) build(yard);
+      const had = known;
+      if (yard.specs.length > had) extend(yard);
       const all = fresh || damageColors !== lastColors;
       const moved = !from || Math.hypot(camera.x - from.x, camera.y - from.y, camera.z - from.z) > AGAIN;
       const changed = yard.version !== lastVersion || all ? new Set(yard.takeViewChanges()) : new Set<number>();
       // (Those on their way, REND-40.)
       if (bodies) for (const i of bodies.moving) changed.add(i);
+      for (let i = had; i < known; i++) changed.add(i);
       if (!all && !moved && !changed.size) return;
       last = yard;
       lastVersion = yard.version;

@@ -54,13 +54,15 @@ function createBodyView<S extends { version: number; changedSince(version: numbe
       if (fresh) {
         stand = s;
         version = -1;
-        last = [];
+        last = new Array<null>(s ? kind.count(s) : 0).fill(null);
         since.clear();
         moving.clear();
         arrived.clear();
         play.clear();
       }
       if (!s) return;
+      // (Those of a generated town's tiles that joined since are at rest.)
+      if (!fresh) for (let i = last.length; i < kind.count(s); i++) last.push(kind.read(s, i)?.pos ?? null);
       if (s.version !== version) {
         // (Those that changed, not a whole town's.)
         const changed = fresh ? null : s.changedSince(version);

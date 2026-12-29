@@ -10,6 +10,7 @@ import { applyFailures, countParts, newFailures, type PartFailure } from "../cor
 import type { Building } from "../core/damage/types";
 import type { Piece } from "../core/debris/piece";
 import type { Framing } from "../core/structure/framing";
+import { isRoadMap } from "../core/terrain/paving";
 import type { GroundCover, TerrainMsg } from "../core/terrain/roughness";
 import { TerrainCache, TerrainSender } from "../core/terrain/roughness";
 import { SurfaceCache, SurfaceSender } from "../core/storm/surface";
@@ -17,8 +18,11 @@ import { DetailView } from "./detailBackend";
 import { GroundTrack, packTile } from "./groundTrack";
 import type { TileMsg, TrackTile } from "./groundTrack";
 import type { Sim } from "./loop";
-import { createWorld } from "./world";
-import type { World } from "./world";
+import { TownHome, isUntouched } from "./towns/home";
+import { isGenerated } from "./towns/townId";
+import { wholeTown } from "./towns/whole";
+import { createWorld, emptyTown, worldOf } from "./world";
+import type { TileThings, World } from "./world";
 import type { TownId } from "./mixedTown";
 import type { SimFrame, SimSnapshot, TornadoParams } from "./types";
 
@@ -73,6 +77,8 @@ export interface FrameMsg {
   alpha: number;
   /** Ground cover when it changed (else absent). */
   cover?: GroundCover | null;
+  /** A generated town's tiles that joined, and what stands in them (Spec 24); everything after them here may be about it. */
+  tiles?: TileThings[];
   state: {
     stopped: boolean;
     timeScale: number;
@@ -124,6 +130,9 @@ export type FromHost =
   /** `error`: why it couldn't be built (Spec 16, REP-29). */
   | { type: "report"; id: number; report: unknown; error?: string }
   | { type: "recording"; id: number; recording: unknown };
+
+/** Frames in which every home is looked at once. */
+const PUT_AWAY = 60;
 
 const F_RESTING = 1;
 const F_HIDDEN = 2;
@@ -228,6 +237,7 @@ export class SimHost {
   /** How far the world's changes and the storm's path have been read. */
   private changesRead = 0;
   private pathSent = 0;
+  private tilesSent = 0;
   /** By piece id: the shape the mirror has of it, and the last frame that held it (frames counted from 1). */
   private known: Piece["def"][] = [];
   private inFrame: number[] = [];
@@ -260,7 +270,8 @@ export class SimHost {
     this.terrain.reset();
     this.surface.reset();
     this.lastCover = undefined;
-    this.sigs = this.sim.world.buildings.map(buildingSig);
+    this.sigs = this.sim.world.buildings.map((b) => (isUntouched(b) ? 0 : buildingSig(b)));
+    this.tilesSent = 0;
     this.blockRevs = this.sim.world.blocks.map((b) => b.rev);
     this.housesSent.clear();
     this.changesRead = 0;
@@ -356,6 +367,12 @@ export class SimHost {
     const sim = this.sim;
     const { prev, curr, alpha } = this.last;
     const { world } = sim;
+    const { town } = sim;
+    const tiles = isGenerated(town) ? world.tiles.slice(this.tilesSent).map(({ i, j }): TileThings => {
+      const { homes, trees, poles, cars } = wholeTown(town).tile(i, j);
+      return { i, j, homes, trees, poles, cars };
+    }) : [];
+    this.tilesSent = world.tiles.length;
     // Buildings that changed.
     const nHouses = world.buildings.length;
     const buildings: FrameMsg["buildings"] = [];
@@ -370,7 +387,7 @@ export class SimHost {
       }
       const b = world.buildings[i]!;
       const g = buildingSig(b);
-      if (g === this.sigs[i]) continue;
+      if (g === (this.sigs[i] ?? 0)) continue;
       this.sigs[i] = g;
       let sent = this.housesSent.get(i);
       if (!sent) this.housesSent.set(i, (sent = { parts: new Uint8Array(countParts(b)) }));
@@ -528,8 +545,11 @@ export class SimHost {
     };
     if (curr.groundCover !== this.lastCover) {
       this.lastCover = curr.groundCover;
-      msg.cover = curr.groundCover;
+      // (A whole town's roads are asked, not listed: the page draws them from its tiles.)
+      const { paving, ...rest } = curr.groundCover ?? {};
+      msg.cover = paving && isRoadMap(paving) ? (rest as GroundCover) : curr.groundCover;
     }
+    if (tiles.length) msg.tiles = tiles;
     if (this.offerChanged) {
       this.offerChanged = false;
       msg.offered = this.offered;
@@ -584,6 +604,8 @@ export class SimMirror implements AppSim {
   private hostSeed: number;
   private hostTown: TownId = "mixed";
   private townWorld!: World;
+  /** How far round the homes `putAway` has come. */
+  private looked = 0;
   private readonly byId = new Map<number, Piece>();
   private readonly pool: Piece[] = [];
   private readonly aloftById = new Map<number, Piece>();
@@ -631,13 +653,21 @@ export class SimMirror implements AppSim {
     if (this.pending > 0) this.flush();
   }
 
+  /** A generated town's homes whose parts nobody has asked for in a while are folded up here too: some of them are looked at in each frame. */
+  private putAway(): void {
+    const { buildings: B, tiles } = this.townWorld;
+    if (!tiles.length) return;
+    for (let k = Math.ceil(B.length / PUT_AWAY); k > 0; k--) (B[this.looked++ % B.length] as TownHome).idle();
+  }
+
   private apply(m: FrameMsg): void {
     if (m.epoch !== this.epoch) {
       // A new run: the same town, rebuilt from its seed.
       this.epoch = m.epoch;
       this.hostSeed = m.seed;
       this.hostTown = m.town;
-      this.townWorld = createWorld(m.seed, true, undefined, undefined, undefined, undefined, m.town);
+      this.townWorld = isGenerated(m.town) ? worldOf(emptyTown(m.town, null)) : createWorld(m.seed, true, undefined, undefined, undefined, undefined, m.town);
+      this.looked = 0;
       this.byId.clear();
       this.pool.length = 0;
       this.aloftById.clear();
@@ -653,8 +683,18 @@ export class SimMirror implements AppSim {
     this.sent = this.sent.filter((c) => c.seq > m.seq);
     this.host = m.state;
     if (m.cover !== undefined) this.cover = m.cover;
-    const { buildings: B, blocks: K, path } = this.townWorld;
-    for (const [i, h] of m.buildings) applyHouse(B[i]!, h);
+    const { buildings: B, blocks: K, path, altered } = this.townWorld;
+    for (const t of m.tiles ?? []) this.townWorld.join(t);
+    for (const [i, h] of m.buildings) {
+      const b = B[i]!;
+      if (b instanceof TownHome && !b.altered) {
+        b.altered = true;
+        altered.homes.push(b);
+        altered.at.push(i);
+      }
+      applyHouse(b, h);
+    }
+    this.putAway();
     for (const [i, b] of m.blocks) Object.assign(K[i]!, b);
     const { idx, mph } = m.peaks;
     for (let k = 0; k < idx.length; k++) (B[idx[k]!] ?? K[idx[k]! - B.length]!).peakMph = mph[k]!;

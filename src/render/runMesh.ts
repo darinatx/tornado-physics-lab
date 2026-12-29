@@ -3,6 +3,7 @@
  * (SlotRuns), in the order of the ground's cells (REND-51). Only what was written goes to the graphics card (REND-38).
  */
 import * as THREE from "three";
+import { grown } from "../core/math/grow";
 import { CellDraws } from "./cellDraws";
 import type { inCells } from "./cellDraws";
 import { SlotRuns } from "./slotRuns";
@@ -20,6 +21,8 @@ export interface Placed {
 const ROOM = 2;
 /** Runs left behind are closed up once they are this share of those in use. */
 const WASTE = 0.5;
+/** Things added later are looked at so many together. */
+const TOGETHER = 32;
 
 const m = new THREE.Matrix4();
 const pos = new THREE.Vector3();
@@ -30,6 +33,7 @@ const color = new THREE.Color();
 
 export class RunMesh {
   mesh: THREE.InstancedMesh | null = null;
+  private things = 0;
   private runs = new SlotRuns(0);
   /** Each thing's place in the order of the cells, and where each cell's begin there. */
   private rank = new Uint32Array(0);
@@ -49,9 +53,11 @@ export class RunMesh {
   build(lists: readonly (readonly Placed[])[], { order, from }: ReturnType<typeof inCells>, least = 0): void {
     this.cells?.dispose();
     this.mesh = this.cells = null;
+    this.things = 0;
     if (!lists.length) return;
     this.runs = new SlotRuns(lists.length, this.step);
-    this.from = from;
+    this.from = [...from];
+    this.things = lists.length;
     this.rank = new Uint32Array(lists.length);
     order.forEach((i, r) => {
       this.rank[i] = r;
@@ -59,6 +65,26 @@ export class RunMesh {
     });
     this.make(ROOM * Math.max(this.runs.end, least));
     lists.forEach((l, i) => this.put(this.runs.start(this.rank[i]!), this.runs.room(this.rank[i]!), l));
+  }
+
+  /** More things after those there are, in cells of their own as they come. */
+  append(lists: readonly (readonly Placed[])[]): void {
+    const n = this.things;
+    if (!this.mesh) {
+      this.build(lists, { order: Uint32Array.from(lists.keys()), from: [0, lists.length] });
+      return;
+    }
+    if (!lists.length) return;
+    this.rank = grown(this.rank, n + lists.length);
+    this.from.pop();
+    if (n - this.from[this.from.length - 1]! >= TOGETHER) this.from.push(n);
+    this.from.push(n + lists.length);
+    lists.forEach((l, k) => {
+      this.things = n + k + 1;
+      this.runs.grow(this.things);
+      this.rank[n + k] = n + k;
+      this.write(n + k, l);
+    });
   }
 
   /** Thing i's parts now. `tight`: with no more room than they need. */

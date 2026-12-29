@@ -16,13 +16,14 @@ import { randomHouseSpec } from "../sim/city";
 import { PoleStand } from "../sim/poles";
 import { TreeStand } from "../sim/trees";
 import { VehicleYard } from "../sim/vehicles";
+import type { World } from "../sim/world";
 import type { Eye } from "./farShapes";
 import { createHouseLayer } from "./houses";
 import { createPoleLayer } from "./poles";
 import { CELLS, FULL, NEAR, NOT, READY, runsOf, SIMPLE, TileField } from "./tileField";
 import type { Block, Tile } from "./tileField";
 import { blockMiddle, BOX_SIZE, CROWN_SIZE } from "./tilePack";
-import type { BlockPack, FullPack, PartPack, TownHead } from "./tilePack";
+import type { BlockPack, FullPack, PartPack, TileMeta, TownHead } from "./tilePack";
 import type { TileSource } from "./tileSource";
 import { TownRoads } from "./townRoads";
 import { createTreeLayer, LEAF } from "./trees";
@@ -137,12 +138,15 @@ export interface TownViewStats {
   /** Numbers on the graphics card (bytes), the roads' texture left out. */
   bytes: number;
 }
+/** What the view has to know of the storm's world. */
+export type Joined = Pick<World, "tiles" | "altered">;
 export interface TownView {
   readonly group: THREE.Group;
   readonly head: TownHead;
   readonly roads: TownRoads;
-  /** Before each picture: ask for what it needs, take what is ready, and show it. `height`: the picture's (pixels). `live`: tiles the sim's layers draw. */
-  update(camera: THREE.PerspectiveCamera, eye: Eye, height: number, live?: (i: number, j: number) => boolean): void;
+  /** Before each picture: ask for what it needs, take what is ready, and show it. `height`: the picture's (pixels). `world`: the storm's, whose layers draw
+   *  the trees, poles and cars of the tiles that have joined, and the homes something has happened to. */
+  update(camera: THREE.PerspectiveCamera, eye: Eye, height: number, world?: Joined | null): void;
   /** Is everything in view there? */
   readonly complete: boolean;
   /** After a lost graphics context: all of it comes again. */
@@ -155,10 +159,13 @@ export interface TownView {
 interface Run {
   from: Uint32Array;
 }
-interface Drawn<T extends Run> {
-  group: THREE.Group;
-  /** The meshes that draw from each cell on. */
-  at: Map<number, { mesh: THREE.Mesh; of: T }[]>;
+/** The meshes that draw from each cell on. */
+type Meshes<T extends Run> = Map<number, { mesh: THREE.Mesh; of: T }[]>;
+/** Numbers of a home that was taken out, to be put back for the next storm. */
+interface Taken {
+  buffer: THREE.InstancedInterleavedBuffer;
+  at: number;
+  was: Float32Array | Uint32Array;
 }
 
 export function createTownView(source: TileSource, head: TownHead, send: SendTexels): TownView {
@@ -181,9 +188,14 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
     look: THREE.Material;
     names: string[];
   }
-  interface Piece extends Drawn<Simple> {
-    parts: Simple[];
+  interface Piece {
+    group: THREE.Group;
+    boxes: Simple;
+    crowns: Simple;
+    boxesAt: Meshes<Simple>;
+    crownsAt: Meshes<Simple>;
     pack: BlockPack;
+    taken: Taken[];
   }
   const pieces = new Map<Block, Piece>();
   interface Part extends Run {
@@ -196,16 +208,26 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
     colors: THREE.InstancedInterleavedBuffer | null;
     more: { name: string; buffer: THREE.InstancedInterleavedBuffer }[];
   }
-  interface Whole extends Drawn<Part> {
-    /** The parts with a shape of their own close by, drawn there and farther off: the same numbers in other meshes. */
-    close: Drawn<Part>["at"];
-    off: Drawn<Part>["at"];
+  interface Whole {
+    group: THREE.Group;
+    /** Homes; what else has one shape; and the parts with a shape of their own close by, drawn there and farther off: the same numbers in other meshes. */
+    homes: Meshes<Part>;
+    at: Meshes<Part>;
+    close: Meshes<Part>;
+    off: Meshes<Part>;
     parts: Part[];
     bytes: number;
+    taken: Taken[];
   }
   const wholes = new Map<Tile, Whole>();
   /** Reach and height of each tile whose block is there. */
   const metas = new Map<Tile, { over: number[]; top: number }>();
+  /** The storm's world, and how far its lists of tiles and altered homes have been read. */
+  let world: Joined | null = null;
+  let [tilesRead, homesRead] = [0, 0];
+  /** The tiles that have joined, by place, with those of their homes that are drawn by themselves (in the order of the tile's homes). */
+  const joined = new Map<number, number[]>();
+  const keyOf = (i: number, j: number) => i + j * grid.n;
   let bytes = 0;
   let complete = false;
 
@@ -234,11 +256,16 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
     const b = field.blockAt(p.bi, p.bj);
     if (!b || b.simple === READY) return;
     b.simple = READY;
-    const parts: Simple[] = [
-      { buffer: new THREE.InstancedInterleavedBuffer(p.boxes, BOX_SIZE), size: BOX_SIZE, from: p.boxesFrom, shape: shapes.boxes, look: looks.boxes, names: ["aBox", "aBox2"] },
-      { buffer: new THREE.InstancedInterleavedBuffer(p.crowns, CROWN_SIZE), size: CROWN_SIZE, from: p.crownsFrom, shape: shapes.trees, look: looks.trees, names: ["aTree"] },
-    ];
-    pieces.set(b, { group: put(blockMiddle(grid, p.bi, p.bj)), at: new Map(), parts, pack: p });
+    const piece: Piece = {
+      group: put(blockMiddle(grid, p.bi, p.bj)),
+      boxes: { buffer: new THREE.InstancedInterleavedBuffer(p.boxes, BOX_SIZE), size: BOX_SIZE, from: p.boxesFrom, shape: shapes.boxes, look: looks.boxes, names: ["aBox", "aBox2"] },
+      crowns: { buffer: new THREE.InstancedInterleavedBuffer(p.crowns, CROWN_SIZE), size: CROWN_SIZE, from: p.crownsFrom, shape: shapes.trees, look: looks.trees, names: ["aTree"] },
+      boxesAt: new Map(),
+      crownsAt: new Map(),
+      pack: p,
+      taken: [],
+    };
+    pieces.set(b, piece);
     bytes += p.boxes.byteLength + p.crowns.byteLength;
     for (const m of p.tiles) {
       const t = field.tileAt(m.i, m.j);
@@ -246,22 +273,71 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
       roads.put(m.i, m.j, m.roads);
       // (On the graphics card now.)
       m.roads.texels = new Float32Array(0);
+      for (const q of joined.get(keyOf(m.i, m.j)) ?? []) takeSimple(piece, m, q);
+    }
+  }
+  /** Take a home out of a buffer. */
+  function takeOut(taken: Taken[], buffer: THREE.InstancedInterleavedBuffer, slot: number, count: number): void {
+    const at = slot * buffer.stride;
+    const was = (buffer.array as Float32Array | Uint32Array).slice(at, at + count * buffer.stride);
+    taken.push({ buffer, at, was });
+    (buffer.array as Float32Array).fill(0, at, at + was.length);
+    buffer.addUpdateRange(at, was.length);
+    buffer.needsUpdate = true;
+  }
+  const takeSimple = (p: Piece, m: TileMeta, q: number) => takeOut(p.taken, p.boxes.buffer, m.slots[q]!, 1);
+  function takeWhole(o: Whole, q: number): void {
+    for (const { of, matrices } of o.parts) if (of.homes) takeOut(o.taken, matrices!, of.homes[2 * q]!, of.homes[2 * q + 1]!);
+  }
+  /** What has joined, and which homes are drawn by themselves by now. */
+  function follow(w: Joined | null): void {
+    if (w?.altered !== world?.altered) {
+      // Another storm: every home is whole again.
+      for (const { taken } of [...pieces.values(), ...wholes.values()])
+        for (const { buffer, at, was } of taken.splice(0)) {
+          (buffer.array as Float32Array).set(was, at);
+          buffer.addUpdateRange(at, was.length);
+          buffer.needsUpdate = true;
+        }
+      joined.clear();
+      world = w;
+      tilesRead = homesRead = 0;
+    }
+    if (!w) return;
+    for (; tilesRead < w.tiles.length; tilesRead++) joined.set(keyOf(w.tiles[tilesRead]!.i, w.tiles[tilesRead]!.j), []);
+    for (; homesRead < w.altered.at.length; homesRead++) {
+      const n = w.altered.at[homesRead]!;
+      // (The last tile whose homes begin at or before it.)
+      let [a, b] = [0, w.tiles.length];
+      while (b - a > 1) {
+        const m = (a + b) >> 1;
+        if (w.tiles[m]!.homes[0] <= n) a = m;
+        else b = m;
+      }
+      const { i, j, homes } = w.tiles[a]!;
+      const q = n - homes[0];
+      joined.get(keyOf(i, j))!.push(q);
+      const t = field.tileAt(i, j);
+      if (!t) continue;
+      const p = pieces.get(t.block);
+      const m = p?.pack.tiles.find((o) => o.i === i && o.j === j);
+      if (p && m) takeSimple(p, m, q);
+      const o = wholes.get(t);
+      if (o) takeWhole(o, q);
     }
   }
   /** The meshes that draw a block's simple shapes from this cell on. */
-  function simpleFrom(p: Piece, cell: number): { mesh: THREE.Mesh; of: Simple }[] {
-    return p.parts.map((of) => {
-      const geo = new THREE.InstancedBufferGeometry();
-      geo.index = of.shape.index;
-      Object.assign(geo.attributes, of.shape.attributes);
-      of.names.forEach((n, i) => {
-        const a = new THREE.InterleavedBufferAttribute(of.buffer, 4, of.from[cell]! * of.size + 4 * i);
-        // (Whole numbers stay whole on their way to the shader.)
-        (a as unknown as { gpuType: number }).gpuType = THREE.IntType;
-        geo.setAttribute(n, a);
-      });
-      return { mesh: add(p.group, new THREE.Mesh(geo, of.look), aroundSlot[Math.floor(cell / CELLS)]!), of };
+  function simpleFrom(p: Piece, of: Simple, cell: number): { mesh: THREE.Mesh; of: Simple }[] {
+    const geo = new THREE.InstancedBufferGeometry();
+    geo.index = of.shape.index;
+    Object.assign(geo.attributes, of.shape.attributes);
+    of.names.forEach((n, i) => {
+      const a = new THREE.InterleavedBufferAttribute(of.buffer, 4, of.from[cell]! * of.size + 4 * i);
+      // (Whole numbers stay whole on their way to the shader.)
+      (a as unknown as { gpuType: number }).gpuType = THREE.IntType;
+      geo.setAttribute(n, a);
     });
+    return [{ mesh: add(p.group, new THREE.Mesh(geo, of.look), aroundSlot[Math.floor(cell / CELLS)]!), of }];
   }
 
   /** The numbers go to the graphics card, and not to be kept here. */
@@ -273,9 +349,10 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
     if (!t || t.full !== 1) return;
     t.full = READY;
     let size = 0;
-    const own = (data: Float32Array, n: number) => {
+    const own = (data: Float32Array, n: number, keep = false) => {
       size += data.byteLength;
       const a = new THREE.InstancedInterleavedBuffer(data, n);
+      if (keep) return a;
       // (Left out of three.js's types.)
       (a as unknown as { onUpload(f: () => void): void }).onUpload(gone);
       return a;
@@ -288,7 +365,8 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
         geometry: kind.geometry,
         material: kind.material,
         near: of.name.endsWith("-far") ? (kinds.get(of.name.replace("-far", "-near"))?.geometry ?? null) : null,
-        matrices: of.matrices && own(of.matrices, 16),
+        // (A home can be taken out later.)
+        matrices: of.matrices && own(of.matrices, 16, !!of.homes),
         colors: of.colors && own(of.colors, 3),
         more: of.more.map((m) => ({ name: m.name, buffer: own(m.data, m.size) })),
       };
@@ -298,7 +376,9 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
       of.matrices = of.colors = null;
       of.more = [];
     }
-    wholes.set(t, { group: put({ x: grid.x0 + (t.i + 0.5) * TILE, z: grid.z0 + (t.j + 0.5) * TILE }), at: new Map(), close: new Map(), off: new Map(), parts, bytes: size });
+    const whole: Whole = { group: put({ x: grid.x0 + (t.i + 0.5) * TILE, z: grid.z0 + (t.j + 0.5) * TILE }), homes: new Map(), at: new Map(), close: new Map(), off: new Map(), parts, bytes: size, taken: [] };
+    wholes.set(t, whole);
+    for (const q of joined.get(keyOf(t.i, t.j)) ?? []) takeWhole(whole, q);
     bytes += size;
   }
   /** The meshes that draw these parts of a tile in full from this cell on. */
@@ -323,7 +403,7 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
   }
 
   /** Show these runs of cells, each a draw of every mesh that has something there. */
-  function show<T extends Run>(at: Map<number, { mesh: THREE.Mesh; of: T }[]>, runs: [number, number][], make: (cell: number) => { mesh: THREE.Mesh; of: T }[]): void {
+  function show<T extends Run>(at: Meshes<T>, runs: [number, number][], make: (cell: number) => { mesh: THREE.Mesh; of: T }[]): void {
     for (const [a, b] of runs) {
       if (!at.has(a)) at.set(a, make(a));
       for (const { mesh, of } of at.get(a)!) {
@@ -382,8 +462,9 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
     get complete() {
       return complete;
     },
-    update(camera, eye, height, live) {
+    update(camera, eye, height, w = null) {
       camera.updateMatrixWorld();
+      follow(w);
       // What came since the last picture first: it may be in this one.
       for (let k = 0; k < TOWN_VIEW.take; k++) {
         const p = source.take();
@@ -402,7 +483,7 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
           box.max.set(x1 + o, m ? m.top : 30, z1 + o);
           return frustum.intersectsBox(box);
         },
-        live,
+        (i, j) => joined.has(keyOf(i, j)),
       );
       for (const b of out.blocks) dropBlock(b);
       for (const t of out.full) dropFull(t);
@@ -417,7 +498,9 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
         const all = runsOf([t], (d) => d >= FULL);
         hide(o.group, all.length > 0);
         if (!all.length) continue;
-        const [same, two] = [o.parts.filter((p) => !p.near), o.parts.filter((p) => p.near)];
+        show(o.homes, all, (cell) => fullFrom(o, o.parts.filter((p) => p.of.homes), cell, false));
+        if (t.live) continue;
+        const [same, two] = [o.parts.filter((p) => !p.near && !p.of.homes), o.parts.filter((p) => p.near)];
         show(o.at, all, (cell) => fullFrom(o, same, cell, false));
         if (!two.length) continue;
         show(o.close, runsOf([t], (d) => d === NEAR), (cell) => fullFrom(o, two, cell, true));
@@ -426,9 +509,11 @@ export function createTownView(source: TileSource, head: TownHead, send: SendTex
       for (const [b, p] of pieces) {
         const runs = runsOf(b.tiles, (d) => d === SIMPLE);
         hide(p.group, runs.length > 0);
-        show(p.at, runs, (cell) => simpleFrom(p, cell));
+        show(p.boxesAt, runs, (cell) => simpleFrom(p, p.boxes, cell));
+        const trees = b.tiles.some((t) => t?.live) ? runsOf(b.tiles.map((t) => (t?.live ? null : t)), (d) => d === SIMPLE) : runs;
+        show(p.crownsAt, trees, (cell) => simpleFrom(p, p.crowns, cell));
       }
-      complete = [...field.tiles.values()].every((t) => !t.seen || t.live || t.block.simple === READY);
+      complete = [...field.tiles.values()].every((t) => !t.seen || t.block.simple === READY);
     },
     stats() {
       let [drawn, drawnFull, waiting, full] = [0, 0, 0, 0];

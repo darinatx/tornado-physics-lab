@@ -7,10 +7,11 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { POLE_COLORS, POLES } from "../config/poles";
 import { upright } from "../core/trees/debris";
+import { grown } from "../core/math/grow";
 import type { PoleSpec } from "../core/poles/load";
 import type { PoleStand } from "../sim/poles";
 import type { BodyView } from "./bodyView";
-import { CellDraws, inCells } from "./cellDraws";
+import { CellDraws, inCells, makeRoom, roomier } from "./cellDraws";
 import type { SlotReach } from "./cellDraws";
 import { ChangedSlots } from "./uploads";
 
@@ -234,7 +235,9 @@ export function createPoleLayer(): PoleLayer {
     fog: true,
   });
   /** The poles that have a brace. */
-  let braces: number[] = [];
+  let braces = new Map<number, number>();
+  /** Poles that have their slots. */
+  let known = 0;
   let parts: { pole: THREE.InstancedMesh; arm: THREE.InstancedMesh; brace: THREE.InstancedMesh; wires: THREE.Mesh<THREE.InstancedBufferGeometry>; a: THREE.InstancedBufferAttribute; b: THREE.InstancedBufferAttribute; w: THREE.InstancedBufferAttribute } | null = null;
   /** Each pole's slot, in the order of the cells, and what draws them by cells. */
   let slot = new Uint32Array(0);
@@ -265,13 +268,14 @@ export function createPoleLayer(): PoleLayer {
     clear();
     const n = stand.specs.length;
     const g = shapes();
-    braces = stand.specs.flatMap((p, i) => (p.stay?.brace ? [i] : []));
+    braces = new Map();
+    known = 0;
     const mk = (name: string, geo: THREE.BufferGeometry, n = stand.specs.length) => {
       const o = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), Math.max(n, 1));
       o.name = name;
       o.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       o.frustumCulled = false;
-      o.count = n;
+      o.count = 0;
       group.add(o);
       return o;
     };
@@ -287,24 +291,54 @@ export function createPoleLayer(): PoleLayer {
     geo.setAttribute("aA", a);
     geo.setAttribute("aB", b);
     geo.setAttribute("aW", w);
-    geo.instanceCount = n * W;
+    geo.instanceCount = 0;
     const wires: THREE.Mesh<THREE.InstancedBufferGeometry> = new THREE.Mesh(geo, wireMat);
     wires.name = "wires";
     wires.frustumCulled = false;
     group.add(wires);
-    parts = { pole: mk("pole", g.pole), arm: mk("arm", g.arm), brace: mk("brace", g.pole.clone(), braces.length), wires, a, b, w };
-    const { order, from } = inCells(n, (i) => stand.specs[i]!);
-    slot = new Uint32Array(n);
-    order.forEach((i, r) => (slot[i] = r));
+    parts = { pole: mk("pole", g.pole), arm: mk("arm", g.arm), brace: mk("brace", g.pole.clone(), stand.specs.filter((p) => p.stay?.brace).length), wires, a, b, w };
+    slot = new Uint32Array(0);
     // A wire is within the box of its two ends, and hangs by its sag below it at most.
     const reach: SlotReach = (s, point) => {
+      const { a, b, w } = parts!;
       if (!(w.getY(s) > 0)) return;
       point(a.getX(s), a.getY(s) - w.getX(s) - 0.1, a.getZ(s));
       point(a.getX(s), a.getY(s) + 0.1, a.getZ(s));
       point(b.getX(s), b.getY(s) - w.getX(s) - 0.1, b.getZ(s));
       point(b.getX(s), b.getY(s) + 0.1, b.getZ(s));
     };
-    cells = [new CellDraws(parts.pole, from), new CellDraws(parts.arm, from), new CellDraws(parts.brace, [0]), new CellDraws(wires, from.map((r) => r * W), reach)];
+    cells = [new CellDraws(parts.pole, [0]), new CellDraws(parts.arm, [0]), new CellDraws(parts.brace, [0]), new CellDraws(wires, [0], reach)];
+    extend(stand);
+  }
+
+  /** The poles from number `known` on get their slots: all at first, later those of a generated town's tiles that joined. */
+  function extend(stand: PoleStand): void {
+    const n = stand.specs.length;
+    const P = parts!;
+    const [pole, arm, brace, wires] = cells;
+    slot = grown(slot, n);
+    const { order, from } = inCells(n - known, (i) => stand.specs[known + i]!);
+    order.forEach((o, r) => (slot[known + o] = known + r));
+    for (let i = known; i < n; i++) if (stand.specs[i]!.stay?.brace) braces.set(i, braces.size);
+    makeRoom(P.pole, n, pole);
+    makeRoom(P.arm, n, arm);
+    makeRoom(P.brace, braces.size, brace);
+    if (n * W > P.a.count) {
+      wires!.regrown();
+      [P.a, P.b, P.w] = [roomier(P.a, n * W), roomier(P.b, n * W), roomier(P.w, n * W)];
+      const { geometry } = P.wires;
+      geometry.setAttribute("aA", P.a);
+      geometry.setAttribute("aB", P.b);
+      geometry.setAttribute("aW", P.w);
+    }
+    P.pole.count = P.arm.count = n;
+    P.brace.count = braces.size;
+    P.wires.geometry.instanceCount = n * W;
+    const starts = from.map((r) => known + r);
+    pole!.add(starts);
+    arm!.add(starts);
+    wires!.add(starts.map((r) => r * W));
+    known = n;
   }
 
   return {
@@ -318,11 +352,13 @@ export function createPoleLayer(): PoleLayer {
       wireMat.uniforms.uHalfH!.value = bufferHeight / 2;
       const all = stand !== last || damageColors !== lastColors;
       if (stand !== last) build(stand);
-      if (!all && stand.version === lastVersion && !falling.size && !bodies?.moving.size) return;
+      const had = known;
+      if (stand.specs.length > had) extend(stand);
+      if (!all && known === had && stand.version === lastVersion && !falling.size && !bodies?.moving.size) return;
       const changed = new Set(stand.takeViewChanges());
       for (const i of falling) changed.add(i);
       if (bodies) for (const i of bodies.moving) changed.add(i);
-      if (all) for (let i = 0; i < stand.specs.length; i++) changed.add(i);
+      for (let i = all ? 0 : had; i < known; i++) changed.add(i);
       last = stand;
       lastVersion = stand.version;
       lastColors = damageColors;
@@ -342,7 +378,7 @@ export function createPoleLayer(): PoleLayer {
         // A brace pole leans on it while it stands, and lies where it stood once it has gone.
         const { stay } = p;
         if (stay?.brace) {
-          const k = braces.indexOf(i);
+          const k = braces.get(i)!;
           const to = new THREE.Vector3(p.x - stay.x, s.dod < 4 ? POLES.guy.y : 0.3, p.z - stay.z);
           const l = to.length();
           P.brace.setMatrixAt(k, m.compose(off.set(stay.x, 0, stay.z), q.setFromUnitVectors(Y, to.divideScalar(l)), size.set(p.ground / Math.PI, (s.dod < 4 ? l : Math.hypot(POLES.guy.y, POLES.guy.brace)) / POLES.height, p.ground / Math.PI)));

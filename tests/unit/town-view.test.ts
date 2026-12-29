@@ -13,7 +13,7 @@ import { directSource } from "../../src/render/tileSource";
 import { FULL, NEAR, TileField } from "../../src/render/tileField";
 import type { TileEye } from "../../src/render/tileField";
 import { createTownView } from "../../src/render/townView";
-import type { TownView } from "../../src/render/townView";
+import type { Joined, TownView } from "../../src/render/townView";
 
 const FAR = simpleFrom(50, 1080);
 type XYZ = [number, number, number];
@@ -72,6 +72,8 @@ describe("Spec 24 — a generated town as it is drawn", () => {
           const hi = (v: number) => (v >>> 16) / 100;
           for (let i = packed.offset, k = 0; k < n; k++, i += step) {
             const [x, z] = [(u[i]! | 0) / 100 + g.position.x, (u[i + 1]! | 0) / 100 + g.position.z];
+            // (A home taken out has no size.)
+            if (step === 8 && !u[i + 2]) continue;
             if (step === 8) out.simple.push({ x, z, w: lo(u[i + 2]!), d: hi(u[i + 2]!), top: lo(u[i + 3]!), rise: hi(u[i + 3]!), wall: u[i + 4]!, roof: u[i + 5]! & 0xffffff, yaw: (u[i + 6]! / 0xffff) * 2 * Math.PI });
             else out.crowns.push({ x, z, w: lo(u[i + 2]!), h: hi(u[i + 2]!), base: lo(u[i + 3]!), pine: u[i + 3]! >>> 16 > 0 });
           }
@@ -80,7 +82,7 @@ describe("Spec 24 — a generated town as it is drawn", () => {
         const mesh = o as THREE.InstancedMesh;
         if (!mesh.isInstancedMesh) continue;
         const e = mesh.instanceMatrix as unknown as THREE.InterleavedBufferAttribute;
-        for (let k = 0; k < mesh.count; k++) out.roofs.push({ x: e.data.array[e.offset + 16 * k + 12]! + g.position.x, z: e.data.array[e.offset + 16 * k + 14]! + g.position.z });
+        for (let k = 0; k < mesh.count; k++) if (e.data.array[e.offset + 16 * k + 15]) out.roofs.push({ x: e.data.array[e.offset + 16 * k + 12]! + g.position.x, z: e.data.array[e.offset + 16 * k + 14]! + g.position.z });
       }
     }
     return out;
@@ -97,12 +99,12 @@ describe("Spec 24 — a generated town as it is drawn", () => {
       return undefined;
     };
   };
-  const show = (c: THREE.PerspectiveCamera, times = 1, live?: (i: number, j: number) => boolean) => {
-    for (let k = 0; k < times; k++) view.update(c, eyeOf(c), 1080, live);
+  const show = (c: THREE.PerspectiveCamera, times = 1, world: Joined | null = null) => {
+    for (let k = 0; k < times; k++) view.update(c, eyeOf(c), 1080, world);
   };
-  const load = (c: THREE.PerspectiveCamera, live?: (i: number, j: number) => boolean) => {
+  const load = (c: THREE.PerspectiveCamera, world: Joined | null = null) => {
     for (let k = 0; k < 2000; k++) {
-      show(c, 1, live);
+      show(c, 1, world);
       if (view.complete && !view.stats().waiting) return;
     }
     throw new Error("the view never filled");
@@ -233,21 +235,52 @@ describe("Spec 24 — a generated town as it is drawn", () => {
     expect(view.stats().bytes).toBeLessThan(1.05 * bytes);
   });
 
-  test("TOWN-26: a tile the sim draws itself isn't drawn here", () => {
-    const c = camera([0, 400, 1500], [0, 0, 0]);
-    const own = town.at(-5, -5);
-    const live = (i: number, j: number) => i === own.i && j === own.j;
-    const mine = (b: { x: number; z: number }) => live(town.at(b.x, b.z).i, town.at(b.x, b.z).j);
-    load(c, live);
-    show(c, 100, live);
-    const { missing, now } = count(c, mine);
-    expect(missing).toBe(0);
-    // (A neighbor's tree or pole may stand a little over the edge.)
-    const inside = (b: { x: number; z: number }) => [-15, 15].every((d) => mine({ x: b.x + d, z: b.z }) && mine({ x: b.x, z: b.z + d }));
-    expect([...now.simple, ...now.crowns, ...now.roofs].filter(inside).length).toBe(0);
-    // Given back, it is there at once.
-    show(c);
-    expect(count(c).missing).toBe(0);
+  test("TOWN-26: of a tile that has joined the storm the trees are left to the sim's own layers, and the homes something has happened to, from near and from far", () => {
+    // (Two in view of the first camera that have homes.)
+    const [own, other] = [-600, 600, -1400, 1400].flatMap((x) => [-5, -900].map((z) => town.at(x, z))).filter(({ i, j }) => town.tile(i, j).homes.length > 40) as [{ i: number; j: number }, { i: number; j: number }];
+    const list = [other, own].map(({ i, j }) => town.tile(i, j).homes);
+    const first = list[0]!.length;
+    /** Every third home of the second tile that joined. */
+    const at = list[1]!.flatMap((_, q) => (q % 3 ? [] : [first + q]));
+    const homes = [...list[0]!, ...list[1]!].map((h) => createHouse(h, town.rngOf(h.id)));
+    const span = (a: number, b: number) => ({ homes: [a, b], trees: [0, 0], poles: [0, 0], cars: [0, 0] });
+    const tiles = [{ ...other, ...span(0, first) }, { ...own, ...span(first, homes.length) }] as unknown as Joined["tiles"];
+    const altered = { homes: at.map((n) => homes[n]!), at };
+    const gone = new Set(altered.homes.map((h) => h.id));
+    const inside = (b: { x: number; z: number }) => [-15, 15].every((d) => [town.at(b.x + d, b.z), town.at(b.x, b.z + d)].every((o) => tiles.some((t) => t.i === o.i && t.j === o.j)));
+    for (const [c, far] of [[camera([0, 400, 1500], [0, 0, 0]), FAR], [camera([0, 6000, 200], [0, 0, 0]), 0]] as const) {
+      const look = (world: Joined | null) => {
+        for (let k = 0; k < 2000; k++) {
+          view.update(c, { ...eyeOf(c), far }, 1080, world);
+          if (view.complete && !view.stats().waiting) break;
+        }
+        const { missing, now } = count(c, (b) => !!world && gone.has(b.id));
+        expect(missing).toBe(0);
+        return now;
+      };
+      const before = look(null);
+      const now = look({ tiles, altered });
+      if (far) {
+        // (Its parts, wherever they lie on its lot.)
+        const near = finder(before.roofs);
+        expect(altered.homes.some((h) => near(h.x, h.z)) || before.roofs.length > 0).toBe(true);
+        expect(now.roofs.length).toBeLessThan(before.roofs.length);
+        const reach = (h: { x: number; z: number; width: number; depth: number }) => (o: { x: number; z: number }) => Math.hypot(o.x - h.x, o.z - h.z) < Math.min(h.width, h.depth) / 3;
+        for (const h of altered.homes.slice(0, 12)) expect(now.roofs.filter(reach(h)).length, `home ${h.id}`).toBe(0);
+      } else {
+        const box = finder(now.simple);
+        expect(finder(before.simple)(altered.homes[0]!.x, altered.homes[0]!.z)).toBeDefined();
+        for (const h of altered.homes) expect(box(h.x, h.z)).toBeUndefined();
+        expect(now.simple.filter((o) => o.w).length).toBe(before.simple.length - altered.homes.length);
+      }
+      expect(before.crowns.length).toBeGreaterThan(200);
+      expect(before.crowns.some(inside)).toBe(true);
+      expect(now.crowns.some(inside)).toBe(false);
+      // Another storm: all whole again, in the same picture.
+      const again = look(null);
+      expect([again.simple.length, again.crowns.length, again.roofs.length]).toEqual([before.simple.length, before.crowns.length, before.roofs.length]);
+      expect(finder(again.simple)(altered.homes[0]!.x, altered.homes[0]!.z)).toEqual(finder(before.simple)(altered.homes[0]!.x, altered.homes[0]!.z));
+    }
   });
 
   test("REND-50: after a lost graphics context everything is made anew, and switched off it leaves nothing", () => {
