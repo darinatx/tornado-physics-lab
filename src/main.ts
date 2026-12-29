@@ -92,9 +92,11 @@ let reports: WorkerReportControl | null = null;
 let reportView: ReturnType<typeof showReport> | null = null;
 /** Reports are built in the sim's worker (Spec 08 v1.11): shown when they arrive. */
 const openReport = (report: Report | Promise<Report> = reports!.current()) => {
-  void Promise.resolve(report).then((r) => {
-    reportView = showReport(r);
-  });
+  Promise.resolve(report)
+    .then((r) => {
+      reportView = showReport(r);
+    })
+    .catch((e: Error) => alert(`The report couldn't be built: ${e.message}`));
 };
 /** The look-only city is wanted round the mixed town (Spec 24). */
 let cityRound = false;

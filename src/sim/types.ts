@@ -221,6 +221,8 @@ export interface SimTaps {
   debrisLight?(piece: Piece, why: LightEvent, time: number): void;
   /** After every physics step, once its snapshot is made (Spec 16's storm recorder). */
   step?(): void;
+  /** A new run has begun: its town stands, nothing has stepped yet. */
+  reset?(): void;
 }
 
 export interface SimFrame {

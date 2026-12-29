@@ -121,7 +121,8 @@ export interface FrameMsg {
 
 export type FromHost =
   | FrameMsg
-  | { type: "report"; id: number; report: unknown }
+  /** `error`: why it couldn't be built (Spec 16, REP-29). */
+  | { type: "report"; id: number; report: unknown; error?: string }
   | { type: "recording"; id: number; recording: unknown };
 
 const F_RESTING = 1;
@@ -319,12 +320,19 @@ export class SimHost {
         this.autoRepeat = m.on;
         return null;
       case "report": {
-        const report = this.services.report?.(m.kind, m.preset) ?? null;
+        let report: unknown = null;
+        let error: string | undefined;
+        try {
+          report = this.services.report?.(m.kind, m.preset) ?? null;
+        } catch (e) {
+          error = (e as Error).message;
+          console.error(e);
+        }
         if (m.kind === "stop" && !this.offered) {
           this.offered = true;
           this.offerChanged = true;
         }
-        return { type: "report", id: m.id, report };
+        return { type: "report", id: m.id, report, ...(error !== undefined ? { error } : {}) };
       }
       case "record":
         if (this.services.record) this.recordings.set(m.id, this.services.record(m.index, m.presetId, m.seed));
@@ -614,7 +622,8 @@ export class SimMirror implements AppSim {
     if (m.type === "report" || m.type === "recording") {
       const r = this.waiting.get(m.id);
       this.waiting.delete(m.id);
-      r?.(m.type === "report" ? m.report : m.recording);
+      if (m.type === "report" && m.error !== undefined) r?.(Promise.reject(new Error(m.error)));
+      else r?.(m.type === "report" ? m.report : m.recording);
       return;
     }
     this.apply(m);

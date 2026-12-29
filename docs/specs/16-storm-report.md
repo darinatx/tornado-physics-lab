@@ -1,6 +1,6 @@
 # Spec 16 — Storm Report
 
-Status: Approved (v1.21) — Phase 8; v1.12–v1.17 Phase 12; v1.18–v1.20 Phase 13; v1.21: the run goes on until its debris is down. Requested by the user 2026-11-26.
+Status: Approved (v1.22) — Phase 8; v1.12–v1.17 Phase 12; v1.18–v1.20 Phase 13; v1.21: the run goes on until its debris is down; v1.22 Phase 16. Requested by the user 2026-11-26.
 
 ## Purpose
 
@@ -343,6 +343,8 @@ class SettleWatch { look(sim: Sim): boolean; readonly moving: number; readonly t
   or vehicle moves or damage changes, and 5 s after the last of them; a piece that only twitches in place doesn't hold it up, and is
   recorded as landed where it lies; with no debris it ends 3 s after the tornado, and it never waits over 20 min. The number still on the
   move reaches the page. Without the app's option a run ends 3 s after the tornado, as before v1.21.
+- **REP-29** *(v1.22)*: The report is of the run and the town on screen, whichever town was there before and however often the run was begun again, also when the storm had not started yet: the same record as that of a sim
+  that began with that town and seed. A report that can't be built says so on the page and why; the button never just does nothing.
 - **REP-23** *(v1.15)*: Widths read as surveys give them: yards (to the nearest 10, with thousands
   separators) with metres, and from half a mile also miles and kilometres to two decimals; the
   summary block and the narrative give the same text.
@@ -478,6 +480,8 @@ class SettleWatch { look(sim: Sim): boolean; readonly moving: number; readonly t
 
 ## Changelog
 
+- v1.22 (2026-12-28, Phase 16; found by the user in the four towns): the record begins anew with every run and town (REP-29). It had told a new run by the sim's clock going back, which it doesn't when a run is begun again before its storm has started: after a change of town
+  the report couldn't be built and nothing showed, or it was of the town before; in the same town it lacked when each building was damaged. **Cost:** none in a step. Approved.
 - v1.21 (2026-12-28, the user's request): in the app a run goes on after the tornado until its debris is down, 20 min at most, instead of 3 s;
   what only twitches in place is recorded as landed (REP-28). Runs outside the app end as before. Approved.
 - v1.20 (2026-12-23): "destroyed" is Spec 22's one rule, by building, shared with the live tally; it was house DOD 8 or its

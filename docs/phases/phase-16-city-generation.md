@@ -336,6 +336,9 @@ The frame test now has all five cameras for `--town` as well. Four towns, High, 
 - **Found on the way and fixed:** the look-only city's typed buildings had no doors, and quick turns showed its cells one picture late.
 - The picture was compared pixel by pixel, storm off: 1 or 2 of 2 million pixels differ in a few views, where two things lie in one plane. Whole buildings differ in the dotted seams and gray strips they no longer have.
 
+**The storm report after a change of town** *(found by the user in the four towns, fixed)*: "Preview report" did nothing there. The report's record went on with the town that was there before, whenever the town was changed or the run begun again before its storm had started. In the
+same way a report of the mixed town could lack when each building was damaged; that fault is older than this phase. Now the record begins anew with every run, and a report that can't be built says so (Spec 16 v1.22). The four towns' report opens in 0.4 s, 45 s into an EF4.
+
 **Sources:** [phase-16-sources.md](phase-16-sources.md); what they changed is in Spec 24 v0.19 and Spec 25 v0.2.
 
 **Benchmark:** `bench:heavy` against `fbf49f9`, the slice's start: 3.73 ms a step against 3.77, the same results to the last pose and hit. Only this one, because the hand-made towns gained no objects and no work per step, just one question at each ground lookup, which the heavy engine asks most.

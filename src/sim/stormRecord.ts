@@ -296,7 +296,6 @@ export class StormRecorder {
   private readonly sim: Sim;
   private readonly opts: RecorderOptions;
   private readonly detach: () => void;
-  private lastStep = -1;
   private pass = 0;
   private track: TrackSample[] = [];
   private tiles = new Map<number, Float32Array>();
@@ -337,6 +336,7 @@ export class StormRecorder {
     this.clear();
     this.detach = sim.observe({
       step: () => this.step(),
+      reset: () => this.clear(),
       impact: (house, q, _path, piece, time) => this.impact(house, q, piece, time),
       detailFailure: (house, f, time) => {
         (this.detailFails[house] ??= []).push({ time, part: f.label, index: f.con ?? -1, load: f.load, capacity: f.capacity, mph: f.mph, cause: "wind", detail: true });
@@ -420,16 +420,12 @@ export class StormRecorder {
     this.entry = this.sites.map((b) => ("bays" in b && !isLead(b as unknown as BlockBuilding) ? entries - 1 : entries++));
     this.impacts = emptyImpacts(entries);
     this.pass = 0;
-    this.lastStep = this.sim.snapshot.step;
     this.sampleTrack(this.sim.snapshot);
   }
 
   /** After each physics step (the sim calls it through its taps). */
   step(): void {
     const snap = this.sim.snapshot;
-    // A reset started a new run: start a new record.
-    if (snap.step <= this.lastStep) this.clear();
-    this.lastStep = snap.step;
     if (snap.step % this.trackEvery === 0) this.sampleTrack(snap);
     if (snap.step % REPORT.sampleEvery === 0) {
       this.sampleWind(snap);

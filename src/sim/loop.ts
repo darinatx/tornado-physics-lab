@@ -475,6 +475,9 @@ export function createSim(
     step: () => {
       for (const o of observers) o.step?.();
     },
+    reset: () => {
+      for (const o of observers) o.reset?.();
+    },
   };
   const fixedZone = config.detailSet?.map((d) => d.index);
   const detailSet = new Map((config.detailSet ?? []).map((d) => [d.index, d] as const));
@@ -1145,6 +1148,7 @@ export function createSim(
     if (!config.tunnel)
       for (const b of world.buildings) b.deficitIn = pressureAt(b.x, b.z, curr.tornado);
     if (!config.tunnel) for (const b of world.blocks) b.deficitIn.fill(pressureAt(b.x, b.z, curr.tornado));
+    taps.reset?.();
   }
 
   reset();

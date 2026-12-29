@@ -23,6 +23,11 @@ import { narrative, placeOf } from "../../src/sim/report/narrative";
 import { distText, placeText, speedText, widthText } from "../../src/sim/report/format";
 import { parseSpecDoc } from "../../src/sim/report/specDocs";
 import { createReportControl } from "../../src/ui/report/runControl";
+import { hostServices } from "../../src/sim/simServices";
+import { SimHost, SimMirror } from "../../src/sim/simMirror";
+import type { ToHost } from "../../src/sim/simMirror";
+import type { TownId } from "../../src/sim/mixedTown";
+import type { World } from "../../src/sim/world";
 import { renderReport } from "../../src/ui/report/html";
 import { reportFromJson, reportJson, surveyCsv } from "../../src/sim/report/export";
 import { SURVEY_COLUMNS } from "../../src/sim/report/table";
@@ -1098,4 +1103,56 @@ describe("Spec 16 v1.17 — wet paper and insulation in the report", () => {
     }
     expect(renderReport(R)).toContain("wet by rain");
   }, 120_000);
+});
+
+describe("Spec 16 v1.22 — the report of the run on screen", () => {
+  /** A few steps with one house damaged by hand, then the report as the sim's worker builds it. */
+  const reportOf = (sim: Sim, services: ReturnType<typeof hostServices>): Report => {
+    const b = sim.world.buildings[5]!;
+    for (let k = 0; k < 4; k++) sim.advance(sim.dt);
+    (sim.world as World).setDod(b, 4);
+    for (let k = 0; k < 4; k++) sim.advance(sim.dt);
+    return services.report!("preview", null) as Report;
+  };
+  test.each<[TownId, TownId]>([["mixed", "mixed"], ["mixed", "houses"], ["houses", "mixed"], ["mixed", "winding"], ["winding", "four"]])(
+    "REP-29: begun with %s, then %s before the storm starts: the same report as from the start",
+    (before, town) => {
+      const start = (t: TownId) => createSim({ town: t, trees: false }, 1);
+      const sim = start(before);
+      const services = hostServices(sim);
+      sim.reset(1, town);
+      services.reset!();
+      const got = reportOf(sim, services);
+      const plain = start(town);
+      const want = reportOf(plain, hostServices(plain));
+      expect(got.record.buildings.length).toBe(want.record.buildings.length);
+      expect(got.record.buildings[5]!.dodHistory.map(([, d]) => d)).toEqual([4]);
+      expect(got.record).toEqual(want.record);
+      expect(got.survey).toEqual(want.survey);
+      expect(renderReport(got).length).toBeGreaterThan(1000);
+      // And straight after a run, before the next one's first step.
+      sim.reset(1, before);
+      services.reset!();
+      const fresh = start(before);
+      expect((services.report!("preview", null) as Report).record).toEqual((hostServices(fresh).report!("preview", null) as Report).record);
+    },
+    60_000,
+  );
+
+  test("REP-29: a report that can't be built comes back as an error, and the next one is built", async () => {
+    let broken = true;
+    const host = new SimHost(createSim({ town: "winding", trees: false }, 1), {
+      report: () => {
+        if (broken) throw new Error("no such house");
+        return { fine: true };
+      },
+    });
+    const mirror: SimMirror = new SimMirror((m: ToHost) => {
+      const reply = host.handle(m);
+      if (reply) queueMicrotask(() => mirror.receive(reply));
+    }, 1);
+    await expect(mirror.report("preview", null)).rejects.toThrow("no such house");
+    broken = false;
+    await expect(mirror.report("preview", null)).resolves.toEqual({ fine: true });
+  });
 });
