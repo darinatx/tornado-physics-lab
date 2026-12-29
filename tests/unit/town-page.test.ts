@@ -56,8 +56,9 @@ describe("the page's copy of a storm over a town built as it comes", () => {
   /** How often the two were compared, and what was in view then. */
   const compared: { differ: string[]; seen: number; homes: number; trees: number }[] = [];
   const compare = () => {
-    // (Trees far off that swayed wait a few pictures, REND-53.)
-    for (let k = 0; k < 40; k++) draw(layers);
+    // (Trees whose sway can't be seen aren't redrawn, REND-53: switching the damage colors draws them all.)
+    layers.trees.sync(mirror.world.trees, mirror.time, true, null, eye);
+    draw(layers);
     const fresh = makeLayers();
     draw(fresh);
     const [a, b] = [shapes(layers), shapes(fresh)];

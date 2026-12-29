@@ -3,6 +3,7 @@
  */
 import * as THREE from "three";
 import { ALOFT, BLOCK_BODY_KINDS, COMPONENT_KINDS, SETTLED_COPIES_MAX, TREE_BODY_KINDS } from "../config/debris";
+import { SETTLED_BLOCKS } from "../config/render";
 import type { Piece } from "../core/debris/piece";
 import { layerOf } from "./pieceView";
 import type { DrawnPiece } from "./pieceView";
@@ -82,18 +83,31 @@ function copyJitter(p: Piece, k: number): { dx: number; dz: number; yaw: number 
 }
 
 /**
- * The permanent debris field (Spec 04 v1.4): append-only, drawn with multiplicity. Rewrites
- * everything after a reset, a sweep (hidden rubble), an overflow shift or a size change.
+ * The permanent debris field (Spec 04 v1.4), drawn with multiplicity. What came to rest is appended, block after block: a small buffer each, because
+ * the graphics card is given a copy of a whole buffer whenever a part of it changes while a picture is still being drawn from it. A block out of
+ * view isn't drawn. Pieces the sim has dropped from the front of its list, to make room, stay where they lie. After a reset or a size change
+ * everything is written afresh.
  */
 export interface SettledLayer {
-  readonly mesh: THREE.InstancedMesh;
+  readonly group: THREE.Group;
+  /** The blocks in use, the oldest first. */
+  readonly blocks: readonly THREE.InstancedMesh[];
   sync(settled: readonly Piece[], enlarge: number, dropped: number, version: number): void;
 }
 
-export function createSettledLayer(capacity: number): SettledLayer {
-  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), capacity);
-  mesh.frustumCulled = false;
-  mesh.count = 0;
+/** A block: its mesh, the box round what is in it, the number (since the start) of its first piece, and each one's first instance (−1: none). */
+interface SettledBlock {
+  mesh: THREE.InstancedMesh;
+  box: THREE.Box3;
+  from: number;
+  slots: number[];
+}
+
+/** `capacity`: instances drawn at most; then the oldest block goes. `size`: a block's. */
+export function createSettledLayer(capacity: number = SETTLED_BLOCKS.most, size: number = SETTLED_BLOCKS.size): SettledLayer {
+  const group = new THREE.Group();
+  const shape = new THREE.BoxGeometry(1, 1, 1);
+  const material = new THREE.MeshLambertMaterial();
   const m = new THREE.Matrix4();
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   const pos = new THREE.Vector3();
@@ -102,89 +116,88 @@ export function createSettledLayer(capacity: number): SettledLayer {
   const up = new THREE.Vector3(0, 1, 0);
   const scl = new THREE.Vector3();
   const color = new THREE.Color();
-  mesh.setColorAt(0, color.setHex(0xffffff));
-  let writtenPieces = 0;
-  let cursor = 0;
-  /** Each written piece's first instance and how many it has (0: none drawn). */
-  let slotOf = new Int32Array(1024);
-  let copiesOf = new Uint8Array(1024);
-  let last = { list: null as readonly Piece[] | null, enlarge: -1, dropped: -1, version: -1 };
+  let blocks: SettledBlock[] = [];
+  /** Pieces written so far. */
+  let written = 0;
+  let last = { list: null as readonly Piece[] | null, enlarge: -1, version: -1 };
+
+  function open(): SettledBlock {
+    const old = (blocks.length + 1) * size > capacity ? blocks.shift() : undefined;
+    const mesh = old?.mesh ?? new THREE.InstancedMesh(shape, material, size);
+    if (!old) {
+      mesh.setColorAt(0, color.setHex(0xffffff));
+      mesh.boundingSphere = new THREE.Sphere();
+      group.add(mesh);
+    }
+    mesh.count = 0;
+    const b = { mesh, box: new THREE.Box3().makeEmpty(), from: written, slots: [] };
+    blocks.push(b);
+    return b;
+  }
+  function clear(): void {
+    for (const { mesh } of blocks) {
+      group.remove(mesh);
+      mesh.dispose();
+    }
+    blocks = [];
+  }
+  /** REND-33: a piece hidden since (swept rubble, one a shifting house moved) shrinks to nothing where it is drawn. */
+  function shrink(settled: readonly Piece[], dropped: number): void {
+    for (const { mesh, from, slots } of blocks) {
+      const runs = new ChangedSlots();
+      for (let k = Math.max(0, dropped - from); k < slots.length; k++) {
+        if (slots[k]! < 0 || !settled[from + k - dropped]!.hidden) continue;
+        const n = settledCopies(settled[from + k - dropped]!);
+        for (let c = 0; c < n; c++) mesh.setMatrixAt(slots[k]! + c, zero);
+        runs.add(slots[k]!, n);
+        slots[k] = -1;
+      }
+      runs.mark(mesh.instanceMatrix);
+    }
+  }
 
   return {
-    mesh,
+    group,
+    get blocks() {
+      return blocks.map((b) => b.mesh);
+    },
     sync(settled, enlarge, dropped, version) {
-      const full = settled !== last.list || enlarge !== last.enlarge || dropped !== last.dropped || settled.length < writtenPieces;
-      if (full) {
-        writtenPieces = 0;
-        cursor = 0;
-      }
-      // REND-33: a piece hidden since (swept rubble, one a shifting house moved) shrinks to
-      // nothing where it is drawn
-      let lo = Infinity;
-      let hi = -1;
-      if (!full && version !== last.version) {
-        for (let i = 0; i < writtenPieces; i++) {
-          const n = copiesOf[i]!;
-          if (n === 0 || !settled[i]!.hidden) continue;
-          const k = slotOf[i]!;
-          for (let c = 0; c < n; c++) mesh.setMatrixAt(k + c, zero);
-          copiesOf[i] = 0;
-          lo = Math.min(lo, k);
-          hi = Math.max(hi, k + n);
-        }
-      }
-      if (slotOf.length < settled.length) {
-        const grow = Math.max(settled.length, 2 * slotOf.length);
-        const s = new Int32Array(grow);
-        s.set(slotOf);
-        const c = new Uint8Array(grow);
-        c.set(copiesOf);
-        slotOf = s;
-        copiesOf = c;
-      }
-      const start = cursor;
-      for (let i = writtenPieces; i < settled.length; i++) {
-        const p = settled[i]!;
-        slotOf[i] = cursor;
-        copiesOf[i] = 0;
-        // Fallen trees and tops are drawn by the tree layer (Spec 15), a rolled mobile home and a
-        // spire by the buildings' (Spec 22).
-        if (cursor >= capacity || p.hidden || TREE_BODY_KINDS.has(p.kind) || BLOCK_BODY_KINDS.has(p.kind)) continue;
+      const total = dropped + settled.length;
+      if (settled !== last.list || enlarge !== last.enlarge || total < written) {
+        clear();
+        written = dropped;
+      } else if (version !== last.version) shrink(settled, dropped);
+      const fresh = new Map<SettledBlock, number>();
+      // (More dropped than were ever drawn: on from the first there is.)
+      for (written = Math.max(written, dropped); written < total; written++) {
+        const p = settled[written - dropped]!;
+        // Fallen trees and tops are drawn by the tree layer (Spec 15), a rolled mobile home and a spire by the buildings' (Spec 22).
+        const copies = p.hidden || TREE_BODY_KINDS.has(p.kind) || BLOCK_BODY_KINDS.has(p.kind) ? 0 : settledCopies(p);
+        let b = blocks[blocks.length - 1];
+        if (!b || b.mesh.count + copies > size || written !== b.from + b.slots.length) b = open();
+        const { mesh, box } = b;
+        if (!fresh.has(b)) fresh.set(b, mesh.count);
+        b.slots.push(copies ? mesh.count : -1);
+        if (!copies) continue;
         const d = debrisInstance(p, enlarge);
-        for (let k = 0; k < settledCopies(p) && cursor < capacity; k++) {
+        const reach = Math.hypot(...d.scale) / 2;
+        for (let k = 0; k < copies; k++) {
           const j = copyJitter(p, k);
           pos.set(d.position[0] + j.dx, d.position[1], d.position[2] + j.dz);
           q.set(...d.quaternion);
           if (k > 0) q.premultiply(yq.setFromAxisAngle(up, j.yaw));
-          scl.set(...d.scale);
-          mesh.setMatrixAt(cursor, m.compose(pos, q, scl));
-          mesh.setColorAt(cursor, color.setHex(d.color));
-          cursor++;
-          copiesOf[i] = copiesOf[i]! + 1;
+          mesh.setMatrixAt(mesh.count, m.compose(pos, q, scl.set(...d.scale)));
+          mesh.setColorAt(mesh.count, color.setHex(d.color));
+          mesh.count++;
+          box.expandByPoint(scl.copy(pos).addScalar(reach)).expandByPoint(scl.copy(pos).addScalar(-reach));
         }
       }
-      writtenPieces = settled.length;
-      // Upload only what was written (the buffers hold `capacity` instances). The renderer clears
-      // the ranges once it uploads them; a change before that adds its own.
-      const M = mesh.instanceMatrix;
-      const C = mesh.instanceColor;
-      if (full) {
-        M.clearUpdateRanges();
-        C?.clearUpdateRanges();
+      // Only what was written goes to the graphics card.
+      for (const [{ mesh, box }, from] of fresh) {
+        box.getBoundingSphere(mesh.boundingSphere!);
+        for (const a of [mesh.instanceMatrix, mesh.instanceColor!]) markSlots(a, from, mesh.count - from);
       }
-      if (hi >= 0) {
-        M.addUpdateRange(lo * 16, (hi - lo) * 16);
-        M.needsUpdate = true;
-      }
-      if (cursor !== start || full) {
-        mesh.count = cursor;
-        for (const a of [M, C]) {
-          if (!a) continue;
-          a.addUpdateRange(start * a.itemSize, (cursor - start) * a.itemSize);
-          a.needsUpdate = true;
-        }
-      }
-      last = { list: settled, enlarge, dropped, version };
+      last = { list: settled, enlarge, version };
     },
   };
 }

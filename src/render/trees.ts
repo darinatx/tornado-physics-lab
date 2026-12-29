@@ -233,8 +233,11 @@ export function createTreeLayer(): TreeLayer {
   const dmg: Partial<Record<MeshKey, THREE.InstancedBufferAttribute>> = {};
   // Leaves left as last drawn, and the losses since the leaf layer last took them.
   let leafDrawn = new Float32Array(0);
-  /** Trees farther off that moved and aren't posed anew yet, the longest waiting first (REND-53). */
+  /** Trees that moved and aren't posed anew yet, the longest waiting first; the pictures since their last turn (REND-53). */
   const late = new Set<number>();
+  let waited = 0;
+  /** How each was drawn: how far its crown leaned east and south (m), its damage, its leaves. */
+  let as = new Float32Array(0);
   /** Trees that have their slots. */
   let known = 0;
   let losses: LeafLoss[] = [];
@@ -271,6 +274,7 @@ export function createTreeLayer(): TreeLayer {
       used[k] = drawn[k] = 0;
     }
     leafDrawn = new Float32Array(0);
+    as = new Float32Array(0);
     known = 0;
     distance = new FarList(0, (i) => stand.specs[i]!);
     const pines = stand.specs.reduce((m, t) => m + Number(t.kind === "pine"), 0);
@@ -312,6 +316,7 @@ export function createTreeLayer(): TreeLayer {
     const n = stand.specs.length;
     for (const k of KEYS) slot[k] = grown(slot[k], n, -1);
     leafDrawn = grown(leafDrawn, n, 1);
+    as = grown(as, 4 * n);
     distance.grow(n, eye);
     const { order, from } = inCells(n - known, (i) => stand.specs[known + i]!);
     /** Where each cell's trunks and crowns begin. */
@@ -448,6 +453,21 @@ export function createTreeLayer(): TreeLayer {
     }
   }
 
+  /** How far tree i is from the eye (m). */
+  function awayFrom(stand: TreeStand, i: number, eye: Eye | null): number {
+    const t = stand.specs[i]!;
+    return eye ? Math.hypot(t.x - eye.x, eye.y, t.z - eye.z) : 0;
+  }
+  /** Would tree i look different if it were posed anew (REND-53)? */
+  function shows(stand: TreeStand, i: number, eye: Eye | null): boolean {
+    const s = stand.states[i]!;
+    if (!eye || s.mode !== "standing" || s.dod !== as[4 * i + 2] || Math.fround(s.leafLeft) !== as[4 * i + 3]) return true;
+    const t = stand.specs[i]!;
+    // Its top's way since, and how large that is in the picture: FAR_SHAPES.size covers FAR_SHAPES.pixels at `eye.far`.
+    const way = (Math.hypot(s.lean * Math.cos(s.leanDir) - as[4 * i]!, s.lean * Math.sin(s.leanDir) - as[4 * i + 1]!) * t.height) / pressureZ(t);
+    return (way / FAR_SHAPES.size) * FAR_SHAPES.pixels * eye.far >= TREE_POSES.pixels * awayFrom(stand, i, eye);
+  }
+
   function pose(stand: TreeStand, i: number, time: number, damageColors: boolean, emit: boolean): void {
     const t = stand.specs[i]!;
     const s = stand.states[i]!;
@@ -531,6 +551,7 @@ export function createTreeLayer(): TreeLayer {
       losses.push({ x: e[12]!, y: e[13]!, z: e[14]!, rw: cw / 2, rh: cl / 2, area: (leafDrawn[i]! - s.leafLeft) * crownArea(t), pine: t.kind === "pine" });
     }
     leafDrawn[i] = s.leafLeft;
+    as.set([s.lean * Math.cos(s.leanDir), s.lean * Math.sin(s.leanDir), s.dod, s.leafLeft], 4 * i);
   }
 
   return {
@@ -575,27 +596,25 @@ export function createTreeLayer(): TreeLayer {
         late.delete(i);
         pose(stand, i, time, damageColors, !all);
       };
-      const off = (i: number) => {
-        const t = stand.specs[i]!;
-        return !!eye && (t.x - eye.x) ** 2 + eye.y ** 2 + (t.z - eye.z) ** 2 > TREE_POSES.near ** 2;
-      };
       if (all) {
         late.clear();
         for (let i = 0; i < stand.specs.length; i++) posed(i);
-      }
-      else {
+      } else {
         for (let i = had; i < known; i++) posed(i);
-        for (const i of stand.takeViewChanges()) {
-          if (off(i)) late.add(i);
-          else posed(i);
+        for (const l of [stand.takeViewChanges(), [...falling], bodies?.moving ?? []])
+          for (const i of l) {
+            if (awayFrom(stand, i, eye) <= TREE_POSES.near && shows(stand, i, eye)) posed(i);
+            else late.add(i);
+          }
+        if (++waited >= TREE_POSES.every) {
+          waited = 0;
+          let n: number = TREE_POSES.most;
+          for (const i of late) {
+            if (!shows(stand, i, eye)) continue;
+            if (n-- <= 0) break;
+            posed(i);
+          }
         }
-        let n = Math.max(TREE_POSES.least, Math.ceil(late.size * TREE_POSES.share));
-        for (const i of late) {
-          if (n-- <= 0) break;
-          posed(i);
-        }
-        for (const i of [...falling]) posed(i);
-        if (bodies) for (const i of bodies.moving) posed(i);
       }
       if (all) stand.takeViewChanges();
       last = stand;

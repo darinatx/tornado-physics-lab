@@ -284,8 +284,8 @@ export function createRenderer(
 
   // Flying debris.
   const debris = createDebrisLayer(DEBRIS.cap);
-  const settledLayer = createSettledLayer(250000);
-  scene.add(settledLayer.mesh);
+  const settledLayer = createSettledLayer();
+  scene.add(settledLayer.group);
   let debrisScale = 1;
   scene.add(debris.mesh);
   // Debris aloft (Spec 06 v1.31): its own layer, rewritten when the sim steps it (every 0.1 s).
@@ -725,7 +725,7 @@ export function createRenderer(
       }
       const pieces = layers.debris && !skipped.has("debris");
       debris.mesh.visible = pieces;
-      settledLayer.mesh.visible = pieces;
+      settledLayer.group.visible = pieces;
       aloftLayer.mesh.visible = pieces;
       puffs.points.visible = pieces;
       shards.mesh.visible = pieces;

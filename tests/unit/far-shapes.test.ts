@@ -287,33 +287,63 @@ describe("Spec 06 v1.48 — simpler shapes from afar", () => {
     settle();
   });
 
-  test("REND-53: trees far off that swayed are redrawn a share at a time, near ones at once, and in the end all are as the sim has them", () => {
+  test("REND-53: a tree near by that moved is redrawn at once if one can see it, one far off at the next turn, and one whose move can't be seen when it can", () => {
+    // 40 near ones, 2,000 that sway a lot far off, 1,960 that sway a little there.
     const specs = sharedTown("mixed").trees!.specs.slice(0, 4000).map((s, i) => ({ ...s, x: (i < 40 ? 0 : 900) + 4 * (i % 40), z: 5 * Math.floor(i / 40) }));
     const stand = new TreeStand(specs);
-    const eye = { x: 0, y: 20, z: 0, far: 3000 };
+    let eye = { x: 0, y: 20, z: 0, far: 3000 };
     const layer = createTreeLayer();
-    layer.sync(stand, 1, false, null, eye);
-    const lean = () => Array.from({ length: specs.length }, (_, k) => (["trunk"] as const).map((m) => layer.meshes![m].instanceMatrix.array.slice(16 * k, 16 * k + 16).join()).join());
-    const before = lean();
-    stand.states.forEach((s, i) => {
-      [s.lean, s.leanDir] = [0.4, 1];
+    const draw = (times = 1) => {
+      for (let k = 0; k < times; k++) layer.sync(stand, 100, false, null, eye);
+    };
+    draw();
+    const trunks = () => Array.from({ length: specs.length }, (_, k) => layer.meshes!.trunk.instanceMatrix.array.slice(16 * k, 16 * k + 16).join());
+    let before = trunks();
+    const moved = () => {
+      const now = trunks();
+      const n = now.filter((v, k) => v !== before[k]).length;
+      before = now;
+      return n;
+    };
+    const change = (i: number, how: Partial<TreeStand["states"][number]>) => {
+      Object.assign(stand.states[i]!, how);
       (stand as unknown as { view: Set<number> }).view.add(i);
-    });
-    const moved = () => lean().filter((v, k) => v !== before[k]).length;
-    layer.sync(stand, 1, false, null, eye);
-    // (The 40 near ones, and an eighth of the others.)
-    expect(moved()).toBe(40 + Math.ceil((specs.length - 40) / 8));
-    let [draws, last] = [1, moved()];
-    while (moved() < specs.length && draws < 100) {
-      layer.sync(stand, 1, false, null, eye);
-      draws++;
-      expect(moved() - last).toBeGreaterThanOrEqual(Math.min(250, specs.length - last));
-      last = moved();
+    };
+    const lean = (by: number) => stand.states.forEach((_, i) => change(i, { lean: i >= 2040 ? by : 1, leanDir: 1 }));
+    lean(0.1);
+    draw();
+    expect(moved()).toBe(40);
+    // One picture in six is a turn, for a thousand of them.
+    draw(4);
+    expect(moved()).toBe(0);
+    draw();
+    expect(moved()).toBe(1000);
+    draw(6);
+    expect(moved()).toBe(1000);
+    // (0.1 m covers an eighth of a pixel there.)
+    draw(30);
+    expect(moved()).toBe(0);
+    // A little more, again and again: once it adds up to half a pixel.
+    for (const by of [0.15, 0.2]) {
+      lean(by);
+      draw(12);
+      expect(moved()).toBe(0);
     }
-    // (A quarter of a second at 60 pictures a second.)
-    expect(draws).toBeLessThanOrEqual(15);
+    lean(0.45);
+    draw(12);
+    expect(moved()).toBe(1960);
+    // Damage shows whatever its size, and so does a fall.
+    change(3000, { dod: 1 });
+    change(3001, { leafLeft: 0.5 });
+    change(3002, { mode: "uprooted", fallDir: 1, failTime: 0, dod: 3 });
+    lean(0.5);
+    draw(6);
+    expect(moved()).toBe(3);
+    // The camera comes, with so fine a picture that every move shows: all as the sim has them.
+    eye = { ...eye, x: 900, z: 250, far: Infinity };
+    draw(30);
     const fresh = createTreeLayer();
-    fresh.sync(stand, 1, false, null, eye);
+    fresh.sync(stand, 100, false, null, eye);
     expectSame(shown(layer.group), shown(fresh.group));
   });
 
@@ -343,7 +373,8 @@ describe("Spec 06 v1.48 — simpler shapes from afar", () => {
       stand.version++;
     };
     const settle = () => {
-      for (let n = 0; n < 4; n++) draw();
+      // (Far ones take turns, REND-53.)
+      for (let n = 0; n < 8; n++) draw();
       check();
     };
     settle();

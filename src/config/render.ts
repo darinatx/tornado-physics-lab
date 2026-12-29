@@ -276,8 +276,16 @@ export const FAR_SHAPES = {
   trees: 2000,
 } as const;
 
-/** Trees that moved farther off than this (m) are posed a share of those that wait in a draw, but at least so many (REND-53; estimates: the draws' cost was measured). */
-export const TREE_POSES = { near: 500, share: 1 / 8, least: 250 } as const;
+/** Debris at rest is drawn by blocks of `size` instances (0.3 MB; sending one piece costs what its whole buffer does: 0.2 ms a MB, measured on an Apple
+ *  M5), at most this many instances in all, 38 MB on the graphics card (REND-33). */
+export const SETTLED_BLOCKS = { size: 4096, most: 500_000 } as const;
+
+/**
+ * When a tree that moved is drawn anew (REND-53). One within `near` m that moved by `pixels` across or more in the picture, or lost something, at once.
+ * Every other waits for the next turn, one picture in `every` (0.1 s): sending a few costs what sending their whole buffers does, 5 MB each in a large
+ * city, so it is done seldom, `most` at a time (about 5 ms; estimate). In its turn, one that still moved less stays as it is.
+ */
+export const TREE_POSES = { near: 800, pixels: 0.5, every: 6, most: 1000 } as const;
 
 /** How a generated town is drawn (Spec 24, Slice C; REND-50): tiles of a quarter section, laid out off the page's thread as the camera comes. */
 export const TOWN_VIEW = {

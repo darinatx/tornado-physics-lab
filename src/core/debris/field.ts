@@ -1732,6 +1732,7 @@ export class DebrisField {
       this.pieces.length = j;
     }
     this.stepping = false;
+    this.dropOldest();
     // Fines spilled this step join once the list is whole again (Spec 14 v1.4), and are in its counts (BL-105).
     for (const make of this.spilled.splice(0)) {
       const had = this.pieces.length;
@@ -2570,11 +2571,22 @@ export class DebrisField {
     p.settledNo = this.settledDropped + this.settled.length;
     this.settled.push(p);
     for (const s of this.slides.values()) if (!p.hidden && !this.isHeavy(p) && this.inReach(s.b, p)) s.near.push(p);
-    if (this.settled.length > this.settledCap) {
-      const out = this.settled.shift()!;
-      if (this.isHeavy(out)) for (const [k, l] of this.leaning) if (l.includes(out)) this.leaning.set(k, l.filter((q) => q !== out));
-      this.settledDropped++;
+  }
+
+  /** Room in the permanent field, once a step: the oldest go. */
+  private dropOldest(): void {
+    const n = this.settled.length - this.settledCap;
+    if (n <= 0) return;
+    for (const out of this.settled.splice(0, n)) {
+      if (!this.isHeavy(out)) continue;
+      const [a0, a1, b0, b1] = leanCells(out);
+      for (let a = a0; a <= a1; a++)
+        for (let b = b0; b <= b1; b++) {
+          const l = this.leaning.get(leanKey(a, b));
+          if (l?.includes(out)) this.leaning.set(leanKey(a, b), l.filter((q) => q !== out));
+        }
     }
+    this.settledDropped += n;
   }
 }
 

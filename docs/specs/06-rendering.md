@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.56) — Phases 1–4, 9, 10, 12–16
+Status: Approved (v1.57) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -338,14 +338,12 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   drawn to its new place over the pool's step (no jumps 10 times a second). Off-white and pink,
   lit as the boxes are (sky light and sun on a seeded face), depth-tested and depth-written in
   the scene's logarithmic depth; one draw for all of them. Heavy pieces aloft stay boxes.
-- **REND-33** *(v1.34)*: The permanent debris field (Spec 04's settled pieces, up to 150,000)
-  is drawn incrementally: pieces that came to rest since the last draw are appended, and only
-  their instances are uploaded; a piece hidden since (swept rubble, one a shifting house moved)
-  is shrunk to nothing where it is drawn, uploading only the span of the hidden ones; the whole
-  field is rewritten, uploading only the instances in use, only when pieces are dropped from the
-  front or the enlargement changes. What shows is the same as drawing the field in one go. Paper
-  and insulation coming to rest are appended like any other piece (the field's version is
-  unchanged).
+- **REND-33** *(v1.34, v1.57)*: The permanent debris field (Spec 04's settled pieces) is drawn incrementally, in blocks of 4,096 instances with a small buffer
+  each: pieces that came to rest since the last draw are appended, and only their instances are uploaded; a piece hidden since (swept rubble, one a
+  shifting house moved) is shrunk to nothing where it is drawn, uploading only the span of the hidden ones; the whole field is rewritten only when the
+  enlargement changes. A block out of view isn't drawn. The sim keeps the last 150,000 pieces; those it has dropped to make room stay drawn where they
+  lie, up to 500,000 instances in all, so that a long path keeps its debris. What shows is otherwise the same as drawing the field in one go. Paper
+  and insulation coming to rest are appended like any other piece (the field's version is unchanged).
 - **REND-34** *(v1.35)*: Typed buildings (Spec 22) are drawn from their state alone, in one draw
   call a shape *(v1.39: boxes, a gable's end wedges and spires; v1.52: windows; four)*: a wall bay, pane, door, parapet, sign band, walkway, rooftop unit, roof cell, wall between
   shops, frame or column *(v1.37)* shows exactly while it stands; a window that breaks leaves its frame *(v1.52, REND-47)*. A bay's opening is a real one (a broken storefront
@@ -477,9 +475,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   What is wholly out of view may be drawn or not; looking at one corner of the four towns, at most a third of what they hold is.
 - **REND-52** *(v1.54)*: A typed building without damage is drawn in few boxes: without what lies wholly within its walls and roof, and with flush neighbors of one color as one. **From outside it is the same solid in the same colors, doors and windows included.**
   The moment anything of it breaks, goes or moves, it is drawn with all its parts, and so it is while the camera is in it or within 3 m of its walls or roof.
-- **REND-53** *(v1.56)*: A tree more than 500 m from the eye that swayed, lost leaves or fell is redrawn within a quarter of a second, not always in
-  the next picture: of those that wait, an eighth at a time, but at least 250. In the end it is drawn as the sim has it. Nearer ones are drawn
-  at once, as before.
+- **REND-53** *(v1.57)*: A tree is redrawn when one can see that it moved: its top by half a pixel or more since it was last drawn, or its leaves, damage or
+  fall. Within 800 m of the eye that is at once, farther off in one picture of six, at most 1,000 trees then. One whose move doesn't show stays as
+  it is until it does, because it sways on or the camera comes.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -785,6 +783,11 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.57 (2026-12-29, Phase 16 slice C): debris at rest in blocks, kept after the sim has dropped it (REND-33), and trees redrawn when their move shows (REND-53).
+  Two thirds of the page's work over a large city was sending buffers to the graphics card: when a part of one changes while a picture is being drawn
+  from it, the card gets a new copy of the whole, 0.2 ms a MB (Apple M5). The debris field was one buffer of 19 MB, and once the sim's list was full it was
+  rewritten with every message; the trees' are 5 MB each, and some tree always sways. **Cost:** none in the physics step; the figures are in the
+  phase doc's slice notes. Approved.
 - v1.56 (2026-12-29, Phase 16 slice C): trees far off that moved are redrawn a few at a time (REND-53). Over a large city up to 8,700 trees moved between
   two pictures, 40 ms of drawing at once. **Cost:** less at the worst; the same in sum. Approved.
 - v1.55 (2026-12-28, Phase 16 slice B): walks to the front doors beside generated streets (REND-49; Spec 24, TOWN-46). The roads' lists lie in their textures 256 pieces and 512 drives to a row, since a large town has more pieces than a texture has rows. Approved.

@@ -1630,91 +1630,90 @@ describe("Spec 06 v1.33 — paper and insulation as puffs", () => {
 
 
 describe("Spec 06 v1.34 — the debris field drawn incrementally", () => {
-  test("REND-33: the debris field appends what came to rest, uploading only those instances; hidden pieces shrink to nothing in place; a full rewrite (dropped, enlarged) uploads only the instances in use; what shows is the field drawn in one go; paper and insulation coming to rest append (the field's version unchanged)", async () => {
+  test("REND-33: debris at rest is appended block by block, only what is new is uploaded, hidden pieces shrink to nothing in place, and what the sim has dropped to make room stays drawn", async () => {
     const { createSettledLayer } = await import("../../src/render/debris");
     const f = new DebrisField(33);
-    for (let k = 0; f.pieces.length < 30; k++) f.spawnFrom(exactHouse(), hrec("roofCover", k % 8, { x: 1, y: 0, z: 0 }, 1000));
-    const all = f.pieces.slice(0, 30);
+    for (let k = 0; f.pieces.length < 60; k++) f.spawnFrom(exactHouse(), hrec("roofCover", k % 8, { x: 1, y: 0, z: 0 }, 1000));
+    const all = f.pieces.slice(0, 60);
     all.forEach((p, i) => (p.pos = { x: 3 * i, y: 0, z: -2 * i }));
-    const ranges = (a: THREE.BufferAttribute) => a.updateRanges.map((r) => [r.start, r.count]);
-    const L = createSettledLayer(1000);
-    const M = L.mesh.instanceMatrix;
-    const C = L.mesh.instanceColor!;
-    // what WebGLRenderer does once it uploads an attribute's ranges
-    const upload = () => [M, C].forEach((a) => a.clearUpdateRanges());
+    const L = createSettledLayer(40, 8);
+    type Layer = typeof L;
+    const counts = () => L.blocks.map((b) => b.count);
+    /** What the renderer is about to upload of each block: slots [first, how many]. */
+    const waiting = (a: (b: THREE.InstancedMesh) => THREE.InstancedBufferAttribute = (b) => b.instanceMatrix) => L.blocks.map((b) => a(b).updateRanges.map((r) => [r.start / a(b).itemSize, r.count / a(b).itemSize]));
+    // (What WebGLRenderer does once it has.)
+    const upload = () => L.blocks.forEach((b) => [b.instanceMatrix, b.instanceColor!].forEach((a) => a.clearUpdateRanges()));
+    const shown = (layer: Layer) => {
+      const m = new THREE.Matrix4();
+      const at = new THREE.Vector3();
+      return layer.blocks.flatMap((b) =>
+        Array.from({ length: b.count }, (_, k) => k).flatMap((k) => {
+          b.getMatrixAt(k, m);
+          if (at.setFromMatrixScale(m).length() === 0) return [];
+          // (Out of view with its block only if it is out of view itself.)
+          for (const x of [-0.5, 0.5]) for (const y of [-0.5, 0.5]) for (const z of [-0.5, 0.5]) expect(b.boundingSphere!.distanceToPoint(at.set(x, y, z).applyMatrix4(m))).toBeLessThan(1e-3);
+          return [[...m.elements, ...b.instanceColor!.array.slice(3 * k, 3 * k + 3)].join()];
+        }),
+      );
+    };
+    const afresh = (list: readonly Piece[], enlarge = 1) => {
+      const one = createSettledLayer(1000, 1000);
+      one.sync(list, enlarge, 0, 0);
+      return shown(one);
+    };
     const list = all.slice(0, 20);
     L.sync(list, 1, 0, 0);
-    expect(L.mesh.count).toBe(20);
-    expect(ranges(M)).toEqual([[0, 20 * 16]]);
-    expect(ranges(C)).toEqual([[0, 20 * 3]]);
+    expect(counts()).toEqual([8, 8, 4]);
+    expect(waiting()).toEqual([[[0, 8]], [[0, 8]], [[0, 4]]]);
     upload();
-    // five come to rest: only theirs uploaded
-    const v = M.version;
+    // Five come to rest: only theirs are uploaded, also when more come before the renderer did.
     list.push(...all.slice(20, 25));
     L.sync(list, 1, 0, 0);
-    expect(L.mesh.count).toBe(25);
-    expect(ranges(M)).toEqual([[20 * 16, 5 * 16]]);
-    expect(ranges(C)).toEqual([[20 * 3, 5 * 3]]);
-    expect(M.version).toBe(v + 1);
-    // two more before the renderer uploads: both ranges wait for it
+    expect(counts()).toEqual([8, 8, 8, 1]);
     list.push(all[25]!);
     L.sync(list, 1, 0, 0);
-    expect(ranges(M)).toEqual([[20 * 16, 5 * 16], [25 * 16, 16]]);
+    expect(waiting()).toEqual([[], [], [[4, 4]], [[0, 2]]]);
+    expect(waiting((b) => b.instanceColor!)).toEqual(waiting());
+    expect(shown(L)).toEqual(afresh(list));
     upload();
-    list.pop();
+    // None new: nothing.
     L.sync(list, 1, 0, 0);
-    upload();
-    // none new: no upload
-    const v2 = M.version;
-    L.sync(list, 1, 0, 0);
-    expect(M.version).toBe(v2);
-    // the same instances as drawing the list in one go
-    const one = createSettledLayer(1000);
-    one.sync(list, 1, 0, 0);
-    expect([...M.array.slice(0, 25 * 16)]).toEqual([...one.mesh.instanceMatrix.array.slice(0, 25 * 16)]);
-    expect([...C.array.slice(0, 25 * 3)]).toEqual([...one.mesh.instanceColor!.array.slice(0, 25 * 3)]);
-    // swept rubble hidden (the version bumped): shrunk to nothing where it is drawn, only that uploaded
-    const shown = (layer: { mesh: THREE.InstancedMesh }) => {
-      const out: number[][] = [];
-      const m = new THREE.Matrix4();
-      const sc = new THREE.Vector3();
-      for (let i = 0; i < layer.mesh.count; i++) {
-        layer.mesh.getMatrixAt(i, m);
-        if (sc.setFromMatrixScale(m).length() > 0) out.push([...m.elements]);
-      }
-      return out;
-    };
-    list[3]!.hidden = true;
-    list[7]!.hidden = true;
+    expect(waiting()).toEqual([[], [], [], []]);
+    // Swept rubble hidden (the version bumped): shrunk to nothing where it is drawn.
+    for (const k of [3, 7, 17]) list[k]!.hidden = true;
     L.sync(list, 1, 0, 1);
-    expect(L.mesh.count).toBe(25);
-    expect(ranges(M)).toEqual([[3 * 16, 5 * 16]]);
-    expect(ranges(C)).toEqual([]);
-    const fresh = createSettledLayer(1000);
-    fresh.sync(list, 1, 0, 1);
-    expect(fresh.mesh.count).toBe(23);
-    expect(shown(L)).toEqual(shown(fresh));
+    expect(waiting()).toEqual([[[3, 5]], [], [[1, 1]], []]);
+    expect(waiting((b) => b.instanceColor!)).toEqual([[], [], [], []]);
+    expect(shown(L)).toEqual(afresh(list));
     upload();
-    // hidden again with no new hides: nothing uploaded
-    const v3 = M.version;
     L.sync(list, 1, 0, 2);
-    expect(M.version).toBe(v3);
-    // enlarged: the whole field rewritten, only what's in use uploaded (a pending append covered by it)
-    list.push(all[26]!);
-    L.sync(list, 1, 0, 2);
-    expect(ranges(M)).toEqual([[25 * 16, 16]]);
-    list.pop();
+    expect(waiting()).toEqual([[], [], [], []]);
+    // The sim drops nine from the front: they stay where they lie, and one hidden later is still found.
+    const before = shown(L);
+    list.splice(0, 9);
+    L.sync(list, 1, 9, 2);
+    expect(waiting()).toEqual([[], [], [], []]);
+    expect(shown(L)).toEqual(before);
+    list[12 - 9]!.hidden = true;
+    L.sync(list, 1, 9, 3);
+    expect(waiting()).toEqual([[], [[4, 1]], [], []]);
+    expect(shown(L).length).toBe(before.length - 1);
     upload();
-    L.sync(list, 2, 0, 2);
-    expect(L.mesh.count).toBe(23);
-    expect(ranges(M)).toEqual([[0, 23 * 16]]);
-    expect(ranges(C)).toEqual([[0, 23 * 3]]);
-    upload();
-    // dropped from the front: likewise
-    list.shift();
-    L.sync(list, 2, 1, 2);
-    expect(L.mesh.count).toBe(22);
-    expect(ranges(M)).toEqual([[0, 22 * 16]]);
+    // Enlarged: all there is written afresh.
+    L.sync(list, 2, 9, 3);
+    expect(shown(L)).toEqual(afresh(list, 2));
+    // Full: the oldest block makes room.
+    L.sync(list, 1, 9, 3);
+    list.push(...all.slice(26, 60));
+    L.sync(list, 1, 9, 3);
+    expect(L.blocks.length).toBe(5);
+    expect(shown(L)).toEqual(afresh(list).slice(-shown(L).length));
+    expect(shown(L).length).toBeGreaterThan(32);
+    // More dropped than were ever drawn, then another run.
+    L.sync(all.slice(50), 1, 200, 3);
+    expect(shown(L)).toEqual(afresh(all.slice(50)));
+    L.sync(all.slice(0, 5), 1, 0, 0);
+    expect(shown(L)).toEqual(afresh(all.slice(0, 5)));
     // paper and insulation coming to rest append to the field: its version unchanged
     const S = { mx: 0, mz: 0, c: 1, s: 0, vx: 0, vz: 0, k: 1, meso: 0, wu: 0, ru: 3000, ue: 1600, un: -500, te: 0.29, tn: 0.13, zb: 1000, tx: 0, tz: 0, tvx: 0, tvz: 0, rMax: 100, wCore: 0, b: 0 };
     const far = { ...baseState({ vMax: 50, rMax: 100, updraftMax: 30 }), center: { x: 50000, z: 0 } };
