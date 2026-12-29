@@ -14,7 +14,8 @@ import type { VehicleSpec } from "../vehicles";
 import type { GeneratedId } from "./townId";
 import { planTown } from "./plan";
 import type { TownPlan } from "./plan";
-import { homeRng, layTile } from "./tile";
+import { homeStream } from "./home";
+import { layTile } from "./tile";
 import type { TilePlan } from "./tile";
 import { townTiles } from "./townTiles";
 
@@ -103,6 +104,11 @@ export class WholeTown implements RoadMap {
     return this.tiles.ageAt(i, j) !== null;
   }
 
+  /** Is this tile laid out and kept? */
+  has(key: number): boolean {
+    return this.laid.has(key);
+  }
+
   /** What stands in tile (i, j). The last ones asked for are kept. */
   tile(i: number, j: number): TownTile {
     const key = this.key(i, j);
@@ -132,7 +138,7 @@ export class WholeTown implements RoadMap {
 
   /** The stream a home is made from. */
   rngOf(id: number): () => number {
-    return homeRng(this.tiles, id);
+    return homeStream(this.plan.number, id);
   }
 
   /** The roads round a place in the world: ask them at (x + dx, z + dz). */

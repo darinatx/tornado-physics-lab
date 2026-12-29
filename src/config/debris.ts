@@ -444,6 +444,10 @@ export const HEAVY = {
   /** …and looked at every this many debris steps: piles whole, so that none is woken by a part of it going. */
   retireEvery: 8,
   retireRmax: 1.5,
+  /** In a generated town (Spec 24) also one that isn't asleep but got no farther than this (m) in this long (s), once the tornado is
+   *  settleRangeRmax·R_max away: one roof section trembling under a fallen tree kept a whole pile of debris awake for good. */
+  trembleM: 0.5,
+  trembleS: 10,
   /** Most bodies in the world at once: past this the longest-resting sleepers are retired,
    *  then the slowest pieces creeping on the ground (below creepSpeed m/s, under creepY m). */
   maxBodies: 400,

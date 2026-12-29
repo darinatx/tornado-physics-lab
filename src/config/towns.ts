@@ -228,6 +228,20 @@ export const TOWN_TILES = {
   /** Built when the storm's reach is this near, folded up again once it is this far past. */
   ahead: 120,
   behind: 400,
+  /** Laid out when the storm's reach is this much farther away still: a tile, or this many of its homes, a damage step. */
+  prepare: 500,
+  homes: 48,
+  /** The tile under a piece lower than `low`, and those within `side` of it, are built: in the time between two looks (`pieceEvery` damage steps, 0.2 s)
+   *  nothing falls or flies as far. */
+  low: 60,
+  side: 60,
+  pieceEvery: 6,
+  /** Tiles to leave behind are looked for every so many damage steps (1 s). */
+  leaveEvery: 30,
+  /** A tile is left behind only if nothing in it would fail with the wind this much stronger (m/s), from whatever side. */
+  calm: 3,
+  /** What moves slower than this (m/s) neither keeps a tile nor brings one back: debris creeps along a wall for half a minute after the storm. */
+  slow: 1,
   /** Laid-out tiles a thread keeps for the next time they are asked for. */
-  keep: 48,
+  keep: 72,
 } as const;

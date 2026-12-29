@@ -2,8 +2,9 @@
  * The simulated world (Spec 08 v1.2): the neighborhood and its damage state.
  */
 import { DAMAGE_RANGE_RMAX } from "../config/buildings";
+import { TOWN_TILES } from "../config/towns";
 import { MS_PER_MPH } from "../config/units";
-import { quietRise, updateBuilding, ventHouse } from "../core/damage/building";
+import { calmFromCaps, quietRise, updateBuilding, ventHouse } from "../core/damage/building";
 import type { Building, FailureRecord } from "../core/damage/types";
 import { pressureAt } from "../core/wind/pressure";
 import type { TornadoState } from "../core/wind/types";
@@ -39,16 +40,34 @@ import type { VehicleSpec } from "./vehicles";
 import { polesOf, PoleStand } from "./poles";
 import type { PoleSpec } from "../core/poles/load";
 import { ChangeLog, StormPath } from "./changes";
+import { grown } from "../core/math/grow";
+import { TownHome } from "./towns/home";
+import { HomeGrid } from "./towns/homeGrid";
+import { wholeTown } from "./towns/whole";
+import type { TownTile, WholeTown } from "./towns/whole";
+import type { GeneratedId } from "./towns/townId";
 import { BuildingWait } from "./buildingWait";
 
+/** A tile of a generated town that has joined (Spec 24), and where what stands in it is in the lists: from, up to. */
+export interface JoinedTile {
+  readonly i: number;
+  readonly j: number;
+  readonly homes: readonly [number, number];
+  readonly poles: readonly [number, number];
+  readonly cars: readonly [number, number];
+  /** The storm has left it behind: its homes are folded up and nobody looks at them. */
+  left: boolean;
+}
+
 export interface World {
+  /** (A generated town's list grows as tiles join.) */
   readonly buildings: readonly Building[];
   /** The other building types (Spec 22); none in the houses-only town. */
   readonly blocks: readonly BlockBuilding[];
   blockAt(x: number, z: number): BlockBuilding | null;
   buildingAt(x: number, z: number): Building | null;
   /** Houses near a point, for debris hit tests (Spec 10). */
-  near(x: number, z: number): readonly Building[];
+  near(x: number, z: number, y?: number): readonly Building[];
   /** Typed buildings near a point, likewise (Spec 22); absent in a town without them. */
   blocksNear?(x: number, z: number): readonly BlockBuilding[];
   /** Vehicles that may reach within `r` m of a point (Spec 23); absent in a town without them. */
@@ -67,6 +86,20 @@ export interface World {
   readonly poles: PoleStand | null;
   /** Parked vehicles and what became of them (Spec 23); null but in the mixed town. */
   readonly vehicles: VehicleYard | null;
+  /** A generated town's tiles that have joined, in the order they did (Spec 24); none in a hand-made town. */
+  readonly tiles: readonly JoinedTile[];
+  /** A tile joins: what stands in it goes to the end of the lists. `homes`: its homes, if they have been made already. */
+  join(t: TileThings, homes?: readonly TownHome[]): void;
+  /** The storm has left the k-th joined tile behind: its homes keep what became of them, and nobody looks at them any more. */
+  leave(k: number, put?: boolean): void;
+  /** Something comes back to it. */
+  back(k: number, s: TornadoState): void;
+  /** Was a home of the k-th joined tile hit by something that hasn't been looked at yet? */
+  hit(k: number): boolean;
+  /** Is nothing going on in the k-th joined tile's homes, and would nothing even in a somewhat stronger wind (TOWN_TILES.calm)? */
+  quiet(k: number, s: TornadoState, terrain: Terrain): boolean;
+  /** Questions about places in tiles that hadn't joined (SIM-18: none). */
+  readonly missed: number;
   /** Set a detailed house's surveyed DOD (Spec 09 slice B). */
   setDod(b: Building, dod: number): void;
   /** Which buildings changed (Spec 08 v1.25), by their number: the houses, then the typed buildings. */
@@ -118,8 +151,18 @@ function clearOfPaving(trees: TreeSpec[], paving: Paved | null): TreeSpec[] {
   return trees.filter((t) => !pavedWithin(paving, t.x, t.z, t.dbh / 2 + TREES.partClear)).map((t, id) => ({ ...t, id }));
 }
 
+/** A tile as it joins: homes with their numbers in the whole town; trees, poles and cars numbered within it. */
+export type TileThings = Pick<TownTile, "i" | "j" | "homes" | "trees" | "poles" | "cars">;
+
+/** A generated town before any of its tiles has joined. `whole`: its plan (null: the page's copy, which is told what joins and lays out nothing). */
+export function emptyTown(id: GeneratedId, whole: WholeTown | null): TownLayout {
+  return { hood: new HomeGrid(whole), blocks: [], paving: whole, trees: [], poles: [], vehicles: [], number: Number(id.split(":")[1]) };
+}
+
 /** What stands in a town and where, before anything happens to it. */
 export interface TownLayout {
+  /** A generated town's number: its tiles join later. */
+  number?: number;
   hood: Neighborhood;
   blocks: BlockBuilding[];
   paving: Paved | null;
@@ -132,7 +175,7 @@ export const createWorld = (...town: Parameters<typeof layTown>): World => world
 
 export function layTown(seed: number, withBuildings = true, area?: { x: number; z: number; radius: number }, houses?: readonly HouseSpec[], withTrees?: boolean, treeLots?: readonly number[], town: TownId = "houses", blockSpecs: readonly BlockSpec[] = []): TownLayout {
   if (withBuildings && !houses && isPreview(town)) return previewTown(seed, town, (s) => layTown(s, true, undefined, undefined, undefined, undefined, "mixed"), withTrees !== false);
-  if (withBuildings && !houses && isGenerated(town)) return { hood: { buildings: [], buildingAt: () => null, near: () => [] }, blocks: [], paving: null, trees: null, poles: null, vehicles: null };
+  if (withBuildings && !houses && isGenerated(town)) return { ...emptyTown(town, wholeTown(town)), ...(withTrees === false ? { trees: null } : {}) };
   const plan = withBuildings && !houses && town === "mixed" ? mixedTownPlan(seed) : null;
   const inArea = (b: { x: number; z: number }) => !area || Math.hypot(b.x - area.x, b.z - area.z) <= area.radius;
   const keep = area || plan ? (b: Building) => inArea(b) && (!plan || plan.houseAt(b.x, b.z)) : undefined;
@@ -185,12 +228,15 @@ export function worldOf(town: TownLayout): World {
   const path = new StormPath();
   const all: readonly (Building | BlockBuilding)[] = [...hood.buildings, ...blocks];
   const numbers = new Map(all.map((b, i) => [b, i]));
+  const tiles: JoinedTile[] = [];
+  /** The houses the damage step looks at, from and up to: a hand-made town's all, a generated one's in the tiles the storm hasn't left behind. */
+  let awake: (readonly [number, number])[] = [[0, hood.buildings.length]];
   /** Buildings whose peak wind rose since the frame last took them, with a flag and that peak (mph) for each: noted
    *  while the building is at hand, so that a frame needn't fetch thousands of them for one number. */
   const wait = new BuildingWait(all.length);
   const peaks: number[] = [];
-  const peaked = new Uint8Array(all.length);
-  const peakNow = new Float64Array(all.length);
+  let peaked = new Uint8Array(all.length);
+  let peakNow = new Float64Array(all.length);
   const rose = (i: number, mph: number) => {
     peakNow[i] = mph;
     if (peaked[i]) return;
@@ -240,9 +286,67 @@ export function worldOf(town: TownLayout): World {
     return changed;
   }
 
+  const awaken = (k: number, left: boolean) => {
+    tiles[k]!.left = left;
+    awake = tiles.filter((t) => !t.left && t.homes[1] > t.homes[0]).map((t) => t.homes);
+  };
+
   return {
     buildings: hood.buildings,
     blocks,
+    tiles,
+    join({ i, j, homes, trees: more, poles: lines, cars }, made = homes.map((h) => new TownHome(h, town.number!))) {
+      if (!(hood instanceof HomeGrid) || !poles || !vehicles) throw new Error("only a generated town's tiles join");
+      const from = hood.buildings.length;
+      const n = from + homes.length;
+      hood.join(i, j, made);
+      wait.grow(n);
+      peaked = grown(peaked, n);
+      peakNow = grown(peakNow, n);
+      for (let k = from; k < n; k++) numbers.set(hood.buildings[k]!, k);
+      histogram[0]! += homes.length;
+      const [p, v] = [poles.specs.length, vehicles.specs.length];
+      trees?.join(more);
+      poles.join(lines);
+      vehicles.join(cars);
+      tiles.push({ i, j, homes: [from, n], poles: [p, poles.specs.length], cars: [v, vehicles.specs.length], left: false });
+      awaken(tiles.length - 1, false);
+    },
+    leave(k, put = true) {
+      if (tiles[k]!.left) return;
+      const [from, to] = tiles[k]!.homes;
+      for (let i = from; i < to; i++) {
+        if (put) (hood.buildings[i] as TownHome).fold();
+        wait.away(i);
+      }
+      awaken(k, true);
+    },
+    back(k, s) {
+      if (!tiles[k]!.left) return;
+      const [from, to] = tiles[k]!.homes;
+      // (Inside pressure follows the outside's within seconds, and it was away for longer.)
+      for (let i = from; i < to; i++) hood.buildings[i]!.deficitIn = pressureAt(hood.buildings[i]!.x, hood.buildings[i]!.z, s);
+      awaken(k, false);
+    },
+    hit(k) {
+      const [from, to] = tiles[k]!.homes;
+      for (let i = from; i < to; i++) if (hood.buildings[i]!.impacts.length) return true;
+      return false;
+    },
+    quiet(k, s, terrain) {
+      const [from, to] = tiles[k]!.homes;
+      for (let i = from; i < to; i++) {
+        const b = hood.buildings[i]!;
+        if (b.impacts.length || b.moving || (b.slide && b.slide.wait > 0)) return false;
+        if (b.dod >= 10 || wait.isAway(i)) continue;
+        const wind = windAt({ x: b.x, y: b.roofHeight, z: b.z }, s, terrain);
+        if (quietRise(b, wind, Math.abs(pressureAt(b.x, b.z, s) - b.deficitIn)) < TOWN_TILES.calm) return false;
+      }
+      return true;
+    },
+    get missed() {
+      return hood instanceof HomeGrid ? hood.missed : 0;
+    },
     blockAt(x, z) {
       return (
         blocks.find((b) => {
@@ -310,7 +414,7 @@ export function worldOf(town: TownLayout): World {
       if (active) path.add(s.center.x, s.center.z, s.rMax);
       wait.begin(s, terrain, time);
       const { buildings } = hood;
-      for (let i = 0; i < buildings.length; i++) {
+      for (const [from, to] of awake) for (let i = from; i < to; i++) {
         const b = buildings[i]!;
         if (!b.impacts.length && wait.waiting(i)) continue;
         const r = Math.hypot(b.x - s.center.x, b.z - s.center.z);
@@ -350,8 +454,12 @@ export function worldOf(town: TownLayout): World {
         const deficit = pressureAt(b.x, b.z, s);
         const missed = wait.missed(i);
         if (missed) ventHouse(b, wait.from(i), deficit, missed, dt);
-        const failed = updateBuilding(b, wind, deficit, dt, time, cb);
+        // (A generated town's home may be closed: Spec 24.)
+        const home = b instanceof TownHome ? b : null;
+        const was = !home || home.open;
+        const failed = !(!was && calmFromCaps(b, wind, deficit, dt)) && updateBuilding(b, wind, deficit, dt, time, cb);
         wait.looked(i, b.x, b.z, deficit, Math.abs(deficit - b.deficitIn), failed ? null : (apc) => quietRise(b, wind, apc), r > range);
+        if (home && !failed && !hit && wait.long(i)) home.rest(was);
         if (failed) {
           changed = true;
           if (b.dod !== before) recount(2, before, b.dod);

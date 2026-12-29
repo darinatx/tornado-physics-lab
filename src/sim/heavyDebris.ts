@@ -7,7 +7,7 @@
  * the debris field (rendering, bookkeeping, checks); this world writes their poses.
  */
 import RAPIER from "./rapier";
-import { DEBRIS, HEAVY } from "../config/debris";
+import { DEBRIS, HEAVY, LIGHT } from "../config/debris";
 import { SLIDE } from "../config/buildings";
 import { DETAIL } from "../config/structure";
 import { GRAVITY } from "../config/atmosphere";
@@ -43,7 +43,7 @@ import type { VehicleDef } from "../config/vehicles";
 import { vehicleHolds } from "../core/vehicles/aero";
 import { ROOF, sideHit } from "../core/vehicles/crush";
 import { boxesOf, buildVehicleBody, ParkedVehicles, platesOf, vehicleAero } from "./vehicleBodies";
-import type { ParkedTown } from "./vehicles";
+import type { ParkedTown, VehicleSpec } from "./vehicles";
 
 interface Hinge {
   at: Vec3;
@@ -74,7 +74,7 @@ function leanOf({ axis }: Hinge, q: Piece["q"]): number {
 
 import type { Terrain } from "../core/terrain/roughness";
 import { qmul, qrot } from "../core/structure/framing";
-import { pavedWithin } from "../core/terrain/paving";
+import { isRoadMap, pavedWithin } from "../core/terrain/paving";
 import type { Paved } from "../core/terrain/paving";
 
 /** Zero velocity (never mutated). */
@@ -85,6 +85,8 @@ const STILL: Vec3 = Object.freeze({ x: 0, y: 0, z: 0 });
 const NOSE: Vec3 = Object.freeze({ x: 1, y: 0, z: 0 });
 /** Ground extent (m), as the detail zone's. */
 const GROUND_HALF = 10000;
+/** …and under a generated town, for paths of 50 km and what flies on from their ends. */
+const LONG_GROUND = 40000;
 
 interface Heavy {
   p: Piece;
@@ -157,6 +159,8 @@ interface Heavy {
   pose?: { t: Vec3; r: { x: number; y: number; z: number; w: number }; v: Vec3 };
   /** Moving slower than the rubble speeds since (s), or null. */
   stillSince: number | null;
+  /** Where it was, and when (s), when it was last seen to get anywhere (HEAVY.trembleM). */
+  stayed?: { x: number; y: number; z: number; since: number } | null;
   /** Asleep since (s), or null while awake. */
   asleepSince: number | null;
   /** A parked vehicle is in its way. */
@@ -196,7 +200,7 @@ const heavyOf = (o: Heavy): Heavy => ({
   p: o.p, body: o.body, collider: o.collider, colliders: o.colliders, boxes: o.boxes, verts: o.verts, touch: o.touch, parts: o.parts,
   anchor: o.anchor, hinge: o.hinge, within: undefined, inTrees: 0, source: o.source, bornAt: o.bornAt, mass: o.mass, plates: o.plates, dims: o.dims, vehicle: o.vehicle,
   k: o.k, ignore: o.ignore, wind: o.wind, v: o.v, av: o.av, path: false, free: false, atVehicle: false, looked: false, lead: 0, pose: o.pose, push: o.push, extent: undefined, radius: undefined, ccd: o.ccd, softCcd: undefined,
-  mu: undefined, stillSince: o.stillSince, asleepSince: o.asleepSince, houses: o.houses,
+  mu: undefined, stillSince: o.stillSince, stayed: null, asleepSince: o.asleepSince, houses: o.houses,
   restExcess: undefined, restF: undefined, held: undefined, shake: undefined, shaken: undefined, pushed: undefined, landing: undefined, lift: 0, foot: o.hinge ? norm(o.p.pos.x - o.hinge.at.x, o.p.pos.y - o.hinge.at.y, o.p.pos.z - o.hinge.at.z) : 0,
   slid: o.slid, snags: o.snags, snagU: o.snagU, pin: o.pin,
 });
@@ -282,8 +286,8 @@ export class HeavyDebris implements HeavySink {
   private readonly ground: number;
   private readonly blockBuilt = new Map<number, { rev: number; set: BlockColliders; at: { x: number; z: number } }>();
   /** Above this there is nothing to hit (m); above `houseY`, only taller buildings (Spec 22 v1.11). */
-  private readonly highY: number;
-  private readonly houseY: number;
+  private highY: number;
+  private houseY: number;
   private readonly forces: Vec3[] = [];
   private stepCount = 0;
   /** Swept slabs whose heavy pieces have the wind until `at` (s), by house index (Spec 04 v2.4). */
@@ -307,14 +311,19 @@ export class HeavyDebris implements HeavySink {
   /** Vehicles' hits under way, and the parked ones that are solid, by collider. */
   private knocks: Knock[] = [];
   private readonly solidOf = new Map<number, number>();
+  /** Questions about places in a generated town's tiles that hadn't joined (SIM-18: none). */
+  missed = (): number => 0;
   private readonly paving: Paved | null;
+  /** A generated town, whose tiles join as the storm comes. */
+  private readonly whole: boolean;
+  private readonly groundHalf: number;
   private vehicleSteps = 0;
   /** Wall time (ms) by phase, for profiling. */
   readonly ms = { vehicles: 0, houses: 0, aero: 0, physics: 0, poses: 0 };
 
   constructor(
     private readonly buildings: readonly Building[],
-    private readonly near: (x: number, z: number) => readonly Building[],
+    private readonly near: (x: number, z: number, y?: number) => readonly Building[],
     /** The step (s), exactly (Rapier keeps it in single precision). */
     readonly dt: number,
     /** Typed buildings (Spec 22): indexed on from the houses. */
@@ -322,18 +331,29 @@ export class HeavyDebris implements HeavySink {
     /** Parked vehicles (Spec 23). */
     vehicles: ParkedTown | null = null,
   ) {
-    this.parked = vehicles?.specs.length ? new ParkedVehicles(vehicles.specs) : null;
     this.paving = vehicles?.paving ?? null;
+    // (A generated town's come with its tiles.)
+    const later = (this.whole = !!this.paving && isRoadMap(this.paving));
+    this.parked = vehicles && (vehicles.specs.length || later) ? new ParkedVehicles(vehicles.specs) : null;
+    this.groundHalf = later ? LONG_GROUND : GROUND_HALF;
     this.world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
     this.world.timestep = dt;
     this.world.integrationParameters.numSolverIterations = HEAVY.solverIterations;
     this.events = new RAPIER.EventQueue(true);
-    this.ground = this.world.createCollider(RAPIER.ColliderDesc.cuboid(GROUND_HALF, 20, GROUND_HALF).setTranslation(0, -20, 0).setFriction(HEAVY.friction).setCollisionGroups(FIXED_GROUPS)).handle;
+    this.ground = this.world.createCollider(RAPIER.ColliderDesc.cuboid(this.groundHalf, 20, this.groundHalf).setTranslation(0, -20, 0).setFriction(HEAVY.friction).setCollisionGroups(FIXED_GROUPS)).handle;
     this.indexById = new Map([...buildings, ...blocks].map((b, i) => [b.id, i]));
     this.blocksNear = blockGrid(blocks);
     // (A tower mustn't have every piece over the town look for houses under it.)
     this.houseY = buildings.reduce<number>((m, b) => Math.max(m, eaveY(b) + b.roofRise + 1), HEAVY.highY);
+    // (A generated town's homes come later: it goes by the tallest there can be, whichever have come.)
+    if (later) this.houseY = LIGHT.houseTop;
     this.highY = Math.max(this.houseY, ...blocks.map((b) => b.top + 1));
+  }
+
+  /** A tile's homes (from this number on in the list of buildings, which has them) and vehicles join (Spec 24). */
+  join(homes: readonly Building[], from: number, cars: readonly VehicleSpec[]): void {
+    homes.forEach((b, k) => this.indexById.set(b.id, from + k));
+    this.parked!.join(cars);
   }
 
   /** The vehicles that are bodies, and those that stopped being one this step. */
@@ -803,6 +823,18 @@ export class HeavyDebris implements HeavySink {
   private falling(h: Heavy): boolean {
     const [x, y, z, w] = h.p.q;
     return this.lowest(h, h.p.pos, { x, y, z, w }) > this.floorAt(h.p.pos) + HEAVY.touchGap && (h.p.tree ? !this.meets(h) : this.overbalanced(h));
+  }
+
+  /** In a generated town: has a body that isn't asleep done nothing but tremble for a while, with the tornado gone from there? (Spec 24) */
+  private trembles(h: Heavy, s: TornadoState): boolean {
+    if (!this.whole) return false;
+    const { pos } = h.p;
+    const at = h.stayed;
+    if (!at || norm(pos.x - at.x, pos.y - at.y, pos.z - at.z) > HEAVY.trembleM) {
+      h.stayed = { x: pos.x, y: pos.y, z: pos.z, since: this.time };
+      return false;
+    }
+    return this.time - at.since >= HEAVY.trembleS && norm(pos.x - s.center.x, 0, pos.z - s.center.z) > DEBRIS.settleRangeRmax * s.rMax;
   }
 
   /** A vehicle at rest on something other than the ground or a slab: it stays a body, or it would hang there
@@ -1511,12 +1543,14 @@ export class HeavyDebris implements HeavySink {
     leaving.clear();
     if (this.stepCount % HEAVY.retireEvery === 0) {
       for (const h of this.bodies) {
-        if (h.vehicle || h.held || h.asleepSince === null || !h.body.isSleeping()) continue;
+        if (h.vehicle || h.held) continue;
+        const asleep = h.asleepSince !== null && h.body.isSleeping();
+        if (!asleep && !this.trembles(h, s)) continue;
         const dx = h.p.pos.x - s.center.x;
         const dz = h.p.pos.z - s.center.z;
         const far = norm(dx, 0, dz);
         const behind = sv > 0 && dx * s.velocity.x + dz * s.velocity.z < 0 && far > HEAVY.retireRmax * s.rMax;
-        if (!(s.vMax <= 0 || far > range || (behind && time - h.asleepSince >= HEAVY.retireAfterS))) continue;
+        if (!(s.vMax <= 0 || far > range || (behind && asleep && time - h.asleepSince! >= HEAVY.retireAfterS))) continue;
         if (!this.toppling(h) && !(this.sliding.size && this.inSlide(h))) leaving.add(h);
       }
       for (let n = -1; n !== leaving.size; ) {
@@ -1599,7 +1633,7 @@ export class HeavyDebris implements HeavySink {
         p.restedAt = Infinity;
       }
       const t = p.pos;
-      const gone = Math.abs(t.x) > GROUND_HALF - 50 || Math.abs(t.z) > GROUND_HALF - 50 || t.y < -5 || !Number.isFinite(t.x) || !Number.isFinite(t.y) || !Number.isFinite(t.z);
+      const gone = Math.abs(t.x) > this.groundHalf - 50 || Math.abs(t.z) > this.groundHalf - 50 || t.y < -5 || !Number.isFinite(t.x) || !Number.isFinite(t.y) || !Number.isFinite(t.z);
       // A vehicle the tornado has left behind, or that stands by itself: parked again at once (it can always set off
       // anew).
       let left = false;
@@ -1746,7 +1780,7 @@ export class HeavyDebris implements HeavySink {
     const [qx, qy, qz, qw] = p.q;
     const low = Math.min(t.y, t.y + ay * len, p.pos.y, p.pos.y + 2 * (qx * qy + qw * qz) * len);
     let houses: Building[] | null = null;
-    for (const near of this.near(mx, mz)) {
+    for (const near of this.near(mx, mz, low)) {
       const b = this.standing(near);
       if (b.sweep.failed || low > eaveY(b) + b.roofRise) continue;
       const reach = (len + Math.hypot(b.width, b.depth)) / 2 + HEAVY.holdReach;
@@ -1939,7 +1973,7 @@ export class HeavyDebris implements HeavySink {
     return { out: dirToWorld(b, ox > oz ? { x: Math.sign(l.x), y: 0, z: 0 } : { x: 0, y: 0, z: Math.sign(l.z) }) };
   }
   private floorAt(t: Vec3): number {
-    for (const b of this.near(t.x, t.z)) if (overSlab(b, t)) return IMPACT.slabTop;
+    for (const b of this.near(t.x, t.z, t.y)) if (overSlab(b, t)) return IMPACT.slabTop;
     return 0;
   }
 

@@ -3,6 +3,7 @@
  * (tests, tools). Both process steps strictly in order with their own inputs, so results don't
  * depend on timing.
  */
+import type { WholeTown } from "./towns/whole";
 import type { TownId } from "./mixedTown";
 import type { BlockBuilding, BlockSpec } from "../core/blocks/types";
 import type { Building, HouseSpec } from "../core/damage/types";
@@ -139,8 +140,8 @@ export interface HeavyBackend {
 }
 
 /** Runs the engine in-process, right away (needs `initRapier()` first). */
-export function createLocalHeavy(buildings: readonly Building[], dt: number, blocks?: readonly BlockBuilding[], vehicles?: ParkedTown | null): HeavyBackend & { readonly engine: HeavyEngine } {
-  let engine = new HeavyEngine(buildings, dt, blocks, vehicles);
+export function createLocalHeavy(buildings: readonly Building[], dt: number, blocks?: readonly BlockBuilding[], vehicles?: ParkedTown | null, whole?: WholeTown | null): HeavyBackend & { readonly engine: HeavyEngine } {
+  let engine = new HeavyEngine(buildings, dt, blocks, vehicles, whole);
   let out: HeavyResult[] = [];
   let done = -1;
   return {
@@ -173,8 +174,8 @@ export function createLocalHeavy(buildings: readonly Building[], dt: number, blo
 
 /** In-process, but steps run only when `run(k)` is called: stands in for a worker that lags
  *  behind by a varying amount (DEB-26). */
-export function createDeferredHeavy(buildings: readonly Building[], dt: number, blocks?: readonly BlockBuilding[], vehicles?: ParkedTown | null): HeavyBackend & { run(k: number): void; readonly pending: number } {
-  const local = createLocalHeavy(buildings, dt, blocks, vehicles);
+export function createDeferredHeavy(buildings: readonly Building[], dt: number, blocks?: readonly BlockBuilding[], vehicles?: ParkedTown | null, whole?: WholeTown | null): HeavyBackend & { run(k: number): void; readonly pending: number } {
+  const local = createLocalHeavy(buildings, dt, blocks, vehicles, whole);
   let queue: HeavyStep[] = [];
   return {
     post(step) {

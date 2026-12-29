@@ -2,6 +2,7 @@
  * The heavy-debris engine's own copy of the parked vehicles (Spec 23): which the wind moves, which are near
  * something that moves, and the bodies they become. `HeavyDebris` steps the bodies.
  */
+import { grown } from "../core/math/grow";
 import RAPIER from "./rapier";
 import { AIR_DENSITY, GRAVITY } from "../config/atmosphere";
 import { DAMAGE_RANGE_RMAX } from "../config/buildings";
@@ -132,23 +133,23 @@ export class ParkedVehicles {
   readonly pos: Vec3[];
   readonly q: Q[];
   /** It is a body on its way: not here. */
-  readonly out: Uint8Array;
+  out: Uint8Array;
   /** It hasn't left its place yet. */
-  readonly home: Uint8Array;
+  home: Uint8Array;
   /** It came to rest on a lawn. */
-  readonly soft: Uint8Array;
+  soft: Uint8Array;
   /** Those sliding their first few cm: how fast (m/s), and how far they have come (m). */
   readonly creeping = new Map<number, { v: number; far: number }>();
   readonly standBy = new Map<number, StandBy>();
-  private readonly screen: Float32Array;
+  private screen: Float32Array;
   /** Where each is on plan and how far it reaches (m), side by side for the search. */
-  private readonly px: Float32Array;
-  private readonly pz: Float32Array;
-  private readonly reach: Float32Array;
+  private px: Float32Array;
+  private pz: Float32Array;
+  private reach: Float32Array;
   /** The highest any part of it can be, whichever way up it is (m). */
-  private readonly top: Float32Array;
+  private top: Float32Array;
   private readonly cells = new Map<number, number[]>();
-  private readonly due: Int32Array;
+  private due: Int32Array;
   private readonly bound = new WindRateBound(TREES.rateFloor);
   private n = 0;
   /** Vehicles looked at so far (the tests' and the profile's). */
@@ -168,6 +169,35 @@ export class ParkedVehicles {
     this.px = new Float32Array(specs.map((s) => s.x));
     this.pz = new Float32Array(specs.map((s) => s.z));
     specs.forEach((_, i) => this.enter(i));
+  }
+
+  /** A tile's vehicles join (Spec 24), numbered on from those there are. These were made with a list of their own. */
+  join(more: readonly VehicleSpec[]): void {
+    const specs = this.specs as VehicleSpec[];
+    const n = specs.length + more.length;
+    this.out = grown(this.out, n);
+    this.home = grown(this.home, n, 1);
+    this.soft = grown(this.soft, n);
+    this.due = grown(this.due, n);
+    this.screen = grown(this.screen, n);
+    this.reach = grown(this.reach, n);
+    this.top = grown(this.top, n);
+    this.px = grown(this.px, n);
+    this.pz = grown(this.pz, n);
+    for (const s of more) {
+      const i = specs.length;
+      const def = VEHICLES[s.kind];
+      specs.push({ ...s, id: i });
+      (this.defs as VehicleDef[]).push(def);
+      this.pos.push({ x: s.x, y: parkedY(s), z: s.z });
+      this.q.push(vehicleQ(s.yaw));
+      this.screen[i] = screenOf(s);
+      this.reach[i] = reachOf(def);
+      this.top[i] = s.y + def.height;
+      this.px[i] = s.x;
+      this.pz[i] = s.z;
+      this.enter(i);
+    }
   }
 
   /** The cells it is listed in: its own, or, longer than a car, every one it reaches into. */

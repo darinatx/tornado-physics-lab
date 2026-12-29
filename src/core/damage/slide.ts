@@ -56,3 +56,6 @@ export function stepSlide(b: Building, dt: number): boolean {
   b.moving = { x: b.shift.x - was.x, z: b.shift.z - was.z, dt };
   return true;
 }
+
+/** This house with another shift: a copy that shares its parts. */
+export const shifted = (b: Building, shift: Vec2): Building => Object.assign(Object.create(Object.getPrototypeOf(b) as object) as Building, b, { shift });

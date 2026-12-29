@@ -10,6 +10,7 @@ import { coverOf, mixedTownPlan } from "./mixedTown";
 import type { HandTownId, TownId } from "./mixedTown";
 import { agesCover, agesTown } from "./towns/ages";
 import { isGenerated } from "./towns/townId";
+import { wholeTown } from "./towns/whole";
 import type { TownLayout } from "./world";
 
 type PreviewId = "ages" | "four";
@@ -23,7 +24,7 @@ export function previewTown(seed: number, town: PreviewId, lay: (seed: number) =
 /** Any town's ground cover. */
 export function townCoverOf(town: TownId, seed: number, paving?: Paved | null): GroundCover {
   if (town === "ages") return agesCover(seed);
-  if (isGenerated(town)) return { base: "farmland", rects: [], cells: { x0: 0, z0: 0, size: 1, n: 0, lawn: new Uint8Array(0) } };
+  if (isGenerated(town)) return wholeTown(town).cover;
   if (town !== "four") return coverOf(town, seed, paving);
   // (The streets of the first of them only: their lookup is one grid's.)
   const one = coverOf("mixed", seed, paving);

@@ -2,6 +2,7 @@
  * The town's power lines (Spec 23): where the poles stand, and what the wind, their neighbors, falling trees
  * and flying pieces do to them. Seeded on their own stream, so nothing else in the town changes with them.
  */
+import { grown } from "../core/math/grow";
 import { DAMAGE_RANGE_RMAX } from "../config/buildings";
 import { POLES } from "../config/poles";
 import type { PoleClass } from "../config/poles";
@@ -188,15 +189,20 @@ export interface PoleBreak {
   dir: number;
 }
 
+/** Cells the spans are looked up by (m): a couple of spans long. */
+const CELL = 100;
+const NONE: readonly number[] = [];
+const newPoleState = (p: PoleSpec): PoleStateNow => ({ dod: 0, lean: 0, leanDir: 0, brokenAt: Infinity, mph: 0, peak: 0, by: "wind", laid: false, pos: [p.x, 0, p.z], q: [0, 0, 0, 1] });
+
 export class PoleStand {
   readonly states: PoleStateNow[];
   /** By pole: the wires from it to the next in its line (`down` at a line's end). */
-  readonly spans: Uint8Array;
+  spans: Uint8Array;
   version = 0;
   /** Look at every pole every step (tests). */
   everyStep = false;
   checks = 0;
-  private readonly due: Int32Array;
+  private due: Int32Array;
   private readonly bound = new WindRateBound(POLES.rateFloor);
   private n = 0;
   /** Broken ones still on their wires. */
@@ -205,8 +211,8 @@ export class PoleStand {
   private pulls: { at: number; index: number; x: number; z: number; by: "tree" | "debris" }[] = [];
   private readonly touched = new Set<number>();
   private readonly view = new ViewChanges();
-  /** The spans of lines that don't run along x, by their first pole. (A town of them will need them by place.) */
-  private readonly loose: number[] = [];
+  /** The spans of lines that don't run along x, by the cells they pass and in each by their first pole. */
+  private readonly loose = new Map<number, number[]>();
   /** Lines by their z, for what flies through. */
   private readonly lines: { z: number; x0: number; x1: number; first: number; last: number }[] = [];
   private readonly per: { m: number; c: number }[];
@@ -214,22 +220,70 @@ export class PoleStand {
   private readonly load: PoleLoad = { mx: 0, mz: 0, conductor: 0 };
 
   constructor(readonly specs: readonly PoleSpec[]) {
-    this.states = specs.map((p) => ({ dod: 0, lean: 0, leanDir: 0, brokenAt: Infinity, mph: 0, peak: 0, by: "wind", laid: false, pos: [p.x, 0, p.z], q: [0, 0, 0, 1] }));
+    this.states = specs.map(newPoleState);
     this.spans = new Uint8Array(specs.length);
     this.due = new Int32Array(specs.length);
     this.per = specs.map((p) => loadPerSpeed(p, 1));
-    specs.forEach((p, i) => {
-      if (this.next(i) < 0) this.spans[i] = SPAN.down;
-      if (p.way) {
-        if (this.next(i) >= 0) this.loose.push(i);
-        return;
-      }
-      const l = this.lines[this.lines.length - 1];
-      if (l && specs[l.first]!.line === p.line) {
-        l.x1 = p.x;
-        l.last = i;
-      } else this.lines.push({ z: p.z, x0: p.x, x1: p.x, first: i, last: i });
+    specs.forEach((_, i) => this.string(i));
+  }
+
+  /** Pole i's place in its line, and its wires to the next. */
+  private string(i: number): void {
+    const p = this.specs[i]!;
+    const next = this.next(i);
+    if (next < 0) this.spans[i] = SPAN.down;
+    if (p.way) {
+      if (next < 0) return;
+      const q = this.specs[next]!;
+      this.cells(p.x, p.z, q.x, q.z, (k) => {
+        const l = this.loose.get(k);
+        if (l) l.push(i);
+        else this.loose.set(k, [i]);
+      });
+      return;
+    }
+    const l = this.lines[this.lines.length - 1];
+    if (l && this.specs[l.first]!.line === p.line) {
+      l.x1 = p.x;
+      l.last = i;
+    } else this.lines.push({ z: p.z, x0: p.x, x1: p.x, first: i, last: i });
+  }
+
+  /** The cells a box from one corner to the other touches. */
+  private cells(xa: number, za: number, xb: number, zb: number, f: (k: number) => void): void {
+    const at = (v: number) => Math.floor(v / CELL);
+    for (let i = at(Math.min(xa, xb)); i <= at(Math.max(xa, xb)); i++) for (let j = at(Math.min(za, zb)); j <= at(Math.max(za, zb)); j++) f((i + 32768) * 65536 + (j + 32768));
+  }
+
+  /** The loose spans that may pass this box, in order. */
+  private looseIn(xa: number, za: number, xb: number, zb: number): readonly number[] {
+    if (!this.loose.size) return NONE;
+    let out: number[] | null = null;
+    let more = false;
+    this.cells(xa, za, xb, zb, (k) => {
+      const l = this.loose.get(k);
+      if (!l) return;
+      if (out) {
+        out = [...out, ...l];
+        more = true;
+      } else out = l;
     });
+    return more ? [...new Set(out!)].sort((a, b) => a - b) : (out ?? NONE);
+  }
+
+  /** A tile's poles join (Spec 24), numbered on from those there are; their lines are their own. The stand was made with a list of its own. */
+  join(more: readonly PoleSpec[]): void {
+    const specs = this.specs as PoleSpec[];
+    const from = specs.length;
+    const lines = from ? specs[from - 1]!.line + 1 : 0;
+    this.spans = grown(this.spans, from + more.length);
+    this.due = grown(this.due, from + more.length);
+    for (const p of more) {
+      specs.push({ ...p, id: specs.length, line: lines + p.line });
+      this.states.push(newPoleState(p));
+      this.per.push(loadPerSpeed(p, 1));
+    }
+    for (let i = from; i < specs.length; i++) this.string(i);
   }
 
   /** From one pole of a line to another: the way (unit x, z) and how far (m). */
@@ -409,7 +463,7 @@ export class PoleStand {
    *  from the ground to its tip, `mass` kg, at time `at`. */
   treeFalls(x: number, z: number, dir: number, height: number, mass: number, at: number): void {
     const [dx, dz] = [Math.cos(dir), Math.sin(dir)];
-    for (const i of this.loose) {
+    for (const i of this.looseIn(x, z, x + dx * height, z + dz * height)) {
       const c = this.cross(i, x, z, dx, dz);
       if (c && Math.hypot(c.s, POLES.band[0]) <= height) this.strikeAt(i, c.share, mass * 9.81, at, "tree");
     }
@@ -446,7 +500,7 @@ export class PoleStand {
     if (!this.atWires(a.y, b.y, size)) return;
     const lo = POLES.band[0] - size / 2;
     const hi = POLES.band[1] + size / 2;
-    for (const i of this.loose) {
+    for (const i of this.looseIn(a.x, a.z, b.x, b.z)) {
       const c = this.cross(i, a.x, a.z, b.x - a.x, b.z - a.z);
       if (!c || c.s >= 1) continue;
       const y = a.y + c.s * (b.y - a.y);

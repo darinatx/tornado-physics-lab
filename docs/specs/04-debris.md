@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.21) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.22) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -895,6 +895,7 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.22 (2026-12-29, Phase 16 slice C): in a generated town a heavy piece that got no farther than 0.5 m in 10 s is laid to rest where it is once the tornado is 3 radii of maximum wind away, awake or not, a pile at a time as sleeping ones are (v3.12). Without it one trembling piece kept its whole pile in the engine for good, and the tile under it (Spec 24, TOWN-29). **Cost:** less than nothing: fewer bodies. The hand-made towns are as they were. Approved.
 - v3.21 (2026-12-29, Phase 16 slice C): in a generated town the map's edge moves with the storm. **Cost:** none for the hand-made towns; one comparison for each low piece at a damage step in a generated one. Approved.
 - v3.20 (2026-12-28, Phase 15 slice D): a heavy piece's middle is checked for having crossed a standing part whenever it moved more than half its thickness in a step, not only when it was already that fast as the step began (DEB-55). Hit
   by a falling roof section, a wall panel lying on a two-story home's upper floor went 10 cm into it for a tenth of a second and came out the same side: one piece in five validation storms (VEH-04, which allows none). The gap was there before the new

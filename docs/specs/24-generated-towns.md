@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.29) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.30) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
 and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28 and 29.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
@@ -85,10 +85,18 @@ What joins goes to the end of the world's lists of homes, trees, poles and cars,
 Asking for a place that hasn't joined is an error that the alarm for impossible values counts (SIM-18): no wind, piece, tree or car may do it.
 
 **A home is a name plate until something happens to it.** Of a joined home the world holds its place, size, look and results (0.4 kB). Its walls, roof, windows and strengths (22 kB) are made when the wind that could break something, a piece of debris or the inspector asks for them, from a random stream of its own number, so when that happens can't change
-the home. What stands, looks and weighs in the wind until then is the name plate, whose figures are the same.
+the home. Before its tile joins each home's parts are made once, a few homes a step, to learn how much wind and pressure it surely stands (the bounds of Spec 03 v2.18), and put away again; as long as it stands that, it isn't opened. In a pass over the small town 290 of 1,393 homes in reach were ever open at the end. What stands, looks and weighs in the wind until then is the name plate, whose figures are the same.
 
-**Left behind.** Once the storm's reach has left a tile by `TOWN_TILES.behind` = 400 m, no piece is over it below 60 m and nothing on it is moving, its opened homes are folded up again: kept is only what differs from a new home (what failed, when and by what, the holes, how far it slid), and it is laid over a new home when anyone asks again, bit by bit the same.
-Trees, poles and cars keep their numbers, which are small. The ground's tracks keep their peaks and drop what can be worked out again. What is folded and unfolded can't be told from the outside; a test runs the same storm with it on and off.
+**Left behind.** A tile is left once
+- the storm's reach has left it by `TOWN_TILES.behind` = 400 m,
+- no piece faster than `slow` = 1 m/s is over it below 60 m, and no car on it moves (debris pinned to a wall creeps down it for half a minute, and hurts nothing),
+- and no home on it would lose anything if the wind there were `calm` = 3 m/s stronger, from whatever side.
+
+Each tile is asked every 6 s, in its turn by its own number, so that it doesn't matter which others are there. From then on its homes aren't looked at, and their parts are folded up: kept is only what differs from a new home (what failed, when and by what, the holes, how far it slid), and it is laid over a new home when anyone asks again, bit by bit the same.
+It comes back by the rule for joining, or when a home on it is hit. Inside a home that joins or comes back the pressure is the outside's: it follows that within seconds (Spec 03), and was away for longer.
+Trees, poles and cars keep their numbers, which are small. The ground's tracks keep their peaks and drop what can be worked out again. What is folded and unfolded can't be told from the outside; a test runs the same storm with the parts put away and with them kept at hand.
+
+Heavy pieces have to come to rest for that. A roof section trembling under a fallen tree kept a whole pile awake for good, so in a generated town a heavy piece that got no farther than 0.5 m in 10 s, with the tornado 3 radii away, is laid to rest where it is, as a sleeping one is (Spec 04 v3.22).
 
 **The map that moves.** Three windows go with the storm in whole tiles, at damage steps:
 - *Roughness:* (2k + 1)² tiles round the storm's tile, with k so that they reach the damage range and 1 km of fetch beyond it (9 × 9 for every preset, 11 × 11 for the 400 mph what-if). Its cells are where they always were, whichever window they are in. Outside it the ground counts as the town's mean, or as farmland round the types that have an outline within reach. Each window is made ready a few directions
@@ -592,6 +600,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.30 (2026-12-29, slice C): when a tile is left and when it comes back, as built and tested: by what still moves in earnest and by how much more wind its homes would stand; inside pressure on joining and coming back is the outside's.
 - v0.29 (2026-12-29, slice C): slice C's part approved: how tiles are drawn, join the sim, are left behind and how the map moves (Slice C, decisions 31 to 36); positions 25 km out checked (Cost); TOWN-25 and TOWN-28 say what can be measured.
 - v0.28 (2026-12-29, the user, who saw a single row of homes between two streets in two ages): streets side by side leave room for two rows of homes (Slice B, TOWN-48, decision 30); TOWN-47 names what can be measured: turns per kilometer turned out alike in the two ages, dead ends and streets all round did not.
 - v0.27 (2026-12-29, the user: "I actually do want more variation", and that in the mock-ups every little neighborhood was unique): a quarter from the 1950s on is one to four neighborhoods, each with one of its age's layouts, direction and size (Slice B, TOWN-47, decision 29), in place of one pattern, which for two ages was the same ring round every quarter.

@@ -12,7 +12,7 @@ import type { Age } from "../../config/towns";
 import { columns, frontDoorX } from "../../core/damage/layout";
 import type { HouseSpec } from "../../core/damage/types";
 import type { PoleSpec } from "../../core/poles/load";
-import { rngFor } from "../../core/structure/features";
+import { homeStream } from "./home";
 import { curvesOf, nearestOnPath, pathAt, pathStart, turnOf } from "../../core/terrain/paths";
 import type { Path } from "../../core/terrain/paths";
 import { cornerOf, roadNet, roadWithin } from "../../core/terrain/roads";
@@ -245,7 +245,7 @@ export interface Tile {
 /** Homes in one tile are numbered from here on: its own thousand. */
 export const homeId = (p: TilePlan, i: number, j: number): number => (i + j * p.nx) * 1000;
 /** A home's own stream: what it is made of. */
-export const homeRng = (p: TilePlan, id: number): (() => number) => rngFor(mix(p.number, FOR.house, id));
+export const homeRng = (p: TilePlan, id: number): (() => number) => homeStream(p.number, id);
 
 const garageOf = (b: HouseSpec): TileHome["garage"] => {
   const len = b.width / columns(b.width);

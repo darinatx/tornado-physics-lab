@@ -11,6 +11,7 @@ import type { DebrisKind, DebrisKindDef } from "../../config/debris";
 import { createRng } from "../math/rng";
 import type { Vec3 } from "../math/vec";
 import { faceTangent, floorLevel, interiorWalls, LOCAL_NORMALS, lowerWall, panelBase, panelCenter, panelHeight, sectionGeometry, sectionPlan, toWorld } from "../damage/layout";
+import { shifted } from "../damage/slide";
 import type { Building, FailureRecord, QueuedImpact } from "../damage/types";
 import type { TornadoState } from "../wind/types";
 import { windAt } from "../wind/windField";
@@ -1297,7 +1298,7 @@ export class DebrisField {
     // (dims are length, width, thickness; the box's axes length, thickness, width.)
     const box = t ? half : [half[0]!, half[2]!, half[1]!];
     for (let k = 0; k <= 4; k++) {
-      const there = { ...b, shift: { x: (s.x * k) / 4, z: (s.z * k) / 4 } };
+      const there = shifted(b, { x: (s.x * k) / 4, z: (s.z * k) / 4 });
       if (at.some((q) => boxOverlaps(there, q, p.q, box))) return true;
     }
     return false;
@@ -1887,7 +1888,7 @@ export class DebrisField {
     const ext = this.ext;
     let best: EnvelopeHit | null = null;
     let house: Building | null = null;
-    for (const site of targets.near(p.pos.x, p.pos.z)) {
+    for (const site of targets.near(p.pos.x, p.pos.z, Math.min(from.y, p.pos.y) - reach)) {
       const b = site;
       // A house sliding off its slab (Spec 04 v3.9): the step as the house sees it, from where the
       // piece stood on it before it moved.

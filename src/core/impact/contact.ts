@@ -164,7 +164,7 @@ function propped(b: Building, p: Piece): boolean {
  *  over one (nothing can be under a slab: pieces reach it only from above, and any found low there
  *  sit on it), else 0. */
 export function floorUnder(p: Piece, targets: ImpactTargets): number {
-  for (const b of targets.near(p.pos.x, p.pos.z)) {
+  for (const b of targets.near(p.pos.x, p.pos.z, p.pos.y)) {
     // A two-story home's upper floor, for what is above it (Spec 22), overhanging the slab once
     // the house has shifted.
     if (b.floor && overFloor(b, p.pos)) return standingFloor(b);

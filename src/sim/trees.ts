@@ -3,6 +3,7 @@
  * and farmstead groves in the open country around town. Seeded on the trees' own stream, so the
  * houses' draws don't change.
  */
+import { grown } from "../core/math/grow";
 import { TERRAIN } from "../config/terrain";
 import { LEAVES, TREES } from "../config/trees";
 import { nextLeafWind } from "../core/trees/leaves";
@@ -410,10 +411,10 @@ export class TreeStand {
   readonly specs: readonly TreeSpec[];
   readonly states: TreeState[];
   /** Each tree's lower bound on its mechanical failure wind (m/s), from failBound; from failWind once the wind has reached that (`sharp`). */
-  private readonly bounds: Float32Array;
-  private readonly sharp: Uint8Array;
+  private bounds: Float32Array;
+  private sharp: Uint8Array;
   /** Each tree's lean per newton of crown drag (m/N), for the view. */
-  private readonly comply: Float32Array;
+  private comply: Float32Array;
   private readonly grid = new Map<number, number[]>();
   private readonly cell = 50;
   /** Grid cells that hold trees (inclusive). */
@@ -427,10 +428,10 @@ export class TreeStand {
   private n = 0;
   /** The step at which each tree is next checked (Spec 15 §Cost: it can't reach its next
    *  threshold before then). */
-  private readonly due: Int32Array;
+  private due: Int32Array;
   /** Trunk positions (m), for the range test. */
-  private readonly tx: Float64Array;
-  private readonly tz: Float64Array;
+  private tx: Float64Array;
+  private tz: Float64Array;
   private readonly bound = new WindRateBound(TREES.rateFloor);
   /** Check every tree every step (the reference for the skip; tests). */
   everyStep = false;
@@ -445,8 +446,8 @@ export class TreeStand {
   /** Trees whose state or lean changed since the last drain (for the view's mirror). */
   private readonly touched = new Set<number>();
   /** Lean last reported per tree (m, rad): a change under 1 cm and 2° isn't reported. */
-  private readonly leanSent: Float32Array;
-  private readonly dirSent: Float32Array;
+  private leanSent: Float32Array;
+  private dirSent: Float32Array;
   private readonly ev: TreeEvent[] = [];
   /** The storm's hot zone's candidate trees (Spec 15 v1.10 §Cost): every tree within `hotR` of
    *  (hotX, hotZ), in the cell scan's order; rebuilt when the zone leaves that circle. */
@@ -468,22 +469,50 @@ export class TreeStand {
     this.tx = new Float64Array(specs.map((t) => t.x));
     this.tz = new Float64Array(specs.map((t) => t.z));
     this.dirSent = new Float32Array(specs.length);
-    if (specs.length) {
-      this.i0 = this.j0 = Infinity;
-      this.i1 = this.j1 = -Infinity;
+    specs.forEach((t, i) => this.place(t, i));
+  }
+
+  private place(t: TreeSpec, i: number): void {
+    const ci = Math.floor(t.x / this.cell);
+    const cj = Math.floor(t.z / this.cell);
+    if (this.i1 < this.i0) {
+      this.i0 = this.i1 = ci;
+      this.j0 = this.j1 = cj;
     }
-    specs.forEach((t, i) => {
-      const ci = Math.floor(t.x / this.cell);
-      const cj = Math.floor(t.z / this.cell);
-      this.i0 = Math.min(this.i0, ci);
-      this.i1 = Math.max(this.i1, ci);
-      this.j0 = Math.min(this.j0, cj);
-      this.j1 = Math.max(this.j1, cj);
-      const k = this.key(ci, cj);
-      const l = this.grid.get(k);
-      if (l) l.push(i);
-      else this.grid.set(k, [i]);
+    this.i0 = Math.min(this.i0, ci);
+    this.i1 = Math.max(this.i1, ci);
+    this.j0 = Math.min(this.j0, cj);
+    this.j1 = Math.max(this.j1, cj);
+    const k = this.key(ci, cj);
+    const l = this.grid.get(k);
+    if (l) l.push(i);
+    else this.grid.set(k, [i]);
+  }
+
+  /** A tile's trees join (Spec 24), numbered on from those there are. The stand was made with a list of its own. */
+  join(more: readonly TreeSpec[]): void {
+    const specs = this.specs as TreeSpec[];
+    const from = specs.length;
+    const n = from + more.length;
+    this.bounds = grown(this.bounds, n, NaN);
+    this.sharp = grown(this.sharp, n);
+    this.comply = grown(this.comply, n);
+    this.leanSent = grown(this.leanSent, n);
+    this.dirSent = grown(this.dirSent, n);
+    this.due = grown(this.due, n);
+    this.tx = grown(this.tx, n);
+    this.tz = grown(this.tz, n);
+    more.forEach((t, k) => {
+      const i = from + k;
+      specs.push(t);
+      this.states.push(newTreeState());
+      this.tx[i] = t.x;
+      this.tz[i] = t.z;
+      this.place(t, i);
     });
+    this.histogram[0]! += more.length;
+    // (Some may stand in the hot zone's circle.)
+    this.hotR = -1;
   }
 
   private key(i: number, j: number): number {

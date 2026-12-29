@@ -117,7 +117,8 @@ export function pointToWorld(b: Placed, l: Vec3): Vec3 {
 
 /** Houses near a point, for hit tests (the town's spatial grid). */
 export interface ImpactTargets {
-  near(x: number, z: number): readonly Building[];
+  /** `y`: how high above the ground the question is (m; the lowest point it is about). Above every house a town may answer with none (Spec 24). */
+  near(x: number, z: number, y?: number): readonly Building[];
   /** Typed buildings near a point (Spec 22); absent where there are none. */
   blocksNear?(x: number, z: number): readonly BlockBuilding[];
   /** Vehicles whose middle may be within `r` m of a point, plus their own reach (Spec 23); absent where there are none. */

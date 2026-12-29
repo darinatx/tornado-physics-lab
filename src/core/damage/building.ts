@@ -226,6 +226,13 @@ interface ClassCaps {
   open: boolean;
 }
 const CLASS_CAPS = new WeakMap<Building, ClassCaps>();
+/** This house's parts are put away for good (Spec 24): what was worked out from them goes too. */
+export const forgetCaps = (b: Building): void => void CLASS_CAPS.delete(b);
+/** Work out what the calm screens need of a house, once, while its parts are at hand (Spec 24). */
+export function keepCaps(b: Building): void {
+  if (b.minCap === 0) b.minCap = minIntactCap(b);
+  if (!CLASS_CAPS.has(b)) CLASS_CAPS.set(b, classCaps(b));
+}
 
 /** Panels down round the rooms on the slab (on one story: all the house's). */
 function lowerDown(b: Building): number {
@@ -558,6 +565,22 @@ function recorder(b: Building, wind: Vec3, time: number, mph: number, onFail?: (
 const NO_RECORD: Recorder = () => {
   throw new Error("no failure can be recorded here");
 };
+
+/**
+ * The same evaluation without a look at the house's parts, by what is kept beside them (Spec 24): true if nothing of it can fail at this wind and
+ * pressure, with its peak wind and inside pressure brought on as `updateBuilding` would; false, and nothing has changed, if its parts must be asked.
+ */
+export function calmFromCaps(b: Building, wind: Vec3, deficitOut: number, dt: number): boolean {
+  if (b.breached || b.impacts.length || b.minCap === 0 || !CLASS_CAPS.has(b)) return false;
+  const inside = b.deficitIn;
+  const pApc = updateApc(b, deficitOut, dt);
+  if (velocityPressure(wind) * MAX_LOAD_COEFF + Math.abs(pApc) >= b.minCap && !calmByClass(b, wind, pApc)) {
+    b.deficitIn = inside;
+    return false;
+  }
+  b.peakMph = Math.max(b.peakMph, Math.hypot(wind.x, wind.y, wind.z) / MS_PER_MPH);
+  return true;
+}
 
 /**
  * Advance one damage evaluation. `wind` is the ground-relative wind at roof height (m/s),

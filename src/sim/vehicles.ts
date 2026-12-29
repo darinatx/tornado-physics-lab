@@ -371,6 +371,8 @@ const LONGEST = Math.max(...Object.values(VEHICLES).map((d) => Math.hypot(d.leng
 
 /** The town's vehicles and what has become of them (`World.vehicles`; the engine and the view's mirror have
  *  their own copies). */
+const newVehicleState = (s: VehicleSpec): VehicleState => ({ pos: [s.x, parkedY(s), s.z], q: vehicleQ(s.yaw), moving: false, moved: 0, rise: 0, tipped: false, time: Infinity, mph: 0, dents: [0, 0, 0, 0, 0], dentAt: [0, 0, 0, 0, 0] });
+
 export class VehicleYard implements ParkedTown {
   readonly states: VehicleState[];
   /** Increases whenever any vehicle's state changes. */
@@ -385,7 +387,29 @@ export class VehicleYard implements ParkedTown {
     readonly specs: readonly VehicleSpec[],
     readonly paving: Paved | null = null,
   ) {
-    this.states = specs.map((s) => ({ pos: [s.x, parkedY(s), s.z], q: vehicleQ(s.yaw), moving: false, moved: 0, rise: 0, tipped: false, time: Infinity, mph: 0, dents: [0, 0, 0, 0, 0], dentAt: [0, 0, 0, 0, 0] }));
+    this.states = specs.map(newVehicleState);
+  }
+
+  /** A tile's vehicles join (Spec 24), numbered on from those there are. The yard was made with a list of its own. */
+  join(more: readonly VehicleSpec[]): void {
+    for (const s of more) {
+      const i = this.specs.length;
+      (this.specs as VehicleSpec[]).push({ ...s, id: i });
+      this.states.push(newVehicleState(s));
+      if (this.home) this.place(this.home, i);
+    }
+  }
+  private place(home: Map<number, number[]>, i: number): void {
+    const s = this.specs[i]!;
+    const k = nearKey(Math.floor(s.x / NEAR_CELL), Math.floor(s.z / NEAR_CELL));
+    const l = home.get(k);
+    if (l) l.push(i);
+    else home.set(k, [i]);
+  }
+
+  /** Those that have left their places. */
+  get gone(): ReadonlySet<number> {
+    return this.away;
   }
 
   /** A vehicle that began to move at `time`, in a wind of `mph` (0: hit). */
@@ -425,13 +449,8 @@ export class VehicleYard implements ParkedTown {
   /** Vehicles that may reach within `r` m of a point, as boxes (what debris at rest there leans on). */
   readonly near = (x: number, z: number, r: number): VehicleBox[] => {
     if (!this.home) {
-      this.home = new Map();
-      this.specs.forEach((s, i) => {
-        const k = nearKey(Math.floor(s.x / NEAR_CELL), Math.floor(s.z / NEAR_CELL));
-        const l = this.home!.get(k);
-        if (l) l.push(i);
-        else this.home!.set(k, [i]);
-      });
+      const home = (this.home = new Map<number, number[]>());
+      this.specs.forEach((_, i) => this.place(home, i));
     }
     const out: VehicleBox[] = [];
     const R = r + LONGEST;

@@ -105,7 +105,7 @@ export interface Neighborhood {
   readonly buildings: Building[];
   buildingAt(x: number, z: number): Building | null;
   /** Houses whose footprint (plus 3 m) reaches the grid cell at (x, z): debris hit tests (Spec 10). */
-  near(x: number, z: number): readonly Building[];
+  near(x: number, z: number, y?: number): readonly Building[];
 }
 
 /**

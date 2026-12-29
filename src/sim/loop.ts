@@ -70,6 +70,9 @@ import type { TerrainClass } from "../core/wind/types";
 import { TownRoughness } from "./terrain";
 import { townCoverOf } from "./previewTowns";
 import type { TownId } from "./mixedTown";
+import { TilesComing } from "./towns/coming";
+import { isGenerated } from "./towns/townId";
+import { wholeTown } from "./towns/whole";
 import { GroundTrack } from "./groundTrack";
 import { TRACK } from "../config/terrain";
 
@@ -98,7 +101,7 @@ export interface Sim {
   /** The sim's seeded RNG. Nothing else may use Math.random. */
   readonly rng: () => number;
   /** The neighborhood and its damage state (read-only for callers). */
-  readonly world: Pick<World, "buildings" | "buildingAt" | "near" | "trees" | "blocks" | "blockAt" | "poles" | "vehicles" | "changes" | "touch" | "path" | "closestEdge" | "drainPeaks">;
+  readonly world: Pick<World, "buildings" | "buildingAt" | "near" | "trees" | "blocks" | "blockAt" | "poles" | "vehicles" | "changes" | "touch" | "path" | "closestEdge" | "drainPeaks" | "tiles" | "missed">;
   /** Detailed houses' member poses (Spec 09 slice B; read-only for callers). */
   readonly detail: DetailView;
   /** Detail physics is holding the sim back (it may not run more than 0.25 s ahead). */
@@ -217,11 +220,12 @@ export function createSim(
   function makeHeavy(): void {
     if (heavy) return;
     try {
-      heavy = config.heavy ? config.heavy(currentSeed, world.buildings, heavyDt, town) : createLocalHeavy(world.buildings, heavyDt, world.blocks, world.vehicles);
+      heavy = config.heavy ? config.heavy(currentSeed, world.buildings, heavyDt, town) : createLocalHeavy(world.buildings, heavyDt, world.blocks, world.vehicles, wholeNow());
     } catch (e) {
       throw new Error(`heavy debris needs Rapier: call initRapier() before running the sim (${(e as Error).message})`);
     }
     heavySent = world.buildings.map(() => 0);
+    heavyTiles = [];
     heavyBlockSent = [];
     heavyRead = 0;
     heavyTerrain.reset();
@@ -280,6 +284,11 @@ export function createSim(
   }
   let heavyBlockSent: number[] = [];
   let detailBlockSent: number[] = [];
+  /** A generated town's tiles as the heavy engine knows them, in the order they joined: left behind? */
+  let heavyTiles: boolean[] = [];
+  /** Which of its tiles the storm needs (Spec 24); null in a hand-made town. */
+  let coming: TilesComing | null = null;
+  const wholeNow = () => (withBuildings && !config.houses && !config.world && isGenerated(town) ? wholeTown(town) : null);
   /** How far each engine has read the log of what changed in town (Spec 08 v1.25). */
   let heavyRead = 0;
   let detailRead = 0;
@@ -296,7 +305,7 @@ export function createSim(
       if (!b) break; // (typed buildings follow the houses)
       // (Not each step of its slide: the engine moves it by itself.)
       const k = revKey(b) - (b.detail ? 0 : (b.slide?.steps ?? 0));
-      if (heavySent[i] !== k) {
+      if ((heavySent[i] ?? 0) !== k) {
         heavySent[i] = k;
         const st = townState(i, b);
         town.push(st);
@@ -307,7 +316,14 @@ export function createSim(
       }
     }
     const blocks = blockChanges(changed, heavyBlockSent);
-    heavy.post({ n: heavyN++, tornado: heavySurface.pack(pre.tornado), terrain: heavyTerrain.pack(pre.terrain), time: pre.time, takes: heavyTakes, town, ...(blocks.length ? { blocks } : {}), ...(heavyDrops.length ? { drops: heavyDrops } : {}) });
+    const joins: [number, number][] = [];
+    const left: number[] = [];
+    world.tiles.forEach((t, k) => {
+      if (k >= heavyTiles.length) joins.push([t.i, t.j]);
+      if (t.left && !heavyTiles[k] && !config.keepTiles) left.push(k);
+      heavyTiles[k] = t.left;
+    });
+    heavy.post({ ...(joins.length ? { joins } : {}), ...(left.length ? { left } : {}), n: heavyN++, tornado: heavySurface.pack(pre.tornado), terrain: heavyTerrain.pack(pre.terrain), time: pre.time, takes: heavyTakes, town, ...(blocks.length ? { blocks } : {}), ...(heavyDrops.length ? { drops: heavyDrops } : {}) });
     heavyTakes = [];
     heavyDrops = [];
   }
@@ -891,8 +907,22 @@ export function createSim(
     });
   }
 
+  /** Tiles of a generated town that the storm needs from now on join, and those it has left are put away (Spec 24). */
+  function tilesNow(s: TornadoState, now = false): void {
+    if (!coming) return;
+    coming.step(s, terrainNow(), debris, now);
+    // (No typed buildings yet: every number is a home's.)
+    for (let i = indexById.size; i < world.buildings.length; i++) {
+      const b = world.buildings[i]!;
+      indexById.set(b.id, i);
+      // (Its inside pressure has followed the outside's until now.)
+      if (!config.tunnel) b.deficitIn = pressureAt(b.x, b.z, s);
+    }
+  }
+
   function applyPending(): void {
     if (!pending) return;
+    changedSettings = true;
     const headingChanged = pending.heading !== undefined && pending.heading !== params.heading;
     params = { ...params, ...pending };
     if (headingChanged) headingDeg = params.heading;
@@ -900,7 +930,9 @@ export function createSim(
     pending = null;
   }
 
+  let changedSettings = false;
   function step(): void {
+    changedSettings = false;
     applyPending();
     const d = headingDir(headingDeg);
     if (stormTrack) {
@@ -929,6 +961,11 @@ export function createSim(
     prev = curr;
     const pre = makeSnapshot();
     const damageStep = stepCount % DAMAGE_STEP_INTERVAL === 0;
+    if (coming && (damageStep || changedSettings)) {
+      const had = world.tiles.length;
+      tilesNow(pre.tornado, changedSettings);
+      if (world.tiles.length === had) coming.prepare(pre.tornado);
+    }
     // Ground damage tracks (Spec 19), at fixed sim times.
     if (stepCount % trackEvery === 0) track.update(trackEvery * dt, pre.tornado, pre.terrain, debris.pieces, stepCount * dt);
     // and, with suction vortices, round each one as it sweeps by (Spec 19 v1.1)
@@ -1148,6 +1185,11 @@ export function createSim(
     if (!config.tunnel)
       for (const b of world.buildings) b.deficitIn = pressureAt(b.x, b.z, curr.tornado);
     if (!config.tunnel) for (const b of world.blocks) b.deficitIn.fill(pressureAt(b.x, b.z, curr.tornado));
+    // A generated town: what the storm reaches from where it starts (Spec 24).
+    const whole = wholeNow();
+    coming = whole && new TilesComing(whole, world, config.keepTiles);
+    if (coming && config.tilesFirst) coming.beforehand(config.tilesFirst, curr.tornado);
+    tilesNow(curr.tornado, true);
     taps.reset?.();
   }
 

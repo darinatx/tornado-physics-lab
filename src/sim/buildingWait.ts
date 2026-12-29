@@ -3,6 +3,7 @@
  * wherever the storm is. Each look says how much the wind may rise first; how fast it and the pressure can is WindRateBound's.
  */
 import { BUILDING_WAIT } from "../config/buildings";
+import { grown } from "../core/math/grow";
 import type { Terrain } from "../core/terrain/roughness";
 import { SPARE_RATE, WindRateBound } from "../core/wind/rateBound";
 import type { TornadoState } from "../core/wind/types";
@@ -15,9 +16,11 @@ export class BuildingWait {
   /** Damage steps so far. */
   private n = 0;
   /** By building: the step of its next look, of its last one (−1: none that its inside pressure can go on from), and the pressure deficit outside then (Pa). */
-  private readonly due: Int32Array;
-  private readonly last: Int32Array;
-  private readonly out: Float64Array;
+  private due: Int32Array;
+  /** The steps its last look gave it. */
+  private given: Uint8Array;
+  private last: Int32Array;
+  private out: Float64Array;
   private grid: unknown = null;
   private again = true;
   private waits = false;
@@ -26,8 +29,27 @@ export class BuildingWait {
 
   constructor(count: number) {
     this.due = new Int32Array(count);
+    this.given = new Uint8Array(count);
     this.last = new Int32Array(count).fill(-1);
     this.out = new Float64Array(count);
+  }
+
+  /** There are `count` buildings now (Spec 24: a tile joined). */
+  grow(count: number): void {
+    this.due = grown(this.due, count);
+    this.given = grown(this.given, count);
+    this.last = grown(this.last, count, -1);
+    this.out = grown(this.out, count);
+  }
+
+  /** Was its last look one after which it can be left alone for the longest there is? */
+  long(i: number): boolean {
+    return this.given[i]! >= BUILDING_WAIT.tries[0];
+  }
+
+  /** Is it nobody's for now: far from the storm, its inside pressure standing still? */
+  isAway(i: number): boolean {
+    return this.last[i]! < 0;
   }
 
   /** A damage step begins. */
@@ -90,5 +112,6 @@ export class BuildingWait {
         break;
       }
     this.due[i] = this.n + k;
+    this.given[i] = k;
   }
 }

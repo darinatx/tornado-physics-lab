@@ -20,6 +20,9 @@ import type { BlockBuilding } from "../core/blocks/types";
 import { applyBlockState, blockCopies } from "./blockColliders";
 import type { BlockTownState } from "./blockColliders";
 import { townCopy } from "./townColliders";
+import { TownHome } from "./towns/home";
+import { HomeGrid } from "./towns/homeGrid";
+import type { WholeTown } from "./towns/whole";
 import type { TownState } from "./townColliders";
 import type { ParkedTown } from "./vehicles";
 
@@ -60,6 +63,10 @@ export interface HeavyStep {
   blocks?: BlockTownState[];
   /** Pieces (keys) to let go of: a mobile home that broke up. */
   drops?: number[];
+  /** Tiles of a generated town that joined since the last step (i, j), in order (Spec 24): the engine lays them out itself. */
+  joins?: [number, number][];
+  /** Those the storm has left behind since, by their place in that order. */
+  left?: number[];
 }
 
 /** Piece states in a result: moving (or still awake), resting (asleep), retired, lost. */
@@ -107,9 +114,20 @@ export class HeavyEngine {
 
   /** Vehicles last sent as at rest. */
   private readonly atRest = new Set<number>();
+  /** A generated town's homes by place, and where each joined tile's are in the list. */
+  private readonly homes: HomeGrid | null = null;
+  private readonly tiles: [number, number][] = [];
 
-  constructor(buildings: readonly Building[], dt: number, blocks: readonly BlockBuilding[] = [], vehicles: ParkedTown | null = null) {
+  /** `whole`: a generated town, whose tiles join as the steps say (Spec 24); it begins empty. */
+  constructor(buildings: readonly Building[], dt: number, blocks: readonly BlockBuilding[] = [], vehicles: ParkedTown | null = null, private readonly whole: WholeTown | null = null) {
     this.blocks = blockCopies(blocks);
+    if (whole) {
+      this.homes = new HomeGrid(whole);
+      this.copies = this.homes.buildings;
+      this.debris = new HeavyDebris(this.copies, this.homes.near, dt, this.blocks, { specs: [], paving: whole });
+      this.debris.missed = () => this.homes!.missed;
+      return;
+    }
     // The engine's own copies, as each house stands (updated by the sim's town states).
     this.copies = buildings.map((b) => townCopy(b, { index: 0, detail: false, sweep: false, shift: null, panels: b.panels.map(() => false), panes: b.panes.map(() => false), garage: false, decks: b.sections.map(() => false), bays: b.bays.map(() => false) }));
     for (const c of this.copies) {
@@ -126,8 +144,19 @@ export class HeavyEngine {
     this.debris = new HeavyDebris(this.copies, (x, z) => this.grid.get(cellKey(Math.floor(x / CITY.cell), Math.floor(z / CITY.cell))) ?? NONE, dt, this.blocks, vehicles);
   }
 
+  private join(i: number, j: number): void {
+    const t = this.whole!.tile(i, j);
+    const homes = t.homes.map((h) => new TownHome(h, this.whole!.plan.number));
+    const from = this.copies.length;
+    this.homes!.join(i, j, homes);
+    this.tiles.push([from, this.copies.length]);
+    this.debris.join(homes, from, t.cars);
+  }
+
   step(msg: HeavyStep): HeavyResult {
     const t0 = performance.now();
+    for (const [i, j] of msg.joins ?? []) this.join(i, j);
+    for (const k of msg.left ?? []) for (let i = this.tiles[k]![0]; i < this.tiles[k]![1]; i++) (this.copies[i] as TownHome).fold();
     const swept: number[] = [];
     for (const st of msg.town) {
       const c = this.copies[st.index]!;

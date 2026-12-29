@@ -30,6 +30,8 @@ import type { Sim } from "../../src/sim/loop";
 import { STRUCT_DT } from "../../src/sim/structureWorld";
 import type { TownHit } from "../../src/sim/structureWorld";
 import type { SimConfig } from "../../src/sim/types";
+import { isGenerated } from "../../src/sim/towns/townId";
+import { wholeTown } from "../../src/sim/towns/whole";
 
 /** Limits. Speeds in m/s, lengths in m. */
 export const SANITY = {
@@ -90,9 +92,9 @@ export class SanityMonitor {
   constructor(private readonly sim: () => Sim) {}
 
   /** The sim's own heavy engine, with each result looked over on its way to the sim. */
-  readonly heavy: NonNullable<SimConfig["heavy"]> = (_seed, buildings, dt) => {
+  readonly heavy: NonNullable<SimConfig["heavy"]> = (_seed, buildings, dt, town) => {
     const { world } = this.sim();
-    const local = createLocalHeavy(buildings, dt, world.blocks, world.vehicles);
+    const local = createLocalHeavy(buildings, dt, world.blocks, world.vehicles, isGenerated(town) ? wholeTown(town) : null);
     const { post, drain } = local;
     const before = new Map<number, { time: number; movers: Mover[] }>();
     // How fast each piece sets off: it may hit the part beside it in its first step.
@@ -219,6 +221,8 @@ export class SanityMonitor {
     for (const a of boxes) for (const b of V!.near(a.pos.x, a.pos.z, 20)) if (b.id !== a.id && (b.id > a.id || !(V!.states[b.id]!.time < Infinity))) this.vehicles(a, b, VEHICLES[V!.specs[a.id]!.kind], VEHICLES[V!.specs[b.id]!.kind]);
     const { heavy, up } = hanging(sim);
     this.hangs(up.map((p) => ({ label: p.def.label, up: heightUnder(p) })), heavy);
+    this.early("the sim", sim.world.missed);
+    this.early("the heavy engine", sim._heavy?.()?.missed() ?? 0);
     return this.report();
   }
 
@@ -237,6 +241,11 @@ export class SanityMonitor {
   hangs(list: readonly { label: string; up: number }[], heavy: number): void {
     for (const p of list) if (p.up > SANITY.hangs) this.alarm("hanging", p.up, `${p.label} hangs ${p.up.toFixed(1)} m up with nothing at it`);
     if (list.length > Math.max(1, SANITY.share * heavy)) this.alarm("hovering", list.length, `${list.length} of ${heavy} heavy pieces at rest hover over ${SANITY.low} m up with nothing at them`);
+  }
+
+  /** Questions about a place before its tile of a generated town was there (Spec 24, TOWN-23). */
+  early(who: string, n: number): void {
+    if (n) this.alarm(`${who}: too early`, n, `${who} asked ${n} times about places in tiles that hadn't joined`);
   }
 
   report(): string[] {
