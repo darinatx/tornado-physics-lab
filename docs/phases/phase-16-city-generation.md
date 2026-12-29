@@ -149,6 +149,8 @@ Two unknowns can sink the plan, so they come first.
 ### H — Profile and close
 
 - Rechecks on whole storms, the full benchmark, the demo checklist, README, simplifications.
+- **The storm over the densest stretch back to real time** (the user, 2026-12-29; BL-153): over the densest homes each physics thread is over its 4 ms a step, accepted for slice C on the condition that it is addressed here. Timed again first, with
+  downtown, shops and full lots standing. What can't be won back in this slice goes to the user with its figure.
 
 ## Targets (agreed with the user, 2026-12-28)
 
@@ -156,7 +158,7 @@ The user accepted the figures for frames, loading, memory and graphics memory an
 
 | | Today, mixed town | Largest town, target | Measured in slice A | Measured in slice C, homes and streets only |
 |---|---|---|---|---|
-| Each physics thread, EF4 wedge over the densest stretch | 4.09 ms of 4 (sim worker), 3.98 (heavy engine) | 4 ms; tests allow 4.4 for spread, as BLDG-15 does | nothing that adds to it was built; first timed in slice D | **missed** over the densest homes of a large city: 5.3 to 6.0 ms (heavy engine), 6.2 to 6.6 (sim worker) |
+| Each physics thread, EF4 wedge over the densest stretch | 4.09 ms of 4 (sim worker), 3.98 (heavy engine) | 4 ms; tests allow 4.4 for spread, as BLDG-15 does | nothing that adds to it was built; first timed in slice D | **missed** over the densest homes of a large city: 5.3 to 6.0 ms (heavy engine), 6.2 to 6.6 (sim worker). Accepted for now by the user (2026-12-29), for slice H (BL-153) |
 | The same storm over the same neighborhood, in a metro against a town that ends where its reach does | | at most 5% more a step | needs slice C | slice D times it (TOWN-24) |
 | Frames on time on the M5, High, 1920 × 1080 | 100% in the three views | at least 95% | with a city as dense as a major metro all round, drawn only: 99.2% (chaser) to 100%. With four real mixed towns: 98.3% (quick turns and jumps) to 100%, after the fix in the slice notes | met: 98 to 100% from five cameras in a major metro, 99 to 100 in a large city. As a storm on a long path passes the camera, 0 to 2% late in a close look, 6 to 15% in a run that also measured memory |
 | Load to the first picture on the M5 | 1.9 s | at most 5 s | 2.5 s with that city, 4.6 to 6.0 s with four mixed towns built, before their boxes were joined faster | met: 4.5 s in a major metro, 3.9 in a large city |
@@ -486,7 +488,7 @@ From 330 s on the storm goes past the camera at the city's middle. In this run t
 | Memory after loading | at most 2.5 GB | 0.77 GB | 1.0 GB | met |
 | Graphics memory | at most 500 MB | 315 MB, 363 along the long path | 317 MB, 405 along the path | met |
 | Memory after the longest path, 20 km (first 50) | at most 3.0 GB | 1.65 GB after 10 km | 2.35 GB after 15.6 km; about 2.6 to 2.7 after 20 *(estimate)* | expected to be met; slice G measures it (TOWN-30) |
-| Each physics thread over the densest homes, EF4 wedge | 4 ms a step (tests 4.4) | 5.3 to 6.0 ms (heavy engine), 6.2 to 6.6 (sim), in Node | not timed alone | **missed** |
+| Each physics thread over the densest homes, EF4 wedge | 4 ms a step (tests 4.4) | 5.3 to 6.0 ms (heavy engine), 6.2 to 6.6 (sim), in Node | not timed alone | **missed**, accepted for now, for slice H (BL-153) |
 | The same storm in a metro against a small town (TOWN-24) | at most 5% more | | | slice D times it |
 | Hand-made towns | same run, within 10% | the same run to the last bit (mixed town); a step 7.87 ms against 7.84 (+0%, `bench:ab` against `73f04a4`) | | met |
 
