@@ -1,6 +1,7 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.20) — Phase 16. **Approved so far: slice A's part,** that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews.
+Status: Draft (v0.21) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35 and 38 to 42 for homes, streets and the plan.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -169,6 +170,27 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
 - **Crossings for Phase 17.** Where a highway crosses another road the town records it: place, both roads, angle, widths and which of the two will pass over. In this phase they cross at ground level, by the user's decision (2026-12-28). The layout is already the final one: ramps lie on the ground now and stay where they are when Phase 17 lifts one of the two roads. The town's map draws the upper road over the lower one, with a bridge's edges, from the start.
   A large metro has about five full cloverleafs, one or two splits and six main roads under a freeway near a junction, a major one about 15, six and 14 (mock-up), besides every plain crossing.
 - **Flat, no traffic.** As now: curbs have no height in the physics, and vehicles are parked.
+
+### Slice B: streets and homes of a tile
+
+*Approved, slice B.* How steps 6 to 8 are carried out for homes. What the user sees is step 6; this is how it is made to hold by construction, where the mock-up repaired it afterwards.
+
+- **A tile is a quarter section with a road on each side.** So no local street crosses into the next tile: it comes out on the road between, at an **opening**. Openings belong to the tile's edge, not to the tile: a random stream of the edge's own says where they are and which side uses each, from the plan alone.
+  Both tiles read the same list, so they agree in any order (TOWN-21). Openings lie on common places: at every block of an old grid (100.6 m or 134.1 m apart), elsewhere one or two for each quarter mile. Two streets that face each other therefore share one opening or are more than 60 m apart (TOWN-41).
+- **The streets of a tile are a graph.** A street is cut where another meets it, and both share that point, so an end lies exactly on the other street, in a turning circle or at an opening: there is no fourth kind (TOWN-38). Cutting for a freeway, leaving a street out, and joining two into one curve are steps on this graph, and none is
+  taken that would cut a street off from the main roads (TOWN-04).
+- **Every middle line is made of straights and arcs that run into each other,** at least 25 m in radius *(estimate: a car at walking speed takes 12)*, and a side street leaves within 30° of square.
+- **By age,** from before 1950 to since 2000:
+  - *Grid:* blocks of 100.6 × 134.1 m (a sixteenth and a twelfth of a mile). Now and then a street skips a block, and a row of blocks stands half a block out of line, as where two old additions meet. A street is left out only where both its ends keep three others, so no dead end comes of it.
+  - *Bent rows:* long streets 80 to 90 m apart that bow together, a street behind the main road at either end, short cross streets.
+  - *Ways through with loops and dead ends:* two winding streets from one side of the tile to the other, and off them on both sides streets of about 130 m that lean and bend. Six in ten are joined in pairs to a loop, some run on to the other way through or out to the main road, the rest end in circles.
+  - *Loop:* one street that goes round the tile, winding rows inside it that end on it, cross streets between them; about three rows in ten stop short in a circle.
+- **Homes** are placed along both sides of each street, longest streets first, each as soon as it has room: a front yard's depth behind the curb, at least 3.5 m from the next home and 6 m from any other curb, its lot over no other lot. Lots follow Wichita's: 43 m deep in old grids, about 36 later; by age the gap between two homes grows from 4 to 9 m.
+  One lot in ten is empty, as in the mixed town.
+- **Two-story homes** by age: 25, 7, 23 and 32% *(estimate: Wichita's record gives the order, 9–16%, under 1%, 9–11% and 1–3% by assessor, household surveys the level)*. With Oklahoma City's shares of homes by age that makes 22%, the sourced mean.
+- **What a tile costs:** streets, lots, homes' places and sizes, trees, poles and cars in at most 6.5 ms (10 ms a km²). Nothing is built for it: a home is its specification.
+
+**Slice B's preview,** "Four square miles by age" in the Town control: one square mile of each age, two by two, main roads round and between them. It takes the winding street's place, and goes when slice D brings the first whole town.
 
 ### Slice A's two previews
 
@@ -344,7 +366,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
   to town, and where it meets the fields no straight run is longer than 800 m*.
 - **TOWN-06**: A town has its real size: homes in all and built-up area lie within its type's range, homes per km² within ±20%* and homes by kind within ±5 points* of its reference places. Checked on the plan for whole cities and on 200 laid-out
   tiles of each type.
-- **TOWN-07**: Four-way crossings in the cells of each age are within ±6 points* of Boeing's shares, dead ends at most 6 points* above them (fewer are fine, by the user's wish); segment lengths within ±20%*.
+- **TOWN-07**: Over 20 towns, four-way crossings in the tiles of each age are within ±10 points of Boeing's shares, dead ends at most 6 points above them (fewer are fine, by the user's wish); segment lengths within ±20%.
 - **TOWN-08**: Houses face every way: in suburbs from after 1960 no 45° sector holds more than a quarter* of the fronts.
 - **TOWN-09**: `surfaceAt` agrees with the analytic distance to every road piece on random points (±1 mm, within 12 m of a curb), at bends, joints, corners at odd angles and turning circles; at a right angle it agrees with today's grid; and the drawn surface agrees with `surfaceAt` (as REND-35).
 - **TOWN-10**: The paved share of the roughness field's cells equals the area measured point by point (±3%, as TERR-29), for streets at any angle.
@@ -447,8 +469,12 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 15. **The grid's own paving stays beside the new roads** in the two hand-made towns, so they stay as they are to the last bit (TOWN-15).
 16. **The look-only city repeats the mixed town,** not a made-up filler: same houses, typed buildings, trees and streets as today, at a major metro's density.
 
+17. **Openings belong to the edge, streets to a graph** (slice B). The mock-up laid streets tile by tile and then looked for what was loose, side by side or a few meters out of line; a third of its code was repairs, and each repair could break another. Sharing the point where two streets meet leaves nothing to look for.
+18. **±10 points for four-way crossings, not ±6** (slice B, set before the first count). Dead ends are kept below Boeing's shares on purpose, by the user's wish; what isn't a dead end is a crossing of three or four, so those shares have to be higher than his.
+
 ## Changelog
 
+- v0.21 (2026-12-28, slice B): slice B's part approved: openings, streets as a graph, patterns and lots by age, two-story homes by age, the preview of four square miles; TOWN-07's range for four-way crossings (decision 18).
 - v0.20 (2026-12-28, slice A): the figures for drawing a city, measured again now that the simulated town is drawn only where it is in view (Spec 06 v1.54). Its typed buildings have their doors.
 - v0.19 (2026-12-28, slice A): what drawing a city costs is measured (Cost). "Still to find" is replaced by what was found, and the draft corrected where a source says otherwise: a city freeway's median 7.3 m, not 15–18; no freeway curve under 405 m in town and 622 m outside; collectors 9.75 m between curbs, not 11; ways in on main roads 61 to 130 m apart by the road's speed, not 60 everywhere;
   large metros' tallest from 26 stories (Wichita), not 28; the two-lane highway's and the country road's widths.

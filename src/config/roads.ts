@@ -5,10 +5,14 @@ import { STREETS } from "./terrain";
 export const ROAD_CLASSES = {
   /** 26 ft between curbs (Spec 05). */
   local: { half: STREETS.half, curb: true },
-  /** 36 ft between curbs (Spec 24, Roads). */
-  collector: { half: 5.49, curb: true },
-  /** Two 12 ft lanes and 6 ft paved shoulders, no curb (estimate: a common two-lane section; it keeps the collector's width, so one runs on as the other). */
-  highway: { half: 5.49, curb: false },
+  /** 32 ft between curbs (Spec 24, Roads: McAlester's and Oklahoma City's codes). */
+  collector: { half: 4.88, curb: true },
+  /** Four lanes and a turning lane (Spec 24, Roads: TxDOT's lane widths). */
+  arterial: { half: 9, curb: true },
+  /** Two 3.3 m lanes, no curb (Oklahoma's County Road Design Guidelines, table 6-1). */
+  country: { half: 3.35, curb: false },
+  /** Two 12 ft lanes and 8 ft paved shoulders, no curb (TxDOT). */
+  highway: { half: 6.1, curb: false },
 } as const;
 export type RoadClassId = keyof typeof ROAD_CLASSES;
 

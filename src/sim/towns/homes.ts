@@ -1,0 +1,225 @@
+/**
+ * Homes along a tile's streets (Spec 24, Slice B): each as soon as it has room, facing its street at any angle, and the lot round it.
+ */
+import { ROADS } from "../../config/roads";
+import { STREETS } from "../../config/terrain";
+import { TILE, TOWN_LOTS as L } from "../../config/towns";
+import type { Age } from "../../config/towns";
+import type { HouseSpec } from "../../core/damage/types";
+import { nearestS, pathAt, pathBox } from "../../core/terrain/paths";
+import type { Path } from "../../core/terrain/paths";
+import type { Point } from "../../core/terrain/roads";
+import { randomHouseSpec, twoStorySpec } from "../city";
+import type { Draws } from "./draws";
+
+/** A road or street and half the width one has to keep off it (m). */
+export interface Paved {
+  path: Path;
+  half: number;
+}
+
+/** How far a point is from the nearest curb: exact up to `REACH` m, more beyond. */
+export class CurbIndex {
+  private readonly n: number;
+  private readonly lists: { p: Path[number]; half: number }[][];
+  constructor(private readonly x0: number, private readonly z0: number, size: number, roads: readonly Paved[], discs: readonly (Point & { r: number })[]) {
+    this.n = Math.ceil((size + 2 * CurbIndex.PAD) / CurbIndex.CELL);
+    this.lists = Array.from({ length: this.n * this.n }, () => []);
+    for (const { path, half } of roads) for (const p of path) this.add(p, half);
+    for (const d of discs) this.add({ x: d.x, z: d.z, h: 0, k: 0, l: 0 }, d.r);
+  }
+  static readonly CELL = 40;
+  static readonly PAD = 40;
+  static readonly REACH = 24;
+  private add(p: Path[number], half: number): void {
+    const o = { p, half };
+    const b = pathBox([p]);
+    const { CELL, PAD, REACH } = CurbIndex;
+    const to = (v: number, from: number) => Math.min(this.n - 1, Math.max(0, Math.floor((v - from + PAD) / CELL)));
+    const r = half + REACH;
+    const near = r + CELL * Math.SQRT1_2;
+    for (let j = to(b.z0 - r, this.z0); j <= to(b.z1 + r, this.z0); j++)
+      for (let i = to(b.x0 - r, this.x0); i <= to(b.x1 + r, this.x0); i++) {
+        const [cx, cz] = [this.x0 - PAD + (i + 0.5) * CELL, this.z0 - PAD + (j + 0.5) * CELL];
+        if (away(p, cx, cz) <= near) this.lists[i + j * this.n]!.push(o);
+      }
+  }
+  /** Distance to the nearest curb (m, negative on a street). */
+  at(x: number, z: number): number {
+    const { CELL, PAD, REACH } = CurbIndex;
+    const [i, j] = [Math.floor((x - this.x0 + PAD) / CELL), Math.floor((z - this.z0 + PAD) / CELL)];
+    if (i < 0 || j < 0 || i >= this.n || j >= this.n) return REACH;
+    let d = REACH;
+    const l = this.lists[i + j * this.n]!;
+    for (let k = 0; k < l.length; k++) d = Math.min(d, away(l[k]!.p, x, z) - l[k]!.half);
+    return d;
+  }
+}
+/** Distance from a point to a piece's middle line. */
+function away(p: Path[number], x: number, z: number): number {
+  const s = nearestS(p, x, z);
+  if (!p.k) return Math.hypot(p.x + s * Math.cos(p.h) - x, p.z + s * Math.sin(p.h) - z);
+  const c = (2 * Math.sin((p.k * s) / 2)) / p.k;
+  const m = p.h + (p.k * s) / 2;
+  return Math.hypot(p.x + c * Math.cos(m) - x, p.z + c * Math.sin(m) - z);
+}
+
+/** A rectangle at any angle: its middle, the way of its width (cosine and sine of its yaw), half its width and depth. */
+export interface Slab {
+  x: number;
+  z: number;
+  c: number;
+  s: number;
+  w: number;
+  d: number;
+}
+/** The part of a house's own frame from x0 to x1 and z0 to z1. */
+export const slab = (b: Pick<HouseSpec, "x" | "z" | "yaw">, x0: number, x1: number, z0: number, z1: number): Slab => {
+  const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+  const [mx, mz] = [(x0 + x1) / 2, (z0 + z1) / 2];
+  return { x: b.x + mx * c + mz * s, z: b.z - mx * s + mz * c, c, s, w: (x1 - x0) / 2, d: (z1 - z0) / 2 };
+};
+/** Whether two of them keep `gap` m apart along one of their sides' directions. */
+export function parted(a: Slab, b: Slab, gap: number): boolean {
+  const [dx, dz] = [b.x - a.x, b.z - a.z];
+  const c = Math.abs(a.c * b.c + a.s * b.s);
+  const s = Math.abs(a.s * b.c - a.c * b.s);
+  return (
+    Math.abs(dx * a.c - dz * a.s) >= a.w + b.w * c + b.d * s + gap ||
+    Math.abs(dx * a.s + dz * a.c) >= a.d + b.w * s + b.d * c + gap ||
+    Math.abs(dx * b.c - dz * b.s) >= b.w + a.w * c + a.d * s + gap ||
+    Math.abs(dx * b.s + dz * b.c) >= b.d + a.w * s + a.d * c + gap
+  );
+}
+
+/** Things by place, for whoever asks what is near. */
+export class Places<T extends Point> {
+  private readonly cells = new Map<number, T[]>();
+  constructor(private readonly cell: number) {}
+  add(o: T): void {
+    const k = Math.floor(o.x / this.cell) * 1048576 + Math.floor(o.z / this.cell);
+    const l = this.cells.get(k);
+    if (l) l.push(o);
+    else this.cells.set(k, [o]);
+  }
+  /** Whether all within `r` m pass. */
+  every(x: number, z: number, r: number, ok: (o: T) => boolean): boolean {
+    const c = this.cell;
+    for (let i = Math.floor((x - r) / c); i <= Math.floor((x + r) / c); i++)
+      for (let j = Math.floor((z - r) / c); j <= Math.floor((z + r) / c); j++) {
+        const l = this.cells.get(i * 1048576 + j);
+        if (l) for (let k = 0; k < l.length; k++) if (!ok(l[k]!)) return false;
+      }
+    return true;
+  }
+}
+
+/** A home: its house, and where it stands along which street (m along, on its right 1 or left −1); round a turning circle 0. */
+export interface Home extends Point {
+  spec: HouseSpec;
+  street: number;
+  s: number;
+  side: 1 | -1 | 0;
+  /** What it keeps for itself: the walls with a yard behind and room at the sides. */
+  own: Slab;
+}
+export interface HomeStreet {
+  path: Path;
+  len: number;
+  meets: readonly number[];
+}
+
+const OUT = L.setback - STREETS.half;
+
+/** The homes of a tile. `free`: whether a home may stand with its middle here (its land's use). */
+export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point & { h: number })[], curbs: CurbIndex, age: Age, r: Draws, id0: number, free: (x: number, z: number) => boolean = () => true): Home[] {
+  const out: Home[] = [];
+  const placed = new Places<Home>(40);
+  const [g0, g1] = L.gap[age]!;
+  const draw = (): HouseSpec => {
+    const one = randomHouseSpec(id0 + out.length, r);
+    return r.is(L.twoStory[age]!) ? twoStorySpec(one, r) : one;
+  };
+  const stand = (b: HouseSpec, x: number, z: number, toX: number, toZ: number): HouseSpec => ({ ...b, x, z, yaw: b.yaw + Math.atan2(-toX, -toZ) });
+  const put = (b: HouseSpec, street: number, s: number, side: Home["side"]): boolean => {
+    if (!free(b.x, b.z)) return false;
+    const [w, d] = [b.width / 2, b.depth / 2];
+    const [c, n] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    // Its corners, front ones first, clear of every curb.
+    for (const [u, v, least] of [[-w, -d, L.frontCurb], [w, -d, L.frontCurb], [-w, d, L.sideCurb], [w, d, L.sideCurb], [-w, 0, L.sideCurb], [w, 0, L.sideCurb]] as const) if (curbs.at(b.x + u * c + v * n, b.z - u * n + v * c) < least) return false;
+    const own = slab(b, -w - L.apart / 2, w + L.apart / 2, -d - L.apart / 2, d + L.yard);
+    if (!placed.every(b.x, b.z, 46, (o) => parted(own, o.own, 0))) return false;
+    const h: Home = { x: b.x, z: b.z, spec: b, street, s, side, own };
+    out.push(h);
+    placed.add(h);
+    return true;
+  };
+  for (const e of circles) {
+    const far = ROADS.circle + OUT;
+    const at = (b: HouseSpec, a: number) => stand(b, e.x + far * Math.cos(e.h + a), e.z + far * Math.sin(e.h + a), -Math.cos(e.h + a), -Math.sin(e.h + a));
+    put(at(draw(), r.in(-0.08, 0.08)), -1, 0, 0);
+    for (const side of [1, -1]) {
+      let b = draw();
+      for (let a = 0.7; a < 2.3; a += 0.03) if (put(at(b, side * a), -1, 0, 0)) [b, a] = [draw(), a + 0.55];
+    }
+  }
+  // The streets with the longest blocks first: the short sides of a block get what is left.
+  const block = (s: HomeStreet) => s.len / (s.meets.length + 1);
+  const order = streets.map((_, i) => i).sort((a, b) => block(streets[b]!) - block(streets[a]!) || a - b);
+  for (const i of order) {
+    const { path, len } = streets[i]!;
+    for (const side of [1, -1] as const) {
+      let b = draw();
+      for (let s = 8 + 4 * r(); s < len - 6; ) {
+        const p = pathAt(path, s);
+        const [nx, nz] = [-side * Math.sin(p.h), side * Math.cos(p.h)];
+        if (!put(stand(b, p.x + nx * L.setback, p.z + nz * L.setback, -nx, -nz), i, s, side)) {
+          s += 2;
+          continue;
+        }
+        const was = b.width;
+        b = draw();
+        s += (was + b.width) / 2 + r.in(g0, g1);
+        if (r.is(L.empty)) s += b.width + g0;
+      }
+    }
+  }
+  lotsOf(out, placed, curbs);
+  return out;
+}
+
+/** The lots: to the sides half the way to the homes there, behind half the way to whatever stands or runs there. */
+function lotsOf(homes: Home[], placed: Places<Home>, curbs: CurbIndex): void {
+  for (const h of homes) {
+    const b = h.spec;
+    const [w, d] = [b.width / 2, b.depth / 2];
+    const [c, n] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    const lot: { x0: number; x1: number; z0: number; z1: number } = { x0: -L.wide, x1: L.wide, z0: -OUT + 3.5, z1: L.deep };
+    placed.every(h.x, h.z, 78, (o) => {
+      if (o === h) return true;
+      const [dx, dz] = [o.x - h.x, o.z - h.z];
+      const [u, v] = [dx * c - dz * n, dx * n + dz * c];
+      const t = o.spec.yaw - b.yaw;
+      const [ct, st] = [Math.abs(Math.cos(t)), Math.abs(Math.sin(t))];
+      const [ow, od] = [o.spec.width / 2, o.spec.depth / 2];
+      const [hu, hv] = [ow * ct + od * st, ow * st + od * ct];
+      // Beside it: a line between the two. Behind it: another.
+      const [gu, gv] = [Math.abs(u) - hu - w, v - hv - d];
+      if (gu > 0 && gu >= gv) {
+        if (Math.abs(v) < hv + 34) u > 0 ? (lot.x1 = Math.min(lot.x1, w + gu / 2)) : (lot.x0 = Math.max(lot.x0, -w - gu / 2));
+      } else if (gv > 0) lot.z1 = Math.min(lot.z1, d + gv / 2);
+      return true;
+    });
+    // No farther than the strip of a road behind or beside it.
+    const strip = L.setback - 13 - STREETS.half;
+    const clear = (u: number, v: number) => curbs.at(b.x + u * c + v * n, b.z - u * n + v * c) >= strip;
+    for (const k of [0.25, 0.5, 0.75, 1]) {
+      while (lot.z1 > d + 1 && !clear(0, d + (lot.z1 - d) * k)) lot.z1 -= 1;
+      while (lot.x1 > w + 0.5 && !clear(w + (lot.x1 - w) * k, 0)) lot.x1 -= 0.5;
+      while (lot.x0 < -w - 0.5 && !clear(-w + (lot.x0 + w) * k, 0)) lot.x0 += 0.5;
+    }
+    for (const [u, v] of [[0, 1], [1, 1]] as const) while (lot.z1 > d + 1 && !clear(u ? lot.x1 : lot.x0, lot.z1 * v)) lot.z1 -= 1;
+    h.spec = { ...b, lot };
+  }
+}
+export { TILE };
