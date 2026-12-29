@@ -199,6 +199,7 @@ export function planTown(type: TownType, number: number): TownPlan {
   /** Homes a km² that a piece holds, less what a highway takes. */
   const holds = (k: number, u: Use = use[k] as Use) => homesOn(u, age[k] as Age) * room[k]!;
   shareOut();
+  ways.thin();
   plan.homes = Math.round(cells.reduce((a, k) => a + holds(k), 0) * c * c * 1e-6);
   return plan;
 
@@ -628,30 +629,108 @@ class MainRoads {
     }
   }
 
+  /** Half-mile roads with nothing but grass on both sides aren't there, once it is known what the land is for. One stays all the same where another road
+   *  would stop short or be cut off without it, and where a park or a neighborhood has no other; across a highway's land it stays or goes as a whole. */
+  thin(): void {
+    const { N, W, p, roads } = this;
+    const q = p.q;
+    const use = (a: number, b: number): number => (a < 0 || b < 0 || a >= p.n || b >= p.n ? USE.none : p.use[b * p.n + a]!);
+    const grass = (u: number) => u === USE.none || u === USE.open || u === USE.park;
+    /** Those taken out, as 2 × edge + direction. */
+    const out = new Set<number>();
+    for (let k = 0; k < W * W; k++)
+      for (const v of [0, 1] as const) {
+        if (roads[v][k] !== "collector") continue;
+        const [i, j] = [(k % W) * q, Math.floor(k / W) * q];
+        let idle = true;
+        for (let e = 0; e < q; e++) for (const o of [-1, 0]) if (!grass(v ? use(i + o, j + e) : use(i + e, j + o))) idle = false;
+        if (idle) out.add(2 * k + v);
+      }
+    const on = (v: 0 | 1, k: number) => roads[v][k] !== null && !out.has(2 * k + v);
+    const across = this.crossings.map((c) => {
+      const l: number[] = [];
+      for (let e = Math.floor(c.a / TILE); e * TILE < c.b && e < N; e++) l.push(2 * this.edge(c.v, c.i, e) + c.v);
+      return l;
+    });
+    for (let had = -1; had !== out.size; ) {
+      had = out.size;
+      for (const l of across) if (l.some((o) => out.has(o)) && l.some((o) => on((o % 2) as 0 | 1, o >> 1))) for (const o of l) out.delete(o);
+      // None stops short: it goes on, straight if it can.
+      for (let j = 1; j < N; j++)
+        for (let i = 1; i < N; i++) {
+          if (this.corner[j * W + i]) continue;
+          const at = this.legs(i, j).map(([v, a, b]) => 2 * (b * W + a) + v);
+          const left = at.filter((o) => !out.has(o));
+          if (left.length === 1 && at.length > 1) out.delete(at.find((o) => out.has(o) && o % 2 === left[0]! % 2) ?? at.find((o) => out.has(o))!);
+        }
+      for (let j = 0; j < N; j++)
+        for (let i = 0; i < N; i++) {
+          const k = j * W + i;
+          const [north, south, west, east] = [2 * k, 2 * (k + W), 2 * k + 1, 2 * (k + 1) + 1];
+          const round = [north, south, west, east];
+          if (!round.some((o) => out.has(o))) continue;
+          for (let b = 0; b < q; b++)
+            for (let a = 0; a < q; a++) {
+              const u = use(i * q + a, j * q + b);
+              if (u === USE.none || u === USE.open) continue;
+              const by = [...(b ? [] : [north]), ...(b < q - 1 ? [] : [south]), ...(a ? [] : [west]), ...(a < q - 1 ? [] : [east])];
+              const there = (o: number) => on((o % 2) as 0 | 1, o >> 1);
+              if (by.some(there)) continue;
+              // (A neighborhood without one of its own along it has its way out somewhere round its quarter section.)
+              if (u !== USE.park) for (const o of round) out.delete(o);
+              else if (!round.some(there)) out.delete((by.find((o) => out.has(o)) ?? round.find((o) => out.has(o)))!);
+            }
+        }
+      if (had !== out.size) continue;
+      // (Once nothing else changes: whether all of them still hang together.)
+      const { root, on: met, main, size } = this.parts(on);
+      if (size > 1)
+        for (const o of [...out]) {
+          const [k, v] = [o >> 1, o % 2];
+          if ([k, v ? k + W : k + 1].some((e) => met(e) && root(e) !== main)) out.delete(o);
+        }
+    }
+    for (const o of out) roads[(o % 2) as 0 | 1][o >> 1] = null;
+    // (Nor the bridges over them.)
+    const { overpasses } = this.access;
+    this.crossings.forEach((c, n) => {
+      if (!across[n]!.some((o) => out.has(o))) return;
+      const k = overpasses.findIndex((o) => o.under === "road" && o.x === c.at.x && o.z === c.at.z);
+      if (k >= 0) overpasses.splice(k, 1);
+    });
+  }
+
+  /** The parts that hang together, by way of highways too: the part a corner belongs to, whether it has a road, the largest part, and how many there are. */
+  private parts(there: (v: 0 | 1, k: number) => boolean) {
+    const { W } = this;
+    const up = Array.from({ length: W * W + this.p.highways.length + 1 }, (_, k) => k);
+    const root = (k: number): number => {
+      while (up[k] !== k) k = up[k] = up[up[k]!]!;
+      return k;
+    };
+    const hw = (no: number) => W * W + no;
+    for (const v of [0, 1] as const)
+      for (let k = 0; k < W * W; k++) if (there(v, k)) up[root(k)] = root(v ? k + W : k + 1);
+    for (let k = 0; k < W * W; k++) if (this.corner[k]) up[root(k)] = root(hw(this.corner[k]!));
+    // (By way of a highway they cross, but not a freeway.)
+    for (const c of this.crossings) {
+      const k = this.edge(c.v, c.i, Math.floor((c.v ? c.at.z - this.p.z0 : c.at.x - this.p.x0) / TILE));
+      if (this.p.highways[c.road]!.kind !== "freeway" && there(c.v, k)) up[root(k)] = root(hw(c.road + 1));
+    }
+    this.p.highways.forEach((h, a) => this.p.highways.forEach((o, b) => a < b && h.kind !== "freeway" && o.kind !== "freeway" && [pathStart(h.path), pathEnd(h.path)].some((e) => nearestOnPath(o.path, e.x, e.z).d < 5) && (up[root(hw(a + 1))] = root(hw(b + 1)))));
+    const size = new Map<number, number>();
+    const on = (k: number) => there(0, k) || there(1, k) || (k % W > 0 && there(0, k - 1)) || (k >= W && there(1, k - W));
+    for (let k = 0; k < W * W; k++) if (on(k)) size.set(root(k), (size.get(root(k)) ?? 0) + 1);
+    const main = size.size ? [...size].reduce((a, b) => (b[1] > a[1] ? b : a))[0] : -1;
+    return { root, on, main, size: size.size };
+  }
+
   /** All of them hang together: where some don't, the miles of country road round them were built after all; what still doesn't isn't built. */
   private join(): void {
     const { N, W } = this;
     for (let pass = 0; ; pass++) {
-      const up = Array.from({ length: W * W + this.p.highways.length + 1 }, (_, k) => k);
-      const root = (k: number): number => {
-        while (up[k] !== k) k = up[k] = up[up[k]!]!;
-        return k;
-      };
-      const hw = (no: number) => W * W + no;
-      for (const v of [0, 1] as const)
-        for (let k = 0; k < W * W; k++) if (this.roads[v][k]) up[root(k)] = root(v ? k + W : k + 1);
-      for (let k = 0; k < W * W; k++) if (this.corner[k]) up[root(k)] = root(hw(this.corner[k]!));
-      // (By way of a highway they cross, but not a freeway.)
-      for (const c of this.crossings) {
-        const k = this.edge(c.v, c.i, Math.floor((c.v ? c.at.z - this.p.z0 : c.at.x - this.p.x0) / TILE));
-        if (this.p.highways[c.road]!.kind !== "freeway" && this.roads[c.v][k]) up[root(k)] = root(hw(c.road + 1));
-      }
-      this.p.highways.forEach((h, a) => this.p.highways.forEach((o, b) => a < b && h.kind !== "freeway" && o.kind !== "freeway" && [pathStart(h.path), pathEnd(h.path)].some((e) => nearestOnPath(o.path, e.x, e.z).d < 5) && (up[root(hw(a + 1))] = root(hw(b + 1)))));
-      const size = new Map<number, number>();
-      const on = (k: number) => this.legs(k % W, Math.floor(k / W)).length > 0;
-      for (let k = 0; k < W * W; k++) if (on(k)) size.set(root(k), (size.get(root(k)) ?? 0) + 1);
-      if (size.size < 2) return;
-      const main = [...size].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+      const { root, on, main, size } = this.parts((v, k) => this.roads[v][k] !== null);
+      if (size < 2) return;
       if (pass < 8) {
         for (let j = 0; j < W; j += 2)
           for (let i = 0; i < W; i += 2) {

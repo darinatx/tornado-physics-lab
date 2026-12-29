@@ -1,8 +1,8 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.35) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.36) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
-and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29 and 49.
+and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29, 49 and 50.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -144,6 +144,8 @@ Each step uses only land that the ones before it left free: nothing is laid over
      town to have the homes it says it has. How many homes a piece holds comes from the tiles (950, 890, 710 and 780 a km² by age, 300 on half-acre lots).
    - *Main roads as built:* tile edge by tile edge. On section lines an arterial where the town is on either side and a country road elsewhere, one mile in eight never built, always a whole mile; halfway between them a collector where the town lies along half of the edge or more. One that would end on
      nothing goes on to the next, and a part that doesn't hang together with the rest gets the missing miles.
+   - *No half-mile road through open land* (the user, 2026-12-29). Once it is settled what the land is for (step 5), a collector with only open land, parks or fields on both sides goes: it would let nobody out. The mile roads stay, as in real Plains cities, where they carry
+     the traffic across. A collector stays all the same where another road would stop short or be cut off without it, where a park or a neighborhood has no other road, and across a highway's land it stays or goes as a whole.
    - *Land is set aside before any street is laid.* Shops get strips along the main roads they face, 46 m deep in parts from before 1950 (half a block) and in small towns, 118 m elsewhere *(estimates)*; at a crossing, along both roads. Shops stand on a main road or nowhere.
    - *On a strip:* in old parts a row of shops close to the road; elsewhere large stores at the back, small ones by the road and the car park between (Parking). No house stands there, and the only local streets are the neighborhood's ways out to the main road, with the shops placed between them.
    - *Downtown is land of its own kind* (the user, 2026-12-28), in medium cities and metros only, and means high-rises: nowhere else does a building have 12 stories or more. It is one connected piece round the center, half a square kilometer or less in a medium city, about 1 km² in a large metro, 3 and 2 km² in a major
@@ -507,6 +509,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-47**: Neighborhoods vary: in 20 towns no two neighborhoods of one age that share more than 40 m of a side have the same layout in the same direction, every layout of the 1950s–60s and of the time since 2000 comes in at least one neighborhood in fifteen*, and at most one quarter in ten* of these ages has a street along all four sides (before: 98–100%). The two can be told apart from the air: the later one has more than twice* the share of dead ends.
 - **TOWN-48**: Two rows of homes fit between streets: in 20 towns, in each age from the 1950s on, at most 1%* of homes stand alone between the street they face and another within 72 m that runs the same way, and at most 1.5%* of the land is farther than 32 m* from every home and street.
 - **TOWN-49**: In neighborhoods built since the 1970s poles stand along main roads only; in older ones they stand along side streets too. In 20 towns of each type.
+- **TOWN-50**: Half-mile roads lead somewhere: in 20 towns of each type at most 8%* of their length in a city, and five pieces* of 800 m in a small town or the country, lie between open land, parks and fields only (those that keep another road from stopping short), and all land for buildings or a park that a road reached still has one beside its quarter section.
 - **TOWN-46**: Every home has a walk from its front door to its own driveway or to the street, at any angle; it crosses no other home, drive or walk.
 
 ## Cost
@@ -606,6 +609,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.36 (2026-12-29, slice C, the user): no half-mile roads that only cross open land (How a town is made, step 5; TOWN-50).
 - v0.35 (2026-12-29, slice C, the user): no poles on the side streets of neighborhoods built since the 1970s (How a town is made, step 8; TOWN-49).
 - v0.34 (2026-12-29, slice C): memory along a long path as measured, and what it takes for 50 km (Cost).
 - v0.33 (2026-12-29, slice C): the heavy engine folds up its copies of homes that no heavy piece is near, without waiting for the storm to leave (Left behind).

@@ -154,6 +154,46 @@ describe("the plan of a whole town (Spec 24)", () => {
     for (const t of TYPES) for (const p of twenty(t)) expect(roadFaults(p)).toEqual([]);
   });
 
+  test("TOWN-50: hardly a half-mile road runs between open land, parks and fields only, and all land with a purpose still has a road", { timeout: 60000 }, () => {
+    const grass = new Set<number>([USE.none, USE.open, USE.park]);
+    const look = (p: TownPlan, roads = p.roads) => {
+      const { n, q } = p;
+      const W = n / q + 1;
+      const use = (a: number, b: number) => (a < 0 || b < 0 || a >= n || b >= n ? USE.none : p.use[b * n + a]!);
+      let [all, idle] = [0, 0];
+      for (const v of [0, 1] as const)
+        roads[v].forEach((r, k) => {
+          if (r !== "collector") return;
+          const [i, j] = [(k % W) * q, Math.floor(k / W) * q];
+          all++;
+          if (Array.from({ length: 2 * q }, (_, e) => (v ? use(i - (e % 2), j + (e >> 1)) : use(i + (e >> 1), j - (e % 2)))).every((u) => grass.has(u))) idle++;
+        });
+      const without = p.cells.filter((c) => {
+        if (p.use[c] === USE.open || !p.room[c]) return false;
+        const k = Math.floor(Math.floor(c / n) / q) * W + Math.floor((c % n) / q);
+        return !(roads[0][k] || roads[0][k + W] || roads[1][k] || roads[1][k + 1]);
+      });
+      return { all, idle, without: without.length };
+    };
+    // (First that both are found out: a half-mile road on every such line, and none anywhere.)
+    const one = town("large", 1);
+    const W = one.n / one.q + 1;
+    const every = [0, 1].map((v) => one.roads[0].map((_, k) => ((v ? k % W : Math.floor(k / W)) % 2 ? "collector" : null))) as unknown as TownPlan["roads"];
+    const full = look(one, every);
+    expect(full.idle / full.all).toBeGreaterThan(0.3);
+    expect(look(one, one.roads.map((r) => r.map(() => null)) as unknown as TownPlan["roads"]).without).toBeGreaterThan(1000);
+    for (const t of TYPES) {
+      let [all, idle] = [0, 0];
+      for (const p of twenty(t)) {
+        const o = look(p);
+        [all, idle] = [all + o.all, idle + o.idle];
+        if (t === "rural" || t === "small") expect(o.idle, `${t} ${p.number}`).toBeLessThanOrEqual(5);
+        expect([p.type, p.number, o.without]).toEqual([p.type, p.number, 0]);
+      }
+      if (t !== "rural" && t !== "small") expect(idle, `${t}: ${idle} of ${all}`).toBeLessThanOrEqual(0.08 * all);
+    }
+  });
+
   test("TOWN-13: the same type and number give the same plan, another number another", () => {
     for (const t of TYPES.slice(0, 4)) {
       const [a, b] = [planTown(t, 7), planTown(t, 7)];
