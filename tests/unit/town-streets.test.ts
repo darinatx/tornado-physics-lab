@@ -107,6 +107,24 @@ describe("Spec 24 — tiles of whole towns", () => {
     expect(mild.length / seen(type).length, mild.join("; ")).toBeLessThanOrEqual(0.02);
   });
 
+  test.each(TYPES)("TOWN-49: in 20 %s towns poles stand along side streets only in neighborhoods built before the 1970s, and along main roads at any age", (type) => {
+    const n = { oldSide: 0, newMain: 0 };
+    for (const s of seen(type)) {
+      const b = box(s);
+      const { t, i, j } = s;
+      const main = ([x, z]: [number, number]) =>
+        (x - b.x < 20 && t.roadAt(true, i, j)) || (b.x + TILE - x < 20 && t.roadAt(true, i + 1, j)) || (z - b.z < 20 && t.roadAt(false, i, j)) || (b.z + TILE - z < 20 && t.roadAt(false, i, j + 1));
+      const side = s.tile.poles.filter((o) => !main([o.x, o.z]));
+      if (t.ageAt(i, j)! >= 2) {
+        expect([s.name, side.length]).toEqual([s.name, 0]);
+        n.newMain += s.tile.poles.length;
+      } else n.oldSide += side.length;
+    }
+    // (Both kinds were looked at.)
+    expect(n.oldSide).toBeGreaterThan(20);
+    expect(n.newMain).toBeGreaterThan(20);
+  });
+
   test.each(TYPES)("TOWN-31: in 20 %s towns no street, lot, home, tree, pole or car lies on land a highway keeps clear, and homes only on land for homes", (type) => {
     for (const s of seen(type)) expect(trespass(s), s.name).toEqual([]);
   });

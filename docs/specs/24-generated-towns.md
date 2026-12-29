@@ -1,8 +1,8 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.34) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.35) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
-and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28 and 29.
+and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29 and 49.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -167,6 +167,7 @@ Each step uses only land that the ones before it left free: nothing is laid over
 7. **Lots and buildings.** Lots along each street, with the house facing it at any angle. The share of two-story homes follows age, and its mean over the town stays the sourced 22%.
    Construction classes keep Spec 03's shares everywhere: no source was found for how they vary with age.
 8. **Driveways, walks, parking, trees, poles and vehicles** by the rules of Specs 05, 15 and 23, along streets in any direction.
+   - *Power lines by age* (the user, 2026-12-29): in neighborhoods built since the 1970s the lines of the side streets lie underground, so no poles stand there. Older ones keep theirs along every other longer street, and main roads have theirs at any age. *(In 1998 to 2008 nearly all new developments in the US had underground lines, while most lines overall are overhead: [EIA](https://www.eia.gov/todayinenergy/detail.php?id=18531). That it begins with the 1970s is an estimate.)*
 9. **Names.**
 
 ### Local streets by age
@@ -505,6 +506,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-45**: Lots are where they belong: a shop's between it and the main road, an apartment's within 60 m* of its building, trucks apart from cars with 40 m* clear before every dock, and downtown 15–25%* of the land, no lot there larger than half a block*. A school's nearest spaces are within 45 m* of its building, and no block of shops, old or new, is without a lot unless its shops fill it.
 - **TOWN-47**: Neighborhoods vary: in 20 towns no two neighborhoods of one age that share more than 40 m of a side have the same layout in the same direction, every layout of the 1950s–60s and of the time since 2000 comes in at least one neighborhood in fifteen*, and at most one quarter in ten* of these ages has a street along all four sides (before: 98–100%). The two can be told apart from the air: the later one has more than twice* the share of dead ends.
 - **TOWN-48**: Two rows of homes fit between streets: in 20 towns, in each age from the 1950s on, at most 1%* of homes stand alone between the street they face and another within 72 m that runs the same way, and at most 1.5%* of the land is farther than 32 m* from every home and street.
+- **TOWN-49**: In neighborhoods built since the 1970s poles stand along main roads only; in older ones they stand along side streets too. In 20 towns of each type.
 - **TOWN-46**: Every home has a walk from its front door to its own driveway or to the street, at any angle; it crosses no other home, drive or walk.
 
 ## Cost
@@ -604,6 +606,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.35 (2026-12-29, slice C, the user): no poles on the side streets of neighborhoods built since the 1970s (How a town is made, step 8; TOWN-49).
 - v0.34 (2026-12-29, slice C): memory along a long path as measured, and what it takes for 50 km (Cost).
 - v0.33 (2026-12-29, slice C): the heavy engine folds up its copies of homes that no heavy piece is near, without waiting for the storm to leave (Left behind).
 - v0.32 (2026-12-29, slice C): who makes what, as built: a thread lays out ahead of the storm, and the page is told what is on a joined tile (One city, many makers; Drawn; decisions 32, 36 and 37). The previews of slices A and B have left the app.

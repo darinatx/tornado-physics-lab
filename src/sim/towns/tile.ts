@@ -414,7 +414,7 @@ function mainPoles(p: TilePlan, i: number, j: number, free: (q: Point) => boolea
   return out;
 }
 
-/** Lines along every other longer street, and in a whole town along the main roads. */
+/** Lines along every other longer street, underground (none) since the 1970s, and in a whole town along the main roads. */
 function polesIn(p: TilePlan, i: number, j: number, streets: Tile["streets"], walls: Places<TileHome>, trees: readonly TreeSpec[], net: RoadNet): PoleSpec[] {
   const r = draws(p.number, FOR.poles, i, j);
   const trunks = new Places<TreeSpec>(12);
@@ -422,7 +422,7 @@ function polesIn(p: TilePlan, i: number, j: number, streets: Tile["streets"], wa
   const free = poleFree(net, walls, trunks);
   const out: PoleSpec[] = [];
   let line = 0;
-  for (const s of streets) {
+  for (const s of (p.ageAt(i, j) ?? 0) < TOWN_ROADS.buried ? streets : []) {
     if (s.len < TOWN_ROADS.lineLeast || !r.is(1 / POLES.everyStreet)) continue;
     const off = (r.is(0.5) ? 1 : -1) * POLES.fromMiddle;
     const [a, b] = s.ends.map((n) => (n.circle ? ROADS.circle + 6 : 9)) as [number, number];

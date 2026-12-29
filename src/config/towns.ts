@@ -186,6 +186,8 @@ export const TOWN_ROADS = {
   corner: 10.7,
   /** The shortest street with a line of poles, and how far a main road's stands behind its curb. */
   lineLeast: 130,
+  /** The first age whose side streets have their lines underground, so no poles (the 1970s: estimate; nearly all new developments of 1998–2008 had them, EIA). */
+  buried: 2,
   poleBehind: 1.5,
   /** Along a main road, its first pole's place behind a crossing's rounded corner, and how far the end of the line before it stands from that pole (estimates). */
   poleOff: 3,
