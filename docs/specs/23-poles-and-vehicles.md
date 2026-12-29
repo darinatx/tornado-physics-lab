@@ -345,7 +345,7 @@ profiling slice (Spec 18 decision 10), 3.97 after the phase's four last fixes. T
 
 ## Changelog
 
-- v1.12 (2026-12-28, Phase 16 slice B): in a generated town every home has a garage (Spec 24), and cars stand at the curb there too, as many per home as in the mixed town (0.45 of the 0.4 without a garage). The two hand-made towns are unchanged. Approved.
+- v1.12 (2026-12-28, Phase 16 slice B): lines along generated streets run along every other one that is long enough, from its first free place on, and begin anew where a drive or a crossing leaves no place within a span (UTIL-01). In a generated town every home has a garage (Spec 24), and cars stand at the curb there too, as many per home as in the mixed town (0.45 of the 0.4 without a garage). The two hand-made towns are unchanged. Approved.
 - v1.11 (2026-12-28, Phase 16 slice A): lines along any street (Spec 24): the wind across each half span, spans shortened in bends so the wires stay within 2 m of the verge, guys at bends. Lines along x are as before, to the bit. Approved.
 - v1.10 (2026-12-27): the test of the threads' budgets in the mixed town allows 10% over them, for the spread between runs (VEH-05; Spec 18 v1.18; BL-134, accepted by the user). Approved.
 - v1.9 (2026-12-23): six validation checks could be skipped without saying so (VEH-12, BL-101): the storm passes they share ran in a

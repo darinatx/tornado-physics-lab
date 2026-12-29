@@ -1,4 +1,5 @@
 /** Tiles of a generated town (Spec 24, Slice B): streets that lead somewhere, and homes, drives, trees, poles and cars that keep clear of each other. */
+import { createHash } from "node:crypto";
 import { describe, expect, test } from "vitest";
 import { ROADS } from "../../src/config/roads";
 import { STREETS } from "../../src/config/terrain";
@@ -14,6 +15,7 @@ import { Places } from "../../src/sim/towns/homes";
 import { outOf, StreetGraph } from "../../src/sim/towns/streetGraph";
 import { homeRng, layTile, openingsOf, tileStreets, wallDistance } from "../../src/sim/towns/tile";
 import type { Tile, TilePlan } from "../../src/sim/towns/tile";
+import { layTown } from "../../src/sim/world";
 import { clashes, faultsOf } from "../harness/towns";
 
 const AGE_NAMES = ["before 1950", "1950s and 60s", "1970s to 90s", "since 2000"];
@@ -212,5 +214,20 @@ describe("Spec 24 — homes along a tile's streets", () => {
       expect(Math.abs(high / homes - share), AGE_NAMES[age]).toBeLessThan(0.03);
     });
     expect(ROADS.circle).toBeGreaterThan(STREETS.half);
+  });
+});
+
+describe("Spec 24 — the hand-made towns beside the generated ones", () => {
+  // Hashes of where and what everything is, from before the first generated tile (commit b74a6c9). A change here changes the benchmark's scenes:
+  // only on purpose, with their new baseline.
+  test.each([
+    ["mixed", "c93a9e05bbf27f2a"],
+    ["houses", "ca23b39352d09e8b"],
+  ] as const)("TOWN-15: the %s town is laid out as before", (id, hash) => {
+    const t = layTown(1, true, undefined, undefined, undefined, undefined, id);
+    const kept = ["x", "z", "yaw", "width", "depth", "height", "dbh", "cls", "di", "kind", "hasGarage"];
+    const plain = (o: object) => kept.map((k) => (o as Record<string, unknown>)[k]).map((v) => (typeof v === "number" ? v.toFixed(6) : String(v))).join();
+    const all: (readonly object[])[] = [t.hood.buildings, t.blocks ?? [], t.trees ?? [], t.poles ?? [], t.vehicles ?? []];
+    expect(createHash("sha256").update(all.map((l) => l.map(plain).join("\n")).join("\n\n")).digest("hex").slice(0, 16)).toBe(hash);
   });
 });

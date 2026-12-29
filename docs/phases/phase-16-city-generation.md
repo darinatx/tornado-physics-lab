@@ -1,6 +1,6 @@
 # Phase 16 — City generation
 
-Status: Building (since 2026-12-28). Slice A is done (its notes are below) and its targets are agreed; the rest is planned. Phase 15 closed on 2026-12-28. Branch `phase-16-city-generation`, from `main` at `aab8692`, with `main` merged in at `289207f`.
+Status: Building (since 2026-12-28). Slices A and B are done (their notes are below) and the targets are agreed; the rest is planned. Phase 15 closed on 2026-12-28. Branch `phase-16-city-generation`, from `main` at `aab8692`, with `main` merged in at `289207f`.
 Draft specs: [24 Generated towns](../specs/24-generated-towns.md) (slice A's part is approved), [25 Farm buildings](../specs/25-farm-buildings.md). Published figures: [sources](phase-16-sources.md).
 
 ## Goal
@@ -220,9 +220,10 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 
 | File | What |
 |---|---|
-| `tests/unit/generated-towns.test.ts` | TOWN-01 to 08, 12 to 14, 31 to 35 and 37 to 45: layout rules on 20 towns of each type. To stay short, most run on the plan alone, without building the houses |
+| `tests/unit/town-plan.test.ts`, `town-streets.test.ts` *(slice B)* | TOWN-01 to 08, 13, 31 to 33, 35, 38 to 42: the plan, and the tiles, of 20 towns of each type. To stay short, nothing is built. TOWN-12, 14, 34, 37, 39 and 43 to 45 join them with their slices |
+| `tests/unit/any-street.test.ts` *(slice B)* | each pair in "What it can meet" at 0°, 30°, 45°, 90° and 137°, lines of poles along any street, and a storm over two tiles side by side |
 | `tests/unit/roads.test.ts` | TOWN-09 and 10: lookup against the exact distance; paved area; bends, joints, corners at odd angles |
-| `tests/unit/town-tiles.test.ts` | TOWN-21 to 23 and 25 to 29: tiles in any order, edges that meet, built as it comes against built beforehand, nothing reached unbuilt, what is in view, the path moved and pulled on the map, a map that moves, tiles left behind |
+| `tests/unit/town-tiles.test.ts` | *(slice B)* one tile of each age by itself, TOWN-46. *(Slice C)* TOWN-21 to 23 and 25 to 29: tiles in any order, edges that meet, built as it comes against built beforehand, nothing reached unbuilt, what is in view, the path moved and pulled on the map, a map that moves, tiles left behind |
 | `tests/unit/farm-buildings.test.ts` | FARM-01 to 07 |
 | existing unit files | TOWN-11 (terrain), 15 (benchmark fingerprints), 16 (instruments); one test for each pair in "What it can meet" |
 | `tests/validation/generated-towns.test.ts` | TOWN-17, 20 and 30: an EF4 over a town of each type, with the alarm for impossible values and the pass-through check |
@@ -353,3 +354,43 @@ After the four towns were made smooth: the frame tests above, since only drawing
 **Noticed on the way, not part of this slice:**
 - The storm's long haze stays after the storm is switched off.
 - The real town could be drawn with joined boxes and without hidden insides too, as its copies are, while a building is undamaged. Not measured.
+
+### B — Roads and neighborhoods (2026-12-28)
+
+**In the app:** "Four square miles by age (preview)" in the Town list, in the winding street's place. The plans of whole towns are there but not in the app yet: slice C builds their tiles round the storm, slice D brings the town picker.
+
+**Shown to the user:** the four square miles ("It looks good", with two wishes), then 20 outlines of each type on one sheet ("They look good"). The wishes, both built: every home has a garage with a driveway, and a walk to its front door that joins the driveway or the street.
+
+**The plan** of a whole town: section lines, highways with loops, exits and junctions on land of their own, centers, an outline that grows, land use, main roads. What the mock-up had left open is gone: no freeways side by side for 21 km (18 at most), no straight of 14 km, and as many homes as the town says it has.
+Main roads now cross a freeway's land whole or aren't built, which took away most of the mock-up's stubs.
+
+**Its tiles:** old grids are cut to the land that is left, newer neighborhoods are laid to its shape, and what a cut leaves is mended on the graph of streets (Spec 24, A tile on a town's plan). Shops, downtown, flats, industry and mobile homes have their land, with grass on it for now.
+
+| In 20 towns of each type (700 tiles) | |
+|---|---|
+| Streets that stop short, are cut off from the main roads or lie on a highway's land | 0 |
+| Homes, drives, walks, trees, poles or cars on one another or on a road | 0 |
+| Tiles with a flaw one could see: two streets that crowd each other, a sharp bend, a piece of land for homes that no road reaches | 0.4% (12 of 2,811, a larger sample); the test allows 2% |
+| 400 m pieces for homes without a home | under 1% |
+| Homes laid against homes planned | rural 1.10, small town 0.95, medium 0.98, large 0.99, major 0.98 |
+
+**The mixed town keeps its own streets.** Laid as lines and arcs they give the same surface everywhere, but not the same last digits and paved shares, so its three fingerprints would change (Spec 24, decision 15).
+
+| Cost (Apple M5, one thread) | |
+|---|---|
+| A tile with its homes, trees, poles and cars | 6.3 ms on average (target 6.5); 14.4 before the last day's work on it, with the same result to the last bit |
+| A whole town's plan | 14–20 ms for the three small types, 0.16 s large, 0.9 s major |
+
+**Benchmark:** none was needed. The storm's towns gained no object and no work per step: tiles aren't part of any run yet but the preview's. `npm run same` against `b74a6c9`, the slice's start: the mixed town, the houses-only town and the detail-zone scene each run the same to the last bit over the 12 s it compares.
+
+**What it taught**
+- *Tests find what pictures hide.* After both shows were approved, the check of lots against cleared land found some that reached 1 to 3 m onto it, and a home whose front yard was a highway's shoulder (a highway that follows a mile road for only part of a tile had no land of its own). Counting again at the very end found a main road laid on such a highway in 3 of 60 rural towns.
+- *A box round a gentle curve must be the curve's.* A highway's arc has a radius of kilometers; boxed by its whole circle, one tile's road lookup took a second to build.
+- *A storm for a test needs a real one's figures.* A made-up one stronger than any EF4 drove siding past the alarm's 150 m/s, over the hand-made towns as well.
+
+**For slice C**
+- Poles along the main roads aren't in a tile: they cross its edges, so they belong with whatever joins tiles into a town. So do the roads themselves: a tile's lookup has the main roads and highways round it, for its own use.
+- A car in a garage has to come with its home: the heavy engine asks for the home at once. A cut of the town that leaves the home out stops it.
+- A major metro's plan takes 0.9 s, a third of it for growing the outline: worth moving off the page's own thread.
+
+**Checks:** `npm run verify:fast` passes: 1,190 tests in 49 files, in 2.8 minutes with the app open beside it. The town tests' five files are about a tenth of its computing time; the longest, any-street and town-plan, take 21 to 26 s alone.

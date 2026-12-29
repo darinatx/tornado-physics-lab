@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.54) — Phases 1–4, 9, 10, 12–16
+Status: Approved (v1.55) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -466,7 +466,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   are used again and new ones thinned evenly, each then standing for more; none flying is cut short. The same seed and run give the same shards. Seen small, a shard is a dot
   that covers what the glass it stands for would (REND-32's rule); each turns as it flies and flashes when it mirrors the sun or the bright sky.
 - **REND-49** *(v1.53)*: Roads that aren't a grid (Spec 24, lines and arcs) are drawn in the ground's own material as the grid's streets are (REND-35): from the very lists the sim looks them up in,
-  so that what is drawn at a point is what `surfaceAt` gives there, with edges sharp at any distance. A lawn beside such roads has no lot pattern, since it isn't cut into the grid's lots.
+  so that what is drawn at a point is what `surfaceAt` gives there, with edges sharp at any distance; front walks too *(v1.55)*. A lawn beside such roads has no lot pattern, since it isn't cut into the grid's lots.
 - **REND-50** *(v1.53, for Spec 24's look-only city)*: With "City all round" on, the mixed town is repeated on every side of itself, by whole blocks (2,600 × 2,530 m), so that each town's last street is the
   next one's first. It is cut into tiles, nine a town. **Every tile that is in view and nearer than 12 km is drawn in the same picture,** after a quick turn or a jump to another view too, and no other is. Within the distance of
   REND-45 it is drawn as the town is, by cells of a third of a tile (parked cars in their simple shape throughout), also where a building only reaches into the picture from a cell outside it; until that is made, and beyond, as simple shapes, in which every building and tree has its own place, size, angle, height and color. None stands
@@ -782,6 +782,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.55 (2026-12-28, Phase 16 slice B): walks to the front doors beside generated streets (REND-49; Spec 24, TOWN-46). The roads' lists lie in their textures 256 pieces and 512 drives to a row, since a large town has more pieces than a texture has rows. Approved.
 - v1.54 (2026-12-28, Phase 16 slice A): only what is in view of the simulated town is drawn (REND-51, decision 32), and typed buildings without damage in few boxes (REND-52, decision 33). Found by the user: four towns were choppy. The picture is the same, but for doors in the look-only city, gray strips on walls and dotted seams on roofs. **Cost:** none in the physics step, and less in the picture. Frame test,
   Apple M5, High, 1920 × 1080, an EF4 over four towns, one run each: from 100 m up 84% of frames on time before and 99.8% now; from the chaser's view 99.2% and 98.6%; with quick turns and jumps 97.5% and 98.3%. The mixed town with the city all round: 95.7% and 99.2% from the chaser's view. Approved.
 - v1.53 (2026-12-28, Phase 16 slice A): roads as lines and arcs in the ground's material (REND-49); the look-only city to the horizon (REND-50, decisions 30 and 31). **Cost:** none in the physics step; none in the picture with the switch off and a town on the grid.

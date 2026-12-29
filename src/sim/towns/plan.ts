@@ -466,6 +466,8 @@ class MainRoads {
         edge[k] = null;
       }
     });
+    // An edge it lies along for only part of its length has no main road: that would lie on the highway.
+    for (const v of [0, 1] as const) had[v]!.forEach((n, k) => n >= 5 && n < 28 && (this.shut[v][k] = 1));
     // At a corner the edge nearer along it counts.
     const nearest = edge.map((e, k) => {
       for (let d = 0; !e && d < 6; d++) e = edge[k - d] ?? edge[k + d] ?? null;

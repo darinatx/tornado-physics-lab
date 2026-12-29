@@ -103,7 +103,7 @@ export function createPanel(
         gate.wait();
         actions.onRestart?.();
       }),
-    "What stands in the tornado's way. Mixed town: houses around a shopping strip and an industrial edge, each kind of building failing in its own way. Houses only: homes everywhere. The previews try out parts of the generated cities still being built: one winding street, and a town four times as large. Switching rebuilds the town and keeps your tornado settings.",
+    "What stands in the tornado's way. Mixed town: houses around a shopping strip and an industrial edge, each kind of building failing in its own way. Houses only: homes everywhere. The previews try out parts of the generated cities still being built: a square mile of homes from each of four ages, and a town four times as large. Switching rebuilds the town and keeps your tornado settings.",
   );
   const presetCtl = tip(
     gui.add(presetChoice, "preset", presetOptions).name("Tornado strength"),
