@@ -287,6 +287,36 @@ describe("Spec 06 v1.48 — simpler shapes from afar", () => {
     settle();
   });
 
+  test("REND-53: trees far off that swayed are redrawn a share at a time, near ones at once, and in the end all are as the sim has them", () => {
+    const specs = sharedTown("mixed").trees!.specs.slice(0, 4000).map((s, i) => ({ ...s, x: (i < 40 ? 0 : 900) + 4 * (i % 40), z: 5 * Math.floor(i / 40) }));
+    const stand = new TreeStand(specs);
+    const eye = { x: 0, y: 20, z: 0, far: 3000 };
+    const layer = createTreeLayer();
+    layer.sync(stand, 1, false, null, eye);
+    const lean = () => Array.from({ length: specs.length }, (_, k) => (["trunk"] as const).map((m) => layer.meshes![m].instanceMatrix.array.slice(16 * k, 16 * k + 16).join()).join());
+    const before = lean();
+    stand.states.forEach((s, i) => {
+      [s.lean, s.leanDir] = [0.4, 1];
+      (stand as unknown as { view: Set<number> }).view.add(i);
+    });
+    const moved = () => lean().filter((v, k) => v !== before[k]).length;
+    layer.sync(stand, 1, false, null, eye);
+    // (The 40 near ones, and an eighth of the others.)
+    expect(moved()).toBe(40 + Math.ceil((specs.length - 40) / 8));
+    let [draws, last] = [1, moved()];
+    while (moved() < specs.length && draws < 100) {
+      layer.sync(stand, 1, false, null, eye);
+      draws++;
+      expect(moved() - last).toBeGreaterThanOrEqual(Math.min(250, specs.length - last));
+      last = moved();
+    }
+    // (A quarter of a second at 60 pictures a second.)
+    expect(draws).toBeLessThanOrEqual(15);
+    const fresh = createTreeLayer();
+    fresh.sync(stand, 1, false, null, eye);
+    expectSame(shown(layer.group), shown(fresh.group));
+  });
+
   test("REND-45: trees follow the camera: jumps, blown over and falling from afar, leaves and branches lost, damage colors, another stand", () => {
     const specs = sharedTown("mixed").trees!.specs.slice(0, 3000).map((s, i) => ({ ...s, x: (i % 2 ? 5000 : 0) + 4 * (i % 40), z: 5 * Math.floor(i / 40) }));
     let stand = new TreeStand(specs);

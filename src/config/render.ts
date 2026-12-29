@@ -276,6 +276,9 @@ export const FAR_SHAPES = {
   trees: 2000,
 } as const;
 
+/** Trees that moved farther off than this (m) are posed a share of those that wait in a draw, but at least so many (REND-53; estimates: the draws' cost was measured). */
+export const TREE_POSES = { near: 500, share: 1 / 8, least: 250 } as const;
+
 /** How a generated town is drawn (Spec 24, Slice C; REND-50): tiles of a quarter section, laid out off the page's thread as the camera comes. */
 export const TOWN_VIEW = {
   /** Tiles to a side of a block, whose simple shapes are made and drawn in one piece; and cells to a side of a tile: of a near one only the cells

@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.55) — Phases 1–4, 9, 10, 12–16
+Status: Approved (v1.56) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -477,6 +477,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   What is wholly out of view may be drawn or not; looking at one corner of the four towns, at most a third of what they hold is.
 - **REND-52** *(v1.54)*: A typed building without damage is drawn in few boxes: without what lies wholly within its walls and roof, and with flush neighbors of one color as one. **From outside it is the same solid in the same colors, doors and windows included.**
   The moment anything of it breaks, goes or moves, it is drawn with all its parts, and so it is while the camera is in it or within 3 m of its walls or roof.
+- **REND-53** *(v1.56)*: A tree more than 500 m from the eye that swayed, lost leaves or fell is redrawn within a quarter of a second, not always in
+  the next picture: of those that wait, an eighth at a time, but at least 250. In the end it is drawn as the sim has it. Nearer ones are drawn
+  at once, as before.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -782,6 +785,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.56 (2026-12-29, Phase 16 slice C): trees far off that moved are redrawn a few at a time (REND-53). Over a large city up to 8,700 trees moved between
+  two pictures, 40 ms of drawing at once. **Cost:** less at the worst; the same in sum. Approved.
 - v1.55 (2026-12-28, Phase 16 slice B): walks to the front doors beside generated streets (REND-49; Spec 24, TOWN-46). The roads' lists lie in their textures 256 pieces and 512 drives to a row, since a large town has more pieces than a texture has rows. Approved.
 - v1.54 (2026-12-28, Phase 16 slice A): only what is in view of the simulated town is drawn (REND-51, decision 32), and typed buildings without damage in few boxes (REND-52, decision 33). Found by the user: four towns were choppy. The picture is the same, but for doors in the look-only city, gray strips on walls and dotted seams on roofs. **Cost:** none in the physics step, and less in the picture. Frame test,
   Apple M5, High, 1920 × 1080, an EF4 over four towns, one run each: from 100 m up 84% of frames on time before and 99.8% now; from the chaser's view 99.2% and 98.6%; with quick turns and jumps 97.5% and 98.3%. The mixed town with the city all round: 95.7% and 99.2% from the chaser's view. Approved.

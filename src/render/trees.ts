@@ -13,7 +13,7 @@ import { pressureZ } from "../core/trees/load";
 import { upright } from "../core/trees/debris";
 import type { TreeStand } from "../sim/trees";
 import { grown } from "../core/math/grow";
-import { FAR_SHAPES, TREE_SHAPES } from "../config/render";
+import { FAR_SHAPES, TREE_POSES, TREE_SHAPES } from "../config/render";
 import { TREES } from "../config/trees";
 import { crownArea } from "../core/trees/tree";
 import type { BodyView } from "./bodyView";
@@ -233,6 +233,8 @@ export function createTreeLayer(): TreeLayer {
   const dmg: Partial<Record<MeshKey, THREE.InstancedBufferAttribute>> = {};
   // Leaves left as last drawn, and the losses since the leaf layer last took them.
   let leafDrawn = new Float32Array(0);
+  /** Trees farther off that moved and aren't posed anew yet, the longest waiting first (REND-53). */
+  const late = new Set<number>();
   /** Trees that have their slots. */
   let known = 0;
   let losses: LeafLoss[] = [];
@@ -567,13 +569,31 @@ export function createTreeLayer(): TreeLayer {
       if (stand.specs.length > had) extend(stand, eye);
       const crossed = distance.crossed(eye, FAR_SHAPES.trees);
       for (const i of crossed) cross(i, stand.specs[i]!.kind === "pine" ? "pine" : "hardwood");
-      if (!all && known === had && !crossed.length && stand.version === lastVersion && falling.size === 0 && !bodies?.moving.size && !stand.leanChanged) return;
+      if (!all && known === had && !crossed.length && stand.version === lastVersion && falling.size === 0 && !bodies?.moving.size && !stand.leanChanged && !late.size) return;
       const M = meshes!;
-      const posed = (i: number) => pose(stand, i, time, damageColors, !all);
-      if (all) for (let i = 0; i < stand.specs.length; i++) posed(i);
+      const posed = (i: number) => {
+        late.delete(i);
+        pose(stand, i, time, damageColors, !all);
+      };
+      const off = (i: number) => {
+        const t = stand.specs[i]!;
+        return !!eye && (t.x - eye.x) ** 2 + eye.y ** 2 + (t.z - eye.z) ** 2 > TREE_POSES.near ** 2;
+      };
+      if (all) {
+        late.clear();
+        for (let i = 0; i < stand.specs.length; i++) posed(i);
+      }
       else {
         for (let i = had; i < known; i++) posed(i);
-        for (const i of stand.takeViewChanges()) posed(i);
+        for (const i of stand.takeViewChanges()) {
+          if (off(i)) late.add(i);
+          else posed(i);
+        }
+        let n = Math.max(TREE_POSES.least, Math.ceil(late.size * TREE_POSES.share));
+        for (const i of late) {
+          if (n-- <= 0) break;
+          posed(i);
+        }
         for (const i of [...falling]) posed(i);
         if (bodies) for (const i of bodies.moving) posed(i);
       }
