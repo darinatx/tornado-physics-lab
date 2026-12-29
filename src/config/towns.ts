@@ -107,7 +107,7 @@ export const TOWN_STREETS = {
   rows: 86,
   rowsLeast: 72,
   /** Two streets need this much between their middle lines for a row of homes along each, back to back (m; measured on laid out tiles: at 66 m half of
-   *  the homes had no other behind them, from 72 on one in thirty). */
+   *  the homes had no other behind them, from 72 on one in twenty or fewer). */
   rowsTwo: 72,
   rowsMost: 116,
   /** So much farther in than its lots need may the outermost of them lie, to come out at an opening (m). */

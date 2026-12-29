@@ -5,13 +5,15 @@ import { ROADS } from "../../src/config/roads";
 import { STREETS } from "../../src/config/terrain";
 import { TILE } from "../../src/config/towns";
 import type { Age } from "../../src/config/towns";
-import { nearestOnPath, pathAt, throughPoints } from "../../src/core/terrain/paths";
+import { crossPaths, nearestOnPath, pathAt, throughPoints } from "../../src/core/terrain/paths";
 import { DRIVE, roadDistance, roadSurface } from "../../src/core/terrain/roads";
 import { createHouse } from "../../src/core/damage/building";
 import { townDoorX } from "../../src/core/damage/layout";
 import { garageDoorWidth } from "../../src/sim/streets";
 import { agesPlan } from "../../src/sim/towns/ages";
 import { Places } from "../../src/sim/towns/homes";
+import { hoodsOf } from "../../src/sim/towns/hoods";
+import { LAYOUTS } from "../../src/sim/towns/layouts";
 import { outOf, StreetGraph } from "../../src/sim/towns/streetGraph";
 import { homeRng, layTile, openingsOf, tileStreets, wallDistance } from "../../src/sim/towns/tile";
 import type { Tile, TilePlan } from "../../src/sim/towns/tile";
@@ -81,6 +83,48 @@ describe("Spec 24 — the streets of a tile", () => {
       expect(is[age]![2] / length, `segments, ${AGE_NAMES[age]}: ${is[age]![2].toFixed(0)} m`).toBeGreaterThan(0.8);
       expect(is[age]![2] / length).toBeLessThan(1.2);
     });
+  });
+
+  test("TOWN-47: neighborhoods side by side differ, every layout is used, few quarters have a street all round, and the two ages with rows can be told apart", () => {
+    const whole = (n: number, age: Age): TilePlan => ({ ...agesPlan(n), nx: 4, x0: 0, z0: 0, ageAt: (i, j) => (i >= 0 && j >= 0 && i < 4 && j < 4 ? age : null) });
+    // (More than a corner of it: 40 m.)
+    const over = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0) > 40;
+    const next = (a0: number, a1: number, b0: number, b1: number) => Math.abs(a1 - b0) < 1 || Math.abs(b1 - a0) < 1;
+    const ends = ([1, 3] as const).map((age) => {
+      const count = LAYOUTS[age].map(() => 0);
+      let [all, same, round, circles, nodes, tiles] = [0, 0, 0, 0, 0, 0];
+      for (const n of MANY) {
+        const p = whole(n, age);
+        const hoods = Array.from({ length: 16 }, (_, k) => hoodsOf(p, k % 4, k >> 2)).flat();
+        for (const [k, a] of hoods.entries()) {
+          count[a.look.layout]!++;
+          all++;
+          for (const b of hoods.slice(k + 1)) {
+            const beside = (next(a.x, a.x + a.w, b.x, b.x + b.w) && over(a.z, a.z + a.h, b.z, b.z + b.h)) || (next(a.z, a.z + a.h, b.z, b.z + b.h) && over(a.x, a.x + a.w, b.x, b.x + b.w));
+            if (beside && a.look.layout === b.look.layout && a.look.turned === b.look.turned) same++;
+          }
+        }
+        for (const [i, j] of [[0, 0], [2, 1]] as const) {
+          const g = tileStreets(p, i, j);
+          tiles++;
+          nodes += g.nodes.filter((q) => !q.road).length;
+          circles += g.nodes.filter((q) => q.circle).length;
+          // A street along a side: at nine in ten places of the line where the first street behind a main road lies, but for the corners.
+          const along = [0, 1, 2, 3].filter((k) => {
+            const e = k % 2 ? TILE - 66 : 66;
+            const at = Array.from({ length: 36 }, (_, m) => 135 + m * 15).map((d) => (k < 2 ? [i * TILE + e, j * TILE + d] : [i * TILE + d, j * TILE + e]) as [number, number]);
+            const on = at.filter(([x, z]) => g.edges.some((s) => [nearestOnPath(s.path, x, z)].some((q) => q.d < 30 && Math.abs(k < 2 ? Math.sin(q.h) : Math.cos(q.h)) > 0.8)));
+            return on.length > 0.9 * at.length;
+          });
+          if (along.length === 4) round++;
+        }
+      }
+      expect(same, `${AGE_NAMES[age]}: side by side with the same layout in the same direction`).toBe(0);
+      count.forEach((c, k) => expect(c / all, `${AGE_NAMES[age]}: ${LAYOUTS[age][k]!.name}`).toBeGreaterThan(1 / 15));
+      expect(round / tiles, `${AGE_NAMES[age]}: a street along all four sides`).toBeLessThanOrEqual(0.1);
+      return circles / nodes;
+    });
+    expect(ends[1]! / ends[0]!, `dead ends since 2000 against the 1950s and 60s: ${ends.map((e) => (100 * e).toFixed(1)).join(" and ")}%`).toBeGreaterThan(2);
   });
 
   test("TOWN-41: streets that meet a main road from its two sides are one or clearly apart", () => {
@@ -170,6 +214,42 @@ describe("Spec 24 — homes along a tile's streets", () => {
         if (!old) for (let u = drive; u < door; u += 0.3) if (!paved(u, 1.8)) throw new Error(`${name}, home ${k}: its walk doesn't reach the drive`);
       });
     });
+  });
+
+  test("TOWN-48: streets side by side leave room for a row of homes along each, and hardly any land lies far from every home and street", () => {
+    const whole = (n: number, age: Age): TilePlan => ({ ...agesPlan(n), nx: 2, x0: 0, z0: 0, ageAt: (i, j) => (i >= 0 && j >= 0 && i < 2 && j < 2 ? age : null) });
+    for (const age of [1, 2, 3] as const) {
+      let [homes, single, land, far] = [0, 0, 0, 0];
+      for (const n of MANY)
+        for (const [i, j] of [[0, 0], [1, 1]] as const) {
+          const t = layTile(whole(n, age), i, j);
+          const places = new Places<Tile["homes"][number]>(40);
+          for (const h of t.homes) places.add(h);
+          for (const h of t.homes) {
+            homes++;
+            // From the street it faces straight back: another street within 72 m that runs the same way, and no other home before it.
+            const front = t.streets.map((q) => nearestOnPath(q.path, h.x, h.z)).reduce((a, b) => (b.d < a.d ? b : a));
+            const back = Math.atan2(h.z - front.z, h.x - front.x);
+            const ray = [{ x: h.x, z: h.z, h: back, k: 0, l: 72 - front.d }];
+            const behind = t.streets.flatMap((q) => crossPaths(ray, q.path).map((c) => ({ s: c.s, h: pathAt(q.path, c.t).h }))).sort((a, b) => a.s - b.s)[0];
+            if (!behind || Math.abs(Math.sin(behind.h - front.h)) > 0.5) continue;
+            const alone = places.every(h.x, h.z, 80, (o) => {
+              const [x, z] = [o.x - h.x, o.z - h.z];
+              const u = x * Math.cos(back) + z * Math.sin(back);
+              return o === h || u < 8 || u > behind.s || Math.abs(z * Math.cos(back) - x * Math.sin(back)) > 16;
+            });
+            if (alone) single++;
+          }
+          for (let u = 54; u < TILE - 50; u += 12)
+            for (let v = 54; v < TILE - 50; v += 12) {
+              const [x, z] = [i * TILE + u, j * TILE + v];
+              land++;
+              if (places.every(x, z, 44, (h) => wallDistance(h.spec, x, z) > 32) && t.streets.every((q) => nearestOnPath(q.path, x, z).d > 32)) far++;
+            }
+        }
+      expect(single / homes, `${AGE_NAMES[age]}: homes alone between two streets, ${((100 * single) / homes).toFixed(2)}%`).toBeLessThanOrEqual(0.01);
+      expect(far / land, `${AGE_NAMES[age]}: land far from homes and streets, ${((100 * far) / land).toFixed(2)}%`).toBeLessThanOrEqual(0.015);
+    }
   });
 
   test("TOWN-40: every circle has homes on both sides, and no strip of land between streets is left without", () => {
