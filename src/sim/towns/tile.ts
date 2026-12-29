@@ -60,6 +60,8 @@ export interface TilePlan {
   ground?: Ground;
   /** Highways and ramps in a tile and close round it. */
   paving?(i: number, j: number): { path: Path; cls: RoadClassId }[];
+  /** A whole town's: its tiles round off the crossings of its main roads and carry the poles along them. (The four square miles lay their own.) */
+  whole?: boolean;
 }
 
 /** Where streets may come out on a tile's edge (m from its first corner): the tile before it (west, north) and the one after. */
@@ -274,6 +276,7 @@ export function layTile(p: TilePlan, i: number, j: number): Tile {
     return cls ? [{ cls, path: edgeLine(p, alongZ, a, b), inward }] : [];
   });
   const ways = p.paving?.(i, j) ?? [];
+  const crossings = p.whole ? mainCrossings(p, i, j) : [];
   const stretches: Stretch[] = [
     ...streets.flatMap((s) => curvesOf(s.path).map((curve): Stretch => ({ curve, cls: "local" }))),
     ...circles.map((c): Stretch => ({ curve: { kind: "line", a: { x: c.x, z: c.z }, b: { x: c.x, z: c.z } }, cls: "local", half: ROADS.circle })),
@@ -288,15 +291,20 @@ export function layTile(p: TilePlan, i: number, j: number): Tile {
       }
     return cornersAt(n, legs, STREETS.cornerRadius);
   });
-  // Homes keep off the main roads' strips, not only their curbs.
-  const keep: Paved[] = [...streets.map((s) => ({ path: s.path, half: STREETS.half })), ...edges.map((e) => ({ path: e.path, half: TOWN_ROADS.strip[e.cls] / 2 - TOWN_LOTS.behindStrip }))];
-  const curbs = new CurbIndex(x, z, TILE, keep, circles.map((c) => ({ x: c.x, z: c.z, r: ROADS.circle })));
+  // Homes keep off the main roads' strips, not only their curbs: those round the tile, and where the next ones begin.
+  const keep: Paved[] = [...streets.map((s) => ({ path: s.path, half: STREETS.half })), ...[...edges, ...crossings.flatMap((c) => c.legs)].map((e) => ({ path: e.path, half: TOWN_ROADS.strip[e.cls] / 2 - TOWN_LOTS.behindStrip }))];
+  // (The rounded corners where main roads cross: a disc from where the two curbs would meet out to the arc.)
+  const rounded = crossings.flatMap((c) => c.corners).map((c) => {
+    const out = c.r / Math.max(0.3, Math.cos(c.sweep));
+    return { x: c.c.x + c.mid.x * out, z: c.c.z + c.mid.z * out, r: out - c.r };
+  });
+  const curbs = new CurbIndex(x, z, TILE, keep, [...circles.map((c) => ({ x: c.x, z: c.z, r: ROADS.circle })), ...rounded]);
   const age = p.ageAt(i, j);
   // Before 1950 homes face the main roads too.
   const faced: HomeStreet[] =
     age !== 0 ? [] : edges.map((e) => ({ path: e.path, len: TILE, meets: graph.nodes.filter((n) => n.road && nearestOnPath(e.path, n.x, n.z).d < 0.05).map(() => 0), main: { side: e.inward, setback: TOWN_ROADS.strip[e.cls] / 2 + TOWN_LOTS.front, half: ROAD_CLASSES[e.cls].half } }));
   const homes = age === null ? [] : homesOf([...streets, ...faced], circles, curbs, age, draws(p.number, FOR.lots, i, j), homeId(p, i, j), (b) => frontOf(p, b, age), p.ground).map((h) => withDrive(p, h, age));
-  const net = roadNet([...stretches, ...edges.flatMap((e) => curvesOf(e.path).map((curve): Stretch => ({ curve, cls: e.cls }))), ...ways.flatMap((w) => curvesOf(w.path).map((curve): Stretch => ({ curve, cls: w.cls })))], corners, homes.map((h) => h.drive));
+  const net = roadNet([...stretches, ...edges.flatMap((e) => curvesOf(e.path).map((curve): Stretch => ({ curve, cls: e.cls }))), ...ways.flatMap((w) => curvesOf(w.path).map((curve): Stretch => ({ curve, cls: w.cls }))), ...crossings.flatMap((c) => c.stretches)], [...corners, ...crossings.flatMap((c) => c.corners)], homes.map((h) => h.drive));
   const walls = new Places<TileHome>(30);
   for (const h of homes) walls.add(h);
   const trees = treesOf(p, i, j, streets, homes, walls, net);
@@ -361,7 +369,52 @@ export const poleFree = (net: RoadNet, walls: Places<TileHome>, trunks: Places<T
   walls.every(q.x, q.z, 12 + POLES.wallClear, (h) => wallDistance(h.spec, q.x, q.z) > POLES.wallClear) &&
   trunks.every(q.x, q.z, 3, (t) => Math.hypot(t.x - q.x, t.z - q.z) > t.dbh / 2 + POLES.trunkClear);
 
-/** Lines along every other longer street. */
+/** The main roads that meet at each corner of a tile: the first few meters of those that lead away from it, and the corners between them all. So
+ *  every tile at a crossing has the whole of it. */
+function mainCrossings(p: TilePlan, i: number, j: number): { legs: Leg[]; stretches: Stretch[]; corners: Corner[] }[] {
+  return ([[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]] as const).map(([a, b]) => {
+    const c = cornerOfTile(p, a, b);
+    const legs = ([[true, a, b - 1, -Math.PI / 2], [true, a, b, Math.PI / 2], [false, a - 1, b, Math.PI], [false, a, b, 0]] as const).flatMap(([alongZ, x, z, h]): Leg[] => {
+      const cls = p.roadAt(alongZ, x, z);
+      return cls ? [{ cls, path: [{ ...c, h, k: 0, l: 40 }] }] : [];
+    });
+    return { legs, stretches: legs.flatMap((l) => curvesOf(l.path).map((curve): Stretch => ({ curve, cls: l.cls }))), corners: legs.length > 1 ? cornersAt(c, legs, TOWN_ROADS.corner) : [] };
+  });
+}
+
+/** Whether a line of poles runs along the main road on a tile's west (`alongZ`) or north edge: beside built-up land, and along every arterial. */
+const mainLine = (p: TilePlan, alongZ: boolean, i: number, j: number): boolean => {
+  const cls = p.roadAt(alongZ, i, j);
+  return cls !== null && (cls === "arterial" || p.ageAt(i, j) !== null || (alongZ ? p.ageAt(i - 1, j) : p.ageAt(i, j - 1)) !== null);
+};
+/**
+ * The lines along a tile's own two main roads, west and north, on the side toward the tile. Each begins behind the crossing it starts at; where
+ * the next tile's goes on, it ends just before that one's first pole, across the crossing: two poles side by side, each held by its guy.
+ */
+function mainPoles(p: TilePlan, i: number, j: number, free: (q: Point) => boolean, id0: number, line0: number): PoleSpec[] {
+  const at = cornerOfTile(p, i, j);
+  const out: PoleSpec[] = [];
+  let line = line0;
+  for (const alongZ of [true, false]) {
+    if (!mainLine(p, alongZ, i, j)) continue;
+    const next = alongZ ? ([i, j + 1] as const) : ([i + 1, j] as const);
+    /** From a crossing's middle to the first pole behind it. */
+    const back = (a: number, b: number) => {
+      const cross = ([[!alongZ, a, b], [!alongZ, alongZ ? a - 1 : a, alongZ ? b : b - 1]] as const).map(([z, x, y]) => p.roadAt(z, x, y));
+      return Math.max(0, ...cross.map((c) => (c ? ROAD_CLASSES[c].half + TOWN_ROADS.corner + TOWN_ROADS.poleOff : 0)));
+    };
+    const from = back(i, j);
+    const to = TILE + (mainLine(p, alongZ, ...next) ? back(...next) - TOWN_ROADS.polePair : -back(...next));
+    const off = ROAD_CLASSES[p.roadAt(alongZ, i, j)!].half + TOWN_ROADS.poleBehind;
+    const r = draws(p.number, FOR.poles, -1 - Number(alongZ), i, j);
+    const row = polesAlong(r, (s) => (alongZ ? { x: at.x + off, z: at.z + from + s } : { x: at.x + from + s, z: at.z + off }), to - from, free, id0 + out.length, line);
+    out.push(...row);
+    if (row.length) line = row[row.length - 1]!.line + 1;
+  }
+  return out;
+}
+
+/** Lines along every other longer street, and in a whole town along the main roads. */
 function polesIn(p: TilePlan, i: number, j: number, streets: Tile["streets"], walls: Places<TileHome>, trees: readonly TreeSpec[], net: RoadNet): PoleSpec[] {
   const r = draws(p.number, FOR.poles, i, j);
   const trunks = new Places<TreeSpec>(12);
@@ -387,7 +440,10 @@ function polesIn(p: TilePlan, i: number, j: number, streets: Tile["streets"], wa
     out.push(...row);
     if (row.length) line = row[row.length - 1]!.line + 1;
   }
-  return out;
+  if (!p.whole) return out;
+  // (Clear of the lines along its streets, and of the land highways keep: a line ends on one side of it and goes on on the other.)
+  const clear = (q: Point) => free(q) && (p.ground?.clear?.(q.x, q.z) ?? 1) > 0 && out.every((o) => Math.hypot(o.x - q.x, o.z - q.z) > 8);
+  return [...out, ...mainPoles(p, i, j, clear, out.length, line)];
 }
 
 function carsOf(p: TilePlan, i: number, j: number, streets: Tile["streets"], homes: readonly TileHome[], net: RoadNet): VehicleSpec[] {

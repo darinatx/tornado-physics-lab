@@ -266,8 +266,9 @@ export function createPoleLayer(): PoleLayer {
     const n = stand.specs.length;
     const g = shapes();
     braces = stand.specs.flatMap((p, i) => (p.stay?.brace ? [i] : []));
-    const mk = (geo: THREE.BufferGeometry, n = stand.specs.length) => {
+    const mk = (name: string, geo: THREE.BufferGeometry, n = stand.specs.length) => {
       const o = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), Math.max(n, 1));
+      o.name = name;
       o.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       o.frustumCulled = false;
       o.count = n;
@@ -288,9 +289,10 @@ export function createPoleLayer(): PoleLayer {
     geo.setAttribute("aW", w);
     geo.instanceCount = n * W;
     const wires: THREE.Mesh<THREE.InstancedBufferGeometry> = new THREE.Mesh(geo, wireMat);
+    wires.name = "wires";
     wires.frustumCulled = false;
     group.add(wires);
-    parts = { pole: mk(g.pole), arm: mk(g.arm), brace: mk(g.pole.clone(), braces.length), wires, a, b, w };
+    parts = { pole: mk("pole", g.pole), arm: mk("arm", g.arm), brace: mk("brace", g.pole.clone(), braces.length), wires, a, b, w };
     const { order, from } = inCells(n, (i) => stand.specs[i]!);
     slot = new Uint32Array(n);
     order.forEach((i, r) => (slot[i] = r));

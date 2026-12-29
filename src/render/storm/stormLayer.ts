@@ -316,13 +316,13 @@ const APRON_HALF = 120_000; // m
 const APRON_FAR = 150_000; // m: camera far plane during the storm pass, to reach the apron's edge
 let apron: THREE.Mesh | null | undefined;
 function groundApron(scene: THREE.Scene): THREE.Mesh | null {
-  // (The look-only city's ground goes as far: Spec 06, REND-50.)
-  if (scene.userData.city) return null;
+  // (A generated town's ground goes as far: Spec 06, REND-50.)
+  if (scene.userData.wideGround) return null;
   if (apron !== undefined) return apron;
   let ground: THREE.Mesh | null = null;
   scene.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (ground || !m.isMesh || m.userData.city || !(m.material instanceof THREE.MeshLambertMaterial) || !m.material.map) return;
+    if (ground || !m.isMesh || m.userData.wide || !(m.material instanceof THREE.MeshLambertMaterial) || !m.material.map) return;
     const b = new THREE.Box3().setFromObject(m);
     if (b.max.x - b.min.x > 5000 && b.max.y - b.min.y < 1) ground = m;
   });

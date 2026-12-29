@@ -4,9 +4,8 @@
  *   npm run bench:frames                    the working tree
  *   npm run bench:frames -- abc1234         that commit and the working tree, in turns (A B, B A)
  *   npm run bench:frames -- --runs 2        the page this many times (each version, with a commit; default 1, or 2 with a commit)
- *   npm run bench:frames -- --city          with the look-only city all round, from two cameras more (100 m above it; quick turns and jumps)
- *   npm run bench:frames -- --town four     load time and memory with another town (the Start view only)
- *   npm run bench:frames -- --views chaser,above   only these cameras, for trying things out (with --city --passes: what the city costs from each)
+ *   npm run bench:frames -- --town large:1  another town, from two cameras more (100 m above it; quick turns and jumps)
+ *   npm run bench:frames -- --views chaser,above   only these cameras, for trying things out (with --town large:1 --passes: what its tiles cost from each)
  *   npm run bench:frames -- --passes        what each pass and each part of the town costs
  *   npm run bench:frames -- --profile       which functions the main thread's time goes to (unminified build)
  *   npm run bench:frames -- --json out.json also keep every frame's figures
@@ -36,7 +35,6 @@ const port = Number(take("--port") ?? 5195);
 const wantedRuns = take("--runs");
 const passes = has("--passes");
 const profile = has("--profile");
-const city = has("--city");
 const town = take("--town");
 const views = take("--views");
 const ref = args[0];
@@ -56,7 +54,7 @@ const dirs: Record<string, string> = { ...(base ? { a: build(base.dir, "a") } : 
 // A B, then B A: alternate which goes first.
 const order = Array.from({ length: runs }, (_, i) => (!base ? ["b"] : i % 2 ? ["b", "a"] : ["a", "b"])).flat();
 const got: { version: string; report: FrameReport }[] = [];
-const address = (k: number) => `/${order[k]}/?run=${k + 1}${passes ? "&passes" : ""}${profile ? "&profile" : ""}${city ? "&city" : ""}${town ? `&town=${town}` : ""}${views ? `&views=${views}` : ""}`;
+const address = (k: number) => `/${order[k]}/?run=${k + 1}${passes ? "&passes" : ""}${profile ? "&profile" : ""}${town ? `&town=${town}` : ""}${views ? `&views=${views}` : ""}`;
 
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".md": "text/plain" };
 const server = createServer((req, res) => {
@@ -155,7 +153,7 @@ function finish(): void {
   }
   if (profile) for (const { report } of got) for (const r of report.runs) if (r.trace) console.log(`\n${profileRows(r).join("\n")}`);
   console.log(`\nLoad and memory:`);
-  for (const { version, report: r } of got) console.log(`  ${label(version).padEnd(32)} first picture after ${(r.loadMs / 1000).toFixed(1)} s; all threads ${MB(r.memory.all)}, the page's own ${MB(r.memory.heap)}, graphics ${MB(r.memory.gpu)}${r.city ? `; the city's buffers ${MB(r.city.bytes)} (${r.city.tiles} tiles held, ${r.city.full} in full)` : ""}`);
+  for (const { version, report: r } of got) console.log(`  ${label(version).padEnd(32)} first picture after ${(r.loadMs / 1000).toFixed(1)} s; all threads ${MB(r.memory.all)}, the page's own ${MB(r.memory.heap)}, graphics ${MB(r.memory.gpu)}${r.tiles ? `; the tiles' buffers ${MB(r.tiles.bytes)} (${r.tiles.tiles} tiles held, ${r.tiles.full} in full)` : ""}`);
   if (json) {
     writeFileSync(json, JSON.stringify(got));
     console.log(`\nEvery frame: ${json}`);

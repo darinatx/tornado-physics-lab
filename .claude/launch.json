@@ -123,7 +123,7 @@
       "port": 5195
     },
     {
-      "name": "frame-test-city",
+      "name": "frame-test-town",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
         "run",
@@ -131,37 +131,16 @@
         "--",
         "--timed",
         "--label",
-        "frame test, city all round",
-        "--",
-        "npm",
-        "run",
-        "bench:frames",
-        "--",
-        "--city",
-        "--json",
-        "bench/frames-city.json"
-      ],
-      "port": 5195
-    },
-    {
-      "name": "frame-test-four",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": [
-        "run",
-        "queue",
-        "--",
-        "--timed",
-        "--label",
-        "frame test, four towns",
+        "frame test, large city",
         "--",
         "npm",
         "run",
         "bench:frames",
         "--",
         "--town",
-        "four",
+        "large:1",
         "--json",
-        "bench/frames-four.json"
+        "bench/frames-town.json"
       ],
       "port": 5195
     },
@@ -174,13 +153,14 @@
         "--",
         "--timed",
         "--label",
-        "frame test, city from two cameras",
+        "frame test, large city from two cameras",
         "--",
         "npm",
         "run",
         "bench:frames",
         "--",
-        "--city",
+        "--town",
+        "large:1",
         "--passes",
         "--views",
         "chaser,above",

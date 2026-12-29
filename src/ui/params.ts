@@ -96,7 +96,7 @@ export function createPanel(
   const townChoice = { town: sim.town };
   tip(
     gui
-      .add(townChoice, "town", { "Mixed town": "mixed", "Houses only": "houses", "Four square miles by age (preview)": "ages", "Four mixed towns (preview)": "four" } satisfies Record<string, TownId>)
+      .add(townChoice, "town", { "Mixed town": "mixed", "Houses only": "houses", "Rural town (preview)": "rural:1", "Small town (preview)": "small:1", "Medium city (preview)": "medium:1", "Large city (preview)": "large:1", "Major metro (preview)": "major:1", "Four square miles by age (preview)": "ages", "Four mixed towns (preview)": "four" } satisfies Record<string, TownId>)
       .name("Town")
       .onChange((town: TownId) => {
         sim.reset(undefined, town);
@@ -220,10 +220,6 @@ export function createPanel(
   tip(
     display.add(state, "damageColors").name("Damage colors").onChange(emit),
     "Tint buildings by damage: yellow (minor) → orange → red → purple (swept away). The same color means about the same wind on every kind of building. Off shows their real colors.",
-  );
-  tip(
-    display.add(state, "city").name("City all round (look only)").onChange(emit),
-    "Repeats the mixed town out to the horizon on every side, to try out how a large city looks and what it costs to draw. A picture only: the storm doesn't feel or damage what is out there. Works with the mixed town.",
   );
   tip(display.add(state, "arrows").name("Wind arrows").onChange(emit), "Arrows showing wind direction and speed at 10 m, colored by EF rating.");
   tip(

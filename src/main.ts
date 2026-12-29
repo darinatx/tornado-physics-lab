@@ -28,6 +28,7 @@ import { showReport } from "./ui/report/view";
 import { specVersions } from "./sim/report/specDocs";
 import { reportFromJson } from "./sim/report/export";
 import { radarDebris } from "./core/radar/debris";
+import { isGenerated } from "./sim/towns/townId";
 
 const app = document.getElementById("app")!;
 // The whole sim runs in a worker (Spec 08 v1.11); this thread draws from its mirror. The worker
@@ -98,15 +99,12 @@ const openReport = (report: Report | Promise<Report> = reports!.current()) => {
     })
     .catch((e: Error) => alert(`The report couldn't be built: ${e.message}`));
 };
-/** The look-only city is wanted round the mixed town (Spec 24). */
-let cityRound = false;
 const panel = createPanel(sim, (state) => {
   view.setFollow(state.follow);
   view.setLayers({ arrows: state.arrows, funnel: state.funnel, tracers: state.tracers, debris: state.debris, roughness: state.roughness, peakWind: state.peakWind });
   roughLegend?.setVisible(state.roughness);
   peakLegend?.setVisible(state.peakWind);
   view.setDamageColors(state.damageColors);
-  cityRound = state.city;
   view.setDebrisScale(state.enlargeDebris ? 3 : 1);
   view.setBrightness(state.brightness);
   view.setInflow(state.inflowDpd);
@@ -317,7 +315,7 @@ function frame(now: number): void {
   // While a report covers the screen, the scene under it isn't redrawn (the physics runs on, and
   // the scene catches up when the report closes): ~6 ms a frame back for the sim (Phase 8 slice D).
   if (!reportView?.open) {
-    view.setCity(cityRound && sim.town === "mixed" ? sim.seed : null);
+    view.setTown(isGenerated(sim.town) ? sim.town : null);
     view.draw(f.prev, f.curr, f.alpha);
     probe.update(f.curr, panel.state.probeHeight);
   }
@@ -350,7 +348,6 @@ void frameTest?.start({
     quality.controller.set("high");
     applyTier(view, "high");
   },
-  city: () => (cityRound = true),
 });
 
 let resized: number | undefined;

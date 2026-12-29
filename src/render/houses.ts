@@ -332,8 +332,11 @@ const MOST_GABLES = 2;
 
 export function createHouseLayer(): HouseLayer {
   const group = new THREE.Group();
-  const boxes = new RunMesh(group, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial());
-  const gables = new RunMesh(group, gableGeometry(), new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), MOST_GABLES);
+  const [box, gable] = [new THREE.BoxGeometry(1, 1, 1), gableGeometry()];
+  // (By these names a generated town's tiles find the shapes: townView.ts.)
+  [box.name, gable.name] = ["box", "gable"];
+  const boxes = new RunMesh(group, box, new THREE.MeshLambertMaterial());
+  const gables = new RunMesh(group, gable, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), MOST_GABLES);
   let distance = new FarList(0, () => ({ x: 0, z: 0 }));
   let lastList: readonly Building[] | null = null;
   let lastColors: boolean | null = null;

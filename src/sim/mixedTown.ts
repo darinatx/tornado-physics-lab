@@ -2,6 +2,7 @@
  * The mixed town (Spec 05 v1.1): a hand-planned small city on the houses-only town's street grid.
  * Zones are whole blocks; the rest keep their houses. Zones join as their types are built.
  */
+import type { GeneratedId } from "./towns/townId";
 import type { BlockTypeId, BuildingKind } from "../config/blockTypes";
 import { BLOCK_TYPES, blockTypePlural } from "../config/blockTypes";
 import { PARK_PATHS, PARKING, STREETS } from "../config/terrain";
@@ -18,7 +19,7 @@ import { townCover } from "./terrain";
 
 /** The two hand-planned towns (Spec 05), and the previews of generated ones (Spec 24; `previewTowns.ts`). */
 export type HandTownId = "houses" | "mixed";
-export type TownId = HandTownId | "ages" | "four";
+export type TownId = HandTownId | "ages" | "four" | GeneratedId;
 
 /** The town the app opens on (the user's choice, 2026-12-21); the sim itself defaults to houses. */
 export const APP_TOWN: TownId = "mixed";

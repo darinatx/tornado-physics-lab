@@ -94,6 +94,7 @@ export class RunMesh {
 
   private make(slots: number): void {
     const mesh = new THREE.InstancedMesh(this.geometry, this.material, Math.max(slots, 1));
+    mesh.name = this.geometry.name;
     mesh.frustumCulled = false;
     mesh.setColorAt(0, color.setHex(0xffffff));
     this.group.add(mesh);

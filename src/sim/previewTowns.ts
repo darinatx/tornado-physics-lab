@@ -9,18 +9,21 @@ import { CITY, neighborhoodOf } from "./city";
 import { coverOf, mixedTownPlan } from "./mixedTown";
 import type { HandTownId, TownId } from "./mixedTown";
 import { agesCover, agesTown } from "./towns/ages";
+import { isGenerated } from "./towns/townId";
 import type { TownLayout } from "./world";
 
-export const isPreview = (town: TownId | undefined): town is Exclude<TownId, HandTownId> => town === "ages" || town === "four";
+type PreviewId = "ages" | "four";
+export const isPreview = (town: TownId | undefined): town is PreviewId => town === "ages" || town === "four";
 
 /** A preview town's layout. `lay`: how a mixed town is laid. */
-export function previewTown(seed: number, town: Exclude<TownId, HandTownId>, lay: (seed: number) => TownLayout, withTrees = true): TownLayout {
+export function previewTown(seed: number, town: PreviewId, lay: (seed: number) => TownLayout, withTrees = true): TownLayout {
   return town === "ages" ? agesTown(seed, withTrees) : fourTowns(seed, lay);
 }
 
 /** Any town's ground cover. */
 export function townCoverOf(town: TownId, seed: number, paving?: Paved | null): GroundCover {
   if (town === "ages") return agesCover(seed);
+  if (isGenerated(town)) return { base: "farmland", rects: [], cells: { x0: 0, z0: 0, size: 1, n: 0, lawn: new Uint8Array(0) } };
   if (town !== "four") return coverOf(town, seed, paving);
   // (The streets of the first of them only: their lookup is one grid's.)
   const one = coverOf("mixed", seed, paving);

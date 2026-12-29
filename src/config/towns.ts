@@ -8,12 +8,13 @@ export const TILE = SECTION / 2;
 export type TownType = "rural" | "small" | "medium" | "large" | "major";
 /** What a type's towns are drawn from (Spec 24, Types and Published data: whole urban areas, US Census Bureau). */
 export const TOWN_TYPES = {
-  /** Homes in all; homes a km² of the built-up area; the side of a piece of land that is built up at once; how far the plan reaches from the middle (m). */
-  rural: { homes: [24, 60], density: [200, 200], cell: SECTION / 8, half: 14000 },
-  small: { homes: [900, 1800], density: [420, 560], cell: SECTION / 8, half: 9656 },
-  medium: { homes: [23000, 40000], density: [260, 330], cell: SECTION / 4, half: 17000 },
-  large: { homes: [220000, 435000], density: [370, 400], cell: SECTION / 4, half: 43000 },
-  major: { homes: [2100000, 2500000], density: [490, 530], cell: SECTION / 4, half: 86000 },
+  /** Homes in all; homes a km² of the built-up area; the side of a piece of land that is built up at once; how far the plan reaches from the middle (m). `opensInside`: until
+   *  the path has a map of its own (Slice D), its middle lies over homes, not over the town's middle, where nothing stands yet but grass. */
+  rural: { homes: [24, 60], density: [200, 200], cell: SECTION / 8, half: 14000, opensInside: false },
+  small: { homes: [900, 1800], density: [420, 560], cell: SECTION / 8, half: 9656, opensInside: false },
+  medium: { homes: [23000, 40000], density: [260, 330], cell: SECTION / 4, half: 17000, opensInside: true },
+  large: { homes: [220000, 435000], density: [370, 400], cell: SECTION / 4, half: 43000, opensInside: true },
+  major: { homes: [2100000, 2500000], density: [490, 530], cell: SECTION / 4, half: 86000, opensInside: true },
 } as const;
 
 /** The outline (TOWN-05): it fills no more than this much of the box round it, and no edge toward the fields is straight for longer (m; estimates). */
@@ -186,6 +187,9 @@ export const TOWN_ROADS = {
   /** The shortest street with a line of poles, and how far a main road's stands behind its curb. */
   lineLeast: 130,
   poleBehind: 1.5,
+  /** Along a main road, its first pole's place behind a crossing's rounded corner, and how far the end of the line before it stands from that pole (estimates). */
+  poleOff: 3,
+  polePair: 4,
 } as const;
 
 /** Homes along streets. */
@@ -217,4 +221,13 @@ export const TOWN_LOTS = {
   /** Deepest and widest lot from a home's middle. */
   deep: 34.5,
   wide: 15,
+} as const;
+
+/** Tiles of a generated town that is built as the storm comes (Spec 24, Slice C). Lengths in m. */
+export const TOWN_TILES = {
+  /** Built when the storm's reach is this near, folded up again once it is this far past. */
+  ahead: 120,
+  behind: 400,
+  /** Laid-out tiles a thread keeps for the next time they are asked for. */
+  keep: 48,
 } as const;

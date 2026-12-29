@@ -54,6 +54,23 @@ export class ChangedSlots {
   }
 }
 
+/** Puts numbers (RGBA, floats) in a rectangle of a texture on the graphics card. The texture may have no data of its own here. */
+export type SendTexels = (tex: DataTexture, x: number, y: number, w: number, h: number, data: Float32Array) => void;
+export function texelSender(renderer: WebGLRenderer): SendTexels {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  return (tex, x, y, w, h, data) => {
+    renderer.initTexture(tex);
+    const { __webglTexture } = renderer.properties.get(tex) as { __webglTexture?: WebGLTexture };
+    if (!__webglTexture) return;
+    renderer.state.bindTexture(gl.TEXTURE_2D, __webglTexture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.FLOAT, data);
+    renderer.state.unbindTexture();
+  };
+}
+
 /** Puts rows `from` to `to` (exclusive) of a texture's data on the graphics card. */
 export type SendRows = (tex: DataTexture, from: number, to: number) => void;
 

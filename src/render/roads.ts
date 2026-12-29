@@ -39,63 +39,9 @@ export function roadTexels(n: RoadNet): RoadTexels {
   return { pieces, drives, cells, list };
 }
 
-export class RoadLayer {
-  readonly uniforms = {
-    roadOn: { value: 0 },
-    roadPieces: { value: null as THREE.Texture | null },
-    roadDrives: { value: null as THREE.Texture | null },
-    roadCells: { value: null as THREE.Texture | null },
-    roadList: { value: null as THREE.Texture | null },
-    /** The lookup's first corner (x, z) and its cells (x, z). */
-    roadGrid: { value: new THREE.Vector4(0, 0, 1, 1) },
-  };
-  private last: RoadNet | null = null;
-
-  constructor() {
-    this.fill({ pieces: rows(1, PIECES, PIECE), drives: rows(1, DRIVES, DRIVE), cells: new Float32Array(4), list: new Float32Array(ROW) }, 1, 1);
-  }
-
-  private fill(t: RoadTexels, nx: number, nz: number): void {
-    const u = this.uniforms;
-    const make = (slot: { value: THREE.Texture | null }, data: Float32Array, w: number, h: number, format: THREE.PixelFormat) => {
-      slot.value?.dispose();
-      const tex = new THREE.DataTexture(data, w, h, format, THREE.FloatType);
-      tex.minFilter = tex.magFilter = THREE.NearestFilter;
-      tex.needsUpdate = true;
-      slot.value = tex;
-    };
-    make(u.roadPieces, t.pieces, (PIECES * PIECE) / 4, t.pieces.length / (PIECES * PIECE), THREE.RGBAFormat);
-    make(u.roadDrives, t.drives, (DRIVES * DRIVE) / 4, t.drives.length / (DRIVES * DRIVE), THREE.RGBAFormat);
-    make(u.roadCells, t.cells, nx, nz, THREE.RGBAFormat);
-    make(u.roadList, t.list, ROW, t.list.length / ROW, THREE.RedFormat);
-  }
-
-  /** Draw these roads (null: none). */
-  set(n: RoadNet | null): void {
-    if (n === this.last) return;
-    this.last = n;
-    this.uniforms.roadOn.value = n ? 1 : 0;
-    if (!n) return;
-    this.fill(roadTexels(n), n.nx, n.nz);
-    this.uniforms.roadGrid.value.set(n.x0, n.z0, n.nx, n.nz);
-  }
-
-  /** `roadSurface(w, px)`: the paved color at world (x, z) and, in alpha, how much of the pixel (`px` m across in x and z) it covers. After
-   *  StreetLayer.glslHead, whose paint it uses. */
-  static readonly glslHead = `
-uniform float roadOn;
-uniform sampler2D roadPieces;
-uniform sampler2D roadDrives;
-uniform sampler2D roadCells;
-uniform sampler2D roadList;
-uniform vec4 roadGrid;
-vec4 roadPiece(int q, int k) { return texelFetch(roadPieces, ivec2((q % ${PIECES}) * ${PIECE / 4} + k, q / ${PIECES}), 0); }
-vec4 roadDrive(int q, int k) { return texelFetch(roadDrives, ivec2((q % ${DRIVES}) * ${DRIVE / 4} + k, q / ${DRIVES}), 0); }
-int roadEntry(int k) { return int(texelFetch(roadList, ivec2(k % ${ROW}, k / ${ROW}), 0).r + 0.5); }
-vec4 roadSurface(vec2 w, vec2 px) {
-  vec2 at = floor((w - roadGrid.xy) / ${f(ROADS.cell)});
-  if (at.x < 0.0 || at.y < 0.0 || at.x >= roadGrid.z || at.y >= roadGrid.w) return vec4(0.0);
-  vec4 cell = texelFetch(roadCells, ivec2(at), 0);
+/** The paved color at `w` from what its lookup cell lists, by `roadPiece`, `roadDrive` and `roadEntry`; `at`: the same place for the paint. */
+export const ROAD_IN = `
+vec4 roadIn(vec2 w, vec2 px, vec4 cell, vec2 at) {
   if (cell.y + cell.z < 0.5) return vec4(0.0);
   int from = int(cell.x + 0.5);
   int np = int(cell.y + 0.5);
@@ -185,6 +131,66 @@ vec4 roadSurface(vec2 w, vec2 px) {
     }
   }
   float rim = curb * ${f(STREETS.gutter + STREETS.curb)} / (half_ + ${f(STREETS.curb)});
-  return streetPaint(w, p, d, road, drive, 0.0, along, 0.0, afar, curb * ${f(STREETS.gutter)}, rim, curb);
+  return streetPaint(at, p, d, road, drive, 0.0, along, 0.0, afar, curb * ${f(STREETS.gutter)}, rim, curb);
+}`;
+
+export class RoadLayer {
+  readonly uniforms = {
+    roadOn: { value: 0 },
+    roadPieces: { value: null as THREE.Texture | null },
+    roadDrives: { value: null as THREE.Texture | null },
+    roadCells: { value: null as THREE.Texture | null },
+    roadList: { value: null as THREE.Texture | null },
+    /** The lookup's first corner (x, z) and its cells (x, z). */
+    roadGrid: { value: new THREE.Vector4(0, 0, 1, 1) },
+  };
+  private last: RoadNet | null = null;
+
+  constructor() {
+    this.fill({ pieces: rows(1, PIECES, PIECE), drives: rows(1, DRIVES, DRIVE), cells: new Float32Array(4), list: new Float32Array(ROW) }, 1, 1);
+  }
+
+  private fill(t: RoadTexels, nx: number, nz: number): void {
+    const u = this.uniforms;
+    const make = (slot: { value: THREE.Texture | null }, data: Float32Array, w: number, h: number, format: THREE.PixelFormat) => {
+      slot.value?.dispose();
+      const tex = new THREE.DataTexture(data, w, h, format, THREE.FloatType);
+      tex.minFilter = tex.magFilter = THREE.NearestFilter;
+      tex.needsUpdate = true;
+      slot.value = tex;
+    };
+    make(u.roadPieces, t.pieces, (PIECES * PIECE) / 4, t.pieces.length / (PIECES * PIECE), THREE.RGBAFormat);
+    make(u.roadDrives, t.drives, (DRIVES * DRIVE) / 4, t.drives.length / (DRIVES * DRIVE), THREE.RGBAFormat);
+    make(u.roadCells, t.cells, nx, nz, THREE.RGBAFormat);
+    make(u.roadList, t.list, ROW, t.list.length / ROW, THREE.RedFormat);
+  }
+
+  /** Draw these roads (null: none). */
+  set(n: RoadNet | null): void {
+    if (n === this.last) return;
+    this.last = n;
+    this.uniforms.roadOn.value = n ? 1 : 0;
+    if (!n) return;
+    this.fill(roadTexels(n), n.nx, n.nz);
+    this.uniforms.roadGrid.value.set(n.x0, n.z0, n.nx, n.nz);
+  }
+
+  /** `roadSurface(w, px)`: the paved color at world (x, z) and, in alpha, how much of the pixel (`px` m across in x and z) it covers. After
+   *  StreetLayer.glslHead, whose paint it uses. */
+  static readonly glslHead = `
+uniform float roadOn;
+uniform sampler2D roadPieces;
+uniform sampler2D roadDrives;
+uniform sampler2D roadCells;
+uniform sampler2D roadList;
+uniform vec4 roadGrid;
+vec4 roadPiece(int q, int k) { return texelFetch(roadPieces, ivec2((q % ${PIECES}) * ${PIECE / 4} + k, q / ${PIECES}), 0); }
+vec4 roadDrive(int q, int k) { return texelFetch(roadDrives, ivec2((q % ${DRIVES}) * ${DRIVE / 4} + k, q / ${DRIVES}), 0); }
+int roadEntry(int k) { return int(texelFetch(roadList, ivec2(k % ${ROW}, k / ${ROW}), 0).r + 0.5); }
+${ROAD_IN}
+vec4 roadSurface(vec2 w, vec2 px) {
+  vec2 at = floor((w - roadGrid.xy) / ${f(ROADS.cell)});
+  if (at.x < 0.0 || at.y < 0.0 || at.x >= roadGrid.z || at.y >= roadGrid.w) return vec4(0.0);
+  return roadIn(w, px, texelFetch(roadCells, ivec2(at), 0), w);
 }`;
 }

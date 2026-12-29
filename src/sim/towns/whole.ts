@@ -1,0 +1,149 @@
+/**
+ * A generated town as the sim and the picture use it (Spec 24, Slice C): its plan, its tiles in the world's coordinates, one lookup for all its
+ * roads, and its ground cover. A pure function of the town's type and number: every thread makes its own, and no layout is ever sent.
+ */
+import { TILE, TOWN_TILES, TOWN_TYPES, USE } from "../../config/towns";
+import type { TownType } from "../../config/towns";
+import type { HouseSpec } from "../../core/damage/types";
+import type { PoleSpec } from "../../core/poles/load";
+import type { RoadMap } from "../../core/terrain/paving";
+import type { RoadNet } from "../../core/terrain/roads";
+import type { GroundCover } from "../../core/terrain/roughness";
+import type { TreeSpec } from "../../core/trees/tree";
+import type { VehicleSpec } from "../vehicles";
+import type { GeneratedId } from "./townId";
+import { planTown } from "./plan";
+import type { TownPlan } from "./plan";
+import { homeRng, layTile } from "./tile";
+import type { TilePlan } from "./tile";
+import { townTiles } from "./townTiles";
+
+/** One tile of the town, in the world's coordinates. Trees, poles and cars are numbered within the tile, homes in the whole town. */
+export interface TownTile {
+  i: number;
+  j: number;
+  homes: HouseSpec[];
+  trees: TreeSpec[];
+  poles: PoleSpec[];
+  cars: VehicleSpec[];
+  /** Its roads, in the plan's coordinates: they lie (dx, dz) from the world's. */
+  net: RoadNet;
+}
+
+/** Where the path's middle lies when a town is first opened: the tile corner with the most homes within reach of a path (Slice D sets the path itself). */
+function openingPlace(p: TownPlan): { x: number; z: number } {
+  const main = p.centers.find((c) => c.main) ?? p.centers[0]!;
+  if (!TOWN_TYPES[p.type].opensInside) return { x: Math.round((main.x - p.x0) / TILE) * TILE + p.x0, z: Math.round((main.z - p.z0) / TILE) * TILE + p.z0 };
+  const N = p.n / p.q;
+  // Homes' share of each tile, and its sums from the first corner on.
+  const sum = new Float64Array((N + 1) ** 2);
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) {
+      let own = 0;
+      for (let k = 0; k < p.q * p.q; k++) if (p.use[(j * p.q + Math.floor(k / p.q)) * p.n + i * p.q + (k % p.q)] === USE.homes) own++;
+      sum[(j + 1) * (N + 1) + i + 1] = own / (p.q * p.q) + sum[j * (N + 1) + i + 1]! + sum[(j + 1) * (N + 1) + i]! - sum[j * (N + 1) + i]!;
+    }
+  const R = 4;
+  let best = { v: -Infinity, x: main.x, z: main.z };
+  for (let j = R; j <= N - R; j++)
+    for (let i = R; i <= N - R; i++) {
+      const at = (a: number, b: number) => sum[b * (N + 1) + a]!;
+      const share = (at(i + R, j + R) - at(i - R, j + R) - at(i + R, j - R) + at(i - R, j - R)) / (4 * R * R);
+      const [x, z] = [p.x0 + i * TILE, p.z0 + j * TILE];
+      const v = share - Math.hypot(x - main.x, z - main.z) / 60_000;
+      if (v > best.v) best = { v, x, z };
+    }
+  return best;
+}
+
+export class WholeTown implements RoadMap {
+  readonly plan: TownPlan;
+  readonly tiles: TilePlan;
+  /** Tiles to a side. */
+  readonly n: number;
+  /** The world's origin in the plan's coordinates. */
+  readonly dx: number;
+  readonly dz: number;
+  /** The first tile's corner in the world. */
+  readonly x0: number;
+  readonly z0: number;
+  /** Its ground: lawns on built-up land, fields elsewhere. */
+  readonly cover: GroundCover;
+  private readonly laid = new Map<number, TownTile>();
+
+  constructor(readonly id: GeneratedId) {
+    const [type, number] = id.split(":") as [TownType, string];
+    this.plan = planTown(type, Number(number));
+    this.tiles = townTiles(this.plan);
+    this.n = this.plan.n / this.plan.q;
+    const at = openingPlace(this.plan);
+    [this.dx, this.dz] = [at.x, at.z];
+    [this.x0, this.z0] = [this.plan.x0 - this.dx, this.plan.z0 - this.dz];
+    const { n, c, use } = this.plan;
+    const size = n * c;
+    this.cover = {
+      base: "farmland",
+      rects: [],
+      cells: { x0: this.x0, z0: this.z0, size: c, n, lawn: Uint8Array.from(use, (u) => (u === USE.none ? 0 : 1)) },
+      bounds: { x0: this.x0, z0: this.z0, x1: this.x0 + size, z1: this.z0 + size },
+      paving: this,
+    };
+  }
+
+  /** A tile's number, or −1 past the plan's edge. */
+  key(i: number, j: number): number {
+    return i < 0 || j < 0 || i >= this.n || j >= this.n ? -1 : j * this.n + i;
+  }
+  /** The tile a place is in. */
+  at(x: number, z: number): { i: number; j: number } {
+    return { i: Math.floor((x - this.x0) / TILE), j: Math.floor((z - this.z0) / TILE) };
+  }
+  /** Whether homes or streets of a neighborhood are in it. */
+  built(i: number, j: number): boolean {
+    return this.tiles.ageAt(i, j) !== null;
+  }
+
+  /** What stands in tile (i, j). The last ones asked for are kept. */
+  tile(i: number, j: number): TownTile {
+    const key = this.key(i, j);
+    const had = this.laid.get(key);
+    if (had) {
+      // (The one used longest ago goes first.)
+      this.laid.delete(key);
+      this.laid.set(key, had);
+      return had;
+    }
+    const t = layTile(this.tiles, i, j);
+    const { dx, dz } = this;
+    const move = <T extends { x: number; z: number }>(o: T): T => ({ ...o, x: o.x - dx, z: o.z - dz });
+    const tile: TownTile = {
+      i,
+      j,
+      homes: t.homes.map((h) => move(h.spec)),
+      trees: t.trees.map(move),
+      poles: t.poles.map((p) => (p.stay ? { ...move(p), stay: { ...p.stay, x: p.stay.x - dx, z: p.stay.z - dz } } : move(p))),
+      cars: t.cars.map(move),
+      net: t.net,
+    };
+    this.laid.set(key, tile);
+    if (this.laid.size > TOWN_TILES.keep) this.laid.delete(this.laid.keys().next().value!);
+    return tile;
+  }
+
+  /** The stream a home is made from. */
+  rngOf(id: number): () => number {
+    return homeRng(this.tiles, id);
+  }
+
+  /** The roads round a place in the world: ask them at (x + dx, z + dz). */
+  netAt(x: number, z: number): RoadNet | null {
+    const { i, j } = this.at(x, z);
+    return this.key(i, j) < 0 ? null : this.tile(i, j).net;
+  }
+}
+
+let last: WholeTown | null = null;
+/** The town of this name. (The last one is kept.) */
+export function wholeTown(id: GeneratedId): WholeTown {
+  return last?.id === id ? last : (last = new WholeTown(id));
+}

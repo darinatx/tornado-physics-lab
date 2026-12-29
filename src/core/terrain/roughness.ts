@@ -276,6 +276,8 @@ export interface GroundCover {
   bounds?: { x0: number; z0: number; x1: number; z1: number };
   /** Streets and driveways over all of it (Spec 05 v1.3): pavement. */
   paving?: Paved;
+  /** Land in square cells (Spec 24): n × n of them, `size` m a side, from (x0, z0), row by row; 1 where it is lawn. */
+  cells?: { x0: number; z0: number; size: number; n: number; lawn: Uint8Array };
 }
 
 export function coverAt(c: GroundCover, x: number, z: number): CoverKind {
@@ -285,6 +287,11 @@ export function coverAt(c: GroundCover, x: number, z: number): CoverKind {
 /** The cover without the streets and driveways, which are narrower than a grid cell or a mask texel. */
 export function groundAt(c: GroundCover, x: number, z: number): CoverKind {
   let k = c.base;
+  if (c.cells) {
+    const { x0, z0, size, n, lawn } = c.cells;
+    const [i, j] = [Math.floor((x - x0) / size), Math.floor((z - z0) / size)];
+    if (i >= 0 && j >= 0 && i < n && j < n && lawn[j * n + i]) k = "lawn";
+  }
   for (const r of c.rects) if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) k = r.kind;
   return k;
 }

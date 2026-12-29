@@ -20,7 +20,7 @@ import { createClearWay } from "./clearWay";
 import { createPoleView, createTreeView, createVehicleView } from "./bodyView";
 import { createPieceView } from "./pieceView";
 import { createSmoothScreen } from "./smoothScreen";
-import { rowSender } from "./uploads";
+import { rowSender, texelSender } from "./uploads";
 import { installGpuTally } from "./gpuTally";
 import type { QualitySettings } from "./quality";
 import type { Building } from "../core/damage/types";
@@ -33,9 +33,11 @@ import { arrowColor, arrowLength } from "./arrowStyle";
 import { createEnvironment } from "./environment";
 import { createFunnel } from "./funnel";
 import { simpleFrom } from "./farShapes";
-import { createCityView } from "./cityView";
-import type { CityView } from "./cityView";
-import { PERIOD } from "./cityTiles";
+import { threadSource } from "./tileSource";
+import type { TileSource } from "./tileSource";
+import { createTownView } from "./townView";
+import type { TownView } from "./townView";
+import type { GeneratedId } from "../sim/towns/townId";
 import { createHouseLayer } from "./houses";
 import { createBlockLayer } from "./blocks";
 import type { BlockBuilding } from "../core/blocks/types";
@@ -83,7 +85,7 @@ export interface PickPoint extends Vec3 {
 }
 
 /** A part of the town the frame test can leave out: neither brought up to date nor drawn. */
-export type ScenePart = "houses" | "buildings" | "trees" | "street" | "debris" | "dust" | "city";
+export type ScenePart = "houses" | "buildings" | "trees" | "street" | "debris" | "dust" | "tiles";
 
 export interface SimRenderer {
   /** Draw each frame through `hook` (null: the plain render). STORM-13. While `covers()`, it draws the funnel and the dust in its own way
@@ -122,8 +124,8 @@ export interface SimRenderer {
   setMemberStyle(style: MemberStyle | null): void;
   setProbes(hover: Vec3 | null, pins: { point: Vec3; color: number }[]): void;
   setDamageColors(on: boolean): void;
-  /** The look-only city round the mixed town (REND-50): this town's, or none (null). */
-  setCity(seed: number | null): void;
+  /** The generated town to draw, tile by tile, out to the horizon (REND-50), or none (null). */
+  setTown(town: GeneratedId | null): void;
   setDebrisScale(scale: number): void;
   /** Scene exposure multiplier (1 = default). */
   setBrightness(exposure: number): void;
@@ -141,8 +143,8 @@ export interface SimRenderer {
     takeDrawStats(): { calls: number; triangles: number };
     /** Every house and tree in full, also from afar (REND-45): to compare the two. */
     fullShapes(on: boolean): void;
-    /** The look-only city's tiles: held, in full, drawn, drawn in full; their buffers (bytes); the last making of some (ms). */
-    cityStats(): ReturnType<CityView["stats"]> | null;
+    /** A generated town's tiles: held, in full, still to come, drawn; and their buffers (bytes). */
+    tileStats(): ReturnType<TownView["stats"]> | null;
     /** Wait until the graphics card has drawn everything it was given. */
     finish(): void;
     skip(part: ScenePart, off: boolean): void;
@@ -236,7 +238,7 @@ export function createRenderer(
       leaves.points.geometry.attributes.position!.needsUpdate = true;
       leaves.points.geometry.attributes.color!.needsUpdate = true;
       env.ground.restored();
-      city?.view.restored();
+      town?.view?.restored();
       for (const cb of restoredCbs) cb();
     },
   });
@@ -277,8 +279,8 @@ export function createRenderer(
   const vehicles = createVehicleLayer();
   scene.add(vehicles.group);
   let damageColors = false;
-  /** The look-only city (REND-50), and whose town it repeats. */
-  let city: { seed: number; view: CityView } | null = null;
+  /** The generated town (REND-50): its threads, and what draws it once they have told what it is. */
+  let town: { id: GeneratedId; source: TileSource; view: TownView | null } | null = null;
 
   // Flying debris.
   const debris = createDebrisLayer(DEBRIS.cap);
@@ -679,9 +681,14 @@ export function createRenderer(
       env.ground.setTrack(curr.groundTrack);
       // Houses and trees in simpler shapes from where on it doesn't show (REND-45).
       const eye = { ...camera.position, far: fullShapes ? Infinity : simpleFrom(camera.fov, renderer.getDrawingBufferSize(bufSize).y) };
-      if (city) {
-        env.ground.bake(renderer);
-        if (!skipped.has("city")) city.view.update(camera, eye, renderer.getDrawingBufferSize(bufSize).y);
+      if (town) {
+        if (!town.view && town.source.head) {
+          town.view = createTownView(town.source, town.source.head, texelSender(renderer));
+          scene.add(town.view.group);
+          env.ground.setTown(town.view);
+        }
+        env.ground.follow(camera.position.x, camera.position.z);
+        if (town.view && !skipped.has("tiles")) town.view.update(camera, eye, renderer.getDrawingBufferSize(bufSize).y);
       }
       if (!skipped.has("houses")) houses.sync(getBuildings(), damageColors, eye);
       if (!skipped.has("buildings")) blocks.sync(getBlocks(), damageColors, layers.debris ? inAir : [], layers.debris ? getSettled() : undefined, t, eye);
@@ -860,7 +867,7 @@ export function createRenderer(
         info.reset();
         return { calls, triangles };
       },
-      cityStats: () => city && city.view.stats(),
+      tileStats: () => town?.view?.stats() ?? null,
       fullShapes(on) {
         fullShapes = on;
       },
@@ -873,7 +880,7 @@ export function createRenderer(
       skip(part, off) {
         if (off) skipped.add(part);
         else skipped.delete(part);
-        const groups: Partial<Record<ScenePart, THREE.Object3D[]>> = { houses: [houses.group], buildings: [blocks.group], trees: [trees.group], street: [poles.group, vehicles.group], city: city ? [city.view.group] : [] };
+        const groups: Partial<Record<ScenePart, THREE.Object3D[]>> = { houses: [houses.group], buildings: [blocks.group], trees: [trees.group], street: [poles.group, vehicles.group], tiles: town?.view ? [town.view.group] : [] };
         for (const g of groups[part] ?? []) g.visible = !off;
       },
     },
@@ -883,13 +890,12 @@ export function createRenderer(
     setLayers(l) {
       layers = { ...l };
     },
-    setCity(seed) {
-      if ((city?.seed ?? null) === seed) return;
-      city?.view.dispose();
-      city = seed === null ? null : { seed, view: createCityView(seed) };
-      if (city) scene.add(city.view.group);
-      env.ground.setCity(city && city.view.side);
-      trees.setPart(city && PERIOD);
+    setTown(id) {
+      if ((town?.id ?? null) === id) return;
+      env.ground.setTown(null);
+      if (town?.view) town.view.dispose();
+      else town?.source.dispose();
+      town = id && { id, source: threadSource(id), view: null };
     },
     setDamageColors(on) {
       damageColors = on;
@@ -931,7 +937,7 @@ export function createRenderer(
       if (!block && street) return street.at;
       if (block) return block;
       if (!onGround) return null;
-      const half = RENDER.groundSize / 2;
+      const half = town ? Infinity : RENDER.groundSize / 2;
       if (Math.abs(hit.x) > half || Math.abs(hit.z) > half) return null;
       return { x: hit.x, y: 0, z: hit.z };
     },

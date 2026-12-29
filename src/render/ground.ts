@@ -4,19 +4,21 @@
  * nothing lying on the ground can fight it for depth.
  */
 import * as THREE from "three";
-import { CITY_VIEW, RENDER } from "../config/render";
+import { RENDER, TOWN_VIEW } from "../config/render";
 import { TERRAIN } from "../config/terrain";
+import { SECTION } from "../config/towns";
 import type { CoverKind } from "../config/terrain";
-import { isRoads } from "../core/terrain/paving";
+import { isRoadMap, isRoads } from "../core/terrain/paving";
 import { groundAt, isField } from "../core/terrain/roughness";
 import type { GroundCover, Terrain } from "../core/terrain/roughness";
 import type { TornadoState } from "../core/wind/types";
 import { fetchDirection } from "../core/wind/windField";
 import { createRng } from "../sim/rng";
 import { CITY } from "../sim/city";
-import { PERIOD } from "./cityTiles";
 import { TrackLayer } from "./groundTrackLayer";
 import { RoadLayer } from "./roads";
+import type { TownHead } from "./tilePack";
+import { TownRoads } from "./townRoads";
 import type { SendRows } from "./uploads";
 import { LOT_SHADE, splitCover, StreetLayer } from "./streets";
 import type { GroundTrack } from "../sim/groundTrack";
@@ -236,47 +238,42 @@ export interface Ground {
   setTrack(track: GroundTrack | null): void;
   /** Show the peak-wind layer over the track (Spec 19 v1.3). */
   setPeakWind(on: boolean): void;
-  /** Go on beyond the town as the look-only city's ground (REND-50; null: open country as ever). `side`: what stands there, seen from the side. */
-  setCity(side: { color: THREE.Color; cover: number } | null): void;
-  /** Draw the city's ground from above into its map, if that is still to do. */
-  bake(renderer: THREE.WebGLRenderer): void;
+  /** Draw a generated town's ground, out to the horizon round the camera, in place of the square one (REND-50; null: the square one). */
+  setTown(town: { head: TownHead; roads: TownRoads } | null): void;
+  /** Before each picture: the ground goes with the camera. */
+  follow(x: number, z: number): void;
   /** After a lost graphics context. */
   restored(): void;
 }
 
 const MASK = 2048;
-/** For the look-only city: where in the part of the town that it repeats a place is (0 to 1), and back (m). */
-const IN_PERIOD = `(wxz - vec2(${PERIOD.x0.toFixed(1)}, ${PERIOD.z0.toFixed(1)})) / vec2(${PERIOD.x.toFixed(1)}, ${PERIOD.z.toFixed(1)})`;
-const OF_PERIOD = `vec2(${PERIOD.x.toFixed(1)}, ${PERIOD.z.toFixed(1)}) + vec2(${PERIOD.x0.toFixed(1)}, ${PERIOD.z0.toFixed(1)})`;
-
-/** The ground's looks: the town's with the country round it, the look-only city's round the town, and that from above for its map. */
-type Look = "town" | "city" | "map";
-/** Where each has its cover from. */
-const COVER_AT: Record<Look, string> = {
-  town: `  // (Beyond the town is the city's own ground.)
-  vec2 inPeriod = ${IN_PERIOD};
-  if (cityOn > 0.5 && inPeriod != clamp(inPeriod, 0.0, 1.0)) discard;
-  vec4 m = cityOn > 0.5 ? textureLod(cityMask, inPeriod, 0.0) : texture2D(coverMask, vGroundUv);`,
-  city: `  // The town's ground again and again; from afar as its map has it.
-  vec2 cityUv = ${IN_PERIOD};
-  vec3 fromAbove = texture2D(cityMap, cityUv).rgb;
-  float mapped = smoothstep(${CITY_VIEW.mapFrom[0].toFixed(1)}, ${CITY_VIEW.mapFrom[1].toFixed(1)}, max(wpx.x, wpx.y));
-  float cityAway = length(wxz - cameraPosition.xz);
-  wxz = fract(cityUv) * ${OF_PERIOD};
-  vec4 m = textureLod(cityMask, cityUv, 0.0);`,
-  map: `  vec4 m = textureLod(cityMask, ${IN_PERIOD}, 0.0);`,
-};
-/** What comes over it all in the end. */
-const LAST: Record<Look, string> = {
-  town: "  diffuseColor.rgb = trackTint(diffuseColor.rgb, wxz, m.r, max(slab, street.a));",
-  city: `  }
-  diffuseColor.rgb = mix(diffuseColor.rgb, fromAbove, mapped);
+/** The ground's looks: the square one's, and a generated town's. */
+type Look = "town" | "whole";
+const WHOLE = `{
+  vec2 wxz = vWhole;
+  vec2 wpx = max(fwidth(wxz), vec2(1e-4));
+  float size = max(wpx.x, wpx.y);
+  // Built-up land and fields, in squares that blend into each other.
+  vec2 cu = (wxz - wholeRect.xy) / wholeRect.z - 0.5;
+  vec2 sharp = clamp((fract(cu) - 0.5) * wholeRect.z / max(${TERRAIN.coverBlend.toFixed(1)}, size) + 0.5, 0.0, 1.0);
+  float lawn = textureLod(wholeLand, (floor(cu) + 0.5 + sharp) / wholeRect.w, 0.0).r;
+  // (Fields lie along the section lines, as the roads do.)
+  diffuseColor.rgb *= texture2D(map, (wxz - wholeRect.xy) / ${SECTION.toFixed(3)}).rgb;
+  vec3 lawnC = textureLod(lawnMap, vec2(0.5), 9.0).rgb * mix(0.93 + 0.14 * streetNoise(wxz / 11.0), 1.0, smoothstep(4.0, 16.0, size));
+  diffuseColor.rgb = mix(diffuseColor.rgb, lawnC * 1.25, lawn);
+  vec4 street = tileSurface(wxz, wpx, lawn);
+  diffuseColor.rgb = mix(diffuseColor.rgb, street.rgb, street.a);
+  diffuseColor.rgb = trackTint(diffuseColor.rgb, wxz, lawn, street.a);
   // Beyond the last shapes: what stands there hides the more of the ground the flatter one looks at it.
-  float hidden = 1.0 - exp(-citySide.w * cityAway / max(cameraPosition.y, 1.0));
-  diffuseColor.rgb = mix(diffuseColor.rgb, citySide.rgb, hidden * smoothstep(${(CITY_VIEW.blend * CITY_VIEW.reach).toFixed(1)}, ${CITY_VIEW.reach.toFixed(1)}, cityAway));`,
-  map: `  gl_FragColor = vec4(diffuseColor.rgb, 1.0);
-  return;`,
-};
+  float away = length(wxz - cameraPosition.xz);
+  float hidden = lawn * (1.0 - exp(-wholeSide.w * away / max(cameraPosition.y, 1.0)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, wholeSide.rgb, hidden * smoothstep(${(TOWN_VIEW.blend * TOWN_VIEW.reach).toFixed(1)}, ${TOWN_VIEW.reach.toFixed(1)}, away));
+  if (roughOn > 0.5) {
+    vec2 ru = (wxz - roughRect.xy) / roughRect.zw;
+    vec4 rc = texture2D(roughMap, clamp(ru, 0.0, 1.0));
+    diffuseColor.rgb = mix(diffuseColor.rgb, rc.rgb, ${ROUGHNESS_SCALE.opacity.toFixed(2)});
+  }
+}`;
 
 export function createGround(scene: THREE.Scene, send?: SendRows): Ground {
   const size = RENDER.groundSize;
@@ -306,29 +303,31 @@ export function createGround(scene: THREE.Scene, send?: SendRows): Ground {
     roughOn: { value: 0 },
     roughRect: { value: new THREE.Vector4(0, 0, 1, 1) },
     groundSize: { value: size },
-    /** The look-only city: on; its cover and its ground from above, one period of each; what stands there. */
-    cityOn: { value: 0 },
-    cityMask: { value: null as THREE.Texture | null },
-    cityMap: { value: null as THREE.Texture | null },
-    citySide: { value: new THREE.Vector4() },
+    /** A generated town: its land, that map's first corner (m), the size of its squares (m) and their number to a side; what stands there. */
+    wholeLand: { value: null as THREE.Texture | null },
+    wholeRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+    wholeSide: { value: new THREE.Vector4() },
   };
   const trackLayer = new TrackLayer(send);
   const streets = new StreetLayer();
   const roads = new RoadLayer();
   Object.assign(uniforms, trackLayer.uniforms, streets.uniforms, roads.uniforms);
-  const look = (part: Look) => {
+  /** `more`: a generated town's roads. */
+  const look = (part: Look, more: object = {}) => {
   const material = new THREE.MeshLambertMaterial({ map: farm, color: 0xb4b8ae });
   material.customProgramCacheKey = () => `ground-${part}`;
   material.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, uniforms);
+    Object.assign(sh.uniforms, uniforms, more);
+    const whole = part === "whole";
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vGroundUv;")
-      .replace("#include <uv_vertex>", "#include <uv_vertex>\nvGroundUv = uv;");
+      .replace("#include <common>", "#include <common>\nvarying vec2 vGroundUv;\nvarying vec2 vWhole;")
+      .replace("#include <uv_vertex>", "#include <uv_vertex>\nvGroundUv = uv;\nvWhole = (modelMatrix * vec4(position, 1.0)).xz;");
     sh.fragmentShader = sh.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
 varying vec2 vGroundUv;
+varying vec2 vWhole;
 uniform sampler2D lawnMap;
 uniform sampler2D paveMap;
 uniform sampler2D coverMask;
@@ -336,28 +335,30 @@ uniform sampler2D roughMap;
 uniform float roughOn;
 uniform vec4 roughRect;
 uniform float groundSize;
-uniform float cityOn;
-uniform sampler2D cityMask;
-uniform sampler2D cityMap;
-uniform vec4 citySide;
+uniform sampler2D wholeLand;
+uniform vec4 wholeRect;
+uniform vec4 wholeSide;
 uniform mat3 lawnXf;
 uniform mat3 paveXf;
 ${TrackLayer.glslHead}
 ${StreetLayer.glslHead}
-${RoadLayer.glslHead}`,
+${whole ? TownRoads.glslHead : RoadLayer.glslHead}`,
       )
       .replace(
         "#include <map_fragment>",
-        `#include <map_fragment>
+        whole
+          ? WHOLE
+          : `#include <map_fragment>
 {
   vec2 wxz = vec2(vGroundUv.x - 0.5, 0.5 - vGroundUv.y) * groundSize;
   vec2 wpx = max(fwidth(wxz), vec2(1e-4));
-${COVER_AT[part]}  vec4 lawnC = texture2D(lawnMap, (lawnXf * vec3(vGroundUv, 1.0)).xy);
+  vec4 m = texture2D(coverMask, vGroundUv);
+  vec4 lawnC = texture2D(lawnMap, (lawnXf * vec3(vGroundUv, 1.0)).xy);
   vec4 paveC = texture2D(paveMap, (paveXf * vec3(vGroundUv, 1.0)).xy);
   // (The lawn's lots are the grid's; where roads run any way, its mean shade, watered here more than there.)
   if (roadOn > 0.5) lawnC.rgb = textureLod(lawnMap, vec2(0.5), 9.0).rgb * (0.93 + 0.14 * streetNoise(wxz / 11.0));
   diffuseColor.rgb = mix(diffuseColor.rgb, lawnC.rgb * 1.25, m.r);
-${part === "city" ? "  if (mapped < 1.0) {" : ""}  vec4 street = vec4(0.0);
+  vec4 street = vec4(0.0);
   vec4 paint = vec4(0.0);
   float slab = m.g;
   float lot = 0.0;
@@ -371,7 +372,7 @@ ${part === "city" ? "  if (mapped < 1.0) {" : ""}  vec4 street = vec4(0.0);
   diffuseColor.rgb = mix(diffuseColor.rgb, paveC.rgb * mix(1.1, ${(1.1 * LOT_SHADE).toFixed(3)}, lot), slab);
   diffuseColor.rgb = mix(diffuseColor.rgb, paint.rgb, paint.a);
   diffuseColor.rgb = mix(diffuseColor.rgb, street.rgb, street.a);
-${LAST[part]}
+  diffuseColor.rgb = trackTint(diffuseColor.rgb, wxz, m.r, max(slab, street.a));
   if (roughOn > 0.5) {
     vec2 ru = (wxz - roughRect.xy) / roughRect.zw;
     vec4 rc = texture2D(roughMap, clamp(ru, 0.0, 1.0));
@@ -388,42 +389,17 @@ ${LAST[part]}
   };
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), look("town"));
   scene.add(mesh);
-  /** The look-only city's ground, made when it is first wanted. */
-  let city: { mesh: THREE.Mesh; map: THREE.WebGLRenderTarget; baked: boolean } | null = null;
-  function makeCity(): NonNullable<typeof city> {
-    // All round the town, with the town's own numbers going on (as the storm's ground does past the sim's).
-    const out = CITY_VIEW.ground;
-    // (In the shape's plane y goes up as z goes down.)
-    const [x0, x1, y0, y1] = [PERIOD.x0, PERIOD.x0 + PERIOD.x, -PERIOD.z0 - PERIOD.z, -PERIOD.z0];
-    const shape = new THREE.Shape([[-out, -out], [out, -out], [out, out], [-out, out]].map(([x, y]) => new THREE.Vector2(x, y)));
-    shape.holes.push(new THREE.Path([[x0, y0], [x0, y1], [x1, y1], [x1, y0]].map(([x, y]) => new THREE.Vector2(x, y))));
-    const geo = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2);
-    const pos = geo.attributes.position!;
-    geo.setAttribute("uv", new THREE.Float32BufferAttribute(Array.from({ length: pos.count }, (_, i) => [pos.getX(i) / size + 0.5, 0.5 - pos.getZ(i) / size]).flat(), 2));
-    const round = new THREE.Mesh(geo, look("city"));
-    round.userData.city = true;
-    round.frustumCulled = false;
-    const map = new THREE.WebGLRenderTarget(CITY_VIEW.map, CITY_VIEW.map, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 8, colorSpace: THREE.SRGBColorSpace });
-    uniforms.cityMap.value = map.texture;
-    scene.add(round);
-    return (city = { mesh: round, map, baked: false });
-  }
-  /** One period of the cover, without the country at its edge. */
-  function cityCover(base: GroundCover): void {
-    const n = CITY_VIEW.map;
-    const data = new Uint8Array(4 * n * n);
-    for (let j = 0; j < n; j++)
-      for (let i = 0; i < n; i++) {
-        const paved = groundAt(base, PERIOD.x0 + ((i + 0.5) / n) * PERIOD.x, PERIOD.z0 + ((j + 0.5) / n) * PERIOD.z) === "pavement";
-        data.set(paved ? [0, 255, 0, 255] : [255, 0, 0, 255], 4 * (i + j * n));
-      }
-    uniforms.cityMask.value?.dispose();
-    const t = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.magFilter = t.minFilter = THREE.LinearFilter;
-    t.needsUpdate = true;
-    uniforms.cityMask.value = t;
-    if (city) city.baked = false;
+  /** A generated town's ground: the near part a square of its own, so that places on it keep their millimeters. */
+  let whole: THREE.Mesh | null = null;
+  const NEAR = 2 * TOWN_VIEW.reach;
+  function wholeShape(): THREE.BufferGeometry {
+    const at = [-TOWN_VIEW.ground, -NEAR, NEAR, TOWN_VIEW.ground];
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(at.flatMap((z) => at.flatMap((x) => [x, 0, z])), 3));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(at.flatMap(() => at.flatMap(() => [0, 1, 0])), 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(32), 2));
+    geo.setIndex([0, 1, 2, 4, 5, 6, 8, 9, 10].flatMap((k) => [k, k + 4, k + 1, k + 1, k + 4, k + 5]));
+    return geo;
   }
 
   let cover: GroundCover | null | undefined;
@@ -431,32 +407,34 @@ ${LAST[part]}
   let roughT = -Infinity;
   return {
     mesh,
-    setCity(side) {
-      uniforms.cityOn.value = side ? 1 : 0;
-      if (side) {
-        if (!uniforms.cityMask.value && cover) cityCover(splitCover(cover).rest);
-        // (Its color is what the shader multiplies by the light, as the ground's own.)
-        uniforms.citySide.value.set(side.color.r, side.color.g, side.color.b, side.cover);
-        (city ?? makeCity()).mesh.visible = true;
-      } else if (city) city.mesh.visible = false;
-      scene.userData.city = !!side;
+    setTown(town) {
+      if (whole) {
+        scene.remove(whole);
+        whole.geometry.dispose();
+        (whole.material as THREE.Material).dispose();
+        uniforms.wholeLand.value?.dispose();
+        whole = null;
+      }
+      mesh.visible = !town;
+      // (No storm view's apron round it: this one reaches as far.)
+      scene.userData.wideGround = !!town;
+      if (!town) return;
+      const { head, roads } = town;
+      const land = new THREE.DataTexture(Uint8Array.from(head.land.lawn, (v) => (v ? 255 : 0)), head.land.n, head.land.n, THREE.RedFormat);
+      land.unpackAlignment = 1;
+      land.minFilter = land.magFilter = THREE.LinearFilter;
+      land.needsUpdate = true;
+      uniforms.wholeLand.value = land;
+      uniforms.wholeRect.value.set(head.x0, head.z0, head.land.size, head.land.n);
+      // (Its color is what the shader multiplies by the light, as the ground's own.)
+      uniforms.wholeSide.value.set(head.side.r, head.side.g, head.side.b, head.side.cover);
+      whole = new THREE.Mesh(wholeShape(), look("whole", roads.uniforms));
+      whole.userData.wide = true;
+      whole.frustumCulled = false;
+      scene.add(whole);
     },
-    bake(renderer) {
-      if (!city || city.baked || !uniforms.cityOn.value || !uniforms.cityMask.value) return;
-      city.baked = true;
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), look("map"));
-      const uv = plane.geometry.attributes.uv!;
-      // (Its v goes up with z, as the lookup's does.)
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, (PERIOD.x0 + uv.getX(i) * PERIOD.x) / size + 0.5, 0.5 - (PERIOD.z0 + uv.getY(i) * PERIOD.z) / size);
-      const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
-      const to = renderer.getRenderTarget();
-      renderer.setRenderTarget(city.map);
-      const one = new THREE.Scene();
-      one.add(plane);
-      renderer.render(one, cam);
-      renderer.setRenderTarget(to);
-      plane.geometry.dispose();
-      (plane.material as THREE.Material).dispose();
+    follow(x, z) {
+      if (whole) whole.position.set(Math.round(x / 1000) * 1000, 0, Math.round(z / 1000) * 1000);
     },
     setTrack(track) {
       trackLayer.sync(track);
@@ -465,21 +443,19 @@ ${LAST[part]}
       trackLayer.setPeakWind(on);
     },
     restored() {
-      if (city) city.baked = false;
       trackLayer.restored();
     },
     setCover(c) {
       if (c === cover) return;
       cover = c;
       const split = c && splitCover(c);
-      const paving = c?.paving ?? null;
+      // (A generated town has a ground of its own.)
+      if (c?.cells) return;
+      const paving = c?.paving && !isRoadMap(c.paving) ? c.paving : null;
       const net = paving && isRoads(paving) ? paving : null;
       streets.set(paving && !isRoads(paving) ? paving : null, split ? split.lots : []);
       roads.set(net);
       const base = split && split.rest;
-      uniforms.cityMask.value?.dispose();
-      uniforms.cityMask.value = null;
-      if (uniforms.cityOn.value && base) cityCover(base);
       const px = size / MASK;
       // Feather each texel over the blend width by supersampling its footprint.
       const k = Math.max(1, Math.round(TERRAIN.coverBlend / px));

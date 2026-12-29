@@ -66,8 +66,6 @@ export interface TreeLayer {
   readonly group: THREE.Group;
   /** Shapes for a quality tier (Spec 15 v1.6): an index into TREE_SHAPES. Poses and colors stay. */
   setDetail(level: number): void;
-  /** Draw only the trees in this part of the town (null: all): round it the look-only city stands. */
-  setPart(part: { x0: number; z0: number; x: number; z: number } | null): void;
   /** Vertices drawn per frame (TREE-14). */
   vertices(): number;
   /** The part meshes (tests). */
@@ -216,7 +214,6 @@ export function createTreeLayer(): TreeLayer {
   const byLevel = new Map<number, Record<MeshKey, THREE.BufferGeometry>>();
   const shapesAt = (level: number) => byLevel.get(level) ?? byLevel.set(level, shapes(level)).get(level)!;
   let level = TREE_SHAPES.length - 1;
-  let part: { x0: number; z0: number; x: number; z: number } | null = null;
   let geoms = shapesAt(level);
   let meshes: Record<MeshKey, THREE.InstancedMesh> | null = null;
   let cells: Record<MeshKey, CellDraws> | null = null;
@@ -308,6 +305,7 @@ export function createTreeLayer(): TreeLayer {
         mesh.setMatrixAt(i, zero);
         mesh.setColorAt(i, color.setHex(c));
       }
+      mesh.name = k;
       mesh.count = used[k];
       mesh.castShadow = true;
       group.add(mesh);
@@ -505,7 +503,6 @@ export function createTreeLayer(): TreeLayer {
       losses.push({ x: e[12]!, y: e[13]!, z: e[14]!, rw: cw / 2, rh: cl / 2, area: (leafDrawn[i]! - s.leafLeft) * crownArea(t), pine: t.kind === "pine" });
     }
     leafDrawn[i] = s.leafLeft;
-    if (part && (t.x < part.x0 || t.z < part.z0 || t.x >= part.x0 + part.x || t.z >= part.z0 + part.z)) for (const k of KEYS) hide(k, i);
   }
 
   return {
@@ -519,11 +516,6 @@ export function createTreeLayer(): TreeLayer {
       geoms = shapesAt(l);
       for (const k of DAMAGED) if (dmg[k]) geoms[k].setAttribute("aDmg", dmg[k]!);
       if (meshes) for (const k of KEYS) meshes[k].geometry = geoms[k];
-    },
-    setPart(p) {
-      if (p === part) return;
-      part = p;
-      lastColors = null;
     },
     takeLeafLoss() {
       const out = losses;

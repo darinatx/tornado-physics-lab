@@ -43,7 +43,7 @@ export const FRAME_PASSES = [
   { id: "debris", view: "street" },
   { id: "dust", view: "street" },
 ] as const satisfies readonly { id: string; view: TestView }[];
-export type FramePass = (typeof FRAME_PASSES)[number]["id"] | "city";
+export type FramePass = (typeof FRAME_PASSES)[number]["id"] | "tiles";
 
 export interface PlannedRun {
   view: TestView;
@@ -55,11 +55,11 @@ export interface PlannedRun {
   pass?: FramePass;
 }
 
-/** What is asked of a page: `passes`; `city`: the look-only city all round (REND-50), with two cameras more; `town`: another town, from the same five;
- *  `views`: only these cameras (while trying things out). With the city and `passes`, what the city costs from each camera. */
-export function frameSchedule(passes: boolean, city = false, town = false, views: readonly string[] = []): PlannedRun[] {
-  if (views.length) return frameSchedule(passes, city, town).filter((r) => views.includes(r.view) && r.size === "reference" && r.speed === 1);
-  if (city || town) return (["start", "chaser", "street", "above", "moves"] as const).map((view) => ({ view, size: "reference", speed: 1, ...(passes && city ? { pass: "city" as const } : {}) }));
+/** What is asked of a page: `passes`; `town`: another town, from five cameras; `views`: only these cameras (while trying things out). With another
+ *  town and `passes`, what a generated town's tiles cost from each camera. */
+export function frameSchedule(passes: boolean, town = false, views: readonly string[] = []): PlannedRun[] {
+  if (views.length) return frameSchedule(passes, town).filter((r) => views.includes(r.view) && r.size === "reference" && r.speed === 1);
+  if (town) return (["start", "chaser", "street", "above", "moves"] as const).map((view) => ({ view, size: "reference", speed: 1, ...(passes ? { pass: "tiles" as const } : {}) }));
   if (passes) return FRAME_PASSES.map((p) => ({ view: p.view, size: "reference", speed: 1, pass: p.id }));
   return [
     { view: "start", size: "reference", speed: 1 },
@@ -217,8 +217,8 @@ export interface FrameReport {
   loadMs: number;
   /** Bytes at the end: this thread's heap, all threads' memory (null where the browser doesn't tell), and the graphics card's textures. */
   memory: { heap: number | null; all: number | null; gpu: number };
-  /** The look-only city's tiles and their buffers. */
-  city: ReturnType<SimRenderer["testing"]["cityStats"]>;
+  /** A generated town's tiles and their buffers. */
+  tiles: ReturnType<SimRenderer["testing"]["tileStats"]>;
   runs: FrameRun[];
 }
 
@@ -233,8 +233,6 @@ export interface FrameTestApp {
   storm: { readonly params: typeof StormParams; startPose(): Pose | null };
   /** Draw at the High tier. */
   high(): void;
-  /** The look-only city all round. */
-  city(): void;
 }
 
 export interface FrameTest {
@@ -250,7 +248,7 @@ export interface FrameTest {
 
 export function createFrameTest(): FrameTest {
   const asked = new URLSearchParams(location.search);
-  const [passes, profile, city] = [asked.has("passes"), asked.has("profile"), asked.has("city")];
+  const [passes, profile] = [asked.has("passes"), asked.has("profile")];
   const town = (asked.get("town") as TownId | null) ?? undefined;
   let app: FrameTestApp | null = null;
   let last: number | null = null;
@@ -361,11 +359,10 @@ export function createFrameTest(): FrameTest {
     async start(a) {
       app = a;
       a.high();
-      if (city) a.city();
       document.body.append(note);
       // (The cloud base is the storm's above it, as in the app.)
       a.sim.setParams({ ...TEST_RUN.params, cloudBase: a.sim.params.cloudBase });
-      const plan = frameSchedule(passes, city, !!town, asked.get("views")?.split(",") ?? []).filter((r) => !profile || (r.size === "reference" && r.speed === 1));
+      const plan = frameSchedule(passes, !!town, asked.get("views")?.split(",") ?? []).filter((r) => !profile || (r.size === "reference" && r.speed === 1));
       const runs: FrameRun[] = [];
       for (const r of plan) {
         note.textContent = `Frame test, ${runs.length + 1} of ${plan.length}. Please leave this page in view.`;
@@ -373,7 +370,7 @@ export function createFrameTest(): FrameTest {
       }
       a.panel.speed = 0;
       note.textContent = "Frame test: sending the figures…";
-      const report: FrameReport = { gpu: a.view.gpuName(), window: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, loadMs, memory: await memory(a.view), city: a.view.testing.cityStats(), runs };
+      const report: FrameReport = { gpu: a.view.gpuName(), window: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio }, loadMs, memory: await memory(a.view), tiles: a.view.testing.tileStats(), runs };
       const { next } = (await (await fetch("/figures", { method: "POST", body: JSON.stringify({ page: location.pathname, report }) })).json()) as { next: string | null };
       over = true;
       if (next) location.replace(next);

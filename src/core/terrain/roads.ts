@@ -37,7 +37,7 @@ export interface DriveLine {
 }
 
 const CLASS_IDS = Object.keys(ROAD_CLASSES) as RoadClassId[];
-const KIND = { line: 0, arc: 1, corner: 2 } as const;
+export const KIND = { line: 0, arc: 1, corner: 2 } as const;
 /** Numbers a piece and a drive take: three texels and two. */
 export const PIECE = 12;
 export const DRIVE = 8;
@@ -300,9 +300,9 @@ export function roadWithin(n: RoadNet, x: number, z: number, margin: number): bo
 
 /** The paved share of the square cell around each node of a grid (Spec 17): counted at points `ROADS.shareStep` apart, each by how much of the
  *  square round it is paved. */
-export function roadShare(n: RoadNet, g: { cell: number; originX: number; originZ: number; nx: number; nz: number }): Float32Array {
+export function roadShare(n: RoadNet, g: { cell: number; originX: number; originZ: number; nx: number; nz: number }, step: number = ROADS.shareStep): Float32Array {
   const out = new Float32Array(g.nx * g.nz);
-  const m = Math.max(1, Math.round(g.cell / ROADS.shareStep));
+  const m = Math.max(1, Math.round(g.cell / step));
   const h = g.cell / m;
   const cover = (d: number) => Math.min(1, Math.max(0, 0.5 - d / h));
   const at = (x: number, z: number): number => {
@@ -419,6 +419,8 @@ function gridded(pieces: Float64Array, drives: Float64Array, bare?: RoadNet): Ro
     const l = Math.max(D[q + 4]!, D[q + 7]!);
     box([D[q]!, D[q]! + l * D[q + 2]!], [D[q + 1]!, D[q + 1]! + l * D[q + 3]!], Math.max(D[q + 5]! + STREETS.flare, Math.abs(D[q + 6]!) + STREETS.walkHalf) + reach);
   }
+  // (Open country may have no road at all.)
+  if (!boxes.length) boxes.push({ x0: 0, z0: 0, x1: 0, z1: 0 });
   const x0 = Math.floor(Math.min(...boxes.map((b) => b.x0)) / cell) * cell;
   const z0 = Math.floor(Math.min(...boxes.map((b) => b.z0)) / cell) * cell;
   const nx = Math.ceil((Math.max(...boxes.map((b) => b.x1)) - x0) / cell);

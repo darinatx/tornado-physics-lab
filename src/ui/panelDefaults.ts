@@ -14,8 +14,6 @@ export interface PanelState {
   peakWind: boolean;
   enlargeDebris: boolean;
   damageColors: boolean;
-  /** The look-only city round the mixed town (Spec 24). */
-  city: boolean;
   brightness: number;
   /** The inflow's dew-point depression (°C), Spec 06 v1.24 (REND-23). */
   inflowDpd: number;
@@ -33,7 +31,6 @@ export const DEFAULT_PANEL_STATE: Readonly<PanelState> = {
   peakWind: false,
   enlargeDebris: false,
   damageColors: false,
-  city: false,
   brightness: 1,
   inflowDpd: RENDER.inflowDpd.default,
   probeHeight: 10,

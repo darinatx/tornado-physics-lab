@@ -493,7 +493,11 @@ vColor.rgb = mix(vColor.rgb, vec3(0.16), 0.45 * aPaint * smoothstep(0.05, 0.4, m
     const kinds = new Map<VehicleKind, number[]>();
     for (const i of order) (kinds.get(yard.specs[i]!.kind) ?? kinds.set(yard.specs[i]!.kind, []).get(yard.specs[i]!.kind)!).push(i);
     for (const [kind, ids] of kinds) {
-      const mk = (full: boolean) => mesh(vehicleShape(kind, full).geometry(VEHICLES[kind].height), mat, ids.length);
+      const mk = (full: boolean) => {
+        const o = mesh(vehicleShape(kind, full).geometry(VEHICLES[kind].height), mat, ids.length);
+        o.name = `${kind}-${full ? "near" : "far"}`;
+        return o;
+      };
       const starts: number[] = [];
       ids.forEach((i, s) => {
         pairOf[i] = pairs.length;

@@ -212,7 +212,7 @@ export const TOUCH = {
 
 /** What of the town is drawn (Spec 06 v1.54, REND-51): the cells of the ground that can be in the picture. */
 export const TOWN_CELLS = {
-  /** A cell's side (m): that of the look-only city's (CITY_VIEW), some 60 houses. */
+  /** A cell's side (m): about a generated town's (TOWN_VIEW), some 60 houses. */
   size: 290,
   /** Hidden things between two runs of cells are drawn along if they have at most this many triangles: some 0.01 ms of the graphics card's time, as
    *  much as one more draw takes of the main thread's (M5, Phase 16 slice A). */
@@ -276,28 +276,37 @@ export const FAR_SHAPES = {
   trees: 2000,
 } as const;
 
-/** The look-only city round the mixed town (Spec 24, Slice A's two previews; REND-50). */
-export const CITY_VIEW = {
-  /** Tiles to a side of the town, which the city repeats, and cells to a side of a tile: of a near one only the cells in view are drawn, and in
-   *  full only the near ones. */
-  split: 3,
+/** How a generated town is drawn (Spec 24, Slice C; REND-50): tiles of a quarter section, laid out off the page's thread as the camera comes. */
+export const TOWN_VIEW = {
+  /** Tiles to a side of a block, whose simple shapes are made and drawn in one piece; and cells to a side of a tile: of a near one only the cells
+   *  in view are drawn, and in full only the near ones. */
+  block: 3,
   cells: 3,
   /** Shapes are drawn this far out (m): a house (12 m) is a pixel wide there in a picture 1080 pixels tall. Beyond, the ground has the
-   *  city's color. */
+   *  town's color. */
   reach: 12_000,
   /** From this share of the reach on the ground takes that color. */
   blend: 0.85,
-  /** Tiles kept beyond the reach before they are given up (m); the tiles round the camera are listed anew when it has moved `step` (m). */
-  keep: 900,
+  /** Tiles are kept until this much beyond the reach (m); those round the camera are listed anew when it has moved `step` (m). */
+  keep: 1500,
   step: 100,
-  /** Made in one draw at most, beside those in view, which all are: towns of simple shapes; and tiles in full, those in view included. */
-  simple: 2,
-  full: 2,
-  /** The ground from above, once per tile of the town's: texels a side, and from how large a pixel on it is used (m). */
-  map: 1024,
-  mapFrom: [2, 5],
+  /** Parked cars in cells nearer than this are drawn with their wheels and windows (m; as the storm's own: vehicles.ts). */
+  cars: 200,
+  /** Threads that lay out tiles, tiles on their way to each at once, and finished ones sent to the graphics card in one picture at most. */
+  threads: 3,
+  asked: 2,
+  take: 3,
+  /** A tile in full waits for the simple shapes of what is less than this much farther away (m). */
+  fullAfter: 1500,
   /** The ground reaches this far (m): past the horizon from any height the storm is watched from (as the storm's own ground). */
   ground: 120_000,
+  /** Roads are drawn line by line up to pixels of the first size on the ground (m), as each lookup cell's paved share from the second on, and as
+   *  their tile's from the last two on. */
+  roads: [8, 24, 60, 200],
+  /** Rows of 1024 numbers fours kept for the tiles' roads on the graphics card: three or four a tile (64 MB). */
+  rows: 4096,
+  /** Spacing of the points a lookup cell's paved share is counted at (m). */
+  shareStep: 8,
 } as const;
 
 /** The governors and the frame test (Spec 21). */

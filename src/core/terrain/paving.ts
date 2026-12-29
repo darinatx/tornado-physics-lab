@@ -43,9 +43,18 @@ export interface Paving {
   readonly park?: { readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number };
 }
 
-/** A town's streets: a block grid's, or roads as lines and arcs (Spec 24). Each lookup below answers for both. */
-export type Paved = Paving | RoadNet;
+/** The roads of a whole generated town (Spec 24, Slice C), a net for each tile of it: the net round a place in the world, which lies (dx, dz)
+ *  from the net's own coordinates; null beyond the plan. */
+export interface RoadMap {
+  readonly dx: number;
+  readonly dz: number;
+  netAt(x: number, z: number): RoadNet | null;
+}
+
+/** A town's streets: a block grid's, roads as lines and arcs (Spec 24), or a whole town of those. Each lookup below answers for all. */
+export type Paved = Paving | RoadNet | RoadMap;
 export const isRoads = (p: Paved): p is RoadNet => "cells" in p;
+export const isRoadMap = (p: Paved): p is RoadMap => "netAt" in p;
 
 /** From one double row's spine to the next: two stalls and an aisle (m). */
 export const STALL_PITCH = 2 * PARKING.length + PARKING.aisle;
@@ -64,6 +73,10 @@ const NO_STREET = 1e6;
  */
 export function curbDistance(p: Paved, x: number, z: number): number {
   if (isRoads(p)) return roadDistance(p, x, z);
+  if (isRoadMap(p)) {
+    const n = p.netAt(x, z);
+    return n ? roadDistance(n, x + p.dx, z + p.dz) : NO_STREET;
+  }
   const gx = (x - p.x0) / p.blockX;
   const gz = (z - p.z0) / p.blockZ;
   const i = Math.round(gx);
@@ -86,6 +99,10 @@ const flareOf = (halfWidth: number): number => (halfWidth < 1 ? 0 : STREETS.flar
 /** Is (x, z) on a driveway or front walk (from the curb face in), or within `margin` m of one? */
 export function onDrive(p: Paved, x: number, z: number, margin = 0): boolean {
   if (isRoads(p)) return onRoadDrive(p, x, z, margin);
+  if (isRoadMap(p)) {
+    const n = p.netAt(x, z);
+    return !!n && onRoadDrive(n, x + p.dx, z + p.dz, margin);
+  }
   const gx = (x - p.x0) / p.blockX;
   const gz = (z - p.z0) / p.blockZ;
   const bi = Math.floor(gx);
@@ -109,7 +126,7 @@ export function onDrive(p: Paved, x: number, z: number, margin = 0): boolean {
 
 /** Is (x, z) on a block's own paved lot, or within `margin` m of it? */
 export function onLot(p: Paved, x: number, z: number, margin = 0): boolean {
-  if (isRoads(p)) return false;
+  if (isRoads(p) || isRoadMap(p)) return false;
   const bi = Math.floor((x - p.x0) / p.blockX);
   const bj = Math.floor((z - p.z0) / p.blockZ);
   if (bi < 0 || bj < 0 || bi >= p.nx || bj >= p.nz) return false;
@@ -144,6 +161,10 @@ export function pathDistance(p: Paving, x: number, z: number): number {
 /** What is paved at (x, z) by the streets, or null: exactly what is drawn there (REND-35). */
 export function surfaceAt(p: Paved, x: number, z: number): Surface | null {
   if (isRoads(p)) return roadSurface(p, x, z);
+  if (isRoadMap(p)) {
+    const n = p.netAt(x, z);
+    return n && roadSurface(n, x + p.dx, z + p.dz);
+  }
   const d = curbDistance(p, x, z);
   if (d <= -STREETS.gutter) return "asphalt";
   if (d <= 0) return "gutter";
@@ -172,6 +193,10 @@ export function onStallLine(p: Paving, x: number, z: number): boolean {
 /** Is any street, curb, driveway, path or paved lot of a block within `margin` m of (x, z)? */
 export function pavedWithin(p: Paved, x: number, z: number, margin: number): boolean {
   if (isRoads(p)) return roadWithin(p, x, z, margin);
+  if (isRoadMap(p)) {
+    const n = p.netAt(x, z);
+    return !!n && roadWithin(n, x + p.dx, z + p.dz, margin);
+  }
   return curbDistance(p, x, z) <= STREETS.curb + margin || onDrive(p, x, z, margin) || onLot(p, x, z, margin) || pathDistance(p, x, z) <= margin;
 }
 
@@ -182,6 +207,8 @@ export function pavedWithin(p: Paved, x: number, z: number, margin: number): boo
  */
 export function pavedShare(p: Paved, g: { cell: number; originX: number; originZ: number; nx: number; nz: number }): Float32Array {
   if (isRoads(p)) return roadShare(p, g);
+  // (A whole town's is worked out tile by tile: src/sim/townWindow.ts.)
+  if (isRoadMap(p)) throw new Error("a whole town has no single field");
   const out = new Float32Array(g.nx * g.nz);
   const add = (x0: number, z0: number, x1: number, z1: number) => {
     const edge = (o: number, k: number) => o + (k - 0.5) * g.cell;

@@ -46,5 +46,6 @@ export function townTiles(p: TownPlan): TilePlan {
       clear: (x, z) => access.cleared.at(x, z),
     },
     paving: (i, j) => access.paving(i, j),
+    whole: true,
   };
 }
