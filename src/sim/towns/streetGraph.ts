@@ -524,8 +524,29 @@ export class StreetGraph {
           e.len = pathLength(e.path);
           done = true;
         }
-        if (!done) break;
+        if (!done && !this.straighten(e, at)) break;
       }
+  }
+  /** A tight bend a few steps from where the street meets others: it leaves them in one wide curve instead, if that is still apart from each of them. */
+  private straighten(e: Edge, at: number): boolean {
+    const last = at > e.len / 2;
+    const n = last ? e.b : e.a;
+    const [path, from] = last ? [reversePath(e.path), e.len - at] : [e.path, at];
+    if (from > 26 || n.road || n.edges.length < 3) return false;
+    const p = pathStart(path);
+    const others = waysOut(n).map((o) => pathStart(o).h).filter((h) => Math.abs(turnOf(h - p.h)) > 1e-6);
+    for (let d = 12; d <= 60 && from + d < 0.6 * e.len; d += 6) {
+      const q = pathAt(path, from + d);
+      const h = 2 * Math.atan2(q.z - p.z, q.x - p.x) - q.h;
+      if (others.some((o) => Math.abs(turnOf(o - h)) < T.sharp)) continue;
+      const arc = biarc({ ...p, h }, q);
+      if (arc.some((o) => Math.abs(o.k) > 1 / T.bendLeast)) continue;
+      const now = [...arc, ...cutPath(path, from + d, e.len)];
+      e.path = last ? reversePath(now) : now;
+      e.len = pathLength(e.path);
+      return true;
+    }
+    return false;
   }
 
   /** Whole streets: edges that run straight on into each other, as one path each, with where others meet it (m along). */

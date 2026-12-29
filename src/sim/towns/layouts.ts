@@ -458,7 +458,12 @@ function horseshoe(j: Job, f: Frame, how: How, sweep: number): void {
   const [lo, hi] = [A.inset, f.W - B.inset];
   const doors = fitting(lo, hi, N.doors);
   let at = spread(lo, hi, doors);
-  for (const p of [96, 78, 110]) if (at.length % 2) at = spread(lo, hi, doors, p);
+  for (const p of at.length % 2 ? [96, 78, 110] : []) {
+    const even = spread(lo, hi, doors, p);
+    if (even.length % 2 || even.some((u, k) => k > 0 && u - even[k - 1]! > T.rowsMost)) continue;
+    at = even;
+    break;
+  }
   f.keep?.(least(at));
   // (Of an odd number the middle one comes from the innermost street's far end.)
   const mid = at.length % 2 ? at[at.length >> 1]! : null;
@@ -471,19 +476,19 @@ function horseshoe(j: Job, f: Frame, how: How, sweep: number): void {
   const more = { alone: how.alone, short: how.short, dead: how.dead };
   const side = (w: 0 | 1): Ends => ({ at: legs.map((l) => [l[w], N.inset]), door: legs.map((l) => door(l[w])), tip: legs.map((l) => [l[w], tipIn(N)]), most: how.most[w], to: beyond(N), ...more });
   const wide = (k: number, by: Side) => Math.max(T.corner, Math.min(sweep - k * T.rows, k ? Infinity : cornerOf(by, S), (legs[k]![1] - legs[k]![0]) / 2 - 14, legs[k]![2] - N.inset - 38));
+  // (Its circle comes first: the streets beside it then don't end in one.)
+  const out = mid !== null && door(mid) !== null;
+  const far = mid === null || legs[m - 1]![2] - tipIn(N) < T.endLeast + 10 ? undefined : out ? 0 : [0, 24, 48, 72].map((less) => tipIn(N) + less).find((v) => clear(j, f.at(mid, v)));
+  if (far !== undefined && !out) j.circles.push(f.at(mid!, far));
   const lines = bundle(j, f, legs.map(([a, b, v], k): Vert[] => [[a, v, wide(k, A)], [b, v, wide(k, B)]]), [side(0), side(1)]);
-  if (mid !== null) {
+  if (mid !== null && far !== undefined) {
     const l = lines[m - 1]!;
-    const out = door(mid) !== null;
-    const [p, tip] = [onto(l.laid, f.at(mid, legs[m - 1]![2])), f.at(mid, out ? 0 : tipIn(N))];
-    if (Math.hypot(p.x - tip.x, p.z - tip.z) > T.endLeast && (out || clear(j, tip))) {
-      if (!out) j.circles.push(tip);
-      const laid: Laid = { path: throughPoints(trail(f, [[mid, legs[m - 1]![2]], [mid, out ? 0 : tipIn(N)]]).map((q, k) => (k ? q : p)), T.sweep), ...(!out && { circle: "end" }) };
-      j.out.push(laid);
-      l.met.push(nearestOnPath(l.laid.path, p.x, p.z).s);
-      join(j, laid, l.laid);
-      if (out) join(j, laid, beyond(N));
-    }
+    const p = onto(l.laid, f.at(mid, legs[m - 1]![2]));
+    const laid: Laid = { path: throughPoints(trail(f, [[mid, legs[m - 1]![2]], [mid, far]]).map((q, k) => (k ? q : p)), T.sweep), ...(!out && { circle: "end" }) };
+    j.out.push(laid);
+    l.met.push(nearestOnPath(l.laid.path, p.x, p.z).s);
+    join(j, laid, l.laid);
+    if (out) join(j, laid, beyond(N));
   }
   between(j, f, 2, lines, doors);
   finish(j, f, lines, how, [[0, lines], [1, lines], [3, lines]]);
@@ -492,7 +497,8 @@ function horseshoe(j: Job, f: Frame, how: How, sweep: number): void {
 /** Where the streets across the inside of a loop lie, with its own two sides. */
 function across(f: Frame): Row[] {
   const [A, B, N, S] = f.sides as readonly [Own, Own, Own, Own];
-  return rowsOf(N.inset, f.H - S.inset, A.every ? [] : A.doors, B.every ? [] : B.doors);
+  const [lo, hi] = [N.inset, f.H - S.inset];
+  return rowsOf(lo, hi, A.every ? [] : fitting(lo, hi, A.doors), B.every ? [] : fitting(lo, hi, B.doors));
 }
 /** One street round the land, its corners cut each in its own way, and streets across inside it. */
 function loop(j: Job, f: Frame, how: How, list: readonly Row[] = across(f)): void {

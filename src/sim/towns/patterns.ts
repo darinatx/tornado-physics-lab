@@ -108,13 +108,13 @@ function winding(f: Frame, r: Draws, out: Laid[]): void {
       let all = spread(lo, hi, fixed, had.length ? T.rows * 1.12 : T.rows);
       // (Whether the other side's have places of their own to come out at: then these give way.)
       const held = (d < 0 ? s === n - 1 && sides[3].doors.some((u) => u >= lo && u <= hi) : s === 0 && sides[2].doors.some((u) => u >= lo && u <= hi)) || (d < 0 ? s < n - 1 : s > 0);
-      // (On short land as many as on the first side don't fit between those: one fewer, or each right across from one.)
-      if (all.length > 2 && (had.length ? all.length === had.length : held && !fixed.length) && r.is(T.fewer)) {
+      // (On short land as many as on the first side don't fit between those: one fewer where that leaves no gap, or some right across from one.)
+      if (all.length > 2 && (had.length ? all.length === had.length : held && !fixed.length)) {
         const less = spread(lo + T.fewerIn, hi - T.fewerIn, fixed, T.rows * 1.12);
         if (less[0]! < lo + T.fewerIn + 1 && less[less.length - 1]! > hi - T.fewerIn - 1 && less.every((v, k) => k === 0 || v - less[k - 1]! <= T.rowsMost)) all = less;
       }
       // The second side's leave halfway between the first's: three ways meet there, not four. (One that finds no place on the way isn't laid.)
-      const from = had.length ? starts(all, had, lo, hi, r.is(T.fewer) ? T.crossCost : 0) : all;
+      const from = had.length ? starts(all, had, lo, hi, T.crossCost) : all;
       const tips = all.filter((_, k) => Number.isFinite(from[k]));
       const leaves = from.filter(Number.isFinite);
       had = leaves;
@@ -235,7 +235,7 @@ function starts(tips: readonly number[], others: readonly number[], lo: number, 
       let [best, m] = [Infinity, -1];
       for (let e = i - 1; e >= 0; e--) {
         const gap = c.u - at[e]!.u;
-        if (gap < T.jog) continue;
+        if (gap < T.startsLeast) continue;
         const v = sums[e]! + (gap < T.rowsTwo ? T.startsNear * (1 - gap / T.rowsTwo) : 0);
         if (v < best) [best, m] = [v, e];
       }

@@ -103,9 +103,9 @@ export const TOWN_STREETS = {
   /** Share of an old grid's inner street pieces left out, and of its tiles in which a row of blocks stands half a block out of line (estimates, for Boeing's share of four-way crossings). */
   skipped: 0.14,
   shifted: 0.85,
-  /** Streets with a row of homes on each side stand this far apart, never nearer than this, and in small neighborhoods no farther than this. */
+  /** Streets with a row of homes on each side stand this far apart, never nearer than `rowsLeast`, and no farther than `rowsMost` where there is a choice. */
   rows: 86,
-  rowsLeast: 78,
+  rowsLeast: 72,
   /** Two streets need this much between their middle lines for a row of homes along each, back to back (m; measured on laid out tiles: at 66 m half of
    *  the homes had no other behind them, from 72 on one in thirty). */
   rowsTwo: 72,
@@ -141,15 +141,16 @@ export const TOWN_STREETS = {
   shortBy: 86,
   endBack: 52,
   /** In suburbs of the 1970s to 90s: chance that two side streets are joined to a loop, and that one alone between two ways out turns into one of them
-   *  (always, beside a dead end), and that on short land one side has a street fewer than the other, not each across from one (estimates, for fewer dead ends than Boeing's shares, by the user's wish). */
+   *  (always, beside a dead end; estimates, for fewer dead ends than Boeing's shares, by the user's wish). */
   loops: 0.55,
-  fewer: 0.85,
-  /** Those of the side with one fewer begin and end this much farther in (m). */
+  /** On short land one side has a street fewer than the other, not each across from one: they begin and end this much farther in (m). */
   fewerIn: 12,
   /** What it counts for a side street to leave its way right across from another, and closer to the next than homes on both sides need, against
    *  leaning over by a lot's depth to a place of its own. */
-  crossCost: 1.2,
+  crossCost: 1.6,
   startsNear: 6,
+  /** And never closer than this (m). */
+  startsLeast: 48,
   turnsIn: 0.6,
   /** Where streets were cut: two that leave a crossing at less than this (rad), or a crossing this near to another street, are mended by leaving one out, at most
    *  so much street (m); no bend is left tighter than this radius. */
