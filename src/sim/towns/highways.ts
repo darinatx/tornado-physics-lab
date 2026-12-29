@@ -4,7 +4,7 @@
  */
 import { HIGHWAYS as W, SECTION as S, TOWN_TYPES } from "../../config/towns";
 import type { TownType } from "../../config/towns";
-import { crossPaths, cutPath, nearestOnPath, pathAt, pathEnd, pathLength, pathStart, throughPoints } from "../../core/terrain/paths";
+import { biarc, crossPaths, cutPath, nearestOnPath, pathAt, pathEnd, pathLength, pathStart, reversePath, throughPoints, turnOf } from "../../core/terrain/paths";
 import type { Path } from "../../core/terrain/paths";
 import type { Point } from "../../core/terrain/roads";
 import { draws, FOR } from "./draws";
@@ -262,6 +262,28 @@ class Laid {
   }
 }
 
+/** A freeway that ends at another at a sharp angle swings round over its last mile to come in more squarely. */
+function squareUp(l: readonly Way[]): void {
+  for (const o of l) {
+    if (o.kind !== "freeway" || o.loop) continue;
+    for (const last of [true, false]) {
+      const P = last ? o.path : reversePath(o.path);
+      const L = pathLength(P);
+      const end = pathEnd(P);
+      const q = l.find((w) => w !== o && w.kind === "freeway" && nearestOnPath(w.path, end.x, end.z).d < 5);
+      if (!q || L < 3500) continue;
+      const at = nearestOnPath(q.path, end.x, end.z);
+      // Along the other one, the way it comes in, and from which side.
+      const t = at.h + (Math.cos(at.h - end.h) < 0 ? PI : 0);
+      const turn = turnOf(end.h - t);
+      if (Math.abs(Math.sin(turn)) > 0.85) continue;
+      const s = L - Math.min(1700, 0.4 * L);
+      const bent = [...cutPath(P, 0, s), ...biarc(pathAt(P, s), { x: at.x, z: at.z, h: t + Math.sign(turn) * 1.137 })];
+      o.path = last ? bent : reversePath(bent);
+    }
+  }
+}
+
 const firstOf = <T>(l: readonly T[]): T => l[0]!;
 const lastOf = <T>(l: readonly T[]): T => l[l.length - 1]!;
 
@@ -452,7 +474,13 @@ function stateRoads(n: Laid, type: "large" | "major", s: Survey, centers: readon
   const mains = centers.filter((c) => c.main);
   const had: { way: string; at: number }[] = [];
   const turned = new Set<string>();
-  const alone = (l: Path) => besideFor(spots(l), n.all.map((o) => o.spots), H * 2.6) <= 15000;
+  // (Nor through a junction or another's exit.)
+  const alone = (l: Path) =>
+    besideFor(spots(l), n.all.map((o) => o.spots), H * 2.6) <= 15000 &&
+    n.freeways.every((o) => {
+      const L = pathLength(l);
+      return crossPaths(l, o.path).every((c) => c.s < 5 || c.s > L - 5 || o.meets.every((d) => Math.abs(d - c.t) > W.clear));
+    });
   const ended = (z: Landing) => z.o.kind === "freeway" && z.o.meets.push(z.t);
   centers
     .filter((c) => !c.main)
@@ -532,7 +560,13 @@ export function highwayFaults(type: TownType, l: readonly Highway[], built: (x: 
     if (!o.loop) for (const p of [a, b]) if (Math.max(Math.abs(p.x), Math.abs(p.z)) < half && !l.some((q) => q !== o && nearestOnPath(q.path, p.x, p.z).d < 5)) out.push(`${o.no}: stops at ${at(p)}`);
     if (crossPaths(o.path, o.path).some((c) => Math.abs(c.s - c.t) > 5 && Math.abs(Math.abs(c.s - c.t) - L) > 5)) out.push(`${o.no}: crosses itself`);
     if (o.kind === "freeway") {
-      for (const p of o.path) if (p.k && 1 / Math.abs(p.k) < W.bend) out.push(`${o.no}: bends at ${(1 / Math.abs(p.k)).toFixed(0)} m, ${at(p)}`);
+      // (Tighter over the last mile before it ends at another: one slows down there.)
+      let s0 = 0;
+      for (const p of o.path) {
+        const last = !o.loop && (s0 + p.l < 1710 || s0 > L - 1710);
+        s0 += p.l;
+        if (p.k && 1 / Math.abs(p.k) < (last ? W.bendLast : W.bend) - 0.5) out.push(`${o.no}: bends at ${(1 / Math.abs(p.k)).toFixed(0)} m, ${at(p)}`);
+      }
       for (const p of o.path) {
         if (p.k || p.l <= 10000) continue;
         let run = 0;
@@ -604,6 +638,7 @@ function attempt(type: TownType, number: number, reach: number, k0: number): Net
   else if (type === "major") majorRoads(n, survey, centers);
   else townRoads(n, type, ew, angled, second);
   if (type === "large" || type === "major") stateRoads(n, type, survey, centers);
+  squareUp(n.all);
   return { survey, centers, highways: n.all.map(({ kind, no, path, loop }) => ({ kind, no, path, loop })) };
 }
 export const TYPE_NO: Record<TownType, number> = { rural: 0, small: 1, medium: 2, large: 3, major: 4 };

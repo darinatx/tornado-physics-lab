@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { LAND, OUTLINE, TILE, TOWN_TYPES, USE } from "../../src/config/towns";
 import type { Age, TownType, Use } from "../../src/config/towns";
-import { nearestOnPath, throughPoints } from "../../src/core/terrain/paths";
+import { crossPaths, nearestOnPath, throughPoints } from "../../src/core/terrain/paths";
 import { highwayFaults } from "../../src/sim/towns/highways";
 import type { Highway } from "../../src/sim/towns/highways";
 import { homesOn, landAt, planTown } from "../../src/sim/towns/plan";
@@ -50,6 +50,27 @@ function roadFaults(p: TownPlan): string[] {
         legs[o]!++;
         up[root(k)] = root(o);
       }
+  // (One that ends on a highway other than a freeway goes on there; those highways hang together where they cross.)
+  const ways = p.highways.filter((h) => h.kind !== "freeway");
+  const first = new Map<number, number>();
+  const T = p.c * p.q;
+  const onWay = (k: number) => ways.findIndex((h) => nearestOnPath(h.path, p.x0 + (k % W) * T, p.z0 + Math.floor(k / W) * T).d < 40);
+  const crossing = (k: number, v: 0 | 1): number => ways.findIndex((h) => crossPaths(h.path, [{ x: p.x0 + (k % W) * T, z: p.z0 + Math.floor(k / W) * T, h: v ? Math.PI / 2 : 0, k: 0, l: T }]).length > 0);
+  const tie = (h: number, k: number) => {
+    if (first.has(h)) up[root(k)] = root(first.get(h)!);
+    else first.set(h, k);
+  };
+  if (ways.length)
+    for (let k = 0; k < W * W; k++) {
+      if (!legs[k]) continue;
+      const on = onWay(k);
+      if (on >= 0) {
+        legs[k]!++;
+        tie(on, k);
+      }
+      for (const v of [0, 1] as const) if (p.roads[v][k] && crossing(k, v) >= 0) tie(crossing(k, v), k);
+    }
+  ways.forEach((a, i) => ways.forEach((b, j) => i < j && first.has(i) && first.has(j) && crossPaths(a.path, b.path).length && (up[root(first.get(i)!)] = root(first.get(j)!))));
   const out: string[] = [];
   const inside = (k: number) => k % W > 0 && k % W < W - 1 && k >= W && k < W * (W - 1);
   for (let k = 0; k < W * W; k++) if (legs[k] === 1 && inside(k)) out.push(`${p.type} ${p.number}: a road ends at ${k % W}, ${Math.floor(k / W)}`);
@@ -86,12 +107,12 @@ describe("the plan of a whole town (Spec 24)", () => {
         const per = p.homes / p.area;
         expect(per, say).toBeGreaterThan(T.density[0] * 0.95);
         expect(per, say).toBeLessThan(T.density[1] * 1.05);
-        const by = (u: Use) => p.cells.reduce((a, k) => a + (p.use[k] === u ? homesOn(u, p.age[k] as Age) : 0), 0) * p.c * p.c * 1e-6;
+        const by = (u: Use) => p.cells.reduce((a, k) => a + (p.use[k] === u ? homesOn(u, p.age[k] as Age) * p.room[k]! : 0), 0) * p.c * p.c * 1e-6;
         // Within 5 points of what the places have: flats of any size, mobile homes.
         expect(Math.abs((by(USE.flats) + by(USE.main) + by(USE.downtown)) / p.homes - LAND[t].flats), say).toBeLessThan(0.05);
         expect(Math.abs(by(USE.mobile) / p.homes - LAND[t].mobile), say).toBeLessThan(0.05);
         // (What it says it has is what its land holds.)
-        expect(p.homes, say).toBe(Math.round(p.cells.reduce((a, k) => a + homesOn(p.use[k] as Use, p.age[k] as Age), 0) * p.c * p.c * 1e-6));
+        expect(p.homes, say).toBe(Math.round(p.cells.reduce((a, k) => a + homesOn(p.use[k] as Use, p.age[k] as Age) * p.room[k]!, 0) * p.c * p.c * 1e-6));
       }
     }
   });

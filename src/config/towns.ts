@@ -19,6 +19,32 @@ export const TOWN_TYPES = {
 /** The outline (TOWN-05): it fills no more than this much of the box round it, and no edge toward the fields is straight for longer (m; estimates). */
 export const OUTLINE = { fill: 0.6, straight: SECTION / 2 } as const;
 
+/** Freeways, their exits and what they keep clear (Spec 24, Roads: Access, Interchanges). Lengths in m. */
+export const FREEWAYS = {
+  /** From the middle to the nearest street: of a freeway, a bypass, a highway that has left its mile road (estimates; an Interstate's own land is some 92 m wide). */
+  land: 68,
+  landDivided: 50,
+  landHighway: 40,
+  /** From the middle of a ramp: at an exit, at a junction; and round the middle of a cloverleaf (estimates). */
+  landRamp: 40,
+  landJunction: 45,
+  landCross: 235,
+  /** From the middle to the middle of its outer lane, where ramps leave it and come in; to where a loop does (three 3.66 m lanes, half a 7.3 m median). */
+  outer: 13,
+  lane: 17,
+  /** The largest radius of a loop, and how far from the crossing ramps of a junction reach (estimates from maps). */
+  loop: 56,
+  junction: 540,
+  /** How far before and after the road an exit's ramps meet the freeway: the first that has room. */
+  exit: [330, 270, 220],
+  /** No other main road this near to a ramp. */
+  roadToRamp: 36,
+  /** A road crosses at no sharper angle (rad). */
+  least: 0.5,
+  /** Exits (m apart): at highways and at main roads in town, at each in the country, and where that leaves more than `gap` without one. */
+  apart: { highway: 1500, town: 1350, country: 5000, countryHighway: 3300, gap: 9500 },
+} as const;
+
 /** What a piece of a town's land is for (Spec 24, How a town is made, step 5). */
 export const USE = { none: 0, homes: 1, downtown: 2, shops: 3, industry: 4, flats: 5, park: 6, mobile: 7, roomy: 8, open: 9, main: 10 } as const;
 export type Use = (typeof USE)[keyof typeof USE];
@@ -41,6 +67,10 @@ export const HOMES_PER_KM2 = { homes: [950, 890, 710, 780], roomy: 200, flats: 2
 export const HIGHWAYS = {
   /** No freeway bends tighter (TOWN-32; the published least at 70 mph is 622), and none runs straight for longer in town. */
   bend: 900,
+  /** Over the last mile before it ends at another. */
+  bendLast: 600,
+  /** No state highway crosses a freeway nearer to a junction or another highway's exit than this. */
+  clear: 800,
   straight: 9000,
   /** Two that cross each other or a third keep this far apart along it; they cross at no sharper angle (rad). */
   apart: 2400,

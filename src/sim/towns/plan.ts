@@ -2,14 +2,17 @@
  * The plan of a whole generated town (Spec 24, How a town is made, steps 1 to 5): section lines, highways, the outline it has grown to, when each
  * piece was built up and what it is for, and the main roads. All of it at once, before any street; the tiles follow from it.
  */
-import { HOMES_PER_KM2, LAND, OUTLINE, SECTION as S, TILE, TOWN_TYPES, USE } from "../../config/towns";
+import { FREEWAYS as F, HOMES_PER_KM2, LAND, OUTLINE, SECTION as S, TILE, TOWN_TYPES, USE } from "../../config/towns";
 import type { Age, TownType, Use } from "../../config/towns";
-import { pathAt, pathLength } from "../../core/terrain/paths";
+import { crossPaths, nearestOnPath, pathAt, pathEnd, pathLength, pathStart } from "../../core/terrain/paths";
+import type { Path } from "../../core/terrain/paths";
+import type { Point } from "../../core/terrain/roads";
+import { Access } from "./access";
 import { draws, FOR, mix } from "./draws";
 import { layHighways, TYPE_NO } from "./highways";
 import type { Center, Highway, Survey } from "./highways";
 
-export type MainRoad = "arterial" | "collector" | "country";
+export type MainRoad = "arterial" | "collector" | "country" | "highway";
 export interface TownPlan {
   type: TownType;
   number: number;
@@ -32,6 +35,10 @@ export interface TownPlan {
   area: number;
   /** The main road along each tile edge: [along x, along z], (n/q + 1)² of them, by its lower end. */
   roads: [(MainRoad | null)[], (MainRoad | null)[]];
+  /** How much of each cell's land highways and ramps leave (0 to 1). */
+  room: Float32Array;
+  /** The ways on, off and across its highways, and the land they need. */
+  access: Access;
 }
 
 /** A number from 0 to 1 that belongs to a place. */
@@ -173,10 +180,26 @@ export function planTown(type: TownType, number: number): TownPlan {
       for (const k of own) age[k] = e;
     }
 
+  const plan: TownPlan = { type, number, survey, centers: towns, highways, c, n, q, x0, z0, use, age, cells, homes: 0, area: cells.length * c * c * 1e-6, roads: [[], []], room: new Float32Array(n * n).fill(1), access: null! };
+  const ways = new MainRoads(plan);
+  plan.access = ways.access;
+  plan.roads = ways.roads;
+  // How much of each piece is left beside highways and ramps, and what no main road comes to.
+  const room = plan.room;
+  for (const k of cells) {
+    const [i, j] = [k % n, Math.floor(k / n)];
+    const [I, J] = [Math.floor(i / q), Math.floor(j / q)];
+    if (!ways.reached(I, J)) room[k] = 0;
+    else if (plan.access.cleared.near(I, J)) {
+      let had = 0;
+      for (let b = 0; b < 6; b++) for (let a = 0; a < 6; a++) if (plan.access.cleared.at(x0 + (i + (a + 0.5) / 6) * c, z0 + (j + (b + 0.5) / 6) * c) > 20) had++;
+      room[k] = had / 36;
+    }
+  }
+  /** Homes a km² that a piece holds, less what a highway takes. */
+  const holds = (k: number, u: Use = use[k] as Use) => homesOn(u, age[k] as Age) * room[k]!;
   shareOut();
-  const plan: TownPlan = { type, number, survey, centers: towns, highways, c, n, q, x0, z0, use, age, cells, homes: 0, area: cells.length * c * c * 1e-6, roads: [[], []] };
-  plan.homes = Math.round(cells.reduce((a, k) => a + homesOn(use[k] as Use, age[k] as Age), 0) * c * c * 1e-6);
-  plan.roads = mainRoads(plan);
+  plan.homes = Math.round(cells.reduce((a, k) => a + holds(k), 0) * c * c * 1e-6);
   return plan;
 
   /** Growth: always the best piece beside what is built; now and then one that starts on its own beside a road. `fill`: how much of the box round it it fills. */
@@ -309,9 +332,11 @@ export function planTown(type: TownType, number: number): TownPlan {
         else if (type !== "small" && chance(sv, o.i, o.j) < 0.45) take(k, USE.flats);
       }
     const total = homes;
-    const count = () => cells.reduce((a, k) => a + (free.has(k) ? 0 : homesOn(use[k] as Use, age[k] as Age)), 0) * A;
+    const count = () => cells.reduce((a, k) => a + (free.has(k) ? 0 : holds(k)), 0) * A;
+    // What a highway leaves too little of, or no main road comes to, is grass.
+    for (const k of cells) if (room[k]! < 0.3) take(k, USE.open);
     /** The free pieces that suit best, until `left` says it is enough. */
-    const give = (u: Use, suits: (k: number, o: ReturnType<typeof place>) => number, left: () => boolean) => {
+    const give = (u: Use, suits: (k: number, o: ReturnType<typeof place>) => number, left: (k: number) => boolean) => {
       const l: [number, number][] = [];
       for (const k of free) {
         const v = suits(k, place(k));
@@ -319,7 +344,7 @@ export function planTown(type: TownType, number: number): TownPlan {
       }
       l.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
       for (const [, k] of l) {
-        if (!left()) break;
+        if (!left(k)) break;
         take(k, u);
       }
     };
@@ -330,8 +355,8 @@ export function planTown(type: TownType, number: number): TownPlan {
     const people = (share: number, u: Use) => {
       // (Homes over old shops and downtown are flats too.)
       const same = (o: number) => o === u || (u === USE.flats && (o === USE.main || o === USE.downtown));
-      let left = share * total - cells.reduce((a, k) => a + (!free.has(k) && same(use[k]!) ? homesOn(use[k] as Use, 0) : 0), 0) * A;
-      return () => (left -= homesOn(u, 0) * A) > -0.5 * homesOn(u, 0) * A;
+      let left = share * total - cells.reduce((a, k) => a + (!free.has(k) && same(use[k]!) ? holds(k) : 0), 0) * A;
+      return (k: number) => (left -= holds(k, u) * A) > -0.5 * homesOn(u, 0) * A;
     };
     // How wide what lies together is (m, estimates): works, land along creeks, fields and large lots.
     const D = metro ? { works: 2600, creek: 3400, field: 1700 } : { works: 0.42 * R, creek: 0.55 * R, field: 0.3 * R };
@@ -346,14 +371,14 @@ export function planTown(type: TownType, number: number): TownPlan {
     give(USE.flats, (k, o) => (by(k) ? 0.1 + 0.2 * (1 - rank[k]!) + (road[k]! >= 3 ? 0.15 : 0) + 0.2 * noise(sv ^ 5, o.x / 4000, o.z / 4000) + 0.8 * chance(su ^ 4, o.i, o.j) : 0), people(L.flats, USE.flats));
     give(USE.park, (k, o) => 0.05 + chance(su ^ 5, o.i, o.j), land(L.park));
     // Open land along creeks and at the edge, large lots beyond the older parts; the rest are neighborhoods.
-    let left = total - count() - [...free].reduce((a, k) => a + homesOn(USE.homes, age[k] as Age), 0) * A;
+    let left = total - count() - [...free].reduce((a, k) => a + holds(k, USE.homes), 0) * A;
     const wish = (k: number, o: ReturnType<typeof place>) => 0.8 * rank[k]! + 0.75 * noise(sv ^ 7, o.x / D.creek + o.z / (2.6 * D.creek), o.z / (0.62 * D.creek)) + 0.45 * noise(sv ^ 8, o.x / D.field, o.z / D.field) + 0.14 * chance(su ^ 7, o.i, o.j);
     const l = [...free].map((k) => [wish(k, place(k)), k] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
     for (const [, k] of l) {
       if (left >= 0) break;
       const o = place(k);
       const u = noise(sv ^ 9, o.x / D.field, o.z / D.field) + 0.4 * (chance(su ^ 8, o.i, o.j) - 0.5) > (type === "small" ? -0.3 : 0.05) && rank[k]! > (type === "small" ? 0.1 : 0.3) ? USE.roomy : USE.open;
-      left += (homesOn(USE.homes, age[k] as Age) - homesOn(u, age[k] as Age)) * A;
+      left += (holds(k, USE.homes) - holds(k, u)) * A;
       take(k, u);
     }
   }
@@ -372,12 +397,148 @@ export function homesOn(use: Use, age: Age): number {
 }
 
 /** Main roads, tile edge by tile edge: arterials on the section lines and collectors halfway between them where the town is, country roads on the
- *  section lines outside. None ends on its own. */
-function mainRoads(p: TownPlan): TownPlan["roads"] {
-  const N = p.n / p.q;
-  const W = N + 1;
+ *  section lines outside. None ends on its own: one that can't cross a highway squarely, clear of a junction, isn't built. */
+class MainRoads {
+  readonly roads: TownPlan["roads"];
+  readonly access: Access;
+  private readonly N: number;
+  private readonly W: number;
+  /** Where none can be: 1 for each tile edge a highway's land takes. */
+  private readonly shut: [Uint8Array, Uint8Array];
+  /** Added to reach the next road: these stay, and go on until they do. */
+  private readonly added = new Set<number>();
+  /** Which highway lies along an edge or at a corner (its place in the list + 1). */
+  private readonly along: [Uint8Array, Uint8Array];
+  private readonly corner: Uint8Array;
+  private readonly crossings: { v: 0 | 1; i: number; a: number; b: number; road: number; s: number; at: Point; angle: number }[] = [];
+
+  constructor(private readonly p: TownPlan) {
+    const N = (this.N = p.n / p.q);
+    const W = (this.W = N + 1);
+    this.roads = [new Array(W * W).fill(null), new Array(W * W).fill(null)];
+    this.shut = [new Uint8Array(W * W), new Uint8Array(W * W)];
+    this.along = [new Uint8Array(W * W), new Uint8Array(W * W)];
+    this.corner = new Uint8Array(W * W);
+    const at = p.highways.map((h) => this.gridOf(h));
+    this.access = new Access(p.highways, p.x0, p.z0, N, (k, s) => at[k]!(s));
+    this.ends();
+    this.cross();
+    this.lay();
+    this.tidy();
+    this.join();
+    this.exits();
+  }
+
+  /** Whether a tile has a main road on any side. */
+  reached(i: number, j: number): boolean {
+    const [k, W] = [j * this.W + i, this.W];
+    return !!(this.roads[0][k] || this.roads[1][k] || this.roads[0][k + W] || this.roads[1][k + 1]);
+  }
+
+  /** Where a highway keeps to section and half-section lines, corners included; notes the edges and corners it takes. */
+  private gridOf(h: Highway): (s: number) => boolean {
+    if (h.kind !== "highway") return () => false;
+    const { x0, z0 } = this.p;
+    const no = this.p.highways.indexOf(h) + 1;
+    const off = (v: number, o: number) => v - o - Math.round((v - o) / TILE) * TILE;
+    const L = pathLength(h.path);
+    const on: boolean[] = [];
+    for (let s = 0; s <= L + 25; s += 25) {
+      const q = pathAt(h.path, Math.min(s, L));
+      on.push((Math.abs(Math.sin(q.h)) < 0.08 && Math.abs(off(q.z, z0)) < 8) || (Math.abs(Math.cos(q.h)) < 0.08 && Math.abs(off(q.x, x0)) < 8));
+    }
+    // (Round a corner of the grid: on it before and after.)
+    const all = on.map((o, k) => o || ([1, 2, 3, 4].some((e) => on[k - e]) && [1, 2, 3, 4].some((e) => on[k + e])));
+    const had = [new Uint8Array(this.W * this.W), new Uint8Array(this.W * this.W)];
+    all.forEach((o, k) => {
+      if (!o) return;
+      const q = pathAt(h.path, Math.min(k * 25, L));
+      const v = Math.abs(Math.sin(q.h)) > 0.7 ? 1 : 0;
+      const [i, j] = v ? [Math.round((q.x - x0) / TILE), Math.floor((q.z - z0) / TILE)] : [Math.floor((q.x - x0) / TILE), Math.round((q.z - z0) / TILE)];
+      if (i < 0 || j < 0 || i >= this.W || j >= this.W) return;
+      if (++had[v]![j * this.W + i]! >= 28) this.along[v]![j * this.W + i] = no;
+      const [a, b] = [Math.round((q.x - x0) / TILE), Math.round((q.z - z0) / TILE)];
+      if (a >= 0 && b >= 0 && a < this.W && b < this.W && Math.hypot(q.x - x0 - a * TILE, q.z - z0 - b * TILE) < 40) this.corner[b * this.W + a] = no;
+    });
+    return (s) => all[Math.round(s / 25)] ?? false;
+  }
+
+  /** A highway that ends at a freeway has its exit there, before any main road is laid. */
+  private ends(): void {
+    const { highways } = this.p;
+    highways.forEach((h) => {
+      if (h.kind !== "highway") return;
+      for (const e of [pathStart(h.path), pathEnd(h.path)])
+        highways.forEach((f, k) => {
+          if (f.kind !== "freeway") return;
+          const o = nearestOnPath(f.path, e.x, e.z);
+          if (o.d < 5) this.access.exit({ x: o.x, z: o.z, road: k, s: o.s, h: e.h }, this.town(o), F.apart.town, () => false, true);
+        });
+    });
+  }
+
+  private town(q: Point): boolean {
+    const c = this.p.c;
+    return [[0, 0], [c, 0], [-c, 0], [0, c], [0, -c]].some(([a, b]) => landAt(this.p, q.x + a!, q.z + b!) > 0);
+  }
+  private line(v: 0 | 1, i: number): Path {
+    const { x0, z0 } = this.p;
+    return [v ? { x: x0 + i * TILE, z: z0, h: Math.PI / 2, k: 0, l: this.N * TILE } : { x: x0, z: z0 + i * TILE, h: 0, k: 0, l: this.N * TILE }];
+  }
+  private edge = (v: 0 | 1, i: number, e: number) => (v ? e * this.W + i : i * this.W + e);
+
+  /** Which main roads could cross what highways and ramps take, and which can't be there. */
+  private cross(): void {
+    const { N, access } = this;
+    const step = 20;
+    for (const v of [0, 1] as const)
+      for (let i = 0; i <= N; i++) {
+        const line = this.line(v, i);
+        const near = (e: number) => [i - 1, i].some((o) => o >= 0 && o < N && (v ? access.cleared.near(o, e) : access.cleared.near(e, o)));
+        let from = -1;
+        const close = (to: number) => {
+          if (from < 0) return;
+          const [a, b] = [Math.max(0, from - step), Math.min(N * TILE, to)];
+          const c = access.crossing(line, a, b);
+          if (c) this.crossings.push({ v, i, a, b, ...c });
+          else this.block(v, i, a, b);
+          from = -1;
+        };
+        for (let e = 0; e < N; e++) {
+          if (!near(e)) {
+            close(e * TILE);
+            continue;
+          }
+          for (let s = e * TILE; s < (e + 1) * TILE - 1; s += step) {
+            const q = v ? { x: line[0]!.x, z: line[0]!.z + s } : { x: line[0]!.x + s, z: line[0]!.z };
+            if (access.cleared.at(q.x, q.z) < 0) from = from < 0 ? s : from;
+            else close(s);
+          }
+        }
+        close(N * TILE);
+      }
+    // No two cross each other under a highway: the lesser one isn't there.
+    for (const o of this.crossings) {
+      if (o.v || !this.free(o)) continue;
+      for (const q of this.crossings) {
+        if (!q.v || !this.free(q)) continue;
+        const [x, z] = [q.i * TILE, o.i * TILE];
+        if (x > o.a && x < o.b && z > q.a && z < q.b) this.block(...((o.i % 2 || !(q.i % 2) ? [0, o.i, o.a, o.b] : [1, q.i, q.a, q.b]) as [0 | 1, number, number, number]));
+      }
+    }
+  }
+  private free(o: { v: 0 | 1; i: number; a: number; b: number }): boolean {
+    for (let e = Math.floor(o.a / TILE); e * TILE < o.b && e < this.N; e++) if (this.shut[o.v][this.edge(o.v, o.i, e)]) return false;
+    return true;
+  }
+  private block(v: 0 | 1, i: number, a: number, b: number): void {
+    // (A highway's own road is always there.)
+    for (let e = Math.floor(a / TILE); e * TILE < b && e < this.N; e++) if (!this.along[v][this.edge(v, i, e)]) this.shut[v][this.edge(v, i, e)] = 1;
+  }
+
   /** How much of a tile edge has the town beside it. */
-  const beside = (v: 0 | 1, i: number, j: number) => {
+  private beside(v: 0 | 1, i: number, j: number): number {
+    const p = this.p;
     let m = 0;
     for (let e = 0; e < p.q; e++)
       for (const o of [-1, 0]) {
@@ -388,78 +549,152 @@ function mainRoads(p: TownPlan): TownPlan["roads"] {
         }
       }
     return m / p.q;
-  };
-  const s = mix(p.number, FOR.roads, TYPE_NO[p.type], 99);
-  const roads: TownPlan["roads"] = [new Array(W * W).fill(null), new Array(W * W).fill(null)];
-  for (let j = 0; j < W; j++)
-    for (let i = 0; i < W; i++)
-      for (const v of [0, 1] as const) {
-        if ((v ? j : i) === N) continue;
-        const mile = (v ? i : j) % 2 === 0;
-        // (Now and then a mile of country road was never built.)
-        const there = chance(s + v, Math.floor(i / 2), Math.floor(j / 2)) >= 0.13;
-        const by = beside(v, i, j);
-        if (!mile) roads[v][j * W + i] = by >= 0.5 ? "collector" : null;
-        else {
-          // (A mile is built whole: where the town has reached one half of it, the other is there too.)
-          const half = v ? beside(1, i, j ^ 1) : beside(0, i ^ 1, j);
-          roads[v][j * W + i] = by ? "arterial" : there || half ? "country" : null;
+  }
+
+  private lay(): void {
+    const { N, W, p } = this;
+    const s = mix(p.number, FOR.roads, TYPE_NO[p.type], 99);
+    const small = p.type === "rural" || p.type === "small";
+    for (let j = 0; j < W; j++)
+      for (let i = 0; i < W; i++)
+        for (const v of [0, 1] as const) {
+          const k = j * W + i;
+          if ((v ? j : i) === N || this.shut[v][k]) continue;
+          const mile = (v ? i : j) % 2 === 0;
+          const by = this.beside(v, i, j);
+          // (A state highway is an arterial where it runs through a city; a small town's main street keeps two lanes.)
+          if (this.along[v][k]) this.roads[v][k] = by && !small ? "arterial" : "highway";
+          else if (!mile) this.roads[v][k] = by >= 0.5 ? "collector" : null;
+          else {
+            // Now and then a mile of country road was never built. (A mile is built whole: where the town has reached one half, the other is there too.)
+            const half = v ? this.beside(1, i, j ^ 1) : this.beside(0, i ^ 1, j);
+            this.roads[v][k] = by ? "arterial" : half || chance(s + v, Math.floor(i / 2), Math.floor(j / 2)) >= 0.13 ? "country" : null;
+          }
         }
-      }
-  // An end that meets nothing: a collector goes on to the next section line; a country road that leads nowhere isn't there.
-  const get = (v: 0 | 1, i: number, j: number) => (i < 0 || j < 0 || i >= W || j >= W ? null : roads[v][j * W + i]!);
-  const legs = (i: number, j: number): [0 | 1, number, number][] => ([[0, i, j], [0, i - 1, j], [1, i, j], [1, i, j - 1]] as [0 | 1, number, number][]).filter(([v, a, b]) => get(v, a, b));
-  // (One that was added to reach the next road stays, and goes on until it does: so this comes to an end.)
-  const added = new Set<number>();
-  const extend = (v: 0 | 1, i: number, j: number) => {
-    roads[v][j * W + i] = (v ? i : j) % 2 ? "collector" : "country";
-    added.add(2 * (j * W + i) + v);
-  };
-  const tidy = () => {
+  }
+
+  private get(v: 0 | 1, i: number, j: number): MainRoad | null {
+    return i < 0 || j < 0 || i >= this.W || j >= this.W ? null : this.roads[v][j * this.W + i]!;
+  }
+  /** The main roads at a corner. */
+  private legs(i: number, j: number): [0 | 1, number, number][] {
+    return ([[0, i, j], [0, i - 1, j], [1, i, j], [1, i, j - 1]] as [0 | 1, number, number][]).filter(([v, a, b]) => this.get(v, a, b));
+  }
+  /** One more piece on the way to the next road, if it can be there. */
+  private extend(v: 0 | 1, i: number, j: number): boolean {
+    const k = j * this.W + i;
+    if (i < 0 || j < 0 || (v ? j : i) >= this.N || this.shut[v][k]) return false;
+    this.roads[v][k] = (v ? i : j) % 2 ? "collector" : "country";
+    this.added.add(2 * k + v);
+    return true;
+  }
+  /** An end that meets nothing goes on to the next road; where it can't, and where a country road leads nowhere, it isn't there. */
+  private tidy(): void {
+    const { N, W } = this;
     for (let some = true; some; ) {
       some = false;
       for (let j = 1; j < N; j++)
         for (let i = 1; i < N; i++) {
-          const l = legs(i, j);
+          if (this.corner[j * W + i]) continue;
+          const l = this.legs(i, j);
           if (l.length !== 1) continue;
           const [v, a, b] = l[0]!;
+          const k = b * W + a;
           some = true;
-          if (get(v, a, b) === "country" && !added.has(2 * (b * W + a) + v)) roads[v][b * W + a] = null;
-          else if (v) extend(1, i, b === j ? j - 1 : j);
-          else extend(0, a === i ? i - 1 : i, j);
-        }
-    }
-  };
-  tidy();
-  // Each hangs together with the rest: where some don't, the miles of country road round them were built after all.
-  for (let pass = 0; pass < 8; pass++) {
-    const group = new Int32Array(W * W).fill(-1);
-    const sizes: number[] = [];
-    for (let k = 0; k < W * W; k++) {
-      if (group[k]! >= 0 || !legs(k % W, Math.floor(k / W)).length) continue;
-      const own = [k];
-      group[k] = sizes.length;
-      for (let e = 0; e < own.length; e++) {
-        const [i, j] = [own[e]! % W, Math.floor(own[e]! / W)];
-        for (const [v, a, b] of legs(i, j)) {
-          const o = a === i && b === j ? (v ? own[e]! + W : own[e]! + 1) : b * W + a;
-          if (group[o]! < 0) {
-            group[o] = sizes.length;
-            own.push(o);
+          const lone = this.get(v, a, b) === "country" && !this.added.has(2 * k + v);
+          if (lone || !(v ? this.extend(1, i, b === j ? j - 1 : j) : this.extend(0, a === i ? i - 1 : i, j))) {
+            this.roads[v][k] = null;
+            this.shut[v][k] = 1;
           }
         }
-      }
-      sizes.push(own.length);
     }
-    if (sizes.length < 2) break;
-    const main = sizes.indexOf(Math.max(...sizes));
-    for (let j = 0; j < W; j += 2)
-      for (let i = 0; i < W; i += 2) {
-        if (group[j * W + i]! < 0 || group[j * W + i] === main) continue;
-        for (const [v, a, b] of [[0, i, j], [0, i + 1, j], [0, i - 1, j], [0, i - 2, j], [1, i, j], [1, i, j + 1], [1, i, j - 1], [1, i, j - 2]] as [0 | 1, number, number][])
-          if (a >= 0 && b >= 0 && (v ? b : a) < N && !roads[v][b * W + a]) extend(v, a, b);
-      }
-    tidy();
   }
-  return roads;
+
+  /** All of them hang together: where some don't, the miles of country road round them were built after all; what still doesn't isn't built. */
+  private join(): void {
+    const { N, W } = this;
+    for (let pass = 0; ; pass++) {
+      const up = Array.from({ length: W * W + this.p.highways.length + 1 }, (_, k) => k);
+      const root = (k: number): number => {
+        while (up[k] !== k) k = up[k] = up[up[k]!]!;
+        return k;
+      };
+      const hw = (no: number) => W * W + no;
+      for (const v of [0, 1] as const)
+        for (let k = 0; k < W * W; k++) if (this.roads[v][k]) up[root(k)] = root(v ? k + W : k + 1);
+      for (let k = 0; k < W * W; k++) if (this.corner[k]) up[root(k)] = root(hw(this.corner[k]!));
+      // (By way of a highway they cross, but not a freeway.)
+      for (const c of this.crossings) {
+        const k = this.edge(c.v, c.i, Math.floor((c.v ? c.at.z - this.p.z0 : c.at.x - this.p.x0) / TILE));
+        if (this.p.highways[c.road]!.kind !== "freeway" && this.roads[c.v][k]) up[root(k)] = root(hw(c.road + 1));
+      }
+      this.p.highways.forEach((h, a) => this.p.highways.forEach((o, b) => a < b && h.kind !== "freeway" && o.kind !== "freeway" && [pathStart(h.path), pathEnd(h.path)].some((e) => nearestOnPath(o.path, e.x, e.z).d < 5) && (up[root(hw(a + 1))] = root(hw(b + 1)))));
+      const size = new Map<number, number>();
+      const on = (k: number) => this.legs(k % W, Math.floor(k / W)).length > 0;
+      for (let k = 0; k < W * W; k++) if (on(k)) size.set(root(k), (size.get(root(k)) ?? 0) + 1);
+      if (size.size < 2) return;
+      const main = [...size].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+      if (pass < 8) {
+        for (let j = 0; j < W; j += 2)
+          for (let i = 0; i < W; i += 2) {
+            if (!on(j * W + i) || root(j * W + i) === main) continue;
+            for (const [v, a, b] of [[0, i, j], [0, i + 1, j], [0, i - 1, j], [0, i - 2, j], [1, i, j], [1, i, j + 1], [1, i, j - 1], [1, i, j - 2]] as [0 | 1, number, number][]) if (a >= 0 && b >= 0 && !this.get(v, a, b)) this.extend(v, a, b);
+          }
+      } else {
+        for (const v of [0, 1] as const)
+          for (let k = 0; k < W * W; k++)
+            if (this.roads[v][k] && root(k) !== main && !this.along[v][k]) {
+              this.roads[v][k] = null;
+              this.shut[v][k] = 1;
+            }
+        if (pass > 10) return;
+      }
+      this.tidy();
+    }
+  }
+
+  /** Exits: highways first, then main roads a mile or so apart in town; in the country now and then, at roads that go on both ways. */
+  private exits(): void {
+    const { access, p, N } = this;
+    const spots: { road: number; s: number; x: number; z: number; h: number; town: boolean; rank: number }[] = [];
+    const inside = (q: Point) => q.x > p.x0 && q.z > p.z0 && q.x < p.x0 + N * TILE && q.z < p.z0 + N * TILE;
+    p.highways.forEach((h) => {
+      if (h.kind !== "highway") return;
+      p.highways.forEach((f, k) => {
+        if (f.kind === "freeway") for (const c of crossPaths(f.path, h.path)) if (c.angle > 0.42 && inside(c)) spots.push({ road: k, s: c.s, x: c.x, z: c.z, h: pathAt(h.path, c.t).h, town: this.town(c), rank: 1 });
+      });
+    });
+    for (const c of this.crossings) {
+      const e = Math.floor((c.v ? c.at.z - p.z0 : c.at.x - p.x0) / TILE);
+      if (p.highways[c.road]!.kind !== "freeway" || c.i % 2 || !this.roads[c.v][this.edge(c.v, c.i, e)] || this.along[c.v][this.edge(c.v, c.i, e)]) continue;
+      const town = this.town(c.at);
+      if (!town && ![-2, -1, 1, 2].every((d) => e + d >= 0 && e + d < N && this.roads[c.v][this.edge(c.v, c.i, e + d)])) continue;
+      spots.push({ road: c.road, s: c.s, ...c.at, h: c.v ? Math.PI / 2 : 0, town, rank: 0 });
+    }
+    spots.sort((a, b) => b.rank - a.rank || a.road - b.road || a.s - b.s);
+    const put = (o: (typeof spots)[number], apart: number) =>
+      access.exit({ road: o.road, s: o.s, x: o.x, z: o.z, h: o.h }, o.town, apart, (q, d) => this.clash(q, d, o));
+    const A = F.apart;
+    for (const o of spots) if (o.town) put(o, o.rank ? A.highway : A.town);
+    for (const o of spots) if (!o.town) put(o, o.rank ? A.countryHighway : A.country);
+    for (const o of spots) if (!o.town && access.toNext(o.road, o.s) > A.gap / 2) put(o, A.countryHighway);
+    // Where the freeways go over main roads.
+    for (const c of this.crossings) {
+      const e = Math.floor((c.v ? c.at.z - p.z0 : c.at.x - p.x0) / TILE);
+      if (p.highways[c.road]!.kind === "freeway" && this.roads[c.v][this.edge(c.v, c.i, e)]) access.overpasses.push({ ...c.at, over: "freeway", under: "road", h: pathAt(p.highways[c.road]!.path, c.s).h, angle: c.angle });
+    }
+  }
+  /** Whether a main road other than the exit's own comes within d m of a point. */
+  private clash(q: Point, d: number, own: { x: number; z: number; h: number }): boolean {
+    const { x0, z0, highways } = this.p;
+    for (const v of [0, 1] as const) {
+      const [u, w] = v ? [q.x - x0, q.z - z0] : [q.z - z0, q.x - x0];
+      const i = Math.round(u / TILE);
+      if (Math.abs(u - i * TILE) > d) continue;
+      const at = (v ? own.x - x0 : own.z - z0) - i * TILE;
+      if (Math.abs(at) < 40 && Math.abs(Math.sin(own.h - (v ? Math.PI / 2 : 0))) < 0.2) continue;
+      for (const e of [Math.floor((w - d) / TILE), Math.floor((w + d) / TILE)]) if (e >= 0 && e < this.N && this.roads[v][this.edge(v, i, e)]) return true;
+    }
+    return highways.some((h) => h.kind !== "freeway" && nearestOnPath(h.path, own.x, own.z).d > 40 && nearestOnPath(h.path, q.x, q.z).d < d);
+  }
 }
