@@ -9,8 +9,8 @@ import { STREETS } from "../../config/terrain";
 import { TREES } from "../../config/trees";
 import { TILE, TOWN_LOTS, TOWN_ROADS, TOWN_STREETS as T } from "../../config/towns";
 import type { Age } from "../../config/towns";
-import { columns, layoutPanels, townDoorX } from "../../core/damage/layout";
-import type { Building, HouseSpec } from "../../core/damage/types";
+import { columns, frontDoorX } from "../../core/damage/layout";
+import type { HouseSpec } from "../../core/damage/types";
 import type { PoleSpec } from "../../core/poles/load";
 import { rngFor } from "../../core/structure/features";
 import { curvesOf, nearestOnPath, pathAt, pathStart, turnOf } from "../../core/terrain/paths";
@@ -157,8 +157,8 @@ export function edgeLine(p: TilePlan, alongZ: boolean, i: number, j: number): Pa
 
 /** A home, and what its place needs of it beyond its specification. */
 export interface TileHome extends Home {
-  /** The garage door's panel, where it has one. */
-  garage: { u: number; len: number } | null;
+  /** The garage door's panel. */
+  garage: { u: number; len: number };
   drive: DriveLine;
 }
 
@@ -185,20 +185,18 @@ export const homeRng = (p: TilePlan, id: number): (() => number) => rngFor(mix(p
 
 const garageOf = (b: HouseSpec): TileHome["garage"] => {
   const len = b.width / columns(b.width);
-  return b.hasGarage ? { u: (len - b.width) / 2, len } : null;
+  return { u: (len - b.width) / 2, len };
 };
-/** Where a home's drive leaves it: from the garage, else from the door. */
-function frontOf(p: TilePlan, b: HouseSpec): Front {
-  const g = garageOf(b);
-  if (g) return { u: g.u, half: garageDoorWidth(g.len) / 2 + STREETS.driveMargin };
-  return { u: townDoorX({ ...b, panels: layoutPanels(b, homeRng(p, b.id)).panels, ...(b.stories && { floor: { failed: null } }) } as Building, 3), half: STREETS.walkHalf };
+/** Its drive, from the whole garage door, and its walk: before 1950 to the street, since then to the drive. */
+function frontOf(p: TilePlan, b: HouseSpec, age: Age): Front {
+  const { u, len } = garageOf(b);
+  return { u, half: garageDoorWidth(len) / 2 + STREETS.driveMargin, door: frontDoorX(b, homeRng(p, b.id)), straight: age === 0 };
 }
-function withDrive(p: TilePlan, h: Home): TileHome {
+function withDrive(p: TilePlan, h: Home, age: Age): TileHome {
   const b = h.spec;
   const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
-  const garage = garageOf(b);
-  const { u, half } = frontOf(p, b);
-  return { ...h, garage, drive: { x: b.x + u * c - (b.depth / 2) * s, z: b.z - u * s - (b.depth / 2) * c, dx: -s, dz: -c, half } };
+  const { u, half, door, straight } = frontOf(p, b, age);
+  return { ...h, garage: garageOf(b), drive: { x: b.x + u * c - (b.depth / 2) * s, z: b.z - u * s - (b.depth / 2) * c, dx: -s, dz: -c, half, walk: { off: u - door, straight } } };
 }
 
 /** Everything in tile (i, j). */
@@ -234,7 +232,7 @@ export function layTile(p: TilePlan, i: number, j: number): Tile {
   // Before 1950 homes face the main roads too.
   const faced: HomeStreet[] =
     age !== 0 ? [] : edges.map((e) => ({ path: e.path, len: TILE, meets: graph.nodes.filter((n) => n.road && nearestOnPath(e.path, n.x, n.z).d < 0.05).map(() => 0), main: { side: e.inward, setback: TOWN_ROADS.strip[e.cls] / 2 + TOWN_LOTS.front, half: ROAD_CLASSES[e.cls].half } }));
-  const homes = age === null ? [] : homesOf([...streets, ...faced], circles, curbs, age, draws(p.number, FOR.lots, i, j), homeId(p, i, j), (b) => frontOf(p, b)).map((h) => withDrive(p, h));
+  const homes = age === null ? [] : homesOf([...streets, ...faced], circles, curbs, age, draws(p.number, FOR.lots, i, j), homeId(p, i, j), (b) => frontOf(p, b, age)).map((h) => withDrive(p, h, age));
   const net = roadNet([...stretches, ...edges.flatMap((e) => curvesOf(e.path).map((curve): Stretch => ({ curve, cls: e.cls })))], corners, homes.map((h) => h.drive));
   const walls = new Places<TileHome>(30);
   for (const h of homes) walls.add(h);
@@ -339,5 +337,5 @@ function carsOf(p: TilePlan, i: number, j: number, streets: Tile["streets"], hom
     // (Cars stand on the right-hand side, nose the way they go.)
     return { x: q.x - off * Math.sin(q.h), z: q.z + off * Math.cos(q.h), heading: q.h + (h.side > 0 ? 0 : Math.PI) };
   };
-  return roadVehicles(mix(p.number, FOR.cars, i, j), homes.map((h) => ({ ...h.spec, panels: h.garage ? [{ isGarage: true, ...h.garage }] : [] })), net, curb);
+  return roadVehicles(mix(p.number, FOR.cars, i, j), homes.map((h) => ({ ...h.spec, panels: [{ isGarage: true, ...h.garage }] })), net, curb);
 }

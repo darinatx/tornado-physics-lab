@@ -7,12 +7,14 @@ import type { Age } from "../../src/config/towns";
 import { VEHICLES } from "../../src/config/vehicles";
 import { nearestOnPath, pathAt, pathEnd, pathStart, throughPoints, turnOf } from "../../src/core/terrain/paths";
 import { DRIVE, onRoadDrive, roadDistance, roadSurface, roadWithin } from "../../src/core/terrain/roads";
+import { createHouse } from "../../src/core/damage/building";
+import { townDoorX } from "../../src/core/damage/layout";
 import { garageDoorWidth } from "../../src/sim/streets";
 import { agesPlan } from "../../src/sim/towns/ages";
 import { parted, Places, slab } from "../../src/sim/towns/homes";
 import type { Slab } from "../../src/sim/towns/homes";
 import { other, outOf, StreetGraph } from "../../src/sim/towns/streetGraph";
-import { layTile, openingsOf, tileStreets, wallDistance } from "../../src/sim/towns/tile";
+import { homeRng, layTile, openingsOf, tileStreets, wallDistance } from "../../src/sim/towns/tile";
 import type { Tile, TilePlan } from "../../src/sim/towns/tile";
 
 const AGE_NAMES = ["before 1950", "1950s and 60s", "1970s to 90s", "since 2000"];
@@ -143,24 +145,29 @@ describe("Spec 24 — the streets of a tile", () => {
 describe("Spec 24 — homes along a tile's streets", () => {
   const all = <T>(f: (t: Tile, name: string) => T): T[] => TOWNS.flatMap((n) => Array.from({ length: 16 }, (_, k) => f(tile(n, k % 4, k >> 2), `town ${n}, tile ${k % 4}, ${k >> 2}`)));
   const walls = (b: Tile["homes"][number]["spec"]): Slab => slab(b, -b.width / 2, b.width / 2, -b.depth / 2, b.depth / 2);
-  const strips = (t: Tile): Slab[] =>
+  /** Each home's drive, and its walk (as far out as it runs, from the drive's middle to the door's far side). */
+  const strips = (t: Tile): [Slab, Slab][] =>
     t.homes.map((h, k) => {
-      const [length, half] = [t.net.drives[DRIVE * k + 4]!, t.net.drives[DRIVE * k + 5]!];
+      const [length, half, off, walk] = [4, 5, 6, 7].map((q) => t.net.drives[DRIVE * k + q]!) as [number, number, number, number];
       const d = h.drive;
-      return { x: d.x + (d.dx * length) / 2, z: d.z + (d.dz * length) / 2, c: Math.cos(h.spec.yaw), s: Math.sin(h.spec.yaw), w: half, d: length / 2 };
+      const box = (a: number, b: number, out: number): Slab => {
+        const v = (a + b) / 2;
+        return { x: d.x + (d.dx * out) / 2 + v * d.dz, z: d.z + (d.dz * out) / 2 - v * d.dx, c: Math.cos(h.spec.yaw), s: Math.sin(h.spec.yaw), w: Math.abs(b - a) / 2, d: out / 2 };
+      };
+      return [box(-half, half, length), box(0, off + Math.sign(off) * STREETS.walkHalf, walk || 2.4)];
     });
 
   test("TOWN-02: no home, drive, lot, tree, pole or car lies on another, or on pavement that isn't its own", () => {
     all((t, name) => {
       const n = t.net;
-      const near = new Places<{ x: number; z: number; i: number; walls: Slab; strip: Slab }>(40);
+      const near = new Places<{ x: number; z: number; i: number; walls: Slab; strips: [Slab, Slab] }>(40);
       const strip = strips(t);
-      const items = t.homes.map((h, i) => ({ x: h.x, z: h.z, i, walls: walls(h.spec), strip: strip[i]! }));
+      const items = t.homes.map((h, i) => ({ x: h.x, z: h.z, i, walls: walls(h.spec), strips: strip[i]! }));
       for (const o of items) {
         near.every(o.x, o.z, 60, (q) => {
           if (!parted(o.walls, q.walls, TOWN_LOTS.apart - 0.01)) throw new Error(`${name}: homes ${q.i}, ${o.i} at (${o.x.toFixed(0)}, ${o.z.toFixed(0)})`);
-          if (!parted(o.strip, q.walls, 0.5) || !parted(q.strip, o.walls, 0.5)) throw new Error(`${name}: a drive and home ${q.i}, ${o.i} at (${o.x.toFixed(0)}, ${o.z.toFixed(0)})`);
-          if (!parted(o.strip, q.strip, 0.2)) throw new Error(`${name}: drives ${q.i}, ${o.i} at (${o.x.toFixed(0)}, ${o.z.toFixed(0)})`);
+          if (o.strips.some((p) => !parted(p, q.walls, 0.5)) || q.strips.some((p) => !parted(p, o.walls, 0.5))) throw new Error(`${name}: a drive or walk and home ${q.i}, ${o.i} at (${o.x.toFixed(0)}, ${o.z.toFixed(0)})`);
+          if (o.strips.some((p) => q.strips.some((p2) => !parted(p, p2, 0.2)))) throw new Error(`${name}: drives or walks ${q.i}, ${o.i} at (${o.x.toFixed(0)}, ${o.z.toFixed(0)})`);
           return true;
         });
         near.add(o);
@@ -195,20 +202,40 @@ describe("Spec 24 — homes along a tile's streets", () => {
     });
   });
 
-  test("TOWN-03: every home faces its street, and every garage has a drive from the whole door to the curb", () => {
+  test("TOWN-03: every home faces its street and has a garage, with a drive from the whole door to the curb", () => {
     all((t, name) =>
       t.homes.forEach((h, k) => {
         const [length, d] = [t.net.drives[DRIVE * k + 4]!, h.drive];
         expect(d.dx).toBeCloseTo(-Math.sin(h.spec.yaw), 9);
         expect(length, `${name}, home ${k}`).toBeGreaterThan(5);
         expect(length, `${name}, home ${k}`).toBeLessThan(26);
-        const wide = h.garage ? garageDoorWidth(h.garage.len) / 2 : 0.5;
+        expect(h.spec.hasGarage, `${name}, home ${k}`).toBe(true);
+        const wide = garageDoorWidth(h.garage.len) / 2;
         for (let s = 0.1; s < length; s += 1)
           for (const v of [-wide, 0, wide]) if (!roadSurface(t.net, d.x + d.dx * s - v * d.dz, d.z + d.dz * s + v * d.dx)) throw new Error(`${name}, home ${k}: no drive ${s} m from its wall`);
         // Over its own yard up to the curb it faces.
         for (let s = 0; s < length - 4; s += 0.5) expect(roadDistance(t.net, d.x + d.dx * s, d.z + d.dz * s), `${name}, home ${k}`).toBeGreaterThan(0);
       }),
     );
+  });
+
+  test("TOWN-46: from every front door a walk runs to the home's own drive, or before 1950 to the street", () => {
+    all((t, name) => {
+      const old = plan(1).ageAt(t.i, t.j) === 0;
+      const n = Number(name.match(/town (\d+)/)![1]);
+      t.homes.forEach((h, k) => {
+        // The door of the house as it is built.
+        const b = createHouse(h.spec, homeRng(plan(n), h.spec.id));
+        const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+        const door = townDoorX(b, 3);
+        const paved = (u: number, out: number) => roadSurface(t.net, b.x + u * c - (b.depth / 2 + out) * s, b.z - u * s - (b.depth / 2 + out) * c) !== null;
+        const [length, drive] = [t.net.drives[DRIVE * k + 7]!, h.garage.u];
+        expect(length > 0, `${name}, home ${k}`).toBe(old);
+        if (old) for (let o = 0.1; o < length; o += 0.5) for (const v of [-0.5, 0, 0.5]) if (!paved(door + v, o)) throw new Error(`${name}, home ${k}: no walk ${o} m from its door`);
+        if (!old) for (let o = 0.1; o < 2.3; o += 0.2) if (!paved(door, o)) throw new Error(`${name}, home ${k}: no walk at its door`);
+        if (!old) for (let u = drive; u < door; u += 0.3) if (!paved(u, 1.8)) throw new Error(`${name}, home ${k}: its walk doesn't reach the drive`);
+      });
+    });
   });
 
   test("TOWN-40: every circle has homes on both sides, and no strip of land between streets is left without", () => {

@@ -122,13 +122,16 @@ export interface Home extends Point {
   side: 1 | -1 | 0;
   /** What it keeps for itself: the walls with a yard behind and room at the sides. */
   own: Slab;
-  /** Its drive or front walk, from the wall to the curb. */
-  strip: Slab;
+  /** Its drive from the wall to the curb, and its walk. */
+  strips: Slab[];
 }
-/** Where a home's drive or walk leaves its front wall (m from the wall's middle), and half its width. */
+/** Where a home's drive leaves its front wall (m from the wall's middle) and half its width; where its front door is, and whether the walk
+ *  from there runs straight to the street or to the drive. */
 export interface Front {
   u: number;
   half: number;
+  door: number;
+  straight: boolean;
 }
 export interface HomeStreet {
   path: Path;
@@ -145,12 +148,13 @@ export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point
   const out: Home[] = [];
   const placed = new Places<Home>(40);
   const [g0, g1] = L.gap[age]!;
+  // (Every home has a garage: the user's decision, Spec 24.)
   const draw = (): HouseSpec => {
-    const one = randomHouseSpec(id0 + out.length, r);
+    const one = { ...randomHouseSpec(id0 + out.length, r), hasGarage: true };
     return r.is(L.twoStory[age]!) ? twoStorySpec(one, r) : one;
   };
   const stand = (b: HouseSpec, x: number, z: number, toX: number, toZ: number): HouseSpec => ({ ...b, x, z, yaw: b.yaw + Math.atan2(-toX, -toZ) });
-  let [drawn, front]: [number, Front] = [-1, { u: 0, half: 0 }];
+  let [drawn, front]: [number, Front] = [-1, { u: 0, half: 0, door: 0, straight: false }];
   const put = (b: HouseSpec, street: number, s: number, side: Home["side"], out_ = OUT): boolean => {
     if (!free(b.x, b.z)) return false;
     const [w, d] = [b.width / 2, b.depth / 2];
@@ -159,13 +163,14 @@ export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point
     for (const [u, v, least] of [[-w, -d, L.frontCurb], [w, -d, L.frontCurb], [-w, d, L.sideCurb], [w, d, L.sideCurb], [-w, 0, L.sideCurb], [w, 0, L.sideCurb]] as const) if (curbs.at(b.x + u * c + v * n, b.z - u * n + v * c) < least) return false;
     const own = slab(b, -w - L.apart / 2, w + L.apart / 2, -d - L.apart / 2, d + L.yard);
     if (!placed.every(b.x, b.z, 46, (o) => parted(own, o.own, 0))) return false;
-    // Drives cross no home and no other drive: only where the two don't stand side by side.
-    if (drawn !== b.id || !side) [drawn, front] = [b.id, frontOf(b)];
+    // Drives and walks cross no home and no other drive or walk: only where the two don't stand side by side.
+    if (drawn !== b.width) [drawn, front] = [b.width, frontOf(b)];
     // (Round a circle the curb falls away to the sides.)
-    const strip = slab(b, front.u - front.half, front.u + front.half, -out_ - (side ? 1 : 4), -d);
-    const past = (o: Home) => Math.abs(o.own.c * own.c + o.own.s * own.s) > 0.995 || (parted(strip, o.own, 0) && parted(o.strip, own, 0) && parted(strip, o.strip, L.driveApart));
+    const far = -out_ - (side ? 1 : 4);
+    const strips = [slab(b, front.u - front.half, front.u + front.half, far, -d), slab(b, front.u, front.door + STREETS.walkHalf, front.straight ? far : -d - ROADS.walkBed - 2 * STREETS.walkHalf, -d)];
+    const past = (o: Home) => Math.abs(o.own.c * own.c + o.own.s * own.s) > 0.995 || (strips.every((p) => parted(p, o.own, 0) && o.strips.every((q) => parted(p, q, L.driveApart))) && o.strips.every((q) => parted(q, own, 0)));
     if (!placed.every(b.x, b.z, 46, past)) return false;
-    const h: Home = { x: b.x, z: b.z, spec: b, street, s, side, own, strip };
+    const h: Home = { x: b.x, z: b.z, spec: b, street, s, side, own, strips };
     out.push(h);
     placed.add(h);
     return true;

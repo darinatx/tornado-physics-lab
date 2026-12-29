@@ -4,7 +4,7 @@ import { ROAD_CLASSES, ROADS } from "../../src/config/roads";
 import { STREETS } from "../../src/config/terrain";
 import { ARM, curbDistance, isRoads, pavedShare, pavedWithin, surfaceAt } from "../../src/core/terrain/paving";
 import type { Paving } from "../../src/core/terrain/paving";
-import { alongLine, cornerOf, DRIVE, layLine, lineLength, nearestOn, PIECE, roadNet, roadSurface } from "../../src/core/terrain/roads";
+import { alongLine, cornerOf, DRIVE, layLine, lineLength, nearestOn, PIECE, roadNet, onRoadDrive, roadSurface } from "../../src/core/terrain/roads";
 import type { Curve, DriveLine, Point, RoadNet, Step, Stretch } from "../../src/core/terrain/roads";
 import { createRng } from "../../src/sim/rng";
 import { RoadLayer, roadTexels } from "../../src/render/roads";
@@ -175,13 +175,38 @@ describe("Spec 24 — roads as lines and arcs", () => {
     });
   });
 
+  test("TOWN-46: a front walk runs from its door to the street or along the wall to the drive, at any angle, and nowhere else", () => {
+    for (const angle of [0, 35 * RAD, 137 * RAD])
+      for (const off of [4, -4.5])
+        for (const straight of [true, false]) {
+          const p = alongLine(FROM, angle, STEPS, 40);
+          const n = { x: -Math.sin(p.heading), z: Math.cos(p.heading) };
+          const d: DriveLine = { x: p.x + 15 * n.x, z: p.z + 15 * n.z, dx: -n.x, dz: -n.z, half: 1.6, walk: { off, straight } };
+          const { net } = piece(angle, [d]);
+          // `s` out from the wall, `v` left of the drive's middle.
+          const at = (s: number, v: number) => roadSurface(net, d.x + s * d.dx + v * d.dz, d.z + s * d.dz - v * d.dx);
+          const side = Math.sign(off);
+          for (let s = 0.05; s < 15; s += 0.1) {
+            const door = at(s, off);
+            if (straight || s < 2.4) expect(door).not.toBeNull();
+            else if (s < 10) expect(door).toBeNull();
+            expect(at(s, off + 0.55 * side) === null).toBe(door === null);
+            if (s < 10) expect(at(s, off + 0.65 * side)).toBeNull();
+            // The bed between the drive and the way out of the door, and the walk across it.
+            if (s < 10) expect(at(s, (side * 1.6 + off - side * 0.6) / 2) !== null, `${angle} ${off} ${straight} ${s}`).toBe(!straight && s > ROADS.walkBed && s < 2.4);
+          }
+          expect(onRoadDrive(net, d.x + 1 * d.dx + (off + side) * d.dz, d.z + 1 * d.dz - (off + side) * d.dx, 0.3)).toBe(false);
+          expect(onRoadDrive(net, d.x + 1 * d.dx + (off + side) * d.dz, d.z + 1 * d.dz - (off + side) * d.dx, 0.5)).toBe(true);
+        }
+  });
+
   test("TOWN-10: the paved share of the roughness field's cells is the area counted point by point, at any angle", () => {
     for (const angle of [0, 35 * RAD, -28 * RAD]) {
       const drives = [20, 60, 100, 140].flatMap((s) =>
         [1, -1].map((side): DriveLine => {
           const p = alongLine(FROM, angle, STEPS, s);
           const n = { x: -side * Math.sin(p.heading), z: side * Math.cos(p.heading) };
-          return { x: p.x + 15 * n.x, z: p.z + 15 * n.z, dx: -n.x, dz: -n.z, half: 2.7 };
+          return { x: p.x + 15 * n.x, z: p.z + 15 * n.z, dx: -n.x, dz: -n.z, half: 2.7, walk: { off: -5, straight: side > 0 } };
         }),
       );
       const { net } = piece(angle, drives);

@@ -107,7 +107,8 @@ function gripped(seed: number, out: VehicleSpec[]): VehicleSpec[] {
   return out;
 }
 
-/** The vehicles of houses along any street (Spec 24), by the mixed town's rules: in the garage, on the driveway, or at the curb in front.
+/** The vehicles of houses along any street (Spec 24), by the mixed town's rules: in the garage, on the driveway, or at the curb in front
+ *  (at a home with a garage too, `VEHICLE_PLACES.curbToo`).
  *  `curb`: the point `ds` m along the street from house i and `in_` m inside the curb face, and the way a car there points (rad, from +x toward
  *  +z); null where nobody parks. */
 export function roadVehicles(seed: number, houses: readonly (Pick<Building, "id" | "x" | "z" | "yaw" | "width" | "depth"> & { panels: readonly Pick<WallPanel, "isGarage" | "u" | "len">[] })[], paving: Paved, curb: (i: number, ds: number, in_: number) => { x: number; z: number; heading: number } | null): VehicleSpec[] {
@@ -120,12 +121,14 @@ export function roadVehicles(seed: number, houses: readonly (Pick<Building, "id"
   houses.forEach((b, i) => {
     const [ug, ud, uc, a, c, back] = [rng(), rng(), rng(), jitter(), jitter(), rng()];
     const [k1, k2] = [pick(CARS, rng()), pick(CARS, rng())];
-    const d = VEHICLES[k2];
+    const k3 = pick(CARS, rng());
     const g = b.panels.find((p) => p.isGarage);
     if (g) {
       const inside = garaged(b, k1);
       if (inside && ug < P.garage) add(inside.kind, "garage", inside.x, inside.z, inside.yaw, IMPACT.slabTop, b.id);
-      if (ud >= P.driveway) return;
+    }
+    if (g && ud < P.driveway) {
+      const d = VEHICLES[k2];
       // On the drive's middle line (a wide one's left or right half), its nose a step from the door.
       const [co, si] = [Math.cos(b.yaw), Math.sin(b.yaw)];
       const half = garageDoorWidth(g.len) / 2 + STREETS.driveMargin;
@@ -133,9 +136,9 @@ export function roadVehicles(seed: number, houses: readonly (Pick<Building, "id"
       const v = -b.depth / 2 - (1.2 + 1.2 * Math.abs(a) + d.length / 2);
       const way = back < P.backedIn ? -1 : 1;
       add(k2, "driveway", b.x + u * co + v * si, b.z - u * si + v * co, noseYaw(way * si, way * co) + P.crooked * a);
-      return;
     }
-    if (uc >= P.curb) return;
+    if (uc >= (g ? P.curbToo : P.curb)) return;
+    const d = VEHICLES[k3];
     for (const ds of [6 * a, 6, -6, 8, -8]) {
       const p = curb(i, ds, P.fromCurb + d.width / 2);
       if (!p) return;
@@ -148,7 +151,7 @@ export function roadVehicles(seed: number, houses: readonly (Pick<Building, "id"
         ok = e <= 0 && e > -0.3 && !onDrive(paving, over.x, over.z);
       }
       if (!ok) continue;
-      add(k2, "curb", p.x, p.z, -p.heading);
+      add(k3, "curb", p.x, p.z, -p.heading);
       return;
     }
   });

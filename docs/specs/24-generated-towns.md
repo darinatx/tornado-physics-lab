@@ -1,7 +1,7 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.22) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
-and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35 and 38 to 42 for homes, streets and the plan.
+Status: Draft (v0.23) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 for homes, streets and the plan.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -147,7 +147,7 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
 - **Shape** *(approved, slice A)*. Every centerline is a chain of straight lines and circular arcs, as roads are laid out, each piece with its class (half-width, and whether it has a curb and gutter). A turning circle is a disc. The distance to the curb is
   the least, over the pieces, of the distance to the middle line less the half-width.
 - **Corners** *(approved, slice A)*. Where two curbs meet at any angle, straight or curved, the corner is an arc of the corner radius that touches both. It is a piece of its own: the arc's middle and the wedge it fills. On two straight streets at a right angle this gives today's corner to the millimeter.
-- **Driveways and walks** *(approved, slice A)* run straight out from the door along the house's own facing, at any angle, until their whole width is past the curb. A driveway widens over its last 1.8 m before the curb, measured from the curb itself, so it does so on a bend and at a turning circle too.
+- **Driveways and walks** *(approved, slice A)* run straight out from the door along the house's own facing, at any angle, until their whole width is past the curb. A driveway widens over its last 1.8 m before the curb, measured from the curb itself, so it does so on a bend and at a turning circle too. A front walk *(slice B)* is part of its driveway's entry in the lookup, in two numbers that were free: how far beside it the front door is, and its length to the street or none.
 - **Lookup** *(approved, slice A)*. The map is cut into cells of 32 m, each with the short list of road pieces, driveways and walks within 12 m of it. "What is paved here?" looks only at that list, so it takes the
   same time in any town. The ground's shader reads the same lists near the camera and follows the same rule: what is drawn is what the sim uses (REND-35). A street thinner than a pixel is drawn by its share of it. *(Slice C: farther off the ground takes the tile's mean color, with the wide roads drawn.)*
 - **Access.** No street, driveway or lot touches a freeway or a bypass. Along it lies cleared land, 68 m from its middle to the nearest street on either side (a bypass: 50 m) *(estimate: an Interstate's own land is some 92 m wide on average, 46 to over 91; the rest is the street alongside and its lots)*. Old streets that it cut end on a street alongside, as frontage roads
@@ -188,6 +188,10 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
   - *Loop:* one street that goes round the tile, winding rows inside it that end on it, cross streets between them; about three rows in ten stop short in a circle.
 - **Homes** are placed along both sides of each street, longest streets first, each as soon as it has room: before 1950 also along the main roads, since then with their backs to them; a front yard's depth behind the curb, at least 3.5 m from the next home and 6 m from any other curb, its lot over no other lot, and no drive over another drive or lot. Lots follow Wichita's: 43 m deep in old grids, about 36 later; by age the gap between two homes grows from 4 to 9 m.
   One lot in ten is empty, as in the mixed town.
+- **Every home has a garage and a driveway** (the user, 2026-12-28), one- and two-story, of every age. (The two hand-made towns keep their garage share of 0.60, Spec 05.) A garage door is among the first parts to fail (Spec 03), so
+  homes here are hit a little harder than those of the hand-made towns in the same wind.
+- **Every home has a walk to its front door** (the user, 2026-12-28), 1.2 m wide: before 1950 straight to the street, beside the driveway; since then out of the door and along the wall, 1.2 m from it, to the driveway *(estimate: the usual ways)*.
+- **Cars at the curb** also stand before homes with a garage, as many per home as in the mixed town (0.18).
 - **Two-story homes** by age: 25, 7, 23 and 32% *(estimate: Wichita's record gives the order, 9–16%, under 1%, 9–11% and 1–3% by assessor, household surveys the level)*. With Oklahoma City's shares of homes by age that makes 22%, the sourced mean.
 - **What a tile costs:** streets, lots, homes' places and sizes, trees, poles and cars in at most 6.5 ms (10 ms a km²). Nothing is built for it: a home is its specification.
 
@@ -361,7 +365,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 
 - **TOWN-01**: The same type and number give an identical town, on both threads that build it; another number gives another town. The storm's seed changes nothing in it.
 - **TOWN-02**: No two footprints overlap, and no building, trunk, pole or parked vehicle stands on a road, curb or driveway that isn't its own, in 20 towns of each type.
-- **TOWN-03**: Every building's front faces a street it can be reached from, and every house with a garage door has a driveway from the whole door to the curb, at any angle.
+- **TOWN-03**: Every building's front faces a street it can be reached from, every home has a garage, and every garage a driveway from the whole door to the curb, at any angle.
 - **TOWN-04**: Every road is connected to the highway: nobody lives on an island. In 20 towns of each type every street leads to a main road, over streets that touch (within 0.5 m*), and across the edges of tiles.
 - **TOWN-05**: No town is a square: over 20 towns of a type, the built-up area fills at most 60%* of the smallest rectangle round it (the real urban areas under "Published data" fill 32–40% of the box round them), the outline differs from town
   to town, and where it meets the fields no straight run is longer than 800 m*.
@@ -416,6 +420,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-43**: Everyone has a place to park: in 20 towns of each type the stalls of shops since 1950, offices, newer apartments, industry and schools are within ±15%* of the table's figure for their floor, homes or seats.
 - **TOWN-44**: Every lot can be used: all stalls whole and on an aisle, every aisle joined to the lot's way in and that to its street, and no stall, aisle or way in on a building, a tree, another lot or a road, at any angle.
 - **TOWN-45**: Lots are where they belong: a shop's between it and the main road, an apartment's within 60 m* of its building, trucks apart from cars with 40 m* clear before every dock, and downtown 15–25%* of the land, no lot there larger than half a block*. A school's nearest spaces are within 45 m* of its building, and no block of shops, old or new, is without a lot unless its shops fill it.
+- **TOWN-46**: Every home has a walk from its front door to its own driveway or to the street, at any angle; it crosses no other home, drive or walk.
 
 ## Cost
 
@@ -472,9 +477,12 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 17. **Openings belong to the edge, streets to a graph** (slice B). The mock-up laid streets tile by tile and then looked for what was loose, side by side or a few meters out of line; a third of its code was repairs, and each repair could break another. Sharing the point where two streets meet leaves nothing to look for.
 18. **±10 points for four-way crossings, not ±6** (slice B, set before the first count). Dead ends are kept below Boeing's shares on purpose, by the user's wish; what isn't a dead end is a crossing of three or four, so those shares have to be higher than his.
 19. **No two dead ends side by side** (slice B, for the user's wish for fewer): where openings on a main road alternate with single side streets, each of these could only end in a circle, five in a row at worst. Turned into the street beside it, it is a way through instead.
+20. **A garage and a driveway at every home,** by the user's decision, also where many had none in reality: before 1950 a garage often stood apart in the backyard. An attached one is what the house model has.
+21. **Walks inside the driveways' entries,** not as strips of their own: as many entries to look through and to keep on every thread as before.
 
 ## Changelog
 
+- v0.23 (2026-12-28, the user on the four square miles): every home has a garage and a driveway (TOWN-03, decision 20) and a walk to its front door (TOWN-46, decision 21); cars at the curb there too.
 - v0.22 (2026-12-28, slice B): what building the tiles changed: homes from before 1950 also face the main roads; side streets of the 1970s to 90s leave a way through by turns, single ones turn into the street beside them and no two dead ends stand side by side (decision 19); drives keep off each other.
 - v0.21 (2026-12-28, slice B): slice B's part approved: openings, streets as a graph, patterns and lots by age, two-story homes by age, the preview of four square miles; TOWN-07's range for four-way crossings (decision 18).
 - v0.20 (2026-12-28, slice A): the figures for drawing a city, measured again now that the simulated town is drawn only where it is in view (Spec 06 v1.54). Its typed buildings have their doors.

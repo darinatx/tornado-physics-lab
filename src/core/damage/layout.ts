@@ -200,11 +200,22 @@ export function doorPanel(b: Building, face: 1 | 3): number {
   return best;
 }
 
+/** Plan x of the front door of the town house that `createHouse` makes of this specification with this stream, without making it (the window
+ *  draws of `layoutPanels`, up to the one in the door's panel). */
+export function frontDoorX(spec: HouseSpec, rng: () => number): number {
+  const [nx, ne] = [columns(spec.width), endPanels(spec.depth)];
+  const len = spec.width / nx;
+  const before = (spec.stories === 2 ? 2 * (nx + ne) : 0) + 2 * ne + nx + (spec.hasGarage ? 0 : 1);
+  for (let k = 0; k < before; k++) rng();
+  return -spec.width / 2 + 1.5 * len + (rng() < LAYOUT.windowShare ? besideWindow(len) : 0);
+}
+
+/** How far from its panel's middle a door stands that has a window beside it. */
+const besideWindow = (len: number): number => Math.min(Math.max(len / 4, LAYOUT.paneSize / 2 + DOOR.exterior.width / 2 + 0.1), len / 2 - DOOR.exterior.width / 2);
+
 /** Plan x of a town house's front or back door, clear of the window in its panel (which stands in the panel's
  *  middle here, where the detailed house moves it aside). */
 export function townDoorX(b: Building, face: 1 | 3): number {
   const p = b.panels[doorPanel(b, face)]!;
-  const w = DOOR.exterior.width;
-  const off = p.hasWindow ? Math.min(Math.max(p.len / 4, LAYOUT.paneSize / 2 + w / 2 + 0.1), p.len / 2 - w / 2) : 0;
-  return panelCenter(b, p, 0).x + off * faceTangent(face).x;
+  return panelCenter(b, p, 0).x + (p.hasWindow ? besideWindow(p.len) : 0) * faceTangent(face).x;
 }

@@ -24,13 +24,16 @@ export interface Stretch {
   readonly half?: number;
 }
 
-/** A driveway or a front walk: from the middle of its door straight out along (dx, dz), half its width (m). */
+/** A driveway (or a front walk by itself): from the middle of its door straight out along (dx, dz), half its width (m). */
 export interface DriveLine {
   readonly x: number;
   readonly z: number;
   readonly dx: number;
   readonly dz: number;
   readonly half: number;
+  /** The walk to the front door, whose middle lies `off` m to the left of the drive's, looking out: straight to the street, or along the
+   *  wall to the drive. */
+  readonly walk?: { readonly off: number; readonly straight: boolean };
 }
 
 const CLASS_IDS = Object.keys(ROAD_CLASSES) as RoadClassId[];
@@ -48,7 +51,8 @@ export interface RoadNet {
    * toward either curb a corner reaches (m).
    */
   readonly pieces: Float64Array;
-  /** The driveways and walks, 8 numbers each: the door's middle, the way out, length, half-width, two free. */
+  /** The driveways, 8 numbers each: the door's middle, the way out, length, half-width; then its walk: how far left of it the front door is
+   *  (0: no walk), and the walk's length to the street (0: it runs to the drive). */
   readonly drives: Float64Array;
   /** The lookup's first corner (m) and its cells. */
   readonly x0: number;
@@ -240,6 +244,17 @@ export function roadDistance(n: RoadNet, x: number, z: number): number {
 /** How much a driveway is wider on each side this far from the curb (m); a front walk isn't. */
 export const flareAt = (half: number, d: number): number => (half < 1 ? 0 : STREETS.flare * Math.min(1, Math.max(0, 1 - d / STREETS.flareLength)));
 
+/** How far from the wall a walk to the driveway reaches (m). */
+const WALK_OUT = ROADS.walkBed + 2 * STREETS.walkHalf;
+
+/** Is a point `s` m out from the wall and `v` m left of drive `q`'s middle on its walk, or within `margin` m of it? */
+function onWalk(n: RoadNet, q: number, s: number, v: number, margin: number): boolean {
+  const [off, length] = [n.drives[q + 6]!, n.drives[q + 7]!];
+  if (off === 0 || s < -margin || s > (length || WALK_OUT) + margin) return false;
+  if (Math.abs(v - off) <= STREETS.walkHalf + margin) return true;
+  return !length && s >= ROADS.walkBed - margin && v >= Math.min(0, off) - margin && v <= Math.max(0, off) + margin;
+}
+
 function onDriveIn(n: RoadNet, c: number, x: number, z: number, d: number, margin: number): boolean {
   if (d < -margin) return false;
   const from = n.cells[c]! + n.cells[c + 1]!;
@@ -249,9 +264,10 @@ function onDriveIn(n: RoadNet, c: number, x: number, z: number, d: number, margi
     const [dx, dz] = [n.drives[q + 2]!, n.drives[q + 3]!];
     const [ux, uz] = [x - n.drives[q]!, z - n.drives[q + 1]!];
     const s = ux * dx + uz * dz;
-    if (s < -margin || s > n.drives[q + 4]! + margin) continue;
+    const v = ux * dz - uz * dx;
     const half = n.drives[q + 5]!;
-    if (Math.abs(ux * dz - uz * dx) <= half + flareAt(half, d) + margin) return true;
+    if (s >= -margin && s <= n.drives[q + 4]! + margin && Math.abs(v) <= half + flareAt(half, d) + margin) return true;
+    if (onWalk(n, q, s, v, margin)) return true;
   }
   return false;
 }
@@ -303,9 +319,17 @@ export function roadShare(n: RoadNet, g: { cell: number; originX: number; origin
       const s = ux * dx + uz * dz;
       const half = n.drives[q + 5]!;
       const w = half + flareAt(half, d);
-      const v = Math.abs(ux * dz - uz * dx);
+      const v = ux * dz - uz * dx;
       const span = (a: number, lo: number, hi: number) => Math.max(0, Math.min(a + h / 2, hi) - Math.max(a - h / 2, lo)) / h;
-      drive = Math.max(drive, span(s, 0, n.drives[q + 4]!) * span(v, -w, w));
+      let own = span(s, 0, n.drives[q + 4]!) * span(v, -w, w);
+      const [off, length] = [n.drives[q + 6]!, n.drives[q + 7]!];
+      if (off !== 0) {
+        own += span(s, 0, length || WALK_OUT) * span(v, off - STREETS.walkHalf, off + STREETS.walkHalf);
+        // (Between the drive's edge and the way out of the door.)
+        const [a, b] = [half, Math.abs(off) - STREETS.walkHalf];
+        if (!length && b > a) own += span(s, ROADS.walkBed, WALK_OUT) * span(off > 0 ? v : -v, a, b);
+      }
+      drive = Math.max(drive, own);
     }
     return Math.min(1, road + drive * (1 - road));
   };
@@ -349,19 +373,22 @@ export function roadNet(stretches: readonly Stretch[], corners: readonly Corner[
   corners.forEach((c, k) => pieces.set([KIND.corner, CLASS_IDS.indexOf(c.cls), 0, c.r, c.c.x, c.c.z, c.mid.x, c.mid.z, Math.cos(c.sweep), Math.sin(c.sweep), c.limit, 0], (stretches.length + k) * PIECE));
   const bare = gridded(pieces, new Float64Array(0));
   const lines = new Float64Array(DRIVE * drives.length);
-  drives.forEach((v, k) => {
-    const flare = v.half < 1 ? 0 : STREETS.flare;
+  /** From (x, z) straight out until this much on either side is past the curb. */
+  const out = (v: DriveLine, k: number, x: number, z: number, half: number): number => {
     // (In steps of 5 cm, over as many at once as its farthest edge still is from being past.)
     const step = 0.05;
     let n = 0;
     for (let more = 1; more > 0 && n * step < ROADS.driveMost; n += more) {
       let far = -Infinity;
-      for (let e = -1; e <= 1; e++) far = Math.max(far, Math.min(ROADS.reach, roadDistance(bare, v.x + n * step * v.dx - e * (v.half + flare) * v.dz, v.z + n * step * v.dz + e * (v.half + flare) * v.dx)));
+      for (let e = -1; e <= 1; e++) far = Math.max(far, Math.min(ROADS.reach, roadDistance(bare, x + n * step * v.dx - e * half * v.dz, z + n * step * v.dz + e * half * v.dx)));
       more = far <= -ROADS.driveOver ? 0 : Math.max(1, Math.floor((far + ROADS.driveOver) / step));
     }
-    const length = n * step;
-    if (length >= ROADS.driveMost) throw new Error(`driveway ${k} at (${v.x.toFixed(1)}, ${v.z.toFixed(1)}) reaches no street`);
-    lines.set([v.x, v.z, v.dx, v.dz, length, v.half, 0, 0], k * DRIVE);
+    if (n * step >= ROADS.driveMost) throw new Error(`driveway or walk ${k} at (${x.toFixed(1)}, ${z.toFixed(1)}) reaches no street`);
+    return n * step;
+  };
+  drives.forEach((v, k) => {
+    const w = v.walk;
+    lines.set([v.x, v.z, v.dx, v.dz, out(v, k, v.x, v.z, v.half + (v.half < 1 ? 0 : STREETS.flare)), v.half, w?.off ?? 0, w?.straight ? out(v, k, v.x + w.off * v.dz, v.z - w.off * v.dx, STREETS.walkHalf) : 0], k * DRIVE);
   });
   return drives.length ? gridded(pieces, lines) : bare;
 }
@@ -379,8 +406,8 @@ function gridded(pieces: Float64Array, drives: Float64Array): RoadNet {
   }
   const D = drives;
   for (let q = 0; q < D.length; q += DRIVE) {
-    const l = D[q + 4]!;
-    box([D[q]!, D[q]! + l * D[q + 2]!], [D[q + 1]!, D[q + 1]! + l * D[q + 3]!], D[q + 5]! + STREETS.flare + reach);
+    const l = Math.max(D[q + 4]!, D[q + 7]!);
+    box([D[q]!, D[q]! + l * D[q + 2]!], [D[q + 1]!, D[q + 1]! + l * D[q + 3]!], Math.max(D[q + 5]! + STREETS.flare, Math.abs(D[q + 6]!) + STREETS.walkHalf) + reach);
   }
   const x0 = Math.floor(Math.min(...boxes.map((b) => b.x0)) / cell) * cell;
   const z0 = Math.floor(Math.min(...boxes.map((b) => b.z0)) / cell) * cell;
@@ -407,8 +434,10 @@ function gridded(pieces: Float64Array, drives: Float64Array): RoadNet {
       k >= np
         ? (x: number, z: number) => {
             const s = (x - D[q]!) * D[q + 2]! + (z - D[q + 1]!) * D[q + 3]!;
-            const v = Math.abs((x - D[q]!) * D[q + 3]! - (z - D[q + 1]!) * D[q + 2]!);
-            return Math.hypot(Math.max(0, -s, s - D[q + 4]!), Math.max(0, v - D[q + 5]! - STREETS.flare));
+            const v = (x - D[q]!) * D[q + 3]! - (z - D[q + 1]!) * D[q + 2]!;
+            const drive = Math.hypot(Math.max(0, -s, s - D[q + 4]!), Math.max(0, Math.abs(v) - D[q + 5]! - STREETS.flare));
+            const [off, length] = [D[q + 6]!, D[q + 7]!];
+            return off === 0 ? drive : Math.min(drive, Math.hypot(Math.max(0, -s, s - (length || WALK_OUT)), Math.max(0, Math.abs(v - off) - STREETS.walkHalf)));
           }
         : P[q] === KIND.corner
           ? (x: number, z: number) => Math.hypot(x - P[q + 4]!, z - P[q + 5]!) - P[q + 10]! / P[q + 8]!

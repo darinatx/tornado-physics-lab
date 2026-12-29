@@ -27,6 +27,8 @@ export const ROADS = {
   /** How far a driveway runs on past the curb line, so that no gap can show, and the longest one looked for. */
   driveOver: 0.05,
   driveMost: 60,
+  /** Bed between a home's wall and the walk that runs along it from the front door to the driveway (4 ft; look only). */
+  walkBed: 1.2,
   /** Spacing of the points a cell's paved share is counted at (Spec 17). */
   shareStep: 2.5,
 } as const;

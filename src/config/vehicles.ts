@@ -145,6 +145,8 @@ export const VEHICLE_PLACES = {
   garage: 0.35,
   driveway: 0.55,
   curb: 0.45,
+  /** Along a generated town's streets, where every home has a garage: as many per home as in the mixed town (0.45 of the 0.4 without one). */
+  curbToo: 0.18,
   /** A shopper parks by the doors: this share at the building's end of the lot, this at the far one. */
   shops: [0.75, 0.15],
   downtown: 0.6,

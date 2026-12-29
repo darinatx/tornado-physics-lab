@@ -147,7 +147,7 @@ vec4 roadSurface(vec2 w, vec2 px) {
     }
   }
   float road = mix(clamp(0.5 - (d - curb * ${f(STREETS.curb)}) / p, 0.0, 1.0), 1.0 - bare, afar);
-  // The driveways and walks (onDriveIn in roads.ts).
+  // The driveways and walks (onDriveIn and onWalk in roads.ts).
   float drive = 0.0;
   float along = 0.0;
   float flare = ${f(STREETS.flare)} * clamp(1.0 - d / ${f(STREETS.flareLength)}, 0.0, 1.0);
@@ -164,6 +164,24 @@ vec4 roadSurface(vec2 w, vec2 px) {
     if (c > drive) {
       drive = c;
       along = b.x - s;
+    }
+    if (b.z != 0.0) {
+      float far = b.w > 0.0 ? b.w : ${f(ROADS.walkBed + 2 * STREETS.walkHalf)};
+      float ps = max(dot(m, px), 1e-4);
+      float pv = max(dot(m.yx, px), 1e-4);
+      float e = streetSpan(s, 0.0, far, ps) * streetSpan(v, b.z - ${f(STREETS.walkHalf)}, b.z + ${f(STREETS.walkHalf)}, pv);
+      float on = far - s;
+      if (b.w == 0.0) {
+        float g = streetSpan(s, ${f(ROADS.walkBed)}, far, ps) * streetSpan(v, min(0.0, b.z), max(0.0, b.z), pv);
+        if (g > e) {
+          e = g;
+          on = abs(v);
+        }
+      }
+      if (e > drive) {
+        drive = e;
+        along = on;
+      }
     }
   }
   float rim = curb * ${f(STREETS.gutter + STREETS.curb)} / (half_ + ${f(STREETS.curb)});
