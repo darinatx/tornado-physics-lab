@@ -9,7 +9,7 @@ import { nextLeafWind } from "../core/trees/leaves";
 import type { TreeKind } from "../config/trees";
 import type { Building, HouseSpec } from "../core/damage/types";
 import { houseFeatures, lotOf, rngFor } from "../core/structure/features";
-import { makeTree, rootPlate } from "../core/trees/tree";
+import { makeTree, treeThatFits, rootPlate } from "../core/trees/tree";
 import {
   compliance,
   failBound,
@@ -217,9 +217,8 @@ export function lotTrees(
       kind: TreeKind,
     ): boolean => {
       const p = fr.toWorld(lx, lz);
-      const t = makeTree(out.length, p.x, p.z, kind, setting, rng);
-      if (!rules.ok(lx, lz, t.dbh, rootPlate(t)) || !spacing.clear(t))
-        return false;
+      const t = treeThatFits(out.length, p.x, p.z, kind, setting, rng, (o) => rules.ok(lx, lz, o.dbh, rootPlate(o)) && spacing.clear(o));
+      if (!t) return false;
       out.push(t);
       spacing.add(t);
       return true;

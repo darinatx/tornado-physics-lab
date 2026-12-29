@@ -60,11 +60,22 @@ export function allometry(kind: TreeKind, dbh: number): { height: number; crownW
 
 /** A tree of this kind at (x, z), every property drawn from rng (Spec 15). */
 export function makeTree(id: number, x: number, z: number, kind: TreeKind, setting: TreeSetting, rng: () => number): TreeSpec {
+  return treeThatFits(id, x, z, kind, setting, rng, () => true)!;
+}
+
+/** Draws of a tree beyond its size: two each for its wood's two strengths and its two fragilities, and its seed. */
+const MORE_DRAWS = 9;
+/** A tree, or null where one of its size doesn't fit: the rest of it isn't worked out then, only its draws are taken. */
+export function treeThatFits(id: number, x: number, z: number, kind: TreeKind, setting: TreeSetting, rng: () => number, fits: (t: Pick<TreeSpec, "x" | "z" | "dbh" | "height" | "crownWidth">) => boolean): TreeSpec | null {
   const [d0, d1] = TREES.dbh;
   // Uniform in basal area: D² uniform.
   const dbh = Math.sqrt(d0 * d0 + rng() * (d1 * d1 - d0 * d0));
   const al = allometry(kind, dbh);
   const height = al.height * (1 + TREES.heightScatter * (rng() * 2 - 1));
+  if (!fits({ x, z, dbh, height, crownWidth: al.crownWidth })) {
+    for (let k = 0; k < MORE_DRAWS; k++) rng();
+    return null;
+  }
   const w = TREES.wood[kind];
   const mor = lognormal(rng, w.mor, TREES.morCov);
   const creg = lognormal(rng, TREES.creg[kind], TREES.cregCov);

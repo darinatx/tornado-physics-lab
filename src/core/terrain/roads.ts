@@ -390,10 +390,11 @@ export function roadNet(stretches: readonly Stretch[], corners: readonly Corner[
     const w = v.walk;
     lines.set([v.x, v.z, v.dx, v.dz, out(v, k, v.x, v.z, v.half + (v.half < 1 ? 0 : STREETS.flare)), v.half, w?.off ?? 0, w?.straight ? out(v, k, v.x + w.off * v.dz, v.z - w.off * v.dx, STREETS.walkHalf) : 0], k * DRIVE);
   });
-  return drives.length ? gridded(pieces, lines) : bare;
+  return drives.length ? gridded(pieces, lines, bare) : bare;
 }
 
-function gridded(pieces: Float64Array, drives: Float64Array): RoadNet {
+/** `bare`: the same roads without their drives, if they are laid out already. */
+function gridded(pieces: Float64Array, drives: Float64Array, bare?: RoadNet): RoadNet {
   const { cell, reach } = ROADS;
   /** Rough boxes round each piece's middle line, and what has to be added to them. */
   const boxes: { x0: number; z0: number; x1: number; z1: number }[] = [];
@@ -402,7 +403,16 @@ function gridded(pieces: Float64Array, drives: Float64Array): RoadNet {
   for (let q = 0; q < P.length; q += PIECE) {
     if (P[q] === KIND.line) box([P[q + 4]!, P[q + 6]!], [P[q + 5]!, P[q + 7]!], P[q + 2]! + reach);
     else if (P[q] === KIND.corner) box([P[q + 4]!], [P[q + 5]!], P[q + 10]! / P[q + 8]!);
-    else box([P[q + 4]!], [P[q + 5]!], P[q + 3]! + P[q + 2]! + reach);
+    else {
+      // The arc's two ends, and wherever it runs straight along x or z between them: not its whole circle, which for a highway is kilometers wide.
+      const [cx, cz, mx, mz, co, si, r] = [P[q + 4]!, P[q + 5]!, P[q + 6]!, P[q + 7]!, P[q + 8]!, P[q + 9]!, P[q + 3]!];
+      const [xs, zs] = [[cx + r * (mx * co - mz * si), cx + r * (mx * co + mz * si)], [cz + r * (mz * co + mx * si), cz + r * (mz * co - mx * si)]];
+      for (const e of [1, -1]) {
+        if (e * mx >= co) xs.push(cx + e * r);
+        if (e * mz >= co) zs.push(cz + e * r);
+      }
+      box(xs, zs, P[q + 2]! + reach);
+    }
   }
   const D = drives;
   for (let q = 0; q < D.length; q += DRIVE) {
@@ -427,7 +437,11 @@ function gridded(pieces: Float64Array, drives: Float64Array): RoadNet {
   /** Cell and entry, in pairs: every piece before every drive. */
   const pairs: number[] = [];
   const cells = new Int32Array(3 * nx * nz);
+  // (What is laid out already: the same squares, somewhere in this grid.)
+  const at0 = bare ? Math.round((bare.x0 - x0) / cell) + Math.round((bare.z0 - z0) / cell) * nx : 0;
+  if (bare) for (let j = 0; j < bare.nz; j++) for (let i = 0; i < bare.nx; i++) cells[3 * (at0 + i + j * nx) + 1] = bare.cells[3 * (i + j * bare.nx) + 1]!;
   boxes.forEach((b, k) => {
+    if (bare && k < np) return;
     const q = k < np ? k * PIECE : (k - np) * DRIVE;
     // (A corner by its disc: it says how far a point is only inside its wedge.)
     const dist =
@@ -451,12 +465,18 @@ function gridded(pieces: Float64Array, drives: Float64Array): RoadNet {
           cells[3 * c + (k < np ? 1 : 2)]!++;
         }
   });
-  const list = new Int32Array(pairs.length / 2);
+  const list = new Int32Array(pairs.length / 2 + (bare ? bare.list.length : 0));
   const next = new Int32Array(nx * nz);
   for (let c = 0, at = 0; c < nx * nz; c++) {
     cells[3 * c] = next[c] = at;
     at += cells[3 * c + 1]! + cells[3 * c + 2]!;
   }
+  if (bare)
+    for (let j = 0; j < bare.nz; j++)
+      for (let i = 0; i < bare.nx; i++) {
+        const from = bare.cells[3 * (i + j * bare.nx)]!;
+        for (let k = 0; k < bare.cells[3 * (i + j * bare.nx) + 1]!; k++) list[next[at0 + i + j * nx]!++] = bare.list[from + k]!;
+      }
   for (let k = 0; k < pairs.length; k += 2) list[next[pairs[k]!]!++] = pairs[k + 1]!;
   return { pieces, drives, x0, z0, nx, nz, cells, list };
 }

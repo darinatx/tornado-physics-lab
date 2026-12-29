@@ -3,8 +3,8 @@
  * have an exit, which main roads can cross, and the land all of it needs. Part of the plan: before any street is laid.
  */
 import { FREEWAYS as F, TILE } from "../../config/towns";
-import { biarc, crossPaths, cutPath, nearestOnPath, nearestS, pathAt, pathBox, pathEnd, pathLength, pathStart, reversePath, throughPoints, turnOf } from "../../core/terrain/paths";
-import type { Along, Path, Piece } from "../../core/terrain/paths";
+import { awayFrom, biarc, crossPaths, cutPath, nearestOnPath, pathAt, pathBox, pathEnd, pathLength, pathStart, reversePath, seen, throughPoints, turnOf } from "../../core/terrain/paths";
+import type { Along, Path, Piece, Seen } from "../../core/terrain/paths";
 import type { Point } from "../../core/terrain/roads";
 import type { RoadClassId } from "../../config/roads";
 import type { Highway } from "./highways";
@@ -40,9 +40,14 @@ export interface Overpass extends Point {
   angle: number;
 }
 
+/** A piece of a way: which, and the how-manieth of it. */
+interface Part extends Seen {
+  way: number;
+  no: number;
+}
 /** Paths by the tiles they come near, cut into pieces of 300 m at most. */
 class ByTile<T> {
-  private readonly lists = new Map<number, { p: Piece; way: number; no: number }[]>();
+  private readonly lists = new Map<number, Part[]>();
   readonly ways: T[] = [];
   constructor(
     private readonly x0: number,
@@ -57,18 +62,19 @@ class ByTile<T> {
       const parts = Math.max(1, Math.ceil(q.l / 300));
       for (let k = 0; k < parts; k++, no++) {
         const p: Piece = { ...pathAt([q], (k * q.l) / parts), k: q.k, l: q.l / parts };
+        const part: Part = { ...seen(p), way, no };
         const b = pathBox([p]);
         const to = (v: number, o: number) => Math.floor((v - o) / TILE);
         for (let j = Math.max(0, to(b.z0 - pad, this.z0)); j <= Math.min(this.n - 1, to(b.z1 + pad, this.z0)); j++)
           for (let i = Math.max(0, to(b.x0 - pad, this.x0)); i <= Math.min(this.n - 1, to(b.x1 + pad, this.x0)); i++) {
             const l = this.lists.get(j * this.n + i);
-            if (l) l.push({ p, way, no });
-            else this.lists.set(j * this.n + i, [{ p, way, no }]);
+            if (l) l.push(part);
+            else this.lists.set(j * this.n + i, [part]);
           }
       }
     }
   }
-  near(i: number, j: number): readonly { p: Piece; way: number; no: number }[] {
+  near(i: number, j: number): readonly Part[] {
     return this.lists.get(j * this.n + i) ?? [];
   }
   /** The stretches of each way near a tile, whole. */
@@ -118,9 +124,8 @@ export class Cleared {
     const l = this.tiles.near(Math.floor((x - this.x0) / TILE), Math.floor((z - this.z0) / TILE));
     let d: number = Cleared.MOST;
     for (let k = 0; k < l.length; k++) {
-      const { p, way } = l[k]!;
-      const q = pathAt([p], nearestS(p, x, z));
-      d = Math.min(d, Math.hypot(q.x - x, q.z - z) - this.tiles.ways[way]!.half);
+      const { half } = this.tiles.ways[l[k]!.way]!;
+      d = Math.min(d, awayFrom(l[k]!, x, z, d + half) - half);
     }
     return d;
   }

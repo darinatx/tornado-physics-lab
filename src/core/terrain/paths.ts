@@ -109,6 +109,28 @@ export function nearestS(p: Piece, x: number, z: number): number {
   return Math.min(p.l, Math.max(0, a));
 }
 
+/** A piece with what asking how far away it is needs each time: its middle, and the way it starts (cosine and sine). */
+export interface Seen {
+  p: Piece;
+  mid: Point;
+  c: number;
+  s: number;
+}
+export const seen = (p: Piece): Seen => ({ p, mid: on(p, p.l / 2), c: Math.cos(p.h), s: Math.sin(p.h) });
+/** Distance from (x, z) to a piece (m), or any number over `most` where it is farther than that. */
+export function awayFrom(o: Seen, x: number, z: number, most: number): number {
+  const { p, mid } = o;
+  // (No point of a piece is farther from its middle than half its length.)
+  const [mx, mz, far] = [mid.x - x, mid.z - z, p.l / 2 + most + 1e-6];
+  if (far < 0 || mx * mx + mz * mz >= far * far) return Infinity;
+  if (!p.k) {
+    const t = Math.min(p.l, Math.max(0, (x - p.x) * o.c + (z - p.z) * o.s));
+    return Math.hypot(p.x + t * o.c - x, p.z + t * o.s - z);
+  }
+  const q = on(p, nearestS(p, x, z));
+  return Math.hypot(q.x - x, q.z - z);
+}
+
 export interface Nearest extends Along {
   /** Distance (m), and how far along (m). */
   d: number;

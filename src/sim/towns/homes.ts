@@ -6,8 +6,8 @@ import { STREETS } from "../../config/terrain";
 import { TOWN_LOTS as L } from "../../config/towns";
 import type { Age } from "../../config/towns";
 import type { HouseSpec } from "../../core/damage/types";
-import { nearestS, pathAt, pathBox } from "../../core/terrain/paths";
-import type { Path } from "../../core/terrain/paths";
+import { awayFrom, pathAt, pathBox, seen } from "../../core/terrain/paths";
+import type { Path, Seen } from "../../core/terrain/paths";
 import type { Point } from "../../core/terrain/roads";
 import { randomHouseSpec, twoStorySpec } from "../city";
 import type { Draws } from "./draws";
@@ -18,10 +18,13 @@ export interface Paved {
   half: number;
 }
 
+interface Curb extends Seen {
+  half: number;
+}
 /** How far a point is from the nearest curb: exact up to `REACH` m, more beyond. */
 export class CurbIndex {
   private readonly n: number;
-  private readonly lists: { p: Path[number]; half: number }[][];
+  private readonly lists: Curb[][];
   constructor(private readonly x0: number, private readonly z0: number, size: number, roads: readonly Paved[], discs: readonly (Point & { r: number })[]) {
     this.n = Math.ceil((size + 2 * CurbIndex.PAD) / CurbIndex.CELL);
     this.lists = Array.from({ length: this.n * this.n }, () => []);
@@ -32,7 +35,7 @@ export class CurbIndex {
   static readonly PAD = 40;
   static readonly REACH = 24;
   private add(p: Path[number], half: number): void {
-    const o = { p, half };
+    const o: Curb = { ...seen(p), half };
     const b = pathBox([p]);
     const { CELL, PAD, REACH } = CurbIndex;
     const to = (v: number, from: number) => Math.min(this.n - 1, Math.max(0, Math.floor((v - from + PAD) / CELL)));
@@ -41,7 +44,7 @@ export class CurbIndex {
     for (let j = to(b.z0 - r, this.z0); j <= to(b.z1 + r, this.z0); j++)
       for (let i = to(b.x0 - r, this.x0); i <= to(b.x1 + r, this.x0); i++) {
         const [cx, cz] = [this.x0 - PAD + (i + 0.5) * CELL, this.z0 - PAD + (j + 0.5) * CELL];
-        if (away(p, cx, cz) <= near) this.lists[i + j * this.n]!.push(o);
+        if (awayFrom(o, cx, cz, near) <= near) this.lists[i + j * this.n]!.push(o);
       }
   }
   /** Distance to the nearest curb (m, negative on a street). */
@@ -51,19 +54,13 @@ export class CurbIndex {
     if (i < 0 || j < 0 || i >= this.n || j >= this.n) return REACH;
     let d = REACH;
     const l = this.lists[i + j * this.n]!;
-    for (let k = 0; k < l.length; k++) d = Math.min(d, away(l[k]!.p, x, z) - l[k]!.half);
+    for (let k = 0; k < l.length; k++) {
+      const { half } = l[k]!;
+      d = Math.min(d, awayFrom(l[k]!, x, z, d + half) - half);
+    }
     return d;
   }
 }
-/** Distance from a point to a piece's middle line. */
-function away(p: Path[number], x: number, z: number): number {
-  const s = nearestS(p, x, z);
-  if (!p.k) return Math.hypot(p.x + s * Math.cos(p.h) - x, p.z + s * Math.sin(p.h) - z);
-  const c = (2 * Math.sin((p.k * s) / 2)) / p.k;
-  const m = p.h + (p.k * s) / 2;
-  return Math.hypot(p.x + c * Math.cos(m) - x, p.z + c * Math.sin(m) - z);
-}
-
 /** A rectangle at any angle: its middle, the way of its width (cosine and sine of its yaw), half its width and depth. */
 export interface Slab {
   x: number;
@@ -80,16 +77,25 @@ export const slab = (b: Pick<HouseSpec, "x" | "z" | "yaw">, x0: number, x1: numb
   return { x: b.x + mx * c + mz * s, z: b.z - mx * s + mz * c, c, s, w: (x1 - x0) / 2, d: (z1 - z0) / 2 };
 };
 /** Whether two of them keep `gap` m apart along one of their sides' directions. */
-export function parted(a: Slab, b: Slab, gap: number): boolean {
+export const parted = (a: Slab, b: Slab, gap: number): boolean => between(a, b) >= gap;
+/** The most room there is between two of them along one of their sides' directions (m, negative: they overlap by that much). */
+function between(a: Slab, b: Slab): number {
   const [dx, dz] = [b.x - a.x, b.z - a.z];
   const c = Math.abs(a.c * b.c + a.s * b.s);
   const s = Math.abs(a.s * b.c - a.c * b.s);
-  return (
-    Math.abs(dx * a.c - dz * a.s) >= a.w + b.w * c + b.d * s + gap ||
-    Math.abs(dx * a.s + dz * a.c) >= a.d + b.w * s + b.d * c + gap ||
-    Math.abs(dx * b.c - dz * b.s) >= b.w + a.w * c + a.d * s + gap ||
-    Math.abs(dx * b.s + dz * b.c) >= b.d + a.w * s + a.d * c + gap
+  return Math.max(
+    Math.abs(dx * a.c - dz * a.s) - (a.w + b.w * c + b.d * s),
+    Math.abs(dx * a.s + dz * a.c) - (a.d + b.w * s + b.d * c),
+    Math.abs(dx * b.c - dz * b.s) - (b.w + a.w * c + a.d * s),
+    Math.abs(dx * b.s + dz * b.c) - (b.d + a.w * s + a.d * c),
   );
+}
+
+/** Whether the circles round two of them don't meet: then they are parted, and it is told in a moment. */
+function apart(a: Slab, b: Slab): boolean {
+  const [dx, dz] = [b.x - a.x, b.z - a.z];
+  const r = a.w + a.d + b.w + b.d;
+  return dx * dx + dz * dz >= r * r;
 }
 
 /** Things by place, for whoever asks what is near. */
@@ -162,17 +168,21 @@ export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point
   };
   const stand = (b: HouseSpec, x: number, z: number, toX: number, toZ: number): HouseSpec => ({ ...b, x, z, yaw: b.yaw + Math.atan2(-toX, -toZ) });
   let [drawn, front]: [number, Front] = [-1, { u: 0, half: 0, door: 0, straight: false }];
+  /** How far it would at least have to move to have room, where it hasn't (m). */
+  let miss = 0;
   const put = (b: HouseSpec, street: number, s: number, side: Home["side"], out_ = OUT): boolean => {
+    miss = 0;
     if (ground && !ground.gap(b.x, b.z)) return false;
     const [w, d] = [b.width / 2, b.depth / 2];
     const [c, n] = [Math.cos(b.yaw), Math.sin(b.yaw)];
     // Its corners, front ones first, clear of every curb.
     for (const [u, v, least] of [[-w, -d, L.frontCurb], [w, -d, L.frontCurb], [-w, d, L.sideCurb], [w, d, L.sideCurb], [-w, 0, L.sideCurb], [w, 0, L.sideCurb]] as const) {
       const [x, z] = [b.x + u * c + v * n, b.z - u * n + v * c];
-      if (curbs.at(x, z) < least || (ground && ground.clear(x, z) < L.apart)) return false;
+      miss = Math.max(least - curbs.at(x, z), ground ? L.apart - ground.clear(x, z) : 0);
+      if (miss > 0) return false;
     }
     const own = slab(b, -w - L.apart / 2, w + L.apart / 2, -d - L.apart / 2, d + L.yard);
-    if (!placed.every(b.x, b.z, 46, (o) => parted(own, o.own, 0))) return false;
+    if (!placed.every(b.x, b.z, 46, (o) => apart(own, o.own) || (miss = -between(own, o.own)) <= 0)) return false;
     // Drives and walks cross no home and no other drive or walk: only where the two don't stand side by side.
     if (drawn !== b.width) [drawn, front] = [b.width, frontOf(b)];
     // (Round a circle the curb falls away to the sides.)
@@ -200,6 +210,8 @@ export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point
   for (const i of order) {
     const { path, len, main } = streets[i]!;
     const setback = main?.setback ?? L.setback;
+    // (How much faster than along its street a home may move past another where the street bends.)
+    const faster = 1 + 100 * path.reduce((m, p) => Math.max(m, Math.abs(p.k)), 0);
     for (const side of [1, -1] as const) {
       if (main && main.side !== side) continue;
       let b = draw();
@@ -207,7 +219,8 @@ export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point
         const p = pathAt(path, s);
         const [nx, nz] = [-side * Math.sin(p.h), side * Math.cos(p.h)];
         if (!put(stand(b, p.x + nx * setback, p.z + nz * setback, -nx, -nz), i, s, side, main ? setback - main.half : OUT)) {
-          s += 2;
+          // (Not where it can't have room yet.)
+          for (let k = Math.max(1, Math.floor(miss / (2 * faster))); k > 0; k--) s += 2;
           continue;
         }
         const was = b.width;
@@ -246,10 +259,19 @@ function lotsOf(homes: Home[], placed: Places<Home>, curbs: CurbIndex, ground?: 
     });
     // No farther than the strip of a road behind or beside it.
     const strip = L.setback - 13 - STREETS.half;
+    // (Where a point has this much room, so have all nearer to it than that.)
+    const known: [number, number, number][] = [];
     const clear = (u: number, v: number) => {
+      for (let k = 0; k < known.length; k++) {
+        const [a, e, room] = known[k]!;
+        if ((u - a) ** 2 + (v - e) ** 2 < room * room) return true;
+      }
       const [x, z] = [b.x + u * c + v * n, b.z - u * n + v * c];
-      return curbs.at(x, z) >= strip && (!ground || ground.clear(x, z) >= 0);
+      const room = Math.min(curbs.at(x, z) - strip, ground ? ground.clear(x, z) : Infinity);
+      if (room > 1) known.push([u, v, room - 1e-6]);
+      return room >= 0;
     };
+    clear(0, 0);
     for (const k of [0.25, 0.5, 0.75, 1]) {
       while (lot.z1 > d + 1 && !clear(0, d + (lot.z1 - d) * k)) lot.z1 -= 1;
       while (lot.x1 > w + 0.5 && !clear(w + (lot.x1 - w) * k, 0)) lot.x1 -= 0.5;
