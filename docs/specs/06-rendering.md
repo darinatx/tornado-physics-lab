@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.52) — Phases 1–4, 9, 10, 12–15
+Status: Approved (v1.53) — Phases 1–4, 9, 10, 12–15
 
 ## Purpose
 
@@ -44,7 +44,7 @@ Phase 1 scope:
   tornadoes or high cloud bases give a funnel that doesn't reach the ground, as in real life.
   The radius is capped at 1.6·R_max, where it blends into the wall cloud. It's drawn as a
   deforming lathe mesh with a shader that streaks and rotates at the real angular rate
-  V_max / R_max.
+  V_max / R_max, added up as it turns *(v1.53, REND-70)*.
   *(v1.24)* **The inflow's condensation level.** The air the tornado draws in near the ground
   is rain-cooled and nearly saturated, so it condenses lower than the cloud base: its lifting
   condensation level is H_f = min(H, 125 m/°C × DPD) (Espy's rule), where DPD is that air's
@@ -460,6 +460,10 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   a little, loses speed to friction, and falls. In front of the wall it hit, the wind towards that wall fades to nothing at it (over the last 5 m: air can't blow through), so glass falls along a wall and isn't pinned there. They lie where they land, and fall on when what they lie on goes. At the tier's cap (4,000 / 4,000 / 2,500) the oldest lying ones
   are used again and new ones thinned evenly, each then standing for more; none flying is cut short. The same seed and run give the same shards. Seen small, a shard is a dot
   that covers what the glass it stands for would (REND-32's rule); each turns as it flies and flashes when it mirrors the sun or the bright sky.
+- **REND-70** *(v1.53)*: What is drawn turning turns the way it should, at its own rate, all its life. The angle of the funnel and its dust is V_max / R_max added up over
+  the drawn time, in both views, so while the tornado widens, weakens and ropes out it slows down but never stops or turns back. The same holds for the bands of the storm view's
+  updraft, at the mesocyclone's rate. Drawn at 5 or 60 frames a second it has turned as far, to 1%. When the drawn time starts again, so does
+  the angle, so a run looks the same each time; in the whole storm's life cycle that time runs on, and so does the turning.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -737,8 +741,14 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    the glass is drawn as the leaves are (Spec 15, decision 27): particles of the view's own in the same wind. Unlike leaves they are looked at from close by beside walls, so they meet buildings, by the sim's own tests. Considered:
    shards spread round the two pieces, as paper round its tracer (REND-32): cheaper, but the cloud would start round two points instead of over the window, and its shards would pass through walls.
 
+30. **The turning is added up (v1.53):** found by the user: the tornado looked as if it spun the wrong way. The angle was the time times the rate now, which is right only while the rate stays the same. When it falls by dΩ/dt, that angle
+   changes by Ω + t·dΩ/dt, and t grows all through the run: the default tornado's funnel (60 m/s, 300 m, 370 s) turned back for 71 s of its life, at 58–70 s while it widened and at 297–354 s as it roped out (up to 90° a second; read in the app as the angle reached the graphics card, and never with the fix, in either view). Only the
+   drawing was wrong: the wind, and the suction vortices, whose orbit the sim adds up. The view adds up the rate itself, as the mean of the rates at two draws, since only the picture needs the angle. Considered: the angle from the sim, as the
+   vortices' (it would have to travel in every state for a texture's sake); the exact integral of the life cycle (it would tie the picture to one formula for the tornado's strength).
+
 ## Changelog
 
+- v1.53 (2026-12-29): the funnel, its dust and the updraft's bands no longer turn backwards while the tornado widens or weakens (REND-70, decision 30; the numbers between are Phase 16's). Found by the user. **Cost:** none to speak of, a few additions a draw; no work in the physics step. Approved.
 - v1.52 (2026-12-28): typed buildings' windows break into shards that fly, and leave their frame with teeth of glass in it (REND-47, REND-48, decision 29; REND-34). Found by the user. **Cost:** the main thread's, none while no glass flies; with 4,000 shards in the air (the cap, glass breaking all over downtown in a violent EF4's wind) 0.23 ms a draw at 1×, 0.8 ms at 4× (1.4 ms drawn at 30 fps). A tower redrawn as its parts go: 0.43 → 0.52 ms. No work in the physics step. Approved.
 - v1.51 (2026-12-28, Phase 15): the ground dust layer is as deep as Spec 01 v4.0's inflow layer, λ·R_max: 60 m for the wide EF4 (was 50 for all), 14 m for a small EF1. Its table has 10 distances instead of 8,
   one of them on R_max: the wind now turns outward under an eye, and 8 missed the rule by 0.11 there (REND-31). The tubes' lean is unchanged (decision 28). **Cost:** 24 more looks at the wind a frame, about 0.01 ms. Approved.
