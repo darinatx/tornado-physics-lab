@@ -54,25 +54,28 @@ export function polesOf(seed: number, paving: Paving, houses: readonly Building[
   return out;
 }
 
-/** One line along any streets (Spec 24): from its corner's pole along two runs (points by distance), each pole the farthest on that is free and
- *  keeps the wires near the row. Its poles in order from the first run's far end to the second's. */
-export function polesAlong(seed: number, corner: { x: number; z: number }, runs: readonly [Run, Run], free: (p: { x: number; z: number }) => boolean): PoleSpec[] {
-  const rng = createRng((seed ^ 0x510e527f) >>> 0);
-  const cls: PoleClass = rng() < POLES.class4 ? 4 : 5;
-  const [back, on] = runs.map(({ at, length }) => {
-    const place = (s: number) => (s > 0 ? at(s) : corner);
-    const long: number = POLES.spacing[1];
+/** Lines along any street (Spec 24): from the first free place on, each pole the farthest on that is free and keeps the wires near the row; a
+ *  new line where one can't go on. `at`: the row's point s m along. Poles are numbered from `id0`, lines from `line0`. */
+export function polesAlong(rng: () => number, at: (s: number) => Place, length: number, free: (p: Place) => boolean, id0 = 0, line0 = 0): PoleSpec[] {
+  const out: PoleSpec[] = [];
+  const long: number = POLES.spacing[1];
+  let line = line0;
+  for (let from = 0; from <= length - 2 * POLES.shortest; ) {
+    if (!free(at(from))) {
+      from += POLES.step;
+      continue;
+    }
     // (On the outside of a bend the row is longer than the street.)
     const spans = (s: number, l: number) => {
-      const [p, m, e] = [place(s), at(s + l / 2), at(s + l)];
+      const [p, m, e] = [at(s), at(s + l / 2), at(s + l)];
       return Math.hypot(e.x - p.x, e.z - p.z) <= long && Math.hypot(m.x - (p.x + e.x) / 2, m.z - (p.z + e.z) / 2) <= POLES.bow && free(e);
     };
     // Where the farthest place leads nowhere, a nearer one: back to where the line can go on.
-    let best: number[] = [];
-    const row: number[] = [];
+    let best: number[] = [from];
+    const row: number[] = [from];
     const dead = new Set<number>();
     const go = (s: number): boolean => {
-      if (s > (best[best.length - 1] ?? 0)) best = [...row];
+      if (s > best[best.length - 1]!) best = [...row];
       for (let l = long; l >= POLES.shortest; l -= POLES.step) {
         if (s + l > length || dead.has(s + l) || !spans(s, l)) continue;
         row.push(s + l);
@@ -82,10 +85,16 @@ export function polesAlong(seed: number, corner: { x: number; z: number }, runs:
       }
       return s + long > length;
     };
-    go(0);
-    return best.map(at);
-  }) as [{ x: number; z: number }[], { x: number; z: number }[]];
-  const row = [...back.reverse(), corner, ...on];
+    go(from);
+    if (best.length >= POLES.least) out.push(...held(rng, best.map(at), free, id0 + out.length, line++));
+    from = best[best.length - 1]! + POLES.shortest;
+  }
+  return out;
+}
+
+/** A line's poles at these places, each with the way its wires run and a guy or a brace where they pull it to one side. */
+function held(rng: () => number, row: readonly Place[], free: (p: Place) => boolean, id0: number, line: number): PoleSpec[] {
+  const cls: PoleClass = rng() < POLES.class4 ? 4 : 5;
   const toward = (k: number): [number, number] => {
     const [a, b] = [row[k]!, row[k + 1]!];
     const l = Math.hypot(b.x - a.x, b.z - a.z);
@@ -96,17 +105,18 @@ export function polesAlong(seed: number, corner: { x: number; z: number }, runs:
     // The way its wires pull: into the bend, or back along the line from its end.
     let [px, pz] = k === 0 ? [way[0], way[1]] : k === row.length - 1 ? [-way[0], -way[1]] : [way[2] - way[0], way[3] - way[1]];
     const l = Math.hypot(px, pz);
-    if (l < POLES.guy.from) return makePole({ id: k, line: 0, k, ...p, cls, way }, rng);
+    const pole = { id: id0 + k, line, k, x: p.x, z: p.z, cls, way };
+    if (l < POLES.guy.from) return makePole(pole, rng);
     [px, pz] = [px / l, pz / l];
     // A guy, or where a street or drive is in its way a steeper one, or a brace. (Else the pole stands by itself, set deeper.)
     const at = ([out, brace]: readonly [number, boolean]) => ({ x: p.x - out * px, z: p.z - out * pz, brace });
     const stay = ([[POLES.guy.out, false], [POLES.guy.steep, false], [-POLES.guy.brace, true], [-POLES.guy.steep, true]] as const).map(at).find(free);
-    return makePole({ id: k, line: 0, k, ...p, cls, way, ...(stay && { stay }) }, rng);
+    return makePole({ ...pole, ...(stay && { stay }) }, rng);
   });
 }
-interface Run {
-  at: (s: number) => { x: number; z: number };
-  length: number;
+interface Place {
+  x: number;
+  z: number;
 }
 
 /** Runs of places 40–45 m apart among those free: as few runs, and as many poles in them, as the places allow. */

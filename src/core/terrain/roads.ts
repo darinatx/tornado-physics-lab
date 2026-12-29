@@ -351,9 +351,15 @@ export function roadNet(stretches: readonly Stretch[], corners: readonly Corner[
   const lines = new Float64Array(DRIVE * drives.length);
   drives.forEach((v, k) => {
     const flare = v.half < 1 ? 0 : STREETS.flare;
-    let length = 0;
-    const past = (s: number) => [-1, 0, 1].every((e) => roadDistance(bare, v.x + s * v.dx - e * (v.half + flare) * v.dz, v.z + s * v.dz + e * (v.half + flare) * v.dx) <= -ROADS.driveOver);
-    while (length < ROADS.driveMost && !past(length)) length += 0.05;
+    // (In steps of 5 cm, over as many at once as its farthest edge still is from being past.)
+    const step = 0.05;
+    let n = 0;
+    for (let more = 1; more > 0 && n * step < ROADS.driveMost; n += more) {
+      let far = -Infinity;
+      for (let e = -1; e <= 1; e++) far = Math.max(far, Math.min(ROADS.reach, roadDistance(bare, v.x + n * step * v.dx - e * (v.half + flare) * v.dz, v.z + n * step * v.dz + e * (v.half + flare) * v.dx)));
+      more = far <= -ROADS.driveOver ? 0 : Math.max(1, Math.floor((far + ROADS.driveOver) / step));
+    }
+    const length = n * step;
     if (length >= ROADS.driveMost) throw new Error(`driveway ${k} at (${v.x.toFixed(1)}, ${v.z.toFixed(1)}) reaches no street`);
     lines.set([v.x, v.z, v.dx, v.dz, length, v.half, 0, 0], k * DRIVE);
   });
@@ -381,16 +387,19 @@ function gridded(pieces: Float64Array, drives: Float64Array): RoadNet {
   const nx = Math.ceil((Math.max(...boxes.map((b) => b.x1)) - x0) / cell);
   const nz = Math.ceil((Math.max(...boxes.map((b) => b.z1)) - z0) / cell);
   const np = P.length / PIECE;
-  const lists: { p: number[]; d: number[] }[] = Array.from({ length: nx * nz }, () => ({ p: [], d: [] }));
-  // Whether it comes within reach of a cell: looked at on points 4 m apart, with their distance to spare.
-  const n = 8;
-  const spare = (cell / n) * Math.SQRT1_2;
-  const nearCell = (i: number, j: number, dist: (x: number, z: number) => number, within: number) => {
-    const [x, z] = [x0 + i * cell, z0 + j * cell];
-    if (dist(x + cell / 2, z + cell / 2) > within + cell * Math.SQRT1_2) return false;
-    for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) if (dist(x + ((a + 0.5) * cell) / n, z + ((b + 0.5) * cell) / n) <= within + spare) return true;
-    return false;
+  // Whether it comes within reach of a square: by the distance from its middle where that settles it, else by its four quarters, down to 4 m,
+  // with those last ones' distance to spare.
+  const comes = (x: number, z: number, h: number, dist: (x: number, z: number) => number, within: number): boolean => {
+    const d = dist(x, z);
+    if (d <= within) return true;
+    if (d > within + h * Math.SQRT2) return false;
+    if (h <= 2) return true;
+    const q = h / 2;
+    return comes(x - q, z - q, q, dist, within) || comes(x + q, z - q, q, dist, within) || comes(x - q, z + q, q, dist, within) || comes(x + q, z + q, q, dist, within);
   };
+  /** Cell and entry, in pairs: every piece before every drive. */
+  const pairs: number[] = [];
+  const cells = new Int32Array(3 * nx * nz);
   boxes.forEach((b, k) => {
     const q = k < np ? k * PIECE : (k - np) * DRIVE;
     // (A corner by its disc: it says how far a point is only inside its wedge.)
@@ -407,13 +416,18 @@ function gridded(pieces: Float64Array, drives: Float64Array): RoadNet {
     const within = k < np && P[q] === KIND.corner ? 0 : reach;
     for (let j = Math.max(0, Math.floor((b.z0 - z0) / cell)); j <= Math.min(nz - 1, Math.floor((b.z1 - z0) / cell)); j++)
       for (let i = Math.max(0, Math.floor((b.x0 - x0) / cell)); i <= Math.min(nx - 1, Math.floor((b.x1 - x0) / cell)); i++)
-        if (nearCell(i, j, dist, within)) lists[i + j * nx]![k < np ? "p" : "d"].push(k < np ? k : k - np);
+        if (comes(x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell, cell / 2, dist, within)) {
+          const c = i + j * nx;
+          pairs.push(c, k < np ? k : k - np);
+          cells[3 * c + (k < np ? 1 : 2)]!++;
+        }
   });
-  const cells = new Int32Array(3 * nx * nz);
-  const list: number[] = [];
-  lists.forEach((l, k) => {
-    cells.set([list.length, l.p.length, l.d.length], 3 * k);
-    list.push(...l.p, ...l.d);
-  });
-  return { pieces, drives, x0, z0, nx, nz, cells, list: Int32Array.from(list) };
+  const list = new Int32Array(pairs.length / 2);
+  const next = new Int32Array(nx * nz);
+  for (let c = 0, at = 0; c < nx * nz; c++) {
+    cells[3 * c] = next[c] = at;
+    at += cells[3 * c + 1]! + cells[3 * c + 2]!;
+  }
+  for (let k = 0; k < pairs.length; k += 2) list[next[pairs[k]!]!++] = pairs[k + 1]!;
+  return { pieces, drives, x0, z0, nx, nz, cells, list };
 }

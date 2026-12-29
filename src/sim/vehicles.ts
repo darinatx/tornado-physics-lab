@@ -9,7 +9,7 @@ import { BUS_COLOR, CAR_COLORS, TRAILER_COLOR, VEHICLES, VEHICLE_MOTION, VEHICLE
 import type { VehicleKind } from "../config/vehicles";
 import { bayCenter, blockToWorld, footprint } from "../core/blocks/layout";
 import type { BlockBuilding } from "../core/blocks/types";
-import type { Building } from "../core/damage/types";
+import type { Building, WallPanel } from "../core/damage/types";
 import { dirToWorld } from "../core/impact/envelope";
 import type { VehicleBox } from "../core/impact/envelope";
 import { LOCAL_NORMALS } from "../core/damage/layout";
@@ -88,7 +88,7 @@ export function stallsIn(f: ArrayLike<number>): Stall[] {
 const noseYaw = (dx: number, dz: number): number => Math.atan2(-dz, dx);
 
 /** The car in a house's garage, nose in: the first of these kinds that fits with room to open the door, if any does. */
-function garaged(b: Building, kind: VehicleKind): { kind: VehicleKind; x: number; z: number; yaw: number } | null {
+function garaged(b: Pick<Building, "x" | "z" | "yaw" | "width" | "depth">, kind: VehicleKind): { kind: VehicleKind; x: number; z: number; yaw: number } | null {
   const room = rooms({ width: b.width, depth: b.depth, hasGarage: true }).find((r) => r.name === "garage")!.rects[0]!;
   const fits = [kind, "sedan" as const].find((k) => VEHICLES[k].length < room.z1 - room.z0 - 0.3 && VEHICLES[k].width < room.x1 - room.x0 - 1);
   if (!fits) return null;
@@ -110,7 +110,7 @@ function gripped(seed: number, out: VehicleSpec[]): VehicleSpec[] {
 /** The vehicles of houses along any street (Spec 24), by the mixed town's rules: in the garage, on the driveway, or at the curb in front.
  *  `curb`: the point `ds` m along the street from house i and `in_` m inside the curb face, and the way a car there points (rad, from +x toward
  *  +z); null where nobody parks. */
-export function roadVehicles(seed: number, houses: readonly Building[], paving: Paved, curb: (i: number, ds: number, in_: number) => { x: number; z: number; heading: number } | null): VehicleSpec[] {
+export function roadVehicles(seed: number, houses: readonly (Pick<Building, "id" | "x" | "z" | "yaw" | "width" | "depth"> & { panels: readonly Pick<WallPanel, "isGarage" | "u" | "len">[] })[], paving: Paved, curb: (i: number, ds: number, in_: number) => { x: number; z: number; heading: number } | null): VehicleSpec[] {
   const rng = createRng((seed ^ 0x6a09e667) >>> 0);
   const P = VEHICLE_PLACES;
   const out: VehicleSpec[] = [];

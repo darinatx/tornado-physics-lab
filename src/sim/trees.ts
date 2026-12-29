@@ -7,7 +7,7 @@ import { TERRAIN } from "../config/terrain";
 import { LEAVES, TREES } from "../config/trees";
 import { nextLeafWind } from "../core/trees/leaves";
 import type { TreeKind } from "../config/trees";
-import type { Building } from "../core/damage/types";
+import type { Building, HouseSpec } from "../core/damage/types";
 import { houseFeatures, lotOf, rngFor } from "../core/structure/features";
 import { makeTree, rootPlate } from "../core/trees/tree";
 import {
@@ -84,7 +84,7 @@ function frameOf(b: Pick<Building, "x" | "z" | "yaw">) {
 }
 
 /** What a tree on a house's lot must keep clear of, in the house's frame (Spec 15). */
-function lotRules(b: Building) {
+function lotRules(b: HouseSpec) {
   const f = houseFeatures(b);
   const lot = lotOf(b);
   const w = b.width / 2;
@@ -194,7 +194,7 @@ const pickKind = (rng: () => number, share: number): TreeKind =>
  */
 export function lotTrees(
   seed: number,
-  buildings: readonly Building[],
+  buildings: readonly HouseSpec[],
   out: TreeSpec[] = [],
   /** Street trees too, along world x. (Along any other street: `rowTrees`.) */
   alongStreet = true,

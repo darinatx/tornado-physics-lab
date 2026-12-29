@@ -156,7 +156,7 @@ describe("Spec 06 v1.54 — only what is in view of the town", () => {
     expect(inCells(0, () => at[0]!)).toEqual({ order: new Uint32Array(0), from: [0] });
   });
 
-  test.each(["mixed", "winding"] as TownId[])("REND-51: in the %s town all that is in view is drawn, once, from anywhere, also near and far shapes and damage colors", (town) => {
+  test.each(["mixed", "ages"] as TownId[])("REND-51: in the %s town all that is in view is drawn, once, from anywhere, also near and far shapes and damage colors", (town) => {
     const w = sharedTown(town);
     const L = makeLayers();
     const rng = createRng(7);

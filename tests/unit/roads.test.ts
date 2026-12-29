@@ -223,9 +223,11 @@ describe("Spec 06 — drawing roads as lines and arcs", () => {
     const t = roadTexels(net);
     const curbs = Object.values(ROAD_CLASSES).map((c) => (c.curb ? 1 : 0));
     // Its pieces as they are, but for the class, of which the shader needs only whether it has a curb.
-    expect(t.pieces.length).toBe(net.pieces.length);
+    // (In rows that a texture has room for: the rest of the last row is empty.)
+    expect(t.pieces.length).toBeGreaterThanOrEqual(net.pieces.length);
+    expect(t.pieces.slice(net.pieces.length).every((v) => v === 0)).toBe(true);
     net.pieces.forEach((v, q) => expect(t.pieces[q]).toBe(q % PIECE === 1 ? curbs[v] : Math.fround(v)));
-    expect([...t.drives]).toEqual([...Float32Array.from(net.drives)]);
+    expect([...t.drives.slice(0, net.drives.length)]).toEqual([...Float32Array.from(net.drives)]);
     for (let k = 0; k < net.nx * net.nz; k++) expect([...t.cells.subarray(4 * k, 4 * k + 3)]).toEqual([...net.cells.subarray(3 * k, 3 * k + 3)]);
     expect([...t.list.subarray(0, net.list.length)]).toEqual([...net.list]);
     // A texture's entries stay whole: no list is longer than a 32-bit number counts exactly.

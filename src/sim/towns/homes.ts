@@ -3,7 +3,7 @@
  */
 import { ROADS } from "../../config/roads";
 import { STREETS } from "../../config/terrain";
-import { TILE, TOWN_LOTS as L } from "../../config/towns";
+import { TOWN_LOTS as L } from "../../config/towns";
 import type { Age } from "../../config/towns";
 import type { HouseSpec } from "../../core/damage/types";
 import { nearestS, pathAt, pathBox } from "../../core/terrain/paths";
@@ -122,17 +122,26 @@ export interface Home extends Point {
   side: 1 | -1 | 0;
   /** What it keeps for itself: the walls with a yard behind and room at the sides. */
   own: Slab;
+  /** Its drive or front walk, from the wall to the curb. */
+  strip: Slab;
+}
+/** Where a home's drive or walk leaves its front wall (m from the wall's middle), and half its width. */
+export interface Front {
+  u: number;
+  half: number;
 }
 export interface HomeStreet {
   path: Path;
   len: number;
   meets: readonly number[];
+  /** A main road that homes face from this tile's side: that side, and how far from its middle a home's is (m). */
+  main?: { side: 1 | -1; setback: number; half: number };
 }
 
 const OUT = L.setback - STREETS.half;
 
 /** The homes of a tile. `free`: whether a home may stand with its middle here (its land's use). */
-export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point & { h: number })[], curbs: CurbIndex, age: Age, r: Draws, id0: number, free: (x: number, z: number) => boolean = () => true): Home[] {
+export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point & { h: number })[], curbs: CurbIndex, age: Age, r: Draws, id0: number, frontOf: (b: HouseSpec) => Front, free: (x: number, z: number) => boolean = () => true): Home[] {
   const out: Home[] = [];
   const placed = new Places<Home>(40);
   const [g0, g1] = L.gap[age]!;
@@ -141,7 +150,8 @@ export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point
     return r.is(L.twoStory[age]!) ? twoStorySpec(one, r) : one;
   };
   const stand = (b: HouseSpec, x: number, z: number, toX: number, toZ: number): HouseSpec => ({ ...b, x, z, yaw: b.yaw + Math.atan2(-toX, -toZ) });
-  const put = (b: HouseSpec, street: number, s: number, side: Home["side"]): boolean => {
+  let [drawn, front]: [number, Front] = [-1, { u: 0, half: 0 }];
+  const put = (b: HouseSpec, street: number, s: number, side: Home["side"], out_ = OUT): boolean => {
     if (!free(b.x, b.z)) return false;
     const [w, d] = [b.width / 2, b.depth / 2];
     const [c, n] = [Math.cos(b.yaw), Math.sin(b.yaw)];
@@ -149,7 +159,13 @@ export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point
     for (const [u, v, least] of [[-w, -d, L.frontCurb], [w, -d, L.frontCurb], [-w, d, L.sideCurb], [w, d, L.sideCurb], [-w, 0, L.sideCurb], [w, 0, L.sideCurb]] as const) if (curbs.at(b.x + u * c + v * n, b.z - u * n + v * c) < least) return false;
     const own = slab(b, -w - L.apart / 2, w + L.apart / 2, -d - L.apart / 2, d + L.yard);
     if (!placed.every(b.x, b.z, 46, (o) => parted(own, o.own, 0))) return false;
-    const h: Home = { x: b.x, z: b.z, spec: b, street, s, side, own };
+    // Drives cross no home and no other drive: only where the two don't stand side by side.
+    if (drawn !== b.id || !side) [drawn, front] = [b.id, frontOf(b)];
+    // (Round a circle the curb falls away to the sides.)
+    const strip = slab(b, front.u - front.half, front.u + front.half, -out_ - (side ? 1 : 4), -d);
+    const past = (o: Home) => Math.abs(o.own.c * own.c + o.own.s * own.s) > 0.995 || (parted(strip, o.own, 0) && parted(o.strip, own, 0) && parted(strip, o.strip, L.driveApart));
+    if (!placed.every(b.x, b.z, 46, past)) return false;
+    const h: Home = { x: b.x, z: b.z, spec: b, street, s, side, own, strip };
     out.push(h);
     placed.add(h);
     return true;
@@ -167,13 +183,15 @@ export function homesOf(streets: readonly HomeStreet[], circles: readonly (Point
   const block = (s: HomeStreet) => s.len / (s.meets.length + 1);
   const order = streets.map((_, i) => i).sort((a, b) => block(streets[b]!) - block(streets[a]!) || a - b);
   for (const i of order) {
-    const { path, len } = streets[i]!;
+    const { path, len, main } = streets[i]!;
+    const setback = main?.setback ?? L.setback;
     for (const side of [1, -1] as const) {
+      if (main && main.side !== side) continue;
       let b = draw();
       for (let s = 8 + 4 * r(); s < len - 6; ) {
         const p = pathAt(path, s);
         const [nx, nz] = [-side * Math.sin(p.h), side * Math.cos(p.h)];
-        if (!put(stand(b, p.x + nx * L.setback, p.z + nz * L.setback, -nx, -nz), i, s, side)) {
+        if (!put(stand(b, p.x + nx * setback, p.z + nz * setback, -nx, -nz), i, s, side, main ? setback - main.half : OUT)) {
           s += 2;
           continue;
         }
@@ -222,4 +240,3 @@ function lotsOf(homes: Home[], placed: Places<Home>, curbs: CurbIndex): void {
     h.spec = { ...b, lot };
   }
 }
-export { TILE };

@@ -13,8 +13,8 @@ export const TOWN_STREETS = {
   blockShort: TILE / 8,
   blockLong: TILE / 6,
   /** Share of an old grid's inner street pieces left out, and of its tiles in which a row of blocks stands half a block out of line (estimates, for Boeing's share of four-way crossings). */
-  skipped: 0.09,
-  shifted: 0.6,
+  skipped: 0.14,
+  shifted: 0.85,
   /** Streets with a row of homes on each side stand this far apart, and never nearer than this. */
   rows: 86,
   rowsLeast: 64,
@@ -40,16 +40,33 @@ export const TOWN_STREETS = {
   jog: 45,
 } as const;
 
+/** Roads of a town. */
+export const TOWN_ROADS = {
+  /** Width of the strip a road lies in (Spec 24, Roads). */
+  strip: { local: 15, collector: 18.3, arterial: 36.6, country: 18.3, highway: 36.6 },
+  /** Corner radius where two main roads cross (35 ft; estimate: common for turning trucks). */
+  corner: 10.7,
+  /** The shortest street with a line of poles, and how far a main road's stands behind its curb. */
+  lineLeast: 130,
+  poleBehind: 1.5,
+} as const;
+
 /** Homes along streets. */
 export const TOWN_LOTS = {
   /** From the street's middle to a home's middle (the mixed town's, Spec 05: 13 m behind the 15 m strip's edge). */
   setback: 20.5,
+  /** From the edge of a road's strip to a home's middle (Spec 05). */
+  front: 13,
   /** Clear ground between two homes: least and most, by age (Wichita's lots by decade: 650 m² before 1940, 750 in the 1950s, 870–990 to the 1990s, 980–1,060 since; at 43 and 36 m deep). */
   gap: [[3.6, 6], [4.6, 8], [7, 12], [7.5, 13]],
   /** Never less than this between two homes, nor from a home's wall to a curb it doesn't face, nor to the one it faces. */
   apart: 3.5,
   sideCurb: 6,
   frontCurb: 7.5,
+  /** A home's wall stands this much farther from a main road's strip than `sideCurb` less this (its lot ends at the strip). */
+  behindStrip: 3.54,
+  /** Between two drives that aren't side by side. */
+  driveApart: 1,
   /** Kept free behind each home. */
   yard: 8,
   /** Share of lots left empty (the mixed town's, Spec 05). */

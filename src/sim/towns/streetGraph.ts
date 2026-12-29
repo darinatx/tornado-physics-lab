@@ -3,7 +3,7 @@
  * street, in a turning circle or on a main road, and nothing else can come of it.
  */
 import { TOWN_STREETS as T } from "../../config/towns";
-import { boxesMeet, crossPaths, cutPath, joinPaths, nearestOnPath, pathAt, pathBox, pathEnd, pathLength, pathStart, reversePath, turnOf } from "../../core/terrain/paths";
+import { boxesMeet, crossPaths, cutPath, joinPaths, nearestOnPath, pathBox, pathEnd, pathLength, pathStart, reversePath, turnOf } from "../../core/terrain/paths";
 import type { Path } from "../../core/terrain/paths";
 import type { Point } from "../../core/terrain/roads";
 
@@ -119,6 +119,8 @@ export class StreetGraph {
 
   /** Where only two streets meet they become one, on a curve. */
   smooth(): void {
+    // (As much of each as leaves room for the corner at its other end.)
+    const most = (len: number) => Math.max(0.45 * len, Math.min(0.75 * len, len - 16));
     for (const n of [...this.nodes]) {
       if (n.edges.length !== 2 || n.road) continue;
       const [e, f] = n.edges as [Edge, Edge];
@@ -127,7 +129,7 @@ export class StreetGraph {
       const into = reversePath(outOf(e, n));
       const out = outOf(f, n);
       const bend = Math.abs(turnOf(pathStart(out).h - pathEnd(into).h));
-      const path = bend < 0.01 ? [...into, ...out] : joinPaths(into, out, T.corner, 0.45 * e.len, 0.45 * f.len);
+      const path = bend < 0.01 ? [...into, ...out] : joinPaths(into, out, T.corner, most(e.len), most(f.len));
       this.remove(e);
       this.remove(f);
       this.link(a, b, path, e.street);
@@ -181,4 +183,3 @@ export const onto = (l: Laid, p: Point): Point & { s: number; h: number } => {
   const n = nearestOnPath(l.path, p.x, p.z);
   return { x: n.x, z: n.z, s: n.s, h: n.h };
 };
-export { pathAt };

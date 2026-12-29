@@ -18,7 +18,7 @@ import { townCover } from "./terrain";
 
 /** The two hand-planned towns (Spec 05), and the previews of generated ones (Spec 24; `previewTowns.ts`). */
 export type HandTownId = "houses" | "mixed";
-export type TownId = HandTownId | "winding" | "four";
+export type TownId = HandTownId | "ages" | "four";
 
 /** The town the app opens on (the user's choice, 2026-12-21); the sim itself defaults to houses. */
 export const APP_TOWN: TownId = "mixed";

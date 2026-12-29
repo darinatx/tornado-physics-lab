@@ -96,7 +96,7 @@ export function createPanel(
   const townChoice = { town: sim.town };
   tip(
     gui
-      .add(townChoice, "town", { "Mixed town": "mixed", "Houses only": "houses", "Winding street (preview)": "winding", "Four mixed towns (preview)": "four" } satisfies Record<string, TownId>)
+      .add(townChoice, "town", { "Mixed town": "mixed", "Houses only": "houses", "Four square miles by age (preview)": "ages", "Four mixed towns (preview)": "four" } satisfies Record<string, TownId>)
       .name("Town")
       .onChange((town: TownId) => {
         sim.reset(undefined, town);

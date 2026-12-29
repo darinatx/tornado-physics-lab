@@ -4,7 +4,7 @@
  */
 import { TOWN_STREETS as T } from "../../config/towns";
 import type { Age } from "../../config/towns";
-import { crossPaths, cutPath, pathAt, pathEnd, pathLength, throughPoints } from "../../core/terrain/paths";
+import { crossPaths, cutPath, pathAt, pathEnd, pathLength, throughPoints, turnOf } from "../../core/terrain/paths";
 import type { Path } from "../../core/terrain/paths";
 import type { Point } from "../../core/terrain/roads";
 import type { Draws } from "./draws";
@@ -56,7 +56,9 @@ function spread(lo: number, hi: number, fixed: readonly number[], pitch: number 
   for (let i = 1; i < pts.length; i++) {
     const [a, b] = [pts[i - 1]!, pts[i]!];
     const n = Math.max(1, Math.min(Math.round((b - a) / pitch), Math.floor((b - a) / T.rowsLeast)));
-    for (let k = 1; k <= n; k++) out.push(a + ((b - a) * k) / n);
+    // (The given places themselves, to the last bit: they are looked for by it.)
+    for (let k = 1; k < n; k++) out.push(a + ((b - a) * k) / n);
+    out.push(b);
   }
   return out;
 }
@@ -101,8 +103,9 @@ const ease = (t: number): number => {
   return c * c * (3 - 2 * c);
 };
 
-/** Short streets between rows, so that no block is longer than `most`: near one in the next gap they are one with it or clearly apart. */
-function links(r: Draws, gaps: number[][], uA: (k: number) => number, uB: (k: number) => number, most: number, cross: number): { k: number; u: number }[] {
+/** Short streets between rows, so that no block is longer than `most`: near one in the next gap (`ends`: a way out of the first or the last row)
+ *  they are one with it or clearly apart. */
+function links(r: Draws, gaps: number[][], ends: readonly [readonly number[], readonly number[]], uA: (k: number) => number, uB: (k: number) => number, most: number, cross: number): { k: number; u: number }[] {
   const out: { k: number; u: number }[] = [];
   gaps.forEach((own, k) => {
     for (let guard = 0; guard < 8; guard++) {
@@ -111,13 +114,13 @@ function links(r: Draws, gaps: number[][], uA: (k: number) => number, uB: (k: nu
       for (let q = 2; q < cuts.length; q++) if (cuts[q]! - cuts[q - 1]! > cuts[i]! - cuts[i - 1]!) i = q;
       const [a, b] = [cuts[i - 1]!, cuts[i]!];
       if (b - a <= most) return;
-      const beside = [...(gaps[k - 1] ?? []), ...(gaps[k + 1] ?? [])];
+      const beside = [...(gaps[k - 1] ?? ends[0]), ...(gaps[k + 1] ?? ends[1])];
       let u = NaN;
       for (let t = 0; t < 12 && Number.isNaN(u); t++) {
         const v = a + (b - a) * r.in(0.34, 0.66);
-        const by = beside.find((o) => Math.abs(o - v) < T.jog + 12);
-        if (by === undefined) u = v;
-        else if (r.is(cross) && by - a > 90 && b - by > 90) u = by;
+        const by = beside.filter((o) => Math.abs(o - v) < T.jog + 12);
+        if (!by.length) u = v;
+        else if (r.is(cross) && by[0]! - a > 90 && b - by[0]! > 90 && beside.every((o) => o === by[0] || Math.abs(o - by[0]!) >= T.jog + 12)) u = by[0]!;
       }
       if (Number.isNaN(u)) return;
       own.push(u);
@@ -210,7 +213,7 @@ function bent(f: Frame, r: Draws, out: Laid[]): void {
       }
       const deep = Math.min(n - 1, r.is(0.5) ? 0 : r.int(1, Math.max(1, Math.floor(n / 2))));
       const pts: Point[] = [f.at(d, s ? H : 0)];
-      let u = d;
+      const u = d;
       for (let q = 0; q <= deep; q++) {
         const k = s ? n - 1 - q : q;
         if (q > 0) {
@@ -218,13 +221,11 @@ function bent(f: Frame, r: Draws, out: Laid[]): void {
           if (gaps[g]!.some((o) => Math.abs(o - u) < 90)) break;
           gaps[g]!.push(u);
         }
-        const p = f.at(u, V(k, u));
-        pts.push(onto(laid[k]!, p));
-        u += r.in(-9, 9);
+        pts.push(onto(laid[k]!, f.at(u, V(k, u))));
       }
       out.push({ path: throughPoints(pts, 90) });
     }
-  for (const { k, u } of links(r, gaps, uA, uB, 300, 0.2)) out.push({ path: throughPoints([onto(laid[k]!, f.at(u, V(k, u))), onto(laid[k + 1]!, f.at(u, V(k + 1, u)))], 1) });
+  for (const { k, u } of links(r, gaps, [sides[2].doors, sides[3].doors], uA, uB, 300, 0.2)) out.push({ path: throughPoints([onto(laid[k]!, f.at(u, V(k, u))), onto(laid[k + 1]!, f.at(u, V(k + 1, u)))], 1) });
 }
 
 /** 1970s to 90s: ways that wind through, and off them on both sides loops, dead ends and a few streets that go on. */
@@ -257,10 +258,14 @@ function winding(f: Frame, r: Draws, out: Laid[]): void {
   const [L, g, ph] = [r.in(8, 20), r.in(0.7, 1.4), r.in(0, 6.3)];
   const lean = (u: number) => L * Math.sin(Math.PI * Math.min(1, Math.max(0, (u - lo) / (hi - lo)))) * Math.sin((2 * Math.PI * g * u) / W + ph);
   /** Streets that go on from one way to the next: where they cross the line between, and where they leave the first. */
-  const on: { u: number; from: Point }[][] = Array.from({ length: n }, () => []);
-  for (let s = 0; s + 1 < n; s++) on[s]!.push({ u: lo + (hi - lo) * r.in(0.3, 0.7), from: { x: NaN, z: NaN } });
+  const on: { u: number; from: Point & { h: number }; laid?: Laid }[][] = Array.from({ length: n }, () => []);
+  for (let s = 0; s + 1 < n; s++) on[s]!.push({ u: lo + (hi - lo) * r.in(0.3, 0.7), from: { x: NaN, z: NaN, h: 0 } });
+  /** Side streets that found no room for an end of their own: from their way to this point, and on to the street beside them once all are laid. */
+  const loose: { from: Point & { h: number }; tip: Point; beside: () => (Laid | undefined)[] }[] = [];
   ways.forEach((way, s) => {
     const start = (u: number) => onto(way.laid, f.at(u, way.V(u)));
+    /** Off the way at `u` toward a point: nearly square to it, whatever its slope there. */
+    const off = (u: number, to: Point): Point[] => leave(start(u), to);
     const first = r.is(0.5) ? -1 : 1;
     /** Where the side streets leave the way on the side laid first. */
     let had: number[] = [];
@@ -271,18 +276,21 @@ function winding(f: Frame, r: Draws, out: Laid[]): void {
       const doors = (side?.doors ?? []).filter((u) => u >= lo && u <= hi);
       const through = side ? [] : on[d < 0 ? s - 1 : s]!;
       const fixed = [...doors, ...through.map((t) => t.u)];
-      const tips = spread(lo, hi, fixed, had.length ? T.rows * 1.12 : T.rows);
-      // The second side's leave halfway between the first's: three ways meet there, not four.
-      const starts = had.length ? between(tips, had) : tips;
+      const all = spread(lo, hi, fixed, had.length ? T.rows * 1.12 : T.rows);
+      // The second side's leave halfway between the first's: three ways meet there, not four. (One that finds no place on the way isn't laid.)
+      const from = had.length ? between(all, had, hi) : all;
+      const tips = all.filter((_, k) => Number.isFinite(from[k]));
+      const starts = from.filter(Number.isFinite);
       had = starts;
       const loopAt = line - d * (side ? side.inset : T.behindLots);
       const tipAt = line - d * (side ? side.inset - 7.5 - 34 + T.endBack - 1 : T.endBack);
       const tip = (k: number, v: number): Point => f.at(tips[k]! + lean(tips[k]!), v);
       const taken = new Set<number>();
-      let last: Laid | null = null;
-      const lay = (l: Laid) => {
+      /** What was laid from each. */
+      const own: (Laid | undefined)[] = tips.map(() => undefined);
+      const lay = (k: number, l: Laid) => {
         out.push(l);
-        last = l;
+        own[k] = l;
       };
       const dead = (k: number): boolean => {
         const [a, u] = [start(starts[k]!), starts[k]!];
@@ -291,7 +299,7 @@ function winding(f: Frame, r: Draws, out: Laid[]): void {
           const end = tip(k, v);
           if (!clear(end) || Math.hypot(end.x - a.x, end.z - a.z) < T.endLeast) continue;
           const q = tips[k]! + lean(tips[k]!);
-          lay({ path: throughPoints([a, f.at(u + 0.4 * (q - u), way.V(u) + 0.5 * (v - way.V(u))), end], 120), circle: "end" });
+          lay(k, { path: throughPoints([...leave(a, end), f.at(u + 0.6 * (q - u), way.V(u) + 0.55 * (v - way.V(u))), end], 120), circle: "end" });
           circles.push(end);
           return true;
         }
@@ -301,45 +309,67 @@ function winding(f: Frame, r: Draws, out: Laid[]): void {
         if (taken.has(k)) return;
         taken.add(k);
         const u = starts[k]!;
-        if (doors.includes(t)) return lay({ path: throughPoints([start(u), f.at(u + 0.4 * (t - u), way.V(u) + 0.35 * (line - way.V(u))), f.at(t, line - d * 40), f.at(t, line)], 120) });
+        if (doors.includes(t)) return lay(k, { path: throughPoints([...off(u, f.at(t, line - d * 40)), f.at(t, line - d * 40), f.at(t, line)], 90) });
         const go = through.find((o) => o.u === t);
         if (go) {
           if (d > 0) go.from = start(u);
           const up = d > 0 ? go.from : start(u);
           // (Laid once both ends are known: the way after it comes later, whichever of its sides is first.)
-          if (d < 0) lay({ path: throughPoints([go.from, f.at(t, line), up], 140) });
-          else last = null;
+          if (d < 0) lay(k, (go.laid = { path: throughPoints([...leave(go.from, f.at(t, line)), f.at(t, line), ...leave(up, f.at(t, line)).reverse()], 90) }));
           return;
         }
         const next = k + 1;
         const pair = next < tips.length && !fixed.includes(tips[next]!);
-        const loop = () => {
-          taken.add(next);
-          lay({ path: throughPoints([start(u), tip(k, loopAt), tip(next, loopAt), start(starts[next]!)], T.corner) });
+        const loop = (a = k, b = next) => {
+          taken.add(b);
+          lay(a, { path: throughPoints([...off(starts[a]!, tip(a, loopAt)), tip(a, loopAt), tip(b, loopAt), ...off(starts[b]!, tip(b, loopAt)).reverse()], T.corner) });
+          own[b] = own[a];
         };
         if (pair && r.is(0.55)) return loop();
         if (dead(k)) return;
         if (pair) return loop();
-        // On from the street before, round to the way.
-        if (last && k > 0) {
-          const [e, was] = [onto(last, tip(k - 1, loopAt)), tip(k - 1, loopAt)];
-          if (Math.hypot(e.x - was.x, e.z - was.z) < 30) return lay({ path: throughPoints([start(u), tip(k, loopAt), e], T.corner) });
+        // One with the dead end before it, or joined to a street beside it.
+        const was = own[k - 1];
+        if (was?.circle) {
+          const end = pathEnd(was.path);
+          out.splice(out.indexOf(was), 1);
+          circles.splice(circles.findIndex((c) => Math.hypot(c.x - end.x, c.z - end.z) < 1), 1);
+          return loop(k - 1, k);
         }
-        last = null;
+        const by = (q: number) => own[q] ?? through.find((o) => o.u === tips[q])?.laid;
+        loose.push({ from: start(u), tip: tip(k, loopAt), beside: () => [by(k - 1), by(k + 1)] });
       });
     }
   });
+  for (const l of loose) {
+    const ends = l.beside().flatMap((o) => (o ? [onto(o, l.tip)] : [])).sort((a, b) => Math.hypot(a.x - l.tip.x, a.z - l.tip.z) - Math.hypot(b.x - l.tip.x, b.z - l.tip.z));
+    if (ends[0]) out.push({ path: throughPoints([...leave(l.from, l.tip), l.tip, ends[0]], T.corner) });
+  }
 }
 
-/** For each place the nearest one halfway between two others', in order and apart; where none is left, right across from one. */
-function between(tips: readonly number[], others: readonly number[]): number[] {
+/** From a point of a street (with its heading there) toward another point: a step within some 20° of square to it first, where the other lies
+ *  farther round than that. */
+function leave(from: Point & { h: number }, to: Point): Point[] {
+  const want = Math.atan2(to.z - from.z, to.x - from.x);
+  const side = Math.sin(want - from.h) > 0 ? 1 : -1;
+  const square = from.h + (side * Math.PI) / 2;
+  const by = turnOf(want - square);
+  if (Math.abs(by) < 0.35) return [from];
+  const h = square + 0.3 * Math.sign(by);
+  return [from, { x: from.x + 30 * Math.cos(h), z: from.z + 30 * Math.sin(h) }];
+}
+
+/** For each place the nearest one halfway between two others', in order and apart; where none is left, right across from one: never a few
+ *  steps beside it. NaN: no place up to `hi`. */
+function between(tips: readonly number[], others: readonly number[], hi: number): number[] {
   const mids = others.slice(1).map((o, i) => (o + others[i]!) / 2);
   let last = -Infinity;
   return tips.map((t) => {
-    const pick = (l: readonly number[]) => l.filter((m) => m - last >= T.rowsLeast - 8).reduce((a, m) => (Math.abs(m - t) < Math.abs(a - t) ? m : a), Infinity);
-    const [m, o] = [pick(mids), pick(others)];
-    last = Math.abs(m - t) < 62 ? m : Math.abs(o - t) < 62 ? o : Math.max(t, last + T.rowsLeast);
-    return last;
+    const pick = (l: readonly number[], least: number) => l.filter((m) => m - last >= least).reduce((a, m) => (Math.abs(m - t) < Math.abs(a - t) ? m : a), Infinity);
+    const [m, o] = [pick(mids, T.rowsLeast - 8), pick(others, 30)];
+    const v = Math.abs(m - t) < 62 || Math.abs(m - t) < Math.abs(o - t) ? m : Number.isFinite(o) ? o : Math.max(t, last + T.jog);
+    if (v > hi) return NaN;
+    return (last = v);
   });
 }
 
@@ -415,11 +445,12 @@ function round(f: Frame, r: Draws, out: Laid[]): void {
   }
   const gaps: number[][] = Array.from({ length: n - 1 }, () => []);
   // The outer rows are the street round it.
-  const row = (k: number) => laid[k] ?? loop;
+  const rim = (u: number, s: number): Point | undefined => crossPaths(throughPoints([f.at(u, s ? H : 0), f.at(u, s ? H - 160 : 160)], 1), loop.path)[0];
+  const meet = (k: number, u: number): Point | undefined => (laid[k] ? onto(laid[k], f.at(u, V(k, u))) : k === 0 ? rim(u, 0) : k === n - 1 ? rim(u, 1) : undefined);
   for (const [s, doors] of [[0, sides[2].doors], [1, sides[3].doors]] as const)
     for (const d of doors) {
       if (d < x0 + c * 0.7 || d > x1 - c * 0.7) continue;
-      const hit = crossPaths(throughPoints([f.at(d, s ? H : 0), f.at(d, s ? H - 160 : 160)], 1), loop.path)[0];
+      const hit = rim(d, s);
       if (!hit) continue;
       const pts: Point[] = [f.at(d, s ? H : 0), hit];
       const [k, k2] = s ? [n - 1, n - 2] : [0, 1];
@@ -431,9 +462,9 @@ function round(f: Frame, r: Draws, out: Laid[]): void {
       out.push({ path: throughPoints(pts, 90) });
     }
   const [uA, uB] = [(k: number) => Math.max(span[k]![0], span[k + 1]![0]), (k: number) => Math.min(span[k]![1], span[k + 1]![1])];
-  for (const { k, u } of links(r, gaps, uA, uB, 330, 0.3)) {
-    const [p, q] = [onto(row(k), f.at(u, k === 0 ? z0 : V(k, u))), onto(row(k + 1), f.at(u, k + 1 === n - 1 ? z1 : V(k + 1, u)))];
-    if (Math.hypot(p.x - q.x, p.z - q.z) < 150) out.push({ path: throughPoints([p, q], 1) });
+  for (const { k, u } of links(r, gaps, [sides[2].doors, sides[3].doors], uA, uB, 330, 0.3)) {
+    const [p, q] = [meet(k, u), meet(k + 1, u)];
+    if (p && q && Math.hypot(p.x - q.x, p.z - q.z) < 150) out.push({ path: throughPoints([p, q], 1) });
   }
 }
 

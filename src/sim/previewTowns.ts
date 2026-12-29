@@ -1,6 +1,6 @@
 /**
- * Towns the app can show beside the two of Spec 05 while generated ones are being built (Spec 24, Slice A's two previews): the winding
- * street, and four mixed towns side by side for the cost of a large town (Spec 08, SIM-19).
+ * Towns the app can show beside the two of Spec 05 while generated ones are being built (Spec 24): four square miles of homes by age
+ * (Slice B's preview), and four mixed towns side by side for the cost of a large town (Slice A's; Spec 08, SIM-19).
  */
 import { createBlocks } from "../core/blocks/damage";
 import type { Paved } from "../core/terrain/paving";
@@ -8,19 +8,19 @@ import type { GroundCover } from "../core/terrain/roughness";
 import { CITY, neighborhoodOf } from "./city";
 import { coverOf, mixedTownPlan } from "./mixedTown";
 import type { HandTownId, TownId } from "./mixedTown";
-import { windingCover, windingTown } from "./windingStreet";
+import { agesCover, agesTown } from "./towns/ages";
 import type { TownLayout } from "./world";
 
-export const isPreview = (town: TownId | undefined): town is Exclude<TownId, HandTownId> => town === "winding" || town === "four";
+export const isPreview = (town: TownId | undefined): town is Exclude<TownId, HandTownId> => town === "ages" || town === "four";
 
 /** A preview town's layout. `lay`: how a mixed town is laid. */
 export function previewTown(seed: number, town: Exclude<TownId, HandTownId>, lay: (seed: number) => TownLayout, withTrees = true): TownLayout {
-  return town === "winding" ? windingTown(seed, withTrees) : fourTowns(seed, lay);
+  return town === "ages" ? agesTown(seed, withTrees) : fourTowns(seed, lay);
 }
 
 /** Any town's ground cover. */
 export function townCoverOf(town: TownId, seed: number, paving?: Paved | null): GroundCover {
-  if (town === "winding") return windingCover(seed);
+  if (town === "ages") return agesCover(seed);
   if (town !== "four") return coverOf(town, seed, paving);
   // (The streets of the first of them only: their lookup is one grid's.)
   const one = coverOf("mixed", seed, paving);

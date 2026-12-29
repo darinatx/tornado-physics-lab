@@ -1114,7 +1114,7 @@ describe("Spec 16 v1.22 — the report of the run on screen", () => {
     for (let k = 0; k < 4; k++) sim.advance(sim.dt);
     return services.report!("preview", null) as Report;
   };
-  test.each<[TownId, TownId]>([["mixed", "mixed"], ["mixed", "houses"], ["houses", "mixed"], ["mixed", "winding"], ["winding", "four"]])(
+  test.each<[TownId, TownId]>([["mixed", "mixed"], ["mixed", "houses"], ["houses", "mixed"], ["mixed", "ages"], ["ages", "four"]])(
     "REP-29: begun with %s, then %s before the storm starts: the same report as from the start",
     (before, town) => {
       const start = (t: TownId) => createSim({ town: t, trees: false }, 1);
@@ -1141,7 +1141,7 @@ describe("Spec 16 v1.22 — the report of the run on screen", () => {
 
   test("REP-29: a report that can't be built comes back as an error, and the next one is built", async () => {
     let broken = true;
-    const host = new SimHost(createSim({ town: "winding", trees: false }, 1), {
+    const host = new SimHost(createSim({ town: "ages", trees: false }, 1), {
       report: () => {
         if (broken) throw new Error("no such house");
         return { fine: true };

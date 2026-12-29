@@ -1,20 +1,43 @@
 /**
- * A quarter section of a generated town (Spec 24, Slice B): its streets from the plan of its land and its edges' openings.
+ * A quarter section of a generated town (Spec 24, Slice B): its streets from the plan of its land and its edges' openings, its homes, and
+ * everything that stands along them. From the plan alone: the same whichever tiles were made before it, on any thread.
  */
-import { ROAD_CLASSES } from "../../config/roads";
+import { POLES } from "../../config/poles";
+import { ROAD_CLASSES, ROADS } from "../../config/roads";
 import type { RoadClassId } from "../../config/roads";
-import { TILE, TOWN_STREETS as T } from "../../config/towns";
+import { STREETS } from "../../config/terrain";
+import { TREES } from "../../config/trees";
+import { TILE, TOWN_LOTS, TOWN_ROADS, TOWN_STREETS as T } from "../../config/towns";
 import type { Age } from "../../config/towns";
-import { draws, FOR } from "./draws";
+import { columns, layoutPanels, townDoorX } from "../../core/damage/layout";
+import type { Building, HouseSpec } from "../../core/damage/types";
+import type { PoleSpec } from "../../core/poles/load";
+import { rngFor } from "../../core/structure/features";
+import { curvesOf, nearestOnPath, pathAt, pathStart, turnOf } from "../../core/terrain/paths";
+import type { Path } from "../../core/terrain/paths";
+import { cornerOf, roadNet, roadWithin } from "../../core/terrain/roads";
+import type { Corner, DriveLine, Point, RoadNet, Stretch } from "../../core/terrain/roads";
+import { rootPlate } from "../../core/trees/tree";
+import type { TreeSpec } from "../../core/trees/tree";
+import { polesAlong } from "../poles";
+import { garageDoorWidth } from "../streets";
+import { lotTrees, rowTrees } from "../trees";
+import { roadVehicles } from "../vehicles";
+import type { VehicleSpec } from "../vehicles";
+import { draws, FOR, mix } from "./draws";
+import { CurbIndex, homesOf, Places } from "./homes";
+import type { Front, Home, HomeStreet, Paved } from "./homes";
 import { layPattern } from "./patterns";
 import type { Side } from "./patterns";
-import { StreetGraph } from "./streetGraph";
+import { outOf, StreetGraph } from "./streetGraph";
 
 /** What a tile and its neighbors need to know of a town: from the plan alone. Tile (i, j) starts at (x0 + i·TILE, z0 + j·TILE). */
 export interface TilePlan {
   number: number;
   x0: number;
   z0: number;
+  /** Tiles from west to east: numbers a tile. */
+  nx: number;
   /** The age of a tile's homes; null where it has none. */
   ageAt(i: number, j: number): Age | null;
   /** The road on the line at x = x0 + i·TILE along tile row j (`alongZ`), or at z = z0 + j·TILE along tile column i. */
@@ -58,11 +81,12 @@ export function openingsOf(p: TilePlan, alongZ: boolean, i: number, j: number): 
 }
 
 const insetOf = (cls: RoadClassId | null): number => (cls === "arterial" ? T.behindArterial : cls ? T.behindCollector : T.behindLots);
+const cornerOfTile = (p: TilePlan, i: number, j: number): Point => ({ x: p.x0 + i * TILE, z: p.z0 + j * TILE });
 
 /** The streets of tile (i, j). */
 export function tileStreets(p: TilePlan, i: number, j: number): StreetGraph {
   const age = p.ageAt(i, j);
-  const [x, z] = [p.x0 + i * TILE, p.z0 + j * TILE];
+  const { x, z } = cornerOfTile(p, i, j);
   const side = (alongZ: boolean, a: number, b: number, own: "before" | "after"): Side => {
     const cls = p.roadAt(alongZ, a, b);
     return { inset: insetOf(cls), road: cls !== null, doors: cls ? openingsOf(p, alongZ, a, b)[own] : [] };
@@ -74,4 +98,246 @@ export function tileStreets(p: TilePlan, i: number, j: number): StreetGraph {
   g.smooth();
   return g;
 }
-export { ROAD_CLASSES };
+
+/** A road that leaves a crossing: its middle line from there on, and what road it is. */
+export interface Leg {
+  path: Path;
+  cls: RoadClassId;
+  half?: number;
+}
+
+/** The rounded corners between the roads that meet at a point. */
+export function cornersAt(n: Point, legs: readonly Leg[], r: number): Corner[] {
+  const all = legs.map((l) => ({ ...l, h: pathStart(l.path).h, half: l.half ?? ROAD_CLASSES[l.cls].half })).sort((a, b) => turn(a.h) - turn(b.h));
+  const out: Corner[] = [];
+  if (all.length < 2) return out;
+  all.forEach((a, k) => {
+    const b = all[(k + 1) % all.length]!;
+    const gap = turn(b.h - a.h);
+    // (Straight on, or nearly: no corner on that side.)
+    if (gap > 2.85 || gap < 0.3) return;
+    const far = (Math.max(a.half, b.half) + r) / Math.sin(gap / 2);
+    const toward = { x: n.x + far * Math.cos(a.h + gap / 2), z: n.z + far * Math.sin(a.h + gap / 2) };
+    // On whichever pieces of the two it touches: most often the first.
+    for (const p of near(a.path))
+      for (const q of near(b.path)) {
+        const c = cornerOf({ curve: p, cls: a.cls, half: a.half }, { curve: q, cls: b.cls, half: b.half }, r, toward);
+        if (!c || Math.hypot(c.c.x - toward.x, c.c.z - toward.z) > 0.6 * far) continue;
+        const off = (l: typeof a) => Math.abs(nearestOnPath(l.path, c.c.x, c.c.z).d - l.half - r);
+        if (off(a) < 0.01 && off(b) < 0.01) return void out.push(c);
+      }
+  });
+  return out;
+}
+const TAU = 2 * Math.PI;
+const turn = (h: number): number => ((h % TAU) + TAU) % TAU;
+/** A path's pieces within a corner's reach of its start. */
+function near(path: Path): Stretch["curve"][] {
+  let l = 0;
+  const own = path.filter((p) => (l += p.l) - p.l < 45);
+  return curvesOf(own);
+}
+
+/** The same path with pieces that go on exactly as the one before made one with it. */
+export function plain(path: Path): Path {
+  const out: { x: number; z: number; h: number; k: number; l: number }[] = [];
+  for (const p of path) {
+    const q = out[out.length - 1];
+    if (q && Math.abs(q.k - p.k) < 1e-9 && Math.abs(p.k * (q.l + p.l)) < 3 && Math.abs(turnOf(q.h + q.k * q.l - p.h)) < 1e-7) q.l += p.l;
+    else out.push({ ...p });
+  }
+  return out;
+}
+
+/** The main road along a tile's edge, from its first corner. */
+export function edgeLine(p: TilePlan, alongZ: boolean, i: number, j: number): Path {
+  const a = cornerOfTile(p, i, j);
+  return [{ ...a, h: alongZ ? Math.PI / 2 : 0, k: 0, l: TILE }];
+}
+
+/** A home, and what its place needs of it beyond its specification. */
+export interface TileHome extends Home {
+  /** The garage door's panel, where it has one. */
+  garage: { u: number; len: number } | null;
+  drive: DriveLine;
+}
+
+export interface Tile {
+  i: number;
+  j: number;
+  graph: StreetGraph;
+  streets: ReturnType<StreetGraph["streets"]>;
+  /** Its own streets, and the corners where they meet each other and the main roads. */
+  stretches: Stretch[];
+  corners: Corner[];
+  homes: TileHome[];
+  /** What is paved in it and round it. */
+  net: RoadNet;
+  trees: TreeSpec[];
+  poles: PoleSpec[];
+  cars: VehicleSpec[];
+}
+
+/** Homes in one tile are numbered from here on: its own thousand. */
+export const homeId = (p: TilePlan, i: number, j: number): number => (i + j * p.nx) * 1000;
+/** A home's own stream: what it is made of. */
+export const homeRng = (p: TilePlan, id: number): (() => number) => rngFor(mix(p.number, FOR.house, id));
+
+const garageOf = (b: HouseSpec): TileHome["garage"] => {
+  const len = b.width / columns(b.width);
+  return b.hasGarage ? { u: (len - b.width) / 2, len } : null;
+};
+/** Where a home's drive leaves it: from the garage, else from the door. */
+function frontOf(p: TilePlan, b: HouseSpec): Front {
+  const g = garageOf(b);
+  if (g) return { u: g.u, half: garageDoorWidth(g.len) / 2 + STREETS.driveMargin };
+  return { u: townDoorX({ ...b, panels: layoutPanels(b, homeRng(p, b.id)).panels, ...(b.stories && { floor: { failed: null } }) } as Building, 3), half: STREETS.walkHalf };
+}
+function withDrive(p: TilePlan, h: Home): TileHome {
+  const b = h.spec;
+  const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+  const garage = garageOf(b);
+  const { u, half } = frontOf(p, b);
+  return { ...h, garage, drive: { x: b.x + u * c - (b.depth / 2) * s, z: b.z - u * s - (b.depth / 2) * c, dx: -s, dz: -c, half } };
+}
+
+/** Everything in tile (i, j). */
+export function layTile(p: TilePlan, i: number, j: number): Tile {
+  const graph = tileStreets(p, i, j);
+  const streets = graph.streets().map((s) => ({ ...s, path: plain(s.path) }));
+  const { x, z } = cornerOfTile(p, i, j);
+  const circles = graph.nodes.filter((n) => n.circle).map((n) => ({ x: n.x, z: n.z, h: pathStart(outOf(n.edges[0]!, n)).h + Math.PI, edge: n.edges[0]!, node: n }));
+  // The main roads round it.
+  // (Each with the side this tile lies on.)
+  const edges = ([[true, i, j, -1], [true, i + 1, j, 1], [false, i, j, 1], [false, i, j + 1, -1]] as const).flatMap(([alongZ, a, b, inward]) => {
+    const cls = p.roadAt(alongZ, a, b);
+    return cls ? [{ cls, path: edgeLine(p, alongZ, a, b), inward }] : [];
+  });
+  const stretches: Stretch[] = [
+    ...streets.flatMap((s) => curvesOf(s.path).map((curve): Stretch => ({ curve, cls: "local" }))),
+    ...circles.map((c): Stretch => ({ curve: { kind: "line", a: { x: c.x, z: c.z }, b: { x: c.x, z: c.z } }, cls: "local", half: ROADS.circle })),
+  ];
+  const corners = graph.nodes.flatMap((n) => {
+    if (n.circle) return circleCorners(n, outOf(n.edges[0]!, n));
+    const legs: Leg[] = n.edges.map((e) => ({ path: outOf(e, n), cls: "local" }));
+    if (n.road)
+      for (const e of edges) {
+        const at = nearestOnPath(e.path, n.x, n.z);
+        if (at.d < 0.05) for (const h of [at.h, at.h + Math.PI]) legs.push({ path: [{ x: at.x, z: at.z, h, k: 0, l: 60 }], cls: e.cls });
+      }
+    return cornersAt(n, legs, STREETS.cornerRadius);
+  });
+  // Homes keep off the main roads' strips, not only their curbs.
+  const keep: Paved[] = [...streets.map((s) => ({ path: s.path, half: STREETS.half })), ...edges.map((e) => ({ path: e.path, half: TOWN_ROADS.strip[e.cls] / 2 - TOWN_LOTS.behindStrip }))];
+  const curbs = new CurbIndex(x, z, TILE, keep, circles.map((c) => ({ x: c.x, z: c.z, r: ROADS.circle })));
+  const age = p.ageAt(i, j);
+  // Before 1950 homes face the main roads too.
+  const faced: HomeStreet[] =
+    age !== 0 ? [] : edges.map((e) => ({ path: e.path, len: TILE, meets: graph.nodes.filter((n) => n.road && nearestOnPath(e.path, n.x, n.z).d < 0.05).map(() => 0), main: { side: e.inward, setback: TOWN_ROADS.strip[e.cls] / 2 + TOWN_LOTS.front, half: ROAD_CLASSES[e.cls].half } }));
+  const homes = age === null ? [] : homesOf([...streets, ...faced], circles, curbs, age, draws(p.number, FOR.lots, i, j), homeId(p, i, j), (b) => frontOf(p, b)).map((h) => withDrive(p, h));
+  const net = roadNet([...stretches, ...edges.flatMap((e) => curvesOf(e.path).map((curve): Stretch => ({ curve, cls: e.cls })))], corners, homes.map((h) => h.drive));
+  const walls = new Places<TileHome>(30);
+  for (const h of homes) walls.add(h);
+  const trees = treesOf(p, i, j, streets, homes, walls, net);
+  return { i, j, graph, streets, stretches, corners, homes, net, trees, poles: polesIn(p, i, j, streets, walls, trees, net), cars: carsOf(p, i, j, streets, homes, net) };
+}
+
+function circleCorners(c: Point, out: Path): Corner[] {
+  const disc: Stretch = { curve: { kind: "line", a: { x: c.x, z: c.z }, b: { x: c.x, z: c.z } }, cls: "local", half: ROADS.circle };
+  const found: Corner[] = [];
+  for (const side of [1, -1]) {
+    const q = pathAt(out, 20);
+    const toward = { x: q.x - 13 * side * Math.sin(q.h), z: q.z + 13 * side * Math.cos(q.h) };
+    for (const curve of near(out)) {
+      const k = cornerOf(disc, { curve, cls: "local" }, ROADS.circleCorner, toward);
+      if (k && Math.hypot(k.c.x - toward.x, k.c.z - toward.z) < 12 && Math.abs(nearestOnPath(out, k.c.x, k.c.z).d - STREETS.half - ROADS.circleCorner) < 0.01) {
+        found.push(k);
+        break;
+      }
+    }
+  }
+  return found;
+}
+
+/** Distance from a point to a home's walls (m, 0 inside). */
+export function wallDistance(b: Pick<HouseSpec, "x" | "z" | "yaw" | "width" | "depth">, x: number, z: number): number {
+  const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+  const [dx, dz] = [x - b.x, z - b.z];
+  return Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - b.width / 2), Math.max(0, Math.abs(dx * s + dz * c) - b.depth / 2));
+}
+
+function treesOf(p: TilePlan, i: number, j: number, streets: Tile["streets"], homes: readonly TileHome[], walls: Places<TileHome>, net: RoadNet): TreeSpec[] {
+  const r = draws(p.number, FOR.trees, i, j);
+  const row = TOWN_ROADS.strip.local / 2 + TREES.streetSetback;
+  const places: Point[] = [];
+  for (const s of streets)
+    for (const side of [1, -1]) {
+      const from = r.in(12, 12 + TREES.streetSpacing);
+      if (!r.is(TREES.streetShare)) continue;
+      for (let d = from; d < s.len - 12; d += TREES.streetSpacing) {
+        const q = pathAt(s.path, d);
+        places.push({ x: q.x - side * row * Math.sin(q.h), z: q.z + side * row * Math.cos(q.h) });
+      }
+    }
+  const seed = mix(p.number, FOR.trees, i, j, 1);
+  const out: TreeSpec[] = [];
+  const stand = new Places<TreeSpec>(12);
+  for (const t of [...rowTrees(seed, places), ...lotTrees(seed, homes.map((h) => h.spec), [], false)]) {
+    if (roadWithin(net, t.x, t.z, t.dbh / 2 + TREES.partClear)) continue;
+    const plate = rootPlate(t) + TREES.wallClear;
+    if (!walls.every(t.x, t.z, 16 + plate, (h) => wallDistance(h.spec, t.x, t.z) >= plate)) continue;
+    if (!stand.every(t.x, t.z, 12, (o) => Math.hypot(o.x - t.x, o.z - t.z) >= (TREES.crownSpacing * Math.max(o.crownWidth, t.crownWidth)) / 2)) continue;
+    t.id = out.length;
+    out.push(t);
+    stand.add(t);
+  }
+  return out;
+}
+
+/** Whether a pole may stand here: off all pavement, walls and trunks. */
+export const poleFree = (net: RoadNet, walls: Places<TileHome>, trunks: Places<TreeSpec>) => (q: Point): boolean =>
+  !roadWithin(net, q.x, q.z, POLES.paveClear) &&
+  walls.every(q.x, q.z, 12 + POLES.wallClear, (h) => wallDistance(h.spec, q.x, q.z) > POLES.wallClear) &&
+  trunks.every(q.x, q.z, 3, (t) => Math.hypot(t.x - q.x, t.z - q.z) > t.dbh / 2 + POLES.trunkClear);
+
+/** Lines along every other longer street. */
+function polesIn(p: TilePlan, i: number, j: number, streets: Tile["streets"], walls: Places<TileHome>, trees: readonly TreeSpec[], net: RoadNet): PoleSpec[] {
+  const r = draws(p.number, FOR.poles, i, j);
+  const trunks = new Places<TreeSpec>(12);
+  for (const t of trees) trunks.add(t);
+  const free = poleFree(net, walls, trunks);
+  const out: PoleSpec[] = [];
+  let line = 0;
+  for (const s of streets) {
+    if (s.len < TOWN_ROADS.lineLeast || !r.is(1 / POLES.everyStreet)) continue;
+    const off = (r.is(0.5) ? 1 : -1) * POLES.fromMiddle;
+    const [a, b] = s.ends.map((n) => (n.circle ? ROADS.circle + 6 : 9)) as [number, number];
+    const row = polesAlong(
+      r,
+      (d) => {
+        const q = pathAt(s.path, a + d);
+        return { x: q.x - off * Math.sin(q.h), z: q.z + off * Math.cos(q.h) };
+      },
+      s.len - a - b,
+      free,
+      out.length,
+      line,
+    );
+    out.push(...row);
+    if (row.length) line = row[row.length - 1]!.line + 1;
+  }
+  return out;
+}
+
+function carsOf(p: TilePlan, i: number, j: number, streets: Tile["streets"], homes: readonly TileHome[], net: RoadNet): VehicleSpec[] {
+  const curb = (k: number, ds: number, in_: number) => {
+    const h = homes[k]!;
+    // (None round a turning circle, none on a main road.)
+    if (!h.side || h.street >= streets.length) return null;
+    const q = pathAt(streets[h.street]!.path, h.s + ds);
+    const off = h.side * (STREETS.half - in_);
+    // (Cars stand on the right-hand side, nose the way they go.)
+    return { x: q.x - off * Math.sin(q.h), z: q.z + off * Math.cos(q.h), heading: q.h + (h.side > 0 ? 0 : Math.PI) };
+  };
+  return roadVehicles(mix(p.number, FOR.cars, i, j), homes.map((h) => ({ ...h.spec, panels: h.garage ? [{ isGarage: true, ...h.garage }] : [] })), net, curb);
+}

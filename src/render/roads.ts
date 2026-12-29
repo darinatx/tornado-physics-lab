@@ -9,8 +9,11 @@ import { DRIVE, PIECE } from "../core/terrain/roads";
 import type { RoadNet } from "../core/terrain/roads";
 
 const f = (v: number) => v.toFixed(4);
-/** Entries of the list in a row of its texture. */
+/** Entries of the list, pieces and drives in a row of their textures: a large town has more pieces than a texture has rows. */
 const ROW = 1024;
+const PIECES = 256;
+const DRIVES = 512;
+const rows = (n: number, per: number, size: number) => new Float32Array(per * size * Math.max(1, Math.ceil(n / per)));
 
 export interface RoadTexels {
   pieces: Float32Array;
@@ -22,15 +25,18 @@ export interface RoadTexels {
 /** The lists as the shader reads them: three texels a piece (its first with whether it has a curb in place of its class), two a drive,
  *  one a cell, and the entries one after the other. */
 export function roadTexels(n: RoadNet): RoadTexels {
-  const pieces = Float32Array.from(n.pieces);
+  const pieces = rows(n.pieces.length / PIECE, PIECES, PIECE);
+  pieces.set(n.pieces);
   const curbs = Object.values(ROAD_CLASSES).map((c) => (c.curb ? 1 : 0));
-  for (let q = 0; q < pieces.length; q += PIECE) pieces[q + 1] = curbs[pieces[q + 1]!]!;
+  for (let q = 0; q < n.pieces.length; q += PIECE) pieces[q + 1] = curbs[pieces[q + 1]!]!;
   const count = n.nx * n.nz;
   const cells = new Float32Array(4 * count);
   for (let k = 0; k < count; k++) cells.set([n.cells[3 * k]!, n.cells[3 * k + 1]!, n.cells[3 * k + 2]!], 4 * k);
   const list = new Float32Array(ROW * Math.max(1, Math.ceil(n.list.length / ROW)));
   list.set(n.list);
-  return { pieces, drives: n.drives.length ? Float32Array.from(n.drives) : new Float32Array(DRIVE), cells, list };
+  const drives = rows(n.drives.length / DRIVE, DRIVES, DRIVE);
+  drives.set(n.drives);
+  return { pieces, drives, cells, list };
 }
 
 export class RoadLayer {
@@ -46,7 +52,7 @@ export class RoadLayer {
   private last: RoadNet | null = null;
 
   constructor() {
-    this.fill({ pieces: new Float32Array(PIECE), drives: new Float32Array(DRIVE), cells: new Float32Array(4), list: new Float32Array(ROW) }, 1, 1);
+    this.fill({ pieces: rows(1, PIECES, PIECE), drives: rows(1, DRIVES, DRIVE), cells: new Float32Array(4), list: new Float32Array(ROW) }, 1, 1);
   }
 
   private fill(t: RoadTexels, nx: number, nz: number): void {
@@ -58,8 +64,8 @@ export class RoadLayer {
       tex.needsUpdate = true;
       slot.value = tex;
     };
-    make(u.roadPieces, t.pieces, PIECE / 4, t.pieces.length / PIECE, THREE.RGBAFormat);
-    make(u.roadDrives, t.drives, DRIVE / 4, t.drives.length / DRIVE, THREE.RGBAFormat);
+    make(u.roadPieces, t.pieces, (PIECES * PIECE) / 4, t.pieces.length / (PIECES * PIECE), THREE.RGBAFormat);
+    make(u.roadDrives, t.drives, (DRIVES * DRIVE) / 4, t.drives.length / (DRIVES * DRIVE), THREE.RGBAFormat);
     make(u.roadCells, t.cells, nx, nz, THREE.RGBAFormat);
     make(u.roadList, t.list, ROW, t.list.length / ROW, THREE.RedFormat);
   }
@@ -83,6 +89,8 @@ uniform sampler2D roadDrives;
 uniform sampler2D roadCells;
 uniform sampler2D roadList;
 uniform vec4 roadGrid;
+vec4 roadPiece(int q, int k) { return texelFetch(roadPieces, ivec2((q % ${PIECES}) * ${PIECE / 4} + k, q / ${PIECES}), 0); }
+vec4 roadDrive(int q, int k) { return texelFetch(roadDrives, ivec2((q % ${DRIVES}) * ${DRIVE / 4} + k, q / ${DRIVES}), 0); }
 int roadEntry(int k) { return int(texelFetch(roadList, ivec2(k % ${ROW}, k / ${ROW}), 0).r + 0.5); }
 vec4 roadSurface(vec2 w, vec2 px) {
   vec2 at = floor((w - roadGrid.xy) / ${f(ROADS.cell)});
@@ -102,8 +110,8 @@ vec4 roadSurface(vec2 w, vec2 px) {
   // The distance to the nearest edge (pieceDistance in roads.ts).
   for (int k = 0; k < np; k++) {
     int q = roadEntry(from + k);
-    vec4 a = texelFetch(roadPieces, ivec2(0, q), 0);
-    vec4 b = texelFetch(roadPieces, ivec2(1, q), 0);
+    vec4 a = roadPiece(q, 0);
+    vec4 b = roadPiece(q, 1);
     float e;
     vec2 off = vec2(0.0);
     if (a.x < 0.5) {
@@ -112,7 +120,7 @@ vec4 roadSurface(vec2 w, vec2 px) {
       off = w - b.xy - (l2 > 0.0 ? clamp(dot(w - b.xy, r) / l2, 0.0, 1.0) : 0.0) * r;
       e = length(off) - a.z;
     } else {
-      vec4 c = texelFetch(roadPieces, ivec2(2, q), 0);
+      vec4 c = roadPiece(q, 2);
       vec2 u = w - b.xy;
       float l = length(u);
       float on = dot(u, b.zw);
@@ -145,8 +153,8 @@ vec4 roadSurface(vec2 w, vec2 px) {
   float flare = ${f(STREETS.flare)} * clamp(1.0 - d / ${f(STREETS.flareLength)}, 0.0, 1.0);
   for (int k = 0; k < nd; k++) {
     int q = roadEntry(from + np + k);
-    vec4 a = texelFetch(roadDrives, ivec2(0, q), 0);
-    vec4 b = texelFetch(roadDrives, ivec2(1, q), 0);
+    vec4 a = roadDrive(q, 0);
+    vec4 b = roadDrive(q, 1);
     vec2 u = w - a.xy;
     float s = dot(u, a.zw);
     float v = u.x * a.w - u.y * a.z;
