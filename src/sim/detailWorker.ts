@@ -6,7 +6,6 @@
 import { workerBlocks } from "./blockColliders";
 import { townHouses } from "./mixedTown";
 import type { HandTownId } from "./mixedTown";
-import { isPreview } from "./previewTowns";
 import { layoutHouses, layTown } from "./world";
 import { DetailEngine } from "./detailZone";
 import type { FromWorker, ToWorker } from "./detailBackend";
@@ -22,11 +21,6 @@ function handle(m: ToWorker & { epoch: number }): void {
   if (m.type === "reset") {
     engine?.dispose();
     const { town } = m;
-    if (!m.houses && isPreview(town)) {
-      const t = layTown(m.seed, true, undefined, undefined, undefined, undefined, town);
-      engine = new DetailEngine(t.hood.buildings, t.blocks);
-      return;
-    }
     const hand = town as HandTownId | undefined;
     engine = new DetailEngine(m.houses ? layoutHouses(m.seed, m.houses) : townHouses(m.seed, hand).buildings, workerBlocks({ ...m, town: hand }));
     return;

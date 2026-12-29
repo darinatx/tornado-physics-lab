@@ -26,17 +26,15 @@ import { PassThroughMonitor } from "../../src/sim/passThrough";
 import type { Tracked } from "../../src/sim/passThrough";
 import { PoleStand } from "../../src/sim/poles";
 import { createRng } from "../../src/sim/rng";
-import { SimHost, SimMirror } from "../../src/sim/simMirror";
-import type { FrameMsg, ToHost } from "../../src/sim/simMirror";
 import { initRapier } from "../../src/sim/structureWorld";
 import { shedTreeDebris } from "../../src/sim/treeDebris";
 import { TreeStand } from "../../src/sim/trees";
 import type { VehicleSpec } from "../../src/sim/vehicles";
-import { layTown, worldOf } from "../../src/sim/world";
+import { worldOf } from "../../src/sim/world";
+import { agesCover, agesTown, sharedAges } from "../harness/ages";
 import { insideSlab } from "../harness/slab";
 import { SanityMonitor } from "../harness/sanity";
 import { exactHouse } from "../houseHelpers";
-import { sharedTown } from "../towns";
 
 const DT = 1 / 60;
 /** The way a house or a street may stand (deg). */
@@ -224,7 +222,7 @@ describe("Spec 23 — lines along any street", () => {
   });
 
   test("UTIL-01, REND-37: along any street poles stand at most 45 m apart, arms lie across the line, and bends are held where there is room", () => {
-    const S = sharedTown("ages").poles!;
+    const S = sharedAges().poles!;
     const P = S.specs;
     const held: number[] = [];
     let bent = 0;
@@ -273,7 +271,7 @@ describe("Spec 24 — a storm over generated streets", () => {
 
   /** Where along the edge between two tiles most poles stand within `r` m, away from their corners: a place given beforehand may have hardly any. */
   const poled = (x: number, r: number): number => {
-    const poles = layTown(1, true, undefined, undefined, undefined, undefined, "ages").poles!;
+    const poles = agesTown(1).poles!;
     const at = Array.from({ length: 9 }, (_, k) => TILE * (0.3 + 0.05 * k));
     const count = (z: number) => poles.filter((o) => Math.hypot(o.x - x, o.z - z) <= r).length;
     return at.reduce((a, b) => (count(b) > count(a) ? b : a));
@@ -282,7 +280,7 @@ describe("Spec 24 — a storm over generated streets", () => {
   const part = (x: number, z: number, r: number) => {
     const near = <T extends { x: number; z: number }>(l: readonly T[]) => l.filter((o) => Math.hypot(o.x - x, o.z - z) <= r);
     const all = <T extends { id: number; x: number; z: number }>(l: readonly T[]) => near(l).map((o, id) => ({ ...o, id }));
-    const t = layTown(1, true, undefined, undefined, undefined, undefined, "ages");
+    const t = agesTown(1);
     const buildings = near(t.hood.buildings);
     const home = new Set(buildings.map((b) => b.id));
     // (A car comes with its home.)
@@ -294,7 +292,7 @@ describe("Spec 24 — a storm over generated streets", () => {
     const R = 120;
     const z = poled(x, R);
     const alarm = new SanityMonitor(() => sim);
-    const sim = createSim({ world: () => part(x, z, R), town: "ages", heavy: alarm.heavy, start: { x: x - R - 60, z }, stormWinds: true, lofting: true }, 1, { vPeak: 62, rMax: 90, translationSpeed: 18, heading: 0, tUp: 0, tMature: 300 });
+    const sim = createSim({ world: () => part(x, z, R), cover: agesCover(1), heavy: alarm.heavy, start: { x: x - R - 60, z }, stormWinds: true, lofting: true }, 1, { vPeak: 62, rMax: 90, translationSpeed: 18, heading: 0, tUp: 0, tMature: 300 });
     const w = sim.world;
     const mon = new PassThroughMonitor(w.buildings);
     expect(new Set(w.buildings.map((b) => Math.sign(b.x - x))).size).toBe(2);
@@ -317,28 +315,5 @@ describe("Spec 24 — a storm over generated streets", () => {
     expect(w.trees!.states.filter((s) => s.dod > 0).length).toBeGreaterThan(20);
     expect(w.poles!.states.filter((s) => s.dod >= 4).length).toBeGreaterThan(2);
     expect(w.vehicles!.states.filter((s) => s.time !== Infinity).length).toBeGreaterThan(5);
-  }, 60_000);
-
-  test("TOWN-01, SIM-17: the app's mirror builds the same town from its number, and follows a storm over it", () => {
-    const sim = createSim({ town: "ages", start: { x: -900, z: 400 }, stormWinds: true, lofting: true }, 1, { vPeak: 62, rMax: 90, translationSpeed: 18, heading: 0, tUp: 0, tMature: 300 });
-    const host = new SimHost(sim);
-    let mirror!: SimMirror;
-    const send = (m: ToHost) => {
-      const r = host.handle(structuredClone(m));
-      if (r) mirror.receive(structuredClone(r) as FrameMsg);
-    };
-    mirror = new SimMirror(send);
-    mirror.receive(structuredClone(host.frame()));
-    for (let k = 0; k < 60; k++) sim.advance(DT);
-    mirror.advance(0);
-    const [w, m] = [sim.world, mirror.world];
-    expect(mirror.town).toBe("ages");
-    expect(m.buildings.map((b) => [b.id, b.x, b.z, b.yaw])).toEqual(w.buildings.map((b) => [b.id, b.x, b.z, b.yaw]));
-    expect(m.poles!.specs).toEqual(w.poles!.specs);
-    expect(m.vehicles!.specs).toEqual(w.vehicles!.specs);
-    expect(m.trees!.specs).toEqual(w.trees!.specs);
-    expect(w.buildings.some((b) => b.dod > 0)).toBe(true);
-    expect(m.buildings.map((b) => b.dod)).toEqual(w.buildings.map((b) => b.dod));
-    expect(m.poles!.states.map((s) => s.dod)).toEqual(w.poles!.states.map((s) => s.dod));
   }, 60_000);
 });

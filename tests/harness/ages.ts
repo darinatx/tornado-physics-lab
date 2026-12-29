@@ -1,24 +1,25 @@
 /**
- * Four square miles by age (Spec 24, Slice B's preview): homes from before 1950, the 1950s and 60s, the 1970s to 90s and since 2000, two by
- * two, with main roads round and between them. What generated towns are made of, tile by tile; it goes when the first whole town comes.
+ * Four square miles by age (Spec 24): homes from before 1950, the 1950s and 60s, the 1970s to 90s and since 2000, two by two, with main roads round
+ * and between them. A town of generated tiles that all stand from the start, for tests of what they are made of.
  */
-import { ROAD_CLASSES } from "../../config/roads";
-import { SECTION, TILE, TOWN_ROADS } from "../../config/towns";
-import type { Age } from "../../config/towns";
-import { createHouse } from "../../core/damage/building";
-import type { PoleSpec } from "../../core/poles/load";
-import { roadNet } from "../../core/terrain/roads";
-import type { Corner, Point, RoadNet, Stretch } from "../../core/terrain/roads";
-import type { GroundCover } from "../../core/terrain/roughness";
-import type { TreeSpec } from "../../core/trees/tree";
-import { neighborhoodOf } from "../city";
-import { polesAlong } from "../poles";
-import { countryTrees } from "../trees";
-import type { TownLayout } from "../world";
-import { draws, FOR } from "./draws";
-import { Places } from "./homes";
-import { cornersAt, homeRng, layTile, poleFree } from "./tile";
-import type { Leg, Tile, TileHome, TilePlan } from "./tile";
+import { ROAD_CLASSES } from "../../src/config/roads";
+import { SECTION, TILE, TOWN_ROADS } from "../../src/config/towns";
+import type { Age } from "../../src/config/towns";
+import { createHouse } from "../../src/core/damage/building";
+import type { PoleSpec } from "../../src/core/poles/load";
+import { roadNet } from "../../src/core/terrain/roads";
+import type { Corner, Point, RoadNet, Stretch } from "../../src/core/terrain/roads";
+import type { GroundCover } from "../../src/core/terrain/roughness";
+import type { TreeSpec } from "../../src/core/trees/tree";
+import { neighborhoodOf } from "../../src/sim/city";
+import { polesAlong } from "../../src/sim/poles";
+import { countryTrees } from "../../src/sim/trees";
+import { worldOf } from "../../src/sim/world";
+import type { TownLayout, World } from "../../src/sim/world";
+import { draws, FOR } from "../../src/sim/towns/draws";
+import { Places } from "../../src/sim/towns/homes";
+import { cornersAt, homeRng, layTile, poleFree } from "../../src/sim/towns/tile";
+import type { Leg, Tile, TileHome, TilePlan } from "../../src/sim/towns/tile";
 
 export const AGES = {
   /** Tiles to a side; the town reaches a mile from its middle each way. */
@@ -127,3 +128,7 @@ export function agesTown(number: number, withTrees = true): TownLayout {
   });
   return { hood, blocks: [], paving: net, trees: withTrees ? trees : null, poles: all(poles), vehicles: all(tiles.flatMap((t) => t.cars)) };
 }
+
+let world: World | null = null;
+/** They, built once per test file, for the tests that only read them. */
+export const sharedAges = (): World => (world ??= worldOf(agesTown(1)));

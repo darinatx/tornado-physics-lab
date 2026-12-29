@@ -17,9 +17,9 @@ import { createRng } from "./rng";
 import { townPaving } from "./streets";
 import { townCover } from "./terrain";
 
-/** The two hand-planned towns (Spec 05), and the previews of generated ones (Spec 24; `previewTowns.ts`). */
+/** The two hand-planned towns (Spec 05), and the generated ones (Spec 24). */
 export type HandTownId = "houses" | "mixed";
-export type TownId = HandTownId | "ages" | "four" | GeneratedId;
+export type TownId = HandTownId | GeneratedId;
 
 /** The town the app opens on (the user's choice, 2026-12-21); the sim itself defaults to houses. */
 export const APP_TOWN: TownId = "mixed";

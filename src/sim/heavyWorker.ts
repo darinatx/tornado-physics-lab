@@ -6,7 +6,6 @@
 import { workerBlocks } from "./blockColliders";
 import { townHouses } from "./mixedTown";
 import type { HandTownId } from "./mixedTown";
-import { isPreview } from "./previewTowns";
 import { isGenerated } from "./towns/townId";
 import { wholeTown } from "./towns/whole";
 import { townVehicles } from "./vehicles";
@@ -28,11 +27,6 @@ function handle(m: ToHeavyWorker & { epoch: number }): void {
     if (!m.houses && isGenerated(town)) {
       // (Its tiles come with the steps.)
       engine = new HeavyEngine([], m.dt, [], null, wholeTown(town));
-      return;
-    }
-    if (!m.houses && isPreview(town)) {
-      const t = layTown(m.seed, true, undefined, undefined, undefined, undefined, town);
-      engine = new HeavyEngine(t.hood.buildings, m.dt, t.blocks, t.vehicles && { specs: t.vehicles, paving: t.paving });
       return;
     }
     const hand = town as HandTownId | undefined;

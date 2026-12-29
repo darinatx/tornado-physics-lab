@@ -28,7 +28,6 @@ import type { BlockSpec, BlockBuilding, BlockFailure } from "../core/blocks/type
 import { isLead, worldToBlock } from "../core/blocks/layout";
 import { mixedTownPlan } from "./mixedTown";
 import type { TownId } from "./mixedTown";
-import { isPreview, previewTown } from "./previewTowns";
 import { isGenerated } from "./towns/townId";
 import { townPaving } from "./streets";
 import { pavedWithin } from "../core/terrain/paving";
@@ -177,7 +176,6 @@ export interface TownLayout {
 export const createWorld = (...town: Parameters<typeof layTown>): World => worldOf(layTown(...town));
 
 export function layTown(seed: number, withBuildings = true, area?: { x: number; z: number; radius: number }, houses?: readonly HouseSpec[], withTrees?: boolean, treeLots?: readonly number[], town: TownId = "houses", blockSpecs: readonly BlockSpec[] = []): TownLayout {
-  if (withBuildings && !houses && isPreview(town)) return previewTown(seed, town, (s) => layTown(s, true, undefined, undefined, undefined, undefined, "mixed"), withTrees !== false);
   if (withBuildings && !houses && isGenerated(town)) return { ...emptyTown(town, wholeTown(town)), ...(withTrees === false ? { trees: null } : {}) };
   const plan = withBuildings && !houses && town === "mixed" ? mixedTownPlan(seed) : null;
   const inArea = (b: { x: number; z: number }) => !area || Math.hypot(b.x - area.x, b.z - area.z) <= area.radius;

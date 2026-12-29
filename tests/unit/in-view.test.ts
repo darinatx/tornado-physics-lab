@@ -10,10 +10,11 @@ import { createHouseLayer } from "../../src/render/houses";
 import { createPoleLayer } from "../../src/render/poles";
 import { createTreeLayer } from "../../src/render/trees";
 import { createVehicleLayer } from "../../src/render/vehicles";
-import type { TownId } from "../../src/sim/mixedTown";
 import { createWorld } from "../../src/sim/world";
 import type { World } from "../../src/sim/world";
 import { Card } from "../card";
+import { sharedAges } from "../harness/ages";
+import { fourTowns } from "../harness/four-towns";
 import { camera, check, frustum, look, makeLayers, slotsOf } from "../harness/in-view";
 import type { Layers } from "../harness/in-view";
 import { rec } from "../houseHelpers";
@@ -49,8 +50,8 @@ describe("Spec 06 v1.54 — only what is in view of the town", () => {
     expect(inCells(0, () => at[0]!)).toEqual({ order: new Uint32Array(0), from: [0] });
   });
 
-  test.each(["mixed", "ages"] as TownId[])("REND-51: in the %s town all that is in view is drawn, once, from anywhere, also near and far shapes and damage colors", (town) => {
-    const w = sharedTown(town);
+  test.each([["mixed", () => sharedTown("mixed")], ["generated", sharedAges]])("REND-51: in the %s town all that is in view is drawn, once, from anywhere, also near and far shapes and damage colors", (_name, town) => {
+    const w = town();
     const L = makeLayers();
     const rng = createRng(7);
     let [seen, drawn, all] = [0, 0, 0];
@@ -170,7 +171,7 @@ describe("Spec 06 v1.54 — only what is in view of the town", () => {
   });
 
   test("REND-51: looking at one corner of the four towns, at most a third of what they hold is drawn", () => {
-    const w = sharedTown("four");
+    const w = fourTowns();
     const L = makeLayers();
     const xs = w.buildings.map((b) => b.x);
     const zs = w.buildings.map((b) => b.z);

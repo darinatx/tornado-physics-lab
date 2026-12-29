@@ -96,14 +96,14 @@ export function createPanel(
   const townChoice = { town: sim.town };
   tip(
     gui
-      .add(townChoice, "town", { "Mixed town": "mixed", "Houses only": "houses", "Rural town (preview)": "rural:1", "Small town (preview)": "small:1", "Medium city (preview)": "medium:1", "Large city (preview)": "large:1", "Major metro (preview)": "major:1", "Four square miles by age (preview)": "ages", "Four mixed towns (preview)": "four" } satisfies Record<string, TownId>)
+      .add(townChoice, "town", { "Mixed town": "mixed", "Houses only": "houses", "Rural town (preview)": "rural:1", "Small town (preview)": "small:1", "Medium city (preview)": "medium:1", "Large city (preview)": "large:1", "Major metro (preview)": "major:1" } satisfies Record<string, TownId>)
       .name("Town")
       .onChange((town: TownId) => {
         sim.reset(undefined, town);
         gate.wait();
         actions.onRestart?.();
       }),
-    "What stands in the tornado's way. Mixed town: houses around a shopping strip and an industrial edge, each kind of building failing in its own way. Houses only: homes everywhere. The previews try out parts of the generated cities still being built: a square mile of homes from each of four ages, and a town four times as large. Switching rebuilds the town and keeps your tornado settings.",
+    "What stands in the tornado's way. Mixed town: houses around a shopping strip and an industrial edge, each kind of building failing in its own way. Houses only: homes everywhere. The previews are whole generated towns, from a farm town to a major metro, still being built: so far they have homes and streets, and the land for shops, downtown, apartments and industry is still grass. Switching rebuilds the town and keeps your tornado settings.",
   );
   const presetCtl = tip(
     gui.add(presetChoice, "preset", presetOptions).name("Tornado strength"),

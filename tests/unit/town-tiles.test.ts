@@ -10,7 +10,6 @@ import { DRIVE, roadDistance, roadSurface } from "../../src/core/terrain/roads";
 import { createHouse } from "../../src/core/damage/building";
 import { townDoorX } from "../../src/core/damage/layout";
 import { garageDoorWidth } from "../../src/sim/streets";
-import { agesPlan } from "../../src/sim/towns/ages";
 import { Places } from "../../src/sim/towns/homes";
 import { hoodsOf } from "../../src/sim/towns/hoods";
 import { LAYOUTS } from "../../src/sim/towns/layouts";
@@ -18,6 +17,7 @@ import { outOf, StreetGraph } from "../../src/sim/towns/streetGraph";
 import { homeRng, layTile, openingsOf, tileStreets, wallDistance } from "../../src/sim/towns/tile";
 import type { Tile, TilePlan } from "../../src/sim/towns/tile";
 import { layTown } from "../../src/sim/world";
+import { agesPlan } from "../harness/ages";
 import { clashes, faultsOf } from "../harness/towns";
 
 const AGE_NAMES = ["before 1950", "1950s and 60s", "1970s to 90s", "since 2000"];
