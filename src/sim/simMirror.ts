@@ -569,7 +569,7 @@ export function transferables(m: FromHost): Transferable[] {
   for (const [, p, s] of m.detail.poses) out.push(p.buffer as ArrayBuffer, s.buffer as ArrayBuffer);
   for (const t of m.track ?? []) {
     out.push(t.data);
-    if (t.fixed) out.push(t.fixed.cover.buffer as ArrayBuffer, t.fixed.kv.buffer as ArrayBuffer, t.fixed.ks.buffer as ArrayBuffer);
+    if (t.cover) out.push(t.cover.buffer as ArrayBuffer);
   }
   return out;
 }

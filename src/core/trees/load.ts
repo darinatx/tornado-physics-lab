@@ -110,7 +110,7 @@ function pDelta(n: number): void {
 }
 
 /** A tree's stem nodes, fixed by its geometry (Spec 15 §Cost, v1.10): heights, lumped masses,
- *  EI and πd³ per node. Kept for the trees whose full load is computed (most never are). */
+ *  EI and πd³ per node. Kept for the trees whose full load was computed last (most never are): those the storm has passed long ago go. */
 interface StemNodes {
   n: number;
   dz: number;
@@ -119,11 +119,21 @@ interface StemNodes {
   EI: Float64Array;
   pid3: Float64Array;
 }
-const NODES = new WeakMap<object, StemNodes>();
+const MOST_NODES = 8192;
+/** This many of the last ones, and those before them that were asked for again. */
+let nodes = new Map<object, StemNodes>();
+let older = new Map<object, StemNodes>();
+function keepNodes(t: object, g: StemNodes): StemNodes {
+  if (nodes.size >= MOST_NODES) [older, nodes] = [nodes, new Map()];
+  nodes.set(t, g);
+  return g;
+}
 
 function stemNodes(t: Pick<TreeSpec, "kind" | "dbh" | "height" | "crownWidth">): StemNodes {
-  let g = NODES.get(t);
-  if (g) return g;
+  const had = nodes.get(t);
+  if (had) return had;
+  const old = older.get(t);
+  if (old) return keepNodes(t, old);
   const H = t.height;
   const D = t.dbh;
   const zc = pressureZ(t);
@@ -152,9 +162,7 @@ function stemNodes(t: Pick<TreeSpec, "kind" | "dbh" | "height" | "crownWidth">):
     EI[i] = E * ((Math.PI * d ** 4) / 64);
     pid3[i] = Math.PI * d * d * d;
   }
-  g = { n, dz: zc / (n - 1), zs, ms, EI, pid3 };
-  NODES.set(t, g);
-  return g;
+  return keepNodes(t, { n, dz: zc / (n - 1), zs, ms, EI, pid3 });
 }
 
 /**

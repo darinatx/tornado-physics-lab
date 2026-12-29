@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { RENDER, TRACK_DRAW } from "../config/render";
 import type { GroundTrack, TrackTile } from "../sim/groundTrack";
-import { TRACK_TILE_M } from "../sim/groundTrack";
+import { strengthsOf, TRACK_TILE_M } from "../sim/groundTrack";
 import { TRACK } from "../config/terrain";
 import type { SendRows } from "./uploads";
 
@@ -56,8 +56,9 @@ export const SCOUR_STRIPPED = (Math.log(TRACK.dose.stripped) - LN_THIN) / (LN_BA
  * erodibility; `soilShade` draws it). Continuous, so edges follow each cell's own strength.
  */
 export function trackTexels(t: TrackTile, out = new Uint8Array(t.state.length * 4)): Uint8Array {
+  const { kv, ks } = strengthsOf(t);
   for (let c = 0; c < t.state.length; c++) {
-    const k = { kv: t.kv[c]!, ks: t.ks[c]! };
+    const k = { kv: kv[c]!, ks: ks[c]! };
     const thr = (t.cover[c] === 1 ? TRACK.lawnFlatten : TRACK.cropLodge) * k.kv;
     const flat = t.cover[c] === 2 ? 0 : smooth(0.85, 1.35, t.peak[c]! / thr);
     const dose = t.dose[c]!;

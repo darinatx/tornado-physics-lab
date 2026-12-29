@@ -10,7 +10,11 @@ import { wholeTown } from "../../src/sim/towns/whole";
 import { MS_PER_MPH } from "../../src/config/units";
 import { PRESETS } from "../../src/config/presets";
 import { TOWN_TILES } from "../../src/config/towns";
-import type { Building } from "../../src/core/damage/types";
+import { PARTS } from "../../src/config/buildings";
+import type { Part } from "../../src/config/buildings";
+import { packLosses, unpackLosses } from "../../src/core/damage/packed";
+import type { PartFailure } from "../../src/core/damage/parts";
+import type { Building, FailureRecord } from "../../src/core/damage/types";
 import { windAt } from "../../src/core/wind/windField";
 import { reachOf } from "../../src/sim/towns/coming";
 import { firstDifference, STORM, storm } from "../harness/town-storm";
@@ -137,4 +141,19 @@ describe("a storm that leaves and comes back", () => {
       expect([b.sidingLost, b.coverLost, b.holes, b.breached, b.dod]).toEqual([k.sidingLost, k.coverLost, k.holes, k.breached, k.dod]);
     });
   });
+});
+
+test("TOWN-29: a home's failures, put away, are the same to the last bit when they are asked for", () => {
+  const rec = (part: Part, index: number, k: number): FailureRecord => ({ part, index, time: 100 + (k % 5) / 7, load: Math.exp(9 * Math.sin(k)), capacity: Math.exp(9 * Math.cos(k)), mph: 80 + (k % 5) / 3, sign: (k % 3) - 1, wind: { x: Math.sin(k % 5), y: 0, z: -(k % 5) / 9 } });
+  const failed: PartFailure[] = PARTS.map((p, k) => [k * 23, rec(p, k * 31 - 1, k)]);
+  const missile = { label: "roof panel", mass: 12.3, speed: 31.7, measure: "momentum" as const };
+  failed[3]![1].cause = failed[7]![1].cause = "debris";
+  failed[3]![1].missile = missile;
+  failed[7]![1].missile = { ...missile, speed: 8 };
+  const all = { failed, sidingLost: [0.1, 0, 1 / 3], coverLost: [], holes: [0, 2 / 7] };
+  expect(unpackLosses(packLosses(all))).toEqual(all);
+  const none = { failed: [], sidingLost: [], coverLost: [1], holes: [] };
+  expect(unpackLosses(packLosses(none))).toEqual(none);
+  // Something that has no place in the row is never put away wrong.
+  expect(() => packLosses({ ...none, failed: [[5000, rec("siding", 0, 1)]] })).toThrow(/packed/);
 });

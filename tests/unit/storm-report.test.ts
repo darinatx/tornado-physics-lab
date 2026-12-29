@@ -13,8 +13,9 @@ import type { Sim } from "../../src/sim/loop";
 import { buildSurvey, contours, TrackLine } from "../../src/sim/report/survey";
 import type { Survey } from "../../src/sim/report/survey";
 import { surveyRows } from "../../src/sim/report/table";
+import { PieceLog } from "../../src/sim/pieceLog";
 import { activeRadius, StormRecorder } from "../../src/sim/stormRecord";
-import type { BuildingRecord, LightRecordEntry, StormRecord, TrackSample } from "../../src/sim/stormRecord";
+import type { BuildingRecord, DebrisRecordEntry, LightRecordEntry, StormRecord, TrackSample } from "../../src/sim/stormRecord";
 import { waterCapacity } from "../../src/core/debris/wet";
 import { defaultParams } from "../../src/sim/types";
 import { buildReport } from "../../src/sim/report/report";
@@ -1155,5 +1156,46 @@ describe("Spec 16 v1.22 — the report of the run on screen", () => {
     await expect(mirror.report("preview", null)).rejects.toThrow("no such house");
     broken = false;
     await expect(mirror.report("preview", null)).resolves.toEqual({ fine: true });
+  });
+});
+
+describe("Spec 16 v1.24 — what the record keeps of a piece", () => {
+  test("REP-20: a row of numbers gives back exactly the entry that went in, however it changed since", () => {
+    const log = new PieceLog();
+    const plain = new Map<number, DebrisRecordEntry>();
+    const fates = ["flying", "landed", "lofted", "leftMap", "removed"] as const;
+    const ends = [undefined, "returned", "leftMap", "untracked"] as const;
+    // (Ids with gaps, over several pages, not in order.)
+    for (let n = 0; n < 9000; n++) {
+      const id = ((n * 7919) % 30011) + 3;
+      const v = (k: number) => Math.sin(id * k) * 1e4;
+      const e: DebrisRecordEntry = { id, kind: `kind ${id % 40}`, source: (id % 900) - 1, mass: v(1), represents: id % 7, t: v(2), x: v(3), z: v(4), maxHeight: v(5), fate: "flying", endX: v(3), endZ: v(4), endT: v(2) };
+      plain.set(id, e);
+      log.add(e);
+    }
+    for (const [id, e] of plain) {
+      if (id % 3 === 0) continue;
+      const at = log.get(id)!;
+      const [x, z, t, up] = [Math.cos(id) * 5e4, Math.cos(2 * id) * 5e4, id / 7, e.maxHeight + id / 3];
+      at.end(x, z, t);
+      at.maxHeight = up;
+      at.fate = fates[id % 5]!;
+      Object.assign(e, { endX: x, endZ: z, endT: t, maxHeight: up, fate: fates[id % 5]! });
+      if (id % 2) {
+        const end = ends[id % 4];
+        at.aloft(end ?? null);
+        e.lofted = true;
+        if (end) e.aloftEnd = end;
+      }
+      if (id % 11 === 0) {
+        // Up again after it had come back.
+        at.aloft(null);
+        e.lofted = true;
+        delete e.aloftEnd;
+      }
+      expect([at.fate, at.maxHeight]).toEqual([e.fate, e.maxHeight]);
+    }
+    expect(log.entries()).toEqual([...plain.values()].sort((a, b) => a.id - b.id));
+    for (const id of [0, 1, 2, 29999 + 4096, 1e6]) expect(plain.has(id) || log.get(id) === null).toBe(true);
   });
 });

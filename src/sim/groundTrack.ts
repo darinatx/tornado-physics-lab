@@ -31,45 +31,55 @@ const OUTER_EVERY = 4;
  * (v1.4). Below it no cell can change, so no wind is kept (its peak or dose) and blocks are skipped.
  */
 const TRACK_UMIN = Math.min(TRACK.cropLodge, TRACK.lawnFlatten) * (1 - TRACK.variation.plants);
+/** Tiles to put away are looked for every so many passes. */
+const LOOK_EVERY = 32;
 /** Beyond 3·R_max (the slowest-changing wind) every this many passes. */
 const FAR_EVERY = 8;
 
+/** Each cell's own plant (kv) and soil (ks) strength factors (`cellStrength`). */
+export interface Strengths {
+  readonly kv: Float32Array;
+  readonly ks: Float32Array;
+}
+
+/** A tile. One that only debris has marked has no wind of its own: it shares `CALM`'s arrays until some reaches it (Spec 19 v1.10). */
 export interface TrackTile {
   /** Tile coordinates (tile i covers x in [i·64, (i+1)·64) m). */
   readonly ti: number;
   readonly tj: number;
   /** Per cell, index cx + cz·32 (cell centre at x = ti·64 + (cx + 0.5)·2). */
-  readonly peak: Float32Array;
+  peak: Float32Array;
   /** Direction the wind blew toward at its peak, 0–255 over a full turn from +X toward +Z. */
-  readonly dir: Uint8Array;
+  dir: Uint8Array;
   /** Scour dose: how much soil the wind has taken; none on pavement. */
-  readonly dose: Float32Array;
-  readonly state: Uint8Array;
+  dose: Float32Array;
+  state: Uint8Array;
   /** Debris mark darkness, 0–255. */
-  readonly mark: Uint8Array;
+  mark: Uint8Array;
   readonly cover: Uint8Array;
   /** Per 8 m lattice block (8 × 8 per tile): the lowest peak among its cells, so a block whose
    *  wind can't beat any of them (and can't scour) is skipped. */
-  readonly blockMin: Float32Array;
-  /** Each cell's own plant and soil strength factors (`cellStrength`), fixed at creation. */
-  readonly kv: Float32Array;
-  readonly ks: Float32Array;
+  blockMin: Float32Array;
+  /** Each cell's own strengths, while the storm is at it (else `strengthsOf` works them out). */
+  strengths: Strengths | null;
   /** Increases whenever anything in the tile changes. */
   version: number;
 }
 
 /** A tile on its way to a mirror's track (Spec 08 v1.27): what changes in it in one buffer (peak and dose, then direction,
- *  state and mark), and what never does, the first time. (`blockMin` serves only the update.) */
+ *  state and mark; of one that no wind has reached only its mark), and its cover, the first time. (`blockMin` serves only the update.) */
 export interface TileMsg {
   ti: number;
   tj: number;
   version: number;
   data: ArrayBuffer;
-  fixed?: { cover: Uint8Array; kv: Float32Array; ks: Float32Array };
+  cover?: Uint8Array;
 }
 
 /** `whole`: with what never changes, for a mirror that doesn't have the tile yet. */
 export function packTile(t: TrackTile, whole: boolean): TileMsg {
+  const cover = whole ? { cover: t.cover.slice() } : {};
+  if (t.peak === CALM.peak) return { ti: t.ti, tj: t.tj, version: t.version, data: t.mark.slice().buffer, ...cover };
   const data = new ArrayBuffer(CELLS * 11);
   const f = new Float32Array(data, 0, CELLS * 2);
   f.set(t.peak);
@@ -78,9 +88,10 @@ export function packTile(t: TrackTile, whole: boolean): TileMsg {
   b.set(t.dir);
   b.set(t.state, CELLS);
   b.set(t.mark, CELLS * 2);
-  return { ti: t.ti, tj: t.tj, version: t.version, data, ...(whole ? { fixed: { cover: t.cover.slice(), kv: t.kv.slice(), ks: t.ks.slice() } } : {}) };
+  return { ti: t.ti, tj: t.tj, version: t.version, data, ...cover };
 }
-const NO_BLOCKS = new Float32Array(0);
+/** What a tile has that no wind has reached: nothing is ever written here. */
+const CALM = { peak: new Float32Array(CELLS), dir: new Uint8Array(CELLS), dose: new Float32Array(CELLS), state: new Uint8Array(CELLS), blockMin: new Float32Array(BLOCKS * BLOCKS) } as const;
 
 const key = (ti: number, tj: number) => (ti + 32768) * 65536 + (tj + 32768);
 
@@ -148,6 +159,28 @@ export function cellStrength(gx: number, gz: number): { kv: number; ks: number }
 /** Patch size of the strength variation, in cells (12 cells = 24 m). */
 const PATCH_CELLS = 12;
 
+function strengthsAt(ti: number, tj: number): Strengths {
+  const [kv, ks] = [new Float32Array(CELLS), new Float32Array(CELLS)];
+  for (let c = 0; c < CELLS; c++) {
+    const k = cellStrength(ti * N + (c % N), tj * N + Math.floor(c / N));
+    kv[c] = k.kv;
+    ks[c] = k.ks;
+  }
+  return { kv, ks };
+}
+/** The last tiles' strengths that were asked for again, and those before them. */
+let asked = new Map<TrackTile, Strengths>();
+let before = new Map<TrackTile, Strengths>();
+/** A tile's strengths: its own, or worked out (the last few hundred are kept: who draws a tile draws it several times in a row). */
+export function strengthsOf(t: TrackTile): Strengths {
+  const had = t.strengths ?? asked.get(t);
+  if (had) return had;
+  const s = before.get(t) ?? strengthsAt(t.ti, t.tj);
+  if (asked.size >= 256) [before, asked] = [asked, new Map()];
+  asked.set(t, s);
+  return s;
+}
+
 const STATE_LN: number[] = (() => {
   const z = TRACK.z0;
   // standing uses the cover's own z0 (NaN here: looked up per cell).
@@ -176,6 +209,10 @@ export class GroundTrack {
   /** Spec 19 v1.1: per tile a suction-vortex pass touched, when each cell's dose was last
    *  integrated (s); tiles without them integrate each pass's interval as before. */
   private readonly stamps = new Map<number, Float64Array>();
+  /** The tiles with strengths of their own, and since when each is out of the storm's reach (s; Infinity: it isn't). */
+  private readonly atHand = new Map<TrackTile, number>();
+  /** Those put away that had stamps. */
+  private readonly stamped = new Set<TrackTile>();
   /** The last regular pass's time and debris loads (per tile, kg/m²), for the vortex passes. */
   private lastPass = -Infinity;
   private lastLoad = new Map<number, number>();
@@ -192,20 +229,23 @@ export class GroundTrack {
   /** A mirror's track (Spec 08 v1.11): take tiles that changed in the worker's track, in place
    *  where the tile exists (the drawing keeps its texture). Its `version` counts what it received. */
   receive(tiles: readonly TileMsg[]): void {
-    for (const { ti, tj, version: v, data, fixed } of tiles) {
-      const now = {
-        version: v,
-        peak: new Float32Array(data, 0, CELLS),
-        dose: new Float32Array(data, CELLS * 4, CELLS),
-        dir: new Uint8Array(data, CELLS * 8, CELLS),
-        state: new Uint8Array(data, CELLS * 9, CELLS),
-        mark: new Uint8Array(data, CELLS * 10, CELLS),
-      };
+    for (const { ti, tj, version: v, data, cover } of tiles) {
+      const now =
+        data.byteLength === CELLS
+          ? { version: v, ...CALM, mark: new Uint8Array(data) }
+          : {
+              version: v,
+              peak: new Float32Array(data, 0, CELLS),
+              dose: new Float32Array(data, CELLS * 4, CELLS),
+              dir: new Uint8Array(data, CELLS * 8, CELLS),
+              state: new Uint8Array(data, CELLS * 9, CELLS),
+              mark: new Uint8Array(data, CELLS * 10, CELLS),
+            };
       const k = key(ti, tj);
       const had = this.map.get(k);
-      if (had) Object.assign(had, now, fixed);
+      if (had) Object.assign(had, now);
       else {
-        const own: TrackTile = { ti, tj, ...now, ...fixed!, blockMin: NO_BLOCKS };
+        const own: TrackTile = { ti, tj, blockMin: CALM.blockMin, ...now, cover: cover!, strengths: null };
         this.map.set(k, own);
         this.list.push(own);
       }
@@ -223,19 +263,38 @@ export class GroundTrack {
           cover[cx + cz * N] = COVER_CODE[coverAt(this.cover, ti * TILE_M + (cx + 0.5) * TRACK.cell, tj * TILE_M + (cz + 0.5) * TRACK.cell)];
         }
       }
-      const kv = new Float32Array(CELLS);
-      const ks = new Float32Array(CELLS);
-      for (let c = 0; c < CELLS; c++) {
-        const k = cellStrength(ti * N + (c % N), tj * N + Math.floor(c / N));
-        kv[c] = k.kv;
-        ks[c] = k.ks;
-      }
-      t = { ti, tj, peak: new Float32Array(CELLS), dir: new Uint8Array(CELLS), dose: new Float32Array(CELLS), state: new Uint8Array(CELLS), mark: new Uint8Array(CELLS), cover, blockMin: new Float32Array(BLOCKS * BLOCKS), kv, ks, version: 0 };
+      t = { ti, tj, ...CALM, mark: new Uint8Array(CELLS), cover, strengths: null, version: 0 };
       this.map.set(k, t);
       this.list.push(t);
       this.restated.set(t, 1);
     }
     return t;
+  }
+
+  /** The storm's wind is at this tile: it has arrays of its own from now on, and its strengths at hand. */
+  private atWind(t: TrackTile): Strengths {
+    if (t.peak === CALM.peak) Object.assign(t, { peak: new Float32Array(CELLS), dir: new Uint8Array(CELLS), dose: new Float32Array(CELLS), state: new Uint8Array(CELLS), blockMin: new Float32Array(BLOCKS * BLOCKS) });
+    // (Its cells were last integrated longer ago than any pass's interval, whenever that was.)
+    if (this.stamped.delete(t)) this.stamps.set(key(t.ti, t.tj), new Float64Array(CELLS).fill(-Infinity));
+    this.atHand.set(t, Infinity);
+    return (t.strengths = strengthsAt(t.ti, t.tj));
+  }
+
+  /** What can be worked out again goes from the tiles that have been out of the storm's reach (R m round it) for a while. */
+  private putAway(s: TornadoState, R: number, time: number): void {
+    if (Number.isNaN(time)) return;
+    const far2 = (R + TRACK.awayBeyond) ** 2;
+    for (const [t, since] of this.atHand) {
+      const out = ((t.ti + 0.5) * TILE_M - s.center.x) ** 2 + ((t.tj + 0.5) * TILE_M - s.center.z) ** 2 > far2;
+      if (!out) {
+        if (since < Infinity) this.atHand.set(t, Infinity);
+      } else if (since === Infinity) this.atHand.set(t, time);
+      else if (time - since > TRACK.awayAfter) {
+        t.strengths = null;
+        this.atHand.delete(t);
+        if (this.stamps.delete(key(t.ti, t.tj))) this.stamped.add(t);
+      }
+    }
   }
 
   /** The cell at (x, z), or null where the track never reached. */
@@ -365,6 +424,7 @@ export class GroundTrack {
     this.lastPass = time;
     this.lastLoad = load;
     if (R > 3 * s.rMax) this.farZone(n, s, terrain, R, umin, dt * FAR_EVERY, time);
+    if (n % LOOK_EVERY === 0) this.putAway(s, R, time);
   }
 
   /**
@@ -374,6 +434,7 @@ export class GroundTrack {
    */
   private block(t: TrackTile, bx: number, bz: number, bi: number, W: Float64Array, a: number, b: number, c: number, d: number, bdt: number, cap: number, phi: number, umin: number, R2: number, cx0: number, cz0: number, time: number): void {
     const per = PER;
+    const { kv, ks } = t.strengths ?? this.atWind(t);
     const stamp = Number.isNaN(time) ? undefined : this.stamps.get(key(t.ti, t.tj));
     const cx0b = Math.round((bx - t.ti * TILE_M) / TRACK.cell);
     const cz0b = Math.round((bz - t.tj * TILE_M) / TRACK.cell);
@@ -415,7 +476,7 @@ export class GroundTrack {
               cell = true;
             }
             if (cell) {
-              const st = stateFor(t.cover[ci]!, t.peak[ci]!, t.dose[ci]!, t.kv[ci]!, t.ks[ci]!);
+              const st = stateFor(t.cover[ci]!, t.peak[ci]!, t.dose[ci]!, kv[ci]!, ks[ci]!);
               if (st > t.state[ci]!) {
                 t.state[ci] = st;
                 restated = true;
@@ -512,6 +573,7 @@ export class GroundTrack {
           if (existing && smax <= existing.blockMin[bi]! && smax <= TRACK.scourOnset) continue;
           const t = existing ?? this.ensure(ti, tj);
           const tk = key(ti, tj);
+          if (!t.strengths) this.atWind(t);
           if (!this.stamps.has(tk)) this.stamps.set(tk, new Float64Array(CELLS).fill(this.lastPass));
           const phi = (this.lastLoad.get(tk) ?? 0) / tileArea;
           const cap = TRACK.updateInterval * every;
@@ -564,6 +626,7 @@ export class GroundTrack {
     const rate = scourRate(sp, 0);
     if (existing && sp <= existing.blockMin[bi]! && rate === 0) return;
     const t = existing ?? this.ensure(ti, tj);
+    const { kv, ks } = t.strengths ?? this.atWind(t);
     let ang = Math.atan2(w.z, w.x) / (2 * Math.PI);
     ang -= Math.floor(ang);
     const dir = Math.round(ang * 256) & 255;
@@ -592,7 +655,7 @@ export class GroundTrack {
           cell = true;
         }
         if (cell) {
-          const st = stateFor(t.cover[ci]!, sp, t.dose[ci]!, t.kv[ci]!, t.ks[ci]!);
+          const st = stateFor(t.cover[ci]!, sp, t.dose[ci]!, kv[ci]!, ks[ci]!);
           if (st > t.state[ci]!) {
             t.state[ci] = st;
             restated = true;

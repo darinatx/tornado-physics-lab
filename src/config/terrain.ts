@@ -98,6 +98,10 @@ export const TRACK = {
   /** Sim time between updates (s). The wind at a point changes over ~R_max / forward speed
    *  (tens of seconds), so peaks are still caught. */
   updateInterval: 0.5,
+  /** A tile this far (m) beyond the storm's reach for this long (s) keeps only what the wind did to it (Spec 19 v1.10). Longer than any
+   *  pass's interval (8 × 0.5 s), so that no cell's dose can tell. */
+  awayBeyond: 200,
+  awayAfter: 10,
   /** Wind is sampled on this lattice (m), aligned with the tiles, and interpolated to cells:
    *  smooth on the core's scale. */
   lattice: 8,

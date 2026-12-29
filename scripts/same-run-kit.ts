@@ -68,7 +68,7 @@ export function look(s: Seen, mirror: boolean): Record<string, string> {
     poles: of(world.poles?.states.map((p) => (mirror ? p.dod : p))),
     vehicles: of(world.vehicles?.states.map((v) => (mirror ? v.pos.map(Math.fround) : v))),
     detail: of([...s.detail.houses].map(([i, h]) => [i, h.poses])),
-    track: of(...groundTrack.list.flatMap((t) => [t.peak, t.dose, t.kv])),
+    track: of(...groundTrack.list.flatMap((t) => [t.peak, t.dose, t.state])),
     ...(typeof terrain === "object" ? { roughness: of(terrain.version, terrain.lnZ0, ...terrain.eff) } : {}),
   };
 }

@@ -392,7 +392,7 @@ describe("Spec 08 v1.11 — the sim in a worker (host and mirror)", () => {
     // Ground track.
     const T = a.groundTrack;
     expect(T.list.length).toBeGreaterThan(0);
-    const tile = (t: (typeof T.list)[number]) => [t.ti, t.tj, t.version, ...[t.state, t.peak, t.dir, t.dose, t.mark, t.cover, t.kv, t.ks].map((x) => [...x])];
+    const tile = (t: (typeof T.list)[number]) => [t.ti, t.tj, t.version, ...[t.state, t.peak, t.dir, t.dose, t.mark, t.cover].map((x) => [...x])];
     expect(b.groundTrack.list.map(tile)).toEqual(T.list.map(tile));
     // On the way, each at most six frames old (v1.27), and far from all sent in every frame.
     expect(tiles.late.slice(0, 5)).toEqual([]);

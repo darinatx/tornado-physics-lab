@@ -1,6 +1,6 @@
 # Spec 16 — Storm Report
 
-Status: Approved (v1.23) — Phase 8; v1.12–v1.17 Phase 12; v1.18–v1.20 Phase 13; v1.21: the run goes on until its debris is down; v1.22–v1.23 Phase 16. Requested by the user 2026-11-26.
+Status: Approved (v1.24) — Phase 8; v1.12–v1.17 Phase 12; v1.18–v1.20 Phase 13; v1.21: the run goes on until its debris is down; v1.22–v1.24 Phase 16. Requested by the user 2026-11-26.
 
 ## Purpose
 
@@ -483,6 +483,7 @@ class SettleWatch { look(sim: Sim): boolean; readonly moving: number; readonly t
 
 ## Changelog
 
+- v1.24 (2026-12-29, Phase 16 slice C): the record keeps each piece as a row of numbers (79 bytes in place of about 200; REP-20), since a long path through a city sheds pieces by the hundred thousand. The report gets the same entries. Approved.
 - v1.23 (2026-12-29, Phase 16): over a generated town the record grows as tiles join, and the report counts what stood near the storm
   (REP-30). **Cost:** the tiles left behind aren't looked at, so a step costs by what is near, not by the length of the path; at the end only
   homes that something happened to are opened. Approved.

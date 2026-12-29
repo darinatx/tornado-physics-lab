@@ -37,6 +37,7 @@ import { TownHome } from "./towns/home";
 import { vehicleFate } from "./vehicles";
 import type { SimSnapshot, TornadoParams } from "./types";
 import { waterCapacity } from "../core/debris/wet";
+import { PieceLog } from "./pieceLog";
 
 export interface TrackSample {
   /** Sim time (s). */
@@ -319,7 +320,7 @@ export class StormRecorder {
   private lastVersion = -1;
   /** Debris records by piece id (ids count up from 0 in each run), and whether each was resting
    *  at the last scan. Arrays, not maps: this is read for every piece at every debris step. */
-  private pieces: (DebrisRecordEntry | undefined)[] = [];
+  private pieces = new PieceLog();
   /** Paper and insulation (Spec 04 v3.2), in release order and by id. */
   private light: LightRecordEntry[] = [];
   private lightById = new Map<number, LightRecordEntry>();
@@ -349,15 +350,10 @@ export class StormRecorder {
       },
       debrisStep: () => this.scanDebris(),
       debrisGone: (p, why, time) => {
-        const e = this.pieces[p.id] ?? this.addPiece(p);
+        const e = this.pieces.get(p.id) ?? this.addPiece(p);
         e.fate = why;
-        if (why === "lofted") {
-          e.lofted = true;
-          delete e.aloftEnd;
-        }
-        e.endX = p.pos.x;
-        e.endZ = p.pos.z;
-        e.endT = time;
+        if (why === "lofted") e.aloft(null);
+        e.end(p.pos.x, p.pos.z, time);
         e.maxHeight = Math.max(e.maxHeight, p.pos.y);
       },
       // Spec 04 v3.2: paper and insulation, from release to rest
@@ -383,15 +379,12 @@ export class StormRecorder {
       },
       // Spec 04 v3.0: a lofted piece back in the active pool, or carried off the map while aloft
       debrisAloft: (p, why, time) => {
-        const e = this.pieces[p.id] ?? this.addPiece(p);
-        e.lofted = true;
-        e.aloftEnd = why;
+        const e = this.pieces.get(p.id) ?? this.addPiece(p);
+        e.aloft(why);
         e.maxHeight = Math.max(e.maxHeight, p.pos.y);
         if (why === "untracked") return;
         e.fate = why === "returned" ? "flying" : "leftMap";
-        e.endX = p.pos.x;
-        e.endZ = p.pos.z;
-        e.endT = time;
+        e.end(p.pos.x, p.pos.z, time);
         if (why === "returned" && p.id < this.wasResting.length) this.wasResting[p.id] = 0;
       },
     });
@@ -416,7 +409,7 @@ export class StormRecorder {
     this.dodHistory = Array.from({ length: n }, () => []);
     this.detailFails = [];
     this.lastVersion = -1;
-    this.pieces = [];
+    this.pieces = new PieceLog();
     this.light = [];
     this.lightById = new Map();
     this.lastId = -1;
@@ -722,8 +715,8 @@ export class StormRecorder {
     }
   }
 
-  private addPiece(p: Piece): DebrisRecordEntry {
-    const e: DebrisRecordEntry = {
+  private addPiece(p: Piece): PieceLog {
+    return this.pieces.add({
       id: p.id,
       kind: p.def.label ?? String(p.kind),
       source: p.sourceId,
@@ -737,9 +730,7 @@ export class StormRecorder {
       endX: p.pos.x,
       endZ: p.pos.z,
       endT: p.bornAt,
-    };
-    this.pieces[p.id] = e;
-    return e;
+    });
   }
 
   /** After each debris step: new pieces, heights, and where pieces came to rest. */
@@ -753,7 +744,7 @@ export class StormRecorder {
     for (let i = P.length - 1; i >= 0; i--) {
       const p = P[i]!;
       if (p.id > this.lastId) {
-        if (!this.pieces[p.id]) this.addPiece(p);
+        if (!this.pieces.get(p.id)) this.addPiece(p);
         if (p.id > top) top = p.id;
       } else if (!p.rejoined) break;
     }
@@ -770,7 +761,7 @@ export class StormRecorder {
         w.set(this.wasResting);
         this.wasResting = w;
       }
-      const e = this.pieces[id] ?? this.addPiece(p);
+      const e = this.pieces.get(id) ?? this.addPiece(p);
       if (p.pos.y > e.maxHeight) e.maxHeight = p.pos.y;
       const rest = p.resting || !!p.grounded;
       const was = this.wasResting[id] === 1;
@@ -778,15 +769,13 @@ export class StormRecorder {
       if (rest && was) continue;
       if (rest) {
         e.fate = p.hidden ? "removed" : "landed";
-        e.endX = p.pos.x;
-        e.endZ = p.pos.z;
-        e.endT = time;
+        e.end(p.pos.x, p.pos.z, time);
       } else if (e.fate === "landed") e.fate = "flying";
       this.wasResting[id] = rest ? 1 : 0;
     }
     // Heights reached aloft (Spec 04 v3.0).
     for (const p of this.sim.debris.aloft) {
-      const e = p.light ? this.lightById.get(p.id) : this.pieces[p.id];
+      const e = p.light ? this.lightById.get(p.id) : this.pieces.get(p.id);
       if (e && p.pos.y > e.maxHeight) e.maxHeight = p.pos.y;
     }
   }
@@ -838,12 +827,10 @@ export class StormRecorder {
    */
   lieStill(lying: readonly { piece: Piece; since: number }[]): void {
     const land = (p: Piece, t: number) => {
-      const e = p.light ? undefined : this.pieces[p.id];
+      const e = p.light ? undefined : this.pieces.get(p.id);
       if (!e || e.fate !== "flying") return;
       e.fate = p.hidden ? "removed" : "landed";
-      e.endX = p.pos.x;
-      e.endZ = p.pos.z;
-      e.endT = t;
+      e.end(p.pos.x, p.pos.z, t);
     };
     for (const { piece, since } of lying) land(piece, since);
     const { time } = this.sim.snapshot;
@@ -929,7 +916,7 @@ export class StormRecorder {
         failures,
       });
     });
-    const pieces = this.pieces.filter((e): e is DebrisRecordEntry => !!e).map((e) => ({ ...e }));
+    const pieces = this.pieces.entries();
     const params = { ...sim.params } as TornadoParams;
     return {
       meta: {

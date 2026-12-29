@@ -10,12 +10,14 @@ import { z0At, isField } from "../../src/core/terrain/roughness";
 import type { GroundCover, RoughnessField } from "../../src/core/terrain/roughness";
 import type { Piece } from "../../src/core/debris/piece";
 import { windAt } from "../../src/core/wind/windField";
-import { GroundTrack, TRACK_STATE, scourRate, stateFor } from "../../src/sim/groundTrack";
+import { GroundTrack, packTile, TRACK_STATE, scourRate, stateFor, strengthsOf } from "../../src/sim/groundTrack";
+import type { TrackTile } from "../../src/sim/groundTrack";
+import { subvortexState } from "../../src/core/wind/subvortex";
 import { createSim } from "../../src/sim/loop";
 import type { TornadoParams } from "../../src/sim/types";
 import { peakTexels, peakWindAlpha, peakWindColor, PEAK_WIND_SCALE, soilShade, trackTexels, TrackLayer, TRACK_COLOR, SCOUR_STRIPPED } from "../../src/render/groundTrackLayer";
 import { PEAK_LEGEND_MARKS } from "../../src/ui/peakWindLegend";
-import { check, hspeed, noTrack } from "../helpers";
+import { baseState, check, hspeed, noTrack } from "../helpers";
 
 const FARM = { base: "farmland" as const, rects: [] };
 /** A mature tornado heading +X along z = 0, its core reaching x = 0 at `arrive` s. */
@@ -49,8 +51,6 @@ describe("Spec 19 — ground damage tracks", () => {
   }, 120000);
 
   test("TERR-15: with suction vortices (Spec 01 v3.1) no 2 m wind beyond the active radius reaches the lowest threshold", async () => {
-    const { subvortexState } = await import("../../src/core/wind/subvortex");
-    const { baseState } = await import("../helpers");
     const umin = Math.min(TRACK.cropLodge, TRACK.lawnFlatten) * (1 - TRACK.variation.plants);
     let near = 0;
     // a still core (the carried wind otherwise sets the reach far out), weak enough that only
@@ -354,7 +354,7 @@ describe("Spec 19 — ground damage tracks", () => {
     const D = TRACK.dose;
     // one cell with the given dose, peak, strengths and cover, as the track stores it
     const cell = (dose: number, ks: number, peak = 60, kv = 1, cover = 0) =>
-      ({ ti: 0, tj: 0, peak: new Float32Array([peak]), dir: new Uint8Array([0]), dose: new Float32Array([dose]), state: new Uint8Array([5]), mark: new Uint8Array([0]), cover: new Uint8Array([cover]), blockMin: new Float32Array(64), kv: new Float32Array([kv]), ks: new Float32Array([ks]), version: 0 }) as unknown as Parameters<typeof trackTexels>[0];
+      ({ ti: 0, tj: 0, peak: new Float32Array([peak]), dir: new Uint8Array([0]), dose: new Float32Array([dose]), state: new Uint8Array([5]), mark: new Uint8Array([0]), cover: new Uint8Array([cover]), blockMin: new Float32Array(64), strengths: { kv: new Float32Array([kv]), ks: new Float32Array([ks]) }, version: 0 }) as unknown as Parameters<typeof trackTexels>[0];
     const shade = (dose: number, ks: number) => soilShade(trackTexels(cell(dose, ks))[3]! / 255);
     const sm = (a: number, b: number, x: number) => {
       const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -391,7 +391,7 @@ describe("Spec 19 — ground damage tracks", () => {
     const peaks = [0, 9, 14, 17, 20, 35.3, 55, 64, 80, 101.9, 150];
     const tile = {
       ti: 0, tj: 0, peak: new Float32Array(1024), dir: new Uint8Array(1024), dose: new Float32Array(1024), state: new Uint8Array(1024),
-      mark: new Uint8Array(1024), cover: new Uint8Array(1024), blockMin: new Float32Array(64), kv: new Float32Array(1024).fill(1), ks: new Float32Array(1024).fill(1), version: 3,
+      mark: new Uint8Array(1024), cover: new Uint8Array(1024), blockMin: new Float32Array(64), strengths: { kv: new Float32Array(1024).fill(1), ks: new Float32Array(1024).fill(1) }, version: 3,
     } as unknown as Parameters<typeof peakTexels>[0];
     peaks.forEach((v, i) => (tile.peak[i] = v));
     const px = peakTexels(tile);
@@ -448,7 +448,7 @@ describe("Spec 19 — ground damage tracks", () => {
         const isLodged = t.state[c]! >= TRACK_STATE.lodged;
         if (isLodged) lodged++;
         // the weaker plants, and only they, lodge below crop lodging
-        if (isLodged !== pk >= TRACK.cropLodge * t.kv[c]!) wrong++;
+        if (isLodged !== pk >= TRACK.cropLodge * strengthsOf(t).kv[c]!) wrong++;
       }
     expect(below).toBe(0);
     expect(band).toBeGreaterThan(1000);
@@ -477,4 +477,69 @@ describe("Spec 19 — ground damage tracks", () => {
     }
   }, 300000);
 
+  describe("TERR-33: a track holds at hand only what the storm is at", () => {
+    /** A violent little storm out along +X, back over its own way, and out again, with debris coming down far to its side. */
+    const run = (keep: boolean) => {
+      const tr = new GroundTrack(FARM);
+      const inside = tr as unknown as { putAway: () => void; stamps: Map<number, unknown> };
+      if (keep) inside.putAway = () => undefined;
+      const [dt, every, speed, far] = [1 / 30, 15, 40, 5000];
+      const s0 = baseState({ vMax: 62, rMax: 40, velocity: { x: speed, z: 0 } });
+      const seed = { phase: 0.3, period: new Float64Array(6).fill(1), strengthPhase: new Float64Array(6).fill(Math.PI / 2) };
+      const seen = { most: 0, away: new Set<TrackTile>(), back: new Set<TrackTile>(), stamps: 0 };
+      for (let n = 0; n * dt * speed < 3 * far; n++) {
+        const way = n * dt * speed;
+        const x = way < far ? way : way < 2 * far ? 2 * far - way : way - 2 * far;
+        const s = { ...s0, center: { x, z: 0 }, velocity: { x: Math.floor(way / far) === 1 ? -speed : speed, z: 0 } };
+        const at = { ...s, subvortices: { ...subvortexState({ ...s0, updraftMax: 1.2 }, 3, n * dt, seed)!, weight: 1 } };
+        if (n % every === 0) tr.update(every * dt, at, "open", [], n * dt);
+        else tr.updateVortices(dt, at, "open", n * dt);
+        if (n % 40 === 0) for (const z of [30, 700]) tr.landing({ def: { mass: 30, dims: [2, 1, 0.1] }, represents: 1, pos: { x: x + 300, y: 0, z } } as unknown as Piece, 12);
+        if (n % 60 === 0)
+          for (const t of tr.list) {
+            if (!t.strengths && t.peak.some((v) => v > 0)) seen.away.add(t);
+            else if (t.strengths && seen.away.has(t)) seen.back.add(t);
+          }
+        seen.most = Math.max(seen.most, tr.list.filter((t) => t.strengths).length);
+        seen.stamps = Math.max(seen.stamps, inside.stamps.size);
+      }
+      return { tr, seen };
+    };
+    const [a, b] = [run(false), run(true)];
+    const whole = (t: TrackTile) => [t.ti, t.tj, t.version, ...[t.peak, t.dir, t.dose, t.state, t.mark, t.cover, t.blockMin].map((v) => [...v])];
+
+    test("TERR-33: it ends the same, to the last bit, as one that keeps everything, where the storm returned too", () => {
+      expect(a.seen.back.size).toBeGreaterThan(20);
+      expect(a.tr.list.some((t) => a.seen.back.has(t) && t.dose.some((d) => d > 0))).toBe(true);
+      expect(b.seen.away.size).toBe(0);
+      expect(a.tr.list.map(whole)).toEqual(b.tr.list.map(whole));
+    });
+
+    test("TERR-33: what is at hand doesn't grow with the way", () => {
+      expect(a.seen.most).toBeLessThan(0.6 * b.seen.most);
+      expect(a.seen.stamps).toBeLessThan(0.6 * b.seen.stamps);
+    });
+
+    test("TERR-33: a tile that only debris has marked is its marks, here and on its way to the picture, until wind reaches it", () => {
+      const marked = a.tr.list.filter((t) => t.tj === 10);
+      expect(marked.length).toBeGreaterThan(5);
+      for (const t of marked) expect([t.peak, t.dose, t.state]).toEqual([marked[0]!.peak, marked[0]!.dose, marked[0]!.state]);
+      expect(new Set(marked.map((t) => t.peak)).size).toBe(1);
+      expect(marked[0]!.peak.every((v) => v === 0)).toBe(true);
+      expect(packTile(marked[0]!, false).data.byteLength).toBe(32 * 32);
+      // A copy that first gets a tile with its marks alone, then with its wind.
+      const from = new GroundTrack(FARM);
+      const to = new GroundTrack(FARM);
+      const send = (whole: boolean) => to.receive(from.list.map((t) => structuredClone(packTile(t, whole))));
+      const shown = (tr: GroundTrack) => tr.list.map((t) => [t.version, ...[t.peak, t.dir, t.dose, t.state, t.mark, t.cover, trackTexels(t), peakTexels(t)].map((v) => [...v])]);
+      from.landing({ def: { mass: 30, dims: [2, 1, 0.1] }, represents: 1, pos: { x: 30, y: 0, z: 30 } } as unknown as Piece, 12);
+      send(true);
+      expect(shown(to)).toEqual(shown(from));
+      from.update(0.5, baseState({ vMax: 62, rMax: 40, center: { x: 0, z: 0 } }), "open", [], 0);
+      const known = to.list.length;
+      to.receive(from.list.map((t, k) => structuredClone(packTile(t, k >= known))));
+      expect(shown(to)).toEqual(shown(from));
+      expect(to.list[0]!.peak.some((v) => v > 30)).toBe(true);
+    });
+  });
 });

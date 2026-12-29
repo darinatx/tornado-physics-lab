@@ -9,7 +9,8 @@ import { createHouse, forgetCaps, keepCaps } from "../../core/damage/building";
 import { faceNormal } from "../../core/damage/loads";
 import type { Vec2 } from "../../core/math/vec";
 import { applyFailures, countParts, newFailures } from "../../core/damage/parts";
-import type { PartFailure } from "../../core/damage/parts";
+import { packLosses, unpackLosses } from "../../core/damage/packed";
+import type { PackedLosses } from "../../core/damage/packed";
 import { rngFor } from "../../core/structure/features";
 import { FOR, mix } from "./draws";
 
@@ -25,14 +26,6 @@ function normalsAt(yaw: number): Vec2[] {
   let n = NORMALS.get(yaw);
   if (!n) NORMALS.set(yaw, (n = [0, 1, 2, 3].map((k) => faceNormal(yaw, k))));
   return n;
-}
-
-/** What became of a home's parts: a folded home's memory. */
-interface Kept {
-  failed: PartFailure[];
-  sidingLost: number[];
-  coverLost: number[];
-  holes: number[];
 }
 
 export class TownHome implements Building {
@@ -68,7 +61,8 @@ export class TownHome implements Building {
   detail: boolean | undefined = undefined;
   detailFailures: Building["detailFailures"] = undefined;
   private parts: Building | null = null;
-  private kept: Kept | null = null;
+  /** What became of its parts, while it is folded. */
+  private kept: PackedLosses | null = null;
   /** In the page's copy: something has happened to it, so it is drawn by itself. */
   altered = false;
   /** Looks in a row at which it was open and far from failing. */
@@ -108,10 +102,10 @@ export class TownHome implements Building {
   private make(): Building {
     const h = (this.parts = createHouse(this.spec, homeStream(this.town, this.id)));
     this.calm = 0;
-    const { kept } = this;
-    if (kept) {
-      applyFailures(h, kept.failed);
-      [h.sidingLost, h.coverLost, h.holes] = [kept.sidingLost, kept.coverLost, kept.holes];
+    if (this.kept) {
+      const { failed, ...lost } = unpackLosses(this.kept);
+      applyFailures(h, failed);
+      Object.assign(h, lost);
       this.kept = null;
     }
     return h;
@@ -122,7 +116,7 @@ export class TownHome implements Building {
     const h = this.parts;
     if (!h) return;
     const failed = newFailures(h, new Uint8Array(countParts(h)));
-    this.kept = failed.length || lost(h) ? { failed, sidingLost: h.sidingLost, coverLost: h.coverLost, holes: h.holes } : null;
+    this.kept = failed.length || lost(h) ? packLosses({ failed, sidingLost: h.sidingLost, coverLost: h.coverLost, holes: h.holes }) : null;
     this.parts = null;
   }
 

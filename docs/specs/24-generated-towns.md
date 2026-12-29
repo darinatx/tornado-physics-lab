@@ -95,7 +95,7 @@ the home. Before its tile joins each home's parts are made once, a few homes a s
 
 Each tile is asked every 6 s, in its turn by its own number, so that it doesn't matter which others are there. From then on its homes aren't looked at, and their parts are folded up: kept is only what differs from a new home (what failed, when and by what, the holes, how far it slid), and it is laid over a new home when anyone asks again, bit by bit the same.
 It comes back by the rule for joining, or when a home on it is hit. Inside a home that joins or comes back the pressure is the outside's: it follows that within seconds (Spec 03), and was away for longer.
-Trees, poles and cars keep their numbers, which are small. The ground's tracks keep their peaks and drop what can be worked out again. What is folded and unfolded can't be told from the outside; a test runs the same storm with the parts put away and with them kept at hand.
+What failed is kept as one row of numbers a home, about 25 bytes a failure in place of 150, and opened again exactly. Trees, poles and cars keep their numbers, which are small. The ground's tracks keep their peaks and drop what can be worked out again (Spec 19, TERR-33). What is folded and unfolded can't be told from the outside; a test runs the same storm with the parts put away and with them kept at hand.
 
 Heavy pieces have to come to rest for that. A roof section trembling under a fallen tree kept a whole pile awake for good, so in a generated town a heavy piece that got no farther than 0.5 m in 10 s, with the tornado 3 radii away, is laid to rest where it is, as a sleeping one is (Spec 04 v3.22).
 

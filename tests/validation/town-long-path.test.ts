@@ -3,19 +3,23 @@
  * the way is what is tested here, not the damage. (50 km through a major metro: TOWN-30.)
  */
 import { beforeAll, describe, expect, test } from "vitest";
+import { DEBRIS } from "../../src/config/debris";
 import { initRapier } from "../../src/sim/structureWorld";
 import type { TownHome } from "../../src/sim/towns/home";
 import { storm } from "../harness/town-storm";
 import type { Run } from "../harness/town-storm";
 
 const SPEED = 55;
+/** Its own wind (m/s): with its speed, the strongest wind at the ground stays that of a real EF5, for which the alarm's limit of speed was set. (With 50 it flew
+ *  light debris at 163 m/s.) */
+const PEAK = 34;
 const SECONDS = 275;
 
 describe("a path of 15 km through a large city", () => {
   let run: Run;
   const way: { x: number; z: number }[] = [];
-  /** Every 25 s: homes with their parts at hand, tiles there, tiles put away. */
-  const seen: { open: number; tiles: number; left: number }[] = [];
+  /** Every 25 s: homes with their parts at hand, those of them in tiles that were put away, tiles there, tiles put away. */
+  const seen: { open: number; astray: number; tiles: number; left: number }[] = [];
   beforeAll(async () => {
     await initRapier();
     run = storm(
@@ -25,10 +29,12 @@ describe("a path of 15 km through a large city", () => {
         way.push({ x: c.x, z: c.z });
         if (sim.time < seen.length * 25) return;
         const w = sim.world;
-        seen.push({ open: w.buildings.filter((b) => (b as TownHome).open).length, tiles: w.tiles.length, left: w.tiles.filter((t) => t.left).length });
+        const open = (a: number, b: number) => w.buildings.slice(a, b).filter((h) => (h as TownHome).open).length;
+        const put = w.tiles.filter((t) => t.left);
+        seen.push({ open: open(0, w.buildings.length), astray: put.reduce((n, t) => n + open(...t.homes), 0), tiles: w.tiles.length, left: put.length });
       },
       SECONDS,
-      { vPeak: 50, rMax: 50, translationSpeed: SPEED },
+      { vPeak: PEAK, rMax: 50, translationSpeed: SPEED },
     );
   }, 600_000);
 
@@ -41,8 +47,10 @@ describe("a path of 15 km through a large city", () => {
       run.sim.world.buildings.filter((h) => h.dod > 0).map((h) => Math.floor((((h.x - a.x) * (b.x - a.x) + (h.z - a.z) * (b.z - a.z)) / Math.hypot(b.x - a.x, b.z - a.z)) / 1000)),
     );
     expect(along.size).toBeGreaterThanOrEqual(12);
+    // The map's edge for debris went with it: 3 km on from where it ends, which is past where the edge was at first.
     const map = (run.sim.debris as unknown as { map: { x0: number; x1: number; z0: number; z1: number } }).map;
-    expect(Math.max(Math.abs(map.x1 + map.x0), Math.abs(map.z1 + map.z0)) / 2).toBeGreaterThan(3000);
+    expect(Math.max(Math.abs(b.x), Math.abs(b.z))).toBeGreaterThan(DEBRIS.mapHalf - 3000);
+    expect(Math.min(map.x1 - b.x, b.x - map.x0, map.z1 - b.z, b.z - map.z0)).toBeGreaterThanOrEqual(3000);
   });
 
   test("TOWN-29: what it has passed is put away, so that what is held at hand doesn't grow with the way", () => {
@@ -50,7 +58,8 @@ describe("a path of 15 km through a large city", () => {
     expect(late.at(-1)!.tiles).toBeGreaterThan(seen[1]!.tiles * 2);
     expect(late.at(-1)!.left / late.at(-1)!.tiles).toBeGreaterThan(0.5);
     expect(Math.max(...late.map((s) => s.tiles - s.left))).toBeLessThan(60);
-    expect(late.at(-1)!.open).toBeLessThan(2 * Math.max(...seen.slice(1, 4).map((s) => s.open)));
+    // (How many are open round the storm goes by how densely the city is built there.)
+    expect(seen.map((s) => s.astray)).toEqual(seen.map(() => 0));
     console.info(seen.map((s, i) => `${i * 25} s: ${s.open} homes open, ${s.tiles} tiles, ${s.left} left`).join("\n"));
   });
 });
