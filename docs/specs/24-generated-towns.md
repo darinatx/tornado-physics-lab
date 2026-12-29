@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.36) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.37) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
 and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29, 49 and 50.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
@@ -20,7 +20,7 @@ report follow from what is generated, as they do now.
 4. The controls are the type and a **New town** button. Each town has a name and a number that brings the same town back.
 5. **Towns aren't squares.** Each town has an outline of its own, with fields beyond it.
 6. **A small map of the town, on which the tornado's path can be dragged.** It opens with a good path set.
-7. **Paths as long as real ones.** Either end can be pulled, up to about 50 km, and the simulated map moves with the storm.
+7. **Long paths.** Either end can be pulled, up to 20 km, and the simulated map moves with the storm. *(20 km since 2026-12-29; first 50, as long as the longest real ones. Memory after 50 km would have missed its target; Cost.)*
 
 ## Model
 
@@ -66,9 +66,9 @@ A metro of 2.3 million homes can't be built house by house, and needn't be. It e
 - **Steering stays free.** The storm's direction can be changed while it runs; since tiles are built round the storm and not along a path planned beforehand, it may go wherever its lifetime takes it.
 - **The storm's map moves with it.** Today the simulated map is 12 km wide and fixed: debris that crosses its edge leaves the sim (Spec 04, Off the map), and the ground's tracks end there (Spec 19). It keeps that size but follows the storm, in whole
   tiles, at steps set by the storm's place. A piece in the air that crosses its edge ahead or to the side counts as carried off, as now. Behind the storm the map waits: debris takes up to 10 minutes to come down (Spec 16, REP-28), in which an EF4 wedge goes 9 km, so tiles stay on it while anything is in the air over them. On a path of up to about 8 km it needn't move at all, so an ordinary run is as it was.
-- **Tiles left behind keep their result, not their physics.** Along 50 km through a metro, 94,000 homes (EF4 wedge) to 111,000 (EF5) come within reach. At today's 22 kB each, with their trees and cars, that is 2.1–2.4 GB for each of the three copies the app
+- **Tiles left behind keep their result, not their physics.** Along 20 km through a metro, about 38,000 homes (EF4 wedge) to 44,000 (EF5) come within reach. At the 22 kB each that they took before this slice, with their trees and cars, that is 0.8–1.0 GB for each of the three copies the app
   keeps (sim, heavy engine, page). So a tile that the storm has passed, and where nothing gets anywhere any more (judged by distance moved, as in REP-28, since some heavy pieces twitch in place for good), is reduced to what the picture, the inspector and the report need. If the storm turns back, or a piece comes down there, the tile is built again as it was left.
-- **The path's middle stays at the world's origin,** as now, and the city lies round it. The ends of a 50 km path are then 25 km out, where a single-precision number moves in steps of 2 mm. Resting pieces and thin gaps bear that *(checked in slice C, table under Cost)*, so positions are always
+- **The path's middle stays at the world's origin,** as now, and the city lies round it. The ends of a 20 km path are then 10 km out, where a single-precision number moves in steps of 1 mm. Resting pieces and thin gaps bear that, and the 2 mm at 25 km too *(checked in slice C, table under Cost)*, so positions are always
   counted from the origin and only the window of built city moves (decision 31).
 
 ### Slice C: tiles drawn, built and left behind
@@ -343,10 +343,10 @@ counts and names its old streets from its own center, so two suburbs can both ha
   scale bar. The tornado's path lies on it at its true length and damage width for the preset, speed and direction set.
   - *Dragging the path moves it. Pulling an end makes it longer or shorter,* and turns it; the other end stays where it is, and the Direction control follows. On a phone it works by touch.
   - *Dragging the map, or sliding two fingers on a trackpad, only moves it* (the user, 2026-12-28). It zooms with its buttons, plus and minus, or a clear pinch; a gesture stays what it began as.
-  - *A longer path is a longer life at full strength.* Forward speed, forming and dying stay the preset's, so the storm is as strong as before and only goes on for longer. The limit is 50 km or an hour on the ground, whichever comes first: an EF0 at 8 m/s
-    reaches 28.8 km, an EF4 wedge or an EF5 50 km in 56 and 49 minutes. The map shows the length and the time. Fast-forward
-    asked for 4× holds 1.5–1.7× with a violent tornado's core in the mixed town (Spec 08 v1.28), so the longest run takes about 35 minutes across a dense city, less over open country, and then the last debris comes down.
-  - *It opens with a good path set:* in the fields and across the town for small towns and medium cities, from the suburbs toward a denser part for metros. Its length is the preset's own (3.8–6.6 km), so that nobody waits an hour without choosing to. **Reset** brings that path back.
+  - *A longer path is a longer life at full strength.* Forward speed, forming and dying stay the preset's, so the storm is as strong as before and only goes on for longer. The limit is 20 km (the user, 2026-12-29): 42 minutes for an EF0 at 8 m/s,
+    22 for an EF4 wedge and 20 for an EF5. The map shows the length and the time. Fast-forward
+    asked for 4× holds 1.5–1.7× with a violent tornado's core in the mixed town (Spec 08 v1.28), so an EF4 wedge's longest run takes about 14 minutes across a dense city, less over open country, and then the last debris comes down.
+  - *It opens with a good path set:* in the fields and across the town for small towns and medium cities, from the suburbs toward a denser part for metros. Its length is the preset's own (3.8–6.6 km), so that nobody waits 20 minutes and more without choosing to. **Reset** brings that path back.
   - *It may lie anywhere,* fields included. The map names the districts it crosses and the number of homes in its way, from the plan.
   - *Letting go starts the storm over at the new place.* While a storm runs, the map shows where it is.
   - A saved storm keeps the place with the town's type and number. Moving the path changes nothing in the town: every tile is as it was, only its distance from the world's origin differs.
@@ -485,7 +485,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-28**: A map that moves changes nothing: a storm on a path short enough for a fixed map gives the same run with the map held still and with it moved along, to the last bit. The roughness window is the exception, since it cuts off how far upwind the ground is known: where the storm can do damage, the wind at a roof (5 m)
   differs by at most 1%* between the smallest window and one that reaches 3 km farther.
 - **TOWN-29**: A tile left behind keeps its result: damage, causes, picture, inspector and report are the same before and after it is reduced. If the storm returns or a piece comes down there, it goes on from that state. The same run with nothing reduced ends the same.
-- **TOWN-30** *(validation, timed)*: An EF4 wedge along 50 km through a major metro runs to its end: nothing impossible on the way (SIM-18), a step in the last kilometer costs at most 10%* more than one in the first over like ground, and memory stays within the
+- **TOWN-30** *(validation, timed)*: An EF4 wedge along 20 km through a major metro runs to its end: nothing impossible on the way (SIM-18), a step in the last kilometer costs at most 10%* more than one in the first over like ground, and memory stays within the
   phase doc's target.
 - **TOWN-31**: No local street, driveway, building or lot lies on a freeway's or bypass's cleared land, and none joins one: in 20 towns of each type every connection to a freeway is a ramp, no street comes within 34 m* of an exit's ramp and no main road but the exit's own does, and interchanges are at least 1,300 m* apart (a mile, less what a slanted
   crossing takes off). In the country exits are at least 3 km* apart, no stretch is longer than 17 km* without one, and each is at a road that goes on both ways.
@@ -522,9 +522,9 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
   piece reaches it. A path along a road lined with shops has more of them under the core than any path in the mixed town, so TOWN-18 looks there too.
 - **Building ahead of the storm:** today's town takes 1.5 s for 6.8 km² in a cold test process (3,510 houses, 298 typed buildings, 18,854 trees, 664 poles, 7,771 vehicles, 78 MB), 0.23 s a km². An EF5 needs 0.07 km² a second: 1.6% of one
   thread, 6.5% at 4×; an EF4 wedge three quarters of that. The first 10–14 km² at the start would take 2.3–3.2 s on one thread, so they are shared out, or built nearest first while the tornado forms.
-- **A long path** costs no more per step, only more steps: 50 km at 15 m/s are 56 minutes. What grows with it is memory (Tiles left behind) and the report. A reduced building needs its damage, causes and missing parts, about 0.3 kB *(estimate)*: 30 MB for
-  100,000 homes. *Measured in slice C* along 16 km of a major metro, all of the page's threads: 0.84 GB after 1.2 km, 1.42 after 6, 2.10 after 12, 2.35 after 15.6, and at the end 50 to 80 MB more a km, which would make 4 to 5 GB after 50 km. It isn't the reduced homes: it is the records of
-  everything on the tiles passed (trees, cars, poles, name plates and their state, on three threads) and the page's drawing buffers for them. Before the 50 km run (TOWN-30) a tile left behind has to go out of the lists themselves, with one packed block kept of it.
+- **A long path** costs no more per step, only more steps: 20 km at 15 m/s are 22 minutes. What grows with it is memory (Tiles left behind) and the report. A reduced building needs its damage, causes and missing parts, about 0.3 kB *(estimate)*: 13 MB for
+  44,000 homes. *Measured in slice C* along 16 km of a major metro, all of the page's threads: 0.84 GB after 1.2 km, 1.42 after 6, 2.10 after 12, 2.35 after 15.6, and at the end 50 to 80 MB more a km, which makes about 2.6 to 2.7 GB after 20 km *(estimate)*, within the target of 3.0, and would have made 4 to 5 after 50. It isn't the reduced homes: it is the records of
+  everything on the tiles passed (trees, cars, poles, name plates and their state, on three threads) and the page's drawing buffers for them. For paths longer than 20 km a tile left behind would have to go out of the lists themselves, with one packed block kept of it. The buildings, cars and trees that slices D to G add take from the same room, so TOWN-30 measures it again.
 - **Layout out to 12 km:** 450 km² round the camera, 100 of them in view. At today's 0.23 s a km² that would take minutes, so a layout may hold only places and sizes: at most 10 ms a km² *(target)*, in view first.
   *Measured in slice B* on an Apple M5, one thread, 365 tiles of all five types with their trees, poles and cars: 6.3 ms a tile on average (large metros 7.1, major 6.7, the slowest 34), 14.4 before it was made faster with the same result. So 450 km² take 4.4 s of one thread, the 100 in view 1 s. With one to four neighborhoods a tile and room for two rows (v0.28) it stays the same: 5.8–6.2 ms against 5.9–6.0 for the version before, measured by turns.
 - **The plan of a whole town** *(measured)*: 14 to 20 ms for the three small types, 0.16 s for a large metro and 0.9 s for a major one, once when the town is made.
@@ -609,6 +609,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.37 (2026-12-29, slice C, the user): the longest path is 20 km instead of 50 (Decided by the user, 7; the town's map; TOWN-30; Cost).
 - v0.36 (2026-12-29, slice C, the user): no half-mile roads that only cross open land (How a town is made, step 5; TOWN-50).
 - v0.35 (2026-12-29, slice C, the user): no poles on the side streets of neighborhoods built since the 1970s (How a town is made, step 8; TOWN-49).
 - v0.34 (2026-12-29, slice C): memory along a long path as measured, and what it takes for 50 km (Cost).

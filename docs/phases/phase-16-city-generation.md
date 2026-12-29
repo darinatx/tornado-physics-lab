@@ -18,7 +18,7 @@ as sound for the physics as today's mixed town.
 | Controls | The type and a New town button; a name, and a number that brings the town back. No sliders |
 | Shape | **Not squares.** Each town grows an outline of its own, with fields beyond |
 | Where a storm crosses a big city | A small map of the town, on which the path can be dragged. It opens with a good path set |
-| How long the path can be | **As long as real ones:** either end can be pulled, up to about 50 km. The simulated map moves with the storm |
+| How long the path can be | **Up to 20 km:** either end can be pulled. The simulated map moves with the storm. *(Since 2026-12-29; first 50 km, as long as the longest real ones, which would have missed the memory target)* |
 | Where highways cross other roads | **Flat for now.** Junctions get their final layout in this phase; Phase 17 lifts one road at each |
 | Streets near freeways | Dead ends only where they are worth having, and no streets round a ramp to avoid one. Main roads go straight on where they can. Two streets that nearly face each other across a main road become one. Checked on a sketch first, then **in every type of town** |
 | A freeway that ends at another | **A wide split with every turn,** the two left turns on bridges. Not a trumpet: "looks weird" |
@@ -144,7 +144,7 @@ Two unknowns can sink the plan, so they come first.
 ### G — Large and major metro
 
 - Several centers, suburbs in rings of age, a downtown of towers, freeways and their recorded crossings, and district names on the map.
-- Cost: the EF4 through the densest downtown, before the rest is filled in. At the end, 50 km across the major metro (TOWN-30), once.
+- Cost: the EF4 through the densest downtown, before the rest is filled in. At the end, 20 km across the major metro (TOWN-30), once.
 
 ### H — Profile and close
 
@@ -161,7 +161,7 @@ The user accepted the figures for frames, loading, memory and graphics memory an
 | Frames on time on the M5, High, 1920 × 1080 | 100% in the three views | at least 95% | with a city as dense as a major metro all round, drawn only: 99.2% (chaser) to 100%. With four real mixed towns: 98.3% (quick turns and jumps) to 100%, after the fix in the slice notes | met: 98 to 100% from five cameras in a major metro, 99 to 100 in a large city. As a storm on a long path passes the camera, 0 to 2% late in a close look, 6 to 15% in a run that also measured memory |
 | Load to the first picture on the M5 | 1.9 s | at most 5 s | 2.5 s with that city, 4.6 to 6.0 s with four mixed towns built, before their boxes were joined faster | met: 4.5 s in a major metro, 3.9 in a large city |
 | Page memory after loading | 1.4 GB, 35 s into an EF4 | at most 2.5 GB | 2.1 GB with that city, 3.5 GB with four mixed towns built. A metro: about 2.5 to 2.9 GB *(estimate)* | met: 1.0 GB in a major metro, 0.8 in a large city |
-| Page memory after a 50 km path through it | 3.0 GB after five ordinary storms in a row | at most 3.0 GB | needs slice C | **would be missed:** 2.35 GB after 15.6 km through a major metro, 4 to 5 GB after 50 km *(estimate)* |
+| Page memory after the longest path through it: 20 km, by the user's decision of 2026-12-29 (first 50) | 3.0 GB after five ordinary storms in a row | at most 3.0 GB | needs slice C | expected to be met: 2.35 GB after 15.6 km through a major metro, about 2.6 to 2.7 after 20 *(estimate)*. After 50 km it would have been 4 to 5 *(estimate)* |
 | Graphics memory | 249 MB | at most 500 MB | 257 MB and some 80 MB of buffers with that city | met: 317 MB in a major metro, 405 at most along 16 km |
 | The three benchmark scenes | | within 10% of the phase's start, same fingerprints | the same run to the last bit in the two town scenes; heavy engine 0.8% faster, within the noise | met: the mixed town the same run to the last bit, +0% a step |
 
@@ -200,7 +200,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 | Spec | Change |
 |---|---|
 | 00 Overview | specs 24 and 25 in the list |
-| 01 Wind field | time at full strength up to an hour (today 15 minutes); what the storm does over its life, stretched with it |
+| 01 Wind field | time at full strength as long as 20 km take, up to 40 minutes for an EF0 (today 15 minutes); what the storm does over its life, stretched with it |
 | 04 Debris | a piece that comes down far away has its tile built first; the map's edges move with the storm, and behind it wait for what is in the air |
 | 05 City | its rules for stalls and lots, written for one grid, move to any angle; its Phase 16 notes point to Spec 24: the mixed town stays a choice and isn't replaced; the sim still defaults to houses-only |
 | 06 Rendering | what is out of view isn't drawn, by tile; far tiles in one piece; the ground out to the haze, following the camera; roads as lines and arcs in its shader (REND-35); barns, bins, silos; highway lines |
@@ -208,10 +208,10 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 | 08 Sim loop | the town's own number beside the seed; tiles that join a running sim, on every thread; the size target measured on the largest generated town (SIM-19) |
 | 11 Storm structure | where the path lies on a town with an outline |
 | 15 Trees | country trees round any outline; street trees along any road |
-| 16 Storm report | the wait for the last debris (REP-28) and the record on an hour-long path; town and street names; "no real places" reworded; farm indicators |
+| 16 Storm report | the wait for the last debris (REP-28) and the record on a 20 km path; town and street names; "no real places" reworded; farm indicators |
 | 17 Terrain | cover by parcel instead of rectangles; slanted roads' paved share (TERR-29); filled tile by tile; its note on road networks |
 | 18 Benchmark | the timed test of the generated towns; budgets unchanged |
-| 19 Ground tracks | a track up to 50 km long on a map that moves; country roads and fields lined up with section lines |
+| 19 Ground tracks | a track up to 20 km long on a map that moves; country roads and fields lined up with section lines |
 | 21 Mobile | the opening town on a phone |
 | 22 Building types | farm buildings share its framework; parking and layouts at any angle; the size limits per type; heights without a gap: mid-rises have 5–14 stories and towers 24–38 today, and downtowns need everything from 12 to 72 |
 | 23 Poles and vehicles | shares of taken stalls for offices; trailers in truck courts; lines along any street, the pull at a bend; the farmstead's vehicles |
@@ -236,7 +236,7 @@ Phase 15 is closed, so they can be made, each with the slice that needs it.
 1. **A city to the horizon may be too heavy to draw or to lay out.** *Settled in slice A: the copied city is drawn with 99.2 to 100% of frames on time, four simulated towns with 98.3 to 100%.* If later towns go under the target, two ways out keep the city's size: simpler shapes sooner, and shapes that end nearer. Laying it out is still open (10 ms a km²).
 2. **Winding suburbs are the largest single piece** (the user chose them knowing that). If lots along curves come out badly, bent parallel streets and cul-de-sacs off a grid give most of the look; that would be put to the user.
 3. **Tiles touch every part of the app** (sim, engines, page, picture, report), and what is built late or left undrawn is where bugs hide. Hence a slice of its own before the towns, with its wake-up tests written first.
-4. **An hour-long run is a new kind of run.** The presets last 5 to 8 minutes and the app's control ends at 15 of full strength; since Phase 15 the app then waits up to 20 more for the last debris. Whatever grows slowly shows only then: memory, the report, debris that never settles. TOWN-30 is run once, at the end; before that, a 15 km path is the test.
+4. **A run of 20 to 40 minutes is a new kind of run.** *(An hour, before the longest path became 20 km.)* The presets last 5 to 8 minutes and the app's control ends at 15 of full strength; since Phase 15 the app then waits up to 20 more for the last debris. Whatever grows slowly shows only then: memory, the report, debris that never settles. TOWN-30 is run once, at the end; before that, a 15 km path is the test.
 5. **A dense downtown may go over the physics budget,** and there is nothing to spare. A large metro has 18–42 high-rises on about 1 km², where the mixed town has two; a major one's first downtown about 120. Then towers stand farther apart, or it goes to the user with its figure.
 6. **It is a bigger phase than first planned.** After slice F the app has whole cities up to 14 km and everything but the metros, so it could be closed there and the metros made a phase of their own, if the user prefers.
 7. **Shops with full lots put thousands of cars side by side** in the wind's way: as many a km² as the mixed town on average, but far more along a main road. Slice F times it.
@@ -473,7 +473,7 @@ From 330 s on the storm goes past the camera at the city's middle. In this run t
 | Major metro | 0.84 GB | 1.17 | 1.42 | 1.80 | 2.10 | 2.29 | 2.35 |
 
 - What doesn't grow without end has reached its limit by about 12 km: 150,000 pieces of debris at rest, the ground marks' picture, the open homes and tiles in reach.
-- *What still grows is 50 to 80 MB a km, so 50 km would end at 4 to 5 GB, not 3.* No item stands out. About a quarter are records of what stands on tiles already passed (each tree, car and home an object of its own, in the sim, the heavy engine and the page), a quarter their state, a third the page's drawing buffers, the rest ground marks and the storm's record.
+- *What still grows is 50 to 80 MB a km, so 50 km would end at 4 to 5 GB, not 3.* The user therefore set the longest path to 20 km (2026-12-29), which ends at about 2.6 to 2.7 GB *(estimate)*. What slices D to G add takes from the same room. No item stands out. About a quarter are records of what stands on tiles already passed (each tree, car and home an object of its own, in the sim, the heavy engine and the page), a quarter their state, a third the page's drawing buffers, the rest ground marks and the storm's record.
 - Folding homes and packing records can't close that gap. What can: a tile left behind goes out of the lists of all threads, and only one packed block stays of it, for the picture, the inspector and the report. The lists then have holes, which every loop over homes, trees, poles and cars must know of.
 
 
@@ -485,7 +485,7 @@ From 330 s on the storm goes past the camera at the city's middle. In this run t
 | Load to the first picture | at most 5 s | 3.9 s | 4.5 s | met |
 | Memory after loading | at most 2.5 GB | 0.77 GB | 1.0 GB | met |
 | Graphics memory | at most 500 MB | 315 MB, 363 along the long path | 317 MB, 405 along the path | met |
-| Memory after a 50 km path | at most 3.0 GB | 1.65 GB after 10 km | 2.35 GB after 15.6 km; 4 to 5 GB after 50 *(estimate)* | **missed** |
+| Memory after the longest path, 20 km (first 50) | at most 3.0 GB | 1.65 GB after 10 km | 2.35 GB after 15.6 km; about 2.6 to 2.7 after 20 *(estimate)* | expected to be met; slice G measures it (TOWN-30) |
 | Each physics thread over the densest homes, EF4 wedge | 4 ms a step (tests 4.4) | 5.3 to 6.0 ms (heavy engine), 6.2 to 6.6 (sim), in Node | not timed alone | **missed** |
 | The same storm in a metro against a small town (TOWN-24) | at most 5% more | | | slice D times it |
 | Hand-made towns | same run, within 10% | the same run to the last bit (mixed town); a step 7.87 ms against 7.84 (+0%, `bench:ab` against `73f04a4`) | | met |
@@ -503,7 +503,7 @@ From 330 s on the storm goes past the camera at the city's middle. In this run t
 
 **For the next slices**
 - Buildings of other types need a first number that doesn't depend on how many homes there are: homes are added while the storm runs, and today a typed building's number is its place after the last home (sim loop, heavy debris, storm record).
-- Loops that go over everything joined, to watch on 50 km: poles' and parked cars' updates, the yard of moved cars, the nearest-street lookup for names, the watch on settling pieces, the report's streets.
+- Loops that go over everything joined, to watch on 20 km: poles' and parked cars' updates, the yard of moved cars, the nearest-street lookup for names, the watch on settling pieces, the report's streets.
 - Clicking a home whose tile the storm hasn't reached shows nothing in the inspector. It must not make the tile join, since that would change the run.
 - **No poles on newer side streets** (the user, 2026-12-29): in neighborhoods built since the 1970s the lines lie underground (TOWN-49), 28% fewer poles in the large city. No benchmark: it only takes objects away.
 - **No half-mile roads that only cross open land** (the user, 2026-12-29; TOWN-50). In 20 large cities 82% of those with nothing but open land, parks or fields on both sides are gone; the rest keep another road from stopping short. Large city 1: every home stays where it was in 995 of 1,002 quarter sections; in 7, whose streets led out to such a road, the streets are laid anew. The plan takes 11 ms longer (113 to 124), once at the start. No benchmark: it only takes objects away.
