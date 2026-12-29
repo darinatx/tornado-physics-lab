@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, test } from "vitest";
 import { deficitAfter } from "../../src/core/damage/loads";
-import { calmByClass, createHouse, quietRise, updateBuilding } from "../../src/core/damage/building";
+import { calmByClass, calmFromCaps, createHouse, quietRise, updateBuilding } from "../../src/core/damage/building";
 import type { Building } from "../../src/core/damage/types";
 import { SPARE_RATE, WindRateBound } from "../../src/core/wind/rateBound";
 import { pressureAt } from "../../src/core/wind/pressure";
@@ -18,6 +18,7 @@ import { createSim } from "../../src/sim/loop";
 import { createRng } from "../../src/sim/rng";
 import type { SimFrame, TornadoParams } from "../../src/sim/types";
 import { wholeTown } from "../../src/sim/towns/whole";
+import { TownHome } from "../../src/sim/towns/home";
 import { createWorld } from "../../src/sim/world";
 import type { World } from "../../src/sim/world";
 import { baseState } from "../helpers";
@@ -237,7 +238,55 @@ describe("Spec 03, Spec 22 — buildings wait for their wind", () => {
         expect(Math.abs(waited.w.buildings[i]!.deficitIn - b.deficitIn), `pressure in ${i}`).toBeLessThan(1);
       });
       expect(waited.w.looks).toBeLessThan(0.65 * full.w.looks);
+      // DMG-21: and most of the damaged homes that the core has passed are put away by now.
+      const { center, velocity } = PASS.at(-1)!.tornado;
+      const behind = waited.w.buildings.filter((b) => b.breached && b.dod < 10 && (b.x - center.x) * velocity.x + (b.z - center.z) * velocity.z < -250) as TownHome[];
+      expect(behind.length).toBeGreaterThan(10);
+      expect(behind.filter((b) => b.open).length).toBeLessThan(behind.length / 2);
     });
+  });
+
+  test("DMG-21: a damaged home that is put away is judged as with its parts at hand, to the last bit", () => {
+    const rng = createRng(21);
+    const specs = wholeTown("small:1").tile(13, 12).homes.slice(0, 120);
+    const seen = { breached: 0, calm: 0, not: 0, holes: 0 };
+    for (const spec of specs) {
+      const [away, open] = [new TownHome(spec, 1), new TownHome(spec, 1)];
+      const [gust, d0] = [30 + 35 * rng(), 7 * rng()];
+      const hole = rng() < 0.4;
+      for (const b of [away, open]) {
+        for (let i = 0; i < 8; i++) updateBuilding(b, { x: gust * Math.cos(d0), y: 0, z: gust * Math.sin(d0) }, 0, DT, i * DT);
+        // (Holes that debris makes: openings with nothing failed.)
+        if (hole) for (let i = 0; i < b.sections.length; i += 2)
+          b.impacts.push({ surface: "roof", index: i, face: 4, perforated: true, coverTorn: false, sidingTorn: false, broke: false, force: 0, measure: 0, threshold: 1, missile: { label: "board", mass: 5, speed: 30 } } as never);
+        updateBuilding(b, { x: 1, y: 0, z: 0 }, 0, DT, 1);
+      }
+      if (away.dod >= 10) continue;
+      if (away.breached) seen.breached++;
+      if (away.holes[4]! > 0) seen.holes++;
+      for (let i = 0; i < 25; i++) {
+        const [u, a] = [45 * rng(), 7 * rng()];
+        const w = { x: u * Math.cos(a), y: 2 * rng(), z: u * Math.sin(a) };
+        const out = 500 * rng();
+        quietRise(away, w, 0);
+        away.close();
+        expect(quietRise(away, w, out)).toBe(quietRise(open, w, out));
+        const calm = calmFromCaps(away, w, out, DT);
+        expect(away.open).toBe(false);
+        if (!calm) {
+          // (Its parts have to be asked: nothing has changed.)
+          seen.not++;
+          expect([away.deficitIn, away.peakMph]).toEqual([open.deficitIn, open.peakMph]);
+          continue;
+        }
+        seen.calm++;
+        const was = open.rev;
+        expect(updateBuilding(open, w, out, DT, 2)).toBe(false);
+        expect([away.deficitIn, away.peakMph, was]).toEqual([open.deficitIn, open.peakMph, open.rev]);
+      }
+    }
+    expect(Math.min(seen.breached, seen.holes), JSON.stringify(seen)).toBeGreaterThan(20);
+    expect(Math.min(seen.calm, seen.not), JSON.stringify(seen)).toBeGreaterThan(300);
   });
 
   describe("what wakes a waiting building", () => {

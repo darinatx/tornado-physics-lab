@@ -12,7 +12,7 @@ const FATES: readonly DebrisFate[] = ["flying", "landed", "lofted", "leftMap", "
 const ALOFT_ENDS = ["returned", "leftMap", "untracked"] as const;
 
 interface Page {
-  num: Float64Array;
+  num: Float64Array | Float32Array;
   /** Building it came from. */
   source: Int32Array;
   /** Its kind's number in `kinds`, and 1 more; 0: no such piece. */
@@ -28,6 +28,9 @@ export class PieceLog {
   private page!: Page;
   private k = 0;
 
+  /** `short`: numbers to seven figures (2 mm at 25 km from the path's middle), in half the room: a generated town's, whose storm may shed two million. */
+  constructor(private readonly short = false) {}
+
   /** This piece's row, or null. One is looked at at a time: the next call moves this one on. */
   get(id: number): this | null {
     const page = this.pages[Math.floor(id / PAGE)];
@@ -39,7 +42,7 @@ export class PieceLog {
 
   add(e: DebrisRecordEntry): this {
     const n = Math.floor(e.id / PAGE);
-    const page = (this.pages[n] ??= { num: new Float64Array(ROW * PAGE), source: new Int32Array(PAGE), kind: new Uint16Array(PAGE), fate: new Uint8Array(PAGE) });
+    const page = (this.pages[n] ??= { num: new (this.short ? Float32Array : Float64Array)(ROW * PAGE), source: new Int32Array(PAGE), kind: new Uint16Array(PAGE), fate: new Uint8Array(PAGE) });
     [this.page, this.k] = [page, e.id % PAGE];
     let kind = this.kindNo.get(e.kind);
     if (kind === undefined) this.kindNo.set(e.kind, (kind = this.kinds.push(e.kind)));

@@ -34,6 +34,7 @@ import type { Sim } from "./loop";
 import type { World } from "./world";
 import { grown } from "../core/math/grow";
 import { TownHome } from "./towns/home";
+import { isGenerated } from "./towns/townId";
 import { vehicleFate } from "./vehicles";
 import type { SimSnapshot, TornadoParams } from "./types";
 import { waterCapacity } from "../core/debris/wet";
@@ -409,7 +410,7 @@ export class StormRecorder {
     this.dodHistory = Array.from({ length: n }, () => []);
     this.detailFails = [];
     this.lastVersion = -1;
-    this.pieces = new PieceLog();
+    this.pieces = new PieceLog(isGenerated(this.sim.town));
     this.light = [];
     this.lightById = new Map();
     this.lastId = -1;

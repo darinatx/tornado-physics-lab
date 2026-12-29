@@ -29,9 +29,9 @@ import type { Vec3 } from "../math/vec";
 import { efRating, mphToMs } from "../wind/efScale";
 import type { EFRating } from "../wind/efScale";
 import { layoutPanels, lowerFrom, panelCenter, upperPanels } from "./layout";
-import { bayLoad, computeHouseLoads, coverLoad, deckLoad, deficitAfter, faceNormal, internalCp, sidingLoad, updateApc, velocityPressure, wallSigned } from "./loads";
+import { bayLoad, computeHouseLoads, coverLoad, deckLoad, deficitAfter, cpThrough, faceNormal, internalCp, openingsOf, sidingLoad, updateApc, velocityPressure, wallSigned } from "./loads";
 import type { Building, FailureRecord, HouseSpec, MissileInfo, Simple } from "./types";
-import { applyImpacts } from "../impact/impact";
+import { applyImpacts, holeArea } from "../impact/impact";
 import type { Recorder } from "../impact/impact";
 import { contentsReach, createExtras, fenceLoad, fenceNormal, heightFactor, porchLoad, qAt, veneerLoad } from "./extras";
 import { CHIMNEY, CONDENSER, FENCE } from "../../config/structure";
@@ -224,7 +224,11 @@ interface ClassCaps {
   structural: boolean;
   /** An open house: standing panels feel the free-standing wall load. */
   open: boolean;
+  /** A generated town's home: its openings, so that its inside pressure is known with its parts put away (v2.23). */
+  openings: number[] | null;
 }
+/** The inside pressure coefficient with these on the faces, by the openings kept with a home or, a hand-made house, by its parts. */
+const insideCp = (b: Building, c: ClassCaps, cpFace: readonly number[]): number => (b.breached && c.openings ? cpThrough(c.openings, cpFace) : internalCp(b, cpFace));
 const CLASS_CAPS = new WeakMap<Building, ClassCaps>();
 /** This house's parts are put away for good (Spec 24): what was worked out from them goes too. */
 export const forgetCaps = (b: Building): void => void CLASS_CAPS.delete(b);
@@ -258,8 +262,9 @@ export function anchoredWall(b: Building): number {
 
 function classCaps(b: Building): ClassCaps {
   const inf = () => [Infinity, Infinity, Infinity, Infinity];
-  const c: ClassCaps = { siding: inf(), pane: inf(), panel: inf(), garage: Infinity, coverEdge: Infinity, coverField: Infinity, deckEdge: Infinity, deckField: Infinity, bay: Infinity, lateral: Infinity, extrasQ: Infinity, fence: [], veneer: inf(), porch: Infinity, structural: false, open: false };
+  const c: ClassCaps = { siding: inf(), pane: inf(), panel: inf(), garage: Infinity, coverEdge: Infinity, coverField: Infinity, deckEdge: Infinity, deckField: Infinity, bay: Infinity, lateral: Infinity, extrasQ: Infinity, fence: [], veneer: inf(), porch: Infinity, structural: false, open: false, openings: null };
   const P = b.panels;
+  if (b.open !== undefined) c.openings = openingsOf(b);
   extrasCaps(b, c);
   b.siding.forEach((s, k) => {
     const f = P[k]!.face;
@@ -389,7 +394,7 @@ export function calmByClass(b: Building, wind: Vec3, pApc: number): boolean {
     COSF[f] = cos;
     CPF[f] = cos >= COS45_SCREEN - 1e-12 ? CP.windward : cos <= -COS45_SCREEN + 1e-12 ? CP.leeward : CP.side;
   }
-  const cpi = internalCp(b, CPF);
+  const cpi = insideCp(b, c, CPF);
   const M = SCREEN_MARGIN;
   // lateral parts (partitions, core room, anchorage, sweep)
   if (mag > 1e-9 && q * (CP.windward - CP.leeward) > c.lateral * M) return false;
@@ -465,7 +470,7 @@ export function quietRise(b: Building, wind: Vec3, apc: number): number {
       const cos = -(wind.x * nv.x + wind.z * nv.z) / level;
       CPF[f] = cos >= COS45_SCREEN ? CP.windward : cos <= -COS45_SCREEN ? CP.leeward : CP.side;
     }
-    const cpi = internalCp(b, CPF);
+    const cpi = insideCp(b, c, CPF);
     rise = Math.min(turn, room(classLimit(c, CPF, cpi, cpi, apc)));
   }
   if (rise < speed) {
@@ -567,11 +572,12 @@ const NO_RECORD: Recorder = () => {
 };
 
 /**
- * The same evaluation without a look at the house's parts, by what is kept beside them (Spec 24): true if nothing of it can fail at this wind and
+ * The same evaluation without a look at the parts of a home that has them put away, by what is kept beside them (Spec 24): true if nothing of it can fail at this wind and
  * pressure, with its peak wind and inside pressure brought on as `updateBuilding` would; false, and nothing has changed, if its parts must be asked.
+ * (No roof bay of it hangs unsupported: it is put away only after a look at which nothing came down.)
  */
 export function calmFromCaps(b: Building, wind: Vec3, deficitOut: number, dt: number): boolean {
-  if (b.breached || b.impacts.length || b.minCap === 0 || !CLASS_CAPS.has(b)) return false;
+  if (b.impacts.length || b.minCap === 0 || !CLASS_CAPS.has(b)) return false;
   const inside = b.deficitIn;
   const pApc = updateApc(b, deficitOut, dt);
   if (velocityPressure(wind) * MAX_LOAD_COEFF + Math.abs(pApc) >= b.minCap && !calmByClass(b, wind, pApc)) {
@@ -604,7 +610,10 @@ export function updateBuilding(
   // recorder is made only when something can fail: most evaluations are calm and have none.)
   const hadImpacts = b.impacts.length > 0;
   let record = hadImpacts ? recorder(b, wind, time, mph, onFail) : null;
+  const holes = hadImpacts ? holeArea(b) : 0;
   const impactFailed = applyImpacts(b, record ?? NO_RECORD);
+  // (A hole is an opening without any part having failed.)
+  if (hadImpacts && holeArea(b) !== holes) CLASS_CAPS.delete(b);
   // Gravity doesn't wait for wind: an unsupported roof bay still has to come down.
   const calm = velocityPressure(wind) * MAX_LOAD_COEFF + Math.abs(pApc) < b.minCap;
   // (v2.11: when the global bound isn't met, the bound by part class often is)

@@ -453,6 +453,8 @@ export const HEAVY = {
   maxBodies: 400,
   creepSpeed: 3,
   creepY: 1,
+  /** In a generated town the engine looks at each of its homes once in this many steps (1 s), to fold up those nothing is near. */
+  putAway: 60,
   /** A piece isn't at rest while every face it can lie on leans more than acos(`flatUp`) = 6° from level, until
    *  something props it. It can't lie with a side upright whose `thinShare` is over the narrower of the other two: a
    *  plate on edge, a post on end (Spec 04 v3.11, all shapes v3.13; DEB-51). */

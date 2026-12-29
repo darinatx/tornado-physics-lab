@@ -164,6 +164,8 @@ export interface Simple {
 }
 
 export interface Building extends HouseSpec {
+  /** A generated town's home (Spec 24): are its parts laid out, or put away? Hand-made houses always have theirs, and nothing here. */
+  readonly open?: boolean;
   /** Mean roof height, where wind is sampled (m). */
   readonly roofHeight: number;
   /** Roof columns along the width; end-wall panels per side. */

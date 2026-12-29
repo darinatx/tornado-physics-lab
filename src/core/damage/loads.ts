@@ -45,22 +45,40 @@ export function internalCp(b: Building, cpFace: readonly number[]): number {
   if (!b.breached) return CPI.enclosed;
   let area = 0;
   let sum = 0;
-  const add = (a: number, cp: number) => {
+  eachOpening(b, (a, f) => {
     area += a;
-    sum += a * cp;
-  };
+    sum += a * (f < 4 ? cpFace[f]! : CP.roofAverage);
+  });
+  return area <= 0 ? CPI.enclosed : CPI.dominantOpeningFactor * (sum / area);
+}
+
+/** The openings of a breached home, area (m²) and face (4: the roof) by turns: with them `internalCp` is the same to the last bit (Spec 03 v2.23). */
+export function openingsOf(b: Building): number[] {
+  const out: number[] = [];
+  if (b.breached) eachOpening(b, (a, f) => void out.push(a, f));
+  return out;
+}
+export function cpThrough(openings: readonly number[], cpFace: readonly number[]): number {
+  let area = 0;
+  let sum = 0;
+  for (let k = 0; k < openings.length; k += 2) {
+    const [a, f] = [openings[k]!, openings[k + 1]!];
+    area += a;
+    sum += a * (f < 4 ? cpFace[f]! : CP.roofAverage);
+  }
+  return area <= 0 ? CPI.enclosed : CPI.dominantOpeningFactor * (sum / area);
+}
+
+function eachOpening(b: Building, add: (area: number, face: number) => void): void {
   for (const pane of b.panes) {
     const panel = b.panels[pane.panel]!;
-    if (pane.failed && !panel.failed) add(LAYOUT.paneSize * LAYOUT.paneSize, cpFace[panel.face]!);
+    if (pane.failed && !panel.failed) add(LAYOUT.paneSize * LAYOUT.paneSize, panel.face);
   }
-  if (b.garage?.failed && !b.panels[b.garage.panel]!.failed) add(LAYOUT.garageWidth * LAYOUT.garageHeight, cpFace[3]!);
-  for (const p of b.panels) if (p.failed) add(p.len * panelHeight(b, p), cpFace[p.face]!);
-  for (const s of b.sections) if (sectionGone(b, s)) add(s.area, CP.roofAverage);
+  if (b.garage?.failed && !b.panels[b.garage.panel]!.failed) add(LAYOUT.garageWidth * LAYOUT.garageHeight, 3);
+  for (const p of b.panels) if (p.failed) add(p.len * panelHeight(b, p), p.face);
+  for (const s of b.sections) if (sectionGone(b, s)) add(s.area, 4);
   // Debris perforations (Spec 10): faces 0–3, roof at 4.
-  for (let f = 0; f < 4; f++) if (b.holes[f]! > 0) add(b.holes[f]!, cpFace[f]!);
-  if (b.holes[4]! > 0) add(b.holes[4]!, CP.roofAverage);
-  if (area <= 0) return CPI.enclosed;
-  return CPI.dominantOpeningFactor * (sum / area);
+  for (let f = 0; f < 5; f++) if (b.holes[f]! > 0) add(b.holes[f]!, f);
 }
 
 /** Advance the internal pressure lag and return p_APC (Pa, positive = outward on the envelope). */

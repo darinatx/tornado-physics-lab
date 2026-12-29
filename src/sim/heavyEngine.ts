@@ -3,6 +3,7 @@
  * houses, driven by step messages from the sim, so it can run in a worker. In-process and in a
  * worker it gets the same messages in the same order, so its results are the same.
  */
+import { HEAVY } from "../config/debris";
 import type { DebrisKindDef } from "../config/debris";
 import { slideAt } from "../core/damage/slide";
 import type { Building } from "../core/damage/types";
@@ -117,6 +118,8 @@ export class HeavyEngine {
   /** A generated town's homes by place, and where each joined tile's are in the list. */
   private readonly homes: HomeGrid | null = null;
   private readonly tiles: [number, number][] = [];
+  /** How many of its homes it has looked at to put them away. */
+  private looked = 0;
 
   /** `whole`: a generated town, whose tiles join as the steps say (Spec 24); it begins empty. */
   constructor(buildings: readonly Building[], dt: number, blocks: readonly BlockBuilding[] = [], vehicles: ParkedTown | null = null, private readonly whole: WholeTown | null = null) {
@@ -151,6 +154,17 @@ export class HeavyEngine {
     this.homes!.join(i, j, homes);
     this.tiles.push([from, this.copies.length]);
     this.debris.join(homes, from, t.cars);
+  }
+
+  /** A generated town's homes whose parts were asked for a while ago are folded up again, but for those that stand in the physics world: a share of all
+   *  in each step. (Each change of a home the storm tears at opens its copy, and only a tenth of those have a heavy piece near them.) */
+  private putAway(): void {
+    if (!this.whole) return;
+    const { copies } = this;
+    for (let k = Math.ceil(copies.length / HEAVY.putAway); k > 0; k--) {
+      const i = this.looked++ % copies.length;
+      if (!this.debris.stands(i)) (copies[i] as TownHome).idle();
+    }
   }
 
   step(msg: HeavyStep): HeavyResult {
@@ -211,6 +225,7 @@ export class HeavyEngine {
       n += HEAVY_STRIDE;
       if (state >= HEAVY_STATE.retired) this.stubs.delete(key);
     }
+    this.putAway();
     const vehicles = this.debris.parked ? this.vehicles() : null;
     const dents = this.debris.dents.length ? new Float32Array(this.debris.dents.splice(0)) : null;
     const hits = this.debris.hits.splice(0);

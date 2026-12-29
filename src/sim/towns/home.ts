@@ -146,7 +146,7 @@ export class TownHome implements Building {
   /** It was looked at and is far from failing: its parts can go, at once if the look itself asked for them (`was` it open before?), else once
    *  nobody has needed them for a few looks. */
   rest(was: boolean): void {
-    if (this.parts && !this.breached && (!was || ++this.calm > REST_LOOKS)) this.close();
+    if (this.parts && (!was || ++this.calm > REST_LOOKS)) this.close();
   }
 
   get nx() { return (this.parts ?? this.make()).nx; }

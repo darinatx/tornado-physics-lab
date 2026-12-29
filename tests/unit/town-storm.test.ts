@@ -2,7 +2,8 @@
  * Spec 24, slice C: a storm over a generated town whose tiles join as it comes and are put away behind it.
  * The map that moves has a file of its own (town-map.test.ts).
  */
-import { beforeAll, describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test, vi } from "vitest";
+import { HeavyEngine } from "../../src/sim/heavyEngine";
 import { createSim } from "../../src/sim/loop";
 import { initRapier } from "../../src/sim/structureWorld";
 import { TownHome } from "../../src/sim/towns/home";
@@ -20,10 +21,29 @@ import { reachOf } from "../../src/sim/towns/coming";
 import { firstDifference, STORM, storm } from "../harness/town-storm";
 import type { Run } from "../harness/town-storm";
 
-let asItComes: Run;
+/** A storm, and how many of its copies the heavy engine folded up because nothing was near (`never`: it doesn't). */
+function folding<T>(run: () => T, never = false): T & { folded: number } {
+  let folded = 0;
+  const engine = HeavyEngine.prototype as unknown as { copies: TownHome[]; putAway(): void };
+  const { putAway } = engine;
+  const open = (e: typeof engine) => e.copies.filter((h) => h.open).length;
+  const spy = vi.spyOn(engine, "putAway").mockImplementation(function (this: typeof engine) {
+    if (never) return;
+    const was = open(this);
+    putAway.call(this);
+    folded += was - open(this);
+  });
+  try {
+    return { ...run(), folded };
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+let asItComes: Run & { folded: number };
 beforeAll(async () => {
   await initRapier();
-  asItComes = storm();
+  asItComes = folding(() => storm());
 });
 
 describe("a storm over a town built as it comes", () => {
@@ -35,6 +55,11 @@ describe("a storm over a town built as it comes", () => {
     expect(before.joined[0]).toBe(asItComes.tiles.length);
     expect(before.tiles).toEqual(asItComes.tiles);
     expect(firstDifference(asItComes.print, before.print)).toBe("");
+  });
+
+  test("TOWN-29: the same run, to the last bit, if the heavy engine never folds up a home that nothing is near", () => {
+    expect(asItComes.folded).toBeGreaterThan(50);
+    expect(firstDifference(asItComes.print, folding(() => storm(), true).print)).toBe("");
   });
 
   test("TOWN-23: nothing is reached before it is there, with the direction changed on the way", () => {
@@ -88,7 +113,7 @@ describe("a storm that leaves and comes back", () => {
   // fast as any real one, to get far enough in the time of a test, and turns round half way.
   const alone = (keepTiles?: "parts") => {
     const seen = { left: new Set<number>(), back: new Set<number>(), hurt: new Set<Building>(), open: 0 };
-    const run = storm(
+    const run = folding(() => storm(
       { stormWinds: false, ...(keepTiles ? { keepTiles } : {}) },
       (sim) => {
         const w = sim.world;
@@ -107,7 +132,7 @@ describe("a storm that leaves and comes back", () => {
       },
       56,
       { vPeak: 38, rMax: 40, translationSpeed: 50, tMature: 30 },
-    );
+    ), keepTiles === "parts");
     return { ...run, ...seen };
   };
   const TURN = 30;

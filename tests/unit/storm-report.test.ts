@@ -1197,5 +1197,19 @@ describe("Spec 16 v1.24 — what the record keeps of a piece", () => {
     }
     expect(log.entries()).toEqual([...plain.values()].sort((a, b) => a.id - b.id));
     for (const id of [0, 1, 2, 29999 + 4096, 1e6]) expect(plain.has(id) || log.get(id) === null).toBe(true);
+    // A generated town's, in half the room: the same but for the eighth figure.
+    const short = new PieceLog(true);
+    for (const e of plain.values()) {
+      short.add(e).fate = e.fate;
+      if (e.lofted) short.aloft(e.aloftEnd ?? null);
+    }
+    short.entries().forEach((e, i) => {
+      const { mass, t, x, z, maxHeight, endX, endZ, endT, ...rest } = e;
+      const was = plain.get(e.id)!;
+      expect(was).toMatchObject(rest);
+      for (const [a, b] of [[mass, was.mass], [t, was.t], [x, was.x], [z, was.z], [maxHeight, was.maxHeight], [endX, was.endX], [endZ, was.endZ], [endT, was.endT]] as const)
+        if (Math.abs(a - b) > 6e-8 * Math.abs(b)) throw new Error(`entry ${i}: ${a} for ${b}`);
+    });
+    expect(short.entries().length).toBe(plain.size);
   });
 });

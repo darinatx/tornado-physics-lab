@@ -1306,6 +1306,10 @@ export class HeavyDebris implements HeavySink {
   private readonly order: number[] = [];
   private readonly wantedAt = new Map<number, number>();
 
+  /** Is house `i` in the physics world now? */
+  stands(i: number): boolean {
+    return this.built.has(i);
+  }
   private removeHouse(built: BuiltHouse): void {
     for (const c of built.colliders) {
       this.houseOf.delete(c.handle);
