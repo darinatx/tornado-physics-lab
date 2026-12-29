@@ -45,8 +45,7 @@ export class HomeGrid implements Neighborhood {
     if (y > LIGHT.houseTop) return NONE;
     const { town } = this;
     if (town) {
-      const { i, j } = town.at(x, z);
-      const k = town.key(i, j);
+      const k = town.keyAt(x, z);
       if (k >= 0 && !this.joined[k]) {
         this.missed++;
         this.firstMissed ??= { x, z };

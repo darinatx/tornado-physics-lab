@@ -67,6 +67,7 @@ export class TownHome implements Building {
   altered = false;
   /** Looks in a row at which it was open and far from failing. */
   private calm = 0;
+  private faces: Vec2[] | null = null;
 
   constructor(
     private readonly spec: HouseSpec,
@@ -163,7 +164,7 @@ export class TownHome implements Building {
   get coreRoom() { return (this.parts ?? this.make()).coreRoom; }
   get anchorage() { return (this.parts ?? this.make()).anchorage; }
   get sweep() { return (this.parts ?? this.make()).sweep; }
-  get normals() { return normalsAt(this.yaw); }
+  get normals() { return (this.faces ??= normalsAt(this.yaw)); }
   get extras() { return (this.parts ?? this.make()).extras; }
   get impactPa() { return (this.parts ?? this.make()).impactPa; }
   get impactBy() { return (this.parts ?? this.make()).impactBy; }

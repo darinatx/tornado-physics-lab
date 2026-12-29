@@ -94,6 +94,12 @@ export const TRACK_DRAW = {
   rows: 64,
   /** Spread over this many draws, if that is enough: 0.2 s at 60 a second. */
   over: 12,
+  /** Tiles that have a row at most: as many as a texture may have (WebGL 2 on every laptop), 84 MB. A violent tornado leaves some 900 a kilometer. */
+  most: 16_384,
+  /** Side of the texture that says which row a tile has (tiles, a power of two). It repeats: the ground within half of it round the camera is drawn right, 16 km. */
+  index: 512,
+  /** Which tiles have a row is settled anew when the camera has moved so far (m). */
+  step: 500,
 } as const;
 
 /** Bodies drawn between the sim's states (Spec 06 v1.45, REND-40). */
@@ -274,6 +280,8 @@ export const FAR_SHAPES = {
   thin: 0.2,
   /** Damaged homes of a generated town are kept, looked at and drawn by squares this large (m). */
   square: 1600,
+  /** …and once none of a square's was written for this many pictures (10 s), its buffers are cut to what they hold. */
+  quiet: 600,
   /** In full again only when nearer than the limit by this share of it. */
   margin: 0.05,
   /** Looked at again when the camera has moved by this share of the limit. */
@@ -292,9 +300,10 @@ export const SETTLED_BLOCKS = { size: 4096, most: 600_000, cell: 1000, flat: 0.3
 /**
  * When a tree that moved is drawn anew (REND-53). One within `near` m that moved by `pixels` across or more in the picture, or lost something, at once.
  * Every other waits for the next turn, one picture in `every` (0.1 s): sending a few costs what sending their whole buffers does, 5 MB each in a large
- * city, so it is done seldom, `most` at a time (about 5 ms; estimate). In its turn, one that still moved less stays as it is.
+ * city, so it is done seldom, `most` at a time (about 5 ms; estimate). Each is looked at once in that time; one that moved less stays as it is, and is
+ * looked at again when it moves on or the camera does (`look` of those a picture, 0.1 ms).
  */
-export const TREE_POSES = { near: 800, pixels: 0.5, every: 6, most: 1000 } as const;
+export const TREE_POSES = { near: 800, pixels: 0.5, every: 6, most: 1000, look: 1000 } as const;
 
 /** How a generated town is drawn (Spec 24, Slice C; REND-50): tiles of a quarter section, laid out off the page's thread as the camera comes. */
 export const TOWN_VIEW = {

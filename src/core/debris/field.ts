@@ -1172,9 +1172,9 @@ export class DebrisField {
         this.massSwept += r.def.mass * r.represents;
       };
       for (const r of this.rubbleOf.get(b.id) ?? []) take(r);
-      const reach = (Math.hypot(b.width, b.depth) / 2 + IMPACT.slabMargin + 1) ** 2;
-      for (let i = 0, n = this.settled.length; i < n; i++) {
-        const r = this.settled[i]!;
+      const far = Math.hypot(b.width, b.depth) / 2 + IMPACT.slabMargin + 1;
+      const reach = far ** 2;
+      for (const r of this.settledNear(b.x, b.z, far)) {
         const dx = r.pos.x - b.x;
         const dz = r.pos.z - b.z;
         if (dx * dx + dz * dz < reach && !r.hidden && lyingOnSlab(b, r.pos)) take(r);
@@ -1306,7 +1306,7 @@ export class DebrisField {
 
   /** Within a sliding house's reach, by the piece's largest extent. */
   private inReach(b: Building, p: Piece): boolean {
-    const r = Math.sqrt(b.width * b.width + b.depth * b.depth) / 2 + SLIDE.distance + p.def.dims[0] + 1;
+    const r = slideReach(b) + p.def.dims[0];
     const dx = p.pos.x - b.x;
     const dz = p.pos.z - b.z;
     return dx * dx + dz * dz < r * r;
@@ -1347,8 +1347,7 @@ export class DebrisField {
     const run: SlideRun = { b, near: [], riders: new Map() };
     this.aloftAt.set(b, { x: b.shift?.x ?? 0, z: b.shift?.z ?? 0 });
     this.slides.set(b.id, run);
-    for (let i = 0, n = this.settled.length; i < n; i++) {
-      const p = this.settled[i]!;
+    for (const p of this.settledNear(b.x, b.z, slideReach(b) + this.settledExtent)) {
       if (p.hidden || !this.inReach(b, p)) continue;
       if (!this.isHeavy(p)) run.near.push(p);
       else if (this.inWay(b, p) || this.propsUp(b, p)) this.retake(p, b, time);
@@ -2570,14 +2569,23 @@ export class DebrisField {
     p.vel.x = p.vel.y = p.vel.z = 0;
     p.settledNo = this.settledDropped + this.settled.length;
     this.settled.push(p);
+    const cell = lieKey(p.pos.x, p.pos.z);
+    const here = this.lying.get(cell);
+    if (here) here.push(p);
+    else this.lying.set(cell, [p]);
+    this.settledExtent = Math.max(this.settledExtent, p.def.dims[0]);
     for (const s of this.slides.values()) if (!p.hidden && !this.isHeavy(p) && this.inReach(s.b, p)) s.near.push(p);
   }
 
-  /** Room in the permanent field, once a step: the oldest go. */
+  /** Room in the permanent field, once a step: the oldest go, and some more with them (a 150th), so that the long list isn't moved up at every step. */
   private dropOldest(): void {
-    const n = this.settled.length - this.settledCap;
-    if (n <= 0) return;
+    const over = this.settled.length - this.settledCap;
+    if (over <= 0) return;
+    const n = over + Math.floor(this.settledCap / 150);
+    const left = new Map<number, number>();
     for (const out of this.settled.splice(0, n)) {
+      const cell = lieKey(out.pos.x, out.pos.z);
+      left.set(cell, (left.get(cell) ?? 0) + 1);
       if (!this.isHeavy(out)) continue;
       const [a0, a1, b0, b1] = leanCells(out);
       for (let a = a0; a <= a1; a++)
@@ -2586,7 +2594,25 @@ export class DebrisField {
           if (l?.includes(out)) this.leaning.set(leanKey(a, b), l.filter((q) => q !== out));
         }
     }
+    // (The oldest lie at the front of their squares' lists too.)
+    for (const [cell, k] of left) {
+      const here = this.lying.get(cell)!;
+      if (k < here.length) here.splice(0, k);
+      else this.lying.delete(cell);
+    }
     this.settledDropped += n;
+  }
+
+  /** The settled pieces by the square of the ground they lie in, each square's in the order they settled; and the longest of all so far (m). */
+  private readonly lying = new Map<number, Piece[]>();
+  private settledExtent = 0;
+  /** The settled pieces within `r` m of a place (and some more), in the order they settled: a storm in a large town has 150,000 of them, a house some
+   *  hundred. */
+  private settledNear(x: number, z: number, r: number): Piece[] {
+    const out: Piece[] = [];
+    for (let a = Math.floor((x - r) / LIE_CELL); a <= Math.floor((x + r) / LIE_CELL); a++)
+      for (let b = Math.floor((z - r) / LIE_CELL); b <= Math.floor((z + r) / LIE_CELL); b++) for (const p of this.lying.get(leanKey(a, b)) ?? []) out.push(p);
+    return out.sort((p, q) => p.settledNo! - q.settledNo!);
   }
 }
 
@@ -2594,6 +2620,11 @@ export class DebrisField {
 /** m: how finely heavy pieces at rest are looked up by place: a few houses' width. */
 const LEAN_CELL = 16;
 const leanKey = (a: number, b: number): number => a * 65536 + b;
+/** m: the same for all pieces at rest. */
+const LIE_CELL = 32;
+const lieKey = (x: number, z: number): number => leanKey(Math.floor(x / LIE_CELL), Math.floor(z / LIE_CELL));
+/** m: how far from its middle a sliding house may meet a piece, less the piece's own length. */
+const slideReach = (b: Building): number => Math.sqrt(b.width * b.width + b.depth * b.depth) / 2 + SLIDE.distance + 1;
 /** The cells a heavy piece reaches into: first and last along x, then along z. */
 function leanCells(p: Piece): [number, number, number, number] {
   const r = reachOf(p) + VEHICLE_REACH;

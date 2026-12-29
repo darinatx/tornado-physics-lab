@@ -615,7 +615,8 @@ describe("Spec 04 v2.3–2.4 — a swept slab is clean", () => {
       p.def = sheet("Shingle", 0.4, 0.3, 0.02, 1.5);
       p.resting = true;
       p.rigid = false;
-      (settled ? field.settled : field.pieces).push(p);
+      if (settled) field["settle"](p);
+      else field.pieces.push(p);
       return p;
     };
     const slab = IMPACT.slabTop;
@@ -756,7 +757,7 @@ describe("Spec 04 v2.3–2.4 — a swept slab is clean", () => {
     const behind = panel(-hx - 5, 0.08, 0);
     for (const p of [roof, ahead, beyond, behind]) {
       Object.assign(p, { rigid: false, resting: true });
-      field.settled.push(p);
+      field["settle"](p);
     }
     house.slide = newSlide({ x: 1, y: 0, z: 0 });
     field.startSlide(house, 0);

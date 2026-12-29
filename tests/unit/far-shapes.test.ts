@@ -2,11 +2,12 @@
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import { LAYOUT } from "../../src/config/buildings";
-import { FAR_SHAPES } from "../../src/config/render";
+import { FAR_SHAPES, TREE_POSES } from "../../src/config/render";
 import { panelBase, panelCenter, panelHeight, sectionGeometry, toWorld } from "../../src/core/damage/layout";
 import type { Building } from "../../src/core/damage/types";
 import { FarList, simpleFrom } from "../../src/render/farShapes";
 import type { Eye } from "../../src/render/farShapes";
+import type { HouseLayer } from "../../src/render/houses";
 import { createHouseLayer, flatwise, houseInstances, houseParts, joined } from "../../src/render/houses";
 import type { Inst } from "../../src/render/houses";
 import { createTreeLayer } from "../../src/render/trees";
@@ -269,6 +270,45 @@ describe("Spec 06 v1.48 — simpler shapes from afar", () => {
     expect(Math.min(...Object.values(seen))).toBeGreaterThan(20);
   });
 
+  test("REND-57: once the storm is past, a square of damaged homes keeps no more room than they take, one square a picture; the same is drawn, and a home hit later is drawn right", () => {
+    const list = damaged(90, 23).map((b, i) => Object.assign(b, { x: 3 * FAR_SHAPES.square * (i % 3) + 10 * i }));
+    const layers = [createHouseLayer(), createHouseLayer()] as const;
+    const card = new Card();
+    const homes: Building[] = [];
+    const draw = (which: readonly HouseLayer[] = layers) => which.forEach((l) => l.sync(homes, false, null));
+    draw();
+    for (let n = 0; n < list.length; n += 9) {
+      homes.push(...list.slice(n, n + 9));
+      draw();
+    }
+    const [layer, other] = layers;
+    const room = () => (layer.group.children as THREE.InstancedMesh[]).reduce((n, o) => n + o.instanceMatrix.count, 0);
+    const used = () => (layer.group.children as THREE.InstancedMesh[]).reduce((n, o) => n + o.count, 0);
+    card.draw(layer.group);
+    const [was, had] = [shown(layer.group), room()];
+    expect(had).toBeGreaterThan(1.4 * used());
+    // (Not before it is quiet; then the three squares in three pictures.)
+    for (let k = 1; k < FAR_SHAPES.quiet; k++) draw([layer]);
+    expect(room()).toBe(had);
+    const rooms = Array.from({ length: 6 }, () => (draw([layer]), room()));
+    // (One that happens to have no room to spare stays as it is.)
+    expect(new Set([had, ...rooms]).size).toBeGreaterThan(2);
+    expect(rooms.at(-1)).toBeLessThan(1.1 * used());
+    card.draw(layer.group);
+    expect(card.stale(layer.group)).toBe(0);
+    expectSame(shown(layer.group), was);
+    for (const i of [4, 31, 80]) {
+      const b = homes[i]!;
+      b.panels[1]!.failed = rec("wallPanel", 1);
+      b.siding.forEach((s, k) => (s.failed = k % 2 ? rec("siding", k) : null));
+      b.rev++;
+      draw();
+      card.draw(layer.group);
+      expect(card.stale(layer.group)).toBe(0);
+      expectSame(shown(layer.group), shown(other.group));
+    }
+  });
+
   test("REND-45: houses follow the camera: jumps, a hit from afar, damage colors on the way, the detail zone, another town, a lost context", () => {
     const town = (seed: number) => damaged(400, seed).map((b, i) => Object.assign(b, { x: (i % 2 ? 5000 : 0) + 20 * (i % 20), z: 30 * Math.floor(i / 20) }));
     let list = town(11);
@@ -390,6 +430,34 @@ describe("Spec 06 v1.48 — simpler shapes from afar", () => {
     const fresh = createTreeLayer();
     fresh.sync(stand, 100, false, null, eye);
     expectSame(shown(layer.group), shown(fresh.group));
+  });
+
+  test("REND-53: trees that moved are looked at once, some at every picture, and again only when the camera moves", () => {
+    const specs = sharedTown("mixed").trees!.specs.slice(0, 3000).map((s, i) => ({ ...s, x: 900 + 4 * (i % 40), z: 5 * Math.floor(i / 40) }));
+    const stand = new TreeStand(specs);
+    const layer = createTreeLayer();
+    let looks = 0;
+    stand.states.forEach((s, i) => {
+      let { mode } = s;
+      Object.defineProperty(stand.states[i], "mode", { get: () => (looks++, mode), set: (v: typeof mode) => (mode = v) });
+    });
+    const draw = (x = 0) => {
+      looks = 0;
+      layer.sync(stand, 100, false, null, { x, y: 20, z: 0, far: 3000 });
+      return looks;
+    };
+    draw();
+    // They sway a little, too little to see.
+    stand.states.forEach((s, i) => {
+      Object.assign(s, { lean: 0.05, leanDir: 1 });
+      (stand as unknown as { view: Set<number> }).view.add(i);
+    });
+    const each = Array.from({ length: TREE_POSES.every }, () => draw());
+    expect(each.reduce((a, b) => a + b, 0)).toBe(3000);
+    expect(Math.max(...each)).toBeLessThanOrEqual(Math.ceil(3000 / TREE_POSES.every) + 1);
+    expect(Array.from({ length: 20 }, () => draw()).every((n) => n === 0)).toBe(true);
+    // The camera moves a step: each once more, so many a picture.
+    expect([draw(1), draw(1), draw(1), draw(1), draw(1)]).toEqual([TREE_POSES.look, TREE_POSES.look, TREE_POSES.look, 0, 0]);
   });
 
   test("REND-45: trees follow the camera: jumps, blown over and falling from afar, leaves and branches lost, damage colors, another stand", () => {

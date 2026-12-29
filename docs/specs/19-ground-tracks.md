@@ -271,10 +271,10 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
 
 - **TERR-33** *(v1.10)*: A track holds at hand only what the storm is at: a tile that has been out of the storm's reach (200 m beyond the active
   radius) for 10 s keeps its peaks, directions, dose, states and marks, and drops the cells' own strengths and dose stamps, which are made
-  anew if wind reaches it again; one that only debris has marked is its marks until some does. The track is the same, to the last bit, as one
-  that keeps everything, also where the storm returned, and so is the copy that is drawn. Cost: less than nothing per step (a look at the tiles at
-  hand every 16 s); 8 KB of a tile's 21 go, 8 more
-  where suction vortices passed, and 19 of one with marks alone.
+  anew if wind reaches it again. A tile has peaks, dose, states and marks only once there are any: one that only debris has marked is its marks. The track is
+  the same, to the last bit, as one that keeps everything, also where the storm returned, and so is the copy that is drawn. Cost: less than nothing per step (a
+  look at the tiles at hand every 16 s). Of a violent tornado's 900 tiles a kilometer 30% were ever scoured and half changed state: 8 KB a tile in place of 21, or
+  29 where suction vortices passed.
 
 ## Simplifications / out of scope
 
@@ -393,8 +393,8 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
-- v1.10 (2026-12-29, Phase 16 slice C): what v1.9 says is dropped behind the storm is dropped (TERR-33), and a tile that no wind has reached is only its marks: debris lands far beyond the wind that
-  marks the ground, and each such tile held 21 KB. Approved.
+- v1.10 (2026-12-29, Phase 16 slice C): what v1.9 says is dropped behind the storm is dropped (TERR-33), and a tile holds only
+  what has happened in it: debris lands far beyond the wind that marks the ground, and each such tile held 21 KB. Approved.
 - v1.9 (2026-12-29, Phase 16 slice C): in a generated town the track has no edge but the moving map's, and tiles of it far behind the storm keep peaks, dose and state only; what can be worked out again is dropped and made anew when asked for (Spec 24, TOWN-29). Nothing changes in the hand-made towns. Approved.
 - v1.8 (2026-12-27, BL-135, accepted by the user): TERR-24's limit is in ms, 0.37 a step, which is what 3.5% of the step was before Phase 14 (10.6 ms). As a share it failed (3.8 to 4.0%)
   because the rest of the step got a third cheaper; the track costs what it did, 0.28 ms a step then and 0.29 now. No code changed. Approved.

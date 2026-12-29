@@ -4,7 +4,7 @@
  * nothing lying on the ground can fight it for depth.
  */
 import * as THREE from "three";
-import { RENDER, TOWN_VIEW } from "../config/render";
+import { RENDER, TOWN_VIEW, TRACK_DRAW } from "../config/render";
 import { TERRAIN } from "../config/terrain";
 import { SECTION } from "../config/towns";
 import type { CoverKind } from "../config/terrain";
@@ -235,7 +235,9 @@ export interface Ground {
   /** Show the roughness layer; refreshed for the field and wind at most every 2 s of sim time. */
   setRoughness(on: boolean, terrain: Terrain, s: TornadoState, time: number): void;
   /** Draw the ground damage tracks (Spec 19); reads the track only. */
-  setTrack(track: GroundTrack | null): void;
+  setTrack(track: GroundTrack | null, eye?: { x: number; z: number }): void;
+  /** Bytes the page keeps of the ground marks' textures. */
+  trackBytes(): number;
   /** Show the peak-wind layer over the track (Spec 19 v1.3). */
   setPeakWind(on: boolean): void;
   /** Draw a generated town's ground, out to the horizon round the camera, in place of the square one (REND-50; null: the square one). */
@@ -275,7 +277,7 @@ const WHOLE = `{
   }
 }`;
 
-export function createGround(scene: THREE.Scene, send?: SendRows): Ground {
+export function createGround(scene: THREE.Scene, send?: SendRows, mostRows = Infinity): Ground {
   const size = RENDER.groundSize;
   const farm = farmlandTexture(7);
   farm.repeat.set(size / 1000, size / 1000);
@@ -308,7 +310,7 @@ export function createGround(scene: THREE.Scene, send?: SendRows): Ground {
     wholeRect: { value: new THREE.Vector4(0, 0, 1, 1) },
     wholeSide: { value: new THREE.Vector4() },
   };
-  const trackLayer = new TrackLayer(send);
+  const trackLayer = new TrackLayer(send, Math.min(TRACK_DRAW.most, mostRows));
   const streets = new StreetLayer();
   const roads = new RoadLayer();
   Object.assign(uniforms, trackLayer.uniforms, streets.uniforms, roads.uniforms);
@@ -436,9 +438,10 @@ ${whole ? TownRoads.glslHead : RoadLayer.glslHead}`,
     follow(x, z) {
       if (whole) whole.position.set(Math.round(x / 1000) * 1000, 0, Math.round(z / 1000) * 1000);
     },
-    setTrack(track) {
-      trackLayer.sync(track);
+    setTrack(track, eye) {
+      trackLayer.sync(track, eye);
     },
+    trackBytes: () => trackLayer.bytes,
     setPeakWind(on) {
       trackLayer.setPeakWind(on);
     },

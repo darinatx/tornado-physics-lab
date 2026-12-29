@@ -1659,76 +1659,78 @@ describe("Spec 06 v1.34 — the debris field drawn incrementally", () => {
     };
     const afresh = (list: readonly Piece[], enlarge = 1) => {
       const one = createSettledLayer(1000, 1000);
-      one.sync(list, enlarge, 0, 0);
+      one.sync(list, enlarge, 0, []);
       return shown(one);
     };
     const list = all.slice(0, 20);
-    L.sync(list, 1, 0, 0);
+    L.sync(list, 1, 0, []);
     expect(counts()).toEqual([8, 8, 4]);
     expect(waiting()).toEqual([[[0, 8]], [[0, 8]], [[0, 4]]]);
     upload();
     // Five come to rest: only theirs are uploaded, also when more come before the renderer did.
     list.push(...all.slice(20, 25));
-    L.sync(list, 1, 0, 0);
+    L.sync(list, 1, 0, []);
     expect(counts()).toEqual([8, 8, 8, 1]);
     list.push(all[25]!);
-    L.sync(list, 1, 0, 0);
+    L.sync(list, 1, 0, []);
     expect(waiting()).toEqual([[], [], [[4, 4]], [[0, 2]]]);
     expect(waiting((b) => b.instanceColor!)).toEqual(waiting());
     expect(shown(L)).toEqual(afresh(list));
     upload();
     // None new: nothing.
-    L.sync(list, 1, 0, 0);
+    L.sync(list, 1, 0, []);
     expect(waiting()).toEqual([[], [], [], []]);
-    // Swept rubble hidden (the version bumped): shrunk to nothing where it is drawn.
-    for (const k of [3, 7, 17]) list[k]!.hidden = true;
-    L.sync(list, 1, 0, 1);
+    // Swept rubble hidden: shrunk to nothing where it is drawn.
+    const gone: number[] = [];
+    const hide = (n: number) => ((all[n]!.hidden = true), gone.push(n));
+    for (const k of [17, 3, 7]) hide(k);
+    L.sync(list, 1, 0, gone);
     expect(waiting()).toEqual([[[3, 5]], [], [[1, 1]], []]);
     expect(waiting((b) => b.instanceColor!)).toEqual([[], [], [], []]);
     expect(shown(L)).toEqual(afresh(list));
     upload();
-    L.sync(list, 1, 0, 2);
+    L.sync(list, 1, 0, gone);
     expect(waiting()).toEqual([[], [], [], []]);
     // The sim drops nine from the front: they stay where they lie, and one hidden later is still found.
     const before = shown(L);
     list.splice(0, 9);
-    L.sync(list, 1, 9, 2);
+    L.sync(list, 1, 9, gone);
     expect(waiting()).toEqual([[], [], [], []]);
     expect(shown(L)).toEqual(before);
-    list[12 - 9]!.hidden = true;
-    L.sync(list, 1, 9, 3);
+    hide(12);
+    L.sync(list, 1, 9, gone);
     expect(waiting()).toEqual([[], [[4, 1]], [], []]);
     expect(shown(L).length).toBe(before.length - 1);
     upload();
     // Enlarged: all there is written afresh.
-    L.sync(list, 2, 9, 3);
+    L.sync(list, 2, 9, gone);
     expect(shown(L)).toEqual(afresh(list, 2));
     // Full: the oldest block makes room.
-    L.sync(list, 1, 9, 3);
+    L.sync(list, 1, 9, gone);
     list.push(...all.slice(26, 60));
-    L.sync(list, 1, 9, 3);
+    L.sync(list, 1, 9, gone);
     expect(L.blocks.length).toBe(5);
     expect(shown(L)).toEqual(afresh(list).slice(-shown(L).length));
     expect(shown(L).length).toBeGreaterThan(32);
     // More dropped than were ever drawn, then another run.
-    L.sync(all.slice(50), 1, 200, 3);
+    L.sync(all.slice(50), 1, 200, gone);
     expect(shown(L)).toEqual(afresh(all.slice(50)));
-    L.sync(all.slice(0, 5), 1, 0, 0);
+    L.sync(all.slice(0, 5), 1, 0, []);
     expect(shown(L)).toEqual(afresh(all.slice(0, 5)));
     // REND-55: thin pieces far off are drawn without their edges, near ones and thick ones whole; and whole again once one is near.
     const near = { x: 0, y: 2, z: 200, far: 2800 };
     const away = { ...near, x: -2000 };
-    const sides = (eye: typeof near) => (L.sync(all.slice(0, 5), 1, 0, 0, eye), L.blocks.map((b) => (b.geometry.index ?? b.geometry.attributes.position!).count / 6));
+    const sides = (eye: typeof near) => (L.sync(all.slice(0, 5), 1, 0, [], eye), L.blocks.map((b) => (b.geometry.index ?? b.geometry.attributes.position!).count / 6));
     expect([sides(near), sides(away), sides(near)]).toEqual([[6], [2], [6]]);
     const { min, max } = new THREE.Box3().setFromBufferAttribute(L.blocks[0]!.geometry.attributes.position as THREE.BufferAttribute);
     expect([...min.toArray(), ...max.toArray()]).toEqual([-0.5, -0.5, -0.5, 0.5, 0.5, 0.5]);
     const chunk = { ...all[5]!, def: { ...all[5]!.def, dims: [1, 1, 0.5] as [number, number, number] } } as Piece;
     const M = createSettledLayer(40, 8);
-    M.sync([all[0]!, chunk], 1, 0, 0, away);
+    M.sync([all[0]!, chunk], 1, 0, [], away);
     expect(M.blocks.map((b) => (b.geometry.index ?? b.geometry.attributes.position!).count / 6)).toEqual([2, 6]);
     // Pieces in another square of the ground have a block of their own.
     const other = { ...all[6]!, pos: { x: 1500, y: 0, z: 200 } } as Piece;
-    M.sync([all[0]!, other, all[1]!], 1, 0, 0);
+    M.sync([all[0]!, other, all[1]!], 1, 0, []);
     expect(M.blocks.map((b) => b.count)).toEqual([2, 1]);
     // paper and insulation coming to rest append to the field: its version unchanged
     const S = { mx: 0, mz: 0, c: 1, s: 0, vx: 0, vz: 0, k: 1, meso: 0, wu: 0, ru: 3000, ue: 1600, un: -500, te: 0.29, tn: 0.13, zb: 1000, tx: 0, tz: 0, tvx: 0, tvz: 0, rMax: 100, wCore: 0, b: 0 };

@@ -346,6 +346,8 @@ interface Square {
   solid: RunMesh | null;
   gables: RunMesh;
   homes: number;
+  /** Pictures since a home of it was written. */
+  quiet: number;
 }
 
 export function createHouseLayer(): HouseLayer {
@@ -356,7 +358,7 @@ export function createHouseLayer(): HouseLayer {
   const [plain, twoSided] = [new THREE.MeshLambertMaterial(), new THREE.MeshLambertMaterial({ side: THREE.DoubleSide })];
   const flat = { shape: flatBox(box), size: FAR_SHAPES.thin };
   const mesh = (g: THREE.BufferGeometry, step?: number, simple: Simple | null = null) => new RunMesh(group, g, g === gable ? twoSided : plain, step, simple);
-  const squares: Square[] = [{ boxes: mesh(box), solid: null, gables: mesh(gable, MOST_GABLES), homes: 0 }];
+  const squares: Square[] = [{ boxes: mesh(box), solid: null, gables: mesh(gable, MOST_GABLES), homes: 0, quiet: 0 }];
   const bySquare = new Map<string, Square>();
   /** Each home's square, and its number there. */
   let at: { o: Square; k: number }[] = [];
@@ -373,7 +375,7 @@ export function createHouseLayer(): HouseLayer {
       const key = `${Math.floor(b.x / FAR_SHAPES.square)} ${Math.floor(b.z / FAR_SHAPES.square)}`;
       let o = bySquare.get(key);
       if (!o) {
-        bySquare.set(key, (o = { boxes: mesh(box, undefined, flat), solid: mesh(box, 1), gables: mesh(gable, MOST_GABLES), homes: 0 }));
+        bySquare.set(key, (o = { boxes: mesh(box, undefined, flat), solid: mesh(box, 1), gables: mesh(gable, MOST_GABLES), homes: 0, quiet: 0 }));
         squares.push(o);
       }
       at.push({ o, k: o.homes++ });
@@ -384,6 +386,7 @@ export function createHouseLayer(): HouseLayer {
       o.boxes.append(l.map((h) => h.boxes.filter((b) => !thick(b)).map(flatwise)));
       o.solid!.append(l.map((h) => h.boxes.filter(thick)));
       o.gables.append(l.map((h) => h.gables));
+      o.quiet = 0;
     }
   }
 
@@ -423,10 +426,18 @@ export function createHouseLayer(): HouseLayer {
             o.solid.write(k, h.boxes.filter(thick), crossed.has(i));
           } else o.boxes.write(k, h.boxes, crossed.has(i));
           o.gables.write(k, h.gables);
+          o.quiet = 0;
         }
       }
       lastList = buildings;
       lastColors = damageColors;
+      // The storm is past a square: its homes need no room to grow (one square a picture; a hand-made town keeps its room).
+      const past = squares.findIndex((o, k) => k > 0 && ++o.quiet > FAR_SHAPES.quiet && o.quiet < Infinity);
+      if (past > 0) {
+        const o = squares[past]!;
+        for (const r of [o.boxes, o.solid, o.gables]) r?.tighten();
+        o.quiet = Infinity;
+      }
       for (const o of squares) for (const r of [o.boxes, o.solid, o.gables]) r?.done();
     },
     show(frustum, far) {

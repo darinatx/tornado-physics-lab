@@ -53,7 +53,7 @@ const view = createRenderer(
   app,
   () => sim.world.buildings,
   () => sim.debris.pieces,
-  () => ({ pieces: sim.debris.settled, dropped: sim.debris.settledDropped, version: sim.debris.settledVersion }),
+  () => ({ pieces: sim.debris.settled, dropped: sim.debris.settledDropped, hidden: sim.debris.settledHidden }),
   () => null, // (no detailed houses in the storm: Spec 09 v0.32)
   () => sim.world.trees,
   () => ({ pieces: sim.debris.aloft, version: sim.aloftVersion }),

@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.22) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.23) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -397,8 +397,8 @@ pose came in (BL-032).
 Mobile homes slide 1.2 m off their piers in one step still, by the rule (Spec 22 v1.7): 488 of
 them in eight violent passes over the park moved nothing through a wall.
 
-**Cost.** A moved body per sliding house in the engine, and a scan of the permanent field when an anchorage
-fails, then only of what lies within reach; the colliders are built once per slide, not per step. The
+**Cost.** A moved body per sliding house in the engine, and a look at the pieces at rest in the squares of ground round it when an
+anchorage fails (v3.23), then only at what lies within reach; the colliders are built once per slide, not per step. The
 house is redrawn, and sent to the view (0.07 ms), each step it moves. A house carries its slide's fields from
 the start, empty: adding and deleting them as it slid made its object slow to read everywhere, and the town
 pass 18% slower. Measured in the phase doc.
@@ -861,6 +861,7 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
   hit at rest, one just made, one from above, and in a building that changed or slides.
 - **DEB-55** *(v3.16)*: A heavy piece below `HEAVY.fullCcd` does without the full sweep, by a house as at a typed building, and none gets through a standing part at any speed.
   *(v3.20)* Nor is one that lies still driven into a part when another heavy piece comes down on it: its middle stays outside.
+- **DEB-57** *(v3.23)*: A house that begins to slide finds every piece at rest within its reach, and a swept slab every one that lies on it, in the order they came to rest, as looking through all of them does; also once the oldest have made room.
 
 ## Simplifications / out of scope
 
@@ -895,6 +896,7 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.23 (2026-12-29, Phase 16 slice C): the pieces at rest are kept by the 32 m square of ground they lie in, and a house that begins to slide or is swept looks only in those round it (DEB-57). It looked through all 150,000, and in a city such a house comes several times a second: 0.2 ms of a step there. When the oldest make room, a 150th of the field goes at once, not a few at every step, each time moving up the whole list (0.15 to 0.24 ms). **Cost:** one entry in a list for each piece that comes to rest. The hand-made towns are as they were: none of their storms fills the field. Approved.
 - v3.22 (2026-12-29, Phase 16 slice C): in a generated town a heavy piece that got no farther than 0.5 m in 10 s is laid to rest where it is once the tornado is 3 radii of maximum wind away, awake or not, a pile at a time as sleeping ones are (v3.12). Without it one trembling piece kept its whole pile in the engine for good, and the tile under it (Spec 24, TOWN-29). **Cost:** less than nothing: fewer bodies. The hand-made towns are as they were. Approved.
 - v3.21 (2026-12-29, Phase 16 slice C): in a generated town the map's edge moves with the storm. **Cost:** none for the hand-made towns; one comparison for each low piece at a damage step in a generated one. Approved.
 - v3.20 (2026-12-28, Phase 15 slice D): a heavy piece's middle is checked for having crossed a standing part whenever it moved more than half its thickness in a step, not only when it was already that fast as the step began (DEB-55). Hit

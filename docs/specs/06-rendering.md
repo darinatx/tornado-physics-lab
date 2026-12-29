@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.59) — Phases 1–4, 9, 10, 12–16
+Status: Approved (v1.61) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -479,7 +479,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   The moment anything of it breaks, goes or moves, it is drawn with all its parts, and so it is while the camera is in it or within 3 m of its walls or roof.
 - **REND-53** *(v1.57)*: A tree is redrawn when one can see that it moved: its top by half a pixel or more since it was last drawn, or its leaves, damage or
   fall. Within 800 m of the eye that is at once, farther off in one picture of six, at most 1,000 trees then. One whose move doesn't show stays as
-  it is until it does, because it sways on or the camera comes.
+  it is until it does, because it sways on or the camera comes. *(v1.60)* A tree far off is looked at once after it moved, a sixth of those waiting in each
+  picture, and again only when the camera has moved, 1,000 a picture.
 - **REND-54** *(v1.58)*: The numbers of what stands in the simulated town (houses, typed buildings, trees, poles and wires, vehicles far off) are on the graphics
   card in blocks of 4,096 slots with a buffer each. A change is sent to its own block only, in one piece, when the block is drawn next; a draw reads one
   block, and what is drawn is what the layer wrote.
@@ -490,6 +491,9 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   - *Wires* are left out from where even the thickest would be too faint to be drawn (2 km): the picture is the same.
   - The distance is how deep in the picture the nearest thing of its cell or square lies, so nothing changes too early. Everything else about them is as near: place, turn, size and color.
   - The damaged homes of a generated town are kept and drawn by squares of 1,600 m, each with buffers of its own: only squares in view are drawn, and more of them never have the others sent anew.
+- **REND-56** *(v1.60)*: The ground track of a long path is drawn round the camera, wherever on the map that is: the 16,384 tiles nearest to it have a row in the texture (some 18 km of
+  a violent tornado's path; the ground is out of sight by 12 km), and the others are drawn again when the camera comes back.
+- **REND-57** *(v1.61)*: Once none of its homes was drawn anew for 10 s, a square of a generated town's damaged homes has no more room than they take (within 10%), one square a picture; what is drawn stays the same, and a home hit later is drawn as it is.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -795,6 +799,10 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.61 (2026-12-29, Phase 16 slice C): what a picture in the middle of a city costs the page. Debris at rest that is hidden since is found by its number, not by looking through all there is (REND-33: 0.9 ms a picture); a small piece looks only
+  at the sliding homes near it (REND-40: 0.4 ms); a square of damaged homes the storm has left is cut to what it holds (REND-57). **Cost:** none in the physics step. Approved.
+- v1.60 (2026-12-29, Phase 16 slice C): ground marks on long paths (REND-56): those farther than 6 km from the middle of the map weren't drawn, and a texture has no room for those of a 50 km path. Trees that moved
+  too little to be seen were looked at again in every sixth picture, all 100,000 of them after 10 km of a large city: 10 ms, and one picture in six late (REND-53). **Cost:** none in the physics step. Approved.
 - v1.59 (2026-12-29, Phase 16 slice C): what is too small to see from afar isn't drawn (REND-55), debris at rest and damaged homes are drawn by squares of the ground (REND-33). On a path of 15 km through a large city a picture had
   grown to 19 million triangles, all debris and all damaged homes of the way among them. **Cost:** none in the physics step. Approved.
 - v1.58 (2026-12-29, Phase 16 slice C): what stands in the town is on the graphics card in small blocks (REND-54). Over a large city the layers' buffers had grown

@@ -19,6 +19,8 @@ export interface Placed {
 
 /** Room for this many times the parts there are at first: a house in pieces takes up to three times a whole one's. */
 const ROOM = 2;
+/** Room to spare by this factor isn't worth new buffers. */
+const SPARE = 1.1;
 /** Runs left behind are closed up once they are this share of those in use. */
 const WASTE = 0.5;
 /** Things added later are looked at so many together. */
@@ -94,7 +96,7 @@ export class RunMesh {
     const { runs } = this;
     const r = this.rank[i]!;
     const left = runs.fit(r, list.length, tight);
-    if (runs.end > this.mesh!.instanceMatrix.count) this.grow();
+    if (runs.end > this.mesh!.instanceMatrix.count) this.move(ROOM * runs.held);
     else if (left) this.put(left.start, left.room, []);
     this.put(runs.start(r), runs.room(r), list);
   }
@@ -144,13 +146,18 @@ export class RunMesh {
     return from.map((r, k) => (k < from.length - 1 ? runs.start(r) : runs.end));
   }
 
-  /** Larger buffers. */
-  private grow(): void {
+  /** Nothing is written here any more: no more room than the parts take. (`done` after it.) */
+  tighten(): void {
+    if (this.mesh && this.mesh.instanceMatrix.count > SPARE * this.runs.held) this.move(this.runs.held);
+  }
+
+  /** To buffers of this many slots. */
+  private move(slots: number): void {
     const [m0, c0] = this.numbers();
     const { children } = this.group;
     const place = children.indexOf(this.mesh!);
     this.cells!.dispose();
-    this.make(ROOM * this.runs.held);
+    this.make(slots);
     // (In the old one's place among the layer's meshes.)
     children.splice(place, 0, children.pop()!);
     this.pack(m0, c0);

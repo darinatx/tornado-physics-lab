@@ -56,7 +56,7 @@ export interface Environment {
   readonly ground: Ground;
 }
 
-export function createEnvironment(scene: THREE.Scene, sendRows?: SendRows): Environment {
+export function createEnvironment(scene: THREE.Scene, sendRows?: SendRows, mostRows?: number): Environment {
   const sky = new THREE.Color(0x8793a0);
   scene.background = sky;
   scene.fog = new THREE.Fog(sky, 2500, 12000);
@@ -68,7 +68,7 @@ export function createEnvironment(scene: THREE.Scene, sendRows?: SendRows): Envi
   scene.add(sun);
 
   // Ground by cover, with the roughness layer (Spec 17).
-  const ground = createGround(scene, sendRows);
+  const ground = createGround(scene, sendRows, mostRows);
 
   // Cloud deck: a plane facing down, so it's visible from below only.
   const cloudTex = cloudTexture(11);

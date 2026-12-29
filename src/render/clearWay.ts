@@ -16,6 +16,8 @@ import type { Vec3 } from "../core/math/vec";
 /** Cells of the town's grid (m), and how far from a building a body's middle may be to reach it. */
 const CELL = 40;
 const MARGIN = 25;
+/** m: how far most bodies reach from their middle, at most. */
+const SMALL = 5;
 /** More than a standing wall's or parapet's plate reaches out of its building's outline (m). */
 const PLATE = 0.5;
 const key = (i: number, j: number) => (i + 4096) * 8192 + (j + 4096);
@@ -91,6 +93,8 @@ export function createClearWay(): ClearWay {
   let others: Site[] = [];
   let grid = new Map<number, Cell>();
   let sliding: Site[] = [];
+  /** Those that a body reaching at most `SMALL` may be beside, by its cell. */
+  const slidingBy = new Map<number, Site[]>();
   let lastT = -Infinity;
   const from: Vec3 = { x: 0, y: 0, z: 0 };
   const to: Vec3 = { x: 0, y: 0, z: 0 };
@@ -156,6 +160,17 @@ export function createClearWay(): ClearWay {
       if (touched) for (const i of touched) look(sites[i]!);
       else sites.forEach(look);
       others.forEach(look);
+      slidingBy.clear();
+      for (const s of sliding) {
+        const R = s.r + SMALL + s.slid + 1;
+        const [x, z] = [s.x + s.sx, s.z + s.sz];
+        for (let i = Math.floor((x - R) / CELL); i <= Math.floor((x + R) / CELL); i++)
+          for (let j = Math.floor((z - R) / CELL); j <= Math.floor((z + R) / CELL); j++) {
+            const l = slidingBy.get(key(i, j));
+            if (l) l.push(s);
+            else slidingBy.set(key(i, j), [s]);
+          }
+      }
     },
     clear(dims, poses, a, b) {
       P = poses;
@@ -179,9 +194,9 @@ export function createClearWay(): ClearWay {
       for (const s of near.sites) {
         if (low > s.top) continue;
         const R = s.r + reach + half;
-        const [dx, dz] = [x - s.x - s.sx, z - s.z - s.sz];
-        const [ex, ez] = [x - s.x, z - s.z];
-        if (dx * dx + dz * dz > R * R && ex * ex + ez * ez > R * R) continue;
+        const ex = x - s.x;
+        const ez = z - s.z;
+        if (ex * ex + ez * ez > R * R && (ex - s.sx) ** 2 + (ez - s.sz) ** 2 > R * R) continue;
         if (!ready) {
           // (Farther than the grid looks: drawn at the states.)
           if (reach + half > MARGIN) return false;
@@ -241,10 +256,17 @@ export function createClearWay(): ClearWay {
     },
     stirred: (t) => sliding.some((s) => s.slidAt > t),
     beside(r, poses, o, t) {
-      for (const s of sliding) {
-        if (s.slidAt <= t || poses[o + 1]! - r > s.top) continue;
+      const x = poses[o]!;
+      const z = poses[o + 2]!;
+      const low = poses[o + 1]! - r;
+      // (In the middle of a city some hundred homes slide at once: a small body looks only at those by its cell.)
+      const near = r <= SMALL ? slidingBy.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) : sliding;
+      if (!near) return false;
+      for (const s of near) {
+        if (s.slidAt <= t || low > s.top) continue;
         const R = s.r + r + s.slid + 1;
-        const [dx, dz] = [poses[o]! - s.x - s.sx, poses[o + 2]! - s.z - s.sz];
+        const dx = x - s.x - s.sx;
+        const dz = z - s.z - s.sz;
         if (dx * dx + dz * dz < R * R) return true;
       }
       return false;

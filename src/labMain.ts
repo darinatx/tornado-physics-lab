@@ -127,7 +127,7 @@ const view = createRenderer(
   app,
   drawnBuildings,
   () => lab?.sim.debris.pieces ?? [],
-  () => (lab ? { pieces: lab.sim.debris.settled, dropped: lab.sim.debris.settledDropped, version: lab.sim.debris.settledVersion } : { pieces: [], dropped: 0, version: 0 }),
+  () => (lab ? { pieces: lab.sim.debris.settled, dropped: lab.sim.debris.settledDropped, hidden: lab.sim.debris.settledHidden } : { pieces: [], dropped: 0, hidden: [] }),
   () => (lab ? { view: lab.sim.detail, spot: null } : null),
   // Trees on the lots (Spec 15 v1.5).
   () => lab?.sim.world.trees ?? null,

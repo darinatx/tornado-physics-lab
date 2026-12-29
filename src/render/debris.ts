@@ -42,11 +42,24 @@ export function debrisInstance(p: Pick<Piece, "def" | "kind" | "pos" | "q" | "re
 function writeInstance(M: Float32Array, o: number, p: Pick<Piece, "def" | "kind" | "pos" | "q" | "resting">, enlargeSmall: number): void {
   const { dims } = p.def;
   const enlarge = enlargeSmall === 1 || COMPONENT_KINDS.has(p.kind) ? 1 : enlargeSmall;
-  const [sx, sy, sz] = [dims[0] * enlarge, dims[2] * enlarge, dims[1] * enlarge];
+  // (One constant each: taking them out of lists took most of the time here.)
+  const sx = dims[0] * enlarge;
+  const sy = dims[2] * enlarge;
+  const sz = dims[1] * enlarge;
   const { pos, q } = p;
-  const [x, y, z, w] = [q[0], q[1], q[2], q[3]];
-  const [x2, y2, z2] = [x + x, y + y, z + z];
-  const [xx, xy, xz, yy, yz, zz, wx, wy, wz] = [x * x2, x * y2, x * z2, y * y2, y * z2, z * z2, w * x2, w * y2, w * z2];
+  const x = q[0];
+  const y = q[1];
+  const z = q[2];
+  const w = q[3];
+  const xx = 2 * x * x;
+  const xy = 2 * x * y;
+  const xz = 2 * x * z;
+  const yy = 2 * y * y;
+  const yz = 2 * y * z;
+  const zz = 2 * z * z;
+  const wx = 2 * w * x;
+  const wy = 2 * w * y;
+  const wz = 2 * w * z;
   M[o] = (1 - (yy + zz)) * sx;
   M[o + 1] = (xy + wz) * sx;
   M[o + 2] = (xz - wy) * sx;
@@ -94,7 +107,8 @@ export interface SettledLayer {
   readonly group: THREE.Group;
   /** The blocks in use, the oldest first. */
   readonly blocks: readonly THREE.InstancedMesh[];
-  sync(settled: readonly Piece[], enlarge: number, dropped: number, version: number, eye?: Eye | null): void;
+  /** `hidden`: the numbers since the start of the pieces hidden so far, in the order they were. */
+  sync(settled: readonly Piece[], enlarge: number, dropped: number, hidden: readonly number[], eye?: Eye | null): void;
 }
 
 /** A block: its mesh, the box round what is in it, the square it belongs to (`thin`: of pieces that lose their edges from afar), and for each piece in
@@ -123,15 +137,18 @@ export function createSettledLayer(capacity: number = SETTLED_BLOCKS.most, size:
   const scl = new THREE.Vector3();
   const color = new THREE.Color();
   let blocks: SettledBlock[] = [];
-  /** The block of each square that has room. */
-  const filling = new Map<string, SettledBlock>();
+  /** Each square's blocks, the oldest first; the last has room. */
+  const squares = new Map<string, SettledBlock[]>();
   /** Pieces written so far. */
   let written = 0;
-  let last = { list: null as readonly Piece[] | null, enlarge: -1, version: -1 };
+  /** Of the hidden ones, those looked at. */
+  let looked = 0;
+  let last = { list: null as readonly Piece[] | null, enlarge: -1 };
+  const squareOf = (p: Piece, thin: boolean) => `${Math.floor(p.pos.x / SETTLED_BLOCKS.cell)} ${Math.floor(p.pos.z / SETTLED_BLOCKS.cell)} ${thin}`;
 
   function open(key: string, thin: boolean): SettledBlock {
     const old = (blocks.length + 1) * size > capacity ? blocks.shift() : undefined;
-    if (old && filling.get(old.key) === old) filling.delete(old.key);
+    if (old && squares.get(old.key)!.shift() && !squares.get(old.key)!.length) squares.delete(old.key);
     const mesh = old?.mesh ?? new THREE.InstancedMesh(shape, material, size);
     if (!old) {
       mesh.setColorAt(0, color.setHex(0xffffff));
@@ -141,7 +158,9 @@ export function createSettledLayer(capacity: number = SETTLED_BLOCKS.most, size:
     mesh.count = 0;
     const b = { mesh, box: new THREE.Box3().makeEmpty(), key, thin, ids: [], slots: [] };
     blocks.push(b);
-    filling.set(key, b);
+    const square = squares.get(key);
+    if (square) square.push(b);
+    else squares.set(key, [b]);
     return b;
   }
   function clear(): void {
@@ -150,21 +169,36 @@ export function createSettledLayer(capacity: number = SETTLED_BLOCKS.most, size:
       mesh.dispose();
     }
     blocks = [];
-    filling.clear();
+    squares.clear();
   }
   /** REND-33: a piece hidden since (swept rubble, one a shifting house moved) shrinks to nothing where it is drawn. */
-  function shrink(settled: readonly Piece[], dropped: number): void {
-    for (const { mesh, ids, slots } of blocks) {
-      const runs = new ChangedSlots();
-      for (let k = ids.length - 1; k >= 0 && ids[k]! >= dropped; k--) {
-        if (slots[k]! < 0 || !settled[ids[k]! - dropped]!.hidden) continue;
-        const n = settledCopies(settled[ids[k]! - dropped]!);
-        for (let c = 0; c < n; c++) mesh.setMatrixAt(slots[k]! + c, zero);
-        runs.add(slots[k]!, n);
-        slots[k] = -1;
-      }
-      runs.mark(mesh.instanceMatrix);
+  function shrink(settled: readonly Piece[], dropped: number, hidden: readonly number[]): void {
+    const runs = new Map<SettledBlock, ChangedSlots>();
+    for (; looked < hidden.length; looked++) {
+      const n = hidden[looked]!;
+      const p = settled[n - dropped];
+      if (!p) continue;
+      for (const thin of [true, false])
+        for (const b of squares.get(squareOf(p, thin)) ?? []) {
+          const { ids, slots, mesh } = b;
+          if (!ids.length || n < ids[0]! || n > ids.at(-1)!) continue;
+          // (A block's numbers go up.)
+          let [k, end] = [0, ids.length];
+          while (k < end) {
+            const mid = (k + end) >> 1;
+            if (ids[mid]! < n) k = mid + 1;
+            else end = mid;
+          }
+          if (ids[k] !== n || slots[k]! < 0) continue;
+          const copies = settledCopies(p);
+          for (let c = 0; c < copies; c++) mesh.setMatrixAt(slots[k]! + c, zero);
+          let run = runs.get(b);
+          if (!run) runs.set(b, (run = new ChangedSlots()));
+          run.add(slots[k]!, copies);
+          slots[k] = -1;
+        }
     }
+    for (const [b, run] of runs) run.mark(b.mesh.instanceMatrix);
   }
 
   return {
@@ -172,12 +206,13 @@ export function createSettledLayer(capacity: number = SETTLED_BLOCKS.most, size:
     get blocks() {
       return blocks.map((b) => b.mesh);
     },
-    sync(settled, enlarge, dropped, version, eye = null) {
+    sync(settled, enlarge, dropped, hidden, eye = null) {
       const total = dropped + settled.length;
       if (settled !== last.list || enlarge !== last.enlarge || total < written) {
         clear();
         written = dropped;
-      } else if (version !== last.version) shrink(settled, dropped);
+      } else shrink(settled, dropped, hidden);
+      looked = hidden.length;
       const fresh = new Map<SettledBlock, number>();
       // (More dropped than were ever drawn: on from the first there is.)
       for (written = Math.max(written, dropped); written < total; written++) {
@@ -187,8 +222,8 @@ export function createSettledLayer(capacity: number = SETTLED_BLOCKS.most, size:
         const copies = settledCopies(p);
         const d = debrisInstance(p, enlarge);
         const thin = d.scale[1] <= SETTLED_BLOCKS.flat;
-        const key = `${Math.floor(p.pos.x / SETTLED_BLOCKS.cell)} ${Math.floor(p.pos.z / SETTLED_BLOCKS.cell)} ${thin}`;
-        let b = filling.get(key);
+        const key = squareOf(p, thin);
+        let b = squares.get(key)?.at(-1);
         if (!b || b.mesh.count + copies > size) b = open(key, thin);
         const { mesh, box } = b;
         if (!fresh.has(b)) fresh.set(b, mesh.count);
@@ -213,7 +248,7 @@ export function createSettledLayer(capacity: number = SETTLED_BLOCKS.most, size:
       }
       const from = eye ? (eye.far * SETTLED_BLOCKS.flat) / FAR_SHAPES.size : Infinity;
       for (const { mesh, box, thin } of blocks) mesh.geometry = thin && eye && box.distanceToPoint(scl.set(eye.x, eye.y, eye.z)) > from ? flat : shape;
-      last = { list: settled, enlarge, version };
+      last = { list: settled, enlarge };
     },
   };
 }

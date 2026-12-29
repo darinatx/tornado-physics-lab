@@ -9,12 +9,13 @@ import type { Piece } from "../../src/core/debris/piece";
 import { createRng } from "../../src/sim/rng";
 import { baseState } from "../helpers";
 import { exactHouse, median, rec as hrec } from "../houseHelpers";
+import { SLIDE } from "../../src/config/buildings";
 import type { Part } from "../../src/config/buildings";
 import { panelCenter } from "../../src/core/damage/layout";
 import { PRESETS } from "../../src/config/presets";
 import { createSim } from "../../src/sim/loop";
 import { IMPACT } from "../../src/config/impacts";
-import { insideLocal, overSlab, toLocal } from "../../src/core/impact/envelope";
+import { insideLocal, lyingOnSlab, overSlab, toLocal } from "../../src/core/impact/envelope";
 import type { Building } from "../../src/core/damage/types";
 import type { Vec3 } from "../../src/core/math/vec";
 import { airDensity, windAloft, type AloftStorm } from "../../src/core/storm/aloft";
@@ -371,6 +372,46 @@ describe("Spec 04 — debris", () => {
       return f.pieces.map((p) => [p.pos, p.vel, p.q, p.resting]);
     };
     expect(run()).toEqual(run());
+  });
+
+  test("DEB-57: a house that slides, and a swept slab, find the pieces at rest near them as looking through all does, also once the oldest have made room", () => {
+    const f = new DebrisField(3, 400, 1500);
+    const rng = createRng(8);
+    const away = { ...baseState({ vMax: 30 }), center: { x: 90000, z: 0 } };
+    const houses = Array.from({ length: 24 }, (_, i): Building => ({ ...exactHouse(), id: i, x: 40 * (i % 6) - 100, z: 40 * Math.floor(i / 6) - 60, yaw: rng() }));
+    const lie = (n: number) => {
+      for (let to = f.settledDropped + f.settled.length + n, k = 0; f.settledDropped + f.settled.length < to; k++) {
+        f.spawnFrom(houses[k % 24]!, rec("roofCover", k % 4));
+        for (const p of f.pieces) {
+          p.pos = { x: 260 * (rng() - 0.5), y: 0, z: 200 * (rng() - 0.5) };
+          p.resting = true;
+        }
+        f.step(1 / 60, away, "open", true, k / 60);
+      }
+    };
+    const slides = (f as unknown as { slides: Map<number, { near: Piece[] }> }).slides;
+    let found = 0;
+    for (const [round, n] of [400, 900, 600, 1200].entries()) {
+      lie(n);
+      expect(f.settled.length).toBeLessThanOrEqual(1500);
+      for (const b of houses.slice(6 * round, 6 * round + 3)) {
+        const r = Math.hypot(b.width, b.depth) / 2 + SLIDE.distance + 1;
+        const all = f.settled.filter((p) => !p.hidden && Math.hypot(p.pos.x - b.x, p.pos.z - b.z) < r + p.def.dims[0]);
+        f.startSlide(b, 1);
+        expect(slides.get(b.id)!.near).toEqual(all);
+        slides.clear();
+        found += all.length;
+      }
+      for (const b of houses.slice(6 * round + 3, 6 * round + 6)) {
+        const on = f.settled.filter((p) => !p.hidden && lyingOnSlab(b, p.pos)).map((p) => p.settledNo);
+        const had = f.settledHidden.length;
+        f.spawnFrom(b, rec("sweep", 0));
+        expect(f.settledHidden.slice(had).filter((k) => on.includes(k))).toEqual(on);
+        found += on.length;
+      }
+    }
+    expect(f.settledDropped).toBeGreaterThan(1000);
+    expect(found).toBeGreaterThan(150);
   });
 
   test("DEB-09: pieces above the cloud base are removed as lofted", () => {

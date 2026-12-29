@@ -145,6 +145,8 @@ export interface SimRenderer {
     fullShapes(on: boolean): void;
     /** A generated town's tiles: held, in full, still to come, drawn; and their buffers (bytes). */
     tileStats(): ReturnType<TownView["stats"]> | null;
+    /** Bytes of the numbers the page keeps of what is drawn (each is on the graphics card too), by layer. */
+    buffers(): Record<string, number>;
     /** Wait until the graphics card has drawn everything it was given. */
     finish(): void;
     skip(part: ScenePart, off: boolean): void;
@@ -187,7 +189,7 @@ export function createRenderer(
   host: HTMLElement,
   getBuildings: () => readonly Building[],
   getDebris: () => readonly Piece[] = () => [],
-  getSettled: () => { pieces: readonly Piece[]; dropped: number; version: number } = () => ({ pieces: [], dropped: 0, version: 0 }),
+  getSettled: () => { pieces: readonly Piece[]; dropped: number; hidden: readonly number[] } = () => ({ pieces: [], dropped: 0, hidden: [] }),
   /** Detailed houses (Spec 09 slice B) and the detail spot, if any. */
   getDetail: () => { view: DetailView; spot: { x: number; z: number; r: number } | null } | null = () => null,
   /** The town's trees (Spec 15), if any. */
@@ -251,7 +253,7 @@ export function createRenderer(
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(50, host.clientWidth / host.clientHeight, 1, 30000);
-  const env = createEnvironment(scene, rowSender(renderer));
+  const env = createEnvironment(scene, rowSender(renderer), renderer.capabilities.maxTextureSize);
   const baseSky = (scene.background as THREE.Color).clone();
 
   // Wind arrows.
@@ -678,7 +680,7 @@ export function createRenderer(
       env.ground.setCover(curr.groundCover);
       env.ground.setRoughness(!!layers.roughness, curr.terrain, curr.tornado, curr.time);
       env.ground.setPeakWind(!!layers.peakWind);
-      env.ground.setTrack(curr.groundTrack);
+      env.ground.setTrack(curr.groundTrack, camera.position);
       // Houses and trees in simpler shapes from where on it doesn't show (REND-45).
       const eye = { ...camera.position, far: fullShapes ? Infinity : simpleFrom(camera.fov, renderer.getDrawingBufferSize(bufSize).y) };
       // (What has joined the storm. A town's other homes are drawn with their tiles.)
@@ -739,7 +741,7 @@ export function createRenderer(
         puffs.sync(up.pieces, up.version, debrisScale, t);
         puffs.update(t, camera, renderer.getDrawingBufferSize(bufSize).y, renderer.getPixelRatio());
         const st = getSettled();
-        settledLayer.sync(st.pieces, debrisScale, st.dropped, st.version, eye);
+        settledLayer.sync(st.pieces, debrisScale, st.dropped, st.hidden, eye);
       }
 
       // (What the storm layer draws in its own way isn't brought up to date, REND-41.)
@@ -872,6 +874,23 @@ export function createRenderer(
         return { calls, triangles };
       },
       tileStats: () => town?.view?.stats() ?? null,
+      buffers() {
+        const out: Record<string, number> = {};
+        const named = new Map<THREE.Object3D, string>([[houses.group, "homes"], [blocks.group, "buildings"], [trees.group, "trees"], [poles.group, "poles"], [vehicles.group, "vehicles"], [settledLayer.group, "at rest"], ...(town?.view ? [[town.view.group, "tiles"] as const] : [])]);
+        const had = new Set<unknown>();
+        for (const top of scene.children)
+          top.traverse((o) => {
+            const m = o as THREE.InstancedMesh;
+            for (const a of [...Object.values(m.geometry?.attributes ?? {}), m.instanceMatrix, m.instanceColor]) {
+              const { array } = (a as THREE.InterleavedBufferAttribute | undefined)?.data ?? (a as THREE.BufferAttribute | undefined) ?? {};
+              if (!array || had.has(array.buffer)) continue;
+              had.add(array.buffer);
+              const name = named.get(top) ?? "other";
+              out[name] = (out[name] ?? 0) + array.buffer.byteLength;
+            }
+          });
+        return { ...out, "ground marks": env.ground.trackBytes() };
+      },
       fullShapes(on) {
         fullShapes = on;
       },

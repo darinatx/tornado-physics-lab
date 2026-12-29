@@ -9,6 +9,7 @@ import { qrot } from "../../src/core/structure/framing";
 import type { Vec3 } from "../../src/core/math/vec";
 import { createPoleView, createTreeView, createVehicleView } from "../../src/render/bodyView";
 import type { BodyView } from "../../src/render/bodyView";
+import { IMPACT } from "../../src/config/impacts";
 import { createClearWay } from "../../src/render/clearWay";
 import { createAloftLayer, createDebrisLayer, debrisInstance } from "../../src/render/debris";
 import { createDisplaySmoother } from "../../src/render/displaySmoother";
@@ -312,6 +313,35 @@ describe("Spec 06 v1.45 — bodies drawn between the sim's states", () => {
       }
     }
     expect(last).toBeCloseTo(p.pos.x, 9);
+  });
+
+  test("REND-40: among many sliding houses, each body beside one is found: small ones by their place, large ones, and those beside a house that has gone far", () => {
+    const rng = createRng(5);
+    const houses = Array.from({ length: 120 }, (_, i): Building => ({ ...exactHouse(), id: i, x: 30 * (i % 12) - 180, z: 30 * Math.floor(i / 12) - 150, yaw: rng() }));
+    const way = createClearWay();
+    way.note(houses, [], 1);
+    const went = houses.map((h, i) => {
+      if (i % 3) return null;
+      const far = i % 2 ? 60 : 4;
+      return (h.shift = { x: far * Math.sin(i), z: far * Math.cos(i) });
+    });
+    way.note(houses, [], 2);
+    const P = new Float64Array(7);
+    let found = 0;
+    for (let k = 0; k < 4000; k++) {
+      [P[0], P[1], P[2]] = [500 * (rng() - 0.5), 8 * rng(), 500 * (rng() - 0.5)];
+      const r = k % 5 ? 3 * rng() : 5 + 12 * rng();
+      const is = houses.some((h, i) => {
+        const w = went[i];
+        const R = Math.hypot(h.width, h.depth) / 2 + IMPACT.slabMargin + r + (w ? Math.hypot(w.x, w.z) : 0) + 1;
+        return w && P[1]! - r <= IMPACT.slabTop + h.wallHeight + h.roofRise && Math.hypot(P[0]! - h.x - w.x, P[2]! - h.z - w.z) < R;
+      });
+      expect(way.beside(r, P, 0, 1.5)).toBe(is);
+      found += +is;
+      expect(way.beside(r, P, 0, 2)).toBe(false);
+    }
+    expect(found).toBeGreaterThan(400);
+    expect(found).toBeLessThan(3600);
   });
 
   test("REND-40, IMP-01: over a tornado's pass, no piece is drawn on its way through a wall, roof or slab, nor its corners farther into one than the sim has them; those in flight move at every draw", async () => {
@@ -767,15 +797,15 @@ describe("Spec 06 v1.47 — the ground track sent a part at a time", () => {
   const tile = (ti: number, tj: number) => {
     const k = ++serial;
     return {
-      ti, tj, version: 1, cover: new Uint8Array(CELLS), kv: new Float32Array(CELLS).fill(1), ks: new Float32Array(CELLS).fill(1), state: new Uint8Array(CELLS),
+      ti, tj, version: 1, cover: new Uint8Array(CELLS), strengths: { kv: new Float32Array(CELLS).fill(1), ks: new Float32Array(CELLS).fill(1) }, state: new Uint8Array(CELLS),
       peak: new Float32Array(CELLS).fill(20 + (k % 50)), dir: new Uint8Array(CELLS).fill(k % 256), dose: new Float32Array(CELLS).fill(k % 7), mark: new Uint8Array(CELLS).fill((k * 13) % 256),
     } as unknown as TrackTile;
   };
   /** What the ground's shader reads for a tile: its row of the atlas by way of the index (null: nothing there). */
   const drawn = (l: TrackLayer, c: ReturnType<typeof card>, t: TrackTile) => {
     const u = l.uniforms;
-    const [size, off] = [u.trackIdx.value.x, u.trackIdx.value.y];
-    const e = c.bind(u.trackIndex.value).subarray(4 * (t.ti + off + (t.tj + off) * size));
+    const size = u.trackIdx.value.x;
+    const e = c.bind(u.trackIndex.value).subarray(4 * ((t.ti & (size - 1)) + (t.tj & (size - 1)) * size));
     if (e[2]! < 128) return null;
     const s = e[0]! + 256 * e[1]!;
     return { texels: [...c.bind(u.trackAtlas.value).subarray(4 * CELLS * s, 4 * CELLS * (s + 1))], peaks: [...c.bind(u.trackPeak.value).subarray(CELLS * s, CELLS * (s + 1))] };
@@ -867,6 +897,51 @@ describe("Spec 06 v1.47 — the ground track sent a part at a time", () => {
       draw(30, other);
       check(other.list);
       expect(drawn(l, c, list[7]!)).toBeNull();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test("REND-56: of a path longer than there are rows for, the tiles nearest to the camera are drawn, far from the middle of the map too, and the others again when it comes back", () => {
+    let clock = 1000;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    try {
+      const c = card();
+      const l = new TrackLayer(c.send, 128);
+      // 50 km, a tile or two wide; the storm goes along it, and the camera with it.
+      const all = Array.from({ length: 780 }, (_, k) => tile(k - 390, k % 7 === 0 ? 3 : 2));
+      const track = { list: [] as TrackTile[], version: 1 };
+      const draw = (x: number, n: number) => {
+        for (let k = 0; k < n; k++) {
+          clock += 1000 / 60;
+          l.sync(track as unknown as GroundTrack, { x, z: 160 });
+          for (const t of [l.uniforms.trackAtlas.value, l.uniforms.trackPeak.value, l.uniforms.trackIndex.value]) c.bind(t);
+        }
+      };
+      const middle = (t: TrackTile) => (t.ti + 0.5) * 64;
+      let gone = 0;
+      const check = (x: number) => {
+        const near = track.list.filter((t) => Math.abs(middle(t) - x) < 3400);
+        expect(near.length).toBeGreaterThan(50);
+        for (const t of near) expect(drawn(l, c, t)?.texels, `tile ${t.ti} from ${x}`).toEqual([...trackTexels(t)]);
+        // (128 tiles are 8.2 km, all to one side at the end of the path. The index tells tiles apart within 16 km of the camera.)
+        const far = track.list.filter((t) => Math.abs(middle(t) - x) > 8700 && Math.abs(middle(t) - x) < 15_800);
+        for (const t of far) expect(drawn(l, c, t) === null, `tile ${t.ti} from ${x}`).toBe(true);
+        gone += far.length;
+      };
+      for (let k = 0; k < all.length; k += 10) {
+        track.list.push(...all.slice(k, k + 10));
+        track.version++;
+        draw(middle(all[k]!), 30);
+        if (k % 100 === 0 && k > 100) check(middle(all[k]!));
+      }
+      expect(l.uniforms.trackAtlas.value.image.height).toBe(128);
+      // Back along it, and to its middle in one jump.
+      for (const x of [15_000, -20_000, 0]) {
+        draw(x, 40);
+        check(x);
+      }
+      expect(gone).toBeGreaterThan(500);
     } finally {
       now.mockRestore();
     }

@@ -99,6 +99,10 @@ export class WholeTown implements RoadMap {
   at(x: number, z: number): { i: number; j: number } {
     return { i: Math.floor((x - this.x0) / TILE), j: Math.floor((z - this.z0) / TILE) };
   }
+  /** …and its number. */
+  keyAt(x: number, z: number): number {
+    return this.key(Math.floor((x - this.x0) / TILE), Math.floor((z - this.z0) / TILE));
+  }
   /** Whether homes or streets of a neighborhood are in it. */
   built(i: number, j: number): boolean {
     return this.tiles.ageAt(i, j) !== null;

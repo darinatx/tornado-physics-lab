@@ -233,9 +233,15 @@ export function createTreeLayer(): TreeLayer {
   const dmg: Partial<Record<MeshKey, THREE.InstancedBufferAttribute>> = {};
   // Leaves left as last drawn, and the losses since the leaf layer last took them.
   let leafDrawn = new Float32Array(0);
-  /** Trees that moved and aren't posed anew yet, the longest waiting first; the pictures since their last turn (REND-53). */
+  /** Trees that moved and aren't posed anew yet (REND-53), the longest waiting first: those not looked at since; those whose move shows, for the next
+   *  turn; those whose move didn't show from where the camera was. */
   const late = new Set<number>();
+  const due = new Set<number>();
+  const small = new Set<number>();
+  /** Pictures since the last turn; where the camera was last; and how many of `small` weren't looked at from there. */
   let waited = 0;
+  let from: Eye | null = null;
+  let unseen = 0;
   /** How each was drawn: how far its crown leaned east and south (m), its damage, its leaves. */
   let as = new Float32Array(0);
   /** Trees that have their slots. */
@@ -456,7 +462,11 @@ export function createTreeLayer(): TreeLayer {
   /** How far tree i is from the eye (m). */
   function awayFrom(stand: TreeStand, i: number, eye: Eye | null): number {
     const t = stand.specs[i]!;
-    return eye ? Math.hypot(t.x - eye.x, eye.y, t.z - eye.z) : 0;
+    return eye ? Math.sqrt((t.x - eye.x) ** 2 + eye.y ** 2 + (t.z - eye.z) ** 2) : 0;
+  }
+  /** Is the camera somewhere else than when they were last looked at? */
+  function came(eye: Eye | null): boolean {
+    return small.size > 0 && (!from || !eye || from.x !== eye.x || from.y !== eye.y || from.z !== eye.z || from.far !== eye.far);
   }
   /** Would tree i look different if it were posed anew (REND-53)? */
   function shows(stand: TreeStand, i: number, eye: Eye | null): boolean {
@@ -464,7 +474,7 @@ export function createTreeLayer(): TreeLayer {
     if (!eye || s.mode !== "standing" || s.dod !== as[4 * i + 2] || Math.fround(s.leafLeft) !== as[4 * i + 3]) return true;
     const t = stand.specs[i]!;
     // Its top's way since, and how large that is in the picture: FAR_SHAPES.size covers FAR_SHAPES.pixels at `eye.far`.
-    const way = (Math.hypot(s.lean * Math.cos(s.leanDir) - as[4 * i]!, s.lean * Math.sin(s.leanDir) - as[4 * i + 1]!) * t.height) / pressureZ(t);
+    const way = (Math.sqrt((s.lean * Math.cos(s.leanDir) - as[4 * i]!) ** 2 + (s.lean * Math.sin(s.leanDir) - as[4 * i + 1]!) ** 2) * t.height) / pressureZ(t);
     return (way / FAR_SHAPES.size) * FAR_SHAPES.pixels * eye.far >= TREE_POSES.pixels * awayFrom(stand, i, eye);
   }
 
@@ -590,27 +600,41 @@ export function createTreeLayer(): TreeLayer {
       if (stand.specs.length > had) extend(stand, eye);
       const crossed = distance.crossed(eye, FAR_SHAPES.trees);
       for (const i of crossed) cross(i, stand.specs[i]!.kind === "pine" ? "pine" : "hardwood");
-      if (!all && known === had && !crossed.length && stand.version === lastVersion && falling.size === 0 && !bodies?.moving.size && !stand.leanChanged && !late.size) return;
+      if (!all && known === had && !crossed.length && stand.version === lastVersion && falling.size === 0 && !bodies?.moving.size && !stand.leanChanged && !late.size && !due.size && !unseen && !came(eye)) return;
       const M = meshes!;
       const posed = (i: number) => {
-        late.delete(i);
+        for (const l of [late, due, small]) l.delete(i);
         pose(stand, i, time, damageColors, !all);
       };
       if (all) {
-        late.clear();
+        for (const l of [late, due, small]) l.clear();
+        unseen = 0;
         for (let i = 0; i < stand.specs.length; i++) posed(i);
       } else {
         for (let i = had; i < known; i++) posed(i);
         for (const l of [stand.takeViewChanges(), [...falling], bodies?.moving ?? []])
           for (const i of l) {
             if (awayFrom(stand, i, eye) <= TREE_POSES.near && shows(stand, i, eye)) posed(i);
-            else late.add(i);
+            else if (!due.has(i)) late.add(i);
           }
+        const look = (at: Set<number>, n: number) => {
+          for (const i of at) {
+            if (n-- <= 0) break;
+            at.delete(i);
+            (shows(stand, i, eye) ? due : small).add(i);
+          }
+        };
+        if (came(eye)) unseen = small.size;
+        from = eye && { ...eye };
+        const again = Math.min(unseen, TREE_POSES.look);
+        unseen -= again;
+        look(small, again);
+        // (All that wait are looked at by the turn, some at every picture.)
+        look(late, Math.ceil(late.size / (TREE_POSES.every - waited)));
         if (++waited >= TREE_POSES.every) {
           waited = 0;
           let n: number = TREE_POSES.most;
-          for (const i of late) {
-            if (!shows(stand, i, eye)) continue;
+          for (const i of due) {
             if (n-- <= 0) break;
             posed(i);
           }

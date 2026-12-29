@@ -5,7 +5,7 @@
  * the track only.
  */
 import * as THREE from "three";
-import { RENDER, TRACK_DRAW } from "../config/render";
+import { TRACK_DRAW } from "../config/render";
 import type { GroundTrack, TrackTile } from "../sim/groundTrack";
 import { strengthsOf, TRACK_TILE_M } from "../sim/groundTrack";
 import { TRACK } from "../config/terrain";
@@ -117,6 +117,8 @@ export function peakWindAlpha(v: number): number {
 }
 
 const ROW = 1024;
+/** No farther than the index tells tiles apart, whichever way the camera goes before they are settled anew (m). */
+const MOST_REACH = (TRACK_DRAW.index / 2) * TRACK_TILE_M - TRACK_DRAW.step;
 
 function rowTexture(data: Uint8Array, w: number, h: number, format: THREE.PixelFormat): THREE.DataTexture {
   const t = new THREE.DataTexture(data, w, h, format);
@@ -130,7 +132,7 @@ export class TrackLayer {
     trackAtlas: { value: null as unknown as THREE.DataTexture },
     trackIndex: { value: null as unknown as THREE.DataTexture },
     trackRows: { value: 1 },
-    trackIdx: { value: new THREE.Vector3(1, 0, TRACK_TILE_M) }, // size, offset, tile size (m)
+    trackIdx: { value: new THREE.Vector2(TRACK_DRAW.index, TRACK_TILE_M) }, // size, tile size (m)
     trackPeak: { value: null as unknown as THREE.DataTexture }, // the peak-wind layer's bytes, same rows
     trackPeakOn: { value: 0 },
   };
@@ -139,12 +141,18 @@ export class TrackLayer {
   private peak: THREE.DataTexture;
   /** A larger atlas on its way to the graphics card, `sent` of its rows there; the old one is drawn until all are. */
   private growing: { atlas: THREE.DataTexture; peak: THREE.DataTexture; rows: number; sent: number; keep: number } | null = null;
-  private readonly idxSize: number;
-  private readonly idxOff: number;
-  private readonly idxData: Uint8Array;
+  private readonly idxData = new Uint8Array(TRACK_DRAW.index ** 2 * 4);
+  /** The index's rows to send: from, to. */
+  private idxRows: [number, number] = [Infinity, 0];
   private readonly index: THREE.DataTexture;
   private track: GroundTrack | null = null;
   private readonly slot = new Map<TrackTile, number>();
+  /** Rows given back, and how many were ever given out. */
+  private free: number[] = [];
+  private given = 0;
+  /** Where the camera was when the tiles within `reach` (m) of it were last settled on. */
+  private at: { x: number; z: number } | null = null;
+  private reach = MOST_REACH;
   private readonly seen = new Map<TrackTile, number>();
   private seenVersion = -1;
   private lastRound = -Infinity;
@@ -154,18 +162,22 @@ export class TrackLayer {
   private readonly texels = new Uint8Array(ROW * 4);
   private readonly peaks = new Uint8Array(ROW);
 
-  /** `send` puts some rows of a texture on the graphics card. Without it a texture goes whole. */
-  constructor(private readonly send: SendRows = (t) => void (t.needsUpdate = true)) {
-    this.idxSize = Math.ceil(RENDER.groundSize / TRACK_TILE_M) + 2;
-    this.idxOff = Math.floor(this.idxSize / 2);
-    this.idxData = new Uint8Array(this.idxSize * this.idxSize * 4);
-    this.index = rowTexture(this.idxData, this.idxSize, this.idxSize, THREE.RGBAFormat);
+  /** `send` puts some rows of a texture on the graphics card. Without it a texture goes whole. `most`: tiles that can have a row. */
+  constructor(
+    private readonly send: SendRows = (t) => void (t.needsUpdate = true),
+    private readonly most: number = TRACK_DRAW.most,
+  ) {
+    this.index = rowTexture(this.idxData, TRACK_DRAW.index, TRACK_DRAW.index, THREE.RGBAFormat);
+    this.index.wrapS = this.index.wrapT = THREE.RepeatWrapping;
     this.uniforms.trackIndex.value = this.index;
-    this.uniforms.trackIdx.value.set(this.idxSize, this.idxOff, TRACK_TILE_M);
     const rows = 64;
     this.atlas = rowTexture(new Uint8Array(ROW * rows * 4), ROW, rows, THREE.RGBAFormat);
     this.peak = rowTexture(new Uint8Array(ROW * rows), ROW, rows, THREE.RedFormat);
     this.use(rows);
+  }
+
+  get bytes(): number {
+    return [this.atlas, this.peak, this.index, this.growing?.atlas, this.growing?.peak].reduce((n, t) => n + ((t?.image.data as Uint8Array | undefined)?.byteLength ?? 0), 0);
   }
 
   private use(rows: number): void {
@@ -217,12 +229,42 @@ export class TrackLayer {
     if (on) this.peak.needsUpdate = true;
   }
 
-  /** Called at every draw: bring the textures nearer to the track, a part of the changed tiles at a time (Spec 06, REND-43). */
-  sync(track: GroundTrack | null): void {
+  /** Is a tile within `reach` of where the camera was? */
+  private near(t: TrackTile): boolean {
+    const half = TRACK_TILE_M / 2;
+    return !this.at || Math.max(Math.abs(t.ti * TRACK_TILE_M + half - this.at.x), Math.abs(t.tj * TRACK_TILE_M + half - this.at.z)) < this.reach;
+  }
+
+  /** The changed tiles among those that have a row, or get one now: all within reach of the camera, which is less far if they are more than `most`. */
+  private changed(track: GroundTrack): TrackTile[] {
+    let near = track.list.filter((t) => this.near(t));
+    while (near.length > this.most) {
+      this.reach *= 0.95;
+      near = near.filter((t) => this.near(t));
+    }
+    for (const [t, s] of this.slot) {
+      if (this.near(t)) continue;
+      this.slot.delete(t);
+      this.free.push(s);
+      if (this.seen.delete(t)) this.point(t, null);
+    }
+    const round = near.filter((t) => this.seen.get(t) !== t.version);
+    for (const t of round) if (!this.slot.has(t)) this.slot.set(t, this.free.pop() ?? this.given++);
+    // (New tiles have the last rows, so neighbors in the list are neighbors in the atlas.)
+    return round.sort((a, b) => this.slot.get(a)! - this.slot.get(b)!);
+  }
+
+  /** Called at every draw: bring the textures nearer to the track, a part of the changed tiles at a time (Spec 06, REND-43); of a long path, those of
+   *  its tiles that are nearest to the camera, `eye` (REND-56). */
+  sync(track: GroundTrack | null, eye: { x: number; z: number } | null = null): void {
     if (track !== this.track) {
       this.track = track;
       this.slot.clear();
       this.seen.clear();
+      this.free = [];
+      this.given = 0;
+      this.at = null;
+      this.reach = MOST_REACH;
       this.round = [];
       this.done = 0;
       this.seenVersion = -1;
@@ -234,15 +276,15 @@ export class TrackLayer {
     if (!track) return;
     if (this.done >= this.round.length) {
       const now = performance.now();
-      if (track.version === this.seenVersion || now - this.lastRound < TRACK_DRAW.everyMs) return;
+      const came = !!eye && !(this.at && Math.hypot(eye.x - this.at.x, eye.z - this.at.z) < TRACK_DRAW.step);
+      if ((track.version === this.seenVersion && !came) || now - this.lastRound < TRACK_DRAW.everyMs) return;
+      if (came) [this.at, this.reach] = [{ x: eye.x, z: eye.z }, MOST_REACH];
       this.lastRound = now;
       this.seenVersion = track.version;
-      this.round = track.list.filter((t) => this.seen.get(t) !== t.version);
+      this.round = this.changed(track);
       this.done = 0;
-      for (const t of this.round) if (!this.slot.has(t)) this.slot.set(t, this.slot.size);
-      // (New tiles have the last rows, so neighbors in the list are neighbors in the atlas.)
-      this.round.sort((a, b) => this.slot.get(a)! - this.slot.get(b)!);
-      if (this.slot.size > this.rows) return this.grow(this.slot.size);
+      this.sendIndex();
+      if (this.given > this.rows) return this.grow(this.given);
     }
     const to = Math.min(this.round.length, this.done + Math.min(TRACK_DRAW.rows, Math.ceil(this.round.length / TRACK_DRAW.over)));
     const [atlas, peak] = [this.atlas.image.data as Uint8Array, this.peak.image.data as Uint8Array];
@@ -255,7 +297,7 @@ export class TrackLayer {
     for (; this.done < to; this.done++) {
       const t = this.round[this.done]!;
       const s = this.slot.get(t)!;
-      if (!this.seen.has(t)) this.place(t, s);
+      if (!this.seen.has(t)) this.point(t, s);
       this.seen.set(t, t.version);
       atlas.set(trackTexels(t, this.texels), s * ROW * 4);
       peak.set(peakTexels(t, this.peaks), s * ROW);
@@ -267,15 +309,20 @@ export class TrackLayer {
       last = s;
     }
     put();
+    this.sendIndex();
   }
 
-  /** Tell the ground's shader where in the atlas a tile is. */
-  private place(t: TrackTile, s: number): void {
-    const ix = t.ti + this.idxOff;
-    const iz = t.tj + this.idxOff;
-    if (ix < 0 || iz < 0 || ix >= this.idxSize || iz >= this.idxSize) return;
-    this.idxData.set([s & 255, (s >> 8) & 255, 255, 255], (ix + iz * this.idxSize) * 4);
-    this.index.needsUpdate = true;
+  /** Tell the ground's shader which row of the atlas a tile has (null: none any more). */
+  private point(t: TrackTile, s: number | null): void {
+    const n = TRACK_DRAW.index;
+    const row = t.tj & (n - 1);
+    this.idxData.set(s === null ? [0, 0, 0, 0] : [s & 255, (s >> 8) & 255, 255, 255], ((t.ti & (n - 1)) + row * n) * 4);
+    this.idxRows = [Math.min(this.idxRows[0], row), Math.max(this.idxRows[1], row + 1)];
+  }
+  private sendIndex(): void {
+    const [from, to] = this.idxRows;
+    if (from < to) this.send(this.index, from, to);
+    this.idxRows = [Infinity, 0];
   }
 
   /** GLSL for the ground material: tints diffuseColor by the track at world (x, z). */
@@ -283,7 +330,7 @@ export class TrackLayer {
 uniform sampler2D trackAtlas;
 uniform sampler2D trackIndex;
 uniform float trackRows;
-uniform vec3 trackIdx;
+uniform vec2 trackIdx;
 uniform sampler2D trackPeak;
 uniform float trackPeakOn;
 // The peak-wind layer's scale (Spec 19 v1.3; peakWindColor).
@@ -296,11 +343,11 @@ ${PEAK_WIND_SCALE.stops.slice(1).map((h, i) => `  c = mix(c, vec3(${hexVec(h)}),
 float trackHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 // paved: how much of the pixel is pavement, which has no plants to flatten or soil to show (v1.5).
 vec3 trackTint(vec3 base, vec2 wxz, float lawn, float paved) {
-  vec2 tc = floor(wxz / trackIdx.z);
-  vec4 e = texture2D(trackIndex, (tc + trackIdx.y + 0.5) / trackIdx.x);
+  vec2 tc = floor(wxz / trackIdx.y);
+  vec4 e = texture2D(trackIndex, (tc + 0.5) / trackIdx.x);
   if (e.b < 0.5) return base;
   float slot = floor(e.r * 255.0 + 0.5) + 256.0 * floor(e.g * 255.0 + 0.5);
-  vec2 cell = floor((wxz - tc * trackIdx.z) / 2.0);
+  vec2 cell = floor((wxz - tc * trackIdx.y) / 2.0);
   float u = (cell.x + cell.y * 32.0 + 0.5) / 1024.0;
   vec4 t = texture2D(trackAtlas, vec2(u, (slot + 0.5) / trackRows));
   vec3 c = base;

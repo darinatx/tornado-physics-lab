@@ -16,7 +16,7 @@ import { TerrainCache, TerrainSender } from "../core/terrain/roughness";
 import { SurfaceCache, SurfaceSender } from "../core/storm/surface";
 import { DetailView } from "./detailBackend";
 import { GroundTrack, packTile } from "./groundTrack";
-import type { TileMsg, TrackTile } from "./groundTrack";
+import type { TileMsg } from "./groundTrack";
 import type { Sim } from "./loop";
 import { TownHome, isUntouched } from "./towns/home";
 import { isGenerated } from "./towns/townId";
@@ -249,7 +249,8 @@ export class SimHost {
   private detailSent = new Map<number, number>();
   private inspSent = new Map<number, unknown>();
   private failSent = new Map<number, number>();
-  private tileSent = new Map<TrackTile, number>();
+  /** Each ground tile's version last sent, in the order of the track's list. */
+  private tileSent: number[] = [];
   private trackVersion = -1;
   /** Until this frame, tiles that changed may still wait for their turn. */
   private trackUntil = 0;
@@ -285,7 +286,7 @@ export class SimHost {
     this.detailSent.clear();
     this.inspSent.clear();
     this.failSent.clear();
-    this.tileSent.clear();
+    this.tileSent = [];
     this.trackVersion = -1;
     this.track = null;
   }
@@ -497,15 +498,21 @@ export class SimHost {
     let track: FrameMsg["track"] = null;
     if (T !== this.track || T.version !== this.trackVersion || now < this.trackUntil) {
       if (T !== this.track || T.version !== this.trackVersion) this.trackUntil = now + SIM_DEFAULTS.trackEvery;
+      if (T !== this.track) this.tileSent = [];
       this.track = T;
       this.trackVersion = T.version;
       const tiles: TileMsg[] = [];
-      for (let k = 0; k < T.list.length; k++) {
+      const [had, every] = [this.tileSent, SIM_DEFAULTS.trackEvery];
+      // (Their turns come by their number: only those whose turn it is are looked at.)
+      for (let k = (every - (now % every)) % every; k < had.length; k += every) {
         const t = T.list[k]!;
-        const had = this.tileSent.get(t);
-        if (had !== undefined && ((k + now) % SIM_DEFAULTS.trackEvery !== 0 || had === t.version)) continue;
-        this.tileSent.set(t, t.version);
-        tiles.push(packTile(t, had === undefined));
+        if (had[k] === t.version) continue;
+        had[k] = t.version;
+        tiles.push(packTile(t, false));
+      }
+      for (const t of T.list.slice(had.length)) {
+        had.push(t.version);
+        tiles.push(packTile(t, true));
       }
       if (tiles.length) track = tiles;
     }
@@ -578,10 +585,10 @@ export function transferables(m: FromHost): Transferable[] {
 // Mirror (main thread)
 
 /** What the app reads of the sim (Spec 08 v1.11): `Sim`'s reading side, and its commands. */
-export type AppSim = Omit<Pick<
+export type AppSim = Pick<
   Sim,
   "advance" | "setParams" | "setTimeScale" | "reset" | "stop" | "stopped" | "time" | "params" | "snapshot" | "timeScale" | "world" | "detail" | "detailFocus" | "setDetailFocus" | "detailSpotRadius" | "detailStepMs" | "detailLagging" | "debris" | "dt" | "seed" | "aloftVersion" | "town"
->, "debris"> & { readonly debris: Omit<Sim["debris"], "settledHidden"> };
+>;
 
 type Command = Extract<ToHost, { seq: number }>;
 type Unsequenced<T> = T extends unknown ? Omit<T, "seq"> : never;
@@ -612,6 +619,7 @@ export class SimMirror implements AppSim {
   private readonly aloftList: Piece[] = [];
   private aloftVer = 0;
   private readonly settledList: Piece[] = [];
+  private settledHidden: number[] = [];
   private settledDroppedN = 0;
   private settledVer = 0;
   private readonly view = new DetailView();
@@ -674,6 +682,7 @@ export class SimMirror implements AppSim {
       this.aloftList.length = 0;
       this.settledList.length = 0;
       this.settledDroppedN = 0;
+      this.settledHidden = [];
       this.view.clear();
       this.terrain = new TerrainCache();
       this.surface = new SurfaceCache();
@@ -760,7 +769,10 @@ export class SimMirror implements AppSim {
     const drop = S.dropped - this.settledDroppedN;
     if (drop > 0) this.settledList.splice(0, drop);
     this.settledDroppedN = S.dropped;
-    for (const n of S.hidden ?? []) if (n >= S.dropped) this.settledList[n - S.dropped]!.hidden = true;
+    for (const n of S.hidden ?? []) {
+      this.settledHidden.push(n);
+      if (n >= S.dropped) this.settledList[n - S.dropped]!.hidden = true;
+    }
     this.settledVer = S.version;
     // Detailed houses.
     const V = this.view;
@@ -944,6 +956,7 @@ export class SimMirror implements AppSim {
       settled: this.settledList,
       settledDropped: this.settledDroppedN,
       settledVersion: this.settledVer,
+      settledHidden: this.settledHidden,
       massSpawned: mass.spawned,
       massLofted: mass.lofted,
       massSkipped: mass.skipped,
