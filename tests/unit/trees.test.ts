@@ -25,6 +25,7 @@ import type { TreeEvent } from "../../src/core/trees/load";
 import { z0At } from "../../src/core/terrain/roughness";
 import { CITY, containsPoint, generateNeighborhood } from "../../src/sim/city";
 import { createRng } from "../../src/sim/rng";
+import { inCells } from "../../src/render/cellDraws";
 import { TownRoughness, townCover } from "../../src/sim/terrain";
 import type { Building } from "../../src/core/damage/types";
 import { solidOf } from "../geometry";
@@ -1464,10 +1465,11 @@ describe("Spec 15 v1.8 — drawing damage", () => {
       const a = M[k].geometry.attributes.aDmg as InstanceType<typeof THREE.BufferAttribute>;
       return [a.getX(slot), a.getY(slot), a.getZ(slot)];
     };
+    const { order } = inCells(trees.length, (i) => trees[i]!);
     const crownSlot = (i: number) => {
-      // The slot is the crown mesh's order of that kind.
+      // The slot is its place among its kind, in the order of the cells (REND-51).
       const kind = trees[i]!.kind;
-      return trees.slice(0, i).filter((t) => t.kind === kind).length;
+      return [...order].filter((j) => trees[j]!.kind === kind).indexOf(i);
     };
     const [area, mask, share] = dmgOf("hardwood", crownSlot(h));
     expect(area).toBeCloseTo(0.35, 6);
@@ -1486,7 +1488,7 @@ describe("Spec 15 v1.8 — drawing damage", () => {
     expect(dmgOf("hlimbs", 0)).toEqual(dmgOf("hardwood", crownSlot(h)));
     // Debarked: pale wood on trunk and limbs; a stripped crown's color between leaf and torn.
     const c = new THREE.Color();
-    M.trunk.getColorAt(h2, c);
+    M.trunk.getColorAt(order.indexOf(h2), c);
     expect(c.getHex()).toBe(0xd6c8a6);
     M.hlimbs.getColorAt(1, c);
     expect(c.getHex()).toBe(0xd6c8a6);

@@ -10,10 +10,10 @@ import { FAR_SHAPES } from "../config/render";
 import { LAYOUT, TWO_STORY } from "../config/buildings";
 import { CORE_ROOM, doorPanel, faceTangent, interiorWalls, LOCAL_NORMALS, lowerWall, panelBase, panelCenter, panelHeight, sectionGeometry, townDoorX, toWorld } from "../core/damage/layout";
 import type { Building } from "../core/damage/types";
+import { inCells } from "./cellDraws";
 import { FarList } from "./farShapes";
 import type { Eye } from "./farShapes";
-import { SlotRuns } from "./slotRuns";
-import { ChangedSlots } from "./uploads";
+import { RunMesh } from "./runMesh";
 
 /** DOD color bands: 1–2 yellow, 3–4 orange, 5–6 red-orange, 7–8 red, 9–10 purple. */
 export const DOD_COLORS = [0, 0xe9cf5b, 0xe9cf5b, 0xf08c3a, 0xf08c3a, 0xe05a2e, 0xe05a2e, 0xc42b3a, 0xc42b3a, 0x7d2a8c, 0x7d2a8c] as const;
@@ -48,12 +48,8 @@ export type HouseDraw = Record<MeshName, Inst[]>;
 /** Slab top (m): shared with the impact envelope (Spec 10). */
 const SLAB = IMPACT.slabTop;
 const BOLTS = 8;
-/** Slots made for each one in use at first: a house in pieces takes up to three times an intact one's. */
-const ROOM = 2;
 /** Slots a near, intact house takes, about: all the far ones may come near. */
 const INTACT = 24;
-/** Runs left behind are closed up once they take more than this share of the ones in use. */
-const WASTE = 0.5;
 
 const yawQ = (a: number): Q => [0, Math.sin(a / 2), 0, Math.cos(a / 2)];
 function mul(a: Q, b: Q): Q {
@@ -196,36 +192,79 @@ const SAME = 1e-6;
  * other (m).
  */
 export function joined(list: readonly Inst[], seam = 0): Inst[] {
-  const out: Inst[] = list.map((i) => ({ p: [...i.p], q: i.q, s: [...i.s], color: i.color }));
+  let out: Inst[] = list.map((i) => ({ p: [...i.p], q: i.q, s: [...i.s], color: i.color }));
   // (Along the wall or the eave, then up the slope, then a story onto the one below.)
   for (const axis of [0, 2, 1] as const) {
-    const [u, v] = [(axis + 1) % 3, (axis + 2) % 3] as [0 | 1 | 2, 0 | 1 | 2];
-    for (let i = 0; i < out.length; i++) {
-      const a = out[i]!;
-      // The box's own axis in the world.
-      const [x, y, z, w] = a.q;
-      const dir =
-        axis === 0 ? [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)]
-        : axis === 1 ? [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)]
-        : [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];
-      for (let j = i + 1; j < out.length; j++) {
-        const b = out[j]!;
-        if (b.color !== a.color || Math.abs(b.s[u] - a.s[u]) > SAME || Math.abs(b.s[v] - a.s[v]) > SAME) continue;
-        if (b.q.some((c, k) => Math.abs(c - a.q[k]!) > SAME)) continue;
-        const d = [b.p[0] - a.p[0], b.p[1] - a.p[1], b.p[2] - a.p[2]] as const;
-        const along = d[0] * dir[0]! + d[1] * dir[1]! + d[2] * dir[2]!;
-        if (Math.abs(Math.abs(along) - (a.s[axis] + b.s[axis]) / 2 + seam) > SAME) continue;
-        if (Math.hypot(d[0] - along * dir[0]!, d[1] - along * dir[1]!, d[2] - along * dir[2]!) > SAME) continue;
-        // The middle of the two together, from a's end away from b.
-        const by = (Math.sign(along) * (b.s[axis] - seam)) / 2;
-        for (const k of [0, 1, 2] as const) a.p[k] += by * dir[k]!;
-        a.s[axis] += b.s[axis] - seam;
-        out.splice(j, 1);
-        j = i;
-      }
+    const n = out.length;
+    if (n < 2) break;
+    // Those that can join lie in one row: the same but for how far along they are. Sorted by all that, they are next to each other.
+    if (rows.length < ROW * n) rows = new Float64Array(2 * ROW * n);
+    const order: number[] = [];
+    for (let i = 0; i < n; i++) {
+      order.push(i);
+      toRow(out[i]!, axis, ROW * i);
     }
+    order.sort((i, j) => inRow(i, j) || rows[ROW * i + AT]! - rows[ROW * j + AT]! || i - j);
+    let gone: Set<number> | null = null;
+    for (let k = 0, end: number; k < n; k = end) {
+      const first = order[k]!;
+      let [last, keep] = [first, first];
+      for (end = k + 1; end < n; end++) {
+        const next = order[end]!;
+        if (inRow(first, next) !== 0) break;
+        if (Math.abs(rows[ROW * next + AT]! - rows[ROW * last + AT]! - (out[last]!.s[axis] + out[next]!.s[axis]) / 2 + seam) > SAME) break;
+        last = next;
+        keep = Math.min(keep, next);
+      }
+      if (last === first) continue;
+      // From the first one's near end to the last one's far end, in the place of whichever came first in the list.
+      const [from, to] = [rows[ROW * first + AT]! - out[first]!.s[axis] / 2, rows[ROW * last + AT]! + out[last]!.s[axis] / 2];
+      const a = out[keep]!;
+      const by = (from + to) / 2 - rows[ROW * keep + AT]!;
+      along(a.q, axis);
+      for (const c of [0, 1, 2] as const) a.p[c] += by * dir[c]!;
+      a.s[axis] = to - from;
+      gone ??= new Set();
+      for (let m = k; m < end; m++) if (order[m] !== keep) gone.add(order[m]!);
+    }
+    if (gone) out = out.filter((_, i) => !gone.has(i));
   }
   return out;
+}
+
+/** What two boxes of a row have in common, in whole steps (color, size and place across it, turn), and how far along it a box is (m). */
+const ROW = 10;
+const AT = 9;
+let rows = new Float64Array(ROW * 64);
+/** To a tenth of a millimetre, with the steps' edges where no plan has a round number. */
+const step = (v: number): number => Math.floor(v * 1e4 + 0.3137);
+function inRow(i: number, j: number): number {
+  for (let k = 0; k < AT; k++) {
+    const d = rows[ROW * i + k]! - rows[ROW * j + k]!;
+    if (d) return d;
+  }
+  return 0;
+}
+/** A turned box's own axis in the world. */
+const dir = [0, 0, 0];
+function along([x, y, z, w]: Inst["q"], axis: number): void {
+  if (axis === 0) [dir[0], dir[1], dir[2]] = [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)];
+  else if (axis === 1) [dir[0], dir[1], dir[2]] = [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)];
+  else [dir[0], dir[1], dir[2]] = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];
+}
+function toRow(a: Inst, axis: 0 | 1 | 2, o: number): void {
+  const on = (k: number) => {
+    along(a.q, k);
+    return a.p[0] * dir[0]! + a.p[1] * dir[1]! + a.p[2] * dir[2]!;
+  };
+  const [u, v] = [(axis + 1) % 3, (axis + 2) % 3] as [0 | 1 | 2, 0 | 1 | 2];
+  rows[o] = a.color;
+  rows[o + 1] = step(a.s[u]);
+  rows[o + 2] = step(a.s[v]);
+  rows[o + 3] = step(on(u));
+  rows[o + 4] = step(on(v));
+  for (let k = 0; k < 4; k++) rows[o + 5 + k] = step(a.q[k]!);
+  rows[o + AT] = on(axis);
 }
 
 /** What is left out of a far house: smaller than half a pixel there (REND-45). */
@@ -285,121 +324,50 @@ export interface HouseLayer {
   readonly group: THREE.Group;
   /** Rebuild houses whose damage changed (or everything after a reset / color change), and those that became near or far for `eye`. */
   sync(buildings: readonly Building[], damageColors: boolean, eye?: Eye | null): void;
+  /** Draw those in view only (REND-51); until then all are drawn. */
+  show(frustum: THREE.Frustum): void;
 }
 
 const MOST_GABLES = 2;
 
 export function createHouseLayer(): HouseLayer {
   const group = new THREE.Group();
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  const prism = gableGeometry();
-  interface Part {
-    mesh: THREE.InstancedMesh;
-    /** The slots written since the last upload (REND-38). */
-    changed: ChangedSlots;
-  }
-  let boxes: Part | null = null;
-  let gables: Part | null = null;
-  /** Each house's slots among the boxes. */
-  let runs = new SlotRuns(0);
+  const boxes = new RunMesh(group, new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial());
+  const gables = new RunMesh(group, gableGeometry(), new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), MOST_GABLES);
   let distance = new FarList(0, () => ({ x: 0, z: 0 }));
   let lastList: readonly Building[] | null = null;
   let lastColors: boolean | null = null;
   let revs: number[] = [];
-  const m = new THREE.Matrix4();
-  const pos = new THREE.Vector3();
-  const q = new THREE.Quaternion();
-  const scl = new THREE.Vector3();
-  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
-  const color = new THREE.Color();
-
-  function make(geometry: THREE.BufferGeometry, side: THREE.Side, slots: number): Part {
-    const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshLambertMaterial({ side }), Math.max(slots, 1));
-    mesh.frustumCulled = false;
-    mesh.setColorAt(0, color.setHex(0xffffff));
-    group.add(mesh);
-    return { mesh, changed: new ChangedSlots() };
-  }
-
-  /** The parts from slot `at` on, and nothing in the rest of its `room`. */
-  function put({ mesh, changed }: Part, at: number, room: number, list: readonly Inst[]): void {
-    changed.add(at, room);
-    for (let j = 0; j < room; j++) {
-      const inst = list[j];
-      if (!inst) {
-        mesh.setMatrixAt(at + j, zero);
-        continue;
-      }
-      pos.set(...inst.p);
-      q.set(...inst.q);
-      scl.set(...inst.s);
-      mesh.setMatrixAt(at + j, m.compose(pos, q, scl));
-      mesh.setColorAt(at + j, color.setHex(inst.color));
-    }
-  }
-
-  /** Every house afresh, in new meshes with room for more parts than there are. */
-  function build(buildings: readonly Building[], damageColors: boolean, eye: Eye | null): void {
-    for (const p of [boxes, gables]) {
-      if (!p) continue;
-      group.remove(p.mesh);
-      (p.mesh.material as THREE.Material).dispose();
-      p.mesh.dispose();
-    }
-    runs = new SlotRuns(buildings.length);
-    distance = new FarList(buildings.length, (i) => buildings[i]!);
-    distance.crossed(eye);
-    const all = buildings.map((b, i) => houseParts(b, damageColors, !!distance.far[i]));
-    all.forEach((h, i) => runs.fit(i, h.boxes.length));
-    boxes = make(box, THREE.FrontSide, ROOM * Math.max(runs.end, INTACT * buildings.length));
-    gables = make(prism, THREE.DoubleSide, MOST_GABLES * buildings.length);
-    all.forEach((h, i) => write(i, h));
-    revs = buildings.map((b) => b.rev);
-  }
-
-  function write(i: number, h: ReturnType<typeof houseParts>): void {
-    put(boxes!, runs.start(i), runs.room(i), h.boxes);
-    put(gables!, MOST_GABLES * i, MOST_GABLES, h.gables);
-  }
-
-  /** Close up the runs left behind. */
-  function pack(): void {
-    const { mesh, changed } = boxes!;
-    const [m0, c0] = [mesh.instanceMatrix.array as Float32Array, mesh.instanceColor!.array as Float32Array];
-    const [from, colors] = [m0.slice(0, 16 * runs.end), c0.slice(0, 3 * runs.end)];
-    runs.pack((a, b, room) => {
-      m0.set(from.subarray(16 * a, 16 * (a + room)), 16 * b);
-      c0.set(colors.subarray(3 * a, 3 * (a + room)), 3 * b);
-    });
-    changed.add(0, runs.end);
-  }
-
   return {
     group,
     sync(buildings, damageColors, eye = null) {
-      const crossed = new Set(buildings === lastList ? distance.crossed(eye, FAR_SHAPES.houses) : []);
-      let all = buildings !== lastList;
-      if (!all)
+      if (buildings !== lastList) {
+        distance = new FarList(buildings.length, (i) => buildings[i]!);
+        distance.crossed(eye);
+        const all = buildings.map((b, i) => houseParts(b, damageColors, !!distance.far[i]));
+        const cells = inCells(buildings.length, (i) => buildings[i]!);
+        boxes.build(all.map((h) => h.boxes), cells, INTACT * buildings.length);
+        gables.build(all.map((h) => h.gables), cells);
+        revs = buildings.map((b) => b.rev);
+      } else {
+        const crossed = new Set(distance.crossed(eye, FAR_SHAPES.houses));
         for (let i = 0; i < buildings.length; i++) {
           const b = buildings[i]!;
           if (damageColors === lastColors && revs[i] === b.rev && !crossed.has(i)) continue;
           revs[i] = b.rev;
           const h = houseParts(b, damageColors, !!distance.far[i]);
-          const left = runs.fit(i, h.boxes.length, crossed.has(i));
-          // (No room left: all of them again, in larger buffers.)
-          if (runs.end > boxes!.mesh.instanceMatrix.count) {
-            all = true;
-            break;
-          }
-          if (left) put(boxes!, left.start, left.room, []);
-          write(i, h);
+          boxes.write(i, h.boxes, crossed.has(i));
+          gables.write(i, h.gables);
         }
-      if (all) build(buildings, damageColors, eye);
-      else if (runs.end > (1 + WASTE) * runs.held) pack();
+      }
       lastList = buildings;
       lastColors = damageColors;
-      boxes!.mesh.count = runs.end;
-      for (const p of [boxes!, gables!]) p.changed.mark(p.mesh.instanceMatrix, p.mesh.instanceColor);
+      boxes.done();
+      gables.done();
+    },
+    show(frustum) {
+      boxes.show(frustum);
+      gables.show(frustum);
     },
   };
 }

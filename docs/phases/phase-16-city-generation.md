@@ -119,7 +119,7 @@ Two unknowns can sink the plan, so they come first.
 
 ### C — Drawn where one looks, built where the storm goes
 
-- Drawing by tile: in view or not, near or far, laid out nearest first as the camera moves. Physics by tile: built ahead of the storm on a thread that has time, and handed to every thread that keeps a copy of the town.
+- Drawing by tile: in view or not, near or far, laid out nearest first as the camera moves. *(Its first half is done: since slice A the simulated town is drawn only where it is in view, at the user's wish. Left: tiles that come and go.)* Physics by tile: built ahead of the storm on a thread that has time, and handed to every thread that keeps a copy of the town.
 - **Long paths:** the simulated map moves with the storm, and tiles left behind are reduced to their result. A check of positions 25 km from the origin comes first, since it decides how the map moves.
 - *Test first:* the wake-up tests (TOWN-21 to 23, 28 and 29) and the same run with everything built beforehand, on a small town where both are quick.
 - *Shown:* a flight over a city of plain neighborhoods, and an EF4 through it, once on its usual path and once on a long one.
@@ -156,7 +156,7 @@ Two unknowns can sink the plan, so they come first.
 |---|---|---|---|
 | Each physics thread, EF4 wedge over the densest stretch | 4.09 ms of 4 (sim worker), 3.98 (heavy engine) | 4 ms; tests allow 4.4 for spread, as BLDG-15 does | nothing that adds to it was built; first timed in slice D |
 | The same storm over the same neighborhood, in a metro against a town that ends where its reach does | | at most 5% more a step | needs slice C |
-| Frames on time on the M5, High, 1920 × 1080 | 100% in the three views | at least 95% | with a city as dense as a major metro all round, drawn only: 95.7% (chaser) to 100%. **Missed with four real mixed towns:** some 75% in the app with an EF4 running (Slice notes) |
+| Frames on time on the M5, High, 1920 × 1080 | 100% in the three views | at least 95% | with a city as dense as a major metro all round, drawn only: 99.2% (chaser) to 100%. With four real mixed towns: 98.3% (quick turns and jumps) to 100%, after the fix in the slice notes |
 | Load to the first picture on the M5 | 1.9 s | at most 5 s | 2.5 s with that city, 4.6 s with four mixed towns built |
 | Page memory after loading | 1.4 GB, 35 s into an EF4 | at most 2.5 GB | 2.1 GB with that city, 3.5 GB with four mixed towns built. A metro: about 2.5 to 2.9 GB *(estimate)* |
 | Page memory after a 50 km path through it | 3.0 GB after five ordinary storms in a row | at most 3.0 GB | needs slice C |
@@ -283,9 +283,10 @@ The first version missed the target by far (first line below). What helped, with
 | Today, without the city | 100% | 100% | 100% | – | – |
 | First version | 100% | 55% | 88% | 71% | 88% |
 | Far shapes in one piece | 100% | 90% | 99% | 88% | 94% |
-| **As it is now** | 100% | 95.7% | 99.7% | 99.3% | 99.3% |
+| Near tiles by cells, joined boxes | 100% | 95.7% | 99.7% | 99.3% | 99.3% |
+| **As it is now** (the simulated town by cells too, see *Four towns in the app*) | 100% | 99.2% | 99.9% | 99.9% | 99.6% |
 
-One run each, with an EF4 going over the town. The chaser's view has little to spare. The worst picture took 33 ms, on a jump to another place kilometres away; 1 of 335 pictures during quick turns was late, 5 of 155 after jumps. From the chaser's view the late ones wait for the graphics card (48 of 53 had the main thread done within 14 ms); of the 10 late ones in the moves, the main thread took too long for 4.
+One run each, with an EF4 going over the town. The chaser's view has little to spare. What follows is from the run in the line before the last. The worst picture took 33 ms, on a jump to another place kilometres away; 1 of 335 pictures during quick turns was late, 5 of 155 after jumps. From the chaser's view the late ones wait for the graphics card (48 of 53 had the main thread done within 14 ms); of the 10 late ones in the moves, the main thread took too long for 4.
 Variants taken in turns in one run put the city at 1.2 ms a picture from the chaser's view and 1.6 ms from 100 m up.
 
 **Load and memory**, whole page with all its threads, read from its process at the end of 35 s of an EF4:
@@ -317,13 +318,30 @@ Variants taken in turns in one run put the city at 1.2 ms a picture from the cha
 The four towns had even dropped to Medium by themselves; the mixed town ran at 1920 × 1080. Each is one run.
 - **Cause:** the simulated town is drawn whole, whichever way one looks. Only its copies are cut into tiles and cells. With the sim paused, at 1920 × 1080, a frame takes 16.4 ms with the town and 8.3 ms without it: houses, typed buildings and trees some 2.5 ms each, cars and poles 1.7.
 - **While the storm runs** the main thread needs 10.8 ms a frame with four towns where the mixed town needs 4.6 to 4.7; paused, it needs 5.9.
-- **What it takes:** the simulated town drawn by the same cells as its copies (the first half of slice C's first item). A whole copied city out to 12 km costs 1.2 to 1.6 ms that way.
-- The frame test needs the other cameras for `--town` too.
+- **Fixed at once, on the user's word** (the first half of slice C's first item, pulled forward): the simulated town is drawn by the same cells as its copies, and typed buildings without damage in few boxes (Spec 06, decisions 32 and 33). The camera now moves before what is drawn is chosen, and trees, poles and vehicles that changed are looked up instead of looked for.
+
+The frame test now has all five cameras for `--town` as well. Four towns, High, 1920 × 1080, Apple M5, an EF4 over them, one run each:
+
+| Frames on time (triangles a picture) | Start | Chaser | Street | 100 m above | Quick turns and jumps |
+|---|---|---|---|---|---|
+| Before | 100% (12.9 M) | 99.2% (10.2 M) | 99.9% (13.6 M) | 84.1% (12.2 M) | 97.5% (10.9 M) |
+| Only what is in view | 100% (2.2 M) | 92.7% (10.2 M) | 99.8% (4.9 M) | 99.8% (7.6 M) | 98.1% (3.2 M) |
+| **And whole buildings in few boxes** | 100% (2.3 M) | 98.6% (7.7 M) | 100% (4.7 M) | 99.8% (6.4 M) | 98.3% (2.7 M) |
+
+- The chaser's view looks across nearly all four towns, so drawing only what is in view hardly helps there, and it has little to spare: its frames take just about the 16.7 ms there are, so small things decide whether one is late. Why the second run had more late ones than the first isn't known: taken in turns in the app, cells save 1 to 1.5 ms a picture in that view, and the fewer boxes 1 ms more.
+- Taken in turns in the app (the storm over the four towns, standing still at normal speed): 13.4 ms a picture before, 8.6 now. At 4×: 14.6 to 15.1 ms before, 9.5 to 10.1 now, with 1 to 5% of frames late.
+- The mixed town with the city all round gained too: 99.2% from the chaser's view (95.7% before), 99.6 to 100% elsewhere.
+- Loading took 5.1, 4.6 and 6.0 s in these three runs. In the last, joining the boxes took 0.5 to 0.9 s of it; it takes 0.11 s since (the same boxes), and loading wasn't measured again.
+- Bringing the four towns' trees, poles and vehicles up to date for one state takes 0.02 ms instead of 0.68.
+- **Found on the way and fixed:** the look-only city's typed buildings had no doors, and quick turns showed its cells one picture late.
+- The picture was compared pixel by pixel, storm off: 1 or 2 of 2 million pixels differ in a few views, where two things lie in one plane. Whole buildings differ in the dotted seams and gray strips they no longer have.
 
 **Sources:** [phase-16-sources.md](phase-16-sources.md); what they changed is in Spec 24 v0.19 and Spec 25 v0.2.
 
 **Benchmark:** `bench:heavy` against `fbf49f9`, the slice's start: 3.73 ms a step against 3.77, the same results to the last pose and hit. Only this one, because the hand-made towns gained no objects and no work per step, just one question at each ground lookup, which the heavy engine asks most.
 `npm run same` against `fbf49f9`: the mixed town and the houses-only town run the same to the last bit over the 12 s it compares.
+
+After the four towns were made smooth: the frame tests above, since only drawing got other work; `npm run same` against `dc3517d` gives the same run to the last bit in both towns.
 
 **Checks:** `npm run verify:fast` passes.
 

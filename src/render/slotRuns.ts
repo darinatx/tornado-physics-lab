@@ -3,8 +3,6 @@
  * room to spare and moves to another when it outgrows it; a run left behind is used again.
  */
 const STEP = 4;
-/** Slots a run for `n` parts gets. */
-export const roomFor = (n: number): number => Math.ceil(n / STEP) * STEP;
 
 export class SlotRuns {
   private readonly at: Int32Array;
@@ -15,7 +13,11 @@ export class SlotRuns {
   /** Slots in the runs in use. */
   held = 0;
 
-  constructor(things: number) {
+  /** `step`: a run has a multiple of this many slots, and at least that. */
+  constructor(
+    things: number,
+    private readonly step = STEP,
+  ) {
     this.at = new Int32Array(things).fill(-1);
     this.has = new Int32Array(things);
   }
@@ -32,7 +34,7 @@ export class SlotRuns {
    *  or null if it stays where it is. */
   fit(i: number, n: number, tight = false): { start: number; room: number } | null {
     const [start, room] = [this.at[i]!, this.has[i]!];
-    const need = Math.max(STEP, roomFor(n));
+    const need = Math.max(1, Math.ceil(n / this.step)) * this.step;
     if (start >= 0 && n <= room && !(tight && need < room)) return null;
     this.held += need - room;
     const again = this.free.get(need)?.pop();

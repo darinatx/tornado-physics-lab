@@ -11,7 +11,7 @@ import { blockReport, equivalentHouseDod, isDestroyed, surveyMph } from "../../s
 import { OPEN_JOISTS } from "../../src/core/blocks/pieces";
 import { BAY, BAY_GONE, CELL, CELL_GONE } from "../../src/core/blocks/types";
 import { unitBox } from "../../src/core/blocks/unit";
-import { blockInstances, blockSlots, BLOCK_COLORS, createBlockLayer } from "../../src/render/blocks";
+import { blockInstances, blockSlots, BLOCK_COLORS, createBlockLayer, wholeBoxes } from "../../src/render/blocks";
 import { DOD_COLORS, HOUSE_COLORS } from "../../src/render/houses";
 import type { Piece } from "../../src/core/debris/piece";
 import { createSim } from "../../src/sim/loop";
@@ -31,6 +31,12 @@ import type { InstancedMesh } from "three";
 
 const make = (type: BlockTypeId, seed = 1) => createBlockBuilding({ ...randomBlockSpec(type, 100_000 + seed, createRng(seed), 0, 0, 0.4) });
 const count = (list: { color: number }[], color: number) => list.filter((x) => x.color === color).length;
+/** What a mesh draws, whatever slots it is in: place, turn, size and color of each instance that has a size. */
+const shown = (mesh: InstancedMesh): string[] =>
+  Array.from({ length: mesh.count }, (_, k) => [...mesh.instanceMatrix.array.slice(16 * k, 16 * k + 16), ...mesh.instanceColor!.array.slice(3 * k, 3 * k + 3)])
+    .filter((r) => r.slice(0, 11).some(Boolean))
+    .map((r) => r.join(" "))
+    .sort();
 
 describe("typed buildings drawn, inspected and reported", () => {
   test.each(BLOCK_TYPE_IDS)("REND-34: every part of a %s shows exactly while it stands", (type) => {
@@ -143,7 +149,10 @@ describe("typed buildings drawn, inspected and reported", () => {
     layer.sync(list, true);
     expect(layer.group.children.length).toBe(4); // boxes, gable ends, spires, windows
     const mesh = layer.group.children[0] as InstancedMesh;
-    expect(mesh.count).toBe(list.reduce((n, b) => n + blockSlots(b), 0));
+    // Each has a run of slots of its own, with little to spare (REND-44); a whole one only for what can be seen from outside (REND-52).
+    const own = list.reduce((n, b) => n + wholeBoxes(b).length, 0);
+    expect(shown(mesh).length).toBe(own);
+    expect(mesh.count).toBeLessThan(own + 4 * list.length);
     const v = mesh.instanceMatrix.version;
     layer.sync(list, true);
     expect(mesh.instanceMatrix.version).toBe(v);
@@ -177,7 +186,8 @@ describe("typed buildings drawn, inspected and reported", () => {
       const fresh = createBlockLayer();
       fresh.sync(homes, false, flying, field);
       const M = (l: typeof layer) => Array.from((l.group.children[0] as InstancedMesh).instanceMatrix.array);
-      expect(M(layer)).toEqual(M(fresh));
+      // (Whatever slots they have.)
+      expect(shown(layer.group.children[0] as InstancedMesh)).toEqual(shown(fresh.group.children[0] as InstancedMesh));
       return [100, 200, 300].filter((x) => M(layer).filter((v, k) => k % 16 === 12 && Math.abs(v - x) < 20).length > 5);
     };
     const [a, b] = [body(homes[0]!.id, 100), body(homes[1]!.id, 200)];

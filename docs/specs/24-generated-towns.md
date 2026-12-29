@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.19) — Phase 16. **Approved so far: slice A's part,** that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews.
+Status: Draft (v0.20) — Phase 16. **Approved so far: slice A's part,** that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -407,8 +407,8 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
 - **A long path** costs no more per step, only more steps: 50 km at 15 m/s are 56 minutes. What grows with it is memory (Tiles left behind) and the report. A reduced building needs its damage, causes and missing parts, about 0.3 kB *(estimate)*: 30 MB for
   100,000 homes.
 - **Layout out to 12 km:** 450 km² round the camera, 100 of them in view. At today's 0.23 s a km² that would take minutes, so a layout may hold only places and sizes: at most 10 ms a km² *(target)*, in view first.
-- **Drawing** *(measured in slice A with the look-only city, which is as dense as a major metro)*: 160 of 712 tiles are in view, 15 of them near enough to be drawn in full, in part. On an Apple M5 at High, 1920 × 1080, with an EF4 running, 96% of frames are on time from the chaser's view,
-  99 to 100% from the street, from 100 m above and with a quick turn every second and a jump every third; 100% without the city. Taken in turns in one run, the city costs a picture 1.2 to 1.6 ms. It takes some 400 more draw calls and 4 to 5 ms more on the main thread than the opening view, storm view included.
+- **Drawing** *(measured in slice A with the look-only city, which is as dense as a major metro)*: 160 of 712 tiles are in view, 15 of them near enough to be drawn in full, in part. On an Apple M5 at High, 1920 × 1080, with an EF4 running, 99% of frames are on time from the chaser's view,
+  almost 100% from the street, from 100 m above and with a quick turn every second and a jump every third; 100% without the city. Taken in turns in one run, the city costs a picture 1.2 to 1.6 ms. It takes some 400 more draw calls and 4 to 5 ms more on the main thread than the opening view, storm view included.
   How it got there from 55%: Spec 06, decision 31.
 - **Memory of what is built** *(measured)*: some 0.1 GB a km² for the whole page, since every thread lays out its own copy: 1.4 GB with the mixed town, 3.5 GB with four of them (26 km²), 35 s into an EF4. With 10 to 14 km² built and a city drawn round it that makes 2.5 to 2.9 GB *(estimate)*.
 - **Memory of what is only drawn** *(measured)*: 0.7 GB more for the page with the look-only city. 80 MB of it are buffers on the graphics card, for 712 tiles within 12 km, 45 of them held in full as well: about 1 MB for a full tile (390 homes with their trees, cars and poles), 0.4 MB for the simple shapes of a whole town of 6.6 km².
@@ -449,6 +449,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.20 (2026-12-28, slice A): the figures for drawing a city, measured again now that the simulated town is drawn only where it is in view (Spec 06 v1.54). Its typed buildings have their doors.
 - v0.19 (2026-12-28, slice A): what drawing a city costs is measured (Cost). "Still to find" is replaced by what was found, and the draft corrected where a source says otherwise: a city freeway's median 7.3 m, not 15–18; no freeway curve under 405 m in town and 622 m outside; collectors 9.75 m between curbs, not 11; ways in on main roads 61 to 130 m apart by the road's speed, not 60 everywhere;
   large metros' tallest from 26 stories (Wichita), not 28; the two-lane highway's and the country road's widths.
 - v0.18 (2026-12-28, slice A): haze doesn't end the picture while the storm is on: shapes go out to 12 km, and beyond that the ground has the city's color; TOWN-25 says so. The look-only city repeats by whole blocks.

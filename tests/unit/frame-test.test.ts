@@ -29,9 +29,9 @@ describe("Spec 18 — frame test", () => {
     const passes = frameSchedule(true);
     expect(passes.map((r) => r.pass)).toEqual(FRAME_PASSES.map((p) => p.id));
     for (const r of passes) expect([r.size, r.speed]).toEqual(["reference", 1]);
-    // With the look-only city all round: the same three, 100 m above it, and quick turns and jumps. Another town: the Start view.
+    // With the look-only city all round: the same three, 100 m above it, and quick turns and jumps. Another town: the same.
     expect(frameSchedule(false, true).map((r) => `${r.view} ${r.size} ${r.speed}`)).toEqual(["start", "chaser", "street", "above", "moves"].map((v) => `${v} reference 1`));
-    expect(frameSchedule(false, false, true).map((r) => r.view)).toEqual(["start"]);
+    expect(frameSchedule(false, false, true)).toEqual(frameSchedule(false, true));
     // Some of the cameras only; with --passes, the city off in every second block.
     expect(frameSchedule(false, false, false, ["start", "street"]).map((r) => `${r.view} ${r.size} ${r.speed}`)).toEqual(["start reference 1", "street reference 1"]);
     expect(frameSchedule(true, true, false, ["above"])).toEqual([{ view: "above", size: "reference", speed: 1, pass: "city" }]);

@@ -23,6 +23,7 @@ import { blockRect, mixedTownPlan } from "./mixedTown";
 import type { HandTownId, PavedLot, Rect, TownPlan } from "./mixedTown";
 import { createRng } from "./rng";
 import { garageDoorWidth, townPaving } from "./streets";
+import { ViewChanges } from "./viewChanges";
 
 export type VehiclePlace = "garage" | "driveway" | "curb" | "stall" | "dock" | "lane";
 
@@ -372,7 +373,7 @@ export class VehicleYard implements ParkedTown {
   /** Increases whenever any vehicle's state changes. */
   version = 0;
   private readonly touched = new Set<number>();
-  private readonly view = new Set<number>();
+  private readonly view = new ViewChanges();
   /** Those that have moved at all, and the rest by the cell they are parked in. */
   private readonly away = new Set<number>();
   private home: Map<number, number[]> | null = null;
@@ -487,9 +488,12 @@ export class VehicleYard implements ParkedTown {
 
   /** The vehicles changed since the last call (the view's). */
   takeViewChanges(): number[] {
-    const out = [...this.view];
-    this.view.clear();
-    return out;
+    return this.view.take(this.version);
+  }
+
+  /** Those changed after this version, or null: the view has taken some of them since. */
+  changedSince(version: number): Iterable<number> | null {
+    return this.view.since(version);
   }
 }
 

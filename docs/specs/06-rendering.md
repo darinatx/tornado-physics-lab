@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.53) — Phases 1–4, 9, 10, 12–16
+Status: Approved (v1.54) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -223,6 +223,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 | FAR_SHAPES houses / trees | per draw | 150 / 2000 | v1.48: changed over at most, after a jump to another view |
 | CITY_VIEW reach / blend | m / – | 12000 / 0.85 | v1.53: shapes are drawn this far out: a house (12 m) is one pixel wide there in a picture 1080 tall; from this share of it on the ground takes the city's color |
 | CITY_VIEW split / cells / keep / step | – / – / m / m | 3 / 3 / 900 / 100 | v1.53: tiles to a side of the town, and cells to a side of a tile; kept this far beyond the reach; listed anew when the camera has moved this far |
+| TOWN_CELLS size / gap / tail | m / triangles / – | 290 / 15,000 / 256 | v1.54: the side of the cells the simulated town is drawn by (REND-51); hidden things up to this much between two runs are drawn along, which costs less than one more draw; slots made later are looked at this many at a time |
 | CITY_VIEW simple / full | per draw | 2 / 2 | v1.53: towns of simple shapes made ahead of need, besides those in view; tiles made in full |
 | CITY_VIEW map / mapFrom | texels / m | 1024 / 2–5 | v1.53: the town's ground from above, once, and the pixel sizes over which it takes over from the exact drawing |
 | GLASS pane / frame | m | 1.6 / 0.04 | v1.52: a window's panes at about this width; half a frame member (typical curtain wall and storefront; estimates) |
@@ -471,6 +472,11 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   REND-45 it is drawn as the town is, by cells of a third of a tile (parked cars in their simple shape throughout), also where a building only reaches into the picture from a cell outside it; until that is made, and beyond, as simple shapes, in which every building and tree has its own place, size, angle, height and color. None stands
   on the town itself, whose own things are drawn as ever. Past 12 km the ground has the color of what stands there, seen as flat as one looks. The switch works with the mixed town only, changes nothing in the sim,
   and with it off the picture is the one from before. It holds for another seed or town, the storm on and off, and a lost graphics context.
+- **REND-51** *(v1.54)*: Of the simulated town itself only what can be in the picture is drawn: its houses, typed buildings, trees, poles with their wires, and vehicles, by cells of 290 m. **Every one of which any part is in view is drawn, in the picture as it was,**
+  at every step of a storm and whichever way the camera turns or jumps: also what reaches into the picture from a cell outside it, what the storm has carried or rolled out of its cell, and what was damaged, felled or parked differently while it was out of view.
+  What is wholly out of view may be drawn or not; looking at one corner of the four towns, at most a third of what they hold is.
+- **REND-52** *(v1.54)*: A typed building without damage is drawn in few boxes: without what lies wholly within its walls and roof, and with flush neighbors of one color as one. **From outside it is the same solid in the same colors, doors and windows included.**
+  The moment anything of it breaks, goes or moves, it is drawn with all its parts, and so it is while the camera is in it or within 3 m of its walls or roof.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -761,9 +767,23 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
     - *Near tiles by cells.* A tile is 867 m wide, and a quarter to a half of what a near one holds is out of view or past the distance of REND-45. Its nine cells are drawn in runs as well.
     - *No more boxes than the picture needs.* A copy never gets damaged, so what lies wholly inside is left out, and flush wall panels, roof cells and strips are joined (REND-44's rule, across the 2 cm by which neighbors overlap): a town's typed buildings go from 59,300 boxes to 19,600, its houses from 73,800 to 62,500.
     - Tried and left out: telling the card that a depth is never nearer than a given one (EXT_conservative_depth): no gain on an Apple M5.
+32. **Of the simulated town, too, only what is in view (v1.54, Phase 16 slice A):** all of it was drawn in every picture, seen or not. For one town that was affordable; four side by side in the app took the graphics card twice as long a picture (16 ms instead of 8), and moving around was choppy (the user, 2026-12-28).
+    - *One buffer a shape, as before, in the order of the cells.* What is drawn of it are runs of cells in view, from the same buffer at an offset. Everything that brings a layer up to date (what changed since, REND-38; near and far shapes, REND-45; bodies on their way, REND-40) goes on for the whole town, in view or not, so nothing has to be caught up when it comes into view: there is no wake-up to miss.
+    - *Bounds of what is there, not of the cell.* Each run of slots has a box round what its slots draw now. A slot written makes it larger at once, so a tree or home thrown across the town is drawn wherever it is; the box is measured afresh soon after, one a picture, so that it doesn't stay too large.
+    - *A tree or vehicle has one slot for good* in the near and in the simple shape, and is of no size in the one it isn't drawn in. (They used to trade slots, which would mix the cells.) Broken tops, root plates and bare limbs, and vehicles near the camera, get theirs as they come.
+    - *The camera moves first,* then the layers are brought up to date and chosen from. Until v1.54 it moved in between, so on a quick turn the copied city's cells (REND-50) were chosen by where the camera had been one picture before.
+    - *What moved is looked up, not looked for:* trees, poles and vehicles note which of them changed, and drawing asks for those since the state it has, instead of comparing every one (REND-40).
+    - Considered and not taken: a layer a cell (hundreds of buffers, and things that roll from one to the next); culling every thing by itself (15,000 buildings and 31,000 vehicles to look at in every picture).
+33. **A whole building in few boxes (v1.54, Phase 16 slice A).** The copies of decision 31 already were; from the chaser's view, which looks across nearly all of the four towns, the simulated buildings were still the largest part of what the graphics card had to do. Boxes have runs of slots as the houses' do (REND-44).
+    - *What is within counts as hidden* only if it ends short of the walls' own thickness: doors and louvers stand in it. (The first version for the copies left them out: doorways in the look-only city showed the inside.)
+    - *No two colors in one plane.* A flat roof's edge and the floor lay in the very plane of the walls' faces, so which of the two showed depended on rounding: gray strips on some walls. They now end 6 cm behind it, and a pitched roof goes 1 cm past its gable.
+    - *Joined in one sorted pass,* not pair by pair: four towns' typed buildings take 0.11 s at the start instead of 0.9, a high-rise 2 ms instead of 90 (as when the camera leaves one).
+    - *Simplification:* where parts are drawn one by one, faint dotted lines show at their seams. A whole building no longer has them; one gets them with its first damage.
 
 ## Changelog
 
+- v1.54 (2026-12-28, Phase 16 slice A): only what is in view of the simulated town is drawn (REND-51, decision 32), and typed buildings without damage in few boxes (REND-52, decision 33). Found by the user: four towns were choppy. The picture is the same, but for doors in the look-only city, gray strips on walls and dotted seams on roofs. **Cost:** none in the physics step, and less in the picture. Frame test,
+  Apple M5, High, 1920 × 1080, an EF4 over four towns, one run each: from 100 m up 84% of frames on time before and 99.8% now; from the chaser's view 99.2% and 98.6%; with quick turns and jumps 97.5% and 98.3%. The mixed town with the city all round: 95.7% and 99.2% from the chaser's view. Approved.
 - v1.53 (2026-12-28, Phase 16 slice A): roads as lines and arcs in the ground's material (REND-49); the look-only city to the horizon (REND-50, decisions 30 and 31). **Cost:** none in the physics step; none in the picture with the switch off and a town on the grid.
   With the city on: Spec 24, Cost. Approved.
 - v1.52 (2026-12-28): typed buildings' windows break into shards that fly, and leave their frame with teeth of glass in it (REND-47, REND-48, decision 29; REND-34). Found by the user. **Cost:** the main thread's, none while no glass flies; with 4,000 shards in the air (the cap, glass breaking all over downtown in a violent EF4's wind) 0.23 ms a draw at 1×, 0.8 ms at 4× (1.4 ms drawn at 30 fps). A tower redrawn as its parts go: 0.43 → 0.52 ms. No work in the physics step. Approved.

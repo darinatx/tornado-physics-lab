@@ -38,9 +38,9 @@ export class ChangedSlots {
     else if (count > 0) this.runs.push([first, first + count]);
   }
 
-  /** Have these buffers (one item a slot) send them, and start afresh. */
-  mark(...buffers: readonly (BufferAttribute | null | undefined)[]): void {
-    if (!this.runs.length) return;
+  /** Have these buffers (one item a slot) send them, and start afresh. Returns the runs [from, to) sent. */
+  mark(...buffers: readonly (BufferAttribute | null | undefined)[]): readonly (readonly [number, number])[] {
+    if (!this.runs.length) return [];
     const runs = this.runs.sort((a, b) => a[0] - b[0]);
     this.runs = [];
     let k = 0;
@@ -49,6 +49,8 @@ export class ChangedSlots {
       else runs[++k] = runs[i]!;
     }
     for (const b of buffers) if (b) for (let i = 0; i <= k; i++) markSlots(b, runs[i]![0], runs[i]![1] - runs[i]![0]);
+    runs.length = k + 1;
+    return runs;
   }
 }
 

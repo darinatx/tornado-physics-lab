@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.20) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.18: Phase 14; v1.19: Phase 15; v1.20: Phase 16. Scenes fixed by the user: an EF4 pass
+Status: Approved (v1.21) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.18: Phase 14; v1.19: Phase 15; v1.20 and v1.21: Phase 16. Scenes fixed by the user: an EF4 pass
 over the houses-only town, the 12-house detail-zone core passage and, since v1.13, the same EF4 pass over the mixed town
 (the user's OK, 2026-12-23); adding one needs the user's OK.
 
@@ -199,7 +199,7 @@ and the command ends. With a `ref`, both versions are built and run in turns (A 
   horizon; and *Moves*, which stands there, turns by 120° in a quarter of a second once a second, and every third time is at another place kilometres away instead. It shows what a turn or a jump costs, in the worst frame and the share on time. It
   also prints how many tiles are held and what their buffers take.
 - **Some cameras only** (`--views chaser,above`, v1.20), for trying things out in under a minute a camera; `--city --passes` switches the city off in every second block, so what it costs is measured in one run.
-- **Another town** (`--town four`, v1.20): load time and memory with the four mixed towns side by side (Spec 24), the Start view only.
+- **Another town** (`--town four`, v1.20): load time and memory with the four mixed towns side by side (Spec 24), and its frames from the same five cameras (v1.21; v1.20 had the Start view only, which hid that moving around was choppy).
 
 It goes through the queue with `--timed`. `frameBench()` (Spec 11, STORM-14) is replaced by it: that one paused the sim, when the storm's grids aren't being
 rebuilt, and never cleared its samples between two measurements.
@@ -476,6 +476,7 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.21 (2026-12-28, Phase 16 slice A): another town is measured from all five cameras, moving too (BENCH-11). **Cost:** none in the app; that run takes 4 minutes instead of 1. Approved.
 - v1.20 (2026-12-28, Phase 16 slice A): the frame test can run with the look-only city all round, from two cameras more, and with another town (BENCH-11). The plain test is unchanged, so its figures stay comparable. **Cost:** none in the app. Approved.
 - v1.19 (2026-12-28, BL-142, accepted by the user): the sim's worker stands at its budget in the mixed town with the balanced wind (Simplifications). Text only: budgets, scenes and tests' limits unchanged. Approved.
 - v1.18 (2026-12-27, BL-134, accepted by the user): the two tests of the threads' budgets in the mixed town allow 10% over 4 ms (Simplifications). Budgets and scenes unchanged. Approved.

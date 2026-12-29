@@ -437,7 +437,9 @@ describe("Spec 23 — drawn, inspected and reported", () => {
     const layer = createVehicleLayer();
     layer.sync(yard, { x: 0, y: 5, z: 0 }, false);
     const [full, far] = layer.group.children as THREE.InstancedMesh[];
-    expect([full!.count, far!.count]).toEqual([1, 2]);
+    // (Each has its slot among the far ones for good, of no size while it is near: REND-51.)
+    const sized = (o: THREE.InstancedMesh) => Array.from({ length: o.count }, (_, i) => o.instanceMatrix.array[16 * i]).filter(Boolean).length;
+    expect([sized(full!), sized(far!)]).toEqual([1, 2]);
     layer.sync(yard, { x: 500, y: 5, z: 0 }, false);
     const m = new THREE.Matrix4();
     full!.getMatrixAt(0, m);
@@ -459,7 +461,8 @@ describe("Spec 23 — drawn, inspected and reported", () => {
     yard.dent(3, 0, 60_000, 2, 0);
     layer.sync(yard, { x: 0, y: 5, z: 0 }, false);
     const [full, far, hurt] = layer.group.children as THREE.InstancedMesh[];
-    expect([full!.count, far!.count, hurt!.count]).toEqual([2, 1, 1]);
+    const sized = (o: THREE.InstancedMesh) => Array.from({ length: o.count }, (_, i) => o.instanceMatrix.array[16 * i]).filter(Boolean).length;
+    expect([full, far, hurt].map((o) => sized(o!))).toEqual([2, 1, 1]);
     const m = new THREE.Matrix4();
     hurt!.getMatrixAt(0, m);
     expect(m.elements[12]).toBe(10);

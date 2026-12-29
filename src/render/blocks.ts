@@ -15,6 +15,9 @@ import { equivalentHouseDod } from "../core/blocks/rating";
 import { BAY, CELL } from "../core/blocks/types";
 import type { BlockBuilding } from "../core/blocks/types";
 import { unitBox } from "../core/blocks/unit";
+import { CellDraws, inCells } from "./cellDraws";
+import type { Eye } from "./farShapes";
+import { RunMesh } from "./runMesh";
 import { layerOf } from "./pieceView";
 import type { DrawnPiece as Piece } from "./pieceView";
 import { faceTangent, LOCAL_NORMALS } from "../core/damage/layout";
@@ -74,6 +77,8 @@ const piersOf = (b: BlockBuilding): number => (b.floorY > 0 ? 2 * Math.max(2, Ma
 const SEAM = 0.02;
 /** What would share a face with a wall stands this far behind it (m), or the two flicker. */
 const TUCK = 0.06;
+/** A wall's thickness as drawn (m). */
+const wallOf = (type: BlockBuilding["type"]): number => (BLOCK_TYPES[type].family === "metal" ? 0.08 : BLOCK_TYPES[type].wallThickness);
 /** Girts shown across an open metal wall bay. */
 const OPEN_GIRTS = 2;
 
@@ -126,15 +131,30 @@ function rolledInstances(b: BlockBuilding, damageColors: boolean, at: BodyPose, 
     });
 }
 
-/** The boxes of a building without damage as few as they can be, for a copy that never gets any (Spec 24, the look-only city): without what lies wholly
- *  inside, and flush neighbors of one color as one. From outside it is the same picture. */
-export function wholeBoxes(b: BlockBuilding): Inst[] {
+/** Nothing of it gone, moved or broken: what lies within can't be seen from outside. */
+export const wholeBlock = (b: BlockBuilding): boolean =>
+  !b.dod && !b.shift && b.rolledAt < 0 && !b.spireDown && !b.bracingDown && ![b.bayState, b.cellState, b.crossDown, b.frameDown, b.anchorDown].some((s) => s.some(Boolean));
+
+/** Is the camera in it, or at its wall? */
+const NEAR_WALL = 3;
+function within(b: BlockBuilding, eye: Pick<Eye, "x" | "y" | "z">): boolean {
+  const [dx, dz] = [eye.x - b.x, eye.z - b.z];
+  if (Math.abs(dx) + Math.abs(dz) > b.width + b.depth + 2 * NEAR_WALL || eye.y > b.top + NEAR_WALL) return false;
   const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+  return Math.abs(dx * c - dz * s) < b.width / 2 + NEAR_WALL && Math.abs(dx * s + dz * c) < b.depth / 2 + NEAR_WALL;
+}
+
+/** The boxes of a building without damage as few as they can be (REND-52; and a copy's in the look-only city, Spec 24): without what lies wholly
+ *  inside, and flush neighbors of one color as one. From outside it is the same picture. */
+export function wholeBoxes(b: BlockBuilding, all = blockInstances(b, false)): Inst[] {
+  const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+  // (What stands in the walls' own thickness can be a door.)
+  const wall = wallOf(b.type);
   const hidden = (i: Inst) => {
     const [dx, dz] = [i.p[0] - b.x, i.p[2] - b.z];
-    return Math.abs(dx * c - dz * s) + i.s[0] / 2 < b.width / 2 - SEAM && Math.abs(dx * s + dz * c) + i.s[2] / 2 < b.depth / 2 - SEAM && i.p[1] + i.s[1] / 2 < b.height - SEAM;
+    return Math.abs(dx * c - dz * s) + i.s[0] / 2 < b.width / 2 - wall && Math.abs(dx * s + dz * c) + i.s[2] / 2 < b.depth / 2 - wall && i.p[1] + i.s[1] / 2 < b.height - SEAM;
   };
-  return joined(blockInstances(b, false).filter((i) => !i.shape && !hidden(i)), SEAM) as Inst[];
+  return joined(all.filter((i) => !i.shape && !hidden(i)), SEAM) as Inst[];
 }
 
 /** Pure: the boxes (wedges, spire, windows) standing now, and a rolled home or a fallen spire at `body`. `brokeAt`: when each
@@ -163,7 +183,7 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
     out[out.length - 1]!.q = qMul(q, [Math.sin(tilt / 2), 0, 0, Math.cos(tilt / 2)]);
   };
   // (A mobile home's is the dirt under it.)
-  if (!t.unit && !t.onRoof) box(0, T.floor / 2, 0, b.width, T.floor, b.depth, BLOCK_COLORS.floor);
+  if (!t.unit && !t.onRoof) box(0, T.floor / 2, 0, b.width - 2 * TUCK, T.floor, b.depth - 2 * TUCK, BLOCK_COLORS.floor);
   if (t.spire && b.spireDown && body) {
     // Its body's length is the spire's height.
     const up = qMul(body.q, [0, 0, -Math.SQRT1_2, Math.SQRT1_2]);
@@ -199,7 +219,7 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
       const a = w.u + u;
       box(n.x * (half + off) + tan.x * a, y, n.z * (half + off) + tan.z * a, n.x ? thick : len, high, n.x ? len : thick, color);
     };
-    const th = metal ? 0.08 : t.wallThickness;
+    const th = wallOf(b.type);
     if (!(st & BAY.wall)) {
       const o = bayOpening(b, i);
       const y0 = w.y0;
@@ -262,7 +282,11 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
       const tilt = side * Math.atan(up);
       const y = b.height + b.rise / 2;
       if (st & CELL.deck) for (let k = 0; k < OPEN_JOISTS; k++) sloped(c.x + ((k + 0.5) / OPEN_JOISTS - 0.5) * cw, y - T.truss[1] / 2, c.z, T.truss[0], T.truss[1], long, tilt, BLOCK_COLORS.truss);
-      else sloped(c.x, y - T.roof / 2, c.z, cw, T.roof, long, tilt, st & CELL.cover ? BLOCK_COLORS.sheathing : cover);
+      else {
+        // (A hair past the wall at a gable end, or the two share a face.)
+        const past = c.ix === 0 ? -SEAM : c.ix === b.nx - 1 ? SEAM : 0;
+        sloped(c.x + past / 2, y - T.roof / 2, c.z, cw + Math.abs(past), T.roof, long, tilt, st & CELL.cover ? BLOCK_COLORS.sheathing : cover);
+      }
       for (const e of [-1, 1]) {
         if (c.ix !== (e < 0 ? 0 : b.nx - 1)) continue;
         const p = blockToWorld(b, e * (b.width / 2 - t.wallThickness / 2), b.height, 0);
@@ -279,7 +303,10 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
       }
     } else {
       const bare = !metal && (st & CELL.cover) !== 0;
-      box(c.x, b.height - T.roof / 2, c.z, cw, T.roof, cd, bare ? (wood ? BLOCK_COLORS.sheathing : BLOCK_COLORS.deck) : cover);
+      // (Its edges behind the walls' faces.)
+      const [x0, x1] = [Math.max(c.x - cw / 2, TUCK - b.width / 2), Math.min(c.x + cw / 2, b.width / 2 - TUCK)];
+      const [z0, z1] = [Math.max(c.z - cd / 2, TUCK - b.depth / 2), Math.min(c.z + cd / 2, b.depth / 2 - TUCK)];
+      box((x0 + x1) / 2, b.height - T.roof / 2, (z0 + z1) / 2, x1 - x0, T.roof, z1 - z0, bare ? (wood ? BLOCK_COLORS.sheathing : BLOCK_COLORS.deck) : cover);
     }
     if (c.hvac && !(st & CELL.hvac)) {
       const d = DEBRIS_KINDS.rooftopUnit.dims;
@@ -320,10 +347,13 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
 export interface BlockLayer {
   readonly group: THREE.Group;
   /** Redraw buildings whose damage changed (or all after a reset or a color change), and those whose
-   *  body moved: `pieces` flying or lying about, `settled` in the permanent field. `t`: the moment drawn (sim s). */
-  sync(blocks: readonly BlockBuilding[], damageColors: boolean, pieces?: readonly Piece[], settled?: SettledField, t?: number): void;
+   *  body moved: `pieces` flying or lying about, `settled` in the permanent field. `t`: the moment drawn (sim s). `eye`: where the camera is,
+   *  which sees more of a building it is in (REND-52). */
+  sync(blocks: readonly BlockBuilding[], damageColors: boolean, pieces?: readonly Piece[], settled?: SettledField, t?: number, eye?: Pick<Eye, "x" | "y" | "z"> | null): void;
   /** The windows seen to break since the last call (REND-48). */
   takeBroken(): Breaking[];
+  /** Draw those in view only (REND-51); until then all are drawn. */
+  show(frustum: THREE.Frustum): void;
 }
 
 /** The permanent debris field: its pieces, and how many older ones it has dropped (Spec 04). */
@@ -368,9 +398,10 @@ class BlockBodies {
   }
 }
 
-/** One instanced mesh with a run of slots per building. */
+/** One instanced mesh with a run of slots per building, in the order of the cells. */
 class ShapeMesh {
   mesh: THREE.InstancedMesh | null = null;
+  private cells: CellDraws | null = null;
   private offsets: number[] = [];
   private extra: THREE.InstancedBufferAttribute | null = null;
   private readonly changed = new ChangedSlots();
@@ -381,15 +412,17 @@ class ShapeMesh {
     /** Numbers of its own an instance carries besides (the windows'), and the attribute they go in. */
     private readonly more?: { name: string; size: number; of: (i: Inst) => readonly number[] },
   ) {}
-  reset(blocks: readonly BlockBuilding[], group: THREE.Group): void {
-    if (this.mesh) {
-      group.remove(this.mesh);
-      this.mesh.dispose();
-      this.mesh = null;
-    }
-    this.offsets = [0];
-    for (const b of blocks) this.offsets.push(this.offsets[this.offsets.length - 1]! + this.slots(b));
-    const n = this.offsets[blocks.length]!;
+  reset(blocks: readonly BlockBuilding[], group: THREE.Group, { order, from }: ReturnType<typeof inCells>): void {
+    this.cells?.dispose();
+    this.mesh = this.cells = null;
+    this.offsets = [];
+    let n = 0;
+    const starts = [...order].map((i) => {
+      const at = (this.offsets[i] = n);
+      n += this.slots(blocks[i]!);
+      return at;
+    });
+    starts.push(n);
     if (!n) return;
     this.mesh = new THREE.InstancedMesh(this.geometry, this.material, n);
     this.mesh.frustumCulled = false;
@@ -399,11 +432,13 @@ class ShapeMesh {
       this.geometry.setAttribute(this.more.name, this.extra);
     }
     group.add(this.mesh);
+    // (A cell without any of them has no slots.)
+    this.cells = new CellDraws(this.mesh, [...new Set(from.map((r) => starts[r]!))]);
   }
-  write(i: number, list: readonly Inst[]): void {
+  write(i: number, b: BlockBuilding, list: readonly Inst[]): void {
     const { mesh } = this;
     const k0 = this.offsets[i]!;
-    const k1 = this.offsets[i + 1]!;
+    const k1 = k0 + this.slots(b);
     if (!mesh || k1 === k0) return;
     for (let j = 0, k = k0; k < k1; j++, k++) {
       const inst = list[j];
@@ -419,7 +454,10 @@ class ShapeMesh {
   }
   /** Have what was written sent (REND-38). */
   done(): void {
-    if (this.mesh) this.changed.mark(this.mesh.instanceMatrix, this.mesh.instanceColor, this.extra);
+    if (this.mesh) this.cells!.wrote(this.changed.mark(this.mesh.instanceMatrix, this.mesh.instanceColor, this.extra));
+  }
+  show(frustum: THREE.Frustum): void {
+    this.cells?.show(frustum);
   }
 }
 const m = new THREE.Matrix4();
@@ -434,12 +472,12 @@ const NONE_SETTLED = { pieces: NO_PIECES, dropped: 0 };
 export function createBlockLayer(): BlockLayer {
   const group = new THREE.Group();
   const material = new THREE.MeshLambertMaterial();
-  const boxes = new ShapeMesh(new THREE.BoxGeometry(1, 1, 1), material, blockSlots);
+  const boxes = new RunMesh(group, new THREE.BoxGeometry(1, 1, 1), material);
   const wedges = new ShapeMesh(wedgeGeometry(), material, wedgeSlots);
   const spires = new ShapeMesh(spireGeometry(), new THREE.MeshLambertMaterial({ flatShading: true }), spireSlots);
   const time = { value: 0 };
   const windows = new ShapeMesh(new THREE.PlaneGeometry(1, 1), paneMaterial(time), windowSlots, { name: "aPane", size: 4, of: ({ pane: p }) => (p ? [p.seed, p.at, p.panes, +p.white] : [0, WHOLE, 1, 0]) });
-  const shapes = [boxes, wedges, spires, windows];
+  const shapes = [wedges, spires, windows];
   const bodies = new BlockBodies();
   /** When each bay's window was seen to break (sim s; `WHOLE`: it stands), by building; null: it has none. */
   let brokeAt: (Float64Array | null)[] = [];
@@ -463,17 +501,25 @@ export function createBlockLayer(): BlockLayer {
   /** Where each building's body was drawn. */
   let drawn: (string | null)[] = [];
   let anyBodies = false;
+  /** Drawn with what stands within? The camera is in it. */
+  let open: boolean[] = [];
+  /** All it is drawn by, and its boxes: as few as they can be while it is whole and seen from outside (REND-52). */
+  const partsOf = (b: BlockBuilding, i: number, damageColors: boolean, p: Piece | null) => {
+    const all = blockInstances(b, damageColors, p, brokeAt[i]);
+    const few = !open[i] && wholeBlock(b);
+    return { all, few, boxes: few ? wholeBoxes(b, all) : all.filter((k) => !k.shape) };
+  };
   return {
     group,
-    sync(blocks, damageColors, pieces = NO_PIECES, settled = NONE_SETTLED, t = 0) {
+    sync(blocks, damageColors, pieces = NO_PIECES, settled = NONE_SETTLED, t = 0, eye = null) {
       time.value = t;
       const fresh = blocks !== last;
       if (fresh) {
-        for (const s of shapes) s.reset(blocks, group);
         brokeAt = blocks.map((b) => (windowSlots(b) ? new Float64Array(b.bays.length).fill(WHOLE) : null));
         broken = [];
         revs = blocks.map(() => -1);
         drawn = blocks.map(() => null);
+        open = blocks.map(() => false);
         anyBodies = blocks.some((b) => BLOCK_TYPES[b.type].unit || BLOCK_TYPES[b.type].spire);
       }
       const all = fresh || damageColors !== lastColors;
@@ -481,21 +527,35 @@ export function createBlockLayer(): BlockLayer {
       lastColors = damageColors;
       // (Only once one of them has left its place.)
       const at = anyBodies && blocks.some((b) => b.rolledAt >= 0 || b.spireDown) ? bodies.at(pieces, settled) : null;
+      const changed: { i: number; parts: ReturnType<typeof partsOf> }[] = [];
       for (let i = 0; i < blocks.length; i++) {
         const b = blocks[i]!;
         const p = at && (b.rolledAt >= 0 || b.spireDown) ? at.get(b.id) ?? null : null;
         const where = p ? `${p.pos.x},${p.pos.y},${p.pos.z},${p.q[0]},${p.q[1]},${p.q[2]}` : null;
-        if (!all && revs[i] === b.rev && drawn[i] === where) continue;
+        const inside = !!eye && within(b, eye);
+        if (!all && revs[i] === b.rev && drawn[i] === where && open[i] === inside) continue;
         revs[i] = b.rev;
         drawn[i] = where;
+        open[i] = inside;
         noteWindows(b, i, t, fresh);
-        const list = blockInstances(b, damageColors, p, brokeAt[i]);
-        boxes.write(i, list.filter((k) => !k.shape));
-        wedges.write(i, list.filter((k) => k.shape === "wedge"));
-        spires.write(i, list.filter((k) => k.shape === "spire"));
-        windows.write(i, list.filter((k) => k.shape === "window"));
+        changed.push({ i, parts: partsOf(b, i, damageColors, p) });
       }
+      if (fresh) {
+        const cells = inCells(blocks.length, (i) => blocks[i]!);
+        boxes.build(changed.map((c) => c.parts.boxes), cells);
+        for (const s of shapes) s.reset(blocks, group, cells);
+      } else for (const { i, parts } of changed) boxes.write(i, parts.boxes, parts.few);
+      for (const { i, parts } of changed) {
+        wedges.write(i, blocks[i]!, parts.all.filter((k) => k.shape === "wedge"));
+        spires.write(i, blocks[i]!, parts.all.filter((k) => k.shape === "spire"));
+        windows.write(i, blocks[i]!, parts.all.filter((k) => k.shape === "window"));
+      }
+      boxes.done();
       for (const s of shapes) s.done();
+    },
+    show(frustum) {
+      boxes.show(frustum);
+      for (const s of shapes) s.show(frustum);
     },
     takeBroken() {
       const out = broken;

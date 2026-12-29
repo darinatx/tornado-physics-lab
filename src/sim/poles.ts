@@ -20,6 +20,7 @@ import { WindRateBound } from "../core/wind/rateBound";
 import type { TornadoState } from "../core/wind/types";
 import { windAt } from "../core/wind/windField";
 import { createRng } from "./rng";
+import { ViewChanges } from "./viewChanges";
 
 /** Every pole of the town, line by line from the west. */
 export function polesOf(seed: number, paving: Paving, houses: readonly Building[], blocks: readonly Pick<BlockSpec, "x" | "z" | "yaw" | "width" | "depth">[], trees: readonly Pick<TreeSpec, "x" | "z" | "dbh">[]): PoleSpec[] {
@@ -193,7 +194,7 @@ export class PoleStand {
   /** Loads on their way: a falling tree's, a piece's. */
   private pulls: { at: number; index: number; x: number; z: number; by: "tree" | "debris" }[] = [];
   private readonly touched = new Set<number>();
-  private readonly view = new Set<number>();
+  private readonly view = new ViewChanges();
   /** The spans of lines that don't run along x, by their first pole. (A town of them will need them by place.) */
   private readonly loose: number[] = [];
   /** Lines by their z, for what flies through. */
@@ -496,8 +497,11 @@ export class PoleStand {
     if (idx.length) this.version++;
   }
   takeViewChanges(): number[] {
-    const out = [...this.view];
-    this.view.clear();
-    return out;
+    return this.view.take(this.version);
+  }
+
+  /** Those changed after this version, or null: the view has taken some of them since. */
+  changedSince(version: number): Iterable<number> | null {
+    return this.view.since(version);
   }
 }

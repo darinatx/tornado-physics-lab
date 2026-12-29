@@ -317,13 +317,14 @@ describe("Spec 06 v1.48 — simpler shapes from afar", () => {
       check();
     };
     settle();
-    expect(layer.meshes!.farTrunk.count).toBe(1500);
-    expect(layer.meshes!.trunk.count).toBe(1500);
+    // (Each has the same slot in both shapes, of no size in the one it isn't drawn in: REND-51.)
+    const sized = (k: "trunk" | "farTrunk") => Array.from({ length: layer.meshes![k].count }, (_, i) => layer.meshes![k].instanceMatrix.array[16 * i + 5]).filter(Boolean).length;
+    expect([sized("farTrunk"), sized("trunk")]).toEqual([1500, 1500]);
     for (const to of [B, OFF, A, OFF]) {
       eye = to;
       settle();
     }
-    expect(layer.meshes!.trunk.count).toBe(0);
+    expect(sized("trunk")).toBe(0);
     // Stripped, broken and blown over while far; looked at while they fall.
     change(10, { leafLeft: 0.3, dod: 1 });
     change(11, { crownLeft: 0.5, leafLeft: 0.6, dod: 2 });

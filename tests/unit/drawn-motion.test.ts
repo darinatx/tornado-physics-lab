@@ -402,6 +402,45 @@ describe("Spec 06 v1.45 — bodies drawn between the sim's states", () => {
     expect(good!.slice(0, 3).map((v) => `${v.source} of a ${v.label} ${v.kind} (${v.detail}) at ${JSON.stringify(v.at)}`)).toEqual([]);
   }, 60000);
 
+  test("REND-40: bodies that began to move are found among what changed, also when their layer took the changes first, or took some of them", () => {
+    const { trees, vehicles } = sharedTown("mixed");
+    const upright = [0, 0, 0, 1] as const;
+    const cases = [
+      () => {
+        const s = new TreeStand(trees!.specs);
+        return { s, v: createTreeView(createClearWay()) as BodyView<never>, move: (i: number, k: number) => s.moveBody(i, { x: k, y: 1, z: 0 }, upright) };
+      },
+      () => {
+        const s = new VehicleYard(vehicles!.specs);
+        return { s, v: createVehicleView(createClearWay()) as BodyView<never>, move: (i: number, k: number) => s.move(i, [k, 1, 0], upright, true) };
+      },
+    ];
+    for (const make of cases) {
+      const { s, v, move } = make();
+      let t = 0;
+      const state = () => (v.state(s as never, (t += 0.05)), [...v.moving].sort((a, b) => a - b));
+      expect(state()).toEqual([]);
+      // As in the app: its view first, then the layer takes them.
+      move(3, 1);
+      expect(state()).toEqual([3]);
+      s.takeViewChanges();
+      move(4, 1);
+      expect(state()).toEqual([3, 4]);
+      // Taken before its view looked: all of them, or the first of two.
+      move(5, 1);
+      s.takeViewChanges();
+      expect(state()).toEqual([3, 4, 5]);
+      move(6, 1);
+      s.takeViewChanges();
+      move(7, 1);
+      expect(state()).toEqual([3, 4, 5, 6, 7]);
+      // Nothing new, and then one of them on.
+      expect(state()).toEqual([3, 4, 5, 6, 7]);
+      move(5, 2);
+      expect([...(s.changedSince(s.version - 1) ?? [])]).toContain(5);
+    }
+  });
+
   test("REND-40: vehicles, trees and poles moving as bodies are drawn between the states too, each layer as if drawn afresh; one that has stopped, was cut short by a jump or stands in another town is drawn where the sim has it", () => {
     const town = sharedTown("mixed");
     const matrices = (g: THREE.Object3D): string[] => {

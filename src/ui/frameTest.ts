@@ -55,12 +55,11 @@ export interface PlannedRun {
   pass?: FramePass;
 }
 
-/** What is asked of a page: `passes`; `city`: the look-only city all round (REND-50), with two cameras more; `town`: another town, from the Start view only;
+/** What is asked of a page: `passes`; `city`: the look-only city all round (REND-50), with two cameras more; `town`: another town, from the same five;
  *  `views`: only these cameras (while trying things out). With the city and `passes`, what the city costs from each camera. */
 export function frameSchedule(passes: boolean, city = false, town = false, views: readonly string[] = []): PlannedRun[] {
   if (views.length) return frameSchedule(passes, city, town).filter((r) => views.includes(r.view) && r.size === "reference" && r.speed === 1);
-  if (town) return [{ view: "start", size: "reference", speed: 1 }];
-  if (city) return (["start", "chaser", "street", "above", "moves"] as const).map((view) => ({ view, size: "reference", speed: 1, ...(passes ? { pass: "city" as const } : {}) }));
+  if (city || town) return (["start", "chaser", "street", "above", "moves"] as const).map((view) => ({ view, size: "reference", speed: 1, ...(passes && city ? { pass: "city" as const } : {}) }));
   if (passes) return FRAME_PASSES.map((p) => ({ view: p.view, size: "reference", speed: 1, pass: p.id }));
   return [
     { view: "start", size: "reference", speed: 1 },

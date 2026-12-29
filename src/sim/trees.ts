@@ -32,6 +32,7 @@ import type { Terrain } from "../core/terrain/roughness";
 import type { TreeSpec } from "../core/trees/tree";
 import { CITY, streetRowOf } from "./city";
 import { createRng } from "./rng";
+import { ViewChanges } from "./viewChanges";
 
 interface Seg {
   ax: number;
@@ -441,7 +442,7 @@ export class TreeStand {
   readonly histogram = new Array<number>(6).fill(0);
   private readonly p = { x: 0, y: 0, z: 0 };
   /** Trees whose pose changed since the view last took them. */
-  private readonly view = new Set<number>();
+  private readonly view = new ViewChanges();
   /** Trees whose state or lean changed since the last drain (for the view's mirror). */
   private readonly touched = new Set<number>();
   /** Lean last reported per tree (m, rad): a change under 1 cm and 2° isn't reported. */
@@ -704,9 +705,12 @@ export class TreeStand {
 
   /** The trees whose pose changed since the last call (the view's). */
   takeViewChanges(): number[] {
-    const out = [...this.view];
-    this.view.clear();
-    return out;
+    return this.view.take(this.version);
+  }
+
+  /** Those changed after this version, or null: the view has taken some of them since. */
+  changedSince(version: number): Iterable<number> | null {
+    return this.view.since(version);
   }
 
   /** Apply a drain from the sim (the mirror's copy). */

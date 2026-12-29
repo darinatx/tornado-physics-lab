@@ -34,7 +34,7 @@ interface Kind<S> {
   way(stand: () => S): Way<number>;
 }
 
-function createBodyView<S extends { version: number }>(kind: Kind<S>): BodyView<S> {
+function createBodyView<S extends { version: number; changedSince(version: number): Iterable<number> | null }>(kind: Kind<S>): BodyView<S> {
   let stand: S | null = null;
   let version = -1;
   let last: (readonly number[] | null)[] = [];
@@ -62,10 +62,12 @@ function createBodyView<S extends { version: number }>(kind: Kind<S>): BodyView<
       }
       if (!s) return;
       if (s.version !== version) {
+        // (Those that changed, not a whole town's.)
+        const changed = fresh ? null : s.changedSince(version);
         version = s.version;
-        for (let i = kind.count(s) - 1; i >= 0; i--) {
+        const look = (i: number) => {
           const at = kind.read(s, i)?.pos ?? null;
-          if (at === last[i]) continue;
+          if (at === (last[i] ?? null)) return;
           // (As the town was built, or as this view first saw it: at rest.)
           if (!fresh && at) {
             since.set(i, t);
@@ -73,7 +75,9 @@ function createBodyView<S extends { version: number }>(kind: Kind<S>): BodyView<
             arrived.delete(i);
           }
           last[i] = at;
-        }
+        };
+        if (changed) for (const i of changed) look(i);
+        else for (let i = kind.count(s) - 1; i >= 0; i--) look(i);
       }
       for (const [i, at] of since) if (t < at || t > at + JUMP || !last[i]) since.delete(i);
       ids = [...since.keys()];

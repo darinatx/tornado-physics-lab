@@ -16,6 +16,7 @@ import { FAR_SHAPES, TREE_SHAPES } from "../config/render";
 import { TREES } from "../config/trees";
 import { crownArea } from "../core/trees/tree";
 import type { BodyView } from "./bodyView";
+import { CellDraws, inCells } from "./cellDraws";
 import { FarList } from "./farShapes";
 import type { Eye } from "./farShapes";
 import { ChangedSlots } from "./uploads";
@@ -76,6 +77,8 @@ export interface TreeLayer {
   sync(stand: TreeStand | null, time: number, damageColors: boolean, bodies?: BodyView<TreeStand> | null, eye?: Eye | null): void;
   /** Leaves stripped since the last call (TREE-17): where and how much, for the leaf layer. */
   takeLeafLoss(): LeafLoss[];
+  /** Draw those in view only (REND-51); until then all are drawn. */
+  show(frustum: THREE.Frustum): void;
 }
 
 /** A tree's leaves lost in one redraw: its crown's centre (world, m), half-sizes (m), the crown
@@ -97,6 +100,7 @@ const DAMAGED: readonly MeshKey[] = ["hardwood", "pine", "hlimbs", "plimbs", "fa
 /** The parts with a simpler shape for far trees (REND-45): a tree is in the one mesh or the other. */
 const FAR = { trunk: "farTrunk", hardwood: "farHardwood", pine: "farPine" } as const;
 type Swapped = keyof typeof FAR;
+const FULL = Object.keys(FAR) as readonly Swapped[];
 
 /** Clumps of a unit crown (one unit wide and tall, centred): centre and size. A hardwood's four
  *  (one on top, three around), a pine's three tiers (radius, height). */
@@ -215,13 +219,15 @@ export function createTreeLayer(): TreeLayer {
   let part: { x0: number; z0: number; x: number; z: number } | null = null;
   let geoms = shapesAt(level);
   let meshes: Record<MeshKey, THREE.InstancedMesh> | null = null;
+  let cells: Record<MeshKey, CellDraws> | null = null;
   // Each mesh draws only the trees with that part (v1.6): a tree's slot in each mesh (−1: none).
-  // Crowns by kind, fixed; a broken top and a root plate on demand, once a tree fails that way.
+  // Trunks and crowns by kind in the order of the cells (REND-51), fixed, and the same slot in the simpler shape (REND-45): of no
+  // size in the one it isn't drawn in. A broken top, a root plate and bare limbs on demand, once a tree fails that way.
   const per = <T,>(f: () => T) => Object.fromEntries(KEYS.map((k) => [k, f()])) as Record<MeshKey, T>;
   const slot: Record<MeshKey, Int32Array> = per(() => new Int32Array(0));
+  /** Slots given out, and how many trees each mesh draws of those. */
   const used: Record<MeshKey, number> = per(() => 0);
-  /** Which tree each slot of the parts with two shapes draws. */
-  const owner: Record<MeshKey, Int32Array> = per(() => new Int32Array(0));
+  const drawn: Record<MeshKey, number> = per(() => 0);
   let distance = new FarList(0, () => ({ x: 0, z: 0 }));
   // The slots written since the last upload, per mesh (REND-38).
   const dirty: Record<MeshKey, ChangedSlots> = per(() => new ChangedSlots());
@@ -250,12 +256,8 @@ export function createTreeLayer(): TreeLayer {
   const up = new THREE.Vector3(0, 1, 0);
 
   function clear(): void {
-    if (meshes)
-      for (const k of KEYS) {
-        group.remove(meshes[k]);
-        meshes[k].dispose();
-      }
-    meshes = null;
+    if (cells) for (const k of KEYS) cells[k].dispose();
+    meshes = cells = null;
   }
 
   function build(stand: TreeStand, eye: Eye | null): void {
@@ -265,21 +267,30 @@ export function createTreeLayer(): TreeLayer {
     losses = [];
     for (const k of KEYS) {
       slot[k] = new Int32Array(n).fill(-1);
-      owner[k] = new Int32Array(n);
-      used[k] = 0;
+      used[k] = drawn[k] = 0;
     }
     distance = new FarList(n, (i) => stand.specs[i]!);
     distance.crossed(eye);
-    let pines = 0;
-    for (let i = 0; i < n; i++) {
-      const kind = stand.specs[i]!.kind === "pine" ? "pine" : "hardwood";
-      if (kind === "pine") pines++;
-      for (const k of ["trunk", kind] as const) {
-        const to = shapeOf(k, i);
-        owner[to][used[to]] = i;
-        slot[to][i] = used[to]++;
+    const { order, from } = inCells(n, (i) => stand.specs[i]!);
+    /** Where each cell's trunks and crowns begin. */
+    const starts: Record<Swapped, number[]> = { trunk: [], hardwood: [], pine: [] };
+    let cell = 0;
+    order.forEach((i, r) => {
+      if (r === from[cell]) {
+        for (const k of FULL) starts[k].push(used[k]);
+        cell++;
       }
+      const kind = stand.specs[i]!.kind === "pine" ? "pine" : "hardwood";
+      for (const k of ["trunk", kind] as const) {
+        slot[k][i] = slot[FAR[k]][i] = used[k]++;
+        drawn[shapeOf(k, i)]++;
+      }
+    });
+    for (const k of FULL) {
+      used[FAR[k]] = used[k];
+      starts[k].push(used[k]);
     }
+    const pines = used.pine;
     const mk = (k: MeshKey, c: number, cap: number) => {
       const damaged = DAMAGED.includes(k);
       const mat = damaged ? damageMaterial(k === "hlimbs" || k === "plimbs") : new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
@@ -307,6 +318,12 @@ export function createTreeLayer(): TreeLayer {
       hlimbs: mk("hlimbs", BARK, n - pines), plimbs: mk("plimbs", BARK, pines),
       farTrunk: mk("farTrunk", BARK, n), farHardwood: mk("farHardwood", LEAF.hardwood, n - pines), farPine: mk("farPine", LEAF.pine, pines),
     };
+    // (A cell without pines has no slots among them.)
+    const fromOf = (k: MeshKey): number[] => {
+      const near = FULL.find((f) => f === k || FAR[f] === k);
+      return near ? [...new Set(starts[near])] : [0];
+    };
+    cells = Object.fromEntries(KEYS.map((k) => [k, new CellDraws(meshes![k], fromOf(k))])) as Record<MeshKey, CellDraws>;
     falling.clear();
   }
 
@@ -316,6 +333,7 @@ export function createTreeLayer(): TreeLayer {
     if (s < 0) {
       s = slot[k][i] = used[k]++;
       meshes![k].count = used[k];
+      drawn[k]++;
     }
     dirty[k].add(s);
     return s;
@@ -326,34 +344,20 @@ export function createTreeLayer(): TreeLayer {
     return distance.far[i] ? (FAR[k as Swapped] ?? k) : k;
   }
 
-  /** Slot s of mesh k as slot `at` of mesh `to`. */
-  function copy(k: MeshKey, s: number, to: MeshKey, at: number): void {
-    const [a, b] = [meshes![k], meshes![to]];
-    (b.instanceMatrix.array as Float32Array).set(a.instanceMatrix.array.subarray(16 * s, 16 * s + 16), 16 * at);
-    (b.instanceColor!.array as Float32Array).set(a.instanceColor!.array.subarray(3 * s, 3 * s + 3), 3 * at);
-    if (dmg[k]) (dmg[to]!.array as Float32Array).set(dmg[k].array.subarray(3 * s, 3 * s + 3), 3 * at);
-    dirty[to].add(at);
-  }
-
-  /** Tree i, just become near or far, from the one mesh to the other; the last one left behind takes its slot. */
+  /** Tree i, just become near or far, from the one shape to the other: its slot there gets all of it, and its slot here is of no size. */
   function cross(i: number, kind: "pine" | "hardwood"): void {
     for (const k of ["trunk", kind] as const) {
       const [from, to] = distance.far[i] ? [k, FAR[k]] : [FAR[k], k];
-      const s = slot[from][i]!;
-      const at = used[to]++;
-      copy(from, s, to, at);
-      slot[to][i] = at;
-      owner[to][at] = i;
-      const last = --used[from];
-      if (s !== last) {
-        copy(from, last, from, s);
-        const j = owner[from][last]!;
-        slot[from][j] = s;
-        owner[from][s] = j;
-      }
-      slot[from][i] = -1;
-      meshes![from].count = used[from];
-      meshes![to].count = used[to];
+      const s = slot[k][i]!;
+      const [a, b] = [meshes![from], meshes![to]];
+      (b.instanceMatrix.array as Float32Array).set(a.instanceMatrix.array.subarray(16 * s, 16 * s + 16), 16 * s);
+      (b.instanceColor!.array as Float32Array).set(a.instanceColor!.array.subarray(3 * s, 3 * s + 3), 3 * s);
+      if (dmg[from]) (dmg[to]!.array as Float32Array).set(dmg[from].array.subarray(3 * s, 3 * s + 3), 3 * s);
+      a.setMatrixAt(s, zero);
+      dirty[to].add(s);
+      dirty[from].add(s);
+      drawn[from]--;
+      drawn[to]++;
     }
   }
 
@@ -529,7 +533,7 @@ export function createTreeLayer(): TreeLayer {
     vertices() {
       if (!meshes) return 0;
       let v = 0;
-      for (const k of KEYS) v += meshes[k].count * geoms[k].attributes.position!.count;
+      for (const k of KEYS) v += drawn[k] * geoms[k].attributes.position!.count;
       return v;
     },
     sync(stand, time, damageColors, view = null, eye = null) {
@@ -556,7 +560,10 @@ export function createTreeLayer(): TreeLayer {
       last = stand;
       lastVersion = stand.version;
       lastColors = damageColors;
-      for (const k of KEYS) dirty[k].mark(M[k].instanceMatrix, M[k].instanceColor, dmg[k]);
+      for (const k of KEYS) cells![k].wrote(dirty[k].mark(M[k].instanceMatrix, M[k].instanceColor, dmg[k]));
+    },
+    show(frustum) {
+      if (cells) for (const k of KEYS) cells[k].show(frustum);
     },
   };
 }

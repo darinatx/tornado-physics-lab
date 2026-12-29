@@ -536,6 +536,8 @@ export function createRenderer(
   let placed = false;
   // The frame test's (Spec 18): the parts left out, and whether the drawing buffer is held at a size of its own.
   const skipped = new Set<ScenePart>();
+  const inView = new THREE.Frustum();
+  const seen = new THREE.Matrix4();
   let fullShapes = false;
   let fixedBuffer = false;
   const onePixel = new Uint8Array(4);
@@ -574,98 +576,7 @@ export function createRenderer(
       const inAir = flying.show(t);
       for (const b of [treeBodies, poleBodies, carBodies]) b.show(t);
 
-      // Arrows.
-      arrows.visible = layers.arrows;
-      if (layers.arrows) {
-        computeArrowField(s, curr.terrain, fieldOpts, field, arrowCenter ?? s.center);
-        for (let k = 0; k < field.count; k++) {
-          const v = field.speed[k]!;
-          const len = arrowLength(v, RENDER.maxArrowLength);
-          const width = RENDER.maxArrowWidth * (0.3 + 0.7 * (len / RENDER.maxArrowLength));
-          pos.set(field.x[k]!, RENDER.arrowDrawHeight, field.z[k]!);
-          q.setFromAxisAngle(up, field.angle[k]!);
-          scl.set(Math.max(len, 0.01), 1, width);
-          arrows.setMatrixAt(k, m.compose(pos, q, scl));
-          arrows.setColorAt(k, color.setHex(arrowColor(v)));
-        }
-        arrows.instanceMatrix.needsUpdate = true;
-        if (arrows.instanceColor) arrows.instanceColor.needsUpdate = true;
-      }
-
-      ring.visible = active;
-      ring.scale.set(s.rMax, 1, s.rMax);
-      ring.position.set(s.center.x, 2, s.center.z);
-
-      env.update(s.center, steady ? 60 : s.rMax, curr.cloudBase);
-      env.ground.setCover(curr.groundCover);
-      env.ground.setRoughness(!!layers.roughness, curr.terrain, curr.tornado, curr.time);
-      env.ground.setPeakWind(!!layers.peakWind);
-      env.ground.setTrack(curr.groundTrack);
-      // Houses and trees in simpler shapes from where on it doesn't show (REND-45).
-      const eye = { ...camera.position, far: fullShapes ? Infinity : simpleFrom(camera.fov, renderer.getDrawingBufferSize(bufSize).y) };
-      if (city) {
-        env.ground.bake(renderer);
-        if (!skipped.has("city")) city.view.update(camera, eye, renderer.getDrawingBufferSize(bufSize).y);
-      }
-      if (!skipped.has("houses")) houses.sync(getBuildings(), damageColors, eye);
-      if (!skipped.has("buildings")) blocks.sync(getBlocks(), damageColors, layers.debris ? inAir : [], layers.debris ? getSettled() : undefined, t);
-      if (!skipped.has("trees")) trees.sync(getTrees(), t, damageColors, treeBodies, eye);
-      if (!skipped.has("street")) {
-        const street = getStreet();
-        poles.sync(street.poles, t, damageColors, renderer.getDrawingBufferSize(bufSize).y, poleBodies);
-        vehicles.sync(street.vehicles, camera.position, damageColors, carBodies);
-      }
-      const det = getDetail();
-      if (det) {
-        detail.sync(det.view, damageColors);
-        // Member styles (the lab): a few times a second, and once when cleared.
-        const nowMs = performance.now();
-        if (styleDirty || (memberStyle && nowMs - styledAt > 200)) {
-          detail.setStyle(memberStyle);
-          detail.restyle(det.view);
-          styledAt = nowMs;
-          styleDirty = false;
-        }
-      }
-      spotRing.visible = !!det?.spot;
-      if (det?.spot) {
-        const r = det.spot.r + 12; // around the houses, not through them
-        spotRing.scale.set(r, 1, r);
-        spotRing.position.set(det.spot.x, 1.5, det.spot.z);
-      }
-      const pieces = layers.debris && !skipped.has("debris");
-      debris.mesh.visible = pieces;
-      settledLayer.mesh.visible = pieces;
-      aloftLayer.mesh.visible = pieces;
-      puffs.points.visible = pieces;
-      shards.mesh.visible = pieces;
-      shards.update(t, blocks.takeBroken(), s, curr.terrain, curr.cloudBase, way);
-      shards.look(camera, renderer.getDrawingBufferSize(bufSize).y, renderer.getPixelRatio());
-      if (pieces) {
-        debris.sync(inAir, debrisScale);
-        const up = getAloft();
-        aloftLayer.sync(up.pieces, up.version, debrisScale, t);
-        puffs.sync(up.pieces, up.version, debrisScale, t);
-        puffs.update(t, camera, renderer.getDrawingBufferSize(bufSize).y, renderer.getPixelRatio());
-        const st = getSettled();
-        settledLayer.sync(st.pieces, debrisScale, st.dropped, st.version);
-      }
-
-      // (What the storm layer draws in its own way isn't brought up to date, REND-41.)
-      const covered = !!renderHook && hookCovers();
-      if (covered) smooth?.release();
-      funnel.mesh.visible = layers.funnel && !steady && !covered;
-      if (funnel.mesh.visible) funnel.update(s, curr.cloudBase, t, curr.terrain);
-
-      // Tracers advance with sim time; a restart (time going backwards) clears them.
-      const specks = !skipped.has("dust");
-      dust.points.visible = layers.tracers && !steady && specks && !covered;
-      if (dust.points.visible) dust.update(t, s, curr.terrain, curr.cloudBase);
-      else dust.rest();
-      if (specks) leaves.update(t, trees.takeLeafLoss(), s, curr.terrain, curr.cloudBase);
-      leaves.points.visible = layers.debris && specks;
-
-      // Camera.
+      // The camera first: what is drawn, and in which shapes, goes by where it is in this very picture (REND-50, REND-51).
       if (!placed) {
         // Over the town center, facing where the tornado spawns (REND-17).
         const sp = Math.hypot(s.velocity.x, s.velocity.z);
@@ -738,6 +649,102 @@ export function createRenderer(
       // Floors: zooming toward the cursor can carry either below them.
       if (controls.target.y < 0) controls.target.y = 0;
       if (camera.position.y < CAMERA.minHeight) camera.position.y = CAMERA.minHeight;
+
+      // Arrows.
+      arrows.visible = layers.arrows;
+      if (layers.arrows) {
+        computeArrowField(s, curr.terrain, fieldOpts, field, arrowCenter ?? s.center);
+        for (let k = 0; k < field.count; k++) {
+          const v = field.speed[k]!;
+          const len = arrowLength(v, RENDER.maxArrowLength);
+          const width = RENDER.maxArrowWidth * (0.3 + 0.7 * (len / RENDER.maxArrowLength));
+          pos.set(field.x[k]!, RENDER.arrowDrawHeight, field.z[k]!);
+          q.setFromAxisAngle(up, field.angle[k]!);
+          scl.set(Math.max(len, 0.01), 1, width);
+          arrows.setMatrixAt(k, m.compose(pos, q, scl));
+          arrows.setColorAt(k, color.setHex(arrowColor(v)));
+        }
+        arrows.instanceMatrix.needsUpdate = true;
+        if (arrows.instanceColor) arrows.instanceColor.needsUpdate = true;
+      }
+
+      ring.visible = active;
+      ring.scale.set(s.rMax, 1, s.rMax);
+      ring.position.set(s.center.x, 2, s.center.z);
+
+      env.update(s.center, steady ? 60 : s.rMax, curr.cloudBase);
+      env.ground.setCover(curr.groundCover);
+      env.ground.setRoughness(!!layers.roughness, curr.terrain, curr.tornado, curr.time);
+      env.ground.setPeakWind(!!layers.peakWind);
+      env.ground.setTrack(curr.groundTrack);
+      // Houses and trees in simpler shapes from where on it doesn't show (REND-45).
+      const eye = { ...camera.position, far: fullShapes ? Infinity : simpleFrom(camera.fov, renderer.getDrawingBufferSize(bufSize).y) };
+      if (city) {
+        env.ground.bake(renderer);
+        if (!skipped.has("city")) city.view.update(camera, eye, renderer.getDrawingBufferSize(bufSize).y);
+      }
+      if (!skipped.has("houses")) houses.sync(getBuildings(), damageColors, eye);
+      if (!skipped.has("buildings")) blocks.sync(getBlocks(), damageColors, layers.debris ? inAir : [], layers.debris ? getSettled() : undefined, t, eye);
+      if (!skipped.has("trees")) trees.sync(getTrees(), t, damageColors, treeBodies, eye);
+      if (!skipped.has("street")) {
+        const street = getStreet();
+        poles.sync(street.poles, t, damageColors, renderer.getDrawingBufferSize(bufSize).y, poleBodies);
+        vehicles.sync(street.vehicles, camera.position, damageColors, carBodies);
+      }
+      // Of all that, only what can be in the picture is drawn (REND-51).
+      camera.updateMatrixWorld();
+      inView.setFromProjectionMatrix(seen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      for (const layer of [houses, blocks, trees, poles, vehicles]) layer.show(inView);
+      const det = getDetail();
+      if (det) {
+        detail.sync(det.view, damageColors);
+        // Member styles (the lab): a few times a second, and once when cleared.
+        const nowMs = performance.now();
+        if (styleDirty || (memberStyle && nowMs - styledAt > 200)) {
+          detail.setStyle(memberStyle);
+          detail.restyle(det.view);
+          styledAt = nowMs;
+          styleDirty = false;
+        }
+      }
+      spotRing.visible = !!det?.spot;
+      if (det?.spot) {
+        const r = det.spot.r + 12; // around the houses, not through them
+        spotRing.scale.set(r, 1, r);
+        spotRing.position.set(det.spot.x, 1.5, det.spot.z);
+      }
+      const pieces = layers.debris && !skipped.has("debris");
+      debris.mesh.visible = pieces;
+      settledLayer.mesh.visible = pieces;
+      aloftLayer.mesh.visible = pieces;
+      puffs.points.visible = pieces;
+      shards.mesh.visible = pieces;
+      shards.update(t, blocks.takeBroken(), s, curr.terrain, curr.cloudBase, way);
+      shards.look(camera, renderer.getDrawingBufferSize(bufSize).y, renderer.getPixelRatio());
+      if (pieces) {
+        debris.sync(inAir, debrisScale);
+        const up = getAloft();
+        aloftLayer.sync(up.pieces, up.version, debrisScale, t);
+        puffs.sync(up.pieces, up.version, debrisScale, t);
+        puffs.update(t, camera, renderer.getDrawingBufferSize(bufSize).y, renderer.getPixelRatio());
+        const st = getSettled();
+        settledLayer.sync(st.pieces, debrisScale, st.dropped, st.version);
+      }
+
+      // (What the storm layer draws in its own way isn't brought up to date, REND-41.)
+      const covered = !!renderHook && hookCovers();
+      if (covered) smooth?.release();
+      funnel.mesh.visible = layers.funnel && !steady && !covered;
+      if (funnel.mesh.visible) funnel.update(s, curr.cloudBase, t, curr.terrain);
+
+      // Tracers advance with sim time; a restart (time going backwards) clears them.
+      const specks = !skipped.has("dust");
+      dust.points.visible = layers.tracers && !steady && specks && !covered;
+      if (dust.points.visible) dust.update(t, s, curr.terrain, curr.cloudBase);
+      else dust.rest();
+      if (specks) leaves.update(t, trees.takeLeafLoss(), s, curr.terrain, curr.cloudBase);
+      leaves.points.visible = layers.debris && specks;
+
       if (renderHook) renderHook({ renderer, scene, camera, snapshot: { ...curr, tornado: s, time: t }, render: plainRender });
       else plainRender(scene, camera);
     },

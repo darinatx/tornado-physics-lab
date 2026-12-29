@@ -210,6 +210,17 @@ export const TOUCH = {
   flyKeep: 0.5,
 } as const;
 
+/** What of the town is drawn (Spec 06 v1.54, REND-51): the cells of the ground that can be in the picture. */
+export const TOWN_CELLS = {
+  /** A cell's side (m): that of the look-only city's (CITY_VIEW), some 60 houses. */
+  size: 290,
+  /** Hidden things between two runs of cells are drawn along if they have at most this many triangles: some 0.01 ms of the graphics card's time, as
+   *  much as one more draw takes of the main thread's (M5, Phase 16 slice A). */
+  gap: 15_000,
+  /** Slots made later (a damaged house's new parts, broken tops) are looked at this many at a time. */
+  tail: 256,
+} as const;
+
 /** Render quality tiers (Spec 21 v1.3). Render-only: nothing in src/core or src/sim reads them.
  *  High is today's picture (MOB-11); each lower tier lowers each setting or keeps it. */
 export const QUALITY_TIERS = {
