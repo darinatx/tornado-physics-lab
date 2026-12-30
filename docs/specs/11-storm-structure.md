@@ -1,6 +1,6 @@
 # Spec 11 — Storm Structure
 
-Status: Approved (v2.12) — Phases 9, 12, 14 and 15. Requested by the user 2026-12-09. Technical choices are
+Status: Approved (v2.13) — Phases 9, 12, 14 and 15. Requested by the user 2026-12-09. Technical choices are
 made below (CLAUDE.md rule 1). v2.0 (Phase 12): the storm steers the tornado, and its winds reach
 the ground and carry the debris aloft.
 
@@ -89,6 +89,17 @@ the mesocyclone), and a volume raymarch draws them with the rain, the funnel and
 baked sun and sky transmittance, one lighting rule for every cloud sample, the host scene's fog,
 temporal blending in the storm frame. The tornado (funnel from the sim's condensation physics,
 Spec 06; debris cloud) is baked into a small grid around it and drawn inside the same volume.
+
+*(v2.13)* **What the cloud and rain look like**, after a mock-up the user reviewed. All of it is drawing:
+
+- **The wall cloud and what is above it.** The wall cloud turns fastest at its middle: a tight low-level mesocyclone, 24 m/s at 0.55 km from the tornado's axis, before there is a tornado too. Curved bands and lumps
+  spiral in under the base with it. Torn scraps of scud form low on the rain side, are drawn in round it and up into it, and the rear-flank downdraft's dry air evaporates them. The air rising through the wall cloud stays cloud: a neck of tower pieces leans
+  from it into the tower's rear side (STORM-34).
+- **The storm goes on turning** while it waits for a tornado (STORM-35).
+- **Rain** hangs in shafts 1–2 km across from an uneven cloud base, and leans with the storm's own wind (STORM-36). Within 13 m of a camera in the rain, single drops fall and blow along in the sim's wind there. Wet pavement
+  darkens and mirrors the sky. Snow and rain fall out of the anvil over the heavy echo.
+- **Light.** Light scattered many times fills cloud softly, creases between lumps are darker than their crowns, and the bright horizon lights the base from the side: three level rays baked with the grids below 3.4 km above the base.
+- **The anvil** hangs in pouches and streaks near the tower and thins to a veil from 20 to 62 km downwind. A storm that has lost its updraft evaporates from below.
 
 ### Life cycle
 
@@ -442,7 +453,13 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   further to the storm's rear than then. `life` goes on without a jump, 0.9 to 0.97 in 10 min, by the same rule in both modes; the stage reads "Dissipated" as soon as
   the tornado is gone.
 - **STORM-33** *(v2.12)* A ray that comes out of clear air into cloud starts at the cloud's edge: found within 1/16 of the skip that led into it (50 m from 26 km away),
-  wherever in the cloud the skip had landed. No single step in cloud, the first included, takes an optical depth over 0.6 (or it is 20 m long).
+  wherever in the cloud the skip had landed. No single step in cloud, the first included, takes an optical depth over 0.6 (or it is 20 m long). *(v2.13)* Up to 2.2 times that behind cloud that already
+  hides most of what lies there: 0.6·(2.2 − 1.2·T), T the share of light still getting through.
+- **STORM-34** *(v2.13)* The wall cloud and the tower are one cloud: with a mature Classic, LP or HP storm, over less than 15% of the wall cloud within 1.8 km of the tornado's axis is there a layer of clear air (150 m or more) between it and cloud above it, up to
+  4.2 km. (Without the neck over a quarter of a Classic storm's.) The storm keeps to its limit of 9,400 pieces, and the rain cloud leaves the updraft's own 300 of them.
+- **STORM-35** *(v2.13)* While the mature storm waits for a tornado (sim time 0) its clouds move at the sim's chosen speed, and stand still while it is paused; when the tornado starts, their time goes on from there without a jump. In the wall cloud, pieces within
+  1 km of the tornado's axis circle it counter-clockwise, on average at 60 to 140% of the low-level wind above. The sim's own time and its results don't change.
+- **STORM-36** *(v2.13)* The rain leans with the wind it falls through: sideways by the storm-relative ground wind over a fall speed of 8 m/s, in km per km of height, at most 1.1; none where there is no wind.
 
 ## Simplifications
 
@@ -451,6 +468,9 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 - No lightning.
 - *(v2.8)* The cloud's grids are up to 8 m of cloud motion old, and the tornado's own up to half a cell of its air's (STORM-19, STORM-30): in sunlit cloud close to the tornado a slight, steady lag.
 - The rain field is two-dimensional (low level); the precipitation aloft follows it.
+- *(v2.13)* The rain that is drawn and the radar's echo have a mature Classic storm's hook open to the south-east and drier rain in the rear-flank downdraft (Spec 20 v1.9). The sim's cold pool and the water its debris picks up still read the field
+  without either, so a run's winds and damage are what they were. The two differ only round the hook.
+- *(v2.13)* The neck, the scud, the shafts and the light are shaped to look right, not computed: the storm is prescribed, not simulated (above).
 - *(v2.0)* The storm's motion is steady; no deviant (right-moving) motion change, storm splits
   or cyclic tornado production (one tornado per storm).
 - *(v2.0)* The tornado's track follows the storm and the occlusion drift only: no short-period
@@ -661,8 +681,16 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
   skips (dearer all along the ray, for something only its first step in cloud needs) and a wider limit on the blend (it would smear what moves). Not perfect yet: a faint pale grain
   is left on sunlit tops seen from far above (backlog BL-152).
 
+- **A softer, turning storm (v2.13).** The user didn't love the look of the clouds and the rain, asked for a mock-up before any formal change, and went through several rounds of it. A critic compared it with photographs, films and what the radar implies. What came out: the
+  wall cloud must turn visibly before the tornado, the rain must lean with the wind, and the wall cloud must join the tower. From behind the storm there was clear air over a third of a Classic storm's wall cloud, because the tower stands ~2 km downshear
+  of the tornado, and nothing had been drawn between the two. Now it is 7–11% in every storm type, read from the baked grid. Considered: moving the tower back over the wall cloud (it leans with the shear, as real ones do),
+  and larger pieces (they became balls).
+- **Speed (v2.13).** The new light and detail are paid for where nobody can see: longer steps behind cloud that already hides most of the light, longer steps through plain rain far from the ground, and texture reads shared between uses.
+
 ## Changelog
 
+- v2.13 (2026-12-30, asked for by the user after a mock-up): the clouds and the rain: a wall cloud that turns, with scud, and joins the tower (STORM-34), a storm that keeps turning while it waits (STORM-35), rain that leans with the wind (STORM-36), softer light, a thinner far
+  anvil. Drawing only: no change to the sim's time, winds or damage. The tornado is Spec 06 v1.54, the hook Spec 20 v1.9. **Cost:** @@COST@@ Approved.
 - v2.12 (2026-12-28, found by the user): after the tornado the storm keeps its shape: the drift ends with it, and the storm's life goes on (STORM-32, STORM-22). Far cloud loses its white dots (STORM-33). Nothing changes while there is a tornado, in the
   physics or its results. **Cost:** none in the physics. In the graphics card's time −0.1 to +0.3 ms a frame (the storm's passes, 6 to 11 ms at 1536 × 1152 on an M5; Start view, Chaser, Reference and from 26 km up, both rules switched in turn in one page): within the noise. Approved.
 - v2.11 (2026-12-28, Phase 15): the tornado hands over W_max times its shape at the cloud base (STORM-26), not 99.9% of it: Spec 01 v4.0's updraft is whole from 500 m up. Approved.

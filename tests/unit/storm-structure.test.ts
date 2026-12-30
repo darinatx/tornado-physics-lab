@@ -13,7 +13,7 @@ import { cappedStep, cloudEdge, EDGE_GLSL } from "../../src/render/storm/cloudEd
 import { createRng } from "../../src/core/math/rng";
 import { BakePacer, BakeWork } from "../../src/render/storm/bakePacing";
 import type { BakeJob } from "../../src/render/storm/bakePacing";
-import { STORM_BAKE, TORNADO_BAKE } from "../../src/config/render";
+import { STORM_BAKE, STORM_LOOK, TORNADO_BAKE } from "../../src/config/render";
 import { createTornadoBaker } from "../../src/render/storm/torBake";
 import { resolveFrag, TORGRID, volumeFrag } from "../../src/render/storm/shaders";
 import { STORM_FRAME } from "../../src/config/render";
@@ -273,7 +273,7 @@ describe("Spec 11 — storm structure", () => {
     c.reset(1);
     const base = PRESETS[name].baseH;
     const wallLower = (st: StormState, decay: number): number =>
-      1.4 * 0.5 * st.wallGrow * Math.min(1, 0.9 * st.preset.baseH) * (1 - Math.min(1, decay * 2));
+      STORM_LOOK.wallHang * 0.5 * st.wallGrow * Math.min(1, 0.9 * st.preset.baseH) * (1 - Math.min(1, decay * 2));
     const vis = new Float32Array(N);
     const slot = new Float32Array(N);
     const g0 = growthSimple(min, 6, null);
@@ -686,7 +686,9 @@ describe("Spec 11 v2.12 — far cloud", () => {
     // the march uses the same rules
     expect(volumeFrag).toContain(EDGE_GLSL);
     expect(volumeFrag).toContain("cloudEdge(ro, rd, t, skip)");
-    expect(volumeFrag).toContain("dt = cappedStep(dt, sig)");
+    expect(volumeFrag).toContain("dt = cappedStep(dt, sig / deep)");
+    // v2.13: longer behind cloud that already hides most of it, 2.2 times at most
+    expect(volumeFrag).toContain("float deep = 2.2 - 1.2 * T;");
   });
 });
 
@@ -722,6 +724,8 @@ describe("Spec 11 v2.10 — the cloud layer's history follows what a pixel shows
     expect(sameDepth(0.03, 0.12)).toBe(false); // a tree, and a wall far behind it
     expect(sameDepth(0.03, 1e4)).toBe(false); // a tree, and the sky
     expect(sameDepth(1e4, 1e4)).toBe(true); // sky and sky
+    expect(sameDepth(15, 1e4)).toBe(true); // (v2.13) the horizon's ground, and the sky
+    expect(sameDepth(9, 1e4)).toBe(false);
     for (const s of [volumeFrag, resolveFrag]) {
       expect(s).toContain(HISTORY_GLSL);
       expect(s).toMatch(/\? uPrevViewProjG/);
@@ -834,7 +838,7 @@ describe("Spec 11 v2.8 — the tornado's own grid rebuilt as its air moves", () 
     const renderer = {
       setRenderTarget: (rt: THREE.WebGL3DRenderTarget, k: number) => drawn.push(rt.texture === baker.density ? k : nh + k),
     } as unknown as THREE.WebGLRenderer;
-    const baker = createTornadoBaker(renderer, () => {}, {}, { uTorA: { value: uTorA }, uTorB: { value: uTorB }, uTorC: { value: uTorC }, uTorGrid: { value: uTorGrid } });
+    const baker = createTornadoBaker(renderer, () => {}, {}, { uTorA: { value: uTorA }, uTorB: { value: uTorB }, uTorC: { value: uTorC }, uTorGrid: { value: uTorGrid }, uForm: { value: new THREE.Vector4(0, 0, 0, 0) } });
     /** One frame in which the air moves `v` m/s × `dt`: the layers it drew. */
     const frame = (v = 54, dt = 1 / 60, tier = 1, on = true): number[] => {
       drawn.length = 0;

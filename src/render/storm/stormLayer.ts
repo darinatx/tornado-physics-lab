@@ -8,17 +8,16 @@
  * The storm takes the sim's cloud base, its lifecycle, and its condensation-funnel physics.
  */
 import * as THREE from "three";
-import { QUALITY_TIERS, RENDER, STORM_BAKE } from "../../config/render";
-import { funnelBottom } from "../../core/wind/condensation";
+import { FUNNEL_FORM, QUALITY_TIERS, RENDER, STORM_BAKE, STORM_LOOK } from "../../config/render";
 import { DUST_LAYER } from "../dust";
-import { debrisTop, dustStrength, funnelAir, groundDustTable, groundWindPeak, stormFunnelProfile } from "../funnelAir";
+import { groundDustTable, groundWindPeak } from "../funnelAir";
 import { centralDeficit } from "../../core/wind/pressure";
 import { startView } from "../cameraFly";
-import { outerReach } from "../../core/wind/windField";
+import { outerReach, windAt } from "../../core/wind/windField";
 import type { SimSnapshot } from "../../sim/types";
 import type { Piece } from "../../core/debris/piece";
 import type { RenderPass, SimRenderer } from "../renderer";
-import { PGRID, precipGrid, PRESETS, RADAR_SITE, STORM_MOTION, stormState, type PresetName, type StormState } from "../../core/storm";
+import { PGRID, precipGrid, PRESETS, RADAR_SITE, sampleGrid, STORM_MOTION, stormState, type PresetName, type StormState } from "../../core/storm";
 import { halfWidth } from "./checker";
 import { historyMaps } from "./reproject";
 import { BakePacer, BakeWork } from "./bakePacing";
@@ -26,7 +25,7 @@ import type { BakeJob } from "./bakePacing";
 import { bakeDensityFrag, bakeLightFrag, bakeSkyFrag, COMMON, depthKmFrag, FINE, fullscreenVert, GRID, resolveFrag, volumeFrag } from "./shaders";
 import { makeNoiseTexture } from "./noise3d";
 import { createTornadoBaker } from "./torBake";
-import { emptyTubes, lowestTubeTip, TUBE_LEVELS, TUBE_MAX, tubeInputs } from "./subvortexTubes";
+import { TUBE_LEVELS, TUBE_MAX } from "./subvortexTubes";
 import { applySkeleton, skeletonUniforms } from "./skeletonUniforms";
 import { debrisEcho as binDebris, type DebrisEcho, type RadarMode, type RadarScan } from "../../core/radar";
 import { createRadarClient } from "../../sim/radarClient";
@@ -38,6 +37,9 @@ import { RadarSite } from "../../sim/radarSite";
 import { addBox, clearRects, coverage, dilate, emptyRects, fillLayer, isEmpty, unionRects } from "./footprint";
 import type { GridLayout } from "./footprint";
 import { createSimpleClouds, debugKinds, type CloudEnv } from "./simpleClouds";
+import { bendAt, isDry, StormFunnel } from "./funnelForm";
+import { fillLean } from "./rainLean";
+import { createRainDrops } from "./rainDrops";
 import { FrameProfile } from "./frameProfile";
 import { Turning } from "../turning";
 
@@ -105,6 +107,7 @@ const compositeFrag = /* glsl */ `
   uniform vec2 uVolSize; // the cloud layer's (low) resolution, pixels
   uniform vec3 uFogCol;      // the sim's fog / sky colour (linear)
   uniform vec2 uFogRange;    // the sim's fog near, far (m)
+  uniform mat4 uViewProjM;
   varying vec2 vUv;
   vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
   /** What lies behind everything the sim drew: sky, or the ground carried on past its edge. */
@@ -121,7 +124,7 @@ const compositeFrag = /* glsl */ `
       if (uDbg > 1.5) lt = vec2(1.0);
       // the sim's own ground colour (its average, measured through the same tone curve), shaded
       // the way the composite shades the sim's ground, so the two meet without a seam
-      vec3 ground = vec3(0.0276, 0.0322, 0.0116) * uExposure * (0.55 + 0.45 * lt.r) * (0.85 + 0.15 * lt.g);
+      vec3 ground = vec3(0.0276, 0.0322, 0.0116) * uExposure * (0.55 + 0.45 * lt.r);
       float ff = clamp((dist * max(-vd.z, 1e-4) - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0); // by view depth, like the sim
       return mix(ground, fog, ff);
     }
@@ -141,6 +144,7 @@ const compositeFrag = /* glsl */ `
    *  what this pixel sees (by depth): stretched plainly, a debris piece smaller than a low-res
    *  pixel cut a blocky hole in the cloud round itself (stair-stepped halos). */
   vec4 cloudTo(float z) {
+    z = min(z, 12000.0); // (ground that far and the sky are both just 'far': told apart, a line crossed the funnel at the horizon)
     if (uDbg > 0.5) return vec4(0.0, 0.0, 0.0, 1.0); // debug: ground only
     vec2 f = vUv * uVolSize - 0.5, b = floor(f), fr = f - b;
     vec4 acc = vec4(0.0), best = vec4(0.0);
@@ -149,7 +153,7 @@ const compositeFrag = /* glsl */ `
       vec2 o = vec2(float(i), float(j));
       vec2 u = (b + o + 0.5) / uVolSize;
       float di = texture(tDepth, u).x;
-      float zi = di >= 1.0 ? 1e7 : exp2(di * uLogFar) - 1.0;
+      float zi = min(di >= 1.0 ? 1e7 : exp2(di * uLogFar) - 1.0, 12000.0);
       float e = abs(zi - z) / max(min(zi, z), 1.0);
       vec2 wb2 = mix(1.0 - fr, fr, o);
       float wgt = wb2.x * wb2.y * exp(-e * 30.0);
@@ -165,7 +169,7 @@ const compositeFrag = /* glsl */ `
       if (bestE < 0.1) break;
       vec2 u = (b + vec2(float(i), float(j)) + 0.5) / uVolSize;
       float di = texture(tDepth, u).x;
-      float zi = di >= 1.0 ? 1e7 : exp2(di * uLogFar) - 1.0;
+      float zi = min(di >= 1.0 ? 1e7 : exp2(di * uLogFar) - 1.0, 12000.0);
       float e = abs(zi - z) / max(min(zi, z), 1.0);
       if (e < bestE) { bestE = e; best = texture(tVol, u); }
     }
@@ -203,14 +207,35 @@ const compositeFrag = /* glsl */ `
       // shadow only the part the sim didn't fog (three.js fogs by view depth, linearly), so the
       // sim's ground matches the ground carried on past its edge
       float ffS = clamp((w - uFogRange.x) / (uFogRange.y - uFogRange.x), 0.0, 1.0);
-      float shade = (0.55 + 0.45 * lt.r) * (0.85 + 0.15 * lt.g);
+      float shade = 0.55 + 0.45 * lt.r;
       if (uDbg > 1.5) shade = 1.0;
       vec3 bg = drawn.rgb / cover * uExposure * mix(shade, 1.0, ffS);
+      if (uRainGround > 0.0) { // wet ground: darker, and level pavement mirrors the sky (Spec 11 v2.13)
+        float wet = smoothstep(0.05, 0.3, precipAt(vec2(ps.x, -ps.z))) * uRainGround;
+        vec3 nn = normalize(cross(dFdx(pw), dFdy(pw)));
+        float upf = smoothstep(0.93, 0.99, abs(nn.y)) * (1.0 - smoothstep(900.0, 2200.0, w));
+        float mxc = max(bg.r, max(bg.g, bg.b)), mnc = min(bg.r, min(bg.g, bg.b));
+        float paved = 1.0 - smoothstep(0.12, 0.3, (mxc - mnc) / max(mxc, 1e-4));
+        bg *= 1.0 - wet * mix(0.12, 0.42, upf);
+        if (wet * upf * paved > 0.0) {
+          // the sky the wet pavement mirrors: the cloud picture, where the mirrored ray lands on screen
+          float rip = texture(tNoise, vec3(pw.x / 3.1, uTime * 0.4, pw.z / 3.1)).g - 0.5;
+          vec3 rr = normalize(vec3(rd.x + rip * 0.05, abs(rd.y) + 0.004 + abs(rip) * 0.10, rd.z));
+          vec4 rc = uViewProjM * vec4(uCamWorld[3].xyz + rr * 5000.0, 1.0);
+          vec2 ru = clamp(rc.xy / rc.w * 0.5 + 0.5, vec2(0.02), vec2(0.98));
+          vec4 rv = texture(tVol, ru);
+          vec3 ref = rv.rgb + farBg(rr, vd, fog) * rv.a;
+          float fres = 0.03 + 0.97 * pow(1.0 - clamp(-rd.y, 0.0, 1.0), 5.0);
+          bg += ref * fres * wet * upf * paved * 0.75;
+        }
+      }
       vec4 vol = cloudTo(w);
       col = mix(col, bg * vol.a + vol.rgb, cover);
     }
     col = aces(col * 0.85);
-    gl_FragColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
+    col = pow(col, vec3(1.0 / 2.2));
+    col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+    gl_FragColor = vec4(col, 1.0);
   }
 `;
 
@@ -226,6 +251,8 @@ export interface StormHost {
   debris(): Iterable<Piece>;
   /** Spawn the sim's tornado (the life cycle reaching its tornado stage), from the start. */
   spawnTornado(): void;
+  /** The sim's chosen speed (× real time; 0: paused), which the waiting storm moves at (STORM-35). Absent: it stands still. */
+  speed?(): number;
 }
 let host: StormHost;
 
@@ -386,6 +413,13 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
   const precipTex = new THREE.DataTexture(pHalf, PGRID.n, PGRID.n, THREE.RGFormat, THREE.HalfFloatType);
   precipTex.minFilter = precipTex.magFilter = THREE.LinearFilter;
 
+  // STORM-36: how far the rain leans with the wind, round the storm
+  const LN = STORM_LOOK.leanMap.n, leanHalf = new Uint16Array(LN * LN * 2);
+  const leanTex = new THREE.DataTexture(leanHalf, LN, LN, THREE.RGFormat, THREE.HalfFloatType);
+  leanTex.minFilter = leanTex.magFilter = THREE.LinearFilter;
+  let leanAt = -1;
+  const rainDrops = createRainDrops();
+
   const make3D = (nx: number, ny: number, nh: number, rgba = false): THREE.WebGL3DRenderTarget => {
     const rt = new THREE.WebGL3DRenderTarget(nx, ny, nh, { depthBuffer: false });
     rt.texture.format = rgba ? THREE.RGBAFormat : THREE.RGFormat;
@@ -416,6 +450,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     uUseFine: { value: 1 },
     uTime: { value: 0 },
     uSun: { value: sunS },
+    tLean: { value: leanTex },
     uBaseH: { value: 1.3 },
     uRainAnvil: { value: 0 },
     uStriation: { value: 0.2 },
@@ -443,6 +478,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     uSpin: { value: 0.5 },
     uFunMode: { value: 1 },
     uFunR: { value: new Float32Array(24) },
+    uForm: { value: new THREE.Vector4() },
     uFunZ: { value: new THREE.Vector3() }, // the profile's lowest tip, top and condensation level (km)
     uTorGrid: { value: new THREE.Vector4(0, 0, 1, 1) },
     // the suction vortices' tubes and whirls (REND-20; subvortexTubes.ts)
@@ -457,8 +493,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     uGDustK: { value: new THREE.Vector2() },
   };
   const groundWind = new Float32Array(RENDER.groundDust.radii * RENDER.groundDust.bearings);
-  const tubes = emptyTubes();
-  const tubeTips: number[] = []; // each tube's tip this frame (lowestTubeTip → tubeInputs)
+  const funnel = new StormFunnel();
   const torBaker = createTornadoBaker(renderer, renderOrig, U, TOR);
 
   const bakeDensMat = new THREE.ShaderMaterial({ vertexShader: fullscreenVert, fragmentShader: bakeDensityFrag, depthTest: false, depthWrite: false, uniforms: { ...U, uLayerV: { value: 0 }, uFine: { value: 0 } } });
@@ -815,6 +850,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       uExposure: { value: 1 },
       uFogCol: { value: new THREE.Color() },
       uFogRange: { value: new THREE.Vector2(2500, 12000) },
+      uViewProjM: { value: new THREE.Matrix4() },
       uDbg: { value: 0 },
       uVolSize: { value: new THREE.Vector2(1, 1) },
     },
@@ -905,6 +941,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     const now = performance.now();
     const dtR = (now - lcLastReal) / 1000;
     lcLastReal = now;
+    clock.idleRate = host.speed?.() ?? 0; // STORM-35
     return clock.step(snap.time, snap.lifetime, dtR, spawnTornado, snap.storm?.life);
   };
 
@@ -914,6 +951,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       const rMaxM = host.params().rMax;
       const r = stormAt(g, life, preset, baseH, rMaxM, torPosKm);
       U.uRfd.value = ((g as Partial<SimpleGrowth>).rfd ?? 0) * (1 - g.decay);
+      r.st.drawn = true; // RADAR-16
       return r;
   };
   /** How far (km) the wall cloud hangs below the base (see wallGrow below). */
@@ -937,6 +975,8 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
   };
   /** The sim's tornado offset in the storm frame this frame (km; Spec 11 v2.0), for the rebuild. */
   let curTorPosKm: [number, number] | undefined;
+  /** The drawn tornado, for the clouds round it. */
+  let curTor: CloudEnv["tor"];
   /** Rebuild the parcel storm up to minute `min`: its last 40 storm minutes at 6 s steps. */
   const warm = (min: number, torMin: number, baseH: number, torLife: number | null): void => {
     clouds.reset(1);
@@ -944,16 +984,17 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
     for (let t = min - 40; t < min; t += 0.1) {
       const gt = growthSimple(t, torMin, torLife);
       const { pm, st } = buildState(gt, gt.life, PRESETS[stormParams.preset], baseH, gt.life >= 0.22 ? curTorPosKm : undefined);
-      clouds.step(6, { g: gt, st, baseH, wallLower: 1.4 * wallLowerOf(st, gt), flank: pm.flank, precip: pGrid, slot: pSlot });
+      clouds.step(6, { g: gt, st, baseH, wallLower: STORM_LOOK.wallHang * wallLowerOf(st, gt), flank: pm.flank, precip: pGrid, slot: pSlot, tor: curTor });
     }
   };
 
   /** The simple renderer's frame: step the parcels, then draw them in the sim's own pass. */
   /** Advance the parcel storm this frame (or rebuild it after a jump in time). */
   const stepParcels = (snap: SimSnapshot, g: Growth, st: StormState, flank: number): CloudEnv => {
+    const T = snap.tornado;
+    curTor = { x: st.torPos[0], y: st.torPos[1], rk: Math.min(0.6, Math.max(T.rMax, 1) / 1000), v: T.vMax };
     const baseH = st.preset.baseH;
-    // (the parcel wall cloud hangs deeper than the volume renderer's: up to ~0.7 km, a block)
-    const E: CloudEnv = { g: g as SimpleGrowth, st, baseH, wallLower: 1.4 * wallLowerOf(st, g), flank, precip: pGrid, slot: pSlot };
+    const E: CloudEnv = { g: g as SimpleGrowth, st, baseH, wallLower: STORM_LOOK.wallHang * wallLowerOf(st, g), flank, precip: pGrid, slot: pSlot, tor: curTor };
     if (needWarm) {
       const torMin = (snap.lifetime > 0 ? snap.lifetime : 370) / 60;
       const lc = stormParams.lifecycle;
@@ -1070,52 +1111,40 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       // ambient cloud base. "inflow" takes the swirl near the ground (the wind model's overshoot,
       // which is what makes the ground winds) and H as the wall cloud's base: the inflow feeding
       // the tornado is moist, rain-cooled air that condenses lower, which is why wall clouds hang low.
-      // (v1.24, REND-23) "inflow": the air the tornado draws in near the ground condenses at its own
-      // level, min(wall cloud's base, 125·DPD): rain-cooled and nearly saturated, it condenses lower;
-      // the needed deficit falls from there to 0 at the wall cloud's base
-      const inflow = stormParams.funnel === "inflow";
-      const lowering = 500 * wallGrow; // m, as the wall cloud hangs
-      const H = inflow ? cb - lowering : cb;
-      const air = inflow ? funnelAir(tor, H, stormParams.inflowDpd) : { parent: tor, level: cb, lcl: cb };
-      const fs = air.parent;
-      const bottom = funnelBottom(fs, air.level);
-      // in the life cycle the funnel shows only while the tornado stage runs
-      const on = tor.vMax > 1 && bottom < air.level - 10 && (!stormParams.lifecycle.on || clock.phase === "running");
-      // REND-28: the flare eases toward the wall cloud's reach (1.3 R, never past the wall cloud's
-      // edge: a wide tornado's funnel stuck out of its side as a bright ragged mass) and ends in it,
-      // fading out over the 100 m above its base. (v1.24 cut it at the reach and ran it 300 m up:
-      // a straight cylinder with the cone growing out beneath it.)
+      // (REND-23, REND-28, REND-71 to REND-73: funnelForm.ts)
+      const wallBase = cb - 500 * wallGrow; // m, as the wall cloud hangs
       const [wcx, wcy, wcr] = st.sk.wall;
-      const room = wcr - Math.hypot(st.torPos[0] - wcx, st.torPos[1] - wcy) - 0.15; // km
-      const cap = inflow ? Math.max(0.05, Math.min(1.3 * R / 1000, room)) * 1000 : 2.2 * R;
-      // REND-29: the profile's heights from the lowest tip (the funnel's or a tube's) to its top;
-      // REND-22: the tip at its exact height
-      // up to the condensation level, the last at it exactly (the flare's steep end); the shader
-      // carries it on into the wall cloud
-      const z1 = air.level;
-      const z0 = Math.min(bottom, on ? lowestTubeTip(tor, air.level, fs, tubeTips) : Infinity, z1 - 1);
-      stormFunnelProfile(TOR.uFunR.value, air, z0, z1, cap, on);
-      TOR.uFunZ.value.set(z0 / 1000, z1 / 1000, (inflow ? z1 + RENDER.funnelJoin : z1) / 1000);
-      let rMin = 1e9;
-      let rMaxF = 0;
-      for (const r of TOR.uFunR.value) {
-        if (r > 0) rMin = Math.min(rMin, r * 1000);
-        rMaxF = Math.max(rMaxF, r * 1000);
-      }
-      TOR.uTorA.value.set(st.torPos[0], st.torPos[1], cb / 1000, 0);
+      const fun = funnel.update({
+        tor,
+        time: snap.time,
+        base: cb,
+        wallBase,
+        // never past the wall cloud's edge: a wide tornado's funnel stuck out of its side as a bright ragged mass
+        room: (wcr - Math.hypot(st.torPos[0] - wcx, st.torPos[1] - wcy) - 0.15) * 1000,
+        dpd: stormParams.inflowDpd,
+        dry: isDry(st.preset.inflow),
+        heading,
+        // in the life cycle the funnel shows only while the tornado stage runs
+        show: !stormParams.lifecycle.on || clock.phase === "running",
+        groundWind: groundWindPeak(tor, snap.terrain),
+        inflow: stormParams.funnel === "inflow",
+      });
+      const { on, tubes, unsettled } = fun;
+      TOR.uFunR.value.set(fun.profile);
+      TOR.uFunZ.value.set(fun.z0 / 1000, fun.z1 / 1000, fun.top / 1000);
+      TOR.uTorA.value.set(st.torPos[0], st.torPos[1], cb / 1000, FUNNEL_FORM.bend * bendAt(snap.time, snap.lifetime));
       (stormParams as unknown as { torPos: number[] }).torPos = [st.torPos[0], st.torPos[1]]; // (console debugging)
-            TOR.uTorB.value.set(Math.max(rMin, 15) / 1000, rMaxF / 1000, 1, on ? 1 : 0);
+      // while it forms its air is patchy, and its top leans toward the wall cloud's middle
+      const lean = FUNNEL_FORM.lean + FUNNEL_FORM.leanForming * unsettled;
+      const [lx, ly] = [wcx - st.torPos[0], wcy - st.torPos[1]];
+      const ll = Math.max(Math.hypot(lx, ly), 1e-3);
+      TOR.uForm.value.set(FUNNEL_FORM.patch + FUNNEL_FORM.patchForming * unsettled, unsettled, (lean * lx) / ll, (lean * ly) / ll);
+      TOR.uTorB.value.set(Math.max(fun.narrow, 15) / 1000, fun.wide / 1000, 1, on ? 1 : 0);
       // Debris cloud: grows with the wind. For a strong tornado the lofted debris column rises
       // to meet the condensation funnel's tip; a weak one only raises a low dust whirl.
-      // (v1.24, REND-24: its strength by the dust-lifting rule, the ground wind's)
-      const dustOn = dustStrength(groundWindPeak(tor, snap.terrain));
-      const dustTop = debrisTop(R, on ? bottom : cb, cb, dustOn) / 1000;
-      TOR.uTorC.value.set(R / 1000, dustTop, dustOn, 0);
+      TOR.uTorC.value.set(R / 1000, fun.dustTop / 1000, fun.dust, 0);
       (stormParams as unknown as { torProfile: Float32Array }).torProfile = TOR.uFunR.value; // (console: the funnel's radius profile, km)
-      (stormParams as unknown as { torDrawn: number[] }).torDrawn = [snap.time, bottom, tor.vMax, tor.subvortices?.weight ?? 0, rMaxF, dustOn]; // (console: drawn time, tip, V, multi-vortex weight, widest radius, dust)
-      // Suction vortices (REND-20): their tubes by the funnel's own rule (the same parent state and
-      // condensation level), in the storm frame
-      tubeInputs(tor, fs, air.level, z0, z1, heading, on, tubes, cap, on ? tubeTips : undefined);
+      (stormParams as unknown as { torDrawn: number[] }).torDrawn = [snap.time, fun.tip, tor.vMax, tor.subvortices?.weight ?? 0, fun.wide, fun.dust]; // (console: drawn time, tip, V, multi-vortex weight, widest radius, dust)
       (stormParams as unknown as { torTubes: unknown }).torTubes = tubes; // (console: the suction vortices' tube inputs)
       // REND-31: the ground dust layer, from the wind that scours (the tornado's own, its
       // translation and the storm's), in the storm frame
@@ -1124,6 +1153,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
         for (let i = 0; i < TOR.uGDust.value.length; i++) TOR.uGDust.value[i]!.fromArray(groundWind, 4 * i);
         TOR.uGDustK.value.set(R / 1000, tor.inflowDepth / 1000);
       } else TOR.uGDustK.value.set(R / 1000, 0);
+      // Suction vortices (REND-20, REND-72), in the storm frame
       TOR.uSubN.value = tubes.n;
       TOR.uSubRc.value = tubes.core;
       TOR.uSubTwist.value = tubes.twist;
@@ -1131,7 +1161,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       for (let i = 0; i < TOR.uSubR4.value.length; i++) TOR.uSubR4.value[i]!.fromArray(tubes.radius, 4 * i);
       for (let i = 0; i < TOR.uSubE4.value.length; i++) TOR.uSubE4.value[i]!.fromArray(tubes.scale, 4 * i);
       TOR.uSpin.value = funnelTurn.to(clock.animT, (tor.rotation * tor.vMax) / R);
-      funnelInfo = `funnel tip ${Math.round(bottom)} m · Δp ${(centralDeficit({ ...tor, vMax: tor.vMax * tor.overshoot }) / 1000).toFixed(1)} kPa · inflow condenses ${Math.round(air.lcl)} m · base ${Math.round(H)} m`;
+      funnelInfo = `funnel tip ${Math.round(fun.tip)} m · Δp ${(centralDeficit({ ...tor, vMax: tor.vMax * tor.overshoot }) / 1000).toFixed(1)} kPa · inflow condenses ${Math.round(fun.lcl)} m · base ${Math.round(wallBase)} m`;
 
       // Precip grid + radar, a few times a second.
       prof.mark("rain+radar");
@@ -1324,6 +1354,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       (cu.uCamWorld!.value as THREE.Matrix4).copy(camera.matrixWorld);
       (cu.uW2S!.value as THREE.Matrix4).copy(w2s);
       (cu.uSunW!.value as THREE.Vector3).copy(sunW);
+      (cu.uViewProjM!.value as THREE.Matrix4).multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       cu.uLogFar!.value = logFar;
       cu.uExposure!.value = renderer.toneMappingExposure;
       const fogObj = scene.fog as THREE.Fog | null;
@@ -1334,6 +1365,26 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
       }
       renderer.setRenderTarget(null);
       prof.gpu("composite", () => renderOrig(compScene, fsCam));
+      // the rain's lean and, for a camera in the rain, single drops (Spec 11 v2.13)
+      const wind = snap.tornado.storm?.grid;
+      if (wind && wind.version !== leanAt && frame % 30 === 0) {
+        leanAt = wind.version;
+        fillLean(wind, (k, x, y) => {
+          leanHalf[2 * k] = THREE.DataUtils.toHalfFloat(x);
+          leanHalf[2 * k + 1] = THREE.DataUtils.toHalfFloat(y);
+        });
+        leanTex.needsUpdate = true;
+      }
+      const here = camera.position.clone().applyMatrix4(w2s);
+      const rainHere = camera.position.y < cb ? sampleGrid(pGrid, here.x, -here.z) * (U.uRainGround.value as number) : 0;
+      if (rainHere > 0.02) {
+        const at = { x: camera.position.x, y: Math.max(camera.position.y, 3), z: camera.position.z };
+        rainDrops.update(camera, rainHere, clock.animT, windAt(at, snap.tornado, snap.terrain), sceneRT.depthTexture!, logFar, renderer.domElement.height);
+        const autoClear = renderer.autoClear;
+        renderer.autoClear = false;
+        renderOrig(rainDrops.scene, camera);
+        renderer.autoClear = autoClear;
+      }
       stormParams.afterRender?.(renderer);
 
       prevVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);

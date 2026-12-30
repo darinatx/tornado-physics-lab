@@ -1,6 +1,6 @@
 # Spec 20 — Radar
 
-Status: Approved (v1.8) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are made
+Status: Approved (v1.9) — Phases 9 and 12. Requested by the user 2026-12-09. Technical choices are made
 below (CLAUDE.md rule 1).
 
 Describes the radar the proof of concept built (`poc/storm/radar.ts`, local branch
@@ -34,6 +34,8 @@ measures it.
 
 - From the storm's precipitation grid: dBZ = 8 + 62 (1 − e^(−1.5 P)), with a few dB of bin-to-bin
   speckle.
+- *(v1.9)* **The hook.** While a Classic storm's tornado is mature its hook reaches round to the south and its south-east side is open; it wraps on round the tornado as the storm occludes. An HP storm's wraps all the way, as before. Rain in
+  the rear-flank downdraft's dry air is thinner. The rain that is drawn comes from this same echo; the hook's few large drops block a third of the light other rain of the same echo does (extinction goes with N·D², echo with N·D⁶).
 - Three-body scatter spike: a 60+ dBZ hail core throws a faint 5–20 dBZ spike radially beyond it.
 - Lofted debris adds its own echo (the debris ball), below. It is the only debris echo: the
   precipitation grid has no debris term, so a tornado with nothing lofted adds no echo.
@@ -143,6 +145,9 @@ for, binned on a 100 m grid round the tornado:
   own mass the mixing rule's, over 100×; in the debris echo a wet tracer adds its quarter
   surface × |R|² × the objects it stands for, by its water and height.
 
+- **RADAR-16** *(v1.9)*: The drawn hook: with a mature Classic storm the echo 1.0–1.6 km south-east of the tornado is under half of what it is without the rule, and west of it at least 0.6 of it; by the end of the occlusion it has
+  wrapped on round, to over a quarter of it there. Wherever there is rain to see there is echo, and the other way round (over 15 dBZ). The field the sim reads (Spec 11's cold pool, wet debris) is the one without the rule, bit for bit.
+
 ## Simplifications
 
 - One tilt (0.5°); no volume scans or higher tilts.
@@ -176,8 +181,12 @@ for, binned on a 100 m grid round the tornado:
 - **Continuity unfolding over reference-wind unfolding:** unfolding toward the storm-scale wind
   erased the couplet in the POC; continuity is what operational dealiasing does.
 
+- **One echo for the eye and the radar (v1.9):** the hook's curtain was drawn at half its echo's share, by a factor of its own, so rain on the scope could be missing outside. It now follows from the echo by the curtains' own rule, with
+  the large drops' smaller share of extinction the only difference. A closed ring round a mature Classic tornado was the radar's most unusual feature: hooks close as the storm occludes.
+
 ## Changelog
 
+- v1.9 (2026-12-30, with Spec 11 v2.13): a mature Classic storm's hook is open to the south-east, the rear-flank downdraft dries the rain in it, and the rain one sees follows from the echo (RADAR-16). The picture and the scope only. **Cost:** none to speak of. Approved.
 - v1.8 (2026-12-21, Phase 12 slice D3): wet paper and insulation (RADAR-15): rain-soaked, a sheet
   reflects ~980× and a tuft ~460× their dry values. (v1.7's "~150×" was for a sheet holding about
   a fifth of its mass in free water.) Decisions: the layer rule for paper because water and paper

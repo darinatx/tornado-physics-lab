@@ -29,6 +29,11 @@ export class StormClock {
   phase: TornadoPhase = "none";
   /** Cloud animation time (s): the sim's time during the tornado, a time-lapse otherwise. */
   animT = 0;
+  /** Spec 11 v2.13 (STORM-35): how fast the clouds of the mature storm move while it waits for a tornado (sim seconds a second:
+   *  the sim's chosen speed, 0 paused). */
+  idleRate = 0;
+  /** How long it has waited so (s). */
+  private idleT = 0;
   /** Storm seconds this frame (the parcel clouds move by it). */
   stormDt = 0;
   /** The sim tornado's lifetime (s), last seen. */
@@ -49,8 +54,11 @@ export class StormClock {
     if (!this.on) {
       // the mature storm: its tornado stage follows the sim's tornado
       const p = lifetime > 0 ? Math.min(1, Math.max(0, simTime / lifetime)) : 0;
-      this.animT = simTime;
-      this.stormDt = Math.min(1, Math.max(0, simTime - this.lastSimT));
+      if (simTime < this.lastSimT) this.idleT = 0; // a new run looks the same each time
+      const idle = simTime === 0 ? dtR * this.idleRate : 0;
+      this.idleT += idle;
+      this.animT = this.idleT + simTime;
+      this.stormDt = Math.min(1, Math.max(0, simTime - this.lastSimT) + idle);
       this.lastSimT = simTime;
       return { ...growthSimple(LCS.torStart + (p * torSec) / 60, torSec / 60, simLife ?? 0.22 + 0.68 * p), stage: "" };
     }

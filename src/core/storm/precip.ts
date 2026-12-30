@@ -91,7 +91,12 @@ export function precipFields(x: number, y: number, s: StormState, t: number): [n
   const toNorth = Math.PI / 2 - rootAng; // from the root round to due north
   // (kept positive: with the root due west of the tornado, as while the young storm organises, the
   // wrap went negative and the hook NaN, which blanked the whole echo for a minute and a half)
-  const K = Math.max(toNorth + Math.max(s.hookWrap, 0.01), 0.3); // the whole wrap, root to tip
+  // Spec 20 v1.9 (RADAR-16): as drawn and scanned, a Classic storm's hook reaches round to the south while its tornado is mature, its
+  // south-east side open; it closes round the tornado as the storm occludes (an HP storm's wraps all the way, as before).
+  const drawn = !!s.drawn;
+  const open = drawn ? 1 - smooth(1.0, 1.5, p.rainK) : 0;
+  const wrap = s.hookWrap - open * 0.28 * Math.PI * (1 - smooth(0.62, 0.9, s.life));
+  const K = Math.max(toNorth + Math.max(wrap, 0.01), 0.3); // the whole wrap, root to tip
   let a = Math.atan2(hy, hx) - rootAng; // counter-clockwise from the root
   if (a < 0) a += 2 * Math.PI;
   const k = Math.min(a / K, 1.2);
@@ -102,7 +107,7 @@ export function precipFields(x: number, y: number, s: StormState, t: number): [n
   // (bulging out through the middle of its wrap, round the west side: room for the weaker eye
   // inside, the clear slot, between it and the wall cloud)
   const rad = Math.max(R0 * (1 + 0.45 * Math.sin(Math.PI * Math.min(kc * 1.15, 1))) * (1 - Math.pow(kc, 2.4)), 1.0 * smooth(0.5, 1.0, kc));
-  const bw = p.hookWidth * (1.7 - 0.8 * kc);
+  const bw = p.hookWidth * (1 - 0.2 * open) * (1.7 - 0.8 * kc);
   const band = Math.exp(-(((r - rad) / bw) ** 2));
   // the root fades in inside the core (no seam where the angle wraps); the tip ends at the tornado
   // Its strength follows the tornado: it fills in as the RFD wraps the rain round the wall cloud
@@ -110,8 +115,8 @@ export function precipFields(x: number, y: number, s: StormState, t: number): [n
   // RFD occludes the old mesocyclone and the tornado dies (only its wrap grew before, so the
   // hook was biggest after the tornado had gone).
   const hookLife = (0.55 + 0.45 * smooth(0.05, 0.3, s.life)) * (1 - 0.65 * smooth(0.66, 0.95, s.life));
-  const hook = p.hookAmp * hookLife * smooth(0.6, 1.6, R0) * band * smooth(0, 0.14, k) * // (no hook while its root is right at the tornado)
-    (1 - smooth(0.92, 1.1, k)) * (1 - 0.35 * kc);
+  const hook = p.hookAmp * (1 - 0.22 * open) * hookLife * smooth(0.6, 1.6, R0) * band * smooth(0, 0.14, k) * // (no hook while its root is right at the tornado)
+    (1 - smooth(0.92 - 0.2 * open, 1.1, k)) * (1 - 0.35 * kc);
 
   // Inflow notch: precip-free air feeding the updraft from the south-east.
   const nx = x - 1.6;
@@ -179,8 +184,27 @@ export function precipFields(x: number, y: number, s: StormState, t: number): [n
   // the RFD has descended (with the tornado), or earlier when the life cycle has it develop first
   const rfd = Math.max(smooth(0.12, 0.4, s.life), s.rfdK ?? 0);
   fields[1] = onHook * radial * rfd * (s.slotK ?? 1);
+  if (drawn) {
+    // the descending air dries the slot's rain: on radar as to the eye
+    const dry = 1 - 0.4 * smooth(0.1, 0.5, fields[1]);
+    const all = P * dry;
+    const e = Math.max(all - 0.06, 0);
+    fields[0] = e > 0.01 ? e : 0;
+    // Visible rain, from that same echo. The hook's few large drops block 1 / HOOK_THIN of the light other rain of the
+    // same echo does: extinction goes with N·D², echo with N·D⁶. In dB, by the curtains' own rule (extinction ∝ Z^0.536):
+    // 10·log10(HOOK_THIN) / 0.536. (The hail is left out: it is strong on radar and hardly seen.)
+    const hookPart = hook * hookEye * (0.8 + 0.4 * tex) * tex2;
+    const share = P > 0 ? hookPart / P : 0;
+    const v = Math.max(all - 0.55 * hail * bite * wallNotch * tex * tex2 * dry - 0.06, 0);
+    const dbz = echoDbz(v) - share * ((10 * Math.log10(HOOK_THIN)) / 0.536);
+    const q = v > 0.01 && dbz > 8 ? -Math.log(1 - (dbz - 8) / 62) / 1.5 : 0;
+    fields[2] = q > 0.01 ? q : 0;
+  }
   return fields;
 }
+
+/** How much less light the hook's large drops block than other rain of the same echo (–, estimate: drops about 1.4 times the usual size). */
+const HOOK_THIN = 3;
 
 /** The precip field on a grid, shared by the radar and the 3D rain. */
 export const PGRID = { x0: -25, y0: -25, size: 80, n: 400 };

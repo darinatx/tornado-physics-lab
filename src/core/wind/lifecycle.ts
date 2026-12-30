@@ -1,6 +1,7 @@
 /**
  * Tornado lifecycle (Spec 01): spin-up → mature → rope-out, with smoothstep ramps.
  */
+import { ROPE_ENDING } from "../../config/wind";
 
 export type Phase = "spin-up" | "mature" | "rope-out" | "dissipated";
 
@@ -34,7 +35,8 @@ function growingRadius(t: number, p: LifecycleParams): number {
   return p.rMax * (0.35 + 0.65 * w);
 }
 
-export function lifecycle(t: number, p: LifecycleParams): LifecycleState {
+/** `ropeEnding` (Spec 01 v4.2, WIND-41; the app's own runs): it narrows to a rope first and weakens after. */
+export function lifecycle(t: number, p: LifecycleParams, ropeEnding = false): LifecycleState {
   const endUp = p.tUp;
   const endMature = endUp + p.tMature;
   const end = endMature + p.tRope;
@@ -47,10 +49,15 @@ export function lifecycle(t: number, p: LifecycleParams): LifecycleState {
     return { vMax: p.vPeak, rMax: growingRadius(t, p), phase: "mature" };
   }
   if (t < end) {
+    const r0 = growingRadius(endMature, p);
+    if (ropeEnding) {
+      const { radius, narrowBy, holdTo } = ROPE_ENDING;
+      const u = (t - endMature) / p.tRope;
+      return { vMax: p.vPeak * (1 - smoothstep((u - holdTo) / (1 - holdTo))), rMax: r0 + (radius * p.rMax - r0) * smoothstep(u / narrowBy), phase: "rope-out" };
+    }
     const k = smoothstep(p.tRope > 0 ? (t - endMature) / p.tRope : 1);
     // Rope-out: weakens and narrows from its width then to 0.3·R_max.
-    const r0 = growingRadius(endMature, p);
     return { vMax: p.vPeak * (1 - k), rMax: r0 + (0.3 * p.rMax - r0) * k, phase: "rope-out" };
   }
-  return { vMax: 0, rMax: p.rMax * 0.3, phase: "dissipated" };
+  return { vMax: 0, rMax: p.rMax * (ropeEnding ? ROPE_ENDING.radius : 0.3), phase: "dissipated" };
 }

@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.53) — Phases 1–4, 9, 10, 12–15
+Status: Approved (v1.54) — Phases 1–4, 9, 10, 12–15
 
 ## Purpose
 
@@ -73,6 +73,14 @@ Phase 1 scope:
   100 m above H. Where r_c ≤ r_cap / 2 the drawn radius is within 11 % of r_c. (v1.24 cut it at
   r_cap and ran it 300 m into the cloud: a straight cylinder up to ~930 m across, flat-bottomed
   as it formed, with the cone growing out beneath it.)
+  *(v1.54)* **How the storm view's funnel forms.** The rule above says where air condenses once it has got there. Drawn straight from it, a funnel came down as a clean cone,
+  whole at every moment. Now the drawn one follows the rule at the speed cloud can form (REND-71): its tip comes down at 45 m/s at most and draws up at 22, and a new stretch
+  starts as a rope 14 m in radius and thickens. The first air it draws in is the storm's ordinary inflow, which condenses only at the wall cloud's base; the damp,
+  rain-cooled air wraps in after it, over 14 to 48 s. Until about 75 s the funnel is unsettled: its strength surges and slackens over 7 to 15 s, each patch of air condenses at a height of its own,
+  its edge is thin and torn, and it leans and kinks. Later its sides still bulge and pinch as they turn. Dust whirls up before the cloud reaches down, low at first.
+  It opens like a trumpet over its last 300 m and runs on up inside the wall cloud to the storm's base, torn where it goes in, instead of ending in a rim 100 m above the wall cloud's bottom.
+  *(v1.54)* **In an LP storm** (REND-73) there is next to no rain to cool and moisten the inflow. Its dew-point spread is 4 °C at least and the funnel is slender, narrowest at its foot.
+  *(v1.54)* **Ground dust** rises in plumes torn to different heights and drawn out along the wind, not in one smooth mound.
   *(v1.24)* In the storm view the funnel's radius goes to the shader as a profile; the level
   just below the tip carries the radius extrapolated to zero at the tip's exact height, so the
   tip moves smoothly as the tornado strengthens, not a level at a time. The tubes' profiles do
@@ -314,7 +322,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   Where a tube stands apart from the funnel its edge is its own (15 % of its radius); in
   between, as soft as its share inside the funnel. So a vortex's tube lowers toward the ground
   as it strengthens and draws back up as it decays, the tip where its own deficit no longer
-  makes up the parent's shortfall.
+  makes up the parent's shortfall. *(v1.54)* In the storm view it is then kept inside the drawn funnel (REND-72).
 - **REND-21** *(v1.22, Phase 12; v1.32; v1.33)*: Lofted debris is drawn at any height: aloft pieces (Spec 04
   v3.0) like flying ones, and paper and insulation (v3.2: off-white sheets, pink tufts) as puffs
   (v1.33, REND-32), hidden by the cloud in front of them (the storm volume's depth test), and
@@ -368,10 +376,10 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   the core, the whirl what the vortex lofts on top of it. *(v1.27)* A vortex's whirl
   strength is the lifting ramp for the wind on its outer edge times its strength a_i: none for a
   dead vortex, full for one at full strength.
-- **REND-28** *(v1.26)*: The drawn funnel radius is r_c / √(1 + (r_c / r_cap)²): it grows
+- **REND-28** *(v1.26; v1.54)*: The drawn funnel radius is r_c / √(1 + (r_c / r_cap)²): it grows
   steadily with height from the tip to H with no straight section, stays under r_cap, is within
-  11 % of r_c where r_c ≤ r_cap / 2, and is r_cap at and above H. The storm view's profile ends
-  100 m above H (the wall cloud's base), and both views use the same rule.
+  11 % of r_c where r_c ≤ r_cap / 2, and is r_cap at and above H. Both views use the same rule. *(v1.54)* In the
+  storm view it is what the drawn funnel grows toward (REND-71), and the funnel runs on inside the wall cloud to the storm's base, r_cap widening from 300 m under H to twice that at the base.
 - **REND-29** *(v1.26)*: The storm view's profile heights run from the lowest tip to the top,
   (j/23)² of the way. As a funnel lowers, its drawn radius (read between the heights as the
   shader does) stays within 3 % of r_cap of the rule's at every height, and per step of the
@@ -464,6 +472,13 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   the drawn time, in both views, so while the tornado widens, weakens and ropes out it slows down but never stops or turns back. The same holds for the bands of the storm view's
   updraft, at the mesocyclone's rate. Drawn at 5 or 60 frames a second it has turned as far, to 1%. When the drawn time starts again, so does
   the angle, so a run looks the same each time; in the whole storm's life cycle that time runs on, and so does the turning.
+- **REND-71** *(v1.54)*: The storm view's funnel forms at the speed its cloud can. Its tip goes down at most 45 m/s and up at most 22 m/s; a stretch the tip has just reached is at most 14 m in radius, and
+  thickens by at most 2.5 m/s plus 0.06 of its radius a second (thins by 4 m/s and 0.1). Given time it is the rule's funnel (REND-22, REND-28), to 1%. Drawn at 10 or 60 frames a second it is as far along, to 5%.
+  A jump in time, back or by more than 1.5 s, shows the rule's funnel at once. The physics' pressure, winds and damage don't read any of it.
+- **REND-72** *(v1.54)*: In the storm view an inner vortex's tube never reaches past 1.05 of the drawn funnel's radius at its height, at any moment of any preset's life: it shows as a rib in the funnel's side, not
+  as a leg beside it. While the funnel forms its tubes come in with it, and an LP storm's funnel has none.
+- **REND-73** *(v1.54)*: An LP storm's funnel is slender: its inflow's dew-point spread is 4 °C at least (the Display setting, where that is drier), and its radius is at most 0.62 of what a Classic storm's is at the same height under the same tornado,
+  0.22 at the ground. Classic and HP storms follow the setting.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with
@@ -499,6 +514,8 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   3.2·R_max, the tornado grid's edge: past it the flux of a violent tornado's flank winds is
   under ~0.4 of full and falling, so the layer thins out there rather than ending at its
   physical edge.
+- *(v1.54)* How the storm view's funnel forms (REND-71) is a drawing rule with speeds and times set by eye against photographs and films, not a cloud model. For the first minute or so it is a little behind the pressure that condenses
+  it, so the storm-off view, which draws the rule itself, can show a longer or wider funnel at the same moment. How slender an LP storm's is (REND-73) was set by eye too: no source was found that ties a width to the storm type.
 - Tracers are massless dust. Inertial debris is Spec 04.
 - *(v1.33)* Paper and insulation puffs: near, where one object is larger than a dot (paper within
   ~150 m, insulation within ~50 m, 1,200 px high), each tracer shows 16 of its objects, a sample;
@@ -746,8 +763,16 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    drawing was wrong: the wind, and the suction vortices, whose orbit the sim adds up. The view adds up the rate itself, as the mean of the rates at two draws, since only the picture needs the angle. Considered: the angle from the sim, as the
    vortices' (it would have to travel in every state for a texture's sake); the exact integral of the life cycle (it would tie the picture to one formula for the tornado's strength).
 
+31. **The funnel grows into its shape (v1.54):** the user, on seeing it form: "it just comes down too much like a clean cylinder cone", and it didn't look attached to the wall cloud. The rule is an equilibrium: at each moment the whole
+   surface where air would condense. Real funnels are air that has to get there, so they start thin and ragged and fill out. The drawn funnel follows the rule at limited speeds, and the rule stays the source: nothing about size or reach is drawn
+   by hand once it has settled, except in LP storms. Considered: a cloud model of the funnel (dear, and unproven at this scale), and noise alone on the old cone (it stayed a cone).
+32. **Inner vortices are ribs (v1.54, replacing REND-20's tubes standing apart in the storm view):** with a funnel narrower than the ring they circle on, the tubes hung beside it, in the user's words "a bunch of legs of tubes dancing around
+   each other". Their winds, damage and dust whirls are unchanged, and the storm-off view, for analysis, still draws them where their own pressure condenses.
+
 ## Changelog
 
+- v1.54 (2026-12-30, asked for by the user after a mock-up): the storm view's tornado: a funnel that forms as a thin torn rope and grows into the rule's (REND-71), joined to the wall cloud up to the storm's base (REND-28), inner vortices as ribs
+  in its side (REND-72), slender in LP storms (REND-73), dust in plumes. Decisions 31 and 32. Drawing only. The clouds and the rain are Spec 11 v2.13. **Cost:** with Spec 11 v2.13's. Approved.
 - v1.53 (2026-12-29): the funnel, its dust and the updraft's bands no longer turn backwards while the tornado widens or weakens (REND-70, decision 30; the numbers between are Phase 16's). Found by the user. **Cost:** none to speak of, a few additions a draw; no work in the physics step. Approved.
 - v1.52 (2026-12-28): typed buildings' windows break into shards that fly, and leave their frame with teeth of glass in it (REND-47, REND-48, decision 29; REND-34). Found by the user. **Cost:** the main thread's, none while no glass flies; with 4,000 shards in the air (the cap, glass breaking all over downtown in a violent EF4's wind) 0.23 ms a draw at 1×, 0.8 ms at 4× (1.4 ms drawn at 30 fps). A tower redrawn as its parts go: 0.43 → 0.52 ms. No work in the physics step. Approved.
 - v1.51 (2026-12-28, Phase 15): the ground dust layer is as deep as Spec 01 v4.0's inflow layer, λ·R_max: 60 m for the wide EF4 (was 50 for all), 14 m for a small EF1. Its table has 10 distances instead of 8,

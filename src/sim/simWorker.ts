@@ -44,7 +44,7 @@ self.onmessage = async (e: MessageEvent<ToHost | SimWorkerInit>) => {
     await initRapier();
     const { run } = m;
     const sim = createSim(
-      { town: APP_TOWN, heavy: (seed, _buildings, dt, town) => createWorkerHeavy(seed, dt, undefined, town), ...(run ? { track: "straight", start: run.start } : { track: "storm" }), stormWinds: true, multiVortex: true, lofting: true },
+      { town: APP_TOWN, heavy: (seed, _buildings, dt, town) => createWorkerHeavy(seed, dt, undefined, town), ...(run ? { track: "straight", start: run.start } : { track: "storm" }), stormWinds: true, multiVortex: true, lofting: true, ropeEnding: !run },
       run?.seed,
       run?.params ?? {},
     );
