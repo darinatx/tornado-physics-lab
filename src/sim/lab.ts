@@ -232,13 +232,25 @@ function blockHalf(specs: readonly HouseSpec[]): { x: number; z: number } {
   return { x, z };
 }
 
-/** A barn and a machine shed side by side (Spec 25), their wide doors to the houses: the barn's is in its end, the shed's in its side. */
+/** A barn and a machine shed side by side (Spec 25), their wide doors to the houses: the barn's is in its end, the shed's in its side. A tower silo
+ *  stands by the barn, a row of grain bins beyond the shed: one farm bin empty and not bolted down, one empty, one full, and an empty commercial one. */
 function farmstead(rng: () => number): BlockSpec[] {
   const [barn] = buildingSpecs("barn", BLOCK_ID_BASE, rng, 0, 0, -Math.PI / 2) as [BlockSpec];
   const [shed] = buildingSpecs("machineShed", BLOCK_ID_BASE + 1, rng, 0, 0, Math.PI) as [BlockSpec];
   shed.x = barn.depth / 2 + LAB_LAYOUT.yardGap + shed.width / 2;
   shed.z = (barn.width - shed.depth) / 2;
-  return [barn, shed];
+  const front = barn.width / 2;
+  const [silo] = buildingSpecs("towerSilo", BLOCK_ID_BASE + 2, rng, 0, 0, Math.PI) as [BlockSpec];
+  silo.x = -(barn.depth / 2 + LAB_LAYOUT.siloGap + silo.width / 2);
+  silo.z = front - silo.depth / 2;
+  const bins = LAB_LAYOUT.bins.map(({ kind, fill, unbolted }, i) => ({ ...(buildingSpecs(kind, BLOCK_ID_BASE + 3 + i, rng, 0, 0, Math.PI) as [BlockSpec])[0], fill, unbolted }));
+  let x = shed.x + shed.width / 2 + LAB_LAYOUT.yardGap;
+  for (const b of bins) {
+    b.x = x + b.width / 2;
+    b.z = front - b.depth / 2;
+    x += b.width + LAB_LAYOUT.binGap;
+  }
+  return [barn, shed, silo, ...bins];
 }
 
 /** The typed building beside the block (Spec 13 v1.3): north of it, its front to the houses. Its

@@ -127,7 +127,7 @@ out of the concrete; one of the four was crushed by the catwalk between them), a
 - Against: the weight at the middle, the bolts (each `T`, one every 1.52 m round, together as if at the middle), and the grain's friction on the wall, `½ · K μ · ρ g h² · π d` (K μ = 0.2, corn 720 kg/m³).
 - So an empty bin that isn't bolted down goes at about 70 mph by weight alone, where C-5 has 65 and nothing was calibrated; one a tenth full holds a few mph longer, and one half full no wind of the sim's can turn over.
 
-**Loose.** The heavy engine's body is the bin's own shape, buckled or not, roof or not: a convex hull, a thin shell's inertia, plates for the wind of `0.6 · D · H` from the side and `0.9` of its circle end on. It rolls against a resistance of 0.08 of its weight (a hard wheel on soft ground), or it would never stop on level ground, and
+**Loose.** The heavy engine's body is the bin's own shape, buckled or not, roof or not: a convex hull, a thin shell's inertia, plates for the wind of `0.6 · D · H` from the side (`1.2` with its hollow turned to it) and `0.9` of its circle end on, and its roof's lift while it is upright. It rolls against a resistance of 0.08 of its weight (a hard wheel on soft ground), or it would never stop on level ground, and
 doesn't snag as sliding panels do. A blow of more than 120 J/kg as it comes down (its fall over its edge, and the wind's work on the way, as for a mobile home) folds it: 0.35 as thick, a little wider.
 
 **Farm or commercial** is the type; Spec 03's weak, standard and strong don't fit a bin.
@@ -146,6 +146,11 @@ Corrugation 67.6 × 12.7 mm. The weights give Chief's tables within 10%, and the
 
 **How full:** half are empty, three in ten hold 15–85%, two in ten are full: a third of all capacity, which is what April and May have.
 
+**Drawing.** All bins and silos of a view are one mesh, each with room for 900 corners, rewritten only when its state changes; rings, corrugation, stiffeners, hoops, the door and the chute are painted by the shader. A bin gone over leaves its pad and is drawn at its body's place.
+
+**What the strengths give** (steady wind raised 1 mph at a time, 200 empty bolted farm bins; half of them by, one in ten to nine in ten): the wall caves in at 66 mph (52–86), the bolts give at 101 (82–139), the roof goes at 102 where the bin hasn't gone over with it. A commercial one: 99, 139, 112. So a farm bin is
+usually buckled and then gone at just over 100 mph, and a commercial one beside it still stands, as in the 2020 derecho.
+
 ### Tower silos
 
 Concrete staves held by hoops. The cap goes first, then the empty part from the top, by overturning at the level of the silage. It breaks into rubble; it doesn't roll.
@@ -153,7 +158,7 @@ Concrete staves held by hoops. The cap goes first, then the empty part from the 
 | Part | What it is |
 |---|---|
 | `roof` | the cap: a light steel dome |
-| `wall` | the empty part above the silage: all its levels together, the staves in slabs a quarter round and loose ones |
+| `wall` | the empty part above the silage: all its levels together, half its staves in slabs of about 2 m that still hold together and half loose *(estimate)* |
 | `foot` | the full part, once the empty one is down |
 
 - **Size:** 4.3–6.1 m across, five to nine levels (11.4–20.6 m), staves 64 mm thick, 150 kg/m². C-5 describes silos up to 50 m; farms' were 11–21.
@@ -167,9 +172,9 @@ Concrete staves held by hoops. The cap goes first, then the empty part from the 
 
 | Part | Farm bin | Commercial | Silo | From |
 |---|---|---|---|---|
-| roof | 1,000 Pa | 1,400 | 400 | *(estimate)*: bin roofs are sold for 35–45 m/s, about 700 Pa of lift at failure; the silo's cap is held by a few clips, half as well |
+| roof | 850 Pa | 1,200 | 400 | *(estimate)*: bin roofs are sold for 35–45 m/s, about 590 Pa of lift at 40 m/s, and give at 1.4 times that; the silo's cap is held by a few clips, half as well |
 | buckle | 0.45 | 0.45 | – | EN 1993-4-1: 0.5 for imperfections over a safety factor of 1.1 |
-| bolts | 10 kN | 22.5 | – | above |
+| bolts | 7.5 kN | 16.9 | – | above; the windward ones carry most, so all together hold three quarters of their sum |
 | wreck | 120 J/kg | 120 | – | *(estimate)* |
 | wall | – | – | 0.5 | *(estimate)* |
 | foot | – | – | 1,800 Pa | row 3 of C-5 |
@@ -218,15 +223,17 @@ Each pair gets a direct test of about a second when both exist: ground without a
 10. Buckling by the Eurocode's formula times one calibrated share (v0.4), so size, sheet, stiffeners and grain act as they should and only the imperfections are fitted.
 11. The dent is one flat plane that leans in (v0.4): a real one is a hollow with folds. A flat one keeps the shape convex, one hull and one drawing for it.
 12. A bin folds in one step (v0.4) at an energy, as a mobile home breaks up: nothing published says at which.
-13. Rolling resistance (v0.4) belongs to round bodies alone: boxes stop by friction. Surveyed bins went 37–457 m, which the check on the way holds them to.
+13. The roof's strength is the engineering value and only the bolts are fitted to the table's second row (v0.4). Fitted together, every bin lost its roof first, and without that lift stood to 150 mph, against what the derecho showed.
+14. Rolling resistance (v0.4) belongs to round bodies alone: boxes stop by friction. Surveyed bins went 37–457 m, which the check on the way holds them to.
 
 ## Simplifications / out of scope
 
 - No hayloft or floor over a barn, no stalls or lean-tos; machinery and hay inside aren't debris.
 
 - No livestock, center pivots (Phase 18), hoop barns or grain elevators; catwalks between bins aren't modelled, though one crushed a bin in the survey.
-- Grain spilled from a torn bin isn't debris, and light scraps that fall into an open bin or silo sink into what is in it.
-- A bin buckles in steps (whole, buckled, folded), not as a deforming shell; the unloading tube, ladder and a silo's chute aren't modelled.
+- Grain spilled from a torn bin isn't debris: a full bin or silo that comes down leaves a mound where it stood. Scraps that fall into an open one lie on what is in it.
+- A bin buckles in steps (whole, buckled, folded), not as a deforming shell; the unloading tube and ladder aren't modelled, and a silo's chute is only painted on.
+- A loose bin meets trees that lie or lean on the ground, not standing ones: those aren't colliders for any debris (Spec 15).
 - Bins in a row are loaded as if each stood alone: annex C's grouped bins have less suction and the same push in front.
 
 ## Published figures

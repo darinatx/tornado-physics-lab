@@ -2392,6 +2392,14 @@ export class DebrisField {
         this.heavy!.take(p, site, time);
         continue;
       }
+      // Loose out of something tall that goes over (a silo, Spec 25): thrown clear as far as its height gives, no two alike.
+      if (o.topple?.over !== undefined && !this.poolFull()) {
+        const d = dirToWorld(b, o.topple.d);
+        const s = (HEAVY.toppleSpeed * o.topple.over * (0.5 + this.rng())) / o.topple.h;
+        p.vel = { x: s * d.x + 3 * (this.rng() - 0.5), y: 0, z: s * d.z + 3 * (this.rng() - 0.5) };
+        this.add(p);
+        continue;
+      }
       // What the wind can't move drops straight down: onto the roof if it stands there, or past
       // it to the floor.
       if (!o.lifted && (!moves || this.poolFull())) {

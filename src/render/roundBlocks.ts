@@ -75,6 +75,8 @@ export function roundTriangles(b: BlockBuilding, damageColors: boolean, body: { 
       color.setHex(tint ?? (roof ? blockRoofColor(b) : blockWallColor(b)));
       const mid = plane === dent ? sideAngle(b.dent) : roof ? sideAngle((plane - ROUND_ROOF) % 16) : sideAngle(plane < 4 ? plane : plane - 1);
       const near = (a: number) => mid + Math.atan2(Math.sin(a - mid), Math.cos(a - mid));
+      // Along the wall from the middle of its front (local −Z), where its door or chute is.
+      const front = Math.atan2(Math.sin(mid + Math.PI / 2), Math.cos(mid + Math.PI / 2));
       const flatN = folded ? faceNormal(pts) : n;
       for (let i = 1; i + 1 < pts.length; i++)
         for (const k of [0, i, i + 1]) {
@@ -84,7 +86,7 @@ export function roundTriangles(b: BlockBuilding, damageColors: boolean, body: { 
           // Round to the eye, but for the side that caved in and one folded up.
           const level = Math.hypot(n.x, n.z);
           const m = folded || plane === dent ? flatN : { x: Math.cos(a) * level, y: n.y, z: Math.sin(a) * level };
-          corner(how, pts[k]!, m, [p.y, roof ? (a * 16) / Math.PI : a * R, roof ? SKIN.ribs : skinOf]);
+          corner(how, pts[k]!, m, [p.y, roof ? (a * 16) / Math.PI : (a - mid + front) * R, roof ? SKIN.ribs : skinOf]);
         }
     });
   };
@@ -133,7 +135,7 @@ float roundPaint(vec3 s) {
     // Hoops closer together toward the foot, staves' joints, and the chute.
     k -= 0.4 * lineAt(s.x, 0.38, 0.012);
     k -= 0.10 * lineAt(s.y, 0.254, 0.008);
-    k -= 0.35 * step(abs(s.y - 1.2), 0.42);
+    if (abs(s.y) < 0.42) k = 0.62 - 0.12 * lineAt(s.x, 0.76, 0.03);
     return k;
   }
   float w = fwidth(s.x);
@@ -142,7 +144,7 @@ float roundPaint(vec3 s) {
   k -= 0.16 * lineAt(s.y + 1.42 * mod(floor(s.x / 1.12), 2.0), 2.84, 0.015);
   if (kind > 1.5) k -= 0.30 * lineAt(s.y, 1.52, 0.045);
   // Its door, in a frame.
-  vec2 d = abs(vec2(s.y - 1.4, s.x - 1.35)) - vec2(0.45, 0.8);
+  vec2 d = abs(vec2(s.y, s.x - 1.35)) - vec2(0.45, 0.8);
   if (max(d.x, d.y) < 0.0) k = max(d.x, d.y) > -0.07 ? 0.7 : 0.9;
   return k;
 }`;

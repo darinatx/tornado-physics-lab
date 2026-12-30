@@ -1651,8 +1651,8 @@ export const BLOCK_ENGINEERING: Record<BlockTypeId, BlockCapacities> = {
     wall: 4500, // N·m/m: 6 × 6 posts at 2.44 m, 24 MPa
   },
   // Bins (Spec 25): roof Pa, `buckle` a share of the wall's critical pressure, `ties` N a bolt, `wreck` J/kg.
-  farmBin: { roof: 1000, buckle: 0.45, ties: 10_000, wreck: 120 },
-  commercialBin: { roof: 1400, buckle: 0.45, ties: 22_500, wreck: 120 },
+  farmBin: { roof: 850, buckle: 0.45, ties: 7500, wreck: 120 },
+  commercialBin: { roof: 1200, buckle: 0.45, ties: 16_900, wreck: 120 },
   // `wall`: a share of the empty part's own weight's moment; `foot` Pa.
   towerSilo: { roof: 400, wall: 0.5, foot: 1800 },
 };
@@ -1822,9 +1822,9 @@ export const BLOCK_CAPACITY: Record<BlockTypeId, BlockCapacities> = {
     roof: 1824, // 1.30×
     wall: 2964, // 0.66×
   },
-  farmBin: { roof: 723, buckle: 0.225, ties: 7230, wreck: 120 },
+  farmBin: { roof: 850, buckle: 0.23, ties: 3800, wreck: 120 },
   // (The farm bin's shares: Spec 25.)
-  commercialBin: { roof: 1012, buckle: 0.225, ties: 16_270, wreck: 120 },
+  commercialBin: { roof: 1200, buckle: 0.23, ties: 8560, wreck: 120 },
   towerSilo: { roof: 237, wall: 0.291, foot: 1763 },
 };
 
@@ -2116,7 +2116,7 @@ export const BLOCK_CALIBRATION_DOD: Record<BlockTypeId, Partial<Record<CapacityK
   // Their walls fall because their roof has gone (Spec 25, decision 6).
   barn: { trim: 1, deck: 2, door: 3, roof: 5, wall: 6 },
   machineShed: { trim: 1, deck: 2, door: 3, roof: 5, wall: 6 },
-  farmBin: { roof: 2, buckle: 1, ties: 2, wreck: 0 },
+  farmBin: { roof: 0, buckle: 1, ties: 2, wreck: 0 },
   // As built stronger than the table's: only its bolts and stiffeners tell it from a farm's.
   commercialBin: { roof: 0, buckle: 0, ties: 0, wreck: 0 },
   towerSilo: { roof: 1, wall: 2, foot: 3 },

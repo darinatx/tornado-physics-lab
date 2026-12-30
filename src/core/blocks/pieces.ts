@@ -526,17 +526,24 @@ function roundPieces(b: BlockBuilding, rec: BlockFailure, rng: () => number): Bl
     const y = b.height - (from + Math.floor(i / 4) + 0.5) * b.storyHeight;
     const tall = levels * b.storyHeight;
     const topple = { d, h: tall, over: y - foot };
-    out.push({ kind: "wallPanel", def: slab, represents: 1, color: blockWallColor(b), pos: { x: n.x * SILO_CHORD * R, y: y + CLEAR, z: n.z * SILO_CHORD * R }, along, normal: n, lifted: false, topple });
-    const u = (rng() * 2 - 1) * 0.6 * R;
-    out.push({ kind: "block", def: stave, represents: (LOOSE_STAVES * each) / stave.mass, color: blockWallColor(b), pos: { x: n.x * R + along.x * u + n.x * 0.2, y, z: n.z * R + along.z * u + n.z * 0.2 }, along: UP, normal: n, lifted: false });
+    out.push({ kind: "wallPanel", def: slab, represents: 1, color: shaded(blockWallColor(b), 0.86 + 0.2 * rng()), pos: { x: n.x * SILO_CHORD * R, y: y + CLEAR, z: n.z * SILO_CHORD * R }, along, normal: n, lifted: false, topple });
+    for (let k = 0; k < STAVE_GROUPS; k++) {
+      const u = ((k + 0.5 + 0.6 * (rng() - 0.5)) / STAVE_GROUPS - 0.5) * 1.5 * R;
+      const up = (rng() - 0.5) * (b.storyHeight - 0.8);
+      out.push({ kind: "block", def: stave, represents: (LOOSE_STAVES * each) / stave.mass / STAVE_GROUPS, color: shaded(blockWallColor(b), 0.82 + 0.3 * rng()), pos: { x: n.x * R + along.x * u + n.x * 0.2, y: y + up, z: n.z * R + along.z * u + n.z * 0.2 }, along: UP, normal: n, lifted: false, topple });
+    }
   }
   return out;
 }
 /** The share of a silo's staves that come down loose (an estimate), and where a slab of the others lies: a chord, this long and this far from the
  *  middle (of the radius), so that no two of them meet. */
-const LOOSE_STAVES = 1 / 3;
-const SILO_SLAB = 1.4;
-const SILO_CHORD = 0.8;
+const LOOSE_STAVES = 1 / 2;
+const SILO_SLAB = 0.9;
+const SILO_CHORD = 0.89;
+/** The bodies the loose ones of a quarter on one level are shown by. */
+const STAVE_GROUPS = 4;
+/** A color made this much lighter or darker: no two weathered staves are alike. */
+const shaded = (hex: number, k: number): number => [16, 8, 0].reduce((c, s) => c | (Math.min(255, Math.round(((hex >> s) & 255) * k)) << s), 0);
 
 /** The roof cell a failure is of. */
 function cellOf(b: BlockBuilding, rec: BlockFailure): number {

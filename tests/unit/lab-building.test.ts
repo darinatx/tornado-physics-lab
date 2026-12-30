@@ -58,15 +58,20 @@ describe("Spec 13 v1.3: a typed building in the lab", () => {
   test("LAB-22: a farmstead's barn and machine shed stand side by side, their wide doors to the houses", async () => {
     const lab = await createLab({ ...block4, building: "farmstead" }, calm, { passThrough: false });
     const blocks = lab.sim.world.blocks;
-    expect(blocks.map((b) => b.type)).toEqual(["barn", "machineShed"]);
-    expect(new Set(blocks.map((b) => b.id)).size).toBe(2);
+    expect(blocks.map((b) => b.type)).toEqual(["barn", "machineShed", "towerSilo", "farmBin", "farmBin", "farmBin", "commercialBin"]);
+    expect(new Set(blocks.map((b) => b.id)).size).toBe(7);
     expect(blocks.every((b) => b.members === undefined || b.members.length === 1)).toBe(true);
     const [a, b] = blocks.map((k) => footprint([k])) as [ReturnType<typeof footprint>, ReturnType<typeof footprint>];
     expect(b.x0 - a.x1).toBeCloseTo(LAB_LAYOUT.yardGap, 6);
     expect(b.z1).toBeCloseTo(a.z1, 6);
     expect(a.z1).toBeCloseTo(-LAB.lotSpacing - LAB_LAYOUT.buildingGap, 6);
+    // The silo and the bins in line with them, clear of each other.
+    const f = blocks.map((k) => footprint([k])).sort((p, q) => p.x0 - q.x0);
+    for (let i = 1; i < f.length; i++) expect(f[i]!.x0 - f[i - 1]!.x1).toBeGreaterThan(1.1);
+    for (const k of f) expect(k.z1).toBeCloseTo(a.z1, 6);
+    expect(blocks.slice(3).map((k) => [k.fill, !!k.unbolted])).toEqual([[0, true], [0, false], [0.95, false], [0, false]]);
     // Each door faces the houses (+Z).
-    for (const k of blocks) {
+    for (const k of blocks.slice(0, 2)) {
       const w = k.bays.find((x) => x.gate)!;
       expect(k.normals[w.face]!.z).toBeCloseTo(1, 6);
     }
@@ -82,7 +87,10 @@ describe("Spec 13 v1.3: a typed building in the lab", () => {
       return out;
     };
     const a = await run();
-    expect(Math.min(...a.dod)).toBeGreaterThan(4);
+    expect(Math.min(...a.dod.slice(0, 2))).toBeGreaterThan(4);
+    // The full bin stays, without its roof; the empty ones are gone, and the silo's empty part is down.
+    expect(a.lost.slice(3).map((l) => l.roll)).toEqual([1, 1, 0, 1]);
+    expect(a.dod[2]).toBeGreaterThanOrEqual(2);
     expect(a.pieces).toBeGreaterThan(10);
     expect(a.crossings.examples).toEqual([]);
     expect(await run()).toEqual(a);

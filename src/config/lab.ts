@@ -18,6 +18,16 @@ export const LAB_LAYOUT = {
   buildingGap: 12,
   /** Between the buildings of a farmstead (m; Spec 25). */
   yardGap: 10,
+  /** From a barn to its silo, whose foot chute empties into it, and between two bins (m; look). */
+  siloGap: 1.5,
+  binGap: 1.2,
+  /** The bins of a farmstead in the lab: one of each case (Spec 25). */
+  bins: [
+    { kind: "farmBin", fill: 0, unbolted: true },
+    { kind: "farmBin", fill: 0, unbolted: undefined },
+    { kind: "farmBin", fill: 0.95, unbolted: undefined },
+    { kind: "commercialBin", fill: 0, unbolted: undefined },
+  ],
   /** Donor houses stand this far from the block (m): out of the scene and of any debris's reach,
    *  inside the physics ground (±10 km). */
   donorDistance: 4000,

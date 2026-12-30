@@ -360,7 +360,8 @@ worker backends, as `src/main.ts` uses them.
   specs and draws are the same as without it. Both engines have it from the first step. The mature
   pass starts where its roof is calm too (LAB-05). In a wind that breaks it, no debris passes
   through it or a house, and the same setup gives the same damage. *(v1.6)* A farmstead: its buildings side by side,
-  each a building of its own, their wide doors to the houses.
+  each a building of its own, their wide doors to the houses; a tower silo by the barn and a row of grain bins beyond the shed
+  *(v1.7)*, one farm bin empty and not bolted down, one empty, one full, and an empty commercial one.
 - **LAB-08**: Launcher: a reference missile aimed at a pane hits that pane, in still air and in
   steady wind (its impact is in the record with the missile's mass, and its normal speed within
   5% of the standard's: the 10 m path arcs a few degrees). Missile presets match their standards' mass
@@ -400,6 +401,7 @@ worker backends, as `src/main.ts` uses them.
 ## Changelog
 
 - v1.6 (2026-12-30, Phase 16 slice E): a farmstead beside the block (LAB-22), to watch Spec 25's buildings up close. Approved.
+- v1.7 (2026-12-30, Phase 16 slice E): the farmstead has a tower silo and four grain bins (LAB-22). Approved.
 - v1.5 (2026-12-23, Phase 13 slice E): the interface shows the building beside the block, there since v1.3. No change to the lab. Approved.
 - v1.4 (2026-12-22, Phase 13 slice B): slice B's types in the building list; a school or church stands with all
   its blocks, 12 m from the lots at its nearest (LAB-22). Approved.
