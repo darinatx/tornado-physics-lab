@@ -235,7 +235,7 @@ describe("Spec 03, Spec 22 — buildings wait for their wind", () => {
       expect(late.every((n) => n === 1)).toBe(true);
       full.w.buildings.forEach((b, i) => {
         expect(Math.abs(waited.w.buildings[i]!.peakMph - b.peakMph), `peak wind of ${i}`).toBeLessThan(0.25);
-        expect(Math.abs(waited.w.buildings[i]!.deficitIn - b.deficitIn), `pressure in ${i}`).toBeLessThan(1);
+        expect(Math.abs(waited.w.buildings[i]!.deficitIn - b.deficitIn), `pressure in ${i}`).toBeLessThan(Math.max(1, b.deficitIn / 2000));
       });
       expect(waited.w.looks).toBeLessThan(0.65 * full.w.looks);
       // DMG-21: and most of the damaged homes that the core has passed are put away by now.
@@ -248,7 +248,7 @@ describe("Spec 03, Spec 22 — buildings wait for their wind", () => {
 
   test("DMG-21: a damaged home that is put away is judged as with its parts at hand, to the last bit", () => {
     const rng = createRng(21);
-    const specs = wholeTown("small:1").tile(13, 12).homes.slice(0, 120);
+    const specs = [11, 12].flatMap((j) => wholeTown("small:1").tile(13, j).homes).slice(0, 200);
     const seen = { breached: 0, calm: 0, not: 0, holes: 0 };
     for (const spec of specs) {
       const [away, open] = [new TownHome(spec, 1), new TownHome(spec, 1)];

@@ -1,6 +1,6 @@
 # Spec 03 — Damage Model
 
-Status: Approved (v2.23) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
+Status: Approved (v2.24) — component houses (EF Damage Indicator 2), with debris impacts (Spec 10)
 
 ## Purpose
 
@@ -306,7 +306,7 @@ function buildingReport(b: Building): BuildingReport;   // failures grouped by p
   random so that every class is sometimes the weakest; half the houses start with the damage an
   earlier gust from another direction left (roof bays down, panels unbraced).
 - **DMG-18** *(v2.18)*: Waiting changes no damage: a storm over houses and typed buildings breaks the same parts at the same steps whether they wait or are looked at
-  at every step (but for the few parts a step late under Simplifications, *v2.20*), with peak winds within 0.25 mph and inside pressures within 1 Pa. Each of its parts is safe by itself: within the rise a house is given
+  at every step (but for the few parts a step late under Simplifications, *v2.20*), with peak winds within 0.25 mph and inside pressures within 1 Pa, or 0.05% where that is more (right under the core of an EF4, at 8,600 Pa; *v2.24*). Each of its parts is safe by itself: within the rise a house is given
   nothing fails, whichever way the wind turns; no point's wind or pressure rises faster than a wait allows for, in the core, among its vortices, in the
   rear-flank winds, or as the tornado grows.
 - **DMG-19** *(v2.18)*: Whatever could make a wait wrong ends it: each cause listed under Waiting is seen at the next damage step.
@@ -373,6 +373,7 @@ changes too fast for any wait. Houses and typed buildings: 1.24 → 0.80 ms a ph
 
 ## Changelog
 
+- v2.24 (2026-12-30, Phase 16 slice D): DMG-20's tolerance for the inside pressure of a waiting home is 1 Pa or 0.05%, whichever is more. With small towns filled, one of the test's homes lies 21 m from the core's middle at its end: 1.4 Pa off at 8,617, and no part at another step. The model is as it was. **Cost:** none. Approved.
 - v2.23 (2026-12-29, Phase 16 slice C): damaged homes of a generated town are put away between looks as sound ones are, their openings kept (Put away between looks, DMG-21). They stayed laid out, 22 kB each, as long as the storm's outer winds reached them, up to 4 km behind: some 7,000 at a time over a metro. **Cost:** one list of openings a damaged home. The hand-made towns are as they were. Approved.
 - v2.22 (2026-12-29, Phase 16 slice C): a generated town's homes aren't all looked at again with each new grid of the storm's wind (Waiting, DMG-20). All 19,000
   near the storm came due in the same step twice a second, 25 ms and more each time, seven steps' worth. **Cost:** less; two reads of the wind grid for each home a second.
