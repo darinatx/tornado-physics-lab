@@ -16,6 +16,11 @@ import type { Layers } from "../harness/in-view";
 import { SECONDS, storm } from "../harness/town-storm";
 import type { Run } from "../harness/town-storm";
 import { renderReport } from "../../src/ui/report/html";
+import { nearestOnPath } from "../../src/core/terrain/paths";
+import { reportFromJson, reportJson } from "../../src/sim/report/export";
+import { placeDist } from "../../src/sim/report/format";
+import { roadsNear } from "../../src/sim/report/places";
+import { wholeTown } from "../../src/sim/towns/whole";
 
 describe("the page's copy of a storm over a town built as it comes", () => {
   let run: Run;
@@ -166,6 +171,31 @@ describe("the page's copy of a storm over a town built as it comes", () => {
     expect(record.debris.impacts.byHouse.length).toBe(all);
     expect(report.stats.total).toBe(all);
     expect(renderReport(report)).toContain(`of the ${all} buildings the storm came near were damaged`);
+  });
+
+  test("REP-31, TOWN-14, TOWN-16: the report names the town and the streets where the storm began, ended and hit hardest, a saved one says the same, and the page knows the town's name", () => {
+    const report = services.report!("preview", null) as Report;
+    const place = report.record.place!;
+    const { town, people } = wholeTown("small:1").place!;
+    expect([place.id, place.town, place.people]).toEqual(["small:1", town, people]);
+    expect(mirror.place).toEqual({ town, people });
+    const page = renderReport(report);
+    expect(page).toContain(`at ${town}, a made-up place of about ${people.toLocaleString("en-US")} people`);
+    const rated = report.survey.points[report.survey.ratingPoint!]!;
+    const roads = roadsNear(place, rated.x, rated.z, placeDist)!;
+    expect(roads).toMatch(/^near .+(Street|Avenue|Place|Road|Drive|Lane|Circle|Court|Highway \d+)$/);
+    expect(report.narrative.join(" ")).toContain(`${roads}, `);
+    expect(report.event.start!.roads).toBeTruthy();
+    expect(page).toContain(report.event.start!.roads!);
+    // Few roads, not the town's: those round the places it speaks of.
+    expect(place.roads.length).toBeLessThan(200);
+    // What is said of the rated building is so: no road of the town is nearer.
+    const w = wholeTown("small:1");
+    const { i, j } = w.at(rated.x, rated.z);
+    const least = w.names.roads(i, j).map((r) => ({ name: r.name, d: nearestOnPath(r.path, rated.x + w.dx, rated.z + w.dz).d })).sort((p, q) => p.d - q.d)[0]!;
+    expect(roads.startsWith(`near ${least.name}`)).toBe(true);
+    const saved = reportFromJson(reportJson(report.record, report.survey, report.preliminary));
+    expect(saved.narrative).toEqual(report.narrative);
   });
 
   test("TOWN-26: the homes to draw by themselves are those something has happened to, each once, and their parts are put away again", () => {

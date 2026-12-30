@@ -1,9 +1,9 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.43) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.44) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
 and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29, 49 and 50;
-and slice D's part, that is *How a town is made* → steps 5 and 6 for shops, apartments, mobile homes, industry, schools and churches in small towns and the country, *Slice D: sites, lots, the small town and the country*, *Parking* for what stands in those, *Names*, the first two points of *The town's number, and the storm's path*, TOWN-12, 14, 17, 18, 20, 24, 34, 39, 43 to 45 for small and rural towns, TOWN-16 without the opening view (slice F), and TOWN-51 to 58.
+and slice D's part, that is *How a town is made* → steps 5 and 6 for shops, apartments, mobile homes, industry, schools and churches in small towns and the country, *Slice D: sites, lots, the small town and the country*, *Parking* for what stands in those, *Names*, the first two points of *The town's number, and the storm's path*, TOWN-12, 14, 17, 18, 20, 24, 34, 39, 43 to 45 for small and rural towns, TOWN-16 without the opening view (slice F), and TOWN-51 to 60.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -34,7 +34,7 @@ report follow from what is generated, as they do now.
 | Built-up area | – | 2–4 km² | 76–157 km² | 590–1,090 km² | about 4,500 km² |
 | Across, if it were round | – | 1.5–2.3 km | 10–14 km | 27–37 km | 76 km |
 | Homes per km² of it | 2–8 | 420–560 *(estimate)* | 260–330 | 370–400 | about 510 |
-| Homes in all, about | – | 900–1,800 | 23,000–40,000 | 220,000–435,000 | 2.3 million |
+| Homes in all, about | 24–60 in the hamlet, and the farms | 900–1,800 | 23,000–40,000 | 220,000–435,000 | 2.3 million |
 | Centers | none | one | one | one, and the towns it has grown over | two, and many such towns |
 | Tallest | grain bins | 2–3 stories | 12–18 stories, 4–7 buildings of 7 or more | 26–52 stories, 8–42 high-rises | 56–72 and 34–44 stories, about 120 and 50 high-rises |
 | Highway | two-lane | two-lane, its main street | divided highway past the edge | freeways through it and round it | a network of them |
@@ -337,7 +337,9 @@ Shares of all street nodes, from Boeing (2020), table A3 (all US tracts by decad
 - **Ways out onto a main road** keep 61 m from the next lot's where there is room; main street's blocks are too short for it.
 - **Farmsteads.** One quarter section in four has one, where it is open land with nothing built up beside it and a country road along it: a farm for every 1.9 to 3.3 km². A house set back 18 to 32 m, two stories more often than not; a **gravel** lane 4.9 m wide past it to a gravel yard; a barn or a machine shed behind the yard, often a second beside it, each with its large door to the yard; up to five bins; a windbreak of two rows of trees on the north and west, open toward the road.
   Its piece of land (201 m square) is grass, not a field. The house is a home like any other and joins the storm with its tile. **Barns and bins are only drawn until slice E:** nothing touches them, they shelter nothing, and the app says so. Round the larger towns farms come with those towns.
-- **The country.** The hamlet at the crossing has its homes, a church and a shop or two.
+- **The country.** The hamlet at the crossing has 24 to 60 homes on an old grid, one church, and a shop or two with their lots on the corners where its main roads cross, no two within 70 m and none farther than 260 m from the crossing *(look)*. Main street, works, apartments and a school are for towns.
+- **Trees between the fields** round small towns and on rural maps (Spec 15's shelterbelts and groves). Rows run along the edges of the 201 m fields, 4 m beside the line, a tree every 6 m with one in eight missing, and stop short of the corners. None stands along a road, on a farm's land or on land a highway keeps clear.
+  Their share is the hand-made towns', raised for the lines that roads take. A tile without a farm may have a grove of 20 to 60 trees. Country round the larger towns comes with those towns.
 
 ### Parking
 
@@ -366,7 +368,7 @@ Stalls and aisles are Spec 05's: 2.74 × 5.49 m off 7.32 m aisles, so two rows a
 
 ### Beyond the outline
 
-- **Farmland** with country roads, farmsteads (Spec 25), shelterbelts and groves (Spec 15), its fields lined up with the section lines.
+- **Farmland** with country roads, farmsteads (Slice D), shelterbelts and groves (Slice D, Spec 15), its fields lined up with the section lines.
 - **No cut sides.** Every city ends in its own outline, so none is cut off by a map's edge.
 
 ### Names
@@ -377,12 +379,19 @@ First, Fourth; Main is seventh). Highway numbers are ones no real road of that k
 (Spec 16): "near Oak Street and 3rd Avenue, 1.2 km WSW of the town center".
 **Each name once** (the user, 2026-12-28: a metro had two towns of the same name). No two towns of a metro share a name, and as long as there are enough beginnings they don't start alike either. A mile road's name is its own in the whole city; the farthest out are county roads with numbers. Each town of a metro
 counts and names its old streets from its own center, so two suburbs can both have an Oak Street, as real ones do, but one town can't have two.
+**How it is done** (slice D). Every name follows from the town's number, its plan and a tile's own streets, so nothing hangs on which tile was named first.
+- *Old grid:* a street has the name of the line it lies on, right across the town and also beyond a gap in it. One direction counts from the town's first block (1st, 2nd …), the other has trees, presidents and states, the commonest near the middle. A street half a block out of line is a Place ("3rd Place").
+- *Newer neighborhoods:* each tile has a theme (birds, horses, grasses …) and 32 names of its own from it, a first and a second word ("Quail Hollow"). A street that ends in a circle is a Court, one that comes back a Circle, one under 230 m a Lane, a longer one a Drive, a straight one of the 1950s and 60s a Street.
+- *Main roads:* the highway through a small town is Main Street; where a second one crosses it in town, that one is Broadway. A mile or half-mile road has its own name where it runs beside built-up land and is a county road with a number outside, even ones east and west, odd ones north and south.
+- *Highways:* "US Highway 364", "Interstate 151". A number that a real one has or had is replaced by the next one free.
+- *Towns:* a beginning and an end ("Larkfield"), never one of a list of real places that tornadoes made known. People: 2.5 a home.
 
 ### The town's number, and the storm's path
 
 - **The town has its own number,** apart from the storm's seed. The same storm can cross many towns, and many storms the same town. A type and a number give the same town on every machine.
 - **Small town and medium city: the tornado starts in the fields,** just outside the outline, and heads across the town. Today the middle of its path lies on the town's center (INST-24). New rule: the path's line still
   passes through the town's middle, but if half its length is less than the distance from there to the outline, the start moves back to just outside it. A weak tornado then dies in the suburbs, as most do.
+  *As built (slice D):* 250 m outside the last built-up land within 150 m of the line, for small towns and rural maps; medium cities follow in slice F, with their opening view.
 - **Metros: it touches down inside.** An EF4 wedge's path is 5.6 km long and the city is 27–76 km across, so a storm crosses only a small part of it, as real ones do. Unless told otherwise it goes from the suburbs toward a denser part.
 - **Choosing where: a small map of the town** (the user's decision), opened from the Town control. It is drawn from the plan alone, so it shows a whole metro at once: outline, density, highways and main roads, centers and district names, and a
   scale bar. The tornado's path lies on it at its true length and damage width for the preset, speed and direction set.
@@ -558,6 +567,8 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-56**: A tractor with a 53 ft trailer drives in by the trucks' way, backs up to every dock and every trailer's place with all the others taken, and drives out forward, always on open pavement. A court 7.3 m deep is found out.
 - **TOWN-57**: Of 12 sites of one layout no two are the same to half a meter, and at least five* differ at a glance: in side, size, or number of buildings or ways in.
 - **TOWN-58**: Round 20 small towns and on 20 rural maps there is a farmstead for every 1.9 to 3.3 km² of open country, whole in its tile on open land along a country road. Each has a house, a barn or machine shed and a gravel yard whose lane reaches the road; every large door opens onto gravel, bins stand beside it, a walk leads to the front door, and no wall, tree or car stands in another. The house is one of the storm's homes; barns and bins are only drawn.
+- **TOWN-59**: Round 20 small towns and on 20 rural maps rows of trees stand along field edges between open land only, none on a road, a farm's land or land a highway keeps clear, and no two trunks in one place. There are 200 to 400* trees a km² of open country (the hand-made towns' has 304), and its roughness is Spec 15's 0.1 to 0.25 m.
+- **TOWN-60**: Each of 20 rural maps has a hamlet at its crossing of 24 to 60 homes, give or take a few, with one church and one or two shops whose lots open onto a main road. Nothing in its tiles lies on another, every way in reaches its road, and every lot can be used (TOWN-02, 44).
 - **TOWN-45**: Lots are where they belong: a shop's between it and the main road, an apartment's within 60 m* of its building, trucks apart from cars with 40 m* clear before every dock, and downtown 15–25%* of the land, no lot there larger than half a block*. A school's nearest spaces are within 45 m* of its building, and no block of shops, old or new, is without a lot unless its shops fill it.
 - **TOWN-47**: Neighborhoods vary: in 20 towns no two neighborhoods of one age that share more than 40 m of a side have the same layout in the same direction, every layout of the 1950s–60s and of the time since 2000 comes in at least one neighborhood in fifteen*, and at most one quarter in ten* of these ages has a street along all four sides (before: 98–100%). The two can be told apart from the air: the later one has more than twice* the share of dead ends.
 - **TOWN-48**: Two rows of homes fit between streets: in 20 towns, in each age from the 1950s on, at most 1%* of homes stand alone between the street they face and another within 72 m that runs the same way, and at most 1.5%* of the land is farther than 32 m* from every home and street.
@@ -674,9 +685,14 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 48. **Gravel is a surface of its own** (slice D): it has a color of its own; to the wind it counts as pavement.
 49. **Old wide lots are sparser than new ones** (slice D): 390 homes a km² before 1950 and 300 since, as many as were laid out when homes were counted; the plan had taken 300 for all.
 50. **A plan keeps its corner and its area in an array** (slice D): as plain fields of an object literal, two towns' plans came to share one stored number in about one run of five that planned 26 towns, and the later town moved the earlier one's corner. It is a fault of the JavaScript engine (V8 14.1's Maglev compiler, in Node 25.8): none in 102 runs with the array, none in 17 with that compiler off.
+51. **A hamlet's size is its homes'** (slice D): a rural map took 3 to 7 pieces of land whatever stood on them, 40 to 116 homes. It takes as many as 24 to 60 homes need.
+52. **A generated name is looked up, not stored** (slice D): the report asks for the streets of the few tiles its places lie in, 0.5 to 4 ms a tile, and keeps them in the record. The storm's steps cost nothing for it, and a saved report keeps its names when the generator changes.
+53. **The page is told the town's name** (slice D) with a run's first frame. It plans no town itself: a major metro's plan takes most of a second.
+54. **New town picks its number by chance** (slice D), 1 to 9,999, with the browser's own random numbers: the number is shown and is all that the town is made from, so rule 6 holds.
 
 ## Changelog
 
+- v0.44 (2026-12-30, slice D): the hamlet of a rural map (TOWN-60 new; decision 51), trees between the fields (TOWN-59 new), how names are given (Names; TOWN-14; decision 52), the town picker (TOWN-16; decisions 53 and 54) and the start outside a small town (TOWN-12). **Cost:** trees 0.7 to 3.1 ms a tile once, before it joins; the rest nothing a step.
 - v0.43 (2026-12-30, slice D, the user: "Fill the town"): how a small town's sites are placed, main street with cars at its curbs, the mobile home park, farmsteads with gravel lanes (Slice D; Cost; TOWN-58 new; decisions 46 to 50). A street exactly on the line between two pieces of land was dropped whole, which made old blocks four times too large; it is kept now, in every type. TOWN-06 counts a small town's
   apartments without the homes above main street's shops. **Cost:** under Cost.
 

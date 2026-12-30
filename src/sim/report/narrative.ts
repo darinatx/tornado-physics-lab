@@ -72,7 +72,7 @@ function facts(record: StormRecord): Facts {
 export const recordDestroyed = (b: Pick<BuildingRecord, "di" | "dod">): boolean => isDestroyed(b.di ?? 2, b.dod);
 
 /** "a house", "a strip mall (DI 10)". */
-const siteText = (p: SurveyPoint): string => (p.type ? `a ${BLOCK_TYPES[p.type].label.toLowerCase()} (DI ${p.di})` : "a house");
+const siteText = (p: SurveyPoint): string => (p.type ? `${/^[aeiou]/i.test(BLOCK_TYPES[p.type].label) ? "an" : "a"} ${BLOCK_TYPES[p.type].label.toLowerCase()} (DI ${p.di})` : "a house");
 
 /** Each sentence by its rule, keyed so the summary can pick its own. */
 function sentences(record: StormRecord, survey: Survey): Record<string, string> {

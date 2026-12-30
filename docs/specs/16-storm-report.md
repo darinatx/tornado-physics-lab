@@ -1,6 +1,6 @@
 # Spec 16 — Storm Report
 
-Status: Approved (v1.25) — Phase 8; v1.12–v1.17 Phase 12; v1.18–v1.20 Phase 13; v1.21: the run goes on until its debris is down; v1.22–v1.25 Phase 16. Requested by the user 2026-11-26.
+Status: Approved (v1.26) — Phase 8; v1.12–v1.17 Phase 12; v1.18–v1.20 Phase 13; v1.21: the run goes on until its debris is down; v1.22–v1.26 Phase 16. Requested by the user 2026-11-26.
 
 ## Purpose
 
@@ -345,6 +345,7 @@ class SettleWatch { look(sim: Sim): boolean; readonly moving: number; readonly t
   move reaches the page. Without the app's option a run ends 3 s after the tornado, as before v1.21.
 - **REP-29** *(v1.22)*: The report is of the run and the town on screen, whichever town was there before and however often the run was begun again, also when the storm had not started yet: the same record as that of a sim
   that began with that town and seed. A report that can't be built says so on the page and why; the button never just does nothing.
+- **REP-31** *(v1.26)*: Over a generated town a place is said by its roads: the one nearest to it if it is within 150 m, with the nearest road that meets that one within 260 m; else how far it is from the nearest road and on which side, up to 1.5 km. What is named is the nearest at 200 places over a small town. The hand-made towns' text is as before.
 - **REP-30** *(v1.23)*: Over a generated town (Spec 24) the record grows with it: a home is in it from the step its tile joins the storm, with
   its peak wind, its damage history and its failures, as a home of any other town. The report then says how many buildings stood where the storm
   came near, not in the whole town: most of it is never laid out.
@@ -355,7 +356,7 @@ class SettleWatch { look(sim: Sim): boolean; readonly moving: number; readonly t
 ## Simplifications / out of scope
 
 - No people: no deaths, injuries, warnings or shelter outcomes.
-- No real places: positions are relative to the town center until Phase 16 adds town and street names.
+- No real places: generated towns and their streets have made-up names (v1.26); in the two hand-made towns positions are relative to the town center only.
 - No radar section until Phase 9 (storm structure) adds radar.
 - One damage indicator (DI 2) until Phases 9 and 11 add trees and building types; each adds
   its indicators to the survey.
@@ -483,6 +484,8 @@ class SettleWatch { look(sim: Sim): boolean; readonly moving: number; readonly t
 
 ## Changelog
 
+- v1.26 (2026-12-30, Phase 16 slice D): street names over a generated town (REP-31): "near Oak Street and 3rd Avenue, 1.2 km (0.7 mi) WSW of the town center" in the narrative and for the start and end; the summary names the town and how many live there. The record keeps the names of the roads round those few places. Distances there are
+  from the town's middle, no longer from the middle of the path. **Cost:** nothing a step; about 10 ms when a report is made (a small town, 7 places). A sentence says "an apartment building", not "a". Approved.
 - v1.25 (2026-12-29, Phase 16 slice C): in a generated town that row's numbers have seven figures (2 mm at 25 km from the path's middle), in half the room (43 bytes a piece): a 50 km path sheds about two million. The hand-made towns' stay as they were. Approved.
 - v1.24 (2026-12-29, Phase 16 slice C): the record keeps each piece as a row of numbers (79 bytes in place of about 200; REP-20), since a long path through a city sheds pieces by the hundred thousand. The report gets the same entries. Approved.
 - v1.23 (2026-12-29, Phase 16): over a generated town the record grows as tiles join, and the report counts what stood near the storm
