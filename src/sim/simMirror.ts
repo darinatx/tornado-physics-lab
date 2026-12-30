@@ -21,6 +21,7 @@ import { FIRST_BLOCK } from "./changes";
 import type { Sim } from "./loop";
 import { TownHome, isUntouched } from "./towns/home";
 import { isGenerated } from "./towns/townId";
+import type { TownPlace } from "./towns/townId";
 import { wholeTown } from "./towns/whole";
 import { createWorld, emptyTown, worldOf } from "./world";
 import type { TileThings, World } from "./world";
@@ -71,6 +72,8 @@ export interface FrameMsg {
   epoch: number;
   seed: number;
   town: TownId;
+  /** A generated town's name, with a run's first frame. */
+  place?: TownPlace | null;
   /** Last command applied. */
   seq: number;
   prev: SnapMsg;
@@ -231,6 +234,8 @@ export class SimHost {
   private terrain = new TerrainSender();
   private surface = new SurfaceSender();
   private lastCover: GroundCover | null | undefined = undefined;
+  /** The run whose town the page has been told of. */
+  private placeOf = -1;
   /** Each house's signature as last sent, and its parts whose failures the mirror has. */
   private sigs: number[] = [];
   private housesSent = new Map<number, HouseSent>();
@@ -557,6 +562,10 @@ export class SimHost {
       const { paving, ...rest } = curr.groundCover ?? {};
       msg.cover = paving && isRoadMap(paving) ? (rest as GroundCover) : curr.groundCover;
     }
+    if (this.placeOf !== this.epoch) {
+      this.placeOf = this.epoch;
+      msg.place = sim.place;
+    }
     if (tiles.length) msg.tiles = tiles;
     if (this.offerChanged) {
       this.offerChanged = false;
@@ -588,7 +597,7 @@ export function transferables(m: FromHost): Transferable[] {
 /** What the app reads of the sim (Spec 08 v1.11): `Sim`'s reading side, and its commands. */
 export type AppSim = Pick<
   Sim,
-  "advance" | "setParams" | "setTimeScale" | "reset" | "stop" | "stopped" | "time" | "params" | "snapshot" | "timeScale" | "world" | "detail" | "detailFocus" | "setDetailFocus" | "detailSpotRadius" | "detailStepMs" | "detailLagging" | "debris" | "dt" | "seed" | "aloftVersion" | "town"
+  "advance" | "setParams" | "setTimeScale" | "reset" | "stop" | "stopped" | "time" | "params" | "snapshot" | "timeScale" | "world" | "detail" | "detailFocus" | "setDetailFocus" | "detailSpotRadius" | "detailStepMs" | "detailLagging" | "debris" | "dt" | "seed" | "aloftVersion" | "town" | "place"
 >;
 
 type Command = Extract<ToHost, { seq: number }>;
@@ -611,6 +620,8 @@ export class SimMirror implements AppSim {
   private host!: FrameMsg["state"];
   private hostSeed: number;
   private hostTown: TownId = "mixed";
+  /** What the town is called, as soon as it stands. */
+  place: TownPlace | null = null;
   private townWorld!: World;
   /** How far round the homes `putAway` has come. */
   private looked = 0;
@@ -693,6 +704,7 @@ export class SimMirror implements AppSim {
     this.sent = this.sent.filter((c) => c.seq > m.seq);
     this.host = m.state;
     if (m.cover !== undefined) this.cover = m.cover;
+    if (m.place !== undefined) this.place = m.place;
     const { buildings: B, blocks: K, path, altered } = this.townWorld;
     for (const t of m.tiles ?? []) this.townWorld.join(t);
     for (const [i, h] of m.buildings) {

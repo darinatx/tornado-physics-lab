@@ -73,7 +73,7 @@ import { coverOf } from "./mixedTown";
 import type { TownId } from "./mixedTown";
 import { TilesComing } from "./towns/coming";
 import type { Laying } from "./towns/laying";
-import type { GeneratedId } from "./towns/townId";
+import type { GeneratedId, TownPlace } from "./towns/townId";
 import { TownWindow } from "./towns/window";
 import { isGenerated } from "./towns/townId";
 import { wholeTown } from "./towns/whole";
@@ -92,6 +92,8 @@ export interface Sim {
   reset(seed?: number, town?: TownId): void;
   /** Which town stands there (Spec 05 v1.1). */
   readonly town: TownId;
+  /** A generated town's name and how many live there (Spec 24). */
+  readonly place: TownPlace | null;
   /** End the run (Spec 08 v1.9): no further physics steps until reset; the last snapshot stays. */
   stop(): void;
   readonly stopped: boolean;
@@ -133,7 +135,7 @@ export interface Sim {
 
 const DEG = Math.PI / 180;
 
-function headingDir(deg: number): Vec2 {
+export function headingDir(deg: number): Vec2 {
   const a = deg * DEG;
   // Rotation about +Y by a maps +X to (cos a, -sin a).
   return { x: Math.cos(a), z: -Math.sin(a) };
@@ -831,6 +833,9 @@ export function createSim(
     // Center the full path on the origin so the whole lifecycle stays on the map.
     const d = headingDir(headingDeg);
     const half = (lifetime(params) * params.translationSpeed) / 2;
+    // (Over a small town: from the fields, however short its path is; Spec 24, TOWN-12.)
+    const from = wholeNow()?.startOf(d, half);
+    if (from) return from;
     if (stormTrack) {
       // the storm's track: its straight run plus the occlusion's left turn (Spec 11 v2.0)
       const drift = driftTotal(params, d, params.translationSpeed);
@@ -1292,6 +1297,9 @@ export function createSim(
     },
     get town() {
       return town;
+    },
+    get place() {
+      return wholeNow()?.place ?? null;
     },
     get time() {
       return stepCount * dt;

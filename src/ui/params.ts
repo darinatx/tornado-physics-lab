@@ -6,11 +6,12 @@ import { DEFAULT_PRESET_ID, PRESETS } from "../config/presets";
 import { TIME_SCALES } from "../config/sim";
 import type { AppSim } from "../sim/simMirror";
 import { defaultParams, type TornadoParams } from "../sim/types";
-import type { TownId } from "../sim/mixedTown";
 import { buildControlDefs } from "./controls";
 import { DEFAULT_PANEL_STATE } from "./panelDefaults";
 import type { PanelState } from "./panelDefaults";
 import { createSpawnGate } from "./spawnGate";
+import { another, byNumber, choiceOf, idOf, noteOf, numberOf, titleOf, TOWN_OPTIONS } from "./townPicker";
+import type { TownChoice } from "./townPicker";
 
 export type { PanelState } from "./panelDefaults";
 
@@ -33,6 +34,8 @@ export interface Panel {
    *  the storm panel has its own while the storm's life cycle runs). */
   showTornadoButtons(on: boolean): void;
   showSpeedControl(on: boolean): void;
+  /** The chosen town's name, once the sim knows it. */
+  tellTown(): void;
   /** Set a parameter as its control would, without marking the preset Custom (the storm sets the
    *  cloud base: it belongs to the storm, not the tornado preset). */
   setParam(key: "cloudBase", value: number): void;
@@ -91,20 +94,50 @@ export function createPanel(
     spawnCtl.enable(waiting);
     spawnCtl.name(waiting ? "🌪 Spawn tornado" : "🌪 Tornado running");
   };
-  // Which town stands there (Spec 05 v1.1, CITY-08): a new one is built from the same seed, with the
-  // tornado's and the storm's settings kept, and waits for the spawn.
-  const townChoice = { town: sim.town };
-  tip(
-    gui
-      .add(townChoice, "town", { "Mixed town": "mixed", "Houses only": "houses", "All lots side by side (preview)": "rural:0", "Rural town (preview)": "rural:1", "Small town (preview)": "small:1", "Medium city (preview)": "medium:1", "Large city (preview)": "large:1", "Major metro (preview)": "major:1" } satisfies Record<string, TownId>)
-      .name("Town")
-      .onChange((town: TownId) => {
-        sim.reset(undefined, town);
-        gate.wait();
-        actions.onRestart?.();
-      }),
-    "What stands in the tornado's way. Mixed town: houses around a shopping strip and an industrial edge, each kind of building failing in its own way. Houses only: homes everywhere. The previews are whole generated towns, from a farm town to a major metro, still being built: so far they have homes and streets, and the land for shops, downtown, apartments and industry is still grass. Switching rebuilds the town and keeps your tornado settings.",
+  // Which town stands there (Spec 05 v1.1, CITY-08; Spec 24, TOWN-16): a new one waits for the spawn, with the tornado's and the storm's settings kept.
+  let town = choiceOf(sim.town);
+  const shown = { type: town.type, number: String(town.number) };
+  const townCtl = tip(
+    gui.add(shown, "type", TOWN_OPTIONS).name("Town").onChange((type: TownChoice["type"]) => choose({ ...town, type })),
+    "What stands in the tornado's way. The first five are whole places at their real size, each made from its number; the last two were planned by hand.",
   );
+  const newTown = tip(gui.add({ next: () => choose(another(town, Math.random())) }, "next").name("🏘 New town"), "Build another town of this type. Its number changes, so you can come back to this one.");
+  const numberCtl = tip(
+    gui.add(shown, "number").name("Town number").onFinishChange((typed: string) => {
+      const n = numberOf(typed);
+      if (n === null || n === town.number) showTown();
+      else choose({ ...town, number: n });
+    }),
+    "The same type and number always make the same town, on every computer. Type a number to bring its town back.",
+  );
+  const townEl = document.createElement("div");
+  townEl.className = "preset-desc town-desc";
+  numberCtl.domElement.after(townEl);
+  let told = "";
+  const showTown = (): void => {
+    shown.type = town.type;
+    shown.number = String(town.number);
+    townCtl.updateDisplay();
+    numberCtl.updateDisplay();
+    for (const c of [newTown, numberCtl]) c.show(byNumber(town));
+    tellTown();
+  };
+  /** Its name comes from the sim once the town stands. */
+  const tellTown = (): void => {
+    const title = titleOf(town, sim.town === idOf(town) ? sim.place : null);
+    const text = `${title}\n${noteOf(town)}`;
+    if (text === told) return;
+    told = text;
+    townEl.replaceChildren(...(title ? [Object.assign(document.createElement("b"), { textContent: title }), document.createElement("br")] : []), noteOf(town));
+  };
+  function choose(c: TownChoice): void {
+    town = c;
+    showTown();
+    sim.reset(undefined, idOf(c));
+    gate.wait();
+    actions.onRestart?.();
+  }
+  showTown();
   const presetCtl = tip(
     gui.add(presetChoice, "preset", presetOptions).name("Tornado strength"),
     "Pick a ready-made tornado. Each is a realistic example of its EF rating.",
@@ -289,6 +322,7 @@ export function createPanel(
     },
     spawn: () => gate.spawn(),
     restart,
+    tellTown,
     get speed() {
       return run.speed;
     },

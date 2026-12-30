@@ -323,6 +323,7 @@ function frame(now: number): void {
   readoutTimer -= realDt;
   if (readoutTimer <= 0) {
     readout.update(computeReadout(f.curr));
+    panel.tellTown();
     const slow = simRate.isSlow(sim.timeScale);
     const parts: string[] = [];
     // (in the storm's life cycle the Spawn button is hidden: the storm spawns its own tornado)

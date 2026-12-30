@@ -18,6 +18,9 @@ export const TOWN_TYPES = {
   major: { homes: [2100000, 2500000], density: [490, 530], cell: SECTION / 4, half: 86000, opensInside: true, tallest: 15 },
 } as const;
 
+/** Where a tornado starts whose town lies whole in its way (TOWN-12), m: so far outside the last built-up land on its line, and land this near to the line counts. */
+export const PATH_START = { outside: 250, beside: 150 } as const;
+
 /** The outline (TOWN-05): it fills no more than this much of the box round it, and no edge toward the fields is straight for longer (m; estimates). */
 export const OUTLINE = { fill: 0.6, straight: SECTION / 2 } as const;
 

@@ -2,7 +2,7 @@
  * A generated town as the sim and the picture use it (Spec 24, Slice C): its plan, its tiles in the world's coordinates, one lookup for all its
  * roads, and its ground cover. A pure function of the town's type and number: every thread makes its own, and no layout is ever sent.
  */
-import { TILE, TOWN_TILES, TOWN_TYPES, USE } from "../../config/towns";
+import { PATH_START, TILE, TOWN_TILES, TOWN_TYPES, USE } from "../../config/towns";
 import type { TownType } from "../../config/towns";
 import type { BlockSpec } from "../../core/blocks/types";
 import type { HouseSpec } from "../../core/damage/types";
@@ -13,7 +13,7 @@ import type { GroundCover } from "../../core/terrain/roughness";
 import type { TreeSpec } from "../../core/trees/tree";
 import type { VehicleSpec } from "../vehicles";
 import { example } from "./example";
-import type { GeneratedId } from "./townId";
+import type { GeneratedId, TownPlace } from "./townId";
 import { planTown } from "./plan";
 import type { TownPlan } from "./plan";
 import type { Shed } from "./sites";
@@ -66,6 +66,8 @@ function openingPlace(p: TownPlan): { x: number; z: number } {
 }
 
 export class WholeTown implements RoadMap {
+  /** A piece of country with sites to look at, no town. */
+  readonly example: boolean;
   readonly plan: TownPlan;
   readonly tiles: TilePlan;
   /** Tiles to a side. */
@@ -85,6 +87,7 @@ export class WholeTown implements RoadMap {
   constructor(readonly id: GeneratedId) {
     const [type, number] = id.split(":") as [TownType, string];
     const made = number === "0" && (type === "small" || type === "rural") ? example(type === "rural") : null;
+    this.example = made !== null;
     this.plan = made?.plan ?? planTown(type, Number(number));
     this.tiles = made?.tiles ?? townTiles(this.plan);
     this.top = TOWN_TYPES[type].tallest;
@@ -107,10 +110,31 @@ export class WholeTown implements RoadMap {
   get names(): TownNames {
     return (this.named ??= new TownNames(this.plan, this.tiles));
   }
+  /** Its name and how many live there; null: it is no town. */
+  get place(): TownPlace | null {
+    return this.example ? null : { town: this.names.town, people: this.names.people };
+  }
   /** Its middle, in the world's coordinates. */
   get middle(): { x: number; z: number } {
     const c = this.plan.centers.find((o) => o.main) ?? this.plan.centers[0]!;
     return { x: c.x - this.dx, z: c.z - this.dz };
+  }
+
+  /**
+   * Where a tornado begins that goes this way (a unit vector) and lives for a path of `half` twice over (m), in the world's coordinates; null: its path's middle
+   * lies in the world's. Through the town's middle, and if half the path is less than from there to the outline, from just outside that.
+   */
+  startOf(d: { x: number; z: number }, half: number): { x: number; z: number } | null {
+    if (this.example || TOWN_TYPES[this.plan.type].opensInside) return null;
+    const { middle: m, plan: p } = this;
+    const r = 0.71 * p.c;
+    let far = 0;
+    for (const k of p.cells) {
+      const [x, z] = [this.x0 + ((k % p.n) + 0.5) * p.c - m.x, this.z0 + (Math.floor(k / p.n) + 0.5) * p.c - m.z];
+      if (Math.abs(x * d.z - z * d.x) < r + PATH_START.beside) far = Math.max(far, r - x * d.x - z * d.z);
+    }
+    const back = Math.max(half, far + PATH_START.outside);
+    return { x: m.x - back * d.x, z: m.z - back * d.z };
   }
 
   /** A tile's number, or −1 past the plan's edge. */
