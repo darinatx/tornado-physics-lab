@@ -292,8 +292,7 @@ export class TilePacker {
 
   head(): TownHead {
     const { town } = this;
-    const cells = town.cover.cells!;
-    return { kind: "head", x0: town.x0, z0: town.z0, n: town.n, land: { size: cells.size, n: cells.n, colors: farGround(town) }, side: sideOf(town) };
+    return { kind: "head", x0: town.x0, z0: town.z0, n: town.n, land: { size: town.plan.c, n: town.plan.n, colors: farGround(town) }, side: sideOf(town) };
   }
 
   full(i: number, j: number): FullPack {

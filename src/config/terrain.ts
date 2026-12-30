@@ -2,8 +2,21 @@
  * Terrain roughness and ground cover (Spec 17). Every value has its unit and source.
  */
 
-/** Ground cover kinds (Spec 17, Spec 05 layout). */
-export type CoverKind = "farmland" | "lawn" | "pavement";
+/** Ground cover kinds (Spec 17, Spec 05 layout); from `rough` on those of generated towns' land (Spec 24), which has no plain farmland. In the order of the ground marks' codes. */
+export const COVERS = ["farmland", "lawn", "pavement", "rough", "pasture", "hay", "wheat", "rows", "bare"] as const;
+export type CoverKind = (typeof COVERS)[number];
+/** What the wind does to each (Spec 19): crops lodge and snap, turf is pushed over, on soil nothing stands that would lie flat; all of them scour. */
+export const MARKS_AS: Record<CoverKind, "crop" | "turf" | "soil" | "none"> = {
+  farmland: "crop",
+  lawn: "turf",
+  pavement: "none",
+  rough: "crop",
+  pasture: "turf",
+  hay: "crop",
+  wheat: "crop",
+  rows: "soil",
+  bare: "soil",
+};
 
 export const TERRAIN = {
   /** Grid cell (m). Resolves a lot. */
@@ -14,8 +27,9 @@ export const TERRAIN = {
   window: 200,
   /** Grid margin beyond the buildings and cover (m): past the ~1 km fetch, so the edge is resolved. */
   margin: 1500,
-  /** Roughness length of each ground cover (m). Wieringa (1993) roughness classes. */
-  z0Cover: { farmland: 0.03, lawn: 0.008, pavement: 0.001 } as Record<CoverKind, number>,
+  /** Roughness length of each ground cover (m). Wieringa (1993) roughness classes; the kinds of generated towns' land about a tenth of the plants' height (estimate),
+   *  within WMO No. 8's classes (bare soil 0.005, open grass 0.03, low crops 0.10): grazed 0.2 m, uncut or before the first cut 0.4, wheat in ear 0.8, young rows 0.15. */
+  z0Cover: { farmland: 0.03, lawn: 0.008, pavement: 0.001, rough: 0.04, pasture: 0.02, hay: 0.04, wheat: 0.08, rows: 0.015, bare: 0.005 } as Record<CoverKind, number>,
   /** Roughness length of a rubble- and debris-strewn lot (m): Wieringa's "rough open, scattered
    *  obstacles" class (0.03–0.1). */
   z0Rubble: 0.05,

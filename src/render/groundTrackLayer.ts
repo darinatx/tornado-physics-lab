@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { TRACK_DRAW } from "../config/render";
 import type { GroundTrack, TrackTile } from "../sim/groundTrack";
-import { strengthsOf, TRACK_TILE_M } from "../sim/groundTrack";
+import { IS_CROP, IS_TURF, strengthsOf, TRACK_TILE_M } from "../sim/groundTrack";
 import { TRACK } from "../config/terrain";
 import type { SendRows } from "./uploads";
 
@@ -51,7 +51,7 @@ export const SCOUR_STRIPPED = (Math.log(TRACK.dose.stripped) - LN_THIN) / (LN_BA
 
 /**
  * One tile's texels, RGBA per cell: R = how flattened (0–255, from just below the cell's own
- * lodging threshold), G = direction (0–255), B = mark, A = how far scoured (0–255: the dose's
+ * lodging threshold), G = direction (0–255), B = mark, up to where it draws darkest, and from 128 on: turf (v1.11), A = how far scoured (0–255: the dose's
  * logarithm from 80% of the thinning dose to the bare dose, against the cell's own
  * erodibility; `soilShade` draws it). Continuous, so edges follow each cell's own strength.
  */
@@ -59,14 +59,15 @@ export function trackTexels(t: TrackTile, out = new Uint8Array(t.state.length * 
   const { kv, ks } = strengthsOf(t);
   for (let c = 0; c < t.state.length; c++) {
     const k = { kv: kv[c]!, ks: ks[c]! };
-    const thr = (t.cover[c] === 1 ? TRACK.lawnFlatten : TRACK.cropLodge) * k.kv;
-    const flat = t.cover[c] === 2 ? 0 : smooth(0.85, 1.35, t.peak[c]! / thr);
+    const turf = IS_TURF[t.cover[c]!]!;
+    const thr = (turf ? TRACK.lawnFlatten : TRACK.cropLodge) * k.kv;
+    const flat = turf || IS_CROP[t.cover[c]!] ? smooth(0.85, 1.35, t.peak[c]! / thr) : 0;
     const dose = t.dose[c]!;
     const lnKs = Math.log(k.ks);
     const scour = dose > 0 ? Math.min(1, Math.max(0, (Math.log(dose) - LN_THIN - lnKs) / (LN_BARE - LN_THIN))) : 0;
     out[c * 4] = Math.round(flat * 255);
     out[c * 4 + 1] = t.dir[c]!;
-    out[c * 4 + 2] = t.mark[c]!;
+    out[c * 4 + 2] = Math.min(t.mark[c]!, 127) + (turf ? 128 : 0);
     out[c * 4 + 3] = Math.round(scour * 255);
   }
   return out;
@@ -341,7 +342,7 @@ ${PEAK_WIND_SCALE.stops.slice(1).map((h, i) => `  c = mix(c, vec3(${hexVec(h)}),
   return c;
 }
 float trackHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-// paved: how much of the pixel is pavement, which has no plants to flatten or soil to show (v1.5).
+// paved: how much of the pixel is pavement, which has no plants to flatten or soil to show (v1.5). lawn: how much of it is mowed; below 0: as the track's own cells have it (v1.11).
 vec3 trackTint(vec3 base, vec2 wxz, float lawn, float paved) {
   vec2 tc = floor(wxz / trackIdx.y);
   vec4 e = texture2D(trackIndex, (tc + 0.5) / trackIdx.x);
@@ -350,6 +351,9 @@ vec3 trackTint(vec3 base, vec2 wxz, float lawn, float paved) {
   vec2 cell = floor((wxz - tc * trackIdx.y) / 2.0);
   float u = (cell.x + cell.y * 32.0 + 0.5) / 1024.0;
   vec4 t = texture2D(trackAtlas, vec2(u, (slot + 0.5) / trackRows));
+  float turf = step(0.5, t.b);
+  float marked = t.b - turf * ${(128 / 255).toFixed(6)};
+  if (lawn < 0.0) lawn = turf;
   vec3 c = base;
   float lay = t.r * (1.0 - paved);
   if (lay > 0.0) {
@@ -369,7 +373,7 @@ vec3 trackTint(vec3 base, vec2 wxz, float lawn, float paved) {
   // deeper it is scoured past the stripped dose (v1.2; soilShade).
   float deep = ${TRACK_COLOR.scourDark.toFixed(3)} * smoothstep(${SCOUR_STRIPPED.toFixed(4)}, 1.0, t.a);
   c = mix(c, vec3(${hexVec(TRACK_COLOR.soilColor)}) * (0.9 + 0.2 * trackHash(floor(wxz / 4.0))) * (1.0 - deep), smoothstep(0.0, 1.0, t.a) * 0.95 * (1.0 - paved));
-  c = mix(c, vec3(${hexVec(TRACK_COLOR.markColor)}), min(t.b * 2.0, ${TRACK_COLOR.markMax.toFixed(2)}) * (1.0 - ${(1 - TRACK_COLOR.pavedMark).toFixed(2)} * paved));
+  c = mix(c, vec3(${hexVec(TRACK_COLOR.markColor)}), min(marked * 2.0, ${TRACK_COLOR.markMax.toFixed(2)}) * (1.0 - ${(1 - TRACK_COLOR.pavedMark).toFixed(2)} * paved));
   // The peak-wind layer (v1.3; peakWindColor, peakWindAlpha).
   if (trackPeakOn > 0.5) {
     float pk = texture2D(trackPeak, vec2(u, (slot + 0.5) / trackRows)).r * ${PEAK_WIND_SCALE.encodeMax.toFixed(1)};

@@ -1,8 +1,12 @@
 /** What the ground of a generated town is covered with (Spec 24, Slice D2; Specs 17 and 19): kinds, field sizes, creeks. Lengths in m, areas in hectares. */
 
+import type { CoverKind } from "./terrain";
+
 export const GROUND = { mowed: 0, rough: 1, pasture: 2, hay: 3, wheat: 4, rows: 5, bare: 6 } as const;
 export type GroundKind = (typeof GROUND)[keyof typeof GROUND];
 export const GROUND_KINDS = Object.keys(GROUND) as (keyof typeof GROUND)[];
+/** What each is to the wind and to the storm's marks (Specs 17 and 19). */
+export const COVER_OF_GROUND: readonly CoverKind[] = GROUND_KINDS.map((k) => (k === "mowed" ? "lawn" : k));
 
 /** Points of a tile's ground to a side: 4.19 m each. (It holds the plan's pieces, 201 or 402 m, and a storm's 20 m cells well enough.) */
 export const GROUND_N = 192;

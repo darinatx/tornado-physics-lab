@@ -2,6 +2,8 @@
  * A generated town as the sim and the picture use it (Spec 24, Slice C): its plan, its tiles in the world's coordinates, one lookup for all its
  * roads, and its ground cover. A pure function of the town's type and number: every thread makes its own, and no layout is ever sent.
  */
+import { COVER_OF_GROUND, GROUND_N } from "../../config/groundKinds";
+import type { CoverKind } from "../../config/terrain";
 import { PATH_START, TILE, TOWN_TILES, TOWN_TYPES, USE } from "../../config/towns";
 import type { TownType } from "../../config/towns";
 import type { BlockSpec } from "../../core/blocks/types";
@@ -9,7 +11,7 @@ import type { HouseSpec } from "../../core/damage/types";
 import type { PoleSpec } from "../../core/poles/load";
 import type { RoadMap } from "../../core/terrain/paving";
 import type { RoadNet } from "../../core/terrain/roads";
-import type { GroundCover } from "../../core/terrain/roughness";
+import type { GroundCover, Land } from "../../core/terrain/roughness";
 import type { TreeSpec } from "../../core/trees/tree";
 import type { VehicleSpec } from "../vehicles";
 import { example } from "./example";
@@ -21,6 +23,7 @@ import { homeStream } from "./home";
 import { TownNames } from "./names";
 import { layTile } from "./tile";
 import type { TilePlan } from "./tile";
+import { kindOf, POINT } from "./tileGround";
 import { townTiles } from "./townTiles";
 
 /** One tile of the town, in the world's coordinates. Trees, poles and cars are numbered within the tile, homes in the whole town. */
@@ -67,7 +70,7 @@ function openingPlace(p: TownPlan): { x: number; z: number } {
   return best;
 }
 
-export class WholeTown implements RoadMap {
+export class WholeTown implements RoadMap, Land {
   /** A piece of country with sites to look at, no town. */
   readonly example: boolean;
   readonly plan: TownPlan;
@@ -81,8 +84,10 @@ export class WholeTown implements RoadMap {
   /** The first tile's corner in the world. */
   readonly x0: number;
   readonly z0: number;
-  /** Its ground: lawns on built-up land, fields elsewhere. */
+  /** Its ground: what each tile's map says (Spec 24, Where town meets country), roads over it. */
   readonly cover: GroundCover;
+  /** Which of the plan's pieces are built up (1), row by row: what is known of the ground before its tiles are. */
+  readonly builtUp: Uint8Array;
   private readonly laid = new Map<number, TownTile>();
   private named: TownNames | null = null;
 
@@ -99,10 +104,12 @@ export class WholeTown implements RoadMap {
     [this.x0, this.z0] = [this.plan.x0 - this.dx, this.plan.z0 - this.dz];
     const { n, c, use } = this.plan;
     const size = n * c;
+    this.builtUp = Uint8Array.from(use, (u, k) => (u === USE.none && !this.tiles.farmland?.has(k) ? 0 : 1));
     this.cover = {
       base: "farmland",
       rects: [],
-      cells: { x0: this.x0, z0: this.z0, size: c, n, lawn: Uint8Array.from(use, (u, k) => (u === USE.none && !this.tiles.farmland?.has(k) ? 0 : 1)) },
+      laid: true,
+      land: this,
       bounds: { x0: this.x0, z0: this.z0, x1: this.x0 + size, z1: this.z0 + size },
       paving: this,
     };
@@ -205,6 +212,17 @@ export class WholeTown implements RoadMap {
   /** The stream a home is made from. */
   rngOf(id: number): () => number {
     return homeStream(this.plan.number, id);
+  }
+
+  /** What covers the ground at a place, but for its roads; farmland past the plan's edge. */
+  kindAt(x: number, z: number): CoverKind {
+    const { i, j } = this.at(x, z);
+    if (this.key(i, j) < 0) return "farmland";
+    const { ground } = this.tile(i, j);
+    const [u, v] = [x - this.x0, z - this.z0];
+    // (An example has no fields: lawn where something stands.)
+    if (!ground) return this.builtUp[Math.floor(v / this.plan.c) * this.plan.n + Math.floor(u / this.plan.c)] ? "lawn" : "farmland";
+    return COVER_OF_GROUND[kindOf(ground[Math.min(GROUND_N - 1, Math.floor((v - j * TILE) / POINT)) * GROUND_N + Math.min(GROUND_N - 1, Math.floor((u - i * TILE) / POINT))]!)]!;
   }
 
   /** The roads round a place in the world: ask them at (x + dx, z + dz). */

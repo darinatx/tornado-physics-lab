@@ -21,5 +21,5 @@ port.onmessage = ({ data: m }) => {
   }
   const [i, j] = [m.key % town.n, Math.floor(m.key / town.n)];
   const sums = sumsOfTile(town, i, j);
-  port.postMessage({ key: m.key, tile: town.tile(i, j), sums } satisfies LaidTile, [sums.foot, sums.front, sums.hFoot, sums.rubble, sums.share].map((a) => a.buffer));
+  port.postMessage({ key: m.key, tile: town.tile(i, j), sums } satisfies LaidTile, [sums.foot, sums.front, sums.hFoot, sums.rubble, sums.share, sums.ground].map((a) => a.buffer));
 };

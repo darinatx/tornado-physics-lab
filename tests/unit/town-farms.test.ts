@@ -98,8 +98,9 @@ describe("Spec 24 — farmsteads", () => {
         expect(tile.blocks.length).toBe(0);
         expect(tile.sheds.length).toBe(s.sheds!.length);
         expect(tile.trees.length).toBeGreaterThan(3);
-        const c = w.cover.cells!;
-        for (const o of [s.house!, ...s.sheds!]) expect(c.lawn[Math.floor((o.z - w.dz - c.z0) / c.size) * c.n + Math.floor((o.x - w.dx - c.x0) / c.size)]).toBe(1);
+        // (Grass round its yard, mowed at the house.)
+        expect(w.kindAt(s.house!.x - w.dx, s.house!.z - w.dz)).toBe("lawn");
+        for (const o of s.sheds!) expect(["pasture", "lawn"]).toContain(w.kindAt(o.x - w.dx, o.z - w.dz));
       }
     }
   });

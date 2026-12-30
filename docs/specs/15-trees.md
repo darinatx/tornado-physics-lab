@@ -1,6 +1,6 @@
 # Spec 15 — Trees
 
-Status: Approved (v1.27) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
+Status: Approved (v1.28) — Phase 11 slice C; v1.9–v1.11 Phase 12 (the storm's winds); v1.18: BL-053; v1.19: BL-108; v1.8 from the Phase 11 demo (2026-12-16: the user
 asked to see trees stripped, broken and debarked). Scope agreed with the user 2026-12-10: trees in
 yards, along streets, and in the open country around town (shelterbelts and farmstead groves);
 low quality tiers draw them more simply with the same physics. Technical values sourced below
@@ -635,6 +635,7 @@ In `src/config/trees.ts`, each with unit and source.
 
 ## Changelog
 
+- v1.28 (2026-12-30, Phase 16 slice D2): in generated towns of all types trees in open country stand along the lines between fields, by creeks and in groves, 150 to 235 a km² (Spec 24, TOWN-59 and decision 58), in place of rows along the plan's squares. The hand-made towns' are unchanged. Approved.
 - v1.27 (2026-12-30, Phase 16 slice D): the open country of small and rural generated towns has shelterbelts and groves too, laid out tile by tile (Spec 24, TOWN-59), with these figures: 275 to 295 trees a km² against 304 round the hand-made towns. No tree of the two hand-made towns moves. Approved.
 - v1.26 (2026-12-29, Phase 16 slice C): a snapped top is a body however light it is (decision 13 said so; the code left those under 40 kg to the light model). A light piece
   meets a slab only where its middle is, for a tree its foot, so a 23 kg top's stem slid through a swept slab for 0.9 s (TREE-08; found by the storm over generated streets). One

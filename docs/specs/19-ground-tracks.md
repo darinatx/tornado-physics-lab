@@ -1,6 +1,6 @@
 # Spec 19 — Ground Damage Tracks
 
-Status: Approved (v1.10) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer); v1.4 Phase 12 (the track's edge at the weakest plants' threshold, the storm's wind in its reach); v1.5 Phase 13 slice A (no scour on pavement); v1.6 Phase 12's final gate (scour calibrated with suction vortices, BL-063 and BL-064). Requested by the user 2026-11-26 (designed in another
+Status: Approved (v1.11) — Phase 7, slice C; v1.1 Phase 12 slice C (suction vortices); v1.2 Phase 12 (scour depth drawn); v1.3 Phase 12 (peak-wind layer); v1.4 Phase 12 (the track's edge at the weakest plants' threshold, the storm's wind in its reach); v1.5 Phase 13 slice A (no scour on pavement); v1.6 Phase 12's final gate (scour calibrated with suction vortices, BL-063 and BL-064). Requested by the user 2026-11-26 (designed in another
 session). Technical choices are made below (CLAUDE.md rule 1). Extends Spec 17: the track is
 part of the ground cover and feeds the roughness field.
 
@@ -99,6 +99,8 @@ From peak wind (lodging, by the cell's cover) and dose (scouring):
 | both | **stripped** (vegetation gone, some soil) | D ≥ D₂ | 0.002 |
 | both | **bare soil** (scoured) | D ≥ D₃ | 0.001 |
 | pavement | standing | always | 0.001 (cover) |
+
+*(v1.11)* In a generated town (Spec 24) rough grass, hay and wheat go by farmland's rows, pasture by lawn's; young rows and bare soil have nothing that would lie flat, so they stand until their soil goes. Each stands with its own z₀ (Spec 17).
 
 Each cell has its own **strength**: its plants' thresholds (lodging, snapping, pushed over)
 and its soil's dose thresholds are each scaled by 1 ± 20%, fixed by the cell's position (a
@@ -275,6 +277,7 @@ measured thresholds, so they are calibrated to those outcomes and logged as a si
   the same, to the last bit, as one that keeps everything, also where the storm returned, and so is the copy that is drawn. Cost: less than nothing per step (a
   look at the tiles at hand every 16 s). Of a violent tornado's 900 tiles a kilometer 30% were ever scoured and half changed state: 8 KB a tile in place of 21, or
   29 where suction vortices passed.
+- **TERR-35** *(v1.11)*: Each kind of ground is marked in its own way: under one violent core pasture is pushed over at the lawn's wind, rough grass, hay and wheat lodge and snap at the crops', young rows and bare soil do neither, and all scour alike; each is drawn so (pasture pales as lawn does, nothing lies flat on bare soil), at any distance. A cover without kinds gives the same track and the same picture as before.
 
 ## Simplifications / out of scope
 
@@ -393,6 +396,7 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.11 (2026-12-30, Phase 16 slice D2): the kinds of ground of generated towns (TERR-35; Spec 24, TOWN-61). Tracks elsewhere are unchanged. Whether a cell is turf goes along with its mark to the picture, in a bit the drawing didn't use. **Cost:** none a step. Approved.
 - v1.10 (2026-12-29, Phase 16 slice C): what v1.9 says is dropped behind the storm is dropped (TERR-33), and a tile holds only
   what has happened in it: debris lands far beyond the wind that marks the ground, and each such tile held 21 KB. Approved.
 - v1.9 (2026-12-29, Phase 16 slice C): in a generated town the track has no edge but the moving map's, and tiles of it far behind the storm keep peaks, dose and state only; what can be worked out again is dropped and made anew when asked for (Spec 24, TOWN-29). Nothing changes in the hand-made towns. Approved.

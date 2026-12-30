@@ -1,80 +1,89 @@
-/** Spec 24, Beyond the outline: trees in the open country round 20 small towns and on 20 rural maps. */
+/** Spec 24, Where town meets country: trees between the fields of all five types of town, and how rough that country is (TOWN-59). */
 import { describe, expect, test } from "vitest";
+import { GROUND, GROUND_N as N } from "../../src/config/groundKinds";
 import { TILE, USE } from "../../src/config/towns";
-import { TREES } from "../../src/config/trees";
-import { macdonaldZ0 } from "../../src/core/terrain/roughness";
-import { Farms } from "../../src/sim/towns/farms";
-import { planTown } from "../../src/sim/towns/plan";
+import type { TornadoState } from "../../src/core/wind/types";
 import { layTile } from "../../src/sim/towns/tile";
-import { townTiles } from "../../src/sim/towns/townTiles";
+import type { Tile } from "../../src/sim/towns/tile";
+import { kindOf, POINT } from "../../src/sim/towns/tileGround";
 import { WholeTown } from "../../src/sim/towns/whole";
-import { sumsOfTile } from "../../src/sim/towns/window";
-import { countryFaults } from "../harness/country";
+import { TownWindow } from "../../src/sim/towns/window";
+import type { World } from "../../src/sim/world";
+import { treeFaults } from "../harness/townEdge";
+import { baseState, check } from "../helpers";
 
-const TOWNS = (["small", "rural"] as const).flatMap((type) =>
-  Array.from({ length: 20 }, (_, k) => {
-    const p = planTown(type, k + 1);
-    return { type, p, t: townTiles(p) };
-  }),
-);
+const TYPES = ["rural", "small", "medium", "large", "major"] as const;
+const TOWNS = TYPES.flatMap((type) => [1, 2].map((no) => new WholeTown(`${type}:${no}`)));
+
+/** Has a tile only open land? */
+const open = (w: WholeTown, i: number, j: number): boolean => {
+  const { q, n, use } = w.plan;
+  return w.key(i, j) >= 0 && Array.from({ length: q * q }, (_, c) => use[(j * q + Math.floor(c / q)) * n + i * q + (c % q)]).every((u) => u === USE.none);
+};
 
 describe("Spec 24 — trees in open country", () => {
   test("TOWN-59: trees put in the wrong place on purpose are found out", () => {
-    const { p, t } = TOWNS[0]!;
-    const say = (x: number, z: number, setting: "belt" | "grove" = "grove") => countryFaults(p, t, Math.floor((x - p.x0) / TILE), Math.floor((z - p.z0) / TILE), [{ x, z, setting }]).join("; ");
-    const middle = (k: number) => [p.x0 + ((k % p.n) + 0.5) * p.c, p.z0 + (Math.floor(k / p.n) + 0.5) * p.c] as const;
-    const open = p.use.findIndex((u, k) => u === USE.none && !t.farmland!.has(k) && p.access.cleared.at(...middle(k)) > 60);
-    expect(say(...middle(open))).toBe("");
-    expect(say(...middle(open), "belt")).toMatch(/in the middle of a field/);
-    expect(say(...middle(p.cells[0]!))).toMatch(/built-up land/);
-    expect(say(...middle([...t.farmland!][0]!))).toMatch(/a farm's land/);
-    const [i, j] = Array.from({ length: t.nx ** 2 }, (_, k) => [k % t.nx, Math.floor(k / t.nx)] as const).find(([a, b]) => t.roadAt(true, a, b) === "country")!;
-    expect(say(p.x0 + i * TILE + 6, p.z0 + (j + 0.4) * TILE)).toMatch(/a road's strip/);
-    expect(countryFaults(p, t, 0, 0, [{ x: p.x0 + 2 * TILE, z: p.z0, setting: "grove" }]).join()).toMatch(/another tile/);
+    const w = TOWNS.find((o) => o.id === "small:1")!;
+    const { plan: p, tiles: t } = w;
+    const say = (i: number, j: number, tile: Tile, u: number, v: number, setting: "belt" | "grove") => treeFaults(p, t, i, j, { ground: tile.ground, trees: [{ x: p.x0 + i * TILE + u, z: p.z0 + j * TILE + v, setting }] as Tile["trees"] }).join("; ");
+    const all = Array.from({ length: w.n ** 2 }, (_, k) => [k % w.n, Math.floor(k / w.n)] as const);
+    const [i, j] = all.find(([a, b]) => open(w, a, b) && t.roadAt(true, a, b) === "country")!;
+    const tile = layTile(t, i, j);
+    const { fields } = t.land!.fields(i, j);
+    const f = fields.reduce((a, b) => ((b.x1 - b.x0) * (b.z1 - b.z0) > (a.x1 - a.x0) * (a.z1 - a.z0) ? b : a));
+    const [u, v] = [(f.x0 + f.x1) / 2, (f.z0 + f.z1) / 2];
+    expect(say(i, j, tile, u, v, "grove")).toBe("");
+    expect(say(i, j, tile, u, v, "belt")).toMatch(/in the middle of a field/);
+    expect(say(i, j, tile, 6, 300, "grove")).toMatch(/a road's strip/);
+    expect(say(i, j, tile, -5, 300, "grove")).toMatch(/another tile/);
+    const [a, b] = all.find(([c, d]) => t.ageAt(c, d) !== null)!;
+    const town = layTile(t, a, b);
+    const k = town.ground!.findIndex((o, m) => kindOf(o) === GROUND.mowed && m % N > 20 && m > 20 * N);
+    expect(say(a, b, town, ((k % N) + 0.5) * POINT, (Math.floor(k / N) + 0.5) * POINT, "grove")).toMatch(/mowed land/);
   });
 
-  test("TOWN-59: on 40 maps rows of trees stand along the edges of open fields and groves on them, none on built-up land, a farm's, a road's or a highway's", () => {
-    for (const { type, p, t } of TOWNS) {
-      let [rows, groves, open] = [0, 0, 0];
-      const farms = new Farms(p, t).places;
-      for (let j = 0; j < t.nx; j++)
-        for (let i = 0; i < t.nx; i++) {
-          const l = t.countryOf!(i, j, layTile(t, i, j).ground!);
-          expect(countryFaults(p, t, i, j, l), `${type} ${p.number} tile ${i}, ${j}`).toEqual([]);
-          rows += l.filter((o) => o.setting === "belt").length;
-          groves += Number(l.some((o) => o.setting === "grove") || farms.has(j * t.nx + i));
-        }
-      for (const u of p.use) open += u === USE.none ? (p.c / 1000) ** 2 : 0;
-      // A row every 600 m or so (Spec 15), less what roads and farms take; a grove or a farm's windbreak a square kilometer.
-      const km = (rows * TREES.beltSpacing) / 1000 / open;
-      expect(km, `${type} ${p.number}`).toBeGreaterThan(1);
-      expect(km, `${type} ${p.number}`).toBeLessThan(1.8);
-      expect(groves / open, `${type} ${p.number}`).toBeGreaterThan(0.8);
-      expect(groves / open, `${type} ${p.number}`).toBeLessThan(1.3);
+  test("TOWN-59: round towns of all types trees stand along the fields' lines, by creeks and in groves, clear of yards, roads and highways and of each other", () => {
+    for (const w of TOWNS) {
+      let [rows, woods] = [0, 0];
+      const step = Math.max(1, Math.floor(w.n ** 2 / 90));
+      for (let k = Math.floor(step / 2); k < w.n ** 2; k += step) {
+        const [i, j] = [k % w.n, Math.floor(k / w.n)];
+        const tile = layTile(w.tiles, i, j);
+        expect(treeFaults(w.plan, w.tiles, i, j, tile), `${w.id} tile ${i}, ${j}`).toEqual([]);
+        const own = tile.trees.filter((o) => o.setting !== "lot");
+        rows += own.filter((o) => o.setting === "belt").length;
+        woods += own.filter((o) => o.setting === "grove").length;
+        const sorted = [...tile.trees].sort((a, b) => a.x - b.x);
+        for (let a = 0; a < sorted.length; a++) for (let b = a + 1; b < sorted.length && sorted[b]!.x - sorted[a]!.x < 0.8; b++) check(Math.abs(sorted[b]!.z - sorted[a]!.z) > 0.8, () => `${w.id} tile ${i}, ${j}: two trunks in one place`);
+      }
+      expect(rows, w.id).toBeGreaterThan(100);
+      expect(woods, w.id).toBeGreaterThan(100);
     }
   });
 
-  test("TOWN-59: laid out with their tile they stand clear of each other and of pavement, and open country is as rough as farmland with windbreaks (z₀ 0.1 to 0.25 m)", () => {
-    for (const type of ["small", "rural"] as const) {
-      const w = new WholeTown(`${type}:4`);
-      const { p, t } = TOWNS.find((o) => o.type === type && o.p.number === 4)!;
-      const all = { foot: 0, front: 0, hFoot: 0 };
-      let [asked, stand, tiles] = [0, 0, 0];
-      for (let j = 1; j < t.nx - 1; j++)
-        for (let i = 1; i < t.nx - 1; i++) {
-          if ((i + 2 * j) % 5 || Array.from({ length: 16 }, (_, k) => p.use[(j * 4 + (k >> 2)) * p.n + i * 4 + (k & 3)]).some((u) => u !== USE.none)) continue;
-          asked += t.countryOf!(i, j, layTile(t, i, j).ground!).length;
-          stand += layTile(t, i, j).trees.filter((o) => o.setting === "belt" || o.setting === "grove").length;
-          const s = sumsOfTile(w, i, j);
-          for (const k of ["foot", "front", "hFoot"] as const) all[k] += s[k].reduce((a, b) => a + b, 0);
-          tiles++;
+  test("TOWN-59: there are 130 to 260 trees a km² of open country, and it is as rough as farmland with a few rows of trees (z₀ 0.03 to 0.1 m)", () => {
+    const bare = { buildings: [], blocks: [], tiles: [], trees: null } as unknown as World;
+    for (const w of TOWNS) {
+      // The first place with 7 × 7 tiles of open country.
+      const R = 3;
+      const at = Array.from({ length: w.n ** 2 }, (_, k) => ({ i: k % w.n, j: Math.floor(k / w.n) })).find(({ i, j }) => Array.from({ length: 49 }, (_, k) => open(w, i + (k % 7) - R, j + Math.floor(k / 7) - R)).every(Boolean))!;
+      let trees = 0;
+      for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) trees += w.tile(at.i + a, at.j + b).trees.length;
+      const density = trees / 49 / (TILE / 1000) ** 2;
+      expect(density, w.id).toBeGreaterThan(130);
+      expect(density, w.id).toBeLessThan(260);
+      const c = { x: w.x0 + (at.i + 0.5) * TILE, z: w.z0 + (at.j + 0.5) * TILE };
+      const win = new TownWindow(w, bare);
+      win.follow(baseState({ center: c, velocity: { x: 0.1, z: 0 }, vMax: 40, rMax: 60 }) as TornadoState);
+      const f = win.field;
+      let [ln, n] = [0, 0];
+      for (let z = c.z - 1600; z < c.z + 1600; z += f.cell)
+        for (let x = c.x - 1600; x < c.x + 1600; x += f.cell) {
+          ln += f.lnZ0[Math.round((z - f.originZ) / f.cell) * f.nx + Math.round((x - f.originX) / f.cell)]!;
+          n++;
         }
-      expect(tiles).toBeGreaterThan(40);
-      expect(stand / asked).toBeGreaterThan(0.95);
-      const area = tiles * TILE ** 2;
-      const z0 = macdonaldZ0(all.foot / area, all.front / area, all.hFoot / all.foot);
-      expect(z0, type).toBeGreaterThan(0.1);
-      expect(z0, type).toBeLessThan(0.25);
+      expect(Math.exp(ln / n), w.id).toBeGreaterThan(0.03);
+      expect(Math.exp(ln / n), w.id).toBeLessThan(0.1);
     }
   });
 });

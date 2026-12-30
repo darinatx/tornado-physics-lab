@@ -268,7 +268,12 @@ export interface Obstacle {
   rubble: number;
 }
 
-/** Ground cover: a base cover and rectangles over it (later ones win). */
+/** Land that is told apart place by place (Spec 24): whoever needs its cover asks for it. */
+export interface Land {
+  kindAt(x: number, z: number): CoverKind;
+}
+
+/** Ground cover: a base cover and rectangles over it (later ones win), or a generated town's land. */
 export interface GroundCover {
   base: CoverKind;
   rects: readonly { x0: number; z0: number; x1: number; z1: number; kind: CoverKind; /** A lawn inside a paved plot, drawn by the streets' shader. */ green?: true }[];
@@ -276,8 +281,10 @@ export interface GroundCover {
   bounds?: { x0: number; z0: number; x1: number; z1: number };
   /** Streets and driveways over all of it (Spec 05 v1.3): pavement. */
   paving?: Paved;
-  /** Land in square cells (Spec 24): n × n of them, `size` m a side, from (x0, z0), row by row; 1 where it is lawn. */
-  cells?: { x0: number; z0: number; size: number; n: number; lawn: Uint8Array };
+  /** A generated town's (Spec 24): laid out tile by tile, and drawn from its tiles. */
+  laid?: true;
+  /** Its land. (Each thread has its own: it isn't sent.) */
+  land?: Land;
 }
 
 export function coverAt(c: GroundCover, x: number, z: number): CoverKind {
@@ -286,12 +293,7 @@ export function coverAt(c: GroundCover, x: number, z: number): CoverKind {
 
 /** The cover without the streets and driveways, which are narrower than a grid cell or a mask texel. */
 export function groundAt(c: GroundCover, x: number, z: number): CoverKind {
-  let k = c.base;
-  if (c.cells) {
-    const { x0, z0, size, n, lawn } = c.cells;
-    const [i, j] = [Math.floor((x - x0) / size), Math.floor((z - z0) / size)];
-    if (i >= 0 && j >= 0 && i < n && j < n && lawn[j * n + i]) k = "lawn";
-  }
+  let k = c.land ? c.land.kindAt(x, z) : c.base;
   for (const r of c.rects) if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) k = r.kind;
   return k;
 }
@@ -326,8 +328,9 @@ export class RoughnessBuilder {
   /** Per row, the first and last column whose value changed: of the local ln z₀, and of the direction being swept. */
   private readonly spans: { lLo: Int32Array; lHi: Int32Array; eLo: Int32Array; eHi: Int32Array };
 
-  /** `part`: a window of a larger town (Spec 24): the ground goes on beyond it at `outsideLn` and `share` gives the paved share of each cell. */
-  constructor(cover: GroundCover, bounds: { x0: number; z0: number; x1: number; z1: number }, part?: { outsideLn: number; share: Float32Array }) {
+  /** `part`: a window of a larger town (Spec 24): the ground goes on beyond it at `outsideLn`, `ground` is the mean ln z₀ of what
+   *  covers each cell and `share` its paved share. */
+  constructor(cover: GroundCover, bounds: { x0: number; z0: number; x1: number; z1: number }, part?: { outsideLn: number; ground: Float32Array; share: Float32Array }) {
     const cell = TERRAIN.cell;
     const m = part ? 0 : TERRAIN.margin;
     const originX = Math.floor((bounds.x0 - m) / cell) * cell;
@@ -338,8 +341,8 @@ export class RoughnessBuilder {
     const outsideLn = part?.outsideLn ?? Math.log(TERRAIN.z0Cover[cover.base]);
     this.geom = { cell, originX, originZ, nx, nz, outsideLn };
     this.field = this.blank();
-    this.cover = new Float32Array(n);
-    for (let j = 0; j < nz; j++) {
+    this.cover = part?.ground ?? new Float32Array(n);
+    for (let j = 0; j < nz && !part; j++) {
       for (let i = 0; i < nx; i++) this.cover[i + j * nx] = Math.log(TERRAIN.z0Cover[groundAt(cover, originX + i * cell, originZ + j * cell)]);
     }
     const share = part?.share ?? (cover.paving && pavedShare(cover.paving, this.geom));

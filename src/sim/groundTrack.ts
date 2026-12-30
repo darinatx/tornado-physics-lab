@@ -3,7 +3,7 @@
  * cell's peak 2 m wind and its direction, a scour dose, and debris marks. The state (lodged,
  * pushed over, thinned, stripped, bare soil) follows from those; the renderer only reads it.
  */
-import { TERRAIN, TRACK } from "../config/terrain";
+import { COVERS, MARKS_AS, TERRAIN, TRACK } from "../config/terrain";
 import type { CoverKind } from "../config/terrain";
 import { coverAt } from "../core/terrain/roughness";
 import type { GroundCover, Terrain } from "../core/terrain/roughness";
@@ -15,8 +15,11 @@ import { vortexSpeedBound } from "../core/wind/subvortex";
 
 /** Cell states, in order of damage (they never go back). */
 export const TRACK_STATE = { standing: 0, pushedOver: 1, lodged: 2, snapped: 3, thinned: 4, stripped: 5, bare: 6 } as const;
-const COVER_CODE: Record<CoverKind, number> = { farmland: 0, lawn: 1, pavement: 2 };
-const COVER_OF = ["farmland", "lawn", "pavement"] as const;
+/** Each cover's code: its place in the list. */
+export const COVER_CODE = Object.fromEntries(COVERS.map((c, k) => [c, k])) as Record<CoverKind, number>;
+/** By code: whether its plants lodge and snap (a crop), are pushed over (turf), or nothing on it would lie flat. */
+export const IS_CROP: readonly boolean[] = COVERS.map((c) => MARKS_AS[c] === "crop");
+export const IS_TURF: readonly boolean[] = COVERS.map((c) => MARKS_AS[c] === "turf");
 
 const N = TRACK.tile;
 const CELLS = N * N;
@@ -127,10 +130,10 @@ export function stateFor(cover: number, peak: number, dose: number, kv = 1, ks =
   if (dose >= d.bare * ks) return TRACK_STATE.bare;
   if (dose >= d.stripped * ks) return TRACK_STATE.stripped;
   if (dose >= d.thinned * ks) return TRACK_STATE.thinned;
-  if (cover === COVER_CODE.farmland) {
+  if (IS_CROP[cover]) {
     if (peak >= TRACK.cropSnap * kv) return TRACK_STATE.snapped;
     if (peak >= TRACK.cropLodge * kv) return TRACK_STATE.lodged;
-  } else if (peak >= TRACK.lawnFlatten * kv) return TRACK_STATE.pushedOver;
+  } else if (IS_TURF[cover] && peak >= TRACK.lawnFlatten * kv) return TRACK_STATE.pushedOver;
   return TRACK_STATE.standing;
 }
 
@@ -200,15 +203,15 @@ const STATE_LN: number[] = (() => {
   // standing uses the cover's own z0 (NaN here: looked up per cell).
   return [NaN, Math.log(z.pushedOver), Math.log(z.lodged), Math.log(z.snapped), Math.log(z.thinned), Math.log(z.stripped), Math.log(z.bare)];
 })();
-const COVER_LN = COVER_OF.map((c) => Math.log(TERRAIN.z0Cover[c]));
+const COVER_LN = COVERS.map((c) => Math.log(TERRAIN.z0Cover[c]));
 
 /** ln z0 of a cell in a state on a cover. */
 export function cellLnZ0(state: number, cover: number): number {
   return state === TRACK_STATE.standing ? COVER_LN[cover]! : STATE_LN[state]!;
 }
 /** The same by number: state × covers + cover. */
-const COVERS = COVER_LN.length;
-const CELL_LN = Float64Array.from({ length: STATE_LN.length * COVERS }, (_, k) => cellLnZ0(Math.floor(k / COVERS), k % COVERS));
+const KINDS = COVERS.length;
+const CELL_LN = Float64Array.from({ length: STATE_LN.length * KINDS }, (_, k) => cellLnZ0(Math.floor(k / KINDS), k % KINDS));
 
 export class GroundTrack {
   private readonly map = new Map<number, TrackTile>();
@@ -317,7 +320,7 @@ export class GroundTrack {
     const cx = Math.min(N - 1, Math.floor((x - ti * TILE_M) / TRACK.cell));
     const cz = Math.min(N - 1, Math.floor((z - tj * TILE_M) / TRACK.cell));
     const c = cx + cz * N;
-    return { peak: t.peak[c]!, dirRad: (t.dir[c]! / 256) * 2 * Math.PI, dose: t.dose[c]!, state: t.state[c]!, mark: t.mark[c]!, cover: COVER_OF[t.cover[c]!]! };
+    return { peak: t.peak[c]!, dirRad: (t.dir[c]! / 256) * 2 * Math.PI, dose: t.dose[c]!, state: t.state[c]!, mark: t.mark[c]!, cover: COVERS[t.cover[c]!]! };
   }
 
   /**
@@ -753,7 +756,7 @@ export class GroundTrack {
         }
         any = true;
         const { state, cover } = t;
-        for (let ci = gx - t.ti * N + (gz - tj * N) * N; gx < end; gx++, ci++) sum += CELL_LN[state[ci]! * COVERS + cover[ci]!]!;
+        for (let ci = gx - t.ti * N + (gz - tj * N) * N; gx < end; gx++, ci++) sum += CELL_LN[state[ci]! * KINDS + cover[ci]!]!;
       }
     }
     return any && n ? sum / n : null;

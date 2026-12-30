@@ -1,9 +1,10 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.47) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.48) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
 and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29, 49 and 50;
-and slice D's part, that is *How a town is made* → steps 5 and 6 for shops, apartments, mobile homes, industry, schools and churches in small towns and the country, *Slice D: sites, lots, the small town and the country*, *Parking* for what stands in those, *Names*, the first two points of *The town's number, and the storm's path*, TOWN-12, 14, 17, 18, 20, 24, 34, 39, 43 to 45 for small and rural towns, TOWN-16 without the opening view (slice F), and TOWN-51 to 60.
+and slice D's part, that is *How a town is made* → steps 5 and 6 for shops, apartments, mobile homes, industry, schools and churches in small towns and the country, *Slice D: sites, lots, the small town and the country*, *Parking* for what stands in those, *Names*, the first two points of *The town's number, and the storm's path*, TOWN-12, 14, 17, 18, 20, 24, 34, 39, 43 to 45 for small and rural towns, TOWN-16 without the opening view (slice F), and TOWN-51 to 60;
+and slice D2's part, that is *Where town meets country*, TOWN-59 as it now reads and TOWN-61 to 65.
 What the user decided is marked; the rest is Claude's proposal, to be settled in the slice that builds it ([phase doc](../phases/phase-16-city-generation.md)).
 
 ## Purpose
@@ -373,22 +374,34 @@ Stalls and aisles are Spec 05's: 2.74 × 5.49 m off 7.32 m aisles, so two rows a
 
 ### Where town meets country
 
-`Status: Draft` (slice D2; shown to the user on small town 1 first, then in all seven towns). The land is cut up by who keeps it, not by the plan's cells. Each tile has a **map of its ground**: 192 × 192 points, 4.19 m each, one byte a point, from the plan and the tile's own number alone (TOWN-21). A byte says what grows there, its shade, which way its rows run, and whether wheat turns or hay is cut.
+(Slice D2; shown to the user on small town 1 first, then in all seven towns, and approved by look on 2026-12-30.) The land is cut up by who keeps it, not by the plan's cells. Each tile has a **map of its ground**: 192 × 192 points, 4.19 m each, one byte a point, from the plan and the tile's own number alone (TOWN-21). A byte says what grows there, its shade, which way its rows run, and whether wheat turns or hay is cut.
 
 - **Kinds of ground:** mowed grass, rough grass, pasture, hay, wheat, young rows (corn, soybeans, sorghum), bare soil. Season: the second half of May.
 - **Fields.** A quarter section is cut in halves, thirds and odd shares until each piece is small enough: 3 to 12 ha within 260 m of built-up land, 8 to 33 ha within 750 m, 16 to 65 ha beyond. On about a fifth of a town's surroundings the next larger size comes right up to it, as at a new subdivision. Near town more is rough grass and pasture; beyond, crops have 42 to 78% of the land, a share of each town's own. Strips of uncut grass lie along six in ten of the lines between fields.
 - **Creeks** wind across country some 2.3 km apart, with side branches: a band of uncut grass, 18 to 52 m wide, with trees. The water isn't drawn. Land a creek cuts up is mostly grazed. Grassed waterways curve through some of the cropland. Both end at built-up land.
 - **In town.** Lots, sites and the strips along streets are mowed, each lot in its own shade; so are parks, schools, apartment and mobile home grounds. Industrial land is rough. A large lot's owner keeps the land round the yard mowed, rough or grazed. What is left between lots is mowed or rough where it is a corner, and belongs to the next field where it meets open land. Of a farmstead's land only the yard is mowed. Roadsides in the country are rough grass.
-- **Trees** stand in rows along lines between fields (more often by pasture and near town), along creeks, in a few groves and in parks, never on a mowed lot of someone else's, a road's strip or land a highway keeps clear. They replace the rows along the plan's cells (TOWN-59).
+- **Trees** stand in rows along lines between fields (more often by pasture and near town), along creeks, in a few groves and in parks, never on a mowed lot of someone else's, a road's strip or land a highway keeps clear. They replace the rows along the plan's cells (TOWN-59), and there are fewer: 150 to 235 a km² of open country, where the plan's rows had 275 to 295.
 - **Drawing.** Colors are lightness, colorfulness and hue a kind, from the aerial photographs, before the storm's light. Within 2.2 to 3 km they are drawn from the 4 m points, out to 12 km from their means over 17 m, then by the plan's cells. Patches, machine passes and crop rows are drawn over them and fade where a pixel is larger.
 - **Idle city land.** Where shops, works, downtown or apartments stand on the plan and nothing is built (yet), the land lies in lots of up to 250 m, mostly rough or mowed *(estimate)*.
 - **The two hand-made towns** (the user, 2026-12-30) get the same yards and fields as a picture only: their roughness, trees, houses, streets and ground marks stay as they are to the last bit (TOWN-15), and the sim goes on treating
   their open country as one kind of farmland, as it did when a pattern was painted on it. Their fields are cut from blocks of a kilometer along the rows of trees that stand there. What is left of the town's square beside the last blocks is grass to the sim and drawn as
   pasture. Laid out once by a thread of its own, in about a second. The labs keep the old patterns.
 
-*Still to come, once the user has judged the look:* one answer for the picture, the roughness and the ground's marks (until then the last two still read the plan's cells), criteria after TOWN-60, and measured cost.
+- **One answer** (TOWN-61). The picture, the roughness and the ground's marks all ask the tile's map what covers a place; pavement lies over it, as before. What each kind is to the wind (Spec 17) and how the wind marks it (Spec 19):
 
-*Cost (first figures):* 53 MB of graphics memory for the colors *(worked out)*. A tile's map takes about 8 ms and its colors 1.6 ms, once, on the threads that lay tiles out: the map is more than the rest of the tile's layout together, and has to come down. Nothing a physics step, but for the change in how many trees there are *(not measured yet)*.
+  | Kind | z₀ (m) | Marks as |
+  |---|---|---|
+  | mowed grass (lawn) | 0.008, as before | turf: pushed over |
+  | pasture | 0.02 | turf |
+  | rough grass, hay | 0.04 | crop: lodged, snapped |
+  | wheat, in ear | 0.08 | crop |
+  | young rows | 0.015 | soil with little on it: only scoured |
+  | bare soil | 0.005 | the same |
+
+  z₀ is about a tenth of the plants' height *(estimate)*, within the published classes (WMO No. 8: bare soil 0.005 m, open grass 0.03, low crops 0.10). Over open country they come to 0.02 to 0.03 m, the farmland of the hand-made towns (0.03). A 20 m cell of the roughness takes the mean ln z₀ of the ground in it, by area.
+- **What it can meet:** *homes, sites and lots* cover their own, then *streets* and their strips; *a tile's neighbor*: each cell of the roughness adds up what both have in it; *the edge of the plan*: farmland beyond it; *a farmstead*: grass, its yard gravel; *the moving window* and *tiles left behind*: the map is worked out again from the plan, the same; *debris and trees that come down* mark it as before; *the detail zone and the lab* have their own ground; *a saved storm* is run again from the town's number, so one saved before v0.48 over a generated town differs slightly.
+
+*Cost:* see Cost.
 
 ### Names
 
@@ -587,8 +600,13 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-56**: A tractor with a 53 ft trailer drives in by the trucks' way, backs up to every dock and every trailer's place with all the others taken, and drives out forward, always on open pavement. A court 7.3 m deep is found out.
 - **TOWN-57**: Of 12 sites of one layout no two are the same to half a meter, and at least five* differ at a glance: in side, size, or number of buildings or ways in.
 - **TOWN-58**: Round 20 small towns and on 20 rural maps there is a farmstead for every 1.9 to 3.3 km² of open country, whole in its tile on open land along a country road. Each has a house, a barn or machine shed and a gravel yard whose lane reaches the road; every large door opens onto gravel, bins stand beside it, a walk leads to the front door, and no wall, tree or car stands in another. The house is one of the storm's homes; barns and bins are only drawn.
-- **TOWN-59**: Round 20 small towns and on 20 rural maps rows of trees stand along field edges between open land only, none on a road, a farm's land or land a highway keeps clear, and no two trunks in one place. There are 200 to 400* trees a km² of open country (the hand-made towns' has 304), and its roughness is Spec 15's 0.1 to 0.25 m.
+- **TOWN-59** *(v0.48)*: In towns of all five types every tree that belongs to no lot stands along a line between two fields, by a creek, in a grove or in a park: none on mowed land (but a park's), a road's strip, a farm's yard or land a highway keeps clear, and no two trunks in one place. Open country has 130 to 260* trees a km², and its roughness, trees and all, is 0.03 to 0.1* m (geometric mean; the hand-made towns' has a median of 0.07).
 - **TOWN-60**: Each of 20 rural maps has a hamlet at its crossing of 24 to 60 homes, give or take a few, with one church and one or two shops whose lots open onto a main road. Nothing in its tiles lies on another, every way in reaches its road, and every lot can be used (TOWN-02, 44).
+- **TOWN-61** *(v0.48)*: One ground for all: at 2,000 places of a town of each type the ground marks have the cover that the tile's map has there, or pavement; it is drawn in that kind's color; and the roughness's cover at a node is the mean ln z₀ of the map over its 20 m cell, by area, with its paved share, whichever window it is in.
+- **TOWN-62** *(v0.48)*: The plan's squares don't show: in towns of all five types, where built-up land meets open land along a side of the plan's pieces, no cover changes there for more than 10 m* unless a lot, a street's strip, a creek's bank or a line between fields ends there, or land that is one property to the plan's line (a park, a school, city lots).
+- **TOWN-63** *(v0.48)*: The edge has depth: in towns of all five types fields within 260 m of built-up land have at most a third* of the mean area of those out in the country; rough grass and pasture take at least 45%* of the land near town; and out in the country crops have 25 to 85%* of the land (Oklahoma 33, Kansas 63, Iowa 86).
+- **TOWN-64** *(v0.48)*: No bright rim: what lies side by side at the edge of mowed land differs in OKLab by at most 0.06* on average and nowhere by more than 0.19* (aerial photographs: mown grass against tilled soil 0.13, against ripe wheat 0.19).
+- **TOWN-65** *(v0.48)*: The two hand-made towns have the new land as a picture only: the sim's cover is farmland, lawn and pavement as before (and TOWN-15 holds). In the picture all yards are mowed, at least 98%* of the trees in rows and groves stand on uncut grass, not in a crop, and no look of the ground needs more than 16 textures.
 - **TOWN-45**: Lots are where they belong: a shop's between it and the main road, an apartment's within 60 m* of its building, trucks apart from cars with 40 m* clear before every dock, and downtown 15–25%* of the land, no lot there larger than half a block*. A school's nearest spaces are within 45 m* of its building, and no block of shops, old or new, is without a lot unless its shops fill it.
 - **TOWN-47**: Neighborhoods vary: in 20 towns no two neighborhoods of one age that share more than 40 m of a side have the same layout in the same direction, every layout of the 1950s–60s and of the time since 2000 comes in at least one neighborhood in fifteen*, and at most one quarter in ten* of these ages has a street along all four sides (before: 98–100%). The two can be told apart from the air: the later one has more than twice* the share of dead ends.
 - **TOWN-48**: Two rows of homes fit between streets: in 20 towns, in each age from the 1950s on, at most 1%* of homes stand alone between the street they face and another within 72 m that runs the same way, and at most 1.5%* of the land is farther than 32 m* from every home and street.
@@ -624,6 +642,7 @@ Measured or worked out on 2026-12-28 unless marked *estimate*; slice A measures 
 - **Draw calls:** far tiles are drawn in runs through a town's one buffer, near ones in runs of cells.
 - **Roughness field:** a window on the storm's map, filled as tiles are laid out: at today's spacing the whole 12 km map would take 23 MB instead of 5. Only what changed is rebuilt (TERR-32).
 - **The town's map:** one small picture, drawn from the plan when the town is made, and a line over it. Nothing per step.
+- **The land** (slice D2, *targets*): a tile's ground map at most 4 ms and its colors 2 ms, once, on the threads that lay tiles out; 53 MB of graphics memory for the colors *(worked out)*; nothing a step but one look in an array for each new 2 m cell of the ground marks. COSTFIGURES
 
 - **Far from the origin** *(measured in slice C)*: the heavy engine's recorded input of an EF4 over the mixed town (its first 1,500 steps), replayed with the whole town moved out, all five side by side:
 
@@ -713,9 +732,14 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 54. **New town picks its number by chance** (slice D), 1 to 9,999, with the browser's own random numbers: the number is shown and is all that the town is made from, so rule 6 holds.
 
 55. **Main street is of old brick** (slice D, the user, 2026-12-30: "The downtown buildings in a small town should not be steel reinforced"): it had the mixed town's low-rise offices, whose steel frame no wind here takes down. How well a shop is built comes from its own number, so that no layout changed with it.
+56. **The land by who keeps it, not by the plan's pieces** (slice D2, the user, 2026-12-30: "All of a sudden you hit just super green grass and it just doesn't look natural"): a map of 4 m points a tile, from the plan and the tile's number. A list of parcels asked place by place was the other way; the map is one look in an array for all three who ask.
+57. **The hand-made towns: a picture only** (slice D2, the user, 2026-12-30). They are the reference for speed and damage checks, so what the wind feels there stays. Their picture may therefore show wheat where the sim has "farmland".
+58. **Fewer trees in open country** (slice D2): 1.0 to 1.8 km of rows a km² was four to seven times what Kansas has (0.24, phase-16-sources.md). Creeks now have most of the country's woods, as in the photographs. Open country has a z₀ of 0.04 to 0.07 m for it (geometric mean, 20 towns), as farmland with a few hedges has (0.055 to 0.2 in the sources, 0.03 without).
+59. **Young rows and bare soil never lie flat** (slice D2): a plant a hand high between bare rows has nothing one would see lodged. They scour as the ground under anything else does; that tilled soil goes sooner is left out, since the dose is calibrated on sod and crops.
 
 ## Changelog
 
+- v0.48 (2026-12-30, slice D2, the user on the towns' edges): Where town meets country: kinds of ground by parcel, fields, creeks, trees along them; one map of it for the picture, the roughness (Spec 17 v1.15) and the ground's marks (Spec 19 v1.11). TOWN-61 to 65; TOWN-59 rewritten. The hand-made towns get the look alone. **Cost:** under Cost. Approved.
 - v0.47 (2026-12-30, slice D, accepted by the user): TOWN-18 allows the heavy engine 4.5 ms across main street of small town 10, where old brick took it to 4.43; 4.4 everywhere else, as before. No model change. **Cost:** none.
 - v0.46 (2026-12-30, slice D, the user on the storm over a small town): main street's shops and the town hall are old brick buildings (Spec 22 v1.26, BLDG-34 and 35; decision 55). They stand where the low-rises stood, in the same sizes. **Cost:** under Cost.
 - v0.45 (2026-12-30, slice D): what storms over small towns and farm country showed. TOWN-20 holds each home against the same kind of home alone in a tornado's way, and the town against the hand-made mixed one; TOWN-17 says which small things are known and counted. What the storms turned up is in Spec 04 v3.24 (the ground under

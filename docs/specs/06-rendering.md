@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.68) — Phases 1–4, 9, 10, 12–16
+Status: Approved (v1.69) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -828,11 +828,15 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
    by hand once it has settled, except in LP storms. Considered: a cloud model of the funnel (dear, and unproven at this scale), and noise alone on the old cone (it stayed a cone).
 36. **Inner vortices are ribs (v1.68, replacing REND-20's tubes standing apart in the storm view):** with a funnel narrower than the ring they circle on, the tubes hung beside it, in the user's words "a bunch of legs of tubes dancing around
    each other". Their winds, damage and dust whirls are unchanged, and the storm-off view, for analysis, still draws them where their own pressure condenses.
+37. **The ground from its kinds (v1.69, Phase 16 slice D2):** a generated town's land, and the picture of it round the two hand-made towns, is colored from the tile's map of what grows there (Spec 24, Where town meets country), in lightness, colorfulness and hue from
+   aerial photographs, instead of one green for all built-up land and a pattern for all fields. Two color maps go round with the camera, 4 m a point near and 17 m out to 12 km; patches, passes and rows are drawn over them from one noise texture, each gone where a pixel is
+   larger. A material holds 16 textures at most, so the hand-made towns' look leaves out the lists of curved roads, which they don't have. The labs keep the patterns.
 
 ## Changelog
 
+- v1.69 (2026-12-30, Phase 16 slice D2; asked for by the user): the ground drawn by what grows there (decision 37; Spec 24, TOWN-61, 64, 65). **Cost:** Spec 24, Cost. Approved.
 - v1.68 (2026-12-30, from `main`, where it was v1.54 with decisions 31 and 32; asked for by the user after a mock-up): the storm view's tornado: a funnel that forms as a thin torn rope and grows into the rule's (REND-71), joined to the wall cloud up to the storm's base (REND-28), inner vortices as ribs
-  in its side (REND-72), slender in LP storms (REND-73), dust in plumes. Decisions 31 and 32. Drawing only. The clouds and the rain are Spec 11 v2.13. **Cost:** with Spec 11 v2.13's. Approved.
+  in its side (REND-72), slender in LP storms (REND-73), dust in plumes. Decisions 35 and 36. Drawing only. The clouds and the rain are Spec 11 v2.13. **Cost:** with Spec 11 v2.13's. Approved.
 - v1.67 (2026-12-30, Phase 16 slice D): a lot's way in is painted over the gutter too (REND-49, Spec 24 TOWN-52). **Cost:** none. Approved.
 - v1.66 (2026-12-30, Phase 16 slice D): entry doors on typed buildings (REND-34, Spec 22 v1.24), and ways in painted as the lot they lead to (REND-49, Spec 24 TOWN-52). **Cost:** two or three boxes a door, on generated sites only; no more branches in the road shader. Approved.
 - v1.65 (2026-12-29, Phase 16 slice D): a pool in the road shader, water within a pale rim, drawn on its deck as islands are on a lot (REND-49, Spec 24 TOWN-52). **Cost:** one more comparison for each entry of a lot; none elsewhere. Approved.

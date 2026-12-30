@@ -5,12 +5,12 @@
 import { describe, expect, test } from "vitest";
 import * as THREE from "three";
 import { PRESETS } from "../../src/config/presets";
-import { TRACK } from "../../src/config/terrain";
+import { TERRAIN, TRACK } from "../../src/config/terrain";
 import { z0At, isField } from "../../src/core/terrain/roughness";
 import type { GroundCover, RoughnessField } from "../../src/core/terrain/roughness";
 import type { Piece } from "../../src/core/debris/piece";
 import { windAt } from "../../src/core/wind/windField";
-import { GroundTrack, packTile, TRACK_STATE, scourRate, stateFor, strengthsOf } from "../../src/sim/groundTrack";
+import { cellLnZ0, COVER_CODE, GroundTrack, packTile, TRACK_STATE, scourRate, stateFor, strengthsOf } from "../../src/sim/groundTrack";
 import type { TrackTile } from "../../src/sim/groundTrack";
 import { subvortexState } from "../../src/core/wind/subvortex";
 import { createSim } from "../../src/sim/loop";
@@ -48,6 +48,50 @@ describe("Spec 19 — ground damage tracks", () => {
     for (const t of a.list) for (let c = 0; c < t.peak.length; c++) if (t.peak[c]! > 0) expect(Math.abs((t.tj * 64 + (Math.floor(c / 32) + 0.5) * 2))).toBeLessThanOrEqual(R + 2);
     // Too weak to reach the lowest threshold anywhere: no tiles at all.
     expect(pass({ vPeak: 5, rMax: 60, translationSpeed: 5 }, 50).snapshot.groundTrack.list.length).toBe(0);
+  }, 120000);
+
+  test("TERR-35: each kind of ground is marked in its own way, and drawn so; a cover without kinds as before", () => {
+    // Strips of 64 m, one kind each, along the path of a violent core.
+    const kinds = ["pasture", "rough", "hay", "wheat", "rows", "bare", "lawn", "farmland"] as const;
+    const kindAt = (x: number) => kinds[((Math.floor(x / 64) % 8) + 8) % 8]!;
+    const run = (cover: GroundCover) => {
+      const sim = createSim({ buildings: false, cover, start: { x: -400, z: 0 } }, 1, { tUp: 0, tMature: 900, tRope: 0, heading: 0, turnRate: 0, vPeak: 85, rMax: 60, translationSpeed: 14 });
+      while (sim.time < 60) sim.advance(1 / 30);
+      return sim.snapshot.groundTrack;
+    };
+    const track = run({ base: "farmland", rects: [], land: { kindAt } });
+    const plain = run(FARM);
+    const S = TRACK_STATE;
+    const seen = new Map<string, Set<number>>(kinds.map((k) => [k, new Set()]));
+    for (const t of track.list) {
+      const tex = trackTexels(t);
+      const same = plain.tile(t.ti, t.tj)!;
+      const { kv } = strengthsOf(t);
+      const kind = kindAt(t.ti * 64);
+      const turf = kind === "pasture" || kind === "lawn";
+      const soil = kind === "rows" || kind === "bare";
+      for (let c = 0; c < t.peak.length; c++) {
+        const st = t.state[c]!;
+        seen.get(kind)!.add(st);
+        // The wind and the soil it takes are the same for all.
+        if (t.peak[c] !== same.peak[c] || t.dose[c] !== same.dose[c]) throw new Error(`${kind}: another peak or dose`);
+        if (kind === "farmland" && (st !== same.state[c] || t.cover[c] !== same.cover[c])) throw new Error("farmland changed");
+        if (st < S.thinned) {
+          const over = t.peak[c]! / kv[c]!;
+          const want = soil ? S.standing : turf ? (over >= TRACK.lawnFlatten ? S.pushedOver : S.standing) : over >= TRACK.cropSnap ? S.snapped : over >= TRACK.cropLodge ? S.lodged : S.standing;
+          if (Math.abs(over - TRACK.lawnFlatten) > 1e-3 && Math.abs(over - TRACK.cropLodge) > 1e-3 && Math.abs(over - TRACK.cropSnap) > 1e-3 && st !== want) throw new Error(`${kind} at ${over}: state ${st}, not ${want}`);
+        }
+        if (soil && tex[4 * c] !== 0) throw new Error(`${kind} is drawn lying flat`);
+        if (tex[4 * c + 2]! >= 128 !== turf) throw new Error(`${kind}: turf or not is drawn wrong`);
+      }
+    }
+    for (const k of kinds) expect(seen.get(k)!.has(S.bare) || seen.get(k)!.has(S.stripped), k).toBe(true);
+    expect(seen.get("pasture")!.has(S.pushedOver) && seen.get("wheat")!.has(S.snapped) && seen.get("hay")!.has(S.lodged) && seen.get("rough")!.has(S.lodged)).toBe(true);
+    expect(seen.get("pasture")!.has(S.lodged) || seen.get("bare")!.has(S.pushedOver) || seen.get("rows")!.has(S.lodged)).toBe(false);
+    // Standing, each has its own roughness.
+    for (const k of kinds) expect(cellLnZ0(S.standing, COVER_CODE[k])).toBe(Math.log(TERRAIN.z0Cover[k]));
+    // The codes that tracks had before v1.11 stay.
+    expect([COVER_CODE.farmland, COVER_CODE.lawn, COVER_CODE.pavement]).toEqual([0, 1, 2]);
   }, 120000);
 
   test("TERR-15: with suction vortices (Spec 01 v3.1) no 2 m wind beyond the active radius reaches the lowest threshold", async () => {

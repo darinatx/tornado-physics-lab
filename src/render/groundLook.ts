@@ -72,7 +72,7 @@ export const MEAN_FIELD = meanOf([GROUND.pasture, GROUND.pasture, GROUND.wheat, 
 
 /** The colors past the last tiles laid out, a point for each of the plan's pieces (sRGB; fourth: built up): in town its yards' mean, outside it fields as they come. */
 export function farGround(w: WholeTown): Uint8Array {
-  const { n, lawn } = w.cover.cells!;
+  const { plan: { n }, builtUp } = w;
   const mean = (kinds: readonly number[]) => meanOf(kinds).map(toByte);
   const town = MEAN_YARD.map(toByte);
   const fields = [GROUND.pasture, GROUND.pasture, GROUND.wheat, GROUND.wheat, GROUND.rows, GROUND.bare, GROUND.hay].map((k) => mean([k, k, GROUND.pasture, GROUND.wheat, GROUND.rows]));
@@ -80,8 +80,8 @@ export function farGround(w: WholeTown): Uint8Array {
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const k = j * n + i;
-      out.set(lawn[k] ? town : fields[mix(w.plan.number, 78, i >> 1, j >> 1) % fields.length]!, 4 * k);
-      out[4 * k + 3] = lawn[k] ? 255 : 0;
+      out.set(builtUp[k] ? town : fields[mix(w.plan.number, 78, i >> 1, j >> 1) % fields.length]!, 4 * k);
+      out[4 * k + 3] = builtUp[k] ? 255 : 0;
     }
   return out;
 }

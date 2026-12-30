@@ -1,6 +1,6 @@
 # Spec 17 — Terrain Roughness and Ground Cover
 
-Status: Approved (v1.14) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
+Status: Approved (v1.15) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
 and recorded below (CLAUDE.md rule 1).
 
 ## Purpose
@@ -31,6 +31,8 @@ do with 100–500 m cells):
   cell, so it enters by its share of the cell's area (v1.6): ln z₀ = (1 − s)·ln z₀,cover + s·ln
   z₀,pavement. Read at the nodes alone, every second east–west street would have counted as 20 m wide
   and the rest not at all.
+- **Generated towns** *(v1.15)* tell their land apart (Spec 24, Where town meets country): mowed grass counts as lawn, pasture has z₀ = 0.02 m, rough grass and hay 0.04, wheat 0.08, young rows 0.015, bare
+  soil 0.005. Their maps have a point every 4.19 m, and a cell takes the mean ln z₀ of what lies in it, by area; then the streets' share. The hand-made towns keep farmland and lawn.
 - **Buildings**, by the Macdonald, Griffiths & Hall (1998) model, which covers sparse to dense
   arrays and so serves today's houses and the later urban buildings alike:
 
@@ -249,6 +251,7 @@ SimConfig.cover?: GroundCover; SimConfig.terrainAt?: (t: number) => Terrain;   /
 | density window | m | 200 square | one block; morphometric maps use 100–500 m (a 100 m window read street crossings as near-open) |
 | grid margin | m | 1500 | beyond the 1 km fetch, so the town edge is fully resolved |
 | z₀ farmland / lawn / pavement | m | 0.03 / 0.008 / 0.001 | Wieringa (1993) roughness classes |
+| z₀ rough grass / pasture / hay / wheat / young rows / bare soil | m | 0.04 / 0.02 / 0.04 / 0.08 / 0.015 / 0.005 | *(v1.15)* a tenth of the plants' height *(estimate)*, within WMO No. 8's classes (bare 0.005, open grass 0.03, low crops 0.10) |
 | A, β_M, C_D, κ | – | 4.43, 1.0, 1.2, 0.4 | Macdonald et al. (1998), staggered arrays |
 | rubble height | m | 1.0 | Spec 04 rubble |
 | z₀ rubble / full at | m / – | 0.05 / 10% of the window | Wieringa "rough open, scattered obstacles" (0.03–0.1 m) |
@@ -319,6 +322,7 @@ All values go in `src/config/terrain.ts`.
   node whose building roughness exceeds its cover's). A ground track lodges and scours nothing on
   them, and a cover without streets gives the same field as before. *(v1.11: the same for streets at any angle, bends and turning circles,
   Spec 24's roads; there each cell's share is sampled, not added up from rectangles.)*
+- **TERR-34** *(v1.15)*: In a generated town a node's cover is the mean ln z₀ of the ground in its 20 m cell, by area; over open country it comes to 0.02 to 0.04 m, so that Open stays what it was. The cover without kinds (the hand-made towns, the labs) gives the same field as before, to the bit.
 
 ## Simplifications / out of scope
 
@@ -406,6 +410,7 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.15 (2026-12-30, Phase 16 slice D2): kinds of ground in generated towns (TERR-34; Spec 24, TOWN-61). The two hand-made towns' fields are unchanged to the last bit. **Cost:** nothing a step; a tile's sums take 0.2 ms more, once *(estimate)*. Approved.
 - v1.14 (2026-12-29, Phase 16 slice D): in a generated town typed buildings count in a tile's sums as laid out, before and after they join, and what the storm did to them is laid over that; lots at any angle count as paved, less their islands (Spec 24, TOWN-51, TOWN-52). The two hand-made towns' fields are unchanged. **Cost:** one entry for each 20 m cell a typed building covers, once a tile. Approved.
 - v1.13 (2026-12-29, Phase 16 slice C): the window as built: it goes by what the storm can damage, the ground beyond it is its own edge's, and it is made in parts ahead of time. The two hand-made towns' fields are unchanged to the last bit. Approved.
 - v1.12 (2026-12-29, Phase 16 slice C): in a generated town the field is a window that follows the storm (Spec 24, TOWN-28). The two hand-made towns' fields are unchanged. **Cost:** 131,000 nodes for 9 × 9 tiles where the mixed town has 78,000, made anew once per tile of the storm's way, spread over steps. Approved.

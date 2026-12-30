@@ -254,7 +254,7 @@ export interface Ground {
 
 const MASK = 2048;
 /** The ground's looks: the square one's (the labs'), that of the two towns planned by hand, and a generated town's. */
-type Look = "town" | "hand" | "whole";
+export type Look = "town" | "hand" | "whole";
 const vec3 = (c: readonly number[]) => `vec3(${c.map((v) => v.toFixed(5)).join(", ")})`;
 /** The hand-made towns' land (handLand.ts), under the pavement, streets and marks they had. (Their streets are the grid's: the lists of roads that run any way are left out, since a
  *  material has room for 16 textures.) */
@@ -293,7 +293,7 @@ const WHOLE = `{
   diffuseColor.rgb = groundTint(wxz, rel, has, away, land.rgb);
   vec4 street = tileSurface(wxz, mat2(dFdx(wxz), dFdy(wxz)), lawn);
   diffuseColor.rgb = mix(diffuseColor.rgb, street.rgb, street.a);
-  diffuseColor.rgb = trackTint(diffuseColor.rgb, wxz, lawn, street.a);
+  diffuseColor.rgb = trackTint(diffuseColor.rgb, wxz, -1.0, street.a);
   // Beyond the last shapes: what stands there hides the more of the ground the flatter one looks at it.
   float hidden = lawn * (1.0 - exp(-wholeSide.w * away / max(cameraPosition.y, 1.0)));
   diffuseColor.rgb = mix(diffuseColor.rgb, wholeSide.rgb, hidden * smoothstep(${(TOWN_VIEW.blend * TOWN_VIEW.reach).toFixed(1)}, ${TOWN_VIEW.reach.toFixed(1)}, away));
@@ -303,6 +303,61 @@ const WHOLE = `{
     diffuseColor.rgb = mix(diffuseColor.rgb, rc.rgb, ${ROUGHNESS_SCALE.opacity.toFixed(2)});
   }
 }`;
+
+/** The ground's shader in one of its looks, from three's own. */
+export function groundFragment(part: Look, fragment: string): string {
+  return fragment
+    .replace(
+      "#include <common>",
+      `#include <common>
+varying vec2 vGroundUv;
+varying vec2 vWhole;
+uniform sampler2D lawnMap;
+uniform sampler2D paveMap;
+uniform sampler2D coverMask;
+uniform sampler2D roughMap;
+uniform float roughOn;
+uniform vec4 roughRect;
+uniform float groundSize;
+uniform float landOn;
+uniform sampler2D wholeLand;
+uniform vec4 wholeRect;
+uniform vec4 wholeSide;
+uniform mat3 lawnXf;
+uniform mat3 paveXf;
+${TrackLayer.glslHead}
+${StreetLayer.glslHead}
+${{ town: RoadLayer.glslHead, hand: GroundColors.glslHead, whole: TownRoads.glslHead + GroundColors.glslHead }[part]}`,
+    )
+    .replace(
+      "#include <map_fragment>",
+      part === "whole"
+        ? WHOLE
+        : `${part === "hand" ? "" : "#include <map_fragment>"}
+{${part === "hand" ? HAND_LAND : PATTERNS}
+  vec4 street = vec4(0.0);
+  vec4 paint = vec4(0.0);
+  float slab = m.g;
+  float lot = 0.0;
+  if (streetOn > 0.5) {
+    vec2 ground = pavedLot(wxz, wpx);
+    lot = ground.x;
+    street = streetSurface(wxz, wpx, ground.y);
+    if (lot > 0.0) paint = stallPaint(wxz, wpx);
+    slab = max(slab, lot);
+  }${part === "hand" ? "" : " else if (roadOn > 0.5) street = roadSurface(wxz, mat2(dFdx(wxz), dFdy(wxz)));"}
+  diffuseColor.rgb = mix(diffuseColor.rgb, paveC.rgb * mix(1.1, ${(1.1 * LOT_SHADE).toFixed(3)}, lot), slab);
+  diffuseColor.rgb = mix(diffuseColor.rgb, paint.rgb, paint.a);
+  diffuseColor.rgb = mix(diffuseColor.rgb, street.rgb, street.a);
+  diffuseColor.rgb = trackTint(diffuseColor.rgb, wxz, m.r, max(slab, street.a));
+  if (roughOn > 0.5) {
+    vec2 ru = (wxz - roughRect.xy) / roughRect.zw;
+    vec4 rc = texture2D(roughMap, clamp(ru, 0.0, 1.0));
+    diffuseColor.rgb = mix(diffuseColor.rgb, rc.rgb, ${ROUGHNESS_SCALE.opacity.toFixed(2)});
+  }
+}`,
+    );
+}
 
 export function createGround(scene: THREE.Scene, send?: SendRows, mostRows = Infinity): Ground {
   const size = RENDER.groundSize;
@@ -347,61 +402,10 @@ export function createGround(scene: THREE.Scene, send?: SendRows, mostRows = Inf
   material.customProgramCacheKey = () => `ground-${part}`;
   material.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms, more);
-    const whole = part === "whole";
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vGroundUv;\nvarying vec2 vWhole;")
       .replace("#include <uv_vertex>", "#include <uv_vertex>\nvGroundUv = uv;\nvWhole = (modelMatrix * vec4(position, 1.0)).xz;");
-    sh.fragmentShader = sh.fragmentShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-varying vec2 vGroundUv;
-varying vec2 vWhole;
-uniform sampler2D lawnMap;
-uniform sampler2D paveMap;
-uniform sampler2D coverMask;
-uniform sampler2D roughMap;
-uniform float roughOn;
-uniform vec4 roughRect;
-uniform float groundSize;
-uniform float landOn;
-uniform sampler2D wholeLand;
-uniform vec4 wholeRect;
-uniform vec4 wholeSide;
-uniform mat3 lawnXf;
-uniform mat3 paveXf;
-${TrackLayer.glslHead}
-${StreetLayer.glslHead}
-${{ town: RoadLayer.glslHead, hand: GroundColors.glslHead, whole: TownRoads.glslHead + GroundColors.glslHead }[part]}`,
-      )
-      .replace(
-        "#include <map_fragment>",
-        whole
-          ? WHOLE
-          : `${part === "hand" ? "" : "#include <map_fragment>"}
-{${part === "hand" ? HAND_LAND : PATTERNS}
-  vec4 street = vec4(0.0);
-  vec4 paint = vec4(0.0);
-  float slab = m.g;
-  float lot = 0.0;
-  if (streetOn > 0.5) {
-    vec2 ground = pavedLot(wxz, wpx);
-    lot = ground.x;
-    street = streetSurface(wxz, wpx, ground.y);
-    if (lot > 0.0) paint = stallPaint(wxz, wpx);
-    slab = max(slab, lot);
-  }${part === "hand" ? "" : " else if (roadOn > 0.5) street = roadSurface(wxz, mat2(dFdx(wxz), dFdy(wxz)));"}
-  diffuseColor.rgb = mix(diffuseColor.rgb, paveC.rgb * mix(1.1, ${(1.1 * LOT_SHADE).toFixed(3)}, lot), slab);
-  diffuseColor.rgb = mix(diffuseColor.rgb, paint.rgb, paint.a);
-  diffuseColor.rgb = mix(diffuseColor.rgb, street.rgb, street.a);
-  diffuseColor.rgb = trackTint(diffuseColor.rgb, wxz, m.r, max(slab, street.a));
-  if (roughOn > 0.5) {
-    vec2 ru = (wxz - roughRect.xy) / roughRect.zw;
-    vec4 rc = texture2D(roughMap, clamp(ru, 0.0, 1.0));
-    diffuseColor.rgb = mix(diffuseColor.rgb, rc.rgb, ${ROUGHNESS_SCALE.opacity.toFixed(2)});
-  }
-}`,
-      );
+    sh.fragmentShader = groundFragment(part, sh.fragmentShader);
     lawn.updateMatrix();
     pave.updateMatrix();
     sh.uniforms.lawnXf = { value: lawn.matrix };
@@ -489,7 +493,7 @@ ${{ town: RoadLayer.glslHead, hand: GroundColors.glslHead, whole: TownRoads.glsl
       cover = c;
       const split = c && splitCover(c);
       // (A generated town has a ground of its own.)
-      if (c?.cells) return;
+      if (c?.laid) return;
       const paving = c?.paving && !isRoadMap(c.paving) ? c.paving : null;
       const net = paving && isRoads(paving) ? paving : null;
       streets.set(paving && !isRoads(paving) ? paving : null, split ? split.lots : []);

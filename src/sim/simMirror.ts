@@ -559,7 +559,7 @@ export class SimHost {
     if (curr.groundCover !== this.lastCover) {
       this.lastCover = curr.groundCover;
       // (A whole town's roads are asked, not listed: the page draws them from its tiles.)
-      const { paving, ...rest } = curr.groundCover ?? {};
+      const { paving, land: _l, ...rest } = curr.groundCover ?? {};
       msg.cover = paving && isRoadMap(paving) ? (rest as GroundCover) : curr.groundCover;
     }
     if (this.placeOf !== this.epoch) {
