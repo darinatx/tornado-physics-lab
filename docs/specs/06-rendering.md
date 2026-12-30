@@ -405,11 +405,12 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   funnel and the tubes where the near-ground swirl V_max·S_peak gives Δp(r) ≥
   ρ·g·H_f·(1 − z/H); a moister inflow (smaller DPD) lowers the tip, and a DPD at or above
   H / 125 gives v1.23's rule (with that swirl). The storm view's funnel reaches up to the wall
-  cloud's base whatever H_f is.
+  cloud's base whatever H_f is. *(v1.54)* In the storm view the first air to condense is the ordinary inflow (DPD = H / 125); the storm's damper air reaches the core over
+  14 to 48 s, and while the vortex is unsettled the spread swings by up to 1.15 °C either way.
 - **REND-24** *(v1.24)*: The debris cloud's strength is clamp((u − u_t) / 35, 0, 1) for the peak
   ground wind u at 3 m around the core (v1.26: the vortex's own, without translation or storm
   wind, so neither changes it): none for a tornado whose ground wind stays under u_t, more for
-  a stronger one; both views take it from the same function.
+  a stronger one; both views take it from the same function. *(v1.54)* The storm view adds the first low whirl of dust, before the funnel is down: at least 0.45 · smoothstep((u − 13) / 24).
 - **REND-36** *(v1.42)*: Vehicles (Spec 23) are instanced, one mesh a kind within its real size: about 150 triangles near
   the camera and a simpler shape (50 at most) from afar, each at its own pose and in its own color. A
   garaged one is drawn where it stands.
@@ -473,12 +474,12 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
   updraft, at the mesocyclone's rate. Drawn at 5 or 60 frames a second it has turned as far, to 1%. When the drawn time starts again, so does
   the angle, so a run looks the same each time; in the whole storm's life cycle that time runs on, and so does the turning.
 - **REND-71** *(v1.54)*: The storm view's funnel forms at the speed its cloud can. Its tip goes down at most 45 m/s and up at most 22 m/s; a stretch the tip has just reached is at most 14 m in radius, and
-  thickens by at most 2.5 m/s plus 0.06 of its radius a second (thins by 4 m/s and 0.1). Given time it is the rule's funnel (REND-22, REND-28), to 1%. Drawn at 10 or 60 frames a second it is as far along, to 5%.
+  thickens by at most 2.5 m/s plus 0.06 of its radius a second (thins by 4 m/s and 0.1). Given time it is the rule's funnel (REND-22, REND-28), to 3% (its levels are 15 m apart). Drawn at 10 or 60 frames a second it is as far along, to 5%.
   A jump in time, back or by more than 1.5 s, shows the rule's funnel at once. The physics' pressure, winds and damage don't read any of it.
 - **REND-72** *(v1.54)*: In the storm view an inner vortex's tube never reaches past 1.05 of the drawn funnel's radius at its height, at any moment of any preset's life: it shows as a rib in the funnel's side, not
   as a leg beside it. While the funnel forms its tubes come in with it, and an LP storm's funnel has none.
-- **REND-73** *(v1.54)*: An LP storm's funnel is slender: its inflow's dew-point spread is 4 °C at least (the Display setting, where that is drier), and its radius is at most 0.62 of what a Classic storm's is at the same height under the same tornado,
-  0.22 at the ground. Classic and HP storms follow the setting.
+- **REND-73** *(v1.54)*: An LP storm's funnel is slender: its inflow's dew-point spread is 4 °C at least (the Display setting, where that is drier), and it may reach out less far from the axis than a Classic storm's (REND-28's r_cap): 0.22 of it at the ground,
+  growing evenly to 0.62 at the wall cloud's base. Under the same tornado it is at most 0.7 as wide. Classic and HP storms follow the setting.
 - **REND-31** *(v1.28)*: The storm view's ground dust layer: dust lifted from the ground around
   the tornado, carried in its inflow layer. Its density at the ground is the dust flux of the
   ground wind relative to full strength's, min(1, F(u) / F(u_t + 35 m/s)) with

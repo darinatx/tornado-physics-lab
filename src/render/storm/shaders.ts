@@ -233,6 +233,8 @@ export const bakeDensityFrag = /* glsl */ `
       if (!fine && h > 6.5) { // the anvil thins to a veil downwind, its thin edges first (its far end was a glassy sheet with a bright rim)
         float farA = smoothstep(20.0, 62.0, dot(en - towerAxis(h), uShearV));
         cloud *= mix(1.0, 0.5 * smoothstep(0.3, 1.7, c), farA);
+        // away from the tower its sides fray out over kilometres too (cut off sharply they shone as a scalloped rim)
+        cloud *= mix(1.0, 0.75 * smoothstep(0.2, 2.4, c), smoothstep(6.0, 16.0, length(en - towerAxis(h))) * (1.0 - farA));
       }
       // Striations: on a rotating updraft's lower part, smooth bands spiralling round it (the
       // mesocyclone's laminar inflow wrapping in), ~0.7 km apart, turning with the rotation

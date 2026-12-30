@@ -203,6 +203,9 @@ export const STORM_BAKE = {
    *  1920 × 1080 buffer), blended over ~7 traced frames. Chosen by comparing pictures and motion drawn from the same moment
    *  (Spec 11, "Grids rebuilt less often"). */
   lag: 8,
+  /** The same while the storm waits for a tornado (m; v2.13): at real time it is then rebuilt every `maxEvery` frames, as when it stood still. Measured:
+   *  at `lag` the waiting storm took up to 36% longer to draw than one that stood still. */
+  waitingLag: 24,
   /** Most frames between rebuilds while the storm moves: a rebuild refreshes part of each grid, so
    *  this bounds how stale its lighting gets (~0.27 s at 60 fps; v2.8, 8 before). */
   maxEvery: 16,

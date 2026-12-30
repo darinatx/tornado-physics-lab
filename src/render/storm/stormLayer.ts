@@ -926,6 +926,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
   const pacer = new BakePacer();
   const work = new BakeWork(); // the rebuild under way: some layers each frame (STORM-19)
   let bakeThis = true; // whether one begins: set once a frame, after the parcels step
+  let bakeDt = 0; // the storm time the rebuilds are paced by (s a frame)
   const bakeNow = (): boolean => frame === 0 || (!stormParams.skip.grids && bakeThis);
   let needWarm = true; // the parcel clouds must be (re)built up to the storm's time
   stormParams.restore = () => {
@@ -1213,7 +1214,8 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
         const E = stepParcels(snap, g, st, pm.flank);
         // rebuild the grids once the cloud could have moved far enough to show (STORM-19); after a
         // jump in time (the parcels rebuilt) at once
-        bakeThis = pacer.due(frame, clock.stormDt, stormParams.bakeEvery, stormParams.bakePacing) || skyReset;
+        bakeDt = snap.time > 0 ? clock.stormDt : (clock.stormDt * STORM_BAKE.lag) / STORM_BAKE.waitingLag; // (STORM-35)
+        bakeThis = pacer.due(frame, bakeDt, stormParams.bakeEvery, stormParams.bakePacing) || skyReset;
         prof.mark("bake");
         // (what is left of the last rebuild goes first: it reads the parcels, the rain and the rectangles as they were)
         if (bakeNow()) prof.gpu("bake", () => work.finish());
@@ -1253,7 +1255,7 @@ function createLayer(renderer: THREE.WebGLRenderer, renderOrig: Render) {
         // (a jump in time, or a new storm: all at once)
         const whole = skyReset;
         if (bakeThis) work.begin(bakeJobs(1));
-        work.run(whole ? 1 : pacer.share(clock.stormDt, stormParams.bakeEvery, stormParams.bakePacing));
+        work.run(whole ? 1 : pacer.share(bakeDt, stormParams.bakeEvery, stormParams.bakePacing));
       });
 
       // Haze: the sim's fog (2.5 → 12 km) suits its small town, but it washes a 12 km-tall storm

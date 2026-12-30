@@ -99,7 +99,7 @@ Spec 06; debris cloud) is baked into a small grid around it and drawn inside the
 - **Rain** hangs in shafts 1–2 km across from an uneven cloud base, and leans with the storm's own wind (STORM-36). Within 13 m of a camera in the rain, single drops fall and blow along in the sim's wind there. Wet pavement
   darkens and mirrors the sky. Snow and rain fall out of the anvil over the heavy echo.
 - **Light.** Light scattered many times fills cloud softly, creases between lumps are darker than their crowns, and the bright horizon lights the base from the side: three level rays baked with the grids below 3.4 km above the base.
-- **The anvil** hangs in pouches and streaks near the tower and thins to a veil from 20 to 62 km downwind. A storm that has lost its updraft evaporates from below.
+- **The anvil** hangs in pouches and streaks near the tower frays out at its sides beyond 6 to 16 km from it, and thins to a veil from 20 to 62 km downwind. A storm that has lost its updraft evaporates from below.
 
 ### Life cycle
 
@@ -458,7 +458,8 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 - **STORM-34** *(v2.13)* The wall cloud and the tower are one cloud: with a mature Classic, LP or HP storm, over less than 15% of the wall cloud within 1.8 km of the tornado's axis is there a layer of clear air (150 m or more) between it and cloud above it, up to
   4.2 km. (Without the neck over a quarter of a Classic storm's.) The storm keeps to its limit of 9,400 pieces, and the rain cloud leaves the updraft's own 300 of them.
 - **STORM-35** *(v2.13)* While the mature storm waits for a tornado (sim time 0) its clouds move at the sim's chosen speed, and stand still while it is paused; when the tornado starts, their time goes on from there without a jump. In the wall cloud, pieces within
-  1 km of the tornado's axis circle it counter-clockwise, on average at 60 to 140% of the low-level wind above. The sim's own time and its results don't change.
+  1 km of the tornado's axis circle it counter-clockwise, on average at 60 to 140% of the low-level wind above. Its grids are rebuilt after 24 m of cloud motion, not STORM-19's 8, at most 16 frames apart:
+  at real time as often as when it stood still. The sim's own time and its results don't change.
 - **STORM-36** *(v2.13)* The rain leans with the wind it falls through: sideways by the storm-relative ground wind over a fall speed of 8 m/s, in km per km of height, at most 1.1; none where there is no wind.
 
 ## Simplifications
@@ -689,8 +690,9 @@ The app opens with the Mature storm over the town, the Classic type, at the Star
 
 ## Changelog
 
-- v2.13 (2026-12-30, asked for by the user after a mock-up): the clouds and the rain: a wall cloud that turns, with scud, and joins the tower (STORM-34), a storm that keeps turning while it waits (STORM-35), rain that leans with the wind (STORM-36), softer light, a thinner far
-  anvil. Drawing only: no change to the sim's time, winds or damage. The tornado is Spec 06 v1.54, the hook Spec 20 v1.9. **Cost:** @@COST@@ Approved.
+- v2.13 (2026-12-30, asked for by the user after a mock-up): the clouds and the rain: a wall cloud that turns, with scud, and joins the tower (STORM-34), a storm that keeps turning while it waits (STORM-35), rain that leans with the wind (STORM-36), softer light, a far
+  anvil that thins and frays out at its sides (it ended in a bright scalloped rim). Drawing only: no change to the sim's time, winds or damage. The tornado is Spec 06 v1.54, the hook Spec 20 v1.9. **Cost:** high quality, 1920 × 1080, old and new drawn in turns: the waiting storm 11 to 22% faster in four views (up to 36% slower before STORM-35's rebuild pace); with a tornado, both at the same second, 8 to 10% slower
+  at 1.5 km and 800 m, about 5% in the Chaser view. Approved.
 - v2.12 (2026-12-28, found by the user): after the tornado the storm keeps its shape: the drift ends with it, and the storm's life goes on (STORM-32, STORM-22). Far cloud loses its white dots (STORM-33). Nothing changes while there is a tornado, in the
   physics or its results. **Cost:** none in the physics. In the graphics card's time −0.1 to +0.3 ms a frame (the storm's passes, 6 to 11 ms at 1536 × 1152 on an M5; Start view, Chaser, Reference and from 26 km up, both rules switched in turn in one page): within the noise. Approved.
 - v2.11 (2026-12-28, Phase 15): the tornado hands over W_max times its shape at the cloud base (STORM-26), not 99.9% of it: Spec 01 v4.0's updraft is whole from 500 m up. Approved.

@@ -744,6 +744,9 @@ describe("Spec 11 v1.6 — grids rebuilt as the cloud moves", () => {
   test("STORM-19: a rebuild once the fastest cloud could have moved 8 m, at most 16 frames apart, never more often than the tier", () => {
     expect(STORM_BAKE.fastestCloud).toBe(40);
     expect(STORM_BAKE.lag).toBe(8);
+    // v2.13 (STORM-35): while it waits, 24 m: at real time on a 60 Hz screen that is every 16 frames, as when it stood still
+    expect(STORM_BAKE.waitingLag).toBe(24);
+    expect(STORM_BAKE.waitingLag / (STORM_BAKE.fastestCloud / 60)).toBeGreaterThan(STORM_BAKE.maxEvery);
     // the first frame always bakes
     expect(run(1, 1 / 60)[0]).toBe(0);
     const every = (bakes: number[], n: number) => {
