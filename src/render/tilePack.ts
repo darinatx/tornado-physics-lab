@@ -7,7 +7,7 @@ import { SCENE_LIGHTS, TOWN_VIEW } from "../config/render";
 import { TILE } from "../config/towns";
 import { BLOCK_TYPES } from "../config/blockTypes";
 import { createBlocks } from "../core/blocks/damage";
-import { BLOCK_ROOF_COLOR, blockWallColor } from "../core/blocks/pieces";
+import { blockRoofColor, blockWallColor } from "../core/blocks/pieces";
 import type { BlockSpec } from "../core/blocks/types";
 import { createHouse } from "../core/damage/building";
 import type { Building, HouseSpec } from "../core/damage/types";
@@ -109,7 +109,7 @@ export function packTyped(b: BlockSpec, cx: number, cz: number): number[] {
   const t = BLOCK_TYPES[b.type];
   const top = heightOf(b);
   const rise = Math.max(((t.pitch ?? 0) * b.depth) / 2, t.spire?.height ?? 0);
-  return [signed(b.x - cx), signed(b.z - cz), pair(b.width, b.depth), pair(top, rise), blockWallColor(b), BLOCK_ROOF_COLOR[b.type], turnOf(b.yaw), 0];
+  return [signed(b.x - cx), signed(b.z - cz), pair(b.width, b.depth), pair(top, rise), blockWallColor(b), blockRoofColor(b), turnOf(b.yaw), 0];
 }
 /** A barn or a bin as a plain box with a gable: a bin as wide as a square of its area. */
 export function packShed(b: Shed, cx: number, cz: number): number[] {

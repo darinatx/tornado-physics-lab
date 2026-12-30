@@ -2,7 +2,7 @@
  * The EF scale's damage tables (Spec 22): expected, lower-bound and upper-bound wind speeds, mph,
  * 3-s gust at 10 m over open terrain. DI 2–23: WSEC, "A Recommendation for an Enhanced Fujita
  * Scale" (2006), read from spc.noaa.gov/efscale. C-3: Environment Canada's EF scale, heritage
- * churches (km/h, converted). Texts are short forms of the scale's own.
+ * churches (km/h, converted). DI 1: the 2006 report's page A-2 (Spec 25). Texts are short forms of the scale's own.
  */
 import { DI2_DODS } from "./buildings";
 
@@ -20,7 +20,7 @@ export interface DodRow {
   destroyed?: true;
 }
 
-export type DiId = 2 | 3 | 4 | 5 | 9 | 10 | 11 | 12 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 23 | 24 | "C-3";
+export type DiId = 1 | 2 | 3 | 4 | 5 | 9 | 10 | 11 | 12 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 23 | 24 | "C-3";
 
 export interface DamageIndicator {
   name: string;
@@ -33,6 +33,20 @@ const row = (dod: number, expected: number, lower: number, upper: number, text: 
 const lost = (r: DodRow): DodRow => ({ ...r, destroyed: true });
 
 export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
+  1: {
+    name: "Small barn or farm outbuilding",
+    code: "SBO",
+    rows: [
+      row(1, 62, 53, 78, "Threshold of visible damage"),
+      row(2, 74, 61, 91, "Loss of roof panels"),
+      row(3, 83, 68, 102, "Collapse of doors"),
+      row(4, 90, 78, 110, "Major loss of roof panels"),
+      row(5, 93, 77, 114, "Uplift or collapse of roof structure"),
+      row(6, 97, 81, 119, "Collapse of walls"),
+      lost(row(7, 99, 83, 118, "Overturning or sliding of the entire structure")),
+      lost(row(8, 112, 94, 131, "Total destruction of the building")),
+    ],
+  },
   2: { name: "One- or two-family residence", code: "FR12", rows: DI2_DODS },
   3: {
     name: "Single-wide manufactured home",

@@ -222,10 +222,11 @@ export class BlockColliders {
       const y0 = w.y0;
       const y1 = y0 + b.storyHeight;
       if (o) {
-        part(-L, -o.half, y0, y1);
-        part(o.half, L, y0, y1);
-        part(-o.half, o.half, y0, o.y0);
-        part(-o.half, o.half, o.y1, y1);
+        const [u0, u1] = [o.u - o.half, o.u + o.half];
+        part(-L, u0, y0, y1);
+        part(u1, L, y0, y1);
+        part(u0, u1, y0, o.y0);
+        part(u0, u1, o.y1, y1);
       } else part(-L, L, y0, y1);
       if (T.parapet > 0 && !noParapet(w, st) && (!w.story || !this.framed)) part(-L, L, b.height, b.height + T.parapet, PARAPET_PLANE + w.face);
     };

@@ -8,7 +8,7 @@ import { createBlockBuilding, updateBlockBuilding } from "../../src/core/blocks/
 import { blockColumns, entryPlace, randomBlockSpec, worldToBlock } from "../../src/core/blocks/layout";
 import { uniformWind } from "../../src/core/blocks/passes";
 import { blockReport, equivalentHouseDod, isDestroyed, surveyMph } from "../../src/core/blocks/rating";
-import { OPEN_JOISTS } from "../../src/core/blocks/pieces";
+import { blockRoofColor, OPEN_JOISTS } from "../../src/core/blocks/pieces";
 import { BAY, BAY_GONE, CELL, CELL_GONE } from "../../src/core/blocks/types";
 import { unitBox } from "../../src/core/blocks/unit";
 import { blockInstances, blockSlots, BLOCK_COLORS, createBlockLayer, wholeBoxes } from "../../src/render/blocks";
@@ -82,7 +82,9 @@ describe("typed buildings drawn, inspected and reported", () => {
     const whole = blockInstances(b, false);
     expect(whole.length).toBeLessThanOrEqual(blockSlots(b));
     expect(count(whole, t.glassTop ? BLOCK_COLORS.louver : HOUSE_COLORS.glass)).toBe(b.bays.filter((w) => w.glass).length);
-    expect(count(whole, BLOCK_COLORS.roof[type])).toBe(lid + spire);
+    // (A shed's trim is its roof's color: only the slopes are counted.)
+    const roofs = (list: typeof whole) => count(t.farm ? list.filter((i) => i.q[0] || i.q[2]) : list, blockRoofColor(b));
+    expect(roofs(whole)).toBe(lid + spire);
     // (A mobile home's floor is one more, on its piers.)
     // (A framed building's floors never go: a slab each.)
     expect(count(whole, BLOCK_COLORS.floorEdge)).toBe(framed ? b.stories - 1 : b.cells.length - lid + (t.unit ? 1 : 0));
@@ -103,16 +105,16 @@ describe("typed buildings drawn, inspected and reported", () => {
     const pane = b.bays[plain]!.glass ? 4 : 0; // (the wall round it is four boxes, not one)
     b.bayState[plain]! |= BAY.wall | BAY.trim | BAY.parapet | BAY.glass;
     const gone = blockInstances(b, false);
-    // Its trim is a sign band or a fascia at the eave, or a mobile home's skirting; a gable end has none.
+    // Its trim is a sign band or a fascia at the eave, or a mobile home's skirting; a gable end has none, but for a farm building's corner boards.
     const w = b.bays[plain]!;
-    const trim = t.unit || (!w.story && !(b.rise > 0 && w.face % 2 === 0)) ? 1 : 0;
+    const trim = t.unit || t.farm || (!w.story && !(b.rise > 0 && w.face % 2 === 0)) ? 1 : 0;
     const over = t.timber ? 1 : 0; // the stone over an old window, or a shop's sign
     expect(gone.length).toBe(whole.length - 1 - pane - trim - over - (t.parapet > 0 && !w.story ? 1 : 0) + (metal ? 2 : 0));
     b.bayState[plain] = 0;
     const c = Math.min(3, lid - 1);
     b.cellState[c] = CELL.cover | CELL.deck;
     const open = blockInstances(b, false);
-    expect(count(open, BLOCK_COLORS.roof[type])).toBe(lid + spire - 1);
+    expect(roofs(open)).toBe(lid + spire - 1);
     expect(count(open, joist)).toBe(OPEN_JOISTS);
     b.cellState[c] = CELL.cover | CELL.deck | CELL.roof | CELL.hvac;
     expect(count(blockInstances(b, false), joist)).toBe(0);

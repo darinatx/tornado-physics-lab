@@ -25,7 +25,7 @@ import { ALL_HOUSE, clipEnvelope, clipSlab, dirToWorld, failedHouseKeys, housePa
 import type { EnvelopeHit, Extent, ImpactTargets, PlaneId, Surface } from "../impact/envelope";
 import { resolveImpact } from "../impact/impact";
 import { arrives, bounce, floorUnder, halfExtentAlong, nearVehicle, reachOf, touchesPiece, touchesVehicle, unbury, vehicleTouchesTree, wallBetween } from "../impact/contact";
-import { blockPartsTouched, blockPlaneOpen, blockShiftCarries, blockSurfaceAt, blockUnder, clipBlock, failedPartKey, floorCellUnder, floorY, isRoofPlane, nearBlock, resolveBlockImpact } from "../blocks/contact";
+import { blockPartsTouched, blockPlaneOpen, blockShiftCarries, blockSurfaceAt, blockUnder, clipBlock, failedPartKeys, floorCellUnder, floorY, isRoofPlane, nearBlock, resolveBlockImpact } from "../blocks/contact";
 import type { BlockHit } from "../blocks/contact";
 import { blockToWorld } from "../blocks/layout";
 import { blockPieces } from "../blocks/pieces";
@@ -2352,14 +2352,12 @@ export class DebrisField {
   spawnFromBlock(b: BlockBuilding, rec: BlockFailure, time = rec.time): void {
     if (this.lodged.size) {
       const bays = b.bays.length;
-      if (rec.part === "door" || rec.part === "wall" || rec.part === "endWall" || (rec.part === "panel" && rec.index < bays)) this.releaseKeys([`${b.id}:w:${rec.index}`]);
+      if (rec.part === "door") this.releaseKeys(failedPartKeys(b, rec.part, rec.index).map((k) => `${b.id}:${k}`));
+      else if (rec.part === "wall" || rec.part === "endWall" || (rec.part === "panel" && rec.index < bays)) this.releaseKeys([`${b.id}:w:${rec.index}`]);
       else if (rec.part === "deck" || rec.part === "roof" || rec.part === "purlin" || rec.part === "panel") this.releaseKeys([`${b.id}:r:${rec.part === "panel" ? rec.index - bays : rec.index}`]);
     }
     if (rec.part === "roll") this.leaveBlock(b, time);
-    else if (this.onRoof.size) {
-      const key = failedPartKey(b, rec.part, rec.index);
-      if (key) this.dropFromRoof(`${b.id}:${key}`, b, time);
-    }
+    else if (this.onRoof.size) for (const key of failedPartKeys(b, rec.part, rec.index)) this.dropFromRoof(`${b.id}:${key}`, b, time);
     if (rec.part === "shell" || rec.part === "chassis" || rec.part === "wreck") {
       this.breakUnit(b, rec, time);
       return;

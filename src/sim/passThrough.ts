@@ -314,7 +314,8 @@ function crossesBlock(b: BlockBuilding, a: Vec3, c: Vec3): { kind: ViolationKind
     const pane = T.shopFront && !b.plain && face === 3 && w.story === b.stories - 1 ? T.shopFront : T.glass;
     const opening =
       (w.glass && open(i, 2, "glass") && inside(w.glassArea / pane.height / 2, w.y0 + (pane.sill ?? GLASS_SILL), w.y0 + (pane.sill ?? GLASS_SILL) + pane.height)) ||
-      (w.door && open(i, 4, "door") && inside(T.door.width / 2, w.y0, w.y0 + T.door.height));
+      (w.gate && open(i, 4, "door") && l.y <= w.y0 + w.gate.size.height + EDGE && u - w.u >= w.gate.from - EDGE && u - w.u <= w.gate.to + EDGE) ||
+      (w.door && !w.gate && open(i, 4, "door") && inside(T.door.width / 2, w.y0, w.y0 + T.door.height));
     const stands = !(st & 1) && (l.y > b.height ? !bare : !opening);
     if (stands) pieces.push({ kind, at: l, detail: l.y > b.height ? "parapet" : `wall on face ${face}` });
   }

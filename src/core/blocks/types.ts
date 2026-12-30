@@ -1,4 +1,4 @@
-import type { BlockCapacities, BlockPart, BlockTypeId } from "../../config/blockTypes";
+import type { BlockCapacities, BlockPart, BlockTypeId, Gate } from "../../config/blockTypes";
 import type { ConstructionClass } from "../../config/buildings";
 import type { DiId } from "../../config/damageIndicators";
 import type { MissileInfo } from "../damage/types";
@@ -33,6 +33,8 @@ export interface BlockSpec {
   penthouse?: true;
   /** So many overhead doors side by side, one bay from the corner at the wall's end toward local +X, or −X if negative (Spec 22 v1.23); absent: spread along it. */
   docks?: number;
+  /** Its large door, where its site puts it (Spec 25; absent: as its type has it). */
+  gate?: Gate;
   /** Its entry doors on the ground story, where a walk leads to them (Spec 22 v1.24): only drawn, as part of the wall they are in. */
   entries?: readonly Entry[];
   /** Ordinary windows along its front too, where its type has a storefront (Spec 22 v1.26). */
@@ -83,6 +85,9 @@ export interface WallBay {
   readonly bearing: boolean;
   readonly glass: boolean;
   readonly door: boolean;
+  /** Its part of a door wider than a bay (Spec 25): from and to along the face from the bay's middle (m), and all the bays it is in;
+   *  the first of them counts and carries it. */
+  readonly gate?: { readonly from: number; readonly to: number; readonly bays: readonly number[]; readonly size: Gate };
   readonly canopy: boolean;
   /** What braces its ends within a wall height: a corner bay of the next face (index ≥ 0 into
    *  bays), or a cross wall (−1 − index), or null. */

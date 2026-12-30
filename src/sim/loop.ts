@@ -58,7 +58,7 @@ import { resolveImpact } from "../core/impact/impact";
 import { townState } from "./townColliders";
 import { tunnelState } from "./tunnelFlow";
 import { pressureAt } from "../core/wind/pressure";
-import { blockSurfaceAt, failedPartKey, resolveBlockImpact } from "../core/blocks/contact";
+import { blockSurfaceAt, failedPartKeys, resolveBlockImpact } from "../core/blocks/contact";
 import type { BlockBuilding } from "../core/blocks/types";
 import { blockTownState } from "./blockColliders";
 import type { BlockTownState } from "./blockColliders";
@@ -1030,8 +1030,7 @@ export function createSim(
         }
         debris.spawnFrom(b, rec);
       }, (b, rec) => {
-        const key = heavy && failedPartKey(b, rec.part, rec.index);
-        if (key) lagBlocks.sent(b.id, key, heavyN);
+        if (heavy) for (const key of failedPartKeys(b, rec.part, rec.index)) lagBlocks.sent(b.id, key, heavyN);
         if (rec.part === "slide") {
           debris.shiftBuilding(b, null, rec.time);
           if (heavy) lagShifts.slid(b, null, heavyN, heavyPieces.values());

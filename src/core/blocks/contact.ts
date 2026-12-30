@@ -107,16 +107,17 @@ export function bayAt(b: BlockBuilding, face: number, l: Vec3): number {
   return storyAt(b, l.y) * ringOf(b) + first + clampIndex((t.x * l.x + t.z * l.z) / len + 0.5, n);
 }
 
-/** Half widths and heights of a bay's opening (m), centered on the bay; null: none. */
-export function bayOpening(b: BlockBuilding, i: number): { half: number; y0: number; y1: number } | null {
+/** Half widths and heights of a bay's opening (m), its middle `u` along the face from the bay's (a wide door's part may lie to one side); null: none. */
+export function bayOpening(b: BlockBuilding, i: number): { u: number; half: number; y0: number; y1: number } | null {
   const w = b.bays[i]!;
   const t = BLOCK_TYPES[b.type];
   if (w.glass) {
     const g = glassOf(t, w.face, w.story === b.stories - 1, b.plain);
     const sill = w.y0 + (g.sill ?? GLASS_SILL);
-    return { half: w.glassArea / g.height / 2, y0: sill, y1: sill + g.height };
+    return { u: 0, half: w.glassArea / g.height / 2, y0: sill, y1: sill + g.height };
   }
-  if (w.door) return { half: t.door.width / 2, y0: w.y0, y1: w.y0 + t.door.height };
+  if (w.gate) return { u: (w.gate.from + w.gate.to) / 2, half: (w.gate.to - w.gate.from) / 2, y0: w.y0, y1: w.y0 + w.gate.size.height };
+  if (w.door) return { u: 0, half: t.door.width / 2, y0: w.y0, y1: w.y0 + t.door.height };
   return null;
 }
 
@@ -144,7 +145,7 @@ export function blockSurfaceAt(b: BlockBuilding, plane: number, l: Vec3): BlockS
   const o = bayOpening(b, i);
   if (o) {
     const t = faceTangent(plane);
-    if (Math.abs(t.x * l.x + t.z * l.z - w.u) <= o.half && l.y >= o.y0 && l.y <= o.y1) {
+    if (Math.abs(t.x * l.x + t.z * l.z - w.u - o.u) <= o.half && l.y >= o.y0 && l.y <= o.y1) {
       if (st & (w.glass ? BAY.glass : BAY.door)) return OPEN;
       return { kind: w.glass ? "glass" : "door", index: i };
     }
@@ -448,8 +449,17 @@ export function solidOverlaps(b: BlockBuilding, pos: Vec3, q: readonly number[],
   return true;
 }
 
+/** The keys of the parts a failure took: a wide door is in several bays. */
+export function failedPartKeys(b: BlockBuilding, part: BlockPart, index: number): readonly string[] {
+  const gate = part === "door" ? b.bays[index]!.gate : undefined;
+  if (gate) return gate.bays.map((i) => `w:${i}`);
+  const key = failedPartKey(b, part, index);
+  return key ? [key] : NONE;
+}
+const NONE: readonly string[] = [];
+
 /** The key of the part a failure took, or null for one nothing rests on or leans against. */
-export function failedPartKey(b: BlockBuilding, part: BlockPart, index: number): string | null {
+function failedPartKey(b: BlockBuilding, part: BlockPart, index: number): string | null {
   const bays = b.bays.length;
   switch (part) {
     case "deck":

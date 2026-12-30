@@ -11,6 +11,7 @@ export const BLOCK_TYPE_IDS = [
   "singleWide", "doubleWide", "apartments", "schoolWing", "schoolGym", "churchNave", "churchSteeple",
   "lowRise", "midRise", "highRise", "hospitalMain", "hospitalWing", "highWing", "highGym", "auditorium", "mallHall", "mallAnchor", "penthouse",
   "oldBrick",
+  "barn", "machineShed",
 ] as const;
 export type BlockTypeId = (typeof BLOCK_TYPE_IDS)[number];
 
@@ -32,6 +33,8 @@ export const BUILDING_KINDS = {
   highSchool: ["highWing", "highWing", "highGym", "auditorium"],
   mall: ["mallHall", "mallAnchor", "mallAnchor", "mallHall", "mallAnchor", "mallHall", "mallAnchor"],
   oldBrick: ["oldBrick"],
+  barn: ["barn"],
+  machineShed: ["machineShed"],
 } as const satisfies Record<string, readonly BlockTypeId[]>;
 export type BuildingKind = keyof typeof BUILDING_KINDS;
 export const BUILDING_KIND_IDS = Object.keys(BUILDING_KINDS) as readonly BuildingKind[];
@@ -106,6 +109,9 @@ const FRAMED_LABEL: Partial<Record<BlockPart, string>> = {
   frame: "Frame permanently deformed",
 };
 
+/** Barns' and machine sheds' (Spec 25). */
+const BARN_LABEL: Partial<Record<BlockPart, string>> = { trim: "Edge trim", deck: "Roof panels", door: "Large door", roof: "Roof structure (trusses)", wall: "Walls (posts and siding)" };
+
 /** A part's name on a building whose own differs. */
 export const BLOCK_TYPE_PART_LABEL: Partial<Record<BlockTypeId, Partial<Record<BlockPart, string>>>> = {
   singleWide: { trim: "Skirting", glass: "Windows", roof: "Roof structure" },
@@ -120,6 +126,8 @@ export const BLOCK_TYPE_PART_LABEL: Partial<Record<BlockTypeId, Partial<Record<B
   highGym: { trim: "Eaves and gutters", crossWall: "Walls between classrooms" },
   auditorium: { trim: "Eaves and gutters", crossWall: "Walls between classrooms" },
   oldBrick: { trim: "Cornice", glass: "Windows", wall: "Brick walls", roof: "Roof structure (wooden joists)" },
+  barn: BARN_LABEL,
+  machineShed: BARN_LABEL,
 };
 /** A type's name for several: "churches". */
 export const blockTypePlural = (type: BlockTypeId): string => {
@@ -188,6 +196,8 @@ export interface BlockType {
   /** Overhead doors: every n-th bay of a face, or a count spread along it. */
   doors: { face: 1 | 3; every?: number; count?: number } | null;
   door: { width: number; height: number };
+  /** One large door wider than a bay, at the middle of a face, unless its site says otherwise (`BlockSpec.gate`; Spec 25). */
+  gate?: Gate;
   /** Parapet height (m); 0: none. */
   parapet: number;
   /** Canopy depth along the front (m); 0: none. `canopyBays`: only the front's middle bays. */
@@ -223,6 +233,8 @@ export interface BlockType {
   onRoof?: true;
   /** What the walls are made of: what they break into, and what sticks in them. */
   walls: "block" | "concrete" | "metal" | "wood";
+  /** A farm building (Spec 25): roof panels right on the purlins, with no covering over them, and an earth floor. */
+  farm?: true;
   /** Wooden floors and roof in brick walls, unlike a store's of steel (Spec 22 v1.26). */
   timber?: true;
   /** Dead load of an upper floor (Pa). */
@@ -233,6 +245,13 @@ export interface BlockType {
   spire?: { height: number; width: number; mass: number };
   /** A mobile home as one body (Spec 22, Mobile homes). */
   unit?: UnitType;
+}
+
+/** A large door: the face it is in the middle of, and its size (m). */
+export interface Gate {
+  readonly face: 0 | 1 | 2 | 3;
+  readonly width: number;
+  readonly height: number;
 }
 
 export interface UnitType {
@@ -1028,6 +1047,71 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     timber: true,
     floorDead: 1000, // joists, two layers of boards, plaster, ~20 psf
   },
+  // Farm buildings (Spec 25): posts, trusses and panels; at most the 232 m² of the scale's first damage indicator.
+  barn: {
+    id: "barn",
+    panelLabel: "Barn wall section",
+    label: "Barn",
+    di: 1,
+    family: "box",
+    width: [13, 18],
+    depth: [9.5, 12.5],
+    height: 4.2,
+    pitch: 0.75,
+    bay: 2.44,
+    shopBays: null,
+    glassEvery: 0,
+    glass: { width: 0, height: 0 },
+    doors: null,
+    door: { width: 0, height: 0 },
+    gate: { face: 0, width: 3.6, height: 3.7 },
+    parapet: 0,
+    canopy: 0,
+    hvacPer: 0,
+    hvacMass: HVAC_MASS,
+    bearing: [1, 3],
+    columns: false, // trusses from wall to wall
+    roofDead: 350, // boards under sheet metal on heavy rafters, ~7 psf
+    deckDead: 180,
+    wallWeight: 220, // 25 mm boards on timber posts and girts
+    wallThickness: 0.2,
+    baseStrength: 0.1, // its posts stand on a stone foundation
+    parapetWeight: 0,
+    walls: "wood",
+    farm: true,
+  },
+  machineShed: {
+    id: "machineShed",
+    panelLabel: "Shed wall section",
+    label: "Machine shed",
+    di: 1,
+    family: "box",
+    width: [15, 19],
+    depth: [10, 12.2],
+    height: 4.1,
+    pitch: 0.3,
+    bay: 2.44, // post spacing, 8 ft
+    shopBays: null,
+    glassEvery: 0,
+    glass: { width: 0, height: 0 },
+    doors: null,
+    door: { width: 0, height: 0 },
+    gate: { face: 3, width: 6, height: 3.5 },
+    parapet: 0,
+    canopy: 0,
+    hvacPer: 0,
+    hvacMass: HVAC_MASS,
+    bearing: [1, 3],
+    columns: false,
+    roofDead: 140, // 29-gauge sheet 2.8 kg/m², purlins and trusses, ~3 psf
+    deckDead: 30,
+    wallWeight: 100, // sheet, girts and 6 × 6 posts
+    wallThickness: 0.15,
+    baseStrength: 0.3, // the soil round its posts, against the posts (Spec 25, decision 5)
+    parapetWeight: 0,
+    walls: "metal",
+    farm: true,
+  },
 };
 
 /** External pressure coefficients for these buildings; walls use Spec 02's `CP`. Roofs: ASCE 7-10
@@ -1372,6 +1456,21 @@ export const BLOCK_ENGINEERING: Record<BlockTypeId, BlockCapacities> = {
     wall: 4500, // N·m/m: 2,500 by the weight on it at half height, 2,000 by a bond of 0.13 MPa
     floor: 1500, // the wall on the joists' ends
   },
+  // Spec 25: with their sources there.
+  barn: {
+    trim: 900,
+    deck: 2700, // roof boards and the sheet on them
+    door: 850, // a light sliding door, ~18 psf
+    roof: 1400, // the tie from truss to post, net
+    wall: 5000, // N·m/m
+  },
+  machineShed: {
+    trim: 900,
+    deck: 2700, // 29-gauge sheet on screws, 0.61 m between purlins
+    door: 850,
+    roof: 1400,
+    wall: 4500, // N·m/m: 6 × 6 posts at 2.44 m, 24 MPa
+  },
 };
 
 /** Capacities in use: calibrated (scripts/calibrate-blocks.ts) against each type's damage table. */
@@ -1524,6 +1623,8 @@ export const BLOCK_CAPACITY: Record<BlockTypeId, BlockCapacities> = {
     wall: 6227, // 1.38×
     floor: 1500, // 1.00×
   },
+  barn: { ...BLOCK_ENGINEERING.barn },
+  machineShed: { ...BLOCK_ENGINEERING.machineShed },
 };
 
 /** What a damage rule measures: the lost share of a part, or one of these. */
@@ -1600,6 +1701,18 @@ const mall: readonly (readonly DamageRule[])[] = [
   [section(["topWall", 0.5])],
   [section(["topCross", 0.5])],
   [destroyed, any("frame")],
+];
+
+/** Barns' and machine sheds' (Spec 25). */
+const barn: readonly (readonly DamageRule[])[] = [
+  [any("trim")],
+  [any("deck")],
+  [any("door")],
+  [whole("deck", 0.3)],
+  [any("roof")],
+  [whole("anyWall", 0.25)],
+  [{ all: [{ of: "roofDown", share: 0.5 }, { of: "anyWall", share: 0.5 }] }],
+  [{ all: [{ of: "roofDown", share: 0.9 }, { of: "anyWall", share: 0.9 }] }],
 ];
 
 /** Spec 22's DOD table: for each block type, DOD d holds when any rule of row d − 1 does (an empty
@@ -1755,6 +1868,8 @@ export const DOD_RULES: Record<BlockTypeId, readonly (readonly DamageRule[])[]> 
     [whole("anyWall", 0.5)],
     [{ all: [{ of: "roofDown", share: 0.9 }, { of: "anyWall", share: 0.9 }] }],
   ],
+  barn,
+  machineShed: barn,
   // Row 3 of all three tables it is rated on.
   penthouse: [[any("trim")], [any("cover")], [any("deck"), any("anyWall"), any("roofDown")], [], [], [], [], [], [], []],
 };
@@ -1793,6 +1908,9 @@ export const BLOCK_CALIBRATION_DOD: Record<BlockTypeId, Partial<Record<CapacityK
   penthouse: { trim: 1, cover: 2, deck: 0, roof: 3, wall: 3 },
   // Its glass breaks from debris first, as a store's does.
   oldBrick: { trim: 1, cover: 2, glass: 0, deck: 0, parapet: 6, roof: 7, wall: 8, floor: 0 },
+  // Their walls fall because their roof has gone (Spec 25, decision 6).
+  barn: { trim: 1, deck: 2, door: 3, roof: 5, wall: 6 },
+  machineShed: { trim: 1, deck: 2, door: 3, roof: 5, wall: 6 },
 };
 
 /**

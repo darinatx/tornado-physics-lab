@@ -4,7 +4,7 @@
  * 3:−Z (the front). Bays line up with the roof cells behind them.
  */
 import { BLOCK_SAMPLE_HEIGHT, BLOCK_SAMPLE_SPACING, BLOCK_TYPES, BUILDING_KINDS, ENTRY } from "../../config/blockTypes";
-import type { BlockType, BlockTypeId, BuildingKind } from "../../config/blockTypes";
+import type { BlockType, BlockTypeId, BuildingKind, Gate } from "../../config/blockTypes";
 import type { ConstructionClass } from "../../config/buildings";
 import { faceTangent, LOCAL_NORMALS } from "../damage/layout";
 import type { Vec3 } from "../math/vec";
@@ -217,6 +217,13 @@ export function entryPlace(spec: BlockSpec, face: number, u: number, width: numb
   let best = 0;
   let off = Infinity;
   const offer = (v: number) => Math.abs(v - u) < off && ((best = v), (off = Math.abs(v - u)));
+  const gate = t.gate && (spec.gate ?? t.gate);
+  if (gate?.face === face) {
+    // Beside a wide door, on the side it was asked for.
+    const side = u < 0 ? -1 : 1;
+    const [near, far] = [gate.width / 2 + half, long / 2 - half];
+    return { u: side * Math.min(far, Math.max(near, Math.abs(u))), glass: false };
+  }
   let from = -long / 2;
   const glass: number[] = [];
   for (let k = 0; k <= n; k++) {
@@ -257,6 +264,21 @@ function innerOf(spec: BlockSpec, face: number, u: number, len: number, foot: nu
       return inBeside(spec, c.x + INNER_REACH * n.x, y, c.z + INNER_REACH * n.z);
     });
   return ([0.1, 0.5, 0.9].some((k) => behind(foot + k * (eave - foot))) ? BAY.glass | BAY.veneer | BAY.wall : 0) | (behind(eave + parapet - 0.05) ? BAY.trim | BAY.parapet : 0);
+}
+
+/** What of a large door (Spec 25) lies in each bay of its face: from and to along the wall from the bay's middle (m); none where another
+ *  block stands against it. */
+function gateBays(spec: BlockSpec, gate: Gate, n: number, len: number, foot: number): Map<number, readonly [number, number]> {
+  const out = new Map<number, readonly [number, number]>();
+  for (let k = 0; k < n; k++) {
+    const u = (k + 0.5 - n / 2) * len;
+    const from = Math.max(-len / 2, -gate.width / 2 - u);
+    const to = Math.min(len / 2, gate.width / 2 - u);
+    if (to - from < 0.01) continue;
+    if (spec.beside && innerOf(spec, gate.face, u, len, foot, foot + BLOCK_TYPES[spec.type].height, 0)) return new Map();
+    out.set(k, [from, to]);
+  }
+  return out;
 }
 
 export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
@@ -326,6 +348,7 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
   }
 
   const bays: WallBay[] = [];
+  const gate = t.gate && (spec.gate ?? t.gate);
   const h = t.height;
   const ring = 2 * (nx + nz);
   const lid = nx * nz;
@@ -335,12 +358,15 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
     const n = countOf[face]!;
     const ground = story === stories - 1;
     const len = face % 2 === 0 ? dz : dx;
+    const wide = gate && ground && gate.face === face ? gateBays(spec, gate, n, len, floorY) : null;
+    const wideBays = wide && [...wide.keys()].map((k) => bays.length + k);
     for (let k = 0; k < n; k++) {
       const u = (k + 0.5 - n / 2) * len;
       // Tangents run +z on face 0, −x on 1, −z on 2, +x on 3.
       const ix = face === 0 ? nx - 1 : face === 2 ? 0 : face === 3 ? k : nx - 1 - k;
       const iz = face === 1 ? nz - 1 : face === 3 ? 0 : face === 0 ? k : nz - 1 - k;
-      const door = ground && hasDoor(t, face, k, n, spec.docks);
+      const part = wide?.get(k);
+      const door = !!part || (ground && hasDoor(t, face, k, n, spec.docks));
       const foot = floorY + (stories - 1 - story) * h;
       const inner = spec.beside ? innerOf(spec, face, u, len, foot, foot + h, t.parapet) : 0;
       const glass = !door && !(inner & BAY.glass) && hasGlass(t, face, k, story === 0);
@@ -371,7 +397,8 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
         end: k === 0 || k === n - 1,
         ...(inner ? { inner } : {}),
         glassArea: glass ? glassWidth(t, face, ground, len, spec.plain) * glassOf(t, face, ground, spec.plain).height : 0,
-        doorArea: door ? t.door.width * t.door.height : 0,
+        ...(part ? { gate: { from: part[0], to: part[1], bays: wideBays!, size: gate! } } : {}),
+        doorArea: part ? (part[1] - part[0]) * gate!.height : door ? t.door.width * t.door.height : 0,
         area,
         sample: layerOf(story) + nearest(c.x, c.z),
       });

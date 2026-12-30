@@ -30,7 +30,7 @@ import {
   wallNet,
 } from "./loads";
 import { BAY, BAY_GONE, CELL, CELL_GONE, noParapet } from "./types";
-import type { BlockBuilding, BlockFailure, BlockImpact, BlockScreen, BlockSpec } from "./types";
+import type { BlockBuilding, BlockFailure, BlockImpact, BlockScreen, BlockSpec, WallBay } from "./types";
 import { unitBare, tieForce, unitBreakup, unitRoll, unitScreen, unitSlide } from "./unit";
 
 /** The calm screen can be turned off to check it changes nothing (BLDG-11). */
@@ -69,7 +69,7 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
   const none = (w: (typeof bays)[number], bit: number) => ((w.inner ?? 0) & bit) !== 0;
   count("trim", bays.filter((w) => !w.story && !none(w, BAY.trim)).length);
   count("glass", bays.filter((w) => w.glass).length);
-  count("door", bays.filter((w) => w.door).length);
+  count("door", bays.filter((w, i) => w.door && leadOf(w, i) === i).length);
   if (t.parapet > 0) count("parapet", bays.filter((w) => !w.story && !noParapet(w, 0)).length); // over the top story's walls
   count("canopy", bays.filter((w) => w.canopy).length);
   count("cover", lid);
@@ -96,6 +96,9 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     samples.set([w.x, w.y, w.z], i * 3);
   });
 
+  const capDoor = each(bays, (w) => (w.door ? cap("door") : Infinity));
+  bays.forEach((w, i) => (capDoor[i] = capDoor[leadOf(w, i)]!));
+
   const b: BlockBuilding = {
     ...spec,
     di: t.di,
@@ -117,7 +120,7 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     base: caps,
     capWall: each(bays, (w) => cap(metal ? "panel" : endWall(w.face) ? "endWall" : "wall")),
     capGlass: each(bays, (w) => (w.glass ? cap("glass") : Infinity)),
-    capDoor: each(bays, (w) => (w.door ? cap("door") : Infinity)),
+    capDoor,
     capParapet: each(bays, (w) => (t.parapet > 0 && !w.story && !none(w, BAY.parapet) ? cap("parapet") : Infinity)),
     capTrim: each(bays, (w) => (w.story || none(w, BAY.trim) ? Infinity : cap("trim"))),
     capCanopy: each(bays, (w) => (w.canopy ? cap("canopy") : Infinity)),
@@ -160,6 +163,9 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
   b.screen = blockScreen(b);
   return b;
 }
+
+/** The bay a door is counted at: its own, or the first of a wide one's (Spec 25). */
+const leadOf = (w: WallBay, i: number): number => (w.gate ? w.gate.bays[0]! : i);
 
 /** The part a wall bay counts as. */
 export const bayPart = (b: BlockBuilding, i: number): BlockPart =>
@@ -595,6 +601,12 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
     if (span && across) for (let k = c - (c % b.nx), end = k + b.nx; k < end; k++) loseCell(k, load, capacity, part);
     else if (span) for (let k = c % b.nx; k < lid; k += b.nx) loseCell(k, load, capacity, part);
   };
+  /** A door goes as one, however many bays it is in. */
+  const loseDoor = (i: number, load: number, capacity: number, sign: number, held?: BlockPart) => {
+    const w = b.bays[i]!;
+    for (const k of w.gate?.bays ?? [i]) b.bayState[k]! |= BAY.door;
+    fail("door", leadOf(w, i), w.sample, load, capacity, sign, held);
+  };
   const loseBay = (i: number, load: number, capacity: number, sign: number, held?: BlockPart) => {
     const st = b.bayState[i]!;
     if (st & BAY.wall) return;
@@ -605,7 +617,7 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
     const inner = w.inner ?? 0;
     if (b.total.veneer && !((st | inner) & BAY.veneer)) fail("veneer", i, w.sample, load, capacity, sign, part);
     if (w.glass && !(st & BAY.glass)) fail("glass", i, w.sample, load, capacity, sign, part);
-    if (w.door && !(st & BAY.door)) fail("door", i, w.sample, load, capacity, sign, part);
+    if (w.door && !(st & BAY.door)) loseDoor(i, load, capacity, sign, part);
     if (b.total.parapet && !w.story && !noParapet(w, st)) fail("parapet", i, w.sample, load, capacity, sign, part);
     if (b.total.trim && !w.story && !((st | inner) & BAY.trim)) fail("trim", i, w.sample, load, capacity, sign, part);
     if (w.canopy && !(st & BAY.canopy)) fail("canopy", i, w.sample, load, capacity, sign, part);
@@ -726,10 +738,8 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
       b.bayState[i]! |= BAY.glass;
       fail("glass", i, s, load, b.capGlass[i]!, net > 0 ? 1 : -1);
     }
-    if (w.door && !(st & BAY.door) && load > b.capDoor[i]!) {
-      b.bayState[i]! |= BAY.door;
-      fail("door", i, s, load, b.capDoor[i]!, net > 0 ? 1 : -1);
-    }
+    // (A wide one by the load at its first bay, or where debris pushes on it.)
+    if (w.door && !(st & BAY.door) && load > b.capDoor[i]! && (push || leadOf(w, i) === i)) loseDoor(i, load, b.capDoor[i]!, net > 0 ? 1 : -1);
     let p = net;
     if (storyOpen[w.story] && !lee) {
       const nv = b.normals[w.face]!;

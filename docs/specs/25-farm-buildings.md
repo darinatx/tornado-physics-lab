@@ -1,6 +1,6 @@
 # Spec 25 — Farm Buildings
 
-Status: Draft (v0.2) — Phase 16. Nothing here is built or approved. The user agreed on 2026-12-23 that barns and grain silos are built with the rural settlements ([roadmap](../phases/ROADMAP.md)).
+Status: Draft (v0.3) — Phase 16, slice E. **Approved so far:** barns and machine sheds (types, damage table, model, weights, strengths, cost, and FARM-02 and FARM-07 as far as they speak of them). Grain bins, tower silos and the farmstead's layout are still a draft. The user agreed on 2026-12-23 that barns and grain silos are built with the rural settlements ([roadmap](../phases/ROADMAP.md)).
 
 ## Purpose
 
@@ -11,7 +11,8 @@ for their size: an empty one buckles, tears off its bolts and rolls or flies acr
 
 | Type | Rated on | Size | Source |
 |---|---|---|---|
-| Barn or machine shed, post frame | DI 1 (SBO) | up to 232 m² (2,500 sq ft); walls 3.5–4.5 m *(estimate)*, one large door | DI 1's typical construction |
+| Old barn, timber frame (`barn`) | DI 1 (SBO) | 13–18 m along the ridge, 9.5–12.5 across, at most 232 m² (2,500 sq ft); walls 4.2 m, roof 9 in 12; a door 3.6 m wide and 3.7 high in one end | DI 1's typical construction; sizes estimated |
+| Machine shed, post frame (`machineShed`) | DI 1 (SBO) | 15–19 × 10–12.2 m, the same limit; walls 4.1 m, roof 3.6 in 12; a door 6 × 3.5 m in the front or one end | the same |
 | Large machine shed | DI 21 (MBS) | Spec 22's metal building, at its small end | exists |
 | Grain bin, farm | C-5 (Canada) | drawn from the survey below; one documented farm bin is 14.6 m across with 12.8 m walls | Wittich & Praeuner 2022 |
 | Grain bin, commercial | C-5 | the same with stiffened walls | the same |
@@ -50,12 +51,49 @@ The 2014 edition had a fourth row (up to 260 km/h). Revision 3d took it out, so 
 
 ### Barns
 
-A new family in Spec 22's framework of bays and cells: posts set in the ground, a truss on each pair, purlins and girts, light metal panels, one large door.
+Two types of Spec 22's box family, with its bays, cells, inside pressure, waiting, debris and colliders. A bay is one post spacing, 2.44 m; a roof cell is one bay of one slope.
+
+| Part | In the framework | What it is |
+|---|---|---|
+| edge trim | `trim` | ridge caps, eave and corner trim |
+| roof panels | `deck` | metal sheets on purlins; an old barn's boards under sheet metal. There is no covering over them |
+| large door | `door` | one sliding or overhead door, wider than a bay: it covers part of several and goes as a whole |
+| roof structure | `roof` | the trusses: both slopes of a bay go together, since a truss spans from wall to wall |
+| walls | `wall` | posts, girts and siding |
 
 - **Order of failure** as in the table: panels at the roof's edges, the door, then more panels and trusses lifted off, then walls that have lost their roof fall.
 - **An open door** lets the wind in and helps the roof go. That is Spec 02's rule for a dominant opening, and nothing new is needed.
-- **No slab:** most have an earth or gravel floor. This is new for the debris rules: no floor to land on, no slab's edge to catch on.
-- **Capacities** from published post-frame practice where found, then calibrated to the table with Spec 22's method.
+- **Walls** span from the ground to the trusses. Once the roof is gone the posts stand free, held by the soil alone: that is about 0.3 of what the post itself can bend (below). An old barn's posts stand on a stone foundation: 0.1.
+- **No slab:** an earth floor. It is only drawn differently. The ground inside is the ground: debris lands on it as on the field, no edge to catch on.
+
+**DOD rules** (whole building; shares of all its parts):
+
+| DOD | Holds when |
+|---|---|
+| 1 | any trim lost |
+| 2 | any roof panels lost |
+| 3 | the door gone |
+| 4 | 30% of the roof panels lost |
+| 5 | any roof structure lost |
+| 6 | a quarter of the walls down |
+| 7 | half of the roof and half of the walls down |
+| 8 | 90% of both |
+
+Rows 7 and 8 count as destroyed: half the walls and half the roof down is a total loss, as for the other box buildings (Spec 22).
+
+Row 7 is "overturning or sliding of the entire structure". Posts set in the ground don't slide; a barn that goes over as a whole leaves its roof and walls down together, and that is what the rule measures.
+
+**Weights** (Pa): machine shed, roof 140 of which panels 30, walls 100; old barn, roof 350 of which boards and sheet 180, walls 220 *(worked out: 2.8 kg/m² of 29-gauge sheet, 38 × 89 mm purlins and girts 0.61 m apart, trusses 2.44 m apart; 19–25 mm boards on heavy timber)*.
+
+**Strengths, engineering values** (then calibrated, as in Spec 22):
+
+| Part | Machine shed | Old barn | From |
+|---|---|---|---|
+| trim | 900 Pa | 900 | light-gauge edge metal, as Spec 22's |
+| roof panels | 2,700 Pa | 2,700 | allowed uplift of 29-gauge sheet on screws, 2.68 kPa: its purlins' wood is old, so nothing is added for overstrength |
+| door | 850 Pa | 850 | *(estimate)*: a light sliding door, about 18 psf; none found |
+| roof structure | 1,400 Pa | 1,400 | *(estimate)*: designed for 40–47 m/s, about 700 Pa net on a truss, twice that at failure; no tests of the tie found |
+| walls | 4,500 N·m/m | 5,000 | 6 × 6 in post, 24 MPa at failure, every 2.44 m; old barn: heavier posts farther apart *(estimate)* |
 
 ### Grain bins
 
@@ -83,6 +121,8 @@ A house (Spec 03), one or two barns, none to five bins in a row, a grove on the 
 
 ## Acceptance criteria
 
+Barns have the framework's own criteria too (BLDG-01 to 34): its tests run over every type.
+
 - **FARM-01**: Layout is deterministic; no farm building overlaps another, a tree's trunk or a road.
 - **FARM-02**: A barn's DOD follows DI 1's table for every part state tested; a bin's and a silo's follow C-5's. DOD never falls.
 - **FARM-03**: Wind pressure on a bin's wall and cone roof matches the chosen published coefficients all the way round.
@@ -96,10 +136,26 @@ A house (Spec 03), one or two barns, none to five bins in a row, a grove on the 
 
 ## Cost
 
-- State is one byte and one capacity a part, as in Spec 22; a barn is about a tenth of a metal building, a bin a dozen parts. They wait for their wind as other buildings do (BLDG-32).
+- State is one byte and one capacity a part, as in Spec 22; a barn has about 16 wall bays and 12 roof cells, a tenth of a metal building, a bin a dozen parts. They wait for their wind as other buildings do (BLDG-32).
+- **Barns add no new kind of work**: box colliders, wind at one sample (under 40 m long), pieces as Spec 22's. Nothing is computed for one while its wind is calm. The door is one flag on two or three bays.
 - A rural map has 10 to 20 farmsteads, so far fewer buildings under the core than any town. A loose bin is one more heavy body with one collider.
 
+## What it can meet
+
+Each pair gets a direct test of about a second when both exist: ground without a slab, streets and gravel; standing walls and the farmhouse; trees of the windbreak; poles and vehicles; light and heavy debris; another farm building against it (`beside`); tiles that join, wait or are left behind; the detail zone (the lab); a full engine; saved reports.
+
+## Decisions
+
+1. Barns are box buildings of Spec 22, not a family of their own (v0.3): posts, trusses and panels map onto its bays, cells and deck, so waiting, debris, colliders, the report and their tests come along at no extra cost.
+2. Two types instead of one (v0.3): an old timber barn weighs more than twice as much as a post-frame shed and breaks into boards, not sheet metal. Both are rated on DI 1, which covers both.
+3. Wall height and pitch are fixed per type, the plan is drawn (v0.3): 25 cm of wall is less than a ring of siding and would cost every building fields of its own.
+4. A door is one part over several bays (v0.3): 3.6 to 6 m doors don't fit a 2.44 m bay, and a wider bay would tear the roof off in slabs of 5 × 6 m.
+5. The soil gives way before the post (v0.3): the usual embedment formula (non-constrained post, 1.2 m deep, average clay) gives about 1.4 kN·m per m of wall at failure against the post's 4.5, so a wall without its roof keeps 0.3.
+6. Wall collapse comes from the roof's loss (v0.3), so their row sets the roof's strength or theirs, whichever governs, as for a big box.
+
 ## Simplifications / out of scope
+
+- No hayloft or floor over a barn, no stalls or lean-tos; machinery and hay inside aren't debris.
 
 - No livestock, center pivots (Phase 18), hoop barns or grain elevators; catwalks between bins aren't modelled, though one crushed a bin in the survey.
 - Grain spilled from a torn bin isn't debris.
@@ -133,5 +189,6 @@ Read for this draft: the parts used of the two scales, the case study whole, and
 
 ## Changelog
 
+- v0.3 (2026-12-30, Phase 16 slice E): barns and machine sheds settled and approved: two types of Spec 22's box family, their parts, weights, strengths, DOD rules and cost. Bins, silos and the farmstead stay a draft.
 - v0.2 (2026-12-28, Phase 16 slice A): "Still to find" is replaced by what was found, and by what wasn't. Nothing in the model changed; a bin that has lost its roof now has figures for how much sooner its wall gives. Still a draft.
 - v0.1 (2026-12-28): first draft.

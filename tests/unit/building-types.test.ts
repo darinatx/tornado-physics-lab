@@ -76,7 +76,7 @@ describe("Spec 22 — building types", () => {
       if (t.doors) {
         expect(doors.every((w) => w.face === t.doors!.face && w.story === a.stories - 1)).toBe(true);
         expect(doors.length).toBe(t.doors.count ?? Math.ceil((nx - 1) / t.doors.every!));
-      } else expect(doors.length).toBe(0);
+      } else expect(doors.filter((w) => !w.gate).length).toBe(0); // (a barn's wide door: FARM-01)
       expect(a.total.parapet).toBe(t.parapet > 0 ? a.bays.length / a.stories : 0);
       expect(a.total.canopy).toBe(t.canopy > 0 ? (t.canopyBays ?? front.length) : 0);
       expect(a.total.veneer).toBe(t.veneerWeight ? a.bays.length : 0);
@@ -117,7 +117,7 @@ describe("Spec 22 — building types", () => {
       const b = make(type, seed);
       for (let face = 0; face < 4; face++) {
         const long = face % 2 === 0 ? b.depth : b.width;
-        const open = b.bays.flatMap((w, i) => { const o = w.face === face && w.story === b.stories - 1 && w.y0 < 1 ? bayOpening(b, i) : null; return o ? [{ u: w.u, half: o.half, glass: w.glass }] : []; });
+        const open = b.bays.flatMap((w, i) => { const o = w.face === face && w.story === b.stories - 1 && w.y0 < 1 ? bayOpening(b, i) : null; return o ? [{ u: w.u + o.u, half: o.half, glass: w.glass }] : []; });
         for (const f of [-0.4, -0.1, 0, 0.25]) {
           const { u, glass } = entryPlace(b, face, f * long, ENTRY.width);
           expect(Math.abs(u) + ENTRY.width / 2, `${type} ${face}`).toBeLessThan(long / 2);
@@ -247,7 +247,8 @@ describe("Spec 22 — building types", () => {
       expect(b.cells.filter((c, i) => c.story === 0 && b.cellState[i]! & CELL.roof).length).toBe(b.roofDown);
       expect(b.cells.filter((c, i) => c.story > 0 && b.cellState[i]! & CELL.roof).length).toBe(count.floor);
       expect(count.glass).toBe(b.bays.filter((w, i) => w.glass && b.bayState[i]! & BAY.glass).length);
-      expect(count.door).toBe(b.bays.filter((w, i) => w.door && b.bayState[i]! & BAY.door).length);
+      // (A farm building's wide door counts once for all its bays.)
+      expect(count.door).toBe(b.bays.filter((w, i) => w.door && (!w.gate || w.gate.bays[0] === i) && b.bayState[i]! & BAY.door).length);
       if (b.total.hvac) expect(count.hvac).toBe(b.cells.filter((c, i) => c.hvac && b.cellState[i]! & CELL.hvac).length);
     });
   });
@@ -1035,7 +1036,7 @@ describe("Spec 22 — building types", () => {
   });
 
   test("BLDG-30: destroyed on its own table: from the spec's DOD to the last, whatever house DOD its wind equals", () => {
-    const from: Record<string, number> = { 2: 7, 3: 4, 4: 8, 5: 6, 9: 8, 10: 8, 11: 9, 12: 6, 15: 10, 16: 11, 17: 7, 18: 10, 19: 10, 20: 11, 21: 8, 23: 7, "C-3": 6 };
+    const from: Record<string, number> = { 2: 7, 3: 4, 4: 8, 5: 6, 9: 8, 10: 8, 11: 9, 12: 6, 15: 10, 16: 11, 17: 7, 18: 10, 19: 10, 20: 11, 21: 8, 23: 7, "C-3": 6, 1: 7 };
     for (const [id, di] of Object.entries(DAMAGE_INDICATORS)) {
       const key = (id === "C-3" ? id : Number(id)) as DiId;
       // Poles aren't buildings.

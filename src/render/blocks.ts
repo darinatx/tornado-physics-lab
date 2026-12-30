@@ -8,9 +8,10 @@
 import * as THREE from "three";
 import { BLOCK_TYPES, ENTRY } from "../config/blockTypes";
 import { BLOCK_BODY_KINDS, DEBRIS_COLORS, DEBRIS_KINDS } from "../config/debris";
+import { FARMS } from "../config/farms";
 import { bayOpening, FLOOR_T } from "../core/blocks/contact";
 import { blockColumns, blockToWorld, glassOf } from "../core/blocks/layout";
-import { BLOCK_ROOF_COLOR, blockWallColor, canopyY, OPEN_JOISTS, PARTITION_T, veneerColor } from "../core/blocks/pieces";
+import { BLOCK_ROOF_COLOR, blockRoofColor, blockWallColor, canopyY, gateColor, gateLeaves, OPEN_JOISTS, PARTITION_T, veneerColor } from "../core/blocks/pieces";
 import { equivalentHouseDod } from "../core/blocks/rating";
 import { BAY, CELL, noParapet } from "../core/blocks/types";
 import type { BlockBuilding } from "../core/blocks/types";
@@ -46,6 +47,8 @@ export interface Breaking {
 
 export const BLOCK_COLORS = {
   floor: 0xa7a49c,
+  /** A farm building's earth floor. */
+  earth: 0x8a7659,
   roof: BLOCK_ROOF_COLOR,
   deck: DEBRIS_COLORS.metalSheet!,
   joist: DEBRIS_COLORS.joist!,
@@ -77,7 +80,7 @@ export const BLOCK_COLORS = {
 } as const;
 
 /** Thicknesses (m) that only matter to the eye. */
-const T = { floor: 0.03, roof: 0.2, pane: 0.06, trim: 0.06, trimHigh: 0.5, joist: [0.12, 0.45], purlin: [0.08, 0.2], girt: [0.06, 0.2], frame: 0.35, post: 0.12, column: 0.25, tall: 0.45, beam: [0.25, 0.4], truss: [0.05, 0.25], fascia: 0.22, cornice: [0.3, 0.45], sign: 0.6 } as const;
+const T = { floor: 0.03, roof: 0.2, sheet: 0.1, pane: 0.06, trim: 0.06, trimHigh: 0.5, joist: [0.12, 0.45], purlin: [0.08, 0.2], girt: [0.06, 0.2], frame: 0.35, post: 0.12, column: 0.25, tall: 0.45, beam: [0.25, 0.4], truss: [0.05, 0.25], fascia: 0.22, cornice: [0.3, 0.45], sign: 0.6 } as const;
 /** An entry door's thickness as drawn (m); it stands out from its wall by a few centimeters. */
 const ENTRY_T = 0.1;
 /** A mobile home's piers: spacing along it, and plan size (m). */
@@ -85,6 +88,9 @@ const PIERS = { every: 5, size: 0.4, course: 0.2 } as const;
 /** The steps up to a mobile home's door: how many, how far each reaches out and how wide they are (m). */
 const STEPS = { n: 3, out: 0.3, wide: 1.2 } as const;
 const piersOf = (b: BlockBuilding): number => (b.floorY > 0 ? 2 * Math.max(2, Math.round(b.width / PIERS.every)) : 0);
+/** A farm building's roof past its walls (m), and the most boxes its wide door is drawn with. */
+const OVERHANG = 0.35;
+const GATE_BOXES = 13;
 /** Overlap of neighboring boxes (m). */
 const SEAM = 0.02;
 /** What would share a face with a wall stands this far behind it (m), or the two flicker. */
@@ -97,6 +103,7 @@ const OPEN_GIRTS = 2;
 /** Boxes a building can need at most (fixed by its layout). */
 export function blockSlots(b: BlockBuilding): number {
   let n = 1; // floor
+  if (BLOCK_TYPES[b.type].farm) n += GATE_BOXES + 4;
   for (const w of b.bays) n += (w.glass ? (windowed(b) ? 4 : 5) : w.door ? 5 : Math.max(1, b.frames.length ? OPEN_GIRTS : 0)) + 2 + (w.canopy ? 3 : 0) + (BLOCK_TYPES[b.type].timber ? 1 : 0);
   const lid = b.nx * b.nz;
   // (A framed building's floors are one box each; beams tie its columns together under the roof.)
@@ -196,7 +203,7 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
     out[out.length - 1]!.q = qMul(q, [Math.sin(tilt / 2), 0, 0, Math.cos(tilt / 2)]);
   };
   // (A mobile home's is the dirt under it.)
-  if (!t.unit && !t.onRoof) box(0, T.floor / 2, 0, b.width - 2 * TUCK, T.floor, b.depth - 2 * TUCK, BLOCK_COLORS.floor);
+  if (!t.unit && !t.onRoof) box(0, T.floor / 2, 0, b.width - 2 * TUCK, T.floor, b.depth - 2 * TUCK, t.farm ? BLOCK_COLORS.earth : BLOCK_COLORS.floor);
   if (t.spire && b.spireDown && body) {
     // Its body's length is the spire's height.
     const up = qMul(body.q, [0, 0, -Math.SQRT1_2, Math.SQRT1_2]);
@@ -230,6 +237,20 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
     if (face % 2 === 0) return !b.frameDown[face === 0 ? b.frames.length - 1 : 0];
     return b.frames.every((f, i) => !b.frameDown[i] || !f.bays.includes(bay));
   };
+  const trimColor = b.type === "barn" ? FARMS.colors.trim : blockRoofColor(b);
+  type On = (u: number, y: number, off: number, len: number, high: number, thick: number, color: number) => void;
+  /** A wide door, once for all the bays it is in: its frame, its leaves hung in front of the wall and, on a barn, their braces. `u0`: the bay's middle. */
+  const gate = (u0: number, on: On, size: { readonly width: number; readonly height: number }) => {
+    const [k, wide] = [gateLeaves(size), size.width / gateLeaves(size)];
+    on(-u0, size.height / 2 + 0.06, 0.02, size.width + 0.3, size.height + 0.12, 0.06, trimColor);
+    for (let i = 0; i < k; i++) {
+      const u = (i + 0.5 - k / 2) * wide - u0;
+      on(u, size.height / 2, 0.08, wide - 0.06, size.height - 0.06, 0.08, tint ?? gateColor(b));
+      if (b.type !== "barn") continue;
+      for (const y of [0.12, size.height / 2, size.height - 0.12]) on(u, y, 0.13, wide - 0.06, 0.16, 0.03, trimColor);
+      for (const s of [-1, 1]) on(u + s * (wide / 2 - 0.1), size.height / 2, 0.13, 0.16, size.height - 0.06, 0.03, trimColor);
+    }
+  };
   b.bays.forEach((w, i) => {
     const st = b.bayState[i]!;
     const n = LOCAL_NORMALS[w.face]!;
@@ -250,9 +271,11 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
       const face = t.veneerWeight && !tint && !(st & BAY.veneer) ? skin : wall;
       if (!o) on(0, y0 + high / 2, -th / 2, w.len, high, th, face);
       else {
-        const side = w.len / 2 - o.half;
-        for (const s of [-1, 1]) on(s * (o.half + side / 2), y0 + high / 2, -th / 2, side, high, th, face);
-        on(0, (o.y1 + y1) / 2, -th / 2, o.half * 2, y1 - o.y1, th, face);
+        for (const s of [-1, 1]) {
+          const side = w.len / 2 - o.half - s * o.u;
+          if (side > 0.01) on(s * (w.len / 2 - side / 2), y0 + high / 2, -th / 2, side, high, th, face);
+        }
+        on(o.u, (o.y1 + y1) / 2, -th / 2, o.half * 2, y1 - o.y1, th, face);
         if (o.y0 > y0) on(0, (o.y0 + y0) / 2, -th / 2, o.half * 2, o.y0 - y0, th, face);
         if (w.glass && !t.glassTop) {
           // Its glass, or its frame and what is left in it (REND-47).
@@ -260,6 +283,8 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
           const turnY = b.yaw + Math.atan2(-tan.z, tan.x);
           const pane: PaneInfo = { seed: paneSeed(b.id, i), at: st & BAY.glass ? brokeAt?.[i] ?? LONG_AGO : WHOLE, panes: paneCount(o.half * 2), white: !framed && !shop };
           out.push({ shape: "window", p: [p.x, p.y, p.z], q: [0, Math.sin(turnY / 2), 0, Math.cos(turnY / 2)], s: [o.half * 2 + SEAM, o.y1 - o.y0 + SEAM, 1], color: HOUSE_COLORS.glass, pane });
+        } else if (w.gate) {
+          if (!(st & BAY.door) && w.gate.bays[0] === i) gate(w.u, on, w.gate.size);
         } else if (!(st & (w.glass ? BAY.glass : BAY.door))) on(0, (o.y0 + o.y1) / 2, -th / 2, o.half * 2, o.y1 - o.y0, T.pane, w.door ? BLOCK_COLORS.door : t.glassTop ? BLOCK_COLORS.louver : HOUSE_COLORS.glass);
       }
     } else if (metal && frameUp(i)) for (let k = 1; k <= OPEN_GIRTS; k++) on(0, (k * b.height) / (OPEN_GIRTS + 1), -0.15, w.len, T.girt[1], T.girt[0], BLOCK_COLORS.joist);
@@ -276,6 +301,12 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
       const o = st & BAY.wall ? null : bayOpening(b, i);
       if (o && glassOf(t, w.face, w.story === b.stories - 1, b.plain) === t.shopFront) on(0, o.y1 + T.sign / 2 + 0.05, T.trim / 2, w.len, T.sign, T.trim, BLOCK_COLORS.trim[b.id % BLOCK_COLORS.trim.length]!);
       else if (o) on(0, o.y1 + 0.1, T.trim / 4, o.half * 2 + 0.3, 0.2, T.trim / 2, BLOCK_COLORS.lintel);
+    } else if (t.farm) {
+      // Trim along the eave, or a gable end's corner boards.
+      if (!(st & (BAY.trim | BAY.wall))) {
+        if (n.x) on((w.u < 0 ? -1 : 1) * (w.len / 2 - 0.1), b.height / 2, T.trim / 2, 0.2, b.height, T.trim, trimColor);
+        else on(0, top - T.fascia / 2, T.trim / 2, w.len, T.fascia, T.trim, trimColor);
+      }
     } else if (wood || framed || t.veneerWeight) {
       if (!w.story && !(st & (BAY.trim | BAY.wall)) && !(b.rise > 0 && n.x)) on(0, top - T.fascia / 2, T.trim / 2, w.len, T.fascia, T.trim, BLOCK_COLORS.fascia);
     } else if (!(st & (BAY.trim | BAY.wall)) && !(t.parapet > 0 && noParapet(w, st))) {
@@ -322,7 +353,7 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
       box(c.x, c.y - FLOOR_T / 2, c.z, cw - 0.04, FLOOR_T, cd - 0.04, BLOCK_COLORS.floorEdge);
       return;
     }
-    const cover = tint ?? BLOCK_COLORS.roof[b.type];
+    const cover = tint ?? blockRoofColor(b);
     if (b.rise > 0) {
       // On its slope, from the eave to the ridge.
       const up = b.rise / (b.depth / 2);
@@ -333,8 +364,13 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
       if (st & CELL.deck) for (let k = 0; k < OPEN_JOISTS; k++) sloped(c.x + ((k + 0.5) / OPEN_JOISTS - 0.5) * cw, y - T.truss[1] / 2, c.z, T.truss[0], T.truss[1], long, tilt, BLOCK_COLORS.truss);
       else {
         // (A hair past the wall at a gable end, or the two share a face.)
-        const past = c.ix === 0 ? -SEAM : c.ix === b.nx - 1 ? SEAM : 0;
-        sloped(c.x + past / 2, y - T.roof / 2, c.z, cw + Math.abs(past), T.roof, long, tilt, st & CELL.cover ? BLOCK_COLORS.sheathing : cover);
+        const edge = t.farm ? OVERHANG : SEAM;
+        const past = c.ix === 0 ? -edge : c.ix === b.nx - 1 ? edge : 0;
+        if (t.farm) {
+          // Its roof reaches out over the walls, right on the trusses.
+          const run = OVERHANG / 2 / Math.hypot(1, up);
+          sloped(c.x + past / 2, y - up * run + T.sheet / 2, c.z + side * run, cw + Math.abs(past), T.sheet, long + OVERHANG, tilt, cover);
+        } else sloped(c.x + past / 2, y - T.roof / 2, c.z, cw + Math.abs(past), T.roof, long, tilt, st & CELL.cover ? BLOCK_COLORS.sheathing : cover);
       }
       for (const e of [-1, 1]) {
         if (c.ix !== (e < 0 ? 0 : b.nx - 1)) continue;

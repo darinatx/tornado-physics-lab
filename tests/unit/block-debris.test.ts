@@ -173,11 +173,11 @@ describe("Spec 22 — debris and typed buildings", () => {
       b.bayState[i] = 0;
       if (!o) continue;
       const mid = (o.y0 + o.y1) / 2;
-      expect(through(i, mid)).toBe(1);
+      expect(through(i, mid, o.u)).toBe(1);
       b.bayState[i] = w.glass ? BAY.glass : BAY.door;
-      expect(through(i, mid)).toBe(0);
+      expect(through(i, mid, o.u)).toBe(0);
       expect(through(i, y)).toBe(1);
-      if (o.half + 0.2 < w.len / 2) expect(through(i, mid, o.half + 0.2)).toBe(1);
+      for (const s of [-1, 1]) if (o.half + 0.2 + s * o.u < w.len / 2) expect(through(i, mid, o.u + s * (o.half + 0.2))).toBe(1);
       b.bayState[i] = 0;
     }
     b.cells.forEach((c, i) => {
