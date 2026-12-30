@@ -35,22 +35,49 @@ export interface FieldLine {
 export const builtUp = (use: number): boolean => use !== USE.none && use !== USE.open;
 
 const unit = (s: number, i: number, j: number) => mix(s, i, j) / 4294967296;
-/** Smooth noise from −1 to 1, about a unit long. */
-export function noiseAt(s: number, x: number, z: number): number {
-  const [i, j] = [Math.floor(x), Math.floor(z)];
-  const [u, v] = [x - i, z - j];
-  const [a, b] = [u * u * u * (u * (6 * u - 15) + 10), v * v * v * (v * (6 * v - 15) + 10)];
-  const [p, q, r, t] = [unit(s, i, j), unit(s, i + 1, j), unit(s, i, j + 1), unit(s, i + 1, j + 1)];
-  return 2 * (p + (q - p) * a + (r - p) * b + (p - q - r + t) * a * b) - 1;
+/** Smooth noise from −1 to 1, about a unit long. (It keeps the corners it asked for last: whoever asks place by place stays between them for a while.) */
+export class Noise {
+  private i = NaN;
+  private j = NaN;
+  private p = 0;
+  private q = 0;
+  private r = 0;
+  private t = 0;
+  constructor(private readonly s: number) {}
+  at(x: number, z: number): number {
+    const i = Math.floor(x);
+    const j = Math.floor(z);
+    if (i !== this.i || j !== this.j) {
+      const { s } = this;
+      this.i = i;
+      this.j = j;
+      this.p = unit(s, i, j);
+      this.q = unit(s, i + 1, j);
+      this.r = unit(s, i, j + 1);
+      this.t = unit(s, i + 1, j + 1);
+    }
+    const { p, q, r, t } = this;
+    const u = x - i;
+    const v = z - j;
+    const a = u * u * u * (u * (6 * u - 15) + 10);
+    const b = v * v * v * (v * (6 * v - 15) + 10);
+    return 2 * (p + (q - p) * a + (r - p) * b + (p - q - r + t) * a * b) - 1;
+  }
 }
+export const noiseAt = (s: number, x: number, z: number): number => new Noise(s).at(x, z);
 
-/** How near a grassed waterway is: m from its edge, negative on it. */
-export function waterwayAt(seed: number, x: number, z: number): number {
-  const { half, bends } = CREEKS.waterway;
-  const f = (u: number, v: number) => noiseAt(seed ^ 41, u / bends, v / bends);
-  const g = f(x, z);
-  const slope = Math.hypot(f(x + 5, z) - g, f(x, z + 5) - g) / 5;
-  return Math.abs(g) / Math.max(slope, 0.6 / bends) - half;
+/** Grassed waterways: how near one is, m from its edge, negative on it. */
+export class Waterways {
+  private readonly f: Noise;
+  constructor(seed: number) {
+    this.f = new Noise(seed ^ 41);
+  }
+  at(x: number, z: number): number {
+    const { half, bends } = CREEKS.waterway;
+    const g = this.f.at(x / bends, z / bends);
+    const slope = Math.hypot(this.f.at((x + 5) / bends, z / bends) - g, this.f.at(x / bends, (z + 5) / bends) - g) / 5;
+    return Math.abs(g) / Math.max(slope, 0.6 / bends) - half;
+  }
 }
 
 export const pick = (r: Draws, shares: readonly number[]): number => {
@@ -65,9 +92,14 @@ export class OpenLand {
   /** The way the land falls: creeks run along it (unit vector). */
   private readonly way: { x: number; z: number };
   private readonly crops: number;
+  private readonly noise: Readonly<Record<11 | 12 | 13 | 14 | 21 | 22, Noise>>;
+  private readonly ways: Waterways;
 
   constructor(readonly plan: TownPlan) {
     this.seed = mix(plan.number, FOR.land, TYPE_SEED[plan.type]);
+    const of = (k: number) => new Noise(this.seed ^ k);
+    this.noise = { 11: of(11), 12: of(12), 13: of(13), 14: of(14), 21: of(21), 22: of(22) };
+    this.ways = new Waterways(this.seed);
     const r = draws(this.seed, 1);
     const a = r.in(0, Math.PI);
     this.way = { x: Math.cos(a), z: Math.sin(a) };
@@ -89,22 +121,22 @@ export class OpenLand {
 
   /** How near a creek or one of its branches is: m from its middle line, less its own half width there (negative on its uncut land). */
   creek(x: number, z: number): number {
-    const { seed: s, way: w } = this;
+    const { seed: s, way: w, noise } = this;
     const [B0, B1] = CREEKS.bends;
-    const turn = (u: number, v: number) => CREEKS.wind * (0.75 * noiseAt(s ^ 11, u / B0, v / B0) + 0.25 * noiseAt(s ^ 12, u / B1, v / B1));
+    const turn = (u: number, v: number) => CREEKS.wind * (0.75 * noise[11].at(u / B0, v / B0) + 0.25 * noise[12].at(u / B1, v / B1));
     const across = (u: number, v: number) => (v * w.x - u * w.z) / CREEKS.apart + turn(u, v);
     const g = across(x, z);
     const h = 6;
     const slope = Math.hypot(across(x + h, z) - g, across(x, z + h) - g) / h;
     const off = (g - Math.round(g)) / Math.max(slope, 0.2 / CREEKS.apart);
-    const wide = (range: readonly [number, number], q: number, len: number) => range[0] + (range[1] - range[0]) * (0.5 + 0.5 * noiseAt(s ^ q, x / len, z / len));
+    const wide = (range: readonly [number, number], q: 13 | 14, len: number) => range[0] + (range[1] - range[0]) * (0.5 + 0.5 * noise[q].at(x / len, z / len));
     let d = Math.abs(off) - wide(CREEKS.half, 13, 260);
     this.main = true;
     const { branch } = CREEKS;
     if (Math.abs(off) < branch.reach) {
       // (Side branches come in at a slant, each from its own side.)
       const side = off < 0 ? 1 : 2;
-      const along = (u: number, v: number) => (u * w.x + v * w.z + 0.6 * Math.abs(off)) / branch.apart + 0.42 * noiseAt(s ^ (20 + side), u / 610, v / 610) + side * 0.37;
+      const along = (u: number, v: number) => (u * w.x + v * w.z + 0.6 * Math.abs(off)) / branch.apart + 0.42 * noise[side === 1 ? 21 : 22].at(u / 610, v / 610) + side * 0.37;
       const b = along(x, z);
       const slope = Math.hypot(along(x + h, z) - b, along(x, z + h) - b) / h;
       const no = Math.round(b);
@@ -126,7 +158,7 @@ export class OpenLand {
   private main = true;
   /** The same for the grassed waterways of cropland. */
   waterway(x: number, z: number): number {
-    return waterwayAt(this.seed, x, z);
+    return this.ways.at(x, z);
   }
 
   /** The fields of tile (i, j), over all of it: what is built up covers its own. */

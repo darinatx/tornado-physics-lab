@@ -35,6 +35,9 @@ export const groundColor = (byte: number): [number, number, number, number] => {
 const PALETTE = Float32Array.from(Array.from({ length: 256 }, (_, b) => groundColor(b)).flat());
 const toByte = (v: number) => Math.round(255 * Math.max(0, Math.min(1, v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)));
 
+/** The same as a level's bytes: most of a tile's are the points' own colors. */
+const PALETTE_BYTES = Uint8Array.from(PALETTE, (v, k) => ((k & 3) === 3 ? Math.round(255 * v) : toByte(v)));
+
 /** Levels of a tile's colors: 192 points a side, half as many each time, down to 3. */
 export const LEVELS = 7;
 /** The level the tiles farther out begin at. */
@@ -43,11 +46,16 @@ export const FAR_LEVEL = 2;
 export function groundColors(ground: Uint8Array, side: number = GROUND_N): Uint8Array[] {
   let n = side;
   let now = new Float32Array(4 * n * n);
-  for (let k = 0; k < n * n; k++) for (let c = 0; c < 4; c++) now[4 * k + c] = PALETTE[4 * ground[k]! + c]!;
+  const first = new Uint8Array(4 * n * n);
+  for (let k = 0; k < n * n; k++)
+    for (let c = 0; c < 4; c++) {
+      now[4 * k + c] = PALETTE[4 * ground[k]! + c]!;
+      first[4 * k + c] = PALETTE_BYTES[4 * ground[k]! + c]!;
+    }
   const out: Uint8Array[] = [];
   for (;;) {
-    const bytes = new Uint8Array(4 * n * n);
-    for (let k = 0; k < bytes.length; k++) bytes[k] = (k & 3) === 3 ? Math.round(255 * now[k]!) : toByte(now[k]!);
+    const bytes = n === side ? first : new Uint8Array(4 * n * n);
+    if (n < side) for (let k = 0; k < bytes.length; k++) bytes[k] = (k & 3) === 3 ? Math.round(255 * now[k]!) : toByte(now[k]!);
     out.push(bytes);
     if (n === GROUND_N >> (LEVELS - 1)) return out;
     const m = n / 2;

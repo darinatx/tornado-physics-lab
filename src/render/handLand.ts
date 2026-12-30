@@ -11,7 +11,7 @@ import type { HouseSpec } from "../core/damage/types";
 import { CITY } from "../sim/city";
 import { draws, mix } from "../sim/towns/draws";
 import type { Draws } from "../sim/towns/draws";
-import { noiseAt, ORDER, pick, waterwayAt } from "../sim/towns/fields";
+import { noiseAt, ORDER, pick, Waterways } from "../sim/towns/fields";
 import { groundByte, POINT, stampYard, wet } from "../sim/towns/tileGround";
 import { FAR, FAR_LEVEL, groundColors, NEAR } from "./groundLook";
 
@@ -48,9 +48,11 @@ export class HandLand {
   private readonly north = new Uint8Array(SQUARES * SQUARES);
   private readonly works = new Set<number>();
   private readonly seed: number;
+  private readonly ways: Waterways;
 
   constructor(private readonly town: HandTown) {
     this.seed = mix(SEED, town.homes.length, Math.round(town.rows[0] ?? 0), Math.round(town.rows[1] ?? 0));
+    this.ways = new Waterways(this.seed);
     // A row of trees stands on the west (1) or north (1) edge of these squares.
     for (let k = 0; k < town.rows.length; k += 2) {
       const [x, z] = [town.rows[k]!, town.rows[k + 1]!];
@@ -142,7 +144,7 @@ export class HandLand {
     if (side !== GROUND_N) return out;
     const rough = (k: number) => groundByte(GROUND.rough as GroundKind, mix(this.seed, 9, k) & 7);
     const { half, homes, groves } = this.town;
-    wet({ waterway: (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < half + 30 ? 1e3 : waterwayAt(this.seed, x, z)), creek: () => 1e3 }, ox, oz, out, rough(1));
+    wet({ waterway: (x, z) => (Math.max(Math.abs(x), Math.abs(z)) < half + 30 ? 1e3 : this.ways.at(x, z)), creek: () => 1e3 }, ox, oz, out, rough(1));
     // Strips of uncut grass along the lines between fields: wider under trees.
     const strip = (x0: number, z0: number, x1: number, z1: number, byte: number) => {
       const [a0, a1, b0, b1] = [(x0 - ox) / p, (x1 - ox) / p, (z0 - oz) / p, (z1 - oz) / p].map((v) => Math.max(0, Math.min(side, Math.round(v)))) as [number, number, number, number];
