@@ -373,7 +373,7 @@ Stalls and aisles are Spec 05's: 2.74 × 5.49 m off 7.32 m aisles, so two rows a
 
 ### Where town meets country
 
-`Status: Draft` (slice D2; shown to the user on small town 1 first). The land is cut up by who keeps it, not by the plan's cells. Each tile has a **map of its ground**: 192 × 192 points, 4.19 m each, one byte a point, from the plan and the tile's own number alone (TOWN-21). A byte says what grows there, its shade, which way its rows run, and whether wheat turns or hay is cut.
+`Status: Draft` (slice D2; shown to the user on small town 1 first, then in all seven towns). The land is cut up by who keeps it, not by the plan's cells. Each tile has a **map of its ground**: 192 × 192 points, 4.19 m each, one byte a point, from the plan and the tile's own number alone (TOWN-21). A byte says what grows there, its shade, which way its rows run, and whether wheat turns or hay is cut.
 
 - **Kinds of ground:** mowed grass, rough grass, pasture, hay, wheat, young rows (corn, soybeans, sorghum), bare soil. Season: the second half of May.
 - **Fields.** A quarter section is cut in halves, thirds and odd shares until each piece is small enough: 3 to 12 ha within 260 m of built-up land, 8 to 33 ha within 750 m, 16 to 65 ha beyond. On about a fifth of a town's surroundings the next larger size comes right up to it, as at a new subdivision. Near town more is rough grass and pasture; beyond, crops have 42 to 78% of the land, a share of each town's own. Strips of uncut grass lie along six in ten of the lines between fields.
@@ -381,8 +381,12 @@ Stalls and aisles are Spec 05's: 2.74 × 5.49 m off 7.32 m aisles, so two rows a
 - **In town.** Lots, sites and the strips along streets are mowed, each lot in its own shade; so are parks, schools, apartment and mobile home grounds. Industrial land is rough. A large lot's owner keeps the land round the yard mowed, rough or grazed. What is left between lots is mowed or rough where it is a corner, and belongs to the next field where it meets open land. Of a farmstead's land only the yard is mowed. Roadsides in the country are rough grass.
 - **Trees** stand in rows along lines between fields (more often by pasture and near town), along creeks, in a few groves and in parks, never on a mowed lot of someone else's, a road's strip or land a highway keeps clear. They replace the rows along the plan's cells (TOWN-59).
 - **Drawing.** Colors are lightness, colorfulness and hue a kind, from the aerial photographs, before the storm's light. Within 2.2 to 3 km they are drawn from the 4 m points, out to 12 km from their means over 17 m, then by the plan's cells. Patches, machine passes and crop rows are drawn over them and fade where a pixel is larger.
+- **Idle city land.** Where shops, works, downtown or apartments stand on the plan and nothing is built (yet), the land lies in lots of up to 250 m, mostly rough or mowed *(estimate)*.
+- **The two hand-made towns** (the user, 2026-12-30) get the same yards and fields as a picture only: their roughness, trees, houses, streets and ground marks stay as they are to the last bit (TOWN-15), and the sim goes on treating
+  their open country as one kind of farmland, as it did when a pattern was painted on it. Their fields are cut from blocks of a kilometer along the rows of trees that stand there. What is left of the town's square beside the last blocks is grass to the sim and drawn as
+  pasture. Laid out once by a thread of its own, in about a second. The labs keep the old patterns.
 
-*Still to come, once the user has judged the look:* one answer for the picture, the roughness and the ground's marks (until then the last two still read the plan's cells), criteria after TOWN-60, all five types, and measured cost.
+*Still to come, once the user has judged the look:* one answer for the picture, the roughness and the ground's marks (until then the last two still read the plan's cells), criteria after TOWN-60, and measured cost.
 
 *Cost (first figures):* 53 MB of graphics memory for the colors *(worked out)*. A tile's map takes about 8 ms and its colors 1.6 ms, once, on the threads that lay tiles out: the map is more than the rest of the tile's layout together, and has to come down. Nothing a physics step, but for the change in how many trees there are *(not measured yet)*.
 

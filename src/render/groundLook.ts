@@ -183,7 +183,8 @@ vec3 groundTint(vec2 w, vec2 rel, vec4 has, float away, vec3 base) {
   float dry = 1.6 * broad.g + 1.8 * mid.g + 1.4 * fine.g;
   // (Blades, clods and tufts: whatever grows there, one sees them close by.)
   c.rgb *= 1.0 + m * patches + 0.42 * grain.r + 0.5 * (texture2D(groundNoise, w / 1.3 + 0.57).g - 0.5) * (1.0 - smoothstep(0.01, 0.05, thin));
-  c.rgb *= 1.0 + m * dry * vec3(0.75, 0.1, -0.35);
+  // (Drier: straw; wetter: a darker green, no blue in it.)
+  c.rgb *= 1.0 + m * dry * (dry > 0.0 ? vec3(0.75, 0.1, -0.35) : vec3(0.7, 0.2, 0.45));
   if (near > 0.0 && p < 40.0) {
     // The passes of the machines, and the rows between them.
     int b = int(texelFetch(groundKinds, ivec2(mod(at / ${(TILE / GROUND_N).toFixed(6)}, ${(NEAR * GROUND_N).toFixed(1)})), 0).r * 255.0 + 0.5);
