@@ -121,7 +121,7 @@ const FRAMED_LABEL: Partial<Record<BlockPart, string>> = {
 const BARN_LABEL: Partial<Record<BlockPart, string>> = { trim: "Edge trim", deck: "Roof panels", door: "Large door", roof: "Roof structure (trusses)", wall: "Walls (posts and siding)" };
 
 /** Grain bins' (Spec 25). */
-const BIN_LABEL: Partial<Record<BlockPart, string>> = { roof: "Roof", buckle: "Wall caved in", roll: "Torn off its pad", wreck: "Folded up as it came down" };
+const BIN_LABEL: Partial<Record<BlockPart, string>> = { roof: "Roof", buckle: "Wall caved in", roll: "Torn off its pad", wreck: "Folded up" };
 
 /** A part's name on a building whose own differs. */
 export const BLOCK_TYPE_PART_LABEL: Partial<Record<BlockTypeId, Partial<Record<BlockPart, string>>>> = {
@@ -324,8 +324,12 @@ export const ROUND = {
   endDrag: 0.9,
   /** Folded: how thick, how wide and how long, of what it was. */
   fold: [0.35, 1.15, 0.92],
-  /** Rolling resistance on soft ground, of its weight (a hard wheel on a field: 0.05–0.15). */
-  rolling: 0.08,
+  /** Rolling resistance, of its weight: soft ground (a hard wheel on a field: 0.05–0.15), and of that `flex` its thin wall's own giving way at every turn
+   *  (an estimate: about half). */
+  rolling: 0.15,
+  flex: 0.07,
+  /** The knocks its wall springs back from (J/kg: 4 m/s; an estimate). Harder ones it takes up whole. */
+  knock: 8,
   /** Least time after it went over at which it can fold (s): its fall over its edge. */
   fallTime: 1.2,
   /** A silo: three staves to a level, drag on its outline, silage in it (shares of its height). */

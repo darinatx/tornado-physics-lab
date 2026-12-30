@@ -1970,7 +1970,12 @@ export class DebrisField {
           at = k;
         }
       }
-      if (hit && at && !(best && best.surface.kind !== "opening" && best.t <= hit.t)) return this.hitBlock(p, from, at, hit);
+      if (hit && at && !(best && best.surface.kind !== "opening" && best.t <= hit.t)) {
+        const stuck = this.hitBlock(p, from, at, hit);
+        // (Set off one bin of a row, not into the next: they stand closer than a long piece is.)
+        if (!stuck) for (const k of near) if (k !== at && isRound(k)) keepOff(p, from, k);
+        return stuck;
+      }
     }
     if (!best || !house || best.surface.kind === "opening") return false;
     const m = house.moving;

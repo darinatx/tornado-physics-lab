@@ -59,7 +59,9 @@ import { townState } from "./townColliders";
 import { tunnelState } from "./tunnelFlow";
 import { pressureAt } from "../core/wind/pressure";
 import { blockSurfaceAt, failedPartKeys, resolveBlockImpact } from "../core/blocks/contact";
+import { isRound } from "../core/blocks/round";
 import type { BlockBuilding } from "../core/blocks/types";
+import { LooseBins } from "./looseBins";
 import { blockTownState } from "./blockColliders";
 import type { BlockTownState } from "./blockColliders";
 import { FIRST_BLOCK } from "./changes";
@@ -226,6 +228,8 @@ export function createSim(
   /** Houses sliding off their foundations (Spec 04 v3.9), and the heavy pieces torn off them that go
    *  along until the engine's first pose of them arrives, by their keys. */
   const sliding = new Set<Building>();
+  /** Grain bins on their way (Spec 25). */
+  const looseBins = new LooseBins();
   const torn = new Map<number, Building>();
   let heavySwept: boolean[] = [];
   /** A tree's body, or a pole's (Spec 23), moved: its pose for the view. */
@@ -1037,6 +1041,7 @@ export function createSim(
           slid.push(b);
         }
         debris.spawnFromBlock(b, rec);
+        if (rec.part === "roll" && isRound(b)) looseBins.add(b, debris.unitBody(b.id));
       });
       // (Not one that rolled over at once: nothing of it stands there.)
       for (const b of slid) if (b.rolledAt < 0) detailView.slid(b, detailN);
@@ -1111,6 +1116,7 @@ export function createSim(
         if (sliding.size) slideHouses(pre.time);
         applyHeavy(heavyN - 1 - HEAVY.lagSteps);
         if (T) T.heavy += clock() - th;
+        looseBins.step(dt * DEBRIS.stepInterval, (b, worn, p) => world.foldBin(b, worn, { ...p.vel }, pre.time, (rec) => debris.spawnFromBlock(b, rec)));
       } else if (sliding.size) slideHouses(pre.time);
       const td = T ? clock() : 0;
       debris.step(dt * DEBRIS.stepInterval, pre.tornado, pre.terrain, damageStep, pre.time, pre.cloudBase, world);

@@ -1,6 +1,6 @@
 # Spec 25 — Farm Buildings
 
-Status: Draft (v0.5) — Phase 16, slice E. **Approved so far:** barns and machine sheds, grain bins and tower silos (types, damage tables, model, weights, strengths, cost, and FARM-02 to FARM-07 as far as they speak of them). The farmstead's layout is still a draft. The user agreed on 2026-12-23 that barns and grain silos are built with the rural settlements ([roadmap](../phases/ROADMAP.md)).
+Status: Draft (v0.6) — Phase 16, slice E. **Approved so far:** barns and machine sheds, grain bins and tower silos (types, damage tables, model, weights, strengths, cost), the farmstead's layout, and FARM-01 to FARM-07. The user agreed on 2026-12-23 that barns and grain silos are built with the rural settlements ([roadmap](../phases/ROADMAP.md)).
 
 ## Purpose
 
@@ -127,8 +127,14 @@ out of the concrete; one of the four was crushed by the catwalk between them), a
 - Against: the weight at the middle, the bolts (each `T`, one every 1.52 m round, together as if at the middle), and the grain's friction on the wall, `½ · K μ · ρ g h² · π d` (K μ = 0.2, corn 720 kg/m³).
 - So an empty bin that isn't bolted down goes at about 70 mph by weight alone, where C-5 has 65 and nothing was calibrated; one a tenth full holds a few mph longer, and one half full no wind of the sim's can turn over.
 
-**Loose.** The heavy engine's body is the bin's own shape, buckled or not, roof or not: a convex hull, a thin shell's inertia, plates for the wind of `0.6 · D · H` from the side (`1.2` with its hollow turned to it) and `0.9` of its circle end on, and its roof's lift while it is upright. It rolls against a resistance of 0.08 of its weight (a hard wheel on soft ground), or it would never stop on level ground, and
-doesn't snag as sliding panels do. A blow of more than 120 J/kg as it comes down (its fall over its edge, and the wind's work on the way, as for a mobile home) folds it: 0.35 as thick, a little wider.
+**Loose.** The heavy engine's body is the bin's own shape, buckled or not, roof or not: a convex hull, a thin shell's inertia, plates for the wind of `0.6 · D · H` from the side (`1.2` with its hollow turned to it) and `0.9` of its circle end on, and its roof's lift while it is upright. It rolls against a resistance of 0.15 of its weight, 0.08 of it the soft ground's and 0.07 its thin wall's
+own giving way at every turn *(estimate)*, or it would never stop on level ground, and doesn't snag as sliding panels do.
+
+**Folding.** Its wall lasts for 120 J/kg, as if dropped at 15.5 m/s, and then it folds: 0.35 as thick, a little wider, the mass the same. It no longer rolls: it slides, tumbles and comes to rest.
+- As it goes over: a blow of that much at once (its fall over its edge, and the wind's work on the way, as for a mobile home).
+- On its way: what the wall takes up adds up, 0.07 of its weight for every meter rolled (175 m of smooth rolling) and all of each knock harder than 8 J/kg (4 m/s) *(estimate)*; softer ones it springs back from. A knock is what the body loses of its energy (speed, spin and height) in a step while it can touch the ground.
+
+In three EF4 passes over 32 farmsteads the 26 loose bins came to rest 15 to 680 m off, half of them within 120. Surveys tell of 37 to 457 m, in weaker winds and for the notable ones. Without the wear on the way they circled with the tornado for minutes, or rolled for 1 to 2 km in the storm's ordinary 25 m/s wind.
 
 **Farm or commercial** is the type; Spec 03's weak, standard and strong don't fit a bin.
 
@@ -200,7 +206,7 @@ Barns have the framework's own criteria too (BLDG-01 to 34): its tests run over 
 - **FARM-04**: A bin comes loose exactly when overturning and uplift beat bolts and weight; a full one never does in any wind the sim can make.
 - **FARM-05**: A commercial bin outlasts a farm bin of the same size, by the ratio its bolts and stiffeners give.
 - **FARM-06**: A loose bin is one rigid body of the bin's mass; it goes through no wall, slab, silo, vehicle or other bin, and none goes through it.
-- **FARM-07**: Pieces have the failed part's mass, and nothing stays up where nothing holds it (as BLDG-13 and BLDG-28).
+- **FARM-07**: Pieces have the failed part's mass, and nothing stays up where nothing holds it (as BLDG-13 and BLDG-28). A loose bin folds once its wall has taken up its energy, on the open field within 200 m.
 - **FARM-08** *(validation)*: Median winds for each DOD within ±5% of DI 1's and C-5's expected speeds for standard construction, over open country.
 - **FARM-09** *(validation)*: Under steady straight winds spread as in the Iowa survey, the share of bins lost is within ±10 points of the surveyed 27%.
 - **FARM-10** *(validation)*: Nothing impossible happens (SIM-18) in an EF4 pass over a rural map with 20 farmsteads.
@@ -229,12 +235,13 @@ Each pair gets a direct test of about a second when both exist: ground without a
 9. The cone's lift is Andrade and Calil's (v0.4). Kebeli's measurements are a third of it; theirs is the higher and the one with totals, and with it an unbolted bin goes over at C-5's own speed.
 10. Buckling by the Eurocode's formula times one calibrated share (v0.4), so size, sheet, stiffeners and grain act as they should and only the imperfections are fitted.
 11. The dent is one flat plane that leans in (v0.4): a real one is a hollow with folds. A flat one keeps the shape convex, one hull and one drawing for it.
-12. A bin folds in one step (v0.4) at an energy, as a mobile home breaks up: nothing published says at which.
+12. A bin folds in one step (v0.4) at an energy, as a mobile home breaks up: nothing published says at which. The energy adds up on its way (v0.6): a wall of 1 mm that has been tumbled over the fields isn't as good as new.
 13. The roof's strength is the engineering value and only the bolts are fitted to the table's second row (v0.4). Fitted together, every bin lost its roof first, and without that lift stood to 150 mph, against what the derecho showed.
-14. Rolling resistance (v0.4) belongs to round bodies alone: boxes stop by friction. Surveyed bins went 37–457 m, which the check on the way holds them to.
+14. Rolling resistance (v0.4) belongs to round bodies alone: boxes stop by friction. A higher one alone doesn't bring bins to rest (tried up to 0.3 of the weight): the wind beats it as long as the bin is round, so it is the folding that stops them (v0.6).
 15. A tower silo on one farm in twelve, at a timber barn (v0.5): an estimate between Kansas's few and dairy country's many. Placed behind the barn it moves nothing else on the farm.
 16. The commercial type begins where the farm type's published sizes end (v0.5), so size alone decides, and a farm's largest bins are its strongest, as in the survey.
 17. Bins in tiles not joined are triangles like the joined ones (v0.5), not simpler shapes: a change of looks when the storm comes near would be seen, and only a few near tiles have any.
+18. A light piece set off from one bin stops short of the next (v0.6): rows stand 1.2 m apart, less than a long piece reaches, and it was pushed from one into the other.
 
 ## Simplifications / out of scope
 
@@ -282,6 +289,7 @@ Read for this draft: the parts used of the two scales, the case study whole, and
 
 ## Changelog
 
+- v0.6 (2026-12-30, Phase 16 slice E): a loose bin wears out on its way and folds (FARM-07; decisions 12, 14, 18); its rolling resistance 0.15; light pieces are no longer pushed from one bin of a row into the next. The farmstead's layout is approved.
 - v0.5 (2026-12-30, Phase 16 slice E): the farmstead settled and approved: which farms have a silo, which bins are commercial, how they are drawn before their tile joins (FARM-01; decisions 15 to 17). The user liked the bins and the silo.
 - v0.4 (2026-12-30, Phase 16 slice E): grain bins and tower silos settled and approved: the round family, its shape, the bins' buckling, lift, bolts and rolling, the silo's three parts, sizes, weights, strengths, how full they are. The user liked the barns' look and breakup.
 - v0.3 (2026-12-30, Phase 16 slice E): barns and machine sheds settled and approved: two types of Spec 22's box family, their parts, weights, strengths, DOD rules and cost. Bins, silos and the farmstead stay a draft.

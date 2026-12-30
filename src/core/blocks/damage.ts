@@ -7,6 +7,7 @@ import { BLOCK_CAPACITY, BLOCK_CP, BLOCK_PARTS, BLOCK_TYPES, blockClassFactor, D
 import type { CapacityKey, BlockCapacities, BlockPart, DamageMeasure, DamageRule } from "../../config/blockTypes";
 import { APC_TAU, CP, CP_FREESTANDING, CPI, FRAGILITY } from "../../config/buildings";
 import { MS_PER_MPH } from "../../config/units";
+import type { Vec3 } from "../math/vec";
 import { lognormal } from "../damage/building";
 import { deficitAfter, faceCp, faceNormal, velocityPressure } from "../damage/loads";
 import { createRng } from "../math/rng";
@@ -535,6 +536,16 @@ function noteLoss(b: BlockBuilding, part: BlockPart, time: number, mph: number, 
     g.byDebris++;
     g.missile ??= missile;
   } else if (g.windTime === Infinity) Object.assign(g, { windTime: time, load, capacity });
+}
+
+/** A loose bin folds up on its way, its wall having taken up `worn` J/kg (Spec 25). */
+export function foldLoose(b: BlockBuilding, worn: number, vel: Vec3, time: number, onFail?: (rec: BlockFailure) => void): void {
+  const capacity = b.capUnit.wreck;
+  const mph = Math.hypot(vel.x, vel.y, vel.z) / MS_PER_MPH;
+  b.lost.wreck++;
+  b.rev++;
+  noteLoss(b, "wreck", time, mph, worn, capacity);
+  onFail?.({ part: "wreck", index: 0, time, load: worn, capacity, mph, wind: vel, sign: 1 });
 }
 
 /** One pass over the parts whose sample is hot, with the openings as they are; true if any fail. */

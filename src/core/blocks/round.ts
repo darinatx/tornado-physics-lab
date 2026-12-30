@@ -300,6 +300,10 @@ export function foldCheck(b: BlockBuilding): RoundCheck {
   return { load: looseDrag(b), capacity: Math.max(0, ((b.capUnit.wreck - GRAVITY * rise) * 2 * roundMass(b)) / ((D + H) * D * H)) };
 }
 
+/** What a loose bin's wall takes up on its way (J/kg): rolled `far` m on the ground, and knocked from the energy `was` to `now` (J/kg). At `capUnit.wreck`
+ *  it folds. */
+export const wornBy = (far: number, was: number, now: number): number => ROUND.flex * GRAVITY * far + (was - now > ROUND.knock ? was - now : 0);
+
 /** A silo's empty part over its edge at the silage's level. */
 export function emptyCheck(b: BlockBuilding): RoundCheck {
   const h = b.height - fillY(b);

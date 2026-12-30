@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, test } from "vitest";
 import { BLOCK_CAPACITY } from "../../src/config/blockTypes";
 import type { BlockTypeId } from "../../src/config/blockTypes";
 import { insideBlock } from "../../src/core/blocks/contact";
-import { createBlockBuilding } from "../../src/core/blocks/damage";
+import { createBlockBuilding, foldLoose } from "../../src/core/blocks/damage";
 import { randomBlockSpec } from "../../src/core/blocks/layout";
 import { isBin, looseBody } from "../../src/core/blocks/round";
 import { CELL_GONE } from "../../src/core/blocks/types";
@@ -16,6 +16,7 @@ import { DebrisField } from "../../src/core/debris/field";
 import type { Piece } from "../../src/core/debris/piece";
 import type { TornadoState } from "../../src/core/wind/types";
 import { HeavyDebris } from "../../src/sim/heavyDebris";
+import { LooseBins } from "../../src/sim/looseBins";
 import { PoleStand } from "../../src/sim/poles";
 import { PassThroughMonitor } from "../../src/sim/passThrough";
 import { createRng } from "../../src/sim/rng";
@@ -93,7 +94,7 @@ function roll(bins: BlockBuilding[], wind: (t: number) => TornadoState, seconds:
       out.deep = Math.max(out.deep, -low);
       for (const b of o.blocks ?? []) {
         if (Math.hypot(b.x - p.pos.x, b.z - p.pos.z) > 40) continue;
-        const n = cs.filter((c) => insideBlock(b, c) && insideBlock(b, { x: c.x + 0.3 * Math.sign(c.x - b.x), y: c.y, z: c.z }) && insideBlock(b, { x: c.x - 0.3, y: c.y, z: c.z }) && insideBlock(b, { x: c.x, y: c.y, z: c.z + 0.3 }) && insideBlock(b, { x: c.x, y: c.y, z: c.z - 0.3 })).length;
+        const n = cs.filter((c) => insideBlock(b, c) && insideBlock(b, { x: c.x + 0.3 * Math.sign(c.x - b.x), y: c.y, z: c.z }) && insideBlock(b, { x: c.x - 0.3, y: c.y, z: c.z }) && insideBlock(b, { x: c.x, y: c.y + 0.3, z: c.z }) && insideBlock(b, { x: c.x, y: c.y, z: c.z + 0.3 }) && insideBlock(b, { x: c.x, y: c.y, z: c.z - 0.3 })).length;
         out.inside = Math.max(out.inside, n);
       }
     }
@@ -121,6 +122,42 @@ describe("Spec 25 — a loose grain bin", () => {
     expect(Math.max(...far)).toBeLessThan(600);
     for (const p of r.bins) expect(speed(p)).toBeLessThan(0.5);
     r.h.dispose();
+  });
+
+  test("FARM-07: its thin wall takes up what its rolling and its knocks cost, and folds when it has had enough: within 200 m on the open field, at once against a silo, and never where it lies still", () => {
+    const go = (wind: (t: number) => TornadoState, o: Parameters<typeof roll>[3] = {}, seed = 1) => {
+      const b = make("farmBin", 0, 0, { unbolted: true }, seed);
+      const loose = new LooseBins();
+      const at: { far: number; t: number; worn: number }[] = [];
+      const r = roll([b], wind, 40, {
+        ...o,
+        each: (t, h, f) => {
+          const p = f.unitBody(b.id)!;
+          if (t < 1.5 / 60) loose.add(b, p);
+          loose.step(DT, (_, worn) => {
+            at.push({ far: Math.hypot(p.pos.x, p.pos.z), t, worn });
+            foldLoose(b, worn, p.vel, t, (rec) => f.spawnFromBlock(b, rec));
+          });
+        },
+      });
+      r.h.dispose();
+      return { b, at, r };
+    };
+    for (const seed of [1, 2, 3]) {
+      const { b, at } = go(() => air(32), {}, seed);
+      expect(at.length).toBe(1);
+      expect(at[0]!.far).toBeGreaterThan(20);
+      expect(at[0]!.far).toBeLessThan(200);
+      expect(b.lost.wreck).toBe(1);
+      expect(b.log.find((l) => l.part === "wreck")!.count).toBe(1);
+    }
+    const silo = make("towerSilo", 40, 0);
+    const { at } = go((t) => air(t < 2 ? 45 : 0), { blocks: [silo], start: (_, h) => push(h, { x: 25, y: 0, z: 0 }) });
+    expect(at.length).toBe(1);
+    expect(at[0]!.far).toBeLessThan(45);
+    const still = go(() => air(5));
+    expect(still.at).toEqual([]);
+    expect(still.b.lost.wreck).toBe(0);
   });
 
   test.each(["barn", "machineShed", "bigBox", "singleWide", "towerSilo", "farmBin", "commercialBin"] as const)("FARM-06: blown at a standing %s it stops or goes round, and never through", (type) => {
@@ -166,9 +203,9 @@ describe("Spec 25 — a loose grain bin", () => {
 
   test("FARM-06: it shoves a parked car along and never rolls through it", () => {
     let [near, moved] = [Infinity, 0];
-    const r = roll([make("farmBin", 0, 0, { width: 6, depth: 6, wall: 5.36 })], () => air(40), 6, {
+    const r = roll([make("farmBin", 0, 0, { width: 6, depth: 6, wall: 5.36 })], () => air(45), 6, {
       vehicles: [car(0, 12, 0)],
-      start: (_, h) => push(h, { x: 12, y: 0, z: 0 }),
+      start: (_, h) => push(h, { x: 16, y: 0, z: 0 }),
       each: (_, h, f) => {
         const v = (h as unknown as { bodies: { vehicle?: object; p: Piece }[] }).bodies.find((b) => b.vehicle)?.p.pos ?? h.parked!.pos[0]!;
         const p = f.unitBody(200_000)!.pos;
@@ -266,6 +303,30 @@ describe("Spec 25 — debris and a barn without a floor", () => {
       }
       h.dispose();
     }
+  });
+
+  test("FARM-06: long light pieces blown between two bins of a row are never set off one of them into the other", () => {
+    const seen: unknown[] = [];
+    let hits = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const bins = [make("farmBin", 0, 0, { width: 5.8, depth: 5.8, wall: 6.7, fill: 0, yaw: 1.57 }), make("farmBin", 0, 7, { width: 5.8, depth: 5.8, wall: 6.7, fill: 0, yaw: 1.57 })];
+      for (const b of bins) (b.cellState.fill(CELL_GONE), b.rev++);
+      const f = new DebrisField(seed, 500);
+      const near = { near: () => [], blocksNear: () => bins };
+      const rng = createRng(seed);
+      const ps: Piece[] = [];
+      const mon = new PassThroughMonitor([], bins);
+      for (let i = 1; i <= 360; i++) {
+        const t = i * DT;
+        if (i % 3 === 0 && i < 240) ps.push(f.launch((["fencePanel", "flashing", "siding"] as const)[(i / 3) % 3]!, { x: -9 - 4 * rng(), y: 2 + 5 * rng(), z: 1 + 5 * rng() }, { x: 25, y: 0, z: 8 * (rng() - 0.5) }, [0, 0, 0, 1], t));
+        f.step(DT, air(45, 40 * Math.sin(3 * t)), "open", i % 15 === 0, t, Infinity, near);
+        mon.observe(t, ps.filter((p) => !p.hidden && !p.resting).map((p) => ({ key: `${p.id}`, source: "debris", label: p.def.label, pos: p.pos })));
+      }
+      hits += f.stats.pressed + f.stats.impacts;
+      seen.push(...mon.summary().examples);
+    }
+    expect(hits).toBeGreaterThan(100);
+    expect(seen).toEqual([]);
   });
 
   test("FARM-01, BLDG-12: a barn built against another shares its wall: nothing gets between them, and a loose bin hits the pair", () => {

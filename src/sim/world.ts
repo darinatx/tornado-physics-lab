@@ -9,6 +9,7 @@ import type { Building, FailureRecord } from "../core/damage/types";
 import { pressureAt } from "../core/wind/pressure";
 import type { TornadoState } from "../core/wind/types";
 import type { VehicleBox } from "../core/impact/envelope";
+import type { Vec3 } from "../core/math/vec";
 import { windAt } from "../core/wind/windField";
 import { hotZoneWorld } from "../core/storm/surfaceSample";
 import { generateNeighborhood, neighborhoodOf, withTwoStoryHomes } from "./city";
@@ -20,7 +21,7 @@ import type { Terrain } from "../core/terrain/roughness";
 import { lotTrees, plantedTrees, townTrees, TreeStand } from "./trees";
 import type { TreeSpec } from "../core/trees/tree";
 import type { DiId } from "../config/damageIndicators";
-import { blockQuietRise, createBlocks, rateBuilding, updateBlockBuilding, ventBlock } from "../core/blocks/damage";
+import { blockQuietRise, createBlocks, foldLoose, rateBuilding, updateBlockBuilding, ventBlock } from "../core/blocks/damage";
 import { BlockGrid } from "../core/blocks/contact";
 import { sampleWinds } from "../core/blocks/passes";
 import { blockDestroyed, equivalentHouseDod, isDestroyed } from "../core/blocks/rating";
@@ -110,6 +111,8 @@ export interface World {
   setDod(b: Building, dod: number): void;
   /** Which buildings changed (Spec 08 v1.25), by their number: the houses, then the typed buildings. */
   readonly changes: ChangeLog;
+  /** A loose bin folds up on its way, wherever it is, its own tile put away or not (Spec 25). */
+  foldBin(b: BlockBuilding, worn: number, vel: Vec3, time: number, onFail: (rec: BlockFailure) => void): void;
   /** Something of this building changed that someone may keep a copy of. (`update` and `setDod` say so themselves.) It is looked at at the next damage step. */
   touch(b: Building | BlockBuilding): void;
   /** The tornado's settings changed: every building is looked at at the next damage step (Spec 03 v2.18). */
@@ -432,6 +435,11 @@ export function worldOf(town: TownLayout): World {
       changes.add(i);
       if (i < FIRST_BLOCK) wait.wake(i);
       else waitBlocks.wake(i - FIRST_BLOCK);
+    },
+    foldBin(b, worn, vel, time, onFail) {
+      foldLoose(b, worn, vel, time, onFail);
+      changes.add(numbers.get(b)!);
+      version++;
     },
     lookAgain() {
       wait.wakeAll();
