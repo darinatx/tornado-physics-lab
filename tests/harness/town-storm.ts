@@ -2,7 +2,7 @@
  * A storm over a generated town for tests (Spec 24): a small, fast tornado over the small town, so that tiles join and are left within seconds.
  * The ground is one class everywhere unless a test asks for more.
  */
-import { createSim } from "../../src/sim/loop";
+import { createSim, headingDir } from "../../src/sim/loop";
 import type { Sim } from "../../src/sim/loop";
 import type { SimConfig, TornadoParams } from "../../src/sim/types";
 import { SanityMonitor } from "./sanity";
@@ -36,7 +36,11 @@ function printOf(sim: Sim): string[] {
 
 export function storm(config: Partial<SimConfig> = {}, during?: (sim: Sim) => void, seconds = SECONDS, params: Partial<TornadoParams> = {}): Run {
   const alarm = new SanityMonitor(() => sim);
-  const sim: Sim = createSim({ town: "small:1", heavy: alarm.heavy, lofting: true, multiVortex: true, stormWinds: true, track: "straight", ...config }, 7, { ...STORM, tMature: seconds, ...params });
+  const p = { ...STORM, tMature: seconds, ...params };
+  // (In town from the start, its path's middle in the town's: these runs are about tiles that come and go, not about the fields before them.)
+  const d = headingDir(p.heading!);
+  const half = (p.translationSpeed! * (p.tUp! + p.tMature + p.tRope!)) / 2;
+  const sim: Sim = createSim({ town: "small:1", heavy: alarm.heavy, lofting: true, multiVortex: true, stormWinds: true, track: "straight", start: { x: -d.x * half, z: -d.z * half }, ...config }, 7, p);
   const joined: number[] = [];
   while (sim.time < seconds) {
     if (sim.time >= joined.length) joined.push(sim.world.tiles.length);

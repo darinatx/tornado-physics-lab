@@ -76,9 +76,9 @@ describe("Spec 24 — choosing a town", () => {
             expect(Math.abs(mx * d.z - mz * d.x), say).toBeLessThan(1e-6);
             // (No farther out than it has to be, and in the town before the middle of its path or the town's middle itself.)
             if (along > path / 2 + 1) moved++;
-            // (Its land, or the road along its edge.)
+            // (Its core does.)
             let reached = false;
-            for (let l = 0; l <= path && !reached; l += 50) reached = outside(t, s.x + l * d.x, s.z + l * d.z) < 1;
+            for (let l = 0; l <= path && !reached; l += 50) reached = outside(t, s.x + l * d.x, s.z + l * d.z) < P.rMax;
             expect(reached, say).toBe(true);
           }
         }
