@@ -79,7 +79,7 @@ export class WholeTown implements RoadMap {
 
   constructor(readonly id: GeneratedId) {
     const [type, number] = id.split(":") as [TownType, string];
-    const made = type === "small" && number === "0" ? example() : null;
+    const made = number === "0" && (type === "small" || type === "rural") ? example(type === "rural") : null;
     this.plan = made?.plan ?? planTown(type, Number(number));
     this.tiles = made?.tiles ?? townTiles(this.plan);
     this.top = TOWN_TYPES[type].tallest;

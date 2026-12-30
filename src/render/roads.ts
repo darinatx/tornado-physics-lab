@@ -44,6 +44,8 @@ export function roadTexels(n: RoadNet): RoadTexels {
   return { pieces, drives, cells, list };
 }
 
+/** A pool's coping: its width (m; look only). */
+const POOL_RIM = 0.35;
 /**
  * The paved color at `w` from what its lookup cell lists, by `roadPiece`, `roadDrive` and `roadEntry`; `at`: the same place for the paint.
  *
@@ -53,9 +55,9 @@ export function roadTexels(n: RoadNet): RoadTexels {
  */
 export const ROAD_IN = `
 float roadWide(vec2 n, mat2 foot) { return max(abs(dot(n, foot[0])) + abs(dot(n, foot[1])), 1e-3); }
-// A lot's color at w and how much of the pixel (p m across) it covers: its asphalt, its concrete, the paint on them, and islands with and without
-// their curbs (padIn and onRoadStall in core/terrain/roads.ts).
-vec4 lotPaint(vec2 w, float p, float plain, float black, float pale, float lines, float isle, float green) {
+// A lot's color at w and how much of the pixel (p m across) it covers: its asphalt, its concrete, the paint on them, islands with and without
+// their curbs, and a pool with and without its coping (padIn and onRoadStall in core/terrain/roads.ts).
+vec4 lotPaint(vec2 w, float p, float plain, float black, float pale, float lines, float isle, float green, float pool, float wet) {
   float paved = min(black + pale, 1.0);
   float cover = max(paved - green, 0.0);
   if (cover <= 0.0) return vec4(0.0);
@@ -63,7 +65,10 @@ vec4 lotPaint(vec2 w, float p, float plain, float black, float pale, float lines
   vec3 asphalt = ${vec(LOT_COLOR)} * (0.88 + 0.24 * mix(streetNoise(w / 7.0), 0.5, plain)) * (1.0 + 0.2 * close * (streetHash(floor(w * 12.0)) - 0.5));
   vec3 concrete = ${vec(STREET_COLOR.concrete)} * (0.84 + 0.2 * mix(streetNoise(w / 2.6), 0.5, plain));
   vec3 c = mix(asphalt, concrete, clamp((pale + isle - green) / cover, 0.0, 1.0));
-  return vec4(mix(c, ${vec(STREET_COLOR.paint)}, lines * (0.82 + 0.18 * streetNoise(w / 1.3))), cover);
+  c = mix(c, ${vec(STREET_COLOR.paint)}, lines * (0.82 + 0.18 * streetNoise(w / 1.3)));
+  // A pool in its deck: a pale coping, and the water within it.
+  c = mix(c, ${vec(STREET_COLOR.paint)} * 0.75, min(pool / cover, 1.0));
+  return vec4(mix(c, ${vec(STREET_COLOR.pool)} * (0.85 + 0.3 * mix(streetNoise(w / 0.9), 0.5, plain)), min(wet / cover, 1.0)), cover);
 }
 vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
   drawn = 0.0;
@@ -151,6 +156,8 @@ vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
   float lines = 0.0;
   float isle = 0.0;
   float green = 0.0;
+  float pool = 0.0;
+  float wet = 0.0;
   for (int k = 0; k < nd; k++) {
     int q = roadEntry(from + np + k);
     vec4 a = roadDrive(q, 0);
@@ -170,7 +177,10 @@ vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
       float c = streetSpan(s, 0.0, b.x, along_) * streetSpan(v, b.y, -b.y, over);
       if (b.z > -0.5) black += c;
       else if (b.z > -1.5) pale_ += c;
-      else {
+      else if (b.z < -2.5) {
+        pool += c;
+        wet += streetSpan(s, ${f(POOL_RIM)}, b.x - ${f(POOL_RIM)}, along_) * streetSpan(v, b.y + ${f(POOL_RIM)}, -b.y - ${f(POOL_RIM)}, over);
+      } else {
         isle += c;
         green += streetSpan(s, ${f(STREETS.curb)}, b.x - ${f(STREETS.curb)}, along_) * streetSpan(v, b.y + ${f(STREETS.curb)}, -b.y - ${f(STREETS.curb)}, over);
       }
@@ -206,7 +216,7 @@ vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
   float rim = clamp(1.0 - (1.0 - pale) / max(1.0 - bare, 1e-4), 0.0, 1.0);
   vec4 street = streetPaint(at, p, edge, smoothstep(2.0, 8.0, p), d, road, drive * near, 0.0, along, 0.0, afar, curb * ${f(STREETS.gutter)}, rim, curb);
   if (black + pale_ <= 0.0) return street;
-  vec4 lot = lotPaint(at, p, smoothstep(2.0, 8.0, p), black, pale_, lines, isle, green) * vec4(1.0, 1.0, 1.0, near);
+  vec4 lot = lotPaint(at, p, smoothstep(2.0, 8.0, p), black, pale_, lines, isle, green, pool, wet) * vec4(1.0, 1.0, 1.0, near);
   float cover = street.a + lot.a * (1.0 - street.a);
   return vec4(mix(lot.rgb, street.rgb, street.a / max(cover, 1e-4)), cover);
 }`;

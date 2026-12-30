@@ -5,36 +5,32 @@ import type { Stretch } from "../../src/core/terrain/roads";
 import { onLot, onStallLine, surfaceAt } from "../../src/core/terrain/paving";
 import { TOWN_VIEW } from "../../src/config/render";
 import { draws } from "../../src/sim/towns/draws";
-import { courtSite, shedSite, storeSite } from "../../src/sim/towns/sites";
-import type { Place, Site } from "../../src/sim/towns/sites";
+import { STREETS } from "../../src/config/terrain";
+import { LAYOUTS } from "../../src/sim/towns/sites";
+import type { LotPad, Site } from "../../src/sim/towns/sites";
 import { lotVehicles, stallsOf } from "../../src/sim/vehicles";
 import { STREET_COLOR } from "../../src/render/streets";
 import { createRng } from "../../src/sim/rng";
 import { roadPicture, seen } from "../harness/ground";
+import { openEnds, walkFaults } from "../harness/lotEnds";
 import { carFaults, countOf, siteFaults } from "../harness/lots";
 
 const RAD = Math.PI / 180;
 export const ANGLES = [0, 30, 45, 90, 137];
-/** Some of each kind, turned to a road that runs this way. */
-const some = (deg: number, n = 6): Site[] =>
-  Array.from({ length: n }, (_, k): Site[] => {
-    const r = draws(k, 77);
-    const p: Place = { x: 300 * k, z: -40, yaw: deg * RAD, id: 1000 * k };
-    return [
-      storeSite(r, p, 4 + (k % 4)),
-      courtSite(r, p, r.in(130, 175), r.in(125, 160)),
-      shedSite(r, p, k % 2 ? 1 : -1, r.in(60, 110), r.in(42, 68)),
-    ];
-  }).flat();
+const NAMES = Object.keys(LAYOUTS);
+/** Some of each layout, turned to a road that runs this way. */
+const some = (deg: number, n = 3, names: readonly string[] = NAMES): (Site & { name: string })[] =>
+  names.flatMap((name, l) => Array.from({ length: n }, (_, k) => ({ name, ...LAYOUTS[name]!(draws(k, 77 + l), { x: 300 * k, z: -40, yaw: deg * RAD, id: 1000 * k }) })));
 
 describe("Spec 24 — sites and lots", () => {
-  test("TOWN-43, TOWN-44, TOWN-45: a lot spoiled on purpose is found out", () => {
-    const [store, court, shed] = some(30, 1) as [Site, Site, Site];
+  test("TOWN-43, TOWN-44, TOWN-45, TOWN-54, TOWN-55: a lot spoiled on purpose is found out", () => {
+    const [store, court, shed] = some(30, 1, ["large store", "ring court", "shed, docks beside"]) as unknown as [Site, Site, Site];
     const faults = (s: Site) => Object.keys(countOf(siteFaults(s))).join("; ");
-    const stalls = store.pads.findIndex((p) => p.kind === "stalls");
-    const without = (s: Site, k: number): Site => ({ ...s, pads: s.pads.filter((_, m) => m !== k) });
+    const stalls = store.pads.findIndex((p) => p.kind === "stalls" && !p.trailers);
+    const without = (s: Site, f: (p: LotPad) => boolean): Site => ({ ...s, pads: s.pads.filter((p) => !f(p)) });
     expect(faults({ ...store, ways: [] })).toMatch(/no way in.*no car gets to/);
-    expect(faults(without(store, store.pads.findIndex((p) => p.kind === "asphalt")))).toMatch(/off the pavement/);
+    const first = store.pads.find((p) => p.kind === "asphalt");
+    expect(faults(without(store, (p) => p === first))).toMatch(/off the pavement/);
     expect(faults({ ...store, pads: [...store.pads, { ...store.pads[stalls]!, x: store.pads[stalls]!.x + 1 }] })).toMatch(/two stalls on each other/);
     expect(faults({ ...store, blocks: [{ ...store.blocks[0]!, x: store.pads[stalls]!.x, z: store.pads[stalls]!.z }] })).toMatch(/building on the pavement/);
     expect(faults({ ...court, needs: court.needs * 1.4 })).toMatch(/stalls for the/);
@@ -45,17 +41,28 @@ describe("Spec 24 — sites and lots", () => {
     const cars = lotVehicles(3, store);
     expect(carFaults(store, cars)).toEqual([]);
     expect(carFaults(store, cars.map((c, k) => (k === 4 ? { ...c, yaw: c.yaw + 0.4 } : c)))).not.toEqual([]);
+    // Lanes without the islands that close them, as the user found them; and no walks.
+    for (const s of [store, shed]) {
+      expect(openEnds(s)).toEqual([]);
+      expect(openEnds(without(s, (p) => p.kind === "island")).length, s.kind).toBeGreaterThan(0);
+    }
+    expect(walkFaults(court)).toEqual([]);
+    expect(Object.keys(countOf(walkFaults(without(court, (p) => !!p.walk))))).toEqual(["no walk to a building (apartments)"]);
+    const deck = court.pads.find((p) => p.kind === "pool")!;
+    expect(deck).toBeDefined();
+    expect(faults({ ...court, pads: court.pads.map((p) => (p === deck ? { ...p, x: p.x + 4 } : p)) })).toMatch(/pool without its deck/);
+    expect(faults({ ...court, trees: [{ x: first!.x, z: first!.z }, ...court.trees] })).toMatch(/tree/);
   });
 
-  test.each(ANGLES)("TOWN-43, TOWN-44, TOWN-45: at %i° every stall is whole, on an aisle and joined to the way in, as many as the table says, with 40 m clear before each dock", (deg) => {
-    for (const s of some(deg)) expect(countOf(siteFaults(s)), `${s.kind} at ${s.x}`).toEqual({});
+  test.each(ANGLES)("TOWN-43, TOWN-44, TOWN-45, TOWN-54, TOWN-55: at %i° every stall is whole, on an aisle and joined to the way in, as many as the table says; no lane runs out into the lawn, and a walk leads to every building", (deg) => {
+    for (const s of some(deg)) expect(countOf([...siteFaults(s), ...openEnds(s), ...walkFaults(s)]), `${s.name} at ${s.x}`).toEqual({});
   });
 
   test.each(ANGLES)("TOWN-53: at %i° every vehicle on a lot stands whole in its place, none on another, as many as their shares", (deg) => {
     let [taken, all] = [0, 0];
     for (const [k, s] of some(deg).entries()) {
       const cars = lotVehicles(k, s);
-      expect(countOf(carFaults(s, cars)), `${s.kind} at ${s.x}`).toEqual({});
+      expect(countOf(carFaults(s, cars)), `${s.name} at ${s.x}`).toEqual({});
       if (s.kind !== "court") continue;
       taken += cars.length;
       all += s.pads.reduce((n, p) => n + stallsOf(p).length, 0);
@@ -64,11 +71,36 @@ describe("Spec 24 — sites and lots", () => {
     expect(taken / all).toBeLessThan(0.45);
   });
 
+  test("TOWN-54: most ring courts have a clubhouse with a pool, the path from the way in leads to its door", () => {
+    const courts = some(0, 40, ["ring court"]);
+    const pools = courts.filter((s) => s.pads.some((p) => p.kind === "pool"));
+    expect(pools.length).toBeGreaterThan(20);
+    for (const s of pools) {
+      const club = s.blocks[s.blocks.length - 1]!;
+      expect(club.stories).toBe(1);
+      const path = s.pads.filter((p) => p.walk && Math.abs(p.x - club.x) < 0.01 && Math.abs(p.dz) > 0.99 && Math.abs(p.z + p.dz * p.length - (club.z - club.depth / 2)) < 0.05);
+      expect(path.length, `court ${s.x}`).toBe(1);
+      expect(path[0]!.length).toBeGreaterThan(5);
+    }
+  });
+
+  test("TOWN-57: no two sites of a layout are alike: in size, buildings, islands, ways in or sides", () => {
+    for (const name of NAMES) {
+      const list = some(0, 12, [name]).map((s) => ({ ...s, x0: s.x }));
+      const looks = list.map((s) => [s.w, s.d, ...s.blocks.flatMap((b) => [b.x - s.x0, b.width, b.stories ?? 1])].map((v) => Math.round(v)).join());
+      expect(new Set(looks).size, name).toBe(list.length);
+      // Two that differ in a way one sees from the road: which side things are on, how many buildings, or how large.
+      const marks = list.map((s) => [Math.sign(s.ways[0]!.x - s.x0), s.blocks.length, s.ways.length, Math.round(s.w / 12)].join());
+      expect(new Set(marks).size, name).toBeGreaterThan(4);
+    }
+  });
+
   test.each(ANGLES)("TOWN-52: at %i° what is drawn of a lot is what the lookup has there, up close and from far off", (deg) => {
     const rng = createRng(deg + 1);
     // How light: 0 asphalt, 1 concrete, more the paint.
+    const blue = (c: readonly number[]) => c[2]! > 2.5 * c[0]!;
     const light = (c: readonly number[]) => (c[0]! - STREET_COLOR.asphalt[0]!) / (STREET_COLOR.concrete[0]! - STREET_COLOR.asphalt[0]!);
-    for (const at of some(deg, 1)) {
+    for (const at of some(deg, 1, ["large store", "ring court", "shed, docks beside", "old main street"])) {
       // In the middle of a tile (its corner at 0, 0), whichever way it looks.
       const [mx, mz] = [at.x + (at.d / 2) * Math.sin(at.yaw), at.z + (at.d / 2) * Math.cos(at.yaw)];
       const move = <T extends { x: number; z: number }>(o: T): T => ({ ...o, x: o.x - mx + 402, z: o.z - mz + 402 });
@@ -83,19 +115,24 @@ describe("Spec 24 — sites and lots", () => {
       const close: [number, number][] = Array.from({ length: 500 }, () => { const q = place(); return [q.x, q.z]; });
       // (Lines are thin: some places on them.)
       for (const p of s.pads.filter((q) => q.kind === "stalls").slice(0, 12)) close.push([p.x + p.stall! * p.dx + (p.half / 2) * p.dz, p.z + p.stall! * p.dz - (p.half / 2) * p.dx]);
+      for (const p of s.pads.filter((q) => q.kind === "pool")) for (const f of [0.2, 0.5, 0.8]) close.push([p.x + f * p.length * p.dx, p.z + f * p.length * p.dz]);
       for (const [x, z] of close) {
         const is = what(x, z);
         // (Not right at an edge, nor on an island's curb.)
         const beside = is === "line" ? [0.03] : [0.03, 0.1, 0.2];
         if (beside.some((e) => [[e, e], [-e, e], [e, -e], [-e, -e], [e, 0], [-e, 0], [0, e], [0, -e]].some(([a, b]) => what(x + a!, z + b!) !== is))) continue;
+        // (Where two islands touch, or one ends on the lawn, there is grass on both sides of a curb.)
+        const on = (p: LotPad, m: number) => { const [u, v] = [(x - p.x) * p.dx + (z - p.z) * p.dz, (x - p.x) * p.dz - (z - p.z) * p.dx]; return u > m && u < p.length - m && Math.abs(v) < p.half - m; };
+        if (is === "grass" && s.pads.some((p) => p.kind === "island" && on(p, -0.03) && !on(p, STREETS.curb + 0.03))) continue;
         met.set(is, (met.get(is) ?? 0) + 1);
         const got = draw(x, z, [[0.02, 0], [0, 0.02]]);
         const say = `${s.kind}: ${is} at ${x.toFixed(2)}, ${z.toFixed(2)} near ${s.pads.map((p) => { const [u, v] = [(x - p.x) * p.dx + (z - p.z) * p.dz, (x - p.x) * p.dz - (z - p.z) * p.dx]; return u > -0.5 && u < p.length + 0.5 && Math.abs(v) < p.half + 0.5 ? `${p.kind}(${u.toFixed(2)} of ${p.length.toFixed(2)}, ${v.toFixed(2)} of ${p.half.toFixed(2)})` : ""; }).filter(Boolean).join(" ")}`;
         expect(got[3], say).toBeCloseTo(is === "grass" ? 0 : 1, 1);
         if (is === "lot") expect(light(got), say).toBeLessThan(0.5);
         if (is === "drive" || is === "line") expect(light(got), say).toBeGreaterThan(0.65);
+        expect(blue(got), say).toBe(is === "pool");
       }
-      for (const k of s.kind === "court" ? ["lot", "grass", "line"] : ["lot", "grass", "line", "drive"]) expect(met.get(k) ?? 0, `${s.kind}: ${k}`).toBeGreaterThan(1);
+      for (const k of ["lot", "grass", "line", "drive", ...(s.kind === "court" ? ["pool"] : [])]) expect(met.get(k) ?? 0, `${s.kind}: ${k}`).toBeGreaterThan(1);
       // From farther off: as much of a pixel as is paved in it.
       const off: number[] = [];
       let lean = 0;
@@ -125,7 +162,7 @@ describe("Spec 24 — sites and lots", () => {
 
   test("TOWN-52: the lookup knows a lot's pavement, islands and lines at any angle, and a cell's paved share is what is paved in it", () => {
     for (const deg of ANGLES) {
-      for (const s of some(deg, 2)) {
+      for (const s of some(deg, 1)) {
         const [c, i] = [Math.cos(s.yaw), Math.sin(s.yaw)];
         const w = (x: number, z: number) => ({ x: s.x + x * c + z * i, z: s.z - x * i + z * c });
         const road: Stretch = { curve: { kind: "line", a: w(-400, -14), b: w(400, -14) }, cls: "arterial" };
@@ -148,7 +185,7 @@ describe("Spec 24 — sites and lots", () => {
           }
         }
         expect(stall).toBeGreaterThan(0);
-        if (s.kind !== "shed") expect(isle).toBeGreaterThan(3);
+        expect(isle).toBeGreaterThan(1);
         // Counted point by point.
         const g = { cell: 20, originX: s.x - 200, originZ: s.z - 200, nx: 21, nz: 21 };
         const share = roadShare(net, g);

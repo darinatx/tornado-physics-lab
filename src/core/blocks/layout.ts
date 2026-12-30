@@ -168,10 +168,15 @@ export interface BlockLayout {
   samples: { x: number; y: number; z: number }[];
 }
 
-/** Is bay k of n on this face an overhead-door bay? */
-function hasDoor(t: BlockType, face: number, k: number, n: number): boolean {
+/** Is bay k of n on this face an overhead-door bay? `docks`: how many stand together, and at which end of the wall. */
+function hasDoor(t: BlockType, face: number, k: number, n: number, docks?: number): boolean {
   const d = t.doors;
   if (!d || d.face !== face) return false;
+  if (docks) {
+    // (Along the rear wall bays are counted from +X, along the front from −X.)
+    const from = (docks > 0) === (face === 1) ? k : n - 1 - k;
+    return from >= 1 && from <= Math.abs(docks);
+  }
   if (d.every) return k % d.every === 1 % d.every;
   // `count` doors spread evenly along the face
   for (let i = 0; i < d.count!; i++) if (k === Math.floor(((i + 0.5) * n) / d.count!)) return true;
@@ -265,7 +270,7 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
       // Tangents run +z on face 0, −x on 1, −z on 2, +x on 3.
       const ix = face === 0 ? nx - 1 : face === 2 ? 0 : face === 3 ? k : nx - 1 - k;
       const iz = face === 1 ? nz - 1 : face === 3 ? 0 : face === 0 ? k : nz - 1 - k;
-      const door = ground && hasDoor(t, face, k, n);
+      const door = ground && hasDoor(t, face, k, n, spec.docks);
       const glass = !door && glassFaces.includes(face) && (!t.glassTop || story === 0) && t.glassEvery > 0 && k % t.glassEvery === (t.glassEvery > 1 ? 1 : 0);
       const braces: number[] = [];
       if (len / 2 <= h) {

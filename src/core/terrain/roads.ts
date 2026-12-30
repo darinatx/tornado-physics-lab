@@ -37,7 +37,7 @@ export interface DriveLine {
 }
 
 /** A straight strip of a lot (Spec 24, Slice D): from the middle of one end along (dx, dz), so long and half as wide (m). Plain ones of a lot don't
- *  overlap; stalls and islands lie on them. */
+ *  overlap; stalls, islands and a pool lie on them. */
 export interface Pad {
   readonly x: number;
   readonly z: number;
@@ -50,9 +50,9 @@ export interface Pad {
   readonly stall?: number;
   readonly spine?: number;
 }
-export type PadKind = "asphalt" | "concrete" | "island" | "stalls";
+export type PadKind = "asphalt" | "concrete" | "island" | "pool" | "stalls";
 /** What stands in a strip's place for the kind; a positive number there is its stalls' width. */
-const PAD = { asphalt: 0, concrete: -1, island: -2 } as const;
+const PAD = { asphalt: 0, concrete: -1, island: -2, pool: -3 } as const;
 /** No line that the stalls face. */
 const OPEN = 1e3;
 
@@ -284,7 +284,7 @@ function onPad(D: Float64Array, q: number, x: number, z: number, margin: number)
   return s >= -margin && s <= D[q + 4]! + margin && Math.abs(ux * dz - uz * dx) <= margin - D[q + 5]!;
 }
 
-/** The strip of a lot at (x, z) that counts there: an island before the pavement round it. "stalls" are only paint. */
+/** The strip of a lot at (x, z) that counts there: an island or a pool before the pavement round it. "stalls" are only paint. */
 function padIn(n: RoadNet, c: number, x: number, z: number, margin: number): Exclude<PadKind, "stalls"> | null {
   const from = n.cells[c]! + n.cells[c + 1]!;
   const to = from + n.cells[c + 2]!;
@@ -295,6 +295,7 @@ function padIn(n: RoadNet, c: number, x: number, z: number, margin: number): Exc
     const kind = n.drives[q + 6]!;
     if (kind > 0 || !onPad(n.drives, q, x, z, kind === PAD.island ? -margin : margin)) continue;
     if (kind === PAD.island) return "island";
+    if (kind === PAD.pool) return "pool";
     on = kind === PAD.concrete ? "concrete" : "asphalt";
   }
   return on;
@@ -304,7 +305,7 @@ function padIn(n: RoadNet, c: number, x: number, z: number, margin: number): Exc
 export function onRoadLot(n: RoadNet, x: number, z: number, margin = 0): boolean {
   const c = cellAt(n, x, z);
   const on = c < 0 ? null : padIn(n, c, x, z, margin);
-  return on === "asphalt" || on === "concrete";
+  return on !== null && on !== "island";
 }
 
 /** Is (x, z) on a painted stall line of a lot? */
@@ -364,7 +365,7 @@ export function roadSurface(n: RoadNet, x: number, z: number): Surface | null {
   if (d <= 0) return "gutter";
   if (onDriveIn(n, c, x, z, d, 0)) return "drive";
   const lot = padIn(n, c, x, z, 0);
-  if (lot && lot !== "island") return lot === "asphalt" ? "lot" : "drive";
+  if (lot && lot !== "island") return lot === "asphalt" ? "lot" : lot === "pool" ? "pool" : "drive";
   return curb && d <= STREETS.curb ? "curb" : null;
 }
 
@@ -375,7 +376,7 @@ export function roadWithin(n: RoadNet, x: number, z: number, margin: number): bo
   const d = nearest(n, c, x, z);
   if (d <= STREETS.curb + margin || onDriveIn(n, c, x, z, d, margin)) return true;
   const lot = padIn(n, c, x, z, margin);
-  return lot === "asphalt" || lot === "concrete";
+  return lot !== null && lot !== "island";
 }
 
 /** The paved share of the square cell around each node of a grid (Spec 17): counted at points `ROADS.shareStep` apart, each by how much of the
@@ -404,7 +405,7 @@ export function roadShare(n: RoadNet, g: { cell: number; originX: number; origin
       const span = (a: number, lo: number, hi: number) => Math.max(0, Math.min(a + h / 2, hi) - Math.max(a - h / 2, lo)) / h;
       if (half < 0) {
         const kind = n.drives[q + 6]!;
-        if (kind <= 0) lot += (kind === PAD.island ? -1 : 1) * span(s, 0, n.drives[q + 4]!) * span(v, half, -half);
+        if (kind <= 0 && kind > PAD.pool) lot += (kind === PAD.island ? -1 : 1) * span(s, 0, n.drives[q + 4]!) * span(v, half, -half);
         continue;
       }
       const w = half + flareAt(half, d);
@@ -462,7 +463,7 @@ export function roadNet(stretches: readonly Stretch[], corners: readonly Corner[
   const lines = new Float64Array(DRIVE * (pads.length + drives.length));
   // (Whoever only wants the pavement stops at the first that isn't plain.)
   const plain = (p: Pad) => p.kind === "asphalt" || p.kind === "concrete";
-  [...pads.filter(plain), ...pads.filter((p) => p.kind === "island"), ...pads.filter((p) => p.kind === "stalls")].forEach((p, k) =>
+  [...pads.filter(plain), ...pads.filter((p) => p.kind === "island" || p.kind === "pool"), ...pads.filter((p) => p.kind === "stalls")].forEach((p, k) =>
     lines.set([p.x, p.z, p.dx, p.dz, p.length, -p.half, p.kind === "stalls" ? p.stall! : PAD[p.kind], p.kind === "stalls" ? (p.spine ?? OPEN) : 0], k * DRIVE),
   );
   /** From (x, z) straight out until this much on either side is past the curb. */
@@ -509,7 +510,7 @@ function gridded(pieces: Float64Array, drives: Float64Array, bare?: RoadNet): Ro
   const D = drives;
   for (let q = 0; q < D.length; q += DRIVE) {
     if (D[q + 5]! < 0) {
-      box([D[q]!, D[q]! + D[q + 4]! * D[q + 2]!], [D[q + 1]!, D[q + 1]! + D[q + 4]! * D[q + 3]!], (D[q + 6]! === PAD.island || D[q + 6]! > 0 ? 1 : reach) - D[q + 5]!);
+      box([D[q]!, D[q]! + D[q + 4]! * D[q + 2]!], [D[q + 1]!, D[q + 1]! + D[q + 4]! * D[q + 3]!], (D[q + 6]! <= PAD.island || D[q + 6]! > 0 ? 1 : reach) - D[q + 5]!);
       continue;
     }
     const l = Math.max(D[q + 4]!, D[q + 7]!);
@@ -556,7 +557,7 @@ function gridded(pieces: Float64Array, drives: Float64Array, bare?: RoadNet): Ro
           ? (x: number, z: number) => Math.hypot(x - P[q + 4]!, z - P[q + 5]!) - P[q + 10]! / P[q + 8]!
           : (x: number, z: number) => pieceDistance(P, q, x, z);
     // (Paint and islands are only looked at where they lie.)
-    const within = k < np ? (P[q] === KIND.corner ? 0 : reach) : D[q + 5]! < 0 && (D[q + 6]! > 0 || D[q + 6]! === PAD.island) ? 1 : reach;
+    const within = k < np ? (P[q] === KIND.corner ? 0 : reach) : D[q + 5]! < 0 && (D[q + 6]! > 0 || D[q + 6]! <= PAD.island) ? 1 : reach;
     for (let j = Math.max(0, Math.floor((b.z0 - z0) / cell)); j <= Math.min(nz - 1, Math.floor((b.z1 - z0) / cell)); j++)
       for (let i = Math.max(0, Math.floor((b.x0 - x0) / cell)); i <= Math.min(nx - 1, Math.floor((b.x1 - x0) / cell)); i++)
         if (comes(x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell, cell / 2, dist, within)) {

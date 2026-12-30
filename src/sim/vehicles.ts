@@ -177,15 +177,18 @@ export function stallsOf(p: Pad): Stall[] {
 }
 
 /** The vehicles on a site's lot, by the mixed town's rules (Spec 23): shoppers near the doors, trailers backed up to docks and in their row. */
+/** Do trucks back up to this building's doors? (A fire station's are not for them.) */
+export const truckDocks = (b: Pick<BlockSpec, "type" | "docks">): boolean => b.type === "warehouse" || (b.type === "bigBox" && !!b.docks);
+
 export function lotVehicles(seed: number, site: { readonly blocks: readonly BlockSpec[]; readonly pads: readonly LotPad[] }): VehicleSpec[] {
   const rng = createRng(seed);
   const P = VEHICLE_PLACES;
   const out: VehicleSpec[] = [];
   const jitter = () => (rng() - 0.5) * 2;
   const add = (kind: VehicleKind, place: VehiclePlace, x: number, z: number, yaw: number) =>
-    out.push({ id: out.length, kind, place, x, z, y: 0, yaw, color: kind === "trailer" ? TRAILER_COLOR : pick(CAR_COLORS, rng()), grip: 1 });
+    out.push({ id: out.length, kind, place, x, z, y: 0, yaw, color: kind === "bus" ? BUS_COLOR : kind === "trailer" ? TRAILER_COLOR : pick(CAR_COLORS, rng()), grip: 1 });
   for (const b of site.blocks) {
-    if (b.type !== "warehouse") continue;
+    if (!truckDocks(b)) continue;
     for (const w of layoutBlock(b, createRng(b.seed)).bays) {
       if (!w.door || rng() >= P.trailers) continue;
       const c = bayCenter(b, w, 0);
@@ -211,6 +214,13 @@ export function lotVehicles(seed: number, site: { readonly blocks: readonly Bloc
       const side = P.off * b;
       add(kind, "stall", s.x + s.dx * slack - s.dz * side, s.z + s.dz * slack + s.dx * side, noseYaw(way * s.dx, way * s.dz) + P.crooked * c);
     }
+  for (const p of site.pads.filter((q) => q.buses)) {
+    const { length } = VEHICLES.bus;
+    for (let at = 0.75; at + length < p.length; at += length + 1.5) {
+      const a = 0.3 * jitter();
+      add("bus", "curb", p.x + (at + length / 2 + a) * p.dx, p.z + (at + length / 2 + a) * p.dz, noseYaw(p.dx, p.dz));
+    }
+  }
   return gripped(seed, out);
 }
 

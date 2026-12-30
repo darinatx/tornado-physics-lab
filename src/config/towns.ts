@@ -228,8 +228,8 @@ export const TOWN_LOTS = {
 
 /** Sites and their lots (Spec 24, Slice D and Parking). Lengths in m; estimates and look only unless a source is named. */
 export const LOTS = {
-  /** Land set aside for shops along a main road: half a square kilometer's deep strip, and in small towns half an old block. */
-  strip: 118,
+  /** Land for a large store along a main road, its field of parking before it and room for trucks behind; and in small towns half an old block for shops. */
+  strip: 151,
   shallow: 46,
   /** Lawn between a lot and its road, and clear ground along a site's other sides. */
   lawn: 3,
@@ -237,32 +237,59 @@ export const LOTS = {
   /** Half a way in's width before it flares (two 12 ft lanes), and the least distance between two of one lot (TxDOT, 40 mph). */
   wayHalf: 3.66,
   waysApart: 61,
-  /** Stalls in a row before an island, how long one is, and the shortest worth having. */
-  run: 14,
+  /** Stalls in a row before an island (each site has its own number), how long one is, and the shortest worth having. */
+  run: [9, 15],
   island: 1.83,
   /** Past the pavement on the lawn's side. */
   islandPast: 0.3,
   leastIsland: 0.6,
-  /** Walk along a large store's front, and round small shops and sheds. */
+  /** The curbed strip across the end of an aisle: its width. Beyond the last stall there is the row's own island to back out into. */
+  cap: 0.6,
+  /** No aisle with one way out is longer (150 ft, the longest a fire engine is asked to back out of: International Fire Code 503.2.5). */
+  deadEnd: 45.7,
+  /** Walk along a large store's front, under a shop's canopy (3 m) and along sheds; a path, and half its width. */
   walkway: 4,
-  shopWalk: 1.8,
+  shopWalk: 3.4,
+  shedWalk: 1.8,
+  pathHalf: 0.75,
   storeDepth: [30, 42],
   storeLeast: 30,
-  smallShop: { width: [16, 20], depth: [12, 16] },
+  smallShop: { width: [16, 21], depth: [11, 14.5] },
+  /** A row of shops: its depth, and the shortest. */
+  shops: { depth: [14, 20], least: 20 },
   /** Stalls by floor, homes and seats (Spec 24, Parking): shops and large stores a m², apartments a home, sheds one for so many m² up to the first ones and then for so many more. */
-  rate: { shop: 0.043, store: 0.051, flat: 1.5, shed: 93, shedMore: 460, shedFirst: 1900 },
+  rate: { shop: 0.043, office: 0.037, church: 0.085, school: 120, fire: 45, store: 0.051, flat: 1.5, shed: 93, shedMore: 460, shedFirst: 1900 },
   /** Floor for each apartment, stairs and walls with it (m²). */
   homeFloor: 90,
   /** Shares of stalls taken, at the building's end and at the far one (Spec 23, as in the mixed town). */
   taken: { shops: [0.75, 0.15], flats: [0.4, 0.4], yards: [0.35, 0.35], trailers: [0.5, 0.5] },
-  /** Apartment courts: from the land's edge to a building, a building's depth, from it to the stalls, its width by plan and at least, between two, and the green inside. */
-  flats: { edge: 6, depth: [12.5, 14.5], walk: 5, width: 46, least: 20, gap: 9, green: 16 },
-  /** A clubhouse on a court's lawn, one story: its width. On a site's lawns a tree about every so many m, and none nearer to a wall. */
+  /** Apartments: from the land's edge to a building, a building's depth, from it to the stalls, its width by plan and at least, between two, the green inside, and how
+   *  much the widths of a site's buildings differ. */
+  flats: { edge: 6, depth: [12.5, 14.5], walk: 5, width: 46, least: 20, gap: 9, green: 16, vary: 0.18 },
+  /** A clubhouse on a court's lawn, one story: its width; behind it a pool of 6 × 12 m (20 × 40 ft, a common size for a small public one) with this much deck round it. */
   clubhouse: 18,
+  pool: { long: 12.2, wide: 6.1, deck: 3 },
+  /** On a site's lawns a tree about every so many m, none nearer to a wall, nor to pavement. */
   greenTrees: 13,
   greenClear: 5,
-  /** A truck court: from the docks to the far side with its row of trailers (56 with, 40 clear without); a trailer's place; half its way in's width. */
-  court: { deep: 56.5, clear: 40, trailer: 4, trailerLong: 16.2, wayHalf: 5.5 },
+  greenPaved: 2.5,
+  /** A truck court: from the docks to the far side with its row of trailers (56 with, 40 clear without); a trailer's place; half its way in's width; the middle of the free
+   *  ground between trailers at the docks and those opposite; how far a store's reaches along its rear wall and past it; floor for each dock (10,000 sq ft), a store's docks, and how much of the court's far end
+   *  has neither docks nor trailers: a truck goes on past its dock before it backs up;
+   *  the tightest turn of a tractor's rear axle (AASHTO's WB-67). */
+  court: { deep: 56.5, clear: 40, trailer: 4, trailerLong: 16.2, wayHalf: 5.5, middle: 28.4, long: 76, floor: 930, store: 2, past: 36, turn: 11.2 },
+  /** Old main streets: the sidewalk before the shops, a shop's width and depth, the least stalls behind them, and how many cars stand at the curbs round a block this
+   *  long along the street. */
+  main: { walk: 3.5, width: [9, 18], depth: [18, 28], least: 12, curb: 45, block: 100 },
+  /** Fire stations: doors, how wide a bay is with its door, depth, and the apron before the doors, longer than an engine (12 m). *(estimate)* */
+  fire: { doors: [2, 3], bay: [7, 7.8], depth: [17, 22], apron: [13, 17] },
+  /** A town hall with the police: width, depth, lawn before it. *(estimate)* */
+  hall: { width: [19, 30], depth: [18, 21], lawn: [6, 11] },
+  church: { lawn: [7, 13] },
+  /** Schools: the lawn before the drive to its doors and round the building, and the strip along the walk where buses stand. */
+  school: { lawn: [3, 26], side: 9, bus: 3.4, buses: 4 },
+  /** Yards of small works: between their buildings, and the buildings. */
+  yard: { wide: [24, 30], width: [18, 34], depth: [14, 22] },
 } as const;
 
 /** Tiles of a generated town that is built as the storm comes (Spec 24, Slice C). Lengths in m. */

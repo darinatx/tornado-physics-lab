@@ -24,6 +24,8 @@ export interface BlockSpec {
    *  carries such a penthouse over `penthouseCells`. */
   elevation?: number;
   penthouse?: true;
+  /** So many overhead doors side by side, one bay from the corner at the wall's end toward local +X, or −X if negative (Spec 22 v1.23); absent: spread along it. */
+  docks?: number;
   /** A building of several blocks (Spec 22 v1.7): the id of its first, which a survey counts. */
   group?: number;
 }

@@ -4,11 +4,12 @@ import { PARKING } from "../../src/config/terrain";
 import { VEHICLES } from "../../src/config/vehicles";
 import { bayCenter, blockToWorld, layoutBlock } from "../../src/core/blocks/layout";
 import type { BlockSpec } from "../../src/core/blocks/types";
+import { LOCAL_NORMALS } from "../../src/core/damage/layout";
 import type { Pad } from "../../src/core/terrain/roads";
 import { createRng } from "../../src/sim/rng";
 import type { Site } from "../../src/sim/towns/sites";
 import { fromSite } from "../../src/sim/towns/sites";
-import { stallsOf } from "../../src/sim/vehicles";
+import { stallsOf, truckDocks } from "../../src/sim/vehicles";
 import type { VehicleSpec } from "../../src/sim/vehicles";
 
 /** A rectangle at any angle: its middle, one of its directions, half its size along and across that. */
@@ -50,17 +51,30 @@ export function placesIn(s: Site): (Box & { trailers: boolean; out: { x: number;
 /** What is wrong with a site by itself. */
 export function siteFaults(s: Site): string[] {
   const out: string[] = [];
-  const [plain, isles] = [s.pads.filter((p) => p.kind === "asphalt" || p.kind === "concrete").map(boxOfPad), s.pads.filter((p) => p.kind === "island").map(boxOfPad)];
+  const all = s.pads.filter((p) => p.kind === "asphalt" || p.kind === "concrete").map(boxOfPad);
+  // (Cars drive on what isn't a walk.)
+  const [plain, isles] = [s.pads.filter((p) => (p.kind === "asphalt" || p.kind === "concrete") && !p.walk).map(boxOfPad), s.pads.filter((p) => p.kind === "island").map(boxOfPad)];
   const walls = s.blocks.map(boxOfBlock);
   const places = placesIn(s);
   const paved = (x: number, z: number) => plain.some((p) => inBox(p, x, z, 0.01));
-  for (const [k, p] of plain.entries()) if (plain.some((q, m) => m > k && overlap(p, q, 0.02))) out.push("two strips of pavement on each other");
+  for (const [k, p] of all.entries()) if (all.some((q, m) => m > k && overlap(p, q, 0.02))) out.push("two strips of pavement on each other");
   for (const [k, w] of walls.entries()) {
     if (walls.some((q, m) => m > k && overlap(w, q))) out.push("two buildings on each other");
     if (corners(w).some((c) => fromSite(s, c.x, c.z) > 1e-6)) out.push("a building off its land");
-    if (plain.some((q) => overlap(w, q, 0.02))) out.push("a building on the pavement");
+    if (all.some((q) => overlap(w, q, 0.02))) out.push("a building on the pavement");
   }
-  for (const p of plain) if (corners(p).some((c) => fromSite(s, c.x, c.z) > 1e-6)) out.push("pavement off the site's land");
+  for (const p of all) if (corners(p).some((c) => fromSite(s, c.x, c.z) > 1e-6)) out.push("pavement off the site's land");
+  // A pool lies whole on its deck, 2.5 m from the lawn on all sides.
+  for (const p of s.pads.filter((q) => q.kind === "pool").map(boxOfPad)) {
+    const wide = { ...p, a: p.a + 2.5, b: p.b + 2.5 };
+    if (!corners(wide).every((c) => all.some((q) => inBox(q, c.x, c.z, 0.01)))) out.push("a pool without its deck");
+    if (walls.some((w) => overlap(wide, w))) out.push("a pool against a wall");
+  }
+  for (const t of s.trees) {
+    if (all.some((p) => inBox(p, t.x, t.z, 2))) out.push("a tree on the pavement");
+    if (walls.some((w) => inBox(w, t.x, t.z, 4))) out.push("a tree against a wall");
+    if (fromSite(s, t.x, t.z) > 0) out.push("a tree off the land");
+  }
   for (const [k, q] of places.entries()) {
     if (!corners(q, 0.02).every((c) => paved(c.x, c.z)) || !paved(q.x, q.z)) out.push("a stall off the pavement");
     if (isles.some((i) => overlap(q, i, 0.02))) out.push("a stall on an island");
@@ -102,11 +116,12 @@ export function siteFaults(s: Site): string[] {
   }
   // 40 m clear before every dock.
   for (const b of s.blocks)
-    if (b.type === "warehouse")
+    if (truckDocks(b))
       for (const w of layoutBlock(b, createRng(b.seed)).bays) {
         if (!w.door) continue;
-        const f = bayCenter(b, w, 0);
-        const [m, e] = [blockToWorld(b, f.x, 0, f.z - LOTS.court.clear / 2), blockToWorld(b, f.x, 0, f.z - LOTS.court.clear)];
+        const [f, n] = [bayCenter(b, w, 0), LOCAL_NORMALS[w.face]!];
+        const from = (far: number) => blockToWorld(b, f.x + n.x * far, 0, f.z + n.z * far);
+        const [m, e] = [from(LOTS.court.clear / 2), from(LOTS.court.clear)];
         const yard: Box = { x: m.x, z: m.z, dx: (e.x - m.x) / (LOTS.court.clear / 2), dz: (e.z - m.z) / (LOTS.court.clear / 2), a: LOTS.court.clear / 2 - 0.1, b: 1.8 };
         if (!corners(yard).every((k) => paved(k.x, k.z)) || places.some((q) => overlap(yard, q)) || walls.some((q) => overlap(yard, q))) out.push("no room before a dock");
       }
@@ -124,6 +139,7 @@ export function carFaults(s: Site, cars: readonly VehicleSpec[]): string[] {
     if (isles.some((i) => overlap(b, i, 0.02))) out.push("a car on an island");
     if (walls.some((w) => overlap(b, w))) out.push("a car in a wall");
     if (boxes.some((q, m) => m > k && overlap(b, q))) out.push("two cars in each other");
+    if (cars[k]!.kind === "bus" && !s.pads.some((p) => p.buses && corners(b).every((c) => inBox(boxOfPad(p), c.x, c.z, 0.05)))) out.push("a bus not where buses stand");
     if (cars[k]!.place !== "stall") return;
     // (Its box in a stall, with the few degrees and centimeters it may be off; nose or tail to the line.)
     const own = places.find((q) => inBox(q, b.x, b.z));
