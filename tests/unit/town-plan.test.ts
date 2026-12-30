@@ -114,7 +114,8 @@ describe("the plan of a whole town (Spec 24)", () => {
         expect(per, say).toBeLessThan(T.density[1] * 1.05);
         const by = (u: Use) => p.cells.reduce((a, k) => a + (p.use[k] === u ? homesOn(u, p.age[k] as Age) * p.room[k]! : 0), 0) * p.c * p.c * 1e-6;
         // Within 5 points of what the places have: flats of any size, mobile homes.
-        expect(Math.abs((by(USE.flats) + by(USE.main) + by(USE.downtown)) / p.homes - LAND[t].flats), say).toBeLessThan(0.05);
+        // (A small town's share is that of its courts: the homes above the shops of its main street come on top.)
+        expect(Math.abs((by(USE.flats) + (t === "small" ? 0 : by(USE.main)) + by(USE.downtown)) / p.homes - LAND[t].flats), say).toBeLessThan(0.05);
         expect(Math.abs(by(USE.mobile) / p.homes - LAND[t].mobile), say).toBeLessThan(0.05);
         // (What it says it has is what its land holds.)
         expect(p.homes, say).toBe(Math.round(p.cells.reduce((a, k) => a + homesOn(p.use[k] as Use, p.age[k] as Age) * p.room[k]!, 0) * p.c * p.c * 1e-6));

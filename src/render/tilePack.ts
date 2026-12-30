@@ -14,10 +14,12 @@ import type { Building, HouseSpec } from "../core/damage/types";
 import { crownBase, crownLength } from "../core/trees/tree";
 import type { TreeSpec } from "../core/trees/tree";
 import { PoleStand } from "../sim/poles";
+import type { Shed } from "../sim/towns/sites";
 import type { TownTile, WholeTown } from "../sim/towns/whole";
 import { TreeStand } from "../sim/trees";
 import { VehicleYard } from "../sim/vehicles";
 import { createBlockLayer } from "./blocks";
+import { farmParts } from "./farms";
 import { houseParts } from "./houses";
 import { createPoleLayer } from "./poles";
 import { cellMiddle, cellOf, CELLS } from "./tileField";
@@ -104,6 +106,11 @@ export function packTyped(b: BlockSpec, cx: number, cz: number): number[] {
   const rise = Math.max(((t.pitch ?? 0) * b.depth) / 2, t.spire?.height ?? 0);
   return [signed(b.x - cx), signed(b.z - cz), pair(b.width, b.depth), pair(top, rise), blockWallColor(b), BLOCK_ROOF_COLOR[b.type], turnOf(b.yaw), 0];
 }
+/** A barn or a bin as a plain box with a gable: a bin as wide as a square of its area. */
+export function packShed(b: Shed, cx: number, cz: number): number[] {
+  const k = b.kind === "bin" ? Math.sqrt(Math.PI / 4) : 1;
+  return [signed(b.x - cx), signed(b.z - cz), pair(k * b.width, k * b.depth), pair(b.wall, b.rise), b.color, b.roof, turnOf(b.yaw), 0];
+}
 const heightOf = (b: BlockSpec): number => (b.elevation ?? BLOCK_TYPES[b.type].unit?.floor ?? 0) + (b.stories ?? 1) * BLOCK_TYPES[b.type].height;
 export function packTree(t: TreeSpec, cx: number, cz: number): number[] {
   return [signed(t.x - cx), signed(t.z - cz), pair(t.crownWidth, crownLength(t)), (cm(crownBase(t)) | (t.kind === "pine" ? 1 << 16 : 0)) >>> 0];
@@ -143,6 +150,7 @@ function reachOf(t: TownTile, c: { x: number; z: number }): { over: number[]; to
   };
   for (const b of t.homes) add(b.x, b.z, Math.hypot(b.width, b.depth) / 2 + EAVES, b.wallHeight + b.roofRise + 1);
   for (const b of t.blocks) add(b.x, b.z, Math.hypot(b.width, b.depth) / 2 + 4, heightOf(b) + Math.max(BLOCK_TYPES[b.type].spire?.height ?? 0, ((BLOCK_TYPES[b.type].pitch ?? 0) * b.depth) / 2) + 2);
+  for (const b of t.sheds) add(b.x, b.z, Math.hypot(b.width, b.depth) / 2 + 1, b.wall + b.rise + 1);
   for (const o of t.trees) add(o.x, o.z, o.crownWidth / 2, o.height);
   // (A wire hangs from its pole to the next one, wherever that is.)
   for (const p of t.poles) add(p.x, p.z, 55, 12);
@@ -162,8 +170,12 @@ export function packBlock(w: WholeTown, bi: number, bj: number): BlockPack {
     const [i, j] = [bi * B + (k % B), bj * B + Math.floor(k / B)];
     const t = w.key(i, j) < 0 ? null : w.tile(i, j);
     const c = middle(w, i, j);
-    // (Homes, then typed buildings, in one list.)
-    const built = t ? [...t.homes, ...t.blocks] : [];
+    // (Homes, then typed buildings, then barns and bins, in one list.)
+    const built = t ? [...t.homes, ...t.blocks, ...t.sheds] : [];
+    const pack = (q: number): number[] => {
+      const [a, b] = [t!.homes.length, t!.homes.length + t!.blocks.length];
+      return q < a ? packHouse(t!.homes[q]!, mid.x, mid.z) : q < b ? packTyped(t!.blocks[q - a]!, mid.x, mid.z) : packShed(t!.sheds[q - b]!, mid.x, mid.z);
+    };
     const homes = byCell(built.length, (q) => [built[q]!.x - c.x, built[q]!.z - c.z]);
     const trees = byCell(t ? t.trees.length : 0, (q) => [t!.trees[q]!.x - c.x, t!.trees[q]!.z - c.z]);
     for (let q = 0; q < CELLS; q++) {
@@ -174,7 +186,7 @@ export function packBlock(w: WholeTown, bi: number, bj: number): BlockPack {
     const slots = new Uint32Array(built.length);
     for (const q of homes.order) {
       slots[q] = boxes.length / BOX_SIZE;
-      boxes.push(...(q < t.homes.length ? packHouse(t.homes[q]!, mid.x, mid.z) : packTyped(t.blocks[q - t.homes.length]!, mid.x, mid.z)));
+      boxes.push(...pack(q));
     }
     for (const q of trees.order) crowns.push(...packTree(t.trees[q]!, mid.x, mid.z));
     tiles.push({ i, j, roads: tileRoads(t.net, w.tiles.x0 + i * TILE, w.tiles.z0 + j * TILE), ...reachOf(t, c), slots });
@@ -205,6 +217,22 @@ function homeParts(homes: readonly Building[], c: { x: number; z: number }): Par
     });
     begins.fill(k, cell);
     return { name, from: begins, matrices, colors, more: [], homes: own };
+  });
+}
+
+/** Barns and bins. (As the homes', these parts are drawn whether the tile has joined the storm or not, and none is ever taken out.) */
+function shedParts(sheds: readonly Shed[], c: { x: number; z: number }): PartPack[] {
+  const all = sheds.flatMap(farmParts);
+  return [...new Set(all.map((o) => o.shape))].map((name) => {
+    const own = all.filter((o) => o.shape === name);
+    const { order, from } = byCell(own.length, (q) => [own[q]!.p.x - c.x, own[q]!.p.z - c.z]);
+    const [matrices, colors] = [new Float32Array(16 * own.length), new Float32Array(3 * own.length)];
+    order.forEach((q, k) => {
+      const { p, q: turn, s, color: hue } = own[q]!;
+      at.compose(new THREE.Vector3(p.x - c.x, p.y, p.z - c.z), turn, s).toArray(matrices, 16 * k);
+      color.setHex(hue).toArray(colors, 3 * k);
+    });
+    return { name, from, matrices, colors, more: [], homes: new Uint32Array(0) };
   });
 }
 
@@ -274,6 +302,7 @@ export class TilePacker {
       typed.sync(createBlocks(t.blocks), false);
       parts.push(...partsOf(typed.group, c));
     }
+    if (t.sheds.length) parts.push(...shedParts(t.sheds, c));
     this.trees.sync(new TreeStand(t.trees), 0, false);
     parts.push(...partsOf(this.trees.group, c));
     this.poles.sync(new PoleStand(t.poles), 0, false, 1080);

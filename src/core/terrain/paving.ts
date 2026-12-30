@@ -64,7 +64,7 @@ export const STALL_PITCH = 2 * PARKING.length + PARKING.aisle;
 /** Directions a street leaves a crossing in: north −Z, south +Z, east +X, west −X. */
 export const ARM = { north: 1, south: 2, east: 4, west: 8 } as const;
 
-export type Surface = "asphalt" | "gutter" | "curb" | "drive" | "path" | "lot" | "pool";
+export type Surface = "asphalt" | "gutter" | "curb" | "drive" | "path" | "lot" | "pool" | "gravel";
 
 /** Farther from a curb than any point asked about: no street on that side. */
 const NO_STREET = 1e6;

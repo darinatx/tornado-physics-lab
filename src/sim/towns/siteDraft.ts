@@ -8,12 +8,29 @@ import { PARKING, STREETS } from "../../config/terrain";
 import { LOTS } from "../../config/towns";
 import { bayCenter, blockToWorld, buildingSpecs, entryPlace, footprint, worldToBlock } from "../../core/blocks/layout";
 import type { BlockSpec } from "../../core/blocks/types";
+import type { HouseSpec } from "../../core/damage/types";
 import { faceLength, faceTangent, LOCAL_NORMALS } from "../../core/damage/layout";
 import type { DriveLine, Pad, PadKind } from "../../core/terrain/roads";
 import { pickClass } from "../city";
 import type { Draws } from "./draws";
 
-export type SiteKind = "store" | "shops" | "main" | "court" | "shed" | "yard" | "church" | "school" | "fire" | "hall" | "park";
+export type SiteKind = "store" | "shops" | "main" | "court" | "shed" | "yard" | "church" | "school" | "fire" | "hall" | "park" | "farm";
+
+/** A barn, a machine shed or a steel bin on a farmstead: only drawn, until Slice E makes it a building that can be damaged. Its ridge runs along its own X (`width`); a bin is as wide as
+ *  deep. `wall`: to the eaves, `rise`: from there to the ridge or the tip; `door`: in its front (3) or its end toward +X (0). */
+export interface Shed {
+  kind: "barn" | "machine" | "bin";
+  x: number;
+  z: number;
+  yaw: number;
+  width: number;
+  depth: number;
+  wall: number;
+  rise: number;
+  color: number;
+  roof: number;
+  door?: { face: 0 | 3; width: number; height: number };
+}
 
 /** A strip of a lot; stalls with who parks there: how many of them are taken at the building's end of the lot and at the far one, and whether by
  *  trailers. */
@@ -53,6 +70,9 @@ export interface Site {
   trees: { x: number; z: number }[];
   /** Where cars stand at the road's own curb. */
   curbside?: CurbRow[];
+  /** A farmstead's house and what else stands there. */
+  house?: HouseSpec;
+  sheds?: Shed[];
   /** Homes in it, and the stalls it needs by the table in Spec 24. */
   homes: number;
   needs: number;
@@ -362,10 +382,10 @@ export class Draft {
   /** A way in at x, from the lot's edge `from` m behind the front line, of what the lot is there. */
   way(x: number, half: number = LOTS.wayHalf, from: number = LOTS.lawn): void {
     const [u, v] = [x, from + 0.5];
-    const on = this.pads.find((p) => (p.kind === "asphalt" || p.kind === "concrete") && !p.walk && Math.abs((u - p.x) * p.dz - (v - p.z) * p.dx) < p.half && (u - p.x) * p.dx + (v - p.z) * p.dz > 0 && (u - p.x) * p.dx + (v - p.z) * p.dz < p.length);
+    const on = this.pads.find((p) => (p.kind === "asphalt" || p.kind === "concrete" || p.kind === "gravel") && !p.walk && Math.abs((u - p.x) * p.dz - (v - p.z) * p.dx) < p.half && (u - p.x) * p.dx + (v - p.z) * p.dz > 0 && (u - p.x) * p.dx + (v - p.z) * p.dz < p.length);
     if (!on) throw new Error(`a way in at ${x.toFixed(1)} that leads to no pavement`);
     // (From a little way into the lot, so that no seam shows.)
-    this.ways.push({ x, z: from + LOTS.islandPast, dx: 0, dz: -1, half, lot: on.kind as "asphalt" | "concrete" });
+    this.ways.push({ x, z: from + LOTS.islandPast, dx: 0, dz: -1, half, lot: on.kind as "asphalt" | "concrete" | "gravel" });
   }
   /** One on the side street at its left (−1) or right (1) edge, from a lot of asphalt whose lane comes there `z` m back from the front line. */
   sideWay(side: 1 | -1, z: number): void {

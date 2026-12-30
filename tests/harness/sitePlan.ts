@@ -4,7 +4,7 @@ import type { VehicleSpec } from "../../src/sim/vehicles";
 import { boxOfBlock, boxOfCar, boxOfPad, placesIn } from "./lots";
 import type { Box } from "./lots";
 
-const FILL = { asphalt: "#55585c", concrete: "#b9b6ae", island: "#4f8a3f", pool: "#2f9fc4" } as const;
+const FILL = { asphalt: "#55585c", concrete: "#b9b6ae", gravel: "#a3977f", island: "#4f8a3f", pool: "#2f9fc4" } as const;
 const poly = (b: Box, style: string) =>
   `<polygon points="${([[1, 1], [1, -1], [-1, -1], [-1, 1]] as const).map(([i, j]) => `${(b.x + i * b.a * b.dx + j * b.b * b.dz).toFixed(2)},${(b.z + i * b.a * b.dz - j * b.b * b.dx).toFixed(2)}`).join(" ")}" ${style}/>`;
 /** Sites laid out with yaw 0 at (0, 0), each in a frame of its own; so many beside each other. Their fronts are at the bottom. */
@@ -14,7 +14,7 @@ export function sitePlans(list: { name: string; site: Site; cars?: readonly Vehi
     const [x, y] = [(k % across) * cell + cell / 2, Math.floor(k / across) * cell + cell - 22];
     const g: string[] = [`<rect x="${-cell / 2 + 2}" y="-14" width="${cell - 4}" height="11" fill="#3b3d40"/>`, `<rect x="${-s.w / 2}" y="0" width="${s.w}" height="${s.d}" fill="#6fa45a"/>`];
     for (const w of s.ways) g.push(poly({ x: w.x, z: w.z - 3, dx: 1, dz: 0, a: w.half, b: 3 }, `fill="${FILL[w.lot ?? "concrete"]}"`));
-    for (const kind of ["asphalt", "concrete", "island", "pool"] as const) for (const p of s.pads.filter((q) => q.kind === kind)) g.push(poly(boxOfPad(p), `fill="${FILL[kind]}"${kind === "island" ? ` stroke="#ddd" stroke-width=".3"` : ""}`));
+    for (const kind of ["asphalt", "concrete", "gravel", "island", "pool"] as const) for (const p of s.pads.filter((q) => q.kind === kind)) g.push(poly(boxOfPad(p), `fill="${FILL[kind]}"${kind === "island" ? ` stroke="#ddd" stroke-width=".3"` : ""}`));
     for (const p of placesIn(s)) g.push(poly(p, `fill="none" stroke="#eee" stroke-width=".25"`));
     for (const c of cars) g.push(poly(boxOfCar(c), `fill="${c.kind === "trailer" ? "#f4f4f4" : c.kind === "bus" ? "#f0b323" : "#30507a"}"`));
     for (const b of s.blocks) {

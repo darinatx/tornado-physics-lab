@@ -64,6 +64,8 @@ export interface TilePlan {
   paving?(i: number, j: number): { path: Path; cls: RoadClassId }[];
   /** Its buildings that aren't homes, with their land and lots. */
   sitesOf?(i: number, j: number): Site[];
+  /** The plan's pieces of land that farmsteads stand on. */
+  farmland?: ReadonlySet<number>;
   /** A whole town's: its tiles round off the crossings of its main roads and carry the poles along them. (The four square miles lay their own.) */
   whole?: boolean;
 }
@@ -257,10 +259,15 @@ const garageOf = (b: HouseSpec): TileHome["garage"] => {
   const len = b.width / columns(b.width);
   return { u: (len - b.width) / 2, len };
 };
+/** Its garage's door with a drive's margins, and its front door (m from the front's middle). */
+export const doorsOf = (b: HouseSpec, rng: () => number): { garage: { u: number; half: number }; door: number } => {
+  const { u, len } = garageOf(b);
+  return { garage: { u, half: garageDoorWidth(len) / 2 + STREETS.driveMargin }, door: frontDoorX(b, rng) };
+};
 /** Its drive, from the whole garage door, and its walk: before 1950 to the street, since then to the drive. */
 function frontOf(p: TilePlan, b: HouseSpec, age: Age): Front {
-  const { u, len } = garageOf(b);
-  return { u, half: garageDoorWidth(len) / 2 + STREETS.driveMargin, door: frontDoorX(b, homeRng(p, b.id)), straight: age === 0 };
+  const { garage, door } = doorsOf(b, homeRng(p, b.id));
+  return { ...garage, door, straight: age === 0 };
 }
 function withDrive(p: TilePlan, h: Home, age: Age): TileHome {
   const b = h.spec;
@@ -322,7 +329,7 @@ export function layTile(p: TilePlan, i: number, j: number): Tile {
   const net = roadNet([...stretches, ...edges.flatMap((e) => curvesOf(e.path).map((curve): Stretch => ({ curve, cls: e.cls }))), ...ways.flatMap((w) => curvesOf(w.path).map((curve): Stretch => ({ curve, cls: w.cls }))), ...crossings.flatMap((c) => c.stretches)], [...corners, ...crossings.flatMap((c) => c.corners)], [...homes.map((h) => h.drive), ...sites.flatMap((s) => s.ways)], sites.flatMap((s) => s.pads));
   const walls: Walls = new Places(30);
   for (const h of homes) walls.add(h);
-  for (const s of sites) for (const b of s.blocks) for (const q of inPieces(b)) walls.add({ x: q.x, z: q.z, spec: q });
+  for (const s of sites) for (const b of [...s.blocks, ...(s.house ? [s.house] : []), ...(s.sheds ?? [])]) for (const q of inPieces(b)) walls.add({ x: q.x, z: q.z, spec: q });
   const trees = treesOf(p, i, j, streets, homes, sites, walls, net);
   const cars = carsOf(p, i, j, streets, homes, net);
   const parked = sites.flatMap((s, k) => lotVehicles(mix(p.number, FOR.cars, i, j, k + 1), s));

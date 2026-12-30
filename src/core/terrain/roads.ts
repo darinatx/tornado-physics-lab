@@ -35,7 +35,7 @@ export interface DriveLine {
    *  wall to the drive. */
   readonly walk?: { readonly off: number; readonly straight: boolean };
   /** A lot's way in: of what the lot is there. */
-  readonly lot?: "asphalt" | "concrete";
+  readonly lot?: "asphalt" | "concrete" | "gravel";
 }
 
 /** A straight strip of a lot (Spec 24, Slice D): from the middle of one end along (dx, dz), so long and half as wide (m). Plain ones of a lot don't
@@ -52,9 +52,9 @@ export interface Pad {
   readonly stall?: number;
   readonly spine?: number;
 }
-export type PadKind = "asphalt" | "concrete" | "island" | "pool" | "stalls";
+export type PadKind = "asphalt" | "concrete" | "gravel" | "island" | "pool" | "stalls";
 /** What stands in a strip's place for the kind; a positive number there is its stalls' width. */
-const PAD = { asphalt: 0, concrete: -1, island: -2, pool: -3 } as const;
+const PAD = { asphalt: 0, gravel: -0.25, concrete: -1, island: -2, pool: -3 } as const;
 /** No line that the stalls face. */
 const OPEN = 1e3;
 
@@ -298,7 +298,7 @@ function padIn(n: RoadNet, c: number, x: number, z: number, margin: number): Exc
     if (kind > 0 || !onPad(n.drives, q, x, z, kind === PAD.island ? -margin : margin)) continue;
     if (kind === PAD.island) return "island";
     if (kind === PAD.pool) return "pool";
-    on = kind === PAD.concrete ? "concrete" : "asphalt";
+    on = kind === PAD.concrete ? "concrete" : kind === PAD.gravel ? "gravel" : "asphalt";
   }
   return on;
 }
@@ -333,9 +333,9 @@ export function onRoadStall(n: RoadNet, x: number, z: number): boolean {
   return false;
 }
 
-/** …and of what it is (a lot's way in: asphalt "lot", concrete "court"); the same as in the shader. `gutter`: how wide the street's is there (m);
+/** …and of what it is (a lot's way in: asphalt "lot", concrete "court", "gravel"); the same as in the shader. `gutter`: how wide the street's is there (m);
  *  a lot's way in runs over it to the street's asphalt. */
-function onDriveIn(n: RoadNet, c: number, x: number, z: number, d: number, margin: number, gutter = 0): "drive" | "lot" | "court" | null {
+function onDriveIn(n: RoadNet, c: number, x: number, z: number, d: number, margin: number, gutter = 0): "drive" | "lot" | "court" | "gravel" | null {
   if (d < -margin - gutter) return null;
   const from = n.cells[c]! + n.cells[c + 1]!;
   const to = from + n.cells[c + 2]!;
@@ -349,7 +349,7 @@ function onDriveIn(n: RoadNet, c: number, x: number, z: number, d: number, margi
     const [ux, uz] = [x - n.drives[q]!, z - n.drives[q + 1]!];
     const s = ux * dx + uz * dz;
     const v = ux * dz - uz * dx;
-    if (s >= -margin && s <= n.drives[q + 4]! + margin && Math.abs(v) <= half + flareAt(half, d) + margin) return lot === 1 ? "lot" : lot ? "court" : "drive";
+    if (s >= -margin && s <= n.drives[q + 4]! + margin && Math.abs(v) <= half + flareAt(half, d) + margin) return lot === 1 ? "lot" : lot === 3 ? "gravel" : lot ? "court" : "drive";
     if (onWalk(n, q, s, v, margin)) return "drive";
   }
   return null;
@@ -372,7 +372,7 @@ export function roadSurface(n: RoadNet, x: number, z: number): Surface | null {
   if (way) return way === "court" ? "drive" : way;
   if (d <= 0) return "gutter";
   const lot = padIn(n, c, x, z, 0);
-  if (lot && lot !== "island") return lot === "asphalt" ? "lot" : lot === "pool" ? "pool" : "drive";
+  if (lot && lot !== "island") return lot === "asphalt" ? "lot" : lot === "concrete" ? "drive" : lot;
   return curb && d <= STREETS.curb ? "curb" : null;
 }
 
@@ -469,7 +469,7 @@ export function roadNet(stretches: readonly Stretch[], corners: readonly Corner[
   const bare = gridded(pieces, new Float64Array(0));
   const lines = new Float64Array(DRIVE * (pads.length + drives.length));
   // (Whoever only wants the pavement stops at the first that isn't plain.)
-  const plain = (p: Pad) => p.kind === "asphalt" || p.kind === "concrete";
+  const plain = (p: Pad) => p.kind === "asphalt" || p.kind === "concrete" || p.kind === "gravel";
   [...pads.filter(plain), ...pads.filter((p) => p.kind === "island" || p.kind === "pool"), ...pads.filter((p) => p.kind === "stalls")].forEach((p, k) =>
     lines.set([p.x, p.z, p.dx, p.dz, p.length, -p.half, p.kind === "stalls" ? p.stall! : PAD[p.kind], p.kind === "stalls" ? (p.spine ?? OPEN) : 0], k * DRIVE),
   );
@@ -489,7 +489,7 @@ export function roadNet(stretches: readonly Stretch[], corners: readonly Corner[
   };
   drives.forEach((v, k) => {
     const w = v.walk;
-    lines.set([v.x, v.z, v.dx, v.dz, out(v, k, v.x, v.z, v.half + (v.half < 1 ? 0 : STREETS.flare)), v.half, w?.off ?? 0, w?.straight ? out(v, k, v.x + w.off * v.dz, v.z - w.off * v.dx, STREETS.walkHalf) : !w && v.lot ? (v.lot === "asphalt" ? 1 : 2) : 0], (pads.length + k) * DRIVE);
+    lines.set([v.x, v.z, v.dx, v.dz, out(v, k, v.x, v.z, v.half + (v.half < 1 ? 0 : STREETS.flare)), v.half, w?.off ?? 0, w?.straight ? out(v, k, v.x + w.off * v.dz, v.z - w.off * v.dx, STREETS.walkHalf) : !w && v.lot ? (v.lot === "asphalt" ? 1 : v.lot === "gravel" ? 3 : 2) : 0], (pads.length + k) * DRIVE);
   });
   return lines.length ? gridded(pieces, lines, bare) : bare;
 }

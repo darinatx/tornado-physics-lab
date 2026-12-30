@@ -21,6 +21,7 @@ import { VehicleYard } from "../sim/vehicles";
 import type { World } from "../sim/world";
 import type { Eye } from "./farShapes";
 import { createBlockLayer } from "./blocks";
+import { farmShapes } from "./farms";
 import { createHouseLayer } from "./houses";
 import { createPoleLayer } from "./poles";
 import { CELLS, FULL, NEAR, NOT, READY, runsOf, SIMPLE, TileField } from "./tileField";
@@ -130,7 +131,9 @@ function prototypes(): Map<string, { geometry: THREE.BufferGeometry; material: T
   const typed = createBlockLayer();
   typed.sync(createBlocks(buildingSpecs("church", 0, rng)), false);
   cars.sync(new VehicleYard(kinds.map((kind, id) => ({ id, kind, place: "curb", x: 0, z: 0, y: 0, yaw: 0, color: 0, grip: 0 })), null), { x: 1e6, y: 0, z: 1e6 }, false);
-  return new Map([houses, trees, poles, cars, typed].flatMap((l) => (l.group.children as THREE.Mesh[]).map((o) => [o.name, { geometry: o.geometry, material: o.material as THREE.Material }] as const)));
+  const farm = new THREE.MeshLambertMaterial();
+  const farms = [...farmShapes()].map(([name, geometry]) => [name, { geometry, material: farm }] as const);
+  return new Map<string, { geometry: THREE.BufferGeometry; material: THREE.Material }>([...farms, ...[houses, trees, poles, cars, typed].flatMap((l) => (l.group.children as THREE.Mesh[]).map((o) => [o.name, { geometry: o.geometry, material: o.material as THREE.Material }] as const))]);
 }
 
 export interface TownViewStats {

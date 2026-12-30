@@ -60,13 +60,18 @@ vec3 lotAsphalt(vec2 w, float p, float plain) {
   return ${vec(LOT_COLOR)} * (0.88 + 0.24 * mix(streetNoise(w / 7.0), 0.5, plain)) * (1.0 + 0.2 * close * (streetHash(floor(w * 12.0)) - 0.5));
 }
 vec3 lotConcrete(vec2 w, float plain) { return ${vec(STREET_COLOR.concrete)} * (0.84 + 0.2 * mix(streetNoise(w / 2.6), 0.5, plain)); }
-// A lot's color at w and how much of the pixel (p m across) it covers: its asphalt, its concrete, the paint on them, islands with and without
+// Crushed limestone, as on farm lanes: grains close by, worn patches farther off.
+vec3 lotGravel(vec2 w, float p, float plain) {
+  float close = 1.0 - smoothstep(0.03, 0.4, p);
+  return ${vec(STREET_COLOR.gravel)} * (0.8 + 0.36 * mix(streetNoise(w / 3.1), 0.5, plain)) * (1.0 + 0.35 * close * (streetHash(floor(w * 22.0)) - 0.5));
+}
+// A lot's color at w and how much of the pixel (p m across) it covers: its asphalt and gravel (stone: the gravel alone), its concrete, the paint on them, islands with and without
 // their curbs, and a pool with and without its coping (padIn and onRoadStall in core/terrain/roads.ts).
-vec4 lotPaint(vec2 w, float p, float plain, float black, float pale, float lines, float isle, float green, float pool, float wet) {
+vec4 lotPaint(vec2 w, float p, float plain, float black, float stone, float pale, float lines, float isle, float green, float pool, float wet) {
   float paved = min(black + pale, 1.0);
   float cover = max(paved - green, 0.0);
   if (cover <= 0.0) return vec4(0.0);
-  vec3 asphalt = lotAsphalt(w, p, plain);
+  vec3 asphalt = mix(lotAsphalt(w, p, plain), lotGravel(w, p, plain), min(stone / max(black, 1e-4), 1.0));
   vec3 concrete = lotConcrete(w, plain);
   vec3 c = mix(asphalt, concrete, clamp((pale + isle - green) / cover, 0.0, 1.0));
   c = mix(c, ${vec(STREET_COLOR.paint)}, lines * (0.82 + 0.18 * streetNoise(w / 1.3)));
@@ -150,14 +155,15 @@ vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
   // The driveways and walks (onDriveIn and onWalk in roads.ts).
   float drive = 0.0;
   float along = 0.0;
-  // (A lot's way in, of what the lot is: 1 asphalt, 2 concrete.)
+  // (A lot's way in, of what the lot is: 1 asphalt, 2 concrete, 3 gravel.)
   float way = 0.0;
   float flare = ${f(STREETS.flare)} * clamp(1.0 - d / ${f(STREETS.flareLength)}, 0.0, 1.0);
   // (In a town they are part of the ground's paved share from there on.)
   float near = fade ? 1.0 - smoothstep(${f(TOWN_VIEW.roads[0])}, ${f(1.5 * TOWN_VIEW.roads[0])}, p) : 1.0;
   if (near <= 0.0) nd = 0;
-  // A lot's strips: asphalt, concrete, paint, islands, and islands inside their curbs.
+  // A lot's strips: asphalt and gravel together, gravel, concrete, paint, islands, and islands inside their curbs.
   float black = 0.0;
+  float stone = 0.0;
   float pale_ = 0.0;
   float lines = 0.0;
   float isle = 0.0;
@@ -181,7 +187,10 @@ vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
         continue;
       }
       float c = streetSpan(s, 0.0, b.x, along_) * streetSpan(v, b.y, -b.y, over);
-      if (b.z > -0.5) black += c;
+      if (b.z > -0.5) {
+        black += c;
+        if (b.z < -0.125) stone += c;
+      }
       else if (b.z > -1.5) pale_ += c;
       else if (b.z < -2.5) {
         pool += c;
@@ -225,12 +234,12 @@ vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
   vec4 street = streetPaint(at, p, edge, smoothstep(2.0, 8.0, p), d, road, drive * near, 0.0, along, 0.0, afar, curb * ${f(STREETS.gutter)}, rim, curb);
   if (way > 0.5 && street.a > 0.0) {
     float even = smoothstep(2.0, 8.0, p);
-    vec3 as = way > 1.5 ? lotConcrete(at, even) : lotAsphalt(at, p, even);
+    vec3 as = way > 2.5 ? lotGravel(at, p, even) : way > 1.5 ? lotConcrete(at, even) : lotAsphalt(at, p, even);
     // (Over the gutter, to the street's asphalt.)
     street = vec4(mix(street.rgb, as, min(drive * near / street.a, 1.0) * clamp(0.5 + (d + curb * ${f(STREETS.gutter)}) / edge, 0.0, 1.0)), street.a);
   }
   if (black + pale_ <= 0.0) return street;
-  vec4 lot = lotPaint(at, p, smoothstep(2.0, 8.0, p), black, pale_, lines, isle, green, pool, wet) * vec4(1.0, 1.0, 1.0, near);
+  vec4 lot = lotPaint(at, p, smoothstep(2.0, 8.0, p), black, stone, pale_, lines, isle, green, pool, wet) * vec4(1.0, 1.0, 1.0, near);
   float cover = street.a + lot.a * (1.0 - street.a);
   return vec4(mix(lot.rgb, street.rgb, street.a / max(cover, 1e-4)), cover);
 }`;

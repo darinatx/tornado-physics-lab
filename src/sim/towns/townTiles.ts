@@ -1,11 +1,13 @@
 /** The tiles of a whole town from its plan (Spec 24, Slice B: tiles on a plan). */
 import { TILE, TOWN_LOTS as L, USE } from "../../config/towns";
 import type { Age, Use } from "../../config/towns";
+import { Farms } from "./farms";
 import { TileLand } from "./land";
 import type { Other } from "./land";
 import type { TownPlan } from "./plan";
 import { plotsOf } from "./plots";
 import { SmallTown, storeLand } from "./smallTown";
+import { homeId } from "./tile";
 import type { TilePlan } from "./tile";
 
 export function townTiles(p: TownPlan): TilePlan {
@@ -61,9 +63,16 @@ export function townTiles(p: TownPlan): TilePlan {
     paving: (i, j) => access.paving(i, j),
     whole: true,
   };
-  if (small) {
-    const sites = new SmallTown(p, tiles);
-    tiles.sitesOf = (i, j) => sites.of(i, j);
+  const town = small ? new SmallTown(p, tiles) : null;
+  // (The country round the larger towns comes with them.)
+  const farms = small || p.type === "rural" ? new Farms(p, tiles) : null;
+  if (farms) {
+    tiles.farmland = farms.land;
+    // (A farm's tile has no other homes, so its house is its first.)
+    tiles.sitesOf = (i, j) => {
+      const farm = farms.of(i, j, homeId(tiles, i, j));
+      return [...(town?.of(i, j) ?? []), ...(farm ? [farm] : [])];
+    };
   }
   return tiles;
 }

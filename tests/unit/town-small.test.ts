@@ -104,8 +104,9 @@ describe("Spec 24 — whole small towns", () => {
 
   test("TOWN-43, TOWN-44, TOWN-45, TOWN-54, TOWN-55: in whole towns too every lot can be used and has as many stalls as the table says", () => {
     // (Every lot by the quick checks, one in four of each town by those that go over its ground.)
+    // (Farms have no lot; they have checks of their own.)
     for (const { p, all } of TOWNS)
-      all.forEach((s, k) => expect(countOf([...siteFaults(s), ...(k % 4 === p.number % 4 ? [...openEnds(s), ...walkFaults(s)] : [])]), `small ${p.number}: ${s.kind} at (${s.x.toFixed(0)}, ${s.z.toFixed(0)})`).toEqual({}));
+      all.filter((s) => s.kind !== "farm").forEach((s, k) => expect(countOf([...siteFaults(s), ...(k % 4 === p.number % 4 ? [...openEnds(s), ...walkFaults(s)] : [])]), `small ${p.number}: ${s.kind} at (${s.x.toFixed(0)}, ${s.z.toFixed(0)})`).toEqual({}));
   });
 
   test("TOWN-44: ways out onto a main road lie well apart from the next lot's, but for those on the short blocks of main street", () => {

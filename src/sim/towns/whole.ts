@@ -16,6 +16,7 @@ import { example } from "./example";
 import type { GeneratedId } from "./townId";
 import { planTown } from "./plan";
 import type { TownPlan } from "./plan";
+import type { Shed } from "./sites";
 import { homeStream } from "./home";
 import { layTile } from "./tile";
 import type { TilePlan } from "./tile";
@@ -28,6 +29,8 @@ export interface TownTile {
   homes: HouseSpec[];
   /** Typed buildings (Spec 22). */
   blocks: BlockSpec[];
+  /** Barns and bins: only drawn (Spec 24, Slice D). */
+  sheds: Shed[];
   trees: TreeSpec[];
   poles: PoleSpec[];
   cars: VehicleSpec[];
@@ -92,7 +95,7 @@ export class WholeTown implements RoadMap {
     this.cover = {
       base: "farmland",
       rects: [],
-      cells: { x0: this.x0, z0: this.z0, size: c, n, lawn: Uint8Array.from(use, (u) => (u === USE.none ? 0 : 1)) },
+      cells: { x0: this.x0, z0: this.z0, size: c, n, lawn: Uint8Array.from(use, (u, k) => (u === USE.none && !this.tiles.farmland?.has(k) ? 0 : 1)) },
       bounds: { x0: this.x0, z0: this.z0, x1: this.x0 + size, z1: this.z0 + size },
       paving: this,
     };
@@ -142,8 +145,9 @@ export class WholeTown implements RoadMap {
     const tile: TownTile = {
       i,
       j,
-      homes: t.homes.map((h) => move(h.spec)),
+      homes: [...t.homes.map((h) => h.spec), ...t.sites.flatMap((s) => s.house ?? [])].map(move),
       blocks: t.sites.flatMap((s) => s.blocks).map(move),
+      sheds: t.sites.flatMap((s) => s.sheds ?? []).map(move),
       trees: t.trees.map(move),
       poles: t.poles.map((p) => (p.stay ? { ...move(p), stay: { ...p.stay, x: p.stay.x - dx, z: p.stay.z - dz } } : move(p))),
       cars: t.cars.map(move),
