@@ -69,6 +69,8 @@ const storm = installStorm({
   params: () => sim.params,
   // the radar's debris signature counts the pieces aloft with the flying ones (Spec 20 v1.5, RADAR-13)
   debris: () => radarDebris(sim.debris.pieces, sim.debris.aloft),
+  // the waiting storm goes on turning at the chosen speed (Spec 11 v2.13)
+  speed: () => (frameTest ? 0 : panel.speed),
   spawnTornado: () => {
     if (!panel.waiting) panel.restart();
     panel.spawn();

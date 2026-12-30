@@ -14,15 +14,18 @@ export function historyMaps(prevViewProj: THREE.Matrix4, prevS2W: THREE.Matrix4,
   ground.copy(prevViewProj).multiply(s2w).multiply(km);
 }
 
-/** How far two distances along a ray (km) may differ and still be the same thing seen: 8% and 10 m. */
+/** How far two distances along a ray (km) may differ and still be the same thing seen: 8% and 10 m. (v2.13: from 12 km on all is 'far', ground
+ *  or sky: told apart, a line crossed the funnel at the horizon.) */
 export function sameDepth(a: number, b: number): boolean {
+  a = Math.min(a, 12);
+  b = Math.min(b, 12);
   return Math.abs(a - b) <= 0.08 * Math.min(a, b) + 0.01;
 }
 
 /** The same rule in GLSL, and the history read by it: of the four pixels round `uv`, only those that saw the
  *  same thing (their distance `d`, km), so nothing crosses an outline. `w`: the share of them that did. */
 export const HISTORY_GLSL = /* glsl */ `
-  bool sameDepth(float a, float b) { return abs(a - b) <= 0.08 * min(a, b) + 0.01; }
+  bool sameDepth(float a, float b) { a = min(a, 12.0); b = min(b, 12.0); return abs(a - b) <= 0.08 * min(a, b) + 0.01; }
   vec4 historyAt(sampler2D hist, sampler2D depPrev, vec2 uv, float d, out float w) {
     ivec2 size = textureSize(hist, 0);
     vec2 f = uv * vec2(size) - 0.5, b = floor(f), fr = f - b;

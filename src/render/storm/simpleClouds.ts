@@ -16,6 +16,7 @@
 import { addParcels } from "./footprint";
 import type { GridLayout } from "./footprint";
 import * as THREE from "three";
+import { STORM_LOOK } from "../../config/render";
 import { bandPoint, PGRID, sampleGrid, type StormState } from "../../core/storm";
 import type { SimpleGrowth } from "../../core/storm";
 
@@ -27,15 +28,27 @@ export interface CloudEnv {
   flank: number; // the preset's flanking-line strength x the life cycle's
   precip: Float32Array; // PGRID echo
   slot: Float32Array; // PGRID clear slot
+  /** The drawn tornado: its axis at the ground (km), core radius (km) and peak wind (m/s). Without it, the storm's place for one. */
+  tor?: { x: number; y: number; rk: number; v: number };
 }
 
 const TOWER = 0, ANVIL = 1, INFLOW = 2, FFC = 3, WALL = 4, FLANK = 5, BASE = 6, CU = 7, TAIL = 8, GLAC = 9;
 /** Console debugging: bit k draws parcel kind k (TOWER 0, ANVIL 1, INFLOW 2, FFC 3, WALL 4, FLANK 5, BASE 6, CU 7, TAIL 8, GLAC 9). */
 export const debugKinds = { mask: 0x3ff };
+/** The low-level turning (rad/s) at `r` km from the tornado's axis (Spec 11 v2.13, STORM-35): a tight low-level mesocyclone, `k` (0..1) of
+ *  it formed, there before the tornado too; then the tornado's own swirl (`vt` m/s at `rt` km). */
+export const lowSpin = (r: number, k: number, vt: number, rt: number): number => {
+  const { v, r0, r1 } = STORM_LOOK.lowMeso;
+  const vm = v * k * Math.min(r / r0, 1) * Math.min(r1 / r, 1);
+  const vs = vt * (r < rt ? r / rt : rt / r) * 0.6;
+  return Math.min((vm + vs) / (Math.max(r, 0.15) * 1000), 0.07);
+};
 const SMOOTH_KIND = [false, true, true, true, false, false, true, false, false, true];
 /** Parcel mode: how laminar each kind renders (TOWER, ANVIL, INFLOW, FFC, WALL, FLANK, BASE, CU, TAIL, GLAC). */
 const LAMINAR = [0, 1, 0, 0.2, 0, 0, 0, 0, 0.2, 0.8]; // (FFC: smoothed, it read as stacked lenses from the north)
-const CAP = 9000;
+const CAP = STORM_LOOK.pieces;
+/** A tower piece of the neck (its `aux`), and the wall cloud's (scud; the collar round the funnel). */
+const NECK = 9, SCUD = 1, COLLAR = 2;
 
 const smooth = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -135,10 +148,12 @@ const towerR = (F: Frame, h: number): number => F.towerK * (2.3 + 0.12 * Math.ma
 const mesoV = (spin: number, r: number, h: number, base: number): number =>
   24 * spin * (r < 2 ? r / 2 : 2 / r) * smooth(base, base + 1.5, h) * (1 - smooth(8, 12.5, h));
 
-export function createSimpleClouds() {
+/** `neck: false` leaves out the cloud between the wall cloud and the tower (STORM-34's test). */
+export function createSimpleClouds({ neck = true }: { neck?: boolean } = {}) {
   const P = new Parcels();
   let rnd = mulberry32(1);
-  const acc = new Float64Array(16); // spawn accumulators
+  let rnd2 = mulberry32(77); // the wall cloud's, scud's and neck's own (Spec 11 v2.13)
+  const acc = new Float64Array(24); // spawn accumulators
   let tCells = 0;
 
   let shearYaw = 0;
@@ -175,6 +190,12 @@ export function createSimpleClouds() {
     shearYaw = Math.atan2(shear[1], shear[0]);
     const topAx = axisAt(F, F.top);
     const wallK = Math.min(1, E.wallLower / 0.45);
+    const tor = E.tor ?? { x: st.torPos[0], y: st.torPos[1], rk: 0.2, v: 0 };
+    const formed = Math.min(1, tor.v / 45); // how far the tornado has formed
+    // the tail and the inflow bands are cloud of rain-cooled air: none before there is rain
+    const moist = smooth(0.05, 0.6, g.precipK);
+    // with the updraft gone the storm evaporates from below: how high it has got (km), from 6 minutes into the decay
+    const dryTop = g.min > 104 ? base - 0.3 + 4.2 * smooth(104, 119, g.min) + 5.2 * smooth(114, 133, g.min) : -1;
 
     // ---- spawning ----
     // The updraft rises as thermals: bubbles a few km across, each a shell of parcels that
@@ -203,6 +224,20 @@ export function createSimpleClouds() {
         P.top[i] = top;
       }
     }
+    // The neck (STORM-34). The air that rises through the wall cloud stays cloud on its way up: it leans with
+    // the updraft and joins the tower's rear side. (The tower stands ~2 km downshear of the tornado; without
+    // the neck the wall cloud ended at ~2 km and the tower began at ~3 km, with clear air between them.)
+    if (neck && wallK > 0.05) for (let n = spawn(22, 1.05 * g.updraft * Math.min(1, 1.6 * wallK) * Math.max(1, st.preset.towerScale), dt); n > 0; n--) {
+      const i = P.add(TOWER, 0, 0, base + 0.35 + 0.5 * rnd2(), 0.85 + 0.45 * rnd2(), rnd2);
+      if (i < 0) break;
+      P.aux[i] = NECK;
+      P.cr[i] = Math.sqrt(rnd2());
+      P.cphi[i] = rnd2() * 6.283;
+      P.s[i] = 0.8 + 0.4 * rnd2();
+      P.top[i] = base + 2.7 + 1.1 * rnd2(); // where it has become part of the tower
+      P.op[i] = 0.75;
+      P.squash[i] = 0.8;
+    }
     // the forward-flank inflow (beaver tail, along the rain's south edge) and the inflow bands
     // from the S/SE: laminar low cloud streaming in toward the updraft
     const tailL = polyLen(sk.inflow);
@@ -210,7 +245,7 @@ export function createSimpleClouds() {
     // (the beaver tail: dense enough to be one smooth band, not separate lenses)
     // (it runs along the forward flank's rain edge, fed by rain-cooled moist air: an LP has none; a
     // smaller rate still left a long smooth tube, its few parcels lasting as long)
-    for (let n = spawn(1, 0.45 * g.inflowK * Math.min(1.2, st.preset.inflow) * smooth(0.3, 0.8, st.preset.inflow) * (0.35 + 0.65 * g.precipK), dt); n > 0; n--) {
+    for (let n = spawn(1, 0.45 * g.inflowK * Math.min(1.2, st.preset.inflow) * smooth(0.3, 0.8, st.preset.inflow) * (0.35 + 0.65 * g.precipK) * moist, dt); n > 0; n--) {
       const i = P.add(INFLOW, 0, 0, base - 0.05 + 0.15 * rnd(), 1.2 + 0.8 * rnd(), rnd);
       if (i < 0) break;
       P.aux[i] = 0;
@@ -220,7 +255,7 @@ export function createSimpleClouds() {
       P.op[i] = 0.4 + 0.25 * rnd();
     }
     sk.bands.forEach((b, bi) => {
-      for (let n = spawn(2 + bi, 0.07 * b[2] * g.inflowK * st.preset.inflow, dt); n > 0; n--) {
+      for (let n = spawn(2 + bi, 0.07 * b[2] * g.inflowK * st.preset.inflow * moist, dt); n > 0; n--) {
         const i = P.add(INFLOW, 0, 0, base - 0.1 + 0.15 * rnd(), 0.45 + 0.4 * rnd(), rnd);
         if (i < 0) break;
         P.aux[i] = 1 + bi;
@@ -236,6 +271,7 @@ export function createSimpleClouds() {
     // rain a thinner layer, the rain falling from it.
     const ffcTall = st.preset.ffcTall;
     for (let n = spawn(5, 5 * g.precipK * st.preset.ffc, dt); n > 0; n--) {
+      if (P.n > CAP - STORM_LOOK.updraftRoom) break;
       for (let tries = 0; tries < 24; tries++) {
         const x = PGRID.x0 + PGRID.size * rnd();
         const y = PGRID.y0 + PGRID.size * rnd();
@@ -253,7 +289,9 @@ export function createSimpleClouds() {
         const tall = smooth(-1, 3, sAl);
         // (an LP's: a thin column from the base up into the anvil overhang the rain falls out of, not
         // a low cloud of its own, which stood beside the storm as a separate cumulus)
-        const dep = 0.6 + (0.6 + 4.5 * Math.min(p, 1)) * tall;
+        let dep = 0.6 + (0.6 + 4.5 * Math.min(p, 1)) * tall;
+        // over the heavy echo the cloud reaches up into the anvil it rains from
+        dep += Math.max(0, F.top - 3.2 - base - dep) * smooth(0.45, 0.85, p) * smooth(-2, 1, sAl) * (1 - ffcTall);
         const i = P.add(FFC, x, y, bottom + rnd() * (dep + ffcTall * (Math.max(F.top - 3 - base, 0) - dep)), 1.4 + 1.0 * rnd(), rnd);
         if (i < 0) break;
         P.life[i] = 500 + 400 * rnd();
@@ -275,7 +313,7 @@ export function createSimpleClouds() {
       // past it, whose sunlit top read as the rim of a saucer)
       const rr = towerR(F, base) * (0.15 + 0.75 * Math.sqrt(rnd())) * lobes;
       const ax = axisAt(F, base);
-      const i = P.add(BASE, ax[0] + rr * Math.cos(a), ax[1] + rr * Math.sin(a), base + 0.1 + 0.15 * rnd(), 0.9 + 0.8 * rnd(), rnd);
+      const i = P.add(BASE, ax[0] + rr * Math.cos(a), ax[1] + rr * Math.sin(a), base + 0.1 + 0.15 * rnd(), (0.9 + 0.8 * rnd()) * Math.min(1, 0.25 + 0.75 * F.towerK * F.towerK), rnd);
       if (i < 0) break;
       P.life[i] = 400 + 300 * rnd();
       P.squash[i] = 0.25;
@@ -284,29 +322,54 @@ export function createSimpleClouds() {
     // wall cloud: rain-cooled inflow condensing below the base and rising into it; scud; tail cloud
     if (wallK > 0.02) {
       const [wx, wy, wr] = sk.wall;
-      for (let n = spawn(7, 7 * wallK, dt); n > 0; n--) {
+      for (let n = spawn(7, 5.5 * wallK, dt); n > 0; n--) {
         const a = rnd() * 6.283;
         const rr = wr * Math.sqrt(rnd());
         // filling the whole depth of the lowering at once (spawned only at its bottom, it was a hem)
-        const i = P.add(WALL, wx + rr * Math.cos(a), wy + rr * Math.sin(a), base - E.wallLower * rnd(), 0.45 + 0.35 * rnd(), rnd);
+        const i = P.add(WALL, wx + rr * Math.cos(a), wy + rr * Math.sin(a), base - E.wallLower * (1 - 0.38 * Math.max(0, Math.cos(a - Math.atan2(sk.core[1] - wy, sk.core[0] - wx))) * (rr / wr)) * rnd(), 0.45 + 0.35 * rnd(), rnd);
         if (i < 0) break;
         P.tint[i] = 0.45;
         P.squash[i] = 1.4 + 0.4 * rnd(); // narrow and tall: an abrupt block with steep sides, not a slope
         P.op[i] = 0.85 + 0.15 * rnd(); // a solid block, ragged at its edges (not a fringe of beads)
       }
-      for (let n = spawn(8, 0.5 * wallK, dt); n > 0; n--) {
-        const a = rnd() * 6.283;
-        const rr = wr * (0.9 + 0.6 * rnd());
-        const i = P.add(WALL, wx + rr * Math.cos(a), wy + rr * Math.sin(a), base - E.wallLower - 0.1 - 0.15 * rnd(), 0.35 + 0.3 * rnd(), rnd);
+      // cloud hanging down round the tornado's axis: a turning collar the funnel comes out of
+      // (there before the tornado too, as the lowering it forms under)
+      const [cx, cy] = [tor.x * 0.4, tor.y * 0.4];
+      for (let n = spawn(20, 3.2 * wallK, dt); n > 0; n--) {
+        const a = rnd2() * 6.283, u = rnd2();
+        const rr = 0.12 + 1.15 * tor.rk * formed + 0.7 * Math.pow(u, 1.3);
+        const i = P.add(WALL, cx + rr * Math.cos(a), cy + rr * Math.sin(a), base - E.wallLower, 0.3 + 0.2 * rnd2(), rnd2);
         if (i < 0) break;
-        P.aux[i] = 1; // scud
-        P.tint[i] = 0.5;
+        P.aux[i] = COLLAR;
+        P.top[i] = 0.1 * Math.pow(1 - u, 1.2) * (0.75 + 0.4 * rnd2()); // how far it hangs below the wall cloud
+        P.tint[i] = 0.45;
+        P.squash[i] = 0.8;
+        P.op[i] = 0.7 + 0.3 * rnd2();
       }
+      // scud: small torn pieces forming low in the rain-cooled air, most of them on the rain side,
+      // drawn in round the wall cloud and up into it
+      const side = Math.atan2(sk.core[1] - wy, sk.core[0] - wx);
+      for (let n = spawn(21, 1.0 * wallK, dt); n > 0; n--) {
+        const a = rnd2() < 0.8 ? side + (rnd2() - 0.5) * 2.4 : rnd2() * 6.283;
+        const rr = 0.5 + wr * (0.3 + 0.8 * Math.sqrt(rnd2()));
+        const hang = 0.08 + 0.3 * rnd2(), size = 0.65 + 0.7 * rnd2() * rnd2();
+        // a torn scrap: a few uneven pieces together, not one smooth lens
+        for (let q = 0; q < 3; q++) {
+          const o = q * 0.13 * size;
+          const i = P.add(WALL, wx + rr * Math.cos(a) + (rnd2() - 0.5) * 4 * o, wy + rr * Math.sin(a) + (rnd2() - 0.5) * 4 * o, base - E.wallLower - 0.4, size * (1 - 0.22 * q) * (0.8 + 0.4 * rnd2()), rnd2);
+          if (i < 0) break;
+          P.aux[i] = 1;
+          P.top[i] = Math.max(0.05, hang + (rnd2() - 0.35) * 2.2 * o); // hanging this far below the wall cloud's bottom at first
+          P.tint[i] = 0.5;
+          P.op[i] = 0.4 + 0.24 * rnd2(); // thin: torn by the billows into wisps
+        }
+      }
+
       const dx = sk.core[0] - wx, dy = sk.core[1] - wy, dl = Math.hypot(dx, dy) || 1;
       // the tail cloud: a ragged band from the rain side into the wall cloud (more and bigger
       // parcels than before: it didn't show)
       // (fed by rain-cooled moist air from the forward flank: an LP's dry low levels give little)
-      for (let n = spawn(9, 1.6 * wallK * Math.min(1, st.preset.inflow), dt); n > 0; n--) {
+      for (let n = spawn(9, st.preset.inflow < 0.3 ? 0 : 1.6 * wallK * Math.min(1, st.preset.inflow), dt); n > 0; n--) {
         const d = wr + 0.3 + 6.5 * rnd();
         const off = (rnd() - 0.5) * 0.8;
         const i = P.add(TAIL, wx + (dx / dl) * d - (dy / dl) * off, wy + (dy / dl) * d + (dx / dl) * off, base - 0.55 * E.wallLower + 0.12 * rnd(), 0.8 + 0.4 * rnd(), rnd);
@@ -358,7 +421,7 @@ export function createSimpleClouds() {
       for (let n = spawn(11, 0.8 * E.flank * Math.min(1, E.flank / 0.6), dt); n > 0; n--) {
         const sAl = (0.05 + 0.95 * rnd()) * L;
         const [cx, cy] = polyAt(sk.rfgf, sAl, (rnd() - 0.5) * 1.4);
-        const i = P.add(FLANK, cx, cy, base + 0.05 + 0.25 * rnd(), 0.5 + 0.9 * rnd(), rnd); // uneven, not a tube
+        const i = P.add(FLANK, cx, cy, base + 0.05 + 0.25 * rnd(), 0.7 + 0.7 * rnd(), rnd); // uneven, not a tube
         if (i < 0) break;
         P.aux[i] = 1; // the band: doesn't rise
         P.life[i] = 300 + 250 * rnd();
@@ -367,12 +430,12 @@ export function createSimpleClouds() {
       }
     }
     // the field of small cumulus round the young storm: clusters of a few puffs, growing and fading
-    tCells += dt * 0.012 * g.cumulusK;
+    tCells += dt * 0.012 * g.cumulusK * (1 - smooth(7, 10, g.towerTop)); // (the air sinking round a mature storm stops them; the few left stood beside it as lone lumps)
     while (tCells >= 1) {
       tCells -= 1;
       for (let tries = 0; tries < 6; tries++) {
         const a = rnd() * 6.283;
-        const d = 7 + 24 * rnd();
+        const d = 7 + 19 * rnd(); // (inside the grid)
         const cx = F.up[0] + d * Math.cos(a), cy = F.up[1] + d * Math.sin(a);
         if (sampleGrid(E.precip, cx, cy) > 0.03) continue;
         // fair-weather cumulus stays out in the sunny inflow: not under the storm's base or its
@@ -396,9 +459,23 @@ export function createSimpleClouds() {
       const kd = P.kind[i]!;
       P.age[i]! += dt;
       let h = P.h[i]!;
+      if (h < dryTop && kd !== ANVIL && kd !== CU && P.dieT[i]! <= 0) P.die(i, 150 + 200 * (P.yaw[i]! / 6.283));
+      else if (h < dryTop && kd === GLAC && P.dieT[i]! > 350) P.dieT[i] = P.dieDur[i] = 350; // (already fading, but slowly)
       let rMax = P.f[i]!;
       let grow = 40;
-      if (kd === TOWER) {
+      if (kd === TOWER && P.aux[i] === NECK) {
+        const wx = tor.x * 0.4, wy = tor.y * 0.4, R = towerR(F, h), ax = axisAt(F, h);
+        const dx = wx - ax[0], dy = wy - ax[1], dl = Math.hypot(dx, dy) || 1, lean = smooth(base + 0.5, base + 3.2, h);
+        const to = Math.min(0.5 * R, dl); // the tower's rear half, on the wall cloud's side
+        const cx = wx + (ax[0] + (dx / dl) * to - wx) * lean, cy = wy + (ax[1] + (dy / dl) * to - wy) * lean;
+        const rr = Math.min(1.8, Math.max(1, 0.58 * R)) * P.cr[i]!;
+        P.cphi[i]! += (lowSpin(Math.max(rr, 0.2), wallK, tor.v, tor.rk) * (1 - lean) + (mesoV(g.spin, rr + 0.6, h, base) / 1500) * lean) * dt;
+        P.x[i] = cx + rr * Math.cos(P.cphi[i]!);
+        P.y[i] = cy + rr * Math.sin(P.cphi[i]!);
+        h += F.W * P.s[i]! * (0.3 + 0.25 * lean) * k;
+        rMax *= 0.55;
+        if (h > P.top[i]! || wallK < 0.05) P.die(i, 70);
+      } else if (kd === TOWER) {
         const top = Math.max(P.top[i]!, base + 0.4);
         const hn = (h - base) / (top - base);
         const cr = P.cr[i]!;
@@ -424,14 +501,15 @@ export function createSimpleClouds() {
           // a weakening updraft: the tower stalls and glaciates, fading gradually
           // a weakening updraft: its cloud stops rising and glaciates (soft and fibrous), spreading
           // and thinning where it is over 10-25 min (dying one parcel at a time left puffballs)
-          if (g.updraft < 0.6 && rnd() < (0.6 - g.updraft) * 0.006 * dt) {
+          if (g.updraft < 0.6 && g.min > 60 && rnd() < (0.6 - g.updraft) * 0.006 * dt) {
             P.kind[i] = GLAC;
             P.die(i, 600 + 900 * rnd());
             continue;
           }
         }
         const R = towerR(F, h);
-        const lr = R * P.tr[i]! * P.q[i]!;
+        const foot = 1 - smooth(0.2, 3, h - base); // the tower's foot is full (its thermals were clumps with sky between them low down)
+        const lr = R * P.tr[i]! * (1 + 0.45 * foot) * P.q[i]!;
         const ox = R * cr * Math.cos(P.cphi[i]!) + lr * Math.cos(P.th[i]!);
         const oy = R * cr * Math.sin(P.cphi[i]!) + lr * Math.sin(P.th[i]!);
         const rr = Math.hypot(ox, oy);
@@ -441,7 +519,7 @@ export function createSimpleClouds() {
         const ax = axisAt(F, h);
         P.x[i] = ax[0] + R * cr * Math.cos(P.cphi[i]!) + lr * Math.cos(P.th[i]!);
         P.y[i] = ax[1] + R * cr * Math.sin(P.cphi[i]!) + lr * Math.sin(P.th[i]!);
-        rMax *= (0.55 + 0.09 * (h - base)) * Math.sqrt(F.towerK);
+        rMax *= (0.55 + 0.09 * (h - base) + 0.2 * foot * smooth(0.5, 1, F.towerK)) * Math.sqrt(F.towerK);
         P.squash[i]! += (1 - P.squash[i]!) * Math.min(1, dt / 60); // inflow parcels round out as they rise
         P.op[i]! += (1 - P.op[i]!) * Math.min(1, dt / 90); // and thicken
       } else if (kd === ANVIL) {
@@ -527,24 +605,30 @@ export function createSimpleClouds() {
         if (P.age[i]! > P.life[i]!) P.die(i, 150);
       } else if (kd === WALL) {
         // turning with the low-level mesocyclone round the wall cloud's centre, rising into the base
-        const [wx, wy] = sk.wall;
+        const [wx, wy] = [tor.x * 0.4, tor.y * 0.4];
         const dx = P.x[i]! - wx, dy = P.y[i]! - wy;
         const r = Math.hypot(dx, dy) || 1;
-        const om = (14 * wallK * (r < 1.2 ? r / 1.2 : 1.2 / r)) / (Math.max(r, 0.3) * 1000);
+        const om = lowSpin(r, wallK, tor.v, tor.rk);
         const c = Math.cos(om * dt), s = Math.sin(om * dt);
         let nx = dx * c - dy * s, ny = dx * s + dy * c;
         if (P.aux[i] === 1) {
           // scud: drawn in and up into the wall cloud
-          nx -= (nx / r) * 4 * k;
-          ny -= (ny / r) * 4 * k;
+          const vin = r > 0.35 + tor.rk * formed ? 7 : 0;
+          nx -= (nx / r) * vin * k;
+          ny -= (ny / r) * vin * k;
           h += 3.5 * k;
-        } else h += 1.2 * k;
+          P.yaw[i] = Math.atan2(nx, -ny); // drawn out along its path
+          P.top[i] = Math.max(0, P.top[i]! - (r < 0.9 ? 4 : 1) * 0.001 * dt); // lifted as it nears the middle
+        } else if (P.aux[i] === COLLAR) h += (P.age[i]! > 60 ? 3 : 0) * k;
+        else h += 1.2 * k;
         P.x[i] = wx + nx;
         P.y[i] = wy + ny;
-        rMax *= P.aux[i] === 1 ? 0.3 : 0.85;
+        rMax *= P.aux[i] === SCUD ? 0.3 : P.aux[i] === COLLAR ? 0.7 : 0.85;
         grow = 25;
         // absorbed once it has risen into the base (its top well inside it)
         if (h > base + 0.3 || wallK < 0.05) P.die(i, 30);
+        if (P.aux[i] === COLLAR && P.age[i]! > 150) P.die(i, 50);
+        if (P.aux[i] === SCUD && (P.age[i]! > 230 || sampleGrid(E.slot, P.x[i]!, P.y[i]!) > 0.08 || (P.x[i]! < wx - 0.9 && P.y[i]! < wy))) P.die(i, 45); // the dry rear-flank air evaporates it
       } else if (kd === TAIL) {
         const [wx, wy, wr] = sk.wall;
         const dx = wx - P.x[i]!, dy = wy - P.y[i]!;
@@ -555,6 +639,8 @@ export function createSimpleClouds() {
         rMax *= 0.55;
         if (d < wr * 0.8 || wallK < 0.05) P.die(i, 30);
       } else if (kd === FLANK) {
+        // the dry air wrapping round the tornado clears the low line where it passes (its small pieces hung there as pale eggs)
+        if (P.aux[i] === 1 && P.dieT[i]! <= 0 && Math.hypot(P.x[i]! - tor.x, P.y[i]! - tor.y) < 2.1 && wallK > 0.3) P.die(i, 40);
         const top = P.top[i]!;
         const hn = (h - base) / Math.max(top - base, 0.3);
         if (P.aux[i] === 1) {
@@ -610,7 +696,7 @@ export function createSimpleClouds() {
         const [wx, wy, wr] = sk.wall;
         const cdx = sk.core[0] - wx, cdy = sk.core[1] - wy, cl = Math.hypot(cdx, cdy) || 1;
         const tw = Math.max(-1, Math.min(1, ((P.x[i]! - wx) * cdx + (P.y[i]! - wy) * cdy) / (cl * wr)));
-        floor = base - E.wallLower * (0.9 + 0.12 * tw) - (P.aux[i] === 1 ? 0.2 : 0); // a nearly level bottom
+        floor = base - E.wallLower * (0.9 + 0.12 * tw) - (P.aux[i] === SCUD || P.aux[i] === COLLAR ? P.top[i]! : 0); // a nearly level bottom
       }
       else if (kd === TAIL) floor = base - 0.3 * E.wallLower - 0.05; // (lower, it made the base look like a slope into the wall cloud)
       else if (kd === FFC) floor = P.top[i]!;
@@ -667,7 +753,42 @@ export function createSimpleClouds() {
   let drawn = 0;
 
   /** Fill the per-parcel buffers, for splatting into the volume's grids. */
+  const NB = 48, nbr = new Float32Array(NB * NB * 16);
+  const cell = (x: number, y: number, h: number): number => {
+    const a = Math.floor((x + 24) / 1), b = Math.floor((y + 24) / 1), c = Math.floor(h / 1);
+    return a < 0 || b < 0 || c < 0 || a >= NB || b >= NB || c >= 16 ? -1 : (c * NB + b) * NB + a;
+  };
+  /** 0..1: how much a small updraft piece is part of a cloud and not a loose ball in clear air. */
+  // (the counts of the 27 cells round each cell, added up once every 8 frames; read between the cells, so nothing jumps)
+  const sum3 = new Float32Array(nbr.length), tmp3 = new Float32Array(nbr.length);
+  let nbrAge = 0;
+  const box = (from: Float32Array, to: Float32Array, step: number, size: number): void => {
+    for (let k = 0; k < from.length; k++) {
+      const at = Math.floor(k / step) % size;
+      to[k] = from[k]! + (at > 0 ? from[k - step]! : 0) + (at < size - 1 ? from[k + step]! : 0);
+    }
+  };
+  const countNear = (): void => {
+    if (nbrAge++ % 8 !== 0) return;
+    nbr.fill(0);
+    for (let i = 0; i < P.n; i++) {
+      const k = P.kind[i] === TOWER || P.kind[i] === FLANK || P.kind[i] === WALL ? cell(P.x[i]!, P.y[i]!, P.h[i]!) : -1;
+      if (k >= 0) nbr[k]! += P.op[i]! * P.env[i]!;
+    }
+    box(nbr, sum3, 1, NB);
+    box(sum3, tmp3, NB, NB);
+    box(tmp3, sum3, NB * NB, 16);
+  };
+  const company = (i: number): number => {
+    const a = P.x[i]! + 23.5, b = P.y[i]! + 23.5, c = Math.max(P.h[i]! - 0.5, 0);
+    const a0 = Math.floor(a), b0 = Math.floor(b), c0 = Math.floor(c);
+    if (a0 < 0 || b0 < 0 || a0 >= NB - 1 || b0 >= NB - 1 || c0 >= 15) return 0;
+    const u = a - a0, v = b - b0, w = c - c0, k = (c0 * NB + b0) * NB + a0;
+    const at = (q: number): number => (sum3[q]! * (1 - u) + sum3[q + 1]! * u) * (1 - v) + (sum3[q + NB]! * (1 - u) + sum3[q + NB + 1]! * u) * v;
+    return smooth(5, 16, at(k) * (1 - w) + at(k + NB * NB) * w);
+  };
   function draw(): void {
+    countNear();
     const pa = aPos.array as Float32Array, sa = aShape.array as Float32Array, ta = aTint.array as Float32Array;
     let n = 0;
     for (let i = 0; i < P.n; i++) {
@@ -677,7 +798,8 @@ export function createSimpleClouds() {
       pa[4 * n + 2] = -P.y[i]!;
       // splatted, a parcel fades by its opacity at full size: shrinking it left bright specks of cloud
       pa[4 * n + 3] = P.rm[i]!;
-      sa[3 * n] = P.squash[i]!;
+      const kd = P.kind[i], scud = kd === WALL && P.aux[i] === SCUD;
+      sa[3 * n] = P.squash[i]! * (scud ? 0.62 : 1); // (torn scraps, not lenses)
       // the anvil's parcels are drawn out 3:1 along the wind (round ones showed their spacing as
       // round dark pockets under it); z is the stretch along the yaw axis
       // (eased in over ~10 min after a parcel becomes anvil, and its texture with it: switched in one
@@ -685,7 +807,7 @@ export function createSimpleClouds() {
       const anv = P.kind[i] === ANVIL;
       const ease = anv ? smooth(0, 600, P.age[i]!) : 0;
       sa[3 * n + 1] = anv ? shearYaw : P.yaw[i]!;
-      sa[3 * n + 2] = 1 + 2 * ease;
+      sa[3 * n + 2] = scud ? 1.5 : 1 + 2 * ease;
       ta[3 * n] = P.tint[i]!;
       // laminar: the smooth kinds, except the inflow bands from the S/SE (ragged low cloud lines;
       // smooth, they read as bright flat lenses). The beaver tail stays smooth.
@@ -699,7 +821,9 @@ export function createSimpleClouds() {
       // read as a stack of separate flat discs once the mesocyclone strengthened; the striation is
       // left to the shading, shaders.ts)
       ta[3 * n + 1] = lamK;
-      ta[3 * n + 2] = P.op[i]! * P.env[i]!;
+      // (a loose piece in clear air is faint: a torn scrap least so, and the flanking line's low cloud somewhat)
+      const near = scud ? 0.55 + 0.4 * Math.min(1, company(i)) : kd === TOWER ? company(i) : kd === FLANK && P.aux[i] === 1 ? 0.2 + 0.8 * Math.min(1, 1.6 * company(i)) : 1;
+      ta[3 * n + 2] = P.op[i]! * P.env[i]! * near;
       n++;
     }
     drawn = n;
@@ -816,10 +940,11 @@ export function createSimpleClouds() {
       accF = 0;
       tCells = 0;
       rnd = mulberry32(seed);
+      rnd2 = mulberry32(seed + 76);
     },
     count: () => P.n,
     /** The parcels (read-only views): kind (TOWER 0 … GLAC 9) and position (storm frame, km). */
-    parcels: () => ({ n: P.n, kind: P.kind.subarray(0, P.n), x: P.x.subarray(0, P.n), y: P.y.subarray(0, P.n), h: P.h.subarray(0, P.n) }),
+    parcels: () => ({ n: P.n, kind: P.kind.subarray(0, P.n), x: P.x.subarray(0, P.n), y: P.y.subarray(0, P.n), h: P.h.subarray(0, P.n), r: P.rm.subarray(0, P.n), op: P.op.subarray(0, P.n), env: P.env.subarray(0, P.n), aux: P.aux.subarray(0, P.n), age: P.age.subarray(0, P.n), squash: P.squash.subarray(0, P.n) }),
     info: () => {
       const byKind = new Array(10).fill(0);
       for (let i = 0; i < P.n; i++) byKind[P.kind[i]!]++;

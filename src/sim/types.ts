@@ -135,6 +135,9 @@ export interface SimConfig {
   /** Spec 01 v3.0 (SIM-15): suction vortices where the width-aware swirl calls for them (the app,
    *  the benchmark and the validation passes); off (default) is the single vortex, as v2.1. */
   multiVortex?: boolean;
+  /** Spec 01 v4.2 (WIND-41): the dying tornado narrows to a rope first and weakens after (the app's own runs only); off (default), both
+   *  together, as before. */
+  ropeEnding?: boolean;
   /** Spec 04 v3.0 (Spec 08 v1.15): lofted debris carried up and downstream by the storm's winds
    *  aloft (the app and the benchmark); off (default), pieces reaching the cloud base leave as
    *  lofted and untracked, as v1.14. */

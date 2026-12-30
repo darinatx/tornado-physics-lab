@@ -50,9 +50,81 @@ export const RENDER = {
   inflowDpd: { default: 2, min: 0.5, max: 8, step: 0.5 },
   /** Lifting condensation level per °C of dew-point depression (m/°C): Espy's rule. */
   lclPerDpd: 125,
-  /** How far the storm view's funnel runs into the wall cloud above its base, fading out (m)
-   *  (Spec 06 v1.26, REND-28): enough to join the cloud's uneven underside. */
-  funnelJoin: 100,
+} as const;
+
+/**
+ * How the storm view's funnel forms (Spec 06 v1.54, REND-71 to REND-73). Source: set by eye against photographs and
+ * films of forming, mature and dying tornadoes, in the mock-up the user reviewed (Spec 06, decision 31). Drawing only.
+ */
+export const FUNNEL_FORM = {
+  /** The tip's fastest way down and up (m/s). */
+  tipDown: 45,
+  tipUp: 22,
+  /** The radius a new stretch starts with (m), and how fast it thickens and thins: m/s, plus a share of its radius a second (1/s). */
+  rope: 14,
+  thicken: 2.5,
+  thickenShare: 0.06,
+  thin: 4,
+  thinShare: 0.1,
+  /** The longest step in time it grows through (s): over a longer one, or back, it is the rule's at once. */
+  jump: 1.5,
+  /** Rain-cooled, damp air reaches the tornado from `dampFrom`, over `dampOver` (s of its life); before it, ordinary inflow. */
+  dampFrom: 14,
+  dampOver: 34,
+  /** It is unsettled until `settleFrom`, and has settled `settleOver` later (s of its life). */
+  settleFrom: 34,
+  settleOver: 40,
+  /** How much an unsettled funnel's dew-point spread swings (°C), and the driest and dampest it gets to (°C). */
+  surge: 1.15,
+  minDpd: 0.5,
+  /** Its reach at the wall cloud as it starts, as a share of the grown one's (–). */
+  neck: 0.14,
+  /** How far under the wall cloud's base it starts to open like a trumpet (m). */
+  flare: 300,
+  /** How far an inner vortex's tube may reach, as a share of the funnel's radius (–, REND-72). */
+  tubeReach: 1.05,
+  /** Storms whose inflow cloud is below this (the preset's `inflow`, –) have next to no rain-cooled air: LP (REND-73). */
+  dryInflow: 0.3,
+  /** An LP storm's inflow: its dew-point spread at least (°C), and the funnel's reach at the ground and at the wall cloud, as shares of a Classic storm's (–). */
+  dryDpd: 4,
+  dryFoot: 0.22,
+  dryTop: 0.62,
+  /** The debris cloud's top climbs and sinks at most this fast (m/s), and stands this share lower while the funnel is unsettled (–). */
+  dustRise: 12,
+  dustFall: 2.5,
+  dustLow: 0.62,
+  /** The low whirl before the wind lifts dust everywhere: its strength at most (–), from this ground wind on (m/s), over this much more (m/s). */
+  whirl: { strength: 0.45, from: 13, over: 24 },
+  /** How far the height differs at which patches of its air condense (km): settled, and more while it forms (125 m per °C). */
+  patch: 0.015,
+  patchForming: 0.14,
+  /** How far its top leans from its foot toward the wall cloud's middle (km): settled, and more while it forms. */
+  lean: 0.05,
+  leanForming: 0.13,
+  /** The dying funnel's bend (km), growing over `bendOver` s from `bendBefore` s before the tornado's end. */
+  bend: 0.22,
+  bendBefore: 75,
+  bendOver: 40,
+} as const;
+
+/**
+ * How the storm view's cloud and rain look (Spec 11 v2.13). Source: set by eye against photographs and films in the mock-up the user reviewed (Spec 11, Decisions), unless said. Drawing only.
+ */
+export const STORM_LOOK = {
+  /** The most cloud pieces, and how many of them the rain cloud leaves free for the updraft's own (–, STORM-34). */
+  pieces: 9400,
+  updraftRoom: 300,
+  /** How far the wall cloud hangs, as a share of the storm model's (–). */
+  wallHang: 0.95,
+  /** The low-level mesocyclone that turns the wall cloud: its peak wind (m/s) from `r0` to `r1` km of the tornado's axis (STORM-35). */
+  lowMeso: { v: 24, r0: 0.55, r1: 1.2 },
+  /** Rain leans by the wind over this fall speed (m/s), at most this far (km per km of height, STORM-36). Drops of 2 to 4 mm fall at 6.5 to 9 m/s (Gunn & Kinzer 1949). */
+  rainFall: 8,
+  rainLeanMax: 1.1,
+  /** The map of it: points a side, over this many km of the storm. */
+  leanMap: { n: 64, size: 40 },
+  /** Single drops round a camera in the rain: how many at most, and the box they fill (m). */
+  drops: { n: 7000, box: 26 },
 } as const;
 
 /** Free camera (Spec 06 v1.7). */
@@ -131,6 +203,9 @@ export const STORM_BAKE = {
    *  1920 × 1080 buffer), blended over ~7 traced frames. Chosen by comparing pictures and motion drawn from the same moment
    *  (Spec 11, "Grids rebuilt less often"). */
   lag: 8,
+  /** The same while the storm waits for a tornado (m; v2.13): at real time it is then rebuilt every `maxEvery` frames, as when it stood still. Measured:
+   *  at `lag` the waiting storm took up to 36% longer to draw than one that stood still. */
+  waitingLag: 24,
   /** Most frames between rebuilds while the storm moves: a rebuild refreshes part of each grid, so
    *  this bounds how stale its lighting gets (~0.27 s at 60 fps; v2.8, 8 before). */
   maxEvery: 16,

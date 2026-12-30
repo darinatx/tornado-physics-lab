@@ -70,6 +70,9 @@ export interface StormState {
    *  developed, 0..1 (the life cycle sets them; unset = fully developed). */
   lowMesoK?: number;
   rfdWindK?: number;
+  /** Spec 20 v1.9 (RADAR-16): the storm as it is drawn and scanned: a mature Classic storm's hook is open to the south-east, and the rain
+   *  one sees follows from the echo. The sim's own storm (cold pool, wet debris) leaves it unset. */
+  drawn?: boolean;
 }
 
 /**
