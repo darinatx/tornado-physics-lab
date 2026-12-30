@@ -19,10 +19,13 @@ const BUSIEST: TownCost[] = [
   { cost: true, town: "small:10", heading: 90, focus: { x: -200, z: 0 } },
   { cost: true, town: "small:11", heading: 60, focus: { x: 0, z: 100 } },
   { cost: true, town: "rural:18", heading: 90, focus: { x: 0, z: 100 } },
+  // Two farmsteads side by side, 15 barns, bins and silos (Spec 25), and a farm at a small town's edge with the town ahead.
+  { cost: true, town: "rural:3", heading: 60, focus: { x: 13_771, z: -85 } },
+  { cost: true, town: "small:8", heading: 90, focus: { x: -83, z: 700 } },
 ];
 
 describe("validation — what a storm over a generated town costs", () => {
-  const cost = sharedSetup("an EF4 wedge over the busiest places of three towns", 1200, (stop) => townCosts(BUSIEST, 2, stop));
+  const cost = sharedSetup("an EF4 wedge over the busiest places of five towns", 1200, (stop) => townCosts(BUSIEST, 2, stop));
 
   test("TOWN-18 (validation): over each type's busiest place every one of the app's threads stays within its budget", { timeout: cost.timeout }, async () => {
     const uses = budgetUse({ scenes: await cost() });

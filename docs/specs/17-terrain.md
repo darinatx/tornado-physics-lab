@@ -1,6 +1,6 @@
 # Spec 17 — Terrain Roughness and Ground Cover
 
-Status: Approved (v1.15) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
+Status: Approved (v1.16) — Phase 7; trees added in Phase 11 (Spec 15); streets in Phase 13 (Spec 05). Scope from the user, 2026-11-26. Technical choices are made
 and recorded below (CLAUDE.md rule 1).
 
 ## Purpose
@@ -410,6 +410,7 @@ Made by Claude, prioritizing realism; see CLAUDE.md.
 
 ## Changelog
 
+- v1.16 (2026-12-30, Phase 16 slice E): bins and silos count in the roughness by their round plan and their width by their height, the same from every side, and no more once they have gone over (Spec 25). The hand-made towns have none. **Cost:** none a step. Approved.
 - v1.15 (2026-12-30, Phase 16 slice D2): kinds of ground in generated towns (TERR-34; Spec 24, TOWN-61). The two hand-made towns' fields are unchanged to the last bit. **Cost:** nothing a step; a tile's sums take 0.2 ms more, once *(estimate)*. Approved.
 - v1.14 (2026-12-29, Phase 16 slice D): in a generated town typed buildings count in a tile's sums as laid out, before and after they join, and what the storm did to them is laid over that; lots at any angle count as paved, less their islands (Spec 24, TOWN-51, TOWN-52). The two hand-made towns' fields are unchanged. **Cost:** one entry for each 20 m cell a typed building covers, once a tile. Approved.
 - v1.13 (2026-12-29, Phase 16 slice C): the window as built: it goes by what the storm can damage, the ground beyond it is its own edge's, and it is made in parts ahead of time. The two hand-made towns' fields are unchanged to the last bit. Approved.

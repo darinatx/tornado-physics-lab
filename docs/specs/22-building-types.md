@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.26) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.27) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -553,6 +553,7 @@ section (a third of the length), or that the frame is bent for good.
 
 | DI | Destroyed from | Because, and why not the row before |
 |---|---|---|
+| 1 small barn *(v1.27)* | **DOD 7**, the entire structure overturned or moved | DOD 5 is the roof, DOD 6 the walls, either alone |
 | 2 house | **DOD 7**, exterior walls collapsed | half of the walls and the roof on them; DOD 6 is the roof, DOD 5 the foundation, alone |
 | 3 single-wide | **DOD 4**, roof gone | most of the roof's framing; DOD 3 slid off its piers. DOD 5, rolled over "essentially intact", isn't in FEMA's list: it counts because the scale ranks it above a home that already does (a judgment) |
 | 4 double-wide | **DOD 8**, entire roof structure gone | DOD 6 is a quarter of the roof here, and DOD 7 a slide off the piers |
@@ -569,6 +570,7 @@ section (a third of the length), or that the frame is bent for good.
 | 21 metal building | **DOD 8**, total destruction | DOD 7 is a single frame |
 | 23 warehouse | **DOD 7**, a large section | DOD 6 is a quarter of the bearing walls |
 | C-3 church | **DOD 6**, roof gone, many walls collapsed | DOD 5 is the roof and any wall |
+| C-5 silo or grain bin *(v1.27)* | **DOD 2**, a silo's empty part down, a bolted bin gone or its roof off | DOD 1 is a cap or a dent; a bin that wasn't bolted down and rolled off counts too, though the scale has it in row 1 (Spec 25) |
 
 The rows after the first are marked too, so a building once destroyed stays so. Poles (DI 24) are not buildings and have no mark.
 
@@ -869,7 +871,7 @@ its unit and source.
 - **BLDG-09** *(validation)*: In isolated passes at the type's mixed-town sites, standard buildings
   reach each DOD at a median 10 m open-terrain peak within ±10% of the DI's expected value, and
   always inside its lower–upper bounds. (Big box DOD 7, mall DOD 4 and every row of broken glass: inside the bounds only; apartments DOD 7, which the scale gives no
-  wind: after DOD 6; see Calibration.)
+  wind: after DOD 6; see Calibration.) Farm buildings, which that town doesn't have, are held to FARM-08 (Spec 25).
 - **BLDG-10**: Weak buildings reach every structural DOD at a lower median wind than standard ones,
   and strong ones at a higher; the survey speed is the DOD's lower bound, expected value or upper
   bound by class, except that a strong store's broken glass gets the expected value *(v1.4)*.
@@ -1062,6 +1064,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.27 (2026-12-30, Phase 16 slice E): farm buildings (Spec 25) join the framework: barns and machine sheds as box types on DI 1, bins and tower silos as a round family of their own on C-5, both with their "destroyed" rows. Their medians are held in open country by FARM-08 and not by BLDG-09, whose passes run at a type's sites in the mixed town, which has none of them. The other types and both hand-made towns are unchanged. **Cost:** in Spec 25. Approved.
 - v1.26 (2026-12-30, Phase 16 slice D; the user on the storm over a small town: "The downtown buildings in a small town should not be steel reinforced"): old brick buildings, a type of their own (BLDG-34, 35; decision 25), with DI 9's table. Generated towns' main streets and town halls are
   of it (Spec 24 v0.46); the mixed town keeps its low-rises, and its runs. In generated towns a low roof beside a taller block has no parapet there (BLDG-33). **Cost:** under Cost. Approved.
 - v1.25 (2026-12-30, Phase 16 slice D): blocks that stand right against each other (generated towns; "Buildings of several blocks", BLDG-33): a wall another stands behind has no glass, gutter or brick there, and with its parapet falls into its own building. Before, they

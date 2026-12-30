@@ -1,6 +1,6 @@
 # Spec 16 — Storm Report
 
-Status: Approved (v1.26) — Phase 8; v1.12–v1.17 Phase 12; v1.18–v1.20 Phase 13; v1.21: the run goes on until its debris is down; v1.22–v1.26 Phase 16. Requested by the user 2026-11-26.
+Status: Approved (v1.27) — Phase 8; v1.12–v1.17 Phase 12; v1.18–v1.20 Phase 13; v1.21: the run goes on until its debris is down; v1.22–v1.27 Phase 16. Requested by the user 2026-11-26.
 
 ## Purpose
 
@@ -484,6 +484,7 @@ class SettleWatch { look(sim: Sim): boolean; readonly moving: number; readonly t
 
 ## Changelog
 
+- v1.27 (2026-12-30, Phase 16 slice E): farm buildings are surveyed as the other types are, barns and machine sheds on DI 1, bins and silos on C-5 (REP-26, Spec 25). A bin that wasn't bolted down and rolled off counts as destroyed, though its row is the scale's first. **Cost:** none a step. Approved.
 - v1.26 (2026-12-30, Phase 16 slice D): street names over a generated town (REP-31): "near Oak Street and 3rd Avenue, 1.2 km (0.7 mi) WSW of the town center" in the narrative and for the start and end; the summary names the town and how many live there. The record keeps the names of the roads round those few places. Distances there are
   from the town's middle, no longer from the middle of the path. **Cost:** nothing a step; about 10 ms when a report is made (a small town, 7 places). A sentence says "an apartment building", not "a". Approved.
 - v1.25 (2026-12-29, Phase 16 slice C): in a generated town that row's numbers have seven figures (2 mm at 25 km from the path's middle), in half the room (43 bytes a piece): a 50 km path sheds about two million. The hand-made towns' stay as they were. Approved.

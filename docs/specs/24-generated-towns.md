@@ -1,6 +1,6 @@
 # Spec 24 — Generated Towns
 
-Status: Draft (v0.50) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
+Status: Draft (v0.51) — Phase 16. **Approved so far:** slice A's part, that is *Roads* → Shape, Lookup and Corners, *Slice A's two previews*, TOWN-09, TOWN-10 and TOWN-15, and TOWN-02, 03 and 25 for the previews;
 and slice B's part, that is *How a town is made* → steps 1 to 5 as the plan sets them aside, steps 6 to 8 for homes, *Local streets by age*, *Slice B: streets and homes of a tile*, *A tile on a town's plan*, *Roads* → Access to Crossings, TOWN-01 to 08, 13, 21, 31 to 33, 35, 38 to 42 and 46 to 48 for homes, streets and the plan;
 and slice C's part, that is *A whole city, built where it is needed*, *Slice C: tiles drawn, built and left behind*, the first two sentences of *Interface*'s last paragraph, and TOWN-21 to 23, 25, 26, 28, 29, 49 and 50;
 and slice D's part, that is *How a town is made* → steps 5 and 6 for shops, apartments, mobile homes, industry, schools and churches in small towns and the country, *Slice D: sites, lots, the small town and the country*, *Parking* for what stands in those, *Names*, the first two points of *The town's number, and the storm's path*, TOWN-12, 14, 17, 18, 20, 24, 34, 39, 43 to 45 for small and rural towns, TOWN-16 without the opening view (slice F), and TOWN-51 to 60;
@@ -553,7 +553,7 @@ Limits marked * are proposals to be set when the first towns exist, before anyth
 - **TOWN-15**: The mixed and the houses-only town are as before: all three benchmark scenes keep their fingerprints.
 - **TOWN-16**: The app opens on a generated medium city (from slice F on; until then on the mixed town); the Town control lists the five types and the mixed town; New town changes the number, and typing a number back brings its town back.
 - **TOWN-17** *(validation)*: Nothing goes through a building or a slab, and nothing impossible happens (SIM-18), in an EF4 pass over a town of each type. (Light scraps that slip through where they lie along a wall are known, from before generated towns, and counted: BL-147, BL-154. So is a piece just broken off that is pushed out of a part of its own house it was still in: BL-157.)
-- **TOWN-18** *(validation, timed)*: In the default EF4 wedge's pass through each type's densest stretch, every one of the app's threads stays within its budget (Spec 18, with BLDG-15's 10% for spread: 4.4 ms). *(v0.49)* Two exceptions, accepted by the user: the heavy engine across main street of small town 10, up to 5.1 ms, and over small town 11, up to 4.7.
+- **TOWN-18** *(validation, timed)*: In the default EF4 wedge's pass through each type's densest stretch, and *(v0.51)* over the rural map's fullest farmsteads and a farm at a small town's edge, every one of the app's threads stays within its budget (Spec 18, with BLDG-15's 10% for spread: 4.4 ms). *(v0.49)* Two exceptions, accepted by the user: the heavy engine across main street of small town 10, up to 5.1 ms, and over small town 11, up to 4.7.
 - **TOWN-19** *(validation, timed)*: Load time, memory and frames on time stay within the phase doc's targets in the largest town.
 - **TOWN-20** *(validation)*: In ten towns of a type, the same EF4 gives houses facing across, along and at a slant to its wind the damage the calibration gives them: turning the streets changes who is hit harder, not the mean DOD
   at a given wind. Measured against the same kind of home alone in a tornado's way (class and stories): each of the three within 0.3 DOD of all of them, and all within 0.3 DOD of the hand-made mixed town's homes. (In a town homes stand
@@ -741,6 +741,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 
 ## Changelog
 
+- v0.51 (2026-12-30, slice E): TOWN-18 also times the storm over two farmsteads side by side and over a farm at a small town's edge. **Cost:** none.
 - v0.50 (2026-12-30, slice E): barns, bins and silos of the farmsteads are buildings now (Spec 25 v0.5), and one farm in twelve has a tower silo; everything else on every farm stands where it did (TOWN-58). The plain shapes are gone. **Cost:** under Cost, and in Spec 25.
 - v0.49 (2026-12-30, slice D2, accepted by the user): TOWN-18 allows the heavy engine 5.1 ms across main street of small town 10 (4.5 before) and 4.7 over small town 11 (4.4 before); 4.4 everywhere else, as before. No model change. **Cost:** none.
 - v0.48 (2026-12-30, slice D2, the user on the towns' edges): Where town meets country: kinds of ground by parcel, fields, creeks, trees along them; one map of it for the picture, the roughness (Spec 17 v1.15) and the ground's marks (Spec 19 v1.11). TOWN-61 to 65; TOWN-59 rewritten. The hand-made towns get the look alone. **Cost:** under Cost. Approved.

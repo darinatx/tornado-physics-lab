@@ -1,6 +1,6 @@
 # Spec 04 — Debris
 
-Status: Approved (v3.24) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
+Status: Approved (v3.25) — flight, landing, re-lofting; heavy pieces as rigid bodies; hits on houses per Spec 10; v3.0–v3.5: lofting into the storm, paper and insulation, wetted by the storm's rain, carried by turbulence with memory (Phase 12)
 
 ## Purpose
 
@@ -206,6 +206,7 @@ step on the sim thread, the same treatment the detail zone gives its members abo
   d, λ = 30 m open, 15 m suburban, 8 m urban (each body's distances drawn from its own seeded
   stream). A snag stops its horizontal motion into the obstacle and pins it there: it moves
   again only away from it (the wind swung round), or once it is lifted 0.5 m clear (over it).
+- **Round pieces (v3.25, Spec 25):** a loose grain bin is a body of its own shape, a 16-sided hull with a bin's inertia, wind areas and roof lift, and it rolls. Every other piece is a box as before.
 - **Poles and vehicles (v3.11, Spec 23):** a broken power pole is a heavy piece like a snapped tree's stem
   (kind `utilityPole`: a long hinged body, then a loose one). A parked vehicle the wind moves or something
   hits is a body with its own mass, friction and aerodynamics; parked ones in a moving body's way are solid
@@ -897,6 +898,7 @@ Piece table above; μ_k = 0.5, μ_s = 1.2, restitution 0.2, cap 3,000. Values li
 
 ## Changelog
 
+- v3.25 (2026-12-30, Phase 16 slice E): a heavy piece can have a shape other than a box (a loose grain bin, Spec 25), and a light piece set off from a round farm building stops short of the one beside it. The hand-made towns have neither. **Cost:** in Spec 25. Approved.
 - v3.24 (2026-12-30, Phase 16 slice D): the ground under a generated town is nine overlapping boxes of 20 km for heavy pieces, not one of 80 km (DEB-58). On that one a treetop lying still was now and then thrown up at 100 to 850 m/s: at such a size the library's single
   precision misjudges how deep a rounded crown lies in it. Found by the alarm for impossible values in 4 of 13 EF4 passes over small towns and farm country. The hand-made towns keep their one box of 20 km, on which it doesn't happen, and their runs. *Tried and left out:* an endless plane, which throws
   none either, but is held against every body in the air: the heavy engine took 6.4 ms a step over a small town instead of 4.5. **Cost:** none: 4.25 ms a step at that place, 4.46 on the single box. Approved.

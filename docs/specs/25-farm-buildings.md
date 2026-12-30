@@ -216,7 +216,8 @@ Barns have the framework's own criteria too (BLDG-01 to 34): its tests run over 
 - State is one byte and one capacity a part, as in Spec 22; a barn has about 16 wall bays and 12 roof cells, a tenth of a metal building, a bin five. They wait for their wind as other buildings do (BLDG-32).
 - **Bins and silos:** one collider each while the roof is on (a hull of 33 points), one check of three or four products a step in the wind that can hurt them. Loose, a bin is one body with one hull; a silo breaks into about 20 slabs. Drawn from one mesh a tile.
 - **Barns add no new kind of work**: box colliders, wind at one sample (under 40 m long), pieces as Spec 22's. Nothing is computed for one while its wind is calm. The door is one flag on two or three bays.
-- A rural map has 10 to 20 farmsteads, so far fewer buildings under the core than any town. 
+- A rural map has a farm for every 1.9 to 3.3 km², so far fewer buildings are under the core than in any town.
+- **Measured** (Apple M5, EF4 wedge, TOWN-18's test): over two farmsteads side by side with 15 barns, bins and silos, the most within 350 m on 20 rural maps, 1.02 ms a step on the sim worker and 0.18 on the heavy engine, 0.1 more on each than with the plain shapes. With a farm at a small town's edge and the town after it, 2.92 and 2.00. The budget is 4 each.
 
 ## What it can meet
 

@@ -661,3 +661,50 @@ that only cross open land, and 20 km as the longest path. The open land near dow
 **For the next slices**
 - *E:* only a farmstead's yard is mowed, from its site's kept land. New barns bring theirs with their site.
 - *F and G:* idle shop, works and downtown land lies in lots, mostly rough or mowed, and gives way by itself where buildings come to stand.
+
+### E — Farm buildings (2026-12-30)
+
+**What a farmstead is made of now** (Spec 25 v0.6). Its barns, machine sheds, grain bins and tower silos were plain shapes a storm passed through. They are buildings: the wind loads them, they break up part by part, their pieces fly, and the survey rates them by name.
+- *Barns and machine sheds* are two new box types on DI 1, *small barns and farm outbuildings*: boarded timber barns that break into heavy wall, and post-frame sheds that break into sheet metal and trusses. The large door goes before the walls, and the walls go with the roof.
+- *Grain bins and silos* are a round family of their own, sixteen-sided for contact and drawing alike, on Canada's C-5. An empty bin's wall caves in, then its bolts give and it rolls off in one piece; its thin wall wears out on the way and it folds up. A full one stays. A silo loses its cap, then its empty part comes down in slabs and loose staves.
+- *Farms stand where slice D put them.* New is a tower silo on one farm in twelve, behind a timber barn. Bins over 9.1 m across are the stiffened commercial type.
+
+**Shown to the user:** the barns in the lab ("Looks good to me"), then the bins and the silo ("Looks good").
+
+**Against the published figures** (`tests/validation/farm-buildings.test.ts`):
+
+| Median wind at each step of damage (mph), the model / the table | |
+|---|---|
+| Timber barn, DI 1 | 63/62, 73/74, 82/83, 89/90, 92/93, 103/97, 105/99, 107/112 |
+| Machine shed, DI 1 | 62/62, 74/74, 84/83, 91/90, 92/93, 98/97, 99/99, 100/112 |
+| Farm bin, C-5 | 68/65, 93/93 |
+| Tower silo, C-5 | 65/65, 92/93, 117/121 |
+
+- *The Iowa derecho of 2020:* 28% of the bins lost, 27% in the survey of 717. Another 28% have their wall caved in, where the survey found 6% with minor damage: C-5 has half of all empty bins buckled at 65 mph, the survey two in three unharmed in 60 to 126. The table rates the sim's damage, so it sets the strength.
+- *EF4s along 32 farmsteads on three rural maps:* nothing impossible, nothing through a farm building, light scraps included, nothing hanging, no contact missed.
+- *Loose bins* came to rest 9 to 1,090 m off, two of 26 past 750 m. Surveyed ones: 37 to 457 m, in weaker winds.
+
+**In the app:** farm country 6 has a full farmstead 120 m beside the typical EF4's path and 60 m beside the wedge's. The shed goes first, then the barn; the two farm bins roll off, the commercial one is buckled and unroofed, and the silo keeps its walls and loses its cap.
+
+**Cost** (EF4 wedge, Apple M5, least of 2 runs, ms a physics step; budget 4, tests allow 4.4):
+
+| Busiest place | Sim worker | Heavy engine |
+|---|---|---|
+| Farm country 3, two farmsteads side by side (15 barns, bins and silos) | 1.02 | 0.18 |
+| Small town 8, a farm at its edge, then the town | 2.92 | 2.00 |
+| Farm country 18, the hamlet | 1.69 | 0.58 |
+| Small town 10, across main street | 4.10 | 4.68 (5.1 accepted) |
+| Small town 11 | 3.78 | 4.53 (4.7 accepted) |
+
+Against the code before the slice, timed in turns, the two farmsteads cost 0.09 ms more on the sim worker and 0.08 on the heavy engine. Main street of small town 10 read a tenth slower on the sim worker than that morning; in turns with the old code, three rounds each, it isn't: 4.15 ms against 4.17, and 5.46 against 5.87 for the heavy engine. No other benchmark: the hand-made towns gained no objects and no work per step.
+
+**Tests:** FARM-01 to 10 and LAB-22. @@TESTS@@
+
+**What it taught**
+- *Look for what stops a thing before making it harder to move.* Loose bins went up to 2 km. Four times the rolling resistance changed little: the wind beats it as long as a bin is round. What stops a real one is that it folds.
+- *A thing that waits needs its test where it wakes.* Bins lying in tiles that hadn't joined, farms left behind with a bin still rolling and bins that fold after their own tile was put away each have one.
+- *Things that stand close meet differently.* Bins in a row are 1.2 m apart, less than a long scrap reaches: pushed out of one, it ended up in the next.
+- *A test of one kind of place is no test of another.* The types' own calibration test runs in the mixed town, which has no farms, so farm buildings are held in open country instead.
+
+**For the next slices**
+- *F and G:* tanks at works can use the round family as it is, and a piece that isn't a box can bring its own shape to the heavy engine.
