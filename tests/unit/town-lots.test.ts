@@ -268,6 +268,8 @@ describe("Spec 24 — sites and lots", () => {
             expect(roadWithin(net, ...at(0.5 * p.stall!), 0)).toBe(true);
           }
         }
+        // (A mobile home park has no stalls: a place for a car beside each home.)
+        if (s.kind === "park") continue;
         expect(stall).toBeGreaterThan(0);
         expect(isle).toBeGreaterThan(1);
         // Counted point by point.

@@ -408,7 +408,7 @@ export function landAt(p: TownPlan, x: number, z: number): Use {
 /** Homes a km² on land of a kind and age. */
 export function homesOn(use: Use, age: Age): number {
   const H = HOMES_PER_KM2;
-  return use === USE.homes ? H.homes[age] : use === USE.roomy ? H.roomy : use === USE.flats ? H.flats : use === USE.mobile ? H.mobile : use === USE.main ? H.main : use === USE.downtown ? H.downtown : 0;
+  return use === USE.homes ? H.homes[age] : use === USE.roomy ? H.roomy[age] : use === USE.flats ? H.flats : use === USE.mobile ? H.mobile : use === USE.main ? H.main : use === USE.downtown ? H.downtown : 0;
 }
 
 /** Main roads, tile edge by tile edge: arterials on the section lines and collectors halfway between them where the town is, country roads on the

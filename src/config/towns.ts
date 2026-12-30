@@ -61,9 +61,9 @@ export const LAND = {
   large: { ages: [0.12, 0.34, 0.68, 1], flats: 0.24, mobile: 0.025, shops: 0.06, industry: 0.09, park: 0.06, downtown: 620, ring: 1400 },
   major: { ages: [0.07, 0.24, 0.62, 1], flats: 0.36, mobile: 0.02, shops: 0.07, industry: 0.1, park: 0.06, downtown: 1000, ring: 2000 },
 } as const;
-/** Homes a km² on land of each kind: neighborhoods by age as the tiles come out (a test holds the two together), the rest estimates (half-acre lots;
- *  courts of two- and three-story flats; flats over and behind old shops). */
-export const HOMES_PER_KM2 = { homes: [950, 890, 710, 780], roomy: 300, flats: 2200, mobile: 1000, main: 450, downtown: 800 } as const;
+/** Homes a km² on land of each kind: neighborhoods by age as the tiles come out (a test holds the two together), the rest estimates (half-acre lots,
+ *  on an old grid's shallow blocks a little less; courts of two- and three-story flats; flats over and behind old shops). */
+export const HOMES_PER_KM2 = { homes: [950, 890, 710, 780], roomy: [390, 300, 300, 300], flats: 2200, mobile: 1000, main: 450, downtown: 800 } as const;
 
 /** Highways (Spec 24, How a town is made, step 2). Lengths in m; estimates from maps of the reference cities unless said otherwise. */
 export const HIGHWAYS = {

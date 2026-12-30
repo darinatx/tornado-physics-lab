@@ -86,7 +86,7 @@ export function shopsSite(r: Draws, p: Place, w: number): Site {
     for (const v of [...ways, Infinity]) {
       const to = Math.min(x1, v - L.wayHalf);
       if (to - from > 3 * STALL) s.rows(true, from, to, L.lawn + DEEP / 2, -1, L.taken.shops);
-      else if (to > from) s.fill("island", from - L.islandPast, L.lawn - L.islandPast, to, L.lawn + DEEP);
+      else if (to - from > 0.1) s.fill("island", from - L.islandPast, L.lawn - L.islandPast, to, L.lawn + DEEP);
       from = v + L.wayHalf;
     }
     s.rows(true, x0, x1, lot - DEEP / 2, 1, L.taken.shops, { lawn: false, reach: [x0 - L.islandPast, x1] });
@@ -232,15 +232,18 @@ function streetLot(s: Draft, r: Draws, z: number, needs: number, a: number, b: n
   const most = Math.min(L.deadEnd, b - a);
   while (span + STALL / 2 <= most && s.count(rows(...at(span), ...at(span))) < needs) span += STALL / 2;
   let stalls = s.count(rows(...at(span), ...at(span)));
-  if (stalls < 0.9 * needs && ends[0] && ends[1]) {
-    // Right through: the far row all the way, the near one as long as it takes.
+  if (stalls < 0.85 * needs && ends[0] && ends[1]) {
+    // Right through: the far row all the way, the near one as long as it takes; where that is too many already, the far one shorter.
     let near = 4 * STALL + 2 * L.island;
+    let far = b - a;
     const mid = (v: number): [number, number] => [(a + b - v) / 2, (a + b + v) / 2];
     while (near + STALL / 2 <= b - a && s.count(rows(a, b, ...mid(near))) < needs) near += STALL / 2;
-    const [v0, v1] = mid(near);
-    stalls = s.count(rows(a, b, v0, v1));
-    rows(a, b, v0, v1)(s);
-    s.fill("asphalt", a, z + DEEP, b, z + MODULE);
+    while (far > near + STALL && s.count(rows(...mid(far - STALL), ...mid(near))) >= needs) far -= STALL;
+    const [[u0, u1], [v0, v1]] = [mid(far), mid(near)];
+    stalls = s.count(rows(u0, u1, v0, v1));
+    rows(u0, u1, v0, v1)(s);
+    s.fill("asphalt", a, z + DEEP, b, z + DEEP + AISLE);
+    s.fill("asphalt", u0, z + DEEP + AISLE, u1, z + MODULE);
     s.fill("asphalt", v0, z, v1, z + DEEP);
     s.heads(-s.w / 2 + L.main.walk, z - 2 * H, s.w / 2 - L.main.walk, z);
     s.sideWay(-1, z + DEEP + AISLE / 2);

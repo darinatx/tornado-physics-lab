@@ -5,6 +5,7 @@ import type { Age, TownType, Use } from "../../src/config/towns";
 import { pathAt, throughPoints } from "../../src/core/terrain/paths";
 import { homesOn, planTown } from "../../src/sim/towns/plan";
 import type { TownPlan } from "../../src/sim/towns/plan";
+import { storeLand } from "../../src/sim/towns/smallTown";
 import { StreetGraph } from "../../src/sim/towns/streetGraph";
 import { layTile, tileStreets } from "../../src/sim/towns/tile";
 import type { Tile, TilePlan } from "../../src/sim/towns/tile";
@@ -68,8 +69,10 @@ function trespass(s: Pick<Seen, "p" | "tile">): string[] {
     const lot = b.lot!;
     const [c, n] = [Math.cos(b.yaw), Math.sin(b.yaw)];
     for (const [u, v] of [[lot.x0, -b.depth / 2], [lot.x1, -b.depth / 2], [lot.x0, lot.z1], [lot.x1, lot.z1]] as const) if (clear(b.x + u * c + v * n, b.z - u * n + v * c) < -0.5) out.push(`lot ${at(b)}`);
-    const use = p.use[Math.floor((b.z - p.z0) / p.c) * p.n + Math.floor((b.x - p.x0) / p.c)] as Use;
-    if (use !== USE.homes && use !== USE.roomy) out.push(`home on land of kind ${use} ${at(b)}`);
+    const at0 = (o: { x: number; z: number }) => Math.floor((o.z - p.z0) / p.c) * p.n + Math.floor((o.x - p.x0) / p.c);
+    const use = p.use[at0(b)] as Use;
+    // (In a small town homes stand behind the shops of its old blocks too.)
+    if (use !== USE.homes && use !== USE.roomy && !(p.type === "small" && (use === USE.main || (use === USE.shops && !storeLand(p).has(at0(b)))))) out.push(`home on land of kind ${use} ${at(b)}`);
   }
   // (A street along the edge has its trees and poles on both sides, within its own strip and a step beyond.)
   for (const q of [...tile.trees, ...tile.poles, ...tile.cars]) if (clear(q.x, q.z) < -12) out.push(`something ${at(q)}`);

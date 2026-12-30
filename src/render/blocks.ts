@@ -79,6 +79,8 @@ const T = { floor: 0.03, roof: 0.2, pane: 0.06, trim: 0.06, trimHigh: 0.5, joist
 const ENTRY_T = 0.1;
 /** A mobile home's piers: spacing along it, and plan size (m). */
 const PIERS = { every: 5, size: 0.4, course: 0.2 } as const;
+/** The steps up to a mobile home's door: how many, how far each reaches out and how wide they are (m). */
+const STEPS = { n: 3, out: 0.3, wide: 1.2 } as const;
 const piersOf = (b: BlockBuilding): number => (b.floorY > 0 ? 2 * Math.max(2, Math.round(b.width / PIERS.every)) : 0);
 /** Overlap of neighboring boxes (m). */
 const SEAM = 0.02;
@@ -98,7 +100,7 @@ export function blockSlots(b: BlockBuilding): number {
   n += BLOCK_TYPES[b.type].family === "framed" ? lid * OPEN_JOISTS + b.stories - 1 + b.nx + b.nz + 2 : b.cells.length * OPEN_JOISTS;
   n += b.cells.filter((c) => c.hvac).length;
   if (b.floorY > 0) n += 1 + piersOf(b);
-  n += 3 * (b.entries?.length ?? 0);
+  n += (3 + (b.floorY > 0 ? STEPS.n : 0)) * (b.entries?.length ?? 0);
   return n + b.crossWalls.length + b.frames.length * 3 + blockColumns(b).length;
 }
 
@@ -207,6 +209,14 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
     const n = piersOf(b) / 2;
     const low = b.rolledAt >= 0 ? PIERS.course : b.floorY - t.unit.floorDepth;
     for (let k = 0; k < n; k++) for (const s of [-1, 1]) box(((k + 0.5) / n - 0.5) * b.width, low / 2, s * Math.min(t.unit.pierLine, b.depth / 2 - PIERS.size), PIERS.size, low, PIERS.size, BLOCK_COLORS.pier);
+    // So do the steps to its door.
+    for (const e of b.entries ?? []) {
+      const [f, along] = [LOCAL_NORMALS[e.face]!, faceTangent(e.face)];
+      for (let k = 0; k < STEPS.n; k++) {
+        const [out, high] = [(e.face % 2 === 0 ? b.width : b.depth) / 2 + (k + 0.5) * STEPS.out, (b.floorY * (STEPS.n - k)) / (STEPS.n + 1)];
+        box(f.x * out + along.x * e.u, high / 2, f.z * out + along.z * e.u, f.x ? STEPS.out : STEPS.wide, high, f.x ? STEPS.wide : STEPS.out, BLOCK_COLORS.pier);
+      }
+    }
     if (b.rolledAt >= 0) return body && !b.lost.shell ? [...out, ...rolledInstances(b, damageColors, body, brokeAt)] : out;
     box(0, b.floorY - t.unit.floorDepth / 2, 0, b.width - 2 * TUCK, t.unit.floorDepth, b.depth - 2 * TUCK, BLOCK_COLORS.floorEdge);
   }
@@ -276,7 +286,7 @@ export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: B
     const glass = bays.some((i) => { const o = bayOpening(b, i); return !!o && Math.abs(b.bays[i]!.u - e.u) < o.half + e.width / 2; });
     const leaf = (u: number, off: number, wide: number, high: number, color: number) => {
       const out = half + off - ENTRY_T / 2;
-      box(n.x * out + tan.x * u, high / 2, n.z * out + tan.z * u, n.x ? ENTRY_T : wide, high, n.x ? wide : ENTRY_T, color);
+      box(n.x * out + tan.x * u, b.floorY + high / 2, n.z * out + tan.z * u, n.x ? ENTRY_T : wide, high, n.x ? wide : ENTRY_T, color);
     };
     const plain = metal || b.type === "warehouse";
     leaf(e.u, 0.03, e.width + 0.16, ENTRY.height + 0.08, glass || plain ? BLOCK_COLORS.entryMetal : BLOCK_COLORS.entryFrame);

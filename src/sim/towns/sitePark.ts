@@ -16,13 +16,17 @@ const ROW = P.setback + P.long + P.behind;
 export function parkSite(r: Draws, p: Place, w: number, d: number, clear: readonly [number, number, number] = [31, 0, 0]): Site {
   const [z0, z1] = [Math.max(clear[0], L.side + ROW), 0];
   // As many lanes back from the road as fit, homes on both sides of each; where there is no room for the last homes, only its lane.
-  const [x0, x1] = [-w / 2 + Math.max(L.side, clear[1] - ROW), w / 2 - Math.max(L.side, clear[2] - ROW)];
   const both = 2 * ROW + P.lane;
-  const lanes = Math.max(1, Math.floor((x1 - x0 + ROW) / both));
-  const cut = lanes * both > x1 - x0;
-  const wide = lanes * both - (cut ? ROW : 0);
-  const from = x0 + (x1 - x0 - wide) * r.in(0.3, 0.7);
-  const on = r.is(0.5);
+  /** With the first lane (−1), the last (1) or none (0) right at the edge: from where to where, and how many lanes. */
+  const fit = (bare: -1 | 0 | 1) => {
+    const x0 = -w / 2 + Math.max(L.side, clear[1] - (bare < 0 ? 0 : ROW));
+    const x1 = w / 2 - Math.max(L.side, clear[2] - (bare > 0 ? 0 : ROW));
+    return { bare, x0, x1, lanes: Math.floor((x1 - x0 + (bare ? ROW : 0)) / both + 1e-9) };
+  };
+  const [one, two] = r.is(0.5) ? ([-1, 1] as const) : ([1, -1] as const);
+  const { bare, x0, x1, lanes } = [fit(0), fit(one), fit(two)].reduce((a, b) => (b.lanes > a.lanes ? b : a));
+  const [cut, on] = [bare !== 0, bare < 0];
+  const from = x0 + (x1 - x0 - (lanes * both - (cut ? ROW : 0))) * r.in(0.3, 0.7);
   /** The near edge of each lane. */
   const at = Array.from({ length: lanes }, (_, k) => from + (cut && on ? 0 : ROW) + k * both);
   const [left, right] = [at[0]!, at[lanes - 1]! + P.lane];
@@ -82,5 +86,6 @@ export function parkSite(r: Draws, p: Place, w: number, d: number, clear: readon
   }
   s.way(gate);
   s.green();
-  return s.at("park", p, r.is(0.5), id - p.id, 0);
+  // (Never the other way round: its two sides may lie by different roads.)
+  return s.at("park", p, false, id - p.id, 0);
 }

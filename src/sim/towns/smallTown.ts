@@ -127,7 +127,7 @@ export class SmallTown {
     return { a, b, step, of, least: (u, v) => Math.min(...of.slice(Math.max(0, Math.floor((u - a) / step + 1e-6)), Math.min(n, Math.ceil((v - a) / step - 1e-6)) + 1)) };
   }
 
-  /** Stands a site with its middle `s` m along a front, `out` m before its line; `count` of numbers for its buildings. */
+  /** Stands a site with its middle `s` m along a front, `out` m before its line. */
   private place(f: Front, s: number, out: number, seed: number, make: Maker): Site {
     const { room } = f;
     const { x: ix, z: iz } = inward(f);
@@ -149,15 +149,15 @@ export class SmallTown {
     const span = d.b - d.a;
     for (let t = 0; t < tries && most < 0.85 * span; t++) {
       const r = draws(seed, t);
-      const list: (Sized & { make: Maker; outs: number[] })[] = [];
+      const list: (Sized & { make: Maker; outs: number[]; from: number })[] = [];
       let at = d.a;
       for (let k = 0; k < 8; k++) {
-        const found = next(r, d.b - at, k).some((make) => {
+        const found = next(r, d.b - at, list.length).some((make) => {
           const own = r.int(0, 2 ** 30);
           const paper = make(draws(own), PAPER);
           if (paper.w > d.b - at + 1e-6 || paper.d > d.least(at, at + paper.w)) return false;
           // (On paper its front runs along x.)
-          list.push({ w: paper.w, d: paper.d, seed: own, make, outs: paper.ways.filter((v) => v.dz < -0.9).map((v) => v.x) });
+          list.push({ from: at, w: paper.w, d: paper.d, seed: own, make, outs: paper.ways.filter((v) => v.dz < -0.9).map((v) => v.x) });
           at += paper.w + S.between;
           return true;
         });
@@ -170,16 +170,14 @@ export class SmallTown {
       if (!list.length) continue;
       const filled = list.reduce((v, o) => v + o.w, 0);
       const spare = Math.max(0, d.b - (at - S.between)) / (list.length + 1);
-      const put = (more: number) => {
-        let u = d.a;
-        return list.map((o, k) => {
-          u += k ? S.between + more : more;
-          u += o.w;
-          return { s: u - o.w / 2, seed: o.seed, make: o.make, outs: o.outs, fits: o.d <= d.least(u - o.w, u) };
-        });
-      };
-      const spread = [put(spare), put(0)].find((l) => l.every((o) => o.fits));
-      if (!spread) continue;
+      // (Where what is left over can't go between them, each where it was found to fit.)
+      let u = d.a;
+      const even = list.map((o, k) => {
+        u += (k ? S.between : 0) + spare;
+        u += o.w;
+        return { s: u - o.w / 2, seed: o.seed, make: o.make, outs: o.outs, fits: o.d <= d.least(u - o.w, u) };
+      });
+      const spread = even.every((o) => o.fits) ? even : list.map((o) => ({ ...o, s: o.from + o.w / 2 }));
       let crowded = 0;
       if (ways && f.side >= 0) {
         const outs = [...f.room.outs[f.side]!];
@@ -339,7 +337,7 @@ export class SmallTown {
     else if (use === USE.mobile) {
       // Its lanes keep off the main roads at its sides too.
       const back = LOTS.park.clear - (TOWN_ROADS.strip[this.classOf(f)] / 2);
-      const ends = [d.a, d.b].map((s, e) => (this.besideRoad(f, s, e ? 1 : -1) ? LOTS.park.clear - TOWN_ROADS.strip.arterial / 2 : 0));
+      const ends = [d.a, TILE - d.b].map((v) => Math.max(0, LOTS.park.clear - v));
       this.pack(f, d, seed, (_, left, had) => (had ? [] : [1, 0.92, 0.84].map((v): Maker => (q, p) => parkSite(q, p, v * left, 0.98 * d.least(d.a, d.b), [back, ends[0]!, ends[1]!]))));
     } else if (use === USE.school) this.pack(f, d, seed, (_, _left, had) => (had ? [] : [0, 1, 2, 3].map((): Maker => (q, p) => schoolSite(q, p))));
   }
@@ -347,11 +345,6 @@ export class SmallTown {
     const { i, j } = f.room;
     return this.t.roadAt(f.side < 2, f.side === 1 ? i + 1 : i, f.side === 3 ? j + 1 : j)!;
   }
-  /** Whether a main road runs across a front just beyond this place along it. */
-  private besideRoad(f: Front, s: number, way: 1 | -1): boolean {
-    return s + way * 40 < 0 || s + way * 40 > TILE;
-  }
-
   /** Shops of the years since along the main road, on the old grid's blocks: a strip as deep as half a block; homes stand behind. */
   private oldShops(): void {
     const { p } = this;
