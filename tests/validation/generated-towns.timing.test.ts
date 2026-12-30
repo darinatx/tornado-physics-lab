@@ -7,6 +7,8 @@ import type { TownCost } from "../harness/townCost";
 
 /** Over the budget by this much still passes (BLDG-15). */
 const SPREAD = 1.1;
+/** Over that and accepted by the user (2026-12-30; Spec 24 v0.47): the heavy engine across small town 10's main street, whose old brick comes down whole. 4.43 ms when accepted; two runs differ by some 0.03. */
+const ACCEPTED: Record<string, number> = { "small:10 90 heavy": 4.5 };
 
 /** The same homes, once in a major metro (216 tiles across) and once in a town that ends past the storm's reach and the ground its wind depends on: it asks for tiles up to six out, and seven are left. */
 const PLACE = { cost: true, town: "major:1", heading: 60, focus: { x: 0, z: 0 } } as const;
@@ -26,7 +28,7 @@ describe("validation — what a storm over a generated town costs", () => {
     const uses = budgetUse({ scenes: await cost() });
     console.log("TOWN-18: ms per step", uses.map((u) => `${u.scene}: ${u.group} ${u.ms.toFixed(2)}`));
     expect(uses.length).toBe(2 * BUSIEST.length);
-    expect(uses.filter((u) => u.ms > u.budget * SPREAD)).toEqual([]);
+    expect(uses.filter((u) => u.ms > (ACCEPTED[`${u.scene} ${u.group}`] ?? u.budget * SPREAD))).toEqual([]);
   });
 
   const metro = sharedSetup("one storm in a metro and in a town that ends round it", 1200, (stop) => townCosts(METRO, 3, stop));
