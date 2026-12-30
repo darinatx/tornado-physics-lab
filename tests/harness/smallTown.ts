@@ -8,6 +8,7 @@ import type { Site, SiteKind } from "../../src/sim/towns/sites";
 import { storeLand } from "../../src/sim/towns/smallTown";
 import type { Tile, TilePlan } from "../../src/sim/towns/tile";
 import { roadDistance } from "../../src/core/terrain/roads";
+import type { RoadClassId } from "../../src/config/roads";
 
 export interface Placed extends Site {
   i: number;
@@ -34,8 +35,8 @@ const OWN: Partial<Record<Use, readonly SiteKind[]>> = {
 export const outward = (s: Site): { x: number; z: number } => ({ x: -Math.sin(s.yaw), z: -Math.cos(s.yaw) });
 
 /** The main road a point lies on or beside, within `far` m of its middle: which one, how far from its middle and where along it. */
-export function mainRoadAt(t: TilePlan, x: number, z: number, far: number): { key: string; d: number; s: number; cls: string } | null {
-  let best: { key: string; d: number; s: number; cls: string } | null = null;
+export function mainRoadAt(t: TilePlan, x: number, z: number, far: number): { key: string; d: number; s: number; cls: RoadClassId } | null {
+  let best: { key: string; d: number; s: number; cls: RoadClassId } | null = null;
   for (const alongZ of [true, false]) {
     const [a, b] = alongZ ? [(x - t.x0) / TILE, (z - t.z0) / TILE] : [(z - t.z0) / TILE, (x - t.x0) / TILE];
     const [line, on] = [Math.round(a), Math.floor(b)];

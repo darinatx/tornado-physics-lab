@@ -37,6 +37,10 @@ export const TREES = {
   beltShare: 0.1,
   /** Tree spacing in a shelterbelt row (m; Great Plains shelterbelt practice, 6 m in-row). */
   beltSpacing: 6,
+  /** In generated towns (Spec 24): how far a row stands beside the line between two fields, on its owner's side, and how far trees keep off a
+   *  road's strip (m; look). */
+  beltBeside: 4,
+  beltOffRoad: 6,
   /** Farmstead groves per km² of open country (look choice). */
   grovePerKm2: 1,
   /** Trees in a grove, inclusive range, and their spacing range (m). */

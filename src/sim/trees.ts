@@ -7,7 +7,7 @@ import { grown } from "../core/math/grow";
 import { TERRAIN } from "../config/terrain";
 import { LEAVES, TREES } from "../config/trees";
 import { nextLeafWind } from "../core/trees/leaves";
-import type { TreeKind } from "../config/trees";
+import type { TreeKind, TreeSetting } from "../config/trees";
 import type { Building, HouseSpec } from "../core/damage/types";
 import { houseFeatures, lotOf, rngFor } from "../core/structure/features";
 import { makeTree, treeThatFits, rootPlate } from "../core/trees/tree";
@@ -363,6 +363,12 @@ export function countryTrees(
 export function rowTrees(seed: number, places: readonly { x: number; z: number }[]): TreeSpec[] {
   const rng = createRng((seed ^ 0x3c2a91b5) >>> 0);
   return places.map((p, id) => makeTree(id, p.x, p.z, pickKind(rng, TREES.hardwoodShare), "street", rng));
+}
+
+/** Trees in a generated town's open country at these places (Spec 24), numbered from 0: a row's are half conifers, a grove's mostly hardwood. */
+export function openTrees(seed: number, places: readonly { x: number; z: number; setting: TreeSetting }[]): TreeSpec[] {
+  const rng = createRng((seed ^ 0x3c2a91b5) >>> 0);
+  return places.map((p, id) => makeTree(id, p.x, p.z, pickKind(rng, p.setting === "belt" ? TREES.beltHardwoodShare : TREES.hardwoodShare), p.setting, rng));
 }
 
 /** The town's trees (Spec 15): lots and streets, then the open country, ids in that order;

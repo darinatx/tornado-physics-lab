@@ -22,10 +22,11 @@ import { rootPlate } from "../../core/trees/tree";
 import type { TreeSpec } from "../../core/trees/tree";
 import { polesAlong } from "../poles";
 import { garageDoorWidth } from "../streets";
-import { lotTrees, rowTrees } from "../trees";
+import { lotTrees, openTrees, rowTrees } from "../trees";
 import { lotVehicles, roadVehicles } from "../vehicles";
 import type { VehicleSpec } from "../vehicles";
 import { draws, FOR, mix } from "./draws";
+import type { TreePlace } from "./country";
 import { CurbIndex, homesOf, Places } from "./homes";
 import type { Front, Ground, Home, HomeStreet, Paved } from "./homes";
 import { fitTo } from "./land";
@@ -66,6 +67,8 @@ export interface TilePlan {
   sitesOf?(i: number, j: number): Site[];
   /** The plan's pieces of land that farmsteads stand on. */
   farmland?: ReadonlySet<number>;
+  /** Trees in open country. */
+  countryOf?(i: number, j: number): TreePlace[];
   /** A whole town's: its tiles round off the crossings of its main roads and carry the poles along them. (The four square miles lay their own.) */
   whole?: boolean;
 }
@@ -389,7 +392,7 @@ function treesOf(p: TilePlan, i: number, j: number, streets: Tile["streets"], ho
   const seed = mix(p.number, FOR.trees, i, j, 1);
   const out: TreeSpec[] = [];
   const stand = new Places<TreeSpec>(12);
-  for (const t of [...rowTrees(seed, places), ...lotTrees(seed, homes.map((h) => h.spec), [], false), ...rowTrees(mix(p.number, FOR.trees, i, j, 2), sites.flatMap((s) => s.trees))]) {
+  for (const t of [...rowTrees(seed, places), ...lotTrees(seed, homes.map((h) => h.spec), [], false), ...rowTrees(mix(p.number, FOR.trees, i, j, 2), sites.flatMap((s) => s.trees)), ...openTrees(mix(p.number, FOR.trees, i, j, 3), p.countryOf?.(i, j) ?? [])]) {
     if (roadWithin(net, t.x, t.z, t.dbh / 2 + TREES.partClear)) continue;
     const plate = rootPlate(t) + TREES.wallClear;
     if (!walls.every(t.x, t.z, 16 + plate, (h) => wallDistance(h.spec, t.x, t.z) >= plate)) continue;
