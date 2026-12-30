@@ -318,6 +318,7 @@ function frame(now: number): void {
   // the scene catches up when the report closes): ~6 ms a frame back for the sim (Phase 8 slice D).
   if (!reportView?.open) {
     view.setTown(isGenerated(sim.town) ? sim.town : null);
+    view.setHandTown(!isGenerated(sim.town));
     view.draw(f.prev, f.curr, f.alpha);
     probe.update(f.curr, panel.state.probeHeight);
   }

@@ -31,8 +31,44 @@ export interface Laid {
   net: RoadNet;
 }
 
+/** City land where nothing stands (yet): its lots' longest side, in points, and what covers them, in percent *(estimate)*. */
+type Kinds = readonly (readonly [GroundKind, number])[];
+const IDLE: { most: number; least: number; works: Kinds; homes: Kinds } = {
+  most: 60,
+  least: 30,
+  works: [[GROUND.rough, 72], [GROUND.mowed, 18], [GROUND.pasture, 8], [GROUND.bare, 2]],
+  homes: [[GROUND.mowed, 45], [GROUND.rough, 55]],
+};
+
 /** Not decided yet: between yards. */
 const BETWEEN = 7;
+
+export interface Placed {
+  x: number;
+  z: number;
+  yaw: number;
+}
+const clamp = (v: number) => Math.max(0, Math.min(N, v));
+/** A rectangle square to `o`'s yaw, from (x0, z0) to (x1, z1) in its own frame, on the ground whose first corner is at (ox, oz). */
+export function stampLot(out: Uint8Array, ox: number, oz: number, o: Placed, x0: number, z0: number, x1: number, z1: number, byte: number): void {
+  const [c, s] = [Math.cos(o.yaw), Math.sin(o.yaw)];
+  const [px, pz] = [o.x - ox, o.z - oz];
+  const xs = [x0, x1].flatMap((u) => [z0, z1].map((v) => u * c + v * s));
+  const zs = [x0, x1].flatMap((u) => [z0, z1].map((v) => v * c - u * s));
+  const [a0, a1] = [clamp(Math.floor((px + Math.min(...xs)) / POINT)), clamp(Math.ceil((px + Math.max(...xs)) / POINT))];
+  const [b0, b1] = [clamp(Math.floor((pz + Math.min(...zs)) / POINT)), clamp(Math.ceil((pz + Math.max(...zs)) / POINT))];
+  for (let b = b0; b < b1; b++)
+    for (let a = a0; a < a1; a++) {
+      const [dx, dz] = [(a + 0.5) * POINT - px, (b + 0.5) * POINT - pz];
+      const [u, v] = [dx * c - dz * s, dx * s + dz * c];
+      if (u >= x0 && u <= x1 && v >= z0 && v <= z1) out[b * N + a] = byte;
+    }
+}
+/** A home's yard with the strip before it, as mowed: a little past its lines, since whoever mows doesn't measure. Some end short of them, some run on. */
+export function stampYard(out: Uint8Array, ox: number, oz: number, h: Placed & Pick<HouseSpec, "lot">, r: number): void {
+  const l = h.lot ?? { x0: -15, x1: 15, z0: -17, z1: 34.5 };
+  stampLot(out, ox, oz, h, l.x0 - 2.2, l.z0 - 6, l.x1 + 2.2, l.z1 + ((r >>> 8) % 9) - 3, groundByte(GROUND.mowed, r & 7));
+}
 
 export function layGround(land: OpenLand, t: TilePlan, i: number, j: number, laid: Laid): Uint8Array {
   const p = land.plan;
@@ -41,7 +77,6 @@ export function layGround(land: OpenLand, t: TilePlan, i: number, j: number, lai
   const out = new Uint8Array(N * N);
   const cell = N / q;
   const useAt = (a: number, b: number) => use[(j * q + Math.floor(b / cell)) * n + i * q + Math.floor(a / cell)]!;
-  const clamp = (v: number) => Math.max(0, Math.min(N, v));
   const seed = mix(p.number, 77, i, j);
   const hash = (k: number, m: number) => mix(seed, k, m) >>> 0;
 
@@ -62,28 +97,40 @@ export function layGround(land: OpenLand, t: TilePlan, i: number, j: number, lai
   wet(land, ox, oz, field, rough(99));
 
   // --- What is built up: undecided first, but for parks and the like.
+  const lotsOf: Partial<Record<number, Kinds>> = { [USE.industry]: IDLE.works, [USE.downtown]: IDLE.works, [USE.flats]: IDLE.homes, ...(p.type !== "small" && { [USE.shops]: IDLE.works, [USE.main]: IDLE.works }) };
+  const lots = (a0: number, b0: number, a1: number, b1: number, k: number, kinds: Kinds): void => {
+    const [w, d] = [a1 - a0, b1 - b0];
+    const long = Math.max(w, d);
+    const r = hash(k, 21);
+    if (long > IDLE.most || (long > IDLE.least && r % 100 < 55)) {
+      const at = Math.round(long * [0.5, 0.5, 0.36, 0.62][(r >>> 8) & 3]!);
+      if (w > d || (w === d && r & 128)) {
+        lots(a0, b0, a0 + at, b1, 2 * k + 101, kinds);
+        lots(a0 + at, b0, a1, b1, 2 * k + 102, kinds);
+      } else {
+        lots(a0, b0, a1, b0 + at, 2 * k + 101, kinds);
+        lots(a0, b0 + at, a1, b1, 2 * k + 102, kinds);
+      }
+      return;
+    }
+    let u = (r >>> 12) % 100;
+    const kind = (kinds.find(([, share]) => (u -= share) < 0) ?? kinds[0]!)[0];
+    const byte = groundByte(kind, (r >>> 20) & 7);
+    for (let b = b0; b < b1; b++) out.fill(byte, b * N + a0, b * N + a1);
+  };
   for (let b = 0; b < q; b++)
     for (let a = 0; a < q; a++) {
       const u = use[(j * q + b) * n + i * q + a]!;
-      const own = !builtUp(u) ? null : u === USE.park || u === USE.school || u === USE.mobile || u === USE.flats ? groundByte(GROUND.mowed, hash(a + 4 * b, 1) & 7) : u === USE.industry || u === USE.downtown || (u === USE.shops && p.type !== "small") ? rough(a + 4 * b) : BETWEEN;
+      if (lotsOf[u]) {
+        // Where nothing stands yet it lies in lots, each kept in its owner's way; what is built there covers its own.
+        lots(a * cell, b * cell, (a + 1) * cell, (b + 1) * cell, a + 4 * b, lotsOf[u]!);
+        continue;
+      }
+      const own = !builtUp(u) ? null : u === USE.park || u === USE.school || u === USE.mobile ? groundByte(GROUND.mowed, hash(a + 4 * b, 1) & 7) : BETWEEN;
       for (let v = b * cell; v < (b + 1) * cell; v++) for (let w = a * cell; w < (a + 1) * cell; w++) out[v * N + w] = own ?? field[v * N + w]!;
     }
 
-  /** A rectangle square to a yaw, from (x0, z0) to (x1, z1) in its own frame. */
-  const stamp = (o: { x: number; z: number; yaw: number }, x0: number, z0: number, x1: number, z1: number, byte: number) => {
-    const [c, s] = [Math.cos(o.yaw), Math.sin(o.yaw)];
-    const [px, pz] = [o.x - ox, o.z - oz];
-    const xs = [x0, x1].flatMap((u) => [z0, z1].map((v) => u * c + v * s));
-    const zs = [x0, x1].flatMap((u) => [z0, z1].map((v) => v * c - u * s));
-    const [a0, a1] = [clamp(Math.floor((px + Math.min(...xs)) / POINT)), clamp(Math.ceil((px + Math.max(...xs)) / POINT))];
-    const [b0, b1] = [clamp(Math.floor((pz + Math.min(...zs)) / POINT)), clamp(Math.ceil((pz + Math.max(...zs)) / POINT))];
-    for (let b = b0; b < b1; b++)
-      for (let a = a0; a < a1; a++) {
-        const [dx, dz] = [(a + 0.5) * POINT - px, (b + 0.5) * POINT - pz];
-        const [u, v] = [dx * c - dz * s, dx * s + dz * c];
-        if (u >= x0 && u <= x1 && v >= z0 && v <= z1) out[b * N + a] = byte;
-      }
-  };
+  const stamp = (o: Placed, x0: number, z0: number, x1: number, z1: number, byte: number) => stampLot(out, ox, oz, o, x0, z0, x1, z1, byte);
 
   // --- Large lots: each owner keeps the land round the yard in a way of their own.
   const roomy = (h: { x: number; z: number }) => use[Math.floor((h.z - p.z0) / p.c) * n + Math.floor((h.x - p.x0) / p.c)] === USE.roomy;
@@ -100,13 +147,7 @@ export function layGround(land: OpenLand, t: TilePlan, i: number, j: number, lai
     // (A farmstead: grass round its yard, mowed at the house.)
     stamp(s, -s.w / 2 - 2, -3, s.w / 2 + 2, s.d + 2, groundByte(farm ? GROUND.pasture : works ? GROUND.rough : GROUND.mowed, hash(k, 8) & 7));
   }
-  for (const h of laid.homes) {
-    const l = h.lot ?? { x0: -15, x1: 15, z0: -17, z1: 34.5 };
-    const r = hash(h.id, 9);
-    // (A little past its lines: whoever mows doesn't measure. Some yards end short of them, some run on.)
-    const back = l.z1 + ((r >>> 8) % 9) - 3;
-    stamp(h, l.x0 - 2.2, l.z0 - 6, l.x1 + 2.2, back, groundByte(GROUND.mowed, r & 7));
-  }
+  for (const h of laid.homes) stampYard(out, ox, oz, h, hash(h.id, 9));
   strips(laid.net, ox, oz, (a, b, cls, near) => {
     const town = builtUp(useAt(a, b));
     const at = b * N + a;
@@ -156,7 +197,7 @@ function strips(net: RoadNet, ox: number, oz: number, put: (a: number, b: number
 }
 
 /** Uncut land along creeks and, in cropland, grassed waterways: laid over the fields. */
-function wet(land: OpenLand, ox: number, oz: number, field: Uint8Array, rough: number): void {
+export function wet(land: Pick<OpenLand, "waterway" | "creek">, ox: number, oz: number, field: Uint8Array, rough: number): void {
   const S = 8;
   const M = N / S;
   const far = (f: (x: number, z: number) => number, reach: number, put: (at: number, d: number) => void) => {

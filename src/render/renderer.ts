@@ -9,6 +9,8 @@ import { createTreeLayer } from "./trees";
 import { createVehicleLayer } from "./vehicles";
 import type { PoleStand } from "../sim/poles";
 import type { TreeStand } from "../sim/trees";
+import type { TreeSpec } from "../core/trees/tree";
+import { HandGround, handTownOf } from "./handGround";
 import type { VehicleYard } from "../sim/vehicles";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { flyStep, followDelta, isTyping, keyEvent, lookStep, NO_KEYS, aimAtCore, keepsFollow, turnToward, releaseAll, startView, touchCameraStep } from "./cameraFly";
@@ -126,6 +128,8 @@ export interface SimRenderer {
   setDamageColors(on: boolean): void;
   /** The generated town to draw, tile by tile, out to the horizon (REND-50), or none (null). */
   setTown(town: GeneratedId | null): void;
+  /** Whether a town planned by hand stands there, with its yards and the fields round it (Spec 24, Slice D2; else the ground is as in the labs). */
+  setHandTown(on: boolean): void;
   setDebrisScale(scale: number): void;
   /** Scene exposure multiplier (1 = default). */
   setBrightness(exposure: number): void;
@@ -241,6 +245,7 @@ export function createRenderer(
       leaves.points.geometry.attributes.color!.needsUpdate = true;
       env.ground.restored();
       town?.view?.restored();
+      land?.view.restored();
       for (const cb of restoredCbs) cb();
     },
   });
@@ -283,6 +288,30 @@ export function createRenderer(
   let damageColors = false;
   /** The generated town (REND-50): its threads, and what draws it once they have told what it is. */
   let town: { id: GeneratedId; source: TileSource; view: TownView | null } | null = null;
+  /** The land round a hand-made town, and the trees it was fitted to. */
+  let handTown = false;
+  let land: { view: HandGround; key: string } | null = null;
+  let landFor: readonly TreeSpec[] | null = null;
+  function showLand(): void {
+    const specs = handTown && !town ? (getTrees()?.specs ?? null) : null;
+    if (specs !== landFor) {
+      landFor = specs;
+      // (The same town again after a restart: its land stays.)
+      const key = specs && `${specs.length}:${getBuildings().length}:${specs[0]?.x}:${specs[specs.length - 1]?.x}:${specs[specs.length - 1]?.z}`;
+      if (key !== (land?.key ?? null)) {
+        if (land) {
+          env.ground.setHand(null);
+          land.view.dispose();
+          land = null;
+        }
+        if (specs && key) {
+          land = { key, view: new HandGround(texelSender(renderer), handTownOf(getBuildings(), getBlocks(), specs)) };
+          env.ground.setHand(land.view);
+        }
+      }
+    }
+    land?.view.update();
+  }
 
   // Flying debris.
   const debris = createDebrisLayer(DEBRIS.cap);
@@ -695,6 +724,8 @@ export function createRenderer(
         env.ground.follow(camera.position.x, camera.position.z);
         if (town.view && !skipped.has("tiles")) town.view.update(camera, eye, renderer.getDrawingBufferSize(bufSize).y, joined);
       }
+      showLand();
+      if (land) env.ground.follow(camera.position.x, camera.position.z);
       if (!skipped.has("houses")) houses.sync(joined ? joined.altered.homes : getBuildings(), damageColors, eye);
       if (!skipped.has("buildings")) blocks.sync(getBlocks(), damageColors, layers.debris ? inAir : [], layers.debris ? getSettled() : undefined, t, eye);
       if (!skipped.has("trees")) trees.sync(getTrees(), t, damageColors, treeBodies, eye);
@@ -915,10 +946,17 @@ export function createRenderer(
     },
     setTown(id) {
       if ((town?.id ?? null) === id) return;
+      if (land) {
+        land.view.dispose();
+        [land, landFor] = [null, null];
+      }
       env.ground.setTown(null);
       if (town?.view) town.view.dispose();
       else town?.source.dispose();
       town = id && { id, source: threadSource(id), view: null };
+    },
+    setHandTown(on) {
+      handTown = on;
     },
     setDamageColors(on) {
       damageColors = on;

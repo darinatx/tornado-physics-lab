@@ -44,12 +44,21 @@ export function noiseAt(s: number, x: number, z: number): number {
   return 2 * (p + (q - p) * a + (r - p) * b + (p - q - r + t) * a * b) - 1;
 }
 
-const pick = (r: Draws, shares: readonly number[]): number => {
+/** How near a grassed waterway is: m from its edge, negative on it. */
+export function waterwayAt(seed: number, x: number, z: number): number {
+  const { half, bends } = CREEKS.waterway;
+  const f = (u: number, v: number) => noiseAt(seed ^ 41, u / bends, v / bends);
+  const g = f(x, z);
+  const slope = Math.hypot(f(x + 5, z) - g, f(x, z + 5) - g) / 5;
+  return Math.abs(g) / Math.max(slope, 0.6 / bends) - half;
+}
+
+export const pick = (r: Draws, shares: readonly number[]): number => {
   let u = r() * shares.reduce((a, b) => a + b, 0);
   for (let k = 0; k < shares.length; k++) if ((u -= shares[k]!) < 0) return k;
   return shares.length - 1;
 };
-const ORDER: readonly GroundKind[] = [GROUND.rough, GROUND.pasture, GROUND.hay, GROUND.wheat, GROUND.rows, GROUND.bare];
+export const ORDER: readonly GroundKind[] = [GROUND.rough, GROUND.pasture, GROUND.hay, GROUND.wheat, GROUND.rows, GROUND.bare];
 
 export class OpenLand {
   private readonly seed: number;
@@ -117,11 +126,7 @@ export class OpenLand {
   private main = true;
   /** The same for the grassed waterways of cropland. */
   waterway(x: number, z: number): number {
-    const { half, bends } = CREEKS.waterway;
-    const f = (u: number, v: number) => noiseAt(this.seed ^ 41, u / bends, v / bends);
-    const g = f(x, z);
-    const slope = Math.hypot(f(x + 5, z) - g, f(x, z + 5) - g) / 5;
-    return Math.abs(g) / Math.max(slope, 0.6 / bends) - half;
+    return waterwayAt(this.seed, x, z);
   }
 
   /** The fields of tile (i, j), over all of it: what is built up covers its own. */

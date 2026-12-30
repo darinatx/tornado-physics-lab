@@ -16,7 +16,8 @@ import { fetchDirection } from "../core/wind/windField";
 import { createRng } from "../sim/rng";
 import { CITY } from "../sim/city";
 import { TrackLayer } from "./groundTrackLayer";
-import { GroundColors } from "./groundLook";
+import { GroundColors, MEAN_FIELD, MEAN_YARD, NEAR as NEAR_TILES } from "./groundLook";
+import { HALF_FAR } from "./handLand";
 import { RoadLayer } from "./roads";
 import type { TownHead } from "./tilePack";
 import { TownRoads } from "./townRoads";
@@ -243,6 +244,8 @@ export interface Ground {
   setPeakWind(on: boolean): void;
   /** Draw a generated town's ground, out to the horizon round the camera, in place of the square one (REND-50; null: the square one). */
   setTown(town: { head: TownHead; roads: TownRoads; ground: GroundColors } | null): void;
+  /** Draw a hand-made town's land round it, out to the horizon, in place of the patterns; `landOn`: 1 once all of it is there (null: the patterns). */
+  setHand(land: { ground: GroundColors; landOn: { value: number } } | null): void;
   /** Before each picture: the ground goes with the camera. */
   follow(x: number, z: number): void;
   /** After a lost graphics context. */
@@ -250,8 +253,29 @@ export interface Ground {
 }
 
 const MASK = 2048;
-/** The ground's looks: the square one's, and a generated town's. */
-type Look = "town" | "whole";
+/** The ground's looks: the square one's (the labs'), that of the two towns planned by hand, and a generated town's. */
+type Look = "town" | "hand" | "whole";
+const vec3 = (c: readonly number[]) => `vec3(${c.map((v) => v.toFixed(5)).join(", ")})`;
+/** The hand-made towns' land (handLand.ts), under the pavement, streets and marks they had. (Their streets are the grid's: the lists of roads that run any way are left out, since a
+ *  material has room for 16 textures.) */
+const HAND_LAND = `
+  vec2 wxz = vWhole;
+  vec2 wpx = max(fwidth(wxz), vec2(1e-4));
+  vec4 m = texture2D(coverMask, vec2(0.5 + wxz.x / groundSize, 0.5 - wxz.y / groundSize));
+  float inside = step(max(abs(wxz.x), abs(wxz.y)), ${((NEAR_TILES / 2) * TILE).toFixed(3)});
+  // (Its map goes on past its edge, so it is never too far away.)
+  diffuseColor.rgb = groundTint(wxz, wxz + ${(HALF_FAR * TILE).toFixed(3)}, vec4(0.0, 0.0, inside * landOn, landOn), min(length(wxz - cameraPosition.xz), 5000.0), mix(${vec3(MEAN_FIELD)}, ${vec3(MEAN_YARD)}, m.r));
+  vec4 paveC = texture2D(paveMap, vec2(wxz.x, -wxz.y) / 40.0);`;
+/** The square ground's: farmland and lawn as patterns. */
+const PATTERNS = `
+  vec2 wxz = vec2(vGroundUv.x - 0.5, 0.5 - vGroundUv.y) * groundSize;
+  vec2 wpx = max(fwidth(wxz), vec2(1e-4));
+  vec4 m = texture2D(coverMask, vGroundUv);
+  vec4 lawnC = texture2D(lawnMap, (lawnXf * vec3(vGroundUv, 1.0)).xy);
+  vec4 paveC = texture2D(paveMap, (paveXf * vec3(vGroundUv, 1.0)).xy);
+  // (The lawn's lots are the grid's; where roads run any way, its mean shade, watered here more than there.)
+  if (roadOn > 0.5) lawnC.rgb = textureLod(lawnMap, vec2(0.5), 9.0).rgb * (0.93 + 0.14 * streetNoise(wxz / 11.0));
+  diffuseColor.rgb = mix(diffuseColor.rgb, lawnC.rgb * 1.25, m.r);`;
 const WHOLE = `{
   vec2 wxz = vWhole;
   vec2 wpx = max(fwidth(wxz), vec2(1e-4));
@@ -340,6 +364,7 @@ uniform sampler2D roughMap;
 uniform float roughOn;
 uniform vec4 roughRect;
 uniform float groundSize;
+uniform float landOn;
 uniform sampler2D wholeLand;
 uniform vec4 wholeRect;
 uniform vec4 wholeSide;
@@ -347,22 +372,14 @@ uniform mat3 lawnXf;
 uniform mat3 paveXf;
 ${TrackLayer.glslHead}
 ${StreetLayer.glslHead}
-${whole ? TownRoads.glslHead + GroundColors.glslHead : RoadLayer.glslHead}`,
+${{ town: RoadLayer.glslHead, hand: GroundColors.glslHead, whole: TownRoads.glslHead + GroundColors.glslHead }[part]}`,
       )
       .replace(
         "#include <map_fragment>",
         whole
           ? WHOLE
-          : `#include <map_fragment>
-{
-  vec2 wxz = vec2(vGroundUv.x - 0.5, 0.5 - vGroundUv.y) * groundSize;
-  vec2 wpx = max(fwidth(wxz), vec2(1e-4));
-  vec4 m = texture2D(coverMask, vGroundUv);
-  vec4 lawnC = texture2D(lawnMap, (lawnXf * vec3(vGroundUv, 1.0)).xy);
-  vec4 paveC = texture2D(paveMap, (paveXf * vec3(vGroundUv, 1.0)).xy);
-  // (The lawn's lots are the grid's; where roads run any way, its mean shade, watered here more than there.)
-  if (roadOn > 0.5) lawnC.rgb = textureLod(lawnMap, vec2(0.5), 9.0).rgb * (0.93 + 0.14 * streetNoise(wxz / 11.0));
-  diffuseColor.rgb = mix(diffuseColor.rgb, lawnC.rgb * 1.25, m.r);
+          : `${part === "hand" ? "" : "#include <map_fragment>"}
+{${part === "hand" ? HAND_LAND : PATTERNS}
   vec4 street = vec4(0.0);
   vec4 paint = vec4(0.0);
   float slab = m.g;
@@ -373,7 +390,7 @@ ${whole ? TownRoads.glslHead + GroundColors.glslHead : RoadLayer.glslHead}`,
     street = streetSurface(wxz, wpx, ground.y);
     if (lot > 0.0) paint = stallPaint(wxz, wpx);
     slab = max(slab, lot);
-  } else if (roadOn > 0.5) street = roadSurface(wxz, mat2(dFdx(wxz), dFdy(wxz)));
+  }${part === "hand" ? "" : " else if (roadOn > 0.5) street = roadSurface(wxz, mat2(dFdx(wxz), dFdy(wxz)));"}
   diffuseColor.rgb = mix(diffuseColor.rgb, paveC.rgb * mix(1.1, ${(1.1 * LOT_SHADE).toFixed(3)}, lot), slab);
   diffuseColor.rgb = mix(diffuseColor.rgb, paint.rgb, paint.a);
   diffuseColor.rgb = mix(diffuseColor.rgb, street.rgb, street.a);
@@ -394,7 +411,7 @@ ${whole ? TownRoads.glslHead + GroundColors.glslHead : RoadLayer.glslHead}`,
   };
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), look("town"));
   scene.add(mesh);
-  /** A generated town's ground: the near part a square of its own, so that places on it keep their millimeters. */
+  /** A town's ground out to the horizon: the near part a square of its own, so that places on it keep their millimeters. */
   let whole: THREE.Mesh | null = null;
   const NEAR = 2 * TOWN_VIEW.reach;
   function wholeShape(): THREE.BufferGeometry {
@@ -407,22 +424,35 @@ ${whole ? TownRoads.glslHead + GroundColors.glslHead : RoadLayer.glslHead}`,
     return geo;
   }
 
+  function clearWhole(): void {
+    if (whole) {
+      scene.remove(whole);
+      whole.geometry.dispose();
+      (whole.material as THREE.Material).dispose();
+      uniforms.wholeLand.value?.dispose();
+      uniforms.wholeLand.value = null;
+      whole = null;
+    }
+    mesh.visible = true;
+    scene.userData.wideGround = false;
+  }
+  function showWhole(material: THREE.Material): void {
+    whole = new THREE.Mesh(wholeShape(), material);
+    whole.userData.wide = true;
+    whole.frustumCulled = false;
+    scene.add(whole);
+    mesh.visible = false;
+    // (No storm view's apron round it: this one reaches as far.)
+    scene.userData.wideGround = true;
+  }
+
   let cover: GroundCover | null | undefined;
   let roughKey = "";
   let roughT = -Infinity;
   return {
     mesh,
     setTown(town) {
-      if (whole) {
-        scene.remove(whole);
-        whole.geometry.dispose();
-        (whole.material as THREE.Material).dispose();
-        uniforms.wholeLand.value?.dispose();
-        whole = null;
-      }
-      mesh.visible = !town;
-      // (No storm view's apron round it: this one reaches as far.)
-      scene.userData.wideGround = !!town;
+      clearWhole();
       if (!town) return;
       const { head, roads, ground } = town;
       const land = new THREE.DataTexture(head.land.colors, head.land.n, head.land.n, THREE.RGBAFormat);
@@ -435,10 +465,11 @@ ${whole ? TownRoads.glslHead + GroundColors.glslHead : RoadLayer.glslHead}`,
       uniforms.wholeRect.value.set(head.x0, head.z0, head.land.size, head.land.n);
       // (Its color is what the shader multiplies by the light, as the ground's own.)
       uniforms.wholeSide.value.set(head.side.r, head.side.g, head.side.b, head.side.cover);
-      whole = new THREE.Mesh(wholeShape(), look("whole", { ...roads.uniforms, ...ground.uniforms }));
-      whole.userData.wide = true;
-      whole.frustumCulled = false;
-      scene.add(whole);
+      showWhole(look("whole", { ...roads.uniforms, ...ground.uniforms }));
+    },
+    setHand(land) {
+      clearWhole();
+      if (land) showWhole(look("hand", { ...land.ground.uniforms, landOn: land.landOn }));
     },
     follow(x, z) {
       if (whole) whole.position.set(Math.round(x / 1000) * 1000, 0, Math.round(z / 1000) * 1000);

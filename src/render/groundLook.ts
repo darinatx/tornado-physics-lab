@@ -39,17 +39,17 @@ const toByte = (v: number) => Math.round(255 * Math.max(0, Math.min(1, v <= 0.00
 export const LEVELS = 7;
 /** The level the tiles farther out begin at. */
 export const FAR_LEVEL = 2;
-/** A tile's colors, sRGB with the mottling fourth, level by level. */
-export function groundColors(ground: Uint8Array): Uint8Array[] {
-  let n = GROUND_N;
+/** A tile's colors, sRGB with the mottling fourth, level by level, from `side` points a side down to 3. */
+export function groundColors(ground: Uint8Array, side: number = GROUND_N): Uint8Array[] {
+  let n = side;
   let now = new Float32Array(4 * n * n);
   for (let k = 0; k < n * n; k++) for (let c = 0; c < 4; c++) now[4 * k + c] = PALETTE[4 * ground[k]! + c]!;
   const out: Uint8Array[] = [];
-  for (let level = 0; ; level++) {
+  for (;;) {
     const bytes = new Uint8Array(4 * n * n);
     for (let k = 0; k < bytes.length; k++) bytes[k] = (k & 3) === 3 ? Math.round(255 * now[k]!) : toByte(now[k]!);
     out.push(bytes);
-    if (level === LEVELS - 1) return out;
+    if (n === GROUND_N >> (LEVELS - 1)) return out;
     const m = n / 2;
     const next = new Float32Array(4 * m * m);
     for (let j = 0; j < m; j++)
@@ -62,14 +62,19 @@ export function groundColors(ground: Uint8Array): Uint8Array[] {
   }
 }
 
+const meanOf = (kinds: readonly number[]): [number, number, number] => {
+  const all = kinds.flatMap((k) => [1, 3, 5].map((tone) => groundColor(k | (tone << 3))));
+  return [0, 1, 2].map((c) => all.reduce((s, v) => s + v[c]!, 0) / all.length) as [number, number, number];
+};
+/** Yards' and fields' mean colors (linear): where nothing is laid out yet. */
+export const MEAN_YARD = meanOf([GROUND.mowed, GROUND.mowed, GROUND.rough]);
+export const MEAN_FIELD = meanOf([GROUND.pasture, GROUND.pasture, GROUND.wheat, GROUND.wheat, GROUND.rows, GROUND.bare, GROUND.hay]);
+
 /** The colors past the last tiles laid out, a point for each of the plan's pieces (sRGB; fourth: built up): in town its yards' mean, outside it fields as they come. */
 export function farGround(w: WholeTown): Uint8Array {
   const { n, lawn } = w.cover.cells!;
-  const mean = (kinds: readonly number[]) => {
-    const all = kinds.flatMap((k) => [1, 3, 5].map((tone) => groundColor(k | (tone << 3))));
-    return [0, 1, 2].map((c) => toByte(all.reduce((s, v) => s + v[c]!, 0) / all.length));
-  };
-  const town = mean([GROUND.mowed, GROUND.mowed, GROUND.rough]);
+  const mean = (kinds: readonly number[]) => meanOf(kinds).map(toByte);
+  const town = MEAN_YARD.map(toByte);
   const fields = [GROUND.pasture, GROUND.pasture, GROUND.wheat, GROUND.wheat, GROUND.rows, GROUND.bare, GROUND.hay].map((k) => mean([k, k, GROUND.pasture, GROUND.wheat, GROUND.rows]));
   const out = new Uint8Array(4 * n * n);
   for (let j = 0; j < n; j++)
@@ -82,8 +87,8 @@ export function farGround(w: WholeTown): Uint8Array {
 }
 
 /** Tiles to a side of the two maps, which go round: more than are ever there at once. */
-const NEAR = 12;
-const FAR = 40;
+export const NEAR = 12;
+export const FAR = 40;
 
 /** The colors of the tiles laid out, on the graphics card: those in full to 4 m, all of them to 17 m. */
 export class GroundColors {
@@ -130,6 +135,13 @@ export class GroundColors {
       this.send(this.near, (i % NEAR) * n, (j % NEAR) * n, n, n, data, k);
     });
     this.send(this.kinds, (i % NEAR) * GROUND_N, (j % NEAR) * GROUND_N, GROUND_N, GROUND_N, ground);
+  }
+  /** A whole row of the far map's tiles, side by side. */
+  putFarRow(j: number, levels: readonly Uint8Array[]): void {
+    levels.forEach((data, k) => {
+      const n = GROUND_N >> (FAR_LEVEL + k);
+      this.send(this.far, 0, (j % FAR) * n, FAR * n, n, data, k);
+    });
   }
   restored(): void {
     for (const t of [this.near, this.far, this.kinds, this.noise]) t.needsUpdate = true;
