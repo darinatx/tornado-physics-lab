@@ -226,7 +226,8 @@ vec4 roadIn(vec2 w, mat2 foot, vec4 cell, vec2 at, bool fade, out float drawn) {
   if (way > 0.5 && street.a > 0.0) {
     float even = smoothstep(2.0, 8.0, p);
     vec3 as = way > 1.5 ? lotConcrete(at, even) : lotAsphalt(at, p, even);
-    street = vec4(mix(street.rgb, as, min(drive * near / street.a, 1.0) * step(0.0, d)), street.a);
+    // (Over the gutter, to the street's asphalt.)
+    street = vec4(mix(street.rgb, as, min(drive * near / street.a, 1.0) * clamp(0.5 + (d + curb * ${f(STREETS.gutter)}) / edge, 0.0, 1.0)), street.a);
   }
   if (black + pale_ <= 0.0) return street;
   vec4 lot = lotPaint(at, p, smoothstep(2.0, 8.0, p), black, pale_, lines, isle, green, pool, wet) * vec4(1.0, 1.0, 1.0, near);

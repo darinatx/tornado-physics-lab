@@ -333,20 +333,23 @@ export function onRoadStall(n: RoadNet, x: number, z: number): boolean {
   return false;
 }
 
-/** …and of what it is; the same as in the shader. */
-function onDriveIn(n: RoadNet, c: number, x: number, z: number, d: number, margin: number): "drive" | "lot" | null {
-  if (d < -margin) return null;
+/** …and of what it is (a lot's way in: asphalt "lot", concrete "court"); the same as in the shader. `gutter`: how wide the street's is there (m);
+ *  a lot's way in runs over it to the street's asphalt. */
+function onDriveIn(n: RoadNet, c: number, x: number, z: number, d: number, margin: number, gutter = 0): "drive" | "lot" | "court" | null {
+  if (d < -margin - gutter) return null;
   const from = n.cells[c]! + n.cells[c + 1]!;
   const to = from + n.cells[c + 2]!;
   for (let k = from; k < to; k++) {
     const q = n.list[k]! * DRIVE;
-    if (n.drives[q + 5]! < 0) continue;
+    const half = n.drives[q + 5]!;
+    if (half < 0) continue;
+    const lot = n.drives[q + 6] === 0 ? n.drives[q + 7]! : 0;
+    if (d < -margin && !lot) continue;
     const [dx, dz] = [n.drives[q + 2]!, n.drives[q + 3]!];
     const [ux, uz] = [x - n.drives[q]!, z - n.drives[q + 1]!];
     const s = ux * dx + uz * dz;
     const v = ux * dz - uz * dx;
-    const half = n.drives[q + 5]!;
-    if (s >= -margin && s <= n.drives[q + 4]! + margin && Math.abs(v) <= half + flareAt(half, d) + margin) return n.drives[q + 6] === 0 && n.drives[q + 7] === 1 ? "lot" : "drive";
+    if (s >= -margin && s <= n.drives[q + 4]! + margin && Math.abs(v) <= half + flareAt(half, d) + margin) return lot === 1 ? "lot" : lot ? "court" : "drive";
     if (onWalk(n, q, s, v, margin)) return "drive";
   }
   return null;
@@ -365,9 +368,9 @@ export function roadSurface(n: RoadNet, x: number, z: number): Surface | null {
   const d = nearest(n, c, x, z);
   const curb = d < NO_STREET && ROAD_CLASSES[CLASS_IDS[found]!].curb;
   if (d <= (curb ? -STREETS.gutter : 0)) return "asphalt";
+  const way = onDriveIn(n, c, x, z, d, 0, STREETS.gutter);
+  if (way) return way === "court" ? "drive" : way;
   if (d <= 0) return "gutter";
-  const way = onDriveIn(n, c, x, z, d, 0);
-  if (way) return way;
   const lot = padIn(n, c, x, z, 0);
   if (lot && lot !== "island") return lot === "asphalt" ? "lot" : lot === "pool" ? "pool" : "drive";
   return curb && d <= STREETS.curb ? "curb" : null;
@@ -470,15 +473,16 @@ export function roadNet(stretches: readonly Stretch[], corners: readonly Corner[
   [...pads.filter(plain), ...pads.filter((p) => p.kind === "island" || p.kind === "pool"), ...pads.filter((p) => p.kind === "stalls")].forEach((p, k) =>
     lines.set([p.x, p.z, p.dx, p.dz, p.length, -p.half, p.kind === "stalls" ? p.stall! : PAD[p.kind], p.kind === "stalls" ? (p.spine ?? OPEN) : 0], k * DRIVE),
   );
-  /** From (x, z) straight out until this much on either side is past the curb. */
+  /** From (x, z) straight out until this much on either side is past the curb; a lot's way in goes on over the gutter. */
   const out = (v: DriveLine, k: number, x: number, z: number, half: number): number => {
+    const over = ROADS.driveOver + (v.lot ? STREETS.gutter : 0);
     // (In steps of 5 cm, over as many at once as its farthest edge still is from being past.)
     const step = 0.05;
     let n = 0;
     for (let more = 1; more > 0 && n * step < ROADS.driveMost; n += more) {
       let far = -Infinity;
       for (let e = -1; e <= 1; e++) far = Math.max(far, Math.min(ROADS.reach, roadDistance(bare, x + n * step * v.dx - e * half * v.dz, z + n * step * v.dz + e * half * v.dx)));
-      more = far <= -ROADS.driveOver ? 0 : Math.max(1, Math.floor((far + ROADS.driveOver) / step));
+      more = far <= -over ? 0 : Math.max(1, Math.floor((far + over) / step));
     }
     if (n * step >= ROADS.driveMost) throw new Error(`driveway or walk ${k} at (${x.toFixed(1)}, ${z.toFixed(1)}) reaches no street`);
     return n * step;

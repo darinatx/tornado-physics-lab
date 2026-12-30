@@ -180,6 +180,26 @@ describe("Spec 24 — sites and lots", () => {
         // (On average: pavement has a grain.)
         expect(Math.abs(there - here), `${s.kind}: the way in at ${at(1, 0).map((u) => u.toFixed(1)).join()}`).toBeLessThan(0.15);
       }
+      // And out to the street's asphalt over its whole mouth, with no gutter or curb across it (the user, 2026-12-30); beside it they go on.
+      for (const v of s.ways) {
+        const at = (out: number, left: number) => [v.x + out * v.dx + left * v.dz, v.z + out * v.dz - left * v.dx] as const;
+        const own = v.lot === "asphalt" ? "lot" : "drive";
+        const crossed = (left: number) => {
+          const list: string[] = [];
+          for (let out = 0.5; out < 60; out += 0.05) {
+            const is = roadSurface(net, ...at(out, left)) ?? "grass";
+            if (list[list.length - 1] !== is) list.push(is);
+            if (is === "asphalt") return list;
+            if (is !== own || roadSurface(net, ...at(out + 0.1, left)) !== own) continue;
+            const got = light(draw(...at(out, left), [[0.02, 0], [0, 0.02]]));
+            if (v.lot === "asphalt") expect(got, `${s.kind}: ${out.toFixed(2)} m out`).toBeLessThan(0.5);
+            else expect(got, `${s.kind}: ${out.toFixed(2)} m out`).toBeGreaterThan(0.65);
+          }
+          return list;
+        };
+        for (const f of [-0.95, -0.5, 0, 0.5, 0.95]) expect(crossed(f * v.half), `${s.kind}: a way in of ${v.lot}`).toEqual([own, "asphalt"]);
+        for (const f of [-1, 1]) expect(crossed(f * (v.half + STREETS.flare + 0.3)).slice(-3)).toEqual(["curb", "gutter", "asphalt"]);
+      }
       for (const [x, z] of close) {
         const is = what(x, z);
         // (Not right at an edge, nor on an island's curb.)

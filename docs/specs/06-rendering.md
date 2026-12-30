@@ -1,6 +1,6 @@
 # Spec 06 — Rendering
 
-Status: Approved (v1.66) — Phases 1–4, 9, 10, 12–16
+Status: Approved (v1.67) — Phases 1–4, 9, 10, 12–16
 
 ## Purpose
 
@@ -807,6 +807,7 @@ class TracerField { constructor(count: number, seed: number); update(dt, s, terr
 
 ## Changelog
 
+- v1.67 (2026-12-30, Phase 16 slice D): a lot's way in is painted over the gutter too (REND-49, Spec 24 TOWN-52). **Cost:** none. Approved.
 - v1.66 (2026-12-30, Phase 16 slice D): entry doors on typed buildings (REND-34, Spec 22 v1.24), and ways in painted as the lot they lead to (REND-49, Spec 24 TOWN-52). **Cost:** two or three boxes a door, on generated sites only; no more branches in the road shader. Approved.
 - v1.65 (2026-12-29, Phase 16 slice D): a pool in the road shader, water within a pale rim, drawn on its deck as islands are on a lot (REND-49, Spec 24 TOWN-52). **Cost:** one more comparison for each entry of a lot; none elsewhere. Approved.
 - v1.64 (2026-12-29, Phase 16 slice D): lots at any angle in the road shader: asphalt, concrete, islands and stall lines, each edge and line by the pixel's size across it, and lots seen from afar by their own outline as long as a road would be (REND-49, Spec 24 TOWN-52). **Cost:** one branch for each entry of the drives' list; at most 0.1 ms of a picture (*target*). Approved.
