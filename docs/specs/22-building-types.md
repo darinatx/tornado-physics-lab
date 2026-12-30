@@ -1,6 +1,6 @@
 # Spec 22 — Building Types
 
-Status: Approved (v1.27) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
+Status: Approved (v1.28) — Phase 13; the cost criterion, Phase 14. Scope agreed with the user 2026-12-21 (see the phase doc).
 The framework, the box buildings (slice A), slice B's homes, apartments, school and churches, and the
 framed buildings (slice C) are complete below.
 
@@ -29,7 +29,7 @@ One-story houses (Spec 03) don't change; two-story homes join them (the user, 20
 | Church | C-3 (C-HC, Canada) | masonry with steeple | 1 (tall) | 25–35 × 12–16 | B |
 | Low-rise office or main-street building | 17 (LRB) | framed | 2–4 | 12–40 × 18–30 | C |
 | Old brick building *(v1.26)* | 9 (SPB) | box, unreinforced brick | 1–3 | 9–18 × 18–28 | Phase 16 D |
-| Mid-rise | 18 (MROB) | framed | 5–14 | 25–45 × 20–35 | C |
+| Mid-rise | 18 (MROB) | framed | 5–14; up to 18 where a town's plan asks (Spec 24; DI 18 goes to 20) | 25–45 × 20–35 | C |
 | High-rise, skyscraper | 19 (HROB) | framed | 24 and 38 | 34–44 × 32–40 | C |
 | Hospital | 20 (IB) | framed, several blocks | 6–8, wings 2–3 | up to 120 × 90 | C |
 | High school | 16 (JHSH) | framed wings, box gym and auditorium | 2, halls 1 (tall) | wings 70–85 × 20 | C |
@@ -1064,6 +1064,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
+- v1.28 (2026-12-30, Phase 16 slice F): a town's plan may give a mid-rise its stories, up to 18, and its exact width and depth (Spec 24, downtown). Buildings without a plan come out as before. **Cost:** none.
 - v1.27 (2026-12-30, Phase 16 slice E): farm buildings (Spec 25) join the framework: barns and machine sheds as box types on DI 1, bins and tower silos as a round family of their own on C-5, both with their "destroyed" rows. Their medians are held in open country by FARM-08 and not by BLDG-09, whose passes run at a type's sites in the mixed town, which has none of them. The other types and both hand-made towns are unchanged, and BLDG-04 has a test that holds the order in which a building draws its strengths. **Cost:** in Spec 25. Approved.
 - v1.26 (2026-12-30, Phase 16 slice D; the user on the storm over a small town: "The downtown buildings in a small town should not be steel reinforced"): old brick buildings, a type of their own (BLDG-34, 35; decision 25), with DI 9's table. Generated towns' main streets and town halls are
   of it (Spec 24 v0.46); the mixed town keeps its low-rises, and its runs. In generated towns a low roof beside a taller block has no parapet there (BLDG-33). **Cost:** under Cost. Approved.

@@ -25,7 +25,7 @@ const EASY = 9999;
 const NOTES: Readonly<Record<string, string>> = {
   rural: "Farmland, farmsteads with their barns, grain bins and a silo here and there, and a hamlet where two highways cross.",
   small: "A whole small town with the farms round it.",
-  medium: "The whole city at its real size. So far only homes and streets are built: land for shops, apartments, offices, schools and industry is still empty.",
+  medium: "The whole city at its real size. So far homes, downtown and the shops along main roads are built: land for apartments, schools and industry is still empty.",
   mixed: "Houses round a shopping strip and an industrial edge, planned by hand.",
   houses: "Homes everywhere, planned by hand.",
 };

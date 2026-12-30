@@ -10,10 +10,10 @@ export type TownType = "rural" | "small" | "medium" | "large" | "major";
 export const TOWN_TYPES = {
   /** Homes in all; homes a km² of the built-up area; the side of a piece of land that is built up at once; how far the plan reaches from the middle (m). `opensInside`: until
    *  its path is set for it (Slice G), its middle lies over homes, not over the town's middle, where nothing stands yet but grass. `tallest`: nothing
-   *  built there is higher (m; grows with the types that come in slices F and G). */
+   *  built there is higher (m; a medium city's 18 stories with a penthouse; grows with the types that come in slice G). */
   rural: { homes: [24, 60], density: [390, 390], cell: SECTION / 8, half: 14000, opensInside: false, tallest: 25 },
   small: { homes: [900, 1800], density: [420, 560], cell: SECTION / 8, half: 9656, opensInside: false, tallest: 25 },
-  medium: { homes: [23000, 40000], density: [260, 330], cell: SECTION / 4, half: 17000, opensInside: false, tallest: 15 },
+  medium: { homes: [23000, 40000], density: [260, 330], cell: SECTION / 4, half: 17000, opensInside: false, tallest: 80 },
   large: { homes: [220000, 435000], density: [370, 400], cell: SECTION / 4, half: 43000, opensInside: true, tallest: 15 },
   major: { homes: [2100000, 2500000], density: [490, 530], cell: SECTION / 4, half: 86000, opensInside: true, tallest: 15 },
 } as const;
