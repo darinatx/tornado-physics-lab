@@ -102,8 +102,12 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     samples.set([w.x, w.y, w.z], i * 3);
   });
 
-  const capDoor = each(bays, (w) => (w.door ? cap("door") : Infinity));
-  bays.forEach((w, i) => (capDoor[i] = capDoor[leadOf(w, i)]!));
+  /** (Strengths are drawn in the order they stand in below: another order is another town.) */
+  const drawDoors = () => {
+    const d = each(bays, (w) => (w.door ? cap("door") : Infinity));
+    bays.forEach((w, i) => (d[i] = d[leadOf(w, i)]!));
+    return d;
+  };
 
   const b: BlockBuilding = {
     ...spec,
@@ -126,7 +130,7 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     base: caps,
     capWall: each(bays, (w) => cap(metal ? "panel" : endWall(w.face) ? "endWall" : "wall")),
     capGlass: each(bays, (w) => (w.glass ? cap("glass") : Infinity)),
-    capDoor,
+    capDoor: drawDoors(),
     capParapet: each(bays, (w) => (t.parapet > 0 && !w.story && !none(w, BAY.parapet) ? cap("parapet") : Infinity)),
     capTrim: each(bays, (w) => (w.story || none(w, BAY.trim) ? Infinity : cap("trim"))),
     capCanopy: each(bays, (w) => (w.canopy ? cap("canopy") : Infinity)),

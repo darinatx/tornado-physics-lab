@@ -154,8 +154,8 @@ Corrugation 67.6 × 12.7 mm. The weights give Chief's tables within 10%, and the
 
 **Drawing.** All bins and silos of a view are one mesh, each with room for 900 corners, rewritten only when its state changes; rings, corrugation, stiffeners, hoops, the door and the chute are painted by the shader. A bin gone over leaves its pad and is drawn at its body's place.
 
-**What the strengths give** (steady wind raised 1 mph at a time, 200 empty bolted farm bins; half of them by, one in ten to nine in ten): the wall caves in at 66 mph (52–86), the bolts give at 101 (82–139), the roof goes at 102 where the bin hasn't gone over with it. A commercial one: 99, 139, 112. So a farm bin is
-usually buckled and then gone at just over 100 mph, and a commercial one beside it still stands, as in the 2020 derecho.
+**What the strengths give** (steady wind raised 1 mph at a time, 200 empty bolted farm bins; half of them by, one in ten to nine in ten): the wall caves in at 66 mph (53–88) and the bolts give at 98 (82–132); on nearly half of them the roof goes first, at 93. A commercial one: 97, 136, and the roof first on three in four, at 109. So a farm bin is
+usually buckled and then gone at about 100 mph, and a commercial one beside it still stands, as in the 2020 derecho.
 
 ### Tower silos
 

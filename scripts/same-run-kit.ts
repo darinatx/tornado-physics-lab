@@ -57,7 +57,8 @@ export function look(s: Seen, mirror: boolean): Record<string, string> {
     snapshot: of(snap),
     // (Not `rev`, `minCap` and the like: bookkeeping, which a change may keep in another way.)
     houses: of(world.buildings.map(house)),
-    blocks: of(world.blocks.map((b) => [b.dod, b.ownDod, b.bayState, b.cellState, b.shift, b.rolledAt, b.log, b.lost])),
+    // (Only what was lost: a new kind of part, none of it lost, is no difference.)
+    blocks: of(world.blocks.map((b) => [b.dod, b.ownDod, b.bayState, b.cellState, b.shift, b.rolledAt, b.log, Object.entries(b.lost).filter(([, n]) => n)])),
     peaks: of(Float64Array.from(all, (b) => b.peakMph)),
     edges: of(Float64Array.from(all, edge)),
     ...(mirror ? {} : { pressures: of(Float64Array.from(world.buildings, (b) => b.deficitIn), world.blocks.map((b) => b.deficitIn)) }),

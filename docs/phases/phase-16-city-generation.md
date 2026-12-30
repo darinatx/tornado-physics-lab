@@ -669,14 +669,14 @@ that only cross open land, and 20 km as the longest path. The open land near dow
 - *Grain bins and silos* are a round family of their own, sixteen-sided for contact and drawing alike, on Canada's C-5. An empty bin's wall caves in, then its bolts give and it rolls off in one piece; its thin wall wears out on the way and it folds up. A full one stays. A silo loses its cap, then its empty part comes down in slabs and loose staves.
 - *Farms stand where slice D put them.* New is a tower silo on one farm in twelve, behind a timber barn. Bins over 9.1 m across are the stiffened commercial type.
 
-**Shown to the user:** the barns in the lab ("Looks good to me"), then the bins and the silo ("Looks good").
+**Shown to the user:** the barns in the lab ("Looks good to me"), the bins and the silo ("Looks good"), then an EF4 over a farmstead of farm country 6 ("Looks good to me", 2026-12-30).
 
 **Against the published figures** (`tests/validation/farm-buildings.test.ts`):
 
 | Median wind at each step of damage (mph), the model / the table | |
 |---|---|
-| Timber barn, DI 1 | 63/62, 73/74, 82/83, 89/90, 92/93, 103/97, 105/99, 107/112 |
-| Machine shed, DI 1 | 62/62, 74/74, 84/83, 91/90, 92/93, 98/97, 99/99, 100/112 |
+| Timber barn, DI 1 | 63/62, 73/74, 83/83, 89/90, 92/93, 102/97, 105/99, 108/112 |
+| Machine shed, DI 1 | 62/62, 74/74, 86/83, 91/90, 92/93, 98/97, 99/99, 100/112 |
 | Farm bin, C-5 | 68/65, 93/93 |
 | Tower silo, C-5 | 65/65, 92/93, 117/121 |
 
@@ -704,6 +704,7 @@ Against the code before the slice, timed in turns, the two farmsteads cost 0.09 
 - *Look for what stops a thing before making it harder to move.* Loose bins went up to 2 km. Four times the rolling resistance changed little: the wind beats it as long as a bin is round. What stops a real one is that it folds.
 - *A thing that waits needs its test where it wakes.* Bins lying in tiles that hadn't joined, farms left behind with a bin still rolling and bins that fold after their own tile was put away each have one.
 - *Things that stand close meet differently.* Bins in a row are 1.2 m apart, less than a long scrap reaches: pushed out of one, it ended up in the next.
+- *Compare with the old run after the first commit, not at the end.* The barns' first commit drew the doors' strengths before the others and so shuffled the strengths of every building with a door, in the hand-made towns too. Nothing looked wrong; `npm run same` found it on the last day. A unit test holds the order now.
 - *A test of one kind of place is no test of another.* The types' own calibration test runs in the mixed town, which has no farms, so farm buildings are held in open country instead.
 
 **For the next slices**

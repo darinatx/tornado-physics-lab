@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, test } from "vitest";
 import { BLOCK_CALIBRATION_DOD, BLOCK_CAPACITY, BLOCK_CP, BLOCK_ENGINEERING, BLOCK_FACTORS, BLOCK_SAMPLE_SPACING, BLOCK_TYPE_IDS, BLOCK_TYPES, BUILDING_KINDS, DOD_RULES, ENTRY, roofCps, UNIT } from "../../src/config/blockTypes";
 import type { BlockCapacities, BlockPart, BlockTypeId, DamageRule } from "../../src/config/blockTypes";
@@ -15,6 +16,7 @@ import type { BlockBuilding, BlockFailure } from "../../src/core/blocks/types";
 import { rowEstimate } from "../../src/core/damage/building";
 import { faceCp } from "../../src/core/damage/loads";
 import { efRating, mphToMs } from "../../src/core/wind/efScale";
+import { mixedTownPlan } from "../../src/sim/mixedTown";
 import { createRng } from "../../src/sim/rng";
 
 /** The types built of bays and cells. Round ones, bins and silos: `grain-bins.test.ts` (Spec 25). */
@@ -203,6 +205,18 @@ describe("Spec 22 — building types", () => {
     expect(roomCpi(area[2]!, sum[2]!)).toBeCloseTo(CPI.dominantOpeningFactor * CP.windward, 9);
     expect(roomCpi(area[0]!, sum[0]!)).toBe(CPI.enclosed);
     expect(make("bigBox").rooms).toBe(1);
+  });
+
+  test("BLDG-04: the mixed town's buildings draw their strengths in the order they always have: another order is another town", () => {
+    const h = createHash("sha1");
+    for (const s of mixedTownPlan(3).blocks) {
+      // (Every base strength 1, so that what is left is the draws: a new calibration changes nothing here.)
+      const b = createBlockBuilding(s, Object.fromEntries(Object.keys(BLOCK_CAPACITY[s.type]).map((k) => [k, 1])) as BlockCapacities);
+      for (const c of [b.capWall, b.capGlass, b.capDoor, b.capParapet, b.capTrim, b.capCanopy, b.capCover, b.capDeck, b.capHvac, b.capRoof, b.capCross, b.capAnchor, b.capFrame, b.capVeneer])
+        h.update(new Uint8Array(c.buffer, c.byteOffset, c.byteLength));
+    }
+    // From the code before farm buildings came (60739ee), whose first version drew the doors first and shuffled every building with one.
+    expect(h.digest("hex").slice(0, 12)).toBe("165388f28cbb");
   });
 
   test("BLDG-04: failures are permanent, the DOD never drops, and runs repeat", () => {
