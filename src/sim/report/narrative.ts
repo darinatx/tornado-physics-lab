@@ -5,7 +5,7 @@
 import { COMPASS16, REPORT } from "../../config/report";
 import type { BuildingRecord, StormRecord, TrackSample } from "../stormRecord";
 import { BLOCK_TYPES } from "../../config/blockTypes";
-import { isDestroyed } from "../../core/blocks/rating";
+import { blockDestroyed, isDestroyed } from "../../core/blocks/rating";
 import { compassOf } from "../stormRecord";
 import { compassWord, distText, mphOf, placeDist, placeText, speedText, timeText, widthText } from "./format";
 import { roadsNear } from "./places";
@@ -69,7 +69,8 @@ function facts(record: StormRecord): Facts {
 }
 
 /** Destroyed on its own damage table, as the live tally counts it (REP-26, Spec 22 v1.15). */
-export const recordDestroyed = (b: Pick<BuildingRecord, "di" | "dod">): boolean => isDestroyed(b.di ?? 2, b.dod);
+export const recordDestroyed = (b: Pick<BuildingRecord, "di" | "dod" | "type" | "failures">): boolean =>
+  b.type ? blockDestroyed({ type: b.type, di: b.di!, dod: b.dod, rolledAt: b.failures.some((f) => f.part === "roll") ? 0 : -1 }) : isDestroyed(b.di ?? 2, b.dod);
 
 /** "a house", "a strip mall (DI 10)". */
 const siteText = (p: SurveyPoint): string => (p.type ? `${/^[aeiou]/i.test(BLOCK_TYPES[p.type].label) ? "an" : "a"} ${BLOCK_TYPES[p.type].label.toLowerCase()} (DI ${p.di})` : "a house");

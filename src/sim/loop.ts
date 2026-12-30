@@ -267,7 +267,7 @@ export function createSim(
           }
           torn.set(key, b);
         }
-        heavyTakes.push({ key, label: p.def.label, dims: [p.def.dims[0], p.def.dims[1], p.def.dims[2]], mass: p.def.mass, pos, q: [p.q[0], p.q[1], p.q[2], p.q[3]], vel, ...(p.angVel ? { angVel: { ...p.angVel } } : {}), source: indexById.get(b.id) ?? -1, time, ...(p.goods ? { goods: p.goods } : {}), ...(p.tree ? { tree: p.tree } : {}), ...(p.def.bulky ? { bulky: true } : {}) });
+        heavyTakes.push({ key, label: p.def.label, dims: [p.def.dims[0], p.def.dims[1], p.def.dims[2]], mass: p.def.mass, pos, q: [p.q[0], p.q[1], p.q[2], p.q[3]], vel, ...(p.angVel ? { angVel: { ...p.angVel } } : {}), source: indexById.get(b.id) ?? -1, time, ...(p.goods ? { goods: p.goods } : {}), ...(p.tree ? { tree: p.tree } : {}), ...(p.def.bulky ? { bulky: true } : {}), ...(p.def.shape ? { shape: p.def.shape } : {}) });
         p.resting = false;
         p.grounded = false;
       },

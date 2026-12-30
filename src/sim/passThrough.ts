@@ -20,6 +20,7 @@
 import { slabHalf } from "../core/impact/envelope";
 import { BLOCK_TYPES, GLASS_SILL } from "../config/blockTypes";
 import { LAYOUT, TWO_STORY } from "../config/buildings";
+import { roundPlanes, roundSurfaceAt } from "../core/blocks/round";
 import { noParapet } from "../core/blocks/types";
 import type { BlockBuilding } from "../core/blocks/types";
 import { SLAB_TOP } from "../config/structure";
@@ -265,6 +266,26 @@ const EDGE = 0.05;
  *  out the way it came. */
 const SPIRE_DEEP = 0.2;
 
+/** The same for a bin or silo (Spec 25): its sides, slopes and dent, each where it is the solid's own face. */
+function crossesRound(b: BlockBuilding, a: Vec3, c: Vec3): { kind: ViolationKind; at: Vec3; detail: string } | null {
+  const planes = roundPlanes(b);
+  const far = (l: Vec3, i: number) => planes[i]!.n.x * l.x + planes[i]!.n.y * l.y + planes[i]!.n.z * l.z - planes[i]!.d;
+  for (let i = 0; i < planes.length; i++) {
+    if (i === 4) continue;
+    const p = far(a, i);
+    const q = far(c, i);
+    if (p * q >= 0 || Math.abs(p) <= TOL || Math.abs(q) <= TOL) continue;
+    const u = p / (p - q);
+    const l = { x: a.x + (c.x - a.x) * u, y: a.y + (c.y - a.y) * u, z: a.z + (c.z - a.z) * u };
+    if (l.y < 0 || planes.some((_, k) => k !== i && k !== 4 && far(l, k) > -TOL)) continue;
+    const s = roundSurfaceAt(b, i, l);
+    if (s.kind === "opening") continue;
+    const roof = s.kind === "roof";
+    return { kind: p > 0 ? (roof ? "through roof" : "through wall") : roof ? "out through roof" : "out through wall", at: l, detail: `${roof ? "roof" : "wall"} plane ${i}` };
+  }
+  return null;
+}
+
 /** The part of a typed building (Spec 22) that a move from `a` to `c` (its local frame) went
  *  through while it stood, or null. Every flat part is tested by itself: the four walls (their
  *  openings left out) story by story, parapets, roof cells (a gable's slopes and its ends), floors,
@@ -273,6 +294,7 @@ function crossesBlock(b: BlockBuilding, a: Vec3, c: Vec3): { kind: ViolationKind
   const T = BLOCK_TYPES[b.type];
   const top = b.height + T.parapet;
   if (b.rolledAt >= 0 || Math.min(a.y, c.y) > Math.max(top, b.height + b.rise, b.height + (T.spire?.height ?? 0))) return null;
+  if (T.round) return crossesRound(b, a, c);
   const pieces: { kind: ViolationKind; at: Vec3; detail: string }[] = [];
   /** Where the move crosses `axis` = `at`, if it gets more than TOL past it on both sides. */
   const cross = (axis: "x" | "y" | "z", at: number): Vec3 | null => {

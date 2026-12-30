@@ -39,6 +39,10 @@ export interface BlockSpec {
   entries?: readonly Entry[];
   /** Ordinary windows along its front too, where its type has a storefront (Spec 22 v1.26). */
   plain?: true;
+  /** A bin's wall height (m), how much of the wall's height grain or silage fills (0–1), and whether a bin isn't bolted to its pad (Spec 25). */
+  wall?: number;
+  fill?: number;
+  unbolted?: true;
   /** A building of several blocks (Spec 22 v1.7): the id of its first, which a survey counts. */
   group?: number;
   /** What stands right against it, in its own frame: blocks of its building, or an attached shop (generated towns; Spec 22 v1.25). */
@@ -247,6 +251,9 @@ export interface BlockBuilding extends BlockSpec {
   /** Share of its weight that holds it down once it is off its piers. */
   readonly capTrip: number;
   readonly capUnit: { readonly shell: number; readonly chassis: number; readonly wreck: number };
+  /** A bin's: the share of its wall's critical pressure it buckles at (`capTies`: all its bolts, N); and a silo's full part's (Pa; Spec 25). */
+  readonly capBuckle: number;
+  readonly capFoot: number;
   readonly capAnchor: Float32Array;
   readonly capFrame: Float32Array;
   capBracing: number;
@@ -265,6 +272,8 @@ export interface BlockBuilding extends BlockSpec {
   shift: { x: number; z: number } | null;
   /** When it rolled (s; −1: it hasn't): from then on it is a body of its own (Spec 04). */
   rolledAt: number;
+  /** The side a bin's wall caved in on (0–15; −1: it hasn't; Spec 25). */
+  dent: number;
 
   /** Internal pressure deficit of each room (Pa), lagging the outside. */
   readonly deficitIn: Float64Array;

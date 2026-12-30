@@ -32,7 +32,8 @@ export function mixedCalibrationTown(): { terrain: RoughnessField; world: World 
  *  10 m open-terrain wind at first reach (censored at the pass's peak). */
 export function blockPassSamples(kind: BuildingKind, n: number, seed: number, cls: ConstructionClass = "standard", caps?: Partial<Record<BlockTypeId, BlockCapacities>>, stride = 1): ReachSample[][] {
   // (A farm building stands in open country, whichever way its farm looks: Spec 25.)
-  const farm = !!BLOCK_TYPES[BUILDING_KINDS[kind][0]].farm;
+  const { farm: barn, round } = BLOCK_TYPES[BUILDING_KINDS[kind][0]];
+  const farm = !!barn || !!round;
   const { terrain, world } = farm ? { terrain: "open" as Terrain, world: null } : mixedCalibrationTown();
   // (The mixed town has no old brick buildings: they are passed where its main street stands.)
   const type = kind === "oldBrick" ? "lowRise" : BUILDING_KINDS[kind][0];
@@ -41,7 +42,10 @@ export function blockPassSamples(kind: BuildingKind, n: number, seed: number, cl
   const samples: ReachSample[][] = [];
   for (let i = 0; i < n; i++) {
     const s = sites[Math.floor(rng() * sites.length)]!;
-    const b = buildingSpecs(kind, i, rng, s.x, s.z, s.yaw, cls).map((k) => createBlockBuilding(k, caps?.[k.type]));
+    const specs = buildingSpecs(kind, i, rng, s.x, s.z, s.yaw, cls);
+    // (The table's bins are empty ones, and those it has in the wind of its second row are bolted down.)
+    if (round?.kind === "bin") for (const k of specs) Object.assign(k, { fill: 0, unbolted: undefined });
+    const b = specs.map((k) => createBlockBuilding(k, caps?.[k.type]));
     shareWalls(b);
     const c = sampleTownPassCase(rng);
     const r = blockTornadoPass(b, c.state, terrain, c.offset, stride);

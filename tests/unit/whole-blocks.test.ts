@@ -1,7 +1,7 @@
 /** A typed building without damage in as few boxes as it can be (Spec 06 v1.54, REND-52). */
 import * as THREE from "three";
 import { describe, expect, test } from "vitest";
-import { BLOCK_TYPE_IDS } from "../../src/config/blockTypes";
+import { BLOCK_TYPE_IDS, BLOCK_TYPES } from "../../src/config/blockTypes";
 import type { BlockTypeId } from "../../src/config/blockTypes";
 import { createBlockBuilding } from "../../src/core/blocks/damage";
 import { randomBlockSpec } from "../../src/core/blocks/layout";
@@ -48,7 +48,7 @@ const solids = (list: readonly Shape[]) =>
   }));
 
 describe("Spec 06 v1.54 — a whole building in few boxes", () => {
-  test.each(BLOCK_TYPE_IDS)("REND-52: from outside a whole %s looks the same in few boxes: doors, windows and all", (type) => {
+  test.each(BLOCK_TYPE_IDS.filter((t) => !BLOCK_TYPES[t].round))("REND-52: from outside a whole %s looks the same in few boxes: doors, windows and all", (type) => {
     const b = make(type);
     expect(wholeBlock(b)).toBe(true);
     const all = blockInstances(b, false);

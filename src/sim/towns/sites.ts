@@ -3,6 +3,7 @@
  * stalls that needs, then the land. There are several layouts of each kind, and each site draws its own sizes, sides and islands, so that no two are alike.
  */
 import { BLOCK_TYPES } from "../../config/blockTypes";
+import { storyOf } from "../../core/blocks/round";
 import { blockToWorld } from "../../core/blocks/layout";
 import type { BlockSpec } from "../../core/blocks/types";
 import type { Draws } from "./draws";
@@ -65,4 +66,4 @@ export function sitesMeet(p: Land, q: Land, gap = 0): boolean {
 }
 
 /** The height of a block's roof (m), for what is drawn as a plain shape. */
-export const blockHeight = (b: BlockSpec): number => (b.stories ?? 1) * BLOCK_TYPES[b.type].height;
+export const blockHeight = (b: BlockSpec): number => (b.stories ?? 1) * storyOf(b);

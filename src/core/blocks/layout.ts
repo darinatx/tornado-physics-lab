@@ -8,6 +8,7 @@ import type { BlockType, BlockTypeId, BuildingKind, Gate } from "../../config/bl
 import type { ConstructionClass } from "../../config/buildings";
 import { faceTangent, LOCAL_NORMALS } from "../damage/layout";
 import type { Vec3 } from "../math/vec";
+import { drawRound, riseOf, storyOf } from "./round";
 import { BAY, CELL } from "./types";
 import type { BlockBuilding, BlockSpec, CrossWall, Frame, RoofCell, WallBay } from "./types";
 
@@ -17,6 +18,7 @@ export function randomBlockSpec(type: BlockTypeId, id: number, rng: () => number
   const between = (r: readonly [number, number]) => r[0] + rng() * (r[1] - r[0]);
   const spec: BlockSpec = { id, type, x, z, yaw, width: between(t.width), depth: between(t.depth), cls, seed: Math.floor(rng() * 0x100000000) };
   if (t.stories) spec.stories = t.stories[0] + Math.floor(rng() * (t.stories[1] - t.stories[0] + 1));
+  if (t.round) drawRound(spec, rng);
   return spec;
 }
 
@@ -63,8 +65,8 @@ export function withBeside(blocks: readonly BlockSpec[]): BlockSpec[] {
       const [at, t, turn] = [worldToBlock(b, o.x, 0, o.z), BLOCK_TYPES[o.type], o.yaw - b.yaw];
       const [c, s] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
       if (Math.abs(at.x) > (b.width + o.width * c + o.depth * s) / 2 + 0.5 || Math.abs(at.z) > (b.depth + o.width * s + o.depth * c) / 2 + 0.5) return [];
-      const height = (o.elevation ?? t.unit?.floor ?? 0) + (o.stories ?? 1) * t.height;
-      return [{ x: at.x, z: at.z, turn, width: o.width, depth: o.depth, height, rise: ((t.pitch ?? 0) * o.depth) / 2 }];
+      const height = (o.elevation ?? t.unit?.floor ?? 0) + (o.stories ?? 1) * storyOf(o);
+      return [{ x: at.x, z: at.z, turn, width: o.width, depth: o.depth, height, rise: riseOf(o) }];
     });
     return near.length ? { ...b, beside: near } : b;
   });
@@ -140,7 +142,9 @@ export const isLead = (b: Pick<BlockSpec, "id" | "group">): boolean => b.group =
 
 /** Bays along each plan axis. */
 export function bayCounts(spec: Pick<BlockSpec, "type" | "width" | "depth">): { nx: number; nz: number } {
-  const { bay, pitch } = BLOCK_TYPES[spec.type];
+  const { bay, pitch, round } = BLOCK_TYPES[spec.type];
+  // A bin's or silo's: a quarter of its wall on each face.
+  if (round) return { nx: 1, nz: 1 };
   // A gable has one cell on each slope.
   return { nx: Math.max(2, Math.round(spec.width / bay)), nz: pitch ? 2 : Math.max(2, Math.round(spec.depth / bay)) };
 }
@@ -308,13 +312,14 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
   } else for (let col = 0; col < nx; col++) roomOfCol.push(0);
 
   // Wind samples: a grid no coarser than BLOCK_SAMPLE_SPACING; each part takes the nearest.
-  const mx = Math.ceil(spec.width / BLOCK_SAMPLE_SPACING);
-  const mz = Math.ceil(spec.depth / BLOCK_SAMPLE_SPACING);
+  // (A bin's or silo's: one at its middle.)
+  const mx = t.round ? 1 : Math.ceil(spec.width / BLOCK_SAMPLE_SPACING);
+  const mz = t.round ? 1 : Math.ceil(spec.depth / BLOCK_SAMPLE_SPACING);
   const samples: { x: number; y: number; z: number }[] = [];
   const layer = (y: number) => {
     for (let j = 0; j < mz; j++) for (let i = 0; i < mx; i++) samples.push({ x: ((i + 0.5) / mx - 0.5) * spec.width, y, z: ((j + 0.5) / mz - 0.5) * spec.depth });
   };
-  const top = floorY + stories * t.height;
+  const top = floorY + stories * storyOf(spec);
   layer(top);
   // A framed building's walls take the wind at their own height: a layer amid every few stories.
   const per = Math.max(1, Math.floor(BLOCK_SAMPLE_HEIGHT / t.height));
@@ -349,7 +354,7 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
 
   const bays: WallBay[] = [];
   const gate = t.gate && (spec.gate ?? t.gate);
-  const h = t.height;
+  const h = storyOf(spec);
   const ring = 2 * (nx + nz);
   const lid = nx * nz;
   const firstOf = [0, nz, nz + nx, 2 * nz + nx];
@@ -357,7 +362,7 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
   for (let story = 0; story < stories; story++) for (let face = 0; face < 4; face++) {
     const n = countOf[face]!;
     const ground = story === stories - 1;
-    const len = face % 2 === 0 ? dz : dx;
+    const len = t.round ? (Math.PI / 4) * dx : face % 2 === 0 ? dz : dx;
     const wide = gate && ground && gate.face === face ? gateBays(spec, gate, n, len, floorY) : null;
     const wideBays = wide && [...wide.keys()].map((k) => bays.length + k);
     for (let k = 0; k < n; k++) {
@@ -371,7 +376,7 @@ export function layoutBlock(spec: BlockSpec, rng: () => number): BlockLayout {
       const inner = spec.beside ? innerOf(spec, face, u, len, foot, foot + h, t.parapet) : 0;
       const glass = !door && !(inner & BAY.glass) && hasGlass(t, face, k, story === 0);
       const braces: number[] = [];
-      if (len / 2 <= h) {
+      if (len / 2 <= h && !t.round) {
         if (k === 0) braces.push(story * ring + firstOf[(face + 3) % 4]! + countOf[(face + 3) % 4]! - 1);
         if (k === n - 1) braces.push(story * ring + firstOf[(face + 1) % 4]!);
         if (face % 2 === 1)

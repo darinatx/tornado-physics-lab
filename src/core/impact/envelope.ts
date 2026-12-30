@@ -360,7 +360,7 @@ function throughAndOut<B extends Placed, S extends { kind: string }>(b: B, a: Ve
   };
 }
 
-const ZERO_OFF = [0, 0, 0, 0, 0, 0, 0];
+const ZERO_OFF: readonly number[] = new Array<number>(64).fill(0);
 
 /** Half-size of a house's slab footprint (m), as drawn: wider than the walls for component houses. */
 export function slabHalf(b: Building): { x: number; z: number } {

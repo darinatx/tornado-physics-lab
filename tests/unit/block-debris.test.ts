@@ -35,6 +35,8 @@ import { hanging } from "../harness/sanity";
 import { exactHouse } from "../houseHelpers";
 
 const DT = 1 / 60;
+/** The types built of bays and cells. Round ones, bins and silos: `grain-bins.test.ts` (Spec 25). */
+const SQUARE = BLOCK_TYPE_IDS.filter((t) => !BLOCK_TYPES[t].round);
 type Vec = { x: number; y: number; z: number };
 const still = baseState({ vMax: 0, updraftMax: 0, velocity: { x: 0, z: 0 } });
 const make = (type: BlockTypeId, seed = 1, yaw = 0) => createBlockBuilding({ ...randomBlockSpec(type, 100_000 + seed, createRng(seed), 0, 0, yaw) });
@@ -126,7 +128,7 @@ describe("Spec 22 — debris and typed buildings", () => {
     expect(got.find((r) => r.part === "wall")!.debris!.mass).toBe(29_000);
   });
 
-  test.each(BLOCK_TYPE_IDS)("BLDG-12: the checker catches a crossing of every standing part of a %s, and only that", (type) => {
+  test.each(SQUARE)("BLDG-12: the checker catches a crossing of every standing part of a %s, and only that", (type) => {
     const b = make(type, 3, 0.4);
     const T = BLOCK_TYPES[type];
     let n = 0;
@@ -419,7 +421,7 @@ describe("Spec 22 — debris and typed buildings", () => {
     expect(high.map((p) => p.pos.y)).toEqual([]);
   });
 
-  test.each(BLOCK_TYPE_IDS.filter((t) => !BLOCK_TYPES[t].unit))("BLDG-28: the walls a %s loses in still air come down, pushed in or pulled out", (type) => {
+  test.each(SQUARE.filter((t) => !BLOCK_TYPES[t].unit))("BLDG-28: the walls a %s loses in still air come down, pushed in or pulled out", (type) => {
     const t = BLOCK_TYPES[type];
     // Its outer walls, then its inside ones: parts apart from each other, every other one the other way.
     // (Two that let go at the same corner at the same moment can prop each other up.)
@@ -558,7 +560,7 @@ describe("Spec 22 — debris and typed buildings", () => {
     }
   });
 
-  test.each(BLOCK_TYPE_IDS)("BLDG-13: a failed %s part's debris has its mass; the whole building's, its dead loads'", (type) => {
+  test.each(SQUARE)("BLDG-13: a failed %s part's debris has its mass; the whole building's, its dead loads'", (type) => {
     const b = make(type, 3);
     const t = BLOCK_TYPES[type];
     const f = new DebrisField(1);
@@ -599,7 +601,7 @@ describe("Spec 22 — debris and typed buildings", () => {
     expect(f.massBySource.get(b.id)).toBeCloseTo(want, 3);
   });
 
-  test.each(BLOCK_TYPE_IDS)("BLDG-24: what comes off a %s keeps the size it had", (type) => {
+  test.each(SQUARE)("BLDG-24: what comes off a %s keeps the size it had", (type) => {
     const t = BLOCK_TYPES[type];
     const metal = t.family === "metal";
     const framed = t.family === "framed";

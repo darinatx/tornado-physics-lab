@@ -15,6 +15,8 @@ import { equivalentHouseDod } from "../core/blocks/rating";
 import { BAY, CELL, noParapet } from "../core/blocks/types";
 import type { BlockBuilding } from "../core/blocks/types";
 import { unitBox } from "../core/blocks/unit";
+import { isRound } from "../core/blocks/round";
+import { RoundMesh, roundMaterial, roundTriangles } from "./roundBlocks";
 import { CellDraws, inCells } from "./cellDraws";
 import type { Eye } from "./farShapes";
 import { RunMesh } from "./runMesh";
@@ -101,6 +103,7 @@ const OPEN_GIRTS = 2;
 
 /** Boxes a building can need at most (fixed by its layout). */
 export function blockSlots(b: BlockBuilding): number {
+  if (isRound(b)) return 0;
   let n = 1; // floor
   if (BLOCK_TYPES[b.type].farm) n += GATE_BOXES + 4;
   for (const w of b.bays) n += (w.glass ? (windowed(b) ? 4 : 5) : w.door ? 5 : Math.max(1, b.frames.length ? OPEN_GIRTS : 0)) + 2 + (w.canopy ? 3 : 0) + (BLOCK_TYPES[b.type].timber ? 1 : 0);
@@ -118,7 +121,7 @@ const windowed = (b: Pick<BlockBuilding, "type">): boolean => !BLOCK_TYPES[b.typ
 export const windowSlots = (b: BlockBuilding): number => (windowed(b) ? b.total.glass : 0);
 
 /** Wedges a building can need at most: a gable's four half ends. */
-export const wedgeSlots = (b: BlockBuilding): number => (b.rise > 0 ? 4 : 0);
+export const wedgeSlots = (b: BlockBuilding): number => (b.rise > 0 && !isRound(b) ? 4 : 0);
 export const spireSlots = (b: BlockBuilding): number => (BLOCK_TYPES[b.type].spire ? 1 : 0);
 
 /** Where a body the blocks draw is now. */
@@ -179,6 +182,7 @@ export function wholeBoxes(b: BlockBuilding, all = blockInstances(b, false)): In
 /** Pure: the boxes (wedges, spire, windows) standing now, and a rolled home or a fallen spire at `body`. `brokeAt`: when each
  *  bay's window broke (sim s; none: long ago). */
 export function blockInstances(b: BlockBuilding, damageColors: boolean, body?: BodyPose | null, brokeAt?: ArrayLike<number> | null): Inst[] {
+  if (isRound(b)) return []; // (`roundBlocks.ts`)
   const t = BLOCK_TYPES[b.type];
   const metal = t.family === "metal";
   const out: Inst[] = [];
@@ -601,6 +605,7 @@ export function createBlockLayer(): BlockLayer {
   const time = { value: 0 };
   const windows = new ShapeMesh(named("typed-window", new THREE.PlaneGeometry(1, 1)), paneMaterial(time), windowSlots, { name: "aPane", size: 4, of: ({ pane: p }) => (p ? [p.seed, p.at, p.panes, +p.white] : [0, WHOLE, 1, 0]) });
   const shapes = [wedges, spires, windows];
+  const rounds = new RoundMesh(roundMaterial());
   const bodies = new BlockBodies();
   /** When each bay's window was seen to break (sim s; `WHOLE`: it stands), by building; null: it has none. */
   let brokeAt: (Float64Array | null)[] = [];
@@ -643,7 +648,7 @@ export function createBlockLayer(): BlockLayer {
         revs = blocks.map(() => -1);
         drawn = blocks.map(() => null);
         open = blocks.map(() => false);
-        anyBodies = blocks.some((b) => BLOCK_TYPES[b.type].unit || BLOCK_TYPES[b.type].spire);
+        anyBodies = blocks.some((b) => BLOCK_TYPES[b.type].unit || BLOCK_TYPES[b.type].spire || isRound(b));
       }
       const all = fresh || damageColors !== lastColors;
       last = blocks;
@@ -651,6 +656,7 @@ export function createBlockLayer(): BlockLayer {
       // (Only once one of them has left its place.)
       const at = anyBodies && blocks.some((b) => b.rolledAt >= 0 || b.spireDown) ? bodies.at(pieces, settled) : null;
       const changed: { i: number; parts: ReturnType<typeof partsOf> }[] = [];
+      const poses = new Map<number, Piece>();
       for (let i = 0; i < blocks.length; i++) {
         const b = blocks[i]!;
         const p = at && (b.rolledAt >= 0 || b.spireDown) ? at.get(b.id) ?? null : null;
@@ -661,13 +667,23 @@ export function createBlockLayer(): BlockLayer {
         drawn[i] = where;
         open[i] = inside;
         noteWindows(b, i, t, fresh);
+        if (p && isRound(b)) poses.set(i, p);
         changed.push({ i, parts: partsOf(b, i, damageColors, p) });
       }
       if (fresh) {
         const cells = inCells(blocks.length, (i) => blocks[i]!);
         boxes.build(changed.map((c) => c.parts.boxes), cells);
         for (const s of shapes) s.reset(blocks, group, cells);
+        rounds.reset(blocks, group);
       } else for (const { i, parts } of changed) boxes.write(i, parts.boxes, parts.few);
+      for (const { i } of changed) {
+        const b = blocks[i]!;
+        if (!isRound(b)) continue;
+        const p = poses.get(i);
+        const turned = (v: { x: number; y: number; z: number }) => { const [x, y, z] = turn(p!.q, [v.x, v.y, v.z]); return { x, y, z }; };
+        rounds.write(i, roundTriangles(b, damageColors, p ? { turn: turned, at: (v) => { const w = turned(v); return { x: p.pos.x + w.x, y: p.pos.y + w.y, z: p.pos.z + w.z }; } } : null));
+      }
+      rounds.done();
       for (const { i, parts } of changed) {
         wedges.write(i, blocks[i]!, parts.all.filter((k) => k.shape === "wedge"));
         spires.write(i, blocks[i]!, parts.all.filter((k) => k.shape === "spire"));

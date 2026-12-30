@@ -12,6 +12,7 @@ import { faceTangent, LOCAL_NORMALS } from "../damage/layout";
 import type { Vec3 } from "../math/vec";
 import { bayCenter } from "./layout";
 import { bayOpening, FLOOR_T } from "./contact";
+import { bodyMid, fillY, fullFrom, isRound, looseBody, roundMass, roundRoofMass, roundWallMass } from "./round";
 import { BAY, CELL } from "./types";
 import { unitBox, unitFloorBox, unitWeights } from "./unit";
 import type { BlockBuilding, BlockFailure } from "./types";
@@ -27,8 +28,8 @@ export interface BlockPiece {
   normal: Vec3 | null;
   /** Torn off upward by the wind: it leaves moving. */
   lifted: boolean;
-  /** Tips over about its base toward `d` (its height `h`). */
-  topple?: { d: Vec3; h: number };
+  /** Tips over about its base toward `d` (its height `h`); `over`: as a part of something that tall that goes over as one, its middle this far over the foot of it. */
+  topple?: { d: Vec3; h: number; over?: number };
   /** The mobile home itself, or what is left of it: the body the next break-up is of. */
   unit?: true;
 }
@@ -38,7 +39,7 @@ export const BLOCK_WALL_COLOR: Record<BlockBuilding["type"], number> = {
   stripMall: 0xcdb99a, bigBox: 0xc9c3b6, warehouse: 0xd3d2cd, metalBuilding: 0x9fb0bb,
   singleWide: 0xd9dcd6, doubleWide: 0xcfd6d2, apartments: 0xc2b59b, schoolWing: 0xb9b2a4, schoolGym: 0xb9b2a4, churchNave: 0xa9563f, churchSteeple: 0xa9563f,
   lowRise: 0xa35f48, midRise: 0xc4bcae, highRise: 0x5f7484, hospitalMain: 0xbfa65e, hospitalWing: 0xbfa65e, highWing: 0xb9b2a4, highGym: 0xb9b2a4, auditorium: 0xb9b2a4, mallHall: 0xbfa65e, mallAnchor: 0xbfa65e, penthouse: 0x9aa3a8, oldBrick: 0x8c4a38,
-  barn: FARMS.colors.barn[0], machineShed: FARMS.colors.machine[0],
+  barn: FARMS.colors.barn[0], machineShed: FARMS.colors.machine[0], farmBin: FARMS.colors.bin, commercialBin: FARMS.colors.bin, towerSilo: FARMS.colors.silo[0],
 };
 
 /** Homes and apartments aren't all one color: a few, by building. */
@@ -53,6 +54,7 @@ const WALL_COLORS: Partial<Record<BlockBuilding["type"], readonly number[]>> = {
   highRise: [0x5f7484, 0x8a8f8e, 0x4e5f6b],
   barn: FARMS.colors.barn,
   machineShed: FARMS.colors.machine,
+  towerSilo: FARMS.colors.silo,
 };
 export const blockWallColor = (b: Pick<BlockBuilding, "type" | "id">): number => {
   const list = WALL_COLORS[b.type];
@@ -64,9 +66,9 @@ export const BLOCK_ROOF_COLOR: Record<BlockBuilding["type"], number> = {
   stripMall: 0xd8d6cf, bigBox: 0xe2e0da, warehouse: 0xdad8d2, metalBuilding: 0xb4bec4,
   singleWide: 0xb9bcbb, doubleWide: 0x6f6a66, apartments: 0x5f5a57, schoolWing: 0xd9d7d1, schoolGym: 0xd9d7d1, churchNave: 0x4c4d52, churchSteeple: 0x4c4d52,
   lowRise: 0xc9c6be, midRise: 0xc2c0b9, highRise: 0xb7b6b1, hospitalMain: 0xd2d0c9, hospitalWing: 0xd2d0c9, highWing: 0xd9d7d1, highGym: 0xd9d7d1, auditorium: 0xd9d7d1, mallHall: 0xdedcd5, mallAnchor: 0xdedcd5, penthouse: 0xbdbcb7, oldBrick: 0x6d6963,
-  barn: FARMS.colors.barnRoof[0], machineShed: FARMS.colors.machineRoof[0],
+  barn: FARMS.colors.barnRoof[0], machineShed: FARMS.colors.machineRoof[0], farmBin: FARMS.colors.binRoof, commercialBin: FARMS.colors.binRoof, towerSilo: FARMS.colors.siloCap[0],
 };
-const ROOF_COLORS: Partial<Record<BlockBuilding["type"], readonly number[]>> = { barn: FARMS.colors.barnRoof, machineShed: FARMS.colors.machineRoof };
+const ROOF_COLORS: Partial<Record<BlockBuilding["type"], readonly number[]>> = { barn: FARMS.colors.barnRoof, machineShed: FARMS.colors.machineRoof, towerSilo: FARMS.colors.siloCap };
 export const blockRoofColor = (b: Pick<BlockBuilding, "type" | "id">): number => {
   const list = ROOF_COLORS[b.type];
   return list ? list[b.id % list.length]! : BLOCK_ROOF_COLOR[b.type];
@@ -122,6 +124,7 @@ export function unitMass(b: BlockBuilding): number {
 /** Mass of a part (kg). The parts of a building add up to its dead loads; anchorage, bracing and a
  *  slide release nothing, and a rolled unit's break-ups nothing new. */
 export function blockPartMass(b: BlockBuilding, part: BlockFailure["part"], index: number): number {
+  if (isRound(b)) return roundPartMass(b, part);
   const t = BLOCK_TYPES[b.type];
   const cell = (b.width / b.nx) * (b.depth / b.nz);
   const roof = (t.roofDead - t.deckDead) / GRAVITY;
@@ -153,8 +156,18 @@ export function blockPartMass(b: BlockBuilding, part: BlockFailure["part"], inde
     case "slide":
     case "shell":
     case "chassis":
+    case "buckle":
+    case "foot":
     case "wreck": return 0;
   }
+}
+
+/** A bin's or silo's: its roof, a silo's empty and full parts, and a bin gone over with all it still has. */
+function roundPartMass(b: BlockBuilding, part: BlockFailure["part"]): number {
+  if (part === "roof") return roundRoofMass(b);
+  if (part === "roll") return roundMass(b);
+  if (part === "wall") return roundWallMass(b, b.height - fillY(b));
+  return part === "foot" ? roundWallMass(b, fillY(b)) : 0;
 }
 
 /** Roof parts that leave in the piece of what held them, when they go with it. */
@@ -164,6 +177,7 @@ const inOnePiece = (b: BlockBuilding, rec: BlockFailure): boolean =>
 /** The pieces a failure releases, in the building's frame. */
 export function blockPieces(b: BlockBuilding, rec: BlockFailure, rng: () => number): BlockPiece[] {
   if (inOnePiece(b, rec)) return [];
+  if (isRound(b)) return roundPieces(b, rec, rng);
   if (rec.part === "roll" || rec.part === "shell" || rec.part === "chassis" || rec.part === "wreck") return unitPieces(b, rec);
   const own = blockPartMass(b, rec.part, rec.index);
   const mass = own + (rec.takes ?? []).reduce((m, part) => m + blockPartMass(b, part, part === "panel" ? b.bays.length + rec.index : cellOf(b, rec)), 0);
@@ -471,6 +485,58 @@ function unitPieces(b: BlockBuilding, rec: BlockFailure): BlockPiece[] {
 const WRECK_LENGTHS = 4;
 /** The middle of every spread: parts of a body start where they were on it. */
 const HALF = () => 0.5;
+
+/** A bin's or silo's: its roof in quarters; a bin gone over as one body, and the same one folded up; a silo's staves, most of them still
+ *  held in slabs by their hoops, which go over together. */
+function roundPieces(b: BlockBuilding, rec: BlockFailure, rng: () => number): BlockPiece[] {
+  const out: BlockPiece[] = [];
+  const mass = blockPartMass(b, rec.part, rec.index);
+  const R = b.width / 2;
+  const d = localWind(b, rec.wind);
+  const around = (k: number, a = ((k % 4) * Math.PI) / 2) => ({ n: { x: Math.cos(a), y: 0, z: Math.sin(a) }, t: { x: -Math.sin(a), y: 0, z: Math.cos(a) } });
+  if (rec.part === "roll" || rec.part === "wreck") {
+    const { dims, mass: m, shape } = looseBody(b);
+    const def = { ...compact(rec.part === "roll" ? DEBRIS_KINDS.grainBin.label : "Folded grain bin", ...dims, m), bulky: true as const, shape };
+    const piece: BlockPiece = { kind: "grainBin", def, represents: 1, color: blockWallColor(b), pos: { x: 0, y: bodyMid(b) + CLEAR, z: 0 }, along: { x: 1, y: 0, z: 0 }, normal: UP, lifted: false, unit: true };
+    return [rec.part === "roll" ? { ...piece, topple: { d, h: b.height } } : piece];
+  }
+  if (rec.part === "roof") {
+    // Each quarter as a sheet as long as its slope, of its area.
+    const long = Math.hypot(R, b.rise);
+    const def = sheet(BLOCK_TYPES[b.type].round!.kind === "bin" ? "Bin roof section" : "Silo cap section", less(long), (Math.PI / 4) * R, THICK.sheets, mass / 4);
+    for (let k = 0; k < 4; k++) {
+      const { n } = around(k);
+      const along = { x: (n.x * R) / long, y: -b.rise / long, z: (n.z * R) / long };
+      const normal = { x: (n.x * b.rise) / long, y: R / long, z: (n.z * b.rise) / long };
+      const out0 = R / 2 + 0.3;
+      out.push({ kind: "metalSheet", def, represents: 1, color: blockRoofColor(b), pos: { x: n.x * out0, y: b.height + b.rise * 0.5 + 0.15, z: n.z * out0 }, along, normal, lifted: rec.sign > 0 });
+    }
+    return out;
+  }
+  if (rec.part !== "wall" && rec.part !== "foot") return out;
+  const from = rec.part === "wall" ? 0 : fullFrom(b);
+  const levels = (rec.part === "wall" ? fullFrom(b) : b.stories) - from;
+  const foot = rec.part === "wall" ? fillY(b) : 0;
+  const each = mass / (levels * 4);
+  const t = BLOCK_TYPES[b.type].wallThickness;
+  const stave = compact("Silo stave", b.storyHeight / 3, 0.25, t, 29);
+  const slab = sheet("Silo wall section", SILO_SLAB * R, b.storyHeight - GAP, t, (1 - LOOSE_STAVES) * each);
+  for (let i = 0; i < levels * 4; i++) {
+    const { n, t: along } = around(i);
+    const y = b.height - (from + Math.floor(i / 4) + 0.5) * b.storyHeight;
+    const tall = levels * b.storyHeight;
+    const topple = { d, h: tall, over: y - foot };
+    out.push({ kind: "wallPanel", def: slab, represents: 1, color: blockWallColor(b), pos: { x: n.x * SILO_CHORD * R, y: y + CLEAR, z: n.z * SILO_CHORD * R }, along, normal: n, lifted: false, topple });
+    const u = (rng() * 2 - 1) * 0.6 * R;
+    out.push({ kind: "block", def: stave, represents: (LOOSE_STAVES * each) / stave.mass, color: blockWallColor(b), pos: { x: n.x * R + along.x * u + n.x * 0.2, y, z: n.z * R + along.z * u + n.z * 0.2 }, along: UP, normal: n, lifted: false });
+  }
+  return out;
+}
+/** The share of a silo's staves that come down loose (an estimate), and where a slab of the others lies: a chord, this long and this far from the
+ *  middle (of the radius), so that no two of them meet. */
+const LOOSE_STAVES = 1 / 3;
+const SILO_SLAB = 1.4;
+const SILO_CHORD = 0.8;
 
 /** The roof cell a failure is of. */
 function cellOf(b: BlockBuilding, rec: BlockFailure): number {

@@ -8,9 +8,11 @@
  */
 import RAPIER from "./rapier";
 import { DEBRIS, HEAVY, LIGHT } from "../config/debris";
+import type { RigidShape } from "../config/debris";
 import { SLIDE } from "../config/buildings";
 import { DETAIL } from "../config/structure";
-import { GRAVITY } from "../config/atmosphere";
+import { AIR_DENSITY, GRAVITY } from "../config/atmosphere";
+import { ROUND } from "../config/blockTypes";
 import type { Building } from "../core/damage/types";
 import type { HeavySink } from "../core/debris/field";
 import type { Piece } from "../core/debris/piece";
@@ -78,6 +80,9 @@ import { qmul, qrot } from "../core/structure/framing";
 import { isRoadMap, pavedWithin } from "../core/terrain/paving";
 import type { Paved } from "../core/terrain/paving";
 
+/** A list of points from their coordinates after each other. */
+const pointsOf = (list: readonly number[]): Vec3[] => Array.from({ length: list.length / 3 }, (_, i) => ({ x: list[3 * i]!, y: list[3 * i + 1]!, z: list[3 * i + 2]! }));
+
 /** Zero velocity (never mutated). */
 const NONE: readonly never[] = Object.freeze([]);
 const NO_HOUSES: number[] = [];
@@ -106,7 +111,9 @@ interface Heavy {
   colliders: RAPIER.Collider[];
   /** Its box in its own frame: center and half extents (a plain piece). */
   boxes: { c: Vec3; h: Vec3 }[];
-  /** A tree body's corners and hull points, its own frame (for its lowest point). */
+  /** What it is where it isn't a box (Spec 25: a loose grain bin). */
+  shape?: RigidShape;
+  /** A tree body's corners and hull points (or another shape's), its own frame (for its lowest point). */
   verts?: Vec3[];
   /** A tree body's contact episodes (Spec 10 v0.18), per house surface: when it last touched
    *  each (house × 64 + plane → s). A tree lies across several surfaces at once (a ridge), so
@@ -207,7 +214,7 @@ interface Heavy {
 /** A body's record with every field in place from the start. Fields added as things happened gave the records
  *  dozens of layouts, and every access in the step had to look its field up (Spec 18 v1.7). */
 const heavyOf = (o: Heavy): Heavy => ({
-  p: o.p, body: o.body, collider: o.collider, colliders: o.colliders, boxes: o.boxes, verts: o.verts, touch: o.touch, parts: o.parts,
+  p: o.p, body: o.body, collider: o.collider, colliders: o.colliders, boxes: o.boxes, shape: o.shape, verts: o.verts, touch: o.touch, parts: o.parts,
   anchor: o.anchor, hinge: o.hinge, within: undefined, inTrees: 0, source: o.source, bornAt: o.bornAt, mass: o.mass, plates: o.plates, dims: o.dims, vehicle: o.vehicle,
   k: o.k, ignore: o.ignore, wind: o.wind, v: o.v, av: o.av, path: false, free: false, atVehicle: false, looked: false, lead: 0, pose: o.pose, push: o.push, extent: undefined, radius: undefined, ccd: o.ccd, softCcd: undefined,
   mu: undefined, stillSince: o.stillSince, stayed: null, asleepSince: o.asleepSince, houses: o.houses,
@@ -401,9 +408,12 @@ export class HeavyDebris implements HeavySink {
       .setSoftCcdPrediction(HEAVY.softCcd);
     const body = this.world.createRigidBody(desc);
     // Box axes as the debris model's: X length, Y thickness, Z width.
+    const shape = p.def.shape;
+    const [Ix, Iy, Iz] = shape?.inertia ?? [0, 0, 0];
     const collider = this.world.createCollider(
-      RAPIER.ColliderDesc.cuboid(L / 2, T / 2, W / 2)
-        .setDensity(p.def.mass / volume)
+      (shape
+        ? RAPIER.ColliderDesc.convexHull(new Float32Array(shape.hull))!.setMassProperties(p.def.mass, STILL, { x: Ix, y: Iy, z: Iz }, { x: 0, y: 0, z: 0, w: 1 })
+        : RAPIER.ColliderDesc.cuboid(L / 2, T / 2, W / 2).setDensity(p.def.mass / volume))
         .setFriction(HEAVY.friction)
         .setRestitution(HEAVY.restitution)
         .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
@@ -415,9 +425,9 @@ export class HeavyDebris implements HeavySink {
     const X = { x: 1, y: 0, z: 0 };
     const Y = { x: 0, y: 1, z: 0 };
     const Z = { x: 0, y: 0, z: 1 };
-    const plates: BodyPlate[] = [{ id: 0, pos: { x: 0, y: 0, z: 0 }, n: Y, area: L * W, ext: { a: X, b: Z, la: L, lb: W } }];
-    if (p.def.bulky) plates.push({ id: 1, pos: { x: 0, y: 0, z: 0 }, n: Z, area: L * T, ext: { a: X, b: Y, la: L, lb: T } }, { id: 2, pos: { x: 0, y: 0, z: 0 }, n: X, area: W * T, ext: { a: Z, b: Y, la: W, lb: T } });
-    const h = heavyOf({ p, body, collider, colliders: [collider], boxes: [{ c: STILL, h: { x: L / 2, y: T / 2, z: W / 2 } }], parts: null, anchor: null, source: this.indexById.get(b.id) ?? -1, bornAt: time, mass: p.def.mass, plates, dims: [L, W, T], asleepSince: null, houses: null, stillSince: null, ignore: null, wind: null, ccd: false, k: this.taken++, slid: 0, snags: 0, snagU: snagDraw(p.id, 0), pin: null });
+    const plates: BodyPlate[] = [{ id: 0, pos: { x: 0, y: 0, z: 0 }, n: Y, area: shape?.plates[1] ?? L * W, ext: { a: X, b: Z, la: L, lb: W } }];
+    if (p.def.bulky) plates.push({ id: 1, pos: { x: 0, y: 0, z: 0 }, n: Z, area: shape?.plates[2] ?? L * T, ext: { a: X, b: Y, la: L, lb: T } }, { id: 2, pos: { x: 0, y: 0, z: 0 }, n: X, area: shape?.plates[0] ?? W * T, ext: { a: Z, b: Y, la: W, lb: T } });
+    const h = heavyOf({ p, body, collider, colliders: [collider], boxes: shape ? [] : [{ c: STILL, h: { x: L / 2, y: T / 2, z: W / 2 } }], ...(shape ? { shape, verts: pointsOf(shape.hull) } : {}), parts: null, anchor: null, source: this.indexById.get(b.id) ?? -1, bornAt: time, mass: p.def.mass, plates, dims: [L, W, T], asleepSince: null, houses: null, stillSince: null, ignore: null, wind: null, ccd: false, k: this.taken++, slid: 0, snags: 0, snagU: snagDraw(p.id, 0), pin: null });
     this.bodies.push(h);
     this.byCollider.set(collider.handle, h);
     p.q = [p.q[0], p.q[1], p.q[2], p.q[3]];
@@ -1401,6 +1411,7 @@ export class HeavyDebris implements HeavySink {
       const state = { t: tr, q, com, v, w: av };
       if (h.vehicle && !asleep) this.grip(h, state);
       const { force: F, torque: Tq } = h.vehicle ? vehicleAero(state, h.vehicle.d, w, this.forces) : rigidAero(state, h.plates, () => w, w, this.forces);
+      if (h.shape) this.shapeForces(h, state, w, F, Tq);
       // Could the wind lift it or push it past friction? (A hinged tree: could the wind's moment
       // about the hinge beat its weight's?)
       const Wt = h.mass * GRAVITY;
@@ -1410,7 +1421,7 @@ export class HeavyDebris implements HeavySink {
       // its weight's grows by HEAVY.hingeWake over that (or a house it touches is rebuilt).
       const excess = h.hinge ? hingeExcess(h.hinge, com, F, Tq, Wt) : 0;
       if (h.hinge) h.lift = this.liftOf(h, com, F, Tq, Wt);
-      const slides = h.vehicle ? !(h.vehicle.holds = this.stays(h, state, w, F)) : !(F.y < Wt && norm(F.x, 0, F.z) < HEAVY.friction * (Wt - F.y));
+      const slides = h.vehicle ? !(h.vehicle.holds = this.stays(h, state, w, F)) : !(F.y < Wt && norm(F.x, 0, F.z) < (h.shape?.roll ? ROUND.rolling : HEAVY.friction) * (Wt - F.y));
       // A body at rest where friction alone wouldn't hold it leans on what does (a house, a
       // snag, another body): as a hinged tree, those hold it in the wind it came to rest in. It
       // wakes when that force changes by HEAVY.hingeWake of itself, in size or direction (Spec 04
@@ -1617,7 +1628,7 @@ export class HeavyDebris implements HeavySink {
           // (Not a hinged tree: its joint holds its foot at the root plate, and a pin sliding it
           // back along the ground would fight the joint; Spec 15 v1.7.)
           // (Nor a vehicle: it is parked on pavement, and what snags a panel it drives over.)
-          if (!h.hinge && !h.vehicle && this.snag(h, terrain, t, r, floor, v)) {
+          if (!h.hinge && !h.vehicle && !h.shape?.roll && this.snag(h, terrain, t, r, floor, v)) {
             t = body.translation();
             v = body.linvel();
           }
@@ -1955,6 +1966,31 @@ export class HeavyDebris implements HeavySink {
     h.slid = 0;
     h.snagU = snagDraw(h.p.id, ++h.snags);
     return true;
+  }
+
+  /** A round body's own forces (Spec 25): its roof's lift while it is upright, and on the ground the resistance to its rolling, which stops it and never turns it back. */
+  private shapeForces(h: Heavy, s: { t: Vec3; q: [number, number, number, number]; v: Vec3; w: Vec3 }, wind: Vec3, F: Vec3, Tq: Vec3): void {
+    const { roll, lift, inertia } = h.shape!;
+    const up = qrot(s.q, { x: 0, y: 1, z: 0 });
+    if (lift > 0 && up.y > 0) {
+      const [x, y, z] = [wind.x - s.v.x, wind.y - s.v.y, wind.z - s.v.z];
+      const along = x * up.x + y * up.y + z * up.z;
+      const f = 0.5 * AIR_DENSITY * Math.max(0, x * x + y * y + z * z - along * along) * lift * up.y;
+      F.x += f * up.x;
+      F.y += f * up.y;
+      F.z += f * up.z;
+    }
+    const w = norm(s.w.x, s.w.y, s.w.z);
+    if (!roll || w < 1e-6) return;
+    h.extent ??= this.extentOf(h);
+    if (s.t.y > h.extent + 1) return;
+    const [x, y, z, k] = s.q;
+    if (this.lowest(h, s.t, { x, y, z, w: k }) - this.floorAt(s.t) > HEAVY.touchGap) return;
+    const least = Math.min(...inertia);
+    const m = Math.min(ROUND.rolling * roll * Math.max(0, h.mass * GRAVITY - F.y), (least * w) / this.world.timestep) / w;
+    Tq.x -= m * s.w.x;
+    Tq.y -= m * s.w.y;
+    Tq.z -= m * s.w.z;
   }
 
   /** On a swept slab whose wind still has it (as `carryOff` would take it then). */

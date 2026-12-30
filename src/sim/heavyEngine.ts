@@ -4,7 +4,7 @@
  * worker it gets the same messages in the same order, so its results are the same.
  */
 import { HEAVY } from "../config/debris";
-import type { DebrisKindDef } from "../config/debris";
+import type { DebrisKindDef, RigidShape } from "../config/debris";
 import { slideAt } from "../core/damage/slide";
 import type { Building } from "../core/damage/types";
 import type { Piece } from "../core/debris/piece";
@@ -51,6 +51,8 @@ export interface HeavyTake {
   tree?: TreeBody;
   /** The wind presses on all its faces (Spec 22 v1.7: a mobile home, a spire). */
   bulky?: true;
+  /** What it is, where not a box (Spec 25: a loose grain bin). */
+  shape?: RigidShape;
 }
 
 /** One debris step, from the sim to the engine. */
@@ -268,7 +270,7 @@ const NOBODY = { id: -1, x: 0, z: 0 } as Building;
 
 /** The engine's stand-in for a sim piece: what the heavy-debris world reads and writes. */
 function stub(t: HeavyTake): Piece {
-  const def = { label: t.label, dims: t.dims, mass: t.mass, ...(t.bulky ? { bulky: true } : {}) } as unknown as DebrisKindDef;
+  const def = { label: t.label, dims: t.dims, mass: t.mass, ...(t.bulky ? { bulky: true } : {}), ...(t.shape ? { shape: t.shape } : {}) } as unknown as DebrisKindDef;
   return enginePiece({
     id: t.key,
     kind: "wallPanel",

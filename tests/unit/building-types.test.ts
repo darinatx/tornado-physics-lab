@@ -17,13 +17,15 @@ import { faceCp } from "../../src/core/damage/loads";
 import { efRating, mphToMs } from "../../src/core/wind/efScale";
 import { createRng } from "../../src/sim/rng";
 
+/** The types built of bays and cells. Round ones, bins and silos: `grain-bins.test.ts` (Spec 25). */
+const SQUARE = BLOCK_TYPE_IDS.filter((t) => !BLOCK_TYPES[t].round);
 /** The types whose parts all stay in place: a mobile home may leave its site whole. */
-const FIXED = BLOCK_TYPE_IDS.filter((t) => !BLOCK_TYPES[t].unit);
-const FRAMED = BLOCK_TYPE_IDS.filter((t) => BLOCK_TYPES[t].family === "framed");
+const FIXED = SQUARE.filter((t) => !BLOCK_TYPES[t].unit);
+const FRAMED = SQUARE.filter((t) => BLOCK_TYPES[t].family === "framed");
 const GLASS_SIDES = (type: BlockTypeId) => BLOCK_TYPES[type].glassFaces ?? [3];
 const make = (type: BlockTypeId, seed = 1, caps?: BlockCapacities, yaw = 0, cls: "weak" | "standard" | "strong" = "standard") =>
   createBlockBuilding(randomBlockSpec(type, 0, createRng(seed), 0, 0, yaw, cls), caps);
-const each = (f: (t: BlockTypeId, seed: number) => void, n = 6) => BLOCK_TYPE_IDS.forEach((t) => Array.from({ length: n }, (_, i) => f(t, i + 1)));
+const each = (f: (t: BlockTypeId, seed: number) => void, n = 6) => SQUARE.forEach((t) => Array.from({ length: n }, (_, i) => f(t, i + 1)));
 const median = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)]!;
 /** Everything unbreakable but the parts given. */
 const only = (type: BlockTypeId, caps: BlockCapacities): BlockCapacities =>
@@ -401,7 +403,7 @@ describe("Spec 22 — building types", () => {
   });
 
   test("BLDG-10: weak buildings go sooner, strong ones later; survey speeds by class", () => {
-    for (const type of BLOCK_TYPE_IDS) {
+    for (const type of SQUARE) {
       const di = BLOCK_TYPES[type].di;
       const structural = [...new Set(Object.values(BLOCK_CALIBRATION_DOD[type]))].filter((d) => d > (BLOCK_TYPES[type].unit ? 2 : 3));
       const med = (cls: "weak" | "standard" | "strong") => {
@@ -1021,7 +1023,7 @@ describe("Spec 22 — building types", () => {
   test("BLDG-20: one color scale: the house DOD with the nearest expected wind", () => {
     const h = DAMAGE_INDICATORS[2].rows;
     for (const [id, di] of Object.entries(DAMAGE_INDICATORS)) {
-      const key = (id === "C-3" ? id : Number(id)) as DiId;
+      const key = (id.startsWith("C-") ? id : Number(id)) as DiId;
       expect(equivalentHouseDod(key, 0)).toBe(0);
       let last = 0;
       for (const r of di.rows) {
@@ -1036,9 +1038,9 @@ describe("Spec 22 — building types", () => {
   });
 
   test("BLDG-30: destroyed on its own table: from the spec's DOD to the last, whatever house DOD its wind equals", () => {
-    const from: Record<string, number> = { 2: 7, 3: 4, 4: 8, 5: 6, 9: 8, 10: 8, 11: 9, 12: 6, 15: 10, 16: 11, 17: 7, 18: 10, 19: 10, 20: 11, 21: 8, 23: 7, "C-3": 6, 1: 7 };
+    const from: Record<string, number> = { 2: 7, 3: 4, 4: 8, 5: 6, 9: 8, 10: 8, 11: 9, 12: 6, 15: 10, 16: 11, 17: 7, 18: 10, 19: 10, 20: 11, 21: 8, 23: 7, "C-3": 6, 1: 7, "C-5": 2 };
     for (const [id, di] of Object.entries(DAMAGE_INDICATORS)) {
-      const key = (id === "C-3" ? id : Number(id)) as DiId;
+      const key = (id.startsWith("C-") ? id : Number(id)) as DiId;
       // Poles aren't buildings.
       expect(destroyedFrom(key), id).toBe(id === "24" ? null : from[id]);
       expect(isDestroyed(key, 0)).toBe(false);
@@ -1057,7 +1059,7 @@ describe("Spec 22 — building types", () => {
           ? (of === "roofLifted" || of === "roofDown") && share >= 0.5
           : ((of === "anyWall" || of === "topTwoWalls") && share >= 0.5) || (of === "frame" && (FRAMED.includes(type) || share >= 0.5)),
       );
-    for (const type of BLOCK_TYPE_IDS) {
+    for (const type of SQUARE) {
       const first = destroyedFrom(BLOCK_TYPES[type].di)!;
       const rows = DOD_RULES[type];
       // (An empty row: this block alone never rates its building that high.)

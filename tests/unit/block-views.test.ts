@@ -71,7 +71,7 @@ describe("typed buildings drawn, inspected and reported", () => {
     }
   });
 
-  test.each(BLOCK_TYPE_IDS)("REND-34: every part of a %s shows exactly while it stands", (type) => {
+  test.each(BLOCK_TYPE_IDS.filter((t) => !BLOCK_TYPES[t].round))("REND-34: every part of a %s shows exactly while it stands", (type) => {
     const b = make(type);
     const t = BLOCK_TYPES[type];
     const metal = t.family === "metal";
@@ -182,7 +182,7 @@ describe("typed buildings drawn, inspected and reported", () => {
     const list = BLOCK_TYPE_IDS.map((t, i) => make(t, i + 1));
     const layer = createBlockLayer();
     layer.sync(list, true);
-    expect(layer.group.children.length).toBe(4); // boxes, gable ends, spires, windows
+    expect(layer.group.children.length).toBe(5); // boxes, gable ends, spires, windows, and one of all bins and silos
     const mesh = layer.group.children[0] as InstancedMesh;
     // Each has a run of slots of its own, with little to spare (REND-44); a whole one only for what can be seen from outside (REND-52).
     const own = list.reduce((n, b) => n + wholeBoxes(b).length, 0);
@@ -194,7 +194,7 @@ describe("typed buildings drawn, inspected and reported", () => {
     list[2]!.rev++;
     layer.sync(list, true);
     expect(mesh.instanceMatrix.version).toBe(v + 1);
-    for (const b of list) {
+    for (const b of list.filter((k) => !BLOCK_TYPES[k.type].round)) {
       b.dod = 6;
       const tint = DOD_COLORS[equivalentHouseDod(b.di, 6)]!;
       expect(count(blockInstances(b, true), tint)).toBeGreaterThanOrEqual(b.nx * b.nz);

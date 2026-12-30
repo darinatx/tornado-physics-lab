@@ -13,12 +13,13 @@ import type { EnvelopeHit, Extent, Plane } from "../impact/envelope";
 import { canPerforate, componentThreshold, drawThreshold, impulseForce } from "../impact/impact";
 import type { Missile } from "../impact/impact";
 import type { Vec3 } from "../math/vec";
+import { heapTop, inRound, isRound, roofOn, roundBayAt, roundPlanes, roundSurfaceAt } from "./round";
 import { BAY, CELL, noParapet } from "./types";
 import type { BlockBuilding, BlockImpact, BlockSurface } from "./types";
 
 export type BlockHit = Omit<EnvelopeHit<BlockSurface>, "plane"> & { plane: number };
 
-/** Plane ids past the solid's own (0–3 the faces, 4 the ground, 5 the roof, or 5 and 6 a pitched
+/** (A bin's or silo's planes are its own: `round.ts`.) Plane ids past the solid's own (0–3 the faces, 4 the ground, 5 the roof, or 5 and 6 a pitched
  *  one's slopes): a parapet's and a spire's is this plus its face, a cross wall's this plus its index. */
 export const ROOF_PLANE = 5;
 export const PARAPET_PLANE = 7;
@@ -40,6 +41,7 @@ const onPiers = (b: Pick<BlockBuilding, "type" | "floorY">): boolean => b.floorY
 
 const planeCache = new WeakMap<BlockBuilding, Plane[]>();
 export function blockPlanes(b: BlockBuilding): Plane[] {
+  if (isRound(b)) return roundPlanes(b);
   let p = planeCache.get(b);
   if (!p) {
     const k = b.rise / (b.depth / 2);
@@ -100,6 +102,7 @@ const planCell = (b: BlockBuilding, x: number, z: number): number => clampIndex(
 
 /** The wall bay on `face` at a local point. */
 export function bayAt(b: BlockBuilding, face: number, l: Vec3): number {
+  if (isRound(b)) return roundBayAt(b, l);
   const t = faceTangent(face);
   const n = face % 2 === 0 ? b.nz : b.nx;
   const len = face % 2 === 0 ? b.depth : b.width;
@@ -125,6 +128,7 @@ const BASE: BlockSurface = { kind: "base", index: 0 };
 
 /** What stands at a local point on plane 0–3 or the roof. */
 export function blockSurfaceAt(b: BlockBuilding, plane: number, l: Vec3): BlockSurface {
+  if (isRound(b)) return roundSurfaceAt(b, plane, l);
   if (b.rolledAt >= 0) return OPEN;
   if (plane === ROOF_PLANE + 1 && !b.rise) return OPEN; // a penthouse's foot
   if (isRoofPlane(plane)) {
@@ -156,7 +160,7 @@ export function blockSurfaceAt(b: BlockBuilding, plane: number, l: Vec3): BlockS
 /** Does what stood at a plane's local point no longer stand? (`blockSurfaceAt`, thin plates too.) */
 export function blockPlaneOpen(b: BlockBuilding, plane: number, l: Vec3): boolean {
   if (b.rolledAt >= 0) return true;
-  if (plane < PARAPET_PLANE) return blockSurfaceAt(b, plane, l).kind === "opening";
+  if (plane < PARAPET_PLANE || isRound(b)) return blockSurfaceAt(b, plane, l).kind === "opening";
   if (plane < SPIRE_PLANE) return standsNot(b, bayAt(b, plane - PARAPET_PLANE, l));
   if (plane < FLOOR_PLANE) return b.spireDown;
   if (plane >= CROSS_PLANE) return !!b.crossDown[plane - CROSS_PLANE];
@@ -296,14 +300,16 @@ const UP: Vec3 = { x: 0, y: 1, z: 0 };
 /** The first thing a moving body meets on its step past this building, or null. */
 export function clipBlock(b: BlockBuilding, from: Vec3, to: Vec3, ext?: Extent): BlockHit | null {
   if (b.rolledAt >= 0) return null;
-  const spire = b.top > b.height && !b.spireDown && !!BLOCK_TYPES[b.type].spire;
-  // Beside it for the whole step: its thin plates stand within its outline, half a wall's thickness out at most.
-  if (!spire && staysOut(b, sidesOf(b), toLocal(b, from), toLocal(b, to), ext, BLOCK_TYPES[b.type].wallThickness / 2)) return null;
-  const h = clipSolid(b, blockPlanes(b), blockSurfaceAt, from, to, ext);
   // A long piece can overlap one wall while moving away from it: not a hit, and it must not hide
   // one on another wall.
   const toward = (h: BlockHit) => ((to.x - from.x) * h.normal.x + (to.y - from.y) * h.normal.y + (to.z - from.z) * h.normal.z) * (h.entering ? -1 : 1) > 0;
-  let solid: BlockHit | null = h && toward(h) && h.surface.kind !== "opening" ? h : null;
+  const stops = (h: BlockHit | null): BlockHit | null => (h && toward(h) && h.surface.kind !== "opening" ? h : null);
+  const spire = b.top > b.height && !b.spireDown && !!BLOCK_TYPES[b.type].spire;
+  // Beside it for the whole step: its thin plates stand within its outline, half a wall's thickness out at most.
+  if (isRound(b)) return stops(clipSolid(b, blockPlanes(b), blockSurfaceAt, from, to, ext));
+  if (!spire && staysOut(b, sidesOf(b), toLocal(b, from), toLocal(b, to), ext, BLOCK_TYPES[b.type].wallThickness / 2)) return null;
+  const h = clipSolid(b, blockPlanes(b), blockSurfaceAt, from, to, ext);
+  let solid = stops(h);
   if (spire) {
     const s = clipSolid(b, spirePlanes(b), () => SPIRE, from, to, ext);
     // (Under the roof a piece can overlap the spire's foot while it falls away from it.)
@@ -329,13 +335,16 @@ export function nearBlock(b: BlockBuilding, x: number, y: number, z: number, rea
  *  for a mobile home's floor (nothing can be under that), or −1. A pitched roof is none. */
 export function floorCellUnder(b: BlockBuilding, p: Vec3): number {
   if (b.rolledAt >= 0) return -1;
-  if (b.stories === 1 && !b.floorY && (b.rise > 0 || p.y < b.height)) return -1;
+  const bin = isRound(b);
+  // (An open bin's or silo's floor is what is in it.)
+  if (bin ? roofOn(b) || heapTop(b) <= 0 : b.stories === 1 && !b.floorY && (b.rise > 0 || p.y < b.height)) return -1;
   const dx = p.x - (b.x + (b.shift?.x ?? 0));
   const dz = p.z - (b.z + (b.shift?.z ?? 0));
   const round = b.width / 2 + b.depth / 2;
   if (dx * dx + dz * dz > round * round) return -1;
   const l = toLocal(b, p);
   if (Math.abs(l.x) > b.width / 2 || Math.abs(l.z) > b.depth / 2) return -1;
+  if (bin) return inRound(b, l.x, l.z) ? BASE_CELL : -1;
   const c = planCell(b, l.x, l.z);
   if (!b.rise && p.y >= b.height && !(b.cellState[c]! & (CELL.roof | CELL.deck))) return c;
   const lid = b.nx * b.nz;
@@ -358,7 +367,7 @@ export function blockUnder(blocks: readonly BlockBuilding[], p: Vec3): { b: Bloc
 }
 
 /** The height of what `floorCellUnder` found (m; 0 for nothing). */
-export const floorY = (b: BlockBuilding, cell: number): number => (cell >= 0 ? b.cells[cell]!.y : cell === BASE_CELL ? b.floorY : 0);
+export const floorY = (b: BlockBuilding, cell: number): number => (cell >= 0 ? b.cells[cell]!.y : cell !== BASE_CELL ? 0 : isRound(b) ? heapTop(b) : b.floorY);
 
 /** A box is on or against a part when it comes this close to it (m): a resting body's contact gap,
  *  and the difference between a part's colliders and its plane. */
@@ -390,6 +399,11 @@ export function blockPartsTouched(b: BlockBuilding, at: Vec3, half: Vec3): strin
     if (l.y + hy >= y && (!story || l.y - hy <= y + b.storyHeight)) for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) out.push(`r:${(story * b.nz + j) * b.nx + i}`);
   }
   if (onPiers(b) && l.y - hy <= b.floorY) out.push("b:0");
+  if (isRound(b)) {
+    if (l.y - hy <= heapTop(b)) out.push("b:0");
+    for (let story = s0; story <= s1; story++) for (let k = 0; k < 4; k++) out.push(`w:${story * 4 + k}`);
+    return out;
+  }
   if (l.y + hy >= b.height && t.spire) out.push("s:0");
   const th = t.wallThickness;
   // Face by face: its bays run toward +z on 0, −x on 1, −z on 2, +x on 3.
@@ -451,6 +465,10 @@ export function solidOverlaps(b: BlockBuilding, pos: Vec3, q: readonly number[],
 
 /** The keys of the parts a failure took: a wide door is in several bays. */
 export function failedPartKeys(b: BlockBuilding, part: BlockPart, index: number): readonly string[] {
+  // (A silo's part is many bays, its cap one cell.)
+  if (isRound(b) && (part === "wall" || part === "foot")) return ["r:0", "b:0", ...b.bays.flatMap((_, i) => (b.bayState[i]! & BAY.wall ? [`w:${i}`] : []))];
+  // What leaned on or stuck in the side that caved in.
+  if (part === "buckle") return b.bays.map((_, i) => `w:${i}`);
   const gate = part === "door" ? b.bays[index]!.gate : undefined;
   if (gate) return gate.bays.map((i) => `w:${i}`);
   const key = failedPartKey(b, part, index);

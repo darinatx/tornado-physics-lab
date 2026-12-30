@@ -29,6 +29,7 @@ import { blockPartsTouched, blockPlaneOpen, blockShiftCarries, blockSurfaceAt, b
 import type { BlockHit } from "../blocks/contact";
 import { blockToWorld } from "../blocks/layout";
 import { blockPieces } from "../blocks/pieces";
+import { bodyMid, isRound } from "../blocks/round";
 import { unitBox, unitFloorBox } from "../blocks/unit";
 import type { BlockBuilding, BlockFailure, BlockImpact } from "../blocks/types";
 import type { Missile } from "../impact/impact";
@@ -2382,8 +2383,9 @@ export class DebrisField {
         if (o.topple) {
           const d = dirToWorld(b, o.topple.d);
           const k = HEAVY.toppleSpeed / o.topple.h;
+          const s = o.topple.over === undefined ? HEAVY.toppleSpeed / 2 : k * o.topple.over;
           p.angVel = { x: k * d.z, y: 0, z: -k * d.x };
-          p.vel = { x: (HEAVY.toppleSpeed / 2) * d.x, y: 0, z: (HEAVY.toppleSpeed / 2) * d.z };
+          p.vel = { x: s * d.x, y: 0, z: s * d.z };
         } else if (!o.lifted && !moves) p.vel = { x: 0, y: 0, z: 0 };
         p.rigid = true;
         this.pieces.push(p);
@@ -2439,7 +2441,7 @@ export class DebrisField {
     if (!body) return;
     const parts = blockPieces(b, rec, this.rng);
     // Its middle, as the parts are placed on the standing unit.
-    const mid = rec.part === "shell" ? unitBox(b).y : unitFloorBox(b).y;
+    const mid = isRound(b) ? bodyMid(b) + 0.02 : rec.part === "shell" ? unitBox(b).y : unitFloorBox(b).y;
     const total = parts.reduce((m, o) => m + o.def.mass * o.represents, 0);
     const scale = (body.def.mass * body.represents) / total;
     if (body.rigid) this.heavy?.drop?.(body);

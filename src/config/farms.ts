@@ -38,7 +38,7 @@ export const FARMS = {
   /** The share of places for a car at the house and in the yard that are taken. */
   taken: 0.75,
   /** Colors (look): red, white and gray barns; the sheds' sheet; galvanized steel. */
-  colors: { barn: [0x8e2f24, 0x8e2f24, 0xe6e2d6, 0x8b857b], barnRoof: [0x6f7174, 0x4d4f52, 0x7b5a45], machine: [0xc9cdcb, 0xb9c4b4, 0xd8d2bd, 0x9fb0ba], machineRoof: [0xaab0b2, 0x8a9296, 0x5f7466], trim: 0xe9e6dc, bin: 0xc3c8ca, binRoof: 0xb2b8bb },
+  colors: { barn: [0x8e2f24, 0x8e2f24, 0xe6e2d6, 0x8b857b], barnRoof: [0x6f7174, 0x4d4f52, 0x7b5a45], machine: [0xc9cdcb, 0xb9c4b4, 0xd8d2bd, 0x9fb0ba], machineRoof: [0xaab0b2, 0x8a9296, 0x5f7466], trim: 0xe9e6dc, bin: 0xc3c8ca, binRoof: 0xb2b8bb, silo: [0xbdb9ae, 0xc8c3b4, 0xaeaba2], siloCap: [0xc9cdcf, 0x9a4a3c, 0xb7bcbe], corn: 0xc99a45, silage: 0x6f6a3c },
 } as const;
 
 /** The most a farmstead's middle may lie from the middle of its piece of land (`c` m a side), along the road (m). */

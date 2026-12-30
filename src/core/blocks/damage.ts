@@ -3,7 +3,7 @@
  * failures, what falls with what, and the degree of damage from what is missing.
  */
 import { AIR_DENSITY } from "../../config/atmosphere";
-import { BLOCK_CAPACITY, BLOCK_CP, BLOCK_PARTS, BLOCK_TYPES, blockClassFactor, DAMAGE_SECTIONS, DOD_RULES, PARTY_GAP, roofCps, UNIT } from "../../config/blockTypes";
+import { BLOCK_CAPACITY, BLOCK_CP, BLOCK_PARTS, BLOCK_TYPES, blockClassFactor, DAMAGE_SECTIONS, DOD_RULES, PARTY_GAP, roofCps, ROUND, UNIT } from "../../config/blockTypes";
 import type { CapacityKey, BlockCapacities, BlockPart, DamageMeasure, DamageRule } from "../../config/blockTypes";
 import { APC_TAU, CP, CP_FREESTANDING, CPI, FRAGILITY } from "../../config/buildings";
 import { MS_PER_MPH } from "../../config/units";
@@ -29,6 +29,7 @@ import {
   SHEAR_MAX,
   wallNet,
 } from "./loads";
+import { boltCount, isRound, riseOf, roundChecks, roundDod, roundScreen, sideAt, storyOf, emptyDown, fullFrom } from "./round";
 import { BAY, BAY_GONE, CELL, CELL_GONE, noParapet } from "./types";
 import type { BlockBuilding, BlockFailure, BlockImpact, BlockScreen, BlockSpec, WallBay } from "./types";
 import { unitBare, tieForce, unitBreakup, unitRoll, unitScreen, unitSlide } from "./unit";
@@ -84,12 +85,16 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
   count("endWall", bays.filter((w) => endWall(w.face)).length);
   count("wall", bays.filter((w) => !endWall(w.face)).length);
   count("panel", bays.length + cells.length);
+  if (t.round) for (const p of ["roof", "buckle", "wall", "foot", "wreck"] as const) total[p] = caps[p] !== undefined ? 1 : 0;
+  if (t.round?.kind === "bin") total.roll = 1;
   count("crossWall", L.crossWalls.length);
   count("frame", framed ? 1 : L.frames.length);
   count("anchorage", L.frames.length);
   count("bracing", L.frames.length ? 1 : 0);
 
-  const height = L.floorY + L.stories * t.height;
+  const story = storyOf(spec);
+  const rise = riseOf(spec);
+  const height = L.floorY + L.stories * story;
   const samples = new Float64Array(L.samples.length * 3);
   L.samples.forEach((s, i) => {
     const w = blockToWorld(spec, s.x, s.y, s.z);
@@ -103,9 +108,9 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     ...spec,
     di: t.di,
     height,
-    storyHeight: t.height,
-    rise: ((t.pitch ?? 0) * spec.depth) / 2,
-    top: height + Math.max(t.parapet, ((t.pitch ?? 0) * spec.depth) / 2, t.spire?.height ?? 0),
+    storyHeight: story,
+    rise,
+    top: height + Math.max(t.parapet, rise, t.spire?.height ?? 0),
     floorY: L.floorY,
     stories: L.stories,
     nx: L.nx,
@@ -134,9 +139,11 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     capBracing: L.frames.length ? cap("bracing") : Infinity,
     capVeneer: each(bays, (w) => (caps.veneer !== undefined && !none(w, BAY.veneer) ? cap("veneer") : Infinity)),
     capSpire: t.spire ? cap("spire") : Infinity,
-    capTies: t.unit ? tieForce(spec.width, cap("ties")) : 0,
+    capTies: t.unit ? tieForce(spec.width, cap("ties")) : t.round?.kind === "bin" && !spec.unbolted ? boltCount(spec) * cap("ties") : 0,
     capTrip: t.unit ? Math.min(1, cap("trip")) : 1,
-    capUnit: t.unit ? { shell: cap("shell"), chassis: cap("chassis"), wreck: cap("wreck") } : { shell: Infinity, chassis: Infinity, wreck: Infinity },
+    capUnit: t.unit ? { shell: cap("shell"), chassis: cap("chassis"), wreck: cap("wreck") } : { shell: Infinity, chassis: Infinity, wreck: t.round ? cap("wreck") : Infinity },
+    capBuckle: t.round ? cap("buckle") : Infinity,
+    capFoot: t.round ? cap("foot") : Infinity,
     bayState: new Uint8Array(bays.length),
     cellState: new Uint8Array(cells.length),
     crossDown: new Uint8Array(L.crossWalls.length),
@@ -147,6 +154,7 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     spireDown: false,
     shift: null,
     rolledAt: -1,
+    dent: -1,
     deficitIn: new Float64Array(L.rooms),
     total,
     lost: Object.fromEntries(BLOCK_PARTS.map((p) => [p, 0])) as Record<BlockPart, number>,
@@ -213,6 +221,7 @@ const anchorSpan = (b: BlockBuilding): number => (b.height / b.depth) ** 2;
  */
 export function blockScreen(b: BlockBuilding): BlockScreen {
   const t = BLOCK_TYPES[b.type];
+  if (t.round) return { inside: Infinity, outside: roundScreen(b) };
   let inside = Infinity;
   let outside = Infinity;
   const into = (cap: number, k: number) => {
@@ -635,6 +644,47 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
     fail("crossWall", i, b.crossWalls[i]!.sample, load, capacity, 1, held);
   };
 
+  if (t.round) {
+    // One thing at a time: what goes changes the loads on the rest.
+    const wind = { x: winds[0]!, z: winds[2]! };
+    let [hit, push] = [-1, 0];
+    for (const [i, p] of pushed) if (p.pa > push) [hit, push] = [i, p.pa];
+    for (const { part, check } of roundChecks(b)) {
+      // (As it first comes down: later it lies where another wind blows.)
+      if (part === "wreck" && (time - b.rolledAt < ROUND.fallTime || time - b.rolledAt > ROUND.fallTime + 1)) return false;
+      // (A hit pushes on the wall as the wind does.)
+      const by = part === "buckle" ? push : 0;
+      const load = sampleQ[0]! * check.load + by;
+      if (load <= check.capacity) continue;
+      hitBy = by ? pushed.get(hit)!.by.missile : undefined;
+      if (part === "roof") {
+        b.cellState[0] = CELL_GONE;
+        b.roofDown = b.roofLifted = 1;
+      } else if (part === "buckle") {
+        // It caves in on the side the wind blows on, or where it was hit.
+        const n = LOCAL_NORMALS[b.bays[Math.max(0, hit)]!.face]!;
+        const x = -(wind.x * b.normals[0]!.x + wind.z * b.normals[0]!.z);
+        const z = -(wind.x * b.normals[1]!.x + wind.z * b.normals[1]!.z);
+        b.dent = by > load / 2 ? sideAt(n.x, n.z) : sideAt(x, z);
+      } else if (part === "roll") b.rolledAt = time;
+      else if (part === "wall" || part === "foot") {
+        // The empty levels, or the full ones under them.
+        const full = fullFrom(b) * 4;
+        // (The cap comes down with what it stands on.)
+        if (!(b.cellState[0]! & CELL.roof)) {
+          b.cellState[0] = CELL_GONE & ~CELL.lifted;
+          b.roofDown = 1;
+          fail("roof", 0, 0, load, check.capacity, -1, part);
+        }
+        for (let i = part === "wall" ? 0 : full; i < (part === "wall" ? full : b.bays.length); i++) b.bayState[i] = BAY_GONE;
+      }
+      fail(part, 0, 0, load, check.capacity, 1);
+      hitBy = undefined;
+      return true;
+    }
+    return false;
+  }
+
   if (t.unit) {
     // First as one body: off its piers, over, and then apart as it lands.
     const q = sampleQ[0]!;
@@ -993,6 +1043,7 @@ function ruleHolds(b: DodState, rule: DamageRule): boolean {
 
 /** Degree of damage from what is missing: the highest row of its DI's table with a rule that holds. */
 export function blockDod(b: DodState): number {
+  if (isRound(b)) return roundDod(b);
   const rows = DOD_RULES[b.type];
   for (let d = rows.length; d > 0; d--) if (rows[d - 1]!.some((r) => ruleHolds(b, r))) return d;
   return 0;

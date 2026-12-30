@@ -6,6 +6,7 @@ import { BLOCK_CLASS_LABEL, BLOCK_PART_UNIT, BLOCK_TYPES, blockPartLabel } from 
 import type { BlockPart, BlockTypeId } from "../../config/blockTypes";
 import { CLASS_LABEL } from "../../config/buildings";
 import { rowEstimate } from "../damage/building";
+import { isBin } from "./round";
 import type { BuildingReport } from "../damage/building";
 import type { BlockBuilding, BlockLoss } from "./types";
 
@@ -37,6 +38,9 @@ export function equivalentHouseDod(di: DiId, dod: number): number {
 
 /** Destroyed: a total loss on the building's own damage table (Spec 22 v1.15), for the live tally and the report alike. */
 export const isDestroyed = (di: DiId, dod: number): boolean => DAMAGE_INDICATORS[di].rows[dod - 1]?.destroyed === true;
+
+/** The same for a typed building: a grain bin that went over is one, whatever its table's row (Spec 25). */
+export const blockDestroyed = (b: Pick<BlockBuilding, "type" | "di" | "dod" | "rolledAt">): boolean => isDestroyed(b.di, b.dod) || (b.rolledAt >= 0 && isBin(b));
 
 /** The first DOD of a table that counts as destroyed (null: none does, as for poles). */
 export const destroyedFrom = (di: DiId): number | null => DAMAGE_INDICATORS[di].rows.find((r) => r.destroyed)?.dod ?? null;

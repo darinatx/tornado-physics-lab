@@ -11,7 +11,7 @@ export const BLOCK_TYPE_IDS = [
   "singleWide", "doubleWide", "apartments", "schoolWing", "schoolGym", "churchNave", "churchSteeple",
   "lowRise", "midRise", "highRise", "hospitalMain", "hospitalWing", "highWing", "highGym", "auditorium", "mallHall", "mallAnchor", "penthouse",
   "oldBrick",
-  "barn", "machineShed",
+  "barn", "machineShed", "farmBin", "commercialBin", "towerSilo",
 ] as const;
 export type BlockTypeId = (typeof BLOCK_TYPE_IDS)[number];
 
@@ -35,12 +35,16 @@ export const BUILDING_KINDS = {
   oldBrick: ["oldBrick"],
   barn: ["barn"],
   machineShed: ["machineShed"],
+  farmBin: ["farmBin"],
+  commercialBin: ["commercialBin"],
+  towerSilo: ["towerSilo"],
 } as const satisfies Record<string, readonly BlockTypeId[]>;
 export type BuildingKind = keyof typeof BUILDING_KINDS;
 export const BUILDING_KIND_IDS = Object.keys(BUILDING_KINDS) as readonly BuildingKind[];
 
 /** Component classes. `panel`, `purlin`, `anchorage`, `bracing` and `frame` are metal buildings';
- *  `slide` to `wreck` are what happens to a mobile home as one body. */
+ *  `slide` to `wreck` are what happens to a mobile home as one body; a grain bin buckles, goes over (`roll`) and folds
+ *  (`wreck`), and a tower silo's `foot` is its full part (Spec 25). */
 export const BLOCK_PARTS = [
   "trim",
   "cover",
@@ -67,6 +71,8 @@ export const BLOCK_PARTS = [
   "shell",
   "chassis",
   "wreck",
+  "buckle",
+  "foot",
 ] as const;
 export type BlockPart = (typeof BLOCK_PARTS)[number];
 
@@ -96,6 +102,8 @@ export const BLOCK_PART_LABEL: Record<BlockPart, string> = {
   shell: "Roof and walls torn off as it rolled",
   chassis: "Undercarriage torn off",
   wreck: "Broken apart",
+  buckle: "Wall buckled",
+  foot: "Full part down",
 };
 
 /** Framed buildings' (Spec 22 v1.11). */
@@ -111,6 +119,9 @@ const FRAMED_LABEL: Partial<Record<BlockPart, string>> = {
 
 /** Barns' and machine sheds' (Spec 25). */
 const BARN_LABEL: Partial<Record<BlockPart, string>> = { trim: "Edge trim", deck: "Roof panels", door: "Large door", roof: "Roof structure (trusses)", wall: "Walls (posts and siding)" };
+
+/** Grain bins' (Spec 25). */
+const BIN_LABEL: Partial<Record<BlockPart, string>> = { roof: "Roof", buckle: "Wall caved in", roll: "Torn off its pad", wreck: "Folded up as it came down" };
 
 /** A part's name on a building whose own differs. */
 export const BLOCK_TYPE_PART_LABEL: Partial<Record<BlockTypeId, Partial<Record<BlockPart, string>>>> = {
@@ -128,6 +139,9 @@ export const BLOCK_TYPE_PART_LABEL: Partial<Record<BlockTypeId, Partial<Record<B
   oldBrick: { trim: "Cornice", glass: "Windows", wall: "Brick walls", roof: "Roof structure (wooden joists)" },
   barn: BARN_LABEL,
   machineShed: BARN_LABEL,
+  farmBin: BIN_LABEL,
+  commercialBin: BIN_LABEL,
+  towerSilo: { roof: "Cap", wall: "Empty part down", foot: "Full part down" },
 };
 /** A type's name for several: "churches". */
 export const blockTypePlural = (type: BlockTypeId): string => {
@@ -163,14 +177,16 @@ export const BLOCK_PART_UNIT: Record<BlockPart, string> = {
   shell: "",
   chassis: "",
   wreck: "",
+  buckle: "",
+  foot: "",
 };
 
 export interface BlockType {
   id: BlockTypeId;
   label: string;
   di: DiId;
-  /** `framed`: a steel or concrete frame holds the floors, roof and façade panels (Spec 22 v1.11). */
-  family: "box" | "metal" | "framed";
+  /** `framed`: a steel or concrete frame holds the floors, roof and façade panels (Spec 22 v1.11); `round`: a bin or silo (Spec 25). */
+  family: "box" | "metal" | "framed" | "round";
   /** Plan ranges (m): along the front (local X), and front to back (local Z). */
   width: readonly [number, number];
   depth: readonly [number, number];
@@ -245,7 +261,78 @@ export interface BlockType {
   spire?: { height: number; width: number; mass: number };
   /** A mobile home as one body (Spec 22, Mobile homes). */
   unit?: UnitType;
+  /** A grain bin or a tower silo (Spec 25). */
+  round?: RoundType;
 }
+
+export interface RoundType {
+  readonly kind: "bin" | "silo";
+  /** Its roof's outline from the eave to the middle: shares of the radius, and heights over the eave in radii. */
+  readonly roof: readonly (readonly [out: number, up: number])[];
+  /** A bin's wall height range (m), and at most how many times its width. */
+  readonly wall?: readonly [number, number];
+  readonly tall?: number;
+  /** A bin's sheet (m), by the width it is good for (m). */
+  readonly sheet?: readonly (readonly [width: number, thick: number])[];
+  /** Vertical stiffeners round its wall. */
+  readonly stiffened?: true;
+  /** Share of them that aren't bolted down. */
+  readonly loose?: number;
+}
+
+/** Bins and silos (Spec 25): lengths in m. */
+export const ROUND = {
+  /** Sides of the polygon they are. */
+  sides: 16,
+  /** Bolts (or a commercial bin's stiffeners) are this far apart round the foot: 5 ft (Wittich & Praeuner 2022). */
+  spacing: 1.52,
+  /** Lift on a cone roof with ribs, of its plan, at half as tall as wide and at as tall as wide (Andrade Júnior & Calil Júnior 2004, table 6). */
+  lift: [0.5, 0.65],
+  /** More pressure inward, all round, where the roof is gone, and what the wall keeps of its strength against buckling (EN 1993-4-1 annex C, table 5.2). */
+  openSuction: 0.6,
+  openStrength: 0.6,
+  /** Buckled: how far the windward side comes in at the eave (of the radius), its drag from then on (a hollow turned to the wind), and what the roof keeps of its strength (estimates). */
+  dent: 0.25,
+  dentDrag: 1.2,
+  dentRoof: 0.6,
+  /** Corrugation: wave length and depth from crest to trough (EN 1993-4-1's l and d). */
+  wave: 0.0676,
+  depth: 0.0127,
+  /** Steel: Young's modulus, shear modulus (Pa), Poisson's ratio, density (kg/m³). */
+  E: 210e9,
+  G: 80.8e9,
+  nu: 0.3,
+  steel: 7850,
+  /** A stiffener: area (m²), second moment (m⁴), its middle outside the wall's (m), torsion constant (m⁴) (estimate: a 75 mm hat of 1.9 mm). */
+  stiffener: { A: 4e-4, I: 4e-7, e: 0.044, J: 5e-10 },
+  /** Wall weight: more sheet than its own area for the waves and laps, and for bolts, doors and ladders; and the stiffeners' (kg/m²). */
+  lap: 1.29,
+  stiffenerMass: 5,
+  /** Roof weight on its plan (kg/m²; Chief's tables: 13.4–15.6), and a silo cap's (estimate). */
+  roofMass: 14.2,
+  capMass: 12,
+  /** Corn: density (kg/m³), and its pressure on the wall times its friction there (of the weight above; EN 1991-4's K 0.4–0.5 and µ 0.4–0.5). */
+  grain: 720,
+  grip: 0.2,
+  /** A bin's fill (Spec 25): empty this often, else partly full (in this range), else full. */
+  empty: 0.5,
+  part: 0.3,
+  partial: [0.15, 0.85],
+  full: 0.95,
+  /** Loose, the body's drag from the side and end on, of its outline. */
+  bodyDrag: 0.6,
+  endDrag: 0.9,
+  /** Folded: how thick, how wide and how long, of what it was. */
+  fold: [0.35, 1.15, 0.92],
+  /** Rolling resistance on soft ground, of its weight (a hard wheel on a field: 0.05–0.15). */
+  rolling: 0.08,
+  /** Least time after it went over at which it can fold (s): its fall over its edge. */
+  fallTime: 1.2,
+  /** A silo: three staves to a level, drag on its outline, silage in it (shares of its height). */
+  level: 2.29,
+  siloDrag: 0.65,
+  silage: [0.1, 0.7],
+} as const;
 
 /** A large door: the face it is in the middle of, and its size (m). */
 export interface Gate {
@@ -321,6 +408,10 @@ export const ENTRY = { width: 0.91, height: 2.13, beside: 0.12 } as const;
 export const GLASS_SILL = 0.3;
 
 const HVAC_MASS = [400, 900] as const;
+
+/** Roof outlines of round buildings: a bin's cone of 27°, a silo's dome in two bands. */
+const CONE = [[1, 0], [0, 0.51]] as const;
+const DOME = [[1, 0], [0.68, 0.42], [0, 0.62]] as const;
 
 export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
   stripMall: {
@@ -1112,6 +1203,94 @@ export const BLOCK_TYPES: Record<BlockTypeId, BlockType> = {
     walls: "metal",
     farm: true,
   },
+  farmBin: {
+    id: "farmBin",
+    label: "Farm grain bin",
+    di: "C-5",
+    family: "round",
+    width: [4.6, 9.1],
+    depth: [4.6, 9.1],
+    height: 6, // drawn (`round.wall`)
+    bay: 5,
+    shopBays: null,
+    glassEvery: 0,
+    glass: { width: 0, height: 0 },
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 0,
+    canopy: 0,
+    hvacPer: 0,
+    hvacMass: HVAC_MASS,
+    bearing: [],
+    columns: false,
+    roofDead: ROUND.roofMass * 9.81,
+    deckDead: 0,
+    wallWeight: 0, // by its sheet (`round.ts`)
+    wallThickness: 0.08,
+    baseStrength: 1,
+    parapetWeight: 0,
+    walls: "metal",
+    round: { kind: "bin", roof: CONE, wall: [4.9, 7.5], tall: 1.2, sheet: [[Infinity, 0.00095]], loose: 0.2 },
+  },
+  commercialBin: {
+    id: "commercialBin",
+    label: "Commercial grain bin",
+    di: "C-5",
+    family: "round",
+    width: [7.3, 11],
+    depth: [7.3, 11],
+    height: 8.5,
+    bay: 5,
+    shopBays: null,
+    glassEvery: 0,
+    glass: { width: 0, height: 0 },
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 0,
+    canopy: 0,
+    hvacPer: 0,
+    hvacMass: HVAC_MASS,
+    bearing: [],
+    columns: false,
+    roofDead: ROUND.roofMass * 9.81,
+    deckDead: 0,
+    wallWeight: 0,
+    wallThickness: 0.08,
+    baseStrength: 1,
+    parapetWeight: 0,
+    walls: "metal",
+    round: { kind: "bin", roof: CONE, wall: [6.4, 10.7], tall: 1.2, sheet: [[9.5, 0.00121], [Infinity, 0.00152]], stiffened: true },
+  },
+  towerSilo: {
+    id: "towerSilo",
+    label: "Tower silo",
+    di: "C-5",
+    family: "round",
+    width: [4.3, 6.1],
+    depth: [4.3, 6.1],
+    height: ROUND.level,
+    stories: [5, 9],
+    bay: 5,
+    shopBays: null,
+    glassEvery: 0,
+    glass: { width: 0, height: 0 },
+    doors: null,
+    door: { width: 0, height: 0 },
+    parapet: 0,
+    canopy: 0,
+    hvacPer: 0,
+    hvacMass: HVAC_MASS,
+    bearing: [],
+    columns: false,
+    roofDead: ROUND.capMass * 9.81,
+    deckDead: 0,
+    wallWeight: 1470, // 64 mm staves, 150 kg/m²
+    wallThickness: 0.064,
+    baseStrength: 1,
+    parapetWeight: 0,
+    walls: "concrete",
+    round: { kind: "silo", roof: DOME },
+  },
 };
 
 /** External pressure coefficients for these buildings; walls use Spec 02's `CP`. Roofs: ASCE 7-10
@@ -1471,6 +1650,11 @@ export const BLOCK_ENGINEERING: Record<BlockTypeId, BlockCapacities> = {
     roof: 1400,
     wall: 4500, // N·m/m: 6 × 6 posts at 2.44 m, 24 MPa
   },
+  // Bins (Spec 25): roof Pa, `buckle` a share of the wall's critical pressure, `ties` N a bolt, `wreck` J/kg.
+  farmBin: { roof: 1000, buckle: 0.45, ties: 10_000, wreck: 120 },
+  commercialBin: { roof: 1400, buckle: 0.45, ties: 22_500, wreck: 120 },
+  // `wall`: a share of the empty part's own weight's moment; `foot` Pa.
+  towerSilo: { roof: 400, wall: 0.5, foot: 1800 },
 };
 
 /** Capacities in use: calibrated (scripts/calibrate-blocks.ts) against each type's damage table. */
@@ -1638,6 +1822,10 @@ export const BLOCK_CAPACITY: Record<BlockTypeId, BlockCapacities> = {
     roof: 1824, // 1.30×
     wall: 2964, // 0.66×
   },
+  farmBin: { roof: 723, buckle: 0.225, ties: 7230, wreck: 120 },
+  // (The farm bin's shares: Spec 25.)
+  commercialBin: { roof: 1012, buckle: 0.225, ties: 16_270, wreck: 120 },
+  towerSilo: { roof: 237, wall: 0.291, foot: 1763 },
 };
 
 /** What a damage rule measures: the lost share of a part, or one of these. */
@@ -1885,6 +2073,10 @@ export const DOD_RULES: Record<BlockTypeId, readonly (readonly DamageRule[])[]> 
   machineShed: barn,
   // Row 3 of all three tables it is rated on.
   penthouse: [[any("trim")], [any("cover")], [any("deck"), any("anyWall"), any("roofDown")], [], [], [], [], [], [], []],
+  // Bins' and silos' are their own (`roundDod`).
+  farmBin: [[], [], []],
+  commercialBin: [[], [], []],
+  towerSilo: [[any("roof")], [any("wall")], [any("foot")]],
 };
 
 /** The DOD each part's capacity is calibrated to (0: fixed at its engineering value). */
@@ -1924,6 +2116,10 @@ export const BLOCK_CALIBRATION_DOD: Record<BlockTypeId, Partial<Record<CapacityK
   // Their walls fall because their roof has gone (Spec 25, decision 6).
   barn: { trim: 1, deck: 2, door: 3, roof: 5, wall: 6 },
   machineShed: { trim: 1, deck: 2, door: 3, roof: 5, wall: 6 },
+  farmBin: { roof: 2, buckle: 1, ties: 2, wreck: 0 },
+  // As built stronger than the table's: only its bolts and stiffeners tell it from a farm's.
+  commercialBin: { roof: 0, buckle: 0, ties: 0, wreck: 0 },
+  towerSilo: { roof: 1, wall: 2, foot: 3 },
 };
 
 /**

@@ -1,6 +1,6 @@
 # Spec 25 — Farm Buildings
 
-Status: Draft (v0.3) — Phase 16, slice E. **Approved so far:** barns and machine sheds (types, damage table, model, weights, strengths, cost, and FARM-02 and FARM-07 as far as they speak of them). Grain bins, tower silos and the farmstead's layout are still a draft. The user agreed on 2026-12-23 that barns and grain silos are built with the rural settlements ([roadmap](../phases/ROADMAP.md)).
+Status: Draft (v0.4) — Phase 16, slice E. **Approved so far:** barns and machine sheds, grain bins and tower silos (types, damage tables, model, weights, strengths, cost, and FARM-02 to FARM-07 as far as they speak of them). The farmstead's layout is still a draft. The user agreed on 2026-12-23 that barns and grain silos are built with the rural settlements ([roadmap](../phases/ROADMAP.md)).
 
 ## Purpose
 
@@ -14,9 +14,9 @@ for their size: an empty one buckles, tears off its bolts and rolls or flies acr
 | Old barn, timber frame (`barn`) | DI 1 (SBO) | 13–18 m along the ridge, 9.5–12.5 across, at most 232 m² (2,500 sq ft); walls 4.2 m, roof 9 in 12; a door 3.6 m wide and 3.7 high in one end | DI 1's typical construction; sizes estimated |
 | Machine shed, post frame (`machineShed`) | DI 1 (SBO) | 15–19 × 10–12.2 m, the same limit; walls 4.1 m, roof 3.6 in 12; a door 6 × 3.5 m in the front or one end | the same |
 | Large machine shed | DI 21 (MBS) | Spec 22's metal building, at its small end | exists |
-| Grain bin, farm | C-5 (Canada) | drawn from the survey below; one documented farm bin is 14.6 m across with 12.8 m walls | Wittich & Praeuner 2022 |
-| Grain bin, commercial | C-5 | the same with stiffened walls | the same |
-| Tower silo, concrete staves | C-5 | 4–10 m across, 20–50 m tall | C-5's typical construction |
+| Grain bin, farm (`farmBin`) | C-5 (Canada) | 4.6–9.1 m across, walls 4.9–7.5; one documented farm bin is 14.6 m across with 12.8 m walls | Wittich & Praeuner 2022; Chief's sizes |
+| Grain bin, commercial (`commercialBin`) | C-5 | 7.3–11 m across, walls 6.4–10.7, stiffened | the same |
+| Tower silo, concrete staves (`towerSilo`) | C-5 | 4.3–6.1 m across, 11.4–20.6 tall | documented farm silos; C-5's typical construction goes to 10 × 50 m |
 
 The US scale has no indicator for bins and silos. Canada's has (C-5), on the same basis: 3-second gusts at 10 m. The church is rated on Canada's scale for the same reason (Spec 22).
 
@@ -95,25 +95,84 @@ Row 7 is "overturning or sliding of the entire structure". Posts set in the grou
 | roof structure | 1,400 Pa | 1,400 | *(estimate)*: designed for 40–47 m/s, about 700 Pa net on a truss, twice that at failure; no tests of the tie found |
 | walls | 4,500 N·m/m | 5,000 | 6 × 6 in post, 24 MPa at failure, every 2.44 m; old barn: heavier posts farther apart *(estimate)* |
 
+### Round buildings
+
+Bins and silos are a family of their own beside Spec 22's box, metal and framed ones (`round`): the same building record, so waiting for the wind, debris, colliders, the inspector, the report and the drawing find them as they find any other, but its own shape, loads and failures.
+
+- **Shape:** a regular polygon of 16 sides with its corners on the circle, a roof of one or two bands of 16 slopes, all of it convex. One list of planes gives the solid debris meets, the colliders and the drawing, so what is seen is what is hit.
+- **Parts:** the wall is four quarters (one a face) on each level, the roof one cell. A bin has one level as high as its wall; a silo one level for every three staves, 2.29 m.
+- **Wind:** one sample at the eave. Every load goes with the velocity pressure there, and none with the pressure inside, except where the roof is gone.
+
 ### Grain bins
 
 A thin cylinder with a cone roof on a concrete pad. What was seen after the 2020 derecho, at one farm with winds over 100 mph: four empty farm bins destroyed (roof torn or caved in, the windward wall buckled, then bolts torn
 out of the concrete; one of the four was crushed by the catwalk between them), and one commercial bin of the same size unharmed. The difference was vertical stiffeners and 3/4 in bolts instead of 1/2 in, both every 5 ft round the base (Wittich & Praeuner 2022).
 
-| State | What happens |
-|---|---|
-| roof | the cone tears off or caves in |
-| wall | the windward side buckles; without its roof the rim has no hoop and gives sooner |
-| anchors | the sum of overturning and uplift against the bolts and the weight |
-| loose | a rigid cylinder in the heavy-debris engine, flattened once buckled: rolls, flies, lands on things |
+| State | Part | What happens |
+|---|---|---|
+| roof | `roof` | the cone tears off in four sections |
+| wall | `buckle` | the windward side caves in above the grain; it still stands |
+| anchors | `roll` | the bolts give and it goes over: from then on one rigid body of all its mass |
+| crushed | `wreck` | the body comes down hard and folds flat, its mass the same |
 
-- **Grain holds it down.** An empty bin weighs a few tonnes, a full one hundreds: how full each is comes from a draw. A full bin can lose its roof, not its footing.
-- **Farm or commercial** is the construction class: Spec 03's weak, standard and strong don't fit a bin.
-- **Calibration:** median winds at C-5's expected speeds for anchored, empty bins, then checked against the survey of all 717: in winds of under 80 to over 120 mph, 119 collapsed, 74 were breached, 40 had minor damage and 484 none.
+**Wall.** Buckles when the wind's pressure on its windward side beats its share of the shell's critical pressure:
+- Load: `q · (1.0 + 0.6 if the roof is gone)`, the stagnation pressure of EN 1993-4-1's annex C and its suction inside an open bin.
+- Strength: `η · p_cr(free height, radius, sheet)`, times 0.6 without the roof. `p_cr` is EN 1993-4-1 § 5.3.4.5's critical pressure of a corrugated wall, smallest over its waves round the wall, with the commercial bin's vertical stiffeners in it. The free height is the wall above the grain. `η` is calibrated.
+- What it does: the facet facing the wind moves in at the eave by a quarter of the radius, leaning from the grain's surface (or the pad) up. The drag coefficient goes to 1.2 (a hollow turned to the wind), and the roof's strength to 0.6.
+
+**Roof.** Lifted off when `q · C_L` beats its weight and its bolts: `C_L` 0.50 at half as tall as wide to 0.65 at as tall as wide (cone of 27° with ribs).
+
+**Going over** about its leeward edge, moments about that edge:
+- For: drag on the wall at half its height, `C_D = π/2 · (0.28 + 0.04 d/H)` from annex C's first cosine (0.50 at d = H), and the roof's lift at the middle.
+- Against: the weight at the middle, the bolts (each `T`, one every 1.52 m round, together as if at the middle), and the grain's friction on the wall, `½ · K μ · ρ g h² · π d` (K μ = 0.2, corn 720 kg/m³).
+- So an empty bin that isn't bolted down goes at about 70 mph by weight alone, where C-5 has 65 and nothing was calibrated; one a tenth full holds a few mph longer, and one half full no wind of the sim's can turn over.
+
+**Loose.** The heavy engine's body is the bin's own shape, buckled or not, roof or not: a convex hull, a thin shell's inertia, plates for the wind of `0.6 · D · H` from the side and `0.9` of its circle end on. It rolls against a resistance of 0.08 of its weight (a hard wheel on soft ground), or it would never stop on level ground, and
+doesn't snag as sliding panels do. A blow of more than 120 J/kg as it comes down (its fall over its edge, and the wind's work on the way, as for a mobile home) folds it: 0.35 as thick, a little wider.
+
+**Farm or commercial** is the type; Spec 03's weak, standard and strong don't fit a bin.
+
+| | Farm bin (`farmBin`) | Commercial bin (`commercialBin`) |
+|---|---|---|
+| Across | 4.6–9.1 m | 7.3–11 |
+| Wall | 4.9–7.5 m, at most as tall as 1.2 × its width | 6.4–10.7 |
+| Sheet | 0.95 mm (20 gauge): what buckles is the thinnest ring *(estimate)* | 1.21, 1.52 (16) from 9.5 m |
+| Stiffeners | none | hat section every 1.52 m, 400 mm², 40 cm⁴, 44 mm outside the wall *(estimate)* |
+| Bolts | ½ in: 10 kN each before it tears out *(estimate)* | ¾ in: 22.5, by their area |
+| Bolted down | four in five *(estimate)* | all |
+| Weight | wall 10.1 kg/m² a mm of sheet, roof 14.2 kg/m² | the same and 5 for the stiffeners |
+
+Corrugation 67.6 × 12.7 mm. The weights give Chief's tables within 10%, and the documented farm bin.
+
+**How full:** half are empty, three in ten hold 15–85%, two in ten are full: a third of all capacity, which is what April and May have.
 
 ### Tower silos
 
-Staves held by hoops: the cap goes first, then the empty part from the top, by overturning at the level of the silage. It breaks into rubble; it doesn't roll.
+Concrete staves held by hoops. The cap goes first, then the empty part from the top, by overturning at the level of the silage. It breaks into rubble; it doesn't roll.
+
+| Part | What it is |
+|---|---|
+| `roof` | the cap: a light steel dome |
+| `wall` | the empty part above the silage: all its levels together, the staves in slabs a quarter round and loose ones |
+| `foot` | the full part, once the empty one is down |
+
+- **Size:** 4.3–6.1 m across, five to nine levels (11.4–20.6 m), staves 64 mm thick, 150 kg/m². C-5 describes silos up to 50 m; farms' were 11–21.
+- **Empty part:** drag `0.65 · D · h` at half the free height against `η · W · D/2`: staves stand on each other, and only the hoops make them one piece, so of its weight's moment about the edge it has a calibrated share.
+- **Full part:** its weight alone would hold it in any wind. C-5 has it down at 121 mph all the same: rusted hoops, which no figure describes. So it has a strength in Pa, calibrated to that row and marked as the table's, not the model's.
+- **Silage:** 10 to 70% of its height *(estimate: filled in autumn, fed out until summer)*. It isn't debris; what is left of a fallen silo is a mound of it.
+
+**DOD:** a bin 1 when buckled, or gone over without bolts; 2 when gone over with them, or its roof is off. A silo 1 cap, 2 empty part, 3 full part. Row 2 on counts as destroyed, and so does a bin that wasn't bolted down and went over (row 1).
+
+**Strengths, engineering values** (then calibrated):
+
+| Part | Farm bin | Commercial | Silo | From |
+|---|---|---|---|---|
+| roof | 1,000 Pa | 1,400 | 400 | *(estimate)*: bin roofs are sold for 35–45 m/s, about 700 Pa of lift at failure; the silo's cap is held by a few clips, half as well |
+| buckle | 0.45 | 0.45 | – | EN 1993-4-1: 0.5 for imperfections over a safety factor of 1.1 |
+| bolts | 10 kN | 22.5 | – | above |
+| wreck | 120 J/kg | 120 | – | *(estimate)* |
+| wall | – | – | 0.5 | *(estimate)* |
+| foot | – | – | 1,800 Pa | row 3 of C-5 |
 
 ### The farmstead
 
@@ -136,9 +195,10 @@ Barns have the framework's own criteria too (BLDG-01 to 34): its tests run over 
 
 ## Cost
 
-- State is one byte and one capacity a part, as in Spec 22; a barn has about 16 wall bays and 12 roof cells, a tenth of a metal building, a bin a dozen parts. They wait for their wind as other buildings do (BLDG-32).
+- State is one byte and one capacity a part, as in Spec 22; a barn has about 16 wall bays and 12 roof cells, a tenth of a metal building, a bin five. They wait for their wind as other buildings do (BLDG-32).
+- **Bins and silos:** one collider each while the roof is on (a hull of 33 points), one check of three or four products a step in the wind that can hurt them. Loose, a bin is one body with one hull; a silo breaks into about 20 slabs. Drawn from one mesh a tile.
 - **Barns add no new kind of work**: box colliders, wind at one sample (under 40 m long), pieces as Spec 22's. Nothing is computed for one while its wind is calm. The door is one flag on two or three bays.
-- A rural map has 10 to 20 farmsteads, so far fewer buildings under the core than any town. A loose bin is one more heavy body with one collider.
+- A rural map has 10 to 20 farmsteads, so far fewer buildings under the core than any town. 
 
 ## What it can meet
 
@@ -152,14 +212,22 @@ Each pair gets a direct test of about a second when both exist: ground without a
 4. A door is one part over several bays (v0.3): 3.6 to 6 m doors don't fit a 2.44 m bay, and a wider bay would tear the roof off in slabs of 5 × 6 m.
 5. The soil gives way before the post (v0.3): the usual embedment formula (non-constrained post, 1.2 m deep, average clay) gives about 1.4 kN·m per m of wall at failure against the post's 4.5, so a wall without its roof keeps 0.3.
 6. Wall collapse comes from the roof's loss (v0.3), so their row sets the roof's strength or theirs, whichever governs, as for a big box.
+7. Bins and silos are a family of their own inside Spec 22's framework (v0.4), not boxes with a round look: their loads (stagnation, buckling, going over) have nothing in common with a wall bay's, but everything around them does.
+8. A polygon of 16 sides (v0.4): 2% off the circle at most, 9 cm on a 9 m bin. The drawing has the same 16, so nothing stops short of what is seen or sinks into it.
+9. The cone's lift is Andrade and Calil's (v0.4). Kebeli's measurements are a third of it; theirs is the higher and the one with totals, and with it an unbolted bin goes over at C-5's own speed.
+10. Buckling by the Eurocode's formula times one calibrated share (v0.4), so size, sheet, stiffeners and grain act as they should and only the imperfections are fitted.
+11. The dent is one flat plane that leans in (v0.4): a real one is a hollow with folds. A flat one keeps the shape convex, one hull and one drawing for it.
+12. A bin folds in one step (v0.4) at an energy, as a mobile home breaks up: nothing published says at which.
+13. Rolling resistance (v0.4) belongs to round bodies alone: boxes stop by friction. Surveyed bins went 37–457 m, which the check on the way holds them to.
 
 ## Simplifications / out of scope
 
 - No hayloft or floor over a barn, no stalls or lean-tos; machinery and hay inside aren't debris.
 
 - No livestock, center pivots (Phase 18), hoop barns or grain elevators; catwalks between bins aren't modelled, though one crushed a bin in the survey.
-- Grain spilled from a torn bin isn't debris.
-- A bin buckles in steps (whole, buckled, flattened), not as a deforming shell.
+- Grain spilled from a torn bin isn't debris, and light scraps that fall into an open bin or silo sink into what is in it.
+- A bin buckles in steps (whole, buckled, folded), not as a deforming shell; the unloading tube, ladder and a silo's chute aren't modelled.
+- Bins in a row are loaded as if each stood alone: annex C's grouped bins have less suction and the same push in front.
 
 ## Published figures
 
@@ -175,8 +243,12 @@ Read for slice A; all of them, with how each was seen, in [Phase 16's sources](.
 - **Barns:** posts of 6 × 6 in or three plies, 2.44 m apart, 1.07–1.22 m in the ground with a concrete collar against uplift (Portage MI's standard; NFBA's worked example). 29-gauge roofing 2.8 kg/m², allowed 2.7 kPa of uplift with its screws on purlins 0.61 m apart, 4.5 with more screws. Designed for 40–47 m/s.
 - **Stave silos:** staves of 762 × 254 × 64 mm, so an empty wall of about 150 kg/m² *(worked out)*. One hoop a stave (0.76 m) in the upper 6–8 m, two below, three at the foot; rods of 14–17 mm (Minnesota 1937, silos of 11–15 m).
 
-**Not found, to decide in slice E:** pressures on a bin's cone roof; the buckling pressure of a corrugated wall without stiffeners, and what such a bin weighs; the strength of a barn's tie from truss to post and of its door; wind bracing of stave silos, and hoops for those of 20–50 m; how full single bins are.
-Two papers that may have them have to be fetched by hand: Ruder's thesis on wind damage to bins (University of Nebraska, 2022) and the Natural Resources Conservation Service's design guide PA-12 for post-frame buildings.
+- **Lift on a cone roof** (27°, wind tunnel): 0.50 of its plan with ribs and 0.55 smooth on a bin half as tall as wide, 0.65 and 0.75 at as tall as wide; no drag to speak of (Andrade Júnior & Calil Júnior 2004, table 6). Kebeli's cones of 30° had means of −0.20 to −0.25 (in Rodrigues et al. 2024).
+- **Buckling of a corrugated wall:** EN 1993-4-1 § 5.3.4.5 and § 4.4: 1.7 kPa for 1.2 mm, 9.1 m across and 7.5 m tall *(worked out)*.
+- **Tower silos on the Plains:** in 1914 Kansas had 6,510 and Nebraska 3,240, Wisconsin 41,535 and Iowa 16,236. In 2011 281,787 silos were in use in the country, 130,515 of them towers over 30 ft. No figure by farm.
+
+**Not found,** so estimated: the strength of a barn's tie from truss to post and of its door, what a bin's bolt holds in its pad, a bin roof's fasteners, a stave silo's resistance to wind, at what blow a bin folds, how full single bins are.
+Two papers that may have some of it have to be fetched by hand: Ruder's thesis on wind damage to bins (University of Nebraska, 2022) and the Natural Resources Conservation Service's design guide PA-12 for post-frame buildings.
 
 ## Sources
 
@@ -185,10 +257,15 @@ Two papers that may have them have to be fetched by hand: Ruder's thesis on wind
 - Wittich, C. E. & Praeuner, B. (2022), "Case Study Evaluation of Farm and Commercial Grain Bins during the August 2020 Iowa Derecho Windstorm" ([PDF](https://par.nsf.gov/servlets/purl/10385016)).
 - Troulis, E. et al. (2022), "Functionality Recovery of Steel Grain Bins in Rural Communities Following the August 2020 Iowa Derecho" ([PDF](https://par.nsf.gov/servlets/purl/10398303)).
 
+- Andrade Júnior, L. J. & Calil Júnior, C. (2004), wind pressures on low cylindrical silos with cone roofs, *Engenharia Agrícola* 24(3), 512–526 ([PDF](https://www.scielo.br/pdf/eagri/v24n3/a04v24n3.pdf)).
+- Rodrigues, F. et al. (2024), *Engenharia Agrícola* 44, e20240050 ([page](https://www.scielo.br/j/eagri/a/5XpcSyptggPQspJMDmcv36n/)).
+- EN 1993-4-1:2007, *Design of steel structures, Part 4-1: Silos*.
+
 Read for this draft: the parts used of the two scales, the case study whole, and the results of the second survey.
 
 ## Changelog
 
+- v0.4 (2026-12-30, Phase 16 slice E): grain bins and tower silos settled and approved: the round family, its shape, the bins' buckling, lift, bolts and rolling, the silo's three parts, sizes, weights, strengths, how full they are. The user liked the barns' look and breakup.
 - v0.3 (2026-12-30, Phase 16 slice E): barns and machine sheds settled and approved: two types of Spec 22's box family, their parts, weights, strengths, DOD rules and cost. Bins, silos and the farmstead stay a draft.
 - v0.2 (2026-12-28, Phase 16 slice A): "Still to find" is replaced by what was found, and by what wasn't. Nothing in the model changed; a bin that has lost its roof now has figures for how much sooner its wall gives. Still a draft.
 - v0.1 (2026-12-28): first draft.

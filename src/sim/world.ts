@@ -23,7 +23,7 @@ import type { DiId } from "../config/damageIndicators";
 import { blockQuietRise, createBlocks, rateBuilding, updateBlockBuilding, ventBlock } from "../core/blocks/damage";
 import { BlockGrid } from "../core/blocks/contact";
 import { sampleWinds } from "../core/blocks/passes";
-import { equivalentHouseDod, isDestroyed } from "../core/blocks/rating";
+import { blockDestroyed, equivalentHouseDod, isDestroyed } from "../core/blocks/rating";
 import type { BlockSpec, BlockBuilding, BlockFailure } from "../core/blocks/types";
 import { isLead, worldToBlock } from "../core/blocks/layout";
 import { mixedTownPlan } from "./mixedTown";
@@ -223,10 +223,10 @@ export function worldOf(town: TownLayout): World {
   let destroyed = 0;
   let version = 0;
   /** A building's DOD changed: its place in the histogram, and whether it is destroyed (Spec 22 v1.15). */
-  function recount(di: DiId, before: number, now: number): void {
+  function recount(di: DiId, before: number, now: number, was = isDestroyed(di, before), is = isDestroyed(di, now)): void {
     histogram[equivalentHouseDod(di, before)]!--;
     histogram[equivalentHouseDod(di, now)]!++;
-    destroyed += Number(isDestroyed(di, now)) - Number(isDestroyed(di, before));
+    destroyed += Number(is) - Number(was);
   }
   const p = { x: 0, y: 0, z: 0 };
   const changes = new ChangeLog();
@@ -280,6 +280,7 @@ export function worldOf(town: TownLayout): World {
       // A building of several blocks has one rating and counts once (Spec 22 v1.7).
       const lead = b.members?.[0] ?? b;
       const before = lead.dod;
+      const was = blockDestroyed(lead);
       const peak = b.peakMph;
       sampleWinds(b, s, terrain, winds);
       const deficit = pressureAt(b.x, b.z, s);
@@ -295,7 +296,7 @@ export function worldOf(town: TownLayout): World {
         changed = true;
         if (b.members) rateBuilding(b.members);
         for (const m of b.members ?? [b]) changes.add(numbers.get(m)!);
-        if (lead.dod !== before) recount(lead.di, before, lead.dod);
+        if (lead.dod !== before || blockDestroyed(lead) !== was) recount(lead.di, before, lead.dod, was, blockDestroyed(lead));
       }
       if (b.peakMph !== peak) blockPeaks.set(j, b.peakMph);
     }

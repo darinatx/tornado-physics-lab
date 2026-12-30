@@ -12,6 +12,7 @@ import { BLOCK_TYPES } from "../config/blockTypes";
 import { bayOpening, CROSS_PLANE, FLOOR_PLANE, FLOOR_T, PARAPET_PLANE, ROOF_PLANE, SPIRE_PLANE } from "../core/blocks/contact";
 import { createBlocks } from "../core/blocks/damage";
 import { bayCenter, blockToWorld } from "../core/blocks/layout";
+import { cornersOf, facesOf, heapTop, isRound, roofOn, roundPlanes, wallTop } from "../core/blocks/round";
 import { BAY, CELL, noParapet } from "../core/blocks/types";
 import type { BlockBuilding, BlockSpec } from "../core/blocks/types";
 import { faceTangent } from "../core/damage/layout";
@@ -29,13 +30,15 @@ export interface BlockTownState {
   /** A mobile home off its piers, and rolled over (s; −1: no). */
   shift: { x: number; z: number } | null;
   rolledAt: number;
+  /** The side a bin's wall caved in on (−1: none). */
+  dent: number;
 }
 
-export const blockTownState = (index: number, b: BlockBuilding): BlockTownState => ({ index, bay: b.bayState.slice(), cell: b.cellState.slice(), cross: b.crossDown.slice(), spire: b.spireDown, shift: b.shift && { ...b.shift }, rolledAt: b.rolledAt });
+export const blockTownState = (index: number, b: BlockBuilding): BlockTownState => ({ index, bay: b.bayState.slice(), cell: b.cellState.slice(), cross: b.crossDown.slice(), spire: b.spireDown, shift: b.shift && { ...b.shift }, rolledAt: b.rolledAt, dent: b.dent });
 
 /** An engine's own copies of the typed buildings (never the sim's objects), as built. */
 export const blockCopies = (blocks: readonly BlockBuilding[]): BlockBuilding[] =>
-  blocks.map((b) => ({ ...b, bayState: new Uint8Array(b.bays.length), cellState: new Uint8Array(b.cells.length), crossDown: new Uint8Array(b.crossWalls.length), spireDown: false, shift: null, rolledAt: -1, rev: 0 }));
+  blocks.map((b) => ({ ...b, bayState: new Uint8Array(b.bays.length), cellState: new Uint8Array(b.cells.length), crossDown: new Uint8Array(b.crossWalls.length), spireDown: false, shift: null, rolledAt: -1, dent: -1, rev: 0 }));
 
 export function applyBlockState(b: BlockBuilding, st: BlockTownState): void {
   b.bayState.set(st.bay);
@@ -44,6 +47,7 @@ export function applyBlockState(b: BlockBuilding, st: BlockTownState): void {
   b.spireDown = st.spire;
   b.shift = st.shift && { ...st.shift };
   b.rolledAt = st.rolledAt;
+  b.dent = st.dent;
   b.rev++;
 }
 
@@ -57,6 +61,8 @@ export const workerBlocks = (m: { seed: number; houses?: readonly unknown[]; blo
 const FRICTION = 0.6;
 /** Roof thickness (m); its top is the roof's surface. */
 const ROOF_T = 0.2;
+/** A bin's or silo's wall once it is open (m): inward from its face. */
+const ROUND_T = 0.3;
 /** The bits that change a bay's shape. */
 const SHAPE = BAY.wall | BAY.glass | BAY.door | BAY.parapet;
 
@@ -73,6 +79,9 @@ export class BlockColliders {
   /** A mobile home's piers and floor. */
   private base: RAPIER.Collider | null = null;
   private spire: RAPIER.Collider | null = null;
+  /** A bin's or silo's own, and its planes they were made from. */
+  private round: RAPIER.Collider[] = [];
+  private roundOf: unknown = null;
   /** Where the building stood when they were last placed. */
   private at: { x: number; z: number };
 
@@ -93,6 +102,10 @@ export class BlockColliders {
     this.at = { x: b.shift?.x ?? 0, z: b.shift?.z ?? 0 };
     // A mobile home that has rolled: nothing of it stands.
     if (b.rolledAt >= 0) return;
+    if (isRound(b)) {
+      this.sync();
+      return;
+    }
     // A framed building's floors never go: one each, in the place of their first cell's.
     for (let c = lids; c < b.cells.length; c += lids) this.cell[c] = this.box(0, b.cells[c]!.y - FLOOR_T / 2, 0, b.width / 2, FLOOR_T / 2, b.depth / 2, 0, FLOOR_PLANE);
     for (let c = 0; c < lids; c++) {
@@ -178,6 +191,7 @@ export class BlockColliders {
   sync(): void {
     const b = this.b;
     if (b.rolledAt >= 0) return this.dispose();
+    if (isRound(b)) return this.syncRound();
     const T = BLOCK_TYPES[b.type];
     const t = T.wallThickness / 2;
     const out: RAPIER.Collider[] = [];
@@ -282,6 +296,32 @@ export class BlockColliders {
     this.colliders = [...this.bay.flat(), ...this.cell.filter((c) => c !== null), ...this.cross.filter((c) => c !== null), ...this.gable.values()];
     if (this.base) this.colliders.push(this.base);
     if (this.spire) this.colliders.push(this.spire);
+  }
+
+  /** A bin or silo: one hull while its roof is on; open, its wall side by side and what lies in it. */
+  private syncRound(): void {
+    const b = this.b;
+    const planes = roundPlanes(b);
+    if (planes === this.roundOf) return;
+    this.roundOf = planes;
+    const old = this.round;
+    this.round = [];
+    const deep = (y: number) => (y <= 1e-6 ? -this.footing : y);
+    const add = (list: readonly number[], plane: number) => this.round.push(this.hull(Array.from({ length: list.length / 3 }, (_, i) => [list[3 * i]!, deep(list[3 * i + 1]!), list[3 * i + 2]!] as [number, number, number]), plane));
+    const faces = facesOf(planes);
+    if (roofOn(b)) add(cornersOf(faces), 0);
+    else if (wallTop(b) > 0) {
+      const heap = heapTop(b);
+      for (const { plane, pts } of faces) {
+        const { n } = planes[plane]!;
+        // (Neither its foot nor its open top.)
+        if (Math.abs(n.y) > 0.99) continue;
+        add(cornersOf([{ plane, pts }, { plane, pts: pts.map((p) => ({ x: p.x - ROUND_T * n.x, y: p.y, z: p.z - ROUND_T * n.z })) }]), plane);
+      }
+      if (heap > 0) add(cornersOf(facesOf(planes.map((p) => (p.n.y === 1 ? { ...p, d: heap } : p)))), ROOF_PLANE);
+    }
+    if (old.length) this.gone(old);
+    this.colliders = this.round;
   }
 
   dispose(): void {

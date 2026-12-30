@@ -2,7 +2,7 @@
  * The EF scale's damage tables (Spec 22): expected, lower-bound and upper-bound wind speeds, mph,
  * 3-s gust at 10 m over open terrain. DI 2–23: WSEC, "A Recommendation for an Enhanced Fujita
  * Scale" (2006), read from spc.noaa.gov/efscale. C-3: Environment Canada's EF scale, heritage
- * churches (km/h, converted). DI 1: the 2006 report's page A-2 (Spec 25). Texts are short forms of the scale's own.
+ * churches (km/h, converted). C-5: revision 3d of 2026, farm silos and grain bins; DI 1: the 2006 report's page A-2 (Spec 25). Texts are short forms of the scale's own.
  */
 import { DI2_DODS } from "./buildings";
 
@@ -20,7 +20,7 @@ export interface DodRow {
   destroyed?: true;
 }
 
-export type DiId = 1 | 2 | 3 | 4 | 5 | 9 | 10 | 11 | 12 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 23 | 24 | "C-3";
+export type DiId = 1 | 2 | 3 | 4 | 5 | 9 | 10 | 11 | 12 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 23 | 24 | "C-3" | "C-5";
 
 export interface DamageIndicator {
   name: string;
@@ -296,6 +296,16 @@ export const DAMAGE_INDICATORS: Record<DiId, DamageIndicator> = {
       row(5, 140, 118, 162, "Over 80% of the roof structure removed; walls partly collapsed; bell tower damaged"),
       lost(row(6, 168, 143, 193, "Roof gone, many walls collapsed, bell tower mostly destroyed")),
       lost(row(7, 196, 171, 221, "Complete destruction")),
+    ],
+  },
+  "C-5": {
+    name: "Farm silo or grain bin",
+    code: "C-5",
+    rows: [
+      row(1, 65, 56, 75, "Silo cap blown off; empty bin buckled, or rolled if it isn't bolted down"),
+      lost(row(2, 93, 75, 112, "Empty part of a silo down; bolted empty bin lofted or rolled; roof off a bin")),
+      // (No upper bound in the scale: as far over as its lower one is under.)
+      lost(row(3, 121, 90, 152, "Full part of a silo down")),
     ],
   },
 };

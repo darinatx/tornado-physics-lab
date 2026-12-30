@@ -23,6 +23,21 @@ export interface DebrisKindDef {
   /** A box as thick as it is wide: as a rigid body the wind presses on all its faces, not just
    *  its broad one (Spec 22: a rolled mobile home, a spire). */
   bulky?: true;
+  /** What it is as a rigid body, where that isn't a box (Spec 25: a loose grain bin). */
+  shape?: RigidShape;
+}
+
+/** A rigid body of another shape than its box, in its own frame about its center of mass. */
+export interface RigidShape {
+  /** Its convex hull's points (m): x, y, z after each other. */
+  readonly hull: readonly number[];
+  /** Moments of inertia about its own axes (kg·m²), and the plate areas the wind presses on along each (m²). */
+  readonly inertia: readonly [number, number, number];
+  readonly plates: readonly [number, number, number];
+  /** The radius it rolls on (m); 0: it doesn't roll. */
+  readonly roll: number;
+  /** Its roof's lift along its own +Y while that points up, a coefficient times an area (m²). */
+  readonly lift: number;
 }
 
 export const sheet = (label: string, L: number, W: number, T: number, mass: number): DebrisKindDef => ({
@@ -105,6 +120,8 @@ export const DEBRIS_KINDS = {
   /** Component-shaped, sizes and masses from the building: a mobile home rolled off its piers,
    *  what is left of one as it comes apart, a church's spire. */
   mobileHome: { ...compact("Mobile home", 20, 4.3, 2.6, 8000), bulky: true },
+  /** A grain bin torn off its pad (Spec 25), round or folded up: sized from the bin. */
+  grainBin: { ...compact("Grain bin", 7, 7, 6, 2500), bulky: true },
   floorSection: sheet("Floor section", 5, 4, 0.3, 1500),
   spire: { ...compact("Spire", 8, 2.3, 2.3, 1500), bulky: true },
   /** Half a wood roof truss with its share of the ceiling (2×4 chords and webs, ~9 kg/m). */
@@ -125,7 +142,7 @@ export const TREE_BODY_KINDS: ReadonlySet<DebrisKind> = new Set(["treeTop", "fal
 export const COMPONENT_KINDS: ReadonlySet<DebrisKind> = new Set(["wallPanel", "roofPanel", "deckSheet", "garageDoor", "porchRoof", "cabinet", "appliance", "furniture", "mattress", "fixture", "metalSheet", "joist", "rooftopUnit", "canopy", "mobileHome", "floorSection", "spire", "truss"]);
 
 /** Drawn with the typed buildings (Spec 22), not as boxes. */
-export const BLOCK_BODY_KINDS: ReadonlySet<DebrisKind> = new Set(["mobileHome", "spire"]);
+export const BLOCK_BODY_KINDS: ReadonlySet<DebrisKind> = new Set(["mobileHome", "spire", "grainBin"]);
 
 /**
  * Representative pieces released per failure (Spec 04 v1.4). Component-shaped pieces (wall

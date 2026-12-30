@@ -3,6 +3,7 @@
  * updated at fixed sim times as buildings lose height.
  */
 import { BLOCK_BARE_FRAME, BLOCK_TYPES } from "../config/blockTypes";
+import { riseOf, roofOn, storyOf, wallTop } from "../core/blocks/round";
 import { TERRAIN } from "../config/terrain";
 import { TREES } from "../config/trees";
 import { RoughnessBuilder } from "../core/terrain/roughness";
@@ -60,6 +61,12 @@ export function obstacleOf(bIn: Building | HouseSpec): Obstacle {
 export function blockObstacle(b: BlockBuilding): Obstacle {
   const T = BLOCK_TYPES[b.type];
   if (T.onRoof) return { x: b.x, z: b.z, footprint: 0, frontal: 0, height: 0, rubble: 0 };
+  if (T.round) {
+    // Round: as wide from everywhere.
+    const plan = (Math.PI / 4) * b.width * b.depth;
+    const h = b.rolledAt >= 0 ? 0 : wallTop(b) + (roofOn(b) ? b.rise / 2 : 0);
+    return { x: b.x, z: b.z, footprint: h > 0 ? plan : 0, frontal: b.width * h, height: h, rubble: 0 };
+  }
   const footprint = b.width * b.depth;
   const projW = (2 / Math.PI) * (b.width + b.depth);
   let len = 0;
@@ -88,9 +95,10 @@ export function blockObstacles(b: BlockBuilding): Obstacle[] {
 export function blockAsBuilt(b: BlockSpec): Obstacle[] {
   const T = BLOCK_TYPES[b.type];
   if (T.onRoof) return [];
-  const footprint = b.width * b.depth;
-  const height = (b.elevation ?? T.unit?.floor ?? 0) + (b.stories ?? 1) * T.height;
-  const mid = height + (T.pitch ? (T.pitch * b.depth) / 4 : 0);
+  const footprint = (T.round ? Math.PI / 4 : 1) * b.width * b.depth;
+  const height = (b.elevation ?? T.unit?.floor ?? 0) + (b.stories ?? 1) * storyOf(b);
+  const mid = height + (T.pitch || T.round ? riseOf(b) / 2 : 0);
+  if (T.round) return shared(b, { x: b.x, z: b.z, footprint, frontal: b.width * mid, height: mid, rubble: 0 });
   return shared(b, { x: b.x, z: b.z, footprint, frontal: (2 / Math.PI) * (b.width + b.depth) * (T.family === "framed" ? height : mid), height: T.family === "framed" ? height : mid, rubble: 0 });
 }
 

@@ -8,6 +8,7 @@ import { LAB } from "../config/structure";
 import { LAB_LAUNCH, LAB_LAYOUT, LAB_PASS_CALM_MPH, REFERENCE_MISSILES } from "../config/lab";
 import type { ConstructionClass } from "../config/buildings";
 import { BLOCK_TYPES } from "../config/blockTypes";
+import { riseOf, storyOf } from "../core/blocks/round";
 import type { BuildingKind } from "../config/blockTypes";
 import { createBlocks } from "../core/blocks/damage";
 import { buildingSpecs, footprint } from "../core/blocks/layout";
@@ -416,8 +417,8 @@ function typedRoof(list: readonly BlockSpec[]): { x: number; z: number; wallHeig
   return list.flatMap((b) => {
     const f = footprint([b]);
     const t = BLOCK_TYPES[b.type];
-    const wallHeight = (t.unit?.floor ?? 0) + (b.stories ?? 1) * t.height;
-    return [f.x0, f.x1].flatMap((x) => [f.z0, f.z1].map((z) => ({ x, z, wallHeight, roofRise: ((t.pitch ?? 0) * b.depth) / 2 })));
+    const wallHeight = (t.unit?.floor ?? 0) + (b.stories ?? 1) * storyOf(b);
+    return [f.x0, f.x1].flatMap((x) => [f.z0, f.z1].map((z) => ({ x, z, wallHeight, roofRise: riseOf(b) })));
   });
 }
 

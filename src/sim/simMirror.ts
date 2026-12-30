@@ -205,7 +205,7 @@ function applyHouse(b: Building, m: HouseMsg): void {
 }
 
 /** What changes in a typed building; its layout is rebuilt from the seed. */
-const BLOCK_STATE = ["bayState", "cellState", "crossDown", "frameDown", "anchorDown", "hanging", "bracingDown", "spireDown", "shift", "rolledAt", "lost", "roofDown", "roofLifted", "log", "dod", "ownDod", "rev", "screen"] as const;
+const BLOCK_STATE = ["bayState", "cellState", "crossDown", "frameDown", "anchorDown", "hanging", "bracingDown", "spireDown", "shift", "rolledAt", "dent", "lost", "roofDown", "roofLifted", "log", "dod", "ownDod", "rev", "screen"] as const;
 export type BlockState = Pick<BlockBuilding, (typeof BLOCK_STATE)[number]>;
 function blockState(b: BlockBuilding): BlockState {
   return Object.fromEntries(BLOCK_STATE.map((k) => [k, b[k]])) as unknown as BlockState;

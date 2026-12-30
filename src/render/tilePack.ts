@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { SCENE_LIGHTS, TOWN_VIEW } from "../config/render";
 import { TILE } from "../config/towns";
 import { BLOCK_TYPES } from "../config/blockTypes";
+import { riseOf, storyOf } from "../core/blocks/round";
 import { createBlocks } from "../core/blocks/damage";
 import { blockRoofColor, blockWallColor } from "../core/blocks/pieces";
 import type { BlockSpec } from "../core/blocks/types";
@@ -108,15 +109,17 @@ export function packHouse(b: HouseSpec, cx: number, cz: number): number[] {
 export function packTyped(b: BlockSpec, cx: number, cz: number): number[] {
   const t = BLOCK_TYPES[b.type];
   const top = heightOf(b);
-  const rise = Math.max(((t.pitch ?? 0) * b.depth) / 2, t.spire?.height ?? 0);
-  return [signed(b.x - cx), signed(b.z - cz), pair(b.width, b.depth), pair(top, rise), blockWallColor(b), blockRoofColor(b), turnOf(b.yaw), 0];
+  const rise = Math.max(riseOf(b), t.spire?.height ?? 0);
+  // (A bin or silo as wide as a square of its area.)
+  const k = t.round ? Math.sqrt(Math.PI / 4) : 1;
+  return [signed(b.x - cx), signed(b.z - cz), pair(k * b.width, k * b.depth), pair(top, rise), blockWallColor(b), blockRoofColor(b), turnOf(b.yaw), 0];
 }
 /** A barn or a bin as a plain box with a gable: a bin as wide as a square of its area. */
 export function packShed(b: Shed, cx: number, cz: number): number[] {
   const k = b.kind === "bin" ? Math.sqrt(Math.PI / 4) : 1;
   return [signed(b.x - cx), signed(b.z - cz), pair(k * b.width, k * b.depth), pair(b.wall, b.rise), b.color, b.roof, turnOf(b.yaw), 0];
 }
-const heightOf = (b: BlockSpec): number => (b.elevation ?? BLOCK_TYPES[b.type].unit?.floor ?? 0) + (b.stories ?? 1) * BLOCK_TYPES[b.type].height;
+const heightOf = (b: BlockSpec): number => (b.elevation ?? BLOCK_TYPES[b.type].unit?.floor ?? 0) + (b.stories ?? 1) * storyOf(b);
 export function packTree(t: TreeSpec, cx: number, cz: number): number[] {
   return [signed(t.x - cx), signed(t.z - cz), pair(t.crownWidth, crownLength(t)), (cm(crownBase(t)) | (t.kind === "pine" ? 1 << 16 : 0)) >>> 0];
 }
@@ -154,7 +157,7 @@ function reachOf(t: TownTile, c: { x: number; z: number }): { over: number[]; to
     top = Math.max(top, h);
   };
   for (const b of t.homes) add(b.x, b.z, Math.hypot(b.width, b.depth) / 2 + EAVES, b.wallHeight + b.roofRise + 1);
-  for (const b of t.blocks) add(b.x, b.z, Math.hypot(b.width, b.depth) / 2 + 4, heightOf(b) + Math.max(BLOCK_TYPES[b.type].spire?.height ?? 0, ((BLOCK_TYPES[b.type].pitch ?? 0) * b.depth) / 2) + 2);
+  for (const b of t.blocks) add(b.x, b.z, Math.hypot(b.width, b.depth) / 2 + 4, heightOf(b) + Math.max(BLOCK_TYPES[b.type].spire?.height ?? 0, riseOf(b)) + 2);
   for (const b of t.sheds) add(b.x, b.z, Math.hypot(b.width, b.depth) / 2 + 1, b.wall + b.rise + 1);
   for (const o of t.trees) add(o.x, o.z, o.crownWidth / 2, o.height);
   // (A wire hangs from its pole to the next one, wherever that is.)
