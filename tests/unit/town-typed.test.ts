@@ -4,9 +4,10 @@
 import { beforeAll, describe, expect, test, vi } from "vitest";
 import { BLOCK_TYPES } from "../../src/config/blockTypes";
 import { insideBlock } from "../../src/core/blocks/contact";
-import { createBlockBuilding } from "../../src/core/blocks/damage";
+import { createBlocks, updateBlockBuilding } from "../../src/core/blocks/damage";
 import { blockToWorld } from "../../src/core/blocks/layout";
 import { blockPieces } from "../../src/core/blocks/pieces";
+import { BAY } from "../../src/core/blocks/types";
 import type { BlockBuilding, BlockFailure, BlockSpec } from "../../src/core/blocks/types";
 import { createRng } from "../../src/core/math/rng";
 import { pointToWorld } from "../../src/core/impact/envelope";
@@ -113,7 +114,10 @@ describe("blocks that stand right against each other", () => {
     for (const b of group)
       for (const [part, cap] of [["trim", b.capTrim], ["glass", b.capGlass], ["veneer", b.capVeneer], ["parapet", b.capParapet], ["wall", b.capWall]] as const)
         for (let index = 0; index < b.bays.length; index++) {
-          if (cap[index] === Infinity) continue;
+          // What can come off, by itself or with its wall (that of a shop against the next one holds for good, BLDG-29).
+          if (!b.total[part] || (cap[index] === Infinity && b.capWall[index] === Infinity)) continue;
+          const { story, glass, inner = 0 } = b.bays[index]!;
+          if ((part === "trim" && (story || inner & BAY.trim)) || (part === "glass" && !glass) || (part === "veneer" && inner & BAY.veneer) || (part === "parapet" && story)) continue;
           const rec: BlockFailure = { part, index, time: 0, load: 1, capacity: 1, mph: 90, wind: { x: 40, y: 0, z: 0 }, sign: -1 };
           for (const p of blockPieces(b, rec, createRng(index))) {
             all++;
@@ -122,34 +126,60 @@ describe("blocks that stand right against each other", () => {
         }
     return [n, all];
   };
-
-  test("BLDG-33: in 20 small towns nothing of a wall starts out inside the block it stands against: churches, schools and attached shops; without the rule much does", () => {
-    const rows: (readonly BlockSpec[])[] = [];
+  /** Groups of blocks that touch, over 20 small towns. */
+  const rows: BlockSpec[][] = [];
+  beforeAll(() => {
     for (let k = 1; k <= 20; k++) {
       const w = wholeTown(`small:${k}`);
       for (let j = 0; j < w.n; j++)
         for (let i = 0; i < w.n; i++) {
-          // (Those that stand together, each with all it touches.)
           const left = new Set(w.built(i, j) ? w.tile(i, j).blocks.filter((s) => s.beside) : []);
           for (const s of left) {
             const row = [s];
             left.delete(s);
-            for (const a of row) for (const o of left) if (a.beside!.some((q) => Math.hypot(blockToWorld(a, q.x, 0, q.z).x - o.x, blockToWorld(a, q.x, 0, q.z).z - o.z) < 0.01)) row.push(o), left.delete(o);
+            for (const a of row)
+              for (const q of a.beside!) {
+                const at = blockToWorld(a, q.x, 0, q.z);
+                for (const o of left) if (Math.hypot(at.x - o.x, at.z - o.z) < 0.01) row.push(o), left.delete(o);
+              }
             expect(row.length).toBeGreaterThan(1);
             rows.push(row);
           }
         }
     }
+  });
+
+  test("BLDG-33: in 20 small towns nothing of a wall starts out inside the block it stands against: churches, schools and attached shops; without the rule much does", () => {
     const types = new Set(rows.flat().map((s) => s.type));
     for (const t of ["churchNave", "churchSteeple", "schoolWing", "schoolGym", "lowRise"] as const) expect(types.has(t), t).toBe(true);
-    let [without, looked] = [0, 0];
+    let looked = 0;
+    const without = { shops: 0, others: 0 };
     for (const row of rows) {
-      const [n, all] = inside(row.map((s) => createBlockBuilding(s)));
+      const [n, all] = inside(createBlocks(row));
       expect(n, row.map((s) => BLOCK_TYPES[s.type].label).join(", ")).toBe(0);
       looked += all;
-      without += inside(row.map(({ beside: _, ...s }) => createBlockBuilding(s)))[0];
+      without[row[0]!.type === "lowRise" ? "shops" : "others"] += inside(createBlocks(row.map(({ beside: _, ...s }) => s)))[0];
     }
+    console.log(`BLDG-33: ${rows.length} groups, ${looked} pieces; without the rule inside a neighbor: ${without.shops} of shops, ${without.others} of churches and schools`);
     expect(looked).toBeGreaterThan(20_000);
-    expect(without).toBeGreaterThan(5 * rows.length);
+    expect(without.shops).toBeGreaterThan(100);
+    expect(without.others).toBeGreaterThan(5 * rows.filter((r) => r[0]!.type !== "lowRise").length);
+  });
+
+  test("BLDG-33: a covered wall that falls takes no gutter or brick along that it doesn't have, and none is counted", () => {
+    let fell = 0;
+    for (const row of rows.filter((r) => r[0]!.type !== "lowRise").slice(0, 12))
+      for (const b of createBlocks(row)) {
+        const none = (index: number, bit: number) => ((b.bays[index]!.inner ?? 0) & bit) !== 0;
+        const lost: BlockFailure[] = [];
+        for (let k = 0; k < 8; k++) {
+          const wind = Float64Array.from({ length: b.samples.length }, (_, i) => [110 * Math.cos((k * Math.PI) / 4), 0, 110 * Math.sin((k * Math.PI) / 4)][i % 3]!);
+          updateBlockBuilding(b, wind, 0, 10, k, (r) => lost.push(r));
+        }
+        fell += lost.filter((r) => r.part === "wall" && none(r.index, BAY.wall)).length;
+        expect(lost.filter((r) => (r.part === "trim" && none(r.index, BAY.trim)) || (r.part === "veneer" && none(r.index, BAY.veneer)))).toEqual([]);
+        for (const part of ["trim", "veneer", "parapet", "glass"] as const) expect(b.lost[part] ?? 0, `${b.type} ${part}`).toBeLessThanOrEqual(b.total[part]);
+      }
+    expect(fell).toBeGreaterThan(10);
   });
 });

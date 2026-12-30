@@ -84,7 +84,7 @@ export interface WallBay {
    *  bays), or a cross wall (−1 − index), or null. */
   readonly braces: readonly number[];
   readonly end: boolean;
-  /** What it has none of, since another block stands against it there (BAY bits); `wall`: its wall falls into its own building. */
+  /** Another block stands against it there (BAY bits): it has no gutter, glass or brick of its own, its parapet can't blow off, and its wall falls into its own building. */
   readonly inner?: number;
   /** Openings' areas and the bay's own (m²). */
   readonly glassArea: number;

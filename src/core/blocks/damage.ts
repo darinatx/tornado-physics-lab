@@ -64,19 +64,19 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
   const ring = bays.length / L.stories;
   /** The roof's cells, but for those a penthouse stands on. */
   const lid = cells.filter((c) => !c.story && !c.covered).length;
-  /** Bays of the top story that have this part: not where another of the building's blocks stands against them. */
-  const outer = (bit: number) => bays.filter((w) => !w.story && !((w.inner ?? 0) & bit)).length;
-  count("trim", outer(BAY.trim));
+  /** Has this bay none of a part, since another block stands against it? */
+  const none = (w: (typeof bays)[number], bit: number) => ((w.inner ?? 0) & bit) !== 0;
+  count("trim", bays.filter((w) => !w.story && !none(w, BAY.trim)).length);
   count("glass", bays.filter((w) => w.glass).length);
   count("door", bays.filter((w) => w.door).length);
-  if (t.parapet > 0) count("parapet", outer(BAY.parapet)); // over the top story's walls
+  if (t.parapet > 0) count("parapet", ring); // over the top story's walls
   count("canopy", bays.filter((w) => w.canopy).length);
   count("cover", lid);
   count("deck", lid);
   count("roof", lid);
   count("floor", cells.filter((c) => c.story).length);
   count("purlin", lid);
-  count("veneer", bays.filter((w) => !((w.inner ?? 0) & BAY.veneer)).length);
+  count("veneer", bays.filter((w) => !none(w, BAY.veneer)).length);
   if (t.spire) count("spire", 1);
   if (t.unit) for (const p of ["slide", "roll", "shell", "chassis", "wreck"] as const) total[p] = 1;
   count("hvac", cells.filter((c) => c.hvac).length);
@@ -117,8 +117,8 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     capWall: each(bays, (w) => cap(metal ? "panel" : endWall(w.face) ? "endWall" : "wall")),
     capGlass: each(bays, (w) => (w.glass ? cap("glass") : Infinity)),
     capDoor: each(bays, (w) => (w.door ? cap("door") : Infinity)),
-    capParapet: each(bays, (w) => (t.parapet > 0 && !w.story && !((w.inner ?? 0) & BAY.parapet) ? cap("parapet") : Infinity)),
-    capTrim: each(bays, (w) => (w.story || (w.inner ?? 0) & BAY.trim ? Infinity : cap("trim"))),
+    capParapet: each(bays, (w) => (t.parapet > 0 && !w.story && !none(w, BAY.parapet) ? cap("parapet") : Infinity)),
+    capTrim: each(bays, (w) => (w.story || none(w, BAY.trim) ? Infinity : cap("trim"))),
     capCanopy: each(bays, (w) => (w.canopy ? cap("canopy") : Infinity)),
     capCover: each(cells, (c) => (c.story || c.covered ? Infinity : cap("cover"))),
     capDeck: each(cells, (c) => (c.story || c.covered ? Infinity : cap(metal ? "panel" : "deck"))),
@@ -128,7 +128,7 @@ export function createBlockBuilding(spec: BlockSpec, caps: BlockCapacities = BLO
     capAnchor: each(L.frames, () => cap("anchorage")),
     capFrame: framed ? Float32Array.of(cap("frame")) : each(L.frames, () => cap("frame")),
     capBracing: L.frames.length ? cap("bracing") : Infinity,
-    capVeneer: each(bays, (w) => (caps.veneer !== undefined && !((w.inner ?? 0) & BAY.veneer) ? cap("veneer") : Infinity)),
+    capVeneer: each(bays, (w) => (caps.veneer !== undefined && !none(w, BAY.veneer) ? cap("veneer") : Infinity)),
     capSpire: t.spire ? cap("spire") : Infinity,
     capTies: t.unit ? tieForce(spec.width, cap("ties")) : 0,
     capTrip: t.unit ? Math.min(1, cap("trip")) : 1,
@@ -557,11 +557,12 @@ function evaluate(b: BlockBuilding, winds: Float64Array, time: number, onFail?: 
     const part = bayPart(b, i);
     // The bay above stands on this one.
     if (w.story && !framed) loseBay(i - ring, load, capacity, -1, part);
-    if (b.total.veneer && !(st & BAY.veneer)) fail("veneer", i, w.sample, load, capacity, sign, part);
+    const inner = w.inner ?? 0;
+    if (b.total.veneer && !((st | inner) & BAY.veneer)) fail("veneer", i, w.sample, load, capacity, sign, part);
     if (w.glass && !(st & BAY.glass)) fail("glass", i, w.sample, load, capacity, sign, part);
     if (w.door && !(st & BAY.door)) fail("door", i, w.sample, load, capacity, sign, part);
     if (b.total.parapet && !w.story && !(st & BAY.parapet)) fail("parapet", i, w.sample, load, capacity, sign, part);
-    if (b.total.trim && !w.story && !(st & BAY.trim)) fail("trim", i, w.sample, load, capacity, sign, part);
+    if (b.total.trim && !w.story && !((st | inner) & BAY.trim)) fail("trim", i, w.sample, load, capacity, sign, part);
     if (w.canopy && !(st & BAY.canopy)) fail("canopy", i, w.sample, load, capacity, sign, part);
     b.bayState[i] = BAY_GONE;
     fail(part, i, w.sample, load, capacity, sign, held);

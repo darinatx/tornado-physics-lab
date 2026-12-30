@@ -243,8 +243,8 @@ highest of its blocks'** (each by its own rules below): a survey rates a school 
 block's losses added up.
 
 *(v1.25)* In a generated town each block knows what stands right against it (within 0.5 m): another block of its building, or on main street the attached shop next door.
-Where one stands behind any of a wall bay, up to 0.25 m from it (as far out as anything on a wall starts), the bay has no glass, gutter, parapet or brick of its own, and the wall there falls into its own
-building, whichever way it was loaded. So a low shop has no parapet against its taller neighbor, and a steeple no gutter against the nave. The hand-made towns keep theirs, and their runs.
+Where one stands behind any of a wall bay, up to 0.25 m from it (as far out as anything on a wall starts), the bay has no glass, gutter or brick of its own, a parapet lower than the neighbor can't blow off,
+and the wall falls into its own building with the parapet, whichever way it was loaded. (A framed shop's wall there never falls at all: BLDG-29.) The hand-made towns keep theirs as they were, and their runs.
 
 ### Mobile homes (slice B)
 
@@ -869,7 +869,7 @@ its unit and source.
 
 - **BLDG-32** *(v1.19)*: Typed buildings wait for their wind as houses do (Spec 03, Waiting), with the same parts failing at the same steps as when each is looked at
   at every step. A mobile home that rolled is looked at at every step until it has come to rest.
-- **BLDG-33** *(v1.25)*: In 20 small towns nothing that comes off a church's, a school's or an attached shop's wall starts inside the block it stands against: no gutter, glass, brick, parapet or length of wall. Without the rule much does.
+- **BLDG-33** *(v1.25)*: In 20 small towns nothing that comes off a church's, a school's or an attached shop's wall starts inside the block it stands against: no gutter, glass, brick, parapet or length of wall. Without the rule much does. Nothing is counted lost that a wall never had.
 
 - **BLDG-30** *(v1.15)*: Each building DI's table marks its rows "destroyed" from the DOD in this spec's table to the last, and
   no row before; a building counts as destroyed exactly when its own DOD's row is marked, whatever house DOD its wind equals.
@@ -1003,8 +1003,8 @@ Made by Claude (CLAUDE.md rule 1) unless noted.
 
 ## Changelog
 
-- v1.25 (2026-12-30, Phase 16 slice D): blocks that stand right against each other (generated towns; "Buildings of several blocks", BLDG-33): a wall another stands behind has no glass, gutter, parapet or brick there, and falls into its own building. Before, all of these
-  started inside the neighbor: two EF4 passes in thirteen had a steeple's gutter come out through the nave's gable. **Cost:** none in the physics step: worked out when a tile is laid and a building made. Approved.
+- v1.25 (2026-12-30, Phase 16 slice D): blocks that stand right against each other (generated towns; "Buildings of several blocks", BLDG-33): a wall another stands behind has no glass, gutter or brick there, and with its parapet falls into its own building. Before, they
+  started inside the neighbor: two EF4 passes in thirteen had a steeple's gutter come out through the nave's gable, and a low shop's parapet began inside the taller one next door. **Cost:** none in the physics step: worked out when a tile is laid and a building made. Approved.
 - v1.24 (2026-12-30, Phase 16 slice D): entry doors where walks lead to a building of a generated town (Spec 24, TOWN-54; BLDG-01), as a simplification: drawn only. The hand-made towns have none. **Cost:** none in the physics step. Approved.
 - v1.23 (2026-12-29, Phase 16 slice D): overhead doors side by side at one end of their wall, for docks trucks can reach and a fire station (Spec 24, TOWN-56). Only buildings of generated towns have it; the hand-made towns are unchanged. **Cost:** none. Approved.
 - v1.22 (2026-12-28, Phase 15 slice D): the building types measured again on the balanced wind (Spec 01 v4.0), whose inflow hugs the ground. Low
