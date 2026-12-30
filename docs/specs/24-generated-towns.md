@@ -673,7 +673,7 @@ Made by Claude (CLAUDE.md rule 1) unless noted; those of the user are at the top
 47. **Barns and bins as shapes first** (slice D): a farm without them would look wrong, and a metal building in a barn's place would be rated and would break as something it isn't. Slice E makes them buildings.
 48. **Gravel is a surface of its own** (slice D): it has a color of its own; to the wind it counts as pavement.
 49. **Old wide lots are sparser than new ones** (slice D): 390 homes a km² before 1950 and 300 since, as many as were laid out when homes were counted; the plan had taken 300 for all.
-50. **A plan keeps its corner and its area in an array** (slice D): as plain fields of an object literal, two towns' plans came to share one stored number in about one run of five that planned 26 towns, and the later town moved the earlier one's corner. It is a fault of the JavaScript engine (V8 14.1's Maglev compiler, in Node 25.8): none in 57 runs with the array, none in 17 with that compiler off.
+50. **A plan keeps its corner and its area in an array** (slice D): as plain fields of an object literal, two towns' plans came to share one stored number in about one run of five that planned 26 towns, and the later town moved the earlier one's corner. It is a fault of the JavaScript engine (V8 14.1's Maglev compiler, in Node 25.8): none in 102 runs with the array, none in 17 with that compiler off.
 
 ## Changelog
 
