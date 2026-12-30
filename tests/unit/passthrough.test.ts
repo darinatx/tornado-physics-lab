@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { runPassThrough } from "../harness/runPassthrough";
 import { membersAt, onSolid, PassThroughMonitor } from "../../src/sim/passThrough";
-import { hanging, SanityMonitor } from "../harness/sanity";
+import { hanging, known, SanityMonitor } from "../harness/sanity";
 import type { Mover } from "../harness/sanity";
 import { VEHICLES } from "../../src/config/vehicles";
 import { createBlockBuilding } from "../../src/core/blocks/damage";
@@ -91,6 +91,14 @@ describe("Spec 10 — debris never passes through houses or foundations", () => 
     expect(said((m) => m.hit(hit(60), [still], 1))).toMatch(/at 60 m\/s at 1.00 s, itself moving at 0.0/);
     expect(said((m) => m.hit(hit(4), [still], 1))).toBe("");
     expect(said((m) => m.hit(hit(22), [still, mover({ vehicle: false, at: { x: 1, y: 1, z: 0 } }), still], 1))).toBe("");
+    // One just broken off this house and pushed out of a part it was still in: said, and known (BL-157). Not when harder, off another house, or later.
+    const off = (vn: number, from?: number) => said((m) => m.hit(hit(vn), [mover({ vehicle: false, speed: 0.8, ...(from === undefined ? {} : { from }) })], 1));
+    expect(off(7, 7)).toMatch(/itself moving at 0.8, just broken off it$/);
+    expect(known(off(7, 7))).toBe(true);
+    for (const text of [off(12, 7), off(7, 8), off(7)]) {
+      expect(text).toMatch(/itself moving at 0.8$/);
+      expect(known(text)).toBe(false);
+    }
     expect(said((q) => q.hit(hit(230), [mover({ vehicle: false, speed: 120 })], 1))).toMatch(/at 230 m\/s/);
     expect(said((q) => q.hit(hit(230), [], 1))).toMatch(/at 230 m\/s/);
     expect(said((q) => q.speed("Roof section", 1e5, at, 2))).toMatch(/Roof section at 100000 m\/s/);

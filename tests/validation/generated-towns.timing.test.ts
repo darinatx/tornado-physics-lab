@@ -8,9 +8,9 @@ import type { TownCost } from "../harness/townCost";
 /** Over the budget by this much still passes (BLDG-15). */
 const SPREAD = 1.1;
 
-/** The same homes, once in a major metro and once in a town that ends past the storm's reach and the ground upwind that its wind depends on. */
+/** The same homes, once in a major metro (216 tiles across) and once in a town that ends past the storm's reach and the ground its wind depends on: it asks for tiles up to six out, and seven are left. */
 const PLACE = { cost: true, town: "major:1", heading: 60, focus: { x: 0, z: 0 } } as const;
-const METRO: TownCost[] = [{ ...PLACE }, { ...PLACE, ends: 4000 }];
+const METRO: TownCost[] = [{ ...PLACE }, { ...PLACE, ends: 5000 }];
 
 /** Of 20 small towns and 20 rural maps, the places with most homes, typed buildings and cars within 350 m; the first across main street, where it costs most (along it, and at the default 60°, less). */
 const BUSIEST: TownCost[] = [

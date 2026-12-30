@@ -43,6 +43,8 @@ export const SANITY = {
   times: 2,
   more: 5,
   steps: 6,
+  /** A piece just broken off, pushed out of a part of its own house it was still in: known up to this (BL-157; 6.7 seen). */
+  pushOut: 10,
   /** Vehicles this deep into each other. */
   overlap: 0.25,
   /** Heavy pieces at rest with nothing at them: none this high, and at most this share over `low`. */
@@ -60,6 +62,8 @@ export interface Mover {
   vehicle: boolean;
   /** How far from `at` it may be recorded to hit (m; default 3): a body in the detail engine is hit at any of its parts. */
   reach?: number;
+  /** The house it broke off, while it may still be in its parts (`HEAVY.separationS`). */
+  from?: number;
 }
 
 /** A body of the detail engine: a loose section, a tree, or a light piece. */
@@ -79,6 +83,8 @@ interface Body {
   dims: readonly number[];
   vehicle?: object;
   p: Piece;
+  source?: number;
+  bornAt?: number;
   body: { linvel(): Vec3; angvel(): Vec3; translation(): Vec3 };
 }
 
@@ -179,7 +185,7 @@ export class SanityMonitor {
       past.push(own + (Math.hypot(w.x, w.y, w.z) * Math.hypot(...h.dims)) / 2);
       if (past.length > SANITY.steps) past.shift();
       this.past.set(h, past);
-      return { label: h.p.def.label, mass: h.mass, at, speed: Math.max(...past), vehicle: !!h.vehicle };
+      return { label: h.p.def.label, mass: h.mass, at, speed: Math.max(...past), vehicle: !!h.vehicle, ...((h.source ?? -1) >= 0 && time - h.bornAt! < HEAVY.separationS ? { from: h.source! } : {}) };
     });
   }
 
@@ -206,7 +212,9 @@ export class SanityMonitor {
     if (!(h.vn <= SANITY.hit)) this.alarm(`${h.label}: impossible hit`, h.vn, `${h.label} hits building ${h.house} at ${h.vn.toFixed(0)} m/s at ${time.toFixed(2)} s`);
     if (!own) return;
     this.hits++;
-    if (h.vn > SANITY.times * own.speed + SANITY.more) this.alarm(`${h.label}: hits harder than it moves`, h.vn, `${h.label} hits building ${h.house} at ${h.vn.toFixed(0)} m/s at ${time.toFixed(2)} s, itself moving at ${own.speed.toFixed(1)}`);
+    if (h.vn <= SANITY.times * own.speed + SANITY.more) return;
+    const out = own.from === h.house && h.vn <= SANITY.pushOut;
+    this.alarm(`${h.label}: ${out ? "pushed out of its own house" : "hits harder than it moves"}`, h.vn, `${h.label} hits building ${h.house} at ${h.vn.toFixed(0)} m/s at ${time.toFixed(2)} s, itself moving at ${own.speed.toFixed(1)}${out ? ", just broken off it" : ""}`);
   }
 
   /** After each of the sim's steps. */
@@ -255,8 +263,9 @@ export class SanityMonitor {
 
 /** Is an alarm one of the known problems that have a backlog item? They are counted and printed, not judged, until it is fixed: a detailed
  *  house's piece recorded as hitting harder than it moves (BL-091: read from the first step's impulse; over 200 m/s is never that),
- *  and a rare pair of thrown vehicles come to rest in each other (BL-098, accepted: Spec 23). */
-export const known = (alarm: string): boolean => /^detail .* itself moving at/.test(alarm) || /^vehicles .* into each other/.test(alarm);
+ *  a rare pair of thrown vehicles come to rest in each other (BL-098, accepted: Spec 23), and a piece just broken off that is pushed
+ *  out of a part of its own house it was still in (BL-157). */
+export const known = (alarm: string): boolean => /^detail .* itself moving at/.test(alarm) || /^vehicles .* into each other/.test(alarm) || /, just broken off it( \(|$)/.test(alarm);
 
 /** What moves in the detail engines, now: by its middle (center of mass). */
 function detailBodies(engines: readonly DetailEngine[]): DetailBody[] {

@@ -1,6 +1,6 @@
 # Spec 08 — Simulation Loop
 
-Status: Approved (v1.34) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
+Status: Approved (v1.35) — v1.12–v1.17: the storm in the sim (Phase 12); v1.18–v1.19: typed buildings, poles and vehicles (Phase 13); v1.20–v1.23: the alarm for impossible values; v1.24: counts right at every step (BL-105, BL-106); v1.25: less work for the same run (Phase 14 slice C)
 
 ## Purpose
 
@@ -224,8 +224,8 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
   included, and 5 m/s; two vehicles more than 0.25 m into each other (by their solid boxes, which leave out the air under the bumpers); a heavy piece at rest over 1 m up with nothing
   at it (a floor or a standing part of a building, a vehicle, another heavy piece, or a fallen tree's stem or crown within 0.2 m), or more than one in a
   thousand over 0.3 m up. The passes report nothing; what an open or accepted backlog item explains is counted and printed instead
-  (`known` in the harness: BL-091's detail pieces that hit harder than they moved and
-  BL-098's rare pair of thrown vehicles; hanging pieces no more, v1.23). *(v1.22)* It watches the detail engine too: the speed of every loose body, tree and light piece
+  (`known` in the harness: BL-091's detail pieces that hit harder than they moved,
+  BL-098's rare pair of thrown vehicles and, *v1.35*, a piece that broke off within the last half second and is pushed out of its own house at up to 10 m/s, BL-157; hanging pieces no more, v1.23). *(v1.22)* It watches the detail engine too: the speed of every loose body, tree and light piece
   there, a middle that moves farther in a step than 150 m/s takes it (a body set somewhere else shows no speed), and their hits on the
   buildings around by the same two limits.
 
@@ -268,6 +268,7 @@ function createRng(seed: number): () => number;   // uniform in [0, 1)
 
 ## Changelog
 
+- v1.35 (2026-12-30, Phase 16 slice D): one more known problem that the alarm (SIM-18) counts instead of failing on: a piece just broken off, pushed out of a part of its own house it was still in (BL-157). Only that house, only in the half second in which a piece may still pass its parts, and only up to 10 m/s; anything else fails as before, and no limit has changed. **Cost:** none. Approved.
 - v1.34 (2026-12-29, Phase 16 slice D): typed buildings have numbers of their own, from 2²⁰ on (`FIRST_BLOCK`), so homes and typed buildings can both join a running sim and none is ever renumbered; homes still come first wherever numbers are sorted. They join, leave and come back with their tile (Spec 24, TOWN-51). The hand-made towns run as before, to the last bit. **Cost:** none in the step. Approved.
 - v1.33 (2026-12-29, Phase 16 slice C): tiles that join a running sim, on every thread. The hand-made towns are unchanged. **Cost** (Spec 24): a tile's layout, 6 ms on each of three threads, 0.08 tiles a second at an EF4's speed. Approved.
 - v1.32 (2026-12-28, Phase 16 slice A): SIM-19's town of four mixed towns can be chosen in the app, so that its loading and memory can be measured there; its layout moved from the test harness into the sim (`src/sim/previewTowns.ts`). Only the first of the four has its streets laid. No model code changed. **Cost:** none in the other towns. Approved.
