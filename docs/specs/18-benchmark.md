@@ -1,6 +1,6 @@
 # Spec 18 — Benchmark
 
-Status: Approved (v1.23) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.18: Phase 14; v1.19: Phase 15; v1.20–v1.23: Phase 16. Scenes fixed by the user: an EF4 pass
+Status: Approved (v1.24) — Phase 6 slice D (CLAUDE.md rule 9); v1.13–v1.18: Phase 14; v1.19: Phase 15; v1.20–v1.23: Phase 16. Scenes fixed by the user: an EF4 pass
 over the houses-only town, the 12-house detail-zone core passage and, since v1.13, the same EF4 pass over the mixed town
 (the user's OK, 2026-12-23); adding one needs the user's OK.
 
@@ -162,7 +162,7 @@ a phase's (CLAUDE.md, rule 9).
 `npm run same -- [ref]` answers whether a change that should change nothing did: one scene (`--scene`, default `mixed-ef4`) runs through host and mirror at the
 base commit (as for A/B runs) and in the working tree, side by side, and everything the sim holds and the mirror shows is hashed at regular times
 (`--seconds` 12, `--every` 1). It says "the same run, to the last bit" or gives the first time and the parts that differ: buildings, peak winds,
-closest approaches, pressures inside, pieces, trees, poles, vehicles, detailed houses, ground track, roughness. It isn't timed, so it can share the machine. The
+closest approaches, pressures inside, pieces, trees, poles, vehicles, detailed houses, ground track, roughness. *(v1.24)* Of a building's losses it takes the kinds of part of which some are gone, so a kind a change adds is no difference by itself. It isn't timed, so it can share the machine. The
 base's hashes are kept, so a second try runs one version only. The benchmark's fingerprint covers less and tells only that something differs.
 
 ### The frame test (v1.13)
@@ -475,6 +475,7 @@ Made by Claude (CLAUDE.md rule 1).
 
 ## Changelog
 
+- v1.24 (2026-12-30, Phase 16 slice E): the same-run check leaves out kinds of part of which nothing was lost: farm buildings added two, and every building's record then looked different. Approved.
 - v1.23 (2026-12-30, Phase 16 slice D): a pass's core can get to another place than the town's middle (`BenchScene.focus`), for the timed checks of generated towns (TOWN-18 and TOWN-24). The three scenes are as before. **Cost:** none. Approved.
 - v1.22 (2026-12-29, Phase 16 slice C): the frame test's city is a generated town (`--town large:1`); the look-only city and the four mixed towns have left the app. **Cost:** none. Approved.
 - v1.21 (2026-12-28, Phase 16 slice A): another town is measured from all five cameras, moving too (BENCH-11). **Cost:** none in the app; that run takes 4 minutes instead of 1. Approved.

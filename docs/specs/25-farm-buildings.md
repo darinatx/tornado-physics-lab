@@ -1,6 +1,6 @@
 # Spec 25 — Farm Buildings
 
-Status: Draft (v0.6) — Phase 16, slice E. **Approved so far:** barns and machine sheds, grain bins and tower silos (types, damage tables, model, weights, strengths, cost), the farmstead's layout, and FARM-01 to FARM-07. The user agreed on 2026-12-23 that barns and grain silos are built with the rural settlements ([roadmap](../phases/ROADMAP.md)).
+Status: Approved (v1.0) — Phase 16, slice E. The user agreed on 2026-12-23 that barns and grain silos are built with the rural settlements ([roadmap](../phases/ROADMAP.md)), and approved their look, their breakup and the farmsteads on 2026-12-30.
 
 ## Purpose
 
@@ -47,7 +47,7 @@ C-5, farm silos or grain bins, Canadian revision 3d (2026; read 2026-12-28), km/
 
 The 2014 edition had a fourth row (up to 260 km/h). Revision 3d took it out, so bins and silos can no longer rate a tornado EF3. For full bins it asks for an engineering analysis instead of a table speed.
 
-## Model (outline)
+## Model
 
 ### Barns
 
@@ -217,7 +217,7 @@ Barns have the framework's own criteria too (BLDG-01 to 34): its tests run over 
 - **Bins and silos:** one collider each while the roof is on (a hull of 33 points), one check of three or four products a step in the wind that can hurt them. Loose, a bin is one body with one hull; a silo breaks into about 20 slabs. Drawn from one mesh a tile.
 - **Barns add no new kind of work**: box colliders, wind at one sample (under 40 m long), pieces as Spec 22's. Nothing is computed for one while its wind is calm. The door is one flag on two or three bays.
 - A rural map has a farm for every 1.9 to 3.3 km², so far fewer buildings are under the core than in any town.
-- **Measured** (Apple M5, EF4 wedge, TOWN-18's test): over two farmsteads side by side with 15 barns, bins and silos, the most within 350 m on 20 rural maps, 1.02 ms a step on the sim worker and 0.18 on the heavy engine, 0.1 more on each than with the plain shapes. With a farm at a small town's edge and the town after it, 2.92 and 2.00. The budget is 4 each.
+- **Measured** (Apple M5, EF4 wedge, TOWN-18's test): over two farmsteads side by side with 15 barns, bins and silos, the most within 350 m on 20 rural maps, 1.04 ms a step on the sim worker and 0.19 on the heavy engine, 0.1 more on each than with the plain shapes. With a farm at a small town's edge and the town after it, 2.98 and 2.06. The budget is 4 each.
 
 ## What it can meet
 
@@ -291,10 +291,11 @@ Two papers that may have some of it have to be fetched by hand: Ruder's thesis o
 - Rodrigues, F. et al. (2024), *Engenharia Agrícola* 44, e20240050 ([page](https://www.scielo.br/j/eagri/a/5XpcSyptggPQspJMDmcv36n/)).
 - EN 1993-4-1:2007, *Design of steel structures, Part 4-1: Silos*.
 
-Read for this draft: the parts used of the two scales, the case study whole, and the results of the second survey.
+Read for this spec: the parts used of the two scales, the case study whole, and the results of the second survey.
 
 ## Changelog
 
+- v1.0 (2026-12-30, Phase 16 slice E): the whole spec approved; FARM-08 to FARM-10 pass; the measured cost; "What the strengths give" from the calibrated strengths. The user watched an EF4 over a farmstead and liked it.
 - v0.6 (2026-12-30, Phase 16 slice E): strengths calibrated in open country; FARM-08 to FARM-10 worded as they are tested; the survey's winds; a loose bin wears out on its way and folds (FARM-07; decisions 12, 14, 18); its rolling resistance 0.15; light pieces are no longer pushed from one bin of a row into the next. The farmstead's layout is approved.
 - v0.5 (2026-12-30, Phase 16 slice E): the farmstead settled and approved: which farms have a silo, which bins are commercial, how they are drawn before their tile joins (FARM-01; decisions 15 to 17). The user liked the bins and the silo.
 - v0.4 (2026-12-30, Phase 16 slice E): grain bins and tower silos settled and approved: the round family, its shape, the bins' buckling, lift, bolts and rolling, the silo's three parts, sizes, weights, strengths, how full they are. The user liked the barns' look and breakup.

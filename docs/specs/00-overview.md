@@ -44,7 +44,7 @@ explainable**, not CFD-accurate: every damage outcome can be traced to a physica
 | 16 | Storm report | sim + ui |
 | 21 | Mobile and touch | render + ui |
 | 24 | Generated towns (Phase 16, draft) | sim + core + render |
-| 25 | Farm buildings (Phase 16, draft) | core + sim |
+| 25 | Farm buildings (Phase 16) | core + sim |
 
 ## Conventions
 

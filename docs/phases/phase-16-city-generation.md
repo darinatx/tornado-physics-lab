@@ -682,7 +682,7 @@ that only cross open land, and 20 km as the longest path. The open land near dow
 
 - *The Iowa derecho of 2020:* 28% of the bins lost, 27% in the survey of 717. Another 28% have their wall caved in, where the survey found 6% with minor damage: C-5 has half of all empty bins buckled at 65 mph, the survey two in three unharmed in 60 to 126. The table rates the sim's damage, so it sets the strength.
 - *EF4s along 32 farmsteads on three rural maps:* nothing impossible, nothing through a farm building, light scraps included, nothing hanging, no contact missed.
-- *Loose bins* came to rest 9 to 1,090 m off, two of 26 past 750 m. Surveyed ones: 37 to 457 m, in weaker winds.
+- *Loose bins* came to rest 6 to 967 m off, half of them within 115 m, two of 26 past 800. Surveyed ones: 37 to 457 m, in weaker winds.
 
 **In the app:** farm country 6 has a full farmstead 120 m beside the typical EF4's path and 60 m beside the wedge's. The shed goes first, then the barn; the two farm bins roll off, the commercial one is buckled and unroofed, and the silo keeps its walls and loses its cap.
 
@@ -690,15 +690,15 @@ that only cross open land, and 20 km as the longest path. The open land near dow
 
 | Busiest place | Sim worker | Heavy engine |
 |---|---|---|
-| Farm country 3, two farmsteads side by side (15 barns, bins and silos) | 1.02 | 0.18 |
-| Small town 8, a farm at its edge, then the town | 2.92 | 2.00 |
-| Farm country 18, the hamlet | 1.69 | 0.58 |
-| Small town 10, across main street | 4.10 | 4.68 (5.1 accepted) |
-| Small town 11 | 3.78 | 4.53 (4.7 accepted) |
+| Farm country 3, two farmsteads side by side (15 barns, bins and silos) | 1.04 | 0.19 |
+| Small town 8, a farm at its edge, then the town | 2.98 | 2.06 |
+| Farm country 18, the hamlet | 1.75 | 0.61 |
+| Small town 10, across main street | 4.14 | 4.71 (5.1 accepted) |
+| Small town 11 | 3.98 | **4.81**, over the 4.7 accepted |
 
-Against the code before the slice, timed in turns, the two farmsteads cost 0.09 ms more on the sim worker and 0.08 on the heavy engine. Main street of small town 10 read a tenth slower on the sim worker than that morning; in turns with the old code, three rounds each, it isn't: 4.15 ms against 4.17, and 5.46 against 5.87 for the heavy engine. No other benchmark: the hand-made towns gained no objects and no work per step.
+Against the code before the slice, timed in turns, the two farmsteads cost 0.09 ms more on the sim worker and 0.08 on the heavy engine. Main street of small town 10 read a tenth slower on the sim worker than that morning; in turns with the old code, three rounds each, it isn't: 4.15 ms against 4.17, and 5.46 against 5.87 for the heavy engine. **TOWN-18 misses by 0.11 ms at small town 11.** An hour before, the same place read 4.53, with the doors' strengths in another order (below) and so another storm, and everything in this run read 2 to 5% slower than in that one. Not compared there with the old code. No other benchmark: the hand-made towns gained no objects and no work per step.
 
-**Tests:** FARM-01 to 10 and LAB-22. @@TESTS@@
+**Tests:** FARM-01 to 10 and LAB-22. `verify:fast` passes (1,443 tests). Both hand-made towns run as at the slice's start to the last bit (`npm run same -- 60739ee`, 12 s of each and 40 s of the mixed one). Of 13 EF4s over generated towns not one put anything heavy through a building (TOWN-17), the one known case at small town 7 included, but **TOWN-17 fails on two others**, neither at a farm: a car flung at 261 m/s by a fallen tree jammed in it (small town 3, BL-162) and a treetop at 160 m/s where 150 is allowed (small town 5, BL-163). TOWN-20 holds: homes 0.69 DOD over the same home alone, 0.83 in the hand-made mixed town.
 
 **What it taught**
 - *Look for what stops a thing before making it harder to move.* Loose bins went up to 2 km. Four times the rolling resistance changed little: the wind beats it as long as a bin is round. What stops a real one is that it folds.
